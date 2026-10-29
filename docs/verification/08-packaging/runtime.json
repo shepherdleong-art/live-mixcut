@@ -1,0 +1,13 @@
+{
+  "root": "/Users/liangpeijian/.codex/worktrees/mixcut-08-packaging/实拍混剪-AI-movie-cutting",
+  "contract": {
+    "schemaVersion": 1,
+    "hyperframesVersion": "0.8.134",
+    "chromeVersion": "152.0.7977.30"
+  },
+  "installed": "0.8.134",
+  "chrome": "/Users/liangpeijian/.codex/worktrees/mixcut-08-packaging/实拍混剪-AI-movie-cutting/packaging/runtime/chrome-headless-shell/chrome-headless-shell",
+  "version": "Google Chrome for Testing 152.0.7977.30",
+  "realPackagingDependencies": "/Users/liangpeijian/.codex/worktrees/mixcut-08-packaging/实拍混剪-AI-movie-cutting/packaging/node_modules",
+  "fixedRendererPresent": false
+}
