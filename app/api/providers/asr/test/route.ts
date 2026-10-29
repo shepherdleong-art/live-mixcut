@@ -6,6 +6,9 @@ import path from 'node:path';
 import { getDb } from '@/lib/db';
 import { asrEnvFromDatabase, readAsrProviderRow } from '@/lib/live-mixcut/asr-provider';
 import { createVolcFlashAsrAdapter } from '@/lib/media-core/adapters/volc-asr';
+import { runFfmpeg, probeDurationSec } from '@/lib/ffmpeg';
+import { assertBatchApiReady } from '@/lib/live-mixcut/runtime-readiness';
+import { batchRouteErrorResponse } from '@/app/api/live-mixcut/batches/response';
 
 /**
  * 真实连通性测试：造一段 1 秒的合成语音，走一遍 adapter.transcribe。
@@ -33,15 +36,20 @@ async function buildProbeAudio(directory: string): Promise<string> {
   // macOS 自带 say；Linux 常见 espeak。拿不到就退回静音。
   if (process.platform === 'darwin') {
     const aiff = path.join(directory, 'asr-probe.aiff');
-    if (await run('say', ['-o', aiff, TEST_TEXT]) && await run('ffmpeg', ['-y', '-loglevel', 'error', '-i', aiff, '-ar', '16000', '-ac', '1', wav])) {
-      return wav;
+    if (await run('say', ['-o', aiff, TEST_TEXT])) {
+      try {
+        await runFfmpeg(['-y', '-i', aiff, '-ar', '16000', '-ac', '1', wav], { timeoutMs: 30_000 });
+        return wav;
+      } catch { /* Use the same bounded local fallback when system speech is unavailable. */ }
     }
   }
-  await run('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'anullsrc=r=16000:cl=mono', '-t', '1', wav]);
+  await runFfmpeg(['-y', '-f', 'lavfi', '-i', 'anullsrc=r=16000:cl=mono', '-t', '1', wav], { timeoutMs: 30_000 });
   return wav;
 }
 
 export async function POST() {
+  try { await assertBatchApiReady(); }
+  catch (error) { return batchRouteErrorResponse(error, 'asr_settings_unavailable', '原声识别设置暂不可用'); }
   const row = readAsrProviderRow(getDb());
   if (!row) return NextResponse.json({ ok: false, message: '实拍混剪未启用，或数据库尚未升级到 v2。' }, { status: 503 });
 
@@ -53,8 +61,7 @@ export async function POST() {
     const audioPath = await buildProbeAudio(directory);
     const stat = fs.statSync(audioPath);
     if (!stat.size) return NextResponse.json({ ok: false, message: '无法生成测试音频（本机缺少 ffmpeg）。' });
-    // adapter 需要「已核验的真实时长」，这里按 16kHz/16bit/单声道推算。
-    const durationUs = Math.round((stat.size - 44) / (16000 * 2) * 1_000_000);
+    const durationUs = Math.round(await probeDurationSec(audioPath) * 1_000_000);
     const started = Date.now();
     const result = await adapter.transcribe({ audioPath, durationUs: Math.max(durationUs, 1_000_000) });
     return NextResponse.json({ ok: true, text: result.text, words: result.words.length, elapsedMs: Date.now() - started });

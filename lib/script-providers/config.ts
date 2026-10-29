@@ -171,6 +171,7 @@ export function toScriptProviderMeta(runtime: ScriptProviderRuntimeConfig): Prov
     id: runtime.id,
     name: runtime.name,
     model: runtime.model,
+    baseUrl: runtime.baseUrl,
     type: runtime.type || '',
     configured: runtime.configured,
     apiStyle: runtime.apiStyle,

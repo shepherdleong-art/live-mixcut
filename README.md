@@ -15,6 +15,20 @@ npm run dev:desktop
 
 默认数据根为 `~/Library/Application Support/LiveMixcut`。可通过 `LIVE_MIXCUT_DATA_ROOT` 指定独立位置；保留 `CREATIVE_STUDIO_DATA_ROOT` 兼容现有媒体适配器和测试。不要将它们指向原应用数据。运行时不从原项目读取配置。
 
+辅助 AI 设置只保留文本／视觉理解、原声识别和口播配音。理解模型保留 OpenAI-compatible、OpenAI Responses、Anthropic Messages 和 Native Gemini 协议；连接地址、模型、视觉支持与密钥在本应用界面保存。理解模型只使用已保存密钥，不读取旧的模型环境变量。原声识别及配音保留各自的环境变量兜底规则；显式停用后不调用服务。编辑时密钥留空保留，点击“清除密钥”删除本地值。保存、刷新和切换服务不发起模型调用，原声识别“测试连通”与配音试听需要主动点击。
+
+公司 GPT/Luna 预设保留 `GPT-5-6-Luna-Standard` 和本机 LiteLLM 连接方式，初始密钥为空。使用公司服务时，在**本项目**独立准备可选运行时：
+
+```sh
+python3.12 -m venv .venv-litellm
+.venv-litellm/bin/python -m pip install -r requirements-litellm.txt
+cp litellm-config.example.yaml config.yaml
+```
+
+在新 `config.yaml` 中填写网关地址、公司密钥和自选的本机代理密钥，再在辅助 AI 设置为公司模型填写同一本机代理密钥。配置可放在项目根或独立数据根；独立数据根优先。`./start-desktop.command` 在运行时和配置齐备时启动本应用的代理，代理只监听 `127.0.0.1`，失败不阻塞直连服务。使用 `npm run dev:desktop` 或开发服务器时先运行 `bash scripts/start-litellm.sh`，结束后可运行 `bash scripts/stop-litellm.sh`。不复用原应用的配置、运行目录或代理实例。
+
+公司视觉理解还要求 COS 中转。在独立数据根的 `.env.local` 配置 `CREATIVE_STUDIO_COS_SECRET_ID`、`CREATIVE_STUDIO_COS_SECRET_KEY` 和 `CREATIVE_STUDIO_COS_DOMAIN`，重启桌面后生效。ASR 可用同位置的 `CREATIVE_STUDIO_VOLC_ASR_API_KEY`，配音可用 `VAPI_TTS_API_KEY`／`DOUBAO_TTS_API_KEY`；界面已保存的密钥优先。该文件不会打入 standalone 构建，设置响应只显示配置状态。
+
 构建只复制本项目源码及本项目安装的依赖；包装依赖和匹配浏览器由 `setup:packaging` 按版本契约独立安装。首次安装需要网络，运行期不自动下载包装资源。
 
 窗口关闭或菜单退出会显示「停止服务并退出」确认；取消继续工作，确认后停止本应用调度、媒体进程和数据库。也可运行 `./stop-desktop.command`，它仅停止状态文件与健康检查身份匹配的本应用实例。

@@ -26,6 +26,8 @@ export type CompanyProviderProcessCheck = (pid: number) => boolean;
 export interface InspectCompanyProviderRuntimeOptions {
   /** Creative Studio project root; this is never returned in the status payload. */
   root: string;
+  /** Source application resources can live outside the independent data directory. */
+  applicationRoot?: string;
   /** Injected in tests so inspection cannot accidentally reach a real service. */
   fetchImpl?: CompanyProviderFetch;
   /** Injected in tests; production only checks PIDs recorded by the controlled launcher. */
@@ -141,14 +143,15 @@ async function isProxyReady(
  */
 export async function inspectCompanyProviderRuntime({
   root,
+  applicationRoot = process.env.CREATIVE_STUDIO_APPLICATION_ROOT,
   fetchImpl = globalThis.fetch.bind(globalThis),
   processCheck = defaultProcessCheck,
   timeoutMs = COMPANY_PROVIDER_HEALTH_TIMEOUT_MS,
 }: InspectCompanyProviderRuntimeOptions): Promise<CompanyProviderRuntimeStatus> {
-  const configFile = path.join(root, 'config.yaml');
+  const configFiles = [path.join(root, 'config.yaml'), ...(applicationRoot ? [path.join(applicationRoot, 'config.yaml')] : [])];
   const stackFile = path.join(root, 'storage', 'run', 'stack.json');
 
-  if (!fs.existsSync(configFile)) {
+  if (!configFiles.some(file => fs.existsSync(file))) {
     return result('not_configured', '尚未配置公司供应商');
   }
 

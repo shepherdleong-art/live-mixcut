@@ -11,3 +11,5 @@ outputs/
 packaging/node_modules/
 packaging/runtime/
 .DS_Store
+.venv-litellm/
+config.yaml

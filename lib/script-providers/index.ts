@@ -79,6 +79,7 @@ function resolveConfig(providerId: string): ProviderConfig {
 
 function checkConfigured(providerId: string): void {
   const runtime = resolveStoredScriptProvider(providerId);
+  if (!runtime.enabled) throw new Error(`${runtime.name} 已停用，请在辅助 AI 设置中启用。`);
   const meta = toScriptProviderMeta(runtime);
   if (!meta.configured) {
     throw new Error(`${runtime.name} 未配置完整：${runtime.missing.join(', ')}`);

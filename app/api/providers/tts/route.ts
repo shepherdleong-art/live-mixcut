@@ -6,13 +6,16 @@ export async function GET() {
   const rows = getDb().prepare(`SELECT id, name, type, baseUrl, keyEnv, model, enabled, isBuiltin, apiKey, costPerThousandCharacters FROM final_edit_tts_providers ORDER BY name`).all() as Array<Record<string, unknown>>;
   const providers = rows.map(({ apiKey, ...row }) => {
     const adapter = getFinalEditTtsAdapter(String(row.id));
-    const hasApiKey = Boolean(String(apiKey || '').trim() || (row.keyEnv && process.env[String(row.keyEnv)]));
+    const storedKey = Boolean(String(apiKey || '').trim());
+    const envKey = Boolean(row.keyEnv && process.env[String(row.keyEnv)]?.trim());
+    const hasApiKey = storedKey || envKey;
     return {
       ...row,
       id: String(row.id),
       name: String(row.name),
       enabled: Number(row.enabled),
       hasApiKey,
+      keySource: storedKey ? 'database' : envKey ? 'env' : null,
       configured: Boolean(row.enabled && hasApiKey),
       voices: adapter.voices,
       description: adapter.description,
