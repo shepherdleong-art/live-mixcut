@@ -74,6 +74,8 @@ try {
     bytes: Buffer.from(await book.xlsx.writeBuffer()), expectedRevision: 1 });
   confirmFormulaImportSession(db, 'p', batchId, imported.id, { expectedRevision: 1, excludedKeys: [] });
   const production = defaultFormulaProductionSettings();
+  // This render contract explicitly exercises 9:16, independent of the UI default.
+  production.outputPreset = '9x16';
   production.audio = { mode: 'narration', tts: { providerId: 'vapi-qwen3-tts', voice: 'Cherry', speed: 1 } };
   production.packaging = { mode: 'uniform', templateIds: ['overlay-minimal'] };
   production.cover = { mode: 'uniform', presetIds: ['cover-one'] };
@@ -112,7 +114,7 @@ try {
   randomRequest.input.settings.settings.production.cover = { mode: 'random', presetIds: ['cover-one', 'cover-two'] };
   const secondPreset = structuredClone(randomRequest.input.productionResources.covers[0]);
   secondPreset.id = 'cover-two'; secondPreset.name = '偏左构图';
-  secondPreset.preset.stylesByPreset['3x4'].framing = { scale: 1.8, offsetX: -0.3, offsetY: 0.1 };
+  secondPreset.preset.stylesByPreset[production.outputPreset].framing = { scale: 1.8, offsetX: -0.3, offsetY: 0.1 };
   randomRequest.input.productionResources.covers.push(secondPreset);
   const allocation = randomRequest.outputs.map(output => initialFormulaPresentation(randomRequest, output.planId, 'timeline-fixture', plannedTimeline));
   assert.equal(new Set(allocation.map(item => item.packaging.template)).size, 4, '同脚本多份可独立采用四种已选包装');
@@ -280,7 +282,8 @@ try {
       const result = await renderBatchOutputVersion({ db, projectId: 'p', batchId, batchVersionId: request.batchVersionId,
         planId: current.planId, outputVersionId: current.outputVersionId! });
       assert.equal(result.width, 1080); assert.equal(result.height, 1920); assert.equal(result.fps, 24);
-      assert.equal(result.productionReady, false, '修改包装后尚未重新检查的渲染不能正式发布');
+      assert.equal(result.productionReady, template === 'overlay-minimal',
+        '只有恢复到已检查的原始包装契约才保留就绪状态；其他模板不能冒充原检查结果');
       const countFile = path.join(root, 'frames.json'), errorFile = path.join(root, 'frames.stderr');
       const stdout = fs.openSync(countFile, 'w'), stderr = fs.openSync(errorFile, 'w');
       try {

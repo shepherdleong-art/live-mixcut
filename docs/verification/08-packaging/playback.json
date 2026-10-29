@@ -1,0 +1,94 @@
+[
+  {
+    "name": "overlay-poster",
+    "playback": {
+      "duration": 6.333333,
+      "currentTime": 4.823164,
+      "width": 1080,
+      "height": 1440,
+      "frames": 132,
+      "error": null
+    },
+    "decoded": [
+      {
+        "at": 1.4,
+        "rms": 0.1254569298723626,
+        "frequency": 660
+      },
+      {
+        "at": 4.1,
+        "rms": 0.12490758560789374,
+        "frequency": 440
+      }
+    ]
+  },
+  {
+    "name": "overlay-journal",
+    "playback": {
+      "duration": 6.333333,
+      "currentTime": 4.814058,
+      "width": 1080,
+      "height": 1440,
+      "frames": 142,
+      "error": null
+    },
+    "decoded": [
+      {
+        "at": 1.4,
+        "rms": 0.1254569298723626,
+        "frequency": 660
+      },
+      {
+        "at": 4.1,
+        "rms": 0.12490758560789374,
+        "frequency": 440
+      }
+    ]
+  },
+  {
+    "name": "overlay-minimal",
+    "playback": {
+      "duration": 6.333333,
+      "currentTime": 4.821971,
+      "width": 1080,
+      "height": 1440,
+      "frames": 142,
+      "error": null
+    },
+    "decoded": [
+      {
+        "at": 1.4,
+        "rms": 0.1254569298723626,
+        "frequency": 660
+      },
+      {
+        "at": 4.1,
+        "rms": 0.12490758560789374,
+        "frequency": 440
+      }
+    ]
+  },
+  {
+    "name": "overlay-variety",
+    "playback": {
+      "duration": 6.333333,
+      "currentTime": 4.824966,
+      "width": 1080,
+      "height": 1440,
+      "frames": 141,
+      "error": null
+    },
+    "decoded": [
+      {
+        "at": 1.4,
+        "rms": 0.1254569298723626,
+        "frequency": 660
+      },
+      {
+        "at": 4.1,
+        "rms": 0.12490758560789374,
+        "frequency": 440
+      }
+    ]
+  }
+]
