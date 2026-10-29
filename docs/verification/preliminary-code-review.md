@@ -32,4 +32,10 @@ Ticket 09 still requires real Mac Finder reveal. Ticket 10 remains unclaimed: fi
 Spec: **1 finding (P2)**. Preliminary review only.
 
 
-规范轴：2 项，最高 P1，无硬性标准违规。规格轴：1 项，最高 P2。当前均待修复验证。
+以上为初审时的判断：规范轴 2 项，最高 P1，无硬性标准违规；规格轴 1 项，最高 P2。
+
+## 修复复核
+
+四项实际问题已在同一实现分支修复并整合：规范轴初审的 2 项及复核新增的长日志时长回退问题均已解决，剩余 0；规格轴的媒体探测停机问题已解决，剩余 0。分别见[规范复核](pre-review-rechecks/standards.md)、[规格复核](pre-review-rechecks/spec.md)和[实际红绿证据](pre-review-fixes.md)。
+
+最新代码还通过精确 Git 源码归档构建、仅 standalone 搬移及完整真实生产／交付主链。Mac 原生门槛、工单 10 和全部完成后的正式集成审查仍待完成；本次预审与复核不关闭这些门槛。

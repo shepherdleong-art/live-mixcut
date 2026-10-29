@@ -11,7 +11,7 @@ npm run build
 npm run dev:desktop
 ```
 
-以后可运行 `./start-desktop.command`；`--rebuild` 强制重建。启动入口会清除 `ELECTRON_RUN_AS_NODE`。首次使用需在辅助 AI 设置中配置模型、原声识别和配音服务。完整规格及工单见 [.scratch/live-mixcut-extraction/README.md](.scratch/live-mixcut-extraction/README.md)。
+以后可运行 `./start-desktop.command`；`--rebuild` 强制重建。启动入口会清除 `ELECTRON_RUN_AS_NODE`。首次使用在辅助 AI 设置中配置需要的理解模型和语音服务。“统一配音”也支持导入并确认整篇 WAV 和 SRT，使用该录音时无需配置 TTS／ASR。完整规格及工单见 [.scratch/live-mixcut-extraction/README.md](.scratch/live-mixcut-extraction/README.md)。
 
 默认数据根为 `~/Library/Application Support/LiveMixcut`。可通过 `LIVE_MIXCUT_DATA_ROOT` 指定独立位置；保留 `CREATIVE_STUDIO_DATA_ROOT` 兼容现有媒体适配器和测试。不要将它们指向原应用数据。运行时不从原项目读取配置。
 
@@ -34,6 +34,8 @@ cp litellm-config.example.yaml config.yaml
 构建只复制本项目源码及本项目安装的依赖；包装依赖和匹配浏览器由 `setup:packaging` 按版本契约独立安装。首次安装需要网络，运行期不自动下载包装资源。
 
 窗口关闭或菜单退出会显示「停止服务并退出」确认；取消继续工作，确认后停止本应用调度、媒体进程和数据库。也可运行 `./stop-desktop.command`，它仅停止状态文件与健康检查身份匹配的本应用实例。
+
+技术检查、真实测试成片和各项证据见 [验收索引](docs/verification/README.md)。当前仍待 Mac 解锁后的原生主流程、Finder 目录操作及最终集成审查；工单 09／10 尚未关闭。
 
 本轮技术验收使用测试素材和外部服务可控响应，不调用真实收费模型。真实产品素材与模型效果由用户最终审片。各项实现和验收状态按工单记录。
 
