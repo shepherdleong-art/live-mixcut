@@ -1,6 +1,7 @@
 # 04：显式启动素材理解与表格识别
 
 Status: ready-for-agent
+Execution: claimed
 
 **What to build:** 剪辑师能选择模型并主动启动文件名整理、视频画面分析和表格识别，查看进度与结果，停止后换模型继续；已有人工说明和脚本修改得到保留。
 

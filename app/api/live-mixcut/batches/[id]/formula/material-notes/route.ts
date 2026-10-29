@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
 import { assertFormulaApiReady } from '@/lib/live-mixcut/formula/runtime-readiness';
-import { readFormulaMaterialNotes, saveFormulaMaterialNote, organizeFormulaMaterialNotes } from '@/lib/live-mixcut/formula/material-notes';
+import { readFormulaMaterialNotes, saveFormulaMaterialNote, organizeFormulaMaterialNotes, cancelFormulaMaterialAnalysis } from '@/lib/live-mixcut/formula/material-notes';
 import { listVideoContentModels, resolveVideoContentModel } from '@/lib/media-core/adapters/video-analysis';
+import { listTextJsonModels, resolveTextJsonModel } from '@/lib/media-core/adapters/text-json';
 import { BatchDomainError } from '@/lib/live-mixcut/errors';
 import { BATCH_NO_STORE_HEADERS, batchRouteErrorResponse } from '../../../response';
 
@@ -44,7 +45,8 @@ export async function GET(request: NextRequest, route: { params: Promise<{ id: s
   try {
     const { notes } = await context(request, route.params);
     const videoProviders = await listVideoContentModels().catch(() => []);
-    return NextResponse.json({ ...notes, videoProviders }, { headers: BATCH_NO_STORE_HEADERS });
+    const aiProviders = await listTextJsonModels().catch(() => []);
+    return NextResponse.json({ ...notes, videoProviders, aiProviders }, { headers: BATCH_NO_STORE_HEADERS });
   } catch (error) { return batchRouteErrorResponse(error, 'formula_material_notes_failed', '无法读取素材说明'); }
 }
 
@@ -52,11 +54,14 @@ export async function POST(request: NextRequest, route: { params: Promise<{ id: 
   try {
     const { db, id, projectId } = await context(request, route.params);
     const body = await readBody(request);
+    if (body.mode !== undefined && body.mode !== 'filename' && body.mode !== 'video') throw new BatchDomainError('invalid_input', '请选择有效的素材理解方式');
     if (typeof body.providerId !== 'string') throw new BatchDomainError('invalid_input', '请选择画面理解模型');
     let model;
-    try { model = await resolveVideoContentModel(body.providerId); }
+    try { model = body.mode === 'filename'
+      ? await resolveTextJsonModel(body.providerId, { refType: 'formula_material_notes', refId: id })
+      : await resolveVideoContentModel(body.providerId); }
     catch { throw new BatchDomainError('invalid_input', '所选画面理解模型未配置或不可用，可先手动填写素材说明'); }
-    const result = await organizeFormulaMaterialNotes(db, projectId, id, { expectedRevision: body.expectedRevision, signal: request.signal }, model);
+    const result = await organizeFormulaMaterialNotes(db, projectId, id, { expectedRevision: body.expectedRevision, signal: request.signal, mode: body.mode }, model);
     return NextResponse.json(result, { headers: BATCH_NO_STORE_HEADERS });
   } catch (error) { return batchRouteErrorResponse(error, 'formula_material_organize_failed', '画面分析失败，请重试'); }
 }
@@ -65,6 +70,10 @@ export async function PATCH(request: NextRequest, route: { params: Promise<{ id:
   try {
     const { db, id, projectId } = await context(request, route.params);
     const body = await readBody(request);
+    if (body.action === 'cancel') {
+      if (typeof body.runId !== 'string') throw new BatchDomainError('invalid_input', '缺少素材理解会话');
+      return NextResponse.json(cancelFormulaMaterialAnalysis(db, projectId, id, body), { headers: BATCH_NO_STORE_HEADERS });
+    }
     if (typeof body.bindingId !== 'string' || (body.expectedProfileId !== null && typeof body.expectedProfileId !== 'string')) throw new BatchDomainError('invalid_input', '缺少素材来源或说明版本');
     saveFormulaMaterialNote(db, projectId, id, body.bindingId, body);
     return NextResponse.json(readFormulaMaterialNotes(db, projectId, id), { headers: BATCH_NO_STORE_HEADERS });
