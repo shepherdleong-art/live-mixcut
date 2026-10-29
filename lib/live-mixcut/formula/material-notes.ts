@@ -171,8 +171,8 @@ interface CommitEntry {
 }
 
 /**
- * 分析画面：用户点开始、选好视觉模型后才调用。
- * 口播镜头不看画面；同一段内容在项目里只分析一次，换批次只补写这条来源的说明。
+ * 选好理解方式与模型、显式开始后才调用。文件名整理只读文字资料。
+ * 画面分析跳过口播，并按内容复用有效区间；两种方式均保留人工说明。
  */
 export async function organizeFormulaMaterialNotes(db: Database.Database, projectId: string, batchId: string,
   input: { expectedRevision: number; signal?: AbortSignal; mode?: 'filename' | 'video' }, model: VideoContentModel | TextJsonModel,

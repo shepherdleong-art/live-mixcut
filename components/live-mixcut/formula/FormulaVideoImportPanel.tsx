@@ -324,7 +324,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
         : '根据文件名与素材表整理内容说明，只发送文字资料。文件名整理不确认实际画面和有效区间，制作前仍需完成画面分析。'} 此步骤不识别原声。选好方式与模型后点击开始，停止后可继续未完成项。</p>
       {scopeHint && <p className="text-xs text-ink-secondary">{scopeHint}</p>}
       {!models?.length && <p className="text-xs text-ink-secondary">暂时没有可用的画面理解模型，可以先导入视频并手动填写说明。</p>}
-      {notes?.run && <p role="status" className="text-sm text-ink-secondary">{running ? '正在分析' : notes.run.state === 'completed' ? '本次分析完成' : '本次分析未全部完成'}：已保存 {notes.run.succeeded} / {notes.run.total} 项，保留已有说明 {notes.run.skipped} 项。{notes.run.message}</p>}
+      {notes?.run && <p role="status" className="text-sm text-ink-secondary">{running ? '正在分析' : notes.run.state === 'completed' ? '本次分析完成' : '本次分析未全部完成'}：已保存 {notes.run.succeeded} / {notes.run.total} 项，跳过 {notes.run.skipped} 项。{notes.run.message}</p>}
     </div>
     <div className="flex flex-wrap gap-4">
       <label className={`inline-flex cursor-pointer items-center rounded-lg border border-hairline bg-surface px-3 py-2 text-sm text-ink focus-within:ring-2 focus-within:ring-accent ${busy || !index ? 'opacity-50' : 'hover:bg-surface-subtle'}`}><span>选择视频</span>
