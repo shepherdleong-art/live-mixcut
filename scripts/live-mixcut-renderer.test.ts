@@ -385,9 +385,6 @@ try {
   } }), /中止|abort/);
   assert.equal(cancelledWhileEncoding, true, '取消发生在 FFmpeg 已报告实际进度之后');
   assert.deepEqual(renderedFiles(), completedFiles, '取消后的临时视频和封面应清理，既有结果保持');
-  process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '0';
-  await assert.rejects(() => renderBatchOutputVersion(renderInput), /暂不可用/);
-  process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
   await assert.rejects(() => renderBatchOutputVersion({ ...renderInput, projectId: 'foreign' }), /谱系/);
   const incomplete = current().audioPlan!.clips.find(clip => clip.kind === 'narration')!;
   edit({ type: 'delete_audio_clip', track: 'narration', clipId: incomplete.id });

@@ -28,3 +28,18 @@
 7. 再次通过原生确认退出。
 
 本切片完成空库启动、新建、刷新、取消退出、退出清理与重开回读。没有调用模型，没有使用用户真实产品素材。后续导入、制作、编辑、包装和导出能力由各自工单继续验收；真实模型质量及用户产品素材最终视听验收不属于本记录。
+
+## 独立应用回归适配
+
+集成初轮回归发现六项测试仍假定实拍混剪是原宿主中可以关闭的可选模块。独立应用始终提供该能力，旧 `CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE=0` 不再禁用应用。此次只调整测试，没有修改生产规则。
+
+- 输入修订测试增加独立应用始终启用的断言。
+- 配音阶段和包装审片测试验证旧宿主开关不阻止编辑及返工确认。
+- 渲染、执行和选片测试删除只用于宿主功能禁用的案例；真实媒体渲染、取消、跨任务归属、暂停恢复、输入冻结、编辑中迟到结果拒绝和重启恢复断言保留。
+- 六项定向回归 `input-revision`、`narration-stage`、`output-packaging`、`renderer`、`execution`、`selection` 均通过；对应文件 ESLint 检查通过。
+
+复核命令：
+
+```sh
+node scripts/live-mixcut-port/run-tests.mjs scripts/live-mixcut-input-revision.test.ts scripts/live-mixcut-narration-stage.test.ts scripts/live-mixcut-output-packaging.test.ts scripts/live-mixcut-renderer.test.ts scripts/live-mixcut-execution.test.ts scripts/live-mixcut-selection.test.ts
+```

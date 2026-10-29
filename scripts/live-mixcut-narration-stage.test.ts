@@ -101,10 +101,8 @@ try {
   assert.equal(materializeFormulaOutput(db, 'p', batchId, timelines[0].stageId!, request), editable.outputVersionId);
   assert.deepEqual(getBatchOutputArrangementView(db, 'p', batchId, request.outputs[0].planId), edited, '重复续接不能覆盖用户修改');
   process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '0';
-  assert.equal(getBatchOutputArrangementView(db, 'p', batchId, request.outputs[0].planId).editable, false, '关闭公式能力后保留数据但不能编辑');
-  assert.match(getBatchOutputArrangementView(db, 'p', batchId, request.outputs[0].planId).formulaPreview!.message, /暂不可用/);
-  assert.throws(() => applyBatchOutputClipEdit(db, 'p', batchId, request.outputs[0].planId, { type: 'delete', clipId: editable.clips[0].clipId,
-    expectedEditRevision: edited.editRevision, expectedOutputVersionId: edited.outputVersionId! }), /暂不可用/);
+  assert.deepEqual(getBatchOutputArrangementView(db, 'p', batchId, request.outputs[0].planId), edited,
+    '原宿主开关不影响独立应用的编辑能力和已保存声音修改');
   process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
   for (const timeline of timelines) {
     assert(timeline.result?.status === 'planned');
