@@ -47,7 +47,8 @@ try {
   const { beginFormulaInputRevision } = await import('../lib/live-mixcut/formula/input-revision.ts');
   const openInput = { expectedBatchVersionId: first.batchVersionId, expectedInputRevision: 1 };
   process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '0';
-  assert.throws(() => beginFormulaInputRevision(db, 'p', batchId, openInput), /不可用/);
+  const { liveMixcutFeatureEnabled } = await import('../lib/live-mixcut/config.ts');
+  assert.equal(liveMixcutFeatureEnabled(), true, '独立应用不再受原宿主的可选功能开关影响');
   process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
   const ordinary = createBatchProduction(db, 'p', '普通批次');
   assert.throws(() => beginFormulaInputRevision(db, 'p', ordinary, openInput), /实拍公式/);
