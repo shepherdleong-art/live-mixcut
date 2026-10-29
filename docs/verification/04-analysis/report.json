@@ -1,0 +1,46 @@
+{
+  "projectId": "94a6d957-c178-4f1d-a702-5bb58cbb0b53",
+  "batchId": "9fe7dc46-4033-4709-89b4-62c443369a70",
+  "calls": [
+    {
+      "kind": "columns",
+      "model": "fixture-a"
+    },
+    {
+      "kind": "columns",
+      "model": "fixture-b"
+    },
+    {
+      "kind": "filename",
+      "model": "fixture-a",
+      "items": [
+        "G1_正面.mp4"
+      ]
+    },
+    {
+      "kind": "vision",
+      "model": "fixture-a",
+      "images": 3
+    },
+    {
+      "kind": "vision",
+      "model": "fixture-b",
+      "images": 3
+    },
+    {
+      "kind": "vision",
+      "model": "fixture-b",
+      "images": 3
+    },
+    {
+      "kind": "vision",
+      "model": "fixture-b",
+      "images": 3
+    }
+  ],
+  "manualProfileId": "a6c39452-f15b-41c5-988e-be5613761cee",
+  "analysisId": "ff5f583c-c916-494d-b5ea-d21fb59f9182",
+  "restartReadback": true,
+  "pageErrors": [],
+  "fixtureErrors": []
+}

@@ -7,11 +7,13 @@ import { groupFormulaVideoUploads } from '@/lib/live-mixcut/formula/video-upload
 import { fingerprintsEqual } from '@/lib/live-mixcut/fingerprint-format';
 
 type MaterialModel = { id: string; name: string; model: string };
-type NotesView = FormulaMaterialNotesView & { videoProviders?: MaterialModel[] };
+type NotesView = FormulaMaterialNotesView & { videoProviders?: MaterialModel[]; aiProviders?: MaterialModel[] };
 // 与后台「这次要不要分析这一段」一致：口播镜头不看画面；范围外的编号（没选中的脚本用不到）不花钱；
 // 已经看过实际画面的 AI 说明不用重做，只有按文件名整理的说明要补看画面。
-const pendingNote = (item: FormulaMaterialNoteItem) => item.inScope && item.available && !item.excluded && !item.voiceOver
-  && (!item.profile || (item.profile.origin === 'ai' && (item.stale || item.profile.provenance.visualObservation !== true)));
+const pendingNote = (item: FormulaMaterialNoteItem, mode: 'filename' | 'video') => item.inScope && item.available && !item.excluded
+  && (mode === 'video' ? !item.voiceOver && (!item.analysis || !item.profile
+    || (item.profile.origin === 'ai' && (item.stale || item.profile.provenance.visualObservation !== true)))
+    : !item.profile || (item.profile.origin === 'ai' && item.stale));
 const toSeconds = (us: number) => (us / 1_000_000).toFixed(1);
 
 async function read<T>(response: Response): Promise<T> {
@@ -129,6 +131,8 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
   const [editing, setEditing] = useState<{ item: FormulaMaterialNoteItem; revision: number } | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
   const organizeRef = useRef<AbortController | null>(null);
+  const [analysisMode, setAnalysisMode] = useState<'filename' | 'video'>('video');
+  const [stopping, setStopping] = useState(false);
   const materialsUrl = `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/materials?projectId=${encodeURIComponent(projectId)}`;
   const notesUrl = `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/material-notes?projectId=${encodeURIComponent(projectId)}`;
   const loadIndex = useCallback(async (signal?: AbortSignal) => {
@@ -151,22 +155,39 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
     return () => controller.abort();
   }, [materialsUrl, notesUrl, inputRevision]);
   const organize = useCallback(async (current: NotesView, modelId: string) => {
-    if (organizeRef.current || readOnly || !current.videoProviders?.some(model => model.id === modelId)) return;
+    if (organizeRef.current || readOnly || !(analysisMode === 'video' ? current.videoProviders : current.aiProviders)?.some(model => model.id === modelId)) return;
     const controller = new AbortController();
     organizeRef.current = controller;
     setOrganizing(true); setError('');
     try {
       const next = await read<NotesView>(await fetch(notesUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
-        body: JSON.stringify({ expectedRevision: current.revision, providerId: modelId }) }));
+        body: JSON.stringify({ expectedRevision: current.revision, providerId: modelId, mode: analysisMode }) }));
       controller.signal.throwIfAborted();
-      setNotes({ ...next, videoProviders: current.videoProviders });
+      setNotes({ ...next, videoProviders: current.videoProviders, aiProviders: current.aiProviders });
       await onChanged();
     } catch (err) {
       if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '整理失败');
       await loadNotes().catch(() => {});
-    } finally { organizeRef.current = null; setOrganizing(false); }
-  }, [notesUrl, readOnly, onChanged, loadNotes]);
+    } finally { if (organizeRef.current === controller) { organizeRef.current = null; setOrganizing(false); } }
+  }, [notesUrl, readOnly, onChanged, loadNotes, analysisMode]);
   const running = notes?.run?.state === 'running';
+  async function stopOrganize(): Promise<boolean> {
+    if (stopping) return false;
+    setStopping(true); setError('');
+    organizeRef.current?.abort();
+    try {
+      const latest = await loadNotes();
+      if (latest.run?.state === 'running') {
+        const next = await read<NotesView>(await fetch(notesUrl, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'cancel', runId: latest.run.id, expectedRevision: latest.revision }) }));
+        setNotes({ ...next, aiProviders: latest.aiProviders, videoProviders: latest.videoProviders });
+      }
+      return true;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '停止失败，请重试');
+      return false;
+    } finally { setStopping(false); }
+  }
   useEffect(() => {
     if (!running && !organizing) return;
     const controller = new AbortController();
@@ -256,7 +277,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
       const next = await read<NotesView>(await fetch(notesUrl, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ bindingId: editing.item.bindingId, expectedRevision: editing.revision,
           expectedProfileId: editing.item.profile?.id ?? null, content }) }));
-      setNotes({ ...next, videoProviders: notes?.videoProviders }); setEditing(null);
+      setNotes({ ...next, videoProviders: notes?.videoProviders, aiProviders: notes?.aiProviders }); setEditing(null);
       await onChanged();
     } catch (err) { setError(err instanceof Error ? err.message : '保存失败'); }
     finally { setBusy(false); }
@@ -265,37 +286,45 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
   const bindings = index?.bindings ?? [];
   const notesById = new Map((notes?.items ?? []).map(item => [item.bindingId, item]));
   const items = notes?.items.filter(item => !item.excluded) ?? [];
-  const remaining = items.filter(pendingNote).length;
+  const remaining = items.filter(item => pendingNote(item, analysisMode)).length;
   const scope = notes?.analysisScope;
-  const inScope = items.filter(item => item.inScope && item.available && !item.voiceOver);
-  const outOfScope = items.filter(item => !item.inScope && item.available && !item.voiceOver);
+  const inScope = items.filter(item => item.inScope && item.available && (analysisMode === 'filename' || !item.voiceOver));
+  const outOfScope = items.filter(item => !item.inScope && item.available && (analysisMode === 'filename' || !item.voiceOver));
   const scopeHint = scope?.basis === 'selected-scripts'
     ? `本次只分析第二步选中脚本用到的 ${inScope.length} 段素材；另有 ${outOfScope.length} 段没被选中的脚本用到，不分析也不花钱。`
     : scope?.basis === 'all-scripts' ? '还没在第二步选中脚本，先按全部脚本用到的素材分析。' : '';
   const missing = index?.codes.filter(code => code.status !== 'available' && (code.defined || code.referencedBy.length)) ?? [];
   const visible = showAll ? bindings : bindings.slice(0, 20);
-  const models = notes?.videoProviders;
+  const models = analysisMode === 'video' ? notes?.videoProviders : notes?.aiProviders;
   const selectedModelId = models?.some(model => model.id === providerId) ? providerId : '';
   return <div className="card space-y-3 p-4" aria-label="实拍视频导入与整理">
     <h2 className="text-base font-semibold text-ink">导入素材与分析画面</h2>
     <p className="text-sm text-ink-secondary">选择视频或整个文件夹，系统会分批复制到项目中，按文件名直接读出编号、口播台词和全景标记。导入不会调用 AI；选好模型后点「分析画面」才会看视频画面，为每段非口播素材找出有效片段并留一句画面描述。口播镜头不看画面。原文件保持不变。</p>
     <div className="space-y-2 rounded-lg border border-hairline bg-surface-subtle p-3">
+      <div className="flex flex-wrap gap-4 text-sm text-ink">
+        {([['filename', '根据文件名整理'], ['video', '分析视频画面']] as const).map(([value, label]) => <label key={value} className="flex items-center gap-2">
+          <input type="radio" name={`material-analysis-${batchId}`} checked={analysisMode === value} disabled={readOnly || busy || stopping}
+            onChange={() => { void (async () => { if ((running || organizing) && !await stopOrganize()) return; setAnalysisMode(value); setProviderId(''); })(); }} />{label}
+        </label>)}
+      </div>
       <div className="flex flex-wrap items-center gap-2">
-        <label className="text-sm text-ink">画面分析模型
-          <select aria-label="画面分析模型" value={selectedModelId} disabled={readOnly || busy || running || organizing || !models?.length}
-            onChange={event => setProviderId(event.target.value)} className="ml-2 rounded-lg border border-hairline bg-surface px-3 py-2 text-sm text-ink">
+        <label className="text-sm text-ink">{analysisMode === 'video' ? '画面分析模型' : '文件名整理模型'}
+          <select aria-label={analysisMode === 'video' ? '画面分析模型' : '文件名整理模型'} value={selectedModelId} disabled={readOnly || busy || stopping || !models?.length}
+            onChange={event => { const value = event.target.value; void (async () => { if ((running || organizing) && !await stopOrganize()) return; setProviderId(value); })(); }} className="ml-2 rounded-lg border border-hairline bg-surface px-3 py-2 text-sm text-ink">
             <option value="">{models?.length ? '请选择模型' : '暂无可用模型'}</option>
             {models?.map(model => <option key={model.id} value={model.id}>{model.name} · {model.model}</option>)}
           </select>
         </label>
-        <button type="button" className="btn-secondary" disabled={readOnly || busy || running || organizing || !!editing || !selectedModelId || !remaining}
-          onClick={() => { if (notes) void organize(notes, selectedModelId); }}>{organizing || running ? '正在分析…' : `分析画面（${remaining} 项待分析）`}</button>
-        {organizing && <button type="button" className="btn-secondary" onClick={() => organizeRef.current?.abort()}>停止本次分析</button>}
+        <button type="button" className="btn-secondary" disabled={readOnly || busy || stopping || running || organizing || !!editing || !selectedModelId || !remaining}
+          onClick={() => { if (notes) void organize(notes, selectedModelId); }}>{organizing || running ? '正在处理…' : analysisMode === 'video' ? `分析画面（${remaining} 项待分析）` : `开始整理（${remaining} 项待整理）`}</button>
+        {(organizing || running) && <button type="button" className="btn-secondary" disabled={stopping} onClick={() => void stopOrganize()}>{stopping ? '正在停止…' : '停止本次分析'}</button>}
       </div>
-      <p className="text-xs text-ink-secondary">抽取实际视频画面发送给所选模型，找出有效片段并留一句画面描述，供 AI 判断挑补镜和替代镜头使用；已保存的人工说明保留。口播镜头不做画面分析。同一段素材换批次不会重复分析。此步骤不识别原声。停止后可继续未完成项。</p>
+      <p className="text-xs text-ink-secondary">{analysisMode === 'video'
+        ? '抽取实际视频画面发送给所选模型，找出有效片段并留一句画面描述。人工说明保留，口播镜头不做画面分析，同一段素材换批次不重复分析。'
+        : '根据文件名与素材表整理内容说明，只发送文字资料。文件名整理不确认实际画面和有效区间，制作前仍需完成画面分析。'} 此步骤不识别原声。选好方式与模型后点击开始，停止后可继续未完成项。</p>
       {scopeHint && <p className="text-xs text-ink-secondary">{scopeHint}</p>}
       {!models?.length && <p className="text-xs text-ink-secondary">暂时没有可用的画面理解模型，可以先导入视频并手动填写说明。</p>}
-      {notes?.run && <p role="status" className="text-sm text-ink-secondary">{running ? '正在分析' : notes.run.state === 'completed' ? '本次分析完成' : '本次分析未全部完成'}：已保存 {notes.run.succeeded} / {notes.run.total} 项，保留已有说明 {notes.run.skipped} 项。{notes.run.message}</p>}
+      {notes?.run && <p role="status" className="text-sm text-ink-secondary">{running ? '正在分析' : notes.run.state === 'completed' ? '本次分析完成' : '本次分析未全部完成'}：已保存 {notes.run.succeeded} / {notes.run.total} 项，跳过 {notes.run.skipped} 项。{notes.run.message}</p>}
     </div>
     <div className="flex flex-wrap gap-4">
       <label className={`inline-flex cursor-pointer items-center rounded-lg border border-hairline bg-surface px-3 py-2 text-sm text-ink focus-within:ring-2 focus-within:ring-accent ${busy || !index ? 'opacity-50' : 'hover:bg-surface-subtle'}`}><span>选择视频</span>
