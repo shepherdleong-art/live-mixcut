@@ -125,6 +125,17 @@ try {
     assert.equal(fingerprint(previewBytes), stage.items[0].audio.fingerprint, 'preview serves the immutable imported fingerprint');
     const pcm = decode(preview); assert.deepEqual(pcm, decode(voice), 'all stereo PCM samples retain the complete imported take');
     const previewTones = tones(pcm, test.duration);
+    if (!caseIndex) {
+      await page.getByRole('button', { name: '检查成片', exact: true }).click();
+      const preview = page.locator('section[aria-label="成片实时预览"]');
+      await expect(preview).toBeVisible();
+      await preview.getByRole('button', { name: '播放', exact: true }).click();
+      await expect.poll(async () => Number(await preview.getByLabel('播放位置', { exact: true }).inputValue()), { timeout: 15000 }).toBeGreaterThan(2.3);
+      await expect(preview.getByLabel(/字幕：轻松擦洗/)).toBeVisible();
+      await page.screenshot({ path: path.join(fixture.evidence, 'external-live-preview.png'), fullPage: true });
+      await preview.getByRole('button', { name: '暂停', exact: true }).click();
+      report.checks.push('real production UI plays the imported take and displays the second manual SRT cue');
+    }
     await fixture.request(`${c.base}/outputs/${plan}/clips${c.q}`, { type: 'set_narration_gain', gainDb: -3,
       expectedOutputVersionId: arrangement.outputVersionId, expectedEditRevision: arrangement.editRevision });
     await poll(async () => {
