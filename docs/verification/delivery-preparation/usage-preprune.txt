@@ -1,0 +1,7 @@
+usage ledger lifecycle idempotence passed
+usage ledger interrupted owner is never charged
+usage ledger invalid snapshot is never charged
+(node:6867) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Users/liangpeijian/.codex/worktrees/mixcut-delivery-prep/%E5%AE%9E%E6%8B%8D%E6%B7%B7%E5%89%AA-AI-movie-cutting/scripts/usage-ledger.test.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /Users/liangpeijian/.codex/worktrees/mixcut-delivery-prep/实拍混剪-AI-movie-cutting/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)

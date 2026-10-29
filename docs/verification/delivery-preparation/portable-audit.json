@@ -1,0 +1,144 @@
+{
+  "label": "candidate-cleanup-elWgUPJL05Df1e21xW3Bo",
+  "preflightOnly": true,
+  "date": "2026-10-29T17:08:57.106Z",
+  "sourceBuildRoot": "/Users/liangpeijian/.codex/worktrees/mixcut-delivery-prep/实拍混剪-AI-movie-cutting",
+  "driverRoot": "/Users/liangpeijian/.codex/worktrees/mixcut-09-export/实拍混剪-AI-movie-cutting",
+  "sourceRevision": "dd05eaeb00332c4c1ebd9d44a1143a76d2e074bc",
+  "relocation": "/private/tmp/live-mixcut-portable-eXjjwk",
+  "payload": "/private/tmp/live-mixcut-portable-eXjjwk/.next/standalone",
+  "evidence": "/private/tmp/live-mixcut-portable-eXjjwk/evidence",
+  "dataRoot": "/private/tmp/live-mixcut-portable-eXjjwk/independent-data",
+  "copied": "only the prebuilt .next/standalone directory",
+  "fileCount": 7623,
+  "links": [
+    {
+      "relative": "packaging/node_modules/.bin/browsers",
+      "target": "/private/tmp/live-mixcut-portable-eXjjwk/.next/standalone/packaging/node_modules/@puppeteer/browsers/lib/main-cli.js"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/esbuild",
+      "target": "/private/tmp/live-mixcut-portable-eXjjwk/.next/standalone/packaging/node_modules/esbuild/bin/esbuild"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/giget",
+      "target": "/private/tmp/live-mixcut-portable-eXjjwk/.next/standalone/packaging/node_modules/giget/dist/cli.mjs"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/hyperframes",
+      "target": "/private/tmp/live-mixcut-portable-eXjjwk/.next/standalone/packaging/node_modules/hyperframes/bin/hyperframes.mjs"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/hyperframes-localize-fonts",
+      "target": "/private/tmp/live-mixcut-portable-eXjjwk/.next/standalone/packaging/node_modules/hyperframes/bin/hyperframes-localize-fonts.mjs"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/is-docker",
+      "target": "/private/tmp/live-mixcut-portable-eXjjwk/.next/standalone/packaging/node_modules/is-docker/cli.js"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/is-inside-container",
+      "target": "/private/tmp/live-mixcut-portable-eXjjwk/.next/standalone/packaging/node_modules/is-inside-container/cli.js"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/nanoid",
+      "target": "/private/tmp/live-mixcut-portable-eXjjwk/.next/standalone/packaging/node_modules/nanoid/bin/nanoid.cjs"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/prettier",
+      "target": "/private/tmp/live-mixcut-portable-eXjjwk/.next/standalone/packaging/node_modules/prettier/bin/prettier.cjs"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/semver",
+      "target": "/private/tmp/live-mixcut-portable-eXjjwk/.next/standalone/packaging/node_modules/semver/bin/semver.js"
+    }
+  ],
+  "externalLinks": [],
+  "credentialPaths": [],
+  "forbiddenRootsAbsent": [
+    "data",
+    "storage",
+    "outputs",
+    ".git",
+    ".cache",
+    ".scratch",
+    "docs",
+    "scripts",
+    "desktop",
+    "dist-desktop",
+    ".venv-litellm",
+    "python-runtime"
+  ],
+  "buildId": "elWgUPJL05Df1e21xW3Bo",
+  "buildStamp": {
+    "version": 1,
+    "newestSourceMs": 1793293608346.2595,
+    "newestSourcePath": "scripts/sync-standalone-assets.mjs",
+    "newestDepsMs": 1793293401277.8596,
+    "writtenAt": "2026-10-29T17:07:03.827Z"
+  },
+  "fingerprints": {
+    "server.js": "4fb7520e668cae40519aa4a7b600a58a43834cd0c7acc056e97c8b8a7d47a666",
+    "runtime/server-entry.js": "a3475eff57044713fe47a8a2ac4f7ab587df7b14365e5a61616ada000378de0b",
+    "packaging/package-video.mjs": "538e270e8453f9a2493b4bd3e4080a3ca9bad301c2816e6e226d34a3c823654a",
+    "packaging/film-runtime.json": "1c7fe66625cb2519c9375e11881a958ecff0f689da3a17f9ea661f8902bd8239"
+  },
+  "tracedSourceDirectories": [
+    "app",
+    "components",
+    "lib"
+  ],
+  "tracedSourceNote": "These directories were already present in the built Next payload; no checkout source folders were added.",
+  "machine": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "node": "v22.22.2"
+  },
+  "clearedInheritedEnvironmentKeys": [
+    "ALL_PROXY",
+    "HTTPS_PROXY",
+    "HTTP_PROXY",
+    "NO_PROXY",
+    "all_proxy",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy",
+    "LIVE_MIXCUT_PREFLIGHT_BUILD_ROOT",
+    "LIVE_MIXCUT_PREFLIGHT_DRIVER_ROOT",
+    "LIVE_MIXCUT_PREFLIGHT_LABEL"
+  ],
+  "fixtureRuntimeOverrides": {
+    "CREATIVE_STUDIO_PACKAGING_DIR": "",
+    "CREATIVE_STUDIO_PACKAGING_NODE": "",
+    "CREATIVE_STUDIO_FFMPEG": "",
+    "CREATIVE_STUDIO_FFPROBE": "",
+    "CREATIVE_STUDIO_APPLICATION_ROOT": "",
+    "CREATIVE_STUDIO_STANDALONE_ROOT": "",
+    "CREATIVE_STUDIO_SERVER_ROOT": "/private/tmp/live-mixcut-portable-eXjjwk/.next/standalone",
+    "CREATIVE_STUDIO_STANDALONE_SERVER": "/private/tmp/live-mixcut-portable-eXjjwk/.next/standalone/server.js",
+    "CREATIVE_STUDIO_INSTANCE_ID": "478e860f-c7b6-4b05-88e7-77ea98d13713",
+    "NODE_PATH": "",
+    "NODE_OPTIONS": ""
+  },
+  "result": "passed",
+  "publications": [
+    {
+      "name": "v1",
+      "video": "live-mixcut/exports/20261030-K店-EXPORT09-实拍混剪-技术验收/成片/EXPORT09-脚本12-第01份-f3.mp4",
+      "cover": "live-mixcut/exports/20261030-K店-EXPORT09-实拍混剪-技术验收/成片/EXPORT09-脚本12-第01份-f3-封面.jpg",
+      "fullRenderContractHash": "rnd_ac0f1a4673bad11b684af8f0b97389a8"
+    },
+    {
+      "name": "v2",
+      "video": "live-mixcut/exports/20261030-K店-EXPORT09-实拍混剪-技术验收/成片/EXPORT09-脚本12-第01份-f3-v2.mp4",
+      "cover": "live-mixcut/exports/20261030-K店-EXPORT09-实拍混剪-技术验收/成片/EXPORT09-脚本12-第01份-f3-v2-封面.jpg",
+      "fullRenderContractHash": "rnd_5fcfff6a0cd264c2ea63ca2f83241284"
+    },
+    {
+      "name": "v3",
+      "video": "live-mixcut/exports/20261030-K店-EXPORT09-实拍混剪-技术验收/成片/EXPORT09-脚本12-第01份-f3-v3.mp4",
+      "cover": "live-mixcut/exports/20261030-K店-EXPORT09-实拍混剪-技术验收/成片/EXPORT09-脚本12-第01份-f3-v3-封面.jpg",
+      "fullRenderContractHash": "rnd_fdd0373bde842616955d4a1dd1302578"
+    }
+  ]
+}
