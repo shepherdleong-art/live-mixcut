@@ -1,0 +1,30 @@
+{
+  "afterRestart": {
+    "extraction": {
+      "state": "failed",
+      "providerId": "0f941afb-a4f0-46c3-8bf7-fe43c44b1dca",
+      "providerName": "本地制作验收",
+      "model": "fixture-model",
+      "promptVersion": "formula-columns/1",
+      "fingerprint": "fd337769c7d6af04f2674454adb2f7a8db2961c76164da0ca2b848c5e1df9f35",
+      "startedAt": "2026-10-29T16:32:27.750Z",
+      "completedSheets": 0,
+      "totalSheets": 1,
+      "message": "AI 识别已中断或超时，可重试或手动选择列"
+    },
+    "materialRun": {
+      "id": "602c0b26-900c-4e90-a679-922c0a71c6d2",
+      "state": "cancelled",
+      "providerName": "本地制作验收",
+      "model": "fixture-model",
+      "total": 1,
+      "succeeded": 0,
+      "skipped": 0,
+      "errors": [],
+      "message": "本次分析已停止，已保存结果保留，可继续未完成项",
+      "mode": "video"
+    }
+  },
+  "tableRetryCompleted": true,
+  "materialRetryCompleted": true
+}

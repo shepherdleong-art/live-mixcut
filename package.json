@@ -6,11 +6,11 @@
   "main": "dist-desktop/main.js",
   "scripts": {
     "setup:packaging": "node scripts/setup-packaging-runtime.mjs",
-    "dev": "next dev --hostname 127.0.0.1",
+    "dev": "node scripts/run-next.mjs dev --hostname 127.0.0.1",
     "build:desktop": "tsc -p desktop/tsconfig.json",
     "dev:desktop": "npm run build:desktop && electron .",
     "build": "node scripts/build-production.mjs",
-    "start": "next start --hostname 127.0.0.1",
+    "start": "node scripts/run-next.mjs start --hostname 127.0.0.1",
     "lint": "eslint",
     "typecheck": "tsc --noEmit"
   },

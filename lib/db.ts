@@ -4,12 +4,18 @@ import fs from 'node:fs';
 import { dataRoot } from './data-root.ts';
 import { initUsageSchema } from './usage-schema.ts';
 import { seedAuxiliaryProviders } from './seed.ts';
-let db: Database.Database | null = null;
+import { processLifecycle } from './process-lifecycle.ts';
+const usageReadyInThisBundle = new WeakSet<Database.Database>();
 
 /** Independent application core. Live-mixcut migrations retain their own safety gate. */
 export function getDb(): Database.Database {
- if (db) return db;
  const file = path.join(dataRoot(), 'data', 'workbench.db');
+ const cached = processLifecycle.databases.get(file);
+ if (cached) {
+  if (!usageReadyInThisBundle.has(cached)) { initUsageSchema(cached); usageReadyInThisBundle.add(cached); }
+  return cached;
+ }
+ if (processLifecycle.shuttingDown) throw new Error('实拍服务正在退出，数据库连接已关闭');
  fs.mkdirSync(path.dirname(file), { recursive: true });
  const opened = new Database(file);
  try {
@@ -72,8 +78,9 @@ CREATE TABLE IF NOT EXISTS font_favorites (
    opened.prepare('INSERT INTO app_schema_migrations (version, appliedAt) VALUES (1, ?)').run(new Date().toISOString());
   })();
   initUsageSchema(opened);
+  usageReadyInThisBundle.add(opened);
   seedAuxiliaryProviders(opened);
-  db = opened;
+  processLifecycle.databases.set(file, opened);
   return opened;
  } catch (error) {
   opened.close();
@@ -81,6 +88,7 @@ CREATE TABLE IF NOT EXISTS font_favorites (
  }
 }
 export function closeDb(): void {
- db?.close();
- db = null;
+ const file = path.join(dataRoot(), 'data', 'workbench.db');
+ processLifecycle.databases.get(file)?.close();
+ processLifecycle.databases.delete(file);
 }

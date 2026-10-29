@@ -1,0 +1,27 @@
+{
+  "afterRestart": {
+    "extraction": {
+      "state": "running",
+      "providerId": "52d4d98d-e900-4060-b201-430f775e5a33",
+      "providerName": "本地制作验收",
+      "model": "fixture-model",
+      "promptVersion": "formula-columns/1",
+      "fingerprint": "98dd34a94b5a8ae0dfa9e2b3defa113c20f0415e14d155f67232f0d89151de0a",
+      "startedAt": "2026-10-29T16:27:20.522Z",
+      "completedSheets": 0,
+      "totalSheets": 1
+    },
+    "materialRun": {
+      "id": "725308e9-82bb-41ad-a9d9-9dbb880b4431",
+      "state": "running",
+      "providerName": "本地制作验收",
+      "model": "fixture-model",
+      "total": 1,
+      "succeeded": 0,
+      "skipped": 0,
+      "errors": [],
+      "message": null,
+      "mode": "video"
+    }
+  }
+}

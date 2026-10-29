@@ -1,0 +1,113 @@
+{
+  "media": {
+    "pid": 97166,
+    "parent": 96728,
+    "command": "/Users/liangpeijian/.codex/worktrees/mixcut-06-recovery/实拍混剪-AI-movie-cutting/node_modules/ffmpeg-static/ffmpeg -re -i /var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-production-GsKHX0/storage/live-mixcut/media/864fb81c-beec-410e-a643-26488f995b05/89a63cf7b6a853f2bba7fe76c7d0c473630c7a8cf3b3225af7f847f9c39639c8.mp4 -map 0:a:0 -vn -af aresample=16000:async=1:first_pts=0,apad -t 4 -ac 1 -ar 16000 -c:a pcm_s16le -y /var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-production-GsKHX0/storage/live-mixcut/speech-temp/source-ZQYamo/source.wav"
+  },
+  "code": 0,
+  "signal": null,
+  "exitAt": 1793291564948,
+  "taskId": "7c44b1dc-36fc-430c-883f-7622bba8a6c3",
+  "childReapedAtExit": true,
+  "prior": {
+    "id": "2b647acc-024f-4e40-a478-c62ff5505c5e",
+    "attemptNumber": 1,
+    "status": "interrupted",
+    "progressJson": {
+      "phase": "running"
+    },
+    "resultJson": null,
+    "errorCode": null,
+    "errorMessage": null,
+    "startedAt": "2026-10-29T16:32:44.668Z",
+    "finishedAt": "2026-10-29T16:32:44.930Z",
+    "createdAt": "2026-10-29T16:32:44.668Z"
+  },
+  "completed": {
+    "id": "7c44b1dc-36fc-430c-883f-7622bba8a6c3",
+    "projectId": "864fb81c-beec-410e-a643-26488f995b05",
+    "batchId": "a5703660-be99-4474-bf36-6b3a9874bf5a",
+    "workType": "formula_stage",
+    "targetKind": "formula_stage",
+    "targetId": "cb175faa-c9af-4e67-8f60-871635797d28",
+    "status": "succeeded",
+    "requestKey": "formula:speech:cb175faa-c9af-4e67-8f60-871635797d28",
+    "expectedState": "running",
+    "progressJson": {},
+    "attemptCount": 2,
+    "createdAt": "2026-10-29T16:32:44.667Z",
+    "updatedAt": "2026-10-29T16:32:49.771Z",
+    "attempts": [
+      {
+        "id": "2b647acc-024f-4e40-a478-c62ff5505c5e",
+        "attemptNumber": 1,
+        "status": "interrupted",
+        "progressJson": {
+          "phase": "running"
+        },
+        "resultJson": null,
+        "errorCode": null,
+        "errorMessage": null,
+        "startedAt": "2026-10-29T16:32:44.668Z",
+        "finishedAt": "2026-10-29T16:32:44.930Z",
+        "createdAt": "2026-10-29T16:32:44.668Z"
+      },
+      {
+        "id": "5c7f2b21-9c4e-46ea-a412-fe89afedb254",
+        "attemptNumber": 2,
+        "status": "succeeded",
+        "progressJson": {
+          "phase": "formula_source_speech_done",
+          "description": "原声台词已识别，等待逐条声音编排与审片",
+          "percent": 1
+        },
+        "resultJson": {
+          "algorithmVersion": "formula-source-speech/1",
+          "executionReady": false,
+          "assetId": "16d862fd-e7ad-42ce-ad3d-c074a8bcf801",
+          "contentFingerprint": "sha256:89a63cf7b6a853f2bba7fe76c7d0c473630c7a8cf3b3225af7f847f9c39639c8",
+          "status": "transcribed",
+          "sourceId": "ec34c862-ae8f-4ca6-a762-509d453cd08d",
+          "mediaDurationUs": 4000000,
+          "reviewStatus": "pending",
+          "text": "坐得稳。",
+          "words": [
+            {
+              "text": "坐得稳",
+              "startUs": 250000,
+              "endUs": 2750000
+            }
+          ],
+          "audioStreamIndex": 0,
+          "transcriptionIdentity": {
+            "adapterVersion": "volc-flash-asr/1",
+            "model": "volc.seedasr.auc",
+            "endpointHash": "00bdd5fb243cf630659076870132a8673c1a99b57f5365c499c32f47dab58718"
+          },
+          "cleaned": {
+            "text": "坐得稳",
+            "words": [
+              {
+                "text": "坐得稳",
+                "startUs": 250000,
+                "endUs": 2750000
+              }
+            ],
+            "startUs": 250000,
+            "endUs": 2750000,
+            "headCutEndUs": null,
+            "tailCutStartUs": null,
+            "removedHead": [],
+            "removedTail": []
+          }
+        },
+        "errorCode": null,
+        "errorMessage": null,
+        "startedAt": "2026-10-29T16:32:45.614Z",
+        "finishedAt": "2026-10-29T16:32:49.771Z",
+        "createdAt": "2026-10-29T16:32:45.614Z"
+      }
+    ]
+  },
+  "recovered": true
+}

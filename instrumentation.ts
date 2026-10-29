@@ -1,5 +1,5 @@
+import { processLifecycle } from './lib/process-lifecycle';
 const SHUTDOWN_TIMEOUT_MS = 15_000;
-let processShutdownHandlersRegistered = false;
 
 type GracefulShutdown = (opts: { timeoutMs: number }) => Promise<unknown>;
 type ProcessSignalHost = {
@@ -8,8 +8,8 @@ type ProcessSignalHost = {
 };
 
 function registerProcessShutdownHandlers(gracefulShutdown: GracefulShutdown): void {
-  if (processShutdownHandlersRegistered) return;
-  processShutdownHandlersRegistered = true;
+  if (processLifecycle.signalHandlersRegistered) return;
+  processLifecycle.signalHandlersRegistered = true;
   const runtimeProcess = (globalThis as typeof globalThis & { process?: ProcessSignalHost }).process;
   if (!runtimeProcess) return;
 

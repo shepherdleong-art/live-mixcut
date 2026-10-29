@@ -44,7 +44,9 @@ export async function createProductionFixture(options = {}) {
   mediaCommand(['-f', 'lavfi', '-i', 'sine=frequency=440:duration=2:sample_rate=48000', '-ac', '1', '-c:a', 'pcm_s16le', voiceWav]);
   const calls = [];
   const errors = [];
-  const controls = { failAsr: false, holdJudgment: false, release: null };
+  const pendingJudgments = [], pendingVision = [], pendingColumns = [];
+  const controls = { failAsr: false, holdJudgment: false, holdVision: false, holdColumns: false, pendingJudgments,
+    release() { for (const list of [pendingJudgments, pendingVision, pendingColumns]) for (const resolve of list.splice(0)) resolve(); } };
   const fixture = https.createServer({ cert: fs.readFileSync(cert), key: fs.readFileSync(key) }, async (request, response) => {
     try {
       const chunks = [];
@@ -64,6 +66,7 @@ export async function createProductionFixture(options = {}) {
             assert.equal((await sharp(Buffer.from(image.image_url.url.split(',')[1], 'base64')).metadata()).format, 'jpeg');
           }
           calls.push({ kind: 'vision', model: payload.model, images: images.length });
+          if (controls.holdVision) await new Promise(resolve => pendingVision.push(resolve));
           answer = { summary: '合成测试画面展示', sellingPoints: [], semanticTags: ['展示'], qualityIssues: [], coverFrameTimesUs: [],
             scenes: ranges.map(range => ({ ...range, description: '合成测试画面展示', labels: ['展示'], qualityScore: 1 })),
             usableRanges: ranges.map(range => ({ ...range, qualityScore: 1 })) };
@@ -71,13 +74,14 @@ export async function createProductionFixture(options = {}) {
           const prompt = JSON.parse(content);
           if (prompt.kind === 'scripts') {
             calls.push({ kind: 'columns', model: payload.model });
+            if (controls.holdColumns) await new Promise(resolve => pendingColumns.push(resolve));
             answer = { mapping: [{ sheetId: prompt.sheet.id, headerRow: 1, columns: {
               序号: 1, 平台: 2, 镜头数: 3, '预估时长(s)': 4, '画面分镜(逻辑镜号组合)': 5, 脚本文案: 6,
             } }] };
           } else if (prompt.kind === 'formula_judgment') {
             calls.push({ kind: 'judgment', model: payload.model, lines: prompt.script.lines,
               voiceOvers: prompt.voiceOvers, materials: prompt.materials.map(item => item.assetId) });
-            if (controls.holdJudgment) await new Promise(resolve => { controls.release = resolve; });
+            if (controls.holdJudgment) await new Promise(resolve => { pendingJudgments.push(resolve); });
             answer = { similar: prompt.voiceOvers.some(item => item.logicalCode === 'VO1') ? [{ lineIndex: 0, logicalCode: 'VO1' }] : [],
               bestVo: null, related: prompt.script.lines.map(line => ({ lineIndex: line.lineIndex, assetIds: prompt.materials.map(item => item.assetId) })) };
           } else throw new Error(`Unknown chat request kind: ${prompt.kind}`);
@@ -120,16 +124,22 @@ export async function createProductionFixture(options = {}) {
   await new Promise(resolve => fixture.listen(0, '127.0.0.1', resolve));
   const fixtureOrigin = `https://127.0.0.1:${fixture.address().port}`;
   const port = await freePort();
-  const origin = `http://127.0.0.1:${port}`;
+  let origin = `http://127.0.0.1:${port}`;
   let server;
   let logs = '';
   async function start() {
-    server = spawn(process.execPath, ['server.js'], { cwd: path.join(buildRoot, '.next/standalone'),
+    let launchLogs = '';
+    server = spawn(process.execPath, [options.launcher === 'runtime-entry' ? 'runtime/server-entry.js' : 'server.js'], { cwd: path.join(buildRoot, '.next/standalone'),
       env: { ...process.env, LIVE_MIXCUT_DATA_ROOT: root, CREATIVE_STUDIO_DATA_ROOT: root,
         CREATIVE_STUDIO_PACKAGING_DIR: path.join(buildRoot, 'packaging'), NODE_EXTRA_CA_CERTS: cert,
         FINAL_EDIT_ALIGNMENT_BASE_URL: fixtureOrigin, FINAL_EDIT_ALIGNMENT_API_KEY: 'fixture-only', FINAL_EDIT_ALIGNMENT_MODEL: 'whisper-1',
-        HOSTNAME: '127.0.0.1', PORT: String(port), NEXT_TELEMETRY_DISABLED: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
-    server.stdout.on('data', chunk => { logs += chunk; });
+        HOSTNAME: '127.0.0.1', PORT: String(port), NEXT_TELEMETRY_DISABLED: '1',
+        CREATIVE_STUDIO_SERVER_ROOT: path.join(buildRoot, '.next/standalone'), ...options.env }, stdio: ['ignore', 'pipe', 'pipe'] });
+    server.stdout.on('data', chunk => {
+      logs += chunk; launchLogs += chunk;
+      const ready = launchLogs.match(/__CREATIVE_STUDIO_READY__ (\{[^\n]+\})/);
+      if (ready) origin = `http://127.0.0.1:${JSON.parse(ready[1]).port}`;
+    });
     server.stderr.on('data', chunk => { logs += chunk; });
     await poll(async () => { try { return (await fetch(origin)).ok; } catch { return false; } }, 'production startup', 60_000);
   }
@@ -138,6 +148,9 @@ export async function createProductionFixture(options = {}) {
     const owned = server;
     const shutdown = await fetch(`${origin}/api/shutdown`, { method: 'POST' });
     assert(shutdown.ok, 'normal app shutdown endpoint is available');
+    const result = await shutdown.json();
+    assert.equal(result.stopped, true, 'normal app shutdown drains all owned work');
+    assert.equal(result.pendingTasks, 0);
     await new Promise(resolve => {
       const timer = setTimeout(() => { owned.kill('SIGKILL'); resolve(); }, 15_000);
       owned.once('exit', () => { clearTimeout(timer); resolve(); });
@@ -152,7 +165,7 @@ export async function createProductionFixture(options = {}) {
     assert(response.ok, `${url}: ${response.status}: ${JSON.stringify(value)}`);
     return value;
   }
-  async function prepareMixed({ productCode = 'PREVIEW05' } = {}) {
+  async function prepareMixed({ productCode = 'PREVIEW05', scriptRows = [[1, '本地验收', 2, 6, 'VO1 G1', '坐得稳。\n轻松擦洗。']], copyCounts = [1], analyzeMaterials = true } = {}) {
     const callsBefore = calls.length;
     const { project } = await request('/api/live-mixcut/projects', { storeCode: 'K店', productCode, editorName: '技术验收' });
     const base = `/api/live-mixcut/batches/${project.batchId}`;
@@ -175,7 +188,7 @@ export async function createProductionFixture(options = {}) {
     const workbook = new ExcelJS.Workbook();
     workbook.addWorksheet('脚本').addRows([
       ['序号', '平台', '镜头数', '预估时长(s)', '画面分镜(逻辑镜号组合)', '脚本文案'],
-      [1, '本地验收', 2, 6, 'VO1 G1', '坐得稳。\n轻松擦洗。'],
+      ...scriptRows,
     ]);
     const bookBytes = Buffer.from(await workbook.xlsx.writeBuffer());
     fs.writeFileSync(path.join(inputsDir, '混合声音脚本.xlsx'), bookBytes);
@@ -192,16 +205,18 @@ export async function createProductionFixture(options = {}) {
     await request(`${base}/formula/imports${q}`, { sessionId: draft.id, expectedRevision: inputs.revision,
       expectedDraftRevision: draft.draftRevision, excludedKeys: [] }, 'PUT');
     let notes = await request(`${base}/formula/material-notes${q}`);
+    if (analyzeMaterials) {
     notes = await request(`${base}/formula/material-notes${q}`, { expectedRevision: notes.revision, providerId: provider.id, mode: 'video' });
     assert.equal(notes.run.state, 'completed');
     assert.equal(notes.items.find(item => item.logicalCode === 'G1').analysis.usableInUs, 0);
     assert.equal(notes.items.find(item => item.logicalCode === 'VO1').analysis, null, 'VO is handled by actual speech stage');
+    }
     const settings = await request(`${base}/formula/settings${q}`);
     inputs = await request(`${base}/formula/imports${q}`);
     const key = inputs.scripts.rows[0].key;
     const saved = await request(`${base}/formula/settings${q}`, { expectedInputRevision: settings.inputRevision,
       expectedSettingsRevision: settings.saved?.revision ?? 0, scriptsSessionId: settings.scriptsSessionId,
-      settings: { selections: [{ key, copies: 1 }], bgm: { mode: 'none', trackIds: [] },
+      settings: { selections: inputs.scripts.rows.map((row, index) => ({ key: row.key, copies: copyCounts[index] ?? 1 })), bgm: { mode: 'none', trackIds: [] },
         production: { outputPreset: '3x4', audio: { mode: 'mixed', tts: { providerId: 'vapi-qwen3-tts', voice: 'Cherry', speed: 1 } },
           packaging: { mode: 'none', templateIds: [] }, cover: { mode: 'default', presetIds: [] } },
         timing: { mode: 'reference', scope: 'total', overrideDurationSec: null, speechMarginMs: 120 } } }, 'PUT');
@@ -215,7 +230,7 @@ export async function createProductionFixture(options = {}) {
     fs.writeFileSync(path.join(evidence, 'server.log'), logs);
     if (!keep) fs.rmSync(root, { recursive: true, force: true });
   }
-  return { root, buildRoot, evidence, cert, inputsDir, origin, fixtureOrigin, calls, errors, controls, start, stop, request, prepareMixed, close,
+  return { root, buildRoot, evidence, cert, inputsDir, get origin() { return origin; }, fixtureOrigin, calls, errors, controls, start, stop, request, prepareMixed, close,
     get logs() { return logs; }, get serverProcess() { return server; } };
 }
 

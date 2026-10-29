@@ -1,3 +1,4 @@
+import { processLifecycle } from './process-lifecycle.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -6,7 +7,6 @@ import { closeDb } from './db.ts';
 import { abortRunningFfmpegProcesses, waitForFfmpegIdle } from './ffmpeg.ts';
 import { abortRunningBatchTasks, getBatchSchedulerController, waitForBatchTasksIdle } from './live-mixcut/runner.ts';
 export interface GracefulShutdownResult { stopped: boolean; pendingTasks: number }
-let shutdownPromise: Promise<GracefulShutdownResult> | null = null;
 export function stopControlledSidecar(): void {
   const stackFile = path.join(dataRoot(), 'storage', 'run', 'stack.json');
   if (!fs.existsSync(stackFile)) return;
@@ -43,16 +43,22 @@ export function stopControlledSidecar(): void {
 
 /** Stop claims first, cancel live work and drain media children before closing SQLite. */
 export function gracefulShutdown(opts: { timeoutMs: number }): Promise<GracefulShutdownResult> {
- if (shutdownPromise) return shutdownPromise;
- shutdownPromise = (async () => {
+ if (processLifecycle.shutdownPromise) return processLifecycle.shutdownPromise;
+ processLifecycle.shuttingDown = true;
+ processLifecycle.shutdownPromise = (async () => {
   const deadline = Date.now() + Math.max(0,opts.timeoutMs);
   const remaining = () => Math.max(0,deadline - Date.now());
   const controller = getBatchSchedulerController();
   const stopped = controller?.stop();
   abortRunningBatchTasks();
+  for (const controller of processLifecycle.requestControllers) controller.abort();
   abortRunningFfmpegProcesses();
   let pendingTasks = await waitForBatchTasksIdle(remaining());
   pendingTasks += await waitForFfmpegIdle(remaining());
+  while (processLifecycle.requestControllers.size && remaining() > 0) {
+   await new Promise<void>(resolve => setTimeout(resolve, 10));
+  }
+  pendingTasks += processLifecycle.requestControllers.size;
   if (stopped) await Promise.race([stopped,new Promise<void>(resolve => {
    const timer = setTimeout(resolve,remaining()); timer.unref();
   })]);
@@ -60,5 +66,5 @@ export function gracefulShutdown(opts: { timeoutMs: number }): Promise<GracefulS
   stopControlledSidecar();
   return { stopped: pendingTasks === 0, pendingTasks };
  })().catch(() => ({ stopped: false, pendingTasks: 1 }));
- return shutdownPromise;
+ return processLifecycle.shutdownPromise;
 }
