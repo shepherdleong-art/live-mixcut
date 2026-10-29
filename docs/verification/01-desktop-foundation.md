@@ -43,3 +43,7 @@
 ```sh
 node scripts/live-mixcut-port/run-tests.mjs scripts/live-mixcut-input-revision.test.ts scripts/live-mixcut-narration-stage.test.ts scripts/live-mixcut-output-packaging.test.ts scripts/live-mixcut-renderer.test.ts scripts/live-mixcut-execution.test.ts scripts/live-mixcut-selection.test.ts
 ```
+## 集成回归复核
+
+2026-10-29，在集成提交 `97b94ba`（已合入 01、02、03）运行 `node scripts/live-mixcut-port/run-tests.mjs --all`，52/52 通过，无历史豁免。覆盖保留模块的导入、选片、原声、配音、当前 V2 声音流水线、编辑、真实 FFmpeg 渲染、任务控制与恢复、导出身份和版本管理。四套包装的真实渲染模式与完整生产界面主流程仍由后续工单专项验收，不由这次回归结果替代。
+
