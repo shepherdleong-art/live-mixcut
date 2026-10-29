@@ -11,7 +11,7 @@ export function syncPackagingAssets(root, standaloneDir) {
   for (const entry of allowed) {
     const from = path.join(source, entry);
     if (!fs.existsSync(from)) throw new Error(`包装运行资源缺失：${entry}，请先运行 npm run setup:packaging`);
-    fs.cpSync(from, path.join(target, entry), { recursive: true, filter: file => {
+    fs.cpSync(from, path.join(target, entry), { recursive: true, verbatimSymlinks: true, filter: file => {
       const rel = path.relative(source, file).replaceAll('\\', '/');
       return rel !== 'fonts/user' && !rel.split('/').some(part => part === '.cache' || part.startsWith('.env') || part.startsWith('config.yaml'));
     } });
