@@ -235,10 +235,7 @@ try {
   pauseBatch(db, 'p', batchId);
   assert.equal(await runChecks(), 0, '暂停后不继续检查');
   resumeBatch(db, 'p', batchId);
-  process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '0';
-  assert.equal(await runChecks(), 0, '能力关闭时保留待检查任务');
-  assert.equal(currentCard().productionReady, false);
-  process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
+  assert.equal(currentCard().productionReady, false, '恢复批次后仍需完成已排队的真实检查');
   await runChecks();
   assert.equal(currentCard().approvable, true);
 
@@ -260,9 +257,6 @@ try {
   assert.equal(getBatchTasksView(db, 'p', batchId).tasks.find(task => task.id === staleTask)?.status, 'cancelled', '旧检查迟到不能批准刚修改的成片');
   assert.notEqual(currentCard().executionTask?.id, staleTask);
   assert.equal(currentCard().approvable, true, '新声音由新的检查完成后才能继续审片');
-  process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '0';
-  assert.equal(currentCard().approvable, false, '公式能力关闭后页面不能继续提供确认入口');
-  process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
   if (process.argv.includes('--publish')) {
     const { orchestrateBatchExport } = await import('../lib/live-mixcut/export-orchestrator.ts');
     const { resolveBatchOutputMedia } = await import('../lib/live-mixcut/output-media.ts');

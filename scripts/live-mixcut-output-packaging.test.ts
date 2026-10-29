@@ -242,9 +242,8 @@ try {
       ...command, expectedEditRevision: after.editRevision }), /不存在/);
     process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '0';
     assert.equal(setBatchPlanReviews(db, 'p', randomBatch, { items: [{ planId: output.planId, ...after.reviewContext! }], decision: 'rework' }).results[0].status,
-      'unavailable', '能力关闭后返工确认也应返回逐条不可用原因');
-    assert.throws(() => applyBatchOutputClipEdit(db, 'p', randomBatch, output.planId, {
-      ...command, expectedEditRevision: after.editRevision }), /不可用/);
+      'saved', '独立应用的返工确认不受原宿主可选功能开关影响');
+    assert.equal(getBatchOutputArrangementView(db, 'p', randomBatch, output.planId).editable, true);
     process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
     applyBatchOutputClipEdit(db, 'p', randomBatch, output.planId, { type: 'restore_arrangement',
       expectedEditRevision: after.editRevision, expectedOutputVersionId: after.outputVersionId!,

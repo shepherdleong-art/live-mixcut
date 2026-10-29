@@ -19,7 +19,7 @@ const { saveFormulaSettings } = await import('../lib/live-mixcut/formula/setting
 const { createFormulaGenerationRequest } = await import('../lib/live-mixcut/formula/generation.ts');
 const { queueFormulaSelection, readFormulaSelection } = await import('../lib/live-mixcut/formula/selection-store.ts');
 const { formulaStageExecutor } = await import('../lib/live-mixcut/formula/stage-executor.ts');
-const { listBatchTasks, createBatchTask } = await import('../lib/live-mixcut/tasks.ts');
+const { listBatchTasks } = await import('../lib/live-mixcut/tasks.ts');
 const { runPendingOnce } = await import('../lib/live-mixcut/runner.ts');
 const { pauseBatch, resumeBatch, claimNextTask, recoverInterruptedWork } = await import('../lib/live-mixcut/scheduler.ts');
 const { runFfmpeg } = await import('../lib/ffmpeg.ts');
@@ -55,14 +55,6 @@ try {
   assert.equal(getBatchProduction(db, 'p', batchId)?.status, 'running', '正式接受制作请求后不能仍显示为草稿');
   assert.equal(tasks.length, 3);
   assert.deepEqual(queueFormulaSelection(db, 'p', batchId, request.id), tasks);
-  process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '0';
-  const ordinary = createBatchProduction(db, 'p', '普通任务继续');
-  createBatchTask(db, 'p', { batchId: ordinary, workType: 'asset_prepare', targetKind: 'asset', targetId: assetId });
-  assert.equal(await runPendingOnce({ db, workerId: 'disabled', executors: [formulaStageExecutor,
-    { workTypes: ['asset_prepare'], execute: async () => ({ resultJson: { ordinary: true } }) }], log: () => {} }), 1,
-    '关闭公式能力只能领取普通任务');
-  assert.ok(listBatchTasks(db, batchId).every(task => task.status === 'queued'));
-  process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
   assert.equal(await runPendingOnce({ db, workerId: 'test', executors: [formulaStageExecutor], log: () => {} }), 7, '三条选片，素材齐全的两份各衔接原声检查和文案映射');
   const selected = readFormulaSelection(db, 'p', batchId, request.outputs[0].planId)!;
   assert.equal(selected.status, 'selected');
@@ -77,17 +69,7 @@ try {
     createBatchProductionVersion(db, batchId, { copyCount: 3 });
     return createFormulaGenerationRequest(db, 'p', batchId, { requestKey: key, settingsId: settings.saved!.id, expectedInputRevision: 2 });
   }
-  const interrupted = await nextRequest('off-during-run');
-  assert.equal(await runPendingOnce({ db, workerId: 'turn-off', concurrency: 1, log: () => {}, executors: [{
-    workTypes: ['formula_stage'], async execute(context) {
-      const prepared = await formulaStageExecutor.execute(context);
-      process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '0';
-      return prepared;
-    },
-  }] }), 1);
-  assert.equal(readFormulaSelection(db, 'p', batchId, interrupted.outputs[0].planId), null, '关掉能力后迟到结果不能落库');
-  assert.equal(listBatchTasks(db, batchId).filter(task => task.status === 'queued').length, 3);
-  process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
+  const interrupted = await nextRequest('interrupted');
   pauseBatch(db, 'p', batchId);
   assert.equal(await runPendingOnce({ db, workerId: 'paused', executors: [formulaStageExecutor], log: () => {} }), 0);
   resumeBatch(db, 'p', batchId);
