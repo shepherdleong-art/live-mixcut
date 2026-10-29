@@ -1,0 +1,101 @@
+{
+  "projectId": "577df77b-3e68-4ccc-befb-349b60b4ef87",
+  "batchId": "c18e52a7-f6c9-4c8f-8436-f21ddac7ddda",
+  "planId": "6df50db4-e60e-4b5a-b384-0db8295f4c57",
+  "untouchedPlanId": "2e9faa02-8218-4bb4-ab9a-c90bccec5ab2",
+  "editRevision": 6,
+  "trimmedOriginalRange": [
+    1000000,
+    3750000
+  ],
+  "replacementRange": [
+    0,
+    2750000
+  ],
+  "framing": {
+    "scale": 1.05,
+    "offsetX": 0,
+    "offsetY": 0
+  },
+  "subtitle": [
+    {
+      "id": "source:0:word:0",
+      "sourceSegmentId": "source:0",
+      "startUs": 125000,
+      "endUs": 2625000,
+      "text": "坐得稳",
+      "timingSource": "aligned"
+    },
+    {
+      "id": "narration:1:word:0",
+      "sourceSegmentId": "narration:1",
+      "startUs": 2850000,
+      "endUs": 4650000,
+      "text": "审片修改后的字幕。",
+      "timingSource": "aligned"
+    }
+  ],
+  "levels": [
+    {
+      "kind": "source",
+      "at": 1.3333333333333335,
+      "frequency": 660,
+      "beforeAmplitude": 0.12554549712069069,
+      "afterAmplitude": 0.06295134600319933,
+      "ratio": 0.501422571473689
+    },
+    {
+      "kind": "narration",
+      "at": 4.033333333333333,
+      "frequency": 440,
+      "beforeAmplitude": 0.1249039897549028,
+      "afterAmplitude": 0.06259636030739325,
+      "ratio": 0.5011558111972655
+    }
+  ],
+  "musicAmplitude": 0.03138353144307686,
+  "renderEvidence": [
+    {
+      "name": "before-edit",
+      "editRevision": 0,
+      "contractHash": "rnd_e372dc452af9b80f37fa355bb85ab574",
+      "width": 1080,
+      "height": 1440,
+      "fps": 24,
+      "durationUs": 6330000
+    },
+    {
+      "name": "after-trim",
+      "editRevision": 1,
+      "contractHash": "rnd_8e778e68b6e47855de2674fae4ff09b1",
+      "width": 1080,
+      "height": 1440,
+      "fps": 24,
+      "durationUs": 6330000
+    },
+    {
+      "name": "after-edit",
+      "editRevision": 6,
+      "contractHash": "rnd_70adf3664a9c78bf192056862557c170",
+      "width": 1080,
+      "height": 1440,
+      "fps": 24,
+      "durationUs": 6330000
+    }
+  ],
+  "uiEditTypes": [
+    "trim",
+    "replace",
+    "set_clip_framing",
+    "set_subtitle_cue_text",
+    "set_narration_gain",
+    "set_music"
+  ],
+  "unchangedOtherOutput": true,
+  "staleEditRejected": true,
+  "unverifiedRangeRejected": true,
+  "restartReadback": true,
+  "pageErrors": [],
+  "fixtureErrors": [],
+  "note": "Synthetic videos and tones; actual app UI/API, renderer and persistence, controlled external AI only. No formal publication."
+}
