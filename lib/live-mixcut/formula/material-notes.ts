@@ -1,3 +1,4 @@
+import { processLifecycle } from '../../process-lifecycle.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -177,6 +178,7 @@ interface CommitEntry {
 export async function organizeFormulaMaterialNotes(db: Database.Database, projectId: string, batchId: string,
   input: { expectedRevision: number; signal?: AbortSignal; mode?: 'filename' | 'video' }, model: VideoContentModel | TextJsonModel,
 ): Promise<FormulaMaterialNotesView> {
+  if (processLifecycle.shuttingDown) throw new BatchDomainError('conflict', '实拍服务正在退出，请重启后继续分析');
   input.signal?.throwIfAborted();
   const visual = input.mode !== 'filename';
   const promptVersion = visual ? 'formula-material-video/1' : 'formula-material-names/1';
@@ -216,6 +218,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
   const controllers = activeAnalyses.get(db) ?? new Map<string, AbortController>();
   activeAnalyses.set(db, controllers);
   controllers.set(started.id, controller);
+  processLifecycle.requestControllers.add(controller);
   const signal = AbortSignal.any([timeout, controller.signal, ...(input.signal ? [input.signal] : [])]);
   let succeeded = 0;
   let skipped = started.skipped;
@@ -363,7 +366,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
   } catch (error) {
     update(signal.aborted ? 'cancelled' : 'failed', signal.aborted ? '本次分析已停止，已保存结果保留，可继续未完成项'
       : error instanceof BatchDomainError ? error.message : '本次分析中断，已保存结果保留');
-  } finally { clearInterval(heartbeat); controllers.delete(started.id); }
+  } finally { clearInterval(heartbeat); controllers.delete(started.id); processLifecycle.requestControllers.delete(controller); }
   return readFormulaMaterialNotes(db, projectId, batchId);
 }
 

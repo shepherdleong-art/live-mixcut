@@ -1,3 +1,4 @@
+import { processLifecycle } from './process-lifecycle.ts';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -86,7 +87,7 @@ interface ActiveFfmpegProcess {
   abort(): void;
 }
 
-const activeFfmpegProcesses = new Set<ActiveFfmpegProcess>();
+const activeFfmpegProcesses = processLifecycle.ffmpegProcesses;
 
 /** 广播应用关闭到所有直接由 runFfmpeg 启动的子进程。 */
 export function abortRunningFfmpegProcesses(): number {

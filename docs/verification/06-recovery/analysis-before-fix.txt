@@ -1,0 +1,16 @@
+node:internal/modules/run_main:123
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: normal exit must immediately release table recognition, not wait for its timeout
+    at file:///Users/liangpeijian/.codex/worktrees/mixcut-06-recovery/%E5%AE%9E%E6%8B%8D%E6%B7%B7%E5%89%AA-AI-movie-cutting/scripts/independent-analysis-shutdown.test.mjs:39:10
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5) {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: 'running',
+  expected: 'running',
+  operator: 'notStrictEqual',
+  diff: 'simple'
+}
+
+Node.js v22.22.2

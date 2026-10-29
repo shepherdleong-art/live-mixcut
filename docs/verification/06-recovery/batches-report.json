@@ -1,0 +1,388 @@
+{
+  "checks": [
+    {
+      "name": "multiple scripts/copies preserve formula ownership and distinct plans",
+      "generation": {
+        "requestId": "44f134d5-c01e-410d-bc99-ace5d728b47f",
+        "batchVersionId": "ce7a629a-4ce9-49b1-bfa2-ea6cb75edc3f",
+        "outputCount": 3
+      },
+      "originalStates": [
+        {
+          "planId": "2a455fb5-3430-4c54-83fa-636f2214fbc1",
+          "outputVersionId": "7ad15d69-78d2-4782-9cf2-009475f72a62",
+          "editRevision": 0
+        },
+        {
+          "planId": "e55a872a-b16c-46a3-9153-dfa142c55042",
+          "outputVersionId": "76d4879b-557f-4e3b-9014-5f8922381f07",
+          "editRevision": 0
+        },
+        {
+          "planId": "20b81351-faca-4eca-a4d4-111f80f008cb",
+          "outputVersionId": "d14f9b99-562d-4c9c-96fd-fb3306536567",
+          "editRevision": 0
+        }
+      ]
+    },
+    {
+      "name": "copy and blank batches isolate confirmed inputs from production history",
+      "cloneBatchId": "7cba3939-cbd8-4a54-89e6-0558b6dd3d67",
+      "blankBatchId": "e9140f6f-9289-40d2-9e30-7a26e1c86b82"
+    },
+    {
+      "name": "production UI archive/restore retains batches"
+    },
+    {
+      "name": "pause/resume and frozen-input rejection preserve distinct batch output identities",
+      "batchId": "7cba3939-cbd8-4a54-89e6-0558b6dd3d67"
+    },
+    {
+      "name": "stop invalidates held replies and publishes no fake timeline",
+      "batchId": "df9a4d08-90a7-41d9-abd4-27b473cdd718"
+    },
+    {
+      "name": "visible upstream failure retries same task/plan without foreign ownership",
+      "taskId": "f58e5cca-1592-46db-99f1-51a4ec49a657",
+      "planId": "cfdd791b-90f5-4ae3-9c6f-0232dbf69b27"
+    },
+    {
+      "name": "restart preserves successful output revisions and stopped tasks"
+    }
+  ],
+  "calls": [
+    {
+      "kind": "columns",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "vision",
+      "model": "fixture-model",
+      "images": 4
+    },
+    {
+      "kind": "asr",
+      "bytes": 128078
+    },
+    {
+      "kind": "judgment",
+      "model": "fixture-model",
+      "lines": [
+        {
+          "lineIndex": 0,
+          "text": "坐得稳。"
+        },
+        {
+          "lineIndex": 1,
+          "text": "轻松擦洗。"
+        }
+      ],
+      "voiceOvers": [
+        {
+          "logicalCode": "VO1",
+          "speechText": "坐得稳",
+          "plannedLine": "坐得稳。"
+        }
+      ],
+      "materials": [
+        "4073437e-e0c3-4539-a25c-65d5d2a23f7f"
+      ]
+    },
+    {
+      "kind": "judgment",
+      "model": "fixture-model",
+      "lines": [
+        {
+          "lineIndex": 0,
+          "text": "坐得稳。"
+        },
+        {
+          "lineIndex": 1,
+          "text": "收纳更方便。"
+        }
+      ],
+      "voiceOvers": [
+        {
+          "logicalCode": "VO1",
+          "speechText": "坐得稳",
+          "plannedLine": "坐得稳。"
+        }
+      ],
+      "materials": [
+        "4073437e-e0c3-4539-a25c-65d5d2a23f7f"
+      ]
+    },
+    {
+      "kind": "tts",
+      "text": "轻松擦洗。",
+      "voice": "Cherry"
+    },
+    {
+      "kind": "alignment",
+      "text": "轻松擦洗。",
+      "bytes": 192078
+    },
+    {
+      "kind": "tts",
+      "text": "收纳更方便。",
+      "voice": "Cherry"
+    },
+    {
+      "kind": "alignment",
+      "text": "收纳更方便。",
+      "bytes": 192078
+    },
+    {
+      "kind": "judgment",
+      "model": "fixture-model",
+      "lines": [
+        {
+          "lineIndex": 0,
+          "text": "坐得稳。"
+        },
+        {
+          "lineIndex": 1,
+          "text": "暂停后继续1。"
+        }
+      ],
+      "voiceOvers": [
+        {
+          "logicalCode": "VO1",
+          "speechText": "坐得稳",
+          "plannedLine": "坐得稳。"
+        }
+      ],
+      "materials": [
+        "4073437e-e0c3-4539-a25c-65d5d2a23f7f"
+      ]
+    },
+    {
+      "kind": "judgment",
+      "model": "fixture-model",
+      "lines": [
+        {
+          "lineIndex": 0,
+          "text": "坐得稳。"
+        },
+        {
+          "lineIndex": 1,
+          "text": "暂停后继续1。"
+        }
+      ],
+      "voiceOvers": [
+        {
+          "logicalCode": "VO1",
+          "speechText": "坐得稳",
+          "plannedLine": "坐得稳。"
+        }
+      ],
+      "materials": [
+        "4073437e-e0c3-4539-a25c-65d5d2a23f7f"
+      ]
+    },
+    {
+      "kind": "judgment",
+      "model": "fixture-model",
+      "lines": [
+        {
+          "lineIndex": 0,
+          "text": "坐得稳。"
+        },
+        {
+          "lineIndex": 1,
+          "text": "暂停后继续1。"
+        }
+      ],
+      "voiceOvers": [
+        {
+          "logicalCode": "VO1",
+          "speechText": "坐得稳",
+          "plannedLine": "坐得稳。"
+        }
+      ],
+      "materials": [
+        "4073437e-e0c3-4539-a25c-65d5d2a23f7f"
+      ]
+    },
+    {
+      "kind": "judgment",
+      "model": "fixture-model",
+      "lines": [
+        {
+          "lineIndex": 0,
+          "text": "坐得稳。"
+        },
+        {
+          "lineIndex": 1,
+          "text": "暂停后继续1。"
+        }
+      ],
+      "voiceOvers": [
+        {
+          "logicalCode": "VO1",
+          "speechText": "坐得稳",
+          "plannedLine": "坐得稳。"
+        }
+      ],
+      "materials": [
+        "4073437e-e0c3-4539-a25c-65d5d2a23f7f"
+      ]
+    },
+    {
+      "kind": "tts",
+      "text": "暂停后继续1。",
+      "voice": "Cherry"
+    },
+    {
+      "kind": "judgment",
+      "model": "fixture-model",
+      "lines": [
+        {
+          "lineIndex": 0,
+          "text": "坐得稳。"
+        },
+        {
+          "lineIndex": 1,
+          "text": "暂停后继续2。"
+        }
+      ],
+      "voiceOvers": [
+        {
+          "logicalCode": "VO1",
+          "speechText": "坐得稳",
+          "plannedLine": "坐得稳。"
+        }
+      ],
+      "materials": [
+        "4073437e-e0c3-4539-a25c-65d5d2a23f7f"
+      ]
+    },
+    {
+      "kind": "tts",
+      "text": "暂停后继续1。",
+      "voice": "Cherry"
+    },
+    {
+      "kind": "alignment",
+      "text": "暂停后继续1。",
+      "bytes": 192078
+    },
+    {
+      "kind": "tts",
+      "text": "暂停后继续2。",
+      "voice": "Cherry"
+    },
+    {
+      "kind": "alignment",
+      "text": "暂停后继续1。",
+      "bytes": 192078
+    },
+    {
+      "kind": "alignment",
+      "text": "暂停后继续2。",
+      "bytes": 192078
+    },
+    {
+      "kind": "judgment",
+      "model": "fixture-model",
+      "lines": [
+        {
+          "lineIndex": 0,
+          "text": "坐得稳。"
+        },
+        {
+          "lineIndex": 1,
+          "text": "停止后不发布1。"
+        }
+      ],
+      "voiceOvers": [
+        {
+          "logicalCode": "VO1",
+          "speechText": "坐得稳",
+          "plannedLine": "坐得稳。"
+        }
+      ],
+      "materials": [
+        "4073437e-e0c3-4539-a25c-65d5d2a23f7f"
+      ]
+    },
+    {
+      "kind": "judgment",
+      "model": "fixture-model",
+      "lines": [
+        {
+          "lineIndex": 0,
+          "text": "坐得稳。"
+        },
+        {
+          "lineIndex": 1,
+          "text": "停止后不发布1。"
+        }
+      ],
+      "voiceOvers": [
+        {
+          "logicalCode": "VO1",
+          "speechText": "坐得稳",
+          "plannedLine": "坐得稳。"
+        }
+      ],
+      "materials": [
+        "4073437e-e0c3-4539-a25c-65d5d2a23f7f"
+      ]
+    },
+    {
+      "kind": "columns",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "vision",
+      "model": "fixture-model",
+      "images": 4
+    },
+    {
+      "kind": "asr",
+      "bytes": 128078
+    },
+    {
+      "kind": "asr",
+      "bytes": 128078
+    },
+    {
+      "kind": "judgment",
+      "model": "fixture-model",
+      "lines": [
+        {
+          "lineIndex": 0,
+          "text": "坐得稳。"
+        },
+        {
+          "lineIndex": 1,
+          "text": "轻松擦洗。"
+        }
+      ],
+      "voiceOvers": [
+        {
+          "logicalCode": "VO1",
+          "speechText": "坐得稳",
+          "plannedLine": "坐得稳。"
+        }
+      ],
+      "materials": [
+        "809a4506-9e19-4d38-93bd-951a1d9c04d1"
+      ]
+    },
+    {
+      "kind": "tts",
+      "text": "轻松擦洗。",
+      "voice": "Cherry"
+    },
+    {
+      "kind": "alignment",
+      "text": "轻松擦洗。",
+      "bytes": 192078
+    }
+  ],
+  "pageErrors": [],
+  "fixtureErrors": [],
+  "projectId": "52c42a8c-414d-4d39-8f09-71f895899843"
+}

@@ -1,5 +1,8 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 
+// Let the app drain its workers and media before Node exits.
+process.env.NEXT_MANUAL_SIG_HANDLE = '1';
+
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');

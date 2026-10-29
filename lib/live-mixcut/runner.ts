@@ -1,3 +1,5 @@
+import { processLifecycle } from '../process-lifecycle.ts';
+import { BatchApiUnavailableError } from './errors.ts';
 import type Database from 'better-sqlite3';
 import { writeLog } from '../logger.ts';
 import { formulaTaskPermission } from './formula/execution-gate.ts';
@@ -81,7 +83,7 @@ function nowIso(now?: () => Date): string {
   return (now ?? (() => new Date()))().toISOString();
 }
 
-const activeBatchTaskControllers = new Set<AbortController>();
+const activeBatchTaskControllers = processLifecycle.taskControllers;
 
 /** 广播停机到不一定已经拿到 scheduler controller 的批量执行器。 */
 export function abortRunningBatchTasks(): number {
@@ -462,15 +464,6 @@ export interface SchedulerController {
   readonly running: boolean;
 }
 
-interface SchedulerState {
-  stopped: boolean;
-  loopPromise: Promise<void> | null;
-  stopController: AbortController;
-}
-
-let schedulerInstance: SchedulerState | null = null;
-let schedulerController: SchedulerController | null = null;
-
 /**
  * 启动进程内单例调度循环:启动时先做一次恢复(旧实例 running 尝试失效),
  * 然后按间隔持续领取执行。同一进程重复初始化幂等(返回同一个 controller 实例);
@@ -479,15 +472,16 @@ let schedulerController: SchedulerController | null = null;
 export function startBatchScheduler(
   options: SchedulerRunOptions & { intervalMs?: number },
 ): SchedulerController {
-  if (schedulerInstance && schedulerController) {
-    return schedulerController;
+  if (processLifecycle.shuttingDown) throw new BatchApiUnavailableError('service_shutting_down', '实拍服务正在退出，请重新启动后继续。');
+  if (processLifecycle.schedulerInstance && processLifecycle.schedulerController) {
+    return processLifecycle.schedulerController;
   }
   setBatchSchedulerDraining(false);
   const { db, intervalMs = 2_000 } = options;
   recoverInterruptedWork(db, { now: options.now });
-  const state: SchedulerState = {
+  const state = {
     stopped: false,
-    loopPromise: null,
+    loopPromise: null as Promise<void> | null,
     stopController: new AbortController(),
   };
 
@@ -506,7 +500,7 @@ export function startBatchScheduler(
   };
 
   state.loopPromise = loop();
-  schedulerInstance = state;
+  processLifecycle.schedulerInstance = state;
   const controller: SchedulerController = {
     async stop() {
       setBatchSchedulerDraining(true);
@@ -516,29 +510,29 @@ export function startBatchScheduler(
       }
       // 不提前释放单例:必须等当前一轮中止并落账,避免重启后双调度器共存。
       await state.loopPromise;
-      if (schedulerInstance === state && schedulerController === controller) {
-        schedulerInstance = null;
-        schedulerController = null;
+      if (processLifecycle.schedulerInstance === state && processLifecycle.schedulerController === controller) {
+        processLifecycle.schedulerInstance = null;
+        processLifecycle.schedulerController = null;
       }
     },
     get running() {
       return !state.stopped;
     },
   };
-  schedulerController = controller;
+  processLifecycle.schedulerController = controller;
   return controller;
 }
 
 /** 返回当前进程的批量调度器；未启动时为 null。 */
 export function getBatchSchedulerController(): SchedulerController | null {
-  return schedulerController;
+  return processLifecycle.schedulerController;
 }
 
 /** 测试用:重置进程内单例状态。 */
 export async function resetSchedulerSingletonForTests(): Promise<void> {
-  await schedulerController?.stop();
-  schedulerInstance = null;
-  schedulerController = null;
+  await processLifecycle.schedulerController?.stop();
+  processLifecycle.schedulerInstance = null;
+  processLifecycle.schedulerController = null;
   setBatchSchedulerDraining(false);
 }
 

@@ -1,0 +1,137 @@
+{
+  "generation": {
+    "requestId": "0d7f55e1-89b6-4c00-a4d6-360b47bdd1fc",
+    "batchVersionId": "88b55ab1-659c-43da-89df-f400abaf7d04",
+    "outputCount": 1
+  },
+  "taskId": "3411e89c-dee9-4c3a-be5e-d0ca8db3da1d",
+  "code": 0,
+  "signal": null,
+  "exitAt": 1793291552333,
+  "priorAttempt": {
+    "id": "a35711ca-b723-4d43-bb58-bb1b855d1a17",
+    "attemptNumber": 1,
+    "status": "interrupted",
+    "progressJson": {
+      "phase": "running"
+    },
+    "resultJson": null,
+    "errorCode": null,
+    "errorMessage": null,
+    "startedAt": "2026-10-29T16:32:32.287Z",
+    "finishedAt": "2026-10-29T16:32:32.314Z",
+    "createdAt": "2026-10-29T16:32:32.287Z"
+  },
+  "restartedAttempts": [
+    {
+      "id": "a35711ca-b723-4d43-bb58-bb1b855d1a17",
+      "attemptNumber": 1,
+      "status": "interrupted",
+      "progressJson": {
+        "phase": "running"
+      },
+      "resultJson": null,
+      "errorCode": null,
+      "errorMessage": null,
+      "startedAt": "2026-10-29T16:32:32.287Z",
+      "finishedAt": "2026-10-29T16:32:32.314Z",
+      "createdAt": "2026-10-29T16:32:32.287Z"
+    },
+    {
+      "id": "069f3029-8f49-4ff0-8be4-40a4c2148b3d",
+      "attemptNumber": 2,
+      "status": "running",
+      "progressJson": {
+        "phase": "running"
+      },
+      "resultJson": null,
+      "errorCode": null,
+      "errorMessage": null,
+      "startedAt": "2026-10-29T16:32:33.136Z",
+      "finishedAt": null,
+      "createdAt": "2026-10-29T16:32:33.136Z"
+    }
+  ],
+  "recovered": true,
+  "after": {
+    "id": "3411e89c-dee9-4c3a-be5e-d0ca8db3da1d",
+    "projectId": "9d5bef0e-c928-41d3-b33a-2ccd68f1ed54",
+    "batchId": "bfad50d0-0070-4f6d-8294-41e9d0287df3",
+    "workType": "formula_stage",
+    "targetKind": "formula_stage",
+    "targetId": "2d38cfdf-6d7e-4cf5-acef-f7130e46b556",
+    "status": "succeeded",
+    "requestKey": "formula:judgment:2d38cfdf-6d7e-4cf5-acef-f7130e46b556",
+    "expectedState": "running",
+    "progressJson": {},
+    "attemptCount": 2,
+    "createdAt": "2026-10-29T16:32:32.287Z",
+    "updatedAt": "2026-10-29T16:32:33.237Z",
+    "attempts": [
+      {
+        "id": "a35711ca-b723-4d43-bb58-bb1b855d1a17",
+        "attemptNumber": 1,
+        "status": "interrupted",
+        "progressJson": {
+          "phase": "running"
+        },
+        "resultJson": null,
+        "errorCode": null,
+        "errorMessage": null,
+        "startedAt": "2026-10-29T16:32:32.287Z",
+        "finishedAt": "2026-10-29T16:32:32.314Z",
+        "createdAt": "2026-10-29T16:32:32.287Z"
+      },
+      {
+        "id": "069f3029-8f49-4ff0-8be4-40a4c2148b3d",
+        "attemptNumber": 2,
+        "status": "succeeded",
+        "progressJson": {
+          "phase": "formula_judgment_done",
+          "description": "AI 判断已保存，等待定声音",
+          "percent": 1
+        },
+        "resultJson": {
+          "status": "ready",
+          "algorithmVersion": "formula-judgment-stage/1",
+          "executionReady": false,
+          "judgment": {
+            "similar": [
+              {
+                "lineIndex": 0,
+                "logicalCode": "VO1"
+              }
+            ],
+            "bestVo": null,
+            "related": [
+              {
+                "lineIndex": 0,
+                "assetIds": [
+                  "2ae2b442-f948-4528-8de4-6d8520cd52c5"
+                ]
+              },
+              {
+                "lineIndex": 1,
+                "assetIds": [
+                  "2ae2b442-f948-4528-8de4-6d8520cd52c5"
+                ]
+              }
+            ]
+          },
+          "provider": {
+            "id": "1dd6016d-d6ea-415b-a7c6-052144b9a8c8",
+            "name": "本地制作验收",
+            "model": "fixture-model"
+          },
+          "cached": false
+        },
+        "errorCode": null,
+        "errorMessage": null,
+        "startedAt": "2026-10-29T16:32:33.136Z",
+        "finishedAt": "2026-10-29T16:32:33.237Z",
+        "createdAt": "2026-10-29T16:32:33.136Z"
+      }
+    ]
+  },
+  "planId": "f2adb2e2-08b2-4957-9577-15ea4c0dc7ff"
+}

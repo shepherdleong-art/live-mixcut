@@ -15,6 +15,8 @@ npm run dev:desktop
 
 默认数据根为 `~/Library/Application Support/LiveMixcut`。可通过 `LIVE_MIXCUT_DATA_ROOT` 指定独立位置；保留 `CREATIVE_STUDIO_DATA_ROOT` 兼容现有媒体适配器和测试。不要将它们指向原应用数据。运行时不从原项目读取配置。
 
+桌面入口、`npm run dev` 和 `npm run start` 采用统一退出流程。关闭服务或收到 SIGINT／SIGTERM 后，应用停止领取新工作，将处理中任务保存为可恢复状态，中止显式识别和分析，并回收媒体进程后关闭数据库。重开后可恢复未完成的制作；已停止的批次保持停止，显式分析由用户再次启动。
+
 辅助 AI 设置只保留文本／视觉理解、原声识别和口播配音。理解模型保留 OpenAI-compatible、OpenAI Responses、Anthropic Messages 和 Native Gemini 协议；连接地址、模型、视觉支持与密钥在本应用界面保存。理解模型只使用已保存密钥，不读取旧的模型环境变量。原声识别及配音保留各自的环境变量兜底规则；显式停用后不调用服务。编辑时密钥留空保留，点击“清除密钥”删除本地值。保存、刷新和切换服务不发起模型调用，原声识别“测试连通”与配音试听需要主动点击。
 
 公司 GPT/Luna 预设保留 `GPT-5-6-Luna-Standard` 和本机 LiteLLM 连接方式，初始密钥为空。使用公司服务时，在**本项目**独立准备可选运行时：

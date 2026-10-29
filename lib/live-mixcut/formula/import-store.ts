@@ -1,3 +1,4 @@
+import { processLifecycle } from '../../process-lifecycle.ts';
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { BatchDomainError } from '../errors.ts';
@@ -297,6 +298,7 @@ async function applyMapping(db: Database.Database, projectId: string, batchId: s
 export async function analyzeFormulaImportSession(db: Database.Database, projectId: string, batchId: string, sessionId: string,
   input: { expectedRevision: number; expectedDraftRevision: number; signal?: AbortSignal }, model: TextJsonModel,
 ): Promise<FormulaImportSessionView> {
+  if (processLifecycle.shuttingDown) throw new BatchDomainError('conflict', '实拍服务正在退出，请重启后继续识别');
   input.signal?.throwIfAborted();
   const started = db.transaction(() => {
     const row = editableSession(db, projectId, batchId, sessionId, input);
@@ -323,6 +325,7 @@ export async function analyzeFormulaImportSession(db: Database.Database, project
   const active = activeAnalyses.get(db) ?? new Map<string, AbortController>();
   activeAnalyses.set(db, active);
   active.set(sessionId, controller);
+  processLifecycle.requestControllers.add(controller);
   const signal = AbortSignal.any([timeout, controller.signal, ...(input.signal ? [input.signal] : [])]);
   try {
     const mapping: FormulaSheetMapping[] = [];
@@ -362,5 +365,6 @@ export async function analyzeFormulaImportSession(db: Database.Database, project
     throw new BatchDomainError('invalid_input', message);
   } finally {
     if (active.get(sessionId) === controller) active.delete(sessionId);
+    processLifecycle.requestControllers.delete(controller);
   }
 }
