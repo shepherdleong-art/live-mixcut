@@ -156,9 +156,11 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
         const input = readFormulaVoiceNarrationInput(db, stage.id);
         const items: FormulaVoiceNarrationStageResult['items'] = [];
         for (const item of input.items) {
-          reportProgress({ phase: 'formula_voice_narration', description: '只为要配音的文案合成声音', completed: items.length,
+          reportProgress({ phase: 'formula_voice_narration', description: input.externalNarration ? '核验已确认的整篇外部配音和字幕' : '只为要配音的文案合成声音', completed: items.length,
             total: input.items.length, percent: items.length / input.items.length });
-          const narration = await synthesizeFormulaNarration(db, claim.task.projectId, { text: item.text, service: input.service }, signal);
+          const narration = input.externalNarration?.audio
+            ? { status: 'ready' as const, audio: input.externalNarration.audio }
+            : await synthesizeFormulaNarration(db, claim.task.projectId, { text: item.text, service: input.service }, signal);
           if (narration.status !== 'ready') throw new BatchDomainError('conflict', narration.message);
           items.push({ ...item, audio: narration.audio });
         }

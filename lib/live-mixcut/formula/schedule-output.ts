@@ -192,7 +192,9 @@ export function materializeFormulaScheduleOutput(db: Database.Database, projectI
         sourceOutUs: sound.sourceInUs + word.endUs - sound.timelineStartUs,
       }));
       if (sound.kind === 'narration') return { mediaId: sound.id, kind: 'narration', contentFingerprint: sound.contentFingerprint,
-        sourceDurationUs: sound.sourceOutUs, verifiedInUs: 0, verifiedOutUs: sound.sourceOutUs, words };
+        sourceDurationUs: sound.sourceOutUs, verifiedInUs: 0, verifiedOutUs: sound.sourceOutUs, words,
+        ...(sound.timingSource ? { timingSource: sound.timingSource } : {}),
+        ...(sound.externalNarrationId ? { externalNarrationId: sound.externalNarrationId } : {}) };
       const file = sound.slotIndex === null ? undefined : voFiles.get(sound.slotIndex);
       if (!file || sound.slotIndex === null || !sound.assetId) throw new BatchDomainError('conflict', '排时间的原声缺少来源文件');
       return { mediaId: sound.id, kind: 'source', contentFingerprint: sound.contentFingerprint,

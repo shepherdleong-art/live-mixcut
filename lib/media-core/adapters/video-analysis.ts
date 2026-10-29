@@ -25,7 +25,7 @@ export async function analyzeVideoWithVision(input: {
   cacheDir: string;
   signal?: AbortSignal;
 }) {
-  const durationSec = await probeDurationSec(input.filePath);
+  const durationSec = await probeDurationSec(input.filePath, { signal: input.signal });
   const durationUs = Math.round(durationSec * 1_000_000);
   const detectedScenes = await detectVideoScenes({ filePath: input.filePath, durationUs, signal: input.signal });
   fs.mkdirSync(input.cacheDir, { recursive: true });

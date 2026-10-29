@@ -20,6 +20,7 @@ import type { SchedulingFile, SchedulingJudgment, SchedulingScript, SchedulingSl
 import { withCleanedSourceSpeech, type FormulaSourceSpeech } from './source-speech.ts';
 import type { FormulaJudgmentInput } from './judgment.ts';
 import type { FormulaTtsService } from './narration.ts';
+import type { FormulaExternalNarration } from './external-narration.ts';
 import { formulaNarrationReuseKey } from './narration.ts';
 import { isFormulaRulesV2 } from './rules-version.ts';
 import { queueFormulaSchedule } from './schedule-store.ts';
@@ -53,6 +54,7 @@ export interface FormulaVoiceStageResult {
 export interface FormulaVoiceNarrationItem { id: string; lineIndex: number; text: string }
 export interface FormulaVoiceNarrationStageInput {
   formatVersion: 1; service: FormulaTtsService | null; items: FormulaVoiceNarrationItem[]; reuseKeys: string[];
+  externalNarration?: FormulaExternalNarration;
 }
 export interface FormulaVoiceNarrationStageResult {
   status: 'ready'; algorithmVersion: 'formula-narration-stage/2'; executionReady: false;
@@ -387,8 +389,16 @@ export function queueFormulaV2Plan(db: Database.Database, projectId: string, bat
   if (voice.narrationLines.length && !narrationId) {
     const items: FormulaVoiceNarrationItem[] = voice.narrationLines.map(lineIndex => ({ id: `line-${lineIndex}`,
       lineIndex, text: voice.plan.lines[lineIndex].text }));
-    const input: FormulaVoiceNarrationStageInput = { formatVersion: 1, service: request.input.ttsService ?? null,
-      items, reuseKeys: narrationReuseKeys(items, request.input.ttsService ?? null) };
+    const external = request.input.externalNarrations?.find(item => item.scriptKey === output.scriptKey);
+    if (external && (!external.audio || mode !== 'narration'
+      || speechContent(external.text) !== speechContent(lines.join('')))) {
+      throw new BatchDomainError('conflict', '外部配音与实际朗读文案不一致，请重新核对整篇配音');
+    }
+    const input: FormulaVoiceNarrationStageInput = external
+      ? { formatVersion: 1, service: null, items: [{ id: 'line-0', lineIndex: 0, text: external.text }],
+        reuseKeys: [`external:${external.id}:${external.audio!.fingerprint}`], externalNarration: external }
+      : { formatVersion: 1, service: request.input.ttsService ?? null,
+        items, reuseKeys: narrationReuseKeys(items, request.input.ttsService ?? null) };
     const id = randomUUID();
     db.prepare('INSERT INTO live_mixcut_formula_voice_narration_stages (id,voiceStageId,inputJson,createdAt) VALUES (?,?,?,?)')
       .run(id, voiceStageId(db, selectStage.id)!, JSON.stringify(input), new Date().toISOString());
