@@ -16,18 +16,18 @@
 
 ## 任务列表
 
-| 编号 | 任务 | 前置依赖 |
-| --- | --- | --- |
-| 01 | [独立启动并创建首个实拍任务](issues/01-desktop-task.md) | 无 |
-| 02 | [配置并保存辅助 AI 服务](issues/02-ai-service-settings.md) | 01 |
-| 03 | [导入并管理实拍素材与脚本](issues/03-material-script-import.md) | 01 |
-| 04 | [显式启动素材理解与表格识别](issues/04-material-script-analysis.md) | 02、03 |
-| 05 | [完成一条成片的制作与预览](issues/05-single-output-preview.md) | 04 |
-| 06 | [扩展到多批次生产和中断恢复](issues/06-batches-recovery.md) | 05 |
-| 07 | [审片修改并重新生成预览](issues/07-review-editing.md) | 05 |
-| 08 | [编辑封面并实际渲染四套包装](issues/08-cover-packaging.md) | 05 |
-| 09 | [导出完整交付文件并管理版本](issues/09-export-versioning.md) | 06、07、08 |
-| 10 | [完成独立性核验与 Mac 技术交付](issues/10-mac-delivery.md) | 09 |
+| 编号 | 任务 | 前置依赖 | 实施状态 |
+| --- | --- | --- | --- |
+| 01 | [独立启动并创建首个实拍任务](issues/01-desktop-task.md) | 无 | 已完成并合入 |
+| 02 | [配置并保存辅助 AI 服务](issues/02-ai-service-settings.md) | 01 | 已完成并合入 |
+| 03 | [导入并管理实拍素材与脚本](issues/03-material-script-import.md) | 01 | 已完成并合入 |
+| 04 | [显式启动素材理解与表格识别](issues/04-material-script-analysis.md) | 02、03 | 已完成并合入 |
+| 05 | [完成一条成片的制作与预览](issues/05-single-output-preview.md) | 04 | 进行中 |
+| 06 | [扩展到多批次生产和中断恢复](issues/06-batches-recovery.md) | 05 | 待前置完成 |
+| 07 | [审片修改并重新生成预览](issues/07-review-editing.md) | 05 | 待前置完成 |
+| 08 | [编辑封面并实际渲染四套包装](issues/08-cover-packaging.md) | 05 | 待前置完成 |
+| 09 | [导出完整交付文件并管理版本](issues/09-export-versioning.md) | 06、07、08 | 待前置完成 |
+| 10 | [完成独立性核验与 Mac 技术交付](issues/10-mac-delivery.md) | 09 | 待前置完成 |
 
 02 与 03 没有相互阻塞关系；06、07、08 没有相互阻塞关系。依赖允许独立推进，不代表已经安排并行执行。
 
