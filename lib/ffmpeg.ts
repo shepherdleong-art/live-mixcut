@@ -107,13 +107,17 @@ function spawnMediaProcess(binary: string, args: string[], parentSignal?: AbortS
   return { child, signal };
 }
 
-function captureMediaOutput(binary: string, args: string[], options: { signal?: AbortSignal; timeoutMs: number }) {
+function captureMediaOutput(binary: string, args: string[], options: { signal?: AbortSignal; timeoutMs: number; onStderrChunk?: (text: string) => void }) {
   return new Promise<{ stdout: string; stderr: string; code: number | null }>((resolve, reject) => {
     const { child, signal } = spawnMediaProcess(binary, args, options.signal);
     let stdout = '', stderr = '', error: Error | undefined, timedOut = false;
     const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, options.timeoutMs);
     child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString(); });
-    child.stderr.on('data', (chunk: Buffer) => { stderr = (stderr + chunk.toString()).slice(-8000); });
+    child.stderr.on('data', (chunk: Buffer) => {
+      const text = chunk.toString();
+      options.onStderrChunk?.(text);
+      stderr = (stderr + text).slice(-8000);
+    });
     child.once('error', cause => { error = cause; });
     child.once('close', code => {
       clearTimeout(timer);
@@ -232,13 +236,25 @@ export async function probeDurationSec(filePath: string, options: { signal?: Abo
   } catch (error) {
     if (processLifecycle.shuttingDown || options.signal?.aborted || (error instanceof Error && error.name === 'AbortError')) throw error;
   }
-  const result = await captureMediaOutput(resolveFfmpegCandidatePath(), ['-i', filePath, '-f', 'null', '-'],
-    { signal: options.signal, timeoutMs: PROBE_DURATION_FFMPEG_TIMEOUT_MS });
-  const match = result.stderr.match(/Duration:\s*(\d+):(\d+):([\d.]+)/);
-  if (match) {
-    const duration = Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]);
-    if (Number.isFinite(duration)) return duration;
-  }
+  let duration: number | undefined;
+  let metadataTail = '';
+  const result = await captureMediaOutput(resolveFfmpegCandidatePath(), ['-i', filePath, '-f', 'null', '-'], {
+    signal: options.signal, timeoutMs: PROBE_DURATION_FFMPEG_TIMEOUT_MS,
+    onStderrChunk(text) {
+      if (duration !== undefined) return;
+      const metadata = metadataTail + text;
+      // Keep parsed metadata separately: later decode progress can evict the
+      // initial header from the bounded error tail. The terminator also avoids
+      // accepting a seconds value split across stream chunks.
+      const match = metadata.match(/Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)(?=[,\s])/);
+      if (match) {
+        const value = Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]);
+        if (Number.isFinite(value)) duration = value;
+      }
+      metadataTail = metadata.slice(-64);
+    },
+  });
+  if (duration !== undefined) return duration;
   throw new Error(`ffprobe failed for ${filePath} (ffmpeg fallback also failed): ${result.stderr.slice(-500)}`);
 }
 
