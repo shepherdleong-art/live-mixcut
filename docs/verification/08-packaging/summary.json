@@ -1,0 +1,297 @@
+{
+  "projectId": "b5727b59-d99d-4560-a844-b7bd32509e85",
+  "batchId": "ea9c86b6-d2ec-42ef-86ec-30f460b23cfb",
+  "planId": "80881fd4-bcf1-45d3-849f-2426d584dbd4",
+  "dataRoot": "/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-production-PyFUTI",
+  "savedCandidates": [
+    {
+      "mode": "random",
+      "templateIds": [
+        "overlay-journal",
+        "overlay-minimal",
+        "overlay-poster",
+        "overlay-variety"
+      ]
+    },
+    {
+      "mode": "random",
+      "templateIds": [
+        "overlay-journal",
+        "overlay-poster"
+      ]
+    },
+    {
+      "mode": "random",
+      "templateIds": [
+        "overlay-poster"
+      ]
+    },
+    {
+      "mode": "uniform",
+      "templateIds": [
+        "overlay-minimal"
+      ]
+    }
+  ],
+  "assigned": {
+    "enabled": true,
+    "template": "overlay-minimal",
+    "varsOverrides": {
+      "title": "PACK08",
+      "subtitle": "",
+      "point1": "坐得稳",
+      "point2": "轻松擦洗。",
+      "point3": "",
+      "accent1": "",
+      "accent2": "",
+      "accent3": ""
+    },
+    "pointCues": [],
+    "pointCuesMode": "none"
+  },
+  "font": {
+    "family": ".LastResort",
+    "file": "user-title-31eee5cd991e.otf"
+  },
+  "reports": [
+    {
+      "template": "overlay-poster",
+      "width": 1080,
+      "height": 1440,
+      "fps": 24,
+      "frames": 152,
+      "durationUs": 6330000,
+      "packaging": {
+        "enabled": true,
+        "template": "overlay-poster",
+        "varsOverrides": {
+          "title": "包装技术验收",
+          "subtitle": "独立实拍应用",
+          "point1": "轻松擦洗",
+          "point2": "坐得稳",
+          "point3": "",
+          "accent1": "",
+          "accent2": "",
+          "accent3": ""
+        },
+        "pointCues": [
+          {
+            "id": "pack08-cue",
+            "text": "轻松擦洗",
+            "startSec": 1.1,
+            "endSec": 5.6
+          }
+        ],
+        "pointCuesMode": "timed",
+        "titleFont": {
+          "family": ".LastResort",
+          "file": "user-title-31eee5cd991e.otf"
+        }
+      },
+      "coverTimeUs": 500000,
+      "coverFraming": {
+        "scale": 1.2,
+        "offsetX": 0.12,
+        "offsetY": 0
+      },
+      "videoChecksum": "sha256:dfda2efcc37f1f8afcc4f6ef48b40684cb92120db0ebb6aba0387ded192cd2ce",
+      "coverChecksum": "sha256:1472bc77a8aa90165f673a9f05bfc67b5042b04e9778283e46c662374fd8e159",
+      "audio": {
+        "codec": "aac",
+        "sampleRate": "48000"
+      }
+    },
+    {
+      "template": "overlay-journal",
+      "width": 1080,
+      "height": 1440,
+      "fps": 24,
+      "frames": 152,
+      "durationUs": 6330000,
+      "packaging": {
+        "enabled": true,
+        "template": "overlay-journal",
+        "varsOverrides": {
+          "title": "包装技术验收",
+          "subtitle": "独立实拍应用",
+          "point1": "轻松擦洗",
+          "point2": "坐得稳",
+          "point3": "",
+          "accent1": "",
+          "accent2": "",
+          "accent3": ""
+        },
+        "pointCues": [
+          {
+            "id": "pack08-cue",
+            "text": "轻松擦洗",
+            "startSec": 1.1,
+            "endSec": 5.6
+          }
+        ],
+        "pointCuesMode": "timed",
+        "titleFont": {
+          "family": ".LastResort",
+          "file": "user-title-31eee5cd991e.otf"
+        }
+      },
+      "coverTimeUs": 500000,
+      "coverFraming": {
+        "scale": 1.2,
+        "offsetX": 0.12,
+        "offsetY": 0
+      },
+      "videoChecksum": "sha256:d242a1e8ed28858afb0b71e6e580e5fe6d5c288f354b61fc549d9d1f7815effa",
+      "coverChecksum": "sha256:b4a0046b3f83c4b9b24d912384f26cd232e3b7663f3a5bbcb2ad434f5866edf3",
+      "audio": {
+        "codec": "aac",
+        "sampleRate": "48000"
+      }
+    },
+    {
+      "template": "overlay-minimal",
+      "width": 1080,
+      "height": 1440,
+      "fps": 24,
+      "frames": 152,
+      "durationUs": 6330000,
+      "packaging": {
+        "enabled": true,
+        "template": "overlay-minimal",
+        "varsOverrides": {
+          "title": "包装技术验收",
+          "subtitle": "独立实拍应用",
+          "point1": "轻松擦洗",
+          "point2": "坐得稳",
+          "point3": "",
+          "accent1": "",
+          "accent2": "",
+          "accent3": ""
+        },
+        "pointCues": [
+          {
+            "id": "pack08-cue",
+            "text": "轻松擦洗",
+            "startSec": 1.1,
+            "endSec": 5.6
+          }
+        ],
+        "pointCuesMode": "timed",
+        "titleFont": {
+          "family": ".LastResort",
+          "file": "user-title-31eee5cd991e.otf"
+        }
+      },
+      "coverTimeUs": 500000,
+      "coverFraming": {
+        "scale": 1.2,
+        "offsetX": 0.12,
+        "offsetY": 0
+      },
+      "videoChecksum": "sha256:73b298bfc55f02b8d15d9df2de06d4220a2a9baaf1d4948d4d36cec1d1fd45f2",
+      "coverChecksum": "sha256:a93521917968db9a50f13391a64cb93be56c902bae4b5864b6348b55ab49d80e",
+      "audio": {
+        "codec": "aac",
+        "sampleRate": "48000"
+      }
+    },
+    {
+      "template": "overlay-variety",
+      "width": 1080,
+      "height": 1440,
+      "fps": 24,
+      "frames": 152,
+      "durationUs": 6330000,
+      "packaging": {
+        "enabled": true,
+        "template": "overlay-variety",
+        "varsOverrides": {
+          "title": "包装技术验收",
+          "subtitle": "独立实拍应用",
+          "point1": "轻松擦洗",
+          "point2": "坐得稳",
+          "point3": "",
+          "accent1": "",
+          "accent2": "",
+          "accent3": ""
+        },
+        "pointCues": [
+          {
+            "id": "pack08-cue",
+            "text": "轻松擦洗",
+            "startSec": 1.1,
+            "endSec": 5.6
+          }
+        ],
+        "pointCuesMode": "timed",
+        "titleFont": {
+          "family": ".LastResort",
+          "file": "user-title-31eee5cd991e.otf"
+        }
+      },
+      "coverTimeUs": 500000,
+      "coverFraming": {
+        "scale": 1.2,
+        "offsetX": 0.12,
+        "offsetY": 0
+      },
+      "videoChecksum": "sha256:034011e20f99b8afa9235147fe2cd35ccf39d39517f4a79e59c316fdea7a7c8a",
+      "coverChecksum": "sha256:59bdc098e8a18911dc6a4c1c099db51e4d1f5cb399a1f15208fc9e8567317c45",
+      "audio": {
+        "codec": "aac",
+        "sampleRate": "48000"
+      }
+    }
+  ],
+  "calls": [
+    {
+      "kind": "columns",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "vision",
+      "model": "fixture-model",
+      "images": 4
+    },
+    {
+      "kind": "asr",
+      "bytes": 128078
+    },
+    {
+      "kind": "judgment",
+      "model": "fixture-model",
+      "lines": [
+        {
+          "lineIndex": 0,
+          "text": "坐得稳。"
+        },
+        {
+          "lineIndex": 1,
+          "text": "轻松擦洗。"
+        }
+      ],
+      "voiceOvers": [
+        {
+          "logicalCode": "VO1",
+          "speechText": "坐得稳",
+          "plannedLine": "坐得稳。"
+        }
+      ],
+      "materials": [
+        "04bee2ac-4408-4b31-91f9-9cb44191930a"
+      ]
+    },
+    {
+      "kind": "tts",
+      "text": "轻松擦洗。",
+      "voice": "Cherry"
+    },
+    {
+      "kind": "alignment",
+      "text": "轻松擦洗。",
+      "bytes": 192078
+    }
+  ],
+  "fixtureErrors": [],
+  "pageErrors": []
+}

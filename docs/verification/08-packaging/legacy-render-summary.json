@@ -1,0 +1,126 @@
+[
+  {
+    "template": "overlay-poster",
+    "width": 1080,
+    "height": 1920,
+    "fps": 24,
+    "frames": 68,
+    "durationUs": 2830000,
+    "videoChecksum": "sha256:858d08846a4119f6df7d4633b2745b9a83aba456d1f3915532e723f0329d036e",
+    "coverChecksum": "sha256:3c71dce68b5d91e93710545e7dbf129102fd78316da6a90d56124cbd0eba788b",
+    "packaging": {
+      "enabled": true,
+      "template": "overlay-poster",
+      "varsOverrides": {
+        "title": "实拍椅",
+        "subtitle": "",
+        "point1": "轻松擦洗",
+        "point2": "",
+        "point3": "",
+        "accent1": "",
+        "accent2": "",
+        "accent3": ""
+      },
+      "pointCues": [],
+      "pointCuesMode": "none"
+    },
+    "framing": {
+      "scale": 1.4,
+      "offsetX": 0.2,
+      "offsetY": -0.1
+    }
+  },
+  {
+    "template": "overlay-journal",
+    "width": 1080,
+    "height": 1920,
+    "fps": 24,
+    "frames": 68,
+    "durationUs": 2830000,
+    "videoChecksum": "sha256:da2a3834b1e314f31bcf5033d91e93953d741dc169c294691b63f486a50044ac",
+    "coverChecksum": "sha256:6a42207caeeba719758be331370a8c42f94eb12cdfc2a7f6e5b5f022188816b5",
+    "packaging": {
+      "enabled": true,
+      "template": "overlay-journal",
+      "varsOverrides": {
+        "title": "实拍椅",
+        "subtitle": "",
+        "point1": "轻松擦洗",
+        "point2": "",
+        "point3": "",
+        "accent1": "",
+        "accent2": "",
+        "accent3": ""
+      },
+      "pointCues": [],
+      "pointCuesMode": "none"
+    },
+    "framing": {
+      "scale": 1.4,
+      "offsetX": 0.2,
+      "offsetY": -0.1
+    }
+  },
+  {
+    "template": "overlay-minimal",
+    "width": 1080,
+    "height": 1920,
+    "fps": 24,
+    "frames": 68,
+    "durationUs": 2830000,
+    "videoChecksum": "sha256:187ab1ebd8843f8fdaf86c1077d6663b260a75c02c6176ed56ec9bc60b5d1dec",
+    "coverChecksum": "sha256:bfabb06c882dfc3eb294391f9204903cf856d1493ae8b3d8cacff549031e5449",
+    "packaging": {
+      "enabled": true,
+      "template": "overlay-minimal",
+      "varsOverrides": {
+        "title": "实拍椅",
+        "subtitle": "",
+        "point1": "轻松擦洗",
+        "point2": "",
+        "point3": "",
+        "accent1": "",
+        "accent2": "",
+        "accent3": ""
+      },
+      "pointCues": [],
+      "pointCuesMode": "none"
+    },
+    "framing": {
+      "scale": 1.4,
+      "offsetX": 0.2,
+      "offsetY": -0.1
+    }
+  },
+  {
+    "template": "overlay-variety",
+    "width": 1080,
+    "height": 1920,
+    "fps": 24,
+    "frames": 68,
+    "durationUs": 2830000,
+    "videoChecksum": "sha256:0eb641d6dd67bca0ce2ad5f49dde30d4e369c987e012bc32612438d5ccc986ed",
+    "coverChecksum": "sha256:ed9d7911005e0cdff11cd6c2239f939068258a346ef32fd2097f5d1dda29cf9c",
+    "packaging": {
+      "enabled": true,
+      "template": "overlay-variety",
+      "varsOverrides": {
+        "title": "实拍椅",
+        "subtitle": "",
+        "point1": "轻松擦洗",
+        "point2": "",
+        "point3": "",
+        "accent1": "",
+        "accent2": "",
+        "accent3": ""
+      },
+      "pointCues": [],
+      "pointCuesMode": "none"
+    },
+    "framing": {
+      "scale": 1.4,
+      "offsetX": 0.2,
+      "offsetY": -0.1
+    }
+  }
+]
