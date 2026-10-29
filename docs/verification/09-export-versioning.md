@@ -21,7 +21,7 @@
 
 ## Mac 目录打开
 
-前一轮主任务曾使用本项 `RhwYwB` 保留数据启动原生 Electron。任务中断后重新核对，原 PTY 会话 `44785` 返回 `Unknown process`，进程检查也确认 Electron 与对应 runtime 服务均已不在。当前 Mac 仍锁屏，Finder 验收待用户解锁后继续；7 项验收中已完成 6 项，`Execution: claimed` 保持不变。浏览器下载或 HTTP 返回不计为原生界面证据。本轮仅修正文档，未重新启动原生应用或修改测试数据。
+前一轮主任务曾使用本项 `RhwYwB` 保留数据启动原生 Electron。任务中断后，原 PTY 会话 `44785` 返回 `Unknown process`；此前按 `runtime/server-entry.js` 名称查找进程漏掉了被 Next 更名的 Node 服务，不能据此认定服务已退出。后续实际请求旧端口 `57695` 的 `/api/desktop/health`，确认 `ownedInstance=true`，本实例服务仍在监听。主任务随后带该测试数据根运行正式 `scripts/stop-desktop.mjs`，有序停止并以 0 退出，再用 `lsof` 确认端口 `57695` 已无监听。此清理结果不计为原生 Finder 或退出界面验收通过；当前 Mac 仍锁屏，Finder 验收待用户解锁后继续。7 项验收中已完成 6 项，`Execution: claimed` 保持不变。本轮仅修正文档，未重新启动原生应用或修改测试数据。
 
 ## 复现与保留证据
 
