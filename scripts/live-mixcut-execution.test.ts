@@ -15,6 +15,7 @@ process.env.FINAL_EDIT_ALIGNMENT_BASE_URL = 'https://alignment.example';
 process.env.FINAL_EDIT_ALIGNMENT_API_KEY = 'fixture';
 const db = new Database(path.join(root, 'test.db'));
 const originalFetch = globalThis.fetch;
+let closeFixtureProviderDb: (() => void) | undefined;
 const audioMode = process.argv.includes('--mixed') ? 'mixed' : process.argv.includes('--narration') ? 'narration' : 'original';
 const packaged = process.argv.includes('--packaged');
 const unconfigured = process.argv.includes('--unconfigured');
@@ -47,6 +48,7 @@ try {
       ] };
       if (prompt.task === 'verify_source_coverage') return { checks: [{ blockId: 'text-1', verdict: 'covered',
         reason: '好擦洗表达容易清洁，没有增加产品事实。' }], duplicateNarration: false };
+      if (audioMode === 'narration') return { blocks: [{ text: '坐得稳。', kind: 'tts', slotIds: prompt.narrationWindows[0] }] };
       return { blocks: [{ text: semanticSource ? '容易清洁。' : '好擦洗。', kind: 'source', slotId: prompt.sources[0].slotId,
         ...(semanticSource ? { sourceText: '好擦洗。' } : {}) },
         { text: '坐得稳。', kind: 'tts', slotIds: prompt.narrationWindows[0] },
@@ -102,6 +104,58 @@ try {
   const settings = await saveFormulaSettings(db, 'p', batchId, { expectedInputRevision: inputRevision + 1, expectedSettingsRevision: 0,
     scriptsSessionId: imported.id, settings: { selections: [{ key: '1:2', copies: 1 }], bgm: { mode: 'none', trackIds: [] }, production,
       timing: { mode: 'fixed', scope: 'body', overrideDurationSec: audioMode === 'mixed' ? 4 : 3, speechMarginMs: 125 } } });
+  if (audioMode !== 'original') {
+    const generationInput = { settingsId: settings.saved!.id, expectedInputRevision: inputRevision + 1 };
+    await assert.rejects(() => createFormulaGenerationRequest(db, 'p', batchId, { ...generationInput,
+      requestKey: 'missing-visual-analysis' }), /还有 1 段素材没分析画面（G1）/);
+    // Keep the real visual-range prerequisite: probe, scene detection and frame
+    // extraction run through the production adapter; only its external response is controlled.
+    const { register } = await import('node:module');
+    register('./typescript-extension-loader.mjs', import.meta.url);
+    const { POST } = await import('../app/api/providers/script/route.ts');
+    closeFixtureProviderDb = (await import('../lib/db.ts')).closeDb;
+    const providerResponse = await POST(new Request('http://localhost/api/providers/script', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: '执行回归画面夹具',
+        baseUrl: 'https://execution-vision.invalid', apiKey: 'fixture-only', model: 'execution-vision',
+        supportsVision: true, executionScope: 'external' }) }));
+    assert.equal(providerResponse.status, 200);
+    const provider = await providerResponse.json() as { id: string };
+    let observedFrames = 0;
+    globalThis.fetch = async (url, init) => {
+      assert.equal(String(url), 'https://execution-vision.invalid/v1/chat/completions');
+      const payload = JSON.parse(String(init?.body));
+      const content = payload.messages.find((message: { role: string }) => message.role === 'user').content;
+      const prompt = content.find((part: { type: string }) => part.type === 'text').text;
+      const ranges = JSON.parse(prompt.match(/场景区间 (\[.*?\])（总时长/)[1]);
+      assert.deepEqual(ranges, [{ startUs: 0, endUs: 3_000_000 }], 'visual ranges come from the actual three-second fixture');
+      const images = content.filter((part: { type: string }) => part.type === 'image_url');
+      assert(images.length > 0, 'the real extractor supplies observable frames');
+      const sharp = (await import('sharp')).default;
+      for (const image of images) {
+        assert(image.image_url.url.startsWith('data:image/jpeg;base64,'));
+        assert.equal((await sharp(Buffer.from(image.image_url.url.split(',')[1], 'base64')).metadata()).format, 'jpeg');
+      }
+      observedFrames += images.length;
+      return Response.json({ choices: [{ message: { content: JSON.stringify({ summary: '蓝色合成展示画面',
+        scenes: ranges.map((range: object) => ({ ...range, description: '蓝色画面', labels: [], qualityScore: 1 })),
+        usableRanges: ranges.map((range: object) => ({ ...range, qualityScore: 1 })),
+        sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrameTimesUs: [] }) } }] });
+    };
+    try {
+      const { readFormulaMaterialNotes, organizeFormulaMaterialNotes } = await import('../lib/live-mixcut/formula/material-notes.ts');
+      const { resolveVideoContentModel } = await import('../lib/media-core/adapters/video-analysis.ts');
+      const before = readFormulaMaterialNotes(db, 'p', batchId);
+      const analyzed = await organizeFormulaMaterialNotes(db, 'p', batchId, { expectedRevision: before.revision },
+        await resolveVideoContentModel(provider.id));
+      assert.equal(analyzed.run?.state, 'completed');
+      assert.equal(analyzed.run.succeeded, 1);
+      assert(observedFrames > 0);
+      const material = analyzed.items.find(item => item.logicalCode === 'G1')!;
+      assert.deepEqual([material.analysis?.usableInUs, material.analysis?.usableOutUs], [0, 3_000_000]);
+      assert.equal(material.profile?.provenance.visualObservation, true);
+      assert.equal(analyzed.items.find(item => item.logicalCode === 'VO1')?.analysis, null);
+    } finally { globalThis.fetch = originalFetch; }
+  }
   const request = await createFormulaGenerationRequest(db, 'p', batchId, { requestKey: 'execute', settingsId: settings.saved!.id, expectedInputRevision: inputRevision + 1 });
   const queuedProgress = getBatchWorkspace(db, 'p', batchId).formulaGeneration;
   assert.equal(queuedProgress?.total, 1, '生成进度来自已保存的输出计划');
@@ -340,6 +394,7 @@ try {
   console.log('formula execution tests passed');
 } finally {
   globalThis.fetch = originalFetch;
+  closeFixtureProviderDb?.();
   db.close();
   fs.rmSync(root, { recursive: true, force: true });
 }
