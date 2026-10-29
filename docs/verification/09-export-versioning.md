@@ -29,11 +29,15 @@
 LIVE_MIXCUT_KEEP_ACCEPTANCE_DATA=1 node scripts/independent-export-versioning.playwright.test.mjs
 node scripts/live-mixcut-port/run-tests.mjs scripts/live-mixcut-export-identity.test.ts scripts/live-mixcut-batches.test.ts
 node scripts/live-mixcut-execution.test.ts --publish
+node scripts/live-mixcut-execution.test.ts --mixed --publish
+node scripts/live-mixcut-execution.test.ts --narration --publish
 npm run typecheck
 npm run lint
 ```
 
-导出身份与文件版本回归覆盖脚本 12／141、多份乱序发布、错误身份拒绝、旧候选、跨批次版本号和非法字段；执行回归以原有默认资料运行真实发布与修改后的重新发布。尝试该旧测试的 `--mixed --publish` 组合时，它在缺少 G1 画面分析资料的前置检查处退出，因此不计为通过；本项新的生产服务验收独立覆盖当前 V2 mixed 全流程，无须放宽前置检查或改旧测试的生产策略。
+导出身份与文件版本回归覆盖脚本 12／141、多份乱序发布、错误身份拒绝、旧候选、跨批次版本号和非法字段。保留的旧版本执行回归现已通过默认 `--publish`、`--mixed --publish` 和 `--narration --publish` 三种组合，均实际渲染、发布并验证修改后的重新发布；本项独立生产服务验收另覆盖当前 V2 mixed 全流程。
+
+旧混合模式夹具最初创建了 G1 视频却未分析画面，生成前置检查因而正确拒绝。本项先复现该失败，再最小修正测试资料：继续断言缺少分析时生成失败，通过公开供应商配置接口建立临时视觉模型，实际运行生产适配器的媒体探测、场景检测与 JPEG 抽帧，仅替代外部视觉 HTTP 响应。返回区间取实际检测到的场景，断言三秒合成视频保存为 0–3,000,000 微秒有效区间，并保留真实图片解码和视觉来源证明。相关统一配音夹具原来还总是索引不存在的原声，现在仅让该外部模型响应分支返回实际文案的 TTS 分配。没有直接写入分析通过记录，没有关闭分析或修改生产、审核、发布规则。红绿结果见[补充回归报告](09-export/legacy-execution.json)。
 
 类型检查通过；ESLint 为 0 错误、3 条既有 unused 警告。验证日志位于 `/private/tmp/live-mixcut-09-main.log`、`/private/tmp/live-mixcut-09-regressions.log`、`/private/tmp/live-mixcut-09-execution-publish.log`、`/private/tmp/live-mixcut-09-types.log` 和 `/private/tmp/live-mixcut-09-lint.log`。
 
@@ -42,3 +46,5 @@ npm run lint
 提交内证据：[最新编辑审片](09-export/latest-edited-review.jpg)、[首版正式导出](09-export/first-formal-export.jpg)、[重启后第三版播放](09-export/reopened-v3-formal-export.jpg)、[第三版正文帧](09-export/v3-body.jpg)、[配对封面](09-export/paired-cover.jpg)、[机器报告](09-export/report.json)、[当前清单](09-export/清单.csv)。
 
 最终全绿自动验收数据根为 `/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-production-HnZL41`。原生验收另使用同内容、不同记录 ID 的前一轮保留根 `/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-production-RhwYwB`，项目 `30c80e1e-aef7-4982-a4e9-4a19c6aa96ee`、第二批 `9f9e8447-beef-4c8e-8e72-9051da99b2d7`、计划 `955a88b9-437e-4f35-953c-f9d6a309b225`。其导出目录是该根下的 `storage/live-mixcut/exports/20261030-K店-EXPORT09-实拍混剪-技术验收/成片`。两轮都保留测试输入、证书和完整 v1/v2/v3 交付。
+
+补充回归日志：`/private/tmp/live-mixcut-09-mixed-publish-red.log`（修复前缺少 G1 分析）、`/private/tmp/live-mixcut-09-mixed-publish-green.log`、`/private/tmp/live-mixcut-09-fixture-default-publish.log`、`/private/tmp/live-mixcut-09-fixture-narration-publish-green.log`。补充检查仍为类型检查通过、ESLint 0 错误及 3 条既有警告。Mac 验收仍为 6/7，`Execution: claimed`；本次未启动原生应用或操作保留数据。
