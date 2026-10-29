@@ -72,14 +72,14 @@ export default function FormulaProductionSettingsPanel({ value, options, disable
     <fieldset disabled={disabled} className="space-y-3">
       <legend className="mb-2 text-sm font-medium text-ink">声音方式</legend>
       <div className="flex flex-wrap gap-4">{([
-        ['mixed', '原声优先，其余配音'], ['original', '只用真人原声'], ['narration', '统一配音'],
+        ['mixed', '原声优先，其余配音'], ['narration', '统一配音'],
       ] as const).map(([mode, label]) => <label key={mode} className="flex items-center gap-2 text-sm text-ink">
         <input type="radio" name={`formula-audio-${groupId}`} checked={value.audio.mode === mode} onChange={() => onChange({ ...value,
-          audio: { mode, tts: mode === 'original' ? null : tts } })} />{label}
+          audio: { mode, tts } })} />{label}
       </label>)}</div>
       <p className="text-xs text-ink-secondary">{value.audio.mode === 'mixed'
-        ? '保留可用口播原声，只为原声未覆盖的文案配音，不重复念同一句。纯原声和统一配音用于手动覆盖。'
-        : value.audio.mode === 'original' ? '只保留核验后的真人口播；脚本文案作为参考，不自动转成配音或逐字字幕。'
+        ? '保留可用口播原声，只为原声未覆盖的文案配音，不重复念同一句。'
+        : value.audio.mode === 'original' ? '当前声音方式已不可用，请重新选择声音方式。'
           : '用配音朗读已确认文案，视频原声默认静音。遇到说话嘴型时，需要检查旁白与画面的搭配。'}</p>
       {value.audio.mode !== 'original' && <>
         <div className="grid gap-3 sm:grid-cols-3">

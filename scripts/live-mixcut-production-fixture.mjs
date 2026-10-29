@@ -1,0 +1,231 @@
+// Test-side fixture only: the application keeps its real HTTP adapters, SQLite,
+// scheduler, media tools and storage. Unknown external requests fail closed.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import https from 'node:https';
+import net from 'node:net';
+import { spawn, spawnSync } from 'node:child_process';
+import ExcelJS from 'exceljs';
+import sharp from 'sharp';
+import ffmpeg from 'ffmpeg-static';
+
+export async function freePort() {
+  const socket = net.createServer();
+  await new Promise((resolve, reject) => { socket.once('error', reject); socket.listen(0, '127.0.0.1', resolve); });
+  const port = socket.address().port;
+  await new Promise(resolve => socket.close(resolve));
+  return port;
+}
+
+export function mediaCommand(args) {
+  const result = spawnSync(ffmpeg, ['-y', ...args], { encoding: 'utf8', timeout: 60_000 });
+  assert.equal(result.status, 0, result.stderr || String(result.error));
+}
+
+export async function createProductionFixture(options = {}) {
+  const buildRoot = path.resolve(options.buildRoot || process.env.CREATIVE_STUDIO_TEST_BUILD_ROOT || '.');
+  const root = options.root || fs.mkdtempSync(path.join(os.tmpdir(), 'live-mixcut-production-'));
+  const evidence = path.resolve(options.evidence || 'outputs/verification/05-preview');
+  fs.mkdirSync(root, { recursive: true });
+  fs.mkdirSync(evidence, { recursive: true });
+  const inputsDir = path.join(root, 'test-inputs');
+  fs.mkdirSync(inputsDir, { recursive: true });
+  const cert = path.join(root, 'fixture-cert.pem');
+  const key = path.join(root, 'fixture-key.pem');
+  const generated = spawnSync('/usr/bin/openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2',
+    '-keyout', key, '-out', cert, '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1'],
+  { encoding: 'utf8', timeout: 20_000 });
+  assert.equal(generated.status, 0, generated.stderr);
+  fs.chmodSync(key, 0o600);
+
+  const voiceWav = path.join(inputsDir, 'fixture-tts.wav');
+  mediaCommand(['-f', 'lavfi', '-i', 'sine=frequency=440:duration=2:sample_rate=48000', '-ac', '1', '-c:a', 'pcm_s16le', voiceWav]);
+  const calls = [];
+  const errors = [];
+  const controls = { failAsr: false, holdJudgment: false, release: null };
+  const fixture = https.createServer({ cert: fs.readFileSync(cert), key: fs.readFileSync(key) }, async (request, response) => {
+    try {
+      const chunks = [];
+      for await (const chunk of request) chunks.push(chunk);
+      const bytes = Buffer.concat(chunks);
+      if (request.url === '/v1/chat/completions') {
+        const payload = JSON.parse(bytes);
+        const content = payload.messages.find(message => message.role === 'user').content;
+        let answer;
+        if (Array.isArray(content)) {
+          const text = content.find(part => part.type === 'text').text;
+          const ranges = JSON.parse(text.match(/场景区间 (\[.*?\])（总时长/)[1]);
+          const images = content.filter(part => part.type === 'image_url');
+          assert(images.length > 0);
+          for (const image of images) {
+            assert(image.image_url.url.startsWith('data:image/jpeg;base64,'));
+            assert.equal((await sharp(Buffer.from(image.image_url.url.split(',')[1], 'base64')).metadata()).format, 'jpeg');
+          }
+          calls.push({ kind: 'vision', model: payload.model, images: images.length });
+          answer = { summary: '合成测试画面展示', sellingPoints: [], semanticTags: ['展示'], qualityIssues: [], coverFrameTimesUs: [],
+            scenes: ranges.map(range => ({ ...range, description: '合成测试画面展示', labels: ['展示'], qualityScore: 1 })),
+            usableRanges: ranges.map(range => ({ ...range, qualityScore: 1 })) };
+        } else {
+          const prompt = JSON.parse(content);
+          if (prompt.kind === 'scripts') {
+            calls.push({ kind: 'columns', model: payload.model });
+            answer = { mapping: [{ sheetId: prompt.sheet.id, headerRow: 1, columns: {
+              序号: 1, 平台: 2, 镜头数: 3, '预估时长(s)': 4, '画面分镜(逻辑镜号组合)': 5, 脚本文案: 6,
+            } }] };
+          } else if (prompt.kind === 'formula_judgment') {
+            calls.push({ kind: 'judgment', model: payload.model, lines: prompt.script.lines,
+              voiceOvers: prompt.voiceOvers, materials: prompt.materials.map(item => item.assetId) });
+            if (controls.holdJudgment) await new Promise(resolve => { controls.release = resolve; });
+            answer = { similar: prompt.voiceOvers.some(item => item.logicalCode === 'VO1') ? [{ lineIndex: 0, logicalCode: 'VO1' }] : [],
+              bestVo: null, related: prompt.script.lines.map(line => ({ lineIndex: line.lineIndex, assetIds: prompt.materials.map(item => item.assetId) })) };
+          } else throw new Error(`Unknown chat request kind: ${prompt.kind}`);
+        }
+        response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(answer) } }] }));
+      } else if (request.url === '/asr') {
+        const payload = JSON.parse(bytes);
+        assert.equal(payload.request.model_name, 'bigmodel');
+        const wav = Buffer.from(payload.audio.data, 'base64');
+        assert.equal(wav.subarray(0, 4).toString(), 'RIFF');
+        calls.push({ kind: 'asr', bytes: wav.length });
+        if (controls.failAsr) {
+          response.writeHead(200, { 'X-Api-Status-Code': '45000001', 'Content-Type': 'application/json' }).end('{}');
+          return;
+        }
+        response.writeHead(200, { 'X-Api-Status-Code': '20000000', 'Content-Type': 'application/json' }).end(JSON.stringify({
+          result: { text: '坐得稳。', utterances: [{ words: [{ text: '坐得稳', start_time: 250, end_time: 2750 }] }] },
+        }));
+      } else if (request.url === '/v1/audio/speech') {
+        const payload = JSON.parse(bytes);
+        assert.equal(payload.model, 'qwen3-tts-flash');
+        assert.equal(payload.voice, 'Cherry');
+        assert.equal(typeof payload.input, 'string');
+        calls.push({ kind: 'tts', text: payload.input, voice: payload.voice });
+        response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ output: { audio: { data: fs.readFileSync(voiceWav).toString('base64') } } }));
+      } else if (request.url === '/v1/audio/transcriptions') {
+        const form = await new Request('https://127.0.0.1/transcription', { method: 'POST', headers: request.headers, body: bytes }).formData();
+        const prompt = String(form.get('prompt') || '');
+        const file = form.get('file');
+        assert(file && file.size > 44, 'alignment receives actual audio');
+        assert(prompt.length > 0, 'alignment expected narration is explicit');
+        calls.push({ kind: 'alignment', text: prompt, bytes: file.size });
+        response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ text: prompt, words: [{ word: prompt, start: 0.1, end: 1.9 }] }));
+      } else throw new Error(`Unknown external endpoint: ${request.url}`);
+    } catch (error) {
+      errors.push(String(error));
+      response.writeHead(501, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: 'fixture_contract_failed' }));
+    }
+  });
+  await new Promise(resolve => fixture.listen(0, '127.0.0.1', resolve));
+  const fixtureOrigin = `https://127.0.0.1:${fixture.address().port}`;
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+  let server;
+  let logs = '';
+  async function start() {
+    server = spawn(process.execPath, ['server.js'], { cwd: path.join(buildRoot, '.next/standalone'),
+      env: { ...process.env, LIVE_MIXCUT_DATA_ROOT: root, CREATIVE_STUDIO_DATA_ROOT: root,
+        CREATIVE_STUDIO_PACKAGING_DIR: path.join(buildRoot, 'packaging'), NODE_EXTRA_CA_CERTS: cert,
+        FINAL_EDIT_ALIGNMENT_BASE_URL: fixtureOrigin, FINAL_EDIT_ALIGNMENT_API_KEY: 'fixture-only', FINAL_EDIT_ALIGNMENT_MODEL: 'whisper-1',
+        HOSTNAME: '127.0.0.1', PORT: String(port), NEXT_TELEMETRY_DISABLED: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+    server.stdout.on('data', chunk => { logs += chunk; });
+    server.stderr.on('data', chunk => { logs += chunk; });
+    await poll(async () => { try { return (await fetch(origin)).ok; } catch { return false; } }, 'production startup', 60_000);
+  }
+  async function stop() {
+    if (!server || server.exitCode !== null) return;
+    const owned = server;
+    const shutdown = await fetch(`${origin}/api/shutdown`, { method: 'POST' });
+    assert(shutdown.ok, 'normal app shutdown endpoint is available');
+    await new Promise(resolve => {
+      const timer = setTimeout(() => { owned.kill('SIGKILL'); resolve(); }, 15_000);
+      owned.once('exit', () => { clearTimeout(timer); resolve(); });
+    });
+    assert.equal(owned.exitCode, 0, 'production service exits gracefully');
+  }
+  async function request(url, body, method = 'POST') {
+    const response = await fetch(`${origin}${url}`, body === undefined ? undefined : {
+      method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    const value = await response.json();
+    assert(response.ok, `${url}: ${response.status}: ${JSON.stringify(value)}`);
+    return value;
+  }
+  async function prepareMixed({ productCode = 'PREVIEW05' } = {}) {
+    const callsBefore = calls.length;
+    const { project } = await request('/api/live-mixcut/projects', { storeCode: 'K店', productCode, editorName: '技术验收' });
+    const base = `/api/live-mixcut/batches/${project.batchId}`;
+    const q = `?projectId=${project.id}`;
+    const provider = await request('/api/providers/script', { name: '本地制作验收', type: 'openai-compatible', apiStyle: 'openai-compatible',
+      baseUrl: fixtureOrigin, apiKey: 'fixture-only', model: 'fixture-model', maxTokens: 16384, supportsVision: true, enabled: true, executionScope: 'external' });
+    await request('/api/providers/tts/vapi-qwen3-tts', { baseUrl: fixtureOrigin, apiKey: 'fixture-only', enabled: true, costPerThousandCharacters: 0 }, 'PUT');
+    await request('/api/providers/asr', { baseUrl: `${fixtureOrigin}/asr`, apiKey: 'fixture-only', resourceId: 'volc.seedasr.auc', model: 'bigmodel', enabled: true }, 'PUT');
+    const vo = path.join(inputsDir, 'VO1_口播_真人_“坐得稳。”_.mp4');
+    const still = path.join(inputsDir, 'G1_展示.mp4');
+    mediaCommand(['-f', 'lavfi', '-i', 'color=green:s=360x480:r=24:d=4', '-f', 'lavfi', '-i', 'sine=frequency=660:duration=4:sample_rate=48000',
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', vo]);
+    mediaCommand(['-f', 'lavfi', '-i', 'testsrc2=s=360x480:r=24:d=6', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', still]);
+    const form = new FormData();
+    for (const file of [vo, still]) form.append('files', new Blob([fs.readFileSync(file)], { type: 'video/mp4' }), path.basename(file));
+    const upload = await fetch(`${origin}/api/live-mixcut/assets/import?projectId=${project.id}&formulaBatchId=${project.batchId}`, { method: 'POST', body: form });
+    const receipt = await upload.json();
+    assert(upload.ok && receipt.assetIds.length === 2 && !receipt.errors.length, JSON.stringify(receipt));
+    assert.equal(calls.length, callsBefore, 'configuring and importing do not call models');
+    const workbook = new ExcelJS.Workbook();
+    workbook.addWorksheet('脚本').addRows([
+      ['序号', '平台', '镜头数', '预估时长(s)', '画面分镜(逻辑镜号组合)', '脚本文案'],
+      [1, '本地验收', 2, 6, 'VO1 G1', '坐得稳。\n轻松擦洗。'],
+    ]);
+    const bookBytes = Buffer.from(await workbook.xlsx.writeBuffer());
+    fs.writeFileSync(path.join(inputsDir, '混合声音脚本.xlsx'), bookBytes);
+    let inputs = await request(`${base}/formula/imports${q}`);
+    const imported = await fetch(`${origin}${base}/formula/imports${q}&kind=scripts&revision=${inputs.revision}&filename=fixture.xlsx`, {
+      method: 'POST', headers: { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }, body: bookBytes,
+    });
+    let draft = await imported.json();
+    assert.equal(imported.status, 201, JSON.stringify(draft));
+    assert.equal(calls.length, callsBefore, 'spreadsheet upload does not call AI');
+    draft = await request(`${base}/formula/imports${q}`, { action: 'ai', sessionId: draft.id, expectedRevision: inputs.revision,
+      expectedDraftRevision: draft.draftRevision, providerId: provider.id }, 'PATCH');
+    assert.equal(draft.extraction.state, 'completed');
+    await request(`${base}/formula/imports${q}`, { sessionId: draft.id, expectedRevision: inputs.revision,
+      expectedDraftRevision: draft.draftRevision, excludedKeys: [] }, 'PUT');
+    let notes = await request(`${base}/formula/material-notes${q}`);
+    notes = await request(`${base}/formula/material-notes${q}`, { expectedRevision: notes.revision, providerId: provider.id, mode: 'video' });
+    assert.equal(notes.run.state, 'completed');
+    assert.equal(notes.items.find(item => item.logicalCode === 'G1').analysis.usableInUs, 0);
+    assert.equal(notes.items.find(item => item.logicalCode === 'VO1').analysis, null, 'VO is handled by actual speech stage');
+    const settings = await request(`${base}/formula/settings${q}`);
+    inputs = await request(`${base}/formula/imports${q}`);
+    const key = inputs.scripts.rows[0].key;
+    const saved = await request(`${base}/formula/settings${q}`, { expectedInputRevision: settings.inputRevision,
+      expectedSettingsRevision: settings.saved?.revision ?? 0, scriptsSessionId: settings.scriptsSessionId,
+      settings: { selections: [{ key, copies: 1 }], bgm: { mode: 'none', trackIds: [] },
+        production: { outputPreset: '3x4', audio: { mode: 'mixed', tts: { providerId: 'vapi-qwen3-tts', voice: 'Cherry', speed: 1 } },
+          packaging: { mode: 'none', templateIds: [] }, cover: { mode: 'default', presetIds: [] } },
+        timing: { mode: 'reference', scope: 'total', overrideDurationSec: null, speechMarginMs: 120 } } }, 'PUT');
+    return { project, provider, base, q, key, settings: saved, assets: receipt.receipts,
+      taskUrl: `${origin}/live-mixcut/${project.id}`, inputFiles: [vo, still] };
+  }
+  async function close({ keep = process.env.LIVE_MIXCUT_KEEP_ACCEPTANCE_DATA === '1' } = {}) {
+    controls.release?.();
+    await stop();
+    await new Promise(resolve => { fixture.closeAllConnections(); fixture.close(resolve); });
+    fs.writeFileSync(path.join(evidence, 'server.log'), logs);
+    if (!keep) fs.rmSync(root, { recursive: true, force: true });
+  }
+  return { root, buildRoot, evidence, cert, inputsDir, origin, fixtureOrigin, calls, errors, controls, start, stop, request, prepareMixed, close,
+    get logs() { return logs; }, get serverProcess() { return server; } };
+}
+
+export async function poll(check, description, timeoutMs = 30_000) {
+  const deadline = Date.now() + timeoutMs;
+  let latest;
+  while (Date.now() < deadline) {
+    latest = await check();
+    if (latest) return latest;
+    await new Promise(resolve => setTimeout(resolve, 200));
+  }
+  throw new Error(`Timed out: ${description}; last=${JSON.stringify(latest)}`);
+}
