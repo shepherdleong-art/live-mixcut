@@ -1,0 +1,16 @@
+
+> live-mixcut@0.1.0 lint
+> eslint
+
+
+/Users/liangpeijian/.codex/worktrees/mixcut-delivery-prep/实拍混剪-AI-movie-cutting/lib/live-mixcut/formula/execution-gate.ts
+  6:43  warning  '_db' is defined but never used  @typescript-eslint/no-unused-vars
+
+/Users/liangpeijian/.codex/worktrees/mixcut-delivery-prep/实拍混剪-AI-movie-cutting/lib/live-mixcut/formula/schedule-output.ts
+  12:10  warning  'buildCoverRenderTaskRequestKey' is defined but never used  @typescript-eslint/no-unused-vars
+
+/Users/liangpeijian/.codex/worktrees/mixcut-delivery-prep/实拍混剪-AI-movie-cutting/lib/live-mixcut/formula/schedule-store.ts
+  23:83  warning  'output' is defined but never used  @typescript-eslint/no-unused-vars
+
+✖ 3 problems (0 errors, 3 warnings)
+

@@ -1,0 +1,78 @@
+{
+  "root": "/Users/liangpeijian/.codex/worktrees/mixcut-delivery-prep/实拍混剪-AI-movie-cutting/.next/standalone",
+  "buildId": "elWgUPJL05Df1e21xW3Bo",
+  "totalLinks": 10,
+  "externalLinks": [],
+  "links": [
+    {
+      "path": "packaging/node_modules/.bin/is-docker",
+      "target": "../is-docker/cli.js",
+      "resolved": "/Users/liangpeijian/.codex/worktrees/mixcut-delivery-prep/实拍混剪-AI-movie-cutting/.next/standalone/packaging/node_modules/is-docker/cli.js",
+      "insidePayload": true,
+      "exists": true
+    },
+    {
+      "path": "packaging/node_modules/.bin/hyperframes",
+      "target": "../hyperframes/bin/hyperframes.mjs",
+      "resolved": "/Users/liangpeijian/.codex/worktrees/mixcut-delivery-prep/实拍混剪-AI-movie-cutting/.next/standalone/packaging/node_modules/hyperframes/bin/hyperframes.mjs",
+      "insidePayload": true,
+      "exists": true
+    },
+    {
+      "path": "packaging/node_modules/.bin/is-inside-container",
+      "target": "../is-inside-container/cli.js",
+      "resolved": "/Users/liangpeijian/.codex/worktrees/mixcut-delivery-prep/实拍混剪-AI-movie-cutting/.next/standalone/packaging/node_modules/is-inside-container/cli.js",
+      "insidePayload": true,
+      "exists": true
+    },
+    {
+      "path": "packaging/node_modules/.bin/nanoid",
+      "target": "../nanoid/bin/nanoid.cjs",
+      "resolved": "/Users/liangpeijian/.codex/worktrees/mixcut-delivery-prep/实拍混剪-AI-movie-cutting/.next/standalone/packaging/node_modules/nanoid/bin/nanoid.cjs",
+      "insidePayload": true,
+      "exists": true
+    },
+    {
+      "path": "packaging/node_modules/.bin/prettier",
+      "target": "../prettier/bin/prettier.cjs",
+      "resolved": "/Users/liangpeijian/.codex/worktrees/mixcut-delivery-prep/实拍混剪-AI-movie-cutting/.next/standalone/packaging/node_modules/prettier/bin/prettier.cjs",
+      "insidePayload": true,
+      "exists": true
+    },
+    {
+      "path": "packaging/node_modules/.bin/giget",
+      "target": "../giget/dist/cli.mjs",
+      "resolved": "/Users/liangpeijian/.codex/worktrees/mixcut-delivery-prep/实拍混剪-AI-movie-cutting/.next/standalone/packaging/node_modules/giget/dist/cli.mjs",
+      "insidePayload": true,
+      "exists": true
+    },
+    {
+      "path": "packaging/node_modules/.bin/browsers",
+      "target": "../@puppeteer/browsers/lib/main-cli.js",
+      "resolved": "/Users/liangpeijian/.codex/worktrees/mixcut-delivery-prep/实拍混剪-AI-movie-cutting/.next/standalone/packaging/node_modules/@puppeteer/browsers/lib/main-cli.js",
+      "insidePayload": true,
+      "exists": true
+    },
+    {
+      "path": "packaging/node_modules/.bin/hyperframes-localize-fonts",
+      "target": "../hyperframes/bin/hyperframes-localize-fonts.mjs",
+      "resolved": "/Users/liangpeijian/.codex/worktrees/mixcut-delivery-prep/实拍混剪-AI-movie-cutting/.next/standalone/packaging/node_modules/hyperframes/bin/hyperframes-localize-fonts.mjs",
+      "insidePayload": true,
+      "exists": true
+    },
+    {
+      "path": "packaging/node_modules/.bin/semver",
+      "target": "../semver/bin/semver.js",
+      "resolved": "/Users/liangpeijian/.codex/worktrees/mixcut-delivery-prep/实拍混剪-AI-movie-cutting/.next/standalone/packaging/node_modules/semver/bin/semver.js",
+      "insidePayload": true,
+      "exists": true
+    },
+    {
+      "path": "packaging/node_modules/.bin/esbuild",
+      "target": "../esbuild/bin/esbuild",
+      "resolved": "/Users/liangpeijian/.codex/worktrees/mixcut-delivery-prep/实拍混剪-AI-movie-cutting/.next/standalone/packaging/node_modules/esbuild/bin/esbuild",
+      "insidePayload": true,
+      "exists": true
+    }
+  ]
+}

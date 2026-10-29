@@ -1,0 +1,139 @@
+{
+  "label": "candidate-6c5d377-pre-cleanup",
+  "preflightOnly": true,
+  "date": "2026-10-29T17:04:57.431Z",
+  "sourceBuildRoot": "/Users/liangpeijian/.codex/worktrees/mixcut-09-export/实拍混剪-AI-movie-cutting",
+  "driverRoot": "/Users/liangpeijian/.codex/worktrees/mixcut-09-export/实拍混剪-AI-movie-cutting",
+  "sourceRevision": "5e063f072039c0c6d38ad677581a06ed05ecbae0",
+  "relocation": "/private/tmp/live-mixcut-portable-ocHQd1",
+  "payload": "/private/tmp/live-mixcut-portable-ocHQd1/.next/standalone",
+  "evidence": "/private/tmp/live-mixcut-portable-ocHQd1/evidence",
+  "dataRoot": "/private/tmp/live-mixcut-portable-ocHQd1/independent-data",
+  "copied": "only the prebuilt .next/standalone directory",
+  "fileCount": 7623,
+  "links": [
+    {
+      "relative": "packaging/node_modules/.bin/browsers",
+      "target": "/Users/liangpeijian/.codex/worktrees/mixcut-06-recovery/实拍混剪-AI-movie-cutting/packaging/node_modules/@puppeteer/browsers/lib/main-cli.js"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/esbuild",
+      "target": "/Users/liangpeijian/.codex/worktrees/mixcut-06-recovery/实拍混剪-AI-movie-cutting/packaging/node_modules/esbuild/bin/esbuild"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/giget",
+      "target": "/Users/liangpeijian/.codex/worktrees/mixcut-06-recovery/实拍混剪-AI-movie-cutting/packaging/node_modules/giget/dist/cli.mjs"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/hyperframes",
+      "target": "/Users/liangpeijian/.codex/worktrees/mixcut-06-recovery/实拍混剪-AI-movie-cutting/packaging/node_modules/hyperframes/bin/hyperframes.mjs"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/hyperframes-localize-fonts",
+      "target": "/Users/liangpeijian/.codex/worktrees/mixcut-06-recovery/实拍混剪-AI-movie-cutting/packaging/node_modules/hyperframes/bin/hyperframes-localize-fonts.mjs"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/is-docker",
+      "target": "/Users/liangpeijian/.codex/worktrees/mixcut-06-recovery/实拍混剪-AI-movie-cutting/packaging/node_modules/is-docker/cli.js"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/is-inside-container",
+      "target": "/Users/liangpeijian/.codex/worktrees/mixcut-06-recovery/实拍混剪-AI-movie-cutting/packaging/node_modules/is-inside-container/cli.js"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/nanoid",
+      "target": "/Users/liangpeijian/.codex/worktrees/mixcut-06-recovery/实拍混剪-AI-movie-cutting/packaging/node_modules/nanoid/bin/nanoid.cjs"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/prettier",
+      "target": "/Users/liangpeijian/.codex/worktrees/mixcut-06-recovery/实拍混剪-AI-movie-cutting/packaging/node_modules/prettier/bin/prettier.cjs"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/semver",
+      "target": "/Users/liangpeijian/.codex/worktrees/mixcut-06-recovery/实拍混剪-AI-movie-cutting/packaging/node_modules/semver/bin/semver.js"
+    }
+  ],
+  "externalLinks": [
+    {
+      "relative": "packaging/node_modules/.bin/browsers",
+      "target": "/Users/liangpeijian/.codex/worktrees/mixcut-06-recovery/实拍混剪-AI-movie-cutting/packaging/node_modules/@puppeteer/browsers/lib/main-cli.js"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/esbuild",
+      "target": "/Users/liangpeijian/.codex/worktrees/mixcut-06-recovery/实拍混剪-AI-movie-cutting/packaging/node_modules/esbuild/bin/esbuild"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/giget",
+      "target": "/Users/liangpeijian/.codex/worktrees/mixcut-06-recovery/实拍混剪-AI-movie-cutting/packaging/node_modules/giget/dist/cli.mjs"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/hyperframes",
+      "target": "/Users/liangpeijian/.codex/worktrees/mixcut-06-recovery/实拍混剪-AI-movie-cutting/packaging/node_modules/hyperframes/bin/hyperframes.mjs"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/hyperframes-localize-fonts",
+      "target": "/Users/liangpeijian/.codex/worktrees/mixcut-06-recovery/实拍混剪-AI-movie-cutting/packaging/node_modules/hyperframes/bin/hyperframes-localize-fonts.mjs"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/is-docker",
+      "target": "/Users/liangpeijian/.codex/worktrees/mixcut-06-recovery/实拍混剪-AI-movie-cutting/packaging/node_modules/is-docker/cli.js"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/is-inside-container",
+      "target": "/Users/liangpeijian/.codex/worktrees/mixcut-06-recovery/实拍混剪-AI-movie-cutting/packaging/node_modules/is-inside-container/cli.js"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/nanoid",
+      "target": "/Users/liangpeijian/.codex/worktrees/mixcut-06-recovery/实拍混剪-AI-movie-cutting/packaging/node_modules/nanoid/bin/nanoid.cjs"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/prettier",
+      "target": "/Users/liangpeijian/.codex/worktrees/mixcut-06-recovery/实拍混剪-AI-movie-cutting/packaging/node_modules/prettier/bin/prettier.cjs"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/semver",
+      "target": "/Users/liangpeijian/.codex/worktrees/mixcut-06-recovery/实拍混剪-AI-movie-cutting/packaging/node_modules/semver/bin/semver.js"
+    }
+  ],
+  "credentialPaths": [],
+  "forbiddenRootsAbsent": [
+    "data",
+    "storage",
+    "outputs",
+    ".git",
+    ".cache",
+    ".scratch",
+    "docs",
+    "scripts",
+    "desktop",
+    "dist-desktop",
+    ".venv-litellm",
+    "python-runtime"
+  ],
+  "buildId": "wwcCdCQuU-hPFp-bMZq0a",
+  "buildStamp": {
+    "version": 1,
+    "newestSourceMs": 1793291380682.1013,
+    "newestSourcePath": "lib/db.ts",
+    "newestDepsMs": 1793290981189.841,
+    "writtenAt": "2026-10-29T16:30:01.072Z"
+  },
+  "fingerprints": {
+    "server.js": "70cadcebecb7e0f292cd19e4b97ae757fc4f6aa7402194e6894b450aa523a8f3",
+    "runtime/server-entry.js": "a3475eff57044713fe47a8a2ac4f7ab587df7b14365e5a61616ada000378de0b",
+    "packaging/package-video.mjs": "538e270e8453f9a2493b4bd3e4080a3ca9bad301c2816e6e226d34a3c823654a",
+    "packaging/film-runtime.json": "1c7fe66625cb2519c9375e11881a958ecff0f689da3a17f9ea661f8902bd8239"
+  },
+  "tracedSourceDirectories": [
+    "app",
+    "components",
+    "lib"
+  ],
+  "tracedSourceNote": "These directories were already present in the built Next payload; no checkout source folders were added.",
+  "machine": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "node": "v22.22.2"
+  },
+  "result": "failed-payload-boundary"
+}

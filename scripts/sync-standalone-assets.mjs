@@ -1,5 +1,5 @@
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeBuildStamp } from './runtime/build-stamp.mjs';
 import { syncPackagingAssets } from './sync-packaging-assets.mjs';
@@ -19,7 +19,7 @@ function copyDirectory(source, destination) {
     throw new Error(`Missing required build asset directory: ${source}`);
   }
   mkdirSync(destination, { recursive: true });
-  cpSync(source, destination, { recursive: true, force: true });
+  cpSync(source, destination, { recursive: true, force: true, verbatimSymlinks: true });
 }
 
 if (!existsSync(standaloneDir)) {
@@ -90,6 +90,26 @@ for (const entry of readdirSync(standaloneDir)) {
     throw new Error(`Standalone output contains forbidden credential file: ${entry}`);
   }
 }
+
+// Every dependency link must stay relative and resolve within the shipped tree.
+// fs.cp otherwise rewrites relative npm .bin links to the original installation.
+const payloadRoot = realpathSync(standaloneDir);
+function assertPortableLinks(directory) {
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const file = join(directory, entry.name);
+    if (entry.isSymbolicLink()) {
+      const target = readlinkSync(file);
+      const resolved = realpathSync(file);
+      const targetRelative = relative(payloadRoot, resolved);
+      if (isAbsolute(target) || targetRelative === '..' || targetRelative.startsWith(`..${sep}`) || isAbsolute(targetRelative)) {
+        throw new Error(`Standalone output contains non-portable link: ${relative(payloadRoot, file)}`);
+      }
+    } else if (entry.isDirectory()) {
+      assertPortableLinks(file);
+    }
+  }
+}
+assertPortableLinks(standaloneDir);
 
 // All payload checks passed: the build is complete, so stamp the newest source
 // mtime for the desktop launcher to compare against on the next start.

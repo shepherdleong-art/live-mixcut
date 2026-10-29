@@ -1,0 +1,101 @@
+{
+  "candidate": "dd05eaeb00332c4c1ebd9d44a1143a76d2e074bc",
+  "baseIntegration": "6ddcd9371ffdf867728b153d4203ec0019bd320c",
+  "status": "independent delivery preparation; ticket 09 and ticket 10 unchanged",
+  "date": "2026-10-29T17:09:08.240863+00:00",
+  "removedDirectDependencies": [
+    "archiver",
+    "@types/archiver",
+    "jszip",
+    "js-yaml"
+  ],
+  "retainedPackageVersionChanges": [],
+  "addedLockPackages": [],
+  "removedLockPackages": [
+    "node_modules/@types/archiver",
+    "node_modules/@types/readdir-glob",
+    "node_modules/abort-controller",
+    "node_modules/archiver",
+    "node_modules/archiver/node_modules/buffer",
+    "node_modules/archiver/node_modules/readable-stream",
+    "node_modules/archiver/node_modules/tar-stream",
+    "node_modules/b4a",
+    "node_modules/bare-events",
+    "node_modules/bare-fs",
+    "node_modules/bare-os",
+    "node_modules/bare-path",
+    "node_modules/bare-stream",
+    "node_modules/bare-url",
+    "node_modules/buffer-crc32",
+    "node_modules/compress-commons",
+    "node_modules/compress-commons/node_modules/buffer",
+    "node_modules/compress-commons/node_modules/readable-stream",
+    "node_modules/crc32-stream",
+    "node_modules/crc32-stream/node_modules/buffer",
+    "node_modules/crc32-stream/node_modules/readable-stream",
+    "node_modules/event-target-shim",
+    "node_modules/events",
+    "node_modules/events-universal",
+    "node_modules/fast-fifo",
+    "node_modules/is-stream",
+    "node_modules/process",
+    "node_modules/readdir-glob",
+    "node_modules/readdir-glob/node_modules/balanced-match",
+    "node_modules/readdir-glob/node_modules/brace-expansion",
+    "node_modules/readdir-glob/node_modules/minimatch",
+    "node_modules/streamx",
+    "node_modules/teex",
+    "node_modules/text-decoder",
+    "node_modules/zip-stream",
+    "node_modules/zip-stream/node_modules/buffer",
+    "node_modules/zip-stream/node_modules/readable-stream"
+  ],
+  "preservedTransitiveDependencies": {
+    "exceljs/archiver": "5.3.2",
+    "exceljs/jszip": "3.10.1",
+    "eslint/js-yaml": "4.2.0"
+  },
+  "buildId": "elWgUPJL05Df1e21xW3Bo",
+  "buildStamp": {
+    "version": 1,
+    "newestSourceMs": 1793293608346.2595,
+    "newestSourcePath": "scripts/sync-standalone-assets.mjs",
+    "newestDepsMs": 1793293401277.8596,
+    "writtenAt": "2026-10-29T17:07:03.827Z"
+  },
+  "files": {
+    "lib/usage-ledger.ts": "a7a2815497651603b7c3957cfd9f5a1ac59dd1d121ad8524d09979418d3f50dd",
+    "package.json": "b6f6bbd995728e3f1a44dc0a37d57bd9eeaa9d73c3bcf10de26d085ba67c4b4e",
+    "package-lock.json": "8dfca647c8f46bbd081bfcb1564e27d5e93c5b57b7c27b732cff4ca9854bc3f9",
+    "scripts/sync-packaging-assets.mjs": "6769852e080422f2bf0df0eab127444aaa416f4dbf6f378b5bc09624bf0a5e2f",
+    "scripts/sync-standalone-assets.mjs": "84cbe452717ac750b4322ea31c653ae3153a1252e682dc632d70b9516b23f562"
+  },
+  "checks": {
+    "typecheck": "passed",
+    "lint": {
+      "errors": 0,
+      "existingWarnings": 3
+    },
+    "mainBuild": "passed",
+    "desktopBuild": "passed",
+    "usageAndAdapters": "5/5 passed",
+    "liveMixcut": "52/52 passed",
+    "strictPortableFullFlow": "passed: payload-only production, 3 packaged exports, version/archive/failure/retry, player/audio/subtitle, restart"
+  },
+  "portableEvidence": {
+    "root": "/private/tmp/live-mixcut-portable-eXjjwk/evidence",
+    "buildId": "elWgUPJL05Df1e21xW3Bo",
+    "sourceRevision": "dd05eaeb00332c4c1ebd9d44a1143a76d2e074bc",
+    "files": 7623,
+    "links": 10,
+    "externalLinks": 0,
+    "credentialFiles": 0,
+    "serviceExitCodes": [
+      0,
+      0
+    ],
+    "pageErrors": [],
+    "fixtureErrors": [],
+    "nativeFinder": "not performed; remains ticket09 native gate"
+  }
+}
