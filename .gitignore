@@ -1,0 +1,13 @@
+node_modules/
+.next/
+.cache/
+dist-desktop/
+*.tsbuildinfo
+.env*
+!.env.example
+data/
+storage/
+outputs/
+packaging/node_modules/
+packaging/runtime/
+.DS_Store
