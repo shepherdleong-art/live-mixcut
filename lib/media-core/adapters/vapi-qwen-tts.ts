@@ -65,7 +65,7 @@ export async function requestVapiAudio(config: VapiProviderConfig, voice: string
   const raw = await response.text();
   let payload: { output?: { audio?: { data?: string; url?: string } }; error?: { message?: string } } = {};
   try { payload = JSON.parse(raw) as typeof payload; } catch { /* handled below */ }
-  if (!response.ok) throw new Error(`V-API TTS ${response.status}: ${(payload.error?.message || raw).slice(0, 300)}`);
+  if (!response.ok) throw new Error(`V-API TTS 请求失败（HTTP ${response.status}），请检查服务地址、凭证和额度后重试。`);
   const audio = payload.output?.audio;
   if (audio?.data) {
     fs.writeFileSync(destination, Buffer.from(audio.data, 'base64'));

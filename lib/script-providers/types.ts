@@ -185,6 +185,7 @@ export interface ProviderMeta {
   id: string;
   name: string;
   model: string;
+  baseUrl?: string;
   configured: boolean;
   apiStyle: ApiStyle;
   supportsVision: boolean;

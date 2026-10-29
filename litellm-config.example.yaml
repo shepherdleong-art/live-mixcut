@@ -1,0 +1,14 @@
+# Optional company text/vision gateway. Copy to config.yaml in the application
+# or independent data directory, then replace placeholders with your connection.
+model_list:
+  - model_name: GPT-5-6-Luna-Standard
+    litellm_params:
+      model: openai/GPT-5-6-Luna-Standard
+      api_base: https://your-company-gateway.invalid/v1
+      api_key: your-company-key
+
+general_settings:
+  master_key: your-local-proxy-key
+
+litellm_settings:
+  drop_params: true

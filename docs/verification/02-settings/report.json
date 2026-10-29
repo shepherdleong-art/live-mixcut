@@ -1,0 +1,10 @@
+{
+  "passed": true,
+  "productionService": true,
+  "databaseRestartReadback": true,
+  "externalModelCalls": 0,
+  "screenshots": [
+    "tts-saved-disabled.png",
+    "understanding-after-restart.png"
+  ]
+}

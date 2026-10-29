@@ -1,11 +1,15 @@
 import { NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
 import { ASR_KEY_ENV, ASR_PROVIDER_ID, readAsrProviderRow, resolveAsrConfig } from '@/lib/live-mixcut/asr-provider';
+import { assertBatchApiReady } from '@/lib/live-mixcut/runtime-readiness';
+import { batchRouteErrorResponse } from '@/app/api/live-mixcut/batches/response';
 
 /** 与图片/脚本供应商一致：读回时用占位符，绝不回显明文 Key。 */
 const KEY_PLACEHOLDER = '••••••••';
 
 export async function GET() {
+  try { await assertBatchApiReady(); }
+  catch (error) { return batchRouteErrorResponse(error, 'asr_settings_unavailable', '原声识别设置暂不可用'); }
   const row = readAsrProviderRow(getDb());
   if (!row) {
     return NextResponse.json({ available: false, message: '实拍混剪未启用，或数据库尚未升级到 v2。' }, { status: 503 });
@@ -37,6 +41,8 @@ export async function PUT(request: Request) {
     | null;
   if (!body) return NextResponse.json({ error: '请求体不是合法 JSON' }, { status: 400 });
 
+  try { await assertBatchApiReady(); }
+  catch (error) { return batchRouteErrorResponse(error, 'asr_settings_unavailable', '原声识别设置暂不可用'); }
   const db = getDb();
   const current = readAsrProviderRow(db);
   if (!current) {

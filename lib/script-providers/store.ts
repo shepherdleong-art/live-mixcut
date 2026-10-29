@@ -38,9 +38,8 @@ export function getScriptProviderRows(): ScriptProviderRow[] {
 
 export function getScriptProviderDefaults(providerId: string): ProviderConfig {
   const builtin = defaultScriptProviderConfigs.find((config) => config.id === providerId);
-  if (builtin) return builtin;
-
   const row = getDb().prepare(`SELECT * FROM script_providers WHERE id = ?`).get(providerId) as ScriptProviderRow | undefined;
+  if (builtin) return { ...builtin, name: row?.name || builtin.name };
   if (!row) throw new Error(`未知的脚本模型 ${providerId}`);
 
   return {

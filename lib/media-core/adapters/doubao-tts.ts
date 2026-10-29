@@ -126,25 +126,24 @@ export async function requestDoubaoAudio(
     signal,
   });
   const raw = await response.text();
-  const logId = response.headers.get('X-Tt-Logid') || '';
   let chunks: DoubaoChunk[] = [];
   try { chunks = parseChunkedJson(raw); }
-  catch (error) {
-    throw new Error(`豆包 TTS 响应无法解析${logId ? `（Log ID: ${logId}）` : ''}: ${error instanceof Error ? error.message : String(error)}`);
+  catch {
+    throw new Error(`豆包 TTS 响应无法解析（HTTP ${response.status}），请检查服务配置后重试。`);
   }
   const failure = chunks.find((chunk) => chunk.code !== 0 && chunk.code !== 20_000_000);
   if (!response.ok || failure) {
-    const detail = failure?.message || raw.slice(0, 300) || response.statusText;
-    throw new Error(`豆包 TTS ${response.status}${failure?.code == null ? '' : ` / ${failure.code}`}: ${detail}${logId ? `（Log ID: ${logId}）` : ''}`);
+    const code = Number.isSafeInteger(failure?.code) ? `，服务码 ${failure!.code}` : '';
+    throw new Error(`豆包 TTS 请求失败（HTTP ${response.status}${code}），请检查服务地址、凭证和资源授权后重试。`);
   }
   const audio = chunks.flatMap((chunk) => chunk.code === 0 && chunk.data ? [Buffer.from(chunk.data, 'base64')] : []);
   if (audio.length === 0 || audio.every((chunk) => chunk.length === 0)) {
-    throw new Error(`豆包 TTS 响应没有音频数据${logId ? `（Log ID: ${logId}）` : ''}`);
+    throw new Error('豆包 TTS 响应没有音频数据，请重试。');
   }
   fs.writeFileSync(destination, Buffer.concat(audio));
   if (usage.enabled && !await isReusableNarrationChunk(destination)) {
     fs.rmSync(destination, { force: true });
-    throw new Error(`豆包 TTS 响应音频不可读取${logId ? `（Log ID: ${logId}）` : ''}`);
+    throw new Error('豆包 TTS 响应音频不可读取，请重试。');
   }
   markDoubaoTtsUsageBillable(usage, text, config.usageContext);
   const seen = new Set<string>();
