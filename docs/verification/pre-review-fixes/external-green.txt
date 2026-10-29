@@ -1,0 +1,5 @@
+PASS external lines: UI/API V2, retained VO1/G1, complete stereo audio, manual SRT, edit and real export
+PASS external cross-line-cue: UI/API V2, retained VO1/G1, complete stereo audio, manual SRT, edit and real export
+PASS external long-filler: UI/API V2, retained VO1/G1, complete stereo audio, manual SRT, edit and real export
+PASS external V2 restart/dedup and zero TTS/ASR/alignment calls
+PASS ordinary V2 narration retains two TTS lines and no source ASR dependency

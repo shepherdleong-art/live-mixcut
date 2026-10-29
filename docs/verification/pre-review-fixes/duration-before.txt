@@ -1,0 +1,22 @@
+(node:24708) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Users/liangpeijian/.codex/worktrees/mixcut-review-fixes/%E5%AE%9E%E6%8B%8D%E6%B7%B7%E5%89%AA-AI-movie-cutting/lib/ffmpeg.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /Users/liangpeijian/.codex/worktrees/mixcut-review-fixes/实拍混剪-AI-movie-cutting/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+node:internal/modules/run_main:123
+    triggerUncaughtException(
+    ^
+
+Error: ffprobe failed for /var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-duration-fallback-HmpzTs/real-video.mp4 (ffmpeg fallback also failed): ut file #0 (/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-duration-fallback-HmpzTs/real-video.mp4):
+  Input stream #0:0 (video): 72 packets read (48594 bytes); 72 frames decoded; 
+  Total: 72 packets (48594 bytes) demuxed
+Output file #0 (pipe:):
+  Output stream #0:0 (video): 72 frames encoded; 72 packets muxed (34560 bytes); 
+  Total: 72 packets (34560 bytes) muxed
+72 frames successfully decoded, 0 decoding errors
+[AVIOContext @ 0x130f09ec0] Statistics: 100584 bytes read, 1 seeks
+
+    at probeDurationSec (file:///Users/liangpeijian/.codex/worktrees/mixcut-review-fixes/%E5%AE%9E%E6%8B%8D%E6%B7%B7%E5%89%AA-AI-movie-cutting/lib/ffmpeg.ts:242:9)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async file:///Users/liangpeijian/.codex/worktrees/mixcut-review-fixes/%E5%AE%9E%E6%8B%8D%E6%B7%B7%E5%89%AA-AI-movie-cutting/scripts/media-duration-fallback.test.mjs:33:20
+
+Node.js v22.22.2

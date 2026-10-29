@@ -1,0 +1,28 @@
+{
+  "sourceRevision": "b85650e68b00832d461fec43d8d1aa24dbf63607",
+  "cleanRoot": "/private/tmp/live-mixcut-clean-final-code-6zl684wn",
+  "sourceMethod": "exact Git archive; own installed dependencies and pinned packaging resources only",
+  "archiveBytes": 75601920,
+  "nativeAcceptance": "pending OS unlock; this verifies source/build only",
+  "results": [
+    {
+      "command": [
+        "npm",
+        "run",
+        "build"
+      ],
+      "exitCode": 0,
+      "log": "/Users/liangpeijian/for-cc/实拍混剪-AI-movie-cutting/outputs/verification/clean-source-final-code/build.log"
+    },
+    {
+      "command": [
+        "npm",
+        "run",
+        "build:desktop"
+      ],
+      "exitCode": 0,
+      "log": "/Users/liangpeijian/for-cc/实拍混剪-AI-movie-cutting/outputs/verification/clean-source-final-code/desktop.log"
+    }
+  ],
+  "buildId": "DM7ZealHtlQyDofj4dX50"
+}

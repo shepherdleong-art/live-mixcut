@@ -1,0 +1,103 @@
+{
+  "root": "/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-production-fJCGLD",
+  "taskUrl": "http://127.0.0.1:62141/live-mixcut/20fc66f4-bb04-4919-ae42-cbff6050a2d7",
+  "projectId": "20fc66f4-bb04-4919-ae42-cbff6050a2d7",
+  "batchId": "5bdd4c40-ba52-4c42-b8b5-2ba7d8b262e0",
+  "planId": "190ddcc9-02ae-4659-8ef3-44d461897672",
+  "outputVersionId": "89e77a7d-eaf1-4061-a800-c42f6face8ce",
+  "generation": {
+    "requestId": "a1357358-498d-4558-a9f3-725c861fcdba",
+    "batchVersionId": "4c0683d1-c8f1-491f-a911-2381beda4880",
+    "outputCount": 1
+  },
+  "decodedAudio": [
+    {
+      "kind": "source",
+      "sampleRate": 48000,
+      "rms": 0.08873465349681167,
+      "frequency": 660
+    },
+    {
+      "kind": "narration",
+      "sampleRate": 48000,
+      "rms": 0.08836874142489365,
+      "frequency": 439
+    }
+  ],
+  "restartReadback": true,
+  "failureProjectId": "55391e69-895d-4606-8770-e30f632dc853",
+  "failure": {
+    "planId": "a29c63fa-0900-47c8-8a29-9e234ef7c98d",
+    "scriptNumber": "1",
+    "copyIndex": 1,
+    "retryTaskId": "2eff9675-39b7-4b39-a6e7-eb78b71e227f",
+    "phase": "识别原声",
+    "status": "needs_attention",
+    "detail": "火山原声识别失败（45000001）：请检查语音服务配置后重试。"
+  },
+  "calls": [
+    {
+      "kind": "columns",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "vision",
+      "model": "fixture-model",
+      "images": 4
+    },
+    {
+      "kind": "asr",
+      "bytes": 128078
+    },
+    {
+      "kind": "judgment",
+      "model": "fixture-model",
+      "lines": [
+        {
+          "lineIndex": 0,
+          "text": "坐得稳。"
+        },
+        {
+          "lineIndex": 1,
+          "text": "轻松擦洗。"
+        }
+      ],
+      "voiceOvers": [
+        {
+          "logicalCode": "VO1",
+          "speechText": "坐得稳",
+          "plannedLine": "坐得稳。"
+        }
+      ],
+      "materials": [
+        "cc6f6a29-e341-4e48-82a7-6350273629cb"
+      ]
+    },
+    {
+      "kind": "tts",
+      "text": "轻松擦洗。",
+      "voice": "Cherry"
+    },
+    {
+      "kind": "alignment",
+      "text": "轻松擦洗。",
+      "bytes": 192078
+    },
+    {
+      "kind": "columns",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "vision",
+      "model": "fixture-model",
+      "images": 4
+    },
+    {
+      "kind": "asr",
+      "bytes": 128078
+    }
+  ],
+  "pageErrors": [],
+  "fixtureErrors": [],
+  "note": "Synthetic video and audible tones, controlled ASR/LLM/TTS only; production app, media and persistence are real."
+}

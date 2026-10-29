@@ -1,0 +1,1777 @@
+{
+  "dataRoot": "/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-production-AnqDu1",
+  "cases": [
+    {
+      "label": "lines",
+      "duration": 4,
+      "project": {
+        "id": "0b929001-0076-4bdd-8ff3-db7e19881371",
+        "name": "20261030-K店-EXT-lines-实拍混剪-技术验收",
+        "productName": "EXT-lines",
+        "exportDirName": "20261030-K店-EXT-lines-实拍混剪-技术验收",
+        "batchId": "5d75c0e8-d24d-4a3d-b69e-b99dd9991130",
+        "createdAt": "2026-10-29T18:00:50.222Z",
+        "updatedAt": "2026-10-29T18:00:50.222Z"
+      },
+      "base": "/api/live-mixcut/batches/5d75c0e8-d24d-4a3d-b69e-b99dd9991130",
+      "q": "?projectId=0b929001-0076-4bdd-8ff3-db7e19881371",
+      "planId": "42381a19-739c-4246-939e-b221e96cf784",
+      "generation": {
+        "requestId": "dc91f250-6e6d-4c54-a13f-498798e91d1b",
+        "batchVersionId": "2e32ad67-77a9-450d-9617-bb0c2cfac3bc",
+        "outputCount": 1
+      },
+      "imported": {
+        "id": "e94366e7-1ca3-49b4-b3c2-b7d95e6381ea",
+        "revision": 1,
+        "filename": "lines.wav",
+        "text": "坐得稳。\n轻松擦洗。",
+        "srt": "1\n00:00:00,125 --> 00:00:01,875\n坐得稳。\n\n2\n00:00:02,125 --> 00:00:03,875\n轻松擦洗。\n",
+        "durationUs": 4000000,
+        "channels": 2
+      },
+      "frozenAudio": {
+        "relativePath": "live-mixcut/narration/0860fd71fc77c2027bd3ae5eea4ec4d10570f02c1bd49b3450285b3d00b794e7/external/e94366e7-1ca3-49b4-b3c2-b7d95e6381ea/narration.wav",
+        "fingerprint": "sha256:dd15d68c3b19e626a9396040da5513de560185ef875fa0818b39d82cf9aa8f80",
+        "durationUs": 4000000,
+        "channels": 2,
+        "words": [
+          {
+            "text": "坐得稳。",
+            "startUs": 125000,
+            "endUs": 1875000
+          },
+          {
+            "text": "轻松擦洗。",
+            "startUs": 2125000,
+            "endUs": 3875000
+          }
+        ],
+        "timingSource": "manual",
+        "externalNarrationId": "e94366e7-1ca3-49b4-b3c2-b7d95e6381ea"
+      },
+      "arrangement": {
+        "planId": "42381a19-739c-4246-939e-b221e96cf784",
+        "batchVersionId": "2e32ad67-77a9-450d-9617-bb0c2cfac3bc",
+        "outputVersionId": "77e848ca-67b5-4f0f-b949-4ee43a69b5cb",
+        "versionNumber": 1,
+        "editable": true,
+        "sourceWarnings": [],
+        "sourceConflictAssetIds": [],
+        "sourceConflictGroups": [],
+        "editRevision": 1,
+        "visualDurationUs": 4750000,
+        "clips": [
+          {
+            "clipId": "clip:0",
+            "segmentId": "clip:0",
+            "assetId": "29a7701f-6bf7-498b-adb8-6437f9c80a07",
+            "contentFingerprint": "sha256:89a63cf7b6a853f2bba7fe76c7d0c473630c7a8cf3b3225af7f847f9c39639c8",
+            "sourceStartUs": 0,
+            "sourceEndUs": 2000000,
+            "timelineStartUs": 0,
+            "timelineEndUs": 2000000,
+            "locked": false,
+            "playbackRate": 1,
+            "framing": {
+              "scale": 1,
+              "offsetX": 0,
+              "offsetY": 0
+            }
+          },
+          {
+            "clipId": "clip:1",
+            "segmentId": "clip:1",
+            "assetId": "1811b92e-d463-433e-983b-a5501e921e1d",
+            "contentFingerprint": "sha256:f0890254cace340263f7b0698d717f6792a6688ca23a9eaa148ddc70db33226a",
+            "sourceStartUs": 0,
+            "sourceEndUs": 2750000,
+            "timelineStartUs": 2000000,
+            "timelineEndUs": 4750000,
+            "locked": false,
+            "playbackRate": 1,
+            "framing": {
+              "scale": 1,
+              "offsetX": 0,
+              "offsetY": 0
+            }
+          }
+        ],
+        "preserveGaps": true,
+        "audioPlan": {
+          "version": 1,
+          "revision": 0,
+          "bodyDurationUs": 4750000,
+          "clips": [
+            {
+              "id": "narration:0",
+              "mediaId": "narration:0",
+              "kind": "narration",
+              "sourceInUs": 0,
+              "sourceOutUs": 4000000,
+              "timelineStartUs": 0,
+              "timelineEndUs": 4000000,
+              "gainDb": 0
+            }
+          ],
+          "issues": []
+        },
+        "sourceSpeechByClipId": {},
+        "narrationSpeechByClipId": {
+          "narration:0": [
+            {
+              "text": "坐得稳。",
+              "startUs": 125000,
+              "endUs": 1875000
+            },
+            {
+              "text": "轻松擦洗。",
+              "startUs": 2125000,
+              "endUs": 3875000
+            }
+          ]
+        },
+        "formulaPreview": {
+          "assetsById": {
+            "29a7701f-6bf7-498b-adb8-6437f9c80a07": {
+              "previewUrl": "/api/live-mixcut/batches/5d75c0e8-d24d-4a3d-b69e-b99dd9991130/formula/outputs/42381a19-739c-4246-939e-b221e96cf784/preview/media?projectId=0b929001-0076-4bdd-8ff3-db7e19881371&outputVersionId=77e848ca-67b5-4f0f-b949-4ee43a69b5cb&selectionStageId=75aac162-27da-44c3-b9e4-71022c747b6e&timelineStageId=11ff2662-fb26-4df1-8f61-9af51cf5f810&kind=video&mediaId=clip%3A0",
+              "originalUrl": "/api/live-mixcut/batches/5d75c0e8-d24d-4a3d-b69e-b99dd9991130/formula/outputs/42381a19-739c-4246-939e-b221e96cf784/preview/media?projectId=0b929001-0076-4bdd-8ff3-db7e19881371&outputVersionId=77e848ca-67b5-4f0f-b949-4ee43a69b5cb&selectionStageId=75aac162-27da-44c3-b9e4-71022c747b6e&timelineStageId=11ff2662-fb26-4df1-8f61-9af51cf5f810&kind=video&mediaId=clip%3A0"
+            },
+            "1811b92e-d463-433e-983b-a5501e921e1d": {
+              "previewUrl": "/api/live-mixcut/batches/5d75c0e8-d24d-4a3d-b69e-b99dd9991130/formula/outputs/42381a19-739c-4246-939e-b221e96cf784/preview/media?projectId=0b929001-0076-4bdd-8ff3-db7e19881371&outputVersionId=77e848ca-67b5-4f0f-b949-4ee43a69b5cb&selectionStageId=75aac162-27da-44c3-b9e4-71022c747b6e&timelineStageId=11ff2662-fb26-4df1-8f61-9af51cf5f810&kind=video&mediaId=clip%3A1",
+              "originalUrl": "/api/live-mixcut/batches/5d75c0e8-d24d-4a3d-b69e-b99dd9991130/formula/outputs/42381a19-739c-4246-939e-b221e96cf784/preview/media?projectId=0b929001-0076-4bdd-8ff3-db7e19881371&outputVersionId=77e848ca-67b5-4f0f-b949-4ee43a69b5cb&selectionStageId=75aac162-27da-44c3-b9e4-71022c747b6e&timelineStageId=11ff2662-fb26-4df1-8f61-9af51cf5f810&kind=video&mediaId=clip%3A1"
+            }
+          },
+          "music": null,
+          "message": "可编辑画面、声音、字幕和包装；修改后会重新检查，请检查通过后再确认。",
+          "audioTimeline": {
+            "revisionId": "77e848ca-67b5-4f0f-b949-4ee43a69b5cb:1:0",
+            "bodyDurationUs": 4750000,
+            "clips": [
+              {
+                "id": "narration:0",
+                "kind": "narration",
+                "url": "/api/live-mixcut/batches/5d75c0e8-d24d-4a3d-b69e-b99dd9991130/formula/outputs/42381a19-739c-4246-939e-b221e96cf784/preview/media?projectId=0b929001-0076-4bdd-8ff3-db7e19881371&outputVersionId=77e848ca-67b5-4f0f-b949-4ee43a69b5cb&selectionStageId=75aac162-27da-44c3-b9e4-71022c747b6e&timelineStageId=11ff2662-fb26-4df1-8f61-9af51cf5f810&kind=audio&mediaId=narration%3A0",
+                "sourceDurationUs": 4000000,
+                "sourceInUs": 0,
+                "sourceOutUs": 4000000,
+                "timelineStartUs": 0,
+                "timelineEndUs": 4000000,
+                "gainDb": -3
+              }
+            ]
+          }
+        },
+        "narration": {
+          "audioRelativePath": null,
+          "durationUs": null,
+          "gainDb": -3
+        },
+        "subtitleCues": [
+          {
+            "id": "narration:0:word:0",
+            "sourceSegmentId": "narration:0",
+            "startUs": 125000,
+            "endUs": 1875000,
+            "text": "坐得稳。",
+            "timingSource": "manual"
+          },
+          {
+            "id": "narration:0:word:1",
+            "sourceSegmentId": "narration:0",
+            "startUs": 2125000,
+            "endUs": 3875000,
+            "text": "轻松擦洗。",
+            "timingSource": "manual"
+          }
+        ],
+        "packaging": {
+          "enabled": false,
+          "template": "overlay-poster",
+          "varsOverrides": {
+            "title": "EXT-lines",
+            "subtitle": "",
+            "point1": "坐得稳。",
+            "point2": "轻松擦洗。",
+            "point3": "",
+            "accent1": "",
+            "accent2": "",
+            "accent3": ""
+          },
+          "pointCues": [],
+          "pointCuesMode": "none"
+        },
+        "reviewContext": {
+          "outputVersionId": "77e848ca-67b5-4f0f-b949-4ee43a69b5cb",
+          "editRevision": 1,
+          "issueSetHash": "sha256:392e04e95030d5094b476229c4924983034bb209fdf75ef6db1ad1eae939d4f5",
+          "issues": [
+            {
+              "kind": "warning",
+              "message": "外部配音：lines.wav",
+              "details": [
+                "音频内容及 SRT 时间已由用户试听确认，未冒充自动识别或自动对齐。",
+                "实际台词：坐得稳。\n轻松擦洗。"
+              ],
+              "evidenceHash": "sha256:ede013aa235aa72bc4bf92612a22ace719de29ff01e2885d411b837166719f62"
+            }
+          ]
+        },
+        "presentationLocks": {
+          "packaging": false,
+          "cover": false
+        },
+        "outputPreset": "3x4",
+        "subtitleOverride": false,
+        "subtitleStyle": {
+          "fontFamily": "PingFang SC",
+          "fontSizePx": 56,
+          "italic": false,
+          "x": 0.5,
+          "y": 0.82,
+          "scale": 1,
+          "color": "#ffffff",
+          "align": "center",
+          "boxWidthPx": 864,
+          "lineHeight": 1.2,
+          "stroke": {
+            "enabled": true,
+            "color": "#101010",
+            "widthPx": 4
+          },
+          "shadow": {
+            "enabled": true,
+            "color": "#000000",
+            "opacity": 0.7,
+            "blurPx": 2,
+            "distancePx": 5,
+            "angleDeg": 45
+          }
+        },
+        "subtitleStyleDefault": {
+          "fontFamily": "PingFang SC",
+          "fontSizePx": 56,
+          "italic": false,
+          "x": 0.5,
+          "y": 0.82,
+          "scale": 1,
+          "color": "#ffffff",
+          "align": "center",
+          "boxWidthPx": 864,
+          "lineHeight": 1.2,
+          "stroke": {
+            "enabled": true,
+            "color": "#101010",
+            "widthPx": 4
+          },
+          "shadow": {
+            "enabled": true,
+            "color": "#000000",
+            "opacity": 0.7,
+            "blurPx": 2,
+            "distancePx": 5,
+            "angleDeg": 45
+          }
+        },
+        "subtitleStyleOverride": false,
+        "coverTitle": null,
+        "coverFraming": {
+          "scale": 1,
+          "offsetX": 0,
+          "offsetY": 0
+        },
+        "coverTitleOverride": false,
+        "coverAssetId": "29a7701f-6bf7-498b-adb8-6437f9c80a07",
+        "coverTimeUs": 0,
+        "music": {
+          "trackId": null,
+          "gainDb": -18,
+          "fadeInSec": 1,
+          "fadeOutSec": 1.5,
+          "ducking": {
+            "version": 1,
+            "enabled": true,
+            "reductionDb": 8,
+            "attackMs": 100,
+            "releaseMs": 250
+          }
+        },
+        "batchMusicDefaults": {
+          "gainDb": -18,
+          "fadeInSec": 1,
+          "fadeOutSec": 1.5,
+          "ducking": {
+            "version": 1,
+            "enabled": true,
+            "reductionDb": 8,
+            "attackMs": 100,
+            "releaseMs": 250
+          }
+        },
+        "musicLibrary": [],
+        "poolAssets": [
+          {
+            "assetId": "1811b92e-d463-433e-983b-a5501e921e1d",
+            "displayName": "G1_展示.mp4",
+            "durationSec": 6,
+            "contentFingerprint": "sha256:f0890254cace340263f7b0698d717f6792a6688ca23a9eaa148ddc70db33226a",
+            "thumbnailUrl": "/api/live-mixcut/assets/1811b92e-d463-433e-983b-a5501e921e1d/thumbnail?projectId=0b929001-0076-4bdd-8ff3-db7e19881371&v=f0890254cace3402",
+            "previewUrl": "/api/live-mixcut/preview/1811b92e-d463-433e-983b-a5501e921e1d?projectId=0b929001-0076-4bdd-8ff3-db7e19881371&batchId=5d75c0e8-d24d-4a3d-b69e-b99dd9991130&batchVersionId=2e32ad67-77a9-450d-9617-bb0c2cfac3bc",
+            "lutId": null,
+            "excluded": false,
+            "usedByPlanIds": [
+              "42381a19-739c-4246-939e-b221e96cf784"
+            ],
+            "useCountByPlanId": {
+              "42381a19-739c-4246-939e-b221e96cf784": 1
+            },
+            "coverUsedByPlanIds": [],
+            "role": "body"
+          },
+          {
+            "assetId": "29a7701f-6bf7-498b-adb8-6437f9c80a07",
+            "displayName": "VO1_口播_真人_“坐得稳。”_.mp4",
+            "durationSec": 4,
+            "contentFingerprint": "sha256:89a63cf7b6a853f2bba7fe76c7d0c473630c7a8cf3b3225af7f847f9c39639c8",
+            "thumbnailUrl": "/api/live-mixcut/assets/29a7701f-6bf7-498b-adb8-6437f9c80a07/thumbnail?projectId=0b929001-0076-4bdd-8ff3-db7e19881371&v=89a63cf7b6a853f2",
+            "previewUrl": "/api/live-mixcut/preview/29a7701f-6bf7-498b-adb8-6437f9c80a07?projectId=0b929001-0076-4bdd-8ff3-db7e19881371&batchId=5d75c0e8-d24d-4a3d-b69e-b99dd9991130&batchVersionId=2e32ad67-77a9-450d-9617-bb0c2cfac3bc",
+            "lutId": null,
+            "excluded": false,
+            "usedByPlanIds": [
+              "42381a19-739c-4246-939e-b221e96cf784"
+            ],
+            "useCountByPlanId": {
+              "42381a19-739c-4246-939e-b221e96cf784": 1
+            },
+            "coverUsedByPlanIds": [
+              "42381a19-739c-4246-939e-b221e96cf784"
+            ],
+            "role": "body"
+          }
+        ]
+      },
+      "formal": {
+        "video": {
+          "id": "03c4ee80-240a-4f09-a05a-0c575e8d385e",
+          "outputVersionId": "77e848ca-67b5-4f0f-b949-4ee43a69b5cb",
+          "kind": "video",
+          "relativePath": "live-mixcut/exports/20261030-K店-EXT-lines-实拍混剪-技术验收/成片/EXT-lines-脚本12-第01份-无包装.mp4",
+          "checksum": "sha256:afb7639c9dac702feff31c296a947aa73651929dc8d2c17c1d01d9f25c915cc0",
+          "createdAt": "2026-10-29T18:01:02.013Z"
+        },
+        "cover": {
+          "id": "bed22921-a48e-437b-b20a-ec9fdb715ea0",
+          "outputVersionId": "77e848ca-67b5-4f0f-b949-4ee43a69b5cb",
+          "kind": "cover",
+          "relativePath": "live-mixcut/exports/20261030-K店-EXT-lines-实拍混剪-技术验收/成片/EXT-lines-脚本12-第01份-无包装-封面.jpg",
+          "checksum": "sha256:a97668a307279d7324af0cc9defbf0a08b67e2fcdc150498e2aac4b64fff96a3",
+          "createdAt": "2026-10-29T18:01:02.013Z"
+        }
+      },
+      "previewTones": [
+        {
+          "at": 0.5,
+          "channel": 0,
+          "hz": 880,
+          "amplitude": 0.12497175562439952
+        },
+        {
+          "at": 0.5,
+          "channel": 1,
+          "hz": 550,
+          "amplitude": 0.12497284711126745
+        },
+        {
+          "at": 2.5,
+          "channel": 0,
+          "hz": 1320,
+          "amplitude": 0.12497277184944333
+        },
+        {
+          "at": 2.5,
+          "channel": 1,
+          "hz": 1760,
+          "amplitude": 0.12497170688730637
+        }
+      ],
+      "exportTones": [
+        {
+          "at": 0.5,
+          "channel": 0,
+          "hz": 880,
+          "amplitude": 0.08842813549539462
+        },
+        {
+          "at": 0.5,
+          "channel": 1,
+          "hz": 550,
+          "amplitude": 0.08842835277677347
+        },
+        {
+          "at": 2.5,
+          "channel": 0,
+          "hz": 1320,
+          "amplitude": 0.08845585292662285
+        },
+        {
+          "at": 2.5,
+          "channel": 1,
+          "hz": 1760,
+          "amplitude": 0.08843674588920264
+        }
+      ]
+    },
+    {
+      "label": "cross-line-cue",
+      "duration": 4,
+      "project": {
+        "id": "28d2e566-f566-4bab-bb56-4fb73f424fae",
+        "name": "20261030-K店-EXT-cross-line-cue-实拍混剪-技术验收",
+        "productName": "EXT-cross-line-cue",
+        "exportDirName": "20261030-K店-EXT-cross-line-cue-实拍混剪-技术验收",
+        "batchId": "e61276da-20f9-4008-88e2-654b52d32ed0",
+        "createdAt": "2026-10-29T18:01:02.048Z",
+        "updatedAt": "2026-10-29T18:01:02.048Z"
+      },
+      "base": "/api/live-mixcut/batches/e61276da-20f9-4008-88e2-654b52d32ed0",
+      "q": "?projectId=28d2e566-f566-4bab-bb56-4fb73f424fae",
+      "planId": "12e01ceb-f077-4a23-905e-3f65541e306d",
+      "generation": {
+        "requestId": "e8f1a8c0-42e0-4115-ba84-b70bec880bca",
+        "batchVersionId": "595e01d9-6639-4395-baac-1ed0f4955ffa",
+        "outputCount": 1
+      },
+      "imported": {
+        "id": "0be34e4e-0e24-4a43-b275-3ec3495af6bb",
+        "revision": 1,
+        "filename": "cross-line-cue.wav",
+        "text": "坐得稳。\n轻松擦洗。",
+        "srt": "1\n00:00:00,125 --> 00:00:03,875\n坐得稳。\n轻松擦洗。\n",
+        "durationUs": 4000000,
+        "channels": 2
+      },
+      "frozenAudio": {
+        "relativePath": "live-mixcut/narration/ef8b40922d7fdb92b6c2fb8bcce4d9090a7ff66f5f2523697601a85978b6b191/external/0be34e4e-0e24-4a43-b275-3ec3495af6bb/narration.wav",
+        "fingerprint": "sha256:dd15d68c3b19e626a9396040da5513de560185ef875fa0818b39d82cf9aa8f80",
+        "durationUs": 4000000,
+        "channels": 2,
+        "words": [
+          {
+            "text": "坐得稳。\n轻松擦洗。",
+            "startUs": 125000,
+            "endUs": 3875000
+          }
+        ],
+        "timingSource": "manual",
+        "externalNarrationId": "0be34e4e-0e24-4a43-b275-3ec3495af6bb"
+      },
+      "arrangement": {
+        "planId": "12e01ceb-f077-4a23-905e-3f65541e306d",
+        "batchVersionId": "595e01d9-6639-4395-baac-1ed0f4955ffa",
+        "outputVersionId": "9288921f-525d-46a7-915f-e406f814eeae",
+        "versionNumber": 1,
+        "editable": true,
+        "sourceWarnings": [],
+        "sourceConflictAssetIds": [],
+        "sourceConflictGroups": [],
+        "editRevision": 1,
+        "visualDurationUs": 4750000,
+        "clips": [
+          {
+            "clipId": "clip:0",
+            "segmentId": "clip:0",
+            "assetId": "632e1c76-5b4d-4eb3-960a-b309441083d7",
+            "contentFingerprint": "sha256:89a63cf7b6a853f2bba7fe76c7d0c473630c7a8cf3b3225af7f847f9c39639c8",
+            "sourceStartUs": 0,
+            "sourceEndUs": 2000000,
+            "timelineStartUs": 0,
+            "timelineEndUs": 2000000,
+            "locked": false,
+            "playbackRate": 1,
+            "framing": {
+              "scale": 1,
+              "offsetX": 0,
+              "offsetY": 0
+            }
+          },
+          {
+            "clipId": "clip:1",
+            "segmentId": "clip:1",
+            "assetId": "9d851245-5492-4fbf-88f5-f0ab7ad88728",
+            "contentFingerprint": "sha256:f0890254cace340263f7b0698d717f6792a6688ca23a9eaa148ddc70db33226a",
+            "sourceStartUs": 0,
+            "sourceEndUs": 2750000,
+            "timelineStartUs": 2000000,
+            "timelineEndUs": 4750000,
+            "locked": false,
+            "playbackRate": 1,
+            "framing": {
+              "scale": 1,
+              "offsetX": 0,
+              "offsetY": 0
+            }
+          }
+        ],
+        "preserveGaps": true,
+        "audioPlan": {
+          "version": 1,
+          "revision": 0,
+          "bodyDurationUs": 4750000,
+          "clips": [
+            {
+              "id": "narration:0",
+              "mediaId": "narration:0",
+              "kind": "narration",
+              "sourceInUs": 0,
+              "sourceOutUs": 4000000,
+              "timelineStartUs": 0,
+              "timelineEndUs": 4000000,
+              "gainDb": 0
+            }
+          ],
+          "issues": []
+        },
+        "sourceSpeechByClipId": {},
+        "narrationSpeechByClipId": {
+          "narration:0": [
+            {
+              "text": "坐得稳。\n轻松擦洗。",
+              "startUs": 125000,
+              "endUs": 3875000
+            }
+          ]
+        },
+        "formulaPreview": {
+          "assetsById": {
+            "632e1c76-5b4d-4eb3-960a-b309441083d7": {
+              "previewUrl": "/api/live-mixcut/batches/e61276da-20f9-4008-88e2-654b52d32ed0/formula/outputs/12e01ceb-f077-4a23-905e-3f65541e306d/preview/media?projectId=28d2e566-f566-4bab-bb56-4fb73f424fae&outputVersionId=9288921f-525d-46a7-915f-e406f814eeae&selectionStageId=b70aa28a-2684-47c6-b8d6-88f07559fc42&timelineStageId=2232ac81-3fe3-4003-8359-8558c844482b&kind=video&mediaId=clip%3A0",
+              "originalUrl": "/api/live-mixcut/batches/e61276da-20f9-4008-88e2-654b52d32ed0/formula/outputs/12e01ceb-f077-4a23-905e-3f65541e306d/preview/media?projectId=28d2e566-f566-4bab-bb56-4fb73f424fae&outputVersionId=9288921f-525d-46a7-915f-e406f814eeae&selectionStageId=b70aa28a-2684-47c6-b8d6-88f07559fc42&timelineStageId=2232ac81-3fe3-4003-8359-8558c844482b&kind=video&mediaId=clip%3A0"
+            },
+            "9d851245-5492-4fbf-88f5-f0ab7ad88728": {
+              "previewUrl": "/api/live-mixcut/batches/e61276da-20f9-4008-88e2-654b52d32ed0/formula/outputs/12e01ceb-f077-4a23-905e-3f65541e306d/preview/media?projectId=28d2e566-f566-4bab-bb56-4fb73f424fae&outputVersionId=9288921f-525d-46a7-915f-e406f814eeae&selectionStageId=b70aa28a-2684-47c6-b8d6-88f07559fc42&timelineStageId=2232ac81-3fe3-4003-8359-8558c844482b&kind=video&mediaId=clip%3A1",
+              "originalUrl": "/api/live-mixcut/batches/e61276da-20f9-4008-88e2-654b52d32ed0/formula/outputs/12e01ceb-f077-4a23-905e-3f65541e306d/preview/media?projectId=28d2e566-f566-4bab-bb56-4fb73f424fae&outputVersionId=9288921f-525d-46a7-915f-e406f814eeae&selectionStageId=b70aa28a-2684-47c6-b8d6-88f07559fc42&timelineStageId=2232ac81-3fe3-4003-8359-8558c844482b&kind=video&mediaId=clip%3A1"
+            }
+          },
+          "music": null,
+          "message": "可编辑画面、声音、字幕和包装；修改后会重新检查，请检查通过后再确认。",
+          "audioTimeline": {
+            "revisionId": "9288921f-525d-46a7-915f-e406f814eeae:1:0",
+            "bodyDurationUs": 4750000,
+            "clips": [
+              {
+                "id": "narration:0",
+                "kind": "narration",
+                "url": "/api/live-mixcut/batches/e61276da-20f9-4008-88e2-654b52d32ed0/formula/outputs/12e01ceb-f077-4a23-905e-3f65541e306d/preview/media?projectId=28d2e566-f566-4bab-bb56-4fb73f424fae&outputVersionId=9288921f-525d-46a7-915f-e406f814eeae&selectionStageId=b70aa28a-2684-47c6-b8d6-88f07559fc42&timelineStageId=2232ac81-3fe3-4003-8359-8558c844482b&kind=audio&mediaId=narration%3A0",
+                "sourceDurationUs": 4000000,
+                "sourceInUs": 0,
+                "sourceOutUs": 4000000,
+                "timelineStartUs": 0,
+                "timelineEndUs": 4000000,
+                "gainDb": -3
+              }
+            ]
+          }
+        },
+        "narration": {
+          "audioRelativePath": null,
+          "durationUs": null,
+          "gainDb": -3
+        },
+        "subtitleCues": [
+          {
+            "id": "narration:0:word:0",
+            "sourceSegmentId": "narration:0",
+            "startUs": 125000,
+            "endUs": 3875000,
+            "text": "坐得稳。\n轻松擦洗。",
+            "timingSource": "manual"
+          }
+        ],
+        "packaging": {
+          "enabled": false,
+          "template": "overlay-poster",
+          "varsOverrides": {
+            "title": "EXT-cross-line-cue",
+            "subtitle": "",
+            "point1": "坐得稳。\n轻松擦洗。",
+            "point2": "",
+            "point3": "",
+            "accent1": "",
+            "accent2": "",
+            "accent3": ""
+          },
+          "pointCues": [],
+          "pointCuesMode": "none"
+        },
+        "reviewContext": {
+          "outputVersionId": "9288921f-525d-46a7-915f-e406f814eeae",
+          "editRevision": 1,
+          "issueSetHash": "sha256:70579ebb96f575901f8b65f7063b183b928a65934924a47f2880b4b3758c549e",
+          "issues": [
+            {
+              "kind": "warning",
+              "message": "外部配音：cross-line-cue.wav",
+              "details": [
+                "音频内容及 SRT 时间已由用户试听确认，未冒充自动识别或自动对齐。",
+                "实际台词：坐得稳。\n轻松擦洗。"
+              ],
+              "evidenceHash": "sha256:f2ee793e43ae7316b61fb5f8b816a92a44323d12c9e9027b4d73961752f2dd78"
+            }
+          ]
+        },
+        "presentationLocks": {
+          "packaging": false,
+          "cover": false
+        },
+        "outputPreset": "3x4",
+        "subtitleOverride": false,
+        "subtitleStyle": {
+          "fontFamily": "PingFang SC",
+          "fontSizePx": 56,
+          "italic": false,
+          "x": 0.5,
+          "y": 0.82,
+          "scale": 1,
+          "color": "#ffffff",
+          "align": "center",
+          "boxWidthPx": 864,
+          "lineHeight": 1.2,
+          "stroke": {
+            "enabled": true,
+            "color": "#101010",
+            "widthPx": 4
+          },
+          "shadow": {
+            "enabled": true,
+            "color": "#000000",
+            "opacity": 0.7,
+            "blurPx": 2,
+            "distancePx": 5,
+            "angleDeg": 45
+          }
+        },
+        "subtitleStyleDefault": {
+          "fontFamily": "PingFang SC",
+          "fontSizePx": 56,
+          "italic": false,
+          "x": 0.5,
+          "y": 0.82,
+          "scale": 1,
+          "color": "#ffffff",
+          "align": "center",
+          "boxWidthPx": 864,
+          "lineHeight": 1.2,
+          "stroke": {
+            "enabled": true,
+            "color": "#101010",
+            "widthPx": 4
+          },
+          "shadow": {
+            "enabled": true,
+            "color": "#000000",
+            "opacity": 0.7,
+            "blurPx": 2,
+            "distancePx": 5,
+            "angleDeg": 45
+          }
+        },
+        "subtitleStyleOverride": false,
+        "coverTitle": null,
+        "coverFraming": {
+          "scale": 1,
+          "offsetX": 0,
+          "offsetY": 0
+        },
+        "coverTitleOverride": false,
+        "coverAssetId": "632e1c76-5b4d-4eb3-960a-b309441083d7",
+        "coverTimeUs": 0,
+        "music": {
+          "trackId": null,
+          "gainDb": -18,
+          "fadeInSec": 1,
+          "fadeOutSec": 1.5,
+          "ducking": {
+            "version": 1,
+            "enabled": true,
+            "reductionDb": 8,
+            "attackMs": 100,
+            "releaseMs": 250
+          }
+        },
+        "batchMusicDefaults": {
+          "gainDb": -18,
+          "fadeInSec": 1,
+          "fadeOutSec": 1.5,
+          "ducking": {
+            "version": 1,
+            "enabled": true,
+            "reductionDb": 8,
+            "attackMs": 100,
+            "releaseMs": 250
+          }
+        },
+        "musicLibrary": [],
+        "poolAssets": [
+          {
+            "assetId": "632e1c76-5b4d-4eb3-960a-b309441083d7",
+            "displayName": "VO1_口播_真人_“坐得稳。”_.mp4",
+            "durationSec": 4,
+            "contentFingerprint": "sha256:89a63cf7b6a853f2bba7fe76c7d0c473630c7a8cf3b3225af7f847f9c39639c8",
+            "thumbnailUrl": "/api/live-mixcut/assets/632e1c76-5b4d-4eb3-960a-b309441083d7/thumbnail?projectId=28d2e566-f566-4bab-bb56-4fb73f424fae&v=89a63cf7b6a853f2",
+            "previewUrl": "/api/live-mixcut/preview/632e1c76-5b4d-4eb3-960a-b309441083d7?projectId=28d2e566-f566-4bab-bb56-4fb73f424fae&batchId=e61276da-20f9-4008-88e2-654b52d32ed0&batchVersionId=595e01d9-6639-4395-baac-1ed0f4955ffa",
+            "lutId": null,
+            "excluded": false,
+            "usedByPlanIds": [
+              "12e01ceb-f077-4a23-905e-3f65541e306d"
+            ],
+            "useCountByPlanId": {
+              "12e01ceb-f077-4a23-905e-3f65541e306d": 1
+            },
+            "coverUsedByPlanIds": [
+              "12e01ceb-f077-4a23-905e-3f65541e306d"
+            ],
+            "role": "body"
+          },
+          {
+            "assetId": "9d851245-5492-4fbf-88f5-f0ab7ad88728",
+            "displayName": "G1_展示.mp4",
+            "durationSec": 6,
+            "contentFingerprint": "sha256:f0890254cace340263f7b0698d717f6792a6688ca23a9eaa148ddc70db33226a",
+            "thumbnailUrl": "/api/live-mixcut/assets/9d851245-5492-4fbf-88f5-f0ab7ad88728/thumbnail?projectId=28d2e566-f566-4bab-bb56-4fb73f424fae&v=f0890254cace3402",
+            "previewUrl": "/api/live-mixcut/preview/9d851245-5492-4fbf-88f5-f0ab7ad88728?projectId=28d2e566-f566-4bab-bb56-4fb73f424fae&batchId=e61276da-20f9-4008-88e2-654b52d32ed0&batchVersionId=595e01d9-6639-4395-baac-1ed0f4955ffa",
+            "lutId": null,
+            "excluded": false,
+            "usedByPlanIds": [
+              "12e01ceb-f077-4a23-905e-3f65541e306d"
+            ],
+            "useCountByPlanId": {
+              "12e01ceb-f077-4a23-905e-3f65541e306d": 1
+            },
+            "coverUsedByPlanIds": [],
+            "role": "body"
+          }
+        ]
+      },
+      "formal": {
+        "video": {
+          "id": "4f667dfb-6c03-4b6b-8f30-05b8f51c8ec6",
+          "outputVersionId": "9288921f-525d-46a7-915f-e406f814eeae",
+          "kind": "video",
+          "relativePath": "live-mixcut/exports/20261030-K店-EXT-cross-line-cue-实拍混剪-技术验收/成片/EXT-cross-line-cue-脚本12-第01份-无包装.mp4",
+          "checksum": "sha256:cd7d923c37119b13270671ede870550e1bc86508d6f943bf42340be018dda123",
+          "createdAt": "2026-10-29T18:01:09.495Z"
+        },
+        "cover": {
+          "id": "4f804ae3-1c12-4684-a121-551fe662a28e",
+          "outputVersionId": "9288921f-525d-46a7-915f-e406f814eeae",
+          "kind": "cover",
+          "relativePath": "live-mixcut/exports/20261030-K店-EXT-cross-line-cue-实拍混剪-技术验收/成片/EXT-cross-line-cue-脚本12-第01份-无包装-封面.jpg",
+          "checksum": "sha256:a97668a307279d7324af0cc9defbf0a08b67e2fcdc150498e2aac4b64fff96a3",
+          "createdAt": "2026-10-29T18:01:09.495Z"
+        }
+      },
+      "previewTones": [
+        {
+          "at": 0.5,
+          "channel": 0,
+          "hz": 880,
+          "amplitude": 0.12497175562439952
+        },
+        {
+          "at": 0.5,
+          "channel": 1,
+          "hz": 550,
+          "amplitude": 0.12497284711126745
+        },
+        {
+          "at": 2.5,
+          "channel": 0,
+          "hz": 1320,
+          "amplitude": 0.12497277184944333
+        },
+        {
+          "at": 2.5,
+          "channel": 1,
+          "hz": 1760,
+          "amplitude": 0.12497170688730637
+        }
+      ],
+      "exportTones": [
+        {
+          "at": 0.5,
+          "channel": 0,
+          "hz": 880,
+          "amplitude": 0.08842813549539462
+        },
+        {
+          "at": 0.5,
+          "channel": 1,
+          "hz": 550,
+          "amplitude": 0.08842835277677347
+        },
+        {
+          "at": 2.5,
+          "channel": 0,
+          "hz": 1320,
+          "amplitude": 0.08845585292662285
+        },
+        {
+          "at": 2.5,
+          "channel": 1,
+          "hz": 1760,
+          "amplitude": 0.08843674588920264
+        }
+      ]
+    },
+    {
+      "label": "long-filler",
+      "duration": 20,
+      "project": {
+        "id": "4b993e8e-b3a1-449e-b3e4-821dd24563ac",
+        "name": "20261030-K店-EXT-long-filler-实拍混剪-技术验收",
+        "productName": "EXT-long-filler",
+        "exportDirName": "20261030-K店-EXT-long-filler-实拍混剪-技术验收",
+        "batchId": "3bbe50d7-1fb9-4aec-bd77-35508992fa0b",
+        "createdAt": "2026-10-29T18:01:09.522Z",
+        "updatedAt": "2026-10-29T18:01:09.522Z"
+      },
+      "base": "/api/live-mixcut/batches/3bbe50d7-1fb9-4aec-bd77-35508992fa0b",
+      "q": "?projectId=4b993e8e-b3a1-449e-b3e4-821dd24563ac",
+      "planId": "f9a12602-4324-42ef-b6e1-9ae53ff8360a",
+      "generation": {
+        "requestId": "d396f6d9-6a43-4fe6-9db2-ebbde77f7e0c",
+        "batchVersionId": "b0ed481d-b29b-4111-b000-1ee655118a65",
+        "outputCount": 1
+      },
+      "imported": {
+        "id": "af39e095-63ad-4de6-b8f8-e25f921de0c1",
+        "revision": 1,
+        "filename": "long-filler.wav",
+        "text": "坐得稳。\n轻松擦洗。",
+        "srt": "1\n00:00:00,125 --> 00:00:09,875\n坐得稳。\n\n2\n00:00:10,125 --> 00:00:19,875\n轻松擦洗。\n",
+        "durationUs": 20000000,
+        "channels": 2
+      },
+      "frozenAudio": {
+        "relativePath": "live-mixcut/narration/b83f3b9ec07f78381e9a5807ce55d7b518eb0557b404a87af845d631714718c0/external/af39e095-63ad-4de6-b8f8-e25f921de0c1/narration.wav",
+        "fingerprint": "sha256:8d144f20e661951483f62472f994943d86291019fe4699ae8837cf7dc29e25d9",
+        "durationUs": 20000000,
+        "channels": 2,
+        "words": [
+          {
+            "text": "坐得稳。",
+            "startUs": 125000,
+            "endUs": 9875000
+          },
+          {
+            "text": "轻松擦洗。",
+            "startUs": 10125000,
+            "endUs": 19875000
+          }
+        ],
+        "timingSource": "manual",
+        "externalNarrationId": "af39e095-63ad-4de6-b8f8-e25f921de0c1"
+      },
+      "arrangement": {
+        "planId": "f9a12602-4324-42ef-b6e1-9ae53ff8360a",
+        "batchVersionId": "b0ed481d-b29b-4111-b000-1ee655118a65",
+        "outputVersionId": "cc21c2b4-262d-4bb2-9695-598e60922cf1",
+        "versionNumber": 1,
+        "editable": true,
+        "sourceWarnings": [],
+        "sourceConflictAssetIds": [],
+        "sourceConflictGroups": [],
+        "editRevision": 1,
+        "visualDurationUs": 20750000,
+        "clips": [
+          {
+            "clipId": "clip:0",
+            "segmentId": "clip:0",
+            "assetId": "b5d37dff-a900-4d53-833d-e3fb6d342f50",
+            "contentFingerprint": "sha256:89a63cf7b6a853f2bba7fe76c7d0c473630c7a8cf3b3225af7f847f9c39639c8",
+            "sourceStartUs": 0,
+            "sourceEndUs": 4000000,
+            "timelineStartUs": 0,
+            "timelineEndUs": 4000000,
+            "locked": false,
+            "playbackRate": 1,
+            "framing": {
+              "scale": 1,
+              "offsetX": 0,
+              "offsetY": 0
+            }
+          },
+          {
+            "clipId": "clip:1",
+            "segmentId": "clip:1",
+            "assetId": "293c7e75-17d2-4e82-a9cb-f9acf835f64b",
+            "contentFingerprint": "sha256:f0890254cace340263f7b0698d717f6792a6688ca23a9eaa148ddc70db33226a",
+            "sourceStartUs": 0,
+            "sourceEndUs": 6000000,
+            "timelineStartUs": 4000000,
+            "timelineEndUs": 10000000,
+            "locked": false,
+            "playbackRate": 1,
+            "framing": {
+              "scale": 1,
+              "offsetX": 0,
+              "offsetY": 0
+            }
+          },
+          {
+            "clipId": "clip:2",
+            "segmentId": "clip:2",
+            "assetId": "293c7e75-17d2-4e82-a9cb-f9acf835f64b",
+            "contentFingerprint": "sha256:f0890254cace340263f7b0698d717f6792a6688ca23a9eaa148ddc70db33226a",
+            "sourceStartUs": 0,
+            "sourceEndUs": 6000000,
+            "timelineStartUs": 10000000,
+            "timelineEndUs": 16000000,
+            "locked": false,
+            "playbackRate": 1,
+            "framing": {
+              "scale": 1,
+              "offsetX": 0,
+              "offsetY": 0
+            }
+          },
+          {
+            "clipId": "clip:3",
+            "segmentId": "clip:3",
+            "assetId": "293c7e75-17d2-4e82-a9cb-f9acf835f64b",
+            "contentFingerprint": "sha256:f0890254cace340263f7b0698d717f6792a6688ca23a9eaa148ddc70db33226a",
+            "sourceStartUs": 0,
+            "sourceEndUs": 4750000,
+            "timelineStartUs": 16000000,
+            "timelineEndUs": 20750000,
+            "locked": false,
+            "playbackRate": 1,
+            "framing": {
+              "scale": 1,
+              "offsetX": 0,
+              "offsetY": 0
+            }
+          }
+        ],
+        "preserveGaps": true,
+        "audioPlan": {
+          "version": 1,
+          "revision": 0,
+          "bodyDurationUs": 20750000,
+          "clips": [
+            {
+              "id": "narration:0",
+              "mediaId": "narration:0",
+              "kind": "narration",
+              "sourceInUs": 0,
+              "sourceOutUs": 20000000,
+              "timelineStartUs": 0,
+              "timelineEndUs": 20000000,
+              "gainDb": 0
+            }
+          ],
+          "issues": []
+        },
+        "sourceSpeechByClipId": {},
+        "narrationSpeechByClipId": {
+          "narration:0": [
+            {
+              "text": "坐得稳。",
+              "startUs": 125000,
+              "endUs": 9875000
+            },
+            {
+              "text": "轻松擦洗。",
+              "startUs": 10125000,
+              "endUs": 19875000
+            }
+          ]
+        },
+        "formulaPreview": {
+          "assetsById": {
+            "b5d37dff-a900-4d53-833d-e3fb6d342f50": {
+              "previewUrl": "/api/live-mixcut/batches/3bbe50d7-1fb9-4aec-bd77-35508992fa0b/formula/outputs/f9a12602-4324-42ef-b6e1-9ae53ff8360a/preview/media?projectId=4b993e8e-b3a1-449e-b3e4-821dd24563ac&outputVersionId=cc21c2b4-262d-4bb2-9695-598e60922cf1&selectionStageId=57bd8a75-3d7b-47fc-971d-3203cc594718&timelineStageId=4c601c2c-2941-444e-ad08-35ba785f617a&kind=video&mediaId=clip%3A0",
+              "originalUrl": "/api/live-mixcut/batches/3bbe50d7-1fb9-4aec-bd77-35508992fa0b/formula/outputs/f9a12602-4324-42ef-b6e1-9ae53ff8360a/preview/media?projectId=4b993e8e-b3a1-449e-b3e4-821dd24563ac&outputVersionId=cc21c2b4-262d-4bb2-9695-598e60922cf1&selectionStageId=57bd8a75-3d7b-47fc-971d-3203cc594718&timelineStageId=4c601c2c-2941-444e-ad08-35ba785f617a&kind=video&mediaId=clip%3A0"
+            },
+            "293c7e75-17d2-4e82-a9cb-f9acf835f64b": {
+              "previewUrl": "/api/live-mixcut/batches/3bbe50d7-1fb9-4aec-bd77-35508992fa0b/formula/outputs/f9a12602-4324-42ef-b6e1-9ae53ff8360a/preview/media?projectId=4b993e8e-b3a1-449e-b3e4-821dd24563ac&outputVersionId=cc21c2b4-262d-4bb2-9695-598e60922cf1&selectionStageId=57bd8a75-3d7b-47fc-971d-3203cc594718&timelineStageId=4c601c2c-2941-444e-ad08-35ba785f617a&kind=video&mediaId=clip%3A1",
+              "originalUrl": "/api/live-mixcut/batches/3bbe50d7-1fb9-4aec-bd77-35508992fa0b/formula/outputs/f9a12602-4324-42ef-b6e1-9ae53ff8360a/preview/media?projectId=4b993e8e-b3a1-449e-b3e4-821dd24563ac&outputVersionId=cc21c2b4-262d-4bb2-9695-598e60922cf1&selectionStageId=57bd8a75-3d7b-47fc-971d-3203cc594718&timelineStageId=4c601c2c-2941-444e-ad08-35ba785f617a&kind=video&mediaId=clip%3A1"
+            }
+          },
+          "music": null,
+          "message": "可编辑画面、声音、字幕和包装；修改后会重新检查，请检查通过后再确认。",
+          "audioTimeline": {
+            "revisionId": "cc21c2b4-262d-4bb2-9695-598e60922cf1:1:0",
+            "bodyDurationUs": 20750000,
+            "clips": [
+              {
+                "id": "narration:0",
+                "kind": "narration",
+                "url": "/api/live-mixcut/batches/3bbe50d7-1fb9-4aec-bd77-35508992fa0b/formula/outputs/f9a12602-4324-42ef-b6e1-9ae53ff8360a/preview/media?projectId=4b993e8e-b3a1-449e-b3e4-821dd24563ac&outputVersionId=cc21c2b4-262d-4bb2-9695-598e60922cf1&selectionStageId=57bd8a75-3d7b-47fc-971d-3203cc594718&timelineStageId=4c601c2c-2941-444e-ad08-35ba785f617a&kind=audio&mediaId=narration%3A0",
+                "sourceDurationUs": 20000000,
+                "sourceInUs": 0,
+                "sourceOutUs": 20000000,
+                "timelineStartUs": 0,
+                "timelineEndUs": 20000000,
+                "gainDb": -3
+              }
+            ]
+          }
+        },
+        "narration": {
+          "audioRelativePath": null,
+          "durationUs": null,
+          "gainDb": -3
+        },
+        "subtitleCues": [
+          {
+            "id": "narration:0:word:0",
+            "sourceSegmentId": "narration:0",
+            "startUs": 125000,
+            "endUs": 9875000,
+            "text": "坐得稳。",
+            "timingSource": "manual"
+          },
+          {
+            "id": "narration:0:word:1",
+            "sourceSegmentId": "narration:0",
+            "startUs": 10125000,
+            "endUs": 19875000,
+            "text": "轻松擦洗。",
+            "timingSource": "manual"
+          }
+        ],
+        "packaging": {
+          "enabled": false,
+          "template": "overlay-poster",
+          "varsOverrides": {
+            "title": "EXT-long-filler",
+            "subtitle": "",
+            "point1": "坐得稳。",
+            "point2": "轻松擦洗。",
+            "point3": "",
+            "accent1": "",
+            "accent2": "",
+            "accent3": ""
+          },
+          "pointCues": [],
+          "pointCuesMode": "none"
+        },
+        "reviewContext": {
+          "outputVersionId": "cc21c2b4-262d-4bb2-9695-598e60922cf1",
+          "editRevision": 1,
+          "issueSetHash": "sha256:57fea4dd41a92b90e1cbc3c3021349ad722af55e2f1117e57a87c6ce7c8f8a21",
+          "issues": [
+            {
+              "kind": "warning",
+              "message": "外部配音：long-filler.wav",
+              "details": [
+                "音频内容及 SRT 时间已由用户试听确认，未冒充自动识别或自动对齐。",
+                "实际台词：坐得稳。\n轻松擦洗。"
+              ],
+              "evidenceHash": "sha256:8473351a57318113526e2c754bbe2c6427a46c739b6ac946f1e0b0c1f2eecdc2"
+            }
+          ]
+        },
+        "presentationLocks": {
+          "packaging": false,
+          "cover": false
+        },
+        "outputPreset": "3x4",
+        "subtitleOverride": false,
+        "subtitleStyle": {
+          "fontFamily": "PingFang SC",
+          "fontSizePx": 56,
+          "italic": false,
+          "x": 0.5,
+          "y": 0.82,
+          "scale": 1,
+          "color": "#ffffff",
+          "align": "center",
+          "boxWidthPx": 864,
+          "lineHeight": 1.2,
+          "stroke": {
+            "enabled": true,
+            "color": "#101010",
+            "widthPx": 4
+          },
+          "shadow": {
+            "enabled": true,
+            "color": "#000000",
+            "opacity": 0.7,
+            "blurPx": 2,
+            "distancePx": 5,
+            "angleDeg": 45
+          }
+        },
+        "subtitleStyleDefault": {
+          "fontFamily": "PingFang SC",
+          "fontSizePx": 56,
+          "italic": false,
+          "x": 0.5,
+          "y": 0.82,
+          "scale": 1,
+          "color": "#ffffff",
+          "align": "center",
+          "boxWidthPx": 864,
+          "lineHeight": 1.2,
+          "stroke": {
+            "enabled": true,
+            "color": "#101010",
+            "widthPx": 4
+          },
+          "shadow": {
+            "enabled": true,
+            "color": "#000000",
+            "opacity": 0.7,
+            "blurPx": 2,
+            "distancePx": 5,
+            "angleDeg": 45
+          }
+        },
+        "subtitleStyleOverride": false,
+        "coverTitle": null,
+        "coverFraming": {
+          "scale": 1,
+          "offsetX": 0,
+          "offsetY": 0
+        },
+        "coverTitleOverride": false,
+        "coverAssetId": "b5d37dff-a900-4d53-833d-e3fb6d342f50",
+        "coverTimeUs": 0,
+        "music": {
+          "trackId": null,
+          "gainDb": -18,
+          "fadeInSec": 1,
+          "fadeOutSec": 1.5,
+          "ducking": {
+            "version": 1,
+            "enabled": true,
+            "reductionDb": 8,
+            "attackMs": 100,
+            "releaseMs": 250
+          }
+        },
+        "batchMusicDefaults": {
+          "gainDb": -18,
+          "fadeInSec": 1,
+          "fadeOutSec": 1.5,
+          "ducking": {
+            "version": 1,
+            "enabled": true,
+            "reductionDb": 8,
+            "attackMs": 100,
+            "releaseMs": 250
+          }
+        },
+        "musicLibrary": [],
+        "poolAssets": [
+          {
+            "assetId": "293c7e75-17d2-4e82-a9cb-f9acf835f64b",
+            "displayName": "G1_展示.mp4",
+            "durationSec": 6,
+            "contentFingerprint": "sha256:f0890254cace340263f7b0698d717f6792a6688ca23a9eaa148ddc70db33226a",
+            "thumbnailUrl": "/api/live-mixcut/assets/293c7e75-17d2-4e82-a9cb-f9acf835f64b/thumbnail?projectId=4b993e8e-b3a1-449e-b3e4-821dd24563ac&v=f0890254cace3402",
+            "previewUrl": "/api/live-mixcut/preview/293c7e75-17d2-4e82-a9cb-f9acf835f64b?projectId=4b993e8e-b3a1-449e-b3e4-821dd24563ac&batchId=3bbe50d7-1fb9-4aec-bd77-35508992fa0b&batchVersionId=b0ed481d-b29b-4111-b000-1ee655118a65",
+            "lutId": null,
+            "excluded": false,
+            "usedByPlanIds": [
+              "f9a12602-4324-42ef-b6e1-9ae53ff8360a"
+            ],
+            "useCountByPlanId": {
+              "f9a12602-4324-42ef-b6e1-9ae53ff8360a": 3
+            },
+            "coverUsedByPlanIds": [],
+            "role": "body"
+          },
+          {
+            "assetId": "b5d37dff-a900-4d53-833d-e3fb6d342f50",
+            "displayName": "VO1_口播_真人_“坐得稳。”_.mp4",
+            "durationSec": 4,
+            "contentFingerprint": "sha256:89a63cf7b6a853f2bba7fe76c7d0c473630c7a8cf3b3225af7f847f9c39639c8",
+            "thumbnailUrl": "/api/live-mixcut/assets/b5d37dff-a900-4d53-833d-e3fb6d342f50/thumbnail?projectId=4b993e8e-b3a1-449e-b3e4-821dd24563ac&v=89a63cf7b6a853f2",
+            "previewUrl": "/api/live-mixcut/preview/b5d37dff-a900-4d53-833d-e3fb6d342f50?projectId=4b993e8e-b3a1-449e-b3e4-821dd24563ac&batchId=3bbe50d7-1fb9-4aec-bd77-35508992fa0b&batchVersionId=b0ed481d-b29b-4111-b000-1ee655118a65",
+            "lutId": null,
+            "excluded": false,
+            "usedByPlanIds": [
+              "f9a12602-4324-42ef-b6e1-9ae53ff8360a"
+            ],
+            "useCountByPlanId": {
+              "f9a12602-4324-42ef-b6e1-9ae53ff8360a": 1
+            },
+            "coverUsedByPlanIds": [
+              "f9a12602-4324-42ef-b6e1-9ae53ff8360a"
+            ],
+            "role": "body"
+          }
+        ]
+      },
+      "formal": {
+        "video": {
+          "id": "14036fe8-9b9a-4a73-b132-1dca3a9bcb54",
+          "outputVersionId": "cc21c2b4-262d-4bb2-9695-598e60922cf1",
+          "kind": "video",
+          "relativePath": "live-mixcut/exports/20261030-K店-EXT-long-filler-实拍混剪-技术验收/成片/EXT-long-filler-脚本12-第01份-无包装.mp4",
+          "checksum": "sha256:d100ccbeac95461974635a297f356e7f8001946423eb4e828b641b3f35a139e5",
+          "createdAt": "2026-10-29T18:01:18.404Z"
+        },
+        "cover": {
+          "id": "0899b683-87dd-4c29-8aaa-2b5911d2fa70",
+          "outputVersionId": "cc21c2b4-262d-4bb2-9695-598e60922cf1",
+          "kind": "cover",
+          "relativePath": "live-mixcut/exports/20261030-K店-EXT-long-filler-实拍混剪-技术验收/成片/EXT-long-filler-脚本12-第01份-无包装-封面.jpg",
+          "checksum": "sha256:a97668a307279d7324af0cc9defbf0a08b67e2fcdc150498e2aac4b64fff96a3",
+          "createdAt": "2026-10-29T18:01:18.404Z"
+        }
+      },
+      "previewTones": [
+        {
+          "at": 0.5,
+          "channel": 0,
+          "hz": 880,
+          "amplitude": 0.12497175562439952
+        },
+        {
+          "at": 0.5,
+          "channel": 1,
+          "hz": 550,
+          "amplitude": 0.12497284711126745
+        },
+        {
+          "at": 10.5,
+          "channel": 0,
+          "hz": 1320,
+          "amplitude": 0.12497277184944333
+        },
+        {
+          "at": 10.5,
+          "channel": 1,
+          "hz": 1760,
+          "amplitude": 0.12497170688730637
+        }
+      ],
+      "exportTones": [
+        {
+          "at": 0.5,
+          "channel": 0,
+          "hz": 880,
+          "amplitude": 0.08842813549539462
+        },
+        {
+          "at": 0.5,
+          "channel": 1,
+          "hz": 550,
+          "amplitude": 0.08842835277677347
+        },
+        {
+          "at": 10.5,
+          "channel": 0,
+          "hz": 1320,
+          "amplitude": 0.08845585339845533
+        },
+        {
+          "at": 10.5,
+          "channel": 1,
+          "hz": 1760,
+          "amplitude": 0.08843674638307032
+        }
+      ]
+    }
+  ],
+  "checks": [
+    "real production UI plays the imported take and displays the second manual SRT cue",
+    "unconfirmed/wrong-text/out-of-range/stale-revision imports rejected; changed frozen media rejected",
+    "all imported identities, full audio windows, original SRT and formal publications survive restart without provider calls"
+  ],
+  "calls": [
+    {
+      "kind": "columns",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "vision",
+      "model": "fixture-model",
+      "images": 4
+    },
+    {
+      "kind": "judgment",
+      "model": "fixture-model",
+      "lines": [
+        {
+          "lineIndex": 0,
+          "text": "坐得稳。"
+        },
+        {
+          "lineIndex": 1,
+          "text": "轻松擦洗。"
+        }
+      ],
+      "voiceOvers": [],
+      "materials": [
+        "1811b92e-d463-433e-983b-a5501e921e1d"
+      ]
+    },
+    {
+      "kind": "columns",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "vision",
+      "model": "fixture-model",
+      "images": 4
+    },
+    {
+      "kind": "judgment",
+      "model": "fixture-model",
+      "lines": [
+        {
+          "lineIndex": 0,
+          "text": "坐得稳。"
+        },
+        {
+          "lineIndex": 1,
+          "text": "轻松擦洗。"
+        }
+      ],
+      "voiceOvers": [],
+      "materials": [
+        "9d851245-5492-4fbf-88f5-f0ab7ad88728"
+      ]
+    },
+    {
+      "kind": "columns",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "vision",
+      "model": "fixture-model",
+      "images": 4
+    },
+    {
+      "kind": "judgment",
+      "model": "fixture-model",
+      "lines": [
+        {
+          "lineIndex": 0,
+          "text": "坐得稳。"
+        },
+        {
+          "lineIndex": 1,
+          "text": "轻松擦洗。"
+        }
+      ],
+      "voiceOvers": [],
+      "materials": [
+        "293c7e75-17d2-4e82-a9cb-f9acf835f64b"
+      ]
+    },
+    {
+      "kind": "columns",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "vision",
+      "model": "fixture-model",
+      "images": 4
+    },
+    {
+      "kind": "judgment",
+      "model": "fixture-model",
+      "lines": [
+        {
+          "lineIndex": 0,
+          "text": "坐得稳。"
+        },
+        {
+          "lineIndex": 1,
+          "text": "轻松擦洗。"
+        }
+      ],
+      "voiceOvers": [],
+      "materials": [
+        "ef83c1f8-2305-443a-934f-029b02cf095f"
+      ]
+    },
+    {
+      "kind": "tts",
+      "text": "坐得稳。",
+      "voice": "Cherry"
+    },
+    {
+      "kind": "alignment",
+      "text": "坐得稳。",
+      "bytes": 192078
+    },
+    {
+      "kind": "tts",
+      "text": "轻松擦洗。",
+      "voice": "Cherry"
+    },
+    {
+      "kind": "alignment",
+      "text": "轻松擦洗。",
+      "bytes": 192078
+    }
+  ],
+  "pageErrors": [],
+  "externalProviderCalls": {
+    "tts": 0,
+    "asr": 0,
+    "alignment": 0
+  },
+  "normalNarrationControl": {
+    "calls": [
+      {
+        "kind": "judgment",
+        "model": "fixture-model",
+        "lines": [
+          {
+            "lineIndex": 0,
+            "text": "坐得稳。"
+          },
+          {
+            "lineIndex": 1,
+            "text": "轻松擦洗。"
+          }
+        ],
+        "voiceOvers": [],
+        "materials": [
+          "ef83c1f8-2305-443a-934f-029b02cf095f"
+        ]
+      },
+      {
+        "kind": "tts",
+        "text": "坐得稳。",
+        "voice": "Cherry"
+      },
+      {
+        "kind": "alignment",
+        "text": "坐得稳。",
+        "bytes": 192078
+      },
+      {
+        "kind": "tts",
+        "text": "轻松擦洗。",
+        "voice": "Cherry"
+      },
+      {
+        "kind": "alignment",
+        "text": "轻松擦洗。",
+        "bytes": 192078
+      }
+    ],
+    "arrangement": {
+      "planId": "2cbc073b-721c-4485-b5cc-186f05ec1e05",
+      "batchVersionId": "ca4dd357-b2db-43b2-886c-ff8f0797d726",
+      "outputVersionId": "e81dd92d-d536-4d9e-b8ae-3c42bcb5333d",
+      "versionNumber": 1,
+      "editable": true,
+      "sourceWarnings": [],
+      "sourceConflictAssetIds": [],
+      "sourceConflictGroups": [],
+      "editRevision": 0,
+      "visualDurationUs": 4750000,
+      "clips": [
+        {
+          "clipId": "clip:0",
+          "segmentId": "clip:0",
+          "assetId": "79ca13de-2f02-4deb-b14d-7059bc783cad",
+          "contentFingerprint": "sha256:89a63cf7b6a853f2bba7fe76c7d0c473630c7a8cf3b3225af7f847f9c39639c8",
+          "sourceStartUs": 0,
+          "sourceEndUs": 2000000,
+          "timelineStartUs": 0,
+          "timelineEndUs": 2000000,
+          "locked": false,
+          "playbackRate": 1,
+          "framing": {
+            "scale": 1,
+            "offsetX": 0,
+            "offsetY": 0
+          }
+        },
+        {
+          "clipId": "clip:1",
+          "segmentId": "clip:1",
+          "assetId": "ef83c1f8-2305-443a-934f-029b02cf095f",
+          "contentFingerprint": "sha256:f0890254cace340263f7b0698d717f6792a6688ca23a9eaa148ddc70db33226a",
+          "sourceStartUs": 0,
+          "sourceEndUs": 2750000,
+          "timelineStartUs": 2000000,
+          "timelineEndUs": 4750000,
+          "locked": false,
+          "playbackRate": 1,
+          "framing": {
+            "scale": 1,
+            "offsetX": 0,
+            "offsetY": 0
+          }
+        }
+      ],
+      "preserveGaps": true,
+      "audioPlan": {
+        "version": 1,
+        "revision": 0,
+        "bodyDurationUs": 4750000,
+        "clips": [
+          {
+            "id": "narration:0",
+            "mediaId": "narration:0",
+            "kind": "narration",
+            "sourceInUs": 0,
+            "sourceOutUs": 2000000,
+            "timelineStartUs": 0,
+            "timelineEndUs": 2000000,
+            "gainDb": 0
+          },
+          {
+            "id": "narration:1",
+            "mediaId": "narration:1",
+            "kind": "narration",
+            "sourceInUs": 0,
+            "sourceOutUs": 2000000,
+            "timelineStartUs": 2000000,
+            "timelineEndUs": 4000000,
+            "gainDb": 0
+          }
+        ],
+        "issues": []
+      },
+      "sourceSpeechByClipId": {},
+      "narrationSpeechByClipId": {
+        "narration:0": [
+          {
+            "text": "坐得稳。",
+            "startUs": 100000,
+            "endUs": 1900000
+          }
+        ],
+        "narration:1": [
+          {
+            "text": "轻松擦洗。",
+            "startUs": 100000,
+            "endUs": 1900000
+          }
+        ]
+      },
+      "formulaPreview": {
+        "assetsById": {
+          "79ca13de-2f02-4deb-b14d-7059bc783cad": {
+            "previewUrl": "/api/live-mixcut/batches/ba229408-6b0a-4f68-bde8-a85709d95328/formula/outputs/2cbc073b-721c-4485-b5cc-186f05ec1e05/preview/media?projectId=3aac7f2a-c3a1-40d5-8d3c-d27de2485300&outputVersionId=e81dd92d-d536-4d9e-b8ae-3c42bcb5333d&selectionStageId=2d057156-42c6-4979-b1d3-708b63dea3f9&timelineStageId=c65aff5b-9943-47c9-846f-116d00539596&kind=video&mediaId=clip%3A0",
+            "originalUrl": "/api/live-mixcut/batches/ba229408-6b0a-4f68-bde8-a85709d95328/formula/outputs/2cbc073b-721c-4485-b5cc-186f05ec1e05/preview/media?projectId=3aac7f2a-c3a1-40d5-8d3c-d27de2485300&outputVersionId=e81dd92d-d536-4d9e-b8ae-3c42bcb5333d&selectionStageId=2d057156-42c6-4979-b1d3-708b63dea3f9&timelineStageId=c65aff5b-9943-47c9-846f-116d00539596&kind=video&mediaId=clip%3A0"
+          },
+          "ef83c1f8-2305-443a-934f-029b02cf095f": {
+            "previewUrl": "/api/live-mixcut/batches/ba229408-6b0a-4f68-bde8-a85709d95328/formula/outputs/2cbc073b-721c-4485-b5cc-186f05ec1e05/preview/media?projectId=3aac7f2a-c3a1-40d5-8d3c-d27de2485300&outputVersionId=e81dd92d-d536-4d9e-b8ae-3c42bcb5333d&selectionStageId=2d057156-42c6-4979-b1d3-708b63dea3f9&timelineStageId=c65aff5b-9943-47c9-846f-116d00539596&kind=video&mediaId=clip%3A1",
+            "originalUrl": "/api/live-mixcut/batches/ba229408-6b0a-4f68-bde8-a85709d95328/formula/outputs/2cbc073b-721c-4485-b5cc-186f05ec1e05/preview/media?projectId=3aac7f2a-c3a1-40d5-8d3c-d27de2485300&outputVersionId=e81dd92d-d536-4d9e-b8ae-3c42bcb5333d&selectionStageId=2d057156-42c6-4979-b1d3-708b63dea3f9&timelineStageId=c65aff5b-9943-47c9-846f-116d00539596&kind=video&mediaId=clip%3A1"
+          }
+        },
+        "music": null,
+        "message": "可编辑画面、声音、字幕和包装；修改后会重新检查，请检查通过后再确认。",
+        "audioTimeline": {
+          "revisionId": "e81dd92d-d536-4d9e-b8ae-3c42bcb5333d:0:0",
+          "bodyDurationUs": 4750000,
+          "clips": [
+            {
+              "id": "narration:0",
+              "kind": "narration",
+              "url": "/api/live-mixcut/batches/ba229408-6b0a-4f68-bde8-a85709d95328/formula/outputs/2cbc073b-721c-4485-b5cc-186f05ec1e05/preview/media?projectId=3aac7f2a-c3a1-40d5-8d3c-d27de2485300&outputVersionId=e81dd92d-d536-4d9e-b8ae-3c42bcb5333d&selectionStageId=2d057156-42c6-4979-b1d3-708b63dea3f9&timelineStageId=c65aff5b-9943-47c9-846f-116d00539596&kind=audio&mediaId=narration%3A0",
+              "sourceDurationUs": 2000000,
+              "sourceInUs": 0,
+              "sourceOutUs": 2000000,
+              "timelineStartUs": 0,
+              "timelineEndUs": 2000000,
+              "gainDb": 0
+            },
+            {
+              "id": "narration:1",
+              "kind": "narration",
+              "url": "/api/live-mixcut/batches/ba229408-6b0a-4f68-bde8-a85709d95328/formula/outputs/2cbc073b-721c-4485-b5cc-186f05ec1e05/preview/media?projectId=3aac7f2a-c3a1-40d5-8d3c-d27de2485300&outputVersionId=e81dd92d-d536-4d9e-b8ae-3c42bcb5333d&selectionStageId=2d057156-42c6-4979-b1d3-708b63dea3f9&timelineStageId=c65aff5b-9943-47c9-846f-116d00539596&kind=audio&mediaId=narration%3A1",
+              "sourceDurationUs": 2000000,
+              "sourceInUs": 0,
+              "sourceOutUs": 2000000,
+              "timelineStartUs": 2000000,
+              "timelineEndUs": 4000000,
+              "gainDb": 0
+            }
+          ]
+        }
+      },
+      "narration": {
+        "audioRelativePath": null,
+        "durationUs": null,
+        "gainDb": 0
+      },
+      "subtitleCues": [
+        {
+          "id": "narration:0:word:0",
+          "sourceSegmentId": "narration:0",
+          "startUs": 100000,
+          "endUs": 1900000,
+          "text": "坐得稳。",
+          "timingSource": "aligned"
+        },
+        {
+          "id": "narration:1:word:0",
+          "sourceSegmentId": "narration:1",
+          "startUs": 2100000,
+          "endUs": 3900000,
+          "text": "轻松擦洗。",
+          "timingSource": "aligned"
+        }
+      ],
+      "packaging": {
+        "enabled": false,
+        "template": "overlay-poster",
+        "varsOverrides": {
+          "title": "NORMAL-NARRATION",
+          "subtitle": "",
+          "point1": "坐得稳。",
+          "point2": "轻松擦洗。",
+          "point3": "",
+          "accent1": "",
+          "accent2": "",
+          "accent3": ""
+        },
+        "pointCues": [],
+        "pointCuesMode": "none"
+      },
+      "reviewContext": {
+        "outputVersionId": "e81dd92d-d536-4d9e-b8ae-3c42bcb5333d",
+        "editRevision": 0,
+        "issueSetHash": "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "issues": []
+      },
+      "presentationLocks": {
+        "packaging": false,
+        "cover": false
+      },
+      "outputPreset": "3x4",
+      "subtitleOverride": false,
+      "subtitleStyle": {
+        "fontFamily": "PingFang SC",
+        "fontSizePx": 56,
+        "italic": false,
+        "x": 0.5,
+        "y": 0.82,
+        "scale": 1,
+        "color": "#ffffff",
+        "align": "center",
+        "boxWidthPx": 864,
+        "lineHeight": 1.2,
+        "stroke": {
+          "enabled": true,
+          "color": "#101010",
+          "widthPx": 4
+        },
+        "shadow": {
+          "enabled": true,
+          "color": "#000000",
+          "opacity": 0.7,
+          "blurPx": 2,
+          "distancePx": 5,
+          "angleDeg": 45
+        }
+      },
+      "subtitleStyleDefault": {
+        "fontFamily": "PingFang SC",
+        "fontSizePx": 56,
+        "italic": false,
+        "x": 0.5,
+        "y": 0.82,
+        "scale": 1,
+        "color": "#ffffff",
+        "align": "center",
+        "boxWidthPx": 864,
+        "lineHeight": 1.2,
+        "stroke": {
+          "enabled": true,
+          "color": "#101010",
+          "widthPx": 4
+        },
+        "shadow": {
+          "enabled": true,
+          "color": "#000000",
+          "opacity": 0.7,
+          "blurPx": 2,
+          "distancePx": 5,
+          "angleDeg": 45
+        }
+      },
+      "subtitleStyleOverride": false,
+      "coverTitle": null,
+      "coverFraming": {
+        "scale": 1,
+        "offsetX": 0,
+        "offsetY": 0
+      },
+      "coverTitleOverride": false,
+      "coverAssetId": "79ca13de-2f02-4deb-b14d-7059bc783cad",
+      "coverTimeUs": 0,
+      "music": {
+        "trackId": null,
+        "gainDb": -18,
+        "fadeInSec": 1,
+        "fadeOutSec": 1.5,
+        "ducking": {
+          "version": 1,
+          "enabled": true,
+          "reductionDb": 8,
+          "attackMs": 100,
+          "releaseMs": 250
+        }
+      },
+      "batchMusicDefaults": {
+        "gainDb": -18,
+        "fadeInSec": 1,
+        "fadeOutSec": 1.5,
+        "ducking": {
+          "version": 1,
+          "enabled": true,
+          "reductionDb": 8,
+          "attackMs": 100,
+          "releaseMs": 250
+        }
+      },
+      "musicLibrary": [],
+      "poolAssets": [
+        {
+          "assetId": "79ca13de-2f02-4deb-b14d-7059bc783cad",
+          "displayName": "VO1_口播_真人_“坐得稳。”_.mp4",
+          "durationSec": 4,
+          "contentFingerprint": "sha256:89a63cf7b6a853f2bba7fe76c7d0c473630c7a8cf3b3225af7f847f9c39639c8",
+          "thumbnailUrl": "/api/live-mixcut/assets/79ca13de-2f02-4deb-b14d-7059bc783cad/thumbnail?projectId=3aac7f2a-c3a1-40d5-8d3c-d27de2485300&v=89a63cf7b6a853f2",
+          "previewUrl": "/api/live-mixcut/preview/79ca13de-2f02-4deb-b14d-7059bc783cad?projectId=3aac7f2a-c3a1-40d5-8d3c-d27de2485300&batchId=ba229408-6b0a-4f68-bde8-a85709d95328&batchVersionId=ca4dd357-b2db-43b2-886c-ff8f0797d726",
+          "lutId": null,
+          "excluded": false,
+          "usedByPlanIds": [
+            "2cbc073b-721c-4485-b5cc-186f05ec1e05"
+          ],
+          "useCountByPlanId": {
+            "2cbc073b-721c-4485-b5cc-186f05ec1e05": 1
+          },
+          "coverUsedByPlanIds": [
+            "2cbc073b-721c-4485-b5cc-186f05ec1e05"
+          ],
+          "role": "body"
+        },
+        {
+          "assetId": "ef83c1f8-2305-443a-934f-029b02cf095f",
+          "displayName": "G1_展示.mp4",
+          "durationSec": 6,
+          "contentFingerprint": "sha256:f0890254cace340263f7b0698d717f6792a6688ca23a9eaa148ddc70db33226a",
+          "thumbnailUrl": "/api/live-mixcut/assets/ef83c1f8-2305-443a-934f-029b02cf095f/thumbnail?projectId=3aac7f2a-c3a1-40d5-8d3c-d27de2485300&v=f0890254cace3402",
+          "previewUrl": "/api/live-mixcut/preview/ef83c1f8-2305-443a-934f-029b02cf095f?projectId=3aac7f2a-c3a1-40d5-8d3c-d27de2485300&batchId=ba229408-6b0a-4f68-bde8-a85709d95328&batchVersionId=ca4dd357-b2db-43b2-886c-ff8f0797d726",
+          "lutId": null,
+          "excluded": false,
+          "usedByPlanIds": [
+            "2cbc073b-721c-4485-b5cc-186f05ec1e05"
+          ],
+          "useCountByPlanId": {
+            "2cbc073b-721c-4485-b5cc-186f05ec1e05": 1
+          },
+          "coverUsedByPlanIds": [],
+          "role": "body"
+        }
+      ]
+    }
+  }
+}

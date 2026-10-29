@@ -1,0 +1,33 @@
+{
+  "dataRoot": "/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-npm-company-nfM56p",
+  "application": "/Users/liangpeijian/.codex/worktrees/mixcut-review-fixes/实拍混剪-AI-movie-cutting",
+  "checks": [
+    "project config is discovered by real npm start launcher",
+    "real npm dev retains explicit application root; real sidecar start still accepts data-root config"
+  ],
+  "health": {
+    "status": "ready",
+    "reason": "LiteLLM 已就绪",
+    "proxyAvailable": true,
+    "cosConfigured": false,
+    "startedAt": "2026-10-29T17:54:19.098"
+  },
+  "configReceipts": [
+    {
+      "config": "/Users/liangpeijian/.codex/worktrees/mixcut-review-fixes/实拍混剪-AI-movie-cutting/config.yaml"
+    },
+    {
+      "config": "/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-npm-company-nfM56p/config.yaml"
+    }
+  ],
+  "overrideHealth": {
+    "status": "ready",
+    "reason": "LiteLLM 已就绪",
+    "proxyAvailable": true,
+    "cosConfigured": false,
+    "startedAt": "2026-10-29T17:54:22.076"
+  },
+  "appExitCode": 0,
+  "sidecarStopExitCode": 0,
+  "stateRemoved": true
+}

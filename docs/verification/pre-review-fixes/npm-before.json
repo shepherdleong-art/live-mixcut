@@ -1,0 +1,16 @@
+{
+  "dataRoot": "/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-npm-company-AfMCvY",
+  "application": "/Users/liangpeijian/.codex/worktrees/mixcut-review-fixes/实拍混剪-AI-movie-cutting",
+  "checks": [],
+  "health": {
+    "status": "not_configured",
+    "reason": "尚未配置公司供应商",
+    "proxyAvailable": false,
+    "cosConfigured": false,
+    "startedAt": null
+  },
+  "error": "AssertionError [ERR_ASSERTION]: healthy owned proxy with project config is usable from npm launcher: {\"status\":\"not_configured\",\"reason\":\"尚未配置公司供应商\",\"proxyAvailable\":false,\"cosConfigured\":false,\"startedAt\":null}\n+ actual - expected\n\n+ 'not_configured'\n- 'ready'\n\n    at file:///Users/liangpeijian/.codex/worktrees/mixcut-review-fixes/%E5%AE%9E%E6%8B%8D%E6%B7%B7%E5%89%AA-AI-movie-cutting/scripts/independent-npm-company-launcher.test.mjs:44:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)",
+  "appExitCode": 0,
+  "sidecarStopExitCode": 0,
+  "stateRemoved": true
+}

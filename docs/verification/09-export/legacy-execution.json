@@ -1,0 +1,39 @@
+{
+  "date": "2026-10-30",
+  "scope": "Retained legacy execution fixtures; independent current V2 production acceptance is recorded separately in report.json",
+  "productionCodeChanged": false,
+  "red": {
+    "command": "node scripts/live-mixcut-execution.test.ts --mixed --publish",
+    "exitCode": 1,
+    "reason": "Missing G1 visual analysis correctly rejected generation",
+    "log": "/private/tmp/live-mixcut-09-mixed-publish-red.log"
+  },
+  "passed": [
+    {
+      "command": "node scripts/live-mixcut-execution.test.ts --publish",
+      "exitCode": 0,
+      "log": "/private/tmp/live-mixcut-09-fixture-default-publish.log"
+    },
+    {
+      "command": "node scripts/live-mixcut-execution.test.ts --mixed --publish",
+      "exitCode": 0,
+      "log": "/private/tmp/live-mixcut-09-mixed-publish-green.log"
+    },
+    {
+      "command": "node scripts/live-mixcut-execution.test.ts --narration --publish",
+      "exitCode": 0,
+      "log": "/private/tmp/live-mixcut-09-fixture-narration-publish-green.log"
+    }
+  ],
+  "fixtureRepair": {
+    "realMedia": "Three-second synthetic H.264 G1 video; real probe, scene detector, JPEG extraction and decode",
+    "externalBoundary": "Configured external visual provider response and narration-only mapping response",
+    "savedUsableRangeUs": [
+      0,
+      3000000
+    ],
+    "missingAnalysisRejectionRetained": true,
+    "directAnalysisSqlWrites": false
+  },
+  "nativeFinder": "pending; 6/7 acceptance items completed; Execution claimed"
+}

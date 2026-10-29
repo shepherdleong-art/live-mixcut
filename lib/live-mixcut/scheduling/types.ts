@@ -194,6 +194,8 @@ export interface TimelineSound {
   sourceOutUs: number;
   /** 配音音频的存储相对路径；只有 narration 有。 */
   relativePath?: string | null;
+  timingSource?: 'manual';
+  externalNarrationId?: string;
 }
 
 export interface TimelineWord {

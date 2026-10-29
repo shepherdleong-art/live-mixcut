@@ -1,0 +1,27 @@
+{
+  "sourceRevision": "bc2667edf2d9e7e609c071ababfb7ba9fb0b306d",
+  "cleanRoot": "/private/tmp/live-mixcut-clean-reviewed-gxqhfujq",
+  "sourceMethod": "exact Git archive; own installed dependencies and pinned packaging resources only",
+  "archiveBytes": 75601920,
+  "results": [
+    {
+      "command": [
+        "npm",
+        "run",
+        "build"
+      ],
+      "exitCode": 0,
+      "log": "/Users/liangpeijian/for-cc/实拍混剪-AI-movie-cutting/outputs/verification/clean-source-review-fixes/build.log"
+    },
+    {
+      "command": [
+        "npm",
+        "run",
+        "build:desktop"
+      ],
+      "exitCode": 0,
+      "log": "/Users/liangpeijian/for-cc/实拍混剪-AI-movie-cutting/outputs/verification/clean-source-review-fixes/desktop.log"
+    }
+  ],
+  "buildId": "p0sR4YT3B_NToGtW8atYa"
+}

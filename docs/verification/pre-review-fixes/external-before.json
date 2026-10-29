@@ -1,0 +1,53 @@
+{
+  "dataRoot": "/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-production-aQN7Jh",
+  "checks": [],
+  "external": {
+    "inputRevision": 4,
+    "scriptsSessionId": "d4d2591e-7bdf-4358-8c89-c7646810e902",
+    "editable": true,
+    "items": [
+      {
+        "scriptKey": "1:2",
+        "scriptNumber": "12",
+        "text": "坐得稳。\n轻松擦洗。",
+        "stale": false,
+        "saved": {
+          "id": "f4d9947b-c2c0-4ce0-866a-0aefff58bad8",
+          "revision": 1,
+          "filename": "confirmed-external.wav",
+          "text": "坐得稳。\n轻松擦洗。",
+          "srt": "1\n00:00:00,125 --> 00:00:01,875\n坐得稳。\n\n2\n00:00:02,125 --> 00:00:03,875\n轻松擦洗。\n",
+          "durationUs": 4000000,
+          "channels": 2
+        }
+      }
+    ]
+  },
+  "generation": {
+    "requestId": "d4fbc1c6-3fee-4c34-b68d-09555524a965",
+    "batchVersionId": "0a75ad6c-7906-47fb-b64c-9443c4fde450",
+    "outputCount": 1
+  },
+  "failure": {
+    "requestId": "d4fbc1c6-3fee-4c34-b68d-09555524a965",
+    "batchVersionId": "0a75ad6c-7906-47fb-b64c-9443c4fde450",
+    "total": 1,
+    "ready": 0,
+    "needsAttention": 1,
+    "pending": 0,
+    "finished": false,
+    "inputRevisionOpen": false,
+    "items": [
+      {
+        "planId": "ad31db5a-1591-4e32-8c3c-5b14a6f98108",
+        "scriptNumber": "12",
+        "copyIndex": 1,
+        "retryTaskId": "161f5341-ffda-4c2f-a1f4-85d02d3302b8",
+        "phase": "生成配音",
+        "status": "needs_attention",
+        "detail": "本次制作未选择配音音色；请选择后重新发起制作。"
+      }
+    ]
+  },
+  "error": "Error: Current V2 external audio failed: {\"requestId\":\"d4fbc1c6-3fee-4c34-b68d-09555524a965\",\"batchVersionId\":\"0a75ad6c-7906-47fb-b64c-9443c4fde450\",\"total\":1,\"ready\":0,\"needsAttention\":1,\"pending\":0,\"finished\":false,\"inputRevisionOpen\":false,\"items\":[{\"planId\":\"ad31db5a-1591-4e32-8c3c-5b14a6f98108\",\"scriptNumber\":\"12\",\"copyIndex\":1,\"retryTaskId\":\"161f5341-ffda-4c2f-a1f4-85d02d3302b8\",\"phase\":\"生成配音\",\"status\":\"needs_attention\",\"detail\":\"本次制作未选择配音音色；请选择后重新发起制作。\"}]}\n    at file:///Users/liangpeijian/.codex/worktrees/mixcut-review-fixes/%E5%AE%9E%E6%8B%8D%E6%B7%B7%E5%89%AA-AI-movie-cutting/scripts/independent-external-narration-v2.test.mjs:51:13\n    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)\n    at async poll (file:///Users/liangpeijian/.codex/worktrees/mixcut-review-fixes/%E5%AE%9E%E6%8B%8D%E6%B7%B7%E5%89%AA-AI-movie-cutting/scripts/live-mixcut-production-fixture.mjs:241:14)\n    at async file:///Users/liangpeijian/.codex/worktrees/mixcut-review-fixes/%E5%AE%9E%E6%8B%8D%E6%B7%B7%E5%89%AA-AI-movie-cutting/scripts/independent-external-narration-v2.test.mjs:47:3"
+}

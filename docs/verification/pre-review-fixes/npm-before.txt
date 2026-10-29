@@ -1,0 +1,21 @@
+node:internal/modules/run_main:123
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: healthy owned proxy with project config is usable from npm launcher: {"status":"not_configured","reason":"尚未配置公司供应商","proxyAvailable":false,"cosConfigured":false,"startedAt":null}
++ actual - expected
+
++ 'not_configured'
+- 'ready'
+
+    at file:///Users/liangpeijian/.codex/worktrees/mixcut-review-fixes/%E5%AE%9E%E6%8B%8D%E6%B7%B7%E5%89%AA-AI-movie-cutting/scripts/independent-npm-company-launcher.test.mjs:44:10
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5) {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: 'not_configured',
+  expected: 'ready',
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+
+Node.js v22.22.2

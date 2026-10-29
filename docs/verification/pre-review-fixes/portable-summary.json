@@ -1,0 +1,120 @@
+{
+  "result": "passed",
+  "sourceRevision": "bc2667edf2d9e7e609c071ababfb7ba9fb0b306d",
+  "buildId": "fbG3xMCX7A2wU_q75MDYp",
+  "fileCount": 7623,
+  "links": 10,
+  "externalLinks": 0,
+  "credentialFiles": 0,
+  "checks": [
+    "unfinished production cannot publish",
+    "ready but unapproved latest edits cannot publish",
+    "UI exports playable latest reviewed media, paired cover and exact CSV",
+    "cross-batch same frozen identity advances v2 and moves both prior artifact paths",
+    "unapproved/stale edits and filesystem delivery failure preserve current pair and manifest",
+    "retry publishes v3, preserves old pair checksums and updates only current CSV",
+    "restart reads exact current pair; real export player advances and UI cover download matches"
+  ],
+  "publications": [
+    {
+      "name": "v1",
+      "editRevision": 4,
+      "renderHash": "rnd_70f11d5b14966b3d9804dd97db5a2657",
+      "video": "sha256:3e881d33ec45da1fc89089c25e841e34c0249f368ce11a2df3873bca90f2b788",
+      "cover": "sha256:ccab4300288c93a267e8c51e8b43a4bd95ebd8f917fc251fbed1408e7a9987b8",
+      "audio": [
+        {
+          "at": 1.3333333333333335,
+          "hz": 660,
+          "amplitude": 0.06295200853688603,
+          "rms": 0.0445276082120753
+        },
+        {
+          "at": 4.033333333333333,
+          "hz": 440,
+          "amplitude": 0.06259643585851993,
+          "rms": 0.044262440020145385
+        }
+      ]
+    },
+    {
+      "name": "v2",
+      "editRevision": 4,
+      "renderHash": "rnd_523fb5c3e7229fd3e0a29e8a2ee004fe",
+      "video": "sha256:4018053e3a57c895fc1d18403caafe9360f06ccf8f7f3ac5d88b8dfe166daa05",
+      "cover": "sha256:ccab4300288c93a267e8c51e8b43a4bd95ebd8f917fc251fbed1408e7a9987b8",
+      "audio": [
+        {
+          "at": 1.3333333333333335,
+          "hz": 660,
+          "amplitude": 0.06295200853688603,
+          "rms": 0.0445276082120753
+        },
+        {
+          "at": 4.033333333333333,
+          "hz": 440,
+          "amplitude": 0.06259643585851993,
+          "rms": 0.044262440020145385
+        }
+      ]
+    },
+    {
+      "name": "v3",
+      "editRevision": 6,
+      "renderHash": "rnd_77b8b1eb4a7d66ede70fc23a962f820d",
+      "video": "sha256:3f1a95e366421f9a15fa29464ab80a8c38553c378d42ffc34e32c762766022de",
+      "cover": "sha256:ccab4300288c93a267e8c51e8b43a4bd95ebd8f917fc251fbed1408e7a9987b8",
+      "audio": [
+        {
+          "at": 1.3333333333333335,
+          "hz": 660,
+          "amplitude": 0.044551200695337606,
+          "rms": 0.03151218519199771
+        },
+        {
+          "at": 4.033333333333333,
+          "hz": 440,
+          "amplitude": 0.04431730604523818,
+          "rms": 0.03133716047610616
+        }
+      ]
+    }
+  ],
+  "final": {
+    "batchId": "0eef40ce-42a4-49fd-a7cc-4a38924919a5",
+    "planId": "5725e90e-5d57-42b1-b821-688b0645d74b",
+    "outputVersionId": "3e11f9e6-42b3-42b4-ad47-338175a3d63f",
+    "exportFolder": "/private/tmp/live-mixcut-portable-8kJNtE/independent-data/storage/live-mixcut/exports/20261030-K店-EXPORT09-实拍混剪-技术验收/成片",
+    "archiveFiles": [
+      "EXPORT09-脚本12-第01份-f3-v2-封面.jpg",
+      "EXPORT09-脚本12-第01份-f3-v2.mp4",
+      "EXPORT09-脚本12-第01份-f3-封面.jpg",
+      "EXPORT09-脚本12-第01份-f3.mp4"
+    ],
+    "currentFiles": [
+      "EXPORT09-脚本12-第01份-f3-v3-封面.jpg",
+      "EXPORT09-脚本12-第01份-f3-v3.mp4",
+      "清单.csv"
+    ],
+    "currentArtifact": {
+      "video": {
+        "id": "e5d8c474-6c4a-4d07-b19e-4108c6fba6e6",
+        "outputVersionId": "3e11f9e6-42b3-42b4-ad47-338175a3d63f",
+        "kind": "video",
+        "relativePath": "live-mixcut/exports/20261030-K店-EXPORT09-实拍混剪-技术验收/成片/EXPORT09-脚本12-第01份-f3-v3.mp4",
+        "checksum": "sha256:3f1a95e366421f9a15fa29464ab80a8c38553c378d42ffc34e32c762766022de",
+        "createdAt": "2026-10-29T18:01:26.387Z"
+      },
+      "cover": {
+        "id": "168f5a61-25f5-4f8c-b302-f2b3203dc13b",
+        "outputVersionId": "3e11f9e6-42b3-42b4-ad47-338175a3d63f",
+        "kind": "cover",
+        "relativePath": "live-mixcut/exports/20261030-K店-EXPORT09-实拍混剪-技术验收/成片/EXPORT09-脚本12-第01份-f3-v3-封面.jpg",
+        "checksum": "sha256:ccab4300288c93a267e8c51e8b43a4bd95ebd8f917fc251fbed1408e7a9987b8",
+        "createdAt": "2026-10-29T18:01:26.387Z"
+      }
+    }
+  },
+  "pageErrors": [],
+  "fixtureErrors": []
+}

@@ -1,0 +1,5 @@
+(node:24770) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Users/liangpeijian/.codex/worktrees/mixcut-review-fixes/%E5%AE%9E%E6%8B%8D%E6%B7%B7%E5%89%AA-AI-movie-cutting/lib/ffmpeg.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /Users/liangpeijian/.codex/worktrees/mixcut-review-fixes/实拍混剪-AI-movie-cutting/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+PASS real verbose FFmpeg duration fallback, bounded diagnostics, abort and invalid-file rejection

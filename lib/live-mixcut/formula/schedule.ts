@@ -12,7 +12,7 @@ import { assertFormulaNarrationAudio } from './narration.ts';
 import { verifyFormulaCandidate } from './candidate-media.ts';
 import { projectAssetFileIdentity, projectAssetMimeType } from '../project-asset-media.ts';
 import { resolveSourceFilePath } from '../media-catalog.ts';
-import { arrangeFormulaTime, validateFormulaShortFilm, type NarrationTake, type TimelinePlan, type VoicePlan } from '../scheduling/index.ts';
+import { arrangeFormulaTime, framesToMicroseconds, SCHEDULING_FPS, validateFormulaShortFilm, type NarrationTake, type TimelinePlan, type VoicePlan } from '../scheduling/index.ts';
 import type { SchedulingJudgment, SchedulingScript } from '../scheduling/types.ts';
 import type { FormulaGenerationOutput, FormulaGenerationRequest } from './generation.ts';
 import type { FormulaSelection } from './selection.ts';
@@ -92,9 +92,28 @@ export interface FormulaSchedulePlanInput {
 
 /** 纯计算：排片计算 + 逐条检查。规矩 h 不通过时抛错，由调用方让这条成片带原因失败。 */
 export function buildFormulaSchedulePlan(input: FormulaSchedulePlanInput): TimelinePlan {
-  const narration = narrationTakes(input.narration);
+  const external = input.narration?.items.find(item => item.audio.externalNarrationId);
+  // An imported recording is one continuous take. These frame budgets guide
+  // pictures only; no audio is split and no word/cue timing is inferred.
+  const lines = input.plan.lines.filter(line => !line.fate);
+  const totalFrames = external ? Math.ceil(external.audio.durationUs * SCHEDULING_FPS / 1_000_000) : 0;
+  const narration = external ? lines.map((line, index): NarrationTake => {
+    const start = Math.floor(index * totalFrames / lines.length);
+    const end = Math.floor((index + 1) * totalFrames / lines.length);
+    return { lineIndex: line.index, text: line.text, durationUs: framesToMicroseconds(Math.max(1, end - start)), words: [] };
+  }) : narrationTakes(input.narration);
   const timeline = arrangeFormulaTime({ plan: input.plan, materials: input.materials, narrations: narration,
     judgment: input.judgment, scriptNumber: input.script.scriptNumber, copyIndex: input.script.copyIndex });
+  if (external) {
+    timeline.sounds = [{ id: `narration:${external.lineIndex}`, kind: 'narration', slotIndex: null,
+      lineIndexes: lines.map(line => line.index), logicalCode: null, assetId: null,
+      contentFingerprint: external.audio.fingerprint, fileName: null, text: external.text,
+      timelineStartFrame: 0, timelineEndFrame: totalFrames, timelineStartUs: 0, timelineEndUs: external.audio.durationUs,
+      sourceInUs: 0, sourceOutUs: external.audio.durationUs, relativePath: external.audio.relativePath,
+      timingSource: external.audio.timingSource, externalNarrationId: external.audio.externalNarrationId }];
+    timeline.words = external.audio.words.map(word => ({ soundId: timeline.sounds[0].id, ...word }));
+    timeline.speechEndUs = external.audio.durationUs;
+  }
   const problems = validateFormulaShortFilm({ plan: input.plan, timeline, materials: input.materials });
   if (problems.length) throw new BatchDomainError('conflict', `排时间没有通过检查：${problems.join('；')}`);
   return timeline;

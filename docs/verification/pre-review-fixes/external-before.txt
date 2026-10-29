@@ -1,0 +1,11 @@
+node:internal/modules/run_main:123
+    triggerUncaughtException(
+    ^
+
+Error: Current V2 external audio failed: {"requestId":"d4fbc1c6-3fee-4c34-b68d-09555524a965","batchVersionId":"0a75ad6c-7906-47fb-b64c-9443c4fde450","total":1,"ready":0,"needsAttention":1,"pending":0,"finished":false,"inputRevisionOpen":false,"items":[{"planId":"ad31db5a-1591-4e32-8c3c-5b14a6f98108","scriptNumber":"12","copyIndex":1,"retryTaskId":"161f5341-ffda-4c2f-a1f4-85d02d3302b8","phase":"生成配音","status":"needs_attention","detail":"本次制作未选择配音音色；请选择后重新发起制作。"}]}
+    at file:///Users/liangpeijian/.codex/worktrees/mixcut-review-fixes/%E5%AE%9E%E6%8B%8D%E6%B7%B7%E5%89%AA-AI-movie-cutting/scripts/independent-external-narration-v2.test.mjs:51:13
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async poll (file:///Users/liangpeijian/.codex/worktrees/mixcut-review-fixes/%E5%AE%9E%E6%8B%8D%E6%B7%B7%E5%89%AA-AI-movie-cutting/scripts/live-mixcut-production-fixture.mjs:241:14)
+    at async file:///Users/liangpeijian/.codex/worktrees/mixcut-review-fixes/%E5%AE%9E%E6%8B%8D%E6%B7%B7%E5%89%AA-AI-movie-cutting/scripts/independent-external-narration-v2.test.mjs:47:3
+
+Node.js v22.22.2

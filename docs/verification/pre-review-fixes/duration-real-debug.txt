@@ -1,0 +1,844 @@
+ffmpeg version 6.0 Copyright (c) 2000-2023 the FFmpeg developers
+  built with Apple clang version 13.1.6 (clang-1316.0.21.2.5)
+  configuration: --prefix=/Volumes/tempdisk/sw --extra-cflags=-fno-stack-check --arch=arm64 --cc=/usr/bin/clang --enable-gpl --enable-libvmaf --enable-libbluray --enable-libopenjpeg --enable-libopus --enable-libmp3lame --enable-libx264 --enable-libx265 --enable-libvpx --enable-libwebp --enable-libass --enable-libfreetype --enable-fontconfig --enable-libtheora --enable-libvorbis --enable-libsnappy --enable-libaom --enable-libvidstab --enable-libzimg --enable-libsvtav1 --enable-libkvazaar --enable-version3 --pkg-config-flags=--static --enable-ffplay --enable-postproc --enable-nonfree --enable-neon --enable-runtime-cpudetect --disable-indev=qtkit --disable-indev=x11grab_xcb
+  libavutil      58.  2.100 / 58.  2.100
+  libavcodec     60.  3.100 / 60.  3.100
+  libavformat    60.  3.100 / 60.  3.100
+  libavdevice    60.  1.100 / 60.  1.100
+  libavfilter     9.  3.100 /  9.  3.100
+  libswscale      7.  1.100 /  7.  1.100
+  libswresample   4. 10.100 /  4. 10.100
+  libpostproc    57.  1.100 / 57.  1.100
+Splitting the commandline.
+Reading option '-loglevel' ... matched as option 'loglevel' (set logging level) with argument 'debug'.
+Reading option '-debug_ts' ... matched as option 'debug_ts' (print timestamp debugging info) with argument '1'.
+Reading option '-i' ... matched as input url with argument '/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-duration-fallback-gg2pVR/real-video.mp4'.
+Reading option '-f' ... matched as option 'f' (force format) with argument 'null'.
+Reading option '-' ... matched as output url.
+Finished splitting the commandline.
+Parsing a group of options: global .
+Applying option loglevel (set logging level) with argument debug.
+Applying option debug_ts (print timestamp debugging info) with argument 1.
+Successfully parsed a group of options.
+Parsing a group of options: input url /var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-duration-fallback-gg2pVR/real-video.mp4.
+Successfully parsed a group of options.
+Opening an input file: /var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-duration-fallback-gg2pVR/real-video.mp4.
+[NULL @ 0x14d6196b0] Opening '/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-duration-fallback-gg2pVR/real-video.mp4' for reading
+[file @ 0x14d704080] Setting default whitelist 'file,crypto,data'
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x14d6196b0] Format mov,mp4,m4a,3gp,3g2,mj2 probed with size=2048 and score=100
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x14d6196b0] ISO: File Type Major Brand: isom
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x14d6196b0] Unknown dref type 0x206c7275 size 12
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x14d6196b0] Processing st: 0, edit list 0 - media time: 1024, duration: 36864
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x14d6196b0] Offset DTS by 1024 to make first pts zero.
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x14d6196b0] Setting codecpar->delay to 2 for stream st: 0
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x14d6196b0] Before avformat_find_stream_info() pos: 50316 bytes read:50316 seeks:0 nb_streams:1
+[h264 @ 0x14e8047c0] nal_unit_type: 7(SPS), nal_ref_idc: 3
+[h264 @ 0x14e8047c0] Decoding VUI
+[h264 @ 0x14e8047c0] nal_unit_type: 8(PPS), nal_ref_idc: 3
+[h264 @ 0x14e8047c0] nal_unit_type: 7(SPS), nal_ref_idc: 3
+[h264 @ 0x14e8047c0] Decoding VUI
+[h264 @ 0x14e8047c0] nal_unit_type: 8(PPS), nal_ref_idc: 3
+[h264 @ 0x14e8047c0] nal_unit_type: 6(SEI), nal_ref_idc: 0
+[h264 @ 0x14e8047c0] nal_unit_type: 5(IDR), nal_ref_idc: 3
+[h264 @ 0x14e8047c0] Format yuv420p chosen by get_format().
+[h264 @ 0x14e8047c0] Reinit context to 160x128, pix_fmt: yuv420p
+[h264 @ 0x14e8047c0] no picture 
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x14d6196b0] All info found
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x14d6196b0] After avformat_find_stream_info() pos: 3228 bytes read:83084 seeks:1 frames:1
+Input #0, mov,mp4,m4a,3gp,3g2,mj2, from '/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-duration-fallback-gg2pVR/real-video.mp4':
+  Metadata:
+    major_brand     : isom
+    minor_version   : 512
+    compatible_brands: isomiso2avc1mp41
+    encoder         : Lavf60.3.100
+  Duration: 00:00:03.00, start: 0.000000, bitrate: 134 kb/s
+  Stream #0:0[0x1](und), 1, 1/12288: Video: h264 (High), 1 reference frame (avc1 / 0x31637661), yuv420p(progressive, left), 160x120 (160x128) [SAR 1:1 DAR 4:3], 0/1, 129 kb/s, 24 fps, 24 tbr, 12288 tbn (default)
+    Metadata:
+      handler_name    : VideoHandler
+      vendor_id       : [0][0][0][0]
+      encoder         : Lavc60.3.100 libx264
+Successfully opened the file.
+Parsing a group of options: output url -.
+Applying option f (force format) with argument null.
+Successfully parsed a group of options.
+Opening an output file: -.
+Successfully opened the file.
+detected 10 logical cores
+[h264 @ 0x14d7071a0] nal_unit_type: 7(SPS), nal_ref_idc: 3
+[h264 @ 0x14d7071a0] Decoding VUI
+[h264 @ 0x14d7071a0] nal_unit_type: 8(PPS), nal_ref_idc: 3
+Stream mapping:
+  Stream #0:0 -> #0:0 (h264 (native) -> wrapped_avframe (native))
+Press [q] to stop, [?] for help
+[vost#0:0/wrapped_avframe @ 0x14d705a90] cur_dts is invalid [init:0 i_done:0 finish:0] (this is harmless if it occurs once at the start per stream)
+demuxer -> ist_index:0:0 type:video pkt_pts:0 pkt_pts_time:0 pkt_dts:-1024 pkt_dts_time:-0.0833333 duration:512 duration_time:0.0416667
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:0 pkt_pts_time:0 pkt_dts:-1024 pkt_dts_time:-0.0833333 duration:512 duration_time:0.0416667 off:0 off_time:0
+demuxer -> ist_index:0:0 type:video pkt_pts:2048 pkt_pts_time:0.166667 pkt_dts:-512 pkt_dts_time:-0.0416667 duration:512 duration_time:0.0416667
+[h264 @ 0x14d7071a0] nal_unit_type: 6(SEI), nal_ref_idc: 0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] cur_dts is invalid [init:0 i_done:0 finish:0] (this is harmless if it occurs once at the start per stream)
+demuxer -> ist_index:0:0 type:video pkt_pts:1024 pkt_pts_time:0.0833333 pkt_dts:0 pkt_dts_time:0 duration:512 duration_time:0.0416667
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:2048 pkt_pts_time:0.166667 pkt_dts:-512 pkt_dts_time:-0.0416667 duration:512 duration_time:0.0416667 off:0 off_time:0
+[h264 @ 0x14d7071a0] nal_unit_type: 5(IDR), nal_ref_idc: 3
+[h264 @ 0x14d7071a0] Format yuv420p chosen by get_format().
+[h264 @ 0x14d7071a0] Reinit context to 160x128, pix_fmt: yuv420p
+demuxer -> ist_index:0:0 type:video pkt_pts:512 pkt_pts_time:0.0416667 pkt_dts:512 pkt_dts_time:0.0416667 duration:512 duration_time:0.0416667
+[h264 @ 0x14d7071a0] no picture 
+[vost#0:0/wrapped_avframe @ 0x14d705a90] cur_dts is invalid [init:0 i_done:0 finish:0] (this is harmless if it occurs once at the start per stream)
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:1024 pkt_pts_time:0.0833333 pkt_dts:0 pkt_dts_time:0 duration:512 duration_time:0.0416667 off:0 off_time:0
+demuxer -> ist_index:0:0 type:video pkt_pts:1536 pkt_pts_time:0.125 pkt_dts:1024 pkt_dts_time:0.0833333 duration:512 duration_time:0.0416667
+[h264 @ 0x14d710950] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+[h264 @ 0x14d710950] no picture 
+[vost#0:0/wrapped_avframe @ 0x14d705a90] cur_dts is invalid [init:0 i_done:0 finish:0] (this is harmless if it occurs once at the start per stream)
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:512 pkt_pts_time:0.0416667 pkt_dts:512 pkt_dts_time:0.0416667 duration:512 duration_time:0.0416667 off:0 off_time:0
+demuxer -> ist_index:0:0 type:video pkt_pts:4096 pkt_pts_time:0.333333 pkt_dts:1536 pkt_dts_time:0.125 duration:512 duration_time:0.0416667
+[h264 @ 0x14d719e20] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+[vost#0:0/wrapped_avframe @ 0x14d705a90] cur_dts is invalid [init:0 i_done:0 finish:0] (this is harmless if it occurs once at the start per stream)
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:1536 pkt_pts_time:0.125 pkt_dts:1024 pkt_dts_time:0.0833333 duration:512 duration_time:0.0416667 off:0 off_time:0
+demuxer -> ist_index:0:0 type:video pkt_pts:3072 pkt_pts_time:0.25 pkt_dts:2048 pkt_dts_time:0.166667 duration:512 duration_time:0.0416667
+[h264 @ 0x14d723360] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] cur_dts is invalid [init:0 i_done:0 finish:0] (this is harmless if it occurs once at the start per stream)
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:4096 pkt_pts_time:0.333333 pkt_dts:1536 pkt_dts_time:0.125 duration:512 duration_time:0.0416667 off:0 off_time:0
+demuxer -> ist_index:0:0 type:video pkt_pts:2560 pkt_pts_time:0.208333 pkt_dts:2560 pkt_dts_time:0.208333 duration:512 duration_time:0.0416667
+[h264 @ 0x14d72c910] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] cur_dts is invalid [init:0 i_done:0 finish:0] (this is harmless if it occurs once at the start per stream)
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:3072 pkt_pts_time:0.25 pkt_dts:2048 pkt_dts_time:0.166667 duration:512 duration_time:0.0416667 off:0 off_time:0
+demuxer -> ist_index:0:0 type:video pkt_pts:3584 pkt_pts_time:0.291667 pkt_dts:3072 pkt_dts_time:0.25 duration:512 duration_time:0.0416667
+[h264 @ 0x14d735ec0] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+[vost#0:0/wrapped_avframe @ 0x14d705a90] cur_dts is invalid [init:0 i_done:0 finish:0] (this is harmless if it occurs once at the start per stream)
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:2560 pkt_pts_time:0.208333 pkt_dts:2560 pkt_dts_time:0.208333 duration:512 duration_time:0.0416667 off:0 off_time:0
+demuxer -> ist_index:0:0 type:video pkt_pts:6144 pkt_pts_time:0.5 pkt_dts:3584 pkt_dts_time:0.291667 duration:512 duration_time:0.0416667
+[h264 @ 0x14d73f470] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+[vost#0:0/wrapped_avframe @ 0x14d705a90] cur_dts is invalid [init:0 i_done:0 finish:0] (this is harmless if it occurs once at the start per stream)
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:3584 pkt_pts_time:0.291667 pkt_dts:3072 pkt_dts_time:0.25 duration:512 duration_time:0.0416667 off:0 off_time:0
+demuxer -> ist_index:0:0 type:video pkt_pts:5120 pkt_pts_time:0.416667 pkt_dts:4096 pkt_dts_time:0.333333 duration:512 duration_time:0.0416667
+[h264 @ 0x14d748a20] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] cur_dts is invalid [init:0 i_done:0 finish:0] (this is harmless if it occurs once at the start per stream)
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:6144 pkt_pts_time:0.5 pkt_dts:3584 pkt_dts_time:0.291667 duration:512 duration_time:0.0416667 off:0 off_time:0
+demuxer -> ist_index:0:0 type:video pkt_pts:4608 pkt_pts_time:0.375 pkt_dts:4608 pkt_dts_time:0.375 duration:512 duration_time:0.0416667
+[h264 @ 0x14d751fd0] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] cur_dts is invalid [init:0 i_done:0 finish:0] (this is harmless if it occurs once at the start per stream)
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:5120 pkt_pts_time:0.416667 pkt_dts:4096 pkt_dts_time:0.333333 duration:512 duration_time:0.0416667 off:0 off_time:0
+demuxer -> ist_index:0:0 type:video pkt_pts:5632 pkt_pts_time:0.458333 pkt_dts:5120 pkt_dts_time:0.416667 duration:512 duration_time:0.0416667
+[h264 @ 0x14d75b580] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+[vost#0:0/wrapped_avframe @ 0x14d705a90] cur_dts is invalid [init:0 i_done:0 finish:0] (this is harmless if it occurs once at the start per stream)
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:4608 pkt_pts_time:0.375 pkt_dts:4608 pkt_dts_time:0.375 duration:512 duration_time:0.0416667 off:0 off_time:0
+demuxer -> ist_index:0:0 type:video pkt_pts:8192 pkt_pts_time:0.666667 pkt_dts:5632 pkt_dts_time:0.458333 duration:512 duration_time:0.0416667
+[h264 @ 0x14d764b30] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+[vost#0:0/wrapped_avframe @ 0x14d705a90] cur_dts is invalid [init:0 i_done:0 finish:0] (this is harmless if it occurs once at the start per stream)
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:5632 pkt_pts_time:0.458333 pkt_dts:5120 pkt_dts_time:0.416667 duration:512 duration_time:0.0416667 off:0 off_time:0
+[h264 @ 0x14d7071a0] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 0
+demuxer -> ist_index:0:0 type:video pkt_pts:7168 pkt_pts_time:0.583333 pkt_dts:6144 pkt_dts_time:0.5 duration:512 duration_time:0.0416667
+decoder -> ist_index:0 type:video frame_pts:0 frame_pts_time:0 best_effort_ts:0 best_effort_ts_time:0 keyframe:1 frame_type:1 time_base:1/12288
+[h264 @ 0x14d710950] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 0
+[graph 0 input from stream 0:0 @ 0x14d779070] Setting 'video_size' to value '160x120'
+[graph 0 input from stream 0:0 @ 0x14d779070] Setting 'pix_fmt' to value '0'
+[graph 0 input from stream 0:0 @ 0x14d779070] Setting 'time_base' to value '1/12288'
+[graph 0 input from stream 0:0 @ 0x14d779070] Setting 'pixel_aspect' to value '1/1'
+[graph 0 input from stream 0:0 @ 0x14d779070] Setting 'frame_rate' to value '24/1'
+[graph 0 input from stream 0:0 @ 0x14d779070] w:160 h:120 pixfmt:yuv420p tb:1/12288 fr:24/1 sar:1/1
+[AVFilterGraph @ 0x14d778fb0] query_formats: 3 queried, 2 merged, 0 already done, 0 delayed
+filter_raw -> pts:0 pts_time:0 time_base:1/12288
+Output #0, null, to 'pipe:':
+  Metadata:
+    major_brand     : isom
+    minor_version   : 512
+    compatible_brands: isomiso2avc1mp41
+    encoder         : Lavf60.3.100
+  Stream #0:0(und), 0, 1/24: Video: wrapped_avframe, 1 reference frame, yuv420p(progressive, left), 160x120 (0x0) [SAR 1:1 DAR 4:3], 0/1, q=2-31, 200 kb/s, 24 fps, 24 tbn (default)
+    Metadata:
+      handler_name    : VideoHandler
+      vendor_id       : [0][0][0][0]
+      encoder         : Lavc60.3.100 wrapped_avframe
+filter -> pts:0 pts_time:0 exact:-0.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:0 frame_pts_time:0 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:0 pkt_pts_time:0 pkt_dts:0 pkt_dts_time:0 duration:0 duration_time:0
+    Last message repeated 1 times
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:0 pkt_pts_time:0 pkt_dts:0 pkt_dts_time:0 duration:0 duration_time:0 size:480
+frame=    0 fps=0.0 q=-0.0 size=       0kB time=00:00:00.00 bitrate=N/A speed=   0x    demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:8192 pkt_pts_time:0.666667 pkt_dts:5632 pkt_dts_time:0.458333 duration:512 duration_time:0.0416667 off:0 off_time:0
+decoder -> ist_index:0 type:video frame_pts:512 frame_pts_time:0.0416667 best_effort_ts:512 best_effort_ts_time:0.0416667 keyframe:0 frame_type:3 time_base:1/12288
+demuxer -> ist_index:0:0 type:video pkt_pts:6656 pkt_pts_time:0.541667 pkt_dts:6656 pkt_dts_time:0.541667 duration:512 duration_time:0.0416667
+[h264 @ 0x14d719e20] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+filter_raw -> pts:512 pts_time:0.0416667 time_base:1/12288
+filter -> pts:1 pts_time:0.0416667 exact:1.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:1 frame_pts_time:0.0416667 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:1 pkt_pts_time:0.0416667 pkt_dts:1 pkt_dts_time:0.0416667 duration:0 duration_time:0
+    Last message repeated 1 times
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:7168 pkt_pts_time:0.583333 pkt_dts:6144 pkt_dts_time:0.5 duration:512 duration_time:0.0416667 off:0 off_time:0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:1 pkt_pts_time:0.0416667 pkt_dts:1 pkt_dts_time:0.0416667 duration:0 duration_time:0 size:480
+demuxer -> ist_index:0:0 type:video pkt_pts:7680 pkt_pts_time:0.625 pkt_dts:7168 pkt_dts_time:0.583333 duration:512 duration_time:0.0416667
+decoder -> ist_index:0 type:video frame_pts:1024 frame_pts_time:0.0833333 best_effort_ts:1024 best_effort_ts_time:0.0833333 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:1024 pts_time:0.0833333 time_base:1/12288
+filter -> pts:2 pts_time:0.0833333 exact:2.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:2 frame_pts_time:0.0833333 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:2 pkt_pts_time:0.0833333 pkt_dts:2 pkt_dts_time:0.0833333 duration:0 duration_time:0
+    Last message repeated 1 times
+[h264 @ 0x14d723360] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:2 pkt_pts_time:0.0833333 pkt_dts:2 pkt_dts_time:0.0833333 duration:0 duration_time:0 size:480
+demuxer -> ist_index:0:0 type:video pkt_pts:9216 pkt_pts_time:0.75 pkt_dts:7680 pkt_dts_time:0.625 duration:512 duration_time:0.0416667
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:6656 pkt_pts_time:0.541667 pkt_dts:6656 pkt_dts_time:0.541667 duration:512 duration_time:0.0416667 off:0 off_time:0
+decoder -> ist_index:0 type:video frame_pts:1536 frame_pts_time:0.125 best_effort_ts:1536 best_effort_ts_time:0.125 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:1536 pts_time:0.125 time_base:1/12288
+filter -> pts:3 pts_time:0.125 exact:3.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:3 frame_pts_time:0.125 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:3 pkt_pts_time:0.125 pkt_dts:3 pkt_dts_time:0.125 duration:0 duration_time:0
+    Last message repeated 1 times
+[h264 @ 0x14d72c910] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 0
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:7680 pkt_pts_time:0.625 pkt_dts:7168 pkt_dts_time:0.583333 duration:512 duration_time:0.0416667 off:0 off_time:0
+demuxer -> ist_index:0:0 type:video pkt_pts:8704 pkt_pts_time:0.708333 pkt_dts:8192 pkt_dts_time:0.666667 duration:512 duration_time:0.0416667
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:3 pkt_pts_time:0.125 pkt_dts:3 pkt_dts_time:0.125 duration:0 duration_time:0 size:480
+[h264 @ 0x14d735ec0] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 0
+decoder -> ist_index:0 type:video frame_pts:2048 frame_pts_time:0.166667 best_effort_ts:2048 best_effort_ts_time:0.166667 keyframe:0 frame_type:2 time_base:1/12288
+filter_raw -> pts:2048 pts_time:0.166667 time_base:1/12288
+filter -> pts:4 pts_time:0.166667 exact:4.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:4 frame_pts_time:0.166667 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:4 pkt_pts_time:0.166667 pkt_dts:4 pkt_dts_time:0.166667 duration:0 duration_time:0
+    Last message repeated 1 times
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:9216 pkt_pts_time:0.75 pkt_dts:7680 pkt_dts_time:0.625 duration:512 duration_time:0.0416667 off:0 off_time:0
+demuxer -> ist_index:0:0 type:video pkt_pts:10752 pkt_pts_time:0.875 pkt_dts:8704 pkt_dts_time:0.708333 duration:512 duration_time:0.0416667
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:4 pkt_pts_time:0.166667 pkt_dts:4 pkt_dts_time:0.166667 duration:0 duration_time:0 size:480
+decoder -> ist_index:0 type:video frame_pts:2560 frame_pts_time:0.208333 best_effort_ts:2560 best_effort_ts_time:0.208333 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:2560 pts_time:0.208333 time_base:1/12288
+filter -> pts:5 pts_time:0.208333 exact:5.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:5 frame_pts_time:0.208333 time_base:1/24
+[h264 @ 0x14d73f470] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:5 pkt_pts_time:0.208333 pkt_dts:5 pkt_dts_time:0.208333 duration:0 duration_time:0
+    Last message repeated 1 times
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:8704 pkt_pts_time:0.708333 pkt_dts:8192 pkt_dts_time:0.666667 duration:512 duration_time:0.0416667 off:0 off_time:0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:5 pkt_pts_time:0.208333 pkt_dts:5 pkt_dts_time:0.208333 duration:0 duration_time:0 size:480
+demuxer -> ist_index:0:0 type:video pkt_pts:9728 pkt_pts_time:0.791667 pkt_dts:9216 pkt_dts_time:0.75 duration:512 duration_time:0.0416667
+[h264 @ 0x14d748a20] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 0
+decoder -> ist_index:0 type:video frame_pts:3072 frame_pts_time:0.25 best_effort_ts:3072 best_effort_ts_time:0.25 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:3072 pts_time:0.25 time_base:1/12288
+filter -> pts:6 pts_time:0.25 exact:6.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:6 frame_pts_time:0.25 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:6 pkt_pts_time:0.25 pkt_dts:6 pkt_dts_time:0.25 duration:0 duration_time:0
+    Last message repeated 1 times
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:10752 pkt_pts_time:0.875 pkt_dts:8704 pkt_dts_time:0.708333 duration:512 duration_time:0.0416667 off:0 off_time:0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:6 pkt_pts_time:0.25 pkt_dts:6 pkt_dts_time:0.25 duration:0 duration_time:0 size:480
+decoder -> ist_index:0 type:video frame_pts:3584 frame_pts_time:0.291667 best_effort_ts:3584 best_effort_ts_time:0.291667 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:3584 pts_time:0.291667 time_base:1/12288
+filter -> pts:7 pts_time:0.291667 exact:7.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:7 frame_pts_time:0.291667 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:7 pkt_pts_time:0.291667 pkt_dts:7 pkt_dts_time:0.291667 duration:0 duration_time:0
+    Last message repeated 1 times
+[h264 @ 0x14d751fd0] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:9728 pkt_pts_time:0.791667 pkt_dts:9216 pkt_dts_time:0.75 duration:512 duration_time:0.0416667 off:0 off_time:0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:7 pkt_pts_time:0.291667 pkt_dts:7 pkt_dts_time:0.291667 duration:0 duration_time:0 size:480
+demuxer -> ist_index:0:0 type:video pkt_pts:10240 pkt_pts_time:0.833333 pkt_dts:9728 pkt_dts_time:0.791667 duration:512 duration_time:0.0416667
+demuxer -> ist_index:0:0 type:video pkt_pts:11776 pkt_pts_time:0.958333 pkt_dts:10240 pkt_dts_time:0.833333 duration:512 duration_time:0.0416667
+decoder -> ist_index:0 type:video frame_pts:4096 frame_pts_time:0.333333 best_effort_ts:4096 best_effort_ts_time:0.333333 keyframe:0 frame_type:2 time_base:1/12288
+filter_raw -> pts:4096 pts_time:0.333333 time_base:1/12288
+filter -> pts:8 pts_time:0.333333 exact:8.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:8 frame_pts_time:0.333333 time_base:1/24
+[h264 @ 0x14d75b580] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:8 pkt_pts_time:0.333333 pkt_dts:8 pkt_dts_time:0.333333 duration:0 duration_time:0
+    Last message repeated 1 times
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:8 pkt_pts_time:0.333333 pkt_dts:8 pkt_dts_time:0.333333 duration:0 duration_time:0 size:480
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:10240 pkt_pts_time:0.833333 pkt_dts:9728 pkt_dts_time:0.791667 duration:512 duration_time:0.0416667 off:0 off_time:0
+demuxer -> ist_index:0:0 type:video pkt_pts:11264 pkt_pts_time:0.916667 pkt_dts:10752 pkt_dts_time:0.875 duration:512 duration_time:0.0416667
+[h264 @ 0x14d764b30] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 0
+decoder -> ist_index:0 type:video frame_pts:4608 frame_pts_time:0.375 best_effort_ts:4608 best_effort_ts_time:0.375 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:4608 pts_time:0.375 time_base:1/12288
+filter -> pts:9 pts_time:0.375 exact:9.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:9 frame_pts_time:0.375 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:9 pkt_pts_time:0.375 pkt_dts:9 pkt_dts_time:0.375 duration:0 duration_time:0
+    Last message repeated 1 times
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:11776 pkt_pts_time:0.958333 pkt_dts:10240 pkt_dts_time:0.833333 duration:512 duration_time:0.0416667 off:0 off_time:0
+demuxer -> ist_index:0:0 type:video pkt_pts:12800 pkt_pts_time:1.04167 pkt_dts:11264 pkt_dts_time:0.916667 duration:512 duration_time:0.0416667
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:9 pkt_pts_time:0.375 pkt_dts:9 pkt_dts_time:0.375 duration:0 duration_time:0 size:480
+decoder -> ist_index:0 type:video frame_pts:5120 frame_pts_time:0.416667 best_effort_ts:5120 best_effort_ts_time:0.416667 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:5120 pts_time:0.416667 time_base:1/12288
+filter -> pts:10 pts_time:0.416667 exact:10.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:10 frame_pts_time:0.416667 time_base:1/24
+[h264 @ 0x14d7071a0] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:10 pkt_pts_time:0.416667 pkt_dts:10 pkt_dts_time:0.416667 duration:0 duration_time:0
+    Last message repeated 1 times
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:10 pkt_pts_time:0.416667 pkt_dts:10 pkt_dts_time:0.416667 duration:0 duration_time:0 size:480
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:11264 pkt_pts_time:0.916667 pkt_dts:10752 pkt_dts_time:0.875 duration:512 duration_time:0.0416667 off:0 off_time:0
+demuxer -> ist_index:0:0 type:video pkt_pts:12288 pkt_pts_time:1 pkt_dts:11776 pkt_dts_time:0.958333 duration:512 duration_time:0.0416667
+decoder -> ist_index:0 type:video frame_pts:5632 frame_pts_time:0.458333 best_effort_ts:5632 best_effort_ts_time:0.458333 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:5632 pts_time:0.458333 time_base:1/12288
+filter -> pts:11 pts_time:0.458333 exact:11.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:11 frame_pts_time:0.458333 time_base:1/24
+[h264 @ 0x14d710950] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:11 pkt_pts_time:0.458333 pkt_dts:11 pkt_dts_time:0.458333 duration:0 duration_time:0
+    Last message repeated 1 times
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:11 pkt_pts_time:0.458333 pkt_dts:11 pkt_dts_time:0.458333 duration:0 duration_time:0 size:480
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:12800 pkt_pts_time:1.04167 pkt_dts:11264 pkt_dts_time:0.916667 duration:512 duration_time:0.0416667 off:0 off_time:0
+decoder -> ist_index:0 type:video frame_pts:6144 frame_pts_time:0.5 best_effort_ts:6144 best_effort_ts_time:0.5 keyframe:0 frame_type:2 time_base:1/12288
+filter_raw -> pts:6144 pts_time:0.5 time_base:1/12288
+filter -> pts:12 pts_time:0.5 exact:12.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:12 frame_pts_time:0.5 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:12 pkt_pts_time:0.5 pkt_dts:12 pkt_dts_time:0.5 duration:0 duration_time:0
+    Last message repeated 1 times
+demuxer -> ist_index:0:0 type:video pkt_pts:13824 pkt_pts_time:1.125 pkt_dts:12288 pkt_dts_time:1 duration:512 duration_time:0.0416667
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:12 pkt_pts_time:0.5 pkt_dts:12 pkt_dts_time:0.5 duration:0 duration_time:0 size:480
+[h264 @ 0x14d719e20] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+demuxer -> ist_index:0:0 type:video pkt_pts:13312 pkt_pts_time:1.08333 pkt_dts:12800 pkt_dts_time:1.04167 duration:512 duration_time:0.0416667
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:12288 pkt_pts_time:1 pkt_dts:11776 pkt_dts_time:0.958333 duration:512 duration_time:0.0416667 off:0 off_time:0
+decoder -> ist_index:0 type:video frame_pts:6656 frame_pts_time:0.541667 best_effort_ts:6656 best_effort_ts_time:0.541667 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:6656 pts_time:0.541667 time_base:1/12288
+filter -> pts:13 pts_time:0.541667 exact:13.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:13 frame_pts_time:0.541667 time_base:1/24
+[h264 @ 0x14d723360] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:13 pkt_pts_time:0.541667 pkt_dts:13 pkt_dts_time:0.541667 duration:0 duration_time:0
+    Last message repeated 1 times
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:13 pkt_pts_time:0.541667 pkt_dts:13 pkt_dts_time:0.541667 duration:0 duration_time:0 size:480
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:13824 pkt_pts_time:1.125 pkt_dts:12288 pkt_dts_time:1 duration:512 duration_time:0.0416667 off:0 off_time:0
+demuxer -> ist_index:0:0 type:video pkt_pts:14848 pkt_pts_time:1.20833 pkt_dts:13312 pkt_dts_time:1.08333 duration:512 duration_time:0.0416667
+decoder -> ist_index:0 type:video frame_pts:7168 frame_pts_time:0.583333 best_effort_ts:7168 best_effort_ts_time:0.583333 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:7168 pts_time:0.583333 time_base:1/12288
+filter -> pts:14 pts_time:0.583333 exact:14.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:14 frame_pts_time:0.583333 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:14 pkt_pts_time:0.583333 pkt_dts:14 pkt_dts_time:0.583333 duration:0 duration_time:0
+    Last message repeated 1 times
+[h264 @ 0x14d72c910] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+demuxer -> ist_index:0:0 type:video pkt_pts:14336 pkt_pts_time:1.16667 pkt_dts:13824 pkt_dts_time:1.125 duration:512 duration_time:0.0416667
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:14 pkt_pts_time:0.583333 pkt_dts:14 pkt_dts_time:0.583333 duration:0 duration_time:0 size:480
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:13312 pkt_pts_time:1.08333 pkt_dts:12800 pkt_dts_time:1.04167 duration:512 duration_time:0.0416667 off:0 off_time:0
+decoder -> ist_index:0 type:video frame_pts:7680 frame_pts_time:0.625 best_effort_ts:7680 best_effort_ts_time:0.625 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:7680 pts_time:0.625 time_base:1/12288
+filter -> pts:15 pts_time:0.625 exact:15.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:15 frame_pts_time:0.625 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:15 pkt_pts_time:0.625 pkt_dts:15 pkt_dts_time:0.625 duration:0 duration_time:0
+    Last message repeated 1 times
+[h264 @ 0x14d735ec0] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 0
+demuxer -> ist_index:0:0 type:video pkt_pts:16896 pkt_pts_time:1.375 pkt_dts:14336 pkt_dts_time:1.16667 duration:512 duration_time:0.0416667
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:15 pkt_pts_time:0.625 pkt_dts:15 pkt_dts_time:0.625 duration:0 duration_time:0 size:480
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:14848 pkt_pts_time:1.20833 pkt_dts:13312 pkt_dts_time:1.08333 duration:512 duration_time:0.0416667 off:0 off_time:0
+decoder -> ist_index:0 type:video frame_pts:8192 frame_pts_time:0.666667 best_effort_ts:8192 best_effort_ts_time:0.666667 keyframe:0 frame_type:2 time_base:1/12288
+filter_raw -> pts:8192 pts_time:0.666667 time_base:1/12288
+filter -> pts:16 pts_time:0.666667 exact:16.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:16 frame_pts_time:0.666667 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:16 pkt_pts_time:0.666667 pkt_dts:16 pkt_dts_time:0.666667 duration:0 duration_time:0
+    Last message repeated 1 times
+[h264 @ 0x14d73f470] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:14336 pkt_pts_time:1.16667 pkt_dts:13824 pkt_dts_time:1.125 duration:512 duration_time:0.0416667 off:0 off_time:0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:16 pkt_pts_time:0.666667 pkt_dts:16 pkt_dts_time:0.666667 duration:0 duration_time:0 size:480
+demuxer -> ist_index:0:0 type:video pkt_pts:15872 pkt_pts_time:1.29167 pkt_dts:14848 pkt_dts_time:1.20833 duration:512 duration_time:0.0416667
+decoder -> ist_index:0 type:video frame_pts:8704 frame_pts_time:0.708333 best_effort_ts:8704 best_effort_ts_time:0.708333 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:8704 pts_time:0.708333 time_base:1/12288
+filter -> pts:17 pts_time:0.708333 exact:17.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:17 frame_pts_time:0.708333 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:17 pkt_pts_time:0.708333 pkt_dts:17 pkt_dts_time:0.708333 duration:0 duration_time:0
+    Last message repeated 1 times
+[h264 @ 0x14d748a20] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 0
+demuxer -> ist_index:0:0 type:video pkt_pts:15360 pkt_pts_time:1.25 pkt_dts:15360 pkt_dts_time:1.25 duration:512 duration_time:0.0416667
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:16896 pkt_pts_time:1.375 pkt_dts:14336 pkt_dts_time:1.16667 duration:512 duration_time:0.0416667 off:0 off_time:0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:17 pkt_pts_time:0.708333 pkt_dts:17 pkt_dts_time:0.708333 duration:0 duration_time:0 size:480
+decoder -> ist_index:0 type:video frame_pts:9216 frame_pts_time:0.75 best_effort_ts:9216 best_effort_ts_time:0.75 keyframe:0 frame_type:2 time_base:1/12288
+filter_raw -> pts:9216 pts_time:0.75 time_base:1/12288
+filter -> pts:18 pts_time:0.75 exact:18.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:18 frame_pts_time:0.75 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:18 pkt_pts_time:0.75 pkt_dts:18 pkt_dts_time:0.75 duration:0 duration_time:0
+    Last message repeated 1 times
+[h264 @ 0x14d751fd0] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:15872 pkt_pts_time:1.29167 pkt_dts:14848 pkt_dts_time:1.20833 duration:512 duration_time:0.0416667 off:0 off_time:0
+demuxer -> ist_index:0:0 type:video pkt_pts:16384 pkt_pts_time:1.33333 pkt_dts:15872 pkt_dts_time:1.29167 duration:512 duration_time:0.0416667
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:18 pkt_pts_time:0.75 pkt_dts:18 pkt_dts_time:0.75 duration:0 duration_time:0 size:480
+decoder -> ist_index:0 type:video frame_pts:9728 frame_pts_time:0.791667 best_effort_ts:9728 best_effort_ts_time:0.791667 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:9728 pts_time:0.791667 time_base:1/12288
+filter -> pts:19 pts_time:0.791667 exact:19.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:19 frame_pts_time:0.791667 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:19 pkt_pts_time:0.791667 pkt_dts:19 pkt_dts_time:0.791667 duration:0 duration_time:0
+    Last message repeated 1 times
+[h264 @ 0x14d75b580] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:15360 pkt_pts_time:1.25 pkt_dts:15360 pkt_dts_time:1.25 duration:512 duration_time:0.0416667 off:0 off_time:0
+demuxer -> ist_index:0:0 type:video pkt_pts:18432 pkt_pts_time:1.5 pkt_dts:16384 pkt_dts_time:1.33333 duration:512 duration_time:0.0416667
+decoder -> ist_index:0 type:video frame_pts:10240 frame_pts_time:0.833333 best_effort_ts:10240 best_effort_ts_time:0.833333 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:10240 pts_time:0.833333 time_base:1/12288
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:19 pkt_pts_time:0.791667 pkt_dts:19 pkt_dts_time:0.791667 duration:0 duration_time:0 size:480
+filter -> pts:20 pts_time:0.833333 exact:20.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:20 frame_pts_time:0.833333 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:20 pkt_pts_time:0.833333 pkt_dts:20 pkt_dts_time:0.833333 duration:0 duration_time:0
+[h264 @ 0x14d764b30] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:20 pkt_pts_time:0.833333 pkt_dts:20 pkt_dts_time:0.833333 duration:0 duration_time:0
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:16384 pkt_pts_time:1.33333 pkt_dts:15872 pkt_dts_time:1.29167 duration:512 duration_time:0.0416667 off:0 off_time:0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:20 pkt_pts_time:0.833333 pkt_dts:20 pkt_dts_time:0.833333 duration:0 duration_time:0 size:480
+demuxer -> ist_index:0:0 type:video pkt_pts:17408 pkt_pts_time:1.41667 pkt_dts:16896 pkt_dts_time:1.375 duration:512 duration_time:0.0416667
+decoder -> ist_index:0 type:video frame_pts:10752 frame_pts_time:0.875 best_effort_ts:10752 best_effort_ts_time:0.875 keyframe:0 frame_type:2 time_base:1/12288
+filter_raw -> pts:10752 pts_time:0.875 time_base:1/12288
+filter -> pts:21 pts_time:0.875 exact:21.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:21 frame_pts_time:0.875 time_base:1/24
+[h264 @ 0x14d7071a0] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:21 pkt_pts_time:0.875 pkt_dts:21 pkt_dts_time:0.875 duration:0 duration_time:0
+    Last message repeated 1 times
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:18432 pkt_pts_time:1.5 pkt_dts:16384 pkt_dts_time:1.33333 duration:512 duration_time:0.0416667 off:0 off_time:0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:21 pkt_pts_time:0.875 pkt_dts:21 pkt_dts_time:0.875 duration:0 duration_time:0 size:480
+decoder -> ist_index:0 type:video frame_pts:11264 frame_pts_time:0.916667 best_effort_ts:11264 best_effort_ts_time:0.916667 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:11264 pts_time:0.916667 time_base:1/12288
+filter -> pts:22 pts_time:0.916667 exact:22.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:22 frame_pts_time:0.916667 time_base:1/24
+demuxer -> ist_index:0:0 type:video pkt_pts:17920 pkt_pts_time:1.45833 pkt_dts:17408 pkt_dts_time:1.41667 duration:512 duration_time:0.0416667
+[h264 @ 0x14d710950] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:22 pkt_pts_time:0.916667 pkt_dts:22 pkt_dts_time:0.916667 duration:0 duration_time:0
+    Last message repeated 1 times
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:17408 pkt_pts_time:1.41667 pkt_dts:16896 pkt_dts_time:1.375 duration:512 duration_time:0.0416667 off:0 off_time:0
+demuxer -> ist_index:0:0 type:video pkt_pts:19456 pkt_pts_time:1.58333 pkt_dts:17920 pkt_dts_time:1.45833 duration:512 duration_time:0.0416667
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:22 pkt_pts_time:0.916667 pkt_dts:22 pkt_dts_time:0.916667 duration:0 duration_time:0 size:480
+decoder -> ist_index:0 type:video frame_pts:11776 frame_pts_time:0.958333 best_effort_ts:11776 best_effort_ts_time:0.958333 keyframe:0 frame_type:2 time_base:1/12288
+filter_raw -> pts:11776 pts_time:0.958333 time_base:1/12288
+filter -> pts:23 pts_time:0.958333 exact:23.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:23 frame_pts_time:0.958333 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:23 pkt_pts_time:0.958333 pkt_dts:23 pkt_dts_time:0.958333 duration:0 duration_time:0
+    Last message repeated 1 times
+[h264 @ 0x14d719e20] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+demuxer -> ist_index:0:0 type:video pkt_pts:18944 pkt_pts_time:1.54167 pkt_dts:18432 pkt_dts_time:1.5 duration:512 duration_time:0.0416667
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:17920 pkt_pts_time:1.45833 pkt_dts:17408 pkt_dts_time:1.41667 duration:512 duration_time:0.0416667 off:0 off_time:0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:23 pkt_pts_time:0.958333 pkt_dts:23 pkt_dts_time:0.958333 duration:0 duration_time:0 size:480
+decoder -> ist_index:0 type:video frame_pts:12288 frame_pts_time:1 best_effort_ts:12288 best_effort_ts_time:1 keyframe:0 frame_type:3 time_base:1/12288
+[h264 @ 0x14d723360] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 0
+filter_raw -> pts:12288 pts_time:1 time_base:1/12288
+filter -> pts:24 pts_time:1 exact:24.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:24 frame_pts_time:1 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:24 pkt_pts_time:1 pkt_dts:24 pkt_dts_time:1 duration:0 duration_time:0
+    Last message repeated 1 times
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:19456 pkt_pts_time:1.58333 pkt_dts:17920 pkt_dts_time:1.45833 duration:512 duration_time:0.0416667 off:0 off_time:0
+demuxer -> ist_index:0:0 type:video pkt_pts:21504 pkt_pts_time:1.75 pkt_dts:18944 pkt_dts_time:1.54167 duration:512 duration_time:0.0416667
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:24 pkt_pts_time:1 pkt_dts:24 pkt_dts_time:1 duration:0 duration_time:0 size:480
+decoder -> ist_index:0 type:video frame_pts:12800 frame_pts_time:1.04167 best_effort_ts:12800 best_effort_ts_time:1.04167 keyframe:0 frame_type:2 time_base:1/12288
+filter_raw -> pts:12800 pts_time:1.04167 time_base:1/12288
+filter -> pts:25 pts_time:1.04167 exact:25.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:25 frame_pts_time:1.04167 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:25 pkt_pts_time:1.04167 pkt_dts:25 pkt_dts_time:1.04167 duration:0 duration_time:0
+    Last message repeated 1 times
+[h264 @ 0x14d72c910] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+demuxer -> ist_index:0:0 type:video pkt_pts:20480 pkt_pts_time:1.66667 pkt_dts:19456 pkt_dts_time:1.58333 duration:512 duration_time:0.0416667
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:18944 pkt_pts_time:1.54167 pkt_dts:18432 pkt_dts_time:1.5 duration:512 duration_time:0.0416667 off:0 off_time:0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:25 pkt_pts_time:1.04167 pkt_dts:25 pkt_dts_time:1.04167 duration:0 duration_time:0 size:480
+decoder -> ist_index:0 type:video frame_pts:13312 frame_pts_time:1.08333 best_effort_ts:13312 best_effort_ts_time:1.08333 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:13312 pts_time:1.08333 time_base:1/12288
+[h264 @ 0x14d735ec0] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 0
+filter -> pts:26 pts_time:1.08333 exact:26.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:26 frame_pts_time:1.08333 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:26 pkt_pts_time:1.08333 pkt_dts:26 pkt_dts_time:1.08333 duration:0 duration_time:0
+    Last message repeated 1 times
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:21504 pkt_pts_time:1.75 pkt_dts:18944 pkt_dts_time:1.54167 duration:512 duration_time:0.0416667 off:0 off_time:0
+demuxer -> ist_index:0:0 type:video pkt_pts:19968 pkt_pts_time:1.625 pkt_dts:19968 pkt_dts_time:1.625 duration:512 duration_time:0.0416667
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:26 pkt_pts_time:1.08333 pkt_dts:26 pkt_dts_time:1.08333 duration:0 duration_time:0 size:480
+decoder -> ist_index:0 type:video frame_pts:13824 frame_pts_time:1.125 best_effort_ts:13824 best_effort_ts_time:1.125 keyframe:0 frame_type:2 time_base:1/12288
+filter_raw -> pts:13824 pts_time:1.125 time_base:1/12288
+filter -> pts:27 pts_time:1.125 exact:27.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:27 frame_pts_time:1.125 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:27 pkt_pts_time:1.125 pkt_dts:27 pkt_dts_time:1.125 duration:0 duration_time:0
+    Last message repeated 1 times
+[h264 @ 0x14d73f470] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:27 pkt_pts_time:1.125 pkt_dts:27 pkt_dts_time:1.125 duration:0 duration_time:0 size:480
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:20480 pkt_pts_time:1.66667 pkt_dts:19456 pkt_dts_time:1.58333 duration:512 duration_time:0.0416667 off:0 off_time:0
+demuxer -> ist_index:0:0 type:video pkt_pts:20992 pkt_pts_time:1.70833 pkt_dts:20480 pkt_dts_time:1.66667 duration:512 duration_time:0.0416667
+decoder -> ist_index:0 type:video frame_pts:14336 frame_pts_time:1.16667 best_effort_ts:14336 best_effort_ts_time:1.16667 keyframe:0 frame_type:3 time_base:1/12288
+[h264 @ 0x14d748a20] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+filter_raw -> pts:14336 pts_time:1.16667 time_base:1/12288
+filter -> pts:28 pts_time:1.16667 exact:28.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:28 frame_pts_time:1.16667 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:28 pkt_pts_time:1.16667 pkt_dts:28 pkt_dts_time:1.16667 duration:0 duration_time:0
+    Last message repeated 1 times
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:19968 pkt_pts_time:1.625 pkt_dts:19968 pkt_dts_time:1.625 duration:512 duration_time:0.0416667 off:0 off_time:0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:28 pkt_pts_time:1.16667 pkt_dts:28 pkt_dts_time:1.16667 duration:0 duration_time:0 size:480
+decoder -> ist_index:0 type:video frame_pts:14848 frame_pts_time:1.20833 best_effort_ts:14848 best_effort_ts_time:1.20833 keyframe:0 frame_type:2 time_base:1/12288
+filter_raw -> pts:14848 pts_time:1.20833 time_base:1/12288
+filter -> pts:29 pts_time:1.20833 exact:29.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:29 frame_pts_time:1.20833 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:29 pkt_pts_time:1.20833 pkt_dts:29 pkt_dts_time:1.20833 duration:0 duration_time:0
+demuxer -> ist_index:0:0 type:video pkt_pts:23552 pkt_pts_time:1.91667 pkt_dts:20992 pkt_dts_time:1.70833 duration:512 duration_time:0.0416667
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:29 pkt_pts_time:1.20833 pkt_dts:29 pkt_dts_time:1.20833 duration:0 duration_time:0
+[h264 @ 0x14d751fd0] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 0
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:20992 pkt_pts_time:1.70833 pkt_dts:20480 pkt_dts_time:1.66667 duration:512 duration_time:0.0416667 off:0 off_time:0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:29 pkt_pts_time:1.20833 pkt_dts:29 pkt_dts_time:1.20833 duration:0 duration_time:0 size:480
+demuxer -> ist_index:0:0 type:video pkt_pts:22528 pkt_pts_time:1.83333 pkt_dts:21504 pkt_dts_time:1.75 duration:512 duration_time:0.0416667
+decoder -> ist_index:0 type:video frame_pts:15360 frame_pts_time:1.25 best_effort_ts:15360 best_effort_ts_time:1.25 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:15360 pts_time:1.25 time_base:1/12288
+filter -> pts:30 pts_time:1.25 exact:30.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:30 frame_pts_time:1.25 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:30 pkt_pts_time:1.25 pkt_dts:30 pkt_dts_time:1.25 duration:0 duration_time:0
+    Last message repeated 1 times
+[h264 @ 0x14d75b580] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 0
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:23552 pkt_pts_time:1.91667 pkt_dts:20992 pkt_dts_time:1.70833 duration:512 duration_time:0.0416667 off:0 off_time:0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:30 pkt_pts_time:1.25 pkt_dts:30 pkt_dts_time:1.25 duration:0 duration_time:0 size:480
+decoder -> ist_index:0 type:video frame_pts:15872 frame_pts_time:1.29167 best_effort_ts:15872 best_effort_ts_time:1.29167 keyframe:0 frame_type:3 time_base:1/12288
+[h264 @ 0x14d764b30] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+filter_raw -> pts:15872 pts_time:1.29167 time_base:1/12288
+filter -> pts:31 pts_time:1.29167 exact:31.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:31 frame_pts_time:1.29167 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:31 pkt_pts_time:1.29167 pkt_dts:31 pkt_dts_time:1.29167 duration:0 duration_time:0
+    Last message repeated 1 times
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:22528 pkt_pts_time:1.83333 pkt_dts:21504 pkt_dts_time:1.75 duration:512 duration_time:0.0416667 off:0 off_time:0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:31 pkt_pts_time:1.29167 pkt_dts:31 pkt_dts_time:1.29167 duration:0 duration_time:0 size:480
+demuxer -> ist_index:0:0 type:video pkt_pts:22016 pkt_pts_time:1.79167 pkt_dts:22016 pkt_dts_time:1.79167 duration:512 duration_time:0.0416667
+decoder -> ist_index:0 type:video frame_pts:16384 frame_pts_time:1.33333 best_effort_ts:16384 best_effort_ts_time:1.33333 keyframe:0 frame_type:3 time_base:1/12288
+[h264 @ 0x14d7071a0] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+filter_raw -> pts:16384 pts_time:1.33333 time_base:1/12288
+filter -> pts:32 pts_time:1.33333 exact:32.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:32 frame_pts_time:1.33333 time_base:1/24
+demuxer -> ist_index:0:0 type:video pkt_pts:23040 pkt_pts_time:1.875 pkt_dts:22528 pkt_dts_time:1.83333 duration:512 duration_time:0.0416667
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:32 pkt_pts_time:1.33333 pkt_dts:32 pkt_dts_time:1.33333 duration:0 duration_time:0
+    Last message repeated 1 times
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:22016 pkt_pts_time:1.79167 pkt_dts:22016 pkt_dts_time:1.79167 duration:512 duration_time:0.0416667 off:0 off_time:0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:32 pkt_pts_time:1.33333 pkt_dts:32 pkt_dts_time:1.33333 duration:0 duration_time:0 size:480
+demuxer -> ist_index:0:0 type:video pkt_pts:24576 pkt_pts_time:2 pkt_dts:23040 pkt_dts_time:1.875 duration:512 duration_time:0.0416667
+decoder -> ist_index:0 type:video frame_pts:16896 frame_pts_time:1.375 best_effort_ts:16896 best_effort_ts_time:1.375 keyframe:0 frame_type:2 time_base:1/12288
+[h264 @ 0x14d710950] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 0
+filter_raw -> pts:16896 pts_time:1.375 time_base:1/12288
+filter -> pts:33 pts_time:1.375 exact:33.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:33 frame_pts_time:1.375 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:33 pkt_pts_time:1.375 pkt_dts:33 pkt_dts_time:1.375 duration:0 duration_time:0
+    Last message repeated 1 times
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:33 pkt_pts_time:1.375 pkt_dts:33 pkt_dts_time:1.375 duration:0 duration_time:0 size:480
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:23040 pkt_pts_time:1.875 pkt_dts:22528 pkt_dts_time:1.83333 duration:512 duration_time:0.0416667 off:0 off_time:0
+demuxer -> ist_index:0:0 type:video pkt_pts:24064 pkt_pts_time:1.95833 pkt_dts:23552 pkt_dts_time:1.91667 duration:512 duration_time:0.0416667
+decoder -> ist_index:0 type:video frame_pts:17408 frame_pts_time:1.41667 best_effort_ts:17408 best_effort_ts_time:1.41667 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:17408 pts_time:1.41667 time_base:1/12288
+filter -> pts:34 pts_time:1.41667 exact:34.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:34 frame_pts_time:1.41667 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:34 pkt_pts_time:1.41667 pkt_dts:34 pkt_dts_time:1.41667 duration:0 duration_time:0
+    Last message repeated 1 times
+[h264 @ 0x14d719e20] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 0
+demuxer -> ist_index:0:0 type:video pkt_pts:26624 pkt_pts_time:2.16667 pkt_dts:24064 pkt_dts_time:1.95833 duration:512 duration_time:0.0416667
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:24576 pkt_pts_time:2 pkt_dts:23040 pkt_dts_time:1.875 duration:512 duration_time:0.0416667 off:0 off_time:0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:34 pkt_pts_time:1.41667 pkt_dts:34 pkt_dts_time:1.41667 duration:0 duration_time:0 size:480
+decoder -> ist_index:0 type:video frame_pts:17920 frame_pts_time:1.45833 best_effort_ts:17920 best_effort_ts_time:1.45833 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:17920 pts_time:1.45833 time_base:1/12288
+[h264 @ 0x14d723360] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+filter -> pts:35 pts_time:1.45833 exact:35.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:35 frame_pts_time:1.45833 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:35 pkt_pts_time:1.45833 pkt_dts:35 pkt_dts_time:1.45833 duration:0 duration_time:0
+    Last message repeated 1 times
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:35 pkt_pts_time:1.45833 pkt_dts:35 pkt_dts_time:1.45833 duration:0 duration_time:0 size:480
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:24064 pkt_pts_time:1.95833 pkt_dts:23552 pkt_dts_time:1.91667 duration:512 duration_time:0.0416667 off:0 off_time:0
+demuxer -> ist_index:0:0 type:video pkt_pts:25600 pkt_pts_time:2.08333 pkt_dts:24576 pkt_dts_time:2 duration:512 duration_time:0.0416667
+decoder -> ist_index:0 type:video frame_pts:18432 frame_pts_time:1.5 best_effort_ts:18432 best_effort_ts_time:1.5 keyframe:0 frame_type:2 time_base:1/12288
+filter_raw -> pts:18432 pts_time:1.5 time_base:1/12288
+filter -> pts:36 pts_time:1.5 exact:36.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:36 frame_pts_time:1.5 time_base:1/24
+[h264 @ 0x14d72c910] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:36 pkt_pts_time:1.5 pkt_dts:36 pkt_dts_time:1.5 duration:0 duration_time:0
+    Last message repeated 1 times
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:26624 pkt_pts_time:2.16667 pkt_dts:24064 pkt_dts_time:1.95833 duration:512 duration_time:0.0416667 off:0 off_time:0
+demuxer -> ist_index:0:0 type:video pkt_pts:25088 pkt_pts_time:2.04167 pkt_dts:25088 pkt_dts_time:2.04167 duration:512 duration_time:0.0416667
+decoder -> ist_index:0 type:video frame_pts:18944 frame_pts_time:1.54167 best_effort_ts:18944 best_effort_ts_time:1.54167 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:18944 pts_time:1.54167 time_base:1/12288
+filter -> pts:37 pts_time:1.54167 exact:37.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:37 frame_pts_time:1.54167 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:37 pkt_pts_time:1.54167 pkt_dts:37 pkt_dts_time:1.54167 duration:0 duration_time:0
+    Last message repeated 1 times
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:25600 pkt_pts_time:2.08333 pkt_dts:24576 pkt_dts_time:2 duration:512 duration_time:0.0416667 off:0 off_time:0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:36 pkt_pts_time:1.5 pkt_dts:36 pkt_dts_time:1.5 duration:0 duration_time:0 size:480
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:37 pkt_pts_time:1.54167 pkt_dts:37 pkt_dts_time:1.54167 duration:0 duration_time:0 size:480
+[h264 @ 0x14d735ec0] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+demuxer -> ist_index:0:0 type:video pkt_pts:26112 pkt_pts_time:2.125 pkt_dts:25600 pkt_dts_time:2.08333 duration:512 duration_time:0.0416667
+decoder -> ist_index:0 type:video frame_pts:19456 frame_pts_time:1.58333 best_effort_ts:19456 best_effort_ts_time:1.58333 keyframe:0 frame_type:2 time_base:1/12288
+filter_raw -> pts:19456 pts_time:1.58333 time_base:1/12288
+filter -> pts:38 pts_time:1.58333 exact:38.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:38 frame_pts_time:1.58333 time_base:1/24
+[h264 @ 0x14d73f470] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:38 pkt_pts_time:1.58333 pkt_dts:38 pkt_dts_time:1.58333 duration:0 duration_time:0
+    Last message repeated 1 times
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:38 pkt_pts_time:1.58333 pkt_dts:38 pkt_dts_time:1.58333 duration:0 duration_time:0 size:480
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:25088 pkt_pts_time:2.04167 pkt_dts:25088 pkt_dts_time:2.04167 duration:512 duration_time:0.0416667 off:0 off_time:0
+demuxer -> ist_index:0:0 type:video pkt_pts:27136 pkt_pts_time:2.20833 pkt_dts:26112 pkt_dts_time:2.125 duration:512 duration_time:0.0416667
+[h264 @ 0x14d748a20] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 0
+decoder -> ist_index:0 type:video frame_pts:19968 frame_pts_time:1.625 best_effort_ts:19968 best_effort_ts_time:1.625 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:19968 pts_time:1.625 time_base:1/12288
+filter -> pts:39 pts_time:1.625 exact:39.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:39 frame_pts_time:1.625 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:39 pkt_pts_time:1.625 pkt_dts:39 pkt_dts_time:1.625 duration:0 duration_time:0
+    Last message repeated 1 times
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:26112 pkt_pts_time:2.125 pkt_dts:25600 pkt_dts_time:2.08333 duration:512 duration_time:0.0416667 off:0 off_time:0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:39 pkt_pts_time:1.625 pkt_dts:39 pkt_dts_time:1.625 duration:0 duration_time:0 size:480
+decoder -> ist_index:0 type:video frame_pts:20480 frame_pts_time:1.66667 best_effort_ts:20480 best_effort_ts_time:1.66667 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:20480 pts_time:1.66667 time_base:1/12288
+filter -> pts:40 pts_time:1.66667 exact:40.000008 time_base:1/24
+[h264 @ 0x14d751fd0] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:40 frame_pts_time:1.66667 time_base:1/24
+demuxer -> ist_index:0:0 type:video pkt_pts:29184 pkt_pts_time:2.375 pkt_dts:26624 pkt_dts_time:2.16667 duration:512 duration_time:0.0416667
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:40 pkt_pts_time:1.66667 pkt_dts:40 pkt_dts_time:1.66667 duration:0 duration_time:0
+    Last message repeated 1 times
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:27136 pkt_pts_time:2.20833 pkt_dts:26112 pkt_dts_time:2.125 duration:512 duration_time:0.0416667 off:0 off_time:0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:40 pkt_pts_time:1.66667 pkt_dts:40 pkt_dts_time:1.66667 duration:0 duration_time:0 size:480
+decoder -> ist_index:0 type:video frame_pts:20992 frame_pts_time:1.70833 best_effort_ts:20992 best_effort_ts_time:1.70833 keyframe:0 frame_type:3 time_base:1/12288
+[h264 @ 0x14d75b580] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+filter_raw -> pts:20992 pts_time:1.70833 time_base:1/12288
+filter -> pts:41 pts_time:1.70833 exact:41.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:41 frame_pts_time:1.70833 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:41 pkt_pts_time:1.70833 pkt_dts:41 pkt_dts_time:1.70833 duration:0 duration_time:0
+    Last message repeated 1 times
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:29184 pkt_pts_time:2.375 pkt_dts:26624 pkt_dts_time:2.16667 duration:512 duration_time:0.0416667 off:0 off_time:0
+demuxer -> ist_index:0:0 type:video pkt_pts:28160 pkt_pts_time:2.29167 pkt_dts:27136 pkt_dts_time:2.20833 duration:512 duration_time:0.0416667
+demuxer -> ist_index:0:0 type:video pkt_pts:27648 pkt_pts_time:2.25 pkt_dts:27648 pkt_dts_time:2.25 duration:512 duration_time:0.0416667
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:41 pkt_pts_time:1.70833 pkt_dts:41 pkt_dts_time:1.70833 duration:0 duration_time:0 size:480
+[h264 @ 0x14d764b30] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+decoder -> ist_index:0 type:video frame_pts:21504 frame_pts_time:1.75 best_effort_ts:21504 best_effort_ts_time:1.75 keyframe:0 frame_type:2 time_base:1/12288
+filter_raw -> pts:21504 pts_time:1.75 time_base:1/12288
+filter -> pts:42 pts_time:1.75 exact:42.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:42 frame_pts_time:1.75 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:42 pkt_pts_time:1.75 pkt_dts:42 pkt_dts_time:1.75 duration:0 duration_time:0
+    Last message repeated 1 times
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:28160 pkt_pts_time:2.29167 pkt_dts:27136 pkt_dts_time:2.20833 duration:512 duration_time:0.0416667 off:0 off_time:0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:42 pkt_pts_time:1.75 pkt_dts:42 pkt_dts_time:1.75 duration:0 duration_time:0 size:480
+decoder -> ist_index:0 type:video frame_pts:22016 frame_pts_time:1.79167 best_effort_ts:22016 best_effort_ts_time:1.79167 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:22016 pts_time:1.79167 time_base:1/12288
+filter -> pts:43 pts_time:1.79167 exact:43.000008 time_base:1/24
+[h264 @ 0x14d7071a0] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+demuxer -> ist_index:0:0 type:video pkt_pts:28672 pkt_pts_time:2.33333 pkt_dts:28160 pkt_dts_time:2.29167 duration:512 duration_time:0.0416667
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:43 frame_pts_time:1.79167 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:43 pkt_pts_time:1.79167 pkt_dts:43 pkt_dts_time:1.79167 duration:0 duration_time:0
+    Last message repeated 1 times
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:27648 pkt_pts_time:2.25 pkt_dts:27648 pkt_dts_time:2.25 duration:512 duration_time:0.0416667 off:0 off_time:0
+demuxer -> ist_index:0:0 type:video pkt_pts:31232 pkt_pts_time:2.54167 pkt_dts:28672 pkt_dts_time:2.33333 duration:512 duration_time:0.0416667
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:43 pkt_pts_time:1.79167 pkt_dts:43 pkt_dts_time:1.79167 duration:0 duration_time:0 size:480
+decoder -> ist_index:0 type:video frame_pts:22528 frame_pts_time:1.83333 best_effort_ts:22528 best_effort_ts_time:1.83333 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:22528 pts_time:1.83333 time_base:1/12288
+filter -> pts:44 pts_time:1.83333 exact:44.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:44 frame_pts_time:1.83333 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:44 pkt_pts_time:1.83333 pkt_dts:44 pkt_dts_time:1.83333 duration:0 duration_time:0
+    Last message repeated 1 times
+[h264 @ 0x14d710950] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 0
+demuxer -> ist_index:0:0 type:video pkt_pts:30208 pkt_pts_time:2.45833 pkt_dts:29184 pkt_dts_time:2.375 duration:512 duration_time:0.0416667
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:44 pkt_pts_time:1.83333 pkt_dts:44 pkt_dts_time:1.83333 duration:0 duration_time:0 size:480
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:28672 pkt_pts_time:2.33333 pkt_dts:28160 pkt_dts_time:2.29167 duration:512 duration_time:0.0416667 off:0 off_time:0
+decoder -> ist_index:0 type:video frame_pts:23040 frame_pts_time:1.875 best_effort_ts:23040 best_effort_ts_time:1.875 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:23040 pts_time:1.875 time_base:1/12288
+filter -> pts:45 pts_time:1.875 exact:45.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:45 frame_pts_time:1.875 time_base:1/24
+[h264 @ 0x14d719e20] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:45 pkt_pts_time:1.875 pkt_dts:45 pkt_dts_time:1.875 duration:0 duration_time:0
+    Last message repeated 1 times
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:31232 pkt_pts_time:2.54167 pkt_dts:28672 pkt_dts_time:2.33333 duration:512 duration_time:0.0416667 off:0 off_time:0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:45 pkt_pts_time:1.875 pkt_dts:45 pkt_dts_time:1.875 duration:0 duration_time:0 size:480
+demuxer -> ist_index:0:0 type:video pkt_pts:29696 pkt_pts_time:2.41667 pkt_dts:29696 pkt_dts_time:2.41667 duration:512 duration_time:0.0416667
+[h264 @ 0x14d723360] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+decoder -> ist_index:0 type:video frame_pts:23552 frame_pts_time:1.91667 best_effort_ts:23552 best_effort_ts_time:1.91667 keyframe:0 frame_type:2 time_base:1/12288
+filter_raw -> pts:23552 pts_time:1.91667 time_base:1/12288
+filter -> pts:46 pts_time:1.91667 exact:46.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:46 frame_pts_time:1.91667 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:46 pkt_pts_time:1.91667 pkt_dts:46 pkt_dts_time:1.91667 duration:0 duration_time:0
+    Last message repeated 1 times
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:46 pkt_pts_time:1.91667 pkt_dts:46 pkt_dts_time:1.91667 duration:0 duration_time:0 size:480
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:30208 pkt_pts_time:2.45833 pkt_dts:29184 pkt_dts_time:2.375 duration:512 duration_time:0.0416667 off:0 off_time:0
+demuxer -> ist_index:0:0 type:video pkt_pts:30720 pkt_pts_time:2.5 pkt_dts:30208 pkt_dts_time:2.45833 duration:512 duration_time:0.0416667
+decoder -> ist_index:0 type:video frame_pts:24064 frame_pts_time:1.95833 best_effort_ts:24064 best_effort_ts_time:1.95833 keyframe:0 frame_type:3 time_base:1/12288
+[h264 @ 0x14d72c910] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+filter_raw -> pts:24064 pts_time:1.95833 time_base:1/12288
+filter -> pts:47 pts_time:1.95833 exact:47.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:47 frame_pts_time:1.95833 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:47 pkt_pts_time:1.95833 pkt_dts:47 pkt_dts_time:1.95833 duration:0 duration_time:0
+    Last message repeated 1 times
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:29696 pkt_pts_time:2.41667 pkt_dts:29696 pkt_dts_time:2.41667 duration:512 duration_time:0.0416667 off:0 off_time:0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:47 pkt_pts_time:1.95833 pkt_dts:47 pkt_dts_time:1.95833 duration:0 duration_time:0 size:480
+demuxer -> ist_index:0:0 type:video pkt_pts:33280 pkt_pts_time:2.70833 pkt_dts:30720 pkt_dts_time:2.5 duration:512 duration_time:0.0416667
+decoder -> ist_index:0 type:video frame_pts:24576 frame_pts_time:2 best_effort_ts:24576 best_effort_ts_time:2 keyframe:0 frame_type:2 time_base:1/12288
+filter_raw -> pts:24576 pts_time:2 time_base:1/12288
+filter -> pts:48 pts_time:2 exact:48.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:48 frame_pts_time:2 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:48 pkt_pts_time:2 pkt_dts:48 pkt_dts_time:2 duration:0 duration_time:0
+    Last message repeated 1 times
+[h264 @ 0x14d735ec0] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 0
+demuxer -> ist_index:0:0 type:video pkt_pts:32256 pkt_pts_time:2.625 pkt_dts:31232 pkt_dts_time:2.54167 duration:512 duration_time:0.0416667
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:48 pkt_pts_time:2 pkt_dts:48 pkt_dts_time:2 duration:0 duration_time:0 size:480
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:30720 pkt_pts_time:2.5 pkt_dts:30208 pkt_dts_time:2.45833 duration:512 duration_time:0.0416667 off:0 off_time:0
+decoder -> ist_index:0 type:video frame_pts:25088 frame_pts_time:2.04167 best_effort_ts:25088 best_effort_ts_time:2.04167 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:25088 pts_time:2.04167 time_base:1/12288
+filter -> pts:49 pts_time:2.04167 exact:49.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:49 frame_pts_time:2.04167 time_base:1/24
+[h264 @ 0x14d73f470] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:49 pkt_pts_time:2.04167 pkt_dts:49 pkt_dts_time:2.04167 duration:0 duration_time:0
+    Last message repeated 1 times
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:33280 pkt_pts_time:2.70833 pkt_dts:30720 pkt_dts_time:2.5 duration:512 duration_time:0.0416667 off:0 off_time:0
+demuxer -> ist_index:0:0 type:video pkt_pts:31744 pkt_pts_time:2.58333 pkt_dts:31744 pkt_dts_time:2.58333 duration:512 duration_time:0.0416667
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:49 pkt_pts_time:2.04167 pkt_dts:49 pkt_dts_time:2.04167 duration:0 duration_time:0 size:480
+decoder -> ist_index:0 type:video frame_pts:25600 frame_pts_time:2.08333 best_effort_ts:25600 best_effort_ts_time:2.08333 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:25600 pts_time:2.08333 time_base:1/12288
+filter -> pts:50 pts_time:2.08333 exact:50.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:50 frame_pts_time:2.08333 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:50 pkt_pts_time:2.08333 pkt_dts:50 pkt_dts_time:2.08333 duration:0 duration_time:0
+    Last message repeated 1 times
+[h264 @ 0x14d748a20] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:50 pkt_pts_time:2.08333 pkt_dts:50 pkt_dts_time:2.08333 duration:0 duration_time:0 size:480
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:32256 pkt_pts_time:2.625 pkt_dts:31232 pkt_dts_time:2.54167 duration:512 duration_time:0.0416667 off:0 off_time:0
+demuxer -> ist_index:0:0 type:video pkt_pts:32768 pkt_pts_time:2.66667 pkt_dts:32256 pkt_dts_time:2.625 duration:512 duration_time:0.0416667
+decoder -> ist_index:0 type:video frame_pts:26112 frame_pts_time:2.125 best_effort_ts:26112 best_effort_ts_time:2.125 keyframe:0 frame_type:3 time_base:1/12288
+[h264 @ 0x14d751fd0] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+filter_raw -> pts:26112 pts_time:2.125 time_base:1/12288
+filter -> pts:51 pts_time:2.125 exact:51.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:51 frame_pts_time:2.125 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:51 pkt_pts_time:2.125 pkt_dts:51 pkt_dts_time:2.125 duration:0 duration_time:0
+    Last message repeated 1 times
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:51 pkt_pts_time:2.125 pkt_dts:51 pkt_dts_time:2.125 duration:0 duration_time:0 size:480
+demuxer -> ist_index:0:0 type:video pkt_pts:34304 pkt_pts_time:2.79167 pkt_dts:32768 pkt_dts_time:2.66667 duration:512 duration_time:0.0416667
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:31744 pkt_pts_time:2.58333 pkt_dts:31744 pkt_dts_time:2.58333 duration:512 duration_time:0.0416667 off:0 off_time:0
+decoder -> ist_index:0 type:video frame_pts:26624 frame_pts_time:2.16667 best_effort_ts:26624 best_effort_ts_time:2.16667 keyframe:0 frame_type:2 time_base:1/12288
+filter_raw -> pts:26624 pts_time:2.16667 time_base:1/12288
+filter -> pts:52 pts_time:2.16667 exact:52.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:52 frame_pts_time:2.16667 time_base:1/24
+[h264 @ 0x14d75b580] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:52 pkt_pts_time:2.16667 pkt_dts:52 pkt_dts_time:2.16667 duration:0 duration_time:0
+    Last message repeated 1 times
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:32768 pkt_pts_time:2.66667 pkt_dts:32256 pkt_dts_time:2.625 duration:512 duration_time:0.0416667 off:0 off_time:0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:52 pkt_pts_time:2.16667 pkt_dts:52 pkt_dts_time:2.16667 duration:0 duration_time:0 size:480
+demuxer -> ist_index:0:0 type:video pkt_pts:33792 pkt_pts_time:2.75 pkt_dts:33280 pkt_dts_time:2.70833 duration:512 duration_time:0.0416667
+decoder -> ist_index:0 type:video frame_pts:27136 frame_pts_time:2.20833 best_effort_ts:27136 best_effort_ts_time:2.20833 keyframe:0 frame_type:2 time_base:1/12288
+filter_raw -> pts:27136 pts_time:2.20833 time_base:1/12288
+filter -> pts:53 pts_time:2.20833 exact:53.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:53 frame_pts_time:2.20833 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:53 pkt_pts_time:2.20833 pkt_dts:53 pkt_dts_time:2.20833 duration:0 duration_time:0
+    Last message repeated 1 times
+[h264 @ 0x14d764b30] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 0
+demuxer -> ist_index:0:0 type:video pkt_pts:35328 pkt_pts_time:2.875 pkt_dts:33792 pkt_dts_time:2.75 duration:512 duration_time:0.0416667
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:53 pkt_pts_time:2.20833 pkt_dts:53 pkt_dts_time:2.20833 duration:0 duration_time:0 size:480
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:34304 pkt_pts_time:2.79167 pkt_dts:32768 pkt_dts_time:2.66667 duration:512 duration_time:0.0416667 off:0 off_time:0
+decoder -> ist_index:0 type:video frame_pts:27648 frame_pts_time:2.25 best_effort_ts:27648 best_effort_ts_time:2.25 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:27648 pts_time:2.25 time_base:1/12288
+filter -> pts:54 pts_time:2.25 exact:54.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:54 frame_pts_time:2.25 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:54 pkt_pts_time:2.25 pkt_dts:54 pkt_dts_time:2.25 duration:0 duration_time:0
+    Last message repeated 1 times
+[h264 @ 0x14d7071a0] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+demuxer -> ist_index:0:0 type:video pkt_pts:34816 pkt_pts_time:2.83333 pkt_dts:34304 pkt_dts_time:2.79167 duration:512 duration_time:0.0416667
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:33792 pkt_pts_time:2.75 pkt_dts:33280 pkt_dts_time:2.70833 duration:512 duration_time:0.0416667 off:0 off_time:0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:54 pkt_pts_time:2.25 pkt_dts:54 pkt_dts_time:2.25 duration:0 duration_time:0 size:480
+decoder -> ist_index:0 type:video frame_pts:28160 frame_pts_time:2.29167 best_effort_ts:28160 best_effort_ts_time:2.29167 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:28160 pts_time:2.29167 time_base:1/12288
+[h264 @ 0x14d710950] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 0
+filter -> pts:55 pts_time:2.29167 exact:55.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:55 frame_pts_time:2.29167 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:55 pkt_pts_time:2.29167 pkt_dts:55 pkt_dts_time:2.29167 duration:0 duration_time:0
+    Last message repeated 1 times
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:35328 pkt_pts_time:2.875 pkt_dts:33792 pkt_dts_time:2.75 duration:512 duration_time:0.0416667 off:0 off_time:0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:55 pkt_pts_time:2.29167 pkt_dts:55 pkt_dts_time:2.29167 duration:0 duration_time:0 size:480
+demuxer -> ist_index:0:0 type:video pkt_pts:36352 pkt_pts_time:2.95833 pkt_dts:34816 pkt_dts_time:2.83333 duration:512 duration_time:0.0416667
+decoder -> ist_index:0 type:video frame_pts:28672 frame_pts_time:2.33333 best_effort_ts:28672 best_effort_ts_time:2.33333 keyframe:0 frame_type:3 time_base:1/12288
+[h264 @ 0x14d719e20] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+filter_raw -> pts:28672 pts_time:2.33333 time_base:1/12288
+filter -> pts:56 pts_time:2.33333 exact:56.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:56 frame_pts_time:2.33333 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:56 pkt_pts_time:2.33333 pkt_dts:56 pkt_dts_time:2.33333 duration:0 duration_time:0
+    Last message repeated 1 times
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:34816 pkt_pts_time:2.83333 pkt_dts:34304 pkt_dts_time:2.79167 duration:512 duration_time:0.0416667 off:0 off_time:0
+demuxer -> ist_index:0:0 type:video pkt_pts:35840 pkt_pts_time:2.91667 pkt_dts:35328 pkt_dts_time:2.875 duration:512 duration_time:0.0416667
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:56 pkt_pts_time:2.33333 pkt_dts:56 pkt_dts_time:2.33333 duration:0 duration_time:0 size:480
+decoder -> ist_index:0 type:video frame_pts:29184 frame_pts_time:2.375 best_effort_ts:29184 best_effort_ts_time:2.375 keyframe:0 frame_type:2 time_base:1/12288
+filter_raw -> pts:29184 pts_time:2.375 time_base:1/12288
+filter -> pts:57 pts_time:2.375 exact:57.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:57 frame_pts_time:2.375 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:57 pkt_pts_time:2.375 pkt_dts:57 pkt_dts_time:2.375 duration:0 duration_time:0
+    Last message repeated 1 times
+[h264 @ 0x14d723360] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 0
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:36352 pkt_pts_time:2.95833 pkt_dts:34816 pkt_dts_time:2.83333 duration:512 duration_time:0.0416667 off:0 off_time:0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:57 pkt_pts_time:2.375 pkt_dts:57 pkt_dts_time:2.375 duration:0 duration_time:0 size:480
+EOF in input file 0
+Terminating demuxer thread 0
+decoder -> ist_index:0 type:video frame_pts:29696 frame_pts_time:2.41667 best_effort_ts:29696 best_effort_ts_time:2.41667 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:29696 pts_time:2.41667 time_base:1/12288
+filter -> pts:58 pts_time:2.41667 exact:58.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:58 frame_pts_time:2.41667 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:58 pkt_pts_time:2.41667 pkt_dts:58 pkt_dts_time:2.41667 duration:0 duration_time:0
+    Last message repeated 1 times
+[h264 @ 0x14d72c910] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 2
+demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:35840 pkt_pts_time:2.91667 pkt_dts:35328 pkt_dts_time:2.875 duration:512 duration_time:0.0416667 off:0 off_time:0
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:58 pkt_pts_time:2.41667 pkt_dts:58 pkt_dts_time:2.41667 duration:0 duration_time:0 size:480
+decoder -> ist_index:0 type:video frame_pts:30208 frame_pts_time:2.45833 best_effort_ts:30208 best_effort_ts_time:2.45833 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:30208 pts_time:2.45833 time_base:1/12288
+[h264 @ 0x14d735ec0] nal_unit_type: 1(Coded slice of a non-IDR picture), nal_ref_idc: 0
+filter -> pts:59 pts_time:2.45833 exact:59.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:59 frame_pts_time:2.45833 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:59 pkt_pts_time:2.45833 pkt_dts:59 pkt_dts_time:2.45833 duration:0 duration_time:0
+    Last message repeated 1 times
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:59 pkt_pts_time:2.45833 pkt_dts:59 pkt_dts_time:2.45833 duration:0 duration_time:0 size:480
+decoder -> ist_index:0 type:video frame_pts:30720 frame_pts_time:2.5 best_effort_ts:30720 best_effort_ts_time:2.5 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:30720 pts_time:2.5 time_base:1/12288
+filter -> pts:60 pts_time:2.5 exact:60.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:60 frame_pts_time:2.5 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:60 pkt_pts_time:2.5 pkt_dts:60 pkt_dts_time:2.5 duration:0 duration_time:0
+    Last message repeated 1 times
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:60 pkt_pts_time:2.5 pkt_dts:60 pkt_dts_time:2.5 duration:0 duration_time:0 size:480
+decoder -> ist_index:0 type:video frame_pts:31232 frame_pts_time:2.54167 best_effort_ts:31232 best_effort_ts_time:2.54167 keyframe:0 frame_type:2 time_base:1/12288
+filter_raw -> pts:31232 pts_time:2.54167 time_base:1/12288
+filter -> pts:61 pts_time:2.54167 exact:61.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:61 frame_pts_time:2.54167 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:61 pkt_pts_time:2.54167 pkt_dts:61 pkt_dts_time:2.54167 duration:0 duration_time:0
+    Last message repeated 1 times
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:61 pkt_pts_time:2.54167 pkt_dts:61 pkt_dts_time:2.54167 duration:0 duration_time:0 size:480
+decoder -> ist_index:0 type:video frame_pts:31744 frame_pts_time:2.58333 best_effort_ts:31744 best_effort_ts_time:2.58333 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:31744 pts_time:2.58333 time_base:1/12288
+filter -> pts:62 pts_time:2.58333 exact:62.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:62 frame_pts_time:2.58333 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:62 pkt_pts_time:2.58333 pkt_dts:62 pkt_dts_time:2.58333 duration:0 duration_time:0
+    Last message repeated 1 times
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:62 pkt_pts_time:2.58333 pkt_dts:62 pkt_dts_time:2.58333 duration:0 duration_time:0 size:480
+decoder -> ist_index:0 type:video frame_pts:32256 frame_pts_time:2.625 best_effort_ts:32256 best_effort_ts_time:2.625 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:32256 pts_time:2.625 time_base:1/12288
+filter -> pts:63 pts_time:2.625 exact:63.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:63 frame_pts_time:2.625 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:63 pkt_pts_time:2.625 pkt_dts:63 pkt_dts_time:2.625 duration:0 duration_time:0
+    Last message repeated 1 times
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:63 pkt_pts_time:2.625 pkt_dts:63 pkt_dts_time:2.625 duration:0 duration_time:0 size:480
+decoder -> ist_index:0 type:video frame_pts:32768 frame_pts_time:2.66667 best_effort_ts:32768 best_effort_ts_time:2.66667 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:32768 pts_time:2.66667 time_base:1/12288
+filter -> pts:64 pts_time:2.66667 exact:64.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:64 frame_pts_time:2.66667 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:64 pkt_pts_time:2.66667 pkt_dts:64 pkt_dts_time:2.66667 duration:0 duration_time:0
+    Last message repeated 1 times
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:64 pkt_pts_time:2.66667 pkt_dts:64 pkt_dts_time:2.66667 duration:0 duration_time:0 size:480
+decoder -> ist_index:0 type:video frame_pts:33280 frame_pts_time:2.70833 best_effort_ts:33280 best_effort_ts_time:2.70833 keyframe:0 frame_type:2 time_base:1/12288
+filter_raw -> pts:33280 pts_time:2.70833 time_base:1/12288
+filter -> pts:65 pts_time:2.70833 exact:65.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:65 frame_pts_time:2.70833 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:65 pkt_pts_time:2.70833 pkt_dts:65 pkt_dts_time:2.70833 duration:0 duration_time:0
+    Last message repeated 1 times
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:65 pkt_pts_time:2.70833 pkt_dts:65 pkt_dts_time:2.70833 duration:0 duration_time:0 size:480
+decoder -> ist_index:0 type:video frame_pts:33792 frame_pts_time:2.75 best_effort_ts:33792 best_effort_ts_time:2.75 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:33792 pts_time:2.75 time_base:1/12288
+filter -> pts:66 pts_time:2.75 exact:66.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:66 frame_pts_time:2.75 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:66 pkt_pts_time:2.75 pkt_dts:66 pkt_dts_time:2.75 duration:0 duration_time:0
+    Last message repeated 1 times
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:66 pkt_pts_time:2.75 pkt_dts:66 pkt_dts_time:2.75 duration:0 duration_time:0 size:480
+decoder -> ist_index:0 type:video frame_pts:34304 frame_pts_time:2.79167 best_effort_ts:34304 best_effort_ts_time:2.79167 keyframe:0 frame_type:2 time_base:1/12288
+filter_raw -> pts:34304 pts_time:2.79167 time_base:1/12288
+filter -> pts:67 pts_time:2.79167 exact:67.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:67 frame_pts_time:2.79167 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:67 pkt_pts_time:2.79167 pkt_dts:67 pkt_dts_time:2.79167 duration:0 duration_time:0
+    Last message repeated 1 times
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:67 pkt_pts_time:2.79167 pkt_dts:67 pkt_dts_time:2.79167 duration:0 duration_time:0 size:480
+decoder -> ist_index:0 type:video frame_pts:34816 frame_pts_time:2.83333 best_effort_ts:34816 best_effort_ts_time:2.83333 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:34816 pts_time:2.83333 time_base:1/12288
+filter -> pts:68 pts_time:2.83333 exact:68.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:68 frame_pts_time:2.83333 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:68 pkt_pts_time:2.83333 pkt_dts:68 pkt_dts_time:2.83333 duration:0 duration_time:0
+    Last message repeated 1 times
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:68 pkt_pts_time:2.83333 pkt_dts:68 pkt_dts_time:2.83333 duration:0 duration_time:0 size:480
+decoder -> ist_index:0 type:video frame_pts:35328 frame_pts_time:2.875 best_effort_ts:35328 best_effort_ts_time:2.875 keyframe:0 frame_type:2 time_base:1/12288
+filter_raw -> pts:35328 pts_time:2.875 time_base:1/12288
+filter -> pts:69 pts_time:2.875 exact:69.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:69 frame_pts_time:2.875 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:69 pkt_pts_time:2.875 pkt_dts:69 pkt_dts_time:2.875 duration:0 duration_time:0
+    Last message repeated 1 times
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:69 pkt_pts_time:2.875 pkt_dts:69 pkt_dts_time:2.875 duration:0 duration_time:0 size:480
+decoder -> ist_index:0 type:video frame_pts:35840 frame_pts_time:2.91667 best_effort_ts:35840 best_effort_ts_time:2.91667 keyframe:0 frame_type:3 time_base:1/12288
+filter_raw -> pts:35840 pts_time:2.91667 time_base:1/12288
+filter -> pts:70 pts_time:2.91667 exact:70.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:70 frame_pts_time:2.91667 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:70 pkt_pts_time:2.91667 pkt_dts:70 pkt_dts_time:2.91667 duration:0 duration_time:0
+    Last message repeated 1 times
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:70 pkt_pts_time:2.91667 pkt_dts:70 pkt_dts_time:2.91667 duration:0 duration_time:0 size:480
+decoder -> ist_index:0 type:video frame_pts:36352 frame_pts_time:2.95833 best_effort_ts:36352 best_effort_ts_time:2.95833 keyframe:0 frame_type:2 time_base:1/12288
+filter_raw -> pts:36352 pts_time:2.95833 time_base:1/12288
+filter -> pts:71 pts_time:2.95833 exact:71.000008 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder <- type:video frame_pts:71 frame_pts_time:2.95833 time_base:1/24
+[vost#0:0/wrapped_avframe @ 0x14d705a90] encoder -> type:video pkt_pts:71 pkt_pts_time:2.95833 pkt_dts:71 pkt_dts_time:2.95833 duration:0 duration_time:0
+    Last message repeated 1 times
+[vost#0:0/wrapped_avframe @ 0x14d705a90] muxer <- type:video pkt_pts:71 pkt_pts_time:2.95833 pkt_dts:71 pkt_dts_time:2.95833 duration:0 duration_time:0 size:480
+[out_0_0 @ 0x14d779190] EOF on sink link out_0_0:default.
+No more output streams to write to, finishing.
+[out#0/null @ 0x14d704ec0] All streams finished
+[out#0/null @ 0x14d704ec0] Terminating muxer thread
+frame=   72 fps=0.0 q=-0.0 Lsize=N/A time=00:00:02.95 bitrate=N/A speed= 746x    
+video:34kB audio:0kB subtitle:0kB other streams:0kB global headers:0kB muxing overhead: unknown
+Input file #0 (/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-duration-fallback-gg2pVR/real-video.mp4):
+  Input stream #0:0 (video): 72 packets read (48594 bytes); 72 frames decoded; 
+  Total: 72 packets (48594 bytes) demuxed
+Output file #0 (pipe:):
+  Output stream #0:0 (video): 72 frames encoded; 72 packets muxed (34560 bytes); 
+  Total: 72 packets (34560 bytes) muxed
+72 frames successfully decoded, 0 decoding errors
+[AVIOContext @ 0x14d704260] Statistics: 100584 bytes read, 1 seeks

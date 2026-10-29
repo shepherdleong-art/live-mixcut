@@ -89,7 +89,47 @@ interface ActiveFfmpegProcess {
 
 const activeFfmpegProcesses = processLifecycle.ffmpegProcesses;
 
-/** 广播应用关闭到所有直接由 runFfmpeg 启动的子进程。 */
+/** Own every direct media child until its actual close, including probes/fallbacks. */
+function spawnMediaProcess(binary: string, args: string[], parentSignal?: AbortSignal) {
+  if (processLifecycle.shuttingDown || parentSignal?.aborted) throw makeAbortError('media process aborted before start');
+  const shutdown = new AbortController();
+  const signal = parentSignal ? AbortSignal.any([parentSignal, shutdown.signal]) : shutdown.signal;
+  const child = spawn(binary, args, { windowsHide: true });
+  const onAbort = () => { child.kill('SIGKILL'); };
+  const active: ActiveFfmpegProcess = { abort: () => { shutdown.abort(); } };
+  activeFfmpegProcesses.add(active);
+  signal.addEventListener('abort', onAbort, { once: true });
+  // An error (including AbortError) can precede close while the PID is alive.
+  child.once('close', () => {
+    signal.removeEventListener('abort', onAbort);
+    activeFfmpegProcesses.delete(active);
+  });
+  return { child, signal };
+}
+
+function captureMediaOutput(binary: string, args: string[], options: { signal?: AbortSignal; timeoutMs: number; onStderrChunk?: (text: string) => void }) {
+  return new Promise<{ stdout: string; stderr: string; code: number | null }>((resolve, reject) => {
+    const { child, signal } = spawnMediaProcess(binary, args, options.signal);
+    let stdout = '', stderr = '', error: Error | undefined, timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, options.timeoutMs);
+    child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString(); });
+    child.stderr.on('data', (chunk: Buffer) => {
+      const text = chunk.toString();
+      options.onStderrChunk?.(text);
+      stderr = (stderr + text).slice(-8000);
+    });
+    child.once('error', cause => { error = cause; });
+    child.once('close', code => {
+      clearTimeout(timer);
+      if (signal.aborted) reject(makeAbortError('media probe aborted'));
+      else if (timedOut) reject(new Error(`media probe timeout after ${options.timeoutMs}ms`));
+      else if (error) reject(error);
+      else resolve({ stdout, stderr, code });
+    });
+  });
+}
+
+/** Broadcast shutdown to all owned FFmpeg/FFprobe children. */
 export function abortRunningFfmpegProcesses(): number {
   const running = [...activeFfmpegProcesses];
   for (const entry of running) entry.abort();
@@ -111,28 +151,20 @@ export async function waitForFfmpegIdle(timeoutMs: number): Promise<number> {
 /** 运行 ffmpeg，非零退出码时用 stderr 尾部报错。args 必须含 -y 与输出路径。 */
 export function runFfmpeg(args: string[], opts: RunFfmpegOptions = {}): Promise<void> {
   return new Promise((resolve, reject) => {
-    if (opts.signal?.aborted) {
+    if (opts.signal?.aborted || processLifecycle.shuttingDown) {
       reject(makeAbortError('ffmpeg aborted before start'));
       return;
     }
-    const child = spawn(resolveFfmpegPath(), args, { windowsHide: true });
+    const { child, signal } = spawnMediaProcess(resolveFfmpegPath(), args, opts.signal);
     let stderrTail = '';
     let settled = false;
     let aborted = false;
     let timedOut = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
-    const activeProcess: ActiveFfmpegProcess = {
-      abort: () => {
-        if (settled || aborted) return;
-        aborted = true;
-        child.kill('SIGKILL');
-      },
-    };
-    activeFfmpegProcesses.add(activeProcess);
+
     const cleanup = () => {
       if (timer) clearTimeout(timer);
-      opts.signal?.removeEventListener('abort', onAbort);
-      activeFfmpegProcesses.delete(activeProcess);
+      signal.removeEventListener('abort', onAbort);
     };
     const done = (err?: Error) => {
       if (settled) return;
@@ -144,10 +176,11 @@ export function runFfmpeg(args: string[], opts: RunFfmpegOptions = {}): Promise<
     // 只标记 aborted 并终止子进程，不在这里直接 settle——真正的 reject 要等
     // 'close' 事件确认子进程已经退出，避免"以为终止了但进程其实还在跑"。
     const onAbort = () => {
-      activeProcess.abort();
+      aborted = true;
+      child.kill('SIGKILL');
     };
-    opts.signal?.addEventListener('abort', onAbort, { once: true });
-    if (opts.signal?.aborted) onAbort();
+    signal.addEventListener('abort', onAbort, { once: true });
+    if (signal.aborted) onAbort();
 
     timer = opts.timeoutMs
       ? setTimeout(() => {
@@ -192,92 +225,37 @@ const PROBE_DURATION_FFPROBE_TIMEOUT_MS = 10_000;
 // ffmpeg 兜底要完整解码（-f null -），长文件耗时长一些，给更宽的窗口。
 const PROBE_DURATION_FFMPEG_TIMEOUT_MS = 60_000;
 
-/** ffprobe 取媒体时长（秒）。若 ffprobe 不可用，自动回退用 ffmpeg 解析。 */
-export function probeDurationSec(filePath: string): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const ffprobePath = resolveFfprobePath();
-    // If ffprobe binary can actually run, use it directly
-    if (canRunBinary(ffprobePath)) {
-      const child = spawn(
-        ffprobePath,
-        ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', filePath],
-        { windowsHide: true }
-      );
-      let out = '';
-      let err = '';
-      let settled = false;
-      const fallback = () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        probeWithFfmpeg(filePath).then(resolve, reject);
-      };
-      const timer = setTimeout(() => {
-        child.kill('SIGKILL');
-        // ffprobe wedged after spawn — kill it and fall back rather than
-        // blocking the caller (final-edit prepare loop) forever.
-        fallback();
-      }, PROBE_DURATION_FFPROBE_TIMEOUT_MS);
-      child.stdout.on('data', (b: Buffer) => (out += b.toString()));
-      child.stderr.on('data', (b: Buffer) => (err += b.toString()));
-      child.on('error', () => {
-        // ffprobe spawn itself failed — fall through to ffmpeg
-        fallback();
-      });
-      child.on('close', (code) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        const dur = parseFloat(out.trim());
-        if (code === 0 && Number.isFinite(dur)) {
-          resolve(dur);
-        } else {
-          // ffprobe produced an error — likely a codec issue, fall back to ffmpeg
-          probeWithFfmpeg(filePath).then(resolve, reject);
-        }
-      });
-    } else {
-      // ffprobe binary can't run at all — use ffmpeg
-      probeWithFfmpeg(filePath).then(resolve, reject);
-    }
-  });
-}
-
-/** Use ffmpeg to extract duration by parsing stderr "Duration: HH:MM:SS.ms" line. */
-function probeWithFfmpeg(filePath: string): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(
-      resolveFfmpegPath(),
-      ['-i', filePath, '-f', 'null', '-'],
-      { windowsHide: true }
-    );
-    let stderr = '';
-    let settled = false;
-    const done = (err?: Error, dur?: number) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      if (err) reject(err);
-      else resolve(dur as number);
-    };
-    const timer = setTimeout(() => {
-      child.kill('SIGKILL');
-      done(new Error(`ffmpeg duration probe timeout after ${PROBE_DURATION_FFMPEG_TIMEOUT_MS}ms: ${filePath}`));
-    }, PROBE_DURATION_FFMPEG_TIMEOUT_MS);
-    child.stderr.on('data', (b: Buffer) => (stderr += b.toString()));
-    child.on('error', (error) => done(error));
-    child.on('close', () => {
-      const m = stderr.match(/Duration:\s*(\d+):(\d+):([\d.]+)/);
-      if (m) {
-        const dur = parseInt(m[1], 10) * 3600 + parseInt(m[2], 10) * 60 + parseFloat(m[3]);
-        if (Number.isFinite(dur)) {
-          done(undefined, dur);
-          return;
-        }
+/** Probe duration with cancellable, process-owned children; shutdown never starts a fallback. */
+export async function probeDurationSec(filePath: string, options: { signal?: AbortSignal } = {}): Promise<number> {
+  try {
+    const result = await captureMediaOutput(resolveFfprobeCandidatePath(),
+      ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', filePath],
+      { signal: options.signal, timeoutMs: PROBE_DURATION_FFPROBE_TIMEOUT_MS });
+    const duration = parseFloat(result.stdout.trim());
+    if (result.code === 0 && Number.isFinite(duration)) return duration;
+  } catch (error) {
+    if (processLifecycle.shuttingDown || options.signal?.aborted || (error instanceof Error && error.name === 'AbortError')) throw error;
+  }
+  let duration: number | undefined;
+  let metadataTail = '';
+  const result = await captureMediaOutput(resolveFfmpegCandidatePath(), ['-i', filePath, '-f', 'null', '-'], {
+    signal: options.signal, timeoutMs: PROBE_DURATION_FFMPEG_TIMEOUT_MS,
+    onStderrChunk(text) {
+      if (duration !== undefined) return;
+      const metadata = metadataTail + text;
+      // Keep parsed metadata separately: later decode progress can evict the
+      // initial header from the bounded error tail. The terminator also avoids
+      // accepting a seconds value split across stream chunks.
+      const match = metadata.match(/Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)(?=[,\s])/);
+      if (match) {
+        const value = Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]);
+        if (Number.isFinite(value)) duration = value;
       }
-      done(new Error(`ffprobe failed for ${filePath} (ffmpeg fallback also failed): ${stderr.slice(-500)}`));
-    });
+      metadataTail = metadata.slice(-64);
+    },
   });
+  if (duration !== undefined) return duration;
+  throw new Error(`ffprobe failed for ${filePath} (ffmpeg fallback also failed): ${result.stderr.slice(-500)}`);
 }
 
 export interface VideoMediaProbe {
@@ -313,16 +291,15 @@ const PROBE_VIDEO_MEDIA_TIMEOUT_MS = 10_000;
  * 尾部，供导入接口返回可观察的诊断。
  */
 export function probeVideoMedia(filePath: string, options: { signal?: AbortSignal } = {}): Promise<VideoMediaProbe> {
-  const signal = options.signal;
+  let signal = options.signal;
   const aborted = (): VideoMediaProbe => ({ durationUs: 0, width: 0, height: 0, fps: 0, errorMessage: 'media probe aborted' });
-  if (signal?.aborted) return Promise.resolve(aborted());
+  if (signal?.aborted || processLifecycle.shuttingDown) return Promise.resolve(aborted());
   return new Promise((resolve) => {
     try {
-      const child = spawn(
-        resolveFfprobeCandidatePath(),
-        ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,pix_fmt,sample_rate,width,height,r_frame_rate:stream_tags=rotate:stream_side_data=rotation:format=duration,format_name', '-of', 'json', filePath],
-        { windowsHide: true }
-      );
+      const owned = spawnMediaProcess(resolveFfprobeCandidatePath(),
+        ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,pix_fmt,sample_rate,width,height,r_frame_rate:stream_tags=rotate:stream_side_data=rotation:format=duration,format_name', '-of', 'json', filePath], signal);
+      const child = owned.child;
+      signal = owned.signal;
       let out = '';
       let stderrTail = '';
       let settled = false;
@@ -397,11 +374,13 @@ export function probeVideoMedia(filePath: string, options: { signal?: AbortSigna
 }
 
 function probeVideoMediaWithFfmpeg(filePath: string, ffprobeError: string, signal?: AbortSignal): Promise<VideoMediaProbe> {
-  if (signal?.aborted) return Promise.resolve({ durationUs: 0, width: 0, height: 0, fps: 0, errorMessage: 'media probe aborted' });
+  if (signal?.aborted || processLifecycle.shuttingDown) return Promise.resolve({ durationUs: 0, width: 0, height: 0, fps: 0, errorMessage: 'media probe aborted' });
   return new Promise<VideoMediaProbe>((resolve) => {
     let stderrTail = '';
     let settled = false;
-    const child = spawn(resolveFfmpegCandidatePath(), ['-hide_banner', '-i', filePath], { windowsHide: true });
+    const owned = spawnMediaProcess(resolveFfmpegCandidatePath(), ['-hide_banner', '-i', filePath], signal);
+    const child = owned.child;
+    signal = owned.signal;
     const onAbort = () => { child.kill('SIGKILL'); };
     const finish = (result: VideoMediaProbe) => {
       if (settled) return;
@@ -483,18 +462,14 @@ function normalizeRotationDegrees(value: unknown): number {
 const filterCache = new Map<string, boolean>();
 
 /** 探测滤镜可用性（sidechaincompress / tpad 等），结果缓存 */
-export function supportsFilter(name: string): Promise<boolean> {
+export async function supportsFilter(name: string): Promise<boolean> {
+  if (processLifecycle.shuttingDown) return false;
   const cached = filterCache.get(name);
-  if (cached !== undefined) return Promise.resolve(cached);
-  return new Promise((resolve) => {
-    const child = spawn(resolveFfmpegPath(), ['-hide_banner', '-filters'], { windowsHide: true });
-    let out = '';
-    child.stdout.on('data', (b: Buffer) => (out += b.toString()));
-    child.on('error', () => resolve(false));
-    child.on('close', () => {
-      const ok = new RegExp(`\\s${name}\\s`).test(out);
-      filterCache.set(name, ok);
-      resolve(ok);
-    });
-  });
+  if (cached !== undefined) return cached;
+  try {
+    const result = await captureMediaOutput(resolveFfmpegCandidatePath(), ['-hide_banner', '-filters'], { timeoutMs: 10_000 });
+    const available = result.code === 0 && new RegExp(`\\s${name}\\s`).test(result.stdout);
+    filterCache.set(name, available);
+    return available;
+  } catch { return false; }
 }
