@@ -11,6 +11,9 @@ const { NextRequest } = await import('next/server.js');
 const projects = await import('../app/api/live-mixcut/projects/route.ts');
 const detail = await import('../app/api/live-mixcut/projects/[projectId]/route.ts');
 const { closeDb } = await import('../lib/db.ts');
+const batches = await import('../app/api/live-mixcut/batches/route.ts');
+const workspace = await import('../app/api/live-mixcut/batches/[id]/workspace/route.ts');
+const { gracefulShutdown } = await import('../lib/shutdown.ts');
 try {
   const empty = await projects.GET();
   assert.equal(empty.status, 200);
@@ -26,8 +29,17 @@ try {
   const read = await detail.GET(new NextRequest('http://localhost'), { params: Promise.resolve({ projectId: project.id }) });
   assert.equal(read.status, 200);
   assert.deepEqual((await read.json()).project, project);
+  const request = new NextRequest(`http://localhost/api/live-mixcut/batches?projectId=${project.id}`);
+  const listed = await batches.GET(request);
+  assert.equal(listed.status, 200);
+  assert.deepEqual((await listed.json()).batches.map((batch: { id: string }) => batch.id), [project.batchId]);
+  const opened = await workspace.GET(request, { params: Promise.resolve({ id: project.batchId }) });
+  assert.equal(opened.status, 200);
+  assert.equal((await opened.json()).batch.id, project.batchId);
   console.log('independent empty database task API persistence passed');
 } finally {
+  const result = await gracefulShutdown({ timeoutMs: 5000 });
+  assert.equal(result.stopped, true);
   closeDb();
   fs.rmSync(root, { recursive: true, force: true });
 }
