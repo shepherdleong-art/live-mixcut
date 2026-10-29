@@ -32,7 +32,7 @@
       "existingWarnings": 3
     },
     "retainedRegressions": "52/52 passed",
-    "currentMixedProduction": "passed on pre-fourth-fix fbG3xMCX7A2wU_q75MDYp; final complete-chain proof owned by root pending",
+    "currentMixedProduction": "dedicated preview regression passed before fourth fix; final clean-source portable V2 mixed/edit/export/restart passed after fourth fix",
     "mediaTaskRecovery": "passed before fourth-fix; affected actual probe drain rerun on final build",
     "explicitAnalysisRecovery": "passed before fourth-fix; actual HTTP duration fallback/drain rerun on final build",
     "npmStartAndDev": "passed",
@@ -123,14 +123,14 @@
     }
   ],
   "portable": {
-    "result": "passed before fourth fix; final exact-archive rerun owned by root pending",
+    "result": "passed before fourth fix; retained as earlier-layer evidence",
     "sourceRevision": "bc2667edf2d9e7e609c071ababfb7ba9fb0b306d",
     "buildId": "fbG3xMCX7A2wU_q75MDYp",
     "externalLinks": 0,
     "credentialFiles": 0
   },
   "cleanSource": {
-    "result": "passed before fourth fix; final exact-archive rerun owned by root pending",
+    "result": "passed before fourth fix; retained as earlier-layer evidence",
     "sourceRevision": "bc2667edf2d9e7e609c071ababfb7ba9fb0b306d",
     "buildId": "p0sR4YT3B_NToGtW8atYa"
   },
@@ -141,5 +141,25 @@
     "Ticket 09/10 native gates remain pending; ticket 10 not claimed"
   ],
   "firstThreeRuntimeProofBuildId": "fbG3xMCX7A2wU_q75MDYp",
-  "finalRuntimeProofBuildId": "CAv12OIwdNqwuZsduut6i"
+  "finalRuntimeProofBuildId": "CAv12OIwdNqwuZsduut6i",
+  "finalCleanPortable": {
+    "result": "passed",
+    "archiveSourceRevision": "b85650e68b00832d461fec43d8d1aa24dbf63607",
+    "runtimeAuditSourceRevision": null,
+    "association": "source.json exact Git archive source commit and matching BuildID; no .git exists in archive",
+    "buildId": "DM7ZealHtlQyDofj4dX50",
+    "fileCount": 7623,
+    "externalLinks": 0,
+    "credentialFiles": 0,
+    "publications": 3,
+    "pageErrors": [],
+    "fixtureErrors": [],
+    "fullEvidenceRoot": "/Users/liangpeijian/for-cc/实拍混剪-AI-movie-cutting/outputs/verification/clean-source-final-code/runtime"
+  },
+  "preliminaryReviewRecheck": {
+    "standardsRemaining": 0,
+    "specRemaining": 0,
+    "formalAllTicketFinalReview": "pending",
+    "native09And10": "pending"
+  }
 }

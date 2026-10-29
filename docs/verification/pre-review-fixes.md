@@ -52,7 +52,10 @@
 | 普通 mixed 当前 V2 生产、实际播放器、重启及识别失败 | 通过，额外执行，不包含在 52 项内 | [报告](pre-review-fixes/mixed-production.json)、[日志](pre-review-fixes/mixed-production.txt) |
 | 严格 standalone 迁移（第四项修复前） | 7623 文件、10 个内部链接、0 外链、0 凭证；实际三次包装导出、归档、失败重试、重启和播放器/声音/字幕均通过 | [审计](pre-review-fixes/portable-audit.json)、[摘要](pre-review-fixes/portable-summary.json)、[完整流程](pre-review-fixes/portable-report.json) |
 | 精确 Git archive 干净源码构建（第四项修复前） | 仅跟踪源码及本新应用的安装资源，main/desktop 均通过；构建 ID `p0sR4YT3B_NToGtW8atYa` | [来源](pre-review-fixes/clean-source.json)、[main](pre-review-fixes/clean-build.txt)、[desktop](pre-review-fixes/clean-desktop.txt) |
+| 最终运行时代码精确 Git archive → 构建 → 仅 standalone 搬移 | 来源 `b85650e`，main/desktop 与完整三次包装导出、编辑、归档、失败重试、重启及播放器/音频/字幕均通过；构建 ID `DM7ZealHtlQyDofj4dX50`，0 外链、0 凭证、0 页面/夹具错误 | [来源](pre-review-fixes/final-clean-source.json)、[main](pre-review-fixes/final-clean-build.txt)、[desktop](pre-review-fixes/final-clean-desktop.txt)、[搬移审计](pre-review-fixes/final-portable-audit.json)、[公开主链](pre-review-fixes/final-portable-report.json) |
 
-上述严格迁移与干净构建由独立代理复核，来源固定为 `bc2667e`，因此只覆盖首轮三项修复。它们不能代替第四项之后最终负载的独立性证明。主任务将从最终提交执行一次新的精确 Git archive 构建和严格搬移全链；本报告交接时该最终复核仍待执行。最终本树产品构建、类型、桌面和 52 项回归，以及受影响探测/成功回退均已通过。迁移原始完整媒体和数据保留在 `/private/tmp/live-mixcut-portable-8kJNtE/`，由主任务另行归档。[精简机器审计](pre-review-fixes/audit.json)记录运行时文件 SHA256、固定点及红绿摘要。
+上述严格迁移与干净构建由独立代理复核，来源固定为 `bc2667e`，因此只覆盖首轮三项修复。它们不能代替第四项之后最终负载的独立性证明。随后主任务已从最终运行时代码 `b85650e` 执行一次新的精确 Git archive 构建和严格搬移全链，全部通过。该 archive 不含 `.git`，所以搬移审计中的 `sourceRevision` 如实为 `null`；通过 `source.json` 的 archive 来源提交与两份记录一致的构建 ID `DM7ZealHtlQyDofj4dX50` 关联，不伪造运行目录的 Git HEAD。最终本树产品构建、类型、桌面和 52 项回归，以及受影响探测/成功回退均已通过。第四项前的搬移数据仍在 `/private/tmp/live-mixcut-portable-8kJNtE/`；最终搬移数据在 `/private/tmp/live-mixcut-portable-sGbIBS/`。最终完整媒体已由主任务归档至原始新项目 `outputs/verification/clean-source-final-code/runtime/`。[精简机器审计](pre-review-fixes/audit.json)记录运行时文件 SHA256、固定点及红绿摘要。
+
+独立 [Standards 最终复核](pre-review-fixes/standards-final-recheck.md)已确认其三项发现全部 resolved、剩余 0；Spec 的媒体生命周期发现也完成复核。此处只关闭具体预审发现，不代表全部工单完成后的正式最终审查已通过。
 
 本轮不包含原生 Mac Finder/关窗操作，不将 headless 浏览器等同于 Mac 原生验收。09/10 的原生门槛继续 pending，10 未认领。未调用真实收费模型、未使用用户产品素材、未改动原 Creative Studio，未新增供应商、模板、剪辑能力或 Windows 验证。真实模型效果及用户产品素材的最终视听质量仍由用户验收。
