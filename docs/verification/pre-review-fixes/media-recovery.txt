@@ -1,0 +1,1 @@
+PASS actual FFmpeg child drains before signal exit and interrupted source preparation recovers

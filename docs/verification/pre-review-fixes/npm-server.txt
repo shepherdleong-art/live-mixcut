@@ -1,0 +1,12 @@
+▲ Next.js 16.2.7
+- Local:         http://127.0.0.1:62170
+- Network:       http://127.0.0.1:62170
+✓ Ready in 100ms
+⚠ "next start" does not work with "output: standalone" configuration. Use "node .next/standalone/server.js" instead.
+▲ Next.js 16.2.7 (Turbopack)
+- Local:         http://127.0.0.1:62191
+- Network:       http://127.0.0.1:62191
+✓ Ready in 239ms
+
+ GET /api/company-provider/health 200 in 268ms (next.js: 247ms, application-code: 21ms)
+[?25h

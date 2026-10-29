@@ -84,6 +84,29 @@ try {
       await pending;
     }
   }
+  // Complete a verbose real duration fallback through the compiled HTTP analysis path.
+  const verboseMarker = path.join(directory, 'verbose-duration-active');
+  const verboseProbe = path.join(directory, 'verbose-duration-ffprobe');
+  const verboseFfmpeg = path.join(directory, 'verbose-duration-ffmpeg');
+  fs.writeFileSync(verboseProbe, `#!/bin/sh\nif [ ! -f ${quote(verboseMarker)} ]; then exec ${quote(ffprobe.path)} "$@"; fi\nexit 1\n`, { mode: 0o755 });
+  fs.writeFileSync(verboseFfmpeg, `#!/bin/sh\nif [ ! -f ${quote(verboseMarker)} ]; then exec ${quote(ffmpeg)} "$@"; fi\nexec ${quote(ffmpeg)} -loglevel debug -debug_ts "$@"\n`, { mode: 0o755 });
+  const successful = await createProductionFixture({ launcher: 'runtime-entry', evidence: path.join(evidence, 'successful-verbose-duration'),
+    env: { CREATIVE_STUDIO_FFPROBE: verboseProbe, CREATIVE_STUDIO_FFMPEG: verboseFfmpeg } });
+  try {
+    await successful.start();
+    const c = await successful.prepareMixed({ productCode: 'SUCCESSFUL-FALLBACK', analyzeMaterials: false });
+    fs.writeFileSync(verboseMarker, 'active');
+    const before = await successful.request(`${c.base}/formula/material-notes${c.q}`);
+    const notes = await successful.request(`${c.base}/formula/material-notes${c.q}`, {
+      expectedRevision: before.revision, providerId: c.provider.id, mode: 'video',
+    });
+    assert.equal(notes.run.state, 'completed');
+    const analysis = notes.items.find(item => item.logicalCode === 'G1').analysis;
+    assert.equal(analysis.durationUs, 6000000, 'compiled duration fallback keeps the real six-second source duration');
+    assert.deepEqual(successful.errors, []);
+    report.successfulVerboseDuration = { analysis, calls: successful.calls, compiledBuildId: report.buildId };
+    console.log('PASS compiled HTTP analysis completes real verbose FFmpeg duration fallback');
+  } finally { await successful.close({ keep: true }); }
   // The public filter capability probe is owned by the same process boundary.
   const filterWrapper = path.join(directory, 'slow-filter-probe');
   fs.writeFileSync(filterWrapper, `#!/bin/sh\nexec ${quote(ffmpeg)} -re -i ${quote(source)} -f null -\n`, { mode: 0o755 });

@@ -1,0 +1,145 @@
+{
+  "date": "2026-10-29T18:18:51.840906+00:00",
+  "reviewCandidate": "248447b61bf97270b424070c4156da5ebb5c895d",
+  "runtimeFixCommits": [
+    "c193311",
+    "b85650e"
+  ],
+  "testCommit": "7f69f5cf401e9ec15adba93ab4a9680a48f33ab8",
+  "integrationSynced": "e041fe1",
+  "buildId": "CAv12OIwdNqwuZsduut6i",
+  "runtimeFiles": {
+    "lib/ffmpeg.ts": "7241d6d80826b1c7788280c383f5f42aab2f0fbfbd65bd1d06d69483b6927b40",
+    "lib/live-mixcut/formula/pipeline-v2.ts": "0001d19e14758583f73975f99b0ed1bd758eb8a0c8dca088dd0b600ca530eabf",
+    "lib/live-mixcut/formula/schedule-output.ts": "6e26b2e2fe3cf624b43575ad8d480c07ae1dd12225003aa294af4e808b138441",
+    "lib/live-mixcut/formula/schedule.ts": "0220c316e4209850feafcbbe39a8e04489c6f608be60ed4259724c8958244ec5",
+    "lib/live-mixcut/formula/stage-executor.ts": "30c3d29444b00774a3ea52f5f17412493489e077cc357f318203dc4abca25054",
+    "lib/live-mixcut/scheduling/types.ts": "5700ac78903092abcf192ae71f18013a6ce1f47f5d39f79834a589267e3cba65",
+    "lib/media-core/adapters/video-analysis.ts": "774fa5ac8e5874019b60c01275422240d885ad899393035b3dd4039ae27d73b9",
+    "scripts/run-next.mjs": "b22b3072ca0d1702c5b361a072b396211d1130e916ca2f809f5cc9e4fa7e222d"
+  },
+  "runtimeMatchesFixCommit": true,
+  "probeRedRuntime": {
+    "buildId": "elWgUPJL05Df1e21xW3Bo",
+    "unchangedFfmpegSourceMatchesIntegrationB9": true
+  },
+  "checks": {
+    "mainBuild": "passed",
+    "desktopBuild": "passed",
+    "typecheck": "passed",
+    "lint": {
+      "errors": 0,
+      "existingWarnings": 3
+    },
+    "retainedRegressions": "52/52 passed",
+    "currentMixedProduction": "passed on pre-fourth-fix fbG3xMCX7A2wU_q75MDYp; final complete-chain proof owned by root pending",
+    "mediaTaskRecovery": "passed before fourth-fix; affected actual probe drain rerun on final build",
+    "explicitAnalysisRecovery": "passed before fourth-fix; actual HTTP duration fallback/drain rerun on final build",
+    "npmStartAndDev": "passed",
+    "finalCompiledHttpVerboseFallback": "passed, G1 duration 6000000us"
+  },
+  "externalCases": [
+    {
+      "label": "lines",
+      "durationSec": 4,
+      "channels": 2,
+      "audioClips": 1,
+      "pictureClips": 2,
+      "fingerprint": "sha256:dd15d68c3b19e626a9396040da5513de560185ef875fa0818b39d82cf9aa8f80",
+      "formalVideo": "sha256:afb7639c9dac702feff31c296a947aa73651929dc8d2c17c1d01d9f25c915cc0"
+    },
+    {
+      "label": "cross-line-cue",
+      "durationSec": 4,
+      "channels": 2,
+      "audioClips": 1,
+      "pictureClips": 2,
+      "fingerprint": "sha256:dd15d68c3b19e626a9396040da5513de560185ef875fa0818b39d82cf9aa8f80",
+      "formalVideo": "sha256:cd7d923c37119b13270671ede870550e1bc86508d6f943bf42340be018dda123"
+    },
+    {
+      "label": "long-filler",
+      "durationSec": 20,
+      "channels": 2,
+      "audioClips": 1,
+      "pictureClips": 4,
+      "fingerprint": "sha256:8d144f20e661951483f62472f994943d86291019fe4699ae8837cf7dc29e25d9",
+      "formalVideo": "sha256:d100ccbeac95461974635a297f356e7f8001946423eb4e828b641b3f35a139e5"
+    }
+  ],
+  "externalProviderCalls": {
+    "tts": 0,
+    "asr": 0,
+    "alignment": 0
+  },
+  "normalNarrationCalls": [
+    "judgment",
+    "tts",
+    "alignment",
+    "tts",
+    "alignment"
+  ],
+  "durationFallback": {
+    "realDiagnosticBytes": 91357,
+    "durationAbsentFromLast8000": true,
+    "injectedFailure": "/usr/bin/false as unavailable FFprobe",
+    "actualFfmpeg": "/Users/liangpeijian/.codex/worktrees/mixcut-review-fixes/实拍混剪-AI-movie-cutting/node_modules/ffmpeg-static/ffmpeg",
+    "fallbackDurationSec": 3,
+    "abortWithoutFallback": true,
+    "invalidFileRejected": true,
+    "normalDurationSec": 3
+  },
+  "compiledVerboseSuccessDurationUs": 6000000,
+  "probeCases": [
+    {
+      "kind": "metadata-ffprobe",
+      "pid": 27889,
+      "childReapedAtExit": true,
+      "faultInjection": null
+    },
+    {
+      "kind": "metadata-fallback",
+      "pid": 27898,
+      "childReapedAtExit": true,
+      "faultInjection": null
+    },
+    {
+      "kind": "duration-ffprobe",
+      "pid": 27934,
+      "childReapedAtExit": true,
+      "faultInjection": null
+    },
+    {
+      "kind": "duration-fallback",
+      "pid": 27950,
+      "childReapedAtExit": true,
+      "faultInjection": null
+    },
+    {
+      "kind": "filter-capability",
+      "pid": 28065,
+      "childReapedAtExit": true,
+      "faultInjection": "capability-call executable performs a slow real FFmpeg decode; it returns no successful capability metadata"
+    }
+  ],
+  "portable": {
+    "result": "passed before fourth fix; final exact-archive rerun owned by root pending",
+    "sourceRevision": "bc2667edf2d9e7e609c071ababfb7ba9fb0b306d",
+    "buildId": "fbG3xMCX7A2wU_q75MDYp",
+    "externalLinks": 0,
+    "credentialFiles": 0
+  },
+  "cleanSource": {
+    "result": "passed before fourth fix; final exact-archive rerun owned by root pending",
+    "sourceRevision": "bc2667edf2d9e7e609c071ababfb7ba9fb0b306d",
+    "buildId": "p0sR4YT3B_NToGtW8atYa"
+  },
+  "limitations": [
+    "Mac arm64 technical checks only",
+    "No native Finder/desktop acceptance added",
+    "No paid AI calls or user product assets",
+    "Ticket 09/10 native gates remain pending; ticket 10 not claimed"
+  ],
+  "firstThreeRuntimeProofBuildId": "fbG3xMCX7A2wU_q75MDYp",
+  "finalRuntimeProofBuildId": "CAv12OIwdNqwuZsduut6i"
+}

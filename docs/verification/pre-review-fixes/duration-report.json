@@ -1,0 +1,10 @@
+{
+  "realDiagnosticBytes": 91357,
+  "durationAbsentFromLast8000": true,
+  "injectedFailure": "/usr/bin/false as unavailable FFprobe",
+  "actualFfmpeg": "/Users/liangpeijian/.codex/worktrees/mixcut-review-fixes/实拍混剪-AI-movie-cutting/node_modules/ffmpeg-static/ffmpeg",
+  "fallbackDurationSec": 3,
+  "abortWithoutFallback": true,
+  "invalidFileRejected": true,
+  "normalDurationSec": 3
+}

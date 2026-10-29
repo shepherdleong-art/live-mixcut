@@ -1,0 +1,24 @@
+{
+  "runtimeBuildRoot": "/Users/liangpeijian/.codex/worktrees/mixcut-delivery-prep/实拍混剪-AI-movie-cutting",
+  "buildId": "elWgUPJL05Df1e21xW3Bo",
+  "cases": [
+    {
+      "kind": "metadata-ffprobe",
+      "child": {
+        "pid": 21352,
+        "ppid": 21341,
+        "command": "/Users/liangpeijian/.codex/worktrees/mixcut-review-fixes/实拍混剪-AI-movie-cutting/node_modules/ffprobe-static/bin/darwin/arm64/ffprobe -v error -count_frames -f lavfi -i movie=/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-production-6QdF9K/.live-mixcut-import-OGHK6L/upload-0.mp4,realtime -show_entries stream=width,height,nb_read_frames -of json"
+      },
+      "result": {
+        "message": "服务正在关闭...",
+        "stopped": true,
+        "pendingTasks": 0
+      },
+      "recordedPids": [
+        21352
+      ],
+      "serverExitCode": 0,
+      "childReapedAtExit": false
+    }
+  ]
+}

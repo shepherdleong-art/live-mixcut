@@ -1,0 +1,7 @@
+{
+  "realDiagnosticBytes": 91231,
+  "durationAbsentFromLast8000": true,
+  "injectedFailure": "/usr/bin/false as unavailable FFprobe",
+  "actualFfmpeg": "/Users/liangpeijian/.codex/worktrees/mixcut-review-fixes/实拍混剪-AI-movie-cutting/node_modules/ffmpeg-static/ffmpeg",
+  "error": "Error: ffprobe failed for /var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-duration-fallback-HmpzTs/real-video.mp4 (ffmpeg fallback also failed): ut file #0 (/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-duration-fallback-HmpzTs/real-video.mp4):\n  Input stream #0:0 (video): 72 packets read (48594 bytes); 72 frames decoded; \n  Total: 72 packets (48594 bytes) demuxed\nOutput file #0 (pipe:):\n  Output stream #0:0 (video): 72 frames encoded; 72 packets muxed (34560 bytes); \n  Total: 72 packets (34560 bytes) muxed\n72 frames successfully decoded, 0 decoding errors\n[AVIOContext @ 0x130f09ec0] Statistics: 100584 bytes read, 1 seeks\n\n    at probeDurationSec (file:///Users/liangpeijian/.codex/worktrees/mixcut-review-fixes/%E5%AE%9E%E6%8B%8D%E6%B7%B7%E5%89%AA-AI-movie-cutting/lib/ffmpeg.ts:242:9)\n    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)\n    at async file:///Users/liangpeijian/.codex/worktrees/mixcut-review-fixes/%E5%AE%9E%E6%8B%8D%E6%B7%B7%E5%89%AA-AI-movie-cutting/scripts/media-duration-fallback.test.mjs:33:20"
+}
