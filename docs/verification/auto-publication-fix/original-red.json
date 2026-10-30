@@ -1,0 +1,46 @@
+{
+  "root": "/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/mixcut-publish-loop-19gMFO",
+  "buildId": "HtTEsMuPEO_5qS81DQob2",
+  "pageWorkspaceRequests": [
+    3455,
+    4209
+  ],
+  "exports": [
+    {
+      "at": 4207,
+      "response": {
+        "batchId": "d45389b7-f23c-4b05-aa40-32968641f2d7",
+        "published": 0,
+        "alreadyPublished": 0,
+        "pending": 1,
+        "failed": 0,
+        "skipped": 0,
+        "items": [
+          {
+            "planId": "78100049-cdcb-445e-88ec-ffa36d447b19",
+            "status": "render_queued",
+            "taskId": "d8e4f6e6-1f33-48b2-a2af-ac5cd08ae376"
+          }
+        ]
+      }
+    }
+  ],
+  "phase": "rendered",
+  "triggerMs": 4160,
+  "renderSeconds": 17.236,
+  "backendRender": {
+    "id": "d8e4f6e6-1f33-48b2-a2af-ac5cd08ae376",
+    "status": "succeeded",
+    "expectedState": "running",
+    "attemptCount": 1,
+    "progress": {},
+    "errorCode": null,
+    "errorMessage": null
+  },
+  "exportStatus": "not_exported",
+  "artifact": null,
+  "uiStillRendering": 0,
+  "failure": "AssertionError [ERR_ASSERTION]: UI must automatically publish after its queued formal render succeeds\n+ actual - expected\n\n+ 'not_exported'\n- 'exported'\n\n    at file:///private/tmp/live-mixcut-publish-loop.mjs:54:9",
+  "elapsedSeconds": 27.484,
+  "fixtureCalls": []
+}

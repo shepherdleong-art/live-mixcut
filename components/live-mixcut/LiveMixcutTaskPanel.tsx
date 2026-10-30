@@ -321,7 +321,13 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
   // 轮询闸门:除了"手上已有活跃任务",批次自称 running 时也必须轮询。
   // 否则开跑瞬间(batchTasks 尚未拉到新任务)或任务由服务端在别处创建时,
   // 闸门会因为看着一份空列表而永远不挂载。batchStatus 是字符串,进依赖安全。
-  const shouldPollBatch = hasActiveBatchTask || batchStatus === 'running';
+  // 制作已完成后仍可新建正式渲染。不能用制作状态替代导出工作的存活信号，
+  // 否则页面拿不到渲染完成/失败事实，同页自动发布也不会继续。
+  const hasActiveFormalRender = workspace?.batch.id === selectedBatchId
+    && workspace.batch.controlState === 'running'
+    && workspace.cards.some(({ fullRenderTask }) => fullRenderTask?.expectedState === 'running'
+      && (fullRenderTask.status === 'queued' || fullRenderTask.status === 'running'));
+  const shouldPollBatch = hasActiveBatchTask || hasActiveFormalRender || batchStatus === 'running';
 
   // 任务轮询:进入批次时拉一次(与周期轮询彻底分开)。
   useEffect(() => {

@@ -1,0 +1,22 @@
+RED automatic UI publication {"root":"/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/mixcut-publish-loop-h4URC2","phase":"rendered","renderSeconds":2.13,"exportStatus":"not_exported","pageWorkspaceRequests":[3424,4153],"exports":[{"at":4152,"response":{"batchId":"d45389b7-f23c-4b05-aa40-32968641f2d7","published":0,"alreadyPublished":0,"pending":1,"failed":0,"skipped":0,"items":[{"planId":"78100049-cdcb-445e-88ec-ffa36d447b19","status":"render_queued","taskId":"60b5ada4-c352-413c-bcc0-49eb42ae557e"}]}}]}
+DIAGNOSTIC_REPORT=/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/mixcut-publish-loop-h4URC2/evidence/report.json
+node:internal/modules/run_main:123
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: UI must automatically publish after its queued formal render succeeds
++ actual - expected
+
++ 'not_exported'
+- 'exported'
+
+    at file:///private/tmp/live-mixcut-publish-loop.mjs:59:9 {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: 'not_exported',
+  expected: 'exported',
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+
+Node.js v22.22.2
