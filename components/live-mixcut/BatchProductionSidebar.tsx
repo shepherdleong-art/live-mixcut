@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import type { BatchProductionStatus } from '@/lib/live-mixcut/versions';
+import type { BatchControlState } from '@/lib/live-mixcut/tasks';
 import shellStyles from '@/components/mixcut/mixcut-shell.module.css';
 
 export interface BatchSidebarItem {
@@ -10,6 +11,7 @@ export interface BatchSidebarItem {
   name: string;
   status: BatchProductionStatus;
   currentVersionId: string | null;
+  controlState?: BatchControlState;
   archivedAt: string | null;
 }
 
@@ -66,7 +68,9 @@ export default function BatchProductionSidebar({
                 disabled={busy} aria-pressed={batch.id === selectedBatchId} onClick={() => onSelect(batch.id)}>
                 <span className={`${shellStyles.sessionT} block`}>{batch.name}{batch.archivedAt && <span>已归档</span>}</span>
                 <span className={`${shellStyles.sessionM} block`}>
-                  {STATUS_LABELS[batch.status] ?? batch.status}{batch.currentVersionId ? ' · 已生成' : ' · 未生成'}
+                  {batch.currentVersionId && batch.controlState === 'paused' ? '已暂停'
+                    : batch.currentVersionId && batch.controlState === 'stopped' ? '已停止'
+                      : STATUS_LABELS[batch.status] ?? batch.status}{batch.currentVersionId ? ' · 已生成' : ' · 未生成'}
                 </span>
               </button>
               <button type="button" disabled={busy}

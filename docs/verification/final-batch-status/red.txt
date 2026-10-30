@@ -1,0 +1,20 @@
+node:internal/modules/run_main:123
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: public batch list must reflect completed current V2 work
++ actual - expected
+
++ 'running'
+- 'completed'
+
+    at file:///Users/liangpeijian/.codex/worktrees/mixcut-review-fixes/%E5%AE%9E%E6%8B%8D%E6%B7%B7%E5%89%AA-AI-movie-cutting/scripts/independent-batch-status.playwright.test.mjs:32:10 {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: 'running',
+  expected: 'completed',
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+
+Node.js v22.22.2

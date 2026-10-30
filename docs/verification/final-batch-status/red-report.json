@@ -1,0 +1,58 @@
+{
+  "checks": [],
+  "completedWorkspace": {
+    "batch": {
+      "id": "b9df73dc-a6b5-470b-92ce-5a56172b3dce",
+      "name": "20261030-K店-STATUS-实拍混剪-技术验收",
+      "status": "running",
+      "controlState": "running",
+      "currentVersionId": "205b7166-ab67-4687-bada-8812e04a6069"
+    },
+    "counts": {
+      "total": 1,
+      "reviewable": 1,
+      "approvable": 1,
+      "approved": 0,
+      "processing": 0,
+      "needsAttention": 1,
+      "failed": 0
+    }
+  },
+  "list": {
+    "projectId": "171eaa3d-2bb6-40ff-b8db-52723b557f7a",
+    "batches": [
+      {
+        "id": "b9df73dc-a6b5-470b-92ce-5a56172b3dce",
+        "projectId": "171eaa3d-2bb6-40ff-b8db-52723b557f7a",
+        "name": "20261030-K店-STATUS-实拍混剪-技术验收",
+        "createdAt": "2026-10-30T02:40:32.326Z",
+        "updatedAt": "2026-10-30T02:40:49.453Z",
+        "status": "running",
+        "currentVersionId": "205b7166-ab67-4687-bada-8812e04a6069",
+        "progressJson": "{\"succeeded\":8,\"failed\":0,\"total\":8}",
+        "deletedAt": null,
+        "controlState": "running",
+        "archivedAt": null,
+        "planningMode": "formula",
+        "batchExportDirName": ""
+      },
+      {
+        "id": "241b5cfd-0b0c-4435-84cc-a6c17ea1f684",
+        "projectId": "171eaa3d-2bb6-40ff-b8db-52723b557f7a",
+        "name": "空白批次",
+        "createdAt": "2026-10-30T02:40:45.789Z",
+        "updatedAt": "2026-10-30T02:40:45.789Z",
+        "status": "draft",
+        "currentVersionId": null,
+        "progressJson": "{}",
+        "deletedAt": null,
+        "controlState": "running",
+        "archivedAt": null,
+        "planningMode": "formula",
+        "batchExportDirName": ""
+      }
+    ]
+  },
+  "sidebar": "20261030-K店-STATUS-实拍混剪-技术验收\n待生成 · 未生成\n归档",
+  "failure": "AssertionError [ERR_ASSERTION]: public batch list must reflect completed current V2 work\n+ actual - expected\n\n+ 'running'\n- 'completed'\n\n    at file:///Users/liangpeijian/.codex/worktrees/mixcut-review-fixes/%E5%AE%9E%E6%8B%8D%E6%B7%B7%E5%89%AA-AI-movie-cutting/scripts/independent-batch-status.playwright.test.mjs:32:10"
+}

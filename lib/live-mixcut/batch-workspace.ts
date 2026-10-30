@@ -3,7 +3,7 @@ import { formulaSelectionSummaries, type FormulaSelectionSummary } from './formu
 import { batchOutputReviewContext, batchReviewMatches } from './review-context.ts';
 import { batchSourceReview, type BatchSourceConflictGroup } from './source-conflicts.ts';
 import { batchArtifactPathsArePaired } from './artifact-pair.ts';
-import { getLiveMixcutBatchExportDirName } from './batches.ts';
+import { getLiveMixcutBatchExportDirName } from './batch-export-location.ts';
 import { isFormalArtifactOutdated } from './formal-artifact-freshness.ts';
 import { resolveCoverContractHash, resolveFullRenderContractHash } from './cover-contract.ts';
 import { formulaOutputExecutionReady, formulaOutputCoverReady, readFormulaExecutionTask } from './formula/execution-store.ts';
@@ -11,6 +11,7 @@ import { formulaExecutionAvailable } from './formula/execution-gate.ts';
 import { readFormulaGenerationProgress, type FormulaGenerationProgress } from './formula/progress.ts';
 import { BatchDomainError } from './errors.ts';
 import type { BatchProductionStatus } from './versions.ts';
+import { getBatchPlanningMode } from './planning-mode.ts';
 import type { BatchTaskExpectedState, BatchTaskStatus } from './tasks.ts';
 import {
   buildCoverRenderTaskRequestKey,
@@ -781,6 +782,17 @@ export function getBatchWorkspace(
   });
 
   const formulaGeneration = readFormulaGenerationProgress(db, projectId, batchId, cards);
+  // Materialize only the current formula generation's canonical readiness. Historical
+  // attempts and review approval do not decide whether production itself completed.
+  // Control state remains independent: pausing/stopping never rewrites prior results.
+  if (formulaGeneration && formulaGeneration.total > 0 && batch.controlState === 'running') {
+    batch.status = formulaGeneration.finished ? 'completed'
+      : formulaGeneration.ready > 0 ? 'partially_completed'
+        : formulaGeneration.pending === 0 ? 'failed' : 'running';
+    db.prepare(`UPDATE live_mixcut_productions SET status=?
+      WHERE id=? AND projectId=? AND currentVersionId=? AND status<>?`)
+      .run(batch.status, batchId, projectId, batch.currentVersionId, batch.status);
+  }
   const cardsByPlan = new Map(cards.map(card => [card.planId, card]));
   for (const item of formulaGeneration?.items ?? []) {
     const card = cardsByPlan.get(item.planId);
@@ -809,4 +821,12 @@ export function getBatchWorkspace(
 
   return { batch, phase, exportDirName: getLiveMixcutBatchExportDirName(db, projectId, batchId), counts, cards, exclusions, allocationReport,
     formulaGeneration };
+}
+
+/** Refresh the persisted aggregate from the same facts returned by the workspace.
+ * No task is queued, no control/input/review state changes, and semantic batches keep
+ * their existing lifecycle. Also repairs completed batches from before this fix.
+ */
+export function refreshFormulaBatchStatus(db: Database.Database, projectId: string, batchId: string): void {
+  if (getBatchPlanningMode(db, projectId, batchId) === 'formula') getBatchWorkspace(db, projectId, batchId);
 }

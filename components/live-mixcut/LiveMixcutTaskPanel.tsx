@@ -237,6 +237,7 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
       ));
       if (batchId !== selectedBatchIdRef.current) return;
       setWorkspace(view);
+      setBatches(current => current.map(batch => batch.id === view.batch.id ? { ...batch, ...view.batch } : batch));
       setBatchStatus(view.batch.status);
       if (view.cards.length > 0) {
         setOutputPlans(view.cards.map(({ planId, seq }) => ({ id: planId, seq })));
@@ -348,6 +349,23 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
     const interval = window.setInterval(() => void loadWorkspace(selectedBatchId), 3_000);
     return () => window.clearInterval(interval);
   }, [selectedBatchId, loadWorkspace, shouldPollBatch]);
+
+  // Other batches can finish while a blank/paused batch is selected. Poll the
+  // public list independently of the selected batch's worker polling gate.
+  useEffect(() => {
+    const controller = new AbortController();
+    const refresh = async () => {
+      try {
+        const value = await readJson<{ batches: LiveMixcutBatch[] }>(await fetch(
+          `/api/live-mixcut/batches?projectId=${encodeURIComponent(projectId)}&includeArchived=1`,
+          { cache: 'no-store', signal: controller.signal },
+        ));
+        if (!controller.signal.aborted) setBatches(value.batches);
+      } catch { /* A later poll retries; ownership/route errors stay in the main load path. */ }
+    };
+    const timer = window.setInterval(() => void refresh(), 3_000);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, [projectId]);
 
   const currentVersionId = workspace?.batch.currentVersionId ?? null;
   const workspaceBatchId = workspace?.batch.id ?? null;
