@@ -14,4 +14,4 @@
 
 相关检查：[主应用构建](final-batch-status/build.txt)、[类型检查](final-batch-status/typecheck.txt)、[lint](final-batch-status/lint.txt)通过，lint 为 0 错误与 3 条既有 unused 警告；批次、生成、输入修订、执行与 V2 声音五项[现有回归](final-batch-status/focused-regressions.txt)为 5/5。没有重复运行全 52 项；主任务在合入后统一执行。全部服务／浏览器和夹具已关闭。完整媒体与隔离数据留在本工作树 `outputs/verification/final-review/` 及报告 root 指向的临时测试根，交付副本由主任务保存。
 
-外部理解、ASR、判断、TTS 与对齐仅在既有边界使用本机 HTTPS 可控响应。SQLite、任务调度、媒体探测、FFmpeg、文件和页面均真实执行；没有调用真实收费模型、使用用户产品素材、修改原 Creative Studio 或控制原生 GUI。最终两轴审查对该提交的复核、最终构建 provenance 和原生受影响检查仍由主任务完成，本文不提前标记这些步骤通过。日志仅规范末尾空行，原始日志仍在记录路径。
+外部理解、ASR、判断、TTS 与对齐仅在既有边界使用本机 HTTPS 可控响应。SQLite、任务调度、媒体探测、FFmpeg、文件和页面均真实执行；没有调用真实收费模型、使用用户产品素材、修改原 Creative Studio 或控制原生 GUI。最终两轴审查对该提交的复核、最终构建 provenance 和原生受影响检查仍由主任务完成，本文不提前标记这些步骤通过。日志仅规范行尾空白和末尾空行，原始日志仍在记录路径。

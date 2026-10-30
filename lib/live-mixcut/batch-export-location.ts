@@ -19,4 +19,3 @@ export function resolveLiveMixcutBatchExport(db: Database.Database, projectId: s
 export function getLiveMixcutBatchExportDirName(db: Database.Database, projectId: string, batchId: string): string {
   return resolveLiveMixcutBatchExport(db, projectId, batchId).exportDirName;
 }
-
