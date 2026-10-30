@@ -35,5 +35,5 @@
     "missingAnalysisRejectionRetained": true,
     "directAnalysisSqlWrites": false
   },
-  "nativeFinder": "pending; 6/7 acceptance items completed; Execution claimed"
+  "nativeFinder": "passed in subsequent native-export.json; 7/7 ticket 09 acceptance items completed; Execution resolved"
 }

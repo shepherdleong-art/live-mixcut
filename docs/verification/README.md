@@ -1,6 +1,6 @@
 # 技术验收索引
 
-2026-10-30，当前 Mac arm64，Node 22.22.2。集成分支为 `integration/live-mixcut-extraction`。当前状态按[工单索引](../../.scratch/live-mixcut-extraction/README.md)记录：01–08 已完成；09 的自动交付链已通过，Finder 原生操作待验收；10 尚未领取。
+2026-10-30，当前 Mac arm64，Node 22.22.2。集成分支为 `integration/live-mixcut-extraction`。当前状态按[工单索引](../../.scratch/live-mixcut-extraction/README.md)记录：01–09 已完成，包括 09 的原生 Finder、正式视频播放、取消退出与确认退出补验；10 已可领取，尚未领取。
 
 ## 当前通过的检查
 
@@ -14,7 +14,7 @@
 | 多批次、暂停停止、失败重试和在途停机恢复 | [06 恢复](06-batches-recovery.md) |
 | 裁剪、替换、构图、字幕、音量与配乐 | [07 审片](07-review-editing.md) |
 | 字体、封面、随机设置及四套真实包装渲染 | [08 包装](08-cover-packaging.md) |
-| 最新审片交付、配对封面、CSV、v2/v3 归档、失败重试和重启 | [09 导出](09-export-versioning.md) |
+| 最新审片交付、配对封面、CSV、v2/v3 归档、失败重试、重启及原生目录/播放/退出 | [09 导出](09-export-versioning.md)、[原生观察](09-export/native-export.json) |
 | 整篇外部配音、网页启动配置、真实探测进程收尾及长日志时长回退 | [四项预审修复](pre-review-fixes.md) |
 | 自有资源、相对链接和完整 standalone 搬移 | [资源闭包](delivery-preparation.md)、[最新干净源码与搬移证明](pre-review-fixes/final-clean-source.json) |
 
@@ -26,7 +26,7 @@
 
 预审按规范、规格两轴独立执行。[规范复核](pre-review-rechecks/standards.md)的 3 项发现均已解决，剩余 0；[规格复核](pre-review-rechecks/spec.md)的 1 项发现已解决，剩余 0。[初审记录](preliminary-code-review.md)保留发现时的上下文。这些复核不替代全部工单完成后的正式集成审查。
 
-Mac 当前锁屏，原生工具无法访问窗口。仍须实际检查 Finder 打开正确成片目录，以及最新构建从导入、审片修改、导出到取消退出、确认退出、服务清理和重开恢复的桌面主流程。此前的桌面切片证据与 headless 浏览器证据不能代替这些最终检查。09 原生验收通过后，才领取和关闭 10；之后执行最终集成审查及工作树清理。
+用户解锁后，09 已在当前目标项目构建中实际完成 Finder 打开正确成片目录、正式视频播放、取消退出与确认退出后的服务清理，使用的是最新干净 standalone 完整导出验收保留的数据。10 仍须整合最新构建从空库创建、原生导入、审片修改、重新导出到退出及重开恢复的桌面主流程；已有切片证据与 headless 浏览器证据不代替该项整体验收。10 完成后执行最终集成审查及工作树清理。
 
 ## 媒体与服务范围
 

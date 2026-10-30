@@ -1,6 +1,6 @@
 # 工单 09：正式导出、任务目录与版本归档验收
 
-日期：2026-10-30，Mac arm64。分支 `ticket/09-export`，基于集成提交 `12eb9d1`；生产服务复用该提交通过验收的独立 `.next` 与桌面构建，本项未修改产品代码。
+日期：2026-10-30，Mac arm64。分支 `ticket/09-export`，初始自动验收基于集成提交 `12eb9d1`。最终原生补验使用当前目标项目提交 `c5c4534` 的桌面构建 `nnKZNteQqDLBPzDtF_liV`，其运行代码与已完成干净源码、搬移复验的 `b85650e` 一致。本项未修改产品代码；关闭验收前本工作树已同步到 `c5c4534`，仅更新文档，未使用工作树残留的旧编译负载。
 
 ## 范围与边界
 
@@ -21,7 +21,13 @@
 
 ## Mac 目录打开
 
-前一轮主任务曾使用本项 `RhwYwB` 保留数据启动原生 Electron。任务中断后，原 PTY 会话 `44785` 返回 `Unknown process`；此前按 `runtime/server-entry.js` 名称查找进程漏掉了被 Next 更名的 Node 服务，不能据此认定服务已退出。后续实际请求旧端口 `57695` 的 `/api/desktop/health`，确认 `ownedInstance=true`，本实例服务仍在监听。主任务随后带该测试数据根运行正式 `scripts/stop-desktop.mjs`，有序停止并以 0 退出，再用 `lsof` 确认端口 `57695` 已无监听。此清理结果不计为原生 Finder 或退出界面验收通过；当前 Mac 仍锁屏，Finder 验收待用户解锁后继续。7 项验收中已完成 6 项，`Execution: claimed` 保持不变。本轮仅修正文档，未重新启动原生应用或修改测试数据。
+用户解锁后，主任务在原生 Mac 界面完成最终补验。通过当前目标项目 `/Users/liangpeijian/for-cc/实拍混剪-AI-movie-cutting/start-desktop.command` 启动，实际进程为该项目 `node_modules/electron/dist/Electron.app`，本机服务端口为 `49327`。数据使用最新干净 Git standalone 完整导出验收所保留的 `/private/tmp/live-mixcut-portable-sGbIBS/independent-data`，不使用旧应用数据。
+
+- 通过原生可访问性控制实际点击项目 `26326c0f-8c79-4a96-a3b3-bc802d458caa` → “第二批正式交付”（批次 `08e4960e-dddd-49ad-9457-bed8d948b643`）→ “导出成片” → “打开文件夹”。应用显示“已请求系统打开文件夹”。Finder 的“成片”窗口可访问性内容及当场屏幕截图共同确认文件 URL 指向该测试根下的 `storage/live-mixcut/exports/20261030-K店-EXPORT09-实拍混剪-技术验收/成片`，其中只有 `EXPORT09-脚本12-第01份-f3-v3.mp4`（约 1.2 MB）、`EXPORT09-脚本12-第01份-f3-v3-封面.jpg`（约 42 KB）和 `清单.csv`（约 5 KB）。证据包含真实 Finder 展示，不以接口返回代替。
+- 实际点击原生应用正式成片播放器的播放控件，运动色条可见，播放位置到达 `6.33333` 秒并结束。该记录与浏览器自动播放、FFmpeg 解码证据分别记录。
+- 原生 `Super+w` 打开“停止服务并退出”确认框，点击“取消”后，实际健康请求仍返回 HTTP 200，且保留同一本实例身份。再次 `Super+w`，点击“确定关闭并退出”后，终端会话 `3426` 以 0 退出，服务状态文件消失，端口 `49327` 健康请求为 `ECONNREFUSED`。本次拥有的原生应用与服务均已关闭。
+
+原生屏幕截图展示在主任务会话中，没有另存 PNG，因此不提供不存在的截图文件链接。可复核的观察事实、构建与数据身份见[原生补验记录](09-export/native-export.json)。09 的 7 项验收全部通过，`Execution: resolved`。本次使用已有完整测试交付补验目录与播放、退出行为；从空库新建任务、原生导入、编辑并再次导出的整体验收仍由 10 完成，10 尚未领取。
 
 ## 复现与保留证据
 
@@ -45,6 +51,6 @@ npm run lint
 
 提交内证据：[最新编辑审片](09-export/latest-edited-review.jpg)、[首版正式导出](09-export/first-formal-export.jpg)、[重启后第三版播放](09-export/reopened-v3-formal-export.jpg)、[第三版正文帧](09-export/v3-body.jpg)、[配对封面](09-export/paired-cover.jpg)、[机器报告](09-export/report.json)、[当前清单](09-export/清单.csv)。
 
-最终全绿自动验收数据根为 `/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-production-HnZL41`。原生验收另使用同内容、不同记录 ID 的前一轮保留根 `/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-production-RhwYwB`，项目 `30c80e1e-aef7-4982-a4e9-4a19c6aa96ee`、第二批 `9f9e8447-beef-4c8e-8e72-9051da99b2d7`、计划 `955a88b9-437e-4f35-953c-f9d6a309b225`。其导出目录是该根下的 `storage/live-mixcut/exports/20261030-K店-EXPORT09-实拍混剪-技术验收/成片`。两轮都保留测试输入、证书和完整 v1/v2/v3 交付。
+最初全绿自动验收数据根为 `/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-production-HnZL41`。此前另保留同内容、不同记录 ID 的 `/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-production-RhwYwB`；该次锁屏尝试不作为原生通过证据。最终补验使用上文 `live-mixcut-portable-sGbIBS/independent-data`，其项目、批次、计划和交付指纹对应[最新搬移主链报告](pre-review-fixes/final-portable-report.json)，与原生记录中 Finder 观察到的路径一致。
 
-补充回归日志：`/private/tmp/live-mixcut-09-mixed-publish-red.log`（修复前缺少 G1 分析）、`/private/tmp/live-mixcut-09-mixed-publish-green.log`、`/private/tmp/live-mixcut-09-fixture-default-publish.log`、`/private/tmp/live-mixcut-09-fixture-narration-publish-green.log`。补充检查仍为类型检查通过、ESLint 0 错误及 3 条既有警告。Mac 验收仍为 6/7，`Execution: claimed`；本次未启动原生应用或操作保留数据。
+补充回归日志：`/private/tmp/live-mixcut-09-mixed-publish-red.log`（修复前缺少 G1 分析）、`/private/tmp/live-mixcut-09-mixed-publish-green.log`、`/private/tmp/live-mixcut-09-fixture-default-publish.log`、`/private/tmp/live-mixcut-09-fixture-narration-publish-green.log`。补充检查仍为类型检查通过、ESLint 0 错误及 3 条既有警告。原生补验由主任务实际执行；本次关闭工单的补丁仅记录证据，没有再次启动应用、运行测试或修改测试数据。
