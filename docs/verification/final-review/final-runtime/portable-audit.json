@@ -1,0 +1,144 @@
+{
+  "label": "final-clean-build",
+  "preflightOnly": false,
+  "date": "2026-10-30T04:10:25.960Z",
+  "sourceBuildRoot": "/private/tmp/live-mixcut-clean-final-review-nQcrX1",
+  "driverRoot": "/private/tmp/live-mixcut-clean-final-review-nQcrX1",
+  "sourceRevision": null,
+  "relocation": "/private/tmp/live-mixcut-portable-mlVkyT",
+  "payload": "/private/tmp/live-mixcut-portable-mlVkyT/.next/standalone",
+  "evidence": "/private/tmp/live-mixcut-portable-mlVkyT/evidence",
+  "dataRoot": "/private/tmp/live-mixcut-portable-mlVkyT/independent-data",
+  "copied": "only the prebuilt .next/standalone directory",
+  "fileCount": 7625,
+  "links": [
+    {
+      "relative": "packaging/node_modules/.bin/browsers",
+      "target": "/private/tmp/live-mixcut-portable-mlVkyT/.next/standalone/packaging/node_modules/@puppeteer/browsers/lib/main-cli.js"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/esbuild",
+      "target": "/private/tmp/live-mixcut-portable-mlVkyT/.next/standalone/packaging/node_modules/esbuild/bin/esbuild"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/giget",
+      "target": "/private/tmp/live-mixcut-portable-mlVkyT/.next/standalone/packaging/node_modules/giget/dist/cli.mjs"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/hyperframes",
+      "target": "/private/tmp/live-mixcut-portable-mlVkyT/.next/standalone/packaging/node_modules/hyperframes/bin/hyperframes.mjs"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/hyperframes-localize-fonts",
+      "target": "/private/tmp/live-mixcut-portable-mlVkyT/.next/standalone/packaging/node_modules/hyperframes/bin/hyperframes-localize-fonts.mjs"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/is-docker",
+      "target": "/private/tmp/live-mixcut-portable-mlVkyT/.next/standalone/packaging/node_modules/is-docker/cli.js"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/is-inside-container",
+      "target": "/private/tmp/live-mixcut-portable-mlVkyT/.next/standalone/packaging/node_modules/is-inside-container/cli.js"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/nanoid",
+      "target": "/private/tmp/live-mixcut-portable-mlVkyT/.next/standalone/packaging/node_modules/nanoid/bin/nanoid.cjs"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/prettier",
+      "target": "/private/tmp/live-mixcut-portable-mlVkyT/.next/standalone/packaging/node_modules/prettier/bin/prettier.cjs"
+    },
+    {
+      "relative": "packaging/node_modules/.bin/semver",
+      "target": "/private/tmp/live-mixcut-portable-mlVkyT/.next/standalone/packaging/node_modules/semver/bin/semver.js"
+    }
+  ],
+  "externalLinks": [],
+  "credentialPaths": [],
+  "forbiddenRootsAbsent": [
+    "data",
+    "storage",
+    "outputs",
+    ".git",
+    ".cache",
+    ".scratch",
+    "docs",
+    "scripts",
+    "desktop",
+    "dist-desktop",
+    ".venv-litellm",
+    "python-runtime"
+  ],
+  "buildId": "dlHaFX_tI_5--fUrstphO",
+  "buildStamp": {
+    "version": 1,
+    "newestSourceMs": 1793333150000,
+    "newestSourcePath": "app/api/company-provider/health/route.ts",
+    "newestDepsMs": 1793333150000,
+    "writtenAt": "2026-10-30T04:09:32.786Z"
+  },
+  "fingerprints": {
+    "server.js": "8a41c8b76fdc478bbc7cd15f834e4b68c6dc2447b6e9a119cbd7afd217c447b8",
+    "runtime/server-entry.js": "a3475eff57044713fe47a8a2ac4f7ab587df7b14365e5a61616ada000378de0b",
+    "packaging/package-video.mjs": "538e270e8453f9a2493b4bd3e4080a3ca9bad301c2816e6e226d34a3c823654a",
+    "packaging/film-runtime.json": "1c7fe66625cb2519c9375e11881a958ecff0f689da3a17f9ea661f8902bd8239"
+  },
+  "tracedSourceDirectories": [
+    "app",
+    "components",
+    "lib"
+  ],
+  "tracedSourceNote": "These directories were already present in the built Next payload; no checkout source folders were added.",
+  "machine": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "node": "v22.22.2"
+  },
+  "clearedInheritedEnvironmentKeys": [
+    "ALL_PROXY",
+    "HTTPS_PROXY",
+    "HTTP_PROXY",
+    "NO_PROXY",
+    "all_proxy",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy",
+    "LIVE_MIXCUT_PREFLIGHT_BUILD_ROOT",
+    "LIVE_MIXCUT_PREFLIGHT_DRIVER_ROOT",
+    "LIVE_MIXCUT_PREFLIGHT_LABEL"
+  ],
+  "fixtureRuntimeOverrides": {
+    "CREATIVE_STUDIO_PACKAGING_DIR": "",
+    "CREATIVE_STUDIO_PACKAGING_NODE": "",
+    "CREATIVE_STUDIO_FFMPEG": "",
+    "CREATIVE_STUDIO_FFPROBE": "",
+    "CREATIVE_STUDIO_APPLICATION_ROOT": "",
+    "CREATIVE_STUDIO_STANDALONE_ROOT": "",
+    "CREATIVE_STUDIO_SERVER_ROOT": "/private/tmp/live-mixcut-portable-mlVkyT/.next/standalone",
+    "CREATIVE_STUDIO_STANDALONE_SERVER": "/private/tmp/live-mixcut-portable-mlVkyT/.next/standalone/server.js",
+    "CREATIVE_STUDIO_INSTANCE_ID": "698eff09-9cbf-4769-a801-ae4efa8586ec",
+    "NODE_PATH": "",
+    "NODE_OPTIONS": ""
+  },
+  "result": "passed",
+  "publications": [
+    {
+      "name": "v1",
+      "video": "live-mixcut/exports/20261030-K店-EXPORT09-实拍混剪-技术验收/成片/EXPORT09-脚本12-第01份-f3.mp4",
+      "cover": "live-mixcut/exports/20261030-K店-EXPORT09-实拍混剪-技术验收/成片/EXPORT09-脚本12-第01份-f3-封面.jpg",
+      "fullRenderContractHash": "rnd_2df3ef66d6f7ee1fcec62dc444276435"
+    },
+    {
+      "name": "v2",
+      "video": "live-mixcut/exports/20261030-K店-EXPORT09-实拍混剪-技术验收/成片/EXPORT09-脚本12-第01份-f3-v2.mp4",
+      "cover": "live-mixcut/exports/20261030-K店-EXPORT09-实拍混剪-技术验收/成片/EXPORT09-脚本12-第01份-f3-v2-封面.jpg",
+      "fullRenderContractHash": "rnd_80513780643d85910b518ee763c43daf"
+    },
+    {
+      "name": "v3",
+      "video": "live-mixcut/exports/20261030-K店-EXPORT09-实拍混剪-技术验收/成片/EXPORT09-脚本12-第01份-f3-v3.mp4",
+      "cover": "live-mixcut/exports/20261030-K店-EXPORT09-实拍混剪-技术验收/成片/EXPORT09-脚本12-第01份-f3-v3-封面.jpg",
+      "fullRenderContractHash": "rnd_d659159ab00b4692404bd53609bd9fec"
+    }
+  ]
+}

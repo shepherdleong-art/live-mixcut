@@ -1,0 +1,8 @@
+{
+  "stateAbsent": true,
+  "origin": "http://127.0.0.1:49701",
+  "portError": "ECONNREFUSED",
+  "exitCode": 0,
+  "fixtureCalls": 5,
+  "fixtureErrors": 0
+}

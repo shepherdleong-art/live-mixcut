@@ -1,0 +1,67 @@
+{
+  "origin": "http://127.0.0.1:49701",
+  "instanceId": "9e9955c9-b5a8-4720-b2c2-128b7ade29b0",
+  "cardsEqual": true,
+  "tasks": [
+    {
+      "id": "00e17924-9feb-4460-9846-f40e031c90ab",
+      "status": "succeeded",
+      "attemptCount": 1
+    },
+    {
+      "id": "0b332a70-f9a0-4516-b37c-22c622e66c13",
+      "status": "succeeded",
+      "attemptCount": 1
+    },
+    {
+      "id": "0dc7f02f-d127-4ddc-8079-df4efab612e9",
+      "status": "succeeded",
+      "attemptCount": 1
+    },
+    {
+      "id": "32363949-fa6a-4ed8-8f19-ca42d1921b88",
+      "status": "succeeded",
+      "attemptCount": 1
+    },
+    {
+      "id": "5154e11f-7f06-43b4-adb8-4026c581bd2b",
+      "status": "succeeded",
+      "attemptCount": 1
+    },
+    {
+      "id": "5966f1c9-b370-406b-a461-d1cf48cba8a3",
+      "status": "succeeded",
+      "attemptCount": 1
+    },
+    {
+      "id": "9f6babed-a05a-42e5-ac98-8fabf72130f3",
+      "status": "succeeded",
+      "attemptCount": 1
+    },
+    {
+      "id": "b176636b-55f7-407c-a0cf-dbf6969b0eaf",
+      "status": "succeeded",
+      "attemptCount": 1
+    },
+    {
+      "id": "ba771cdc-9326-46d7-a289-25e0ece2caf8",
+      "status": "succeeded",
+      "attemptCount": 1
+    },
+    {
+      "id": "bd03de98-486d-41ee-afaa-87a0de2b80e8",
+      "status": "succeeded",
+      "attemptCount": 1
+    },
+    {
+      "id": "ccaa4132-ae70-4ee7-9c01-61f3a49645ec",
+      "status": "succeeded",
+      "attemptCount": 1
+    },
+    {
+      "id": "d1a3cd85-21d9-4f47-b0ab-500373986547",
+      "status": "succeeded",
+      "attemptCount": 1
+    }
+  ]
+}

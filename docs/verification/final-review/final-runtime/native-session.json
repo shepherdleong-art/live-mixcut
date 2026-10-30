@@ -1,0 +1,95 @@
+{
+  "date": "2026-10-30",
+  "repo": "/Users/liangpeijian/for-cc/实拍混剪-AI-movie-cutting",
+  "root": "/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-production-p5xDib",
+  "inputsDir": "/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-production-p5xDib/test-inputs",
+  "cert": "/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-production-p5xDib/fixture-cert.pem",
+  "fixtureOrigin": "https://127.0.0.1:58267",
+  "providerId": "dca9d586-cd41-47a5-8a8a-a3ebcd81257b",
+  "book": "/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-production-p5xDib/test-inputs/Mac原生脚本.xlsx",
+  "vo": "/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-production-p5xDib/test-inputs/VO1_口播_真人_“坐得稳。”_.mp4",
+  "detail": "/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-production-p5xDib/test-inputs/G1_展示.mp4",
+  "initialProjects": 0,
+  "initialCalls": 0,
+  "events": [
+    {
+      "kind": "launch",
+      "pid": 56635,
+      "time": "2026-10-30T03:14:51.816Z"
+    },
+    {
+      "kind": "desktop-exit",
+      "code": 0,
+      "signal": null,
+      "time": "2026-10-30T03:39:22.977Z"
+    },
+    {
+      "kind": "launch",
+      "pid": 68118,
+      "time": "2026-10-30T04:09:10.241Z"
+    },
+    {
+      "kind": "desktop-exit",
+      "code": 0,
+      "signal": null,
+      "time": "2026-10-30T04:42:40.206Z"
+    },
+    {
+      "kind": "launch",
+      "pid": 72703,
+      "time": "2026-10-30T04:43:00.766Z"
+    },
+    {
+      "kind": "desktop-exit",
+      "code": 0,
+      "signal": null,
+      "time": "2026-10-30T04:47:50.703Z"
+    }
+  ],
+  "calls": [
+    {
+      "kind": "vision",
+      "model": "fixture-model",
+      "images": 4
+    },
+    {
+      "kind": "asr",
+      "bytes": 128078
+    },
+    {
+      "kind": "judgment",
+      "model": "fixture-model",
+      "lines": [
+        {
+          "lineIndex": 0,
+          "text": "坐得稳。"
+        },
+        {
+          "lineIndex": 1,
+          "text": "轻松擦洗。"
+        }
+      ],
+      "voiceOvers": [
+        {
+          "logicalCode": "VO1",
+          "speechText": "坐得稳",
+          "plannedLine": "坐得稳。"
+        }
+      ],
+      "materials": [
+        "db7baae2-34b8-4d09-babc-6e1c29477aa8"
+      ]
+    },
+    {
+      "kind": "tts",
+      "text": "轻松擦洗。",
+      "voice": "Cherry"
+    },
+    {
+      "kind": "alignment",
+      "text": "轻松擦洗。",
+      "bytes": 192078
+    }
+  ],
+  "fixtureErrors": []
+}

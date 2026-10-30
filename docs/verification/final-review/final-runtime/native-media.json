@@ -1,0 +1,61 @@
+{
+  "video": "/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-production-p5xDib/storage/live-mixcut/exports/20261030-K店-FINAL-MAC-实拍混剪-最终技术验收/成片/FINAL-MAC-脚本1-第01份-f3.mp4",
+  "files": [
+    {
+      "path": "/Users/liangpeijian/for-cc/实拍混剪-AI-movie-cutting/outputs/verification/final-review-native/delivery/FINAL-MAC-脚本1-第01份-f3-封面.jpg",
+      "bytes": 34490,
+      "sha256": "a5f98b51e0f74674e9e936b8ce17f7407baac8f046e80ea6c2f2af37541caabf"
+    },
+    {
+      "path": "/Users/liangpeijian/for-cc/实拍混剪-AI-movie-cutting/outputs/verification/final-review-native/delivery/FINAL-MAC-脚本1-第01份-f3.mp4",
+      "bytes": 1156356,
+      "sha256": "7c260c047619cb6d4e9050aa29d74e7fc6963e3be1a9356d22d6b655f01848e2"
+    },
+    {
+      "path": "/Users/liangpeijian/for-cc/实拍混剪-AI-movie-cutting/outputs/verification/final-review-native/delivery/清单.csv",
+      "bytes": 4096,
+      "sha256": "b26b839be92786ed40cbb934cc2a90778e512fa1ea1bdf6a338f4ffe673c1dd0"
+    }
+  ],
+  "duration": 6.334,
+  "streams": [
+    {
+      "type": "video",
+      "codec": "h264",
+      "width": 1080,
+      "height": 1440,
+      "frameRate": "24/1"
+    },
+    {
+      "type": "audio",
+      "codec": "aac",
+      "frameRate": "0/0",
+      "sampleRate": "48000"
+    }
+  ],
+  "decodedFully": true,
+  "audioWindows": [
+    {
+      "start": 1.25,
+      "at440": {
+        "power": 0.0004208925700802126,
+        "rms": 0.12562422882071503
+      },
+      "at660": {
+        "power": 126173.22115791286,
+        "rms": 0.12562422882071503
+      }
+    },
+    {
+      "start": 4.25,
+      "at440": {
+        "power": 124853.85822501619,
+        "rms": 0.1249269865879804
+      },
+      "at660": {
+        "power": 0.0000012163501972197436,
+        "rms": 0.1249269865879804
+      }
+    }
+  ]
+}

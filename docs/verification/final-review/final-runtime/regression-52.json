@@ -1,0 +1,6 @@
+{
+  "sourceRevision": "0fef0edf4caee9c1a212111b5635cce2fdb0ac2a",
+  "command": "node scripts/live-mixcut-port/run-tests.mjs --all",
+  "exitCode": 0,
+  "log": "/Users/liangpeijian/for-cc/实拍混剪-AI-movie-cutting/outputs/verification/final-completion-checks/regression-52.log"
+}

@@ -37,5 +37,12 @@
     }
   ],
   "preservation": "Needed ignored verification media preserved in original target outputs/verification/ before archival.",
-  "boundary": "App ownership protection; not automatic approval rejection. No force removal or changes to other chats."
+  "boundary": "App ownership protection; not automatic approval rejection. No force removal or changes to other chats.",
+  "finalReviewFixes": {
+    "root": "/Users/liangpeijian/.codex/worktrees/mixcut-review-fixes/实拍混剪-AI-movie-cutting",
+    "ignoredEvidencePreservedAt": "/Users/liangpeijian/for-cc/实拍混剪-AI-movie-cutting/outputs/verification/review-fixes-worktree",
+    "result": "retained-primary-checkout",
+    "officialArchiveMessage": "The task's primary checkout cannot be removed.",
+    "forcedRemoval": false
+  }
 }

@@ -1,0 +1,30 @@
+{
+  "sourceRevision": "0fef0edf4caee9c1a212111b5635cce2fdb0ac2a",
+  "results": [
+    {
+      "command": [
+        "npm",
+        "run",
+        "build"
+      ],
+      "exitCode": 0,
+      "signal": null,
+      "log": "/Users/liangpeijian/for-cc/实拍混剪-AI-movie-cutting/outputs/verification/final-completion-checks/build.log"
+    },
+    {
+      "command": [
+        "npm",
+        "run",
+        "build:desktop"
+      ],
+      "exitCode": 0,
+      "signal": null,
+      "log": "/Users/liangpeijian/for-cc/实拍混剪-AI-movie-cutting/outputs/verification/final-completion-checks/build-desktop.log"
+    }
+  ],
+  "executionEnvironment": "require_escalated; build jobs run sequentially",
+  "documentationOnlyWorkingChanges": [
+    "docs/verification/final-integration-review.md"
+  ],
+  "buildId": "fcZi_8W9-tPZDrvzOxgwe"
+}

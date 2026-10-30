@@ -1,0 +1,45 @@
+{
+  "sourceRevision": "0fef0edf4caee9c1a212111b5635cce2fdb0ac2a",
+  "cleanRoot": "/private/tmp/live-mixcut-clean-final-review-nQcrX1",
+  "archive": "/private/tmp/live-mixcut-clean-final-review-nQcrX1.tar",
+  "sourceMethod": "exact Git archive; dependencies and pinned packaging resources independently installed by this new application only",
+  "archiveBytes": 77148160,
+  "archiveSha256": "5608e65b1ba688165c3eaf0322e53bc02c4665787436921ed07750da0b0f34fc",
+  "documentationOnlyWorkingChanges": [
+    "docs/verification/final-integration-review.md",
+    "docs/verification/final-review/native-progress-and-auto-publication-red.json",
+    "docs/verification/final-review/portable-auto-publication-red.json",
+    "docs/verification/final-review/portable-auto-publication-red.png",
+    "docs/verification/final-review/spec-recheck.md",
+    "docs/verification/final-review/standards-recheck.md"
+  ],
+  "dependencySources": [
+    "/Users/liangpeijian/for-cc/实拍混剪-AI-movie-cutting/node_modules",
+    "/Users/liangpeijian/for-cc/实拍混剪-AI-movie-cutting/packaging/node_modules",
+    "/Users/liangpeijian/for-cc/实拍混剪-AI-movie-cutting/packaging/runtime"
+  ],
+  "results": [
+    {
+      "command": [
+        "npm",
+        "run",
+        "build"
+      ],
+      "exitCode": 0,
+      "signal": null,
+      "log": "/Users/liangpeijian/for-cc/实拍混剪-AI-movie-cutting/outputs/verification/final-completion-build/build.log"
+    },
+    {
+      "command": [
+        "npm",
+        "run",
+        "build:desktop"
+      ],
+      "exitCode": 0,
+      "signal": null,
+      "log": "/Users/liangpeijian/for-cc/实拍混剪-AI-movie-cutting/outputs/verification/final-completion-build/build-desktop.log"
+    }
+  ],
+  "nativeAcceptance": "Separate actual native UI evidence; this record proves source/build provenance.",
+  "buildId": "dlHaFX_tI_5--fUrstphO"
+}

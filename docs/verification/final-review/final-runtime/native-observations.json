@@ -1,0 +1,59 @@
+{
+  "date": "2026-10-30",
+  "method": "CUA native Electron controls, public read-only API cross-checks and real FFmpeg decode; no Playwright/CDP substitute for the native observations",
+  "initialPhase": {
+    "sourceRevision": "212f0d91181a11139cdc2dbfffa3dbb4c81bdc0b",
+    "buildId": "3kRFTRjVprnlaxW2tLgq8",
+    "initialProjects": 0,
+    "completed": [
+      "native task creation",
+      "native two-video and XLSX file selection",
+      "explicit four-frame vision analysis",
+      "Cherry voice selection",
+      "mixed VO/TTS V2 generation",
+      "sidebar draft -> running -> completed",
+      "subtitle editing and review"
+    ],
+    "failure": "successful formal render did not auto-publish; preserved as red evidence"
+  },
+  "finalPhase": {
+    "sourceRevision": "0fef0edf4caee9c1a212111b5635cce2fdb0ac2a",
+    "buildId": "fcZi_8W9-tPZDrvzOxgwe",
+    "sameIndependentDataRoot": true,
+    "subtitle": "最终交付字幕已保存。",
+    "subtitleRevision": 2,
+    "oldRenderTask": "0dc7f02f-d127-4ddc-8079-df4efab612e9",
+    "newRenderTask": "ba771cdc-9326-46d7-a289-25e0ece2caf8",
+    "preExportFullRenderTask": null,
+    "exportButtonClicks": 1,
+    "refreshOrSecondExportClickWhileRendering": false,
+    "existingPlaceholderWarningsAccepted": 2,
+    "automaticPublication": true,
+    "uiSuccessfulExports": 1,
+    "videoArtifactId": "640d9eb8-a38d-4e8b-a72b-4a7c340d1589",
+    "coverArtifactId": "835a2c72-7080-4a0f-9351-2c874d409d7d",
+    "playerBeforeExitSeconds": 6.33333,
+    "finderObservedFiles": [
+      "FINAL-MAC-脚本1-第01份-f3.mp4",
+      "FINAL-MAC-脚本1-第01份-f3-封面.jpg",
+      "清单.csv"
+    ],
+    "cancelQuitHealthSameInstance": true,
+    "normalQuitExitCode": 0,
+    "reopenNativeSidebar": "已完成 · 已生成",
+    "reopenNativeApproval": "已确认 1 / 1",
+    "reopenNativeSubtitle": "最终交付字幕已保存。",
+    "reopenPlayerSeconds": 6.33333,
+    "fullCardsEqualAfterRestart": true,
+    "stableTasks": 12,
+    "allAttemptCounts": 1,
+    "fixtureCalls": 5,
+    "fixtureErrors": 0,
+    "finalQuitExitCode": 0,
+    "finalPortClosed": true,
+    "stateFileAbsent": true,
+    "fixtureControllerClosed": true
+  },
+  "captureLimits": "Some native screenshots and AX updates lagged behind actual state. Used fresh native menu/window observations and API/media cross-checks; the rendered subtitle JPEG is a decoded actual MP4 frame, not a native screenshot. No new native PNG is claimed.",
+  "acceptanceA": "Synthetic test footage and local controlled HTTPS AI fixture; no paid providers or user product footage. User performs final real-model/product review."
+}
