@@ -1,0 +1,41 @@
+{
+  "date": "2026-10-30",
+  "archived": [
+    "/Users/liangpeijian/.codex/worktrees/mixcut-06-recovery/实拍混剪-AI-movie-cutting",
+    "/Users/liangpeijian/.codex/worktrees/mixcut-07-editing/实拍混剪-AI-movie-cutting",
+    "/Users/liangpeijian/.codex/worktrees/mixcut-08-packaging/实拍混剪-AI-movie-cutting",
+    "/Users/liangpeijian/.codex/worktrees/mixcut-09-export/实拍混剪-AI-movie-cutting"
+  ],
+  "protected": [
+    {
+      "root": "/Users/liangpeijian/.codex/worktrees/mixcut-01-desktop/实拍混剪-AI-movie-cutting",
+      "reason": "Official archive returned: Another active task still uses this worktree."
+    },
+    {
+      "root": "/Users/liangpeijian/.codex/worktrees/mixcut-02-settings/实拍混剪-AI-movie-cutting",
+      "reason": "Official archive returned: Another active task still uses this worktree."
+    },
+    {
+      "root": "/Users/liangpeijian/.codex/worktrees/mixcut-03-import/实拍混剪-AI-movie-cutting",
+      "reason": "Official archive returned: Another active task still uses this worktree."
+    },
+    {
+      "root": "/Users/liangpeijian/.codex/worktrees/mixcut-04-analysis/实拍混剪-AI-movie-cutting",
+      "reason": "Official archive returned: Another active task still uses this worktree."
+    },
+    {
+      "root": "/Users/liangpeijian/.codex/worktrees/mixcut-05-preview/实拍混剪-AI-movie-cutting",
+      "reason": "Official archive returned: Another active task still uses this worktree."
+    },
+    {
+      "root": "/Users/liangpeijian/.codex/worktrees/mixcut-delivery-prep/实拍混剪-AI-movie-cutting",
+      "reason": "Official archive returned: Another active task still uses this worktree."
+    },
+    {
+      "root": "/Users/liangpeijian/.codex/worktrees/mixcut-review-fixes/实拍混剪-AI-movie-cutting",
+      "reason": "Current working tree retained for final fixes."
+    }
+  ],
+  "preservation": "Needed ignored verification media preserved in original target outputs/verification/ before archival.",
+  "boundary": "App ownership protection; not automatic approval rejection. No force removal or changes to other chats."
+}
