@@ -625,5 +625,5 @@
   ],
   "pageErrors": [],
   "fixtureErrors": [],
-  "nativeFinder": "pending parent native Mac acceptance; browser HTTP is not native UI evidence"
+  "nativeFinder": "passed in the subsequent native Mac acceptance; see native-export.json for its distinct build, dataset and observed evidence"
 }

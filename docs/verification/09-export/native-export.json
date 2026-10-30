@@ -1,0 +1,65 @@
+{
+  "date": "2026-10-30",
+  "status": "passed",
+  "ticket": "09",
+  "execution": "resolved",
+  "evidenceSource": "Parent agent's actual native CUA accessibility controls, Finder accessibility inspection, screen observation and health/terminal checks after the user unlocked the Mac",
+  "launcher": "/Users/liangpeijian/for-cc/实拍混剪-AI-movie-cutting/start-desktop.command",
+  "nativeApplication": "/Users/liangpeijian/for-cc/实拍混剪-AI-movie-cutting/node_modules/electron/dist/Electron.app",
+  "sourceRevision": "c5c4534302131022af1fceba768d5bba66af4792",
+  "equivalentRuntimeRevision": "b85650e68b00832d461fec43d8d1aa24dbf63607",
+  "buildId": "nnKZNteQqDLBPzDtF_liV",
+  "origin": "http://127.0.0.1:49327",
+  "dataRoot": "/private/tmp/live-mixcut-portable-sGbIBS/independent-data",
+  "productionDataEvidence": "../pre-review-fixes/final-portable-report.json",
+  "projectId": "26326c0f-8c79-4a96-a3b3-bc802d458caa",
+  "batchId": "08e4960e-dddd-49ad-9457-bed8d948b643",
+  "planId": "c371232e-b9b2-42de-ade9-9940725fd008",
+  "outputVersionId": "1bc85320-5f07-4d60-b7c9-7005152cfadc",
+  "nativeNavigation": ["project", "第二批正式交付", "导出成片", "打开文件夹"],
+  "applicationFeedback": "已请求系统打开文件夹",
+  "finder": {
+    "windowTitle": "成片",
+    "confirmedBy": ["actual Finder accessibility file URLs", "actual screen screenshot in parent conversation"],
+    "folder": "/private/tmp/live-mixcut-portable-sGbIBS/independent-data/storage/live-mixcut/exports/20261030-K店-EXPORT09-实拍混剪-技术验收/成片",
+    "files": [
+      { "name": "EXPORT09-脚本12-第01份-f3-v3.mp4", "displayedApproximateSize": "1.2 MB" },
+      { "name": "EXPORT09-脚本12-第01份-f3-v3-封面.jpg", "displayedApproximateSize": "42 KB" },
+      { "name": "清单.csv", "displayedApproximateSize": "5 KB" }
+    ]
+  },
+  "nativePlayer": {
+    "playControlActuallyClicked": true,
+    "movingColorBarsVisible": true,
+    "finalPositionSec": 6.33333,
+    "ended": true
+  },
+  "cancelExit": {
+    "keyboard": "Super+w",
+    "dialog": "停止服务并退出",
+    "action": "取消",
+    "healthStatus": 200,
+    "sameOwnedInstance": true
+  },
+  "confirmExit": {
+    "keyboard": "Super+w",
+    "action": "确定关闭并退出",
+    "terminalSessionId": 3426,
+    "exitCode": 0,
+    "serviceStateFileAbsent": true,
+    "healthError": "ECONNREFUSED",
+    "port": 49327,
+    "ownedApplicationAndServiceClosed": true
+  },
+  "screenshot": {
+    "observedInParentConversation": true,
+    "savedFile": null
+  },
+  "limits": {
+    "existingCompletedSyntheticDatasetUsed": true,
+    "freshNativeCreateImportEditExportStillBelongsToTicket": "10",
+    "ticket10Claimed": false,
+    "realPaidModelCalls": false,
+    "userProductAssetsUsed": false
+  }
+}
