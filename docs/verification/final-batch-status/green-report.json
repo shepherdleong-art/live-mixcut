@@ -1,0 +1,59 @@
+{
+  "checks": [
+    "success is consistent in public list, live sidebar and reloaded sidebar; blank sibling stays draft"
+  ],
+  "completedWorkspace": {
+    "batch": {
+      "id": "6c5df77e-5171-4d80-b0ec-b1bfd20cf940",
+      "name": "20261030-K店-STATUS-实拍混剪-技术验收",
+      "status": "completed",
+      "controlState": "running",
+      "currentVersionId": "8d942636-07d3-4dc9-ae9e-168da91994b9"
+    },
+    "counts": {
+      "total": 1,
+      "reviewable": 1,
+      "approvable": 1,
+      "approved": 0,
+      "processing": 0,
+      "needsAttention": 1,
+      "failed": 0
+    }
+  },
+  "list": {
+    "projectId": "76418b65-325b-459e-8237-d48f6dc6689d",
+    "batches": [
+      {
+        "id": "6c5df77e-5171-4d80-b0ec-b1bfd20cf940",
+        "projectId": "76418b65-325b-459e-8237-d48f6dc6689d",
+        "name": "20261030-K店-STATUS-实拍混剪-技术验收",
+        "createdAt": "2026-10-30T02:50:30.439Z",
+        "updatedAt": "2026-10-30T02:50:38.939Z",
+        "status": "completed",
+        "currentVersionId": "8d942636-07d3-4dc9-ae9e-168da91994b9",
+        "progressJson": "{\"succeeded\":8,\"failed\":0,\"total\":8}",
+        "deletedAt": null,
+        "controlState": "running",
+        "archivedAt": null,
+        "planningMode": "formula",
+        "batchExportDirName": ""
+      },
+      {
+        "id": "c51f8bd5-5196-49bb-8778-c28f21481373",
+        "projectId": "76418b65-325b-459e-8237-d48f6dc6689d",
+        "name": "空白批次",
+        "createdAt": "2026-10-30T02:50:36.682Z",
+        "updatedAt": "2026-10-30T02:50:36.682Z",
+        "status": "draft",
+        "currentVersionId": null,
+        "progressJson": "{}",
+        "deletedAt": null,
+        "controlState": "running",
+        "archivedAt": null,
+        "planningMode": "formula",
+        "batchExportDirName": ""
+      }
+    ]
+  },
+  "sidebar": "20261030-K店-STATUS-实拍混剪-技术验收\n制作中 · 已生成\n归档"
+}

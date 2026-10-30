@@ -1,0 +1,220 @@
+{
+  "checks": [
+    "partial and total failure agree across APIs; independent blank/completed siblings are unchanged",
+    "pause/stop are separate control states and late replies do not complete stopped work",
+    "retry advances only its current batch from partial to completed",
+    "opening an input revision keeps historical/current completed results intact",
+    "new input has independent running state and plan IDs; old completed outputs are not counted",
+    "real service restart preserves each aggregate and starts no duplicate work",
+    "success is consistent in public list, live sidebar and reloaded sidebar; blank sibling stays draft"
+  ],
+  "root": "/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-production-8FCxHQ",
+  "buildId": "mKQsFCyYE8HtwsNBc1pir",
+  "completedWorkspace": {
+    "batch": {
+      "id": "a8f99b2c-07d0-4579-bcd3-b0aa85d73c02",
+      "name": "20261030-K店-STATUS-实拍混剪-技术验收",
+      "status": "completed",
+      "controlState": "running",
+      "currentVersionId": "e1d7be26-81b2-4f5a-bf7f-d43c17b58de4"
+    },
+    "counts": {
+      "total": 1,
+      "reviewable": 1,
+      "approvable": 1,
+      "approved": 0,
+      "processing": 0,
+      "needsAttention": 1,
+      "failed": 0
+    }
+  },
+  "list": {
+    "projectId": "f7b617e7-5291-4c8e-8fd1-7919e83f20fc",
+    "batches": [
+      {
+        "id": "a8f99b2c-07d0-4579-bcd3-b0aa85d73c02",
+        "projectId": "f7b617e7-5291-4c8e-8fd1-7919e83f20fc",
+        "name": "20261030-K店-STATUS-实拍混剪-技术验收",
+        "createdAt": "2026-10-30T02:55:55.924Z",
+        "updatedAt": "2026-10-30T02:56:00.405Z",
+        "status": "completed",
+        "currentVersionId": "e1d7be26-81b2-4f5a-bf7f-d43c17b58de4",
+        "progressJson": "{\"succeeded\":8,\"failed\":0,\"total\":8}",
+        "deletedAt": null,
+        "controlState": "running",
+        "archivedAt": null,
+        "planningMode": "formula",
+        "batchExportDirName": ""
+      },
+      {
+        "id": "910523b5-9b1d-40bb-ac91-7b155d8f65b0",
+        "projectId": "f7b617e7-5291-4c8e-8fd1-7919e83f20fc",
+        "name": "空白批次",
+        "createdAt": "2026-10-30T02:55:56.795Z",
+        "updatedAt": "2026-10-30T02:55:56.795Z",
+        "status": "draft",
+        "currentVersionId": null,
+        "progressJson": "{}",
+        "deletedAt": null,
+        "controlState": "running",
+        "archivedAt": null,
+        "planningMode": "formula",
+        "batchExportDirName": ""
+      }
+    ]
+  },
+  "sidebar": "20261030-K店-STATUS-实拍混剪-技术验收\n制作中 · 已生成\n归档",
+  "calls": [
+    {
+      "kind": "columns",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "vision",
+      "model": "fixture-model",
+      "images": 4
+    },
+    {
+      "kind": "asr",
+      "bytes": 128078
+    },
+    {
+      "kind": "judgment",
+      "model": "fixture-model",
+      "lines": [
+        {
+          "lineIndex": 0,
+          "text": "坐得稳。"
+        },
+        {
+          "lineIndex": 1,
+          "text": "轻松擦洗。"
+        }
+      ],
+      "voiceOvers": [
+        {
+          "logicalCode": "VO1",
+          "speechText": "坐得稳",
+          "plannedLine": "坐得稳。"
+        }
+      ],
+      "materials": [
+        "1a741632-6bf1-4c50-b0a1-7ebbb4421cb3"
+      ]
+    },
+    {
+      "kind": "tts",
+      "text": "轻松擦洗。",
+      "voice": "Cherry"
+    },
+    {
+      "kind": "alignment",
+      "text": "轻松擦洗。",
+      "bytes": 192078
+    },
+    {
+      "kind": "columns",
+      "model": "fixture-model"
+    },
+    {
+      "kind": "vision",
+      "model": "fixture-model",
+      "images": 4
+    },
+    {
+      "kind": "judgment",
+      "model": "fixture-model",
+      "lines": [
+        {
+          "lineIndex": 0,
+          "text": "收纳更方便。"
+        }
+      ],
+      "voiceOvers": [],
+      "materials": [
+        "6555b60d-7037-4cce-b547-2f6fdc29c12b"
+      ]
+    },
+    {
+      "kind": "tts",
+      "text": "收纳更方便。",
+      "voice": "Cherry"
+    },
+    {
+      "kind": "asr",
+      "bytes": 128078
+    },
+    {
+      "kind": "alignment",
+      "text": "收纳更方便。",
+      "bytes": 192078
+    },
+    {
+      "kind": "asr",
+      "bytes": 128078
+    },
+    {
+      "kind": "asr",
+      "bytes": 128078
+    },
+    {
+      "kind": "judgment",
+      "model": "fixture-model",
+      "lines": [
+        {
+          "lineIndex": 0,
+          "text": "坐得稳。"
+        },
+        {
+          "lineIndex": 1,
+          "text": "轻松擦洗。"
+        }
+      ],
+      "voiceOvers": [
+        {
+          "logicalCode": "VO1",
+          "speechText": "坐得稳",
+          "plannedLine": "坐得稳。"
+        }
+      ],
+      "materials": [
+        "6555b60d-7037-4cce-b547-2f6fdc29c12b"
+      ]
+    },
+    {
+      "kind": "judgment",
+      "model": "fixture-model",
+      "lines": [
+        {
+          "lineIndex": 0,
+          "text": "坐得稳。"
+        },
+        {
+          "lineIndex": 1,
+          "text": "轻松擦洗。"
+        }
+      ],
+      "voiceOvers": [
+        {
+          "logicalCode": "VO1",
+          "speechText": "坐得稳",
+          "plannedLine": "坐得稳。"
+        }
+      ],
+      "materials": [
+        "6555b60d-7037-4cce-b547-2f6fdc29c12b"
+      ]
+    },
+    {
+      "kind": "tts",
+      "text": "轻松擦洗。",
+      "voice": "Cherry"
+    },
+    {
+      "kind": "alignment",
+      "text": "轻松擦洗。",
+      "bytes": 192078
+    }
+  ],
+  "fixtureErrors": []
+}

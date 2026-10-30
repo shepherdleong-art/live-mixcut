@@ -1,3 +1,4 @@
+import { refreshFormulaBatchStatus } from './batch-workspace.ts';
 import { processLifecycle } from '../process-lifecycle.ts';
 import { BatchApiUnavailableError } from './errors.ts';
 import type Database from 'better-sqlite3';
@@ -454,6 +455,12 @@ async function executeOne(
     return 'completed';
   } finally {
     clearInterval(heartbeat);
+    try {
+      if (claim.task.batchId) refreshFormulaBatchStatus(db, claim.task.projectId, claim.task.batchId);
+    } catch (error) {
+      // Aggregate repair cannot change an already settled attempt's result.
+      console.error('批次状态刷新失败:', error instanceof Error ? error.message : String(error));
+    }
     activeBatchTaskControllers.delete(controller);
   }
 }

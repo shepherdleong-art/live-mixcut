@@ -1,0 +1,7 @@
+PASS live-mixcut-batches.test.ts 6s
+PASS live-mixcut-generation.test.ts 1s
+PASS live-mixcut-input-revision.test.ts 1s
+PASS live-mixcut-execution.test.ts 2s
+PASS live-mixcut-voice-pipeline.test.ts 4s
+
+5/5 通过

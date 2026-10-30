@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { BatchControlState } from './tasks.ts';
 import type Database from 'better-sqlite3';
 import { type ColorSnapshotV1, type ColorSnapshotIdentity } from './color-pipeline.ts';
 import { fingerprintsEqual } from './fingerprint.ts';
@@ -14,6 +15,7 @@ export interface BatchProductionRow {
   name: string;
   planningMode?: BatchPlanningMode;
   status: BatchProductionStatus;
+  controlState?: BatchControlState;
   currentVersionId: string | null;
   progressJson: string;
   deletedAt: string | null;

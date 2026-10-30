@@ -1,3 +1,4 @@
+import { refreshFormulaBatchStatus } from '@/lib/live-mixcut/batch-workspace';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
 import { assertBatchApiReady } from '@/lib/live-mixcut/runtime-readiness';
@@ -26,6 +27,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
     await assertBatchApiReady();
     ensureBatchSchedulerStarted();
     const db = getDb();
+    refreshFormulaBatchStatus(db, projectId, id);
     const view = getBatchTasksView(db, projectId, id);
     return NextResponse.json(view, { headers: BATCH_NO_STORE_HEADERS });
   } catch (error) {

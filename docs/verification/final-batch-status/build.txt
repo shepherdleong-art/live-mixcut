@@ -1,0 +1,112 @@
+
+> live-mixcut@0.1.0 build
+> node scripts/build-production.mjs
+
+正在准备隔离构建目录（仅源码和依赖，不扫描本地素材）…
+▲ Next.js 16.2.7 (Turbopack)
+
+  Creating an optimized production build ...
+Turbopack build encountered 1 warnings:
+./next.config.ts
+Encountered unexpected file in NFT list
+A file was traced that indicates that the whole project was traced unintentionally. Somewhere in the import trace below, there are:
+- filesystem operations (like path.join, path.resolve or fs.readFile), or
+- very dynamic requires (like require('./' + foo)).
+To resolve this, you can
+- remove them if possible, or
+- only use them in development, or
+- make sure they are statically scoped to some subfolder: path.join(process.cwd(), 'data', bar), or
+- add ignore comments: path.join(/*turbopackIgnore: true*/ process.cwd(), bar)
+
+Import trace:
+  App Route:
+    ./next.config.ts
+    ./app/api/live-mixcut/batches/[id]/exports/reveal/route.ts
+
+
+✓ Compiled successfully in 4.1s
+  Running next.config.js provided runAfterProductionCompile ...
+✓ Completed runAfterProductionCompile in 14ms
+  Running TypeScript ...
+  Finished TypeScript in 4.5s ...
+  Collecting page data using 9 workers ...
+  Generating static pages using 9 workers (0/18) ...
+  Generating static pages using 9 workers (4/18) 
+  Generating static pages using 9 workers (8/18) 
+  Generating static pages using 9 workers (13/18) 
+✓ Generating static pages using 9 workers (18/18) in 122ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ƒ /
+├ ƒ /_not-found
+├ ƒ /api/company-provider/health
+├ ƒ /api/desktop/activity
+├ ƒ /api/desktop/health
+├ ƒ /api/final-edit-bgm
+├ ƒ /api/final-edit-bgm/[id]/file
+├ ƒ /api/final-edit/capabilities
+├ ƒ /api/font-favorites
+├ ƒ /api/live-mixcut/assets/[assetId]/preview
+├ ƒ /api/live-mixcut/assets/[assetId]/thumbnail
+├ ƒ /api/live-mixcut/assets/import
+├ ƒ /api/live-mixcut/batches
+├ ƒ /api/live-mixcut/batches/[id]
+├ ƒ /api/live-mixcut/batches/[id]/archive
+├ ƒ /api/live-mixcut/batches/[id]/control
+├ ƒ /api/live-mixcut/batches/[id]/exports
+├ ƒ /api/live-mixcut/batches/[id]/exports/reveal
+├ ƒ /api/live-mixcut/batches/[id]/formula/external-narration
+├ ƒ /api/live-mixcut/batches/[id]/formula/generation
+├ ƒ /api/live-mixcut/batches/[id]/formula/imports
+├ ƒ /api/live-mixcut/batches/[id]/formula/input-revisions
+├ ƒ /api/live-mixcut/batches/[id]/formula/manual-speech
+├ ƒ /api/live-mixcut/batches/[id]/formula/material-notes
+├ ƒ /api/live-mixcut/batches/[id]/formula/materials
+├ ƒ /api/live-mixcut/batches/[id]/formula/outputs/[planId]/manual-audio
+├ ƒ /api/live-mixcut/batches/[id]/formula/outputs/[planId]/narration
+├ ƒ /api/live-mixcut/batches/[id]/formula/outputs/[planId]/preview
+├ ƒ /api/live-mixcut/batches/[id]/formula/outputs/[planId]/preview/media
+├ ƒ /api/live-mixcut/batches/[id]/formula/outputs/[planId]/restore-line
+├ ƒ /api/live-mixcut/batches/[id]/formula/outputs/[planId]/selection
+├ ƒ /api/live-mixcut/batches/[id]/formula/ranges
+├ ƒ /api/live-mixcut/batches/[id]/formula/replacement-hints
+├ ƒ /api/live-mixcut/batches/[id]/formula/selection-rules
+├ ƒ /api/live-mixcut/batches/[id]/formula/settings
+├ ƒ /api/live-mixcut/batches/[id]/outputs/[planId]/arrangement
+├ ƒ /api/live-mixcut/batches/[id]/outputs/[planId]/clips
+├ ƒ /api/live-mixcut/batches/[id]/outputs/[planId]/media
+├ ƒ /api/live-mixcut/batches/[id]/outputs/[planId]/packaging-preview
+├ ƒ /api/live-mixcut/batches/[id]/outputs/review
+├ ƒ /api/live-mixcut/batches/[id]/tasks
+├ ƒ /api/live-mixcut/batches/[id]/workspace
+├ ƒ /api/live-mixcut/bgm
+├ ƒ /api/live-mixcut/luts/[id]/file
+├ ƒ /api/live-mixcut/preview/[assetId]
+├ ƒ /api/live-mixcut/projects
+├ ƒ /api/live-mixcut/projects/[projectId]
+├ ƒ /api/live-mixcut/readiness
+├ ƒ /api/live-mixcut/recovery
+├ ƒ /api/live-mixcut/tasks/[taskId]
+├ ƒ /api/live-mixcut/tasks/[taskId]/retry
+├ ƒ /api/packaging/system-fonts
+├ ƒ /api/packaging/system-fonts/select
+├ ƒ /api/packaging/templates/[...path]
+├ ƒ /api/packaging/user-font
+├ ƒ /api/providers/asr
+├ ƒ /api/providers/asr/test
+├ ƒ /api/providers/script
+├ ƒ /api/providers/script/[id]
+├ ƒ /api/providers/tts
+├ ƒ /api/providers/tts/[id]
+├ ƒ /api/providers/tts/[id]/preview
+├ ƒ /api/shutdown
+├ ƒ /api/system-fonts
+├ ƒ /live-mixcut
+├ ƒ /live-mixcut/[id]
+└ ƒ /settings
+
+
+ƒ  (Dynamic)  server-rendered on demand
+
+Standalone static assets synced.

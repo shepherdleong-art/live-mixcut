@@ -8,6 +8,8 @@ import {
   listProjectBatchProductions,
   type BatchProductionRow,
 } from './versions.ts';
+import { resolveLiveMixcutBatchExport } from './batch-export-location.ts';
+import { refreshFormulaBatchStatus } from './batch-workspace.ts';
 import { getFormulaCollection } from './formula/collection-store.ts';
 
 export interface LiveMixcutBatch extends BatchProductionRow {
@@ -15,33 +17,19 @@ export interface LiveMixcutBatch extends BatchProductionRow {
   batchExportDirName: string;
 }
 
-/**
- * 一个任务只有一个导出目录和「成片」文件夹，不再按批次分子目录。
- * 版本号按同一套冻结导出身份（原脚本号、份次、包装）在文件夹内接着排。
- */
-export function resolveLiveMixcutBatchExport(db: Database.Database, projectId: string, batchId: string): {
-  exportDirName: string; batchExportDirName: string;
-} {
-  const row = db.prepare(`SELECT p.exportDirName FROM live_mixcut_projects p
-    JOIN live_mixcut_productions b ON b.projectId=p.id
-    WHERE p.id=? AND b.id=? AND p.deletedAt IS NULL AND b.deletedAt IS NULL`)
-    .get(projectId, batchId) as { exportDirName: string } | undefined;
-  if (!row) throw new BatchDomainError('not_found', '批次不存在');
-  return { exportDirName: row.exportDirName, batchExportDirName: '' };
-}
-
-export function getLiveMixcutBatchExportDirName(db: Database.Database, projectId: string, batchId: string): string {
-  return resolveLiveMixcutBatchExport(db, projectId, batchId).exportDirName;
-}
+export { resolveLiveMixcutBatchExport, getLiveMixcutBatchExportDirName } from './batch-export-location.ts';
 
 export function listLiveMixcutBatches(db: Database.Database, projectId: string, options: { includeArchived?: boolean } = {}): LiveMixcutBatch[] {
   readLiveMixcutProject(db, projectId);
+  const batches = listProjectBatchProductions(db, projectId, options);
+  for (const batch of batches) refreshFormulaBatchStatus(db, projectId, batch.id);
   return listProjectBatchProductions(db, projectId, options).map(batch => ({
     ...batch, batchExportDirName: resolveLiveMixcutBatchExport(db, projectId, batch.id).batchExportDirName,
   }));
 }
 
 export function readLiveMixcutBatch(db: Database.Database, projectId: string, batchId: string): LiveMixcutBatch {
+  refreshFormulaBatchStatus(db, projectId, batchId);
   const batch = getBatchProduction(db, projectId, batchId);
   if (!batch) throw new BatchDomainError('not_found', '批次不存在');
   return { ...batch, batchExportDirName: resolveLiveMixcutBatchExport(db, projectId, batchId).batchExportDirName };
