@@ -1,0 +1,9 @@
+node:internal/modules/run_main:123
+    triggerUncaughtException(
+    ^
+
+Error: Timed out: UI automatically publishes completed formal render; last=null
+    at poll (file:///Users/liangpeijian/.codex/worktrees/mixcut-review-fixes/%E5%AE%9E%E6%8B%8D%E6%B7%B7%E5%89%AA-AI-movie-cutting/scripts/live-mixcut-production-fixture.mjs:245:9)
+    at async file:///Users/liangpeijian/.codex/worktrees/mixcut-review-fixes/%E5%AE%9E%E6%8B%8D%E6%B7%B7%E5%89%AA-AI-movie-cutting/scripts/independent-batch-status.playwright.test.mjs:74:21
+
+Node.js v22.22.2

@@ -1,0 +1,118 @@
+{
+  "originalSourceRevision": "212f0d91181a11139cdc2dbfffa3dbb4c81bdc0b",
+  "originalBuildId": "HtTEsMuPEO_5qS81DQob2",
+  "originalFailure": "Full public09 UI waited ten minutes for auto-publication after the formal render had already succeeded",
+  "originalDataReadOnly": "/private/tmp/live-mixcut-portable-U1yq3M/independent-data/data/workbench.db",
+  "task": {
+    "id": "80f6385a-0101-4d93-9808-ce1173157205",
+    "projectId": "f70bc725-8616-4330-9c72-75fc3b7b9d03",
+    "batchId": "d45389b7-f23c-4b05-aa40-32968641f2d7",
+    "workType": "render",
+    "targetId": "5e6f7fe9-a801-45c1-bbae-3bbcc19482c5",
+    "status": "succeeded",
+    "expectedState": "running",
+    "attemptCount": 1
+  },
+  "attempts": [
+    {
+      "status": "succeeded",
+      "progressJson": "{\"phase\":\"ready\",\"description\":\"正式渲染完成\",\"completed\":6.333333,\"total\":6.333333,\"percent\":1}",
+      "errorCode": null,
+      "errorMessage": null,
+      "startedAt": "2026-10-30T03:16:23.402Z",
+      "finishedAt": "2026-10-30T03:16:44.462Z"
+    }
+  ],
+  "publishedArtifacts": 0,
+  "feedbackCommand": "LIVE_MIXCUT_DIAG_NO_PACKAGING=1 node debug/publish-loop.mjs",
+  "feedbackBoundary": "Cloned failed synthetic dataset; public audio edit/review/UI export; actual render and files; no direct publish POST, SQL writes, model calls or native UI",
+  "replays": {
+    "original-red": {
+      "buildId": "HtTEsMuPEO_5qS81DQob2",
+      "phase": "rendered",
+      "elapsedSeconds": 27.484,
+      "renderSeconds": 17.236,
+      "exportStatus": "not_exported",
+      "deferredWorkspace": null,
+      "root": "/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/mixcut-publish-loop-19gMFO"
+    },
+    "minimal-red": {
+      "buildId": "HtTEsMuPEO_5qS81DQob2",
+      "phase": "rendered",
+      "elapsedSeconds": 12.315,
+      "renderSeconds": 2.13,
+      "exportStatus": "not_exported",
+      "deferredWorkspace": null,
+      "root": "/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/mixcut-publish-loop-h4URC2"
+    },
+    "timing-probe": {
+      "buildId": "HtTEsMuPEO_5qS81DQob2",
+      "phase": "passed",
+      "elapsedSeconds": 6.275,
+      "renderSeconds": 2.117,
+      "exportStatus": "exported",
+      "deferredWorkspace": true,
+      "root": "/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/mixcut-publish-loop-Mr0DuX"
+    },
+    "minimal-green": {
+      "buildId": "bBSZYlj7wobLYLlblbCTU",
+      "phase": "passed",
+      "elapsedSeconds": 14.62,
+      "renderSeconds": 1.704,
+      "exportStatus": "exported",
+      "deferredWorkspace": null,
+      "root": "/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/mixcut-publish-loop-bDlD7f"
+    },
+    "original-green": {
+      "buildId": "bBSZYlj7wobLYLlblbCTU",
+      "phase": "passed",
+      "elapsedSeconds": 22.274,
+      "renderSeconds": 17.332,
+      "exportStatus": "exported",
+      "deferredWorkspace": null,
+      "root": "/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/mixcut-publish-loop-YK73XD"
+    }
+  },
+  "rankedHypotheses": [
+    {
+      "rank": 1,
+      "cause": "Polling ends at completed generation and omits fresh formal rendering",
+      "prediction": "One real fresh workspace response after render completion makes normal pending publication continue",
+      "result": "supported by timing-only probe and normal-timing minimal/original green"
+    },
+    {
+      "rank": 2,
+      "cause": "Pending export IDs lost",
+      "prediction": "Fresh workspace response still cannot publish without restoring intent",
+      "result": "not supported: timing-only probe publishes with untouched app state"
+    },
+    {
+      "rank": 3,
+      "cause": "Publication effect or busy state stuck",
+      "prediction": "Fresh real succeeded task still yields no second POST",
+      "result": "not supported by timing-only probe"
+    },
+    {
+      "rank": 4,
+      "cause": "Server publication blocks mismatched identity/review/artifacts",
+      "prediction": "Second POST rejects or skips after fresh status read",
+      "result": "not supported: second POST publishes paired real artifacts with unchanged server"
+    }
+  ],
+  "fixScope": "One client polling predicate; include queued/running formal task from current selected running workspace, preserving its independent completed generation status",
+  "compiledFixBuildId": "bBSZYlj7wobLYLlblbCTU",
+  "regressionChecks": [
+    "completed generation keeps observing real formal render and automatically publishes video/cover",
+    "formal failure is visible, preserves publication, and UI retry automatically exports the new current render",
+    "partial and total failure agree across APIs; independent blank/completed siblings are unchanged",
+    "pause/stop are separate control states and late replies do not complete stopped work",
+    "retry advances only its current batch from partial to completed",
+    "opening an input revision keeps historical/current completed results intact",
+    "new input has independent running state and plan IDs; old completed outputs are not counted",
+    "real service restart preserves each aggregate and starts no duplicate work",
+    "success is consistent in public list, live sidebar and reloaded sidebar; blank sibling stays draft"
+  ],
+  "full52Rerun": false,
+  "nativeOperationsByThisTask": false,
+  "paidCalls": 0
+}

@@ -1,0 +1,85 @@
+{
+  "root": "/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/mixcut-publish-loop-bDlD7f",
+  "buildId": "bBSZYlj7wobLYLlblbCTU",
+  "pageWorkspaceRequests": [
+    10272,
+    11327,
+    14335,
+    14541
+  ],
+  "exports": [
+    {
+      "at": 11327,
+      "response": {
+        "batchId": "d45389b7-f23c-4b05-aa40-32968641f2d7",
+        "published": 0,
+        "alreadyPublished": 0,
+        "pending": 1,
+        "failed": 0,
+        "skipped": 0,
+        "items": [
+          {
+            "planId": "78100049-cdcb-445e-88ec-ffa36d447b19",
+            "status": "render_queued",
+            "taskId": "41d55055-5be8-41aa-a70e-5f469273850b"
+          }
+        ]
+      }
+    },
+    {
+      "at": 14540,
+      "response": {
+        "batchId": "d45389b7-f23c-4b05-aa40-32968641f2d7",
+        "published": 1,
+        "alreadyPublished": 0,
+        "pending": 0,
+        "failed": 0,
+        "skipped": 0,
+        "items": [
+          {
+            "planId": "78100049-cdcb-445e-88ec-ffa36d447b19",
+            "status": "published",
+            "videoArtifactId": "a5d51d07-1a04-45a8-8097-6c4e32437e6a",
+            "coverArtifactId": "eb84d0eb-bd41-4efa-8641-e54297607b01",
+            "videoRelativePath": "live-mixcut/exports/20261030-K店-EXPORT09-实拍混剪-技术验收/成片/EXPORT09-脚本12-第01份-无包装.mp4",
+            "coverRelativePath": "live-mixcut/exports/20261030-K店-EXPORT09-实拍混剪-技术验收/成片/EXPORT09-脚本12-第01份-无包装-封面.jpg"
+          }
+        ]
+      }
+    }
+  ],
+  "phase": "passed",
+  "triggerMs": 11279,
+  "renderSeconds": 1.704,
+  "backendRender": {
+    "id": "41d55055-5be8-41aa-a70e-5f469273850b",
+    "status": "succeeded",
+    "expectedState": "running",
+    "attemptCount": 1,
+    "progress": {},
+    "errorCode": null,
+    "errorMessage": null
+  },
+  "exportStatus": "exported",
+  "artifact": {
+    "video": {
+      "id": "a5d51d07-1a04-45a8-8097-6c4e32437e6a",
+      "outputVersionId": "5e6f7fe9-a801-45c1-bbae-3bbcc19482c5",
+      "kind": "video",
+      "relativePath": "live-mixcut/exports/20261030-K店-EXPORT09-实拍混剪-技术验收/成片/EXPORT09-脚本12-第01份-无包装.mp4",
+      "checksum": "sha256:49e50480052c298ec1050cd950380ec8d83f45272d6fd81e492a1caabeeae644",
+      "createdAt": "2026-10-30T03:52:24.992Z"
+    },
+    "cover": {
+      "id": "eb84d0eb-bd41-4efa-8641-e54297607b01",
+      "outputVersionId": "5e6f7fe9-a801-45c1-bbae-3bbcc19482c5",
+      "kind": "cover",
+      "relativePath": "live-mixcut/exports/20261030-K店-EXPORT09-实拍混剪-技术验收/成片/EXPORT09-脚本12-第01份-无包装-封面.jpg",
+      "checksum": "sha256:a97668a307279d7324af0cc9defbf0a08b67e2fcdc150498e2aac4b64fff96a3",
+      "createdAt": "2026-10-30T03:52:24.992Z"
+    }
+  },
+  "uiStillRendering": 0,
+  "elapsedSeconds": 14.62,
+  "fixtureCalls": []
+}

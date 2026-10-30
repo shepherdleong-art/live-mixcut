@@ -1,0 +1,2 @@
+PASS automatic UI publication after real render {"root":"/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/mixcut-publish-loop-Mr0DuX","renderSeconds":2.117,"exports":2}
+DIAGNOSTIC_REPORT=/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/mixcut-publish-loop-Mr0DuX/evidence/report.json

@@ -6,7 +6,7 @@ import { chromium, expect } from '@playwright/test';
 import { createProductionFixture, poll } from './live-mixcut-production-fixture.mjs';
 const fixture = await createProductionFixture({ launcher: 'runtime-entry',
   evidence: process.env.LIVE_MIXCUT_STATUS_EVIDENCE || 'outputs/verification/final-review/batch-status' });
-let browser, page;
+let browser, page, blockedRenderDirectory;
 const report = { checks: [], root: fixture.root, buildId: fs.readFileSync(path.join(fixture.buildRoot, '.next/BUILD_ID'), 'utf8').trim() };
 const workspace = c => fixture.request(`${c.base}/workspace${c.q}`);
 const batches = c => fixture.request(`/api/live-mixcut/batches${c.q}&includeArchived=1`);
@@ -56,6 +56,72 @@ try {
   await page.reload({ waitUntil: 'networkidle' });
   await expect(item).toContainText('已完成');
   await consistent(c, 'completed');
+
+  // A completed generation can still have fresh formal export work. The UI must
+  // observe that worker and finish its own two-step publication without another click.
+  const callsBeforeExport = fixture.calls.length;
+  await page.getByRole('button', { name: '检查成片', exact: true }).click();
+  await page.getByRole('button', { name: '确认这条', exact: true }).click();
+  await poll(async () => (await workspace(c)).cards[0]?.approved, 'review saved before formal export');
+  await page.getByRole('button', { name: '导出成片', exact: true }).click();
+  await page.getByRole('checkbox', { name: '选择成片 1', exact: true }).check();
+  const exportResponses = [];
+  page.on('response', async response => {
+    if (response.url().includes(`${c.base}/exports?`) && response.request().method() === 'POST')
+      exportResponses.push(await response.json());
+  });
+  await page.getByRole('button', { name: '正式导出选中项（1）', exact: true }).click();
+  const published = await poll(async () => {
+    const value = await workspace(c); const card = value.cards[0];
+    assert.equal(value.batch.status, 'completed', 'formal rendering must not falsify completed generation status');
+    if (card.fullRenderTask?.status === 'failed') throw Error(JSON.stringify(card.fullRenderTask));
+    return card.exportStatus === 'exported' ? card : null;
+  }, 'UI automatically publishes completed formal render', 15_000);
+  assert(published.currentFormalArtifact?.video && published.currentFormalArtifact?.cover);
+  await expect(page.getByTestId(`batch-export-preview-${published.planId}`)).toBeVisible();
+  assert(exportResponses.some(result => result.items.some(item => item.status === 'render_queued')));
+  assert(exportResponses.some(result => result.items.some(item => item.status === 'published')));
+  assert.equal(fixture.calls.length, callsBeforeExport, 'formal export reuses real prepared media without new AI work');
+  report.uiAutoPublication = { exportResponses, video: published.currentFormalArtifact.video, cover: published.currentFormalArtifact.cover };
+  report.checks.push('completed generation keeps observing real formal render and automatically publishes video/cover');
+
+  // Real filesystem fault: allow reading existing renders, deny new candidate directories.
+  // A failed formal task must be observed too, while preserving the last publication.
+  const priorVideoPath = path.join(fixture.root, 'storage', published.currentFormalArtifact.video.relativePath);
+  const priorVideoBytes = fs.readFileSync(priorVideoPath);
+  let revised = await fixture.request(`${c.base}/outputs/${published.planId}/arrangement${c.q}`);
+  await fixture.request(`${c.base}/outputs/${published.planId}/clips${c.q}`, {
+    type: 'set_narration_gain', gainDb: -9, expectedOutputVersionId: revised.outputVersionId,
+    expectedEditRevision: revised.editRevision,
+  });
+  await poll(async () => (await workspace(c)).cards[0]?.approvable, 'new edit checked before fault');
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: '检查成片', exact: true }).click();
+  await page.getByRole('button', { name: '确认这条', exact: true }).click();
+  await poll(async () => (await workspace(c)).cards[0]?.approved, 'new edit approved');
+  await page.getByRole('button', { name: '导出成片', exact: true }).click();
+  await page.getByRole('checkbox', { name: '选择成片 1', exact: true }).check();
+  blockedRenderDirectory = path.join(fixture.root, 'storage/live-mixcut/renders');
+  fs.chmodSync(blockedRenderDirectory, 0o555);
+  await page.getByRole('button', { name: '正式导出选中项（1）', exact: true }).click();
+  const formalFailure = await poll(async () => {
+    const card = (await workspace(c)).cards[0]; return card.fullRenderTask?.status === 'failed' ? card : null;
+  }, 'real candidate-directory permission failure', 15_000);
+  await expect(page.getByText(/渲染失败，已停止自动导出/)).toBeVisible({ timeout: 10_000 });
+  assert.equal(formalFailure.currentFormalArtifact.video.id, published.currentFormalArtifact.video.id);
+  assert.deepEqual(fs.readFileSync(priorVideoPath), priorVideoBytes, 'failed candidate cannot replace published media');
+  fs.chmodSync(blockedRenderDirectory, 0o755); blockedRenderDirectory = null;
+  await page.getByRole('button', { name: '重试导出', exact: true }).click();
+  const retriedPublication = await poll(async () => {
+    const card = (await workspace(c)).cards[0];
+    return card.exportStatus === 'exported' && !card.formalOutdated
+      && card.currentFormalArtifact?.video.id !== published.currentFormalArtifact.video.id ? card : null;
+  }, 'UI retry automatically publishes current edited render', 15_000);
+  await expect(page.getByTestId(`batch-export-preview-${retriedPublication.planId}`)).toBeVisible();
+  assert.equal(fixture.calls.length, callsBeforeExport);
+  report.uiAutoPublication.retryVideo = retriedPublication.currentFormalArtifact.video;
+  report.checks.push('formal failure is visible, preserves publication, and UI retry automatically exports the new current render');
+
 
   // A failed original-speech output and an independently completed narration output.
   fixture.controls.failAsr = true;
@@ -157,6 +223,7 @@ try {
   console.log('PASS current V2 batch status, live/reloaded sidebar, partial/failure/control/retry/current-input isolation and restart');
 } catch (e) { report.failure = e.stack; throw e; }
 finally {
+  if (blockedRenderDirectory) fs.chmodSync(blockedRenderDirectory, 0o755);
   fs.writeFileSync(path.join(fixture.evidence, 'report.json'), JSON.stringify(report, null, 2));
   if (page) await page.screenshot({ path: path.join(fixture.evidence, 'sidebar.png'), fullPage: true }).catch(() => {});
   if (browser) await browser.close();
