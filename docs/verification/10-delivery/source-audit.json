@@ -1,0 +1,369 @@
+{
+  "ticket": "10",
+  "date": "2026-10-30T09:52:30.729316+08:00",
+  "status": "Final technical delivery verification passed; final formal integrated review follows merge",
+  "scope": "Read-only final source/build/payload/schema inspection. No product change, model call, service launch or native control.",
+  "source": {
+    "auditRevision": "002db6381eae76d38ea9b4c5714a29568a6a69a9",
+    "integrationBase": "002db6381eae76d38ea9b4c5714a29568a6a69a9",
+    "runtimeEquivalentTo": "b85650e68b00832d461fec43d8d1aa24dbf63607",
+    "runtimeChangesSinceBaseline": [],
+    "onlyOtherChanges": "Documentation and independent-probe-shutdown.test.mjs acceptance test since the fixed runtime baseline",
+    "originalReadOnlyRepository": "/Users/liangpeijian/for-cc/creative-studio",
+    "originalHead": "25bbbe25d7cce0ce1c5d0e73a4b6c6cdc2db1309",
+    "originalWorkingTree": "Existing uncommitted work observed read-only; no wholesale working-tree or old installation import"
+  },
+  "productionBuild": {
+    "root": "/Users/liangpeijian/for-cc/实拍混剪-AI-movie-cutting",
+    "buildId": "nnKZNteQqDLBPzDtF_liV",
+    "standaloneBuildId": "nnKZNteQqDLBPzDtF_liV",
+    "payload": "/Users/liangpeijian/for-cc/实拍混剪-AI-movie-cutting/.next/standalone",
+    "routeFamilies": {
+      "company-provider": 1,
+      "desktop": 2,
+      "final-edit": 1,
+      "final-edit-bgm": 2,
+      "font-favorites": 1,
+      "live-mixcut": 42,
+      "packaging": 4,
+      "providers": 7,
+      "shutdown": 1,
+      "system-fonts": 1
+    },
+    "apiRoutes": [
+      "/api/company-provider/health/route",
+      "/api/desktop/activity/route",
+      "/api/desktop/health/route",
+      "/api/final-edit-bgm/[id]/file/route",
+      "/api/final-edit-bgm/route",
+      "/api/final-edit/capabilities/route",
+      "/api/font-favorites/route",
+      "/api/live-mixcut/assets/[assetId]/preview/route",
+      "/api/live-mixcut/assets/[assetId]/thumbnail/route",
+      "/api/live-mixcut/assets/import/route",
+      "/api/live-mixcut/batches/[id]/archive/route",
+      "/api/live-mixcut/batches/[id]/control/route",
+      "/api/live-mixcut/batches/[id]/exports/reveal/route",
+      "/api/live-mixcut/batches/[id]/exports/route",
+      "/api/live-mixcut/batches/[id]/formula/external-narration/route",
+      "/api/live-mixcut/batches/[id]/formula/generation/route",
+      "/api/live-mixcut/batches/[id]/formula/imports/route",
+      "/api/live-mixcut/batches/[id]/formula/input-revisions/route",
+      "/api/live-mixcut/batches/[id]/formula/manual-speech/route",
+      "/api/live-mixcut/batches/[id]/formula/material-notes/route",
+      "/api/live-mixcut/batches/[id]/formula/materials/route",
+      "/api/live-mixcut/batches/[id]/formula/outputs/[planId]/manual-audio/route",
+      "/api/live-mixcut/batches/[id]/formula/outputs/[planId]/narration/route",
+      "/api/live-mixcut/batches/[id]/formula/outputs/[planId]/preview/media/route",
+      "/api/live-mixcut/batches/[id]/formula/outputs/[planId]/preview/route",
+      "/api/live-mixcut/batches/[id]/formula/outputs/[planId]/restore-line/route",
+      "/api/live-mixcut/batches/[id]/formula/outputs/[planId]/selection/route",
+      "/api/live-mixcut/batches/[id]/formula/ranges/route",
+      "/api/live-mixcut/batches/[id]/formula/replacement-hints/route",
+      "/api/live-mixcut/batches/[id]/formula/selection-rules/route",
+      "/api/live-mixcut/batches/[id]/formula/settings/route",
+      "/api/live-mixcut/batches/[id]/outputs/[planId]/arrangement/route",
+      "/api/live-mixcut/batches/[id]/outputs/[planId]/clips/route",
+      "/api/live-mixcut/batches/[id]/outputs/[planId]/media/route",
+      "/api/live-mixcut/batches/[id]/outputs/[planId]/packaging-preview/route",
+      "/api/live-mixcut/batches/[id]/outputs/review/route",
+      "/api/live-mixcut/batches/[id]/route",
+      "/api/live-mixcut/batches/[id]/tasks/route",
+      "/api/live-mixcut/batches/[id]/workspace/route",
+      "/api/live-mixcut/batches/route",
+      "/api/live-mixcut/bgm/route",
+      "/api/live-mixcut/luts/[id]/file/route",
+      "/api/live-mixcut/preview/[assetId]/route",
+      "/api/live-mixcut/projects/[projectId]/route",
+      "/api/live-mixcut/projects/route",
+      "/api/live-mixcut/readiness/route",
+      "/api/live-mixcut/recovery/route",
+      "/api/live-mixcut/tasks/[taskId]/retry/route",
+      "/api/live-mixcut/tasks/[taskId]/route",
+      "/api/packaging/system-fonts/route",
+      "/api/packaging/system-fonts/select/route",
+      "/api/packaging/templates/[...path]/route",
+      "/api/packaging/user-font/route",
+      "/api/providers/asr/route",
+      "/api/providers/asr/test/route",
+      "/api/providers/script/[id]/route",
+      "/api/providers/script/route",
+      "/api/providers/tts/[id]/preview/route",
+      "/api/providers/tts/[id]/route",
+      "/api/providers/tts/route",
+      "/api/shutdown/route",
+      "/api/system-fonts/route"
+    ],
+    "pages": [
+      "/_global-error/page",
+      "/_not-found/page",
+      "/live-mixcut/[id]/page",
+      "/live-mixcut/page",
+      "/page",
+      "/settings/page"
+    ],
+    "trackedSourceMatchesBuiltRoutes": true,
+    "unexpectedRouteFamilies": []
+  },
+  "payload": {
+    "fileCount": 7623,
+    "links": [
+      {
+        "path": "packaging/node_modules/.bin/browsers",
+        "target": "../@puppeteer/browsers/lib/main-cli.js",
+        "internal": true,
+        "relative": true
+      },
+      {
+        "path": "packaging/node_modules/.bin/esbuild",
+        "target": "../esbuild/bin/esbuild",
+        "internal": true,
+        "relative": true
+      },
+      {
+        "path": "packaging/node_modules/.bin/giget",
+        "target": "../giget/dist/cli.mjs",
+        "internal": true,
+        "relative": true
+      },
+      {
+        "path": "packaging/node_modules/.bin/hyperframes",
+        "target": "../hyperframes/bin/hyperframes.mjs",
+        "internal": true,
+        "relative": true
+      },
+      {
+        "path": "packaging/node_modules/.bin/hyperframes-localize-fonts",
+        "target": "../hyperframes/bin/hyperframes-localize-fonts.mjs",
+        "internal": true,
+        "relative": true
+      },
+      {
+        "path": "packaging/node_modules/.bin/is-docker",
+        "target": "../is-docker/cli.js",
+        "internal": true,
+        "relative": true
+      },
+      {
+        "path": "packaging/node_modules/.bin/is-inside-container",
+        "target": "../is-inside-container/cli.js",
+        "internal": true,
+        "relative": true
+      },
+      {
+        "path": "packaging/node_modules/.bin/nanoid",
+        "target": "../nanoid/bin/nanoid.cjs",
+        "internal": true,
+        "relative": true
+      },
+      {
+        "path": "packaging/node_modules/.bin/prettier",
+        "target": "../prettier/bin/prettier.cjs",
+        "internal": true,
+        "relative": true
+      },
+      {
+        "path": "packaging/node_modules/.bin/semver",
+        "target": "../semver/bin/semver.js",
+        "internal": true,
+        "relative": true
+      }
+    ],
+    "externalOrAbsoluteLinks": [],
+    "credentialFiles": [],
+    "forbiddenRootsAbsent": [
+      "data",
+      "storage",
+      "outputs",
+      ".git",
+      ".cache",
+      ".scratch",
+      "docs",
+      "scripts",
+      "installer",
+      "desktop",
+      ".venv-litellm",
+      "python-runtime",
+      "dist-desktop",
+      "node-runtime"
+    ]
+  },
+  "database": {
+    "path": "/private/tmp/live-mixcut-portable-sGbIBS/independent-data/data/workbench.db",
+    "method": "Read-only immutable connection to already closed, independently created portable acceptance database; no final native database accessed",
+    "tables": [
+      "app_schema_migrations",
+      "final_edit_bgm_tracks",
+      "final_edit_title_presets",
+      "final_edit_tts_providers",
+      "font_favorites",
+      "job_logs",
+      "live_mixcut_allocation_runs",
+      "live_mixcut_artifacts",
+      "live_mixcut_asr_providers",
+      "live_mixcut_asset_analysis",
+      "live_mixcut_asset_analysis_requests",
+      "live_mixcut_asset_exclusions",
+      "live_mixcut_asset_pool_items",
+      "live_mixcut_asset_sources",
+      "live_mixcut_assets",
+      "live_mixcut_formula_asset_bindings",
+      "live_mixcut_formula_asset_ranges",
+      "live_mixcut_formula_audio_mapping_results",
+      "live_mixcut_formula_audio_mapping_stages",
+      "live_mixcut_formula_collections",
+      "live_mixcut_formula_execution_checks",
+      "live_mixcut_formula_execution_results",
+      "live_mixcut_formula_external_narrations",
+      "live_mixcut_formula_generation_outputs",
+      "live_mixcut_formula_generation_requests",
+      "live_mixcut_formula_import_sessions",
+      "live_mixcut_formula_input_revisions",
+      "live_mixcut_formula_judgment_results",
+      "live_mixcut_formula_judgment_stages",
+      "live_mixcut_formula_judgments",
+      "live_mixcut_formula_manual_audio_inputs",
+      "live_mixcut_formula_manual_media",
+      "live_mixcut_formula_manual_speech",
+      "live_mixcut_formula_material_analysis",
+      "live_mixcut_formula_material_organize_runs",
+      "live_mixcut_formula_material_profiles",
+      "live_mixcut_formula_narration_results",
+      "live_mixcut_formula_narration_stages",
+      "live_mixcut_formula_output_versions",
+      "live_mixcut_formula_replacement_hints",
+      "live_mixcut_formula_reselections",
+      "live_mixcut_formula_schedule_execution_checks",
+      "live_mixcut_formula_schedule_execution_results",
+      "live_mixcut_formula_schedule_manual_media",
+      "live_mixcut_formula_schedule_output_versions",
+      "live_mixcut_formula_schedule_results",
+      "live_mixcut_formula_schedule_stages",
+      "live_mixcut_formula_selection_results",
+      "live_mixcut_formula_selection_rules",
+      "live_mixcut_formula_settings",
+      "live_mixcut_formula_speech_results",
+      "live_mixcut_formula_speech_stages",
+      "live_mixcut_formula_stages",
+      "live_mixcut_formula_timeline_results",
+      "live_mixcut_formula_timeline_stages",
+      "live_mixcut_formula_voice_narration_results",
+      "live_mixcut_formula_voice_narration_stages",
+      "live_mixcut_formula_voice_results",
+      "live_mixcut_formula_voice_stages",
+      "live_mixcut_luts",
+      "live_mixcut_output_plans",
+      "live_mixcut_output_versions",
+      "live_mixcut_production_versions",
+      "live_mixcut_productions",
+      "live_mixcut_projects",
+      "live_mixcut_proxy_cache_items",
+      "live_mixcut_proxy_requests",
+      "live_mixcut_schema_migrations",
+      "live_mixcut_script_narrations",
+      "live_mixcut_script_snapshots",
+      "live_mixcut_scripts",
+      "live_mixcut_semantic_matrices",
+      "live_mixcut_task_attempts",
+      "live_mixcut_tasks",
+      "script_providers",
+      "usage_backfill_state",
+      "usage_call_events",
+      "usage_ledger",
+      "usage_schema_migrations"
+    ],
+    "unrelatedProductionTables": [],
+    "assetSourceKinds": [
+      {
+        "sourceKind": "managed",
+        "count": 2
+      }
+    ],
+    "sharedTablesExplanation": "job_logs is generic provider logging; final_edit_* retains BGM/title/TTS only; empty usage_backfill_state is published usage-schema history and has no legacy-generation reconciliation runner",
+    "usageBackfillStateRowCount": 0
+  },
+  "runtimeOwnership": {
+    "boot": "instrumentation.ts -> live-mixcut/bootstrap.ts",
+    "schedulerExecutors": [
+      {
+        "module": "live-mixcut/proxy-executor.ts",
+        "workType": "proxy_generate"
+      },
+      {
+        "module": "live-mixcut/batch-render-executor.ts",
+        "workType": "render"
+      },
+      {
+        "module": "live-mixcut/formula/stage-executor.ts",
+        "workType": "formula_stage"
+      }
+    ],
+    "oldGenerationOrCanvasRouteProviderSchemaScheduler": "not registered; no app/setting imports of old generation services",
+    "retainedReadOnlyCompatibility": [
+      {
+        "path": "lib/live-mixcut/media-catalog.ts",
+        "detail": "registerModule4Video has no app/component consumer; managed/linked import paths are used. Module4 lookup helpers return before old-table queries when no module4 source exists."
+      },
+      {
+        "path": "lib/live-mixcut/output-arrangement.ts and allocation-store.ts",
+        "detail": "Legacy role readers catch missing old tables and fall back to body. They do not create or run generation jobs."
+      },
+      {
+        "path": "lib/video-output-filenames.ts, lib/project-job-order.ts, lib/media-core/production-code-reader.ts and video-job-rejection.ts",
+        "detail": "Shared timestamp, identity/name and compatibility readers remain. Their old labels do not install a generation provider or scheduler; new app never opens the source project database."
+      }
+    ]
+  },
+  "configuration": {
+    "dataRootPriority": [
+      "LIVE_MIXCUT_DATA_ROOT",
+      "CREATIVE_STUDIO_DATA_ROOT",
+      "~/Library/Application Support/LiveMixcut"
+    ],
+    "databaseRelativePath": "data/workbench.db",
+    "companyConfigPriority": [
+      "<dataRoot>/config.yaml",
+      "<applicationRoot>/config.yaml"
+    ],
+    "desktopEnvFile": "<dataRoot>/.env.local; explicit process env wins",
+    "understandingKeys": "saved app keys only",
+    "companyService": "optional own .venv-litellm; own config and loopback proxy; owned sidecar shutdown",
+    "packagingContract": {
+      "schemaVersion": 1,
+      "hyperframesVersion": "0.8.134",
+      "chromeVersion": "152.0.7977.30"
+    },
+    "buildDataIsolation": "Both supported data-root environment variables are forced to the temporary build stage"
+  },
+  "evidence": {
+    "trackedCleanSource": "../pre-review-fixes/final-clean-source.json",
+    "portableAudit": "../pre-review-fixes/final-portable-audit.json",
+    "portableFullFlow": "../pre-review-fixes/final-portable-report.json",
+    "buildTypesLintAnd52": "../pre-review-fixes.md",
+    "fourActualTemplates": "../08-cover-packaging.md",
+    "native09": "../09-export/native-export.json",
+    "native10": "observations.json",
+    "nativeDesktopLog": {
+      "source": "/Users/liangpeijian/for-cc/实拍混剪-AI-movie-cutting/outputs/verification/10-native/desktop.log",
+      "tracked": "desktop.log",
+      "normalization": "Only trailing blank lines removed; all log lines unchanged",
+      "sourceSha256": "7afa0b17826a655fa024ad0e6ce62302c14263bbea621727745b2e3dc58029eb",
+      "trackedSha256": "8d27b73dafe46765688ae973f8d9ccf231be72334979ba97980d948ba47e5d23"
+    }
+  },
+  "result": {
+    "nonNativeAuditPassed": true,
+    "realPaidModelCalls": false,
+    "userProductAssetsUsed": false,
+    "windowsOrInstallerAcceptance": false,
+    "finalFormalCodeReview": "not yet performed; follows ticket 10 integration",
+    "nativeWorkflowPassed": true,
+    "nativeEvidenceSource": "Parent-owned actual native CUA sequence and read-only public API/process corroboration; copied verbatim and cross-checked against persisted artifacts",
+    "nativeInFlightInterruptionClaimed": false,
+    "nativeReadyStateReadbackPassed": true,
+    "formalReviewObservation": {
+      "status": "submitted to final Spec review; not accepted as a limitation or exemption",
+      "detail": "Before restart the batch sidebar still showed 待生成·未生成; after restart it showed 制作中·已生成 while workspace/output/export were complete. Submitted to final Spec review, not hidden."
+    }
+  }
+}

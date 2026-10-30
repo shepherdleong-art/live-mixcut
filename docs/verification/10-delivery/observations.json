@@ -1,0 +1,154 @@
+{
+  "date": "2026-10-30",
+  "layer": "macOS native Electron UI via CUA; public API read-only corroboration; real SQLite, filesystem, FFmpeg and HyperFrames output",
+  "sourceHead": "002db6381eae76d38ea9b4c5714a29568a6a69a9",
+  "runtimeCodeHead": "b85650e68b00832d461fec43d8d1aa24dbf63607",
+  "buildId": "nnKZNteQqDLBPzDtF_liV",
+  "app": "/Users/liangpeijian/for-cc/实拍混剪-AI-movie-cutting/node_modules/electron/dist/Electron.app",
+  "dataRoot": "/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-production-ZFsYbc",
+  "projectId": "6c8429af-7bca-44d5-8568-d1db4c2e2d1e",
+  "batchId": "f8b8a1b2-898f-4256-a027-bb0ed82ce79e",
+  "planId": "0c4dbd44-1b4f-48b5-b1d8-48921c6de227",
+  "versionId": "b4291b4f-ecd0-406c-866d-2ab214fd36a4",
+  "artifactId": "fa029b29-8f3e-4997-bb76-6fece588a7ae",
+  "initial": {
+    "businessProjects": 0,
+    "modelCalls": 0
+  },
+  "nativeSequence": [
+    "Observed empty homepage",
+    "Created K店 / MAC10 / 原生验收 task",
+    "Imported exactly two owned synthetic MP4s through native NSOpenPanel",
+    "Explicitly selected model and clicked 分析画面; import and selection alone had zero AI calls",
+    "Imported Mac原生脚本.xlsx through native file picker, directly read one standard row without AI",
+    "Selected Qwen3 Flash / 芊悦 (Cherry), f3, 3:4 and original-first mixed narration",
+    "Generated one current V2 output using real managed media/DB/render path",
+    "Edited second subtitle to Mac 原生修改已保存。, blurred to commit, observed revision=1 and actual preview at 4.25s",
+    "Confirmed output after recheck",
+    "Started real full formal render; confirmed placeholder-title rule and exported MP4/cover/CSV",
+    "Played formal MP4 natively through 6.33333s",
+    "Clicked 打开文件夹 and observed exact owned MAC10 directory with three delivery files in Finder",
+    "Requested window close, canceled, verified same instance health200",
+    "Confirmed close; actual exit0, service state removed, old port refused",
+    "Restarted same data root through start-desktop.command; observed same task, subtitle edit, approval and artifact",
+    "Played same formal artifact again through6.33333s; all10 persisted task IDs unchanged, no new model calls",
+    "Confirmed final native close; actual exit0, service state absent and new port refused; fixture closed"
+  ],
+  "subtitle": {
+    "text": "Mac 原生修改已保存。",
+    "previewAtSeconds": 4.25,
+    "packagingRevision": 1,
+    "formalDecodedFrame": "formal-edited-subtitle.jpg"
+  },
+  "nativePlayer": {
+    "firstAndRestartPlayedToSeconds": 6.33333,
+    "muted": false,
+    "volumePercent": 100
+  },
+  "finder": {
+    "exactDirectory": "/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-production-ZFsYbc/storage/live-mixcut/exports/20261030-K店-MAC10-实拍混剪-原生验收/成片",
+    "fileCount": 3
+  },
+  "lifecycle": {
+    "cancelSameInstance": true,
+    "firstInstanceId": "2f4650a0-0d5a-4fd8-a96e-82469a766d0c",
+    "firstOrigin": "http://127.0.0.1:50151",
+    "restartOrigin": "http://127.0.0.1:52540",
+    "restartInstanceId": "3b24647d-1d70-4413-9a0d-4c9fe08214ff",
+    "changedInstance": true,
+    "desktopExitCodes": [
+      0,
+      0
+    ],
+    "finalStateFileAbsent": true,
+    "finalHealthFailure": "ECONNREFUSED"
+  },
+  "readback": {
+    "cards": 1,
+    "taskCount": 10,
+    "sameTaskIds": true,
+    "cardDeepEqual": true,
+    "approved": true,
+    "exported": true,
+    "extraModelCalls": 0
+  },
+  "modelBoundary": {
+    "realPaidCalls": 0,
+    "loopbackFixtureCalls": [
+      "vision",
+      "asr",
+      "judgment",
+      "tts",
+      "alignment"
+    ],
+    "fixtureErrors": 0,
+    "noRealProductAssets": true,
+    "realModelAndProductAcceptance": "User under confirmed acceptance A"
+  },
+  "recoveryBoundary": {
+    "nativeReadyStateRecovery": true,
+    "nativeInFlightInterruptionClaimed": false,
+    "reason": "First formal render completed before close. Real in-flight interrupted-work recovery remains separately covered by ticket06 evidence."
+  },
+  "knownObservation": "Before restart the batch sidebar still showed 待生成·未生成; after restart it showed 制作中·已生成 while workspace/output/export were complete. Submitted to final Spec review, not hidden.",
+  "screenshotBoundary": "Native screenshots are inline conversation observations; no saved PNG claim. formal-edited-subtitle.jpg is decoded from actual exported MP4.",
+  "files": [
+    {
+      "path": "/Users/liangpeijian/for-cc/实拍混剪-AI-movie-cutting/outputs/verification/10-native/delivery/MAC10-脚本1-第01份-f3-封面.jpg",
+      "bytes": 31630,
+      "sha256": "1d28a6eedba2a5c5e595cc6b7d8f3c6d07259fefd32f5a39ff50b3027b4366ef"
+    },
+    {
+      "path": "/Users/liangpeijian/for-cc/实拍混剪-AI-movie-cutting/outputs/verification/10-native/delivery/MAC10-脚本1-第01份-f3.mp4",
+      "bytes": 1151624,
+      "sha256": "8504e3a2d803baec96f90900b25f66450cac052a13f50450b35fb06464209e5b"
+    },
+    {
+      "path": "/Users/liangpeijian/for-cc/实拍混剪-AI-movie-cutting/outputs/verification/10-native/delivery/清单.csv",
+      "bytes": 4082,
+      "sha256": "627400c8952f5f70937526b15bffe3c9532b3fca697cef13d14cdb59a3a8a217"
+    }
+  ],
+  "media": {
+    "duration": 6.334,
+    "streams": [
+      {
+        "type": "video",
+        "codec": "h264",
+        "width": 1080,
+        "height": 1440,
+        "frameRate": "24/1"
+      },
+      {
+        "type": "audio",
+        "codec": "aac",
+        "frameRate": "0/0",
+        "sampleRate": "48000"
+      }
+    ],
+    "audioWindows": [
+      {
+        "start": 1.25,
+        "at440": {
+          "power": 0.0004208925700802126,
+          "rms": 0.12562422882071503
+        },
+        "at660": {
+          "power": 126173.22115791286,
+          "rms": 0.12562422882071503
+        }
+      },
+      {
+        "start": 4.25,
+        "at440": {
+          "power": 124853.85822501619,
+          "rms": 0.1249269865879804
+        },
+        "at660": {
+          "power": 0.0000012163501972197436,
+          "rms": 0.1249269865879804
+        }
+      }
+    ]
+  }
+}

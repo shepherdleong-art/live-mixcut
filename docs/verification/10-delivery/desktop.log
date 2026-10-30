@@ -1,0 +1,8 @@
+
+> live-mixcut@0.1.0 build:desktop
+> tsc -p desktop/tsconfig.json
+
+2026-10-30 09:53:34.750 Electron[39205:4802275] TSM AdjustCapsLockLEDForKeyTransitionHandling - _ISSetPhysicalKeyboardCapsLockLED Inhibit
+
+> live-mixcut@0.1.0 build:desktop
+> tsc -p desktop/tsconfig.json
