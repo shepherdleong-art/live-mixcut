@@ -1,0 +1,48 @@
+{
+  "video": "/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-production-ZFsYbc/storage/live-mixcut/exports/20261030-K店-MAC10-实拍混剪-原生验收/成片/MAC10-脚本1-第01份-f3.mp4",
+  "files": [
+    "MAC10-脚本1-第01份-f3-封面.jpg",
+    "MAC10-脚本1-第01份-f3.mp4",
+    "清单.csv"
+  ],
+  "duration": 6.334,
+  "streams": [
+    {
+      "type": "video",
+      "codec": "h264",
+      "width": 1080,
+      "height": 1440,
+      "frameRate": "24/1"
+    },
+    {
+      "type": "audio",
+      "codec": "aac",
+      "frameRate": "0/0",
+      "sampleRate": "48000"
+    }
+  ],
+  "audioWindows": [
+    {
+      "start": 1.25,
+      "at440": {
+        "power": 0.0004208925700802126,
+        "rms": 0.12562422882071503
+      },
+      "at660": {
+        "power": 126173.22115791286,
+        "rms": 0.12562422882071503
+      }
+    },
+    {
+      "start": 4.25,
+      "at440": {
+        "power": 124853.85822501619,
+        "rms": 0.1249269865879804
+      },
+      "at660": {
+        "power": 0.0000012163501972197436,
+        "rms": 0.1249269865879804
+      }
+    }
+  ]
+}

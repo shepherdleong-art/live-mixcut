@@ -1,0 +1,286 @@
+{
+  "origin": "http://127.0.0.1:52540",
+  "instanceId": "3b24647d-1d70-4413-9a0d-4c9fe08214ff",
+  "changedInstance": true,
+  "cards": 1,
+  "counts": {
+    "total": 1,
+    "reviewable": 1,
+    "approvable": 1,
+    "approved": 1,
+    "processing": 0,
+    "needsAttention": 0,
+    "failed": 0
+  },
+  "cardKeys": [
+    "planId",
+    "seq",
+    "scriptSnapshotId",
+    "scriptTitle",
+    "versionId",
+    "versionNumber",
+    "status",
+    "nextAction",
+    "formula",
+    "reviewable",
+    "approvable",
+    "approved",
+    "exportEligible",
+    "formalOutdated",
+    "exportStatus",
+    "coverStatus",
+    "coverAttemptId",
+    "productionReady",
+    "subtitleOverride",
+    "coverRange",
+    "warnings",
+    "sourceWarnings",
+    "sourceConflictAssetIds",
+    "sourceConflictGroups",
+    "blockers",
+    "currentFormalArtifact",
+    "fullRenderTask",
+    "coverTask",
+    "executionTask",
+    "narrationTask"
+  ],
+  "beforeCard": {
+    "planId": "0c4dbd44-1b4f-48b5-b1d8-48921c6de227",
+    "seq": 1,
+    "scriptSnapshotId": "993389f0-b817-47aa-b916-389777355133",
+    "scriptTitle": "脚本 1",
+    "versionId": "b4291b4f-ecd0-406c-866d-2ab214fd36a4",
+    "versionNumber": 1,
+    "status": "completed",
+    "nextAction": "已通过审核，可到导出成片",
+    "formula": {
+      "stageId": "20c926f5-641c-47f2-85b8-bbd09237aa94",
+      "revision": 1,
+      "status": "selected",
+      "message": "制作检查通过，可以预览并确认成片",
+      "reviewMarks": [
+        {
+          "kind": "skipped-line",
+          "message": "第 1 行「坐得稳。」不用配音，由 VO1 的原声说了（文案逐字写着这句）",
+          "lineIndex": 0,
+          "restorable": false
+        }
+      ],
+      "previewReady": true,
+      "bodyDurationUs": 5500000,
+      "replacementCount": 0
+    },
+    "reviewable": true,
+    "approvable": true,
+    "approved": true,
+    "exportEligible": true,
+    "formalOutdated": false,
+    "exportStatus": "exported",
+    "coverStatus": "succeeded",
+    "coverAttemptId": "f89b689f-e9c2-429c-96ce-3665bb547005",
+    "productionReady": true,
+    "subtitleOverride": true,
+    "coverRange": null,
+    "warnings": [],
+    "sourceWarnings": [],
+    "sourceConflictAssetIds": [],
+    "sourceConflictGroups": [],
+    "blockers": [],
+    "currentFormalArtifact": {
+      "video": {
+        "id": "fa029b29-8f3e-4997-bb76-6fece588a7ae",
+        "outputVersionId": "b4291b4f-ecd0-406c-866d-2ab214fd36a4",
+        "kind": "video",
+        "relativePath": "live-mixcut/exports/20261030-K店-MAC10-实拍混剪-原生验收/成片/MAC10-脚本1-第01份-f3.mp4",
+        "checksum": "sha256:8504e3a2d803baec96f90900b25f66450cac052a13f50450b35fb06464209e5b",
+        "createdAt": "2026-10-30T02:00:17.603Z"
+      },
+      "cover": {
+        "id": "5d3380d5-95c2-404b-925c-48f881e2746a",
+        "outputVersionId": "b4291b4f-ecd0-406c-866d-2ab214fd36a4",
+        "kind": "cover",
+        "relativePath": "live-mixcut/exports/20261030-K店-MAC10-实拍混剪-原生验收/成片/MAC10-脚本1-第01份-f3-封面.jpg",
+        "checksum": "sha256:1d28a6eedba2a5c5e595cc6b7d8f3c6d07259fefd32f5a39ff50b3027b4366ef",
+        "createdAt": "2026-10-30T02:00:17.603Z"
+      }
+    },
+    "fullRenderTask": {
+      "id": "2a5a3c10-0dfd-47fc-8024-371f6ee1b944",
+      "status": "succeeded",
+      "expectedState": "running",
+      "attemptCount": 1,
+      "progress": {},
+      "errorCode": null,
+      "errorMessage": null
+    },
+    "coverTask": {
+      "id": "d26d8b0e-5b4b-4207-93f9-7226c1988726",
+      "status": "succeeded",
+      "expectedState": "running",
+      "attemptCount": 1,
+      "progress": {},
+      "errorCode": null,
+      "errorMessage": null
+    },
+    "executionTask": {
+      "id": "5792eb19-71d5-4909-a30b-b52cfd1ee856",
+      "status": "succeeded",
+      "expectedState": "running",
+      "attemptCount": 1,
+      "progress": {
+        "phase": "formula_execution_done",
+        "description": "制作检查通过，正在准备审片封面",
+        "percent": 1
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    "narrationTask": null
+  },
+  "afterCard": {
+    "planId": "0c4dbd44-1b4f-48b5-b1d8-48921c6de227",
+    "seq": 1,
+    "scriptSnapshotId": "993389f0-b817-47aa-b916-389777355133",
+    "scriptTitle": "脚本 1",
+    "versionId": "b4291b4f-ecd0-406c-866d-2ab214fd36a4",
+    "versionNumber": 1,
+    "status": "completed",
+    "nextAction": "已通过审核，可到导出成片",
+    "formula": {
+      "stageId": "20c926f5-641c-47f2-85b8-bbd09237aa94",
+      "revision": 1,
+      "status": "selected",
+      "message": "制作检查通过，可以预览并确认成片",
+      "reviewMarks": [
+        {
+          "kind": "skipped-line",
+          "message": "第 1 行「坐得稳。」不用配音，由 VO1 的原声说了（文案逐字写着这句）",
+          "lineIndex": 0,
+          "restorable": false
+        }
+      ],
+      "previewReady": true,
+      "bodyDurationUs": 5500000,
+      "replacementCount": 0
+    },
+    "reviewable": true,
+    "approvable": true,
+    "approved": true,
+    "exportEligible": true,
+    "formalOutdated": false,
+    "exportStatus": "exported",
+    "coverStatus": "succeeded",
+    "coverAttemptId": "f89b689f-e9c2-429c-96ce-3665bb547005",
+    "productionReady": true,
+    "subtitleOverride": true,
+    "coverRange": null,
+    "warnings": [],
+    "sourceWarnings": [],
+    "sourceConflictAssetIds": [],
+    "sourceConflictGroups": [],
+    "blockers": [],
+    "currentFormalArtifact": {
+      "video": {
+        "id": "fa029b29-8f3e-4997-bb76-6fece588a7ae",
+        "outputVersionId": "b4291b4f-ecd0-406c-866d-2ab214fd36a4",
+        "kind": "video",
+        "relativePath": "live-mixcut/exports/20261030-K店-MAC10-实拍混剪-原生验收/成片/MAC10-脚本1-第01份-f3.mp4",
+        "checksum": "sha256:8504e3a2d803baec96f90900b25f66450cac052a13f50450b35fb06464209e5b",
+        "createdAt": "2026-10-30T02:00:17.603Z"
+      },
+      "cover": {
+        "id": "5d3380d5-95c2-404b-925c-48f881e2746a",
+        "outputVersionId": "b4291b4f-ecd0-406c-866d-2ab214fd36a4",
+        "kind": "cover",
+        "relativePath": "live-mixcut/exports/20261030-K店-MAC10-实拍混剪-原生验收/成片/MAC10-脚本1-第01份-f3-封面.jpg",
+        "checksum": "sha256:1d28a6eedba2a5c5e595cc6b7d8f3c6d07259fefd32f5a39ff50b3027b4366ef",
+        "createdAt": "2026-10-30T02:00:17.603Z"
+      }
+    },
+    "fullRenderTask": {
+      "id": "2a5a3c10-0dfd-47fc-8024-371f6ee1b944",
+      "status": "succeeded",
+      "expectedState": "running",
+      "attemptCount": 1,
+      "progress": {},
+      "errorCode": null,
+      "errorMessage": null
+    },
+    "coverTask": {
+      "id": "d26d8b0e-5b4b-4207-93f9-7226c1988726",
+      "status": "succeeded",
+      "expectedState": "running",
+      "attemptCount": 1,
+      "progress": {},
+      "errorCode": null,
+      "errorMessage": null
+    },
+    "executionTask": {
+      "id": "5792eb19-71d5-4909-a30b-b52cfd1ee856",
+      "status": "succeeded",
+      "expectedState": "running",
+      "attemptCount": 1,
+      "progress": {
+        "phase": "formula_execution_done",
+        "description": "制作检查通过，正在准备审片封面",
+        "percent": 1
+      },
+      "errorCode": null,
+      "errorMessage": null
+    },
+    "narrationTask": null
+  },
+  "sameTaskIds": true,
+  "tasks": [
+    {
+      "id": "ad172267-32c5-4f10-a209-c2bf874008cc",
+      "status": "succeeded",
+      "attemptCount": 1
+    },
+    {
+      "id": "a6b649a6-8d5a-4bbe-8af9-565a0f637101",
+      "status": "succeeded",
+      "attemptCount": 1
+    },
+    {
+      "id": "d63cbdd7-6128-4bf1-9bcc-1ea345db928e",
+      "status": "succeeded",
+      "attemptCount": 1
+    },
+    {
+      "id": "f0adba04-a929-4814-9fc3-14d9fd8b1aa8",
+      "status": "succeeded",
+      "attemptCount": 1
+    },
+    {
+      "id": "7533b8e0-3312-494a-aea0-9e9f08e3e025",
+      "status": "succeeded",
+      "attemptCount": 1
+    },
+    {
+      "id": "4582b7ce-7a8a-4d9f-b1a5-d1d77c011b56",
+      "status": "succeeded",
+      "attemptCount": 1
+    },
+    {
+      "id": "76c4939b-4b89-4050-aecd-efbf9b84e6ba",
+      "status": "succeeded",
+      "attemptCount": 1
+    },
+    {
+      "id": "d26d8b0e-5b4b-4207-93f9-7226c1988726",
+      "status": "succeeded",
+      "attemptCount": 1
+    },
+    {
+      "id": "5792eb19-71d5-4909-a30b-b52cfd1ee856",
+      "status": "succeeded",
+      "attemptCount": 1
+    },
+    {
+      "id": "2a5a3c10-0dfd-47fc-8024-371f6ee1b944",
+      "status": "succeeded",
+      "attemptCount": 1
+    }
+  ]
+}

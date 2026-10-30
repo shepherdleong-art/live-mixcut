@@ -1,0 +1,84 @@
+{
+  "date": "2026-10-30",
+  "repo": "/Users/liangpeijian/for-cc/实拍混剪-AI-movie-cutting",
+  "root": "/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-production-ZFsYbc",
+  "inputsDir": "/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-production-ZFsYbc/test-inputs",
+  "cert": "/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-production-ZFsYbc/fixture-cert.pem",
+  "fixtureOrigin": "https://127.0.0.1:50135",
+  "providerId": "da634260-a2ec-46ee-b5c9-79ee76716ec8",
+  "book": "/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-production-ZFsYbc/test-inputs/Mac原生脚本.xlsx",
+  "vo": "/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-production-ZFsYbc/test-inputs/VO1_口播_真人_“坐得稳。”_.mp4",
+  "detail": "/var/folders/4y/v3q6w0gn7v7f4r79h9gjjk3r0000gn/T/live-mixcut-production-ZFsYbc/test-inputs/G1_展示.mp4",
+  "initialProjects": 0,
+  "initialCalls": 0,
+  "events": [
+    {
+      "kind": "launch",
+      "pid": 39178,
+      "time": "2026-10-30T01:38:26.220Z"
+    },
+    {
+      "kind": "desktop-exit",
+      "code": 0,
+      "signal": null,
+      "time": "2026-10-30T02:03:53.962Z"
+    },
+    {
+      "kind": "launch",
+      "pid": 42062,
+      "time": "2026-10-30T02:04:44.781Z"
+    },
+    {
+      "kind": "desktop-exit",
+      "code": 0,
+      "signal": null,
+      "time": "2026-10-30T02:07:03.454Z"
+    }
+  ],
+  "calls": [
+    {
+      "kind": "vision",
+      "model": "fixture-model",
+      "images": 4
+    },
+    {
+      "kind": "asr",
+      "bytes": 128078
+    },
+    {
+      "kind": "judgment",
+      "model": "fixture-model",
+      "lines": [
+        {
+          "lineIndex": 0,
+          "text": "坐得稳。"
+        },
+        {
+          "lineIndex": 1,
+          "text": "轻松擦洗。"
+        }
+      ],
+      "voiceOvers": [
+        {
+          "logicalCode": "VO1",
+          "speechText": "坐得稳",
+          "plannedLine": "坐得稳。"
+        }
+      ],
+      "materials": [
+        "101d0f3e-c105-4e6e-95b6-92343ecbf25f"
+      ]
+    },
+    {
+      "kind": "tts",
+      "text": "轻松擦洗。",
+      "voice": "Cherry"
+    },
+    {
+      "kind": "alignment",
+      "text": "轻松擦洗。",
+      "bytes": 192078
+    }
+  ],
+  "fixtureErrors": []
+}
