@@ -19,6 +19,7 @@ try {
   const { createBatchProduction } = await import('../lib/live-mixcut/versions.ts');
   const { registerManagedCopy } = await import('../lib/live-mixcut/media-catalog.ts');
   const { registerFormulaAssetBinding } = await import('../lib/live-mixcut/formula/material-bindings.ts');
+  const { VIDEO_ACTION_ANALYSIS_METHOD: method } = await import('../lib/media-core/adapters/video-analysis.ts');
   const { readFormulaMaterialNotes, organizeFormulaMaterialNotes, saveFormulaMaterialNote } = await import('../lib/live-mixcut/formula/material-notes.ts');
   const { createFormulaImportSession, confirmFormulaImportSession } = await import('../lib/live-mixcut/formula/import-store.ts');
   const { saveFormulaSettings } = await import('../lib/live-mixcut/formula/settings-store.ts');
@@ -55,7 +56,7 @@ try {
   const visualModel = {id:'vision',name:'画面',model:'vision-fixture',analyze:async (input: {assetId:string;filePath:string})=>{
     assert(fs.existsSync(input.filePath)); observed.push(input.assetId);
     const description = input.assetId===chosen.id ? '易清洁' : '展示背面';
-    return {summary:description,sellingPoints:[description],semanticTags:[],qualityIssues:[],usableRanges:[],coverFrameTimesUs:[],
+    return {method,summary:description,sellingPoints:[description],semanticTags:[],qualityIssues:[],usableRanges:[],coverFrameTimesUs:[],
       scenes:[{startUs:0,endUs:500_000,description,labels:[],qualityScore:0.8}]};
   }};
   // 分析画面只看非口播素材：P1 两份和 P2，各留一段有效片段和画面描述。

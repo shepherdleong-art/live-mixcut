@@ -27,6 +27,8 @@ try {
   const { saveFormulaSettings } = await import('../lib/live-mixcut/formula/settings-store.ts');
   const { createFormulaGenerationRequest } = await import('../lib/live-mixcut/formula/generation.ts');
   const { readFormulaSettings } = await import('../lib/live-mixcut/formula/settings-store.ts');
+  // 假视觉服务按现行方法给结果；没有 method 的是旧方法的分析。
+  const { VIDEO_ACTION_ANALYSIS_METHOD: method } = await import('../lib/media-core/adapters/video-analysis.ts');
   const options = { db, ...schemaUpgradeRuntimePaths(root) };
   assert.equal((await checkBatchProductionReadiness(options)).available, true);
   seedLiveMixcutProjects(options, ['p']);
@@ -53,6 +55,7 @@ try {
   const vision = { id: 'fake-vision', name: '假视觉', model: 'fake-vision/1', analyze: async (input: { assetId: string }) => {
     calls.push(input.assetId);
     return {
+      method,
       summary: input.assetId === green ? '金属脚细节' : '沙发正面全景',
       sellingPoints: ['易清洁'], semanticTags: [], qualityIssues: [], coverFrameTimesUs: [],
       usableRanges: [{ startUs: 0, endUs: 500_000, qualityScore: 0.3 }, { startUs: 600_000, endUs: 2_500_000, qualityScore: 0.9 }],
@@ -150,7 +153,7 @@ try {
   const callsF: string[] = [];
   const visionF = { id: 'scope-vision', name: '范围视觉', model: 'scope/1', analyze: async (input: { assetId: string }) => {
     callsF.push(input.assetId);
-    return { summary: '深蓝沙发', sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrameTimesUs: [],
+    return { method, summary: '深蓝沙发', sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrameTimesUs: [],
       usableRanges: [{ startUs: 0, endUs: 1_000_000, qualityScore: 0.7 }], scenes: [] };
   } };
   notesF = await organizeFormulaMaterialNotes(db, 'p', batchF, { expectedRevision: notesF.revision }, visionF);
@@ -168,7 +171,7 @@ try {
   const flaky = { id: 'flaky-vision', name: '抖动视觉', model: 'flaky/1', analyze: async () => {
     flakyCalls += 1;
     if (flakyCalls === 1) throw new Error('upstream 503 service unavailable');
-    return { summary: '抖动后成功', sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrameTimesUs: [],
+    return { method, summary: '抖动后成功', sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrameTimesUs: [],
       usableRanges: [{ startUs: 0, endUs: 1_000_000, qualityScore: 0.6 }], scenes: [] };
   } };
   let notesD = readFormulaMaterialNotes(db, 'p', batchD);
@@ -194,7 +197,53 @@ try {
   assert.match(notesE.run!.errors[0].message, /模型分析失败：.*429 rate limit exceeded.*/,
     '失败记录写明上游原话，才分得清限流、额度还是配置');
 
-  console.log('formula-material-analysis: 每段只分析一次、换批次复用、口播跳过、生成前检查、失败重试一次与失败原因通过');
+  // 旧方法（按画质挑有效片段、从 0 秒起）的分析等同于没分析：生成前检查拦住，分析画面重做并替换旧结果。
+  const batchG = createBatchProduction(db, 'p', '第七批', undefined, { planningMode: 'formula' });
+  const olive = await video('olive.mp4', 'olive', 3);
+  const bindingG = registerFormulaAssetBinding(db, 'p', batchG, { assetId: olive, sourcePath: '素材/P11_模特端正落座.mp4' });
+  const old = saveFormulaMaterialAnalysis(db, 'p', { contentFingerprint: bindingG.contentFingerprint,
+    analysis: { summary: '旧分析', sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrameTimesUs: [],
+      usableRanges: [{ startUs: 0, endUs: 3_000_000, qualityScore: 0.9 }], scenes: [] },
+    provider: { id: 'old-vision', name: '旧视觉', model: 'old/1' } });
+  assert.equal(old.usableInUs, 0);
+  assert.equal(listFormulaMaterialAnalyses(db, 'p').has(bindingG.contentFingerprint), false, '旧方法的分析不算');
+  const bookG = new ExcelJS.Workbook();
+  bookG.addWorksheet('脚本').addRows([
+    ['序号', '平台', '镜头数', '预估时长(s)', '画面分镜(逻辑镜号组合)', '脚本文案'],
+    [1, '抖音', 1, 3, 'P11', '一坐下去就很软。'],
+  ]);
+  const revisionG = readFormulaMaterialNotes(db, 'p', batchG).revision;
+  const scriptsG = await createFormulaImportSession(db, 'p', batchG, { kind: 'scripts', filename: '脚本.xlsx',
+    bytes: Buffer.from(await bookG.xlsx.writeBuffer()), expectedRevision: revisionG });
+  confirmFormulaImportSession(db, 'p', batchG, scriptsG.id, { expectedRevision: revisionG, excludedKeys: [] });
+  assert.deepEqual(formulaMaterialAnalysisGap(db, 'p', batchG).missingCodes, ['P11'], '旧方法的分析要重做，生成前检查拦住');
+  let notesG = readFormulaMaterialNotes(db, 'p', batchG);
+  assert.equal(notesG.items[0].analysis, null, '界面上显示为还没分析');
+  const sourceNameG = notesG.items[0].sourceName;
+  const seenNames: Array<string | null | undefined> = [];
+  const actionVision = { id: 'action-vision', name: '打点视觉', model: 'action/1',
+    analyze: async (input: { sourceName?: string | null }) => {
+      seenNames.push(input.sourceName);
+      return { method, durationUs: 3_000_000, summary: '模特坐到沙发上', sellingPoints: [], semanticTags: [], qualityIssues: [],
+        coverFrameTimesUs: [], usableRanges: [{ startUs: 1_250_000, endUs: 2_875_000, qualityScore: 1 }],
+        scenes: [{ startUs: 0, endUs: 3_000_000, description: '开始坐下', labels: [], qualityScore: 1 }] };
+    } };
+  notesG = await organizeFormulaMaterialNotes(db, 'p', batchG, { expectedRevision: notesG.revision }, actionVision);
+  assert.deepEqual(seenNames, [sourceNameG], '原始文件名交给模型：它写着这段素材想拍什么');
+  const replaced = notesG.items[0].analysis!;
+  assert.equal(replaced.usableInUs, 1_250_000, '有效片段换成从动作开始算起');
+  assert.equal(replaced.usableOutUs, 2_875_000);
+  assert.equal(replaced.durationUs, 3_000_000, '素材时长用探测到的，不用有效片段的结尾');
+  assert.notEqual(replaced.id, old.id);
+  assert.equal(notesG.items[0].profile?.provenance.analysisId, replaced.id);
+  assert.equal(formulaMaterialAnalysisGap(db, 'p', batchG).missingSources, 0);
+  const again = saveFormulaMaterialAnalysis(db, 'p', { contentFingerprint: bindingG.contentFingerprint,
+    analysis: { ...await actionVision.analyze({}), usableRanges: [{ startUs: 0, endUs: 1_000_000, qualityScore: 1 }] },
+    provider: { id: 'action-vision', name: '打点视觉', model: 'action/1' } });
+  assert.equal(again.id, replaced.id, '同一方法的分析只留第一份');
+  assert.equal(again.usableInUs, 1_250_000);
+
+  console.log('formula-material-analysis: 每段只分析一次、换批次复用、口播跳过、生成前检查、失败重试一次与失败原因、旧方法分析重做通过');
 } finally {
   db.close();
   fs.rmSync(root, { recursive: true, force: true });

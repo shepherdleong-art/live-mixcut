@@ -3,10 +3,13 @@
  *
  * 视觉模型只看画面，给出有效片段和一句简短的画面描述；同一段素材（内容指纹相同）
  * 无论出现在哪个批次，都只分析一次。口播镜头不做画面分析：它的有效片段按原声说话起止算。
+ *
+ * 有效片段从最关键的那一下算起，开头的铺垫算废片（任务 08）。之前按画质挑有效片段的分析
+ * 当作没分析：生成前检查会拦，「分析画面」会重做，并用新结果替换旧的。
  */
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
-import type { VideoContentAnalysis } from '../../media-core/adapters/video-analysis.ts';
+import { VIDEO_ACTION_ANALYSIS_METHOD, type VideoContentAnalysis } from '../../media-core/adapters/video-analysis.ts';
 import { getFormulaMaterialIndex } from './material-bindings.ts';
 import { readFormulaInputs } from './import-store.ts';
 import { isVoiceOver } from '../scheduling/text.ts';
@@ -69,10 +72,16 @@ export function formulaAnalysisDescription(analysis: VideoContentAnalysis): stri
   return (analysis.summary || analysis.scenes.map(scene => scene.description).filter(Boolean).join('；')).slice(0, 400);
 }
 
+export function isCurrentFormulaAnalysis(analysis: VideoContentAnalysis): boolean {
+  return analysis.method === VIDEO_ACTION_ANALYSIS_METHOD;
+}
+
+/** 只列按现行方法做的分析；旧方法的分析等同于没分析。 */
 export function listFormulaMaterialAnalyses(db: Database.Database, projectId: string): Map<string, FormulaMaterialAnalysis> {
   const rows = db.prepare('SELECT * FROM live_mixcut_formula_material_analysis WHERE projectId=? ORDER BY analyzedAt, rowid')
     .all(projectId) as AnalysisRow[];
-  return new Map(rows.map(row => [row.contentFingerprint, toAnalysis(row)]));
+  return new Map(rows.map(toAnalysis).filter(item => isCurrentFormulaAnalysis(item.analysis))
+    .map(item => [item.contentFingerprint, item]));
 }
 
 export function readFormulaMaterialAnalysis(db: Database.Database, projectId: string, contentFingerprint: string): FormulaMaterialAnalysis | null {
@@ -82,21 +91,26 @@ export function readFormulaMaterialAnalysis(db: Database.Database, projectId: st
 }
 
 /**
- * 保存一段素材的画面分析。内容相同就只留第一份：同样的画面分析两次没有意义，
- * 而且并发调用时后到的结果不该覆盖先到的。
+ * 保存一段素材的画面分析。同一方法的分析只留第一份：同样的画面分析两次没有意义，
+ * 而且并发调用时后到的结果不该覆盖先到的。旧方法的分析由新方法的结果替换。
  */
 export function saveFormulaMaterialAnalysis(db: Database.Database, projectId: string, input: {
   contentFingerprint: string; analysis: VideoContentAnalysis;
   provider: { id: string; name: string; model: string };
 }): FormulaMaterialAnalysis {
   const range = pickFormulaUsableRange(input.analysis);
-  const durationUs = input.analysis.usableRanges.reduce((max, item) => Math.max(max, item.endUs), 0);
+  // 有效片段可能停在结尾之前，素材时长要用探测到的；旧分析没有时长，才退回有效片段的结尾。
+  const durationUs = input.analysis.durationUs ?? input.analysis.usableRanges.reduce((max, item) => Math.max(max, item.endUs), 0);
   db.prepare(`INSERT INTO live_mixcut_formula_material_analysis
     (id,projectId,contentFingerprint,durationUs,usableInUs,usableOutUs,description,providerId,providerName,model,analysisJson,analyzedAt)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(projectId, contentFingerprint) DO NOTHING`)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(projectId, contentFingerprint) DO UPDATE SET
+      id=excluded.id, durationUs=excluded.durationUs, usableInUs=excluded.usableInUs, usableOutUs=excluded.usableOutUs,
+      description=excluded.description, providerId=excluded.providerId, providerName=excluded.providerName,
+      model=excluded.model, analysisJson=excluded.analysisJson, analyzedAt=excluded.analyzedAt
+    WHERE json_extract(live_mixcut_formula_material_analysis.analysisJson, '$.method') IS NOT ?`)
     .run(randomUUID(), projectId, input.contentFingerprint, Math.round(durationUs), range.inUs, range.outUs,
       formulaAnalysisDescription(input.analysis), input.provider.id, input.provider.name, input.provider.model,
-      JSON.stringify(input.analysis), new Date().toISOString());
+      JSON.stringify(input.analysis), new Date().toISOString(), VIDEO_ACTION_ANALYSIS_METHOD);
   return readFormulaMaterialAnalysis(db, projectId, input.contentFingerprint)!;
 }
 

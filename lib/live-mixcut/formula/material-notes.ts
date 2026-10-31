@@ -181,7 +181,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
   if (processLifecycle.shuttingDown) throw new BatchDomainError('conflict', '实拍服务正在退出，请重启后继续分析');
   input.signal?.throwIfAborted();
   const visual = input.mode !== 'filename';
-  const promptVersion = visual ? 'formula-material-video/1' : 'formula-material-names/1';
+  const promptVersion = visual ? 'formula-material-video/2' : 'formula-material-names/1';
   const started = db.transaction(() => {
     assertFormulaBatch(db, projectId, batchId, true);
     const view = readFormulaMaterialNotes(db, projectId, batchId);
@@ -315,8 +315,9 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
         try {
           // 上游会偶发抖动（同一段素材过一会儿再跑就成功）。一条素材最多试两次，
           // 仍然失败才记下来；每次重试前留一拍，避免连续撞同一个瞬时故障。
+          // 文件名写着这段素材想拍什么；托管副本的路径是内容指纹，看不出来。
           const analysis = await retryOnce(() => model.analyze({ filePath: resolveSourceFilePath(candidate!.location),
-            assetId: item.source.assetId, cacheDir, signal }), signal);
+            assetId: item.source.assetId, cacheDir, signal, sourceName: item.source.filename }), signal);
           assertVideoContentAnalysis(analysis);
           const content = contentFromAnalysis(analysis, item.profile?.content.conflicts ?? []);
           signal.throwIfAborted();

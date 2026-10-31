@@ -109,6 +109,7 @@ async function geminiNativeCall(
   for (const image of options?.images ?? []) {
     // Gemini 原生 generateContent 只接受 inlineData；公司供应商的 COS URL 传输不适用于此适配器。
     if (!image.imageBase64) throw new Error('Gemini 原生接口只支持 base64 图片输入');
+    if (image.label) parts.push({ text: image.label });
     parts.push({ inlineData: { mimeType: image.mimeType, data: image.imageBase64 } });
   }
 

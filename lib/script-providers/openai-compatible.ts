@@ -39,6 +39,13 @@ export interface ChatImagePart {
   imageBase64?: string;
   /** 公司供应商：受控媒体传输产出的预签名 URL（见 lib/cos-media.ts）。 */
   imageUrl?: string;
+  /** 紧贴在这张图前面的一段文字，例如「图3（0.50 秒）」；一次给几十张图时，模型靠它对上编号。 */
+  label?: string;
+}
+
+/** 有 label 的图前面先放一段文字；没有就只放图。 */
+export function withImageLabels<T>(images: readonly ChatImagePart[], label: (text: string) => T, image: (part: ChatImagePart) => T): T[] {
+  return images.flatMap(part => (part.label ? [label(part.label), image(part)] : [image(part)]));
 }
 
 /** 公司供应商走 URL 传输；直连供应商内联 base64 data URL。 */
@@ -95,7 +102,7 @@ export async function chatCompletion(
   const userContent = options.images?.length
     ? [
         { type: 'text', text: options.userPrompt },
-        ...options.images.map((image) => ({
+        ...withImageLabels<Record<string, unknown>>(options.images, text => ({ type: 'text', text }), (image) => ({
           type: 'image_url',
           image_url: { url: resolveImageUrl(image) },
         })),

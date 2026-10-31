@@ -58,18 +58,18 @@ export async function createProductionFixture(options = {}) {
         let answer;
         if (Array.isArray(content)) {
           const text = content.find(part => part.type === 'text').text;
-          const ranges = JSON.parse(text.match(/场景区间 (\[.*?\])（总时长/)[1]);
+          const total = Number(text.match(/给出 (\d+) 张图/)[1]);
           const images = content.filter(part => part.type === 'image_url');
           assert(images.length > 0);
+          assert.equal(images.length, total);
           for (const image of images) {
             assert(image.image_url.url.startsWith('data:image/jpeg;base64,'));
             assert.equal((await sharp(Buffer.from(image.image_url.url.split(',')[1], 'base64')).metadata()).format, 'jpeg');
           }
           calls.push({ kind: 'vision', model: payload.model, images: images.length });
           if (controls.holdVision) await new Promise(resolve => pendingVision.push(resolve));
-          answer = { summary: '合成测试画面展示', sellingPoints: [], semanticTags: ['展示'], qualityIssues: [], coverFrameTimesUs: [],
-            scenes: ranges.map(range => ({ ...range, description: '合成测试画面展示', labels: ['展示'], qualityScore: 1 })),
-            usableRanges: ranges.map(range => ({ ...range, qualityScore: 1 })) };
+          answer = { summary: '合成测试画面展示', sellingPoints: [], semanticTags: ['展示'], qualityIssues: [], coverFrames: [],
+            action: { description: '合成测试画面展示', kind: 'continuous', startFrame: 1, endFrame: total } };
         } else {
           const prompt = JSON.parse(content);
           if (prompt.kind === 'scripts') {
