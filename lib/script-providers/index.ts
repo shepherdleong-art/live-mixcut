@@ -118,7 +118,7 @@ export async function completeJson<T>(input: {
   maxTokens?: number;
   timeoutMs?: number;
   signal?: AbortSignal;
-  images?: Array<{ mimeType: string; imageBase64: string }>;
+  images?: Array<{ mimeType: string; imageBase64: string; label?: string }>;
   preserveImageBytes?: boolean;
   usageContext?: LlmUsageContextInput;
   onTextDelta?: (accumulated: string) => void;
@@ -142,7 +142,7 @@ export async function completeJson<T>(input: {
         if (!imageUrl) {
           throw new Error('公司供应商的视觉媒体传输未配置：请在 .env.local 配置 CREATIVE_STUDIO_COS_SECRET_ID / CREATIVE_STUDIO_COS_SECRET_KEY / CREATIVE_STUDIO_COS_DOMAIN 后重启');
         }
-        return { mimeType: image.mimeType, imageUrl };
+        return { mimeType: image.mimeType, imageUrl, ...(image.label ? { label: image.label } : {}) };
       }));
     }
   } else {

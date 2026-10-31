@@ -68,8 +68,9 @@ try {
     }
     visualCalls++;
     const prompt = content.find((part: { type: string }) => part.type === 'text').text;
-    const ranges = JSON.parse(prompt.match(/场景区间 (\[.*?\])（总时长/)[1]);
+    const total = Number(prompt.match(/给出 (\d+) 张图/)[1]);
     const frames = content.filter((part: { type: string }) => part.type === 'image_url');
+    assert.equal(frames.length, total);
     assert(frames.length > 0, 'the real frame extractor must supply images');
     for (const frame of frames) assert.equal((await sharp(Buffer.from(frame.image_url.url.split(',')[1], 'base64')).metadata()).format, 'jpeg');
     if (holdVisual) {
@@ -77,8 +78,7 @@ try {
       await new Promise<void>(resolve => { releaseVisual = resolve; });
     }
     return Response.json({ choices: [{ message: { content: JSON.stringify({ summary: '实际抽帧的蓝色画面', sellingPoints: [], semanticTags: [],
-      scenes: ranges.map((range: object) => ({ ...range, description: '蓝色画面', labels: [], qualityScore: 1 })),
-      usableRanges: ranges.map((range: object) => ({ ...range, qualityScore: 1 })), qualityIssues: [], coverFrameTimesUs: [],
+      action: { description: '蓝色画面', kind: 'continuous', startFrame: 1, endFrame: total }, qualityIssues: [], coverFrames: [],
     }) } }] });
   };
   notes = await read(await materials.POST(json(url, { expectedRevision: notes.revision, providerId: provider.id }), route));

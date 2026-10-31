@@ -5,7 +5,7 @@
 
 import type { ScriptProviderRuntimeConfig } from './config.ts';
 import type { ChatOptions } from './openai-compatible.ts';
-import { parseJsonResponse, resolveImageUrl } from './openai-compatible.ts';
+import { parseJsonResponse, resolveImageUrl, withImageLabels } from './openai-compatible.ts';
 import { createScriptProviderRequestControl } from './request-control.ts';
 import { readSseStream } from './sse.ts';
 import type { ApiStyle, ProviderConfig } from './types.ts';
@@ -106,7 +106,7 @@ export async function chatCompletion(
 
   const userContent = [
     { type: 'input_text', text: options.userPrompt },
-    ...(options.images || []).map((image) => ({
+    ...withImageLabels<Record<string, unknown>>(options.images || [], text => ({ type: 'input_text', text }), (image) => ({
       type: 'input_image',
       image_url: resolveImageUrl(image),
     })),

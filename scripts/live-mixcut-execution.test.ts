@@ -126,10 +126,15 @@ try {
       const payload = JSON.parse(String(init?.body));
       const content = payload.messages.find((message: { role: string }) => message.role === 'user').content;
       const prompt = content.find((part: { type: string }) => part.type === 'text').text;
-      const ranges = JSON.parse(prompt.match(/场景区间 (\[.*?\])（总时长/)[1]);
-      assert.deepEqual(ranges, [{ startUs: 0, endUs: 3_000_000 }], 'visual ranges come from the actual three-second fixture');
+      assert(prompt.includes('这段素材共 3.00 秒'), 'the real probe supplies the three-second fixture duration');
+      const total = Number(prompt.match(/给出 (\d+) 张图/)[1]);
       const images = content.filter((part: { type: string }) => part.type === 'image_url');
       assert(images.length > 0, 'the real extractor supplies observable frames');
+      assert.equal(images.length, total);
+      // 每张图前面紧贴它的编号和时间。
+      const labels = content.filter((part: { type: string }) => part.type === 'text').slice(1).map((part: { text: string }) => part.text);
+      assert.deepEqual(labels.slice(0, 2), ['图1（0.00 秒）', '图2（0.25 秒）']);
+      assert.equal(labels.length, images.length);
       const sharp = (await import('sharp')).default;
       for (const image of images) {
         assert(image.image_url.url.startsWith('data:image/jpeg;base64,'));
@@ -137,9 +142,8 @@ try {
       }
       observedFrames += images.length;
       return Response.json({ choices: [{ message: { content: JSON.stringify({ summary: '蓝色合成展示画面',
-        scenes: ranges.map((range: object) => ({ ...range, description: '蓝色画面', labels: [], qualityScore: 1 })),
-        usableRanges: ranges.map((range: object) => ({ ...range, qualityScore: 1 })),
-        sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrameTimesUs: [] }) } }] });
+        action: { description: '蓝色画面', kind: 'continuous', startFrame: 1, endFrame: total },
+        sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrames: [] }) } }] });
     };
     try {
       const { readFormulaMaterialNotes, organizeFormulaMaterialNotes } = await import('../lib/live-mixcut/formula/material-notes.ts');

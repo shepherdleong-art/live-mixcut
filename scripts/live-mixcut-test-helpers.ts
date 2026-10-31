@@ -17,11 +17,13 @@ export function seedLiveMixcutProjects(options: { db: Database.Database }, ids: 
  */
 export async function seedFormulaMaterialAnalysis(options: { db: Database.Database }, projectId: string, batchId?: string): Promise<void> {
   const { saveFormulaMaterialAnalysis } = await import('../lib/live-mixcut/formula/material-analysis.ts');
+  const { VIDEO_ACTION_ANALYSIS_METHOD } = await import('../lib/media-core/adapters/video-analysis.ts');
   const rows = options.db.prepare(`SELECT DISTINCT f.contentFingerprint FROM live_mixcut_formula_asset_bindings f
     JOIN live_mixcut_formula_collections c ON c.id = f.collectionId
     WHERE c.projectId = ?${batchId ? ' AND c.batchId = ?' : ''}`)
     .all(...(batchId ? [projectId, batchId] : [projectId])) as Array<{ contentFingerprint: string }>;
   const analysis = {
+    method: VIDEO_ACTION_ANALYSIS_METHOD,
     summary: '测试素材画面', sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrameTimesUs: [],
     usableRanges: [{ startUs: 0, endUs: 1_000_000, qualityScore: 1 }],
     scenes: [{ startUs: 0, endUs: 1_000_000, description: '测试素材画面', labels: [], qualityScore: 1 }],

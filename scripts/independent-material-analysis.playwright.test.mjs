@@ -43,16 +43,16 @@ const fixture = http.createServer(async (request, response) => {
         evidence: [{ field: 'description', source: 'filename', quote: item.filename }], conflicts: [],
       } })) };
     } else {
-      const ranges = JSON.parse(prompt.match(/场景区间 (\[.*?\])（总时长/)[1]);
+      const total = Number(prompt.match(/给出 (\d+) 张图/)[1]);
       const images = content.filter(part => part.type === 'image_url');
       assert(images.length > 0);
+      assert.equal(images.length, total);
       for (const image of images) {
         assert(image.image_url.url.startsWith('data:image/jpeg;base64,'));
         assert.equal((await sharp(Buffer.from(image.image_url.url.split(',')[1], 'base64')).metadata()).format, 'jpeg');
       }
-      answer = { summary: `${payload.model} 实际画面`, sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrameTimesUs: [],
-        scenes: ranges.map(range => ({ ...range, description: '合成色块展示', labels: [], qualityScore: 1 })),
-        usableRanges: ranges.map(range => ({ ...range, qualityScore: 1 })),
+      answer = { summary: `${payload.model} 实际画面`, sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrames: [],
+        action: { description: '合成色块展示', kind: 'continuous', startFrame: 1, endFrame: total },
       };
     }
     calls.push({ kind, model: payload.model, items: kind === 'filename' ? prompt.items.map(item => item.filename) : undefined,

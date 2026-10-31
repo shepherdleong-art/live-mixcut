@@ -5,89 +5,137 @@ import path from 'node:path';
 import * as module from 'node:module';
 import sharp from 'sharp';
 import { runFfmpeg } from '../lib/ffmpeg.ts';
-import { buildVideoFrameSamples } from '../lib/media-core/adapters/video-analysis-prompt.ts';
+import { videoActionFrameStepUs, VIDEO_ACTION_MAX_FRAMES } from '../lib/media-core/adapters/video-analysis-prompt.ts';
+import { withImageLabels } from '../lib/script-providers/openai-compatible.ts';
 
-// Only replace the external model: exercise the real probe, scene detector,
-// frame extraction, image reading and request assembly without credentials/DB.
+// Only replace the external model: exercise the real probe, frame extraction, image reading
+// and request assembly without credentials/DB. The fake model records each request.
+type Request = { systemPrompt: string; userPrompt: string; images: Array<{ imageBase64: string; label?: string }> };
+const shared = globalThis as unknown as { videoAnalysisRequests: Request[]; videoAnalysisReply: unknown };
+shared.videoAnalysisRequests = [];
+shared.videoAnalysisReply = {};
 const { registerHooks } = module as unknown as {
   registerHooks(hooks: { resolve: (specifier: string, context: unknown,
     next: (specifier: string, context: unknown) => { url: string }) => { url: string; shortCircuit?: boolean } }): { deregister(): void };
 };
 const hook = registerHooks({ resolve(specifier, context, next) {
   if (specifier === '../../script-providers/index.ts') return {
-    url: `data:text/javascript,${encodeURIComponent('export async function completeJson(request) { return { summary: JSON.stringify(request) }; }')}`,
+    url: `data:text/javascript,${encodeURIComponent('export async function completeJson(request) { globalThis.videoAnalysisRequests.push(request); return globalThis.videoAnalysisReply; }')}`,
     shortCircuit: true,
   };
   return next(specifier, context);
 } });
-const { analyzeVideoWithVision } = await import('../lib/media-core/adapters/video-analysis.ts');
+const { analyzeVideoWithVision, readVideoActionMarks, VIDEO_ACTION_ANALYSIS_METHOD } = await import('../lib/media-core/adapters/video-analysis.ts');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'video-analysis-frames-'));
-type Request = { userPrompt: string; images: Array<{ imageBase64: string }> };
 
-async function check(filePath: string, name: string) {
+async function check(filePath: string, name: string, sourceName = `${name}.mp4`) {
   const cacheDir = path.join(root, name);
-  const result = await analyzeVideoWithVision({ filePath, videoJobId: name, providerId: 'offline-fixture', cacheDir });
-  const request: Request = JSON.parse(result.summary);
-  const match = request.userPrompt.match(/对应表为 (\[.*?\])/);
-  assert(match, 'the model must receive frame/time mapping');
-  const frames: Array<{ imageIndex: number; sceneIndex: number; timeUs: number }> = JSON.parse(match[1]);
-  assert.equal(request.images.length, frames.length);
-  assert(frames.length > 0);
-  for (const [i, frame] of frames.entries()) {
-    assert.equal(frame.imageIndex, i + 1);
-    const bytes = Buffer.from(request.images[i].imageBase64, 'base64');
+  const result = await analyzeVideoWithVision({ filePath, videoJobId: name, providerId: 'offline-fixture', cacheDir, sourceName });
+  const request = shared.videoAnalysisRequests.at(-1)!;
+  assert(request.images.length > 0);
+  const stepUs = result.action!.stepUs;
+  for (const [i, image] of request.images.entries()) {
+    // 每张图前面带编号和时间，模型靠它对上编号。
+    assert.equal(image.label, `图${i + 1}（${(i * stepUs / 1_000_000).toFixed(2)} 秒）`);
+    const bytes = Buffer.from(image.imageBase64, 'base64');
     assert.equal((await sharp(bytes).metadata()).format, 'jpeg');
-    assert.deepEqual(bytes, fs.readFileSync(path.join(cacheDir, `${frame.timeUs}.jpg`)));
-    const scene = result.scenes[frame.sceneIndex];
-    assert(frame.timeUs >= scene.startUs && frame.timeUs < scene.endUs);
-    if (i) assert(frame.timeUs >= frames[i - 1].timeUs, 'images remain chronological after fallback');
   }
-  return { frames, result };
+  assert(request.userPrompt.includes(`素材文件名：${sourceName}`), '文件名要交给模型');
+  assert(request.userPrompt.includes('真正开始的那一下'), '剪辑规矩要交给模型');
+  assert(request.userPrompt.includes(`给出 ${request.images.length} 张图`));
+  assert.equal(result.method, VIDEO_ACTION_ANALYSIS_METHOD);
+  return { request, result, stepUs };
 }
 
 try {
-  const filePath = path.join(root, 'audio-tail.mp4');
+  // 帧编号换成时间：图 3 开始、图 6 是最后能用的一张（取它和下一张的中点）、图 1～2 是铺垫。
+  shared.videoAnalysisReply = { summary: '模特坐到沙发上', sellingPoints: ['坐感'], semanticTags: ['中景'], qualityIssues: [],
+    coverFrames: [2, 99], action: { description: '开始坐下', seen: true, kind: 'discrete', startFrame: 3, doneFrame: 5, endFrame: 6,
+      prepFrames: [1, 2], reason: '图3身体开始下沉' } };
+  const normalPath = path.join(root, 'normal.mp4');
+  await runFfmpeg(['-f', 'lavfi', '-i', 'color=c=green:s=96x128:r=24:d=2',
+    '-c:v', 'libx264', '-y', normalPath], { timeoutMs: 20_000 });
+  const normal = await check(normalPath, 'normal', 'P1_人物使用-体验_模特正面中景端正落座.mp4');
+  assert.equal(normal.stepUs, 250_000);
+  assert.equal(normal.request.images.length, 8, '2 秒素材每 0.25 秒一张，结尾之外的帧不要');
+  assert.equal(normal.result.durationUs, 2_000_000);
+  assert.deepEqual(normal.result.usableRanges, [{ startUs: 500_000, endUs: 1_375_000, qualityScore: 1 }],
+    '有效片段从动作开始的那一下算起，到最后能用的一张');
+  assert.deepEqual(normal.result.action, { description: '开始坐下', seen: true, kind: 'discrete', startUs: 500_000,
+    doneUs: 1_000_000, endUs: 1_375_000, prepUs: [0, 250_000], reason: '图3身体开始下沉', stepUs: 250_000 });
+  assert.deepEqual(normal.result.coverFrameTimesUs, [250_000], '不存在的帧编号不认');
+  assert.equal(normal.result.scenes[0].description, '开始坐下');
+  assert.equal(normal.result.summary, '模特坐到沙发上');
+
+  // 容器比画面长（音轨多出一截）：只抽到最后一帧画面为止。
+  shared.videoAnalysisReply = { summary: '蓝色画面', action: {} };
+  const tailPath = path.join(root, 'audio-tail.mp4');
   await runFfmpeg(['-f', 'lavfi', '-i', 'color=c=blue:s=96x128:r=24:d=5.041667',
     '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono', '-t', '5.056',
-    '-c:v', 'libx264', '-c:a', 'aac', '-y', filePath], { timeoutMs: 20_000 });
-  const tail = await check(filePath, 'audio-tail');
-  const requested = buildVideoFrameSamples(tail.result.scenes).at(-1)!.timeUs;
-  assert(requested > 5_000_000, 'fixture must request a frame after the last video PTS');
-  assert(tail.frames.at(-1)!.timeUs <= 5_000_000, 'empty tail extraction must recover before calling the model');
-  assert(tail.frames.at(-1)!.timeUs > 4_500_000, 'retain late-scene evidence');
+    '-c:v', 'libx264', '-c:a', 'aac', '-y', tailPath], { timeoutMs: 20_000 });
+  const tail = await check(tailPath, 'audio-tail');
+  assert(tail.request.images.length >= 20 && tail.request.images.length <= 21);
+  assert.deepEqual(tail.result.usableRanges, [{ startUs: 0, endUs: tail.result.durationUs, qualityScore: 1 }],
+    '模型没给打点：从头用到结尾');
 
+  // 单帧短片也有一张图。
   const shortPath = path.join(root, 'one-frame.mp4');
   await runFfmpeg(['-f', 'lavfi', '-i', 'color=c=red:s=96x128:r=24', '-frames:v', '1',
     '-c:v', 'libx264', '-y', shortPath], { timeoutMs: 20_000 });
   const short = await check(shortPath, 'one-frame');
-  assert.equal(short.frames.length, 1);
-  assert.equal(short.frames[0].timeUs, 0, 'single-frame clips must fall back within the short scene');
+  assert.equal(short.request.images.length, 1);
+  assert.equal(short.request.images[0].label, '图1（0.00 秒）');
 
-  const normalPath = path.join(root, 'normal.mp4');
-  await runFfmpeg(['-f', 'lavfi', '-i', 'color=c=green:s=96x128:r=24:d=2',
-    '-c:v', 'libx264', '-y', normalPath], { timeoutMs: 20_000 });
-  const normal = await check(normalPath, 'normal');
-  assert.deepEqual(normal.frames, buildVideoFrameSamples(normal.result.scenes), 'ordinary clips keep their original samples');
+  // 长素材最多 80 张，间隔按 0.05 秒取整。
+  assert.equal(videoActionFrameStepUs(20_000_000), 250_000);
+  assert.equal(videoActionFrameStepUs(27_800_000), 350_000);
+  assert.equal(videoActionFrameStepUs(43_200_000), 550_000);
+  const longPath = path.join(root, 'long.mp4');
+  await runFfmpeg(['-f', 'lavfi', '-i', 'color=c=gray:s=64x64:r=24:d=30',
+    '-c:v', 'libx264', '-y', longPath], { timeoutMs: 30_000 });
+  const long = await check(longPath, 'long');
+  assert.equal(long.stepUs, 400_000);
+  assert(long.request.images.length <= VIDEO_ACTION_MAX_FRAMES && long.request.images.length >= 74);
 
+  // 打点读不懂时的退路。
+  const frames = Array.from({ length: 8 }, (_, i) => ({ index: i + 1, timeUs: i * 250_000 }));
+  const marks = (raw: unknown) => readVideoActionMarks(raw, frames, 2_000_000, 250_000);
+  assert.equal(marks({ startFrame: 0, prepFrames: [1, 2] }).startUs, 500_000, '开始帧不认：从铺垫之后算起');
+  assert.equal(marks({ startFrame: 9 }).startUs, 0, '开始帧不认、也没铺垫：从头算');
+  assert.equal(marks({ startFrame: 4, endFrame: 8 }).endUs, 2_000_000, '最后一张都能用：用到素材结尾');
+  assert.equal(marks({ startFrame: 6, endFrame: 3 }).endUs, 2_000_000, '结尾在开始之前不认');
+  assert.equal(marks({ startFrame: 4, doneFrame: 2 }).doneUs, null);
+  assert.equal(marks({ kind: 'continuous', seen: false }).kind, 'continuous');
+  assert.equal(marks({ kind: 'continuous', seen: false }).seen, false);
+  assert.equal(marks({ prepFrames: [3, 1] }).prepUs, null);
+
+  // 供应商请求里，每张图前面先放它的编号文字。
+  assert.deepEqual(withImageLabels([{ mimeType: 'image/jpeg', imageBase64: 'a', label: '图1（0.00 秒）' },
+    { mimeType: 'image/jpeg', imageBase64: 'b' }], text => `text:${text}`, image => `image:${image.imageBase64}`),
+  ['text:图1（0.00 秒）', 'image:a', 'image:b']);
+
+  // 没有画面：在调用模型之前就失败；旧目录里的图片不能冒充这次抽出的帧。
   const audioPath = path.join(root, 'no-video.mp4');
   await runFfmpeg(['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono', '-t', '1',
     '-c:a', 'aac', '-y', audioPath], { timeoutMs: 20_000 });
   const staleDir = path.join(root, 'stale');
   fs.mkdirSync(staleDir);
   const stale = await sharp({ create: { width: 16, height: 16, channels: 3, background: 'blue' } }).jpeg().toBuffer();
-  for (const timeUs of [0, 50_000, 500_000, 950_000]) fs.writeFileSync(path.join(staleDir, `${timeUs}.jpg`), stale);
+  for (const name of ['f0001.jpg', 'f0002.jpg', '0.jpg']) fs.writeFileSync(path.join(staleDir, name), stale);
+  const before = shared.videoAnalysisRequests.length;
   await assert.rejects(analyzeVideoWithVision({ filePath: audioPath, videoJobId: 'no-video', providerId: 'offline-fixture',
     cacheDir: staleDir }), /素材画面抽取失败|ffmpeg/i, 'missing video must fail before the model, even with stale cache files');
-  assert(!fs.existsSync(path.join(staleDir, '50000.jpg')), 'stale frame cannot masquerade as fresh extraction');
+  assert.equal(shared.videoAnalysisRequests.length, before, '没有画面就不调模型');
+  assert(!fs.existsSync(path.join(staleDir, 'f0001.jpg')), 'stale frame cannot masquerade as fresh extraction');
 
   const controller = new AbortController();
   controller.abort();
-  await assert.rejects(analyzeVideoWithVision({ filePath, videoJobId: 'cancel', providerId: 'offline-fixture',
+  await assert.rejects(analyzeVideoWithVision({ filePath: normalPath, videoJobId: 'cancel', providerId: 'offline-fixture',
     cacheDir: path.join(root, 'cancel'), signal: controller.signal }), { name: 'AbortError' });
 
   // Optional real local asset; no file is copied or changed, no model request is sent.
   if (process.env.VIDEO_ANALYSIS_FIXTURE) await check(process.env.VIDEO_ANALYSIS_FIXTURE, 'real-asset');
-  console.log('video analysis real frame extraction tests passed');
+  console.log('video analysis action frame tests passed');
 } finally {
   hook.deregister();
   fs.rmSync(root, { recursive: true, force: true });
