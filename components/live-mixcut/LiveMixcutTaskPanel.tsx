@@ -441,7 +441,9 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
       setBatches(current => current.map(item => item.id === batchId ? result.batch : item));
       if (archived && selectedBatchIdRef.current === batchId) {
         const remaining = batches.filter(item => item.id !== batchId && !item.archivedAt);
-        selectBatch(remaining.at(-1)?.id ?? '');
+        const nextBatchId = remaining.at(-1)?.id ?? '';
+        if (!nextBatchId) setCopyCurrentBatch(false);
+        selectBatch(nextBatchId);
       }
       setFeedback({ kind: 'success', message: archived ? '批次已归档，成片和导出文件完好保留。' : '批次已恢复。' });
     } catch (archiveError) {
@@ -783,8 +785,12 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
         <div className="space-y-3">
           <div className={shellStyles.panel}>
             <h3 className="mb-2 flex items-center gap-2 text-[13px] font-semibold"><Icon name="plus" size={15} />新建批次</h3>
-            {!creatingBatch ? <button type="button" className="btn-secondary w-full text-sm" disabled={batchBusy !== null || !selectedBatchId}
-              onClick={() => { setCreatingBatch(true); setNewBatchName(`批次 ${batches.length + 1}`); }}>新建批次</button> : (
+            {!creatingBatch ? <button type="button" className="btn-secondary w-full text-sm" disabled={batchBusy !== null}
+              onClick={() => {
+                if (!selectedBatchId) setCopyCurrentBatch(false);
+                setCreatingBatch(true);
+                setNewBatchName(`批次 ${batches.length + 1}`);
+              }}>新建批次</button> : (
               <div className="space-y-3">
                 <label className="block space-y-1 text-xs text-ink-secondary">批次名称
                   <input autoFocus value={newBatchName} maxLength={80} aria-label="新批次名称" placeholder={`批次 ${batches.length + 1}`}
@@ -792,10 +798,12 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
                 </label>
                 <div className="space-y-2 text-xs text-ink-secondary">
                   <label className="flex cursor-pointer items-start gap-2">
-                    <input type="radio" name="live-mixcut-batch-copy" checked={copyCurrentBatch} onChange={() => setCopyCurrentBatch(true)} className="mt-0.5" />
+                    <input type="radio" name="live-mixcut-batch-copy" checked={copyCurrentBatch && Boolean(selectedBatchId)} disabled={!selectedBatchId}
+                      onChange={() => setCopyCurrentBatch(true)} className="mt-0.5" />
                     <span>复制当前批次<span className="mt-0.5 block text-ink-tertiary">沿用素材、脚本和设置，不复制成片</span></span>
                   </label>
-                  <label className="flex cursor-pointer items-center gap-2"><input type="radio" name="live-mixcut-batch-copy" checked={!copyCurrentBatch} onChange={() => setCopyCurrentBatch(false)} />空白批次</label>
+                  <label className={`flex items-center gap-2 ${selectedBatchId ? 'cursor-pointer' : ''}`}><input type="radio" name="live-mixcut-batch-copy"
+                    checked={!copyCurrentBatch || !selectedBatchId} onChange={() => setCopyCurrentBatch(false)} />空白批次</label>
                 </div>
                 <div className="flex gap-2">
                   <button type="button" className="btn-secondary h-8 flex-1 text-xs" disabled={batchBusy !== null} onClick={() => setCreatingBatch(false)}>取消</button>

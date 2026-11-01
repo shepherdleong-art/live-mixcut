@@ -85,6 +85,25 @@ try {
   await page.getByRole('button', { name: '恢复批次 第二组方案', exact: true }).click();
   await expect(select('第二组方案')).toBeVisible();
   console.log('PASS 归档、显示与恢复');
+  const projectId = page.url().split('/').at(-1);
+  const listed = await (await fetch(`${origin}/api/live-mixcut/batches?projectId=${encodeURIComponent(projectId)}&includeArchived=1`)).json();
+  const remainingBatches = listed.batches.filter(item => !item.archivedAt);
+  for (const item of remainingBatches.slice(0, -1)) {
+    const archivedResponse = await fetch(`${origin}/api/live-mixcut/batches/${item.id}/archive?projectId=${encodeURIComponent(projectId)}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ archived: true }),
+    });
+    assert(archivedResponse.ok);
+  }
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(page.getByRole('button', { name: /归档批次/ })).toHaveCount(1);
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: /归档批次/ }).click({ force: true });
+  await expect(page.getByRole('button', { name: /归档批次/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '新建批次', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: '新建批次', exact: true }).click();
+  await expect(page.getByRole('radio', { name: '空白批次', exact: true })).toBeChecked();
+  await page.getByRole('button', { name: '取消', exact: true }).click();
+  console.log('PASS 归档最后一个批次后仍可新建空白批次');
   assert.deepEqual(errors, []);
   assert.deepEqual(invalidRequests, []);
   await page.screenshot({ path: '/tmp/live-mixcut-batches-acceptance.png', fullPage: true });

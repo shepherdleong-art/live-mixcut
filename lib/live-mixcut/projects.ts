@@ -87,9 +87,33 @@ export function updateLiveMixcutProject(db: Database.Database, projectId: string
   return readLiveMixcutProject(db, projectId);
 }
 
-/** 只做软删除：已经导出的文件和制作记录都保留。 */
+/** 任务删除先从列表移除，同时停止所有在途工作和后续领取；文件和制作记录保留。 */
 export function deleteLiveMixcutProject(db: Database.Database, projectId: string, now = new Date()): void {
-  readLiveMixcutProject(db, projectId);
-  db.prepare('UPDATE live_mixcut_projects SET deletedAt = ?, updatedAt = ? WHERE id = ?')
-    .run(now.toISOString(), now.toISOString(), projectId);
+  const timestamp = now.toISOString();
+  db.transaction(() => {
+    readLiveMixcutProject(db, projectId);
+    db.prepare(`
+      UPDATE live_mixcut_productions
+      SET controlState = 'stopped', updatedAt = ?
+      WHERE projectId = ? AND deletedAt IS NULL
+    `).run(timestamp, projectId);
+    db.prepare(`
+      UPDATE live_mixcut_proxy_requests
+      SET status = 'cancelled', updatedAt = ?
+      WHERE id IN (
+        SELECT targetId FROM live_mixcut_tasks
+        WHERE projectId = ? AND workType = 'proxy_generate'
+          AND targetKind = 'proxy_request'
+          AND status IN ('queued', 'running', 'failed')
+      )
+    `).run(timestamp, projectId);
+    db.prepare(`
+      UPDATE live_mixcut_tasks
+      SET status = CASE WHEN status IN ('queued', 'failed') THEN 'cancelled' ELSE status END,
+          expectedState = 'stopped', updatedAt = ?
+      WHERE projectId = ?
+    `).run(timestamp, projectId);
+    db.prepare('UPDATE live_mixcut_projects SET deletedAt = ?, updatedAt = ? WHERE id = ?')
+      .run(timestamp, timestamp, projectId);
+  }).immediate();
 }

@@ -86,12 +86,13 @@ export function claimNextTask(
       SELECT t.id, t.batchId, t.projectId, t.workType, t.targetKind, t.targetId, t.attemptCount
       FROM live_mixcut_tasks t
       LEFT JOIN live_mixcut_productions p ON p.id = t.batchId
+      LEFT JOIN live_mixcut_projects project ON project.id = t.projectId
       WHERE t.status = 'queued'
         ${formulaFilter}
         AND t.expectedState = 'running'
         AND (
-          (p.controlState = 'running' AND p.deletedAt IS NULL)
-          OR t.batchId IS NULL
+          (t.batchId IS NULL AND project.deletedAt IS NULL)
+          OR (p.controlState = 'running' AND p.deletedAt IS NULL AND project.deletedAt IS NULL)
         )
         -- 渲染闸门:render 必须等口播。plan 的脚本快照还有未成功的 narration
         -- 任务(queued/running/failed)时,render 不可领取;cancelled 不挡

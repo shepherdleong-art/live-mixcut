@@ -173,8 +173,31 @@ try {
     projectId: 'not-this-task', sourceBatchId: task.batchId,
   }));
   assert.equal(rejected.status, 404, '不能跨任务复制');
+  const { deleteLiveMixcutProject } = await import('../lib/live-mixcut/projects.ts');
+  const deleting = createLiveMixcutProject(db, {
+    storeCode: 'K店', productCode: 'DELETE-A', editorName: '张三',
+  }, new Date('2026-10-25T01:02:03.000Z'));
+  const deletingTaskId = 'delete-project-active-task';
+  const deletingAt = new Date().toISOString();
+  db.prepare(`INSERT INTO live_mixcut_tasks
+    (id,projectId,batchId,workType,targetKind,targetId,status,expectedState,progressJson,attemptCount,createdAt,updatedAt)
+    VALUES (?,?,?,?,?,?,'queued','running','{}',0,?,?)`)
+    .run(deletingTaskId, deleting.id, deleting.batchId, 'asset_prepare', 'asset', assetId, deletingAt, deletingAt);
+  deleteLiveMixcutProject(db, deleting.id, new Date('2026-10-25T02:00:00.000Z'));
+  const deletedProject = db.prepare('SELECT deletedAt FROM live_mixcut_projects WHERE id=?').get(deleting.id) as { deletedAt: string | null };
+  const deletedBatch = db.prepare('SELECT controlState FROM live_mixcut_productions WHERE id=?').get(deleting.batchId) as { controlState: string };
+  const deletedTask = db.prepare('SELECT status,expectedState FROM live_mixcut_tasks WHERE id=?').get(deletingTaskId) as { status: string; expectedState: string };
+  assert.ok(deletedProject.deletedAt);
+  assert.equal(deletedBatch.controlState, 'stopped');
+  assert.deepEqual(deletedTask, { status: 'cancelled', expectedState: 'stopped' });
+  const { claimNextTask } = await import('../lib/live-mixcut/scheduler.ts');
+  db.prepare(`INSERT INTO live_mixcut_tasks
+    (id,projectId,batchId,workType,targetKind,targetId,status,expectedState,progressJson,attemptCount,createdAt,updatedAt)
+    VALUES (?,?,?,?,?,?,'queued','running','{}',0,?,?)`)
+    .run('delete-project-future-task', deleting.id, deleting.batchId, 'asset_prepare', 'asset', assetId, deletingAt, deletingAt);
+  assert.equal(claimNextTask(db, { workerId: 'delete-project-test' }), null, '已删除任务不能被后续调度领取');
   closeDb();
-  console.log('live mixcut batches: copy, independent settings, blank batch, archive, shared export folder and task manifest passed');
+  console.log('live mixcut batches: copy, independent settings, blank batch, archive, delete-stop, shared export folder and task manifest passed');
 } finally {
   db.close();
   fs.rmSync(root, { recursive: true, force: true });

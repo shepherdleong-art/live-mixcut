@@ -70,7 +70,7 @@ export default function BatchProductionSidebar({
                 <span className={`${shellStyles.sessionM} block`}>
                   {batch.currentVersionId && batch.controlState === 'paused' ? '已暂停'
                     : batch.currentVersionId && batch.controlState === 'stopped' ? '已停止'
-                      : STATUS_LABELS[batch.status] ?? batch.status}{batch.currentVersionId ? ' · 已生成' : ' · 未生成'}
+                      : `${STATUS_LABELS[batch.status] ?? batch.status}${batch.status === 'completed' || batch.status === 'partially_completed' ? ' · 已生成' : ''}`}
                 </span>
               </button>
               <button type="button" disabled={busy}
