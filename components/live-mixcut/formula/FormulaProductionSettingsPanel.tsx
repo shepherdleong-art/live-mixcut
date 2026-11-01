@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import type { FormulaProductionOptions, FormulaProductionSettings } from '@/lib/live-mixcut/formula/production-settings';
 
-export default function FormulaProductionSettingsPanel({ value, options, disabled, groupId, onChange }: {
-  value: FormulaProductionSettings; options: FormulaProductionOptions; disabled: boolean; groupId: string;
+export default function FormulaProductionSettingsPanel({ value, options, disabled, groupId, forceNarration = false, onChange }: {
+  value: FormulaProductionSettings; options: FormulaProductionOptions; disabled: boolean; groupId: string; forceNarration?: boolean;
   onChange: (value: FormulaProductionSettings) => void;
 }) {
   const tts = value.audio.tts;
@@ -74,9 +74,11 @@ export default function FormulaProductionSettingsPanel({ value, options, disable
       <div className="flex flex-wrap gap-4">{([
         ['mixed', '原声优先，其余配音'], ['narration', '统一配音'],
       ] as const).map(([mode, label]) => <label key={mode} className="flex items-center gap-2 text-sm text-ink">
-        <input type="radio" name={`formula-audio-${groupId}`} checked={value.audio.mode === mode} onChange={() => onChange({ ...value,
+        <input type="radio" name={`formula-audio-${groupId}`} checked={value.audio.mode === mode}
+          disabled={forceNarration && mode === 'mixed'} onChange={() => onChange({ ...value,
           audio: { mode, tts } })} />{label}
       </label>)}</div>
+      {forceNarration && <p className="text-xs text-ink-secondary">已导入整篇外部配音，本次声音方式固定为“统一配音”。</p>}
       <p className="text-xs text-ink-secondary">{value.audio.mode === 'mixed'
         ? '保留可用口播原声，只为原声未覆盖的文案配音，不重复念同一句。'
         : value.audio.mode === 'original' ? '当前声音方式已不可用，请重新选择声音方式。'

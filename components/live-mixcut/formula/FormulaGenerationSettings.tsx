@@ -5,6 +5,7 @@ import type { FormulaSettingsView } from '@/lib/live-mixcut/formula/settings-sto
 import { FORMULA_DEFAULT_BGM, FORMULA_MAX_OUTPUTS, type FormulaBgmMode, type FormulaSettings } from '@/lib/live-mixcut/formula/settings';
 import { defaultFormulaProductionSettings, formulaProductionSettingsError } from '@/lib/live-mixcut/formula/production-settings';
 import FormulaProductionSettingsPanel from './FormulaProductionSettingsPanel';
+import FormulaExternalNarrationPanel from './FormulaExternalNarrationPanel';
 import { defaultFormulaTimingSettings, parseFormulaTimingSettings, type FormulaTimingSettings } from '@/lib/live-mixcut/formula/timing-settings';
 
 async function responseBody<T>(response: Response): Promise<T> {
@@ -19,9 +20,9 @@ function summarizeMissingByCode(missingByCode: Record<string, number>, selectedC
   return { sources: codes.reduce((count, code) => count + missingByCode[code], 0), codes };
 }
 
-export default function FormulaGenerationSettings({ projectId, batchId, inputRevision, pendingImport, disabled, onEdit, onGenerated }: {
+export default function FormulaGenerationSettings({ projectId, batchId, inputRevision, pendingImport, disabled, onEdit, onGenerated, onInputChanged }: {
   projectId: string; batchId: string; inputRevision: number; pendingImport: boolean; disabled: boolean; onEdit: (key: string) => void;
-  onGenerated: () => Promise<void>;
+  onGenerated: () => Promise<void>; onInputChanged: () => Promise<void>;
 }) {
   const [view, setView] = useState<FormulaSettingsView | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -37,9 +38,17 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
   const [message, setMessage] = useState('');
   const [query, setQuery] = useState('');
   const [showAll, setShowAll] = useState(false);
+  const [hasExternalNarration, setHasExternalNarration] = useState(false);
   const musicInput = useRef<HTMLInputElement>(null);
   const submitting = useRef(false);
   const url = `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/settings?projectId=${encodeURIComponent(projectId)}`;
+  const effectiveProduction = hasExternalNarration && production.audio.mode !== 'narration'
+    ? { ...production, audio: { ...production.audio, mode: 'narration' as const } }
+    : production;
+  const handleExternalAudioChange = useCallback((hasExternalAudio: boolean) => {
+    setHasExternalNarration(hasExternalAudio);
+    if (hasExternalAudio) setDirty(true);
+  }, []);
   const apply = useCallback((next: FormulaSettingsView) => {
     setView(next);
     const previous = next.saved && !next.stale ? next.saved.settings.selections : next.scripts.map(row => ({ key: row.key, copies: 1 }));
@@ -73,7 +82,7 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
     if (!view?.scriptsSessionId || !validTiming) throw new Error('请先确认脚本和生成设置。');
     return responseBody<FormulaSettingsView>(await fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ expectedInputRevision: view.inputRevision, expectedSettingsRevision: view.saved?.revision ?? 0,
-        scriptsSessionId: view.scriptsSessionId, settings: { selections: view.scripts.filter(row => selected.has(row.key)).map(row => ({ key: row.key, copies: Number(copies[row.key]) })), bgm: music, production, timing: validTiming } }) }));
+        scriptsSessionId: view.scriptsSessionId, settings: { selections: view.scripts.filter(row => selected.has(row.key)).map(row => ({ key: row.key, copies: Number(copies[row.key]) })), bgm: music, production: effectiveProduction, timing: validTiming } }) }));
   }
   async function save() {
     if (!view || !view.scriptsSessionId || busy || !validTiming || submitting.current) return;
@@ -91,7 +100,8 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
     try {
       // 旧设置若还保留独立封面预设，按新的“封面跟随包装”规则重新保存。
       const coverFollowsPackaging = view.saved?.settings.production.cover.mode === 'default';
-      const saved = dirty || !view.saved || !coverFollowsPackaging ? await persistSettings() : view;
+      const productionNeedsSave = hasExternalNarration && view.saved?.settings.production.audio.mode !== 'narration';
+      const saved = dirty || !view.saved || !coverFollowsPackaging || productionNeedsSave ? await persistSettings() : view;
       apply(saved);
       if (!saved.saved) throw new Error('生成设置尚未保存，请重试。');
       await responseBody(await fetch(url.replace('/settings?', '/generation?'), { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -148,7 +158,10 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
   const invalidCopies = [...selected].some(key => !Number.isSafeInteger(Number(copies[key])) || Number(copies[key]) < 1);
   const total = [...selected].reduce((sum, key) => sum + (Number(copies[key]) || 0), 0);
   const tracks = view?.tracks ?? [];
-  const productionError = view ? formulaProductionSettingsError(production, view.productionOptions) : '';
+  const productionError = view ? formulaProductionSettingsError(effectiveProduction, view.productionOptions) : '';
+  const externalNarrationError = hasExternalNarration && effectiveProduction.audio.mode !== 'narration'
+    ? '这些脚本已有整篇外部配音，请使用“统一配音”后再生成。'
+    : '';
   let validTiming: FormulaTimingSettings | null = null;
   let timingError = '';
   try {
@@ -161,14 +174,14 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
       : music.mode === 'manual' && missingTracks ? '有已选音乐不在当前曲库，请重新选择或改为不加音乐。' : '';
   const matching = (view?.scripts ?? []).filter(row => !query || `${row.scriptNumber} ${row.platform} ${row.bodyText}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
   const rows = showAll ? matching : matching.slice(0, 20);
-  const invalidSettings = !view?.scriptsSessionId || !selected.size || invalidCopies || total > FORMULA_MAX_OUTPUTS || !!musicError || !!productionError || !!timingError;
+  const invalidSettings = !view?.scriptsSessionId || !selected.size || invalidCopies || total > FORMULA_MAX_OUTPUTS || !!musicError || !!productionError || !!externalNarrationError || !!timingError;
   const selectedCodes = new Set((view?.scripts ?? []).filter(row => selected.has(row.key)).flatMap(row => row.codes));
   // 生成前检查：这次选中的脚本用到的素材必须都分析过画面。
   const analysisMissing = summarizeMissingByCode(view?.materialAnalysis?.missingByCode ?? {}, selectedCodes);
   const analysisBlocked = analysisMissing.sources > 0;
   // 口播区间：声音方式为「原声＋配音」时缺了就拦；统一配音只把口播当画面用，不拦。
   const speechMissing = summarizeMissingByCode(view?.voiceoverSpeech?.missingByCode ?? {}, selectedCodes);
-  const speechBlocked = production.audio.mode === 'mixed' && speechMissing.sources > 0;
+  const speechBlocked = effectiveProduction.audio.mode === 'mixed' && speechMissing.sources > 0;
 
   return <section className="card space-y-4 p-4" aria-label="生成设置">
     <div><h2 className="text-base font-semibold text-ink">选择脚本与生成设置</h2>
@@ -262,9 +275,14 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
         <p className="text-xs text-ink-secondary">默认各留 200 毫秒，可填 0～2000。仅在原片可用范围内保留，不删句子中间的停顿。</p>
         {timingError && <p role="alert" className="text-sm text-fail">{timingError}</p>}
       </fieldset>
-      <FormulaProductionSettingsPanel value={production} options={view.productionOptions} disabled={locked || !view.scripts.length} groupId={batchId}
+      <FormulaExternalNarrationPanel projectId={projectId} batchId={batchId}
+        selectedScriptKeys={[...selected]} scriptsSessionId={view.scriptsSessionId} disabled={locked || !view.scripts.length}
+        onInputChanged={onInputChanged} onHasExternalAudioChange={handleExternalAudioChange} />
+      <FormulaProductionSettingsPanel value={effectiveProduction} options={view.productionOptions} disabled={locked || !view.scripts.length} groupId={batchId}
+        forceNarration={hasExternalNarration}
         onChange={next => { setProduction(next); setDirty(true); setMessage(''); }} />
       {productionError && <p className="text-sm text-fail">{productionError}</p>}
+      {externalNarrationError && <p className="text-sm text-fail">{externalNarrationError}</p>}
       {analysisBlocked && <p role="status" className="text-sm text-warn">还有 {analysisMissing.sources} 段素材没分析画面
         （{analysisMissing.codes.slice(0, 6).join('、')}{analysisMissing.codes.length > 6 ? ' 等' : ''}），请先在第一步点「分析素材」，再回来生成。</p>}
       {speechBlocked && <p role="status" className="text-sm text-warn">声音方式为「原声＋配音」时，还有 {speechMissing.sources} 段口播没有有效原声区间

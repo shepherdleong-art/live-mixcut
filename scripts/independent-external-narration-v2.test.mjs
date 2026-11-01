@@ -82,6 +82,25 @@ try {
       await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
       await expect(page.getByRole('radio', { name: '统一配音', exact: true })).toBeChecked();
       await expect(page.getByRole('button', { name: '生成', exact: true })).toBeEnabled();
+      const externalPanel = page.getByRole('region', { name: '外部配音' });
+      await expect(externalPanel).toBeVisible();
+      await expect(externalPanel.getByText(/^已导入：/)).toBeVisible();
+      await externalPanel.locator('input[type="file"][accept*=".wav"]').setInputFiles(voice);
+      await externalPanel.locator('input[type="file"][accept*=".srt"]').setInputFiles({
+        name: `${test.label}.srt`, mimeType: 'application/x-subrip', buffer: Buffer.from(srt),
+      });
+      await externalPanel.getByRole('checkbox').check();
+      const replaceExternal = externalPanel.getByRole('button', { name: /替换外部配音/ });
+      await expect(replaceExternal).toBeEnabled();
+      const [externalUpload] = await Promise.all([
+        page.waitForResponse(value => value.url().includes('/external-narration?') && value.request().method() === 'PUT'),
+        replaceExternal.click(),
+      ]);
+      const replacedExternal = await externalUpload.json();
+      assert(externalUpload.ok(), JSON.stringify(replacedExternal));
+      external = replacedExternal;
+      await expect(externalPanel.getByText(/^已导入：/)).toBeVisible();
+      report.checks.push('external narration can be replaced from the production settings UI');
       await page.screenshot({ path: path.join(fixture.evidence, 'external-ready-without-providers.png'), fullPage: true });
       const [response] = await Promise.all([page.waitForResponse(value => value.url().includes('/formula/generation?') && value.request().method() === 'POST'),
         page.getByRole('button', { name: '生成', exact: true }).click()]);

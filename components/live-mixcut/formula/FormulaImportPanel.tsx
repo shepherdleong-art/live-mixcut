@@ -288,7 +288,7 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
       </div>}
       {editing && <FormulaScriptRowEditor key={`${editing.session.id}:${editing.session.draftRevision}:${editing.row.key}`} input={editing.row} busy={busy} onSave={values => void saveScript(values)} onClose={() => setEditing(null)} />}
       {step === 1 && inputs && <FormulaGenerationSettings projectId={projectId} batchId={batchId} inputRevision={inputs.revision}
-        pendingImport={!!session} disabled={controlsBusy} onEdit={key => void openScript(key)} onGenerated={async () => {
+        pendingImport={!!session} disabled={controlsBusy} onEdit={key => void openScript(key)} onInputChanged={load} onGenerated={async () => {
           await onGenerated();
           await load();
           window.requestAnimationFrame(() => progressElement.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
