@@ -1,0 +1,14 @@
+$ node scripts/independent-batch-status.playwright.test.mjs
+Result: FAIL (see docs/verification/review-fixes.md, 已知未通过项)
+
+AssertionError [ERR_ASSERTION]: /api/live-mixcut/batches/<id>/formula/generation:
+409 {"error":"formula_generation_failed","code":"conflict","message":"声音方式为「原声＋配音」时，
+还有 1 段口播没有有效原声区间（VO1），请先在第一步点「分析素材」"}
+
+根因：本用例故意将 fixture.controls.failAsr 设为 true，期望得到“一条完成、一条失败”的
+部分完成状态。f0ca5f3 新增“原声＋配音模式必须有有效原声区间”的生成前门槛
+（lib/live-mixcut/formula/generation.ts:76-84），ASR 失败后整批在生成前即被 409 拦住。
+
+复现基线：干净的 f0ca5f3 工作树重新构建后运行原始脚本，同样在此处失败
+（actual: 'failed', expected: 'completed'，fixture 旧断言），说明该失败在本分支之前即存在。
+本分支未修改该用例，也未放宽断言。

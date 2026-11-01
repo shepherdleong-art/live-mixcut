@@ -20,10 +20,11 @@
 | 自有资源、相对链接和完整 standalone 搬移 | [资源闭包](delivery-preparation.md)、[最终干净源码](final-review/final-runtime/clean-source.json)、[完整搬移主链](final-review/final-runtime/portable-report.json) |
 | 正式审查发现、批次侧栏与自动发布回归 | [正式集成审查](final-integration-review.md)、[状态修复](final-batch-status-fix.md)、[自动发布修复](auto-publication-fix.md) |
 | 最终构建原生新修订、自动导出、Finder、退出与重开 | [最终完成记录](final-completion.md)、[分阶段原生观察](final-review/final-runtime/native-observations.json) |
+| 外部配音界面、原声顺序、禁止静帧、任务删除、归档、侧栏、同源门和媒体收尾 | [审查问题修复](review-fixes.md) |
 
-最新产品代码固定于 `0fef0edf4caee9c1a212111b5635cce2fdb0ac2a`。原目标主应用／桌面构建 ID 为 `fcZi_8W9-tPZDrvzOxgwe`。从同一提交的精确 Git 归档重新构建，构建 ID 为 `dlHaFX_tI_5--fUrstphO`，再仅复制 standalone 到另一目录，以全新数据根完成当前 V2 制作、审片修改、三次真实 f3 包装导出、跨批次归档、文件失败重试、重启和播放器检查。[源码来源](final-review/final-runtime/clean-source.json)、[负载审计](final-review/final-runtime/portable-audit.json)和[完整主链报告](final-review/final-runtime/portable-report.json)分开记录。独立归档没有 `.git`，审计中的 Git revision 保留空值，通过归档来源 SHA 和同一构建 ID 关联。
+此前最终产品提交为 `0fef0edf4caee9c1a212111b5635cce2fdb0ac2a`。原目标主应用／桌面构建 ID 为 `fcZi_8W9-tPZDrvzOxgwe`。从同一提交的精确 Git 归档重新构建，构建 ID 为 `dlHaFX_tI_5--fUrstphO`，再仅复制 standalone 到另一目录，以全新数据根完成当前 V2 制作、审片修改、三次真实 f3 包装导出、跨批次归档、文件失败重试、重启和播放器检查。[源码来源](final-review/final-runtime/clean-source.json)、[负载审计](final-review/final-runtime/portable-audit.json)和[完整主链报告](final-review/final-runtime/portable-report.json)分开记录。独立归档没有 `.git`，审计中的 Git revision 保留空值，通过归档来源 SHA 和同一构建 ID 关联。
 
-主应用、桌面编译、类型检查及 52 项保留实拍回归通过；ESLint 为 0 错误、3 条既有 unused 警告。52 项运行器只匹配 `live-mixcut-*.test.ts`；真实生产界面、媒体出片、外部配音、供应商、用量和生命周期检查在各报告中单列。没有继承旧应用综合主流程的历史豁免。
+此前主应用、桌面编译、类型检查及 52 项保留实拍回归通过；当时 ESLint 为 0 错误、3 条既有 unused 警告。2026-10-30 复审后的整改工作树已完成主应用与桌面构建，类型检查通过，ESLint 为 0 错误、4 条 warning，54/54 回归通过；当前构建 ID 为 `CCFuQX_yhFoyGnDXokssG`，证据见[审查问题修复](review-fixes.md)。运行器只匹配 `live-mixcut-*.test.ts`；真实生产界面、媒体出片、外部配音、供应商、用量和生命周期检查在各报告中单列。没有继承旧应用综合主流程的历史豁免。
 
 ## 审查与原生复验
 

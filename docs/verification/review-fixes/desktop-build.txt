@@ -1,0 +1,6 @@
+$ npm run build:desktop
+
+> live-mixcut@0.1.0 build:desktop
+> tsc -p desktop/tsconfig.json
+
+Result: exit 0

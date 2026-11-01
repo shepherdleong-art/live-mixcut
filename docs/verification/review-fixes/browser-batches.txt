@@ -1,0 +1,7 @@
+$ node scripts/live-mixcut-batches.playwright.test.mjs
+PASS 默认复制当前批次
+PASS 新建空白批次
+PASS 搜索、切换与刷新记忆
+PASS 归档、显示与恢复
+PASS 归档最后一个批次后仍可新建空白批次
+live mixcut batches browser acceptance passed

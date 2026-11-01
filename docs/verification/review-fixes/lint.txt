@@ -1,0 +1,20 @@
+$ npm run lint
+
+> live-mixcut@0.1.0 lint
+> eslint
+
+
+/Users/liangpeijian/for-cc/实拍混剪-AI-movie-cutting/docs/verification/auto-publication-fix/debug/publish-loop.mjs
+  26:8  warning  'edit' is assigned a value but never used  @typescript-eslint/no-unused-vars
+
+/Users/liangpeijian/for-cc/实拍混剪-AI-movie-cutting/lib/live-mixcut/formula/execution-gate.ts
+  6:43  warning  '_db' is defined but never used  @typescript-eslint/no-unused-vars
+
+/Users/liangpeijian/for-cc/实拍混剪-AI-movie-cutting/lib/live-mixcut/formula/schedule-output.ts
+  12:10  warning  'buildCoverRenderTaskRequestKey' is defined but never used  @typescript-eslint/no-unused-vars
+
+/Users/liangpeijian/for-cc/实拍混剪-AI-movie-cutting/lib/live-mixcut/formula/schedule-store.ts
+  23:83  warning  'output' is defined but never used  @typescript-eslint/no-unused-vars
+
+✖ 4 problems (0 errors, 4 warnings)
+

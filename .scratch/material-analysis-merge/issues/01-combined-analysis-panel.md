@@ -32,3 +32,4 @@ Execution: resolved
   - `node scripts/live-mixcut-port/run-tests.mjs scripts/live-mixcut-material-analysis.test.ts scripts/video-analysis-frames.test.ts scripts/live-mixcut-material-speech.test.ts` → 3/3 通过；`node scripts/independent-material-analysis.test.ts` 通过。
   - `node node_modules/typescript/bin/tsc --noEmit`、改动文件 ESLint、`node scripts/build-production.mjs`、`node scripts/live-mixcut-packaging-settings.playwright.test.mjs` 均通过。
   - `node scripts/independent-material-analysis.playwright.test.mjs` 通过：纯口播/全缓存无模型、口播详情、7 条失败 6 组、初始 5 组、P7 不参与生成及临时勾选不变。证据：`outputs/verification/material-analysis-review-fixes/browser-01/`。
+

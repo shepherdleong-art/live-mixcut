@@ -1,0 +1,14 @@
+Command: npm run build
+Result: exit 0
+Build ID: 7uWz92wmMo6yaXyvODXI4
+Date: 2026-11-01
+
+The successful build ran with terminal stdout enabled. Redirecting stdout to a
+file reproducibly stalled Next.js 16.2.7 Turbopack at "Creating an optimized
+production build"; the stalled process was stopped and its temporary build
+directory and lock were removed. A normal terminal run completed and produced
+the Build ID above.
+
+Turbopack emitted the two existing next.config.ts NFT trace warnings for
+app/api/live-mixcut/batches/[id]/exports/reveal/route.ts. The build completed
+with exit code 0.
