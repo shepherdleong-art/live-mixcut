@@ -2,19 +2,29 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormulaMaterialIndex } from '@/lib/live-mixcut/formula/material-bindings';
-import type { FormulaMaterialContent, FormulaMaterialNoteItem, FormulaMaterialNotesView } from '@/lib/live-mixcut/formula/material-notes';
+import type { FormulaMaterialContent, FormulaMaterialNoteItem, FormulaMaterialNotesView, FormulaMaterialProgressView } from '@/lib/live-mixcut/formula/material-notes';
 import { groupFormulaVideoUploads } from '@/lib/live-mixcut/formula/video-upload';
 import { fingerprintsEqual } from '@/lib/live-mixcut/fingerprint-format';
 
 type MaterialModel = { id: string; name: string; model: string };
-type NotesView = FormulaMaterialNotesView & { videoProviders?: MaterialModel[]; aiProviders?: MaterialModel[] };
-// 与后台「这次要不要分析这一段」一致：口播镜头不看画面；范围外的编号（没选中的脚本用不到）不花钱；
-// 已经看过实际画面的 AI 说明不用重做，只有按文件名整理的说明要补看画面。
-const pendingNote = (item: FormulaMaterialNoteItem, mode: 'filename' | 'video') => item.inScope && item.available && !item.excluded
-  && (mode === 'video' ? !item.voiceOver && (!item.analysis || !item.profile
-    || (item.profile.origin === 'ai' && (item.stale || item.profile.provenance.visualObservation !== true)))
-    : !item.profile || (item.profile.origin === 'ai' && item.stale));
+type NotesView = FormulaMaterialNotesView & { videoProviders?: MaterialModel[] };
+const MODEL_STORAGE_KEY = 'live-mixcut:vision-provider';
 const toSeconds = (us: number) => (us / 1_000_000).toFixed(1);
+
+function needsVision(items: readonly FormulaMaterialNoteItem[], bindingIds: readonly string[]): boolean {
+  const selected = new Set(bindingIds);
+  return items.some(item => selected.has(item.bindingId) && !item.voiceOver && !item.analysis);
+}
+
+function participatesInGeneration(item: FormulaMaterialNoteItem): boolean {
+  return Boolean(item.logicalCode) && item.inScope;
+}
+
+function storedModel(models: MaterialModel[] | undefined): string {
+  if (typeof window === 'undefined' || !models?.length) return '';
+  const stored = window.localStorage.getItem(MODEL_STORAGE_KEY);
+  return stored && models.some(model => model.id === stored) ? stored : '';
+}
 
 async function read<T>(response: Response): Promise<T> {
   const body = await response.json();
@@ -29,27 +39,6 @@ function CodeEditor({ value, disabled, onSave }: { value: string; disabled: bool
       onChange={event => setCode(event.target.value)} className="w-24 rounded border border-hairline bg-surface px-2 py-1 text-ink" />
     <button type="submit" className="btn-secondary" disabled={disabled || !code.trim() || code === value}>保存</button>
   </form>;
-}
-
-function MaterialPreview({ projectId, assetId, sourcePath, available, expanded, onToggle }: {
-  projectId: string; assetId: string; sourcePath: string; available: boolean; expanded: boolean; onToggle: () => void;
-}) {
-  const [failed, setFailed] = useState(false);
-  if (expanded) {
-    return <video key={assetId} controls preload="metadata" className="aspect-video w-full rounded-lg bg-black"
-      src={`/api/live-mixcut/assets/${encodeURIComponent(assetId)}/preview?projectId=${encodeURIComponent(projectId)}`} />;
-  }
-  return <button type="button" disabled={!available} onClick={onToggle} aria-label={`预览 ${sourcePath}`}
-    className="group relative block aspect-video w-full overflow-hidden rounded-lg border border-hairline bg-surface-subtle">
-    {available && !failed
-      // eslint-disable-next-line @next/next/no-img-element
-      ? <img src={`/api/live-mixcut/assets/${encodeURIComponent(assetId)}/thumbnail?projectId=${encodeURIComponent(projectId)}`}
-        alt="" loading="lazy" onError={() => setFailed(true)} className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]" />
-      : <span className="flex h-full items-center justify-center text-xs text-ink-tertiary">{available ? '暂无缩略图' : '文件不可用'}</span>}
-    {available && <span className="absolute inset-0 flex items-center justify-center bg-black/0 transition-colors group-hover:bg-black/25">
-      <span className="rounded-full bg-black/55 px-3 py-1.5 text-xs text-white opacity-0 transition-opacity group-hover:opacity-100">预览</span>
-    </span>}
-  </button>;
 }
 
 function NoteEditor({ item, busy, onSave, onCancel }: { item: FormulaMaterialNoteItem; busy: boolean;
@@ -92,26 +81,141 @@ function NoteEditor({ item, busy, onSave, onCancel }: { item: FormulaMaterialNot
   </form>;
 }
 
-function NoteBody({ item }: { item: FormulaMaterialNoteItem }) {
-  if (item.voiceOver) return <p className="text-xs text-ink-secondary">口播镜头：不看画面，有效片段按原声的说话起止算。</p>;
-  return <>
-    <p className="text-xs text-ink-secondary">{item.profile ? item.profile.origin === 'manual' ? '人工说明' : item.profile.provenance.visualObservation === true ? 'AI 画面分析 · 基于实际抽帧' : 'AI 整理 · 基于文件名与已有资料' : item.analysis ? '已分析画面，说明待写入' : item.inScope ? '尚未分析画面' : '不在本次范围 · 没被选中的脚本用到'}
-      {item.stale ? ' · 来源资料已变化，请核对' : ''}{!item.available ? ' · 视频不可用' : ''}</p>
+function speechLabel(value: FormulaMaterialContent['speech']): string {
+  return value === 'yes' ? '有口播（仍需核验）' : value === 'no' ? '无口播（仍需核验）' : '未确定';
+}
+
+function Chips({ label, values }: { label: string; values: readonly string[] }) {
+  if (!values.length) return null;
+  return <p className="text-xs text-ink-secondary">{label}：{values.join('、')}</p>;
+}
+
+/** 列表状态：预览和不可用的文件单独标出；其余按本次运行结果和底稿/画面/原声进度显示。 */
+function statusOf(item: FormulaMaterialNoteItem, run: FormulaMaterialNotesView['run'] | undefined) {
+  const error = run?.errors.find(entry => entry.bindingId === item.bindingId);
+  if (item.excluded) return { text: '预览文件', tone: 'text-ink-tertiary' };
+  if (!item.available) return { text: '文件不可用', tone: 'text-fail' };
+  if (error && (error.stage === 'video' || error.stage === 'speech')) return { text: '失败', tone: 'text-fail' };
+  if (item.voiceOver) {
+    switch (item.speech?.status) {
+      case 'transcribed': return { text: '已识别原声', tone: 'text-ok' };
+      case 'no_speech': return { text: '未检测到人声', tone: 'text-warn' };
+      case 'no_audio_stream': return { text: '没有音轨', tone: 'text-warn' };
+      case 'unconfigured': return { text: '未配置原声识别', tone: 'text-warn' };
+      case 'failed': return { text: '失败', tone: 'text-fail' };
+      case 'pending': return { text: '待识别原声', tone: 'text-ink-secondary' };
+      default: return item.profile ? { text: '程序整理', tone: 'text-ink-secondary' } : { text: '尚未分析', tone: 'text-ink-tertiary' };
+    }
+  }
+  if (item.analysis && item.profile?.provenance.visualObservation === true) return { text: '已看画面', tone: 'text-ok' };
+  if (item.profile?.origin === 'manual') return { text: '人工说明', tone: 'text-ink-secondary' };
+  if (item.profile) return { text: '程序整理', tone: 'text-ink-secondary' };
+  return { text: '尚未分析', tone: 'text-ink-tertiary' };
+}
+
+function rangeOf(item: FormulaMaterialNoteItem): string {
+  if (item.voiceOver) {
+    return item.speech?.inUs !== null && item.speech?.inUs !== undefined && item.speech.outUs !== null
+      ? `${toSeconds(item.speech.inUs)}–${toSeconds(item.speech.outUs)}s` : '—';
+  }
+  if (!item.analysis) return '—';
+  return `${toSeconds(item.analysis.usableInUs)}–${toSeconds(item.analysis.usableOutUs)}s`;
+}
+
+function shortResult(item: FormulaMaterialNoteItem): string {
+  if (item.excluded) return '预览文件，已排除';
+  if (!item.available) return '文件不可用';
+  if (item.voiceOver && item.speech) {
+    if (item.speech.status === 'transcribed') return `实际说：${item.speech.text || '（没有识别到文字）'}`;
+    if (item.speech.status === 'no_speech') return '未检测到人声';
+    if (item.speech.status === 'no_audio_stream') return '没有音轨';
+    if (item.speech.status === 'unconfigured') return '未配置原声识别';
+    if (item.speech.status === 'failed') return `失败：${item.speech.message ?? '原声识别失败'}`;
+    if (item.speech.status === 'pending') return '待识别原声';
+  }
+  if (item.profile?.content.description) return item.profile.content.description;
+  if (item.analysis?.description) return item.analysis.description;
+  return '尚未分析';
+}
+
+function SourceDetails({ item }: { item: FormulaMaterialNoteItem }) {
+  return <details className="text-xs text-ink-secondary"><summary className="cursor-pointer">查看整理依据</summary>
+    <p className="mt-2 break-all">文件名：{item.sourceName}</p>
+    {item.source.table && <div className="mt-2 space-y-1"><p>{item.source.table.sheet} 第 {item.source.table.row} 行（素材表编号 {item.source.table.logicalCode}）</p>
+      {Object.entries(item.source.table.fields).map(([field, value]) => <p key={field} className="whitespace-pre-wrap">{field}：{value}</p>)}</div>}
+    {item.profile?.content.evidence.map((evidence, i) => <p key={i} className="mt-1">{evidence.source === 'filename' ? '文件名' : evidence.source === 'video_frame' ? '画面分析' : '素材表'}引用：{evidence.quote}</p>)}
+  </details>;
+}
+
+function ConflictNotes({ item, visual }: { item: FormulaMaterialNoteItem; visual: boolean }) {
+  const conflicts = item.profile?.content.conflicts;
+  if (!conflicts?.length) return null;
+  return <>{conflicts.map((conflict, i) => <p key={i} className={visual ? 'text-xs text-warn' : 'text-xs text-fail'}>
+    命名与表格有差异：{conflict.message}（文件名“{conflict.filenameQuote}”；素材表“{conflict.tableQuote}”）。
+    {visual ? '画面已看过，只作提示，不挡自动选片。' : '画面还没分析，这条暂不参与自动选片。'}
+  </p>)}</>;
+}
+
+function DetailBody({ item, onEdit, busy }: { item: FormulaMaterialNoteItem; onEdit: () => void; busy: boolean }) {
+  if (item.excluded) return <p className="text-sm text-ink-secondary">预览或代理文件，已排除，不参与分析。</p>;
+  if (!item.available) return <p className="text-sm text-fail">文件不可用，请重新导入原文件后再分析。</p>;
+  const profile = item.profile;
+  const visual = profile?.provenance.visualObservation === true;
+  return <div className="space-y-2">
+    <p className="text-xs text-ink-secondary">
+      {profile?.origin === 'manual' ? '人工说明'
+        : visual ? 'AI 画面分析 · 基于实际抽帧'
+          : profile ? '程序整理 · 基于文件名与素材表' : item.analysis ? '已分析画面，说明待写入' : '尚未分析'}
+      {item.stale ? ' · 来源资料已变化，请核对' : ''}
+    </p>
     {item.analysis && <p className="text-xs text-ink-secondary">有效片段：{toSeconds(item.analysis.usableInUs)} – {toSeconds(item.analysis.usableOutUs)} 秒
       （素材全长 {toSeconds(item.analysis.durationUs)} 秒）</p>}
-    {item.profile ? <>
-      <p className="whitespace-pre-wrap text-sm text-ink">{item.profile.content.description}</p>
-      {item.profile.content.conflicts?.map((conflict, i) => <p key={i} className="text-xs text-fail">命名与表格有差异：{conflict.message}（文件名“{conflict.filenameQuote}”；素材表“{conflict.tableQuote}”）。请核对并修改说明。</p>)}
-      <p className="text-xs text-ink-secondary">类别：{item.profile.content.category || '未确定'} · 口播：{item.profile.content.speech === 'yes' ? '有口播（仍需核验）' : item.profile.content.speech === 'no' ? '无口播（仍需核验）' : '未确定'}</p>
-      {(item.profile.content.sellingPoints.length > 0 || item.profile.content.actions.length > 0) && <p className="text-xs text-ink-secondary">卖点：{item.profile.content.sellingPoints.join('、') || '未确定'}；动作：{item.profile.content.actions.join('、') || '未确定'}</p>}
-  </> : <p className="text-xs text-ink-secondary">选择模型并点击「分析画面」后，会看视频画面找出有效片段并生成一句画面描述，也可以手动填写说明。</p>}
-    <details className="text-xs text-ink-secondary"><summary className="cursor-pointer">查看整理依据</summary>
-      <p className="mt-2 break-all">文件名：{item.sourceName}</p>
-      {item.source.table && <div className="mt-2 space-y-1"><p>{item.source.table.sheet} 第 {item.source.table.row} 行</p>
-        {Object.entries(item.source.table.fields).map(([field, value]) => <p key={field} className="whitespace-pre-wrap">{field}：{value}</p>)}</div>}
-      {item.profile?.content.evidence.map((evidence, i) => <p key={i} className="mt-1">{evidence.source === 'filename' ? '文件名' : evidence.source === 'video_frame' ? '画面分析' : '素材表'}引用：{evidence.quote}</p>)}
-    </details>
-  </>;
+    {profile ? <>
+      <p className="whitespace-pre-wrap text-sm text-ink">{profile.content.description}</p>
+      <ConflictNotes item={item} visual={visual} />
+      <p className="text-xs text-ink-secondary">类别：{profile.content.category || '未确定'} · 口播：{speechLabel(profile.content.speech)}</p>
+      <Chips label="卖点" values={profile.content.sellingPoints} />
+      <Chips label="动作" values={profile.content.actions} />
+    </> : <p className="text-xs text-ink-secondary">点「分析素材」后，程序先读文件名和素材表，再让画面模型看非口播素材，补上有效片段和画面说明；也可以手动填写说明。</p>}
+    <p className="text-xs text-ink-secondary">
+      {profile?.content.conflicts?.length ? '命名与表格的差异只做提示，需要人工核对。' : '程序只比对编号、口播台词和全景标记；文字描述的差异需人工核对。'}
+    </p>
+    <SourceDetails item={item} />
+    {!item.excluded && <button type="button" className="btn-secondary" disabled={busy} onClick={onEdit}>修改说明</button>}
+  </div>;
+}
+
+/** 口播镜头：实际说了什么、有效区间和文件名台词；程序底稿可展开查看。 */
+function SpeechBody({ item, onEdit, busy, serviceName }: {
+  item: FormulaMaterialNoteItem; onEdit: () => void; busy: boolean; serviceName: string;
+}) {
+  if (item.excluded) return <p className="text-sm text-ink-secondary">预览或代理文件，已排除，不参与分析。</p>;
+  if (!item.available) return <p className="text-sm text-fail">文件不可用，请重新导入原文件后再分析。</p>;
+  const speech = item.speech;
+  const profile = item.profile;
+  const transcript = speech?.status === 'transcribed';
+  return <div className="space-y-2">
+    <p className="text-xs text-ink-secondary">口播镜头 · {serviceName} · 实际说话优先{item.stale ? ' · 来源资料已变化，请核对' : ''}</p>
+    {transcript ? <>
+      <p className="text-sm text-ink">实际说：{speech.text || '（没有识别到文字）'}</p>
+      {speech.inUs !== null && speech.outUs !== null && <p className="text-xs text-ink-secondary">
+        有效片段：{toSeconds(speech.inUs)} – {toSeconds(speech.outUs)} 秒（含前后 0.2 秒；素材全长 {speech.durationUs ? toSeconds(speech.durationUs) : '—'} 秒）</p>}
+      <p className="text-xs text-ink-secondary">按实际原声取区间，不看画面。</p>
+    </> : speech?.status === 'no_speech' ? <p className="text-sm text-warn">未检测到人声；生成时按无口播处理。</p>
+      : speech?.status === 'no_audio_stream' ? <p className="text-sm text-warn">这段素材没有音轨，无法识别原声。</p>
+        : speech?.status === 'unconfigured' ? <p className="text-sm text-warn">未配置原声识别，入出点待生成时确定；其他素材照常分析。</p>
+          : speech?.status === 'failed' ? <p className="text-sm text-fail">原声识别失败：{speech.message ?? '请重试'}</p>
+            : <p className="text-sm text-ink-secondary">还没识别原声；点「分析素材」后会补上实际说的内容和有效区间。</p>}
+    <p className="text-xs text-ink-secondary">文件名台词：{speech?.plannedLine || '无'}（仅参考，不用来改识别文本）</p>
+    <ConflictNotes item={item} visual={profile?.origin === 'manual'} />
+    {profile && <details className="text-xs text-ink-secondary"><summary className="cursor-pointer">查看文件名与素材表整理</summary>
+      <p className="mt-2 whitespace-pre-wrap">{profile.content.description}</p>
+      <p className="mt-1">类别：{profile.content.category || '未确定'} · 口播：{speechLabel(profile.content.speech)}</p>
+    </details>}
+    <SourceDetails item={item} />
+    <p className="text-xs text-ink-secondary">程序只比对编号、口播台词和全景标记；文字描述的差异需人工核对。</p>
+    {!item.excluded && <button type="button" className="btn-secondary" disabled={busy} onClick={onEdit}>修改说明</button>}
+  </div>;
 }
 
 export default function FormulaVideoImportPanel({ projectId, batchId, inputRevision, readOnly, onChanged }: {
@@ -120,6 +224,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
   const [index, setIndex] = useState<FormulaMaterialIndex | null>(null);
   const [notes, setNotes] = useState<NotesView | null>(null);
   const [providerId, setProviderId] = useState('');
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [organizing, setOrganizing] = useState(false);
@@ -127,12 +232,14 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
   const [progress, setProgress] = useState('');
   const [failures, setFailures] = useState<Array<{ file: File; message: string }>>([]);
   const [showAll, setShowAll] = useState(false);
-  const [previewId, setPreviewId] = useState<string | null>(null);
+  const [showAllErrors, setShowAllErrors] = useState(false);
+  const [detailId, setDetailId] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ item: FormulaMaterialNoteItem; revision: number } | null>(null);
+  const [stopping, setStopping] = useState(false);
   const controllerRef = useRef<AbortController | null>(null);
   const organizeRef = useRef<AbortController | null>(null);
-  const [analysisMode, setAnalysisMode] = useState<'filename' | 'video'>('video');
-  const [stopping, setStopping] = useState(false);
+  const selectionInitialized = useRef(false);
+  const sawRunning = useRef(false);
   const materialsUrl = `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/materials?projectId=${encodeURIComponent(projectId)}`;
   const notesUrl = `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/material-notes?projectId=${encodeURIComponent(projectId)}`;
   const loadIndex = useCallback(async (signal?: AbortSignal) => {
@@ -141,7 +248,20 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
   }, [materialsUrl]);
   const loadNotes = useCallback(async (signal?: AbortSignal) => {
     const next = await read<NotesView>(await fetch(notesUrl, { cache: 'no-store', signal }));
-    if (!signal?.aborted) setNotes(next);
+    if (signal?.aborted) return next;
+    setNotes(next);
+    setProviderId(current => current || storedModel(next.videoProviders));
+    if (!selectionInitialized.current) {
+      selectionInitialized.current = true;
+      setSelected(new Set(next.defaultSelection));
+      setDetailId(current => current ?? next.items[0]?.bindingId ?? null);
+    } else {
+      // 刷新时去掉已经不存在的来源；新导入的默认素材在导入完成后单独并入。
+      setSelected(current => {
+        const ids = new Set(next.items.map(item => item.bindingId));
+        return new Set([...current].filter(id => ids.has(id)));
+      });
+    }
     return next;
   }, [notesUrl]);
   useEffect(() => {
@@ -150,27 +270,60 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
       .then(value => { if (!controller.signal.aborted) setIndex(value); })
       .catch(err => { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '读取失败'); });
     void fetch(notesUrl, { cache: 'no-store', signal: controller.signal }).then(read<NotesView>)
-      .then(value => { if (!controller.signal.aborted) setNotes(value); })
+      .then(value => { if (!controller.signal.aborted) { setNotes(value); setProviderId(current => current || storedModel(value.videoProviders));
+        if (!selectionInitialized.current) { selectionInitialized.current = true; setSelected(new Set(value.defaultSelection));
+          setDetailId(value.items[0]?.bindingId ?? null); } } })
       .catch(err => { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '读取失败'); });
     return () => controller.abort();
   }, [materialsUrl, notesUrl, inputRevision]);
-  const organize = useCallback(async (current: NotesView, modelId: string) => {
-    if (organizeRef.current || readOnly || !(analysisMode === 'video' ? current.videoProviders : current.aiProviders)?.some(model => model.id === modelId)) return;
+  const running = notes?.run?.state === 'running';
+  const frozen = running || organizing || readOnly;
+  const items = notes?.items ?? [];
+  const selectedItems = items.filter(item => selected.has(item.bindingId));
+  const visualCount = selectedItems.filter(item => !item.voiceOver).length;
+  const speechCount = selectedItems.filter(item => item.voiceOver).length;
+  const models = notes?.videoProviders;
+  const selectedModelId = models?.some(model => model.id === providerId) ? providerId : '';
+  const requiresVision = selectedItems.some(item => !item.voiceOver && !item.analysis);
+  const detail = items.find(item => item.bindingId === detailId) ?? items[0] ?? null;
+  const visible = showAll ? items : items.slice(0, 20);
+  const errors = notes?.run?.errors ?? [];
+  const errorGroups = [...errors.reduce((groups, error) => {
+    const key = JSON.stringify([error.stage, error.message]);
+    const current = groups.get(key);
+    if (current) current.bindingIds.push(error.bindingId);
+    else groups.set(key, { stage: error.stage, message: error.message, bindingIds: [error.bindingId] });
+    return groups;
+  }, new Map<string, { stage: string; message: string; bindingIds: string[] }>()).values()];
+  const visibleErrorGroups = showAllErrors ? errorGroups : errorGroups.slice(0, 5);
+
+  function toggle(bindingId: string, checked: boolean) {
+    setSelected(current => {
+      const next = new Set(current);
+      if (checked) next.add(bindingId); else next.delete(bindingId);
+      return next;
+    });
+  }
+
+  const organize = useCallback(async (current: NotesView, bindingIds: string[], modelId: string) => {
+    const requiresVision = needsVision(current.items, bindingIds);
+    if (organizeRef.current || readOnly || (requiresVision && !current.videoProviders?.some(model => model.id === modelId)) || !bindingIds.length) return;
     const controller = new AbortController();
     organizeRef.current = controller;
+    sawRunning.current = false;
     setOrganizing(true); setError('');
     try {
       const next = await read<NotesView>(await fetch(notesUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
-        body: JSON.stringify({ expectedRevision: current.revision, providerId: modelId, mode: analysisMode }) }));
+        body: JSON.stringify({ expectedRevision: current.revision, bindingIds, visionProviderId: requiresVision ? modelId : null }) }));
       controller.signal.throwIfAborted();
-      setNotes({ ...next, videoProviders: current.videoProviders, aiProviders: current.aiProviders });
+      setNotes({ ...next, videoProviders: current.videoProviders });
       await onChanged();
     } catch (err) {
-      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '整理失败');
+      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '分析失败');
       await loadNotes().catch(() => {});
     } finally { if (organizeRef.current === controller) { organizeRef.current = null; setOrganizing(false); } }
-  }, [notesUrl, readOnly, onChanged, loadNotes, analysisMode]);
-  const running = notes?.run?.state === 'running';
+  }, [notesUrl, readOnly, onChanged, loadNotes]);
+
   async function stopOrganize(): Promise<boolean> {
     if (stopping) return false;
     setStopping(true); setError('');
@@ -180,7 +333,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
       if (latest.run?.state === 'running') {
         const next = await read<NotesView>(await fetch(notesUrl, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'cancel', runId: latest.run.id, expectedRevision: latest.revision }) }));
-        setNotes({ ...next, aiProviders: latest.aiProviders, videoProviders: latest.videoProviders });
+        setNotes({ ...next, videoProviders: latest.videoProviders });
       }
       return true;
     } catch (err) {
@@ -191,9 +344,27 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
   useEffect(() => {
     if (!running && !organizing) return;
     const controller = new AbortController();
-    const timer = setInterval(() => { void loadNotes(controller.signal).catch(() => {}); }, 2000);
-    return () => { clearInterval(timer); controller.abort(); };
-  }, [running, organizing, loadNotes]);
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const tick = async () => {
+      try {
+        // 运行中只取轻量进度；结束后再取一次完整素材列表。
+        const progress = await read<FormulaMaterialProgressView>(await fetch(`${notesUrl}&progress=1`, { cache: 'no-store', signal: controller.signal }));
+        if (controller.signal.aborted) return;
+        if (progress.run?.state === 'running') sawRunning.current = true;
+        if (progress.run) {
+          setNotes(current => current?.run ? { ...current, run: { ...current.run, ...progress.run } } : current);
+        }
+        // 只在新运行真的跑过之后再收尾，避免第一次轮询读到上一条已完成的记录。
+        if (sawRunning.current && progress.run && progress.run.state !== 'running') {
+          if (timer) clearInterval(timer);
+          timer = null;
+          await loadNotes();
+        }
+      } catch { /* 下一拍再试 */ }
+    };
+    timer = setInterval(() => { void tick(); }, 1500);
+    return () => { if (timer) clearInterval(timer); controller.abort(); };
+  }, [running, organizing, notesUrl, loadNotes]);
   useEffect(() => () => { controllerRef.current?.abort(); organizeRef.current?.abort(); }, []);
 
   async function upload(files: File[]) {
@@ -253,7 +424,12 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
       controllerRef.current = null;
       setBusy(false);
       setUploading(false);
-      try { await Promise.all([loadIndex(), loadNotes()]); await onChanged(); }
+      try {
+        const [, next] = await Promise.all([loadIndex(), loadNotes()]);
+        const selectable = new Set(next.items.filter(item => item.available && !item.excluded).map(item => item.bindingId));
+        setSelected(current => new Set([...current, ...next.defaultSelection.filter(id => selectable.has(id))]));
+        await onChanged();
+      }
       catch (err) { setError(err instanceof Error ? err.message : '刷新失败'); }
     }
   }
@@ -277,106 +453,151 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
       const next = await read<NotesView>(await fetch(notesUrl, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ bindingId: editing.item.bindingId, expectedRevision: editing.revision,
           expectedProfileId: editing.item.profile?.id ?? null, content }) }));
-      setNotes({ ...next, videoProviders: notes?.videoProviders, aiProviders: notes?.aiProviders }); setEditing(null);
+      setNotes({ ...next, videoProviders: notes?.videoProviders }); setEditing(null);
       await onChanged();
     } catch (err) { setError(err instanceof Error ? err.message : '保存失败'); }
     finally { setBusy(false); }
   }
 
-  const bindings = index?.bindings ?? [];
-  const notesById = new Map((notes?.items ?? []).map(item => [item.bindingId, item]));
-  const items = notes?.items.filter(item => !item.excluded) ?? [];
-  const remaining = items.filter(item => pendingNote(item, analysisMode)).length;
-  const scope = notes?.analysisScope;
-  const inScope = items.filter(item => item.inScope && item.available && (analysisMode === 'filename' || !item.voiceOver));
-  const outOfScope = items.filter(item => !item.inScope && item.available && (analysisMode === 'filename' || !item.voiceOver));
-  const scopeHint = scope?.basis === 'selected-scripts'
-    ? `本次只分析第二步选中脚本用到的 ${inScope.length} 段素材；另有 ${outOfScope.length} 段没被选中的脚本用到，不分析也不花钱。`
-    : scope?.basis === 'all-scripts' ? '还没在第二步选中脚本，先按全部脚本用到的素材分析。' : '';
   const missing = index?.codes.filter(code => code.status !== 'available' && (code.defined || code.referencedBy.length)) ?? [];
-  const visible = showAll ? bindings : bindings.slice(0, 20);
-  const models = analysisMode === 'video' ? notes?.videoProviders : notes?.aiProviders;
-  const selectedModelId = models?.some(model => model.id === providerId) ? providerId : '';
-  return <div className="card space-y-3 p-4" aria-label="实拍视频导入与整理">
-    <h2 className="text-base font-semibold text-ink">导入素材与分析画面</h2>
-    <p className="text-sm text-ink-secondary">选择视频或整个文件夹，系统会分批复制到项目中，按文件名直接读出编号、口播台词和全景标记。导入不会调用 AI；选好模型后点「分析画面」才会看视频画面，为每段非口播素材找出有效片段并留一句画面描述。口播镜头不看画面。原文件保持不变。</p>
+  const runProgress = notes?.run?.progress;
+  const stage = (label: string, value: { total: number; done: number; failed: number } | undefined) => value && value.total > 0
+    ? <div className="space-y-1"><div className="flex justify-between text-xs text-ink-secondary"><span>{label}</span><span>{value.done} / {value.total}{value.failed ? ` · ${value.failed} 条失败` : ''}</span></div>
+      <div className="h-1.5 overflow-hidden rounded bg-surface-subtle"><span className="block h-full bg-accent" style={{ width: `${Math.min(100, Math.round(value.done / value.total * 100))}%` }} /></div></div>
+    : null;
+  const runText = notes?.run
+    ? running ? '正在分析' : notes.run.state === 'completed' ? '完成' : notes.run.state === 'cancelled' ? '已停止'
+      : notes.run.succeeded > 0 ? '部分完成' : '未完成'
+    : '';
+  return <div className="card space-y-3 p-4" aria-label="实拍视频导入与分析素材">
+    <div><h2 className="text-base font-semibold text-ink">导入素材与分析画面</h2>
+      <p className="mt-1 text-sm text-ink-secondary">选择视频或整个文件夹，系统会分批复制到项目中，按文件名直接读出编号、口播台词和全景标记。导入不会调用 AI。勾选素材、选好画面模型，点一次「分析素材」：程序先读文件名和素材表，再让画面模型看非口播素材。口播镜头不看画面。原文件保持不变。</p></div>
     <div className="space-y-2 rounded-lg border border-hairline bg-surface-subtle p-3">
-      <div className="flex flex-wrap gap-4 text-sm text-ink">
-        {([['filename', '根据文件名整理'], ['video', '分析视频画面']] as const).map(([value, label]) => <label key={value} className="flex items-center gap-2">
-          <input type="radio" name={`material-analysis-${batchId}`} checked={analysisMode === value} disabled={readOnly || busy || stopping}
-            onChange={() => { void (async () => { if ((running || organizing) && !await stopOrganize()) return; setAnalysisMode(value); setProviderId(''); })(); }} />{label}
-        </label>)}
+      <p className="text-sm font-medium text-ink">导入素材</p>
+      <div className="flex flex-wrap gap-4">
+        <label className={`inline-flex cursor-pointer items-center rounded-lg border border-hairline bg-surface px-3 py-2 text-sm text-ink focus-within:ring-2 focus-within:ring-accent ${busy || !index ? 'opacity-50' : 'hover:bg-surface-subtle'}`}><span>选择视频</span>
+          <input className="sr-only" type="file" multiple accept=".mp4,.mov,.avi,.webm" aria-label="选择实拍视频" disabled={busy || !index}
+            onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; if (files.length) void upload(files); }} />
+        </label>
+        <label className={`inline-flex cursor-pointer items-center rounded-lg border border-hairline bg-surface px-3 py-2 text-sm text-ink focus-within:ring-2 focus-within:ring-accent ${busy || !index ? 'opacity-50' : 'hover:bg-surface-subtle'}`}><span>选择文件夹</span>
+          <input className="sr-only" type="file" multiple {...{ webkitdirectory: '' }} aria-label="选择实拍文件夹" disabled={busy || !index}
+            onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; if (files.length) void upload(files); }} />
+        </label>
+      </div>
+      <p className="text-xs text-ink-tertiary">单文件不超过 256 MiB；每次请求不超过 100 个文件、512 MiB。关闭页面后可重新选择原文件夹，已保存且内容相同的文件会跳过。同一编号的几份文件会全部列出，生成时按脚本号轮流使用。</p>
+      {progress && <p role="status" className="text-sm text-ink-secondary">{progress}</p>}
+      {uploading && <button type="button" className="btn-secondary" onClick={() => controllerRef.current?.abort()}>停止本次导入</button>}
+      {failures.length > 0 && <div className="space-y-2">
+        <ul className="max-h-40 overflow-auto text-sm text-fail">{failures.map((item, i) => <li key={i}>{item.file.webkitRelativePath || item.file.name}：{item.message}</li>)}</ul>
+        <button type="button" className="btn-secondary" disabled={busy} onClick={() => void upload(failures.map(item => item.file))}>重试未完成文件</button>
+      </div>}
+    </div>
+    {error && <p role="alert" className="text-sm text-fail">{error}</p>}
+    <div className="space-y-3 rounded-lg border border-hairline bg-surface p-3">
+      <div className="flex flex-wrap items-center gap-2 text-sm text-ink">
+        <strong>已选 {selectedItems.length} 段</strong>
+        <span className="text-xs text-ink-secondary">画面 {visualCount} · 口播 {speechCount}</span>
+        <span className="flex-1" />
+        <button type="button" className="btn-secondary" disabled={frozen || !items.length}
+          onClick={() => setSelected(new Set(items.filter(item => item.available && !item.excluded).map(item => item.bindingId)))}>全选所有素材</button>
+        <button type="button" className="btn-secondary" disabled={frozen || !selectedItems.length} onClick={() => setSelected(new Set())}>取消全选</button>
+        <button type="button" className="btn-secondary" disabled={frozen} onClick={() => setSelected(new Set(notes?.defaultSelection ?? []))}>恢复默认</button>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <label className="text-sm text-ink">{analysisMode === 'video' ? '画面分析模型' : '文件名整理模型'}
-          <select aria-label={analysisMode === 'video' ? '画面分析模型' : '文件名整理模型'} value={selectedModelId} disabled={readOnly || busy || stopping || !models?.length}
-            onChange={event => { const value = event.target.value; void (async () => { if ((running || organizing) && !await stopOrganize()) return; setProviderId(value); })(); }} className="ml-2 rounded-lg border border-hairline bg-surface px-3 py-2 text-sm text-ink">
+        <label className="text-sm text-ink">画面分析模型
+          <select aria-label="画面分析模型" value={selectedModelId} disabled={frozen || !models?.length}
+            onChange={event => { const value = event.target.value; setProviderId(value); if (typeof window !== 'undefined') window.localStorage.setItem(MODEL_STORAGE_KEY, value); }}
+            className="ml-2 rounded-lg border border-hairline bg-surface px-3 py-2 text-sm text-ink">
             <option value="">{models?.length ? '请选择模型' : '暂无可用模型'}</option>
             {models?.map(model => <option key={model.id} value={model.id}>{model.name} · {model.model}</option>)}
           </select>
         </label>
-        <button type="button" className="btn-secondary" disabled={readOnly || busy || stopping || running || organizing || !!editing || !selectedModelId || !remaining}
-          onClick={() => { if (notes) void organize(notes, selectedModelId); }}>{organizing || running ? '正在处理…' : analysisMode === 'video' ? `分析画面（${remaining} 项待分析）` : `开始整理（${remaining} 项待整理）`}</button>
-        {(organizing || running) && <button type="button" className="btn-secondary" disabled={stopping} onClick={() => void stopOrganize()}>{stopping ? '正在停止…' : '停止本次分析'}</button>}
+        <span className="text-xs text-ink-secondary">文件名整理：程序直接读 · 不调用模型、不花钱</span>
+        {notes?.speechService && <span className={`text-xs ${notes.speechService.configured ? 'text-ink-secondary' : 'text-warn'}`}>
+          原声识别：{notes.speechService.name} · {notes.speechService.configured ? '已配置' : '未配置'}
+        </span>}
       </div>
-      <p className="text-xs text-ink-secondary">{analysisMode === 'video'
-        ? '抽取实际视频画面发送给所选模型，找出有效片段并留一句画面描述。人工说明保留，口播镜头不做画面分析，同一段素材换批次不重复分析。'
-        : '根据文件名与素材表整理内容说明，只发送文字资料。文件名整理不确认实际画面和有效区间，制作前仍需完成画面分析。'} 此步骤不识别原声。选好方式与模型后点击开始，停止后可继续未完成项。</p>
-      {scopeHint && <p className="text-xs text-ink-secondary">{scopeHint}</p>}
-      {!models?.length && <p className="text-xs text-ink-secondary">暂时没有可用的画面理解模型，可以先导入视频并手动填写说明。</p>}
-      {notes?.run && <p role="status" className="text-sm text-ink-secondary">{running ? '正在分析' : notes.run.state === 'completed' ? '本次分析完成' : '本次分析未全部完成'}：已保存 {notes.run.succeeded} / {notes.run.total} 项，跳过 {notes.run.skipped} 项。{notes.run.message}</p>}
+      <div className="flex flex-wrap items-center gap-2">
+        {running || organizing
+          ? <button type="button" className="btn-secondary" disabled={stopping} onClick={() => void stopOrganize()}>{stopping ? '正在停止…' : '停止本次分析'}</button>
+          : <button type="button" className="btn-primary" disabled={readOnly || !selectedItems.length || (requiresVision && !selectedModelId) || !!editing || busy}
+            onClick={() => { if (notes) void organize(notes, selectedItems.map(item => item.bindingId), selectedModelId); }}>分析素材</button>}
+        <span className="text-xs text-ink-secondary">{selectedItems.length} 段{runText ? ` · ${runText}` : ''}</span>
+      </div>
+      <p className="text-xs text-ink-secondary">默认只分析选中脚本用到的素材；勾选可以覆盖，只影响这次分析，生成前检查仍按脚本要求。运行开始后选择会冻结。停止或失败后再次点「分析素材」只补没完成的项，已缓存的不重复调模型。</p>
+      {requiresVision && !models?.length && <p className="text-xs text-ink-secondary">暂时没有可用的画面分析模型，可以先导入视频并手动填写说明。</p>}
+      {notes?.run && <div className="space-y-2">
+        {stage('第 1 步 整理（本地）', runProgress?.organize)}
+        {stage('第 2 步 画面', runProgress?.video)}
+        {stage('第 2 步 口播', runProgress?.speech)}
+        {errors.length > 0 && <div className="space-y-2">
+          <p className="text-xs text-fail">失败 {errors.length} 条，按阶段和原因分组：</p>
+          <ul className="space-y-1 text-xs text-fail">{visibleErrorGroups.map((group, i) => <li key={i}>
+            <p>{group.stage === 'organize' ? '整理' : group.stage === 'video' ? '画面' : '口播'}：{group.message}（{group.bindingIds.length} 条）</p>
+            <p className="break-all text-ink-tertiary">{group.bindingIds.map(id => notes.items.find(note => note.bindingId === id)?.sourceName ?? id).join('、')}</p>
+          </li>)}</ul>
+          {errorGroups.length > 5 && <button type="button" className="btn-secondary" onClick={() => setShowAllErrors(value => !value)}>{showAllErrors ? '收起失败原因' : `展开全部 ${errorGroups.length} 组`}</button>}
+        </div>}
+        {notes.run.message && !running && <p role="status" className="text-sm text-ink-secondary">{runText}：{notes.run.message}</p>}
+      </div>}
     </div>
-    <div className="flex flex-wrap gap-4">
-      <label className={`inline-flex cursor-pointer items-center rounded-lg border border-hairline bg-surface px-3 py-2 text-sm text-ink focus-within:ring-2 focus-within:ring-accent ${busy || !index ? 'opacity-50' : 'hover:bg-surface-subtle'}`}><span>选择视频</span>
-        <input className="sr-only" type="file" multiple accept=".mp4,.mov,.avi,.webm" aria-label="选择实拍视频" disabled={busy || !index}
-          onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; if (files.length) void upload(files); }} />
-      </label>
-      <label className={`inline-flex cursor-pointer items-center rounded-lg border border-hairline bg-surface px-3 py-2 text-sm text-ink focus-within:ring-2 focus-within:ring-accent ${busy || !index ? 'opacity-50' : 'hover:bg-surface-subtle'}`}><span>选择文件夹</span>
-        <input className="sr-only" type="file" multiple {...{ webkitdirectory: '' }} aria-label="选择实拍文件夹" disabled={busy || !index}
-          onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; if (files.length) void upload(files); }} />
-      </label>
-    </div>
-    <p className="text-xs text-ink-tertiary">单文件不超过 256 MiB；每次请求不超过 100 个文件、512 MiB。关闭页面后可重新选择原文件夹，已保存且内容相同的文件会跳过。同一编号的几份文件会全部列出，生成时按脚本号轮流使用。</p>
-    {progress && <p role="status" className="text-sm text-ink-secondary">{progress}</p>}
-    {uploading && <button type="button" className="btn-secondary" onClick={() => controllerRef.current?.abort()}>停止本次导入</button>}
-    {error && <p role="alert" className="text-sm text-fail">{error}</p>}
-    {failures.length > 0 && <div className="space-y-2">
-      <ul className="max-h-40 overflow-auto text-sm text-fail">{failures.map((item, i) => <li key={i}>{item.file.webkitRelativePath || item.file.name}：{item.message}</li>)}</ul>
-      <button type="button" className="btn-secondary" disabled={busy} onClick={() => void upload(failures.map(item => item.file))}>重试未完成文件</button>
+    {items.length > 0 && <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(320px,0.85fr)]">
+      <section className="min-w-0 space-y-2">
+        <div className="overflow-auto rounded-lg border border-hairline">
+          <table className="w-full min-w-[560px] table-fixed text-left text-xs">
+            <thead className="bg-surface-subtle text-ink-secondary">
+              <tr><th className="w-8 p-2" /><th className="p-2">文件</th><th className="w-16 p-2">编号</th><th className="w-12 p-2">类型</th>
+                <th className="w-20 p-2">状态</th><th className="w-20 p-2">有效片段</th><th className="w-48 p-2">说明</th></tr>
+            </thead>
+            <tbody>{visible.map(item => {
+              const status = statusOf(item, notes?.run);
+              const active = detail?.bindingId === item.bindingId;
+              return <tr key={item.bindingId} onClick={() => setDetailId(item.bindingId)}
+                className={`cursor-pointer border-t border-hairline align-top ${active ? 'bg-surface-subtle' : 'hover:bg-surface-subtle'} ${item.excluded ? 'opacity-60' : ''}`}>
+                <td className="p-2" onClick={event => event.stopPropagation()}>
+                  <input type="checkbox" aria-label={`选择 ${item.sourceName}`} checked={selected.has(item.bindingId)}
+                    disabled={frozen || item.excluded || !item.available} onChange={event => toggle(item.bindingId, event.target.checked)} />
+                </td>
+                <td className="break-all p-2 text-ink">{item.sourceName}</td>
+                <td className="p-2 text-ink-secondary">{item.logicalCode ?? '—'}
+                  <p className="mt-1 text-[10px] text-ink-tertiary">{participatesInGeneration(item) ? '参与生成' : '不参与生成'}</p></td>
+                <td className="p-2 text-ink-secondary">{item.voiceOver ? '口播' : '画面'}</td>
+                <td className={`p-2 ${status.tone}`}>{status.text}</td>
+                <td className="whitespace-nowrap p-2 text-ink-secondary">{rangeOf(item)}</td>
+                <td className="truncate p-2 text-ink-secondary" title={shortResult(item)}>{shortResult(item)}</td>
+              </tr>;
+            })}</tbody>
+          </table>
+        </div>
+        {items.length > 20 && <button type="button" className="btn-secondary" onClick={() => setShowAll(value => !value)}>{showAll ? '收起' : `查看全部 ${items.length} 个来源`}</button>}
+        {!items.length && <p className="text-sm text-ink-secondary">还没有素材。先用上面的「选择视频」或「选择文件夹」导入。</p>}
+        {missing.length > 0 && <details className="text-sm text-ink-secondary"><summary>有 {missing.length} 个编号需要补资料或文件</summary>
+          <ul className="mt-2 max-h-48 overflow-auto">{missing.map(code => <li key={code.logicalCode}>{code.logicalCode}：{code.defined ? '有素材资料，但没有可用视频' : '编号未定义，也没有可用视频'}{code.referencedBy.length ? `，影响 ${code.referencedBy.length} 条脚本` : ''}</li>)}</ul>
+        </details>}
+      </section>
+      <aside className="min-w-0 space-y-3 lg:sticky lg:top-4 lg:self-start">
+        {detail && <>
+          {detail.available && !detail.excluded
+            ? <video key={detail.source.assetId} controls preload="metadata" className="aspect-video w-full rounded-lg bg-black"
+              src={`/api/live-mixcut/assets/${encodeURIComponent(detail.source.assetId)}/preview?projectId=${encodeURIComponent(projectId)}`} />
+            : <div className="flex aspect-video w-full items-center justify-center rounded-lg border border-hairline bg-surface-subtle text-xs text-ink-tertiary">
+              {detail.excluded ? '预览文件，已排除' : '文件不可用'}</div>}
+          <div><p className="break-all text-sm font-medium text-ink" title={detail.sourceName}>{detail.sourceName}</p>
+            <p className="mt-1 text-xs text-ink-secondary">{detail.logicalCode ?? '未编号'} · {detail.voiceOver ? '口播镜头' : '非口播镜头'}
+              {detail.analysis ? ` · ${toSeconds(detail.analysis.durationUs)} 秒` : ''} · {statusOf(detail, notes?.run).text}</p></div>
+          <div className="flex flex-wrap items-center gap-2">
+            <CodeEditor key={`${detail.bindingId}:${detail.logicalCode}`} value={detail.logicalCode ?? ''} disabled={busy || frozen}
+              onSave={code => void saveCode(detail.bindingId, code)} />
+            <span className="text-xs text-ink-tertiary">{participatesInGeneration(detail) ? '参与生成' : '不参与生成'}</span>
+          </div>
+          {editing?.item.bindingId === detail.bindingId
+            ? <NoteEditor key={detail.bindingId} item={editing.item} busy={busy} onSave={content => void saveNote(content)} onCancel={() => setEditing(null)} />
+            : detail.voiceOver
+              ? <SpeechBody item={detail} busy={busy} serviceName={notes?.speechService?.name ?? '原声识别'}
+                onEdit={() => { if (notes) setEditing({ item: detail, revision: notes.revision }); }} />
+              : <DetailBody item={detail} busy={busy} onEdit={() => { if (notes) setEditing({ item: detail, revision: notes.revision }); }} />}
+        </>}
+      </aside>
     </div>}
-    {bindings.length > 0 && <p className="text-sm text-ink-secondary">已登记 {bindings.length} 个文件来源 · 待填编号 {bindings.filter(item => !item.logicalCode).length} 个 · 排除预览文件 {bindings.filter(item => item.excludedReason).length} 个</p>}
-    {items.length > 0 && <p className="text-sm text-ink-secondary">正式文件 {items.length} 个 · 在本次范围内 {inScope.length} 个 · 已分析画面 {items.filter(item => item.analysis).length} 个 · 已有说明 {items.filter(item => item.profile).length} 个 · 待分析 {remaining} 个 · 需核对 {items.filter(item => item.stale || item.profile?.content.conflicts?.length).length} 个</p>}
-    {bindings.length > 0 && <div className="grid items-start gap-3 sm:grid-cols-2">{visible.map(binding => {
-      const note = notesById.get(binding.id);
-      const status = binding.excludedReason ? '预览文件，已排除' : !binding.available ? '文件不可用' : !binding.logicalCode ? '待填编号' : '已复制并核验';
-      const expanded = previewId === binding.assetId;
-      return <article key={binding.id} className="flex flex-col gap-2 rounded-xl border border-hairline bg-surface p-3">
-        <MaterialPreview projectId={projectId} assetId={binding.assetId} sourcePath={binding.sourcePath} available={binding.available}
-          expanded={expanded} onToggle={() => setPreviewId(expanded ? null : binding.assetId)} />
-        <div className="flex items-start justify-between gap-2">
-          <p className="line-clamp-2 min-w-0 flex-1 break-all text-sm font-medium text-ink" title={binding.sourcePath}>{binding.sourcePath}</p>
-          <span className="shrink-0 text-xs text-ink-secondary">{status}</span>
-        </div>
-        {(binding.voLine || binding.wide || binding.wideExperience) && <p className="text-xs text-ink-secondary">
-          {binding.voLine && <span>口播台词：{binding.voLine}</span>}
-          {binding.voLine && (binding.wide || binding.wideExperience) && ' · '}
-          {binding.wide && '全景展示'}{binding.wide && binding.wideExperience && ' · '}{binding.wideExperience && '全景体验'}
-        </p>}
-        <div className="flex flex-wrap items-center gap-2">
-          <CodeEditor key={`${binding.id}:${binding.logicalCode}`} value={binding.logicalCode ?? ''} disabled={busy} onSave={code => void saveCode(binding.id, code)} />
-          {expanded && <button type="button" className="btn-secondary" onClick={() => setPreviewId(null)}>收起预览</button>}
-          {!binding.excludedReason && note && <button type="button" className="btn-secondary" disabled={busy || Boolean(editing)}
-            onClick={() => { if (notes) setEditing({ item: note, revision: notes.revision }); }}>修改说明</button>}
-        </div>
-        {editing?.item.bindingId === binding.id ? <NoteEditor key={binding.id} item={editing.item} busy={busy}
-          onSave={content => void saveNote(content)} onCancel={() => setEditing(null)} />
-          : note && !binding.excludedReason && <NoteBody item={note} />}
-        {notes?.run?.errors.filter(error => error.bindingId === binding.id).map((item, i) => <p key={i} className="text-xs text-fail">{item.message}</p>)}
-      </article>;
-    })}</div>}
-    {bindings.length > 20 && <button type="button" className="btn-secondary" onClick={() => setShowAll(value => !value)}>{showAll ? '收起' : `查看全部 ${bindings.length} 个来源`}</button>}
-    {missing.length > 0 && <details className="text-sm text-ink-secondary"><summary>有 {missing.length} 个编号需要补资料或文件</summary>
-      <ul className="mt-2 max-h-48 overflow-auto">{missing.map(code => <li key={code.logicalCode}>{code.logicalCode}：{code.defined ? '有素材资料，但没有可用视频' : '编号未定义，也没有可用视频'}{code.referencedBy.length ? `，影响 ${code.referencedBy.length} 条脚本` : ''}</li>)}</ul>
-    </details>}
   </div>;
 }

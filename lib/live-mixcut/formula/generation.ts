@@ -11,6 +11,7 @@ import { readFormulaSettings } from './settings-store.ts';
 import { getFormulaMaterialIndex } from './material-bindings.ts';
 import { readFormulaMaterialNotes } from './material-notes.ts';
 import { formulaMaterialAnalysisGap } from './material-analysis.ts';
+import { formulaVoiceoverSpeechGap } from './speech-cache.ts';
 import { readFormulaAnalysisScope } from './analysis-scope.ts';
 import { resolveFormulaProductionResources } from './production-options.ts';
 import { checkFormulaMusicSelection, selectFormulaMusicPool } from './settings-music.ts';
@@ -69,7 +70,16 @@ function captureInput(db: Database.Database, projectId: string, batchId: string,
   if (gap.missingSources) {
     const codes = gap.missingCodes.slice(0, 6).join('、') + (gap.missingCodes.length > 6 ? ' 等' : '');
     throw new BatchDomainError('conflict',
-      `还有 ${gap.missingSources} 段素材没分析画面（${codes}），请先在第一步点「分析画面」`);
+      `还有 ${gap.missingSources} 段素材没分析画面（${codes}），请先在第一步点「分析素材」`);
+  }
+  // 声音方式为「原声＋配音」时需要实际原声区间；「统一配音」只把口播当画面用，不拦。
+  if (view.saved.settings.production.audio.mode === 'mixed') {
+    const speechGap = formulaVoiceoverSpeechGap(db, projectId, batchId, scope.codes ?? undefined);
+    if (speechGap.missingSources) {
+      const codes = speechGap.missingCodes.slice(0, 6).join('、') + (speechGap.missingCodes.length > 6 ? ' 等' : '');
+      throw new BatchDomainError('conflict',
+        `声音方式为「原声＋配音」时，还有 ${speechGap.missingSources} 段口播没有有效原声区间（${codes}），请先在第一步点「分析素材」`);
+    }
   }
   const index = getFormulaMaterialIndex(db, projectId, batchId);
   const choices = readFormulaSelectionRules(db, projectId, batchId);

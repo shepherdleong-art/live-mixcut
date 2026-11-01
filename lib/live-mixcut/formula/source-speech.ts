@@ -7,7 +7,8 @@ import { assertNoStorageSymlink } from '../../media-core/storage-path.ts';
 import { SpeechTranscriptionError } from '../../media-core/adapters/speech-errors.ts';
 import type { SpeechTranscription, SpeechTranscriptionAdapter } from '../../media-core/adapters/alignment.ts';
 import { resolveSourceFilePath } from '../media-catalog.ts';
-import { verifyFormulaCandidate, recheckFormulaCandidate, type FormulaCandidateSource } from './candidate-media.ts';
+import { verifyFormulaCandidate, type FormulaCandidateSource, type FormulaVerifiedCandidate } from './candidate-media.ts';
+import { recheckFormulaCandidateCached } from './candidate-cache.ts';
 import { parseFormulaManualSpeech, type FormulaSavedManualSpeech } from './manual-speech.ts';
 import { cleanSourceSpeech, type CleanedSourceSpeech } from '../source-speech-clean.ts';
 
@@ -44,11 +45,13 @@ export async function analyzeFormulaSourceSpeech(db: Database.Database, projectI
   assetId: string; contentFingerprint: string; sources: FormulaCandidateSource[]; manualSpeech?: FormulaSavedManualSpeech | null;
   /** 口播台词（素材文件名里 “ ” 中间的字），清洗时用来避免误剪台词本身。 */
   plannedLine?: string | null;
+  /** 调用方已经核验过的原片；分析运行里同一段素材只核验一次。 */
+  candidate?: FormulaVerifiedCandidate | null;
 }, service: SpeechTranscriptionAdapter | (() => SpeechTranscriptionAdapter), signal: AbortSignal): Promise<FormulaSourceSpeech> {
   signal.throwIfAborted();
   const identity: SourceIdentity = { algorithmVersion: 'formula-source-speech/1', executionReady: false,
     assetId: input.assetId, contentFingerprint: input.contentFingerprint };
-  const candidate = await verifyFormulaCandidate(db, projectId, input.assetId, input.contentFingerprint, input.sources, signal);
+  const candidate = input.candidate ?? await verifyFormulaCandidate(db, projectId, input.assetId, input.contentFingerprint, input.sources, signal);
   if (!candidate) return { ...identity, status: 'needs_attention', reason: 'source_unavailable', message: '原片无法核验，请检查文件是否缺失或已变化。' };
   const mediaDurationUs = candidate.media.durationUs;
   if (input.manualSpeech) {
@@ -85,7 +88,7 @@ export async function analyzeFormulaSourceSpeech(db: Database.Database, projectI
       '-af', 'aresample=16000:async=1:first_pts=0,apad', '-t', String(mediaDurationUs / 1_000_000),
       '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '-y', audioPath], { timeoutMs: 90_000, signal });
     signal.throwIfAborted();
-    recheckFormulaCandidate(db, projectId, candidate);
+    recheckFormulaCandidateCached(db, projectId, candidate);
     let transcript: SpeechTranscription;
     try { transcript = await adapter.transcribe({ audioPath, durationUs: mediaDurationUs, signal }); }
     catch (error) {
@@ -96,7 +99,7 @@ export async function analyzeFormulaSourceSpeech(db: Database.Database, projectI
       return { ...identity, status: 'needs_attention', reason: 'transcription_failed', message };
     }
     signal.throwIfAborted();
-    recheckFormulaCandidate(db, projectId, candidate);
+    recheckFormulaCandidateCached(db, projectId, candidate);
     if (transcript.noSpeech?.provider === 'volc' && transcript.noSpeech.statusCode === '20000003'
       && !transcript.text && !transcript.words.length) {
       return { ...identity, status: 'no_speech', sourceId: candidate.sourceId, mediaDurationUs,

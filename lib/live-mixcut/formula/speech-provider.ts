@@ -38,6 +38,11 @@ export function captureFormulaSpeechService(): FormulaSpeechService {
   return { configured: adapter.configured, identity: { ...adapter.identity } };
 }
 
+/** 界面上只显示服务名和状态，不出现第二个模型下拉框。 */
+export function formulaSpeechServiceLabel(service: FormulaSpeechService): string {
+  return service.identity.adapterVersion === 'volc-flash-asr/1' ? '火山 Flash ASR' : 'OpenAI 兼容原声识别';
+}
+
 /** 冻结模型/端点身份，不冻结密钥；配置发生变化不能让旧任务偷偷改用另一服务。 */
 export function resolveFormulaSpeechService(frozen: FormulaSpeechService | null): SpeechTranscriptionAdapter {
   const current = currentSpeechAdapter();

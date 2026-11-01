@@ -3,8 +3,8 @@ import { parseFormulaSettings } from '../lib/live-mixcut/formula/settings.ts';
 
 const basic = { selections: [{ key: '1:2', copies: 1 }], bgm: { mode: 'none', trackIds: [] } };
 const defaults = parseFormulaSettings(basic, ['1:2']);
-assert.deepEqual(defaults.timing, { mode: 'reference', scope: 'total', overrideDurationSec: null, speechMarginMs: 120 },
-  '旧设置沿用 Excel 参考总长，原声前后默认保留 120ms');
+assert.deepEqual(defaults.timing, { mode: 'reference', scope: 'total', overrideDurationSec: null, speechMarginMs: 200 },
+  '旧设置沿用 Excel 参考总长，原声前后默认保留 200ms');
 for (const mode of ['reference', 'strict_max', 'fixed'] as const) {
   const timing = { mode, scope: 'body', overrideDurationSec: 16.5, speechMarginMs: 0 };
   assert.deepEqual(parseFormulaSettings({ ...basic, timing }, ['1:2']).timing, timing);

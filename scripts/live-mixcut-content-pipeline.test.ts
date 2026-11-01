@@ -60,13 +60,22 @@ try {
       scenes:[{startUs:0,endUs:500_000,description,labels:[],qualityScore:0.8}]};
   }};
   // 分析画面只看非口播素材：P1 两份和 P2，各留一段有效片段和画面描述。
+  // 口播镜头走原声识别；这里只替代外部识别响应，抽音轨和清洗真实执行。
+  globalThis.fetch = async input => {
+    assert(String(input).includes('/api/v3/auc/bigmodel/recognize/flash'));
+    return Response.json({ result: { text: '易清洁。', utterances: [{ words: [{ text: '易清洁。', start_time: 200, end_time: 1000 }] }] } },
+      { headers: { 'X-Api-Status-Code': '20000000' } });
+  };
   notes=await organizeFormulaMaterialNotes(db,'p',batchId,{expectedRevision:notes.revision},visualModel);
-  assert.equal(notes.run?.succeeded,3);
+  assert.equal(notes.run?.succeeded,4);
   assert.equal(observed.length,3,'口播镜头不做画面分析');
-  assert.equal(notes.items.find(item=>item.voiceOver)?.analysis,null);
+  const voice = notes.items.find(item=>item.voiceOver)!;
+  assert.equal(voice.analysis,null);
+  assert.equal(voice.speech?.status,'transcribed','口播原声在分析素材时识别');
+  assert(voice.speech?.inUs !== null && voice.speech?.outUs !== null);
   assert(notes.items.find(item=>item.bindingId===manualItem.bindingId)?.analysis?.usableInUs === 0,'每段非口播素材都有有效片段');
   assert.equal(notes.items.find(item=>item.source.assetId===chosen.id)?.profile?.provenance.visualObservation,true);
-  assert.equal(notes.items.find(item=>item.source.assetId===chosen.id)?.profile?.content.speech,'unknown');
+  assert.equal(notes.items.find(item=>item.source.assetId===chosen.id)?.profile?.content.speech,'no','口播判断来自程序底稿');
   // 人工说明可以修正 AI 结果；再点分析画面不会覆盖人工说明，也不会重新调用模型。
   const aiProfile = notes.items.find(item=>item.bindingId===manualItem.bindingId)!.profile!;
   const saved = saveFormulaMaterialNote(db,'p',batchId,manualItem.bindingId,{expectedRevision:notes.revision,expectedProfileId:aiProfile.id,

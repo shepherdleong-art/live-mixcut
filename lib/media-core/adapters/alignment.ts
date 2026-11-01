@@ -29,18 +29,20 @@ export interface SpeechTranscription {
 export interface SpeechTranscriptionAdapter {
   configured: boolean;
   readonly identity: Readonly<{ adapterVersion: 'openai-word-transcription/1' | 'volc-flash-asr/1'; model: string; endpointHash: string }>;
-  transcribe(input: { audioPath: string; durationUs: number; signal?: AbortSignal }): Promise<SpeechTranscription>;
+  transcribe(input: { audioPath: string; durationUs: number; signal?: AbortSignal;
+    /** 单次调用覆盖默认重试；空数组表示不在适配器内部重试。 */
+    retryDelaysMs?: readonly number[] }): Promise<SpeechTranscription>;
 }
 
 type AlignmentEnvironment = Readonly<Record<string, string | undefined>>;
 
 const ALIGNMENT_RETRY_DELAYS_MS = [1_000, 3_000, 8_000, 15_000] as const;
 
-function retryDelayMs(response: Response, attempt: number): number {
+function retryDelayMs(response: Response, attempt: number, delays: readonly number[]): number {
   const retryAfterHeader = response.headers.get('retry-after');
   const retryAfter = retryAfterHeader == null ? Number.NaN : Number(retryAfterHeader);
   if (Number.isFinite(retryAfter) && retryAfter >= 0) return Math.min(retryAfter * 1_000, 30_000);
-  return ALIGNMENT_RETRY_DELAYS_MS[Math.min(attempt, ALIGNMENT_RETRY_DELAYS_MS.length - 1)];
+  return delays[Math.min(attempt, delays.length - 1)];
 }
 
 function transcriptionUrl(baseUrl: string): string {
@@ -63,10 +65,11 @@ function speechConfig(env: AlignmentEnvironment, fallback?: AlignmentAdapterConf
 }
 
 async function requestTranscription(config: ReturnType<typeof speechConfig>, input: {
-  audioPath: string; prompt?: string; signal?: AbortSignal;
+  audioPath: string; prompt?: string; signal?: AbortSignal; retryDelaysMs?: readonly number[];
 }): Promise<{ text?: unknown; words?: Array<{ word?: unknown; start?: unknown; end?: unknown }> }> {
   const { baseUrl, apiKey, model, configured } = config;
   const { audioPath } = input;
+  const retryDelays = input.retryDelaysMs ?? ALIGNMENT_RETRY_DELAYS_MS;
   input.signal?.throwIfAborted();
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(new Error('声音识别请求超时，请重试或人工核对')), config.timeoutMs);
@@ -77,7 +80,7 @@ async function requestTranscription(config: ReturnType<typeof speechConfig>, inp
     if (!configured) throw new Error('生产强制对齐尚未配置：需要 FINAL_EDIT_ALIGNMENT_BASE_URL / API_KEY / MODEL');
     const bytes = fs.readFileSync(audioPath);
     let response: Response | null = null;
-    for (let attempt = 0; attempt <= ALIGNMENT_RETRY_DELAYS_MS.length; attempt += 1) {
+    for (let attempt = 0; attempt <= retryDelays.length; attempt += 1) {
       signal.throwIfAborted();
       const form = new FormData();
       form.append('file', new Blob([bytes], { type: 'audio/wav' }), 'segment.wav');
@@ -94,19 +97,19 @@ async function requestTranscription(config: ReturnType<typeof speechConfig>, inp
         });
       } catch {
         signal.throwIfAborted();
-        if (attempt >= ALIGNMENT_RETRY_DELAYS_MS.length) {
+        if (attempt >= retryDelays.length) {
           throw new Error('强制对齐服务网络错误，请检查连接后重试');
         }
-        await delay(ALIGNMENT_RETRY_DELAYS_MS[attempt], undefined, { signal });
+        await delay(retryDelays[attempt], undefined, { signal });
         continue;
       }
       if (response.ok) break;
       await response.body?.cancel();
       const retryable = response.status === 429 || response.status >= 500;
-      if (!retryable || attempt >= ALIGNMENT_RETRY_DELAYS_MS.length) {
+      if (!retryable || attempt >= retryDelays.length) {
         throw new Error(`强制对齐服务返回 ${response.status}，请检查服务配置后重试`);
       }
-      await delay(retryDelayMs(response, attempt), undefined, { signal });
+      await delay(retryDelayMs(response, attempt, retryDelays), undefined, { signal });
     }
     if (!response?.ok) throw new Error('强制对齐服务请求失败');
     let payload;
@@ -149,9 +152,9 @@ export function createOpenAiTranscriptionAdapter(
   return { configured: config.configured,
     identity: Object.freeze({ adapterVersion: 'openai-word-transcription/1', model: config.model,
       endpointHash: createHash('sha256').update(transcriptionUrl(config.baseUrl)).digest('hex') }),
-    async transcribe({ audioPath, durationUs, signal }) {
+    async transcribe({ audioPath, durationUs, signal, retryDelaysMs }) {
     if (!Number.isSafeInteger(durationUs) || durationUs <= 0) throw new Error('转写需要已核验的真实音频长度');
-    const payload = await requestTranscription(config, { audioPath, signal });
+    const payload = await requestTranscription(config, { audioPath, signal, retryDelaysMs });
     if (!payload || typeof payload.text !== 'string' || !payload.text.trim() || !Array.isArray(payload.words) || !payload.words.length) {
       throw new Error('未取得完整台词及逐词时间，请重试或人工核对原声');
     }

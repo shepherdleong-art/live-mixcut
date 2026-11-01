@@ -92,8 +92,8 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
   assert.deepEqual(timeline.sounds.filter(sound => sound.kind === 'narration').map(sound => sound.lineIndexes[0]), [0, 2]);
   assert.equal(timeline.sounds.filter(sound => sound.kind === 'source').length, 1);
   const voClip = timeline.clips.find(clip => clip.kind === 'vo')!;
-  assert.equal(voClip.sourceInUs, framesToMicroseconds(microsecondsToFrames(1.88 * US)), '说话起点前留 0.12 秒');
-  assert.equal(voClip.sourceOutUs, framesToMicroseconds(microsecondsToFrames(5.12 * US)), '说话终点后留 0.12 秒');
+  assert.equal(voClip.sourceInUs, framesToMicroseconds(microsecondsToFrames(1.80 * US)), '说话起点前留 0.2 秒');
+  assert.equal(voClip.sourceOutUs, framesToMicroseconds(microsecondsToFrames(5.20 * US)), '说话终点后留 0.2 秒');
   assert.ok(timeline.marks.some(mark => mark.type === 'skipped-line' && mark.basis === 'planned' && mark.lineIndex === 1));
 }
 

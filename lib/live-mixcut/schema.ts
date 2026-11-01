@@ -16,6 +16,8 @@ import { LIVE_MIXCUT_SCHEMA_V4_SQL } from './schema-v4-sql.ts';
 import { LIVE_MIXCUT_SCHEMA_V5_SQL } from './schema-v5-sql.ts';
 import { LIVE_MIXCUT_SCHEMA_V6_SQL } from './schema-v6-sql.ts';
 import { LIVE_MIXCUT_SCHEMA_V7_SQL } from './schema-v7-sql.ts';
+import { LIVE_MIXCUT_SCHEMA_V8_SQL } from './schema-v8-sql.ts';
+import { LIVE_MIXCUT_SCHEMA_V9_SQL } from './schema-v9-sql.ts';
 
 export interface LiveMixcutMigration {
   version: number;
@@ -30,6 +32,8 @@ export const LIVE_MIXCUT_MIGRATIONS: ReadonlyArray<LiveMixcutMigration> = [
   { version: 5, sql: LIVE_MIXCUT_SCHEMA_V5_SQL },
   { version: 6, sql: LIVE_MIXCUT_SCHEMA_V6_SQL },
   { version: 7, sql: LIVE_MIXCUT_SCHEMA_V7_SQL },
+  { version: 8, sql: LIVE_MIXCUT_SCHEMA_V8_SQL },
+  { version: 9, sql: LIVE_MIXCUT_SCHEMA_V9_SQL },
 ];
 
 export type BatchSchemaFailureCode =

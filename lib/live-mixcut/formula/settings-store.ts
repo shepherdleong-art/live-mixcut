@@ -12,6 +12,7 @@ import { readFormulaProductionOptions, resolveFormulaProductionResources } from 
 import { parseFormulaTimingSettings } from './timing-settings.ts';
 import { readFormulaInputEditing } from './input-editing.ts';
 import { formulaMaterialAnalysisGap, type FormulaMaterialAnalysisGap } from './material-analysis.ts';
+import { formulaVoiceoverSpeechGap, type FormulaVoiceSpeechGap } from './speech-cache.ts';
 import { readFormulaAnalysisScope } from './analysis-scope.ts';
 
 export interface FormulaSavedSettings {
@@ -24,6 +25,8 @@ export interface FormulaSettingsView {
   productionOptions: FormulaProductionOptions;
   /** 还没分析画面的素材（按编号），生成入口据此提示。 */
   materialAnalysis: FormulaMaterialAnalysisGap;
+  /** 原声＋配音模式还缺口播原声区间的素材（按编号）。 */
+  voiceoverSpeech: FormulaVoiceSpeechGap;
 }
 
 export function readFormulaSettings(db: Database.Database, projectId: string, batchId: string): FormulaSettingsView {  const inputs = readFormulaInputs(db, projectId, batchId);
@@ -46,7 +49,9 @@ export function readFormulaSettings(db: Database.Database, projectId: string, ba
     stale: !!saved && saved.scriptsSessionId !== inputs.scripts?.sessionId,
     saved, tracks: listBatchBgmTracks(db), productionOptions: readFormulaProductionOptions(db),
     materialAnalysis: scope.codes ? formulaMaterialAnalysisGap(db, projectId, batchId, scope.codes)
-      : formulaMaterialAnalysisGap(db, projectId, batchId) };
+      : formulaMaterialAnalysisGap(db, projectId, batchId),
+    voiceoverSpeech: scope.codes ? formulaVoiceoverSpeechGap(db, projectId, batchId, scope.codes)
+      : formulaVoiceoverSpeechGap(db, projectId, batchId) };
 }
 
 export async function saveFormulaSettings(db: Database.Database, projectId: string, batchId: string, input: {

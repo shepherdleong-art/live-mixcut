@@ -20,6 +20,7 @@ import {
   type FormulaJudgmentStageResult, type FormulaVoiceStageResult, type FormulaVoiceNarrationStageResult,
 } from './pipeline-v2.ts';
 import { verifyFormulaCandidateCached, recheckFormulaCandidateCached } from './candidate-cache.ts';
+import { formulaSourceSpeechFromCache, readFormulaSourceSpeechCache } from './speech-cache.ts';
 import { buildFormulaSchedulePlan, readFormulaScheduleInput, readFormulaScheduleStage, readFormulaScheduleStageResult,
   scheduleScriptOf, verifyFormulaScheduleFiles, type FormulaScheduleStageResult } from './schedule.ts';
 import { judgeFormulaFilm } from './judgment.ts';
@@ -322,7 +323,12 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
             && item.contentFingerprint === source.contentFingerprint);
           return binding ? parseMaterialFilename(binding.sourceName).voLine : null;
         })();
-        let result = findReusableFormulaSpeech(db, claim.task.projectId, source) ?? await analyzeFormulaSourceSpeech(db, claim.task.projectId, { assetId: source.assetId,
+        let result = (() => {
+          // 「分析素材」已经识别过同一内容、同一服务：直接复用，不再调识别服务。
+          const identity = !source.manualSpeech && source.service?.configured ? JSON.stringify(source.service.identity) : null;
+          const cached = identity ? readFormulaSourceSpeechCache(db, claim.task.projectId, source.contentFingerprint, identity) : null;
+          return cached ? formulaSourceSpeechFromCache(cached, source.assetId, candidate.sourceId, plannedLine) : null;
+        })() ?? findReusableFormulaSpeech(db, claim.task.projectId, source) ?? await analyzeFormulaSourceSpeech(db, claim.task.projectId, { assetId: source.assetId,
           contentFingerprint: source.contentFingerprint, sources: [{ id: candidate.sourceId, location: candidate.location }], manualSpeech: source.manualSpeech, plannedLine },
         () => resolveFormulaSpeechService(source.service), signal);
         // 旧批次的识别结果在这里补做清洗，不再调用识别服务。

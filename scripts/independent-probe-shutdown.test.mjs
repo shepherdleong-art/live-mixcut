@@ -49,7 +49,7 @@ try {
       } else {
         const notes = await fixture.request(`${c.base}/formula/material-notes${c.q}`);
         pending = fetch(`${fixture.origin}${c.base}/formula/material-notes${c.q}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ expectedRevision: notes.revision, providerId: c.provider.id, mode: 'video' }) }).catch(error => ({ error: String(error) }));
+          body: JSON.stringify({ expectedRevision: notes.revision, visionProviderId: c.provider.id }) }).catch(error => ({ error: String(error) }));
       }
       const server = fixture.serverProcess;
       child = await poll(() => {

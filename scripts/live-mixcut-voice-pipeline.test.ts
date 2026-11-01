@@ -21,7 +21,9 @@ try {
   const { schemaUpgradeRuntimePaths } = await import('../lib/schema-upgrade/runtime.ts');
   const { createBatchProduction } = await import('../lib/live-mixcut/versions.ts');
   const { registerManagedCopy } = await import('../lib/live-mixcut/media-catalog.ts');
-  const { registerFormulaAssetBinding } = await import('../lib/live-mixcut/formula/material-bindings.ts');
+  const { registerFormulaAssetBinding, getFormulaMaterialIndex } = await import('../lib/live-mixcut/formula/material-bindings.ts');
+  const { saveFormulaSourceSpeechCache } = await import('../lib/live-mixcut/formula/speech-cache.ts');
+  const { captureFormulaSpeechService } = await import('../lib/live-mixcut/formula/speech-provider.ts');
   const { createFormulaImportSession, confirmFormulaImportSession } = await import('../lib/live-mixcut/formula/import-store.ts');
   const { saveFormulaSettings } = await import('../lib/live-mixcut/formula/settings-store.ts');
   const { defaultFormulaProductionSettings } = await import('../lib/live-mixcut/formula/production-settings.ts');
@@ -66,6 +68,17 @@ try {
   registerFormulaAssetBinding(db, 'p', batchId, { assetId: stillId, sourcePath: 'G1_静物_正面.mp4' });
   registerFormulaAssetBinding(db, 'p', batchId, { assetId: spareId, sourcePath: 'G3_静物_侧面.mp4' });
   await seedFormulaMaterialAnalysis({ db }, 'p', batchId);
+  // 「分析素材」已经识别过这段口播：生成直接复用同一服务身份下的区间。
+  const speechService = captureFormulaSpeechService();
+  const voiceBinding = getFormulaMaterialIndex(db, 'p', batchId).bindings.find(binding => binding.logicalCode === 'VO1')!;
+  saveFormulaSourceSpeechCache(db, 'p', {
+    contentFingerprint: voiceBinding.contentFingerprint, serviceIdentityJson: JSON.stringify(speechService.identity),
+    result: { algorithmVersion: 'formula-source-speech/1', executionReady: false, assetId: voiceBinding.assetId,
+      contentFingerprint: voiceBinding.contentFingerprint, status: 'transcribed', sourceId: voiceBinding.assetId,
+      mediaDurationUs: 2_000_000, reviewStatus: 'pending', text: '好擦洗。',
+      words: [{ text: '好擦洗', startUs: 250_000, endUs: 1_500_000 }], audioStreamIndex: 0,
+      transcriptionIdentity: speechService.identity },
+  });
   const book = new ExcelJS.Workbook();
   book.addWorksheet('脚本').addRows([
     ['序号', '平台', '镜头数', '预估时长(s)', '画面分镜(逻辑镜号组合)', '脚本文案'],
@@ -172,9 +185,9 @@ try {
   assert(afterRetry.items.every(item => item.phase === '待审片' && item.status === 'ready'),
     '定声音、配音、排时间、执行检查和封面全部走完，三条都能审');
 
-  // 5. 配音复用：同样文字、同样声音只合成一次；识别原声也只调用一次。
+  // 5. 配音复用：同样文字、同样声音只合成一次；口播区间直接读分析缓存，不再调识别。
   assert.equal(syntheses, 4, '脚本 12 的两份共用两段配音，脚本 34 两行各一段');
-  assert.equal(transcriptions, 1, '同一段口播的识别结果跨份复用');
+  assert.equal(transcriptions, 0, '口播区间来自「分析素材」，生成阶段不再调用识别');
   const judgments = [readFormulaJudgmentResult(db, selectStageId(0))!, readFormulaJudgmentResult(db, selectStageId(1))!];
   assert(judgments.every(result => result.algorithmVersion === 'formula-judgment-stage/1'));
   assert.equal(judgments.filter(result => result.cached).length, 1, '同文案同素材的第二份直接读判断缓存');

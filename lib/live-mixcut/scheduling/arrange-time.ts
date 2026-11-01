@@ -56,7 +56,7 @@ function usableFrames(file: SchedulingFile): PictureRange {
   return { inFrame, outFrame };
 }
 
-/** 口播的有效片段：说话起止前后各留 0.12 秒，余量不能伸进被剪掉的倒数和口令。 */
+/** 口播的有效片段：说话起止前后各留 0.2 秒，余量不能伸进被剪掉的倒数和口令。 */
 export function voiceUsableRange(file: SchedulingFile): { inUs: number; outUs: number } {
   const speech: SchedulingSpeech | null = file.speech;
   if (!speech) return { inUs: 0, outUs: file.durationUs };

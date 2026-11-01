@@ -28,9 +28,10 @@ const hook = registerHooks({ resolve(specifier, context, next) {
 const { analyzeVideoWithVision, readVideoActionMarks, VIDEO_ACTION_ANALYSIS_METHOD } = await import('../lib/media-core/adapters/video-analysis.ts');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'video-analysis-frames-'));
 
-async function check(filePath: string, name: string, sourceName = `${name}.mp4`) {
+async function check(filePath: string, name: string, sourceName = `${name}.mp4`,
+  context?: { logicalCode?: string; materialFields?: Record<string, string> }) {
   const cacheDir = path.join(root, name);
-  const result = await analyzeVideoWithVision({ filePath, videoJobId: name, providerId: 'offline-fixture', cacheDir, sourceName });
+  const result = await analyzeVideoWithVision({ filePath, videoJobId: name, providerId: 'offline-fixture', cacheDir, sourceName, ...context });
   const request = shared.videoAnalysisRequests.at(-1)!;
   assert(request.images.length > 0);
   const stepUs = result.action!.stepUs;
@@ -55,7 +56,12 @@ try {
   const normalPath = path.join(root, 'normal.mp4');
   await runFfmpeg(['-f', 'lavfi', '-i', 'color=c=green:s=96x128:r=24:d=2',
     '-c:v', 'libx264', '-y', normalPath], { timeoutMs: 20_000 });
-  const normal = await check(normalPath, 'normal', 'P1_人物使用-体验_模特正面中景端正落座.mp4');
+  const normal = await check(normalPath, 'normal', 'P1_人物使用-体验_模特正面中景端正落座.mp4',
+    { logicalCode: 'P1', materialFields: { 画面描述: '模特端正落座', 卖点: '高回弹' } });
+  assert(normal.request.userPrompt.includes('素材编号：P1'));
+  assert(normal.request.userPrompt.includes('素材表 画面描述：模特端正落座'));
+  assert(normal.request.userPrompt.includes('素材表 卖点：高回弹'));
+  assert(!normal.request.userPrompt.includes('程序整理'), '程序底稿不能进入画面提示词');
   assert.equal(normal.stepUs, 250_000);
   assert.equal(normal.request.images.length, 8, '2 秒素材每 0.25 秒一张，结尾之外的帧不要');
   assert.equal(normal.result.durationUs, 2_000_000);

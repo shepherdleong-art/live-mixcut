@@ -4,7 +4,7 @@ export interface FormulaTimingSettings {
 }
 
 export function defaultFormulaTimingSettings(): FormulaTimingSettings {
-  return { mode: 'reference', scope: 'total', overrideDurationSec: null, speechMarginMs: 120 };
+  return { mode: 'reference', scope: 'total', overrideDurationSec: null, speechMarginMs: 200 };
 }
 
 export function parseFormulaTimingSettings(value: unknown): FormulaTimingSettings {

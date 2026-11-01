@@ -19,7 +19,7 @@ export const BORROW_MAX_US = 500_000;
 /** 插入的补镜最短 1 秒，不会一闪而过。 */
 export const MIN_FILLER_US = 1_000_000;
 /** 口播说话起止前后各留的固定余量。 */
-export const SPEECH_MARGIN_US = 120_000;
+export const SPEECH_MARGIN_US = 200_000;
 /** 成片帧率；时间边界统一落到这一档。 */
 export const SCHEDULING_FPS = 24;
 

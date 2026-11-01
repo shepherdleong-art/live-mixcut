@@ -63,6 +63,14 @@ try {
   assert.equal(uploads, 1);
   assert.equal(JSON.stringify(result).includes('test-secret'), false);
   assert.deepEqual(fs.readdirSync(path.join(root, 'storage/live-mixcut/speech-temp')), [], '成功后清理临时声音');
+  const successFetch = globalThis.fetch;
+  const emptyWav = path.join(root, 'retry.wav');
+  fs.writeFileSync(emptyWav, Buffer.from('RIFF'));
+  let limitedUploads = 0;
+  globalThis.fetch = async () => { limitedUploads += 1; return new Response('{}', { status: 429 }); };
+  await assert.rejects(adapter.transcribe({ audioPath: emptyWav, durationUs: 2_000_000, retryDelaysMs: [] }), /429/);
+  assert.equal(limitedUploads, 1, '素材分析关闭适配器内部重试时，429 只请求一次');
+  globalThis.fetch = successFetch;
   const missingService = await analyzeFormulaSourceSpeech(db, 'p', input, createOpenAiTranscriptionAdapter({}), new AbortController().signal);
   assert.equal(missingService.status, 'needs_attention');
   if (missingService.status === 'needs_attention') assert.equal(missingService.reason, 'service_unavailable');

@@ -51,12 +51,15 @@ load(${domId}).createRoot(document.getElementById('root')).render(React.createEl
 `;
 const templates = ['poster','journal','minimal','variety'].map((name, i) => ({ id: `overlay-${name}`, name: `f${i + 1} 模板` }));
 let saved = null;
+let settingsReads = 0;
 const requests = [];
 const view = () => ({ inputRevision: 1, scriptsSessionId: 'scripts', scripts: [{ key: 's1', scriptNumber: '1', platform: '抖音', codes: ['G1'], bodyText: '测试文案', targetDurationSec: 10, shotCount: 1, source: { sheet: '脚本', row: 2 } }],
-  hasPendingScripts: false, editable: true, stale: false, saved, tracks: [], productionOptions: { voices: [], templates, coverPresets: [] } });
+  hasPendingScripts: false, editable: true, stale: false, saved, tracks: [], productionOptions: { voices: [], templates, coverPresets: [] },
+  materialAnalysis: { missingByCode: { G1: 2 } }, voiceoverSpeech: { missingByCode: { G1: 1 } } });
 const server = http.createServer(async (req, res) => {
   try {
     if (req.url.includes('/formula/settings?')) {
+      if (req.method === 'GET') settingsReads += 1;
       if (req.method === 'PUT') {
         let raw = ''; for await (const chunk of req) raw += chunk;
         const body = JSON.parse(raw); requests.push(body.settings.production.packaging);
@@ -114,6 +117,18 @@ try {
   await save.click();
   await expect(page.getByText('设置已保存，尚未开始制作。', { exact: true })).toBeVisible();
   assert.deepEqual(saved.settings.production.packaging, { mode: 'uniform', templateIds: ['overlay-minimal'] });
+  const analysisGap = page.getByText(/还有 2 段素材没分析画面/);
+  const speechGap = page.getByText(/声音方式为「原声＋配音」时，还有 1 段口播没有有效原声区间/);
+  await expect(analysisGap).toBeVisible();
+  await expect(speechGap).toBeVisible();
+  const readsBeforeSelection = settingsReads;
+  await page.getByRole('checkbox', { name: '选择脚本 1', exact: true }).uncheck();
+  await expect(analysisGap).toHaveCount(0);
+  await expect(speechGap).toHaveCount(0);
+  await page.getByRole('checkbox', { name: '选择脚本 1', exact: true }).check();
+  await expect(analysisGap).toBeVisible();
+  await expect(speechGap).toBeVisible();
+  assert.equal(settingsReads, readsBeforeSelection, '切换脚本选择时，两个缺口提示都在本地即时更新');
   assert.equal(requests.length, 6);
   assert.deepEqual(errors, []);
   console.log('PASS 随机默认全选；保存/读取/刷新保留四选/两选/单选；空候选禁存；关闭与统一模式正常');

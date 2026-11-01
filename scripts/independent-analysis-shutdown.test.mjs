@@ -24,7 +24,7 @@ try {
   const notes = await fixture.request(`${context.base}/formula/material-notes${context.q}`);
   const materialRequest = fetch(`${fixture.origin}${context.base}/formula/material-notes${context.q}`, { method: 'POST',
     headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expectedRevision: notes.revision,
-      providerId: context.provider.id, mode: 'video' }) }).catch(error => ({ error: String(error) }));
+      visionProviderId: context.provider.id }) }).catch(error => ({ error: String(error) }));
   await poll(() => fixture.calls.some(call => call.kind === 'vision'), 'held video analysis');
   assert.equal((await fixture.request(`${context.base}/formula/material-notes${context.q}`)).run.state, 'running');
   assert.equal((await fixture.request(`${context.base}/formula/imports${context.q}`)).drafts.find(item => item.id === draft.id).extraction.state, 'running');
@@ -45,7 +45,7 @@ try {
     expectedRevision: restartedInputs.revision, expectedDraftRevision: restartedDraft.draftRevision, providerId: context.provider.id }, 'PATCH');
   assert.equal(retried.extraction.state, 'completed');
   const analyzed = await fixture.request(`${context.base}/formula/material-notes${context.q}`, {
-    expectedRevision: restartedNotes.revision, providerId: context.provider.id, mode: 'video' });
+    expectedRevision: restartedNotes.revision, visionProviderId: context.provider.id });
   assert.equal(analyzed.run.state, 'completed');
   Object.assign(report, { tableRetryCompleted: true, materialRetryCompleted: true });
   console.log('PASS explicit analysis drains on normal exit and can retry immediately after restart');

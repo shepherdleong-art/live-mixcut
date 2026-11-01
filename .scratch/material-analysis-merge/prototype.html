@@ -1,0 +1,1191 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>原型 · 素材分析合并</title>
+<style>
+  :root {
+    --appbar-h: 53px;
+    --toolbar-h: 224px;
+    --surface: #ffffff;
+    --surface-subtle: #f5f5f7;
+    --surface-hover: #fafafc;
+    --ink: #1d1d1f;
+    --ink-2: #6e6e73;
+    --ink-3: #86868b;
+    --hairline: #e6e6eb;
+    --hairline-soft: #f0f0f3;
+    --accent: #0071e3;
+    --accent-hover: #0077ed;
+    --ok: #1b8e4d;
+    --ok-tint: #e7f7ee;
+    --fail: #d7372b;
+    --fail-tint: #fdebea;
+    --warn: #b25e00;
+    --warn-tint: #fff4e5;
+    --idle: #6e6e73;
+    --idle-tint: #efeff2;
+    --run: #0071e3;
+    --run-tint: #e8f1ff;
+    --check: #5331d8;
+    --check-tint: #ececfb;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--surface-subtle);
+    color: var(--ink);
+    font: 14px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, select, input { font: inherit; }
+  button { cursor: pointer; }
+  button:disabled { cursor: not-allowed; opacity: .45; }
+  h1, h2, h3, p { margin: 0; }
+  .appbar {
+    position: sticky; top: 0; z-index: 20;
+    background: rgba(255,255,255,.92);
+    backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--hairline);
+  }
+  .appbar-inner {
+    max-width: 1180px; margin: 0 auto; padding: 10px 24px;
+    display: flex; align-items: center; gap: 18px;
+  }
+  .brand { font-weight: 650; letter-spacing: -.01em; white-space: nowrap; }
+  .brand .sep { color: var(--ink-3); font-weight: 400; margin: 0 6px; }
+  .brand .batch { color: var(--ink-2); font-weight: 500; }
+  .steps { display: flex; gap: 14px; color: var(--ink-3); font-size: 12px; flex: 1; }
+  .steps .step.active { color: var(--accent); font-weight: 600; }
+  .proto-chip {
+    flex-shrink: 0; font-size: 11px; color: var(--check);
+    background: var(--check-tint); border-radius: 999px; padding: 3px 9px; font-weight: 600;
+  }
+  .shell { max-width: 1180px; margin: 0 auto; padding: 22px 24px 120px; }
+  .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+  .page-head h1 { font-size: 22px; line-height: 1.25; letter-spacing: -.02em; }
+  .page-head p { margin-top: 5px; color: var(--ink-2); font-size: 13px; max-width: 760px; }
+  .variant-chip { flex-shrink: 0; font-size: 11px; color: var(--ink-2); border: 1px solid var(--hairline); background: var(--surface); border-radius: 999px; padding: 4px 10px; }
+  .card { background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--radius); }
+  .card-pad { padding: 16px; }
+  .control-card { padding: 16px; margin-bottom: 16px; }
+  .import-strip { padding: 12px 14px; margin-bottom: 12px; }
+  .import-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .import-label { display: flex; flex-direction: column; gap: 2px; margin-right: auto; }
+  .import-label strong { font-size: 13px; }
+  .import-label span { font-size: 12px; color: var(--ink-2); }
+  .import-actions { display: flex; gap: 8px; }
+  .controls { display: flex; flex-direction: column; gap: 14px; }
+  .control-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .selection { display: flex; align-items: baseline; gap: 8px; margin-right: auto; }
+  .selection strong { font-size: 15px; }
+  .muted { color: var(--ink-2); }
+  .tiny { color: var(--ink-3); font-size: 11px; }
+  .mono { font-variant-numeric: tabular-nums; }
+  .btn {
+    border: 1px solid transparent; border-radius: 9px; padding: 7px 12px;
+    background: var(--surface-subtle); color: var(--ink); font-size: 13px; font-weight: 550;
+    transition: background .15s ease, border-color .15s ease;
+    white-space: nowrap;
+  }
+  .btn:hover:not(:disabled) { background: #ececf0; }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+  .btn-secondary { background: var(--surface-subtle); border-color: var(--hairline); }
+  .btn-danger { background: transparent; color: var(--fail); border-color: var(--hairline); }
+  .btn-danger:hover:not(:disabled) { background: var(--fail-tint); }
+  .btn-ghost { background: transparent; color: var(--accent); padding: 4px 2px; font-weight: 500; }
+  .btn-ghost:hover:not(:disabled) { background: transparent; text-decoration: underline; }
+  .count-note { color: var(--ink-2); font-size: 12px; }
+  .field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-2); }
+  .field select {
+    min-width: 210px; background: var(--surface); color: var(--ink);
+    border: 1px solid var(--hairline); border-radius: 9px; padding: 7px 9px; font-size: 13px;
+  }
+  .asr { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-2); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+  .dot.ok { background: #34c759; }
+  .dot.warn { background: #ff9f0a; }
+  .hint { color: var(--ink-3); font-size: 12px; }
+  .run-message { color: var(--ink-2); font-size: 12px; }
+  .progress-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .p-block { background: var(--surface-subtle); border-radius: 10px; padding: 9px 10px; }
+  .p-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12px; }
+  .p-head span:last-child { font-variant-numeric: tabular-nums; color: var(--ink-2); }
+  .p-bar { height: 5px; background: #dedee3; border-radius: 999px; overflow: hidden; margin-top: 7px; }
+  .p-bar > span { display: block; height: 100%; background: var(--accent); border-radius: 999px; transition: width .2s linear; }
+  .p-note { display: block; margin-top: 5px; font-size: 11px; color: var(--warn); }
+  .list-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 4px 0 10px; }
+  .list-head h2 { font-size: 15px; }
+  .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .material { padding: 12px; display: flex; flex-direction: column; gap: 9px; transition: border-color .15s ease, box-shadow .15s ease; }
+  .material.selected { border-color: #b9d7f7; box-shadow: 0 0 0 1px #d9eaff inset; }
+  .material.disabled { opacity: .55; }
+  .m-top { display: flex; align-items: center; gap: 8px; }
+  .m-top .code { font-size: 11px; font-weight: 650; color: var(--ink-2); background: var(--surface-subtle); border-radius: 6px; padding: 2px 6px; }
+  .m-top .spacer { flex: 1; }
+  input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent); margin: 0; }
+  .thumb {
+    aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; position: relative;
+    display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(135deg, #d8d2c8, #b9b0a4);
+    color: rgba(255,255,255,.92); font-weight: 650; letter-spacing: .04em; font-size: 12px;
+  }
+  .thumb.vo { background: linear-gradient(135deg, #4f5c6b, #2f3742); }
+  .thumb.preview { background: linear-gradient(135deg, #d6d6db, #c2c2c8); color: var(--ink-3); }
+  .thumb .thumb-label { background: rgba(0,0,0,.28); border-radius: 999px; padding: 4px 9px; }
+  .thumb.small { width: 76px; aspect-ratio: 16 / 10; flex-shrink: 0; font-size: 10px; }
+  .m-file { font-size: 13px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+  .result { display: flex; flex-direction: column; gap: 6px; }
+  .result-label { font-size: 11px; font-weight: 600; color: var(--ink-3); }
+  .desc { font-size: 13px; color: var(--ink); }
+  .range { font-size: 12px; color: var(--ink-2); }
+  .range b { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .meta-row { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; color: var(--ink-2); }
+  .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 11px; color: var(--ink-2); }
+  .chip-label { color: var(--ink-3); }
+  .chip { background: var(--surface-subtle); border: 1px solid var(--hairline-soft); border-radius: 999px; padding: 1px 7px; color: var(--ink); }
+  .manual { font-size: 11px; color: var(--check); background: var(--check-tint); border-radius: 8px; padding: 5px 8px; }
+  .warnbox { font-size: 12px; color: var(--warn); background: var(--warn-tint); border-radius: 8px; padding: 6px 8px; }
+  .failbox { font-size: 12px; color: var(--fail); background: var(--fail-tint); border-radius: 8px; padding: 6px 8px; }
+  .okbox { font-size: 12px; color: var(--ok); background: var(--ok-tint); border-radius: 8px; padding: 6px 8px; }
+  .badge { display: inline-flex; align-items: center; border-radius: 999px; padding: 2px 7px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+  .status-pending { background: var(--idle-tint); color: var(--idle); }
+  .status-running { background: var(--run-tint); color: var(--run); }
+  .status-succeeded { background: var(--ok-tint); color: var(--ok); }
+  .status-failed { background: var(--fail-tint); color: var(--fail); }
+  .status-warn { background: var(--warn-tint); color: var(--warn); }
+  .status-check { background: var(--check-tint); color: var(--check); }
+  .status-canceled { background: var(--idle-tint); color: var(--ink-3); text-decoration: line-through; }
+  .footer-note { margin-top: 14px; display: flex; justify-content: center; }
+  .link-btn { border: 0; background: transparent; color: var(--accent); padding: 0; font-size: 12px; }
+  .link-btn:disabled { color: var(--ink-3); }
+  /* Variant B */
+  .toolbar { position: sticky; top: var(--appbar-h, 53px); z-index: 15; padding: 12px 14px; margin-bottom: 14px; }
+  .toolbar .controls { gap: 9px; }
+  .toolbar .progress-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .split { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(320px, 1fr); gap: 14px; align-items: start; }
+  .table-card { overflow: hidden; }
+  .table-wrap { max-height: calc(100vh - 300px); overflow: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  thead th {
+    position: sticky; top: 0; z-index: 1; background: var(--surface);
+    text-align: left; color: var(--ink-3); font-size: 11px; font-weight: 600;
+    border-bottom: 1px solid var(--hairline); padding: 9px 8px; white-space: nowrap;
+  }
+  tbody td { border-bottom: 1px solid var(--hairline-soft); padding: 8px; vertical-align: middle; }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover { background: var(--surface-hover); }
+  tbody tr.active { background: #f2f8ff; }
+  tbody tr.disabled { opacity: .55; cursor: default; }
+  .file-cell { display: flex; align-items: center; gap: 7px; min-width: 240px; }
+  .type-dot { width: 7px; height: 7px; border-radius: 50%; background: #9a8c7a; flex-shrink: 0; }
+  .type-dot.vo { background: #4f5c6b; }
+  .short { color: var(--ink-2); max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .inspector {
+    padding: 14px; position: sticky;
+    top: calc(var(--appbar-h, 53px) + var(--toolbar-h, 224px) + 12px);
+    max-height: calc(100vh - var(--appbar-h, 53px) - var(--toolbar-h, 224px) - 84px);
+    overflow: auto;
+  }
+  .video-preview video { width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; background: #000; display: block; }
+  .video-note { margin-top: 5px; font-size: 11px; color: var(--ink-3); }
+  .local-note { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-2); background: var(--surface-subtle); border-radius: 8px; padding: 7px 9px; }
+  .local-note b { color: var(--ink); font-weight: 600; }
+  .inspector-head { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 8px; }
+  .inspector-head h3 { font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
+  .inspector-head .tiny { margin-top: 2px; }
+  .inspector .result { margin-top: 10px; }
+  .empty { color: var(--ink-3); font-size: 13px; padding: 24px 0; text-align: center; }
+  /* Variant C */
+  .c-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(320px, 1fr); gap: 14px; align-items: start; }
+  .c-left, .c-right { display: flex; flex-direction: column; gap: 14px; }
+  .card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 13px 14px 0; }
+  .card-head h2 { font-size: 15px; }
+  .card-head span { font-size: 11px; color: var(--ink-3); }
+  .pool { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 12px 14px 0; }
+  .slot { min-height: 104px; border-radius: 10px; padding: 9px; display: flex; flex-direction: column; gap: 5px; }
+  .slot.idle { border: 1px dashed var(--hairline); color: var(--ink-3); justify-content: center; align-items: center; font-size: 12px; }
+  .slot.active { background: var(--run-tint); border: 1px solid #cfe4ff; }
+  .slot-top { display: flex; align-items: center; justify-content: space-between; font-size: 10px; color: var(--ink-2); }
+  .slot-kind { font-weight: 700; color: var(--accent); }
+  .slot-file { font-size: 11px; line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+  .lanes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 12px 14px 14px; }
+  .lane { background: var(--surface-subtle); border-radius: 10px; padding: 9px; min-width: 0; }
+  .lane-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 6px; }
+  .lane-head h3 { font-size: 12px; }
+  .lane-head span { font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+  .lane-body { display: flex; flex-direction: column; gap: 4px; max-height: 250px; overflow: auto; }
+  .lane-item { display: flex; align-items: center; gap: 6px; font-size: 11px; min-width: 0; }
+  .lane-item .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  .lane-item .tag { flex-shrink: 0; font-size: 10px; border-radius: 999px; padding: 1px 5px; background: var(--surface); border: 1px solid var(--hairline); color: var(--ink-2); }
+  .lane-item.running .tag { background: var(--run-tint); border-color: var(--run-tint); color: var(--run); }
+  .compact-list { max-height: 430px; overflow: auto; padding: 8px 8px 10px; }
+  .compact-row { display: flex; align-items: center; gap: 7px; padding: 7px 6px; border-radius: 8px; cursor: pointer; }
+  .compact-row:hover { background: var(--surface-hover); }
+  .compact-row.active { background: #f2f8ff; }
+  .compact-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+  .compact-row .code { font-size: 10px; color: var(--ink-3); flex-shrink: 0; }
+  .dot-status { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: #c7c7cc; }
+  .dot-status.running { background: var(--run); }
+  .dot-status.done { background: #34c759; }
+  .dot-status.fail { background: #ff3b30; }
+  .dot-status.warn { background: #ff9f0a; }
+  .c-right .inspector { position: static; }
+  /* floating prototype bar */
+  .proto-bar {
+    position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%);
+    z-index: 100; display: flex; align-items: center; gap: 4px;
+    background: #1d1d1f; color: #fff; border-radius: 999px; padding: 5px 7px;
+    box-shadow: 0 8px 28px rgba(0,0,0,.28); font-size: 12px;
+  }
+  .proto-bar button {
+    border: 0; background: transparent; color: #fff; width: 30px; height: 30px;
+    border-radius: 50%; font-size: 15px; display: inline-flex; align-items: center; justify-content: center;
+  }
+  .proto-bar button:hover { background: rgba(255,255,255,.14); }
+  .proto-bar .proto-label { min-width: 180px; text-align: center; font-weight: 550; letter-spacing: .01em; }
+  .proto-bar .proto-sub { color: #a1a1a6; font-size: 10px; font-weight: 400; margin-left: 4px; }
+  .proto-bar .divider { width: 1px; height: 18px; background: rgba(255,255,255,.18); margin: 0 3px; }
+  .proto-bar .reset { width: auto; padding: 0 9px; font-size: 11px; border-radius: 999px; }
+  @media (max-width: 900px) {
+    .appbar-inner { padding: 9px 14px; }
+    .steps { display: none; }
+    .shell { padding: 16px 14px 120px; }
+    .cards { grid-template-columns: 1fr; }
+    .split, .c-grid { grid-template-columns: 1fr; }
+    .pool { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .lanes { grid-template-columns: 1fr; }
+    .inspector { position: static; }
+    .toolbar { top: 49px; }
+    .page-head { flex-direction: column; gap: 8px; }
+    .progress-grid { grid-template-columns: 1fr; }
+    .proto-bar .proto-label { min-width: 130px; font-size: 11px; }
+  }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="proto-bar" id="proto-bar">
+  <button data-proto="prev" title="上一个方案（←）">‹</button>
+  <span class="proto-label" id="proto-label">A · 卡片工作台</span>
+  <button data-proto="next" title="下一个方案（→）">›</button>
+  <span class="divider"></span>
+  <button class="reset" data-proto="reset" title="重置演示数据">重置</button>
+  <span class="proto-sub">原型 · 假数据</span>
+</div>
+<script>
+  // ---------------------------------------------------------------------------
+  // 原型说明：这是一个独立的假数据预览，不接后端，不写入项目。
+  // 目的是看「一键分析素材」的三种布局和运行状态，不是最终实现。
+  // ---------------------------------------------------------------------------
+
+  const materials = [
+    {
+      id: 'm1', file: '素材/G1_沙发正面_整体外观_无人出镜.mp4', code: 'G1', kind: 'visual',
+      defaultSelected: true, duration: 8.4,
+      text: { description: '文件名和素材表显示浅灰布艺沙发正面全景，画面无人出镜。', category: '沙发 · 客厅', speech: 'no', sellingPoints: ['可拆洗', '靠包回弹好'], actions: ['正面展示'] },
+      visual: { description: '客厅里的浅灰布艺沙发正面全景，靠包有回弹，画面无人出镜。', in: 1.2, out: 5.8, sellingPoints: ['可拆洗', '靠包回弹好'], actions: ['靠包回弹', '正面展示'] },
+      outcome: 'success'
+    },
+    {
+      id: 'm2', file: '素材/G2_细节_靠包回弹.mp4', code: 'G2', kind: 'visual',
+      defaultSelected: true, duration: 6.2,
+      text: { description: '靠包被按压后回弹的细节。', category: '沙发 · 细节', speech: 'no', sellingPoints: ['回弹好'], actions: ['按压', '回弹'] },
+      visual: { description: '手按压靠包后松手，靠包缓慢回弹，布面纹理清晰。', in: 0.8, out: 4.6, sellingPoints: ['回弹好', '布面细腻'], actions: ['按压靠包', '松手回弹'] },
+      conflict: { message: '文件名写“双人位”，素材表写“三人位”。' },
+      outcome: 'success'
+    },
+    {
+      id: 'm3', file: '素材/G3_模特落座.mp4', code: 'G3', kind: 'visual',
+      defaultSelected: true, duration: 7.5,
+      text: { description: '模特走向沙发并坐下。', category: '沙发 · 人物使用', speech: 'no', sellingPoints: ['坐感软'], actions: ['走向沙发', '坐下'] },
+      visual: { description: '模特从画面右侧走入，转身坐下，坐下时靠包轻微下陷。', in: 2.1, out: 5.9, sellingPoints: ['坐感软', '支撑好'], actions: ['走入', '转身', '坐下'] },
+      manual: '模特坐下这一下从 2.1 秒开始。',
+      outcome: 'success'
+    },
+    {
+      id: 'm4', file: '素材/P1_全景体验_客厅.mp4', code: 'P1', kind: 'visual',
+      defaultSelected: true, duration: 10.2,
+      text: { description: '客厅全景体验，展示沙发与空间关系。', category: '沙发 · 全景', speech: 'no', sellingPoints: ['适合小户型'], actions: ['全景展示'] },
+      visual: { description: '客厅全景，镜头从餐厅推向沙发区，展示沙发与茶几、落地灯的关系。', in: 1.0, out: 7.2, sellingPoints: ['适合小户型', '空间百搭'], actions: ['镜头推进', '全景展示'] },
+      outcome: 'success'
+    },
+    {
+      id: 'm5', file: '素材/G4_扶手细节.mp4', code: 'G4', kind: 'visual',
+      defaultSelected: true, duration: 5.0,
+      text: { description: '扶手和缝线细节。', category: '沙发 · 细节', speech: 'no', sellingPoints: ['缝线工整'], actions: ['扶手特写'] },
+      visual: { description: '扶手转角特写，缝线均匀，布面没有明显褶皱。', in: 0.6, out: 3.4, sellingPoints: ['缝线工整', '做工扎实'], actions: ['扶手特写', '缝线展示'] },
+      outcome: 'success'
+    },
+    {
+      id: 'm6', file: '素材/G5_整体外观_无人出镜.mp4', code: 'G5', kind: 'visual',
+      defaultSelected: true, duration: 9.0,
+      text: { description: '沙发整体外观，全景展示。', category: '沙发 · 全景', speech: 'no', sellingPoints: ['颜色百搭'], actions: ['全景展示'] },
+      visual: { description: '沙发整体外观，镜头从左侧缓慢横移，展示三人位的完整轮廓。', in: 0.9, out: 6.3, sellingPoints: ['颜色百搭', '轮廓饱满'], actions: ['横移', '全景展示'] },
+      outcome: 'success'
+    },
+    {
+      id: 'm7', file: '素材/G6_坐垫按压.mp4', code: 'G6', kind: 'visual',
+      defaultSelected: true, duration: 6.8,
+      text: { description: '坐垫按压回弹。', category: '沙发 · 细节', speech: 'no', sellingPoints: ['回弹好'], actions: ['按压坐垫'] },
+      visual: { description: '手掌按压坐垫，坐垫迅速回弹，表面恢复平整。', in: 0.7, out: 4.2, sellingPoints: ['回弹好', '不易塌陷'], actions: ['按压坐垫', '回弹'] },
+      outcome: 'success'
+    },
+    {
+      id: 'm8', file: '素材/G7_模特靠着玩手机.mp4', code: 'G7', kind: 'visual',
+      defaultSelected: true, duration: 12.0,
+      text: { description: '模特靠在沙发上玩手机，展示舒适状态。', category: '沙发 · 人物使用', speech: 'no', sellingPoints: ['坐感舒适'], actions: ['靠着', '玩手机'] },
+      visual: { description: '模特侧靠在沙发上玩手机，靠包被压出自然弧度，状态放松。', in: 2.0, out: 8.6, sellingPoints: ['坐感舒适', '靠包支撑好'], actions: ['侧靠', '玩手机'] },
+      outcome: 'success'
+    },
+    {
+      id: 'm9', file: '素材/G8_底部支撑.mp4', code: 'G8', kind: 'visual',
+      defaultSelected: true, duration: 5.4,
+      text: { description: '沙发底部支撑结构。', category: '沙发 · 细节', speech: 'no', sellingPoints: ['支撑稳固'], actions: ['底部特写'] },
+      visual: { description: '镜头贴近沙发底部，展示金属脚和木框架的连接。', in: 0.5, out: 3.1, sellingPoints: ['支撑稳固', '金属脚'], actions: ['底部特写', '框架展示'] },
+      conflict: { message: '文件名写“金属脚”，素材表写“木脚”。' },
+      outcome: 'fail429'
+    },
+    {
+      id: 'm10', file: '素材/G9_客厅远景.mp4', code: 'G9', kind: 'visual',
+      defaultSelected: true, duration: 11.0,
+      text: { description: '客厅远景，展示空间搭配。', category: '沙发 · 全景', speech: 'no', sellingPoints: ['空间百搭'], actions: ['远景展示'] },
+      visual: { description: '客厅远景，沙发位于画面中心，阳光从左侧窗户照进来。', in: 1.4, out: 7.8, sellingPoints: ['空间百搭', '采光好'], actions: ['远景展示'] },
+      outcome: 'success'
+    },
+    {
+      id: 'v1', file: '素材/VO1_口播_“这款沙发真舒服。”.mp4', code: 'VO1', kind: 'vo',
+      defaultSelected: true, duration: 8.0, plannedLine: '这款沙发真舒服。',
+      text: { description: '口播镜头，演员对着镜头说这款沙发真舒服。', category: '口播 · 卖点', speech: 'yes', sellingPoints: ['舒服'], actions: ['对镜头说话'] },
+      speech: { text: '这款沙发真舒服，坐下去就不想起来。', in: 2.2, out: 6.4 },
+      outcome: 'success'
+    },
+    {
+      id: 'v2', file: '素材/VO2_口播_“三二一，坐下去就不想起来。”.mp4', code: 'VO2', kind: 'vo',
+      defaultSelected: true, duration: 9.0, plannedLine: '坐下去就不想起来。',
+      text: { description: '口播镜头，演员说坐下去就不想起来。', category: '口播 · 卖点', speech: 'yes', sellingPoints: ['坐感好'], actions: ['对镜头说话', '坐下'] },
+      speech: { text: '坐下去就不想起来。', in: 3.1, out: 5.8 },
+      outcome: 'success'
+    },
+    {
+      id: 'v3', file: '素材/VO3_口播_“客厅这样搭真好看。”.mp4', code: 'VO3', kind: 'vo',
+      defaultSelected: true, duration: 7.0, plannedLine: '客厅这样搭真好看。',
+      text: { description: '口播镜头，演员说客厅这样搭真好看。', category: '口播 · 场景', speech: 'yes', sellingPoints: ['搭配好看'], actions: ['对镜头说话'] },
+      speech: { text: '客厅这样搭真好看。', in: 1.8, out: 4.9 },
+      outcome: 'success'
+    },
+    {
+      id: 'v4', file: '素材/VO4_口播_“买它。”.mp4', code: 'VO4', kind: 'vo',
+      defaultSelected: true, duration: 4.0, plannedLine: '买它。',
+      text: { description: '口播镜头，演员说买它。', category: '口播 · 行动号召', speech: 'yes', sellingPoints: ['行动号召'], actions: ['对镜头说话'] },
+      speech: { text: '', in: 0, out: 0 },
+      outcome: 'nospeech'
+    },
+    {
+      id: 'v5', file: '素材/VO5_口播_“限量活动，今天下单。”.mp4', code: 'VO5', kind: 'vo',
+      defaultSelected: true, duration: 6.0, plannedLine: '限量活动，今天下单。',
+      text: { description: '口播镜头，演员说限量活动今天下单。', category: '口播 · 行动号召', speech: 'yes', sellingPoints: ['限量活动'], actions: ['对镜头说话'] },
+      speech: null,
+      outcome: 'unconfigured'
+    },
+    {
+      id: 'x1', file: '素材/X1_未编号_备用镜头.mp4', code: null, kind: 'visual',
+      defaultSelected: false, duration: 6.0,
+      text: { description: '未编号备用镜头，文件名没有写具体内容。', category: '', speech: 'unknown', sellingPoints: [], actions: [] },
+      visual: { description: '室内空镜，镜头缓慢扫过客厅角落，没有产品主体。', in: 0.4, out: 3.2, sellingPoints: [], actions: ['空镜'] },
+      outcome: 'success'
+    },
+    {
+      id: 'p1', file: '素材/preview_代理文件.mp4', code: null, kind: 'visual',
+      defaultSelected: false, selectable: false, preview: true, duration: 3.0,
+      text: null, visual: null, outcome: 'preview'
+    }
+  ];
+
+  const VARIANTS = {
+    A: '卡片工作台',
+    B: '清单与详情',
+    C: '并发看板'
+  };
+  const VISION_MODELS = [
+    ['doubao-vision', 'Doubao Vision · doubao-vision-pro'],
+    ['gemini', 'Gemini · gemini-3.8-flash'],
+    ['gpt-vision', 'GPT-4.1 · gpt-4.1']
+  ];
+
+  const state = {
+    variant: readVariant(),
+    selected: new Set(materials.filter(m => m.defaultSelected).map(m => m.id)),
+    visionModel: 'doubao-vision',
+    detailId: 'm1',
+    running: false,
+    stopped: false,
+    finished: false,
+    phase: 'idle',
+    phaseStartedAt: 0,
+    active: [],
+    visualQueue: [],
+    speechQueue: [],
+    message: '',
+    importMessage: '',
+    timer: null
+  };
+
+  const app = document.getElementById('app');
+  const protoLabel = document.getElementById('proto-label');
+  const protoBar = document.getElementById('proto-bar');
+
+  function readVariant() {
+    try {
+      const value = new URLSearchParams(location.search).get('variant');
+      return value && VARIANTS[value.toUpperCase()] ? value.toUpperCase() : 'B';
+    } catch { return 'B'; }
+  }
+
+  function esc(value) {
+    return String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  function resetMaterialStates() {
+    for (const m of materials) {
+      m.textState = 'idle';
+      m.workState = 'idle';
+      m.error = '';
+    }
+  }
+
+  function selectedMaterials() {
+    return materials.filter(m => state.selected.has(m.id));
+  }
+
+  function isSelectable(m) {
+    return m.selectable !== false;
+  }
+
+  function counts() {
+    const sel = selectedMaterials();
+    const visual = sel.filter(m => m.kind === 'visual');
+    const speech = sel.filter(m => m.kind === 'vo');
+    const terminalVisual = ['done', 'failed'];
+    const terminalSpeech = ['done', 'nospeech', 'noaudio', 'unconfigured', 'failed'];
+    return {
+      selCount: sel.length,
+      textDone: sel.filter(m => m.textState === 'done').length,
+      visualTotal: visual.length,
+      speechTotal: speech.length,
+      visualFinished: visual.filter(m => terminalVisual.includes(m.workState)).length,
+      speechFinished: speech.filter(m => terminalSpeech.includes(m.workState)).length,
+      visualSuccess: visual.filter(m => m.workState === 'done').length,
+      visualFailed: visual.filter(m => m.workState === 'failed').length,
+      speechSuccess: speech.filter(m => m.workState === 'done').length,
+      speechNoSpeech: speech.filter(m => m.workState === 'nospeech').length,
+      speechNoAudio: speech.filter(m => m.workState === 'noaudio').length,
+      speechUnconfigured: speech.filter(m => m.workState === 'unconfigured').length,
+      speechFailed: speech.filter(m => m.workState === 'failed').length,
+      speechNeeds: speech.filter(m => ['failed', 'unconfigured'].includes(m.workState)).length,
+      failures: sel.filter(m => ['failed', 'unconfigured'].includes(m.workState))
+    };
+  }
+
+  function speechLabel(value) {
+    return value === 'yes' ? '有口播（仍需核验）' : value === 'no' ? '无口播（仍需核验）' : '未确定';
+  }
+
+  function unique(list) {
+    return [...new Set(list.filter(Boolean))];
+  }
+
+  function mergedSelling(m) {
+    return unique([...(m.visual?.sellingPoints ?? []), ...(m.text?.sellingPoints ?? [])]).slice(0, 10);
+  }
+
+  function mergedActions(m) {
+    return unique([...(m.visual?.actions ?? []), ...(m.text?.actions ?? [])]).slice(0, 10);
+  }
+
+  function statusOf(m) {
+    if (m.preview) return { text: '预览文件，已排除', cls: 'status-pending' };
+    if (m.workState === 'running') return { text: m.kind === 'visual' ? '画面分析中' : '原声识别中', cls: 'status-running' };
+    if (m.workState === 'queued') return { text: '排队中', cls: 'status-pending' };
+    if (m.workState === 'done') return { text: '已完成', cls: 'status-succeeded' };
+    if (m.workState === 'failed') return { text: '失败', cls: 'status-failed' };
+    if (m.workState === 'nospeech') return { text: '无人声', cls: 'status-warn' };
+    if (m.workState === 'noaudio') return { text: '无音轨', cls: 'status-warn' };
+    if (m.workState === 'unconfigured') return { text: '未配置识别', cls: 'status-warn' };
+    if (m.workState === 'stopped') return { text: '已停止', cls: 'status-canceled' };
+    if (m.textState === 'running') return { text: '整理中', cls: 'status-running' };
+    if (m.textState === 'done') return { text: '底稿完成', cls: 'status-pending' };
+    return { text: '尚未分析', cls: 'status-pending' };
+  }
+
+  function badge(m) {
+    const s = statusOf(m);
+    return `<span class="badge ${s.cls}">${esc(s.text)}</span>`;
+  }
+
+  function typeLabel(m) {
+    return m.kind === 'vo' ? '口播镜头' : '非口播镜头';
+  }
+
+  function thumb(m, small = false) {
+    const cls = ['thumb', m.kind === 'vo' ? 'vo' : '', m.preview ? 'preview' : '', small ? 'small' : ''].filter(Boolean).join(' ');
+    const label = m.preview ? '代理' : m.kind === 'vo' ? 'VO' : (m.code || '画面');
+    return `<div class="${cls}"><span class="thumb-label">${esc(label)}</span></div>`;
+  }
+
+  function chips(label, list) {
+    if (!list || !list.length) return '';
+    return `<div class="chips"><span class="chip-label">${label}</span>${list.map(item => `<span class="chip">${esc(item)}</span>`).join('')}</div>`;
+  }
+
+  function conflictBox(m) {
+    if (!m.conflict) return '';
+    if (m.workState === 'done') {
+      return `<p class="warnbox">命名与表格有差异：${esc(m.conflict.message)} 画面已看过，按画面结果先用于自动选片，请核对。</p>`;
+    }
+    return `<p class="failbox">命名与表格有差异：${esc(m.conflict.message)} 画面还没分析，这条暂不参与自动选片。</p>`;
+  }
+
+  function textBlock(m, label) {
+    if (!m.text) return '';
+    return `<div class="result">
+      <div class="result-label">${esc(label)}</div>
+      <p class="desc">${esc(m.text.description)}</p>
+      <div class="meta-row"><span>类别：${esc(m.text.category || '未确定')}</span><span>口播：${esc(speechLabel(m.text.speech))}</span></div>
+      ${chips('卖点', m.text.sellingPoints)}
+      ${chips('动作', m.text.actions)}
+    </div>`;
+  }
+
+  function visualBlock(m) {
+    if (!m.visual) return '';
+    return `<div class="result">
+      <div class="result-label">AI 画面分析 · 基于实际抽帧</div>
+      <p class="desc">${esc(m.visual.description)}</p>
+      <div class="range">有效片段 <b>${m.visual.in.toFixed(1)} – ${m.visual.out.toFixed(1)} 秒</b>（素材全长 ${m.duration.toFixed(1)} 秒）</div>
+      <div class="meta-row"><span>类别：${esc(m.text?.category || '未确定')}</span><span>口播：${esc(speechLabel(m.text?.speech))}</span></div>
+      ${chips('卖点', mergedSelling(m))}
+      ${chips('动作', mergedActions(m))}
+      ${m.manual ? `<p class="manual">人工说明保留：${esc(m.manual)}</p>` : ''}
+      ${conflictBox(m)}
+    </div>`;
+  }
+
+  function speechBlock(m) {
+    if (!m.speech) return '';
+    return `<div class="result">
+      <div class="result-label">口播镜头 · 原声识别 · 实际说话优先</div>
+      <p class="desc">实际说：${esc(m.speech.text || '（没有识别到文字）')}</p>
+      <div class="range">有效片段 <b>${m.speech.in.toFixed(1)} – ${m.speech.out.toFixed(1)} 秒</b>（含前后 0.2 秒；素材全长 ${m.duration.toFixed(1)} 秒）</div>
+      <p class="tiny">文件名台词：${esc(m.plannedLine || '无')}（仅参考）</p>
+      <p class="tiny">口播不看画面，有效片段按实际说话起止算。</p>
+      ${m.text ? `<details class="tiny"><summary>查看文件名与素材表整理</summary><p style="margin-top:4px">${esc(m.text.description)}</p></details>` : ''}
+      ${m.manual ? `<p class="manual">人工说明保留：${esc(m.manual)}</p>` : ''}
+    </div>`;
+  }
+
+  function resultBlock(m) {
+    if (m.preview) return `<p class="muted">预览/代理文件，已排除，不参与分析。</p>`;
+    if (m.workState === 'done') {
+      return m.kind === 'vo' ? speechBlock(m) : visualBlock(m);
+    }
+    if (m.workState === 'failed') {
+      return `${textBlock(m, '程序整理 · 基于文件名与素材表')}<p class="failbox">画面分析失败：${esc(m.error || '未知错误')}</p>`;
+    }
+    if (m.workState === 'nospeech') {
+      return `${textBlock(m, '程序整理 · 基于文件名与素材表')}<p class="warnbox">未检测到人声；生成时按无口播处理。</p>`;
+    }
+    if (m.workState === 'noaudio') {
+      return `${textBlock(m, '程序整理 · 基于文件名与素材表')}<p class="warnbox">这段素材没有音轨，无法识别原声。</p>`;
+    }
+    if (m.workState === 'unconfigured') {
+      return `${textBlock(m, '程序整理 · 基于文件名与素材表')}<p class="warnbox">未配置原声识别，入出点待生成时确定。</p>`;
+    }
+    if (m.workState === 'stopped') {
+      return `${textBlock(m, '程序整理 · 基于文件名与素材表')}<p class="muted">已停止，已保存的结果保留。</p>`;
+    }
+    if (m.textState === 'done') {
+      return `${textBlock(m, '程序整理 · 基于文件名与素材表')}<p class="tiny">画面还没分析；点「分析素材」后会补上有效片段。</p>`;
+    }
+    return `<p class="muted">尚未分析。</p>`;
+  }
+
+  function shortResult(m) {
+    if (m.preview) return '预览文件，已排除';
+    if (m.workState === 'done') {
+      if (m.kind === 'vo') return `实际说：${m.speech?.text || '（没有识别到文字）'}`;
+      return m.visual?.description || '';
+    }
+    if (m.workState === 'failed') return `失败：${m.error || '未知错误'}`;
+    if (m.workState === 'nospeech') return '未检测到人声';
+    if (m.workState === 'unconfigured') return '未配置原声识别';
+    if (m.workState === 'stopped') return '已停止';
+    if (m.textState === 'done') return m.text?.description || '';
+    return '尚未分析';
+  }
+
+  function rangeFor(m) {
+    if (m.workState !== 'done') return '—';
+    if (m.kind === 'vo') return `${m.speech.in.toFixed(1)}–${m.speech.out.toFixed(1)}s`;
+    return `${m.visual.in.toFixed(1)}–${m.visual.out.toFixed(1)}s`;
+  }
+
+  function actionButtons(c) {
+    if (state.running) {
+      return `<button class="btn btn-danger" data-action="stop">停止本次分析</button>`;
+    }
+    if (state.stopped || (state.finished && c.failures.length)) {
+      return `<button class="btn btn-primary" data-action="continue">继续未完成项</button><button class="btn btn-secondary" data-action="run">重新分析</button><span class="count-note">${c.selCount} 段</span>`;
+    }
+    return `<button class="btn btn-primary" data-action="run" ${c.selCount ? '' : 'disabled'}>分析素材</button><span class="count-note">${c.selCount} 段</span>`;
+  }
+
+  function progressBlock(label, done, total, note) {
+    const pct = total ? Math.min(100, Math.round(done / total * 100)) : 0;
+    return `<div class="p-block">
+      <div class="p-head"><span>${label}</span><span>${done} / ${total}</span></div>
+      <div class="p-bar"><span style="width:${pct}%"></span></div>
+      ${note ? `<span class="p-note">${esc(note)}</span>` : ''}
+    </div>`;
+  }
+
+  function progress(c) {
+    return `<div class="progress-grid">
+      ${progressBlock('第 1 步 整理（本地）', c.textDone, c.selCount, '')}
+      ${progressBlock('第 2 步 画面', c.visualFinished, c.visualTotal, c.visualFailed ? `${c.visualFailed} 条失败` : '')}
+      ${progressBlock('第 2 步 口播', c.speechFinished, c.speechTotal,
+        [c.speechNoSpeech ? `${c.speechNoSpeech} 条无人声` : '', c.speechNoAudio ? `${c.speechNoAudio} 条无音轨` : '',
+          c.speechUnconfigured ? `${c.speechUnconfigured} 条未配置` : '', c.speechFailed ? `${c.speechFailed} 条失败` : ''].filter(Boolean).join(' · '))}
+    </div>`;
+  }
+
+  function visionSelect() {
+    return `<label class="field">画面分析模型<select data-model="visionModel" ${state.running ? 'disabled' : ''}>${VISION_MODELS.map(([value, name]) => `<option value="${value}" ${state.visionModel === value ? 'selected' : ''}>${esc(name)}</option>`).join('')}</select></label>`;
+  }
+
+  function controls(compact = false) {
+    const c = counts();
+    return `<div class="controls ${compact ? 'compact' : ''}">
+      <div class="control-row">
+        <div class="selection"><strong>已选 ${c.selCount} 段</strong><span class="muted">画面 ${c.visualTotal} · 口播 ${c.speechTotal}</span></div>
+        <button class="btn btn-ghost" data-action="select-all" ${state.running ? 'disabled' : ''}>全选所有素材</button>
+        <button class="btn btn-ghost" data-action="clear-selection" ${state.running ? 'disabled' : ''}>取消全选</button>
+        <button class="btn btn-ghost" data-action="reset-selection" ${state.running ? 'disabled' : ''}>恢复默认</button>
+      </div>
+      <div class="control-row">
+        ${visionSelect()}
+        <div class="local-note"><span class="dot ok"></span><span><b>文件名整理：程序直接读</b> · 不调用模型、不花钱</span></div>
+        <div class="asr"><span class="dot ok"></span>原声识别：火山 Flash ASR · 已配置</div>
+      </div>
+      <div class="control-row">
+        ${actionButtons(c)}
+        <span class="hint">默认只分析选中脚本用到的素材；勾选可以覆盖。</span>
+      </div>
+      ${progress(c)}
+      ${state.message ? `<p class="run-message">${esc(state.message)}</p>` : ''}
+    </div>`;
+  }
+
+  function appbar() {
+    return `<header class="appbar"><div class="appbar-inner">
+      <div class="brand">实拍混剪 <span class="sep">/</span><span class="batch">夏日沙发 · 批次 3</span></div>
+      <div class="steps"><span class="step active">1 导入素材</span><span class="step">2 选择脚本</span><span class="step">3 检查成片</span><span class="step">4 导出成片</span></div>
+      <span class="proto-chip">原型预览 · 假数据</span>
+    </div></header>`;
+  }
+
+  function pageHead(variantName, subtitle) {
+    return `<div class="page-head"><div><h1>导入素材与分析画面</h1><p>${esc(subtitle)}</p></div><span class="variant-chip">方案 ${state.variant} · ${esc(variantName)}</span></div>`;
+  }
+
+  function importStrip() {
+    return `<section class="card import-strip">
+      <div class="import-row">
+        <div class="import-label"><strong>导入素材</strong><span>选择视频或整个文件夹；系统会分批复制到项目中，按文件名直接读编号、口播台词和全景标记。</span></div>
+        <div class="import-actions">
+          <button class="btn btn-secondary" data-action="import" title="原型不接导入">选择视频</button>
+          <button class="btn btn-secondary" data-action="import" title="原型不接导入">选择文件夹</button>
+        </div>
+      </div>
+      <p class="tiny">单文件不超过 256 MiB；每次请求不超过 100 个文件、512 MiB。关闭页面后可重新选择原文件夹，已保存且内容相同的文件会跳过。${state.importMessage ? ` ${esc(state.importMessage)}` : ''}</p>
+    </section>`;
+  }
+
+  // --- 方案 A：卡片工作台 -----------------------------------------------------
+  function cardA(m) {
+    const cls = ['card', 'material', state.selected.has(m.id) ? 'selected' : '', m.preview ? 'disabled' : ''].filter(Boolean).join(' ');
+    return `<article class="${cls}">
+      <div class="m-top">
+        <input type="checkbox" data-toggle="${m.id}" ${state.selected.has(m.id) ? 'checked' : ''} ${!isSelectable(m) || state.running ? 'disabled' : ''} aria-label="选择 ${esc(m.file)}" />
+        <span class="code">${esc(m.code || '未编号')}</span>
+        ${badge(m)}
+        <span class="spacer"></span>
+        <button class="link-btn" data-action="noop" title="原型不接编辑" ${m.preview ? 'disabled' : ''}>修改说明</button>
+      </div>
+      ${thumb(m)}
+      <p class="m-file">${esc(m.file)}</p>
+      <div class="meta-row"><span>${typeLabel(m)}</span><span>${m.code ? '参与生成' : '不参与生成'}</span></div>
+      ${resultBlock(m)}
+    </article>`;
+  }
+
+  function renderA() {
+    return `${appbar()}<main class="shell">
+      ${pageHead(VARIANTS.A, '勾选素材、选好画面模型，点一次「分析素材」。文件名和素材表由程序直接读，不调用模型；非口播看画面，口播跑原声。')}
+      ${importStrip()}
+      <section class="card control-card">${controls()}</section>
+      <div class="list-head"><h2>素材</h2><span class="muted">原型只放 16 条示例；真实列表超过 20 条时显示「查看全部」</span></div>
+      <div class="cards">${materials.map(cardA).join('')}</div>
+      <div class="footer-note"><button class="btn btn-secondary" data-action="noop">查看全部 128 个来源</button></div>
+    </main>`;
+  }
+
+  // --- 方案 B：清单与详情 -----------------------------------------------------
+  function tableRow(m) {
+    const cls = [state.detailId === m.id ? 'active' : '', m.preview ? 'disabled' : ''].filter(Boolean).join(' ');
+    return `<tr class="${cls}" data-action="detail" data-id="${m.id}">
+      <td><input type="checkbox" data-toggle="${m.id}" ${state.selected.has(m.id) ? 'checked' : ''} ${!isSelectable(m) || state.running ? 'disabled' : ''} aria-label="选择 ${esc(m.file)}" /></td>
+      <td><div class="file-cell"><span class="type-dot ${m.kind === 'vo' ? 'vo' : ''}"></span><span>${esc(m.file)}</span></div></td>
+      <td>${esc(m.code || '—')}</td>
+      <td>${m.kind === 'vo' ? '口播' : '画面'}</td>
+      <td>${badge(m)}</td>
+      <td class="mono" style="white-space:nowrap">${rangeFor(m)}</td>
+      <td class="short" title="${esc(shortResult(m))}">${esc(shortResult(m))}</td>
+    </tr>`;
+  }
+
+  function posterFor(m) {
+    const label = m.code || '素材';
+    const a = m.kind === 'vo' ? '#4f5c6b' : '#d8d2c8';
+    const b = m.kind === 'vo' ? '#2f3742' : '#b9b0a4';
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360">
+      <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs>
+      <rect width="640" height="360" fill="url(#g)"/>
+      <circle cx="320" cy="180" r="38" fill="rgba(0,0,0,.28)"/>
+      <path d="M308 158 L346 180 L308 202 Z" fill="white"/>
+      <text x="24" y="330" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="22" fill="rgba(255,255,255,.92)">${esc(label)}</text>
+    </svg>`;
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  }
+
+  function videoPreview(m) {
+    return `<div class="video-preview">
+      <video src="sample-preview.mp4" poster="${posterFor(m)}" controls preload="metadata" playsinline></video>
+      <p class="video-note">原型统一用一段示例视频；真实界面播放选中的素材。${state.running ? ' 运行中预览会随进度刷新，停下后可播放。' : ''}</p>
+    </div>`;
+  }
+
+  function inspector() {
+    const m = materials.find(item => item.id === state.detailId);
+    if (!m) return `<p class="empty">选一条素材看详情</p>`;
+    return `${videoPreview(m)}
+      <div class="inspector-head"><div><h3>${esc(m.file)}</h3><p class="tiny">${esc(m.code || '未编号')} · ${typeLabel(m)} · ${m.duration.toFixed(1)} 秒</p></div></div>
+      <div>${badge(m)}</div>
+      ${resultBlock(m)}
+      <p class="tiny" style="margin-top:10px">原型不接编辑；真实界面这里可以改人工说明。</p>`;
+  }
+
+  function renderB() {
+    return `${appbar()}<main class="shell">
+      ${pageHead(VARIANTS.B, '清单视图：左边点素材，右边看视频预览和完整结果；一屏看更多素材，状态和有效片段一眼扫完。')}
+      ${importStrip()}
+      <section class="card toolbar">${controls(true)}</section>
+      <div class="split">
+        <section class="card table-card">
+          <div class="table-wrap"><table>
+            <thead><tr><th style="width:28px"></th><th>文件</th><th style="width:64px">编号</th><th style="width:52px">类型</th><th style="width:84px">状态</th><th style="width:86px">有效片段</th><th>说明</th></tr></thead>
+            <tbody>${materials.map(tableRow).join('')}</tbody>
+          </table></div>
+        </section>
+        <aside class="card inspector">${inspector()}</aside>
+      </div>
+    </main>`;
+  }
+
+  // --- 方案 C：并发看板 -------------------------------------------------------
+  function slot(index) {
+    const active = state.active[index];
+    if (!active) {
+      return `<div class="slot idle"><span>槽位 ${index + 1}</span><strong>空闲</strong></div>`;
+    }
+    const m = materials.find(item => item.id === active.id);
+    const pct = Math.min(100, Math.round((performance.now() - active.start) / active.duration * 100));
+    return `<div class="slot active ${active.kind}">
+      <div class="slot-top"><span class="slot-kind">${active.kind === 'visual' ? '画面' : '口播'}</span><span>${pct}%</span></div>
+      <strong class="slot-file">${esc(m.file)}</strong>
+      <div class="p-bar"><span style="width:${pct}%"></span></div>
+    </div>`;
+  }
+
+  function lane(kind) {
+    const isVisual = kind === 'visual';
+    const total = selectedMaterials().filter(m => (isVisual ? m.kind === 'visual' : m.kind === 'vo')).length;
+    const finished = selectedMaterials().filter(m => {
+      if (isVisual ? m.kind !== 'visual' : m.kind !== 'vo') return false;
+      return ['done', 'failed', 'nospeech', 'noaudio', 'unconfigured'].includes(m.workState);
+    }).length;
+    const activeIds = state.active.filter(a => a.kind === kind).map(a => a.id);
+    const queuedIds = isVisual ? state.visualQueue : state.speechQueue;
+    const activeRows = activeIds.map(id => {
+      const m = materials.find(item => item.id === id);
+      return `<div class="lane-item running"><span class="tag">在跑</span><span class="name">${esc(m.file)}</span></div>`;
+    }).join('');
+    const queuedRows = queuedIds.slice(0, 8).map(id => {
+      const m = materials.find(item => item.id === id);
+      return `<div class="lane-item"><span class="tag">排队</span><span class="name">${esc(m.file)}</span></div>`;
+    }).join('');
+    const more = queuedIds.length > 8 ? `<p class="tiny">还有 ${queuedIds.length - 8} 条排队…</p>` : '';
+    const empty = !activeRows && !queuedRows ? `<p class="tiny">没有待处理的素材</p>` : '';
+    return `<div class="lane">
+      <div class="lane-head"><h3>${isVisual ? '画面队列' : '口播队列'}</h3><span>${finished}/${total}</span></div>
+      <div class="lane-body">${activeRows}${queuedRows}${empty}</div>
+      ${more}
+    </div>`;
+  }
+
+  function compactRow(m) {
+    const status = statusOf(m);
+    let dot = 'dot-status';
+    if (status.cls === 'status-running') dot += ' running';
+    else if (status.cls === 'status-succeeded') dot += ' done';
+    else if (status.cls === 'status-failed') dot += ' fail';
+    else if (status.cls === 'status-warn') dot += ' warn';
+    return `<div class="compact-row ${state.detailId === m.id ? 'active' : ''}" data-action="detail" data-id="${m.id}">
+      <input type="checkbox" data-toggle="${m.id}" ${state.selected.has(m.id) ? 'checked' : ''} ${!isSelectable(m) || state.running ? 'disabled' : ''} aria-label="选择 ${esc(m.file)}" />
+      <span class="${dot}"></span>
+      <span class="name" title="${esc(m.file)}">${esc(m.file)}</span>
+      <span class="code">${esc(m.code || '—')}</span>
+    </div>`;
+  }
+
+  function renderC() {
+    return `${appbar()}<main class="shell">
+      ${pageHead(VARIANTS.C, '并发看板：4 路工作池，画面和口播两路同时喂；排队、在跑、完成一眼看清。')}
+      ${importStrip()}
+      <div class="c-grid">
+        <section class="c-left">
+          <div class="card control-card">${controls(true)}</div>
+          <div class="card">
+            <div class="card-head"><h2>运行</h2><span>4 路工作池 · 最多 4 条同时在跑</span></div>
+            <div class="pool">${[0, 1, 2, 3].map(slot).join('')}</div>
+            <div class="lanes">${lane('visual')}${lane('speech')}</div>
+          </div>
+        </section>
+        <aside class="c-right">
+          <div class="card">
+            <div class="card-head"><h2>素材</h2><span>${counts().selCount} 已选</span></div>
+            <div class="compact-list">${materials.map(compactRow).join('')}</div>
+          </div>
+          <div class="card inspector">${inspector()}</div>
+        </aside>
+      </div>
+    </main>`;
+  }
+
+  // --- 运行模拟 --------------------------------------------------------------
+  function resetSelectionToDefault() {
+    state.selected = new Set(materials.filter(m => m.defaultSelected).map(m => m.id));
+  }
+
+  function buildQueues(sel) {
+    state.visualQueue = [];
+    state.speechQueue = [];
+    for (const m of sel) {
+      if (m.kind === 'visual') {
+        if (m.workState === 'done') continue;
+        m.workState = 'queued';
+        state.visualQueue.push(m.id);
+      } else {
+        if (['done', 'nospeech', 'noaudio'].includes(m.workState)) continue;
+        m.workState = 'queued';
+        state.speechQueue.push(m.id);
+      }
+    }
+  }
+
+  function durationFor(m, kind) {
+    const index = materials.findIndex(item => item.id === m.id);
+    if (kind === 'visual') return m.outcome === 'fail429' ? 2400 : 1500 + (index % 4) * 220;
+    if (m.outcome === 'unconfigured') return 900;
+    if (m.outcome === 'nospeech') return 1200;
+    if (m.outcome === 'noaudio') return 900;
+    return 1400 + (index % 3) * 260;
+  }
+
+  function startRun(resume = false) {
+    if (state.running) return;
+    const sel = selectedMaterials();
+    if (!sel.length) return;
+    if (resume) {
+      const pending = sel.some(m => m.textState !== 'done'
+        || (m.kind === 'visual' && !['done'].includes(m.workState))
+        || (m.kind === 'vo' && !['done', 'nospeech', 'noaudio'].includes(m.workState)));
+      if (!pending) { state.message = '没有未完成项。'; render(); return; }
+    } else {
+      for (const m of materials) { m.textState = 'idle'; m.workState = 'idle'; m.error = ''; }
+      state.finished = false;
+      state.stopped = false;
+    }
+    if (resume) {
+      for (const m of sel) {
+        if (m.textState !== 'done') m.textState = 'idle';
+        if (m.kind === 'visual' && ['failed', 'stopped'].includes(m.workState)) m.workState = 'idle';
+        if (m.kind === 'vo' && ['failed', 'stopped', 'unconfigured'].includes(m.workState)) m.workState = 'idle';
+        m.error = '';
+      }
+    }
+    clearInterval(state.timer);
+    state.active = [];
+    state.visualQueue = [];
+    state.speechQueue = [];
+    state.running = true;
+    state.stopped = false;
+    state.finished = false;
+    const allTextDone = sel.every(m => m.textState === 'done');
+    state.phase = allTextDone ? 'work' : 'text';
+    state.phaseStartedAt = performance.now();
+    state.message = state.phase === 'text' ? '正在读文件名与素材表（本地，不调用模型）…' : '正在分析画面与口播原声…';
+    for (const m of sel) if (m.textState !== 'done') m.textState = 'running';
+    if (state.phase === 'work') buildQueues(sel);
+    state.timer = setInterval(tick, 120);
+    render();
+  }
+
+  function tick() {
+    const now = performance.now();
+    if (state.phase === 'text') {
+      const sel = selectedMaterials();
+      const groups = Math.max(1, Math.ceil(sel.length / 12));
+      const groupMs = 250;
+      const doneGroups = Math.min(groups, Math.floor((now - state.phaseStartedAt) / groupMs));
+      sel.forEach((m, index) => {
+        if (index < doneGroups * 12) m.textState = 'done';
+      });
+      if (doneGroups >= groups) {
+        for (const m of sel) m.textState = 'done';
+        state.phase = 'work';
+        state.phaseStartedAt = now;
+        buildQueues(sel);
+        state.message = '正在分析画面与口播原声…';
+      }
+      render();
+      return;
+    }
+    if (state.phase !== 'work') return;
+
+    // 填满 4 个并发槽位；画面和口播轮流取，避免一类饿死。
+    while (state.active.length < 4) {
+      const activeVisual = state.active.filter(a => a.kind === 'visual').length;
+      const activeSpeech = state.active.filter(a => a.kind === 'speech').length;
+      let kind = null;
+      if (state.visualQueue.length && state.speechQueue.length) kind = activeVisual <= activeSpeech ? 'visual' : 'speech';
+      else if (state.visualQueue.length) kind = 'visual';
+      else if (state.speechQueue.length) kind = 'speech';
+      else break;
+      const id = (kind === 'visual' ? state.visualQueue : state.speechQueue).shift();
+      const m = materials.find(item => item.id === id);
+      m.workState = 'running';
+      state.active.push({ id, kind, start: now, duration: durationFor(m, kind) });
+    }
+
+    // 完成到时间的槽位。
+    for (const active of [...state.active]) {
+      if (now - active.start < active.duration) continue;
+      const m = materials.find(item => item.id === active.id);
+      if (active.kind === 'visual') {
+        if (m.outcome === 'fail429') {
+          m.workState = 'failed';
+          m.error = '上游限流或并发超限（429），已重试 1 次仍失败。';
+        } else {
+          m.workState = 'done';
+        }
+      } else {
+        if (m.outcome === 'nospeech') m.workState = 'nospeech';
+        else if (m.outcome === 'unconfigured') m.workState = 'unconfigured';
+        else if (m.outcome === 'noaudio') m.workState = 'noaudio';
+        else m.workState = 'done';
+      }
+      state.active = state.active.filter(item => item !== active);
+    }
+
+    if (!state.active.length && !state.visualQueue.length && !state.speechQueue.length) {
+      finishRun();
+      return;
+    }
+    render();
+  }
+
+  function finishRun() {
+    clearInterval(state.timer);
+    state.timer = null;
+    state.running = false;
+    state.active = [];
+    state.phase = 'done';
+    state.finished = true;
+    const c = counts();
+    const speechNotes = [c.speechNoSpeech ? `${c.speechNoSpeech} 条无人声` : '', c.speechNoAudio ? `${c.speechNoAudio} 条无音轨` : '',
+      c.speechUnconfigured ? `${c.speechUnconfigured} 条未配置` : '', c.speechFailed ? `${c.speechFailed} 条失败` : ''].filter(Boolean);
+    state.message = `本次分析完成：整理 ${c.textDone}/${c.selCount}；画面 ${c.visualSuccess}/${c.visualTotal} 成功${c.visualFailed ? `（${c.visualFailed} 条失败）` : ''}；口播 ${c.speechSuccess}/${c.speechTotal} 成功${speechNotes.length ? `（${speechNotes.join('、')}）` : ''}。`;
+    render();
+  }
+
+  function stopRun() {
+    if (!state.running) return;
+    clearInterval(state.timer);
+    state.timer = null;
+    state.running = false;
+    state.stopped = true;
+    state.finished = false;
+    for (const active of state.active) {
+      const m = materials.find(item => item.id === active.id);
+      m.workState = 'stopped';
+    }
+    state.active = [];
+    for (const id of [...state.visualQueue, ...state.speechQueue]) {
+      const m = materials.find(item => item.id === id);
+      m.workState = 'stopped';
+    }
+    state.visualQueue = [];
+    state.speechQueue = [];
+    state.message = '本次分析已停止，已保存的结果保留。';
+    render();
+  }
+
+  // --- 交互 ------------------------------------------------------------------
+  function toggleSelect(id) {
+    if (state.running) return;
+    const m = materials.find(item => item.id === id);
+    if (!m || !isSelectable(m)) return;
+    if (state.selected.has(id)) state.selected.delete(id);
+    else state.selected.add(id);
+    if (!state.selected.size) state.detailId = null;
+    render();
+  }
+
+  function selectAll() {
+    if (state.running) return;
+    state.selected = new Set(materials.filter(isSelectable).map(m => m.id));
+    render();
+  }
+
+  function clearSelection() {
+    if (state.running) return;
+    state.selected.clear();
+    render();
+  }
+
+  function resetSelection() {
+    if (state.running) return;
+    resetSelectionToDefault();
+    render();
+  }
+
+  function detail(id) {
+    state.detailId = id;
+    render();
+  }
+
+  app.addEventListener('change', event => {
+    const toggle = event.target.closest('[data-toggle]');
+    if (toggle) { toggleSelect(toggle.dataset.toggle); return; }
+    const model = event.target.closest('[data-model]');
+    if (model) { state[model.dataset.model] = model.value; render(); }
+  });
+
+  app.addEventListener('click', event => {
+    const actionEl = event.target.closest('[data-action]');
+    if (!actionEl) return;
+    const action = actionEl.dataset.action;
+    if (action === 'detail' && event.target.closest('input, select, textarea, button')) return;
+    if (action === 'toggle' || action === 'noop') return;
+    if (action === 'select-all') { selectAll(); return; }
+    if (action === 'clear-selection') { clearSelection(); return; }
+    if (action === 'reset-selection') { resetSelection(); return; }
+    if (action === 'import') { state.importMessage = '原型不接导入；真实界面沿用现有的「选择视频 / 选择文件夹」入口。'; render(); return; }
+    if (action === 'run') { startRun(false); return; }
+    if (action === 'continue') { startRun(true); return; }
+    if (action === 'stop') { stopRun(); return; }
+    if (action === 'detail') { detail(actionEl.dataset.id); return; }
+  });
+
+  function prevVariant() {
+    const keys = Object.keys(VARIANTS);
+    const index = keys.indexOf(state.variant);
+    return keys[(index - 1 + keys.length) % keys.length];
+  }
+
+  function nextVariant() {
+    const keys = Object.keys(VARIANTS);
+    const index = keys.indexOf(state.variant);
+    return keys[(index + 1) % keys.length];
+  }
+
+  function setVariant(variant) {
+    state.variant = variant;
+    try {
+      const url = new URL(location.href);
+      url.searchParams.set('variant', variant);
+      history.replaceState(null, '', url);
+    } catch { /* file:// 可能不允许改地址，底部栏仍然可用 */ }
+    render();
+  }
+
+  protoBar.addEventListener('click', event => {
+    const target = event.target.closest('[data-proto]');
+    if (!target) return;
+    if (target.dataset.proto === 'prev') setVariant(prevVariant());
+    if (target.dataset.proto === 'next') setVariant(nextVariant());
+    if (target.dataset.proto === 'reset') resetPrototype();
+  });
+
+  window.addEventListener('keydown', event => {
+    if (event.target.closest('input, select, textarea, [contenteditable]')) return;
+    if (event.key === 'ArrowLeft') setVariant(prevVariant());
+    if (event.key === 'ArrowRight') setVariant(nextVariant());
+  });
+
+  function resetPrototype() {
+    clearInterval(state.timer);
+    state.timer = null;
+    state.running = false;
+    state.stopped = false;
+    state.finished = false;
+    state.phase = 'idle';
+    state.active = [];
+    state.visualQueue = [];
+    state.speechQueue = [];
+    state.message = '';
+    state.importMessage = '';
+    resetMaterialStates();
+    resetSelectionToDefault();
+    state.detailId = 'm1';
+    render();
+  }
+
+  function syncStickyOffsets() {
+    const appbar = document.querySelector('.appbar');
+    const toolbar = document.querySelector('.toolbar');
+    const root = document.documentElement;
+    if (appbar) root.style.setProperty('--appbar-h', `${appbar.offsetHeight}px`);
+    root.style.setProperty('--toolbar-h', toolbar ? `${toolbar.offsetHeight}px` : '0px');
+  }
+
+  function render() {
+    const c = counts();
+    if (state.variant === 'A') app.innerHTML = renderA();
+    else if (state.variant === 'B') app.innerHTML = renderB();
+    else app.innerHTML = renderC();
+    syncStickyOffsets();
+    protoLabel.innerHTML = `${state.variant} · ${esc(VARIANTS[state.variant])}<span class="proto-sub">${c.selCount} 段已选</span>`;
+  }
+
+  window.addEventListener('resize', syncStickyOffsets);
+
+  resetMaterialStates();
+  render();
+</script>
+</body>
+</html>

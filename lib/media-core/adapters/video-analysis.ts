@@ -110,8 +110,10 @@ export async function analyzeVideoWithVision(input: {
   model?: string;
   cacheDir: string;
   signal?: AbortSignal;
-  /** 原始文件名：写着这段素材想拍什么。 */
+  /** 原始文件名、编号和素材表关键字段：写着这段素材想拍什么。 */
   sourceName?: string | null;
+  logicalCode?: string | null;
+  materialFields?: Record<string, string>;
 }): Promise<VideoContentAnalysis> {
   input.signal?.throwIfAborted();
   const durationSec = await probeDurationSec(input.filePath, { signal: input.signal });
@@ -126,7 +128,8 @@ export async function analyzeVideoWithVision(input: {
     providerId: input.providerId,
     ...(input.model ? { model: input.model } : {}),
     systemPrompt: VIDEO_ANALYSIS_SYSTEM_PROMPT,
-    userPrompt: buildVideoAnalysisPrompt({ sourceName: input.sourceName ?? null, durationUs, frames, stepUs }),
+    userPrompt: buildVideoAnalysisPrompt({ sourceName: input.sourceName ?? null, logicalCode: input.logicalCode,
+      materialFields: input.materialFields, durationUs, frames, stepUs }),
     temperature: 0.2,
     images,
     signal: input.signal,
@@ -153,7 +156,8 @@ export async function analyzeVideoWithVision(input: {
 
 export interface VideoContentModel {
   id: string; name: string; model: string;
-  analyze(input: { filePath: string; assetId: string; cacheDir: string; signal: AbortSignal; sourceName?: string | null }): Promise<VideoContentAnalysis>;
+  analyze(input: { filePath: string; assetId: string; cacheDir: string; signal: AbortSignal;
+    sourceName?: string | null; logicalCode?: string | null; materialFields?: Record<string, string> }): Promise<VideoContentAnalysis>;
 }
 
 export async function listVideoContentModels(): Promise<Array<Pick<VideoContentModel, 'id' | 'name' | 'model'>>> {

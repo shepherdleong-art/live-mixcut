@@ -13,6 +13,12 @@ async function responseBody<T>(response: Response): Promise<T> {
   return body;
 }
 
+function summarizeMissingByCode(missingByCode: Record<string, number>, selectedCodes: ReadonlySet<string>) {
+  const codes = [...selectedCodes].filter(code => (missingByCode[code] ?? 0) > 0)
+    .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+  return { sources: codes.reduce((count, code) => count + missingByCode[code], 0), codes };
+}
+
 export default function FormulaGenerationSettings({ projectId, batchId, inputRevision, pendingImport, disabled, onEdit, onGenerated }: {
   projectId: string; batchId: string; inputRevision: number; pendingImport: boolean; disabled: boolean; onEdit: (key: string) => void;
   onGenerated: () => Promise<void>;
@@ -24,7 +30,7 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
   const [production, setProduction] = useState(defaultFormulaProductionSettings);
   const [timing, setTiming] = useState(defaultFormulaTimingSettings);
   const [durationText, setDurationText] = useState('');
-  const [marginText, setMarginText] = useState('120');
+  const [marginText, setMarginText] = useState('200');
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState('');
@@ -80,7 +86,7 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
     finally { setBusy(false); submitting.current = false; }
   }
   async function generate() {
-    if (locked || invalidSettings || analysisBlocked || submitting.current || !view) return;
+    if (locked || invalidSettings || analysisBlocked || speechBlocked || submitting.current || !view) return;
     submitting.current = true; setBusy(true); setError(''); setMessage('');
     try {
       // 旧设置若还保留独立封面预设，按新的“封面跟随包装”规则重新保存。
@@ -156,15 +162,13 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
   const matching = (view?.scripts ?? []).filter(row => !query || `${row.scriptNumber} ${row.platform} ${row.bodyText}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
   const rows = showAll ? matching : matching.slice(0, 20);
   const invalidSettings = !view?.scriptsSessionId || !selected.size || invalidCopies || total > FORMULA_MAX_OUTPUTS || !!musicError || !!productionError || !!timingError;
+  const selectedCodes = new Set((view?.scripts ?? []).filter(row => selected.has(row.key)).flatMap(row => row.codes));
   // 生成前检查：这次选中的脚本用到的素材必须都分析过画面。
-  const analysisMissing = (() => {
-    const missingByCode = view?.materialAnalysis?.missingByCode ?? {};
-    const codes = new Set((view?.scripts ?? []).filter(row => selected.has(row.key)).flatMap(row => row.codes));
-    const missing = [...codes].filter(code => (missingByCode[code] ?? 0) > 0)
-      .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
-    return { sources: missing.reduce((count, code) => count + missingByCode[code], 0), codes: missing };
-  })();
+  const analysisMissing = summarizeMissingByCode(view?.materialAnalysis?.missingByCode ?? {}, selectedCodes);
   const analysisBlocked = analysisMissing.sources > 0;
+  // 口播区间：声音方式为「原声＋配音」时缺了就拦；统一配音只把口播当画面用，不拦。
+  const speechMissing = summarizeMissingByCode(view?.voiceoverSpeech?.missingByCode ?? {}, selectedCodes);
+  const speechBlocked = production.audio.mode === 'mixed' && speechMissing.sources > 0;
 
   return <section className="card space-y-4 p-4" aria-label="生成设置">
     <div><h2 className="text-base font-semibold text-ink">选择脚本与生成设置</h2>
@@ -255,16 +259,18 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
         <label className="block space-y-1 text-sm text-ink"><span>原声前后各保留（毫秒）</span><input aria-label="原声前后保留毫秒" type="number" min={0} max={2000} step={1}
           value={marginText} className="ml-2 w-24 rounded-lg border border-hairline bg-surface p-2"
           onChange={event => { setMarginText(event.target.value); setDirty(true); setMessage(''); }} /></label>
-        <p className="text-xs text-ink-secondary">默认各留 120 毫秒，可填 0～2000。仅在原片可用范围内保留，不删句子中间的停顿。</p>
+        <p className="text-xs text-ink-secondary">默认各留 200 毫秒，可填 0～2000。仅在原片可用范围内保留，不删句子中间的停顿。</p>
         {timingError && <p role="alert" className="text-sm text-fail">{timingError}</p>}
       </fieldset>
       <FormulaProductionSettingsPanel value={production} options={view.productionOptions} disabled={locked || !view.scripts.length} groupId={batchId}
         onChange={next => { setProduction(next); setDirty(true); setMessage(''); }} />
       {productionError && <p className="text-sm text-fail">{productionError}</p>}
       {analysisBlocked && <p role="status" className="text-sm text-warn">还有 {analysisMissing.sources} 段素材没分析画面
-        （{analysisMissing.codes.slice(0, 6).join('、')}{analysisMissing.codes.length > 6 ? ' 等' : ''}），请先在第一步点「分析画面」，再回来生成。</p>}
+        （{analysisMissing.codes.slice(0, 6).join('、')}{analysisMissing.codes.length > 6 ? ' 等' : ''}），请先在第一步点「分析素材」，再回来生成。</p>}
+      {speechBlocked && <p role="status" className="text-sm text-warn">声音方式为「原声＋配音」时，还有 {speechMissing.sources} 段口播没有有效原声区间
+        （{speechMissing.codes.slice(0, 6).join('、')}{speechMissing.codes.length > 6 ? ' 等' : ''}），请先在第一步点「分析素材」；声音方式改为「统一配音」则不需要原声区间。</p>}
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className="btn-primary" disabled={locked || invalidSettings || analysisBlocked} onClick={() => void generate()}>{busy ? '处理中…' : '生成'}</button>
+        <button type="button" className="btn-primary" disabled={locked || invalidSettings || analysisBlocked || speechBlocked} onClick={() => void generate()}>{busy ? '处理中…' : '生成'}</button>
         <button type="button" className="btn-secondary" disabled={locked || invalidSettings} onClick={() => void save()}>保存生成设置</button>
         <button type="button" className="btn-secondary" disabled={busy || disabled} onClick={() => void reload()}>重新读取设置</button>
         <span className="text-xs text-ink-secondary">{dirty ? '当前设置尚未保存' : '设置已保存'}</span>

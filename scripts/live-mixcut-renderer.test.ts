@@ -21,7 +21,9 @@ try {
   const { schemaUpgradeRuntimePaths } = await import('../lib/schema-upgrade/runtime.ts');
   const { createBatchProduction } = await import('../lib/live-mixcut/versions.ts');
   const { registerManagedCopy } = await import('../lib/live-mixcut/media-catalog.ts');
-  const { registerFormulaAssetBinding } = await import('../lib/live-mixcut/formula/material-bindings.ts');
+  const { registerFormulaAssetBinding, getFormulaMaterialIndex } = await import('../lib/live-mixcut/formula/material-bindings.ts');
+  const { saveFormulaSourceSpeechCache } = await import('../lib/live-mixcut/formula/speech-cache.ts');
+  const { captureFormulaSpeechService } = await import('../lib/live-mixcut/formula/speech-provider.ts');
   const { createFormulaImportSession, confirmFormulaImportSession } = await import('../lib/live-mixcut/formula/import-store.ts');
   const { saveFormulaSettings } = await import('../lib/live-mixcut/formula/settings-store.ts');
   const { defaultFormulaProductionSettings } = await import('../lib/live-mixcut/formula/production-settings.ts');
@@ -80,6 +82,17 @@ try {
   const settings = await saveFormulaSettings(db, 'p', batchId, { expectedInputRevision: 3, expectedSettingsRevision: 0,
     scriptsSessionId: imported.id, settings: { selections: [{ key: '1:2', copies: 1 }], bgm: { mode: 'none', trackIds: [] }, production,
       timing: { mode: 'fixed', scope: 'body', overrideDurationSec: 3, speechMarginMs: 125 } } });
+  // 生成只认「分析素材」留下的口播区间：先放一条同一服务身份下的识别结果。
+  const speechService = captureFormulaSpeechService();
+  const voiceBinding = getFormulaMaterialIndex(db, 'p', batchId).bindings.find(binding => binding.logicalCode === 'VO1')!;
+  saveFormulaSourceSpeechCache(db, 'p', {
+    contentFingerprint: voiceBinding.contentFingerprint, serviceIdentityJson: JSON.stringify(speechService.identity),
+    result: { algorithmVersion: 'formula-source-speech/1', executionReady: false, assetId: voiceBinding.assetId,
+      contentFingerprint: voiceBinding.contentFingerprint, status: 'transcribed', sourceId: voiceBinding.assetId,
+      mediaDurationUs: 8_000_000, reviewStatus: 'pending', text: '好擦洗。',
+      words: [{ text: '好擦洗', startUs: 5_125_000, endUs: 6_875_000 }], audioStreamIndex: 0,
+      transcriptionIdentity: speechService.identity },
+  });
   const request = await createFormulaGenerationRequest(db, 'p', batchId, { requestKey: 'render-audio', settingsId: settings.saved!.id, expectedInputRevision: 3 });
   globalThis.fetch = async (url, init) => String(url).endsWith('/audio/speech')
     ? Response.json({ output: { audio: { data: fs.readFileSync(voice).toString('base64') } } })

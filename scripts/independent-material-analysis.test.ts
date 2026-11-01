@@ -11,6 +11,9 @@ register('./typescript-extension-loader.mjs', import.meta.url);
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'independent-material-analysis-'));
 process.env.LIVE_MIXCUT_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_DATA_ROOT = root;
+delete process.env.CREATIVE_STUDIO_VOLC_ASR_API_KEY;
+delete process.env.FINAL_EDIT_ALIGNMENT_BASE_URL;
+delete process.env.FINAL_EDIT_ALIGNMENT_API_KEY;
 const { NextRequest } = await import('next/server.js');
 const projects = await import('../app/api/live-mixcut/projects/route.ts');
 const providers = await import('../app/api/providers/script/route.ts');
@@ -59,12 +62,7 @@ try {
     const content = request.messages.find((message: { role: string }) => message.role === 'user').content;
     if (typeof content === 'string') {
       filenameCalls++;
-      const prompt = JSON.parse(content);
-      assert.equal(prompt.kind, 'material_names');
-      return Response.json({ choices: [{ message: { content: JSON.stringify({ items: prompt.items.map((source: { bindingId: string; filename: string }) => ({
-        bindingId: source.bindingId, content: { description: source.filename, category: '', sellingPoints: [], actions: [], speech: 'unknown',
-          evidence: [{ field: 'description', source: 'filename', quote: source.filename }], conflicts: [] },
-      })) }) } }] });
+      return Response.json({ choices: [{ message: { content: '{}' } }] });
     }
     visualCalls++;
     const prompt = content.find((part: { type: string }) => part.type === 'text').text;
@@ -81,11 +79,22 @@ try {
       action: { description: '蓝色画面', kind: 'continuous', startFrame: 1, endFrame: total }, qualityIssues: [], coverFrames: [],
     }) } }] });
   };
-  notes = await read(await materials.POST(json(url, { expectedRevision: notes.revision, providerId: provider.id }), route));
+  notes = await read(await materials.POST(json(url, { expectedRevision: notes.revision, visionProviderId: provider.id }), route));
   assert.equal(visualCalls, 1, 'manual descriptions must not prevent required visual range analysis');
+  assert.equal(filenameCalls, 0, '文件名整理由程序直接读，不调用文字模型');
   assert(notes.items[0].analysis?.usableOutUs > 0, 'public results expose the real analysed usable range');
   assert.equal(notes.items[0].profile.id, manualId, 'visual range metadata preserves the authoritative manual profile');
   assert.equal(notes.items[0].profile.content.description, '人工说明先保存');
+  assert.deepEqual(notes.run.progress, {
+    organize: { total: 1, done: 1, failed: 0 }, video: { total: 1, done: 1, failed: 0 },
+    speech: { total: 0, done: 0, failed: 0, noSpeech: 0, noAudio: 0, unconfigured: 0 },
+  });
+  const light = await read(await materials.GET(new NextRequest(`${url}&progress=1`), route));
+  assert.deepEqual(light.run.progress, notes.run.progress, '动态轮询只取轻量进度');
+  assert.equal(light.items, undefined, '轻量进度不返回完整素材列表');
+  notes = await read(await materials.POST(json(url, { expectedRevision: notes.revision }), route));
+  assert.equal(visualCalls, 1, '画面已有缓存时，无视觉模型也不重复调用');
+  assert.equal(notes.run.providers.vision, null, '公共接口允许全缓存运行省略视觉模型');
   console.log('public material analysis: manual description and real visual ranges coexist');
 
   const secondVideo = path.join(root, 'G2_绿色细节.mp4');
@@ -94,20 +103,43 @@ try {
   secondForm.append('files', new File([fs.readFileSync(secondVideo)], 'G2_绿色细节.mp4', { type: 'video/mp4' }));
   await read(await assets.POST(new NextRequest(`http://localhost/api/live-mixcut/assets/import?projectId=${project.id}&formulaBatchId=${project.batchId}`, { method: 'POST', body: secondForm })));
   notes = await read(await materials.GET(new NextRequest(url), route));
-  notes = await read(await materials.POST(json(url, { mode: 'filename', expectedRevision: notes.revision, providerId: provider.id }), route));
-  assert.equal(filenameCalls, 1, 'explicit filename organization uses the existing text provider protocol');
-  assert.equal(visualCalls, 1, 'filename organization does not upload or analyse video frames');
+  assert.equal(notes.defaultSelection.length, 2, '默认勾选选中脚本用到的素材；还没导入脚本时等于整批可用素材');
+  const pendingNamed = notes.items.find((entry: { logicalCode: string }) => entry.logicalCode === 'G2');
+  assert.equal(pendingNamed.analysis, null, '导入后还没点分析，就还没有画面结果');
+  const missingModel = await materials.POST(json(url, { expectedRevision: notes.revision }), route);
+  assert.equal(missingModel.ok, false, '确有新画面工作时仍必须选择视觉模型');
+  assert.match((await missingModel.json()).message, /请选择画面分析模型/);
+  notes = await read(await materials.POST(json(url, { expectedRevision: notes.revision, visionProviderId: provider.id }), route));
+  assert.equal(filenameCalls, 0, '一键分析不调用文字模型');
+  assert.equal(visualCalls, 2, '同一段内容不重复分析，只补新导入的那段');
   const named = notes.items.find((entry: { logicalCode: string }) => entry.logicalCode === 'G2');
-  assert.equal(named.profile.content.description, 'G2_绿色细节.mp4');
-  assert.equal(named.profile.provenance.basis, 'filename_and_table');
-  assert.equal(named.profile.provenance.visualObservation, false);
-  assert.equal(named.analysis, null, 'filename descriptions cannot masquerade as visually verified ranges');
-  assert.equal(notes.items[0].profile.id, manualId);
-  console.log('public material analysis: filename organization is explicit and distinct from video understanding');
+  assert.equal(named.profile.provenance.basis, 'video_frames');
+  assert.equal(named.profile.provenance.visualObservation, true);
+  assert.equal(named.profile.content.description, '实际抽帧的蓝色画面', '画面说明优先于程序底稿');
+  assert.equal(notes.items[0].profile.id, manualId, '人工说明不被后续画面分析覆盖');
+  console.log('public material analysis: one click runs local draft then visual analysis');
 
+  const voiceVideo = path.join(root, 'VO1_口播.mp4');
+  await runFfmpeg(['-f', 'lavfi', '-i', 'color=black:s=96x128:r=24:d=1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', voiceVideo]);
+  const voiceForm = new FormData();
+  voiceForm.append('files', new File([fs.readFileSync(voiceVideo)], 'VO1_口播.mp4', { type: 'video/mp4' }));
+  await read(await assets.POST(new NextRequest(`http://localhost/api/live-mixcut/assets/import?projectId=${project.id}&formulaBatchId=${project.batchId}`, { method: 'POST', body: voiceForm })));
+  notes = await read(await materials.GET(new NextRequest(url), route));
+  const voiceItem = notes.items.find((entry: { logicalCode: string }) => entry.logicalCode === 'VO1');
+  notes = await read(await materials.POST(json(url, { expectedRevision: notes.revision, bindingIds: [voiceItem.bindingId] }), route));
+  assert.equal(visualCalls, 2, '纯口播无视觉模型运行不调用画面模型');
+  assert.equal(notes.run.providers.vision, null, '公共接口允许纯口播省略视觉模型');
+  assert.equal(notes.items.find((entry: { logicalCode: string }) => entry.logicalCode === 'VO1').speech.status, 'unconfigured');
+
+  const thirdVideo = path.join(root, 'G3_红色细节.mp4');
+  await runFfmpeg(['-f', 'lavfi', '-i', 'color=red:s=96x128:r=24:d=1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', thirdVideo]);
+  const thirdForm = new FormData();
+  thirdForm.append('files', new File([fs.readFileSync(thirdVideo)], 'G3_红色细节.mp4', { type: 'video/mp4' }));
+  await read(await assets.POST(new NextRequest(`http://localhost/api/live-mixcut/assets/import?projectId=${project.id}&formulaBatchId=${project.batchId}`, { method: 'POST', body: thirdForm })));
+  notes = await read(await materials.GET(new NextRequest(url), route));
   holdVisual = true;
   const entered = new Promise<void>(resolve => { enteredVisual = resolve; });
-  const late = materials.POST(json(url, { mode: 'video', expectedRevision: notes.revision, providerId: provider.id }), route);
+  const late = materials.POST(json(url, { expectedRevision: notes.revision, visionProviderId: provider.id }), route);
   try {
     await entered;
     notes = await read(await materials.GET(new NextRequest(url), route));
@@ -122,8 +154,9 @@ try {
   }
   notes = await read(await materials.GET(new NextRequest(url), route));
   assert.equal(notes.run.state, 'cancelled');
-  assert.equal(notes.items.find((entry: { logicalCode: string }) => entry.logicalCode === 'G2').analysis, null,
+  assert.equal(notes.items.find((entry: { logicalCode: string }) => entry.logicalCode === 'G3').analysis, null,
     'a late cancelled response must not seed usable ranges for a later model');
+  assert.equal(notes.items[0].profile.id, manualId, '已保存的结果在停止后保留');
   console.log('public material analysis: explicit cancellation rejects late provider results');
 } finally {
   globalThis.fetch = originalFetch;

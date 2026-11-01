@@ -206,7 +206,7 @@ export async function createProductionFixture(options = {}) {
       expectedDraftRevision: draft.draftRevision, excludedKeys: [] }, 'PUT');
     let notes = await request(`${base}/formula/material-notes${q}`);
     if (analyzeMaterials) {
-    notes = await request(`${base}/formula/material-notes${q}`, { expectedRevision: notes.revision, providerId: provider.id, mode: 'video' });
+    notes = await request(`${base}/formula/material-notes${q}`, { expectedRevision: notes.revision, visionProviderId: provider.id });
     assert.equal(notes.run.state, 'completed');
     assert.equal(notes.items.find(item => item.logicalCode === 'G1').analysis.usableInUs, 0);
     assert.equal(notes.items.find(item => item.logicalCode === 'VO1').analysis, null, 'VO is handled by actual speech stage');

@@ -34,9 +34,10 @@ export function createVolcFlashAsrAdapter(env: Environment = process.env): Speec
     configured: Boolean(apiKey),
     identity: Object.freeze({ adapterVersion: 'volc-flash-asr/1' as const, model: resourceId,
       endpointHash: createHash('sha256').update(url).digest('hex') }),
-    async transcribe({ audioPath, durationUs, signal }) {
+    async transcribe({ audioPath, durationUs, signal, retryDelaysMs }) {
       if (!apiKey) throw new Error('火山原声识别未配置：需要 CREATIVE_STUDIO_VOLC_ASR_API_KEY');
       if (!Number.isSafeInteger(durationUs) || durationUs <= 0) throw new Error('转写需要已核验的真实音频长度');
+      const retryDelays = retryDelaysMs ?? RETRY_DELAYS_MS;
       const timeout = AbortSignal.timeout(TIMEOUT_MS);
       const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
       const body = JSON.stringify({ user: { uid: 'creative-studio' },
@@ -55,7 +56,7 @@ export function createVolcFlashAsrAdapter(env: Environment = process.env): Speec
           return { text: '', words: [], noSpeech: { provider: 'volc', statusCode: '20000003' } };
         }
         const busy = status === '55000031' || response.status === 429 || response.status >= 500;
-        if (!busy || attempt >= RETRY_DELAYS_MS.length) {
+        if (!busy || attempt >= retryDelays.length) {
           // 只输出已知类别，不把上游任意响应头（可能含鉴权信息）展示给用户。
           // 45000030 是「这个 Key 没开通该 Resource-Id」，光看状态码会误判成 Key 失效，
           // 用固定提示说明资源未授权，避免误导用户更换有效的 Key。
@@ -65,7 +66,7 @@ export function createVolcFlashAsrAdapter(env: Environment = process.env): Speec
           const code = /^\d{8}$/.test(status ?? '') ? status : `HTTP ${response.status}`;
           throw new SpeechTranscriptionError(`火山原声识别失败（${code}）${hint || (busy ? '：服务繁忙或限流，请稍后重试。' : '：请检查语音服务配置后重试。')}`);
         }
-        await delay(RETRY_DELAYS_MS[attempt], undefined, { signal: requestSignal });
+        await delay(retryDelays[attempt], undefined, { signal: requestSignal });
       }
       const text = typeof payload?.result?.text === 'string' ? payload.result.text.trim() : '';
       // SeedASR 在中英文之间可能返回 {text:' ',start_time:-1,end_time:-1}。

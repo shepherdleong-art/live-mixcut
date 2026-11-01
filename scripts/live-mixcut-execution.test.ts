@@ -122,6 +122,10 @@ try {
     const provider = await providerResponse.json() as { id: string };
     let observedFrames = 0;
     globalThis.fetch = async (url, init) => {
+      // 口播原声在「分析素材」里识别；生成时直接复用这次结果。
+      if (String(url).endsWith('/v1/audio/transcriptions')) {
+        return Response.json({ text: '好擦洗。', words: [{ word: '好擦洗', start: 0.125, end: 2.875 }] });
+      }
       assert.equal(String(url), 'https://execution-vision.invalid/v1/chat/completions');
       const payload = JSON.parse(String(init?.body));
       const content = payload.messages.find((message: { role: string }) => message.role === 'user').content;
@@ -152,12 +156,14 @@ try {
       const analyzed = await organizeFormulaMaterialNotes(db, 'p', batchId, { expectedRevision: before.revision },
         await resolveVideoContentModel(provider.id));
       assert.equal(analyzed.run?.state, 'completed');
-      assert.equal(analyzed.run.succeeded, 1);
+      assert.equal(analyzed.run.succeeded, audioMode === 'mixed' ? 2 : 1);
       assert(observedFrames > 0);
       const material = analyzed.items.find(item => item.logicalCode === 'G1')!;
       assert.deepEqual([material.analysis?.usableInUs, material.analysis?.usableOutUs], [0, 3_000_000]);
       assert.equal(material.profile?.provenance.visualObservation, true);
-      assert.equal(analyzed.items.find(item => item.logicalCode === 'VO1')?.analysis, null);
+      const voice = analyzed.items.find(item => item.logicalCode === 'VO1')!;
+      assert.equal(voice.analysis, null);
+      if (audioMode === 'mixed') assert.equal(voice.speech?.status, 'transcribed', '口播原声在分析素材时识别');
     } finally { globalThis.fetch = originalFetch; }
   }
   const request = await createFormulaGenerationRequest(db, 'p', batchId, { requestKey: 'execute', settingsId: settings.saved!.id, expectedInputRevision: inputRevision + 1 });

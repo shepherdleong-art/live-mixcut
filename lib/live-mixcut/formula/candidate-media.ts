@@ -2,11 +2,11 @@ import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { probeVideoMedia, type VideoMediaProbe } from '../../ffmpeg.ts';
-import { listAssetSources, resolveSourceFilePath, type BatchAssetSourceView, type ManagedSourceLocation } from '../media-catalog.ts';
+import { listAssetSources, resolveSourceFilePath, type BatchAssetSourceView, type LinkedSourceLocation, type ManagedSourceLocation } from '../media-catalog.ts';
 import { assertProjectAssetFileIdentity, projectAssetFileIdentity, type ProjectAssetFileIdentity } from '../project-asset-media.ts';
 
 export interface FormulaVerifiedCandidate {
-  assetId: string; sourceId: string; contentFingerprint: string; location: ManagedSourceLocation;
+  assetId: string; sourceId: string; contentFingerprint: string; location: ManagedSourceLocation | LinkedSourceLocation;
   fileIdentity: ProjectAssetFileIdentity; media: VideoMediaProbe;
 }
 export interface FormulaCandidateSource { id: string; location: BatchAssetSourceView['locationJson'] }
@@ -28,8 +28,10 @@ export async function verifyFormulaCandidate(db: Database.Database, projectId: s
   const sources = listAssetSources(db, assetId);
   for (const frozen of frozenSources) {
     signal.throwIfAborted();
-    if (frozen.location.kind !== 'managed') continue;
-    const actual = sources.find(source => source.id === frozen.id && source.sourceKind === 'managed');
+    // 托管副本做一次哈希 + 文件身份复核；外部链接原片保持两遍哈希。
+    const kind = frozen.location.kind;
+    if (kind !== 'managed' && kind !== 'linked') continue;
+    const actual = sources.find(source => source.id === frozen.id && source.sourceKind === kind);
     if (!actual || JSON.stringify(actual.locationJson) !== JSON.stringify(frozen.location)) continue;
     try {
       const filePath = resolveSourceFilePath(frozen.location);
@@ -41,7 +43,8 @@ export async function verifyFormulaCandidate(db: Database.Database, projectId: s
       signal.throwIfAborted();
       if (media.errorMessage || !Number.isSafeInteger(media.durationUs) || media.durationUs <= 0
         || media.width <= 0 || media.height <= 0 || !Number.isFinite(media.fps) || media.fps <= 0) continue;
-      if (await hashFile(filePath, signal) !== fingerprint) continue;
+      if (kind === 'linked' && await hashFile(filePath, signal) !== fingerprint) continue;
+      // 托管副本不再第二次全量哈希，改用文件身份复核（大小、时间、设备与 inode）。
       assertProjectAssetFileIdentity(filePath, fileIdentity);
       return { assetId, sourceId: frozen.id, contentFingerprint: fingerprint, location: frozen.location, fileIdentity, media };
     } catch { signal.throwIfAborted(); }
