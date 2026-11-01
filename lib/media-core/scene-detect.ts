@@ -1,5 +1,4 @@
-import { spawn } from 'node:child_process';
-import { resolveFfmpegPath } from '../ffmpeg.ts';
+import { resolveFfmpegPath, spawnMediaProcess } from '../ffmpeg.ts';
 
 export interface DetectedSceneRange { startUs: number; endUs: number }
 
@@ -44,40 +43,49 @@ export function detectVideoScenes(input: {
       return;
     }
     const threshold = Math.max(0, Math.min(100, input.threshold ?? 20)) / 100;
-    const child = spawn(resolveFfmpegPath(), [
-      '-i', input.filePath,
-      '-vf', `select='gt(scene,${threshold.toFixed(2)})',metadata=print:file=-`,
-      '-an', '-f', 'null', '-',
-    ], { windowsHide: true });
+    let child: ReturnType<typeof spawnMediaProcess>['child'];
+    let signal: AbortSignal;
+    try {
+      const owned = spawnMediaProcess(resolveFfmpegPath(), [
+        '-i', input.filePath,
+        '-vf', `select='gt(scene,${threshold.toFixed(2)})',metadata=print:file=-`,
+        '-an', '-f', 'null', '-',
+      ], input.signal);
+      child = owned.child;
+      signal = owned.signal;
+    } catch (error) {
+      reject(error);
+      return;
+    }
     let stdout = '';
     let stderr = '';
     let settled = false;
+    let aborted = false;
+    let timedOut = false;
+    let spawnError = false;
+    const fallback = [{ startUs: 0, endUs: input.durationUs }];
     const finish = (ranges: DetectedSceneRange[]) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      input.signal?.removeEventListener('abort', onAbort);
-      resolve(ranges.length ? ranges : [{ startUs: 0, endUs: input.durationUs }]);
+      signal.removeEventListener('abort', onAbort);
+      resolve(ranges.length ? ranges : fallback);
     };
-    const onAbort = () => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      child.kill('SIGKILL');
-      input.signal?.removeEventListener('abort', onAbort);
-      reject(new DOMException('Aborted', 'AbortError'));
-    };
-    input.signal?.addEventListener('abort', onAbort, { once: true });
-    const timer = setTimeout(() => {
-      child.kill('SIGKILL');
-      finish([{ startUs: 0, endUs: input.durationUs }]);
-    }, input.timeoutMs ?? 120_000);
+    const onAbort = () => { aborted = true; child.kill('SIGKILL'); };
+    signal.addEventListener('abort', onAbort, { once: true });
+    if (signal.aborted) onAbort();
+    const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, input.timeoutMs ?? 120_000);
     child.stdout.on('data', (chunk: Buffer) => { stdout = (stdout + chunk.toString()).slice(-512_000); });
     child.stderr.on('data', (chunk: Buffer) => { stderr = (stderr + chunk.toString()).slice(-512_000); });
-    child.on('error', () => finish([{ startUs: 0, endUs: input.durationUs }]));
-    child.on('close', (code) => {
+    child.once('error', () => { spawnError = true; });
+    child.once('close', (code) => {
       if (settled) return;
-      if (code !== 0) finish([{ startUs: 0, endUs: input.durationUs }]);
+      if (aborted) {
+        settled = true;
+        clearTimeout(timer);
+        signal.removeEventListener('abort', onAbort);
+        reject(new DOMException('Aborted', 'AbortError'));
+      } else if (timedOut || spawnError || code !== 0) finish(fallback);
       else finish(buildSceneRanges(input.durationUs, parseSceneCutTimes(stdout, stderr), input.minimumDurationUs));
     });
   });

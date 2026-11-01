@@ -90,7 +90,7 @@ interface ActiveFfmpegProcess {
 const activeFfmpegProcesses = processLifecycle.ffmpegProcesses;
 
 /** Own every direct media child until its actual close, including probes/fallbacks. */
-function spawnMediaProcess(binary: string, args: string[], parentSignal?: AbortSignal) {
+export function spawnMediaProcess(binary: string, args: string[], parentSignal?: AbortSignal) {
   if (processLifecycle.shuttingDown || parentSignal?.aborted) throw makeAbortError('media process aborted before start');
   const shutdown = new AbortController();
   const signal = parentSignal ? AbortSignal.any([parentSignal, shutdown.signal]) : shutdown.signal;
