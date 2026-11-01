@@ -117,6 +117,22 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
   assert.deepEqual(order, ['L0', 'VO1', 'L2', 'VO2', 'L4']);
 }
 
+// ③b AI 返回的原声对应反了：画面仍按公式，声音不能倒序；此时退回逐行配音。
+{
+  const first = material('VO1', [file('VO1', { duration: 8, speech: speech('第二行文案。', 1, 4) })]);
+  const second = material('VO2', [file('VO2', { duration: 8, speech: speech('第一行文案。', 1, 4) })]);
+  const materials = [first, material('G1', [file('G1')]), second];
+  const input = baseInput({
+    script: { scriptNumber: '3b', copyIndex: 1, lines: ['第一行文案。', '第二行文案。'], codes: ['VO1', 'G1', 'VO2'] },
+    materials,
+    judgment: { similar: [{ lineIndex: 1, logicalCode: 'VO1' }, { lineIndex: 0, logicalCode: 'VO2' }], bestVo: null, related: [] },
+  });
+  const { plan, timeline } = build(input, 1);
+  assert.ok(plan.lines.every(line => line.fate === null), '冲突的原声映射不能覆盖文案顺序');
+  assert.equal(timeline.sounds.filter(sound => sound.kind === 'source').length, 0);
+  assert.ok(timeline.warnings.some(message => message.includes('原声顺序')));
+}
+
 // ④ 一段都没对上：AI 挑一段放原片，文案照常全部配音。
 {
   const vo = material('VO4', [file('VO4', { duration: 8, speech: speech('随便说了一句现场的话', 1, 4) })], { voLine: '随便说了一句现场的话' });
@@ -228,15 +244,15 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
     assert.equal(filler.length, 1);
     assert.ok((filler[0].timelineEndFrame - filler[0].timelineStartFrame) >= 24);
   }
-  // 所有素材的有效片段都不到 1 秒：不插短补镜，只报警告。
+  // 所有素材的有效片段都不到 1 秒：不能放静帧，直接让这条成片失败。
   {
     const thin = [material('P1', [file('P1', { in: 1, out: 1.5 })]), material('P9', [file('P9', { in: 1, out: 1.5 })])];
     const input = baseInput({ script: { scriptNumber: '9', copyIndex: 1, lines: ['这一行读三秒六。'], codes: ['P1'] }, materials: thin,
       judgment: { similar: [], bestVo: null, related: [{ lineIndex: 0, assetIds: ['P9'] }] } });
-    const { timeline } = build(input, 3.6);
-    assert.ok(timeline.clips.filter(clip => clip.kind === 'filler')
-      .every(clip => clip.timelineEndFrame - clip.timelineStartFrame >= 24), '补镜不会短于 1 秒');
-    assert.ok(timeline.warnings.some(message => message.includes('补镜不够长')), '补不够要报警告，不能悄悄放一段短画面');
+    const plan = assignFormulaVoice(input);
+    assert.throws(() => arrangeFormulaTime({ plan, materials: input.materials, narrations: takes(plan, 3.6),
+      judgment: input.judgment, scriptNumber: input.script.scriptNumber, copyIndex: input.script.copyIndex }),
+    /可用画面不足|静帧/);
   }
 }
 
@@ -452,7 +468,8 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
     script: { scriptNumber: '22', copyIndex: 1, lines: ['开场一句。', '收尾这句由原片说。'], codes: ['S1', 'VO1'] }, materials });
   const { timeline } = build(input, 2);
   for (const sound of timeline.sounds) {
-    assert.equal(sound.timelineEndUs - sound.timelineStartUs, sound.sourceOutUs - sound.sourceInUs,
+    // 帧边界逐帧取整，两端相减允许 1 微秒的取整差；不能出现拉伸。
+    assert.ok(Math.abs((sound.timelineEndUs - sound.timelineStartUs) - (sound.sourceOutUs - sound.sourceInUs)) <= 1,
       '原声的时间线长度等于它取用的原片长度，收尾不拉伸声音');
   }
   const last = timeline.clips.at(-1)!;

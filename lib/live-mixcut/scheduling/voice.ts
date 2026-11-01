@@ -249,12 +249,30 @@ export function assignFormulaVoice(input: SchedulingInput): VoicePlan {
     anchorSimilarLines(input, slots, lines);
   }
 
+  // A source take is tied to its formula slot. If the AI matches script lines
+  // to slots out of order, keep the picture formula order but do not play the
+  // source take at the wrong point in the script. The lines fall back to TTS.
+  const sourceMappings = slots
+    .filter(slot => slot.anchor !== null)
+    .map(slot => ({ lineIndex: slot.anchor!, slotIndex: slot.index }))
+    .sort((left, right) => left.lineIndex - right.lineIndex);
+  const sourceOrderConflict = sourceMappings.some((entry, index) => index > 0
+    && entry.slotIndex <= sourceMappings[index - 1].slotIndex);
+  if (sourceOrderConflict) {
+    for (const line of lines) if (line.fate?.type === 'source') line.fate = null;
+    for (const slot of slots) {
+      if (slot.anchor === null) continue;
+      slot.anchor = null;
+      slot.role = null;
+    }
+  }
+
   // 公式里的口播按文案用：用到的都放原片，其余不用；一段都没用上时 AI 挑一段。
   const talking = slots.filter(slot => slot.isVo && slot.file);
   // 原声＋配音要挑一段能放原片的；统一配音只当画面，有文件就行。
   const playable = input.voiceMode === 'narration' ? talking : talking.filter(slot => slot.canSpeak);
   let keep: SlotState[] = input.voiceMode === 'mixed' ? slots.filter(slot => slot.anchor !== null) : [];
-  if (!keep.length && playable.length) {
+  if (!keep.length && playable.length && !sourceOrderConflict) {
     const best = pickBestVoiceOver(playable, input.judgment);
     if (best) {
       best.role = input.voiceMode === 'narration' ? 'muted' : 'picked';
@@ -321,6 +339,7 @@ export function assignFormulaVoice(input: SchedulingInput): VoicePlan {
   if (leftovers.length) items.push({ kind: 'ending', lines: leftovers });
 
   const warnings = substituteMissingSlots(input, items);
+  if (sourceOrderConflict) warnings.unshift('AI 返回的原声顺序与脚本文案顺序冲突，已改用配音，避免原声倒序。');
 
   const unusedSlots = slots.filter(slot => slot.unused).map(slot => ({ slotIndex: slot.index, logicalCode: slot.code, reason: slot.unusedReason! }));
   for (const item of items) {

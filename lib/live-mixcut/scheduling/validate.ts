@@ -51,6 +51,22 @@ export function validateFormulaShortFilm(input: ValidateInput): string[] {
     }
     previousEnd = clip.timelineEndFrame;
   }
+  const pictureEnd = timeline.clips.at(-1)?.timelineEndFrame ?? 0;
+  for (const sound of timeline.sounds) {
+    if (sound.timelineEndFrame > pictureEnd) {
+      problems.push(`声音 ${sound.id} 超过最后一段画面，成片会出现静帧或黑场`);
+    }
+  }
+
+  // 声音按脚本文案顺序走；画面顺序由公式决定。两种顺序不能互相覆盖。
+  const lineStarts = timeline.sounds
+    .flatMap(sound => sound.lineIndexes.map(lineIndex => ({ lineIndex, start: sound.timelineStartFrame })))
+    .sort((left, right) => left.lineIndex - right.lineIndex);
+  for (let index = 1; index < lineStarts.length; index += 1) {
+    if (lineStarts[index].start < lineStarts[index - 1].start) {
+      problems.push(`声音没有按脚本文案顺序：第 ${lineStarts[index].lineIndex + 1} 行在第 ${lineStarts[index - 1].lineIndex + 1} 行之前播放`);
+    }
+  }
 
   // 3. 原声和配音不重叠。
   const sounds = [...timeline.sounds].sort((left, right) => left.timelineStartFrame - right.timelineStartFrame);

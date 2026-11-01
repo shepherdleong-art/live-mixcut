@@ -1098,8 +1098,10 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
         message: `渲染对齐偏差过大:画面 ${visualDurationSec.toFixed(3)}s vs 口播 ${bodyDurationSec.toFixed(3)}s（偏差 ${Math.abs(bodyDurationSec - visualDurationSec).toFixed(3)}s）batch=${input.batchId} plan=${input.planId} outputVersion=${input.outputVersionId}`,
       });
     }
-    if (!snapshot.arrangement.preserveGaps && bodyDurationSec > visualDurationSec + 1e-6) filters.push(`[vconcat]fps=24,tpad=stop_mode=clone:stop_duration=${(bodyDurationSec - visualDurationSec).toFixed(6)},trim=duration=${bodyDurationSec.toFixed(6)},setpts=PTS-STARTPTS[vbody]`);
-    else filters.push(`[vconcat]trim=duration=${bodyDurationSec.toFixed(6)},setpts=PTS-STARTPTS[vbody]`);
+    if (!snapshot.arrangement.preserveGaps && bodyDurationSec > visualDurationSec + 1e-6) {
+      if (formulaAudio) throw error('画面总长不足，不能通过定格最后一帧补齐声音');
+      filters.push(`[vconcat]fps=24,tpad=stop_mode=clone:stop_duration=${(bodyDurationSec - visualDurationSec).toFixed(6)},trim=duration=${bodyDurationSec.toFixed(6)},setpts=PTS-STARTPTS[vbody]`);
+    } else filters.push(`[vconcat]trim=duration=${bodyDurationSec.toFixed(6)},setpts=PTS-STARTPTS[vbody]`);
     // 片头静帧接在正文之前。setsar=1 与 clipFilter 一致,否则 concat 会因
     // SAR 不一致失败。
     filters.push(`[${coverInput}:v]trim=duration=${introDurationSec.toFixed(6)},setpts=PTS-STARTPTS,scale=${outputSize.width}:${outputSize.height},crop=${outputSize.width}:${outputSize.height},setsar=1,fps=24,format=yuv420p[intro]`);

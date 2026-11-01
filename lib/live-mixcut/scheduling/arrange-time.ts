@@ -263,7 +263,9 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
       marks.push({ type: 'filler', cause, lineIndexes: [...lineIndexes] });
       remain -= length;
     }
-    if (remain > 0) warnings.push('补镜不够长，这一句声音后面可能没有画面');
+    if (remain > 0) {
+      throw new Error('可用画面不足，无法在不出现静帧的情况下读完这句声音');
+    }
   }
 
   for (const item of plan.items) {
