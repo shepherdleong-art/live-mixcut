@@ -33,13 +33,21 @@ function tones(pcm, duration, offset = 0) {
 }
 let browser, page;
 const pageErrors = [];
+// 素材分析（prepareMixed）会给口播镜头做原声识别，那是素材分析自己的事，
+// 不属于外部配音路径。记下这些调用在 fixture.calls 里的区间，最后从
+// “外部配音不调模型”的断言里排除掉，其余调用仍必须全部为 0。
+const analysisCallRanges = [];
+const callsOutsideAnalysis = () => fixture.calls.filter(
+  (_call, index) => !analysisCallRanges.some(([start, end]) => index >= start && index < end));
 try {
   await fixture.start();
   browser = await chromium.launch({ headless: true, executablePath: path.resolve('packaging/runtime/chrome-headless-shell/chrome-headless-shell') });
   page = await browser.newPage({ viewport: { width: 1600, height: 1100 } });
   page.on('pageerror', error => pageErrors.push(error.message));
   for (const [caseIndex, test] of [{ label: 'lines', duration: 4 }, { label: 'cross-line-cue', duration: 4, cross: true }, { label: 'long-filler', duration: 20 }].entries()) {
+    const callsBeforeAnalysis = fixture.calls.length;
     const c = await fixture.prepareMixed({ productCode: `EXT-${test.label}`, scriptRows: [[12, '本地验收', 2, test.duration, 'VO1 G1', '坐得稳。\n轻松擦洗。']] });
+    analysisCallRanges.push([callsBeforeAnalysis, fixture.calls.length]);
     const url = `${c.base}/formula/external-narration${c.q}`;
     const voice = path.join(fixture.inputsDir, `${test.label}.wav`);
     const args = [];
@@ -207,7 +215,9 @@ try {
     assert.deepEqual(workspace.cards[0].currentFormalArtifact, test.formal);
   }
   assert.equal(fixture.calls.length, beforeCalls, 'restart does not regenerate imported audio');
-  assert.equal(fixture.calls.filter(call => ['tts', 'asr', 'alignment'].includes(call.kind)).length, 0);
+  const externalCalls = callsOutsideAnalysis();
+  assert.deepEqual(externalCalls.filter(call => ['tts', 'asr', 'alignment'].includes(call.kind)),
+    [], 'importing, editing, rendering and exporting external narration never calls TTS/ASR/alignment');
   assert.deepEqual(fixture.errors, []); assert.deepEqual(pageErrors, []);
   report.checks.push('all imported identities, full audio windows, original SRT and formal publications survive restart without provider calls');
   report.calls = fixture.calls; report.pageErrors = pageErrors;

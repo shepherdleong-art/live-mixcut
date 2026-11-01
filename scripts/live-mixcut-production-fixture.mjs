@@ -207,7 +207,8 @@ export async function createProductionFixture(options = {}) {
     let notes = await request(`${base}/formula/material-notes${q}`);
     if (analyzeMaterials) {
     notes = await request(`${base}/formula/material-notes${q}`, { expectedRevision: notes.revision, visionProviderId: provider.id });
-    assert.equal(notes.run.state, 'completed');
+    assert.equal(notes.run.state, controls.failAsr ? 'failed' : 'completed');
+    if (controls.failAsr) assert(notes.run.progress.speech.failed > 0, JSON.stringify(notes.run.progress));
     assert.equal(notes.items.find(item => item.logicalCode === 'G1').analysis.usableInUs, 0);
     assert.equal(notes.items.find(item => item.logicalCode === 'VO1').analysis, null, 'VO is handled by actual speech stage');
     }
