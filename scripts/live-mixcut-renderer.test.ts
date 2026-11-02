@@ -217,11 +217,27 @@ try {
   assert.equal(result.productionReady, true, '真实制作检查通过后的渲染可交给独立审核与发布检查');
   assert.ok(result.formulaExecution?.stageId, '结果保留实际使用的制作检查记录');
   const current = () => getBatchOutputArrangementView(db, 'p', batchId, planId);
+  const independentBaselineSource = toneAmplitude(decoded, intro + 0.25, 0.5, 660);
+  const independentBaselineNarration = toneAmplitude(decoded, intro + 2.25, 0.5, 440);
   function edit(command: Parameters<typeof applyBatchOutputClipEdit>[4]) {
     const state = current();
     return applyBatchOutputClipEdit(db, 'p', batchId, planId, { ...command,
       expectedEditRevision: state.editRevision, expectedOutputVersionId: state.outputVersionId! });
   }
+  edit({ type: 'set_narration_gain', gainDb: -6 });
+  edit({ type: 'set_source_gain', gainDb: -12 });
+  const independentView = current();
+  assert.deepEqual(independentView.formulaPreview!.audioTimeline.clips.map(clip => [clip.kind, clip.gainDb]),
+    [['source', -12], ['narration', -6]], '实拍原声和配音必须能保存不同音量');
+  const independentRender = await renderBatchOutputVersion(renderInput);
+  const independentAudio = await samples(independentRender.videoAbsolutePath);
+  const sourceRatio = toneAmplitude(independentAudio, intro + 0.25, 0.5, 660) / independentBaselineSource;
+  const narrationRatio = toneAmplitude(independentAudio, intro + 2.25, 0.5, 440) / independentBaselineNarration;
+  assert(sourceRatio > 0.22 && sourceRatio < 0.29, `实拍原声实际按 -12dB 渲染：${sourceRatio}`);
+  assert(narrationRatio > 0.44 && narrationRatio < 0.57, `配音实际按 -6dB 渲染：${narrationRatio}`);
+  edit({ type: 'restore_arrangement', snapshot: { ...view, musicTrackId: null, musicGainDb: view.music.gainDb,
+    musicFadeInSec: view.music.fadeInSec, musicFadeOutSec: view.music.fadeOutSec, musicDucking: view.music.ducking,
+    narrationGainDb: view.narration.gainDb } });
   const loudPath = path.join(root, 'storage', 'bgm', 'loud.wav');
   await runFfmpeg(['-f', 'lavfi', '-i', "aevalsrc='0.99*sin(2*PI*1000*t)|0.3*sin(2*PI*1000*t)':c=stereo:s=48000:d=8", '-c:a', 'pcm_s16le', '-y', loudPath]);
   db.prepare('INSERT INTO final_edit_bgm_tracks VALUES (?,?,?,?,?)').run('loud-music', 'bgm/loud.wav', await computeFingerprintFromFile(loudPath), 8_000_000, 'ready');
@@ -254,13 +270,14 @@ try {
   const editedView = current();
   assert.equal(editedView.audioPlan!.bodyDurationUs, 3_500_000);
   assert.equal(editedView.audioPlan!.clips.length, 4);
-  assert.deepEqual(editedView.formulaPreview!.audioTimeline.clips.map(clip => clip.gainDb), [-6, -6, -6, -6]);
+  assert.deepEqual(editedView.formulaPreview!.audioTimeline.clips.map(clip => clip.gainDb), [0, 0, -6, -6],
+    '配音增益不再连带改变实拍原声');
   const edited = await renderBatchOutputVersion(renderInput);
   const editedAudio = await samples(edited.videoAbsolutePath);
   assert(rms(editedAudio, intro + 0.999, 0.002) > 0.025, '连续原声的结构分割处不应增加淡入淡出凹口');
-  for (const [at, hz] of [[0.25, 660], [1.25, 880], [2.6, 440], [3.1, 440]]) {
+  for (const [at, hz, min, max] of [[0.25, 660, 0.1, 0.13], [1.25, 880, 0.1, 0.13], [2.6, 440, 0.05, 0.07], [3.1, 440, 0.05, 0.07]]) {
     const amplitude = toneAmplitude(editedAudio, intro + at, 0.25, hz);
-    assert(amplitude > 0.05 && amplitude < 0.07, `分割/移动后仍使用正确源声音和 -6dB 音量：${at}s / ${hz}Hz / ${amplitude}`);
+    assert(amplitude > min && amplitude < max, `分割/移动后原声保持原增益、配音使用 -6dB：${at}s / ${hz}Hz / ${amplitude}`);
   }
   assert(toneAmplitude(editedAudio, intro + 2.1, 0.25, 440) < 0.001, '移动后原来的配音位置必须安静');
   assert.equal(edited.editRevision, editedView.editRevision);

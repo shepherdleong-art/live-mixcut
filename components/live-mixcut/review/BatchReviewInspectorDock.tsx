@@ -137,6 +137,18 @@ export default function BatchReviewInspectorDock({
   const poolAssetsById = useMemo(() => new Map(poolAssets.map((a) => [a.assetId, a])), [poolAssets]);
   const coverAsset = arrangement?.coverAssetId ? (poolAssetsById.get(arrangement.coverAssetId) ?? null) : null;
 
+  // 实拍原声与配音分别调节，避免两类声音被迫使用同一增益。
+  const sourceClips = arrangement?.audioPlan?.clips.filter(clip => clip.kind === 'source') ?? [];
+  const sourceGainDb = sourceClips[0]?.gainDb ?? NARRATION_GAIN_DB_DEFAULT;
+  const sourceGainKey = JSON.stringify([planId ?? null, arrangement?.outputVersionId, sourceGainDb]);
+  const [prevSourceGainKey, setPrevSourceGainKey] = useState<string | null>(null);
+  const [sourceGainDraft, setSourceGainDraft] = useState(NARRATION_GAIN_DB_DEFAULT);
+  if (sourceGainKey !== prevSourceGainKey) {
+    setPrevSourceGainKey(sourceGainKey);
+    setSourceGainDraft(sourceGainDb);
+  }
+  const sourceGainChanged = sourceGainDraft !== sourceGainDb;
+
   // Narration Gain Draft
   const [prevNarrPlanId, setPrevNarrPlanId] = useState<string | null>(null);
   const [narrationGainDraft, setNarrationGainDraft] = useState(NARRATION_GAIN_DB_DEFAULT);
@@ -519,15 +531,42 @@ export default function BatchReviewInspectorDock({
         {/* TAB 4: 配音与 BGM */}
         {inspectorTab === 'audio' && (
           <div className="space-y-4">
-            {/* 口播音量 */}
-            <div className="rounded-xl bg-surface-subtle p-3 space-y-2 border border-hairline">
+            {sourceClips.length > 0 && <div className="rounded-xl bg-surface-subtle p-3 space-y-2 border border-hairline">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-ink">成片口播音量</span>
-                <span className="text-[10px] tabular-nums text-ink-secondary">{narrationGainDraft.toFixed(0)} dB</span>
+                <span className="text-xs font-semibold text-ink">实拍原声音量</span>
+                <span className="text-[10px] tabular-nums text-ink-secondary">{sourceGainDraft.toFixed(0)} dB</span>
               </div>
-              <p className="text-[10px] text-ink-tertiary">只调整当前成片的口播响度，不改变音频内容与时长。</p>
+              <p className="text-[10px] text-ink-tertiary">只调整当前成片的实拍原声响度，不影响配音。</p>
               <input
                 type="range"
+                aria-label="实拍原声音量"
+                min={NARRATION_GAIN_DB_MIN}
+                max={NARRATION_GAIN_DB_MAX}
+                step={1}
+                value={sourceGainDraft}
+                onChange={(e) => setSourceGainDraft(Number(e.target.value))}
+                className="w-full accent-accent"
+              />
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button type="button" className="btn-secondary h-7 px-2 text-xs" disabled={!sourceGainChanged}
+                  onClick={() => setSourceGainDraft(NARRATION_GAIN_DB_DEFAULT)}>恢复默认</button>
+                <button type="button" className="btn-primary h-7 px-2 text-xs" aria-label="应用原声音量" disabled={!sourceGainChanged}
+                  onClick={() => {
+                    void onMediaEdit(film.planId, { type: 'set_source_gain', gainDb: sourceGainDraft }).then(() => onRefreshFilm(film.planId));
+                  }}>应用音量</button>
+              </div>
+            </div>}
+
+            {/* 配音音量 */}
+            <div className="rounded-xl bg-surface-subtle p-3 space-y-2 border border-hairline">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-ink">配音音量</span>
+                <span className="text-[10px] tabular-nums text-ink-secondary">{narrationGainDraft.toFixed(0)} dB</span>
+              </div>
+              <p className="text-[10px] text-ink-tertiary">只调整当前成片的配音响度，不影响实拍原声。</p>
+              <input
+                type="range"
+                aria-label="配音音量"
                 min={NARRATION_GAIN_DB_MIN}
                 max={NARRATION_GAIN_DB_MAX}
                 step={1}
@@ -547,6 +586,7 @@ export default function BatchReviewInspectorDock({
                 <button
                   type="button"
                   className="btn-primary h-7 px-2 text-xs"
+                  aria-label="应用配音音量"
                   disabled={!narrationGainChanged}
                   onClick={() => {
                     void onMediaEdit(film.planId, {

@@ -1122,7 +1122,7 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
         sourceStartUs: clip.sourceInUs, sourceEndUs: clip.sourceOutUs })));
       for (const [index, clip] of formulaAudio.plan.clips.entries()) {
         const from = (clip.sourceInUs / 1e6).toFixed(6), to = (clip.sourceOutUs / 1e6).toFixed(6);
-        const gain = Math.max(-60, Math.min(24, clip.gainDb + narrationGainDb));
+        const gain = Math.max(-60, Math.min(24, clip.gainDb + (clip.kind === 'narration' ? narrationGainDb : 0)));
         // Decode the original sound on its own clock. Visual inputs are already
         // seeked; reusing their audio would apply the source offset twice.
         // Preserve delayed source tracks by filling to video time zero first.
@@ -1351,6 +1351,7 @@ export async function renderBatchOutputCover(input: BatchCoverRenderInput): Prom
 
     const first = snapshot.coverClip;
     const cover = snapshot.arrangement.cover;
+    const packaging = parsePackagingConfig(snapshot.arrangement.packaging);
     const requestedCoverTime = cover?.timeUs ?? cover?.frameTimeUs ?? cover?.sourceTimeUs;
     const coverFrameTimeUs = requestedCoverTime == null ? snapshot.defaultCoverTimeUs : finiteInteger(requestedCoverTime, 'cover timeUs');
 
@@ -1360,11 +1361,29 @@ export async function renderBatchOutputCover(input: BatchCoverRenderInput): Prom
       coverClip: first,
       coverTimeUs: coverFrameTimeUs,
       arrangementCover: cover,
+      suppressTitle: packaging.enabled,
       frozenCoverConfig: snapshot.frozenCoverConfig,
       outputSize,
       outputPath: coverTemp,
       signal,
     });
+    if (packaging.enabled) {
+      // 单独导出封面也必须走与成片片头相同的包装管线；20 帧静帧视频只用于生成包装层。
+      const coverVideoTemp = path.join(jobDir, `.cover-packaging-${crypto.randomUUID()}.mp4`);
+      const introDurationSec = FINAL_EDIT_INTRO_DURATION_US / 1_000_000;
+      try {
+        await runFfmpeg([
+          '-loop', '1', '-framerate', '24', '-i', coverTemp,
+          '-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000',
+          '-t', introDurationSec.toFixed(6), '-r', '24', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+          '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-shortest', '-y', coverVideoTemp,
+        ], { signal });
+        await renderVideoPackaging({ videoPath: coverVideoTemp, coverPath: coverTemp, config: packaging,
+          totalSec: introDurationSec, staticCover: true, signal });
+      } finally {
+        await fsp.rm(coverVideoTemp, { force: true });
+      }
+    }
 
     report({ phase: 'verifying', completed: null, total: null, percent: null, description: '校验封面产物' });
     assertSignal(signal);

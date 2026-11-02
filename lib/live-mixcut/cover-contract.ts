@@ -35,6 +35,8 @@ export interface CoverContractInput {
     secondary: string;
     styles: { primary: TextStyle; secondary: TextStyle };
   } | null;
+  /** 单独封面与成片片头共用包装层，包装文字和版式必须参与封面缓存身份。 */
+  packaging?: unknown;
 }
 
 export interface FullRenderContractInput {
@@ -206,6 +208,7 @@ export function resolveCoverContract(
       }
     : null;
   const framing = override?.framing ?? null;
+  const packaging = parsePackagingConfig(arrangement.packaging);
 
   return {
     outputVersionId: row.outputVersionId,
@@ -220,6 +223,7 @@ export function resolveCoverContract(
     lutFingerprint,
     framing,
     title,
+    ...(packaging.enabled ? { packaging } : {}),
   };
 }
 

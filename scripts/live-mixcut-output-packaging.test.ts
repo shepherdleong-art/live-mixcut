@@ -268,17 +268,29 @@ try {
   assert.equal(applyBatchOutputClipEdit(db, 'p', randomBatch, legacyPlan, { type: 'reassign_presentation',
     expectedEditRevision: legacy.editRevision, expectedOutputVersionId: legacy.outputVersionId! }).changed, false);
 
-  if (process.argv.includes('--render')) {
-    const { renderBatchOutputVersion } = await import('../lib/live-mixcut/batch-renderer.ts');
+  if (process.argv.includes('--render') || process.argv.includes('--cover-only')) {
+    const { renderBatchOutputVersion, renderBatchOutputCover } = await import('../lib/live-mixcut/batch-renderer.ts');
     const evidence = path.resolve('outputs/formula-output-packaging');
     fs.mkdirSync(evidence, { recursive: true });
     const renderView = () => getBatchOutputArrangementView(db, 'p', batchId, views[1].planId);
     const reports = [];
+    const coverOnly = process.argv.includes('--cover-only');
     for (const template of PACKAGING_TEMPLATE_IDS) {
+      if (coverOnly && template !== 'overlay-minimal') continue;
       const before = renderView();
       applyBatchOutputClipEdit(db, 'p', batchId, before.planId, { type: 'set_packaging',
         config: { ...before.packaging!, template }, expectedEditRevision: before.editRevision, expectedOutputVersionId: before.outputVersionId! });
       const current = renderView();
+      if (coverOnly) {
+        const standalone = await renderBatchOutputCover({ db, projectId: 'p', batchId, batchVersionId: request.batchVersionId,
+          planId: current.planId, outputVersionId: current.outputVersionId! });
+        const output = path.join(evidence, 'standalone-minimal.jpg');
+        fs.copyFileSync(standalone.coverAbsolutePath, output);
+        const titleStats = await sharp(output).extract({ left: 67, top: 160, width: 400, height: 80 }).stats();
+        assert(titleStats.channels.some(channel => channel.stdev > 10), '单独封面必须在标题区域实际渲染包装主标题');
+        console.log(`standalone cover: packaging title and frozen framing rendered at ${standalone.coverAbsolutePath}`);
+        continue;
+      }
       const result = await renderBatchOutputVersion({ db, projectId: 'p', batchId, batchVersionId: request.batchVersionId,
         planId: current.planId, outputVersionId: current.outputVersionId! });
       assert.equal(result.width, 1080); assert.equal(result.height, 1920); assert.equal(result.fps, 24);
@@ -296,6 +308,13 @@ try {
       assert.equal(frames, 68, '两秒正文与20帧封面，包装不延长底片');
       const coverStats = await sharp(result.coverAbsolutePath).stats();
       assert(coverStats.channels.some(channel => channel.stdev > 10), '纯蓝底片上必须实际合成包装内容');
+      const standaloneCover = await renderBatchOutputCover({ db, projectId: 'p', batchId, batchVersionId: request.batchVersionId,
+        planId: current.planId, outputVersionId: current.outputVersionId! });
+      const [expectedPixels, standalonePixels] = await Promise.all([
+        sharp(result.coverAbsolutePath).removeAlpha().raw().toBuffer(),
+        sharp(standaloneCover.coverAbsolutePath).removeAlpha().raw().toBuffer(),
+      ]);
+      assert.deepEqual(standalonePixels, expectedPixels, '单独导出封面必须与成片片头保持相同构图和包装标题');
       fs.copyFileSync(result.videoAbsolutePath, path.join(evidence, `${template}.mp4`));
       fs.copyFileSync(result.coverAbsolutePath, path.join(evidence, `${template}.jpg`));
       await runFfmpeg(['-y', '-ss', '1.4', '-i', result.videoAbsolutePath, '-frames:v', '1', path.join(evidence, `${template}-body.png`)]);
@@ -303,7 +322,7 @@ try {
         videoChecksum: result.videoChecksum, coverChecksum: result.coverChecksum, packaging: current.packaging, framing: current.coverFraming });
       console.log(`${template}: generated formula output rendered with packaging and cover at 1080x1920 / 24fps / 68 frames`);
     }
-    fs.writeFileSync(path.join(evidence, 'summary.json'), JSON.stringify(reports, null, 2));
+    if (!coverOnly) fs.writeFileSync(path.join(evidence, 'summary.json'), JSON.stringify(reports, null, 2));
   }
 } finally {
   globalThis.fetch = originalFetch;

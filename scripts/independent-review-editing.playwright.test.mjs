@@ -173,9 +173,20 @@ try {
   await inspector.locator('textarea').first().press('Tab');
   await poll(async () => (await fixture.request(arrangementUrl)).subtitleCues.some(cue => cue.text === '审片修改后的字幕。'), 'subtitle text edit saved');
   await inspector.getByRole('button', { name: '配音BGM', exact: true }).click();
-  await setRangeWithKeys(inspector.locator('input[type="range"]').first(), 'ArrowLeft', 6);
-  await inspector.getByRole('button', { name: '应用音量', exact: true }).click();
-  await poll(async () => (await fixture.request(arrangementUrl)).narration.gainDb === -6, 'source and narration gain saved');
+  await setRangeWithKeys(inspector.getByRole('slider', { name: '实拍原声音量', exact: true }), 'ArrowLeft', 12);
+  await inspector.getByRole('button', { name: '应用原声音量', exact: true }).click();
+  await poll(async () => {
+    const view = await fixture.request(arrangementUrl);
+    return view.audioPlan.clips.filter(clip => clip.kind === 'source').every(clip => clip.gainDb === -12)
+      && view.narration.gainDb === 0;
+  }, 'source gain saved independently');
+  await setRangeWithKeys(inspector.getByRole('slider', { name: '配音音量', exact: true }), 'ArrowLeft', 6);
+  await inspector.getByRole('button', { name: '应用配音音量', exact: true }).click();
+  await poll(async () => {
+    const view = await fixture.request(arrangementUrl);
+    return view.narration.gainDb === -6
+      && view.audioPlan.clips.filter(clip => clip.kind === 'source').every(clip => clip.gainDb === -12);
+  }, 'narration gain saved without changing source');
   await inspector.getByRole('combobox', { name: '成片背景音乐', exact: true }).selectOption(trackId);
   await inspector.getByRole('button', { name: '试听', exact: true }).click();
   await expect(inspector.getByRole('button', { name: '停止试听', exact: true })).toBeVisible();
@@ -191,7 +202,8 @@ try {
   assert.equal(edited.clips[1].sourceEndUs, 2_750_000);
   assert.equal(edited.clips[1].timelineStartUs, before.clips[1].timelineStartUs);
   assert.equal(edited.clips[1].timelineEndUs, before.clips[1].timelineEndUs);
-  assert(edited.formulaPreview.audioTimeline.clips.every(clip => clip.gainDb === -6), 'both original speech and TTS use the saved gain');
+  assert(edited.formulaPreview.audioTimeline.clips.every(clip => clip.gainDb === (clip.kind === 'source' ? -12 : -6)),
+    'original speech and TTS keep their independently saved gains');
   assert.equal(edited.music.gainDb, -12);
   assert.equal(edited.formulaPreview.music.fileUrl.includes('sourceFingerprint='), true);
   // The public view also contains shared pool usage counts; those intentionally
@@ -213,13 +225,13 @@ try {
   assert(finalFrame.channels[0].mean > 180 && finalFrame.channels[2].mean < 70, 'edited preview renders current red replacement instead of stale G1');
   const editedAudio = decodeAudio(finalFile);
   const levels = [
-    { kind: 'source', at: intro + 0.5, frequency: 660 },
-    { kind: 'narration', at: intro + 3.2, frequency: 440 },
+    { kind: 'source', at: intro + 0.5, frequency: 660, gainDb: -12, min: 0.22, max: 0.29 },
+    { kind: 'narration', at: intro + 3.2, frequency: 440, gainDb: -6, min: 0.44, max: 0.57 },
   ].map(item => {
     const beforeAmplitude = tone(baselineAudio, item.at, item.frequency);
     const afterAmplitude = tone(editedAudio, item.at, item.frequency);
     const ratio = afterAmplitude / beforeAmplitude;
-    assert(ratio > 0.44 && ratio < 0.57, `${item.kind} actual decoded gain follows -6 dB: ${ratio}`);
+    assert(ratio > item.min && ratio < item.max, `${item.kind} actual decoded gain follows ${item.gainDb} dB: ${ratio}`);
     return { ...item, beforeAmplitude, afterAmplitude, ratio };
   });
   const musicAmplitude = tone(editedAudio, intro + 3.2, 1000);

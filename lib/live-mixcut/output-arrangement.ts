@@ -173,6 +173,7 @@ export type BatchOutputClipEdit = (
   /** 原子 BGM 编辑：一次校验曲目并写入全部参数，只递增一次 editRevision。 */
   | { type: 'set_music'; trackId: string | null; gainDb: number; fadeInSec: number; fadeOutSec: number; ducking?: unknown }
   | { type: 'set_narration_gain'; gainDb: number }
+  | { type: 'set_source_gain'; gainDb: number }
   | { type: 'set_subtitle_cue_text'; cueId: string; text: string }
   | { type: 'set_subtitle_style'; style: TextStyle | null }
   | { type: 'move_subtitle_cue'; cueId: string; startUs: number; endUs: number }
@@ -966,7 +967,10 @@ export function applyBatchOutputClipEdit(
       }
       break;
     case 'set_narration_gain':
-      if (!Number.isFinite(edit.gainDb)) throw new BatchDomainError('invalid_input', '口播音量必须是有限数字');
+      if (!Number.isFinite(edit.gainDb)) throw new BatchDomainError('invalid_input', '配音音量必须是有限数字');
+      break;
+    case 'set_source_gain':
+      if (!Number.isFinite(edit.gainDb)) throw new BatchDomainError('invalid_input', '实拍原声音量必须是有限数字');
       break;
     case 'set_subtitle_cue_text':
       if (!nonEmptyString(edit.cueId) || typeof edit.text !== 'string') {
@@ -1482,6 +1486,15 @@ export function applyBatchOutputClipEdit(
       if (nextGainDb === NARRATION_GAIN_DB_DEFAULT) delete nextNarration.gainDb;
       else nextNarration.gainDb = nextGainDb;
       arrangement.narration = nextNarration;
+      visualChanged = true;
+    } else if (edit.type === 'set_source_gain') {
+      const plan = readFormulaOutputAudioPlan(arrangement.audioPlan);
+      if (!plan) throw new BatchDomainError('conflict', '当前成片没有可编辑的实拍原声');
+      const sourceClips = plan.clips.filter(clip => clip.kind === 'source');
+      if (!sourceClips.length) throw new BatchDomainError('conflict', '当前成片没有实拍原声片段');
+      const nextGainDb = normalizeNarrationGainDb(edit.gainDb);
+      if (sourceClips.every(clip => clip.gainDb === nextGainDb)) return unchanged;
+      arrangement.audioPlan = { ...plan, clips: plan.clips.map(clip => clip.kind === 'source' ? { ...clip, gainDb: nextGainDb } : clip) };
       visualChanged = true;
     } else if (edit.type === 'set_subtitle_style') {
       const subtitle = asRecord(arrangement.subtitle) ?? {};

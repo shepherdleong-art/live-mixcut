@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import Database from 'better-sqlite3';
-import { resolveFullRenderContractHash, resolveFullRenderContract, computeFullRenderContractHash } from '../lib/live-mixcut/cover-contract.ts';
+import { resolveFullRenderContractHash, resolveFullRenderContract, computeFullRenderContractHash, resolveCoverContractHash } from '../lib/live-mixcut/cover-contract.ts';
 
 // Public render identity seam. The database supplies frozen inputs; assertions
 // observe only the contract used to queue, reuse and accept rendered outputs.
@@ -75,6 +75,12 @@ try {
     mutate(changed);
     assert.notEqual(identity(changed), baseline, `${label}变化必须使旧视频失效`);
   }
+  identity();
+  const coverBaseline = resolveCoverContractHash(db, 'out');
+  const packaged = { ...arrangement, packaging: { enabled: true, template: 'overlay-minimal', varsOverrides: { title: '新封面标题' } } };
+  identity(packaged);
+  assert.notEqual(resolveCoverContractHash(db, 'out'), coverBaseline, '包装标题或版式变化必须使旧封面缓存失效');
+  identity();
   const metadataOnly = { ...arrangement, review: { decision: 'approved' }, warnings: ['审片提醒'],
     music: { ...arrangement.music, sourceHistory: [{ fileFingerprint: 'sha256:old-music' }] } };
   assert.equal(identity(metadataOnly), baseline, '审核状态、提醒和撤销音乐历史不改变实际渲染输入');

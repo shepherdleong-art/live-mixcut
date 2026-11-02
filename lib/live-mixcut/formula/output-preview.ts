@@ -54,6 +54,6 @@ export function formulaOutputPreviewMedia(projectId: string, batchId: string, pl
         if (!source || source.kind !== clip.kind || clip.sourceOutUs > source.sourceDurationUs) throw new BatchDomainError('conflict', '预览声音来源与当前计划不一致');
         return { id: clip.id, kind: clip.kind, url: url('audio', clip.mediaId), sourceDurationUs: source.sourceDurationUs,
           sourceInUs: clip.sourceInUs, sourceOutUs: clip.sourceOutUs, timelineStartUs: clip.timelineStartUs, timelineEndUs: clip.timelineEndUs,
-          gainDb: Math.max(-60, Math.min(24, clip.gainDb + gainDb)) };
+          gainDb: Math.max(-60, Math.min(24, clip.gainDb + (clip.kind === 'narration' ? gainDb : 0))) };
       }) } };
 }
