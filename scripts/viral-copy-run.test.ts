@@ -1,0 +1,356 @@
+import { seedLiveMixcutProjects } from './live-mixcut-test-helpers.ts';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import Database from 'better-sqlite3';
+import ExcelJS from 'exceljs';
+
+/**
+ * 07 写脚本：运行控制（真 SQLite、假文本模型）。
+ *
+ * 覆盖：前置检查、冻结、正常写完、份数、停止和继续、单条重试、调用上限、
+ * 文风缓存命中、并发 2、上次运行没正常结束的收尾。
+ * 不调用任何真实收费模型；素材画面分析和原声识别用缓存直接写。
+ */
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'viral-copy-run-'));
+process.env.CREATIVE_STUDIO_DATA_ROOT = root;
+process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
+process.env.CREATIVE_STUDIO_VOLC_ASR_API_KEY = 'fake-asr-key';
+process.env.CREATIVE_STUDIO_VOLC_ASR_URL = 'https://asr-fixture.invalid/transcribe';
+delete process.env.FINAL_EDIT_ALIGNMENT_BASE_URL;
+delete process.env.FINAL_EDIT_ALIGNMENT_API_KEY;
+delete process.env.FINAL_EDIT_ALIGNMENT_MODEL;
+const db = new Database(path.join(root, 'workbench.db'));
+
+const VO_LINE = '养猫三年，我终于敢买真皮沙发了。';
+const REF_TEXT = '开头先问：你家客厅是不是也不大？\n中间说：挑沙发那阵子，我跑了很多家店。\n结尾给理由：喜欢就早点下手。';
+const TEMPLATE_ROWS = [
+  ['脚本编号', '类目', '子类目', '模板名称', '标题', '参考文案', '结构拆解', '结构摘要', '模板ID'],
+  ['J1', '沙发', '真皮沙发', '云朵真皮沙发', '客厅不大也能放的真皮沙发', REF_TEXT, '钩子>痛点>卖点>逼单', '先问一句再说顾虑', 'tpl-1'],
+  ['J2', '沙发', '功能沙发', '占位模板', '占位', '测试文本', '', '', 'tpl-2'],
+];
+
+/** 和 copywriter 测试同款：按提示词里的 kind 回答的假模型，并记录并发峰值。 */
+function makeRunModel(handlers: {
+  draft?: (attempt: number, callIndex: number) => unknown;
+  delayMs?: number;
+  onDraft?: (attempt: number) => void;
+}) {
+  const calls: string[] = [];
+  const counters = { draft: 0, style: 0, filter: 0, humanize: 0, smooth: 0, note: 0, length: 0 };
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const echo = (payload: Record<string, unknown>) => ({
+    text: (payload.segments as Array<{ label: string; text: string }>)
+      .map(segment => `${segment.label}${segment.text}`).join('\n'),
+  });
+  const model = {
+    id: 'fake-run-text', name: '假运行模型', model: 'fake-run/1',
+    async complete(input: { systemPrompt: string; userPrompt: string }) {
+      const payload = JSON.parse(input.userPrompt) as Record<string, unknown>;
+      const rawKind = String(payload.kind ?? payload.task ?? '');
+      if (rawKind === 'compare_selling_points_with_materials') {
+        // 06 的卖点↔镜头对照：只给第 1 条卖点找到镜头。
+        return { matches: [{ pointId: 'SP1', materialCodes: ['G1'] }] };
+      }
+      const kind = rawKind.replace(/^viral_/, '');
+      calls.push(kind);
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      try {
+        if (handlers.delayMs) await new Promise(resolve => setTimeout(resolve, handlers.delayMs));
+        if (kind === 'filter') { counters.filter += 1; return { keep: [1, 2] }; }
+        if (kind === 'style') {
+          counters.style += 1;
+          return { 说话感觉: '像朋友聊天', 开头词: ['你家'], 句长: '短句', 钩子套路: '先问一句', 结尾方式: '给理由', 禁用词: ['绝了'] };
+        }
+        if (kind === 'draft') {
+          counters.draft += 1;
+          handlers.onDraft?.(counters.draft);
+          return handlers.draft?.(counters.draft, counters.draft) ?? draftVariant(counters.draft);
+        }
+        if (kind === 'humanize') { counters.humanize += 1; return echo(payload); }
+        if (kind === 'smooth') { counters.smooth += 1; return echo(payload); }
+        if (kind === 'note') { counters.note += 1; return { note: '把模板里的顾虑换成了真皮打理，保留了先问后答的节奏。' }; }
+        if (kind === 'length') { counters.length += 1; return payload.currentDraft; }
+        throw new Error(`测试没有为 ${kind} 准备回答`);
+      } finally {
+        inFlight -= 1;
+      }
+    },
+  };
+  return { model, calls, counters, stats: () => ({ maxInFlight }) };
+}
+
+/** 每条文案一套写法：钩子逐字写口播台词，痛点/卖点/逼单都换，避免整批判重命中。 */
+function draftVariant(index: number) {
+  const variants = [
+    { title: '真皮沙发放心养猫', coverPrimary: '养猫也能买真皮', pain: '怕猫抓、又怕不好打理，很多人卡在这一步。', selling: '这张沙发用半青皮，猫爪划一下也不心疼。', cta: '点下方链接看看。' },
+    { title: '养猫家庭选沙发', coverPrimary: '关键看皮面', pain: '担心猫抓，也担心难清理，这些顾虑我都懂。', selling: '半青皮这个材质，钥匙划一下也不留印子。', cta: '喜欢就点下方链接。' },
+    { title: '客厅里养猫也能用', coverPrimary: '打理不麻烦', pain: '家里有猫，选沙发怕抓花，我也纠结很久。', selling: '这张沙发的皮面用的是半青皮，摸着扎实。', cta: '想看细节点下方链接。' },
+  ];
+  const variant = variants[(index - 1) % variants.length];
+  return {
+    title: variant.title,
+    coverTitleParts: { primary: variant.coverPrimary, secondary: '沙发怎么挑' },
+    note: '',
+    segments: [
+      { label: '钩子', text: VO_LINE, refs: [] },
+      { label: '痛点', text: variant.pain, refs: [1] },
+      { label: '卖点', text: variant.selling, refs: [2] },
+      { label: '逼单', text: variant.cta, refs: [] },
+    ],
+  };
+}
+
+/** 首稿两次都不合法：模拟这条文案失败。 */
+const badDraft = () => ({ segments: [] });
+
+try {
+  db.pragma('foreign_keys=ON');
+  db.exec("CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL); INSERT INTO projects VALUES ('p','写文案');");
+  const { runFfmpeg } = await import('../lib/ffmpeg.ts');
+  const { checkBatchProductionReadiness } = await import('../lib/live-mixcut/readiness.ts');
+  const { schemaUpgradeRuntimePaths } = await import('../lib/schema-upgrade/runtime.ts');
+  const { createBatchProduction } = await import('../lib/live-mixcut/versions.ts');
+  const { registerManagedCopy } = await import('../lib/live-mixcut/media-catalog.ts');
+  const { registerFormulaAssetBinding } = await import('../lib/live-mixcut/formula/material-bindings.ts');
+  const { organizeFormulaMaterialNotes, readFormulaMaterialNotes } = await import('../lib/live-mixcut/formula/material-notes.ts');
+  const { saveFormulaSourceSpeechCache } = await import('../lib/live-mixcut/formula/speech-cache.ts');
+  const { captureFormulaSpeechService } = await import('../lib/live-mixcut/formula/speech-provider.ts');
+  const { VIDEO_ACTION_ANALYSIS_METHOD: method } = await import('../lib/media-core/adapters/video-analysis.ts');
+  const { importViralTemplateLibrary } = await import('../lib/live-mixcut/viral/templates.ts');
+  const {
+    startViralWriteRun, cancelViralWriteRun, continueViralWriteRun, retryViralCopy,
+    readViralWriteProgress, readViralWriteOverview, estimateViralWriteSettings,
+  } = await import('../lib/live-mixcut/viral/copy-run.ts');
+  const { compareSellingPointsWithMaterials } = await import('../lib/live-mixcut/viral/comparisons.ts');
+  const options = { db, ...schemaUpgradeRuntimePaths(root) };
+  assert.equal((await checkBatchProductionReadiness(options)).available, true);
+  seedLiveMixcutProjects(options, ['p']);
+
+  const batch = createBatchProduction(db, 'p', '写文案', undefined, { planningMode: 'formula' });
+  const file = path.join(root, 'shot.mp4');
+  await runFfmpeg(['-f', 'lavfi', '-i', 'color=red:s=64x64:r=24:d=1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', file]);
+  const asset = await registerManagedCopy(db, 'p', { sourcePath: file });
+  const g1 = registerFormulaAssetBinding(db, 'p', batch, { assetId: asset,
+    sourcePath: '素材/G1_钩子镜头_悬念-抗造_淘宝信息流_单人出镜_猫爪划皮面.mp4' });
+  const vo1 = registerFormulaAssetBinding(db, 'p', batch, { assetId: asset,
+    sourcePath: `素材/VO1_通用口播话术_口播-真人_全平台_单人出镜_“${VO_LINE}”.mp4` });
+
+  // 画面分析：本地写结果，不调模型；口播写原声识别缓存。
+  const notes = readFormulaMaterialNotes(db, 'p', batch);
+  const vision = { id: 'fake-vision', name: '假画面', model: 'fake/1', analyze: async () => ({
+    method, durationUs: 3_000_000, summary: '猫爪划过皮面', sellingPoints: [],
+    semanticTags: [], qualityIssues: [], coverFrameTimesUs: [],
+    usableRanges: [{ startUs: 600_000, endUs: 2_500_000, qualityScore: 0.9 }],
+    scenes: [{ startUs: 0, endUs: 3_000_000, description: '猫爪划过皮面', labels: [], qualityScore: 0.9 }],
+  }) };
+  await organizeFormulaMaterialNotes(db, 'p', batch, { expectedRevision: notes.revision, bindingIds: [g1.id] }, vision);
+  const speechService = captureFormulaSpeechService();
+  assert.equal(speechService.configured, true);
+  saveFormulaSourceSpeechCache(db, 'p', { contentFingerprint: vo1.contentFingerprint,
+    serviceIdentityJson: JSON.stringify(speechService.identity),
+    result: { algorithmVersion: 'formula-source-speech/1', executionReady: false, assetId: asset,
+      contentFingerprint: vo1.contentFingerprint, status: 'transcribed', sourceId: 'fixture-source',
+      mediaDurationUs: 5_000_000, reviewStatus: 'pending', text: `三二一开始。${VO_LINE}OK.`,
+      words: [
+        { text: '三二一开始', startUs: 0, endUs: 1_200_000 },
+        { text: '养猫三年', startUs: 1_200_000, endUs: 2_000_000 },
+        { text: '我终于敢买真皮沙发了', startUs: 2_000_000, endUs: 3_800_000 },
+        { text: 'OK', startUs: 4_200_000, endUs: 4_400_000 },
+      ], audioStreamIndex: 0, transcriptionIdentity: null } });
+
+  // 卖点库：2 条勾选的卖点（v12 的 factText 列）。
+  const now = new Date().toISOString();
+  const libraryId = 'lib-1';
+  db.prepare(`INSERT INTO live_mixcut_viral_selling_point_libraries
+    (id,projectId,revision,sourceFingerprint,modelJson,status,reportJson,createdAt)
+    VALUES (?,'p',1,'fp','{}','ready',?,?)`).run(libraryId,
+    JSON.stringify({ pages: [{ pageIndex: 0, filename: 'detail.png', width: 1200, height: 4000, tileCount: 1, productName: '云朵沙发', category: '沙发', brand: '' }] }), now);
+  const insertPoint = db.prepare(`INSERT INTO live_mixcut_viral_selling_points
+    (id,libraryId,ordinal,title,factText,detail,evidence,limitsJson,checked,createdAt)
+    VALUES (?,?,?,?,?,?,?,?,?,?)`);
+  insertPoint.run('sp1', libraryId, 0, '半青皮', '采用半青皮，皮面厚 1.2 毫米', '半青皮耐刮', '详情页原文一', '["仅中荔枝纹款"]', 1, now);
+  insertPoint.run('sp2', libraryId, 1, '高靠背', '靠背高 97 厘米', '靠背 97 厘米', '详情页原文二', '[]', 1, now);
+
+  // 模板库：一条可用 + 一条不可用。
+  const book = new ExcelJS.Workbook();
+  const sheet = book.addWorksheet('沙发');
+  for (const row of TEMPLATE_ROWS) sheet.addRow(row);
+  const bytes = Buffer.from(await book.xlsx.writeBuffer());
+  const imported = await importViralTemplateLibrary(db, { bytes, filename: '模板.xlsx' });
+  assert.equal(imported.counts.usable, 1);
+
+  // 1. 总览：前置条件齐、预估、冻结前的显示数据。
+  let overview = readViralWriteOverview(db, 'p', batch);
+  assert.equal(overview.readiness.ok, true, overview.readiness.messages.join('；'));
+  assert.equal(overview.readiness.checkedPoints, 2);
+  assert.equal(overview.readiness.usableTemplates, 1);
+  assert(overview.readiness.voiceLineCount >= 1);
+  assert.deepEqual(overview.material.voiceLines, [VO_LINE], '口播台词逐字取自文件名');
+  assert.equal(overview.material.groups.some(group => group.group === '悬念-抗造'), true);
+  assert.equal(overview.run, null);
+  assert.deepEqual(overview.sellingPoints.points.map(point => [point.id, point.checked]), [['sp1', true], ['sp2', true]]);
+
+  const estimate = estimateViralWriteSettings({ platformCounts: { 淘宝信息流: 2 }, copies: 2 });
+  assert.deepEqual(estimate, { scriptCount: 2, outputCount: 4, estimatedCalls: 22, estimatedSeconds: 220, overLimit: false },
+    '每条约 11 次调用，并发 2、每次按 20 秒估');
+
+  // 2. 开始前检查：缺画面分析 / 缺原声 / 没勾卖点 / 没模板，都要写清缺什么。
+  db.prepare('DELETE FROM live_mixcut_formula_material_analysis WHERE contentFingerprint=?').run(g1.contentFingerprint);
+  overview = readViralWriteOverview(db, 'p', batch);
+  assert.equal(overview.readiness.ok, false);
+  assert.match(overview.readiness.messages.join('；'), /画面分析/);
+  await assert.rejects(startViralWriteRun(db, 'p', batch, { platformCounts: { 淘宝信息流: 1 }, providerId: 'fake-run-text' },
+    makeRunModel({}).model), /画面分析/);
+
+  await organizeFormulaMaterialNotes(db, 'p', batch,
+    { expectedRevision: readFormulaMaterialNotes(db, 'p', batch).revision, bindingIds: [g1.id] }, vision);
+  db.prepare('DELETE FROM live_mixcut_formula_source_speech_cache WHERE projectId=?').run('p');
+  overview = readViralWriteOverview(db, 'p', batch);
+  assert.match(overview.readiness.messages.join('；'), /原声识别/);
+
+  saveFormulaSourceSpeechCache(db, 'p', { contentFingerprint: vo1.contentFingerprint,
+    serviceIdentityJson: JSON.stringify(captureFormulaSpeechService().identity),
+    result: { algorithmVersion: 'formula-source-speech/1', executionReady: false, assetId: asset,
+      contentFingerprint: vo1.contentFingerprint, status: 'transcribed', sourceId: 'fixture-source',
+      mediaDurationUs: 5_000_000, reviewStatus: 'pending', text: `三二一开始。${VO_LINE}OK.`,
+      words: [
+        { text: '三二一开始', startUs: 0, endUs: 1_200_000 },
+        { text: '养猫三年', startUs: 1_200_000, endUs: 2_000_000 },
+        { text: '我终于敢买真皮沙发了', startUs: 2_000_000, endUs: 3_800_000 },
+      ], audioStreamIndex: 0, transcriptionIdentity: null } });
+
+  db.prepare('UPDATE live_mixcut_viral_selling_points SET checked=0').run();
+  overview = readViralWriteOverview(db, 'p', batch);
+  assert.match(overview.readiness.messages.join('；'), /卖点/);
+  db.prepare('UPDATE live_mixcut_viral_selling_points SET checked=1').run();
+  db.prepare('UPDATE live_mixcut_viral_template_entries SET disabled=1').run();
+  overview = readViralWriteOverview(db, 'p', batch);
+  assert.match(overview.readiness.messages.join('；'), /模板/);
+  db.prepare('UPDATE live_mixcut_viral_template_entries SET disabled=0').run();
+  assert.equal(readViralWriteOverview(db, 'p', batch).readiness.ok, true);
+
+  // 3. 先跑一次 06 的卖点↔镜头对照：写文案时主卖点只挑有镜头的卖点。
+  const comparisonModel = makeRunModel({}).model;
+  await compareSellingPointsWithMaterials(db, 'p', batch, { libraryId, model: comparisonModel });
+
+  // 4. 正常写：冻结、并发 2、同一模板第二次写命中文风缓存、整批不重复。
+  const firstModel = makeRunModel({ delayMs: 5 });
+  const capturedDrafts: Array<Record<string, unknown>> = [];
+  const firstRunModel = {
+    ...firstModel.model,
+    async complete(input: { systemPrompt: string; userPrompt: string }) {
+      const payload = JSON.parse(input.userPrompt) as Record<string, unknown>;
+      if (payload.kind === 'viral_draft') capturedDrafts.push(payload);
+      return firstModel.model.complete(input);
+    },
+  };
+  const firstRun = await startViralWriteRun(db, 'p', batch,
+    { platformCounts: { 淘宝信息流: 1 }, durations: { 淘宝信息流: 15 }, copies: 1, providerId: 'fake-run-text' },
+    firstRunModel);
+  assert.equal(firstRun.run?.state, 'completed');
+  assert.deepEqual(firstRun.run?.counts, { total: 1, ready: 1, failed: 0, queued: 0, writing: 0 });
+  assert.equal(firstRun.scripts.length, 1, '份数 1 时一条文案一行');
+  assert.equal(firstRun.scripts[0].status, 'ready');
+  assert(firstRun.scripts[0].bodyText.includes(VO_LINE), '口播台词逐字保留');
+  assert.equal(firstRun.scripts[0].lines.at(-1)?.paragraph, 'cta');
+  assert(firstRun.scripts[0].callCount > 0);
+  assert.equal(firstModel.counters.style, 1, '第一次写要分析文风');
+  const draftPayload = capturedDrafts[0] as { sellingPoints?: Array<{ title: string; hasFootage: boolean | null }>; rules?: string[] };
+  assert.deepEqual(draftPayload.sellingPoints?.map(point => [point.title, point.hasFootage]),
+    [['半青皮', true], ['高靠背', false]], '06 有结果时，卖点带上有没有镜头');
+  assert(draftPayload.rules?.some(rule => rule.includes('无镜头')), '提示词写进「没镜头的卖点最多带一句」');
+  assert.equal(firstRun.run?.frozen?.pointCount, 2, '卖点勾选冻结进运行');
+  assert.equal(firstRun.run?.frozen?.promptVersion, 'viral-copy-v1');
+  assert.equal(firstRun.run?.plan.length, 1);
+  assert.equal(firstRun.run?.settings?.copies, 1);
+  assert.equal(firstRun.scripts[0].template.name, '云朵真皮沙发');
+  assert.equal(firstRun.scripts[0].platform, '淘宝信息流');
+  assert.equal(firstRun.run?.callCount, firstRun.scripts.reduce((sum, script) => sum + script.callCount, 0));
+
+  const secondModel = makeRunModel({ delayMs: 5 });
+  const secondRun = await startViralWriteRun(db, 'p', batch,
+    { platformCounts: { 淘宝信息流: 2 }, copies: 1, providerId: 'fake-run-text' }, secondModel.model);
+  assert.equal(secondRun.run?.state, 'completed');
+  assert.deepEqual(secondRun.run?.counts, { total: 2, ready: 2, failed: 0, queued: 0, writing: 0 });
+  assert.equal(secondRun.scripts.length, 2, '两条文案两行');
+  assert.equal(secondRun.scripts[0].bodyText === secondRun.scripts[1].bodyText, false, '整批两条文案不重复');
+  assert.equal(secondModel.counters.style, 0, '同一模板第二次写不再分析文风（缓存命中）');
+  assert(secondModel.stats().maxInFlight <= 2, '并发不超过 2');
+
+  // 4. 份数：一条文案两行，文案相同、只有第一份记调用次数。
+  const copiesRun = await startViralWriteRun(db, 'p', batch,
+    { platformCounts: { 抖音: 1 }, copies: 2, providerId: 'fake-run-text' }, makeRunModel({}).model);
+  assert.equal(copiesRun.scripts.length, 2, '份数 2 时一条文案两行');
+  assert.deepEqual(copiesRun.scripts.map(script => script.ordinal), [0, 1]);
+  assert.equal(copiesRun.scripts[0].bodyText, copiesRun.scripts[1].bodyText);
+  assert(copiesRun.scripts[0].callCount > 0);
+  assert.equal(copiesRun.scripts[1].callCount, 0, '多出的份次不额外调用模型');
+  assert.equal(copiesRun.run?.counts.total, 1);
+
+  // 5. 停止和继续：慢模型运行中点停止；已存结果保留，继续只补没写完的。
+  const slow = makeRunModel({ delayMs: 300 });
+  const startPromise = startViralWriteRun(db, 'p', batch,
+    { platformCounts: { 小红书: 2 }, durations: { 小红书: 30 }, providerId: 'fake-run-text' }, slow.model);
+  let running = null as null | ReturnType<typeof readViralWriteProgress>;
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    running = readViralWriteProgress(db, 'p', batch);
+    if (running?.state === 'running' && running.counts.writing > 0) break;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.equal(running?.state, 'running');
+  assert(running.counts.writing > 0);
+  cancelViralWriteRun(db, 'p', batch, { runId: running.id });
+  const stopped = await startPromise;
+  assert.equal(stopped.run?.state, 'cancelled');
+  assert(stopped.run!.counts.queued + stopped.run!.counts.ready >= 1, '没写完的回到排队，已写好的保留');
+  assert(stopped.run!.counts.writing === 0);
+
+  const resumed = await continueViralWriteRun(db, 'p', batch, { runId: stopped.run!.id }, makeRunModel({}).model);
+  assert.equal(resumed.run?.state, 'completed');
+  assert.equal(resumed.run?.counts.queued, 0);
+  assert.equal(resumed.run?.counts.ready, 2, '继续只补没写完的');
+
+  // 6. 单条失败不影响其他条、可重试；失败原因写得清。
+  const failing = makeRunModel({ draft: () => badDraft() });
+  const failedRun = await startViralWriteRun(db, 'p', batch,
+    { platformCounts: { 详情页: 1 }, copies: 1, providerId: 'fake-run-text' }, failing.model);
+  assert.equal(failedRun.run?.state, 'failed');
+  assert.equal(failedRun.scripts[0].status, 'failed');
+  assert.match(failedRun.scripts[0].errorMessage!, /首稿/);
+  assert.equal(failedRun.run?.errors.length, 1);
+  assert.equal(failedRun.run?.errors[0].copyIndex, 1);
+  assert(failedRun.scripts[0].callCount <= 12, '单条调用有上限');
+  const retried = await retryViralCopy(db, 'p', batch,
+    { runId: failedRun.run!.id, copyIndex: 1 }, makeRunModel({}).model);
+  assert.equal(retried.scripts[0].status, 'ready');
+  assert.equal(retried.run?.state, 'completed');
+
+  // 7. 上次运行没正常结束：租约过期后读一次，标为已停止、写到一半的回到排队。
+  const staleId = 'stale-run';
+  const old = new Date(Date.now() - 10 * 60_000).toISOString();
+  const nowIso = new Date().toISOString();
+  db.prepare(`INSERT INTO live_mixcut_viral_write_runs
+    (id,projectId,batchId,sellingPointLibraryId,state,phase,settingsJson,frozenJson,templatePlanJson,
+     countsJson,errorsJson,callCount,message,startedAt,updatedAt)
+    VALUES (?,?,?,?,'running','writing','{}','{}','[]','{}','[]',0,NULL,?,?)`)
+    .run(staleId, 'p', batch, libraryId, nowIso, old);
+  db.prepare(`INSERT INTO live_mixcut_viral_scripts
+    (id,runId,projectId,batchId,templateEntryId,templateSnapshotJson,platform,copyIndex,ordinal,status,
+     title,coverTitleJson,bodyText,linesJson,notesJson,callCount,errorMessage,createdAt,updatedAt)
+    VALUES (?,?,?,?,NULL,'{}','抖音',1,0,'writing','','{"primary":"","secondary":""}','','[]','{}',0,NULL,?,?)`)
+    .run('stale-script', staleId, 'p', batch, old, old);
+  const settled = readViralWriteOverview(db, 'p', batch);
+  assert.equal(settled.run?.state, 'cancelled');
+  assert.match(settled.run?.message ?? '', /没有正常结束/);
+  assert.equal(settled.scripts[0].status, 'queued');
+
+  console.log('viral-copy-run: 前置检查、冻结、份数、停止继续、单条重试、调用上限、缓存与并发通过');
+} finally {
+  db.close();
+  fs.rmSync(root, { recursive: true, force: true });
+}
