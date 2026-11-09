@@ -240,7 +240,8 @@ function speechOf(cleaned: FormulaSourceSpeech): SchedulingSpeech | null {
 const natural = (left: string, right: string): number => left.localeCompare(right, 'en', { numeric: true });
 
 function schedulingFile(binding: { assetId: string; contentFingerprint: string; sourceName: string },
-  logicalCode: string, durationUs: number, usableInUs: number, usableOutUs: number, speech: SchedulingSpeech | null): SchedulingFile | null {
+  logicalCode: string, durationUs: number, usableInUs: number, usableOutUs: number, speech: SchedulingSpeech | null,
+  action: { startUs: number; doneUs: number | null; endUs: number; seen: boolean } | null = null): SchedulingFile | null {
   const inUs = Math.max(0, Math.min(usableInUs, durationUs));
   const outUs = Math.min(usableOutUs, durationUs);
   if (speech) {
@@ -250,8 +251,11 @@ function schedulingFile(binding: { assetId: string; contentFingerprint: string; 
       logicalCode, durationUs, usableInUs: range.inUs, usableOutUs: range.outUs, speech };
   }
   if (outUs <= inUs) return null;
+  const protectedOutUs = action && action.seen && action.doneUs !== null && action.doneUs > action.startUs
+    ? Math.min(outUs, action.doneUs, action.startUs + 5_000_000) : null;
   return { assetId: binding.assetId, contentFingerprint: binding.contentFingerprint, fileName: binding.sourceName,
-    logicalCode, durationUs, usableInUs: inUs, usableOutUs: outUs, speech: null };
+    logicalCode, durationUs, usableInUs: inUs, usableOutUs: outUs, speech: null,
+    ...(protectedOutUs !== null ? { protectedInUs: inUs, protectedOutUs } : {}) };
 }
 
 /**
@@ -285,7 +289,8 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
         : analysis?.durationUs ?? durations.get(binding.assetId) ?? 0;
       if (durationUs <= 0) continue;
       const file = spoken ? schedulingFile(binding, logicalCode, durationUs, 0, durationUs, spoken)
-        : analysis ? schedulingFile(binding, logicalCode, durationUs, analysis.usableInUs, analysis.usableOutUs, null)
+        : analysis ? schedulingFile(binding, logicalCode, durationUs, analysis.usableInUs, analysis.usableOutUs, null,
+          analysis.action ?? null)
           : isVo ? schedulingFile(binding, logicalCode, durationUs, 0, durationUs, null) : null;
       if (file) files.push(file);
     }
@@ -300,7 +305,8 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
       const analysis = notes.get(binding.id)?.analysis ?? null;
       const durationUs = analysis?.durationUs ?? durations.get(binding.assetId) ?? 0;
       if (!analysis || durationUs <= 0) continue;
-      const file = schedulingFile(binding, logicalCode, durationUs, analysis.usableInUs, analysis.usableOutUs, null);
+      const file = schedulingFile(binding, logicalCode, durationUs, analysis.usableInUs, analysis.usableOutUs, null,
+        analysis.action ?? null);
       if (file) files.push(file);
     }
     if (!files.length) continue;

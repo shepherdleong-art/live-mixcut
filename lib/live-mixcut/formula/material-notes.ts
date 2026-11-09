@@ -76,6 +76,8 @@ export interface FormulaMaterialSpeechView {
 export type FormulaMaterialAnalysisView = Pick<FormulaMaterialAnalysis, 'id' | 'durationUs' | 'usableInUs' | 'usableOutUs' | 'description'> & {
   /** 动作打点：有效区间要至少覆盖 [startUs, doneUs]，别把准备动作当成正片。 */
   action: FormulaMaterialAnalysis['analysis']['action'] | null;
+  /** 分析给的代表帧，封面取其中间帧。 */
+  coverFrameTimesUs: number[];
 };
 export type FormulaMaterialStage = 'organize' | 'video' | 'speech';
 export interface FormulaMaterialRunProgress {
@@ -308,7 +310,8 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
       stale: Boolean(profile && profile.inputFingerprint !== inputFingerprint),
       analysis: analysis ? { id: analysis.id, durationUs: analysis.durationUs, usableInUs: analysis.usableInUs,
         usableOutUs: analysis.usableOutUs, description: analysis.description,
-        action: analysis.analysis.method === 'action-frames/1' ? analysis.analysis.action ?? null : null } : null,
+        action: analysis.analysis.method === 'action-frames/1' ? analysis.analysis.action ?? null : null,
+        coverFrameTimesUs: analysis.analysis.coverFrameTimesUs ?? [] } : null,
       speech: voiceOver ? materialSpeechView(binding.id, binding.voLine, speechService,
         speechCaches.get(binding.contentFingerprint), run?.errors ?? []) : null };
   });

@@ -191,7 +191,7 @@ export function formulaJudgmentPrompt(input: FormulaJudgmentInput): { systemProm
  * 格式不对重试一次；仍不对或调用报错，就抛错让这条成片失败（写明原因，可重试）。
  */
 export async function judgeFormulaFilm(db: Database.Database, projectId: string, input: FormulaJudgmentInput,
-  model: TextJsonModel, signal: AbortSignal): Promise<FormulaJudgmentView> {
+  model: TextJsonModel, signal: AbortSignal, fallbackModel: TextJsonModel | null = null): Promise<FormulaJudgmentView> {
   signal.throwIfAborted();
   validateInput(input);
   const fingerprint = formulaJudgmentFingerprint(input, model);
@@ -199,22 +199,30 @@ export async function judgeFormulaFilm(db: Database.Database, projectId: string,
   if (cached) return cached;
   const { systemPrompt, userPrompt } = formulaJudgmentPrompt(input);
   let judgment: SchedulingJudgment | null = null;
+  let activeModel = model;
+  let usedFallback = false;
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
     signal.throwIfAborted();
     let response: unknown;
     try {
-      response = await model.complete({ systemPrompt, userPrompt, signal });
+      response = await activeModel.complete({ systemPrompt, userPrompt, signal });
     } catch (error) {
       signal.throwIfAborted();
-      // 模型回了无效 JSON 算「格式不对」，重试一次；网络或接口报错直接失败。
+      // 模型回了无效 JSON 算「格式不对」，重试一次；网关不可达时可用显式备用模型再试一次。
       if (isFormatError(error) && attempt < MAX_ATTEMPTS) continue;
       if (isFormatError(error)) break;
-      throw new BatchDomainError('invalid_input', `AI 判断调用失败（${model.name} · ${model.model}），请检查模型配置后重试`);
+      if (fallbackModel && !usedFallback) {
+        usedFallback = true;
+        activeModel = fallbackModel;
+        continue;
+      }
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new BatchDomainError('invalid_input', `AI 判断调用失败（${activeModel.name} · ${activeModel.model}）：${detail}`);
     }
     signal.throwIfAborted();
     judgment = parseJudgment(response, input);
     if (judgment) break;
   }
   if (!judgment) throw new BatchDomainError('invalid_input', 'AI 判断返回格式不正确，重试后仍失败，请重新生成这条成片');
-  return saveFormulaJudgment(db, projectId, input, model, judgment, fingerprint);
+  return saveFormulaJudgment(db, projectId, input, activeModel, judgment, fingerprint);
 }

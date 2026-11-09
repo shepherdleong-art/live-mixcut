@@ -3,7 +3,7 @@ import { BatchDomainError } from '../errors.ts';
 import { readFormulaGenerationRequest, type FormulaGenerationRequest } from './generation.ts';
 import type { FormulaStage } from './selection-store.ts';
 import { recheckSelectionFiles, selectFormulaOutput } from './selection.ts';
-import { resolveFormulaReplacementModel } from './replacements.ts';
+import { resolveFormulaJudgmentFallbackModel, resolveFormulaReplacementModel } from './replacements.ts';
 import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
 import { readFormulaStageOverrides } from './reselection.ts';
 import { findReusableFormulaSpeech, queueFormulaSpeech, readFormulaSpeechStage } from './speech-store.ts';
@@ -109,7 +109,8 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
           : await (async () => {
             const model = await resolveModel(request, claim.task.projectId, 'judgment');
             if (!model) throw new BatchDomainError('invalid_input', 'AI 判断使用的脚本模型未配置或不可用，请到设置中检查后重试');
-            return judgeFormulaFilm(db, claim.task.projectId, input.judgment, model, signal);
+            const fallback = await resolveFormulaJudgmentFallbackModel(request);
+            return judgeFormulaFilm(db, claim.task.projectId, input.judgment, model, signal, fallback);
           })();
         signal.throwIfAborted();
         const result: FormulaJudgmentStageResult = { status: 'ready', algorithmVersion: 'formula-judgment-stage/1',

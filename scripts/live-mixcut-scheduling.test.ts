@@ -12,13 +12,16 @@ import {
 
 const US = 1_000_000;
 
-function file(assetId: string, options: { in?: number; out?: number; duration?: number; speech?: SchedulingSpeech | null } = {}): SchedulingFile {
+function file(assetId: string, options: { in?: number; out?: number; duration?: number; speech?: SchedulingSpeech | null;
+  protectedIn?: number; protectedOut?: number } = {}): SchedulingFile {
   return {
     assetId, contentFingerprint: `fp-${assetId}`, fileName: `${assetId}.mp4`, logicalCode: assetId,
     durationUs: Math.round((options.duration ?? 6) * US),
     usableInUs: Math.round((options.in ?? 1) * US),
     usableOutUs: Math.round((options.out ?? 5) * US),
     speech: options.speech ?? null,
+    ...(options.protectedOut === undefined ? {} : { protectedInUs: Math.round((options.protectedIn ?? 1) * US),
+      protectedOutUs: Math.round(options.protectedOut * US) }),
   };
 }
 
@@ -76,6 +79,17 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
   assert.equal(timeline.clips.filter(clip => clip.kind === 'filler').length, 0);
   // 3 句 × 2 秒 + 0.75 秒收尾。
   assert.equal(timeline.totalDurationUs, Math.round(6.75 * US), '成片时长以读完为准，最后多放 0.75 秒收尾');
+}
+
+// ①.1 动作打点保护：台词只有 1 秒，但动作到 3 秒才完成，镜头不能提前切走。
+{
+  const materials = [material('P1', [file('P1', { in: 1, out: 5, protectedIn: 1, protectedOut: 3 })]),
+    material('S1', [file('S1')])];
+  const input = baseInput({ script: { scriptNumber: '1', copyIndex: 1, lines: ['第一句文案。', '第二句文案。'], codes: ['P1', 'S1'] }, materials });
+  const { timeline } = build(input, 1);
+  const shot = timeline.clips.find(clip => clip.logicalCode === 'P1')!;
+  assert.equal(shot.sourceInUs, 1 * US);
+  assert.equal(shot.sourceOutUs, 3 * US, '画面至少覆盖到动作完成');
 }
 
 // ② 文案里逐字写着口播台词：这一行不配音，由那段口播的原片来说。

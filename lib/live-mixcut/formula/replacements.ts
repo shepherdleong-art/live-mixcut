@@ -111,6 +111,18 @@ export async function resolveFormulaReplacementModel(request: FormulaGenerationR
   return model;
 }
 
+/** 公司网关不可达时的显式备用模型（只在设置了环境变量时启用）。 */
+export async function resolveFormulaJudgmentFallbackModel(request: FormulaGenerationRequest): Promise<TextJsonModel | null> {
+  const providerId = process.env.LIVE_MIXCUT_JUDGMENT_FALLBACK_PROVIDER?.trim();
+  if (!providerId) return null;
+  try {
+    return await resolveTextJsonModel(providerId, { refType: 'live_mixcut_judgment', refId: request.id },
+      { maxTokens: 16_384, timeoutMs: 180_000 });
+  } catch {
+    return null;
+  }
+}
+
 function plainObject(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }

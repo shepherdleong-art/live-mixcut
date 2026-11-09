@@ -42,7 +42,7 @@ export function captureFormulaPresentationProject(db: Database.Database, project
     if (!sellingPoints.length) return base;
     const leather = points.map(point => point.title).find(title => title.includes('牛皮'));
     const packagingTitle = leather ? shortPoint(leather) : sellingPoints[0];
-    const packagingSubtitle = sellingPoints.find(point => point !== packagingTitle) ?? packagingTitle;
+    const packagingSubtitle = leather ? shortPoint(leather) : sellingPoints[0];
     const scripts = batchId
       ? db.prepare(`SELECT copyIndex,title FROM live_mixcut_viral_scripts
           WHERE batchId=? AND status='ready' AND deleted=0`).all(batchId) as Array<{ copyIndex: number; title: string }>
@@ -54,9 +54,28 @@ export function captureFormulaPresentationProject(db: Database.Database, project
   }
 }
 
-/** 封面优先用全景产品镜头，不在第一个镜头的第一帧上偷懒。 */
-function pickCoverClip(request: FormulaGenerationRequest, timeline: Extract<FormulaTimelineResult, { status: 'planned' }>) {
-  const bindingByAsset = new Map(request.input.materialIndex.bindings.map(binding => [binding.assetId, binding]));
+/** 封面优先用全景产品镜头（无人出镜的整体外观），不在第一个镜头的第一帧上偷懒。 */
+function pickCoverAsset(request: FormulaGenerationRequest, planId: string, timeline: Extract<FormulaTimelineResult, { status: 'planned' }>) {
+  const bindings = request.input.materialIndex.bindings;
+  const notes = new Map(request.input.materialNotes.map(note => [note.source.assetId, note]));
+  const wide = bindings.filter(binding => {
+    const name = binding.sourceName ?? '';
+    return /整体外观/u.test(name) && !/单人出镜|人物使用/u.test(name);
+  });
+  const candidates = wide.length ? wide : bindings.filter(binding => {
+    const name = binding.sourceName ?? '';
+    return /整体外观|全景/u.test(name) && !/单人出镜|人物使用/u.test(name);
+  });
+  if (candidates.length) {
+    const index = createHash('sha256').update(String(planId)).digest().readUInt32BE(0) % candidates.length;
+    const binding = candidates[index];
+    const analysis = notes.get(binding.assetId)?.analysis;
+    const duration = analysis?.durationUs ?? 0;
+    const times = analysis?.coverFrameTimesUs ?? [];
+    const timeUs = times.find(time => time > 0) ?? Math.round(duration * 0.4);
+    return { assetId: binding.assetId, timeUs };
+  }
+  const bindingByAsset = new Map(bindings.map(binding => [binding.assetId, binding]));
   const noteByAsset = new Map(request.input.materialNotes.map(note => [note.source.assetId, note]));
   const score = (clip: (typeof timeline.duration.clips)[number]): number => {
     const binding = bindingByAsset.get(clip.assetId);
@@ -64,13 +83,16 @@ function pickCoverClip(request: FormulaGenerationRequest, timeline: Extract<Form
     const name = binding?.sourceName ?? '';
     const description = noteByAsset.get(clip.assetId)?.analysis?.description ?? '';
     let value = clip.hasSourceSpeech || /^VO/.test(code) ? 100 : 0;
-    if (/整体外观|全景/.test(name)) value -= 8;
+    if (/单人出镜|人物使用|两人/u.test(name)) value += 8;
+    if (/无人出镜/u.test(name)) value -= 8;
+    if (/整体外观|全景/u.test(name)) value -= 6;
     if (/全景|整体/.test(description)) value -= 4;
     if (/^S/.test(code)) value -= 2;
     else if (/^P/.test(code)) value -= 1;
     return value;
   };
-  return [...timeline.duration.clips].sort((left, right) => score(left) - score(right))[0] ?? timeline.duration.clips[0];
+  const clip = [...timeline.duration.clips].sort((left, right) => score(left) - score(right))[0] ?? timeline.duration.clips[0];
+  return { assetId: clip.assetId, timeUs: Math.round(clip.sourceInUs + (clip.sourceOutUs - clip.sourceInUs) * 0.4) };
 }
 
 function choose(request: Pick<FormulaGenerationRequest, 'seed'>, planId: string, kind: string, ids: string[]): string {
@@ -152,9 +174,18 @@ export function initialFormulaPresentation(request: FormulaGenerationRequest, pl
   const words = timeline.words.map(({ text, startUs, endUs }) => ({ text, startUs, endUs }));
   const project = request.input.presentationProject ?? {};
   const output = request.outputs.find(output => output.planId === planId);
-  const scriptTitle = output ? project.scriptTitles?.[String(output.copyIndex)] : undefined;
-  const coverTitle = scriptTitle && project.packagingSubtitle
-    ? { primary: scriptTitle, secondary: project.packagingSubtitle }
+  // scriptKey 形如「1:7」，后半段才是 AI 脚本的份次；output.copyIndex 是公式份次，不能拿来对标题。
+  const viralCopyIndex = output?.scriptKey.includes(':') ? Number(output.scriptKey.split(':').at(-1)) : output?.copyIndex;
+  const scriptTitle = viralCopyIndex ? project.scriptTitles?.[String(viralCopyIndex)] : undefined;
+  const points = project.sellingPoints ?? [];
+  const pickPoint = (pattern: RegExp) => points.find(point => pattern.test(point));
+  const coverSubtitle = /框架|实木|耐造|耐用|承重/u.test(scriptTitle ?? '')
+    ? pickPoint(/框架|实木|承重/u)
+    : /标准|放心/u.test(scriptTitle ?? '')
+      ? pickPoint(/标准|质检/u)
+      : pickPoint(/牛皮|皮/u);
+  const coverTitle = scriptTitle && (coverSubtitle ?? project.packagingSubtitle)
+    ? { primary: scriptTitle, secondary: coverSubtitle ?? project.packagingSubtitle! }
     : undefined;
   const vars = buildPackagingVars({ project, coverTitle, subtitleCues: words.map(word => ({ ...word, textSource: 'script' })) });
   const cues = buildLocalPointCues({ narrationText: words.map(word => word.text).join('，'), words, subtitleCues: words,
@@ -165,14 +196,13 @@ export function initialFormulaPresentation(request: FormulaGenerationRequest, pl
     text: cue.displayText, startSec: (cue.startUs + FINAL_EDIT_INTRO_DURATION_US) / 1e6,
     endSec: (cue.endUs + FINAL_EDIT_INTRO_DURATION_US) / 1e6,
   }));
-  const coverClip = pickCoverClip(request, timeline);
-  if (!coverClip) throw new BatchDomainError('conflict', '没有可用于封面的已排片画面');
-  const coverTimeUs = Math.round(coverClip.sourceInUs + (coverClip.sourceOutUs - coverClip.sourceInUs) * 0.4);
+  const cover = pickCoverAsset(request, planId, timeline);
+  if (!cover) throw new BatchDomainError('conflict', '没有可用于封面的已排片画面');
   return {
     presentationLocks: { packaging: false, cover: false },
     formulaPresentation: { version: 1, packagingMode: production.packaging.mode, templateId,
       coverMode: production.cover.mode, presetId, presetName: preset?.name ?? null },
-    cover: { assetId: coverClip.assetId, timeUs: coverTimeUs,
+    cover: { assetId: cover.assetId, timeUs: cover.timeUs,
       ...(style ? { framing: structuredClone(style.framing), title: { primary: vars.title, secondary: vars.subtitle,
         styles: { primary: structuredClone(style.primary), secondary: structuredClone(style.secondary) } } } : {}) },
     packaging: parsePackagingConfig({ enabled: templateId !== null, template: templateId ?? undefined,

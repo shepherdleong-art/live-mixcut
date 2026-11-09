@@ -252,13 +252,16 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
       const file = choose(tooShort);
       if (!file) break;
       const range = usableFrames(file);
-      const capacity = range.outFrame - range.inFrame;
+      // 动作镜头当补镜时，从动作结束之后取，避免只播到准备/开始就切走。
+      const startFrame = file.protectedOutUs !== undefined
+        ? Math.max(range.inFrame, microsecondsToFrames(file.protectedOutUs)) : range.inFrame;
+      const capacity = range.outFrame - startFrame;
       if (capacity < MIN_FILLER_FRAMES) { tooShort.add(file.assetId); continue; }
       const length = Math.min(Math.max(remain, MIN_FILLER_FRAMES), capacity);
       used.add(file.assetId);
       pushedClip({ id: `clip:${clips.length}`, kind: 'filler', logicalCode: file.logicalCode ?? file.fileName, assetId: file.assetId,
         contentFingerprint: file.contentFingerprint, fileName: file.fileName,
-        sourceInUs: framesToMicroseconds(range.inFrame), sourceOutUs: framesToMicroseconds(range.inFrame + length),
+        sourceInUs: framesToMicroseconds(startFrame), sourceOutUs: framesToMicroseconds(startFrame + length),
         lineIndexes: [...lineIndexes], fillerCause: cause }, length);
       marks.push({ type: 'filler', cause, lineIndexes: [...lineIndexes] });
       remain -= length;
@@ -274,7 +277,12 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
       const file = item.file;
       const range = usableFrames(file);
       const need = lineDurationFrames(item.lineIndexes);
-      let length = Math.min(need, range.outFrame - range.inFrame);
+      const capacity = range.outFrame - range.inFrame;
+      // 动作打点保护：镜头必须演到动作完成，不能只播准备/开始就切走。
+      const protectedFrames = file.protectedOutUs !== undefined && file.protectedOutUs > file.protectedInUs!
+        ? Math.min(capacity, Math.max(0, microsecondsToFrames(file.protectedOutUs) - range.inFrame))
+        : 0;
+      let length = Math.max(Math.min(need, capacity), protectedFrames);
       const short = need - length;
       const spareTail = microsecondsToFrames(file.durationUs) - (range.inFrame + length);
       if (short > 0 && short <= BORROW_MAX_FRAMES && spareTail >= short) {

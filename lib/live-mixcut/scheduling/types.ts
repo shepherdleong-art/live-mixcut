@@ -10,7 +10,7 @@
  * 本模块照搬原型 outputs/2026-10-28-实拍混剪排片原型/实拍混剪排片原型.html 的 `Rules.assemble`。
  */
 
-export const SCHEDULING_VERSION = 'formula-scheduling/2' as const;
+export const SCHEDULING_VERSION = 'formula-scheduling/3' as const;
 
 /** 收尾：最后一句声音之后，最后一个画面多放 0.75 秒。 */
 export const TAIL_US = 750_000;
@@ -53,6 +53,9 @@ export interface SchedulingFile {
   usableOutUs: number;
   /** 仅口播镜头：清洗后的原声。 */
   speech: SchedulingSpeech | null;
+  /** 分析画面标出的动作起止；画面至少要覆盖到这里，不能只拍准备动作。 */
+  protectedInUs?: number;
+  protectedOutUs?: number;
 }
 
 export interface SchedulingSlotMaterial {
