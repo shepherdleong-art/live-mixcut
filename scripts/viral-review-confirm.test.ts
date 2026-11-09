@@ -291,7 +291,15 @@ try {
   });
   assert.equal(fixed.saved!.settings.selections.every(item => item.copies === 1), true);
 
-  console.log('viral-review-confirm: 审表字段、基线并列、未确认拦截、六列一致、幂等、AI 脚本固定 1 份通过');
+  // 确认并保存设置后，第二步能真的发起生成：每条成片一份，输出计划数与审表一致。
+  const generated = await createFormulaGenerationRequest(db, 'p', batchB, {
+    requestKey: 'after-confirm', expectedInputRevision: fixed.inputRevision, settingsId: fixed.saved!.id,
+  });
+  assert.equal(generated.outputs.length, plannedCount, '确认后第二步能生成这批 AI 脚本');
+  assert.deepEqual(generated.outputs.map(item => item.copyIndex), Array.from({ length: plannedCount }, () => 1),
+    '每行固定 1 份');
+
+  console.log('viral-review-confirm: 审表字段、基线并列、未确认拦截、六列一致、幂等、AI 脚本固定 1 份、确认后生成通过');
 } finally {
   db.close();
   fs.rmSync(root, { recursive: true, force: true });
