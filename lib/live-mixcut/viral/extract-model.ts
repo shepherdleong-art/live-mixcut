@@ -159,21 +159,43 @@ export async function resolveSellingPointModel(providerId: string): Promise<Vira
           ...(input.feedback ? { feedback: input.feedback } : {}),
         }),
         temperature: 0.4,
-        maxTokens: 6_000,
-        timeoutMs: 3 * 60_000,
+        maxTokens: 8_000,
+        timeoutMs: 4 * 60_000,
         signal: input.signal,
       });
-      const groups = raw && Array.isArray(raw.sellingPoints) ? raw.sellingPoints : [];
+      // 模型偶尔换字段名或把事实编号写成数字/对象；宽容解析，别因为形状差异整轮白跑。
+      const groups = [raw?.sellingPoints, raw?.points, raw?.groups, raw?.items]
+        .find((value): value is unknown[] => Array.isArray(value)) ?? [];
+      const textOf = (value: unknown, keys: string[]): string => {
+        for (const key of keys) {
+          const field = value && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined;
+          if (typeof field === 'string' && field.trim()) return field.trim();
+        }
+        return '';
+      };
+      const idOf = (value: unknown): string | null => {
+        if (typeof value === 'string' && value.trim()) return value.trim().toUpperCase();
+        if (typeof value === 'number' && Number.isFinite(value)) return `F${value}`;
+        if (value && typeof value === 'object') {
+          const record = value as Record<string, unknown>;
+          for (const key of ['id', 'factId', 'fact_id']) {
+            const field = record[key];
+            if (typeof field === 'string' && field.trim()) return field.trim().toUpperCase();
+          }
+        }
+        return null;
+      };
       const organized: ViralOrganizedPoint[] = [];
       for (const item of groups) {
         if (!item || typeof item !== 'object') continue;
         const group = item as Record<string, unknown>;
-        if (typeof group.title !== 'string' || typeof group.detail !== 'string' || !Array.isArray(group.factIds)) continue;
-        organized.push({
-          title: group.title.trim(),
-          detail: group.detail.trim(),
-          factIds: group.factIds.filter((id): id is string => typeof id === 'string'),
-        });
+        const title = textOf(group, ['title', 'name', 'summary']);
+        const detail = textOf(group, ['detail', 'description', 'text']);
+        const rawIds = [group.factIds, group.facts, group.fact_ids]
+          .find((value): value is unknown[] => Array.isArray(value)) ?? [];
+        const factIds = [...new Set(rawIds.map(idOf).filter((id): id is string => id !== null))];
+        if (!title || !detail || !factIds.length) continue;
+        organized.push({ title, detail, factIds });
       }
       if (!organized.length) throw new Error('卖点整理没有返回结果');
       return organized;
