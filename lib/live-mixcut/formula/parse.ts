@@ -1,3 +1,5 @@
+import { normalizeViralPlatforms, type ViralPlatform } from '../viral/platforms.ts';
+
 /** 编号解析只读取资料，不执行 Excel 或自然语言中的指令。 */
 export function normalizeLogicalCode(value: string): string {
   const code = value.normalize('NFKC').trim().toUpperCase();
@@ -16,6 +18,22 @@ export interface FormulaMaterialFilename {
   wide: boolean;
   /** 全景体验：P 镜头，并且文件名含「全景」。 */
   wideExperience: boolean;
+  /**
+   * 素材分组：分镜总表格式里按 `_` 切分的第 3 段（从 0 数），如「悬念-抗造」「材质-牛皮」。
+   * 文件名不是这个格式（没有素材编号）时为空字符串。
+   */
+  group: string;
+  /**
+   * 平台标注：分镜总表格式里按 `_` 切分的第 4 段（从 0 数），多个平台用「-」连接。
+   * 「抖快」算抖音；「全平台」或没写表示不限，这里是空数组。
+   */
+  platforms: ViralPlatform[];
+}
+
+/** 去掉视频扩展名再按 `_` 切段；扩展名不影响分组和平台标注。 */
+function filenameSegments(filename: string): string[] {
+  const stem = filename.trim().replace(/\.(?:mp4|mov|m4v|avi|webm|mkv)$/i, '');
+  return stem.normalize('NFKC').split('_').map(segment => segment.trim());
 }
 
 /** 从素材文件名直接读出编号、口播台词和两种全景标记；不依赖表格，也不调模型。 */
@@ -27,12 +45,16 @@ export function parseMaterialFilename(filename: string): FormulaMaterialFilename
   const logicalCode = match ? normalizeLogicalCode(match[1]) : null;
   const quoted = /“([^”]*)”|"([^"]*)"/.exec(original);
   const voLine = quoted ? (quoted[1] ?? quoted[2] ?? '').trim() || null : null;
+  // 分镜总表格式以素材编号开头；没有编号的文件名按「不是这个格式」处理。
+  const segments = filenameSegments(original);
   return {
     logicalCode,
     excludedReason: /(?:^|[\s_.\-])(?:PREVIEW|PROXY|预览|代理)(?=[\s_.\-]|$)/.test(name) ? 'preview' : null,
     voLine,
     wide: name.includes('整体外观') && name.includes('无人出镜'),
     wideExperience: Boolean(logicalCode?.startsWith('P')) && name.includes('全景'),
+    group: logicalCode && segments.length > 2 ? segments[2] : '',
+    platforms: logicalCode && segments.length > 3 ? normalizeViralPlatforms(segments[3]) : [],
   };
 }
 

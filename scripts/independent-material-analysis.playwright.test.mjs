@@ -138,7 +138,7 @@ workbook.addWorksheet('识别工作表').addRows([
 const bookBytes = Buffer.from(await workbook.xlsx.writeBuffer());
 const ffmpeg = (await import('ffmpeg-static')).default;
 const videos = [];
-for (const [filename, color] of [['G1_正面.mp4', 'blue'], ['P7_细节.mp4', 'green']]) {
+for (const [filename, color] of [['G1_钩子镜头_悬念-抗造_抖快_单人出镜.mp4', 'blue'], ['P7_产品卖点展示_材质-牛皮_小红书-详情页_无人出镜.mp4', 'green']]) {
   const file = path.join(root, filename);
   const generated = spawnSync(ffmpeg, ['-y', '-f', 'lavfi', '-i', `color=${color}:s=96x128:r=24:d=1.5`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', file], { encoding: 'utf8', timeout: 20_000 });
   assert.equal(generated.status, 0, generated.stderr);
@@ -170,20 +170,33 @@ try {
   await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(videos);
   await expect.poll(async () => (await notes()).items.length, { timeout: 15_000 }).toBe(2);
   await expect(page.getByText(/已选 2 段/)).toBeVisible();
+  // 清单和右侧详情直接显示文件名里的素材分组和平台标注。
+  const g1TagsRow = page.getByRole('row').filter({ hasText: 'G1_钩子镜头_悬念-抗造_抖快_单人出镜.mp4' });
+  const p7TagsRow = page.getByRole('row').filter({ hasText: 'P7_产品卖点展示_材质-牛皮_小红书-详情页_无人出镜.mp4' });
+  await expect(g1TagsRow).toContainText('悬念-抗造');
+  await expect(g1TagsRow).toContainText('抖音');
+  await expect(p7TagsRow).toContainText('材质-牛皮');
+  await expect(p7TagsRow).toContainText('小红书、详情页');
+  await g1TagsRow.click();
+  await expect(page.locator('aside')).toContainText('素材分组：悬念-抗造');
+  await expect(page.locator('aside')).toContainText('平台标注：抖音');
+  await p7TagsRow.click();
+  await expect(page.locator('aside')).toContainText('素材分组：材质-牛皮');
+  await expect(page.locator('aside')).toContainText('平台标注：小红书、详情页');
   // 点左侧一行，右侧视频预览、文件名和详情同步切换。
   const initial = await notes();
   const g1Item = initial.items.find(item => item.logicalCode === 'G1');
   const p7Item = initial.items.find(item => item.logicalCode === 'P7');
-  await page.getByRole('row').filter({ hasText: 'G1_正面.mp4' }).click();
+  await page.getByRole('row').filter({ hasText: 'G1_钩子镜头_悬念-抗造_抖快_单人出镜.mp4' }).click();
   await expect(page.locator('aside video')).toHaveAttribute('src', new RegExp(g1Item.source.assetId));
-  await expect(page.locator('aside')).toContainText('G1_正面.mp4');
-  await page.getByRole('row').filter({ hasText: 'P7_细节.mp4' }).click();
+  await expect(page.locator('aside')).toContainText('G1_钩子镜头_悬念-抗造_抖快_单人出镜.mp4');
+  await page.getByRole('row').filter({ hasText: 'P7_产品卖点展示_材质-牛皮_小红书-详情页_无人出镜.mp4' }).click();
   await expect(page.locator('aside video')).toHaveAttribute('src', new RegExp(p7Item.source.assetId));
-  await expect(page.locator('aside')).toContainText('P7_细节.mp4');
+  await expect(page.locator('aside')).toContainText('P7_产品卖点展示_材质-牛皮_小红书-详情页_无人出镜.mp4');
   const previewBox = await page.locator('aside video').boundingBox();
   assert(previewBox && previewBox.height > 100, '视频预览完整显示');
   await page.screenshot({ path: path.join(evidence, 'preview-switch.png'), fullPage: true });
-  await page.getByRole('row').filter({ hasText: 'G1_正面.mp4' }).click();
+  await page.getByRole('row').filter({ hasText: 'G1_钩子镜头_悬念-抗造_抖快_单人出镜.mp4' }).click();
   assert.equal(calls.length, 0, 'import cannot start AI');
   await page.reload({ waitUntil: 'networkidle' });
   assert.equal(calls.length, 0, 'refresh cannot start AI');
@@ -215,16 +228,16 @@ try {
   await page.getByRole('button', { name: '保存生成设置', exact: true }).click();
   await expect(page.getByText('设置已保存，尚未开始制作。', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '准备素材', exact: true }).click();
-  const g1ScopeRow = page.getByRole('row').filter({ hasText: 'G1_正面.mp4' });
-  const p7ScopeRow = page.getByRole('row').filter({ hasText: 'P7_细节.mp4' });
+  const g1ScopeRow = page.getByRole('row').filter({ hasText: 'G1_钩子镜头_悬念-抗造_抖快_单人出镜.mp4' });
+  const p7ScopeRow = page.getByRole('row').filter({ hasText: 'P7_产品卖点展示_材质-牛皮_小红书-详情页_无人出镜.mp4' });
   await expect(g1ScopeRow).toContainText('参与生成');
   await expect(p7ScopeRow).toContainText('不参与生成');
   await p7ScopeRow.click();
   await expect(page.locator('aside')).toContainText('不参与生成');
-  await page.getByRole('checkbox', { name: '选择 P7_细节.mp4', exact: true }).check();
+  await page.getByRole('checkbox', { name: '选择 P7_产品卖点展示_材质-牛皮_小红书-详情页_无人出镜.mp4', exact: true }).check();
   await expect(p7ScopeRow).toContainText('不参与生成');
   await expect(page.locator('aside')).toContainText('不参与生成');
-  await page.getByRole('checkbox', { name: '选择 P7_细节.mp4', exact: true }).uncheck();
+  await page.getByRole('checkbox', { name: '选择 P7_产品卖点展示_材质-牛皮_小红书-详情页_无人出镜.mp4', exact: true }).uncheck();
   await g1ScopeRow.click();
   await expect(page.locator('aside')).toContainText('参与生成');
   // 一键分析：只勾选中脚本用到的素材，只选画面模型，程序自己不调文字模型。
@@ -246,7 +259,7 @@ try {
   // 取消全选后「分析素材」禁用；只勾另一段，跑一次并在运行中停止。
   await page.getByRole('button', { name: '取消全选', exact: true }).click();
   await expect(page.getByRole('button', { name: '分析素材', exact: true })).toBeDisabled();
-  await page.getByRole('checkbox', { name: '选择 P7_细节.mp4', exact: true }).check();
+  await page.getByRole('checkbox', { name: '选择 P7_产品卖点展示_材质-牛皮_小红书-详情页_无人出镜.mp4', exact: true }).check();
   const beforeVisual = calls.filter(call => call.kind === 'vision').length;
   hold = 'vision';
   await page.getByRole('button', { name: '分析素材', exact: true }).click();
@@ -259,7 +272,7 @@ try {
   await page.reload({ waitUntil: 'networkidle' });
   assert.equal(calls.filter(call => call.kind === 'vision').length, beforeVisual + 1, 'refresh retains cancellation without starting analysis');
   await page.getByLabel('画面分析模型', { exact: true }).selectOption(providerB.id);
-  await page.getByRole('checkbox', { name: '选择 P7_细节.mp4', exact: true }).check();
+  await page.getByRole('checkbox', { name: '选择 P7_产品卖点展示_材质-牛皮_小红书-详情页_无人出镜.mp4', exact: true }).check();
   failVision = true;
   await page.getByRole('button', { name: '分析素材', exact: true }).click();
   await expect.poll(async () => (await notes()).run.state, { timeout: 20_000 }).toBe('failed');
@@ -304,7 +317,7 @@ try {
 
   // 全缓存运行也不要求视觉模型。
   await page.getByRole('button', { name: '取消全选', exact: true }).click();
-  await page.getByRole('checkbox', { name: '选择 G1_正面.mp4', exact: true }).check();
+  await page.getByRole('checkbox', { name: '选择 G1_钩子镜头_悬念-抗造_抖快_单人出镜.mp4', exact: true }).check();
   await page.getByLabel('画面分析模型', { exact: true }).selectOption('');
   await expect(page.getByRole('button', { name: '分析素材', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: '分析素材', exact: true }).click();

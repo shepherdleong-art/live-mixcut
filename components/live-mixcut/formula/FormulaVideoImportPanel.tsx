@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormulaMaterialIndex } from '@/lib/live-mixcut/formula/material-bindings';
 import type { FormulaMaterialContent, FormulaMaterialNoteItem, FormulaMaterialNotesView, FormulaMaterialProgressView } from '@/lib/live-mixcut/formula/material-notes';
+import { parseMaterialFilename } from '@/lib/live-mixcut/formula/parse';
 import { groupFormulaVideoUploads } from '@/lib/live-mixcut/formula/video-upload';
 import { fingerprintsEqual } from '@/lib/live-mixcut/fingerprint-format';
 
@@ -88,6 +89,18 @@ function speechLabel(value: FormulaMaterialContent['speech']): string {
 function Chips({ label, values }: { label: string; values: readonly string[] }) {
   if (!values.length) return null;
   return <p className="text-xs text-ink-secondary">{label}：{values.join('、')}</p>;
+}
+
+/** 素材分组和平台标注直接读文件名；不是分镜总表格式时分组为空、平台不限。 */
+function MaterialTags({ sourceName }: { sourceName: string }) {
+  const { group, platforms } = parseMaterialFilename(sourceName);
+  return <p className="break-words text-xs text-ink-secondary">
+    素材分组：{group || '未标注'} · 平台标注：{platforms.length ? platforms.join('、') : '不限'}
+  </p>;
+}
+
+function platformLabel(platforms: readonly string[]): string {
+  return platforms.length ? platforms.join('、') : '不限';
 }
 
 /** 列表状态：预览和不可用的文件单独标出；其余按本次运行结果和底稿/画面/原声进度显示。 */
@@ -471,7 +484,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
     : '';
   return <div className="card space-y-3 p-4" aria-label="实拍视频导入与分析素材">
     <div><h2 className="text-base font-semibold text-ink">导入素材与分析画面</h2>
-      <p className="mt-1 text-sm text-ink-secondary">选择视频或整个文件夹，系统会分批复制到项目中，按文件名直接读出编号、口播台词和全景标记。导入不会调用 AI。勾选素材、选好画面模型，点一次「分析素材」：程序先读文件名和素材表，再让画面模型看非口播素材。口播镜头不看画面。原文件保持不变。</p></div>
+      <p className="mt-1 text-sm text-ink-secondary">选择视频或整个文件夹，系统会分批复制到项目中，按文件名直接读出编号、素材分组、平台标注、口播台词和全景标记。导入不会调用 AI。勾选素材、选好画面模型，点一次「分析素材」：程序先读文件名和素材表，再让画面模型看非口播素材。口播镜头不看画面。原文件保持不变。</p></div>
     <div className="space-y-2 rounded-lg border border-hairline bg-surface-subtle p-3">
       <p className="text-sm font-medium text-ink">导入素材</p>
       <div className="flex flex-wrap gap-4">
@@ -544,14 +557,16 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
     {items.length > 0 && <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(320px,0.85fr)]">
       <section className="min-w-0 space-y-2">
         <div className="overflow-auto rounded-lg border border-hairline">
-          <table className="w-full min-w-[560px] table-fixed text-left text-xs">
+          <table className="w-full min-w-[780px] table-fixed text-left text-xs">
             <thead className="bg-surface-subtle text-ink-secondary">
               <tr><th className="w-8 p-2" /><th className="p-2">文件</th><th className="w-16 p-2">编号</th><th className="w-12 p-2">类型</th>
+                <th className="w-24 p-2">分组</th><th className="w-24 p-2">平台</th>
                 <th className="w-20 p-2">状态</th><th className="w-20 p-2">有效片段</th><th className="w-48 p-2">说明</th></tr>
             </thead>
             <tbody>{visible.map(item => {
               const status = statusOf(item, notes?.run);
               const active = detail?.bindingId === item.bindingId;
+              const tags = parseMaterialFilename(item.sourceName);
               return <tr key={item.bindingId} onClick={() => setDetailId(item.bindingId)}
                 className={`cursor-pointer border-t border-hairline align-top ${active ? 'bg-surface-subtle' : 'hover:bg-surface-subtle'} ${item.excluded ? 'opacity-60' : ''}`}>
                 <td className="p-2" onClick={event => event.stopPropagation()}>
@@ -562,6 +577,8 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
                 <td className="p-2 text-ink-secondary">{item.logicalCode ?? '—'}
                   <p className="mt-1 text-[10px] text-ink-tertiary">{participatesInGeneration(item) ? '参与生成' : '不参与生成'}</p></td>
                 <td className="p-2 text-ink-secondary">{item.voiceOver ? '口播' : '画面'}</td>
+                <td className="break-all p-2 text-ink-secondary" title={tags.group || undefined}>{tags.group || '—'}</td>
+                <td className="break-all p-2 text-ink-secondary">{platformLabel(tags.platforms)}</td>
                 <td className={`p-2 ${status.tone}`}>{status.text}</td>
                 <td className="whitespace-nowrap p-2 text-ink-secondary">{rangeOf(item)}</td>
                 <td className="truncate p-2 text-ink-secondary" title={shortResult(item)}>{shortResult(item)}</td>
@@ -584,7 +601,8 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
               {detail.excluded ? '预览文件，已排除' : '文件不可用'}</div>}
           <div><p className="break-all text-sm font-medium text-ink" title={detail.sourceName}>{detail.sourceName}</p>
             <p className="mt-1 text-xs text-ink-secondary">{detail.logicalCode ?? '未编号'} · {detail.voiceOver ? '口播镜头' : '非口播镜头'}
-              {detail.analysis ? ` · ${toSeconds(detail.analysis.durationUs)} 秒` : ''} · {statusOf(detail, notes?.run).text}</p></div>
+              {detail.analysis ? ` · ${toSeconds(detail.analysis.durationUs)} 秒` : ''} · {statusOf(detail, notes?.run).text}</p>
+            <MaterialTags sourceName={detail.sourceName} /></div>
           <div className="flex flex-wrap items-center gap-2">
             <CodeEditor key={`${detail.bindingId}:${detail.logicalCode}`} value={detail.logicalCode ?? ''} disabled={busy || frozen}
               onSave={code => void saveCode(detail.bindingId, code)} />
