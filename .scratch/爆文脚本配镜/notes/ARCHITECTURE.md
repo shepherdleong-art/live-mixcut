@@ -126,3 +126,18 @@ interface ViralCopyLine {                  // 07 产出，03/08 消费
 - ADR-0001/0002 不变；AI 脚本每行固定 1 份（多出的份数已经是独立行）。
 - 不搬 creative studio 的标准生成、痛点 15 秒、知识库、受众画像、卖点提炼层；运行时不读它的数据/配置/代码。
   开发期可以参考 `~/for-cc/creative-studio` 的源码，但不要复制成运行期依赖。
+
+## 8. 下游事实（08 用得上，免得走弯路）
+
+- 生成时每条脚本的份数来自 `live_mixcut_formula_settings` 的 `selections`（`FormulaGenerationSettings.tsx`
+  对新脚本默认 `copies: 1`）。AI 脚本确认成普通脚本行后，默认就是 1 份，不需要改下游。
+- 「确认」最省事、也最能保证「和导入一份同样内容的脚本表完全一样」的做法：
+  在内存里用 exceljs 生成六列（序号、平台、镜头数、预估时长(s)、画面分镜(逻辑镜号组合)、脚本文案）的 xlsx，
+  再走 `createFormulaImportSession` + `confirmFormulaImportSession`，最后把 `live_mixcut_viral_confirmations`
+  记一行。下游读到的就是普通 `live_mixcut_formula_import_sessions`。
+- 生成前检查已经在 `captureInput` 里：有待确认预览、素材没分析完、原声缺区间都会拦；
+  AI 脚本没确认时按没有脚本导入处理，第二步自然不能生成。
+- 口播台词逐字写进行：`FormulaScriptRow` 只存整段 `bodyText`，行级是下游 `splitBatchScriptSentences`
+  再切的；所以 AI 脚本的 `bodyText` 必须是最终成句文本，口播台词那一句要和素材文件名里的台词逐字一致，
+  08 不要在下游再做改写。
+- `copyIndex` / `scriptNumber` 由公式生成按脚本行分配；AI 脚本的多份已经拆成独立行，确认时每行只写一条。
