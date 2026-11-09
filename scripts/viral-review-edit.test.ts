@@ -283,7 +283,8 @@ try {
   assert.equal(edited.view.edit?.rerankCopyIndexes.includes(2), true, '改过文案的这条要标需要重新配镜');
   assert.equal(edited.view.edit?.rerankCopyIndexes.includes(1), false, '没改的文案不用重配');
   assert.equal(edited.view.state, 'scheduled', '改文案不算整批过期');
-  assert.equal(edited.view.canConfirm, false, '有待重配的行时不能确认');
+  assert.equal(edited.view.canConfirm, true, '需要重新配镜只做提示，不阻止确认');
+  assert.match(edited.view.message, /可以确认，确认后按当前镜头生成/, '提示确认后按当前镜头生成');
   const editedFilms = edited.view.films.filter(film => film.copyIndex === 2);
   assert.equal(editedFilms.length, 2);
   assert(editedFilms.every(film => film.needsRerank), '这条文案的几份都标需要重新配镜');
@@ -293,6 +294,10 @@ try {
   assert(edited.view.films.filter(film => film.copyIndex === 1).every(film => !film.needsRerank));
 
   // ---------- B. 只为改过的那一行调一次排序，再按规矩重选镜头；其他行不动 ----------
+  // 只记录没改的行（第 2 行是刚改过的，重配后本来就会换）。
+  const beforeRerankCopy2 = edited.view.films.filter(film => film.copyIndex === 2)
+    .map(film => [film.slots[0]!.code, film.slots[2]!.code]);
+  const grayBeforeRerank = edited.view.report?.flagCounts.gray ?? 0;
   ranking = makeRankingModel();
   const reranked = await rerankViralCopy(db, 'p', batch, { copyIndex: 2, model: ranking.model as never });
   assert.equal(reranked.calls, 1, '只为改过的文案调一次排序');
@@ -300,6 +305,12 @@ try {
   assert.equal(reranked.view.canConfirm, true);
   assert.deepEqual(reranked.view.films.filter(film => film.copyIndex === 1)
     .map(film => film.codes.join(' ')).sort(), beforeCopy1, '其他文案的镜头不动');
+  assert.deepEqual(reranked.view.films.filter(film => film.copyIndex === 2)
+    .map(film => [film.slots[0]!.code, film.slots[2]!.code]), beforeRerankCopy2, '同一条文案没改的行也不动');
+  assert.equal(reranked.view.films.flatMap(film => film.slots)
+    .filter(slot => slot.flags.some(flag => flag.text.includes('手动指定'))).length, 0,
+  '重配一行不给其他行加「手动指定」灰标');
+  assert.equal(reranked.view.report?.flagCounts.gray, grayBeforeRerank, '重配一行不增加灰色标记');
   const rerankedCopy2 = reranked.view.films.filter(film => film.copyIndex === 2);
   assert(rerankedCopy2.every(film => film.slots[1].text === '框架是落叶松实木的。'), '改过的文案保留');
   assert(rerankedCopy2.every(film => ['P2', 'P3'].includes(film.slots[1].code)), '改过的那一行按新排序重选');
@@ -316,6 +327,12 @@ try {
   assert.equal(swappedFilm.slots[1].code, 'P1', '手动换的镜头照用');
   assert(swappedFilm.slots.some(slot => slot.flags.some(flag => flag.level === 'red' && flag.text.includes('已经用过'))),
     '违反规矩要标红，但不拦审片人');
+  assert.equal(swappedFilm.slots.filter((slot, position) => position !== 1)
+    .filter(slot => slot.flags.some(flag => flag.text.includes('手动指定'))).length, 0,
+  '换一行镜头不给这条成片其他行加「手动指定」');
+  const manualGray = swapped.view.films.flatMap(film => film.slots)
+    .filter(slot => slot.flags.some(flag => flag.text.includes('手动指定'))).length;
+  assert.equal(manualGray, 1, '整批只有用户换的那一行是手动标记');
   assert((swapped.view.report?.flagCounts.red ?? 0) > (beforeSwap.report?.flagCounts.red ?? 0),
     '换镜头后整批报告马上重算');
   assert.notEqual(swapped.view.report?.maxShotUses, undefined);
@@ -329,6 +346,9 @@ try {
   assert.equal(deletedAll.view.films.some(film => film.copyIndex === 1), false, '整条文案删掉');
   assert.equal(deletedAll.view.report?.filmCount, 1);
   assert.equal(deletedAll.view.canConfirm, true);
+  assert.equal(deletedAll.view.films.flatMap(film => film.slots)
+    .filter(slot => slot.flags.some(flag => flag.text.includes('手动指定'))).length, 0,
+  '删除重算不给剩下的行加「手动指定」');
   const remainingFilm = deletedAll.view.films.find(film => film.status === 'planned')!;
 
   // 确认：删掉的文案和份次不进确认。
@@ -338,6 +358,48 @@ try {
   assert.equal(imported.rows.length, 1, '删掉的文案和份次不进确认');
   const importedRow = imported.rows[0] as Extract<typeof imported.rows[number], { scriptNumber: string }>;
   assert.equal(importedRow.bodyText, remainingFilm.slots.map(slot => slot.text).join('\n'));
+
+  // ---------- D2. 口播行允许改文案：改完按普通行检查、黄标提醒、需要重新配镜 ----------
+  const batchVo = createBatchProduction(db, 'p', '口播改写', undefined, { planningMode: 'formula' });
+  await seedBatch(batchVo);
+  addScripts(batchVo, 'run-vo');
+  await scheduleViralReview(db, 'p', batchVo, { model: makeRankingModel().model as never });
+  const beforeVo = readViralReviewView(db, 'p', batchVo);
+  assert.equal(beforeVo.films.find(film => film.copyIndex === 1)?.slots[0]?.kind, 'vo', '第 1 条开头是口播行');
+  const editedVo = editViralCopyLine(db, 'p', batchVo, { copyIndex: 1, lineIndex: 1, text: '挑沙发先看皮面。' });
+  assert(editedVo.view.edit?.rerankCopyIndexes.includes(1), '改了口播行要标需要重新配镜');
+  assert.match(editedVo.message, /口播台词被改动/, '保存后说明口播被改动');
+  const editedVoSlot = editedVo.view.films.find(film => film.copyIndex === 1)!.slots[0]!;
+  assert.equal(editedVoSlot.text, '挑沙发先看皮面。');
+  assert(editedVoSlot.flags.some(flag => flag.level === 'yellow' && flag.text.includes('改动了逐字口播台词')),
+    '改口播台词给黄标提醒原片可能对不上');
+  const storedLines = JSON.parse((db.prepare(`SELECT linesJson FROM live_mixcut_viral_scripts
+    WHERE batchId=? AND copyIndex=1 AND ordinal=0`).get(batchVo) as { linesJson: string }).linesJson) as
+    Array<{ isVoiceOver: boolean; voIndex: number | null }>;
+  assert.equal(storedLines[0]!.isVoiceOver, false, '改完按普通行保存，不再当逐字口播');
+  assert.equal(storedLines[0]!.voIndex, null);
+  const rerankedVo = await rerankViralCopy(db, 'p', batchVo, { copyIndex: 1, model: makeRankingModel().model as never });
+  assert.deepEqual(rerankedVo.view.edit?.rerankCopyIndexes, [], '重配后不再需要重配');
+  const rerankedVoSlot = rerankedVo.view.films.find(film => film.copyIndex === 1)!.slots[0]!;
+  assert.equal(rerankedVoSlot.kind, 'shot', '口播行改文案后重配成普通镜头行');
+  assert(['P1', 'P2'].includes(rerankedVoSlot.code), '按普通行的候选配镜');
+  assert.equal(rerankedVo.view.canConfirm, true);
+
+  // ---------- D3. 有行需要重新配镜也允许确认，按当前镜头生成（P7a） ----------
+  const batchConfirm = createBatchProduction(db, 'p', '带重配确认', undefined, { planningMode: 'formula' });
+  await seedBatch(batchConfirm);
+  addScripts(batchConfirm, 'run-confirm-stale');
+  await scheduleViralReview(db, 'p', batchConfirm, { model: makeRankingModel().model as never });
+  editViralCopyLine(db, 'p', batchConfirm, { copyIndex: 2, lineIndex: 2, text: '框架是落叶松实木的。' });
+  const staleView = readViralReviewView(db, 'p', batchConfirm);
+  assert.equal(staleView.canConfirm, true, '需要重新配镜不阻止确认');
+  assert.match(staleView.message, /可以确认，确认后按当前镜头生成/);
+  const confirmedStale = await confirmViralScripts(db, 'p', batchConfirm);
+  assert.equal(confirmedStale.created, true, '带着未重配的行也能确认');
+  assert.equal(confirmedStale.view.state, 'confirmed');
+  const confirmedRows = readFormulaInputs(db, 'p', batchConfirm).scripts!.rows
+    .filter((row): row is Extract<typeof row, { bodyText: string }> => typeof (row as { bodyText?: unknown }).bodyText === 'string');
+  assert(confirmedRows.some(row => row.bodyText.includes('框架是落叶松实木的。')), '确认进下游的是当前文案和当前镜头');
 
   // ---------- E. 确认后再改：开新修订（草稿），旧确认版本和已开始批次不受影响 ----------
   assert.throws(() => editViralCopyLine(db, 'p', batch, { copyIndex: 2, lineIndex: 2, text: '改不了。' }),
@@ -388,6 +450,9 @@ try {
   assert.equal(newFilm.status, 'planned', '补写自动配好镜头');
   assert(newFilm.slots.length > 0);
   assert.equal(afterSupplement.report?.filmCount, beforeSupplement.report!.filmCount + 1, '补写后整批报告重算');
+  assert.equal(afterSupplement.films.flatMap(film => film.slots)
+    .filter(slot => slot.flags.some(flag => flag.text.includes('手动指定'))).length, 0,
+  '补写重算不给已有成片加「手动指定」');
 
   // 整批去重：补写内容复刻已有文案时判失败，且不留下半条。
   const duplicate = makeCombinedModel(() => ({

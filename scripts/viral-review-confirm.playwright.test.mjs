@@ -232,6 +232,7 @@ try {
   await page.getByRole('button', { name: '开始配镜', exact: true }).click();
   await expect(page.getByRole('heading', { name: '整批重合度报告', exact: true })).toBeVisible({ timeout: 60_000 });
   await expect(page.getByText('第 1 条 · 第 1 份', { exact: true })).toBeVisible();
+  await expect(page.getByText('卖点依据：无', { exact: true }).first()).toBeVisible();
   await expect(page.getByText('第 2 条 · 第 1 份', { exact: true })).toBeVisible();
   await expect(page.getByText(/重合度不等于平台查重结果/).first()).toBeVisible();
   await expect(page.getByText(/VO1/).first()).toBeVisible();

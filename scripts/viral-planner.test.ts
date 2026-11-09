@@ -423,6 +423,43 @@ const flags = (film: ViralPlannedFilm): ViralPlannerFlag[] => film.slots.flatMap
   assert.ok(slot.flags.some(flag => flag.level === 'red' && flag.text.includes('平台标注') && flag.text.includes('小红书')));
 }
 
+// ---------- 11.5 固定位置（fixedPicks）：重配一行时其他行照用原镜头，但不当手动换镜头 ----------
+
+{
+  const materials = ['F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7'].map(code => material(code));
+  const scripts = [
+    script('A', '抖音', [line(0, '看这个靠背。'), line(1, '看这个座包。')]),
+    script('B', '抖音', [line(0, '看这个扶手。'), line(1, '点下方看看。', { paragraph: 'cta' })]),
+  ];
+  const rankings = [
+    ranking('A', [[0, [['F1', 10], ['F2', 9]]], [1, [['F2', 9], ['F3', 8]]]]),
+    ranking('B', [[0, [['F3', 10], ['F4', 9]]], [1, [['F4', 9], ['F5', 8]]]]),
+  ];
+  const first = planned({ materials, scripts, rankings });
+  assert.deepEqual(first.films.map(codes), [['F1', 'F2'], ['F3', 'F4']]);
+  // 模拟「只重配 A 第 2 行」：其他位置固定沿用原镜头。
+  const fixedPicks = first.films.flatMap(film => film.slots
+    .filter(slot => !(film.scriptId === 'A' && slot.index === 1))
+    .map(slot => ({ scriptId: film.scriptId, copy: film.copy, lineIndex: slot.index, code: slot.code })));
+  const rerankedRankings = [
+    ranking('A', [[0, [['F1', 10], ['F2', 9]]], [1, [['F6', 10], ['F7', 9]]]]),
+    rankings[1]!,
+  ];
+  const second = planned({ materials, scripts, rankings: rerankedRankings, fixedPicks });
+  assert.deepEqual(second.films.map(codes), [['F1', 'F6'], ['F3', 'F4']], '只有重配的那一行换镜头，其他行固定不动');
+  const fixedSlots = second.films.flatMap(film => film.slots).filter(slot => slot.pick === 'fixed');
+  assert.deepEqual(fixedSlots.map(slot => slot.code), ['F1', 'F3', 'F4'], '固定位置用 fixed 原因，不叫手动');
+  assert.equal(second.films.flatMap(film => film.slots).filter(slot => slot.pick === 'manual').length, 0);
+  assert.equal(second.films.flatMap(film => film.slots)
+    .filter(slot => slot.flags.some(flag => flag.text.includes('手动指定'))).length, 0, '固定位置不加「手动指定」灰标');
+  assert.deepEqual(second.report.flagCounts, { red: 0, yellow: 0, gray: 0 }, '重配一行不污染三档标记');
+  // 对照：真正的手动换镜头仍然有灰标和「手动指定」。
+  const manual = planned({ materials, scripts, rankings,
+    overrides: [{ scriptId: 'A', copy: 1, lineIndex: 1, code: 'F5' }] });
+  assert.equal(manual.films[0]!.slots[1]!.pick, 'manual');
+  assert.ok(manual.films[0]!.slots[1]!.flags.some(flag => flag.level === 'gray' && flag.text === '手动指定'));
+}
+
 // ---------- 12. 文案检查接入配镜：数字、要你定、勾掉的卖点 ----------
 
 {

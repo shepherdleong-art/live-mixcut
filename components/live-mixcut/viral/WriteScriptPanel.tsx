@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { VIRAL_PLATFORMS, VIRAL_DEFAULT_DURATIONS, type ViralPlatform } from '@/lib/live-mixcut/viral/platforms';
-import { estimateViralWriteRun, VIRAL_WRITE_MAX_ORDINALS } from '@/lib/live-mixcut/viral/write-estimate';
+import { estimateViralWriteRun, VIRAL_WRITE_MAX_COPIES_PER_SCRIPT } from '@/lib/live-mixcut/viral/write-estimate';
 
 /** 和 copy-run.ts / write-estimate.ts 对齐的最小视图；界面只读这里用到的字段。 */
 interface WritePointView { id: string; title: string; checked: boolean; hasFootage: boolean | null }
@@ -267,7 +267,7 @@ export default function WriteScriptPanel({ projectId, batchId, readOnly }: {
           <select value={copies} aria-label="每条出几份" disabled={readOnly || busy || running}
             className="rounded border border-hairline bg-surface px-2 py-1 text-sm"
             onChange={event => setCopies(Number(event.target.value))}>
-            {Array.from({ length: VIRAL_WRITE_MAX_ORDINALS }, (_, index) => index + 1)
+            {Array.from({ length: VIRAL_WRITE_MAX_COPIES_PER_SCRIPT }, (_, index) => index + 1)
               .map(value => <option key={value} value={value}>{value} 份</option>)}
           </select>
           <p className="text-xs text-ink-tertiary">多出的份数只换镜头，不另写文案</p>

@@ -10,16 +10,10 @@ import {
 } from '@/lib/live-mixcut/viral/detail-page';
 import { BatchDomainError } from '@/lib/live-mixcut/errors';
 import { BATCH_NO_STORE_HEADERS, batchRouteErrorResponse } from '../../batches/response';
+import { viralProjectId } from '../http';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-
-/** 详情页属于任务（projectId），不挂批次，所以换批次能读到同一份。 */
-function projectIdOf(request: NextRequest): string {
-  const projectId = request.nextUrl.searchParams.get('projectId');
-  if (!projectId) throw new BatchDomainError('invalid_input', '缺少项目');
-  return projectId;
-}
 
 function viewOf(db: ReturnType<typeof getDb>, projectId: string) {
   const images = listDetailPageImages(db, projectId).map(image => ({
@@ -32,7 +26,7 @@ function viewOf(db: ReturnType<typeof getDb>, projectId: string) {
 
 export async function GET(request: NextRequest) {
   try {
-    const projectId = projectIdOf(request);
+    const projectId = viralProjectId(request);
     await assertBatchApiReady();
     return NextResponse.json(viewOf(getDb(), projectId), { headers: BATCH_NO_STORE_HEADERS });
   } catch (error) { return batchRouteErrorResponse(error, 'viral_detail_pages_failed', '无法读取详情页'); }
@@ -40,7 +34,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const projectId = projectIdOf(request);
+    const projectId = viralProjectId(request);
     await assertBatchApiReady();
     const declared = Number(request.headers.get('content-length') ?? '0');
     if (Number.isFinite(declared) && declared > DETAIL_PAGE_LIMITS.requestBytes + 1024 * 1024) {
@@ -68,7 +62,7 @@ export async function POST(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   try {
-    const projectId = projectIdOf(request);
+    const projectId = viralProjectId(request);
     const imageId = request.nextUrl.searchParams.get('imageId');
     if (!imageId) throw new BatchDomainError('invalid_input', '缺少要删除的图片');
     await assertBatchApiReady();

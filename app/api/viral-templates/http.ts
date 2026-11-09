@@ -36,6 +36,18 @@ export async function readViralTemplateBody(request: Request, limit: number): Pr
   return Buffer.concat(chunks, size);
 }
 
+/** 读取 JSON 对象正文并执行体积上限；格式不对时抛领域错误，由路由统一映射。 */
+export async function readViralTemplateJsonBody(request: Request): Promise<Record<string, unknown>> {
+  const bytes = await readViralTemplateBody(request, VIRAL_TEMPLATE_JSON_LIMIT_BYTES);
+  try {
+    const body = JSON.parse(bytes.toString('utf8'));
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('not an object');
+    return body as Record<string, unknown>;
+  } catch {
+    throw new BatchDomainError('invalid_input', '请求内容不是有效 JSON 对象');
+  }
+}
+
 export function viralTemplateErrorResponse(
   error: unknown,
   fallbackError: string,

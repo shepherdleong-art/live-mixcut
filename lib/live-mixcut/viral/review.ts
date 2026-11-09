@@ -14,6 +14,8 @@ import { readFormulaInputs } from '../formula/import-store.ts';
 import type { FormulaScriptRow } from '../formula/workbook.ts';
 import { VIRAL_PLATFORMS, type ViralPlatform } from './platforms.ts';
 import { getCurrentViralTemplateLibraryRow } from './templates.ts';
+import { naturalCompare, parseJson } from './common.ts';
+import { pairOverlap } from './overlap.ts';
 import type {
   ViralCopyLine,
   ViralPlannedFilm,
@@ -138,6 +140,10 @@ export interface ViralReviewSlotView {
   lineIndex: number;
   text: string;
   paragraph: string;
+  /** 这一行引用的卖点编号。 */
+  sellingPointIds: readonly string[];
+  /** 引用的卖点标题（从卖点库读）；找不到时退回编号。 */
+  sellingPointTitles: readonly string[];
   kind: 'vo' | 'shot';
   code: string;
   group: string;
@@ -225,14 +231,6 @@ export interface ViralReviewView {
   message: string;
 }
 
-function parseJson<T>(value: string | null | undefined, fallback: T): T {
-  if (!value) return fallback;
-  try {
-    const parsed = JSON.parse(value);
-    return (parsed ?? fallback) as T;
-  } catch { return fallback; }
-}
-
 function parseArrangement(value: string): ViralArrangementRow | null {
   const parsed = parseJson<Partial<ViralArrangementRow> | null>(value, null);
   if (!parsed || typeof parsed !== 'object') return null;
@@ -252,6 +250,18 @@ function parseArrangement(value: string): ViralArrangementRow | null {
       ? parsed.rerankLines.filter((value): value is number => Number.isSafeInteger(value) && value >= 0) : [],
     batch: parsed.batch,
   };
+}
+
+/** 这次写脚本运行冻结的卖点库里的标题；审表每行显示「卖点依据」用。 */
+function sellingPointTitlesOf(db: Database.Database, runId: string): Map<string, string> {
+  const run = db.prepare('SELECT sellingPointLibraryId,frozenJson FROM live_mixcut_viral_write_runs WHERE id=?')
+    .get(runId) as { sellingPointLibraryId: string | null; frozenJson: string } | undefined;
+  const frozen = parseJson<{ sellingPointLibraryId?: string | null }>(run?.frozenJson, {});
+  const libraryId = run?.sellingPointLibraryId ?? frozen.sellingPointLibraryId ?? null;
+  if (!libraryId) return new Map();
+  const rows = db.prepare('SELECT id,title FROM live_mixcut_viral_selling_points WHERE libraryId=?')
+    .all(libraryId) as Array<{ id: string; title: string }>;
+  return new Map(rows.map(row => [row.id, row.title]));
 }
 
 /** 这批脚本的身份：文案、份次、平台或更新时间变了就要重新配镜。 */
@@ -307,13 +317,16 @@ function confirmationOf(db: Database.Database, projectId: string, batchId: strin
   return { id: row.id, runId: row.runId, sessionId: row.scriptsSessionId, revision: row.revision, confirmedAt: row.confirmedAt };
 }
 
-function slotView(slot: ViralPlannedFilm['slots'][number], projectId: string, lineIndex: number): ViralReviewSlotView {
+function slotView(slot: ViralPlannedFilm['slots'][number], projectId: string, lineIndex: number,
+  sellingPointTitles: ReadonlyMap<string, string>): ViralReviewSlotView {
   const assetId = slot.material.assetId;
   return {
     index: slot.index,
     lineIndex,
     text: slot.text,
     paragraph: slot.paragraph,
+    sellingPointIds: slot.sellingPointIds,
+    sellingPointTitles: slot.sellingPointIds.map(id => sellingPointTitles.get(id) ?? id),
     kind: slot.kind,
     code: slot.code,
     group: slot.material.group,
@@ -332,7 +345,8 @@ function slotView(slot: ViralPlannedFilm['slots'][number], projectId: string, li
   };
 }
 
-function filmView(row: ViralReadyScriptRow, projectId: string): ViralReviewFilmView | null {
+function filmView(row: ViralReadyScriptRow, projectId: string,
+  sellingPointTitles: ReadonlyMap<string, string>): ViralReviewFilmView | null {
   const arrangement = row.arrangement;
   if (!arrangement) return null;
   if (!arrangement.film) {
@@ -371,7 +385,7 @@ function filmView(row: ViralReadyScriptRow, projectId: string): ViralReviewFilmV
     estimatedSeconds: film.estimatedSeconds,
     avgFit: film.avgFit,
     flags: film.flags,
-    slots: film.slots.map(slot => slotView(slot, projectId, row.lines[slot.index]?.index ?? slot.index)),
+    slots: film.slots.map(slot => slotView(slot, projectId, row.lines[slot.index]?.index ?? slot.index, sellingPointTitles)),
     needsRerank: row.needsRerank,
     skipReason: null,
     skipLineIndex: null,
@@ -381,25 +395,6 @@ function filmView(row: ViralReadyScriptRow, projectId: string): ViralReviewFilmV
 // ---------------------------------------------------------------------------
 // 导入脚本表的同样数字（口径和 planner 的 buildReport 一致）
 // ---------------------------------------------------------------------------
-
-function naturalCompare(left: string, right: string): number {
-  if (left === right) return 0;
-  const result = left.localeCompare(right, 'en', { numeric: true, sensitivity: 'base' });
-  return result !== 0 ? result : left < right ? -1 : 1;
-}
-
-function longestCommonSubsequence(left: readonly string[], right: readonly string[]): number {
-  const row = new Array<number>(right.length + 1).fill(0);
-  for (let i = 1; i <= left.length; i += 1) {
-    let diagonal = 0;
-    for (let j = 1; j <= right.length; j += 1) {
-      const previous = row[j]!;
-      row[j] = left[i - 1] === right[j - 1] ? diagonal + 1 : Math.max(row[j]!, row[j - 1]!);
-      diagonal = previous;
-    }
-  }
-  return row[right.length]!;
-}
 
 const isVoiceOverCode = (code: string): boolean => /^VO/i.test(String(code));
 
@@ -431,15 +426,13 @@ export function summarizeFormulaScripts(
       pairCount += 1;
       buckets[Math.min(sharedNonVo, 3)]!.count += 1;
       maxSharedNonVo = Math.max(maxSharedNonVo, sharedNonVo);
-      const sharedAll = left.codes.filter(code => right.codes.includes(code)).length;
-      const shortest = Math.min(left.codes.length, right.codes.length);
-      const materialPct = shortest ? sharedAll / shortest : 0;
-      const orderPct = shortest ? longestCommonSubsequence(left.codes, right.codes) / shortest : 0;
+      // 重合度公式在 overlap.ts 里只写一次；本批报告和这份基线用同一份口径。
+      const overlap = pairOverlap(left.codes, right.codes);
       closestPairs.push({
         a: `第 ${left.scriptNumber} 条`,
         b: `第 ${right.scriptNumber} 条`,
         sameScript: false,
-        overlapPct: Math.round((0.7 * materialPct + 0.2 * orderPct) * 100),
+        overlapPct: overlap.overlapPct,
         sharedNonVo,
       });
     }
@@ -556,7 +549,9 @@ export function readViralReviewView(db: Database.Database, projectId: string, ba
         : stale
           ? 'stale'
           : 'scheduled';
-  const films = rows.map(row => filmView(row, projectId)).filter((film): film is ViralReviewFilmView => Boolean(film));
+  const sellingPointTitles = runId ? sellingPointTitlesOf(db, runId) : new Map<string, string>();
+  const films = rows.map(row => filmView(row, projectId, sellingPointTitles))
+    .filter((film): film is ViralReviewFilmView => Boolean(film));
   const needsRerank = rows.some(row => row.needsRerank);
   const baseMessage = state === 'empty'
     ? '还没有写好的脚本。先在「写脚本」里写一批，再回来配镜。'
@@ -567,7 +562,9 @@ export function readViralReviewView(db: Database.Database, projectId: string, ba
         : state === 'confirmed'
           ? '已确认。第二步的「脚本与口播」会列出这些脚本，可以照常选片、定声音和包装。'
           : `已配镜：${films.filter(film => film.status === 'planned').length} 条成片，${films.filter(film => film.status === 'skipped').length} 份少出。`;
-  const message = needsRerank ? `${baseMessage}有文案改过，重新配镜这一行后才能确认。` : baseMessage;
+  const message = needsRerank
+    ? `${baseMessage}有文案改过还没重新配镜；可以确认，确认后按当前镜头生成。`
+    : baseMessage;
   return {
     runId,
     state,
@@ -580,7 +577,8 @@ export function readViralReviewView(db: Database.Database, projectId: string, ba
     importedBaseline: anchor?.importedBaseline ?? null,
     confirmation: currentConfirmation,
     canSchedule: rows.length > 0 && !currentConfirmation && (state === 'needs_schedule' || state === 'stale'),
-    canConfirm: state === 'scheduled' && !needsRerank && films.some(film => film.status === 'planned'),
+    // 需要重新配镜只做提示（规格只要求标记），不阻止确认：确认后按当前镜头生成。
+    canConfirm: state === 'scheduled' && films.some(film => film.status === 'planned'),
     edit: editOptionsOf(db, projectId, batchId, state, rows, currentConfirmation, anchor),
     message,
   };

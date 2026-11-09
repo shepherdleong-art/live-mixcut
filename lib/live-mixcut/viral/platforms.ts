@@ -23,9 +23,6 @@ export const VIRAL_DEFAULT_DURATIONS: Readonly<Record<ViralPlatform, number>> = 
   详情页: 30,
 };
 
-export function defaultViralDuration(platform: ViralPlatform): number {
-  return VIRAL_DEFAULT_DURATIONS[platform];
-}
 
 const PLATFORM_ALIASES: Readonly<Record<string, ViralPlatform>> = {
   抖快: '抖音',

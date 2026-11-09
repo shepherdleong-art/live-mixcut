@@ -8,48 +8,16 @@ import {
 import { listTextJsonModels, resolveTextJsonModel } from '@/lib/media-core/adapters/text-json';
 import { BatchDomainError } from '@/lib/live-mixcut/errors';
 import { BATCH_NO_STORE_HEADERS, batchRouteErrorResponse } from '../../batches/response';
+import { readViralBody, viralBatchId, viralBatchIdFromValue, viralProjectId } from '../http';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-function projectIdOf(request: NextRequest): string {
-  const projectId = request.nextUrl.searchParams.get('projectId');
-  if (!projectId) throw new BatchDomainError('invalid_input', '缺少项目');
-  return projectId;
-}
-
-function batchIdOf(value: unknown): string {
-  if (typeof value !== 'string' || !value) throw new BatchDomainError('invalid_input', '缺少批次');
-  return value;
-}
-
-async function readBody(request: NextRequest): Promise<Record<string, unknown>> {
-  const reader = request.body?.getReader();
-  if (!reader) throw new BatchDomainError('invalid_input', '请求内容为空');
-  let size = 0;
-  const chunks: Uint8Array[] = [];
-  try {
-    for (;;) {
-      const next = await reader.read();
-      if (next.done) break;
-      size += next.value.byteLength;
-      if (size > 32 * 1024) { await reader.cancel(); throw new BatchDomainError('invalid_input', '对照请求超过 32 KiB'); }
-      chunks.push(next.value);
-    }
-  } finally { reader.releaseLock(); }
-  try {
-    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error();
-    return body as Record<string, unknown>;
-  } catch { throw new BatchDomainError('invalid_input', '请求内容不是有效 JSON'); }
-}
-
 /** 读取卖点对照素材和口播台词对照的缓存与状态；不调用模型。 */
 export async function GET(request: NextRequest) {
   try {
-    const projectId = projectIdOf(request);
-    const batchId = request.nextUrl.searchParams.get('batchId');
-    if (!batchId) throw new BatchDomainError('invalid_input', '缺少批次');
+    const projectId = viralProjectId(request);
+    const batchId = viralBatchId(request);
     await assertBatchApiReady();
     const db = getDb();
     const models = await listTextJsonModels().catch(() => []);
@@ -64,10 +32,10 @@ export async function GET(request: NextRequest) {
 /** 点「重新对照」：两种对照都补一遍；缓存命中不调用模型。 */
 export async function POST(request: NextRequest) {
   try {
-    const projectId = projectIdOf(request);
+    const projectId = viralProjectId(request);
     await assertBatchApiReady();
-    const body = await readBody(request);
-    const batchId = batchIdOf(body.batchId);
+    const body = await readViralBody(request, 32 * 1024);
+    const batchId = viralBatchIdFromValue(body.batchId);
     if (typeof body.libraryId !== 'string' || !body.libraryId) throw new BatchDomainError('invalid_input', '缺少卖点库版本');
     if (typeof body.providerId !== 'string' || !body.providerId) throw new BatchDomainError('invalid_input', '请选择对照用的文本模型');
     const db = getDb();

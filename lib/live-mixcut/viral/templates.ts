@@ -493,6 +493,24 @@ function scoreEntry(
  * 3. 默认不再扩到其它类目（传 expandBeyondCategory=true 才放宽）。
  * 停用（disabled）与不可用（unusable/needs_check）的模板一律不入选。
  */
+/** 模板库里某个类目下（不传类目就全部）可用模板的子类目；去重、稳定排序。 */
+export function readViralTemplateSubCategories(
+  db: Database.Database,
+  input: { category?: string; libraryId?: string } = {},
+): string[] {
+  const libraryId = input.libraryId?.trim() || getCurrentViralTemplateLibraryRow(db)?.id || null;
+  if (!libraryId) return [];
+  const category = (input.category ?? '').trim();
+  const rows = (category
+    ? db.prepare(`SELECT DISTINCT subCategory FROM live_mixcut_viral_template_entries
+        WHERE libraryId=? AND status='usable' AND disabled=0 AND category=? AND subCategory<>''
+        ORDER BY subCategory`).all(libraryId, category)
+    : db.prepare(`SELECT DISTINCT subCategory FROM live_mixcut_viral_template_entries
+        WHERE libraryId=? AND status='usable' AND disabled=0 AND subCategory<>''
+        ORDER BY subCategory`).all(libraryId)) as Array<{ subCategory: string }>;
+  return rows.map(row => row.subCategory).filter(Boolean);
+}
+
 export function recommendViralTemplates(
   db: Database.Database,
   input: ViralTemplateRecommendInput,

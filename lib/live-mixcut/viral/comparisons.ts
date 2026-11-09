@@ -15,6 +15,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { BatchDomainError } from '../errors.ts';
+import { modelIdentityOf } from './common.ts';
 import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
 import { readViralMaterialCatalog, type ViralMaterialCatalog, type ViralMaterialItem } from './material-catalog.ts';
 import { readSellingPointsView, type ViralSellingPointLibraryView, type ViralSellingPointView } from './selling-points.ts';
@@ -149,10 +150,6 @@ interface ComparisonContext {
 }
 
 function nowIso(): string { return new Date().toISOString(); }
-
-function modelIdentityOf(model: Pick<TextJsonModel, 'id' | 'name' | 'model'>): ViralComparisonModelIdentity {
-  return { id: model.id, name: model.name, model: model.model };
-}
 
 function plainObject(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;

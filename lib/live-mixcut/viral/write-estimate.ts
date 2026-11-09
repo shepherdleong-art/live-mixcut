@@ -11,10 +11,10 @@ import type { ViralPlatform } from './platforms.ts';
 
 /** 每条约 11 次文本调用（预估用；实际上限 12 次在 copywriter.ts）。 */
 export const VIRAL_WRITE_ESTIMATED_CALLS_PER_COPY = 11;
-/** 每条文案最多出几份。 */
-export const VIRAL_WRITE_MAX_ORDINALS = 3;
+/** 每条文案最多出几份（对应数据库里的 ordinal + 1）。 */
+export const VIRAL_WRITE_MAX_COPIES_PER_SCRIPT = 3;
 /** 一次最多写多少条文案。 */
-export const VIRAL_WRITE_MAX_COPIES = 50;
+export const VIRAL_WRITE_MAX_SCRIPTS = 50;
 /** 写文案并发：2 条在飞。 */
 export const VIRAL_WRITE_CONCURRENCY = 2;
 /** 预估每次文本调用按多少秒算（包含排队）。 */
@@ -43,7 +43,7 @@ export interface ViralWriteEstimate {
 export function estimateViralWriteRun(input: ViralWriteEstimateInput): ViralWriteEstimate {
   const scriptCount = Object.values(input.platformCounts ?? {})
     .reduce((sum, count) => sum + Math.max(0, Math.floor(Number(count) || 0)), 0);
-  const copies = Math.max(1, Math.min(VIRAL_WRITE_MAX_ORDINALS, Math.floor(Number(input.copies) || 1)));
+  const copies = Math.max(1, Math.min(VIRAL_WRITE_MAX_COPIES_PER_SCRIPT, Math.floor(Number(input.copies) || 1)));
   const estimatedCalls = scriptCount * VIRAL_WRITE_ESTIMATED_CALLS_PER_COPY;
   const estimatedSeconds = Math.ceil(
     estimatedCalls * VIRAL_WRITE_ESTIMATED_SECONDS_PER_CALL / VIRAL_WRITE_CONCURRENCY,
@@ -53,6 +53,6 @@ export function estimateViralWriteRun(input: ViralWriteEstimateInput): ViralWrit
     outputCount: scriptCount * copies,
     estimatedCalls,
     estimatedSeconds,
-    overLimit: scriptCount > VIRAL_WRITE_MAX_COPIES,
+    overLimit: scriptCount > VIRAL_WRITE_MAX_SCRIPTS,
   };
 }

@@ -12,55 +12,49 @@ import {
 import { listTextJsonModels, resolveTextJsonModel } from '@/lib/media-core/adapters/text-json';
 import { BatchDomainError } from '@/lib/live-mixcut/errors';
 import { BATCH_NO_STORE_HEADERS, batchRouteErrorResponse } from '../../batches/response';
+import { isViralPlatform, type ViralPlatform } from '@/lib/live-mixcut/viral/platforms';
+import { readViralBody, viralBatchId, viralProjectId } from '../http';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 /** 写脚本的 API：读总览/进度、开始、停止、继续、单条重试。 */
-const MAX_BODY_BYTES = 64 * 1024;
 
-function projectIdOf(request: NextRequest): string {
-  const projectId = request.nextUrl.searchParams.get('projectId');
-  if (!projectId) throw new BatchDomainError('invalid_input', '缺少项目');
-  return projectId;
-}
-
-function batchIdOf(request: NextRequest): string {
-  const batchId = request.nextUrl.searchParams.get('batchId');
-  if (!batchId) throw new BatchDomainError('invalid_input', '缺少批次');
-  return batchId;
-}
-
-async function readBody(request: NextRequest): Promise<Record<string, unknown>> {
-  const reader = request.body?.getReader();
-  if (!reader) throw new BatchDomainError('invalid_input', '请求内容为空');
-  let size = 0;
-  const chunks: Uint8Array[] = [];
-  try {
-    for (;;) {
-      const next = await reader.read();
-      if (next.done) break;
-      size += next.value.byteLength;
-      if (size > MAX_BODY_BYTES) {
-        await reader.cancel();
-        throw new BatchDomainError('invalid_input', '写脚本请求超过 64 KiB');
-      }
-      chunks.push(next.value);
-    }
-  } finally { reader.releaseLock(); }
-  try {
-    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error();
-    return body as Record<string, unknown>;
-  } catch { throw new BatchDomainError('invalid_input', '写脚本请求格式不正确'); }
-}
-
-function requirePlatformCounts(body: Record<string, unknown>): Record<string, number> {
-  const counts = body.platformCounts;
-  if (!counts || typeof counts !== 'object' || Array.isArray(counts)) {
+/** 平台和条数逐项校验后再交给运行层；不认识的平台、非整数直接报错。 */
+function requirePlatformCounts(body: Record<string, unknown>): Partial<Record<ViralPlatform, number>> {
+  const raw = body.platformCounts;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new BatchDomainError('invalid_input', '请选择平台和每个平台写几条');
   }
-  return counts as Record<string, number>;
+  const counts: Partial<Record<ViralPlatform, number>> = {};
+  for (const [platform, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!isViralPlatform(platform)) throw new BatchDomainError('invalid_input', `不认识的平台：${platform}`);
+    const count = Number(value);
+    if (!Number.isSafeInteger(count) || count < 0) {
+      throw new BatchDomainError('invalid_input', '每个平台写几条必须是非负整数');
+    }
+    counts[platform] = count;
+  }
+  return counts;
+}
+
+/** 目标时长逐项校验；没传就交给运行层用平台默认值。 */
+function requireDurations(body: Record<string, unknown>): Partial<Record<ViralPlatform, number>> | undefined {
+  if (body.durations === undefined || body.durations === null) return undefined;
+  const raw = body.durations;
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new BatchDomainError('invalid_input', '目标时长格式不正确');
+  }
+  const durations: Partial<Record<ViralPlatform, number>> = {};
+  for (const [platform, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!isViralPlatform(platform)) throw new BatchDomainError('invalid_input', `不认识的平台：${platform}`);
+    const seconds = Number(value);
+    if (!Number.isFinite(seconds) || seconds <= 0) {
+      throw new BatchDomainError('invalid_input', '目标时长必须是正数秒');
+    }
+    durations[platform] = seconds;
+  }
+  return durations;
 }
 
 /** 模型没配好时明确提示，不让用户以为已经开写了。 */
@@ -77,8 +71,8 @@ async function resolveModel(providerId: unknown, projectId: string, batchId: str
 
 export async function GET(request: NextRequest) {
   try {
-    const projectId = projectIdOf(request);
-    const batchId = batchIdOf(request);
+    const projectId = viralProjectId(request);
+    const batchId = viralBatchId(request);
     await assertBatchApiReady();
     const db = getDb();
     // 运行中轮询用轻量进度：不重算素材、卖点、模板和预估。
@@ -96,14 +90,14 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const projectId = projectIdOf(request);
-    const batchId = batchIdOf(request);
+    const projectId = viralProjectId(request);
+    const batchId = viralBatchId(request);
     await assertBatchApiReady();
-    const body = await readBody(request);
+    const body = await readViralBody(request, 64 * 1024);
     const model = await resolveModel(body.providerId, projectId, batchId);
     const view = await startViralWriteRun(getDb(), projectId, batchId, {
-      platformCounts: requirePlatformCounts(body) as never,
-      durations: (body.durations ?? undefined) as never,
+      platformCounts: requirePlatformCounts(body),
+      durations: requireDurations(body),
       copies: body.copies === undefined ? undefined : Number(body.copies),
       providerId: String(body.providerId),
     }, model, request.signal);
@@ -115,10 +109,10 @@ export async function POST(request: NextRequest) {
 
 export async function PATCH(request: NextRequest) {
   try {
-    const projectId = projectIdOf(request);
-    const batchId = batchIdOf(request);
+    const projectId = viralProjectId(request);
+    const batchId = viralBatchId(request);
     await assertBatchApiReady();
-    const body = await readBody(request);
+    const body = await readViralBody(request, 64 * 1024);
     const db = getDb();
     if (typeof body.runId !== 'string' || !body.runId) throw new BatchDomainError('invalid_input', '缺少写脚本运行');
     if (body.action === 'cancel') {

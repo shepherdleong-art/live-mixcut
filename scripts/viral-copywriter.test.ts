@@ -180,12 +180,11 @@ assert.deepEqual(charBoundsForTarget(60), { min: 51, max: 69 }, '目标字数上
 assert.deepEqual(charBoundsForTarget(10), { min: 20, max: 23 }, '短目标的下限也是 20 字');
 assert.equal(cnLength('a你,好1。'), 2, '字数只数中文字符');
 
-const { defaultViralDuration, VIRAL_DEFAULT_DURATIONS } = await import('../lib/live-mixcut/viral/platforms.ts');
+const { VIRAL_DEFAULT_DURATIONS } = await import('../lib/live-mixcut/viral/platforms.ts');
 assert.equal(VIRAL_DEFAULT_DURATIONS['淘宝信息流'], 15);
 assert.equal(VIRAL_DEFAULT_DURATIONS['抖音'], 15);
 assert.equal(VIRAL_DEFAULT_DURATIONS['小红书'], 30);
 assert.equal(VIRAL_DEFAULT_DURATIONS['详情页'], 30);
-assert.equal(defaultViralDuration('小红书'), 30);
 
 // ---------------------------------------------------------------------------
 // 2. 切行：按句切，每行约 18 字，过长在逗号处切；口播台词整句不切。
@@ -290,6 +289,7 @@ assert.equal(endingMissing([{ label: '总结', text: '喜欢就点下方链接�
   assert.deepEqual(calls.map(call => call.kind), ['filter', 'style', 'draft', 'humanize', 'smooth', 'note']);
   assert.equal(result.callCount, 6);
   assert.equal(result.targetChars, 60);
+  assert.equal(result.charCount, cnLength(result.bodyText), '字数只算正文，标题不配音不参与；正文与实际成句一致');
   assert.deepEqual(result.whitelistPointIds, ['sp1', 'sp2']);
   assert.deepEqual(result.warnings, []);
 
@@ -310,15 +310,26 @@ assert.equal(endingMissing([{ label: '总结', text: '喜欢就点下方链接�
     { providerId: 'fake-text', model: 'fake-text/1', promptVersion: 'viral-copy-v1' },
     '缓存键带提示词版本');
 
-  // 首稿提示词：素材清单按分组汇总、全部口播台词、四条规矩、卖点白名单、目标字数和参考文案。
+  // 首稿提示词：素材清单按分组汇总、本平台口播台词、说法规矩、卖点白名单、目标字数和参考文案。
   const draftCall = calls.find(call => call.kind === 'draft')!;
   const draftPrompt = draftCall.userPrompt;
   assert.match(draftPrompt, /悬念-抗造/);
   assert.match(draftPrompt, /猫爪划过皮面/);
   assert.match(draftPrompt, /G1/);
   assert.match(draftPrompt, new RegExp(VO_LINE_1));
-  assert.match(draftPrompt, new RegExp(VO_LINE_2));
+  assert.ok(!draftPrompt.includes(VO_LINE_2), '本平台素材里没有的口播台词不要求逐字写');
   assert.match(draftPrompt, /逐字/);
+  const voicePrompt = JSON.parse(draftCall.userPrompt) as {
+    voiceOverLines: Array<{ logicalCode: string; voLine: string; platforms: string[] }>;
+    voiceOverReference: Array<{ logicalCode: string; speechText: string }>;
+    rules: string[];
+  };
+  assert.deepEqual(voicePrompt.voiceOverLines.map(item => [item.logicalCode, item.voLine, item.platforms]),
+    [['VO1', VO_LINE_1, []]], '口播清单带编号、台词原文和平台标注，只认文件名里的 voLine');
+  assert(voicePrompt.voiceOverReference.some(item => item.speechText.includes('养猫三年')), '原声识别结果作参考上下文');
+  assert.equal(voicePrompt.voiceOverLines.some(item => item.voLine.includes('养猫三年我终于')), false,
+    'speechText 不混进必须逐字写的清单');
+  assert(voicePrompt.rules.some(rule => rule.includes('参考语气')), '提示词写明 speechText 只作参考');
   assert.match(draftPrompt, /只写动作/);
   assert.match(draftPrompt, /数字/);
   assert.match(draftPrompt, /有镜头/, '有 06 结果时主卖点只挑有镜头的卖点');
@@ -436,6 +447,32 @@ assert.equal(endingMissing([{ label: '总结', text: '喜欢就点下方链接�
   const fallback = await writeViralCopy(baseInput(), makeDeps(model2));
   assert.equal(fallback.warnings.some(item => item.code === 'length_fix_skipped'), true, '修不了保留原稿并记降级');
   assert(fallback.bodyText.includes('扶手宽十七厘米'));
+}
+
+// ---------------------------------------------------------------------------
+// 9.5 字数口径只算正文：标题再长也不触发字数修正。
+// ---------------------------------------------------------------------------
+
+{
+  const longTitleDraft = {
+    ...GOOD_DRAFT,
+    title: '养猫家庭也能放心买真皮沙发',
+    segments: GOOD_DRAFT.segments.map((segment, index) => index === 1
+      ? { ...segment, text: '担心猫抓、又怕难打理，很多人一直卡在这一步。' }
+      : segment),
+  };
+  const bodyChars = longTitleDraft.segments.reduce((sum, segment) => sum + cnLength(segment.text), 0);
+  assert.ok(bodyChars >= 51 && bodyChars <= 69, '正文本身落在目标区间内');
+  assert.ok(cnLength(longTitleDraft.title) + bodyChars > 69, '标题算进去会超区间（旧口径会触发修正）');
+  const { model, calls } = makeModel(happyHandlers({ draft: () => longTitleDraft }));
+  const result = await writeViralCopy(baseInput(), makeDeps(model));
+  assert.equal(calls.some(call => call.kind === 'length'), false, '标题不计入字数，不应触发字数修正');
+  assert.equal(result.charCount, cnLength(result.bodyText), 'charCount 只报正文字数');
+  assert.ok(result.charCount <= 69, '正文仍在目标区间内');
+  const draftPayload = JSON.parse(calls.find(call => call.kind === 'draft')!.userPrompt) as {
+    charRequirement: { rule: string };
+  };
+  assert.match(draftPayload.charRequirement.rule, /标题不算/);
 }
 
 // ---------------------------------------------------------------------------

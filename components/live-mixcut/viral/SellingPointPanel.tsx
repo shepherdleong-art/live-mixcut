@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ViralSellingPointsView, ViralSellingPointView, ViralExtractRunView } from '@/lib/live-mixcut/viral/selling-points';
 import type { ViralComparisonsView } from '@/lib/live-mixcut/viral/comparisons';
+import { estimateViralSellingPointExtraction } from '@/lib/live-mixcut/viral/extract-estimate';
 
 type ComparisonModel = { id: string; name: string; model: string };
 type ComparisonView = ViralComparisonsView & { models?: ComparisonModel[]; state?: string };
@@ -297,6 +298,11 @@ export default function SellingPointPanel({ projectId, batchId, sourceFingerprin
             onClick={() => void startExtraction()}>{view?.library ? '重新提取卖点' : '提取卖点'}</button>}
       <span className="text-xs text-ink-secondary">{view?.images.length ? `${view.images.length} 张详情页` : '请先导入详情页'}
         {view?.run ? ` · ${runLabel(view.run)}` : ''}</span>
+      {view?.images.length && !running && !extracting
+        ? <span className="text-xs text-ink-secondary" data-testid="viral-extract-estimate">
+          {estimateViralSellingPointExtraction(view.images).text}
+        </span>
+        : null}
       {!models.length && <span className="text-xs text-warn">没有可用的看图模型，请先在辅助 AI 设置里配置。</span>}
     </div>
     {error && <p role="alert" className="text-sm text-fail">{error}</p>}
