@@ -141,3 +141,21 @@ interface ViralCopyLine {                  // 07 产出，03/08 消费
   再切的；所以 AI 脚本的 `bodyText` 必须是最终成句文本，口播台词那一句要和素材文件名里的台词逐字一致，
   08 不要在下游再做改写。
 - `copyIndex` / `scriptNumber` 由公式生成按脚本行分配；AI 脚本的多份已经拆成独立行，确认时每行只写一条。
+
+## 9. 文本模型与测试范式（06/07/08 用得上）
+
+- 文本模型统一走 `lib/media-core/adapters/text-json.ts`：
+  - `listTextJsonModels()` 拿模型身份；`resolveTextJsonModel(providerId, { projectId, refType, refId })` 得到
+    `TextJsonModel { id; name; model; complete({ systemPrompt, userPrompt, signal }): Promise<unknown> }`。
+  - 需要结构化 JSON 时让它返回 JSON，并在自己的模块里做严格解析：只认白名单字段，对不上号的行号/编号/assetId
+    丢掉，不报错；整体结构不对才算失败、可重试一次（照 `lib/live-mixcut/formula/judgment.ts` 的写法）。
+  - 缓存键：`sha256(JSON.stringify({ 版本号, providerId, model, 排序后的输入 }))`，存表（本功能用
+    `live_mixcut_viral_comparisons` / `_rankings` / `_template_style_cache`）。同样的输入和模型不再调用模型。
+- 假模型测试范式（不要起 HTTP 服务）：测试里直接构造
+  `{ id, name, model, async complete({ systemPrompt, userPrompt }) { calls.push(...); return replies.shift(); } }`
+  传给被测函数；模块只依赖接口，不自己 resolve 真实 provider。参考 `scripts/live-mixcut-judgment.test.ts`。
+- 句子与时长：下游用 `splitBatchScriptSentences`（`lib/live-mixcut/script-sentences.ts`）按 `。！？!?；;` 或换行切句。
+  AI 脚本的 `bodyText` 必须一行一句（换行分隔），口播台词那一行要和文件名台词逐字一致，不要在下游再改写。
+  字数口径按规格每秒约 4 字（写文案），配镜估算按每秒 4.1 字（工单 03）。
+- 回归：`node scripts/live-mixcut-port/run-tests.mjs --all` 跑全部 `live-mixcut-*.test.ts`，每个独立临时数据根；
+  改完共享模块后必跑。`npx tsc --noEmit`、`npx eslint <改动文件>` 照旧。
