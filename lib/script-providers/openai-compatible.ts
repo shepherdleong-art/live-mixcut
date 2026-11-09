@@ -286,11 +286,51 @@ export function extractJson(rawText: string): string {
   return text;
 }
 
+/** 把字符串内部的裸换行/制表符转成合法转义；模型偶尔会在 JSON 字符串里直接换行。 */
+function escapeRawControlChars(jsonText: string): string {
+  let result = '';
+  let inString = false;
+  let escaped = false;
+  for (const character of jsonText) {
+    if (inString) {
+      if (escaped) {
+        result += character;
+        escaped = false;
+        continue;
+      }
+      if (character === '\\') {
+        result += character;
+        escaped = true;
+        continue;
+      }
+      if (character === '"') {
+        result += character;
+        inString = false;
+        continue;
+      }
+      if (character === '\n') { result += '\\n'; continue; }
+      if (character === '\r') { result += '\\r'; continue; }
+      if (character === '\t') { result += '\\t'; continue; }
+      if (character < ' ') { continue; }
+      result += character;
+      continue;
+    }
+    if (character === '"') inString = true;
+    result += character;
+  }
+  return result;
+}
+
 export function parseJsonResponse<T>(rawText: string, providerName: string): T {
   const jsonText = extractJson(rawText);
   try {
     return JSON.parse(jsonText) as T;
   } catch {
+    // 模型偶尔把换行直接写进 JSON 字符串；先修复控制字符再解析一次。
+    const repaired = escapeRawControlChars(jsonText);
+    if (repaired !== jsonText) {
+      try { return JSON.parse(repaired) as T; } catch { /* 继续走下面的错误 */ }
+    }
     // 带上原始回复片段，否则线上失败只剩一句「无效 JSON」无法定位。
     throw new Error(`${providerName} 返回了无效 JSON。原始回复: ${jsonText.slice(0, 200)}`);
   }

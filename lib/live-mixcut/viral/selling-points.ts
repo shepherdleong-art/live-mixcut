@@ -597,8 +597,20 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
         counts.suspiciousPoints += 1;
         const tiles = selectViralEvidenceTiles(pageTiles.get(point.pageIndex) ?? [], point.tileRefs);
         const claim = point.evidenceQuote || point.fact;
-        const verdict = await model.recheck({ claim, tiles, signal });
-        counts.modelCalls += 1;
+        let verdict: { quote: string | null } | null = null;
+        try {
+          verdict = await model.recheck({ claim, tiles, signal });
+        } catch (error) {
+          if (signal.aborted) throw error;
+          // 单条复看失败只跳过这一条，不把整轮已完成的提取拖垮。
+          counts.excludedPoints += 1;
+          const detail = error instanceof Error ? error.message.replace(/\s+/g, ' ').trim().slice(0, 160) : '';
+          errors.push(`「${point.title}」证据复看失败，已跳过${detail ? `：${detail}` : ''}`);
+          updateRun();
+          continue;
+        } finally {
+          counts.modelCalls += 1;
+        }
         if (claimVerifiedByQuote(claim, verdict?.quote)) {
           counts.verifiedPoints += 1;
           eligible.push({ ...point, evidenceGate: 'passed' });
