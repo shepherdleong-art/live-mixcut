@@ -21,6 +21,8 @@ Status: ready-for-agent
 
 01～05 互不依赖，可以同时做。06 和 07 也可以同时做。
 
+**实施进度（2026-11-09）：** 01～07 已实施并合入 `integration/viral-script`；08 实施中；09 待开始；10 需要用户看片，等用户同意再跑。
+
 按 issue tracker 约定，领取任务时在任务文件的 `Status:` 下一行写 `Execution: claimed`。验收全部勾选、证据写进 `## Comments` 后，改成 `Execution: resolved`。
 
 ## 容易做错的决定
