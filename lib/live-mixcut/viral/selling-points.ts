@@ -628,10 +628,11 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
       id: `F${index + 1}`, title: point.title, fact: point.fact,
       evidenceQuote: point.evidenceQuote, limits: point.limits,
     }));
+    const productContext = [...new Set(pageIdentities.map(item => [item.productName, item.category, item.brand].filter(Boolean).join(' ')).filter(Boolean))].join('\n');
     const organized = await organizeFacts(model, facts, signal, (call: number) => {
       counts.modelCalls += call;
       updateRun();
-    });
+    }, productContext);
     for (const [index, point] of eligible.entries()) {
       const factId = facts[index]!.id;
       const groupIndex = organized.findIndex(group => group.factIds.includes(factId));
@@ -678,9 +679,11 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
     if (finished === 'completed') throw error;
     const aborted = signal.aborted || (error instanceof Error && error.name === 'AbortError');
     finished = aborted ? 'cancelled' : 'failed';
+    const detail = error instanceof Error ? error.message.replace(/\s+/g, ' ').trim().slice(0, 240) : '';
     finishMessage = aborted
       ? '本次提取已停止，已看完的页面保留，可点「继续提取」只补没完成的页面'
-      : error instanceof BatchDomainError ? error.message : '本次提取中断，请重试';
+      : error instanceof BatchDomainError ? error.message
+        : detail ? `本次提取中断：${detail}` : '本次提取中断，请重试';
     if (!errors.includes(finishMessage)) errors.push(finishMessage);
     db.transaction(() => {
       updateRun(finished, finishMessage);
@@ -718,7 +721,7 @@ function summarizeExclusions(errors: string[], counts: ViralExtractCounts): stri
 }
 
 /** 整理输出逐条核对：事实必须全部且只归属一次；详解里的数字和高风险说法必须能在事实原文里找到。 */
-function validateOrganized(organized: ViralOrganizedPoint[], facts: ViralPointFact[]): string | null {
+function validateOrganized(organized: ViralOrganizedPoint[], facts: ViralPointFact[], productContext = ''): string | null {
   if (!Array.isArray(organized) || !organized.length) return '卖点整理没有返回结果';
   const factIds = new Set(facts.map(fact => fact.id));
   const used = new Set<string>();
@@ -732,7 +735,8 @@ function validateOrganized(organized: ViralOrganizedPoint[], facts: ViralPointFa
       if (used.has(id)) return '卖点整理重复引用了同一条事实';
       used.add(id);
     }
-    const basis = members.map(member => `${member!.fact}\n${member!.evidenceQuote}`).join('\n');
+    // 商品名/型号/品牌是页面的身份信息，不是卖点承诺；允许整理时写进标题和详解。
+    const basis = [productContext, ...members.map(member => `${member!.fact}\n${member!.evidenceQuote}`)].join('\n');
     const detail = `${group.title}\n${group.detail}`;
     for (const match of detail.matchAll(/\d+(?:\.\d+)?/g)) {
       if (!basis.includes(match[0])) return `卖点「${group.title}」详解里的数字「${match[0]}」在详情页原文里找不到`;
@@ -748,14 +752,14 @@ function validateOrganized(organized: ViralOrganizedPoint[], facts: ViralPointFa
 }
 
 async function organizeFacts(model: ViralSellingPointVisionModel, facts: ViralPointFact[],
-  signal: AbortSignal, onCall: (delta: number) => void): Promise<ViralOrganizedPoint[]> {
+  signal: AbortSignal, onCall: (delta: number) => void, productContext = ''): Promise<ViralOrganizedPoint[]> {
   let feedback: string | undefined;
   let lastError = '卖点整理没有通过检查';
   for (let attempt = 1; attempt <= ORGANIZE_MAX_ATTEMPTS; attempt += 1) {
     signal.throwIfAborted();
     const organized = await model.organize({ facts, signal, ...(feedback ? { feedback } : {}) });
     onCall(1);
-    const problem = validateOrganized(organized, facts);
+    const problem = validateOrganized(organized, facts, productContext);
     if (!problem) return organized;
     lastError = problem;
     feedback = `上次输出未通过检查：${problem}。请保留已正确归属的事实，只修复问题；返回完整结果，所有事实编号恰好出现一次。`;

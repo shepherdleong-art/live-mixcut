@@ -76,7 +76,8 @@ export async function resolveSellingPointModel(providerId: string): Promise<Vira
       // 6 张密集详情页切片可能返回很多卖点；输出上限按 creative studio 的 8000，
       // 比 4000 更不容易把 JSON 截断成无效结果。格式错误重试一次，避免整轮长图提取白跑。
       let lastError: Error = new Error(`详情页第 ${input.pageIndex + 1} 页的提取结果格式无效`);
-      for (let attempt = 1; attempt <= 2; attempt += 1) {
+      // 走外部网关时偶发一次请求挂住 3 分钟；给足超时并最多试 3 次，避免整张长图白跑。
+      for (let attempt = 1; attempt <= 3; attempt += 1) {
         input.signal?.throwIfAborted();
         try {
           const raw = await completeJson<Record<string, unknown>>({
@@ -86,7 +87,7 @@ export async function resolveSellingPointModel(providerId: string): Promise<Vira
             userPrompt: prompt,
             temperature: 0.2,
             maxTokens: 8_000,
-            timeoutMs: 3 * 60_000,
+            timeoutMs: 4 * 60_000,
             images: input.tiles.map(tile => ({ mimeType: tile.mimeType, imageBase64: tile.imageBase64, label: `第${tile.index}张` })),
             signal: input.signal,
           });
@@ -106,24 +107,36 @@ export async function resolveSellingPointModel(providerId: string): Promise<Vira
     },
     async recheck(input) {
       await assertCurrent();
-      const raw = await completeJson<Record<string, unknown>>({
-        providerId: selected.id,
-        model: selected.model,
-        systemPrompt: '你是图片证据核验器。只做封闭问题，不猜测、不补全、不总结。',
-        userPrompt: JSON.stringify({
-          task: 'visual_evidence_closed_question',
-          claim: input.claim,
-          requirement: '检查随附图片里是否真的出现 claim 所说的原文。若出现，逐字返回包含它的原文行，不得改写；若没有出现或无法确认，quote 返回 null。',
-          output: { quote: 'string 或 null' },
-        }),
-        temperature: 0,
-        maxTokens: 1_024,
-        timeoutMs: 2 * 60_000,
-        images: input.tiles.map(tile => ({ mimeType: tile.mimeType, imageBase64: tile.imageBase64, label: `第${tile.index}张` })),
-        signal: input.signal,
+      const prompt = JSON.stringify({
+        task: 'visual_evidence_closed_question',
+        claim: input.claim,
+        requirement: '检查随附图片里是否真的出现 claim 所说的原文。若出现，逐字返回包含它的原文行，不得改写；若没有出现或无法确认，quote 返回 null。',
+        output: { quote: 'string 或 null' },
       });
-      const quote = raw && typeof raw.quote === 'string' ? raw.quote.trim() : '';
-      return { quote: quote || null };
+      // 证据复看也是外部请求，网关偶尔挂住；重试 3 次，避免一条复看把整轮提取拖垮。
+      let lastError: Error = new Error('证据复看失败，请重试');
+      for (let attempt = 1; attempt <= 3; attempt += 1) {
+        input.signal?.throwIfAborted();
+        try {
+          const raw = await completeJson<Record<string, unknown>>({
+            providerId: selected.id,
+            model: selected.model,
+            systemPrompt: '你是图片证据核验器。只做封闭问题，不猜测、不补全、不总结。',
+            userPrompt: prompt,
+            temperature: 0,
+            maxTokens: 1_024,
+            timeoutMs: 4 * 60_000,
+            images: input.tiles.map(tile => ({ mimeType: tile.mimeType, imageBase64: tile.imageBase64, label: `第${tile.index}张` })),
+            signal: input.signal,
+          });
+          const quote = raw && typeof raw.quote === 'string' ? raw.quote.trim() : '';
+          return { quote: quote || null };
+        } catch (error) {
+          if (input.signal?.aborted) throw error;
+          lastError = error instanceof Error ? error : new Error(String(error));
+        }
+      }
+      throw lastError;
     },
     async organize(input) {
       await assertCurrent();
