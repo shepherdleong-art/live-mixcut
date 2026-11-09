@@ -226,6 +226,7 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
       {message && <p role="status" className="text-sm text-ok">{message}</p>}
       {step === 0 && inputs && <fieldset disabled={readOnly}><FormulaVideoImportPanel projectId={projectId} batchId={batchId} inputRevision={inputs.revision} readOnly={readOnly} onChanged={load} /></fieldset>}
       {step === 1 && <ViralScriptPanel projectId={projectId} batchId={batchId} source={scriptSource} onSourceChange={setScriptSource} readOnly={readOnly}
+        onInputChanged={load}
         importView={<>
         <div className="card space-y-3 p-4">
         <h2 className="text-base font-semibold text-ink">导入脚本与公式</h2>
@@ -292,12 +293,6 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
         </button>
       </div>}
       {editing && <FormulaScriptRowEditor key={`${editing.session.id}:${editing.session.draftRevision}:${editing.row.key}`} input={editing.row} busy={busy} onSave={values => void saveScript(values)} onClose={() => setEditing(null)} />}
-      {inputs && <FormulaGenerationSettings projectId={projectId} batchId={batchId} inputRevision={inputs.revision}
-        pendingImport={!!session} disabled={controlsBusy} onEdit={key => void openScript(key)} onInputChanged={load} onGenerated={async () => {
-          await onGenerated();
-          await load();
-          window.requestAnimationFrame(() => progressElement.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
-        }} />}
       {session && rows.length > 0 && <div className="card overflow-x-auto p-4">
         <p className="mb-3 text-sm text-ink-secondary">导入预览 · {showAll ? rows.length : Math.min(rows.length, 20)} / {rows.length} 条</p>
         <table className="w-full text-left text-sm">
@@ -314,6 +309,12 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
         {rows.length > 20 && <button type="button" className="btn-secondary mt-3" onClick={() => setShowAll(value => !value)}>{showAll ? '收起' : `查看全部 ${rows.length} 条`}</button>}
       </div>}
         </>} />}
+      {step === 1 && inputs && <FormulaGenerationSettings projectId={projectId} batchId={batchId} inputRevision={inputs.revision}
+        pendingImport={scriptSource === 'import' && !!session} disabled={controlsBusy} onEdit={key => void openScript(key)} onInputChanged={load} onGenerated={async () => {
+          await onGenerated();
+          await load();
+          window.requestAnimationFrame(() => progressElement.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
+        }} />}
       <p className="text-sm text-ink-secondary">{step === 0 ? '素材准备好后，进入第二步选择脚本、声音和包装，再点击生成。' : '制作中可以离开页面，已就绪的成片可先进入第三步检查。'}</p>
     </section>
   );

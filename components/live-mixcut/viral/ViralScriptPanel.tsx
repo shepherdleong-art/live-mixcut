@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import SellingPointPanel from './SellingPointPanel';
 import WriteScriptPanel from './WriteScriptPanel';
+import ScriptReviewTable from './ScriptReviewTable';
 
 /** 第一步脚本区的两种来源：导入脚本表（现有流程） / AI 写脚本（本功能）。 */
 export type ViralScriptSource = 'import' | 'viral';
@@ -121,7 +122,7 @@ function DetailPageSection({ projectId, readOnly, onChanged }: {
  * 现有导入脚本表流程原样放在 `importView` 里；06/07/08 在 `viralExtras` 里挂自己的区块，
  * 不用改这层结构，也不用碰导入脚本表的代码。
  */
-export default function ViralScriptPanel({ projectId, batchId, source, onSourceChange, readOnly, importView, viralExtras }: {
+export default function ViralScriptPanel({ projectId, batchId, source, onSourceChange, readOnly, importView, viralExtras, onInputChanged }: {
   projectId: string;
   batchId: string;
   source: ViralScriptSource;
@@ -130,6 +131,8 @@ export default function ViralScriptPanel({ projectId, batchId, source, onSourceC
   importView: ReactNode;
   /** 后续工单的区块（06 卖点对照素材、07 写脚本、08 审脚本表）。 */
   viralExtras?: ReactNode;
+  /** 确认 AI 脚本后通知外层重新读资料版本（第二步的脚本列表要跟着刷新）。 */
+  onInputChanged?: () => void;
 }) {
   const [fingerprint, setFingerprint] = useState('');
   const handleDetailChanged = useCallback((next: string) => setFingerprint(next), []);
@@ -151,7 +154,7 @@ export default function ViralScriptPanel({ projectId, batchId, source, onSourceC
         {choice('import', '导入脚本表', '沿用现有脚本表：导入 xlsx，按表里的脚本和镜头顺序制作。')}
         {choice('viral', 'AI 写脚本', '从详情页提卖点，按爆文模板改写文案，再逐行配镜。')}
       </div>
-      {source === 'viral' && <p className="text-xs text-ink-tertiary">先导入详情页并提取卖点；写脚本和审脚本表会在后面的版本接到这里。</p>}
+      {source === 'viral' && <p className="text-xs text-ink-tertiary">先导入详情页并提取卖点；写脚本、配镜和审脚本表都在下面。</p>}
     </div>
     {source === 'import' ? importView : <>
       <DetailPageSection projectId={projectId} readOnly={readOnly} onChanged={handleDetailChanged} />
@@ -159,7 +162,9 @@ export default function ViralScriptPanel({ projectId, batchId, source, onSourceC
       {/* 06/07/08 的区块插槽：写脚本、审脚本表都挂在这里，避免改外壳结构。 */}
       <div data-viral-slot="selling-point-comparison" />
       <div data-viral-slot="write-script"><WriteScriptPanel projectId={projectId} batchId={batchId} readOnly={readOnly} /></div>
-      <div data-viral-slot="script-review" />
+      <div data-viral-slot="script-review">
+        <ScriptReviewTable projectId={projectId} batchId={batchId} readOnly={readOnly} onInputChanged={onInputChanged} />
+      </div>
       {viralExtras}
     </>}
   </div>;
