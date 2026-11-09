@@ -19,8 +19,8 @@ export interface CleanedSourceSpeech extends SchedulingSpeech {
   removedTail: string[];
 }
 
-const COUNTDOWN = /^(三二一|一二三|321|123|二一|21)(开始|走|开|来)?/;
-const CLAPPER = /^(OK|好|好的|可以|行|停|来|看|开始|准备|预备|走)$/i;
+const COUNTDOWN = /^(三二一|一二三|321|123|二一|21)(开始|走|开|来|zou|go|start)?/i;
+const CLAPPER = /^(OK|好|好的|可以|行|停|来|看|开始|准备|预备|走|zou|go|start)$/i;
 const PUNCTUATION = /[\p{P}\p{S}\s]/u;
 const WORD_CHAR = /[\p{L}\p{N}]/u;
 

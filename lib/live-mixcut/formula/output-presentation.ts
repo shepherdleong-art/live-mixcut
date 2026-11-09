@@ -25,10 +25,32 @@ function shortPoint(text: string): string {
   return [...head].slice(0, 12).join('');
 }
 
+const COVER_PRODUCT_WORDS = ['沙发', '单椅', '功能椅', '桌', '床', '柜', '椅', '凳'];
+
+/** 模板标题常带一长串修饰；封面主标题压到 12 字内，优先保住产品词附近。 */
+function shortenCoverPrimary(text: string): string {
+  const chars = [...text];
+  if (chars.length <= 12) return text;
+  let noun = '';
+  let index = -1;
+  for (const candidate of COVER_PRODUCT_WORDS) {
+    const at = text.lastIndexOf(candidate);
+    if (at > index) { index = at; noun = candidate; }
+  }
+  if (index >= 0) {
+    let start = Math.max(0, index - 6);
+    const particle = text.slice(start, index).lastIndexOf('的');
+    if (particle >= 0) start += particle + 1;
+    const end = Math.min(chars.length, index + noun.length + 2);
+    return [...text.slice(start, end)].slice(0, 12).join('');
+  }
+  return chars.slice(0, 12).join('');
+}
+
 /** 实拍混剪不关联项目：包装标题用任务里填的产品名；AI 脚本批次额外读卖点库与脚本标题。 */
 export function captureFormulaPresentationProject(db: Database.Database, projectId: string, batchId?: string): {
   productName?: string; sellingPoints?: string[]; packagingTitle?: string; packagingSubtitle?: string;
-  scriptTitles?: Record<string, string>;
+  scriptTitles?: Record<string, string>; coverTitles?: Record<string, { primary: string; secondary: string }>;
 } {
   const row = db.prepare('SELECT productName FROM live_mixcut_projects WHERE id = ?').get(projectId) as { productName: string } | undefined;
   const base = row?.productName.trim() ? { productName: row.productName.trim() } : {};
@@ -44,11 +66,20 @@ export function captureFormulaPresentationProject(db: Database.Database, project
     const packagingTitle = leather ? shortPoint(leather) : sellingPoints[0];
     const packagingSubtitle = leather ? shortPoint(leather) : sellingPoints[0];
     const scripts = batchId
-      ? db.prepare(`SELECT copyIndex,title FROM live_mixcut_viral_scripts
-          WHERE batchId=? AND status='ready' AND deleted=0`).all(batchId) as Array<{ copyIndex: number; title: string }>
+      ? db.prepare(`SELECT copyIndex,title,coverTitleJson FROM live_mixcut_viral_scripts
+          WHERE batchId=? AND status='ready' AND deleted=0`).all(batchId) as Array<{ copyIndex: number; title: string; coverTitleJson: string | null }>
       : [];
-    return { ...base, sellingPoints, packagingTitle, packagingSubtitle,
-      scriptTitles: Object.fromEntries(scripts.filter(script => script.title?.trim()).map(script => [String(script.copyIndex), script.title.trim()])) };
+    const scriptTitles = Object.fromEntries(scripts.filter(script => script.title?.trim()).map(script => [String(script.copyIndex), script.title.trim()]));
+    const coverTitles = Object.fromEntries(scripts.map(script => {
+      let parsed: { primary?: unknown; secondary?: unknown } | null = null;
+      try { parsed = script.coverTitleJson ? JSON.parse(script.coverTitleJson) as { primary?: unknown; secondary?: unknown } : null; } catch { parsed = null; }
+      const primary = typeof parsed?.primary === 'string' && parsed.primary.trim()
+        ? [...parsed.primary.trim()].slice(0, 20).join('') : shortenCoverPrimary(script.title?.trim() || '');
+      const secondary = typeof parsed?.secondary === 'string' && parsed.secondary.trim()
+        ? [...parsed.secondary.trim()].slice(0, 16).join('') : '';
+      return [String(script.copyIndex), { primary, secondary }];
+    }));
+    return { ...base, sellingPoints, packagingTitle, packagingSubtitle, scriptTitles, coverTitles };
   } catch {
     return base;
   }
@@ -177,19 +208,25 @@ export function initialFormulaPresentation(request: FormulaGenerationRequest, pl
   // scriptKey 形如「1:7」，后半段才是 AI 脚本的份次；output.copyIndex 是公式份次，不能拿来对标题。
   const viralCopyIndex = output?.scriptKey.includes(':') ? Number(output.scriptKey.split(':').at(-1)) : output?.copyIndex;
   const scriptTitle = viralCopyIndex ? project.scriptTitles?.[String(viralCopyIndex)] : undefined;
+  const templateCover = viralCopyIndex ? project.coverTitles?.[String(viralCopyIndex)] : undefined;
   const points = project.sellingPoints ?? [];
-  const pickPoint = (pattern: RegExp) => points.find(point => pattern.test(point));
-  const coverSubtitle = /框架|实木|耐造|耐用|承重/u.test(scriptTitle ?? '')
+  const benefits = points.filter(point => !/标准|起草|国标|认可|质检|认证/u.test(point));
+  const pickPoint = (pattern: RegExp) => benefits.find(point => pattern.test(point));
+  const benefitSubtitle = /框架|实木|耐造|耐用|承重/u.test(scriptTitle ?? '')
     ? pickPoint(/框架|实木|承重/u)
-    : /标准|放心/u.test(scriptTitle ?? '')
-      ? pickPoint(/标准|质检/u)
-      : pickPoint(/牛皮|皮/u);
-  const coverTitle = scriptTitle && (coverSubtitle ?? project.packagingSubtitle)
-    ? { primary: scriptTitle, secondary: coverSubtitle ?? project.packagingSubtitle! }
+    : pickPoint(/牛皮|皮/u);
+  const secondaryCandidate = templateCover?.secondary && !/标准|起草|国标|认可|质检|认证/u.test(templateCover.secondary)
+    ? templateCover.secondary : benefitSubtitle ?? project.packagingSubtitle;
+  const coverPrimary = templateCover?.primary || scriptTitle || project.packagingTitle;
+  const coverTitle = coverPrimary && secondaryCandidate
+    ? { primary: coverPrimary, secondary: secondaryCandidate }
     : undefined;
-  const vars = buildPackagingVars({ project, coverTitle, subtitleCues: words.map(word => ({ ...word, textSource: 'script' })) });
+  // 封面上不放资质/标准类卖点；用户要的是产品利益点，不是「行业标准起草单位」。
+  const coverPoints = benefits.length >= 3 ? benefits : points;
+  const packagingProject = { ...project, sellingPoints: coverPoints };
+  const vars = buildPackagingVars({ project: packagingProject, coverTitle, subtitleCues: words.map(word => ({ ...word, textSource: 'script' })) });
   const cues = buildLocalPointCues({ narrationText: words.map(word => word.text).join('，'), words, subtitleCues: words,
-    sellingPoints: project.sellingPoints ?? [], totalSec: (timeline.duration.bodyDurationUs + FINAL_EDIT_INTRO_DURATION_US) / 1e6,
+    sellingPoints: coverPoints, totalSec: (timeline.duration.bodyDurationUs + FINAL_EDIT_INTRO_DURATION_US) / 1e6,
     coverSec: FINAL_EDIT_INTRO_DURATION_US / 1e6, narrationPlaybackRate: 1 });
   const explicitCues = (timeline.onScreen ?? []).map(cue => ({
     id: `p_${createHash('sha256').update(JSON.stringify(['formula-text/1', timeline.mappingStageId, cue.blockId])).digest('hex').slice(0, 22)}`,
