@@ -11,6 +11,22 @@ export type ViralPlatform = '淘宝信息流' | '抖音' | '小红书' | '详情
 /** 固定顺序：界面上按这个顺序显示，不随文件名里的写法变。 */
 export const VIRAL_PLATFORMS: readonly ViralPlatform[] = ['淘宝信息流', '抖音', '小红书', '详情页'];
 
+/**
+ * 写文案时每个平台的默认目标时长（秒）：淘宝信息流、抖音约 15 秒，
+ * 小红书、详情页约 30 秒；用户可以在写脚本设置里改。
+ * 只表示目标时长，不是配音时长；配音估算按每秒 4.1 字（03 的常量）。
+ */
+export const VIRAL_DEFAULT_DURATIONS: Readonly<Record<ViralPlatform, number>> = {
+  淘宝信息流: 15,
+  抖音: 15,
+  小红书: 30,
+  详情页: 30,
+};
+
+export function defaultViralDuration(platform: ViralPlatform): number {
+  return VIRAL_DEFAULT_DURATIONS[platform];
+}
+
 const PLATFORM_ALIASES: Readonly<Record<string, ViralPlatform>> = {
   抖快: '抖音',
   抖音: '抖音',

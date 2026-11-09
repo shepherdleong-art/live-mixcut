@@ -1,0 +1,933 @@
+/**
+ * 「写脚本」批次级运行控制（工单 07）。
+ *
+ * 负责：
+ * - 开始前检查：可用素材都有画面分析、口播都有原声识别、至少勾一条卖点、模板库有可用模板；
+ * - 冻结：卖点勾选、模板计划、设置（平台/条数/时长/份数）、模型身份写进这次运行；
+ * - 逐条调用 copywriter.ts 的改写链，并发 2；单条失败不影响其他条，失败原因可读、可重试；
+ * - 停止/继续/单条重试；应用关闭或租约过期后，重开时按「已停止」处理，继续只补没写完的；
+ * - 每条 AI 脚本落 templateSnapshotJson / title / coverTitleJson / bodyText / linesJson / notesJson / callCount。
+ *
+ * 数据表见 schema-v10-sql.ts（写运行、AI 脚本、文风缓存），不新建表。
+ */
+
+import { randomUUID } from 'node:crypto';
+import type Database from 'better-sqlite3';
+import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
+import { BatchDomainError } from '../errors.ts';
+import { processLifecycle } from '../../process-lifecycle.ts';
+import {
+  VIRAL_PLATFORMS, VIRAL_DEFAULT_DURATIONS, isViralPlatform, type ViralPlatform,
+} from './platforms.ts';
+import { readViralMaterialCatalog, type ViralMaterialItem } from './material-catalog.ts';
+import { readSellingPointsView } from './selling-points.ts';
+import {
+  readViralTemplateStyleCache, recommendViralTemplates, writeViralTemplateStyleCache,
+  type ViralTemplateEntryView, type ViralTemplateRecommendation,
+} from './templates.ts';
+import {
+  COPY_MAX_CALLS, VIRAL_COPY_PROMPT_VERSION, ViralCopyError, copiesTooSimilar, writeViralCopy,
+  type ViralCopySellingPoint, type ViralCopyStyleAnalysis, type ViralCopyTemplateInput,
+} from './copywriter.ts';
+import { estimateViralWriteRun, VIRAL_WRITE_MAX_COPIES, VIRAL_WRITE_MAX_ORDINALS } from './write-estimate.ts';
+import type { ViralCopyLine } from './planner-types.ts';
+
+const RUN_LEASE_MS = 90_000;
+
+// ---------------------------------------------------------------------------
+// 对外类型
+// ---------------------------------------------------------------------------
+
+export interface ViralWriteSettingsInput {
+  /** 每个平台写几条；没列出的平台不写。 */
+  platformCounts: Partial<Record<ViralPlatform, number>>;
+  /** 每个平台的目标时长（秒）；不传用平台默认。 */
+  durations?: Partial<Record<ViralPlatform, number>>;
+  /** 每条文案出几份（1～3）。 */
+  copies?: number;
+  /** 文本模型 id（launch 前由 API 层解析成 TextJsonModel）。 */
+  providerId: string;
+}
+
+export interface ViralWriteSettingsSnapshot {
+  platformCounts: Record<ViralPlatform, number>;
+  durations: Record<ViralPlatform, number>;
+  copies: number;
+  providerId: string;
+  model: { providerId: string; providerName: string; model: string };
+  totalScripts: number;
+}
+
+export interface ViralWritePlanItem {
+  copyIndex: number;
+  platform: ViralPlatform;
+  templateEntryId: string;
+  templateName: string;
+  templateFingerprint: string;
+}
+
+interface FrozenPoint extends ViralCopySellingPoint {
+  id: string;
+}
+
+export interface ViralWriteFrozenView {
+  sellingPointLibraryId: string | null;
+  sellingPointRevision: number;
+  materialRevision: number;
+  voLines: string[];
+  copies: number;
+  pointCount: number;
+  promptVersion: string;
+  templateCount: number;
+}
+
+interface ViralWriteFrozen {
+  sellingPointLibraryId: string | null;
+  sellingPointRevision: number;
+  points: FrozenPoint[];
+  materialRevision: number;
+  voLines: string[];
+  copies: number;
+  durations: Record<string, number>;
+  platformCounts: Record<string, number>;
+  model: { providerId: string; providerName: string; model: string };
+  promptVersion: string;
+  templateSnapshots: Record<string, ViralCopyTemplateInput>;
+}
+
+export interface ViralWriteCounts {
+  total: number;
+  ready: number;
+  failed: number;
+  queued: number;
+  writing: number;
+}
+
+export interface ViralWriteRunError {
+  copyIndex: number;
+  platform: string;
+  code: string;
+  message: string;
+}
+
+export interface ViralWriteRunView {
+  id: string;
+  state: 'running' | 'completed' | 'failed' | 'cancelled';
+  phase: string;
+  settings: ViralWriteSettingsSnapshot | null;
+  frozen: ViralWriteFrozenView | null;
+  plan: ViralWritePlanItem[];
+  counts: ViralWriteCounts;
+  errors: ViralWriteRunError[];
+  callCount: number;
+  message: string | null;
+  startedAt: string;
+  updatedAt: string;
+}
+
+export interface ViralWriteScriptView {
+  id: string;
+  copyIndex: number;
+  ordinal: number;
+  platform: string;
+  status: 'queued' | 'writing' | 'ready' | 'failed' | 'deleted';
+  title: string;
+  coverTitleParts: { primary: string; secondary: string };
+  bodyText: string;
+  lines: ViralCopyLine[];
+  note: string;
+  warnings: Array<{ code: string; message: string }>;
+  callCount: number;
+  errorMessage: string | null;
+  template: { entryId: string | null; name: string; title: string };
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ViralWriteReadiness {
+  ok: boolean;
+  messages: string[];
+  materialCount: number;
+  missingAnalysis: number;
+  missingSpeech: number;
+  checkedPoints: number;
+  usableTemplates: number;
+  voiceLineCount: number;
+}
+
+export interface ViralWriteOverview {
+  readiness: ViralWriteReadiness;
+  sellingPoints: {
+    libraryId: string | null;
+    revision: number;
+    total: number;
+    checked: number;
+    points: Array<{ id: string; title: string; checked: boolean; hasFootage: boolean | null }>;
+  };
+  templates: { usableCount: number; message: string | null };
+  material: {
+    revision: number;
+    total: number;
+    groups: Array<{ group: string; count: number }>;
+    voiceLines: string[];
+  };
+  /** 界面默认值：还没选平台时用第一个平台写 1 条。 */
+  defaults: { platformCounts: Record<string, number>; durations: Record<string, number>; copies: number };
+  run: ViralWriteRunView | null;
+  scripts: ViralWriteScriptView[];
+}
+
+// ---------------------------------------------------------------------------
+// 行读取与 JSON 解析
+// ---------------------------------------------------------------------------
+
+interface RunRow {
+  id: string; projectId: string; batchId: string; sellingPointLibraryId: string | null;
+  state: 'running' | 'completed' | 'failed' | 'cancelled'; phase: string;
+  settingsJson: string; frozenJson: string; templatePlanJson: string; countsJson: string;
+  errorsJson: string; callCount: number; message: string | null; startedAt: string; updatedAt: string;
+}
+
+interface ScriptRow {
+  id: string; runId: string; projectId: string; batchId: string; templateEntryId: string | null;
+  templateSnapshotJson: string; platform: string; copyIndex: number; ordinal: number;
+  status: 'queued' | 'writing' | 'ready' | 'failed' | 'deleted'; title: string;
+  coverTitleJson: string; bodyText: string; linesJson: string; notesJson: string;
+  callCount: number; errorMessage: string | null; createdAt: string; updatedAt: string;
+}
+
+function parseJson<T>(value: string | null | undefined, fallback: T): T {
+  if (!value) return fallback;
+  try {
+    const parsed = JSON.parse(value);
+    return (parsed ?? fallback) as T;
+  } catch { return fallback; }
+}
+
+function emptyCounts(): ViralWriteCounts {
+  return { total: 0, ready: 0, failed: 0, queued: 0, writing: 0 };
+}
+
+function runFromRow(row: RunRow): ViralWriteRunView {
+  const settings = parseJson<ViralWriteSettingsSnapshot | null>(row.settingsJson, null);
+  const frozen = parseJson<Partial<ViralWriteFrozen>>(row.frozenJson, {});
+  const plan = parseJson<ViralWritePlanItem[]>(row.templatePlanJson, []);
+  const errors = parseJson<ViralWriteRunError[]>(row.errorsJson, []);
+  return {
+    id: row.id,
+    state: row.state,
+    phase: row.phase,
+    settings,
+    frozen: {
+      sellingPointLibraryId: frozen.sellingPointLibraryId ?? null,
+      sellingPointRevision: Number(frozen.sellingPointRevision ?? 0),
+      materialRevision: Number(frozen.materialRevision ?? 0),
+      voLines: Array.isArray(frozen.voLines) ? frozen.voLines : [],
+      copies: Number(frozen.copies ?? 1),
+      pointCount: Array.isArray(frozen.points) ? frozen.points.length : 0,
+      promptVersion: String(frozen.promptVersion ?? ''),
+      templateCount: Object.keys(frozen.templateSnapshots ?? {}).length,
+    },
+    plan,
+    counts: parseJson<ViralWriteCounts>(row.countsJson, emptyCounts()),
+    errors: Array.isArray(errors) ? errors : [],
+    callCount: Number(row.callCount ?? 0),
+    message: row.message,
+    startedAt: row.startedAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function scriptFromRow(row: ScriptRow): ViralWriteScriptView {
+  const snapshot = parseJson<Partial<ViralCopyTemplateInput>>(row.templateSnapshotJson, {});
+  return {
+    id: row.id,
+    copyIndex: row.copyIndex,
+    ordinal: row.ordinal,
+    platform: row.platform,
+    status: row.status,
+    title: row.title,
+    coverTitleParts: parseJson<{ primary: string; secondary: string }>(row.coverTitleJson,
+      { primary: '', secondary: '' }),
+    bodyText: row.bodyText,
+    lines: parseJson<ViralCopyLine[]>(row.linesJson, []),
+    note: parseJson<{ note?: string }>(row.notesJson, {}).note ?? '',
+    warnings: parseJson<{ warnings?: Array<{ code: string; message: string }> }>(row.notesJson, {}).warnings ?? [],
+    callCount: Number(row.callCount ?? 0),
+    errorMessage: row.errorMessage,
+    template: {
+      entryId: row.templateEntryId,
+      name: String(snapshot.name ?? ''),
+      title: String(snapshot.title ?? ''),
+    },
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function latestRunRow(db: Database.Database, projectId: string, batchId: string): RunRow | null {
+  return (db.prepare(`SELECT * FROM live_mixcut_viral_write_runs
+    WHERE projectId=? AND batchId=? ORDER BY startedAt DESC, rowid DESC LIMIT 1`)
+    .get(projectId, batchId) as RunRow | undefined) ?? null;
+}
+
+function runRowById(db: Database.Database, projectId: string, batchId: string, runId: string): RunRow {
+  const row = db.prepare(`SELECT * FROM live_mixcut_viral_write_runs
+    WHERE id=? AND projectId=? AND batchId=?`).get(runId, projectId, batchId) as RunRow | undefined;
+  if (!row) throw new BatchDomainError('not_found', '这次写脚本运行不存在');
+  return row;
+}
+
+/** 上次运行没正常结束（应用关闭、进程被杀、租约过期）：标为已停止，把写到一半的份次放回排队。 */
+function settleInterruptedRun(db: Database.Database, projectId: string, batchId: string): void {
+  const threshold = new Date(Date.now() - RUN_LEASE_MS).toISOString();
+  const rows = db.prepare(`SELECT * FROM live_mixcut_viral_write_runs
+    WHERE projectId=? AND batchId=? AND state='running' AND updatedAt<?`)
+    .all(projectId, batchId, threshold) as RunRow[];
+  for (const row of rows) {
+    db.transaction(() => {
+      db.prepare(`UPDATE live_mixcut_viral_write_runs SET state='cancelled',message=?,updatedAt=? WHERE id=? AND state='running'`)
+        .run('上次写脚本没有正常结束（应用可能已关闭），已标为停止；可点「继续写」只补没写完的', new Date().toISOString(), row.id);
+      db.prepare(`UPDATE live_mixcut_viral_scripts SET status='queued',updatedAt=? WHERE runId=? AND status='writing'`)
+        .run(new Date().toISOString(), row.id);
+    }).immediate();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 开始前检查与冻结
+// ---------------------------------------------------------------------------
+
+interface SetupContext {
+  materials: ViralMaterialItem[];
+  materialRevision: number;
+  pointsView: ReturnType<typeof readSellingPointsView>;
+  checkedPoints: ViralCopySellingPoint[];
+  recommendations: ViralTemplateRecommendation[];
+  usableTemplates: number;
+  templateMessage: string | null;
+  voLines: string[];
+}
+
+function collectSetup(db: Database.Database, projectId: string, batchId: string): SetupContext {
+  const catalog = readViralMaterialCatalog(db, projectId, batchId);
+  const pointsView = readSellingPointsView(db, projectId);
+  const checkedPoints: ViralCopySellingPoint[] = pointsView.points.filter(point => point.checked)
+    .map(point => ({
+      id: point.id,
+      title: point.title,
+      factText: point.factText,
+      detail: point.detail,
+      limits: point.limits.map(limit => limit.text),
+      // 06 的卖点↔镜头对照结果还没接；接上后这里改成真实值。
+      hasFootage: null,
+    }));
+  const category = pointsView.library?.report?.pages?.[0]?.category ?? '';
+  const subCategory = '';
+  const templateTexts = checkedPoints.map(point => `${point.title} ${point.factText ?? ''} ${point.detail ?? ''}`);
+  const recommendations = recommendViralTemplates(db, {
+    category,
+    subCategory,
+    sellingPointTexts: templateTexts,
+    limit: VIRAL_WRITE_MAX_COPIES,
+  });
+  const voLines: string[] = [];
+  for (const item of catalog.items) {
+    if (!item.voiceOver) continue;
+    const line = item.voLine?.trim() || item.speechText?.trim() || '';
+    if (line && !voLines.includes(line)) voLines.push(line);
+  }
+  return {
+    materials: catalog.items,
+    materialRevision: catalog.revision,
+    pointsView,
+    checkedPoints,
+    recommendations: recommendations.recommendations,
+    usableTemplates: recommendations.usableCount,
+    templateMessage: recommendations.message,
+    voLines,
+  };
+}
+
+function missingMessage(setup: SetupContext): string[] {
+  const missingAnalysis = setup.materials.filter(item => !item.voiceOver
+    && item.missing.some(reason => reason.includes('画面分析'))).length;
+  const missingSpeech = setup.materials.filter(item => item.voiceOver
+    && item.missing.some(reason => reason.includes('原声识别'))).length;
+  const messages: string[] = [];
+  if (missingAnalysis) messages.push(`还有 ${missingAnalysis} 段可用素材缺画面分析，请先「分析素材」`);
+  if (missingSpeech) messages.push(`还有 ${missingSpeech} 句口播缺原声识别结果，请先「分析素材」`);
+  if (!setup.checkedPoints.length) messages.push('至少勾选一条卖点才能写脚本');
+  if (!setup.usableTemplates) messages.push(setup.templateMessage ?? '模板库没有可用且未停用的模板，请先在设置里导入');
+  return messages;
+}
+
+function readinessOf(setup: SetupContext): ViralWriteReadiness {
+  const messages = missingMessage(setup);
+  const missingAnalysis = setup.materials.filter(item => !item.voiceOver
+    && item.missing.some(reason => reason.includes('画面分析'))).length;
+  const missingSpeech = setup.materials.filter(item => item.voiceOver
+    && item.missing.some(reason => reason.includes('原声识别'))).length;
+  return {
+    ok: messages.length === 0,
+    messages,
+    materialCount: setup.materials.length,
+    missingAnalysis,
+    missingSpeech,
+    checkedPoints: setup.checkedPoints.length,
+    usableTemplates: setup.usableTemplates,
+    voiceLineCount: setup.voLines.length,
+  };
+}
+
+function normalizePlatformCounts(input: Partial<Record<ViralPlatform, number>>): Record<ViralPlatform, number> {
+  const counts = Object.fromEntries(VIRAL_PLATFORMS.map(platform => [platform, 0])) as Record<ViralPlatform, number>;
+  for (const [platform, value] of Object.entries(input ?? {})) {
+    if (!isViralPlatform(platform)) throw new BatchDomainError('invalid_input', `不认识的平台：${platform}`);
+    const count = Math.floor(Number(value) || 0);
+    if (count < 0 || !Number.isSafeInteger(count)) throw new BatchDomainError('invalid_input', '每个平台写几条必须是非负整数');
+    counts[platform] = count;
+  }
+  const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
+  if (total < 1) throw new BatchDomainError('invalid_input', '请至少选一个平台，并写 1 条以上');
+  if (total > VIRAL_WRITE_MAX_COPIES) {
+    throw new BatchDomainError('invalid_input', `一次最多写 ${VIRAL_WRITE_MAX_COPIES} 条，请分批写`);
+  }
+  return counts;
+}
+
+function normalizeDurations(input: Partial<Record<ViralPlatform, number>> | undefined,
+  platformCounts: Record<ViralPlatform, number>): Record<ViralPlatform, number> {
+  const durations = { ...VIRAL_DEFAULT_DURATIONS } as Record<ViralPlatform, number>;
+  for (const [platform, value] of Object.entries(input ?? {})) {
+    if (!isViralPlatform(platform)) throw new BatchDomainError('invalid_input', `不认识的平台：${platform}`);
+    const seconds = Number(value);
+    if (!Number.isFinite(seconds) || seconds <= 0) throw new BatchDomainError('invalid_input', '目标时长必须是正数秒');
+    durations[platform] = Math.max(5, Math.min(180, Math.round(seconds)));
+  }
+  for (const platform of VIRAL_PLATFORMS) {
+    if (platformCounts[platform] > 0 && !durations[platform]) {
+      throw new BatchDomainError('invalid_input', `「${platform}」缺少目标时长`);
+    }
+  }
+  return durations;
+}
+
+function normalizeCopies(input: number | undefined): number {
+  const copies = Math.floor(Number(input ?? 1));
+  if (!Number.isSafeInteger(copies) || copies < 1 || copies > VIRAL_WRITE_MAX_ORDINALS) {
+    throw new BatchDomainError('invalid_input', `每条出几份只能是 1～${VIRAL_WRITE_MAX_ORDINALS}`);
+  }
+  return copies;
+}
+
+function buildPlan(platformCounts: Record<ViralPlatform, number>,
+  recommendations: readonly ViralTemplateRecommendation[]): ViralWritePlanItem[] {
+  if (!recommendations.length) throw new BatchDomainError('invalid_input', '模板库没有可用模板，无法开始写');
+  const plan: ViralWritePlanItem[] = [];
+  let copyIndex = 1;
+  let cursor = 0;
+  for (const platform of VIRAL_PLATFORMS) {
+    for (let index = 0; index < (platformCounts[platform] ?? 0); index += 1) {
+      const recommendation = recommendations[cursor % recommendations.length];
+      cursor += 1;
+      plan.push({
+        copyIndex,
+        platform,
+        templateEntryId: recommendation.entry.id,
+        templateName: recommendation.entry.name,
+        templateFingerprint: recommendation.entry.contentFingerprint,
+      });
+      copyIndex += 1;
+    }
+  }
+  return plan;
+}
+
+function templateSnapshotOf(entry: ViralTemplateEntryView): ViralCopyTemplateInput {
+  return {
+    id: entry.id,
+    scriptCode: entry.scriptCode,
+    category: entry.category,
+    subCategory: entry.subCategory,
+    name: entry.name,
+    title: entry.title,
+    refText: entry.refText,
+    structureText: entry.structureText,
+    structureSummary: entry.structureSummary,
+    contentFingerprint: entry.contentFingerprint,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 读总览 / 读进度
+// ---------------------------------------------------------------------------
+
+export function readViralWriteOverview(db: Database.Database, projectId: string, batchId: string): ViralWriteOverview {
+  settleInterruptedRun(db, projectId, batchId);
+  const setup = collectSetup(db, projectId, batchId);
+  const runRow = latestRunRow(db, projectId, batchId);
+  const run = runRow ? runFromRow(runRow) : null;
+  const scripts = runRow
+    ? (db.prepare(`SELECT * FROM live_mixcut_viral_scripts WHERE runId=?
+        ORDER BY copyIndex, ordinal`).all(runRow.id) as ScriptRow[]).map(scriptFromRow)
+    : [];
+  const groups = new Map<string, number>();
+  for (const item of setup.materials) {
+    if (item.voiceOver) continue;
+    const group = item.group || '未分组';
+    groups.set(group, (groups.get(group) ?? 0) + 1);
+  }
+  const pointsView = setup.pointsView;
+  return {
+    readiness: readinessOf(setup),
+    sellingPoints: {
+      libraryId: pointsView.library?.id ?? null,
+      revision: pointsView.library?.revision ?? pointsView.revision,
+      total: pointsView.points.length,
+      checked: setup.checkedPoints.length,
+      points: pointsView.points.slice(0, 200).map(point => ({
+        id: point.id, title: point.title, checked: point.checked,
+        hasFootage: null,
+      })),
+    },
+    templates: { usableCount: setup.usableTemplates, message: setup.templateMessage },
+    material: {
+      revision: setup.materialRevision,
+      total: setup.materials.length,
+      groups: [...groups.entries()].map(([group, count]) => ({ group, count })).sort((left, right) => left.group.localeCompare(right.group, 'zh')),
+      voiceLines: setup.voLines.slice(0, 30),
+    },
+    defaults: {
+      platformCounts: { [VIRAL_PLATFORMS[0]]: 1 },
+      durations: { ...VIRAL_DEFAULT_DURATIONS },
+      copies: 1,
+    },
+    run,
+    scripts,
+  };
+}
+
+/** 运行中轮询用的轻量进度：只读运行和脚本状态，不重算素材/卖点/模板。 */
+export function readViralWriteProgress(db: Database.Database, projectId: string, batchId: string): ViralWriteOverview['run'] {
+  settleInterruptedRun(db, projectId, batchId);
+  const row = latestRunRow(db, projectId, batchId);
+  return row ? runFromRow(row) : null;
+}
+
+// ---------------------------------------------------------------------------
+// 开始 / 停止 / 继续 / 重试
+// ---------------------------------------------------------------------------
+
+interface ActiveRun {
+  controller: AbortController;
+  promise: Promise<void>;
+}
+
+const activeRuns = new WeakMap<Database.Database, Map<string, ActiveRun>>();
+
+function activeMap(db: Database.Database): Map<string, ActiveRun> {
+  let map = activeRuns.get(db);
+  if (!map) { map = new Map(); activeRuns.set(db, map); }
+  return map;
+}
+
+function assertNoRunningRun(db: Database.Database, projectId: string, batchId: string): void {
+  const threshold = new Date(Date.now() - RUN_LEASE_MS).toISOString();
+  const row = db.prepare(`SELECT id FROM live_mixcut_viral_write_runs
+    WHERE projectId=? AND batchId=? AND state='running' AND updatedAt>? LIMIT 1`)
+    .get(projectId, batchId, threshold) as { id: string } | undefined;
+  if (row) throw new BatchDomainError('conflict', '这个批次正在写脚本，请等待完成或先停止');
+}
+
+function insertRun(db: Database.Database, projectId: string, batchId: string, input: {
+  setup: SetupContext; platformCounts: Record<ViralPlatform, number>; durations: Record<ViralPlatform, number>;
+  copies: number; model: TextJsonModel; providerId: string; plan: ViralWritePlanItem[];
+}): string {
+  const runId = randomUUID();
+  const now = new Date().toISOString();
+  const settings: ViralWriteSettingsSnapshot = {
+    platformCounts: input.platformCounts,
+    durations: input.durations,
+    copies: input.copies,
+    providerId: input.providerId,
+    model: { providerId: input.model.id, providerName: input.model.name, model: input.model.model },
+    totalScripts: input.plan.length,
+  };
+  const templateSnapshots: Record<string, ViralCopyTemplateInput> = {};
+  for (const recommendation of input.setup.recommendations) {
+    templateSnapshots[recommendation.entry.id] = templateSnapshotOf(recommendation.entry);
+  }
+  const frozen: ViralWriteFrozen = {
+    sellingPointLibraryId: input.setup.pointsView.library?.id ?? null,
+    sellingPointRevision: input.setup.pointsView.library?.revision ?? input.setup.pointsView.revision,
+    points: input.setup.checkedPoints.map(point => ({ ...point })),
+    materialRevision: input.setup.materialRevision,
+    voLines: input.setup.voLines,
+    copies: input.copies,
+    durations: input.durations,
+    platformCounts: input.platformCounts,
+    model: { providerId: input.model.id, providerName: input.model.name, model: input.model.model },
+    promptVersion: VIRAL_COPY_PROMPT_VERSION,
+    templateSnapshots,
+  };
+  const counts: ViralWriteCounts = {
+    total: input.plan.length, ready: 0, failed: 0, queued: input.plan.length, writing: 0,
+  };
+  db.prepare(`INSERT INTO live_mixcut_viral_write_runs
+    (id,projectId,batchId,sellingPointLibraryId,state,phase,settingsJson,frozenJson,templatePlanJson,
+     countsJson,errorsJson,callCount,message,startedAt,updatedAt)
+    VALUES (?,?,?,?,'running','queued',?,?,?,?,'[]',0,NULL,?,?)`).run(
+    runId, projectId, batchId, frozen.sellingPointLibraryId,
+    JSON.stringify(settings), JSON.stringify(frozen), JSON.stringify(input.plan),
+    JSON.stringify(counts), now, now,
+  );
+  const insertScript = db.prepare(`INSERT INTO live_mixcut_viral_scripts
+    (id,runId,projectId,batchId,templateEntryId,templateSnapshotJson,platform,copyIndex,ordinal,status,
+     title,coverTitleJson,bodyText,linesJson,notesJson,callCount,errorMessage,createdAt,updatedAt)
+    VALUES (?,?,?,?,?,?,?,?,?,'queued','','{"primary":"","secondary":""}','','[]','{}',0,NULL,?,?)`);
+  for (const item of input.plan) {
+    const template = templateSnapshots[item.templateEntryId];
+    for (let ordinal = 0; ordinal < input.copies; ordinal += 1) {
+      insertScript.run(randomUUID(), runId, projectId, batchId, item.templateEntryId,
+        JSON.stringify(template ?? {}), item.platform, item.copyIndex, ordinal, now, now);
+    }
+  }
+  return runId;
+}
+
+/** 开始一次批次级运行：前置检查 → 冻结 → 建运行和排队行 → 开始写（并发 2，等全部结束再返回）。 */
+export async function startViralWriteRun(db: Database.Database, projectId: string, batchId: string,
+  input: ViralWriteSettingsInput, model: TextJsonModel, signal?: AbortSignal): Promise<ViralWriteOverview> {
+  if (processLifecycle.shuttingDown) throw new BatchDomainError('conflict', '实拍服务正在退出，请重启后继续');
+  signal?.throwIfAborted();
+  const platformCounts = normalizePlatformCounts(input.platformCounts);
+  const copies = normalizeCopies(input.copies);
+  const durations = normalizeDurations(input.durations, platformCounts);
+  const setup = collectSetup(db, projectId, batchId);
+  const messages = missingMessage(setup);
+  if (messages.length) throw new BatchDomainError('invalid_input', messages.join('；'));
+
+  const runId = db.transaction(() => {
+    assertNoRunningRun(db, projectId, batchId);
+    const plan = buildPlan(platformCounts, setup.recommendations);
+    return insertRun(db, projectId, batchId, { setup, platformCounts, durations, copies, model,
+      providerId: input.providerId, plan });
+  }).immediate();
+
+  await executeRun(db, projectId, batchId, runId, model, signal);
+  return readViralWriteOverview(db, projectId, batchId);
+}
+
+export function cancelViralWriteRun(db: Database.Database, projectId: string, batchId: string,
+  input: { runId: string }): ViralWriteOverview {
+  db.transaction(() => {
+    const run = runRowById(db, projectId, batchId, input.runId);
+    if (run.state !== 'running') throw new BatchDomainError('conflict', '这次运行已经结束，不用停止');
+    const now = new Date().toISOString();
+    db.prepare(`UPDATE live_mixcut_viral_write_runs SET state='cancelled',message=?,updatedAt=?
+      WHERE id=? AND state='running'`)
+      .run('已停止，已写好的保留；点「继续写」只补没写完的', now, run.id);
+    db.prepare(`UPDATE live_mixcut_viral_scripts SET status='queued',updatedAt=?
+      WHERE runId=? AND status='writing'`).run(now, run.id);
+    db.prepare('UPDATE live_mixcut_viral_write_runs SET countsJson=? WHERE id=?')
+      .run(JSON.stringify(recomputeCounts(db, run.id)), run.id);
+  }).immediate();
+  activeMap(db).get(input.runId)?.controller.abort(new Error('写脚本已停止'));
+  return readViralWriteOverview(db, projectId, batchId);
+}
+
+/** 继续：只补没写完（排队）的文案，已写好的和失败的都不动。 */
+export async function continueViralWriteRun(db: Database.Database, projectId: string, batchId: string,
+  input: { runId: string }, model: TextJsonModel, signal?: AbortSignal): Promise<ViralWriteOverview> {
+  if (processLifecycle.shuttingDown) throw new BatchDomainError('conflict', '实拍服务正在退出，请重启后继续');
+  runRowById(db, projectId, batchId, input.runId);
+  const queued = db.prepare(`SELECT DISTINCT copyIndex FROM live_mixcut_viral_scripts
+    WHERE runId=? AND status='queued' ORDER BY copyIndex`).all(input.runId) as Array<{ copyIndex: number }>;
+  if (!queued.length) throw new BatchDomainError('invalid_input', '没有没写完的文案；失败的请用「重试」');
+  db.transaction(() => {
+    const now = new Date().toISOString();
+    db.prepare(`UPDATE live_mixcut_viral_write_runs SET state='running',phase='writing',message=NULL,updatedAt=?
+      WHERE id=?`).run(now, input.runId);
+  }).immediate();
+  await executeRun(db, projectId, batchId, input.runId, model, signal,
+    queued.map(row => row.copyIndex));
+  return readViralWriteOverview(db, projectId, batchId);
+}
+
+/** 单条重试：把这一条的所有份次放回排队，只重写这一条。 */
+export async function retryViralCopy(db: Database.Database, projectId: string, batchId: string,
+  input: { runId: string; copyIndex: number }, model: TextJsonModel, signal?: AbortSignal): Promise<ViralWriteOverview> {
+  if (processLifecycle.shuttingDown) throw new BatchDomainError('conflict', '实拍服务正在退出，请重启后继续');
+  const run = runRowById(db, projectId, batchId, input.runId);
+  const rows = db.prepare(`SELECT id,status FROM live_mixcut_viral_scripts WHERE runId=? AND copyIndex=?`)
+    .all(run.id, input.copyIndex) as Array<{ id: string; status: string }>;
+  if (!rows.length) throw new BatchDomainError('not_found', '这条文案不存在');
+  if (rows.some(row => row.status === 'writing')) throw new BatchDomainError('conflict', '这条文案正在写，请稍等');
+  db.transaction(() => {
+    const now = new Date().toISOString();
+    db.prepare(`UPDATE live_mixcut_viral_scripts SET status='queued',errorMessage=NULL,updatedAt=?
+      WHERE runId=? AND copyIndex=?`).run(now, run.id, input.copyIndex);
+    // 重试也把运行状态拉回 running，界面才有进度可看。
+    db.prepare(`UPDATE live_mixcut_viral_write_runs SET state='running',phase='writing',message=NULL,updatedAt=?
+      WHERE id=?`).run(now, run.id);
+    const errors = parseJson<ViralWriteRunError[]>(run.errorsJson, [])
+      .filter(error => error.copyIndex !== input.copyIndex);
+    db.prepare('UPDATE live_mixcut_viral_write_runs SET errorsJson=? WHERE id=?')
+      .run(JSON.stringify(errors), run.id);
+  }).immediate();
+  await executeRun(db, projectId, batchId, run.id, model, signal, [input.copyIndex]);
+  return readViralWriteOverview(db, projectId, batchId);
+}
+
+// ---------------------------------------------------------------------------
+// 执行：并发 2；单条失败不影响其他条；停止时把写到一半放回排队
+// ---------------------------------------------------------------------------
+
+async function runPool<T>(items: readonly T[], concurrency: number, worker: (item: T) => Promise<void>): Promise<void> {
+  let cursor = 0;
+  const runners = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (cursor < items.length) {
+      const index = cursor;
+      cursor += 1;
+      await worker(items[index]);
+    }
+  });
+  await Promise.all(runners);
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && (error.name === 'AbortError' || /abort|停止/i.test(error.message));
+}
+
+function recomputeCounts(db: Database.Database, runId: string): ViralWriteCounts {
+  const rows = db.prepare(`SELECT copyIndex,status FROM live_mixcut_viral_scripts WHERE runId=?`)
+    .all(runId) as Array<{ copyIndex: number; status: string }>;
+  const byCopy = new Map<number, string[]>();
+  for (const row of rows) {
+    const list = byCopy.get(row.copyIndex) ?? [];
+    list.push(row.status);
+    byCopy.set(row.copyIndex, list);
+  }
+  const counts = emptyCounts();
+  counts.total = byCopy.size;
+  for (const statuses of byCopy.values()) {
+    if (statuses.every(status => status === 'ready')) counts.ready += 1;
+    else if (statuses.some(status => status === 'failed')) counts.failed += 1;
+    else if (statuses.some(status => status === 'writing')) counts.writing += 1;
+    else counts.queued += 1;
+  }
+  return counts;
+}
+
+interface CopyTask {
+  copyIndex: number;
+  planItem: ViralWritePlanItem;
+  template: ViralCopyTemplateInput;
+}
+
+function taskOf(run: ViralWriteFrozen, planItem: ViralWritePlanItem): CopyTask {
+  const template = run.templateSnapshots?.[planItem.templateEntryId];
+  if (!template) throw new BatchDomainError('invalid_input', '模板快照缺失，这次运行无法继续，请重新开始');
+  return { copyIndex: planItem.copyIndex, planItem, template };
+}
+
+async function executeRun(db: Database.Database, projectId: string, batchId: string, runId: string,
+  model: TextJsonModel, externalSignal?: AbortSignal, onlyCopyIndexes?: number[]): Promise<void> {
+  const existing = activeMap(db).get(runId);
+  if (existing) { await existing.promise; return; }
+  const controller = new AbortController();
+  const signal = externalSignal
+    ? AbortSignal.any([controller.signal, externalSignal])
+    : controller.signal;
+  processLifecycle.requestControllers.add(controller);
+  const promise = (async () => {
+    const heartbeat = setInterval(() => {
+      db.prepare(`UPDATE live_mixcut_viral_write_runs SET updatedAt=? WHERE id=? AND state='running'`)
+        .run(new Date().toISOString(), runId);
+    }, 20_000);
+    try {
+      const runRow = db.prepare('SELECT * FROM live_mixcut_viral_write_runs WHERE id=?').get(runId) as RunRow;
+      const frozen = parseJson<ViralWriteFrozen>(runRow.frozenJson, {} as ViralWriteFrozen);
+      const plan = parseJson<ViralWritePlanItem[]>(runRow.templatePlanJson, []);
+      const allowed = onlyCopyIndexes ? new Set(onlyCopyIndexes) : null;
+      // 只写排队中的文案；已写好的、失败的不动。
+      const queuedRows = db.prepare(`SELECT copyIndex FROM live_mixcut_viral_scripts
+        WHERE runId=? AND status='queued' GROUP BY copyIndex ORDER BY copyIndex`)
+        .all(runId) as Array<{ copyIndex: number }>;
+      const queued = new Set(queuedRows.map(row => row.copyIndex));
+      const tasks = plan.filter(item => queued.has(item.copyIndex)
+        && (!allowed || allowed.has(item.copyIndex)))
+        .map(item => taskOf(frozen, item));
+
+      db.prepare(`UPDATE live_mixcut_viral_write_runs SET state='running',phase='writing',message=NULL,updatedAt=?
+        WHERE id=? AND state IN ('running','cancelled','failed','completed')`).run(new Date().toISOString(), runId);
+
+      const materialsByPlatform = new Map<ViralPlatform, ViralMaterialItem[]>();
+      const materialsFor = (platform: ViralPlatform): ViralMaterialItem[] => {
+        let items = materialsByPlatform.get(platform);
+        if (!items) {
+          items = readViralMaterialCatalog(db, projectId, batchId, { platform }).items;
+          materialsByPlatform.set(platform, items);
+        }
+        return items;
+      };
+      const styleCache = {
+        read: (cacheInput: { templateFingerprint: string; modelIdentity: unknown }) =>
+          readViralTemplateStyleCache<ViralCopyStyleAnalysis>(db, cacheInput.templateFingerprint,
+            cacheInput.modelIdentity)?.analysis ?? null,
+        write: (cacheInput: { templateFingerprint: string; modelIdentity: unknown; analysis: ViralCopyStyleAnalysis }) => {
+          writeViralTemplateStyleCache(db, cacheInput);
+        },
+      };
+      // 整批判重：本批已成功文案的正文；并发时提交前还会再查一次，避免两条同时写出去。
+      const readyRows = db.prepare(`SELECT copyIndex,bodyText,title,templateEntryId FROM live_mixcut_viral_scripts
+        WHERE runId=? AND status='ready' AND ordinal=0`).all(runId) as Array<{ copyIndex: number; bodyText: string; title: string; templateEntryId: string | null }>;
+      const batchTexts = readyRows.map(row => row.bodyText).filter(Boolean);
+      const usedTitles = readyRows.map(row => row.title).filter(Boolean);
+
+      await runPool(tasks, 2, async (task) => {
+        if (signal.aborted) throw signal.reason ?? new Error('aborted');
+        const { copyIndex, planItem, template } = task;
+        const platform = planItem.platform;
+        const now = new Date().toISOString();
+        db.prepare(`UPDATE live_mixcut_viral_scripts SET status='writing',updatedAt=?
+          WHERE runId=? AND copyIndex=?`).run(now, runId, copyIndex);
+        db.prepare('UPDATE live_mixcut_viral_write_runs SET countsJson=? WHERE id=?')
+          .run(JSON.stringify(recomputeCounts(db, runId)), runId);
+        try {
+          const result = await writeViralCopy({
+            template,
+            platform,
+            durationSec: Number(frozen.durations?.[platform] ?? VIRAL_DEFAULT_DURATIONS[platform]),
+            sellingPoints: frozen.points ?? [],
+            materials: materialsFor(platform),
+            voLines: frozen.voLines ?? [],
+            batchTexts: [...batchTexts],
+            usedTitles: [...usedTitles],
+            // 同一模板的多条是变体：把已写好的同模板文案给首稿，要求换钩子、开头、主卖点和结尾。
+            siblingVariants: readyRows
+              .filter(row => row.templateEntryId === planItem.templateEntryId && row.bodyText)
+              .map(row => ({ title: row.title, excerpt: row.bodyText.slice(0, 500) })),
+          }, {
+            model,
+            signal,
+            styleCache,
+            maxCalls: COPY_MAX_CALLS,
+          });
+          // 并发窗口里另外两条可能刚写完：提交前再查一次整批判重，绝不让两条太像的文案同时落库。
+          if (batchTexts.some(existing => copiesTooSimilar(result.bodyText, existing, frozen.voLines ?? []))) {
+            throw new ViralCopyError('duplicate_copy', '这条文案和本批已有文案太像，请重试', result.callCount);
+          }
+          const updatedAt = new Date().toISOString();
+          const noteJson = JSON.stringify({
+            note: result.note,
+            warnings: result.warnings,
+            noteMissing: result.noteMissing,
+            style: result.style,
+            charCount: result.charCount,
+            targetChars: result.targetChars,
+          });
+          db.prepare(`UPDATE live_mixcut_viral_scripts SET status='ready',title=?,coverTitleJson=?,bodyText=?,
+            linesJson=?,notesJson=?,callCount=?,errorMessage=NULL,updatedAt=?
+            WHERE runId=? AND copyIndex=?`).run(
+            result.title, JSON.stringify(result.coverTitleParts), result.bodyText, JSON.stringify(result.lines),
+            noteJson, 0, updatedAt, runId, copyIndex,
+          );
+          // 调用次数记在第一份上，其他份次是同一文案、不额外调用。
+          db.prepare(`UPDATE live_mixcut_viral_scripts SET callCount=? WHERE runId=? AND copyIndex=? AND ordinal=0`)
+            .run(result.callCount, runId, copyIndex);
+          db.prepare('UPDATE live_mixcut_viral_write_runs SET callCount=callCount+? WHERE id=?')
+            .run(result.callCount, runId);
+          batchTexts.push(result.bodyText);
+          usedTitles.push(result.title);
+          const errors = parseJson<ViralWriteRunError[]>(
+            (db.prepare('SELECT errorsJson FROM live_mixcut_viral_write_runs WHERE id=?').get(runId) as { errorsJson: string }).errorsJson, [])
+            .filter(error => error.copyIndex !== copyIndex);
+          db.prepare('UPDATE live_mixcut_viral_write_runs SET errorsJson=?,countsJson=? WHERE id=?').run(
+            JSON.stringify(errors), JSON.stringify(recomputeCounts(db, runId)), runId,
+          );
+        } catch (error) {
+          if (signal.aborted || isAbortError(error)) {
+            // 停止：写到一半的放回排队，继续时重写这一条。
+            db.prepare(`UPDATE live_mixcut_viral_scripts SET status='queued',updatedAt=?
+              WHERE runId=? AND copyIndex=? AND status='writing'`).run(new Date().toISOString(), runId, copyIndex);
+            throw error;
+          }
+          if (error instanceof ViralCopyError) {
+            db.prepare(`UPDATE live_mixcut_viral_scripts SET status='failed',errorMessage=?,callCount=?,updatedAt=?
+              WHERE runId=? AND copyIndex=?`).run(error.message, error.callCount, new Date().toISOString(), runId, copyIndex);
+            db.prepare('UPDATE live_mixcut_viral_write_runs SET callCount=callCount+? WHERE id=?')
+              .run(error.callCount, runId);
+            recordError(db, runId, copyIndex, platform, error.code, error.message);
+          } else {
+            const message = error instanceof Error ? error.message : String(error);
+            db.prepare(`UPDATE live_mixcut_viral_scripts SET status='failed',errorMessage=?,updatedAt=?
+              WHERE runId=? AND copyIndex=?`).run(message.slice(0, 500), new Date().toISOString(), runId, copyIndex);
+            recordError(db, runId, copyIndex, platform, 'unknown', message.slice(0, 500));
+          }
+        }
+      });
+      // 正常跑完：按行的真实状态收尾。
+      db.prepare('UPDATE live_mixcut_viral_write_runs SET countsJson=? WHERE id=?')
+        .run(JSON.stringify(recomputeCounts(db, runId)), runId);
+    } catch (error) {
+      if (signal.aborted || isAbortError(error)) {
+        const now = new Date().toISOString();
+        db.prepare(`UPDATE live_mixcut_viral_scripts SET status='queued',updatedAt=?
+          WHERE runId=? AND status='writing'`).run(now, runId);
+        db.prepare('UPDATE live_mixcut_viral_write_runs SET countsJson=? WHERE id=?')
+          .run(JSON.stringify(recomputeCounts(db, runId)), runId);
+        db.prepare(`UPDATE live_mixcut_viral_write_runs SET state='cancelled',updatedAt=?
+          WHERE id=? AND state='running'`).run(now, runId);
+        return;
+      }
+      if (db.prepare('SELECT 1 FROM live_mixcut_viral_scripts WHERE runId=? LIMIT 1').get(runId)) {
+        db.prepare(`UPDATE live_mixcut_viral_write_runs SET state='failed',message=?,countsJson=?,updatedAt=?
+          WHERE id=? AND state='running'`).run(
+          `写脚本失败：${error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300)}`,
+          JSON.stringify(recomputeCounts(db, runId)), new Date().toISOString(), runId,
+        );
+      }
+      throw error;
+    } finally {
+      clearInterval(heartbeat);
+    }
+    const counts = recomputeCounts(db, runId);
+    const now = new Date().toISOString();
+    const message = counts.failed > 0
+      ? `已写完 ${counts.ready} 条，${counts.failed} 条失败，可单条重试；${counts.queued + counts.writing} 条还没写`
+      : `已写完 ${counts.ready} 条`;
+    const state: ViralWriteRunView['state'] = counts.ready > 0 || counts.failed === 0 ? 'completed' : 'failed';
+    db.prepare(`UPDATE live_mixcut_viral_write_runs SET state=?,phase='done',countsJson=?,message=?,updatedAt=?
+      WHERE id=? AND state='running'`).run(state, JSON.stringify(counts), message, now, runId);
+  })().finally(() => {
+    activeMap(db).delete(runId);
+    processLifecycle.requestControllers.delete(controller);
+  });
+  activeMap(db).set(runId, { controller, promise });
+  try {
+    await promise;
+  } finally {
+    activeMap(db).delete(runId);
+  }
+}
+
+function recordError(db: Database.Database, runId: string, copyIndex: number, platform: string,
+  code: string, message: string): void {
+  const row = db.prepare('SELECT errorsJson FROM live_mixcut_viral_write_runs WHERE id=?').get(runId) as { errorsJson: string } | undefined;
+  if (!row) return;
+  const errors = parseJson<ViralWriteRunError[]>(row.errorsJson, [])
+    .filter(error => error.copyIndex !== copyIndex);
+  errors.push({ copyIndex, platform, code, message });
+  errors.sort((left, right) => left.copyIndex - right.copyIndex);
+  db.prepare('UPDATE live_mixcut_viral_write_runs SET errorsJson=? WHERE id=?').run(JSON.stringify(errors), runId);
+}
+
+/** 给 API 用的预估：直接按设置算调用次数和大概时间。 */
+export function estimateViralWriteSettings(input: {
+  platformCounts: Partial<Record<ViralPlatform, number>>;
+  copies?: number;
+}) {
+  return estimateViralWriteRun({ platformCounts: input.platformCounts, copies: input.copies ?? 1 });
+}

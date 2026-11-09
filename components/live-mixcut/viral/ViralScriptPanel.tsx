@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import SellingPointPanel from './SellingPointPanel';
+import WriteScriptPanel from './WriteScriptPanel';
 
 /** 第一步脚本区的两种来源：导入脚本表（现有流程） / AI 写脚本（本功能）。 */
 export type ViralScriptSource = 'import' | 'viral';
@@ -157,7 +158,7 @@ export default function ViralScriptPanel({ projectId, batchId, source, onSourceC
       <SellingPointPanel projectId={projectId} sourceFingerprint={fingerprint} readOnly={readOnly} />
       {/* 06/07/08 的区块插槽：写脚本、审脚本表都挂在这里，避免改外壳结构。 */}
       <div data-viral-slot="selling-point-comparison" />
-      <div data-viral-slot="write-script" />
+      <div data-viral-slot="write-script"><WriteScriptPanel projectId={projectId} batchId={batchId} readOnly={readOnly} /></div>
       <div data-viral-slot="script-review" />
       {viralExtras}
     </>}
