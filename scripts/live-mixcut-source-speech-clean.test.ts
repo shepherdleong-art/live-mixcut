@@ -49,6 +49,14 @@ const charWords = (text: string) => {
   assert.equal(cleanSourceSpeech({ text: single, words: charWords(single) }).text, '买沙发', '只有一个字的小句也去掉');
 }
 
+// 3.1 「开始」单独成句也要剪掉（真实拍摄常见「开始。台词……」）。
+{
+  const text = '开始。买沙发踩过坑的，先别划走。';
+  const cleaned = cleanSourceSpeech({ text, words: charWords(text) });
+  assert.equal(cleaned.text, '买沙发踩过坑的先别划走');
+  assert.deepEqual(cleaned.removedHead, ['开始']);
+}
+
 // 4. 台词本身以「来」开头或以「看」结尾时，不误剪。
 {
   const head = '来。看看这张沙发。来。';

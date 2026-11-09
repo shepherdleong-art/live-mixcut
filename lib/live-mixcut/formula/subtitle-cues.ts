@@ -10,8 +10,10 @@ export function groupFormulaSubtitleWords(words: readonly TimedWord[]): TimedWor
   const flush = () => {
     if (!group.length) return;
     const first = group[0], last = group.at(-1)!;
+    // 字幕不显示逗号、句号、问号等标点；保留数字里的点（1.4mm）。
+    const text = group.map(word => word.text).reduce(join).replace(/[，。！？!?；;：:、]/gu, '').trim();
     cues.push({ ...first, id: group.length === 1 ? first.id : `${first.id}:phrase:${last.id}`,
-      text: group.map(word => word.text).reduce(join), sourceOutUs: last.sourceOutUs });
+      text: text || group.map(word => word.text).reduce(join), sourceOutUs: last.sourceOutUs });
     group = [];
   };
   for (const word of words) {

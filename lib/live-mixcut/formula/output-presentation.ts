@@ -20,10 +20,57 @@ export function readFormulaPresentationLocks(value: unknown, legacyEditRevision 
   return { packaging: value.packaging, cover: value.cover };
 }
 
-/** 实拍混剪不关联项目：包装标题用任务里填的产品名，暂时没有卖点库。生成时读一次，之后不再读。 */
-export function captureFormulaPresentationProject(db: Database.Database, projectId: string): { productName?: string; sellingPoints?: string[] } {
+function shortPoint(text: string): string {
+  const head = text.split(/[与和、，,]/u)[0]?.trim() || text.trim();
+  return [...head].slice(0, 12).join('');
+}
+
+/** 实拍混剪不关联项目：包装标题用任务里填的产品名；AI 脚本批次额外读卖点库与脚本标题。 */
+export function captureFormulaPresentationProject(db: Database.Database, projectId: string, batchId?: string): {
+  productName?: string; sellingPoints?: string[]; packagingTitle?: string; packagingSubtitle?: string;
+  scriptTitles?: Record<string, string>;
+} {
   const row = db.prepare('SELECT productName FROM live_mixcut_projects WHERE id = ?').get(projectId) as { productName: string } | undefined;
-  return row?.productName.trim() ? { productName: row.productName.trim() } : {};
+  const base = row?.productName.trim() ? { productName: row.productName.trim() } : {};
+  try {
+    const library = db.prepare(`SELECT id FROM live_mixcut_viral_selling_point_libraries
+      WHERE projectId=? AND status='ready' ORDER BY revision DESC LIMIT 1`).get(projectId) as { id: string } | undefined;
+    if (!library) return base;
+    const points = db.prepare(`SELECT title FROM live_mixcut_viral_selling_points
+      WHERE libraryId=? AND checked=1 ORDER BY ordinal`).all(library.id) as Array<{ title: string }>;
+    const sellingPoints = points.map(point => shortPoint(point.title)).filter(Boolean);
+    if (!sellingPoints.length) return base;
+    const leather = points.map(point => point.title).find(title => title.includes('牛皮'));
+    const packagingTitle = leather ? shortPoint(leather) : sellingPoints[0];
+    const packagingSubtitle = sellingPoints.find(point => point !== packagingTitle) ?? packagingTitle;
+    const scripts = batchId
+      ? db.prepare(`SELECT copyIndex,title FROM live_mixcut_viral_scripts
+          WHERE batchId=? AND status='ready' AND deleted=0`).all(batchId) as Array<{ copyIndex: number; title: string }>
+      : [];
+    return { ...base, sellingPoints, packagingTitle, packagingSubtitle,
+      scriptTitles: Object.fromEntries(scripts.filter(script => script.title?.trim()).map(script => [String(script.copyIndex), script.title.trim()])) };
+  } catch {
+    return base;
+  }
+}
+
+/** 封面优先用全景产品镜头，不在第一个镜头的第一帧上偷懒。 */
+function pickCoverClip(request: FormulaGenerationRequest, timeline: Extract<FormulaTimelineResult, { status: 'planned' }>) {
+  const bindingByAsset = new Map(request.input.materialIndex.bindings.map(binding => [binding.assetId, binding]));
+  const noteByAsset = new Map(request.input.materialNotes.map(note => [note.source.assetId, note]));
+  const score = (clip: (typeof timeline.duration.clips)[number]): number => {
+    const binding = bindingByAsset.get(clip.assetId);
+    const code = binding?.logicalCode ?? clip.logicalCode ?? '';
+    const name = binding?.sourceName ?? '';
+    const description = noteByAsset.get(clip.assetId)?.analysis?.description ?? '';
+    let value = clip.hasSourceSpeech || /^VO/.test(code) ? 100 : 0;
+    if (/整体外观|全景/.test(name)) value -= 8;
+    if (/全景|整体/.test(description)) value -= 4;
+    if (/^S/.test(code)) value -= 2;
+    else if (/^P/.test(code)) value -= 1;
+    return value;
+  };
+  return [...timeline.duration.clips].sort((left, right) => score(left) - score(right))[0] ?? timeline.duration.clips[0];
 }
 
 function choose(request: Pick<FormulaGenerationRequest, 'seed'>, planId: string, kind: string, ids: string[]): string {
@@ -104,7 +151,12 @@ export function initialFormulaPresentation(request: FormulaGenerationRequest, pl
   if (preset && !style) throw new BatchDomainError('conflict', '已冻结的封面预设不支持当前画幅');
   const words = timeline.words.map(({ text, startUs, endUs }) => ({ text, startUs, endUs }));
   const project = request.input.presentationProject ?? {};
-  const vars = buildPackagingVars({ project, subtitleCues: words.map(word => ({ ...word, textSource: 'script' })) });
+  const output = request.outputs.find(output => output.planId === planId);
+  const scriptTitle = output ? project.scriptTitles?.[String(output.copyIndex)] : undefined;
+  const coverTitle = scriptTitle && project.packagingSubtitle
+    ? { primary: scriptTitle, secondary: project.packagingSubtitle }
+    : undefined;
+  const vars = buildPackagingVars({ project, coverTitle, subtitleCues: words.map(word => ({ ...word, textSource: 'script' })) });
   const cues = buildLocalPointCues({ narrationText: words.map(word => word.text).join('，'), words, subtitleCues: words,
     sellingPoints: project.sellingPoints ?? [], totalSec: (timeline.duration.bodyDurationUs + FINAL_EDIT_INTRO_DURATION_US) / 1e6,
     coverSec: FINAL_EDIT_INTRO_DURATION_US / 1e6, narrationPlaybackRate: 1 });
@@ -113,13 +165,14 @@ export function initialFormulaPresentation(request: FormulaGenerationRequest, pl
     text: cue.displayText, startSec: (cue.startUs + FINAL_EDIT_INTRO_DURATION_US) / 1e6,
     endSec: (cue.endUs + FINAL_EDIT_INTRO_DURATION_US) / 1e6,
   }));
-  const first = timeline.duration.clips[0];
-  if (!first) throw new BatchDomainError('conflict', '没有可用于封面的已排片画面');
+  const coverClip = pickCoverClip(request, timeline);
+  if (!coverClip) throw new BatchDomainError('conflict', '没有可用于封面的已排片画面');
+  const coverTimeUs = Math.round(coverClip.sourceInUs + (coverClip.sourceOutUs - coverClip.sourceInUs) * 0.4);
   return {
     presentationLocks: { packaging: false, cover: false },
     formulaPresentation: { version: 1, packagingMode: production.packaging.mode, templateId,
       coverMode: production.cover.mode, presetId, presetName: preset?.name ?? null },
-    cover: { assetId: first.assetId, timeUs: first.sourceInUs,
+    cover: { assetId: coverClip.assetId, timeUs: coverTimeUs,
       ...(style ? { framing: structuredClone(style.framing), title: { primary: vars.title, secondary: vars.subtitle,
         styles: { primary: structuredClone(style.primary), secondary: structuredClone(style.secondary) } } } : {}) },
     packaging: parsePackagingConfig({ enabled: templateId !== null, template: templateId ?? undefined,

@@ -59,9 +59,21 @@ export function readFormulaTimelineInput(db: Database.Database, stageId: string,
   if (JSON.stringify(frozen) !== row.inputJson) throw new BatchDomainError('conflict', '时间线时长设置与冻结输入不一致');
   const selection: FormulaSelection = JSON.parse(row.selectionJson);
   if (selection.status !== 'selected') throw new BatchDomainError('conflict', '时间线尚无完整选片');
-  return { selection, input: { ...frozen, slots: selection.slots.map(slot => ({ slotId: slot.slotId, logicalCode: slot.logicalCode,
-    assetId: slot.assetId!, contentFingerprint: slot.candidate!.contentFingerprint, sourceId: slot.candidate!.sourceId,
-    mediaDurationUs: slot.media!.durationUs, sourceFps: slot.media!.fps, ranges: slot.approvedRanges?.ranges ?? [] })),
+  const analysisByAsset = new Map(request.input.materialNotes.map(note => [note.source.assetId, note.analysis]));
+  return { selection, input: { ...frozen, slots: selection.slots.map(slot => {
+    const analysis = analysisByAsset.get(slot.assetId ?? '');
+    const action = analysis?.action;
+    const analysisRanges = analysis && analysis.usableOutUs > analysis.usableInUs && action && action.seen !== false
+      ? [{ id: `analysis:${slot.assetId}`, label: '分析动作',
+        inUs: analysis.usableInUs, outUs: analysis.usableOutUs,
+        protected: action.endUs > action.startUs
+          ? { inUs: action.startUs, outUs: action.doneUs ?? action.endUs } : null }]
+      : [];
+    return { slotId: slot.slotId, logicalCode: slot.logicalCode,
+      assetId: slot.assetId!, contentFingerprint: slot.candidate!.contentFingerprint, sourceId: slot.candidate!.sourceId,
+      mediaDurationUs: slot.media!.durationUs, sourceFps: slot.media!.fps,
+      ranges: slot.approvedRanges?.ranges ?? analysisRanges };
+  }),
     mapping: { stageId: row.audioMappingStageId, result: JSON.parse(row.mappingJson) },
     narration: row.narrationStageId && row.narrationJson ? { stageId: row.narrationStageId, result: JSON.parse(row.narrationJson) as FormulaNarrationStageResult } : null } };
 }

@@ -73,7 +73,10 @@ export interface FormulaMaterialSpeechView {
   inUs: number | null; outUs: number | null; durationUs: number | null;
   message: string | null;
 }
-export type FormulaMaterialAnalysisView = Pick<FormulaMaterialAnalysis, 'id' | 'durationUs' | 'usableInUs' | 'usableOutUs' | 'description'>;
+export type FormulaMaterialAnalysisView = Pick<FormulaMaterialAnalysis, 'id' | 'durationUs' | 'usableInUs' | 'usableOutUs' | 'description'> & {
+  /** 动作打点：有效区间要至少覆盖 [startUs, doneUs]，别把准备动作当成正片。 */
+  action: FormulaMaterialAnalysis['analysis']['action'] | null;
+};
 export type FormulaMaterialStage = 'organize' | 'video' | 'speech';
 export interface FormulaMaterialRunProgress {
   organize: { total: number; done: number; failed: number };
@@ -304,7 +307,8 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
       inputFingerprint, source, profile,
       stale: Boolean(profile && profile.inputFingerprint !== inputFingerprint),
       analysis: analysis ? { id: analysis.id, durationUs: analysis.durationUs, usableInUs: analysis.usableInUs,
-        usableOutUs: analysis.usableOutUs, description: analysis.description } : null,
+        usableOutUs: analysis.usableOutUs, description: analysis.description,
+        action: analysis.analysis.method === 'action-frames/1' ? analysis.analysis.action ?? null : null } : null,
       speech: voiceOver ? materialSpeechView(binding.id, binding.voLine, speechService,
         speechCaches.get(binding.contentFingerprint), run?.errors ?? []) : null };
   });

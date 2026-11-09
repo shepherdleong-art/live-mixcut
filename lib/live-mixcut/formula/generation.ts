@@ -115,7 +115,7 @@ function captureInput(db: Database.Database, projectId: string, batchId: string,
       sources: listAssetSources(db, assetId).filter(source => source.sourceKind === 'managed' && source.locationJson.kind === 'managed')
         .map(source => ({ id: source.id, location: source.locationJson, health: source.health })) })),
     productionResources: resolveFormulaProductionResources(db, view.saved.settings.production),
-    presentationProject: captureFormulaPresentationProject(db, projectId),
+    presentationProject: captureFormulaPresentationProject(db, projectId, batchId),
     speechService: captureFormulaSpeechService(),
     ttsService: captureFormulaTtsService(db, view.saved.settings.production.audio.tts),
     musicPool: selectFormulaMusicPool(db, view.saved.settings.bgm),
