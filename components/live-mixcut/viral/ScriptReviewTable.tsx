@@ -3,14 +3,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 /**
- * 审脚本表（工单 08）：只读查看配镜结果、整批重合度报告，并确认进第二步。
- * 修改（改文案、换镜头、删除、补写）由工单 09 在这个表上继续做。
+ * 审脚本表（工单 08 建立）：查看配镜结果、整批重合度报告，并确认进第二步。
+ * 工单 09 在这个表上加上修改：只看有标记、改文案（保存后重检查、标需要重配）、
+ * 重配一行、从候选换镜头、删除某份/整条、补写几条；确认后只读，可以开新修订。
  */
 
 interface ReviewFlagView { level: 'red' | 'yellow' | 'gray'; kind: string; text: string }
 interface CandidateView { code: string; score: number; rank: number; group: string; wide: boolean; wideExperience: boolean }
 interface SlotView {
-  index: number; text: string; paragraph: string; kind: 'vo' | 'shot'; code: string; group: string;
+  index: number; lineIndex: number; text: string; paragraph: string; kind: 'vo' | 'shot'; code: string; group: string;
   description: string; fileName: string; assetId: string; usableSeconds: number | null;
   estimatedSeconds: number; score: number | null; rank: number | null; pick: string;
   flags: ReviewFlagView[]; candidates: CandidateView[]; thumbnailUrl: string; previewUrl: string;
@@ -19,7 +20,7 @@ interface FilmView {
   id: string; scriptId: string; copyIndex: number; ordinal: number; copy: number; platform: string;
   templateName: string | null; status: 'planned' | 'skipped'; formula: string; codes: string[];
   estimatedSeconds: number; avgFit: number | null; flags: ReviewFlagView[]; slots: SlotView[];
-  skipReason: string | null; skipLineIndex: number | null;
+  needsRerank: boolean; skipReason: string | null; skipLineIndex: number | null;
 }
 interface BucketView { shared: number; count: number; pct: number }
 interface PairView { a: string; b: string; sameScript: boolean; overlapPct: number; sharedNonVo: number }
@@ -35,16 +36,31 @@ interface BaselineView {
   closestPairs: PairView[];
 }
 interface ConfirmationView { id: string; sessionId: string; revision: number; confirmedAt: string }
+interface EditOptionsView {
+  canEdit: boolean; canRevise: boolean; rerankCopyIndexes: number[]; platforms: string[];
+  copies: number; unusedTemplates: number;
+}
 interface ReviewView {
   runId: string | null;
   state: 'empty' | 'needs_schedule' | 'scheduled' | 'stale' | 'confirmed';
   readyScriptCount: number; readyCopyCount: number; scheduledAt: string | null;
   model: { id: string; name: string; model: string } | null;
   films: FilmView[]; report: ReportView | null; importedBaseline: BaselineView | null;
-  confirmation: ConfirmationView | null; canSchedule: boolean; canConfirm: boolean; message: string;
+  confirmation: ConfirmationView | null; canSchedule: boolean; canConfirm: boolean;
+  edit: EditOptionsView | null; message: string;
   calls?: number; cachedScripts?: number;
 }
-interface ReviewResponse extends ReviewView { models?: Array<{ id: string; name: string; model: string }> }
+type ModelView = { id: string; name: string; model: string };
+interface ReviewResponse extends ReviewView { models?: ModelView[] }
+interface EditResponse {
+  view: ReviewResponse;
+  message?: string;
+  models?: ModelView[];
+  calls?: number;
+  cachedScripts?: number;
+  written?: number;
+  revisionSessionId?: string;
+}
 
 interface Props {
   projectId: string;
@@ -78,6 +94,11 @@ function bucketText(buckets: readonly BucketView[]): string {
 
 function formatSeconds(seconds: number): string {
   return `${Math.round(seconds * 10) / 10} 秒`;
+}
+
+/** 有任一档标记（红/黄/灰）就算「有标记」。 */
+function hasFlags(film: FilmView): boolean {
+  return film.flags.length > 0 || film.slots.some(slot => slot.flags.length > 0);
 }
 
 function ReportBlock({ report, baseline }: { report: ReportView; baseline: BaselineView | null }) {
@@ -127,8 +148,31 @@ function ReportBlock({ report, baseline }: { report: ReportView; baseline: Basel
   </div>;
 }
 
-function FilmCard({ film }: { film: FilmView }) {
-  return <section className="rounded-lg border border-hairline bg-surface" data-film-id={film.id}>
+function FilmCard({ film, editable, busy, hasModel, onSaveLine, onRerank, onSwap, onDelete }: {
+  film: FilmView;
+  editable: boolean;
+  busy: boolean;
+  hasModel: boolean;
+  onSaveLine: (copyIndex: number, lineIndex: number, text: string) => Promise<boolean>;
+  onRerank: (copyIndex: number) => void;
+  onSwap: (copyIndex: number, ordinal: number, lineIndex: number, code: string) => void;
+  onDelete: (copyIndex: number, ordinal?: number) => void;
+}) {
+  const [editing, setEditing] = useState<{ lineIndex: number; text: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [swapChoice, setSwapChoice] = useState<Record<number, string>>({});
+  const canEdit = editable && film.status === 'planned';
+
+  async function save() {
+    if (!editing || saving || busy) return;
+    setSaving(true);
+    const saved = await onSaveLine(film.copyIndex, editing.lineIndex, editing.text);
+    setSaving(false);
+    if (saved) setEditing(null);
+  }
+
+  return <section className="rounded-lg border border-hairline bg-surface" data-film-id={film.id}
+    data-copy-index={film.copyIndex} data-copy={film.copy}>
     <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-hairline px-3 py-2 text-xs text-ink-tertiary">
       <span className="text-sm font-medium text-ink">第 {film.copyIndex} 条 · 第 {film.copy} 份</span>
       <span>{film.platform}</span>
@@ -136,7 +180,18 @@ function FilmCard({ film }: { film: FilmView }) {
       <span>预估 {formatSeconds(film.estimatedSeconds)}</span>
       <span>公式：<code className="text-ink">{film.formula || '—'}</code></span>
       {film.avgFit !== null && <span>平均贴合 {film.avgFit}</span>}
+      {film.needsRerank && <span className="rounded border border-warn px-1 text-warn">需要重新配镜</span>}
       {film.flags.map((flag, index) => <span key={index} className={flagClass(flag.level)}>{flagLabel(flag.level)}：{flag.text}</span>)}
+      {canEdit && <span className="flex-1" />}
+      {canEdit && film.needsRerank && <button type="button" className="btn-secondary"
+        aria-label={`重新配镜第 ${film.copyIndex} 条第 ${film.copy} 份`}
+        disabled={busy || !hasModel} onClick={() => onRerank(film.copyIndex)}>重新配镜这一行</button>}
+      {canEdit && <button type="button" className="btn-secondary"
+        aria-label={`删除第 ${film.copyIndex} 条第 ${film.copy} 份`}
+        disabled={busy} onClick={() => onDelete(film.copyIndex, film.ordinal)}>删除这一份</button>}
+      {canEdit && film.ordinal === 0 && <button type="button" className="btn-secondary"
+        aria-label={`删除第 ${film.copyIndex} 条整条文案`}
+        disabled={busy} onClick={() => onDelete(film.copyIndex)}>删除整条文案</button>}
     </header>
     {film.status === 'skipped' ? <p className="px-3 py-3 text-sm text-warn">
       这一份少出：{film.skipReason ?? '没有配出满足规矩的镜头'}
@@ -151,10 +206,26 @@ function FilmCard({ film }: { film: FilmView }) {
           {film.slots.map(slot => <tr key={slot.index} className="border-b border-hairline align-top">
             <td className="p-2 text-xs text-ink-tertiary">{slot.index + 1}</td>
             <td className="p-2">
-              <p className="whitespace-pre-wrap break-words text-ink">{slot.text}</p>
-              <p className="mt-1 text-xs text-ink-tertiary">
-                {slot.paragraph}{slot.kind === 'vo' ? ' · 口播台词' : ''}
-              </p>
+              {editing?.lineIndex === slot.lineIndex ? <div className="space-y-1">
+                <textarea aria-label={`第 ${film.copyIndex} 条文案第 ${slot.index + 1} 行`}
+                  value={editing.text} rows={2} maxLength={300} disabled={saving || busy}
+                  onChange={event => setEditing({ lineIndex: slot.lineIndex, text: event.target.value })}
+                  className="w-full rounded border border-hairline bg-surface px-2 py-1 text-sm text-ink" />
+                <div className="flex gap-2">
+                  <button type="button" className="btn-primary" disabled={saving || busy || !editing.text.trim()}
+                    onClick={() => void save()}>保存文案</button>
+                  <button type="button" className="btn-secondary" disabled={saving || busy}
+                    onClick={() => setEditing(null)}>取消</button>
+                </div>
+              </div> : <>
+                <p className="whitespace-pre-wrap break-words text-ink">{slot.text}</p>
+                <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ink-tertiary">
+                  <span>{slot.paragraph}{slot.kind === 'vo' ? ' · 口播台词' : ''}</span>
+                  {canEdit && slot.kind === 'shot' && <button type="button" className="text-accent underline"
+                    aria-label={`改第 ${film.copyIndex} 条第 ${film.copy} 份第 ${slot.index + 1} 行文案`}
+                    disabled={busy} onClick={() => setEditing({ lineIndex: slot.lineIndex, text: slot.text })}>改文案</button>}
+                </p>
+              </>}
             </td>
             <td className="p-2">
               <div className="flex items-start gap-2">
@@ -171,6 +242,21 @@ function FilmCard({ film }: { film: FilmView }) {
                     有效片段 {slot.usableSeconds === null ? '未知' : formatSeconds(slot.usableSeconds)} · 配音约 {formatSeconds(slot.estimatedSeconds)}
                   </p>
                   <a href={slot.previewUrl} target="_blank" rel="noreferrer" className="text-xs text-accent underline">预览</a>
+                  {canEdit && slot.kind === 'shot' && slot.candidates.length > 0 && <div className="mt-1 flex flex-wrap items-center gap-1">
+                    <select aria-label={`第 ${film.copyIndex} 条第 ${film.copy} 份第 ${slot.index + 1} 行的候选镜头`}
+                      className="max-w-40 rounded border border-hairline bg-surface px-1 py-0.5 text-xs text-ink"
+                      value={swapChoice[slot.index] ?? ''} disabled={busy}
+                      onChange={event => setSwapChoice(current => ({ ...current, [slot.index]: event.target.value }))}>
+                      <option value="">候选镜头</option>
+                      {slot.candidates.map(candidate => <option key={candidate.code} value={candidate.code}>
+                        {candidate.code} · {candidate.score} 分
+                      </option>)}
+                    </select>
+                    <button type="button" className="text-xs text-accent underline"
+                      aria-label={`换第 ${film.copyIndex} 条第 ${film.copy} 份第 ${slot.index + 1} 行的镜头`}
+                      disabled={busy || !swapChoice[slot.index] || swapChoice[slot.index] === slot.code}
+                      onClick={() => onSwap(film.copyIndex, film.ordinal, slot.lineIndex, swapChoice[slot.index]!)}>换镜头</button>
+                  </div>}
                 </div>
               </div>
             </td>
@@ -196,21 +282,30 @@ function FilmCard({ film }: { film: FilmView }) {
 
 export default function ScriptReviewTable({ projectId, batchId, readOnly, onInputChanged }: Props) {
   const [view, setView] = useState<ReviewResponse | null>(null);
-  const [models, setModels] = useState<Array<{ id: string; name: string; model: string }>>([]);
+  const [models, setModels] = useState<ModelView[]>([]);
   const [providerId, setProviderId] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [onlyFlagged, setOnlyFlagged] = useState(false);
+  const [supplementPlatform, setSupplementPlatform] = useState('');
+  const [supplementCount, setSupplementCount] = useState('1');
   const controllerRef = useRef<AbortController | null>(null);
   const query = `projectId=${encodeURIComponent(projectId)}&batchId=${encodeURIComponent(batchId)}`;
   const baseUrl = `/api/live-mixcut/viral/review?${query}`;
   const confirmUrl = `/api/live-mixcut/viral/review/confirm?${query}`;
+  const editUrl = `/api/live-mixcut/viral/review/edits?${query}`;
 
   const apply = useCallback((next: ReviewResponse) => {
     setView(next);
-    setModels(next.models ?? []);
-    setProviderId(current => current || next.models?.[0]?.id || '');
+    // 修改接口只回视图、不回模型列表时，保留已经拿到的模型，别让下拉框变空。
+    const list = next.models ?? [];
+    if (list.length) {
+      setModels(list);
+      setProviderId(current => current || list[0]!.id);
+    }
+    setSupplementPlatform(current => current || next.edit?.platforms[0] || '');
   }, []);
 
   const load = useCallback(async (signal?: AbortSignal) => {
@@ -228,6 +323,25 @@ export default function ScriptReviewTable({ projectId, batchId, readOnly, onInpu
     }, 0);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [load]);
+
+  /** 审表上的修改都走同一个接口；返回最新视图。 */
+  const runEdit = useCallback(async (action: string, payload: Record<string, unknown>,
+    method: 'PATCH' | 'POST' = 'PATCH'): Promise<boolean> => {
+    if (busy) return false;
+    setBusy(true); setError(''); setMessage('');
+    try {
+      const body = await readJson<EditResponse>(await fetch(editUrl, {
+        method, headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action, ...payload }),
+      }));
+      apply({ ...body.view, models: body.models });
+      setMessage(body.message ?? '已保存');
+      return true;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '操作失败，请重试');
+      return false;
+    } finally { setBusy(false); }
+  }, [apply, busy, editUrl]);
 
   async function schedule() {
     if (!view?.canSchedule || busy || readOnly) return;
@@ -261,13 +375,20 @@ export default function ScriptReviewTable({ projectId, batchId, readOnly, onInpu
 
   const planned = useMemo(() => view?.films.filter(film => film.status === 'planned') ?? [], [view]);
   const skipped = useMemo(() => view?.films.filter(film => film.status === 'skipped') ?? [], [view]);
+  const shown = useMemo(() => onlyFlagged ? planned.filter(hasFlags) : planned, [onlyFlagged, planned]);
+  const flaggedCount = useMemo(() => planned.filter(hasFlags).length, [planned]);
+  const editable = Boolean(view && view.state === 'scheduled' && view.edit?.canEdit && !readOnly);
+  const hasModel = Boolean(providerId && models.some(model => model.id === providerId));
+  const supplementNumber = Math.max(1, Math.min(5, Math.floor(Number(supplementCount) || 1)));
+  const canSupplement = editable && hasModel && Boolean(view?.edit)
+    && supplementNumber <= (view?.edit?.unusedTemplates ?? 0) && Boolean(supplementPlatform);
 
   return <div className="card space-y-3 p-4" data-testid="viral-review-panel">
     <div className="flex flex-wrap items-end justify-between gap-2">
       <div>
         <h2 className="text-base font-semibold text-ink">审脚本表</h2>
         <p className="mt-1 text-sm text-ink-secondary">
-          确认前先在这里看每条成片的文案、配的镜头、贴合分、卖点依据和查重情况。本版本只能看，不能改。
+          确认前先在这里看每条成片的文案、配的镜头、贴合分、卖点依据和查重情况；可以直接改文案、换镜头、删掉不满意的那一份，缺的补写几条。
         </p>
       </div>
       <div className="flex items-center gap-2">
@@ -278,7 +399,7 @@ export default function ScriptReviewTable({ projectId, batchId, readOnly, onInpu
     </div>
 
     {!view && <p role="status" className="text-sm text-ink-secondary">正在读取审脚本表…</p>}
-    {view && <p className={view.state === 'empty' ? 'text-sm text-ink-secondary' : 'text-sm text-ink-secondary'}>{view.message}</p>}
+    {view && <p className="text-sm text-ink-secondary">{view.message}</p>}
 
     {view && (view.state === 'needs_schedule' || view.state === 'stale') && <div className="space-y-2 rounded-lg border border-hairline bg-surface-subtle p-3">
       <p className="text-sm text-ink">
@@ -301,19 +422,74 @@ export default function ScriptReviewTable({ projectId, batchId, readOnly, onInpu
       </div>
     </div>}
 
+    {editable && <div className="space-y-2 rounded-lg border border-hairline bg-surface-subtle p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="text-sm text-ink">修改用的文本模型
+          <select aria-label="修改用的文本模型" className="ml-2 rounded border border-hairline bg-surface px-2 py-1 text-sm"
+            value={providerId} disabled={busy}
+            onChange={event => setProviderId(event.target.value)}>
+            {models.map(item => <option key={item.id} value={item.id}>{item.name} · {item.model}</option>)}
+          </select>
+        </label>
+        {!models.length && <span className="text-xs text-fail">还没有可用的文本模型，重配和补写前请先到设置里配置</span>}
+        <span className="text-xs text-ink-tertiary">改文案不花钱；重配这一行只为这条文案调一次排序。</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 border-t border-hairline pt-2">
+        <span className="text-sm text-ink">补写几条</span>
+        <select aria-label="补写平台" className="rounded border border-hairline bg-surface px-2 py-1 text-sm"
+          value={supplementPlatform} disabled={busy}
+          onChange={event => setSupplementPlatform(event.target.value)}>
+          {(view?.edit?.platforms ?? []).map(platform => <option key={platform} value={platform}>{platform}</option>)}
+        </select>
+        <label className="text-sm text-ink">条数
+          <input aria-label="补写条数" type="number" min={1} max={5} value={supplementCount} disabled={busy}
+            onChange={event => setSupplementCount(event.target.value)}
+            className="ml-1 w-16 rounded border border-hairline bg-surface px-2 py-1 text-sm" />
+        </label>
+        <button type="button" className="btn-secondary" disabled={busy || !canSupplement}
+          onClick={() => void runEdit('supplement', { platform: supplementPlatform, count: supplementNumber, providerId }, 'POST')}>
+          补写并自动配镜
+        </button>
+        <span className="text-xs text-ink-tertiary">
+          用这次运行还没用过的模板，按冻结的卖点、素材和口播写；还有 {view?.edit?.unusedTemplates ?? 0} 个没用过的模板。
+        </span>
+      </div>
+    </div>}
+
     {view?.report && <ReportBlock report={view.report} baseline={view.importedBaseline} />}
 
     {planned.length > 0 && <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold text-ink">成片与配镜</h3>
         <span className="text-xs text-ink-tertiary">
-          共 {planned.length} 条成片{skipped.length ? ` · ${skipped.length} 份少出` : ''} · 图例：红=必须处理，黄=要看，灰=知道就行
+          图例：红=必须处理，黄=要看，灰=知道就行{skipped.length ? ` · ${skipped.length} 份少出` : ''}
         </span>
       </div>
-      {planned.map(film => <FilmCard key={`${film.id}-${film.ordinal}`} film={film} />)}
-      {skipped.length > 0 && <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="inline-flex items-center gap-1 text-sm text-ink">
+          <input type="checkbox" aria-label="只看有标记的" checked={onlyFlagged}
+            onChange={event => setOnlyFlagged(event.target.checked)} />
+          只看有标记的
+        </label>
+        <span className="text-xs text-ink-secondary" data-testid="review-filter-count">
+          共 {planned.length} 条成片，显示 {shown.length} 条{onlyFlagged ? `（有标记的 ${flaggedCount} 条）` : ''}
+        </span>
+      </div>
+      {shown.map(film => <FilmCard key={`${film.id}-${film.ordinal}`} film={film}
+        editable={editable} busy={busy} hasModel={hasModel}
+        onSaveLine={async (copyIndex, lineIndex, text) => runEdit('edit_line', { copyIndex, lineIndex, text })}
+        onRerank={copyIndex => void runEdit('rerank', { copyIndex, providerId })}
+        onSwap={(copyIndex, ordinal, lineIndex, code) => void runEdit('swap_shot', { copyIndex, ordinal, lineIndex, code })}
+        onDelete={(copyIndex, ordinal) => void runEdit('delete', { copyIndex, ...(ordinal === undefined ? {} : { ordinal }) })} />)}
+      {!shown.length && <p className="text-sm text-ink-secondary">没有带标记的成片。</p>}
+      {skipped.length > 0 && !onlyFlagged && <div className="space-y-2">
         <h4 className="text-xs font-semibold text-ink-secondary">少出的份次</h4>
-        {skipped.map(film => <FilmCard key={`${film.id}-${film.ordinal}`} film={film} />)}
+        {skipped.map(film => <FilmCard key={`${film.id}-${film.ordinal}`} film={film}
+          editable={editable} busy={busy} hasModel={hasModel}
+          onSaveLine={async (copyIndex, lineIndex, text) => runEdit('edit_line', { copyIndex, lineIndex, text })}
+          onRerank={copyIndex => void runEdit('rerank', { copyIndex, providerId })}
+          onSwap={(copyIndex, ordinal, lineIndex, code) => void runEdit('swap_shot', { copyIndex, ordinal, lineIndex, code })}
+          onDelete={(copyIndex, ordinal) => void runEdit('delete', { copyIndex, ...(ordinal === undefined ? {} : { ordinal }) })} />)}
       </div>}
     </div>}
 
@@ -324,6 +500,13 @@ export default function ScriptReviewTable({ projectId, batchId, readOnly, onInpu
       {view.confirmation && <span className="text-xs text-ink-secondary">
         已确认进脚本导入（第 {view.confirmation.revision} 版，{new Date(view.confirmation.confirmedAt).toLocaleString('zh-CN')}）；第二步照常选片、定声音和包装。
       </span>}
+    </div>}
+
+    {view?.state === 'confirmed' && <div className="space-y-2 rounded-lg border border-hairline bg-surface-subtle p-3">
+      <p className="text-sm text-ink">已确认，审表不能直接改。</p>
+      <p className="text-xs text-ink-secondary">确认后再改要开新修订，沿用现有脚本修订的做法：旧确认版本和已经开始的批次都不受影响。</p>
+      <button type="button" className="btn-secondary" disabled={readOnly || busy || !view.edit?.canRevise}
+        onClick={() => void runEdit('revise', {})}>开新修订再改</button>
     </div>}
 
     {error && <p role="alert" className="text-sm text-fail">{error}</p>}

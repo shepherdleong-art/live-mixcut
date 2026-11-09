@@ -499,6 +499,7 @@ export async function scheduleViralReview(db: Database.Database, projectId: stri
       templateName: row.templateName || group.draft.templateName || null,
       film,
       skip,
+      rerankLines: [],
       ...(batch ? { batch } : {}),
     };
     return JSON.stringify(payload);
