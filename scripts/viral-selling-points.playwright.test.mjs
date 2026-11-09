@@ -21,7 +21,6 @@ for (const name of ['failure.txt', 'failure.png']) fs.rmSync(path.join(evidence,
 const calls = [];
 const fixtureErrors = [];
 let holdPage = null;
-let heldResolve = null;
 let held = null;
 const fixture = http.createServer(async (request, response) => {
   try {
@@ -50,7 +49,7 @@ const fixture = http.createServer(async (request, response) => {
         }] };
       }
       if (holdPage === prompt.page.pageIndex) {
-        await new Promise(resolve => { held = resolve; heldResolve = resolve; });
+        await new Promise(resolve => { held = resolve; });
         // 停止提取会中止这个请求；已断开的连接不再写响应，避免污染假模型日志。
         if (response.destroyed || response.writableEnded) return;
       }
@@ -242,7 +241,7 @@ try {
   assert.equal((await points()).revision, 2, '停止不留空版本');
   await expect(page.getByText(/已看完的页面保留/).first()).toBeVisible();
   holdPage = null;
-  if (held) { held(); held = null; heldResolve = null; }
+  if (held) { held(); held = null; }
 
   const pageZeroCalls = calls.filter(call => call.kind === 'extract' && call.pageIndex === 0).length;
   const pageOneCalls = calls.filter(call => call.kind === 'extract' && call.pageIndex === 1).length;
