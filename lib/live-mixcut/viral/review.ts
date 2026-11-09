@@ -12,6 +12,8 @@ import { createHash } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { readFormulaInputs } from '../formula/import-store.ts';
 import type { FormulaScriptRow } from '../formula/workbook.ts';
+import { VIRAL_PLATFORMS, type ViralPlatform } from './platforms.ts';
+import { getCurrentViralTemplateLibraryRow } from './templates.ts';
 import type {
   ViralCopyLine,
   ViralPlannedFilm,
@@ -73,6 +75,8 @@ export interface ViralArrangementRow {
   templateName: string | null;
   film: ViralPlannedFilm | null;
   skip: ViralPlannerSkip | null;
+  /** 改过文案、还没重新配镜的行序号；空数组表示没有。 */
+  rerankLines: number[];
   /** 只写在锚点行上。 */
   batch?: ViralArrangementBatch;
 }
@@ -84,9 +88,12 @@ export interface ViralReadyScriptRow {
   copyIndex: number;
   ordinal: number;
   templateName: string;
+  title: string;
   bodyText: string;
   lines: ViralCopyLine[];
   updatedAt: string;
+  /** 这条文案改过，需要重新配镜。 */
+  needsRerank: boolean;
   arrangement: ViralArrangementRow | null;
 }
 
@@ -108,9 +115,11 @@ interface ScriptRow {
   copyIndex: number;
   ordinal: number;
   templateSnapshotJson: string;
+  title: string;
   bodyText: string;
   linesJson: string;
   arrangementJson: string;
+  needsRerank: number;
   updatedAt: string;
 }
 
@@ -123,7 +132,10 @@ interface ConfirmationRow {
 }
 
 export interface ViralReviewSlotView {
+  /** 行在成片里的位置，从 0 数（界面显示行号用）。 */
   index: number;
+  /** 这条文案里这一行的序号（改文案、换镜头时传给 API）。 */
+  lineIndex: number;
   text: string;
   paragraph: string;
   kind: 'vo' | 'shot';
@@ -162,9 +174,26 @@ export interface ViralReviewFilmView {
   avgFit: number | null;
   flags: readonly ViralPlannerFlag[];
   slots: readonly ViralReviewSlotView[];
+  /** 改过文案、还没重新配镜。 */
+  needsRerank: boolean;
   /** 少出的原因；只有 skipped 有。 */
   skipReason: string | null;
   skipLineIndex: number | null;
+}
+
+export interface ViralReviewEditOptions {
+  /** 现在可以改文案、换镜头、删除和补写。 */
+  canEdit: boolean;
+  /** 已经确认，可以开新修订再改。 */
+  canRevise: boolean;
+  /** 待重新配镜的文案序号。 */
+  rerankCopyIndexes: number[];
+  /** 补写可以选的平台（这次运行设置里写过的平台）。 */
+  platforms: ViralPlatform[];
+  /** 每条文案出几份（补写沿用）。 */
+  copies: number;
+  /** 这次运行还没用过的可用模板数。 */
+  unusedTemplates: number;
 }
 
 export interface ViralReviewConfirmationView {
@@ -191,6 +220,8 @@ export interface ViralReviewView {
   confirmation: ViralReviewConfirmationView | null;
   canSchedule: boolean;
   canConfirm: boolean;
+  /** 审表上的修改入口和能力；刚写好还没配镜时为 null。 */
+  edit: ViralReviewEditOptions | null;
   message: string;
 }
 
@@ -217,6 +248,8 @@ function parseArrangement(value: string): ViralArrangementRow | null {
     templateName: parsed.templateName ?? null,
     film: (parsed.film as ViralPlannedFilm | null) ?? null,
     skip: (parsed.skip as ViralPlannerSkip | null) ?? null,
+    rerankLines: Array.isArray(parsed.rerankLines)
+      ? parsed.rerankLines.filter((value): value is number => Number.isSafeInteger(value) && value >= 0) : [],
     batch: parsed.batch,
   };
 }
@@ -240,7 +273,7 @@ function latestRun(db: Database.Database, projectId: string, batchId: string): R
 export function readViralReadyScripts(db: Database.Database, projectId: string, batchId: string): ViralReadyScripts {
   const run = latestRun(db, projectId, batchId);
   if (!run) return { runId: null, rows: [], anchor: null };
-  const rows = db.prepare(`SELECT id,platform,copyIndex,ordinal,templateSnapshotJson,bodyText,linesJson,arrangementJson,updatedAt
+  const rows = db.prepare(`SELECT id,platform,copyIndex,ordinal,templateSnapshotJson,title,bodyText,linesJson,arrangementJson,needsRerank,updatedAt
     FROM live_mixcut_viral_scripts
     WHERE runId=? AND projectId=? AND batchId=? AND status='ready' AND deleted=0
     ORDER BY copyIndex ASC, ordinal ASC, id ASC`).all(run.id, projectId, batchId) as ScriptRow[];
@@ -255,9 +288,11 @@ export function readViralReadyScripts(db: Database.Database, projectId: string, 
       copyIndex: row.copyIndex,
       ordinal: row.ordinal,
       templateName: String(snapshot.name ?? ''),
+      title: String(row.title ?? ''),
       bodyText: row.bodyText,
       lines: parseJson<ViralCopyLine[]>(row.linesJson, []),
       updatedAt: row.updatedAt,
+      needsRerank: Boolean(row.needsRerank),
       arrangement,
     } satisfies ViralReadyScriptRow;
   });
@@ -272,10 +307,11 @@ function confirmationOf(db: Database.Database, projectId: string, batchId: strin
   return { id: row.id, runId: row.runId, sessionId: row.scriptsSessionId, revision: row.revision, confirmedAt: row.confirmedAt };
 }
 
-function slotView(slot: ViralPlannedFilm['slots'][number], projectId: string): ViralReviewSlotView {
+function slotView(slot: ViralPlannedFilm['slots'][number], projectId: string, lineIndex: number): ViralReviewSlotView {
   const assetId = slot.material.assetId;
   return {
     index: slot.index,
+    lineIndex,
     text: slot.text,
     paragraph: slot.paragraph,
     kind: slot.kind,
@@ -315,6 +351,7 @@ function filmView(row: ViralReadyScriptRow, projectId: string): ViralReviewFilmV
       avgFit: null,
       flags: [],
       slots: [],
+      needsRerank: row.needsRerank,
       skipReason: arrangement.skip?.reason ?? '这一份没有配出满足规矩的镜头，已少出',
       skipLineIndex: arrangement.skip?.lineIndex ?? null,
     };
@@ -334,7 +371,8 @@ function filmView(row: ViralReadyScriptRow, projectId: string): ViralReviewFilmV
     estimatedSeconds: film.estimatedSeconds,
     avgFit: film.avgFit,
     flags: film.flags,
-    slots: film.slots.map(slot => slotView(slot, projectId)),
+    slots: film.slots.map(slot => slotView(slot, projectId, row.lines[slot.index]?.index ?? slot.index)),
+    needsRerank: row.needsRerank,
     skipReason: null,
     skipLineIndex: null,
   };
@@ -443,6 +481,56 @@ export function readImportedBaseline(db: Database.Database, projectId: string, b
   return summarizeFormulaScripts(rows, scripts.filename, scripts.sessionId);
 }
 
+
+/** 这次运行已经用过（写成功或删掉了）的模板；补写只能用没出现过的。 */
+export function usedViralTemplateIds(db: Database.Database, runId: string): Set<string> {
+  const rows = db.prepare(`SELECT DISTINCT templateEntryId FROM live_mixcut_viral_scripts
+    WHERE runId=? AND templateEntryId IS NOT NULL AND status IN ('ready','deleted')`).all(runId) as Array<{ templateEntryId: string }>;
+  return new Set(rows.map(row => row.templateEntryId));
+}
+
+/** 这次运行还没用过的可用模板数。 */
+function countUnusedTemplates(db: Database.Database, runId: string): number {
+  const library = getCurrentViralTemplateLibraryRow(db);
+  if (!library) return 0;
+  const used = [...usedViralTemplateIds(db, runId)];
+  const exclude = used.length ? `AND id NOT IN (${used.map(() => '?').join(',')})` : '';
+  const row = db.prepare(`SELECT count(*) AS count FROM live_mixcut_viral_template_entries
+    WHERE libraryId=? AND status='usable' AND disabled=0 ${exclude}`).get(library.id, ...used) as { count: number };
+  return Number(row.count);
+}
+
+/** 审表上的编辑能力：哪些能改、补写能用哪些平台、有没有没用过的模板。 */
+function editOptionsOf(db: Database.Database, projectId: string, batchId: string,
+  state: ViralReviewView['state'], rows: readonly ViralReadyScriptRow[],
+  confirmation: ViralReviewConfirmationView | null, anchor: ViralArrangementBatch | null): ViralReviewEditOptions | null {
+  if (state !== 'scheduled' && state !== 'confirmed') return null;
+  const runId = anchor?.runId ?? null;
+  let frozen: Record<string, unknown> = {};
+  if (runId) {
+    const row = db.prepare('SELECT frozenJson FROM live_mixcut_viral_write_runs WHERE id=?').get(runId) as { frozenJson: string } | undefined;
+    frozen = parseJson<Record<string, unknown>>(row?.frozenJson, {});
+  }
+  const counts = frozen.platformCounts && typeof frozen.platformCounts === 'object'
+    ? frozen.platformCounts as Record<string, unknown> : {};
+  const platforms = VIRAL_PLATFORMS.filter(platform => Number(counts[platform] ?? 0) > 0);
+  const fallbackPlatforms = [...new Set(rows.map(row => row.platform).filter(isViralPlatformValue))];
+  const copiesSetting = Number(frozen.copies ?? 0);
+  const maxOrdinal = rows.reduce((max, row) => Math.max(max, row.ordinal + 1), 1);
+  return {
+    canEdit: state === 'scheduled',
+    canRevise: state === 'confirmed' && Boolean(confirmation),
+    rerankCopyIndexes: [...new Set(rows.filter(row => row.needsRerank).map(row => row.copyIndex))].sort((a, b) => a - b),
+    platforms: platforms.length ? platforms : fallbackPlatforms,
+    copies: Number.isSafeInteger(copiesSetting) && copiesSetting > 0 ? copiesSetting : maxOrdinal,
+    unusedTemplates: runId ? countUnusedTemplates(db, runId) : 0,
+  };
+}
+
+function isViralPlatformValue(value: string): value is ViralPlatform {
+  return (VIRAL_PLATFORMS as readonly string[]).includes(value);
+}
+
 /**
  * 审脚本表视图。`state` 告诉界面：
  * - empty：还没有写好的脚本；
@@ -469,7 +557,8 @@ export function readViralReviewView(db: Database.Database, projectId: string, ba
           ? 'stale'
           : 'scheduled';
   const films = rows.map(row => filmView(row, projectId)).filter((film): film is ViralReviewFilmView => Boolean(film));
-  const message = state === 'empty'
+  const needsRerank = rows.some(row => row.needsRerank);
+  const baseMessage = state === 'empty'
     ? '还没有写好的脚本。先在「写脚本」里写一批，再回来配镜。'
     : state === 'needs_schedule'
       ? `已写好 ${readyCopyCount} 条文案（${rows.length} 行），还没有配镜。选好模型后点「开始配镜」，程序会给每行排出镜头并生成审脚本表。`
@@ -478,6 +567,7 @@ export function readViralReviewView(db: Database.Database, projectId: string, ba
         : state === 'confirmed'
           ? '已确认。第二步的「脚本与口播」会列出这些脚本，可以照常选片、定声音和包装。'
           : `已配镜：${films.filter(film => film.status === 'planned').length} 条成片，${films.filter(film => film.status === 'skipped').length} 份少出。`;
+  const message = needsRerank ? `${baseMessage}有文案改过，重新配镜这一行后才能确认。` : baseMessage;
   return {
     runId,
     state,
@@ -490,7 +580,8 @@ export function readViralReviewView(db: Database.Database, projectId: string, ba
     importedBaseline: anchor?.importedBaseline ?? null,
     confirmation: currentConfirmation,
     canSchedule: rows.length > 0 && !currentConfirmation && (state === 'needs_schedule' || state === 'stale'),
-    canConfirm: state === 'scheduled' && films.some(film => film.status === 'planned'),
+    canConfirm: state === 'scheduled' && !needsRerank && films.some(film => film.status === 'planned'),
+    edit: editOptionsOf(db, projectId, batchId, state, rows, currentConfirmation, anchor),
     message,
   };
 }
