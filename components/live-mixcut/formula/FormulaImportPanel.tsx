@@ -9,6 +9,7 @@ import type { FormulaSheetMapping } from '@/lib/live-mixcut/formula/workbook';
 import type { FormulaScriptInput, FormulaScriptFields } from '@/lib/live-mixcut/formula/script-rows';
 import FormulaScriptRowEditor from './FormulaScriptRowEditor';
 import FormulaGenerationSettings from './FormulaGenerationSettings';
+import ViralScriptPanel, { type ViralScriptSource } from '@/components/live-mixcut/viral/ViralScriptPanel';
 
 type InputsWithModels = FormulaInputsView & { aiProviders?: Array<{ id: string; name: string; model: string }> };
 
@@ -34,6 +35,8 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
   const [providerId, setProviderId] = useState('');
   const [aiRequested, setAiRequested] = useState(false);
   const [stoppingAi, setStoppingAi] = useState(false);
+  // 脚本来源二选一：默认导入脚本表，现有流程和以前完全一样。
+  const [scriptSource, setScriptSource] = useState<ViralScriptSource>('import');
   const aiController = useRef<AbortController | null>(null);
   useEffect(() => () => aiController.current?.abort(), []);
   const [editing, setEditing] = useState<{ session: FormulaImportSessionView; row: FormulaScriptInput } | null>(null);
@@ -222,7 +225,9 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
       {error && <p role="alert" className="text-sm text-fail">{error}</p>}
       {message && <p role="status" className="text-sm text-ok">{message}</p>}
       {step === 0 && inputs && <fieldset disabled={readOnly}><FormulaVideoImportPanel projectId={projectId} batchId={batchId} inputRevision={inputs.revision} readOnly={readOnly} onChanged={load} /></fieldset>}
-      {step === 1 && <div className="card space-y-3 p-4">
+      {step === 1 && <ViralScriptPanel projectId={projectId} batchId={batchId} source={scriptSource} onSourceChange={setScriptSource} readOnly={readOnly}
+        importView={<>
+        <div className="card space-y-3 p-4">
         <h2 className="text-base font-semibold text-ink">导入脚本与公式</h2>
         <p className="text-sm text-ink-secondary">导入脚本表，保留原脚本序号、镜头顺序、目标时长和文案。</p>
         {needsMapping && <div className="flex flex-wrap items-center gap-2">
@@ -257,8 +262,8 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
         <p className="text-xs text-ink-tertiary">每个工作簿不超过 10 MiB、10,000 行、50 列。表头对得上就直接读入；对不上才需要识别或手动选择列。</p>
         {saved && <p className="text-sm text-ink-secondary">已保存：{saved.filename} · {saved.rows.length} 条{saved.excludedKeys.length ? ` · 已排除 ${saved.excludedKeys.length} 行` : ''}</p>}
         {saved && !session && <button type="button" className="btn-secondary" disabled={controlsBusy} onClick={() => void openScript()}>修改已保存脚本</button>}
-      </div>}
-      {step === 1 && session && <div className="card space-y-3 p-4">
+      </div>
+      {session && <div className="card space-y-3 p-4">
         <p className="text-sm font-medium text-ink">待确认：{session.filename} · 共 {session.preview.rowCount} 行，可导入 {rows.length} 行</p>
         <p className="text-xs text-ink-secondary">{headersRead
           ? '表头对得上，已直接按列名读入；AI 没有参与，也不会收到表格内容。'
@@ -287,13 +292,13 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
         </button>
       </div>}
       {editing && <FormulaScriptRowEditor key={`${editing.session.id}:${editing.session.draftRevision}:${editing.row.key}`} input={editing.row} busy={busy} onSave={values => void saveScript(values)} onClose={() => setEditing(null)} />}
-      {step === 1 && inputs && <FormulaGenerationSettings projectId={projectId} batchId={batchId} inputRevision={inputs.revision}
+      {inputs && <FormulaGenerationSettings projectId={projectId} batchId={batchId} inputRevision={inputs.revision}
         pendingImport={!!session} disabled={controlsBusy} onEdit={key => void openScript(key)} onInputChanged={load} onGenerated={async () => {
           await onGenerated();
           await load();
           window.requestAnimationFrame(() => progressElement.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
         }} />}
-      {step === 1 && session && rows.length > 0 && <div className="card overflow-x-auto p-4">
+      {session && rows.length > 0 && <div className="card overflow-x-auto p-4">
         <p className="mb-3 text-sm text-ink-secondary">导入预览 · {showAll ? rows.length : Math.min(rows.length, 20)} / {rows.length} 条</p>
         <table className="w-full text-left text-sm">
           <thead><tr className="border-b border-hairline text-ink-secondary"><th className="p-2">编号</th><th className="p-2">内容</th><th className="p-2">来源</th></tr></thead>
@@ -308,6 +313,7 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
         </table>
         {rows.length > 20 && <button type="button" className="btn-secondary mt-3" onClick={() => setShowAll(value => !value)}>{showAll ? '收起' : `查看全部 ${rows.length} 条`}</button>}
       </div>}
+        </>} />}
       <p className="text-sm text-ink-secondary">{step === 0 ? '素材准备好后，进入第二步选择脚本、声音和包装，再点击生成。' : '制作中可以离开页面，已就绪的成片可先进入第三步检查。'}</p>
     </section>
   );

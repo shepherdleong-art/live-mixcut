@@ -19,6 +19,7 @@ import { LIVE_MIXCUT_SCHEMA_V7_SQL } from './schema-v7-sql.ts';
 import { LIVE_MIXCUT_SCHEMA_V8_SQL } from './schema-v8-sql.ts';
 import { LIVE_MIXCUT_SCHEMA_V9_SQL } from './schema-v9-sql.ts';
 import { LIVE_MIXCUT_SCHEMA_V10_SQL } from './schema-v10-sql.ts';
+import { LIVE_MIXCUT_SCHEMA_V12_SQL } from './schema-v12-sql.ts';
 
 export interface LiveMixcutMigration {
   version: number;
@@ -36,6 +37,8 @@ export const LIVE_MIXCUT_MIGRATIONS: ReadonlyArray<LiveMixcutMigration> = [
   { version: 8, sql: LIVE_MIXCUT_SCHEMA_V8_SQL },
   { version: 9, sql: LIVE_MIXCUT_SCHEMA_V9_SQL },
   { version: 10, sql: LIVE_MIXCUT_SCHEMA_V10_SQL },
+  // v11 由任务 04 使用；05 只用自己预留的 v12。
+  { version: 12, sql: LIVE_MIXCUT_SCHEMA_V12_SQL },
 ];
 
 export type BatchSchemaFailureCode =
