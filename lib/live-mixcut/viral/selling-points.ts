@@ -30,7 +30,7 @@ const TILE_BATCH_SIZE = VIRAL_EXTRACT_TILES_PER_CALL;
 const RUN_LEASE_MS = 90_000;
 const HEARTBEAT_MS = 15_000;
 /** 卖点整理最多重试一次（参考 creative studio 的做法）。 */
-const ORGANIZE_MAX_ATTEMPTS = 2;
+const ORGANIZE_MAX_ATTEMPTS = 3;
 
 export interface ViralSellingPointModelIdentity {
   id: string;
@@ -763,19 +763,65 @@ function validateOrganized(organized: ViralOrganizedPoint[], facts: ViralPointFa
   return null;
 }
 
+/** 最后兜底：模型三次都写了没有依据的数字/说法时，保留分组，把越界详解换回事实句。 */
+function repairOrganized(organized: ViralOrganizedPoint[], facts: ViralPointFact[], productContext: string): ViralOrganizedPoint[] | null {
+  const factById = new Map(facts.map(fact => [fact.id, fact]));
+  const used = new Set<string>();
+  const unsupported = (text: string, basis: string): boolean => {
+    for (const match of text.matchAll(/\d+(?:\.\d+)?/g)) if (!basis.includes(match[0])) return true;
+    for (const match of text.matchAll(new RegExp([MATERIAL_WORDS, CERT_WORDS, EFFICACY_WORDS, ABSOLUTE_WORDS].map(pattern => pattern.source).join('|'), 'g'))) {
+      if (!basis.includes(match[0])) return true;
+    }
+    return false;
+  };
+  const repaired: ViralOrganizedPoint[] = [];
+  for (const group of organized) {
+    const members = group.factIds.map(id => factById.get(id)).filter((fact): fact is ViralPointFact => Boolean(fact) && !used.has(fact!.id));
+    if (!members.length) continue;
+    for (const member of members) used.add(member.id);
+    const basis = [productContext, ...members.map(member => `${member.fact}\n${member.evidenceQuote}`)].join('\n');
+    let title = group.title.trim();
+    if (!title || unsupported(title, basis)) title = members[0]!.title.trim() || members[0]!.fact.slice(0, 40);
+    let detail = group.detail.trim();
+    if (!detail || unsupported(`${title}\n${detail}`, basis)) detail = members.map(member => member.fact).join('；');
+    repaired.push({ title, detail, factIds: members.map(member => member.id) });
+  }
+  for (const fact of facts) {
+    if (used.has(fact.id)) continue;
+    used.add(fact.id);
+    repaired.push({ title: fact.title.trim() || fact.fact.slice(0, 40), detail: fact.fact, factIds: [fact.id] });
+  }
+  return validateOrganized(repaired, facts, productContext) ? null : repaired;
+}
+
 async function organizeFacts(model: ViralSellingPointVisionModel, facts: ViralPointFact[],
   signal: AbortSignal, onCall: (delta: number) => void, productContext = ''): Promise<ViralOrganizedPoint[]> {
   let feedback: string | undefined;
   let lastError = '卖点整理没有通过检查';
+  let lastOrganized: ViralOrganizedPoint[] | null = null;
   for (let attempt = 1; attempt <= ORGANIZE_MAX_ATTEMPTS; attempt += 1) {
     signal.throwIfAborted();
-    const organized = await model.organize({ facts, signal, ...(feedback ? { feedback } : {}) });
-    onCall(1);
-    const problem = validateOrganized(organized, facts, productContext);
-    if (!problem) return organized;
-    lastError = problem;
-    feedback = `上次输出未通过检查：${problem}。请保留已正确归属的事实，只修复问题；返回完整结果，所有事实编号恰好出现一次。`;
+    try {
+      const organized = await model.organize({ facts, signal, ...(feedback ? { feedback } : {}) });
+      onCall(1);
+      lastOrganized = organized;
+      const problem = validateOrganized(organized, facts, productContext);
+      if (!problem) return organized;
+      lastError = problem;
+      feedback = `上次输出未通过检查：${problem}。详解只能复述 factText/evidenceQuote 里已有的数字和说法，`
+        + '不要写图片里看到但事实里没有的参数；请保留已正确归属的事实，只修复问题；返回完整结果，所有事实编号恰好出现一次。';
+    } catch (error) {
+      if (signal.aborted) throw error;
+      onCall(1);
+      // 模型偶尔返回空结果或形状不对；把原因回喂后再试一次，不中断整轮长图提取。
+      const detail = error instanceof Error ? error.message.replace(/\s+/g, ' ').trim().slice(0, 160) : '';
+      lastError = detail || lastError;
+      feedback = `上次整理没有返回可用结果${detail ? `（${detail}）` : ''}。请按 sellingPoints:[{title,detail,factIds:["F1","F2"]}] 返回完整结果。`;
+    }
   }
+  // 三次都不合格时保留模型分组、把越界详解换回事实句：宁可详解朴素，也不让 30 次看图调用白跑。
+  const repaired = lastOrganized ? repairOrganized(lastOrganized, facts, productContext) : null;
+  if (repaired) return repaired;
   throw new BatchDomainError('invalid_input', `卖点整理未通过检查：${lastError}`);
 }
 

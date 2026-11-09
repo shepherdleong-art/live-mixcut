@@ -324,6 +324,24 @@ try {
     libraryId: latestLibraryId, expectedRevision: 2, checks: [{ pointId: 'not-a-point', checked: true }],
   }), /不存在/);
 
+  // 4.1 整理三次都写了事实里没有的数字时，保留分组、把详解换回事实句，别让整轮提取白跑。
+  const repairOrganizeCalls: string[] = [];
+  const repairModel = makeModel({
+    id: 'fake-selling-repair',
+    extract: async input => pageFor(input.pageIndex),
+    recheckQuote: claim => claim.includes('12cm') ? '座垫厚 12cm（内部检测）' : null,
+    organize: facts => {
+      repairOrganizeCalls.push('organize');
+      return [{ title: '加厚坐垫与小 Q 簧内芯', detail: '座垫厚 99cm，长时间坐也稳。', factIds: facts.map(fact => fact.id) }];
+    },
+  });
+  spView = await sp.organizeSellingPointExtraction(db, 'p', { expectedRevision: spView.revision }, repairModel);
+  assert.equal(spView.run?.state, 'completed');
+  assert.equal(repairOrganizeCalls.length, 3, '模型整理不合格时最多试三次');
+  assert.equal(spView.points.length, 1);
+  assert.doesNotMatch(spView.points[0]!.detail, /99/, '没有依据的数字被换回事实句');
+  assert.match(spView.points[0]!.detail, /座垫厚 12 厘米/);
+
   // 5. 停止与继续：停止中止在飞请求，已看完的页面保留；继续只补缺口。
   seedLiveMixcutProjects({ db }, ['c']);
   const c1 = await importDetailPageImage(db, 'c', { sourceName: 'C-1.jpg', bytes: pageA });
