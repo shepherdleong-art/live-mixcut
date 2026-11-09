@@ -100,6 +100,7 @@ try {
   const orange = await video('orange.mp4', 'orange');
   const purple = await video('purple.mp4', 'purple');
   const brown = await video('brown.mp4', 'brown');
+  const green = await video('green.mp4', 'green');
   const g1 = registerFormulaAssetBinding(db, 'p', batch, { assetId: red,
     sourcePath: '素材/G1_钩子镜头_悬念-抗造_抖快-淘宝信息流_单人出镜_成人跳坐.mp4' });
   const p3 = registerFormulaAssetBinding(db, 'p', batch, { assetId: red,
@@ -112,6 +113,8 @@ try {
     sourcePath: '素材/VO1_通用口播话术_口播-真人站沙发旁_全平台_单人出镜_“买皮沙发踩过坑的，先别划走。”.mp4' });
   const vo2 = registerFormulaAssetBinding(db, 'p', batch, { assetId: brown,
     sourcePath: '素材/VO2_通用口播话术_口播-真人站沙发旁_全平台_单人出镜_“预算想买真皮沙发的，机会来了。”.mp4' });
+  const vo3 = registerFormulaAssetBinding(db, 'p', batch, { assetId: green,
+    sourcePath: '素材/VO3_通用口播话术_口播-真人站沙发旁_全平台_单人出镜_“真皮沙发难打理？那是十年前的事了。”.mp4' });
   // 没有编号和预览文件不参与配镜，也不该出现在清单里。
   registerFormulaAssetBinding(db, 'p', batch, { assetId: orange, sourcePath: '素材/正面.mp4' });
   registerFormulaAssetBinding(db, 'p', batch, { assetId: orange, sourcePath: '素材/G9_钩子镜头_悬念-抗造_抖快_PREVIEW.mp4' });
@@ -143,12 +146,19 @@ try {
         { text: 'OK', startUs: 4_200_000, endUs: 4_400_000 },
       ], audioStreamIndex: 0, transcriptionIdentity: null } });
 
+  // 口播镜头 3：识别过但确认没有人声，不能当口播用，也不该被算成「缺原声识别」挡住写文案。
+  saveFormulaSourceSpeechCache(db, 'p', { contentFingerprint: vo3.contentFingerprint,
+    serviceIdentityJson: JSON.stringify(speechService.identity),
+    result: { algorithmVersion: 'formula-source-speech/1', executionReady: false, assetId: green,
+      contentFingerprint: vo3.contentFingerprint, status: 'no_speech', sourceId: 'fixture-source',
+      mediaDurationUs: 480_000 } });
+
   const catalog = readViralMaterialCatalog(db, 'p', batch);
   notes = readFormulaMaterialNotes(db, 'p', batch);
   assert.equal(catalog.revision, notes.revision, '清单跟着素材资料版本走');
   assert.equal(catalog.platform, null);
   assert.deepEqual(catalog.items.map(item => item.logicalCode).sort(), ['G1', 'G2', 'P3', 'S5', 'VO1', 'VO2'],
-    '只收有编号、可用、不是预览的素材');
+    '只收有编号、可用、不是预览的素材；确认没人声的口播镜头也剔除，不当成缺原声识别');
 
   const itemOf = (code: string) => catalog.items.find(item => item.logicalCode === code)!;
   const g1Item = itemOf('G1');

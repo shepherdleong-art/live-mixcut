@@ -71,11 +71,17 @@ function speechMissingReason(status: FormulaMaterialSpeechView['status'] | undef
   }
 }
 
-function toViralMaterialItem(item: FormulaMaterialNoteItem & { logicalCode: string }): ViralMaterialItem {
+/**
+ * 口播镜头已经识别过、但确认没有人声或没有音轨时，这段素材不能当口播用：
+ * 直接从清单里剔除，而不是当成「缺原声识别」挡住整批写文案。真正还没识别的
+ * （pending / failed / unconfigured）仍保留在清单里，由调用方提示先「分析素材」。
+ */
+function toViralMaterialItem(item: FormulaMaterialNoteItem & { logicalCode: string }): ViralMaterialItem | null {
   const parsed = parseMaterialFilename(item.sourceName);
   const content = item.profile?.content ?? null;
   const speech = item.speech;
   const voiceOver = item.voiceOver;
+  if (voiceOver && (speech?.status === 'no_speech' || speech?.status === 'no_audio_stream')) return null;
   const missing: string[] = [];
   let usableInUs: number | null = null;
   let usableOutUs: number | null = null;
@@ -128,6 +134,7 @@ export function readViralMaterialCatalog(db: Database.Database, projectId: strin
     .filter((item): item is FormulaMaterialNoteItem & { logicalCode: string } =>
       Boolean(item.logicalCode) && item.available && !item.excluded)
     .map(toViralMaterialItem)
+    .filter((item): item is ViralMaterialItem => item !== null)
     .filter(item => platform === null || isViralPlatformUsable(item.platforms, platform));
   return { revision: notes.revision, platform, items };
 }
