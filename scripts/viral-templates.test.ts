@@ -70,12 +70,14 @@ function secondVersionRows(): unknown[][] {
 }
 
 try {
-  // 真实迁移门禁：新库走 v1…v11，包含本任务追加的 scriptCode 列。
+  // 真实迁移门禁：新库一次跑完当前全部迁移，包含本任务追加的 scriptCode 列。
+  // 不写死尾部版本号：后续任务追加迁移时这条不该失败。
   const { checkBatchProductionReadiness } = await import('../lib/live-mixcut/readiness.ts');
   const { schemaUpgradeRuntimePaths } = await import('../lib/schema-upgrade/runtime.ts');
   const readiness = await checkBatchProductionReadiness({ db, ...schemaUpgradeRuntimePaths(root) });
   assert.equal(readiness.available, true);
-  assert.deepEqual(readiness.appliedVersions, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  assert.deepEqual(readiness.appliedVersions, Array.from({ length: readiness.targetVersion }, (_, index) => index + 1));
+  assert.ok(readiness.appliedVersions.includes(11), '新库包含本任务追加的 scriptCode 迁移');
 
   // 1. 列名识别与别名：子类/名称/文案 也能认出；缺列时明确报错。
   const aliasBytes = await workbookBytes([{
