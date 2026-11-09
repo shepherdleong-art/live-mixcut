@@ -9,6 +9,8 @@ import {
   updateSellingPointChecks,
 } from '@/lib/live-mixcut/viral/selling-points';
 import { listSellingPointModels, resolveSellingPointModel } from '@/lib/live-mixcut/viral/extract-model';
+import { compareAfterSellingPointExtraction } from '@/lib/live-mixcut/viral/comparisons';
+import { resolveTextJsonModel, type TextJsonModel } from '@/lib/media-core/adapters/text-json';
 import { BatchDomainError } from '@/lib/live-mixcut/errors';
 import { BATCH_NO_STORE_HEADERS, batchRouteErrorResponse } from '../../batches/response';
 
@@ -65,9 +67,27 @@ export async function POST(request: NextRequest) {
     const body = await readBody(request);
     if (typeof body.providerId !== 'string' || !body.providerId) throw new BatchDomainError('invalid_input', '请选择卖点提取模型');
     const model = await resolveSellingPointModel(body.providerId);
-    const view = await organizeSellingPointExtraction(getDb(), projectId,
+    const db = getDb();
+    const view = await organizeSellingPointExtraction(db, projectId,
       { expectedRevision: Number(body.expectedRevision), signal: request.signal }, model);
-    return NextResponse.json(view, { headers: BATCH_NO_STORE_HEADERS });
+    // 「提取卖点」运行的最后一步：素材分析完了就自动对照一次；没分析完、没选文本模型就跳过，
+    // 原因记进运行结果，界面在「提取说明」里能看到。
+    const batchId = typeof body.batchId === 'string' ? body.batchId : '';
+    const textProviderId = typeof body.textProviderId === 'string' ? body.textProviderId : '';
+    let comparison: { state: string; message: string } | null = null;
+    if (batchId && view.library) {
+      let textModel: TextJsonModel | null = null;
+      if (textProviderId) {
+        try {
+          textModel = await resolveTextJsonModel(textProviderId,
+            { projectId, refType: 'viral_selling_point_comparison', refId: view.library.id });
+        } catch { textModel = null; }
+      }
+      const outcome = await compareAfterSellingPointExtraction(db, projectId, batchId,
+        { libraryId: view.library.id, model: textModel, signal: request.signal });
+      comparison = { state: outcome.state, message: outcome.message };
+    }
+    return NextResponse.json({ ...view, ...(comparison ? { comparison } : {}) }, { headers: BATCH_NO_STORE_HEADERS });
   } catch (error) { return batchRouteErrorResponse(error, 'viral_selling_points_extract_failed', '提取卖点失败，请重试'); }
 }
 

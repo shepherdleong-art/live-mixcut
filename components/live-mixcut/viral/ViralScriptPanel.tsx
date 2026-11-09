@@ -154,7 +154,7 @@ export default function ViralScriptPanel({ projectId, batchId, source, onSourceC
     </div>
     {source === 'import' ? importView : <>
       <DetailPageSection projectId={projectId} readOnly={readOnly} onChanged={handleDetailChanged} />
-      <SellingPointPanel projectId={projectId} sourceFingerprint={fingerprint} readOnly={readOnly} />
+      <SellingPointPanel projectId={projectId} batchId={batchId} sourceFingerprint={fingerprint} readOnly={readOnly} />
       {/* 06/07/08 的区块插槽：写脚本、审脚本表都挂在这里，避免改外壳结构。 */}
       <div data-viral-slot="selling-point-comparison" />
       <div data-viral-slot="write-script" />
