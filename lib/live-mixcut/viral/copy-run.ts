@@ -21,6 +21,7 @@ import {
 } from './platforms.ts';
 import { readViralMaterialCatalog, type ViralMaterialItem } from './material-catalog.ts';
 import { readSellingPointsView } from './selling-points.ts';
+import { readViralComparisonsView, type ViralComparisonModelIdentity } from './comparisons.ts';
 import {
   readViralTemplateStyleCache, recommendViralTemplates, writeViralTemplateStyleCache,
   type ViralTemplateEntryView, type ViralTemplateRecommendation,
@@ -309,9 +310,22 @@ interface SetupContext {
   voLines: string[];
 }
 
-function collectSetup(db: Database.Database, projectId: string, batchId: string): SetupContext {
+function collectSetup(db: Database.Database, projectId: string, batchId: string,
+  modelIdentity: ViralComparisonModelIdentity | null = null): SetupContext {
   const catalog = readViralMaterialCatalog(db, projectId, batchId);
   const pointsView = readSellingPointsView(db, projectId);
+  // 06 的卖点↔镜头对照结果（按卖点库和素材内容缓存）：有结果时告诉提示词哪些卖点没镜头。
+  const footageByPoint = new Map<string, boolean>();
+  if (modelIdentity) {
+    try {
+      const comparisons = readViralComparisonsView(db, projectId, batchId, { model: modelIdentity });
+      if (comparisons.sellingPointMaterials.result && !comparisons.sellingPointMaterials.stale) {
+        for (const point of comparisons.points) footageByPoint.set(point.pointId, point.count > 0);
+      }
+    } catch {
+      // 对照结果只是提示词的加分项；读不到就按「不知道有没有镜头」继续，不阻断写文案。
+    }
+  }
   const checkedPoints: ViralCopySellingPoint[] = pointsView.points.filter(point => point.checked)
     .map(point => ({
       id: point.id,
@@ -319,8 +333,7 @@ function collectSetup(db: Database.Database, projectId: string, batchId: string)
       factText: point.factText,
       detail: point.detail,
       limits: point.limits.map(limit => limit.text),
-      // 06 的卖点↔镜头对照结果还没接；接上后这里改成真实值。
-      hasFootage: null,
+      hasFootage: footageByPoint.get(point.id) ?? null,
     }));
   const category = pointsView.library?.report?.pages?.[0]?.category ?? '';
   const subCategory = '';
@@ -604,7 +617,8 @@ export async function startViralWriteRun(db: Database.Database, projectId: strin
   const platformCounts = normalizePlatformCounts(input.platformCounts);
   const copies = normalizeCopies(input.copies);
   const durations = normalizeDurations(input.durations, platformCounts);
-  const setup = collectSetup(db, projectId, batchId);
+  const setup = collectSetup(db, projectId, batchId,
+    { id: model.id, name: model.name, model: model.model });
   const messages = missingMessage(setup);
   if (messages.length) throw new BatchDomainError('invalid_input', messages.join('；'));
 

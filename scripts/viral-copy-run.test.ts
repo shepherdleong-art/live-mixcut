@@ -50,7 +50,12 @@ function makeRunModel(handlers: {
     id: 'fake-run-text', name: '假运行模型', model: 'fake-run/1',
     async complete(input: { systemPrompt: string; userPrompt: string }) {
       const payload = JSON.parse(input.userPrompt) as Record<string, unknown>;
-      const kind = String(payload.kind ?? '').replace(/^viral_/, '');
+      const rawKind = String(payload.kind ?? payload.task ?? '');
+      if (rawKind === 'compare_selling_points_with_materials') {
+        // 06 的卖点↔镜头对照：只给第 1 条卖点找到镜头。
+        return { matches: [{ pointId: 'SP1', materialCodes: ['G1'] }] };
+      }
+      const kind = rawKind.replace(/^viral_/, '');
       calls.push(kind);
       inFlight += 1;
       maxInFlight = Math.max(maxInFlight, inFlight);
@@ -121,6 +126,7 @@ try {
     startViralWriteRun, cancelViralWriteRun, continueViralWriteRun, retryViralCopy,
     readViralWriteProgress, readViralWriteOverview, estimateViralWriteSettings,
   } = await import('../lib/live-mixcut/viral/copy-run.ts');
+  const { compareSellingPointsWithMaterials } = await import('../lib/live-mixcut/viral/comparisons.ts');
   const options = { db, ...schemaUpgradeRuntimePaths(root) };
   assert.equal((await checkBatchProductionReadiness(options)).available, true);
   seedLiveMixcutProjects(options, ['p']);
@@ -228,11 +234,24 @@ try {
   db.prepare('UPDATE live_mixcut_viral_template_entries SET disabled=0').run();
   assert.equal(readViralWriteOverview(db, 'p', batch).readiness.ok, true);
 
-  // 3. 正常写：冻结、并发 2、同一模板第二次写命中文风缓存、整批不重复。
+  // 3. 先跑一次 06 的卖点↔镜头对照：写文案时主卖点只挑有镜头的卖点。
+  const comparisonModel = makeRunModel({}).model;
+  await compareSellingPointsWithMaterials(db, 'p', batch, { libraryId, model: comparisonModel });
+
+  // 4. 正常写：冻结、并发 2、同一模板第二次写命中文风缓存、整批不重复。
   const firstModel = makeRunModel({ delayMs: 5 });
+  const capturedDrafts: Array<Record<string, unknown>> = [];
+  const firstRunModel = {
+    ...firstModel.model,
+    async complete(input: { systemPrompt: string; userPrompt: string }) {
+      const payload = JSON.parse(input.userPrompt) as Record<string, unknown>;
+      if (payload.kind === 'viral_draft') capturedDrafts.push(payload);
+      return firstModel.model.complete(input);
+    },
+  };
   const firstRun = await startViralWriteRun(db, 'p', batch,
     { platformCounts: { 淘宝信息流: 1 }, durations: { 淘宝信息流: 15 }, copies: 1, providerId: 'fake-run-text' },
-    firstModel.model);
+    firstRunModel);
   assert.equal(firstRun.run?.state, 'completed');
   assert.deepEqual(firstRun.run?.counts, { total: 1, ready: 1, failed: 0, queued: 0, writing: 0 });
   assert.equal(firstRun.scripts.length, 1, '份数 1 时一条文案一行');
@@ -241,6 +260,10 @@ try {
   assert.equal(firstRun.scripts[0].lines.at(-1)?.paragraph, 'cta');
   assert(firstRun.scripts[0].callCount > 0);
   assert.equal(firstModel.counters.style, 1, '第一次写要分析文风');
+  const draftPayload = capturedDrafts[0] as { sellingPoints?: Array<{ title: string; hasFootage: boolean | null }>; rules?: string[] };
+  assert.deepEqual(draftPayload.sellingPoints?.map(point => [point.title, point.hasFootage]),
+    [['半青皮', true], ['高靠背', false]], '06 有结果时，卖点带上有没有镜头');
+  assert(draftPayload.rules?.some(rule => rule.includes('无镜头')), '提示词写进「没镜头的卖点最多带一句」');
   assert.equal(firstRun.run?.frozen?.pointCount, 2, '卖点勾选冻结进运行');
   assert.equal(firstRun.run?.frozen?.promptVersion, 'viral-copy-v1');
   assert.equal(firstRun.run?.plan.length, 1);
