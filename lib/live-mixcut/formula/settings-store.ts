@@ -21,12 +21,24 @@ export interface FormulaSavedSettings {
 export interface FormulaSettingsView {
   inputRevision: number; scriptsSessionId: string | null; scripts: FormulaScriptRow[];
   hasPendingScripts: boolean; editable: boolean; stale: boolean;
+  /** 已确认的 AI 脚本：每行固定 1 份，多出的份数已经是独立的脚本行。 */
+  viralConfirmed: boolean;
   saved: FormulaSavedSettings | null; tracks: BatchBgmTrackView[];
   productionOptions: FormulaProductionOptions;
   /** 还没分析画面的素材（按编号），生成入口据此提示。 */
   materialAnalysis: FormulaMaterialAnalysisGap;
   /** 原声＋配音模式还缺口播原声区间的素材（按编号）。 */
   voiceoverSpeech: FormulaVoiceSpeechGap;
+}
+
+/**
+ * 这批脚本是不是「AI 写脚本」确认来的。是的话第二步每行固定 1 份：
+ * 多出的份数在确认前就已经是独立脚本行，再按同号轮换只会出几乎一样的片子。
+ */
+function isViralConfirmedScripts(db: Database.Database, projectId: string, batchId: string, scriptsSessionId: string | null): boolean {
+  if (!scriptsSessionId) return false;
+  return Boolean(db.prepare('SELECT 1 FROM live_mixcut_viral_confirmations WHERE projectId=? AND batchId=? AND scriptsSessionId=?')
+    .get(projectId, batchId, scriptsSessionId));
 }
 
 export function readFormulaSettings(db: Database.Database, projectId: string, batchId: string): FormulaSettingsView {  const inputs = readFormulaInputs(db, projectId, batchId);
@@ -44,7 +56,7 @@ export function readFormulaSettings(db: Database.Database, projectId: string, ba
   // 待分析数按这次选中的脚本算，和「分析画面」的口径一致；还没选脚本时退回全部脚本。
   const scope = readFormulaAnalysisScope(db, projectId, batchId, scripts);
   return { inputRevision: inputs.revision, scriptsSessionId: inputs.scripts?.sessionId ?? null,
-    scripts, editable,
+    scripts, editable, viralConfirmed: isViralConfirmedScripts(db, projectId, batchId, inputs.scripts?.sessionId ?? null),
     hasPendingScripts: inputs.drafts.some(draft => draft.kind === 'scripts' && draft.baseRevision === inputs.revision),
     stale: !!saved && saved.scriptsSessionId !== inputs.scripts?.sessionId,
     saved, tracks: listBatchBgmTracks(db), productionOptions: readFormulaProductionOptions(db),
@@ -77,6 +89,9 @@ export async function saveFormulaSettings(db: Database.Database, projectId: stri
     settings = parseFormulaSettings(incoming, before.scripts.map(script => script.key));
   }
   catch (error) { throw new BatchDomainError('invalid_input', error instanceof Error ? error.message : '生成设置无效'); }
+  if (before.viralConfirmed && settings.selections.some(item => item.copies !== 1)) {
+    throw new BatchDomainError('invalid_input', 'AI 脚本每行固定 1 份：多出的份数已经是独立脚本行，不能再按同号轮换');
+  }
   const contentJson = JSON.stringify(settings);
   const checkedProduction = resolveFormulaProductionResources(db, settings.production);
   const checkedMusic = await checkFormulaMusicSelection(db, settings.bgm, input.signal);

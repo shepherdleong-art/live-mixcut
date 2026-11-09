@@ -81,7 +81,8 @@ try {
   const { readViralReviewView } = await import('../lib/live-mixcut/viral/review.ts');
   const { confirmViralScripts } = await import('../lib/live-mixcut/viral/confirm.ts');
   const { createFormulaImportSession, confirmFormulaImportSession, readFormulaInputs } = await import('../lib/live-mixcut/formula/import-store.ts');
-  const { readFormulaSettings } = await import('../lib/live-mixcut/formula/settings-store.ts');
+  const { readFormulaSettings, saveFormulaSettings } = await import('../lib/live-mixcut/formula/settings-store.ts');
+  const { defaultFormulaProductionSettings } = await import('../lib/live-mixcut/formula/production-settings.ts');
   const { createFormulaGenerationRequest } = await import('../lib/live-mixcut/formula/generation.ts');
 
   const options = { db, ...schemaUpgradeRuntimePaths(root) };
@@ -270,7 +271,27 @@ try {
   assert.equal(again.confirmation.sessionId, confirmed.confirmation.sessionId);
   assert.equal((db.prepare('SELECT count(*) AS n FROM live_mixcut_viral_confirmations WHERE batchId=?').get(batchB) as { n: number }).n, 1);
 
-  console.log('viral-review-confirm: 审表字段、基线并列、未确认拦截、六列一致、幂等通过');
+  // 已确认的 AI 脚本每行固定 1 份：多出的份数在确认前已经是独立脚本行。
+  const settled = readFormulaSettings(db, 'p', batchB);
+  assert.equal(settled.viralConfirmed, true, '第二步知道这是 AI 脚本确认来的');
+  const baseSettings = { bgm: { mode: 'none' as const, trackIds: [] }, production: defaultFormulaProductionSettings() };
+  const selections = settled.scripts.map((script, index) => ({ key: script.key, copies: index === 0 ? 2 : 1 }));
+  await assert.rejects(
+    () => saveFormulaSettings(db, 'p', batchB, {
+      expectedInputRevision: settled.inputRevision, expectedSettingsRevision: 0,
+      scriptsSessionId: settled.scriptsSessionId!, settings: { ...baseSettings, selections },
+    }),
+    /固定 1 份/,
+    'AI 脚本不能按同号轮换出多份',
+  );
+  const fixed = await saveFormulaSettings(db, 'p', batchB, {
+    expectedInputRevision: settled.inputRevision, expectedSettingsRevision: 0,
+    scriptsSessionId: settled.scriptsSessionId!,
+    settings: { ...baseSettings, selections: settled.scripts.map(script => ({ key: script.key, copies: 1 })) },
+  });
+  assert.equal(fixed.saved!.settings.selections.every(item => item.copies === 1), true);
+
+  console.log('viral-review-confirm: 审表字段、基线并列、未确认拦截、六列一致、幂等、AI 脚本固定 1 份通过');
 } finally {
   db.close();
   fs.rmSync(root, { recursive: true, force: true });

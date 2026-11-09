@@ -54,7 +54,8 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
     const previous = next.saved && !next.stale ? next.saved.settings.selections : next.scripts.map(row => ({ key: row.key, copies: 1 }));
     setSelected(new Set(previous.map(item => item.key)));
     const counts = new Map(previous.map(item => [item.key, item.copies]));
-    setCopies(Object.fromEntries(next.scripts.map(row => [row.key, String(counts.get(row.key) ?? 1)])));
+    // 已确认的 AI 脚本每行固定 1 份；多出的份数在确认前已经是独立脚本行。
+    setCopies(Object.fromEntries(next.scripts.map(row => [row.key, next.viralConfirmed ? '1' : String(counts.get(row.key) ?? 1)])));
     setMusic(next.saved?.settings.bgm ?? { ...FORMULA_DEFAULT_BGM });
     // 包装与封面是一体的：封面跟随包装模板，不再单独保存封面预设。
     const savedProduction = next.saved?.settings.production;
@@ -193,6 +194,7 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
       {view.stale && <p role="status" className="text-sm text-warn">脚本已更新，请按当前脚本重新选择并保存设置。</p>}
       {(pendingImport || view.hasPendingScripts) && <p className="text-sm text-ink-secondary">请先确认上方的脚本预览，再设置份数和音乐；此前已保存的设置仍保留。</p>}
       {!view.scripts.length && <p className="text-sm text-ink-secondary">确认脚本表后，即可选择脚本和份数。</p>}
+      {view.viralConfirmed && <p className="text-sm text-ink-secondary">AI 脚本每行固定 1 份：多出的份数已经是独立的脚本行，不会再按同号轮换。</p>}
       {!pendingImport && !view.hasPendingScripts && view.scripts.length > 0 && <>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className="btn-secondary" disabled={locked} onClick={() => { setSelected(new Set(view.scripts.map(row => row.key))); setDirty(true); setMessage(''); }}>全选脚本</button>
@@ -214,7 +216,7 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
               }} /></td>
               <td className="p-2">{row.scriptNumber}</td>
               <td className="p-2"><p>{row.codes.join(' → ')}</p><p className="mt-1 whitespace-pre-wrap text-ink-secondary">{row.bodyText}</p><p className="mt-1 text-xs text-ink-tertiary">{row.platform} · 目标 {row.targetDurationSec} 秒 · {row.source.sheet} 第 {row.source.row} 行</p></td>
-              <td className="p-2"><input type="number" min={1} max={FORMULA_MAX_OUTPUTS} step={1} aria-label={`脚本 ${row.scriptNumber} 份数`} value={copies[row.key] ?? '1'} disabled={locked || !selected.has(row.key)}
+              <td className="p-2"><input type="number" min={1} max={FORMULA_MAX_OUTPUTS} step={1} aria-label={`脚本 ${row.scriptNumber} 份数`} value={view.viralConfirmed ? '1' : copies[row.key] ?? '1'} disabled={locked || view.viralConfirmed || !selected.has(row.key)}
                 onChange={event => { setCopies(previous => ({ ...previous, [row.key]: event.target.value })); setDirty(true); setMessage(''); }} className="w-20 rounded-lg border border-hairline bg-surface p-2 text-ink disabled:opacity-40" /></td>
               <td className="p-2"><button type="button" className="btn-secondary whitespace-nowrap" disabled={locked} onClick={() => onEdit(row.key)}>修改脚本 {row.scriptNumber}</button></td>
             </tr>)}</tbody>
