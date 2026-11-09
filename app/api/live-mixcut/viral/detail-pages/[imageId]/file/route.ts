@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
 import { assertBatchApiReady } from '@/lib/live-mixcut/runtime-readiness';
 import { readDetailPageImageFile } from '@/lib/live-mixcut/viral/detail-page';
-import { BatchDomainError } from '@/lib/live-mixcut/errors';
 import { BATCH_NO_STORE_HEADERS, batchRouteErrorResponse } from '../../../../batches/response';
+import { viralProjectId } from '../../../http';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -12,8 +12,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest, route: { params: Promise<{ imageId: string }> }) {
   try {
     const { imageId } = await route.params;
-    const projectId = request.nextUrl.searchParams.get('projectId');
-    if (!projectId) throw new BatchDomainError('invalid_input', '缺少项目');
+    const projectId = viralProjectId(request);
     await assertBatchApiReady();
     const { bytes, mimeType, image } = readDetailPageImageFile(getDb(), projectId, imageId);
     return new NextResponse(new Uint8Array(bytes), {

@@ -17,20 +17,22 @@ import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
 import { BatchDomainError } from '../errors.ts';
 import { processLifecycle } from '../../process-lifecycle.ts';
 import {
-  VIRAL_PLATFORMS, VIRAL_DEFAULT_DURATIONS, isViralPlatform, type ViralPlatform,
+  VIRAL_PLATFORMS, VIRAL_DEFAULT_DURATIONS, isViralPlatform, isViralPlatformUsable, type ViralPlatform,
 } from './platforms.ts';
+import { parseJson } from './common.ts';
 import { readViralMaterialCatalog, type ViralMaterialItem } from './material-catalog.ts';
 import { readSellingPointsView } from './selling-points.ts';
 import { readViralComparisonsView, type ViralComparisonModelIdentity } from './comparisons.ts';
 import {
-  readViralTemplateStyleCache, recommendViralTemplates, writeViralTemplateStyleCache,
+  readViralTemplateStyleCache, readViralTemplateSubCategories, recommendViralTemplates, writeViralTemplateStyleCache,
   type ViralTemplateEntryView, type ViralTemplateRecommendation,
 } from './templates.ts';
+import { inferViralSubCategory } from './template-match.ts';
 import {
   COPY_MAX_CALLS, VIRAL_COPY_PROMPT_VERSION, ViralCopyError, copiesTooSimilar, writeViralCopy,
   type ViralCopySellingPoint, type ViralCopyStyleAnalysis, type ViralCopyTemplateInput,
 } from './copywriter.ts';
-import { estimateViralWriteRun, VIRAL_WRITE_MAX_COPIES, VIRAL_WRITE_MAX_ORDINALS } from './write-estimate.ts';
+import { estimateViralWriteRun, VIRAL_WRITE_MAX_SCRIPTS, VIRAL_WRITE_MAX_COPIES_PER_SCRIPT } from './write-estimate.ts';
 import type { ViralCopyLine } from './planner-types.ts';
 
 const RUN_LEASE_MS = 90_000;
@@ -76,6 +78,8 @@ export interface ViralWriteFrozenView {
   sellingPointRevision: number;
   materialRevision: number;
   voLines: string[];
+  /** 每个平台能用的口播台词（只含文件名里的 voLine）；老数据没有这个字段时退回 voLines。 */
+  voLinesByPlatform?: Partial<Record<ViralPlatform, string[]>>;
   copies: number;
   pointCount: number;
   promptVersion: string;
@@ -88,6 +92,7 @@ interface ViralWriteFrozen {
   points: FrozenPoint[];
   materialRevision: number;
   voLines: string[];
+  voLinesByPlatform?: Partial<Record<ViralPlatform, string[]>>;
   copies: number;
   durations: Record<string, number>;
   platformCounts: Record<string, number>;
@@ -197,14 +202,6 @@ interface ScriptRow {
   callCount: number; errorMessage: string | null; createdAt: string; updatedAt: string;
 }
 
-function parseJson<T>(value: string | null | undefined, fallback: T): T {
-  if (!value) return fallback;
-  try {
-    const parsed = JSON.parse(value);
-    return (parsed ?? fallback) as T;
-  } catch { return fallback; }
-}
-
 function emptyCounts(): ViralWriteCounts {
   return { total: 0, ready: 0, failed: 0, queued: 0, writing: 0 };
 }
@@ -224,6 +221,7 @@ function runFromRow(row: RunRow): ViralWriteRunView {
       sellingPointRevision: Number(frozen.sellingPointRevision ?? 0),
       materialRevision: Number(frozen.materialRevision ?? 0),
       voLines: Array.isArray(frozen.voLines) ? frozen.voLines : [],
+      voLinesByPlatform: frozen.voLinesByPlatform,
       copies: Number(frozen.copies ?? 1),
       pointCount: Array.isArray(frozen.points) ? frozen.points.length : 0,
       promptVersion: String(frozen.promptVersion ?? ''),
@@ -307,7 +305,10 @@ interface SetupContext {
   recommendations: ViralTemplateRecommendation[];
   usableTemplates: number;
   templateMessage: string | null;
+  /** 全部口播台词（跨平台并集），用于整批判重和界面显示。 */
   voLines: string[];
+  /** 每个平台能用的口播台词（只含文件名里的 voLine），写文案时按平台给。 */
+  voLinesByPlatform: Partial<Record<ViralPlatform, string[]>>;
 }
 
 function collectSetup(db: Database.Database, projectId: string, batchId: string,
@@ -335,20 +336,40 @@ function collectSetup(db: Database.Database, projectId: string, batchId: string,
       limits: point.limits.map(limit => limit.text),
       hasFootage: footageByPoint.get(point.id) ?? null,
     }));
-  const category = pointsView.library?.report?.pages?.[0]?.category ?? '';
-  const subCategory = '';
+  const reportPages = pointsView.library?.report?.pages ?? [];
+  const category = reportPages[0]?.category ?? '';
+  const productName = reportPages.map(page => page.productName).find(Boolean) ?? '';
+  const reportedSubCategory = reportPages.map(page => page.subCategory).find(Boolean) ?? '';
   const templateTexts = checkedPoints.map(point => `${point.title} ${point.factText ?? ''} ${point.detail ?? ''}`);
+  // 同子类目优先：先用报告里的子类目；没有就用产品名/卖点事实匹配模板库的子类目。
+  const templateSubCategories = category ? readViralTemplateSubCategories(db, { category }) : [];
+  const subCategory = inferViralSubCategory({
+    category,
+    reportedSubCategory,
+    productName,
+    sellingPointTexts: templateTexts,
+    templateSubCategories,
+  }) ?? '';
   const recommendations = recommendViralTemplates(db, {
     category,
     subCategory,
     sellingPointTexts: templateTexts,
-    limit: VIRAL_WRITE_MAX_COPIES,
+    limit: VIRAL_WRITE_MAX_SCRIPTS,
   });
+  // 口播台词按平台分：只标了别的平台的口播不能拿来要求这个平台逐字写；
+  // 必须逐字写的只有文件名里的 voLine，speechText 只作参考上下文（copywriter 里给模型看）。
   const voLines: string[] = [];
-  for (const item of catalog.items) {
-    if (!item.voiceOver) continue;
-    const line = item.voLine?.trim() || item.speechText?.trim() || '';
-    if (line && !voLines.includes(line)) voLines.push(line);
+  const voLinesByPlatform: Partial<Record<ViralPlatform, string[]>> = {};
+  for (const platform of VIRAL_PLATFORMS) {
+    const lines: string[] = [];
+    for (const item of catalog.items) {
+      if (!item.voiceOver || !item.voLine) continue;
+      const line = item.voLine.trim();
+      if (!line || !isViralPlatformUsable(item.platforms, platform)) continue;
+      if (!lines.includes(line)) lines.push(line);
+      if (!voLines.includes(line)) voLines.push(line);
+    }
+    voLinesByPlatform[platform] = lines;
   }
   return {
     materials: catalog.items,
@@ -359,6 +380,7 @@ function collectSetup(db: Database.Database, projectId: string, batchId: string,
     usableTemplates: recommendations.usableCount,
     templateMessage: recommendations.message,
     voLines,
+    voLinesByPlatform,
   };
 }
 
@@ -403,8 +425,8 @@ function normalizePlatformCounts(input: Partial<Record<ViralPlatform, number>>):
   }
   const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
   if (total < 1) throw new BatchDomainError('invalid_input', '请至少选一个平台，并写 1 条以上');
-  if (total > VIRAL_WRITE_MAX_COPIES) {
-    throw new BatchDomainError('invalid_input', `一次最多写 ${VIRAL_WRITE_MAX_COPIES} 条，请分批写`);
+  if (total > VIRAL_WRITE_MAX_SCRIPTS) {
+    throw new BatchDomainError('invalid_input', `一次最多写 ${VIRAL_WRITE_MAX_SCRIPTS} 条，请分批写`);
   }
   return counts;
 }
@@ -428,8 +450,8 @@ function normalizeDurations(input: Partial<Record<ViralPlatform, number>> | unde
 
 function normalizeCopies(input: number | undefined): number {
   const copies = Math.floor(Number(input ?? 1));
-  if (!Number.isSafeInteger(copies) || copies < 1 || copies > VIRAL_WRITE_MAX_ORDINALS) {
-    throw new BatchDomainError('invalid_input', `每条出几份只能是 1～${VIRAL_WRITE_MAX_ORDINALS}`);
+  if (!Number.isSafeInteger(copies) || copies < 1 || copies > VIRAL_WRITE_MAX_COPIES_PER_SCRIPT) {
+    throw new BatchDomainError('invalid_input', `每条出几份只能是 1～${VIRAL_WRITE_MAX_COPIES_PER_SCRIPT}`);
   }
   return copies;
 }
@@ -577,6 +599,7 @@ function insertRun(db: Database.Database, projectId: string, batchId: string, in
     points: input.setup.checkedPoints.map(point => ({ ...point })),
     materialRevision: input.setup.materialRevision,
     voLines: input.setup.voLines,
+    voLinesByPlatform: input.setup.voLinesByPlatform,
     copies: input.copies,
     durations: input.durations,
     platformCounts: input.platformCounts,
@@ -816,7 +839,7 @@ async function executeRun(db: Database.Database, projectId: string, batchId: str
             durationSec: Number(frozen.durations?.[platform] ?? VIRAL_DEFAULT_DURATIONS[platform]),
             sellingPoints: frozen.points ?? [],
             materials: materialsFor(platform),
-            voLines: frozen.voLines ?? [],
+            voLines: frozen.voLinesByPlatform?.[platform] ?? frozen.voLines ?? [],
             batchTexts: [...batchTexts],
             usedTitles: [...usedTitles],
             // 同一模板的多条是变体：把已写好的同模板文案给首稿，要求换钩子、开头、主卖点和结尾。

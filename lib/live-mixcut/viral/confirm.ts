@@ -48,10 +48,6 @@ function existingConfirmation(db: Database.Database, projectId: string, batchId:
     .get(projectId, batchId) as ConfirmationRow | undefined) ?? null;
 }
 
-function viewOf(db: Database.Database, projectId: string, batchId: string): ViralReviewView {
-  return readViralReviewView(db, projectId, batchId);
-}
-
 function confirmationOf(row: ConfirmationRow): ViralConfirmationView {
   return { id: row.id, runId: row.runId, sessionId: row.scriptsSessionId, revision: row.revision, confirmedAt: row.confirmedAt };
 }
@@ -86,7 +82,7 @@ export async function confirmViralScripts(db: Database.Database, projectId: stri
   const prior = existingConfirmation(db, projectId, batchId);
   // 只对「这一次写脚本运行」幂等；后来另写的一批要重新确认。
   if (prior && prior.runId === runId) {
-    return { view: viewOf(db, projectId, batchId), confirmation: confirmationOf(prior), created: false };
+    return { view: readViralReviewView(db, projectId, batchId), confirmation: confirmationOf(prior), created: false };
   }
   const view = readViralReviewView(db, projectId, batchId);
   if (view.state === 'needs_schedule' || view.state === 'stale') {
@@ -140,5 +136,5 @@ export async function confirmViralScripts(db: Database.Database, projectId: stri
     (id,runId,projectId,batchId,scriptsSessionId,revision,confirmedAt)
     VALUES (?,?,?,?,?,?,?)`)
     .run(confirmation.id, runId, projectId, batchId, session.id, confirmation.revision, confirmation.confirmedAt);
-  return { view: viewOf(db, projectId, batchId), confirmation, created: true };
+  return { view: readViralReviewView(db, projectId, batchId), confirmation, created: true };
 }

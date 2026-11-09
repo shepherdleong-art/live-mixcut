@@ -17,6 +17,7 @@ import type Database from 'better-sqlite3';
 import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
 import { BatchDomainError } from '../errors.ts';
 import { readFormulaInputs, reviseFormulaScriptImport } from '../formula/import-store.ts';
+import { estimateSeconds, modelIdentityOf, naturalCompare, parseJson, round1 } from './common.ts';
 import { readViralComparisonsView } from './comparisons.ts';
 import { checkViralCopyLine } from './copy-check.ts';
 import {
@@ -27,7 +28,7 @@ import { readViralMaterialCatalog, type ViralMaterialItem } from './material-cat
 import { isViralPlatform, isViralPlatformUsable, VIRAL_DEFAULT_DURATIONS, type ViralPlatform } from './platforms.ts';
 import { planViralBatch } from './planner.ts';
 import {
-  VIRAL_CHARS_PER_SEC, VIRAL_TAIL_SEC,
+  VIRAL_TAIL_SEC,
   type ViralCopyLine, type ViralPlannedFilm, type ViralPlannerFlag, type ViralPlannerOptions,
   type ViralPlannerResult, type ViralScriptDraft, type ViralScriptRanking, type ViralSellingPoint,
   type ViralShotOverride,
@@ -64,6 +65,8 @@ export interface ViralReviewEditResult {
 interface FrozenWriteRun {
   points?: ViralCopySellingPoint[];
   voLines?: string[];
+  /** 每个平台能用的口播台词；老数据没有时退回 voLines。 */
+  voLinesByPlatform?: Partial<Record<ViralPlatform, string[]>>;
   durations?: Record<string, number>;
   copies?: number;
   platformCounts?: Record<string, number>;
@@ -83,25 +86,6 @@ interface RunContext {
   rankings: ViralScriptRanking[];
   voNotes: Array<{ line: string; text: string }>;
 }
-
-function parseJson<T>(value: string | null | undefined, fallback: T): T {
-  if (!value) return fallback;
-  try {
-    const parsed = JSON.parse(value);
-    return (parsed ?? fallback) as T;
-  } catch { return fallback; }
-}
-
-const round1 = (value: number): number => Math.round(value * 10) / 10;
-/** 和 planner 一样的字数口径：汉字、字母、数字。 */
-const charCount = (text: string): number => (String(text).normalize('NFKC').match(/[一-鿿A-Za-z0-9]/g) ?? []).length;
-const estimateSeconds = (text: string): number => round1(charCount(text) / VIRAL_CHARS_PER_SEC);
-
-const COMPARE = (left: string, right: string): number => {
-  if (left === right) return 0;
-  const result = left.localeCompare(right, 'en', { numeric: true, sensitivity: 'base' });
-  return result !== 0 ? result : left < right ? -1 : 1;
-};
 
 function assertScheduled(view: ViralReviewView, action: string): void {
   if (view.state === 'confirmed') {
@@ -169,7 +153,7 @@ function buildDrafts(rows: readonly ViralReadyScriptRow[]): ViralScriptDraft[] {
       lines: row.lines,
     });
   }
-  return [...drafts.values()].sort((left, right) => COMPARE(left.id, right.id));
+  return [...drafts.values()].sort((left, right) => naturalCompare(left.id, right.id));
 }
 
 /** 从已配镜的结果里还原每行的 AI 候选，重排整批时其他文案直接沿用。 */
@@ -191,7 +175,7 @@ function rankingsFromArrangements(rows: readonly ViralReadyScriptRow[]): ViralSc
   return [...rankings.values()];
 }
 
-/** 已经配出来的每行镜头写成 overrides；skip 返回 true 的行留给 planner 重选。 */
+/** 已经配出来的每行镜头写成固定位置（或手动 override）；skip 返回 true 的行留给 planner 重选。 */
 function overridesFrom(rows: readonly ViralReadyScriptRow[],
   skip: (copyIndex: number, copy: number, lineIndex: number) => boolean = () => false): ViralShotOverride[] {
   const overrides: ViralShotOverride[] = [];
@@ -233,12 +217,9 @@ function rankableMaterials(materials: readonly ViralMaterialItem[], platform: Vi
   return materials.filter(item =>
     !item.voiceOver && Boolean(item.logicalCode) && item.missing.length === 0
     && isViralPlatformUsable(item.platforms, platform),
-  ).sort((left, right) => COMPARE(left.logicalCode, right.logicalCode));
+  ).sort((left, right) => naturalCompare(left.logicalCode, right.logicalCode));
 }
 
-function modelIdentityOf(model: TextJsonModel): ViralArrangementModelIdentity {
-  return { id: model.id, name: model.name, model: model.model };
-}
 
 /** 按报告口径重算三档标记数：整批报告和界面上的数字必须同步。 */
 function flagCountsOf(films: readonly ViralPlannedFilm[]): { red: number; yellow: number; gray: number } {
@@ -253,6 +234,8 @@ function flagCountsOf(films: readonly ViralPlannedFilm[]): { red: number; yellow
 function runPlan(context: RunContext, input: {
   rankings?: readonly ViralScriptRanking[];
   overrides?: readonly ViralShotOverride[];
+  /** 其他位置固定沿用原镜头：不加人手标记，避免重配一行污染整批标记。 */
+  fixedPicks?: readonly ViralShotOverride[];
   options?: ViralPlannerOptions;
 }): ViralPlannerResult {
   return planViralBatch({
@@ -263,6 +246,7 @@ function runPlan(context: RunContext, input: {
     voLines: context.voLines,
     voNotes: context.voNotes,
     overrides: input.overrides ?? [],
+    fixedPicks: input.fixedPicks ?? [],
     options: input.options ?? context.anchor?.options,
   });
 }
@@ -312,12 +296,12 @@ function persistPlan(db: Database.Database, projectId: string, batchId: string, 
 
 /** 改文案后先就地更新审表显示和标记数，让指纹和整批状态保持一致；重配由审片人再点一次。 */
 function patchFilm(film: ViralPlannedFilm, position: number, text: string,
-  copyFlags: readonly ViralPlannerFlag[]): ViralPlannedFilm {
+  copyFlags: readonly ViralPlannerFlag[], extraFlags: readonly ViralPlannerFlag[] = []): ViralPlannedFilm {
   const slots = film.slots.map((slot, slotPosition) => {
     if (slotPosition !== position) return slot;
     // 位置类标记（查重、平台、手动）保留；文案类标记按新文案重算。
     const placement = slot.flags.filter(flag => !['basis', 'limit', 'decide'].includes(flag.kind));
-    return { ...slot, text, estimatedSeconds: estimateSeconds(text), flags: [...copyFlags, ...placement] };
+    return { ...slot, text, estimatedSeconds: estimateSeconds(text), flags: [...copyFlags, ...extraFlags, ...placement] };
   });
   return {
     ...film,
@@ -362,13 +346,18 @@ export function editViralCopyLine(db: Database.Database, projectId: string, batc
   if (position < 0) throw new BatchDomainError('not_found', '这一行文案不存在，请刷新后重试');
   const targetLine = lines[position]!;
   const slot = targetRows[0]!.arrangement?.film?.slots[position];
-  if (targetLine.isVoiceOver || slot?.kind === 'vo') {
-    throw new BatchDomainError('invalid_input', '口播台词要逐字用原声，不能直接改；可以删掉这一份或换一句台词');
-  }
-  const nextLines: ViralCopyLine[] = lines.map(line => line.index === lineIndex ? { ...line, text } : line);
+  const wasVoiceOver = targetLine.isVoiceOver || slot?.kind === 'vo';
+  // 口播行允许改文案：改完按普通行重跑检查，标「需要重新配镜」；
+  // 同时保留一条黄标提醒：原片台词对不上了（规格只要求标出来，不阻止改）。
+  const nextLines: ViralCopyLine[] = lines.map(line => line.index === lineIndex
+    ? { ...line, text, isVoiceOver: false, voIndex: null }
+    : line);
   const bodyText = nextLines.map(line => line.text).join('\n');
   const sellingPoints = checkedSellingPointsOf(db, projectId);
   const copyFlags = checkViralCopyLine({ text, sellingPointIds: targetLine.sellingPointIds, sellingPoints }).flags;
+  const editFlags: ViralPlannerFlag[] = wasVoiceOver
+    ? [{ level: 'yellow', kind: 'decide', text: '改动了逐字口播台词，原片可能对不上；重新配镜后按普通行配画面' }]
+    : [];
   const now = new Date().toISOString();
   db.transaction(() => {
     for (const row of targetRows) {
@@ -379,7 +368,7 @@ export function editViralCopyLine(db: Database.Database, projectId: string, batc
       const rerankLines = [...new Set([...arrangement.rerankLines, lineIndex])].sort((left, right) => left - right);
       const next: ViralArrangementRow = {
         ...arrangement,
-        film: arrangement.film ? patchFilm(arrangement.film, position, text, copyFlags) : null,
+        film: arrangement.film ? patchFilm(arrangement.film, position, text, copyFlags, editFlags) : null,
         rerankLines,
       };
       db.prepare('UPDATE live_mixcut_viral_scripts SET arrangementJson=? WHERE id=?')
@@ -389,13 +378,15 @@ export function editViralCopyLine(db: Database.Database, projectId: string, batc
   }).immediate();
   return {
     view: readViralReviewView(db, projectId, batchId),
-    message: '文案已保存并重新检查；这一行需要重新配镜。',
+    message: wasVoiceOver
+      ? '文案已保存；口播台词被改动，原片可能对不上，这一行需要重新配镜。'
+      : '文案已保存并重新检查；这一行需要重新配镜。',
     calls: 0,
     cachedScripts: 0,
   };
 }
 
-/** 只给改过的那一行（这条文案）调一次排序，其他行沿用已有候选当 override，其他成片不动。 */
+/** 只给改过的那一行（这条文案）调一次排序；其他行用 fixedPicks 固定沿用原镜头，其他成片不动。 */
 export async function rerankViralCopy(db: Database.Database, projectId: string, batchId: string, input: {
   copyIndex: number; model: TextJsonModel; signal?: AbortSignal;
 }): Promise<ViralReviewEditResult> {
@@ -427,9 +418,10 @@ export async function rerankViralCopy(db: Database.Database, projectId: string, 
     ],
   };
   const rankings = [...context.rankings.filter(ranking => ranking.scriptId !== draft.id), merged];
-  const overrides = overridesFrom(context.rows,
+  // 其余行固定沿用原镜头，但不当成手动换镜头：否则重配一行会把整批标成「手动指定」。
+  const fixedPicks = overridesFrom(context.rows,
     (rowCopyIndex, _copy, lineIndex) => rowCopyIndex === copyIndex && rerankLines.has(lineIndex));
-  const plan = runPlan(context, { rankings, overrides });
+  const plan = runPlan(context, { rankings, fixedPicks });
   const next = persistPlan(db, projectId, batchId, context, plan, {
     model: modelIdentityOf(input.model),
     scheduledAt: new Date().toISOString(),
@@ -464,10 +456,11 @@ export function swapViralShot(db: Database.Database, projectId: string, batchId:
   if (slot.kind !== 'shot') throw new BatchDomainError('invalid_input', '口播行按文件名台词选原声，不能手动换镜头');
   const material = context.materials.find(item => item.logicalCode === code && !item.voiceOver);
   if (!material) throw new BatchDomainError('invalid_input', '这个镜头编号不在本批素材里');
-  const overrides = overridesFrom(context.rows,
+  // 只有用户换的那一行算手动换镜头；其余行固定沿用原镜头，不加人手标记。
+  const fixedPicks = overridesFrom(context.rows,
     (rowCopyIndex, copy, index) => rowCopyIndex === copyIndex && copy === ordinal + 1 && index === lineIndex);
-  overrides.push({ scriptId: `copy-${copyIndex}`, copy: ordinal + 1, lineIndex, code });
-  const plan = runPlan(context, { overrides });
+  const overrides = [{ scriptId: `copy-${copyIndex}`, copy: ordinal + 1, lineIndex, code }];
+  const plan = runPlan(context, { overrides, fixedPicks });
   const next = persistPlan(db, projectId, batchId, context, plan, {
     model: context.anchor?.model ?? { id: '', name: '', model: '' },
     scheduledAt: context.anchor?.scheduledAt ?? new Date().toISOString(),
@@ -517,7 +510,7 @@ export function deleteViralCopy(db: Database.Database, projectId: string, batchI
     };
   }
   const context = readRunContext(db, projectId, batchId);
-  const plan = runPlan(context, { overrides: overridesFrom(context.rows) });
+  const plan = runPlan(context, { fixedPicks: overridesFrom(context.rows) });
   const next = persistPlan(db, projectId, batchId, context, plan, {
     model: context.anchor?.model ?? { id: '', name: '', model: '' },
     scheduledAt: context.anchor?.scheduledAt ?? new Date().toISOString(),
@@ -624,7 +617,7 @@ export async function supplementViralCopies(db: Database.Database, projectId: st
       durationSec: Number(context.frozen.durations?.[input.platform] ?? VIRAL_DEFAULT_DURATIONS[input.platform]),
       sellingPoints: context.frozen.points ?? [],
       materials,
-      voLines: context.voLines,
+      voLines: context.frozen.voLinesByPlatform?.[input.platform] ?? context.voLines,
       batchTexts: [...batchTexts],
       usedTitles: [...usedTitles],
       siblingVariants: [],
@@ -691,7 +684,7 @@ export async function supplementViralCopies(db: Database.Database, projectId: st
     if (ranked.cached) cachedScripts += 1; else calls += 1;
     rankings.push(ranked.ranking);
   }
-  const plan = runPlan(after, { rankings, overrides: overridesFrom(after.rows) });
+  const plan = runPlan(after, { rankings, fixedPicks: overridesFrom(after.rows) });
   const next = persistPlan(db, projectId, batchId, after, plan, {
     model: modelIdentityOf(input.model),
     scheduledAt: new Date().toISOString(),

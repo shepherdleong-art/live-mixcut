@@ -13,7 +13,9 @@ import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { processLifecycle } from '../../process-lifecycle.ts';
 import { BatchDomainError } from '../errors.ts';
+import { modelIdentityOf, parseJson } from './common.ts';
 import { detailPageSourceFingerprint, listDetailPageImages, resolveDetailPageFilePath, type ViralDetailImageView } from './detail-page.ts';
+import { VIRAL_EXTRACT_TILES_PER_CALL } from './extract-estimate.ts';
 import { parseViralTileRef, selectViralEvidenceTiles, sliceDetailImageTiles, tileDetailImage, type ViralDetailTile } from './tiling.ts';
 import {
   claimVerifiedByQuote, classifySellingPointRisk, dedupeSellingPointCandidates, findViralCrossProductConflict,
@@ -22,8 +24,8 @@ import {
   type ViralPageIdentity, type ViralSellingPointCandidate, type ViralSellingPointLimit,
 } from './selling-point-rules.ts';
 
-/** 一次提取最多带几张切片：供应商单请求 50 张的硬限制内取小批，失败重试更便宜。 */
-const TILE_BATCH_SIZE = 6;
+/** 每次看图调用最多带几张切片；和提取预估用同一个常量，失败重试更便宜。 */
+const TILE_BATCH_SIZE = VIRAL_EXTRACT_TILES_PER_CALL;
 /** 运行租约：界面轮询靠它发现应用被强杀后遗留的「运行中」。 */
 const RUN_LEASE_MS = 90_000;
 const HEARTBEAT_MS = 15_000;
@@ -140,7 +142,7 @@ export interface ViralSellingPointLibraryView {
 
 export interface ViralLibraryReport {
   sourceFingerprint?: string;
-  pages?: Array<{ pageIndex: number; filename: string; width: number; height: number; tileCount: number; productName: string; category: string; brand: string }>;
+  pages?: Array<{ pageIndex: number; filename: string; width: number; height: number; tileCount: number; productName: string; category: string; subCategory?: string; brand: string }>;
   counts?: Partial<ViralExtractCounts>;
   pointMeta?: Record<string, {
     pageIndexes: number[];
@@ -203,13 +205,6 @@ function emptyProgress(): ViralExtractProgress {
 function emptyCounts(): ViralExtractCounts {
   return { pages: 0, tiles: 0, modelCalls: 0, rawPoints: 0, dedupedPoints: 0, suspiciousPoints: 0,
     verifiedPoints: 0, excludedPoints: 0, usablePoints: 0, organizedPoints: 0 };
-}
-
-function parseJson<T>(value: string, fallback: T): T {
-  try {
-    const parsed = JSON.parse(value);
-    return (parsed ?? fallback) as T;
-  } catch { return fallback; }
 }
 
 function parseIdentity(value: unknown): ViralSellingPointModelIdentity | null {
@@ -351,10 +346,6 @@ export interface StartExtractionResult {
 interface ReusablePages {
   pages: Map<number, ViralRawPageExtraction>;
   runId: string;
-}
-
-function modelIdentityOf(model: ViralSellingPointVisionModel): ViralSellingPointModelIdentity {
-  return { id: model.id, name: model.name, model: model.model };
 }
 
 /**

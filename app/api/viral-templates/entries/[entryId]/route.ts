@@ -3,9 +3,8 @@ import { getDb } from '@/lib/db';
 import { assertBatchApiReady } from '@/lib/live-mixcut/runtime-readiness';
 import { setViralTemplateEntryDisabled } from '@/lib/live-mixcut/viral/templates';
 import {
-  VIRAL_TEMPLATE_JSON_LIMIT_BYTES,
   VIRAL_TEMPLATE_NO_STORE_HEADERS,
-  readViralTemplateBody,
+  readViralTemplateJsonBody,
   viralTemplateErrorResponse,
 } from '../../http';
 
@@ -17,23 +16,22 @@ export async function PATCH(request: NextRequest, route: { params: Promise<{ ent
   try {
     await assertBatchApiReady();
     const { entryId } = await route.params;
-    let body: unknown;
+    let body: Record<string, unknown>;
     try {
-      body = JSON.parse((await readViralTemplateBody(request, VIRAL_TEMPLATE_JSON_LIMIT_BYTES)).toString('utf8'));
+      body = await readViralTemplateJsonBody(request);
     } catch {
       return NextResponse.json(
         { error: 'viral_template_invalid_request', message: '停用请求格式不正确' },
         { status: 400, headers: VIRAL_TEMPLATE_NO_STORE_HEADERS },
       );
     }
-    if (!body || typeof body !== 'object' || Array.isArray(body)
-      || typeof (body as { disabled?: unknown }).disabled !== 'boolean') {
+    if (typeof body.disabled !== 'boolean') {
       return NextResponse.json(
         { error: 'viral_template_invalid_request', message: '停用请求格式不正确' },
         { status: 400, headers: VIRAL_TEMPLATE_NO_STORE_HEADERS },
       );
     }
-    const entry = setViralTemplateEntryDisabled(getDb(), entryId, (body as { disabled: boolean }).disabled);
+    const entry = setViralTemplateEntryDisabled(getDb(), entryId, body.disabled);
     return NextResponse.json({ entry }, { headers: VIRAL_TEMPLATE_NO_STORE_HEADERS });
   } catch (error) {
     return viralTemplateErrorResponse(error, 'viral_template_update_failed', '模板停用失败');

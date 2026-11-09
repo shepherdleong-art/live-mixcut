@@ -17,6 +17,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
 import { BatchDomainError } from '../errors.ts';
+import { modelIdentityOf, naturalCompare, usableSecondsOf } from './common.ts';
 import { readViralComparisonsView } from './comparisons.ts';
 import { readViralMaterialCatalog, type ViralMaterialItem } from './material-catalog.ts';
 import { isViralPlatformUsable, type ViralPlatform } from './platforms.ts';
@@ -37,7 +38,6 @@ import {
   viralScriptFingerprint,
   VIRAL_ARRANGEMENT_VERSION,
   type ViralArrangementBatch,
-  type ViralArrangementModelIdentity,
   type ViralArrangementRow,
   type ViralReviewView,
 } from './review.ts';
@@ -102,28 +102,8 @@ function plainObject(value: unknown): Record<string, unknown> | null {
   return value as Record<string, unknown>;
 }
 
-function naturalCompare(left: string, right: string): number {
-  if (left === right) return 0;
-  const result = left.localeCompare(right, 'en', { numeric: true, sensitivity: 'base' });
-  return result !== 0 ? result : left < right ? -1 : 1;
-}
-
 function normalizeText(value: string): string {
   return String(value ?? '').normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]/gu, '');
-}
-
-function usableSecondsOf(item: ViralMaterialItem): number | null {
-  if (item.usableInUs !== null && item.usableOutUs !== null && item.usableOutUs > item.usableInUs) {
-    return Math.round(((item.usableOutUs - item.usableInUs) / 1_000_000) * 10) / 10;
-  }
-  if (item.usableOutUs !== null && item.usableOutUs > 0) {
-    return Math.round((item.usableOutUs / 1_000_000) * 10) / 10;
-  }
-  return null;
-}
-
-function modelIdentityOf(model: TextJsonModel): ViralArrangementModelIdentity {
-  return { id: model.id, name: model.name, model: model.model };
 }
 
 function modelCacheIdentity(model: TextJsonModel): string {

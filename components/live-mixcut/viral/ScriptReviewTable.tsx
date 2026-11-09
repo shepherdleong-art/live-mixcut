@@ -11,7 +11,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 interface ReviewFlagView { level: 'red' | 'yellow' | 'gray'; kind: string; text: string }
 interface CandidateView { code: string; score: number; rank: number; group: string; wide: boolean; wideExperience: boolean }
 interface SlotView {
-  index: number; lineIndex: number; text: string; paragraph: string; kind: 'vo' | 'shot'; code: string; group: string;
+  index: number; lineIndex: number; text: string; paragraph: string;
+  sellingPointIds: string[]; sellingPointTitles: string[];
+  kind: 'vo' | 'shot'; code: string; group: string;
   description: string; fileName: string; assetId: string; usableSeconds: number | null;
   estimatedSeconds: number; score: number | null; rank: number | null; pick: string;
   flags: ReviewFlagView[]; candidates: CandidateView[]; thumbnailUrl: string; previewUrl: string;
@@ -219,9 +221,12 @@ function FilmCard({ film, editable, busy, hasModel, onSaveLine, onRerank, onSwap
                 </div>
               </div> : <>
                 <p className="whitespace-pre-wrap break-words text-ink">{slot.text}</p>
+                <p className="mt-1 text-xs text-ink-secondary">
+                  卖点依据：{slot.sellingPointTitles.length ? slot.sellingPointTitles.join('、') : '无'}
+                </p>
                 <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ink-tertiary">
                   <span>{slot.paragraph}{slot.kind === 'vo' ? ' · 口播台词' : ''}</span>
-                  {canEdit && slot.kind === 'shot' && <button type="button" className="text-accent underline"
+                  {canEdit && <button type="button" className="text-accent underline"
                     aria-label={`改第 ${film.copyIndex} 条第 ${film.copy} 份第 ${slot.index + 1} 行文案`}
                     disabled={busy} onClick={() => setEditing({ lineIndex: slot.lineIndex, text: slot.text })}>改文案</button>}
                 </p>
@@ -497,6 +502,9 @@ export default function ScriptReviewTable({ projectId, batchId, readOnly, onInpu
       <button type="button" className="btn-primary" disabled={!view.canConfirm || readOnly || confirming} onClick={() => void confirm()}>
         {confirming ? '正在确认…' : view.state === 'confirmed' ? '已确认' : '确认这批 AI 脚本'}
       </button>
+      {view.edit && view.edit.rerankCopyIndexes.length > 0 && <span className="text-xs text-warn" data-testid="review-rerank-confirm-hint">
+        还有 {view.edit.rerankCopyIndexes.length} 条需要重新配镜，确认后按当前镜头生成。
+      </span>}
       {view.confirmation && <span className="text-xs text-ink-secondary">
         已确认进脚本导入（第 {view.confirmation.revision} 版，{new Date(view.confirmation.confirmedAt).toLocaleString('zh-CN')}）；第二步照常选片、定声音和包装。
       </span>}

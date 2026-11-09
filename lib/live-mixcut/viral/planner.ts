@@ -15,9 +15,12 @@
  * - 按份次轮转处理，排不满规矩的份少出并写明原因。
  */
 import { parseMaterialFilename } from '../formula/parse.ts';
+import {
+  estimateSeconds, naturalCompare, round1, usableSecondsOf,
+} from './common.ts';
+import { pairOverlap, VIRAL_OVERLAP_WARN_PCT } from './overlap.ts';
 import { checkViralCopyLine } from './copy-check.ts';
 import {
-  VIRAL_CHARS_PER_SEC,
   VIRAL_DEFAULT_CAP,
   VIRAL_DEFAULT_MIN_FIT_PCT,
   VIRAL_DEFAULT_TOP_K,
@@ -46,6 +49,13 @@ import type {
 } from './planner-types.ts';
 
 export const VIRAL_PLANNER_VERSION = 'viral-planner/1' as const;
+
+/** 口播台词比对：去掉空白、标点和符号，只比实际说了什么。 */
+const normalizeVoiceOverText = (value: string): string =>
+  String(value ?? '')
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[\s\p{P}\p{S}]/gu, '');
 
 /** 去重后的一组素材（同一编号可能有几份文件）。 */
 interface ShotGroup {
@@ -109,32 +119,6 @@ interface SkipPlan {
   reason: string;
 }
 
-const compareNatural = (left: string, right: string): number => {
-  if (left === right) return 0;
-  const result = left.localeCompare(right, 'en', { numeric: true, sensitivity: 'base' });
-  return result !== 0 ? result : left < right ? -1 : 1;
-};
-
-const round1 = (value: number): number => Math.round(value * 10) / 10;
-const normalizeVoiceOverText = (value: string): string =>
-  String(value ?? '')
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[\s\p{P}\p{S}]/gu, '');
-
-/** 配音和字幕的字数口径：汉字、字母、数字才算。 */
-const charCount = (text: string): number => (String(text).normalize('NFKC').match(/[一-鿿A-Za-z0-9]/g) ?? []).length;
-const estimateSeconds = (text: string): number => round1(charCount(text) / VIRAL_CHARS_PER_SEC);
-
-/** 有效片段秒数；不知道时返回 null。 */
-const usableSecondsOf = (item: ViralMaterialItem): number | null => {
-  if (item.usableInUs !== null && item.usableOutUs !== null && item.usableOutUs > item.usableInUs) {
-    return round1((item.usableOutUs - item.usableInUs) / 1_000_000);
-  }
-  if (item.usableOutUs !== null && item.usableOutUs > 0) return round1(item.usableOutUs / 1_000_000);
-  return null;
-};
-
 const isVoiceOverItem = (item: ViralMaterialItem): boolean =>
   item.voiceOver || item.category.toUpperCase() === 'VO' || /^VO/.test(item.logicalCode.toUpperCase());
 
@@ -163,7 +147,7 @@ function buildGroups(materials: readonly ViralMaterialItem[]): Map<string, ShotG
     if (parsed.wideExperience) group.wideExperience = true;
   }
   for (const group of groups.values()) {
-    group.items.sort((left, right) => compareNatural(left.assetId, right.assetId));
+    group.items.sort((left, right) => naturalCompare(left.assetId, right.assetId));
   }
   return groups;
 }
@@ -173,7 +157,7 @@ function representativeOf(group: ShotGroup, platform: ViralPlatform): ViralMater
   const eligible = group.items.filter(item => itemPlatformOk(item, platform));
   const pool = eligible.length ? eligible : group.items;
   const sorted = [...pool].sort(
-    (left, right) => left.missing.length - right.missing.length || compareNatural(left.assetId, right.assetId),
+    (left, right) => left.missing.length - right.missing.length || naturalCompare(left.assetId, right.assetId),
   );
   return sorted[0]!;
 }
@@ -215,7 +199,7 @@ function buildRankings(
     const list = Array.from(scores.entries())
       .map(([code, score]) => ({ group: groups.get(code)!, score, rank: 0 }))
       .filter(item => item.score > 0)
-      .sort((left, right) => right.score - left.score || compareNatural(left.group.code, right.group.code));
+      .sort((left, right) => right.score - left.score || naturalCompare(left.group.code, right.group.code));
     list.forEach((item, index) => {
       item.rank = index + 1;
     });
@@ -234,11 +218,15 @@ function groupHasVoiceOverLine(group: ShotGroup, phrase: string): boolean {
 export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
   const options = resolveOptions(input.options);
   const groups = buildGroups(input.materials);
-  const groupList = Array.from(groups.values()).sort((left, right) => compareNatural(left.code, right.code));
+  const groupList = Array.from(groups.values()).sort((left, right) => naturalCompare(left.code, right.code));
   const rankedByLine = buildRankings(input.rankings, groups);
   const overridesByKey = new Map<string, ViralShotOverride>();
   for (const override of input.overrides ?? []) {
     overridesByKey.set(`${override.scriptId}#${override.copy}#${override.lineIndex}`, override);
+  }
+  const fixedPicksByKey = new Map<string, ViralShotOverride>();
+  for (const fixed of input.fixedPicks ?? []) {
+    fixedPicksByKey.set(`${fixed.scriptId}#${fixed.copy}#${fixed.lineIndex}`, fixed);
   }
 
   const voPhrases = Array.from(
@@ -347,7 +335,7 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
         (left, right) =>
           usageOf(left.group.code) - usageOf(right.group.code) ||
           right.score - left.score ||
-          compareNatural(left.group.code, right.group.code),
+          naturalCompare(left.group.code, right.group.code),
       );
 
     /** 依次试：前 K 个够贴 → 超出前 K 个 → 不够贴 → 放宽查重。 */
@@ -398,7 +386,7 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
         const wide = pool.filter(group => group.wide || group.wideExperience);
         if (wide.length) pool = wide;
       }
-      pool.sort((left, right) => usageOf(left.code) - usageOf(right.code) || compareNatural(left.code, right.code));
+      pool.sort((left, right) => usageOf(left.code) - usageOf(right.code) || naturalCompare(left.code, right.code));
       return pool[0] ?? null;
     };
 
@@ -408,6 +396,7 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
       const isLastLine = index === lines.length - 1;
       const voPhrase = lineVoPhrases[index]!;
       const override = overridesByKey.get(`${scriptItem.id}#${copy}#${line.index}`);
+      const fixedPick = fixedPicksByKey.get(`${scriptItem.id}#${copy}#${line.index}`);
       const placementFlags: ViralPlannerFlag[] = [];
       const copyFlags = copyFlagsFor(line, noteForLine(voPhrase));
 
@@ -439,6 +428,29 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
             placementFlags.push({ level: 'red', kind: 'rule', text: '手动指定的镜头对不上这句口播台词，改用自动选择' });
           }
         }
+        if (!group && fixedPick) {
+          // 固定位置：照用原镜头，不给「手动指定」灰标；真违反规矩时照常标红。
+          const fixedGroup = groups.get(fixedPick.code);
+          if (fixedGroup && fixedGroup.isVo && groupHasVoiceOverLine(fixedGroup, voPhrase)) {
+            group = fixedGroup;
+            if (draftCodes.has(fixedGroup.code)) {
+              placementFlags.push({ level: 'red', kind: 'rule', text: '固定的口播镜头在这条成片里已经用过' });
+            }
+            if (usageOf(fixedGroup.code) > 0) {
+              placementFlags.push({ level: 'red', kind: 'dup', text: '固定的口播文件已经被别的成片用过，没法保证每条成片用不同的口播文件' });
+            }
+            if (!groupPlatformOk(fixedGroup, scriptItem.platform)) {
+              placementFlags.push({
+                level: 'red',
+                kind: 'platform',
+                text: `固定的口播镜头只标了「${Array.from(new Set(fixedGroup.items.flatMap(item => item.platforms))).join('、')}」，不能用在${scriptItem.platform}`,
+              });
+            }
+            if (isFirstLine && openings.has(fixedGroup.code)) {
+              placementFlags.push({ level: 'red', kind: 'dup', text: '固定的开场镜头和别的成片重复' });
+            }
+          }
+        }
         if (!group) {
           const phraseKey = normalizeVoiceOverText(voPhrase);
           const versions = groupList
@@ -450,7 +462,7 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
                 !draftCodes.has(candidate.code) &&
                 usageOf(candidate.code) === 0,
             )
-            .sort((left, right) => compareNatural(left.code, right.code));
+            .sort((left, right) => naturalCompare(left.code, right.code));
           group = versions[0] ?? null;
           if (!group) {
             const anySameLine = groupList.some(
@@ -471,7 +483,7 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
         const material = representativeOf(group, scriptItem.platform);
         const candidates: ViralCandidate[] = groupList
           .filter(candidate => candidate.isVo && groupHasVoiceOverLine(candidate, voPhrase) && groupPlatformOk(candidate, scriptItem.platform))
-          .sort((left, right) => compareNatural(left.code, right.code))
+          .sort((left, right) => naturalCompare(left.code, right.code))
           .slice(0, 10)
           .map((candidate, candidateIndex) => ({
             code: candidate.code,
@@ -491,7 +503,9 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
           material,
           score: null,
           rank: null,
-          pick: override && group === groups.get(override.code) ? 'manual' : 'vo',
+          pick: override && group === groups.get(override.code)
+            ? 'manual'
+            : fixedPick && group === groups.get(fixedPick.code) ? 'fixed' : 'vo',
           estimatedSeconds: estimateSeconds(voPhrase),
           usableSeconds: usableSecondsOf(material),
           candidates,
@@ -549,6 +563,34 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
           }
         } else {
           placementFlags.push({ level: 'red', kind: 'rule', text: '手动指定的镜头不能用，改用自动选择' });
+        }
+      }
+
+      if (!chosen && fixedPick) {
+        // 固定位置：照用原镜头，不加「手动指定」灰标；真违反规矩时照常标红。
+        const fixedGroup = groups.get(fixedPick.code);
+        if (fixedGroup && !fixedGroup.isVo) {
+          const fixedRanked = eligibleRanked.find(item => item.group.code === fixedGroup.code);
+          const fixedScore = fixedRanked?.score ?? ranked.find(item => item.group.code === fixedGroup.code)?.score ?? 0;
+          chosen = { group: fixedGroup, score: fixedScore, rank: fixedRanked?.rank ?? 0 };
+          pickReason = 'fixed';
+          chosenMaterial = representativeOf(fixedGroup, scriptItem.platform);
+          if (!groupPlatformOk(fixedGroup, scriptItem.platform)) {
+            placementFlags.push({
+              level: 'red',
+              kind: 'platform',
+              text: `固定的镜头只标了「${Array.from(new Set(fixedGroup.items.flatMap(item => item.platforms))).join('、')}」，违反平台标注，不能用在${scriptItem.platform}`,
+            });
+          }
+          if (!overlapOk(fixedGroup.code)) {
+            placementFlags.push({ level: 'red', kind: 'dup', text: '固定的镜头让这条成片和别的成片共用超过上限' });
+          }
+          if (isFirstLine && openings.has(fixedGroup.code)) {
+            placementFlags.push({ level: 'red', kind: 'dup', text: '固定的开场镜头和别的成片重复' });
+          }
+          if (draftCodes.has(fixedGroup.code)) {
+            placementFlags.push({ level: 'red', kind: 'rule', text: '固定的镜头在这条成片里已经用过' });
+          }
         }
       }
 
@@ -674,19 +716,6 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
   }
 }
 
-function longestCommonSubsequence(left: readonly string[], right: readonly string[]): number {
-  const row = new Array<number>(right.length + 1).fill(0);
-  for (let i = 1; i <= left.length; i += 1) {
-    let diagonal = 0;
-    for (let j = 1; j <= right.length; j += 1) {
-      const previous = row[j]!;
-      row[j] = left[i - 1] === right[j - 1] ? diagonal + 1 : Math.max(row[j]!, row[j - 1]!);
-      diagonal = previous;
-    }
-  }
-  return row[right.length]!;
-}
-
 /** 整批重合度报告。 */
 function buildReport(
   films: readonly ViralPlannedFilm[],
@@ -723,13 +752,10 @@ function buildReport(
         maxSharedNonVo = Math.max(maxSharedNonVo, sharedNonVo);
         if (sharedNonVo > options.cap) capViolations += 1;
       }
-      const sharedAll = left.codes.filter(code => right.codes.includes(code)).length;
-      const shortest = Math.min(left.codes.length, right.codes.length);
-      const materialPct = shortest ? sharedAll / shortest : 0;
-      const orderPct = shortest ? longestCommonSubsequence(left.codes, right.codes) / shortest : 0;
       // 素材重合 70% + 顺序 20%；配乐 5% 和封面底图 5% 还没定，按 0 算。
-      const overlapPct = Math.round((0.7 * materialPct + 0.2 * orderPct) * 100);
-      closestPairs.push({ a: left.id, b: right.id, sameScript, overlapPct, sharedNonVo });
+      // 公式在 overlap.ts 里只写一次，审表里的导入脚本表基线也用同一份。
+      const overlap = pairOverlap(left.codes, right.codes);
+      closestPairs.push({ a: left.id, b: right.id, sameScript, overlapPct: overlap.overlapPct, sharedNonVo });
     }
   }
 
@@ -737,17 +763,17 @@ function buildReport(
     bucket.pct = pairCount.value ? round1((bucket.count / pairCount.value) * 100) : 0;
   }
   const closest = [...closestPairs]
-    .sort((left, right) => right.overlapPct - left.overlapPct || compareNatural(left.a, right.a) || compareNatural(left.b, right.b))
+    .sort((left, right) => right.overlapPct - left.overlapPct || naturalCompare(left.a, right.a) || naturalCompare(left.b, right.b))
     .slice(0, 5);
   const overlapWarnings = closest
-    .filter(pair => pair.overlapPct >= 70)
+    .filter(pair => pair.overlapPct >= VIRAL_OVERLAP_WARN_PCT)
     .map(pair => `提醒：成片 ${pair.a} 和 ${pair.b} 重合度 ${pair.overlapPct}%，达到 70% 以上，请留意；这不等于平台查重结果。`);
 
   const openingKinds = new Set(films.map(film => film.slots[0]?.code).filter((code): code is string => !!code)).size;
   const shotUsage: ViralShotUsage[] = nonVoGroups
     .map(group => ({ code: group.code, uses: usage.get(group.code) ?? 0 }))
     .filter(item => item.uses > 0)
-    .sort((left, right) => right.uses - left.uses || compareNatural(left.code, right.code));
+    .sort((left, right) => right.uses - left.uses || naturalCompare(left.code, right.code));
   const maxShotUses = shotUsage.length ? shotUsage[0]!.uses : 0;
 
   const flagCounts = { red: 0, yellow: 0, gray: 0 };

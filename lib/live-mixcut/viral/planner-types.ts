@@ -136,7 +136,13 @@ export interface ViralPlannerInput {
   /** 口播台词序号对应的原句；行上的 voIndex 从 0 数。 */
   voLines?: readonly string[];
   voNotes?: readonly ViralVoNote[];
+  /** 审表里手动换的镜头：照用并标红黄，算「人手改过」。 */
   overrides?: readonly ViralShotOverride[];
+  /**
+   * 重配某几行时，其余行固定沿用原镜头：照用但不加人手标记，也不当手动换镜头，
+   * 避免重配一行把整批标成「手动指定」。
+   */
+  fixedPicks?: readonly ViralShotOverride[];
   options?: ViralPlannerOptions;
 }
 
@@ -152,7 +158,7 @@ export interface ViralPlannerFlag {
 }
 
 /** 这一行是怎么选出来的。 */
-export type ViralPickReason = 'vo' | 'top' | 'beyond' | 'weak' | 'relaxed' | 'manual' | 'fallback';
+export type ViralPickReason = 'vo' | 'top' | 'beyond' | 'weak' | 'relaxed' | 'manual' | 'fixed' | 'fallback';
 
 /** 给审表用的候选镜头（前 10 个）。 */
 export interface ViralCandidate {

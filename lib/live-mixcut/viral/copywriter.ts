@@ -11,7 +11,7 @@
  * 不读数据库、不解析真实 provider；运行记录和并发在 copy-run.ts 里。
  *
  * 两个字数口径不要混：
- * - 写作目标：每秒 4 个字（COPY_CHARS_PER_SECOND），15 秒 = 60 字；
+ * - 写作目标：正文每秒 4 个字（COPY_CHARS_PER_SECOND），15 秒 = 60 字；标题不配音、不算字数；
  * - 配音估算：每秒 4.1 个字（03 的 VIRAL_CHARS_PER_SEC），只用于配镜和审表。
  */
 
@@ -726,12 +726,30 @@ function groupMaterials(materials: readonly ViralMaterialItem[]): Array<Record<s
   return [...groups.entries()].map(([group, items]) => ({ group, items }));
 }
 
-function voiceOverList(materials: readonly ViralMaterialItem[], voLines: readonly string[]): Array<Record<string, unknown>> {
-  const byLine = new Map<string, string>();
+/** 这个平台能用的口播文件清单：只按文件名里的 voLine 要求逐字写，带编号和平台标注。 */
+function voiceOverList(materials: readonly ViralMaterialItem[]): Array<Record<string, unknown>> {
+  const seen = new Set<string>();
+  const lines: Array<Record<string, unknown>> = [];
   for (const item of materials) {
-    if (item.voiceOver && item.voLine) byLine.set(item.voLine, item.logicalCode);
+    if (!item.voiceOver || !item.voLine) continue;
+    const key = `${item.logicalCode}#${item.voLine}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    lines.push({
+      index: lines.length + 1,
+      logicalCode: item.logicalCode,
+      voLine: item.voLine,
+      platforms: item.platforms,
+    });
   }
-  return voLines.map((line, index) => ({ index: index + 1, code: byLine.get(line) ?? null, text: line }));
+  return lines;
+}
+
+/** 口播原声识别结果：只给模型参考语气/节奏，不当作必须逐字写的台词。 */
+function voiceOverReference(materials: readonly ViralMaterialItem[]): Array<Record<string, unknown>> {
+  return materials
+    .filter(item => item.voiceOver && item.speechText)
+    .map(item => ({ logicalCode: item.logicalCode, speechText: item.speechText, platforms: item.platforms }));
 }
 
 function materialRules(hasFootageInfo: boolean): string[] {
@@ -742,6 +760,7 @@ function materialRules(hasFootageInfo: boolean): string[] {
     '数字只用卖点原文里出现过的，不自己推算（比如不要写「比常规高 9 厘米」）。',
     '每条文案至少逐字写进一句口播台词（从下面的口播台词列表里挑），放在模板里意思最合适的位置，多半是开场钩子。',
     '口播台词是原片原声：逐字照抄，不要改字、不要加语气词、不要换标点。已拍好的口播台词不受「不念型号」这条约束。',
+    'voiceOverReference 里的 speechText 只是原声识别结果，供参考语气和节奏；必须逐字写的只有 voiceOverLines 里的 voLine。',
   ];
 }
 
@@ -751,7 +770,8 @@ function charRequirement(targetChars: number): Record<string, unknown> {
     targetChars,
     min: bounds.min,
     max: bounds.max,
-    rule: `正文加标题约 ${targetChars} 个中文字（${bounds.min}～${bounds.max} 字），写完自己数一遍；只数中文字，标点和字母数字不算。`,
+    // 标题不配音，不参与每秒 4 字的字数门槛；只算正文。
+    rule: `正文约 ${targetChars} 个中文字（${bounds.min}～${bounds.max} 字），标题不算在内，写完自己数一遍；只数中文字，标点和字母数字不算。`,
   };
 }
 
@@ -785,7 +805,8 @@ function buildDraftPrompt(input: ViralCopyInput, styleGuide: string, points: rea
     segmentRule: '严格照模板的段落顺序写：用 segments 的 label 标纯段名；痛点只留 1～2 个；【修改说明】不写进正文，放 note。',
     sellingPoints: numberedSellingPoints(points),
     materialGroups: groupMaterials(input.materials),
-    voiceOverLines: voiceOverList(input.materials, input.voLines),
+    voiceOverLines: voiceOverList(input.materials),
+    voiceOverReference: voiceOverReference(input.materials),
     rules: materialRules(hasFootageInfo),
     styleGuide,
     variants: (input.siblingVariants ?? []).map(variant => ({ title: variant.title, excerpt: variant.excerpt })),
@@ -802,11 +823,12 @@ function buildLengthPrompt(title: string, segments: readonly ParsedSegment[], ta
   cover: { primary: string; secondary: string }): Record<string, unknown> {
   const bounds = charBoundsForTarget(targetChars);
   const currentSegments = segments.map(segment => ({ label: segment.label, text: segment.text, refs: segment.refs }));
-  const currentChars = cnLength(title) + chargesWithinDraft(segments);
+  // 标题不配音，不参与字数门槛；只按正文算。
+  const currentChars = chargesWithinDraft(segments);
   return {
     kind: 'viral_length',
     task: '只调篇幅，不增删卖点、不改段落结构、不改口播台词。',
-    charRequirement: { targetChars, min: bounds.min, max: bounds.max, current: currentChars },
+    charRequirement: { targetChars, min: bounds.min, max: bounds.max, current: currentChars, titleNotCounted: true },
     rule: currentChars > bounds.max
       ? '现在偏长：精简重复和修饰，保留全部卖点和【段名】结构。'
       : '现在偏短：补具体细节和场景，不要注水重复。',
@@ -922,11 +944,11 @@ function buildStylePrompt(template: ViralCopyTemplateInput): Record<string, unkn
   };
 }
 
-function buildVoRepairPrompt(segments: readonly ViralCopySegment[], voLines: readonly string[]): Record<string, unknown> {
+function buildVoRepairPrompt(segments: readonly ViralCopySegment[], materials: readonly ViralMaterialItem[]): Record<string, unknown> {
   return {
     kind: 'viral_vo',
     task: '这条文案里没有逐字写进口播台词。把下面任意一句口播台词原样写进文案最合适的位置（多半是开头钩子），其它内容尽量不要动。',
-    voiceOverLines: voLines.map((line, index) => ({ index: index + 1, text: line })),
+    voiceOverLines: voiceOverList(materials),
     rule: '口播台词必须逐字照抄，不改字、不加字、不换标点；保留段落结构、卖点和号召下单。',
     outputFormat: draftOutputFormat(),
     currentSegments: segments.map(segment => ({ label: segment.label, text: segment.text,
@@ -1071,12 +1093,12 @@ export async function writeViralCopy(input: ViralCopyInput, deps: ViralCopyDeps)
   let segments = toSegments(draft.segments, whitelist.map(point => point.id));
   let title = draft.title;
   let cover = { primary: draft.coverPrimary, secondary: draft.coverSecondary };
-  let charCount = cnLength(title) + chargesWithinDraft(draft.segments);
+  let charCount = chargesWithinDraft(draft.segments);
   if (charCount < bounds.min || charCount > bounds.max) {
     const fixed = await repairLength({ title, cover, segments, targetChars, budget, deps, voLines: input.voLines, warnings });
     if (fixed) {
       ({ title, cover, segments } = fixed);
-      charCount = cnLength(title) + segments.reduce((sum, segment) => sum + cnLength(segment.text), 0);
+      charCount = segments.reduce((sum, segment) => sum + cnLength(segment.text), 0);
     }
   }
 
@@ -1089,7 +1111,7 @@ export async function writeViralCopy(input: ViralCopyInput, deps: ViralCopyDeps)
     code: 'smooth_degraded', label: '朗读检查', voLines: input.voLines, cover });
 
   // 7. 终检字数。
-  charCount = cnLength(title) + segments.reduce((sum, segment) => sum + cnLength(segment.text), 0);
+  charCount = segments.reduce((sum, segment) => sum + cnLength(segment.text), 0);
   if (charCount < bounds.min || charCount > bounds.max) {
     const fixed = await repairLength({ title, cover, segments, targetChars, budget, deps, voLines: input.voLines, warnings });
     if (fixed) {
@@ -1181,7 +1203,7 @@ export async function writeViralCopy(input: ViralCopyInput, deps: ViralCopyDeps)
   // 口播台词兜底：每条至少逐字写进一句；没有就定向改一次，仍没有判失败。
   if (!hasVoiceOverVerbatim(segments, input.voLines)) {
     try {
-      const reply = await budget.json(DRAFT_SYSTEM_PROMPT, buildVoRepairPrompt(segments, input.voLines), deps);
+      const reply = await budget.json(DRAFT_SYSTEM_PROMPT, buildVoRepairPrompt(segments, input.materials), deps);
       const parsed = parseDraft(reply, Math.max(1, whitelist.length));
       if (parsed) {
         const next = toSegments(parsed.segments, whitelist.map(point => point.id));
@@ -1224,7 +1246,7 @@ export async function writeViralCopy(input: ViralCopyInput, deps: ViralCopyDeps)
     throw new ViralCopyError('ending_missing', '切行后最后一行不是号召下单，已判失败，可重试', budget.count);
   }
   bodyText = bodyTextOf(segments, lines);
-  charCount = cnLength(title) + segments.reduce((sum, segment) => sum + cnLength(segment.text), 0);
+  charCount = segments.reduce((sum, segment) => sum + cnLength(segment.text), 0);
   if (charCount < bounds.min || charCount > bounds.max) {
     warnings.push({ code: 'length_out_of_range',
       message: `终稿约 ${charCount} 字，目标 ${bounds.min}～${bounds.max} 字，审表时留意` });
@@ -1295,10 +1317,6 @@ async function repairLength(input: {
   warnings: ViralCopyWarning[];
 }): Promise<{ title: string; cover: { primary: string; secondary: string }; segments: ViralCopySegment[] } | null> {
   try {
-    const rawSegments: ParsedSegment[] = input.segments.map(segment => ({
-      label: segment.label, text: segment.text, refs: segment.sellingPointIds.map(() => 0),
-    }));
-    void rawSegments;
     const prompt = buildLengthPrompt(input.title,
       input.segments.map(segment => ({ label: segment.label, text: segment.text, refs: [] })),
       input.targetChars, input.cover);

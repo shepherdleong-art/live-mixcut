@@ -69,6 +69,28 @@ try {
   assert.throws(() => planDetailPageTiles(0, 100), /尺寸无效/);
   assert.throws(() => planDetailPageTiles(100, -1), /尺寸无效/);
 
+  // 1.5 提取预估（P2）：按详情页张数和切片数估调用区间和大概时间，开始前显示。
+  {
+    const { estimateViralSellingPointExtraction } = await import('../lib/live-mixcut/viral/extract-estimate.ts');
+    const estimate = estimateViralSellingPointExtraction([{ width: 1200, height: 59589 }]);
+    assert.equal(estimate.pageCount, 1);
+    assert.equal(estimate.tileCount, 42, '按同一份切片计划数切片');
+    assert.ok(estimate.callsMin >= 10 && estimate.callsMax <= 20,
+      `一张长图约 10～20 次看图调用（实际 ${estimate.callsMin}～${estimate.callsMax}）`);
+    assert.ok(estimate.callsMax > estimate.callsMin);
+    assert.ok(estimate.secondsMax > estimate.secondsMin);
+    assert.match(estimate.text, /看图调用 \d+～\d+ 次/);
+    assert.match(estimate.text, /分钟/);
+
+    const empty = estimateViralSellingPointExtraction([]);
+    assert.deepEqual([empty.pageCount, empty.callsMin, empty.callsMax], [0, 0, 0]);
+    assert.match(empty.text, /先导入详情页/);
+
+    const withInvalid = estimateViralSellingPointExtraction([{ width: 0, height: 0 }, { width: 800, height: 2400 }]);
+    assert.equal(withInvalid.pageCount, 1, '尺寸无效的页跳过，不影响其他页');
+    assert.equal(withInvalid.tileCount, 3);
+  }
+
   // 2. 导入详情页：按内容指纹存一份、记录宽高、按导入顺序读、换批次复用（任务级）。
   const sharp = (await import('sharp')).default;
   const {

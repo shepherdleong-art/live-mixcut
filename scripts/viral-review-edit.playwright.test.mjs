@@ -200,6 +200,14 @@ async function seed(projectId, batchId) {
     insertTemplate.run('tpl-unused', 2, 'tpl-3', '意式极简沙发', '小客厅也能摆的意式沙发',
       '先聊客厅大小，再说皮面怎么挑，最后给一个下单理由。', now);
 
+    const libraryId = 'ui-lib';
+    db.prepare(`INSERT INTO live_mixcut_viral_selling_point_libraries
+      (id,projectId,revision,sourceFingerprint,modelJson,status,reportJson,createdAt)
+      VALUES (?,?,1,'fp','{}','ready',?,?)`).run(libraryId, projectId,
+      JSON.stringify({ pages: [{ pageIndex: 0, filename: 'detail.png', width: 1200, height: 4000, tileCount: 1, productName: '云朵真皮沙发', category: '沙发', subCategory: '真皮沙发', brand: '' }] }), now);
+    db.prepare(`INSERT INTO live_mixcut_viral_selling_points
+      (id,libraryId,ordinal,title,factText,detail,evidence,limitsJson,checked,createdAt)
+      VALUES (?,?,0,?,?,?,?,?,1,?)`).run('sp1', libraryId, '半青皮', '采用半青皮，皮面厚 1.2 毫米', '半青皮耐刮', '详情页原文', '[]', now);
     const runId = 'ui-review-edit-run';
     const frozen = {
       voLines: [VO_LINE, VO2_LINE], copies: 1,
@@ -207,7 +215,7 @@ async function seed(projectId, batchId) {
         { id: 'sp1', title: '半青皮', factText: '采用半青皮，皮面厚 1.2 毫米', detail: '半青皮耐刮', limits: [], checked: true },
         { id: 'sp2', title: '高靠背', factText: '靠背高 97 厘米', detail: '靠背 97 厘米', limits: [], checked: true },
       ],
-      sellingPointLibraryId: null, sellingPointRevision: 0, materialRevision: 1,
+      sellingPointLibraryId: libraryId, sellingPointRevision: 1, materialRevision: 1,
       durations: { 淘宝信息流: 15 }, platformCounts: { 淘宝信息流: 2 },
       model: { providerId: 'ui-review-edit', providerName: '验收模型', model: 'fixture-review-edit' },
       promptVersion: 'viral-copy-v1', templateSnapshots: {},
@@ -224,12 +232,12 @@ async function seed(projectId, batchId) {
       const lines = kind === 'vo'
         ? [
             { index: 1, text: VO_LINE, paragraph: 'hook', sellingPointIds: [], isVoiceOver: true, voIndex: 0 },
-            { index: 2, text: '半青皮这个材质，钥匙划一下也不留印子。', paragraph: 'selling_point', sellingPointIds: [], isVoiceOver: false, voIndex: null },
+            { index: 2, text: '半青皮这个材质，钥匙划一下也不留印子。', paragraph: 'selling_point', sellingPointIds: ['sp1'], isVoiceOver: false, voIndex: null },
             { index: 3, text: '喜欢就点下方链接。', paragraph: 'cta', sellingPointIds: [], isVoiceOver: false, voIndex: null },
           ]
         : [
             { index: 1, text: '挑沙发先看皮面。', paragraph: 'hook', sellingPointIds: [], isVoiceOver: false, voIndex: null },
-            { index: 2, text: '半青皮这个材质，钥匙划一下也不留印子。', paragraph: 'selling_point', sellingPointIds: [], isVoiceOver: false, voIndex: null },
+            { index: 2, text: '半青皮这个材质，钥匙划一下也不留印子。', paragraph: 'selling_point', sellingPointIds: ['sp1'], isVoiceOver: false, voIndex: null },
             { index: 3, text: '喜欢就点下方链接。', paragraph: 'cta', sellingPointIds: [], isVoiceOver: false, voIndex: null },
           ];
       insertScript.run(id, runId, projectId, batchId,
@@ -296,6 +304,22 @@ try {
   if (flaggedBefore === 0) await expect(page.getByText('没有带标记的成片。', { exact: true })).toBeVisible();
   await page.getByLabel('只看有标记的', { exact: true }).uncheck();
 
+  // A1. 卖点依据（P1）：每行显示引用的卖点标题，没有就显示「无」。
+  await expect(page.getByText(/卖点依据：半青皮/).first()).toBeVisible();
+  await expect(page.getByText('卖点依据：无', { exact: true }).first()).toBeVisible();
+
+  // A2. 口播行允许改文案（P7b）：改完黄标提醒、需要重新配镜，重配后按普通行配。
+  await page.getByRole('button', { name: '改第 1 条第 1 份第 1 行文案', exact: true }).click();
+  await page.getByLabel('第 1 条文案第 1 行', { exact: true }).fill('挑沙发先看皮面。');
+  await page.getByRole('button', { name: '保存文案', exact: true }).click();
+  await expect(page.getByText(/口播台词被改动/).first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/改动了逐字口播台词/).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: '重新配镜第 1 条第 1 份', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '重新配镜第 1 条第 1 份', exact: true }).click();
+  await expect(page.getByText('需要重新配镜', { exact: true })).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByText(/改动了逐字口播台词/)).toHaveCount(0);
+  await expect(page.getByText('手动指定', { exact: true })).toHaveCount(0);
+
   // B. 改文案：保存后马上重检查、标需要重新配镜，同一条文案的几份一起改。
   await page.getByRole('button', { name: '改第 2 条第 1 份第 2 行文案', exact: true }).click();
   await page.getByLabel('第 2 条文案第 2 行', { exact: true }).fill('框架是落叶松实木的。');
@@ -307,7 +331,8 @@ try {
   assert.equal(state.state, 'scheduled');
   assert.deepEqual(state.edit.rerankCopyIndexes, [2]);
   assert.equal(state.films.find(film => film.copyIndex === 2).slots[1].text, '框架是落叶松实木的。');
-  assert.equal(state.canConfirm, false);
+  assert.equal(state.canConfirm, true, '需要重新配镜不阻止确认');
+  await expect(page.getByTestId('review-rerank-confirm-hint')).toBeVisible();
 
   // 改完文案后新标记马上出现在筛选结果里。
   const flaggedAfterEdit = flaggedOf(await review());
@@ -328,6 +353,7 @@ try {
   assert.deepEqual(state.films.filter(film => film.copyIndex === 1).map(film => film.codes),
     beforeRerank.films.filter(film => film.copyIndex === 1).map(film => film.codes), '其他文案的镜头不动');
   assert.equal(state.films.find(film => film.copyIndex === 2).slots[1].code, 'P3', '改过的那一行按新排序重选');
+  await expect(page.getByText('手动指定', { exact: true })).toHaveCount(0, '重配一行不污染「手动指定」标记');
 
   // D. 从候选换镜头：违规标红，但不拦审片人。
   await page.getByLabel('第 1 条第 1 份第 3 行的候选镜头', { exact: true }).selectOption('G1');
@@ -336,6 +362,9 @@ try {
   await expect(page.getByText(/已经用过/).first()).toBeVisible();
   state = await review();
   assert.equal(state.films.find(film => film.copyIndex === 1).slots[2].code, 'G1');
+  assert.equal(state.films.flatMap(film => film.slots)
+    .filter(slot => slot.flags.some(flag => flag.text.includes('手动指定'))).length, 1,
+  '整批只有换的那一行是手动标记');
 
   // E. 删除某一份：不进确认，报告重算。
   await page.getByRole('button', { name: '删除第 2 条第 1 份', exact: true }).click();

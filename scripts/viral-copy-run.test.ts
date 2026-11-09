@@ -30,6 +30,7 @@ const TEMPLATE_ROWS = [
   ['脚本编号', '类目', '子类目', '模板名称', '标题', '参考文案', '结构拆解', '结构摘要', '模板ID'],
   ['J1', '沙发', '真皮沙发', '云朵真皮沙发', '客厅不大也能放的真皮沙发', REF_TEXT, '钩子>痛点>卖点>逼单', '先问一句再说顾虑', 'tpl-1'],
   ['J2', '沙发', '功能沙发', '占位模板', '占位', '测试文本', '', '', 'tpl-2'],
+  ['J3', '沙发', '功能沙发', '云朵功能沙发', '能躺能坐的功能沙发', REF_TEXT, '钩子>痛点>卖点>逼单', '先问一句再说顾虑', 'tpl-3'],
 ];
 
 /** 和 copywriter 测试同款：按提示词里的 kind 回答的假模型，并记录并发峰值。 */
@@ -169,12 +170,28 @@ try {
   db.prepare(`INSERT INTO live_mixcut_viral_selling_point_libraries
     (id,projectId,revision,sourceFingerprint,modelJson,status,reportJson,createdAt)
     VALUES (?,'p',1,'fp','{}','ready',?,?)`).run(libraryId,
-    JSON.stringify({ pages: [{ pageIndex: 0, filename: 'detail.png', width: 1200, height: 4000, tileCount: 1, productName: '云朵沙发', category: '沙发', brand: '' }] }), now);
+    JSON.stringify({ pages: [{ pageIndex: 0, filename: 'detail.png', width: 1200, height: 4000, tileCount: 1, productName: '云朵沙发', category: '沙发', subCategory: '真皮沙发', brand: '' }] }), now);
   const insertPoint = db.prepare(`INSERT INTO live_mixcut_viral_selling_points
     (id,libraryId,ordinal,title,factText,detail,evidence,limitsJson,checked,createdAt)
     VALUES (?,?,?,?,?,?,?,?,?,?)`);
   insertPoint.run('sp1', libraryId, 0, '半青皮', '采用半青皮，皮面厚 1.2 毫米', '半青皮耐刮', '详情页原文一', '["仅中荔枝纹款"]', 1, now);
   insertPoint.run('sp2', libraryId, 1, '高靠背', '靠背高 97 厘米', '靠背 97 厘米', '详情页原文二', '[]', 1, now);
+
+  // 平台过滤用的口播：VO2 只标小红书；VO3 没有文件名台词（只有原声识别结果）。
+  const VO2_LINE = '预算想买真皮沙发的，机会来了。';
+  const vo2 = registerFormulaAssetBinding(db, 'p', batch, { assetId: asset,
+    sourcePath: `素材/VO2_通用口播话术_口播-真人_小红书_单人出镜_“${VO2_LINE}”.mp4` });
+  const vo3 = registerFormulaAssetBinding(db, 'p', batch, { assetId: asset,
+    sourcePath: '素材/VO3_通用口播话术_口播-真人_全平台_单人出镜.mp4' });
+  for (const [binding, text] of [[vo2, `三二一开始。${VO2_LINE}OK.`], [vo3, '三二一开始。随便说一句。OK.']] as const) {
+    saveFormulaSourceSpeechCache(db, 'p', { contentFingerprint: binding.contentFingerprint,
+      serviceIdentityJson: JSON.stringify(speechService.identity),
+      result: { algorithmVersion: 'formula-source-speech/1', executionReady: false, assetId: asset,
+        contentFingerprint: binding.contentFingerprint, status: 'transcribed', sourceId: `fixture-${binding.contentFingerprint}`,
+        mediaDurationUs: 5_000_000, reviewStatus: 'pending', text,
+        words: [{ text: '三二一开始', startUs: 0, endUs: 1_200_000 }, { text: '随便说一句', startUs: 1_200_000, endUs: 3_000_000 }],
+        audioStreamIndex: 0, transcriptionIdentity: null } });
+  }
 
   // 模板库：一条可用 + 一条不可用。
   const book = new ExcelJS.Workbook();
@@ -182,15 +199,24 @@ try {
   for (const row of TEMPLATE_ROWS) sheet.addRow(row);
   const bytes = Buffer.from(await book.xlsx.writeBuffer());
   const imported = await importViralTemplateLibrary(db, { bytes, filename: '模板.xlsx' });
-  assert.equal(imported.counts.usable, 1);
+  assert.equal(imported.counts.usable, 2);
 
   // 1. 总览：前置条件齐、预估、冻结前的显示数据。
   let overview = readViralWriteOverview(db, 'p', batch);
   assert.equal(overview.readiness.ok, true, overview.readiness.messages.join('；'));
   assert.equal(overview.readiness.checkedPoints, 2);
-  assert.equal(overview.readiness.usableTemplates, 1);
+  assert.equal(overview.readiness.usableTemplates, 2);
   assert(overview.readiness.voiceLineCount >= 1);
-  assert.deepEqual(overview.material.voiceLines, [VO_LINE], '口播台词逐字取自文件名');
+  assert.deepEqual(overview.material.voiceLines, [VO_LINE, '预算想买真皮沙发的，机会来了。'],
+    '口播台词逐字取自文件名；没有 voLine 的口播不进必须逐字清单');
+  // P3：报告里写了子类目「真皮沙发」，自动挑模板要先挑真皮沙发。
+  const { inferViralSubCategory } = await import('../lib/live-mixcut/viral/template-match.ts');
+  assert.equal(inferViralSubCategory({ category: '沙发', productName: '云朵沙发', sellingPointTexts: ['半青皮'],
+    templateSubCategories: ['功能沙发', '真皮沙发'] }), null, '只有类目词「沙发」匹配不到子类目');
+  assert.equal(inferViralSubCategory({ category: '沙发', productName: '云朵沙发', sellingPointTexts: ['采用真皮半青皮'],
+    templateSubCategories: ['功能沙发', '真皮沙发'] }), '真皮沙发', '卖点里的「真皮」能匹配到真皮沙发');
+  assert.equal(inferViralSubCategory({ category: '沙发', reportedSubCategory: '真皮沙发',
+    templateSubCategories: ['功能沙发', '真皮沙发'] }), '真皮沙发', '报告里有子类目时直接用');
   assert.equal(overview.material.groups.some(group => group.group === '悬念-抗造'), true);
   assert.equal(overview.run, null);
   assert.deepEqual(overview.sellingPoints.points.map(point => [point.id, point.checked]), [['sp1', true], ['sp2', true]]);
@@ -266,6 +292,14 @@ try {
   assert(draftPayload.rules?.some(rule => rule.includes('无镜头')), '提示词写进「没镜头的卖点最多带一句」');
   assert.equal(firstRun.run?.frozen?.pointCount, 2, '卖点勾选冻结进运行');
   assert.equal(firstRun.run?.frozen?.promptVersion, 'viral-copy-v1');
+  assert.equal(firstRun.scripts[0]!.template.name, '云朵真皮沙发', '同子类目优先：先挑真皮沙发模板');
+  // P5：每个平台只拿它能用的口播台词（只认文件名 voLine）。
+  assert.deepEqual(firstRun.run?.frozen?.voLinesByPlatform?.['淘宝信息流'], [VO_LINE]);
+  assert.deepEqual(firstRun.run?.frozen?.voLinesByPlatform?.['小红书'],
+    [VO_LINE, '预算想买真皮沙发的，机会来了。']);
+  const voicePrompt = capturedDrafts[0] as { voiceOverLines?: Array<{ logicalCode: string; voLine: string }> };
+  assert.deepEqual(voicePrompt.voiceOverLines?.map(item => [item.logicalCode, item.voLine]),
+    [['VO1', VO_LINE]], '淘宝的提示词不要求写只标了小红书的口播');
   assert.equal(firstRun.run?.plan.length, 1);
   assert.equal(firstRun.run?.settings?.copies, 1);
   assert.equal(firstRun.scripts[0].template.name, '云朵真皮沙发');
@@ -279,7 +313,8 @@ try {
   assert.deepEqual(secondRun.run?.counts, { total: 2, ready: 2, failed: 0, queued: 0, writing: 0 });
   assert.equal(secondRun.scripts.length, 2, '两条文案两行');
   assert.equal(secondRun.scripts[0].bodyText === secondRun.scripts[1].bodyText, false, '整批两条文案不重复');
-  assert.equal(secondModel.counters.style, 0, '同一模板第二次写不再分析文风（缓存命中）');
+  // 现在模板库有 2 条可用模板，第二条会用另一条真皮沙发模板；第一条必须命中缓存。
+  assert(secondModel.counters.style <= 1, '同一模板第二次写不再分析文风（缓存命中）');
   assert(secondModel.stats().maxInFlight <= 2, '并发不超过 2');
 
   // 4. 份数：一条文案两行，文案相同、只有第一份记调用次数。

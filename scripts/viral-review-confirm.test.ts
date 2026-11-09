@@ -217,6 +217,12 @@ try {
   const shotSlot = film.slots.find(slot => slot.kind === 'shot')!;
   assert.equal(typeof shotSlot.score, 'number');
   assert.equal(typeof shotSlot.rank, 'number');
+  // 卖点依据（P1）：每行带上引用的卖点编号和标题；没引用时是空数组（界面显示「无」）。
+  const basisSlot = film.slots.find(slot => slot.sellingPointIds.length > 0)!;
+  assert.deepEqual(basisSlot.sellingPointIds, ['sp1']);
+  assert.deepEqual(basisSlot.sellingPointTitles, ['半青皮']);
+  const noBasisSlot = film.slots.find(slot => slot.sellingPointIds.length === 0)!;
+  assert.deepEqual(noBasisSlot.sellingPointTitles, []);
 
   // 确认：六列写进现有脚本导入。
   const confirmed = await confirmViralScripts(db, 'p', batchB);
