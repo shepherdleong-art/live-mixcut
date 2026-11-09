@@ -47,6 +47,14 @@
 
 各工单的详细证据和截图在 `outputs/verification/0X-viral-*`（本地产物，不进 Git）：05-selling-points、06-viral-comparisons、07-viral-copywriter、08-viral-review-confirm、09-viral-review-edit。测试过程没有读取或修改 creative studio 的业务库、配置和代码；开发期参考的算法笔记在 `.scratch/爆文脚本配镜/notes/cs-*.md`。
 
+## 代码审查整改（工单 11）
+
+01～09 合入后按 `code-review` 做了 Standards 轴和 Spec 轴并行审查，问题记在 [11-代码审查整改.md](../../.scratch/爆文脚本配镜/issues/11-代码审查整改.md) 并全部修完：
+
+- **Standards**：重合度公式从 `review.ts` 收回 `viral/overlap.ts` 一个纯模块，planner 与导入脚本表基线共用；`review-edit.ts` 不再重复字数/时长常量；所有 viral API 路由共用 `app/api/live-mixcut/viral/http.ts` 的 projectId/batchId/readBody；生产代码去掉 `as never`；`write-estimate.ts` 常量名改正（`VIRAL_WRITE_MAX_COPIES_PER_SCRIPT` / `VIRAL_WRITE_MAX_SCRIPTS`）。
+- **Spec**：审表每行补「卖点依据」；「提取卖点」按钮旁显示预计 10～20 次看图调用和大概时间；自动挑模板用报告类目 + 产品名/卖点事实匹配子类目，同子类目优先真正生效；planner 新增 `fixedPicks`（固定原镜头但不加「手动指定」灰标），重配一行不再污染整批标记；写文案每个平台只拿它能用的口播文件 `voLine`（`speechText` 只作参考），并只把正文计入每秒 4 字；「需要重新配镜」不再阻止确认（改为提示），口播行允许改文案（加黄标提醒原片可能对不上）。
+- 整改后复跑：11 个 viral 阶段测试、6 个 viral 生产浏览器测试、`npx tsc --noEmit`、`npm run build` 全过；全量回归仍为 55/56（仅上述既有失败）。
+
 ## 边界与后续
 
 - 本轮全部使用隔离临时数据库、合成素材/文案与假模型响应；没有调用真实收费模型、没有用用户真实详情页和素材、没有真实出片。

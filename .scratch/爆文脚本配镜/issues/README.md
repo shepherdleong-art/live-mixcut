@@ -21,7 +21,7 @@ Status: ready-for-agent
 
 01～05 互不依赖，可以同时做。06 和 07 也可以同时做。
 
-**实施进度（2026-11-09）：** 01～09 已实施并合入 `integration/viral-script`，技术验收见 [docs/verification/11-viral-script.md](../../../docs/verification/11-viral-script.md)；10 需要用户同意后调用真实收费模型并看片，待用户执行。
+**实施进度（2026-11-09）：** 01～09 已实施并合入 `integration/viral-script`，代码审查整改（11）完成；技术验收见 [docs/verification/11-viral-script.md](../../../docs/verification/11-viral-script.md)。10 需要用户同意后调用真实收费模型并看片，待用户执行。
 
 按 issue tracker 约定，领取任务时在任务文件的 `Status:` 下一行写 `Execution: claimed`。验收全部勾选、证据写进 `## Comments` 后，改成 `Execution: resolved`。
 
