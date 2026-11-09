@@ -1,0 +1,496 @@
+/**
+ * 审脚本表（工单 08）：把配镜结果读成审表视图和整批重合度报告。
+ *
+ * 只读数据库：不调模型、不写库。配镜结果由 schedule.ts 落进
+ * `live_mixcut_viral_scripts.arrangementJson`；确认由 confirm.ts 写现有脚本导入。
+ *
+ * 每一条成片对应一行 AI 脚本（一条文案的一个份次）。整批报告与「导入脚本表」的
+ * 同样数字口径一致：素材重合 70% + 顺序 20%（配乐、封面还没定，按 0 算），
+ * 70% 以上提醒，且不等于平台查重结果。
+ */
+import { createHash } from 'node:crypto';
+import type Database from 'better-sqlite3';
+import { readFormulaInputs } from '../formula/import-store.ts';
+import type { FormulaScriptRow } from '../formula/workbook.ts';
+import type {
+  ViralCopyLine,
+  ViralPlannedFilm,
+  ViralPlannerFlag,
+  ViralPlannerOptions,
+  ViralPlannerReport,
+  ViralPlannerSkip,
+  ViralOverlapPair,
+  ViralSharedDistributionBucket,
+  ViralShotUsage,
+} from './planner-types.ts';
+
+/** 配镜结果的落库版本；结构变了就换版本号，旧结果按「需要重新配镜」处理。 */
+export const VIRAL_ARRANGEMENT_VERSION = 'viral-arrangement/1';
+
+export interface ViralArrangementModelIdentity {
+  id: string;
+  name: string;
+  model: string;
+}
+
+/** 导入脚本表的重合度基线；口径和本批报告一样，只用来并列比较。 */
+export interface ViralImportBaseline {
+  filename: string;
+  sessionId: string;
+  /** 成片（脚本行）数。 */
+  filmCount: number;
+  sharedNonVoDistribution: ViralSharedDistributionBucket[];
+  /** 有多少对「不同文案」的成片。 */
+  sharedNonVoPairCount: number;
+  maxSharedNonVo: number;
+  openingKinds: number;
+  maxShotUses: number;
+  closestPairs: ViralOverlapPair[];
+}
+
+/** 一批配镜的公共信息，只写在一行锚点（copyIndex 最小、ordinal 最小）上。 */
+export interface ViralArrangementBatch {
+  runId: string;
+  model: ViralArrangementModelIdentity;
+  scheduledAt: string;
+  /** 配镜时这批脚本的身份；文案或份次变了就对不上，要重新配镜。 */
+  scriptFingerprint: string;
+  report: ViralPlannerReport;
+  skipped: readonly ViralPlannerSkip[];
+  options: Required<ViralPlannerOptions>;
+  importedBaseline: ViralImportBaseline | null;
+}
+
+/** 一行 AI 脚本上的配镜结果。 */
+export interface ViralArrangementRow {
+  version: string;
+  /** planner 里的文案 id（copy-<序号>）。 */
+  scriptId: string;
+  copyIndex: number;
+  platform: string;
+  /** 份次，从 1 数（= 数据库 ordinal + 1）。 */
+  copy: number;
+  templateName: string | null;
+  film: ViralPlannedFilm | null;
+  skip: ViralPlannerSkip | null;
+  /** 只写在锚点行上。 */
+  batch?: ViralArrangementBatch;
+}
+
+/** 读库后的一行 AI 脚本（只含审表要用的字段）。 */
+export interface ViralReadyScriptRow {
+  id: string;
+  platform: string;
+  copyIndex: number;
+  ordinal: number;
+  templateName: string;
+  bodyText: string;
+  lines: ViralCopyLine[];
+  updatedAt: string;
+  arrangement: ViralArrangementRow | null;
+}
+
+export interface ViralReadyScripts {
+  runId: string | null;
+  rows: ViralReadyScriptRow[];
+  anchor: ViralArrangementBatch | null;
+}
+
+interface RunRow {
+  id: string;
+  state: string;
+  startedAt: string;
+}
+
+interface ScriptRow {
+  id: string;
+  platform: string;
+  copyIndex: number;
+  ordinal: number;
+  templateSnapshotJson: string;
+  bodyText: string;
+  linesJson: string;
+  arrangementJson: string;
+  updatedAt: string;
+}
+
+interface ConfirmationRow {
+  id: string;
+  runId: string;
+  scriptsSessionId: string;
+  revision: number;
+  confirmedAt: string;
+}
+
+export interface ViralReviewSlotView {
+  index: number;
+  text: string;
+  paragraph: string;
+  kind: 'vo' | 'shot';
+  code: string;
+  group: string;
+  description: string;
+  fileName: string;
+  assetId: string;
+  /** 有效片段时长（秒）；不知道时为 null。 */
+  usableSeconds: number | null;
+  estimatedSeconds: number;
+  /** 贴合分；口播行和备用镜头为 null。 */
+  score: number | null;
+  /** AI 排序名次，从 1 数；口播行和备用镜头为 null。 */
+  rank: number | null;
+  pick: string;
+  flags: readonly ViralPlannerFlag[];
+  candidates: ViralPlannedFilm['slots'][number]['candidates'];
+  thumbnailUrl: string;
+  previewUrl: string;
+}
+
+export interface ViralReviewFilmView {
+  id: string;
+  scriptId: string;
+  copyIndex: number;
+  ordinal: number;
+  /** 份次，从 1 数。 */
+  copy: number;
+  platform: string;
+  templateName: string | null;
+  status: 'planned' | 'skipped';
+  formula: string;
+  codes: readonly string[];
+  estimatedSeconds: number;
+  avgFit: number | null;
+  flags: readonly ViralPlannerFlag[];
+  slots: readonly ViralReviewSlotView[];
+  /** 少出的原因；只有 skipped 有。 */
+  skipReason: string | null;
+  skipLineIndex: number | null;
+}
+
+export interface ViralReviewConfirmationView {
+  id: string;
+  runId: string;
+  sessionId: string;
+  revision: number;
+  confirmedAt: string;
+}
+
+export interface ViralReviewView {
+  runId: string | null;
+  /** empty=还没写好的脚本；needs_schedule=要配镜；scheduled=可审；stale=脚本变了要重配；confirmed=已确认。 */
+  state: 'empty' | 'needs_schedule' | 'scheduled' | 'stale' | 'confirmed';
+  /** 已写好的脚本行数（含多份次）。 */
+  readyScriptCount: number;
+  /** 已写好的文案条数（按 copyIndex 数）。 */
+  readyCopyCount: number;
+  scheduledAt: string | null;
+  model: ViralArrangementModelIdentity | null;
+  films: ViralReviewFilmView[];
+  report: ViralPlannerReport | null;
+  importedBaseline: ViralImportBaseline | null;
+  confirmation: ViralReviewConfirmationView | null;
+  canSchedule: boolean;
+  canConfirm: boolean;
+  message: string;
+}
+
+function parseJson<T>(value: string | null | undefined, fallback: T): T {
+  if (!value) return fallback;
+  try {
+    const parsed = JSON.parse(value);
+    return (parsed ?? fallback) as T;
+  } catch { return fallback; }
+}
+
+function parseArrangement(value: string): ViralArrangementRow | null {
+  const parsed = parseJson<Partial<ViralArrangementRow> | null>(value, null);
+  if (!parsed || typeof parsed !== 'object') return null;
+  if (parsed.version !== VIRAL_ARRANGEMENT_VERSION) return null;
+  if (typeof parsed.copyIndex !== 'number' || typeof parsed.copy !== 'number') return null;
+  if (parsed.film !== null && parsed.film !== undefined && typeof parsed.film !== 'object') return null;
+  return {
+    version: VIRAL_ARRANGEMENT_VERSION,
+    scriptId: String(parsed.scriptId ?? ''),
+    copyIndex: Number(parsed.copyIndex),
+    platform: String(parsed.platform ?? ''),
+    copy: Number(parsed.copy ?? 0),
+    templateName: parsed.templateName ?? null,
+    film: (parsed.film as ViralPlannedFilm | null) ?? null,
+    skip: (parsed.skip as ViralPlannerSkip | null) ?? null,
+    batch: parsed.batch,
+  };
+}
+
+/** 这批脚本的身份：文案、份次、平台或更新时间变了就要重新配镜。 */
+export function viralScriptFingerprint(rows: readonly ViralReadyScriptRow[]): string {
+  const canonical = rows
+    .map(row => ({ id: row.id, copyIndex: row.copyIndex, ordinal: row.ordinal, platform: row.platform,
+      updatedAt: row.updatedAt, bodyText: row.bodyText }))
+    .sort((left, right) => left.copyIndex - right.copyIndex || left.ordinal - right.ordinal || left.id.localeCompare(right.id));
+  return createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
+}
+
+function latestRun(db: Database.Database, projectId: string, batchId: string): RunRow | null {
+  return (db.prepare(`SELECT id,state,startedAt FROM live_mixcut_viral_write_runs
+    WHERE projectId=? AND batchId=? ORDER BY startedAt DESC, rowid DESC LIMIT 1`)
+    .get(projectId, batchId) as RunRow | undefined) ?? null;
+}
+
+/** 读最近一次写脚本运行里所有已写好的脚本行（不含失败、排队、已删除）。 */
+export function readViralReadyScripts(db: Database.Database, projectId: string, batchId: string): ViralReadyScripts {
+  const run = latestRun(db, projectId, batchId);
+  if (!run) return { runId: null, rows: [], anchor: null };
+  const rows = db.prepare(`SELECT id,platform,copyIndex,ordinal,templateSnapshotJson,bodyText,linesJson,arrangementJson,updatedAt
+    FROM live_mixcut_viral_scripts
+    WHERE runId=? AND projectId=? AND batchId=? AND status='ready' AND deleted=0
+    ORDER BY copyIndex ASC, ordinal ASC, id ASC`).all(run.id, projectId, batchId) as ScriptRow[];
+  let anchor: ViralArrangementBatch | null = null;
+  const prepared = rows.map(row => {
+    const snapshot = parseJson<{ name?: string }>(row.templateSnapshotJson, {});
+    const arrangement = parseArrangement(row.arrangementJson);
+    if (!anchor && arrangement?.batch) anchor = arrangement.batch;
+    return {
+      id: row.id,
+      platform: row.platform,
+      copyIndex: row.copyIndex,
+      ordinal: row.ordinal,
+      templateName: String(snapshot.name ?? ''),
+      bodyText: row.bodyText,
+      lines: parseJson<ViralCopyLine[]>(row.linesJson, []),
+      updatedAt: row.updatedAt,
+      arrangement,
+    } satisfies ViralReadyScriptRow;
+  });
+  return { runId: run.id, rows: prepared, anchor };
+}
+
+function confirmationOf(db: Database.Database, projectId: string, batchId: string): ViralReviewConfirmationView | null {
+  const row = db.prepare(`SELECT id,runId,scriptsSessionId,revision,confirmedAt FROM live_mixcut_viral_confirmations
+    WHERE projectId=? AND batchId=? ORDER BY confirmedAt DESC, rowid DESC LIMIT 1`)
+    .get(projectId, batchId) as ConfirmationRow | undefined;
+  if (!row) return null;
+  return { id: row.id, runId: row.runId, sessionId: row.scriptsSessionId, revision: row.revision, confirmedAt: row.confirmedAt };
+}
+
+function slotView(slot: ViralPlannedFilm['slots'][number], projectId: string): ViralReviewSlotView {
+  const assetId = slot.material.assetId;
+  return {
+    index: slot.index,
+    text: slot.text,
+    paragraph: slot.paragraph,
+    kind: slot.kind,
+    code: slot.code,
+    group: slot.material.group,
+    description: slot.material.description,
+    fileName: slot.material.fileName,
+    assetId,
+    usableSeconds: slot.usableSeconds,
+    estimatedSeconds: slot.estimatedSeconds,
+    score: slot.score,
+    rank: slot.rank,
+    pick: slot.pick,
+    flags: slot.flags,
+    candidates: slot.candidates,
+    thumbnailUrl: `/api/live-mixcut/assets/${encodeURIComponent(assetId)}/thumbnail?projectId=${encodeURIComponent(projectId)}`,
+    previewUrl: `/api/live-mixcut/preview/${encodeURIComponent(assetId)}?projectId=${encodeURIComponent(projectId)}`,
+  };
+}
+
+function filmView(row: ViralReadyScriptRow, projectId: string): ViralReviewFilmView | null {
+  const arrangement = row.arrangement;
+  if (!arrangement) return null;
+  if (!arrangement.film) {
+    return {
+      id: `skip-${row.copyIndex}-${row.ordinal + 1}`,
+      scriptId: arrangement.scriptId,
+      copyIndex: row.copyIndex,
+      ordinal: row.ordinal,
+      copy: row.ordinal + 1,
+      platform: row.platform,
+      templateName: row.templateName || arrangement.templateName,
+      status: 'skipped',
+      formula: '',
+      codes: [],
+      estimatedSeconds: 0,
+      avgFit: null,
+      flags: [],
+      slots: [],
+      skipReason: arrangement.skip?.reason ?? '这一份没有配出满足规矩的镜头，已少出',
+      skipLineIndex: arrangement.skip?.lineIndex ?? null,
+    };
+  }
+  const film = arrangement.film;
+  return {
+    id: film.id,
+    scriptId: film.scriptId,
+    copyIndex: row.copyIndex,
+    ordinal: row.ordinal,
+    copy: film.copy,
+    platform: film.platform,
+    templateName: film.templateName ?? row.templateName ?? null,
+    status: 'planned',
+    formula: film.formula,
+    codes: film.codes,
+    estimatedSeconds: film.estimatedSeconds,
+    avgFit: film.avgFit,
+    flags: film.flags,
+    slots: film.slots.map(slot => slotView(slot, projectId)),
+    skipReason: null,
+    skipLineIndex: null,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 导入脚本表的同样数字（口径和 planner 的 buildReport 一致）
+// ---------------------------------------------------------------------------
+
+function naturalCompare(left: string, right: string): number {
+  if (left === right) return 0;
+  const result = left.localeCompare(right, 'en', { numeric: true, sensitivity: 'base' });
+  return result !== 0 ? result : left < right ? -1 : 1;
+}
+
+function longestCommonSubsequence(left: readonly string[], right: readonly string[]): number {
+  const row = new Array<number>(right.length + 1).fill(0);
+  for (let i = 1; i <= left.length; i += 1) {
+    let diagonal = 0;
+    for (let j = 1; j <= right.length; j += 1) {
+      const previous = row[j]!;
+      row[j] = left[i - 1] === right[j - 1] ? diagonal + 1 : Math.max(row[j]!, row[j - 1]!);
+      diagonal = previous;
+    }
+  }
+  return row[right.length]!;
+}
+
+const isVoiceOverCode = (code: string): boolean => /^VO/i.test(String(code));
+
+/** 把导入的脚本表折成和本批报告同口径的数字。 */
+export function summarizeFormulaScripts(
+  rows: readonly FormulaScriptRow[],
+  filename: string,
+  sessionId: string,
+): ViralImportBaseline {
+  const buckets: ViralSharedDistributionBucket[] = [0, 1, 2, 3].map(shared => ({ shared, count: 0, pct: 0 }));
+  let pairCount = 0;
+  let maxSharedNonVo = 0;
+  const closestPairs: ViralOverlapPair[] = [];
+  const usage = new Map<string, number>();
+  for (const row of rows) {
+    for (const code of row.codes) {
+      if (isVoiceOverCode(code)) continue;
+      usage.set(code, (usage.get(code) ?? 0) + 1);
+    }
+  }
+  for (let a = 0; a < rows.length; a += 1) {
+    for (let b = a + 1; b < rows.length; b += 1) {
+      const left = rows[a]!;
+      const right = rows[b]!;
+      const leftNonVo = new Set(left.codes.filter(code => !isVoiceOverCode(code)));
+      const rightNonVo = new Set(right.codes.filter(code => !isVoiceOverCode(code)));
+      let sharedNonVo = 0;
+      for (const code of leftNonVo) if (rightNonVo.has(code)) sharedNonVo += 1;
+      pairCount += 1;
+      buckets[Math.min(sharedNonVo, 3)]!.count += 1;
+      maxSharedNonVo = Math.max(maxSharedNonVo, sharedNonVo);
+      const sharedAll = left.codes.filter(code => right.codes.includes(code)).length;
+      const shortest = Math.min(left.codes.length, right.codes.length);
+      const materialPct = shortest ? sharedAll / shortest : 0;
+      const orderPct = shortest ? longestCommonSubsequence(left.codes, right.codes) / shortest : 0;
+      closestPairs.push({
+        a: `第 ${left.scriptNumber} 条`,
+        b: `第 ${right.scriptNumber} 条`,
+        sameScript: false,
+        overlapPct: Math.round((0.7 * materialPct + 0.2 * orderPct) * 100),
+        sharedNonVo,
+      });
+    }
+  }
+  for (const bucket of buckets) bucket.pct = pairCount ? Math.round((bucket.count / pairCount) * 1000) / 10 : 0;
+  const shotUsage: ViralShotUsage[] = [...usage.entries()]
+    .map(([code, uses]) => ({ code, uses }))
+    .sort((left, right) => right.uses - left.uses || naturalCompare(left.code, right.code));
+  return {
+    filename,
+    sessionId,
+    filmCount: rows.length,
+    sharedNonVoDistribution: buckets,
+    sharedNonVoPairCount: pairCount,
+    maxSharedNonVo,
+    openingKinds: new Set(rows.map(row => row.codes[0]).filter((code): code is string => !!code)).size,
+    maxShotUses: shotUsage[0]?.uses ?? 0,
+    closestPairs: [...closestPairs]
+      .sort((left, right) => right.overlapPct - left.overlapPct || naturalCompare(left.a, right.a) || naturalCompare(left.b, right.b))
+      .slice(0, 5),
+  };
+}
+
+/** 当前批次已确认的导入脚本表（如果这份就是 AI 脚本确认出来的，不算基线）。 */
+export function readImportedBaseline(db: Database.Database, projectId: string, batchId: string): ViralImportBaseline | null {
+  let inputs;
+  try {
+    inputs = readFormulaInputs(db, projectId, batchId);
+  } catch {
+    return null;
+  }
+  const scripts = inputs.scripts;
+  if (!scripts) return null;
+  const ownSessions = db.prepare(`SELECT scriptsSessionId FROM live_mixcut_viral_confirmations
+    WHERE projectId=? AND batchId=?`).all(projectId, batchId) as Array<{ scriptsSessionId: string }>;
+  if (ownSessions.some(row => row.scriptsSessionId === scripts.sessionId)) return null;
+  const rows = scripts.rows.filter((row): row is FormulaScriptRow => 'scriptNumber' in row);
+  if (!rows.length) return null;
+  return summarizeFormulaScripts(rows, scripts.filename, scripts.sessionId);
+}
+
+/**
+ * 审脚本表视图。`state` 告诉界面：
+ * - empty：还没有写好的脚本；
+ * - needs_schedule：写好了但还没配镜；
+ * - stale：配镜之后文案或份次变了，要重新配镜；
+ * - scheduled：可以审、可以确认；
+ * - confirmed：已经确认进现有脚本导入了。
+ */
+export function readViralReviewView(db: Database.Database, projectId: string, batchId: string): ViralReviewView {
+  const { runId, rows, anchor } = readViralReadyScripts(db, projectId, batchId);
+  const confirmation = confirmationOf(db, projectId, batchId);
+  // 只有在「这一次写脚本运行」上确认过才算已确认；后来另写了一批，要重新配镜和确认。
+  const currentConfirmation = confirmation && runId && confirmation.runId === runId ? confirmation : null;
+  const readyCopyCount = new Set(rows.map(row => row.copyIndex)).size;
+  const hasArrangement = rows.length > 0 && rows.every(row => Boolean(row.arrangement));
+  const stale = Boolean(anchor) && anchor!.scriptFingerprint !== viralScriptFingerprint(rows);
+  const state: ViralReviewView['state'] = !rows.length
+    ? 'empty'
+    : currentConfirmation
+      ? 'confirmed'
+      : !hasArrangement || !anchor
+        ? 'needs_schedule'
+        : stale
+          ? 'stale'
+          : 'scheduled';
+  const films = rows.map(row => filmView(row, projectId)).filter((film): film is ViralReviewFilmView => Boolean(film));
+  const message = state === 'empty'
+    ? '还没有写好的脚本。先在「写脚本」里写一批，再回来配镜。'
+    : state === 'needs_schedule'
+      ? `已写好 ${readyCopyCount} 条文案（${rows.length} 行），还没有配镜。选好模型后点「开始配镜」，程序会给每行排出镜头并生成审脚本表。`
+      : state === 'stale'
+        ? '配镜之后文案或份次有变化，请重新配镜再确认。'
+        : state === 'confirmed'
+          ? '已确认。第二步的「脚本与口播」会列出这些脚本，可以照常选片、定声音和包装。'
+          : `已配镜：${films.filter(film => film.status === 'planned').length} 条成片，${films.filter(film => film.status === 'skipped').length} 份少出。`;
+  return {
+    runId,
+    state,
+    readyScriptCount: rows.length,
+    readyCopyCount,
+    scheduledAt: anchor?.scheduledAt ?? null,
+    model: anchor?.model ?? null,
+    films,
+    report: anchor?.report ?? null,
+    importedBaseline: anchor?.importedBaseline ?? null,
+    confirmation: currentConfirmation,
+    canSchedule: rows.length > 0 && !currentConfirmation && (state === 'needs_schedule' || state === 'stale'),
+    canConfirm: state === 'scheduled' && films.some(film => film.status === 'planned'),
+    message,
+  };
+}
