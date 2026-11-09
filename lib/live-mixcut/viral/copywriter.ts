@@ -231,6 +231,13 @@ export function endingMissing(segments: ReadonlyArray<{ label: string; text: str
   return !ctaLineSatisfied({ text: String(last.text ?? '') });
 }
 
+/** 切行后的结尾检查：末段标签仍是逼单类就认可，不能因为分句丢标签而误判。 */
+export function linesEndingMissing(lines: readonly ViralCopyLine[]): boolean {
+  const last = lines.at(-1);
+  if (!last) return true;
+  return last.paragraph !== 'cta' && !ctaLineSatisfied(last);
+}
+
 /** 判重用的归一化：只留中文字母数字，去掉段落标记、空白和标点。 */
 function normalizeCompare(text: string): string {
   return String(text ?? '')
@@ -1242,7 +1249,7 @@ export async function writeViralCopy(input: ViralCopyInput, deps: ViralCopyDeps)
 
   // 切行：按句切成一行一句，最后一行必须是号召下单。
   const lines = splitCopiesIntoLines(segments, input.voLines);
-  if (!lines.length || !ctaLineSatisfied(lines.at(-1)!)) {
+  if (linesEndingMissing(lines)) {
     throw new ViralCopyError('ending_missing', '切行后最后一行不是号召下单，已判失败，可重试', budget.count);
   }
   bodyText = bodyTextOf(segments, lines);

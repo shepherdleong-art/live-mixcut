@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   COPY_MAX_CALLS, COPY_CHARS_PER_SECOND, targetCharsForDuration, charBoundsForTarget, cnLength,
-  splitCopiesIntoLines, findResidualRuns, copiesTooSimilar, endingMissing, ctaLineSatisfied,
+  splitCopiesIntoLines, findResidualRuns, copiesTooSimilar, endingMissing, ctaLineSatisfied, linesEndingMissing,
   writeViralCopy, ViralCopyError, mapParagraphLabel,
   type ViralCopyInput, type ViralCopyDeps, type ViralCopyTemplateInput,
 } from '../lib/live-mixcut/viral/copywriter.ts';
@@ -220,6 +220,14 @@ assert.deepEqual([...splitLines[1].sellingPointIds], ['sp1', 'sp2']);
 assert.equal(splitLines.at(-1)!.paragraph, 'cta');
 assert.ok(ctaLineSatisfied(splitLines.at(-1)!), '最后一行是号召下单');
 assert(!ctaLineSatisfied(splitLines[1]), '卖点行不是号召下单');
+// 逼单段最后一句不一定带「下单」类词，切行不能把末段标签丢掉。
+const ctaByLabel = splitCopiesIntoLines([
+  { label: '钩子', text: '先问一句。', sellingPointIds: [] },
+  { label: '逼单', text: '同款已经上架，喜欢的自己去挑一件合适的。', sellingPointIds: [] },
+], VO_LINES);
+assert.equal(ctaByLabel.at(-1)!.paragraph, 'cta');
+assert.equal(ctaLineSatisfied(ctaByLabel.at(-1)!), false, '这一句本身没有号召下单词');
+assert.equal(linesEndingMissing(ctaByLabel), false, '末段标签是逼单也算结尾合格');
 assert.deepEqual(splitLines.map(line => line.index), [1, 2, 3, 4], '行号从 1 开始');
 
 const voLong = '养猫三年我终于敢买真皮沙发了这句话本身就超过十八个字了吧';
