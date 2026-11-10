@@ -27,6 +27,8 @@ export function safeProviderErrorHint(body: string): string {
   if (code === 'context_length_exceeded' || /maximum context length|context[_ ](?:length|window).*(?:exceed|too long)|too many tokens/i.test(message)) {
     return '上下文长度超限';
   }
+  const imageCountLimit = /^Too many images in request: (\d+), maximum allowed: (\d+)\.$/.exec(message);
+  if (imageCountLimit) return `单次请求图片超过模型上限（${imageCountLimit[1]} / ${imageCountLimit[2]} 张）`;
   if (['invalid_image_url', 'image_parse_error', 'invalid_image', 'image_too_large'].includes(code)
     || /(?:error|failed|unable|timeout|timed out).{0,80}(?:download|fetch|read|access).{0,40}image|(?:download|fetch).{0,40}image.{0,40}(?:failed|timeout|timed out)|invalid image(?: url)?|image.{0,30}(?:too large|unsupported format)/i.test(message)) {
     return '图片读取失败或图片格式、大小不受支持';

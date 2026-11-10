@@ -5,9 +5,9 @@
 
 export interface VideoActionFrame { index: number; timeUs: number }
 
-export const VIDEO_ACTION_MAX_FRAMES = 80;
+export const VIDEO_ACTION_MAX_FRAMES = 50;
 
-/** 20 秒以内每 0.25 秒一张；更长的素材最多 80 张，间隔按 0.05 秒取整。 */
+/** 12.5 秒以内每 0.25 秒一张；更长的素材最多 50 张，间隔按 0.05 秒取整。 */
 export function videoActionFrameStepUs(durationUs: number): number {
   return Math.max(250_000, Math.ceil(durationUs / VIDEO_ACTION_MAX_FRAMES / 50_000) * 50_000);
 }

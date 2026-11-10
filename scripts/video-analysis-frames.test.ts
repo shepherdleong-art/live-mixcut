@@ -7,6 +7,7 @@ import sharp from 'sharp';
 import { runFfmpeg } from '../lib/ffmpeg.ts';
 import { videoActionFrameStepUs, VIDEO_ACTION_MAX_FRAMES } from '../lib/media-core/adapters/video-analysis-prompt.ts';
 import { withImageLabels } from '../lib/script-providers/openai-compatible.ts';
+import { safeProviderErrorHint } from '../lib/script-providers/error-diagnostics.ts';
 
 // Only replace the external model: exercise the real probe, frame extraction, image reading
 // and request assembly without credentials/DB. The fake model records each request.
@@ -92,16 +93,22 @@ try {
   assert.equal(short.request.images.length, 1);
   assert.equal(short.request.images[0].label, '图1（0.00 秒）');
 
-  // 长素材最多 80 张，间隔按 0.05 秒取整。
-  assert.equal(videoActionFrameStepUs(20_000_000), 250_000);
-  assert.equal(videoActionFrameStepUs(27_800_000), 350_000);
-  assert.equal(videoActionFrameStepUs(43_200_000), 550_000);
+  // 上游最多接受 50 张图；长素材加大间隔，不能按 0.25 秒发出 51 张。
+  assert.equal(VIDEO_ACTION_MAX_FRAMES, 50);
+  assert.equal(videoActionFrameStepUs(12_250_000), 250_000);
+  assert.equal(videoActionFrameStepUs(12_500_000), 250_000);
+  assert.equal(videoActionFrameStepUs(12_750_000), 300_000);
+  assert.equal(videoActionFrameStepUs(27_800_000), 600_000);
+  assert.equal(videoActionFrameStepUs(43_200_000), 900_000);
+  assert.equal(safeProviderErrorHint(JSON.stringify({ error: {
+    message: 'Too many images in request: 51, maximum allowed: 50.', type: 'invalid_request_error', param: '', code: '0',
+  } })), '单次请求图片超过模型上限（51 / 50 张）');
   const longPath = path.join(root, 'long.mp4');
   await runFfmpeg(['-f', 'lavfi', '-i', 'color=c=gray:s=64x64:r=24:d=30',
     '-c:v', 'libx264', '-y', longPath], { timeoutMs: 30_000 });
   const long = await check(longPath, 'long');
-  assert.equal(long.stepUs, 400_000);
-  assert(long.request.images.length <= VIDEO_ACTION_MAX_FRAMES && long.request.images.length >= 74);
+  assert.equal(long.stepUs, 600_000);
+  assert(long.request.images.length <= VIDEO_ACTION_MAX_FRAMES && long.request.images.length >= 49);
 
   // 打点读不懂时的退路。
   const frames = Array.from({ length: 8 }, (_, i) => ({ index: i + 1, timeUs: i * 250_000 }));
