@@ -26,6 +26,11 @@ function registerProcessShutdownHandlers(gracefulShutdown: GracefulShutdown): vo
 /** Start only live-mixcut recovery and shared usage bookkeeping. */
 export async function register(): Promise<void> {
  if (process.env.NEXT_RUNTIME !== 'nodejs') return;
+ // 数据根不可用（移动硬盘没挂、链接悬空）时，getDb() 会抛 ENOENT 并让整个服务
+ // 起不来，桌面端只表现为健康检查超时。先翻译成一句能照做的话。
+ const { dataRootUnavailableReason } = await import('./lib/data-root');
+ const unavailable = dataRootUnavailableReason();
+ if (unavailable) throw new Error(unavailable);
  const { gracefulShutdown } = await import('./lib/shutdown');
  registerProcessShutdownHandlers(gracefulShutdown);
  const { getDb } = await import('./lib/db');

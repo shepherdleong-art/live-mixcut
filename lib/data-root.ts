@@ -1,6 +1,69 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 // The independent app never defaults to Creative Studio's checkout or business database.
 const root = path.resolve(process.env.LIVE_MIXCUT_DATA_ROOT || process.env.CREATIVE_STUDIO_DATA_ROOT
  || path.join(os.homedir(), 'Library', 'Application Support', 'LiveMixcut'));
 export function dataRoot(): string { return root; }
+
+/** 从路径本身往上找到第一个存在的祖先；沿途任何一级是悬空链接都返回它。 */
+function findUnmountedLink(target: string): string | null {
+  for (let current = target; ; current = path.dirname(current)) {
+    let stat: fs.Stats;
+    try {
+      stat = fs.lstatSync(current);
+    } catch {
+      if (path.dirname(current) === current) return null;
+      continue;
+    }
+    if (stat.isSymbolicLink()) {
+      try {
+        fs.statSync(current);
+      } catch {
+        return current;
+      }
+    }
+    return null;
+  }
+}
+
+/**
+ * 数据根不可用时返回一句能照做的中文提示，可用时返回 null。
+ *
+ * 数据根本身可以是指向移动硬盘的链接（素材和库都放在外接盘）。盘没挂上时
+ * 链接变成悬空链接：`mkdir` 直接 ENOENT，服务带着一整屏堆栈启动失败并卡在
+ * 健康检查里，用户只看到「点了没反应」。这里提前把这种情况翻译成一句能操作的话。
+ *
+ * 数据根不存在时不算不可用：首次使用会按需创建。
+ */
+export function dataRootUnavailableReason(target: string = root): string | null {
+  // 悬空链接可能就在数据根本身，也可能是上面某一级（盘符目录）没挂上。
+  const unmounted = findUnmountedLink(target);
+  if (unmounted) {
+    let linkTarget = unmounted;
+    try {
+      linkTarget = fs.readlinkSync(unmounted);
+    } catch {
+      // 读不到链接正文时就用路径本身，提示仍然可操作。
+    }
+    return `数据目录链接指向的磁盘没有挂载：${linkTarget}（悬空位置 ${unmounted}，数据根 ${target}）。`
+      + '请插上移动硬盘后重试；也可以用 LIVE_MIXCUT_DATA_ROOT 指向一个本机目录。';
+  }
+
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(target);
+  } catch {
+    // 路径确实还不存在：首次使用，交给调用方按需创建。
+    return null;
+  }
+  if (!stat.isDirectory()) {
+    return `数据根不是目录：${target}。请检查 LIVE_MIXCUT_DATA_ROOT 指向的位置。`;
+  }
+  try {
+    fs.accessSync(target, fs.constants.W_OK);
+  } catch {
+    return `数据根不可写：${target}。请检查目录权限，或用 LIVE_MIXCUT_DATA_ROOT 指向一个可写目录。`;
+  }
+  return null;
+}
