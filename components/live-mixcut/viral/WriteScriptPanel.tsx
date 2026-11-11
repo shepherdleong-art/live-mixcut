@@ -67,16 +67,20 @@ function statusText(status: ScriptView['status']): string {
  * 写脚本面板（工单 07）：设置写多少、看预估、开始/停止/继续/重试，已写列表。
  * 挂在 ViralScriptPanel 的 write-script 槽位里；卖点勾选由 05 的面板负责。
  */
-export default function WriteScriptPanel({ projectId, batchId, readOnly }: {
+export default function WriteScriptPanel({ projectId, batchId, readOnly, aiModelId, onModelLock }: {
   projectId: string;
   batchId: string;
   readOnly: boolean;
+  /** 页面最上面选的「AI 模型」（工单 13）；空字符串表示还没选。 */
+  aiModelId: string;
+  /** 写文案进行中时锁住「AI 模型」，停了才能换。 */
+  onModelLock?: (source: string, locked: boolean) => void;
 }) {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [durations, setDurations] = useState<Record<string, number>>({ ...VIRAL_DEFAULT_DURATIONS });
   const [copies, setCopies] = useState(1);
-  const [providerId, setProviderId] = useState('');
+  const providerId = aiModelId;
   const [busy, setBusy] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [retrying, setRetrying] = useState<number | null>(null);
@@ -88,7 +92,6 @@ export default function WriteScriptPanel({ projectId, batchId, readOnly }: {
 
   const applyOverview = useCallback((next: Overview) => {
     setOverview(next);
-    setProviderId(current => current || next.models[0]?.id || '');
     setCounts(current => Object.keys(current).length
       ? current
       : (next.defaults.platformCounts as Record<string, number>));
@@ -124,6 +127,11 @@ export default function WriteScriptPanel({ projectId, batchId, readOnly }: {
   const hasQueued = Boolean(run && (run.counts.queued > 0 || run.counts.writing > 0));
   const canContinue = Boolean(run && !running && hasQueued && !readOnly && !busy);
   const hasFailed = Boolean(run && run.counts.failed > 0);
+
+  // 写文案、继续写、重试进行中时锁住「AI 模型」；卸载时放开。
+  const modelLocked = running || busy || retrying !== null;
+  useEffect(() => { onModelLock?.('write-script', modelLocked); }, [modelLocked, onModelLock]);
+  useEffect(() => () => onModelLock?.('write-script', false), [onModelLock]);
 
   async function start() {
     if (!canWrite) return;
@@ -274,15 +282,7 @@ export default function WriteScriptPanel({ projectId, batchId, readOnly }: {
         </div>
       </div>
 
-      <label className="flex flex-wrap items-center gap-2 text-sm">
-        <span className="font-medium text-ink">文本模型</span>
-        <select value={providerId} aria-label="写文案用的文本模型" disabled={readOnly || busy || running}
-          className="min-w-48 rounded border border-hairline bg-surface px-2 py-1"
-          onChange={event => setProviderId(event.target.value)}>
-          {(overview.models ?? []).map(item => <option key={item.id} value={item.id}>{item.name} · {item.model}</option>)}
-        </select>
-        {(overview.models ?? []).length === 0 && <span className="text-sm text-fail">还没有可用的文本模型，请先到设置里配置</span>}
-      </label>
+      {!providerId && <p className="text-sm text-warn">先在页面最上面选「AI 模型」，才能写脚本。</p>}
 
       <div className="rounded-lg border border-hairline bg-surface-subtle p-3 text-sm">
         <p className="text-ink">预计 {estimate.scriptCount} 条文案 · 产出 {estimate.outputCount} 行 · 约 {estimate.estimatedCalls} 次文本调用 · 大概 {formatSeconds(estimate.estimatedSeconds)}</p>
@@ -336,7 +336,7 @@ export default function WriteScriptPanel({ projectId, batchId, readOnly }: {
             {first.title && <p className="mt-1 text-sm font-medium text-ink">{first.title}</p>}
             {first.bodyText && <pre className="mt-1 whitespace-pre-wrap break-words font-sans text-sm text-ink-secondary">{first.bodyText}</pre>}
             {first.errorMessage && <p className="mt-1 text-sm text-fail">{first.errorMessage}</p>}
-            {failed && <button type="button" className="btn-secondary mt-2" disabled={readOnly || retrying !== null || running}
+            {failed && <button type="button" className="btn-secondary mt-2" disabled={readOnly || retrying !== null || running || !providerId}
               onClick={() => void retry(copyIndex)}>{retrying === copyIndex ? '正在重试…' : '重试这一条'}</button>}
           </li>;
         })}

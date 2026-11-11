@@ -215,6 +215,8 @@ try {
   await start();
   const provider = await json('/api/providers/script', {
     name: '验收文本模型', baseUrl: fixtureOrigin, apiKey: 'fake-key', model: 'fixture-text',
+    // 工单 13：整个实拍混剪只用一个「AI 模型」，列表只放支持视觉理解的模型。
+    supportsVision: true,
   });
   browser = await chromium.launch({ headless: true,
     executablePath: path.resolve('packaging/runtime/chrome-headless-shell/chrome-headless-shell') });
@@ -253,7 +255,7 @@ try {
   await page.getByLabel('淘宝信息流 写几条', { exact: true }).fill('2');
   await expect(page.getByText(/预计 2 条文案 · 产出 2 行 · 约 22 次文本调用/)).toBeVisible();
   await expect(page.getByText(/大概 3 分 40 秒/)).toBeVisible();
-  await page.getByLabel('写文案用的文本模型', { exact: true }).selectOption(provider.id);
+  await page.getByRole('combobox', { name: 'AI 模型', exact: true }).selectOption(provider.id);
   assert.equal(calls.length, 0, '选模型和看预估不调用模型');
   await page.screenshot({ path: path.join(evidence, '01-settings-estimate.png'), fullPage: true });
 

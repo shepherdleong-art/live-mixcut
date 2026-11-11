@@ -70,7 +70,7 @@ export async function POST(request: NextRequest, route: { params: Promise<{ id: 
     const requiresVision = notes.items.some(item => requested.has(item.bindingId) && !item.voiceOver && !item.analysis);
     let model: VideoContentModel | null = null;
     if (requiresVision) {
-      if (typeof body.visionProviderId !== 'string' || !body.visionProviderId) throw new BatchDomainError('invalid_input', '请选择画面分析模型');
+      if (typeof body.visionProviderId !== 'string' || !body.visionProviderId) throw new BatchDomainError('invalid_input', '请先选「AI 模型」');
       try { model = await resolveVideoContentModel(body.visionProviderId); }
       catch { throw new BatchDomainError('invalid_input', '所选画面分析模型未配置或不可用，可先手动填写素材说明'); }
     }

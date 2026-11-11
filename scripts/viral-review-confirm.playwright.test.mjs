@@ -193,6 +193,8 @@ try {
   await start();
   const provider = await json('/api/providers/script', {
     name: '验收配镜模型', baseUrl: fixtureOrigin, apiKey: 'fake-key', model: 'fixture-rank',
+    // 工单 13：整个实拍混剪只用一个「AI 模型」，列表只放支持视觉理解的模型。
+    supportsVision: true,
   });
   browser = await chromium.launch({ headless: true,
     executablePath: path.resolve('packaging/runtime/chrome-headless-shell/chrome-headless-shell') });
@@ -228,7 +230,7 @@ try {
   assert.equal(review.films.length, 0);
 
   // 配镜：选模型、开始配镜，出现整批报告和成片。
-  await page.getByLabel('配镜用的文本模型', { exact: true }).selectOption(provider.id);
+  await page.getByRole('combobox', { name: 'AI 模型', exact: true }).selectOption(provider.id);
   await page.getByRole('button', { name: '开始配镜', exact: true }).click();
   await expect(page.getByRole('heading', { name: '整批重合度报告', exact: true })).toBeVisible({ timeout: 60_000 });
   await expect(page.getByText('第 1 条 · 第 1 份', { exact: true })).toBeVisible();

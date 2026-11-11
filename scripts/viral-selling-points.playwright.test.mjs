@@ -170,7 +170,16 @@ try {
   await expect(page.getByText('1200 × 2500 像素', { exact: false }).first()).toBeVisible();
   assert.equal(calls.length, 0, '导入图片本身不花钱');
 
-  await page.getByLabel('卖点提取模型', { exact: true }).selectOption(provider.id);
+  // 工单 13：整页只有一个「AI 模型」；没选过时提取按钮不能点，选了存进数据目录。
+  const modelSelect = page.getByRole('combobox', { name: 'AI 模型', exact: true });
+  await expect(modelSelect).toHaveValue('');
+  await expect(page.getByRole('button', { name: '提取卖点', exact: true })).toBeDisabled();
+  await expect(page.getByText(/先在页面最上面选「AI 模型」/).first()).toBeVisible();
+  await modelSelect.selectOption(provider.id);
+  await expect.poll(async () => (await json('/api/live-mixcut/ai-model', undefined, 'GET')).selected?.id).toBe(provider.id);
+  for (const removed of ['卖点提取模型', '卖点对照模型', '写文案用的文本模型', '配镜用的文本模型', '修改用的文本模型', '表格识别模型']) {
+    await expect(page.getByRole('combobox', { name: removed, exact: true })).toHaveCount(0);
+  }
   assert.equal(calls.length, 0, '选模型不调用模型');
 
   await page.getByRole('button', { name: '提取卖点', exact: true }).click();
@@ -190,9 +199,25 @@ try {
   assert(calls.filter(call => call.kind === 'extract').every(call => call.images > 0), '看图请求带着切片');
 
   await expect(page.getByText('加厚坐垫与小 Q 簧内芯')).toBeVisible();
-  await expect(page.getByText('限定 · 数据来源：数据来自内部检测', { exact: true })).toBeVisible();
+  // 卖点默认收起成一行：勾选框、标题和标签；详解、限定和原文都看不到（工单 13）。
+  await expect(page.getByText('限定 1 条', { exact: true })).toBeVisible();
+  const pointToggle = page.getByRole('button', { name: /加厚坐垫与小 Q 簧内芯/ });
+  await expect(pointToggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByText(view.points[0].detail, { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '看依据和限定', exact: true })).toHaveCount(0);
+  await expect(page.getByText('数据来源：数据来自内部检测', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '查看详情页依据', exact: true })).toHaveCount(0);
   const checkbox = page.getByRole('checkbox', { name: '勾选卖点 加厚坐垫与小 Q 簧内芯', exact: true });
   await expect(checkbox).toBeChecked();
+  // 点标题展开详解；限定和原文还在「看依据和限定」里收一层。
+  await pointToggle.click();
+  await expect(pointToggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByText(view.points[0].detail, { exact: true })).toBeVisible();
+  await expect(page.getByText('数据来源：数据来自内部检测', { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: '看依据和限定', exact: true }).click();
+  await expect(page.getByText('数据来源：数据来自内部检测', { exact: true })).toBeVisible();
+  await expect(page.getByText('卖点原文', { exact: true })).toBeVisible();
+  await expect(page.getByText('详情页原文', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '查看详情页依据', exact: true }).click();
   await expect(page.getByAltText(/第 1 页 tile_1/, { exact: true })).toBeVisible();
   await page.screenshot({ path: path.join(evidence, '02-selling-points.png'), fullPage: true });
@@ -265,6 +290,10 @@ try {
   const callCount = calls.length;
   await stop(); await start();
   await page.goto(taskUrl, { waitUntil: 'networkidle' });
+  // 「AI 模型」存在数据目录里，重开以后不用再选；两步看到的是同一个选择。
+  await expect(page.getByRole('combobox', { name: 'AI 模型', exact: true })).toHaveValue(provider.id);
+  await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
+  await expect(page.getByRole('combobox', { name: 'AI 模型', exact: true })).toHaveValue(provider.id);
   const reopened = await points();
   assert.equal(reopened.revision, 3);
   assert.equal(reopened.points.length, 1);

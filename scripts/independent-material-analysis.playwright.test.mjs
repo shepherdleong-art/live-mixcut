@@ -205,15 +205,22 @@ try {
   await expect(page.getByLabel('选择脚本表', { exact: true })).toBeEnabled();
   await page.getByLabel('选择脚本表', { exact: true }).setInputFiles({ name: '需识别.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: bookBytes });
   await expect.poll(async () => (await inputs()).drafts.length).toBe(1);
-  await expect(page.getByLabel('表格识别模型', { exact: true })).toBeEnabled();
-  await page.getByLabel('表格识别模型', { exact: true }).selectOption(providerA.id);
+  // 工单 13：表格识别不再单独选模型，用页面最上面的「AI 模型」；识别进行中不能换，停了才能换。
+  const aiModel = page.getByRole('combobox', { name: 'AI 模型', exact: true });
+  await expect(page.getByRole('combobox', { name: '表格识别模型', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '用 AI 识别表头', exact: true })).toBeDisabled();
+  await aiModel.selectOption(providerA.id);
+  await expect(page.getByRole('button', { name: '用 AI 识别表头', exact: true })).toBeEnabled();
   assert.equal(calls.length, 0, 'spreadsheet import and model change cannot start AI');
   hold = 'columns';
   await page.getByRole('button', { name: '用 AI 识别表头', exact: true }).click();
   await expect.poll(() => calls.filter(call => call.kind === 'columns').length).toBe(1);
-  await page.getByLabel('表格识别模型', { exact: true }).selectOption(providerB.id);
+  await expect(aiModel).toBeDisabled();
+  await page.getByRole('button', { name: '停止识别', exact: true }).click();
   await expect.poll(async () => (await inputs()).drafts[0].extraction.state).toBe('failed');
   hold = ''; release();
+  await expect(aiModel).toBeEnabled();
+  await aiModel.selectOption(providerB.id);
   await page.getByRole('button', { name: '重新用 AI 识别', exact: true }).click();
   await expect.poll(async () => (await inputs()).drafts[0].extraction.state).toBe('completed');
   assert.equal((await inputs()).drafts[0].extraction.providerId, providerB.id);
@@ -240,8 +247,10 @@ try {
   await page.getByRole('checkbox', { name: '选择 P7_产品卖点展示_材质-牛皮_小红书-详情页_无人出镜.mp4', exact: true }).uncheck();
   await g1ScopeRow.click();
   await expect(page.locator('aside')).toContainText('参与生成');
-  // 一键分析：只勾选中脚本用到的素材，只选画面模型，程序自己不调文字模型。
-  await page.getByLabel('画面分析模型', { exact: true }).selectOption(providerA.id);
+  // 一键分析：只勾选中脚本用到的素材，画面分析用「AI 模型」，程序自己不调文字模型。
+  await expect(page.getByRole('combobox', { name: '画面分析模型', exact: true })).toHaveCount(0);
+  await expect(aiModel).toHaveValue(providerB.id);
+  await aiModel.selectOption(providerA.id);
   await page.getByRole('button', { name: '分析素材', exact: true }).click();
   await expect.poll(async () => (await notes()).run.state).toBe('completed');
   let saved = await notes();
@@ -265,13 +274,15 @@ try {
   await page.getByRole('button', { name: '分析素材', exact: true }).click();
   await expect.poll(() => calls.filter(call => call.kind === 'vision').length).toBe(beforeVisual + 1);
   await expect(page.getByRole('button', { name: '停止本次分析', exact: true })).toBeVisible();
+  await expect(aiModel).toBeDisabled();
   await page.getByRole('button', { name: '停止本次分析', exact: true }).click();
   await expect.poll(async () => (await notes()).run.state).toBe('cancelled');
   hold = ''; release();
   await expect.poll(async () => (await notes()).items.find(item => item.logicalCode === 'P7').analysis).toBe(null);
   await page.reload({ waitUntil: 'networkidle' });
   assert.equal(calls.filter(call => call.kind === 'vision').length, beforeVisual + 1, 'refresh retains cancellation without starting analysis');
-  await page.getByLabel('画面分析模型', { exact: true }).selectOption(providerB.id);
+  await expect(aiModel).toBeEnabled();
+  await aiModel.selectOption(providerB.id);
   await page.getByRole('checkbox', { name: '选择 P7_产品卖点展示_材质-牛皮_小红书-详情页_无人出镜.mp4', exact: true }).check();
   failVision = true;
   await page.getByRole('button', { name: '分析素材', exact: true }).click();
@@ -300,7 +311,6 @@ try {
   await page.getByRole('button', { name: '取消全选', exact: true }).click();
   await page.getByRole('checkbox', { name: '选择 VO2_口播_“来”.mp4', exact: true }).check();
   await page.getByRole('row').filter({ hasText: 'VO2_口播_“来”.mp4' }).click();
-  await page.getByLabel('画面分析模型', { exact: true }).selectOption('');
   await expect(page.getByRole('button', { name: '分析素材', exact: true })).toBeEnabled();
   const visionBeforeSpeech = calls.filter(call => call.kind === 'vision').length;
   await page.getByRole('button', { name: '分析素材', exact: true }).click();
@@ -318,7 +328,6 @@ try {
   // 全缓存运行也不要求视觉模型。
   await page.getByRole('button', { name: '取消全选', exact: true }).click();
   await page.getByRole('checkbox', { name: '选择 G1_钩子镜头_悬念-抗造_抖快_单人出镜.mp4', exact: true }).check();
-  await page.getByLabel('画面分析模型', { exact: true }).selectOption('');
   await expect(page.getByRole('button', { name: '分析素材', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: '分析素材', exact: true }).click();
   await expect.poll(async () => (await notes()).run.state).toBe('completed');
@@ -339,7 +348,7 @@ try {
   await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(failureFiles);
   await expect.poll(async () => (await notes()).items.length, { timeout: 15_000 }).toBe(10);
   await page.getByRole('button', { name: '取消全选', exact: true }).click();
-  await page.getByLabel('画面分析模型', { exact: true }).selectOption(providerB.id);
+  await expect(aiModel).toHaveValue(providerB.id);
   for (const filename of failureNames) await page.getByRole('checkbox', { name: `选择 ${filename}`, exact: true }).check();
   await page.getByRole('button', { name: '分析素材', exact: true }).click();
   await expect.poll(async () => (await notes()).run.state, { timeout: 30_000 }).toBe('failed');

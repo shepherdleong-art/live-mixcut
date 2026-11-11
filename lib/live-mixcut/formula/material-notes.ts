@@ -425,7 +425,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
     const analyses = listFormulaMaterialAnalyses(db, projectId);
     // 有当前方法的分析就不再调模型；口播镜头本来不看画面。
     const pendingVideo = candidates.filter(item => !item.voiceOver && !analyses.has(item.source.contentFingerprint));
-    if (pendingVideo.length && !model) throw new BatchDomainError('invalid_input', '请选择画面分析模型');
+    if (pendingVideo.length && !model) throw new BatchDomainError('invalid_input', '请先选「AI 模型」');
     const visionModel = pendingVideo.length ? model : null;
     if (visionModel) {
       const active = db.prepare("SELECT count(*) AS count FROM live_mixcut_formula_material_organize_runs WHERE state='running' AND providerId=? AND updatedAt>?")

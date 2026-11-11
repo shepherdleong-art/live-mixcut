@@ -234,6 +234,15 @@ try {
   assert.equal(cachedRun.cached, true);
   assert.equal(cachedRun.generatedAt, firstRunAt);
 
+  // 6b. 换模型不算过期（工单 13）：卖点库和素材都没变，界面不提示重新对照，照旧显示上次结果。
+  const switchedModel = { id: 'fake-other', name: '换上的模型', model: 'fake-other/1' };
+  view = comparisons.readViralComparisonsView(db, 'p', batch, { libraryId: library1.id, model: switchedModel });
+  assert.equal(view.sellingPointMaterials.stale, false, '换模型不算过期');
+  assert.deepEqual(view.sellingPointMaterials.model, fixedModel, '结果标明是哪个模型对照的');
+  assert.deepEqual(view.points.map(point => point.count), [2, 0, 1]);
+  assert.deepEqual(view.textModel, switchedModel, '界面选的模型照样带回去显示');
+  assert.equal(calls.length, 1, '读取不调用模型');
+
   // 7. 素材分析结果变了：显示「要重新对照」，点了才重新调用。
   // 同一方法的分析只留第一份，这里先删掉旧结果再存，模拟重新分析后结果不同。
   db.prepare('DELETE FROM live_mixcut_formula_material_analysis WHERE projectId=? AND contentFingerprint=?')
@@ -277,6 +286,12 @@ try {
   assert.equal(view.voiceLines[0]?.pointId, null);
   assert.equal(view.voiceLines[1]?.requiresDecision, false);
   assert.equal(view.voiceLines[1]?.pointId, pointIds1[2]);
+  // 界面按口播台词合并：显示文件名里的台词，点开看原声；「要你定」排前面。
+  assert.deepEqual(view.voiceLineGroups, [
+    { line: '养猫三年，我终于敢买真皮沙发了。', takes: ['养猫三年我终于敢买真皮沙发了'], requiresDecision: true,
+      suggests: ['暗示不怕猫抓，卖点库里没有防猫抓的说法'] },
+    { line: '买皮沙发踩过坑的，先别划走。', takes: ['买皮沙发踩过坑的先别划走'], requiresDecision: false, suggests: [] },
+  ]);
   const voiceCached = await comparisons.reviewVoiceLinesAgainstSellingPoints(db, 'p', batch,
     { libraryId: library1.id, model: textModel, signal: new AbortController().signal });
   assert.equal(calls.length, 3, '口播对照也按内容缓存');
@@ -328,7 +343,8 @@ try {
     WHERE modelIdentityJson LIKE '%fake-text/2%'`).get() as { value: number }).value);
   assert.equal(flakyRows(), 0, '失败不缓存成结果');
   view = comparisons.readViralComparisonsView(db, 'p', batch, { libraryId: library1.id, model: flakyIdentity });
-  assert.equal(view.sellingPointMaterials.stale, true, '失败后界面仍显示上次结果并提示重新对照');
+  assert.equal(view.sellingPointMaterials.stale, false, '换了模型对照失败：上次的结果照旧显示，内容没变也不提示重新对照');
+  assert(view.sellingPointMaterials.result, '失败不会把上次的结果弄丢');
   const retried = await comparisons.compareSellingPointsWithMaterials(db, 'p', batch,
     { libraryId: library1.id, model: flakyModel, signal: new AbortController().signal });
   assert.equal(flakyCalls.length, 2, '失败后可重试');
@@ -389,7 +405,7 @@ try {
   const noModel = await comparisons.refreshViralComparisons(db, 'p', batch,
     { libraryId: library2.id, model: null, signal: new AbortController().signal });
   assert.equal(noModel.state, 'skipped');
-  assert.match(noModel.message, /文本模型/);
+  assert.match(noModel.message, /AI 模型/);
   const missingRefresh = await comparisons.refreshViralComparisons(db, 'p', missingBatch,
     { libraryId: library2.id, model: refreshModel, signal: new AbortController().signal });
   assert.equal(missingRefresh.state, 'skipped');
@@ -412,8 +428,8 @@ try {
   const skippedNoModel = await comparisons.compareAfterSellingPointExtraction(db, 'p', missingBatch,
     { libraryId: library2.id, model: null, signal: new AbortController().signal });
   assert.equal(skippedNoModel.state, 'skipped');
-  assert.match(skippedNoModel.message, /文本模型/);
-  assert(sellingPoints.readSellingPointsView(db, 'p', library2.id).run!.errors.some(item => /文本模型/.test(item)));
+  assert.match(skippedNoModel.message, /AI 模型/);
+  assert(sellingPoints.readSellingPointsView(db, 'p', library2.id).run!.errors.some(item => /AI 模型/.test(item)));
   const errorsBeforeAuto = sellingPoints.readSellingPointsView(db, 'p', library2.id).run!.errors.length;
 
   // 素材分析完、模型也有：最后一步自动对照一次，成功时不再往提取运行里写提示。
@@ -440,11 +456,38 @@ try {
   assert.equal(runAfterAuto.errors.length, errorsBeforeAuto, '成功时不往运行结果里写提示');
 
   // 14. 卖点库换版本：旧版本的对照结果还在，能单独读；新版本不受影响。
+  // 同一份内容先后用两个模型对照过时，显示最近一次（第 11 步换模型重试成功的那次），不看界面选的模型。
   const oldLibraryView = comparisons.readViralComparisonsView(db, 'p', batch, { libraryId: library1.id, model: fixedModel });
-  assert.deepEqual(oldLibraryView.sellingPointMaterials.result?.matches.map(match => match.pointId), [pointIds1[0], pointIds1[1]]);
+  assert.equal(oldLibraryView.sellingPointMaterials.stale, false);
+  assert.deepEqual(oldLibraryView.sellingPointMaterials.model, flakyIdentity);
+  assert.deepEqual(oldLibraryView.sellingPointMaterials.result?.matches.map(match => match.pointId), [pointIds1[0]]);
   assert.equal(oldLibraryView.voiceLineReview.result?.lines.length, 2);
 
-  console.log('viral-comparisons: 对照结果、编号过滤、缓存、重新对照、跳过与自动对照通过');
+  // 15. 口播台词合并（工单 13）：同一句台词拍了几条只列一次，点开看原声；
+  // 文件名没写台词的原声自成一句；「要你定」排前面，几条原声说法不同的都留下。
+  const take = (line: string, plannedLine: string | null, requiresDecision = false, suggests = '') =>
+    ({ line, plannedLine, pointId: null, requiresDecision, suggests });
+  assert.deepEqual(comparisons.groupViralVoiceLines([
+    take('这是我们家爆款PS866钢琴键沙发好停', '这款是我们家的 PS866 钢琴键沙发。'),
+    take('买沙发踩过坑的先别划走', '买皮沙发踩过坑的，先别划走。'),
+    take('开始这是我们家爆款PS866钢琴键沙发', '这款是我们家的PS866钢琴键沙发'),
+    take('养猫三年我终于敢买真皮沙发了', '养猫三年，我终于敢买真皮沙发了。', true, '暗示不怕猫抓'),
+    take('没写台词的原声', null),
+    take('养猫三年啊我终于敢买真皮沙发了', '养猫三年，我终于敢买真皮沙发了。', true, '暗示不怕猫抓'),
+    take('真皮沙发难打理那是十年前的事了', '真皮沙发难打理？那是十年前的事了。', true, '暗示好打理'),
+    take('养猫三年我终于敢买真皮沙发', '养猫三年，我终于敢买真皮沙发了。', true, '暗示耐抓'),
+  ]), [
+    { line: '养猫三年，我终于敢买真皮沙发了。', requiresDecision: true, suggests: ['暗示不怕猫抓', '暗示耐抓'],
+      takes: ['养猫三年我终于敢买真皮沙发了', '养猫三年啊我终于敢买真皮沙发了', '养猫三年我终于敢买真皮沙发'] },
+    { line: '真皮沙发难打理？那是十年前的事了。', requiresDecision: true, suggests: ['暗示好打理'],
+      takes: ['真皮沙发难打理那是十年前的事了'] },
+    { line: '这款是我们家的 PS866 钢琴键沙发。', requiresDecision: false, suggests: [],
+      takes: ['这是我们家爆款PS866钢琴键沙发好停', '开始这是我们家爆款PS866钢琴键沙发'] },
+    { line: '买皮沙发踩过坑的，先别划走。', requiresDecision: false, suggests: [], takes: ['买沙发踩过坑的先别划走'] },
+    { line: '没写台词的原声', requiresDecision: false, suggests: [], takes: ['没写台词的原声'] },
+  ]);
+
+  console.log('viral-comparisons: 对照结果、编号过滤、缓存、换模型不算过期、重新对照、跳过与自动对照、口播台词合并通过');
 } finally {
   db.close();
   fs.rmSync(root, { recursive: true, force: true });
