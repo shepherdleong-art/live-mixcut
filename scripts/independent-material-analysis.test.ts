@@ -108,7 +108,7 @@ try {
   assert.equal(pendingNamed.analysis, null, '导入后还没点分析，就还没有画面结果');
   const missingModel = await materials.POST(json(url, { expectedRevision: notes.revision }), route);
   assert.equal(missingModel.ok, false, '确有新画面工作时仍必须选择视觉模型');
-  assert.match((await missingModel.json()).message, /请选择画面分析模型/);
+  assert.match((await missingModel.json()).message, /请先选「AI 模型」/);
   notes = await read(await materials.POST(json(url, { expectedRevision: notes.revision, visionProviderId: provider.id }), route));
   assert.equal(filenameCalls, 0, '一键分析不调用文字模型');
   assert.equal(visualCalls, 2, '同一段内容不重复分析，只补新导入的那段');

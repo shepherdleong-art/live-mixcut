@@ -37,7 +37,7 @@ export async function POST(request: NextRequest) {
     const body = await readViralBody(request, 32 * 1024);
     const batchId = viralBatchIdFromValue(body.batchId);
     if (typeof body.libraryId !== 'string' || !body.libraryId) throw new BatchDomainError('invalid_input', '缺少卖点库版本');
-    if (typeof body.providerId !== 'string' || !body.providerId) throw new BatchDomainError('invalid_input', '请选择对照用的文本模型');
+    if (typeof body.providerId !== 'string' || !body.providerId) throw new BatchDomainError('invalid_input', '请先选「AI 模型」');
     const db = getDb();
     const model = await resolveTextJsonModel(body.providerId,
       { projectId, refType: 'viral_comparison', refId: body.libraryId });

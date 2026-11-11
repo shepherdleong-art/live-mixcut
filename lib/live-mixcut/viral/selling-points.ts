@@ -429,7 +429,7 @@ export async function organizeSellingPointExtraction(db: Database.Database, proj
     if (view.revision !== input.expectedRevision) throw new BatchDomainError('conflict', '详情页或卖点库已更新，请刷新后重试');
     if (view.run?.state === 'running') throw new BatchDomainError('conflict', '正在提取卖点，请等待完成或先停止');
     if (!view.images.length) throw new BatchDomainError('invalid_input', '请先导入详情页图片');
-    if (!model) throw new BatchDomainError('invalid_input', '请选择能看图的提取模型');
+    if (!model) throw new BatchDomainError('invalid_input', '请先选「AI 模型」');
     const revision = Number((db.prepare('SELECT max(revision) AS value FROM live_mixcut_viral_selling_point_libraries WHERE projectId=?')
       .get(projectId) as { value: number | null }).value ?? 0) + 1;
     const libraryId = randomUUID();

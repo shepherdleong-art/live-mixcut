@@ -122,7 +122,8 @@ function DetailPageSection({ projectId, readOnly, onChanged }: {
  * 现有导入脚本表流程原样放在 `importView` 里；06/07/08 在 `viralExtras` 里挂自己的区块，
  * 不用改这层结构，也不用碰导入脚本表的代码。
  */
-export default function ViralScriptPanel({ projectId, batchId, source, onSourceChange, readOnly, importView, viralExtras, onInputChanged }: {
+export default function ViralScriptPanel({ projectId, batchId, source, onSourceChange, readOnly, importView, viralExtras, onInputChanged,
+  aiModelId, onModelLock }: {
   projectId: string;
   batchId: string;
   source: ViralScriptSource;
@@ -133,6 +134,10 @@ export default function ViralScriptPanel({ projectId, batchId, source, onSourceC
   viralExtras?: ReactNode;
   /** 确认 AI 脚本后通知外层重新读资料版本（第二步的脚本列表要跟着刷新）。 */
   onInputChanged?: () => void;
+  /** 页面最上面选的「AI 模型」（工单 13）；提卖点、对照、写文案、配镜、改文案都用它。空字符串表示还没选。 */
+  aiModelId: string;
+  /** 某一步开始或停止运行时通知外层，运行中不能换模型。 */
+  onModelLock?: (source: string, locked: boolean) => void;
 }) {
   const [fingerprint, setFingerprint] = useState('');
   const handleDetailChanged = useCallback((next: string) => setFingerprint(next), []);
@@ -158,12 +163,15 @@ export default function ViralScriptPanel({ projectId, batchId, source, onSourceC
     </div>
     {source === 'import' ? importView : <>
       <DetailPageSection projectId={projectId} readOnly={readOnly} onChanged={handleDetailChanged} />
-      <SellingPointPanel projectId={projectId} batchId={batchId} sourceFingerprint={fingerprint} readOnly={readOnly} />
+      <SellingPointPanel projectId={projectId} batchId={batchId} sourceFingerprint={fingerprint} readOnly={readOnly}
+        aiModelId={aiModelId} onModelLock={onModelLock} />
       {/* 06/07/08 的区块插槽：写脚本、审脚本表都挂在这里，避免改外壳结构。 */}
       <div data-viral-slot="selling-point-comparison" />
-      <div data-viral-slot="write-script"><WriteScriptPanel projectId={projectId} batchId={batchId} readOnly={readOnly} /></div>
+      <div data-viral-slot="write-script"><WriteScriptPanel projectId={projectId} batchId={batchId} readOnly={readOnly}
+        aiModelId={aiModelId} onModelLock={onModelLock} /></div>
       <div data-viral-slot="script-review">
-        <ScriptReviewTable projectId={projectId} batchId={batchId} readOnly={readOnly} onInputChanged={onInputChanged} />
+        <ScriptReviewTable projectId={projectId} batchId={batchId} readOnly={readOnly} onInputChanged={onInputChanged}
+          aiModelId={aiModelId} onModelLock={onModelLock} />
       </div>
       {viralExtras}
     </>}

@@ -14,7 +14,7 @@ export const dynamic = 'force-dynamic';
 /** 模型没配好时明确提示，不让用户以为已经开配。 */
 async function resolveModel(providerId: unknown, projectId: string, batchId: string) {
   if (typeof providerId !== 'string' || !providerId) {
-    throw new BatchDomainError('invalid_input', '请选择配镜用的文本模型');
+    throw new BatchDomainError('invalid_input', '请先选「AI 模型」');
   }
   try {
     return await resolveTextJsonModel(providerId, { projectId, refType: 'viral_review', refId: batchId });

@@ -40,15 +40,15 @@ export async function POST(request: NextRequest) {
     await assertBatchApiReady();
     const body = await readViralBody(request, 64 * 1024);
     if (!Number.isSafeInteger(body.expectedRevision)) throw new BatchDomainError('invalid_input', '缺少有效的卖点库版本');
-    if (typeof body.providerId !== 'string' || !body.providerId) throw new BatchDomainError('invalid_input', '请选择卖点提取模型');
+    if (typeof body.providerId !== 'string' || !body.providerId) throw new BatchDomainError('invalid_input', '请先选「AI 模型」');
     const model = await resolveSellingPointModel(body.providerId);
     const db = getDb();
     const view = await organizeSellingPointExtraction(db, projectId,
       { expectedRevision: Number(body.expectedRevision), signal: request.signal }, model);
-    // 「提取卖点」运行的最后一步：素材分析完了就自动对照一次；没分析完、没选文本模型就跳过，
-    // 原因记进运行结果，界面在「提取说明」里能看到。
+    // 「提取卖点」运行的最后一步：素材分析完了就自动对照一次；没分析完就跳过，
+    // 原因记进运行结果，界面在「提取说明」里能看到。对照默认用同一个「AI 模型」（工单 13）。
     const batchId = typeof body.batchId === 'string' ? body.batchId : '';
-    const textProviderId = typeof body.textProviderId === 'string' ? body.textProviderId : '';
+    const textProviderId = typeof body.textProviderId === 'string' && body.textProviderId ? body.textProviderId : body.providerId;
     let comparison: { state: string; message: string } | null = null;
     if (batchId && view.library) {
       let textModel: TextJsonModel | null = null;

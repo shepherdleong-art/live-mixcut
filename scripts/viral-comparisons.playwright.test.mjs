@@ -239,6 +239,11 @@ try {
     name: '验收对照文本模型', baseUrl: fixtureOrigin, apiKey: 'fixture-key', model: 'fixture-text',
     supportsVision: true,
   });
+  // 第二个模型：用来验证换模型不算过期（工单 13）。
+  const otherProvider = await json('/api/providers/script', {
+    name: '验收换上的模型', baseUrl: fixtureOrigin, apiKey: 'fixture-key', model: 'fixture-other',
+    supportsVision: true,
+  });
   browser = await chromium.launch({ headless: true,
     executablePath: path.resolve('packaging/runtime/chrome-headless-shell/chrome-headless-shell') });
   page = await browser.newPage({ viewport: { width: 1440, height: 1200 } });
@@ -248,18 +253,27 @@ try {
   await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
   await page.getByRole('radio', { name: 'AI 写脚本', exact: true }).check();
 
-  // 1. 还没对照：卖点、镜头数（0）、补拍参考和全部口播台词都能看到；有「重新对照」按钮。
+  // 1. 还没对照：卖点和全部口播台词都能看到；有「重新对照」按钮。
+  // 口播台词单独一块，不再挤在卖点右边；按文件名里的台词显示，点开看原声（工单 13）。
   await expect(page.getByText('卖点清单', { exact: true })).toBeVisible();
   await expect(page.getByText('坐垫填充', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '重新对照', exact: true })).toBeVisible();
   assert.equal(calls.length, 0, '打开界面只读缓存，不调用模型');
-  const aside = page.getByLabel('补拍参考和口播台词');
-  await expect(aside.getByText('养猫三年我终于敢买真皮沙发了', { exact: true })).toBeVisible();
-  await expect(aside.getByText('买皮沙发踩过坑的先别划走', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('补拍参考和口播台词')).toHaveCount(0);
+  const voicePanel = page.getByLabel('口播台词', { exact: true });
+  await expect(voicePanel.getByText('养猫三年，我终于敢买真皮沙发了。', { exact: true })).toBeVisible();
+  await expect(voicePanel.getByText('买皮沙发踩过坑的，先别划走。', { exact: true })).toBeVisible();
+  await expect(voicePanel.getByText('原声：养猫三年我终于敢买真皮沙发了', { exact: true })).toHaveCount(0);
+  await voicePanel.getByRole('button', { name: /养猫三年，我终于敢买真皮沙发了。/ }).click();
+  await expect(voicePanel.getByText('原声：养猫三年我终于敢买真皮沙发了', { exact: true })).toBeVisible();
+  const panelBox = await page.getByLabel('卖点库', { exact: true }).boundingBox();
+  const voiceBox = await voicePanel.boundingBox();
+  assert(panelBox && voiceBox && voiceBox.y >= panelBox.y + panelBox.height, '口播台词在卖点清单下面，不并排');
   await page.screenshot({ path: path.join(evidence, '01-before-compare.png'), fullPage: true });
 
   // 2. 点「重新对照」：两种对照各一次，显示镜头数、例子、补拍参考和「要你定」。
-  await page.getByLabel('卖点对照模型', { exact: true }).selectOption(provider.id);
+  await expect(page.getByRole('button', { name: '重新对照', exact: true })).toBeDisabled();
+  await page.getByRole('combobox', { name: 'AI 模型', exact: true }).selectOption(provider.id);
   await page.getByRole('button', { name: '重新对照', exact: true }).click();
   await expect.poll(() => calls.length, { timeout: 20_000 }).toBe(2);
   assert.deepEqual(calls.map(call => call.kind), ['materials', 'voice']);
@@ -267,14 +281,43 @@ try {
   assert.deepEqual(calls[0].materials.sort(), ['G1', 'P3', 'S5'], '模型只拿到画面镜头');
   await expect(page.getByText('有镜头 2 段', { exact: true })).toBeVisible();
   await expect(page.getByText('有镜头 1 段', { exact: true })).toBeVisible();
+  // 卖点默认收起成一行；镜头例子在「看依据和限定」里，先点开卖点再点开依据才显示。
+  await expect(page.getByText('手按坐垫，坐垫回弹', { exact: false })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '看依据和限定', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: /^坐垫填充/ }).click();
+  await page.getByRole('button', { name: '看依据和限定', exact: true }).first().click();
   await expect(page.getByText('手按坐垫，坐垫回弹', { exact: false })).toBeVisible();
-  await expect(aside.getByText('补拍参考', { exact: true })).toBeVisible();
-  await expect(aside.getByText(/头层牛皮/)).toBeVisible();
-  await expect(aside.getByText('要你定', { exact: true })).toBeVisible();
-  await expect(aside.getByText('暗示不怕猫抓，卖点库里没有防猫抓的说法', { exact: false })).toBeVisible();
+  // 补拍参考不单独占一栏：卡上打标签，清单顶部汇总。
+  await expect(page.getByText('没拍到镜头 · 补拍参考', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('卖点汇总').getByText(/1 条没拍到镜头（补拍参考）：头层牛皮/)).toBeVisible();
+  await expect(voicePanel.getByText('要你定', { exact: true })).toBeVisible();
+  await expect(voicePanel.getByText('暗示不怕猫抓，卖点库里没有防猫抓的说法', { exact: false })).toBeVisible();
+  await expect(voicePanel.getByText(/1 句要你定/)).toBeVisible();
   await expect(page.getByText('对照已是最新。', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '重新对照', exact: true })).toHaveCount(0);
   await page.screenshot({ path: path.join(evidence, '02-compared.png'), fullPage: true });
+
+  // 「全部展开」一次展开全部卖点，「全部收起」收回成一行一条。
+  const pointToggles = page.getByLabel('卖点库', { exact: true }).getByRole('button', { name: /^(坐垫填充|实木框架|头层牛皮)/ });
+  await expect(pointToggles).toHaveCount(3);
+  await page.getByRole('button', { name: '全部展开', exact: true }).click();
+  for (let index = 0; index < 3; index += 1) await expect(pointToggles.nth(index)).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByText('实木框架的详解', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '全部收起', exact: true }).click();
+  for (let index = 0; index < 3; index += 1) await expect(pointToggles.nth(index)).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByText('实木框架的详解', { exact: true })).toHaveCount(0);
+
+  // 2b. 换模型不算过期：卖点库和素材都没变，不提示重新对照，也不调用模型。
+  await page.getByRole('combobox', { name: 'AI 模型', exact: true }).selectOption(otherProvider.id);
+  await expect.poll(async () => (await json('/api/live-mixcut/ai-model', undefined, 'GET')).selected?.id).toBe(otherProvider.id);
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
+  await page.getByRole('radio', { name: 'AI 写脚本', exact: true }).check();
+  await expect(page.getByRole('combobox', { name: 'AI 模型', exact: true })).toHaveValue(otherProvider.id);
+  await expect(page.getByText('对照已是最新。', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '重新对照', exact: true })).toHaveCount(0);
+  assert.equal(calls.length, 2, '换模型不调用模型');
+  await page.getByRole('combobox', { name: 'AI 模型', exact: true }).selectOption(provider.id);
 
   // 3. 刷新页面：同样输入直接命中缓存，不再调用模型。
   await page.reload({ waitUntil: 'networkidle' });
@@ -292,8 +335,8 @@ try {
   assert.deepEqual(calls.slice(2).map(call => call.kind), ['materials', 'voice']);
   await expect(page.getByText('有镜头 2 段', { exact: true })).toBeVisible();
   await expect(page.getByText('有镜头 1 段', { exact: true })).toBeVisible();
-  // 第 1 版只有两条卖点，都有镜头，补拍参考显示「每条卖点都有镜头」。
-  await expect(aside.getByText('每条卖点都有镜头。', { exact: true })).toBeVisible();
+  // 第 1 版只有两条卖点，都有镜头，清单顶部汇总显示「每条卖点都有镜头」。
+  await expect(page.getByLabel('卖点汇总').getByText('每条卖点都有镜头。', { exact: true })).toBeVisible();
   await page.screenshot({ path: path.join(evidence, '03-library-v2.png'), fullPage: true });
 
   // 5. 换到素材没分析完的批次：提示先分析素材，不出现「重新对照」，也不调用模型。

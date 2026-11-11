@@ -60,7 +60,7 @@ function requireDurations(body: Record<string, unknown>): Partial<Record<ViralPl
 /** 模型没配好时明确提示，不让用户以为已经开写了。 */
 async function resolveModel(providerId: unknown, projectId: string, batchId: string) {
   if (typeof providerId !== 'string' || !providerId) {
-    throw new BatchDomainError('invalid_input', '请选择写文案用的文本模型');
+    throw new BatchDomainError('invalid_input', '请先选「AI 模型」');
   }
   try {
     return await resolveTextJsonModel(providerId, { projectId, refType: 'viral_write', refId: batchId });
