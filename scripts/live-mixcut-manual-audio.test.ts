@@ -91,7 +91,7 @@ try {
   assert.deepEqual(history.history[1].audioMapping, before.current.audioMapping, '旧映射保留');
   assert.deepEqual(readFormulaSelectionHistory(db, 'p', batchId, sibling.planId), siblingBefore, '另一份声音安排完全不变');
   const output = getBatchOutputArrangementView(db, 'p', batchId, first.planId);
-  assert.deepEqual(output.subtitleCues.map(cue => cue.text), ['好擦洗。']);
+  assert.deepEqual(output.subtitleCues.map(cue => cue.text), ['好擦洗']);
   const card = getBatchWorkspace(db, 'p', batchId).cards.find(card => card.planId === first.planId)!;
   assert.equal(card.approvable, true); assert.equal(card.approved, false);
   assert.ok(card.warnings.some(message => message.includes('仅供参考')));

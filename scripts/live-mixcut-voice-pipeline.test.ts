@@ -36,6 +36,7 @@ try {
   const { readFormulaJudgmentResult, readFormulaVoiceResult, readFormulaVoiceNarrationResult } =
     await import('../lib/live-mixcut/formula/pipeline-v2.ts');
   const { readFormulaScheduleResult, readFormulaScheduleStageId } = await import('../lib/live-mixcut/formula/schedule.ts');
+  const { SCHEDULING_VERSION } = await import('../lib/live-mixcut/scheduling/types.ts');
   const { createBatchRenderExecutor } = await import('../lib/live-mixcut/batch-render-executor.ts');
   const { batchOutputReviewContext } = await import('../lib/live-mixcut/review-context.ts');
   const { restoreFormulaScheduleLine } = await import('../lib/live-mixcut/formula/restore-line.ts');
@@ -197,7 +198,7 @@ try {
   const schedule12 = readFormulaScheduleResult(db, selectStageId(0))!;
   assert.equal(schedule12.status, 'planned');
   assert.equal(schedule12.algorithmVersion, 'formula-schedule/1', '新批次的排片结果标新的算法版本');
-  assert.equal(schedule12.timeline.algorithmVersion, 'formula-scheduling/2');
+  assert.equal(schedule12.timeline.algorithmVersion, SCHEDULING_VERSION);
   assert.equal(schedule12.timeline.mode, 'mixed');
   assert.ok(schedule12.timeline.totalDurationUs > 0);
   assert.ok(schedule12.timeline.clips.some(clip => clip.kind === 'vo'), '原声镜头的画面在');

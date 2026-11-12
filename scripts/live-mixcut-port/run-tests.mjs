@@ -1,7 +1,8 @@
-// 实拍混剪搬家期间的测试运行器：每个测试用独立临时数据根，单个超时 4 分钟。
+// 不依赖生产构建的测试运行器：每个测试用独立临时数据根，单个超时 4 分钟。
 // 用法：
 //   node scripts/live-mixcut-port/run-tests.mjs scripts/live-mixcut-*.test.ts   # 跑指定测试，全过才退出 0
-//   node scripts/live-mixcut-port/run-tests.mjs --all                          # 全部实拍回归，无历史豁免
+//   node scripts/live-mixcut-port/run-tests.mjs --all                          # 全部 .test.ts
+//   node scripts/live-mixcut-port/run-tests.mjs --all-built                    # 全部 .test.mjs（需先 npm run build）
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,8 +10,10 @@ import path from 'node:path';
 
 const args = process.argv.slice(2);
 const files = args[0] === '--all'
-  ? fs.readdirSync('scripts').filter(name => /^live-mixcut-.*\.test\.ts$/.test(name)).sort().map(name => `scripts/${name}`)
-  : args;
+  ? fs.readdirSync('scripts').filter(name => name.endsWith('.test.ts')).sort().map(name => `scripts/${name}`)
+  : args[0] === '--all-built'
+    ? fs.readdirSync('scripts').filter(name => name.endsWith('.test.mjs')).sort().map(name => `scripts/${name}`)
+    : args;
 if (!files.length) { console.error('没有要跑的测试'); process.exit(1); }
 
 const results = [];

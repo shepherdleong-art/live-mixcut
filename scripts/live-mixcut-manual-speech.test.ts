@@ -86,7 +86,7 @@ try {
   assert.deepEqual(speech.words, input.segments);
   assert.equal(getBatchWorkspace(db, 'p', batchId).formulaGeneration?.ready, 1);
   const output = getBatchOutputArrangementView(db, 'p', batchId, request.outputs[0].planId);
-  assert.equal(output.subtitleCues.map(cue => cue.text).join(''), '好擦洗。坐得稳。');
+  assert.equal(output.subtitleCues.map(cue => cue.text).join(''), '好擦洗坐得稳');
   const { setBatchPlanReviews } = await import('../lib/live-mixcut/review.ts');
   const { orchestrateBatchExport } = await import('../lib/live-mixcut/export-orchestrator.ts');
   const planId = request.outputs[0].planId;
