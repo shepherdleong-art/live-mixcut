@@ -120,8 +120,9 @@ try {
   const reexportOutput = outputs[1];
   const beforeArchive = resolveBatchOutputMedia(db, 'p', batchId, reexportOutput.planId, 'video', 'artifact');
   const arrange = () => getBatchOutputArrangementView(db, 'p', batchId, reexportOutput.planId);
+  // 纯原声模式没有配音轨道，改配音音量不会改变实际媒体；这里改原声音量，验证真正的新版本再导出。
   applyBatchOutputClipEdit(db, 'p', batchId, reexportOutput.planId, {
-    type: 'set_narration_gain', gainDb: -4,
+    type: 'set_source_gain', gainDb: -4,
     expectedEditRevision: arrange().editRevision, expectedOutputVersionId: arrange().outputVersionId!,
   });
   await work();

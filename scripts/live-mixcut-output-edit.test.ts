@@ -225,7 +225,7 @@ try {
   createOutputVersion(db, planId, { arrangementJson: wordArrangement });
   edit({ type: 'move_clip', clipId: 'slot-a', startUs: 2_000_000 });
   assert.deepEqual(view().subtitleCues.map(cue => [cue.text, cue.startUs, cue.endUs]),
-    [['买沙发前，', 2_100_000, 2_800_000], ['先量尺寸。', 2_900_000, 3_800_000], ['坐得稳', 4_000_000, 5_000_000]],
+    [['买沙发前', 2_100_000, 2_800_000], ['先量尺寸', 2_900_000, 3_800_000], ['坐得稳', 4_000_000, 5_000_000]],
     '逐字时间应组成可读短句，起止沿用首尾真实词边界，不按字数猜时间');
   const groupedCues = view().subtitleCues;
   edit({ type: 'split', clipId: 'slot-a', offsetUs: 1_000_000 });
