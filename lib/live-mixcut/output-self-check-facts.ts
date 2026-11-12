@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3';
+import { readBgmLoudnessForTrack } from '../media-core/bgm-loudness.ts';
 import type {
   OutputSelfCheckAction, OutputSelfCheckClip, OutputSelfCheckCue, OutputSelfCheckInput, OutputSelfCheckSound,
   OutputSelfCheckSourceSpeech,
@@ -163,10 +164,11 @@ export function buildOutputSelfCheckInput(
   });
   const music = record(output?.music);
   const musicTrackId = text(music?.trackId);
+  const storedMusic = musicTrackId ? readBgmLoudnessForTrack(cache.db, musicTrackId) : null;
   const musicStatus = music?.loudnessStatus === 'measured' || music?.loudnessStatus === 'too_short'
-    || music?.loudnessStatus === 'unmeasured' ? music.loudnessStatus : 'unmeasured';
+    || music?.loudnessStatus === 'unmeasured' ? music.loudnessStatus : storedMusic?.status ?? 'unmeasured';
   return { bodyDurationUs: finite(audioPlan.bodyDurationUs) ?? 0, clips, sounds, subtitleCues,
     sourceSpeech: Object.fromEntries(speechByMediaId),
     ...(musicTrackId ? { music: { trackId: musicTrackId, loudnessStatus: musicStatus,
-      autoGainLimited: music?.autoGainLimited === true } } : {}) };
+      autoGainLimited: music?.autoGainLimited === true || storedMusic?.autoGainLimited === true } } : {}) };
 }

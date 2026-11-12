@@ -618,6 +618,18 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
     '收尾是规矩本身，不打审片标记');
 }
 
+// ㉕ 补镜已经越过声音结尾时，多出的画面计入收尾，不能再追加一段 0.76 秒。
+{
+  const materials = [material('S1', [file('S1', { in: 1, out: 2, duration: 2 })])];
+  const input = baseInput({ script: { scriptNumber: '25', copyIndex: 1, lines: ['只有一句。'], codes: ['S1'] }, materials });
+  const { timeline } = build(input, 1.2);
+  assert.equal(timeline.clips.length, 2, '短画面后仍按规矩插入最短 1 秒补镜');
+  assert.equal(timeline.clips.at(-1)!.kind, 'filler');
+  assert.equal(timeline.totalFrames, 50, '补镜结束已经覆盖声音后的收尾，不再重复追加');
+  assert.equal(timeline.totalFrames - microsecondsToFrames(timeline.speechEndUs), 20,
+    '声音后实际留 0.8 秒画面，而不是 0.8 + 0.76 秒');
+}
+
 // 估算时长只作参考：字数为 0 时也给一个最短时长。
 assert.ok(estimatedSpeechUs('') >= 600_000);
 

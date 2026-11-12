@@ -11,7 +11,7 @@
  */
 import { FINAL_EDIT_FPS } from '../../media-core/render-contract.ts';
 
-export const SCHEDULING_VERSION = 'formula-scheduling/5' as const;
+export const SCHEDULING_VERSION = 'formula-scheduling/6' as const;
 
 /** 收尾：最后一句声音之后，最后一个画面多放 0.75 秒。 */
 export const TAIL_US = 750_000;

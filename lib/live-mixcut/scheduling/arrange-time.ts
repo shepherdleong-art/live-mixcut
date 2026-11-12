@@ -323,12 +323,14 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
   }
 
   if (clips.length) {
-    // 收尾：最后一句声音之后画面再留 0.75 秒。这 0.75 秒必须是真实画面——
-    // 先把最后一段的原片往后多放，原片没有余量时才接一段短结尾画面。
+    // 收尾：最后一句声音之后画面总共留约 0.75 秒。补镜若已经越过声音结尾，
+    // 它多出的画面就计入收尾，不能在这段画面结束后再重复追加 0.75 秒。
+    // 这 0.75 秒必须是真实画面——先往后多放原片，原片没有余量时才接短结尾画面。
     // 只把时间线拉长、不补素材，渲染时整段画面会被放慢，违反「不变速」。
     // 接结尾画面时它本身也受 1 秒下限约束，所以收尾会比 0.75 秒略长。
-    let remain = TAIL_FRAMES;
     const last = clips[clips.length - 1];
+    const lastSpeechEndFrame = sounds.reduce((max, sound) => Math.max(max, sound.timelineEndFrame), 0);
+    let remain = Math.max(0, lastSpeechEndFrame + TAIL_FRAMES - last.timelineEndFrame);
     const lastFile = filesByAsset.get(last.assetId);
     if (lastFile) {
       // 口播镜头最多放到被剪掉的倒数和口令之前；其余素材和「多用原片」一样只认文件长度。
