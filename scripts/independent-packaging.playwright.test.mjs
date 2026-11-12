@@ -28,6 +28,7 @@ function media(args) {
 try {
   await fixture.start();
   const context = await fixture.prepareMixed({ productCode: 'PACK08' });
+  const callsAfterPreparation = fixture.calls.length;
   browser = await chromium.launch({ headless: true, executablePath: path.resolve('packaging/runtime/chrome-headless-shell/chrome-headless-shell') });
   page = await browser.newPage({ viewport: { width: 1720, height: 1150 } });
   page.on('pageerror', error => pageErrors.push(error.message));
@@ -62,8 +63,8 @@ try {
   await page.getByRole('radio', { name: '整批统一包装', exact: true }).check();
   await page.getByRole('radio', { name: templates[2][1], exact: true }).check();
   await saveSettings(['overlay-minimal']);
-  const beforeGeneration = fixture.calls.length;
-  assert.equal(beforeGeneration, 2, 'saving/reloading packaging does not start model calls');
+  assert.equal(fixture.calls.length, callsAfterPreparation,
+    `saving/reloading packaging does not start model calls: ${JSON.stringify(fixture.calls)}`);
   await page.getByRole('button', { name: '生成', exact: true }).click();
   let workspace;
   await poll(async () => {
@@ -96,7 +97,7 @@ try {
   await expect(dialog).toBeVisible();
   await dialog.getByLabel('缩放', { exact: true }).fill('1.2');
   await dialog.getByLabel('水平位置', { exact: true }).fill('0.12');
-  await dialog.getByLabel('封面截帧时间', { exact: true }).fill('0.5');
+  await dialog.getByLabel('封面截帧时间', { exact: true }).fill('0.52');
   const fontList = await fixture.request('/api/packaging/system-fonts');
   const font = fontList.fonts.find(item => item.supportsCn);
   assert(font, 'Mac system font catalogue includes a Chinese font');
@@ -117,7 +118,7 @@ try {
   await dialog.getByRole('button', { name: '应用封面', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   arrangement = await read();
-  assert.equal(arrangement.coverTimeUs, 500_000);
+  assert.equal(arrangement.coverTimeUs, 520_000);
   assert.deepEqual(arrangement.coverFraming, { scale: 1.2, offsetX: 0.12, offsetY: 0 });
   assert.equal(arrangement.packaging.varsOverrides.title, '包装技术验收');
   assert.equal(arrangement.packaging.titleFont.family, font.family);
@@ -178,7 +179,7 @@ try {
     const audioStream = streams.find(stream => stream.codec_type === 'audio');
     assert.equal(videoStream.width, 1080); assert.equal(videoStream.height, 1440);
     assert.equal(videoStream.r_frame_rate, '25/1');
-    assert.equal(Number(videoStream.nb_read_frames), 158, '5.5s current V2 body plus 20-frame cover');
+    assert.equal(Number(videoStream.nb_read_frames), 162, '5.68s current V2 body plus 20-frame cover at 25fps');
     assert.equal(audioStream.sample_rate, '48000');
     media(['-ss', '0.4', '-i', video, '-frames:v', '1', path.join(evidence, `${template}-cover-frame.png`)]);
     media(['-ss', '1.5', '-i', video, '-frames:v', '1', path.join(evidence, `${template}-body.png`)]);
@@ -190,7 +191,7 @@ try {
       frames: Number(videoStream.nb_read_frames), durationUs: result.durationUs,
       packaging: arrangement.packaging, coverTimeUs: arrangement.coverTimeUs, coverFraming: arrangement.coverFraming,
       videoChecksum: result.videoChecksum, coverChecksum: result.coverChecksum, audio: { codec: audioStream.codec_name, sampleRate: audioStream.sample_rate } });
-    console.log(`PASS current V2 ${template}: 1080x1440 / 25fps / 158 frames with real cover, font and body packaging`);
+    console.log(`PASS current V2 ${template}: 1080x1440 / 25fps / 162 frames with real cover, font and body packaging`);
   }
   assert.deepEqual(fixture.errors, []);
   assert.deepEqual(pageErrors, []);

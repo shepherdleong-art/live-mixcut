@@ -14,6 +14,8 @@
 - **渲染响度字段重复校验** → `parseRenderedLoudnessFact` 下沉到 `audio-contract`，batch workspace 与 phase E 共用。
 - **BGM 持久化重复且跨层依赖** → 新建 `media-core/bgm-loudness.ts`，曲库写入集中到 `persistBgmLoudnessTrack`；导入和扫描共用，无响度列的旧测试库仍兼容。底层音频测量移入 `media-core/audio-loudness.ts`，live-mixcut 只保留响度缓存和业务策略。
 - **自检入口过长** → 拆为配乐、声音/口令/短句、静音空档、动作、字幕五个纯计算检查函数，入口只负责组合。
+- **浏览器回归发现的派生标记误判** → 排时间渲染在结束重检时不再比较整个 `arrangementJson`；改用正式渲染契约哈希确认音画内容未变，执行检查补写 `productionReady` / `formulaExecution` 不再被误判成人工编辑。
+- **25fps 后过期的浏览器断言** → 审片测试按默认 −8 dB、自动调平后的实际混音计算振幅；导出/包装测试按真实 5.68 秒正文、20 帧封面核对总帧数和源区间。
 
 ## 验证
 
@@ -29,3 +31,4 @@
 - `npx tsc --noEmit`
 - `npm test`
 - 改动文件 ESLint
+- 生产构建后的 `independent-review-editing`、`independent-export-versioning`、`independent-packaging` 浏览器主链

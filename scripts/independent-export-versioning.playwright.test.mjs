@@ -83,7 +83,7 @@ function parseCsv(text) {
   assert.equal(quoted, false, 'CSV quotation is complete');
   return rows;
 }
-async function verifyPublication(c, plan, item, name, expectedGain, expectedSubtitle) {
+async function verifyPublication(c, plan, item, name, expectedNarrationGain, expectedSubtitle) {
   const card = (await workspace(c)).cards.find(entry => entry.planId === plan);
   assert.equal(card.exportStatus, 'exported'); assert.equal(card.formalOutdated, false);
   const formal = card.currentFormalArtifact;
@@ -107,7 +107,7 @@ async function verifyPublication(c, plan, item, name, expectedGain, expectedSubt
   const streams = JSON.parse(probe.stdout).streams;
   const video = streams.find(stream => stream.codec_type === 'video');
   assert.equal(video.width, 1080); assert.equal(video.height, 1440); assert.equal(video.r_frame_rate, '25/1');
-  assert.equal(Number(video.nb_read_frames), 158);
+  assert.equal(Number(video.nb_read_frames), 162);
   assert.equal(streams.find(stream => stream.codec_type === 'audio').sample_rate, '48000');
   const coverFrame = media(['-ss', String(10 / 25), '-i', files.video, '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'png', 'pipe:1']);
   fs.writeFileSync(path.join(fixture.evidence, `${name}-cover-frame.png`), coverFrame);
@@ -117,21 +117,32 @@ async function verifyPublication(c, plan, item, name, expectedGain, expectedSubt
   const meanDifference = coverPixels.reduce((sum, value, i) => sum + Math.abs(value - framePixels[i]), 0) / coverPixels.length;
   assert(meanDifference < 12, `paired cover matches actual video intro: ${meanDifference}`);
   assert((await sharp(files.cover).stats()).channels.some(channel => channel.stdev > 10), 'cover contains actual packaging');
+  const current = await view(c, plan);
+  fs.writeFileSync(path.join(fixture.evidence, `${name}-current.json`), JSON.stringify(current, null, 2));
+  assert.equal(current.narration.gainDb, expectedNarrationGain);
+  const effectiveGainFor = (kind, atUs) => {
+    const sound = current.audioPlan.clips.find(clip => clip.kind === kind
+      && clip.timelineStartUs <= atUs && clip.timelineEndUs > atUs);
+    assert(sound, `${kind} sound covers ${atUs}us`);
+    return Math.min(24, Math.max(-60,
+      (sound.autoGainDb ?? 0) + sound.gainDb + (kind === 'narration' ? current.narration.gainDb : 0)));
+  };
   const pcmBytes = media(['-i', files.video, '-map', '0:a:0', '-af', 'pan=mono|c0=c0', '-ar', '48000', '-f', 'f32le', 'pipe:1']);
   const pcm = Float32Array.from({ length: pcmBytes.length / 4 }, (_, i) => pcmBytes.readFloatLE(i * 4));
-  const tones = [{ at: 20 / 25 + 0.5, hz: 660 }, { at: 20 / 25 + 3.2, hz: 440 }].map(({ at, hz }) => {
+  const tones = [{ kind: 'source', at: 20 / 25 + 0.5, hz: 660 }, { kind: 'narration', at: 20 / 25 + 3.2, hz: 440 }].map(({ kind, at, hz }) => {
     let real = 0, imaginary = 0, power = 0; const start = Math.round(at * 48_000), length = 12_000;
     for (let i = 0; i < length; i++) { const sample = pcm[start + i], phase = 2 * Math.PI * hz * i / 48_000;
       real += sample * Math.cos(phase); imaginary += sample * Math.sin(phase); power += sample ** 2; }
     const amplitude = 2 * Math.hypot(real, imaginary) / length, rms = Math.sqrt(power / length);
+    const expectedGain = effectiveGainFor(kind, Math.round((at - 20 / 25) * 1_000_000));
     const expected = 0.125 * 10 ** (expectedGain / 20);
-    assert(amplitude > expected * 0.85 && amplitude < expected * 1.15, `real ${hz}Hz audio follows ${expectedGain}dB: ${amplitude}`);
-    return { at, hz, amplitude, rms };
+    assert(amplitude > expected * 0.85 && amplitude < expected * 1.15,
+      `real ${hz}Hz audio follows auto + manual ${expectedGain}dB: ${amplitude}`);
+    return { kind, at, hz, expectedGain, amplitude, rms };
   });
-  const current = await view(c, plan);
-  assert.deepEqual(current.clips.map(clip => [clip.sourceStartUs, clip.sourceEndUs]), [[125_000, 2_875_000], [1_000_000, 3_750_000]]);
+  assert.deepEqual(current.clips.map(clip => [clip.sourceStartUs, clip.sourceEndUs]), [[40_000, 2_960_000], [1_000_000, 3_760_000]]);
   assert.equal(current.subtitleCues[1].text, expectedSubtitle);
-  assert.deepEqual(current.subtitleCues.map(cue => [cue.startUs, cue.endUs]), [[125_000, 2_625_000], [2_850_000, 4_650_000]]);
+  assert.deepEqual(current.subtitleCues.map(cue => [cue.startUs, cue.endUs]), [[210_000, 2_710_000], [3_020_000, 4_820_000]]);
   const bodyFrame = media(['-i', files.video, '-vf', 'select=eq(n\\,98)', '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'png', 'pipe:1']);
   fs.writeFileSync(path.join(fixture.evidence, `${name}-body.png`), bodyFrame);
   // A fixture returns real source frames; equal-length G1 trim must appear in formal output.

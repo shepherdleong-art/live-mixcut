@@ -191,7 +191,7 @@ try {
   await inspector.getByRole('button', { name: '试听', exact: true }).click();
   await expect(inspector.getByRole('button', { name: '停止试听', exact: true })).toBeVisible();
   await inspector.getByRole('button', { name: '停止试听', exact: true }).click();
-  await setRangeWithKeys(inspector.getByRole('slider', { name: '背景音乐音量', exact: true }), 'ArrowRight', 6);
+  await setRangeWithKeys(inspector.getByRole('slider', { name: '背景音乐音量', exact: true }), 'ArrowLeft', 4);
   await setRangeWithKeys(inspector.getByRole('slider', { name: '背景音乐淡入时间', exact: true }), 'Home');
   await setRangeWithKeys(inspector.getByRole('slider', { name: '背景音乐淡出时间', exact: true }), 'Home');
   await inspector.getByRole('checkbox', { name: '说话时压低音乐', exact: true }).uncheck();
@@ -236,7 +236,11 @@ try {
     return { ...item, beforeAmplitude, afterAmplitude, ratio };
   });
   const musicAmplitude = tone(editedAudio, intro + 3.2, 1000);
-  assert(musicAmplitude > 0.02 && musicAmplitude < 0.05, 'decoded output contains saved -12 dB background music');
+  const musicEffectiveGainDb = Math.min(24, Math.max(-60,
+    edited.music.gainDb + (edited.music.autoGainDb ?? 0)));
+  const expectedMusicAmplitude = 0.125 * 10 ** (musicEffectiveGainDb / 20);
+  assert(musicAmplitude > expectedMusicAmplitude * 0.9 && musicAmplitude < expectedMusicAmplitude * 1.1,
+    `decoded output follows saved music gain plus automatic leveling: ${musicAmplitude} vs ${expectedMusicAmplitude}`);
   assert(tone(baselineAudio, intro + 3.2, 1000) < 0.001, 'old preview has no added music');
   assert.notEqual(renderEvidence[0].contractHash, renderEvidence.at(-1).contractHash, 'actual render identities distinguish edited content');
   fs.writeFileSync(path.join(fixture.evidence, 'edited-arrangement.json'), JSON.stringify(edited, null, 2));
@@ -287,7 +291,7 @@ try {
     planId: first.planId, untouchedPlanId: second.planId, editRevision: edited.editRevision,
     trimmedOriginalRange: [trimmedView.clips[1].sourceStartUs, trimmedView.clips[1].sourceEndUs],
     replacementRange: [edited.clips[1].sourceStartUs, edited.clips[1].sourceEndUs],
-    framing: edited.clips[1].framing, subtitle: edited.subtitleCues, levels, musicAmplitude, renderEvidence,
+    framing: edited.clips[1].framing, subtitle: edited.subtitleCues, levels, musicAmplitude, musicEffectiveGainDb, renderEvidence,
     uiEditTypes: uiEdits.map(edit => edit.body.type), unchangedOtherOutput: true, staleEditRejected: true, unverifiedRangeRejected: true,
     selfCheckFilterJump: { tone: 'yellow', code: 'single_char_subtitle', startSec: oneCharCueStartSec },
     restartReadback: true, pageErrors, fixtureErrors: fixture.errors,
