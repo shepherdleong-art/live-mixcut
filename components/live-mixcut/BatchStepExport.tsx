@@ -2,7 +2,7 @@
 
 import type { BatchWorkspaceView } from '@/lib/live-mixcut/batch-workspace';
 import { liveMixcutExportRelativeDir } from '@/lib/live-mixcut/export-paths';
-import { renderedLoudnessNeedsAttention } from '@/lib/media-core/audio-contract';
+import { RENDER_LOUDNESS_TOLERANCE_LUFS, renderedLoudnessNeedsAttention } from '@/lib/media-core/audio-contract';
 
 export interface BatchStepExportProps {
   workspace: BatchWorkspaceView;
@@ -216,7 +216,7 @@ export default function BatchStepExport(props: BatchStepExportProps) {
                 >
                   渲染后整体响度 {card.renderedLoudness.integratedLufs!.toFixed(1)} LUFS
                   {loudnessWarning
-                    ? `，偏离目标 ${card.renderedLoudness.targetLufs.toFixed(0)} LUFS 超过 2 LUFS`
+                    ? `，偏离目标 ${card.renderedLoudness.targetLufs.toFixed(0)} LUFS 超过 ${RENDER_LOUDNESS_TOLERANCE_LUFS} LUFS`
                     : `，接近目标 ${card.renderedLoudness.targetLufs.toFixed(0)} LUFS`}
                 </p>
               )}

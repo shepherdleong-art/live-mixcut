@@ -14,7 +14,7 @@ const { computeFingerprintFromBuffer } = await import('../lib/live-mixcut/finger
 const { scanBgmTracks } = await import('../lib/media-core/bgm-catalog.ts');
 const { importFinalEditBgmFiles } = await import('../lib/final-edit/bgm-import.ts');
 const { checkFormulaMusicSelection } = await import('../lib/live-mixcut/formula/settings-music.ts');
-const { effectiveMusicGainDb } = await import('../lib/live-mixcut/bgm-loudness.ts');
+const { effectiveMusicGainDb } = await import('../lib/media-core/bgm-loudness.ts');
 
 function loudnessRow(id: string) {
   return db.prepare('SELECT loudnessJson FROM final_edit_bgm_tracks WHERE id=?').get(id) as { loudnessJson: string } | undefined;

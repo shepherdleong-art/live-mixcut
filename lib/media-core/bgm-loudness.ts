@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type Database from 'better-sqlite3';
-import { assertNoStorageSymlink } from '../media-core/storage-path.ts';
+import { assertNoStorageSymlink } from './storage-path.ts';
 import {
   audioLoudnessFact,
   measureIntegratedLoudness,
@@ -77,7 +77,52 @@ export function readBgmLoudnessForTrack(db: Database.Database, trackId: string):
   }
 }
 
-function writeBgmLoudness(db: Database.Database, trackId: string, fact: BgmLoudnessFact): void {
+export interface PersistBgmLoudnessTrackInput {
+  id: string;
+  relativePath: string;
+  fileFingerprint: string;
+  durationUs: number;
+  format: string;
+  loudness: BgmLoudnessFact | null;
+  scannedAt?: string;
+}
+
+/** 曲库索引的唯一写入形状；旧测试库没有响度列时仍写兼容字段。 */
+export function persistBgmLoudnessTrack(db: Database.Database, input: PersistBgmLoudnessTrackInput): void {
+  const scannedAt = input.scannedAt ?? new Date().toISOString();
+  if (bgmTableHasLoudnessColumn(db)) {
+    const loudness = input.loudness ?? { ...noAudioLoudness('unmeasured'), measuredAt: scannedAt };
+    db.prepare(`INSERT INTO final_edit_bgm_tracks
+      (id, relativePath, fileFingerprint, durationUs, format, loudnessJson, status, errorMessage, scannedAt)
+      VALUES (?, ?, ?, ?, ?, ?, 'ready', NULL, ?)
+      ON CONFLICT(fileFingerprint) DO UPDATE SET
+        relativePath=excluded.relativePath,
+        durationUs=excluded.durationUs,
+        format=excluded.format,
+        loudnessJson=excluded.loudnessJson,
+        status='ready',
+        errorMessage=NULL,
+        scannedAt=excluded.scannedAt`).run(
+      input.id, input.relativePath, input.fileFingerprint, input.durationUs, input.format,
+      serializeBgmLoudness(loudness), scannedAt,
+    );
+    return;
+  }
+  db.prepare(`INSERT INTO final_edit_bgm_tracks
+    (id, relativePath, fileFingerprint, durationUs, format, status, errorMessage, scannedAt)
+    VALUES (?, ?, ?, ?, ?, 'ready', NULL, ?)
+    ON CONFLICT(fileFingerprint) DO UPDATE SET
+      relativePath=excluded.relativePath,
+      durationUs=excluded.durationUs,
+      format=excluded.format,
+      status='ready',
+      errorMessage=NULL,
+      scannedAt=excluded.scannedAt`).run(
+    input.id, input.relativePath, input.fileFingerprint, input.durationUs, input.format, scannedAt,
+  );
+}
+
+export function updateBgmLoudnessForTrack(db: Database.Database, trackId: string, fact: BgmLoudnessFact): void {
   if (!bgmTableHasLoudnessColumn(db)) return;
   db.prepare('UPDATE final_edit_bgm_tracks SET loudnessJson=? WHERE id=?')
     .run(JSON.stringify({ ...fact, status: fact.status, measuredAt: fact.measuredAt ?? new Date().toISOString() }), trackId);
@@ -102,7 +147,7 @@ export async function ensureBgmLoudnessForTrack(db: Database.Database, trackId: 
   const existing = readBgmLoudnessForTrack(db, trackId);
   if (existing) return existing;
   const fact = await measureBgmLoudness(filePath, durationUs, signal);
-  writeBgmLoudness(db, trackId, fact);
+  updateBgmLoudnessForTrack(db, trackId, fact);
   return fact;
 }
 

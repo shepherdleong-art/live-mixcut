@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
   AUDIO_TARGET_LUFS,
   RENDER_LOUDNESS_TOLERANCE_LUFS,
+  parseRenderedLoudnessFact,
   renderedLoudnessNeedsAttention,
 } from '../lib/media-core/audio-contract.ts';
 import { createExportVideoRunner } from '../lib/media-core/export-video-encoder.ts';
@@ -30,6 +31,16 @@ try {
     targetLufs: -16, measuredAt: '2026-11-12T00:00:00.000Z' }), true);
   assert.equal(renderedLoudnessNeedsAttention({ integratedLufs: null, status: 'unmeasured',
     targetLufs: -16, measuredAt: '2026-11-12T00:00:00.000Z' }), false, '测不出不能假装偏离');
+  const measured = { integratedLufs: -15.2, status: 'measured' as const, targetLufs: -16,
+    measuredAt: '2026-11-12T00:00:00.000Z' };
+  assert.deepEqual(parseRenderedLoudnessFact(measured), measured, '成功渲染响度由共享解析器读取');
+  assert.equal(parseRenderedLoudnessFact({ ...measured, integratedLufs: '-15.2' }), null,
+    '实测响度字段类型错误时整条记录不能冒充有效');
+  assert.equal(parseRenderedLoudnessFact({ ...measured, status: 'unknown' }), null);
+  assert.deepEqual(parseRenderedLoudnessFact({ integratedLufs: null, status: 'unmeasured', targetLufs: -16,
+    measuredAt: '2026-11-12T00:00:00.000Z' }), {
+    integratedLufs: null, status: 'unmeasured', targetLufs: -16, measuredAt: '2026-11-12T00:00:00.000Z',
+  });
   console.log('export quality: CPU CRF 20 and rendered loudness threshold passed');
 } finally {
   if (previousEncoder === undefined) delete process.env.CREATIVE_STUDIO_EXPORT_ENCODER;

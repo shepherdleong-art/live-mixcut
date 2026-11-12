@@ -32,7 +32,7 @@ import { batchOutputReviewContext, type BatchReviewContext } from './review-cont
 import { manualMediaForClip, readFormulaManualMedia } from './formula/manual-media.ts';
 import { FINAL_EDIT_FPS } from '../media-core/render-contract.ts';
 import { outputFrameRateReadOnlyReason } from './output-frame-rate.ts';
-import { effectiveMusicGainDb, readBgmLoudness, readBgmLoudnessForTrack } from './bgm-loudness.ts';
+import { effectiveMusicGainDb, readBgmLoudness, readBgmLoudnessForTrack } from '../media-core/bgm-loudness.ts';
 
 /**
  * 检查成片的片段级编辑（等长 trim / replace、变长修剪、删除、插入、分割）

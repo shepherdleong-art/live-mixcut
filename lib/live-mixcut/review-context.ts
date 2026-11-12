@@ -8,7 +8,9 @@ import type { FormulaTimelineResult } from './formula/timeline.ts';
 import { describeFormulaDeviations, describeScheduleFormulaDeviations } from './formula/deviations.ts';
 import { manualMediaForClip } from './formula/manual-media.ts';
 import { readFormulaScheduleStageResult } from './formula/schedule.ts';
-import { checkOutputSelfCheck, type OutputSelfCheckTone } from './output-self-check.ts';
+import {
+  checkOutputSelfCheck, describeOutputSelfCheckLocation, type OutputSelfCheckLocation, type OutputSelfCheckTone,
+} from './output-self-check.ts';
 import { buildOutputSelfCheckInput, type OutputSelfCheckFactsCache } from './output-self-check-facts.ts';
 
 export interface BatchReviewIssue {
@@ -19,6 +21,7 @@ export interface BatchReviewIssue {
   tone?: OutputSelfCheckTone;
   code?: string;
   bodyTimeUs?: number;
+  location?: OutputSelfCheckLocation;
   clipId?: string;
   soundId?: string;
   cueId?: string;
@@ -168,8 +171,11 @@ export function batchOutputReviewContext(db: Database.Database, outputVersionId:
           tone: finding.tone,
           code: finding.code,
           message: finding.message,
-          details: [`位置：第 ${(finding.bodyTimeUs / 1_000_000).toFixed(2)} 秒`],
+          details: [finding.location.kind === 'music'
+            ? `位置：${describeOutputSelfCheckLocation(finding.location)}`
+            : `位置：第 ${(finding.bodyTimeUs / 1_000_000).toFixed(2)} 秒；${describeOutputSelfCheckLocation(finding.location)}`],
           bodyTimeUs: finding.bodyTimeUs,
+          location: finding.location,
           ...(finding.clipId ? { clipId: finding.clipId } : {}),
           ...(finding.soundId ? { soundId: finding.soundId } : {}),
           ...(finding.cueId ? { cueId: finding.cueId } : {}),

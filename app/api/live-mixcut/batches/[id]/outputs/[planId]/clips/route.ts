@@ -15,7 +15,7 @@ import { resolveCoverContractHash } from '@/lib/live-mixcut/cover-contract';
 import { ensureBatchSchedulerStarted } from '@/lib/live-mixcut/bootstrap';
 import { applyFormulaManualClipEdit, type FormulaManualClipEdit } from '@/lib/live-mixcut/formula/manual-clip-edit';
 import { BatchDomainError } from '@/lib/live-mixcut/errors';
-import { ensureBgmTrackLoudness } from '@/lib/live-mixcut/bgm-loudness';
+import { ensureBgmTrackLoudness } from '@/lib/media-core/bgm-loudness';
 import {
   BATCH_NO_STORE_HEADERS,
   batchProjectIdFromRequest,

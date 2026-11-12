@@ -6,7 +6,7 @@ import { assertNoStorageSymlink } from '../../media-core/storage-path.ts';
 import { readBatchBgmPool, type BatchBgmPoolEntry } from '../bgm.ts';
 import { computeFingerprintFromFile, fingerprintsEqual } from '../fingerprint.ts';
 import { BatchDomainError } from '../errors.ts';
-import { bgmLoudnessFields, ensureBgmLoudnessForTrack, readBgmLoudnessForTrack } from '../bgm-loudness.ts';
+import { bgmLoudnessFields, ensureBgmLoudnessForTrack, readBgmLoudnessForTrack } from '../../media-core/bgm-loudness.ts';
 import type { FormulaSettings } from './settings.ts';
 
 export function selectFormulaMusicPool(db: Database.Database, selection: FormulaSettings['bgm']): BatchBgmPoolEntry[] {

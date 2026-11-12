@@ -40,7 +40,7 @@ import { resolveFullRenderContract } from '../cover-contract.ts';
 import { createBatchTask } from '../tasks.ts';
 import path from 'node:path';
 import { dataRoot } from '../../data-root.ts';
-import { ensureBgmTrackLoudness } from '../bgm-loudness.ts';
+import { ensureBgmTrackLoudness } from '../../media-core/bgm-loudness.ts';
 import { buildCoverRenderTaskRequestKey } from '../render-task-key.ts';
 import { readFrozenFormulaManualAudio } from './manual-audio-mapping.ts';
 

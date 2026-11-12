@@ -24,7 +24,7 @@ import { resolveManagedLutPath } from './lut-catalog.ts';
 import { buildBatchNarrationSubtitleCues } from './subtitle-cues.ts';
 import { loadFrozenSubtitleStyle, resolveBatchSubtitleStyle, resolveBatchSubtitleStyleOverride } from './subtitle-style.ts';
 import { readBatchBgmPool, readFrozenMusicPool } from './bgm.ts';
-import { effectiveMusicGainDb, readBgmLoudness, readBgmLoudnessForTrack } from './bgm-loudness.ts';
+import { effectiveMusicGainDb, readBgmLoudness, readBgmLoudnessForTrack } from '../media-core/bgm-loudness.ts';
 import { measureIntegratedLoudness } from './audio-loudness.ts';
 import { AUDIO_TARGET_LUFS, type RenderedLoudnessFact } from '../media-core/audio-contract.ts';
 import { defaultTextStyle } from '../media-core/cover-domain.ts';
