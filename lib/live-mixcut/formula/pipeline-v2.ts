@@ -251,11 +251,9 @@ function schedulingFile(binding: { assetId: string; contentFingerprint: string; 
       logicalCode, durationUs, usableInUs: range.inUs, usableOutUs: range.outUs, speech };
   }
   if (outUs <= inUs) return null;
-  const protectedOutUs = action && action.seen && action.doneUs !== null && action.doneUs > action.startUs
-    ? Math.min(outUs, action.doneUs, action.startUs + 5_000_000) : null;
   return { assetId: binding.assetId, contentFingerprint: binding.contentFingerprint, fileName: binding.sourceName,
     logicalCode, durationUs, usableInUs: inUs, usableOutUs: outUs, speech: null,
-    ...(protectedOutUs !== null ? { protectedInUs: inUs, protectedOutUs } : {}) };
+    action: action ? { startUs: action.startUs, doneUs: action.doneUs, endUs: action.endUs, seen: action.seen } : null };
 }
 
 /**
