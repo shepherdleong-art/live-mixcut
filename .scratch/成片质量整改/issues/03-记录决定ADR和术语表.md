@@ -7,6 +7,7 @@
 **要先做完：** 01（数值定稿后记录）
 
 Status: ready-for-agent
+Execution: claimed
 
 ## ADR-0004 内容
 
