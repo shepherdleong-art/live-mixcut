@@ -34,6 +34,7 @@ import { BATCH_OUTPUT_PRESETS, type BatchOutputPreset } from './output-presets.t
 import { parsePackagingConfig } from '../media-core/packaging-vars.ts';
 import { renderVideoPackaging } from '../media-core/packaging-render.ts';
 import { resolveFormulaRenderAudio } from './formula/render-audio.ts';
+import { combinedSpeechGainDb } from './audio-loudness.ts';
 import { readFormulaMusicSource } from './formula/output-music.ts';
 import { createMusicDuckingEnvelope, musicDuckingExpression, readMusicDucking } from '../media-core/music-ducking.ts';
 import { buildMusicTimeline } from '../media-core/music-timeline.ts';
@@ -1122,7 +1123,7 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
         sourceStartUs: clip.sourceInUs, sourceEndUs: clip.sourceOutUs })));
       for (const [index, clip] of formulaAudio.plan.clips.entries()) {
         const from = (clip.sourceInUs / 1e6).toFixed(6), to = (clip.sourceOutUs / 1e6).toFixed(6);
-        const gain = Math.max(-60, Math.min(24, clip.gainDb + (clip.kind === 'narration' ? narrationGainDb : 0)));
+        const gain = combinedSpeechGainDb(clip.autoGainDb ?? 0, clip.gainDb, clip.kind === 'narration' ? narrationGainDb : 0);
         // Decode the original sound on its own clock. Visual inputs are already
         // seeked; reusing their audio would apply the source offset twice.
         // Preserve delayed source tracks by filling to video time zero first.

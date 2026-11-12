@@ -271,6 +271,8 @@ export interface VideoMediaProbe {
   pixelFormat?: string;
   audioCodec?: string;
   audioSampleRate?: number;
+  /** 第一条音轨的声道数；源文件无音轨时为空。 */
+  audioChannels?: number;
   format?: string;
   errorMessage?: string;
 }
@@ -297,7 +299,7 @@ export function probeVideoMedia(filePath: string, options: { signal?: AbortSigna
   return new Promise((resolve) => {
     try {
       const owned = spawnMediaProcess(resolveFfprobeCandidatePath(),
-        ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,pix_fmt,sample_rate,width,height,r_frame_rate:stream_tags=rotate:stream_side_data=rotation:format=duration,format_name', '-of', 'json', filePath], signal);
+        ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,pix_fmt,sample_rate,channels,width,height,r_frame_rate:stream_tags=rotate:stream_side_data=rotation:format=duration,format_name', '-of', 'json', filePath], signal);
       const child = owned.child;
       signal = owned.signal;
       let out = '';
@@ -341,7 +343,7 @@ export function probeVideoMedia(filePath: string, options: { signal?: AbortSigna
         if (signal?.aborted) { finish(aborted()); return; }
         if (code !== 0) { fallbackToFfmpeg(); return; }
         try {
-          const parsed = JSON.parse(out) as { streams?: Array<{ codec_type?: string; codec_name?: string; pix_fmt?: string; sample_rate?: string; width?: number; height?: number; r_frame_rate?: string; tags?: { rotate?: string }; side_data_list?: Array<{ rotation?: number | string }> }>; format?: { duration?: string; format_name?: string } };
+          const parsed = JSON.parse(out) as { streams?: Array<{ codec_type?: string; codec_name?: string; pix_fmt?: string; sample_rate?: string; channels?: number; width?: number; height?: number; r_frame_rate?: string; tags?: { rotate?: string }; side_data_list?: Array<{ rotation?: number | string }> }>; format?: { duration?: string; format_name?: string } };
           const stream = parsed.streams?.find(({ codec_type }) => codec_type === 'video')
             ?? parsed.streams?.find(({ width, height }) => Number(width) > 0 && Number(height) > 0);
           const audioStream = parsed.streams?.find(({ codec_type }) => codec_type === 'audio');
@@ -357,6 +359,7 @@ export function probeVideoMedia(filePath: string, options: { signal?: AbortSigna
             height: Number(swap ? stream.width : stream.height) || 0,
             fps: parseFrameRateFraction(stream.r_frame_rate),
             hasAudio: Boolean(audioStream),
+            audioChannels: audioStream && Number.isSafeInteger(audioStream.channels) ? Number(audioStream.channels) : undefined,
             videoCodec: stream.codec_name || '',
             pixelFormat: stream.pix_fmt || '',
             audioCodec: audioStream?.codec_name || '',
@@ -412,6 +415,9 @@ function probeVideoMediaWithFfmpeg(filePath: string, ffprobeError: string, signa
       const formatMatch = stderrTail.match(/Input #0,\s*(.+?),\s+from /);
       const videoLine = stderrTail.split(/\r?\n/).find((line) => /Stream .*Video:/.test(line)) || '';
       const audioLine = stderrTail.split(/\r?\n/).find((line) => /Stream .*Audio:/.test(line)) || '';
+      const channelToken = audioLine.match(/,\s*(mono|stereo|[\d.]+(?:\.\d+)?(?:s| channels?))\b/i)?.[1]?.toLowerCase();
+      const audioChannels = channelToken === 'mono' ? 1 : channelToken?.startsWith('stereo') ? 2
+        : channelToken ? Number.parseInt(channelToken, 10) || undefined : undefined;
       const dimensionsMatch = videoLine.match(/Video:[^\n]*?(?:,|\s)(\d{2,6})x(\d{2,6})(?=[,\s\[]|$)/);
       if (!durationMatch || !dimensionsMatch) { failed('ffmpeg metadata output did not contain a readable video stream'); return; }
       const durationSec = Number(durationMatch[1]) * 3600 + Number(durationMatch[2]) * 60 + Number(durationMatch[3]);
@@ -426,6 +432,7 @@ function probeVideoMediaWithFfmpeg(filePath: string, ffprobeError: string, signa
         height: Number(dimensionsMatch[swap ? 1 : 2]) || 0,
         fps: fpsMatch ? Number(fpsMatch[1]) || 0 : 0,
         hasAudio: Boolean(audioLine),
+        audioChannels,
         videoCodec: videoLine.match(/Video:\s*([^,\s]+)/)?.[1] || '',
         pixelFormat: videoLine.match(/Video:[^\n]*?,\s*([A-Za-z0-9_]+)(?:\([^)]*\))?,\s*\d{2,6}x\d{2,6}/)?.[1] || '',
         audioCodec: audioLine.match(/Audio:\s*([^,\s]+)/)?.[1] || '',

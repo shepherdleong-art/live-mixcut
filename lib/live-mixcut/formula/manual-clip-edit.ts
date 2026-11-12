@@ -9,6 +9,8 @@ import { formulaManualMediaTable, readFormulaManualMedia, type FormulaManualMedi
 import { parseFormulaManualSpeech } from './manual-speech.ts';
 import { effectiveFormulaOutputBasis } from './manual-audio-basis.ts';
 import { FINAL_EDIT_FPS } from '../../media-core/render-contract.ts';
+import { resolveSourceFilePath } from '../media-catalog.ts';
+import { measureAudioLoudnessCached, type AudioLoudnessFact } from '../audio-loudness.ts';
 
 export type FormulaManualClipEdit = ({ type: 'replace'; clipId: string } | { type: 'insert'; afterClipId: string | null; timelineStartUs?: number }) & {
   assetId: string; expectedOutputVersionId: string; expectedEditRevision: number; requestKey: string;
@@ -80,6 +82,7 @@ export async function applyFormulaManualClipEdit(db: Database.Database, projectI
   const base = { id: `manual-media:${randomUUID()}`, candidate, inUs: range.inUs, outUs: range.outUs,
     protected: range.protected, origin: 'manual' as const };
   let proof: FormulaManualMediaProof;
+  let loudness: AudioLoudnessFact | undefined;
   if (input.media.sound === 'mute') proof = { ...base, version: 1, sound: 'mute' };
   else {
     if (!candidate.media.hasAudio) throw new BatchDomainError('invalid_input', '新素材没有音轨，不能保留原声');
@@ -142,6 +145,15 @@ export async function applyFormulaManualClipEdit(db: Database.Database, projectI
     }
     proof = { ...base, version: replaces.some(range => range.narration) ? 3 : 2,
       sound: 'source', speechConfirmed: true, segments: speech.segments, previousText, replaces };
+    loudness = await measureAudioLoudnessCached(db, {
+      contentFingerprint: candidate.contentFingerprint,
+      sourceInUs: range.inUs,
+      sourceOutUs: range.outUs,
+      filePath: resolveSourceFilePath(candidate.location),
+      channels: candidate.media.audioChannels,
+      signal,
+    });
+    proof = { ...proof, loudness };
   }
   return db.transaction(() => {
     const current = check();

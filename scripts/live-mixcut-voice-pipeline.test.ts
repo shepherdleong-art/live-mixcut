@@ -38,6 +38,8 @@ try {
   const { readFormulaScheduleResult, readFormulaScheduleStageId } = await import('../lib/live-mixcut/formula/schedule.ts');
   const { SCHEDULING_VERSION } = await import('../lib/live-mixcut/scheduling/types.ts');
   const { createBatchRenderExecutor } = await import('../lib/live-mixcut/batch-render-executor.ts');
+  const { renderBatchOutputVersion } = await import('../lib/live-mixcut/batch-renderer.ts');
+  const { measureIntegratedLoudness } = await import('../lib/live-mixcut/audio-loudness.ts');
   const { batchOutputReviewContext } = await import('../lib/live-mixcut/review-context.ts');
   const { restoreFormulaScheduleLine } = await import('../lib/live-mixcut/formula/restore-line.ts');
   const { runFfmpeg } = await import('../lib/ffmpeg.ts');
@@ -210,10 +212,24 @@ try {
     JOIN live_mixcut_output_versions o ON o.id=f.outputVersionId WHERE f.scheduleStageId=?`).get(scheduleStage12) as
       { id: string; arrangementJson: string };
   const arrangement12 = JSON.parse(output12.arrangementJson) as { formula: { timelineStageId: string; selectionStageId: string };
-    productionReady: boolean; targetDurationUs: number; formulaExecution?: { stageId: string }; audioPlan: { clips: unknown[] } };
+    productionReady: boolean; targetDurationUs: number; formulaExecution?: { stageId: string };
+    audioPlan: { clips: Array<{ kind: 'source' | 'narration'; sourceInUs: number; sourceOutUs: number;
+      timelineStartUs: number; timelineEndUs: number; status: string; measuredLufs: number | null; autoGainDb: number }> } };
   assert.equal(arrangement12.formula.timelineStageId, scheduleStage12, '成片登记的是这次排时间');
   assert.equal(arrangement12.formula.selectionStageId, selectStageId(0));
   assert.equal(arrangement12.targetDurationUs, schedule12.timeline.totalDurationUs, '成片长度以读完为准');
+  assert.equal(schedule12.audioLoudness?.length, schedule12.timeline.sounds.length, '排时间给每段实际人声保存测量事实');
+  assert(schedule12.audioLoudness!.every(fact => fact.status === 'measured' && fact.measuredLufs !== null
+    && Math.abs(fact.autoGainDb - (-16 - fact.measuredLufs)) <= 0.001), '自动音量按实测整体响度计算');
+  assert(arrangement12.audioPlan.clips.every(clip => clip.status === 'measured'), '成片声音计划保存自动调平量');
+  const facilityRender = await renderBatchOutputVersion({ db, projectId: 'p', batchId, batchVersionId: request.batchVersionId,
+    planId: planId(0), outputVersionId: output12.id, outputSize: { width: 64, height: 64 } });
+  for (const clip of arrangement12.audioPlan.clips) {
+    const lufs = await measureIntegratedLoudness({ filePath: facilityRender.videoAbsolutePath,
+      sourceInUs: 800_000 + clip.timelineStartUs, sourceOutUs: 800_000 + clip.timelineEndUs });
+    assert(lufs !== null && Math.abs(lufs + 16) <= 1,
+      `${clip.kind} 渲染后应调到 -16 LUFS，实际 ${lufs}，auto=${clip.autoGainDb}，实测=${clip.measuredLufs}，区间=${clip.sourceInUs}-${clip.sourceOutUs}`);
+  }
   assert.equal(arrangement12.productionReady, true);
   assert.ok(arrangement12.formulaExecution?.stageId, '执行检查已经通过并记在成片上');
   assert.equal((db.prepare('SELECT COUNT(*) AS count FROM live_mixcut_formula_schedule_output_versions').get() as { count: number }).count, 3);
@@ -487,6 +503,36 @@ try {
   assert.equal(manifestAfterReplace.deviations.replacedClips.length, 1, '清单也记下这次人工换片');
   assert.equal(manifestAfterReplace.clips.find(clip => clip.clipId === targetClip!.clipId)?.manualDeviation,
     'source_changed', '非口播换片在清单里不再认成没改动');
+
+  // 13b. 审片换入带原声的画面时，也要按新取用区间测量并叠加自动音量。
+  const audioClip = replacedView.clips.find(clip => clip.assetId === voId);
+  assert.ok(audioClip, '排时间里保留口播原声片段');
+  const voiceFingerprint = (db.prepare('SELECT contentFingerprint FROM live_mixcut_assets WHERE id=?')
+    .get(voId) as { contentFingerprint: string }).contentFingerprint;
+  await applyFormulaManualClipEdit(db, 'p', batchId, planId(0), {
+    type: 'replace', clipId: audioClip!.clipId, assetId: voId,
+    expectedOutputVersionId: replacedView.outputVersionId!, expectedEditRevision: replacedView.editRevision,
+    requestKey: 'schedule-manual-source-loudness',
+    media: { contentFingerprint: voiceFingerprint, inUs: audioClip!.sourceStartUs, outUs: audioClip!.sourceEndUs,
+      protected: null, sound: 'source', segments: [{ text: '好擦洗', startUs: audioClip!.sourceStartUs, endUs: audioClip!.sourceEndUs }],
+      confirmed: true, speechConfirmed: true },
+  });
+  const loudnessView = getBatchOutputArrangementView(db, 'p', batchId, planId(0));
+  const loudSource = loudnessView.audioPlan!.clips.find(clip => clip.kind === 'source')!;
+  assert.equal(loudSource.status, 'measured', '人工换入原声后保存实测响度');
+  const measuredManual = await measureIntegratedLoudness({ filePath: vo, sourceInUs: loudSource.sourceInUs,
+    sourceOutUs: loudSource.sourceOutUs, channels: 1 });
+  assert(measuredManual !== null && Math.abs(loudSource.autoGainDb! - (-16 - measuredManual)) <= 0.001,
+    `人工原声自动音量应按实测计算：${measuredManual} / ${loudSource.autoGainDb}`);
+  const { applyBatchOutputClipEdit: editSourceGain } = await import('../lib/live-mixcut/output-arrangement.ts');
+  const beforeManualGain = getBatchOutputArrangementView(db, 'p', batchId, planId(0));
+  editSourceGain(db, 'p', batchId, planId(0), { type: 'set_source_gain', gainDb: -6,
+    expectedEditRevision: beforeManualGain.editRevision, expectedOutputVersionId: beforeManualGain.outputVersionId! });
+  const afterManualGain = getBatchOutputArrangementView(db, 'p', batchId, planId(0));
+  const manualSource = afterManualGain.audioPlan!.clips.find(clip => clip.kind === 'source')!;
+  assert.equal(manualSource.autoGainDb, loudSource.autoGainDb, '手动音量不能覆盖自动调平量');
+  assert(Math.abs(afterManualGain.formulaPreview!.audioTimeline.clips.find(clip => clip.id === manualSource.id)!.gainDb
+    - (loudSource.autoGainDb! - 6)) <= 0.001, '预览音量等于自动调平加手动音量');
 
   // 14. 排片版本升级后，运行中已有结果按旧输入比较并自动重排一次。
   const autoPlanId = planId(2), autoSelectId = selectStageId(2);
