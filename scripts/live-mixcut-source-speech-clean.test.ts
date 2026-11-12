@@ -57,6 +57,35 @@ const charWords = (text: string) => {
   assert.deepEqual(cleaned.removedHead, ['开始']);
 }
 
+// 3.2 开头连续口令超过三句时继续剪，直到第一句正常台词（真实「走，来，321，开始」）。
+{
+  const text = '走。来。321。开始。买沙发踩过坑的，先别划走。';
+  const cleaned = cleanSourceSpeech({ text, words: charWords(text) });
+  assert.equal(cleaned.text, '买沙发踩过坑的先别划走');
+  assert.deepEqual(cleaned.removedHead, ['走', '来', '321', '开始']);
+}
+
+// 3.3 倒数后单独成句的「开」也要剪（真实「321，开！」）。
+{
+  const text = '321。开。买沙发踩过坑的，先别划走。';
+  const cleaned = cleanSourceSpeech({ text, words: charWords(text) });
+  assert.equal(cleaned.text, '买沙发踩过坑的先别划走');
+  assert.deepEqual(cleaned.removedHead, ['321', '开']);
+}
+
+// 3.4 结尾几个口令词连成一句也要剪；正常「好看」不能误剪。
+{
+  const text = '买沙发踩过坑的，先别划走。好停。';
+  const cleaned = cleanSourceSpeech({ text, words: charWords(text) });
+  assert.equal(cleaned.text, '买沙发踩过坑的先别划走');
+  assert.deepEqual(cleaned.removedTail, ['好停']);
+
+  const keep = '买沙发踩过坑的，先别划走。好看。';
+  const kept = cleanSourceSpeech({ text: keep, words: charWords(keep) });
+  assert.equal(kept.text, '买沙发踩过坑的先别划走好看');
+  assert.deepEqual(kept.removedTail, []);
+}
+
 // 4. 台词本身以「来」开头或以「看」结尾时，不误剪。
 {
   const head = '来。看看这张沙发。来。';
@@ -69,10 +98,18 @@ const charWords = (text: string) => {
   assert.deepEqual(tailClean.removedTail, []);
 }
 
-// 5. 开头最多去掉三句；全都剪光时不改，宁可留着口令也不出空台词。
+// 4.1 正常数字和动词不能被当成倒数或口令。
 {
-  const four = '来。来。来。来。买沙发。';
-  assert.equal(cleanSourceSpeech({ text: four, words: charWords(four) }).text, '来买沙发', '第四句「来」留着');
+  for (const text of ['三千的沙发和三万的沙发差别到底在哪？', '一分钟看懂这张沙发。', '买沙发跟我走。']) {
+    assert.equal(cleanSourceSpeech({ text, words: charWords(text) }).text,
+      text.replace(/[。？]/g, ''), `${text} 不应被清洗`);
+  }
+}
+
+// 5. 开头最多去掉六句；全都剪光时不改，宁可留着口令也不出空台词。
+{
+  const seven = '来。来。来。来。来。来。来。买沙发。';
+  assert.equal(cleanSourceSpeech({ text: seven, words: charWords(seven) }).text, '来买沙发', '第七句「来」留着');
   const allClapper = '三二一开始。OK.';
   const cleaned = cleanSourceSpeech({ text: allClapper, words: charWords(allClapper) });
   assert.equal(cleaned.text, allClapper, '没有台词时原样返回，不剪成空');
