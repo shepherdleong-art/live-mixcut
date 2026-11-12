@@ -410,8 +410,16 @@ export default function BatchUnifiedReviewWorkspace({
     return onReviewPlans(items, decision);
   };
 
+  const confirmSingleRedApproval = (planIds: string[]): boolean => {
+    if (planIds.length !== 1) return true;
+    const red = (films.find(film => film.planId === planIds[0])?.arrangement?.reviewContext?.issues ?? [])
+      .filter(issue => issue.kind === 'self_check' && issue.tone === 'red');
+    return !red.length || window.confirm(`这条成片有 ${red.length} 个红色自检项：\n\n${red.map(issue => `• ${issue.message}`).join('\n')}\n\n仍要通过吗？`);
+  };
+
   const handleBatchReview = async (decision: 'approved' | 'rework' | 'cancelled') => {
     if (reviewPendingRef.current || phaseEBusy !== null) return;
+    if (decision === 'approved' && !confirmSingleRedApproval(selectedPlanIds)) return;
     reviewPendingRef.current = true;
     setReviewPending(true);
     setReviewError(null);
@@ -425,6 +433,7 @@ export default function BatchUnifiedReviewWorkspace({
 
   const handleToggleReview = async (planId: string, currentApproved: boolean) => {
     if (reviewPendingRef.current || phaseEBusy !== null) return;
+    if (!currentApproved && !confirmSingleRedApproval([planId])) return;
     reviewPendingRef.current = true;
     setReviewPending(true);
     setReviewError(null);
@@ -720,7 +729,7 @@ export default function BatchUnifiedReviewWorkspace({
           <BatchReviewInspectorDock
             onRetryTask={onRetryRender}
             retryBusy={phaseEBusy !== null}
-            onJumpToCover={planId => { setSelectedPlanId(planId); setPreviewAsset(null); setSourceSession(null); setPlayheadSec(-10 / 24); setCoverPreviewRequest(value => value + 1); }}
+            onJumpToCover={planId => { setSelectedPlanId(planId); setPreviewAsset(null); setSourceSession(null); setPlayheadSec(-10 / FPS); setCoverPreviewRequest(value => value + 1); }}
             projectId={projectId}
             batchId={batchId}
             outputPreset={activeFilm?.arrangement?.outputPreset ?? outputPreset}
@@ -729,7 +738,7 @@ export default function BatchUnifiedReviewWorkspace({
             inspectorTab={inspectorTab}
             coverEditorOpen={coverEditorOpen}
             onOpenCoverEditor={() => {
-              setPreviewAsset(null); setSourceSession(null); setPlayheadSec(-10 / 24);
+              setPreviewAsset(null); setSourceSession(null); setPlayheadSec(-10 / FPS);
               setCoverPreviewRequest(value => value + 1); setCoverEditorOpen(true);
             }}
             onCloseCoverEditor={() => setCoverEditorOpen(false)}
@@ -791,7 +800,7 @@ export default function BatchUnifiedReviewWorkspace({
             onOpenCoverEditor={(planId) => {
               setSelectedPlanId(planId);
               setInspectorTab('cover');
-              setPreviewAsset(null); setSourceSession(null); setPlayheadSec(-10 / 24);
+              setPreviewAsset(null); setSourceSession(null); setPlayheadSec(-10 / FPS);
               setCoverPreviewRequest(value => value + 1);
               setCoverEditorOpen(true);
             }}

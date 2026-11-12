@@ -3,6 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { probeDurationSec } from '../ffmpeg.ts';
+import {
+  bgmTableHasLoudnessColumn,
+  measureBgmLoudness,
+  persistBgmLoudnessTrack,
+  readBgmLoudness,
+} from './bgm-loudness.ts';
 
 export const BGM_EXTENSIONS = new Set(['.mp3', '.wav', '.m4a', '.aac', '.flac', '.ogg']);
 export interface ScannedBgmTrack { id: string; relativePath: string; fileFingerprint: string; durationUs: number }
@@ -23,14 +29,21 @@ export async function scanBgmTracks(db: Database.Database, storageRoot: string):
   // 枚举失败时直接报错，不拿不完整的文件清单清退旧曲目。
   if (fs.existsSync(root)) visit(root);
   const result: ScannedBgmTrack[] = [];
+  const withLoudness = bgmTableHasLoudnessColumn(db);
   for (const file of files.sort()) {
     try {
       const fingerprint = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
       const relativePath = path.relative(storageRoot, file).split(path.sep).join('/');
       const durationUs = Math.round(await probeDurationSec(file) * 1_000_000);
       const candidateId = fingerprint.slice(0, 32);
-      db.prepare(`INSERT INTO final_edit_bgm_tracks (id, relativePath, fileFingerprint, durationUs, format, status, scannedAt) VALUES (?, ?, ?, ?, ?, 'ready', ?) ON CONFLICT(fileFingerprint) DO UPDATE SET relativePath=excluded.relativePath, durationUs=excluded.durationUs, format=excluded.format, status='ready', errorMessage=NULL, scannedAt=excluded.scannedAt`)
-        .run(candidateId, relativePath, fingerprint, durationUs, path.extname(file).slice(1).toLowerCase(), new Date().toISOString());
+      const existing = withLoudness
+        ? db.prepare('SELECT loudnessJson FROM final_edit_bgm_tracks WHERE fileFingerprint=?').get(fingerprint) as { loudnessJson?: unknown } | undefined
+        : undefined;
+      const loudness = readBgmLoudness(existing?.loudnessJson) ?? await measureBgmLoudness(file, durationUs);
+      persistBgmLoudnessTrack(db, {
+        id: candidateId, relativePath, fileFingerprint: fingerprint, durationUs,
+        format: path.extname(file).slice(1).toLowerCase(), loudness,
+      });
       const authoritative = db.prepare(`SELECT id, relativePath, fileFingerprint, durationUs FROM final_edit_bgm_tracks
         WHERE fileFingerprint=? AND status='ready'`).get(fingerprint) as ScannedBgmTrack | undefined;
       if (!authoritative) throw new Error('BGM 扫描结果未能写入索引');

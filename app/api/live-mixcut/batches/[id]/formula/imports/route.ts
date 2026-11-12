@@ -100,10 +100,10 @@ export async function PATCH(request: NextRequest, route: { params: Promise<{ id:
     } else if (body.action === 'cancel_ai') {
       session = cancelFormulaImportAnalysis(db, projectId, id, body.sessionId, expected);
     } else if (body.action === 'ai') {
-      if (typeof body.providerId !== 'string') throw new BatchDomainError('invalid_input', '请选择用于识别的脚本模型');
+      if (typeof body.providerId !== 'string' || !body.providerId) throw new BatchDomainError('invalid_input', '请先选「AI 模型」');
       let model;
       try { model = await resolveTextJsonModel(body.providerId, { projectId, refType: 'formula_import', refId: body.sessionId }); }
-      catch { throw new BatchDomainError('invalid_input', '所选脚本模型未配置或不可用，请到设置中检查，也可手动选择列'); }
+      catch { throw new BatchDomainError('invalid_input', '所选「AI 模型」未配置或不可用，请到设置中检查，也可手动选择列'); }
       session = await analyzeFormulaImportSession(db, projectId, id, body.sessionId, { ...expected, signal: request.signal }, model);
     } else throw new BatchDomainError('invalid_input', '不支持的导入操作');
     return NextResponse.json(session, { headers: BATCH_NO_STORE_HEADERS });

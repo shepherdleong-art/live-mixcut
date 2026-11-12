@@ -9,19 +9,25 @@ import {
   type NarrationTake, type SchedulingFile, type SchedulingInput, type SchedulingJudgment,
   type SchedulingSlotMaterial, type SchedulingSpeech, type SchedulingWord,
 } from '../lib/live-mixcut/scheduling/index.ts';
+import { withFormulaFrozenActions } from '../lib/live-mixcut/formula/schedule.ts';
+import type { FormulaGenerationRequest } from '../lib/live-mixcut/formula/generation.ts';
 
 const US = 1_000_000;
 
 function file(assetId: string, options: { in?: number; out?: number; duration?: number; speech?: SchedulingSpeech | null;
-  protectedIn?: number; protectedOut?: number } = {}): SchedulingFile {
+  action?: { start: number; done: number | null; end?: number; seen?: boolean } | null } = {}): SchedulingFile {
   return {
     assetId, contentFingerprint: `fp-${assetId}`, fileName: `${assetId}.mp4`, logicalCode: assetId,
     durationUs: Math.round((options.duration ?? 6) * US),
     usableInUs: Math.round((options.in ?? 1) * US),
     usableOutUs: Math.round((options.out ?? 5) * US),
     speech: options.speech ?? null,
-    ...(options.protectedOut === undefined ? {} : { protectedInUs: Math.round((options.protectedIn ?? 1) * US),
-      protectedOutUs: Math.round(options.protectedOut * US) }),
+    ...(options.action === undefined ? {} : { action: options.action === null ? null : {
+      startUs: Math.round(options.action.start * US),
+      doneUs: options.action.done === null ? null : Math.round(options.action.done * US),
+      endUs: Math.round((options.action.end ?? options.action.done ?? options.action.start) * US),
+      seen: options.action.seen ?? true,
+    } }),
   };
 }
 
@@ -67,6 +73,22 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
   return { judgment: null, voiceMode: 'mixed', ...overrides };
 }
 
+// ⓪ 旧定声音阶段只存了 5 秒保护；排时间必须用冻结生成请求里的完整动作打点覆盖它。
+{
+  const oldFile = { ...file('P76', { in: 3.6, out: 31.05 }), protectedOutUs: 5_000_000 };
+  const request = { input: {
+    materialNotes: [{ bindingId: 'binding-p76', analysis: { action: {
+      startUs: 3_600_000, doneUs: 30_600_000, endUs: 31_050_000, seen: true,
+    } } }],
+    materialIndex: { bindings: [{ id: 'binding-p76', assetId: 'P76' }] },
+  } } as unknown as FormulaGenerationRequest;
+  const [enriched] = withFormulaFrozenActions([material('P76', [oldFile])], request);
+  assert.ok(enriched);
+  assert.ok(enriched.files[0]);
+  assert.deepEqual(enriched.files[0].action,
+    { startUs: 3_600_000, doneUs: 30_600_000, endUs: 31_050_000, seen: true });
+}
+
 // ① 普通的一行一个镜头。
 {
   const materials = [material('S1', [file('S1')]), material('S2', [file('S2')]), material('S3', [file('S3')])];
@@ -78,18 +100,88 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
   assert.deepEqual(timeline.clips.map(clip => clip.logicalCode), ['S1', 'S2', 'S3']);
   assert.equal(timeline.clips.filter(clip => clip.kind === 'filler').length, 0);
   // 3 句 × 2 秒 + 0.75 秒收尾。
-  assert.equal(timeline.totalDurationUs, Math.round(6.75 * US), '成片时长以读完为准，最后多放 0.75 秒收尾');
+  assert.equal(timeline.totalDurationUs, 169 * 40_000, '成片时长以读完为准，最后多放 0.76 秒收尾');
 }
 
-// ①.1 动作打点保护：台词只有 1 秒，但动作到 3 秒才完成，镜头不能提前切走。
+// ①.1 落在动作做完：G3 的配音 3.84 秒、做完 5.00 秒，镜头取 1.20～5.04 秒。
 {
-  const materials = [material('P1', [file('P1', { in: 1, out: 5, protectedIn: 1, protectedOut: 3 })]),
-    material('S1', [file('S1')])];
-  const input = baseInput({ script: { scriptNumber: '1', copyIndex: 1, lines: ['第一句文案。', '第二句文案。'], codes: ['P1', 'S1'] }, materials });
-  const { timeline } = build(input, 1);
+  const materials = [material('G3', [file('G3', { in: 0, out: 5.04, duration: 6,
+    action: { start: 0, done: 5 } })]), material('S1', [file('S1')])];
+  const input = baseInput({ script: { scriptNumber: '1', copyIndex: 1, lines: ['撕开假皮看材质。', '后面还有一句。'],
+    codes: ['G3', 'S1'] }, materials });
+  const { timeline } = build(input, index => index === 0 ? 3.84 : 1);
+  const shot = timeline.clips.find(clip => clip.logicalCode === 'G3')!;
+  assert.equal(shot.sourceInUs, Math.round(1.2 * US));
+  assert.equal(shot.sourceOutUs, Math.round(5.04 * US), '结尾齐有效片段结尾，开头按配音长度倒推');
+  assert.equal(shot.timelineEndFrame - shot.timelineStartFrame, 96, '镜头与这行配音等长；收尾留在最后一句之后');
+}
+
+// ①.2 P76 的长动作不再被 5 秒保护截断：取到沙发落地的 30.60 秒附近。
+{
+  const materials = [material('P76', [file('P76', { in: 3.6, out: 31.05, duration: 31.1,
+    action: { start: 3.6, done: 30.6, end: 31.05 } })]), material('S1', [file('S1')])];
+  const input = baseInput({ script: { scriptNumber: '2', copyIndex: 1, lines: ['把沙发搬到位置。', '后面还有一句。'],
+    codes: ['P76', 'S1'] }, materials });
+  const { timeline } = build(input, index => index === 0 ? 2.26 : 1);
+  const shot = timeline.clips.find(clip => clip.logicalCode === 'P76')!;
+  assert.ok(shot.sourceOutUs >= 31 * US, `出点应到动作做完附近，实际 ${shot.sourceOutUs}`);
+  assert.ok(shot.sourceInUs > 28 * US, `不应再从素材开头取，实际 ${shot.sourceInUs}`);
+  assert.ok(shot.timelineEndFrame - shot.timelineStartFrame <= microsecondsToFrames(2.26 * US) + 1,
+    '镜头不能为了动作保护比配音长出超过一帧');
+  const orderedSounds = [...timeline.sounds].sort((left, right) => left.timelineStartUs - right.timelineStartUs);
+  assert.ok(orderedSounds.slice(1).every((sound, index) => sound.timelineStartUs - orderedSounds[index].timelineEndUs <= 1 * US),
+    '动作保护不再在相邻两句声音之间留下超过 1 秒的空档');
+}
+
+// ①.3 S72 当补镜：动作有明确做完时间时，取动作结束附近，不取做完后的静止段。
+{
+  const materials = [material('P1', [file('P1', { in: 1, out: 3 })]),
+    material('S72', [file('S72', { in: 6, out: 13.92, duration: 14,
+      action: { start: 6, done: 9.9, end: 13.92 } })]), material('S1', [file('S1')])];
+  const input = baseInput({ script: { scriptNumber: '3', copyIndex: 1, lines: ['这一行要读四秒四。', '后面还有一句。'],
+    codes: ['P1', 'S1'] }, materials,
+  judgment: { similar: [], bestVo: null, related: [{ lineIndex: 0, assetIds: ['S72'] }] } });
+  const { timeline } = build(input, index => index === 0 ? 4.4 : 1);
+  const filler = timeline.clips.find(clip => clip.kind === 'filler')!;
+  assert.ok(filler.sourceOutUs >= Math.round(10.3 * US) && filler.sourceOutUs <= Math.round(10.5 * US),
+    `补镜结尾应在做完后 0.5 秒附近，实际 ${filler.sourceOutUs}`);
+  assert.ok(filler.sourceInUs < Math.round(8.2 * US), `补镜应包含铺盖动作，实际开头 ${filler.sourceInUs}`);
+}
+
+// ①.4 动作比配音短：从有效片段开头取，放满配音；没有做完时间也从开头取。
+{
+  const materials = [material('P1', [file('P1', { in: 1, out: 5,
+    action: { start: 1, done: 1.6, end: 2 } })]), material('S1', [file('S1')])];
+  const input = baseInput({ script: { scriptNumber: '4', copyIndex: 1, lines: ['动作很短但这一行读三秒。', '后面还有一句。'],
+    codes: ['P1', 'S1'] }, materials });
+  const { timeline } = build(input, index => index === 0 ? 3 : 1);
   const shot = timeline.clips.find(clip => clip.logicalCode === 'P1')!;
   assert.equal(shot.sourceInUs, 1 * US);
-  assert.equal(shot.sourceOutUs, 3 * US, '画面至少覆盖到动作完成');
+  assert.equal(shot.sourceOutUs, 4 * US);
+}
+
+// ①.5 做完时间离有效片段结尾不足余量时，镜头停在有效片段结尾。
+{
+  const materials = [material('P1', [file('P1', { in: 0, out: 5,
+    action: { start: 0, done: 4.8, end: 5 } })]), material('S1', [file('S1')])];
+  const input = baseInput({ script: { scriptNumber: '5', copyIndex: 1, lines: ['这一行读一点二秒。', '后面还有一句。'],
+    codes: ['P1', 'S1'] }, materials });
+  const { timeline } = build(input, index => index === 0 ? 1.2 : 1);
+  const shot = timeline.clips.find(clip => clip.logicalCode === 'P1')!;
+  assert.equal(shot.sourceOutUs, 5 * US, '余量不能顶到有效片段之外');
+  assert.equal(shot.sourceInUs, Math.round(3.8 * US));
+}
+
+// ①.6 没有明确做完时间（持续动作）时，从有效片段开头取。
+{
+  const materials = [material('P1', [file('P1', { in: 2, out: 6,
+    action: { start: 2, done: null, end: 6, seen: true } })]), material('S1', [file('S1')])];
+  const input = baseInput({ script: { scriptNumber: '6', copyIndex: 1, lines: ['持续动作读两秒。', '后面还有一句。'],
+    codes: ['P1', 'S1'] }, materials });
+  const { timeline } = build(input, index => index === 0 ? 2 : 1);
+  const shot = timeline.clips.find(clip => clip.logicalCode === 'P1')!;
+  assert.equal(shot.sourceInUs, 2 * US);
+  assert.equal(shot.sourceOutUs, 4 * US);
 }
 
 // ② 文案里逐字写着口播台词：这一行不配音，由那段口播的原片来说。
@@ -234,9 +326,9 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
   {
     const input = baseInput({ script: { scriptNumber: '9', copyIndex: 1, lines: ['这一行要读两秒四。'], codes: ['P1'] }, materials });
     const { timeline } = build(input, 2.4);
-    // 这个镜头多用原片：58 帧配音 + 18 帧收尾，没有补镜。
+    // 这个镜头多用原片：60 帧配音 + 19 帧收尾，没有补镜。
     assert.equal(timeline.clips.length, 1);
-    assert.equal(timeline.clips[0].timelineEndFrame - timeline.clips[0].timelineStartFrame, Math.round(2.4 * 24) + 18);
+    assert.equal(timeline.clips[0].timelineEndFrame - timeline.clips[0].timelineStartFrame, 60 + 19);
     assert.equal(timeline.clips.filter(clip => clip.kind === 'filler').length, 0);
   }
   // 配音 3.6 秒：P1 放满有效片段，后面插补镜。
@@ -246,7 +338,7 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
     const { timeline } = build(input, 3.6);
     const filler = timeline.clips.filter(clip => clip.kind === 'filler');
     assert.equal(filler.length, 1);
-    assert.ok((filler[0].timelineEndFrame - filler[0].timelineStartFrame) >= 24, '补镜至少 1 秒');
+    assert.ok((filler[0].timelineEndFrame - filler[0].timelineStartFrame) >= 25, '补镜至少 1 秒');
   }
   // 只差 0.2 秒、原片后面也没余量：仍旧插 1 秒补镜，不会一闪而过。
   {
@@ -256,7 +348,7 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
     const { timeline } = build(input, 2.2);
     const filler = timeline.clips.filter(clip => clip.kind === 'filler');
     assert.equal(filler.length, 1);
-    assert.ok((filler[0].timelineEndFrame - filler[0].timelineStartFrame) >= 24);
+    assert.ok((filler[0].timelineEndFrame - filler[0].timelineStartFrame) >= 25);
   }
   // 所有素材的有效片段都不到 1 秒：不能放静帧，直接让这条成片失败。
   {
@@ -274,7 +366,8 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
 {
   // 最后一行挪到片尾，公式里剩下没用上的镜头。
   const vo = material('VO1', [file('VO1', { duration: 8, speech: speech('现场的话', 1, 4) })], { voLine: '现场的话' });
-  const materials = [material('P1', [file('P1')]), material('P2', [file('P2')]), vo, material('P3', [file('P3')]),
+  const materials = [material('P1', [file('P1')]), material('P2', [file('P2')]), vo,
+    material('P3', [file('P3', { in: 1, out: 5, action: { start: 1, done: 4, end: 5 } })]),
     material('W1', [file('W1')], { wide: true }), material('E1', [file('E1')], { wideExperience: true })];
   const judgment: SchedulingJudgment = { similar: [], bestVo: 'VO1', related: [] };
   const input = baseInput({
@@ -285,6 +378,9 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
   const ending = timeline.clips.filter(clip => clip.kind === 'filler' && clip.fillerCause === 'ending');
   assert.ok(ending.length > 0);
   assert.equal(ending[0].logicalCode, 'P3', '公式里没用上的镜头从靠后的开始挑（P3 因最后一行挪走而空出来）');
+  assert.ok(Math.abs(ending[0].sourceInUs - 2.5 * US) <= 40_000, '结尾镜头也按倒推取动作');
+  assert.ok(ending[0].sourceOutUs >= Math.round(4.4 * US) && ending[0].sourceOutUs <= Math.round(5.3 * US),
+    '结尾镜头落到动作做完后，并由收尾继续往后放一点原片');
 }
 {
   // 没有空出来的公式镜头时，用全景展示。
@@ -365,7 +461,7 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
   const { timeline } = build(input, 2);
   const clip = timeline.clips.find(item => item.kind === 'vo')!;
   assert.equal(clip.sourceInUs, framesToMicroseconds(microsecondsToFrames(0.95 * US)), '余量停在被剪掉的倒数结束处');
-  assert.equal(clip.sourceOutUs, framesToMicroseconds(microsecondsToFrames(4.1 * US)), '余量停在被剪掉的口令开始处');
+  assert.equal(clip.sourceOutUs, 4_080_000, '余量停在被剪掉的口令开始处前的最后一个整帧');
 }
 
 // ⑯ 随机生成一批脚本，逐条检查规矩 h。
@@ -461,7 +557,7 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
 {
   const materials = [material('S1', [file('S1')]), material('S2', [file('S2')])];
   const input = baseInput({ script: { scriptNumber: '21', copyIndex: 1, lines: ['第一句。', '第二句。'], codes: ['S1', 'S2'] }, materials });
-  // 4.032 秒不是 24fps 的整帧数，取整会差 9.7 毫秒。
+  // 4.032 秒不是当前帧率的整帧数，取整会有毫秒差。
   const { timeline } = build(input, lineIndex => (lineIndex === 0 ? 4.032 : 3.624));
   for (const sound of timeline.sounds.filter(sound => sound.kind === 'narration')) {
     assert.equal(sound.timelineEndUs - sound.timelineStartUs, sound.sourceOutUs - sound.sourceInUs,
@@ -497,10 +593,10 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
   const { timeline } = build(input, 2);
   assert.equal(timeline.clips.length, 1, '原片有余量时不接第二段画面');
   const last = timeline.clips[0];
-  assert.equal(last.timelineEndFrame - last.timelineStartFrame, 48 + 18, '收尾仍然是 0.75 秒');
+  assert.equal(last.timelineEndFrame - last.timelineStartFrame, 50 + 19, '收尾仍然是 0.76 秒');
   assert.equal(microsecondsToFrames(last.sourceOutUs) - microsecondsToFrames(last.sourceInUs),
     last.timelineEndFrame - last.timelineStartFrame, '收尾多放的是原片，时间线长度等于原片长度');
-  assert.equal(timeline.totalFrames, 66);
+  assert.equal(timeline.totalFrames, 69);
 }
 
 // ㉔ 原片没有余量：接一段短结尾画面补上收尾；结尾画面同样不短于 1 秒。
@@ -512,14 +608,26 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
   const tail = timeline.clips.at(-1)!;
   assert.equal(tail.kind, 'filler');
   assert.equal(tail.fillerCause, 'ending');
-  assert.equal(tail.timelineEndFrame - tail.timelineStartFrame, 24, '结尾画面至少 1 秒，收尾比 0.75 秒略长');
-  assert.equal(timeline.totalFrames, 48 + 24, '总长是声音 + 至少 1 秒结尾画面');
+  assert.equal(tail.timelineEndFrame - tail.timelineStartFrame, 25, '结尾画面至少 1 秒，收尾比 0.76 秒略长');
+  assert.equal(timeline.totalFrames, 50 + 25, '总长是声音 + 至少 1 秒结尾画面');
   for (const clip of timeline.clips) {
     assert.equal(microsecondsToFrames(clip.sourceOutUs) - microsecondsToFrames(clip.sourceInUs),
       clip.timelineEndFrame - clip.timelineStartFrame, `画面 ${clip.logicalCode} 不许变速`);
   }
   assert.ok(!timeline.marks.some(mark => mark.type === 'filler' && mark.lineIndexes.length === 0),
     '收尾是规矩本身，不打审片标记');
+}
+
+// ㉕ 补镜已经越过声音结尾时，多出的画面计入收尾，不能再追加一段 0.76 秒。
+{
+  const materials = [material('S1', [file('S1', { in: 1, out: 2, duration: 2 })])];
+  const input = baseInput({ script: { scriptNumber: '25', copyIndex: 1, lines: ['只有一句。'], codes: ['S1'] }, materials });
+  const { timeline } = build(input, 1.2);
+  assert.equal(timeline.clips.length, 2, '短画面后仍按规矩插入最短 1 秒补镜');
+  assert.equal(timeline.clips.at(-1)!.kind, 'filler');
+  assert.equal(timeline.totalFrames, 50, '补镜结束已经覆盖声音后的收尾，不再重复追加');
+  assert.equal(timeline.totalFrames - microsecondsToFrames(timeline.speechEndUs), 20,
+    '声音后实际留 0.8 秒画面，而不是 0.8 + 0.76 秒');
 }
 
 // 估算时长只作参考：字数为 0 时也给一个最短时长。

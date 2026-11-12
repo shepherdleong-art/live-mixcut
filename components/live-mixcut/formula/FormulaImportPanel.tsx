@@ -10,8 +10,7 @@ import type { FormulaScriptInput, FormulaScriptFields } from '@/lib/live-mixcut/
 import FormulaScriptRowEditor from './FormulaScriptRowEditor';
 import FormulaGenerationSettings from './FormulaGenerationSettings';
 import ViralScriptPanel, { type ViralScriptSource } from '@/components/live-mixcut/viral/ViralScriptPanel';
-
-type InputsWithModels = FormulaInputsView & { aiProviders?: Array<{ id: string; name: string; model: string }> };
+import AiModelBar, { useAiModelChoice } from '@/components/live-mixcut/AiModelBar';
 
 async function read<T>(response: Response): Promise<T> {
   const body = await response.json();
@@ -25,14 +24,24 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
   projectId: string; batchId: string; step: 0 | 1; onSummary: (summary: FormulaInputSummary) => void;
   onGenerated: () => Promise<void>; onInputRevised: () => Promise<void>; progress?: ReactNode; readOnly: boolean;
 }) {
-  const [inputs, setInputs] = useState<InputsWithModels | null>(null);
+  const [inputs, setInputs] = useState<FormulaInputsView | null>(null);
   const [session, setSession] = useState<FormulaImportSessionView | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [excludeErrors, setExcludeErrors] = useState(false);
   const [showAll, setShowAll] = useState(false);
-  const [providerId, setProviderId] = useState('');
+  // 实拍混剪共用的一个「AI 模型」（工单 13）：分析素材、识别表头、提卖点、对照、写文案、配镜、改文案都用它。
+  const aiModel = useAiModelChoice();
+  const aiModelId = aiModel.modelId;
+  // 哪些步骤正在跑：有一个在跑就不能换模型，停了才能换。
+  const [modelLocks, setModelLocks] = useState<ReadonlySet<string>>(() => new Set());
+  const setModelLock = useCallback((source: string, locked: boolean) => setModelLocks(current => {
+    if (current.has(source) === locked) return current;
+    const next = new Set(current);
+    if (locked) next.add(source); else next.delete(source);
+    return next;
+  }), []);
   const [aiRequested, setAiRequested] = useState(false);
   const [stoppingAi, setStoppingAi] = useState(false);
   // 脚本来源二选一：默认导入脚本表，现有流程和以前完全一样。
@@ -48,7 +57,7 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
   const label = '脚本表';
   const url = `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/imports?projectId=${encodeURIComponent(projectId)}`;
   const load = useCallback(async (signal?: AbortSignal) => {
-    const value = await read<InputsWithModels>(await fetch(url, { cache: 'no-store', signal }));
+    const value = await read<FormulaInputsView>(await fetch(url, { cache: 'no-store', signal }));
     if (signal?.aborted) return;
     setInputs(value);
     setSession(value.drafts.find(item => item.kind === kind && item.baseRevision === value.revision) ?? null);
@@ -56,7 +65,7 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
   }, [url, kind, batchId, onSummary]);
   useEffect(() => {
     const controller = new AbortController();
-    void fetch(url, { cache: 'no-store', signal: controller.signal }).then(read<InputsWithModels>).then(value => {
+    void fetch(url, { cache: 'no-store', signal: controller.signal }).then(read<FormulaInputsView>).then(value => {
       if (controller.signal.aborted) return;
       setInputs(value);
       setSession(value.drafts.find(item => item.kind === kind && item.baseRevision === value.revision) ?? null);
@@ -131,7 +140,7 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
       const next = await read<FormulaImportSessionView>(await fetch(url, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         signal: controller?.signal,
         body: JSON.stringify({ action, sessionId: current.id, expectedRevision: current.baseRevision,
-          expectedDraftRevision: current.draftRevision, mapping, providerId: providerId || inputs?.aiProviders?.[0]?.id }) }));
+          expectedDraftRevision: current.draftRevision, mapping, providerId: aiModelId }) }));
       if (controller?.signal.aborted) return;
       setSession(next);
       setMessage(action === 'ai' ? `AI 已识别列对应，已逐行检查 ${next.preview.rowCount} 行原始资料。` : '已保存列对应，预览已更新。');
@@ -154,7 +163,7 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
     aiController.current = null; setAiRequested(false);
     try {
       // 识别开始时服务端会推进修订，先读取最新身份再取消，刷新页面后也能停止。
-      const latest = await read<InputsWithModels>(await fetch(url, { cache: 'no-store' }));
+      const latest = await read<FormulaInputsView>(await fetch(url, { cache: 'no-store' }));
       const current = latest.drafts.find(item => item.id === session.id);
       if (current?.extraction?.state === 'running') {
         await read(await fetch(url, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
@@ -162,7 +171,7 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
             expectedDraftRevision: current.draftRevision }) }));
       }
       await load();
-      setMessage('已停止识别，预览保留。选好模型后点击「重新用 AI 识别」。');
+      setMessage('已停止识别，预览保留。需要时再点「重新用 AI 识别」。');
     } catch (err) {
       setError(err instanceof Error ? err.message : '停止失败，请重试');
       await load().catch(() => {});
@@ -224,36 +233,27 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
       {busy && <p role="status" className="text-sm text-ink-secondary">正在处理…</p>}
       {error && <p role="alert" className="text-sm text-fail">{error}</p>}
       {message && <p role="status" className="text-sm text-ok">{message}</p>}
-      {step === 0 && inputs && <fieldset disabled={readOnly}><FormulaVideoImportPanel projectId={projectId} batchId={batchId} inputRevision={inputs.revision} readOnly={readOnly} onChanged={load} /></fieldset>}
+      <AiModelBar choice={aiModel} locked={modelLocks.size > 0 || aiRunning || aiRequested || stoppingAi} />
+      {step === 0 && inputs && <fieldset disabled={readOnly}><FormulaVideoImportPanel projectId={projectId} batchId={batchId} inputRevision={inputs.revision} readOnly={readOnly} onChanged={load}
+        aiModelId={aiModelId} onModelLock={setModelLock} /></fieldset>}
       {step === 1 && <ViralScriptPanel projectId={projectId} batchId={batchId} source={scriptSource} onSourceChange={setScriptSource} readOnly={readOnly}
-        onInputChanged={load}
+        onInputChanged={load} aiModelId={aiModelId} onModelLock={setModelLock}
         importView={<>
         <div className="card space-y-3 p-4">
         <h2 className="text-base font-semibold text-ink">导入脚本与公式</h2>
         <p className="text-sm text-ink-secondary">导入脚本表，保留原脚本序号、镜头顺序、目标时长和文案。</p>
         {needsMapping && <div className="flex flex-wrap items-center gap-2">
-          <label className="text-sm text-ink">表格识别模型
-            <select aria-label="表格识别模型" className="ml-2 rounded-lg border border-hairline bg-surface px-3 py-2 text-sm text-ink"
-              value={providerId || inputs?.aiProviders?.[0]?.id || ''}
-              disabled={readOnly || !!editing || stoppingAi || (busy && !aiRequested && !aiRunning) || !inputs?.aiProviders?.length}
-              onChange={event => {
-                setProviderId(event.target.value);
-                if (aiRequested || aiRunning) void stopRecognition();
-              }}>
-              {!inputs?.aiProviders?.length && <option value="">暂无可用脚本模型</option>}
-              {inputs?.aiProviders?.map(provider => <option key={provider.id} value={provider.id}>{provider.name} · {provider.model}</option>)}
-            </select>
-          </label>
-          <button type="button" className="btn-secondary" disabled={controlsBusy || aiRunning || aiRequested || !inputs?.aiProviders?.length} onClick={() => void modify('ai')}>
+          <button type="button" className="btn-secondary" disabled={controlsBusy || aiRunning || aiRequested || !aiModelId} onClick={() => void modify('ai')}>
             {aiRunning || aiRequested ? 'AI 正在识别…' : session?.extraction ? '重新用 AI 识别' : '用 AI 识别表头'}
           </button>
           {(aiRunning || aiRequested || stoppingAi) && <button type="button" className="btn-secondary" disabled={stoppingAi} onClick={() => void stopRecognition()}>
             {stoppingAi ? '正在停止…' : '停止识别'}
           </button>}
+          {!aiModelId && <span className="text-xs text-warn">先在页面最上面选「AI 模型」。</span>}
         </div>}
         <p className="text-xs text-ink-secondary">{headersRead
           ? '表头已对上，原表已按列名直接读入，不用识别。'
-          : needsMapping ? '表头对不上：选模型识别，或手动选择列。读取原表本身不会调用 AI。' : '先导入脚本表；表头对得上就直接读入，不用识别。'}</p>
+          : needsMapping ? '表头对不上：用 AI 识别（用页面最上面的「AI 模型」），或手动选择列。读取原表本身不会调用 AI。' : '先导入脚本表；表头对得上就直接读入，不用识别。'}</p>
         <label className={`inline-flex cursor-pointer items-center rounded-lg border border-hairline bg-surface px-3 py-2 text-sm text-ink focus-within:ring-2 focus-within:ring-accent ${controlsBusy || !inputs ? 'opacity-50' : 'hover:bg-surface-subtle'}`}>
           <span>选择{label}（XLSX）</span>
           <input type="file" accept=".xlsx" aria-label={`选择${label}`} disabled={controlsBusy || !inputs}

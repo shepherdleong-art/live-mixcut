@@ -70,6 +70,10 @@ interface Props {
   readOnly: boolean;
   /** 确认后通知外壳重新读资料版本，第二步的脚本列表才能刷新出来。 */
   onInputChanged?: () => void;
+  /** 页面最上面选的「AI 模型」（工单 13）；配镜、重配、补写都用它。空字符串表示还没选。 */
+  aiModelId: string;
+  /** 配镜或修改进行中时锁住「AI 模型」，停了才能换。 */
+  onModelLock?: (source: string, locked: boolean) => void;
 }
 
 async function readJson<T>(response: Response): Promise<T> {
@@ -285,10 +289,9 @@ function FilmCard({ film, editable, busy, hasModel, onSaveLine, onRerank, onSwap
   </section>;
 }
 
-export default function ScriptReviewTable({ projectId, batchId, readOnly, onInputChanged }: Props) {
+export default function ScriptReviewTable({ projectId, batchId, readOnly, onInputChanged, aiModelId, onModelLock }: Props) {
   const [view, setView] = useState<ReviewResponse | null>(null);
-  const [models, setModels] = useState<ModelView[]>([]);
-  const [providerId, setProviderId] = useState('');
+  const providerId = aiModelId;
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState('');
@@ -304,14 +307,12 @@ export default function ScriptReviewTable({ projectId, batchId, readOnly, onInpu
 
   const apply = useCallback((next: ReviewResponse) => {
     setView(next);
-    // 修改接口只回视图、不回模型列表时，保留已经拿到的模型，别让下拉框变空。
-    const list = next.models ?? [];
-    if (list.length) {
-      setModels(list);
-      setProviderId(current => current || list[0]!.id);
-    }
     setSupplementPlatform(current => current || next.edit?.platforms[0] || '');
   }, []);
+
+  // 配镜、重配、补写进行中时锁住「AI 模型」；卸载时放开。
+  useEffect(() => { onModelLock?.('script-review', busy); }, [busy, onModelLock]);
+  useEffect(() => () => onModelLock?.('script-review', false), [onModelLock]);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     const next = await readJson<ReviewResponse>(await fetch(baseUrl, { cache: 'no-store', signal }));
@@ -339,7 +340,7 @@ export default function ScriptReviewTable({ projectId, batchId, readOnly, onInpu
         method, headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ action, ...payload }),
       }));
-      apply({ ...body.view, models: body.models });
+      apply(body.view);
       setMessage(body.message ?? '已保存');
       return true;
     } catch (err) {
@@ -368,7 +369,7 @@ export default function ScriptReviewTable({ projectId, batchId, readOnly, onInpu
     setConfirming(true); setError(''); setMessage('');
     try {
       const result = await readJson<{ view: ReviewView; created: boolean }>(await fetch(confirmUrl, { method: 'POST' }));
-      apply({ ...result.view, models });
+      apply(result.view);
       setMessage(result.created
         ? '已确认。第二步的「脚本与口播」会列出这些脚本，每行固定 1 份。'
         : '这批已经确认过了，直接使用已有的确认记录。');
@@ -383,7 +384,7 @@ export default function ScriptReviewTable({ projectId, batchId, readOnly, onInpu
   const shown = useMemo(() => onlyFlagged ? planned.filter(hasFlags) : planned, [onlyFlagged, planned]);
   const flaggedCount = useMemo(() => planned.filter(hasFlags).length, [planned]);
   const editable = Boolean(view && view.state === 'scheduled' && view.edit?.canEdit && !readOnly);
-  const hasModel = Boolean(providerId && models.some(model => model.id === providerId));
+  const hasModel = Boolean(providerId);
   const supplementNumber = Math.max(1, Math.min(5, Math.floor(Number(supplementCount) || 1)));
   const canSupplement = editable && hasModel && Boolean(view?.edit)
     && supplementNumber <= (view?.edit?.unusedTemplates ?? 0) && Boolean(supplementPlatform);
@@ -412,14 +413,7 @@ export default function ScriptReviewTable({ projectId, batchId, readOnly, onInpu
         {view.state === 'stale' ? '配镜之后文案或份次有变化，需要重新配镜。' : '配镜会每条文案调用一次文本模型；同样的文案和素材第二次不再调用。'}
       </p>
       <div className="flex flex-wrap items-center gap-2">
-        <label className="text-sm text-ink">配镜用的文本模型
-          <select aria-label="配镜用的文本模型" className="ml-2 rounded border border-hairline bg-surface px-2 py-1 text-sm"
-            value={providerId} disabled={readOnly || busy}
-            onChange={event => setProviderId(event.target.value)}>
-            {models.map(item => <option key={item.id} value={item.id}>{item.name} · {item.model}</option>)}
-          </select>
-        </label>
-        {!models.length && <span className="text-sm text-fail">还没有可用的文本模型，请先到设置里配置</span>}
+        {!providerId && <span className="text-sm text-warn">先在页面最上面选「AI 模型」，才能配镜。</span>}
         <button type="button" className="btn-primary" disabled={!view.canSchedule || readOnly || busy || !providerId}
           onClick={() => void schedule()}>
           {busy ? '正在配镜…' : view.state === 'stale' ? '重新配镜' : '开始配镜'}
@@ -429,14 +423,7 @@ export default function ScriptReviewTable({ projectId, batchId, readOnly, onInpu
 
     {editable && <div className="space-y-2 rounded-lg border border-hairline bg-surface-subtle p-3">
       <div className="flex flex-wrap items-center gap-2">
-        <label className="text-sm text-ink">修改用的文本模型
-          <select aria-label="修改用的文本模型" className="ml-2 rounded border border-hairline bg-surface px-2 py-1 text-sm"
-            value={providerId} disabled={busy}
-            onChange={event => setProviderId(event.target.value)}>
-            {models.map(item => <option key={item.id} value={item.id}>{item.name} · {item.model}</option>)}
-          </select>
-        </label>
-        {!models.length && <span className="text-xs text-fail">还没有可用的文本模型，重配和补写前请先到设置里配置</span>}
+        {!providerId && <span className="text-xs text-warn">重配和补写要用模型：先在页面最上面选「AI 模型」。</span>}
         <span className="text-xs text-ink-tertiary">改文案不花钱；重配这一行只为这条文案调一次排序。</span>
       </div>
       <div className="flex flex-wrap items-center gap-2 border-t border-hairline pt-2">

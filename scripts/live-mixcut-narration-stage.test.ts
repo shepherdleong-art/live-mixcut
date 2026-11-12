@@ -78,7 +78,10 @@ try {
   const executor = createFormulaStageExecutor();
   const executors = [executor, createBatchRenderExecutor()];
   await runPendingOnce({ db, workerId: 'tts-pipeline', concurrency: 2, executors, log: () => {} });
-  assert(getBatchWorkspace(db, 'p', batchId).cards.every(card => card.approvable), '配音到排片、检查和封面均自动完成');
+  const stageCards = getBatchWorkspace(db, 'p', batchId).cards;
+  assert(stageCards.every(card => card.approvable),
+    `配音到排片、检查和封面均自动完成：${JSON.stringify(stageCards.map(card => ({ status: card.status, blockers: card.blockers,
+      executionTask: card.executionTask, coverTask: card.coverTask, fullRenderTask: card.fullRenderTask })))}`);
   const views = request.outputs.map(output => readFormulaNarration(db, 'p', batchId, output.planId));
   assert(views.every(view => view.result?.status === 'ready'), '每份自动推进到实际配音，不依赖浏览器续跑');
   assert.notEqual(views[0].stageId, views[1].stageId);
@@ -106,8 +109,8 @@ try {
   process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
   for (const timeline of timelines) {
     assert(timeline.result?.status === 'planned');
-    assert.equal(timeline.result.duration.bodyFrames, 48, '只有两秒画面，参考16秒不允许循环凑长');
-    assert.equal(timeline.result.duration.totalFrames, 68, '封面只加一次20帧');
+    assert.equal(timeline.result.duration.bodyFrames, 50, '只有两秒画面，参考16秒不允许循环凑长');
+    assert.equal(timeline.result.duration.totalFrames, 70, '封面只加一次20帧');
     assert(timeline.result.issues.some(issue => issue.code === 'target_deviation'));
     assert.equal(timeline.result.audio[0].sourceOutUs, 1_000_000, '配音完整保留实际一秒长度');
   }

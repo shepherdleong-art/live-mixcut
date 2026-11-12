@@ -32,6 +32,7 @@ export function effectiveFormulaOutputBasis(db: Database.Database, projectId: st
     sources.push({ mediaId: proof.id, manualMediaId: proof.id, kind: 'source', slotId: proof.id,
       assetId: proof.candidate.assetId, contentFingerprint: proof.candidate.contentFingerprint,
       sourceDurationUs: proof.candidate.media.durationUs, verifiedInUs: proof.inUs, verifiedOutUs: proof.outUs,
+      ...(proof.loudness ? { loudness: proof.loudness } : {}),
       words: proof.segments.map((segment, i) => ({ id: `${proof.id}:word:${i}`, text: segment.text,
         sourceInUs: segment.startUs, sourceOutUs: segment.endUs })) });
     for (const old of proof.replaces) for (const clip of clips.filter(clip => clip.formulaSourceId === proof.id)) {

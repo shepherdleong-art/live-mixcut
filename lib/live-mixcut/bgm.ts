@@ -1,7 +1,8 @@
 import type Database from 'better-sqlite3';
+import { bgmLoudnessFields, bgmTableHasLoudnessColumn, readBgmLoudness, type BgmLoudnessFields } from '../media-core/bgm-loudness.ts';
 
 /** 冻结的 BGM 池条目:身份 + 受管相对路径 + 内容指纹,全部在锁定时快照。 */
-export interface BatchBgmPoolEntry {
+export interface BatchBgmPoolEntry extends BgmLoudnessFields {
   trackId: string;
   relativePath: string;
   fileFingerprint: string;
@@ -25,15 +26,22 @@ export const BATCH_MUSIC_SELECTION_KEY = 'batchMusicSelection';
  */
 export function readBatchBgmPool(db: Database.Database): BatchBgmPoolEntry[] {
   try {
+    const withLoudness = bgmTableHasLoudnessColumn(db);
     const rows = db.prepare(`
-      SELECT id AS trackId, relativePath, fileFingerprint, durationUs
+      SELECT id AS trackId, relativePath, fileFingerprint, durationUs${withLoudness ? ', loudnessJson' : ''}
       FROM final_edit_bgm_tracks
       WHERE status = 'ready'
       ORDER BY relativePath, id
-    `).all() as Array<{ trackId: string; relativePath: string; fileFingerprint: string; durationUs: number }>;
+    `).all() as Array<{ trackId: string; relativePath: string; fileFingerprint: string; durationUs: number; loudnessJson?: unknown }>;
     return rows.filter((row) => (
       row.trackId && row.relativePath && row.fileFingerprint
-    ));
+    )).map(row => ({
+      trackId: row.trackId,
+      relativePath: row.relativePath,
+      fileFingerprint: row.fileFingerprint,
+      durationUs: row.durationUs,
+      ...bgmLoudnessFields(readBgmLoudness(row.loudnessJson)),
+    }));
   } catch {
     return [];
   }
@@ -77,7 +85,8 @@ export function readFrozenMusicPool(defaultsJson: unknown): BatchBgmPoolEntry[] 
     const relativePath = typeof record.relativePath === 'string' ? record.relativePath : '';
     const fileFingerprint = typeof record.fileFingerprint === 'string' ? record.fileFingerprint : '';
     return trackId && relativePath && fileFingerprint
-      ? [{ trackId, relativePath, fileFingerprint, durationUs: Number(record.durationUs) || 0 }]
+      ? [{ trackId, relativePath, fileFingerprint, durationUs: Number(record.durationUs) || 0,
+        ...bgmLoudnessFields(readBgmLoudness(record)) }]
       : [];
   });
 }

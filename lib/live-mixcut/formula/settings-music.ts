@@ -6,6 +6,7 @@ import { assertNoStorageSymlink } from '../../media-core/storage-path.ts';
 import { readBatchBgmPool, type BatchBgmPoolEntry } from '../bgm.ts';
 import { computeFingerprintFromFile, fingerprintsEqual } from '../fingerprint.ts';
 import { BatchDomainError } from '../errors.ts';
+import { bgmLoudnessFields, ensureBgmLoudnessForTrack, readBgmLoudnessForTrack } from '../../media-core/bgm-loudness.ts';
 import type { FormulaSettings } from './settings.ts';
 
 export function selectFormulaMusicPool(db: Database.Database, selection: FormulaSettings['bgm']): BatchBgmPoolEntry[] {
@@ -43,6 +44,12 @@ export async function checkFormulaMusicSelection(db: Database.Database, selectio
     catch { throw new BatchDomainError('invalid_input', '已选音乐文件缺失或不可读取，请重新选择或改为不加音乐'); }
     signal?.throwIfAborted();
     if (!fingerprintsEqual(fingerprint, entry.fileFingerprint)) throw new BatchDomainError('invalid_input', '已选音乐文件内容已变化，请重新扫描曲库后选择');
+    await ensureBgmLoudnessForTrack(db, entry.trackId, filePath, entry.durationUs, signal);
   }
-  return pool;
+  // 响度补测只能补充事实，不能刷新核验时已经冻结的路径、时长或指纹；
+  // 否则等待期间曲库变了会被误认为“核验后的新状态”。
+  return pool.map(entry => ({
+    ...entry,
+    ...bgmLoudnessFields(readBgmLoudnessForTrack(db, entry.trackId)),
+  }));
 }

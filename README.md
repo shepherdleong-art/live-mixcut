@@ -43,4 +43,9 @@ cp litellm-config.example.yaml config.yaml
 
 本轮技术验收使用测试素材和外部服务可控响应，不调用真实收费模型。真实产品素材与模型效果由用户最终审片。各项实现和验收状态按工单记录。
 
+## 测试
+
+- `npm test`：跑全部不需要生产构建的 82 个 `.test.ts`，每个测试使用独立临时数据根。
+- `npm run build && npm run test:built`：先构建，再跑 30 个 `.test.mjs`（含生产浏览器和关机链路）。
+
 GPL-3.0-only；来源和提取边界见 [docs/extraction-baseline.md](docs/extraction-baseline.md)。

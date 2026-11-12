@@ -12,6 +12,9 @@ import { readFormulaGenerationProgress, type FormulaGenerationProgress } from '.
 import { BatchDomainError } from './errors.ts';
 import type { BatchProductionStatus } from './versions.ts';
 import { getBatchPlanningMode } from './planning-mode.ts';
+import { outputFrameRateReadOnlyReason } from './output-frame-rate.ts';
+import { createOutputSelfCheckFactsCache, type OutputSelfCheckFactsCache } from './output-self-check-facts.ts';
+import { parseRenderedLoudnessFact, type RenderedLoudnessFact } from '../media-core/audio-contract.ts';
 import type { BatchTaskExpectedState, BatchTaskStatus } from './tasks.ts';
 import {
   buildCoverRenderTaskRequestKey,
@@ -95,6 +98,8 @@ export interface BatchOutputCardView {
   nextAction: string;
   /** 有当前候选版本且批次未停止 → 可以进入编辑器。 */
   reviewable: boolean;
+  /** 非空时只能查看；目前用于旧帧率版本。 */
+  readOnlyReason: string | null;
   /** 口播和封面都已就绪 → 允许标记「通过」。 */
   approvable: boolean;
   /** 用户审核状态:当前成片版本 arrangement 的 review.decision === 'approved' */
@@ -125,6 +130,8 @@ export interface BatchOutputCardView {
   blockers: string[];
   /** 当前正式成片(视频 + 配对封面);未发布过为 null。 */
   currentFormalArtifact: BatchFormalArtifactView | null;
+  /** 与当前正式视频校验和匹配的最近一次渲染实测响度；旧记录没有时为 null。 */
+  renderedLoudness: RenderedLoudnessFact | null;
   /** 整片渲染任务(导出阶段按需创建)。 */
   fullRenderTask: BatchWorkspaceTaskView | null;
   /** 独立封面渲染任务。 */
@@ -223,12 +230,14 @@ function loadPoolAssetDurations(db: Database.Database, batchVersionId: string): 
 }
 
 /** 审核态:当前版本 arrangement.review.decision === 'approved' */
-function arrangementReviewApproved(db: Database.Database, outputVersionId: string | null, value: unknown): boolean {
+function arrangementReviewApproved(db: Database.Database, outputVersionId: string | null, value: unknown,
+  selfCheckFacts?: OutputSelfCheckFactsCache): boolean {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const review = (value as Record<string, unknown>).review;
   if (!review || typeof review !== 'object' || Array.isArray(review)) return false;
   return !!outputVersionId && (review as Record<string, unknown>).decision === 'approved'
-    && batchReviewMatches(review, batchOutputReviewContext(db, outputVersionId, value), !!(value as Record<string, unknown>).formula);
+    && batchReviewMatches(review, batchOutputReviewContext(db, outputVersionId, value, { selfCheckFacts }),
+      !!(value as Record<string, unknown>).formula);
 }
 
 /**
@@ -444,6 +453,32 @@ function readLatestFullRenderAttempt(
   return row ?? null;
 }
 
+function readRenderedLoudnessForArtifact(
+  db: Database.Database,
+  projectId: string,
+  batchId: string,
+  planId: string,
+  videoChecksum: string,
+): RenderedLoudnessFact | null {
+  const rows = db.prepare(`
+    SELECT a.resultJson
+    FROM live_mixcut_task_attempts a
+    JOIN live_mixcut_tasks t ON t.id = a.taskId
+    JOIN live_mixcut_output_versions o ON o.id = t.targetId
+    WHERE t.projectId = ? AND t.batchId = ? AND o.planId = ?
+      AND t.workType = 'render' AND t.targetKind = 'output_version'
+      AND t.status = 'succeeded' AND a.status = 'succeeded'
+    ORDER BY a.finishedAt DESC, a.createdAt DESC, a.id DESC
+  `).all(projectId, batchId, planId) as Array<{ resultJson: string | null }>;
+  for (const row of rows) {
+    const parsed = asRecord(parseJson(row.resultJson));
+    if (parsed?.videoChecksum !== videoChecksum) continue;
+    const loudness = parseRenderedLoudnessFact(parsed?.renderedLoudness);
+    if (loudness) return loudness;
+  }
+  return null;
+}
+
 function deriveCardStatus(input: {
   executionTask: BatchWorkspaceTaskView | null;
   reviewable: boolean;
@@ -568,6 +603,7 @@ export function getBatchWorkspace(
     WHERE batchVersionId = ? ORDER BY assetId
   `).all(batch.currentVersionId) as Array<{ assetId: string; reason: string }>;
   const poolAssetDurations = loadPoolAssetDurations(db, batch.currentVersionId);
+  const selfCheckFacts = createOutputSelfCheckFactsCache(db);
 
   const cards = plans.map((plan): BatchOutputCardView => {
     const arrangement = parseJson(plan.arrangementJson);
@@ -601,6 +637,9 @@ export function getBatchWorkspace(
           && artifact.outputVersionId === currentVideo.outputVersionId
           && batchArtifactPathsArePaired(currentVideo.relativePath, artifact.relativePath)
         )) ?? null
+      : null;
+    const renderedLoudness = currentVideo
+      ? readRenderedLoudnessForArtifact(db, projectId, batchId, plan.id, currentVideo.checksum)
       : null;
 
     let fullRenderRequestKey: string | null = null;
@@ -675,11 +714,12 @@ export function getBatchWorkspace(
     const latestFullResult = asRecord(parseJson(latestFullAttempt?.resultJson));
     // 老批次兼容:arrangement 尚无真实口播时,成功渲染候选的生产就绪位仍可信。
     const formulaArrangement = asRecord(arrangement);
+    const readOnlyReason = outputFrameRateReadOnlyReason(formulaArrangement);
     const executionTask = formulaArrangement?.formula && plan.currentVersionId ? readFormulaExecutionTask(db, plan.currentVersionId) : null;
     const productionReady = formulaArrangement?.formula && plan.currentVersionId
       ? formulaOutputExecutionReady(db, plan.currentVersionId, formulaArrangement)
       : arrangementProductionReady(arrangement) || (latestFullResult?.productionReady === true);
-    const approved = arrangementReviewApproved(db, plan.currentVersionId, arrangement);
+    const approved = arrangementReviewApproved(db, plan.currentVersionId, arrangement, selfCheckFacts);
     const reviewable = Boolean(
       plan.currentVersionId
       && batch.controlState !== 'stopped',
@@ -688,6 +728,7 @@ export function getBatchWorkspace(
       plan.currentVersionId
       && productionReady
       && coverStatus === 'succeeded'
+      && readOnlyReason === null
       && (!formulaArrangement?.formula || (formulaExecutionAvailable(db) && formulaOutputCoverReady(db, plan.currentVersionId!)))
       && batch.controlState !== 'stopped',
     );
@@ -742,6 +783,10 @@ export function getBatchWorkspace(
       hasFormalArtifact: Boolean(currentVideo),
       batchControl: batch.controlState,
     });
+    if (readOnlyReason) {
+      state.status = 'completed';
+      state.nextAction = readOnlyReason;
+    }
     const coverRange = arrangementCoverRange(arrangement, poolAssetDurations);
     return {
       planId: plan.id,
@@ -756,6 +801,7 @@ export function getBatchWorkspace(
       nextAction: formula && !plan.currentVersionId ? formula.message : state.nextAction,
       ...(formula ? { formula } : {}),
       reviewable,
+      readOnlyReason,
       approvable,
       approved,
       exportEligible,
@@ -774,6 +820,7 @@ export function getBatchWorkspace(
       currentFormalArtifact: currentVideo
         ? { video: currentVideo, cover: currentCover }
         : null,
+      renderedLoudness,
       fullRenderTask,
       coverTask: coverFacts.task,
       executionTask,

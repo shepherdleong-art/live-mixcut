@@ -16,6 +16,7 @@ import { readFormulaScheduleStageResult } from './schedule.ts';
 import { readFormulaVoiceNarrationResultOfStage } from './pipeline-v2.ts';
 import { manualMediaForClip, assertManualMediaProtection } from './manual-media.ts';
 import { effectiveFormulaOutputBasis } from './manual-audio-basis.ts';
+import { computeFullRenderContractHash, resolveFullRenderContract } from '../cover-contract.ts';
 
 interface RenderTarget {
   db: Database.Database; projectId: string; batchId: string; batchVersionId: string; planId: string; outputVersionId: string;
@@ -135,7 +136,8 @@ export async function resolveFormulaRenderAudio(target: RenderTarget, arrangemen
     }
   }
   const recheck = () => {
-    if (JSON.stringify(lineage()) !== JSON.stringify(saved)) fail('公式声音依据在渲染期间已变化');
+    // lineage() 每次都会重新确认血缘和音画契约；派生执行标记变化不改变内容契约。
+    lineage();
     for (const candidate of candidates.values()) recheckFormulaCandidate(db, projectId, candidate);
     for (const check of voiceChecks) check();
   };
@@ -152,10 +154,13 @@ async function resolveScheduleRenderAudio(target: RenderTarget, arrangement: Rec
   basis: FormulaOutputBasis, plan: NonNullable<ReturnType<typeof readFormulaOutputAudioPlan>>, signal: AbortSignal) {
   const { db, projectId, batchId, batchVersionId, planId, outputVersionId } = target;
   const arrangementJson = JSON.stringify(arrangement);
+  // 音画内容用正式渲染契约确认；执行检查补写 productionReady/formulaExecution 等派生标记不算一次编辑。
+  const initialContractHash = computeFullRenderContractHash(
+    resolveFullRenderContract(db, outputVersionId, arrangementJson));
   const lineage = () => {
     signal.throwIfAborted();
     if (!formulaExecutionAvailable(db)) throw new BatchApiUnavailableError('formula_unavailable', '实拍公式制作暂不可用');
-    const row = db.prepare(`SELECT s.narrationStageId,sel.requestId FROM live_mixcut_formula_schedule_output_versions f
+    const row = db.prepare(`SELECT s.narrationStageId,sel.requestId,o.arrangementJson FROM live_mixcut_formula_schedule_output_versions f
       JOIN live_mixcut_output_versions o ON o.id=f.outputVersionId JOIN live_mixcut_output_plans p ON p.id=o.planId
       JOIN live_mixcut_formula_schedule_stages s ON s.id=f.scheduleStageId
       JOIN live_mixcut_formula_stages sel ON sel.id=s.selectionStageId
@@ -164,11 +169,14 @@ async function resolveScheduleRenderAudio(target: RenderTarget, arrangement: Rec
       WHERE f.outputVersionId=? AND f.scheduleStageId=? AND s.selectionStageId=? AND sel.planId=? AND p.id=sel.planId
         AND g.projectId=? AND b.projectId=g.projectId AND g.batchId=? AND g.batchVersionId=? AND p.batchVersionId=g.batchVersionId
         AND b.currentVersionId=g.batchVersionId AND b.deletedAt IS NULL AND b.controlState<>'stopped'
-        AND p.currentVersionId=o.id AND o.arrangementJson=?
+        AND p.currentVersionId=o.id
         AND sel.id=(SELECT id FROM live_mixcut_formula_stages WHERE planId=p.id AND kind='select' ORDER BY revision DESC LIMIT 1)`)
-      .get(outputVersionId, basis.timelineStageId, basis.selectionStageId, planId, projectId, batchId, batchVersionId, arrangementJson) as
-        { narrationStageId: string | null; requestId: string } | undefined;
+      .get(outputVersionId, basis.timelineStageId, basis.selectionStageId, planId, projectId, batchId, batchVersionId) as
+        { narrationStageId: string | null; requestId: string; arrangementJson: string } | undefined;
     if (!row) fail('公式渲染版本、编辑内容或选片依据已变化，请重新生成');
+    if (computeFullRenderContractHash(resolveFullRenderContract(db, outputVersionId, row.arrangementJson)) !== initialContractHash) {
+      fail('公式渲染版本、编辑内容或选片依据已变化，请重新生成');
+    }
     return row;
   };
   const saved = lineage();
@@ -254,7 +262,8 @@ async function resolveScheduleRenderAudio(target: RenderTarget, arrangement: Rec
     }
   }
   const recheck = () => {
-    if (JSON.stringify(lineage()) !== JSON.stringify(saved)) fail('公式声音依据在渲染期间已变化');
+    // lineage() 每次都会重新确认血缘和音画契约；派生执行标记变化不改变内容契约。
+    lineage();
     for (const candidate of candidates.values()) recheckFormulaCandidate(db, projectId, candidate);
     for (const check of voiceChecks) check();
   };

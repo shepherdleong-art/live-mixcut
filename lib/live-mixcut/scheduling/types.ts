@@ -9,8 +9,9 @@
  * 规矩见 docs/superpowers/specs/2026-10-28-实拍混剪新规矩-确认单.md 第 1 节；
  * 本模块照搬原型 outputs/2026-10-28-实拍混剪排片原型/实拍混剪排片原型.html 的 `Rules.assemble`。
  */
+import { FINAL_EDIT_FPS } from '../../media-core/render-contract.ts';
 
-export const SCHEDULING_VERSION = 'formula-scheduling/3' as const;
+export const SCHEDULING_VERSION = 'formula-scheduling/6' as const;
 
 /** 收尾：最后一句声音之后，最后一个画面多放 0.75 秒。 */
 export const TAIL_US = 750_000;
@@ -21,7 +22,7 @@ export const MIN_FILLER_US = 1_000_000;
 /** 口播说话起止前后各留的固定余量。 */
 export const SPEECH_MARGIN_US = 200_000;
 /** 成片帧率；时间边界统一落到这一档。 */
-export const SCHEDULING_FPS = 24;
+export const SCHEDULING_FPS = FINAL_EDIT_FPS;
 
 export interface SchedulingWord {
   text: string;
@@ -53,9 +54,13 @@ export interface SchedulingFile {
   usableOutUs: number;
   /** 仅口播镜头：清洗后的原声。 */
   speech: SchedulingSpeech | null;
-  /** 分析画面标出的动作起止；画面至少要覆盖到这里，不能只拍准备动作。 */
-  protectedInUs?: number;
-  protectedOutUs?: number;
+  /** 冻结画面分析里的动作打点；非口播镜头按它决定结尾落在动作做完。 */
+  action?: {
+    startUs: number;
+    doneUs: number | null;
+    endUs: number;
+    seen: boolean;
+  } | null;
 }
 
 export interface SchedulingSlotMaterial {

@@ -9,7 +9,6 @@ import { fingerprintsEqual } from '@/lib/live-mixcut/fingerprint-format';
 
 type MaterialModel = { id: string; name: string; model: string };
 type NotesView = FormulaMaterialNotesView & { videoProviders?: MaterialModel[] };
-const MODEL_STORAGE_KEY = 'live-mixcut:vision-provider';
 const toSeconds = (us: number) => (us / 1_000_000).toFixed(1);
 
 function needsVision(items: readonly FormulaMaterialNoteItem[], bindingIds: readonly string[]): boolean {
@@ -19,12 +18,6 @@ function needsVision(items: readonly FormulaMaterialNoteItem[], bindingIds: read
 
 function participatesInGeneration(item: FormulaMaterialNoteItem): boolean {
   return Boolean(item.logicalCode) && item.inScope;
-}
-
-function storedModel(models: MaterialModel[] | undefined): string {
-  if (typeof window === 'undefined' || !models?.length) return '';
-  const stored = window.localStorage.getItem(MODEL_STORAGE_KEY);
-  return stored && models.some(model => model.id === stored) ? stored : '';
 }
 
 async function read<T>(response: Response): Promise<T> {
@@ -231,12 +224,15 @@ function SpeechBody({ item, onEdit, busy, serviceName }: {
   </div>;
 }
 
-export default function FormulaVideoImportPanel({ projectId, batchId, inputRevision, readOnly, onChanged }: {
+export default function FormulaVideoImportPanel({ projectId, batchId, inputRevision, readOnly, onChanged, aiModelId, onModelLock }: {
   projectId: string; batchId: string; inputRevision: number; readOnly: boolean; onChanged: () => Promise<void>;
+  /** 页面最上面选的「AI 模型」（工单 13），画面分析用它；空字符串表示还没选。 */
+  aiModelId: string;
+  /** 分析进行中时锁住「AI 模型」，停了才能换。 */
+  onModelLock?: (source: string, locked: boolean) => void;
 }) {
   const [index, setIndex] = useState<FormulaMaterialIndex | null>(null);
   const [notes, setNotes] = useState<NotesView | null>(null);
-  const [providerId, setProviderId] = useState('');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -263,7 +259,6 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
     const next = await read<NotesView>(await fetch(notesUrl, { cache: 'no-store', signal }));
     if (signal?.aborted) return next;
     setNotes(next);
-    setProviderId(current => current || storedModel(next.videoProviders));
     if (!selectionInitialized.current) {
       selectionInitialized.current = true;
       setSelected(new Set(next.defaultSelection));
@@ -283,7 +278,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
       .then(value => { if (!controller.signal.aborted) setIndex(value); })
       .catch(err => { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '读取失败'); });
     void fetch(notesUrl, { cache: 'no-store', signal: controller.signal }).then(read<NotesView>)
-      .then(value => { if (!controller.signal.aborted) { setNotes(value); setProviderId(current => current || storedModel(value.videoProviders));
+      .then(value => { if (!controller.signal.aborted) { setNotes(value);
         if (!selectionInitialized.current) { selectionInitialized.current = true; setSelected(new Set(value.defaultSelection));
           setDetailId(value.items[0]?.bindingId ?? null); } } })
       .catch(err => { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '读取失败'); });
@@ -296,7 +291,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
   const visualCount = selectedItems.filter(item => !item.voiceOver).length;
   const speechCount = selectedItems.filter(item => item.voiceOver).length;
   const models = notes?.videoProviders;
-  const selectedModelId = models?.some(model => model.id === providerId) ? providerId : '';
+  const selectedModelId = models?.some(model => model.id === aiModelId) ? aiModelId : '';
   const requiresVision = selectedItems.some(item => !item.voiceOver && !item.analysis);
   const detail = items.find(item => item.bindingId === detailId) ?? items[0] ?? null;
   const visible = showAll ? items : items.slice(0, 20);
@@ -309,6 +304,11 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
     return groups;
   }, new Map<string, { stage: string; message: string; bindingIds: string[] }>()).values()];
   const visibleErrorGroups = showAllErrors ? errorGroups : errorGroups.slice(0, 5);
+
+  // 分析进行中时锁住「AI 模型」；卸载时放开。
+  const modelLocked = running || organizing;
+  useEffect(() => { onModelLock?.('material-analysis', modelLocked); }, [modelLocked, onModelLock]);
+  useEffect(() => () => onModelLock?.('material-analysis', false), [onModelLock]);
 
   function toggle(bindingId: string, checked: boolean) {
     setSelected(current => {
@@ -517,14 +517,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
         <button type="button" className="btn-secondary" disabled={frozen} onClick={() => setSelected(new Set(notes?.defaultSelection ?? []))}>恢复默认</button>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <label className="text-sm text-ink">画面分析模型
-          <select aria-label="画面分析模型" value={selectedModelId} disabled={frozen || !models?.length}
-            onChange={event => { const value = event.target.value; setProviderId(value); if (typeof window !== 'undefined') window.localStorage.setItem(MODEL_STORAGE_KEY, value); }}
-            className="ml-2 rounded-lg border border-hairline bg-surface px-3 py-2 text-sm text-ink">
-            <option value="">{models?.length ? '请选择模型' : '暂无可用模型'}</option>
-            {models?.map(model => <option key={model.id} value={model.id}>{model.name} · {model.model}</option>)}
-          </select>
-        </label>
+        <span className="text-xs text-ink-secondary">画面分析用页面最上面的「AI 模型」</span>
         <span className="text-xs text-ink-secondary">文件名整理：程序直接读 · 不调用模型、不花钱</span>
         {notes?.speechService && <span className={`text-xs ${notes.speechService.configured ? 'text-ink-secondary' : 'text-warn'}`}>
           原声识别：{notes.speechService.name} · {notes.speechService.configured ? '已配置' : '未配置'}
@@ -538,7 +531,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
         <span className="text-xs text-ink-secondary">{selectedItems.length} 段{runText ? ` · ${runText}` : ''}</span>
       </div>
       <p className="text-xs text-ink-secondary">默认只分析选中脚本用到的素材；勾选可以覆盖，只影响这次分析，生成前检查仍按脚本要求。运行开始后选择会冻结。停止或失败后再次点「分析素材」只补没完成的项，已缓存的不重复调模型。</p>
-      {requiresVision && !models?.length && <p className="text-xs text-ink-secondary">暂时没有可用的画面分析模型，可以先导入视频并手动填写说明。</p>}
+      {requiresVision && !selectedModelId && <p className="text-xs text-warn">要分析画面，先在页面最上面选「AI 模型」；也可以先导入视频并手动填写说明。</p>}
       {notes?.run && <div className="space-y-2">
         {stage('第 1 步 整理（本地）', runProgress?.organize)}
         {stage('第 2 步 画面', runProgress?.video)}

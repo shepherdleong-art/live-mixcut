@@ -1,8 +1,20 @@
-// 单条混剪与批量成片共用的成片契约：24fps、开头 20 帧封面片头。
+// 单条混剪与批量成片共用的成片契约：25fps、开头 20 帧封面片头。
 // 常量沿用 FINAL_EDIT_ 前缀，避免改动 30+ 处既有引用；语义上属于两侧共用。
-export const FINAL_EDIT_FPS = 24 as const;
+export const FINAL_EDIT_FPS = 25 as const;
 export const FINAL_EDIT_INTRO_FRAMES = 20 as const;
-export const FINAL_EDIT_INTRO_DURATION_US = 833_333;
+export const FINAL_EDIT_INTRO_DURATION_US = 800_000;
+
+export function timeUsToFrameFloor(timeUs: number, fps: number = FINAL_EDIT_FPS): number {
+  return Math.floor(Math.max(0, timeUs) * fps / 1_000_000);
+}
+
+export function timeUsToFrameCeil(timeUs: number, fps: number = FINAL_EDIT_FPS): number {
+  return Math.ceil(Math.max(0, timeUs) * fps / 1_000_000);
+}
+
+export function timeUsToFrameNearest(timeUs: number, fps: number = FINAL_EDIT_FPS): number {
+  return Math.round(Math.max(0, timeUs) * fps / 1_000_000);
+}
 
 /**
  * 素材可用的最大出点帧（含）。生成与校验必须共用这一个定义——之前 audio-first

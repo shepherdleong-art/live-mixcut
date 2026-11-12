@@ -61,7 +61,7 @@ try {
   await assert.rejects(saveFormulaAssetRanges(db, 'p', batchId, { ...edit, confirmed: false,
     ranges: [{ inUs: 0, outUs: 2_000_000 }] }), /确认/);
   await assert.rejects(saveFormulaAssetRanges(db, 'p', batchId, { ...edit, ranges: [{ inUs: 0, outUs: 2_100_000 }] }), /实际时长/);
-  await assert.rejects(saveFormulaAssetRanges(db, 'p', batchId, { ...edit, ranges: [{ inUs: 0, outUs: 100_000 }] }), /12 个/);
+  await assert.rejects(saveFormulaAssetRanges(db, 'p', batchId, { ...edit, ranges: [{ inUs: 0, outUs: 100_000 }] }), /13 个/);
   await assert.rejects(saveFormulaAssetRanges(db, 'p', batchId, { ...edit,
     ranges: [{ inUs: 200_000, outUs: 1_800_000, protected: { inUs: 0, outUs: 1_000_000 } }] }), /保护动作/);
   await assert.rejects(saveFormulaAssetRanges(db, 'p', batchId, { ...edit, contentFingerprint: 'sha256:不是这份文件', ranges: [] }), /内容已变化/);

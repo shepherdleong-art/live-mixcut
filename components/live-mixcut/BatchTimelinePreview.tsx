@@ -62,7 +62,7 @@ interface SlotLutState {
 }
 
 const FPS = FINAL_EDIT_FPS;
-const INTRO_SEC = FINAL_EDIT_INTRO_FRAMES / FPS; // 20/24 秒片头封面静帧
+const INTRO_SEC = FINAL_EDIT_INTRO_FRAMES / FPS; // 20 帧片头封面静帧
 
 export interface BatchTimelinePreviewClip {
   clipId: string;
@@ -485,7 +485,7 @@ export default function BatchTimelinePreview({
     };
   }, [slotClips, slotLuts, assetsById, webgl2Available]);
 
-  // 帧上屏:优先 requestVideoFrameCallback——只在解码器提交新帧时画(24fps 源从 60Hz rAF 降到 24 次/秒),
+  // 帧上屏:优先 requestVideoFrameCallback——只在解码器提交新帧时画，避免按屏幕刷新率重复绘制,
   // 且暂停态 seek 完成时也会触发,拖动进度条画面能持续跟随。回退到 rAF 循环 + seeked/loadeddata 补帧。
   // C3:每个 slot 的帧先过该 clip 素材 LUT(离屏 WebGL,复用 C1 渲染器)再进 2D 合成管线;
   // 无 LUT 的 slot 直通 video 源(不创建 GL,零成本);所有 clip 无 LUT 时整体零 GL。

@@ -43,7 +43,7 @@ try {
   const voice = { id: 'tts:voice', mediaId: 'tts:voice', kind: 'narration',
     sourceInUs: 0, sourceOutUs: 1_000_000, timelineStartUs: 4_000_000, timelineEndUs: 5_000_000, gainDb: 0 };
   const arrangement = {
-    preset: '3:4', fps: 24, productionReady: false,
+    preset: '3:4', fps: 25, productionReady: false,
     formula: { version: 1, selectionStageId: 'selection', timelineStageId: 'timeline',
       audioSources: [
         { mediaId: sound.mediaId, kind: 'source', slotId: 'slot-a', assetId, contentFingerprint: fingerprint, sourceDurationUs: 8_000_000,
@@ -132,15 +132,15 @@ try {
   } }), /来源不一致/);
   assert.deepEqual(view(), intact, '撤销不能注入另一输出的声音');
   const trimmed = edit({ type: 'trim', clipId: 'slot-a', sourceStartUs: 5_500_000, sourceEndUs: 7_500_000 });
-  assert.deepEqual(view().audioPlan?.clips[0], { ...sound, sourceInUs: 5_500_000, sourceOutUs: 7_500_000 });
-  assert.deepEqual(view().subtitleCues[0] && [view().subtitleCues[0].startUs, view().subtitleCues[0].endUs], [0, 1_250_000]);
+  assert.deepEqual(view().audioPlan?.clips[0], { ...sound, sourceInUs: 5_520_000, sourceOutUs: 7_520_000 });
+  assert.deepEqual(view().subtitleCues[0] && [view().subtitleCues[0].startUs, view().subtitleCues[0].endUs], [0, 1_230_000]);
   assert.ok(view().audioPlan?.issues.some(issue => issue.code === 'speech_incomplete'));
   assert.ok(view().audioPlan?.issues.some(issue => issue.code === 'source_range_unverified'));
   assert.ok(trimmed.warnings.some(warning => warning.includes('截断')));
 
   createOutputVersion(db, planId, { arrangementJson: arrangement });
   edit({ type: 'trim_variable', clipId: 'slot-a', sourceStartUs: 5_250_000, sourceEndUs: 7_000_000 });
-  assert.deepEqual(view().audioPlan?.clips[0], { ...sound, sourceInUs: 5_250_000, timelineStartUs: 250_000 });
+  assert.deepEqual(view().audioPlan?.clips[0], { ...sound, sourceInUs: 5_240_000, timelineStartUs: 240_000 });
   assert.equal(view().audioPlan?.issues.length, 0, '只裁掉句前空白不误报截断话语');
   const beforeVoiceSplit = view();
   edit({ type: 'split_audio_clip', track: 'narration', clipId: 'tts:voice', atUs: 4_500_000 });
@@ -225,7 +225,7 @@ try {
   createOutputVersion(db, planId, { arrangementJson: wordArrangement });
   edit({ type: 'move_clip', clipId: 'slot-a', startUs: 2_000_000 });
   assert.deepEqual(view().subtitleCues.map(cue => [cue.text, cue.startUs, cue.endUs]),
-    [['买沙发前，', 2_100_000, 2_800_000], ['先量尺寸。', 2_900_000, 3_800_000], ['坐得稳', 4_000_000, 5_000_000]],
+    [['买沙发前', 2_100_000, 2_800_000], ['先量尺寸', 2_900_000, 3_800_000], ['坐得稳', 4_000_000, 5_000_000]],
     '逐字时间应组成可读短句，起止沿用首尾真实词边界，不按字数猜时间');
   const groupedCues = view().subtitleCues;
   edit({ type: 'split', clipId: 'slot-a', offsetUs: 1_000_000 });

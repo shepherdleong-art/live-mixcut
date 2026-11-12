@@ -57,7 +57,7 @@ export interface ViralVoiceLineReviewResult {
 
 export interface ViralComparisonState<T> {
   result: T | null;
-  /** 有旧结果，但卖点库内容、素材清单或模型已经变了，需要重新对照。 */
+  /** 有旧结果，但卖点库内容或素材清单已经变了，需要重新对照。换模型不算。 */
   stale: boolean;
   generatedAt: string | null;
   model: ViralComparisonModelIdentity | null;
@@ -81,10 +81,27 @@ export interface ViralComparisonVoiceLineView {
   suggests: string;
 }
 
+/**
+ * 一句口播台词和它拍下来的几条原声。
+ *
+ * 按术语表，文件名里写的是口播台词，演员实际说的是原声。同一句台词常拍好几条，
+ * 原声里还会带「好停」「开始」这类话；界面按台词合并，点开再看每条原声。
+ */
+export interface ViralVoiceLineGroupView {
+  /** 文件名里写的口播台词；文件名没写台词时用这条原声。 */
+  line: string;
+  /** 这句台词实际说出的原声，按素材顺序，已去重。 */
+  takes: string[];
+  /** 有一条原声被标「要你定」，整句就要你定。 */
+  requiresDecision: boolean;
+  /** 暗示了什么；几条原声的说法不同时都列出，已去重。 */
+  suggests: string[];
+}
+
 export interface ViralComparisonsView {
   libraryId: string | null;
   libraryRevision: number;
-  /** 界面选中的文本模型；null 表示还没选。 */
+  /** 界面选中的模型；null 表示还没选。只用来显示，判断要不要重新对照不看它。 */
   textModel: ViralComparisonModelIdentity | null;
   /** 素材分析是否做完；没做完时不调模型。 */
   ready: boolean;
@@ -94,8 +111,10 @@ export interface ViralComparisonsView {
   points: ViralComparisonPointView[];
   /** 补拍参考：没有镜头的卖点。 */
   needsFootage: ViralComparisonPointView[];
-  /** 全部口播台词（去重）和对照结果。 */
+  /** 全部原声（按实际说的话去重）和对照结果。 */
   voiceLines: ViralComparisonVoiceLineView[];
+  /** 按口播台词合并后的结果，「要你定」的排前面；界面用这个。 */
+  voiceLineGroups: ViralVoiceLineGroupView[];
   sellingPointMaterials: ViralComparisonState<ViralSellingPointMaterialResult>;
   voiceLineReview: ViralComparisonState<ViralVoiceLineReviewResult>;
   /** 这次操作的结果说明（跳过原因、失败原因、完成计数）；读取时不写。 */
@@ -212,11 +231,10 @@ function readExactRow(db: Database.Database, kind: ViralComparisonKind, libraryI
   return row ?? null;
 }
 
-function readLatestRow(db: Database.Database, kind: ViralComparisonKind, libraryId: string): ComparisonRow | null {
-  const row = db.prepare(`SELECT * FROM live_mixcut_viral_comparisons
-    WHERE kind=? AND libraryId=? ORDER BY createdAt DESC, rowid DESC LIMIT 1`)
-    .get(kind, libraryId) as ComparisonRow | undefined;
-  return row ?? null;
+function readRowsNewestFirst(db: Database.Database, kind: ViralComparisonKind, libraryId: string): ComparisonRow[] {
+  return db.prepare(`SELECT * FROM live_mixcut_viral_comparisons
+    WHERE kind=? AND libraryId=? ORDER BY createdAt DESC, rowid DESC`)
+    .all(kind, libraryId) as ComparisonRow[];
 }
 
 function parseMaterialResult(json: string): ViralSellingPointMaterialResult | null {
@@ -484,24 +502,26 @@ export async function reviewVoiceLinesAgainstSellingPoints(db: Database.Database
   return { result, cached: false, generatedAt: saved.createdAt };
 }
 
+/**
+ * 过期只看卖点库和素材有没有变（工单 06 验收、工单 13），不看是哪个模型做的：
+ * 从新到旧找第一条「按现在的卖点库和素材」做的对照；换了模型不算过期，只影响下一次对照。
+ * 一条都对不上时显示最近一次的旧结果，并标要重新对照。
+ */
 function readState<T>(db: Database.Database, kind: ViralComparisonKind, libraryId: string | null,
   libraryCanonical: CanonicalLibrary | null, catalogCanonical: CanonicalCatalog,
-  selected: ViralComparisonModelIdentity | null, parse: (json: string) => T | null): ViralComparisonState<T> {
+  parse: (json: string) => T | null): ViralComparisonState<T> {
   if (!libraryId || !libraryCanonical) return { result: null, stale: false, generatedAt: null, model: null };
-  const latest = readLatestRow(db, kind, libraryId);
+  const rows = readRowsNewestFirst(db, kind, libraryId);
+  const latest = rows[0];
   if (!latest) return { result: null, stale: false, generatedAt: null, model: null };
-  const latestModel = parseModelIdentity(latest.modelIdentityJson);
-  // 界面选了模型就按它算缓存键：换了模型自然要重新对照；没选时按上次用的模型判断内容有没有变。
-  const identity = selected ?? latestModel;
-  if (identity) {
-    const fingerprint = viralComparisonFingerprint(kind, libraryCanonical, catalogCanonical, identity);
-    const exact = readExactRow(db, kind, libraryId, fingerprint);
-    if (exact) {
-      const result = parse(exact.resultJson);
-      if (result) return { result, stale: false, generatedAt: exact.createdAt, model: parseModelIdentity(exact.modelIdentityJson) };
-    }
+  for (const row of rows) {
+    const model = parseModelIdentity(row.modelIdentityJson);
+    if (!model || row.inputFingerprint !== viralComparisonFingerprint(kind, libraryCanonical, catalogCanonical, model)) continue;
+    const result = parse(row.resultJson);
+    if (result) return { result, stale: false, generatedAt: row.createdAt, model };
   }
-  return { result: parse(latest.resultJson), stale: true, generatedAt: latest.createdAt, model: latestModel };
+  return { result: parse(latest.resultJson), stale: true, generatedAt: latest.createdAt,
+    model: parseModelIdentity(latest.modelIdentityJson) };
 }
 
 function resolvePointFootage(points: ViralSellingPointView[], items: ViralMaterialItem[],
@@ -532,9 +552,31 @@ function resolveVoiceLines(items: ViralMaterialItem[], result: ViralVoiceLineRev
 }
 
 /**
+ * 原声按口播台词合并：同一句台词（去掉标点空白后相同）的几条原声归在一起。
+ * 文件名没写台词的原声自成一句。「要你定」的排前面，其余保持素材顺序。
+ */
+export function groupViralVoiceLines(lines: readonly ViralComparisonVoiceLineView[]): ViralVoiceLineGroupView[] {
+  const groups = new Map<string, ViralVoiceLineGroupView>();
+  for (const item of lines) {
+    const line = item.plannedLine?.trim() || item.line;
+    const key = normalizeLine(line) || line;
+    const group = groups.get(key) ?? { line, takes: [], requiresDecision: false, suggests: [] };
+    if (!group.takes.includes(item.line)) group.takes.push(item.line);
+    if (item.requiresDecision) {
+      group.requiresDecision = true;
+      const suggests = item.suggests.trim();
+      if (suggests && !group.suggests.includes(suggests)) group.suggests.push(suggests);
+    }
+    groups.set(key, group);
+  }
+  const all = [...groups.values()];
+  return [...all.filter(group => group.requiresDecision), ...all.filter(group => !group.requiresDecision)];
+}
+
+/**
  * 卖点清单和对照界面要的数据：有缓存就显示缓存（标明是否要重新对照），
- * 素材没分析完时只给提示、不调用模型。`model` 是界面选中的文本模型：
- * 不传时按上次用的模型判断内容有没有变。
+ * 素材没分析完时只给提示、不调用模型。要不要重新对照只看卖点库和素材有没有变；
+ * `model` 是界面选中的模型，只用来显示。
  */
 export function readViralComparisonsView(db: Database.Database, projectId: string, batchId: string,
   options: { libraryId?: string | null; model?: ViralComparisonModelIdentity | null; message?: string | null } = {}): ViralComparisonsView {
@@ -547,12 +589,13 @@ export function readViralComparisonsView(db: Database.Database, projectId: strin
   const catalogCanonical = canonicalCatalog(catalog);
   const libraryId = library?.id ?? null;
   const materialState = readState(db, 'selling_point_materials', libraryId, libraryCanonical,
-    catalogCanonical, selected, parseMaterialResult);
+    catalogCanonical, parseMaterialResult);
   const voiceState = readState(db, 'voice_line_review', libraryId, libraryCanonical,
-    catalogCanonical, selected, parseVoiceLineResult);
+    catalogCanonical, parseVoiceLineResult);
   const missingItems = catalog.items.filter(item => item.missing.length);
   const ready = catalog.items.length > 0 && missingItems.length === 0;
   const pointFootage = resolvePointFootage(points, catalog.items, materialState.result);
+  const voiceLines = resolveVoiceLines(catalog.items, voiceState.result);
   return {
     libraryId,
     libraryRevision: library?.revision ?? 0,
@@ -566,7 +609,8 @@ export function readViralComparisonsView(db: Database.Database, projectId: strin
     },
     points: pointFootage,
     needsFootage: pointFootage.filter(point => point.count === 0),
-    voiceLines: resolveVoiceLines(catalog.items, voiceState.result),
+    voiceLines,
+    voiceLineGroups: groupViralVoiceLines(voiceLines),
     sellingPointMaterials: materialState,
     voiceLineReview: voiceState,
     message: options.message ?? '',
@@ -591,7 +635,7 @@ export async function refreshViralComparisons(db: Database.Database, projectId: 
   const before = viewOf('');
   if (!input.model) {
     return { state: 'skipped',
-      message: '没有可用的文本模型，已跳过卖点对照；请先在辅助 AI 设置里配置文本模型，选好后再点「重新对照」',
+      message: '没有选 AI 模型，已跳过卖点对照；在页面最上面选好「AI 模型」后再点「重新对照」',
       view: before };
   }
   if (before.blockedReason === 'no_materials') {

@@ -8,12 +8,24 @@ import type { FormulaTimelineResult } from './formula/timeline.ts';
 import { describeFormulaDeviations, describeScheduleFormulaDeviations } from './formula/deviations.ts';
 import { manualMediaForClip } from './formula/manual-media.ts';
 import { readFormulaScheduleStageResult } from './formula/schedule.ts';
+import {
+  checkOutputSelfCheck, describeOutputSelfCheckLocation, type OutputSelfCheckLocation, type OutputSelfCheckTone,
+} from './output-self-check.ts';
+import { buildOutputSelfCheckInput, type OutputSelfCheckFactsCache } from './output-self-check-facts.ts';
 
 export interface BatchReviewIssue {
-  kind: 'warning' | 'blocker' | 'replacement' | 'range' | 'audio' | 'deviation';
+  kind: 'warning' | 'blocker' | 'replacement' | 'range' | 'audio' | 'deviation' | 'self_check';
   message: string;
   details?: string[];
   evidenceHash?: string;
+  tone?: OutputSelfCheckTone;
+  code?: string;
+  bodyTimeUs?: number;
+  location?: OutputSelfCheckLocation;
+  clipId?: string;
+  soundId?: string;
+  cueId?: string;
+  lineIndex?: number;
 }
 export interface BatchReviewContext {
   outputVersionId: string;
@@ -27,7 +39,8 @@ const hash = (value: unknown) => `sha256:${createHash('sha256').update(canonical
 const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 
 /** Read-only identity of the current output and the concerns a reviewer must see. No live media calls. */
-export function batchOutputReviewContext(db: Database.Database, outputVersionId: string, value: unknown): BatchReviewContext {
+export function batchOutputReviewContext(db: Database.Database, outputVersionId: string, value: unknown,
+  options?: { selfCheckFacts?: OutputSelfCheckFactsCache }): BatchReviewContext {
   const arrangement = record(value);
   const issues: BatchReviewIssue[] = [];
   // The workspace also displays diagnostics from the active allocation report.
@@ -146,6 +159,30 @@ export function batchOutputReviewContext(db: Database.Database, outputVersionId:
             sourceStartUs: clip.sourceStartUs, sourceEndUs: clip.sourceEndUs, protected: proof.protected, sound: proof.sound,
             ...(proof.sound === 'source' ? { segments: proof.segments, previousText: proof.previousText, replaces: proof.replaces } : {}) }) });
       } catch { issues.push({ kind: 'blocker', message: '人工素材核验记录缺失或区间不一致，请重新核验' }); }
+    }
+  }
+  if (arrangement.formula) {
+    const input = buildOutputSelfCheckInput(options?.selfCheckFacts
+      ?? { db, stages: new Map() }, arrangement);
+    if (input) {
+      for (const finding of checkOutputSelfCheck(input)) {
+        issues.push({
+          kind: 'self_check',
+          tone: finding.tone,
+          code: finding.code,
+          message: finding.message,
+          details: [finding.location.kind === 'music'
+            ? `位置：${describeOutputSelfCheckLocation(finding.location)}`
+            : `位置：第 ${(finding.bodyTimeUs / 1_000_000).toFixed(2)} 秒；${describeOutputSelfCheckLocation(finding.location)}`],
+          bodyTimeUs: finding.bodyTimeUs,
+          location: finding.location,
+          ...(finding.clipId ? { clipId: finding.clipId } : {}),
+          ...(finding.soundId ? { soundId: finding.soundId } : {}),
+          ...(finding.cueId ? { cueId: finding.cueId } : {}),
+          ...(finding.lineIndex !== undefined ? { lineIndex: finding.lineIndex } : {}),
+          evidenceHash: hash(finding),
+        });
+      }
     }
   }
   const unique = [...new Map(issues.map(issue => [canonicalJson(issue), issue])).values()].sort((a, b) => canonicalJson(a).localeCompare(canonicalJson(b)));

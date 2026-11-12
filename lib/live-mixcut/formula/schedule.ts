@@ -13,13 +13,14 @@ import { verifyFormulaCandidate } from './candidate-media.ts';
 import { projectAssetFileIdentity, projectAssetMimeType } from '../project-asset-media.ts';
 import { resolveSourceFilePath } from '../media-catalog.ts';
 import { arrangeFormulaTime, framesToMicroseconds, SCHEDULING_FPS, validateFormulaShortFilm, type NarrationTake, type TimelinePlan, type VoicePlan } from '../scheduling/index.ts';
-import type { SchedulingJudgment, SchedulingScript } from '../scheduling/types.ts';
+import type { SchedulingJudgment, SchedulingScript, SchedulingSlotMaterial } from '../scheduling/types.ts';
 import type { FormulaGenerationOutput, FormulaGenerationRequest } from './generation.ts';
 import type { FormulaSelection } from './selection.ts';
 import { readFormulaVoiceStage, readFormulaVoiceNarrationResultOfStage, readFormulaVoiceResultOfStage,
   type FormulaVoiceNarrationStageResult } from './pipeline-v2.ts';
 import { verifyFormulaCandidateCached, recheckFormulaCandidateCached } from './candidate-cache.ts';
 import type { FormulaVerifiedCandidate } from './candidate-media.ts';
+import type { FormulaScheduleAudioLoudness } from './schedule-audio-loudness.ts';
 
 export interface FormulaScheduleStageInput {
   formatVersion: 1;
@@ -38,12 +39,39 @@ export interface FormulaScheduleStageResult {
   narrationStageId: string | null;
   plan: VoicePlan;
   timeline: TimelinePlan;
+  /** 每段人声实际取用区间的响度测量；旧结果没有时按未调平处理。 */
+  audioLoudness?: FormulaScheduleAudioLoudness[];
   warnings: string[];
 }
 
 export interface FormulaScheduleStage {
   id: string; selectionStageId: string; voiceStageId: string; narrationStageId: string | null;
   revision: number; input: FormulaScheduleStageInput;
+}
+
+/**
+ * 旧定声音阶段里的 protectedOutUs 已被 5 秒封顶，不能用于判断动作做完。
+ * 排时间时按冻结生成请求里的 materialNotes 重建完整动作打点，旧阶段也能正确重排。
+ */
+export function withFormulaFrozenActions(materials: SchedulingSlotMaterial[],
+  request: FormulaGenerationRequest): SchedulingSlotMaterial[] {
+  const notes = new Map(request.input.materialNotes.map(note => [note.bindingId, note]));
+  const assetByBinding = new Map(request.input.materialIndex.bindings.map(binding => [binding.id, binding.assetId]));
+  const actionByAsset = new Map<string, { startUs: number; doneUs: number | null; endUs: number; seen: boolean } | null>();
+  for (const [bindingId, note] of notes) {
+    const assetId = assetByBinding.get(bindingId);
+    if (!assetId) continue;
+    const action = note.analysis?.action;
+    actionByAsset.set(assetId, action ? {
+      startUs: action.startUs, doneUs: action.doneUs, endUs: action.endUs, seen: action.seen,
+    } : null);
+  }
+  return materials.map(material => ({
+    ...material,
+    files: material.files.map(file => file.speech
+      ? file
+      : { ...file, action: actionByAsset.get(file.assetId) ?? null }),
+  }));
 }
 
 export function readFormulaScheduleStage(db: Database.Database, stageId: string): FormulaScheduleStage {

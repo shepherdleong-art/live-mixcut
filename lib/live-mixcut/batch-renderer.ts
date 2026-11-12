@@ -14,7 +14,7 @@ import { dataRoot } from '../data-root.ts';
 import { probeDurationSec, probeVideoMedia, runFfmpeg } from '../ffmpeg.ts';
 import { writeLog } from '../logger.ts';
 import { assertNoStorageSymlink, resolveStoragePath, toStorageRelativePath } from '../media-core/storage-path.ts';
-import { FINAL_EDIT_INTRO_DURATION_US } from '../media-core/render-contract.ts';
+import { FINAL_EDIT_FPS, FINAL_EDIT_INTRO_DURATION_US } from '../media-core/render-contract.ts';
 import { runExportVideo } from '../media-core/export-video-encoder.ts';
 import { buildColorFilterFragments, upgradeColorSnapshot, type ColorSnapshotV1 } from './color-pipeline.ts';
 import { applyFrozenCoverTitleToFile, loadFrozenCoverTitleConfig, type FrozenBatchCoverTitleConfig } from './cover-title.ts';
@@ -24,6 +24,9 @@ import { resolveManagedLutPath } from './lut-catalog.ts';
 import { buildBatchNarrationSubtitleCues } from './subtitle-cues.ts';
 import { loadFrozenSubtitleStyle, resolveBatchSubtitleStyle, resolveBatchSubtitleStyleOverride } from './subtitle-style.ts';
 import { readBatchBgmPool, readFrozenMusicPool } from './bgm.ts';
+import { effectiveMusicGainDb, readBgmLoudness, readBgmLoudnessForTrack } from '../media-core/bgm-loudness.ts';
+import { measureIntegratedLoudness } from './audio-loudness.ts';
+import { AUDIO_TARGET_LUFS, type RenderedLoudnessFact } from '../media-core/audio-contract.ts';
 import { defaultTextStyle } from '../media-core/cover-domain.ts';
 import { textStyleToSvgElements } from '../media-core/cover-title-svg.ts';
 import { subtitleStyleToSvgElements } from '../media-core/subtitle-svg.ts';
@@ -34,6 +37,7 @@ import { BATCH_OUTPUT_PRESETS, type BatchOutputPreset } from './output-presets.t
 import { parsePackagingConfig } from '../media-core/packaging-vars.ts';
 import { renderVideoPackaging } from '../media-core/packaging-render.ts';
 import { resolveFormulaRenderAudio } from './formula/render-audio.ts';
+import { combinedSpeechGainDb } from './audio-loudness.ts';
 import { readFormulaMusicSource } from './formula/output-music.ts';
 import { createMusicDuckingEnvelope, musicDuckingExpression, readMusicDucking } from '../media-core/music-ducking.ts';
 import { buildMusicTimeline } from '../media-core/music-timeline.ts';
@@ -236,7 +240,7 @@ export interface BatchRenderResult {
   preset: BatchOutputPreset;
   width: number;
   height: number;
-  fps: 24;
+  fps: typeof FINAL_EDIT_FPS;
   durationUs: number;
   audioMode: BatchRenderAudioMode;
   productionReady: boolean;
@@ -251,6 +255,8 @@ export interface BatchRenderResult {
   coverChecksum: string;
   /** Stable resolved clips are useful to the artifact registration seam. */
   clips: Array<{ clipId: string; assetId: string; sourceStartUs: number; sourceEndUs: number; timelineStartUs: number; timelineEndUs: number }>;
+  /** 正式 MP4 渲染完成后的整体响度；测不出不阻断渲染。 */
+  renderedLoudness: RenderedLoudnessFact;
 }
 
 /** Delete a completed candidate when the scheduler rejects its late result. */
@@ -335,7 +341,7 @@ interface NormalizedClip {
   timelineStartUs: number;
   timelineEndUs: number;
   preset: BatchOutputPreset;
-  fps: 24;
+  fps: typeof FINAL_EDIT_FPS;
   contentFingerprint?: string;
   framing?: CoverFraming;
 }
@@ -424,8 +430,8 @@ function normalizeArrangement(raw: unknown): { arrangement: BatchRenderArrangeme
   const obj = raw as Record<string, unknown>;
   if (!Array.isArray(obj.clips) || obj.clips.length === 0) throw error('arrangementJson.clips 不能为空');
   const rootPreset = obj.preset == null ? null : normalizePreset(obj.preset);
-  const rootFps = obj.fps == null ? 24 : finiteInteger(obj.fps, 'fps');
-  if (rootFps !== 24) throw error('正式批量渲染只支持 24fps');
+  const rootFps = obj.fps == null ? FINAL_EDIT_FPS : finiteInteger(obj.fps, 'fps');
+  if (rootFps !== FINAL_EDIT_FPS) throw error('这条成片是按旧帧率排的，重新排片后才能继续');
   if (obj.targetDurationUs != null) {
     const targetDurationUs = finiteInteger(obj.targetDurationUs, 'targetDurationUs');
     if (targetDurationUs <= 0) throw error('targetDurationUs 必须为正数');
@@ -447,13 +453,13 @@ function normalizeArrangement(raw: unknown): { arrangement: BatchRenderArrangeme
     const timeline = normalizeRange(clip);
     const preset = normalizePreset(clip.preset ?? rootPreset ?? undefined);
     if (rootPreset && preset !== rootPreset) throw error('所有 clip 必须使用同一输出比例');
-    const fps = clip.fps == null ? 24 : finiteInteger(clip.fps, 'clip fps');
-    if (fps !== 24) throw error('正式批量渲染只支持 24fps');
+    const fps = clip.fps == null ? FINAL_EDIT_FPS : finiteInteger(clip.fps, 'clip fps');
+    if (fps !== FINAL_EDIT_FPS) throw error('这条成片是按旧帧率排的，重新排片后才能继续');
     return {
       clipId: clipId.trim(), assetId: clip.assetId, sourceStartUs, sourceEndUs,
       timelineStartUs: timeline.startUs, timelineEndUs: timeline.endUs,
       framing: clip.framing,
-      preset, fps: 24 as const, contentFingerprint: typeof clip.contentFingerprint === 'string' ? clip.contentFingerprint : undefined,
+      preset, fps: FINAL_EDIT_FPS, contentFingerprint: typeof clip.contentFingerprint === 'string' ? clip.contentFingerprint : undefined,
     };
   }).sort((a, b) => a.timelineStartUs - b.timelineStartUs || a.clipId.localeCompare(b.clipId));
   if (clips[0].timelineStartUs !== 0 && obj.preserveGaps !== true) throw error('timeline 必须从 0 开始');
@@ -466,7 +472,7 @@ function normalizeArrangement(raw: unknown): { arrangement: BatchRenderArrangeme
     editRevision,
     audio: parseAudioEdits(obj.audio),
     preset: rootPreset ?? clips[0].preset,
-    fps: 24,
+    fps: FINAL_EDIT_FPS,
   };
   return { arrangement, clips, preset: clips[0].preset };
 }
@@ -630,7 +636,7 @@ async function loadSnapshot(input: BatchRenderInput): Promise<Snapshot> {
     const lutPath = await resolveFrozenLut(input.db, input.projectId, colorSnapshot, dataRootPath);
     coverClip = {
       clipId: `cover:${coverAssetId}`, assetId: coverAssetId, sourceStartUs: 0, sourceEndUs: coverSource.probe.durationUs,
-      timelineStartUs: 0, timelineEndUs: coverSource.probe.durationUs, preset: normalized.preset, fps: 24,
+      timelineStartUs: 0, timelineEndUs: coverSource.probe.durationUs, preset: normalized.preset, fps: FINAL_EDIT_FPS,
       sourcePath: coverSource.sourcePath, assetFingerprint: coverAsset.contentFingerprint,
       sourceDurationUs: coverSource.probe.durationUs, colorSnapshot, lutPath,
     };
@@ -653,6 +659,7 @@ async function loadSnapshot(input: BatchRenderInput): Promise<Snapshot> {
 interface ResolvedBgm {
   trackId: string;
   absolutePath: string;
+  autoGainDb: number;
 }
 
 export interface BatchBgmParams {
@@ -661,7 +668,7 @@ export interface BatchBgmParams {
   fadeOutSec: number;
 }
 
-export const BATCH_BGM_DEFAULT_PARAMS: BatchBgmParams = { gainDb: -18, fadeInSec: 1.0, fadeOutSec: 1.5 };
+export const BATCH_BGM_DEFAULT_PARAMS: BatchBgmParams = { gainDb: -8, fadeInSec: 1.0, fadeOutSec: 1.5 };
 
 /** 解析单条成片的口播增益；旧 arrangement 缺字段时使用 0dB。 */
 export function resolveBatchNarrationGainDb(value: unknown): number {
@@ -675,7 +682,7 @@ function clamp(value: number, min: number, max: number): number {
 
 /**
  * 从锁定快照的 defaultsJson 解析整批统一的 BGM 混音参数(音量增益/淡入/淡出)。
- * 锁定时快照,渲染只读;缺字段时回落默认值 -18dB / 1.0s / 1.5s。
+ * 锁定时快照,渲染只读;缺字段时回落默认值 -8dB / 1.0s / 1.5s。
  */
 export function resolveBatchBgmParams(versionDefaultsJson: unknown): BatchBgmParams {
   if (!versionDefaultsJson || typeof versionDefaultsJson !== 'object' || Array.isArray(versionDefaultsJson)) {
@@ -742,7 +749,9 @@ export async function resolveBatchBgm(
   if (stat.isSymbolicLink() || !stat.isFile() || stat.size <= 0) throw error('冻结 BGM 文件缺失或不是普通文件');
   const fingerprint = await computeFingerprintFromFile(filePath);
   if (!fingerprintsEqual(fingerprint, entry.fileFingerprint)) throw error('冻结 BGM 文件内容已变化');
-  return { trackId, absolutePath: filePath };
+  const loudness = readBgmLoudness(entry) ?? readBgmLoudness(arrangement.music)
+    ?? (db ? readBgmLoudnessForTrack(db, trackId) : null);
+  return { trackId, absolutePath: filePath, autoGainDb: loudness?.autoGainDb ?? 0 };
 }
 
 function clipFilter(inputIndex: number, clip: ResolvedClip, width: number, height: number, timelineDurationSec: number): string {
@@ -758,7 +767,7 @@ function clipFilter(inputIndex: number, clip: ResolvedClip, width: number, heigh
     `trim=duration=${sourceDurationSec.toFixed(6)}`,
     'setpts=PTS-STARTPTS',
     Math.abs(timeScale - 1) > 1e-7 ? `setpts=PTS*${timeScale.toFixed(8)}` : '',
-    'fps=24',
+    `fps=${FINAL_EDIT_FPS}`,
     `scale=${width}:${height}:force_original_aspect_ratio=increase`,
     `scale=iw*${scale.toFixed(4)}:ih*${scale.toFixed(4)}`,
     `pad=iw+${width * 2}:ih+${height * 2}:(ow-iw)/2:(oh-ih)/2:black`,
@@ -767,7 +776,7 @@ function clipFilter(inputIndex: number, clip: ResolvedClip, width: number, heigh
     ...colorFragments,
     'format=yuv420p',
     `tpad=stop_mode=clone:stop_duration=${timelineDurationSec.toFixed(6)}`,
-    `trim=end_frame=${Math.round(timelineDurationSec * 24)}`,
+    `trim=end_frame=${Math.round(timelineDurationSec * FINAL_EDIT_FPS)}`,
     'setpts=PTS-STARTPTS',
   ].filter(Boolean);
   return `[${inputIndex}:v]${filters.join(',')}[clip${inputIndex}]`;
@@ -871,7 +880,7 @@ async function generateCoverFrameAndTitle(params: {
   await runFfmpeg([
     '-ss', (coverTimeUs / 1_000_000).toFixed(6), '-i', coverClip.sourcePath,
     '-frames:v', '1', '-vf', [
-      'fps=24', 'setsar=1', ...coverColorFragments, 'format=yuv420p',
+      `fps=${FINAL_EDIT_FPS}`, 'setsar=1', ...coverColorFragments, 'format=yuv420p',
     ].join(','), '-q:v', '2', '-f', 'image2', '-y', outputPath,
   ], { signal });
   await applyFrozenCoverTitleToFile(db, planId, outputPath, outputSize, params.suppressTitle
@@ -1067,24 +1076,24 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
     subtitlePaths.forEach((subtitlePath) => args.push('-i', subtitlePath));
     // 片头封面挂在最后一个输入位:这样 clip / 音频 / BGM / 字幕的既有下标全部不变。
     const coverInput = subtitleStartInput + subtitlePaths.length;
-    args.push('-loop', '1', '-framerate', '24', '-i', coverTemp);
+    args.push('-loop', '1', '-framerate', String(FINAL_EDIT_FPS), '-i', coverTemp);
     const filters = snapshot.clips.map((clip, index) => clipFilter(index, clip, outputSize.width, outputSize.height, (clip.timelineEndUs - clip.timelineStartUs) / 1_000_000));
     const parts: string[] = [];
     let cursorUs = 0;
     snapshot.clips.forEach((clip, index) => {
       // 次帧级空隙(<1 输出帧)不物化成黑帧:多为修剪边缘帧对齐与非整帧邻界之间的
       // 取整残渣,直接相接(画面最多提前半帧,不可察觉);真实空位仍按整帧数播黑场。
-      const gapFrames = Math.floor((clip.timelineStartUs - cursorUs) / 1e6 * 24);
+      const gapFrames = Math.floor((clip.timelineStartUs - cursorUs) / 1e6 * FINAL_EDIT_FPS);
       if (gapFrames > 0) {
-        filters.push(`color=c=black:s=${outputSize.width}x${outputSize.height}:r=24:d=${(gapFrames / 24).toFixed(6)},trim=end_frame=${gapFrames},setsar=1[gap${index}]`);
+        filters.push(`color=c=black:s=${outputSize.width}x${outputSize.height}:r=${FINAL_EDIT_FPS}:d=${(gapFrames / FINAL_EDIT_FPS).toFixed(6)},trim=end_frame=${gapFrames},setsar=1[gap${index}]`);
         parts.push(`[gap${index}]`);
       }
       parts.push(`[clip${index}]`);
       cursorUs = clip.timelineEndUs;
     });
     if (snapshot.arrangement.preserveGaps && cursorUs < targetDurationUs) {
-      const tailFrames = Math.ceil((targetDurationUs - cursorUs) / 1e6 * 24);
-      filters.push(`color=c=black:s=${outputSize.width}x${outputSize.height}:r=24:d=${(tailFrames / 24).toFixed(6)},trim=end_frame=${tailFrames},setsar=1[tailgap]`);
+      const tailFrames = Math.ceil((targetDurationUs - cursorUs) / 1e6 * FINAL_EDIT_FPS);
+      filters.push(`color=c=black:s=${outputSize.width}x${outputSize.height}:r=${FINAL_EDIT_FPS}:d=${(tailFrames / FINAL_EDIT_FPS).toFixed(6)},trim=end_frame=${tailFrames},setsar=1[tailgap]`);
       parts.push('[tailgap]');
     }
     filters.push(`${parts.join('')}concat=n=${parts.length}:v=1:a=0[vconcat]`);
@@ -1100,11 +1109,11 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
     }
     if (!snapshot.arrangement.preserveGaps && bodyDurationSec > visualDurationSec + 1e-6) {
       if (formulaAudio) throw error('画面总长不足，不能通过定格最后一帧补齐声音');
-      filters.push(`[vconcat]fps=24,tpad=stop_mode=clone:stop_duration=${(bodyDurationSec - visualDurationSec).toFixed(6)},trim=duration=${bodyDurationSec.toFixed(6)},setpts=PTS-STARTPTS[vbody]`);
+      filters.push(`[vconcat]fps=${FINAL_EDIT_FPS},tpad=stop_mode=clone:stop_duration=${(bodyDurationSec - visualDurationSec).toFixed(6)},trim=duration=${bodyDurationSec.toFixed(6)},setpts=PTS-STARTPTS[vbody]`);
     } else filters.push(`[vconcat]trim=duration=${bodyDurationSec.toFixed(6)},setpts=PTS-STARTPTS[vbody]`);
     // 片头静帧接在正文之前。setsar=1 与 clipFilter 一致,否则 concat 会因
     // SAR 不一致失败。
-    filters.push(`[${coverInput}:v]trim=duration=${introDurationSec.toFixed(6)},setpts=PTS-STARTPTS,scale=${outputSize.width}:${outputSize.height},crop=${outputSize.width}:${outputSize.height},setsar=1,fps=24,format=yuv420p[intro]`);
+    filters.push(`[${coverInput}:v]trim=duration=${introDurationSec.toFixed(6)},setpts=PTS-STARTPTS,scale=${outputSize.width}:${outputSize.height},crop=${outputSize.width}:${outputSize.height},setsar=1,fps=${FINAL_EDIT_FPS},format=yuv420p[intro]`);
     filters.push(`[intro][vbody]concat=n=2:v=1:a=0[vbase]`);
     let currentVideoLabel = 'vbase';
     // 字幕时间是正文内的时间,叠加时整体后移一个片头。
@@ -1122,7 +1131,7 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
         sourceStartUs: clip.sourceInUs, sourceEndUs: clip.sourceOutUs })));
       for (const [index, clip] of formulaAudio.plan.clips.entries()) {
         const from = (clip.sourceInUs / 1e6).toFixed(6), to = (clip.sourceOutUs / 1e6).toFixed(6);
-        const gain = Math.max(-60, Math.min(24, clip.gainDb + (clip.kind === 'narration' ? narrationGainDb : 0)));
+        const gain = combinedSpeechGainDb(clip.autoGainDb ?? 0, clip.gainDb, clip.kind === 'narration' ? narrationGainDb : 0);
         // Decode the original sound on its own clock. Visual inputs are already
         // seeked; reusing their audio would apply the source offset twice.
         // Preserve delayed source tracks by filling to video time zero first.
@@ -1143,6 +1152,7 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
       // 混音链:响度归一化 → 增益 → 裁到正文时长 → 淡入淡出 → 与口播 amix。
       // 音量/淡入/淡出来自锁定快照(整批统一),渲染只读不重选。
       const bgmParams = resolveBatchBgmParamsForArrangement(snapshot.versionDefaultsJson, snapshot.arrangement.music);
+      const musicGainDb = effectiveMusicGainDb(bgmParams.gainDb, bgm.autoGainDb);
       const fadeInSec = Math.min(bgmParams.fadeInSec, bodyDurationSec);
       const fadeOutSec = Math.min(bgmParams.fadeOutSec, bodyDurationSec);
       const fadeStartSec = Math.max(0, bodyDurationSec - fadeOutSec);
@@ -1168,7 +1178,7 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
             filters.push(`[${bgmInput}:a]${formulaStereoFilter(bgmChannels)},aresample=48000,asetpts=N/SR/TB,atrim=start=${sourceStart}:end=${sourceEnd},asetpts=N/SR/TB,${edgeFilter ? `${edgeFilter},` : ''}adelay=${delaySamples}S:all=1,asetpts=N/SR/TB,apad,atrim=duration=${bodyDurationSec.toFixed(6)}[bseg${i}]`);
           }
           const labels = musicTimeline.clips.map((_, i) => `[bseg${i}]`).join('');
-          filters.push(`${labels}amix=inputs=${musicTimeline.clips.length}:normalize=0:duration=longest:dropout_transition=0,volume=${bgmParams.gainDb.toFixed(1)}dB,${fades ? `${fades},` : ''}asetpts=N/SR/TB[music]`);
+          filters.push(`${labels}amix=inputs=${musicTimeline.clips.length}:normalize=0:duration=longest:dropout_transition=0,volume=${musicGainDb.toFixed(1)}dB,${fades ? `${fades},` : ''}asetpts=N/SR/TB[music]`);
         }
       } else if (snapshot.arrangement.audio?.bgm && snapshot.arrangement.audio.bgm.length === 0) {
         filters.push(`anullsrc=channel_layout=stereo:sample_rate=48000,atrim=duration=${bodyDurationSec.toFixed(6)},asetpts=PTS-STARTPTS[music]`);
@@ -1182,9 +1192,9 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
           filters.push(`[${bgmInput}:a]atrim=start=${sStart}:end=${sEnd},asetpts=PTS-STARTPTS,adelay=${delayMs}|${delayMs},apad,atrim=duration=${bodyDurationSec.toFixed(6)}[bseg${i}]`);
         }
         const bLabels = bgmCuts.map((_, i) => `[bseg${i}]`).join('');
-        filters.push(`${bLabels}amix=inputs=${bgmCuts.length}:duration=longest:dropout_transition=0,aresample=48000,volume=${bgmParams.gainDb.toFixed(1)}dB,atrim=duration=${bodyDurationSec.toFixed(6)},${fades ? `${fades},` : ''}asetpts=PTS-STARTPTS[music]`);
+        filters.push(`${bLabels}amix=inputs=${bgmCuts.length}:duration=longest:dropout_transition=0,aresample=48000,volume=${musicGainDb.toFixed(1)}dB,atrim=duration=${bodyDurationSec.toFixed(6)},${fades ? `${fades},` : ''}asetpts=PTS-STARTPTS[music]`);
       } else {
-        filters.push(`[${bgmInput}:a]asetpts=PTS-STARTPTS,${audioCutFilter(snapshot.arrangement.audio?.bgm)}aresample=48000,volume=${bgmParams.gainDb.toFixed(1)}dB,atrim=duration=${bodyDurationSec.toFixed(6)},${fades ? `${fades},` : ''}asetpts=PTS-STARTPTS[music]`);
+        filters.push(`[${bgmInput}:a]asetpts=PTS-STARTPTS,${audioCutFilter(snapshot.arrangement.audio?.bgm)}aresample=48000,volume=${musicGainDb.toFixed(1)}dB,atrim=duration=${bodyDurationSec.toFixed(6)},${fades ? `${fades},` : ''}asetpts=PTS-STARTPTS[music]`);
       }
       let musicLabel = 'music';
       if (formulaAudio) {
@@ -1225,7 +1235,7 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
       ...args,
       ...(formulaFilterPath ? ['-filter_complex_script', formulaFilterPath] : ['-filter_complex', filters.join(';')]),
       '-map', '[vout]', '-map', '[aout]',
-      '-t', totalDurationSec.toFixed(6), '-r', '24',
+      '-t', totalDurationSec.toFixed(6), '-r', String(FINAL_EDIT_FPS),
       '-pix_fmt', 'yuv420p',
       '-c:a', 'aac', '-ar', '48000', '-ac', '2',
       '-movflags', '+faststart', '-progress', 'pipe:1', '-f', 'mp4', '-y', videoTemp,
@@ -1250,7 +1260,7 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
       probe.errorMessage
       || probe.width !== outputSize.width
       || probe.height !== outputSize.height
-      || Math.abs(probe.fps - 24) > 0.2
+      || Math.abs(probe.fps - FINAL_EDIT_FPS) > 0.2
       || probe.durationUs <= 0
       || Math.abs(probe.durationUs / 1_000_000 - totalDurationSec) > 0.12
       || probe.hasAudio !== true
@@ -1261,6 +1271,23 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
       || !/(?:^|,)mp4(?:,|$)/u.test(probe.format ?? '')
     ) throw error('视频产物容器、音轨、尺寸、帧率或时长校验失败');
     const videoChecksum = await computeFingerprintFromFile(videoTemp);
+    let renderedLoudness: RenderedLoudnessFact;
+    try {
+      const integratedLufs = await measureIntegratedLoudness({
+        filePath: videoTemp,
+        sourceInUs: 0,
+        sourceOutUs: probe.durationUs,
+        channels: 2,
+        signal,
+        timeoutMs: 60_000,
+      });
+      renderedLoudness = integratedLufs === null
+        ? { integratedLufs: null, status: 'unmeasured', targetLufs: AUDIO_TARGET_LUFS, measuredAt: new Date().toISOString() }
+        : { integratedLufs, status: 'measured', targetLufs: AUDIO_TARGET_LUFS, measuredAt: new Date().toISOString() };
+    } catch (caught) {
+      if (signal.aborted || (caught instanceof Error && caught.name === 'AbortError')) throw caught;
+      renderedLoudness = { integratedLufs: null, status: 'unmeasured', targetLufs: AUDIO_TARGET_LUFS, measuredAt: new Date().toISOString() };
+    }
     const coverStat = fs.lstatSync(coverTemp);
     if (coverStat.isSymbolicLink() || !coverStat.isFile() || coverStat.size <= 0) throw error('封面产物为空');
     const coverChecksum = await computeFingerprintFromFile(coverTemp);
@@ -1281,7 +1308,7 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
       planId: snapshot.planId, outputVersionId: snapshot.outputVersionId, planSeq: snapshot.planSeq,
       outputVersionNumber: snapshot.outputVersionNumber, editRevision: snapshot.editRevision, coverTimeUs: snapshot.coverTimeUs,
       preset: normalizedPreset,
-      width: outputSize.width, height: outputSize.height, fps: 24, durationUs: probe.durationUs,
+      width: outputSize.width, height: outputSize.height, fps: FINAL_EDIT_FPS, durationUs: probe.durationUs,
       productionCodes,
       ...(formulaIdentity ? { formulaIdentity } : {}),
       // Rendering verifies actual output media. Publication separately rechecks the reviewed revision.
@@ -1291,6 +1318,7 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
       videoAbsolutePath: videoFinal, coverAbsolutePath: coverFinal,
       videoRelativePath: toStorageRelativePath(storageRoot, videoFinal), coverRelativePath: toStorageRelativePath(storageRoot, coverFinal),
       videoChecksum, coverChecksum,
+      renderedLoudness,
       clips: snapshot.clips.map(({ clipId, assetId, sourceStartUs, sourceEndUs, timelineStartUs, timelineEndUs }) => ({ clipId, assetId, sourceStartUs, sourceEndUs, timelineStartUs, timelineEndUs })),
     };
   } catch (caught) {
@@ -1373,9 +1401,9 @@ export async function renderBatchOutputCover(input: BatchCoverRenderInput): Prom
       const introDurationSec = FINAL_EDIT_INTRO_DURATION_US / 1_000_000;
       try {
         await runFfmpeg([
-          '-loop', '1', '-framerate', '24', '-i', coverTemp,
+          '-loop', '1', '-framerate', String(FINAL_EDIT_FPS), '-i', coverTemp,
           '-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000',
-          '-t', introDurationSec.toFixed(6), '-r', '24', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+          '-t', introDurationSec.toFixed(6), '-r', String(FINAL_EDIT_FPS), '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
           '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-shortest', '-y', coverVideoTemp,
         ], { signal });
         await renderVideoPackaging({ videoPath: coverVideoTemp, coverPath: coverTemp, config: packaging,

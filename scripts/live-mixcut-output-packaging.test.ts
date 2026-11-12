@@ -293,7 +293,7 @@ try {
       }
       const result = await renderBatchOutputVersion({ db, projectId: 'p', batchId, batchVersionId: request.batchVersionId,
         planId: current.planId, outputVersionId: current.outputVersionId! });
-      assert.equal(result.width, 1080); assert.equal(result.height, 1920); assert.equal(result.fps, 24);
+      assert.equal(result.width, 1080); assert.equal(result.height, 1920); assert.equal(result.fps, 25);
       assert.equal(result.productionReady, template === 'overlay-minimal',
         '只有恢复到已检查的原始包装契约才保留就绪状态；其他模板不能冒充原检查结果');
       const countFile = path.join(root, 'frames.json'), errorFile = path.join(root, 'frames.stderr');
@@ -305,7 +305,7 @@ try {
         assert.equal(counted.status, 0, fs.readFileSync(errorFile, 'utf8'));
       } finally { fs.closeSync(stdout); fs.closeSync(stderr); }
       const frames = Number(JSON.parse(fs.readFileSync(countFile, 'utf8')).streams[0].nb_read_frames);
-      assert.equal(frames, 68, '两秒正文与20帧封面，包装不延长底片');
+      assert.equal(frames, 70, '两秒正文与20帧封面，包装不延长底片');
       const coverStats = await sharp(result.coverAbsolutePath).stats();
       assert(coverStats.channels.some(channel => channel.stdev > 10), '纯蓝底片上必须实际合成包装内容');
       const standaloneCover = await renderBatchOutputCover({ db, projectId: 'p', batchId, batchVersionId: request.batchVersionId,
@@ -320,7 +320,7 @@ try {
       await runFfmpeg(['-y', '-ss', '1.4', '-i', result.videoAbsolutePath, '-frames:v', '1', path.join(evidence, `${template}-body.png`)]);
       reports.push({ template, width: result.width, height: result.height, fps: result.fps, frames, durationUs: result.durationUs,
         videoChecksum: result.videoChecksum, coverChecksum: result.coverChecksum, packaging: current.packaging, framing: current.coverFraming });
-      console.log(`${template}: generated formula output rendered with packaging and cover at 1080x1920 / 24fps / 68 frames`);
+      console.log(`${template}: generated formula output rendered with packaging and cover at 1080x1920 / 25fps`);
     }
     if (!coverOnly) fs.writeFileSync(path.join(evidence, 'summary.json'), JSON.stringify(reports, null, 2));
   }

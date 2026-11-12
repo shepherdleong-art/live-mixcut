@@ -22,7 +22,7 @@ let browser;
 let page;
 const renderEvidence = [];
 const uiEdits = [];
-const intro = 20 / 24;
+const intro = 20 / 25;
 function command(args) {
   const result = spawnSync(ffmpeg, args, { timeout: 60_000, maxBuffer: 12 * 1024 * 1024 });
   assert.equal(result.status, 0, result.stderr?.toString());
@@ -119,7 +119,7 @@ try {
     const probe = spawnSync(ffprobe.path, ['-v', 'error', '-show_streams', '-of', 'json', file], { encoding: 'utf8', timeout: 20_000 });
     assert.equal(probe.status, 0, probe.stderr);
     const streams = JSON.parse(probe.stdout).streams;
-    assert(streams.some(stream => stream.codec_type === 'video' && stream.width === 1080 && stream.height === 1440 && stream.r_frame_rate === '24/1'));
+    assert(streams.some(stream => stream.codec_type === 'video' && stream.width === 1080 && stream.height === 1440 && stream.r_frame_rate === '25/1'));
     assert(streams.some(stream => stream.codec_type === 'audio' && Number(stream.sample_rate) === 48_000));
     renderEvidence.push({ name, editRevision: result.editRevision, contractHash: result.fullRenderContractHash,
       width: result.width, height: result.height, fps: result.fps, durationUs: result.durationUs });
@@ -142,15 +142,15 @@ try {
   const trimSelection = sourceMonitor.getByRole('slider', { name: '移动截取选框', exact: true });
   await setRangeWithKeys(trimSelection, 'Shift+ArrowRight', 2);
   await setRangeWithKeys(trimSelection, 'ArrowRight', 4);
-  await expect(trimSelection).toHaveAttribute('aria-valuenow', '1');
+  await expect(trimSelection).toHaveAttribute('aria-valuenow', '0.96');
   const [trimResponse] = await Promise.all([
     page.waitForResponse(response => response.url().endsWith(clipsUrl) && response.request().method() === 'POST'),
     sourceMonitor.getByRole('button', { name: '完成', exact: true }).click(),
   ]);
   assert(trimResponse.ok(), await trimResponse.text());
-  await poll(async () => (await fixture.request(arrangementUrl)).clips[1]?.sourceStartUs === 1_000_000, 'equal-length source trim saved');
+  await poll(async () => (await fixture.request(arrangementUrl)).clips[1]?.sourceStartUs === 960_000, 'equal-length source trim saved');
   const trimmedView = await fixture.request(arrangementUrl);
-  assert.equal(trimmedView.clips[1].sourceEndUs, 3_750_000);
+  assert.equal(trimmedView.clips[1].sourceEndUs, 3_720_000);
   const trimmed = await render('after-trim');
   await sampleFrame(trimmed, 'after-trim-frame');
   assert.notDeepEqual(fs.readFileSync(path.join(fixture.evidence, 'after-trim-frame.png')),
@@ -166,7 +166,7 @@ try {
   await setRangeWithKeys(inspector.getByRole('slider', { name: '画面缩放', exact: true }), 'ArrowRight');
   await poll(async () => (await fixture.request(arrangementUrl)).clips[1]?.framing.scale === 1.05, 'framing edit saved');
 
-  const narrationCue = timeline.locator('[data-subtitle-cue-id]').filter({ hasText: '轻松擦洗。' }).first();
+  const narrationCue = timeline.locator('[data-subtitle-cue-id]').filter({ hasText: '轻松擦洗' }).first();
   await narrationCue.click();
   await inspector.getByRole('button', { name: '字幕', exact: true }).click();
   await inspector.locator('textarea').first().fill('审片修改后的字幕。');
@@ -191,7 +191,7 @@ try {
   await inspector.getByRole('button', { name: '试听', exact: true }).click();
   await expect(inspector.getByRole('button', { name: '停止试听', exact: true })).toBeVisible();
   await inspector.getByRole('button', { name: '停止试听', exact: true }).click();
-  await setRangeWithKeys(inspector.getByRole('slider', { name: '背景音乐音量', exact: true }), 'ArrowRight', 6);
+  await setRangeWithKeys(inspector.getByRole('slider', { name: '背景音乐音量', exact: true }), 'ArrowLeft', 4);
   await setRangeWithKeys(inspector.getByRole('slider', { name: '背景音乐淡入时间', exact: true }), 'Home');
   await setRangeWithKeys(inspector.getByRole('slider', { name: '背景音乐淡出时间', exact: true }), 'Home');
   await inspector.getByRole('checkbox', { name: '说话时压低音乐', exact: true }).uncheck();
@@ -199,11 +199,12 @@ try {
   await poll(async () => (await fixture.request(arrangementUrl)).music.trackId === trackId, 'music edit saved');
   const edited = await fixture.request(arrangementUrl);
   assert.equal(edited.clips[1].sourceStartUs, 0);
-  assert.equal(edited.clips[1].sourceEndUs, 2_750_000);
+  assert.equal(edited.clips[1].sourceEndUs, before.clips[1].sourceEndUs);
   assert.equal(edited.clips[1].timelineStartUs, before.clips[1].timelineStartUs);
   assert.equal(edited.clips[1].timelineEndUs, before.clips[1].timelineEndUs);
-  assert(edited.formulaPreview.audioTimeline.clips.every(clip => clip.gainDb === (clip.kind === 'source' ? -12 : -6)),
-    'original speech and TTS keep their independently saved gains');
+  assert(edited.audioPlan.clips.filter(clip => clip.kind === 'source').every(clip => clip.gainDb === -12),
+    'original speech keeps its independently saved manual gain');
+  assert.equal(edited.narration.gainDb, -6, 'TTS keeps its independently saved total gain');
   assert.equal(edited.music.gainDb, -12);
   assert.equal(edited.formulaPreview.music.fileUrl.includes('sourceFingerprint='), true);
   // The public view also contains shared pool usage counts; those intentionally
@@ -235,7 +236,11 @@ try {
     return { ...item, beforeAmplitude, afterAmplitude, ratio };
   });
   const musicAmplitude = tone(editedAudio, intro + 3.2, 1000);
-  assert(musicAmplitude > 0.02 && musicAmplitude < 0.05, 'decoded output contains saved -12 dB background music');
+  const musicEffectiveGainDb = Math.min(24, Math.max(-60,
+    edited.music.gainDb + (edited.music.autoGainDb ?? 0)));
+  const expectedMusicAmplitude = 0.125 * 10 ** (musicEffectiveGainDb / 20);
+  assert(musicAmplitude > expectedMusicAmplitude * 0.9 && musicAmplitude < expectedMusicAmplitude * 1.1,
+    `decoded output follows saved music gain plus automatic leveling: ${musicAmplitude} vs ${expectedMusicAmplitude}`);
   assert(tone(baselineAudio, intro + 3.2, 1000) < 0.001, 'old preview has no added music');
   assert.notEqual(renderEvidence[0].contractHash, renderEvidence.at(-1).contractHash, 'actual render identities distinguish edited content');
   fs.writeFileSync(path.join(fixture.evidence, 'edited-arrangement.json'), JSON.stringify(edited, null, 2));
@@ -259,6 +264,26 @@ try {
   await page.goto(context.taskUrl, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: '检查成片', exact: true }).click();
   await expect(preview).toBeVisible();
+  const oneCharCue = reopened.subtitleCues.find(cue => cue.text === '审片修改后的字幕。');
+  assert(oneCharCue, 'reopened subtitle edit is available for self-check jump');
+  await fixture.request(clipsUrl, { type: 'set_subtitle_cue_text', cueId: oneCharCue.id, text: '好',
+    expectedEditRevision: reopened.editRevision, expectedOutputVersionId: reopened.outputVersionId });
+  const oneCharView = await fixture.request(arrangementUrl);
+  const oneCharCueStartSec = oneCharView.subtitleCues.find(cue => cue.id === oneCharCue.id).startUs / 1e6;
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: '检查成片', exact: true }).click();
+  await expect(timeline).toBeVisible();
+  const yellowFilter = timeline.getByRole('button', { name: /有黄色/ });
+  await expect(yellowFilter).toBeVisible();
+  await yellowFilter.click();
+  const selfCheck = timeline.getByTestId(`self-check-findings-${first.planId}`);
+  await expect(selfCheck).toBeVisible();
+  await selfCheck.locator('summary').click();
+  const shortCueFinding = selfCheck.locator(`[data-self-check-code="single_char_subtitle"][data-self-check-cue-id="${oneCharCue.id}"]`);
+  await expect(shortCueFinding).toBeVisible();
+  await shortCueFinding.click();
+  await expect.poll(async () => Number(await preview.getByLabel('播放位置', { exact: true }).inputValue()))
+    .toBeCloseTo(oneCharCueStartSec + intro, 1);
   await page.screenshot({ path: path.join(fixture.evidence, 'reopened-review.png'), fullPage: true });
   assert.deepEqual(pageErrors, []);
   assert.deepEqual(fixture.errors, []);
@@ -266,8 +291,9 @@ try {
     planId: first.planId, untouchedPlanId: second.planId, editRevision: edited.editRevision,
     trimmedOriginalRange: [trimmedView.clips[1].sourceStartUs, trimmedView.clips[1].sourceEndUs],
     replacementRange: [edited.clips[1].sourceStartUs, edited.clips[1].sourceEndUs],
-    framing: edited.clips[1].framing, subtitle: edited.subtitleCues, levels, musicAmplitude, renderEvidence,
+    framing: edited.clips[1].framing, subtitle: edited.subtitleCues, levels, musicAmplitude, musicEffectiveGainDb, renderEvidence,
     uiEditTypes: uiEdits.map(edit => edit.body.type), unchangedOtherOutput: true, staleEditRejected: true, unverifiedRangeRejected: true,
+    selfCheckFilterJump: { tone: 'yellow', code: 'single_char_subtitle', startSec: oneCharCueStartSec },
     restartReadback: true, pageErrors, fixtureErrors: fixture.errors,
     note: 'Synthetic videos and tones; actual app UI/API, renderer and persistence, controlled external AI only. No formal publication.' }, null, 2));
   console.log(`PASS current V2 review editing UI + real renders: ${fixture.evidence}`);

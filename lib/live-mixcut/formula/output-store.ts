@@ -10,6 +10,7 @@ import { reconcileFormulaOutputAudio, type FormulaOutputBasis } from './output-a
 import { selectFormulaOutputMusic } from './output-music.ts';
 import { initialFormulaPresentation } from './output-presentation.ts';
 import { queueFormulaExecutionCheck } from './execution-store.ts';
+import { FINAL_EDIT_FPS } from '../../media-core/render-contract.ts';
 
 /** 排片结果与编辑器共用既有输出版本；重复续接不重建或覆盖已编辑的版本。 */
 export function materializeFormulaOutput(db: Database.Database, projectId: string, batchId: string,
@@ -54,14 +55,14 @@ export function materializeFormulaOutput(db: Database.Database, projectId: strin
       timelineStartUs: clip.timelineStartUs, timelineEndUs: clip.timelineEndUs, playbackRate: 1, locked: false }));
     const production = parseFormulaProductionSettings(request.input.settings.settings.production);
     const arrangement: Record<string, unknown> = {
-      schemaVersion: 'formula-output/1', planningMode: 'formula', preset: production.outputPreset, fps: 24,
+      schemaVersion: 'formula-output/1', planningMode: 'formula', preset: production.outputPreset, fps: FINAL_EDIT_FPS,
       formula: basis, clips, targetDurationUs: timeline.duration.bodyDurationUs, preserveGaps: true, editRevision: 0,
       productionReady: false, blockers: ['formula_execution_pending'], warnings: timeline.issues.map(issue => issue.message),
       audioPlan: { version: 1, revision: 0, bodyDurationUs: timeline.duration.bodyDurationUs, issues: [],
         clips: timeline.audio.map(sound => ({ id: sound.id, mediaId: sound.id, kind: sound.kind, sourceInUs: sound.sourceInUs,
           sourceOutUs: sound.sourceOutUs, timelineStartUs: sound.timelineStartUs, timelineEndUs: sound.timelineEndUs, gainDb: 0,
           ...(sound.kind === 'source' ? { linkedVideoClipId: sound.linkGroupId } : {}) })) },
-      ...initialFormulaPresentation(request, row.planId, timelineStageId, timeline), music: selectFormulaOutputMusic(request, row.planId),
+      ...initialFormulaPresentation(request, row.planId, timelineStageId, timeline), music: selectFormulaOutputMusic(request, row.planId, db),
     };
     reconcileFormulaOutputAudio(arrangement, clips);
     const outputVersionId = createOutputVersion(db, row.planId, { arrangementJson: arrangement });
