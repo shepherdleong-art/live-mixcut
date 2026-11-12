@@ -7,8 +7,9 @@ import {
   materialInsertAnchor,
   materialInsertDurationUs,
 } from '../components/live-mixcut/review/material-drop.ts';
+import { FINAL_EDIT_FPS } from '../lib/media-core/render-contract.ts';
 
-// 空白间隙落点:片段内部不接、末尾追加、按 24fps 取整。
+// 空白间隙落点:片段内部不接、末尾追加、按当前成片帧率取整。
 assert.deepEqual(materialDropInGap([], 0, 60), { type: 'append', afterClipId: null, timelineStartUs: 0 });
 assert.equal(materialDropInGap([{ clipId: 'c', timelineStartUs: 0, timelineEndUs: 2_000_000 }], 60, 60), null);
 assert.equal(materialDropInGap([], 61, 60)?.timelineStartUs, 1_000_000);
@@ -36,12 +37,12 @@ assert.equal(materialDragCount(['application/json', 'application/x-live-mixcut-c
 assert.equal(materialDragCount(['application/x-live-mixcut-count-999']), 50);
 assert.equal(materialDragCount(['application/x-live-mixcut-count-0']), 1);
 
-// 插入时长:默认 3 秒、不超过素材本身、按 24fps 对齐。
+// 插入时长:默认 3 秒、不超过素材本身、按当前成片帧率对齐。
 assert.equal(materialInsertDurationUs(10), MATERIAL_DROP_MAX_US);
 assert.equal(materialInsertDurationUs(null), MATERIAL_DROP_MAX_US);
 const onePointTwo = materialInsertDurationUs(1.2);
-assert.equal(Math.round(onePointTwo * 24 / 1_000_000), 28, '1.2 秒向下取整到 28 帧');
-assert.equal(Math.round(Math.round(onePointTwo * 24 / 1_000_000) * 1_000_000 / 24), onePointTwo, '结果落在 24fps 帧边界');
+assert.equal(Math.round(onePointTwo * FINAL_EDIT_FPS / 1_000_000), 30, '1.2 秒落在 30 帧');
+assert.equal(Math.round(Math.round(onePointTwo * FINAL_EDIT_FPS / 1_000_000) * 1_000_000 / FINAL_EDIT_FPS), onePointTwo, '结果落在当前帧率的帧边界');
 assert.ok(onePointTwo <= 1_200_000 && onePointTwo > 1_100_000);
 assert.ok(materialInsertDurationUs(0.6) >= MATERIAL_DROP_MIN_US);
 assert.ok(materialInsertDurationUs(0.3) < MATERIAL_DROP_MIN_US, '不足 0.5 秒由调用方拒绝');

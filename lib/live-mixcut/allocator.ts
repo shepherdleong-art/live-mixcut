@@ -4,6 +4,7 @@ import { splitNarrationForDisplay } from '../subtitle-display.ts';
 import { buildTtsAwareMatchSentences } from '../media-core/match-sentence-refinement.ts';
 import { splitBatchScriptSentences } from './script-sentences.ts';
 import { BATCH_NARRATION_SCHEMA_VERSION } from './narration.ts';
+import { FINAL_EDIT_FPS } from '../media-core/render-contract.ts';
 
 /**
  * Phase E 联合分配器。
@@ -704,7 +705,7 @@ function normalizeInput(input: FrozenBatchInput): NormalizedInput {
     batchVersionId: nonEmptyString(input.batchVersionId),
     ruleVersion: nonEmptyString(input.ruleVersion ?? input.allocationRuleVersion, BATCH_ALLOCATION_RULE_VERSION),
     seed: String(input.seed ?? '0'),
-    fps: Math.max(1, finite(input.fps ?? defaults.fps, 24)),
+    fps: FINAL_EDIT_FPS,
     preset: presetIdentity(input.preset ?? input.outputPreset ?? nonEmptyString(defaults.preset ?? defaults.outputPreset, '9:16')),
     targetDurationUs: Math.max(derivedDuration, targetDurationUs),
     plans,

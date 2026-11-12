@@ -1,4 +1,5 @@
 import { FINAL_EDIT_FPS } from '../../media-core/render-contract.ts';
+import { timeUsToFrameCeil } from '../../media-core/render-contract.ts';
 import { BatchDomainError } from '../errors.ts';
 
 export interface FormulaRangeBounds { inUs: number; outUs: number }
@@ -29,7 +30,8 @@ export function parseFormulaAvailableRanges(value: unknown, durationUs: number):
     const range = bounds(item, durationUs);
     const startFrame = Math.ceil(range.inUs * FINAL_EDIT_FPS / 1_000_000);
     const endFrame = Math.floor(range.outUs * FINAL_EDIT_FPS / 1_000_000);
-    if (endFrame - startFrame < FINAL_EDIT_FPS / 2) throw new BatchDomainError('invalid_input', '可用区间至少需要容纳 12 个完整输出帧（0.5 秒）');
+    const minFrames = timeUsToFrameCeil(500_000, FINAL_EDIT_FPS);
+    if (endFrame - startFrame < minFrames) throw new BatchDomainError('invalid_input', `可用区间至少需要容纳 ${minFrames} 个完整输出帧（0.5 秒）`);
     const protectedRange = item.protected == null ? null : bounds(object(item.protected, ['inUs', 'outUs']), durationUs);
     if (protectedRange && (protectedRange.inUs < range.inUs || protectedRange.outUs > range.outUs
       || Math.floor(protectedRange.inUs * FINAL_EDIT_FPS / 1_000_000) < startFrame

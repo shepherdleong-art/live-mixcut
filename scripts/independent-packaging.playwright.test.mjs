@@ -166,7 +166,7 @@ try {
     fs.writeFileSync(path.join(evidence, `${template}-render.log`), rendered.stdout + rendered.stderr);
     assert.equal(rendered.status, 0, rendered.stderr || rendered.stdout || String(rendered.error));
     const result = JSON.parse(fs.readFileSync(renderReport, 'utf8'));
-    assert.equal(result.width, 1080); assert.equal(result.height, 1440); assert.equal(result.fps, 24);
+    assert.equal(result.width, 1080); assert.equal(result.height, 1440); assert.equal(result.fps, 25);
     const video = path.join(evidence, `${template}.mp4`);
     const cover = path.join(evidence, `${template}.jpg`);
     fs.copyFileSync(result.videoAbsolutePath, video);
@@ -177,10 +177,10 @@ try {
     const videoStream = streams.find(stream => stream.codec_type === 'video');
     const audioStream = streams.find(stream => stream.codec_type === 'audio');
     assert.equal(videoStream.width, 1080); assert.equal(videoStream.height, 1440);
-    assert.equal(videoStream.r_frame_rate, '24/1');
-    assert.equal(Number(videoStream.nb_read_frames), 152, '5.5s current V2 body plus 20-frame cover');
+    assert.equal(videoStream.r_frame_rate, '25/1');
+    assert.equal(Number(videoStream.nb_read_frames), 158, '5.5s current V2 body plus 20-frame cover');
     assert.equal(audioStream.sample_rate, '48000');
-    media(['-ss', '0.416666', '-i', video, '-frames:v', '1', path.join(evidence, `${template}-cover-frame.png`)]);
+    media(['-ss', '0.4', '-i', video, '-frames:v', '1', path.join(evidence, `${template}-cover-frame.png`)]);
     media(['-ss', '1.5', '-i', video, '-frames:v', '1', path.join(evidence, `${template}-body.png`)]);
     const stats = await sharp(cover).stats();
     assert(stats.channels.some(channel => channel.stdev > 10), 'uniform green cover must visibly contain the packaging');
@@ -190,7 +190,7 @@ try {
       frames: Number(videoStream.nb_read_frames), durationUs: result.durationUs,
       packaging: arrangement.packaging, coverTimeUs: arrangement.coverTimeUs, coverFraming: arrangement.coverFraming,
       videoChecksum: result.videoChecksum, coverChecksum: result.coverChecksum, audio: { codec: audioStream.codec_name, sampleRate: audioStream.sample_rate } });
-    console.log(`PASS current V2 ${template}: 1080x1440 / 24fps / 152 frames with real cover, font and body packaging`);
+    console.log(`PASS current V2 ${template}: 1080x1440 / 25fps / 158 frames with real cover, font and body packaging`);
   }
   assert.deepEqual(fixture.errors, []);
   assert.deepEqual(pageErrors, []);

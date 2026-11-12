@@ -187,7 +187,7 @@ try {
     assert(media.ok); const bytes = Buffer.from(await media.arrayBuffer());
     assert.equal(fingerprint(bytes), formal.video.checksum);
     const video = path.join(fixture.evidence, `${test.label}.mp4`); fs.writeFileSync(video, bytes);
-    const exportTones = tones(decode(video), test.duration, 20 / 24);
+    const exportTones = tones(decode(video), test.duration, 20 / 25);
     report.cases.push({ label: test.label, duration: test.duration, project: c.project, base: c.base, q: c.q,
       planId: plan, generation, imported: external.items[0].saved, frozenAudio: stage.items[0].audio,
       arrangement: edited, formal, previewTones, exportTones });

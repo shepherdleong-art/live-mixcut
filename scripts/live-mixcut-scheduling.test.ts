@@ -78,7 +78,7 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
   assert.deepEqual(timeline.clips.map(clip => clip.logicalCode), ['S1', 'S2', 'S3']);
   assert.equal(timeline.clips.filter(clip => clip.kind === 'filler').length, 0);
   // 3 句 × 2 秒 + 0.75 秒收尾。
-  assert.equal(timeline.totalDurationUs, Math.round(6.75 * US), '成片时长以读完为准，最后多放 0.75 秒收尾');
+  assert.equal(timeline.totalDurationUs, 169 * 40_000, '成片时长以读完为准，最后多放 0.76 秒收尾');
 }
 
 // ①.1 动作打点保护：台词只有 1 秒，但动作到 3 秒才完成，镜头不能提前切走。
@@ -234,9 +234,9 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
   {
     const input = baseInput({ script: { scriptNumber: '9', copyIndex: 1, lines: ['这一行要读两秒四。'], codes: ['P1'] }, materials });
     const { timeline } = build(input, 2.4);
-    // 这个镜头多用原片：58 帧配音 + 18 帧收尾，没有补镜。
+    // 这个镜头多用原片：60 帧配音 + 19 帧收尾，没有补镜。
     assert.equal(timeline.clips.length, 1);
-    assert.equal(timeline.clips[0].timelineEndFrame - timeline.clips[0].timelineStartFrame, Math.round(2.4 * 24) + 18);
+    assert.equal(timeline.clips[0].timelineEndFrame - timeline.clips[0].timelineStartFrame, 60 + 19);
     assert.equal(timeline.clips.filter(clip => clip.kind === 'filler').length, 0);
   }
   // 配音 3.6 秒：P1 放满有效片段，后面插补镜。
@@ -246,7 +246,7 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
     const { timeline } = build(input, 3.6);
     const filler = timeline.clips.filter(clip => clip.kind === 'filler');
     assert.equal(filler.length, 1);
-    assert.ok((filler[0].timelineEndFrame - filler[0].timelineStartFrame) >= 24, '补镜至少 1 秒');
+    assert.ok((filler[0].timelineEndFrame - filler[0].timelineStartFrame) >= 25, '补镜至少 1 秒');
   }
   // 只差 0.2 秒、原片后面也没余量：仍旧插 1 秒补镜，不会一闪而过。
   {
@@ -256,7 +256,7 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
     const { timeline } = build(input, 2.2);
     const filler = timeline.clips.filter(clip => clip.kind === 'filler');
     assert.equal(filler.length, 1);
-    assert.ok((filler[0].timelineEndFrame - filler[0].timelineStartFrame) >= 24);
+    assert.ok((filler[0].timelineEndFrame - filler[0].timelineStartFrame) >= 25);
   }
   // 所有素材的有效片段都不到 1 秒：不能放静帧，直接让这条成片失败。
   {
@@ -365,7 +365,7 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
   const { timeline } = build(input, 2);
   const clip = timeline.clips.find(item => item.kind === 'vo')!;
   assert.equal(clip.sourceInUs, framesToMicroseconds(microsecondsToFrames(0.95 * US)), '余量停在被剪掉的倒数结束处');
-  assert.equal(clip.sourceOutUs, framesToMicroseconds(microsecondsToFrames(4.1 * US)), '余量停在被剪掉的口令开始处');
+  assert.equal(clip.sourceOutUs, 4_080_000, '余量停在被剪掉的口令开始处前的最后一个整帧');
 }
 
 // ⑯ 随机生成一批脚本，逐条检查规矩 h。
@@ -461,7 +461,7 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
 {
   const materials = [material('S1', [file('S1')]), material('S2', [file('S2')])];
   const input = baseInput({ script: { scriptNumber: '21', copyIndex: 1, lines: ['第一句。', '第二句。'], codes: ['S1', 'S2'] }, materials });
-  // 4.032 秒不是 24fps 的整帧数，取整会差 9.7 毫秒。
+  // 4.032 秒不是当前帧率的整帧数，取整会有毫秒差。
   const { timeline } = build(input, lineIndex => (lineIndex === 0 ? 4.032 : 3.624));
   for (const sound of timeline.sounds.filter(sound => sound.kind === 'narration')) {
     assert.equal(sound.timelineEndUs - sound.timelineStartUs, sound.sourceOutUs - sound.sourceInUs,
@@ -497,10 +497,10 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
   const { timeline } = build(input, 2);
   assert.equal(timeline.clips.length, 1, '原片有余量时不接第二段画面');
   const last = timeline.clips[0];
-  assert.equal(last.timelineEndFrame - last.timelineStartFrame, 48 + 18, '收尾仍然是 0.75 秒');
+  assert.equal(last.timelineEndFrame - last.timelineStartFrame, 50 + 19, '收尾仍然是 0.76 秒');
   assert.equal(microsecondsToFrames(last.sourceOutUs) - microsecondsToFrames(last.sourceInUs),
     last.timelineEndFrame - last.timelineStartFrame, '收尾多放的是原片，时间线长度等于原片长度');
-  assert.equal(timeline.totalFrames, 66);
+  assert.equal(timeline.totalFrames, 69);
 }
 
 // ㉔ 原片没有余量：接一段短结尾画面补上收尾；结尾画面同样不短于 1 秒。
@@ -512,8 +512,8 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
   const tail = timeline.clips.at(-1)!;
   assert.equal(tail.kind, 'filler');
   assert.equal(tail.fillerCause, 'ending');
-  assert.equal(tail.timelineEndFrame - tail.timelineStartFrame, 24, '结尾画面至少 1 秒，收尾比 0.75 秒略长');
-  assert.equal(timeline.totalFrames, 48 + 24, '总长是声音 + 至少 1 秒结尾画面');
+  assert.equal(tail.timelineEndFrame - tail.timelineStartFrame, 25, '结尾画面至少 1 秒，收尾比 0.76 秒略长');
+  assert.equal(timeline.totalFrames, 50 + 25, '总长是声音 + 至少 1 秒结尾画面');
   for (const clip of timeline.clips) {
     assert.equal(microsecondsToFrames(clip.sourceOutUs) - microsecondsToFrames(clip.sourceInUs),
       clip.timelineEndFrame - clip.timelineStartFrame, `画面 ${clip.logicalCode} 不许变速`);

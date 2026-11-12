@@ -1,4 +1,4 @@
-import { FINAL_EDIT_FPS, FINAL_EDIT_INTRO_FRAMES } from '../../media-core/render-contract.ts';
+import { FINAL_EDIT_FPS, FINAL_EDIT_INTRO_FRAMES, timeUsToFrameCeil } from '../../media-core/render-contract.ts';
 import { BatchDomainError } from '../errors.ts';
 import type { FormulaRangeBounds } from './range-contract.ts';
 
@@ -29,7 +29,7 @@ export interface FormulaDurationConflict {
 }
 export interface FormulaDurationClip {
   slotId: string; logicalCode: string; assetId: string; contentFingerprint: string; rangeId: string;
-  /** 源/正文帧号统一表示 24fps 时间边界，不是摄像机的原生帧号。 */
+  /** 源/正文帧号统一表示成片帧率的时间边界，不是摄像机的原生帧号。 */
   sourceInFrame: number; sourceOutFrame: number; sourceInUs: number; sourceOutUs: number;
   timelineStartFrame: number; timelineEndFrame: number; timelineStartUs: number; timelineEndUs: number;
   speed: 1; rangeConfirmed: boolean; hasSourceSpeech: boolean;
@@ -54,7 +54,7 @@ export type FormulaDurationResult = {
 const FPS = BigInt(FINAL_EDIT_FPS);
 const SECOND = BigInt(1_000_000);
 const ZERO = BigInt(0), ONE = BigInt(1), TWO = BigInt(2);
-const MIN_FRAMES = FINAL_EDIT_FPS / 2;
+const MIN_FRAMES = timeUsToFrameCeil(500_000, FINAL_EDIT_FPS);
 function invalid(message: string): never { throw new BatchDomainError('invalid_input', message); }
 function integer(value: number, name: string, minimum = 0): number {
   if (!Number.isSafeInteger(value) || value < minimum) invalid(`${name}必须是有效整数`);
@@ -119,7 +119,8 @@ export function planFormulaDuration(input: FormulaDurationInput): FormulaDuratio
     if (!Number.isFinite(slot.sourceFps) || slot.sourceFps <= 0) invalid('原片帧率无效');
     bounds(slot.range, slot.mediaDurationUs);
     const start = frame(slot.range.inUs, 'ceil'), end = frame(slot.range.outUs, 'floor');
-    if (end - start < MIN_FRAMES) return blocked({ code: 'range_too_short', slotIds: [slot.slotId], message: '可用区间不足 12 个完整输出帧', missingFrames: MIN_FRAMES - (end - start) });
+    if (end - start < MIN_FRAMES) return blocked({ code: 'range_too_short', slotIds: [slot.slotId],
+      message: `可用区间不足 ${MIN_FRAMES} 个完整输出帧（0.5 秒）`, missingFrames: MIN_FRAMES - (end - start) });
     const speech = audio.sources.filter(source => source.slotId === slot.slotId);
     if (speech.length > 1) invalid('同一槽位的完整话语应合并为包含句内停顿的连续区间');
     const source = speech[0];
@@ -224,7 +225,7 @@ export function planFormulaDuration(input: FormulaDurationInput): FormulaDuratio
     windowEndFrame: clips[group.indices.at(-1)!].timelineEndFrame, timelineStartUs: clips[group.indices[0]].timelineStartUs,
     timelineEndUs: clips[group.indices[0]].timelineStartUs + group.narration.sourceOutUs - group.narration.sourceInUs }] : []);
   const issues: Extract<FormulaDurationResult, { status: 'planned' }>['issues'] = [];
-  if (time(quantizedFrames) !== target.durationUs) issues.push({ code: 'target_quantized', slotIds: [], message: '目标时长已换算为 24fps 整帧' });
+  if (time(quantizedFrames) !== target.durationUs) issues.push({ code: 'target_quantized', slotIds: [], message: `目标时长已换算为 ${FINAL_EDIT_FPS}fps 整帧` });
   if (target.mode === 'reference' && bodyFrames !== targetBody) issues.push({ code: 'target_deviation', slotIds: slots.map(slot => slot.slotId), differenceFrames: bodyFrames - targetBody, message: '按完整内容生成的片长与参考目标不同，请审片核对' });
   const unconfirmed = slots.filter(slot => !slot.range.confirmed).map(slot => slot.slotId);
   if (unconfirmed.length) issues.push({ code: 'range_unconfirmed', slotIds: unconfirmed, message: '这些裁切区间仍需审片确认' });

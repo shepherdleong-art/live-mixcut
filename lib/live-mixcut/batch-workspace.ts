@@ -12,6 +12,7 @@ import { readFormulaGenerationProgress, type FormulaGenerationProgress } from '.
 import { BatchDomainError } from './errors.ts';
 import type { BatchProductionStatus } from './versions.ts';
 import { getBatchPlanningMode } from './planning-mode.ts';
+import { outputFrameRateReadOnlyReason } from './output-frame-rate.ts';
 import type { BatchTaskExpectedState, BatchTaskStatus } from './tasks.ts';
 import {
   buildCoverRenderTaskRequestKey,
@@ -95,6 +96,8 @@ export interface BatchOutputCardView {
   nextAction: string;
   /** 有当前候选版本且批次未停止 → 可以进入编辑器。 */
   reviewable: boolean;
+  /** 非空时只能查看；目前用于旧帧率版本。 */
+  readOnlyReason: string | null;
   /** 口播和封面都已就绪 → 允许标记「通过」。 */
   approvable: boolean;
   /** 用户审核状态:当前成片版本 arrangement 的 review.decision === 'approved' */
@@ -675,6 +678,7 @@ export function getBatchWorkspace(
     const latestFullResult = asRecord(parseJson(latestFullAttempt?.resultJson));
     // 老批次兼容:arrangement 尚无真实口播时,成功渲染候选的生产就绪位仍可信。
     const formulaArrangement = asRecord(arrangement);
+    const readOnlyReason = outputFrameRateReadOnlyReason(formulaArrangement);
     const executionTask = formulaArrangement?.formula && plan.currentVersionId ? readFormulaExecutionTask(db, plan.currentVersionId) : null;
     const productionReady = formulaArrangement?.formula && plan.currentVersionId
       ? formulaOutputExecutionReady(db, plan.currentVersionId, formulaArrangement)
@@ -688,6 +692,7 @@ export function getBatchWorkspace(
       plan.currentVersionId
       && productionReady
       && coverStatus === 'succeeded'
+      && readOnlyReason === null
       && (!formulaArrangement?.formula || (formulaExecutionAvailable(db) && formulaOutputCoverReady(db, plan.currentVersionId!)))
       && batch.controlState !== 'stopped',
     );
@@ -742,6 +747,10 @@ export function getBatchWorkspace(
       hasFormalArtifact: Boolean(currentVideo),
       batchControl: batch.controlState,
     });
+    if (readOnlyReason) {
+      state.status = 'completed';
+      state.nextAction = readOnlyReason;
+    }
     const coverRange = arrangementCoverRange(arrangement, poolAssetDurations);
     return {
       planId: plan.id,
@@ -756,6 +765,7 @@ export function getBatchWorkspace(
       nextAction: formula && !plan.currentVersionId ? formula.message : state.nextAction,
       ...(formula ? { formula } : {}),
       reviewable,
+      readOnlyReason,
       approvable,
       approved,
       exportEligible,

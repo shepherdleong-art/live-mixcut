@@ -7,6 +7,7 @@ import { defaultFormulaProductionSettings, formulaProductionSettingsError } from
 import FormulaProductionSettingsPanel from './FormulaProductionSettingsPanel';
 import FormulaExternalNarrationPanel from './FormulaExternalNarrationPanel';
 import { defaultFormulaTimingSettings, parseFormulaTimingSettings, type FormulaTimingSettings } from '@/lib/live-mixcut/formula/timing-settings';
+import { FINAL_EDIT_FPS, FINAL_EDIT_INTRO_DURATION_US } from '@/lib/media-core/render-contract';
 
 async function responseBody<T>(response: Response): Promise<T> {
   const body = await response.json();
@@ -270,7 +271,7 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
             <option value="total">整条成片（含封面）</option><option value="body">正文（不含封面）</option>
           </select></label>
         </div>
-        <p className="text-xs text-ink-secondary">目标留空时分别使用脚本表里的时长。封面固定约 0.83 秒，成片按 24 帧/秒取整。</p>
+        <p className="text-xs text-ink-secondary">目标留空时分别使用脚本表里的时长。封面固定 {(FINAL_EDIT_INTRO_DURATION_US / 1_000_000).toFixed(1)} 秒，成片按 {FINAL_EDIT_FPS} 帧/秒取整。</p>
         <label className="block space-y-1 text-sm text-ink"><span>原声前后各保留（毫秒）</span><input aria-label="原声前后保留毫秒" type="number" min={0} max={2000} step={1}
           value={marginText} className="ml-2 w-24 rounded-lg border border-hairline bg-surface p-2"
           onChange={event => { setMarginText(event.target.value); setDirty(true); setMessage(''); }} /></label>

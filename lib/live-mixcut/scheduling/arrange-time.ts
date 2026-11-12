@@ -9,16 +9,17 @@ import {
   type SchedulingSpeech, type TimelineClip, type TimelinePlan, type TimelineSound, type TimelineWord, type VoicePlan,
   BORROW_MAX_US, MIN_FILLER_US, SCHEDULING_FPS, SCHEDULING_VERSION, SPEECH_MARGIN_US, TAIL_US,
 } from './types.ts';
+import { timeUsToFrameCeil, timeUsToFrameFloor, timeUsToFrameNearest } from '../../media-core/render-contract.ts';
 import { stripEmoji } from './text.ts';
 import { relatedAssetIds } from './voice.ts';
 
 const FRAME_US = 1_000_000 / SCHEDULING_FPS;
-/** 0.75 秒收尾 = 18 帧。 */
-const TAIL_FRAMES = Math.round(TAIL_US / FRAME_US);
-/** 多用原片的上限 0.5 秒 = 12 帧。 */
-const BORROW_MAX_FRAMES = Math.round(BORROW_MAX_US / FRAME_US);
-/** 补镜最短 1 秒 = 24 帧。 */
-const MIN_FILLER_FRAMES = Math.round(MIN_FILLER_US / FRAME_US);
+/** 0.75 秒收尾，在 25fps 下就近取 19 帧。 */
+const TAIL_FRAMES = timeUsToFrameNearest(TAIL_US, SCHEDULING_FPS);
+/** 多用原片的上限 0.5 秒，在 25fps 下向下取 12 帧。 */
+const BORROW_MAX_FRAMES = timeUsToFrameFloor(BORROW_MAX_US, SCHEDULING_FPS);
+/** 补镜最短 1 秒，在 25fps 下向上取 25 帧。 */
+const MIN_FILLER_FRAMES = timeUsToFrameCeil(MIN_FILLER_US, SCHEDULING_FPS);
 
 export function microsecondsToFrames(us: number): number {
   return Math.max(0, Math.round(us / FRAME_US));
@@ -327,7 +328,7 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
       const limitUs = last.kind === 'vo'
         ? Math.min(lastFile.durationUs, lastFile.speech?.tailCutStartUs ?? lastFile.durationUs)
         : lastFile.durationUs;
-      const available = microsecondsToFrames(limitUs) - microsecondsToFrames(last.sourceOutUs);
+      const available = timeUsToFrameFloor(limitUs, SCHEDULING_FPS) - microsecondsToFrames(last.sourceOutUs);
       const take = Math.max(0, Math.min(remain, available));
       if (take > 0) {
         last.sourceOutUs = framesToMicroseconds(microsecondsToFrames(last.sourceOutUs) + take);

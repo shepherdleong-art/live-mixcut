@@ -8,6 +8,7 @@ import { formulaExecutionAvailable } from './formula/execution-gate.ts';
 import { formulaOutputExecutionReady, formulaOutputCoverReady } from './formula/execution-store.ts';
 import { BatchDomainError } from './errors.ts';
 import { checkFormalExportPreflight } from './export-preflight.ts';
+import { outputFrameRateReadOnlyReason } from './output-frame-rate.ts';
 import { publishSelectedBatchOutputs } from './phase-e.ts';
 import { createBatchTask, type BatchTaskStatus } from './tasks.ts';
 import { buildPackagingVars, parsePackagingConfig } from '../media-core/packaging-vars.ts';
@@ -353,6 +354,10 @@ async function orchestrateOne(
   }
   const outputVersionId = lineage.currentVersionId;
   const arrangement = asRecord(parseJson(lineage.arrangementJson));
+  const readOnlyReason = outputFrameRateReadOnlyReason(arrangement);
+  if (readOnlyReason) {
+    return { planId, status: 'skipped', reason: readOnlyReason };
+  }
   if (getBatchPlanningMode(db, projectId, batchId) === 'formula'
     && (!formulaExecutionAvailable(db) || !arrangement || !formulaOutputExecutionReady(db, outputVersionId, arrangement)
       || !formulaOutputCoverReady(db, outputVersionId))) {

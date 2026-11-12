@@ -7,6 +7,7 @@ export { OUTPUT_PRESETS } from '../media-core/cover-types.ts';
 export type { OutputPresetId, TextStyle, CoverFraming, CoverPresetV2 } from '../media-core/cover-types.ts';
 import type { OutputPresetId, TextStyle, CoverFraming } from '../media-core/cover-types.ts';
 
+import { FINAL_EDIT_FPS, FINAL_EDIT_INTRO_FRAMES } from '../media-core/render-contract.ts';
 export { FINAL_EDIT_FPS, FINAL_EDIT_INTRO_FRAMES, FINAL_EDIT_INTRO_DURATION_US, sourceFrameLimit } from '../media-core/render-contract.ts';
 export const FINAL_EDIT_MIN_CLIP_FRAMES = 12 as const;
 
@@ -29,8 +30,8 @@ export interface VideoTimeline {
   /** Imported source retained for provenance; subsequent edits use normal mixcut. */
   importedFilmEditor?: 'mixcut';
   /** Imported film edits share the existing revision/restore lifecycle. */
-  fps: 24;
-  introFrames: 20;
+  fps: typeof FINAL_EDIT_FPS;
+  introFrames: typeof FINAL_EDIT_INTRO_FRAMES;
   bodyFrames: number;
   clips: TimelineClip[];
   /** Explicit editing may leave black gaps without blocking export. */

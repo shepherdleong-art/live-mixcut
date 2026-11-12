@@ -66,7 +66,7 @@ try {
     videos.push({ filename, probe });
   }
   const audio = path.join(root, 'voice.wav');
-  await runFfmpeg(['-f', 'lavfi', '-i', "aevalsrc='0.15*sin(2*PI*660*t)|0.15*sin(2*PI*880*t)':c=stereo:s=48000:d=4", '-c:a', 'pcm_s16le', '-y', audio]);
+  await runFfmpeg(['-f', 'lavfi', '-i', "aevalsrc='0.15*sin(2*PI*660*t)|0.15*sin(2*PI*880*t)':c=stereo:s=48000:d=3.92", '-c:a', 'pcm_s16le', '-y', audio]);
   const results = [];
   for (const [preset, width, height] of [['9x16', 1080, 1920], ['3x4', 1080, 1440], ['16x9', 1920, 1080]] as const) {
     console.log(`验收 ${preset}：导入、生成与 ${width}×${height} 正式尺寸渲染`);
@@ -89,13 +89,15 @@ try {
     production.outputPreset = preset; production.audio = { mode: 'narration', tts: null }; production.packaging = { mode: 'none', templateIds: [] };
     const settings = await saveFormulaSettings(db, 'p', batchId, { expectedInputRevision: 4, expectedSettingsRevision: 0,
       scriptsSessionId: imported.id, settings: { selections: [{ key: '1:2', copies: 1 }], bgm: { mode: 'none', trackIds: [] }, production,
-        timing: { mode: 'fixed', scope: 'body', overrideDurationSec: 4, speechMarginMs: 125 } } });
+        timing: { mode: 'fixed', scope: 'body', overrideDurationSec: 3.92, speechMarginMs: 125 } } });
     const request = await createFormulaGenerationRequest(db, 'p', batchId, { requestKey: preset, settingsId: settings.saved!.id, expectedInputRevision: 4 });
     await runPendingOnce({ db, workerId: `formats-${preset}`, executors: [createFormulaStageExecutor(), createBatchRenderExecutor()], log: () => {} });
     const view = getBatchOutputArrangementView(db, 'p', batchId, request.outputs[0].planId);
-    assert(getBatchWorkspace(db, 'p', batchId).cards[0].approvable, '应通过真实媒体制作检查');
-    assert.equal(view.audioPlan?.bodyDurationUs, 4_000_000);
-    assert.deepEqual(view.clips.map(clip => [clip.timelineStartUs, clip.timelineEndUs]), [[0, 2_000_000], [2_000_000, 4_000_000]]);
+    const formatCard = getBatchWorkspace(db, 'p', batchId).cards[0];
+    assert(formatCard.approvable, `应通过真实媒体制作检查：${JSON.stringify({ status: formatCard.status, blockers: formatCard.blockers,
+      executionTask: formatCard.executionTask, coverTask: formatCard.coverTask })}`);
+    assert.equal(view.audioPlan?.bodyDurationUs, 3_920_000);
+    assert.deepEqual(view.clips.map(clip => [clip.timelineStartUs, clip.timelineEndUs]), [[0, 1_960_000], [1_960_000, 3_920_000]]);
     const output = await renderBatchOutputVersion({ db, projectId: 'p', batchId, batchVersionId: request.batchVersionId,
       planId: view.planId, outputVersionId: view.outputVersionId! });
     const finalPath = path.join(evidence, `${preset}.mp4`); fs.copyFileSync(output.videoAbsolutePath, finalPath);
@@ -122,16 +124,16 @@ try {
     const streams = JSON.parse(counted.stdout).streams;
     const video = streams.find((stream: { codec_type: string }) => stream.codec_type === 'video');
     const sound = streams.find((stream: { codec_type: string }) => stream.codec_type === 'audio');
-    assert.equal(video.width, width); assert.equal(video.height, height); assert.equal(video.r_frame_rate, '24/1');
-    assert.equal(Number(video.nb_read_frames), 116, '4 秒正文 96 帧，加且只加 20 帧封面');
+    assert.equal(video.width, width); assert.equal(video.height, height); assert.equal(video.r_frame_rate, '25/1');
+    assert.equal(Number(video.nb_read_frames), 118, '3.92 秒正文 98 帧，加且只加 20 帧封面');
     assert.equal(sound.channels, 2); assert.equal(sound.sample_rate, '48000');
     // Decode every frame to a single safe center sample. Letterboxing/gaps cannot hide behind metadata.
     const pixels = spawnSync(resolveFfmpegPath(), ['-v', 'error', '-i', finalPath, '-vf', 'crop=2:2:iw/2:ih/2,scale=1:1',
       '-pix_fmt', 'rgb24', '-f', 'rawvideo', 'pipe:1'], { windowsHide: true, timeout: 60_000, maxBuffer: 1024 * 1024 });
-    assert.equal(pixels.status, 0, pixels.stderr.toString()); assert.equal(pixels.stdout.length, 116 * 3);
-    for (let frame = 20; frame < 116; frame++) {
+    assert.equal(pixels.status, 0, pixels.stderr.toString()); assert.equal(pixels.stdout.length, 118 * 3);
+    for (let frame = 20; frame < 118; frame++) {
       const [red, green, blue] = pixels.stdout.subarray(frame * 3, frame * 3 + 3);
-      assert(frame < 68 ? red > 180 && blue < 50 && green < 50 : blue > 180 && red < 50 && green < 50,
+      assert(frame < 69 ? red > 180 && blue < 50 && green < 50 : blue > 180 && red < 50 && green < 50,
         `${preset} 第 ${frame} 帧镜头边界/颜色错误：${red},${green},${blue}`);
     }
     const pcm = spawnSync(resolveFfmpegPath(), ['-v', 'error', '-i', finalPath, '-vn', '-ac', '2', '-ar', '48000', '-f', 'f32le', 'pipe:1'],
@@ -146,12 +148,12 @@ try {
     for (const channel of [0, 1]) {
       assert(rms(0.1, 0.7, channel) < 0.001, '封面阶段没有重复/提前播放正文声音');
       assert(rms(0.9, 1.1, channel) > 0.07, '正文声音按 20 帧封面偏移开始');
-      assert(rms(4.6, 4.75, channel) > 0.07, '末尾配音仍存在，不能因变帧率截尾');
+      assert(rms(4.5, 4.65, channel) > 0.07, '末尾配音仍存在，不能因变帧率截尾');
     }
     const frames = path.join(evidence, `${preset}-frames.jpg`);
-    await runFfmpeg(['-y', '-i', finalPath, '-vf', "select='eq(n,19)+eq(n,20)+eq(n,67)+eq(n,68)+eq(n,115)',scale=320:-1,tile=5x1", '-frames:v', '1', frames]);
+    await runFfmpeg(['-y', '-i', finalPath, '-vf', "select='eq(n,19)+eq(n,20)+eq(n,68)+eq(n,69)+eq(n,117)',scale=320:-1,tile=5x1", '-frames:v', '1', frames]);
     const screenshot = await sharp(frames).metadata(); assert(screenshot.width && screenshot.height);
-    results.push({ preset, width, height, frames: 116, bodyFrames: 96, introFrames: 20, fps: 24, seamFrame: 68,
+    results.push({ preset, width, height, frames: 118, bodyFrames: 98, introFrames: 20, fps: 25, seamFrame: 69,
       channels: 2, sampleRate: 48000, noBodyBlackFrames: true, tailAudioPresent: true, path: finalPath });
   }
   assert.equal(providerCalls, 0);
