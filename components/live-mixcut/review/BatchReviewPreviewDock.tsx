@@ -116,14 +116,14 @@ export default function BatchReviewPreviewDock({
     if (!arrangement?.music?.trackId) return null;
     if (arrangement.formulaPreview) {
       const music = arrangement.formulaPreview.music;
-      return music ? { fileUrl: music.fileUrl, durationUs: music.durationUs, gainDb: arrangement.music.gainDb,
+      return music ? { fileUrl: music.fileUrl, durationUs: music.durationUs, gainDb: arrangement.music.effectiveGainDb,
         fadeInSec: arrangement.music.fadeInSec, fadeOutSec: arrangement.music.fadeOutSec, ducking: arrangement.music.ducking } : null;
     }
     const track = arrangement.musicLibrary?.find((t) => t.id === arrangement.music?.trackId);
     if (!track) return null;
     return {
       fileUrl: `/api/final-edit-bgm/${encodeURIComponent(track.id)}/file`,
-      gainDb: arrangement.music.gainDb,
+      gainDb: arrangement.music.effectiveGainDb,
       fadeInSec: arrangement.music.fadeInSec,
       fadeOutSec: arrangement.music.fadeOutSec,
     };

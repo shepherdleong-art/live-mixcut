@@ -1,4 +1,6 @@
 import { prepareBatchPackagingConfig } from '@/lib/live-mixcut/packaging';
+import path from 'node:path';
+import { dataRoot } from '@/lib/data-root';
 import { getBatchOutputArrangementView } from '@/lib/live-mixcut/output-arrangement';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
@@ -13,6 +15,7 @@ import { resolveCoverContractHash } from '@/lib/live-mixcut/cover-contract';
 import { ensureBatchSchedulerStarted } from '@/lib/live-mixcut/bootstrap';
 import { applyFormulaManualClipEdit, type FormulaManualClipEdit } from '@/lib/live-mixcut/formula/manual-clip-edit';
 import { BatchDomainError } from '@/lib/live-mixcut/errors';
+import { ensureBgmTrackLoudness } from '@/lib/live-mixcut/bgm-loudness';
 import {
   BATCH_NO_STORE_HEADERS,
   batchProjectIdFromRequest,
@@ -391,6 +394,9 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     if (body.expectedEditRevision !== undefined) edit.expectedEditRevision = body.expectedEditRevision as number;
     if (body.expectedOutputVersionId !== undefined) edit.expectedOutputVersionId = body.expectedOutputVersionId as string;
     const db = getDb();
+    if ((edit.type === 'set_music' || edit.type === 'set_music_track') && edit.trackId) {
+      await ensureBgmTrackLoudness(db, path.join(dataRoot(), 'storage'), edit.trackId, request.signal);
+    }
     // 封面契约前后比对:只有封面契约真的变化才排封面任务。BGM、字幕、口播
     // 音量等编辑同样会置 visualChanged,但不能触发封面重渲染;老批次没有
     // 封面任务时更不能因为改 BGM 平白生出一条封面任务。

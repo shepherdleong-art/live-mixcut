@@ -179,8 +179,9 @@ export async function createFormulaGenerationRequest(db: Database.Database, proj
   };
   const prior = existing();
   if (prior) return prior;
-  const snapshot = captureInput(db, projectId, batchId, input, rulesVersion);
-  await checkFormulaMusicSelection(db, snapshot.settings.settings.bgm, input.signal);
+  const captured = captureInput(db, projectId, batchId, input, rulesVersion);
+  const checkedMusic = await checkFormulaMusicSelection(db, captured.settings.settings.bgm, input.signal);
+  const snapshot = { ...captured, musicPool: checkedMusic };
   input.signal?.throwIfAborted();
   return db.transaction(() => {
     // 并发点击可能已在文件核验期间提交；先恢复它，再检查草稿是否可写。

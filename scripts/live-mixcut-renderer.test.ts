@@ -39,6 +39,8 @@ try {
   const { resolveFormulaPreviewMedia } = await import('../lib/live-mixcut/formula/preview.ts');
   const { runFfmpeg, resolveFfmpegPath } = await import('../lib/ffmpeg.ts');
   const { computeFingerprintFromFile } = await import('../lib/live-mixcut/fingerprint.ts');
+  const { measureBgmLoudness, serializeBgmLoudness } = await import('../lib/live-mixcut/bgm-loudness.ts');
+  const { BATCH_BGM_DEFAULT_PARAMS } = await import('../lib/live-mixcut/batch-renderer.ts');
   db.pragma('foreign_keys=ON');
   db.exec(`CREATE TABLE projects (id TEXT PRIMARY KEY,name TEXT NOT NULL,productCode TEXT DEFAULT '');
     INSERT INTO projects VALUES ('p','声音渲染','TEST');
@@ -49,12 +51,15 @@ try {
   seedLiveMixcutProjects(options, ['p']);
   assert.equal((await checkBatchProductionReadiness(options)).available, true);
   seedLiveMixcutProjects(options, ['p']);
-  db.exec('CREATE TABLE final_edit_bgm_tracks (id TEXT PRIMARY KEY,relativePath TEXT,fileFingerprint TEXT,durationUs INTEGER,status TEXT)');
+  db.exec(`CREATE TABLE final_edit_bgm_tracks (id TEXT PRIMARY KEY,relativePath TEXT,fileFingerprint TEXT,durationUs INTEGER,
+    loudnessJson TEXT NOT NULL DEFAULT '{}',status TEXT)`);
+  assert.equal(BATCH_BGM_DEFAULT_PARAMS.gainDb, -8, '新成片默认配乐音量必须比调平后的人声轻 8 dB');
   const musicPath = path.join(root, 'storage', 'bgm', 'tone.wav');
   fs.mkdirSync(path.dirname(musicPath), { recursive: true });
   await runFfmpeg(['-f', 'lavfi', '-i', "aevalsrc='0.125*sin(2*PI*if(lt(t,4),1000,1500)*t)':s=48000:d=8", '-ar', '48000', '-ac', '1', '-c:a', 'pcm_s16le', '-y', musicPath]);
   const musicFingerprint = await computeFingerprintFromFile(musicPath);
-  db.prepare('INSERT INTO final_edit_bgm_tracks VALUES (?,?,?,?,?)').run('music', 'bgm/tone.wav', musicFingerprint, 8_000_000, 'ready');
+  db.prepare('INSERT INTO final_edit_bgm_tracks (id,relativePath,fileFingerprint,durationUs,status) VALUES (?,?,?,?,?)')
+    .run('music', 'bgm/tone.wav', musicFingerprint, 8_000_000, 'ready');
   const source = path.join(root, 'source.mp4'), silent = path.join(root, 'silent.mp4'), voice = path.join(root, 'voice.wav');
   // 0–5s = 220Hz, 5–6s = 660Hz, 6–7s = 880Hz, 7–8s = 220Hz.
   // A wrong 0s seek is distinguishable from the two seconds actually selected.
@@ -240,7 +245,9 @@ try {
     narrationGainDb: view.narration.gainDb } });
   const loudPath = path.join(root, 'storage', 'bgm', 'loud.wav');
   await runFfmpeg(['-f', 'lavfi', '-i', "aevalsrc='0.99*sin(2*PI*1000*t)|0.3*sin(2*PI*1000*t)':c=stereo:s=48000:d=8", '-c:a', 'pcm_s16le', '-y', loudPath]);
-  db.prepare('INSERT INTO final_edit_bgm_tracks VALUES (?,?,?,?,?)').run('loud-music', 'bgm/loud.wav', await computeFingerprintFromFile(loudPath), 8_000_000, 'ready');
+  const loudMusicFingerprint = await computeFingerprintFromFile(loudPath);
+  db.prepare('INSERT INTO final_edit_bgm_tracks (id,relativePath,fileFingerprint,durationUs,status) VALUES (?,?,?,?,?)')
+    .run('loud-music', 'bgm/loud.wav', loudMusicFingerprint, 8_000_000, 'ready');
   edit({ type: 'set_narration_gain', gainDb: 10 });
   edit({ type: 'set_music', trackId: 'loud-music', gainDb: 0, fadeInSec: 0, fadeOutSec: 0,
     ducking: { version: 1, enabled: false, reductionDb: 8, attackMs: 100, releaseMs: 250 } });
@@ -316,6 +323,45 @@ try {
     assert(level > 0.039 && level < 0.049, `音乐平滑恢复/压低，不能突然跳音量：${at}s / ${level}`);
   }
   assert(toneAmplitude(musicSamples, intro + 0.25, 0.5, 660) > 0.05, '添加音乐不降低原本人声音量');
+
+  // 两首原始电平相差约 20 dB 的配乐，在同一个“比人声轻 8 dB”音量下必须一样响。
+  const quietMusicPath = path.join(root, 'storage', 'bgm', 'quiet-loudness.wav');
+  const loudMusicPath = path.join(root, 'storage', 'bgm', 'loud-loudness.wav');
+  await runFfmpeg(['-f', 'lavfi', '-i', "aevalsrc='0.02*sin(2*PI*1000*t)':s=48000:d=8",
+    '-c:a', 'pcm_s16le', '-y', quietMusicPath]);
+  await runFfmpeg(['-f', 'lavfi', '-i', "aevalsrc='0.2*sin(2*PI*1000*t)':s=48000:d=8",
+    '-c:a', 'pcm_s16le', '-y', loudMusicPath]);
+  const quietFact = await measureBgmLoudness(quietMusicPath, 8_000_000);
+  const loudFact = await measureBgmLoudness(loudMusicPath, 8_000_000);
+  db.prepare(`INSERT INTO final_edit_bgm_tracks
+    (id,relativePath,fileFingerprint,durationUs,loudnessJson,status) VALUES (?,?,?,?,?,'ready')`).run(
+    'quiet-bgm', 'bgm/quiet-loudness.wav', await computeFingerprintFromFile(quietMusicPath), 8_000_000,
+    serializeBgmLoudness(quietFact));
+  db.prepare(`INSERT INTO final_edit_bgm_tracks
+    (id,relativePath,fileFingerprint,durationUs,loudnessJson,status) VALUES (?,?,?,?,?,'ready')`).run(
+    'loud-bgm', 'bgm/loud-loudness.wav', await computeFingerprintFromFile(loudMusicPath), 8_000_000,
+    serializeBgmLoudness(loudFact));
+  const noDuckingYet = { version: 1 as const, enabled: false, reductionDb: 8, attackMs: 0, releaseMs: 0 };
+  edit({ type: 'set_music', trackId: 'quiet-bgm', gainDb: -8, fadeInSec: 0, fadeOutSec: 0, ducking: noDuckingYet });
+  const quietMusicView = current();
+  assert.ok((quietMusicView.music.autoGainDb ?? 0) > 10, '较轻的配乐必须得到正向调平增益');
+  edit({ type: 'set_music', trackId: 'loud-bgm', gainDb: -8, fadeInSec: 0, fadeOutSec: 0, ducking: noDuckingYet });
+  const loudMusicView = current();
+  assert((loudMusicView.music.autoGainDb ?? 0) < (quietMusicView.music.autoGainDb ?? 0) - 10,
+    '较响的配乐自动增益必须明显更小');
+  const quietRender = await renderBatchOutputVersion(renderInput);
+  const loudRender = await renderBatchOutputVersion(renderInput);
+  const quietLevel = toneAmplitude(await samples(quietRender.videoAbsolutePath), intro + 2.27, 0.1, 1000);
+  const loudLevel = toneAmplitude(await samples(loudRender.videoAbsolutePath), intro + 2.27, 0.1, 1000);
+  const levelRatio = loudLevel / quietLevel;
+  assert(levelRatio > 10 ** (-1 / 20) && levelRatio < 10 ** (1 / 20),
+    `配乐先调平再套 -8dB 后应一样响：${quietLevel} / ${loudLevel}`);
+  db.prepare('UPDATE final_edit_bgm_tracks SET relativePath=?,fileFingerprint=? WHERE id=?')
+    .run('bgm/tone.wav', musicFingerprint, 'music');
+  edit({ type: 'set_music', trackId: 'music', gainDb: -6, fadeInSec: 0, fadeOutSec: 0,
+    ducking: musicView.music.ducking });
+  db.prepare("DELETE FROM final_edit_bgm_tracks WHERE id IN ('quiet-bgm','loud-bgm')").run();
+
   const noDucking = { version: 1 as const, enabled: false, reductionDb: 12, attackMs: 50, releaseMs: 400 };
   edit({ type: 'set_music', trackId: 'music', gainDb: -6, fadeInSec: 0, fadeOutSec: 0, ducking: noDucking });
   assert.deepEqual(current().music.ducking, noDucking, '用户关闭并调整压低参数后必须保存');

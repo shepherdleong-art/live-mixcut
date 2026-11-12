@@ -38,6 +38,9 @@ import { checkBatchFormulaExecution } from '../batch-renderer.ts';
 import { formulaExecutionContentHash, formulaExecutionInputKey, type FormulaExecutionResult } from './execution-store.ts';
 import { resolveFullRenderContract } from '../cover-contract.ts';
 import { createBatchTask } from '../tasks.ts';
+import path from 'node:path';
+import { dataRoot } from '../../data-root.ts';
+import { ensureBgmTrackLoudness } from '../bgm-loudness.ts';
 import { buildCoverRenderTaskRequestKey } from '../render-task-key.ts';
 import { readFrozenFormulaManualAudio } from './manual-audio-mapping.ts';
 
@@ -188,6 +191,10 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
         const schedule = readFormulaScheduleStage(db, stage.id);
         const input = readFormulaScheduleInput(db, schedule);
         reportProgress({ phase: 'formula_schedule', description: '按实际配音时长排出画面、声音、字幕和审片标记', percent: null });
+        for (const track of request.input.musicPool ?? []) {
+          await ensureBgmTrackLoudness(db, path.join(dataRoot(), 'storage'), track.trackId, signal);
+        }
+        signal.throwIfAborted();
         const timeline = buildFormulaSchedulePlan({ script: scheduleScriptOf(request, output), plan: input.plan.plan,
           materials: withFormulaFrozenActions(input.voiceStage.input.materials, request),
           judgment: input.voiceStage.input.judgment, narration: input.narration });

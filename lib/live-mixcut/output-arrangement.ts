@@ -32,6 +32,7 @@ import { batchOutputReviewContext, type BatchReviewContext } from './review-cont
 import { manualMediaForClip, readFormulaManualMedia } from './formula/manual-media.ts';
 import { FINAL_EDIT_FPS } from '../media-core/render-contract.ts';
 import { outputFrameRateReadOnlyReason } from './output-frame-rate.ts';
+import { effectiveMusicGainDb, readBgmLoudness, readBgmLoudnessForTrack } from './bgm-loudness.ts';
 
 /**
  * 检查成片的片段级编辑（等长 trim / replace、变长修剪、删除、插入、分割）
@@ -144,7 +145,9 @@ export interface BatchOutputClipEditView {
   coverTitleOverride: boolean;
   coverAssetId: string | null;
   coverTimeUs: number;
-  music: { trackId: string | null; gainDb: number; fadeInSec: number; fadeOutSec: number; ducking?: MusicDuckingConfig };
+  music: { trackId: string | null; gainDb: number; fadeInSec: number; fadeOutSec: number; ducking?: MusicDuckingConfig;
+    autoGainDb: number; effectiveGainDb: number; measuredLufs: number | null;
+    loudnessStatus: 'measured' | 'too_short' | 'unmeasured' };
   batchMusicDefaults: { gainDb: number; fadeInSec: number; fadeOutSec: number; ducking?: MusicDuckingConfig };
   musicLibrary: BatchOutputMusicTrackView[];
   poolAssets: BatchOutputPoolAssetView[];
@@ -764,6 +767,9 @@ export function getBatchOutputArrangementView(
   const frozenCurrentTrack = savedFormulaMusic ?? (currentTrackId
     ? readFrozenMusicPool(defaultsJson).find((track) => track.trackId === currentTrackId)
     : undefined);
+  const musicLoudness = readBgmLoudness(savedFormulaMusic ?? asRecord(arrangement?.music))
+    ?? readBgmLoudness(frozenCurrentTrack)
+    ?? (currentTrackId ? readBgmLoudnessForTrack(db, currentTrackId) : null);
   const musicLibrary = [
     ...liveMusicLibrary,
     ...(frozenCurrentTrack && !liveMusicLibrary.some((track) => track.id === frozenCurrentTrack.trackId)
@@ -838,6 +844,10 @@ export function getBatchOutputArrangementView(
       gainDb: bgmParams.gainDb,
       fadeInSec: bgmParams.fadeInSec,
       fadeOutSec: bgmParams.fadeOutSec,
+      autoGainDb: musicLoudness?.autoGainDb ?? 0,
+      effectiveGainDb: effectiveMusicGainDb(bgmParams.gainDb, musicLoudness?.autoGainDb ?? 0),
+      measuredLufs: musicLoudness?.measuredLufs ?? null,
+      loudnessStatus: musicLoudness?.status ?? 'unmeasured',
       ...(arrangement?.formula ? { ducking: readMusicDucking(asRecord(arrangement.music)?.ducking) } : {}),
     },
     batchMusicDefaults: { ...batchMusicDefaults, ...(arrangement?.formula ? { ducking: { ...DEFAULT_MUSIC_DUCKING } } : {}) },

@@ -230,7 +230,7 @@ export function materializeFormulaScheduleOutput(db: Database.Database, projectI
             ...(sound.kind === 'source' && sound.slotIndex !== null ? { linkedVideoClipId: voClipOf.get(sound.slotIndex) } : {}) };
         }) },
       ...initialFormulaPresentation(request, row.planId, scheduleStageId, schedulePresentationTimeline(scheduleStageId, result, selection)),
-      music: selectFormulaOutputMusic(request, row.planId),
+      music: selectFormulaOutputMusic(request, row.planId, db),
     };
     reconcileFormulaOutputAudio(arrangement, clips);
     const outputVersionId = createOutputVersion(db, row.planId, { arrangementJson: arrangement });
