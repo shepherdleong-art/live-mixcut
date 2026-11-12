@@ -181,11 +181,13 @@ export function materializeFormulaScheduleOutput(db: Database.Database, projectI
     if (!selectionRow) throw new BatchDomainError('conflict', '排时间缺少选片结果');
     const selection = JSON.parse(selectionRow.resultJson) as import('./selection.ts').FormulaSelection;
     const timeline = result.timeline;
+    const loudnessBySound = new Map((result.audioLoudness ?? []).map(fact => [fact.soundId, fact]));
 
     const videoSources = timeline.clips.map(clip => ({ mediaId: clip.id, assetId: clip.assetId, contentFingerprint: clip.contentFingerprint }));
     const voFiles = new Map<number, SchedulingFile>();
     for (const item of result.plan.items) if (item.kind === 'vo') voFiles.set(item.slotIndex, item.file);
     const audioSources: FormulaOutputAudioSource[] = timeline.sounds.map(sound => {
+      const loudness = loudnessBySound.get(sound.id);
       const words = timeline.words.filter(word => word.soundId === sound.id).map((word, index) => ({
         id: `${sound.id}:word:${index}`, text: word.text,
         sourceInUs: sound.sourceInUs + word.startUs - sound.timelineStartUs,
@@ -193,13 +195,15 @@ export function materializeFormulaScheduleOutput(db: Database.Database, projectI
       }));
       if (sound.kind === 'narration') return { mediaId: sound.id, kind: 'narration', contentFingerprint: sound.contentFingerprint,
         sourceDurationUs: sound.sourceOutUs, verifiedInUs: 0, verifiedOutUs: sound.sourceOutUs, words,
+        ...(loudness ? { loudness } : {}),
         ...(sound.timingSource ? { timingSource: sound.timingSource } : {}),
         ...(sound.externalNarrationId ? { externalNarrationId: sound.externalNarrationId } : {}) };
       const file = sound.slotIndex === null ? undefined : voFiles.get(sound.slotIndex);
       if (!file || sound.slotIndex === null || !sound.assetId) throw new BatchDomainError('conflict', '排时间的原声缺少来源文件');
       return { mediaId: sound.id, kind: 'source', contentFingerprint: sound.contentFingerprint,
         sourceDurationUs: file.durationUs, verifiedInUs: sound.sourceInUs, verifiedOutUs: sound.sourceOutUs,
-        slotId: selectionSlotId(selection, sound.slotIndex), assetId: sound.assetId, words };
+        slotId: selectionSlotId(selection, sound.slotIndex), assetId: sound.assetId, words,
+        ...(loudness ? { loudness } : {}) };
     });
     const basis: FormulaOutputBasis = { version: 1, selectionStageId: stage.selectionStageId, timelineStageId: scheduleStageId,
       videoSources, audioSources };
@@ -216,10 +220,15 @@ export function materializeFormulaScheduleOutput(db: Database.Database, projectI
       formula: basis, clips, targetDurationUs: timeline.totalDurationUs, preserveGaps: true, editRevision: 0,
       productionReady: false, blockers: ['formula_execution_pending'], warnings: timeline.warnings,
       audioPlan: { version: 1, revision: 0, bodyDurationUs: timeline.totalDurationUs, issues: [],
-        clips: timeline.sounds.map(sound => ({ id: sound.id, mediaId: sound.id, kind: sound.kind,
-          sourceInUs: sound.sourceInUs, sourceOutUs: sound.sourceOutUs,
-          timelineStartUs: sound.timelineStartUs, timelineEndUs: sound.timelineEndUs, gainDb: 0,
-          ...(sound.kind === 'source' && sound.slotIndex !== null ? { linkedVideoClipId: voClipOf.get(sound.slotIndex) } : {}) })) },
+        clips: timeline.sounds.map(sound => {
+          const loudness = loudnessBySound.get(sound.id);
+          return { id: sound.id, mediaId: sound.id, kind: sound.kind,
+            sourceInUs: sound.sourceInUs, sourceOutUs: sound.sourceOutUs,
+            timelineStartUs: sound.timelineStartUs, timelineEndUs: sound.timelineEndUs, gainDb: 0,
+            measuredLufs: loudness?.measuredLufs ?? null, autoGainDb: loudness?.autoGainDb ?? 0,
+            autoGainLimited: loudness?.autoGainLimited ?? false, status: loudness?.status ?? 'unmeasured',
+            ...(sound.kind === 'source' && sound.slotIndex !== null ? { linkedVideoClipId: voClipOf.get(sound.slotIndex) } : {}) };
+        }) },
       ...initialFormulaPresentation(request, row.planId, scheduleStageId, schedulePresentationTimeline(scheduleStageId, result, selection)),
       music: selectFormulaOutputMusic(request, row.planId),
     };

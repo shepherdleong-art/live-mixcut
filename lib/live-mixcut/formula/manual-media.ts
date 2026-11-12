@@ -3,11 +3,13 @@ import { BatchDomainError } from '../errors.ts';
 import type { FormulaVerifiedCandidate } from './candidate-media.ts';
 import type { FormulaRangeBounds } from './range-contract.ts';
 import type { FormulaManualSpeechSegment } from './manual-speech.ts';
+import type { AudioLoudnessFact } from '../audio-loudness.ts';
 
 interface FormulaManualMediaBase {
   id: string; candidate: FormulaVerifiedCandidate;
   inUs: number; outUs: number; protected: FormulaRangeBounds | null;
   origin: 'manual';
+  loudness?: AudioLoudnessFact;
 }
 export interface FormulaReplacedSpeechRange {
   mediaId: string; inUs: number; outUs: number; replacementInUs: number; replacementOutUs: number;

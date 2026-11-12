@@ -20,6 +20,7 @@ import { readFormulaVoiceStage, readFormulaVoiceNarrationResultOfStage, readForm
   type FormulaVoiceNarrationStageResult } from './pipeline-v2.ts';
 import { verifyFormulaCandidateCached, recheckFormulaCandidateCached } from './candidate-cache.ts';
 import type { FormulaVerifiedCandidate } from './candidate-media.ts';
+import type { FormulaScheduleAudioLoudness } from './schedule-audio-loudness.ts';
 
 export interface FormulaScheduleStageInput {
   formatVersion: 1;
@@ -38,6 +39,8 @@ export interface FormulaScheduleStageResult {
   narrationStageId: string | null;
   plan: VoicePlan;
   timeline: TimelinePlan;
+  /** 每段人声实际取用区间的响度测量；旧结果没有时按未调平处理。 */
+  audioLoudness?: FormulaScheduleAudioLoudness[];
   warnings: string[];
 }
 

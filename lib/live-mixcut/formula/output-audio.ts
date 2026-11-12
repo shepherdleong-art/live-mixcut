@@ -2,10 +2,12 @@ import { BatchDomainError } from '../errors.ts';
 import { audioClips, editAudioClip, moveAudioClip, trimAudioClip } from '../../media-core/audio-edit.ts';
 import type { BatchOutputClipEdit } from '../output-arrangement.ts';
 import { groupFormulaSubtitleWords } from './subtitle-cues.ts';
+import type { AudioLoudnessFact, AudioLoudnessStatus } from '../audio-loudness.ts';
 
 export interface FormulaOutputAudioClip {
   id: string; mediaId: string; kind: 'source' | 'narration'; linkedVideoClipId?: string;
   sourceInUs: number; sourceOutUs: number; timelineStartUs: number; timelineEndUs: number; gainDb: number;
+  autoGainDb?: number; measuredLufs?: number | null; autoGainLimited?: boolean; status?: AudioLoudnessStatus;
 }
 export interface FormulaOutputAudioPlan {
   version: 1; revision: number; bodyDurationUs: number; clips: FormulaOutputAudioClip[]; issues: FormulaOutputAudioIssue[];
@@ -20,6 +22,8 @@ export interface FormulaOutputAudioSource {
   requiredRanges?: Array<{ inUs: number; outUs: number }>;
   contentFingerprint: string; sourceDurationUs: number; verifiedInUs: number; verifiedOutUs: number;
   words: Array<{ id: string; text: string; sourceInUs: number; sourceOutUs: number }>;
+  /** 排时间冻结的响度事实；旧来源没有时按未调平处理。 */
+  loudness?: AudioLoudnessFact;
 }
 export interface FormulaOutputBasis {
   version: 1; selectionStageId: string; timelineStageId: string; audioSources: FormulaOutputAudioSource[];
@@ -43,6 +47,16 @@ function text(value: unknown): string {
 function kind(value: unknown): 'source' | 'narration' {
   if (value !== 'source' && value !== 'narration') fail('不支持这类公式声音');
   return value;
+}
+
+function loudnessFact(value: unknown): AudioLoudnessFact {
+  const item = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  const status: AudioLoudnessStatus = item.status === 'measured' || item.status === 'too_short' ? item.status : 'unmeasured';
+  const measured = status === 'measured' && typeof item.measuredLufs === 'number' && Number.isFinite(item.measuredLufs)
+    ? item.measuredLufs : null;
+  const autoGainDb = status === 'measured' && typeof item.autoGainDb === 'number' && Number.isFinite(item.autoGainDb)
+    ? Math.min(20, Math.max(-20, item.autoGainDb)) : 0;
+  return { measuredLufs: measured, autoGainDb, autoGainLimited: item.autoGainLimited === true, status };
 }
 
 /** 来源依据由服务端从不可变排片建立，不接受撤销请求更改来源身份。 */
@@ -69,6 +83,7 @@ export function readFormulaOutputBasis(value: unknown): FormulaOutputBasis | und
       return { id: text(word.id), text: text(word.text), sourceInUs, sourceOutUs };
     });
     return { mediaId, kind: type, contentFingerprint: text(item.contentFingerprint), sourceDurationUs, verifiedInUs, verifiedOutUs, words,
+      ...(item.loudness !== undefined ? { loudness: loudnessFact(item.loudness) } : {}),
       ...(type === 'source' ? { slotId: text(item.slotId), assetId: text(item.assetId) } : {}),
       ...(item.timingSource === 'manual' ? { timingSource: 'manual' as const } : {}),
       ...(item.externalNarrationId ? { externalNarrationId: text(item.externalNarrationId) } : {}) };
@@ -96,7 +111,9 @@ export function readFormulaOutputAudioPlan(value: unknown): FormulaOutputAudioPl
     if (sourceOutUs <= sourceInUs || timelineEndUs <= timelineStartUs || timelineEndUs > bodyDurationUs
       || Math.abs(sourceOutUs - sourceInUs - (timelineEndUs - timelineStartUs)) > 1) fail('公式声音区间无效');
     if (typeof clip.gainDb !== 'number' || !Number.isFinite(clip.gainDb) || clip.gainDb < -60 || clip.gainDb > 24) fail('公式声音音量无效');
+    const hasLoudness = ['measuredLufs', 'autoGainDb', 'autoGainLimited', 'status'].some(field => Object.hasOwn(clip, field));
     return { id, mediaId: text(clip.mediaId), kind: type, sourceInUs, sourceOutUs, timelineStartUs, timelineEndUs, gainDb: clip.gainDb,
+      ...(hasLoudness ? loudnessFact(clip) : {}),
       ...(type === 'source' ? { linkedVideoClipId: text(clip.linkedVideoClipId) } : {}) };
   }).sort((a, b) => a.timelineStartUs - b.timelineStartUs);
   for (let i = 1; i < clips.length; i++) if (clips[i].timelineStartUs < clips[i - 1].timelineEndUs) fail('原声与配音发生重叠，请先调整声音或画面位置');
@@ -184,9 +201,17 @@ export function reconcileFormulaOutputAudio(arrangement: Record<string, unknown>
     if (Number(clip.sourceEndUs) > source.sourceDurationUs) fail('原声区间超出原片');
     const previous = input.clips.find(sound => sound.linkedVideoClipId === clip.clipId);
     if (restore && !previous) fail('撤销快照缺少与画面关联的原声');
+    const sameRange = previous?.sourceInUs === integer(clip.sourceStartUs) && previous?.sourceOutUs === integer(clip.sourceEndUs);
+    const previousHasLoudness = previous && ['measuredLufs', 'autoGainDb', 'autoGainLimited', 'status']
+      .some(field => Object.hasOwn(previous, field));
+    const loudness = sameRange && previousHasLoudness ? {
+      measuredLufs: previous.measuredLufs ?? null, autoGainDb: previous.autoGainDb ?? 0,
+      autoGainLimited: previous.autoGainLimited ?? false, status: previous.status ?? 'unmeasured' as const,
+    } : source.loudness;
     sounds.push({ id: previous?.id ?? `source:${text(clip.clipId)}`, kind: 'source', mediaId: source.mediaId,
       linkedVideoClipId: text(clip.clipId), sourceInUs: integer(clip.sourceStartUs), sourceOutUs: integer(clip.sourceEndUs),
-      timelineStartUs: integer(clip.timelineStartUs), timelineEndUs: integer(clip.timelineEndUs), gainDb: previous?.gainDb ?? 0 });
+      timelineStartUs: integer(clip.timelineStartUs), timelineEndUs: integer(clip.timelineEndUs), gainDb: previous?.gainDb ?? 0,
+      ...(loudness ? loudness : {}) });
   }
   const bodyDurationUs = Math.max(0, ...clips.map(clip => Number(clip.timelineEndUs)), ...sounds.map(sound => sound.timelineEndUs));
   const next = readFormulaOutputAudioPlan({ ...current, bodyDurationUs, clips: sounds })!;

@@ -23,6 +23,7 @@ import { verifyFormulaCandidateCached, recheckFormulaCandidateCached } from './c
 import { formulaSourceSpeechFromCache, readFormulaSourceSpeechCache } from './speech-cache.ts';
 import { buildFormulaSchedulePlan, readFormulaScheduleInput, readFormulaScheduleStage, readFormulaScheduleStageResult,
   scheduleScriptOf, verifyFormulaScheduleFiles, withFormulaFrozenActions, type FormulaScheduleStageResult } from './schedule.ts';
+import { measureFormulaScheduleAudioLoudness } from './schedule-audio-loudness.ts';
 import { judgeFormulaFilm } from './judgment.ts';
 import { assignFormulaVoice } from '../scheduling/voice.ts';
 import { linesToNarrate } from '../scheduling/voice.ts';
@@ -193,9 +194,12 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
         signal.throwIfAborted();
         const files = await verifyFormulaScheduleFiles(db, claim.task.projectId, request, timeline, signal);
         signal.throwIfAborted();
+        const audioLoudness = await measureFormulaScheduleAudioLoudness({ db, projectId: claim.task.projectId,
+          timeline, narration: input.narration, verified: files.verified, signal });
+        signal.throwIfAborted();
         const result: FormulaScheduleStageResult = { status: 'planned', algorithmVersion: 'formula-schedule/1',
           executionReady: false, reviewStatus: 'pending', voiceStageId: schedule.voiceStageId,
-          narrationStageId: schedule.narrationStageId, plan: input.plan.plan, timeline, warnings: timeline.warnings };
+          narrationStageId: schedule.narrationStageId, plan: input.plan.plan, timeline, audioLoudness, warnings: timeline.warnings };
         return { commit() {
           files.recheck();
           db.prepare('INSERT INTO live_mixcut_formula_schedule_results (stageId,resultJson,createdAt) VALUES (?,?,?)')
