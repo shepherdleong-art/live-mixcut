@@ -22,7 +22,7 @@ import {
 import { verifyFormulaCandidateCached, recheckFormulaCandidateCached } from './candidate-cache.ts';
 import { formulaSourceSpeechFromCache, readFormulaSourceSpeechCache } from './speech-cache.ts';
 import { buildFormulaSchedulePlan, readFormulaScheduleInput, readFormulaScheduleStage, readFormulaScheduleStageResult,
-  scheduleScriptOf, verifyFormulaScheduleFiles, type FormulaScheduleStageResult } from './schedule.ts';
+  scheduleScriptOf, verifyFormulaScheduleFiles, withFormulaFrozenActions, type FormulaScheduleStageResult } from './schedule.ts';
 import { judgeFormulaFilm } from './judgment.ts';
 import { assignFormulaVoice } from '../scheduling/voice.ts';
 import { linesToNarrate } from '../scheduling/voice.ts';
@@ -188,7 +188,8 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
         const input = readFormulaScheduleInput(db, schedule);
         reportProgress({ phase: 'formula_schedule', description: '按实际配音时长排出画面、声音、字幕和审片标记', percent: null });
         const timeline = buildFormulaSchedulePlan({ script: scheduleScriptOf(request, output), plan: input.plan.plan,
-          materials: input.voiceStage.input.materials, judgment: input.voiceStage.input.judgment, narration: input.narration });
+          materials: withFormulaFrozenActions(input.voiceStage.input.materials, request),
+          judgment: input.voiceStage.input.judgment, narration: input.narration });
         signal.throwIfAborted();
         const files = await verifyFormulaScheduleFiles(db, claim.task.projectId, request, timeline, signal);
         signal.throwIfAborted();
