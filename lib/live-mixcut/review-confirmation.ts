@@ -7,6 +7,7 @@ import { readFormulaOutputAudioPlan } from './formula/output-audio.ts';
 import { getBatchPlanningMode } from './planning-mode.ts';
 import type { BatchReviewDecision, BatchReviewWriteResult } from './review.ts';
 import { outputFrameRateReadOnlyReason } from './output-frame-rate.ts';
+import { createOutputSelfCheckFactsCache } from './output-self-check-facts.ts';
 
 export function confirmBatchReviews(db: Database.Database, projectId: string, batchId: string,
   input: { items: BatchReviewTarget[]; decision: BatchReviewDecision | null }, now?: () => Date): BatchReviewWriteResult {
@@ -29,6 +30,7 @@ export function confirmBatchReviews(db: Database.Database, projectId: string, ba
       .get(batchId, projectId) as { currentVersionId: string | null; controlState: string; inputState: string } | undefined;
     if (!batch) throw new BatchDomainError('not_found', '批次不存在');
     const formulaBatch = getBatchPlanningMode(db, projectId, batchId) === 'formula';
+    const selfCheckFacts = createOutputSelfCheckFactsCache(db);
     const updatedAt = (now?.() ?? new Date()).toISOString();
     const results: BatchReviewWriteResult['results'] = [];
     let pendingRender = false;
@@ -49,9 +51,15 @@ export function confirmBatchReviews(db: Database.Database, projectId: string, ba
         conflict(readOnlyReason, 'not_ready');
         continue;
       }
-      const context = batchOutputReviewContext(db, item.outputVersionId, arrangement);
+      const context = batchOutputReviewContext(db, item.outputVersionId, arrangement, { selfCheckFacts });
       if (context.editRevision !== item.editRevision || context.issueSetHash !== item.issueSetHash) {
         conflict('成片或提醒内容已改变，请重新查看后再确认'); continue;
+      }
+      const redFindings = context.issues.filter(issue => issue.kind === 'self_check' && issue.tone === 'red');
+      if (input.decision === 'approved' && input.items.length > 1 && redFindings.length) {
+        conflict(`有 ${redFindings.length} 个红色自检项，未参加批量通过：${redFindings.map(issue => issue.message).join('；')}`,
+          'not_ready');
+        continue;
       }
       if (formulaBatch || arrangement.formula) {
         if (!formulaExecutionAvailable(db)) { conflict('实拍公式制作暂不可用，原审核记录保留', 'unavailable'); continue; }
