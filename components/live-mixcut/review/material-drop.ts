@@ -58,7 +58,7 @@ export function materialInsertAnchor(clips: ClipPosition[], target: MaterialDrop
   };
 }
 
-/** 插入默认取 3 秒且不超过素材本身，按 24fps 对齐；不足 0.5 秒时由调用方拒绝。 */
+/** 插入默认取 3 秒且不超过素材本身，按成片帧率对齐；不足 0.5 秒时由调用方拒绝。 */
 export function materialInsertDurationUs(durationSec: number | null): number {
   const assetUs = durationSec != null && Number.isFinite(durationSec)
     ? Math.floor(durationSec * 1_000_000) : MATERIAL_DROP_MAX_US;

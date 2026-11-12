@@ -8,6 +8,7 @@ import type { CoverFraming, TextStyle } from '@/lib/media-core/cover-types';
 import type { OutputPresetId } from '@/lib/final-edit/types';
 import type { FrozenBatchCoverTitleConfig } from '@/lib/live-mixcut/cover-title';
 import type { BatchOutputPoolAssetView } from '@/lib/live-mixcut/output-arrangement';
+import { FINAL_EDIT_FPS } from '@/lib/media-core/render-contract';
 import BatchCoverDraftPreview from './BatchCoverDraftPreview';
 import BatchTextStyleEditor from './BatchTextStyleEditor';
 import BatchPackagingEditor from './BatchPackagingEditor';
@@ -274,7 +275,7 @@ export default function BatchCoverEditorDrawer({
                 type="range"
                 min={0}
                 max={selectedDurationUs == null ? 0 : selectedDurationUs / 1_000_000}
-                step={1 / 24}
+                step={1 / FINAL_EDIT_FPS}
                 value={selectedTimeUs / 1_000_000}
                 disabled={!selectedAsset || selectedDurationUs == null}
                 onChange={(event) => updateTime(Number(event.target.value) * 1_000_000)}

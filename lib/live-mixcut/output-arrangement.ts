@@ -30,6 +30,8 @@ import { DEFAULT_MUSIC_DUCKING, readMusicDucking, type MusicDuckingConfig } from
 import { readFormulaPresentationLocks, reassignFormulaPresentation, type FormulaPresentationLocks } from './formula/output-presentation.ts';
 import { batchOutputReviewContext, type BatchReviewContext } from './review-context.ts';
 import { manualMediaForClip, readFormulaManualMedia } from './formula/manual-media.ts';
+import { FINAL_EDIT_FPS } from '../media-core/render-contract.ts';
+import { outputFrameRateReadOnlyReason } from './output-frame-rate.ts';
 
 /**
  * 检查成片的片段级编辑（等长 trim / replace、变长修剪、删除、插入、分割）
@@ -46,13 +48,13 @@ import { manualMediaForClip, readFormulaManualMedia } from './formula/manual-med
  * 公式模式还保存片段与原声关联，关系变化也递增修订，防止旧窗口覆盖。
  */
 
-/** 24fps 一帧的微秒数：客户端按帧换算 µs 提交时的取整误差容差。 */
-const FRAME_TOLERANCE_US = Math.round(1_000_000 / 24); // 41667
+/** 当前成片一帧的微秒数：客户端按帧换算 µs 提交时的取整误差容差。 */
+const FRAME_TOLERANCE_US = Math.round(1_000_000 / FINAL_EDIT_FPS);
 
 /** 与单条 12 帧最短惯例一致的自由编辑最短片段长度。 */
 const MIN_CLIP_DURATION_US = 500_000;
 
-const FPS = 24;
+const FPS = FINAL_EDIT_FPS;
 
 export interface BatchOutputClipView {
   clipId: string;
@@ -117,6 +119,8 @@ export interface BatchOutputClipEditView {
   versionNumber: number | null;
   /** 当前版本存在、批次已冻结且未停止，才允许片段编辑。 */
   editable: boolean;
+  /** 非空时只能查看；目前用于旧帧率版本。 */
+  readOnlyReason: string | null;
   editRevision: number;
   /** 当前片段的真实画面结尾时间（last clip timelineEndUs）。 */
   visualDurationUs: number;
@@ -778,13 +782,16 @@ export function getBatchOutputArrangementView(
   const frozenCoverTitle = loadFrozenCoverTitleConfig(db, planId);
   const effectiveCoverTitle = resolveBatchCoverTitleOverride(frozenCoverTitle, coverValue, outputWidth);
   const formulaAvailable = !arrangement?.formula || formulaExecutionAvailable(db);
-  const editable = Boolean(lineage.currentVersionId) && lineage.inputState === 'frozen' && lineage.controlState !== 'stopped' && formulaAvailable;
+  const readOnlyReason = outputFrameRateReadOnlyReason(arrangement);
+  const editable = Boolean(lineage.currentVersionId) && lineage.inputState === 'frozen' && lineage.controlState !== 'stopped'
+    && formulaAvailable && readOnlyReason === null;
   const formulaBasis = arrangement && lineage.currentVersionId ? effectiveFormulaOutputBasis(db, projectId, lineage.currentVersionId, arrangement) : undefined;
   const audioPlan = readFormulaOutputAudioPlan(arrangement?.audioPlan);
   const formulaPreview = arrangement && lineage.currentVersionId
     ? formulaOutputPreviewMedia(projectId, batchId, planId, lineage.currentVersionId, arrangement, narration.gainDb,
       formulaBasis) : undefined;
   if (formulaPreview && !formulaAvailable) formulaPreview.message = '实拍公式制作暂不可用；已保存的画面、声音和修改仍保留。';
+  else if (formulaPreview && readOnlyReason) formulaPreview.message = readOnlyReason;
   else if (formulaPreview && !editable) formulaPreview.message = '当前批次只读；已保存的画面、声音和修改仍保留。';
   return {
     planId,
@@ -792,6 +799,7 @@ export function getBatchOutputArrangementView(
     outputVersionId: lineage.currentVersionId,
     versionNumber: lineage.versionNumber,
     editable,
+    readOnlyReason,
     ...batchSourceReview(db, arrangement),
     editRevision: readEditRevision(arrangement),
     visualDurationUs: clips.at(-1)?.timelineEndUs ?? 0,
@@ -1050,6 +1058,10 @@ export function applyBatchOutputClipEdit(
     const arrangement = asRecord(parseJson(lineage.arrangementJson));
     if (!arrangement || !Array.isArray(arrangement.clips)) {
       throw new BatchDomainError('conflict', '成片安排缺少片段信息,不能编辑');
+    }
+    const readOnlyReason = outputFrameRateReadOnlyReason(arrangement);
+    if (readOnlyReason) {
+      throw new BatchDomainError('conflict', readOnlyReason);
     }
     if (arrangement.formula && !formulaExecutionAvailable(db)) {
       throw new BatchApiUnavailableError('formula_unavailable', '实拍公式制作暂不可用，已保存的编辑保留');

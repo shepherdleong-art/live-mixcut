@@ -6,6 +6,7 @@ import { formulaOutputExecutionReady, formulaOutputCoverReady } from './formula/
 import { readFormulaOutputAudioPlan } from './formula/output-audio.ts';
 import { getBatchPlanningMode } from './planning-mode.ts';
 import type { BatchReviewDecision, BatchReviewWriteResult } from './review.ts';
+import { outputFrameRateReadOnlyReason } from './output-frame-rate.ts';
 
 export function confirmBatchReviews(db: Database.Database, projectId: string, batchId: string,
   input: { items: BatchReviewTarget[]; decision: BatchReviewDecision | null }, now?: () => Date): BatchReviewWriteResult {
@@ -43,6 +44,11 @@ export function confirmBatchReviews(db: Database.Database, projectId: string, ba
         conflict('这条成片已不是页面显示的版本，请重新检查'); continue;
       }
       const arrangement = JSON.parse(row.arrangementJson) as Record<string, unknown>;
+      const readOnlyReason = outputFrameRateReadOnlyReason(arrangement);
+      if (input.decision === 'approved' && readOnlyReason) {
+        conflict(readOnlyReason, 'not_ready');
+        continue;
+      }
       const context = batchOutputReviewContext(db, item.outputVersionId, arrangement);
       if (context.editRevision !== item.editRevision || context.issueSetHash !== item.issueSetHash) {
         conflict('成片或提醒内容已改变，请重新查看后再确认'); continue;

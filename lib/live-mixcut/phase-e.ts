@@ -31,6 +31,7 @@ import { formulaExecutionAvailable } from './formula/execution-gate.ts';
 import { formulaOutputExecutionReady, formulaOutputCoverReady } from './formula/execution-store.ts';
 import { checkBatchFormulaExecution } from './batch-renderer.ts';
 import { checkFormalExportPreflight } from './export-preflight.ts';
+import { outputFrameRateReadOnlyReason } from './output-frame-rate.ts';
 import { registerArtifact } from './artifacts.ts';
 import { batchArtifactPathsArePaired } from './artifact-pair.ts';
 import { createBatchTask } from './tasks.ts';
@@ -303,6 +304,8 @@ function assertArrangementStateMatchesRender(
   } catch {
     throw new BatchDomainError('conflict', '成片安排已损坏,请重新导出');
   }
+  const readOnlyReason = outputFrameRateReadOnlyReason(arrangement);
+  if (readOnlyReason) throw new BatchDomainError('conflict', readOnlyReason);
   const currentEditRevision = readArrangementEditRevision(arrangement);
   const renderEditRevision = render.editRevision ?? 0;
   if (currentEditRevision < 0 || renderEditRevision !== currentEditRevision) {
@@ -519,6 +522,8 @@ export async function publishSelectedBatchOutputs(
         editRevision?: unknown;
         review?: { decision?: unknown };
       };
+      const readOnlyReason = outputFrameRateReadOnlyReason(arrangement);
+      if (readOnlyReason) throw new BatchDomainError('conflict', readOnlyReason);
       // 修订号/封面时间点/审核结论 CAS——发布前先跑一遍;复制文件完成后、
       // 替换当前指针前的最终事务里还会再跑一遍(见下方 db.transaction)。
       assertArrangementStateMatchesRender(db, row.currentVersionId, render);

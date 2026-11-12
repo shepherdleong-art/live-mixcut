@@ -73,7 +73,7 @@ export async function applyFormulaManualClipEdit(db: Database.Database, projectI
   if (!candidate) throw new BatchDomainError('conflict', '新素材无法读取或内容已变化，请重新选择');
   const [range] = parseFormulaAvailableRanges([{ inUs: input.media.inUs, outUs: input.media.outUs, protected: input.media.protected }], candidate.media.durationUs);
   if ([range.inUs, range.outUs].some(us => Math.round(Math.round(us * FINAL_EDIT_FPS / 1_000_000) * 1_000_000 / FINAL_EDIT_FPS) !== us)) {
-    throw new BatchDomainError('invalid_input', '人工素材取用区间须落在 24fps 的帧边界上');
+    throw new BatchDomainError('invalid_input', `人工素材取用区间须落在 ${FINAL_EDIT_FPS}fps 的帧边界上`);
   }
   const verifiedState = check();
   if (verifiedState.replay) return unchanged(verifiedState.view);

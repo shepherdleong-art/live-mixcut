@@ -720,7 +720,7 @@ export default function BatchUnifiedReviewWorkspace({
           <BatchReviewInspectorDock
             onRetryTask={onRetryRender}
             retryBusy={phaseEBusy !== null}
-            onJumpToCover={planId => { setSelectedPlanId(planId); setPreviewAsset(null); setSourceSession(null); setPlayheadSec(-10 / 24); setCoverPreviewRequest(value => value + 1); }}
+            onJumpToCover={planId => { setSelectedPlanId(planId); setPreviewAsset(null); setSourceSession(null); setPlayheadSec(-10 / FPS); setCoverPreviewRequest(value => value + 1); }}
             projectId={projectId}
             batchId={batchId}
             outputPreset={activeFilm?.arrangement?.outputPreset ?? outputPreset}
@@ -729,7 +729,7 @@ export default function BatchUnifiedReviewWorkspace({
             inspectorTab={inspectorTab}
             coverEditorOpen={coverEditorOpen}
             onOpenCoverEditor={() => {
-              setPreviewAsset(null); setSourceSession(null); setPlayheadSec(-10 / 24);
+              setPreviewAsset(null); setSourceSession(null); setPlayheadSec(-10 / FPS);
               setCoverPreviewRequest(value => value + 1); setCoverEditorOpen(true);
             }}
             onCloseCoverEditor={() => setCoverEditorOpen(false)}
@@ -791,7 +791,7 @@ export default function BatchUnifiedReviewWorkspace({
             onOpenCoverEditor={(planId) => {
               setSelectedPlanId(planId);
               setInspectorTab('cover');
-              setPreviewAsset(null); setSourceSession(null); setPlayheadSec(-10 / 24);
+              setPreviewAsset(null); setSourceSession(null); setPlayheadSec(-10 / FPS);
               setCoverPreviewRequest(value => value + 1);
               setCoverEditorOpen(true);
             }}

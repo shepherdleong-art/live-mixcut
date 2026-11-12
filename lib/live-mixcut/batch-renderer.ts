@@ -14,7 +14,7 @@ import { dataRoot } from '../data-root.ts';
 import { probeDurationSec, probeVideoMedia, runFfmpeg } from '../ffmpeg.ts';
 import { writeLog } from '../logger.ts';
 import { assertNoStorageSymlink, resolveStoragePath, toStorageRelativePath } from '../media-core/storage-path.ts';
-import { FINAL_EDIT_INTRO_DURATION_US } from '../media-core/render-contract.ts';
+import { FINAL_EDIT_FPS, FINAL_EDIT_INTRO_DURATION_US } from '../media-core/render-contract.ts';
 import { runExportVideo } from '../media-core/export-video-encoder.ts';
 import { buildColorFilterFragments, upgradeColorSnapshot, type ColorSnapshotV1 } from './color-pipeline.ts';
 import { applyFrozenCoverTitleToFile, loadFrozenCoverTitleConfig, type FrozenBatchCoverTitleConfig } from './cover-title.ts';
@@ -236,7 +236,7 @@ export interface BatchRenderResult {
   preset: BatchOutputPreset;
   width: number;
   height: number;
-  fps: 24;
+  fps: typeof FINAL_EDIT_FPS;
   durationUs: number;
   audioMode: BatchRenderAudioMode;
   productionReady: boolean;
@@ -335,7 +335,7 @@ interface NormalizedClip {
   timelineStartUs: number;
   timelineEndUs: number;
   preset: BatchOutputPreset;
-  fps: 24;
+  fps: typeof FINAL_EDIT_FPS;
   contentFingerprint?: string;
   framing?: CoverFraming;
 }
@@ -424,8 +424,8 @@ function normalizeArrangement(raw: unknown): { arrangement: BatchRenderArrangeme
   const obj = raw as Record<string, unknown>;
   if (!Array.isArray(obj.clips) || obj.clips.length === 0) throw error('arrangementJson.clips 不能为空');
   const rootPreset = obj.preset == null ? null : normalizePreset(obj.preset);
-  const rootFps = obj.fps == null ? 24 : finiteInteger(obj.fps, 'fps');
-  if (rootFps !== 24) throw error('正式批量渲染只支持 24fps');
+  const rootFps = obj.fps == null ? FINAL_EDIT_FPS : finiteInteger(obj.fps, 'fps');
+  if (rootFps !== FINAL_EDIT_FPS) throw error('这条成片是按旧帧率排的，重新排片后才能继续');
   if (obj.targetDurationUs != null) {
     const targetDurationUs = finiteInteger(obj.targetDurationUs, 'targetDurationUs');
     if (targetDurationUs <= 0) throw error('targetDurationUs 必须为正数');
@@ -447,13 +447,13 @@ function normalizeArrangement(raw: unknown): { arrangement: BatchRenderArrangeme
     const timeline = normalizeRange(clip);
     const preset = normalizePreset(clip.preset ?? rootPreset ?? undefined);
     if (rootPreset && preset !== rootPreset) throw error('所有 clip 必须使用同一输出比例');
-    const fps = clip.fps == null ? 24 : finiteInteger(clip.fps, 'clip fps');
-    if (fps !== 24) throw error('正式批量渲染只支持 24fps');
+    const fps = clip.fps == null ? FINAL_EDIT_FPS : finiteInteger(clip.fps, 'clip fps');
+    if (fps !== FINAL_EDIT_FPS) throw error('这条成片是按旧帧率排的，重新排片后才能继续');
     return {
       clipId: clipId.trim(), assetId: clip.assetId, sourceStartUs, sourceEndUs,
       timelineStartUs: timeline.startUs, timelineEndUs: timeline.endUs,
       framing: clip.framing,
-      preset, fps: 24 as const, contentFingerprint: typeof clip.contentFingerprint === 'string' ? clip.contentFingerprint : undefined,
+      preset, fps: FINAL_EDIT_FPS, contentFingerprint: typeof clip.contentFingerprint === 'string' ? clip.contentFingerprint : undefined,
     };
   }).sort((a, b) => a.timelineStartUs - b.timelineStartUs || a.clipId.localeCompare(b.clipId));
   if (clips[0].timelineStartUs !== 0 && obj.preserveGaps !== true) throw error('timeline 必须从 0 开始');
@@ -466,7 +466,7 @@ function normalizeArrangement(raw: unknown): { arrangement: BatchRenderArrangeme
     editRevision,
     audio: parseAudioEdits(obj.audio),
     preset: rootPreset ?? clips[0].preset,
-    fps: 24,
+    fps: FINAL_EDIT_FPS,
   };
   return { arrangement, clips, preset: clips[0].preset };
 }
@@ -630,7 +630,7 @@ async function loadSnapshot(input: BatchRenderInput): Promise<Snapshot> {
     const lutPath = await resolveFrozenLut(input.db, input.projectId, colorSnapshot, dataRootPath);
     coverClip = {
       clipId: `cover:${coverAssetId}`, assetId: coverAssetId, sourceStartUs: 0, sourceEndUs: coverSource.probe.durationUs,
-      timelineStartUs: 0, timelineEndUs: coverSource.probe.durationUs, preset: normalized.preset, fps: 24,
+      timelineStartUs: 0, timelineEndUs: coverSource.probe.durationUs, preset: normalized.preset, fps: FINAL_EDIT_FPS,
       sourcePath: coverSource.sourcePath, assetFingerprint: coverAsset.contentFingerprint,
       sourceDurationUs: coverSource.probe.durationUs, colorSnapshot, lutPath,
     };
@@ -758,7 +758,7 @@ function clipFilter(inputIndex: number, clip: ResolvedClip, width: number, heigh
     `trim=duration=${sourceDurationSec.toFixed(6)}`,
     'setpts=PTS-STARTPTS',
     Math.abs(timeScale - 1) > 1e-7 ? `setpts=PTS*${timeScale.toFixed(8)}` : '',
-    'fps=24',
+    `fps=${FINAL_EDIT_FPS}`,
     `scale=${width}:${height}:force_original_aspect_ratio=increase`,
     `scale=iw*${scale.toFixed(4)}:ih*${scale.toFixed(4)}`,
     `pad=iw+${width * 2}:ih+${height * 2}:(ow-iw)/2:(oh-ih)/2:black`,
@@ -767,7 +767,7 @@ function clipFilter(inputIndex: number, clip: ResolvedClip, width: number, heigh
     ...colorFragments,
     'format=yuv420p',
     `tpad=stop_mode=clone:stop_duration=${timelineDurationSec.toFixed(6)}`,
-    `trim=end_frame=${Math.round(timelineDurationSec * 24)}`,
+    `trim=end_frame=${Math.round(timelineDurationSec * FINAL_EDIT_FPS)}`,
     'setpts=PTS-STARTPTS',
   ].filter(Boolean);
   return `[${inputIndex}:v]${filters.join(',')}[clip${inputIndex}]`;
@@ -871,7 +871,7 @@ async function generateCoverFrameAndTitle(params: {
   await runFfmpeg([
     '-ss', (coverTimeUs / 1_000_000).toFixed(6), '-i', coverClip.sourcePath,
     '-frames:v', '1', '-vf', [
-      'fps=24', 'setsar=1', ...coverColorFragments, 'format=yuv420p',
+      `fps=${FINAL_EDIT_FPS}`, 'setsar=1', ...coverColorFragments, 'format=yuv420p',
     ].join(','), '-q:v', '2', '-f', 'image2', '-y', outputPath,
   ], { signal });
   await applyFrozenCoverTitleToFile(db, planId, outputPath, outputSize, params.suppressTitle
@@ -1067,24 +1067,24 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
     subtitlePaths.forEach((subtitlePath) => args.push('-i', subtitlePath));
     // 片头封面挂在最后一个输入位:这样 clip / 音频 / BGM / 字幕的既有下标全部不变。
     const coverInput = subtitleStartInput + subtitlePaths.length;
-    args.push('-loop', '1', '-framerate', '24', '-i', coverTemp);
+    args.push('-loop', '1', '-framerate', String(FINAL_EDIT_FPS), '-i', coverTemp);
     const filters = snapshot.clips.map((clip, index) => clipFilter(index, clip, outputSize.width, outputSize.height, (clip.timelineEndUs - clip.timelineStartUs) / 1_000_000));
     const parts: string[] = [];
     let cursorUs = 0;
     snapshot.clips.forEach((clip, index) => {
       // 次帧级空隙(<1 输出帧)不物化成黑帧:多为修剪边缘帧对齐与非整帧邻界之间的
       // 取整残渣,直接相接(画面最多提前半帧,不可察觉);真实空位仍按整帧数播黑场。
-      const gapFrames = Math.floor((clip.timelineStartUs - cursorUs) / 1e6 * 24);
+      const gapFrames = Math.floor((clip.timelineStartUs - cursorUs) / 1e6 * FINAL_EDIT_FPS);
       if (gapFrames > 0) {
-        filters.push(`color=c=black:s=${outputSize.width}x${outputSize.height}:r=24:d=${(gapFrames / 24).toFixed(6)},trim=end_frame=${gapFrames},setsar=1[gap${index}]`);
+        filters.push(`color=c=black:s=${outputSize.width}x${outputSize.height}:r=${FINAL_EDIT_FPS}:d=${(gapFrames / FINAL_EDIT_FPS).toFixed(6)},trim=end_frame=${gapFrames},setsar=1[gap${index}]`);
         parts.push(`[gap${index}]`);
       }
       parts.push(`[clip${index}]`);
       cursorUs = clip.timelineEndUs;
     });
     if (snapshot.arrangement.preserveGaps && cursorUs < targetDurationUs) {
-      const tailFrames = Math.ceil((targetDurationUs - cursorUs) / 1e6 * 24);
-      filters.push(`color=c=black:s=${outputSize.width}x${outputSize.height}:r=24:d=${(tailFrames / 24).toFixed(6)},trim=end_frame=${tailFrames},setsar=1[tailgap]`);
+      const tailFrames = Math.ceil((targetDurationUs - cursorUs) / 1e6 * FINAL_EDIT_FPS);
+      filters.push(`color=c=black:s=${outputSize.width}x${outputSize.height}:r=${FINAL_EDIT_FPS}:d=${(tailFrames / FINAL_EDIT_FPS).toFixed(6)},trim=end_frame=${tailFrames},setsar=1[tailgap]`);
       parts.push('[tailgap]');
     }
     filters.push(`${parts.join('')}concat=n=${parts.length}:v=1:a=0[vconcat]`);
@@ -1100,11 +1100,11 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
     }
     if (!snapshot.arrangement.preserveGaps && bodyDurationSec > visualDurationSec + 1e-6) {
       if (formulaAudio) throw error('画面总长不足，不能通过定格最后一帧补齐声音');
-      filters.push(`[vconcat]fps=24,tpad=stop_mode=clone:stop_duration=${(bodyDurationSec - visualDurationSec).toFixed(6)},trim=duration=${bodyDurationSec.toFixed(6)},setpts=PTS-STARTPTS[vbody]`);
+      filters.push(`[vconcat]fps=${FINAL_EDIT_FPS},tpad=stop_mode=clone:stop_duration=${(bodyDurationSec - visualDurationSec).toFixed(6)},trim=duration=${bodyDurationSec.toFixed(6)},setpts=PTS-STARTPTS[vbody]`);
     } else filters.push(`[vconcat]trim=duration=${bodyDurationSec.toFixed(6)},setpts=PTS-STARTPTS[vbody]`);
     // 片头静帧接在正文之前。setsar=1 与 clipFilter 一致,否则 concat 会因
     // SAR 不一致失败。
-    filters.push(`[${coverInput}:v]trim=duration=${introDurationSec.toFixed(6)},setpts=PTS-STARTPTS,scale=${outputSize.width}:${outputSize.height},crop=${outputSize.width}:${outputSize.height},setsar=1,fps=24,format=yuv420p[intro]`);
+    filters.push(`[${coverInput}:v]trim=duration=${introDurationSec.toFixed(6)},setpts=PTS-STARTPTS,scale=${outputSize.width}:${outputSize.height},crop=${outputSize.width}:${outputSize.height},setsar=1,fps=${FINAL_EDIT_FPS},format=yuv420p[intro]`);
     filters.push(`[intro][vbody]concat=n=2:v=1:a=0[vbase]`);
     let currentVideoLabel = 'vbase';
     // 字幕时间是正文内的时间,叠加时整体后移一个片头。
@@ -1225,7 +1225,7 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
       ...args,
       ...(formulaFilterPath ? ['-filter_complex_script', formulaFilterPath] : ['-filter_complex', filters.join(';')]),
       '-map', '[vout]', '-map', '[aout]',
-      '-t', totalDurationSec.toFixed(6), '-r', '24',
+      '-t', totalDurationSec.toFixed(6), '-r', String(FINAL_EDIT_FPS),
       '-pix_fmt', 'yuv420p',
       '-c:a', 'aac', '-ar', '48000', '-ac', '2',
       '-movflags', '+faststart', '-progress', 'pipe:1', '-f', 'mp4', '-y', videoTemp,
@@ -1250,7 +1250,7 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
       probe.errorMessage
       || probe.width !== outputSize.width
       || probe.height !== outputSize.height
-      || Math.abs(probe.fps - 24) > 0.2
+      || Math.abs(probe.fps - FINAL_EDIT_FPS) > 0.2
       || probe.durationUs <= 0
       || Math.abs(probe.durationUs / 1_000_000 - totalDurationSec) > 0.12
       || probe.hasAudio !== true
@@ -1281,7 +1281,7 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
       planId: snapshot.planId, outputVersionId: snapshot.outputVersionId, planSeq: snapshot.planSeq,
       outputVersionNumber: snapshot.outputVersionNumber, editRevision: snapshot.editRevision, coverTimeUs: snapshot.coverTimeUs,
       preset: normalizedPreset,
-      width: outputSize.width, height: outputSize.height, fps: 24, durationUs: probe.durationUs,
+      width: outputSize.width, height: outputSize.height, fps: FINAL_EDIT_FPS, durationUs: probe.durationUs,
       productionCodes,
       ...(formulaIdentity ? { formulaIdentity } : {}),
       // Rendering verifies actual output media. Publication separately rechecks the reviewed revision.
@@ -1373,9 +1373,9 @@ export async function renderBatchOutputCover(input: BatchCoverRenderInput): Prom
       const introDurationSec = FINAL_EDIT_INTRO_DURATION_US / 1_000_000;
       try {
         await runFfmpeg([
-          '-loop', '1', '-framerate', '24', '-i', coverTemp,
+          '-loop', '1', '-framerate', String(FINAL_EDIT_FPS), '-i', coverTemp,
           '-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000',
-          '-t', introDurationSec.toFixed(6), '-r', '24', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+          '-t', introDurationSec.toFixed(6), '-r', String(FINAL_EDIT_FPS), '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
           '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-shortest', '-y', coverVideoTemp,
         ], { signal });
         await renderVideoPackaging({ videoPath: coverVideoTemp, coverPath: coverTemp, config: packaging,

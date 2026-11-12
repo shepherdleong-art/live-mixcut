@@ -188,7 +188,7 @@ try {
     return 2 * Math.hypot(re, im) / length;
   }
   const decoded = await samples(result.videoAbsolutePath);
-  const intro = 20 / 24;
+  const intro = 20 / 25;
   function rms(pcm: Float32Array, start: number, duration: number) {
     const from = Math.round(start * 48_000), count = Math.round(duration * 48_000);
     let sum = 0;
@@ -212,7 +212,7 @@ try {
   for (const hz of [220, 440, 660, 880]) assert(toneAmplitude(decoded, 0.1, 0.5, hz) < 0.001, '封面期间必须静音，偏移只加一次');
   assert(toneAmplitude(decoded, intro + 0.25, 0.5, 220) < 0.001, '不能混入未选中的原片声音');
   assert(toneAmplitude(decoded, intro + 0.25, 0.5, 1000) < 0.001, '曲库有音乐也不能覆盖明确的不加音乐设置');
-  assert(Math.abs(result.durationUs - 3_833_333) < 50_000, '三秒正文加二十帧封面');
+  assert(Math.abs(result.durationUs - 3_800_000) < 50_000, '三秒正文加二十帧封面');
   assert.equal(result.audioMode, 'mixed');
   assert.equal(result.productionReady, true, '真实制作检查通过后的渲染可交给独立审核与发布检查');
   assert.ok(result.formulaExecution?.stageId, '结果保留实际使用的制作检查记录');
@@ -268,7 +268,7 @@ try {
   edit({ type: 'split_audio_clip', track: 'narration', clipId: view.audioPlan!.clips[1].id, atUs: 3_000_000 });
   edit({ type: 'set_narration_gain', gainDb: -6 });
   const editedView = current();
-  assert.equal(editedView.audioPlan!.bodyDurationUs, 3_500_000);
+  assert.equal(editedView.audioPlan!.bodyDurationUs, 3_520_000);
   assert.equal(editedView.audioPlan!.clips.length, 4);
   assert.deepEqual(editedView.formulaPreview!.audioTimeline.clips.map(clip => clip.gainDb), [0, 0, -6, -6],
     '配音增益不再连带改变实拍原声');
@@ -281,7 +281,7 @@ try {
   }
   assert(toneAmplitude(editedAudio, intro + 2.1, 0.25, 440) < 0.001, '移动后原来的配音位置必须安静');
   assert.equal(edited.editRevision, editedView.editRevision);
-  assert(Math.abs(edited.durationUs - 4_333_333) < 50_000, '编辑后使用实际正文长度，不按整段口播长度裁短');
+  assert(Math.abs(edited.durationUs - 4_320_000) < 50_000, '编辑后使用实际正文长度，不按整段口播长度裁短');
   assert.deepEqual(edited.subtitleCues.map(cue => [cue.text, cue.startUs, cue.endUs]),
     editedView.subtitleCues.map(cue => [cue.text, cue.startUs, cue.endUs]), '导出与当前预览使用同一字幕坐标');
   edit({ type: 'set_music', trackId: 'music', gainDb: -6, fadeInSec: 0, fadeOutSec: 0 });

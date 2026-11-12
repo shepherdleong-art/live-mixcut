@@ -488,6 +488,69 @@ try {
   assert.equal(manifestAfterReplace.clips.find(clip => clip.clipId === targetClip!.clipId)?.manualDeviation,
     'source_changed', '非口播换片在清单里不再认成没改动');
 
+  // 14. 排片版本升级后，运行中已有结果按旧输入比较并自动重排一次。
+  const autoPlanId = planId(2), autoSelectId = selectStageId(2);
+  const oldScheduleStageId = readFormulaScheduleStageId(db, autoSelectId)!;
+  const oldSchedule = db.prepare('SELECT inputJson,voiceStageId,narrationStageId,revision FROM live_mixcut_formula_schedule_stages WHERE id=?')
+    .get(oldScheduleStageId) as { inputJson: string; voiceStageId: string; narrationStageId: string | null; revision: number };
+  const oldScheduleInput = JSON.parse(oldSchedule.inputJson) as Record<string, unknown>;
+  const { randomUUID } = await import('node:crypto');
+  db.prepare(`INSERT INTO live_mixcut_formula_schedule_stages
+    (id,selectionStageId,voiceStageId,narrationStageId,revision,inputJson,createdAt) VALUES (?,?,?,?,?,?,?)`)
+    .run(randomUUID(), autoSelectId, oldSchedule.voiceStageId, oldSchedule.narrationStageId, oldSchedule.revision + 1,
+      JSON.stringify({ ...oldScheduleInput, schedulingVersion: 'formula-scheduling/3' }), new Date().toISOString());
+  const versionBeforeAuto = (db.prepare('SELECT currentVersionId FROM live_mixcut_output_plans WHERE id=?')
+    .get(autoPlanId) as { currentVersionId: string }).currentVersionId;
+  const stagesBeforeAuto = (db.prepare('SELECT COUNT(*) AS n FROM live_mixcut_formula_schedule_stages WHERE selectionStageId=?')
+    .get(autoSelectId) as { n: number }).n;
+  const { queueFormulaV2Plan } = await import('../lib/live-mixcut/formula/pipeline-v2.ts');
+  queueFormulaV2Plan(db, 'p', batchId, { id: autoSelectId, planId: autoPlanId }, request, request.outputs[2]);
+  await runPendingOnce({ db, workerId: 'auto-reschedule', concurrency: 1, executors: [executor, renderExecutor], log: () => {} });
+  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM live_mixcut_formula_schedule_stages WHERE selectionStageId=?')
+    .get(autoSelectId) as { n: number }).n, stagesBeforeAuto + 1, '旧排片版本只触发一次新的排时间阶段');
+  const versionAfterAuto = (db.prepare('SELECT currentVersionId FROM live_mixcut_output_plans WHERE id=?')
+    .get(autoPlanId) as { currentVersionId: string }).currentVersionId;
+  assert.notEqual(versionAfterAuto, versionBeforeAuto, '自动重排生成新的成片版本');
+  assert.equal((JSON.parse((db.prepare('SELECT arrangementJson FROM live_mixcut_output_versions WHERE id=?')
+    .get(versionAfterAuto) as { arrangementJson: string }).arrangementJson) as { fps: number }).fps, 25, '新版本按 25fps 排');
+  repairFormulaContinuations(db);
+  repairFormulaContinuations(db);
+  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM live_mixcut_formula_schedule_stages WHERE selectionStageId=?')
+    .get(autoSelectId) as { n: number }).n, stagesBeforeAuto + 1, '重复续接不重复重排');
+
+  // 15. 旧帧率版本能看，但编辑、审核通过和正式导出都拒绝，并提示重新排片。
+  const { createOutputVersion } = await import('../lib/live-mixcut/plans.ts');
+  const { applyBatchOutputClipEdit } = await import('../lib/live-mixcut/output-arrangement.ts');
+  const { confirmBatchReviews } = await import('../lib/live-mixcut/review-confirmation.ts');
+  const { orchestrateBatchExport } = await import('../lib/live-mixcut/export-orchestrator.ts');
+  const legacyPlanId = planId(1);
+  const currentPlan = db.prepare('SELECT currentVersionId FROM live_mixcut_output_plans WHERE id=?')
+    .get(legacyPlanId) as { currentVersionId: string };
+  const currentArrangement = JSON.parse((db.prepare('SELECT arrangementJson FROM live_mixcut_output_versions WHERE id=?')
+    .get(currentPlan.currentVersionId) as { arrangementJson: string }).arrangementJson) as Record<string, unknown>;
+  const legacyVersionId = createOutputVersion(db, legacyPlanId, { arrangementJson: { ...currentArrangement, fps: 24 } });
+  const legacyView = getBatchOutputArrangementView(db, 'p', batchId, legacyPlanId);
+  assert.equal(legacyView.editable, false);
+  assert.equal(legacyView.readOnlyReason, '这条成片是按旧帧率排的，重新排片后才能继续');
+  assert.throws(() => applyBatchOutputClipEdit(db, 'p', batchId, legacyPlanId,
+    { type: 'delete', clipId: legacyView.clips[0].clipId }), /旧帧率/);
+  const oldFpsCard = getBatchWorkspace(db, 'p', batchId).cards.find(card => card.planId === legacyPlanId)!;
+  assert.equal(oldFpsCard.approvable, false);
+  assert.equal(oldFpsCard.readOnlyReason, '这条成片是按旧帧率排的，重新排片后才能继续');
+  assert.equal(oldFpsCard.exportEligible, false);
+  const reviewContext = legacyView.reviewContext!;
+  const review = confirmBatchReviews(db, 'p', batchId, { decision: 'approved', items: [{
+    planId: legacyPlanId, outputVersionId: legacyVersionId,
+    editRevision: reviewContext.editRevision, issueSetHash: reviewContext.issueSetHash,
+  }] });
+  assert.deepEqual(review.results[0], {
+    planId: legacyPlanId, status: 'not_ready', message: '这条成片是按旧帧率排的，重新排片后才能继续',
+  });
+  const exported = await orchestrateBatchExport(db, 'p', batchId, [legacyPlanId], { wakeScheduler: () => {} });
+  assert.deepEqual(exported.items[0], {
+    planId: legacyPlanId, status: 'skipped', reason: '这条成片是按旧帧率排的，重新排片后才能继续',
+  });
+
   console.log('formula voice pipeline tests passed (fake ASR/AI/TTS, real files)');
 } finally {
   globalThis.fetch = originalFetch;

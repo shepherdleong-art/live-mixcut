@@ -75,7 +75,7 @@ try {
   assert.equal(initial.clips[0].sourceEndUs - initial.clips[0].sourceStartUs, 2_000_000);
   const replacement = { type: 'replace' as const, clipId: initial.clips[0].clipId, assetId: voiceId, requestKey: 'replace-tts',
     expectedOutputVersionId: initial.outputVersionId!, expectedEditRevision: initial.editRevision,
-    media: { contentFingerprint: candidate.contentFingerprint, inUs: 250_000, outUs: 2_250_000, protected: null,
+    media: { contentFingerprint: candidate.contentFingerprint, inUs: 240_000, outUs: 2_240_000, protected: null,
       sound: 'source' as const, confirmed: true, speechConfirmed: true, replaceNarrationClipIds: [oldSound.id],
       segments: [{ text: '坐得稳。', startUs: 375_000, endUs: 1_125_000 }, { text: '靠背舒服。', startUs: 1_375_000, endUs: 2_125_000 }] } };
   await assert.rejects(() => applyFormulaManualClipEdit(db, 'p', batchId, planId,
@@ -89,7 +89,7 @@ try {
   assert.equal(replaced.audioPlan!.clips[0].kind, 'source');
   assert.deepEqual(replaced.audioPlan!.issues, []);
   assert.deepEqual(replaced.subtitleCues.map(cue => [cue.text, cue.startUs, cue.endUs, cue.timingSource]),
-    [['坐得稳。', 125_000, 875_000, 'manual'], ['靠背舒服。', 1_125_000, 1_875_000, 'manual']]);
+    [['坐得稳。', 135_000, 885_000, 'manual'], ['靠背舒服。', 1_135_000, 1_885_000, 'manual']]);
   assert.equal(getBatchOutputArrangementView(db, 'p', batchId, request.outputs[1].planId).audioPlan!.clips[0].kind, 'narration');
   const edit = (change: Parameters<typeof applyBatchOutputClipEdit>[4]) => applyBatchOutputClipEdit(db, 'p', batchId, planId,
     { ...change, expectedOutputVersionId: view().outputVersionId!, expectedEditRevision: view().editRevision });
@@ -107,24 +107,29 @@ try {
   const split = view();
   await applyFormulaManualClipEdit(db, 'p', batchId, planId, { ...replacement,
     requestKey: 'replace-first-half-again', expectedEditRevision: split.editRevision,
-    media: { ...replacement.media, replaceNarrationClipIds: [], outUs: 1_250_000, segments: [replacement.media.segments[0]] } });
+    media: { ...replacement.media, replaceNarrationClipIds: [], outUs: 1_240_000, segments: [replacement.media.segments[0]] } });
   assert.deepEqual(view().audioPlan!.issues, [], '分割后再次换片，剩余原声和新片共同保留原配音的覆盖依据');
   await applyFormulaManualClipEdit(db, 'p', batchId, planId, { ...replacement, clipId: split.clips[1].clipId,
     requestKey: 'replace-second-half-again', expectedEditRevision: view().editRevision,
-    media: { ...replacement.media, replaceNarrationClipIds: [], inUs: 1_250_000, segments: [replacement.media.segments[1]] } });
+    media: { ...replacement.media, replaceNarrationClipIds: [], inUs: 1_240_000, segments: [replacement.media.segments[1]] } });
   assert.deepEqual(view().audioPlan!.issues, [], '两半都换成新片后，仍共同覆盖原来整段配音');
   edit({ type: 'delete', clipId: split.clips[1].clipId });
   assert(view().audioPlan!.issues.some(issue => issue.mediaId === oldSound.mediaId && issue.code === 'speech_incomplete'),
     '删掉另一半后，不得仅凭一小段新口播继续豁免整段原配音');
   restore(initial);
-  edit({ type: 'split', clipId: initial.clips[0].clipId, offsetUs: 500_000 });
-  edit({ type: 'split_audio_clip', track: 'narration', clipId: oldSound.id, atUs: 500_000 });
+  edit({ type: 'split', clipId: initial.clips[0].clipId, offsetUs: 520_000 });
+  edit({ type: 'split_audio_clip', track: 'narration', clipId: oldSound.id, atUs: 520_000 });
   const divided = view(), firstNarration = divided.audioPlan!.clips[0], secondNarration = divided.audioPlan!.clips[1];
+  const firstHalf = divided.clips[0], secondHalf = divided.clips[1];
   const partial = { ...replacement, requestKey: 'replace-one-tts-sentence', expectedEditRevision: divided.editRevision,
-    media: { ...replacement.media, outUs: 750_000, replaceNarrationClipIds: [firstNarration.id],
+    media: { ...replacement.media, outUs: replacement.media.inUs + (firstHalf.sourceEndUs - firstHalf.sourceStartUs),
+      replaceNarrationClipIds: [firstNarration.id],
       segments: [{ text: '坐得稳。', startUs: 375_000, endUs: 625_000 }] } };
   await assert.rejects(() => applyFormulaManualClipEdit(db, 'p', batchId, planId,
-    { ...partial, media: { ...partial.media, replaceNarrationClipIds: [secondNarration.id] } }), /完整覆盖/);
+    { ...partial, clipId: secondHalf.clipId, media: { ...partial.media,
+      outUs: partial.media.inUs + (secondHalf.sourceEndUs - secondHalf.sourceStartUs),
+      replaceNarrationClipIds: [],
+      segments: [{ text: '坐得稳。', startUs: 375_000, endUs: 625_000 }] } }), /重叠|完整覆盖/);
   await applyFormulaManualClipEdit(db, 'p', batchId, planId, partial);
   assert.deepEqual(view().audioPlan!.clips.map(clip => clip.kind), ['source', 'narration']);
   assert.deepEqual(view().audioPlan!.clips[1], secondNarration, '没有选择替代的配音保留原来源、区间和位置');
@@ -145,7 +150,7 @@ try {
   const formal = getBatchWorkspace(db, 'p', batchId).cards[0].currentFormalArtifact!;
   const pcm = path.join(root, 'published.f32');
   await runFfmpeg(['-i', path.join(root, 'storage', formal.video.relativePath), '-map', '0:a:0', '-ac', '1', '-ar', '48000', '-f', 'f32le', '-y', pcm]);
-  const samples = fs.readFileSync(pcm), start = 20 / 24 + 0.2, end = start + 0.5;
+  const samples = fs.readFileSync(pcm), start = 20 / 25 + 0.2, end = start + 0.5;
   let crossings = 0;
   for (let i = Math.ceil(start * 48000) + 1; i < Math.floor(end * 48000); i++) {
     if (samples.readFloatLE((i - 1) * 4) <= 0 && samples.readFloatLE(i * 4) > 0) crossings++;

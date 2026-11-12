@@ -22,7 +22,7 @@ let browser;
 let page;
 const renderEvidence = [];
 const uiEdits = [];
-const intro = 20 / 24;
+const intro = 20 / 25;
 function command(args) {
   const result = spawnSync(ffmpeg, args, { timeout: 60_000, maxBuffer: 12 * 1024 * 1024 });
   assert.equal(result.status, 0, result.stderr?.toString());
@@ -119,7 +119,7 @@ try {
     const probe = spawnSync(ffprobe.path, ['-v', 'error', '-show_streams', '-of', 'json', file], { encoding: 'utf8', timeout: 20_000 });
     assert.equal(probe.status, 0, probe.stderr);
     const streams = JSON.parse(probe.stdout).streams;
-    assert(streams.some(stream => stream.codec_type === 'video' && stream.width === 1080 && stream.height === 1440 && stream.r_frame_rate === '24/1'));
+    assert(streams.some(stream => stream.codec_type === 'video' && stream.width === 1080 && stream.height === 1440 && stream.r_frame_rate === '25/1'));
     assert(streams.some(stream => stream.codec_type === 'audio' && Number(stream.sample_rate) === 48_000));
     renderEvidence.push({ name, editRevision: result.editRevision, contractHash: result.fullRenderContractHash,
       width: result.width, height: result.height, fps: result.fps, durationUs: result.durationUs });
@@ -142,15 +142,15 @@ try {
   const trimSelection = sourceMonitor.getByRole('slider', { name: '移动截取选框', exact: true });
   await setRangeWithKeys(trimSelection, 'Shift+ArrowRight', 2);
   await setRangeWithKeys(trimSelection, 'ArrowRight', 4);
-  await expect(trimSelection).toHaveAttribute('aria-valuenow', '1');
+  await expect(trimSelection).toHaveAttribute('aria-valuenow', '0.96');
   const [trimResponse] = await Promise.all([
     page.waitForResponse(response => response.url().endsWith(clipsUrl) && response.request().method() === 'POST'),
     sourceMonitor.getByRole('button', { name: '完成', exact: true }).click(),
   ]);
   assert(trimResponse.ok(), await trimResponse.text());
-  await poll(async () => (await fixture.request(arrangementUrl)).clips[1]?.sourceStartUs === 1_000_000, 'equal-length source trim saved');
+  await poll(async () => (await fixture.request(arrangementUrl)).clips[1]?.sourceStartUs === 960_000, 'equal-length source trim saved');
   const trimmedView = await fixture.request(arrangementUrl);
-  assert.equal(trimmedView.clips[1].sourceEndUs, 3_750_000);
+  assert.equal(trimmedView.clips[1].sourceEndUs, 3_720_000);
   const trimmed = await render('after-trim');
   await sampleFrame(trimmed, 'after-trim-frame');
   assert.notDeepEqual(fs.readFileSync(path.join(fixture.evidence, 'after-trim-frame.png')),

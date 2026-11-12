@@ -188,7 +188,7 @@ try {
       }
       return crossings / (end - start);
     };
-    const intro = 20 / 24;
+    const intro = 20 / 25;
     const replacementHz = frequency(intro + 0.2, intro + 0.7);
     const insertionStart = view().clips.at(-1)!.timelineStartUs / 1e6 + intro;
     const insertionHz = frequency(insertionStart + 0.2, insertionStart + 0.7);
@@ -201,14 +201,15 @@ try {
   } else {
   const before = view();
   const target = before.clips.find(clip => clip.assetId === addedAssets[0])!;
+  const targetDurationUs = target.sourceEndUs - target.sourceStartUs;
   const replacement = { type: 'replace' as const, clipId: target.clipId, assetId: addedAssets[1],
     expectedOutputVersionId: before.outputVersionId!, expectedEditRevision: before.editRevision,
     requestKey: 'replace-verified', media: { contentFingerprint: before.clips.find(clip => clip.assetId === addedAssets[1])!.contentFingerprint,
-      inUs: 208_333, outUs: 1_791_667, protected: { inUs: 750_000, outUs: 1_000_000 },
+      inUs: 200_000, outUs: 200_000 + targetDurationUs, protected: { inUs: 750_000, outUs: 1_000_000 },
       sound: 'mute' as const, segments: [], confirmed: true } };
   await applyFormulaManualClipEdit(db, 'p', batchId, planId, replacement);
   assert.equal(view().clips.find(clip => clip.clipId === target.clipId)!.assetId, addedAssets[1]);
-  assert.equal(view().clips.find(clip => clip.clipId === target.clipId)!.sourceStartUs, 208_333, '不能默默从新片开头取用');
+  assert.equal(view().clips.find(clip => clip.clipId === target.clipId)!.sourceStartUs, 200_000, '不能默默从新片开头取用');
   assert(view().reviewContext!.issues.some(issue => issue.message.includes('人工选定区间') && issue.message.includes('新素材原声静音')));
   assert(!view().reviewContext!.issues.some(issue => issue.message.includes('镜头 2（G1）使用系统安排')));
   await work();
@@ -271,13 +272,13 @@ try {
   const audioBeforeInsert = view().audioPlan;
   const insert = { type: 'insert' as const, assetId, afterClipId: view().clips.at(-1)!.clipId,
     expectedOutputVersionId: view().outputVersionId!, expectedEditRevision: view().editRevision, requestKey: 'insert-with-muted-audio',
-    media: { contentFingerprint: voice.contentFingerprint, inUs: 250_000, outUs: 750_000, protected: null,
+    media: { contentFingerprint: voice.contentFingerprint, inUs: 200_000, outUs: 800_000, protected: null,
       sound: 'mute' as const, segments: [], confirmed: true } };
   await assert.rejects(() => applyFormulaManualClipEdit(db, 'p', batchId, planId, { ...insert, afterClipId: 'missing' }), /不存在/);
   assert.equal(view().editRevision, insert.expectedEditRevision);
   await applyFormulaManualClipEdit(db, 'p', batchId, planId, insert);
-  assert.equal(view().clips.at(-1)!.sourceStartUs, 250_000);
-  assert.equal(view().clips.at(-1)!.sourceEndUs, 750_000);
+  assert.equal(view().clips.at(-1)!.sourceStartUs, 200_000);
+  assert.equal(view().clips.at(-1)!.sourceEndUs, 800_000);
   assert.deepEqual(view().audioPlan!.clips, audioBeforeInsert!.clips, '插入明确静音的有声视频不能多播原声或挪动已有声音');
   const savedBeforeRestart = view();
   db.close(); db = new Database(path.join(root, 'test.db')); db.pragma('foreign_keys=ON');
@@ -301,7 +302,7 @@ try {
     }
     assert(count > 0); return Math.sqrt(energy / count);
   };
-  const introSec = 20 / 24;
+  const introSec = 20 / 25;
   const originalRms = rms(introSec + 0.2, introSec + 0.7);
   const insertedStartSec = view().clips.at(-1)!.timelineStartUs / 1_000_000 + introSec;
   const mutedRms = rms(insertedStartSec + 0.125, insertedStartSec + 0.375);

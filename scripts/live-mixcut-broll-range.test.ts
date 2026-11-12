@@ -26,7 +26,7 @@ function broll(mediaDurationUs: number) {
 }
 
 const tenSeconds = broll(10_000_000);
-assert.deepEqual([tenSeconds.duration.clips[0].sourceInUs, tenSeconds.duration.clips[0].sourceOutUs], [4_500_000, 6_500_000]);
+assert.deepEqual([tenSeconds.duration.clips[0].sourceInUs, tenSeconds.duration.clips[0].sourceOutUs], [4_480_000, 6_480_000]);
 const sixSeconds = broll(6_000_000);
 assert.deepEqual([sixSeconds.duration.clips[0].sourceInUs, sixSeconds.duration.clips[0].sourceOutUs], [2_000_000, 4_000_000]);
 const fourSeconds = broll(4_000_000);
@@ -45,6 +45,6 @@ async () => null, new AbortController().signal);
 const speechTimeline = planned(buildFormulaTimeline({ ...baseInput, slots: [speechSlot],
   mapping: { stageId: 'speech-mapping', result: speechMapping }, narration: null,
   target: { mode: 'reference', scope: 'body', durationUs: 2_000_000 } }));
-assert.deepEqual([speechTimeline.duration.clips[0].sourceInUs, speechTimeline.duration.clips[0].sourceOutUs], [4_875_000, 7_125_000]);
+assert.deepEqual([speechTimeline.duration.clips[0].sourceInUs, speechTimeline.duration.clips[0].sourceOutUs], [4_880_000, 7_120_000]);
 assert.equal(speechTimeline.duration.clips[0].hasSourceSpeech, true);
 console.log('live mixcut b-roll range tests passed');

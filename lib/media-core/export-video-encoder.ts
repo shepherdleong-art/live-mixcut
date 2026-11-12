@@ -1,4 +1,5 @@
 import { resolveFfmpegPath, runFfmpeg, type RunFfmpegOptions } from '../ffmpeg.ts';
+import { FINAL_EDIT_FPS } from './render-contract.ts';
 
 type ExportEncoder = 'h264_nvenc' | 'libx264';
 
@@ -49,7 +50,7 @@ export function createExportVideoRunner(deps: {
           // Listing -encoders proves build support only; this also checks the GPU and driver.
           await run([
             '-hide_banner', '-loglevel', 'error', '-f', 'lavfi',
-            '-i', 'color=black:s=256x256:r=24', '-frames:v', '2', '-an',
+            '-i', `color=black:s=256x256:r=${FINAL_EDIT_FPS}`, '-frames:v', '2', '-an',
             ...GPU_ARGS, '-pix_fmt', 'yuv420p', '-f', 'null', '-',
           ], { signal: options.signal, timeoutMs: Math.min(10_000, remainingTimeout() ?? 10_000) });
           supported = true;

@@ -106,10 +106,10 @@ async function verifyPublication(c, plan, item, name, expectedGain, expectedSubt
   assert.equal(probe.status, 0, probe.stderr);
   const streams = JSON.parse(probe.stdout).streams;
   const video = streams.find(stream => stream.codec_type === 'video');
-  assert.equal(video.width, 1080); assert.equal(video.height, 1440); assert.equal(video.r_frame_rate, '24/1');
-  assert.equal(Number(video.nb_read_frames), 152);
+  assert.equal(video.width, 1080); assert.equal(video.height, 1440); assert.equal(video.r_frame_rate, '25/1');
+  assert.equal(Number(video.nb_read_frames), 158);
   assert.equal(streams.find(stream => stream.codec_type === 'audio').sample_rate, '48000');
-  const coverFrame = media(['-ss', String(10 / 24), '-i', files.video, '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'png', 'pipe:1']);
+  const coverFrame = media(['-ss', String(10 / 25), '-i', files.video, '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'png', 'pipe:1']);
   fs.writeFileSync(path.join(fixture.evidence, `${name}-cover-frame.png`), coverFrame);
   const coverPixels = await sharp(files.cover).removeAlpha().raw().toBuffer();
   const framePixels = await sharp(coverFrame).removeAlpha().raw().toBuffer();
@@ -119,7 +119,7 @@ async function verifyPublication(c, plan, item, name, expectedGain, expectedSubt
   assert((await sharp(files.cover).stats()).channels.some(channel => channel.stdev > 10), 'cover contains actual packaging');
   const pcmBytes = media(['-i', files.video, '-map', '0:a:0', '-af', 'pan=mono|c0=c0', '-ar', '48000', '-f', 'f32le', 'pipe:1']);
   const pcm = Float32Array.from({ length: pcmBytes.length / 4 }, (_, i) => pcmBytes.readFloatLE(i * 4));
-  const tones = [{ at: 20 / 24 + 0.5, hz: 660 }, { at: 20 / 24 + 3.2, hz: 440 }].map(({ at, hz }) => {
+  const tones = [{ at: 20 / 25 + 0.5, hz: 660 }, { at: 20 / 25 + 3.2, hz: 440 }].map(({ at, hz }) => {
     let real = 0, imaginary = 0, power = 0; const start = Math.round(at * 48_000), length = 12_000;
     for (let i = 0; i < length; i++) { const sample = pcm[start + i], phase = 2 * Math.PI * hz * i / 48_000;
       real += sample * Math.cos(phase); imaginary += sample * Math.sin(phase); power += sample ** 2; }

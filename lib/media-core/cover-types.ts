@@ -1,9 +1,11 @@
+import { FINAL_EDIT_FPS } from './render-contract.ts';
+
 export type OutputPresetId = '3x4' | '9x16' | '16x9';
 
 export const OUTPUT_PRESETS = {
-  '3x4': { width: 1080, height: 1440, fps: 24 },
-  '9x16': { width: 1080, height: 1920, fps: 24 },
-  '16x9': { width: 1920, height: 1080, fps: 24 },
+  '3x4': { width: 1080, height: 1440, fps: FINAL_EDIT_FPS },
+  '9x16': { width: 1080, height: 1920, fps: FINAL_EDIT_FPS },
+  '16x9': { width: 1920, height: 1080, fps: FINAL_EDIT_FPS },
 } as const;
 
 export interface TextStyle {
