@@ -1,8 +1,8 @@
 import type Database from 'better-sqlite3';
 import { resolveFfmpegPath, spawnMediaProcess } from '../ffmpeg.ts';
+import { AUDIO_TARGET_LUFS, AUTO_GAIN_LIMIT_DB } from '../media-core/audio-contract.ts';
 
-export const AUDIO_TARGET_LUFS = -16;
-export const AUTO_GAIN_LIMIT_DB = 20;
+export { AUDIO_TARGET_LUFS, AUTO_GAIN_LIMIT_DB } from '../media-core/audio-contract.ts';
 export const MIN_LOUDNESS_DURATION_US = 400_000;
 export type AudioLoudnessStatus = 'measured' | 'too_short' | 'unmeasured';
 

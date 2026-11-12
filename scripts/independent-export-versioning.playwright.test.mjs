@@ -233,6 +233,10 @@ try {
   await page.getByRole('button', { name: '正式导出选中项（1）', exact: true }).click();
   await poll(async () => (await workspace(first)).cards.find(card => card.planId === firstPlan)?.exportStatus === 'exported', 'UI render and auto-publication', 10 * 60_000);
   await expect(page.getByTestId(`batch-export-preview-${firstPlan}`)).toBeVisible();
+  const publishedWorkspaceCard = (await workspace(first)).cards.find(card => card.planId === firstPlan);
+  assert.equal(publishedWorkspaceCard.renderedLoudness?.status, 'measured');
+  assert.equal(typeof publishedWorkspaceCard.renderedLoudness?.integratedLufs, 'number');
+  await expect(page.getByTestId(`batch-export-loudness-${firstPlan}`)).toContainText('LUFS');
   const player = page.getByTestId(`batch-export-preview-${firstPlan}`);
   await player.evaluate(video => video.play());
   await expect.poll(() => player.evaluate(video => video.currentTime), { timeout: 10_000 }).toBeGreaterThan(4);

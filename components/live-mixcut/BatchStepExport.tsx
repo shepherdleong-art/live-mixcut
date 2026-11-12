@@ -2,6 +2,7 @@
 
 import type { BatchWorkspaceView } from '@/lib/live-mixcut/batch-workspace';
 import { liveMixcutExportRelativeDir } from '@/lib/live-mixcut/export-paths';
+import { renderedLoudnessNeedsAttention } from '@/lib/media-core/audio-contract';
 
 export interface BatchStepExportProps {
   workspace: BatchWorkspaceView;
@@ -164,6 +165,7 @@ export default function BatchStepExport(props: BatchStepExportProps) {
       <div className="grid gap-4 lg:grid-cols-2">
         {workspace.cards.map((card) => {
           const formal = card.currentFormalArtifact;
+          const loudnessWarning = renderedLoudnessNeedsAttention(card.renderedLoudness);
           // 服务端统一判断的导出状态:frontend 不自行从任务表拼状态。
           const exporting = card.exportStatus === 'rendering';
           const exportFailed = card.exportStatus === 'failed';
@@ -205,6 +207,21 @@ export default function BatchStepExport(props: BatchStepExportProps) {
                 <p className="rounded-xl bg-warn/10 px-3 py-2 text-xs text-warn" role="status">
                   当前修改尚未导出：正在播放的是上一版正式成片，重新导出后同一卡片会原位替换。
                 </p>
+              )}
+              {formal && card.renderedLoudness?.status === 'measured' && (
+                <p
+                  data-testid={`batch-export-loudness-${card.planId}`}
+                  className={`rounded-xl px-3 py-2 text-xs ${loudnessWarning ? 'bg-warn/10 text-warn' : 'bg-surface-subtle text-ink-secondary'}`}
+                  role={loudnessWarning ? 'alert' : 'status'}
+                >
+                  渲染后整体响度 {card.renderedLoudness.integratedLufs!.toFixed(1)} LUFS
+                  {loudnessWarning
+                    ? `，偏离目标 ${card.renderedLoudness.targetLufs.toFixed(0)} LUFS 超过 2 LUFS`
+                    : `，接近目标 ${card.renderedLoudness.targetLufs.toFixed(0)} LUFS`}
+                </p>
+              )}
+              {formal && card.renderedLoudness?.status === 'unmeasured' && (
+                <p className="text-xs text-ink-tertiary" role="status">渲染后未能测量整体响度。</p>
               )}
               {exporting && progress && (
                 <div className="text-xs text-ink-secondary">
