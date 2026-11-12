@@ -31,6 +31,31 @@ function input(options: { text: string; plannedLine?: string | null; firstCue: s
   };
 }
 
+function timingInput(options: {
+  bodyDurationUs?: number;
+  sounds: Array<{ id: string; startUs: number; endUs: number; kind?: 'source' | 'narration'; speech?: { text: string; words?: Array<{ text: string; startUs: number; endUs: number }> } }>;
+  cues?: OutputSelfCheckInput['subtitleCues'];
+}): OutputSelfCheckInput {
+  return {
+    bodyDurationUs: options.bodyDurationUs ?? 5_000_000,
+    clips: [],
+    sounds: options.sounds.map(sound => ({
+      id: sound.id, mediaId: sound.id, kind: sound.kind ?? 'narration',
+      sourceInUs: 0, sourceOutUs: sound.endUs - sound.startUs,
+      timelineStartUs: sound.startUs, timelineEndUs: sound.endUs,
+      status: 'measured' as const, autoGainDb: 0,
+    })),
+    subtitleCues: options.cues ?? [],
+    sourceSpeech: Object.fromEntries(options.sounds.flatMap(sound => sound.speech
+      ? [[sound.id, { text: sound.speech.text, words: sound.speech.words ?? words(sound.speech.text, 0, sound.endUs - sound.startUs) }]]
+      : [])),
+  };
+}
+
+function findingsOfTone(result: ReturnType<typeof checkOutputSelfCheck>, code: string) {
+  return result.filter(finding => finding.code === code);
+}
+
 // 成片实际用到的原声里还有「321 开始」：当前清洗规矩应剪，标红。
 {
   const findings = checkOutputSelfCheck(input({
@@ -125,6 +150,150 @@ function input(options: { text: string; plannedLine?: string | null; firstCue: s
   assert.equal(checkOutputSelfCheck(buildOutputSelfCheckInput(createOutputSelfCheckFactsCache(db), arrangement)!)
     .filter(finding => finding.tone === 'red').length, 0, '新一批次重新读取最新冻结事实');
   db.close();
+}
+
+// 黄色：正片开头超过 0.5 秒没人说话；恰好 0.5 秒不报。
+{
+  const delayed = timingInput({ sounds: [{ id: 'narration:0', startUs: 700_000, endUs: 3_000_000 }] });
+  const finding = findingsOfTone(checkOutputSelfCheck(delayed), 'opening_silence');
+  assert.equal(finding.length, 1);
+  assert.equal(finding[0].tone, 'yellow');
+  assert.equal(finding[0].bodyTimeUs, 0);
+  assert.match(finding[0].message, /0\.70 秒/);
+
+  const boundary = timingInput({ sounds: [{ id: 'narration:0', startUs: 500_000, endUs: 3_000_000 }] });
+  assert.equal(findingsOfTone(checkOutputSelfCheck(boundary), 'opening_silence').length, 0);
+}
+
+// 黄色：相邻两段声音之间超过 1 秒才报；一句话内部的字间停顿不算空档。
+{
+  const gapped = timingInput({
+    bodyDurationUs: 5_000_000,
+    sounds: [
+      { id: 'narration:0', startUs: 0, endUs: 1_500_000 },
+      { id: 'narration:1', startUs: 2_700_000, endUs: 4_000_000 },
+    ],
+  });
+  const finding = findingsOfTone(checkOutputSelfCheck(gapped), 'middle_silence');
+  assert.equal(finding.length, 1);
+  assert.equal(finding[0].bodyTimeUs, 1_500_000);
+  assert.match(finding[0].message, /1\.20 秒/);
+
+  const boundary = timingInput({
+    sounds: [
+      { id: 'narration:0', startUs: 0, endUs: 1_500_000 },
+      { id: 'narration:1', startUs: 2_500_000, endUs: 4_000_000 },
+    ],
+  });
+  assert.equal(findingsOfTone(checkOutputSelfCheck(boundary), 'middle_silence').length, 0);
+
+  const innerPause = timingInput({
+    sounds: [{
+      id: 'narration:0', startUs: 0, endUs: 4_000_000,
+      speech: { text: '买沙发坐得稳', words: [
+        { text: '买', startUs: 0, endUs: 500_000 },
+        { text: '沙发', startUs: 3_000_000, endUs: 3_500_000 },
+      ] },
+    }],
+  });
+  assert.equal(findingsOfTone(checkOutputSelfCheck(innerPause), 'middle_silence').length, 0);
+}
+
+// 黄色：片尾超过 1.5 秒没人说话；恰好 1.5 秒不报。
+{
+  const dragged = timingInput({
+    bodyDurationUs: 5_000_000,
+    sounds: [{ id: 'narration:0', startUs: 0, endUs: 3_200_000 }],
+  });
+  const finding = findingsOfTone(checkOutputSelfCheck(dragged), 'tail_silence');
+  assert.equal(finding.length, 1);
+  assert.equal(finding[0].bodyTimeUs, 3_200_000);
+  assert.match(finding[0].message, /1\.80 秒/);
+
+  const boundary = timingInput({
+    bodyDurationUs: 5_000_000,
+    sounds: [{ id: 'narration:0', startUs: 0, endUs: 3_500_000 }],
+  });
+  assert.equal(findingsOfTone(checkOutputSelfCheck(boundary), 'tail_silence').length, 0);
+}
+
+// 黄色：清洗后原声开头或结尾只剩不超过两个字；差一个字也要报，正常长句不报。
+{
+  const speech = {
+    text: '买沙发。好看。', words: words('买沙发好看', 0, 2_000_000),
+  };
+  const shortTail = timingInput({ sounds: [{
+    id: 'source:short', startUs: 0, endUs: 2_000_000, kind: 'source', speech,
+  }] });
+  const finding = findingsOfTone(checkOutputSelfCheck(shortTail), 'short_edge_sentence');
+  assert.equal(finding.length, 1);
+  assert.equal(finding[0].tone, 'yellow');
+  assert.match(finding[0].message, /好看/);
+
+  const normal = timingInput({ sounds: [{
+    id: 'source:normal', startUs: 0, endUs: 2_000_000, kind: 'source',
+    speech: { text: '买沙发。坐得稳。', words: words('买沙发坐得稳', 0, 2_000_000) },
+  }] });
+  assert.equal(findingsOfTone(checkOutputSelfCheck(normal), 'short_edge_sentence').length, 0);
+}
+
+// 黄色：镜头取到准备动作，或没演到动作做完；每个素材自己的抽帧间隔以内不报。
+{
+  const action = { startUs: 1_000_000, doneUs: 3_000_000, endUs: 4_000_000, seen: true, stepUs: 250_000 };
+  const base = timingInput({ sounds: [{ id: 'narration:0', startUs: 0, endUs: 2_000_000 }] });
+  base.clips = [{ clipId: 'clip:action', assetId: 'asset:action', contentFingerprint: 'sha256:action',
+    sourceStartUs: 0, sourceEndUs: 4_000_000, timelineStartUs: 0, timelineEndUs: 2_000_000, action }];
+  assert.equal(findingsOfTone(checkOutputSelfCheck(base), 'action_prep').length, 1);
+
+  const withinOneFrame = structuredClone(base);
+  withinOneFrame.clips[0] = { ...withinOneFrame.clips[0], sourceStartUs: 750_000 };
+  assert.equal(findingsOfTone(checkOutputSelfCheck(withinOneFrame), 'action_prep').length, 0);
+
+  const cutDone = structuredClone(base);
+  cutDone.clips[0] = { ...cutDone.clips[0], sourceStartUs: 1_000_000, sourceEndUs: 2_500_000 };
+  assert.equal(findingsOfTone(checkOutputSelfCheck(cutDone), 'action_incomplete').length, 1);
+
+  const doneWithinOneFrame = structuredClone(cutDone);
+  doneWithinOneFrame.clips[0] = { ...doneWithinOneFrame.clips[0], sourceEndUs: 2_750_000 };
+  assert.equal(findingsOfTone(checkOutputSelfCheck(doneWithinOneFrame), 'action_incomplete').length, 0);
+
+  const unseen = structuredClone(base);
+  unseen.clips[0] = { ...unseen.clips[0], action: { ...action, seen: false } };
+  assert.equal(findingsOfTone(checkOutputSelfCheck(unseen), 'action_prep').length, 0);
+  assert.equal(findingsOfTone(checkOutputSelfCheck(unseen), 'action_incomplete').length, 0);
+}
+
+// 黄色：只有一个字的字幕；两个字的正常短句不报。
+{
+  const result = timingInput({
+    sounds: [{ id: 'narration:0', startUs: 0, endUs: 3_000_000 }],
+    cues: [{ id: 'cue:one', sourceSegmentId: 'narration:0', text: '好。', startUs: 1_000_000, endUs: 1_300_000 }],
+  });
+  const finding = findingsOfTone(checkOutputSelfCheck(result), 'single_char_subtitle');
+  assert.equal(finding.length, 1);
+  assert.equal(finding[0].cueId, 'cue:one');
+  assert.equal(finding[0].bodyTimeUs, 1_000_000);
+
+  const twoChars = structuredClone(result);
+  twoChars.subtitleCues[0] = { ...twoChars.subtitleCues[0], text: '好看' };
+  assert.equal(findingsOfTone(checkOutputSelfCheck(twoChars), 'single_char_subtitle').length, 0);
+}
+
+// 黄色：自动音量到 ±20 dB 上限、或响度无法测量；短片段按规矩不调，不报。
+{
+  const inputWithLevels = timingInput({
+    sounds: [
+      { id: 'narration:limited', startUs: 0, endUs: 2_000_000 },
+      { id: 'narration:unmeasured', startUs: 2_000_000, endUs: 4_000_000 },
+      { id: 'narration:short', startUs: 4_000_000, endUs: 5_000_000 },
+    ],
+  });
+  inputWithLevels.sounds[0] = { ...inputWithLevels.sounds[0], autoGainDb: -20, autoGainLimited: true, status: 'measured' };
+  inputWithLevels.sounds[1] = { ...inputWithLevels.sounds[1], autoGainDb: 0, autoGainLimited: false, status: 'unmeasured' };
+  inputWithLevels.sounds[2] = { ...inputWithLevels.sounds[2], autoGainDb: 0, autoGainLimited: false, status: 'too_short' };
+  const findings = findingsOfTone(checkOutputSelfCheck(inputWithLevels), 'unleveled_audio');
+  assert.equal(findings.length, 2);
+  assert.deepEqual(findings.map(finding => finding.soundId), ['narration:limited', 'narration:unmeasured']);
 }
 
 console.log('live-mixcut output self-check tests passed');
