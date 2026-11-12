@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { checkOutputSelfCheck, type OutputSelfCheckInput } from '../lib/live-mixcut/output-self-check.ts';
+import {
+  checkOutputSelfCheck, describeOutputSelfCheckLocation, type OutputSelfCheckInput,
+} from '../lib/live-mixcut/output-self-check.ts';
 import { buildOutputSelfCheckInput, createOutputSelfCheckFactsCache } from '../lib/live-mixcut/output-self-check-facts.ts';
 import Database from 'better-sqlite3';
 
@@ -35,6 +37,7 @@ function timingInput(options: {
   bodyDurationUs?: number;
   sounds: Array<{ id: string; startUs: number; endUs: number; kind?: 'source' | 'narration'; speech?: { text: string; words?: Array<{ text: string; startUs: number; endUs: number }> } }>;
   cues?: OutputSelfCheckInput['subtitleCues'];
+  music?: OutputSelfCheckInput['music'];
 }): OutputSelfCheckInput {
   return {
     bodyDurationUs: options.bodyDurationUs ?? 5_000_000,
@@ -46,6 +49,7 @@ function timingInput(options: {
       status: 'measured' as const, autoGainDb: 0,
     })),
     subtitleCues: options.cues ?? [],
+    ...(options.music ? { music: options.music } : {}),
     sourceSpeech: Object.fromEntries(options.sounds.flatMap(sound => sound.speech
       ? [[sound.id, { text: sound.speech.text, words: sound.speech.words ?? words(sound.speech.text, 0, sound.endUs - sound.startUs) }]]
       : [])),
@@ -137,9 +141,12 @@ function findingsOfTone(result: ReturnType<typeof checkOutputSelfCheck>, code: s
     formula: { selectionStageId: 'selection', audioSources: [{ mediaId: 'source:0', kind: 'source', assetId: 'asset' }] },
     clips: [], audioPlan: { bodyDurationUs: 2_000_000, clips: [{ id: 'source:0', mediaId: 'source:0', kind: 'source',
       sourceInUs: 0, sourceOutUs: 2_000_000, timelineStartUs: 0, timelineEndUs: 2_000_000 }] }, subtitle: { cues: [] },
+    music: { trackId: 'music:fixture', loudnessStatus: 'unmeasured' },
   };
   const cache = createOutputSelfCheckFactsCache(db);
   assert.equal(checkOutputSelfCheck(buildOutputSelfCheckInput(cache, arrangement)!).filter(finding => finding.tone === 'red').length, 1);
+  assert.equal(checkOutputSelfCheck(buildOutputSelfCheckInput(cache, arrangement)!)
+    .filter(finding => finding.code === 'unleveled_music').length, 1, 'arrangement 里的坏配乐事实进入自检');
   db.prepare('INSERT INTO live_mixcut_formula_speech_stages VALUES (?,?,?,?,?,?,?)')
     .run('speech-2', 'selection', 'asset', 'sha256:asset', 2, '{}', new Date().toISOString());
   db.prepare('INSERT INTO live_mixcut_formula_speech_results VALUES (?,?,?)').run('speech-2', JSON.stringify({
@@ -235,6 +242,62 @@ function findingsOfTone(result: ReturnType<typeof checkOutputSelfCheck>, code: s
     speech: { text: '买沙发。坐得稳。', words: words('买沙发坐得稳', 0, 2_000_000) },
   }] });
   assert.equal(findingsOfTone(checkOutputSelfCheck(normal), 'short_edge_sentence').length, 0);
+}
+
+// 黄色短句按成片当前实际取用区间算：整段识别里还有「好看」，但成片已经剪掉时不报。
+{
+  const speech = { text: '买沙发。好看。', words: words('买沙发好看', 0, 2_000_000) };
+  const current = timingInput({ sounds: [{
+    id: 'source:trimmed', startUs: 0, endUs: 1_200_000, kind: 'source', speech,
+  }] });
+  current.sounds[0] = { ...current.sounds[0], sourceInUs: 0, sourceOutUs: 1_200_000 };
+  assert.equal(findingsOfTone(checkOutputSelfCheck(current), 'short_edge_sentence').length, 0,
+    '剪掉结尾短句后，自检必须按当前取用区间消失');
+}
+
+// 黄色：配乐测不出响度时仍可用，但必须提示没调平；测得出的配乐不报。
+{
+  const unmeasured = timingInput({
+    sounds: [{ id: 'narration:0', startUs: 0, endUs: 2_000_000 }],
+    music: { trackId: 'music:broken', loudnessStatus: 'unmeasured' },
+  });
+  const finding = findingsOfTone(checkOutputSelfCheck(unmeasured), 'unleveled_music');
+  assert.equal(finding.length, 1);
+  assert.equal(finding[0].tone, 'yellow');
+  assert.equal(finding[0].location.kind, 'music');
+
+  const tooShort = timingInput({
+    sounds: [{ id: 'narration:0', startUs: 0, endUs: 2_000_000 }],
+    music: { trackId: 'music:short', loudnessStatus: 'too_short' },
+  });
+  assert.equal(findingsOfTone(checkOutputSelfCheck(tooShort), 'unleveled_music').length, 1);
+
+  const measured = timingInput({
+    sounds: [{ id: 'narration:0', startUs: 0, endUs: 2_000_000 }],
+    music: { trackId: 'music:good', loudnessStatus: 'measured' },
+  });
+  assert.equal(findingsOfTone(checkOutputSelfCheck(measured), 'unleveled_music').length, 0);
+}
+
+// 自检提示带可读位置：镜头序号、字幕序号与字幕文字。
+{
+  const withClip = timingInput({
+    sounds: [{ id: 'narration:0', startUs: 0, endUs: 2_000_000 }],
+  });
+  withClip.clips = [{ clipId: 'clip:2', assetId: 'asset:2', contentFingerprint: 'sha256:2',
+    sourceStartUs: 0, sourceEndUs: 1_000_000, timelineStartUs: 0, timelineEndUs: 1_000_000,
+    action: { startUs: 500_000, doneUs: null, endUs: 1_000_000, seen: true, stepUs: 100_000 } }];
+  const actionFinding = checkOutputSelfCheck(withClip).find(item => item.code === 'action_prep')!;
+  assert.deepEqual(actionFinding.location, { kind: 'clip', clipId: 'clip:2', clipNumber: 1 });
+  assert.equal(describeOutputSelfCheckLocation(actionFinding.location), '镜头 1');
+
+  const withCue = timingInput({
+    sounds: [{ id: 'narration:0', startUs: 0, endUs: 2_000_000 }],
+    cues: [{ id: 'cue:2', sourceSegmentId: 'narration:0', text: '好', startUs: 500_000, endUs: 800_000 }],
+  });
+  const cueFinding = checkOutputSelfCheck(withCue).find(item => item.code === 'single_char_subtitle')!;
+  assert.deepEqual(cueFinding.location, { kind: 'cue', cueId: 'cue:2', cueNumber: 1, text: '好' });
+  assert.equal(describeOutputSelfCheckLocation(cueFinding.location), '字幕 1「好」');
 }
 
 // 黄色：镜头取到准备动作，或没演到动作做完；每个素材自己的抽帧间隔以内不报。

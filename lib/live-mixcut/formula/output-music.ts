@@ -4,7 +4,7 @@ import { readBatchBgmPool, type BatchBgmPoolEntry } from '../bgm.ts';
 import { BatchDomainError } from '../errors.ts';
 import type { FormulaGenerationRequest } from './generation.ts';
 import { DEFAULT_MUSIC_DUCKING } from '../../media-core/music-ducking.ts';
-import { bgmLoudnessFields, readBgmLoudness, readBgmLoudnessForTrack } from '../bgm-loudness.ts';
+import { bgmLoudnessFields, readBgmLoudness, readBgmLoudnessForTrack } from '../../media-core/bgm-loudness.ts';
 
 /** Freeze the chosen file, not just an ID that may later point at different music. */
 export function selectFormulaOutputMusic(request: FormulaGenerationRequest, planId: string, db?: Database.Database) {

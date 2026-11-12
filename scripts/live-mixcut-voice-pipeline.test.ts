@@ -593,6 +593,8 @@ try {
     const dirtyView = getBatchOutputArrangementView(db, 'p', batchId, dirtyPlanId);
     const dirtyRed = dirtyView.reviewContext!.issues.filter(issue => issue.kind === 'self_check' && issue.tone === 'red');
     assert.equal(dirtyRed.length, 1, '成片实际使用的原声仍含「321 开始」，自检标红');
+    assert.equal(dirtyRed[0].location?.kind, 'clip', '自检提示结构里带明确的镜头位置');
+    assert.match(dirtyRed[0].details?.join(' ') ?? '', /位置：.*镜头 \d+/, '提醒详情写清第几秒和哪个镜头');
     assert.equal((db.prepare('SELECT COUNT(*) AS n FROM live_mixcut_output_versions').get() as { n: number }).n,
       outputCountBefore, '自检只读，不生成成片版本');
     assert.equal((db.prepare('SELECT COUNT(*) AS n FROM live_mixcut_tasks').get() as { n: number }).n,

@@ -39,7 +39,7 @@ try {
   const { resolveFormulaPreviewMedia } = await import('../lib/live-mixcut/formula/preview.ts');
   const { runFfmpeg, resolveFfmpegPath } = await import('../lib/ffmpeg.ts');
   const { computeFingerprintFromFile } = await import('../lib/live-mixcut/fingerprint.ts');
-  const { measureBgmLoudness, serializeBgmLoudness } = await import('../lib/live-mixcut/bgm-loudness.ts');
+  const { measureBgmLoudness, serializeBgmLoudness } = await import('../lib/media-core/bgm-loudness.ts');
   const { BATCH_BGM_DEFAULT_PARAMS } = await import('../lib/live-mixcut/batch-renderer.ts');
   db.pragma('foreign_keys=ON');
   db.exec(`CREATE TABLE projects (id TEXT PRIMARY KEY,name TEXT NOT NULL,productCode TEXT DEFAULT '');

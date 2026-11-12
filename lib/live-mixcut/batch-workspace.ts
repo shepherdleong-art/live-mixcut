@@ -14,7 +14,7 @@ import type { BatchProductionStatus } from './versions.ts';
 import { getBatchPlanningMode } from './planning-mode.ts';
 import { outputFrameRateReadOnlyReason } from './output-frame-rate.ts';
 import { createOutputSelfCheckFactsCache, type OutputSelfCheckFactsCache } from './output-self-check-facts.ts';
-import type { RenderedLoudnessFact } from '../media-core/audio-contract.ts';
+import { parseRenderedLoudnessFact, type RenderedLoudnessFact } from '../media-core/audio-contract.ts';
 import type { BatchTaskExpectedState, BatchTaskStatus } from './tasks.ts';
 import {
   buildCoverRenderTaskRequestKey,
@@ -473,18 +473,8 @@ function readRenderedLoudnessForArtifact(
   for (const row of rows) {
     const parsed = asRecord(parseJson(row.resultJson));
     if (parsed?.videoChecksum !== videoChecksum) continue;
-    const loudness = asRecord(parsed.renderedLoudness);
-    if (!loudness || (loudness.status !== 'measured' && loudness.status !== 'unmeasured')
-      || (loudness.integratedLufs !== null
-        && (typeof loudness.integratedLufs !== 'number' || !Number.isFinite(loudness.integratedLufs)))
-      || typeof loudness.targetLufs !== 'number' || !Number.isFinite(loudness.targetLufs)
-      || typeof loudness.measuredAt !== 'string') continue;
-    return {
-      integratedLufs: loudness.integratedLufs as number | null,
-      status: loudness.status,
-      targetLufs: loudness.targetLufs,
-      measuredAt: loudness.measuredAt,
-    };
+    const loudness = parseRenderedLoudnessFact(parsed?.renderedLoudness);
+    if (loudness) return loudness;
   }
   return null;
 }

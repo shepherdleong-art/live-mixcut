@@ -14,9 +14,10 @@ import type { BgmImportResponse, FinalEditBgmTrackView } from './types.ts';
 import {
   bgmTableHasLoudnessColumn,
   measureBgmLoudness,
+  persistBgmLoudnessTrack,
   readBgmLoudness,
-  serializeBgmLoudness,
-} from '../live-mixcut/bgm-loudness.ts';
+  updateBgmLoudnessForTrack,
+} from '../media-core/bgm-loudness.ts';
 
 export interface BgmUpload {
   filename: string;
@@ -181,8 +182,7 @@ async function importSingleFile(
     const existingPath = path.resolve(storageRoot, existing.relativePath);
     if (fs.existsSync(existingPath)) {
       if (withLoudness && loudness) {
-        db.prepare('UPDATE final_edit_bgm_tracks SET loudnessJson=? WHERE id=?')
-          .run(serializeBgmLoudness(loudness), existing.id);
+        updateBgmLoudnessForTrack(db, existing.id, loudness);
       }
       return {
         reused: {
@@ -217,36 +217,10 @@ async function importSingleFile(
 
   try {
     const scannedAt = new Date().toISOString();
-    if (withLoudness) {
-      db.prepare(`INSERT INTO final_edit_bgm_tracks
-        (id, relativePath, fileFingerprint, durationUs, format, loudnessJson, status, errorMessage, scannedAt)
-        VALUES (?, ?, ?, ?, ?, ?, 'ready', NULL, ?)
-        ON CONFLICT(fileFingerprint) DO UPDATE SET
-          relativePath=excluded.relativePath,
-          durationUs=excluded.durationUs,
-          format=excluded.format,
-          loudnessJson=excluded.loudnessJson,
-          status='ready',
-          errorMessage=NULL,
-          scannedAt=excluded.scannedAt`).run(
-        id, relativePath, fingerprint, durationUs, format,
-        serializeBgmLoudness(loudness ?? { measuredLufs: null, autoGainDb: 0, autoGainLimited: false,
-          status: 'unmeasured', measuredAt: scannedAt }), scannedAt,
-      );
-    } else {
-      db.prepare(`INSERT INTO final_edit_bgm_tracks
-        (id, relativePath, fileFingerprint, durationUs, format, status, errorMessage, scannedAt)
-        VALUES (?, ?, ?, ?, ?, 'ready', NULL, ?)
-        ON CONFLICT(fileFingerprint) DO UPDATE SET
-          relativePath=excluded.relativePath,
-          durationUs=excluded.durationUs,
-          format=excluded.format,
-          status='ready',
-          errorMessage=NULL,
-          scannedAt=excluded.scannedAt`).run(
-        id, relativePath, fingerprint, durationUs, format, scannedAt,
-      );
-    }
+    persistBgmLoudnessTrack(db, {
+      id, relativePath, fileFingerprint: fingerprint, durationUs, format,
+      loudness: loudness ?? null, scannedAt,
+    });
 
     const row = db.prepare(`
       SELECT id, relativePath, durationUs

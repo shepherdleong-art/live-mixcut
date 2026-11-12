@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3';
-import { bgmLoudnessFields, bgmTableHasLoudnessColumn, readBgmLoudness, type BgmLoudnessFields } from './bgm-loudness.ts';
+import { bgmLoudnessFields, bgmTableHasLoudnessColumn, readBgmLoudness, type BgmLoudnessFields } from '../media-core/bgm-loudness.ts';
 
 /** 冻结的 BGM 池条目:身份 + 受管相对路径 + 内容指纹,全部在锁定时快照。 */
 export interface BatchBgmPoolEntry extends BgmLoudnessFields {

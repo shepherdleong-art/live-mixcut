@@ -36,7 +36,7 @@ import { registerArtifact } from './artifacts.ts';
 import { batchArtifactPathsArePaired } from './artifact-pair.ts';
 import { createBatchTask } from './tasks.ts';
 import { resolveCoverContractHash, resolveFullRenderContractHash } from './cover-contract.ts';
-import type { RenderedLoudnessFact } from '../media-core/audio-contract.ts';
+import { parseRenderedLoudnessFact, type RenderedLoudnessFact } from '../media-core/audio-contract.ts';
 import {
   buildCoverRenderTaskRequestKey,
   parseRenderTaskRequestKey,
@@ -370,12 +370,7 @@ function parseRenderResult(raw: string | null): RenderAttemptResult | null {
         && (!Number.isSafeInteger(value.coverTimeUs) || Number(value.coverTimeUs) < -1))
     ) return null;
     if (value.renderedLoudness !== undefined) {
-      const loudness = value.renderedLoudness as Partial<RenderedLoudnessFact> | null;
-      if (!loudness || (loudness.status !== 'measured' && loudness.status !== 'unmeasured')
-        || (loudness.integratedLufs !== null
-          && (typeof loudness.integratedLufs !== 'number' || !Number.isFinite(loudness.integratedLufs)))
-        || typeof loudness.targetLufs !== 'number' || !Number.isFinite(loudness.targetLufs)
-        || typeof loudness.measuredAt !== 'string') return null;
+      if (!parseRenderedLoudnessFact(value.renderedLoudness)) return null;
     }
     return value as RenderAttemptResult;
   } catch {

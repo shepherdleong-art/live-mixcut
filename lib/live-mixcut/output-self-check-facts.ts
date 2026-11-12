@@ -128,14 +128,14 @@ export function buildOutputSelfCheckInput(
       : fallback;
     if (speech) speechByMediaId.set(mediaId, speech);
   }
-  const clips = (Array.isArray(output?.clips) ? output.clips : []).flatMap((value): OutputSelfCheckClip[] => {
+  const clips = (Array.isArray(output?.clips) ? output.clips : []).flatMap((value, index): OutputSelfCheckClip[] => {
     const clip = record(value);
     const clipId = text(clip?.clipId), assetId = text(clip?.assetId), contentFingerprint = text(clip?.contentFingerprint);
     const sourceStartUs = finite(clip?.sourceStartUs), sourceEndUs = finite(clip?.sourceEndUs);
     const timelineStartUs = finite(clip?.timelineStartUs), timelineEndUs = finite(clip?.timelineEndUs);
     return clipId && assetId && contentFingerprint && sourceStartUs !== null && sourceEndUs !== null
       && timelineStartUs !== null && timelineEndUs !== null
-      ? [{ clipId, assetId, contentFingerprint, sourceStartUs, sourceEndUs, timelineStartUs, timelineEndUs,
+      ? [{ clipId, assetId, contentFingerprint, sourceStartUs, sourceEndUs, timelineStartUs, timelineEndUs, clipNumber: index + 1,
         ...(stage.actionByAssetId.has(assetId) ? { action: stage.actionByAssetId.get(assetId)! } : {}) }] : [];
   });
   const sounds = audioPlan.clips.flatMap((value): OutputSelfCheckSound[] => {
@@ -154,13 +154,19 @@ export function buildOutputSelfCheckInput(
       ...(text(sound?.linkedVideoClipId) ? { linkedVideoClipId: text(sound?.linkedVideoClipId)! } : {}) }];
   });
   const subtitle = record(output?.subtitle);
-  const subtitleCues = (Array.isArray(subtitle?.cues) ? subtitle.cues : []).flatMap((value): OutputSelfCheckCue[] => {
+  const subtitleCues = (Array.isArray(subtitle?.cues) ? subtitle.cues : []).flatMap((value, index): OutputSelfCheckCue[] => {
     const cue = record(value);
     const id = text(cue?.id), sourceSegmentId = text(cue?.sourceSegmentId);
     const startUs = finite(cue?.startUs), endUs = finite(cue?.endUs);
     return id && sourceSegmentId && typeof cue?.text === 'string' && startUs !== null && endUs !== null
-      ? [{ id, sourceSegmentId, text: cue.text, startUs, endUs }] : [];
+      ? [{ id, sourceSegmentId, text: cue.text, startUs, endUs, cueNumber: index + 1 }] : [];
   });
+  const music = record(output?.music);
+  const musicTrackId = text(music?.trackId);
+  const musicStatus = music?.loudnessStatus === 'measured' || music?.loudnessStatus === 'too_short'
+    || music?.loudnessStatus === 'unmeasured' ? music.loudnessStatus : 'unmeasured';
   return { bodyDurationUs: finite(audioPlan.bodyDurationUs) ?? 0, clips, sounds, subtitleCues,
-    sourceSpeech: Object.fromEntries(speechByMediaId) };
+    sourceSpeech: Object.fromEntries(speechByMediaId),
+    ...(musicTrackId ? { music: { trackId: musicTrackId, loudnessStatus: musicStatus,
+      autoGainLimited: music?.autoGainLimited === true } } : {}) };
 }
