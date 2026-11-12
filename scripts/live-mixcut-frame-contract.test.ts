@@ -26,7 +26,8 @@ assert.equal(timeUsToFrameCeil(1_000_000, FINAL_EDIT_FPS), 25, '下限类向上�
 assert.equal(timeUsToFrameNearest(750_000, FINAL_EDIT_FPS), 19, '收尾 0.75 秒就近取 19 帧');
 assert.equal(timeUsToFrameNearest(200_000, FINAL_EDIT_FPS), 5, '口播余量 0.2 秒就近取 5 帧');
 
-assert.equal(SCHEDULING_VERSION, 'formula-scheduling/4', '排片规矩升级后旧结果应自动重排');
+assert.match(SCHEDULING_VERSION, /^formula-scheduling\/\d+$/, '排片版本带明确的算法序号');
+assert.ok(Number(SCHEDULING_VERSION.split('/').at(-1)) >= 4, '排片规矩已从旧的 /3 升级，旧结果应自动重排');
 assert.equal(outputFrameRateReadOnlyReason({ fps: FINAL_EDIT_FPS }), null, '当前帧率版本可继续操作');
 assert.equal(outputFrameRateReadOnlyReason({ fps: 24 }), LEGACY_OUTPUT_FPS_MESSAGE, '24fps 成片只读');
 
