@@ -6,6 +6,7 @@ import { useTimelineZoom } from '@/components/timeline/use-timeline-zoom';
 import { TimelineShortcutsDialog } from '@/components/timeline/TimelineShortcutsDialog';
 import { Icon } from '@/components/ui/Icon';
 import type { BatchOutputClipEditView, BatchOutputPoolAssetView } from '@/lib/live-mixcut/output-arrangement';
+import type { BatchReviewIssue } from '@/lib/live-mixcut/review-context';
 import { audioClips } from '@/lib/media-core/audio-edit';
 import { reviewAudioClips } from './audio-tracks';
 import { FINAL_EDIT_FPS } from '@/lib/media-core/render-contract';
@@ -30,7 +31,7 @@ const clamp = (val: number, min: number, max: number) => Math.max(min, Math.min(
 const MIN_CLIP_US = 500_000;
 const SNAP_THRESHOLD_PX = 9;
 
-export type ReviewRowFilter = 'all' | 'pending' | 'approved' | 'overlap' | 'replacement' | 'marked';
+export type ReviewRowFilter = 'all' | 'pending' | 'approved' | 'overlap' | 'replacement' | 'marked' | 'red' | 'yellow';
 
 type Arrangement = BatchOutputClipEditView;
 
@@ -211,12 +212,36 @@ export default function BatchReviewTimelineDock({
     if (rowFilter === 'approved') return films.filter((f) => f.approved);
     if (rowFilter === 'replacement') return films.filter(f => (f.formula?.replacementCount ?? 0) > 0);
     if (rowFilter === 'marked') return films.filter(f => (f.formula?.reviewMarks?.length ?? 0) > 0);
+    if (rowFilter === 'red') return films.filter(f => (f.arrangement?.reviewContext?.issues ?? [])
+      .some(issue => issue.kind === 'self_check' && issue.tone === 'red'));
+    if (rowFilter === 'yellow') return films.filter(f => (f.arrangement?.reviewContext?.issues ?? [])
+      .some(issue => issue.kind === 'self_check' && issue.tone === 'yellow'));
     return films;
   }, [films, rowFilter]);
 
   const pendingCount = useMemo(() => films.filter((f) => !f.approved).length, [films]);
   const approvedCount = useMemo(() => films.filter((f) => f.approved).length, [films]);
   const approvableCount = useMemo(() => films.filter((f) => f.approvable).length, [films]);
+  const selfCheckFilmCounts = useMemo(() => ({
+    red: films.filter(film => (film.arrangement?.reviewContext?.issues ?? [])
+      .some(issue => issue.kind === 'self_check' && issue.tone === 'red')).length,
+    yellow: films.filter(film => (film.arrangement?.reviewContext?.issues ?? [])
+      .some(issue => issue.kind === 'self_check' && issue.tone === 'yellow')).length,
+  }), [films]);
+
+  const jumpToSelfCheck = (film: UnifiedFilmState, issue: BatchReviewIssue) => {
+    onSelectFilm(film.planId);
+    if (issue.bodyTimeUs !== undefined) onSeek(Math.max(0, issue.bodyTimeUs / 1_000_000));
+    const sound = film.arrangement?.audioPlan?.clips.find(sound => sound.id === issue.soundId);
+    const linkedClipId = issue.clipId ?? sound?.linkedVideoClipId;
+    if (linkedClipId) {
+      onSelectTarget({ planId: film.planId, kind: 'clip', clipId: linkedClipId });
+    } else if (issue.cueId) {
+      onSelectTarget({ planId: film.planId, kind: 'subtitle', cueId: issue.cueId });
+    } else if (sound) {
+      onSelectTarget({ planId: film.planId, kind: 'audio', track: 'narration', clipId: sound.id });
+    }
+  };
 
   // 常驻复用/区间检查，含同一成片内的多段使用，与选中和定位状态无关。
   const videoUsage = useMemo(() => buildVideoUsage(films), [films]);
@@ -1048,7 +1073,10 @@ export default function BatchReviewTimelineDock({
               ['overlap', '区间重复'],
               ...(films.some(film => film.formula) ? [['replacement', `有替换 ${films.filter(film => (film.formula?.replacementCount ?? 0) > 0).length}`]] : []),
               ...(films.some(film => (film.formula?.reviewMarks?.length ?? 0) > 0)
-                ? [['marked', `有标记 ${films.filter(film => (film.formula?.reviewMarks?.length ?? 0) > 0).length}`]] : []),
+                ? [['marked', `AI 标记 ${films.filter(film => (film.formula?.reviewMarks?.length ?? 0) > 0).length}`]] : []),
+              ...(films.some(film => (film.arrangement?.reviewContext?.issues ?? []).some(issue => issue.kind === 'self_check'))
+                ? [['red', `有红色 ${selfCheckFilmCounts.red}`] as [ReviewRowFilter, string],
+                  ['yellow', `有黄色 ${selfCheckFilmCounts.yellow}`] as [ReviewRowFilter, string]] : []),
             ] as Array<[ReviewRowFilter, string]>
           ).map(([id, label]) => (
             <button
@@ -1308,6 +1336,9 @@ export default function BatchReviewTimelineDock({
             const clips = arrangement?.clips ?? [];
             const subtitleCues = arrangement?.subtitleCues ?? [];
             const hasSourceAudio = arrangement?.audioPlan?.clips.some(clip => clip.kind === 'source') ?? false;
+            const selfCheckFindings = (arrangement?.reviewContext?.issues ?? []).filter(issue => issue.kind === 'self_check');
+            const redCount = selfCheckFindings.filter(issue => issue.tone === 'red').length;
+            const yellowCount = selfCheckFindings.filter(issue => issue.tone === 'yellow').length;
 
             return (
               <div
@@ -1506,6 +1537,36 @@ export default function BatchReviewTimelineDock({
                         <li key={`${issue.mediaId}:${issue.code}`} className="truncate" title={issue.message}>{issue.message}</li>
                       ))}
                     </ul>
+                  )}
+                  {!!selfCheckFindings.length && (
+                    <details className="mt-1 rounded border border-hairline bg-surface-subtle/50 px-1.5 py-1 text-[9px]"
+                      data-testid={`self-check-findings-${film.planId}`}>
+                      <summary className="cursor-pointer select-none text-ink-secondary">
+                        成片自检 · {redCount ? `红 ${redCount}` : ''}{redCount && yellowCount ? ' · ' : ''}{yellowCount ? `黄 ${yellowCount}` : ''}
+                      </summary>
+                      <ul className="mt-1 space-y-0.5">
+                        {selfCheckFindings.map((issue, index) => (
+                          <li key={`${issue.code ?? 'self-check'}:${index}`}>
+                            <button
+                              type="button"
+                              className={`w-full truncate text-left hover:underline ${issue.tone === 'red' ? 'text-fail' : 'text-warn'}`}
+                              data-self-check-code={issue.code}
+                              data-self-check-tone={issue.tone}
+                              data-self-check-cue-id={issue.cueId}
+                              data-self-check-clip-id={issue.clipId}
+                              data-self-check-sound-id={issue.soundId}
+                              title={issue.message}
+                              onClick={event => {
+                                event.stopPropagation();
+                                jumpToSelfCheck(film, issue);
+                              }}
+                            >
+                              {issue.tone === 'red' ? '红' : '黄'} · {issue.message}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
                   )}
                 </div>
 
@@ -1748,7 +1809,9 @@ export default function BatchReviewTimelineDock({
 
           {visibleRows.length === 0 && (
             <div className="py-10 text-center text-xs text-ink-tertiary">
-              {rowFilter === 'pending' ? '没有待检查的成片' : rowFilter === 'approved' ? '还没有已确认的成片' : '这个筛选下暂时没有成片'}
+              {rowFilter === 'pending' ? '没有待检查的成片' : rowFilter === 'approved' ? '还没有已确认的成片'
+                : rowFilter === 'red' ? '没有带红色自检项的成片' : rowFilter === 'yellow' ? '没有带黄色自检项的成片'
+                  : '这个筛选下暂时没有成片'}
             </div>
           )}
 
