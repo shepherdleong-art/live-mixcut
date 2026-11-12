@@ -518,6 +518,72 @@ try {
   assert.equal((db.prepare('SELECT COUNT(*) AS n FROM live_mixcut_formula_schedule_stages WHERE selectionStageId=?')
     .get(autoSelectId) as { n: number }).n, stagesBeforeAuto + 1, '重复续接不重复重排');
 
+  // 14b. 成片自检的红色项进入提醒和 issueSetHash：批量通过只留下红项，单条仍可确认后通过。
+  {
+    const { confirmBatchReviews } = await import('../lib/live-mixcut/review-confirmation.ts');
+    const { readBatchPlanReview } = await import('../lib/live-mixcut/review.ts');
+    const dirtyPlanId = planId(2);
+    const cleanPlanId = planId(1);
+    const dirtySelectId = selectStageId(2);
+    const speechStage = db.prepare(`SELECT s.assetId,s.contentFingerprint,s.inputJson,s.revision
+      FROM live_mixcut_formula_speech_stages s WHERE s.selectionStageId=? ORDER BY s.revision DESC LIMIT 1`)
+      .get(dirtySelectId) as { assetId: string; contentFingerprint: string; inputJson: string; revision: number };
+    const dirtyStageId = randomUUID();
+    db.prepare(`INSERT INTO live_mixcut_formula_speech_stages
+      (id,selectionStageId,assetId,contentFingerprint,revision,inputJson,createdAt) VALUES (?,?,?,?,?,?,?)`)
+      .run(dirtyStageId, dirtySelectId, speechStage.assetId, speechStage.contentFingerprint, speechStage.revision + 1,
+        speechStage.inputJson, new Date().toISOString());
+    const dirtyWords = [...'321开始好擦洗'].map((word, index) => ({
+      text: word, startUs: index * 200_000, endUs: (index + 1) * 200_000,
+    }));
+    db.prepare('INSERT INTO live_mixcut_formula_speech_results (stageId,resultJson,createdAt) VALUES (?,?,?)')
+      .run(dirtyStageId, JSON.stringify({ algorithmVersion: 'formula-source-speech/1', executionReady: false,
+        assetId: speechStage.assetId, contentFingerprint: speechStage.contentFingerprint,
+        status: 'transcribed', sourceId: speechStage.assetId, mediaDurationUs: 2_000_000,
+        reviewStatus: 'pending', text: '321开始好擦洗', words: dirtyWords,
+        audioStreamIndex: 0, transcriptionIdentity: speechService.identity }), new Date().toISOString());
+    const outputCountBefore = (db.prepare('SELECT COUNT(*) AS n FROM live_mixcut_output_versions').get() as { n: number }).n;
+    const taskCountBefore = (db.prepare('SELECT COUNT(*) AS n FROM live_mixcut_tasks').get() as { n: number }).n;
+    const dirtyView = getBatchOutputArrangementView(db, 'p', batchId, dirtyPlanId);
+    const dirtyRed = dirtyView.reviewContext!.issues.filter(issue => issue.kind === 'self_check' && issue.tone === 'red');
+    assert.equal(dirtyRed.length, 1, '成片实际使用的原声仍含「321 开始」，自检标红');
+    assert.equal((db.prepare('SELECT COUNT(*) AS n FROM live_mixcut_output_versions').get() as { n: number }).n,
+      outputCountBefore, '自检只读，不生成成片版本');
+    assert.equal((db.prepare('SELECT COUNT(*) AS n FROM live_mixcut_tasks').get() as { n: number }).n,
+      taskCountBefore, '自检只读，不排任务');
+    const cleanView = getBatchOutputArrangementView(db, 'p', batchId, cleanPlanId);
+    assert.equal(cleanView.reviewContext!.issues.some(issue => issue.kind === 'self_check' && issue.tone === 'red'), false);
+    const batchReview = confirmBatchReviews(db, 'p', batchId, { decision: 'approved', items: [
+      { planId: cleanPlanId, ...cleanView.reviewContext! },
+      { planId: dirtyPlanId, ...dirtyView.reviewContext! },
+    ] });
+    assert.equal(batchReview.results.find(result => result.planId === cleanPlanId)?.status, 'saved');
+    assert.equal(batchReview.results.find(result => result.planId === dirtyPlanId)?.status, 'not_ready');
+    assert.match(batchReview.results.find(result => result.planId === dirtyPlanId)?.message ?? '', /红色自检项/);
+    const singleReview = confirmBatchReviews(db, 'p', batchId, { decision: 'approved', items: [
+      { planId: dirtyPlanId, ...dirtyView.reviewContext! },
+    ] });
+    assert.equal(singleReview.results[0].status, 'saved', '单条红色成片确认后仍可通过');
+    assert.equal(readBatchPlanReview(db, 'p', batchId, dirtyPlanId).decision, 'approved');
+    const cleanStageId = randomUUID();
+    db.prepare(`INSERT INTO live_mixcut_formula_speech_stages
+      (id,selectionStageId,assetId,contentFingerprint,revision,inputJson,createdAt) VALUES (?,?,?,?,?,?,?)`)
+      .run(cleanStageId, dirtySelectId, speechStage.assetId, speechStage.contentFingerprint, speechStage.revision + 2,
+        speechStage.inputJson, new Date().toISOString());
+    db.prepare('INSERT INTO live_mixcut_formula_speech_results (stageId,resultJson,createdAt) VALUES (?,?,?)')
+      .run(cleanStageId, JSON.stringify({ algorithmVersion: 'formula-source-speech/1', executionReady: false,
+        assetId: speechStage.assetId, contentFingerprint: speechStage.contentFingerprint,
+        status: 'transcribed', sourceId: speechStage.assetId, mediaDurationUs: 2_000_000,
+        reviewStatus: 'pending', text: '好擦洗', words: [{ text: '好擦洗', startUs: 250_000, endUs: 1_500_000 }],
+        audioStreamIndex: 0, transcriptionIdentity: speechService.identity }), new Date().toISOString());
+    const fixedView = getBatchOutputArrangementView(db, 'p', batchId, dirtyPlanId);
+    assert.notEqual(fixedView.reviewContext!.issueSetHash, dirtyView.reviewContext!.issueSetHash,
+      '自检提醒变化会改变 issueSetHash');
+    assert.equal(fixedView.reviewContext!.issues.some(issue => issue.kind === 'self_check' && issue.tone === 'red'), false);
+    assert.equal(readBatchPlanReview(db, 'p', batchId, dirtyPlanId).decision, null,
+      '提醒变化后，之前基于旧提醒的确认作废');
+  }
+
   // 15. 旧帧率版本能看，但编辑、审核通过和正式导出都拒绝，并提示重新排片。
   const { createOutputVersion } = await import('../lib/live-mixcut/plans.ts');
   const { applyBatchOutputClipEdit } = await import('../lib/live-mixcut/output-arrangement.ts');

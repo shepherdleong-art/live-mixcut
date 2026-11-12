@@ -13,6 +13,7 @@ import { BatchDomainError } from './errors.ts';
 import type { BatchProductionStatus } from './versions.ts';
 import { getBatchPlanningMode } from './planning-mode.ts';
 import { outputFrameRateReadOnlyReason } from './output-frame-rate.ts';
+import { createOutputSelfCheckFactsCache, type OutputSelfCheckFactsCache } from './output-self-check-facts.ts';
 import type { BatchTaskExpectedState, BatchTaskStatus } from './tasks.ts';
 import {
   buildCoverRenderTaskRequestKey,
@@ -226,12 +227,14 @@ function loadPoolAssetDurations(db: Database.Database, batchVersionId: string): 
 }
 
 /** 审核态:当前版本 arrangement.review.decision === 'approved' */
-function arrangementReviewApproved(db: Database.Database, outputVersionId: string | null, value: unknown): boolean {
+function arrangementReviewApproved(db: Database.Database, outputVersionId: string | null, value: unknown,
+  selfCheckFacts?: OutputSelfCheckFactsCache): boolean {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const review = (value as Record<string, unknown>).review;
   if (!review || typeof review !== 'object' || Array.isArray(review)) return false;
   return !!outputVersionId && (review as Record<string, unknown>).decision === 'approved'
-    && batchReviewMatches(review, batchOutputReviewContext(db, outputVersionId, value), !!(value as Record<string, unknown>).formula);
+    && batchReviewMatches(review, batchOutputReviewContext(db, outputVersionId, value, { selfCheckFacts }),
+      !!(value as Record<string, unknown>).formula);
 }
 
 /**
@@ -571,6 +574,7 @@ export function getBatchWorkspace(
     WHERE batchVersionId = ? ORDER BY assetId
   `).all(batch.currentVersionId) as Array<{ assetId: string; reason: string }>;
   const poolAssetDurations = loadPoolAssetDurations(db, batch.currentVersionId);
+  const selfCheckFacts = createOutputSelfCheckFactsCache(db);
 
   const cards = plans.map((plan): BatchOutputCardView => {
     const arrangement = parseJson(plan.arrangementJson);
@@ -683,7 +687,7 @@ export function getBatchWorkspace(
     const productionReady = formulaArrangement?.formula && plan.currentVersionId
       ? formulaOutputExecutionReady(db, plan.currentVersionId, formulaArrangement)
       : arrangementProductionReady(arrangement) || (latestFullResult?.productionReady === true);
-    const approved = arrangementReviewApproved(db, plan.currentVersionId, arrangement);
+    const approved = arrangementReviewApproved(db, plan.currentVersionId, arrangement, selfCheckFacts);
     const reviewable = Boolean(
       plan.currentVersionId
       && batch.controlState !== 'stopped',

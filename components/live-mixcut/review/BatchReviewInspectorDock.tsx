@@ -316,8 +316,10 @@ export default function BatchReviewInspectorDock({
         {!!arrangement.reviewContext?.issues.length && <details className="mb-3 rounded-lg border border-line p-2 text-xs text-ink-secondary" data-testid="batch-review-issues">
           <summary className="cursor-pointer font-medium text-ink">本次确认包含的提醒（{arrangement.reviewContext.issues.length}）</summary>
           <ul className="mt-2 space-y-2">
-            {arrangement.reviewContext.issues.map((issue, index) => <li key={index}>
-              <p className={issue.kind === 'blocker' || issue.kind === 'audio' ? 'text-fail' : 'text-warn'}>{humanizeBatchWarning(issue.message)}</p>
+            {arrangement.reviewContext.issues.map((issue, index) => <li key={index}
+              data-issue-kind={issue.kind} data-self-check-tone={issue.tone ?? undefined}>
+              <p className={issue.kind === 'blocker' || issue.kind === 'audio'
+                || (issue.kind === 'self_check' && issue.tone === 'red') ? 'text-fail' : 'text-warn'}>{humanizeBatchWarning(issue.message)}</p>
               {issue.details?.map((detail, detailIndex) => <p key={detailIndex} className="mt-1">{detail}</p>)}
             </li>)}
           </ul>
