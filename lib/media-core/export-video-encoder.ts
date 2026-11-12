@@ -4,8 +4,8 @@ import { FINAL_EDIT_FPS } from './render-contract.ts';
 type ExportEncoder = 'h264_nvenc' | 'libx264';
 
 const GPU_ARGS = ['-c:v', 'h264_nvenc', '-preset', 'p5', '-tune', 'hq', '-rc', 'vbr', '-cq', '20', '-b:v', '0'];
-// Preserve the previous libx264 defaults explicitly. CQ and CRF are not equivalent scales.
-const CPU_ARGS = ['-c:v', 'libx264', '-preset', 'medium', '-crf', '23'];
+// CQ and CRF are not equivalent scales; CPU exports intentionally use the higher quality CRF 20 master.
+const CPU_ARGS = ['-c:v', 'libx264', '-preset', 'medium', '-crf', '20'];
 
 function assertActive(signal?: AbortSignal): void {
   if (!signal?.aborted) return;

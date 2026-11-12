@@ -14,6 +14,7 @@ import type { BatchProductionStatus } from './versions.ts';
 import { getBatchPlanningMode } from './planning-mode.ts';
 import { outputFrameRateReadOnlyReason } from './output-frame-rate.ts';
 import { createOutputSelfCheckFactsCache, type OutputSelfCheckFactsCache } from './output-self-check-facts.ts';
+import type { RenderedLoudnessFact } from '../media-core/audio-contract.ts';
 import type { BatchTaskExpectedState, BatchTaskStatus } from './tasks.ts';
 import {
   buildCoverRenderTaskRequestKey,
@@ -129,6 +130,8 @@ export interface BatchOutputCardView {
   blockers: string[];
   /** 当前正式成片(视频 + 配对封面);未发布过为 null。 */
   currentFormalArtifact: BatchFormalArtifactView | null;
+  /** 与当前正式视频校验和匹配的最近一次渲染实测响度；旧记录没有时为 null。 */
+  renderedLoudness: RenderedLoudnessFact | null;
   /** 整片渲染任务(导出阶段按需创建)。 */
   fullRenderTask: BatchWorkspaceTaskView | null;
   /** 独立封面渲染任务。 */
@@ -450,6 +453,42 @@ function readLatestFullRenderAttempt(
   return row ?? null;
 }
 
+function readRenderedLoudnessForArtifact(
+  db: Database.Database,
+  projectId: string,
+  batchId: string,
+  planId: string,
+  videoChecksum: string,
+): RenderedLoudnessFact | null {
+  const rows = db.prepare(`
+    SELECT a.resultJson
+    FROM live_mixcut_task_attempts a
+    JOIN live_mixcut_tasks t ON t.id = a.taskId
+    JOIN live_mixcut_output_versions o ON o.id = t.targetId
+    WHERE t.projectId = ? AND t.batchId = ? AND o.planId = ?
+      AND t.workType = 'render' AND t.targetKind = 'output_version'
+      AND t.status = 'succeeded' AND a.status = 'succeeded'
+    ORDER BY a.finishedAt DESC, a.createdAt DESC, a.id DESC
+  `).all(projectId, batchId, planId) as Array<{ resultJson: string | null }>;
+  for (const row of rows) {
+    const parsed = asRecord(parseJson(row.resultJson));
+    if (parsed?.videoChecksum !== videoChecksum) continue;
+    const loudness = asRecord(parsed.renderedLoudness);
+    if (!loudness || (loudness.status !== 'measured' && loudness.status !== 'unmeasured')
+      || (loudness.integratedLufs !== null
+        && (typeof loudness.integratedLufs !== 'number' || !Number.isFinite(loudness.integratedLufs)))
+      || typeof loudness.targetLufs !== 'number' || !Number.isFinite(loudness.targetLufs)
+      || typeof loudness.measuredAt !== 'string') continue;
+    return {
+      integratedLufs: loudness.integratedLufs as number | null,
+      status: loudness.status,
+      targetLufs: loudness.targetLufs,
+      measuredAt: loudness.measuredAt,
+    };
+  }
+  return null;
+}
+
 function deriveCardStatus(input: {
   executionTask: BatchWorkspaceTaskView | null;
   reviewable: boolean;
@@ -608,6 +647,9 @@ export function getBatchWorkspace(
           && artifact.outputVersionId === currentVideo.outputVersionId
           && batchArtifactPathsArePaired(currentVideo.relativePath, artifact.relativePath)
         )) ?? null
+      : null;
+    const renderedLoudness = currentVideo
+      ? readRenderedLoudnessForArtifact(db, projectId, batchId, plan.id, currentVideo.checksum)
       : null;
 
     let fullRenderRequestKey: string | null = null;
@@ -788,6 +830,7 @@ export function getBatchWorkspace(
       currentFormalArtifact: currentVideo
         ? { video: currentVideo, cover: currentCover }
         : null,
+      renderedLoudness,
       fullRenderTask,
       coverTask: coverFacts.task,
       executionTask,

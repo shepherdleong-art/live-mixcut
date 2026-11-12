@@ -25,6 +25,8 @@ import { buildBatchNarrationSubtitleCues } from './subtitle-cues.ts';
 import { loadFrozenSubtitleStyle, resolveBatchSubtitleStyle, resolveBatchSubtitleStyleOverride } from './subtitle-style.ts';
 import { readBatchBgmPool, readFrozenMusicPool } from './bgm.ts';
 import { effectiveMusicGainDb, readBgmLoudness, readBgmLoudnessForTrack } from './bgm-loudness.ts';
+import { measureIntegratedLoudness } from './audio-loudness.ts';
+import { AUDIO_TARGET_LUFS, type RenderedLoudnessFact } from '../media-core/audio-contract.ts';
 import { defaultTextStyle } from '../media-core/cover-domain.ts';
 import { textStyleToSvgElements } from '../media-core/cover-title-svg.ts';
 import { subtitleStyleToSvgElements } from '../media-core/subtitle-svg.ts';
@@ -253,6 +255,8 @@ export interface BatchRenderResult {
   coverChecksum: string;
   /** Stable resolved clips are useful to the artifact registration seam. */
   clips: Array<{ clipId: string; assetId: string; sourceStartUs: number; sourceEndUs: number; timelineStartUs: number; timelineEndUs: number }>;
+  /** 正式 MP4 渲染完成后的整体响度；测不出不阻断渲染。 */
+  renderedLoudness: RenderedLoudnessFact;
 }
 
 /** Delete a completed candidate when the scheduler rejects its late result. */
@@ -1267,6 +1271,23 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
       || !/(?:^|,)mp4(?:,|$)/u.test(probe.format ?? '')
     ) throw error('视频产物容器、音轨、尺寸、帧率或时长校验失败');
     const videoChecksum = await computeFingerprintFromFile(videoTemp);
+    let renderedLoudness: RenderedLoudnessFact;
+    try {
+      const integratedLufs = await measureIntegratedLoudness({
+        filePath: videoTemp,
+        sourceInUs: 0,
+        sourceOutUs: probe.durationUs,
+        channels: 2,
+        signal,
+        timeoutMs: 60_000,
+      });
+      renderedLoudness = integratedLufs === null
+        ? { integratedLufs: null, status: 'unmeasured', targetLufs: AUDIO_TARGET_LUFS, measuredAt: new Date().toISOString() }
+        : { integratedLufs, status: 'measured', targetLufs: AUDIO_TARGET_LUFS, measuredAt: new Date().toISOString() };
+    } catch (caught) {
+      if (signal.aborted || (caught instanceof Error && caught.name === 'AbortError')) throw caught;
+      renderedLoudness = { integratedLufs: null, status: 'unmeasured', targetLufs: AUDIO_TARGET_LUFS, measuredAt: new Date().toISOString() };
+    }
     const coverStat = fs.lstatSync(coverTemp);
     if (coverStat.isSymbolicLink() || !coverStat.isFile() || coverStat.size <= 0) throw error('封面产物为空');
     const coverChecksum = await computeFingerprintFromFile(coverTemp);
@@ -1297,6 +1318,7 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
       videoAbsolutePath: videoFinal, coverAbsolutePath: coverFinal,
       videoRelativePath: toStorageRelativePath(storageRoot, videoFinal), coverRelativePath: toStorageRelativePath(storageRoot, coverFinal),
       videoChecksum, coverChecksum,
+      renderedLoudness,
       clips: snapshot.clips.map(({ clipId, assetId, sourceStartUs, sourceEndUs, timelineStartUs, timelineEndUs }) => ({ clipId, assetId, sourceStartUs, sourceEndUs, timelineStartUs, timelineEndUs })),
     };
   } catch (caught) {

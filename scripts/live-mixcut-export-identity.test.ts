@@ -102,10 +102,18 @@ try {
       await work();
     }
     const rendered = renderTask().attempts.at(-1)?.resultJson as
-        { formulaIdentity?: unknown } | undefined;
+        { formulaIdentity?: unknown; renderedLoudness?: { integratedLufs?: unknown; status?: unknown; targetLufs?: unknown } } | undefined;
     assert.deepEqual(rendered?.formulaIdentity, index === 2 ? undefined : identities[index],
       index === 2 ? '旧候选缺字段，但已有真实渲染和制作证明' : '原号、份次和包装随实际渲染结果保存');
+    assert.equal(rendered?.renderedLoudness?.status, 'measured', '成功渲染结果要保存整体响度');
+    assert.equal(typeof rendered?.renderedLoudness?.integratedLufs, 'number');
+    assert.equal(rendered?.renderedLoudness?.targetLufs, -16);
     assert.equal((await exportOne()).items[0].status, 'published');
+    const publishedCard = getBatchWorkspace(db, 'p', batchId).cards.find(card => card.planId === output.planId)!;
+    assert.equal(publishedCard.approved, true, '渲染后响度只供导出页提示，不能让已有审核失效');
+    assert.equal(publishedCard.renderedLoudness?.status, 'measured',
+      '导出页只读取与当前正式视频校验和匹配的渲染响度');
+    assert.equal(publishedCard.renderedLoudness?.integratedLufs, rendered?.renderedLoudness?.integratedLufs);
     const video = resolveBatchOutputMedia(db, 'p', batchId, output.planId, 'video', 'artifact');
     const cover = resolveBatchOutputMedia(db, 'p', batchId, output.planId, 'cover', 'artifact');
     assert.ok(path.basename(video.absolutePath).endsWith(expected[index]), path.basename(video.absolutePath));

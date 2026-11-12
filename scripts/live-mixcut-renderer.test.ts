@@ -218,9 +218,14 @@ try {
   assert(toneAmplitude(decoded, intro + 0.25, 0.5, 220) < 0.001, '不能混入未选中的原片声音');
   assert(toneAmplitude(decoded, intro + 0.25, 0.5, 1000) < 0.001, '曲库有音乐也不能覆盖明确的不加音乐设置');
   assert(Math.abs(result.durationUs - 3_800_000) < 50_000, '三秒正文加二十帧封面');
+  assert.equal(result.fps, 25, '正式输出校验必须按 25fps 通过');
   assert.equal(result.audioMode, 'mixed');
   assert.equal(result.productionReady, true, '真实制作检查通过后的渲染可交给独立审核与发布检查');
   assert.ok(result.formulaExecution?.stageId, '结果保留实际使用的制作检查记录');
+  assert.equal(result.renderedLoudness.status, 'measured', '正式渲染完成后必须记录整体响度');
+  assert.equal(typeof result.renderedLoudness.integratedLufs, 'number');
+  assert.equal(result.renderedLoudness.targetLufs, -16);
+  assert.ok(Number.isFinite(result.renderedLoudness.integratedLufs));
   const current = () => getBatchOutputArrangementView(db, 'p', batchId, planId);
   const independentBaselineSource = toneAmplitude(decoded, intro + 0.25, 0.5, 660);
   const independentBaselineNarration = toneAmplitude(decoded, intro + 2.25, 0.5, 440);
