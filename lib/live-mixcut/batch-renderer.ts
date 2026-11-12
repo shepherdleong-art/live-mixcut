@@ -24,6 +24,7 @@ import { resolveManagedLutPath } from './lut-catalog.ts';
 import { buildBatchNarrationSubtitleCues } from './subtitle-cues.ts';
 import { loadFrozenSubtitleStyle, resolveBatchSubtitleStyle, resolveBatchSubtitleStyleOverride } from './subtitle-style.ts';
 import { readBatchBgmPool, readFrozenMusicPool } from './bgm.ts';
+import { effectiveMusicGainDb, readBgmLoudness, readBgmLoudnessForTrack } from './bgm-loudness.ts';
 import { defaultTextStyle } from '../media-core/cover-domain.ts';
 import { textStyleToSvgElements } from '../media-core/cover-title-svg.ts';
 import { subtitleStyleToSvgElements } from '../media-core/subtitle-svg.ts';
@@ -654,6 +655,7 @@ async function loadSnapshot(input: BatchRenderInput): Promise<Snapshot> {
 interface ResolvedBgm {
   trackId: string;
   absolutePath: string;
+  autoGainDb: number;
 }
 
 export interface BatchBgmParams {
@@ -662,7 +664,7 @@ export interface BatchBgmParams {
   fadeOutSec: number;
 }
 
-export const BATCH_BGM_DEFAULT_PARAMS: BatchBgmParams = { gainDb: -18, fadeInSec: 1.0, fadeOutSec: 1.5 };
+export const BATCH_BGM_DEFAULT_PARAMS: BatchBgmParams = { gainDb: -8, fadeInSec: 1.0, fadeOutSec: 1.5 };
 
 /** 解析单条成片的口播增益；旧 arrangement 缺字段时使用 0dB。 */
 export function resolveBatchNarrationGainDb(value: unknown): number {
@@ -676,7 +678,7 @@ function clamp(value: number, min: number, max: number): number {
 
 /**
  * 从锁定快照的 defaultsJson 解析整批统一的 BGM 混音参数(音量增益/淡入/淡出)。
- * 锁定时快照,渲染只读;缺字段时回落默认值 -18dB / 1.0s / 1.5s。
+ * 锁定时快照,渲染只读;缺字段时回落默认值 -8dB / 1.0s / 1.5s。
  */
 export function resolveBatchBgmParams(versionDefaultsJson: unknown): BatchBgmParams {
   if (!versionDefaultsJson || typeof versionDefaultsJson !== 'object' || Array.isArray(versionDefaultsJson)) {
@@ -743,7 +745,9 @@ export async function resolveBatchBgm(
   if (stat.isSymbolicLink() || !stat.isFile() || stat.size <= 0) throw error('冻结 BGM 文件缺失或不是普通文件');
   const fingerprint = await computeFingerprintFromFile(filePath);
   if (!fingerprintsEqual(fingerprint, entry.fileFingerprint)) throw error('冻结 BGM 文件内容已变化');
-  return { trackId, absolutePath: filePath };
+  const loudness = readBgmLoudness(entry) ?? readBgmLoudness(arrangement.music)
+    ?? (db ? readBgmLoudnessForTrack(db, trackId) : null);
+  return { trackId, absolutePath: filePath, autoGainDb: loudness?.autoGainDb ?? 0 };
 }
 
 function clipFilter(inputIndex: number, clip: ResolvedClip, width: number, height: number, timelineDurationSec: number): string {
@@ -1144,6 +1148,7 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
       // 混音链:响度归一化 → 增益 → 裁到正文时长 → 淡入淡出 → 与口播 amix。
       // 音量/淡入/淡出来自锁定快照(整批统一),渲染只读不重选。
       const bgmParams = resolveBatchBgmParamsForArrangement(snapshot.versionDefaultsJson, snapshot.arrangement.music);
+      const musicGainDb = effectiveMusicGainDb(bgmParams.gainDb, bgm.autoGainDb);
       const fadeInSec = Math.min(bgmParams.fadeInSec, bodyDurationSec);
       const fadeOutSec = Math.min(bgmParams.fadeOutSec, bodyDurationSec);
       const fadeStartSec = Math.max(0, bodyDurationSec - fadeOutSec);
@@ -1169,7 +1174,7 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
             filters.push(`[${bgmInput}:a]${formulaStereoFilter(bgmChannels)},aresample=48000,asetpts=N/SR/TB,atrim=start=${sourceStart}:end=${sourceEnd},asetpts=N/SR/TB,${edgeFilter ? `${edgeFilter},` : ''}adelay=${delaySamples}S:all=1,asetpts=N/SR/TB,apad,atrim=duration=${bodyDurationSec.toFixed(6)}[bseg${i}]`);
           }
           const labels = musicTimeline.clips.map((_, i) => `[bseg${i}]`).join('');
-          filters.push(`${labels}amix=inputs=${musicTimeline.clips.length}:normalize=0:duration=longest:dropout_transition=0,volume=${bgmParams.gainDb.toFixed(1)}dB,${fades ? `${fades},` : ''}asetpts=N/SR/TB[music]`);
+          filters.push(`${labels}amix=inputs=${musicTimeline.clips.length}:normalize=0:duration=longest:dropout_transition=0,volume=${musicGainDb.toFixed(1)}dB,${fades ? `${fades},` : ''}asetpts=N/SR/TB[music]`);
         }
       } else if (snapshot.arrangement.audio?.bgm && snapshot.arrangement.audio.bgm.length === 0) {
         filters.push(`anullsrc=channel_layout=stereo:sample_rate=48000,atrim=duration=${bodyDurationSec.toFixed(6)},asetpts=PTS-STARTPTS[music]`);
@@ -1183,9 +1188,9 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
           filters.push(`[${bgmInput}:a]atrim=start=${sStart}:end=${sEnd},asetpts=PTS-STARTPTS,adelay=${delayMs}|${delayMs},apad,atrim=duration=${bodyDurationSec.toFixed(6)}[bseg${i}]`);
         }
         const bLabels = bgmCuts.map((_, i) => `[bseg${i}]`).join('');
-        filters.push(`${bLabels}amix=inputs=${bgmCuts.length}:duration=longest:dropout_transition=0,aresample=48000,volume=${bgmParams.gainDb.toFixed(1)}dB,atrim=duration=${bodyDurationSec.toFixed(6)},${fades ? `${fades},` : ''}asetpts=PTS-STARTPTS[music]`);
+        filters.push(`${bLabels}amix=inputs=${bgmCuts.length}:duration=longest:dropout_transition=0,aresample=48000,volume=${musicGainDb.toFixed(1)}dB,atrim=duration=${bodyDurationSec.toFixed(6)},${fades ? `${fades},` : ''}asetpts=PTS-STARTPTS[music]`);
       } else {
-        filters.push(`[${bgmInput}:a]asetpts=PTS-STARTPTS,${audioCutFilter(snapshot.arrangement.audio?.bgm)}aresample=48000,volume=${bgmParams.gainDb.toFixed(1)}dB,atrim=duration=${bodyDurationSec.toFixed(6)},${fades ? `${fades},` : ''}asetpts=PTS-STARTPTS[music]`);
+        filters.push(`[${bgmInput}:a]asetpts=PTS-STARTPTS,${audioCutFilter(snapshot.arrangement.audio?.bgm)}aresample=48000,volume=${musicGainDb.toFixed(1)}dB,atrim=duration=${bodyDurationSec.toFixed(6)},${fades ? `${fades},` : ''}asetpts=PTS-STARTPTS[music]`);
       }
       let musicLabel = 'music';
       if (formulaAudio) {

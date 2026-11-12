@@ -164,7 +164,7 @@ export default function BatchReviewInspectorDock({
   const musicKey = JSON.stringify([planId ?? null, arrangement?.outputVersionId, arrangement?.music]);
   const [musicDraft, setMusicDraft] = useState<{ trackId: string | null; gainDb: number; fadeInSec: number; fadeOutSec: number; ducking?: MusicDuckingConfig }>({
     trackId: null as string | null,
-    gainDb: -18,
+    gainDb: -8,
     fadeInSec: 1,
     fadeOutSec: 1.5,
   });
@@ -173,7 +173,7 @@ export default function BatchReviewInspectorDock({
     if (arrangement?.music) {
       setMusicDraft({
         trackId: arrangement.music.trackId ?? null,
-        gainDb: arrangement.music.gainDb ?? -18,
+        gainDb: arrangement.music.gainDb ?? -8,
         fadeInSec: arrangement.music.fadeInSec ?? 1,
         fadeOutSec: arrangement.music.fadeOutSec ?? 1.5,
         ...(arrangement.music.ducking ? { ducking: { ...arrangement.music.ducking } } : {}),
@@ -181,8 +181,15 @@ export default function BatchReviewInspectorDock({
     }
   }
 
-  const musicDefaults: BatchOutputClipEditView['batchMusicDefaults'] = arrangement?.batchMusicDefaults ?? { gainDb: -18, fadeInSec: 1, fadeOutSec: 1.5 };
-  const musicDraftChanged = JSON.stringify(musicDraft) !== JSON.stringify(arrangement?.music ?? musicDefaults);
+  const musicDefaults: BatchOutputClipEditView['batchMusicDefaults'] = arrangement?.batchMusicDefaults ?? { gainDb: -8, fadeInSec: 1, fadeOutSec: 1.5 };
+  const savedMusicDraft = arrangement?.music ? {
+    trackId: arrangement.music.trackId,
+    gainDb: arrangement.music.gainDb,
+    fadeInSec: arrangement.music.fadeInSec,
+    fadeOutSec: arrangement.music.fadeOutSec,
+    ...(arrangement.music.ducking ? { ducking: arrangement.music.ducking } : {}),
+  } : musicDefaults;
+  const musicDraftChanged = JSON.stringify(musicDraft) !== JSON.stringify(savedMusicDraft);
   const musicParamsMatchDefaults = musicDraft.gainDb === musicDefaults.gainDb
     && musicDraft.fadeInSec === musicDefaults.fadeInSec && musicDraft.fadeOutSec === musicDefaults.fadeOutSec
     && JSON.stringify(musicDraft.ducking) === JSON.stringify(musicDefaults.ducking);

@@ -62,7 +62,7 @@ export function materializeFormulaOutput(db: Database.Database, projectId: strin
         clips: timeline.audio.map(sound => ({ id: sound.id, mediaId: sound.id, kind: sound.kind, sourceInUs: sound.sourceInUs,
           sourceOutUs: sound.sourceOutUs, timelineStartUs: sound.timelineStartUs, timelineEndUs: sound.timelineEndUs, gainDb: 0,
           ...(sound.kind === 'source' ? { linkedVideoClipId: sound.linkGroupId } : {}) })) },
-      ...initialFormulaPresentation(request, row.planId, timelineStageId, timeline), music: selectFormulaOutputMusic(request, row.planId),
+      ...initialFormulaPresentation(request, row.planId, timelineStageId, timeline), music: selectFormulaOutputMusic(request, row.planId, db),
     };
     reconcileFormulaOutputAudio(arrangement, clips);
     const outputVersionId = createOutputVersion(db, row.planId, { arrangementJson: arrangement });
