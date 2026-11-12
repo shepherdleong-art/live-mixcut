@@ -21,11 +21,26 @@ export interface CleanedSourceSpeech extends SchedulingSpeech {
 
 const COUNTDOWN = /^(三二一|一二三|321|123|二一|21)(开始|走|开|来|zou|go|start)?/i;
 const CLAPPER = /^(OK|好|好的|可以|行|停|来|看|开始|准备|预备|走|zou|go|start)$/i;
+/** 倒数后单独成句的「开」也是口令。 */
+const POST_COUNTDOWN_CLAPPER = /^开$/;
+/** 结尾口令可以由多个词连写成一句；不把「看」算进去，避免误剪「好看」。 */
+const CLAPPER_PHRASE_PARTS = ['start', 'OK', '好的', '可以', '开始', '准备', '预备', '停', '来', '好', '行', '走', 'zou', 'go']
+  .sort((left, right) => right.length - left.length);
 const PUNCTUATION = /[\p{P}\p{S}\s]/u;
 const WORD_CHAR = /[\p{L}\p{N}]/u;
 
 function isWordChar(char: string): boolean {
   return WORD_CHAR.test(char) && !PUNCTUATION.test(char);
+}
+
+function isClapperPhrase(text: string): boolean {
+  let rest = text;
+  while (rest) {
+    const part = CLAPPER_PHRASE_PARTS.find(candidate => rest.toLowerCase().startsWith(candidate.toLowerCase()));
+    if (!part) return false;
+    rest = rest.slice(part.length);
+  }
+  return text.length > 0;
 }
 
 interface Sentence { from: number; to: number }
@@ -83,13 +98,15 @@ export function cleanSourceSpeech(input: SourceSpeechInput): CleanedSourceSpeech
   const removedTail: string[] = [];
   let headWordEnd = 0;
   let tailWordStart = words.length;
+  let sawCountdown = false;
 
-  // 开头最多去掉 3 小句倒数或口令。
-  for (let index = 0; index < Math.min(3, sentences.length); index += 1) {
+  // 开头最多去掉 6 小句连续倒数或口令，直到第一句正常台词。
+  for (let index = 0; index < Math.min(6, sentences.length); index += 1) {
     const sentence = sentences[index];
     const content = plain.slice(sentence.from, sentence.to);
     const countdown = COUNTDOWN.exec(content);
     if (countdown && !protectedHead(countdown[0], planned)) {
+      sawCountdown = true;
       if (countdown[0].length === content.length) {
         headWordEnd = wordIndexAt(words, sentence.to);
         removedHead.push(content);
@@ -98,7 +115,8 @@ export function cleanSourceSpeech(input: SourceSpeechInput): CleanedSourceSpeech
       // 倒数和台词连成一句时，只去掉倒数那几个字。
       headWordEnd = wordIndexAt(words, sentence.from + countdown[0].length);
       removedHead.push(countdown[0]);
-    } else if (CLAPPER.test(content) && !protectedHead(content, planned)) {
+    } else if ((CLAPPER.test(content) || (sawCountdown && POST_COUNTDOWN_CLAPPER.test(content)))
+      && !protectedHead(content, planned)) {
       headWordEnd = wordIndexAt(words, sentence.to);
       removedHead.push(content);
       continue;
@@ -113,7 +131,7 @@ export function cleanSourceSpeech(input: SourceSpeechInput): CleanedSourceSpeech
     const sentence = sentences[index];
     if (sentence.to <= headWordEnd) break;
     const content = plain.slice(sentence.from, sentence.to);
-    const clapper = CLAPPER.test(content) || content.length === 1;
+    const clapper = CLAPPER.test(content) || isClapperPhrase(content) || content.length === 1;
     if (!clapper || protectedTail(content, planned)) break;
     tailWordStart = wordIndexAt(words, sentence.from);
     removedTail.unshift(content);
