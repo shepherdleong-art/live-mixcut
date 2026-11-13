@@ -1,6 +1,7 @@
 # 12：300 条素材浏览与窗口适配
 
 Status: ready-for-agent
+Execution: claimed
 Blocked by: 07 大预览与连续浏览; 08 批量分类与撤销
 
 依据：[实施规格](../spec.md) · [父任务 01](../issues/01-material-folders.md)。本任务已获用户确认；前置依赖全部完成后可领取。
