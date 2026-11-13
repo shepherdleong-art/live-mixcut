@@ -117,7 +117,7 @@ try {
     const vision = { id: 'fake-vision', name: '假画面', model: 'fake/1', analyze: async () => ({
       method, durationUs: 6_000_000, summary: '画面内容', sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrameTimesUs: [],
       usableRanges: [{ startUs: 0, endUs: 6_000_000, qualityScore: 0.9 }],
-      scenes: [{ startUs: 0, endUs: 6_000_000, description: '画面内容', labels: [], qualityScore: 0.9 }],
+      scenes: [{ startUs: 0, endUs: 6_000_000, description: '画面内容', labels: [], qualityScore: 0.9 }], folders: [],
     }) };
     await organizeFormulaMaterialNotes(db, 'p', batchId,
       { expectedRevision: notes.revision, bindingIds: [g1.id, p1.id, p2.id, p3.id] }, vision);

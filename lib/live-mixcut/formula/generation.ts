@@ -12,7 +12,7 @@ import { getFormulaMaterialIndex } from './material-bindings.ts';
 import { readFormulaMaterialNotes } from './material-notes.ts';
 import { formulaMaterialAnalysisGap } from './material-analysis.ts';
 import { formulaVoiceoverSpeechGap } from './speech-cache.ts';
-import { readFormulaAnalysisScope } from './analysis-scope.ts';
+import { readFormulaScriptScope } from './analysis-scope.ts';
 import { resolveFormulaProductionResources } from './production-options.ts';
 import { checkFormulaMusicSelection, selectFormulaMusicPool } from './settings-music.ts';
 import type { FormulaWorkbookPreview } from './workbook.ts';
@@ -63,8 +63,8 @@ function captureInput(db: Database.Database, projectId: string, batchId: string,
   const notes = readFormulaMaterialNotes(db, projectId, batchId);
   if (notes.run?.state === 'running') throw new BatchDomainError('conflict', '素材画面仍在分析，请完成后再生成');
   // 生成前检查：这次要生成的脚本用到的素材必须都分析过画面，不能退回固定掐头去尾。
-  // 口径与「分析画面」一致——只算选中脚本用到的编号。
-  const scope = readFormulaAnalysisScope(db, projectId, batchId, view.scripts);
+  // 分析入口本身已改为整批素材，但生成只检查本批要用的编号。
+  const scope = readFormulaScriptScope(db, projectId, batchId, view.scripts);
   const gap = scope.codes ? formulaMaterialAnalysisGap(db, projectId, batchId, scope.codes)
     : formulaMaterialAnalysisGap(db, projectId, batchId);
   if (gap.missingSources) {

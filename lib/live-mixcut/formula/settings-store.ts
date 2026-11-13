@@ -13,7 +13,7 @@ import { parseFormulaTimingSettings } from './timing-settings.ts';
 import { readFormulaInputEditing } from './input-editing.ts';
 import { formulaMaterialAnalysisGap, type FormulaMaterialAnalysisGap } from './material-analysis.ts';
 import { formulaVoiceoverSpeechGap, type FormulaVoiceSpeechGap } from './speech-cache.ts';
-import { readFormulaAnalysisScope } from './analysis-scope.ts';
+import { readFormulaScriptScope } from './analysis-scope.ts';
 
 export interface FormulaSavedSettings {
   id: string; revision: number; scriptsSessionId: string; settings: FormulaSettings; totalCopies: number; createdAt: string;
@@ -53,8 +53,8 @@ export function readFormulaSettings(db: Database.Database, projectId: string, ba
     settings, totalCopies: settings.selections.reduce((total, item) => total + item.copies, 0), createdAt: record.createdAt } : null;
   const editable = readFormulaInputEditing(db, projectId, batchId).editable;
   const scripts = (inputs.scripts?.rows ?? []).filter((row): row is FormulaScriptRow => 'scriptNumber' in row);
-  // 待分析数按这次选中的脚本算，和「分析画面」的口径一致；还没选脚本时退回全部脚本。
-  const scope = readFormulaAnalysisScope(db, projectId, batchId, scripts);
+  // 待分析数按这次选中的脚本算，和生成前检查一致；还没选脚本时退回全部脚本。
+  const scope = readFormulaScriptScope(db, projectId, batchId, scripts);
   return { inputRevision: inputs.revision, scriptsSessionId: inputs.scripts?.sessionId ?? null,
     scripts, editable, viralConfirmed: isViralConfirmedScripts(db, projectId, batchId, inputs.scripts?.sessionId ?? null),
     hasPendingScripts: inputs.drafts.some(draft => draft.kind === 'scripts' && draft.baseRevision === inputs.revision),

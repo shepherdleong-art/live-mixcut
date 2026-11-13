@@ -534,7 +534,7 @@ export default function FormulaMaterialBrowser({
     };
     void load();
     return () => controller.abort();
-  }, [base, folder, onSelectAsset, projectId, query, view.revision]);
+  }, [base, folder, onSelectAsset, projectId, query, view]);
 
   useEffect(() => {
     if (selectedAssetId || !view.items[0]) return;
@@ -1130,6 +1130,10 @@ export default function FormulaMaterialBrowser({
                     <span className={styles.cardFolders}>
                       {item.analysis ? `${formatSeconds(item.analysis.durationUs / 1_000_000)} · ` : ''}{folderSummary(item.folders)}
                     </span>
+                    {item.classification && (item.classification.status === 'invalid' || item.classification.status === 'failed')
+                      && <span className="mt-1 block truncate text-[10px] text-fail" title={item.classification.reason ?? '自动归类失败'}>
+                        自动归类失败，可重试
+                      </span>}
                   </span>
                   </button>
                 </div>;

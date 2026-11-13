@@ -2,8 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { runFfmpeg, probeDurationSec } from '../../ffmpeg.ts';
 import {
-  buildVideoAnalysisPrompt, videoActionFrameLabel, videoActionFrameStepUs,
-  VIDEO_ACTION_MAX_FRAMES, VIDEO_ANALYSIS_SYSTEM_PROMPT, type VideoActionFrame,
+  buildVideoAnalysisPrompt, buildVideoFolderClassificationPrompt, videoActionFrameLabel, videoActionFrameStepUs,
+  VIDEO_ACTION_MAX_FRAMES, VIDEO_ANALYSIS_SYSTEM_PROMPT, VIDEO_FOLDER_CLASSIFICATION_SYSTEM_PROMPT,
+  type VideoActionFrame,
 } from './video-analysis-prompt.ts';
 
 /** 分析方法：有效片段从最关键的那一下算起。之前按画质挑有效片段的分析没有这一项，要重做。 */
@@ -16,6 +17,7 @@ interface RawAnalysis {
   qualityIssues?: unknown;
   coverFrames?: unknown;
   action?: unknown;
+  folders?: unknown;
 }
 
 /** 模型给的动作打点，已从帧编号换成素材里的时间。 */
@@ -46,6 +48,8 @@ export interface VideoContentAnalysis {
   coverFrameTimesUs: number[];
   scenes: Array<{ startUs: number; endUs: number; description: string; labels: string[]; qualityScore: number }>;
   action?: VideoActionMarks;
+  /** 模型给的原始用途值，未做词表校验；服务端归类时统一去重、记录词表外值。 */
+  folders?: unknown;
 }
 
 function strings(value: unknown): string[] {
@@ -124,7 +128,7 @@ export async function analyzeVideoWithVision(input: {
   const images = extracted.map(frame => ({ mimeType: 'image/jpeg', imageBase64: fs.readFileSync(frame.file).toString('base64'),
     label: videoActionFrameLabel(frame) }));
   const { completeJson } = await import('../../script-providers/index.ts');
-  const result = await completeJson<RawAnalysis>({
+  const raw = await completeJson<RawAnalysis>({
     providerId: input.providerId,
     ...(input.model ? { model: input.model } : {}),
     systemPrompt: VIDEO_ANALYSIS_SYSTEM_PROMPT,
@@ -134,30 +138,68 @@ export async function analyzeVideoWithVision(input: {
     images,
     signal: input.signal,
   });
-  const action = readVideoActionMarks(result.action, frames, durationUs, stepUs);
-  const summary = typeof result.summary === 'string' ? result.summary.trim() : '';
-  const semanticTags = strings(result.semanticTags);
-  const coverFrameTimesUs = (Array.isArray(result.coverFrames) ? result.coverFrames : []).map(Number)
+  const action = readVideoActionMarks(raw.action, frames, durationUs, stepUs);
+  const summary = typeof raw.summary === 'string' ? raw.summary.trim() : '';
+  const semanticTags = strings(raw.semanticTags);
+  const coverFrameTimesUs = (Array.isArray(raw.coverFrames) ? raw.coverFrames : []).map(Number)
     .filter(index => Number.isInteger(index) && index >= 1 && index <= frames.length).map(index => frames[index - 1].timeUs);
   return {
     method: VIDEO_ACTION_ANALYSIS_METHOD,
     durationUs,
     summary,
-    sellingPoints: strings(result.sellingPoints),
+    sellingPoints: strings(raw.sellingPoints),
     semanticTags,
     // 有效片段：从最关键的那一下，到最后一张能用的画面。
     usableRanges: [{ startUs: action.startUs, endUs: action.endUs, qualityScore: 1 }],
-    qualityIssues: strings(result.qualityIssues),
+    qualityIssues: strings(raw.qualityIssues),
     coverFrameTimesUs,
     scenes: [{ startUs: 0, endUs: durationUs, description: action.description || summary, labels: semanticTags, qualityScore: 1 }],
     action,
+    ...('folders' in raw ? { folders: raw.folders } : {}),
   };
+}
+
+export interface VideoFolderClassification {
+  folders?: unknown;
+  reason?: unknown;
+}
+
+/** 有观察缓存时只发文字补归类；不发图、不读媒体文件。 */
+export async function classifyVideoMaterialFolders(input: {
+  providerId: string;
+  model?: string;
+  signal?: AbortSignal;
+  sourceName?: string | null;
+  logicalCode?: string | null;
+  materialFields?: Record<string, string>;
+  summary: string;
+  scenes: readonly string[];
+  sellingPoints: readonly string[];
+  semanticTags: readonly string[];
+  actionDescription?: string | null;
+  speechText?: string | null;
+}): Promise<VideoFolderClassification> {
+  input.signal?.throwIfAborted();
+  const { completeJson } = await import('../../script-providers/index.ts');
+  return completeJson<VideoFolderClassification>({
+    providerId: input.providerId,
+    ...(input.model ? { model: input.model } : {}),
+    systemPrompt: VIDEO_FOLDER_CLASSIFICATION_SYSTEM_PROMPT,
+    userPrompt: buildVideoFolderClassificationPrompt({ ...input, sourceName: input.sourceName ?? null }),
+    temperature: 0.1,
+    signal: input.signal,
+  });
 }
 
 export interface VideoContentModel {
   id: string; name: string; model: string;
   analyze(input: { filePath: string; assetId: string; cacheDir: string; signal: AbortSignal;
     sourceName?: string | null; logicalCode?: string | null; materialFields?: Record<string, string> }): Promise<VideoContentAnalysis>;
+  /** 已有观察缓存补归类；不需要重新抽帧或上传媒体。 */
+  classify?(input: { signal: AbortSignal; sourceName?: string | null; logicalCode?: string | null;
+    materialFields?: Record<string, string>; summary: string; scenes: readonly string[];
+    sellingPoints: readonly string[]; semanticTags: readonly string[]; actionDescription?: string | null;
+    speechText?: string | null }): Promise<VideoFolderClassification>;
 }
 
 export async function listVideoContentModels(): Promise<Array<Pick<VideoContentModel, 'id' | 'name' | 'model'>>> {
@@ -171,11 +213,22 @@ export async function resolveVideoContentModel(providerId: string): Promise<Vide
   if (!selected) throw new Error('请选择已配置并支持画面理解的模型');
   const { getProviderMeta } = await import('../../script-providers/index.ts');
   const executionScope = getProviderMeta(providerId)?.executionScope;
-  return { ...selected, analyze: async input => {
+  const assertSameModel = async () => {
     const current = (await listVideoContentModels()).find(item => item.id === selected.id);
-    if (!current || current.model !== selected.model || getProviderMeta(providerId)?.executionScope !== executionScope) throw new Error('画面分析模型或运行方式已变化，请重新选择');
-    return analyzeVideoWithVision({ ...input, videoJobId: input.assetId, providerId: selected.id, model: selected.model });
-  } };
+    if (!current || current.model !== selected.model || getProviderMeta(providerId)?.executionScope !== executionScope) {
+      throw new Error('画面分析模型或运行方式已变化，请重新选择');
+    }
+  };
+  return { ...selected,
+    analyze: async input => {
+      await assertSameModel();
+      return analyzeVideoWithVision({ ...input, videoJobId: input.assetId, providerId: selected.id, model: selected.model });
+    },
+    classify: async input => {
+      await assertSameModel();
+      return classifyVideoMaterialFolders({ ...input, providerId: selected.id, model: selected.model });
+    },
+  };
 }
 /** 画面结果也必须有实质描述；空 JSON 不能被记为分析成功。 */
 export function assertVideoContentAnalysis(value: VideoContentAnalysis): void {

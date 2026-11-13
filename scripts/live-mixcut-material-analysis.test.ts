@@ -61,23 +61,25 @@ try {
       sellingPoints: ['易清洁'], semanticTags: [], qualityIssues: [], coverFrameTimesUs: [],
       usableRanges: [{ startUs: 0, endUs: 500_000, qualityScore: 0.3 }, { startUs: 600_000, endUs: 2_500_000, qualityScore: 0.9 }],
       scenes: [{ startUs: 0, endUs: 1_000_000, description: '客厅里的沙发', labels: [], qualityScore: 0.8 }],
+      folders: input.assetId === purple ? ['speech_opening'] : [],
     };
   } };
   let notes = readFormulaMaterialNotes(db, 'p', batchA);
   notes = await organizeFormulaMaterialNotes(db, 'p', batchA, { expectedRevision: notes.revision }, vision);
-  // 三段非口播素材各分析一次；口播镜头不看画面。
-  assert.deepEqual([...calls].sort(), [red, orange, green].sort(), '每段非口播素材只分析一次，口播镜头不分析');
+  // 口播镜头也补画面观察，目的是取得用途；取段仍按原声。
+  assert.deepEqual([...calls].sort(), [red, orange, green, purple].sort(), '每段可用素材只分析一次，口播镜头也补视觉观察');
   assert.equal(notes.run?.succeeded, 4, '口播镜头由程序底稿完成，也算这一步做完');
   assert.equal(notes.run?.total, 4);
   assert.deepEqual(notes.run?.progress.organize, { total: 4, done: 4, failed: 0 });
-  assert.deepEqual(notes.run?.progress.video, { total: 3, done: 3, failed: 0 });
-  assert.equal(notes.items.find(item => item.voiceOver)?.analysis, null);
+  assert.deepEqual(notes.run?.progress.video, { total: 4, done: 4, failed: 0 });
+  assert(notes.items.find(item => item.voiceOver)?.analysis, '口播也保存画面观察');
+  assert.deepEqual(notes.items.find(item => item.voiceOver)?.folders, ['speech_opening']);
   const first = notes.items.find(item => item.source.assetId === red && item.logicalCode === 'G1')!;
   assert.equal(first.analysis?.usableInUs, 600_000);
   assert.equal(first.analysis?.usableOutUs, 2_500_000);
   assert.equal(first.analysis?.description, '沙发正面全景');
   assert.equal(first.profile?.provenance.analysisId, first.analysis?.id, '说明记录用的是哪次画面分析');
-  assert.equal(listFormulaMaterialAnalyses(db, 'p').size, 3);
+  assert.equal(listFormulaMaterialAnalyses(db, 'p').size, 4);
 
   // 同一任务新建批次：同一段素材按内容指纹复用，一次模型都不调。
   const batchB = createBatchProduction(db, 'p', '第二批', undefined, { planningMode: 'formula' });
@@ -85,7 +87,7 @@ try {
   registerFormulaAssetBinding(db, 'p', batchB, { assetId: green, sourcePath: '素材/P2_细节.mp4' });
   let notesB = readFormulaMaterialNotes(db, 'p', batchB);
   notesB = await organizeFormulaMaterialNotes(db, 'p', batchB, { expectedRevision: notesB.revision }, vision);
-  assert.equal(calls.length, 3, '换批次不重复分析同一段素材');
+  assert.equal(calls.length, 4, '换批次不重复分析同一段素材');
   assert.equal(notesB.run?.succeeded, 2, '复用的分析照样写成这一批的说明');
   assert(notesB.items.every(item => item.profile && item.analysis));
   assert.equal(formulaMaterialAnalysisGap(db, 'p', batchB).missingSources, 0);
@@ -129,7 +131,7 @@ try {
     { startUs: 2_000_000, endUs: 4_000_000, qualityScore: 0.5 }])), { inUs: 2_000_000, outUs: 4_000_000 });
   assert.deepEqual(pickFormulaUsableRange(rangesOf([])), { inUs: 0, outUs: 0 });
 
-  // 分析范围按选中脚本收窄：没选中的脚本用到的素材不花模型费。
+  // 分析入口不再按选中脚本收窄：没有脚本或未被选中的素材也补资料。
   const batchF = createBatchProduction(db, 'p', '第六批', undefined, { planningMode: 'formula' });
   const navy = await video('navy.mp4', 'navy');
   const lime = await video('lime.mp4', 'lime');
@@ -146,28 +148,27 @@ try {
     bytes: Buffer.from(await bookF.xlsx.writeBuffer()), expectedRevision: revisionF });
   confirmFormulaImportSession(db, 'p', batchF, scriptsF.id, { expectedRevision: revisionF, excludedKeys: [] });
   let notesF = readFormulaMaterialNotes(db, 'p', batchF);
-  assert.deepEqual([...notesF.analysisScope.codes!].sort(), ['G3', 'P7'], '还没选脚本时先按全部脚本用到的素材');
-  assert.equal(notesF.analysisScope.basis, 'all-scripts');
+  assert.deepEqual(notesF.analysisScope, { codes: null, basis: 'all-materials' }, '有没有脚本都按整池素材分析');
   const settingsF = await saveFormulaSettings(db, 'p', batchF, { expectedInputRevision: readFormulaMaterialNotes(db, 'p', batchF).revision,
     expectedSettingsRevision: 0, scriptsSessionId: scriptsF.id,
     settings: { selections: [{ key: '1:2', copies: 1 }], bgm: { mode: 'none', trackIds: [] } } });
   assert.equal(settingsF.saved!.settings.selections.length, 1);
   notesF = readFormulaMaterialNotes(db, 'p', batchF);
-  assert.deepEqual(notesF.analysisScope, { codes: ['G3'], basis: 'selected-scripts' }, '选中一条脚本后只做它用到的编号');
+  assert.deepEqual(notesF.analysisScope, { codes: null, basis: 'all-materials' }, '选中脚本也不缩小分析入口');
   assert.equal(notesF.items.find(item => item.source.assetId === navy)?.inScope, true);
-  assert.equal(notesF.items.find(item => item.source.assetId === lime)?.inScope, false, '没选中的脚本用到的素材不在范围内');
+  assert.equal(notesF.items.find(item => item.source.assetId === lime)?.inScope, true, '未被选中脚本引用的素材仍在分析范围内');
   const callsF: string[] = [];
   const visionF = { id: 'scope-vision', name: '范围视觉', model: 'scope/1', analyze: async (input: { assetId: string }) => {
     callsF.push(input.assetId);
     return { method, summary: '深蓝沙发', sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrameTimesUs: [],
-      usableRanges: [{ startUs: 0, endUs: 1_000_000, qualityScore: 0.7 }], scenes: [] };
+      usableRanges: [{ startUs: 0, endUs: 1_000_000, qualityScore: 0.7 }], scenes: [], folders: [] };
   } };
   notesF = await organizeFormulaMaterialNotes(db, 'p', batchF, { expectedRevision: notesF.revision }, visionF);
-  assert.deepEqual(callsF, [navy], '只分析选中脚本用到的素材，没选中的一次都不调');
-  assert.equal(notesF.run?.total, 1);
-  assert.equal(notesF.run?.succeeded, 1);
-  assert.equal(notesF.items.find(item => item.source.assetId === lime)?.analysis, null);
-  assert.equal(readFormulaSettings(db, 'p', batchF).materialAnalysis.missingSources, 0, '生成前检查与界面计数按同一范围');
+  assert.deepEqual([...callsF].sort(), [navy, lime].sort(), '整池素材都分析，不只选中脚本用到的编号');
+  assert.equal(notesF.run?.total, 2);
+  assert.equal(notesF.run?.succeeded, 2);
+  assert.equal(notesF.items.find(item => item.source.assetId === lime)?.analysis !== null, true);
+  assert.equal(readFormulaSettings(db, 'p', batchF).materialAnalysis.missingSources, 0, '生成前检查仍只看要生成脚本的缺口');
 
   // 上游偶发抖动：第一次失败、第二次成功，这条照常算分析好了，并且只算成功一次。
   const batchD = createBatchProduction(db, 'p', '第四批', undefined, { planningMode: 'formula' });
@@ -178,7 +179,7 @@ try {
     flakyCalls += 1;
     if (flakyCalls === 1) throw new Error('upstream 503 service unavailable');
     return { method, summary: '抖动后成功', sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrameTimesUs: [],
-      usableRanges: [{ startUs: 0, endUs: 1_000_000, qualityScore: 0.6 }], scenes: [] };
+      usableRanges: [{ startUs: 0, endUs: 1_000_000, qualityScore: 0.6 }], scenes: [], folders: [] };
   } };
   let notesD = readFormulaMaterialNotes(db, 'p', batchD);
   notesD = await organizeFormulaMaterialNotes(db, 'p', batchD, { expectedRevision: notesD.revision }, flaky);
@@ -233,7 +234,7 @@ try {
       seenNames.push(input.sourceName);
       return { method, durationUs: 3_000_000, summary: '模特坐到沙发上', sellingPoints: [], semanticTags: [], qualityIssues: [],
         coverFrameTimesUs: [], usableRanges: [{ startUs: 1_250_000, endUs: 2_875_000, qualityScore: 1 }],
-        scenes: [{ startUs: 0, endUs: 3_000_000, description: '开始坐下', labels: [], qualityScore: 1 }] };
+        scenes: [{ startUs: 0, endUs: 3_000_000, description: '开始坐下', labels: [], qualityScore: 1 }], folders: [] };
     } };
   notesG = await organizeFormulaMaterialNotes(db, 'p', batchG, { expectedRevision: notesG.revision }, actionVision);
   assert.deepEqual(seenNames, [sourceNameG], '原始文件名交给模型：它写着这段素材想拍什么');
@@ -280,7 +281,8 @@ try {
     contextsH.push({ logicalCode: input.logicalCode, materialFields: input.materialFields });
     return { method, summary: '画面：布艺沙发正面', sellingPoints: ['易清洁', '可拆洗'], semanticTags: [], qualityIssues: [],
       coverFrameTimesUs: [], usableRanges: [{ startUs: 0, endUs: 1_000_000, qualityScore: 1 }],
-      scenes: [{ startUs: 0, endUs: 1_000_000, description: '坐下试试', labels: [], qualityScore: 1 }] };
+      scenes: [{ startUs: 0, endUs: 1_000_000, description: '坐下试试', labels: [], qualityScore: 1 }],
+      folders: ['selling_process'] };
   } };
   notesH = await organizeFormulaMaterialNotes(db, 'p', batchH, { expectedRevision: notesH.revision, bindingIds: [bindingH.id] }, visionH);
   assert.deepEqual(callsH, [sand], '显式选择只分析勾选的素材');
@@ -307,7 +309,7 @@ try {
   assert.equal(callsH.length, 1, '画面全部命中缓存时不调用模型');
   assert.equal(notesH.run?.providers.vision, null, '全缓存运行不要求视觉模型');
 
-  // 只有程序底稿、画面还没看时，结构化冲突仍然挡自动选片。
+  // 口播也补画面观察；同时保留「只有程序底稿时冲突仍挡自动选片」的字段级规则。
   const batchI = createBatchProduction(db, 'p', '第九批', undefined, { planningMode: 'formula' });
   const khaki = await video('khaki.mp4', 'khaki');
   const bindingI = registerFormulaAssetBinding(db, 'p', batchI, { assetId: khaki, sourcePath: '素材/VO9_口播_“这句”.mp4' });
@@ -322,17 +324,29 @@ try {
     bytes: Buffer.from(await materialsI.xlsx.writeBuffer()), expectedRevision: revisionI });
   confirmFormulaImportSession(db, 'p', batchI, materialsSessionI.id, { expectedRevision: revisionI, excludedKeys: [] });
   let notesI = readFormulaMaterialNotes(db, 'p', batchI);
-  notesI = await organizeFormulaMaterialNotes(db, 'p', batchI, { expectedRevision: notesI.revision }, null);
-  assert.equal(notesI.run?.providers.vision, null, '纯口播运行不要求视觉模型');
-  const draftOnly = notesI.items.find(item => item.bindingId === bindingI.id)!;
-  assert.equal(draftOnly.profile?.provenance.basis, 'filename_and_table');
-  assert.equal(draftOnly.profile?.provenance.visualObservation, false);
-  assert(Boolean(draftOnly.profile?.content.conflicts?.length));
-  assert.equal(usableMaterialNote(draftOnly), false, '只有程序底稿时冲突仍挡自动选片');
+  const voiceVision = { id: 'voice-vision', name: '口播视觉', model: 'voice/1', analyze: async () => ({
+    method, summary: '人物对镜头说话', sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrameTimesUs: [],
+    usableRanges: [{ startUs: 0, endUs: 1_000_000, qualityScore: 1 }], scenes: [], folders: ['speech_opening'],
+  }) };
+  notesI = await organizeFormulaMaterialNotes(db, 'p', batchI, { expectedRevision: notesI.revision }, voiceVision);
+  assert.equal(notesI.run?.providers.vision?.id, 'voice-vision', '纯口播也补用途所需的视觉观察');
+  const observed = notesI.items.find(item => item.bindingId === bindingI.id)!;
+  assert.equal(observed.profile?.provenance.visualObservation, true);
+  assert(Boolean(observed.profile?.content.conflicts?.length));
+  assert.equal(usableMaterialNote(observed), true, '画面成功后冲突只提示，口播也可以进入后续取用');
   assert.equal(notesI.run?.succeeded, 1);
-  assert.deepEqual(notesI.run?.progress.video, { total: 0, done: 0, failed: 0 });
+  assert.deepEqual(notesI.run?.progress.video, { total: 1, done: 1, failed: 0 });
+  const { buildFormulaMaterialDraft, formulaMaterialDraftProvenance } = await import('../lib/live-mixcut/formula/material-draft.ts');
+  const draft = buildFormulaMaterialDraft({
+    filename: observed.sourceName, filenameCode: observed.source.filenameCode, logicalCode: observed.logicalCode,
+    voiceOver: true, voLine: observed.source.voLine, wide: observed.source.wide,
+    wideExperience: observed.source.wideExperience, fields: observed.source.table?.fields ?? {},
+  });
+  assert.equal(usableMaterialNote({ ...observed, analysis: null,
+    profile: { id: 'draft', revision: 1, inputFingerprint: observed.inputFingerprint, origin: 'ai',
+      provenance: formulaMaterialDraftProvenance(), content: draft } }), false, '只有程序底稿时冲突仍挡自动选片');
 
-  console.log('formula-material-analysis: 每段只分析一次、换批次复用、口播跳过、生成前检查、失败重试一次与失败原因、旧方法分析重做、程序底稿合并与冲突降级通过');
+  console.log('formula-material-analysis: 每段只分析一次、换批次复用、口播补视觉、整池范围、生成前检查、失败重试、旧方法重做与底稿合并通过');
 } finally {
   db.close();
   fs.rmSync(root, { recursive: true, force: true });

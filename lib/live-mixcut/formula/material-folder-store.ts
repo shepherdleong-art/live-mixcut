@@ -3,9 +3,12 @@ import { BatchDomainError } from '../errors.ts';
 import { assertFormulaBatch, getFormulaCollection } from './collection-store.ts';
 import {
   FORMULA_MATERIAL_FOLDER_IDS,
+  isFormulaMaterialFolder,
   normalizeFormulaMaterialFolders,
   type FormulaMaterialFolder,
   type FormulaMaterialFolderBatchResult,
+  type FormulaMaterialFolderClassificationStatus,
+  type FormulaMaterialFolderClassificationView,
   type FormulaMaterialFolderUndoChange,
   type FormulaMaterialFolderUndoResult,
   type FormulaMaterialFolderWriteChange,
@@ -37,6 +40,20 @@ interface FolderRow {
   folder: string;
 }
 
+interface ClassificationRow {
+  assetId: string;
+  status: FormulaMaterialFolderClassificationStatus;
+  source: 'vision' | 'cached_observation';
+  foldersJson: string;
+  rejectedJson: string;
+  reason: string | null;
+  analysisId: string | null;
+  providerId: string | null;
+  providerName: string | null;
+  model: string | null;
+  updatedAt: string;
+}
+
 export function readFormulaMaterialFolderAssignments(
   db: Database.Database,
   collectionId: string,
@@ -65,6 +82,110 @@ export function readFormulaMaterialFolderAssignments(
     updatedAt: row.updatedAt,
     origin: row.origin,
   }]));
+}
+
+function parseStringArray(value: string): string[] {
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/** 每条素材最近一次归类尝试；人工用途不写这张表，因此这里只表达 AI 结果。 */
+export function readFormulaMaterialFolderClassifications(
+  db: Database.Database,
+  collectionId: string,
+  assetIds: readonly string[],
+): Map<string, FormulaMaterialFolderClassificationView> {
+  const uniqueAssetIds = [...new Set(assetIds)];
+  if (!uniqueAssetIds.length) return new Map();
+  const placeholders = uniqueAssetIds.map(() => '?').join(',');
+  const rows = db.prepare(`SELECT assetId, status, source, foldersJson, rejectedJson, reason, analysisId,
+    providerId, providerName, model, updatedAt
+    FROM live_mixcut_formula_material_folder_classifications
+    WHERE collectionId=? AND assetId IN (${placeholders})`).all(collectionId, ...uniqueAssetIds) as ClassificationRow[];
+  return new Map(rows.map(row => [row.assetId, {
+    status: row.status,
+    folders: normalizeFormulaMaterialFolders(parseStringArray(row.foldersJson)),
+    rejected: parseStringArray(row.rejectedJson),
+    reason: row.reason,
+    source: row.source,
+    analysisId: row.analysisId,
+    provider: row.providerId && row.providerName && row.model
+      ? { id: row.providerId, name: row.providerName, model: row.model }
+      : null,
+    updatedAt: row.updatedAt,
+  } satisfies FormulaMaterialFolderClassificationView]));
+}
+
+export interface FormulaMaterialFolderPrediction {
+  status: Extract<FormulaMaterialFolderClassificationStatus, 'assigned' | 'empty' | 'unknown' | 'invalid'>;
+  folders: FormulaMaterialFolder[];
+  rejected: string[];
+  reason: string;
+}
+
+/**
+ * 服务端词表校验。格式错误与词表外值分开：
+ * - 非数组或非字符串：invalid（可重试的分析失败）；
+ * - 只有词表外值：unknown，保存空用途并留下原因；
+ * - 空数组：empty，明确「没有适用七类用途」，不是弃用；
+ * - 有效值去重后按词表顺序保存。
+ */
+export function readFormulaMaterialFolderPrediction(raw: unknown): FormulaMaterialFolderPrediction {
+  if (!Array.isArray(raw)) {
+    return { status: 'invalid', folders: [], rejected: [], reason: '用途返回格式无效：应为固定词表中的字符串数组' };
+  }
+  const values: string[] = [];
+  for (const value of raw) {
+    if (typeof value !== 'string') {
+      return { status: 'invalid', folders: [], rejected: values,
+        reason: '用途返回格式无效：数组里只能放固定词表字符串' };
+    }
+    const trimmed = value.trim();
+    if (trimmed) values.push(trimmed.slice(0, 120));
+  }
+  const valid = new Set<FormulaMaterialFolder>();
+  const rejected = new Set<string>();
+  for (const value of values) {
+    if (isFormulaMaterialFolder(value)) valid.add(value);
+    else rejected.add(value);
+  }
+  const folders = normalizeFormulaMaterialFolders([...valid]);
+  const rejectedList = [...rejected];
+  if (folders.length) {
+    return { status: 'assigned', folders, rejected: rejectedList,
+      reason: rejectedList.length ? `已采用固定用途；忽略词表外值：${rejectedList.slice(0, 6).join('、')}` : '' };
+  }
+  if (rejectedList.length) {
+    return { status: 'unknown', folders: [], rejected: rejectedList,
+      reason: `用途不在固定词表：${rejectedList.slice(0, 6).join('、')}` };
+  }
+  return { status: 'empty', folders: [], rejected: [],
+    reason: '画面和声音没有指向七类固定用途' };
+}
+
+export interface ApplyFormulaMaterialFolderClassificationInput {
+  assetId: string;
+  prediction: Pick<FormulaMaterialFolderPrediction, 'status' | 'folders' | 'rejected' | 'reason'>
+    | { status: 'failed'; folders: readonly FormulaMaterialFolder[]; rejected: readonly string[]; reason: string };
+  source: 'vision' | 'cached_observation';
+  analysisId: string | null;
+  contentFingerprint: string;
+  provider: { id: string; name: string; model: string } | null;
+  now?: Date;
+  /** 停止或运行失效时在事务内再检查一次，迟到结果不能落库。 */
+  assertActive?: () => void;
+}
+
+export interface AppliedFormulaMaterialFolderClassification {
+  protectedByManual: boolean;
+  applied: boolean;
+  folders: FormulaMaterialFolder[];
+  revision: number;
+  classification: FormulaMaterialFolderClassificationView;
 }
 
 function assertAssetInCollection(db: Database.Database, collectionId: string, assetId: string): void {
@@ -294,6 +415,103 @@ export function undoFormulaMaterialFolderChanges(
           changed: saved.changed,
         };
       }),
+    };
+  });
+  return write.immediate();
+}
+
+/**
+ * 写入一次 AI 归类。人工用途（包括空集合）始终优先：发现 origin='manual'
+ * 就只返回现状，不改 folder_sets、不写归类记录。invalid/failed 只记录失败，
+ * 不清空已有用途；assigned/empty/unknown 才更新用途表。
+ */
+export function applyFormulaMaterialFolderClassification(
+  db: Database.Database,
+  projectId: string,
+  batchId: string,
+  input: ApplyFormulaMaterialFolderClassificationInput,
+): AppliedFormulaMaterialFolderClassification {
+  assertFormulaBatch(db, projectId, batchId, true);
+  const collection = getFormulaCollection(db, projectId, batchId);
+  if (!collection) throw new BatchDomainError('not_found', '当前批次的资料集合不存在');
+  const now = (input.now ?? new Date()).toISOString();
+  const write = db.transaction(() => {
+    assertAssetInCollection(db, collection.id, input.assetId);
+    const current = db.prepare(`SELECT revision, origin FROM live_mixcut_formula_material_folder_sets
+      WHERE collectionId=? AND assetId=?`).get(collection.id, input.assetId) as { revision: number; origin: 'manual' | 'ai' } | undefined;
+    const existingFolders = normalizeFormulaMaterialFolders(
+      (db.prepare(`SELECT folder FROM live_mixcut_formula_material_folders
+        WHERE collectionId=? AND assetId=? ORDER BY folder`).all(collection.id, input.assetId) as Array<{ folder: string }>)
+        .map(row => row.folder));
+    if (current?.origin === 'manual') {
+      return {
+        protectedByManual: true,
+        applied: false,
+        folders: existingFolders,
+        revision: current.revision,
+        classification: {
+          status: input.prediction.status,
+          folders: existingFolders,
+          rejected: [...input.prediction.rejected],
+          reason: '已保留人工用途，不再写入这次 AI 归类',
+          source: input.source,
+          analysisId: input.analysisId,
+          provider: input.provider,
+          updatedAt: now,
+        } satisfies FormulaMaterialFolderClassificationView,
+      };
+    }
+    input.assertActive?.();
+    const folders = normalizeFormulaMaterialFolders(input.prediction.folders);
+    const terminal = input.prediction.status !== 'invalid' && input.prediction.status !== 'failed';
+    if (terminal) {
+      const unchanged = current?.origin === 'ai' && existingFolders.length === folders.length
+        && existingFolders.every((folder, index) => folder === folders[index]);
+      const revision = unchanged ? current!.revision : (current?.revision ?? 0) + 1;
+      if (!unchanged) {
+        db.prepare(`INSERT INTO live_mixcut_formula_material_folder_sets
+          (collectionId,assetId,revision,updatedAt,origin) VALUES (?,?,?,?, 'ai')
+          ON CONFLICT(collectionId,assetId) DO UPDATE SET
+            revision=excluded.revision, updatedAt=excluded.updatedAt, origin='ai'`)
+          .run(collection.id, input.assetId, revision, now);
+        db.prepare(`DELETE FROM live_mixcut_formula_material_folders
+          WHERE collectionId=? AND assetId=?`).run(collection.id, input.assetId);
+        const insert = db.prepare(`INSERT INTO live_mixcut_formula_material_folders
+          (collectionId,assetId,folder,revision,updatedAt) VALUES (?,?,?,?,?)`);
+        for (const folder of folders) insert.run(collection.id, input.assetId, folder, revision, now);
+      }
+    }
+    db.prepare(`INSERT INTO live_mixcut_formula_material_folder_classifications
+      (collectionId,assetId,status,source,foldersJson,rejectedJson,reason,analysisId,contentFingerprint,
+       providerId,providerName,model,updatedAt)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(collectionId,assetId) DO UPDATE SET
+        status=excluded.status, source=excluded.source, foldersJson=excluded.foldersJson,
+        rejectedJson=excluded.rejectedJson, reason=excluded.reason, analysisId=excluded.analysisId,
+        contentFingerprint=excluded.contentFingerprint, providerId=excluded.providerId,
+        providerName=excluded.providerName, model=excluded.model, updatedAt=excluded.updatedAt`)
+      .run(collection.id, input.assetId, input.prediction.status, input.source,
+        JSON.stringify(input.prediction.status === 'assigned' ? folders : input.prediction.folders),
+        JSON.stringify(input.prediction.rejected), input.prediction.reason || null, input.analysisId,
+        input.contentFingerprint, input.provider?.id ?? null, input.provider?.name ?? null,
+        input.provider?.model ?? null, now);
+    const revision = db.prepare(`SELECT revision FROM live_mixcut_formula_material_folder_sets
+      WHERE collectionId=? AND assetId=?`).get(collection.id, input.assetId) as { revision: number } | undefined;
+    return {
+      protectedByManual: false,
+      applied: terminal,
+      folders: terminal ? folders : existingFolders,
+      revision: revision?.revision ?? 0,
+      classification: {
+        status: input.prediction.status,
+        folders: terminal ? folders : existingFolders,
+        rejected: [...input.prediction.rejected],
+        reason: input.prediction.reason || null,
+        source: input.source,
+        analysisId: input.analysisId,
+        provider: input.provider,
+        updatedAt: now,
+      } satisfies FormulaMaterialFolderClassificationView,
     };
   });
   return write.immediate();

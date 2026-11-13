@@ -8,7 +8,6 @@ import { assertFormulaBatch, getFormulaCollection } from './collection-store.ts'
 import { getFormulaMaterialIndex } from './material-bindings.ts';
 import { readFormulaInputs } from './import-store.ts';
 import { assertVideoContentAnalysis, type VideoContentModel } from '../../media-core/adapters/video-analysis.ts';
-import type { FormulaScriptRow } from './workbook.ts';
 import { dataRoot } from '../../data-root.ts';
 import { sanitizeMessage } from '../../log-sanitize.ts';
 import { listAssetSources, resolveSourceFilePath } from '../media-catalog.ts';
@@ -24,6 +23,11 @@ import { parseMaterialFilename } from './parse.ts';
 import {
   buildFormulaMaterialDraft, formulaMaterialDraftProvenance, mergeFormulaMaterialContent, sameMaterialContent,
 } from './material-draft.ts';
+import {
+  applyFormulaMaterialFolderClassification, readFormulaMaterialFolderAssignments,
+  readFormulaMaterialFolderClassifications, readFormulaMaterialFolderPrediction,
+} from './material-folder-store.ts';
+import type { FormulaMaterialFolder, FormulaMaterialFolderClassificationView } from './material-folders.ts';
 import {
   formulaSpeechCacheRange, listFormulaSourceSpeechCaches, saveFormulaSourceSpeechCache,
   type FormulaSourceSpeechCache,
@@ -55,13 +59,21 @@ export interface FormulaMaterialProfile {
 }
 export interface FormulaMaterialNoteItem {
   bindingId: string; sourceName: string; logicalCode: string | null; excluded: boolean; available: boolean;
-  /** 口播镜头：不看画面，有效片段按原声说话起止算。 */
+  /** 口播镜头：取段按原声说话起止算；用途所需的视觉观察仍会补齐。 */
   voiceOver: boolean;
-  /** 在本次「分析素材」的范围内：只有选中的脚本用到的编号才算，没选中的脚本不花钱。 */
+  /** 在本次「分析素材」的范围内：默认覆盖全部可用原片，不依赖脚本或旧编号。 */
   inScope: boolean;
   inputFingerprint: string; source: FormulaMaterialSource; profile: FormulaMaterialProfile | null; stale: boolean;
   /** 这段素材的画面分析（按内容指纹存在项目下，换批次也认得）；界面只需要有效片段和描述。 */
   analysis: FormulaMaterialAnalysisView | null;
+  /** 当前用途；人工用途（包括明确清空）优先于 AI。 */
+  folders: FormulaMaterialFolder[];
+  foldersRevision: number;
+  foldersOrigin: 'manual' | 'ai' | null;
+  /** 最近一次归类结果；manual 表示人工用途保留，AI 没有再覆盖。 */
+  classification: FormulaMaterialFolderClassificationView | null;
+  /** 这次显式分析是否还需要模型：缺画面，或缺可复用/可补的归类。 */
+  needsModel: boolean;
   /** 口播镜头的原声结果；非口播为 null。 */
   speech: FormulaMaterialSpeechView | null;
 }
@@ -80,11 +92,12 @@ export type FormulaMaterialAnalysisView = Pick<FormulaMaterialAnalysis, 'id' | '
   /** 分析给的代表帧，封面取其中间帧。 */
   coverFrameTimesUs: number[];
 };
-export type FormulaMaterialStage = 'organize' | 'video' | 'speech';
+export type FormulaMaterialStage = 'organize' | 'video' | 'speech' | 'classify';
 export interface FormulaMaterialRunProgress {
   organize: { total: number; done: number; failed: number };
   video: { total: number; done: number; failed: number };
   speech: { total: number; done: number; failed: number; noSpeech: number; noAudio: number; unconfigured: number };
+  classify: { total: number; done: number; failed: number; empty: number; unknown: number; manual: number };
 }
 export interface FormulaMaterialOrganizeRun {
   id: string; state: 'running' | 'completed' | 'failed' | 'cancelled'; providerName: string; model: string;
@@ -101,9 +114,9 @@ export interface FormulaMaterialOrganizeRun {
 }
 export interface FormulaMaterialNotesView {
   revision: number; items: FormulaMaterialNoteItem[]; run: FormulaMaterialOrganizeRun | null;
-  /** 这次「分析素材」的范围：只做选中脚本用到的编号。 */
+  /** 这次「分析素材」的范围：整批可用原片。 */
   analysisScope: FormulaAnalysisScope;
-  /** 默认勾选：选中脚本用到的可用素材。 */
+  /** 默认勾选：当前全部可用、非预览原片。 */
   defaultSelection: string[];
   /** 设置里已配置的原声识别服务；不增加第二个模型下拉框。 */
   speechService: { configured: boolean; name: string };
@@ -194,7 +207,8 @@ function waitWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T>
 
 function emptyProgress(): FormulaMaterialRunProgress {
   return { organize: { total: 0, done: 0, failed: 0 }, video: { total: 0, done: 0, failed: 0 },
-    speech: { total: 0, done: 0, failed: 0, noSpeech: 0, noAudio: 0, unconfigured: 0 } };
+    speech: { total: 0, done: 0, failed: 0, noSpeech: 0, noAudio: 0, unconfigured: 0 },
+    classify: { total: 0, done: 0, failed: 0, empty: 0, unknown: 0, manual: 0 } };
 }
 
 function parseProgress(value: string): FormulaMaterialRunProgress {
@@ -205,6 +219,7 @@ function parseProgress(value: string): FormulaMaterialRunProgress {
       organize: { ...base.organize, ...(parsed?.organize ?? {}) },
       video: { ...base.video, ...(parsed?.video ?? {}) },
       speech: { ...base.speech, ...(parsed?.speech ?? {}) },
+      classify: { ...base.classify, ...(parsed?.classify ?? {}) },
     };
   } catch { return emptyProgress(); }
 }
@@ -254,6 +269,16 @@ function describeSpeechFailure(error: unknown, timeoutMs = SPEECH_TIMEOUT_MS): s
   const detail = sanitizeMessage(raw).replace(/\s+/g, ' ').trim().slice(0, 300);
   return detail ? `原声识别失败：${detail}` : '原声识别失败，请检查服务后重试';
 }
+
+function describeClassificationFailure(error: unknown, timeoutMs = VISION_TIMEOUT_MS): string {
+  if (error instanceof BatchDomainError) return error.message;
+  if (error instanceof Error && error.name === 'TimeoutError') {
+    return `自动归类超过 ${timeoutLabel(timeoutMs)}，可重试`;
+  }
+  const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  const detail = sanitizeMessage(raw).replace(/\s+/g, ' ').trim().slice(0, 300);
+  return detail ? `自动归类失败：${detail}` : '自动归类失败，请重试';
+}
 interface ProfileRow {
   id: string; bindingId: string; revision: number; inputFingerprint: string; origin: 'ai' | 'manual'; contentJson: string; provenanceJson: string;
 }
@@ -267,8 +292,7 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
   const index = getFormulaMaterialIndex(db, projectId, batchId);
   const inputs = readFormulaInputs(db, projectId, batchId);
   const collection = getFormulaCollection(db, projectId, batchId);
-  const scope = readFormulaAnalysisScope(db, projectId, batchId,
-    (inputs.scripts?.rows ?? []).filter((row): row is FormulaScriptRow => 'scriptNumber' in row));
+  const scope = readFormulaAnalysisScope();
   const runRow = collection ? db.prepare('SELECT * FROM live_mixcut_formula_material_organize_runs WHERE collectionId=? ORDER BY startedAt DESC, rowid DESC LIMIT 1')
     .get(collection.id) as RunRow | undefined : undefined;
   const run: FormulaMaterialOrganizeRun | null = runRow ? runFromRow(runRow) : null;
@@ -277,6 +301,13 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
   }
   const profiles = collection ? db.prepare('SELECT * FROM live_mixcut_formula_material_profiles WHERE collectionId=? ORDER BY revision DESC').all(collection.id) as ProfileRow[] : [];
   const analyses = listFormulaMaterialAnalyses(db, projectId);
+  const assetIds = [...new Set(index.bindings.map(binding => binding.assetId))];
+  const folderAssignments = collection
+    ? readFormulaMaterialFolderAssignments(db, collection.id, assetIds)
+    : new Map();
+  const folderClassifications = collection
+    ? readFormulaMaterialFolderClassifications(db, collection.id, assetIds)
+    : new Map();
   const speechService = captureFormulaSpeechService();
   const speechCaches = speechService.configured
     ? listFormulaSourceSpeechCaches(db, projectId, JSON.stringify(speechService.identity))
@@ -305,17 +336,43 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
     const inputFingerprint = createHash('sha256').update(JSON.stringify(source)).digest('hex');
     const profile = current.get(binding.id) ?? null;
     const analysis = analyses.get(binding.contentFingerprint) ?? null;
+    const folderAssignment = folderAssignments.get(binding.assetId);
+    const folderClassification = folderClassifications.get(binding.assetId);
     const voiceOver = detailAssignments.get(binding.assetId)?.voiceOver ?? isVoiceOver(binding.logicalCode ?? '');
+    // 新分析的 folders 可以直接本地归类；旧缓存没有用途字段时才需要文字模型补归类。
+    const analysisHasFolders = Boolean(analysis && Object.prototype.hasOwnProperty.call(analysis.analysis, 'folders'));
+    const classificationTerminal = folderClassification
+      && ['assigned', 'empty', 'unknown'].includes(folderClassification.status);
+    const needsModel = !analysis || Boolean(!folderAssignment || folderAssignment.origin !== 'manual')
+      && !classificationTerminal
+      && (!analysisHasFolders || folderClassification?.status === 'invalid' || folderClassification?.status === 'failed');
+    const classification: FormulaMaterialFolderClassificationView | null = folderAssignment?.origin === 'manual'
+      ? {
+        status: 'manual',
+        folders: folderAssignment.folders,
+        rejected: [],
+        reason: '人工用途优先，AI 不再覆盖',
+        source: folderClassification?.source ?? 'vision',
+        analysisId: folderClassification?.analysisId ?? analysis?.id ?? null,
+        provider: folderClassification?.provider ?? null,
+        updatedAt: folderAssignment.updatedAt ?? folderClassification?.updatedAt ?? '',
+      }
+      : folderClassification ?? null;
     return { bindingId: binding.id, sourceName: binding.sourceName, logicalCode: binding.logicalCode,
       excluded: Boolean(binding.excludedReason), available: binding.available,
       voiceOver,
-      inScope: inFormulaAnalysisScope(scope, binding.logicalCode),
+      inScope: inFormulaAnalysisScope(),
       inputFingerprint, source, profile,
       stale: Boolean(profile && profile.inputFingerprint !== inputFingerprint),
       analysis: analysis ? { id: analysis.id, durationUs: analysis.durationUs, usableInUs: analysis.usableInUs,
         usableOutUs: analysis.usableOutUs, description: analysis.description,
         action: analysis.analysis.method === 'action-frames/1' ? analysis.analysis.action ?? null : null,
         coverFrameTimesUs: analysis.analysis.coverFrameTimesUs ?? [] } : null,
+      folders: folderAssignment?.folders ?? [],
+      foldersRevision: folderAssignment?.revision ?? 0,
+      foldersOrigin: folderAssignment?.origin ?? null,
+      classification,
+      needsModel,
       speech: voiceOver ? materialSpeechView(binding.id, binding.voLine, speechService,
         speechCaches.get(binding.contentFingerprint), run?.errors ?? []) : null };
   });
@@ -346,7 +403,8 @@ function runFromRow(row: RunRow): FormulaMaterialOrganizeRun {
   try {
     const parsed = JSON.parse(row.errorsJson);
     if (Array.isArray(parsed)) errors = parsed.map(item => ({ bindingId: String(item?.bindingId ?? ''),
-      stage: ['organize', 'video', 'speech'].includes(item?.stage) ? item.stage : 'video', message: String(item?.message ?? '') }));
+      stage: ['organize', 'video', 'speech', 'classify'].includes(item?.stage) ? item.stage : 'video',
+      message: String(item?.message ?? '') }));
   } catch { errors = []; }
   try {
     const input = JSON.parse(row.inputJson);
@@ -396,7 +454,8 @@ interface CommitEntry {
 
 /**
  * 选好素材与画面模型、显式开始后才调用。第一步由程序本地整理文件名和素材表，
- * 不调模型；第二步只对缺画面分析的非口播素材调用模型，结果与底稿按字段合并。
+ * 不调模型；第二步对缺画面（包括口播）或只有旧观察缓存、需补归类的素材调用模型，
+ * 结果与底稿按字段合并。
  */
 export async function organizeFormulaMaterialNotes(db: Database.Database, projectId: string, batchId: string,
   input: { expectedRevision: number; signal?: AbortSignal; bindingIds?: string[]; rateLimitDelaysMs?: number[];
@@ -409,7 +468,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
     || input.bindingIds.some(id => typeof id !== 'string') || new Set(input.bindingIds).size !== input.bindingIds.length)) {
     throw new BatchDomainError('invalid_input', '素材选择格式无效');
   }
-  const promptVersion = 'formula-material-combined/1';
+  const promptVersion = 'formula-material-combined/2';
   const started = db.transaction(() => {
     assertFormulaBatch(db, projectId, batchId, true);
     const view = readFormulaMaterialNotes(db, projectId, batchId);
@@ -418,19 +477,38 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
     const collection = getFormulaCollection(db, projectId, batchId);
     const selectable = new Map(view.items.filter(item => !item.excluded && item.available).map(item => [item.bindingId, item]));
     const requested = input.bindingIds ?? view.defaultSelection;
-    if (!requested.length) throw new BatchDomainError('invalid_input', view.analysisScope.basis === 'selected-scripts'
-      ? '选中的脚本没有可分析的素材，请检查素材编号，或先在第二步选中脚本'
-      : '请先导入可用的正式视频，或勾选要分析的素材');
+    if (!requested.length) throw new BatchDomainError('invalid_input', '请先导入可用的正式视频');
     for (const bindingId of requested) {
       if (!selectable.has(bindingId)) throw new BatchDomainError('invalid_input', '选中的素材已不可用或不存在，请刷新后重新选择');
     }
     const candidates = requested.map(bindingId => selectable.get(bindingId)!);
     if (!collection) throw new BatchDomainError('invalid_input', '请先导入可用的正式视频');
     const analyses = listFormulaMaterialAnalyses(db, projectId);
-    // 有当前方法的分析就不再调模型；口播镜头本来不看画面。
-    const pendingVideo = candidates.filter(item => !item.voiceOver && !analyses.has(item.source.contentFingerprint));
-    if (pendingVideo.length && !model) throw new BatchDomainError('invalid_input', '请先选「AI 模型」');
-    const visionModel = pendingVideo.length ? model : null;
+    const candidateAssetIds = [...new Set(candidates.map(item => item.source.assetId))];
+    const folderAssignments = readFormulaMaterialFolderAssignments(db, collection.id, candidateAssetIds);
+    const folderClassifications = readFormulaMaterialFolderClassifications(db, collection.id, candidateAssetIds);
+    // 画面分析和用途是两件独立的事：已有画面不能再挡住口播补用途所需的视觉观察。
+    const pendingVideo = candidates.filter(item => !analyses.has(item.source.contentFingerprint));
+    // 归类缺口：没有人工用途、也没有完成的 AI 归类；旧缓存没有用途字段时还要补文字归类。
+    const pendingClassification = candidates.filter(item => {
+      const assignment = folderAssignments.get(item.source.assetId);
+      if (assignment?.origin === 'manual') return false;
+      const record = folderClassifications.get(item.source.assetId);
+      if (record && ['assigned', 'empty', 'unknown'].includes(record.status)) return false;
+      const analysis = analyses.get(item.source.contentFingerprint);
+      const hasCachedFolders = Boolean(analysis
+        && Object.prototype.hasOwnProperty.call(analysis.analysis, 'folders'));
+      // 新分析本身带用途且从未归类过：第一步可本地落库，不需要额外模型。
+      return !(analysis && !record && hasCachedFolders);
+    });
+    const needsClassifier = pendingClassification.some(item => analyses.has(item.source.contentFingerprint));
+    if ((pendingVideo.length || needsClassifier) && !model) {
+      throw new BatchDomainError('invalid_input', '请先选「AI 模型」');
+    }
+    if (needsClassifier && !model?.classify) {
+      throw new BatchDomainError('invalid_input', '所选模型不支持按已有观察补归类，请换一个支持画面理解的模型');
+    }
+    const visionModel = (pendingVideo.length || needsClassifier) ? model : null;
     if (visionModel) {
       const active = db.prepare("SELECT count(*) AS count FROM live_mixcut_formula_material_organize_runs WHERE state='running' AND providerId=? AND updatedAt>?")
         .get(visionModel.id, new Date(Date.now() - RUN_LEASE_MS).toISOString()) as { count: number };
@@ -447,6 +525,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
     const progress = emptyProgress();
     progress.organize.total = candidates.length;
     progress.video.total = pendingVideo.length;
+    progress.classify.total = candidates.length;
     progress.speech.total = pendingSpeech.length;
     progress.speech.unconfigured = speechService.configured ? 0 : voiceoverItems.length;
     const providers = {
@@ -455,12 +534,21 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
     };
     const id = randomUUID();
     const now = new Date().toISOString();
+    const frozenInputs = candidates.map(item => ({
+      bindingId: item.bindingId,
+      assetId: item.source.assetId,
+      contentFingerprint: item.source.contentFingerprint,
+      inputFingerprint: item.inputFingerprint,
+    }));
     db.prepare(`INSERT INTO live_mixcut_formula_material_organize_runs
       (id,collectionId,providerId,providerName,model,promptVersion,inputJson,state,total,skipped,progressJson,providersJson,startedAt,updatedAt)
       VALUES (?,?,?,?,?,?,?,'running',?,?,?,?,?,?)`).run(id, collection.id, visionModel?.id ?? '', visionModel?.name ?? '', visionModel?.model ?? '', promptVersion,
-      JSON.stringify({ bindingIds: candidates.map(item => item.bindingId), vision: providers.vision, speech: providers.speech }),
+      JSON.stringify({ inputRevision: collection.revision, bindingIds: frozenInputs.map(item => item.bindingId),
+        inputs: frozenInputs, vision: providers.vision, speech: providers.speech }),
       candidates.length, candidates.length - pendingVideo.length, JSON.stringify(progress), JSON.stringify(providers), now, now);
-    return { id, collectionId: collection.id, candidates, pendingVideo, pendingSpeech, analyses, speechService, visionModel,
+    return { id, collectionId: collection.id, collectionRevision: collection.revision,
+      candidates, pendingVideo, pendingClassification, pendingSpeech,
+      analyses, folderAssignments, folderClassifications, speechService, visionModel,
       speechIdentityJson, speechCaches, progress, skipped: candidates.length - pendingVideo.length };
   }).immediate();
   const controller = new AbortController();
@@ -471,15 +559,105 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
   const signal = AbortSignal.any([controller.signal, ...(input.signal ? [input.signal] : [])]);
   const errors: FormulaMaterialOrganizeRun['errors'] = [];
   const done = new Set<string>();
+  const classificationCounted = new Set<string>();
+  const supersededItems = new Set<string>();
+  let currentInputRevision = started.collectionRevision;
+  let currentInputFingerprints = new Map(started.candidates.map(item => [item.bindingId, item.inputFingerprint]));
   let skipped = started.skipped;
+  function refreshCurrentInputFingerprints(): void {
+    const collection = getFormulaCollection(db, projectId, batchId);
+    if (!collection || collection.revision === currentInputRevision) return;
+    // 只有资料集合版本变化时才重读输入；人工改用途不动集合版本，也不会误判输入过期。
+    const latest = readFormulaMaterialNotes(db, projectId, batchId);
+    currentInputFingerprints = new Map(latest.items.map(item => [item.bindingId, item.inputFingerprint]));
+    currentInputRevision = collection.revision;
+  }
+  function inputIsCurrent(item: FormulaMaterialNoteItem): boolean {
+    refreshCurrentInputFingerprints();
+    return currentInputFingerprints.get(item.bindingId) === item.inputFingerprint;
+  }
+  function markSuperseded(item: FormulaMaterialNoteItem): void {
+    if (supersededItems.has(item.bindingId)) return;
+    supersededItems.add(item.bindingId);
+    skipped += 1;
+  }
   function assertRunActive() {
     assertFormulaBatch(db, projectId, batchId, true);
     const row = db.prepare('SELECT state,updatedAt FROM live_mixcut_formula_material_organize_runs WHERE id=?').get(started.id) as { state: string; updatedAt: string };
     if (row.state !== 'running' || Date.now() - Date.parse(row.updatedAt) > RUN_LEASE_MS) throw new BatchDomainError('conflict', '这次分析已失效，请刷新后继续未完成项');
   }
+  function assertInputCurrent(item: FormulaMaterialNoteItem): void {
+    assertRunActive();
+    if (!inputIsCurrent(item)) throw new BatchDomainError('conflict', '素材输入已变更，本次结果已丢弃');
+  }
   function writeProgress() {
     db.prepare("UPDATE live_mixcut_formula_material_organize_runs SET progressJson=?,succeeded=?,skipped=?,errorsJson=?,updatedAt=? WHERE id=? AND state='running'")
       .run(JSON.stringify(started.progress), done.size, skipped, JSON.stringify(errors), new Date().toISOString(), started.id);
+  }
+  function manualFolder(item: FormulaMaterialNoteItem): boolean {
+    return started.folderAssignments.get(item.source.assetId)?.origin === 'manual';
+  }
+  function classificationAlreadyDone(item: FormulaMaterialNoteItem): boolean {
+    const status = started.folderClassifications.get(item.source.assetId)?.status;
+    return Boolean(status && ['assigned', 'empty', 'unknown'].includes(status));
+  }
+  function classifyFromRaw(item: FormulaMaterialNoteItem, raw: unknown,
+    source: 'vision' | 'cached_observation', analysisId: string | null): void {
+    const prediction = readFormulaMaterialFolderPrediction(raw);
+    const applied = applyFormulaMaterialFolderClassification(db, projectId, batchId, {
+      assetId: item.source.assetId,
+      prediction,
+      source,
+      analysisId,
+      contentFingerprint: item.source.contentFingerprint,
+      provider: started.visionModel
+        ? { id: started.visionModel.id, name: started.visionModel.name, model: started.visionModel.model }
+        : null,
+      assertActive: () => assertInputCurrent(item),
+    });
+    if (applied.protectedByManual) {
+      if (!classificationCounted.has(item.bindingId)) {
+        classificationCounted.add(item.bindingId);
+        started.progress.classify.done += 1;
+        started.progress.classify.manual += 1;
+      }
+      return;
+    }
+    if (prediction.status === 'invalid') {
+      started.progress.classify.failed += 1;
+      errors.push({ bindingId: item.bindingId, stage: 'classify', message: prediction.reason });
+      return;
+    }
+    if (!classificationCounted.has(item.bindingId)) {
+      classificationCounted.add(item.bindingId);
+      started.progress.classify.done += 1;
+      if (prediction.status === 'empty') started.progress.classify.empty += 1;
+      if (prediction.status === 'unknown') started.progress.classify.unknown += 1;
+    }
+  }
+  function recordClassificationFailure(item: FormulaMaterialNoteItem, message: string,
+    source: 'vision' | 'cached_observation', analysisId: string | null): void {
+    const applied = applyFormulaMaterialFolderClassification(db, projectId, batchId, {
+      assetId: item.source.assetId,
+      prediction: { status: 'failed', folders: [], rejected: [], reason: message },
+      source,
+      analysisId,
+      contentFingerprint: item.source.contentFingerprint,
+      provider: started.visionModel
+        ? { id: started.visionModel.id, name: started.visionModel.name, model: started.visionModel.model }
+        : null,
+      assertActive: () => assertInputCurrent(item),
+    });
+    if (applied.protectedByManual) {
+      if (!classificationCounted.has(item.bindingId)) {
+        classificationCounted.add(item.bindingId);
+        started.progress.classify.done += 1;
+        started.progress.classify.manual += 1;
+      }
+      return;
+    }
+    started.progress.classify.failed += 1;
+    errors.push({ bindingId: item.bindingId, stage: 'classify', message });
   }
   function update(state: FormulaMaterialOrganizeRun['state'], message: string | null = null) {
     db.prepare("UPDATE live_mixcut_formula_material_organize_runs SET state=?,succeeded=?,skipped=?,errorsJson=?,progressJson=?,message=?,updatedAt=? WHERE id=? AND state='running'")
@@ -499,10 +677,11 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
         VALUES (?,?,?,?,?,?,?,?,?,?)`);
       const maxRevision = db.prepare('SELECT max(revision) AS revision FROM live_mixcut_formula_material_profiles WHERE bindingId=?');
       for (const entry of entries) {
+        const item = candidateById.get(entry.bindingId)!;
+        if (!inputIsCurrent(item)) { markSuperseded(item); continue; }
         const current = latest.get(entry.bindingId) as { id: string; origin: 'ai' | 'manual' } | undefined;
         if ((current?.id ?? null) !== entry.expectedProfileId) { superseded++; continue; }
         if (current?.origin === 'manual') { superseded++; continue; }
-        const item = candidateById.get(entry.bindingId)!;
         const revision = Number((maxRevision.get(entry.bindingId) as { revision: number | null }).revision ?? 0) + 1;
         insert.run(randomUUID(), started.collectionId, entry.bindingId, revision, entry.inputFingerprint,
           JSON.stringify(item.source), JSON.stringify(entry.content), 'ai', JSON.stringify(entry.provenance), new Date().toISOString());
@@ -530,6 +709,24 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
       });
       drafts.set(item.bindingId, draft);
       started.progress.organize.done += 1;
+      // 用途是独立字段：先复用已有结果；新分析里带着用途时在这里直接落库，
+      // 不需要为了归类再读一遍媒体或再点一个按钮。
+      if (manualFolder(item)) {
+        classificationCounted.add(item.bindingId);
+        started.progress.classify.done += 1;
+        started.progress.classify.manual += 1;
+      } else if (classificationAlreadyDone(item)) {
+        classificationCounted.add(item.bindingId);
+        started.progress.classify.done += 1;
+      } else {
+        const cached = started.analyses.get(item.source.contentFingerprint);
+        // 上次归类已明确失败时不在本地重放同一份旧值；交给工作池里的文字
+        // 补归类重试，避免一条失败记两次，也让“重试”真的调用模型。
+        if (cached && !started.folderClassifications.has(item.source.assetId)
+          && Object.prototype.hasOwnProperty.call(cached.analysis, 'folders')) {
+          classifyFromRaw(item, cached.analysis.folders, 'cached_observation', cached.id);
+        }
+      }
       if (item.profile?.origin === 'manual') { done.add(item.bindingId); continue; }
       const analysis = started.analyses.get(item.source.contentFingerprint);
       const content = analysis ? mergeFormulaMaterialContent(draft, analysis.analysis) : draft;
@@ -538,7 +735,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
       const changed = !item.profile || item.profile.inputFingerprint !== item.inputFingerprint
         || currentVisual !== visual || !sameMaterialContent(item.profile.content, content);
       if (changed) responseEntries(localEntries, item, content, analysis, visual);
-      // 口播只看底稿；已经分析过画面的非口播也在这里补齐说明，不需要再调模型。
+      // 画面已经看过的素材在这里补齐说明，不需要再调模型。
       // 口播还要等原声结果；未配置识别服务时按底稿直接算完成。
       if (visual || (item.voiceOver && !pendingSpeechIds.has(item.bindingId))) done.add(item.bindingId);
     }
@@ -637,6 +834,19 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
             provider: { id: visionModel.id, name: visionModel.name, model: visionModel.model } });
           // 画面分析已经按内容保存，这一步就算完成；人工说明可能让说明写入被跳过。
           done.add(item.bindingId);
+          // 归类与画面分开记账：用途响应格式错只记归类失败，不删刚保存的画面资料。
+          try {
+            // 模型漏掉 folders 是格式错误，不是「明确没有用途」；后者必须返回空数组。
+            classifyFromRaw(item, analysis.folders, 'vision', saved.id);
+          } catch (error) {
+            signal.throwIfAborted();
+            if (!inputIsCurrent(item)) {
+              markSuperseded(item);
+              return;
+            }
+            started.progress.classify.failed += 1;
+            errors.push({ bindingId: item.bindingId, stage: 'classify', message: describeClassificationFailure(error, timeoutMs) });
+          }
           const content = mergeFormulaMaterialContent(drafts.get(item.bindingId)!, analysis);
           commitQueue.push({ bindingId: item.bindingId, inputFingerprint: item.inputFingerprint,
             expectedProfileId: profileAfterDraft.get(item.bindingId) ?? null, content,
@@ -653,6 +863,54 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
         errors.push({ bindingId: item.bindingId, stage: 'video', message: describeAnalysisFailure(error, timeoutMs) });
         started.progress.video.failed += 1;
         done.delete(item.bindingId);
+      } finally { writeProgress(); }
+    };
+    const analyzeCachedClassification = async (item: FormulaMaterialNoteItem) => {
+      const timeoutMs = input.visionTimeoutMs ?? VISION_TIMEOUT_MS;
+      const itemSignal = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
+      const analysis = started.analyses.get(item.source.contentFingerprint);
+      try {
+        if (!analysis) throw new BatchDomainError('conflict', '这段素材还没有可复用的画面观察，请重新分析');
+        assertRunActive();
+        const classify = started.visionModel?.classify;
+        if (!classify) throw new BatchDomainError('invalid_input', '所选模型不支持按已有观察补归类');
+        const speechEntry = item.voiceOver ? started.speechCaches.get(item.source.contentFingerprint) : undefined;
+        const speechRange = speechEntry?.status === 'transcribed'
+          ? formulaSpeechCacheRange(speechEntry, item.source.voLine) : null;
+        const result = await callWithRateLimit(itemSignal, () => classify({
+          signal: itemSignal,
+          sourceName: item.source.filename,
+          logicalCode: item.source.logicalCode,
+          materialFields: item.source.table?.fields ?? {},
+          summary: analysis.analysis.summary,
+          scenes: analysis.analysis.scenes.map(scene => scene.description).filter(Boolean),
+          sellingPoints: analysis.analysis.sellingPoints,
+          semanticTags: analysis.analysis.semanticTags,
+          actionDescription: analysis.analysis.action?.description ?? null,
+          speechText: speechRange?.text ?? (speechEntry?.status === 'transcribed' ? speechEntry.text : null),
+        }), true);
+        signal.throwIfAborted();
+        assertRunActive();
+        if (!result || typeof result !== 'object') throw new Error('自动归类没有返回 JSON');
+        classifyFromRaw(item, result.folders, 'cached_observation', analysis.id);
+      } catch (error) {
+        signal.throwIfAborted();
+        if (!inputIsCurrent(item)) {
+          markSuperseded(item);
+          return;
+        }
+        const message = describeClassificationFailure(error, timeoutMs);
+        try {
+          recordClassificationFailure(item, message, 'cached_observation', analysis?.id ?? null);
+        } catch (recordError) {
+          signal.throwIfAborted();
+          if (!inputIsCurrent(item)) {
+            markSuperseded(item);
+            return;
+          }
+          started.progress.classify.failed += 1;
+          errors.push({ bindingId: item.bindingId, stage: 'classify', message: describeClassificationFailure(recordError, timeoutMs) });
+        }
       } finally { writeProgress(); }
     };
     const analyzeSpeech = async (item: FormulaMaterialNoteItem) => {
@@ -703,10 +961,14 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
         done.delete(item.bindingId);
       } finally { writeProgress(); }
     };
-    type AnalysisWork = { kind: 'video'; item: FormulaMaterialNoteItem } | { kind: 'speech'; item: FormulaMaterialNoteItem };
-    // 画面和口播放在同一个队列里，共用 4 个名额。
+    type AnalysisWork = { kind: 'video'; item: FormulaMaterialNoteItem } | { kind: 'speech'; item: FormulaMaterialNoteItem }
+      | { kind: 'classify'; item: FormulaMaterialNoteItem };
+    const cachedClassificationWork = started.pendingClassification.filter(item =>
+      started.analyses.has(item.source.contentFingerprint) && !classificationCounted.has(item.bindingId));
+    // 画面、补归类和口播放在同一个队列里，共用 4 个名额。
     const work: AnalysisWork[] = [
       ...started.pendingVideo.map(item => ({ kind: 'video' as const, item })),
+      ...cachedClassificationWork.map(item => ({ kind: 'classify' as const, item })),
       ...started.pendingSpeech.map(item => ({ kind: 'speech' as const, item })),
     ];
     const runners = Array.from({ length: Math.min(MAX_ANALYSIS_CONCURRENCY, work.length) }, async () => {
@@ -715,7 +977,10 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
         if (!await gate.acquire(signal)) return;
         const next = work[cursor++];
         if (!next) { gate.release(); return; }
-        try { await (next.kind === 'video' ? analyzeVideo(next.item) : analyzeSpeech(next.item)); } finally { gate.release(); }
+        try {
+          await (next.kind === 'video' ? analyzeVideo(next.item)
+            : next.kind === 'classify' ? analyzeCachedClassification(next.item) : analyzeSpeech(next.item));
+        } finally { gate.release(); }
       }
     });
     try { await Promise.all(runners); } finally { clearInterval(recovery); }

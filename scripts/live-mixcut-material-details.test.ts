@@ -27,6 +27,7 @@ try {
   const { checkBatchProductionReadiness } = await import('../lib/live-mixcut/readiness.ts');
   const { schemaUpgradeRuntimePaths } = await import('../lib/schema-upgrade/runtime.ts');
   const { LIVE_MIXCUT_MIGRATIONS } = await import('../lib/live-mixcut/schema.ts');
+  const latestSchemaVersion = LIVE_MIXCUT_MIGRATIONS.at(-1)?.version;
   const { createBatchProduction, createBatchProductionVersion, updateBatchProductionStatus } =
     await import('../lib/live-mixcut/versions.ts');
   const { registerManagedCopy } = await import('../lib/live-mixcut/media-catalog.ts');
@@ -62,8 +63,9 @@ try {
     false);
   const migrated = await checkBatchProductionReadiness(options);
   assert.equal(migrated.available, true);
-  assert.equal(migrated.targetVersion, 15);
+  assert.equal(migrated.targetVersion, latestSchemaVersion);
   assert.equal(migrated.appliedVersions.includes(15), true);
+  assert.equal(migrated.appliedVersions.includes(16), true);
   assert.equal((db.prepare("SELECT name FROM live_mixcut_projects WHERE id='legacy-batch'").get() as { name: string } | undefined)?.name, '旧批次',
     '升级保留已有批次资料');
   assert.equal(Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE name='live_mixcut_formula_material_detail_versions'").get()),
@@ -71,7 +73,8 @@ try {
   const rerun = await checkBatchProductionReadiness(options);
   assert.equal(rerun.available, true);
   assert.equal(rerun.schemaState, 'current');
-  assert.equal((db.prepare('SELECT count(*) AS count FROM live_mixcut_schema_migrations WHERE version=15').get() as { count: number }).count,
+  assert.equal((db.prepare('SELECT count(*) AS count FROM live_mixcut_schema_migrations WHERE version=?')
+    .get(latestSchemaVersion) as { count: number }).count,
     1, '重复安全检查不会重复迁移');
   seedLiveMixcutProjects(options, ['p']);
   assert.equal((await checkBatchProductionReadiness(options)).available, true);
