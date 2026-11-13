@@ -1,6 +1,7 @@
 # 14：完整流程与实拍验收交接
 
 Status: ready-for-agent
+Execution: claimed
 Blocked by: 12 300 条素材浏览与窗口适配; 13 新旧批次升级与兼容收口
 
 依据：[实施规格](../spec.md) · [父任务 01](../issues/01-material-folders.md)。本任务已获用户确认；前置依赖全部完成后可领取。
