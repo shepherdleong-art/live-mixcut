@@ -1,6 +1,7 @@
 # 10：默认素材池接通脚本与配镜
 
 Status: ready-for-agent
+Execution: claimed
 Blocked by: 03 原始文件名导入与自动编号; 06 原始口播识别与原声引用
 
 依据：[实施规格](../spec.md) · [父任务 01](../issues/01-material-folders.md)。本任务已获用户确认；前置依赖全部完成后可领取。
