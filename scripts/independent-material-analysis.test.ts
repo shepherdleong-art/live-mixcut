@@ -77,6 +77,7 @@ try {
     }
     return Response.json({ choices: [{ message: { content: JSON.stringify({ summary: '实际抽帧的蓝色画面', sellingPoints: [], semanticTags: [],
       action: { description: '蓝色画面', kind: 'continuous', startFrame: 1, endFrame: total }, qualityIssues: [], coverFrames: [],
+      folders: [],
     }) } }] });
   };
   notes = await read(await materials.POST(json(url, { expectedRevision: notes.revision, visionProviderId: provider.id }), route));
@@ -88,6 +89,7 @@ try {
   assert.deepEqual(notes.run.progress, {
     organize: { total: 1, done: 1, failed: 0 }, video: { total: 1, done: 1, failed: 0 },
     speech: { total: 0, done: 0, failed: 0, noSpeech: 0, noAudio: 0, unconfigured: 0 },
+    classify: { total: 1, done: 1, failed: 0, empty: 1, unknown: 0, manual: 0 },
   });
   const light = await read(await materials.GET(new NextRequest(`${url}&progress=1`), route));
   assert.deepEqual(light.run.progress, notes.run.progress, '动态轮询只取轻量进度');
@@ -126,9 +128,12 @@ try {
   await read(await assets.POST(new NextRequest(`http://localhost/api/live-mixcut/assets/import?projectId=${project.id}&formulaBatchId=${project.batchId}`, { method: 'POST', body: voiceForm })));
   notes = await read(await materials.GET(new NextRequest(url), route));
   const voiceItem = notes.items.find((entry: { logicalCode: string }) => entry.logicalCode === 'VO1');
-  notes = await read(await materials.POST(json(url, { expectedRevision: notes.revision, bindingIds: [voiceItem.bindingId] }), route));
-  assert.equal(visualCalls, 2, '纯口播无视觉模型运行不调用画面模型');
-  assert.equal(notes.run.providers.vision, null, '公共接口允许纯口播省略视觉模型');
+  notes = await read(await materials.POST(json(url, {
+    expectedRevision: notes.revision, bindingIds: [voiceItem.bindingId], visionProviderId: provider.id,
+  }), route));
+  assert.equal(visualCalls, 3, '口播也补用途所需的视觉观察');
+  assert.equal(notes.run.providers.vision.id, provider.id);
+  assert(notes.items.find((entry: { logicalCode: string }) => entry.logicalCode === 'VO1').analysis);
   assert.equal(notes.items.find((entry: { logicalCode: string }) => entry.logicalCode === 'VO1').speech.status, 'unconfigured');
 
   const thirdVideo = path.join(root, 'G3_红色细节.mp4');

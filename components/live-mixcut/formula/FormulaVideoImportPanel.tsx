@@ -14,7 +14,7 @@ type NotesView = FormulaMaterialNotesView & { videoProviders?: MaterialModel[] }
 
 function needsVision(items: readonly FormulaMaterialNoteItem[], bindingIds: readonly string[]): boolean {
   const selected = new Set(bindingIds);
-  return items.some(item => selected.has(item.bindingId) && !item.voiceOver && !item.analysis);
+  return items.some(item => selected.has(item.bindingId) && item.needsModel);
 }
 
 async function read<T>(response: Response): Promise<T> {
@@ -107,7 +107,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
   const analysisBindingIds = notes?.defaultSelection ?? [];
   const models = notes?.videoProviders;
   const selectedModelId = models?.some(model => model.id === aiModelId) ? aiModelId : '';
-  const requiresVision = items.some(item => analysisBindingIds.includes(item.bindingId) && !item.voiceOver && !item.analysis);
+  const requiresModel = items.some(item => analysisBindingIds.includes(item.bindingId) && item.needsModel);
   const detailViewItem = view?.items.find(item => item.assetId === detailAssetId) ?? null;
   const detailCandidates = detailViewItem
     ? items.filter(item => detailViewItem.sources.some(source => source.bindingId === item.bindingId)) : [];
@@ -140,12 +140,13 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
         body: JSON.stringify({ expectedRevision: current.revision, bindingIds, visionProviderId: requiresVision ? modelId : null }) }));
       controller.signal.throwIfAborted();
       setNotes({ ...next, videoProviders: current.videoProviders });
+      await loadView();
       await onChanged();
     } catch (err) {
       if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '分析失败');
       await loadNotes().catch(() => {});
     } finally { if (organizeRef.current === controller) { organizeRef.current = null; setOrganizing(false); } }
-  }, [notesUrl, readOnly, onChanged, loadNotes]);
+  }, [notesUrl, readOnly, onChanged, loadNotes, loadView]);
 
   async function stopOrganize(): Promise<boolean> {
     if (stopping) return false;
@@ -158,6 +159,8 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
           body: JSON.stringify({ action: 'cancel', runId: latest.run.id, expectedRevision: latest.revision }) }));
         setNotes({ ...next, videoProviders: latest.videoProviders });
       }
+      // 停止不是丢弃：已完成的分析与归类要立即回填到文件夹列表和计数。
+      await loadView();
       return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : '停止失败，请重试');
@@ -168,6 +171,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
     if (!running && !organizing) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setInterval> | null = null;
+    let lastResultViewKey = '';
     const tick = async () => {
       try {
         // 运行中只取轻量进度；结束后再取一次完整素材列表。
@@ -176,18 +180,26 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
         if (progress.run?.state === 'running') sawRunning.current = true;
         if (progress.run) {
           setNotes(current => current?.run ? { ...current, run: { ...current.run, ...progress.run } } : current);
+          // 每完成一条就回填文件夹计数和列表；切文件夹、改用途仍只走本地 API。
+          const resultViewKey = `${progress.run.succeeded}:${progress.run.progress.video.done}:`
+            + `${progress.run.progress.classify.done}:${progress.run.state}`;
+          if (resultViewKey !== lastResultViewKey) {
+            lastResultViewKey = resultViewKey;
+            await loadView();
+          }
         }
         // 只在新运行真的跑过之后再收尾，避免第一次轮询读到上一条已完成的记录。
         if (sawRunning.current && progress.run && progress.run.state !== 'running') {
           if (timer) clearInterval(timer);
           timer = null;
           await loadNotes();
+          await loadView();
         }
       } catch { /* 下一拍再试 */ }
     };
     timer = setInterval(() => { void tick(); }, 1500);
     return () => { if (timer) clearInterval(timer); controller.abort(); };
-  }, [running, organizing, notesUrl, loadNotes]);
+  }, [running, organizing, notesUrl, loadNotes, loadView]);
   useEffect(() => () => { controllerRef.current?.abort(); organizeRef.current?.abort(); }, []);
 
   async function upload(files: File[]) {
@@ -266,11 +278,11 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
       : notes.run.succeeded > 0 ? '部分完成' : '未完成'
     : '';
   const toolsPanel = <details open={items.length === 0} className={browserStyles.toolsDetails}>
-    <summary>导入与分析 · {items.length} 个来源</summary>
+    <summary>导入与分析 · {items.length} 个来源{runText ? ` · ${runText}` : ''}</summary>
     <div className={browserStyles.toolsPopover}>
       {notice}
       <h2 className="sr-only">素材文件夹与画面分析</h2>
-      <p className="text-xs leading-5 text-ink-secondary">导入原始视频后按七类用途浏览；分类勾选即保存，不移动或重命名原文件。没有编号的素材自动获得软件编号，全部素材默认参与后续取用。</p>
+      <p className="text-xs leading-5 text-ink-secondary">导入原始视频后按七类用途浏览；分类勾选即保存，不移动或重命名原文件。没有编号的素材自动获得软件编号，全部可用原片默认参与画面分析和自动归类，口播取段仍按实际原声。</p>
       {aiControls}
       <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-hairline bg-surface px-2 py-1.5">
         <p className="text-xs font-medium text-ink">导入素材</p>
@@ -299,27 +311,29 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
         <div className="flex flex-wrap items-center gap-2">
           {running || organizing
             ? <button type="button" className="btn-secondary" disabled={stopping} onClick={() => void stopOrganize()}>{stopping ? '正在停止…' : '停止本次分析'}</button>
-            : <button type="button" className="btn-primary" disabled={readOnly || !analysisBindingIds.length || (requiresVision && !selectedModelId) || busy}
+            : <button type="button" className="btn-primary" disabled={readOnly || !analysisBindingIds.length || (requiresModel && !selectedModelId) || busy}
               onClick={() => { if (notes) void organize(notes, analysisBindingIds, selectedModelId); }}>分析素材</button>}
           <span className="text-xs text-ink-secondary">{analysisBindingIds.length} 段{runText ? ` · ${runText}` : ''}</span>
           {notes?.speechService && <span className={`text-xs ${notes.speechService.configured ? 'text-ink-tertiary' : 'text-warn'}`}>
             原声：{notes.speechService.name} · {notes.speechService.configured ? '已配置' : '未配置'}
           </span>}
           <details className="ml-auto text-xs text-ink-secondary"><summary className="cursor-pointer">分析范围与重试</summary>
-            <p className="mt-1 max-w-xl">按当前分析范围一次处理；文件夹浏览和多窗口改动不影响正在进行的分析。停止或失败后再次点「分析素材」只补没完成的项，已缓存的不重复调模型。</p>
+            <p className="mt-1 max-w-xl">默认分析当前全部可用原片，没有脚本或编号也会分析；文件夹浏览和多窗口改动不影响正在进行的分析。停止或失败后再次点「分析素材」只补没完成的项，已缓存的不重复调模型。</p>
           </details>
         </div>
-        {requiresVision && !selectedModelId && <p className="text-xs text-warn">要分析画面，先在「AI 模型」里选一个支持视觉理解的模型；也可以先导入视频并手动填写说明。</p>}
+        {requiresModel && !selectedModelId && <p className="text-xs text-warn">要分析画面或按已有观察补归类，先在「AI 模型」里选一个支持视觉理解的模型；也可以先导入视频并手动填写说明。</p>}
         {notes?.run && <details open={running} className="space-y-2 text-xs text-ink-secondary">
           <summary className="cursor-pointer">本次分析结果{notes.run.message ? `：${runText} ${notes.run.message}` : `：${runText}`}</summary>
           <div className="mt-2 space-y-2">
             {stage('第 1 步 整理（本地）', runProgress?.organize)}
             {stage('第 2 步 画面', runProgress?.video)}
+            {stage('第 2 步 自动归类', runProgress?.classify)}
             {stage('第 2 步 口播', runProgress?.speech)}
             {errors.length > 0 && <div className="space-y-2">
               <p className="text-xs text-fail">失败 {errors.length} 条，按阶段和原因分组：</p>
               <ul className="space-y-1 text-xs text-fail">{visibleErrorGroups.map((group, i) => <li key={i}>
-                <p>{group.stage === 'organize' ? '整理' : group.stage === 'video' ? '画面' : '口播'}：{group.message}（{group.bindingIds.length} 条）</p>
+                <p>{group.stage === 'organize' ? '整理' : group.stage === 'video' ? '画面'
+                  : group.stage === 'classify' ? '自动归类' : '口播'}：{group.message}（{group.bindingIds.length} 条）</p>
                 <p className="break-all text-ink-tertiary">{group.bindingIds.map(id => notes.items.find(note => note.bindingId === id)?.sourceName ?? id).join('、')}</p>
               </li>)}</ul>
               {errorGroups.length > 5 && <button type="button" className="btn-secondary" onClick={() => setShowAllErrors(value => !value)}>{showAllErrors ? '收起失败原因' : `展开全部 ${errorGroups.length} 组`}</button>}

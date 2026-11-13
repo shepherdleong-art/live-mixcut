@@ -29,6 +29,7 @@ try {
   const { registerManagedCopy } = await import('../lib/live-mixcut/media-catalog.ts');
   const { registerFormulaAssetBinding } = await import('../lib/live-mixcut/formula/material-bindings.ts');
   const { readFormulaMaterialNotes, organizeFormulaMaterialNotes } = await import('../lib/live-mixcut/formula/material-notes.ts');
+  const { readFormulaMaterialView } = await import('../lib/live-mixcut/formula/material-view.ts');
   const { createFormulaImportSession, confirmFormulaImportSession } = await import('../lib/live-mixcut/formula/import-store.ts');
   const { saveFormulaSettings } = await import('../lib/live-mixcut/formula/settings-store.ts');
   const { createFormulaGenerationRequest } = await import('../lib/live-mixcut/formula/generation.ts');
@@ -84,7 +85,7 @@ try {
       active.current -= 1;
       return { method, durationUs: 3_000_000, summary: '画面', sellingPoints: [], semanticTags: [], qualityIssues: [],
         coverFrameTimesUs: [], usableRanges: [{ startUs: 0, endUs: 3_000_000, qualityScore: 1 }],
-        scenes: [{ startUs: 0, endUs: 3_000_000, description: '画面', labels: [], qualityScore: 1 }] };
+        scenes: [{ startUs: 0, endUs: 3_000_000, description: '画面', labels: [], qualityScore: 1 }], folders: [] };
     } });
 
   // 画面与口播共用 4 路工作池，合计不超过 4。
@@ -120,7 +121,10 @@ try {
   assert.equal(firstVo.speech?.inUs, 1_200_000, '实际说话起点，不能伸进剪掉的口令');
   assert.equal(firstVo.speech?.outUs, 2_200_000, '结束各加 0.2 秒');
   assert.equal(firstVo.speech?.plannedLine, null);
-  assert.equal(firstVo.analysis, null, '口播不看画面');
+  assert(firstVo.analysis, '口播也补用途所需的视觉观察');
+  const voiceView = readFormulaMaterialView(db, 'p', batchA).items.find(item => item.assetId === voA1)!;
+  assert.equal(voiceView.usableInUs, firstVo.speech?.inUs, '口播取段仍按实际原声，不拿抽帧区间');
+  assert.equal(voiceView.usableOutUs, firstVo.speech?.outUs);
   assert.equal(notes.run?.succeeded, 4);
 
   // 换批次复用同一内容：不再调识别服务。
@@ -263,14 +267,14 @@ try {
   const callsBeforeJ = asrCalls;
   let notesJ = readFormulaMaterialNotes(db, 'p', batchJ);
   notesJ = await organizeFormulaMaterialNotes(db, 'p', batchJ,
-    { expectedRevision: notesJ.revision, rateLimitDelaysMs: [1, 1, 1] }, null);
+    { expectedRevision: notesJ.revision, rateLimitDelaysMs: [1, 1, 1] }, vision({ current: 0, max: 0 }));
   assert.equal(asrCalls, callsBeforeJ + 4, '持续 429 恰好请求四次');
   assert.equal(notesJ.run?.state, 'failed');
   assert.equal(notesJ.run?.progress.speech.failed, 1);
   assert.equal(readFormulaSourceSpeechCache(db, 'p', notesJ.items[0].source.contentFingerprint, identityJson), null, '失败不写缓存');
   asrAlways429 = false;
 
-  // 第四次成功：结果正常保存，纯口播不需要视觉模型。
+  // 第四次成功：结果正常保存，口播同样补视觉观察。
   const batchK = createBatchProduction(db, 'p', '末次成功', undefined, { planningMode: 'formula' });
   const limitedAssetK = await video('VO9_末次成功', true);
   registerFormulaAssetBinding(db, 'p', batchK, { assetId: limitedAssetK, sourcePath: '素材/VO9_末次成功.mp4' });
@@ -279,10 +283,10 @@ try {
   const callsBeforeK = asrCalls;
   let notesK = readFormulaMaterialNotes(db, 'p', batchK);
   notesK = await organizeFormulaMaterialNotes(db, 'p', batchK,
-    { expectedRevision: notesK.revision, rateLimitDelaysMs: [1, 1, 1] }, null);
+    { expectedRevision: notesK.revision, rateLimitDelaysMs: [1, 1, 1] }, vision({ current: 0, max: 0 }));
   assert.equal(asrCalls, callsBeforeK + 4, '前三次限流、第四次成功也恰好请求四次');
   assert.equal(notesK.run?.state, 'completed');
-  assert.equal(notesK.run?.providers.vision, null);
+  assert.equal(notesK.run?.providers.vision?.id, 'speech-pool-vision');
   assert.equal(readFormulaSourceSpeechCache(db, 'p', notesK.items[0].source.contentFingerprint, identityJson)?.status, 'transcribed');
 
   // 多段口播第一次限流、第二次成功：每段两次，重试阶段最多一路。
@@ -311,14 +315,15 @@ try {
   const callsBeforeL = asrCalls;
   let notesL = readFormulaMaterialNotes(db, 'p', batchL);
   notesL = await organizeFormulaMaterialNotes(db, 'p', batchL,
-    { expectedRevision: notesL.revision, rateLimitDelaysMs: [1, 1, 1] }, null);
+    { expectedRevision: notesL.revision, rateLimitDelaysMs: [1, 1, 1] }, vision({ current: 0, max: 0 }));
   globalThis.fetch = baseFetchL;
   assert.equal(asrCalls, callsBeforeL + 8, '四段口播每段恰好两次请求');
   assert([...asrAttempts.values()].every(value => value === 2));
   assert.equal(retryActiveL.max, 1, '429 后口播重试最多一路在飞');
   assert.equal(notesL.run?.state, 'completed');
   const callsBeforeCachedL = asrCalls;
-  notesL = await organizeFormulaMaterialNotes(db, 'p', batchL, { expectedRevision: notesL.revision }, null);
+  notesL = await organizeFormulaMaterialNotes(db, 'p', batchL,
+    { expectedRevision: notesL.revision }, vision({ current: 0, max: 0 }));
   assert.equal(asrCalls, callsBeforeCachedL, '已缓存口播不重复识别');
   asr429BeforeSuccess = null;
 

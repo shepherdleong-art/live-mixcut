@@ -29,7 +29,7 @@ import { readFormulaInputEditing } from './input-editing.ts';
 import { parseMaterialFilename } from './parse.ts';
 import { normalizeViralPlatforms } from '../viral/platforms.ts';
 import { readFormulaMaterialFolderAssignments } from './material-folder-store.ts';
-import type { FormulaMaterialFolder } from './material-folders.ts';
+import type { FormulaMaterialFolder, FormulaMaterialFolderClassificationView } from './material-folders.ts';
 import type { FormulaSavedAssetRanges } from './range-contract.ts';
 import { readFormulaMaterialDetailAssignments } from './material-detail-store.ts';
 
@@ -124,6 +124,10 @@ export interface FormulaMaterialViewItem {
   foldersRevision: number;
   /** manual 表示人工用途（包括明确清空）；null 表示从未人工改过。 */
   foldersOrigin: 'manual' | 'ai' | null;
+  /** 最近一次自动归类结果；人工用途在 notes 层合成 status='manual'。 */
+  classification: FormulaMaterialFolderClassificationView | null;
+  /** 显式分析时这段素材是否还需要模型（缺画面或缺可补的归类）。 */
+  needsModel: boolean;
   stale: boolean;
 }
 
@@ -339,7 +343,12 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
       if (saved && saved.ranges.length) {
         usableInUs = Math.min(...saved.ranges.map(range => range.inUs));
         usableOutUs = Math.max(...saved.ranges.map(range => range.outUs));
-      } else if (note.analysis) {
+      } else if (note.voiceOver && note.speech?.status === 'transcribed'
+        && note.speech.inUs !== null && note.speech.outUs !== null) {
+        // 口播继续按实际原声取段；新增的视觉观察只用于用途和说明，不改变口播区间。
+        usableInUs = note.speech.inUs;
+        usableOutUs = note.speech.outUs;
+      } else if (!note.voiceOver && note.analysis) {
         usableInUs = note.analysis.usableInUs;
         usableOutUs = note.analysis.usableOutUs;
       }
@@ -366,6 +375,8 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
         folders: folderAssignment?.folders ?? [],
         foldersRevision: folderAssignment?.revision ?? 0,
         foldersOrigin: folderAssignment?.origin ?? null,
+        classification: note.classification,
+        needsModel: note.needsModel,
         stale: note.stale,
       });
     }

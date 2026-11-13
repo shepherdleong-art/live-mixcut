@@ -7,6 +7,7 @@ import type {
   FormulaMaterialDetailsInput,
   FormulaMaterialSavedDetailChange,
 } from '@/lib/live-mixcut/formula/material-details-contract';
+import { FORMULA_MATERIAL_FOLDERS } from '@/lib/live-mixcut/formula/material-folders';
 import { VIRAL_PLATFORMS, type ViralPlatform } from '@/lib/live-mixcut/viral/platforms';
 
 type PreparedSave = {
@@ -127,6 +128,9 @@ export default function FormulaMaterialDetailsDialog({
   const actionRange = action && (action.doneUs ?? action.endUs) > action.startUs
     ? { inUs: action.startUs, outUs: action.doneUs ?? action.endUs } : null;
   const speechRange = noteRange(note);
+  const classification = item.classification;
+  const classificationLabels = classification?.folders.map(id =>
+    FORMULA_MATERIAL_FOLDERS.find(folder => folder.id === id)?.label ?? id) ?? [];
   const profileDirty = description !== item.description || category !== item.category
     || joinList(splitList(sellingPoints)) !== joinList(item.sellingPoints)
     || joinList(splitList(actions)) !== joinList(item.actions);
@@ -348,6 +352,25 @@ export default function FormulaMaterialDetailsDialog({
           {analysisGap.length > 0 && <div className="space-y-1 rounded-lg border border-warn/30 bg-warn/5 p-2">
             {analysisGap.map((message, index) => <p key={index} className="text-xs leading-5 text-warn">{message}</p>)}
           </div>}
+        </section>
+
+        <section className="space-y-2 rounded-lg border border-hairline p-3" aria-labelledby="material-classification-title">
+          <h3 id="material-classification-title" className="text-sm font-semibold text-ink">自动归类结果</h3>
+          {!classification
+            ? <p className="text-xs leading-5 text-ink-secondary">还没开始自动归类；关闭后用「分析素材」补齐。</p>
+            : classification.status === 'manual'
+              ? <p className="text-xs leading-5 text-ink-secondary">人工用途优先（{classificationLabels.join('、') || '未分类'}），AI 不会覆盖。</p>
+              : classification.status === 'assigned'
+                ? <p className="text-xs leading-5 text-ink-secondary">已自动归入：{classificationLabels.join('、')}
+                  {classification.reason ? `。${classification.reason}` : ''}</p>
+                : classification.status === 'empty'
+                  ? <p className="text-xs leading-5 text-ink-secondary">未分类：{classification.reason || '没有适用七类用途'}。未分类仍可取用。</p>
+                  : classification.status === 'unknown'
+                    ? <p className="text-xs leading-5 text-warn">候选用途不在固定词表：{classification.reason || '未识别'}。未分类仍可取用。</p>
+                    : <p className="text-xs leading-5 text-fail">自动归类失败：{classification.reason || '可重新分析重试'}。画面资料已保留，关闭后用「分析素材」重试。</p>}
+          {classification && classification.rejected.length > 0
+            && <p className="break-words text-xs leading-5 text-ink-tertiary">未采用值：{classification.rejected.join('、')}</p>}
+          <p className="text-xs leading-5 text-ink-tertiary">用途只在左侧文件夹勾选修改；这里不会启动第二次分类，也不会因归类失败删除画面资料。</p>
         </section>
 
         <section className="space-y-3 rounded-lg border border-hairline p-3" aria-labelledby="material-identity-title">

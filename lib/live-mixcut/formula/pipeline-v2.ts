@@ -286,10 +286,14 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
       const durationUs = spoken && cleaned?.status === 'transcribed' ? cleaned.mediaDurationUs
         : analysis?.durationUs ?? durations.get(binding.assetId) ?? 0;
       if (durationUs <= 0) continue;
-      const file = spoken ? schedulingFile(binding, logicalCode, durationUs, 0, durationUs, spoken)
-        : analysis ? schedulingFile(binding, logicalCode, durationUs, analysis.usableInUs, analysis.usableOutUs, null,
-          analysis.action ?? null)
-          : isVo ? schedulingFile(binding, logicalCode, durationUs, 0, durationUs, null) : null;
+      // 口播的区间只认实际原声；新增的视觉观察用于用途，不拿抽帧结果改口播取段。
+      const file = isVo
+        ? spoken ? schedulingFile(binding, logicalCode, durationUs, 0, durationUs, spoken)
+          : schedulingFile(binding, logicalCode, durationUs, 0, durationUs, null)
+        : spoken ? schedulingFile(binding, logicalCode, durationUs, 0, durationUs, spoken)
+          : analysis ? schedulingFile(binding, logicalCode, durationUs, analysis.usableInUs, analysis.usableOutUs, null,
+            analysis.action ?? null)
+            : null;
       if (file) files.push(file);
     }
     materials.push({ logicalCode, kind: first?.detectedCode?.replace(/\d+$/, '') ?? logicalCode.replace(/\d+$/, ''),

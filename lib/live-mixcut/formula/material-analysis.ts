@@ -144,7 +144,8 @@ export function formulaMaterialAnalysisGap(db: Database.Database, projectId: str
     const code = binding.logicalCode;
     if (!code || !referenced.has(code)) continue;
     if (binding.excludedReason || !binding.available) continue;
-    // 口播镜头不看画面：有效片段按原声说话起止算。
+    // 生成前缺口不要求口播画面：口播有效片段按原声说话起止算；
+    // 用途分析仍会补视觉观察，但不会拿抽帧结果冒充原声区间。
     if (details.get(binding.assetId)?.voiceOver ?? isVoiceOver(code)) continue;
     if (analysed.has(binding.contentFingerprint)) continue;
     missingByCode[code] = (missingByCode[code] ?? 0) + 1;

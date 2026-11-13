@@ -57,10 +57,9 @@ try {
     assert(fs.existsSync(input.filePath)); observed.push(input.assetId);
     const description = input.assetId===chosen.id ? '易清洁' : '展示背面';
     return {method,summary:description,sellingPoints:[description],semanticTags:[],qualityIssues:[],usableRanges:[],coverFrameTimesUs:[],
-      scenes:[{startUs:0,endUs:500_000,description,labels:[],qualityScore:0.8}]};
+      scenes:[{startUs:0,endUs:500_000,description,labels:[],qualityScore:0.8}],folders:[]};
   }};
-  // 分析画面只看非口播素材：P1 两份和 P2，各留一段有效片段和画面描述。
-  // 口播镜头走原声识别；这里只替代外部识别响应，抽音轨和清洗真实执行。
+  // 四段素材都留画面观察；口播另走原声识别，抽音轨和清洗真实执行。
   globalThis.fetch = async input => {
     assert(String(input).includes('/api/v3/auc/bigmodel/recognize/flash'));
     return Response.json({ result: { text: '易清洁。', utterances: [{ words: [{ text: '易清洁。', start_time: 200, end_time: 1000 }] }] } },
@@ -68,9 +67,9 @@ try {
   };
   notes=await organizeFormulaMaterialNotes(db,'p',batchId,{expectedRevision:notes.revision},visualModel);
   assert.equal(notes.run?.succeeded,4);
-  assert.equal(observed.length,3,'口播镜头不做画面分析');
+  assert.equal(observed.length,4,'口播镜头也补用途所需的视觉观察');
   const voice = notes.items.find(item=>item.voiceOver)!;
-  assert.equal(voice.analysis,null);
+  assert(voice.analysis,'口播镜头保存了画面观察');
   assert.equal(voice.speech?.status,'transcribed','口播原声在分析素材时识别');
   assert(voice.speech?.inUs !== null && voice.speech?.outUs !== null);
   assert(notes.items.find(item=>item.bindingId===manualItem.bindingId)?.analysis?.usableInUs === 0,'每段非口播素材都有有效片段');
@@ -83,7 +82,7 @@ try {
   notes=readFormulaMaterialNotes(db,'p',batchId);
   assert.equal(notes.items.find(item=>item.bindingId===manualItem.bindingId)?.profile?.id,saved.id);
   notes=await organizeFormulaMaterialNotes(db,'p',batchId,{expectedRevision:notes.revision},visualModel);
-  assert.equal(observed.length,3,'续做不重复调用已成功的画面分析');
+  assert.equal(observed.length,4,'续做不重复调用已成功的画面分析');
   assert.equal(notes.items.find(item=>item.bindingId===manualItem.bindingId)?.profile?.id,saved.id,'画面分析不得覆盖人工说明');
   const book=new ExcelJS.Workbook();
   book.addWorksheet('脚本').addRows([['序号','平台','镜头数','预估时长(s)','画面分镜(逻辑镜号组合)','脚本文案'],[1,'抖音',3,6,'P2 VO1 P1','易清洁。']]);
