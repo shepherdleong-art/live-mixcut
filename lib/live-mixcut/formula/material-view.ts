@@ -27,10 +27,11 @@ import { readFormulaInputs } from './import-store.ts';
 import { getFormulaCollection } from './collection-store.ts';
 import { readFormulaInputEditing } from './input-editing.ts';
 import { parseMaterialFilename } from './parse.ts';
-import { isVoiceOver } from '../scheduling/text.ts';
 import { normalizeViralPlatforms } from '../viral/platforms.ts';
 import { readFormulaMaterialFolderAssignments } from './material-folder-store.ts';
 import type { FormulaMaterialFolder } from './material-folders.ts';
+import type { FormulaSavedAssetRanges } from './range-contract.ts';
+import { readFormulaMaterialDetailAssignments } from './material-detail-store.ts';
 
 /** 来源级的旧文件名口径：与结构化资料分开保留，只作兼容来源。 */
 export interface FormulaMaterialViewFilenameFacts {
@@ -95,16 +96,27 @@ export interface FormulaMaterialViewItem {
   description: string;
   descriptionOrigin: 'ai' | 'manual' | 'table' | 'filename' | null;
   descriptionBasis: string | null;
+  /** 当前有效说明所在的绑定；人工编辑说明时以它的 profile 版本为准。 */
+  descriptionBindingId: string | null;
+  descriptionProfileId: string | null;
   category: string;
   sellingPoints: string[];
   actions: string[];
   speech: 'yes' | 'no' | 'unknown';
   voiceOver: boolean;
+  voiceOverOrigin: 'manual' | 'facts';
   wide: boolean;
   wideExperience: boolean;
+  /** 素材级有效平台限制；人工值会同步到全部来源。 */
+  platforms: ViralPlatform[];
+  platformsOrigin: 'manual' | 'source';
+  /** 平台与镜头类型人工覆盖的字段级版本；从未人工保存为 0。 */
+  detailsRevision: number;
   /** 有效片段：人工区间优先，否则用画面分析。 */
   usableInUs: number | null;
   usableOutUs: number | null;
+  /** 人工区间完整快照；有效编辑与撤销都按它的 revision/id 校验。 */
+  range: FormulaSavedAssetRanges | null;
   analysis: FormulaMaterialNoteItem['analysis'];
   /** 用途文件夹；旧资料没有该字段时为空集合（票 04 起写入）。 */
   folders: FormulaMaterialFolder[];
@@ -185,13 +197,17 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
   const folderAssignments = collection
     ? readFormulaMaterialFolderAssignments(db, collection.id, assetIds)
     : new Map();
+  const detailAssignments = collection
+    ? readFormulaMaterialDetailAssignments(db, collection.id, assetIds)
+    : new Map();
 
   // 同素材多个来源的人工值按最近修订解析；说明字段保留来源。
   const profileRows = collection && assetIds.length ? db.prepare(`SELECT p.id, p.bindingId, p.revision, p.origin, p.contentJson, p.provenanceJson, p.createdAt
     FROM live_mixcut_formula_material_profiles p
     JOIN live_mixcut_formula_asset_bindings b ON b.id = p.bindingId
     WHERE b.collectionId = ? AND b.assetId IN (${assetIds.map(() => '?').join(',')})
-    ORDER BY p.createdAt DESC, p.revision DESC`).all(collection.id, ...assetIds) as ProfileRow[] : [];
+    ORDER BY CASE p.origin WHEN 'manual' THEN 0 ELSE 1 END, p.createdAt DESC, p.revision DESC`)
+    .all(collection.id, ...assetIds) as ProfileRow[] : [];
   const latestProfile = new Map<string, ProfileRow>();
   for (const row of profileRows) {
     const binding = index.bindings.find(item => item.id === row.bindingId);
@@ -201,6 +217,7 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
 
   const rangeByAsset = new Map(ranges.items.map(item => [item.assetId, item.saved]));
   const items = new Map<string, FormulaMaterialViewItem>();
+  const anchorBindingByAsset = new Map<string, string>();
 
   // 第一遍：先建来源骨架，并把每个身份的「锚点」找出来——
   // 有表格资料的来源优先，其次是有明确文件名资料的来源；原文件名来源可以继承它。
@@ -217,7 +234,7 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
     const filename = bindingFilenameFacts(binding);
     const definition = binding.logicalCode ? definitions.get(binding.logicalCode) : undefined;
     const table = tableFacts(definition?.fields);
-    const voiceOver = isVoiceOver(binding.logicalCode ?? '');
+    const voiceOver = note.voiceOver;
     const source: FormulaMaterialViewSource = {
       bindingId: binding.id,
       assetId: binding.assetId,
@@ -242,7 +259,10 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
     };
     skeleton.set(binding.id, source);
     const currentAnchor = anchorByAsset.get(binding.assetId);
-    if (!currentAnchor || rankOf(source) > rankOf(currentAnchor)) anchorByAsset.set(binding.assetId, source);
+    if (!currentAnchor || rankOf(source) > rankOf(currentAnchor)) {
+      anchorByAsset.set(binding.assetId, source);
+      anchorBindingByAsset.set(binding.assetId, binding.id);
+    }
   }
   // 第二遍：把没有更明确资料的来源接到锚点上，避免原文件名来源排在前头丢资料。
   for (const binding of index.bindings) {
@@ -259,6 +279,14 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
       source.wide = anchor.wide;
       source.wideExperience = anchor.wideExperience;
     }
+    const detailAssignment = detailAssignments.get(binding.assetId);
+    if (detailAssignment?.platforms !== null && detailAssignment?.platforms !== undefined) {
+      source.platforms = [...detailAssignment.platforms];
+    }
+    if (detailAssignment?.voiceOver !== null && detailAssignment?.voiceOver !== undefined) {
+      source.voiceOver = detailAssignment.voiceOver;
+      if (!detailAssignment.voiceOver) source.speech = null;
+    }
     const assetRow = assets.get(binding.assetId);
     const current = items.get(binding.assetId);
     const filename = bindingFilenameFacts(binding);
@@ -270,13 +298,15 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
       // 素材级类型与全景取锚点来源（资料最全的那份），不取第一条来源。
       const anchorForAsset = anchorByAsset.get(binding.assetId) ?? source;
       const profile = latestProfile.get(binding.assetId);
+      const detailAssignment = detailAssignments.get(binding.assetId);
       let description = '';
       let descriptionOrigin: FormulaMaterialViewItem['descriptionOrigin'] = null;
       let descriptionBasis: string | null = null;
       let category = '';
       let sellingPoints: string[] = [];
       let actions: string[] = [];
-      let speech: FormulaMaterialViewItem['speech'] = anchorForAsset.voiceOver ? 'yes' : 'no';
+      const effectiveVoiceOver = detailAssignments.get(binding.assetId)?.voiceOver ?? anchorForAsset.voiceOver;
+      let speech: FormulaMaterialViewItem['speech'] = effectiveVoiceOver ? 'yes' : 'no';
       if (profile) {
         const content = JSON.parse(profile.contentJson) as NonNullable<FormulaMaterialNoteItem['profile']>['content'];
         const provenance = JSON.parse(profile.provenanceJson) as Record<string, unknown>;
@@ -286,7 +316,9 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
         category = content.category;
         sellingPoints = content.sellingPoints;
         actions = content.actions;
-        if (content.speech !== 'unknown') speech = content.speech;
+        if (detailAssignment?.voiceOver === null || detailAssignment?.voiceOver === undefined) {
+          if (content.speech !== 'unknown') speech = content.speech;
+        }
       } else if (note.analysis) {
         description = note.analysis.description;
         descriptionOrigin = 'ai';
@@ -319,9 +351,17 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
         sources: [source],
         codes: [],
         description, descriptionOrigin, descriptionBasis,
+        descriptionBindingId: profile?.bindingId ?? anchorBindingByAsset.get(binding.assetId) ?? source.bindingId,
+        descriptionProfileId: profile?.id ?? null,
         category, sellingPoints, actions, speech,
-        voiceOver: anchorForAsset.voiceOver, wide: anchorForAsset.wide, wideExperience: anchorForAsset.wideExperience,
+        voiceOver: detailAssignment?.voiceOver ?? anchorForAsset.voiceOver,
+        voiceOverOrigin: detailAssignment?.voiceOver === null || detailAssignment?.voiceOver === undefined ? 'facts' : 'manual',
+        wide: anchorForAsset.wide, wideExperience: anchorForAsset.wideExperience,
+        platforms: detailAssignment?.platforms ?? anchorForAsset.platforms,
+        platformsOrigin: detailAssignment?.platforms === null || detailAssignment?.platforms === undefined ? 'source' : 'manual',
+        detailsRevision: detailAssignment?.revision ?? 0,
         usableInUs, usableOutUs,
+        range: saved ?? null,
         analysis: note.analysis,
         folders: folderAssignment?.folders ?? [],
         foldersRevision: folderAssignment?.revision ?? 0,
@@ -357,6 +397,8 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
     const right = b.sources.map(source => source.sourcePath).sort()[0] ?? '';
     return left < right ? -1 : left > right ? 1 : 0;
   });
-  return { revision: index.revision, collectionId: collection?.id ?? null, editable: editing.editable,
+  // 资料版本取用途集合版本：说明、片段、平台、类型、编号和用途变化都会推进它，
+  // 下游不能只凭导入版本判断资料是否仍是同一份。
+  return { revision: collection?.revision ?? index.revision, collectionId: collection?.id ?? null, editable: editing.editable,
     items: ordered, codes: index.codes };
 }
