@@ -139,7 +139,7 @@ try {
     },
   }, 'PATCH');
   await page.reload({ waitUntil: 'networkidle' });
-  await expect(page.getByRole('heading', { name: '素材文件夹与画面分析' })).toBeVisible();
+  await expect(page.getByTestId('material-browser')).toBeVisible();
 
   const folderNav = page.getByLabel('素材用途');
   const previewPanel = page.getByLabel('素材预览与所属文件夹');

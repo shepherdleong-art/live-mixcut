@@ -1,12 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { FormulaMaterialIndex } from '@/lib/live-mixcut/formula/material-bindings';
 import type { FormulaMaterialContent, FormulaMaterialNoteItem, FormulaMaterialNotesView, FormulaMaterialProgressView } from '@/lib/live-mixcut/formula/material-notes';
 import type { FormulaMaterialView } from '@/lib/live-mixcut/formula/material-view';
 import { groupFormulaVideoUploads } from '@/lib/live-mixcut/formula/video-upload';
 import { fingerprintsEqual } from '@/lib/live-mixcut/fingerprint-format';
 import FormulaMaterialBrowser from './FormulaMaterialBrowser';
+import browserStyles from './formula-material-browser.module.css';
 
 type MaterialModel = { id: string; name: string; model: string };
 type NotesView = FormulaMaterialNotesView & { videoProviders?: MaterialModel[] };
@@ -191,12 +192,16 @@ function SpeechBody({ item, onEdit, busy, serviceName }: {
   </div>;
 }
 
-export default function FormulaVideoImportPanel({ projectId, batchId, inputRevision, readOnly, onChanged, aiModelId, onModelLock }: {
+export default function FormulaVideoImportPanel({ projectId, batchId, inputRevision, readOnly, onChanged, aiModelId, onModelLock, aiControls, notice }: {
   projectId: string; batchId: string; inputRevision: number; readOnly: boolean; onChanged: () => Promise<void>;
   /** 页面最上面选的「AI 模型」（工单 13），画面分析用它；空字符串表示还没选。 */
   aiModelId: string;
   /** 分析进行中时锁住「AI 模型」，停了才能换。 */
   onModelLock?: (source: string, locked: boolean) => void;
+  /** 与「导入与分析」放在同一紧凑展开区，避免额外占一行挤压素材画面。 */
+  aiControls?: ReactNode;
+  /** 锁定、修改输入等页面级提示。 */
+  notice?: ReactNode;
 }) {
   const [index, setIndex] = useState<FormulaMaterialIndex | null>(null);
   const [notes, setNotes] = useState<NotesView | null>(null);
@@ -443,75 +448,77 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
     ? running ? '正在分析' : notes.run.state === 'completed' ? '完成' : notes.run.state === 'cancelled' ? '已停止'
       : notes.run.succeeded > 0 ? '部分完成' : '未完成'
     : '';
-  return <div className="card space-y-3 p-4" aria-label="实拍视频导入与分析素材">
-    <div><h2 className="text-base font-semibold text-ink">素材文件夹与画面分析</h2>
-      <p className="mt-1 text-xs leading-5 text-ink-secondary">导入原始视频后按七类用途浏览，发现分错再勾选并立即保存。系统保留原文件名和来源路径，没有编号的素材自动获得软件编号；旧文件名里的编号、素材分组、平台标注、口播台词和全景标记仍作为兼容资料读取。全部素材默认参与后续取用，没有逐条审核或浏览进度；导入和改分类不会调用 AI，也不移动或重命名原文件。</p></div>
-    <details open={items.length === 0} className="rounded-lg border border-hairline bg-surface-subtle px-3 py-2">
-      <summary className="cursor-pointer text-xs font-medium text-ink">导入与分析素材 · 当前 {items.length} 个来源</summary>
-      <div className="mt-2 space-y-2">
-    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-hairline bg-surface px-2 py-1.5">
-      <p className="text-xs font-medium text-ink">导入素材</p>
-      <div className="flex flex-wrap gap-2">
-        <label className={`inline-flex cursor-pointer items-center rounded-lg border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus-within:ring-2 focus-within:ring-accent ${busy || !index ? 'opacity-50' : 'hover:bg-surface-subtle'}`}><span>选择视频</span>
-          <input className="sr-only" type="file" multiple accept=".mp4,.mov,.avi,.webm" aria-label="选择实拍视频" disabled={busy || !index}
-            onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; if (files.length) void upload(files); }} />
-        </label>
-        <label className={`inline-flex cursor-pointer items-center rounded-lg border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus-within:ring-2 focus-within:ring-accent ${busy || !index ? 'opacity-50' : 'hover:bg-surface-subtle'}`}><span>选择文件夹</span>
-          <input className="sr-only" type="file" multiple {...{ webkitdirectory: '' }} aria-label="选择实拍文件夹" disabled={busy || !index}
-            onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; if (files.length) void upload(files); }} />
-        </label>
-      </div>
-      {progress && <p role="status" className="text-xs text-ink-secondary">{progress}</p>}
-      {uploading && <button type="button" className="btn-secondary" onClick={() => controllerRef.current?.abort()}>停止本次导入</button>}
-      <details className="ml-auto text-xs text-ink-secondary"><summary className="cursor-pointer">格式与重复导入</summary>
-        <p className="mt-1 max-w-xl">单文件不超过 256 MiB；每次请求不超过 100 个文件、512 MiB。关闭页面后可重新选择原文件夹，已保存且内容相同的文件会跳过。同内容的新来源不重复算一条素材；同名但内容不同会分别保存。同一软件编号的几份文件会全部列出，生成时按脚本号轮流使用。</p>
-      </details>
-      {failures.length > 0 && <div className="space-y-2">
-        <ul className="max-h-28 w-full overflow-auto text-xs text-fail">{failures.map((item, i) => <li key={i}>{item.file.webkitRelativePath || item.file.name}：{item.message}</li>)}</ul>
-        <button type="button" className="btn-secondary" disabled={busy} onClick={() => void upload(failures.map(item => item.file))}>重试未完成文件</button>
-      </div>}
-    </div>
-    {error && <p role="alert" className="text-sm text-fail">{error}</p>}
-    <div className="space-y-2 rounded-lg border border-hairline bg-surface px-2 py-1.5">
-      <div className="flex flex-wrap items-center gap-2">
-        {running || organizing
-          ? <button type="button" className="btn-secondary" disabled={stopping} onClick={() => void stopOrganize()}>{stopping ? '正在停止…' : '停止本次分析'}</button>
-          : <button type="button" className="btn-primary" disabled={readOnly || !analysisBindingIds.length || (requiresVision && !selectedModelId) || !!editing || busy}
-            onClick={() => { if (notes) void organize(notes, analysisBindingIds, selectedModelId); }}>分析素材</button>}
-        <span className="text-xs text-ink-secondary">{analysisBindingIds.length} 段{runText ? ` · ${runText}` : ''}</span>
-        <span className="text-xs text-ink-tertiary">画面用页面顶部「AI 模型」</span>
-        {notes?.speechService && <span className={`text-xs ${notes.speechService.configured ? 'text-ink-tertiary' : 'text-warn'}`}>
-          原声：{notes.speechService.name} · {notes.speechService.configured ? '已配置' : '未配置'}
-        </span>}
-        <details className="ml-auto text-xs text-ink-secondary"><summary className="cursor-pointer">分析范围与重试</summary>
-          <p className="mt-1 max-w-xl">按当前分析范围一次处理；文件夹浏览和多窗口改动不影响正在进行的分析。停止或失败后再次点「分析素材」只补没完成的项，已缓存的不重复调模型。</p>
-        </details>
-      </div>
-      {requiresVision && !selectedModelId && <p className="text-xs text-warn">要分析画面，先在页面最上面选「AI 模型」；也可以先导入视频并手动填写说明。</p>}
-      {notes?.run && <details open={running} className="space-y-2 text-xs text-ink-secondary">
-        <summary className="cursor-pointer">本次分析结果{notes.run.message ? `：${runText} ${notes.run.message}` : `：${runText}`}</summary>
-        <div className="mt-2 space-y-2">
-        {stage('第 1 步 整理（本地）', runProgress?.organize)}
-        {stage('第 2 步 画面', runProgress?.video)}
-        {stage('第 2 步 口播', runProgress?.speech)}
-        {errors.length > 0 && <div className="space-y-2">
-          <p className="text-xs text-fail">失败 {errors.length} 条，按阶段和原因分组：</p>
-          <ul className="space-y-1 text-xs text-fail">{visibleErrorGroups.map((group, i) => <li key={i}>
-            <p>{group.stage === 'organize' ? '整理' : group.stage === 'video' ? '画面' : '口播'}：{group.message}（{group.bindingIds.length} 条）</p>
-            <p className="break-all text-ink-tertiary">{group.bindingIds.map(id => notes.items.find(note => note.bindingId === id)?.sourceName ?? id).join('、')}</p>
-          </li>)}</ul>
-          {errorGroups.length > 5 && <button type="button" className="btn-secondary" onClick={() => setShowAllErrors(value => !value)}>{showAllErrors ? '收起失败原因' : `展开全部 ${errorGroups.length} 组`}</button>}
-        </div>}
+  const toolsPanel = <details open={items.length === 0} className={browserStyles.toolsDetails}>
+    <summary>导入与分析 · {items.length} 个来源</summary>
+    <div className={browserStyles.toolsPopover}>
+      {notice}
+      <h2 className="sr-only">素材文件夹与画面分析</h2>
+      <p className="text-xs leading-5 text-ink-secondary">导入原始视频后按七类用途浏览；分类勾选即保存，不移动或重命名原文件。没有编号的素材自动获得软件编号，全部素材默认参与后续取用。</p>
+      {aiControls}
+      <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-hairline bg-surface px-2 py-1.5">
+        <p className="text-xs font-medium text-ink">导入素材</p>
+        <div className="flex flex-wrap gap-2">
+          <label className={`inline-flex cursor-pointer items-center rounded-lg border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus-within:ring-2 focus-within:ring-accent ${busy || !index ? 'opacity-50' : 'hover:bg-surface-subtle'}`}><span>选择视频</span>
+            <input className="sr-only" type="file" multiple accept=".mp4,.mov,.avi,.webm" aria-label="选择实拍视频" disabled={busy || !index}
+              onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; if (files.length) void upload(files); }} />
+          </label>
+          <label className={`inline-flex cursor-pointer items-center rounded-lg border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus-within:ring-2 focus-within:ring-accent ${busy || !index ? 'opacity-50' : 'hover:bg-surface-subtle'}`}><span>选择文件夹</span>
+            <input className="sr-only" type="file" multiple {...{ webkitdirectory: '' }} aria-label="选择实拍文件夹" disabled={busy || !index}
+              onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; if (files.length) void upload(files); }} />
+          </label>
         </div>
+        {progress && <p role="status" className="text-xs text-ink-secondary">{progress}</p>}
+        {uploading && <button type="button" className="btn-secondary" onClick={() => controllerRef.current?.abort()}>停止本次导入</button>}
+        <details className="ml-auto text-xs text-ink-secondary"><summary className="cursor-pointer">格式与重复导入</summary>
+          <p className="mt-1 max-w-xl">单文件不超过 256 MiB；每次请求不超过 100 个文件、512 MiB。关闭页面后可重新选择原文件夹，已保存且内容相同的文件会跳过。同内容的新来源不重复算一条素材；同名但内容不同会分别保存。</p>
+        </details>
+        {failures.length > 0 && <div className="space-y-2">
+          <ul className="max-h-28 w-full overflow-auto text-xs text-fail">{failures.map((item, i) => <li key={i}>{item.file.webkitRelativePath || item.file.name}：{item.message}</li>)}</ul>
+          <button type="button" className="btn-secondary" disabled={busy} onClick={() => void upload(failures.map(item => item.file))}>重试未完成文件</button>
+        </div>}
+      </div>
+      {error && <p role="alert" className="mt-2 text-sm text-fail">{error}</p>}
+      <div className="mt-2 space-y-2 rounded-lg border border-hairline bg-surface px-2 py-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          {running || organizing
+            ? <button type="button" className="btn-secondary" disabled={stopping} onClick={() => void stopOrganize()}>{stopping ? '正在停止…' : '停止本次分析'}</button>
+            : <button type="button" className="btn-primary" disabled={readOnly || !analysisBindingIds.length || (requiresVision && !selectedModelId) || !!editing || busy}
+              onClick={() => { if (notes) void organize(notes, analysisBindingIds, selectedModelId); }}>分析素材</button>}
+          <span className="text-xs text-ink-secondary">{analysisBindingIds.length} 段{runText ? ` · ${runText}` : ''}</span>
+          {notes?.speechService && <span className={`text-xs ${notes.speechService.configured ? 'text-ink-tertiary' : 'text-warn'}`}>
+            原声：{notes.speechService.name} · {notes.speechService.configured ? '已配置' : '未配置'}
+          </span>}
+          <details className="ml-auto text-xs text-ink-secondary"><summary className="cursor-pointer">分析范围与重试</summary>
+            <p className="mt-1 max-w-xl">按当前分析范围一次处理；文件夹浏览和多窗口改动不影响正在进行的分析。停止或失败后再次点「分析素材」只补没完成的项，已缓存的不重复调模型。</p>
+          </details>
+        </div>
+        {requiresVision && !selectedModelId && <p className="text-xs text-warn">要分析画面，先在「AI 模型」里选一个支持视觉理解的模型；也可以先导入视频并手动填写说明。</p>}
+        {notes?.run && <details open={running} className="space-y-2 text-xs text-ink-secondary">
+          <summary className="cursor-pointer">本次分析结果{notes.run.message ? `：${runText} ${notes.run.message}` : `：${runText}`}</summary>
+          <div className="mt-2 space-y-2">
+            {stage('第 1 步 整理（本地）', runProgress?.organize)}
+            {stage('第 2 步 画面', runProgress?.video)}
+            {stage('第 2 步 口播', runProgress?.speech)}
+            {errors.length > 0 && <div className="space-y-2">
+              <p className="text-xs text-fail">失败 {errors.length} 条，按阶段和原因分组：</p>
+              <ul className="space-y-1 text-xs text-fail">{visibleErrorGroups.map((group, i) => <li key={i}>
+                <p>{group.stage === 'organize' ? '整理' : group.stage === 'video' ? '画面' : '口播'}：{group.message}（{group.bindingIds.length} 条）</p>
+                <p className="break-all text-ink-tertiary">{group.bindingIds.map(id => notes.items.find(note => note.bindingId === id)?.sourceName ?? id).join('、')}</p>
+              </li>)}</ul>
+              {errorGroups.length > 5 && <button type="button" className="btn-secondary" onClick={() => setShowAllErrors(value => !value)}>{showAllErrors ? '收起失败原因' : `展开全部 ${errorGroups.length} 组`}</button>}
+            </div>}
+          </div>
+        </details>}
+      </div>
+      {missing.length > 0 && <details className="mt-2 text-sm text-ink-secondary"><summary>有 {missing.length} 个编号需要补资料或文件</summary>
+        <ul className="mt-2 max-h-48 overflow-auto">{missing.map(code => <li key={code.logicalCode}>{code.logicalCode}：{code.defined ? '有素材资料，但没有可用视频' : '编号未定义，也没有可用视频'}{code.referencedBy.length ? `，影响 ${code.referencedBy.length} 条脚本` : ''}</li>)}</ul>
       </details>}
     </div>
-      </div>
-    </details>
-    {missing.length > 0 && <details className="text-sm text-ink-secondary"><summary>有 {missing.length} 个编号需要补资料或文件</summary>
-      <ul className="mt-2 max-h-48 overflow-auto">{missing.map(code => <li key={code.logicalCode}>{code.logicalCode}：{code.defined ? '有素材资料，但没有可用视频' : '编号未定义，也没有可用视频'}{code.referencedBy.length ? `，影响 ${code.referencedBy.length} 条脚本` : ''}</li>)}</ul>
-    </details>}
+  </details>;
+
+  return <section className="flex h-full min-h-0 flex-col overflow-hidden" aria-label="实拍视频导入与分析素材">
     {view ? <FormulaMaterialBrowser projectId={projectId} batchId={batchId} view={view} readOnly={readOnly}
-      selectedAssetId={detailAssetId} onSelectAsset={setDetailAssetId}
+      selectedAssetId={detailAssetId} onSelectAsset={setDetailAssetId} sidebarFooter={toolsPanel}
       detailContent={detail && detailViewItem ? <div className="space-y-2">
         <div>
           <p className="text-xs font-medium text-ink-secondary">素材资料与说明</p>
@@ -533,6 +540,6 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
             ? <SpeechBody item={detail} busy={busy} serviceName={notes?.speechService?.name ?? '原声识别'}
               onEdit={() => { if (notes) setEditing({ item: detail, revision: notes.revision }); }} />
             : <DetailBody item={detail} busy={busy} onEdit={() => { if (notes) setEditing({ item: detail, revision: notes.revision }); }} />}
-      </div> : null} /> : <div className="rounded-xl border border-hairline bg-surface-subtle p-6 text-sm text-ink-secondary">正在读取素材资料…</div>}
-  </div>;
+      </div> : null} /> : <div className="m-4 rounded-xl border border-hairline bg-surface-subtle p-6 text-sm text-ink-secondary">正在读取素材资料…</div>}
+  </section>;
 }

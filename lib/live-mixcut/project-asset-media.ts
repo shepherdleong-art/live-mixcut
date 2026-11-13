@@ -41,16 +41,24 @@ export interface MaterializedAssetThumbnail {
   fingerprint: string;
 }
 
+export type ProjectAssetThumbnailFit = 'cover' | 'source';
+
 const thumbnailJobs = new Map<string, Promise<MaterializedAssetThumbnail>>();
 
 function storageRoot(): string {
   return path.join(dataRoot(), 'storage');
 }
 
-function thumbnailRelativePath(projectId: string, assetId: string, fingerprint: string): string {
+function thumbnailRelativePath(
+  projectId: string,
+  assetId: string,
+  fingerprint: string,
+  fit: ProjectAssetThumbnailFit = 'cover',
+): string {
   const safeProject = createHash('sha256').update(projectId).digest('hex').slice(0, 12);
   const safeAsset = createHash('sha256').update(assetId).digest('hex').slice(0, 12);
-  return path.join('live-mixcut/media', 'thumbnails', safeProject, safeAsset, `${fingerprint.slice(0, 24)}.jpg`);
+  const variant = fit === 'source' ? '-source' : '';
+  return path.join('live-mixcut/media', 'thumbnails', safeProject, safeAsset, `${fingerprint.slice(0, 24)}${variant}.jpg`);
 }
 
 function assertRegularFile(filePath: string): fs.Stats {
@@ -217,6 +225,7 @@ async function materializeThumbnail(
   source: VerifiedProjectAssetMedia,
   absolutePath: string,
   relativePath: string,
+  fit: ProjectAssetThumbnailFit,
 ): Promise<MaterializedAssetThumbnail> {
   if (fs.existsSync(absolutePath)) {
     assertRegularFile(absolutePath);
@@ -231,7 +240,9 @@ async function materializeThumbnail(
       '-ss', (frameUs / 1_000_000).toFixed(6),
       '-i', source.filePath,
       '-frames:v', '1',
-      '-vf', 'scale=960:540:force_original_aspect_ratio=increase,crop=960:540',
+      '-vf', fit === 'source'
+        ? 'scale=960:960:force_original_aspect_ratio=decrease'
+        : 'scale=960:540:force_original_aspect_ratio=increase,crop=960:540',
       '-q:v', '3',
       '-y', temporaryPath,
     ], { timeoutMs: 60_000 });
@@ -268,6 +279,7 @@ async function resolvePublishedAssetThumbnail(
   db: Database.Database,
   projectId: string,
   assetId: string,
+  fit: ProjectAssetThumbnailFit,
 ): Promise<MaterializedAssetThumbnail | null> {
   const asset = getAsset(db, projectId, assetId);
   if (!asset) throw new BatchDomainError('not_found', '素材不存在');
@@ -306,7 +318,7 @@ async function resolvePublishedAssetThumbnail(
       continue;
     }
 
-    const relativePath = thumbnailRelativePath(projectId, assetId, fingerprint);
+    const relativePath = thumbnailRelativePath(projectId, assetId, fingerprint, fit);
     const absolutePath = assertNoStorageSymlink(storageRoot(), relativePath);
     if (!absolutePath.startsWith(`${path.resolve(storageRoot())}${path.sep}`)) {
       throw new Error('缩略图缓存路径越界');
@@ -342,12 +354,13 @@ export async function materializeProjectAssetThumbnail(
   db: Database.Database,
   projectId: string,
   assetId: string,
+  fit: ProjectAssetThumbnailFit = 'cover',
 ): Promise<MaterializedAssetThumbnail> {
-  const published = await resolvePublishedAssetThumbnail(db, projectId, assetId);
+  const published = await resolvePublishedAssetThumbnail(db, projectId, assetId, fit);
   if (published) return published;
 
   const source = await resolveVerifiedProjectAssetMedia(db, projectId, assetId);
-  const relativePath = thumbnailRelativePath(projectId, assetId, source.fingerprint);
+  const relativePath = thumbnailRelativePath(projectId, assetId, source.fingerprint, fit);
   const absolutePath = assertNoStorageSymlink(storageRoot(), relativePath);
   if (!absolutePath.startsWith(`${path.resolve(storageRoot())}${path.sep}`)) {
     throw new Error('缩略图缓存路径越界');
@@ -355,7 +368,7 @@ export async function materializeProjectAssetThumbnail(
   const key = absolutePath;
   let job = thumbnailJobs.get(key);
   if (!job) {
-    job = materializeThumbnail(source, absolutePath, relativePath);
+    job = materializeThumbnail(source, absolutePath, relativePath, fit);
     thumbnailJobs.set(key, job);
     void job.finally(() => {
       if (thumbnailJobs.get(key) === job) thumbnailJobs.delete(key);
