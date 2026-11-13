@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "checks": [
+    "Compact 56px header, full-height portrait thumbnails, 500px+ preview; no per-asset decisions",
+    "All materials enter the script directly without any review clicks or confirmation gate",
+    "Folder corrections save instantly, update counts, preserve playback, and persist across reload",
+    "Search/empty state and optional batch folder correction work without a permanent selection toolbar",
+    "Large preview, arrow-key navigation, one active player, and inline folder correction",
+    "Secondary trim/description editing and effective-segment playback remain available",
+    "Thumbnail sizing/list view and newly added material use the same ungated flow",
+    "Unassigned material stays accessible in its folder; undo restores classification",
+    "Short desktop, 1280/2048 desktop, and 375px mobile layouts preserve full preview without horizontal overflow",
+    "v1 migration retains manual category edits and drops all obsolete exclusion/review flags",
+    "No browser JavaScript errors"
+  ],
+  "errors": []
+}

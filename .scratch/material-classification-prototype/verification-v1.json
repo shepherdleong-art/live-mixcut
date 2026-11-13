@@ -1,0 +1,16 @@
+{
+  "checks": [
+    "Initial 12 assets, real video loads, desktop layout captured",
+    "Effective segment playback starts at saved in-point",
+    "Unreviewed assets block script handoff and route back to pending",
+    "Needs-confirmation filter, exclude, restore and folder counts agree",
+    "Category/range/description editing, invalid range validation, reload persistence",
+    "Grid/list view and multi-select batch classification/review",
+    "Confirmation summary and script handoff exclude rejected material",
+    "New material requires review again",
+    "All-excluded guard and undo restore the usable pool correctly",
+    "1440px desktop and 375px compact layouts have no horizontal overflow",
+    "No browser JavaScript errors"
+  ],
+  "errors": []
+}
