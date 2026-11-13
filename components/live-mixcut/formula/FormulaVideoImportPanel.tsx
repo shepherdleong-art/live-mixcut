@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormulaMaterialIndex } from '@/lib/live-mixcut/formula/material-bindings';
 import type { FormulaMaterialContent, FormulaMaterialNoteItem, FormulaMaterialNotesView, FormulaMaterialProgressView } from '@/lib/live-mixcut/formula/material-notes';
-import { parseMaterialFilename } from '@/lib/live-mixcut/formula/parse';
+import type { FormulaMaterialView } from '@/lib/live-mixcut/formula/material-view';
 import { groupFormulaVideoUploads } from '@/lib/live-mixcut/formula/video-upload';
 import { fingerprintsEqual } from '@/lib/live-mixcut/fingerprint-format';
 
@@ -84,9 +84,8 @@ function Chips({ label, values }: { label: string; values: readonly string[] }) 
   return <p className="text-xs text-ink-secondary">{label}：{values.join('、')}</p>;
 }
 
-/** 素材分组和平台标注直接读文件名；不是分镜总表格式时分组为空、平台不限。 */
-function MaterialTags({ sourceName }: { sourceName: string }) {
-  const { group, platforms } = parseMaterialFilename(sourceName);
+/** 素材分组和平台标注读统一资料（素材表优先、文件名兼容），没有时分组为空、平台不限。 */
+function MaterialTags({ group, platforms }: { group: string; platforms: readonly string[] }) {
   return <p className="break-words text-xs text-ink-secondary">
     素材分组：{group || '未标注'} · 平台标注：{platforms.length ? platforms.join('、') : '不限'}
   </p>;
@@ -233,6 +232,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
 }) {
   const [index, setIndex] = useState<FormulaMaterialIndex | null>(null);
   const [notes, setNotes] = useState<NotesView | null>(null);
+  const [view, setView] = useState<FormulaMaterialView | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -251,6 +251,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
   const sawRunning = useRef(false);
   const materialsUrl = `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/materials?projectId=${encodeURIComponent(projectId)}`;
   const notesUrl = `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/material-notes?projectId=${encodeURIComponent(projectId)}`;
+  const viewUrl = `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/material-view?projectId=${encodeURIComponent(projectId)}`;
   const loadIndex = useCallback(async (signal?: AbortSignal) => {
     const next = await read<FormulaMaterialIndex>(await fetch(materialsUrl, { cache: 'no-store', signal }));
     setIndex(next); return next;
@@ -272,6 +273,11 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
     }
     return next;
   }, [notesUrl]);
+  const loadView = useCallback(async (signal?: AbortSignal) => {
+    const next = await read<FormulaMaterialView>(await fetch(viewUrl, { cache: 'no-store', signal }));
+    if (!signal?.aborted) setView(next);
+    return next;
+  }, [viewUrl]);
   useEffect(() => {
     const controller = new AbortController();
     void fetch(materialsUrl, { cache: 'no-store', signal: controller.signal }).then(read<FormulaMaterialIndex>)
@@ -282,8 +288,11 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
         if (!selectionInitialized.current) { selectionInitialized.current = true; setSelected(new Set(value.defaultSelection));
           setDetailId(value.items[0]?.bindingId ?? null); } } })
       .catch(err => { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '读取失败'); });
+    void fetch(viewUrl, { cache: 'no-store', signal: controller.signal }).then(read<FormulaMaterialView>)
+      .then(value => { if (!controller.signal.aborted) setView(value); })
+      .catch(err => { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '读取失败'); });
     return () => controller.abort();
-  }, [materialsUrl, notesUrl, inputRevision]);
+  }, [materialsUrl, notesUrl, viewUrl, inputRevision]);
   const running = notes?.run?.state === 'running';
   const frozen = running || organizing || readOnly;
   const items = notes?.items ?? [];
@@ -294,6 +303,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
   const selectedModelId = models?.some(model => model.id === aiModelId) ? aiModelId : '';
   const requiresVision = selectedItems.some(item => !item.voiceOver && !item.analysis);
   const detail = items.find(item => item.bindingId === detailId) ?? items[0] ?? null;
+  const detailViewItem = detail ? view?.items.find(item => item.sources.some(source => source.bindingId === detail.bindingId)) ?? null : null;
   const visible = showAll ? items : items.slice(0, 20);
   const errors = notes?.run?.errors ?? [];
   const errorGroups = [...errors.reduce((groups, error) => {
@@ -438,7 +448,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
       setBusy(false);
       setUploading(false);
       try {
-        const [, next] = await Promise.all([loadIndex(), loadNotes()]);
+        const [, next] = await Promise.all([loadIndex(), loadNotes(), loadView()]);
         const selectable = new Set(next.items.filter(item => item.available && !item.excluded).map(item => item.bindingId));
         setSelected(current => new Set([...current, ...next.defaultSelection.filter(id => selectable.has(id))]));
         await onChanged();
@@ -454,6 +464,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
       setIndex(await read<FormulaMaterialIndex>(await fetch(materialsUrl, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ bindingId, logicalCode, expectedRevision: index.revision }) })));
       await loadNotes().catch(() => {});
+      await loadView().catch(() => {});
       await onChanged();
     } catch (err) { setError(err instanceof Error ? err.message : '编号保存失败'); }
     finally { setBusy(false); }
@@ -467,6 +478,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
         body: JSON.stringify({ bindingId: editing.item.bindingId, expectedRevision: editing.revision,
           expectedProfileId: editing.item.profile?.id ?? null, content }) }));
       setNotes({ ...next, videoProviders: notes?.videoProviders }); setEditing(null);
+      await loadView().catch(() => {});
       await onChanged();
     } catch (err) { setError(err instanceof Error ? err.message : '保存失败'); }
     finally { setBusy(false); }
@@ -559,7 +571,8 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
             <tbody>{visible.map(item => {
               const status = statusOf(item, notes?.run);
               const active = detail?.bindingId === item.bindingId;
-              const tags = parseMaterialFilename(item.sourceName);
+              const viewItem = view?.items.find(entry => entry.sources.some(source => source.bindingId === item.bindingId));
+              const viewSource = viewItem?.sources.find(source => source.bindingId === item.bindingId);
               return <tr key={item.bindingId} onClick={() => setDetailId(item.bindingId)}
                 className={`cursor-pointer border-t border-hairline align-top ${active ? 'bg-surface-subtle' : 'hover:bg-surface-subtle'} ${item.excluded ? 'opacity-60' : ''}`}>
                 <td className="p-2" onClick={event => event.stopPropagation()}>
@@ -570,8 +583,8 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
                 <td className="p-2 text-ink-secondary">{item.logicalCode ?? '—'}
                   <p className="mt-1 text-[10px] text-ink-tertiary">{participatesInGeneration(item) ? '参与生成' : '不参与生成'}</p></td>
                 <td className="p-2 text-ink-secondary">{item.voiceOver ? '口播' : '画面'}</td>
-                <td className="break-all p-2 text-ink-secondary" title={tags.group || undefined}>{tags.group || '—'}</td>
-                <td className="break-all p-2 text-ink-secondary">{platformLabel(tags.platforms)}</td>
+                <td className="break-all p-2 text-ink-secondary" title={viewSource?.group || undefined}>{viewSource?.group || '—'}</td>
+                <td className="break-all p-2 text-ink-secondary">{platformLabel(viewSource?.platforms ?? [])}</td>
                 <td className={`p-2 ${status.tone}`}>{status.text}</td>
                 <td className="whitespace-nowrap p-2 text-ink-secondary">{rangeOf(item)}</td>
                 <td className="truncate p-2 text-ink-secondary" title={shortResult(item)}>{shortResult(item)}</td>
@@ -595,7 +608,11 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
           <div><p className="break-all text-sm font-medium text-ink" title={detail.sourceName}>{detail.sourceName}</p>
             <p className="mt-1 text-xs text-ink-secondary">{detail.logicalCode ?? '未编号'} · {detail.voiceOver ? '口播镜头' : '非口播镜头'}
               {detail.analysis ? ` · ${toSeconds(detail.analysis.durationUs)} 秒` : ''} · {statusOf(detail, notes?.run).text}</p>
-            <MaterialTags sourceName={detail.sourceName} /></div>
+            <MaterialTags group={detailViewItem?.sources.find(source => source.bindingId === detail.bindingId)?.group ?? ''}
+              platforms={detailViewItem?.sources.find(source => source.bindingId === detail.bindingId)?.platforms ?? []} />
+            {detailViewItem && detailViewItem.sources.length > 1 && <p className="text-xs text-ink-secondary">
+              同一素材有 {detailViewItem.sources.length} 个来源，编号：{[...new Set(detailViewItem.sources.map(source => source.logicalCode).filter(Boolean))].join('、') || '未编号'}
+            </p>}</div>
           <div className="flex flex-wrap items-center gap-2">
             <CodeEditor key={`${detail.bindingId}:${detail.logicalCode}`} value={detail.logicalCode ?? ''} disabled={busy || frozen}
               onSave={code => void saveCode(detail.bindingId, code)} />

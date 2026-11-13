@@ -1,0 +1,350 @@
+/**
+ * 统一素材资料视图（票 02）。
+ *
+ * 按「素材身份」（任务内 projectId + contentFingerprint）去重，一条素材一条记录；
+ * 它的全部来源绑定（含旧编号别名、旧文件名口径）、当前资料集合的有效值、来源绑定
+ * 与人工覆盖都保留在下面，供素材详情、预览和后续文件夹/脚本环节统一读取。
+ *
+ * 只读入口：不发起模型调用、不重排成片；写入仍走各自既有模块。
+ * 旧的素材索引（material-bindings）与素材说明（material-notes）保持原样，由本模块
+ * 以兼容方式组合，旧消费方不用迁移。
+ *
+ * 字段级写入约定（后续票沿用，不另造一套）：
+ * - 说明、卖点、动作、口播判断走 material-notes 的 profile：人工值追加 origin=manual
+ *   的新 revision，AI 只更新未被人工覆盖的字段（现有 commit 比较 origin 与 expectedProfileId）。
+ * - 用途文件夹（票 04 起）按当前资料集合＋素材身份保存，空集合也是有效人工覆盖；
+ *   与说明、范围分开版本化，改用途不能把整份资料标成人工或阻止其他字段补齐。
+ * - 有效片段走 asset-ranges 的人工区间，按 assetId 生效；编号/平台走绑定层的显式映射。
+ * - 任何读取都以素材身份聚合来源；同素材多个旧人工值按最近修订取当前值，历史修订保留。
+ */
+import type Database from 'better-sqlite3';
+import type { ViralPlatform } from '../viral/platforms.ts';
+import type { BatchAssetStatus } from '../assets.ts';
+import { getFormulaMaterialIndex, type FormulaAssetBinding, type FormulaMaterialIndex } from './material-bindings.ts';
+import { readFormulaMaterialNotes, type FormulaMaterialNoteItem, type FormulaMaterialSpeechView } from './material-notes.ts';
+import { readFormulaAssetRanges } from './asset-ranges.ts';
+import { readFormulaInputs } from './import-store.ts';
+import { getFormulaCollection } from './collection-store.ts';
+import { readFormulaInputEditing } from './input-editing.ts';
+import { parseMaterialFilename } from './parse.ts';
+import { isVoiceOver } from '../scheduling/text.ts';
+import { normalizeViralPlatforms } from '../viral/platforms.ts';
+
+/** 来源级的旧文件名口径：与结构化资料分开保留，只作兼容来源。 */
+export interface FormulaMaterialViewFilenameFacts {
+  logicalCode: string | null;
+  voLine: string | null;
+  wide: boolean;
+  wideExperience: boolean;
+  group: string;
+  platforms: ViralPlatform[];
+  excludedReason: 'preview' | null;
+}
+
+/** 来源级的生效口径：结构化资料优先，无更明确资料时继承同素材既有资料。 */
+export interface FormulaMaterialViewSource {
+  bindingId: string;
+  assetId: string;
+  contentFingerprint: string;
+  sourceName: string;
+  sourcePath: string;
+  logicalCode: string | null;
+  /** 文件名里读到的编号；与生效编号不一致时是可核对的兼容冲突。 */
+  filenameCode: string | null;
+  excluded: boolean;
+  excludedReason: 'preview' | null;
+  available: boolean;
+  /** 旧平台标注（素材表字段优先，否则文件名第 4 段，再继承同素材资料）。 */
+  group: string;
+  platforms: ViralPlatform[];
+  /** 口播台词＝计划让演员说的话；实际原声在 speech 里，两者不混。 */
+  plannedLine: string | null;
+  voiceOver: boolean;
+  wide: boolean;
+  wideExperience: boolean;
+  /** 原声事实：口播来源的实际识别结果与有效区间；非口播为 null。 */
+  speech: FormulaMaterialSpeechView | null;
+  filename: FormulaMaterialViewFilenameFacts;
+  /** 素材表来源（旧表格资料）。 */
+  table: FormulaMaterialNoteItem['source']['table'];
+  stale: boolean;
+}
+
+export interface FormulaMaterialViewCode {
+  logicalCode: string;
+  defined: boolean;
+  description: string;
+  candidateAssetIds: string[];
+  referencedBy: string[];
+  status: 'available' | 'missing_file' | 'undefined';
+}
+
+export interface FormulaMaterialViewItem {
+  /** 素材身份：任务内按内容指纹唯一，与文件名、路径、文件夹无关。 */
+  assetId: string;
+  contentFingerprint: string;
+  status: BatchAssetStatus;
+  /** 至少有一个来源副本可用且未归档。 */
+  available: boolean;
+  sources: FormulaMaterialViewSource[];
+  /** 旧编号别名与素材表定义/脚本引用，按本素材身份聚合。 */
+  codes: FormulaMaterialViewCode[];
+  /** 当前有效说明：同素材多个旧人工值按最近修订解析。 */
+  description: string;
+  descriptionOrigin: 'ai' | 'manual' | 'table' | 'filename' | null;
+  descriptionBasis: string | null;
+  category: string;
+  sellingPoints: string[];
+  actions: string[];
+  speech: 'yes' | 'no' | 'unknown';
+  voiceOver: boolean;
+  wide: boolean;
+  wideExperience: boolean;
+  /** 有效片段：人工区间优先，否则用画面分析。 */
+  usableInUs: number | null;
+  usableOutUs: number | null;
+  analysis: FormulaMaterialNoteItem['analysis'];
+  /** 用途文件夹；旧资料没有该字段时为空集合（票 04 起写入）。 */
+  folders: string[];
+  stale: boolean;
+}
+
+export interface FormulaMaterialView {
+  revision: number;
+  collectionId: string | null;
+  editable: boolean;
+  items: FormulaMaterialViewItem[];
+  /** 编号级汇总：素材表定义、可用候选、脚本引用；与旧素材索引一致。 */
+  codes: FormulaMaterialIndex['codes'];
+}
+
+interface ProfileRow {
+  id: string; bindingId: string; revision: number; origin: 'ai' | 'manual';
+  contentJson: string; provenanceJson: string; createdAt: string;
+}
+
+interface AssetRow {
+  assetId: string; status: BatchAssetStatus; contentFingerprint: string;
+}
+
+function bindingFilenameFacts(binding: FormulaAssetBinding & { available: boolean }): FormulaMaterialViewFilenameFacts {
+  const parsed = parseMaterialFilename(binding.sourceName);
+  return {
+    logicalCode: parsed.logicalCode,
+    voLine: parsed.voLine,
+    wide: parsed.wide,
+    wideExperience: parsed.wideExperience,
+    group: parsed.group,
+    platforms: parsed.platforms,
+    excludedReason: parsed.excludedReason,
+  };
+}
+
+/** 表格字段读取：从素材表原始字段读结构化事实；路径/链接列不进入对外资料。 */
+function tableFacts(fields: Record<string, string> | undefined): { group: string; platforms: ViralPlatform[]; plannedLine: string | null } | null {
+  if (!fields) return null;
+  const first = (names: readonly string[]) => {
+    for (const name of names) {
+      const value = fields[name]?.trim();
+      if (value) return value;
+    }
+    return null;
+  };
+  const group = (first(['素材分组', '分组', '镜头分组']) ?? '').slice(0, 100);
+  const platforms = normalizeViralPlatforms(first(['平台标注', '平台', '发布平台']));
+  const plannedLine = (first(['口播台词', '台词', '脚本台词', '旁白']) ?? '').slice(0, 300) || null;
+  if (!group && !platforms.length && !plannedLine) return null;
+  return { group, platforms, plannedLine };
+}
+
+/**
+ * 读取当前资料集合的统一素材资料视图。纯读：不触发模型调用、不重排成片。
+ */
+export function readFormulaMaterialView(db: Database.Database, projectId: string, batchId: string): FormulaMaterialView {
+  const index = getFormulaMaterialIndex(db, projectId, batchId);
+  const notes = readFormulaMaterialNotes(db, projectId, batchId);
+  const ranges = readFormulaAssetRanges(db, projectId, batchId);
+  const inputs = readFormulaInputs(db, projectId, batchId);
+  const collection = getFormulaCollection(db, projectId, batchId) ?? null;
+  const editing = readFormulaInputEditing(db, projectId, batchId);
+
+  const definitions = new Map((inputs.materials?.rows ?? []).flatMap(row => 'logicalCode' in row ? [[row.logicalCode, row] as const] : []));
+  const codeIndex = new Map(index.codes.map(code => [code.logicalCode, code]));
+
+  const notesByBinding = new Map(notes.items.map(item => [item.bindingId, item]));
+  const assetIds = [...new Set(index.bindings.map(binding => binding.assetId))];
+  const assetRows = assetIds.length ? db.prepare(`SELECT a.id AS assetId, a.status, a.contentFingerprint FROM live_mixcut_assets a
+    WHERE a.id IN (${assetIds.map(() => '?').join(',')})`).all(...assetIds) as AssetRow[] : [];
+  const assets = new Map(assetRows.map(row => [row.assetId, row]));
+
+  // 同素材多个来源的人工值按最近修订解析；说明字段保留来源。
+  const profileRows = collection && assetIds.length ? db.prepare(`SELECT p.id, p.bindingId, p.revision, p.origin, p.contentJson, p.provenanceJson, p.createdAt
+    FROM live_mixcut_formula_material_profiles p
+    JOIN live_mixcut_formula_asset_bindings b ON b.id = p.bindingId
+    WHERE b.collectionId = ? AND b.assetId IN (${assetIds.map(() => '?').join(',')})
+    ORDER BY p.createdAt DESC, p.revision DESC`).all(collection.id, ...assetIds) as ProfileRow[] : [];
+  const latestProfile = new Map<string, ProfileRow>();
+  for (const row of profileRows) {
+    const binding = index.bindings.find(item => item.id === row.bindingId);
+    if (!binding) continue;
+    if (!latestProfile.has(binding.assetId)) latestProfile.set(binding.assetId, row);
+  }
+
+  const rangeByAsset = new Map(ranges.items.map(item => [item.assetId, item.saved]));
+  const items = new Map<string, FormulaMaterialViewItem>();
+
+  // 第一遍：先建来源骨架，并把每个身份的「锚点」找出来——
+  // 有表格资料的来源优先，其次是有明确文件名资料的来源；原文件名来源可以继承它。
+  const skeleton = new Map<string, FormulaMaterialViewSource>();
+  const rankOf = (source: FormulaMaterialViewSource): number => {
+    if (source.table) return 3;
+    if (source.filename.logicalCode && (source.filename.voLine || source.filename.group || source.filename.platforms.length)) return 2;
+    if (source.filename.logicalCode) return 1;
+    return 0;
+  };
+  const anchorByAsset = new Map<string, FormulaMaterialViewSource>();
+  for (const binding of index.bindings) {
+    const note = notesByBinding.get(binding.id)!;
+    const filename = bindingFilenameFacts(binding);
+    const definition = binding.logicalCode ? definitions.get(binding.logicalCode) : undefined;
+    const table = tableFacts(definition?.fields);
+    const voiceOver = isVoiceOver(binding.logicalCode ?? '');
+    const source: FormulaMaterialViewSource = {
+      bindingId: binding.id,
+      assetId: binding.assetId,
+      contentFingerprint: binding.contentFingerprint,
+      sourceName: binding.sourceName,
+      sourcePath: binding.sourcePath,
+      logicalCode: binding.logicalCode,
+      filenameCode: filename.logicalCode,
+      excluded: Boolean(binding.excludedReason),
+      excludedReason: binding.excludedReason,
+      available: binding.available,
+      group: table?.group ?? filename.group,
+      platforms: table?.platforms ?? filename.platforms,
+      plannedLine: table?.plannedLine ?? filename.voLine,
+      voiceOver,
+      wide: filename.wide,
+      wideExperience: filename.wideExperience,
+      speech: voiceOver ? note.speech : null,
+      filename,
+      table: definition ? note.source.table : null,
+      stale: note.stale,
+    };
+    skeleton.set(binding.id, source);
+    const currentAnchor = anchorByAsset.get(binding.assetId);
+    if (!currentAnchor || rankOf(source) > rankOf(currentAnchor)) anchorByAsset.set(binding.assetId, source);
+  }
+  // 第二遍：把没有更明确资料的来源接到锚点上，避免原文件名来源排在前头丢资料。
+  for (const binding of index.bindings) {
+    const note = notesByBinding.get(binding.id)!;
+    const source = skeleton.get(binding.id)!;
+    const anchor = anchorByAsset.get(binding.assetId);
+    const hasOwn = source.table !== null || source.filename.logicalCode !== null
+      || source.group !== '' || source.platforms.length > 0 || source.plannedLine !== null;
+    if (!hasOwn && anchor && anchor.bindingId !== source.bindingId) {
+      source.group = anchor.group;
+      source.platforms = anchor.platforms;
+      source.plannedLine = anchor.plannedLine;
+      source.voiceOver = anchor.voiceOver;
+      source.wide = anchor.wide;
+      source.wideExperience = anchor.wideExperience;
+    }
+    const assetRow = assets.get(binding.assetId);
+    const current = items.get(binding.assetId);
+    const filename = bindingFilenameFacts(binding);
+    if (current) {
+      current.sources.push(source);
+      current.available ||= binding.available;
+      current.stale ||= note.stale;
+    } else {
+      // 素材级类型与全景取锚点来源（资料最全的那份），不取第一条来源。
+      const anchorForAsset = anchorByAsset.get(binding.assetId) ?? source;
+      const profile = latestProfile.get(binding.assetId);
+      let description = '';
+      let descriptionOrigin: FormulaMaterialViewItem['descriptionOrigin'] = null;
+      let descriptionBasis: string | null = null;
+      let category = '';
+      let sellingPoints: string[] = [];
+      let actions: string[] = [];
+      let speech: FormulaMaterialViewItem['speech'] = anchorForAsset.voiceOver ? 'yes' : 'no';
+      if (profile) {
+        const content = JSON.parse(profile.contentJson) as NonNullable<FormulaMaterialNoteItem['profile']>['content'];
+        const provenance = JSON.parse(profile.provenanceJson) as Record<string, unknown>;
+        description = content.description;
+        descriptionOrigin = profile.origin === 'manual' ? 'manual' : 'ai';
+        descriptionBasis = typeof provenance.basis === 'string' ? provenance.basis : profile.origin;
+        category = content.category;
+        sellingPoints = content.sellingPoints;
+        actions = content.actions;
+        if (content.speech !== 'unknown') speech = content.speech;
+      } else if (note.analysis) {
+        description = note.analysis.description;
+        descriptionOrigin = 'ai';
+        descriptionBasis = 'video_frames';
+      } else if (note.source.table?.fields['画面描述']) {
+        description = note.source.table.fields['画面描述'];
+        descriptionOrigin = 'table';
+        descriptionBasis = 'material_table';
+      } else if (filename.voLine) {
+        description = `口播镜头「${filename.voLine}」（来自文件名）；画面内容以实际画面为准。`;
+        descriptionOrigin = 'filename';
+        descriptionBasis = 'filename';
+      }
+      const saved = rangeByAsset.get(binding.assetId);
+      let usableInUs: number | null = null;
+      let usableOutUs: number | null = null;
+      if (saved && saved.ranges.length) {
+        usableInUs = Math.min(...saved.ranges.map(range => range.inUs));
+        usableOutUs = Math.max(...saved.ranges.map(range => range.outUs));
+      } else if (note.analysis) {
+        usableInUs = note.analysis.usableInUs;
+        usableOutUs = note.analysis.usableOutUs;
+      }
+      items.set(binding.assetId, {
+        assetId: binding.assetId,
+        contentFingerprint: binding.contentFingerprint,
+        status: assetRow?.status ?? 'offline',
+        available: binding.available,
+        sources: [source],
+        codes: [],
+        description, descriptionOrigin, descriptionBasis,
+        category, sellingPoints, actions, speech,
+        voiceOver: anchorForAsset.voiceOver, wide: anchorForAsset.wide, wideExperience: anchorForAsset.wideExperience,
+        usableInUs, usableOutUs,
+        analysis: note.analysis,
+        folders: [],
+        stale: note.stale,
+      });
+    }
+  }
+
+  // 编号别名与引用按素材身份聚合（包括没有可用候选的旧别名）。
+  for (const binding of index.bindings) {
+    const item = items.get(binding.assetId);
+    if (!item) continue;
+    if (!binding.logicalCode) continue;
+    if (item.codes.some(code => code.logicalCode === binding.logicalCode)) continue;
+    const indexCode = codeIndex.get(binding.logicalCode);
+    const definition = definitions.get(binding.logicalCode);
+    item.codes.push({
+      logicalCode: binding.logicalCode,
+      defined: Boolean(definition),
+      description: definition?.fields['画面描述'] ?? '',
+      candidateAssetIds: indexCode?.candidateAssetIds ?? [],
+      referencedBy: indexCode?.referencedBy ?? [],
+      status: indexCode?.status ?? 'undefined',
+    });
+  }
+  for (const item of items.values()) {
+    item.codes.sort((a, b) => a.logicalCode.localeCompare(b.logicalCode, 'en', { numeric: true }));
+  }
+  // 统一视图按来源路径排序，与旧素材索引同一展示顺序。
+  const ordered = [...items.values()].sort((a, b) => {
+    const left = a.sources.map(source => source.sourcePath).sort()[0] ?? '';
+    const right = b.sources.map(source => source.sourcePath).sort()[0] ?? '';
+    return left < right ? -1 : left > right ? 1 : 0;
+  });
+  return { revision: index.revision, collectionId: collection?.id ?? null, editable: editing.editable,
+    items: ordered, codes: index.codes };
+}
