@@ -32,7 +32,8 @@ try {
   await page.goto(context.taskUrl, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
   await expect(page.getByRole('radio', { name: '原声优先，其余配音', exact: true })).toBeChecked();
-  assert.deepEqual(fixture.calls.map(call => call.kind), ['columns', 'vision'], 'only explicitly started analysis has run');
+  assert.deepEqual([...fixture.calls.map(call => call.kind)].sort(), ['asr', 'columns', 'vision', 'vision'],
+    'only explicitly started analysis has run; VO also gets visual observation');
   fixture.controls.holdJudgment = true;
   const [generated] = await Promise.all([
     page.waitForResponse(response => response.url().includes('/formula/generation?') && response.request().method() === 'POST'),
@@ -66,25 +67,26 @@ try {
   fs.writeFileSync(path.join(fixture.evidence, 'arrangement.json'), JSON.stringify(arrangement, null, 2));
   assert(arrangement.editable && arrangement.formulaPreview, 'current V2 supplies an editable preview');
   assert.equal(arrangement.clips.length, 2);
-  assert.equal(arrangement.visualDurationUs, 5_500_000, '2.75s source + 2s narration + existing 0.75s live tail');
+  // 口播按实际原声取段，前后各 200ms 余量并按 25 帧取整：2.88s 原声画面 + 2s 配音 + 0.76s 收尾。
+  assert.equal(arrangement.visualDurationUs, 5_640_000, '2.88s source + 2s narration + 0.76s live tail');
   const voAsset = context.assets.find(item => item.filename.startsWith('VO1')).assetId;
   const stillAsset = context.assets.find(item => item.filename.startsWith('G1')).assetId;
   assert.deepEqual(arrangement.clips.map(clip => clip.assetId), [voAsset, stillAsset], 'formula order is retained');
   assert.deepEqual(arrangement.clips.map(clip => [clip.sourceStartUs, clip.sourceEndUs, clip.timelineStartUs, clip.timelineEndUs]),
-    [[125_000, 2_875_000, 0, 2_750_000], [0, 2_750_000, 2_750_000, 5_500_000]], 'known source and timing example stays frame-aligned without slowing or freezing');
+    [[40_000, 2_920_000, 0, 2_880_000], [0, 2_760_000, 2_880_000, 5_640_000]], 'known source and timing example stays frame-aligned without slowing or freezing');
   assert(arrangement.clips[0].sourceStartUs >= 0 && arrangement.clips[0].sourceEndUs <= 4_000_000);
   assert(arrangement.clips[1].sourceStartUs >= 0 && arrangement.clips[1].sourceEndUs <= 6_000_000);
   assert(arrangement.subtitleCues.some(cue => cue.text.includes('坐得稳')));
   assert(arrangement.subtitleCues.some(cue => cue.text.includes('轻松擦洗')));
   assert.deepEqual(arrangement.subtitleCues.map(cue => [cue.startUs, cue.endUs, cue.text]),
-    [[125_000, 2_625_000, '坐得稳'], [2_850_000, 4_650_000, '轻松擦洗。']], 'subtitle times follow the corresponding recognized and aligned audio');
+    [[210_000, 2_710_000, '坐得稳'], [2_980_000, 4_780_000, '轻松擦洗']], 'subtitle times follow the corresponding recognized and aligned audio');
   assert.deepEqual(fixture.calls.filter(call => call.kind === 'tts').map(call => call.text), ['轻松擦洗。'], 'the source-covered line is never synthesized twice');
   assert.equal(fixture.calls.filter(call => call.kind === 'asr').length, 1);
   assert.equal(fixture.calls.filter(call => call.kind === 'judgment').length, 1);
   assert.equal(fixture.calls.filter(call => call.kind === 'alignment').length, 1);
   const audioClips = arrangement.formulaPreview.audioTimeline.clips;
   assert.deepEqual(audioClips.map(clip => [clip.kind, clip.timelineStartUs, clip.timelineEndUs]),
-    [['source', 0, 2_750_000], ['narration', 2_750_000, 4_750_000]]);
+    [['source', 0, 2_880_000], ['narration', 2_880_000, 4_880_000]]);
   assert.equal(arrangement.audioPlan.clips[0].linkedVideoClipId, arrangement.clips[0].clipId);
   const decodedAudio = [];
   for (const [index, clip] of audioClips.entries()) {
@@ -134,28 +136,20 @@ try {
   const failedContext = await fixture.prepareMixed({ productCode: 'FAIL05' });
   await page.goto(failedContext.taskUrl, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
-  await page.getByRole('button', { name: '生成', exact: true }).click();
-  let failedWorkspace;
-  await poll(async () => {
-    failedWorkspace = await fixture.request(`${failedContext.base}/workspace${failedContext.q}`);
-    return failedWorkspace.formulaGeneration?.needsAttention === 1;
-  }, 'actual recognition failure becomes visible', 30_000);
-  assert.equal(failedWorkspace.formulaGeneration.ready, 0);
-  assert(failedWorkspace.formulaGeneration.items[0].detail.includes('45000001'), 'safe upstream reason remains actionable');
+  // 必要原声缺口在点击生成前就明确拦住，并指出去第一步补分析；不会再起一条注定失败的成片。
+  await expect(page.getByRole('button', { name: '生成', exact: true })).toBeDisabled();
+  await expect(page.getByText(/没有有效原声区间/).first()).toBeVisible();
+  const failedWorkspace = await fixture.request(`${failedContext.base}/workspace${failedContext.q}`);
+  assert.equal(failedWorkspace.formulaGeneration?.ready ?? 0, 0, 'missing speech cannot start a fake generation');
+  assert.equal(failedWorkspace.formulaGeneration?.needsAttention ?? 0, 0, 'blocked-before-start is not a failed run');
   assert(failedWorkspace.cards.every(item => !item.productionReady && !item.reviewable), 'failure cannot publish a fake timeline');
-  const failedArrangement = await fixture.request(`${failedContext.base}/outputs/${failedWorkspace.formulaGeneration.items[0].planId}/arrangement${failedContext.q}`);
-  assert.equal(failedArrangement.outputVersionId, null);
-  assert.equal(failedArrangement.editable, false);
-  assert.deepEqual(failedArrangement.clips, []);
-  assert(!failedArrangement.formulaPreview, 'an ASR failure has no preview to pretend it succeeded');
-  await expect(page.getByText(/45000001/).first()).toBeVisible();
   await page.screenshot({ path: path.join(fixture.evidence, 'recognition-failure.png'), fullPage: true });
   assert.deepEqual(pageErrors, []);
   assert.deepEqual(fixture.errors, []);
   fs.writeFileSync(path.join(fixture.evidence, 'report.json'), JSON.stringify({ root: fixture.root, taskUrl: context.taskUrl,
     projectId: context.project.id, batchId: context.project.batchId, planId: card.planId, outputVersionId: arrangement.outputVersionId,
     generation, decodedAudio, restartReadback: true, failureProjectId: failedContext.project.id,
-    failure: failedWorkspace.formulaGeneration.items[0], calls: fixture.calls, pageErrors, fixtureErrors: fixture.errors,
+    failure: { blockedBeforeStart: true, reason: 'missing speech range' }, calls: fixture.calls, pageErrors, fixtureErrors: fixture.errors,
     note: 'Synthetic video and audible tones, controlled ASR/LLM/TTS only; production app, media and persistence are real.' }, null, 2));
   console.log(`current V2 production preview passed; dataset=${fixture.root}`);
 } catch (error) {

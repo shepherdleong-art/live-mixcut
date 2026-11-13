@@ -27,6 +27,10 @@ import { queueFormulaSchedule } from './schedule-store.ts';
 import { speechContent } from '../../media-core/adapters/alignment.ts';
 import { verifyFormulaCandidateCached, recheckFormulaCandidateCached } from './candidate-cache.ts';
 import type { FormulaVerifiedCandidate } from './candidate-media.ts';
+import { formulaGenerationMaterialSnapshot, formulaGenerationMaterialForAsset,
+  isVoiceOverForGeneration, materialKindForGeneration, manualRangeForGeneration,
+  plannedLineForGeneration } from './generation-materials.ts';
+import { isViralPlatformUsable, normalizeViralPlatforms, type ViralPlatform } from '../viral/platforms.ts';
 
 export interface FormulaJudgmentStageInput { formatVersion: 1; judgment: FormulaJudgmentInput }
 export interface FormulaJudgmentStageResult {
@@ -94,7 +98,7 @@ export function readFormulaV2Speech(db: Database.Database, selectStageId: string
 }
 
 function plannedLineOf(request: FormulaGenerationRequest, assetId: string): string | null {
-  return request.input.materialIndex.bindings.find(binding => binding.assetId === assetId)?.voLine ?? null;
+  return plannedLineForGeneration(request, assetId);
 }
 
 /** 取清洗后的原声；旧结果在这里补洗，不再调用识别服务。 */
@@ -183,8 +187,23 @@ function voiceMode(request: FormulaGenerationRequest): 'mixed' | 'narration' {
   throw new BatchDomainError('invalid_input', '新规矩不支持「只用原声」，请选择「原声＋配音」或「统一配音」');
 }
 
-/** AI 判断的素材：全部可用的非口播文件，描述来自「分析画面」。 */
-function judgmentMaterials(request: FormulaGenerationRequest): FormulaJudgmentInput['materials'] {
+/** AI 判断的素材：全部可用、适合这条脚本平台的资料，描述来自冻结的统一资料。 */
+function judgmentMaterials(request: FormulaGenerationRequest,
+  platform: ViralPlatform | null = null): FormulaJudgmentInput['materials'] {
+  const snapshot = formulaGenerationMaterialSnapshot(request);
+  if (snapshot) {
+    return snapshot.view.items
+      .filter(item => item.available && !item.voiceOver
+        && (!platform || isViralPlatformUsable(item.platforms, platform)))
+      .sort((left, right) => left.assetId.localeCompare(right.assetId))
+      .flatMap(item => {
+        const source = item.sources.find(candidate => candidate.available && !candidate.excluded
+          && candidate.logicalCode) ?? item.sources[0];
+        if (!source?.logicalCode) return [];
+        return [{ logicalCode: source.logicalCode, assetId: item.assetId, fileName: source.sourceName,
+          description: item.analysis?.description ?? item.description ?? null }];
+      });
+  }
   const notes = new Map(request.input.materialNotes.map(note => [note.bindingId, note]));
   const seen = new Set<string>();
   const result: FormulaJudgmentInput['materials'] = [];
@@ -204,7 +223,8 @@ function judgmentVoiceOvers(request: FormulaGenerationRequest, selection: Formul
   const result: FormulaJudgmentInput['voiceOvers'] = [];
   const seen = new Set<string>();
   for (const slot of selection.slots) {
-    if (!isVoiceOver(slot.logicalCode) || !slot.candidate || seen.has(slot.logicalCode)) continue;
+    if (!isVoiceOverForGeneration(request, slot.logicalCode, slot.candidate?.assetId)
+      || !slot.candidate || seen.has(slot.logicalCode)) continue;
     const entry = speech.get(slot.candidate.assetId);
     if (!entry) continue;
     const cleaned = cleanedFormulaSpeech(request, slot.candidate.assetId, entry.result);
@@ -247,8 +267,11 @@ function schedulingFile(binding: { assetId: string; contentFingerprint: string; 
   if (speech) {
     const range = voiceUsableRange({ assetId: binding.assetId, contentFingerprint: binding.contentFingerprint,
       fileName: binding.sourceName, durationUs, usableInUs: inUs, usableOutUs: outUs, speech });
+    const boundedInUs = Math.max(inUs, range.inUs);
+    const boundedOutUs = Math.min(outUs, range.outUs);
+    if (boundedOutUs <= boundedInUs) return null;
     return { assetId: binding.assetId, contentFingerprint: binding.contentFingerprint, fileName: binding.sourceName,
-      logicalCode, durationUs, usableInUs: range.inUs, usableOutUs: range.outUs, speech };
+      logicalCode, durationUs, usableInUs: boundedInUs, usableOutUs: boundedOutUs, speech };
   }
   if (outUs <= inUs) return null;
   return { assetId: binding.assetId, contentFingerprint: binding.contentFingerprint, fileName: binding.sourceName,
@@ -261,8 +284,86 @@ function schedulingFile(binding: { assetId: string; contentFingerprint: string; 
  * 其余可用素材作为补镜和替代池；没有分析画面的非口播文件不参与。
  */
 export function buildFormulaSchedulingMaterials(db: Database.Database, projectId: string, request: FormulaGenerationRequest,
-  selection: FormulaSelection, speech: Map<string, SpeechEntry>): SchedulingSlotMaterial[] {
+  selection: FormulaSelection, speech: Map<string, SpeechEntry>,
+  platform: ViralPlatform | null = null): SchedulingSlotMaterial[] {
   const durations = assetDurations(db, projectId);
+  const snapshot = formulaGenerationMaterialSnapshot(request);
+  if (snapshot) {
+    const formulaCodes = [...new Set(selection.slots.map(slot => slot.logicalCode))];
+    const formulaSet = new Set(formulaCodes);
+    const selectedByCode = new Map<string, string>();
+    for (const slot of selection.slots) if (slot.assetId) selectedByCode.set(slot.logicalCode, slot.assetId);
+    const materials: SchedulingSlotMaterial[] = [];
+
+    const sourceForItem = (item: NonNullable<ReturnType<typeof formulaGenerationMaterialForAsset>>,
+      logicalCode: string) => item.sources.find(source => source.logicalCode === logicalCode && source.available
+        && !source.excluded) ?? item.sources.find(source => source.logicalCode === logicalCode) ?? item.sources[0] ?? null;
+    const usableOf = (item: NonNullable<ReturnType<typeof formulaGenerationMaterialForAsset>>, durationUs: number) => {
+      const manual = manualRangeForGeneration(request, item.assetId, item.contentFingerprint);
+      const inUs = manual?.inUs ?? item.usableInUs ?? 0;
+      const outUs = manual?.outUs ?? item.usableOutUs ?? durationUs;
+      return { inUs: Math.max(0, Math.min(inUs, durationUs)), outUs: Math.min(outUs, durationUs) };
+    };
+
+    for (const logicalCode of formulaCodes) {
+      const selectedAssetId = selectedByCode.get(logicalCode) ?? null;
+      const item = (selectedAssetId ? snapshot.view.items.find(candidate => candidate.assetId === selectedAssetId) : null)
+        ?? snapshot.view.items.find(candidate => candidate.codes.some(code => code.logicalCode === logicalCode)
+          || candidate.sources.some(source => source.logicalCode === logicalCode)) ?? null;
+      const source = item ? sourceForItem(item, logicalCode) : null;
+      if (!item || !source || !selectedAssetId) {
+        materials.push({ logicalCode, kind: materialKindForGeneration(request, logicalCode),
+          files: [], isVo: isVoiceOverForGeneration(request, logicalCode),
+          voLine: plannedLineOf(request, selectedAssetId ?? ''), wide: item?.wide ?? false,
+          wideExperience: item?.wideExperience ?? false, platforms: item?.platforms ?? [] });
+        continue;
+      }
+      const entry = speech.get(selectedAssetId);
+      const cleaned = entry ? cleanedFormulaSpeech(request, selectedAssetId, entry.result) : null;
+      const spoken = cleaned ? speechOf(cleaned) : null;
+      const durationUs = spoken && cleaned?.status === 'transcribed' ? cleaned.mediaDurationUs
+        : item.range?.mediaDurationUs ?? item.analysis?.durationUs ?? durations.get(selectedAssetId) ?? 0;
+      const isVo = item.voiceOver;
+      // 口播取段只受人工区间和实际原声约束；画面分析的有效区间只服务非口播镜头，
+      // 不能把口播裁短或凭空加上一段画面。
+      const manual = isVo ? manualRangeForGeneration(request, item.assetId, item.contentFingerprint) : null;
+      const usable = isVo
+        ? { inUs: manual?.inUs ?? 0, outUs: manual?.outUs ?? durationUs }
+        : usableOf(item, durationUs);
+      let file: SchedulingFile | null = null;
+      if (durationUs > 0 && usable.outUs > usable.inUs) {
+        file = isVo
+          ? schedulingFile({ assetId: selectedAssetId, contentFingerprint: item.contentFingerprint,
+            sourceName: source.sourceName }, logicalCode, durationUs, usable.inUs, usable.outUs, spoken)
+          : schedulingFile({ assetId: selectedAssetId, contentFingerprint: item.contentFingerprint,
+            sourceName: source.sourceName }, logicalCode, durationUs, usable.inUs, usable.outUs, null,
+            item.analysis?.action ?? null);
+      }
+      materials.push({ logicalCode, kind: materialKindForGeneration(request, logicalCode, selectedAssetId),
+        files: file ? [file] : [], isVo, voLine: item.plannedLine, wide: item.wide,
+        wideExperience: item.wideExperience, platforms: item.platforms });
+    }
+
+    for (const item of [...snapshot.view.items].sort((left, right) => left.assetId.localeCompare(right.assetId))) {
+      if (!item.available || item.voiceOver) continue;
+      if (item.codes.some(code => formulaSet.has(code.logicalCode))) continue;
+      if (platform && !isViralPlatformUsable(item.platforms, platform)) continue;
+      const source = item.sources.find(candidate => candidate.available && !candidate.excluded && candidate.logicalCode)
+        ?? item.sources[0];
+      if (!source?.logicalCode) continue;
+      const durationUs = item.range?.mediaDurationUs ?? item.analysis?.durationUs ?? durations.get(item.assetId) ?? 0;
+      const usable = usableOf(item, durationUs);
+      if (durationUs <= 0 || usable.outUs <= usable.inUs || !item.analysis) continue;
+      const file = schedulingFile({ assetId: item.assetId, contentFingerprint: item.contentFingerprint,
+        sourceName: source.sourceName }, source.logicalCode, durationUs, usable.inUs, usable.outUs, null,
+        item.analysis.action ?? null);
+      if (!file) continue;
+      materials.push({ logicalCode: source.logicalCode,
+        kind: materialKindForGeneration(request, source.logicalCode, item.assetId), files: [file],
+        isVo: false, voLine: null, wide: item.wide, wideExperience: item.wideExperience, platforms: item.platforms });
+    }
+    return materials;
+  }
   const notes = new Map(request.input.materialNotes.map(note => [note.bindingId, note]));
   const formulaCodes = [...new Set(selection.slots.map(slot => slot.logicalCode))];
   const formulaSet = new Set(formulaCodes);
@@ -297,7 +398,8 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
       if (file) files.push(file);
     }
     materials.push({ logicalCode, kind: first?.detectedCode?.replace(/\d+$/, '') ?? logicalCode.replace(/\d+$/, ''),
-      files, isVo, voLine: first?.voLine ?? null, wide: first?.wide ?? false, wideExperience: first?.wideExperience ?? false });
+      files, isVo, voLine: first?.voLine ?? null, wide: first?.wide ?? false, wideExperience: first?.wideExperience ?? false,
+      platforms: [] });
   }
   // 补镜和替代从全量素材里挑：不重复公式编号，只留能用的文件。
   for (const [logicalCode, list] of [...byCode.entries()].sort(([left], [right]) => natural(left, right))) {
@@ -314,7 +416,7 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
     if (!files.length) continue;
     const first = list[0];
     materials.push({ logicalCode, kind: first.detectedCode?.replace(/\d+$/, '') ?? logicalCode.replace(/\d+$/, ''),
-      files, isVo: false, voLine: null, wide: first.wide, wideExperience: first.wideExperience });
+      files, isVo: false, voLine: null, wide: first.wide, wideExperience: first.wideExperience, platforms: [] });
   }
   return materials;
 }
@@ -331,7 +433,8 @@ export function queueFormulaV2Plan(db: Database.Database, projectId: string, bat
   const mode = voiceMode(request);
   const speech = readFormulaV2Speech(db, selectStage.id);
   if (mode === 'mixed') {
-    const voiceSlots = selection.slots.filter(slot => isVoiceOver(slot.logicalCode) && slot.candidate);
+    const voiceSlots = selection.slots.filter(slot => slot.candidate
+      && isVoiceOverForGeneration(request, slot.logicalCode, slot.candidate.assetId));
     for (const slot of voiceSlots) {
       const candidate = slot.candidate!;
       let stage = db.prepare('SELECT id FROM live_mixcut_formula_speech_stages WHERE selectionStageId=? AND assetId=? ORDER BY revision DESC LIMIT 1')
@@ -358,12 +461,13 @@ export function queueFormulaV2Plan(db: Database.Database, projectId: string, bat
 
   const script = request.input.scripts.find(item => item.key === output.scriptKey);
   if (!script) throw new BatchDomainError('conflict', '这条成片缺少冻结的脚本');
+  const platform = normalizeViralPlatforms(script.platform)[0] ?? null;
   const lines = formulaScriptLines(script.bodyText);
   if (!lines.length) throw new BatchDomainError('invalid_input', '这条脚本没有文案，无法定声音');
 
   if (!judgmentStageId(db, selectStage.id)) {
     const input: FormulaJudgmentStageInput = { formatVersion: 1, judgment: { script: { lines },
-      voiceOvers: judgmentVoiceOvers(request, selection, speech), materials: judgmentMaterials(request) } };
+      voiceOvers: judgmentVoiceOvers(request, selection, speech), materials: judgmentMaterials(request, platform) } };
     const id = randomUUID();
     db.prepare('INSERT INTO live_mixcut_formula_judgment_stages (id,selectionStageId,revision,inputJson,createdAt) VALUES (?,?,1,?,?)')
       .run(id, selectStage.id, JSON.stringify(input), new Date().toISOString());
@@ -379,7 +483,7 @@ export function queueFormulaV2Plan(db: Database.Database, projectId: string, bat
     const scriptInput: SchedulingScript = { scriptNumber: output.scriptNumber, copyIndex: output.copyIndex, lines,
       codes: output.slots.map(slot => slot.logicalCode), estimatedDurationSec: script.targetDurationSec ?? null };
     const input: FormulaVoiceStageInput = { formatVersion: 1, script: scriptInput, voiceMode: mode,
-      materials: buildFormulaSchedulingMaterials(db, projectId, request, selection, speech),
+      materials: buildFormulaSchedulingMaterials(db, projectId, request, selection, speech, platform),
       judgment: judgment.judgment };
     const id = randomUUID();
     db.prepare(`INSERT INTO live_mixcut_formula_voice_stages

@@ -13,6 +13,8 @@ import { selectFormulaScript, type FormulaSelectedCode } from './script-selectio
 import type { FormulaGenerationOutput, FormulaGenerationRequest } from './generation.ts';
 import type { FormulaCandidateSource, FormulaVerifiedCandidate } from './candidate-media.ts';
 import type { FormulaSelection, FormulaSelectionSlot } from './selection.ts';
+import { formulaGenerationMaterialSnapshot } from './generation-materials.ts';
+import { normalizeViralPlatforms } from '../viral/platforms.ts';
 
 /** 已核验文件的查询入口；批量里每条成片共用同一个缓存，同一文件只核验一次。 */
 export type FormulaCandidateVerifier = (assetId: string, contentFingerprint: string,
@@ -33,14 +35,35 @@ export async function selectFormulaOutputV2(db: Database.Database, projectId: st
   signal.throwIfAborted();
   const script = request.input.scripts.find(item => item.key === output.scriptKey);
   if (!script) throw new BatchDomainError('conflict', '选片缺少这条脚本的冻结文案');
-  const bindings = request.input.materialIndex.bindings.map(binding => ({ assetId: binding.assetId,
-    contentFingerprint: binding.contentFingerprint, fileName: binding.sourceName, logicalCode: binding.logicalCode,
-    available: binding.available, excludedReason: binding.excludedReason }));
+  const materialSnapshot = formulaGenerationMaterialSnapshot(request);
+  const bindings = materialSnapshot
+    ? materialSnapshot.view.items.flatMap(item => item.sources.map(source => ({
+      assetId: item.assetId,
+      contentFingerprint: item.contentFingerprint,
+      fileName: source.sourceName,
+      logicalCode: source.logicalCode,
+      available: source.available,
+      excludedReason: source.excludedReason,
+      material: {
+        kind: source.filenameCode ? source.filenameCode.replace(/\d+$/, '') : '',
+        voiceType: item.voiceType,
+        voiceOver: item.voiceOver,
+        plannedLine: item.plannedLine,
+        wide: item.wide,
+        wideExperience: item.wideExperience,
+        platforms: source.platforms,
+      },
+    })))
+    : request.input.materialIndex.bindings.map(binding => ({ assetId: binding.assetId,
+      contentFingerprint: binding.contentFingerprint, fileName: binding.sourceName, logicalCode: binding.logicalCode,
+      available: binding.available, excludedReason: binding.excludedReason }));
+  const scriptPlatform = normalizeViralPlatforms(script.platform)[0] ?? null;
   const selection = selectFormulaScript({ scriptNumber: output.scriptNumber, copyIndex: output.copyIndex,
-    codes: output.slots.map(slot => slot.logicalCode), bindings });
+    codes: output.slots.map(slot => slot.logicalCode), bindings,
+    ...(materialSnapshot ? { platform: scriptPlatform } : {}) });
   const byCode = new Map<string, FormulaSelectedCode>(selection.codes.map(code => [code.logicalCode, code]));
   const verified = new Map<string, FormulaVerifiedCandidate | null>();
-  const codes = request.input.materialIndex.codes;
+  const codes = materialSnapshot ? materialSnapshot.view.codes : request.input.materialIndex.codes;
   const sources = (assetId: string) => request.input.mediaSources.find(item => item.assetId === assetId)?.sources ?? [];
   const missingCodes: string[] = [];
   let completed = 0;

@@ -12,9 +12,7 @@ import type Database from 'better-sqlite3';
 import { VIDEO_ACTION_ANALYSIS_METHOD, type VideoContentAnalysis } from '../../media-core/adapters/video-analysis.ts';
 import { getFormulaMaterialIndex } from './material-bindings.ts';
 import { readFormulaInputs } from './import-store.ts';
-import { isVoiceOver } from '../scheduling/text.ts';
-import { getFormulaCollection } from './collection-store.ts';
-import { readFormulaMaterialDetailAssignments } from './material-detail-store.ts';
+import { readFormulaEffectiveMaterialVoices } from './material-effective-voice.ts';
 
 export interface FormulaMaterialAnalysis {
   id: string;
@@ -134,10 +132,7 @@ export function formulaMaterialAnalysisGap(db: Database.Database, projectId: str
   }
   const index = getFormulaMaterialIndex(db, projectId, batchId);
   const analysed = listFormulaMaterialAnalyses(db, projectId);
-  const collection = getFormulaCollection(db, projectId, batchId);
-  const details = collection
-    ? readFormulaMaterialDetailAssignments(db, collection.id, index.bindings.map(binding => binding.assetId))
-    : new Map();
+  const voices = readFormulaEffectiveMaterialVoices(db, projectId, batchId);
   const missingByCode: Record<string, number> = {};
   let missingSources = 0;
   for (const binding of index.bindings) {
@@ -146,7 +141,7 @@ export function formulaMaterialAnalysisGap(db: Database.Database, projectId: str
     if (binding.excludedReason || !binding.available) continue;
     // 生成前缺口不要求口播画面：口播有效片段按原声说话起止算；
     // 用途分析仍会补视觉观察，但不会拿抽帧结果冒充原声区间。
-    if (details.get(binding.assetId)?.voiceOver ?? isVoiceOver(code)) continue;
+    if (voices.get(binding.id)?.status === 'yes') continue;
     if (analysed.has(binding.contentFingerprint)) continue;
     missingByCode[code] = (missingByCode[code] ?? 0) + 1;
     missingSources += 1;

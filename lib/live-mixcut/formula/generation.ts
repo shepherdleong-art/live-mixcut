@@ -19,6 +19,7 @@ import type { FormulaWorkbookPreview } from './workbook.ts';
 import { queueFormulaSelection } from './selection-store.ts';
 import { readFormulaSelectionRules } from './selection-rules.ts';
 import { captureFormulaSpeechService } from './speech-provider.ts';
+import { captureFormulaGenerationMaterialSnapshot } from './generation-materials.ts';
 import { assertFormulaNarrationAudio, captureFormulaTtsService } from './narration.ts';
 import { readFormulaExternalNarrations } from './external-narration.ts';
 import { captureFormulaPresentationProject } from './output-presentation.ts';
@@ -46,7 +47,7 @@ interface RequestRow {
 }
 
 function captureInput(db: Database.Database, projectId: string, batchId: string, input: FormulaGenerationInput,
-  rulesVersion: FormulaGenerationRulesVersion) {
+  rulesVersion: FormulaGenerationRulesVersion, frozenAt: string) {
   assertFormulaBatch(db, projectId, batchId, true);
   const collection = getFormulaCollection(db, projectId, batchId);
   const view = readFormulaSettings(db, projectId, batchId);
@@ -99,6 +100,7 @@ function captureInput(db: Database.Database, projectId: string, batchId: string,
       excludedKeysJson: string; extractionJson: string | null; confirmedRevision: number;
     }>;
   const batch = db.prepare('SELECT currentVersionId FROM live_mixcut_productions WHERE id=?').get(batchId) as { currentVersionId: string | null };
+  const speechService = captureFormulaSpeechService();
   return {
     formatVersion: 1 as const, algorithmVersion: 'formula-input/1' as const,
     collectionId: collection.id, inputRevision: collection.revision, previousBatchVersionId: batch.currentVersionId,
@@ -107,6 +109,7 @@ function captureInput(db: Database.Database, projectId: string, batchId: string,
       confirmedRevision: row.confirmedRevision, preview: JSON.parse(row.previewJson) as FormulaWorkbookPreview<FormulaImportedRow>,
       excludedKeys: JSON.parse(row.excludedKeysJson) as string[], extraction: row.extractionJson ? JSON.parse(row.extractionJson) as unknown : null })),
     materialIndex: index, materialNotes: notes.items, selectionRules: choices.saved, assetRanges: choices.ranges,
+    materialSnapshot: captureFormulaGenerationMaterialSnapshot(db, projectId, batchId, speechService, frozenAt),
     manualSpeech: readFormulaManualSpeech(db, projectId, batchId).items.flatMap(item => item.saved && item.saved.mode !== 'automatic' ? [item.saved] : []),
     replacementHints: readFormulaReplacementHints(db, projectId, batchId).saved,
     externalNarrations,
@@ -116,7 +119,7 @@ function captureInput(db: Database.Database, projectId: string, batchId: string,
         .map(source => ({ id: source.id, location: source.locationJson, health: source.health })) })),
     productionResources: resolveFormulaProductionResources(db, view.saved.settings.production),
     presentationProject: captureFormulaPresentationProject(db, projectId, batchId),
-    speechService: captureFormulaSpeechService(),
+    speechService,
     ttsService: captureFormulaTtsService(db, view.saved.settings.production.audio.tts),
     musicPool: selectFormulaMusicPool(db, view.saved.settings.bgm),
   };
@@ -126,7 +129,7 @@ export interface FormulaGenerationRequest {
   id: string; batchVersionId: string; requestKey: string; seed: string; createdAt: string;
   /** 这批成片按哪一套规矩读和跑；旧请求为 formula-generation/1。 */
   rulesVersion: FormulaGenerationRulesVersion;
-  input: Omit<ReturnType<typeof captureInput>, 'selectionRules' | 'assetRanges' | 'speechService' | 'ttsService' | 'presentationProject' | 'manualSpeech' | 'replacementHints' | 'externalNarrations'> & {
+  input: Omit<ReturnType<typeof captureInput>, 'selectionRules' | 'assetRanges' | 'speechService' | 'ttsService' | 'presentationProject' | 'manualSpeech' | 'replacementHints' | 'externalNarrations' | 'materialSnapshot'> & {
     externalNarrations?: ReturnType<typeof captureInput>['externalNarrations'];
     replacementHints?: ReturnType<typeof captureInput>['replacementHints'];
     manualSpeech?: ReturnType<typeof captureInput>['manualSpeech'];
@@ -134,6 +137,8 @@ export interface FormulaGenerationRequest {
     speechService?: ReturnType<typeof captureInput>['speechService'];
     ttsService?: ReturnType<typeof captureInput>['ttsService'];
     presentationProject?: ReturnType<typeof captureInput>['presentationProject'];
+    /** 新请求的素材事实快照；旧请求没有时继续按 materialIndex/materialNotes 兼容读取。 */
+    materialSnapshot?: ReturnType<typeof captureInput>['materialSnapshot'];
   };
   outputs: FormulaGenerationOutput[];
 }
@@ -179,7 +184,8 @@ export async function createFormulaGenerationRequest(db: Database.Database, proj
   };
   const prior = existing();
   if (prior) return prior;
-  const captured = captureInput(db, projectId, batchId, input, rulesVersion);
+  const frozenAt = new Date().toISOString();
+  const captured = captureInput(db, projectId, batchId, input, rulesVersion, frozenAt);
   const checkedMusic = await checkFormulaMusicSelection(db, captured.settings.settings.bgm, input.signal);
   const snapshot = { ...captured, musicPool: checkedMusic };
   input.signal?.throwIfAborted();
@@ -187,7 +193,7 @@ export async function createFormulaGenerationRequest(db: Database.Database, proj
     // 并发点击可能已在文件核验期间提交；先恢复它，再检查草稿是否可写。
     const completed = existing();
     if (completed) return completed;
-    if (JSON.stringify(captureInput(db, projectId, batchId, input, rulesVersion)) !== JSON.stringify(snapshot)) {
+    if (JSON.stringify(captureInput(db, projectId, batchId, input, rulesVersion, frozenAt)) !== JSON.stringify(snapshot)) {
       throw new BatchDomainError('conflict', '核验期间输入资料或预设已变化，请刷新核对后再生成');
     }
     const id = randomUUID();
