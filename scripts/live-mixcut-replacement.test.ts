@@ -98,6 +98,7 @@ try {
     source: { bindingId: binding.id, assetId: binding.assetId, contentFingerprint: binding.contentFingerprint, filename: binding.sourceName, logicalCode: binding.logicalCode,
       filenameCode: binding.detectedCode, voLine: binding.voLine, wide: binding.wide, wideExperience: binding.wideExperience, table: null },
     profile: { id: `profile-${binding.id}`, revision: 1, inputFingerprint: 'frozen', origin: 'ai', provenance: { basis: 'filename_and_table', visualObservation: false },
+      manualFields: [],
       content: { description: binding.logicalCode === 'S29' ? '抗污易清洁' : '用纸擦净污渍', category: '', sellingPoints: [], actions: [], speech: 'unknown',
         evidence: [{ field: 'description', source: 'filename', quote: binding.sourceName }] } },
   }));

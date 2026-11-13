@@ -49,6 +49,8 @@ export interface FormulaMaterialContent {
   evidence: Array<{ field: 'description' | 'category' | 'sellingPoints' | 'actions' | 'speech'; source: 'filename' | 'material_table' | 'video_frame'; quote: string }>;
   conflicts?: Array<{ filenameQuote: string; tableQuote: string; message: string }>;
 }
+export const FORMULA_MATERIAL_CONTENT_FIELDS = ['description', 'category', 'sellingPoints', 'actions', 'speech'] as const;
+export type FormulaMaterialContentField = typeof FORMULA_MATERIAL_CONTENT_FIELDS[number];
 export interface FormulaMaterialSource {
   bindingId: string; assetId: string; contentFingerprint: string; filename: string; logicalCode: string | null;
   /** 文件名里读到的编号；与生效编号不一致时是程序可核对的结构化冲突。 */
@@ -62,6 +64,8 @@ export interface FormulaMaterialSource {
 export interface FormulaMaterialProfile {
   id: string; revision: number; inputFingerprint: string; origin: 'ai' | 'manual';
   content: FormulaMaterialContent; provenance: Record<string, unknown>;
+  /** 最近一次人工修订实际覆盖的字段；旧记录没有字段清单时整份兼容锁定。 */
+  manualFields: FormulaMaterialContentField[];
 }
 export interface FormulaMaterialNoteItem {
   bindingId: string; sourceName: string; logicalCode: string | null; excluded: boolean; available: boolean;
@@ -306,6 +310,46 @@ interface RunRow {
   progressJson: string; providersJson: string; updatedAt: string;
 }
 
+function manualFieldsFromProvenance(origin: 'ai' | 'manual', provenance: Record<string, unknown>): FormulaMaterialContentField[] {
+  if (Array.isArray(provenance.manualFields)) {
+    const recorded = provenance.manualFields.filter((field): field is FormulaMaterialContentField =>
+      typeof field === 'string' && (FORMULA_MATERIAL_CONTENT_FIELDS as readonly string[]).includes(field));
+    return FORMULA_MATERIAL_CONTENT_FIELDS.filter(field => recorded.includes(field));
+  }
+  // 旧版本的人工 profile 没有字段清单：保持原来的整份人工保护，不能擅自解锁。
+  return origin === 'manual' ? [...FORMULA_MATERIAL_CONTENT_FIELDS] : [];
+}
+
+/**
+ * AI 结果按字段并入人工 profile：只保留人工真正改过的字段，其余字段和依据
+ * 允许后续分析补齐。没有字段清单的旧人工 profile 会保留整份人工值。
+ */
+function mergeAiContentWithManual(current: FormulaMaterialContent | null,
+  next: FormulaMaterialContent, manualFields: readonly FormulaMaterialContentField[]): FormulaMaterialContent {
+  const locked = new Set(manualFields);
+  if (!current || !locked.size) return next;
+  const content = { ...next };
+  const evidence: FormulaMaterialContent['evidence'] = [];
+  const addEvidence = (item: FormulaMaterialContent['evidence'][number]) => {
+    if (evidence.length >= 24 || evidence.some(existing =>
+      existing.field === item.field && existing.source === item.source && existing.quote === item.quote)) return;
+    evidence.push(item);
+  };
+  for (const field of FORMULA_MATERIAL_CONTENT_FIELDS) {
+    if (!locked.has(field)) continue;
+    if (field === 'description') content.description = current.description;
+    else if (field === 'category') content.category = current.category;
+    else if (field === 'sellingPoints') content.sellingPoints = [...current.sellingPoints];
+    else if (field === 'actions') content.actions = [...current.actions];
+    else content.speech = current.speech;
+    for (const evidenceItem of current.evidence.filter(item => item.field === field)) addEvidence(evidenceItem);
+  }
+  for (const evidenceItem of next.evidence.filter(item => !locked.has(item.field))) addEvidence(evidenceItem);
+  content.evidence = evidence;
+  content.conflicts = next.conflicts ?? current.conflicts ?? [];
+  return content;
+}
+
 export function readFormulaMaterialNotes(db: Database.Database, projectId: string, batchId: string): FormulaMaterialNotesView {
   const index = getFormulaMaterialIndex(db, projectId, batchId);
   const inputs = readFormulaInputs(db, projectId, batchId);
@@ -332,8 +376,12 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
     : new Map<string, FormulaSourceSpeechCache>();
   const current = new Map<string, FormulaMaterialProfile>();
   for (const row of profiles) {
-    if (!current.has(row.bindingId)) current.set(row.bindingId, { id: row.id, revision: row.revision,
-      inputFingerprint: row.inputFingerprint, origin: row.origin, content: JSON.parse(row.contentJson), provenance: JSON.parse(row.provenanceJson) });
+    if (!current.has(row.bindingId)) {
+      const provenance = JSON.parse(row.provenanceJson) as Record<string, unknown>;
+      current.set(row.bindingId, { id: row.id, revision: row.revision,
+        inputFingerprint: row.inputFingerprint, origin: row.origin, content: JSON.parse(row.contentJson), provenance,
+        manualFields: manualFieldsFromProvenance(row.origin, provenance) });
+    }
   }
   const definitions = new Map((inputs.materials?.rows ?? []).flatMap(row => 'logicalCode' in row ? [[row.logicalCode, row] as const] : []));
   const detailAssignments = collection
@@ -808,7 +856,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
     db.prepare("UPDATE live_mixcut_formula_material_organize_runs SET state=?,succeeded=?,skipped=?,errorsJson=?,progressJson=?,message=?,updatedAt=? WHERE id=? AND state='running'")
       .run(state, done.size, skipped, JSON.stringify(errors), JSON.stringify(started.progress), message, new Date().toISOString(), started.id);
   }
-  /** 写说明前重新读一次当前版本：人工说明永远不被覆盖，旧请求也盖不掉新结果。 */
+  /** 写说明前重新读一次当前版本：人工字段永远不被覆盖，旧请求也盖不掉新结果。 */
   const candidateById = new Map(started.candidates.map(item => [item.bindingId, item]));
   function commit(entries: readonly CommitEntry[]): { saved: number; superseded: number } {
     return db.transaction(() => {
@@ -816,7 +864,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
       assertRunActive();
       let saved = 0;
       let superseded = 0;
-      const latest = db.prepare(`SELECT p.id,p.origin FROM live_mixcut_formula_material_profiles p
+      const latest = db.prepare(`SELECT p.id,p.origin,p.contentJson,p.provenanceJson FROM live_mixcut_formula_material_profiles p
         WHERE p.bindingId=? ORDER BY p.revision DESC LIMIT 1`);
       const insert = db.prepare(`INSERT INTO live_mixcut_formula_material_profiles (id,collectionId,bindingId,revision,inputFingerprint,sourceJson,contentJson,origin,provenanceJson,createdAt)
         VALUES (?,?,?,?,?,?,?,?,?,?)`);
@@ -824,12 +872,25 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
       for (const entry of entries) {
         const item = candidateById.get(entry.bindingId)!;
         if (!inputIsCurrent(item)) { markSuperseded(item); continue; }
-        const current = latest.get(entry.bindingId) as { id: string; origin: 'ai' | 'manual' } | undefined;
+        const current = latest.get(entry.bindingId) as {
+          id: string; origin: 'ai' | 'manual'; contentJson: string; provenanceJson: string;
+        } | undefined;
         if ((current?.id ?? null) !== entry.expectedProfileId) { superseded++; continue; }
-        if (current?.origin === 'manual') { superseded++; continue; }
+        const currentProvenance = current
+          ? JSON.parse(current.provenanceJson) as Record<string, unknown> : {};
+        const manualFields = current
+          ? manualFieldsFromProvenance(current.origin, currentProvenance) : [];
+        const currentContent = current
+          ? JSON.parse(current.contentJson) as FormulaMaterialContent : null;
+        const content = mergeAiContentWithManual(currentContent, entry.content, manualFields);
+        if (sameMaterialContent(currentContent, content)) continue;
         const revision = Number((maxRevision.get(entry.bindingId) as { revision: number | null }).revision ?? 0) + 1;
         insert.run(randomUUID(), started.collectionId, entry.bindingId, revision, entry.inputFingerprint,
-          JSON.stringify(item.source), JSON.stringify(entry.content), 'ai', JSON.stringify(entry.provenance), new Date().toISOString());
+          JSON.stringify(item.source), JSON.stringify(content), 'ai',
+          JSON.stringify({
+            ...entry.provenance,
+            ...(manualFields.length ? { manualFields } : {}),
+          }), new Date().toISOString());
         saved++;
       }
       skipped += superseded;
@@ -873,9 +934,13 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
           classifyFromRaw(item, cached.analysis.folders, 'cached_observation', cached.id);
         }
       }
-      if (item.profile?.origin === 'manual') { done.add(item.bindingId); continue; }
       const analysis = started.analyses.get(item.source.contentFingerprint);
-      const content = analysis ? mergeFormulaMaterialContent(draft, analysis.analysis) : draft;
+      const nextContent = analysis ? mergeFormulaMaterialContent(draft, analysis.analysis) : draft;
+      const content = mergeAiContentWithManual(
+        item.profile?.content ?? null,
+        nextContent,
+        item.profile?.manualFields ?? [],
+      );
       const visual = Boolean(analysis);
       const currentVisual = item.profile?.provenance.visualObservation === true;
       const changed = !item.profile || item.profile.inputFingerprint !== item.inputFingerprint
@@ -1216,7 +1281,8 @@ function appendProfile(db: Database.Database, collectionId: string, item: Formul
   const revision = (item.profile?.revision ?? 0) + 1;
   db.prepare(`INSERT INTO live_mixcut_formula_material_profiles (id,collectionId,bindingId,revision,inputFingerprint,sourceJson,contentJson,origin,provenanceJson,createdAt)
     VALUES (?,?,?,?,?,?,?,?,?,?)`).run(id, collectionId, item.bindingId, revision, item.inputFingerprint, JSON.stringify(item.source), JSON.stringify(content), origin, JSON.stringify(provenance), new Date().toISOString());
-  return { id, revision, inputFingerprint: item.inputFingerprint, origin, content, provenance };
+  return { id, revision, inputFingerprint: item.inputFingerprint, origin, content, provenance,
+    manualFields: manualFieldsFromProvenance(origin, provenance) };
 }
 
 export function saveFormulaMaterialNote(db: Database.Database, projectId: string, batchId: string, bindingId: string, input: {
@@ -1229,7 +1295,18 @@ export function saveFormulaMaterialNote(db: Database.Database, projectId: string
     if (!item) throw new BatchDomainError('not_found', '素材来源不存在');
     if (view.revision !== input.expectedRevision || (item.profile?.id ?? null) !== input.expectedProfileId) throw new BatchDomainError('conflict', '素材资料已更新，请刷新后重试');
     const collection = getFormulaCollection(db, projectId, batchId)!;
-    const result = appendProfile(db, collection.id, item, validateFormulaMaterialContent(input.content, item.source, false), 'manual', { previousProfileId: item.profile?.id ?? null, basis: 'manual' });
+    const content = validateFormulaMaterialContent(input.content, item.source, false);
+    const manualFields = new Set<FormulaMaterialContentField>(item.profile?.manualFields ?? []);
+    for (const field of FORMULA_MATERIAL_CONTENT_FIELDS) {
+      if (!item.profile || JSON.stringify(content[field]) !== JSON.stringify(item.profile.content[field])) {
+        manualFields.add(field);
+      }
+    }
+    const result = appendProfile(db, collection.id, item, content, 'manual', {
+      previousProfileId: item.profile?.id ?? null,
+      basis: 'manual',
+      manualFields: FORMULA_MATERIAL_CONTENT_FIELDS.filter(field => manualFields.has(field)),
+    });
     // 原表/编号来源修订不变；本条说明的 profileId 已推进，旧页保存会在上面被拒绝。
     return result;
   }).immediate();

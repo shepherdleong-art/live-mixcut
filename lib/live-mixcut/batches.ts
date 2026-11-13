@@ -125,6 +125,88 @@ function cloneFormulaInputs(db: Database.Database, projectId: string, sourceBatc
         sourceJson, contentJson, previous.origin, provenanceJson, now);
   }
 
+  // 用途、平台/类型、自动归类、口播观察和原声引用都属于「资料集合＋素材身份」。
+  // 复制时保留当前有效值和来源，但全部换成新集合的记录；旧批次的冻结资料不参与改写。
+  const folderSets = db.prepare(`SELECT assetId,revision,updatedAt,origin
+    FROM live_mixcut_formula_material_folder_sets WHERE collectionId=?`).all(source.id) as Array<{
+      assetId: string; revision: number; updatedAt: string; origin: 'manual' | 'ai';
+    }>;
+  const insertFolderSet = db.prepare(`INSERT INTO live_mixcut_formula_material_folder_sets
+    (collectionId,assetId,revision,updatedAt,origin) VALUES (?,?,?,?,?)`);
+  for (const row of folderSets) {
+    insertFolderSet.run(collectionId, row.assetId, row.revision, row.updatedAt, row.origin);
+  }
+  const folders = db.prepare(`SELECT assetId,folder,revision,updatedAt
+    FROM live_mixcut_formula_material_folders WHERE collectionId=? ORDER BY assetId,folder`).all(source.id) as Array<{
+      assetId: string; folder: string; revision: number; updatedAt: string;
+    }>;
+  const insertFolder = db.prepare(`INSERT INTO live_mixcut_formula_material_folders
+    (collectionId,assetId,folder,revision,updatedAt) VALUES (?,?,?,?,?)`);
+  for (const row of folders) {
+    insertFolder.run(collectionId, row.assetId, row.folder, row.revision, row.updatedAt);
+  }
+
+  const detailVersions = db.prepare(`SELECT * FROM live_mixcut_formula_material_detail_versions
+    WHERE collectionId=? ORDER BY assetId,revision`).all(source.id) as Array<Record<string, unknown> & {
+      assetId: string; revision: number; platformsJson: string | null; voiceOver: number | null;
+      origin: 'manual'; createdAt: string;
+    }>;
+  const insertDetailVersion = db.prepare(`INSERT INTO live_mixcut_formula_material_detail_versions
+    (id,collectionId,assetId,revision,platformsJson,voiceOver,origin,createdAt) VALUES (?,?,?,?,?,?,?,?)`);
+  for (const row of detailVersions) {
+    insertDetailVersion.run(randomUUID(), collectionId, row.assetId, row.revision, row.platformsJson,
+      row.voiceOver, row.origin, row.createdAt);
+  }
+
+  const classifications = db.prepare(`SELECT * FROM live_mixcut_formula_material_folder_classifications
+    WHERE collectionId=? ORDER BY assetId`).all(source.id) as Array<Record<string, unknown> & {
+      assetId: string; status: string; source: string; foldersJson: string; rejectedJson: string;
+      reason: string | null; analysisId: string | null; contentFingerprint: string;
+      providerId: string | null; providerName: string | null; model: string | null; updatedAt: string;
+    }>;
+  const insertClassification = db.prepare(`INSERT INTO live_mixcut_formula_material_folder_classifications
+    (collectionId,assetId,status,source,foldersJson,rejectedJson,reason,analysisId,contentFingerprint,
+      providerId,providerName,model,updatedAt) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+  for (const row of classifications) {
+    insertClassification.run(collectionId, row.assetId, row.status, row.source, row.foldersJson,
+      row.rejectedJson, row.reason, row.analysisId, row.contentFingerprint,
+      row.providerId, row.providerName, row.model, row.updatedAt);
+  }
+
+  const voiceVersions = db.prepare(`SELECT * FROM live_mixcut_formula_material_voice_versions
+    WHERE collectionId=? ORDER BY assetId,revision`).all(source.id) as Array<Record<string, unknown> & {
+      assetId: string; revision: number; status: string; source: string; reason: string;
+      hasAudio: number | null; analysisId: string | null; contentFingerprint: string;
+      inputFingerprint: string; createdAt: string;
+    }>;
+  const insertVoiceVersion = db.prepare(`INSERT INTO live_mixcut_formula_material_voice_versions
+    (id,collectionId,assetId,revision,status,source,reason,hasAudio,analysisId,contentFingerprint,
+      inputFingerprint,createdAt) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`);
+  for (const row of voiceVersions) {
+    insertVoiceVersion.run(randomUUID(), collectionId, row.assetId, row.revision, row.status,
+      row.source, row.reason, row.hasAudio, row.analysisId, row.contentFingerprint,
+      row.inputFingerprint, row.createdAt);
+  }
+
+  const speechReferences = db.prepare(`SELECT * FROM live_mixcut_formula_material_speech_references
+    WHERE collectionId=? ORDER BY assetId,revision`).all(source.id) as Array<Record<string, unknown> & {
+      assetId: string; revision: number; available: number; source: string | null;
+      referenceText: string | null; plannedLine: string | null; actualText: string | null;
+      inUs: number | null; outUs: number | null; mediaDurationUs: number | null;
+      voiceStatus: string | null; speechCacheId: string | null; serviceIdentityJson: string | null;
+      contentFingerprint: string; algorithmVersion: string; inputFingerprint: string; createdAt: string;
+    }>;
+  const insertSpeechReference = db.prepare(`INSERT INTO live_mixcut_formula_material_speech_references
+    (id,collectionId,assetId,revision,available,source,referenceText,plannedLine,actualText,inUs,outUs,
+      mediaDurationUs,voiceStatus,speechCacheId,serviceIdentityJson,contentFingerprint,algorithmVersion,
+      inputFingerprint,createdAt) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+  for (const row of speechReferences) {
+    insertSpeechReference.run(randomUUID(), collectionId, row.assetId, row.revision, row.available,
+      row.source, row.referenceText, row.plannedLine, row.actualText, row.inUs, row.outUs,
+      row.mediaDurationUs, row.voiceStatus, row.speechCacheId, row.serviceIdentityJson,
+      row.contentFingerprint, row.algorithmVersion, row.inputFingerprint, row.createdAt);
+  }
+
   // 只带当前生效的人工核对；音频记录继续引用不可变的受管文件，不复制媒体。
   const insertSpeech = db.prepare(`INSERT INTO live_mixcut_formula_manual_speech
     (id,collectionId,assetId,contentFingerprint,revision,baseInputRevision,contentJson,createdAt) VALUES (?,?,?,?,?,?,?,?)`);
