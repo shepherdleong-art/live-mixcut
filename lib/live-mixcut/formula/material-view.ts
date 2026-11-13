@@ -32,6 +32,12 @@ import { readFormulaMaterialFolderAssignments } from './material-folder-store.ts
 import type { FormulaMaterialFolder, FormulaMaterialFolderClassificationView } from './material-folders.ts';
 import type { FormulaSavedAssetRanges } from './range-contract.ts';
 import { readFormulaMaterialDetailAssignments } from './material-detail-store.ts';
+import {
+  readFormulaMaterialSpeechReferencesForCollection,
+  type FormulaMaterialSpeechReference,
+  type FormulaMaterialVoiceType,
+  type FormulaMaterialVoiceTypeSource,
+} from './material-speech-reference.ts';
 
 /** 来源级的旧文件名口径：与结构化资料分开保留，只作兼容来源。 */
 export interface FormulaMaterialViewFilenameFacts {
@@ -104,7 +110,13 @@ export interface FormulaMaterialViewItem {
   actions: string[];
   speech: 'yes' | 'no' | 'unknown';
   voiceOver: boolean;
+  voiceType: FormulaMaterialVoiceType;
+  voiceTypeSource: FormulaMaterialVoiceTypeSource;
   voiceOverOrigin: 'manual' | 'facts';
+  /** 计划让演员说的话；与实际原声分开。 */
+  plannedLine: string | null;
+  /** 下游统一消费的原声引用；没有真实可用原声时为 null。 */
+  speechReference: FormulaMaterialSpeechReference | null;
   wide: boolean;
   wideExperience: boolean;
   /** 素材级有效平台限制；人工值会同步到全部来源。 */
@@ -204,6 +216,9 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
   const detailAssignments = collection
     ? readFormulaMaterialDetailAssignments(db, collection.id, assetIds)
     : new Map();
+  const speechReferences = collection
+    ? readFormulaMaterialSpeechReferencesForCollection(db, collection.id, assetIds)
+    : new Map<string, FormulaMaterialSpeechReference>();
 
   // 同素材多个来源的人工值按最近修订解析；说明字段保留来源。
   const profileRows = collection && assetIds.length ? db.prepare(`SELECT p.id, p.bindingId, p.revision, p.origin, p.contentJson, p.provenanceJson, p.createdAt
@@ -256,7 +271,7 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
       voiceOver,
       wide: filename.wide,
       wideExperience: filename.wideExperience,
-      speech: voiceOver ? note.speech : null,
+      speech: note.speech,
       filename,
       table: definition ? note.source.table : null,
       stale: note.stale,
@@ -289,7 +304,6 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
     }
     if (detailAssignment?.voiceOver !== null && detailAssignment?.voiceOver !== undefined) {
       source.voiceOver = detailAssignment.voiceOver;
-      if (!detailAssignment.voiceOver) source.speech = null;
     }
     const assetRow = assets.get(binding.assetId);
     const current = items.get(binding.assetId);
@@ -301,6 +315,7 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
     } else {
       // 素材级类型与全景取锚点来源（资料最全的那份），不取第一条来源。
       const anchorForAsset = anchorByAsset.get(binding.assetId) ?? source;
+      const anchorNote = notesByBinding.get(anchorForAsset.bindingId) ?? note;
       const profile = latestProfile.get(binding.assetId);
       const detailAssignment = detailAssignments.get(binding.assetId);
       let description = '';
@@ -309,8 +324,7 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
       let category = '';
       let sellingPoints: string[] = [];
       let actions: string[] = [];
-      const effectiveVoiceOver = detailAssignments.get(binding.assetId)?.voiceOver ?? anchorForAsset.voiceOver;
-      let speech: FormulaMaterialViewItem['speech'] = effectiveVoiceOver ? 'yes' : 'no';
+      let speech: FormulaMaterialViewItem['speech'] = anchorNote.voiceType;
       if (profile) {
         const content = JSON.parse(profile.contentJson) as NonNullable<FormulaMaterialNoteItem['profile']>['content'];
         const provenance = JSON.parse(profile.provenanceJson) as Record<string, unknown>;
@@ -321,7 +335,7 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
         sellingPoints = content.sellingPoints;
         actions = content.actions;
         if (detailAssignment?.voiceOver === null || detailAssignment?.voiceOver === undefined) {
-          if (content.speech !== 'unknown') speech = content.speech;
+          speech = anchorNote.voiceType;
         }
       } else if (note.analysis) {
         description = note.analysis.description;
@@ -343,14 +357,14 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
       if (saved && saved.ranges.length) {
         usableInUs = Math.min(...saved.ranges.map(range => range.inUs));
         usableOutUs = Math.max(...saved.ranges.map(range => range.outUs));
-      } else if (note.voiceOver && note.speech?.status === 'transcribed'
-        && note.speech.inUs !== null && note.speech.outUs !== null) {
+      } else if (anchorNote.voiceType === 'yes' && anchorNote.speech?.status === 'transcribed'
+        && anchorNote.speech.inUs !== null && anchorNote.speech.outUs !== null) {
         // 口播继续按实际原声取段；新增的视觉观察只用于用途和说明，不改变口播区间。
-        usableInUs = note.speech.inUs;
-        usableOutUs = note.speech.outUs;
-      } else if (!note.voiceOver && note.analysis) {
-        usableInUs = note.analysis.usableInUs;
-        usableOutUs = note.analysis.usableOutUs;
+        usableInUs = anchorNote.speech.inUs;
+        usableOutUs = anchorNote.speech.outUs;
+      } else if (anchorNote.voiceType !== 'yes' && anchorNote.analysis) {
+        usableInUs = anchorNote.analysis.usableInUs;
+        usableOutUs = anchorNote.analysis.usableOutUs;
       }
       items.set(binding.assetId, {
         assetId: binding.assetId,
@@ -363,21 +377,25 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
         descriptionBindingId: profile?.bindingId ?? anchorBindingByAsset.get(binding.assetId) ?? source.bindingId,
         descriptionProfileId: profile?.id ?? null,
         category, sellingPoints, actions, speech,
-        voiceOver: detailAssignment?.voiceOver ?? anchorForAsset.voiceOver,
-        voiceOverOrigin: detailAssignment?.voiceOver === null || detailAssignment?.voiceOver === undefined ? 'facts' : 'manual',
+        voiceOver: anchorNote.voiceType === 'yes',
+        voiceType: anchorNote.voiceType,
+        voiceTypeSource: anchorNote.voiceTypeSource,
+        voiceOverOrigin: anchorNote.voiceTypeSource === 'manual' ? 'manual' : 'facts',
+        plannedLine: anchorNote.plannedLine,
+        speechReference: speechReferences.get(binding.assetId) ?? null,
         wide: anchorForAsset.wide, wideExperience: anchorForAsset.wideExperience,
         platforms: detailAssignment?.platforms ?? anchorForAsset.platforms,
         platformsOrigin: detailAssignment?.platforms === null || detailAssignment?.platforms === undefined ? 'source' : 'manual',
         detailsRevision: detailAssignment?.revision ?? 0,
         usableInUs, usableOutUs,
         range: saved ?? null,
-        analysis: note.analysis,
+        analysis: anchorNote.analysis,
         folders: folderAssignment?.folders ?? [],
         foldersRevision: folderAssignment?.revision ?? 0,
         foldersOrigin: folderAssignment?.origin ?? null,
         classification: note.classification,
-        needsModel: note.needsModel,
-        stale: note.stale,
+        needsModel: anchorNote.needsModel,
+        stale: anchorNote.stale,
       });
     }
   }

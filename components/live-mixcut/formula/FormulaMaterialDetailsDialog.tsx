@@ -44,6 +44,25 @@ function noteRange(note: FormulaMaterialNoteItem): { inUs: number; outUs: number
     && speech.outUs > speech.inUs ? { inUs: speech.inUs, outUs: speech.outUs } : null;
 }
 
+const VOICE_TYPE_LABELS = { yes: '口播镜头', no: '画面镜头', unknown: '类型待分析' } as const;
+const VOICE_SOURCE_LABELS: Record<string, string> = {
+  manual: '人工指定',
+  planned_line: '计划台词',
+  legacy_code: '旧编号兼容资料',
+  vision: '画面观察',
+  audio: '真实音轨',
+  vision_audio: '画面观察＋真实音轨',
+};
+const REFERENCE_SOURCE_LABELS = { planned_line: '计划口播台词', source_speech: '清洗后的实际原声' } as const;
+const SPEECH_STATUS_LABELS = {
+  transcribed: '已识别可用原声',
+  no_speech: '没有检测到人声',
+  no_audio_stream: '没有音轨',
+  unconfigured: '原声识别服务未配置',
+  failed: '原声识别失败',
+  pending: '等待识别',
+} as const;
+
 export default function FormulaMaterialDetailsDialog({
   projectId,
   batchId,
@@ -128,6 +147,8 @@ export default function FormulaMaterialDetailsDialog({
   const actionRange = action && (action.doneUs ?? action.endUs) > action.startUs
     ? { inUs: action.startUs, outUs: action.doneUs ?? action.endUs } : null;
   const speechRange = noteRange(note);
+  const speechReference = item.speechReference;
+  const plannedLine = item.plannedLine ?? note.plannedLine;
   const classification = item.classification;
   const classificationLabels = classification?.folders.map(id =>
     FORMULA_MATERIAL_FOLDERS.find(folder => folder.id === id)?.label ?? id) ?? [];
@@ -142,13 +163,16 @@ export default function FormulaMaterialDetailsDialog({
 
   const analysisGap = useMemo(() => {
     const gaps: string[] = [];
-    if (!item.voiceOver && !item.analysis) gaps.push('画面分析尚未完成；保存说明不会代替分析，关闭后可用「分析素材」补齐');
-    if (item.voiceOver && !note.speech) gaps.push('镜头类型为口播，但还没有原声识别结果；保存类型不会启动转写，关闭后可用「分析素材」补齐');
-    else if (item.voiceOver && note.speech?.status !== 'transcribed') {
+    if (!item.analysis) gaps.push('画面分析尚未完成；保存说明不会代替分析，关闭后可用「分析素材」补齐');
+    if (item.voiceType !== 'no' && !note.speech) gaps.push('这段素材还没有原声检查结果；保存类型不会启动转写，关闭后可用「分析素材」补齐');
+    else if (item.voiceType !== 'no' && note.speech?.status !== 'transcribed') {
       gaps.push(`${note.speech?.message ?? '原声尚未识别'}；保存类型不会伪造转写或完成状态，补分析仍需显式点「分析素材」`);
     }
+    if (!speechReference && item.folders.includes('speech_opening')) {
+      gaps.push('放进「口播开头」只表示用途，不会制造原声；没有清洗后的实际人声时不会生成原声引用');
+    }
     return gaps;
-  }, [item.analysis, item.voiceOver, note.speech]);
+  }, [item.analysis, item.folders, item.voiceType, note.speech, speechReference]);
 
   function chooseBinding(next: string) {
     setBindingId(next);
@@ -352,6 +376,62 @@ export default function FormulaMaterialDetailsDialog({
           {analysisGap.length > 0 && <div className="space-y-1 rounded-lg border border-warn/30 bg-warn/5 p-2">
             {analysisGap.map((message, index) => <p key={index} className="text-xs leading-5 text-warn">{message}</p>)}
           </div>}
+        </section>
+
+        <section className="space-y-3 rounded-lg border border-hairline p-3"
+          aria-labelledby="material-speech-title" data-testid="material-speech-facts">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 id="material-speech-title" className="text-sm font-semibold text-ink">口播判断与实际原声</h3>
+            <p className="text-xs text-ink-secondary">
+              {VOICE_TYPE_LABELS[item.voiceType]} · 依据：{VOICE_SOURCE_LABELS[item.voiceTypeSource] ?? item.voiceTypeSource}
+            </p>
+          </div>
+          <div className="grid gap-2 rounded-lg bg-surface-subtle p-3 text-xs leading-5 text-ink-secondary sm:grid-cols-2">
+            <div>
+              <p className="font-medium text-ink">计划口播台词</p>
+              <p data-testid="material-planned-line" className="break-words">{plannedLine || '没有预写台词'}</p>
+              <p className="text-ink-tertiary">拍摄前计划让演员说的话；不会被识别结果覆盖。</p>
+            </div>
+            <div>
+              <p className="font-medium text-ink">清洗后的实际原声</p>
+              <p data-testid="material-actual-speech" className="break-words">{note.speech?.text || '没有可用实际原声'}</p>
+              <p className="text-ink-tertiary">
+                {note.speech ? SPEECH_STATUS_LABELS[note.speech.status] : '没有原声检查记录'}
+                {note.speech?.message ? `；${note.speech.message}` : ''}
+              </p>
+            </div>
+            <div>
+              <p className="font-medium text-ink">可用原声范围</p>
+              <p data-testid="material-speech-range">
+                {speechReference ? `${seconds(speechReference.inUs)} – ${seconds(speechReference.outUs)} 秒` : '没有可用范围'}
+              </p>
+              <p className="text-ink-tertiary">沿用开头倒数、结尾口令清洗后的实际说话边界。</p>
+            </div>
+            <div>
+              <p className="font-medium text-ink">统一原声引用</p>
+              {speechReference ? <>
+                <p data-testid="material-speech-reference" className="break-words">{speechReference.text}</p>
+                <p className="text-ink-tertiary">
+                  来源：{REFERENCE_SOURCE_LABELS[speechReference.source]} · 版本 {speechReference.revision}
+                  （{speechReference.algorithmVersion}）
+                </p>
+              </> : <p data-testid="material-speech-reference">尚未生成。没有清洗后的实际人声时不会补写引用。</p>}
+            </div>
+          </div>
+          {note.speech?.status === 'transcribed' && item.voiceType === 'no' && !speechReference && (
+            <p className="text-xs leading-5 text-warn">
+              音轨里有人声，但画面明确不是对镜口播；这段文字只作背景人声事实，不作为口播原声引用。
+            </p>
+          )}
+          {note.speech?.status === 'no_audio_stream' && (
+            <p className="text-xs leading-5 text-warn">这段素材没有音轨；人物画面仍按画面用途取用，不会生成原声引用。</p>
+          )}
+          {note.speech?.status === 'unconfigured' && (
+            <p className="text-xs leading-5 text-warn">原声服务未配置，画面与用途分析仍已保留；引用缺口会在需要原声时继续提示。</p>
+          )}
+          <p className="text-xs leading-5 text-ink-tertiary">
+            类型、用途、计划和原声分别保存。勾选文件夹或改镜头类型不会制造原声；修改用途也不会阻止同一轮已完成的实际原声落库。
+          </p>
         </section>
 
         <section className="space-y-2 rounded-lg border border-hairline p-3" aria-labelledby="material-classification-title">

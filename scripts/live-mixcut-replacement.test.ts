@@ -91,7 +91,9 @@ try {
   nameOnly.input.materialIndex.bindings.push(originalBinding);
   nameOnly.input.materialNotes = [originalBinding, candidateBinding].map(binding => ({
     bindingId: binding.id, sourceName: binding.sourceName, logicalCode: binding.logicalCode, excluded: false, available: binding.available,
-    voiceOver: false, inScope: true, analysis: null, speech: null, inputFingerprint: 'frozen', stale: false,
+    voiceOver: false, voiceType: 'unknown', voiceTypeSource: 'legacy_code', voiceTypeReason: '测试冻结资料',
+    plannedLine: binding.voLine, automaticCode: false,
+    inScope: true, analysis: null, speech: null, inputFingerprint: 'frozen', stale: false,
     folders: [], foldersRevision: 0, foldersOrigin: null, classification: null, needsModel: false,
     source: { bindingId: binding.id, assetId: binding.assetId, contentFingerprint: binding.contentFingerprint, filename: binding.sourceName, logicalCode: binding.logicalCode,
       filenameCode: binding.detectedCode, voLine: binding.voLine, wide: binding.wide, wideExperience: binding.wideExperience, table: null },

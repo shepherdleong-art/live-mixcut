@@ -157,7 +157,7 @@ try {
   assert.equal(g1Source.group, '材质-金属', '素材分组读素材表字段');
   assert.deepEqual(g1Source.platforms, ['淘宝信息流', '抖音'], '平台标注读素材表字段（平台固定顺序）');
   assert.equal(g1Source.plannedLine, '旧台词', '口播台词（计划台词）读素材表字段');
-  assert.equal(g1Source.voiceOver, false, '类型：素材表写口播但编号不是 VO 时按资料（这里旧表类型不该改编号语义）');
+  assert.equal(g1Source.voiceOver, true, '素材表的计划台词明确表示口播，不依赖编号前缀');
   assert.equal(g1Source.wide, false);
   assert.equal(g1Source.wideExperience, false);
   // 表格口径与文件名口径都不丢，两者独立表达。
@@ -170,7 +170,7 @@ try {
   assert.equal(rawSource.filenameCode, null);
   assert.equal(rawSource.plannedLine, '旧台词', '继承素材表台词');
   assert.deepEqual(rawSource.platforms, ['淘宝信息流', '抖音'], '继承平台限定');
-  assert.equal(rawSource.voiceOver, false);
+  assert.equal(rawSource.voiceOver, true, '同素材来源继承计划台词与口播类型');
   // 预览文件排除。
   assert.equal(redItem.sources.find(source => source.bindingId === g1.id)?.excluded, false);
   const previewSource = redItem.sources.find(source => source.sourcePath === '素材/GB9.preview.mp4')!;
@@ -195,7 +195,7 @@ try {
   assert.deepEqual(redItem.folders, []);
   assert.equal(blueItem.folders.length, 0);
   // 类型与全景。
-  assert.equal(redItem.voiceOver, false, '素材级类型按有效资料');
+  assert.equal(redItem.voiceOver, true, '素材级类型按有效资料');
   assert.equal(redItem.wide, false);
   assert.equal(redItem.wideExperience, false);
   // 档案状态。

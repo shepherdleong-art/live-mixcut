@@ -29,13 +29,19 @@ import {
 } from './material-folder-store.ts';
 import type { FormulaMaterialFolder, FormulaMaterialFolderClassificationView } from './material-folders.ts';
 import {
-  formulaSpeechCacheRange, listFormulaSourceSpeechCaches, saveFormulaSourceSpeechCache,
+  formulaSpeechCacheRange, listFormulaSourceSpeechCaches, readFormulaSourceSpeechCache, saveFormulaSourceSpeechCache,
   type FormulaSourceSpeechCache,
 } from './speech-cache.ts';
 import { captureFormulaSpeechService, formulaSpeechServiceLabel, resolveFormulaSpeechService, type FormulaSpeechService } from './speech-provider.ts';
 import { analyzeFormulaSourceSpeech } from './source-speech.ts';
 import type { SpeechTranscriptionAdapter } from '../../media-core/adapters/alignment.ts';
 import { readFormulaMaterialDetailAssignments } from './material-detail-store.ts';
+import {
+  formulaMaterialPlannedLine, legacyFormulaMaterialVoice, readFormulaMaterialVoiceObservations,
+  resolveFormulaMaterialVoiceType, saveFormulaMaterialSpeechEvidence,
+  type FormulaMaterialSpeechReferenceSource, type FormulaMaterialVoiceObservation,
+  type FormulaMaterialVoiceType, type FormulaMaterialVoiceTypeSource,
+} from './material-speech-reference.ts';
 
 export interface FormulaMaterialContent {
   description: string; category: string; sellingPoints: string[]; actions: string[];
@@ -59,8 +65,15 @@ export interface FormulaMaterialProfile {
 }
 export interface FormulaMaterialNoteItem {
   bindingId: string; sourceName: string; logicalCode: string | null; excluded: boolean; available: boolean;
-  /** 口播镜头：取段按原声说话起止算；用途所需的视觉观察仍会补齐。 */
+  /** 兼容字段：只有类型明确为口播时才是 true；unknown 表示仍需按实际观察判断。 */
   voiceOver: boolean;
+  voiceType: FormulaMaterialVoiceType;
+  voiceTypeSource: FormulaMaterialVoiceTypeSource;
+  voiceTypeReason: string;
+  /** 计划让演员说的话；优先素材表，其次旧文件名。 */
+  plannedLine: string | null;
+  /** 当前编号是软件分配，还是来自旧文件名；M 编号本身不表达口播类型。 */
+  automaticCode: boolean;
   /** 在本次「分析素材」的范围内：默认覆盖全部可用原片，不依赖脚本或旧编号。 */
   inScope: boolean;
   inputFingerprint: string; source: FormulaMaterialSource; profile: FormulaMaterialProfile | null; stale: boolean;
@@ -85,6 +98,11 @@ export interface FormulaMaterialSpeechView {
   plannedLine: string | null;
   inUs: number | null; outUs: number | null; durationUs: number | null;
   message: string | null;
+  /** 口播类型与实际识别分开显示；background speech 不能冒充对镜口播。 */
+  hasAudio: boolean | null;
+  voiceType: FormulaMaterialVoiceType;
+  voiceTypeSource: FormulaMaterialVoiceTypeSource;
+  referenceSource: FormulaMaterialSpeechReferenceSource | null;
 }
 export type FormulaMaterialAnalysisView = Pick<FormulaMaterialAnalysis, 'id' | 'durationUs' | 'usableInUs' | 'usableOutUs' | 'description'> & {
   /** 动作打点：有效区间要至少覆盖 [startUs, doneUs]，别把准备动作当成正片。 */
@@ -321,6 +339,9 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
   const detailAssignments = collection
     ? readFormulaMaterialDetailAssignments(db, collection.id, index.bindings.map(binding => binding.assetId))
     : new Map();
+  const voiceObservations = collection
+    ? readFormulaMaterialVoiceObservations(db, collection.id, assetIds)
+    : new Map<string, FormulaMaterialVoiceObservation>();
   const items = index.bindings.map(binding => {
     const definition = binding.logicalCode ? definitions.get(binding.logicalCode) : undefined;
     // 只提供内容判断需要的字段；原表中的盘符路径、下载链接等不发给模型。
@@ -338,7 +359,18 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
     const analysis = analyses.get(binding.contentFingerprint) ?? null;
     const folderAssignment = folderAssignments.get(binding.assetId);
     const folderClassification = folderClassifications.get(binding.assetId);
-    const voiceOver = detailAssignments.get(binding.assetId)?.voiceOver ?? isVoiceOver(binding.logicalCode ?? '');
+    const plannedLine = formulaMaterialPlannedLine(binding.voLine, fields);
+    const legacyVoice = legacyFormulaMaterialVoice({
+      detectedCode: binding.detectedCode,
+      plannedLine,
+      fields,
+    });
+    const resolvedVoice = resolveFormulaMaterialVoiceType({
+      manual: detailAssignments.get(binding.assetId)?.voiceOver,
+      legacy: legacyVoice,
+      observed: voiceObservations.get(binding.assetId),
+    });
+    const voiceOver = resolvedVoice.status === 'yes';
     // 新分析的 folders 可以直接本地归类；旧缓存没有用途字段时才需要文字模型补归类。
     const analysisHasFolders = Boolean(analysis && Object.prototype.hasOwnProperty.call(analysis.analysis, 'folders'));
     const classificationTerminal = folderClassification
@@ -373,8 +405,16 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
       foldersOrigin: folderAssignment?.origin ?? null,
       classification,
       needsModel,
-      speech: voiceOver ? materialSpeechView(binding.id, binding.voLine, speechService,
-        speechCaches.get(binding.contentFingerprint), run?.errors ?? []) : null };
+      voiceType: resolvedVoice.status,
+      voiceTypeSource: resolvedVoice.source,
+      voiceTypeReason: resolvedVoice.reason,
+      plannedLine,
+      automaticCode: binding.detectedCode === null && /^M\d+$/i.test(binding.logicalCode ?? ''),
+      speech: materialSpeechView(binding.id, plannedLine, speechService,
+        speechCaches.get(binding.contentFingerprint), run?.errors ?? [], {
+          status: resolvedVoice.status, source: resolvedVoice.source, reason: resolvedVoice.reason,
+        }),
+    };
   });
   return { revision: index.revision, run, analysisScope: scope, items,
     defaultSelection: items.filter(item => item.inScope && item.available && !item.excluded).map(item => item.bindingId),
@@ -382,17 +422,26 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
 }
 
 function materialSpeechView(bindingId: string, plannedLine: string | null, service: FormulaSpeechService,
-  entry: FormulaSourceSpeechCache | undefined, errors: FormulaMaterialOrganizeRun['errors']): FormulaMaterialSpeechView {
-  const base = { text: null, plannedLine, inUs: null, outUs: null, durationUs: entry?.mediaDurationUs ?? null };
+  entry: FormulaSourceSpeechCache | undefined, errors: FormulaMaterialOrganizeRun['errors'],
+  voice: { status: FormulaMaterialVoiceType; source: FormulaMaterialVoiceTypeSource; reason: string },
+): FormulaMaterialSpeechView | null {
+  const error = errors.find(item => item.stage === 'speech' && item.bindingId === bindingId);
+  // 旧资料已明确为非口播且没有实际原声时，不显示第二个空原声区；
+  // 原始素材的类型未知仍明确显示「待判断」，不能把空状态误当成非口播。
+  if (voice.status === 'no' && !entry && !error) return null;
+  const range = entry?.status === 'transcribed' ? formulaSpeechCacheRange(entry, plannedLine) : null;
+  const referenceSource: FormulaMaterialSpeechReferenceSource | null = range && voice.status !== 'no'
+    ? plannedLine ? 'planned_line' : 'source_speech' : null;
+  const base = { text: null, plannedLine, inUs: null, outUs: null, durationUs: entry?.mediaDurationUs ?? null,
+    hasAudio: entry ? entry.status !== 'no_audio_stream' : null,
+    voiceType: voice.status, voiceTypeSource: voice.source, referenceSource };
   if (!service.configured) return { ...base, status: 'unconfigured', message: '未配置原声识别，入出点待生成时确定' };
   if (entry) {
     if (entry.status === 'no_speech') return { ...base, status: 'no_speech', message: '未检测到人声' };
     if (entry.status === 'no_audio_stream') return { ...base, status: 'no_audio_stream', message: '没有音轨' };
-    const range = formulaSpeechCacheRange(entry, plannedLine);
     if (range) return { ...base, status: 'transcribed', text: range.text, inUs: range.inUs, outUs: range.outUs, message: null };
     return { ...base, status: 'no_speech', message: '未检测到人声' };
   }
-  const error = errors.find(item => item.stage === 'speech' && item.bindingId === bindingId);
   return { ...base, status: error ? 'failed' : 'pending', message: error?.message ?? null };
 }
 
@@ -514,20 +563,21 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
         .get(visionModel.id, new Date(Date.now() - RUN_LEASE_MS).toISOString()) as { count: number };
       if (active.count >= 2) throw new BatchDomainError('conflict', '此模型已有两批素材在分析，请稍后重试');
     }
-    // 口播镜头：同一内容、同一识别服务已经存过结果就直接复用；没配置服务不算失败。
+    // 口播或类型待判断的素材：同一内容、同一识别服务已经存过结果就直接复用。
+    // 旧资料明确非口播的素材不为了归类额外转写；无音轨由核验结果直接结束，不调用服务。
     const speechService = captureFormulaSpeechService();
     const speechIdentityJson = JSON.stringify(speechService.identity);
     const speechCaches = speechService.configured
       ? listFormulaSourceSpeechCaches(db, projectId, speechIdentityJson) : new Map<string, FormulaSourceSpeechCache>();
-    const voiceoverItems = candidates.filter(item => item.voiceOver);
+    const speechCandidates = candidates.filter(item => item.voiceType !== 'no');
     const pendingSpeech = speechService.configured
-      ? voiceoverItems.filter(item => !speechCaches.has(item.source.contentFingerprint)) : [];
+      ? speechCandidates.filter(item => !speechCaches.has(item.source.contentFingerprint)) : [];
     const progress = emptyProgress();
     progress.organize.total = candidates.length;
     progress.video.total = pendingVideo.length;
     progress.classify.total = candidates.length;
     progress.speech.total = pendingSpeech.length;
-    progress.speech.unconfigured = speechService.configured ? 0 : voiceoverItems.length;
+    progress.speech.unconfigured = speechService.configured ? 0 : speechCandidates.length;
     const providers = {
       vision: visionModel ? { id: visionModel.id, name: visionModel.name, model: visionModel.model } : null,
       speech: { configured: speechService.configured, name: formulaSpeechServiceLabel(speechService), identity: speechService.identity as Record<string, unknown> },
@@ -564,6 +614,23 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
   let currentInputRevision = started.collectionRevision;
   let currentInputFingerprints = new Map(started.candidates.map(item => [item.bindingId, item.inputFingerprint]));
   let skipped = started.skipped;
+  const evidenceAnalyses = new Map(started.analyses);
+  const evidenceSpeechCaches = new Map(started.speechCaches);
+  // 同一素材多个旧来源时，选资料最完整的一个作为计划台词与兼容编号口径。
+  const canonicalCandidateByAsset = new Map<string, FormulaMaterialNoteItem>();
+  const candidateRank = (item: FormulaMaterialNoteItem): number => {
+    if (item.source.table && formulaMaterialPlannedLine(null, item.source.table.fields)) return 4;
+    if (item.plannedLine) return 3;
+    if (isVoiceOver(item.source.filenameCode ?? '')) return 2;
+    if (item.source.table) return 1;
+    return 0;
+  };
+  for (const item of started.candidates) {
+    const current = canonicalCandidateByAsset.get(item.source.assetId);
+    if (!current || candidateRank(item) > candidateRank(current)) {
+      canonicalCandidateByAsset.set(item.source.assetId, item);
+    }
+  }
   function refreshCurrentInputFingerprints(): void {
     const collection = getFormulaCollection(db, projectId, batchId);
     if (!collection || collection.revision === currentInputRevision) return;
@@ -589,6 +656,84 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
   function assertInputCurrent(item: FormulaMaterialNoteItem): void {
     assertRunActive();
     if (!inputIsCurrent(item)) throw new BatchDomainError('conflict', '素材输入已变更，本次结果已丢弃');
+  }
+  /**
+   * 类型观察和统一原声引用按素材身份独立保存。每完成一次画面或原声就刷新一次，
+   * 这样停止、重试和迟到响应都不依赖整轮结束后的大提交。
+   */
+  function finalizeAssetEvidence(assetId: string): void {
+    if (signal.aborted) return;
+    const item = canonicalCandidateByAsset.get(assetId);
+    if (!item || !inputIsCurrent(item)) return;
+    const analysis = evidenceAnalyses.get(item.source.contentFingerprint);
+    const cache = evidenceSpeechCaches.get(item.source.contentFingerprint) ?? null;
+    // 没有新画面、也没有音轨结论时不凭空写「待分析」；旧的非口播兼容资料不能被空结果冲掉。
+    if (!analysis && !cache) return;
+    const plannedLine = item.plannedLine;
+    const legacy = legacyFormulaMaterialVoice({
+      detectedCode: item.source.filenameCode,
+      plannedLine,
+      fields: item.source.table?.fields,
+    });
+    const visual = analysis?.analysis.speechObservation;
+    const visualStatus = visual?.onCamera ?? 'unknown';
+    let status: FormulaMaterialVoiceType;
+    let source: 'planned_line' | 'legacy_code' | 'vision' | 'audio' | 'vision_audio';
+    let reason: string;
+    if (legacy.status === 'yes') {
+      status = 'yes';
+      source = legacy.source;
+      reason = legacy.reason;
+    } else if (visualStatus === 'yes') {
+      status = 'yes';
+      source = cache ? 'vision_audio' : 'vision';
+      reason = visual?.reason || '画面中人物明确对镜头说话';
+    } else if (visualStatus === 'no') {
+      status = 'no';
+      source = cache ? 'vision_audio' : 'vision';
+      reason = visual?.reason || '画面没有对镜说话；背景人声不视为口播';
+    } else if (cache?.status === 'transcribed') {
+      status = 'unknown';
+      source = 'audio';
+      reason = '检测到实际人声，但画面不能确认是否对镜说话';
+    } else {
+      status = 'unknown';
+      source = analysis ? 'vision' : 'audio';
+      reason = visual?.reason || (cache?.status === 'no_audio_stream'
+        ? '素材没有音轨，口播类型仍需人工确认'
+        : '没有足够的画面或原声证据判断口播类型');
+    }
+    const hasAudio = cache ? cache.status !== 'no_audio_stream' : null;
+    const manual = readFormulaMaterialDetailAssignments(
+      db, started.collectionId, [item.source.assetId],
+    ).get(item.source.assetId)?.voiceOver;
+    const effective = resolveFormulaMaterialVoiceType({
+      manual,
+      legacy,
+      observed: { status, source, reason, hasAudio, analysisId: analysis?.id ?? null } as FormulaMaterialVoiceObservation,
+    });
+    const transcribedCache = cache?.status === 'transcribed' ? cache : null;
+    const range = transcribedCache ? formulaSpeechCacheRange(transcribedCache, plannedLine) : null;
+    const reference = range && effective.status !== 'no' ? {
+      source: plannedLine ? 'planned_line' as const : 'source_speech' as const,
+      text: plannedLine ?? range.text,
+      plannedLine,
+      actualText: range.text,
+      inUs: range.inUs,
+      outUs: range.outUs,
+      mediaDurationUs: transcribedCache!.mediaDurationUs,
+      voiceStatus: effective.status,
+      speechCacheId: transcribedCache!.id,
+      serviceIdentityJson: started.speechIdentityJson,
+    } : null;
+    saveFormulaMaterialSpeechEvidence(db, {
+      collectionId: started.collectionId,
+      assetId: item.source.assetId,
+      contentFingerprint: item.source.contentFingerprint,
+      voice: { status, source, reason, hasAudio, analysisId: analysis?.id ?? null },
+      reference,
+      assertActive: assertRunActive,
+    });
   }
   function writeProgress() {
     db.prepare("UPDATE live_mixcut_formula_material_organize_runs SET progressJson=?,succeeded=?,skipped=?,errorsJson=?,updatedAt=? WHERE id=? AND state='running'")
@@ -704,7 +849,8 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
     for (const item of started.candidates) {
       const draft = buildFormulaMaterialDraft({
         filename: item.source.filename, filenameCode: item.source.filenameCode, logicalCode: item.source.logicalCode,
-        voiceOver: item.voiceOver, voLine: item.source.voLine, wide: item.source.wide, wideExperience: item.source.wideExperience,
+        voiceOver: item.voiceOver, voiceType: item.voiceType,
+        voLine: item.source.voLine, wide: item.source.wide, wideExperience: item.source.wideExperience,
         fields: item.source.table?.fields ?? {},
       });
       drafts.set(item.bindingId, draft);
@@ -740,6 +886,8 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
       if (visual || (item.voiceOver && !pendingSpeechIds.has(item.bindingId))) done.add(item.bindingId);
     }
     if (localEntries.length) commit(localEntries);
+    // 已在缓存里的画面和原声也要能在本轮暂停/停止后作为独立事实读取。
+    for (const assetId of canonicalCandidateByAsset.keys()) finalizeAssetEvidence(assetId);
     writeProgress();
     // 第一步刚写过底稿；第二步入账要以底稿的新版本为准，否则会被当成旧结果跳过。
     const profileAfterDraft = new Map<string, string | null>();
@@ -832,6 +980,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
           // 先按内容存下分析结果：说明写入失败也不用来回重花模型费。
           const saved = saveFormulaMaterialAnalysis(db, projectId, { contentFingerprint: item.source.contentFingerprint, analysis,
             provider: { id: visionModel.id, name: visionModel.name, model: visionModel.model } });
+          evidenceAnalyses.set(item.source.contentFingerprint, saved);
           // 画面分析已经按内容保存，这一步就算完成；人工说明可能让说明写入被跳过。
           done.add(item.bindingId);
           // 归类与画面分开记账：用途响应格式错只记归类失败，不删刚保存的画面资料。
@@ -854,6 +1003,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
               visualObservation: true, timingAssessed: false, analysisId: saved.id, draftVersion: 'formula-material-draft/1' } });
           // 单写队列：累计几条再批量提交，避免每条都重读素材。
           if (commitQueue.length >= 8) flushCommits();
+          finalizeAssetEvidence(item.source.assetId);
           started.progress.video.done += 1;
         } finally { fs.rmSync(cacheDir, { recursive: true, force: true }); }
       } catch (error) {
@@ -874,9 +1024,13 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
         assertRunActive();
         const classify = started.visionModel?.classify;
         if (!classify) throw new BatchDomainError('invalid_input', '所选模型不支持按已有观察补归类');
-        const speechEntry = item.voiceOver ? started.speechCaches.get(item.source.contentFingerprint) : undefined;
+        // 同一轮口播任务可能先完成；补归类读当前缓存，不拿启动时的旧快照。
+        const speechEntry = started.speechService.configured
+          ? readFormulaSourceSpeechCache(db, projectId, item.source.contentFingerprint, started.speechIdentityJson)
+            ?? started.speechCaches.get(item.source.contentFingerprint)
+          : undefined;
         const speechRange = speechEntry?.status === 'transcribed'
-          ? formulaSpeechCacheRange(speechEntry, item.source.voLine) : null;
+          ? formulaSpeechCacheRange(speechEntry, item.plannedLine) : null;
         const result = await callWithRateLimit(itemSignal, () => classify({
           signal: itemSignal,
           sourceName: item.source.filename,
@@ -931,9 +1085,15 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
           assetId: item.source.assetId, contentFingerprint: item.source.contentFingerprint,
           sources: [{ id: candidate.sourceId, location: candidate.location }],
           // 口播台词只用来防止把台词本身的字误剪，不用来改识别文本。
-          plannedLine: item.source.voLine, candidate,
+          plannedLine: item.plannedLine, candidate,
         }, controlledSpeechService, itemSignal);
         signal.throwIfAborted();
+        // 停止、重试或输入变化后，即使上游 HTTP 不响应中止，迟到结果也不能写缓存或引用。
+        assertRunActive();
+        if (!inputIsCurrent(item)) {
+          markSuperseded(item);
+          return;
+        }
         if (result.status === 'needs_attention') {
           if (result.reason === 'service_unavailable') {
             // 识别服务没配置不算失败；标出来，其他素材照常跑。
@@ -947,14 +1107,20 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
           done.delete(item.bindingId);
           return;
         }
-        saveFormulaSourceSpeechCache(db, projectId, { contentFingerprint: item.source.contentFingerprint,
+        const savedCache = saveFormulaSourceSpeechCache(db, projectId, { contentFingerprint: item.source.contentFingerprint,
           serviceIdentityJson: started.speechIdentityJson, result });
+        if (savedCache) evidenceSpeechCaches.set(item.source.contentFingerprint, savedCache);
+        finalizeAssetEvidence(item.source.assetId);
         if (result.status === 'no_speech') started.progress.speech.noSpeech += 1;
         if (result.status === 'no_audio_stream') started.progress.speech.noAudio += 1;
         started.progress.speech.done += 1;
         done.add(item.bindingId);
       } catch (error) {
         signal.throwIfAborted();
+        if (!inputIsCurrent(item)) {
+          markSuperseded(item);
+          return;
+        }
         if (errors.length > 500) throw new BatchDomainError('conflict', '失败项过多，已停止本次分析');
         errors.push({ bindingId: item.bindingId, stage: 'speech', message: describeSpeechFailure(error, timeoutMs) });
         started.progress.speech.failed += 1;

@@ -293,7 +293,7 @@ try {
   const merged = notesH.items.find(item => item.bindingId === bindingH.id)!;
   assert.equal(merged.profile?.content.description, '画面：布艺沙发正面', '画面说明优先');
   assert.equal(merged.profile?.content.category, '家具', '类别来自程序底稿');
-  assert.equal(merged.profile?.content.speech, 'no', '口播判断来自程序底稿');
+  assert.equal(merged.profile?.content.speech, 'yes', '素材表有计划台词时底稿明确为口播');
   assert.deepEqual(merged.profile?.content.sellingPoints, ['易清洁', '可拆洗', '耐用'], '画面与底稿卖点合并去重');
   assert.deepEqual(merged.profile?.content.actions, ['坐下试试', '坐下'], '画面与底稿动作合并去重');
   assert.equal(merged.profile?.content.conflicts?.length, 3, '只比对编号、口播台词、全景标记三种结构化冲突');
