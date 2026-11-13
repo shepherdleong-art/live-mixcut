@@ -21,7 +21,15 @@ import type Database from 'better-sqlite3';
 import type { ViralPlatform } from '../viral/platforms.ts';
 import type { BatchAssetStatus } from '../assets.ts';
 import { getFormulaMaterialIndex, type FormulaAssetBinding, type FormulaMaterialIndex } from './material-bindings.ts';
-import { readFormulaMaterialNotes, type FormulaMaterialNoteItem, type FormulaMaterialSpeechView } from './material-notes.ts';
+import {
+  FORMULA_MATERIAL_CONTENT_FIELDS,
+  manualFieldsFromProvenance,
+  readFormulaMaterialNotes,
+  type FormulaMaterialContent,
+  type FormulaMaterialContentField,
+  type FormulaMaterialNoteItem,
+  type FormulaMaterialSpeechView,
+} from './material-notes.ts';
 import { readFormulaAssetRanges } from './asset-ranges.ts';
 import { readFormulaInputs } from './import-store.ts';
 import { getFormulaCollection } from './collection-store.ts';
@@ -159,6 +167,12 @@ interface ProfileRow {
   contentJson: string; provenanceJson: string; createdAt: string;
 }
 
+interface ParsedProfile {
+  row: ProfileRow;
+  content: FormulaMaterialContent;
+  manualFields: FormulaMaterialContentField[];
+}
+
 interface AssetRow {
   assetId: string; status: BatchAssetStatus; contentFingerprint: string;
 }
@@ -222,18 +236,38 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
     ? readFormulaMaterialSpeechReferencesForCollection(db, collection.id, assetIds)
     : new Map<string, FormulaMaterialSpeechReference>();
 
-  // 同素材多个来源的人工值按最近修订解析；说明字段保留来源。
+  // 同素材多个来源的人工值按最近修订解析。AI 会在某个绑定上继续写新 profile，
+  // 所以不能只取「最新一条」；人工改过的字段必须在素材身份范围内优先。
   const profileRows = collection && assetIds.length ? db.prepare(`SELECT p.id, p.bindingId, p.revision, p.origin, p.contentJson, p.provenanceJson, p.createdAt
     FROM live_mixcut_formula_material_profiles p
     JOIN live_mixcut_formula_asset_bindings b ON b.id = p.bindingId
     WHERE b.collectionId = ? AND b.assetId IN (${assetIds.map(() => '?').join(',')})
     ORDER BY p.createdAt DESC, p.revision DESC, p.id DESC`)
     .all(collection.id, ...assetIds) as ProfileRow[] : [];
-  const latestProfile = new Map<string, ProfileRow>();
+  const profilesByAsset = new Map<string, ParsedProfile[]>();
   for (const row of profileRows) {
     const binding = index.bindings.find(item => item.id === row.bindingId);
     if (!binding) continue;
-    if (!latestProfile.has(binding.assetId)) latestProfile.set(binding.assetId, row);
+    const parsed: ParsedProfile = {
+      row,
+      content: JSON.parse(row.contentJson) as FormulaMaterialContent,
+      manualFields: manualFieldsFromProvenance(
+        row.origin,
+        JSON.parse(row.provenanceJson) as Record<string, unknown>,
+      ),
+    };
+    profilesByAsset.set(binding.assetId, [...(profilesByAsset.get(binding.assetId) ?? []), parsed]);
+  }
+  const latestProfile = new Map<string, ParsedProfile>();
+  const effectiveProfileFields = new Map<string, Record<FormulaMaterialContentField, ParsedProfile>>();
+  for (const [assetId, profiles] of profilesByAsset) {
+    latestProfile.set(assetId, profiles[0]);
+    const selected = {} as Record<FormulaMaterialContentField, ParsedProfile>;
+    for (const field of FORMULA_MATERIAL_CONTENT_FIELDS) {
+      selected[field] = profiles.find(profile => profile.row.origin === 'manual'
+        && profile.manualFields.includes(field)) ?? profiles[0];
+    }
+    effectiveProfileFields.set(assetId, selected);
   }
 
   const rangeByAsset = new Map(ranges.items.map(item => [item.assetId, item.saved]));
@@ -319,6 +353,8 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
       const anchorForAsset = anchorByAsset.get(binding.assetId) ?? source;
       const anchorNote = notesByBinding.get(anchorForAsset.bindingId) ?? note;
       const profile = latestProfile.get(binding.assetId);
+      const effectiveFields = effectiveProfileFields.get(binding.assetId);
+      const descriptionProfile = effectiveFields?.description ?? profile;
       const detailAssignment = detailAssignments.get(binding.assetId);
       let description = '';
       let descriptionOrigin: FormulaMaterialViewItem['descriptionOrigin'] = null;
@@ -326,27 +362,20 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
       let category = '';
       let sellingPoints: string[] = [];
       let actions: string[] = [];
-      let speech: FormulaMaterialViewItem['speech'] = anchorNote.voiceType;
-      if (profile) {
-        const content = JSON.parse(profile.contentJson) as NonNullable<FormulaMaterialNoteItem['profile']>['content'];
-        const provenance = JSON.parse(profile.provenanceJson) as Record<string, unknown>;
-        const hasRecordedManualFields = Array.isArray(provenance.manualFields);
-        const recordedManualFields = Array.isArray(provenance.manualFields)
-          ? provenance.manualFields.filter((field): field is string => typeof field === 'string') : [];
-        // 新 profile 只锁定实际改过的字段；没有字段清单的旧人工 profile 仍整份兼容。
-        const manualDescription = hasRecordedManualFields
-          ? recordedManualFields.includes('description')
-          : profile.origin === 'manual';
-        description = content.description;
+      const speech: FormulaMaterialViewItem['speech'] = anchorNote.voiceType;
+      if (profile && descriptionProfile) {
+        const provenance = JSON.parse(descriptionProfile.row.provenanceJson) as Record<string, unknown>;
+        const manualDescription = descriptionProfile.row.origin === 'manual'
+          && descriptionProfile.manualFields.includes('description');
+        description = descriptionProfile.content.description;
         descriptionOrigin = manualDescription ? 'manual' : 'ai';
         descriptionBasis = manualDescription ? 'manual'
-          : typeof provenance.basis === 'string' ? provenance.basis : profile.origin;
-        category = content.category;
-        sellingPoints = content.sellingPoints;
-        actions = content.actions;
-        if (detailAssignment?.voiceOver === null || detailAssignment?.voiceOver === undefined) {
-          speech = anchorNote.voiceType;
-        }
+          : typeof provenance.basis === 'string' ? provenance.basis : descriptionProfile.row.origin;
+        // 同一素材的说明、类别、卖点和动作分别按字段取人工覆盖；没有人工覆盖的
+        // 字段继续用最近一次 AI/旧资料，不能被其他来源的迟到 AI 整份盖掉。
+        category = (effectiveFields?.category ?? profile).content.category;
+        sellingPoints = (effectiveFields?.sellingPoints ?? profile).content.sellingPoints;
+        actions = (effectiveFields?.actions ?? profile).content.actions;
       } else if (note.analysis) {
         description = note.analysis.description;
         descriptionOrigin = 'ai';
@@ -385,8 +414,11 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
         codes: [],
         description, descriptionOrigin, descriptionBasis,
         group: anchorForAsset.group,
-        descriptionBindingId: profile?.bindingId ?? anchorBindingByAsset.get(binding.assetId) ?? source.bindingId,
-        descriptionProfileId: profile?.id ?? null,
+        descriptionBindingId: descriptionProfile?.row.bindingId
+          ?? anchorBindingByAsset.get(binding.assetId) ?? source.bindingId,
+        // 详情保存以该绑定最新 profile 做并发校验；人工字段本身仍按素材身份读取。
+        descriptionProfileId: notesByBinding.get(descriptionProfile?.row.bindingId ?? '')?.profile?.id
+          ?? descriptionProfile?.row.id ?? null,
         category, sellingPoints, actions, speech,
         voiceOver: anchorNote.voiceType === 'yes',
         voiceType: anchorNote.voiceType,

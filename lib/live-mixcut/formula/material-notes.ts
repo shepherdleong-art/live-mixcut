@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { BatchDomainError } from '../errors.ts';
-import { assertFormulaBatch, getFormulaCollection } from './collection-store.ts';
+import { assertFormulaBatch, bumpFormulaCollectionRevision, getFormulaCollection } from './collection-store.ts';
 import { getFormulaMaterialIndex } from './material-bindings.ts';
 import { readFormulaInputs } from './import-store.ts';
 import { assertVideoContentAnalysis, type VideoContentModel } from '../../media-core/adapters/video-analysis.ts';
@@ -310,7 +310,8 @@ interface RunRow {
   progressJson: string; providersJson: string; updatedAt: string;
 }
 
-function manualFieldsFromProvenance(origin: 'ai' | 'manual', provenance: Record<string, unknown>): FormulaMaterialContentField[] {
+export function manualFieldsFromProvenance(origin: 'ai' | 'manual',
+  provenance: Record<string, unknown>): FormulaMaterialContentField[] {
   if (Array.isArray(provenance.manualFields)) {
     const recorded = provenance.manualFields.filter((field): field is FormulaMaterialContentField =>
       typeof field === 'string' && (FORMULA_MATERIAL_CONTENT_FIELDS as readonly string[]).includes(field));
@@ -682,7 +683,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
   function refreshCurrentInputFingerprints(): void {
     const collection = getFormulaCollection(db, projectId, batchId);
     if (!collection || collection.revision === currentInputRevision) return;
-    // 只有资料集合版本变化时才重读输入；人工改用途不动集合版本，也不会误判输入过期。
+    // 资料集合版本变化时重读输入；用途或归类也会推进版本，但内容指纹没变时不会误判为过期。
     const latest = readFormulaMaterialNotes(db, projectId, batchId);
     currentInputFingerprints = new Map(latest.items.map(item => [item.bindingId, item.inputFingerprint]));
     currentInputRevision = collection.revision;
@@ -894,6 +895,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
         saved++;
       }
       skipped += superseded;
+      if (saved > 0) bumpFormulaCollectionRevision(db, started.collectionId);
       return { saved, superseded };
     }).immediate();
   }
@@ -1307,6 +1309,7 @@ export function saveFormulaMaterialNote(db: Database.Database, projectId: string
       basis: 'manual',
       manualFields: FORMULA_MATERIAL_CONTENT_FIELDS.filter(field => manualFields.has(field)),
     });
+    bumpFormulaCollectionRevision(db, collection.id);
     // 原表/编号来源修订不变；本条说明的 profileId 已推进，旧页保存会在上面被拒绝。
     return result;
   }).immediate();

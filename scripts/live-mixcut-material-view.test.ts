@@ -102,11 +102,14 @@ try {
     content: { description: '旧人工说明 v1', category: '外观展示', sellingPoints: [], actions: ['正面展示'], speech: 'no', evidence: [] },
   });
   const secondNotes = readFormulaMaterialNotes(db, 'p', batch);
+  assert.ok(secondNotes.revision > firstNotes.revision, '人工说明保存推进统一资料版本');
   // 同一绑定上的人工值只有一份（appendProfile），这里再加一份更新的，验证「最近修订」优先。
   saveFormulaMaterialNote(db, 'p', batch, g1.id, {
     expectedRevision: secondNotes.revision, expectedProfileId: secondNotes.items.find(item => item.bindingId === g1.id)?.profile?.id ?? null,
     content: { description: '旧人工说明 v2（最近）', category: '材质展示', sellingPoints: ['金属'], actions: ['转展示'], speech: 'no', evidence: [] },
   });
+  assert.ok(readFormulaMaterialNotes(db, 'p', batch).revision > secondNotes.revision,
+    '后续人工说明继续推进资料版本');
 
   // 口播原声缓存：读回实际原声与有效区间。
   const speechService = captureFormulaSpeechService();
@@ -127,8 +130,10 @@ try {
   });
 
   // 人工有效片段（asset-ranges，按素材身份）。
+  const inputRevisionBeforeRange = readFormulaMaterialView(db, 'p', batch).revision;
   const ranges = await saveFormulaAssetRanges(db, 'p', batch, {
-    assetId: red, contentFingerprint: g1.contentFingerprint, expectedInputRevision: index.revision, expectedRangeRevision: 0,
+    assetId: red, contentFingerprint: g1.contentFingerprint,
+    expectedInputRevision: inputRevisionBeforeRange, expectedRangeRevision: 0,
     confirmed: true, ranges: [{ label: '主展示', inUs: 200_000, outUs: 1_800_000, protected: null }],
   });
   assert.ok(ranges.items.find(item => item.assetId === red)?.saved, '有效片段已保存');
@@ -220,8 +225,62 @@ try {
   assert.equal(selection.codes.find(code => code.logicalCode === 'VO7')?.missing, false);
   assert.equal(selection.codes.find(code => code.logicalCode === 'VO7')?.file?.assetId, red, '同号多文件仍由同一素材身份选中');
 
+  // 素材身份级人工保护：人工说明写在 G1 来源，另一个来源后来完成 AI。
+  // 人工字段仍由素材身份共享；AI 只补齐没有被人工覆盖的字段。
+  const collection = getFormulaCollection(db, 'p', batch)!;
+  const profileNotes = readFormulaMaterialNotes(db, 'p', batch);
+  const g1Note = profileNotes.items.find(item => item.bindingId === g1.id)!;
+  const rawNote = profileNotes.items.find(item => item.bindingId === redSecond.id)!;
+  const later = Date.now();
+  db.prepare(`INSERT INTO live_mixcut_formula_material_profiles
+    (id,collectionId,bindingId,revision,inputFingerprint,sourceJson,contentJson,origin,provenanceJson,createdAt)
+    VALUES (?,?,?,?,?,?,?,?,?,?)`).run(
+    'identity-manual-description', collection.id, g1.id, 3, g1Note.inputFingerprint,
+    JSON.stringify(g1Note.source),
+    JSON.stringify({ description: '跨来源人工说明', category: '人工旧类别', sellingPoints: [],
+      actions: ['人工动作'], speech: 'no', evidence: [] }),
+    'manual', JSON.stringify({ basis: 'manual', manualFields: ['description'] }),
+    new Date(later + 1_000).toISOString(),
+  );
+  db.prepare(`INSERT INTO live_mixcut_formula_material_profiles
+    (id,collectionId,bindingId,revision,inputFingerprint,sourceJson,contentJson,origin,provenanceJson,createdAt)
+    VALUES (?,?,?,?,?,?,?,?,?,?)`).run(
+    'identity-late-ai', collection.id, redSecond.id, 1, rawNote.inputFingerprint,
+    JSON.stringify(rawNote.source),
+    JSON.stringify({ description: '迟到 AI 说明', category: '迟到的 AI 类别', sellingPoints: ['AI 卖点'],
+      actions: ['AI 动作'], speech: 'yes', evidence: [] }),
+    'ai', JSON.stringify({ basis: 'video_frames' }), new Date(later + 2_000).toISOString(),
+  );
+  const identityView = readFormulaMaterialView(db, 'p', batch).items.find(item => item.assetId === red)!;
+  assert.equal(identityView.description, '跨来源人工说明', '人工说明按素材身份保护，不被另一来源的迟到 AI 覆盖');
+  assert.equal(identityView.descriptionOrigin, 'manual');
+  assert.equal(identityView.category, '材质展示', '早先人工改过的类别也继续按素材身份保护');
+  assert.deepEqual(identityView.sellingPoints, ['金属']);
+  assert.deepEqual(identityView.actions, ['转展示']);
+  assert.equal(identityView.descriptionBindingId, g1.id, '说明仍指向人工修订所在来源，便于追溯与撤销');
+
+  // 同一内容在新批次复用画面分析和原声缓存，但用途和人工说明仍按资料集合隔离。
+  registerFormulaAssetBinding(db, 'p', otherBatch, { assetId: red, sourcePath: '其他批次/red.mp4' });
+  const reused = readFormulaMaterialView(db, 'p', otherBatch).items.find(item => item.assetId === red)!;
+  assert.equal(reused.analysis?.id, identityView.analysis?.id, '画面分析按项目内容指纹跨批次复用');
+  assert.equal(reused.sources[0].speech?.status, 'transcribed', '原声识别缓存跨批次复用');
+  assert.deepEqual(reused.folders, [], '用途不跨资料集合');
+  assert.notEqual(reused.description, '跨来源人工说明', '人工说明不跨资料集合');
+
+  // 旧绑定行若已有 wide/wideExperience/voLine 字段，旧值优先于文件名解析回退。
+  // 模拟历史库增加过的列；当前正式迁移没有这些列，但旧资料索引仍要兼容。
+  db.exec(`ALTER TABLE live_mixcut_formula_asset_bindings ADD COLUMN wide INTEGER;
+    ALTER TABLE live_mixcut_formula_asset_bindings ADD COLUMN wideExperience INTEGER;
+    ALTER TABLE live_mixcut_formula_asset_bindings ADD COLUMN voLine TEXT;`);
+  db.prepare(`UPDATE live_mixcut_formula_asset_bindings
+    SET wide=1, wideExperience=1, voLine='旧行台词' WHERE id=?`).run(g1.id);
+  const legacyBinding = getFormulaMaterialIndex(db, 'p', batch).bindings.find(binding => binding.id === g1.id)!;
+  assert.equal(legacyBinding.wide, true, '旧行 wide=1 不被无标记文件名覆盖');
+  assert.equal(legacyBinding.wideExperience, true, '旧行 wideExperience=1 不被无标记文件名覆盖');
+  assert.equal(legacyBinding.voLine, '旧行台词', '旧行口播台词优先于文件名回退');
+
   // 旧批次 / 只读批次。
-  assert.equal(readFormulaMaterialView(db, 'p', otherBatch).items.length, 0, '资料集合按批次隔离');
+  assert.equal(readFormulaMaterialView(db, 'p', otherBatch).items.length, 1, '资料集合按批次隔离');
   assert.throws(() => readFormulaMaterialView(db, 'other', batch), /不存在/);
   createBatchProductionVersion(db, batch, { copyCount: 1 });
   updateBatchProductionStatus(db, 'p', batch, 'running');

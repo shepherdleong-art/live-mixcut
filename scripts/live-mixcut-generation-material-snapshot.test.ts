@@ -185,6 +185,11 @@ try {
   const p3Binding = registerFormulaAssetBinding(db, 'p', mixedBatch, {
     assetId: p3, sourcePath: '素材/P3_产品卖点展示_细节-扶手_抖音_无人出镜.mp4',
   });
+  // 同一素材的第二个来源只标小红书；脚本平台为抖音时，后续阶段不能拿
+  // 素材卡片的平台并集或先遇到的来源错误沿用小红书限制。
+  registerFormulaAssetBinding(db, 'p', mixedBatch, {
+    assetId: p3, sourcePath: '备份/P3_产品卖点展示_细节-扶手_小红书_无人出镜.mp4',
+  });
   const p4Binding = registerFormulaAssetBinding(db, 'p', mixedBatch, {
     assetId: p4, sourcePath: '素材/P4_产品卖点展示_细节-坐感_小红书_无人出镜.mp4',
   });
@@ -296,10 +301,16 @@ try {
     WHERE selectionStageId=?`).get(oldSelectStage) as { id: string }).id);
   assert.equal(oldJudgment.input.judgment.materials.some(item => item.logicalCode === 'P4'), false,
     '平台不符的素材不进入判断池');
+  assert.equal(oldJudgment.input.judgment.materials.find(item => item.logicalCode === 'P3')?.fileName
+    .includes('_抖音_'), true, '同一素材多来源时，判断池按脚本平台选中可用来源');
   const oldVoiceStage = readFormulaVoiceStage(db, (db.prepare(`SELECT id FROM live_mixcut_formula_voice_stages
     WHERE selectionStageId=?`).get(oldSelectStage) as { id: string }).id);
   assert.equal(oldVoiceStage.input.materials.some(item => item.logicalCode === 'P4'), false,
     '平台不符的素材不进入补镜和替代池');
+  const p3Materials = oldVoiceStage.input.materials.filter(item => item.logicalCode === 'P3');
+  assert.equal(p3Materials.length, 1);
+  assert.deepEqual(p3Materials[0].platforms, ['抖音'], '定声音和排时间使用被选中来源的平台限制');
+  assert.equal(p3Materials[0].files[0]?.fileName.includes('_抖音_'), true);
   const oldSchedule = readFormulaScheduleResult(db, oldSelectStage)!;
   if (!oldSchedule) {
     throw new Error(JSON.stringify(db.prepare(`SELECT t.id,t.workType,t.status,t.targetId,a.errorCode,a.errorMessage

@@ -193,12 +193,16 @@ function judgmentMaterials(request: FormulaGenerationRequest,
   const snapshot = formulaGenerationMaterialSnapshot(request);
   if (snapshot) {
     return snapshot.view.items
-      .filter(item => item.available && !item.voiceOver
-        && (!platform || isViralPlatformUsable(item.platforms, platform)))
+      .filter(item => item.available && !item.voiceOver)
       .sort((left, right) => left.assetId.localeCompare(right.assetId))
       .flatMap(item => {
-        const source = item.sources.find(candidate => candidate.available && !candidate.excluded
-          && candidate.logicalCode) ?? item.sources[0];
+        // 同一素材的多份来源可能有不同平台限制；判断池必须按脚本平台选中
+        // 一份真正可用的来源，不能用素材卡片的平台并集放宽限制。
+        const candidates = item.sources.filter(candidate => candidate.available && !candidate.excluded
+          && candidate.logicalCode);
+        const source = (platform
+          ? candidates.find(candidate => isViralPlatformUsable(candidate.platforms, platform))
+          : candidates[0]) ?? (platform ? undefined : item.sources[0]);
         if (!source?.logicalCode) return [];
         return [{ logicalCode: source.logicalCode, assetId: item.assetId, fileName: source.sourceName,
           description: item.analysis?.description ?? item.description ?? null }];
@@ -296,8 +300,16 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
     const materials: SchedulingSlotMaterial[] = [];
 
     const sourceForItem = (item: NonNullable<ReturnType<typeof formulaGenerationMaterialForAsset>>,
-      logicalCode: string) => item.sources.find(source => source.logicalCode === logicalCode && source.available
-        && !source.excluded) ?? item.sources.find(source => source.logicalCode === logicalCode) ?? item.sources[0] ?? null;
+      logicalCode: string) => {
+      const matching = item.sources.filter(source => source.logicalCode === logicalCode);
+      const available = matching.filter(source => source.available && !source.excluded);
+      if (platform) {
+        // 平台限制属于来源绑定：选了某份来源，就不能拿同素材另一份来源的
+        // 平台标注替它过关。
+        return available.find(source => isViralPlatformUsable(source.platforms, platform)) ?? null;
+      }
+      return available[0] ?? matching[0] ?? item.sources[0] ?? null;
+    };
     const usableOf = (item: NonNullable<ReturnType<typeof formulaGenerationMaterialForAsset>>, durationUs: number) => {
       const manual = manualRangeForGeneration(request, item.assetId, item.contentFingerprint);
       const inUs = manual?.inUs ?? item.usableInUs ?? 0;
@@ -315,7 +327,9 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
         materials.push({ logicalCode, kind: materialKindForGeneration(request, logicalCode),
           files: [], isVo: isVoiceOverForGeneration(request, logicalCode),
           voLine: plannedLineOf(request, selectedAssetId ?? ''), wide: item?.wide ?? false,
-          wideExperience: item?.wideExperience ?? false, platforms: item?.platforms ?? [] });
+          wideExperience: item?.wideExperience ?? false,
+          // 没选中来源时不回填素材级并集，避免另一份来源的平台替这份缺片放宽限制。
+          platforms: platform ? [] : item?.platforms ?? [] });
         continue;
       }
       const entry = speech.get(selectedAssetId);
@@ -341,15 +355,17 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
       }
       materials.push({ logicalCode, kind: materialKindForGeneration(request, logicalCode, selectedAssetId),
         files: file ? [file] : [], isVo, voLine: item.plannedLine, wide: item.wide,
-        wideExperience: item.wideExperience, platforms: item.platforms });
+        wideExperience: item.wideExperience, platforms: [...source.platforms] });
     }
 
     for (const item of [...snapshot.view.items].sort((left, right) => left.assetId.localeCompare(right.assetId))) {
       if (!item.available || item.voiceOver) continue;
       if (item.codes.some(code => formulaSet.has(code.logicalCode))) continue;
-      if (platform && !isViralPlatformUsable(item.platforms, platform)) continue;
-      const source = item.sources.find(candidate => candidate.available && !candidate.excluded && candidate.logicalCode)
-        ?? item.sources[0];
+      const candidates = item.sources.filter(candidate => candidate.available && !candidate.excluded
+        && candidate.logicalCode);
+      const source = (platform
+        ? candidates.find(candidate => isViralPlatformUsable(candidate.platforms, platform))
+        : candidates[0]) ?? (platform ? undefined : item.sources[0]);
       if (!source?.logicalCode) continue;
       const durationUs = item.range?.mediaDurationUs ?? item.analysis?.durationUs ?? durations.get(item.assetId) ?? 0;
       const usable = usableOf(item, durationUs);
@@ -360,7 +376,8 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
       if (!file) continue;
       materials.push({ logicalCode: source.logicalCode,
         kind: materialKindForGeneration(request, source.logicalCode, item.assetId), files: [file],
-        isVo: false, voLine: null, wide: item.wide, wideExperience: item.wideExperience, platforms: item.platforms });
+        isVo: false, voLine: null, wide: item.wide, wideExperience: item.wideExperience,
+        platforms: [...source.platforms] });
     }
     return materials;
   }

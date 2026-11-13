@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
-import { assertFormulaBatch, getFormulaCollection } from './collection-store.ts';
+import { assertFormulaBatch, bumpFormulaCollectionRevision, getFormulaCollection } from './collection-store.ts';
 import { isVoiceOver } from '../scheduling/text.ts';
 
 export type FormulaMaterialVoiceType = 'yes' | 'no' | 'unknown';
@@ -230,6 +230,7 @@ export function saveFormulaMaterialSpeechEvidence(db: Database.Database, input: 
   const now = (input.now ?? new Date()).toISOString();
   db.transaction(() => {
     input.assertActive?.();
+    let changed = false;
     const voiceFingerprint = fingerprint({
       status: input.voice.status, source: input.voice.source, reason: input.voice.reason,
       hasAudio: input.voice.hasAudio, analysisId: input.voice.analysisId,
@@ -245,6 +246,7 @@ export function saveFormulaMaterialSpeechEvidence(db: Database.Database, input: 
         (latestVoice?.revision ?? 0) + 1, input.voice.status, input.voice.source, input.voice.reason.slice(0, 500),
         input.voice.hasAudio === null ? null : input.voice.hasAudio ? 1 : 0, input.voice.analysisId,
         input.contentFingerprint, voiceFingerprint, now);
+      changed = true;
     }
 
     const referenceFingerprint = fingerprint({
@@ -256,10 +258,16 @@ export function saveFormulaMaterialSpeechEvidence(db: Database.Database, input: 
     const latestReference = db.prepare(`SELECT * FROM live_mixcut_formula_material_speech_references
       WHERE collectionId=? AND assetId=? ORDER BY revision DESC LIMIT 1`)
       .get(input.collectionId, input.assetId) as (ReferenceRow & { inputFingerprint: string }) | undefined;
-    if (latestReference?.inputFingerprint === referenceFingerprint) return;
+    if (latestReference?.inputFingerprint === referenceFingerprint) {
+      if (changed) bumpFormulaCollectionRevision(db, input.collectionId, new Date(now));
+      return;
+    }
     const reference = input.reference;
     // 从未有过可用原声时，不把「没有引用」当成一条引用记录。
-    if (!reference && !latestReference) return;
+    if (!reference && !latestReference) {
+      if (changed) bumpFormulaCollectionRevision(db, input.collectionId, new Date(now));
+      return;
+    }
     db.prepare(`INSERT INTO live_mixcut_formula_material_speech_references
       (id,collectionId,assetId,revision,available,source,referenceText,plannedLine,actualText,inUs,outUs,
        mediaDurationUs,voiceStatus,speechCacheId,serviceIdentityJson,contentFingerprint,algorithmVersion,inputFingerprint,createdAt)
@@ -269,5 +277,6 @@ export function saveFormulaMaterialSpeechEvidence(db: Database.Database, input: 
       reference?.inUs ?? null, reference?.outUs ?? null, reference?.mediaDurationUs ?? null,
       reference?.voiceStatus ?? null, reference?.speechCacheId ?? null, reference?.serviceIdentityJson ?? null,
       input.contentFingerprint, 'formula-material-speech-reference/1', referenceFingerprint, now);
+    bumpFormulaCollectionRevision(db, input.collectionId, new Date(now));
   }).immediate();
 }

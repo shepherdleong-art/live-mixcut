@@ -133,6 +133,8 @@ try {
   assert.deepEqual(savedBlue.folders, []);
   assert.equal(savedBlue.revision, 1, '空用途也推进独立版本');
   assert.equal(savedBlue.origin, 'manual');
+  assert.equal(readFormulaMaterialNotes(db, 'p', batch).revision, revisionBeforeFolders + 2,
+    '两条人工用途写入各推进一次统一资料版本');
 
   let view = readFormulaMaterialView(db, 'p', batch);
   const redItem = view.items.find(item => item.assetId === red)!;
@@ -264,7 +266,8 @@ try {
   assert.equal(redAfter.analysis?.id, redBefore.analysis?.id);
   assert.deepEqual([redAfter.usableInUs, redAfter.usableOutUs], [redBefore.usableInUs, redBefore.usableOutUs]);
   assert.equal(redAfter.sources.length, 2);
-  assert.equal(readFormulaMaterialNotes(db, 'p', batch).revision, revisionBeforeFolders, '用途不推进整份素材说明版本');
+  assert.ok(readFormulaMaterialNotes(db, 'p', batch).revision > revisionBeforeFolders,
+    '用途写入推进统一资料版本；说明内容本身仍按字段隔离');
   assert.equal((db.prepare('SELECT COUNT(*) AS count FROM live_mixcut_formula_asset_bindings WHERE collectionId=(SELECT id FROM live_mixcut_formula_collections WHERE projectId=? AND batchId=?)').get('p', batch) as { count: number }).count,
     3);
 

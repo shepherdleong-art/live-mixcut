@@ -159,15 +159,19 @@ function rangeProtection(
 }
 
 function currentProfileContent(item: FormulaMaterialViewItem, note: FormulaMaterialNoteItem): FormulaMaterialContent {
-  if (note.profile) return note.profile.content;
-  return {
+  // 详情表单展示的是素材身份级有效值（可能来自同素材另一个来源的人工覆盖）。
+  // 保存时以这份有效值为基线，只把本次真正改动的字段锁为人工，避免把旧
+  // binding 的整份 profile 当基线而误锁其它来源已经补齐的字段。
+  const base: FormulaMaterialContent = {
     description: item.description,
     category: item.category,
     sellingPoints: item.sellingPoints,
     actions: item.actions,
     speech: item.speech,
-    evidence: [],
+    evidence: note.profile?.content.evidence ?? [],
+    ...(note.profile?.content.conflicts ? { conflicts: note.profile.content.conflicts } : {}),
   };
+  return base;
 }
 
 function mergeProfileContent(
@@ -252,12 +256,11 @@ export async function saveFormulaMaterialDetails(
         false,
         true,
       );
-      const oldContent = note.profile?.content ?? null;
-      if (oldContent && sameJson(oldContent, nextContent)) {
+      const baseContent = currentProfileContent(currentItem, note);
+      if (sameJson(baseContent, nextContent)) {
         // No effective change.
       } else {
-        // 旧页一次提交整份内容；以提交前的有效值为基线，只锁真正改动的字段。
-        const baseContent = currentProfileContent(currentItem, note);
+        // 旧页一次提交整份内容；以素材身份级有效值为基线，只锁真正改动的字段。
         const manualFields = new Set<FormulaMaterialContentField>(note.profile?.manualFields ?? []);
         for (const field of FORMULA_MATERIAL_CONTENT_FIELDS) {
           if (input.profile[field] !== undefined && !sameJson(nextContent[field], baseContent[field])) {
@@ -276,7 +279,7 @@ export async function saveFormulaMaterialDetails(
             now.toISOString());
         change.profile = {
           bindingId: note.bindingId,
-          beforeContent: oldContent ?? currentProfileContent(currentItem, note),
+          beforeContent: baseContent,
           beforeProfileId: note.profile?.id ?? null,
           afterProfileId: id,
           afterRevision: revision,

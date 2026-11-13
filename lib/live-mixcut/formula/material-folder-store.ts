@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3';
 import { BatchDomainError } from '../errors.ts';
-import { assertFormulaBatch, getFormulaCollection } from './collection-store.ts';
+import { assertFormulaBatch, bumpFormulaCollectionRevision, getFormulaCollection } from './collection-store.ts';
 import {
   FORMULA_MATERIAL_FOLDER_IDS,
   isFormulaMaterialFolder,
@@ -292,14 +292,17 @@ export function saveFormulaMaterialFolders(
   const collection = getFormulaCollection(db, projectId, batchId);
   if (!collection) throw new BatchDomainError('not_found', '当前批次的资料集合不存在');
   const intent = normalizeWriteIntent(input);
-  const now = (input.now ?? new Date()).toISOString();
+  const updatedAt = input.now ?? new Date();
+  const now = updatedAt.toISOString();
   const write = db.transaction(() => {
     assertAssetInCollection(db, collection.id, intent.assetId);
     const currentRevision = currentFolderRevision(db, collection.id, intent.assetId);
     if (currentRevision !== intent.expectedRevision) {
       throw new BatchDomainError('conflict', '素材用途已在其他窗口更新，请重新读取后重试');
     }
-    return writeFolders(db, collection.id, intent.assetId, intent.folders, currentRevision, now);
+    const saved = writeFolders(db, collection.id, intent.assetId, intent.folders, currentRevision, now);
+    if (saved.changed) bumpFormulaCollectionRevision(db, collection.id, updatedAt);
+    return saved;
   });
   return write.immediate();
 }
@@ -322,7 +325,8 @@ export function saveFormulaMaterialFolderBatch(
   }
   const intents = input.items.map(normalizeWriteIntent);
   assertUniqueAssetIds(intents);
-  const now = (input.now ?? new Date()).toISOString();
+  const updatedAt = input.now ?? new Date();
+  const now = updatedAt.toISOString();
   const write = db.transaction(() => {
     const before = intents.map(intent => {
       assertAssetInCollection(db, collection.id, intent.assetId);
@@ -355,6 +359,7 @@ export function saveFormulaMaterialFolderBatch(
         changed: saved.changed,
       });
     }
+    if (items.some(item => item.changed)) bumpFormulaCollectionRevision(db, collection.id, updatedAt);
     return { items };
   });
   return write.immediate();
@@ -394,7 +399,8 @@ export function undoFormulaMaterialFolderChanges(
     }
   });
   assertUniqueAssetIds(normalized);
-  const now = (nowInput ?? new Date()).toISOString();
+  const updatedAt = nowInput ?? new Date();
+  const now = updatedAt.toISOString();
   const write = db.transaction(() => {
     for (const change of normalized) {
       assertAssetInCollection(db, collection.id, change.assetId);
@@ -404,8 +410,7 @@ export function undoFormulaMaterialFolderChanges(
         throw new BatchDomainError('conflict', '素材用途已在其他窗口更新，无法撤销；请重新核对当前分类');
       }
     }
-    return {
-      items: normalized.map(change => {
+    const items = normalized.map(change => {
         const revision = currentFolderRevision(db, collection.id, change.assetId);
         const saved = writeFolders(db, collection.id, change.assetId, change.beforeFolders, revision, now);
         return {
@@ -414,8 +419,9 @@ export function undoFormulaMaterialFolderChanges(
           foldersRevision: saved.revision,
           changed: saved.changed,
         };
-      }),
-    };
+      });
+    if (items.some(item => item.changed)) bumpFormulaCollectionRevision(db, collection.id, updatedAt);
+    return { items };
   });
   return write.immediate();
 }
@@ -434,7 +440,8 @@ export function applyFormulaMaterialFolderClassification(
   assertFormulaBatch(db, projectId, batchId, true);
   const collection = getFormulaCollection(db, projectId, batchId);
   if (!collection) throw new BatchDomainError('not_found', '当前批次的资料集合不存在');
-  const now = (input.now ?? new Date()).toISOString();
+  const updatedAt = input.now ?? new Date();
+  const now = updatedAt.toISOString();
   const write = db.transaction(() => {
     assertAssetInCollection(db, collection.id, input.assetId);
     const current = db.prepare(`SELECT revision, origin FROM live_mixcut_formula_material_folder_sets
@@ -443,6 +450,9 @@ export function applyFormulaMaterialFolderClassification(
       (db.prepare(`SELECT folder FROM live_mixcut_formula_material_folders
         WHERE collectionId=? AND assetId=? ORDER BY folder`).all(collection.id, input.assetId) as Array<{ folder: string }>)
         .map(row => row.folder));
+    const previousClassification = db.prepare(`SELECT status,source,foldersJson,rejectedJson,reason,analysisId,
+      contentFingerprint,providerId,providerName,model FROM live_mixcut_formula_material_folder_classifications
+      WHERE collectionId=? AND assetId=?`).get(collection.id, input.assetId) as Record<string, string | null> | undefined;
     if (current?.origin === 'manual') {
       return {
         protectedByManual: true,
@@ -464,6 +474,7 @@ export function applyFormulaMaterialFolderClassification(
     input.assertActive?.();
     const folders = normalizeFormulaMaterialFolders(input.prediction.folders);
     const terminal = input.prediction.status !== 'invalid' && input.prediction.status !== 'failed';
+    let foldersChanged = false;
     if (terminal) {
       const unchanged = current?.origin === 'ai' && existingFolders.length === folders.length
         && existingFolders.every((folder, index) => folder === folders[index]);
@@ -479,8 +490,23 @@ export function applyFormulaMaterialFolderClassification(
         const insert = db.prepare(`INSERT INTO live_mixcut_formula_material_folders
           (collectionId,assetId,folder,revision,updatedAt) VALUES (?,?,?,?,?)`);
         for (const folder of folders) insert.run(collection.id, input.assetId, folder, revision, now);
+        foldersChanged = true;
       }
     }
+    const classification = {
+      status: input.prediction.status,
+      source: input.source,
+      foldersJson: JSON.stringify(input.prediction.status === 'assigned' ? folders : input.prediction.folders),
+      rejectedJson: JSON.stringify(input.prediction.rejected),
+      reason: input.prediction.reason || null,
+      analysisId: input.analysisId,
+      contentFingerprint: input.contentFingerprint,
+      providerId: input.provider?.id ?? null,
+      providerName: input.provider?.name ?? null,
+      model: input.provider?.model ?? null,
+    };
+    const classificationChanged = !previousClassification
+      || Object.entries(classification).some(([key, value]) => previousClassification[key] !== value);
     db.prepare(`INSERT INTO live_mixcut_formula_material_folder_classifications
       (collectionId,assetId,status,source,foldersJson,rejectedJson,reason,analysisId,contentFingerprint,
        providerId,providerName,model,updatedAt)
@@ -491,10 +517,10 @@ export function applyFormulaMaterialFolderClassification(
         contentFingerprint=excluded.contentFingerprint, providerId=excluded.providerId,
         providerName=excluded.providerName, model=excluded.model, updatedAt=excluded.updatedAt`)
       .run(collection.id, input.assetId, input.prediction.status, input.source,
-        JSON.stringify(input.prediction.status === 'assigned' ? folders : input.prediction.folders),
-        JSON.stringify(input.prediction.rejected), input.prediction.reason || null, input.analysisId,
-        input.contentFingerprint, input.provider?.id ?? null, input.provider?.name ?? null,
-        input.provider?.model ?? null, now);
+        classification.foldersJson, classification.rejectedJson, classification.reason, classification.analysisId,
+        classification.contentFingerprint, classification.providerId, classification.providerName,
+        classification.model, now);
+    if (foldersChanged || classificationChanged) bumpFormulaCollectionRevision(db, collection.id, updatedAt);
     const revision = db.prepare(`SELECT revision FROM live_mixcut_formula_material_folder_sets
       WHERE collectionId=? AND assetId=?`).get(collection.id, input.assetId) as { revision: number } | undefined;
     return {

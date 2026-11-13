@@ -152,12 +152,16 @@ function speechMissingReason(status: FormulaMaterialViewSource['speech'] extends
 const compareCode = (left: string, right: string): number =>
   left.localeCompare(right, 'en', { numeric: true });
 
-/** 同素材多编号只选一个：优先软件分配的稳定编号，其次旧编号里字典序最小的一条。 */
-function primaryCodeOf(item: FormulaMaterialViewItem): string | null {
-  const codes = item.codes.map(code => code.logicalCode).filter(Boolean);
+/**
+ * 同素材多编号只选一个：优先软件分配的稳定编号，其次旧编号里字典序最小的一条。
+ * 按平台取清单时只能从符合平台的来源里选，否则会返回另一份来源的编号。
+ */
+function primaryCodeOf(item: FormulaMaterialViewItem,
+  sources: readonly FormulaMaterialViewSource[] = item.sources): string | null {
+  const offered = new Set(sources.flatMap(source => source.logicalCode ? [source.logicalCode] : []));
+  const codes = [...offered];
   if (!codes.length) return null;
-  const offered = new Set(item.sources.flatMap(source => source.logicalCode ? [source.logicalCode] : []));
-  const softwareCodes = item.sources
+  const softwareCodes = sources
     .filter(source => source.filenameCode === null && source.logicalCode && offered.has(source.logicalCode))
     .map(source => source.logicalCode!);
   return [...new Set(softwareCodes.length ? softwareCodes : codes)].sort(compareCode)[0] ?? null;
@@ -195,7 +199,7 @@ function toSpeechReference(reference: FormulaMaterialSpeechReference | null): Vi
 }
 
 function toViralMaterialItem(item: FormulaMaterialViewItem, logicalCode: string,
-  liveSources: readonly FormulaMaterialViewSource[]): ViralMaterialItem | null {
+  liveSources: readonly FormulaMaterialViewSource[], platform: ViralPlatform | null): ViralMaterialItem | null {
   const displaySource = displaySourceOf(item, logicalCode, liveSources);
   const speech = speechStatusOf(item);
   const reference = toSpeechReference(item.speechReference);
@@ -224,7 +228,9 @@ function toViralMaterialItem(item: FormulaMaterialViewItem, logicalCode: string,
     logicalCode,
     category: item.category,
     group: item.group,
-    platforms: [...item.platforms],
+    // 未按平台取清单时保留同素材全部明确标注，便于统一展示；按平台取清单
+    // 时返回真正被选中来源的限制，不能让另一份来源的标注替它放宽。
+    platforms: platform ? [...displaySource.platforms] : [...item.platforms],
     fileName: displaySource.sourceName,
     description: item.description,
     sellingPoints: [...item.sellingPoints],
@@ -257,11 +263,14 @@ export function readViralMaterialCatalog(db: Database.Database, projectId: strin
     const liveSources = liveSourcesOf(item);
     // 预览代理/缺失文件不能借同素材的另一个来源混进来；没有可用正式来源就没有候选。
     if (!liveSources.length) continue;
-    const logicalCode = primaryCodeOf(item);
+    const eligibleSources = platform === null
+      ? liveSources
+      : liveSources.filter(source => isViralPlatformUsable(source.platforms, platform));
+    if (!eligibleSources.length) continue;
+    const logicalCode = primaryCodeOf(item, eligibleSources);
     if (!logicalCode) continue;
-    const candidate = toViralMaterialItem(item, logicalCode, liveSources);
+    const candidate = toViralMaterialItem(item, logicalCode, eligibleSources, platform);
     if (!candidate) continue;
-    if (platform !== null && !isViralPlatformUsable(candidate.platforms, platform)) continue;
     items.push(candidate);
   }
   items.sort((left, right) => compareCode(left.logicalCode, right.logicalCode)

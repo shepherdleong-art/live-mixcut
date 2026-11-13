@@ -217,9 +217,11 @@ try {
   assert.deepEqual(mainNotes.analysisScope, { codes: null, basis: 'all-materials' }, '没有脚本也按整池分析');
   assert.equal(mainNotes.defaultSelection.length, 6, '无脚本、无编号、未被引用的可用原片都进入默认分析范围');
   const model = await resolveVideoContentModel(provider.id);
+  const revisionBeforeAnalysis = mainNotes.revision;
   mainNotes = await organizeFormulaMaterialNotes(db, projectId, mainBatch, {
     expectedRevision: mainNotes.revision, rateLimitDelaysMs: [5, 5, 5], visionTimeoutMs: 30_000,
   }, model);
+  assert.ok(mainNotes.revision > revisionBeforeAnalysis, '画面说明和自动归类落库后推进统一资料版本');
   assert.equal(mainNotes.run?.state, 'failed', '单条视觉失败与格式错误不会伪装成全部成功');
   assert.equal(mainNotes.run?.total, 6);
   assert.deepEqual(mainNotes.run?.progress.organize, { total: 6, done: 6, failed: 0 });
@@ -249,6 +251,17 @@ try {
   assert.equal(malformed.classification?.status, 'invalid');
   assert(malformed.analysis, '用途格式错误不删除已保存的画面资料');
   assert.equal(usableMaterialNote(malformed), true, '用途格式错误不否定画面可用');
+  const revisionBeforeClassificationOnly = readFormulaMaterialNotes(db, projectId, mainBatch).revision;
+  applyFormulaMaterialFolderClassification(db, projectId, mainBatch, {
+    assetId: empty.source.assetId,
+    prediction: { status: 'unknown', folders: [], rejected: ['待复查'], reason: '再次归类仍无法确定用途' },
+    source: 'vision',
+    analysisId: empty.analysis?.id ?? null,
+    contentFingerprint: empty.source.contentFingerprint,
+    provider: null,
+  });
+  assert.ok(readFormulaMaterialNotes(db, projectId, mainBatch).revision > revisionBeforeClassificationOnly,
+    '归类状态变化也推进统一资料版本，即使用途仍为空');
   const serviceFailure = byName('IMG_服务失败.mp4');
   assert.equal(serviceFailure.analysis, null);
   assert.equal(serviceFailure.classification, null);
@@ -460,6 +473,7 @@ try {
   const failedItem = readFormulaMaterialNotes(db, projectId, cachedBatch).items.find(item => item.bindingId === cachedBinding)!;
   assert.equal(failedItem.classification?.status, 'failed');
   assert.deepEqual(failedItem.folders, ['experience_process'], '分类失败不清空已有 AI 用途');
+  cachedNotes = readFormulaMaterialNotes(db, projectId, cachedBatch);
 
   // 补归类服务失败：只记录归类失败，不重看媒体，也不删已保存的画面和用途。
   behaviors.get('IMG_缓存观察.mp4')!.classifyStatus = 500;

@@ -110,6 +110,13 @@ try {
     sourcePath: '素材/S5_产品卖点展示_整体外观_全平台_无人出镜.mp4' });
   const g2 = registerFormulaAssetBinding(db, 'p', batch, { assetId: orange,
     sourcePath: '素材/G2_钩子镜头_悬念-承重_小红书_单人出镜.mp4' });
+  const platformSpecific = await video('platform-specific.mp4', 'navy');
+  // 同一素材的两份来源各带不同编号和平台；按平台取清单时，编号也必须来自
+  // 该平台选中的来源，不能拿另一份来源的编号配这份来源的文件。
+  registerFormulaAssetBinding(db, 'p', batch, { assetId: platformSpecific,
+    sourcePath: '素材/T1_产品展示_整体外观_抖音_无人出镜.mp4' });
+  registerFormulaAssetBinding(db, 'p', batch, { assetId: platformSpecific,
+    sourcePath: '素材/T2_产品展示_整体外观_小红书_无人出镜.mp4' });
   const vo1 = registerFormulaAssetBinding(db, 'p', batch, { assetId: purple,
     sourcePath: '素材/VO1_通用口播话术_口播-真人站沙发旁_全平台_单人出镜_无计划台词.mp4' });
   const vo2 = registerFormulaAssetBinding(db, 'p', batch, { assetId: brown,
@@ -162,7 +169,7 @@ try {
   notes = readFormulaMaterialNotes(db, 'p', batch);
   assert.equal(catalog.revision, notes.revision, '清单跟着素材资料版本走');
   assert.equal(catalog.platform, null);
-  assert.deepEqual(catalog.items.map(item => item.logicalCode).sort(), ['G1', 'G2', 'VO1', 'VO2', 'VO3'],
+  assert.deepEqual(catalog.items.map(item => item.logicalCode).sort(), ['G1', 'G2', 'T1', 'VO1', 'VO2', 'VO3'],
     '同一素材的多个旧别名只保留一个稳定编号；确认没人声的口播仍作为画面候选');
 
   const itemOf = (code: string) => catalog.items.find(item => item.logicalCode === code)!;
@@ -209,19 +216,26 @@ try {
   assert.deepEqual([vo3Item.usableInUs, vo3Item.usableOutUs], [600_000, 2_500_000],
     '确认没人声的口播镜头沿用画面有效片段，仍可作为画面取用');
 
-  // 6. 按平台取清单：同一素材的明确平台标注合并；只标了别的平台的素材不出现。
+  // 6. 按平台取清单：同一素材只要有一份符合平台的来源就出现；编号、文件名和
+  // 平台限制都取那份来源。只标了别的平台且没有不限来源的素材不出现。
   const platformCatalog = (platform: ViralPlatform) => readViralMaterialCatalog(db, 'p', batch, { platform });
   for (const [platform, expected] of [
-    ['抖音', ['G1', 'VO1', 'VO2', 'VO3']],
+    ['抖音', ['G1', 'T1', 'VO1', 'VO2', 'VO3']],
     ['淘宝信息流', ['G1', 'VO1', 'VO2', 'VO3']],
-    ['小红书', ['G2', 'VO1', 'VO2', 'VO3']],
-    ['详情页', ['G1', 'VO1', 'VO2', 'VO3']],
+    ['小红书', ['G2', 'S5', 'T2', 'VO1', 'VO2', 'VO3']],
+    ['详情页', ['P3', 'VO1', 'VO2', 'VO3']],
   ] as const) {
     const scoped = platformCatalog(platform);
     assert.equal(scoped.platform, platform);
     assert.deepEqual(scoped.items.map(item => item.logicalCode).sort(), [...expected].sort(), `${platform} 的清单`);
     assert(scoped.items.every(item => isViralPlatformUsable(item.platforms, platform)), `${platform} 的清单里没有别的平台的素材`);
   }
+  const douyinPlatformSpecific = platformCatalog('抖音').items.find(item => item.assetId === platformSpecific)!;
+  const xhsPlatformSpecific = platformCatalog('小红书').items.find(item => item.assetId === platformSpecific)!;
+  assert.equal(douyinPlatformSpecific.logicalCode, 'T1');
+  assert.equal(douyinPlatformSpecific.fileName.startsWith('T1_'), true);
+  assert.equal(xhsPlatformSpecific.logicalCode, 'T2');
+  assert.equal(xhsPlatformSpecific.fileName.startsWith('T2_'), true);
   assert.throws(() => readViralMaterialCatalog(db, 'p', batch, { platform: '快手' as unknown as ViralPlatform }), /平台/);
 
   console.log('viral-material-catalog: 清单去重、结构字段、平台合并、计划/实际原声与缺口语义通过');
