@@ -15,6 +15,8 @@ export interface FormulaMaterialDraftSource {
   /** 库里生效的素材编号（可能人工改过）；与文件名不一致时是结构化冲突。 */
   logicalCode: string | null;
   voiceOver: boolean;
+  /** 结构化口播类型；未知时不能按编号前缀或旧逻辑写成非口播。 */
+  voiceType?: 'yes' | 'no' | 'unknown';
   voLine: string | null;
   wide: boolean;
   wideExperience: boolean;
@@ -55,7 +57,8 @@ export function buildFormulaMaterialDraft(source: FormulaMaterialDraftSource): F
   const category = (firstField(source.fields, ['类别', '分类', '场景', '用途']) ?? '').slice(0, 100);
   const sellingPoints = splitList(firstField(source.fields, ['卖点', '主要卖点']));
   const actions = splitList(firstField(source.fields, ['动作', '画面动作']));
-  const speech: FormulaMaterialContent['speech'] = source.logicalCode ? (source.voiceOver ? 'yes' : 'no') : 'unknown';
+  const speech: FormulaMaterialContent['speech'] = source.voiceType
+    ?? (source.logicalCode ? (source.voiceOver ? 'yes' : 'no') : 'unknown');
 
   const evidence: FormulaMaterialContent['evidence'] = [];
   if (tableDescription) evidence.push({ field: 'description', source: 'material_table', quote: tableDescription.slice(0, 300) });

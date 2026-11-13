@@ -18,6 +18,7 @@ interface RawAnalysis {
   coverFrames?: unknown;
   action?: unknown;
   folders?: unknown;
+  speech?: unknown;
 }
 
 /** 模型给的动作打点，已从帧编号换成素材里的时间。 */
@@ -37,7 +38,7 @@ export interface VideoActionMarks {
 }
 
 export interface VideoContentAnalysis {
-  /** 旧分析没有这三项：method、durationUs、action。 */
+  /** 旧分析没有这些项：method、durationUs、action、speechObservation。 */
   method?: string;
   durationUs?: number;
   summary: string;
@@ -48,12 +49,28 @@ export interface VideoContentAnalysis {
   coverFrameTimesUs: number[];
   scenes: Array<{ startUs: number; endUs: number; description: string; labels: string[]; qualityScore: number }>;
   action?: VideoActionMarks;
+  /** 只见画面的事实：是否明确看到人物对镜头说话；背景交谈、画外音不算。 */
+  speechObservation?: VideoSpeechObservation;
   /** 模型给的原始用途值，未做词表校验；服务端归类时统一去重、记录词表外值。 */
   folders?: unknown;
 }
 
+export interface VideoSpeechObservation {
+  onCamera: 'yes' | 'no' | 'unknown';
+  reason: string;
+}
+
 function strings(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string').map((item) => item.trim()).filter(Boolean) : [];
+}
+
+export function readVideoSpeechObservation(raw: unknown): VideoSpeechObservation {
+  const value = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+  const onCamera = value.onCamera === 'yes' || value.onCamera === 'no' ? value.onCamera : 'unknown';
+  return {
+    onCamera,
+    reason: typeof value.reason === 'string' ? value.reason.trim().slice(0, 300) : '',
+  };
 }
 
 /** 模型回的帧编号换成时间；编号不在这次抽出的帧里就不认。 */
@@ -143,6 +160,7 @@ export async function analyzeVideoWithVision(input: {
   const semanticTags = strings(raw.semanticTags);
   const coverFrameTimesUs = (Array.isArray(raw.coverFrames) ? raw.coverFrames : []).map(Number)
     .filter(index => Number.isInteger(index) && index >= 1 && index <= frames.length).map(index => frames[index - 1].timeUs);
+  const speechObservation = readVideoSpeechObservation(raw.speech);
   return {
     method: VIDEO_ACTION_ANALYSIS_METHOD,
     durationUs,
@@ -155,6 +173,7 @@ export async function analyzeVideoWithVision(input: {
     coverFrameTimesUs,
     scenes: [{ startUs: 0, endUs: durationUs, description: action.description || summary, labels: semanticTags, qualityScore: 1 }],
     action,
+    speechObservation,
     ...('folders' in raw ? { folders: raw.folders } : {}),
   };
 }

@@ -65,12 +65,17 @@ export function buildVideoAnalysisPrompt(input: {
       + '就停在那之前；都没有就填最后一张。',
     '- action.prepFrames：开头铺垫（空画面、走过来、等待、倒数）的图编号范围 [起, 止]；没有填 null。',
     '- action.reason：一句话说明怎么判断的开始那一张（看到了什么变化）。',
+    '- speech.onCamera：画面里是否明确看到人物对镜头（或明确面向观众）说话。'
+      + '只按可见口型、眼神和表达动作判断；背景旁人交谈、画外音、无人画面都不算口播。'
+      + '明确对镜说话填 "yes"，明确没有对镜说话填 "no"，看不清或没有足够画面证据填 "unknown"。',
+    '- speech.reason：一句话说明口播判断看到了什么；不能把文件名里的台词当作画面证据。',
     '- folders：这段素材适合放入的固定用途文件夹 id，零个或多个；只根据画面内容判断，不属于任何一类就给空数组。',
     '- folders 只能从下面这些值里选，不能自造名称：',
     formulaMaterialFolderPrompt(),
     '',
     '只返回 JSON：{"summary":"","sellingPoints":[],"semanticTags":[],"qualityIssues":[],"coverFrames":[1],'
       + '"action":{"description":"","seen":true,"kind":"discrete","startFrame":1,"doneFrame":1,"endFrame":1,"prepFrames":[1,1],"reason":""},'
+      + '"speech":{"onCamera":"unknown","reason":""},'
       + '"folders":[]}',
   ].join('\n');
 }
