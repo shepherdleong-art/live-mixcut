@@ -8,9 +8,11 @@ import {
   getFormulaCollection,
 } from './collection-store.ts';
 import {
+  FORMULA_MATERIAL_CONTENT_FIELDS,
   readFormulaMaterialNotes,
   validateFormulaMaterialContent,
   type FormulaMaterialContent,
+  type FormulaMaterialContentField,
   type FormulaMaterialNoteItem,
 } from './material-notes.ts';
 import { readFormulaMaterialView, type FormulaMaterialViewItem } from './material-view.ts';
@@ -254,6 +256,14 @@ export async function saveFormulaMaterialDetails(
       if (oldContent && sameJson(oldContent, nextContent)) {
         // No effective change.
       } else {
+        // 旧页一次提交整份内容；以提交前的有效值为基线，只锁真正改动的字段。
+        const baseContent = currentProfileContent(currentItem, note);
+        const manualFields = new Set<FormulaMaterialContentField>(note.profile?.manualFields ?? []);
+        for (const field of FORMULA_MATERIAL_CONTENT_FIELDS) {
+          if (input.profile[field] !== undefined && !sameJson(nextContent[field], baseContent[field])) {
+            manualFields.add(field);
+          }
+        }
         const revision = (note.profile?.revision ?? 0) + 1;
         const id = randomUUID();
         db.prepare(`INSERT INTO live_mixcut_formula_material_profiles
@@ -261,7 +271,8 @@ export async function saveFormulaMaterialDetails(
           VALUES (?,?,?,?,?,?,?, 'manual', ?, ?)`)
           .run(id, collection.id, note.bindingId, revision, note.inputFingerprint, JSON.stringify(note.source),
             JSON.stringify(nextContent),
-            JSON.stringify({ previousProfileId: note.profile?.id ?? null, basis: 'manual-details' }),
+            JSON.stringify({ previousProfileId: note.profile?.id ?? null, basis: 'manual-details',
+              manualFields: FORMULA_MATERIAL_CONTENT_FIELDS.filter(field => manualFields.has(field)) }),
             now.toISOString());
         change.profile = {
           bindingId: note.bindingId,

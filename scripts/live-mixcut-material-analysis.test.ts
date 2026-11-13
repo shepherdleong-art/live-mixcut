@@ -21,7 +21,10 @@ try {
   const { createBatchProduction } = await import('../lib/live-mixcut/versions.ts');
   const { registerManagedCopy } = await import('../lib/live-mixcut/media-catalog.ts');
   const { registerFormulaAssetBinding } = await import('../lib/live-mixcut/formula/material-bindings.ts');
-  const { readFormulaMaterialNotes, organizeFormulaMaterialNotes } = await import('../lib/live-mixcut/formula/material-notes.ts');
+  const { readFormulaMaterialNotes, organizeFormulaMaterialNotes, saveFormulaMaterialNote } =
+    await import('../lib/live-mixcut/formula/material-notes.ts');
+  const { saveFormulaMaterialDetails } = await import('../lib/live-mixcut/formula/material-details.ts');
+  const { readFormulaMaterialView } = await import('../lib/live-mixcut/formula/material-view.ts');
   const { formulaMaterialAnalysisGap, listFormulaMaterialAnalyses, pickFormulaUsableRange, saveFormulaMaterialAnalysis } = await import('../lib/live-mixcut/formula/material-analysis.ts');
   const { createFormulaImportSession, confirmFormulaImportSession } = await import('../lib/live-mixcut/formula/import-store.ts');
   const { saveFormulaSettings } = await import('../lib/live-mixcut/formula/settings-store.ts');
@@ -344,7 +347,72 @@ try {
   });
   assert.equal(usableMaterialNote({ ...observed, analysis: null,
     profile: { id: 'draft', revision: 1, inputFingerprint: observed.inputFingerprint, origin: 'ai',
-      provenance: formulaMaterialDraftProvenance(), content: draft } }), false, '只有程序底稿时冲突仍挡自动选片');
+      provenance: formulaMaterialDraftProvenance(), content: draft, manualFields: [] } }), false, '只有程序底稿时冲突仍挡自动选片');
+
+  // 只人工改说明时，后续 AI 仍能补齐未人工改过的类别、卖点和动作。
+  const batchJ = createBatchProduction(db, 'p', '第十批', undefined, { planningMode: 'formula' });
+  const cocoa = await video('cocoa.mp4', 'saddlebrown');
+  const bindingJ = registerFormulaAssetBinding(db, 'p', batchJ, { assetId: cocoa, sourcePath: '素材/G8_沙发细节.mp4' });
+  const materialsJ = new ExcelJS.Workbook();
+  materialsJ.addWorksheet('素材').addRows([
+    ['逻辑编号', '画面描述', '类别', '卖点', '动作'],
+    ['G8', '表格里的沙发细节', '家具', '表格卖点', '坐下'],
+  ]);
+  const revisionJ = readFormulaMaterialNotes(db, 'p', batchJ).revision;
+  const materialsSessionJ = await createFormulaImportSession(db, 'p', batchJ, { kind: 'materials', filename: '素材.xlsx',
+    bytes: Buffer.from(await materialsJ.xlsx.writeBuffer()), expectedRevision: revisionJ });
+  confirmFormulaImportSession(db, 'p', batchJ, materialsSessionJ.id, { expectedRevision: revisionJ, excludedKeys: [] });
+  const beforeDetails = readFormulaMaterialView(db, 'p', batchJ).items.find(item => item.assetId === cocoa)!;
+  await saveFormulaMaterialDetails(db, 'p', batchJ, {
+    assetId: cocoa,
+    // 旧页提交整份内容；只有说明真的变了，其余字段不能因为同值提交被锁住。
+    profile: { bindingId: bindingJ.id, expectedProfileId: null, description: '人工只改说明',
+      category: beforeDetails.category, sellingPoints: beforeDetails.sellingPoints, actions: beforeDetails.actions },
+  });
+  const partial = readFormulaMaterialNotes(db, 'p', batchJ).items.find(item => item.bindingId === bindingJ.id)!;
+  assert.deepEqual(partial.profile?.manualFields, ['description']);
+  const fillVision = { id: 'fill-vision', name: '补齐视觉', model: 'fill/1', analyze: async () => ({
+    method, summary: '画面里的布艺沙发', sellingPoints: ['画面卖点'], semanticTags: [], qualityIssues: [], coverFrameTimesUs: [],
+    usableRanges: [{ startUs: 0, endUs: 1_000_000, qualityScore: 1 }], scenes: [], folders: ['selling_process'],
+  }) };
+  const filled = await organizeFormulaMaterialNotes(db, 'p', batchJ,
+    { expectedRevision: readFormulaMaterialNotes(db, 'p', batchJ).revision, bindingIds: [bindingJ.id] }, fillVision);
+  const filledItem = filled.items.find(item => item.bindingId === bindingJ.id)!;
+  assert.equal(filledItem.profile?.content.description, '人工只改说明', '人工说明不被晚到 AI 覆盖');
+  assert(filledItem.profile?.content.sellingPoints.includes('画面卖点'), '未人工改动的卖点可由 AI 补齐');
+  assert.deepEqual(filledItem.profile?.manualFields, ['description']);
+  const filledView = readFormulaMaterialView(db, 'p', batchJ).items.find(item => item.assetId === cocoa)!;
+  assert.equal(filledView.description, '人工只改说明');
+  assert.equal(filledView.descriptionOrigin, 'manual');
+  assert(filledView.sellingPoints.includes('画面卖点'), '统一视图读取补齐后的最新 profile');
+
+  // 旧 PATCH 入口也只锁实际改过的字段：晚到的画面结果仍能补齐其余字段。
+  const beforePatch = readFormulaMaterialNotes(db, 'p', batchJ).items.find(item => item.bindingId === bindingJ.id)!;
+  const patched = saveFormulaMaterialNote(db, 'p', batchJ, bindingJ.id, {
+    expectedRevision: readFormulaMaterialNotes(db, 'p', batchJ).revision,
+    expectedProfileId: beforePatch.profile!.id,
+    content: { ...beforePatch.profile!.content, description: '旧入口只改说明', evidence: [] },
+  });
+  assert.deepEqual(patched.manualFields, ['description'], '旧入口不再整份锁定人工 profile');
+  // 现行方法的结果默认不再被同方法覆盖；这里模拟一轮明确重做后的新画面结果。
+  db.prepare('DELETE FROM live_mixcut_formula_material_analysis WHERE projectId=? AND contentFingerprint=?')
+    .run('p', beforePatch.source.contentFingerprint);
+  saveFormulaMaterialAnalysis(db, 'p', {
+    contentFingerprint: beforePatch.source.contentFingerprint,
+    analysis: {
+      method, summary: '第二轮画面说明', sellingPoints: ['第二轮画面卖点'], semanticTags: [], qualityIssues: [],
+      coverFrameTimesUs: [], usableRanges: [{ startUs: 0, endUs: 1_000_000, qualityScore: 1 }],
+      scenes: [], folders: ['selling_process'],
+    },
+    provider: { id: 'fill-vision', name: '补齐视觉', model: 'fill/1' },
+  });
+  await organizeFormulaMaterialNotes(db, 'p', batchJ,
+    { expectedRevision: readFormulaMaterialNotes(db, 'p', batchJ).revision, bindingIds: [bindingJ.id] }, fillVision);
+  const afterPatch = readFormulaMaterialNotes(db, 'p', batchJ).items.find(item => item.bindingId === bindingJ.id)!;
+  assert.equal(afterPatch.profile?.content.description, '旧入口只改说明', '旧入口人工说明继续保留');
+  assert(afterPatch.profile?.content.sellingPoints.includes('第二轮画面卖点'), '晚到 AI 补齐未人工改动的字段');
+  assert.deepEqual(afterPatch.profile?.manualFields, ['description']);
+  assert.notEqual(afterPatch.profile?.id, patched.id, '补齐生成新的 AI 版本并保留人工来源');
 
   console.log('formula-material-analysis: 每段只分析一次、换批次复用、口播补视觉、整池范围、生成前检查、失败重试、旧方法重做与底稿合并通过');
 } finally {

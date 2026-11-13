@@ -20,7 +20,8 @@ try {
   const { schemaUpgradeRuntimePaths } = await import('../lib/schema-upgrade/runtime.ts');
   const { createLiveMixcutProject } = await import('../lib/live-mixcut/projects.ts');
   const { createLiveMixcutBatch } = await import('../lib/live-mixcut/batches.ts');
-  const { listProjectBatchProductions, setBatchProductionArchived } = await import('../lib/live-mixcut/versions.ts');
+  const { createBatchProductionVersion, listProjectBatchProductions, setBatchProductionArchived, updateBatchProductionStatus } =
+    await import('../lib/live-mixcut/versions.ts');
   const { registerManagedCopy } = await import('../lib/live-mixcut/media-catalog.ts');
   const { registerFormulaAssetBinding } = await import('../lib/live-mixcut/formula/material-bindings.ts');
   const { createFormulaImportSession, confirmFormulaImportSession, readFormulaInputs } = await import('../lib/live-mixcut/formula/import-store.ts');
@@ -75,6 +76,42 @@ try {
     assetId, contentFingerprint: noteView.items[0].source.contentFingerprint, expectedInputRevision: 4, expectedRangeRevision: 0,
     confirmed: true, ranges: [{ label: '人工保留区间', inUs: 0, outUs: 800_000, protected: null }],
   });
+  const { getFormulaCollection } = await import('../lib/live-mixcut/formula/collection-store.ts');
+  const { saveFormulaMaterialFolders } = await import('../lib/live-mixcut/formula/material-folder-store.ts');
+  const { applyFormulaMaterialFolderClassification } = await import('../lib/live-mixcut/formula/material-folder-store.ts');
+  const { saveFormulaMaterialDetails } = await import('../lib/live-mixcut/formula/material-details.ts');
+  const { saveFormulaMaterialSpeechEvidence } = await import('../lib/live-mixcut/formula/material-speech-reference.ts');
+  const { readFormulaMaterialView } = await import('../lib/live-mixcut/formula/material-view.ts');
+  const sourceCollection = getFormulaCollection(db, task.id, task.batchId)!;
+  await saveFormulaMaterialDetails(db, task.id, task.batchId, {
+    assetId,
+    platforms: { expectedRevision: 0, value: ['小红书', '详情页'] },
+    voiceOver: { expectedRevision: 0, value: true },
+  });
+  applyFormulaMaterialFolderClassification(db, task.id, task.batchId, {
+    assetId, contentFingerprint: noteView.items[0].source.contentFingerprint,
+    prediction: { status: 'assigned', folders: ['atmosphere_ending'], rejected: [], reason: '画面对应结尾' },
+    source: 'vision', analysisId: 'legacy-analysis', provider: { id: 'fixture', name: '验收视觉', model: 'fixture/1' },
+  });
+  saveFormulaMaterialFolders(db, task.id, task.batchId, {
+    assetId, expectedRevision: 1, folders: ['hook_opening', 'promo_ending'],
+  });
+  saveFormulaMaterialSpeechEvidence(db, {
+    collectionId: sourceCollection.id, assetId, contentFingerprint: noteView.items[0].source.contentFingerprint,
+    voice: { status: 'yes', source: 'planned_line', reason: '人工确认口播', hasAudio: true, analysisId: 'legacy-analysis' },
+    reference: { source: 'planned_line', text: '复制的计划台词', plannedLine: '复制的计划台词',
+      actualText: '复制的实际原声', inUs: 100_000, outUs: 700_000, mediaDurationUs: 1_000_000,
+      voiceStatus: 'yes', speechCacheId: 'fixture-cache', serviceIdentityJson: '{"fixture":"asr"}' },
+  });
+  const inheritedBefore = readFormulaMaterialView(db, task.id, task.batchId).items.find(item => item.assetId === assetId)!;
+  const sourceRecordIds = {
+    details: (db.prepare('SELECT id FROM live_mixcut_formula_material_detail_versions WHERE collectionId=? ORDER BY id')
+      .all(sourceCollection.id) as Array<{ id: string }>).map(row => row.id),
+    voices: (db.prepare('SELECT id FROM live_mixcut_formula_material_voice_versions WHERE collectionId=? ORDER BY id')
+      .all(sourceCollection.id) as Array<{ id: string }>).map(row => row.id),
+    references: (db.prepare('SELECT id FROM live_mixcut_formula_material_speech_references WHERE collectionId=? ORDER BY id')
+      .all(sourceCollection.id) as Array<{ id: string }>).map(row => row.id),
+  };
   const copied = createLiveMixcutBatch(db, task.id, { name: '第二组方案', sourceBatchId: task.batchId, copyInputs: true });
   const copiedInputs = readFormulaInputs(db, task.id, copied.id);
   const originalInputs = readFormulaInputs(db, task.id, task.batchId);
@@ -95,18 +132,62 @@ try {
   const originalRanges = readFormulaAssetRanges(db, task.id, task.batchId).items[0].saved;
   assert.equal(copiedRanges?.ranges[0].label, '人工保留区间', '复制人工确认的可用区间');
   assert.notEqual(copiedRanges?.ranges[0].id, originalRanges?.ranges[0].id, '新区间不引用旧批次记录');
+  const inheritedAfter = readFormulaMaterialView(db, task.id, copied.id).items.find(item => item.assetId === assetId)!;
+  assert.deepEqual(inheritedAfter.folders, inheritedBefore.folders, '复制用途文件夹');
+  assert.equal(inheritedAfter.foldersRevision, inheritedBefore.foldersRevision);
+  assert.equal(inheritedAfter.foldersOrigin, 'manual');
+  assert.deepEqual(inheritedAfter.platforms, ['小红书', '详情页'], '复制人工平台');
+  assert.equal(inheritedAfter.platformsOrigin, 'manual');
+  assert.equal(inheritedAfter.voiceOver, true, '复制人工镜头类型');
+  assert.equal(inheritedAfter.voiceOverOrigin, 'manual');
+  assert.equal(inheritedAfter.speechReference?.text, '复制的计划台词', '复制统一原声引用');
+  assert.equal(inheritedAfter.classification?.provider?.model, 'fixture/1', '复制归类来源和模型信息');
+  const copiedCollection = getFormulaCollection(db, task.id, copied.id)!;
+  const copiedRecordIds = {
+    details: (db.prepare('SELECT id FROM live_mixcut_formula_material_detail_versions WHERE collectionId=? ORDER BY id')
+      .all(copiedCollection.id) as Array<{ id: string }>).map(row => row.id),
+    voices: (db.prepare('SELECT id FROM live_mixcut_formula_material_voice_versions WHERE collectionId=? ORDER BY id')
+      .all(copiedCollection.id) as Array<{ id: string }>).map(row => row.id),
+    references: (db.prepare('SELECT id FROM live_mixcut_formula_material_speech_references WHERE collectionId=? ORDER BY id')
+      .all(copiedCollection.id) as Array<{ id: string }>).map(row => row.id),
+  };
+  for (const key of ['details', 'voices', 'references'] as const) {
+    assert.equal(copiedRecordIds[key].length, sourceRecordIds[key].length, `复制 ${key} 历史`);
+    assert(copiedRecordIds[key].every(id => !sourceRecordIds[key].includes(id)), `复制后的 ${key} 使用新身份`);
+  }
   await saveFormulaSettings(db, task.id, copied.id, {
     expectedInputRevision: copiedInputs.revision, expectedSettingsRevision: copiedSettings.saved!.revision,
     scriptsSessionId: copiedInputs.scripts!.sessionId,
     settings: { selections: [{ key: '1:2', copies: 3 }], bgm: { mode: 'none', trackIds: [] } },
   });
+  saveFormulaMaterialFolders(db, task.id, copied.id, {
+    assetId, expectedRevision: inheritedAfter.foldersRevision, folders: ['atmosphere_ending'],
+  });
+  await saveFormulaMaterialDetails(db, task.id, copied.id, {
+    assetId,
+    platforms: { expectedRevision: inheritedAfter.detailsRevision, value: ['淘宝信息流'] },
+    voiceOver: { expectedRevision: inheritedAfter.detailsRevision, value: false },
+  });
+  const sourceAfterEdit = readFormulaMaterialView(db, task.id, task.batchId).items.find(item => item.assetId === assetId)!;
+  assert.deepEqual(sourceAfterEdit.folders, inheritedBefore.folders, '修改新批次用途不回写旧批次');
+  assert.deepEqual(sourceAfterEdit.platforms, inheritedBefore.platforms, '修改新批次平台不回写旧批次');
+  assert.equal(sourceAfterEdit.voiceOver, inheritedBefore.voiceOver, '修改新批次类型不回写旧批次');
   assert.equal(readFormulaSettings(db, task.id, task.batchId).saved?.settings.selections[0].copies, 1, '修改新批次不改变原批次');
   assert.equal(listProjectBatchProductions(db, task.id).length, 2);
   setBatchProductionArchived(db, task.id, copied.id, true);
   assert.deepEqual(listProjectBatchProductions(db, task.id).map(batch => batch.id), [task.batchId]);
   assert.equal(listProjectBatchProductions(db, task.id, { includeArchived: true }).length, 2);
+  assert.deepEqual(readFormulaMaterialView(db, task.id, copied.id).items.find(item => item.assetId === assetId)?.folders,
+    ['atmosphere_ending'], '归档批次仍可只读回读资料');
   setBatchProductionArchived(db, task.id, copied.id, false);
   assert.equal(listProjectBatchProductions(db, task.id).length, 2);
+  createBatchProductionVersion(db, copied.id, { copyCount: 1 });
+  updateBatchProductionStatus(db, task.id, copied.id, 'running');
+  assert.throws(() => saveFormulaMaterialFolders(db, task.id, copied.id, {
+    assetId, expectedRevision: 3, folders: ['selling_process'],
+  }), /冻结/, '冻结批次拒绝用途写入');
+  assert.equal(readFormulaMaterialView(db, task.id, copied.id).items.find(item => item.assetId === assetId)?.folders[0],
+    'atmosphere_ending', '冻结后资料仍可回读');
 
   const narrationRow = db.prepare('SELECT contentJson FROM live_mixcut_formula_external_narrations WHERE collectionId=(SELECT id FROM live_mixcut_formula_collections WHERE batchId=?)')
     .get(copied.id) as { contentJson: string } | undefined;

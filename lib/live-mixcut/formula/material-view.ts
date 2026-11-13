@@ -227,7 +227,7 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
     FROM live_mixcut_formula_material_profiles p
     JOIN live_mixcut_formula_asset_bindings b ON b.id = p.bindingId
     WHERE b.collectionId = ? AND b.assetId IN (${assetIds.map(() => '?').join(',')})
-    ORDER BY CASE p.origin WHEN 'manual' THEN 0 ELSE 1 END, p.createdAt DESC, p.revision DESC`)
+    ORDER BY p.createdAt DESC, p.revision DESC, p.id DESC`)
     .all(collection.id, ...assetIds) as ProfileRow[] : [];
   const latestProfile = new Map<string, ProfileRow>();
   for (const row of profileRows) {
@@ -330,9 +330,17 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
       if (profile) {
         const content = JSON.parse(profile.contentJson) as NonNullable<FormulaMaterialNoteItem['profile']>['content'];
         const provenance = JSON.parse(profile.provenanceJson) as Record<string, unknown>;
+        const hasRecordedManualFields = Array.isArray(provenance.manualFields);
+        const recordedManualFields = Array.isArray(provenance.manualFields)
+          ? provenance.manualFields.filter((field): field is string => typeof field === 'string') : [];
+        // 新 profile 只锁定实际改过的字段；没有字段清单的旧人工 profile 仍整份兼容。
+        const manualDescription = hasRecordedManualFields
+          ? recordedManualFields.includes('description')
+          : profile.origin === 'manual';
         description = content.description;
-        descriptionOrigin = profile.origin === 'manual' ? 'manual' : 'ai';
-        descriptionBasis = typeof provenance.basis === 'string' ? provenance.basis : profile.origin;
+        descriptionOrigin = manualDescription ? 'manual' : 'ai';
+        descriptionBasis = manualDescription ? 'manual'
+          : typeof provenance.basis === 'string' ? provenance.basis : profile.origin;
         category = content.category;
         sellingPoints = content.sellingPoints;
         actions = content.actions;
