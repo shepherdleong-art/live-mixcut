@@ -1,6 +1,7 @@
 # 11：统一资料贯通选片与成片
 
 Status: ready-for-agent
+Execution: claimed
 Blocked by: 09 有效片段、说明与资料修正; 10 默认素材池接通脚本与配镜
 
 依据：[实施规格](../spec.md) · [父任务 01](../issues/01-material-folders.md)。本任务已获用户确认；前置依赖全部完成后可领取。
