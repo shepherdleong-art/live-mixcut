@@ -161,10 +161,6 @@ try {
   const options = { db, ...schemaUpgradeRuntimePaths(root) };
   assert.equal((await checkBatchProductionReadiness(options)).available, true);
   seedLiveMixcutProjects(options, ['p']);
-  const file = path.join(root, 'shot.mp4');
-  await runFfmpeg(['-f', 'lavfi', '-i', 'color=red:s=64x64:r=24:d=1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', file]);
-  const asset = await registerManagedCopy(db, 'p', { sourcePath: file });
-
   // 卖点库（任务级）。
   const now = new Date().toISOString();
   db.prepare(`INSERT INTO live_mixcut_viral_selling_point_libraries
@@ -196,25 +192,33 @@ try {
   const j3Name = '意式极简沙发';
 
   /** 给一个批次造素材、画面分析、原声。 */
+  let seedBatchCounter = 0;
   async function seedBatch(batchId: string) {
-    const bind = (sourcePath: string) => registerFormulaAssetBinding(db, 'p', batchId, { assetId: asset, sourcePath });
-    const g1 = bind('素材/G1_钩子镜头_悬念-抗造_全平台_单人出镜_猫爪划皮面.mp4');
-    const p1 = bind('素材/P1_产品展示_整体外观_全平台_无人出镜_沙发全景.mp4');
-    const p2 = bind('素材/P2_人物使用-体验_场景-客厅_全平台_单人出镜_全景体验.mp4');
-    const p3 = bind('素材/P3_产品卖点展示_细节-扶手_全平台_无人出镜_扶手特写.mp4');
-    const vo1 = bind(`素材/VO1_通用口播话术_口播-真人_全平台_单人出镜_“${VO_LINE}”.mp4`);
-    const vo2 = bind(`素材/VO2_通用口播话术_口播-真人_全平台_单人出镜_“${VO2_LINE}”.mp4`);
+    let shotIndex = 0;
+    let colorSeed = 0x602040;
+    const bind = async (sourcePath: string) => {
+      const file = path.join(root, `shot-${seedBatchCounter++}-${shotIndex++}.mp4`);
+      colorSeed = (colorSeed + 0x1d47) & 0xffffff;
+      await runFfmpeg(['-f', 'lavfi', '-i', `color=0x${colorSeed.toString(16).padStart(6, '0')}:s=64x64:r=24:d=1`,
+        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', file]);
+      const assetId = await registerManagedCopy(db, 'p', { sourcePath: file });
+      return registerFormulaAssetBinding(db, 'p', batchId, { assetId, sourcePath });
+    };
+    const g1 = await bind('素材/G1_钩子镜头_悬念-抗造_全平台_单人出镜_猫爪划皮面.mp4');
+    const p1 = await bind('素材/P1_产品展示_整体外观_全平台_无人出镜_沙发全景.mp4');
+    const p2 = await bind('素材/P2_人物使用-体验_场景-客厅_全平台_单人出镜_全景体验.mp4');
+    const p3 = await bind('素材/P3_产品卖点展示_细节-扶手_全平台_无人出镜_扶手特写.mp4');
+    const vo1 = await bind(`素材/VO1_通用口播话术_口播-真人_全平台_单人出镜_“${VO_LINE}”.mp4`);
+    const vo2 = await bind(`素材/VO2_通用口播话术_口播-真人_全平台_单人出镜_“${VO2_LINE}”.mp4`);
     const notes = readFormulaMaterialNotes(db, 'p', batchId);
     const vision = { id: 'fake-vision', name: '假画面', model: 'fake/1', analyze: async () => ({
       method, durationUs: 6_000_000, summary: '画面内容', sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrameTimesUs: [],
       usableRanges: [{ startUs: 0, endUs: 6_000_000, qualityScore: 0.9 }],
       scenes: [{ startUs: 0, endUs: 6_000_000, description: '画面内容', labels: [], qualityScore: 0.9 }], folders: [],
     }) };
-    await organizeFormulaMaterialNotes(db, 'p', batchId,
-      { expectedRevision: notes.revision, bindingIds: [g1.id, p1.id, p2.id, p3.id] }, vision);
     saveFormulaSourceSpeechCache(db, 'p', { contentFingerprint: vo1.contentFingerprint,
       serviceIdentityJson: JSON.stringify(captureFormulaSpeechService().identity),
-      result: { algorithmVersion: 'formula-source-speech/1', executionReady: false, assetId: asset,
+      result: { algorithmVersion: 'formula-source-speech/1', executionReady: false, assetId: vo1.assetId,
         contentFingerprint: vo1.contentFingerprint, status: 'transcribed', sourceId: 'fixture-source',
         mediaDurationUs: 5_000_000, reviewStatus: 'pending', text: `三二一开始。${VO_LINE}OK.`,
         words: [{ text: '三二一开始', startUs: 0, endUs: 1_200_000 }, { text: '养猫三年', startUs: 1_200_000, endUs: 2_000_000 },
@@ -222,12 +226,14 @@ try {
         audioStreamIndex: 0, transcriptionIdentity: null } });
     saveFormulaSourceSpeechCache(db, 'p', { contentFingerprint: vo2.contentFingerprint,
       serviceIdentityJson: JSON.stringify(captureFormulaSpeechService().identity),
-      result: { algorithmVersion: 'formula-source-speech/1', executionReady: false, assetId: asset,
+      result: { algorithmVersion: 'formula-source-speech/1', executionReady: false, assetId: vo2.assetId,
         contentFingerprint: vo2.contentFingerprint, status: 'transcribed', sourceId: 'fixture-source-2',
         mediaDurationUs: 5_000_000, reviewStatus: 'pending', text: `三二一开始。${VO2_LINE}OK.`,
         words: [{ text: '三二一开始', startUs: 0, endUs: 1_200_000 }, { text: '预算想买真皮沙发的', startUs: 1_200_000, endUs: 3_000_000 },
           { text: '机会来了', startUs: 3_000_000, endUs: 4_000_000 }],
         audioStreamIndex: 0, transcriptionIdentity: null } });
+    await organizeFormulaMaterialNotes(db, 'p', batchId,
+      { expectedRevision: notes.revision, bindingIds: [g1.id, p1.id, p2.id, p3.id, vo1.id, vo2.id] }, vision);
   }
 
   const frozen = {

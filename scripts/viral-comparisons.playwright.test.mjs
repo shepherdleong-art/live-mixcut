@@ -109,6 +109,7 @@ const { createBatchProduction } = await import('../lib/live-mixcut/versions.ts')
 const { registerManagedCopy } = await import('../lib/live-mixcut/media-catalog.ts');
 const { registerFormulaAssetBinding } = await import('../lib/live-mixcut/formula/material-bindings.ts');
 const { saveFormulaMaterialAnalysis } = await import('../lib/live-mixcut/formula/material-analysis.ts');
+const { organizeFormulaMaterialNotes, readFormulaMaterialNotes } = await import('../lib/live-mixcut/formula/material-notes.ts');
 const { saveFormulaSourceSpeechCache } = await import('../lib/live-mixcut/formula/speech-cache.ts');
 const { runFfmpeg } = await import('../lib/ffmpeg.ts');
 const { VIDEO_ACTION_ANALYSIS_METHOD } = await import('../lib/media-core/adapters/video-analysis.ts');
@@ -172,6 +173,20 @@ saveSpeech(vo2.contentFingerprint, '买皮沙发踩过坑的，先别划走。',
   { text: '买皮沙发踩过坑的', startUs: 1_200_000, endUs: 3_000_000 },
   { text: '先别划走', startUs: 3_000_000, endUs: 4_000_000 },
 ]);
+const notes = readFormulaMaterialNotes(db, project.id, batchId);
+await organizeFormulaMaterialNotes(db, project.id, batchId, {
+  expectedRevision: notes.revision,
+  bindingIds: [vo1.id, vo2.id],
+}, {
+  id: 'fixture-vision', name: '假画面', model: 'fixture-vision',
+  analyze: async () => ({
+    method: VIDEO_ACTION_ANALYSIS_METHOD, durationUs: 5_000_000, summary: '人物对镜头说话',
+    sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrameTimesUs: [],
+    usableRanges: [{ startUs: 1_000_000, endUs: 4_200_000, qualityScore: 0.9 }],
+    scenes: [{ startUs: 0, endUs: 5_000_000, description: '人物对镜头说话', labels: [], qualityScore: 0.9 }],
+    speechObservation: { onCamera: 'yes', reason: '人物对镜头说话' },
+  }),
+});
 
 // 默认显示最新版本（第 2 版，3 条卖点）；第 1 版只有 2 条，用来验证换版本要重新对照。
 const library1 = { id: randomUUID(), revision: 2, points: ['坐垫填充', '实木框架', '头层牛皮'] };

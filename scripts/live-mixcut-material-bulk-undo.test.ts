@@ -359,6 +359,43 @@ try {
   assert.equal(flaky.getSnapshot().undo?.kind, 'batch');
   assert.deepEqual(readFormulaMaterialFolderItem(db, 'p', batch, red).folders, ['speech_opening']);
 
+  // 整批写入未完成时，写脚本前的 waitForIdle 也必须等待，不能拿旧分类启动。
+  let releaseBatch!: () => void;
+  let batchStarted!: () => void;
+  const batchGate = new Promise<void>(resolve => { releaseBatch = resolve; });
+  const batchEntered = new Promise<void>(resolve => { batchStarted = resolve; });
+  const delayedBatch = new FormulaMaterialFolderSaveManager({
+    ...port,
+    writeBatch: async items => {
+      batchStarted();
+      await batchGate;
+      return port.writeBatch!(items);
+    },
+  });
+  const delayedView = readFormulaMaterialView(db, 'p', batch);
+  delayedBatch.initialize(delayedView.items.map(item => ({
+    assetId: item.assetId,
+    folders: item.folders,
+    foldersRevision: item.foldersRevision,
+    editable: delayedView.editable,
+  })));
+  const delayedWrite = delayedBatch.commitBatch([red, blue], ['speech_opening']);
+  await batchEntered;
+  assert.equal(delayedBatch.hasBlockingChanges(), true);
+  assert.equal(delayedBatch.getSnapshot().state, 'saving');
+  assert.equal(delayedBatch.getSnapshot().pendingChanges, 2);
+  let idleResolved = false;
+  const delayedIdle = delayedBatch.waitForIdle().then(result => {
+    idleResolved = true;
+    return result;
+  });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(idleResolved, false, '批量写入完成前 waitForIdle 不提前返回');
+  releaseBatch();
+  assert.equal((await delayedWrite).ok, true);
+  assert.equal((await delayedIdle).ok, true);
+  assert.equal(delayedBatch.hasBlockingChanges(), false);
+
   // 批量成功、外部改同字段后撤销：客户端收到明确冲突，不回滚其他素材。
   saveFormulaMaterialFolders(db, 'p', batch, {
     assetId: blue,
