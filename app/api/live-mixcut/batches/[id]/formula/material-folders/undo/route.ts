@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
 import { assertFormulaApiReady } from '@/lib/live-mixcut/formula/runtime-readiness';
 import { undoFormulaMaterialFolderChanges } from '@/lib/live-mixcut/formula/material-folder-store';
+import { undoFormulaMaterialDetails } from '@/lib/live-mixcut/formula/material-details';
+import { readFormulaMaterialView } from '@/lib/live-mixcut/formula/material-view';
 import type { FormulaMaterialFolderUndoChange } from '@/lib/live-mixcut/formula/material-folders';
 import { BatchDomainError } from '@/lib/live-mixcut/errors';
 import { BATCH_NO_STORE_HEADERS, batchRouteErrorResponse } from '../../../../response';
@@ -17,6 +19,13 @@ export async function POST(request: NextRequest, route: { params: Promise<{ id: 
     const projectId = materialFolderProjectId(request);
     await assertFormulaApiReady();
     const body = await readMaterialFolderBody(request);
+    if (body.kind === 'material') {
+      const result = undoFormulaMaterialDetails(getDb(), projectId, id, body.change);
+      return NextResponse.json({
+        ...result,
+        view: readFormulaMaterialView(getDb(), projectId, id),
+      }, { headers: BATCH_NO_STORE_HEADERS });
+    }
     if (!Array.isArray(body.changes)) {
       throw new BatchDomainError('invalid_input', '缺少分类撤销记录');
     }
