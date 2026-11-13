@@ -29,6 +29,8 @@ import { readFormulaInputEditing } from './input-editing.ts';
 import { parseMaterialFilename } from './parse.ts';
 import { isVoiceOver } from '../scheduling/text.ts';
 import { normalizeViralPlatforms } from '../viral/platforms.ts';
+import { readFormulaMaterialFolderAssignments } from './material-folder-store.ts';
+import type { FormulaMaterialFolder } from './material-folders.ts';
 
 /** 来源级的旧文件名口径：与结构化资料分开保留，只作兼容来源。 */
 export interface FormulaMaterialViewFilenameFacts {
@@ -105,7 +107,11 @@ export interface FormulaMaterialViewItem {
   usableOutUs: number | null;
   analysis: FormulaMaterialNoteItem['analysis'];
   /** 用途文件夹；旧资料没有该字段时为空集合（票 04 起写入）。 */
-  folders: string[];
+  folders: FormulaMaterialFolder[];
+  /** 用途集合自己的字段级版本；从未人工保存为 0。 */
+  foldersRevision: number;
+  /** manual 表示人工用途（包括明确清空）；null 表示从未人工改过。 */
+  foldersOrigin: 'manual' | 'ai' | null;
   stale: boolean;
 }
 
@@ -176,6 +182,9 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
   const assetRows = assetIds.length ? db.prepare(`SELECT a.id AS assetId, a.status, a.contentFingerprint FROM live_mixcut_assets a
     WHERE a.id IN (${assetIds.map(() => '?').join(',')})`).all(...assetIds) as AssetRow[] : [];
   const assets = new Map(assetRows.map(row => [row.assetId, row]));
+  const folderAssignments = collection
+    ? readFormulaMaterialFolderAssignments(db, collection.id, assetIds)
+    : new Map();
 
   // 同素材多个来源的人工值按最近修订解析；说明字段保留来源。
   const profileRows = collection && assetIds.length ? db.prepare(`SELECT p.id, p.bindingId, p.revision, p.origin, p.contentJson, p.provenanceJson, p.createdAt
@@ -292,6 +301,7 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
         descriptionBasis = 'filename';
       }
       const saved = rangeByAsset.get(binding.assetId);
+      const folderAssignment = folderAssignments.get(binding.assetId);
       let usableInUs: number | null = null;
       let usableOutUs: number | null = null;
       if (saved && saved.ranges.length) {
@@ -313,7 +323,9 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
         voiceOver: anchorForAsset.voiceOver, wide: anchorForAsset.wide, wideExperience: anchorForAsset.wideExperience,
         usableInUs, usableOutUs,
         analysis: note.analysis,
-        folders: [],
+        folders: folderAssignment?.folders ?? [],
+        foldersRevision: folderAssignment?.revision ?? 0,
+        foldersOrigin: folderAssignment?.origin ?? null,
         stale: note.stale,
       });
     }
