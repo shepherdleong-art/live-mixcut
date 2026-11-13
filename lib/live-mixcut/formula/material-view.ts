@@ -27,7 +27,7 @@ import { readFormulaInputs } from './import-store.ts';
 import { getFormulaCollection } from './collection-store.ts';
 import { readFormulaInputEditing } from './input-editing.ts';
 import { parseMaterialFilename } from './parse.ts';
-import { normalizeViralPlatforms } from '../viral/platforms.ts';
+import { normalizeViralPlatforms, VIRAL_PLATFORMS } from '../viral/platforms.ts';
 import { readFormulaMaterialFolderAssignments } from './material-folder-store.ts';
 import type { FormulaMaterialFolder, FormulaMaterialFolderClassificationView } from './material-folders.ts';
 import type { FormulaSavedAssetRanges } from './range-contract.ts';
@@ -102,6 +102,8 @@ export interface FormulaMaterialViewItem {
   description: string;
   descriptionOrigin: 'ai' | 'manual' | 'table' | 'filename' | null;
   descriptionBasis: string | null;
+  /** 素材分组：来自素材表或旧文件名，只作内容分组，不是用途文件夹。 */
+  group: string;
   /** 当前有效说明所在的绑定；人工编辑说明时以它的 profile 版本为准。 */
   descriptionBindingId: string | null;
   descriptionProfileId: string | null;
@@ -374,6 +376,7 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
         sources: [source],
         codes: [],
         description, descriptionOrigin, descriptionBasis,
+        group: anchorForAsset.group,
         descriptionBindingId: profile?.bindingId ?? anchorBindingByAsset.get(binding.assetId) ?? source.bindingId,
         descriptionProfileId: profile?.id ?? null,
         category, sellingPoints, actions, speech,
@@ -419,6 +422,44 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
   }
   for (const item of items.values()) {
     item.codes.sort((a, b) => a.logicalCode.localeCompare(b.logicalCode, 'en', { numeric: true }));
+  }
+  // 同一素材的多个旧来源可能一条是 VO 别名、一条是普通编号。类型和计划台词属于
+  // 素材身份，不能由锚点碰巧选中的那条绑定决定；否则同一段口播会因导入顺序丢台词。
+  for (const item of items.values()) {
+    const notes = item.sources.flatMap(source => {
+      const note = notesByBinding.get(source.bindingId);
+      return note ? [note] : [];
+    });
+    // 素材身份汇总的明确优先级：人工类型（口播或非口播）最高；其次是有计划台词
+    // 或旧 VO 编号的口播资料；再次是待判断；最后才是旧编号按非口播的兼容推断。
+    // 不能让后导入的 VO 别名把人工明确标成「画面镜头」的素材改回口播。
+    const priorityOf = (note: FormulaMaterialNoteItem): number => {
+      if (note.voiceTypeSource === 'manual') return 6;
+      if (note.voiceType === 'yes') return 5;
+      if (note.voiceType === 'unknown') return 3;
+      return 1;
+    };
+    const chosenVoice = notes.reduce<FormulaMaterialNoteItem | null>((chosen, note) =>
+      !chosen || priorityOf(note) > priorityOf(chosen) ? note : chosen, null);
+    const planned = item.plannedLine ?? item.sources
+      .filter(source => source.plannedLine)
+      .sort((left, right) => Number(Boolean(right.table)) - Number(Boolean(left.table)))[0]?.plannedLine ?? null;
+    const voiceType = chosenVoice?.voiceType ?? item.voiceType;
+    item.voiceType = voiceType;
+    item.voiceTypeSource = chosenVoice?.voiceTypeSource ?? item.voiceTypeSource;
+    item.voiceOver = voiceType === 'yes';
+    item.speech = voiceType;
+    item.plannedLine = planned;
+    // 平台限制属于素材身份下的显式资料：同一内容有多个来源时保留全部明确标注。
+    // 没有平台信息的重复路径不能把已有平台限定放宽成不限，人工覆盖仍优先。
+    const manualPlatforms = detailAssignments.get(item.assetId)?.platforms;
+    if (manualPlatforms === null || manualPlatforms === undefined) {
+      // 预览／缺失副本不是正式候选，也不能借它的平台标注缩小或放宽正式素材。
+      const explicit = item.sources
+        .filter(source => source.available && !source.excluded)
+        .flatMap(source => source.platforms);
+      item.platforms = explicit.length ? VIRAL_PLATFORMS.filter(platform => explicit.includes(platform)) : [];
+    }
   }
   // 统一视图按来源路径排序，与旧素材索引同一展示顺序。
   const ordered = [...items.values()].sort((a, b) => {

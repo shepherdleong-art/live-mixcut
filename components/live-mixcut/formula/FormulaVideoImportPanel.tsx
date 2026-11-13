@@ -23,8 +23,9 @@ async function read<T>(response: Response): Promise<T> {
   return body;
 }
 
-export default function FormulaVideoImportPanel({ projectId, batchId, inputRevision, readOnly, onChanged, aiModelId, onModelLock, aiControls, notice }: {
+export default function FormulaVideoImportPanel({ projectId, batchId, inputRevision, readOnly, onChanged, onEnterScripts, aiModelId, onModelLock, aiControls, notice }: {
   projectId: string; batchId: string; inputRevision: number; readOnly: boolean; onChanged: () => Promise<void>;
+  onEnterScripts: () => void;
   /** 页面最上面选的「AI 模型」（工单 13），画面分析用它；空字符串表示还没选。 */
   aiModelId: string;
   /** 分析进行中时锁住「AI 模型」，停了才能换。 */
@@ -349,6 +350,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
 
   return <section className="flex h-full min-h-0 flex-col overflow-hidden" aria-label="实拍视频导入与分析素材">
     {view ? <FormulaMaterialBrowser projectId={projectId} batchId={batchId} view={view} readOnly={readOnly}
+      onEnterScripts={onEnterScripts}
       selectedAssetId={detailAssetId} onSelectAsset={setDetailAssetId}
       sidebarFooter={toolsPanel}
       detailNote={detail}

@@ -340,6 +340,7 @@ export default function FormulaMaterialBrowser({
   selectedAssetId,
   onSelectAsset,
   readOnly,
+  onEnterScripts,
   sidebarFooter,
   detailNote,
   onReloadDetails,
@@ -350,6 +351,8 @@ export default function FormulaMaterialBrowser({
   selectedAssetId: string | null;
   onSelectAsset: (assetId: string) => void;
   readOnly: boolean;
+  /** 直接进入脚本页；只做导航，不做播放、浏览或审核检查。 */
+  onEnterScripts?: () => void;
   sidebarFooter?: ReactNode;
   detailNote?: FormulaMaterialNoteItem | null;
   onReloadDetails: () => Promise<void>;
@@ -1059,6 +1062,17 @@ export default function FormulaMaterialBrowser({
             }}>
             {multiSelect ? '退出多选' : '多选'}
           </button>
+          {snapshot.state !== 'idle' && <span role="status" data-testid="material-save-summary"
+            className={`${styles.headingMeta} ${snapshot.state === 'error' ? 'text-fail' : ''}`}>
+            {snapshot.state === 'saving'
+              ? `分类保存中${snapshot.pendingChanges > 0 ? ` · ${snapshot.pendingChanges} 条待提交` : ''}`
+              : snapshot.state === 'error'
+                ? `分类未保存${snapshot.pendingChanges > 0 ? ` · ${snapshot.pendingChanges} 条` : ''}`
+                : '分类已保存'}
+          </span>}
+          {onEnterScripts && <button type="button" className={styles.batchPrimary}
+            data-testid="material-enter-scripts" title="整个当前素材池都会参加写文案与配镜"
+            onClick={onEnterScripts}>进入脚本</button>}
         </div>
         {multiSelect && <div className={styles.batchBar} aria-label="批量分类操作">
           <div className={styles.batchActions}>

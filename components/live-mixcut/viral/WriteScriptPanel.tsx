@@ -1,8 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { VIRAL_PLATFORMS, VIRAL_DEFAULT_DURATIONS, type ViralPlatform } from '@/lib/live-mixcut/viral/platforms';
 import { estimateViralWriteRun, VIRAL_WRITE_MAX_COPIES_PER_SCRIPT } from '@/lib/live-mixcut/viral/write-estimate';
+import { getFormulaMaterialFolderSaveManager } from '@/components/live-mixcut/formula/material-folder-save';
 
 /** 和 copy-run.ts / write-estimate.ts 对齐的最小视图；界面只读这里用到的字段。 */
 interface WritePointView { id: string; title: string; checked: boolean; hasFootage: boolean | null }
@@ -86,9 +87,34 @@ export default function WriteScriptPanel({ projectId, batchId, readOnly, aiModel
   const [retrying, setRetrying] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [saveBlocked, setSaveBlocked] = useState('');
+  const [materialNames, setMaterialNames] = useState<Record<string, string>>({});
   const controllerRef = useRef<AbortController | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const baseUrl = `/api/live-mixcut/viral/write-runs?projectId=${encodeURIComponent(projectId)}&batchId=${encodeURIComponent(batchId)}`;
+  // 分类保存管理器按批次常驻：从素材页切到脚本页后，待提交/失败状态仍然可见。
+  const folderSave = getFormulaMaterialFolderSaveManager(projectId, batchId);
+  const saveSnapshot = useSyncExternalStore(folderSave.subscribe, folderSave.getSnapshot, folderSave.getSnapshot);
+  const blockingEntries = useMemo(() => Object.values(saveSnapshot.entries)
+    .filter(entry => entry.phase === 'error'
+      || entry.desiredFolders.length !== entry.confirmedFolders.length
+      || entry.desiredFolders.some((folder, index) => folder !== entry.confirmedFolders[index])),
+  [saveSnapshot.entries]);
+  const batchBlocked = saveSnapshot.batch?.phase === 'error' ? saveSnapshot.batch : null;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch(`/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/material-view?projectId=${encodeURIComponent(projectId)}`,
+      { cache: 'no-store', signal: controller.signal })
+      .then(response => response.ok ? response.json() : null)
+      .then((view: { items?: Array<{ assetId: string; description: string; sources: Array<{ sourceName: string }> }> } | null) => {
+        if (controller.signal.aborted || !view?.items) return;
+        setMaterialNames(Object.fromEntries(view.items.map(item =>
+          [item.assetId, item.sources[0]?.sourceName || item.description || item.assetId])));
+      })
+      .catch(() => { /* 名称只用于失败定位；读不到时退回素材 ID */ });
+    return () => controller.abort();
+  }, [batchId, projectId]);
 
   const applyOverview = useCallback((next: Overview) => {
     setOverview(next);
@@ -136,7 +162,16 @@ export default function WriteScriptPanel({ projectId, batchId, readOnly, aiModel
   async function start() {
     if (!canWrite) return;
     if (!estimate.scriptCount) { setError('请至少选一个平台，并写 1 条以上'); return; }
-    setBusy(true); setError(''); setMessage('');
+    setBusy(true); setError(''); setMessage(''); setSaveBlocked('');
+    // 导航不拦保存；真正启动前等本次分类提交结束。失败时保留待保存值，
+    // 必须由用户重试或撤销，不能用界面上的新分类配旧数据库资料开写。
+    const settled = await folderSave.waitForIdle();
+    if (!settled.ok || folderSave.hasBlockingChanges()) {
+      const current = folderSave.getSnapshot();
+      setSaveBlocked(`还有 ${current.pendingChanges} 条素材分类没有保存成功。重试保存或撤销失败改动后才能开始写脚本。`);
+      setBusy(false);
+      return;
+    }
     const poll = setInterval(() => {
       void fetch(`${baseUrl}&progress=1`, { cache: 'no-store' }).then(response => readJson<{ run: RunView | null }>(response))
         .then(next => setOverview(current => current ? { ...current, run: next.run } : current))
@@ -159,6 +194,18 @@ export default function WriteScriptPanel({ projectId, batchId, readOnly, aiModel
       pollRef.current = null;
       setBusy(false);
     }
+  }
+
+  function retryBlockedSaves() {
+    for (const entry of blockingEntries) folderSave.retry(entry.assetId);
+    if (batchBlocked) void folderSave.retryBatch();
+    setSaveBlocked('');
+  }
+
+  function discardBlockedSaves() {
+    for (const entry of blockingEntries) folderSave.discard(entry.assetId);
+    if (batchBlocked) folderSave.dismissBatch();
+    setSaveBlocked('');
   }
 
   async function stop() {
@@ -224,7 +271,32 @@ export default function WriteScriptPanel({ projectId, batchId, readOnly, aiModel
       <p className="mt-1 text-sm text-ink-secondary">按爆文模板一批一批写：选平台和每个平台写几条、目标时长、每条出几份。写的时候会看这个平台能用的素材和口播台词。</p>
     </div>
 
+    {saveSnapshot.state === 'saving' && <div role="status" data-testid="write-folder-save-pending"
+      className="rounded-lg border border-hairline bg-surface-subtle p-3 text-sm text-ink-secondary">
+      素材分类还在保存（{saveSnapshot.pendingChanges} 条待提交）。可以继续设置；点「写脚本」会先等保存完成。
+    </div>}
+    {(saveBlocked || batchBlocked || blockingEntries.some(entry => entry.phase === 'error')) && <div role="alert" data-testid="write-folder-save-blocked"
+      className="rounded-lg border border-fail/40 bg-fail/5 p-3 text-sm text-ink">
+      <p className="font-medium text-fail">{saveBlocked || '素材分类有未保存改动，写脚本已暂停。'}</p>
+      <ul className="mt-2 max-h-40 space-y-1 overflow-auto text-xs text-ink-secondary">
+        {blockingEntries.map(entry => <li key={entry.assetId} data-asset-id={entry.assetId}>
+          {materialNames[entry.assetId] || entry.assetId}
+          {entry.phase === 'error' ? `：${entry.error || '保存失败'}` : '：等待保存'}
+        </li>)}
+        {batchBlocked && <li>批量分类 {batchBlocked.assetIds.length} 条：{batchBlocked.error || '保存失败'}</li>}
+      </ul>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button type="button" className="btn-secondary" onClick={retryBlockedSaves}>重试保存</button>
+        <button type="button" className="btn-secondary" onClick={discardBlockedSaves}>撤销未保存改动</button>
+      </div>
+    </div>}
+
     {!overview && <p role="status" className="text-sm text-ink-secondary">正在读取写脚本设置…</p>}
+    {overview && overview.readiness.materialCount === 0 && <div role="status" data-testid="write-empty-materials"
+      className="rounded-lg border border-dashed border-hairline bg-surface-subtle p-4 text-sm text-ink-secondary">
+      <p className="font-medium text-ink">当前素材池还没有可用素材</p>
+      <p className="mt-1">先回到「准备素材」导入原始视频并点「分析素材」。这里不会用演示素材或旧存档补齐。</p>
+    </div>}
     {overview && !overview.readiness.ok && <div role="alert" className="rounded-lg border border-warn/40 bg-warn/5 p-3 text-sm text-ink">
       <p className="font-medium">还不能写脚本：</p>
       <ul className="mt-1 list-disc space-y-0.5 pl-5">

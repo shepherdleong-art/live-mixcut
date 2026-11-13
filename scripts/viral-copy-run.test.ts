@@ -133,28 +133,43 @@ try {
   seedLiveMixcutProjects(options, ['p']);
 
   const batch = createBatchProduction(db, 'p', '写文案', undefined, { planningMode: 'formula' });
-  const file = path.join(root, 'shot.mp4');
-  await runFfmpeg(['-f', 'lavfi', '-i', 'color=red:s=64x64:r=24:d=1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', file]);
-  const asset = await registerManagedCopy(db, 'p', { sourcePath: file });
-  const g1 = registerFormulaAssetBinding(db, 'p', batch, { assetId: asset,
+  let colorSeed = 0x402020;
+  async function shotAsset() {
+    const file = path.join(root, `shot-${colorSeed}.mp4`);
+    colorSeed = (colorSeed + 0x1d47) & 0xffffff;
+    await runFfmpeg(['-f', 'lavfi', '-i', `color=0x${colorSeed.toString(16).padStart(6, '0')}:s=64x64:r=24:d=1`,
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', file]);
+    return registerManagedCopy(db, 'p', { sourcePath: file });
+  }
+  const g1Asset = await shotAsset();
+  const vo1Asset = await shotAsset();
+  const vo2Asset = await shotAsset();
+  const vo3Asset = await shotAsset();
+  const g1 = registerFormulaAssetBinding(db, 'p', batch, { assetId: g1Asset,
     sourcePath: '素材/G1_钩子镜头_悬念-抗造_淘宝信息流_单人出镜_猫爪划皮面.mp4' });
-  const vo1 = registerFormulaAssetBinding(db, 'p', batch, { assetId: asset,
+  const vo1 = registerFormulaAssetBinding(db, 'p', batch, { assetId: vo1Asset,
     sourcePath: `素材/VO1_通用口播话术_口播-真人_全平台_单人出镜_“${VO_LINE}”.mp4` });
+  const VO2_LINE = '预算想买真皮沙发的，机会来了。';
+  const vo2 = registerFormulaAssetBinding(db, 'p', batch, { assetId: vo2Asset,
+    sourcePath: `素材/VO2_通用口播话术_口播-真人_小红书_单人出镜_“${VO2_LINE}”.mp4` });
+  const vo3 = registerFormulaAssetBinding(db, 'p', batch, { assetId: vo3Asset,
+    sourcePath: '素材/VO3_通用口播话术_口播-真人_全平台_单人出镜.mp4' });
 
-  // 画面分析：本地写结果，不调模型；口播写原声识别缓存。
+  // 画面分析：本地写结果，不调模型；口播写原声识别缓存。每个编号都是不同内容，
+  // 不能拿同一段红色画面冒充多个镜头，否则身份去重会把它们合成一条。
   const notes = readFormulaMaterialNotes(db, 'p', batch);
   const vision = { id: 'fake-vision', name: '假画面', model: 'fake/1', analyze: async () => ({
     method, durationUs: 3_000_000, summary: '猫爪划过皮面', sellingPoints: [],
     semanticTags: [], qualityIssues: [], coverFrameTimesUs: [],
     usableRanges: [{ startUs: 600_000, endUs: 2_500_000, qualityScore: 0.9 }],
     scenes: [{ startUs: 0, endUs: 3_000_000, description: '猫爪划过皮面', labels: [], qualityScore: 0.9 }],
+    folders: [],
   }) };
-  await organizeFormulaMaterialNotes(db, 'p', batch, { expectedRevision: notes.revision, bindingIds: [g1.id] }, vision);
   const speechService = captureFormulaSpeechService();
   assert.equal(speechService.configured, true);
   saveFormulaSourceSpeechCache(db, 'p', { contentFingerprint: vo1.contentFingerprint,
     serviceIdentityJson: JSON.stringify(speechService.identity),
-    result: { algorithmVersion: 'formula-source-speech/1', executionReady: false, assetId: asset,
+    result: { algorithmVersion: 'formula-source-speech/1', executionReady: false, assetId: vo1Asset,
       contentFingerprint: vo1.contentFingerprint, status: 'transcribed', sourceId: 'fixture-source',
       mediaDurationUs: 5_000_000, reviewStatus: 'pending', text: `三二一开始。${VO_LINE}OK.`,
       words: [
@@ -163,6 +178,24 @@ try {
         { text: '我终于敢买真皮沙发了', startUs: 2_000_000, endUs: 3_800_000 },
         { text: 'OK', startUs: 4_200_000, endUs: 4_400_000 },
       ], audioStreamIndex: 0, transcriptionIdentity: null } });
+  saveFormulaSourceSpeechCache(db, 'p', { contentFingerprint: vo2.contentFingerprint,
+    serviceIdentityJson: JSON.stringify(speechService.identity),
+    result: { algorithmVersion: 'formula-source-speech/1', executionReady: false, assetId: vo2Asset,
+      contentFingerprint: vo2.contentFingerprint, status: 'transcribed', sourceId: 'fixture-vo2',
+      mediaDurationUs: 5_000_000, reviewStatus: 'pending', text: `三二一开始。${VO2_LINE}OK.`,
+      words: [{ text: '三二一开始', startUs: 0, endUs: 1_200_000 }, { text: '预算想买真皮沙发的', startUs: 1_200_000, endUs: 3_000_000 },
+        { text: '机会来了', startUs: 3_000_000, endUs: 3_800_000 }],
+      audioStreamIndex: 0, transcriptionIdentity: null } });
+  saveFormulaSourceSpeechCache(db, 'p', { contentFingerprint: vo3.contentFingerprint,
+    serviceIdentityJson: JSON.stringify(speechService.identity),
+    result: { algorithmVersion: 'formula-source-speech/1', executionReady: false, assetId: vo3Asset,
+      contentFingerprint: vo3.contentFingerprint, status: 'transcribed', sourceId: 'fixture-vo3',
+      mediaDurationUs: 5_000_000, reviewStatus: 'pending', text: '三二一开始。随便说一句。OK.',
+      words: [{ text: '三二一开始', startUs: 0, endUs: 1_200_000 }, { text: '随便说一句', startUs: 1_200_000, endUs: 3_000_000 },
+        { text: 'OK', startUs: 4_200_000, endUs: 4_400_000 }],
+      audioStreamIndex: 0, transcriptionIdentity: null } });
+  await organizeFormulaMaterialNotes(db, 'p', batch,
+    { expectedRevision: notes.revision, bindingIds: [g1.id, vo1.id, vo2.id, vo3.id] }, vision);
 
   // 卖点库：2 条勾选的卖点（v12 的 factText 列）。
   const now = new Date().toISOString();
@@ -176,22 +209,6 @@ try {
     VALUES (?,?,?,?,?,?,?,?,?,?)`);
   insertPoint.run('sp1', libraryId, 0, '半青皮', '采用半青皮，皮面厚 1.2 毫米', '半青皮耐刮', '详情页原文一', '["仅中荔枝纹款"]', 1, now);
   insertPoint.run('sp2', libraryId, 1, '高靠背', '靠背高 97 厘米', '靠背 97 厘米', '详情页原文二', '[]', 1, now);
-
-  // 平台过滤用的口播：VO2 只标小红书；VO3 没有文件名台词（只有原声识别结果）。
-  const VO2_LINE = '预算想买真皮沙发的，机会来了。';
-  const vo2 = registerFormulaAssetBinding(db, 'p', batch, { assetId: asset,
-    sourcePath: `素材/VO2_通用口播话术_口播-真人_小红书_单人出镜_“${VO2_LINE}”.mp4` });
-  const vo3 = registerFormulaAssetBinding(db, 'p', batch, { assetId: asset,
-    sourcePath: '素材/VO3_通用口播话术_口播-真人_全平台_单人出镜.mp4' });
-  for (const [binding, text] of [[vo2, `三二一开始。${VO2_LINE}OK.`], [vo3, '三二一开始。随便说一句。OK.']] as const) {
-    saveFormulaSourceSpeechCache(db, 'p', { contentFingerprint: binding.contentFingerprint,
-      serviceIdentityJson: JSON.stringify(speechService.identity),
-      result: { algorithmVersion: 'formula-source-speech/1', executionReady: false, assetId: asset,
-        contentFingerprint: binding.contentFingerprint, status: 'transcribed', sourceId: `fixture-${binding.contentFingerprint}`,
-        mediaDurationUs: 5_000_000, reviewStatus: 'pending', text,
-        words: [{ text: '三二一开始', startUs: 0, endUs: 1_200_000 }, { text: '随便说一句', startUs: 1_200_000, endUs: 3_000_000 }],
-        audioStreamIndex: 0, transcriptionIdentity: null } });
-  }
 
   // 模板库：一条可用 + 一条不可用。
   const book = new ExcelJS.Workbook();
@@ -207,8 +224,8 @@ try {
   assert.equal(overview.readiness.checkedPoints, 2);
   assert.equal(overview.readiness.usableTemplates, 2);
   assert(overview.readiness.voiceLineCount >= 1);
-  assert.deepEqual(overview.material.voiceLines, [VO_LINE, '预算想买真皮沙发的，机会来了。'],
-    '口播台词逐字取自文件名；没有 voLine 的口播不进必须逐字清单');
+  assert.deepEqual(overview.material.voiceLines, [VO_LINE, '随便说一句', '预算想买真皮沙发的，机会来了。'],
+    '有计划台词用计划台词；没有计划台词的旧 VO 用清洗后的实际原声');
   // P3：报告里写了子类目「真皮沙发」，自动挑模板要先挑真皮沙发。
   const { inferViralSubCategory } = await import('../lib/live-mixcut/viral/template-match.ts');
   assert.equal(inferViralSubCategory({ category: '沙发', productName: '云朵沙发', sellingPointTexts: ['半青皮'],
@@ -235,20 +252,13 @@ try {
 
   await organizeFormulaMaterialNotes(db, 'p', batch,
     { expectedRevision: readFormulaMaterialNotes(db, 'p', batch).revision, bindingIds: [g1.id] }, vision);
-  db.prepare('DELETE FROM live_mixcut_formula_source_speech_cache WHERE projectId=?').run('p');
+  // 引用和缓存分开存：只撤掉当前引用，不改真实内容；再分析时复用仍在的原声缓存。
+  db.prepare(`DELETE FROM live_mixcut_formula_material_speech_references
+    WHERE collectionId=(SELECT id FROM live_mixcut_formula_collections WHERE projectId=? AND batchId=?)`).run('p', batch);
   overview = readViralWriteOverview(db, 'p', batch);
   assert.match(overview.readiness.messages.join('；'), /原声识别/);
-
-  saveFormulaSourceSpeechCache(db, 'p', { contentFingerprint: vo1.contentFingerprint,
-    serviceIdentityJson: JSON.stringify(captureFormulaSpeechService().identity),
-    result: { algorithmVersion: 'formula-source-speech/1', executionReady: false, assetId: asset,
-      contentFingerprint: vo1.contentFingerprint, status: 'transcribed', sourceId: 'fixture-source',
-      mediaDurationUs: 5_000_000, reviewStatus: 'pending', text: `三二一开始。${VO_LINE}OK.`,
-      words: [
-        { text: '三二一开始', startUs: 0, endUs: 1_200_000 },
-        { text: '养猫三年', startUs: 1_200_000, endUs: 2_000_000 },
-        { text: '我终于敢买真皮沙发了', startUs: 2_000_000, endUs: 3_800_000 },
-      ], audioStreamIndex: 0, transcriptionIdentity: null } });
+  await organizeFormulaMaterialNotes(db, 'p', batch,
+    { expectedRevision: readFormulaMaterialNotes(db, 'p', batch).revision, bindingIds: [vo1.id, vo2.id, vo3.id] }, vision);
 
   db.prepare('UPDATE live_mixcut_viral_selling_points SET checked=0').run();
   overview = readViralWriteOverview(db, 'p', batch);
@@ -291,15 +301,15 @@ try {
     [['半青皮', true], ['高靠背', false]], '06 有结果时，卖点带上有没有镜头');
   assert(draftPayload.rules?.some(rule => rule.includes('无镜头')), '提示词写进「没镜头的卖点最多带一句」');
   assert.equal(firstRun.run?.frozen?.pointCount, 2, '卖点勾选冻结进运行');
-  assert.equal(firstRun.run?.frozen?.promptVersion, 'viral-copy-v1');
+  assert.equal(firstRun.run?.frozen?.promptVersion, 'viral-copy-v2');
   assert.equal(firstRun.scripts[0]!.template.name, '云朵真皮沙发', '同子类目优先：先挑真皮沙发模板');
   // P5：每个平台只拿它能用的口播台词（只认文件名 voLine）。
-  assert.deepEqual(firstRun.run?.frozen?.voLinesByPlatform?.['淘宝信息流'], [VO_LINE]);
+  assert.deepEqual(firstRun.run?.frozen?.voLinesByPlatform?.['淘宝信息流'], [VO_LINE, '随便说一句']);
   assert.deepEqual(firstRun.run?.frozen?.voLinesByPlatform?.['小红书'],
-    [VO_LINE, '预算想买真皮沙发的，机会来了。']);
+    [VO_LINE, '预算想买真皮沙发的，机会来了。', '随便说一句']);
   const voicePrompt = capturedDrafts[0] as { voiceOverLines?: Array<{ logicalCode: string; voLine: string }> };
   assert.deepEqual(voicePrompt.voiceOverLines?.map(item => [item.logicalCode, item.voLine]),
-    [['VO1', VO_LINE]], '淘宝的提示词不要求写只标了小红书的口播');
+    [['VO1', VO_LINE], ['VO3', '随便说一句']], '淘宝的提示词不要求写只标了小红书的口播，旧 VO 走实际原声');
   assert.equal(firstRun.run?.plan.length, 1);
   assert.equal(firstRun.run?.settings?.copies, 1);
   assert.equal(firstRun.scripts[0].template.name, '云朵真皮沙发');

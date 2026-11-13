@@ -40,6 +40,7 @@ try {
   const { registerManagedCopy } = await import('../lib/live-mixcut/media-catalog.ts');
   const { registerFormulaAssetBinding } = await import('../lib/live-mixcut/formula/material-bindings.ts');
   const { saveFormulaMaterialAnalysis } = await import('../lib/live-mixcut/formula/material-analysis.ts');
+  const { organizeFormulaMaterialNotes, readFormulaMaterialNotes } = await import('../lib/live-mixcut/formula/material-notes.ts');
   const { saveFormulaSourceSpeechCache } = await import('../lib/live-mixcut/formula/speech-cache.ts');
   const { captureFormulaSpeechService } = await import('../lib/live-mixcut/formula/speech-provider.ts');
   const { importDetailPageImage } = await import('../lib/live-mixcut/viral/detail-page.ts');
@@ -58,6 +59,8 @@ try {
   const purple = await video('purple.mp4', 'purple');
   const brown = await video('brown.mp4', 'brown');
   const green = await video('green.mp4', 'green');
+  const teal = await video('teal.mp4', 'teal');
+  const pink = await video('pink.mp4', 'pink');
   const batch = createBatchProduction(db, 'p', '对照批次', undefined, { planningMode: 'formula' });
   const g1 = registerFormulaAssetBinding(db, 'p', batch, { assetId: red,
     sourcePath: '素材/G1_钩子镜头_悬念-抗造_抖快-淘宝信息流_单人出镜_手按坐垫.mp4' });
@@ -69,7 +72,7 @@ try {
     sourcePath: '素材/VO1_通用口播话术_口播-真人站沙发旁_全平台_单人出镜_“养猫三年，我终于敢买真皮沙发了。”.mp4' });
   const vo2 = registerFormulaAssetBinding(db, 'p', batch, { assetId: brown,
     sourcePath: '素材/VO2_通用口播话术_口播-真人站沙发旁_全平台_单人出镜_“买皮沙发踩过坑的，先别划走。”.mp4' });
-  const vo3 = registerFormulaAssetBinding(db, 'p', batch, { assetId: red,
+  const vo3 = registerFormulaAssetBinding(db, 'p', batch, { assetId: teal,
     sourcePath: '素材/VO3_通用口播话术_口播-真人站沙发旁_全平台_单人出镜_“买皮沙发踩过坑的，先别划走。”.mp4' });
 
   function analysisOf(description: string) {
@@ -78,6 +81,7 @@ try {
       sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrameTimesUs: [],
       usableRanges: [{ startUs: 600_000, endUs: 2_500_000, qualityScore: 0.9 }],
       scenes: [{ startUs: 0, endUs: 3_000_000, description, labels: [], qualityScore: 0.9 }],
+      folders: [],
     };
   }
   const saveAnalysis = (fingerprint: string, description: string) => saveFormulaMaterialAnalysis(db, 'p', {
@@ -90,34 +94,43 @@ try {
 
   const speechService = captureFormulaSpeechService();
   assert.equal(speechService.configured, true, '测试环境里的原声识别服务已配置');
-  const saveSpeech = (fingerprint: string, text: string,
+  const saveSpeech = (assetId: string, fingerprint: string, text: string,
     words: Array<{ text: string; startUs: number; endUs: number }>) => saveFormulaSourceSpeechCache(db, 'p', {
     contentFingerprint: fingerprint, serviceIdentityJson: JSON.stringify(speechService.identity),
-    result: { algorithmVersion: 'formula-source-speech/1', executionReady: false, assetId: purple,
+    result: { algorithmVersion: 'formula-source-speech/1', executionReady: false, assetId,
       contentFingerprint: fingerprint, status: 'transcribed', sourceId: 'fixture-source',
       mediaDurationUs: 5_000_000, reviewStatus: 'pending', text,
       words, audioStreamIndex: 0, transcriptionIdentity: null },
   });
   // 开头倒数和结尾口令会被清洗掉，口播台词以实际说的话为准。
-  saveSpeech(vo1.contentFingerprint, '三二一开始。养猫三年，我终于敢买真皮沙发了。OK.', [
+  saveSpeech(purple, vo1.contentFingerprint, '三二一开始。养猫三年，我终于敢买真皮沙发了。OK.', [
     { text: '三二一开始', startUs: 0, endUs: 1_200_000 },
     { text: '养猫三年', startUs: 1_200_000, endUs: 2_000_000 },
     { text: '我终于敢买真皮沙发了', startUs: 2_000_000, endUs: 3_800_000 },
     { text: 'OK', startUs: 4_200_000, endUs: 4_400_000 },
   ]);
-  saveSpeech(vo2.contentFingerprint, '买皮沙发踩过坑的，先别划走。', [
+  saveSpeech(brown, vo2.contentFingerprint, '买皮沙发踩过坑的，先别划走。', [
     { text: '买皮沙发踩过坑的', startUs: 1_200_000, endUs: 3_000_000 },
     { text: '先别划走', startUs: 3_000_000, endUs: 4_000_000 },
   ]);
-  saveSpeech(vo3.contentFingerprint, '买皮沙发踩过坑的先别划走', [
+  saveSpeech(teal, vo3.contentFingerprint, '买皮沙发踩过坑的先别划走', [
     { text: '买皮沙发踩过坑的', startUs: 1_200_000, endUs: 3_000_000 },
     { text: '先别划走', startUs: 3_000_000, endUs: 4_000_000 },
   ]);
+  // 统一视图的原声引用由分析入口写入；这里只补口播镜头的画面观察，不重跑已分析镜头。
+  const speechVision = {
+    id: 'fixture-vision', name: '假画面', model: 'fixture-vision',
+    analyze: async () => analysisOf('人物对镜头说话'),
+  };
+  await organizeFormulaMaterialNotes(db, 'p', batch, {
+    expectedRevision: readFormulaMaterialNotes(db, 'p', batch).revision,
+    bindingIds: [vo1.id, vo2.id, vo3.id],
+  }, speechVision);
 
   // 批次 2：素材还没分析完；批次 3：一段素材都没有。
   const missingBatch = createBatchProduction(db, 'p', '没分析完', undefined, { planningMode: 'formula' });
-  // 用一段没有画面分析的素材（orange 已经有分析，会被同指纹复用）。
-  const pending = registerFormulaAssetBinding(db, 'p', missingBatch, { assetId: purple,
+  // 用一段没有画面分析的独立素材（已分析的镜头会按同指纹复用缓存）。
+  const pending = registerFormulaAssetBinding(db, 'p', missingBatch, { assetId: pink,
     sourcePath: '素材/G2_钩子镜头_悬念-承重_小红书_单人出镜.mp4' });
   assert.equal(pending.logicalCode, 'G2');
   const emptyBatch = createBatchProduction(db, 'p', '没有素材', undefined, { planningMode: 'formula' });

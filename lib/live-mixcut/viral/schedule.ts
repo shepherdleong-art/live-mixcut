@@ -19,7 +19,9 @@ import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
 import { BatchDomainError } from '../errors.ts';
 import { modelIdentityOf, naturalCompare, usableSecondsOf } from './common.ts';
 import { readViralComparisonsView } from './comparisons.ts';
-import { readViralMaterialCatalog, type ViralMaterialItem } from './material-catalog.ts';
+import {
+  isViralMaterialSnapshot, readViralMaterialCatalog, type ViralMaterialItem,
+} from './material-catalog.ts';
 import { isViralPlatformUsable, type ViralPlatform } from './platforms.ts';
 import { planViralBatch } from './planner.ts';
 import type {
@@ -44,7 +46,7 @@ import {
 import { readSellingPointsView } from './selling-points.ts';
 
 /** 排序提示词或结果结构变了就换版本号，旧缓存自然失效。 */
-export const VIRAL_RANKING_PROMPT_VERSION = 'viral-ranking/1';
+export const VIRAL_RANKING_PROMPT_VERSION = 'viral-ranking/2';
 /** 每行最多保留多少个候选；和规格一致。 */
 export const VIRAL_RANKING_LIMIT = 20;
 /** 一条文案的排序格式不对最多试几次（照 formula/judgment.ts 的做法）。 */
@@ -137,6 +139,9 @@ function rankInputOf(draft: ViralScriptDraft, materials: readonly ViralMaterialI
       description: item.description.slice(0, PROMPT_DESCRIPTION_LIMIT),
       sellingPoints: item.sellingPoints.slice(0, PROMPT_LIST_LIMIT),
       actions: item.actions.slice(0, PROMPT_LIST_LIMIT),
+      folders: item.folders ?? [],
+      wide: item.wide ?? false,
+      wideExperience: item.wideExperience ?? false,
       usableSeconds: usableSecondsOf(item),
     })),
     voiceLines: voLines.map((text, index) => ({ index, text })),
@@ -172,6 +177,7 @@ export function viralRankingFingerprint(draft: ViralScriptDraft, materials: read
     materials: materials.map(item => ({
       code: item.logicalCode, group: item.group, description: item.description,
       sellingPoints: item.sellingPoints, actions: item.actions,
+      folders: item.folders ?? [], wide: item.wide ?? false, wideExperience: item.wideExperience ?? false,
       platforms: [...item.platforms].sort(), usableInUs: item.usableInUs, usableOutUs: item.usableOutUs,
     })),
     voiceLines: [...voLines],
@@ -392,29 +398,52 @@ export async function scheduleViralReview(db: Database.Database, projectId: stri
     throw new BatchDomainError('conflict', '这批脚本还在写，等写完后才能配镜');
   }
   let voLines: string[] = [];
+  let frozen: Record<string, unknown> = {};
   try {
-    const frozen = JSON.parse(runRow?.frozenJson ?? '{}') as { voLines?: unknown };
+    frozen = JSON.parse(runRow?.frozenJson ?? '{}') as Record<string, unknown>;
     voLines = Array.isArray(frozen.voLines) ? frozen.voLines.filter((line): line is string => typeof line === 'string') : [];
   } catch { voLines = []; }
 
-  const catalog = readViralMaterialCatalog(db, projectId, batchId);
-  const pointsView = readSellingPointsView(db, projectId);
-  const sellingPoints: ViralSellingPoint[] = pointsView.points.filter(point => point.checked).map(point => ({
-    id: point.id,
-    title: point.title,
-    factText: point.factText,
-    detail: point.detail,
-    checked: true,
-    limits: point.limits.map(limit => ({ text: limit.text })),
-  }));
+  const snapshot = isViralMaterialSnapshot(frozen.materialSnapshot) ? frozen.materialSnapshot : null;
+  // 票 10 的正式路径读写脚本启动时的冻结资料；v1 旧运行没有完整快照，
+  // 才走原先的当前清单兼容路径。后续显式重新配镜由审表编辑入口单独读取新资料。
+  const materials = snapshot?.items ?? readViralMaterialCatalog(db, projectId, batchId).items;
+  const frozenPoints = Array.isArray(frozen.points) ? frozen.points : [];
+  const sellingPoints: ViralSellingPoint[] = [];
+  if (frozenPoints.length) {
+    for (const [index, raw] of frozenPoints.entries()) {
+      if (!raw || typeof raw !== 'object') continue;
+      const point = raw as Record<string, unknown>;
+      sellingPoints.push({
+        id: String(point.id ?? `frozen-${index}`),
+        title: String(point.title ?? ''),
+        factText: typeof point.factText === 'string' ? point.factText : undefined,
+        detail: typeof point.detail === 'string' ? point.detail : undefined,
+        checked: true,
+        limits: Array.isArray(point.limits) ? point.limits as ViralSellingPoint['limits'] : [],
+      });
+    }
+  } else {
+    const pointsView = readSellingPointsView(db, projectId);
+    for (const point of pointsView.points.filter(item => item.checked)) {
+      sellingPoints.push({
+        id: point.id,
+        title: point.title,
+        factText: point.factText,
+        detail: point.detail,
+        checked: true,
+        limits: point.limits.map(limit => ({ text: limit.text })),
+      });
+    }
+  }
   const drafts = buildDraftGroups(rows);
   const rankings: ViralScriptRanking[] = [];
   let calls = 0;
   let cachedScripts = 0;
   for (const group of drafts) {
-    const materials = rankableMaterials(catalog.items, group.draft.platform);
+    const rankable = rankableMaterials(materials, group.draft.platform);
     const ranked = await rankViralScript(db, projectId, {
-      draft: group.draft, materials, voLines, model: input.model, signal: input.signal,
+      draft: group.draft, materials: rankable, voLines, model: input.model, signal: input.signal,
     });
     if (ranked.cached) cachedScripts += 1;
     else calls += 1;
@@ -433,8 +462,8 @@ export async function scheduleViralReview(db: Database.Database, projectId: stri
 
   // 06 的对照结果里，这一行卖点只在别的平台有镜头：把那些编号作为 blocked 候选交给 planner，
   // 由它按规矩标黄「题材只在别的平台」；AI 排序本身仍然只排这个平台能用的素材。
-  const blockedByPoint = blockedCodesByPoint(db, projectId, batchId, catalog.items);
-  const mergedRankings = mergeBlockedRankings(rankings, drafts, blockedByPoint, catalog.items);
+  const blockedByPoint = blockedCodesByPoint(db, projectId, batchId, materials);
+  const mergedRankings = mergeBlockedRankings(rankings, drafts, blockedByPoint, materials);
 
   // voNotes：「要你定」的口播提示来自 06；有就一起交给 planner 标黄。
   const voNotes: Array<{ line: string; text: string }> = [];
@@ -455,7 +484,7 @@ export async function scheduleViralReview(db: Database.Database, projectId: stri
 
   const plannerInput: ViralPlannerInput = {
     scripts: drafts.map(group => group.draft),
-    materials: catalog.items,
+    materials,
     rankings: mergedRankings,
     sellingPoints,
     voLines,

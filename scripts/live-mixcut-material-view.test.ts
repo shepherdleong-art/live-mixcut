@@ -208,10 +208,10 @@ try {
   // 旧消费方等价：公开资料读数、脚本素材清单和公式选片结果与改动前一致。
   const catalog = readViralMaterialCatalog(db, 'p', batch);
   assert.equal(catalog.items.some(item => item.logicalCode === 'G1' && item.description === '旧人工说明 v2（最近）'), true);
-  // 写文案的清单在票 10 才改用结构化资料：本票只保证旧消费方行为与改动前一致。
+  // 写文案清单改读结构化资料；旧消费方仍能按同一编号和素材身份取用。
   const g1Catalog = catalog.items.find(item => item.logicalCode === 'G1')!;
-  assert.deepEqual(g1Catalog.platforms, []);
-  assert.equal(g1Catalog.group, '');
+  assert.deepEqual(g1Catalog.platforms, ['淘宝信息流', '抖音']);
+  assert.equal(g1Catalog.group, '材质-金属');
   const selection = selectFormulaScript({ scriptNumber: '1', copyIndex: 1, codes: ['G1', 'VO7'],
     bindings: index.bindings.map(binding => ({ assetId: binding.assetId, contentFingerprint: binding.contentFingerprint,
       fileName: binding.sourceName, logicalCode: binding.logicalCode, available: binding.available, excludedReason: binding.excludedReason })) });

@@ -449,12 +449,13 @@ export class FormulaMaterialFolderSaveManager {
 
   hasBlockingChanges(): boolean {
     return [...this.entries.values()].some(entry => !sameFolders(entry.desiredFolders, entry.confirmedFolders))
+      || this.batchState?.phase === 'saving'
       || this.batchState?.phase === 'error';
   }
 
-  /** 等当前所有用途请求结束；失败也会返回，由调用方再看 hasBlockingChanges。 */
+  /** 等当前所有用途请求（含整批提交）结束；失败也会返回，由调用方再看 hasBlockingChanges。 */
   async waitForIdle(): Promise<{ ok: boolean; pendingChanges: number; failed: number }> {
-    if (this.active.size === 0 && this.rerun.size === 0) {
+    if (this.active.size === 0 && this.rerun.size === 0 && this.batchState?.phase !== 'saving') {
       return { ok: !this.hasBlockingChanges(), pendingChanges: this.pendingCount(), failed: this.snapshot.failed };
     }
     await new Promise<void>(resolve => this.idleWaiters.add(resolve));
@@ -561,7 +562,9 @@ export class FormulaMaterialFolderSaveManager {
   private pendingCount(): number {
     const dirty = [...this.entries.values()].filter(entry =>
       !sameFolders(entry.desiredFolders, entry.confirmedFolders)).length;
-    return dirty + (this.batchState?.phase === 'error' ? this.batchState.assetIds.length : 0);
+    return dirty + (this.batchState?.phase === 'saving' || this.batchState?.phase === 'error'
+      ? this.batchState.assetIds.length
+      : 0);
   }
 
   private resolveIdle(): void {
@@ -596,7 +599,9 @@ export class FormulaMaterialFolderSaveManager {
         ...this.undoState,
         assetIds: [...this.undoState.assetIds],
       } : null;
-      const pendingChanges = singlePending + (batch?.phase === 'error' ? batch.assetIds.length : 0);
+      const pendingChanges = singlePending + (batch?.phase === 'saving' || batch?.phase === 'error'
+        ? batch.assetIds.length
+        : 0);
       const state = failed || batch?.phase === 'error' || undo?.phase === 'error' ? 'error'
         : saving || this.active.size || batch?.phase === 'saving' || undo?.phase === 'undoing' ? 'saving'
           : this.lastSuccessfulWrite ? 'saved' : 'idle';

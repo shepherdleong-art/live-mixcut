@@ -20,9 +20,12 @@ async function read<T>(response: Response): Promise<T> {
 
 export interface FormulaInputSummary { batchId: string; videoSources: number; scripts: number }
 
-export default function FormulaImportPanel({ projectId, batchId, step, onSummary, onGenerated, onInputRevised, progress, readOnly: outerReadOnly }: {
+export default function FormulaImportPanel({ projectId, batchId, step, onSummary, onGenerated, onInputRevised, onEnterScripts, progress, readOnly: outerReadOnly }: {
   projectId: string; batchId: string; step: 0 | 1; onSummary: (summary: FormulaInputSummary) => void;
-  onGenerated: () => Promise<void>; onInputRevised: () => Promise<void>; progress?: ReactNode; readOnly: boolean;
+  onGenerated: () => Promise<void>; onInputRevised: () => Promise<void>;
+  /** 「进入脚本」只是导航，不检查播放、浏览或人工修改。 */
+  onEnterScripts: () => void;
+  progress?: ReactNode; readOnly: boolean;
 }) {
   const [inputs, setInputs] = useState<FormulaInputsView | null>(null);
   const [session, setSession] = useState<FormulaImportSessionView | null>(null);
@@ -251,6 +254,7 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
       {step === 1 && <AiModelBar choice={aiModel} locked={aiLocked} />}
       {step === 0 && inputs && <fieldset disabled={readOnly} className="flex min-h-0 flex-1 flex-col">
         <FormulaVideoImportPanel projectId={projectId} batchId={batchId} inputRevision={inputs.revision} readOnly={readOnly} onChanged={load}
+          onEnterScripts={onEnterScripts}
           aiModelId={aiModelId} onModelLock={setModelLock} notice={workspaceNotice}
           aiControls={<AiModelBar choice={aiModel} locked={aiLocked} />} />
       </fieldset>}
