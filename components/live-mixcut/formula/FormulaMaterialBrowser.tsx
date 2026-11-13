@@ -25,6 +25,12 @@ import FormulaMaterialDetailsDialog from './FormulaMaterialDetailsDialog';
 
 type TileSize = 'small' | 'medium' | 'large';
 type BrowserViewMode = 'grid' | 'list';
+const MATERIAL_PAGE_SIZE = 60;
+
+interface BrowsePosition {
+  page: number;
+  scrollTop: number;
+}
 
 async function responseJson<T>(response: Response): Promise<T> {
   const body = await response.json();
@@ -123,7 +129,17 @@ function MaterialVideo({
 }: MaterialVideoProps) {
   const activeRef = useRef(true);
 
-  useEffect(() => () => { activeRef.current = false; }, []);
+  useEffect(() => {
+    const mountedVideo = videoRef.current;
+    activeRef.current = true;
+    return () => {
+      activeRef.current = false;
+      if (!mountedVideo) return;
+      mountedVideo.pause();
+      mountedVideo.removeAttribute('src');
+      mountedVideo.load();
+    };
+  }, [videoRef]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -349,6 +365,7 @@ export default function FormulaMaterialBrowser({
   const [batchDialogOpen, setBatchDialogOpen] = useState(false);
   const [tileSize, setTileSize] = useState<TileSize>('medium');
   const [viewMode, setViewMode] = useState<BrowserViewMode>('grid');
+  const [page, setPage] = useState(1);
   const [expanded, setExpanded] = useState(false);
   const [mobilePreviewOpen, setMobilePreviewOpen] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -362,7 +379,6 @@ export default function FormulaMaterialBrowser({
   const compact = useMediaQuery('(max-width: 1023px)');
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [detailsNotice, setDetailsNotice] = useState('');
-  const selectFirst = useRef(false);
   const lastSelectedRef = useRef(selectedAssetId);
   const rootRef = useRef<HTMLElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -370,6 +386,11 @@ export default function FormulaMaterialBrowser({
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const expandTriggerRef = useRef<HTMLElement | null>(null);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
+  const mobileTriggerRef = useRef<HTMLElement | null>(null);
+  const cardsScrollRef = useRef<HTMLDivElement | null>(null);
+  const browsePositionsRef = useRef(new Map<string, BrowsePosition>());
+  const pendingFolderPositionRef = useRef<BrowsePosition | null>(null);
+  const pendingScrollRestoreRef = useRef<BrowsePosition | null>(null);
 
   const base = `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula`;
   const projectQuery = `projectId=${encodeURIComponent(projectId)}`;
@@ -469,7 +490,11 @@ export default function FormulaMaterialBrowser({
   }, [manager, view]);
 
   useEffect(() => {
-    const timer = setTimeout(() => setQuery(search.trim()), 180);
+    const timer = setTimeout(() => {
+      setPage(1);
+      pendingScrollRestoreRef.current = { page: 1, scrollTop: 0 };
+      setQuery(search.trim());
+    }, 180);
     return () => clearTimeout(timer);
   }, [search]);
 
@@ -485,16 +510,20 @@ export default function FormulaMaterialBrowser({
           await fetch(`${base}/material-folders?${params}`, { cache: 'no-store', signal: controller.signal }));
         if (controller.signal.aborted) return;
         setResult(value);
-        if (selectFirst.current) {
-          selectFirst.current = false;
-          if (value.items[0]) {
-            const first = value.items[0];
-            lastSelectedRef.current = first.assetId;
-            setCurrentTime(first.usableInUs === null ? 0 : first.usableInUs / 1_000_000);
+        const pending = pendingFolderPositionRef.current;
+        pendingFolderPositionRef.current = null;
+        if (pending) {
+          const nextPageCount = Math.max(1, Math.ceil(value.items.length / MATERIAL_PAGE_SIZE));
+          const nextPage = Math.min(Math.max(1, pending.page), nextPageCount);
+          const firstOnPage = value.items[(nextPage - 1) * MATERIAL_PAGE_SIZE];
+          setPage(nextPage);
+          if (firstOnPage) {
+            lastSelectedRef.current = firstOnPage.assetId;
+            setCurrentTime(firstOnPage.usableInUs === null ? 0 : firstOnPage.usableInUs / 1_000_000);
             setPlaying(false);
-            setRangeEndUs(first.usableInUs !== null && first.usableOutUs !== null
-              && first.usableOutUs > first.usableInUs ? first.usableOutUs : null);
-            onSelectAsset(first.assetId);
+            setRangeEndUs(firstOnPage.usableInUs !== null && firstOnPage.usableOutUs !== null
+              && firstOnPage.usableOutUs > firstOnPage.usableInUs ? firstOnPage.usableOutUs : null);
+            onSelectAsset(firstOnPage.assetId);
           }
         }
       } catch (error) {
@@ -552,10 +581,16 @@ export default function FormulaMaterialBrowser({
       videoRef.current?.pause();
       setPlaying(false);
     };
+    const onWindowBlur = () => {
+      videoRef.current?.pause();
+      setPlaying(false);
+    };
     document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('blur', onWindowBlur);
     const currentVideo = videoRef.current;
     return () => {
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('blur', onWindowBlur);
       currentVideo?.pause();
     };
   }, []);
@@ -589,6 +624,10 @@ export default function FormulaMaterialBrowser({
   const selectedForBatch = visibleItems.filter(item => selectedIds.has(item.assetId));
   const allVisibleSelected = visibleItems.length > 0 && visibleItems.every(item => selectedIds.has(item.assetId));
   const currentResultTotal = visibleItems.length;
+  const pageCount = Math.max(1, Math.ceil(currentResultTotal / MATERIAL_PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  const pageStart = (currentPage - 1) * MATERIAL_PAGE_SIZE;
+  const pageItems = visibleItems.slice(pageStart, pageStart + MATERIAL_PAGE_SIZE);
   const batch = snapshot.batch;
   const undo = snapshot.undo;
   const positionLabel = selectedVisibleIndex >= 0
@@ -600,10 +639,52 @@ export default function FormulaMaterialBrowser({
   const inlinePlayerVisible = expanded ? false : compact ? mobilePreviewOpen : true;
   const sourceName = selected?.sources[0]?.sourceName ?? '';
 
+  useEffect(() => {
+    if (page <= pageCount) return;
+    const timer = window.setTimeout(() => setPage(current => Math.min(current, pageCount)), 0);
+    return () => window.clearTimeout(timer);
+  }, [page, pageCount]);
+
+  useEffect(() => {
+    if (!resultReady || !pendingScrollRestoreRef.current) return;
+    const target = pendingScrollRestoreRef.current;
+    pendingScrollRestoreRef.current = null;
+    let secondFrame = 0;
+    const firstFrame = window.requestAnimationFrame(() => {
+      secondFrame = window.requestAnimationFrame(() => {
+        const scroller = cardsScrollRef.current;
+        if (scroller) scroller.scrollTop = Math.min(target.scrollTop, scroller.scrollHeight);
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(firstFrame);
+      if (secondFrame) window.cancelAnimationFrame(secondFrame);
+    };
+  }, [currentPage, folder, query, resultReady]);
+
   function chooseFolder(next: FormulaMaterialFolderQuery): void {
-    selectFirst.current = true;
+    const currentContext = `${folder}\u0000${query}`;
+    const nextContext = `${next}\u0000${query}`;
+    browsePositionsRef.current.set(currentContext, {
+      page: currentPage,
+      scrollTop: cardsScrollRef.current?.scrollTop ?? 0,
+    });
+    const saved = browsePositionsRef.current.get(nextContext) ?? { page: 1, scrollTop: 0 };
+    pendingFolderPositionRef.current = saved;
+    pendingScrollRestoreRef.current = saved;
     setSelectedIds(new Set());
+    setPage(saved.page);
     setFolder(next);
+  }
+
+  function changePage(next: number): void {
+    const target = Math.min(Math.max(1, next), pageCount);
+    if (target === currentPage) return;
+    setPage(target);
+    window.requestAnimationFrame(() => {
+      const scroller = cardsScrollRef.current;
+      if (scroller) scroller.scrollTop = 0;
+    });
   }
 
   function toggle(folderId: FormulaMaterialFolder, checked: boolean): void {
@@ -681,7 +762,17 @@ export default function FormulaMaterialBrowser({
       ?? visibleItems.find(item => item.assetId === assetId);
     const start = target?.usableInUs;
     const end = target?.usableOutUs;
-    if (visibleIndex >= 0) setNavigationAnchor({ assetId, index: visibleIndex });
+    if (visibleIndex >= 0) {
+      setNavigationAnchor({ assetId, index: visibleIndex });
+      const targetPage = Math.floor(visibleIndex / MATERIAL_PAGE_SIZE) + 1;
+      if (targetPage !== currentPage) {
+        setPage(targetPage);
+        window.requestAnimationFrame(() => {
+          const scroller = cardsScrollRef.current;
+          if (scroller) scroller.scrollTop = 0;
+        });
+      }
+    }
     if (assetId !== selectedAssetId) {
       lastSelectedRef.current = assetId;
       setDuration(0);
@@ -693,6 +784,9 @@ export default function FormulaMaterialBrowser({
       videoRef.current.currentTime = start / 1_000_000;
     }
     setPlaying(autoplay);
+    if (compact && !openPreview) {
+      mobileTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    }
     onSelectAsset(assetId);
     if (compact || openPreview) setMobilePreviewOpen(true);
     window.requestAnimationFrame(() => {
@@ -738,6 +832,9 @@ export default function FormulaMaterialBrowser({
     videoRef.current?.pause();
     setPlaying(false);
     setMobilePreviewOpen(false);
+    const target = mobileTriggerRef.current;
+    mobileTriggerRef.current = null;
+    window.requestAnimationFrame(() => target?.focus());
   }
 
   function togglePlayback(): void {
@@ -894,6 +991,7 @@ export default function FormulaMaterialBrowser({
         <p className={styles.sideLabel}>素材文件夹</p>
         <div className={styles.foldersScroll}>
           <button type="button" data-testid="material-folder-all" onClick={() => chooseFolder('all')}
+            aria-label={`全部素材，${counts.all} 条素材`}
             aria-current={folder === 'all' ? 'page' : undefined}
             className={`${styles.folderButton} ${folder === 'all' ? styles.folderButtonActive : ''}`}>
             <span className={styles.folderIcon}><Icon name="grid" size={16} /></span>
@@ -902,6 +1000,7 @@ export default function FormulaMaterialBrowser({
           <div className={styles.sideDivider} />
           {FORMULA_MATERIAL_FOLDERS.map(item => <button type="button" key={item.id}
             data-testid={`material-folder-${item.id}`} onClick={() => chooseFolder(item.id)}
+            aria-label={`${item.label}，${counts.folders[item.id]} 条素材`}
             aria-current={folder === item.id ? 'page' : undefined}
             className={`${styles.folderButton} ${folder === item.id ? styles.folderButtonActive : ''}`}>
             <span className={styles.folderIcon}><Icon name="folder" size={16} /></span>
@@ -909,6 +1008,7 @@ export default function FormulaMaterialBrowser({
           </button>)}
           <div className={styles.sideDivider} />
           <button type="button" data-testid="material-folder-uncategorized" onClick={() => chooseFolder('uncategorized')}
+            aria-label={`未分类，${counts.uncategorized} 条素材`}
             aria-current={folder === 'uncategorized' ? 'page' : undefined}
             className={`${styles.folderButton} ${folder === 'uncategorized' ? styles.folderButtonActive : ''}`}>
             <span className={styles.folderIcon}><Icon name="folder" size={16} /></span>
@@ -919,11 +1019,11 @@ export default function FormulaMaterialBrowser({
         {sidebarFooter && <div className={styles.sidebarTools}>{sidebarFooter}</div>}
       </aside>
 
-      <main className={styles.library} aria-label="素材库">
+      <main className={styles.library} aria-label="素材库" aria-busy={loading}>
         <div className={styles.toolbar}>
           <div className={styles.heading}>
             <h2>{folderLabel(folder)}</h2>
-            <span className={styles.headingMeta}>
+            <span className={styles.headingMeta} aria-live="polite" data-testid="material-result-count">
               {loading ? '正在查询…' : `${visibleItems.length} ${query ? '个匹配' : '段'}`}
               {snapshot.pendingChanges > 0 ? ` · ${snapshot.pendingChanges} 待提交` : ''}
             </span>
@@ -992,12 +1092,12 @@ export default function FormulaMaterialBrowser({
           </div>}
         </div>}
         {loadError && <p role="alert" className={styles.loadError}>{loadError}</p>}
-        <div className={styles.cardsScroll} data-testid="material-card-scroll">
+        <div ref={cardsScrollRef} className={styles.cardsScroll} data-testid="material-card-scroll">
           {visibleItems.length > 0
             ? <div className={viewMode === 'list' ? styles.listCards
               : `${styles.grid} ${tileSize === 'small' ? styles.gridSmall : tileSize === 'large' ? styles.gridLarge : styles.gridMedium}`}
             data-testid={viewMode === 'list' ? 'material-list' : 'material-grid'}>
-              {visibleItems.map(item => {
+              {pageItems.map(item => {
                 const itemSourceName = item.sources[0]?.sourceName ?? item.assetId;
                 const active = item.assetId === selectedAssetId;
                 const entry = snapshot.entries[item.assetId];
@@ -1014,7 +1114,8 @@ export default function FormulaMaterialBrowser({
                   aria-label={`查看素材 ${itemSourceName}`}
                   className={`${styles.card} ${checked ? styles.cardSelected : active ? styles.cardActive : ''}`}>
                   <span className={styles.thumb}>
-                    <Image fill unoptimized sizes="(min-width: 1280px) 230px, (min-width: 1024px) 180px, 45vw"
+                    <Image fill unoptimized loading="lazy" decoding="async"
+                      sizes="(min-width: 1280px) 230px, (min-width: 1024px) 180px, 45vw"
                       src={materialThumbnailUrl(projectId, item.assetId)}
                       alt="" />
                     <span className={styles.playHint} aria-hidden="true"><Icon name="play" size={16} /></span>
@@ -1041,6 +1142,20 @@ export default function FormulaMaterialBrowser({
               {query && <button type="button" className={styles.emptyButton} onClick={() => setSearch('')}>清除搜索</button>}
             </div>}
         </div>
+        {pageCount > 1 && <nav className={styles.pagination} aria-label="素材分页" data-testid="material-pagination">
+          <button type="button" className={styles.pageButton} data-testid="material-page-first"
+            disabled={currentPage === 1} onClick={() => changePage(1)}>首页</button>
+          <button type="button" className={styles.pageButton} data-testid="material-page-prev"
+            disabled={currentPage === 1} onClick={() => changePage(currentPage - 1)}>上一页</button>
+          <span className={styles.pageStatus} aria-live="polite" data-testid="material-page-status">
+            第 {currentPage} / {pageCount} 页
+            <span className={styles.pageRange}>第 {pageStart + 1}–{Math.min(pageStart + MATERIAL_PAGE_SIZE, currentResultTotal)} 条</span>
+          </span>
+          <button type="button" className={styles.pageButton} data-testid="material-page-next"
+            disabled={currentPage === pageCount} onClick={() => changePage(currentPage + 1)}>下一页</button>
+          <button type="button" className={styles.pageButton} data-testid="material-page-last"
+            disabled={currentPage === pageCount} onClick={() => changePage(pageCount)}>末页</button>
+        </nav>}
         <div className={styles.libraryFooter}>
           <span aria-live="polite">{snapshot.state === 'saving' ? '正在保存分类改动'
             : snapshot.state === 'error' ? '有分类未保存' : '分类修改会自动保存'}</span>
