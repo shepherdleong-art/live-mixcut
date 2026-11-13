@@ -135,7 +135,7 @@ try {
   await setFolders('IMG_0003', ['pain_opening']);
   await setFolders('T4_痛点', ['selling_process']);
   await page.reload({ waitUntil: 'networkidle' });
-  await expect(page.getByRole('heading', { name: '素材文件夹与画面分析' })).toBeVisible();
+  await expect(page.getByTestId('material-browser')).toBeVisible();
 
   // 单条自动保存也登记最近一次撤销；撤销后回到保存前值。
   await page.getByRole('button', { name: `查看素材 ${filenames[4]}`, exact: true }).click();

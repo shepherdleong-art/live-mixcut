@@ -762,10 +762,10 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
         || (index === 3 && (!workspace || workspace.cards.length === 0))
       )}
       stepsAriaLabel="实拍混剪步骤"
-      collapseSidebarOnStep={2}
+      collapseSidebarOnStep={activeStep === 0 ? 0 : 2}
       pageScrollOnStep={2}
       stepsInTopbar
-      dataAttributes={{ 'data-batch': '1' }}
+      dataAttributes={{ 'data-batch': '1', 'data-material-workspace': activeStep === 0 ? '1' : '0' }}
       topbarLeft={(
         <div className="flex min-w-0 flex-1 items-center gap-3 px-1">
           <strong className="max-w-64 truncate text-ink" title={task.name}>{task.name}</strong>
