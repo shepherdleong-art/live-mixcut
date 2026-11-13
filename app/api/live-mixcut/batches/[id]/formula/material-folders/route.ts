@@ -5,41 +5,10 @@ import { queryFormulaMaterialFolders, readFormulaMaterialFolderItem } from '@/li
 import { saveFormulaMaterialFolders } from '@/lib/live-mixcut/formula/material-folder-store';
 import { BatchDomainError } from '@/lib/live-mixcut/errors';
 import { BATCH_NO_STORE_HEADERS, batchRouteErrorResponse } from '../../../response';
+import { materialFolderProjectId, readMaterialFolderBody } from './body';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-
-async function readBody(request: NextRequest) {
-  const reader = request.body?.getReader();
-  if (!reader) throw new BatchDomainError('invalid_input', '请求内容为空');
-  let size = 0;
-  const chunks: Uint8Array[] = [];
-  try {
-    while (true) {
-      const next = await reader.read();
-      if (next.done) break;
-      size += next.value.byteLength;
-      if (size > 64 * 1024) {
-        await reader.cancel();
-        throw new BatchDomainError('invalid_input', '用途保存请求超过 64 KiB');
-      }
-      chunks.push(next.value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
-  } catch {
-    throw new BatchDomainError('invalid_input', '用途保存请求格式无效');
-  }
-}
-
-function projectIdOf(request: NextRequest): string {
-  const projectId = request.nextUrl.searchParams.get('projectId');
-  if (!projectId) throw new BatchDomainError('invalid_input', '缺少项目');
-  return projectId;
-}
 
 /**
  * 当前文件夹的完整结果集和全量计数，供 04 浏览及 07/08 连续浏览、批量复用。
@@ -48,7 +17,7 @@ function projectIdOf(request: NextRequest): string {
 export async function GET(request: NextRequest, route: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await route.params;
-    const projectId = projectIdOf(request);
+    const projectId = materialFolderProjectId(request);
     await assertFormulaApiReady();
     const result = queryFormulaMaterialFolders(getDb(), projectId, id, {
       folder: request.nextUrl.searchParams.get('folder'),
@@ -64,9 +33,9 @@ export async function GET(request: NextRequest, route: { params: Promise<{ id: s
 export async function PATCH(request: NextRequest, route: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await route.params;
-    const projectId = projectIdOf(request);
+    const projectId = materialFolderProjectId(request);
     await assertFormulaApiReady();
-    const body = await readBody(request);
+    const body = await readMaterialFolderBody(request);
     if (typeof body.assetId !== 'string' || !Array.isArray(body.folders)
       || !Number.isSafeInteger(body.expectedRevision)) {
       throw new BatchDomainError('invalid_input', '缺少素材身份、用途集合或版本');
