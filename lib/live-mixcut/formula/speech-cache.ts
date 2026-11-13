@@ -10,12 +10,11 @@ import type { SpeechTranscription, SpeechTranscriptionAdapter } from '../../medi
 import type { SchedulingWord } from '../scheduling/types.ts';
 import { SPEECH_MARGIN_US } from '../scheduling/types.ts';
 import { cleanSourceSpeech, type CleanedSourceSpeech } from '../source-speech-clean.ts';
-import { isVoiceOver } from '../scheduling/text.ts';
-import { getFormulaMaterialIndex } from './material-bindings.ts';
 import { readFormulaInputs } from './import-store.ts';
 import { captureFormulaSpeechService } from './speech-provider.ts';
 import { readFormulaManualSpeech } from './manual-speech.ts';
 import type { FormulaSourceSpeech } from './source-speech.ts';
+import { readFormulaEffectiveMaterialVoices } from './material-effective-voice.ts';
 
 export type FormulaSpeechCacheStatus = 'transcribed' | 'no_speech' | 'no_audio_stream';
 export interface FormulaSourceSpeechCache {
@@ -148,14 +147,15 @@ export function formulaVoiceoverSpeechGap(db: Database.Database, projectId: stri
     .map(item => item.contentFingerprint));
   const missingByCode: Record<string, number> = {};
   let missingSources = 0;
-  for (const binding of getFormulaMaterialIndex(db, projectId, batchId).bindings) {
-    const code = binding.logicalCode;
-    if (!code || !referenced.has(code) || !isVoiceOver(code)) continue;
-    if (binding.excludedReason || !binding.available) continue;
-    if (manualRanges.has(binding.contentFingerprint)) continue;
-    const entry = caches.get(binding.contentFingerprint);
+  const voices = readFormulaEffectiveMaterialVoices(db, projectId, batchId);
+  for (const voice of voices.values()) {
+    const code = voice.logicalCode;
+    if (!code || !referenced.has(code) || voice.status !== 'yes') continue;
+    if (voice.excludedReason || !voice.available) continue;
+    if (manualRanges.has(voice.contentFingerprint)) continue;
+    const entry = caches.get(voice.contentFingerprint);
     const hasRange = entry && entry.status === 'transcribed' && entry.words.length > 0
-      && formulaSpeechCacheRange(entry, binding.voLine) !== null;
+      && formulaSpeechCacheRange(entry, voice.plannedLine) !== null;
     if (hasRange) continue;
     missingByCode[code] = (missingByCode[code] ?? 0) + 1;
     missingSources += 1;

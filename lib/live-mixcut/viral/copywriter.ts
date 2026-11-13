@@ -24,7 +24,7 @@ import { splitBatchScriptSentences } from '../script-sentences.ts';
 // 常量与类型
 // ---------------------------------------------------------------------------
 
-export const VIRAL_COPY_PROMPT_VERSION = 'viral-copy-v1';
+export const VIRAL_COPY_PROMPT_VERSION = 'viral-copy-v2';
 /** 写作目标语速：每秒 4 个字（配音估算另按 4.1 字/秒，见 planner-types.ts）。 */
 export const COPY_CHARS_PER_SECOND = 4;
 export const COPY_MIN_CHARS = 20;
@@ -725,6 +725,9 @@ function groupMaterials(materials: readonly ViralMaterialItem[]): Array<Record<s
       description: item.description || '（还没写画面说明）',
       sellingPoints: item.sellingPoints,
       actions: item.actions,
+      folders: item.folders ?? [],
+      wide: item.wide ?? false,
+      wideExperience: item.wideExperience ?? false,
       seconds: item.usableInUs !== null && item.usableOutUs !== null
         ? Math.round((item.usableOutUs - item.usableInUs) / 100_000) / 10 : null,
     });
@@ -733,30 +736,55 @@ function groupMaterials(materials: readonly ViralMaterialItem[]): Array<Record<s
   return [...groups.entries()].map(([group, items]) => ({ group, items }));
 }
 
-/** 这个平台能用的口播文件清单：只按文件名里的 voLine 要求逐字写，带编号和平台标注。 */
+/** 正式逐字引用：计划台词走旧路径，没有计划台词时走清洗后的实际原声。 */
+function voiceLineText(item: ViralMaterialItem): string | null {
+  const text = item.voiceReference?.text ?? item.voLine;
+  return typeof text === 'string' && text.trim() ? text.trim() : null;
+}
+
+/** 这个平台能用的口播文件清单；来源和实际素材编号一起交给模型。 */
 function voiceOverList(materials: readonly ViralMaterialItem[]): Array<Record<string, unknown>> {
   const seen = new Set<string>();
   const lines: Array<Record<string, unknown>> = [];
   for (const item of materials) {
-    if (!item.voiceOver || !item.voLine) continue;
-    const key = `${item.logicalCode}#${item.voLine}`;
+    const text = item.voiceOver ? voiceLineText(item) : null;
+    if (!text) continue;
+    const source = item.voiceReference?.source ?? 'planned_line';
+    const key = `${item.assetId}#${item.logicalCode}#${source}#${text}`;
     if (seen.has(key)) continue;
     seen.add(key);
     lines.push({
       index: lines.length + 1,
       logicalCode: item.logicalCode,
-      voLine: item.voLine,
+      // 保留旧字段名给模型和旧缓存兼容；它现在也可能来自实际原声。
+      voLine: text,
+      line: text,
+      lineSource: source,
+      plannedLine: item.voiceReference?.plannedLine ?? item.voLine,
+      actualText: item.voiceReference?.actualText ?? item.speechText,
+      inUs: item.voiceReference?.inUs ?? item.usableInUs,
+      outUs: item.voiceReference?.outUs ?? item.usableOutUs,
       platforms: item.platforms,
     });
   }
   return lines;
 }
 
-/** 口播原声识别结果：只给模型参考语气/节奏，不当作必须逐字写的台词。 */
+/** 原声事实上下文：计划台词与实际原声分开显示，方便模型理解节奏，不另编台词。 */
 function voiceOverReference(materials: readonly ViralMaterialItem[]): Array<Record<string, unknown>> {
   return materials
-    .filter(item => item.voiceOver && item.speechText)
-    .map(item => ({ logicalCode: item.logicalCode, speechText: item.speechText, platforms: item.platforms }));
+    .filter(item => item.voiceOver && (item.voiceReference || item.speechText))
+    .map(item => ({
+      logicalCode: item.logicalCode,
+      lineSource: item.voiceReference?.source ?? 'planned_line',
+      referenceText: item.voiceReference?.text ?? item.voLine,
+      plannedLine: item.voiceReference?.plannedLine ?? item.voLine,
+      actualText: item.voiceReference?.actualText ?? item.speechText,
+      speechText: item.voiceReference?.actualText ?? item.speechText,
+      inUs: item.voiceReference?.inUs ?? item.usableInUs,
+      outUs: item.voiceReference?.outUs ?? item.usableOutUs,
+      platforms: item.platforms,
+    }));
 }
 
 function materialRules(hasFootageInfo: boolean): string[] {
@@ -765,9 +793,10 @@ function materialRules(hasFootageInfo: boolean): string[] {
     ...(hasFootageInfo ? ['主卖点只从标了「有镜头」的卖点里挑；标了「无镜头」的卖点一条文案最多带一句。'] : []),
     '素材拍到了、但详情页卖点原文没写的效果，只写动作、不写结果和承诺（写「钥匙刮一刮，你自己看」，不写「防刮」「不留痕」）。',
     '数字只用卖点原文里出现过的，不自己推算（比如不要写「比常规高 9 厘米」）。',
-    '每条文案至少逐字写进一句口播台词（从下面的口播台词列表里挑），放在模板里意思最合适的位置，多半是开场钩子。',
-    '口播台词是原片原声：逐字照抄，不要改字、不要加语气词、不要换标点。已拍好的口播台词不受「不念型号」这条约束。',
-    'voiceOverReference 里的 speechText 只是原声识别结果，供参考语气和节奏；必须逐字写的只有 voiceOverLines 里的 voLine。',
+    '每条文案至少逐字写进一句 voiceOverLines 里的引用，放在模板里意思最合适的位置，多半是开场钩子。',
+    'voiceOverLines 是原片真实引用：逐字照抄，不要改字、不要加语气词、不要换标点。lineSource=planned_line 是计划台词，lineSource=source_speech 是没有预写台词时的实际原声；两种都不受「不念型号」约束。',
+    'voiceOverReference 把计划台词和实际原声分开列出，只用于核对来源、语气和节奏；不要另外编造台词，也不要拿实际原声覆盖计划台词。',
+    'folders 只是取用参考，不要求镜头放在开头或结尾，也不能证明产品效果、材质、价格或数字承诺；宣传依据仍只来自卖点和详情页原文。',
   ];
 }
 

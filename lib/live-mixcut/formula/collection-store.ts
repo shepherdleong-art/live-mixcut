@@ -29,3 +29,13 @@ export function ensureFormulaCollection(db: Database.Database, projectId: string
   db.prepare('INSERT INTO live_mixcut_formula_collections (id,projectId,batchId,createdAt,updatedAt) VALUES (?,?,?,?,?)').run(id, projectId, batchId, now, now);
   return { id, revision: 0, materialsSessionId: null, scriptsSessionId: null };
 }
+
+/**
+ * 任何会影响下游取用的素材资料变化都推进同一个集合版本。
+ * 调用方必须已经在一个写事务里完成字段级版本校验。
+ */
+export function bumpFormulaCollectionRevision(db: Database.Database, collectionId: string,
+  now: Date = new Date()): void {
+  db.prepare('UPDATE live_mixcut_formula_collections SET revision=revision+1,updatedAt=? WHERE id=?')
+    .run(now.toISOString(), collectionId);
+}

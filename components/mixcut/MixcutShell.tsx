@@ -116,18 +116,22 @@ export default function MixcutShell({
   // 顶部导航模式的四个步骤使用同一工作区高度与滚动锚点。
   const pageScroll = activeStep === pageScrollOnStep;
   const fitViewport = !pageScroll && (stepsInTopbar || (fitViewportOnStep !== undefined && activeStep === fitViewportOnStep));
+  const fillMaterialWorkspace = dataAttributes?.['data-material-workspace'] === '1';
   const shellRef = useRef<HTMLDivElement | null>(null);
   const [viewportFitH, setViewportFitH] = useState<number | null>(null);
   useEffect(() => {
     if (!fitViewport) return;
     // 审片是独立工作区。进入时滚到工作区，再按实际落点实测高度——顶部全局头/
-    // 滚动余量是多少就扣多少，底部固定留 12px 呼吸位，不在窗口底部留死白边。
+    // 滚动余量是多少就扣多少。普通同屏步骤留 12px 呼吸位；素材库是整屏工作区，
+    // 必须铺满视口，让缩略图和播放器拿到全部可用高度。
     // 小视口保留可用最小高度，允许页面滚动，不裁掉编辑操作。
     const measure = () => {
       const el = shellRef.current;
       if (!el) return;
       const top = Math.max(0, el.getBoundingClientRect().top);
-      setViewportFitH(Math.max(860, Math.round(window.innerHeight - top - 12)));
+      const breathingRoom = fillMaterialWorkspace ? 0 : 12;
+      setViewportFitH(Math.max(fillMaterialWorkspace ? 0 : 860,
+        Math.round(window.innerHeight - top - breathingRoom)));
     };
     const raf = window.requestAnimationFrame(() => {
       shellRef.current?.scrollIntoView({ block: 'start' });
@@ -138,7 +142,7 @@ export default function MixcutShell({
       window.cancelAnimationFrame(raf);
       window.removeEventListener('resize', measure);
     };
-  }, [activeStep, fitViewport]);
+  }, [activeStep, fillMaterialWorkspace, fitViewport]);
   useEffect(() => {
     if (fitViewport) return;
     // 离开同屏步骤后恢复 CSS 高度;渲染期置空会触发级联渲染告警,故放在独立 effect。

@@ -20,7 +20,10 @@ import {
   VIRAL_PLATFORMS, VIRAL_DEFAULT_DURATIONS, isViralPlatform, isViralPlatformUsable, type ViralPlatform,
 } from './platforms.ts';
 import { parseJson } from './common.ts';
-import { readViralMaterialCatalog, type ViralMaterialItem } from './material-catalog.ts';
+import {
+  createViralMaterialSnapshot, readViralMaterialCatalog,
+  isViralMaterialSnapshot, type ViralMaterialItem, type ViralMaterialSnapshot,
+} from './material-catalog.ts';
 import { readSellingPointsView } from './selling-points.ts';
 import { readViralComparisonsView, type ViralComparisonModelIdentity } from './comparisons.ts';
 import {
@@ -74,11 +77,15 @@ interface FrozenPoint extends ViralCopySellingPoint {
 }
 
 export interface ViralWriteFrozenView {
+  /** 新快照的结构版本；旧运行没有时为空，按旧的事实读取。 */
+  structureVersion: string | null;
   sellingPointLibraryId: string | null;
   sellingPointRevision: number;
   materialRevision: number;
+  materialSnapshotVersion: string | null;
+  materialSnapshotCount: number;
   voLines: string[];
-  /** 每个平台能用的口播台词（只含文件名里的 voLine）；老数据没有这个字段时退回 voLines。 */
+  /** 每个平台能用的正式原声引用文本；老数据没有这个字段时退回 voLines。 */
   voLinesByPlatform?: Partial<Record<ViralPlatform, string[]>>;
   copies: number;
   pointCount: number;
@@ -87,10 +94,14 @@ export interface ViralWriteFrozenView {
 }
 
 interface ViralWriteFrozen {
+  /** 写运行冻结结构；v2 起完整保存素材与统一原声引用。 */
+  structureVersion?: 'viral-write-frozen/2';
   sellingPointLibraryId: string | null;
   sellingPointRevision: number;
   points: FrozenPoint[];
   materialRevision: number;
+  /** 票 10：启动写脚本时的完整候选与引用快照；旧运行没有此字段。 */
+  materialSnapshot?: ViralMaterialSnapshot;
   voLines: string[];
   voLinesByPlatform?: Partial<Record<ViralPlatform, string[]>>;
   copies: number;
@@ -217,9 +228,12 @@ function runFromRow(row: RunRow): ViralWriteRunView {
     phase: row.phase,
     settings,
     frozen: {
+      structureVersion: typeof frozen.structureVersion === 'string' ? frozen.structureVersion : null,
       sellingPointLibraryId: frozen.sellingPointLibraryId ?? null,
       sellingPointRevision: Number(frozen.sellingPointRevision ?? 0),
       materialRevision: Number(frozen.materialRevision ?? 0),
+      materialSnapshotVersion: frozen.materialSnapshot?.structureVersion ?? null,
+      materialSnapshotCount: frozen.materialSnapshot?.items.length ?? 0,
       voLines: Array.isArray(frozen.voLines) ? frozen.voLines : [],
       voLinesByPlatform: frozen.voLinesByPlatform,
       copies: Number(frozen.copies ?? 1),
@@ -305,9 +319,9 @@ interface SetupContext {
   recommendations: ViralTemplateRecommendation[];
   usableTemplates: number;
   templateMessage: string | null;
-  /** 全部口播台词（跨平台并集），用于整批判重和界面显示。 */
+  /** 全部正式口播引用（跨平台并集），用于整批判重和界面显示。 */
   voLines: string[];
-  /** 每个平台能用的口播台词（只含文件名里的 voLine），写文案时按平台给。 */
+  /** 每个平台能用的正式口播引用（计划台词或实际原声），写文案时按平台给。 */
   voLinesByPlatform: Partial<Record<ViralPlatform, string[]>>;
 }
 
@@ -356,15 +370,16 @@ function collectSetup(db: Database.Database, projectId: string, batchId: string,
     sellingPointTexts: templateTexts,
     limit: VIRAL_WRITE_MAX_SCRIPTS,
   });
-  // 口播台词按平台分：只标了别的平台的口播不能拿来要求这个平台逐字写；
-  // 必须逐字写的只有文件名里的 voLine，speechText 只作参考上下文（copywriter 里给模型看）。
+  // 口播引用按平台分：只标了别的平台的口播不能拿来要求这个平台逐字写。
+  // 有计划台词时引用计划台词，没有时引用清洗后的实际原声（票 06 同一份引用）。
   const voLines: string[] = [];
   const voLinesByPlatform: Partial<Record<ViralPlatform, string[]>> = {};
   for (const platform of VIRAL_PLATFORMS) {
     const lines: string[] = [];
     for (const item of catalog.items) {
-      if (!item.voiceOver || !item.voLine) continue;
-      const line = item.voLine.trim();
+      const source = item.voiceReference?.text ?? item.voLine;
+      if (!item.voiceOver || !source) continue;
+      const line = source.trim();
       if (!line || !isViralPlatformUsable(item.platforms, platform)) continue;
       if (!lines.includes(line)) lines.push(line);
       if (!voLines.includes(line)) voLines.push(line);
@@ -385,11 +400,14 @@ function collectSetup(db: Database.Database, projectId: string, batchId: string,
 }
 
 function missingMessage(setup: SetupContext): string[] {
-  const missingAnalysis = setup.materials.filter(item => !item.voiceOver
-    && item.missing.some(reason => reason.includes('画面分析'))).length;
-  const missingSpeech = setup.materials.filter(item => item.voiceOver
-    && item.missing.some(reason => reason.includes('原声识别'))).length;
+  // 以真实缺口为准，而不是只看口播布尔值：类型待确认、但还没有可用原声引用的
+  // 素材也必须拦住写脚本，否则它会静默落成没有逐字引用的文案。
+  const missingAnalysis = setup.materials.filter(item =>
+    item.missing.some(reason => reason.includes('画面分析'))).length;
+  const missingSpeech = setup.materials.filter(item =>
+    item.missing.some(reason => reason.includes('原声识别'))).length;
   const messages: string[] = [];
+  if (!setup.materials.length) messages.push('当前素材池还没有可用素材，请先在「准备素材」导入并分析正式视频');
   if (missingAnalysis) messages.push(`还有 ${missingAnalysis} 段可用素材缺画面分析，请先「分析素材」`);
   if (missingSpeech) messages.push(`还有 ${missingSpeech} 句口播缺原声识别结果，请先「分析素材」`);
   if (!setup.checkedPoints.length) messages.push('至少勾选一条卖点才能写脚本');
@@ -397,12 +415,32 @@ function missingMessage(setup: SetupContext): string[] {
   return messages;
 }
 
+/** 正式启动时还要按这次实际要写的平台检查候选、平台限制和口播引用。 */
+function platformMessages(setup: SetupContext,
+  platformCounts: Record<ViralPlatform, number>): string[] {
+  const messages: string[] = [];
+  for (const platform of VIRAL_PLATFORMS) {
+    if (platformCounts[platform] <= 0) continue;
+    const materials = setup.materials.filter(item => isViralPlatformUsable(item.platforms, platform));
+    if (!materials.length) {
+      messages.push(`「${platform}」没有可用素材，请先在「准备素材」导入并分析，或检查素材的平台限制`);
+      continue;
+    }
+    const voiceMaterials = materials.filter(item => item.voiceOver
+      && Boolean(item.voiceReference?.text ?? item.voLine));
+    if (!voiceMaterials.length) {
+      messages.push(`「${platform}」没有可用原声引用，请先在「准备素材」分析口播素材`);
+    }
+  }
+  return messages;
+}
+
 function readinessOf(setup: SetupContext): ViralWriteReadiness {
   const messages = missingMessage(setup);
-  const missingAnalysis = setup.materials.filter(item => !item.voiceOver
-    && item.missing.some(reason => reason.includes('画面分析'))).length;
-  const missingSpeech = setup.materials.filter(item => item.voiceOver
-    && item.missing.some(reason => reason.includes('原声识别'))).length;
+  const missingAnalysis = setup.materials.filter(item =>
+    item.missing.some(reason => reason.includes('画面分析'))).length;
+  const missingSpeech = setup.materials.filter(item =>
+    item.missing.some(reason => reason.includes('原声识别'))).length;
   return {
     ok: messages.length === 0,
     messages,
@@ -594,10 +632,16 @@ function insertRun(db: Database.Database, projectId: string, batchId: string, in
     templateSnapshots[recommendation.entry.id] = templateSnapshotOf(recommendation.entry);
   }
   const frozen: ViralWriteFrozen = {
+    structureVersion: 'viral-write-frozen/2',
     sellingPointLibraryId: input.setup.pointsView.library?.id ?? null,
     sellingPointRevision: input.setup.pointsView.library?.revision ?? input.setup.pointsView.revision,
     points: input.setup.checkedPoints.map(point => ({ ...point })),
     materialRevision: input.setup.materialRevision,
+    materialSnapshot: createViralMaterialSnapshot({
+      revision: input.setup.materialRevision,
+      platform: null,
+      items: input.setup.materials,
+    }, new Date(now)),
     voLines: input.setup.voLines,
     voLinesByPlatform: input.setup.voLinesByPlatform,
     copies: input.copies,
@@ -642,7 +686,7 @@ export async function startViralWriteRun(db: Database.Database, projectId: strin
   const durations = normalizeDurations(input.durations, platformCounts);
   const setup = collectSetup(db, projectId, batchId,
     { id: model.id, name: model.name, model: model.model });
-  const messages = missingMessage(setup);
+  const messages = [...missingMessage(setup), ...platformMessages(setup, platformCounts)];
   if (messages.length) throw new BatchDomainError('invalid_input', messages.join('；'));
 
   const runId = db.transaction(() => {
@@ -800,11 +844,16 @@ async function executeRun(db: Database.Database, projectId: string, batchId: str
       db.prepare(`UPDATE live_mixcut_viral_write_runs SET state='running',phase='writing',message=NULL,updatedAt=?
         WHERE id=? AND state IN ('running','cancelled','failed','completed')`).run(new Date().toISOString(), runId);
 
+      const frozenMaterialSnapshot = isViralMaterialSnapshot(frozen.materialSnapshot)
+        ? frozen.materialSnapshot : null;
       const materialsByPlatform = new Map<ViralPlatform, ViralMaterialItem[]>();
       const materialsFor = (platform: ViralPlatform): ViralMaterialItem[] => {
         let items = materialsByPlatform.get(platform);
         if (!items) {
-          items = readViralMaterialCatalog(db, projectId, batchId, { platform }).items;
+          items = frozenMaterialSnapshot
+            ? frozenMaterialSnapshot.items.filter(item => isViralPlatformUsable(item.platforms, platform))
+            // v1 运行的旧快照没有完整素材事实，只能沿用当时的兼容读取路径。
+            : readViralMaterialCatalog(db, projectId, batchId, { platform }).items;
           materialsByPlatform.set(platform, items);
         }
         return items;

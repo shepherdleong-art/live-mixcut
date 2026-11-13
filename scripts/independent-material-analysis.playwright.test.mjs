@@ -1,6 +1,6 @@
 // Production UI + public APIs + controlled external HTTP provider only.
 // Run after npm run build. SQLite, files, probes and frame extraction stay real.
-// 一键「分析素材」：程序底稿不调模型；非口播只调画面模型；勾选、停止与继续在真实界面验证。
+// 一键「分析素材」：默认整池可用原片；程序底稿不调模型，画面、用途、停止重试与人工保护在真实界面验证。
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -20,7 +20,7 @@ for (const name of ['failure.txt', 'failure.png']) fs.rmSync(path.join(evidence,
 const calls = [];
 const fixtureErrors = [];
 let hold = '';
-let failVision = false;
+let holdVisionSource = '';
 const visionFailures = new Map();
 const held = [];
 const release = () => { while (held.length) held.shift()(); };
@@ -62,18 +62,24 @@ const fixture = http.createServer(async (request, response) => {
         assert(image.image_url.url.startsWith('data:image/jpeg;base64,'));
         assert.equal((await sharp(Buffer.from(image.image_url.url.split(',')[1], 'base64')).metadata()).format, 'jpeg');
       }
+      const sourceName = prompt.match(/^素材文件名：(.*)$/m)?.[1] ?? '';
+      const folders = sourceName.startsWith('G1_') ? ['hook_opening']
+        : sourceName.startsWith('P7_') ? ['selling_process']
+          : sourceName.startsWith('VO2_') ? ['speech_opening']
+            : sourceName.startsWith('G20_') ? ['atmosphere_ending']
+              : sourceName.startsWith('G21_') ? ['experience_process'] : [];
       answer = { summary: `${payload.model} 实际画面`, sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrames: [],
         action: { description: '合成色块展示', kind: 'continuous', startFrame: 1, endFrame: total },
+        folders,
       };
     }
-    calls.push({ kind, model: payload.model, items: kind === 'filename' ? prompt.items.map(item => item.filename) : undefined,
-      images: kind === 'vision' ? content.filter(part => part.type === 'image_url').length : undefined });
-    if (hold === kind) await new Promise(resolve => { held.push(resolve); });
-    if (kind === 'vision' && failVision) {
-      response.writeHead(500, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { message: 'fixture server error' } }));
-      return;
-    }
     const sourceName = kind === 'vision' ? prompt.match(/^素材文件名：(.*)$/m)?.[1] : '';
+    calls.push({ kind, model: payload.model, items: kind === 'filename' ? prompt.items.map(item => item.filename) : undefined,
+      sourceName: sourceName || undefined,
+      images: kind === 'vision' ? content.filter(part => part.type === 'image_url').length : undefined });
+    if (hold === kind && (!holdVisionSource || sourceName === holdVisionSource)) {
+      await new Promise(resolve => { held.push(resolve); });
+    }
     const failure = visionFailures.get(sourceName);
     if (failure) {
       response.writeHead(failure.status, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { message: failure.message } }));
@@ -138,7 +144,11 @@ workbook.addWorksheet('识别工作表').addRows([
 const bookBytes = Buffer.from(await workbook.xlsx.writeBuffer());
 const ffmpeg = (await import('ffmpeg-static')).default;
 const videos = [];
-for (const [filename, color] of [['G1_钩子镜头_悬念-抗造_抖快_单人出镜.mp4', 'blue'], ['P7_产品卖点展示_材质-牛皮_小红书-详情页_无人出镜.mp4', 'green']]) {
+for (const [filename, color] of [
+  ['G1_钩子镜头_悬念-抗造_抖快_单人出镜.mp4', 'blue'],
+  ['P7_产品卖点展示_材质-牛皮_小红书-详情页_无人出镜.mp4', 'green'],
+  ['未编号_空镜.mp4', 'orange'],
+]) {
   const file = path.join(root, filename);
   const generated = spawnSync(ffmpeg, ['-y', '-f', 'lavfi', '-i', `color=${color}:s=96x128:r=24:d=1.5`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', file], { encoding: 'utf8', timeout: 20_000 });
   assert.equal(generated.status, 0, generated.stderr);
@@ -165,41 +175,78 @@ try {
   const base = `/api/live-mixcut/batches/${project.batchId}/formula`;
   const q = `?projectId=${projectId}`;
   const notes = () => json(`${base}/material-notes${q}`);
+  const view = () => json(`${base}/material-view${q}`);
+  const folders = (folder = 'all') => json(`${base}/material-folders${q}&folder=${folder}`);
   const inputs = () => json(`${base}/imports${q}`);
+  const noteNamed = async part => (await notes()).items.find(item => item.sourceName.includes(part));
+  const viewNamed = async part => (await view()).items.find(item =>
+    item.sources.some(source => source.sourceName.includes(part)));
+  const expectFolderCount = async (testId, label, count) =>
+    expect(page.getByTestId(`material-folder-${testId}`)).toHaveAttribute('aria-label', `${label}，${count} 条素材`);
+  const importTools = page.locator('details').filter({
+    has: page.locator('summary', { hasText: '导入与分析 ·' }),
+  }).first();
+  const openImportTools = async () => {
+    await expect(importTools).toBeVisible();
+    if (await importTools.getAttribute('open') === null) await importTools.locator('summary').first().click();
+    await expect(importTools.getByLabel('选择实拍视频', { exact: true })).toBeVisible();
+  };
+  const closeImportTools = async () => {
+    if (await importTools.evaluate(details => details.open)) {
+      await importTools.locator('summary').first().click();
+    }
+    await expect.poll(() => importTools.evaluate(details => !details.open)).toBe(true);
+  };
+  const runDetails = page.locator('details').filter({
+    has: page.locator('summary', { hasText: '本次分析结果' }),
+  }).last();
+  const openRunDetails = async () => {
+    await openImportTools();
+    await expect(runDetails).toBeVisible();
+    if (!await runDetails.evaluate(details => details.open)) {
+      await runDetails.locator('summary').first().click();
+    }
+    await expect.poll(() => runDetails.evaluate(details => details.open)).toBe(true);
+  };
+  const selectAsset = async sourceName => {
+    await closeImportTools();
+    const card = page.getByRole('button', { name: `查看素材 ${sourceName}`, exact: true });
+    await card.click();
+    await expect(page.getByTestId('material-preview-panel')).toContainText(sourceName);
+  };
   await expect(page.getByLabel('选择实拍视频', { exact: true })).toBeEnabled();
   await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(videos);
-  await expect.poll(async () => (await notes()).items.length, { timeout: 15_000 }).toBe(2);
-  await expect(page.getByText(/已选 2 段/)).toBeVisible();
-  // 清单和右侧详情直接显示文件名里的素材分组和平台标注。
-  const g1TagsRow = page.getByRole('row').filter({ hasText: 'G1_钩子镜头_悬念-抗造_抖快_单人出镜.mp4' });
-  const p7TagsRow = page.getByRole('row').filter({ hasText: 'P7_产品卖点展示_材质-牛皮_小红书-详情页_无人出镜.mp4' });
-  await expect(g1TagsRow).toContainText('悬念-抗造');
-  await expect(g1TagsRow).toContainText('抖音');
-  await expect(p7TagsRow).toContainText('材质-牛皮');
-  await expect(p7TagsRow).toContainText('小红书、详情页');
-  await g1TagsRow.click();
-  await expect(page.locator('aside')).toContainText('素材分组：悬念-抗造');
-  await expect(page.locator('aside')).toContainText('平台标注：抖音');
-  await p7TagsRow.click();
-  await expect(page.locator('aside')).toContainText('素材分组：材质-牛皮');
-  await expect(page.locator('aside')).toContainText('平台标注：小红书、详情页');
-  // 点左侧一行，右侧视频预览、文件名和详情同步切换。
+  await expect.poll(async () => (await notes()).items.length, { timeout: 15_000 }).toBe(3);
   const initial = await notes();
   const g1Item = initial.items.find(item => item.logicalCode === 'G1');
   const p7Item = initial.items.find(item => item.logicalCode === 'P7');
-  await page.getByRole('row').filter({ hasText: 'G1_钩子镜头_悬念-抗造_抖快_单人出镜.mp4' }).click();
-  await expect(page.locator('aside video')).toHaveAttribute('src', new RegExp(g1Item.source.assetId));
-  await expect(page.locator('aside')).toContainText('G1_钩子镜头_悬念-抗造_抖快_单人出镜.mp4');
-  await page.getByRole('row').filter({ hasText: 'P7_产品卖点展示_材质-牛皮_小红书-详情页_无人出镜.mp4' }).click();
-  await expect(page.locator('aside video')).toHaveAttribute('src', new RegExp(p7Item.source.assetId));
-  await expect(page.locator('aside')).toContainText('P7_产品卖点展示_材质-牛皮_小红书-详情页_无人出镜.mp4');
-  const previewBox = await page.locator('aside video').boundingBox();
+  const unnumberedItem = initial.items.find(item => item.sourceName.includes('未编号_空镜'));
+  assert.equal(unnumberedItem.source.filenameCode, null, '原文件名没有旧编号，软件可另行分配编号');
+  assert.equal(initial.analysisScope.basis, 'all-materials');
+  assert.deepEqual([...initial.defaultSelection].sort(),
+    [g1Item.bindingId, p7Item.bindingId, unnumberedItem.bindingId].sort(),
+    '无脚本、无编号依赖时默认整池');
+  await expectFolderCount('all', '全部素材', 3);
+  await expectFolderCount('uncategorized', '未分类', 3);
+  // 卡片选中后，右侧播放器、文件名和资料同步切换。
+  await selectAsset(g1Item.sourceName);
+  await expect(page.getByTestId('material-preview')).toHaveAttribute('src', new RegExp(g1Item.source.assetId));
+  await selectAsset(p7Item.sourceName);
+  await expect(page.getByTestId('material-preview')).toHaveAttribute('src', new RegExp(p7Item.source.assetId));
+  const previewBox = await page.getByTestId('material-preview').boundingBox();
   assert(previewBox && previewBox.height > 100, '视频预览完整显示');
   await page.screenshot({ path: path.join(evidence, 'preview-switch.png'), fullPage: true });
-  await page.getByRole('row').filter({ hasText: 'G1_钩子镜头_悬念-抗造_抖快_单人出镜.mp4' }).click();
+  await selectAsset(g1Item.sourceName);
+  const callsBeforeFolders = calls.length;
+  await page.getByTestId('material-folder-uncategorized').click();
+  await expect(page.getByTestId('material-result-count')).toContainText('3 段');
+  await page.getByTestId('material-folder-all').click();
+  const folderSwitchZeroCalls = calls.length === callsBeforeFolders;
+  assert(folderSwitchZeroCalls, '切文件夹不能调用模型');
   assert.equal(calls.length, 0, 'import cannot start AI');
   await page.reload({ waitUntil: 'networkidle' });
   assert.equal(calls.length, 0, 'refresh cannot start AI');
+  const importRefreshZeroCalls = calls.length === 0;
 
   await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
   await expect(page.getByLabel('选择脚本表', { exact: true })).toBeEnabled();
@@ -235,125 +282,224 @@ try {
   await page.getByRole('button', { name: '保存生成设置', exact: true }).click();
   await expect(page.getByText('设置已保存，尚未开始制作。', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '准备素材', exact: true }).click();
-  const g1ScopeRow = page.getByRole('row').filter({ hasText: 'G1_钩子镜头_悬念-抗造_抖快_单人出镜.mp4' });
-  const p7ScopeRow = page.getByRole('row').filter({ hasText: 'P7_产品卖点展示_材质-牛皮_小红书-详情页_无人出镜.mp4' });
-  await expect(g1ScopeRow).toContainText('参与生成');
-  await expect(p7ScopeRow).toContainText('不参与生成');
-  await p7ScopeRow.click();
-  await expect(page.locator('aside')).toContainText('不参与生成');
-  await page.getByRole('checkbox', { name: '选择 P7_产品卖点展示_材质-牛皮_小红书-详情页_无人出镜.mp4', exact: true }).check();
-  await expect(p7ScopeRow).toContainText('不参与生成');
-  await expect(page.locator('aside')).toContainText('不参与生成');
-  await page.getByRole('checkbox', { name: '选择 P7_产品卖点展示_材质-牛皮_小红书-详情页_无人出镜.mp4', exact: true }).uncheck();
-  await g1ScopeRow.click();
-  await expect(page.locator('aside')).toContainText('参与生成');
-  // 一键分析：只勾选中脚本用到的素材，画面分析用「AI 模型」，程序自己不调文字模型。
+  await openImportTools();
+  const afterScriptSettings = await notes();
+  assert.deepEqual([...afterScriptSettings.defaultSelection].sort(),
+    [g1Item.bindingId, p7Item.bindingId, unnumberedItem.bindingId].sort(),
+    '生成设置只筛脚本，不得缩窄素材分析池');
+  assert.equal(calls.filter(call => call.kind === 'vision').length, 0, '脚本设置不能开始画面分析');
+  assert.equal(calls.filter(call => call.kind === 'filename').length, 0, '脚本设置不能调用文件名模型');
+
+  // 一键分析：默认整池，三张图都由程序直接整理文件名后交给「AI 模型」，不调文字模型。
   await expect(page.getByRole('combobox', { name: '画面分析模型', exact: true })).toHaveCount(0);
   await expect(aiModel).toHaveValue(providerB.id);
   await aiModel.selectOption(providerA.id);
+  const callsBeforeAnalysis = calls.length;
   await page.getByRole('button', { name: '分析素材', exact: true }).click();
-  await expect.poll(async () => (await notes()).run.state).toBe('completed');
+  await expect.poll(async () => (await notes()).run.state, { timeout: 30_000 }).toBe('completed');
   let saved = await notes();
-  assert.equal(calls.filter(call => call.kind === 'vision').length, 1, '只分析选中脚本用到的素材');
+  const firstAnalysisCalls = calls.slice(callsBeforeAnalysis);
+  assert.equal(firstAnalysisCalls.filter(call => call.kind === 'vision').length, 3, '整池三段都分析');
   assert.equal(calls.filter(call => call.kind === 'filename').length, 0, '文件名整理由程序直接读，不调用文字模型');
-  assert.equal(saved.run.progress.organize.total, 1);
-  assert.equal(saved.run.progress.video.total, 1);
-  assert.equal(saved.items.find(item => item.logicalCode === 'P7').profile, null, '没勾选的素材不写说明');
-  assert(saved.items.find(item => item.logicalCode === 'G1').analysis !== null);
-  await expect(page.getByText('第 2 步 画面', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '修改说明', exact: true }).first().click();
-  await page.getByLabel('素材内容说明', { exact: true }).fill('人工说明始终保留。');
-  await page.getByRole('button', { name: '保存素材说明', exact: true }).click();
-  const manualId = (await notes()).items.find(item => item.logicalCode === 'G1').profile.id;
-  // 取消全选后「分析素材」禁用；只勾另一段，跑一次并在运行中停止。
-  await page.getByRole('button', { name: '取消全选', exact: true }).click();
-  await expect(page.getByRole('button', { name: '分析素材', exact: true })).toBeDisabled();
-  await page.getByRole('checkbox', { name: '选择 P7_产品卖点展示_材质-牛皮_小红书-详情页_无人出镜.mp4', exact: true }).check();
-  const beforeVisual = calls.filter(call => call.kind === 'vision').length;
-  hold = 'vision';
-  await page.getByRole('button', { name: '分析素材', exact: true }).click();
-  await expect.poll(() => calls.filter(call => call.kind === 'vision').length).toBe(beforeVisual + 1);
-  await expect(page.getByRole('button', { name: '停止本次分析', exact: true })).toBeVisible();
-  await expect(aiModel).toBeDisabled();
-  await page.getByRole('button', { name: '停止本次分析', exact: true }).click();
-  await expect.poll(async () => (await notes()).run.state).toBe('cancelled');
-  hold = ''; release();
-  await expect.poll(async () => (await notes()).items.find(item => item.logicalCode === 'P7').analysis).toBe(null);
-  await page.reload({ waitUntil: 'networkidle' });
-  assert.equal(calls.filter(call => call.kind === 'vision').length, beforeVisual + 1, 'refresh retains cancellation without starting analysis');
-  await expect(aiModel).toBeEnabled();
-  await aiModel.selectOption(providerB.id);
-  await page.getByRole('checkbox', { name: '选择 P7_产品卖点展示_材质-牛皮_小红书-详情页_无人出镜.mp4', exact: true }).check();
-  failVision = true;
-  await page.getByRole('button', { name: '分析素材', exact: true }).click();
-  await expect.poll(async () => (await notes()).run.state, { timeout: 20_000 }).toBe('failed');
-  await expect(page.getByText(/HTTP 500/).first()).toBeVisible();
-  failVision = false;
-  await page.getByRole('button', { name: '分析素材', exact: true }).click();
-  await expect.poll(async () => (await notes()).run.state, { timeout: 20_000 }).toBe('completed');
-  saved = await notes();
-  const current = saved.items.find(item => item.logicalCode === 'G1');
-  assert(current.analysis.usableOutUs > current.analysis.usableInUs);
-  assert.equal(current.profile.id, manualId);
-  assert.equal(current.profile.content.description, '人工说明始终保留。');
-  assert(saved.items.find(item => item.logicalCode === 'P7').analysis !== null, '继续只补缺口');
-  assert.equal((await inputs()).scripts.rows[0].bodyText, '人工修订保留的脚本。');
-  await expect(page.getByText(/段 · 完成/).first()).toBeVisible();
+  assert.equal(saved.run.progress.organize.total, 3);
+  assert.equal(saved.run.progress.video.total, 3);
+  assert.equal(saved.run.progress.classify.total, 3);
+  assert.equal(saved.run.progress.classify.empty, 1, '空用途按未分类保留');
+  for (const name of ['G1_', 'P7_', '未编号_空镜']) {
+    const note = saved.items.find(item => item.sourceName.includes(name));
+    assert(note?.analysis, `${name} 必须有画面资料`);
+    assert(note?.profile, `${name} 必须有程序/AI 合并后的说明`);
+  }
+  assert.deepEqual(saved.items.find(item => item.sourceName.includes('G1_')).folders, ['hook_opening']);
+  assert.deepEqual(saved.items.find(item => item.sourceName.includes('P7_')).folders, ['selling_process']);
+  assert.deepEqual(saved.items.find(item => item.sourceName.includes('未编号_空镜')).folders, []);
+  assert.equal(saved.items.find(item => item.sourceName.includes('未编号_空镜')).classification.status, 'empty');
+  await expectFolderCount('all', '全部素材', 3);
+  await expectFolderCount('hook_opening', '钩子开头', 1);
+  await expectFolderCount('selling_process', '卖点过程验证', 1);
+  await expectFolderCount('uncategorized', '未分类', 1);
+  await openRunDetails();
+  await expect(runDetails.getByText('第 1 步 整理（本地）', { exact: true })).toBeVisible();
+  await expect(runDetails.getByText('第 2 步 画面', { exact: true })).toBeVisible();
+  await expect(runDetails.getByText('第 2 步 自动归类', { exact: true })).toBeVisible();
   await page.screenshot({ path: path.join(evidence, 'material-understanding.png'), fullPage: true });
 
-  // 纯口播没有画面工作时，不需要视觉模型；详情显示实际原声和有效片段。
+  // 人工纠正 AI 归类后，文件夹计数按结果变化；这次写入不经过模型。
+  await selectAsset(g1Item.sourceName);
+  const callsBeforeFolderCorrection = calls.length;
+  await page.getByRole('checkbox', { name: '钩子开头', exact: true }).uncheck();
+  await expect(page.getByTestId('material-folder-save-status')).toHaveText('已保存');
+  await page.getByRole('checkbox', { name: '痛点开头', exact: true }).check();
+  await expect(page.getByTestId('material-folder-save-status')).toHaveText('已保存');
+  await expect.poll(async () => (await noteNamed('G1_')).foldersOrigin).toBe('manual');
+  const manualFolderZeroCalls = calls.length === callsBeforeFolderCorrection;
+  assert(manualFolderZeroCalls, '人工改分类不得调用模型');
+  assert.deepEqual((await noteNamed('G1_')).folders, ['pain_opening']);
+  await expectFolderCount('hook_opening', '钩子开头', 0);
+  await expectFolderCount('pain_opening', '痛点开头', 1);
+
+  // 人工说明与人工用途分别保护：后续运行不覆盖说明。
+  await page.getByTestId('material-details-open').click();
+  await page.getByLabel('素材内容说明', { exact: true }).fill('人工说明始终保留。');
+  await page.getByRole('button', { name: '保存素材说明', exact: true }).click();
+  await expect.poll(async () => (await noteNamed('G1_')).profile?.origin).toBe('manual');
+  const manualId = (await noteNamed('G1_')).profile.id;
+  await expect(page.getByTestId('material-details-status')).toHaveText('已保存片段与说明');
+  const g1InitialAnalysisId = saved.items.find(item => item.sourceName.includes('G1_')).analysis.id;
+
+  // 新增两条素材，占住迟到响应；先完成的一条保留，停止后迟到的一项不落库，人工用途优先。
+  const stoppedName = 'G20_停止迟到.mp4';
+  const completedName = 'G21_先完成.mp4';
+  const lateFiles = [];
+  for (const [filename, color] of [[stoppedName, 'purple'], [completedName, 'navy']]) {
+    const file = path.join(root, filename);
+    const generated = spawnSync(ffmpeg, ['-y', '-f', 'lavfi', '-i', `color=${color}:s=96x128:r=24:d=1.2`,
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', file], { encoding: 'utf8', timeout: 20_000 });
+    assert.equal(generated.status, 0, generated.stderr);
+    lateFiles.push(file);
+  }
+  await openImportTools();
+  await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(lateFiles);
+  await expect.poll(async () => (await notes()).items.length, { timeout: 15_000 }).toBe(5);
+  assert.deepEqual([...((await notes()).defaultSelection)].sort(),
+    (await notes()).items.map(item => item.bindingId).sort(), '运行后新导入的素材进入下一次整池范围');
+  const callsBeforeLateImport = calls.length;
+  await page.waitForTimeout(1_500);
+  const lateImportZeroCalls = calls.length === callsBeforeLateImport;
+  assert(lateImportZeroCalls, '导入新素材不得自动调用模型');
+  const beforeStopRun = calls.length;
+  hold = 'vision';
+  holdVisionSource = stoppedName;
+  await page.getByRole('button', { name: '分析素材', exact: true }).click();
+  await expect.poll(async () => (await noteNamed(completedName))?.analysis?.id ?? null,
+    { timeout: 20_000 }).not.toBeNull();
+  await expect(page.getByRole('button', { name: '停止本次分析', exact: true })).toBeVisible();
+  await expect(aiModel).toBeDisabled();
+  await selectAsset(stoppedName);
+  await page.getByRole('checkbox', { name: '氛围结尾', exact: true }).check();
+  await expect(page.getByTestId('material-folder-save-status')).toHaveText('已保存');
+  await expect.poll(async () => (await noteNamed('G20_')).foldersOrigin).toBe('manual');
+  await openImportTools();
+  await page.getByRole('button', { name: '停止本次分析', exact: true }).click();
+  await expect.poll(async () => (await notes()).run.state, { timeout: 20_000 }).toBe('cancelled');
+  hold = ''; holdVisionSource = ''; release();
+  await page.waitForTimeout(1_800);
+  saved = await notes();
+  assert(saved.items.find(item => item.sourceName === completedName).analysis, '停止前完成项保留');
+  assert.equal(saved.items.find(item => item.sourceName === stoppedName).analysis, null, '停止后的迟到响应丢弃');
+  assert.deepEqual(saved.items.find(item => item.sourceName === stoppedName).folders, ['atmosphere_ending']);
+  assert.equal(saved.items.find(item => item.sourceName === stoppedName).foldersOrigin, 'manual');
+  assert.equal(calls.length, beforeStopRun + 2, '停止运行只发出这一轮两条画面请求');
+  await page.screenshot({ path: path.join(evidence, 'stopped-preserved.png'), fullPage: true });
+
+  // 刷新保留已完成、取消与人工用途，且不续跑。
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect.poll(async () => (await notes()).items.length).toBe(5);
+  assert.equal(calls.length, beforeStopRun + 2, 'refresh retains cancellation without starting analysis');
+  saved = await notes();
+  assert(saved.items.find(item => item.sourceName === completedName).analysis);
+  assert.equal(saved.items.find(item => item.sourceName === stoppedName).analysis, null);
+  assert.deepEqual(saved.items.find(item => item.sourceName === stoppedName).folders, ['atmosphere_ending']);
+
+  // 再次显式分析只补停止项；迟到 AI 即使返回也不能覆盖人工用途。
+  await openImportTools();
+  await expect(aiModel).toBeEnabled();
+  await aiModel.selectOption(providerB.id);
+  const completedAnalysisId = saved.items.find(item => item.sourceName === completedName).analysis.id;
+  const beforeRetryStop = calls.length;
+  await page.getByRole('button', { name: '分析素材', exact: true }).click();
+  await expect.poll(async () => (await notes()).run.state, { timeout: 30_000 }).toBe('completed');
+  saved = await notes();
+  const retried = saved.items.find(item => item.sourceName === stoppedName);
+  assert(retried.analysis, '继续只补停止项的画面');
+  assert.deepEqual(retried.folders, ['atmosphere_ending'], '迟到 AI 不覆盖人工用途');
+  assert.equal(retried.foldersOrigin, 'manual');
+  assert.equal(retried.classification.status, 'manual');
+  assert.equal(saved.items.find(item => item.sourceName === completedName).analysis.id, completedAnalysisId,
+    '已完成项不重复分析');
+  const retryCalls = calls.slice(beforeRetryStop);
+  assert.equal(retryCalls.filter(call => call.kind === 'vision').length, 1);
+  assert.equal(retryCalls.find(call => call.kind === 'vision').sourceName, stoppedName);
+  assert.equal(saved.items.find(item => item.sourceName.includes('G1_')).analysis.id, g1InitialAnalysisId);
+  assert.equal(saved.items.find(item => item.sourceName.includes('G1_')).profile.id, manualId);
+  assert.equal(saved.items.find(item => item.sourceName.includes('G1_')).profile.content.description, '人工说明始终保留。');
+  assert.equal((await inputs()).scripts.rows[0].bodyText, '人工修订保留的脚本。');
+
+  // 口播也要补用途所需的视觉观察；有效片段仍取实际原声，不用抽帧区间冒充。
   const voiceFile = path.join(root, 'VO2_口播_“来”.mp4');
   const voiceGenerated = spawnSync(ffmpeg, ['-y', '-f', 'lavfi', '-i', 'color=gray:s=96x128:r=24:d=3',
     '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3', '-c:v', 'libx264', '-c:a', 'aac', '-pix_fmt', 'yuv420p', '-shortest', voiceFile], { encoding: 'utf8', timeout: 20_000 });
   assert.equal(voiceGenerated.status, 0, voiceGenerated.stderr);
+  await openImportTools();
   await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(voiceFile);
-  await expect.poll(async () => (await notes()).items.length, { timeout: 15_000 }).toBe(3);
-  await page.getByRole('button', { name: '取消全选', exact: true }).click();
-  await page.getByRole('checkbox', { name: '选择 VO2_口播_“来”.mp4', exact: true }).check();
-  await page.getByRole('row').filter({ hasText: 'VO2_口播_“来”.mp4' }).click();
+  await expect.poll(async () => (await notes()).items.length, { timeout: 15_000 }).toBe(6);
+  const voiceCallsBefore = calls.length;
+  await openImportTools();
   await expect(page.getByRole('button', { name: '分析素材', exact: true })).toBeEnabled();
-  const visionBeforeSpeech = calls.filter(call => call.kind === 'vision').length;
   await page.getByRole('button', { name: '分析素材', exact: true }).click();
-  await expect.poll(async () => (await notes()).run.state, { timeout: 20_000 }).toBe('completed');
+  await expect.poll(async () => (await notes()).run.state, { timeout: 30_000 }).toBe('completed');
   saved = await notes();
-  assert.equal(calls.filter(call => call.kind === 'vision').length, visionBeforeSpeech);
-  assert.equal(calls.filter(call => call.kind === 'speech').length, 1);
-  assert.equal(saved.run.providers.vision, null);
-  assert.equal(saved.items.find(item => item.logicalCode === 'VO2').speech.inUs, 1_000_000);
-  await expect(page.locator('aside')).toContainText('实际说：今天很好');
-  await expect(page.locator('aside')).toContainText('1.0 – 2.2 秒');
-  await expect(page.locator('aside')).toContainText('按实际原声');
-  await expect(page.locator('aside')).toContainText('仅参考');
+  const voiceCalls = calls.slice(voiceCallsBefore);
+  assert.equal(voiceCalls.filter(call => call.kind === 'vision').length, 1, '口播需要补视觉观察');
+  assert.equal(voiceCalls.find(call => call.kind === 'vision').sourceName, 'VO2_口播_“来”.mp4');
+  assert.equal(voiceCalls.filter(call => call.kind === 'speech').length, 1);
+  assert(saved.run.providers.vision, '口播视觉观察使用显式选择的支持视觉模型');
+  const voiceNote = saved.items.find(item => item.sourceName === 'VO2_口播_“来”.mp4');
+  const voiceView = await viewNamed('VO2_');
+  assert.equal(voiceNote.speech.status, 'transcribed');
+  assert.equal(voiceNote.speech.text, '今天很好');
+  assert.equal(voiceNote.speech.inUs, 1_000_000);
+  assert.equal(voiceNote.speech.outUs, 2_200_000);
+  assert(voiceNote.analysis, '口播也落盘视觉观察/用途');
+  assert(voiceNote.folders.includes('speech_opening'));
+  assert.equal(voiceView.usableInUs, voiceNote.speech.inUs, '有效起点取实际原声');
+  assert.equal(voiceView.usableOutUs, voiceNote.speech.outUs, '有效终点取实际原声');
+  await selectAsset('VO2_口播_“来”.mp4');
+  await expect(page.getByTestId('material-effective-range')).toHaveText(/有效 1(?:\.0)?–2\.2 秒/);
+  await page.getByTestId('material-details-open').click();
+  await expect(page.getByText(/原声清洗：1(?:\.0)?\s*–\s*2(?:\.2)? 秒/)).toBeVisible();
+  await page.getByRole('button', { name: '关闭片段说明', exact: true }).click();
+  await page.screenshot({ path: path.join(evidence, 'voice-visual-speech.png'), fullPage: true });
 
-  // 全缓存运行也不要求视觉模型。
-  await page.getByRole('button', { name: '取消全选', exact: true }).click();
-  await page.getByRole('checkbox', { name: '选择 G1_钩子镜头_悬念-抗造_抖快_单人出镜.mp4', exact: true }).check();
+  // 全缓存运行仍按整池发起，但不要求视觉模型，也不增加任何外部调用。
+  await openImportTools();
   await expect(page.getByRole('button', { name: '分析素材', exact: true })).toBeEnabled();
+  const beforeCachedRun = calls.length;
   await page.getByRole('button', { name: '分析素材', exact: true }).click();
-  await expect.poll(async () => (await notes()).run.state).toBe('completed');
-  assert.equal(calls.filter(call => call.kind === 'vision').length, visionBeforeSpeech);
-  assert.equal((await notes()).run.providers.vision, null);
+  await expect.poll(async () => (await notes()).run.state, { timeout: 30_000 }).toBe('completed');
+  saved = await notes();
+  assert.equal(calls.length, beforeCachedRun, '全缓存运行不得调用外部服务');
+  assert.equal(saved.run.providers.vision, null);
+  assert.equal(saved.run.progress.video.total, 0);
+  assert.equal(saved.run.progress.speech.total, 0);
 
   // 七条失败、六种原因：两条合并为一组，初始五组，展开六组。
   const failureFiles = [];
   const failureNames = ['G10_失败A.mp4', 'G11_失败B.mp4', 'G12_失败C.mp4', 'G13_失败D.mp4', 'G14_失败E.mp4', 'G15_失败F.mp4', 'G16_失败G.mp4'];
+  const failureColors = ['red', 'lime', 'blue', 'yellow', 'magenta', 'cyan', 'white'];
   for (const [index, filename] of failureNames.entries()) {
     const file = path.join(root, filename);
-    const generated = spawnSync(ffmpeg, ['-y', '-f', 'lavfi', '-i', `color=0x${(0x101010 + index * 0x10101).toString(16).padStart(6, '0')}:s=32x32:r=24:d=0.4`,
+    const generated = spawnSync(ffmpeg, ['-y', '-f', 'lavfi', '-i', `color=${failureColors[index]}:s=32x32:r=24:d=${(0.4 + index * 0.03).toFixed(2)}`,
       '-c:v', 'libx264', '-pix_fmt', 'yuv420p', file], { encoding: 'utf8', timeout: 20_000 });
     assert.equal(generated.status, 0, generated.stderr);
     failureFiles.push(file);
     visionFailures.set(filename, { status: index < 2 ? 500 : 500 + index, message: index < 2 ? 'shared failure' : `failure ${index}` });
   }
+  await openImportTools();
   await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(failureFiles);
-  await expect.poll(async () => (await notes()).items.length, { timeout: 15_000 }).toBe(10);
-  await page.getByRole('button', { name: '取消全选', exact: true }).click();
+  await expect.poll(async () => (await notes()).items.length, { timeout: 15_000 }).toBe(13);
+  const callsBeforeFailure = calls.length;
+  await page.waitForTimeout(1_500);
+  const failureImportZeroCalls = calls.length === callsBeforeFailure;
+  assert(failureImportZeroCalls, '失败素材导入不得自动调用模型');
+  await openImportTools();
   await expect(aiModel).toHaveValue(providerB.id);
-  for (const filename of failureNames) await page.getByRole('checkbox', { name: `选择 ${filename}`, exact: true }).check();
   await page.getByRole('button', { name: '分析素材', exact: true }).click();
   await expect.poll(async () => (await notes()).run.state, { timeout: 30_000 }).toBe('failed');
-  await expect(page.getByText('失败 7 条，按阶段和原因分组：', { exact: true })).toBeVisible();
-  const errorGroups = page.locator('ul.text-xs.text-fail').first().locator('li');
+  await openRunDetails();
+  const errorHeading = runDetails.getByText('失败 7 条，按阶段和原因分组：', { exact: true });
+  await expect(errorHeading).toBeVisible();
+  const errorGroups = errorHeading.locator('..').locator('ul > li');
   await expect(errorGroups).toHaveCount(5);
   await expect(page.getByText(/（2 条）/).first()).toBeVisible();
   await page.getByRole('button', { name: '展开全部 6 组', exact: true }).click();
@@ -361,22 +507,70 @@ try {
   await page.screenshot({ path: path.join(evidence, 'error-groups.png'), fullPage: true });
   await page.getByRole('button', { name: '收起失败原因', exact: true }).click();
   await expect(errorGroups).toHaveCount(5);
+
+  // 清掉故障后重试整池只补七条失败素材。
   visionFailures.clear();
+  const beforeFailureRetry = calls.length;
+  await page.getByRole('button', { name: '分析素材', exact: true }).click();
+  await expect.poll(async () => (await notes()).run.state, { timeout: 30_000 }).toBe('completed');
+  saved = await notes();
+  for (const filename of failureNames) {
+    assert(saved.items.find(item => item.sourceName === filename)?.analysis, `${filename} 重试后应补齐`);
+  }
+  assert.equal(saved.run.errors.length, 0);
+  assert.equal(calls.slice(beforeFailureRetry).filter(call => call.kind === 'vision').length, 7);
+
   const callCount = calls.length;
   await stop(); await start();
   await page.goto(taskUrl, { waitUntil: 'networkidle' });
   const reopened = await notes();
-  assert.equal(reopened.items.find(item => item.logicalCode === 'G1').analysis.id, current.analysis.id);
-  assert.equal(reopened.items.find(item => item.logicalCode === 'G1').profile.id, manualId);
+  const reopenedG1 = reopened.items.find(item => item.sourceName.includes('G1_'));
+  assert.equal(reopenedG1.analysis.id, g1InitialAnalysisId);
+  assert.equal(reopenedG1.profile.id, manualId);
+  assert.equal(reopenedG1.profile.content.description, '人工说明始终保留。');
+  assert.deepEqual(reopenedG1.folders, ['pain_opening']);
+  assert.equal(reopened.items.find(item => item.sourceName === stoppedName).classification.status, 'manual');
+  assert.deepEqual(reopened.items.find(item => item.sourceName === stoppedName).folders, ['atmosphere_ending']);
+  assert.equal(reopened.items.find(item => item.sourceName === 'VO2_口播_“来”.mp4').speech.text, '今天很好');
+  assert(reopened.items.find(item => item.sourceName === 'VO2_口播_“来”.mp4').analysis);
+  assert(reopened.items.find(item => item.sourceName === completedName).analysis);
+  for (const filename of failureNames) assert(reopened.items.find(item => item.sourceName === filename)?.analysis);
   assert.equal((await inputs()).scripts.rows[0].bodyText, '人工修订保留的脚本。');
   assert.equal(calls.length, callCount, 'restart and reads do not start AI');
+  await expectFolderCount('all', '全部素材', 13);
+  await expectFolderCount('pain_opening', '痛点开头', 1);
+  await expectFolderCount('speech_opening', '口播开头', 1);
+  await expectFolderCount('atmosphere_ending', '氛围结尾', 1);
+  await expectFolderCount('uncategorized', '未分类', 8);
+  const finalFolderCounts = (await folders()).counts;
+  await page.screenshot({ path: path.join(evidence, 'restart-readback.png'), fullPage: true });
   assert.deepEqual(errors, []);
   assert.deepEqual(fixtureErrors, []);
   fs.writeFileSync(path.join(evidence, 'report.json'), JSON.stringify({ projectId, batchId: project.batchId,
-    calls, manualProfileId: manualId, analysisId: current.analysis.id, restartReadback: true,
-    noVisionSpeechRun: true, noVisionCachedRun: true, failureGroups: { errors: 7, initial: 5, expanded: 6 },
+    calls,
+    wholePool: { initial: 3, withStopped: 5, withVoice: 6, withFailures: 13, basis: initial.analysisScope.basis },
+    defaultSelection: initial.defaultSelection.length,
+    manualProfileId: manualId,
+    g1AnalysisId: g1InitialAnalysisId,
+    manualFolders: { g1: reopenedG1.folders, stopped: reopened.items.find(item => item.sourceName === stoppedName).folders },
+    voice: { visualObservation: Boolean(reopened.items.find(item => item.sourceName === 'VO2_口播_“来”.mp4').analysis),
+      range: [voiceNote.speech.inUs, voiceNote.speech.outUs], text: voiceNote.speech.text,
+      folders: voiceNote.folders },
+    stopped: { completedPreserved: Boolean(saved.items.find(item => item.sourceName === completedName)?.analysis),
+      lateDroppedBeforeRetry: true, retried: Boolean(retried.analysis) },
+    failureGroups: { errors: 7, initial: 5, expanded: 6 },
+    cachedRun: { visionProvider: null, externalCalls: 0 },
+    zeroCallsOnImportRefreshFolderAndManual: {
+      importAndRefresh: importRefreshZeroCalls,
+      folderSwitch: folderSwitchZeroCalls,
+      manualFolder: manualFolderZeroCalls,
+      lateImport: lateImportZeroCalls,
+      failureImport: failureImportZeroCalls,
+    },
+    restartReadback: true,
+    folderCounts: finalFolderCounts,
     pageErrors: errors, fixtureErrors }, null, 2));
-  console.log('production material analysis UI passed: one-click analysis, local draft, scope, stop/late, failure/retry, no-vision runs, error groups, manual protection and restart');
+  console.log('production material analysis UI passed: whole-pool analysis, local draft, auto folders, stop/late, failure/retry, voice visual range, error groups, manual protection and restart');
 } catch (error) {
   if (page) {
     await page.screenshot({ path: path.join(evidence, 'failure.png'), fullPage: true }).catch(() => {});

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {
   COPY_MAX_CALLS, COPY_CHARS_PER_SECOND, targetCharsForDuration, charBoundsForTarget, cnLength,
   splitCopiesIntoLines, findResidualRuns, copiesTooSimilar, endingMissing, ctaLineSatisfied, linesEndingMissing,
-  writeViralCopy, ViralCopyError, mapParagraphLabel,
+  writeViralCopy, ViralCopyError, mapParagraphLabel, VIRAL_COPY_PROMPT_VERSION,
   type ViralCopyInput, type ViralCopyDeps, type ViralCopyTemplateInput,
 } from '../lib/live-mixcut/viral/copywriter.ts';
 
@@ -315,7 +315,7 @@ assert.equal(endingMissing([{ label: '总结', text: '喜欢就点下方链接�
   assert.equal(cacheWrites.length, 1, '文风分析成功写一次缓存');
   assert.equal(cacheWrites[0].templateFingerprint, 'tpl-fingerprint-1');
   assert.deepEqual(cacheWrites[0].modelIdentity,
-    { providerId: 'fake-text', model: 'fake-text/1', promptVersion: 'viral-copy-v1' },
+    { providerId: 'fake-text', model: 'fake-text/1', promptVersion: VIRAL_COPY_PROMPT_VERSION },
     '缓存键带提示词版本');
 
   // 首稿提示词：素材清单按分组汇总、本平台口播台词、说法规矩、卖点白名单、目标字数和参考文案。
@@ -337,7 +337,8 @@ assert.equal(endingMissing([{ label: '总结', text: '喜欢就点下方链接�
   assert(voicePrompt.voiceOverReference.some(item => item.speechText.includes('养猫三年')), '原声识别结果作参考上下文');
   assert.equal(voicePrompt.voiceOverLines.some(item => item.voLine.includes('养猫三年我终于')), false,
     'speechText 不混进必须逐字写的清单');
-  assert(voicePrompt.rules.some(rule => rule.includes('参考语气')), '提示词写明 speechText 只作参考');
+  assert(voicePrompt.rules.some(rule => rule.includes('核对来源') && rule.includes('语气和节奏')),
+    '提示词写明实际原声只用于核对来源、语气和节奏');
   assert.match(draftPrompt, /只写动作/);
   assert.match(draftPrompt, /数字/);
   assert.match(draftPrompt, /有镜头/, '有 06 结果时主卖点只挑有镜头的卖点');

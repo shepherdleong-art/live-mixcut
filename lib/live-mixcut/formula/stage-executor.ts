@@ -9,7 +9,6 @@ import { readFormulaStageOverrides } from './reselection.ts';
 import { findReusableFormulaSpeech, queueFormulaSpeech, readFormulaSpeechStage } from './speech-store.ts';
 import { resolveFormulaSpeechService } from './speech-provider.ts';
 import { analyzeFormulaSourceSpeech, withCleanedSourceSpeech } from './source-speech.ts';
-import { parseMaterialFilename } from './parse.ts';
 import { recheckFormulaCandidate, verifyFormulaCandidate, type FormulaVerifiedCandidate } from './candidate-media.ts';
 import type { FormulaSelection } from './selection.ts';
 import { selectFormulaOutputV2 } from './selection-v2.ts';
@@ -21,6 +20,7 @@ import {
 } from './pipeline-v2.ts';
 import { verifyFormulaCandidateCached, recheckFormulaCandidateCached } from './candidate-cache.ts';
 import { formulaSourceSpeechFromCache, readFormulaSourceSpeechCache } from './speech-cache.ts';
+import { plannedLineForGeneration, speechCacheForGeneration, formulaGenerationMaterialSnapshot } from './generation-materials.ts';
 import { buildFormulaSchedulePlan, readFormulaScheduleInput, readFormulaScheduleStage, readFormulaScheduleStageResult,
   scheduleScriptOf, verifyFormulaScheduleFiles, withFormulaFrozenActions, type FormulaScheduleStageResult } from './schedule.ts';
 import { measureFormulaScheduleAudioLoudness } from './schedule-audio-loudness.ts';
@@ -330,13 +330,13 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
           throw new BatchDomainError('conflict', '原声任务与已保存的选片不一致');
         }
         reportProgress({ phase: 'formula_source_speech', description: '核验原片并识别实际台词', percent: null });
-        // 清洗要用台词判断「这句本来就以口令开头/结尾」，台词来自素材文件名。
-        const plannedLine = (() => {
-          const binding = request.input.materialIndex.bindings.find(item => item.assetId === source.assetId
-            && item.contentFingerprint === source.contentFingerprint);
-          return binding ? parseMaterialFilename(binding.sourceName).voLine : null;
-        })();
+        // 清洗要用冻结的计划台词判断「这句本来就以口令开头/结尾」；
+        // 它只用于清洗，实际字幕仍来自识别出的演员原声。
+        const plannedLine = plannedLineForGeneration(request, source.assetId);
         let result = (() => {
+          // 新快照已经冻结识别原文和逐字时间；执行只认快照，不读今天的缓存表。
+          const frozen = !source.manualSpeech ? speechCacheForGeneration(request, source.assetId, source.contentFingerprint) : null;
+          if (frozen) return formulaSourceSpeechFromCache(frozen, source.assetId, candidate.sourceId, plannedLine);
           // 「分析素材」已经识别过同一内容、同一服务：直接复用，不再调识别服务。
           const identity = !source.manualSpeech && source.service?.configured ? JSON.stringify(source.service.identity) : null;
           const cached = identity ? readFormulaSourceSpeechCache(db, claim.task.projectId, source.contentFingerprint, identity) : null;
@@ -344,8 +344,14 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
         })() ?? findReusableFormulaSpeech(db, claim.task.projectId, source) ?? await analyzeFormulaSourceSpeech(db, claim.task.projectId, { assetId: source.assetId,
           contentFingerprint: source.contentFingerprint, sources: [{ id: candidate.sourceId, location: candidate.location }], manualSpeech: source.manualSpeech, plannedLine },
         () => resolveFormulaSpeechService(source.service), signal);
-        // 旧批次的识别结果在这里补做清洗，不再调用识别服务。
+        // 旧批次的识别结果在这里按同一份计划台词补做清洗，不再调用识别服务。
         result = withCleanedSourceSpeech(result, plannedLine);
+        const frozenReference = formulaGenerationMaterialSnapshot(request)?.view.items
+          .find(item => item.assetId === source.assetId)?.speechReference ?? null;
+        if (frozenReference && result.status === 'transcribed' && result.cleaned
+          && result.cleaned.text !== frozenReference.actualText) {
+          throw new BatchDomainError('conflict', '实际原声与这次生成冻结的原声引用不一致，请恢复原片或创建新的生成请求');
+        }
         signal.throwIfAborted();
         if (isFormulaRulesV2(request.rulesVersion)) {
           // 新规矩没有人工核对：识别服务真的出错就让这条成片失败、写明原因、可重试。

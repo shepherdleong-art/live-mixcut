@@ -75,6 +75,8 @@ export interface SchedulingSlotMaterial {
   wide: boolean;
   /** 全景体验：P 镜头且文件名含「全景」。 */
   wideExperience: boolean;
+  /** 冻结资料的平台限制；空数组表示不限。排片算法本身不在这一步重新解释文件名。 */
+  platforms?: string[];
 }
 
 export interface SchedulingScript {

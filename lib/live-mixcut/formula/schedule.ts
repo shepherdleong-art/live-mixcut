@@ -21,6 +21,7 @@ import { readFormulaVoiceStage, readFormulaVoiceNarrationResultOfStage, readForm
 import { verifyFormulaCandidateCached, recheckFormulaCandidateCached } from './candidate-cache.ts';
 import type { FormulaVerifiedCandidate } from './candidate-media.ts';
 import type { FormulaScheduleAudioLoudness } from './schedule-audio-loudness.ts';
+import { formulaGenerationMaterialSnapshot } from './generation-materials.ts';
 
 export interface FormulaScheduleStageInput {
   formatVersion: 1;
@@ -55,16 +56,26 @@ export interface FormulaScheduleStage {
  */
 export function withFormulaFrozenActions(materials: SchedulingSlotMaterial[],
   request: FormulaGenerationRequest): SchedulingSlotMaterial[] {
-  const notes = new Map(request.input.materialNotes.map(note => [note.bindingId, note]));
-  const assetByBinding = new Map(request.input.materialIndex.bindings.map(binding => [binding.id, binding.assetId]));
   const actionByAsset = new Map<string, { startUs: number; doneUs: number | null; endUs: number; seen: boolean } | null>();
-  for (const [bindingId, note] of notes) {
-    const assetId = assetByBinding.get(bindingId);
-    if (!assetId) continue;
-    const action = note.analysis?.action;
-    actionByAsset.set(assetId, action ? {
-      startUs: action.startUs, doneUs: action.doneUs, endUs: action.endUs, seen: action.seen,
-    } : null);
+  const snapshot = formulaGenerationMaterialSnapshot(request);
+  if (snapshot) {
+    for (const item of snapshot.view.items) {
+      const action = item.analysis?.action;
+      actionByAsset.set(item.assetId, action ? {
+        startUs: action.startUs, doneUs: action.doneUs, endUs: action.endUs, seen: action.seen,
+      } : null);
+    }
+  } else {
+    const notes = new Map(request.input.materialNotes.map(note => [note.bindingId, note]));
+    const assetByBinding = new Map(request.input.materialIndex.bindings.map(binding => [binding.id, binding.assetId]));
+    for (const [bindingId, note] of notes) {
+      const assetId = assetByBinding.get(bindingId);
+      if (!assetId) continue;
+      const action = note.analysis?.action;
+      actionByAsset.set(assetId, action ? {
+        startUs: action.startUs, doneUs: action.doneUs, endUs: action.endUs, seen: action.seen,
+      } : null);
+    }
   }
   return materials.map(material => ({
     ...material,

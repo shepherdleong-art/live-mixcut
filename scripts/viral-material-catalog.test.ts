@@ -79,6 +79,7 @@ try {
   const { registerManagedCopy } = await import('../lib/live-mixcut/media-catalog.ts');
   const { registerFormulaAssetBinding } = await import('../lib/live-mixcut/formula/material-bindings.ts');
   const { readFormulaMaterialNotes, organizeFormulaMaterialNotes } = await import('../lib/live-mixcut/formula/material-notes.ts');
+  const { saveFormulaMaterialFolders } = await import('../lib/live-mixcut/formula/material-folder-store.ts');
   const { saveFormulaSourceSpeechCache } = await import('../lib/live-mixcut/formula/speech-cache.ts');
   const { captureFormulaSpeechService } = await import('../lib/live-mixcut/formula/speech-provider.ts');
   const { readViralMaterialCatalog } = await import('../lib/live-mixcut/viral/material-catalog.ts');
@@ -103,37 +104,33 @@ try {
   const green = await video('green.mp4', 'green');
   const g1 = registerFormulaAssetBinding(db, 'p', batch, { assetId: red,
     sourcePath: '素材/G1_钩子镜头_悬念-抗造_抖快-淘宝信息流_单人出镜_成人跳坐.mp4' });
-  const p3 = registerFormulaAssetBinding(db, 'p', batch, { assetId: red,
+  registerFormulaAssetBinding(db, 'p', batch, { assetId: red,
     sourcePath: '素材/P3_产品卖点展示_全景_详情页_单人出镜.mp4' });
-  const s5 = registerFormulaAssetBinding(db, 'p', batch, { assetId: red,
+  registerFormulaAssetBinding(db, 'p', batch, { assetId: red,
     sourcePath: '素材/S5_产品卖点展示_整体外观_全平台_无人出镜.mp4' });
   const g2 = registerFormulaAssetBinding(db, 'p', batch, { assetId: orange,
     sourcePath: '素材/G2_钩子镜头_悬念-承重_小红书_单人出镜.mp4' });
+  const platformSpecific = await video('platform-specific.mp4', 'navy');
+  // 同一素材的两份来源各带不同编号和平台；按平台取清单时，编号也必须来自
+  // 该平台选中的来源，不能拿另一份来源的编号配这份来源的文件。
+  registerFormulaAssetBinding(db, 'p', batch, { assetId: platformSpecific,
+    sourcePath: '素材/T1_产品展示_整体外观_抖音_无人出镜.mp4' });
+  registerFormulaAssetBinding(db, 'p', batch, { assetId: platformSpecific,
+    sourcePath: '素材/T2_产品展示_整体外观_小红书_无人出镜.mp4' });
   const vo1 = registerFormulaAssetBinding(db, 'p', batch, { assetId: purple,
-    sourcePath: '素材/VO1_通用口播话术_口播-真人站沙发旁_全平台_单人出镜_“买皮沙发踩过坑的，先别划走。”.mp4' });
+    sourcePath: '素材/VO1_通用口播话术_口播-真人站沙发旁_全平台_单人出镜_无计划台词.mp4' });
   const vo2 = registerFormulaAssetBinding(db, 'p', batch, { assetId: brown,
     sourcePath: '素材/VO2_通用口播话术_口播-真人站沙发旁_全平台_单人出镜_“预算想买真皮沙发的，机会来了。”.mp4' });
   const vo3 = registerFormulaAssetBinding(db, 'p', batch, { assetId: green,
     sourcePath: '素材/VO3_通用口播话术_口播-真人站沙发旁_全平台_单人出镜_“真皮沙发难打理？那是十年前的事了。”.mp4' });
-  // 没有编号和预览文件不参与配镜，也不该出现在清单里。
+  // 没有编号和预览文件不产生新候选；同一素材的预览别名也不能借另一个来源混进来。
   registerFormulaAssetBinding(db, 'p', batch, { assetId: orange, sourcePath: '素材/正面.mp4' });
   registerFormulaAssetBinding(db, 'p', batch, { assetId: orange, sourcePath: '素材/G9_钩子镜头_悬念-抗造_抖快_PREVIEW.mp4' });
   assert.deepEqual([g2.logicalCode, vo2.logicalCode], ['G2', 'VO2'], '绑定按文件名读出编号，口播由 VO 编号判断');
 
-  // 画面分析用可控的假回答，只跑非口播素材；口播镜头按原声识别结果。
-  const vision = { id: 'fake-vision', name: '假画面', model: 'fake/1', analyze: async () => ({
-    method, durationUs: 3_000_000, summary: '红色布艺沙发正面，手按压坐垫',
-    sellingPoints: ['坐垫易清洁'], semanticTags: [], qualityIssues: [], coverFrameTimesUs: [],
-    usableRanges: [{ startUs: 600_000, endUs: 2_500_000, qualityScore: 0.9 }],
-    scenes: [{ startUs: 0, endUs: 3_000_000, description: '手按压坐垫', labels: [], qualityScore: 0.9 }],
-  }) };
-  let notes = readFormulaMaterialNotes(db, 'p', batch);
-  await organizeFormulaMaterialNotes(db, 'p', batch,
-    { expectedRevision: notes.revision, bindingIds: [g1.id, p3.id, s5.id] }, vision);
-
-  // 口播镜头 1：识别到原声，清洗掉开头倒数和结尾口令；口播镜头 2 还没识别。
   const speechService = captureFormulaSpeechService();
   assert.equal(speechService.configured, true, '测试环境里的原声识别服务已配置');
+  // 先写原声缓存：分析时直接复用，不向占位地址发请求。
   saveFormulaSourceSpeechCache(db, 'p', { contentFingerprint: vo1.contentFingerprint,
     serviceIdentityJson: JSON.stringify(speechService.identity),
     result: { algorithmVersion: 'formula-source-speech/1', executionReady: false, assetId: purple,
@@ -145,84 +142,103 @@ try {
         { text: '先别划走', startUs: 3_000_000, endUs: 4_000_000 },
         { text: 'OK', startUs: 4_200_000, endUs: 4_400_000 },
       ], audioStreamIndex: 0, transcriptionIdentity: null } });
-
-  // 口播镜头 3：识别过但确认没有人声，不能当口播用，也不该被算成「缺原声识别」挡住写文案。
   saveFormulaSourceSpeechCache(db, 'p', { contentFingerprint: vo3.contentFingerprint,
     serviceIdentityJson: JSON.stringify(speechService.identity),
     result: { algorithmVersion: 'formula-source-speech/1', executionReady: false, assetId: green,
       contentFingerprint: vo3.contentFingerprint, status: 'no_speech', sourceId: 'fixture-source',
       mediaDurationUs: 480_000 } });
 
+  // 画面分析用可控的假回答；VO1、VO3 也分析，验证「确认没人声但可作为画面」。
+  const vision = { id: 'fake-vision', name: '假画面', model: 'fake/1', analyze: async () => ({
+    method, durationUs: 3_000_000, summary: '红色布艺沙发正面，手按压坐垫',
+    sellingPoints: ['坐垫易清洁'], semanticTags: [], qualityIssues: [], coverFrameTimesUs: [],
+    usableRanges: [{ startUs: 600_000, endUs: 2_500_000, qualityScore: 0.9 }],
+    scenes: [{ startUs: 0, endUs: 3_000_000, description: '手按压坐垫', labels: [], qualityScore: 0.9 }],
+  }) };
+  let notes = readFormulaMaterialNotes(db, 'p', batch);
+  await organizeFormulaMaterialNotes(db, 'p', batch,
+    { expectedRevision: notes.revision, bindingIds: [g1.id, vo1.id, vo3.id] }, vision);
+
+  // 用途只作取用参考：多用途不会把同一素材拆成多个候选。
+  saveFormulaMaterialFolders(db, 'p', batch, { assetId: red, folders: ['hook_opening', 'selling_process'],
+    expectedRevision: 0 });
+  saveFormulaMaterialFolders(db, 'p', batch, { assetId: purple, folders: ['speech_opening'],
+    expectedRevision: 0 });
+
   const catalog = readViralMaterialCatalog(db, 'p', batch);
   notes = readFormulaMaterialNotes(db, 'p', batch);
   assert.equal(catalog.revision, notes.revision, '清单跟着素材资料版本走');
   assert.equal(catalog.platform, null);
-  assert.deepEqual(catalog.items.map(item => item.logicalCode).sort(), ['G1', 'G2', 'P3', 'S5', 'VO1', 'VO2'],
-    '只收有编号、可用、不是预览的素材；确认没人声的口播镜头也剔除，不当成缺原声识别');
+  assert.deepEqual(catalog.items.map(item => item.logicalCode).sort(), ['G1', 'G2', 'T1', 'VO1', 'VO2', 'VO3'],
+    '同一素材的多个旧别名只保留一个稳定编号；确认没人声的口播仍作为画面候选');
 
   const itemOf = (code: string) => catalog.items.find(item => item.logicalCode === code)!;
   const g1Item = itemOf('G1');
   assert.equal(g1Item.assetId, red);
   assert.equal(g1Item.contentFingerprint, g1.contentFingerprint);
-  assert.equal(g1Item.category, 'G');
+  assert.equal(g1Item.category, '', '类别来自结构化资料，不从编号前缀猜');
   assert.equal(g1Item.group, '悬念-抗造');
-  assert.deepEqual(g1Item.platforms, ['淘宝信息流', '抖音']);
+  assert.deepEqual(g1Item.platforms, ['淘宝信息流', '抖音', '详情页'],
+    '同一素材多个来源的明确平台标注全部保留');
   assert.equal(g1Item.fileName, 'G1_钩子镜头_悬念-抗造_抖快-淘宝信息流_单人出镜_成人跳坐.mp4');
   assert.equal(g1Item.description, '红色布艺沙发正面，手按压坐垫');
   assert.deepEqual(g1Item.sellingPoints, ['坐垫易清洁']);
   assert.deepEqual(g1Item.actions, ['手按压坐垫']);
   assert.deepEqual([g1Item.usableInUs, g1Item.usableOutUs], [600_000, 2_500_000]);
   assert.equal(g1Item.voiceOver, false);
-  assert.equal(g1Item.voLine, null);
-  assert.equal(g1Item.speechText, null);
+  assert.deepEqual(g1Item.folders, ['hook_opening', 'selling_process']);
+  assert.deepEqual(g1Item.sourceCodes, ['G1', 'P3', 'S5'], '旧别名只供追溯，不各算一个候选');
   assert.deepEqual(g1Item.missing, []);
-  assert.equal(itemOf('P3').category, 'P');
-  assert.equal(itemOf('P3').group, '全景');
-  assert.deepEqual(itemOf('P3').platforms, ['详情页']);
-  assert.equal(itemOf('S5').category, 'S');
-  assert.deepEqual(itemOf('S5').platforms, [], '全平台是不限');
 
   const g2Item = itemOf('G2');
-  assert.equal(g2Item.category, 'G');
   assert.deepEqual(g2Item.platforms, ['小红书']);
   assert.deepEqual(g2Item.missing, ['缺画面分析'], '没看画面的素材写明缺什么');
   assert.deepEqual([g2Item.description, g2Item.usableInUs, g2Item.usableOutUs], ['', null, null]);
 
   const vo1Item = itemOf('VO1');
-  assert.equal(vo1Item.category, 'VO');
   assert.equal(vo1Item.voiceOver, true);
-  assert.equal(vo1Item.voLine, '买皮沙发踩过坑的，先别划走。', '口播镜头带文件名里的台词');
+  assert.equal(vo1Item.voLine, null, '没有计划台词时不伪造台词');
   assert.equal(vo1Item.speechText, '买皮沙发踩过坑的先别划走', '带清洗后的实际原声');
+  assert.equal(vo1Item.voiceReference?.source, 'source_speech');
+  assert.equal(vo1Item.voiceReference?.text, '买皮沙发踩过坑的先别划走');
+  assert.equal(vo1Item.voiceReference?.plannedLine, null);
   assert.deepEqual([vo1Item.usableInUs, vo1Item.usableOutUs], [1_200_000, 4_200_000], '口播按原声起止算有效片段');
   assert.deepEqual(vo1Item.missing, []);
+
   const vo2Item = itemOf('VO2');
-  assert.deepEqual(vo2Item.missing, ['缺原声识别：尚未识别'], '没识别原声的口播写明缺什么');
+  assert.deepEqual(vo2Item.missing, ['缺原声识别：尚未识别', '缺画面分析'], '没识别原声的口播写明真实缺口');
   assert.equal(vo2Item.speechText, null);
 
-  // 6. 按平台取清单：只标了别的平台的素材不出现，不限的素材都出现。
+  const vo3Item = itemOf('VO3');
+  assert.equal(vo3Item.voiceOver, false, '确认没人声不能当口播');
+  assert.equal(vo3Item.voiceReference, null);
+  assert.deepEqual(vo3Item.missing, [], '确认没人声但画面分析完整，不挡写脚本');
+  assert.deepEqual([vo3Item.usableInUs, vo3Item.usableOutUs], [600_000, 2_500_000],
+    '确认没人声的口播镜头沿用画面有效片段，仍可作为画面取用');
+
+  // 6. 按平台取清单：同一素材只要有一份符合平台的来源就出现；编号、文件名和
+  // 平台限制都取那份来源。只标了别的平台且没有不限来源的素材不出现。
   const platformCatalog = (platform: ViralPlatform) => readViralMaterialCatalog(db, 'p', batch, { platform });
   for (const [platform, expected] of [
-    ['抖音', ['G1', 'S5', 'VO1', 'VO2']],
-    ['淘宝信息流', ['G1', 'S5', 'VO1', 'VO2']],
-    ['小红书', ['G2', 'S5', 'VO1', 'VO2']],
-    ['详情页', ['P3', 'S5', 'VO1', 'VO2']],
+    ['抖音', ['G1', 'T1', 'VO1', 'VO2', 'VO3']],
+    ['淘宝信息流', ['G1', 'VO1', 'VO2', 'VO3']],
+    ['小红书', ['G2', 'S5', 'T2', 'VO1', 'VO2', 'VO3']],
+    ['详情页', ['P3', 'VO1', 'VO2', 'VO3']],
   ] as const) {
     const scoped = platformCatalog(platform);
     assert.equal(scoped.platform, platform);
     assert.deepEqual(scoped.items.map(item => item.logicalCode).sort(), [...expected].sort(), `${platform} 的清单`);
     assert(scoped.items.every(item => isViralPlatformUsable(item.platforms, platform)), `${platform} 的清单里没有别的平台的素材`);
   }
-  // 认不出的平台直接拒绝，免得不小心把素材给错平台。
+  const douyinPlatformSpecific = platformCatalog('抖音').items.find(item => item.assetId === platformSpecific)!;
+  const xhsPlatformSpecific = platformCatalog('小红书').items.find(item => item.assetId === platformSpecific)!;
+  assert.equal(douyinPlatformSpecific.logicalCode, 'T1');
+  assert.equal(douyinPlatformSpecific.fileName.startsWith('T1_'), true);
+  assert.equal(xhsPlatformSpecific.logicalCode, 'T2');
+  assert.equal(xhsPlatformSpecific.fileName.startsWith('T2_'), true);
   assert.throws(() => readViralMaterialCatalog(db, 'p', batch, { platform: '快手' as unknown as ViralPlatform }), /平台/);
 
-  // 7. 原声识别没配置时，口播素材也写明缺什么。
-  delete process.env.CREATIVE_STUDIO_VOLC_ASR_API_KEY;
-  const unconfigured = readViralMaterialCatalog(db, 'p', batch);
-  assert.deepEqual(unconfigured.items.find(item => item.logicalCode === 'VO1')?.missing,
-    ['缺原声识别：未配置原声识别服务']);
-  assert.equal(unconfigured.items.find(item => item.logicalCode === 'VO1')?.speechText, null);
-
-  console.log('viral-material-catalog: 素材清单字段、平台过滤、缺画面/缺原声、无编号排除通过');
+  console.log('viral-material-catalog: 清单去重、结构字段、平台合并、计划/实际原声与缺口语义通过');
 } finally {
   db.close();
   fs.rmSync(root, { recursive: true, force: true });

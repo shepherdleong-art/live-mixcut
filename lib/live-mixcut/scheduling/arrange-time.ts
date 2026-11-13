@@ -10,7 +10,7 @@ import {
   BORROW_MAX_US, MIN_FILLER_US, SCHEDULING_FPS, SCHEDULING_VERSION, SPEECH_MARGIN_US, TAIL_US,
 } from './types.ts';
 import { timeUsToFrameCeil, timeUsToFrameFloor, timeUsToFrameNearest } from '../../media-core/render-contract.ts';
-import { stripEmoji } from './text.ts';
+import { isVoiceOver, stripEmoji } from './text.ts';
 import { relatedAssetIds } from './voice.ts';
 
 const FRAME_US = 1_000_000 / SCHEDULING_FPS;
@@ -89,9 +89,9 @@ export function voiceFrames(file: SchedulingFile): PictureRange {
   const range = voiceUsableRange(file);
   const speech = file.speech;
   const headLimit = speech?.headCutEndUs ?? 0;
-  const tailLimit = Math.min(file.durationUs, speech?.tailCutStartUs ?? file.durationUs);
-  const inFrame = frameWithin(range.inUs, headLimit, Number.POSITIVE_INFINITY);
-  return { inFrame, outFrame: Math.max(inFrame + 1, frameWithin(range.outUs, 0, tailLimit)) };
+  const tailLimit = Math.min(file.usableOutUs, file.durationUs, speech?.tailCutStartUs ?? file.durationUs);
+  const inFrame = frameWithin(Math.max(file.usableInUs, range.inUs), headLimit, Number.POSITIVE_INFINITY);
+  return { inFrame, outFrame: Math.max(inFrame + 1, frameWithin(Math.min(tailLimit, range.outUs), 0, tailLimit)) };
 }
 
 function numericSeed(scriptNumber: string, copyIndex: number): number {
@@ -382,7 +382,9 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
     if (usage.role === 'muted') marks.push({ type: 'muted-vo', logicalCode: usage.logicalCode });
   }
   for (const slot of plan.unusedSlots) {
-    marks.push({ type: slot.logicalCode.startsWith('VO') ? 'unused-vo' : 'unused-shot',
+    const isVo = materials.find(material => material.logicalCode === slot.logicalCode)?.isVo
+      ?? isVoiceOver(slot.logicalCode);
+    marks.push({ type: isVo ? 'unused-vo' : 'unused-shot',
       logicalCode: slot.logicalCode, reason: slot.reason });
   }
 

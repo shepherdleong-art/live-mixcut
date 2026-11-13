@@ -162,26 +162,29 @@ async function seed(projectId, batchId) {
     const { VIDEO_ACTION_ANALYSIS_METHOD: method } = await import('../lib/media-core/adapters/video-analysis.ts');
     const ExcelJS = (await import('exceljs')).default;
 
-    const file = path.join(root, 'shot.mp4');
-    await runFfmpeg(['-f', 'lavfi', '-i', 'color=red:s=64x64:r=24:d=1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', file]);
-    const asset = await registerManagedCopy(db, projectId, { sourcePath: file });
-    const g1 = registerFormulaAssetBinding(db, projectId, batchId, { assetId: asset,
+    let colorSeed = 0x304050;
+    const makeAsset = async (name, withAudio = false) => {
+      colorSeed = (colorSeed + 0x1d47) & 0xffffff;
+      const file = path.join(root, `${name}.mp4`);
+      const color = `0x${colorSeed.toString(16).padStart(6, '0')}`;
+      await runFfmpeg(withAudio
+        ? ['-f', 'lavfi', '-i', `color=${color}:s=64x64:r=24:d=2`, '-f', 'lavfi',
+          '-i', 'sine=frequency=440:duration=2', '-c:a', 'aac', '-c:v', 'libx264',
+          '-pix_fmt', 'yuv420p', '-shortest', '-y', file]
+        : ['-f', 'lavfi', '-i', `color=${color}:s=64x64:r=24:d=1`, '-c:v', 'libx264',
+          '-pix_fmt', 'yuv420p', '-y', file]);
+      return registerManagedCopy(db, projectId, { sourcePath: file });
+    };
+    const visualAsset = await makeAsset('shot-visual');
+    const voiceAsset = await makeAsset('shot-voice', true);
+    const g1 = registerFormulaAssetBinding(db, projectId, batchId, { assetId: visualAsset,
       sourcePath: '素材/G1_钩子镜头_悬念-抗造_淘宝信息流_单人出镜_猫爪划皮面.mp4' });
-    const vo1 = registerFormulaAssetBinding(db, projectId, batchId, { assetId: asset,
+    const vo1 = registerFormulaAssetBinding(db, projectId, batchId, { assetId: voiceAsset,
       sourcePath: `素材/VO1_通用口播话术_口播-真人_全平台_单人出镜_“${VO_LINE}”.mp4` });
-    const notes = readFormulaMaterialNotes(db, projectId, batchId);
-    const vision = { id: 'fake-vision', name: '假画面', model: 'fake/1', analyze: async () => ({
-      method, durationUs: 3_000_000, summary: '猫爪划过皮面', sellingPoints: [], semanticTags: [],
-      qualityIssues: [], coverFrameTimesUs: [],
-      usableRanges: [{ startUs: 600_000, endUs: 2_500_000, qualityScore: 0.9 }],
-      scenes: [{ startUs: 0, endUs: 3_000_000, description: '猫爪划过皮面', labels: [], qualityScore: 0.9 }],
-    }) };
-    await organizeFormulaMaterialNotes(db, projectId, batchId,
-      { expectedRevision: notes.revision, bindingIds: [g1.id] }, vision);
     const speechService = captureFormulaSpeechService();
     saveFormulaSourceSpeechCache(db, projectId, { contentFingerprint: vo1.contentFingerprint,
       serviceIdentityJson: JSON.stringify(speechService.identity),
-      result: { algorithmVersion: 'formula-source-speech/1', executionReady: false, assetId: asset,
+      result: { algorithmVersion: 'formula-source-speech/1', executionReady: false, assetId: voiceAsset,
         contentFingerprint: vo1.contentFingerprint, status: 'transcribed', sourceId: 'fixture-source',
         mediaDurationUs: 5_000_000, reviewStatus: 'pending', text: `三二一开始。${VO_LINE}OK.`,
         words: [
@@ -189,6 +192,23 @@ async function seed(projectId, batchId) {
           { text: '养猫三年', startUs: 1_200_000, endUs: 2_000_000 },
           { text: '我终于敢买真皮沙发了', startUs: 2_000_000, endUs: 3_800_000 },
         ], audioStreamIndex: 0, transcriptionIdentity: null } });
+    const notes = readFormulaMaterialNotes(db, projectId, batchId);
+    const vision = { id: 'fake-vision', name: '假画面', model: 'fake/1',
+      analyze: async ({ sourceName }) => {
+        const voice = sourceName?.includes('VO1');
+        return {
+          method, durationUs: 3_000_000, summary: voice ? '人物对镜头说话' : '猫爪划过皮面',
+          sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrameTimesUs: [],
+          usableRanges: [{ startUs: 600_000, endUs: 2_500_000, qualityScore: 0.9 }],
+          scenes: [{ startUs: 0, endUs: 3_000_000, description: voice ? '人物对镜头说话' : '猫爪划过皮面',
+            labels: [], qualityScore: 0.9 }],
+          speechObservation: voice
+            ? { onCamera: 'yes', reason: '人物对镜头说话' }
+            : { onCamera: 'no', reason: '猫爪划过皮面，无对镜口播' },
+        };
+      } };
+    await organizeFormulaMaterialNotes(db, projectId, batchId,
+      { expectedRevision: notes.revision, bindingIds: [g1.id, vo1.id] }, vision);
 
     const now = new Date().toISOString();
     const libraryId = 'ui-lib-1';

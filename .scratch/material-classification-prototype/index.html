@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>素材文件夹 · 实拍混剪原型 v2</title>
+<link rel="stylesheet" href="prototype.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="identity"><span id="appmark" class="appmark"></span><strong>实拍混剪</strong><span class="task-name">PS866</span><span class="prototype-label">原型 v2</span></div>
+    <nav id="steps" class="steps" aria-label="制作流程"></nav>
+    <div class="top-actions"><span id="saved" class="saved" role="status"></span><button id="reset" class="btn ghost">重置</button><button id="nextStep" class="btn primary">进入脚本</button></div>
+  </header>
+  <div id="workarea" class="workarea">
+    <aside id="sidebar" class="sidebar" aria-label="素材文件夹"></aside>
+    <main class="library">
+      <div class="library-toolbar">
+        <div class="folder-heading"><h1 id="folderTitle">全部素材</h1><span id="folderTotal" class="muted"></span></div>
+        <div class="search-wrap"><span id="searchIcon"></span><input id="search" type="search" aria-label="搜索素材" placeholder="搜索素材"></div>
+        <button id="multiToggle" class="btn" aria-pressed="false">多选</button>
+        <label class="size-control" title="缩略图大小"><span class="sr-only">缩略图大小</span><select id="tileSize" aria-label="缩略图大小"><option value="small">小图</option><option value="medium" selected>中图</option><option value="large">大图</option></select></label>
+        <div class="view-toggle"><button id="gridView" class="active" aria-label="网格视图"></button><button id="listView" aria-label="列表视图"></button></div>
+      </div>
+      <div id="batchbar" class="batchbar hidden"><label class="check-label"><input id="selectAll" type="checkbox" aria-label="全选当前列表">全选当前列表</label><span id="selectedCount"></span><span class="spacer"></span><button id="batchCategory" class="btn primary small">修改所属文件夹</button><button id="exitMulti" class="btn ghost small">退出多选</button></div>
+      <div id="assetScroll" class="asset-scroll"><div id="assetGrid" class="grid size-medium"></div></div>
+      <div class="library-status"><span id="libraryStatus"></span><span class="spacer"></span><button id="undo" class="text-btn" disabled>撤销修改</button><span class="demo-label">演示素材</span></div>
+    </main>
+    <aside id="inspector" class="inspector" aria-label="素材预览与分类">
+      <div class="preview-head"><div class="preview-heading"><h2 id="previewTitle"></h2><p id="previewFilename"></p></div><button id="expandPreview" class="btn ghost iconbtn" aria-label="放大预览" title="放大预览"></button><button id="closeInspector" class="btn ghost iconbtn mobile-close" aria-label="关闭素材预览"></button></div>
+      <div class="video-stage" id="videoStage"><video id="preview" controls playsinline preload="metadata" aria-label="素材视频预览"></video><div id="previewEmpty" class="preview-empty hidden">选择素材，即可预览</div></div>
+      <div class="transport"><button id="prevAsset" class="btn ghost iconbtn" aria-label="上一条素材" title="上一条（←）"></button><span id="previewPosition" class="position"></span><button id="nextAsset" class="btn ghost iconbtn" aria-label="下一条素材" title="下一条（→）"></button><span class="spacer"></span><button id="playRange" class="btn ghost small">播放有效片段</button><button id="editDetails" class="btn ghost small">片段 / 说明</button></div>
+      <section id="classPanel" class="class-panel"><div class="class-heading"><h3>所属文件夹</h3><span id="categorySaved">勾选即保存，可多选</span></div><div id="categoryOptions" class="category-options"></div><p id="movedHint" class="moved-hint hidden"></p></section>
+    </aside>
+  </div>
+  <main id="scriptPage" class="script-page hidden"></main>
+</div>
+<dialog id="dialog" aria-labelledby="dialogTitle"></dialog>
+<dialog id="lightbox" class="lightbox" aria-labelledby="largeTitle">
+  <div class="large-head"><div><h2 id="largeTitle"></h2><p id="largeFilename"></p></div><span class="spacer"></span><span class="key-hint">← → 切换素材 · 空格播放</span><button id="closeLarge" class="btn ghost iconbtn" aria-label="关闭大图预览"></button></div>
+  <div class="large-layout"><div class="large-player"><video id="largeVideo" controls playsinline aria-label="大图素材视频"></video><div class="large-transport"><button id="largePrev" class="btn ghost">上一条</button><span id="largePosition"></span><button id="largeNext" class="btn ghost">下一条</button></div></div><aside class="large-categories"><h3>所属文件夹</h3><p class="muted">勾选后自动保存</p><div id="largeCategories" class="category-options"></div></aside></div>
+</dialog>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script src="prototype-data.js"></script>
+<script src="prototype.js"></script>
+</body>
+</html>

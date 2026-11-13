@@ -4,7 +4,8 @@ import type { FormulaMaterialNoteItem } from './material-notes.ts';
 export function usableMaterialNote(note: FormulaMaterialNoteItem) {
   // 画面分析成功或人工核对过的说明里，命名与表格的差异只提示，不挡自动选片；
   // 只有程序底稿时仍然拦，等人工核对。
-  const confirmed = note.profile?.provenance.visualObservation === true || note.profile?.origin === 'manual';
+  const confirmed = note.profile?.provenance.visualObservation === true
+    || Boolean(note.profile?.manualFields.includes('description'));
   const conflicted = Boolean(note.profile?.content.conflicts?.length);
   return !note.excluded && !note.stale && !!note.profile && (confirmed || !conflicted)
     && !/信息不足|无法判断|无法确定|不能确定/.test(note.profile.content.description);

@@ -45,7 +45,8 @@ function buildSlots(input: SchedulingInput): SlotState[] {
   const { script } = input;
   return script.codes.map((code, index) => {
     const direct = input.materials.find(material => material.logicalCode === code) ?? null;
-    const isVo = isVoiceOver(code);
+    // 新自动编号没有旧前缀语义；有材料事实时只认材料里的类型。
+    const isVo = direct?.isVo ?? isVoiceOver(code);
     let material = direct;
     let substitution: SchedulingSubstitution | null = null;
     let file: SchedulingFile | null = null;
@@ -184,8 +185,9 @@ function substituteMissingSlots(input: SchedulingInput, items: DraftItem[]): str
   for (const item of items) {
     if (item.kind !== 'shot' || item.dropped || item.file || item.substitution) continue;
     const lineIndexes = item.lines;
+    const direct = input.materials.find(material => material.logicalCode === item.code);
     // 缺的口播镜头当一个普通镜头位置：先从全景展示挑，再从全景体验挑。
-    if (isVoiceOver(item.code)) {
+    if (direct?.isVo ?? isVoiceOver(item.code)) {
       const file = pickFromPools(input.materials, used);
       if (file) {
         item.substitution = { replacedCode: item.code, from: input.materials.some(material => material.wide
@@ -195,7 +197,8 @@ function substituteMissingSlots(input: SchedulingInput, items: DraftItem[]): str
       continue;
     }
     const related = relatedAssetIds(input.judgment, lineIndexes);
-    const sameKind = input.materials.filter(material => !material.isVo && material.kind === slotKind(item.code))
+    const sameKind = input.materials.filter(material => !material.isVo
+      && material.kind === (direct?.kind ?? slotKind(item.code)))
       .flatMap(material => material.files);
     let file = pickRelatedFile(related, sameKind, used);
     if (file) {

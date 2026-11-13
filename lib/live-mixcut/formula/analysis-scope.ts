@@ -1,8 +1,9 @@
 /**
- * 「分析画面」做哪些素材：只做这次要生成的那几条脚本用到的编号。
+ * 「分析素材」和「生成前检查」各自的范围。
  *
- * 画面分析按素材段收费，没选中的脚本不该跟着花钱。分析入口、生成前检查和界面上的
- * 「待分析」计数都走这里同一份范围，避免三处各写一遍筛选后口径对不上。
+ * 分析入口从票 05 起默认覆盖当前素材池中所有可用、非预览原片：没有脚本、
+ * 没有旧编号、没被公式引用也照样补齐资料。生成前检查仍按这次要生成的
+ * 脚本用到的编号收窄，不会因为分析范围变宽就多看别的脚本文案。
  */
 import type Database from 'better-sqlite3';
 import { getFormulaCollection } from './collection-store.ts';
@@ -10,9 +11,9 @@ import { readFormulaInputs } from './import-store.ts';
 import type { FormulaScriptRow } from './workbook.ts';
 
 export interface FormulaAnalysisScope {
-  /** 这次「分析画面」要处理的编号；null 表示不按编号收窄，整批非口播素材都算（还没导入脚本）。 */
+  /** null 表示不按编号收窄；分析入口固定为整批可用素材。 */
   codes: string[] | null;
-  /** 范围是怎么来的：选中脚本 / 全部脚本 / 整批素材。界面据此说明为什么是这个数。 */
+  /** 范围是怎么来的：整批素材 / 全部脚本 / 选中脚本。 */
   basis: 'selected-scripts' | 'all-scripts' | 'all-materials';
 }
 
@@ -32,12 +33,23 @@ function selectedScriptKeys(db: Database.Database, collectionId: string): string
 }
 
 /**
- * 范围：选中的脚本用到的编号。还没保存过选择、或选择对不上任何脚本时退回全部脚本；
- * 连脚本都没导入才退回整批素材。
- *
- * `scripts` 可传入调用方已经读过的行，省掉重复解析整张脚本表。
+ * 「分析素材」的默认范围：整批素材。界面再按 available/excluded 过滤；
+ * 已分析、已归类的结果按缓存复用，不影响这里仍列出全部可补资料的原片。
  */
-export function readFormulaAnalysisScope(db: Database.Database, projectId: string, batchId: string,
+export function readFormulaAnalysisScope(): FormulaAnalysisScope {
+  return { codes: null, basis: 'all-materials' };
+}
+
+/** 分析入口不按编号收窄；保留函数是为了调用方统一判断。 */
+export function inFormulaAnalysisScope(): boolean {
+  return true;
+}
+
+/**
+ * 生成前检查的范围：这次要生成的脚本用到的编号。选中脚本、全部脚本、
+ * 整批素材依次退回；formulaMaterialAnalysisGap 只在有脚本引用时算缺口。
+ */
+export function readFormulaScriptScope(db: Database.Database, projectId: string, batchId: string,
   scripts?: readonly FormulaScriptRow[]): FormulaAnalysisScope {
   const collection = getFormulaCollection(db, projectId, batchId);
   const rows = scripts ?? (readFormulaInputs(db, projectId, batchId).scripts?.rows ?? [])
@@ -47,10 +59,4 @@ export function readFormulaAnalysisScope(db: Database.Database, projectId: strin
   if (codes.size) return { codes: [...codes], basis: 'selected-scripts' };
   const all = new Set(rows.flatMap(row => row.codes));
   return all.size ? { codes: [...all], basis: 'all-scripts' } : { codes: null, basis: 'all-materials' };
-}
-
-/** 这段素材是否在本次分析范围内。范围按编号收窄时，没填编号的素材不算在内。 */
-export function inFormulaAnalysisScope(scope: FormulaAnalysisScope, logicalCode: string | null): boolean {
-  if (!scope.codes) return true;
-  return Boolean(logicalCode) && scope.codes.includes(logicalCode!);
 }

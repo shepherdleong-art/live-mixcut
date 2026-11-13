@@ -24,7 +24,19 @@ export async function GET(
   }
   try {
     await assertBatchApiReady();
-    const media = await materializeProjectAssetThumbnail(getDb(), projectId, assetId);
+    const requestedFit = request.nextUrl.searchParams.get('fit');
+    if (requestedFit !== null && requestedFit !== 'source') {
+      return NextResponse.json({ error: 'invalid_fit', message: '缩略图形制无效' }, {
+        status: 400,
+        headers: BATCH_NO_STORE_HEADERS,
+      });
+    }
+    const media = await materializeProjectAssetThumbnail(
+      getDb(),
+      projectId,
+      assetId,
+      requestedFit === 'source' ? 'source' : 'cover',
+    );
     return projectAssetMediaResponse(request, media.absolutePath, 'image/jpeg', PROJECT_ASSET_THUMBNAIL_HEADERS);
   } catch (error) {
     return batchRouteErrorResponse(error, 'asset_thumbnail_failed', '素材缩略图生成失败');

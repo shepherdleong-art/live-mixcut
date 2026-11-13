@@ -20,9 +20,12 @@ async function read<T>(response: Response): Promise<T> {
 
 export interface FormulaInputSummary { batchId: string; videoSources: number; scripts: number }
 
-export default function FormulaImportPanel({ projectId, batchId, step, onSummary, onGenerated, onInputRevised, progress, readOnly: outerReadOnly }: {
+export default function FormulaImportPanel({ projectId, batchId, step, onSummary, onGenerated, onInputRevised, onEnterScripts, progress, readOnly: outerReadOnly }: {
   projectId: string; batchId: string; step: 0 | 1; onSummary: (summary: FormulaInputSummary) => void;
-  onGenerated: () => Promise<void>; onInputRevised: () => Promise<void>; progress?: ReactNode; readOnly: boolean;
+  onGenerated: () => Promise<void>; onInputRevised: () => Promise<void>;
+  /** 「进入脚本」只是导航，不检查播放、浏览或人工修改。 */
+  onEnterScripts: () => void;
+  progress?: ReactNode; readOnly: boolean;
 }) {
   const [inputs, setInputs] = useState<FormulaInputsView | null>(null);
   const [session, setSession] = useState<FormulaImportSessionView | null>(null);
@@ -218,24 +221,43 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
   // 表头全部对上时直接读入，不显示识别入口；只有对不上才让用户选模型。
   const headersRead = Boolean(session?.preview.sheets.length && session.preview.mapping.length === session.preview.sheets.length);
   const needsMapping = Boolean(session && !headersRead);
+  const aiLocked = modelLocks.size > 0 || aiRunning || aiRequested || stoppingAi;
+  const workspaceNotice = <>
+    {readOnly && <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-hairline bg-surface-subtle p-2">
+      <p className="text-xs text-ink-secondary">这次制作的输入已锁定。点「修改输入」可调整素材、脚本、音色和包装；旧成片与导出包会保留。</p>
+      {inputs?.editing.canRevise && <button type="button" className="btn-secondary" disabled={busy} onClick={() => void beginInputRevision()}>
+        {busy ? '正在打开…' : '修改输入'}
+      </button>}
+    </div>}
+    {inputs?.editing.revisionId && <p role="status" className="mb-2 rounded-lg border border-hairline bg-surface-subtle p-2 text-xs text-ink">
+      正在修改下一轮制作的输入。第二步点「生成」后才用新输入重新制作。
+    </p>}
+    {error && <p role="alert" className="mb-2 text-xs text-fail">{error}</p>}
+    {message && <p role="status" className="mb-2 text-xs text-ok">{message}</p>}
+  </>;
   return (
-    <section className="min-h-0 flex-1 space-y-4 overflow-auto p-4" aria-label="实拍公式混剪输入">
+    <section className={step === 0 ? 'flex min-h-0 flex-1 flex-col overflow-hidden'
+      : 'min-h-0 flex-1 space-y-4 overflow-auto p-4'} aria-label="实拍公式混剪输入">
       {step === 1 && <div ref={progressElement}>{progress}</div>}
-      {readOnly && <div className="card flex flex-wrap items-center justify-between gap-3 p-4">
+      {step === 1 && readOnly && <div className="card flex flex-wrap items-center justify-between gap-3 p-4">
         <p className="text-sm text-ink-secondary">这次制作的输入已锁定。点「修改输入」可调整素材、脚本、音色和包装；旧成片与导出包会保留。</p>
         {inputs?.editing.canRevise && <button type="button" className="btn-secondary" disabled={busy} onClick={() => void beginInputRevision()}>
           {busy ? '正在打开…' : '修改输入'}
         </button>}
       </div>}
-      {inputs?.editing.revisionId && <p role="status" className="rounded-xl border border-hairline bg-surface-subtle p-3 text-sm text-ink">
+      {step === 1 && inputs?.editing.revisionId && <p role="status" className="rounded-xl border border-hairline bg-surface-subtle p-3 text-sm text-ink">
         正在修改下一轮制作的输入。上一次成片仍可查看；第二步点「生成」后，使用新输入重新制作。
       </p>}
-      {busy && <p role="status" className="text-sm text-ink-secondary">正在处理…</p>}
-      {error && <p role="alert" className="text-sm text-fail">{error}</p>}
-      {message && <p role="status" className="text-sm text-ok">{message}</p>}
-      <AiModelBar choice={aiModel} locked={modelLocks.size > 0 || aiRunning || aiRequested || stoppingAi} />
-      {step === 0 && inputs && <fieldset disabled={readOnly}><FormulaVideoImportPanel projectId={projectId} batchId={batchId} inputRevision={inputs.revision} readOnly={readOnly} onChanged={load}
-        aiModelId={aiModelId} onModelLock={setModelLock} /></fieldset>}
+      {step === 1 && busy && <p role="status" className="text-sm text-ink-secondary">正在处理…</p>}
+      {step === 1 && error && <p role="alert" className="text-sm text-fail">{error}</p>}
+      {step === 1 && message && <p role="status" className="text-sm text-ok">{message}</p>}
+      {step === 1 && <AiModelBar choice={aiModel} locked={aiLocked} />}
+      {step === 0 && inputs && <fieldset disabled={readOnly} className="flex min-h-0 flex-1 flex-col">
+        <FormulaVideoImportPanel projectId={projectId} batchId={batchId} inputRevision={inputs.revision} readOnly={readOnly} onChanged={load}
+          onEnterScripts={onEnterScripts}
+          aiModelId={aiModelId} onModelLock={setModelLock} notice={workspaceNotice}
+          aiControls={<AiModelBar choice={aiModel} locked={aiLocked} />} />
+      </fieldset>}
       {step === 1 && <ViralScriptPanel projectId={projectId} batchId={batchId} source={scriptSource} onSourceChange={setScriptSource} readOnly={readOnly}
         onInputChanged={load} aiModelId={aiModelId} onModelLock={setModelLock}
         importView={<>
@@ -315,7 +337,7 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
           await load();
           window.requestAnimationFrame(() => progressElement.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
         }} />}
-      <p className="text-sm text-ink-secondary">{step === 0 ? '素材准备好后，进入第二步选择脚本、声音和包装，再点击生成。' : '制作中可以离开页面，已就绪的成片可先进入第三步检查。'}</p>
+      {step === 1 && <p className="text-sm text-ink-secondary">制作中可以离开页面，已就绪的成片可先进入第三步检查。</p>}
     </section>
   );
 }

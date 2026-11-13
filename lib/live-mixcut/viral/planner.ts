@@ -14,7 +14,6 @@
  * - 最后一行优先全景展示、全景体验；
  * - 按份次轮转处理，排不满规矩的份少出并写明原因。
  */
-import { parseMaterialFilename } from '../formula/parse.ts';
 import {
   estimateSeconds, naturalCompare, round1, usableSecondsOf,
 } from './common.ts';
@@ -62,7 +61,6 @@ interface ShotGroup {
   code: string;
   items: ViralMaterialItem[];
   isVo: boolean;
-  voLine: string | null;
   wide: boolean;
   wideExperience: boolean;
 }
@@ -119,8 +117,17 @@ interface SkipPlan {
   reason: string;
 }
 
+const voiceLineOf = (item: ViralMaterialItem): string | null => {
+  const line = item.voiceReference?.text ?? item.voLine;
+  return typeof line === 'string' && line.trim() ? line.trim() : null;
+};
+
+/**
+ * 只有真的能提供引用文本的口播素材才按口播镜头排；
+ * 口播判断为真、但确认没有可用原声的素材仍可作为画面使用。
+ */
 const isVoiceOverItem = (item: ViralMaterialItem): boolean =>
-  item.voiceOver || item.category.toUpperCase() === 'VO' || /^VO/.test(item.logicalCode.toUpperCase());
+  item.voiceOver && voiceLineOf(item) !== null;
 
 const itemPlatformOk = (item: ViralMaterialItem, platform: ViralPlatform): boolean =>
   item.platforms.length === 0 || item.platforms.includes(platform);
@@ -128,23 +135,26 @@ const itemPlatformOk = (item: ViralMaterialItem, platform: ViralPlatform): boole
 const groupPlatformOk = (group: ShotGroup, platform: ViralPlatform): boolean =>
   group.items.some(item => itemPlatformOk(item, platform));
 
-/** 素材清单按编号归组；同一编号的多份文件只算一个镜头。 */
+/**
+ * 素材清单按编号归组；同一编号的多份文件只算一个镜头。
+ * 统一清单已经按素材身份去重；这里再防一层，旧快照里同素材多个别名也不会重复计权。
+ */
 function buildGroups(materials: readonly ViralMaterialItem[]): Map<string, ShotGroup> {
   const groups = new Map<string, ShotGroup>();
+  const seenAssets = new Set<string>();
   for (const item of materials) {
     const code = String(item.logicalCode ?? '').trim();
-    if (!code) continue;
+    if (!code || seenAssets.has(item.assetId)) continue;
+    seenAssets.add(item.assetId);
     let group = groups.get(code);
     if (!group) {
-      group = { code, items: [], isVo: false, voLine: null, wide: false, wideExperience: false };
+      group = { code, items: [], isVo: false, wide: false, wideExperience: false };
       groups.set(code, group);
     }
     group.items.push(item);
     if (isVoiceOverItem(item)) group.isVo = true;
-    if (!group.voLine && item.voLine) group.voLine = item.voLine;
-    const parsed = parseMaterialFilename(item.fileName);
-    if (parsed.wide) group.wide = true;
-    if (parsed.wideExperience) group.wideExperience = true;
+    if (item.wide) group.wide = true;
+    if (item.wideExperience) group.wideExperience = true;
   }
   for (const group of groups.values()) {
     group.items.sort((left, right) => naturalCompare(left.assetId, right.assetId));
@@ -208,11 +218,14 @@ function buildRankings(
   return result;
 }
 
-/** 口播原句和素材文件名的口播台词按去标点的文本比。 */
+/** 口播原句和统一原声引用（或旧快照台词）按去标点的文本比。 */
 function groupHasVoiceOverLine(group: ShotGroup, phrase: string): boolean {
   const target = normalizeVoiceOverText(phrase);
   if (!target) return false;
-  return group.items.some(item => item.voLine !== null && normalizeVoiceOverText(item.voLine) === target);
+  return group.items.some(item => {
+    const line = voiceLineOf(item);
+    return line !== null && normalizeVoiceOverText(line) === target;
+  });
 }
 
 export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
@@ -230,7 +243,9 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
   }
 
   const voPhrases = Array.from(
-    new Set(groupList.filter(group => group.isVo).map(group => group.voLine).filter((line): line is string => !!line)),
+    new Set(groupList.filter(group => group.isVo)
+      .flatMap(group => group.items.map(voiceLineOf))
+      .filter((line): line is string => Boolean(line))),
   );
   const declaredVoLines = input.voLines ?? [];
   const voNoteByLine = new Map<string, string>();
@@ -457,7 +472,10 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
             .filter(
               candidate =>
                 candidate.isVo &&
-                candidate.items.some(item => item.voLine !== null && normalizeVoiceOverText(item.voLine) === phraseKey) &&
+                candidate.items.some(item => {
+                  const line = voiceLineOf(item);
+                  return line !== null && normalizeVoiceOverText(line) === phraseKey;
+                }) &&
                 groupPlatformOk(candidate, scriptItem.platform) &&
                 !draftCodes.has(candidate.code) &&
                 usageOf(candidate.code) === 0,
@@ -468,7 +486,10 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
             const anySameLine = groupList.some(
               candidate =>
                 candidate.isVo &&
-                candidate.items.some(item => item.voLine !== null && normalizeVoiceOverText(item.voLine) === phraseKey) &&
+                candidate.items.some(item => {
+                  const line = voiceLineOf(item);
+                  return line !== null && normalizeVoiceOverText(line) === phraseKey;
+                }) &&
                 groupPlatformOk(candidate, scriptItem.platform),
             );
             skip = {

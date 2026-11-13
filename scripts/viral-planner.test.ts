@@ -346,8 +346,8 @@ const flags = (film: ViralPlannedFilm): ViralPlannerFlag[] => film.slots.flatMap
     material('N1'),
     material('N2'),
     material('N3'),
-    material('W1', { fileName: 'W1_产品卖点展示_整体外观_全平台_无人出镜.mp4' }),
-    material('P9', { fileName: 'P9_人物使用-体验_全景_全平台_单人出镜.mp4' }),
+    material('W1', { wide: true }),
+    material('P9', { wideExperience: true }),
   ];
   const scripts = [
     script('A', '抖音', [line(0, '看这个靠背。'), line(1, '点下方看看。', { paragraph: 'cta' })]),

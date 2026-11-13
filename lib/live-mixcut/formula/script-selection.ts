@@ -7,6 +7,7 @@
  */
 import { isVoiceOver, rotationIndex, slotKind } from '../scheduling/text.ts';
 import { parseMaterialFilename } from './parse.ts';
+import { isViralPlatformUsable, type ViralPlatform } from '../viral/platforms.ts';
 
 export const FORMULA_SELECTION_VERSION = 'formula-script-selection/1' as const;
 
@@ -14,6 +15,18 @@ export interface FormulaSelectableFile {
   assetId: string;
   contentFingerprint: string;
   fileName: string;
+  /** 新快照的明确资料。没有这组字段时，继续按旧文件名兼容推断。 */
+  material?: FormulaSelectableMaterialFacts;
+}
+
+export interface FormulaSelectableMaterialFacts {
+  kind: string;
+  voiceType: 'yes' | 'no' | 'unknown';
+  voiceOver: boolean;
+  plannedLine: string | null;
+  wide: boolean;
+  wideExperience: boolean;
+  platforms: ViralPlatform[];
 }
 
 /** 素材绑定；和数据库里的绑定一一对应，调用方把不可用的也一起给进来。 */
@@ -30,8 +43,11 @@ export interface FormulaSelectedCode {
   isVo: boolean;
   /** 口播台词（文件名里 “ ” 中间的字）；不是口播时为 null。 */
   voLine: string | null;
+  /** 计划台词的准确字段；旧文件名兼容时与 voLine 相同。 */
+  plannedLine: string | null;
   wide: boolean;
   wideExperience: boolean;
+  platforms: ViralPlatform[];
   /** 这个编号全部可用文件，按 assetId 排序；轮换按这个顺序数。 */
   files: FormulaSelectableFile[];
   /** 按轮换选中的文件；缺号时为 null。 */
@@ -57,13 +73,18 @@ export function selectFormulaScript(input: {
   copyIndex: number;
   codes: readonly string[];
   bindings: readonly FormulaSelectionBinding[];
+  /** 新快照才传；明确平台限制按公式脚本的平台筛选。旧请求不传，保持原行为。 */
+  platform?: ViralPlatform | null;
 }): FormulaScriptSelection {
   const filesByCode = new Map<string, FormulaSelectableFile[]>();
   for (const binding of input.bindings) {
     if (!binding.logicalCode || !binding.available || binding.excludedReason) continue;
+    if (input.platform && binding.material
+      && !isViralPlatformUsable(binding.material.platforms, input.platform)) continue;
     const files = filesByCode.get(binding.logicalCode) ?? [];
     if (files.some(file => file.assetId === binding.assetId)) continue;
-    files.push({ assetId: binding.assetId, contentFingerprint: binding.contentFingerprint, fileName: binding.fileName });
+    files.push({ assetId: binding.assetId, contentFingerprint: binding.contentFingerprint, fileName: binding.fileName,
+      ...(binding.material ? { material: binding.material } : {}) });
     filesByCode.set(binding.logicalCode, files);
   }
   // 按 assetId 排序，同一份资料每次选到的文件都一样。
@@ -78,13 +99,16 @@ export function selectFormulaScript(input: {
     const files = filesByCode.get(logicalCode) ?? [];
     const file = files.length ? files[rotationIndex(input.scriptNumber, input.copyIndex - 1, files.length)] : null;
     const parsed = parseMaterialFilename(file?.fileName ?? '');
+    const facts = file?.material;
     codes.push({
       logicalCode,
-      kind: slotKind(logicalCode),
-      isVo: isVoiceOver(logicalCode),
-      voLine: parsed.voLine,
-      wide: parsed.wide,
-      wideExperience: parsed.wideExperience,
+      kind: facts ? facts.kind : slotKind(logicalCode),
+      isVo: facts ? facts.voiceOver : isVoiceOver(logicalCode),
+      voLine: facts ? facts.plannedLine : parsed.voLine,
+      plannedLine: facts ? facts.plannedLine : parsed.voLine,
+      wide: facts ? facts.wide : parsed.wide,
+      wideExperience: facts ? facts.wideExperience : parsed.wideExperience,
+      platforms: facts ? [...facts.platforms] : [...parsed.platforms],
       files,
       file,
       missing: file === null,

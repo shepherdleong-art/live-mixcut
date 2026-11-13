@@ -67,9 +67,10 @@ export async function POST(request: NextRequest, route: { params: Promise<{ id: 
       throw new BatchDomainError('invalid_input', '画面分析模型格式无效');
     }
     const requested = new Set<string>(body.bindingIds ?? notes.defaultSelection);
-    const requiresVision = notes.items.some(item => requested.has(item.bindingId) && !item.voiceOver && !item.analysis);
+    // 缺画面、或只有旧观察缓存需要补归类时都要模型；纯本地归类不需要。
+    const requiresModel = notes.items.some(item => requested.has(item.bindingId) && item.needsModel);
     let model: VideoContentModel | null = null;
-    if (requiresVision) {
+    if (requiresModel) {
       if (typeof body.visionProviderId !== 'string' || !body.visionProviderId) throw new BatchDomainError('invalid_input', '请先选「AI 模型」');
       try { model = await resolveVideoContentModel(body.visionProviderId); }
       catch { throw new BatchDomainError('invalid_input', '所选画面分析模型未配置或不可用，可先手动填写素材说明'); }
