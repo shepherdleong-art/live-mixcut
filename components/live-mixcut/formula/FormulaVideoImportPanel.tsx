@@ -496,7 +496,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
     : '';
   return <div className="card space-y-3 p-4" aria-label="实拍视频导入与分析素材">
     <div><h2 className="text-base font-semibold text-ink">导入素材与分析画面</h2>
-      <p className="mt-1 text-sm text-ink-secondary">选择视频或整个文件夹，系统会分批复制到项目中，按文件名直接读出编号、素材分组、平台标注、口播台词和全景标记。导入不会调用 AI。勾选素材、选好画面模型，点一次「分析素材」：程序先读文件名和素材表，再让画面模型看非口播素材。口播镜头不看画面。原文件保持不变。</p></div>
+      <p className="mt-1 text-sm text-ink-secondary">选择视频或整个文件夹，系统会保留原文件名和来源路径；没有编号的素材自动获得软件编号，不需要手工改名。旧文件名里的编号、素材分组、平台标注、口播台词和全景标记仍作为兼容资料读取。导入不会调用 AI，也不移动或重命名原文件。勾选素材、选好画面模型，点一次「分析素材」：程序先整理已有资料，再让画面模型看非口播素材。口播镜头不看画面。</p></div>
     <div className="space-y-2 rounded-lg border border-hairline bg-surface-subtle p-3">
       <p className="text-sm font-medium text-ink">导入素材</p>
       <div className="flex flex-wrap gap-4">
@@ -509,7 +509,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
             onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; if (files.length) void upload(files); }} />
         </label>
       </div>
-      <p className="text-xs text-ink-tertiary">单文件不超过 256 MiB；每次请求不超过 100 个文件、512 MiB。关闭页面后可重新选择原文件夹，已保存且内容相同的文件会跳过。同一编号的几份文件会全部列出，生成时按脚本号轮流使用。</p>
+      <p className="text-xs text-ink-tertiary">单文件不超过 256 MiB；每次请求不超过 100 个文件、512 MiB。关闭页面后可重新选择原文件夹，已保存且内容相同的文件会跳过。同内容的新来源不重复算一条素材；同名但内容不同会分别保存。同一编号的几份文件会全部列出，生成时按脚本号轮流使用。</p>
       {progress && <p role="status" className="text-sm text-ink-secondary">{progress}</p>}
       {uploading && <button type="button" className="btn-secondary" onClick={() => controllerRef.current?.abort()}>停止本次导入</button>}
       {failures.length > 0 && <div className="space-y-2">
@@ -521,6 +521,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
     <div className="space-y-3 rounded-lg border border-hairline bg-surface p-3">
       <div className="flex flex-wrap items-center gap-2 text-sm text-ink">
         <strong>已选 {selectedItems.length} 段</strong>
+        {view && <span className="text-xs text-ink-secondary">{view.items.length} 条素材 · {items.length} 个来源</span>}
         <span className="text-xs text-ink-secondary">画面 {visualCount} · 口播 {speechCount}</span>
         <span className="flex-1" />
         <button type="button" className="btn-secondary" disabled={frozen || !items.length}
@@ -562,11 +563,11 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
     {items.length > 0 && <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(320px,0.85fr)]">
       <section className="min-w-0 space-y-2">
         <div className="overflow-auto rounded-lg border border-hairline">
-          <table className="w-full min-w-[780px] table-fixed text-left text-xs">
+          <table className="w-full table-fixed text-left text-xs">
             <thead className="bg-surface-subtle text-ink-secondary">
-              <tr><th className="w-8 p-2" /><th className="p-2">文件</th><th className="w-16 p-2">编号</th><th className="w-12 p-2">类型</th>
-                <th className="w-24 p-2">分组</th><th className="w-24 p-2">平台</th>
-                <th className="w-20 p-2">状态</th><th className="w-20 p-2">有效片段</th><th className="w-48 p-2">说明</th></tr>
+              <tr><th className="w-8 p-2" /><th className="p-2">画面说明 / 原文件名</th><th className="w-12 p-2">类型</th>
+                <th className="w-20 p-2">分组</th><th className="w-20 p-2">平台</th>
+                <th className="w-16 p-2">状态</th><th className="w-16 p-2">有效片段</th></tr>
             </thead>
             <tbody>{visible.map(item => {
               const status = statusOf(item, notes?.run);
@@ -579,15 +580,16 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
                   <input type="checkbox" aria-label={`选择 ${item.sourceName}`} checked={selected.has(item.bindingId)}
                     disabled={frozen || item.excluded || !item.available} onChange={event => toggle(item.bindingId, event.target.checked)} />
                 </td>
-                <td className="break-all p-2 text-ink">{item.sourceName}</td>
-                <td className="p-2 text-ink-secondary">{item.logicalCode ?? '—'}
-                  <p className="mt-1 text-[10px] text-ink-tertiary">{participatesInGeneration(item) ? '参与生成' : '不参与生成'}</p></td>
+                <td className="p-2">
+                  <p className="break-words text-sm text-ink" title={shortResult(item)}>{shortResult(item)}</p>
+                  <p className="mt-1 break-all text-[11px] text-ink-secondary" title={item.sourceName}>{item.sourceName}</p>
+                  <p className="mt-1 text-[10px] text-ink-tertiary">{participatesInGeneration(item) ? '参与生成' : '不参与生成'}</p>
+                </td>
                 <td className="p-2 text-ink-secondary">{item.voiceOver ? '口播' : '画面'}</td>
                 <td className="break-all p-2 text-ink-secondary" title={viewSource?.group || undefined}>{viewSource?.group || '—'}</td>
                 <td className="break-all p-2 text-ink-secondary">{platformLabel(viewSource?.platforms ?? [])}</td>
                 <td className={`p-2 ${status.tone}`}>{status.text}</td>
                 <td className="whitespace-nowrap p-2 text-ink-secondary">{rangeOf(item)}</td>
-                <td className="truncate p-2 text-ink-secondary" title={shortResult(item)}>{shortResult(item)}</td>
               </tr>;
             })}</tbody>
           </table>
@@ -605,8 +607,9 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
               src={`/api/live-mixcut/assets/${encodeURIComponent(detail.source.assetId)}/preview?projectId=${encodeURIComponent(projectId)}`} />
             : <div className="flex aspect-video w-full items-center justify-center rounded-lg border border-hairline bg-surface-subtle text-xs text-ink-tertiary">
               {detail.excluded ? '预览文件，已排除' : '文件不可用'}</div>}
-          <div><p className="break-all text-sm font-medium text-ink" title={detail.sourceName}>{detail.sourceName}</p>
-            <p className="mt-1 text-xs text-ink-secondary">{detail.logicalCode ?? '未编号'} · {detail.voiceOver ? '口播镜头' : '非口播镜头'}
+          <div><p className="break-all text-sm font-medium text-ink" title={detail.sourceName}>原文件名：{detail.sourceName}</p>
+            <p className="mt-1 break-all text-xs text-ink-secondary">来源：{detailViewItem?.sources.find(source => source.bindingId === detail.bindingId)?.sourcePath ?? detail.sourceName}</p>
+            <p className="mt-1 text-xs text-ink-secondary">软件编号：{detail.logicalCode ?? '待分配'} · {detail.voiceOver ? '口播镜头' : '非口播镜头'}
               {detail.analysis ? ` · ${toSeconds(detail.analysis.durationUs)} 秒` : ''} · {statusOf(detail, notes?.run).text}</p>
             <MaterialTags group={detailViewItem?.sources.find(source => source.bindingId === detail.bindingId)?.group ?? ''}
               platforms={detailViewItem?.sources.find(source => source.bindingId === detail.bindingId)?.platforms ?? []} />

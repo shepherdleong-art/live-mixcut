@@ -35,6 +35,11 @@ export function normalizeFormulaSourcePath(value: string): string {
 
 export function registerFormulaAssetBinding(db: Database.Database, projectId: string, batchId: string, input: {
   assetId: string; sourcePath: string;
+  /**
+   * 真实导入入口开启。没有文件名编号时分配稳定的软件编号；重复来源沿用
+   * 同一素材已有的软件编号。历史绑定与测试夹具默认保持原编号行为。
+   */
+  assignDefaultCode?: boolean;
 }): FormulaAssetBinding {
   const sourcePath = normalizeFormulaSourcePath(input.sourcePath);
   const sourceName = sourcePath.split('/').at(-1)!;
@@ -49,17 +54,75 @@ export function registerFormulaAssetBinding(db: Database.Database, projectId: st
     const current = ensureFormulaCollection(db, projectId, batchId);
     const existing = db.prepare('SELECT * FROM live_mixcut_formula_asset_bindings WHERE collectionId=? AND assetId=? AND sourcePath=?')
       .get(current.id, input.assetId, sourcePath) as FormulaAssetBinding | undefined;
-    if (existing) return existing;
-    const id = randomUUID();
+    if (existing && (!input.assignDefaultCode || existing.logicalCode)) return existing;
     const now = new Date().toISOString();
+    const logicalCode = parsed.logicalCode ?? (input.assignDefaultCode
+      ? existingDefaultCode(db, current.id, input.assetId) ?? nextDefaultCode(db, current.id)
+      : null);
+    if (existing) {
+      db.prepare('UPDATE live_mixcut_formula_asset_bindings SET logicalCode=?, updatedAt=? WHERE id=?')
+        .run(logicalCode, now, existing.id);
+      db.prepare('UPDATE live_mixcut_formula_collections SET revision=revision+1, updatedAt=? WHERE id=?').run(now, current.id);
+      return { ...existing, detectedCode: parsed.logicalCode, ...parsed, logicalCode };
+    }
+    const id = randomUUID();
     db.prepare(`INSERT INTO live_mixcut_formula_asset_bindings
       (id,collectionId,assetId,contentFingerprint,sourceName,sourcePath,detectedCode,logicalCode,excludedReason,createdAt,updatedAt)
       VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(id, current.id, input.assetId, asset.contentFingerprint, sourceName, sourcePath,
-      parsed.logicalCode, parsed.logicalCode, parsed.excludedReason, now, now);
+      parsed.logicalCode, logicalCode, parsed.excludedReason, now, now);
     db.prepare('UPDATE live_mixcut_formula_collections SET revision=revision+1, updatedAt=? WHERE id=?').run(now, current.id);
     return { id, assetId: input.assetId, contentFingerprint: asset.contentFingerprint, sourceName, sourcePath,
-      detectedCode: parsed.logicalCode, ...parsed };
+      detectedCode: parsed.logicalCode, ...parsed, logicalCode };
   }).immediate();
+}
+
+/** 同一素材的多个原始文件名来源共享软件编号；旧编号/人工编号仍作为别名保留。 */
+function existingDefaultCode(db: Database.Database, collectionId: string, assetId: string): string | null {
+  const row = db.prepare(`SELECT logicalCode FROM live_mixcut_formula_asset_bindings
+    WHERE collectionId=? AND assetId=? AND detectedCode IS NULL AND logicalCode IS NOT NULL
+    ORDER BY createdAt, id LIMIT 1`).get(collectionId, assetId) as { logicalCode: string } | undefined;
+  return row?.logicalCode ?? null;
+}
+
+/**
+ * 软件编号只在当前资料集合内分配。已有绑定以及素材表、脚本表（含确认历史和
+ * 未确认草稿）出现过的编号都不能复用；因此绝不会替旧公式里缺的编号补一条无关素材。
+ */
+function nextDefaultCode(db: Database.Database, collectionId: string): string {
+  const used = new Set<string>();
+  const bindings = db.prepare(`SELECT logicalCode, detectedCode FROM live_mixcut_formula_asset_bindings
+    WHERE collectionId=?`).all(collectionId) as Array<{ logicalCode: string | null; detectedCode: string | null }>;
+  for (const row of bindings) {
+    if (row.logicalCode) used.add(row.logicalCode);
+    if (row.detectedCode) used.add(row.detectedCode);
+  }
+  const sessions = db.prepare(`SELECT previewJson, excludedKeysJson FROM live_mixcut_formula_import_sessions
+    WHERE collectionId=?`).all(collectionId) as Array<{ previewJson: string; excludedKeysJson: string }>;
+  const addRows = (rows: ReadonlyArray<Record<string, unknown>> | undefined) => {
+    for (const row of rows ?? []) {
+      if (typeof row.logicalCode === 'string') used.add(row.logicalCode);
+      if (Array.isArray(row.codes)) {
+        for (const code of row.codes) if (typeof code === 'string') used.add(code);
+      }
+      if (typeof row.originalFormula === 'string') {
+        for (const code of row.originalFormula.match(/\b[A-Z]+[0-9]+\b/gi) ?? []) {
+          try { used.add(normalizeLogicalCode(code)); } catch { /* 旧表里的非编号片段不参与占用 */ }
+        }
+      }
+    }
+  };
+  for (const session of sessions) {
+    try {
+      const preview = JSON.parse(session.previewJson) as { rows?: unknown };
+      const excluded = new Set(JSON.parse(session.excludedKeysJson) as string[]);
+      addRows((Array.isArray(preview.rows) ? preview.rows : []).filter((row): row is Record<string, unknown> =>
+        Boolean(row) && typeof row === 'object' && !excluded.has(String((row as { key?: unknown }).key))));
+    } catch { /* 历史预览损坏时忽略该行，不阻断新导入 */ }
+  }
+  for (let index = 1; ; index += 1) {
+    const code = `M${index}`;
+    if (!used.has(code)) return code;
+  }
 }
 
 export function getFormulaMaterialIndex(db: Database.Database, projectId: string, batchId: string): FormulaMaterialIndex {
