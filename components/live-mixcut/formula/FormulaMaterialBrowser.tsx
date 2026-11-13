@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import Image from 'next/image';
+import { Icon } from '@/components/ui/Icon';
 import {
   FORMULA_MATERIAL_FOLDERS,
   type FormulaMaterialFolder,
@@ -17,6 +18,10 @@ import {
   type FormulaMaterialFolderSavePort,
 } from './material-folder-save';
 import { useFormulaMaterialFolderSave } from './use-material-folder-save';
+import styles from './formula-material-browser.module.css';
+
+type TileSize = 'small' | 'medium' | 'large';
+type BrowserViewMode = 'grid' | 'list';
 
 async function responseJson<T>(response: Response): Promise<T> {
   const body = await response.json();
@@ -24,7 +29,7 @@ async function responseJson<T>(response: Response): Promise<T> {
   return body as T;
 }
 
-function folderMatches(item: FormulaMaterialViewItem, folders: FormulaMaterialFolder[],
+function folderMatches(item: FormulaMaterialViewItem, folders: readonly FormulaMaterialFolder[],
   folder: FormulaMaterialFolderQuery): boolean {
   if (folder === 'all') return true;
   if (folder === 'uncategorized') return folders.length === 0;
@@ -49,12 +54,129 @@ function folderLabel(folder: FormulaMaterialFolderQuery): string {
   return FORMULA_MATERIAL_FOLDERS.find(item => item.id === folder)?.label ?? folder;
 }
 
+function folderSummary(folders: readonly FormulaMaterialFolder[]): string {
+  if (!folders.length) return '未分类';
+  return folders.map(id => FORMULA_MATERIAL_FOLDERS.find(folder => folder.id === id)?.label).filter(Boolean).join('、');
+}
+
 function statusText(entry: FormulaMaterialFolderSaveSnapshot['entries'][string] | undefined): string {
-  if (!entry) return '分类修改会自动保存';
+  if (!entry) return '勾选即保存';
   if (entry.phase === 'saving') return '保存中…';
   if (entry.phase === 'error') return '保存失败';
   if (entry.phase === 'saved') return '已保存';
-  return '分类修改会自动保存';
+  return '勾选即保存';
+}
+
+function formatSeconds(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return '0:00';
+  const seconds = Math.max(0, Math.floor(value));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(false);
+  useEffect(() => {
+    const media = window.matchMedia(query);
+    const update = () => setMatches(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, [query]);
+  return matches;
+}
+
+function isInteractiveTarget(target: EventTarget | null): boolean {
+  return Boolean((target as HTMLElement | null)?.closest(
+    'input,textarea,select,button,a,summary,[contenteditable="true"],[role="button"],[role="checkbox"],[role="slider"],[role="menuitem"]',
+  ));
+}
+
+function materialThumbnailUrl(projectId: string, assetId: string): string {
+  return `/api/live-mixcut/assets/${encodeURIComponent(assetId)}/thumbnail?projectId=${encodeURIComponent(projectId)}&fit=source`;
+}
+
+interface MaterialVideoProps {
+  assetId: string;
+  projectId: string;
+  sourceName: string;
+  initialTime: number;
+  shouldPlay: boolean;
+  rangeEndUs: number | null;
+  videoRef: React.RefObject<HTMLVideoElement | null>;
+  testId: string;
+  className: string;
+  onTime: (seconds: number) => void;
+  onDuration: (seconds: number) => void;
+  onPlayingChange: (playing: boolean) => void;
+}
+
+/**
+ * 同一时刻只挂载一个真实媒体节点。主预览、大预览和移动抽屉切换时，
+ * 旧节点先卸载，新节点从统一时间与播放状态恢复，不会出现双重声音。
+ */
+function MaterialVideo({
+  assetId, projectId, sourceName, initialTime, shouldPlay, rangeEndUs, videoRef,
+  testId, className, onTime, onDuration, onPlayingChange,
+}: MaterialVideoProps) {
+  const activeRef = useRef(true);
+
+  useEffect(() => () => { activeRef.current = false; }, []);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (shouldPlay && video.paused) {
+      void video.play().catch(() => {
+        if (activeRef.current) onPlayingChange(false);
+      });
+    } else if (!shouldPlay && !video.paused) {
+      video.pause();
+    }
+  }, [onPlayingChange, shouldPlay, videoRef]);
+
+  const sourceUrl = `/api/live-mixcut/assets/${encodeURIComponent(assetId)}/preview?projectId=${encodeURIComponent(projectId)}`;
+  const thumbnailUrl = materialThumbnailUrl(projectId, assetId);
+  return <video
+    ref={videoRef}
+    data-testid={testId}
+    aria-label={`播放素材 ${sourceName}`}
+    controls
+    playsInline
+    preload="metadata"
+    poster={thumbnailUrl}
+    src={sourceUrl}
+    className={className}
+    onLoadedMetadata={event => {
+      const video = event.currentTarget;
+      onDuration(video.duration);
+      const target = Number.isFinite(initialTime) ? Math.min(Math.max(0, initialTime), Math.max(0, video.duration || initialTime)) : 0;
+      if (target > 0.01) video.currentTime = target;
+      if (shouldPlay) {
+        void video.play().catch(() => {
+          if (activeRef.current) onPlayingChange(false);
+        });
+      }
+    }}
+    onTimeUpdate={event => {
+      if (!activeRef.current) return;
+      const video = event.currentTarget;
+      const end = rangeEndUs;
+      if (end !== null && video.currentTime * 1_000_000 >= end - 30_000) {
+        video.pause();
+        onTime(end / 1_000_000);
+        onPlayingChange(false);
+        return;
+      }
+      onTime(video.currentTime);
+    }}
+    onDurationChange={event => {
+      if (activeRef.current) onDuration(event.currentTarget.duration);
+    }}
+    onPlay={() => { if (activeRef.current) onPlayingChange(true); }}
+    onPause={() => { if (activeRef.current) onPlayingChange(false); }}
+    onEnded={() => { if (activeRef.current) onPlayingChange(false); }}
+    onError={() => { if (activeRef.current) onPlayingChange(false); }}
+  />;
 }
 
 function BatchFolderDialog({
@@ -200,6 +322,7 @@ export default function FormulaMaterialBrowser({
   onSelectAsset,
   readOnly,
   detailContent,
+  sidebarFooter,
 }: {
   projectId: string;
   batchId: string;
@@ -208,6 +331,7 @@ export default function FormulaMaterialBrowser({
   onSelectAsset: (assetId: string) => void;
   readOnly: boolean;
   detailContent?: ReactNode;
+  sidebarFooter?: ReactNode;
 }) {
   const [folder, setFolder] = useState<FormulaMaterialFolderQuery>('all');
   const [search, setSearch] = useState('');
@@ -218,7 +342,28 @@ export default function FormulaMaterialBrowser({
   const [multiSelect, setMultiSelect] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [batchDialogOpen, setBatchDialogOpen] = useState(false);
+  const [tileSize, setTileSize] = useState<TileSize>('medium');
+  const [viewMode, setViewMode] = useState<BrowserViewMode>('grid');
+  const [expanded, setExpanded] = useState(false);
+  const [mobilePreviewOpen, setMobilePreviewOpen] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [rangeEndUs, setRangeEndUs] = useState<number | null>(null);
+  const [navigationAnchor, setNavigationAnchor] = useState<{ assetId: string | null; index: number }>({
+    assetId: selectedAssetId,
+    index: 0,
+  });
+  const compact = useMediaQuery('(max-width: 1023px)');
   const selectFirst = useRef(false);
+  const lastSelectedRef = useRef(selectedAssetId);
+  const rootRef = useRef<HTMLElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const playbackStageRef = useRef<HTMLDivElement | null>(null);
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const expandTriggerRef = useRef<HTMLElement | null>(null);
+  const restoreFocusRef = useRef<HTMLElement | null>(null);
+
   const base = `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula`;
   const projectQuery = `projectId=${encodeURIComponent(projectId)}`;
   const viewUrl = `${base}/material-view?${projectQuery}`;
@@ -322,7 +467,13 @@ export default function FormulaMaterialBrowser({
         setResult(value);
         if (selectFirst.current) {
           selectFirst.current = false;
-          if (value.items[0]) onSelectAsset(value.items[0].assetId);
+          if (value.items[0]) {
+            lastSelectedRef.current = value.items[0].assetId;
+            setCurrentTime(0);
+            setPlaying(false);
+            setRangeEndUs(null);
+            onSelectAsset(value.items[0].assetId);
+          }
         }
       } catch (error) {
         if (!controller.signal.aborted) setLoadError(error instanceof Error ? error.message : '读取素材文件夹失败');
@@ -338,6 +489,54 @@ export default function FormulaMaterialBrowser({
     if (!selectedAssetId && view.items[0]) onSelectAsset(view.items[0].assetId);
   }, [onSelectAsset, selectedAssetId, view.items]);
 
+  useEffect(() => {
+    if (lastSelectedRef.current === selectedAssetId) return;
+    lastSelectedRef.current = selectedAssetId;
+    setCurrentTime(0);
+    setDuration(0);
+    setPlaying(false);
+    setRangeEndUs(null);
+  }, [selectedAssetId]);
+
+  useEffect(() => {
+    if (!expanded) return;
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (!dialog.open) dialog.showModal();
+    const frame = window.requestAnimationFrame(() => playbackStageRef.current?.focus());
+    return () => {
+      window.cancelAnimationFrame(frame);
+      if (dialog.open) dialog.close();
+    };
+  }, [expanded]);
+
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(entries => {
+      if (!entries[0]?.isIntersecting) {
+        videoRef.current?.pause();
+        setPlaying(false);
+      }
+    }, { threshold: 0.04 });
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (!document.hidden) return;
+      videoRef.current?.pause();
+      setPlaying(false);
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    const currentVideo = videoRef.current;
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      currentVideo?.pause();
+    };
+  }, []);
+
   const counts = useMemo(() => countMaterials(view.items, snapshot), [snapshot, view.items]);
   const effectiveFolders = (item: FormulaMaterialViewItem): FormulaMaterialFolder[] =>
     snapshot.entries[item.assetId]?.desiredFolders ?? item.folders;
@@ -349,14 +548,29 @@ export default function FormulaMaterialBrowser({
   const selectedBase = view.items.find(item => item.assetId === selectedAssetId) ?? null;
   const selected = selectedBase ? { ...selectedBase, folders: effectiveFolders(selectedBase) } : null;
   const selectedEntry = selected ? snapshot.entries[selected.assetId] : undefined;
-  const movedOut = Boolean(selected && folder !== 'all' && folder !== 'uncategorized'
-    && !selected.folders.includes(folder));
+  const selectedVisibleIndex = visibleItems.findIndex(item => item.assetId === selectedAssetId);
+  const anchorIndex = navigationAnchor.assetId === selectedAssetId
+    ? Math.min(navigationAnchor.index, visibleItems.length)
+    : Math.min(selectedVisibleIndex >= 0 ? selectedVisibleIndex : 0, visibleItems.length);
+  const previousIndex = selectedVisibleIndex >= 0 ? selectedVisibleIndex - 1 : anchorIndex - 1;
+  const nextIndex = selectedVisibleIndex >= 0 ? selectedVisibleIndex + 1 : anchorIndex;
+  const canPrevious = visibleItems.length > 0 && previousIndex >= 0 && previousIndex < visibleItems.length;
+  const canNext = visibleItems.length > 0 && nextIndex >= 0 && nextIndex < visibleItems.length;
+  const movedOut = Boolean(selected && !folderMatches(selected, selected.folders, folder));
   const failed = Object.values(snapshot.entries).filter(entry => entry.phase === 'error');
   const selectedForBatch = visibleItems.filter(item => selectedIds.has(item.assetId));
   const allVisibleSelected = visibleItems.length > 0 && visibleItems.every(item => selectedIds.has(item.assetId));
   const currentResultTotal = visibleItems.length;
   const batch = snapshot.batch;
   const undo = snapshot.undo;
+  const positionLabel = selectedVisibleIndex >= 0
+    ? `${selectedVisibleIndex + 1} / ${visibleItems.length}`
+    : movedOut && visibleItems.length
+      ? `已移出 · ${visibleItems.length}`
+      : `${visibleItems.length} 条`;
+  const available = Boolean(selected?.available && selected.status !== 'archived');
+  const inlinePlayerVisible = expanded ? false : compact ? mobilePreviewOpen : true;
+  const sourceName = selected?.sources[0]?.sourceName ?? '';
 
   function chooseFolder(next: FormulaMaterialFolderQuery): void {
     selectFirst.current = true;
@@ -366,7 +580,22 @@ export default function FormulaMaterialBrowser({
 
   function toggle(folderId: FormulaMaterialFolder, checked: boolean): void {
     if (!selected || readOnly || !view.editable) return;
+    const visibleIndex = visibleItems.findIndex(item => item.assetId === selected.assetId);
+    if (visibleIndex >= 0) setNavigationAnchor({ assetId: selected.assetId, index: visibleIndex });
     manager.toggle(selected.assetId, folderId, checked);
+  }
+
+  function toggleFromCategoryInput(folderId: FormulaMaterialFolder, input: HTMLInputElement): void {
+    const panel = input.closest<HTMLElement>('[data-material-category-panel]');
+    const hadFocus = document.activeElement === input;
+    toggle(folderId, input.checked);
+    if (!hadFocus) return;
+    window.requestAnimationFrame(() => {
+      const current = panel?.isConnected
+        ? panel.querySelector<HTMLInputElement>(`input[data-folder-id="${folderId}"]`)
+        : null;
+      if (current && document.activeElement !== current) current.focus();
+    });
   }
 
   function toggleSelected(assetId: string): void {
@@ -391,53 +620,268 @@ export default function FormulaMaterialBrowser({
     return completed.ok;
   }
 
-  return <section className="overflow-hidden rounded-xl border border-hairline bg-surface" aria-label="素材文件夹浏览">
-    <div className="grid h-[min(760px,calc(100dvh-330px))] min-h-[480px] grid-cols-1 xl:grid-cols-[190px_minmax(0,1fr)_380px]">
-      <aside className="border-b border-hairline bg-surface-subtle p-2 xl:border-b-0 xl:border-r" aria-label="素材用途">
-        <p className="px-2 py-2 text-xs font-medium text-ink-secondary">素材文件夹</p>
-        <div className="flex gap-1 overflow-auto xl:block">
+  function selectAsset(assetId: string, autoplay: boolean, openPreview = false): void {
+    const visibleIndex = visibleItems.findIndex(item => item.assetId === assetId);
+    if (visibleIndex >= 0) setNavigationAnchor({ assetId, index: visibleIndex });
+    if (assetId !== selectedAssetId) {
+      lastSelectedRef.current = assetId;
+      setCurrentTime(0);
+      setDuration(0);
+      setRangeEndUs(null);
+    }
+    setPlaying(autoplay);
+    onSelectAsset(assetId);
+    if (compact || openPreview) setMobilePreviewOpen(true);
+    window.requestAnimationFrame(() => {
+      if (compact || expanded) playbackStageRef.current?.focus();
+    });
+  }
+
+  function openLargePreview(): void {
+    if (!selected || !available) return;
+    const video = videoRef.current;
+    if (video) {
+      setCurrentTime(video.currentTime);
+      if (!video.paused) setPlaying(true);
+    }
+    expandTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setExpanded(true);
+  }
+
+  function openLargeFor(item: FormulaMaterialViewItem): void {
+    if (!item.available || item.status === 'archived') return;
+    if (item.assetId !== selectedAssetId) {
+      lastSelectedRef.current = item.assetId;
+      setCurrentTime(0);
+      setDuration(0);
+      setPlaying(true);
+      setRangeEndUs(null);
+      onSelectAsset(item.assetId);
+    }
+    expandTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setExpanded(true);
+  }
+
+  function closeLargePreview(): void {
+    const video = videoRef.current;
+    if (video) setCurrentTime(video.currentTime);
+    video?.pause();
+    setPlaying(false);
+    restoreFocusRef.current = expandTriggerRef.current;
+    setExpanded(false);
+  }
+
+  function closeMobilePreview(): void {
+    videoRef.current?.pause();
+    setPlaying(false);
+    setMobilePreviewOpen(false);
+  }
+
+  function togglePlayback(): void {
+    if (!selected || !available) return;
+    const video = videoRef.current;
+    if (video && !video.paused) {
+      video.pause();
+      setPlaying(false);
+      return;
+    }
+    if (rangeEndUs !== null && currentTime * 1_000_000 >= rangeEndUs - 50_000) {
+      const start = selected.usableInUs ?? 0;
+      setCurrentTime(start / 1_000_000);
+      if (video) video.currentTime = start / 1_000_000;
+    } else if (duration > 0 && currentTime >= duration - 0.05) {
+      setCurrentTime(0);
+      if (video) video.currentTime = 0;
+    }
+    setPlaying(true);
+  }
+
+  function playEffectiveRange(): void {
+    if (!selected || selected.usableInUs === null || selected.usableOutUs === null || !available) return;
+    const start = selected.usableInUs / 1_000_000;
+    setRangeEndUs(selected.usableOutUs);
+    setCurrentTime(start);
+    if (videoRef.current) videoRef.current.currentTime = start;
+    setPlaying(true);
+    window.requestAnimationFrame(() => playbackStageRef.current?.focus());
+  }
+
+  function playFromStart(): void {
+    if (!selected || !available) return;
+    setRangeEndUs(null);
+    setCurrentTime(0);
+    if (videoRef.current) videoRef.current.currentTime = 0;
+    setPlaying(true);
+    window.requestAnimationFrame(() => playbackStageRef.current?.focus());
+  }
+
+  function navigate(direction: -1 | 1): void {
+    const targetIndex = direction < 0 ? previousIndex : nextIndex;
+    const target = visibleItems[targetIndex];
+    if (!target) return;
+    selectAsset(target.assetId, true);
+    window.requestAnimationFrame(() => playbackStageRef.current?.focus());
+  }
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (batchDialogOpen) return;
+      if (expanded && event.key === 'Escape') {
+        event.preventDefault();
+        closeLargePreview();
+        return;
+      }
+      if (!expanded && compact && mobilePreviewOpen && event.key === 'Escape') {
+        event.preventDefault();
+        closeMobilePreview();
+        return;
+      }
+      if (isInteractiveTarget(event.target)) return;
+      if (!expanded && compact && !mobilePreviewOpen) return;
+      if (event.key === 'ArrowLeft') {
+        if (!canPrevious) return;
+        event.preventDefault();
+        navigate(-1);
+      } else if (event.key === 'ArrowRight') {
+        if (!canNext) return;
+        event.preventDefault();
+        navigate(1);
+      } else if (event.code === 'Space') {
+        event.preventDefault();
+        togglePlayback();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
+  useEffect(() => {
+    if (expanded || !restoreFocusRef.current) return;
+    const target = restoreFocusRef.current;
+    restoreFocusRef.current = null;
+    const frame = window.requestAnimationFrame(() => target.focus());
+    return () => window.cancelAnimationFrame(frame);
+  }, [expanded]);
+
+  const renderVideo = (testId: string, className: string) => selected && available
+    ? <MaterialVideo
+      key={selected.assetId}
+      assetId={selected.assetId}
+      projectId={projectId}
+      sourceName={sourceName}
+      initialTime={currentTime}
+      shouldPlay={playing}
+      rangeEndUs={rangeEndUs}
+      videoRef={videoRef}
+      testId={testId}
+      className={className}
+      onTime={setCurrentTime}
+      onDuration={setDuration}
+      onPlayingChange={setPlaying}
+    />
+    : <div className={styles.unavailable}>{selected?.status === 'archived'
+      ? '素材已归档，不能播放'
+      : selected?.sources.some(source => source.excluded)
+        ? '预览代理文件已排除，原片不可用'
+        : selected ? '素材文件不可用' : '选择素材，即可预览'}</div>;
+
+  const categoryPanel = (large: boolean) => selected ? <section
+    className={styles.categoryPanel} aria-label="所属文件夹" data-material-category-panel="1">
+    <div className={styles.categoryHeader}>
+      <h3>所属文件夹</h3>
+      <span role="status" data-testid={large ? 'material-large-folder-save-status' : 'material-folder-save-status'}
+        className={`${styles.saveStatus} ${selectedEntry?.phase === 'error' ? styles.saveStatusError
+          : selectedEntry?.phase === 'saving' ? styles.saveStatusSaving : ''}`}>
+        {statusText(selectedEntry)}
+      </span>
+    </div>
+    <div className={styles.categoryGrid}>
+      {FORMULA_MATERIAL_FOLDERS.map(item => <label key={item.id}
+        className={styles.categoryOption}>
+        <input type="checkbox" checked={selected.folders.includes(item.id)}
+          disabled={readOnly || !view.editable}
+          data-folder-id={item.id}
+          onChange={event => toggleFromCategoryInput(item.id, event.currentTarget)} />
+        <span>{item.label}</span>
+      </label>)}
+    </div>
+    <p className={styles.categoryHint}>勾选立即保存；全部取消即进入未分类，不代表删除。</p>
+    {selectedEntry?.phase === 'error' && <div className={styles.saveError}>
+      <p role="alert">{selectedEntry.error}</p>
+      <div className={styles.saveErrorActions}>
+        <button type="button" onClick={() => manager.retry(selected.assetId)}>重试保存</button>
+        <button type="button" onClick={() => manager.discard(selected.assetId)}>撤销未保存改动</button>
+      </div>
+    </div>}
+  </section> : null;
+
+  return <section ref={rootRef} className={styles.workspace} aria-label="素材文件夹浏览"
+    data-testid="material-browser" data-material-browser="1">
+    <div className={styles.layout}>
+      <aside className={styles.folders} aria-label="素材用途">
+        <p className={styles.sideLabel}>素材文件夹</p>
+        <div className={styles.foldersScroll}>
           <button type="button" data-testid="material-folder-all" onClick={() => chooseFolder('all')}
             aria-current={folder === 'all' ? 'page' : undefined}
-            className={`flex min-w-max items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm xl:w-full ${folder === 'all' ? 'bg-accent/10 font-semibold text-accent' : 'text-ink hover:bg-surface'}`}>
-            <span>全部素材</span><span className="tabular-nums text-xs text-ink-secondary">{counts.all}</span>
+            className={`${styles.folderButton} ${folder === 'all' ? styles.folderButtonActive : ''}`}>
+            <span className={styles.folderIcon}><Icon name="grid" size={16} /></span>
+            <span>全部素材</span><span className={styles.folderCount}>{counts.all}</span>
           </button>
-          <div className="my-2 hidden h-px bg-hairline xl:block" />
+          <div className={styles.sideDivider} />
           {FORMULA_MATERIAL_FOLDERS.map(item => <button type="button" key={item.id}
             data-testid={`material-folder-${item.id}`} onClick={() => chooseFolder(item.id)}
             aria-current={folder === item.id ? 'page' : undefined}
-            className={`flex min-w-max items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm xl:w-full ${folder === item.id ? 'bg-accent/10 font-semibold text-accent' : 'text-ink hover:bg-surface'}`}>
-            <span>{item.label}</span><span className="tabular-nums text-xs text-ink-secondary">{counts.folders[item.id]}</span>
+            className={`${styles.folderButton} ${folder === item.id ? styles.folderButtonActive : ''}`}>
+            <span className={styles.folderIcon}><Icon name="folder" size={16} /></span>
+            <span>{item.label}</span><span className={styles.folderCount}>{counts.folders[item.id]}</span>
           </button>)}
-          <div className="my-2 hidden h-px bg-hairline xl:block" />
+          <div className={styles.sideDivider} />
           <button type="button" data-testid="material-folder-uncategorized" onClick={() => chooseFolder('uncategorized')}
             aria-current={folder === 'uncategorized' ? 'page' : undefined}
-            className={`flex min-w-max items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm xl:w-full ${folder === 'uncategorized' ? 'bg-accent/10 font-semibold text-accent' : 'text-ink hover:bg-surface'}`}>
-            <span>未分类</span><span className="tabular-nums text-xs text-ink-secondary">{counts.uncategorized}</span>
+            className={`${styles.folderButton} ${folder === 'uncategorized' ? styles.folderButtonActive : ''}`}>
+            <span className={styles.folderIcon}><Icon name="folder" size={16} /></span>
+            <span>未分类</span><span className={styles.folderCount}>{counts.uncategorized}</span>
           </button>
         </div>
-        <p className="mt-3 hidden px-2 text-xs leading-5 text-ink-tertiary xl:block">
-          一条素材可同时属于多类。全部素材按素材身份计数，不等于七个文件夹数量相加。
-        </p>
+        <p className={styles.folderHint}>一条素材可同时属于多类。全部素材按素材身份计数，不等于七个文件夹数量相加。</p>
+        {sidebarFooter && <div className={styles.sidebarTools}>{sidebarFooter}</div>}
       </aside>
 
-      <div className="flex min-w-0 flex-col border-b border-hairline xl:border-b-0 xl:border-r">
-        <div className="flex flex-wrap items-center gap-3 border-b border-hairline p-3">
-          <div className="min-w-0 flex-1">
-            <h2 className="truncate text-sm font-semibold text-ink">{folderLabel(folder)}</h2>
-            <p className="mt-0.5 text-xs text-ink-secondary">
-              {loading ? '正在查询…' : `${visibleItems.length} 条${query ? '匹配结果' : '素材'}`}
-              {snapshot.pendingChanges > 0 ? ` · ${snapshot.pendingChanges} 条待提交` : ''}
-            </p>
+      <main className={styles.library} aria-label="素材库">
+        <div className={styles.toolbar}>
+          <div className={styles.heading}>
+            <h2>{folderLabel(folder)}</h2>
+            <span className={styles.headingMeta}>
+              {loading ? '正在查询…' : `${visibleItems.length} ${query ? '个匹配' : '段'}`}
+              {snapshot.pendingChanges > 0 ? ` · ${snapshot.pendingChanges} 待提交` : ''}
+            </span>
           </div>
-          <label className="relative min-w-[170px] flex-1 sm:max-w-[240px]">
+          <label className={styles.search}>
             <span className="sr-only">搜索当前文件夹</span>
+            <Icon name="search" size={15} className={styles.searchIcon} />
             <input type="search" value={search} onChange={event => setSearch(event.target.value)}
               onInput={() => setSelectedIds(new Set())}
-              aria-label="搜索当前文件夹" placeholder="搜索原文件名或画面说明"
-              className="w-full rounded-lg border border-hairline bg-surface px-3 py-2 text-sm text-ink" />
+              aria-label="搜索当前文件夹" placeholder="搜索原文件名或画面说明" />
           </label>
-          <button type="button" className="btn-secondary" aria-pressed={multiSelect}
-            aria-label={multiSelect ? '退出多选' : '开启多选'}
+          <select className={styles.sizeSelect} aria-label="缩略图大小" value={tileSize}
+            onChange={event => { setTileSize(event.target.value as TileSize); setViewMode('grid'); }}>
+            <option value="small">小图</option>
+            <option value="medium">中图</option>
+            <option value="large">大图</option>
+          </select>
+          <div className={styles.viewGroup} role="group" aria-label="素材呈现方式">
+            <button type="button" className={`${styles.viewButton} ${viewMode === 'grid' ? styles.viewButtonActive : ''}`}
+              aria-label="网格视图" aria-pressed={viewMode === 'grid'} onClick={() => setViewMode('grid')}>
+              <Icon name="grid" size={16} />
+            </button>
+            <button type="button" className={`${styles.viewButton} ${viewMode === 'list' ? styles.viewButtonActive : ''}`}
+              aria-label="列表视图" aria-pressed={viewMode === 'list'} onClick={() => setViewMode('list')}>
+              <Icon name="table" size={16} />
+            </button>
+          </div>
+          <button type="button" className={`${styles.multiSelectButton} ${multiSelect ? styles.multiSelectButtonActive : ''}`}
+            aria-pressed={multiSelect} aria-label={multiSelect ? '退出多选' : '开启多选'}
             onClick={() => {
               setSelectedIds(new Set());
               setMultiSelect(value => !value);
@@ -445,174 +889,182 @@ export default function FormulaMaterialBrowser({
             {multiSelect ? '退出多选' : '多选'}
           </button>
         </div>
-        {multiSelect && <div className="border-b border-hairline bg-surface-subtle px-3 py-2" aria-label="批量分类操作">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-ink-secondary">
-            <button type="button" className="btn-secondary" disabled={loading || !visibleItems.length}
+        {multiSelect && <div className={styles.batchBar} aria-label="批量分类操作">
+          <div className={styles.batchActions}>
+            <button type="button" className={styles.batchButton} disabled={loading || !visibleItems.length}
               aria-pressed={allVisibleSelected} onClick={toggleSelectAll}>
               {allVisibleSelected ? '取消全选当前结果' : '全选当前结果'}（{currentResultTotal}）
             </button>
             <span data-testid="material-batch-selected">已选 {selectedForBatch.length} 条</span>
-            <button type="button" className="btn-primary" disabled={!selectedForBatch.length || loading}
+            <button type="button" className={styles.batchPrimary} disabled={!selectedForBatch.length || loading}
               onClick={() => setBatchDialogOpen(true)}>批量调整文件夹</button>
-            {selectedForBatch.length > 0 && <button type="button" className="text-accent underline"
+            {selectedForBatch.length > 0 && <button type="button" className={styles.batchLink}
               onClick={() => setSelectedIds(new Set())}>清空选择</button>}
-            <span className="basis-full text-ink-tertiary">
-              选择只决定本次批量编辑对象，不代表保留，也不限制脚本素材池。
-            </span>
+            <span className={styles.batchHint}>选择只决定本次批量编辑对象，不代表保留，也不限制脚本素材池。</span>
           </div>
-          {batch?.phase === 'saving' && <p role="status" className="mt-2 text-xs text-warn">
+          {batch?.phase === 'saving' && <p role="status" className={styles.batchStatus}>
             正在一次提交 {batch.assetIds.length} 条素材的分类…
           </p>}
-          {batch?.phase === 'saved' && <p role="status" className="mt-2 text-xs text-ok">
+          {batch?.phase === 'saved' && <p role="status" className={styles.batchSaved}>
             已一次更新 {batch.assetIds.length} 条素材的分类。
           </p>}
-          {batch?.phase === 'error' && <div className="mt-2 rounded-lg border border-fail/30 bg-fail/5 p-2">
-            <p role="alert" className="text-xs text-fail">
+          {batch?.phase === 'error' && <div className={styles.batchError}>
+            <p role="alert">
               {batch.conflict ? `跨窗口冲突：${batch.error}` : `批量保存失败：${batch.error}`}
               未选素材和其他字段均未改动。
             </p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              <button type="button" className="btn-secondary"
+            <div className={styles.batchErrorActions}>
+              <button type="button" className={styles.batchButton}
                 onClick={() => void manager.retryBatch()}>重试整批保存</button>
-              <button type="button" className="btn-secondary" onClick={() => manager.dismissBatch()}>放弃批量改动</button>
+              <button type="button" className={styles.batchButton} onClick={() => manager.dismissBatch()}>放弃批量改动</button>
             </div>
           </div>}
         </div>}
-        <div className="min-h-0 flex-1 overflow-auto p-3">
-          {loadError && <p role="alert" className="mb-3 rounded-lg bg-fail/5 p-2 text-sm text-fail">{loadError}</p>}
+        {loadError && <p role="alert" className={styles.loadError}>{loadError}</p>}
+        <div className={styles.cardsScroll} data-testid="material-card-scroll">
           {visibleItems.length > 0
-            ? <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-4">
+            ? <div className={viewMode === 'list' ? styles.listCards
+              : `${styles.grid} ${tileSize === 'small' ? styles.gridSmall : tileSize === 'large' ? styles.gridLarge : styles.gridMedium}`}
+            data-testid={viewMode === 'list' ? 'material-list' : 'material-grid'}>
               {visibleItems.map(item => {
-                const sourceName = item.sources[0]?.sourceName ?? item.assetId;
+                const itemSourceName = item.sources[0]?.sourceName ?? item.assetId;
                 const active = item.assetId === selectedAssetId;
                 const entry = snapshot.entries[item.assetId];
                 const checked = selectedIds.has(item.assetId);
-                return <div key={item.assetId} className="relative min-w-0">
-                  {multiSelect && <label className="absolute left-2 top-2 z-10 flex h-8 w-8 cursor-pointer items-center justify-center rounded-md bg-black/75 shadow"
-                    onClick={event => event.stopPropagation()}>
-                    <input type="checkbox" checked={checked} aria-label={`选择素材 ${sourceName}`}
-                      onChange={() => toggleSelected(item.assetId)} className="h-4 w-4 accent-accent" />
+                return <div key={item.assetId} className={styles.cardShell}>
+                  {multiSelect && <label className={styles.cardSelect}>
+                    <input type="checkbox" checked={checked} aria-label={`选择素材 ${itemSourceName}`}
+                      onChange={() => toggleSelected(item.assetId)} />
                   </label>}
                   <button type="button" data-testid={`material-card-${item.assetId}`}
-                    onClick={() => onSelectAsset(item.assetId)} aria-pressed={active}
-                    aria-label={`查看素材 ${sourceName}`}
-                    className={`group w-full min-w-0 overflow-hidden rounded-lg border bg-surface text-left transition ${checked ? 'border-accent ring-2 ring-accent/30' : active ? 'border-accent ring-2 ring-accent/20' : 'border-hairline hover:border-ink-tertiary'}`}>
-                    <span className="relative block aspect-[9/16] w-full overflow-hidden bg-surface-subtle">
-                      <Image fill unoptimized sizes="(min-width: 1280px) 190px, 33vw"
-                        src={`/api/live-mixcut/assets/${encodeURIComponent(item.assetId)}/thumbnail?projectId=${encodeURIComponent(projectId)}`}
-                        alt="" className="object-contain" />
-                      {entry?.phase === 'error' && <span className="absolute right-1.5 top-1.5 rounded bg-fail px-1.5 py-0.5 text-[10px] font-medium text-white">保存失败</span>}
-                      {entry?.phase === 'saving' && <span className="absolute right-1.5 top-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-medium text-white">保存中</span>}
+                  onClick={() => selectAsset(item.assetId, true)}
+                  onDoubleClick={() => openLargeFor(item)}
+                  aria-pressed={active}
+                  aria-label={`查看素材 ${itemSourceName}`}
+                  className={`${styles.card} ${checked ? styles.cardSelected : active ? styles.cardActive : ''}`}>
+                  <span className={styles.thumb}>
+                    <Image fill unoptimized sizes="(min-width: 1280px) 230px, (min-width: 1024px) 180px, 45vw"
+                      src={materialThumbnailUrl(projectId, item.assetId)}
+                      alt="" />
+                    <span className={styles.playHint} aria-hidden="true"><Icon name="play" size={16} /></span>
+                    {entry?.phase === 'error' && <span className={`${styles.cardStatus} ${styles.cardStatusError}`}>保存失败</span>}
+                    {entry?.phase === 'saving' && <span className={`${styles.cardStatus} ${styles.cardStatusSaving}`}>保存中</span>}
+                  </span>
+                  <span className={styles.cardInfo}>
+                    <span className={styles.cardTitle} title={item.description || itemSourceName}>
+                      {item.description || itemSourceName}
                     </span>
-                    <span className="block p-2">
-                      <span className="block truncate text-xs font-medium text-ink" title={sourceName}>{sourceName}</span>
-                      <span className="mt-1 block line-clamp-2 min-h-8 text-[11px] leading-4 text-ink-secondary">
-                        {item.description || '尚未分析画面，仍可取用'}
-                      </span>
-                      <span className="mt-1 block truncate text-[10px] text-ink-tertiary">
-                        {item.folders.length ? item.folders.map(id => FORMULA_MATERIAL_FOLDERS.find(folder => folder.id === id)?.label).join('、') : '未分类'}
-                      </span>
+                    <span className={styles.cardFile} title={itemSourceName}>{itemSourceName}</span>
+                    <span className={styles.cardFolders}>
+                      {item.analysis ? `${formatSeconds(item.analysis.durationUs / 1_000_000)} · ` : ''}{folderSummary(item.folders)}
                     </span>
+                  </span>
                   </button>
                 </div>;
               })}
             </div>
-            : <div className="flex min-h-64 flex-col items-center justify-center px-4 text-center">
-              <p className="text-sm font-medium text-ink">{query ? '当前文件夹没有匹配素材' : '这个文件夹还没有素材'}</p>
-              <p className="mt-1 text-xs text-ink-secondary">可以换个关键词，或到「全部素材」继续查看；未分类不会删除素材。</p>
-              {query && <button type="button" className="btn-secondary mt-3" onClick={() => setSearch('')}>清除搜索</button>}
+            : <div className={styles.empty} data-testid="material-empty">
+              <Icon name="image" size={32} />
+              <strong>{query ? '当前文件夹没有匹配素材' : '这个文件夹还没有素材'}</strong>
+              <p>可以换个关键词，或到「全部素材」继续查看；未分类不会删除素材。</p>
+              {query && <button type="button" className={styles.emptyButton} onClick={() => setSearch('')}>清除搜索</button>}
             </div>}
         </div>
-        <div className="border-t border-hairline px-3 py-1.5 text-xs text-ink-secondary">
-          <div className="flex min-h-7 flex-wrap items-center gap-3">
-            <span>{snapshot.state === 'saving' ? '正在保存分类改动' : snapshot.state === 'error' ? '有分类未保存' : '分类修改会自动保存'}</span>
-            <button type="button" data-testid="material-undo"
-              className="text-accent underline disabled:cursor-not-allowed disabled:text-ink-tertiary disabled:no-underline"
-              disabled={undo?.phase !== 'ready'} onClick={() => void manager.undo()}>
-              {undo?.phase === 'undoing' ? '正在撤销分类修改…'
-                : `撤销最近一次${undo?.kind === 'batch' ? `批量（${undo.assetIds.length} 条）` : ''}修改`}
-            </button>
-            {undo?.phase === 'saved' && <span role="status" className="text-ok">已撤销最近一次分类修改</span>}
-            <span className="ml-auto">全部 {counts.all} · 未分类 {counts.uncategorized}</span>
-          </div>
-          {undo?.phase === 'error' && <div className="mt-1 rounded-lg border border-fail/30 bg-fail/5 p-2">
-            <p role="alert" className="text-fail">
+        <div className={styles.libraryFooter}>
+          <span aria-live="polite">{snapshot.state === 'saving' ? '正在保存分类改动'
+            : snapshot.state === 'error' ? '有分类未保存' : '分类修改会自动保存'}</span>
+          <button type="button" data-testid="material-undo" className={styles.undoButton}
+            disabled={undo?.phase !== 'ready'} onClick={() => void manager.undo()}>
+            {undo?.phase === 'undoing' ? '正在撤销分类修改…'
+              : `撤销最近一次${undo?.kind === 'batch' ? `批量（${undo.assetIds.length} 条）` : ''}修改`}
+          </button>
+          {undo?.phase === 'saved' && <span role="status" className={styles.undoSaved}>已撤销最近一次分类修改</span>}
+          <span className={styles.footerSpacer} />
+          <span>全部 {counts.all} · 未分类 {counts.uncategorized}</span>
+          <span>{visibleItems.length} 段素材 · 双击放大预览</span>
+          {undo?.phase === 'error' && <div className={styles.undoError}>
+            <p role="alert">
               {undo.conflict ? `跨窗口冲突：${undo.error}` : `撤销失败：${undo.error}`}
               未覆盖其他窗口的新修改。
             </p>
-            <div className="mt-2 flex gap-2">
-              {!undo.conflict && <button type="button" className="btn-secondary"
+            <div className={styles.undoErrorActions}>
+              {!undo.conflict && <button type="button"
                 onClick={() => void manager.undo()}>重试撤销</button>}
-              <button type="button" className="btn-secondary" onClick={() => manager.dismissUndo()}>
+              <button type="button" onClick={() => manager.dismissUndo()}>
                 {undo.conflict ? '关闭冲突提示' : '放弃撤销'}
               </button>
             </div>
           </div>}
         </div>
-      </div>
+      </main>
 
-      <aside className="min-w-0 overflow-auto p-3" aria-label="素材预览与所属文件夹">
+      <aside className={`${styles.inspector} ${compact && mobilePreviewOpen ? styles.inspectorOpen : ''}`}
+        aria-label="素材预览与所属文件夹" data-testid="material-preview-panel">
         {selected ? <>
-          <div className="relative overflow-hidden rounded-lg bg-black">
-            {selected.available && selected.status !== 'archived'
-              ? <video key={selected.assetId} data-testid="material-preview" controls preload="metadata"
-                poster={`/api/live-mixcut/assets/${encodeURIComponent(selected.assetId)}/thumbnail?projectId=${encodeURIComponent(projectId)}`}
-                src={`/api/live-mixcut/assets/${encodeURIComponent(selected.assetId)}/preview?projectId=${encodeURIComponent(projectId)}`}
-                className="h-[clamp(240px,34vh,520px)] w-full object-contain" />
-              : <div className="flex h-[clamp(180px,32vh,380px)] items-center justify-center px-4 text-center text-sm text-white/80">
-                {selected.status === 'archived' ? '素材已归档，不能播放' : selected.sources.find(source => source.excluded) ? '预览文件已排除' : '素材文件不可用'}
-              </div>}
-            {movedOut && <p role="status" className="absolute inset-x-2 bottom-2 rounded bg-black/80 px-2 py-1.5 text-xs text-white">
+          <div className={styles.previewHeader}>
+            <div className={styles.previewIdentity}>
+              <p className={styles.previewTitle} title={selected.description || sourceName}>
+                {selected.description || sourceName}
+              </p>
+              <p className={styles.previewFilename} title={sourceName}>{sourceName}</p>
+              <p className={styles.previewMeta}>
+                {selected.codes[0]?.logicalCode ?? '未编号'} · {formatSeconds(currentTime)} / {duration ? formatSeconds(duration) : '—'}
+              </p>
+            </div>
+            <button type="button" className={styles.iconButton} data-testid="material-expand"
+              aria-label="放大素材预览" title="放大预览（双击卡片也可）" disabled={!available}
+              onClick={openLargePreview}><Icon name="maximize" size={16} /></button>
+            <button type="button" className={`${styles.iconButton} ${styles.closePreview}`}
+              aria-label="关闭素材预览" title="返回素材列表" onClick={closeMobilePreview}>
+              <Icon name="close" size={16} />
+            </button>
+          </div>
+          <div className={styles.stage} ref={playbackStageRef} tabIndex={0}
+            data-testid="material-preview-stage" role="group"
+            aria-label="当前素材播放器。空格播放或暂停，左右方向键切换素材">
+            {inlinePlayerVisible ? renderVideo('material-preview', styles.video)
+              : <div className={styles.unavailable}>{selected.status === 'archived' ? '素材已归档，不能播放'
+                : selected.sources.some(source => source.excluded) ? '预览代理文件已排除，原片不可用'
+                  : selected.available ? '打开预览后播放' : '素材文件不可用'}</div>}
+            {movedOut && <p className={styles.movedHint} role="status" data-testid="material-moved-out">
               已移出「{folderLabel(folder)}」，预览和播放位置保留
             </p>}
           </div>
-          <div className="mt-2">
-            <p className="break-all text-sm font-medium text-ink">{selected.sources[0]?.sourceName}</p>
-            <p className="mt-1 text-xs text-ink-secondary">
-              {selected.codes[0]?.logicalCode ?? '未编号'} · {selected.description || '尚未分析画面'}
-              {selected.sources.length > 1 ? ` · 同一素材 ${selected.sources.length} 个来源` : ''}
-            </p>
+          <div className={styles.transport}>
+            <button type="button" className={styles.transportButton} aria-label="上一条素材" title="上一条（←）"
+              data-testid="material-prev" disabled={!canPrevious} onClick={() => navigate(-1)}>
+              <Icon name="chevron-left" size={17} />
+            </button>
+            <span className={styles.position} data-testid="material-position">{positionLabel}</span>
+            <button type="button" className={styles.transportButton} aria-label="下一条素材" title="下一条（→）"
+              data-testid="material-next" disabled={!canNext} onClick={() => navigate(1)}>
+              <Icon name="chevron-right" size={17} />
+            </button>
+            <span className={styles.transportSpacer} />
+            <button type="button" className={styles.rangeButton} data-testid="material-play-range"
+              disabled={!available || selected.usableInUs === null || selected.usableOutUs === null}
+              onClick={playEffectiveRange}>有效片段</button>
+            <button type="button" className={styles.sourceButton} data-testid="material-play-source"
+              disabled={!available} onClick={playFromStart}>原片</button>
           </div>
-          <section className="mt-3 rounded-lg border border-hairline p-3" aria-label="所属文件夹">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-medium text-ink">所属文件夹</h3>
-              <span role="status" data-testid="material-folder-save-status"
-                className={`text-xs ${selectedEntry?.phase === 'error' ? 'text-fail' : selectedEntry?.phase === 'saving' ? 'text-warn' : 'text-ok'}`}>
-                {statusText(selectedEntry)}
-              </span>
-            </div>
-            <div className="mt-2 grid grid-cols-1 gap-1 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
-              {FORMULA_MATERIAL_FOLDERS.map(item => <label key={item.id}
-                className="flex min-h-9 cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-sm text-ink hover:bg-surface-subtle">
-                <input type="checkbox" checked={selected.folders.includes(item.id)}
-                  disabled={readOnly || !view.editable}
-                  onChange={event => toggle(item.id, event.target.checked)} />
-                <span>{item.label}</span>
-              </label>)}
-            </div>
-            <p className="mt-2 text-xs leading-5 text-ink-tertiary">勾选立即保存。全部取消即进入未分类，不代表删除或弃用。</p>
-            {selectedEntry?.phase === 'error' && <div className="mt-2 rounded-lg bg-fail/5 p-2">
-              <p role="alert" className="text-xs text-fail">{selectedEntry.error}</p>
-              <div className="mt-2 flex gap-2">
-                <button type="button" className="btn-secondary" onClick={() => manager.retry(selected.assetId)}>重试保存</button>
-                <button type="button" className="btn-secondary" onClick={() => manager.discard(selected.assetId)}>撤销未保存改动</button>
-              </div>
-            </div>}
-          </section>
-          {failed.length > 0 && failed.some(entry => entry.assetId !== selected.assetId) && <div className="mt-2 rounded-lg border border-fail/30 bg-fail/5 p-2">
-            <p className="text-xs font-medium text-fail">还有 {failed.length} 条素材保存失败</p>
-            <ul className="mt-1 space-y-1">{failed.map(entry => {
+          {categoryPanel(false)}
+          {failed.length > 0 && failed.some(entry => entry.assetId !== selected.assetId) && <div className={styles.failedList}>
+            <p>还有 {failed.length} 条素材保存失败</p>
+            {failed.map(entry => {
               const item = view.items.find(candidate => candidate.assetId === entry.assetId);
-              return <li key={entry.assetId} className="flex items-center gap-2 text-xs text-ink-secondary">
-                <button type="button" className="min-w-0 flex-1 truncate text-left underline" onClick={() => onSelectAsset(entry.assetId)}>
+              return <div className={styles.failedRow} key={entry.assetId}>
+                <button type="button" onClick={() => selectAsset(entry.assetId, false)}>
                   {item?.sources[0]?.sourceName ?? entry.assetId}
                 </button>
-                <button type="button" className="text-accent" onClick={() => manager.retry(entry.assetId)}>重试</button>
-              </li>;
-            })}</ul>
+                <button type="button" onClick={() => manager.retry(entry.assetId)}>重试</button>
+              </div>;
+            })}
           </div>}
-          {detailContent && <div className="mt-3 border-t border-hairline pt-3">{detailContent}</div>}
-        </> : <div className="flex min-h-64 items-center justify-center text-sm text-ink-secondary">选择左侧素材查看完整预览</div>}
+          {detailContent && <details className={styles.detailPanel}>
+            <summary>片段 / 说明</summary>
+            <div className={styles.detailBody}>{detailContent}</div>
+          </details>}
+        </> : <div className={styles.noSelection}>选择素材查看完整画面、连续播放和所属文件夹</div>}
       </aside>
     </div>
     {batchDialogOpen && selectedForBatch.length > 0 && <BatchFolderDialog
@@ -629,5 +1081,64 @@ export default function FormulaMaterialBrowser({
       }}
       onSave={saveBatch}
     />}
+
+    {compact && mobilePreviewOpen && !expanded && <button type="button" className={styles.mobileBackdrop}
+      aria-label="关闭素材预览并返回列表" onClick={closeMobilePreview} />}
+
+    {expanded && selected && <dialog
+      ref={dialogRef}
+      className={styles.largeDialog}
+      aria-labelledby="material-large-title"
+      data-testid="material-large-dialog"
+      onCancel={event => { event.preventDefault(); closeLargePreview(); }}
+      onMouseDown={event => { if (event.target === event.currentTarget) closeLargePreview(); }}
+    >
+      <div className={styles.largeShell}>
+        <header className={styles.largeHeader}>
+          <div className={styles.largeIdentity}>
+            <h2 id="material-large-title">{selected.description || sourceName}</h2>
+            <p>{sourceName}</p>
+          </div>
+          <span className={styles.keyHint}>← → 切换素材 · 空格播放</span>
+          <button type="button" className={styles.iconButton} aria-label="关闭大图预览"
+            data-testid="material-close-large" onClick={closeLargePreview}>
+            <Icon name="close" size={18} />
+          </button>
+        </header>
+        <div className={styles.largeBody}>
+          <div className={styles.largePlayerColumn}>
+            <div className={styles.largeStage} ref={playbackStageRef} tabIndex={0}
+              data-testid="material-large-stage" role="group"
+              aria-label="大图素材播放器。空格播放或暂停，左右方向键切换素材">
+              {renderVideo('material-preview-large', styles.video)}
+              {movedOut && <p className={styles.movedHint} role="status">
+                已移出「{folderLabel(folder)}」，预览和播放位置保留
+              </p>}
+            </div>
+            <div className={styles.largeTransport}>
+              <button type="button" className={styles.transportButton} aria-label="上一条素材"
+                data-testid="material-large-prev" disabled={!canPrevious} onClick={() => navigate(-1)}>
+                <Icon name="chevron-left" size={18} />
+              </button>
+              <span className={styles.position} data-testid="material-large-position">{positionLabel}</span>
+              <button type="button" className={styles.transportButton} aria-label="下一条素材"
+                data-testid="material-large-next" disabled={!canNext} onClick={() => navigate(1)}>
+                <Icon name="chevron-right" size={18} />
+              </button>
+              <button type="button" className={styles.rangeButton}
+                disabled={!available || selected.usableInUs === null || selected.usableOutUs === null}
+                onClick={playEffectiveRange}>播放有效片段</button>
+              <button type="button" className={styles.sourceButton} disabled={!available}
+                onClick={playFromStart}>原片从头播放</button>
+            </div>
+          </div>
+          <aside className={styles.largeAside} aria-label="大图预览分类">
+            <p className={styles.largeAsideHint}>勾选后自动保存，可多选</p>
+            {categoryPanel(true)}
+            {movedOut && <p className={styles.largeMovedHint}>这条素材已移出当前文件夹；继续浏览会按移出前的位置找下一条。</p>}
+          </aside>
+        </div>
+      </div>
+    </dialog>}
   </section>;
 }
