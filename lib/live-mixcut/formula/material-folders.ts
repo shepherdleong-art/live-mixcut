@@ -56,3 +56,43 @@ export interface FormulaMaterialFolderQueryResult<T> {
   counts: FormulaMaterialFolderCounts;
   items: T[];
 }
+
+/**
+ * 用途字段的统一写入／撤销契约。服务端用 expectedRevision 保护同字段，
+ * 客户端保留本次会话的前后值；新增其他字段时应沿用同样的字段级版本与
+ * 受影响素材边界，不能用整份素材或整库快照回滚。
+ */
+export interface FormulaMaterialFolderWriteIntent {
+  assetId: string;
+  folders: FormulaMaterialFolder[];
+  expectedRevision: number;
+}
+
+export interface FormulaMaterialFolderWriteChange {
+  assetId: string;
+  beforeFolders: FormulaMaterialFolder[];
+  beforeRevision: number;
+  folders: FormulaMaterialFolder[];
+  foldersRevision: number;
+  changed: boolean;
+}
+
+export interface FormulaMaterialFolderBatchResult {
+  items: FormulaMaterialFolderWriteChange[];
+}
+
+export interface FormulaMaterialFolderUndoChange {
+  assetId: string;
+  beforeFolders: FormulaMaterialFolder[];
+  afterFolders: FormulaMaterialFolder[];
+  expectedRevision: number;
+}
+
+export interface FormulaMaterialFolderUndoResult {
+  items: Array<{
+    assetId: string;
+    folders: FormulaMaterialFolder[];
+    foldersRevision: number;
+    changed: boolean;
+  }>;
+}
