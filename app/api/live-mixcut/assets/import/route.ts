@@ -203,7 +203,9 @@ export async function POST(request: NextRequest) {
           });
           // 补传可修复丢失的托管副本；重新核验并恢复来源状态后才返回成功回执。
           if (formulaBatchId !== null) await verifyAssetSources(db, assetId);
-          const binding = formulaBatchId !== null ? registerFormulaAssetBinding(db, projectId, formulaBatchId, { assetId, sourcePath: sourcePaths[index] }) : undefined;
+          const binding = formulaBatchId !== null ? registerFormulaAssetBinding(db, projectId, formulaBatchId, {
+            assetId, sourcePath: sourcePaths[index], assignDefaultCode: true,
+          }) : undefined;
           if (!assetIds.includes(assetId)) assetIds.push(assetId);
           receipts.push({ index, filename, assetId, ...(binding ? { bindingId: binding.id } : {}) });
         } catch (error) {
