@@ -31,6 +31,7 @@ import {
 import { captureFormulaSpeechService, formulaSpeechServiceLabel, resolveFormulaSpeechService, type FormulaSpeechService } from './speech-provider.ts';
 import { analyzeFormulaSourceSpeech } from './source-speech.ts';
 import type { SpeechTranscriptionAdapter } from '../../media-core/adapters/alignment.ts';
+import { readFormulaMaterialDetailAssignments } from './material-detail-store.ts';
 
 export interface FormulaMaterialContent {
   description: string; category: string; sellingPoints: string[]; actions: string[];
@@ -286,6 +287,9 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
       inputFingerprint: row.inputFingerprint, origin: row.origin, content: JSON.parse(row.contentJson), provenance: JSON.parse(row.provenanceJson) });
   }
   const definitions = new Map((inputs.materials?.rows ?? []).flatMap(row => 'logicalCode' in row ? [[row.logicalCode, row] as const] : []));
+  const detailAssignments = collection
+    ? readFormulaMaterialDetailAssignments(db, collection.id, index.bindings.map(binding => binding.assetId))
+    : new Map();
   const items = index.bindings.map(binding => {
     const definition = binding.logicalCode ? definitions.get(binding.logicalCode) : undefined;
     // 只提供内容判断需要的字段；原表中的盘符路径、下载链接等不发给模型。
@@ -301,7 +305,7 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
     const inputFingerprint = createHash('sha256').update(JSON.stringify(source)).digest('hex');
     const profile = current.get(binding.id) ?? null;
     const analysis = analyses.get(binding.contentFingerprint) ?? null;
-    const voiceOver = isVoiceOver(binding.logicalCode ?? '');
+    const voiceOver = detailAssignments.get(binding.assetId)?.voiceOver ?? isVoiceOver(binding.logicalCode ?? '');
     return { bindingId: binding.id, sourceName: binding.sourceName, logicalCode: binding.logicalCode,
       excluded: Boolean(binding.excludedReason), available: binding.available,
       voiceOver,
@@ -724,7 +728,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
   return readFormulaMaterialNotes(db, projectId, batchId);
 }
 
-function validateContent(value: unknown, source: FormulaMaterialSource, requireEvidence: boolean, visual = false): FormulaMaterialContent {
+export function validateFormulaMaterialContent(value: unknown, source: FormulaMaterialSource, requireEvidence: boolean, visual = false): FormulaMaterialContent {
   const invalid = () => new BatchDomainError('invalid_input', '素材内容格式或引用依据无效，请修改后重试');
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid();
   const row = value as Record<string, unknown>;
@@ -794,7 +798,7 @@ export function saveFormulaMaterialNote(db: Database.Database, projectId: string
     if (!item) throw new BatchDomainError('not_found', '素材来源不存在');
     if (view.revision !== input.expectedRevision || (item.profile?.id ?? null) !== input.expectedProfileId) throw new BatchDomainError('conflict', '素材资料已更新，请刷新后重试');
     const collection = getFormulaCollection(db, projectId, batchId)!;
-    const result = appendProfile(db, collection.id, item, validateContent(input.content, item.source, false), 'manual', { previousProfileId: item.profile?.id ?? null, basis: 'manual' });
+    const result = appendProfile(db, collection.id, item, validateFormulaMaterialContent(input.content, item.source, false), 'manual', { previousProfileId: item.profile?.id ?? null, basis: 'manual' });
     // 原表/编号来源修订不变；本条说明的 profileId 已推进，旧页保存会在上面被拒绝。
     return result;
   }).immediate();

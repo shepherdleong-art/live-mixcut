@@ -6,6 +6,7 @@ import {
   type FormulaMaterialFolderUndoResult,
   type FormulaMaterialFolderWriteIntent,
 } from '../../../lib/live-mixcut/formula/material-folders.ts';
+import type { FormulaMaterialSavedDetailChange } from '../../../lib/live-mixcut/formula/material-details-contract.ts';
 
 /**
  * 单条自动保存、主动批量提交与最近一次撤销的统一客户端契约。
@@ -38,6 +39,7 @@ export interface FormulaMaterialFolderSavePort {
   readMany?(assetIds: readonly string[]): Promise<FormulaMaterialFolderClientState[]>;
   writeBatch?(items: readonly FormulaMaterialFolderWriteIntent[]): Promise<FormulaMaterialFolderBatchResult>;
   undo?(changes: readonly FormulaMaterialFolderUndoChange[]): Promise<FormulaMaterialFolderUndoResult>;
+  undoMaterial?(change: FormulaMaterialSavedDetailChange): Promise<{ revision: number }>;
 }
 
 export class FormulaMaterialFolderSaveConflict extends Error {
@@ -67,7 +69,7 @@ export interface FormulaMaterialFolderBatchSnapshot {
 }
 
 export interface FormulaMaterialFolderUndoSnapshot {
-  kind: 'single' | 'batch';
+  kind: 'single' | 'batch' | 'material';
   assetIds: string[];
   phase: 'ready' | 'undoing' | 'saved' | 'error';
   error: string | null;
@@ -96,10 +98,9 @@ interface BatchIntent {
   folders: FormulaMaterialFolder[];
 }
 
-interface UndoAction {
-  kind: 'single' | 'batch';
-  changes: FormulaMaterialFolderUndoChange[];
-}
+type UndoAction =
+  | { kind: 'single' | 'batch'; changes: FormulaMaterialFolderUndoChange[] }
+  | { kind: 'material'; change: FormulaMaterialSavedDetailChange };
 
 const sameFolders = (left: readonly string[], right: readonly string[]): boolean =>
   left.length === right.length && left.every((folder, index) => folder === right[index]);
@@ -246,22 +247,57 @@ export class FormulaMaterialFolderSaveManager {
     this.notify();
   }
 
-  /** 撤销本会话最近一次成功的人工用途修改；单条和批量使用同一前后值契约。 */
+  /**
+   * 撤销本会话最近一次成功的人工修改。用途单条/批量与素材资料编辑共用
+   * 同一槽位和同一「当前值＋字段版本」校验口径，但不做跨字段快照回滚。
+   */
   async undo(): Promise<{ ok: boolean; error: string | null; conflict: boolean }> {
-    if (!this.undoAction || !this.port || this.undoState?.phase === 'undoing') {
+    const action = this.undoAction;
+    if (!action || !this.port || this.undoState?.phase === 'undoing') {
       return { ok: false, error: '没有可撤销的分类修改', conflict: false };
+    }
+    if (action.kind === 'material') {
+      if (!this.port.undoMaterial) return { ok: false, error: '撤销服务尚未就绪', conflict: false };
+      this.undoState = {
+        kind: 'material',
+        assetIds: [action.change.assetId],
+        phase: 'undoing',
+        error: null,
+        conflict: false,
+      };
+      this.notify();
+      try {
+        await this.port.undoMaterial(action.change);
+        this.undoAction = null;
+        this.undoState = {
+          kind: 'material',
+          assetIds: [action.change.assetId],
+          phase: 'saved',
+          error: null,
+          conflict: false,
+        };
+        this.lastSuccessfulWrite = true;
+        this.notify();
+        return { ok: true, error: null, conflict: false };
+      } catch (error) {
+        const conflict = error instanceof FormulaMaterialFolderSaveConflict;
+        const message = error instanceof Error ? error.message : '撤销素材资料修改失败';
+        this.undoState = { ...this.undoState, phase: 'error', error: message, conflict };
+        this.notify();
+        return { ok: false, error: message, conflict };
+      }
     }
     if (!this.port.undo) return { ok: false, error: '撤销服务尚未就绪', conflict: false };
     this.undoState = {
-      kind: this.undoAction.kind,
-      assetIds: this.undoAction.changes.map(change => change.assetId),
+      kind: action.kind,
+      assetIds: action.changes.map(change => change.assetId),
       phase: 'undoing',
       error: null,
       conflict: false,
     };
     this.notify();
     try {
-      const result = await this.port.undo(this.undoAction.changes);
+      const result = await this.port.undo(action.changes);
       for (const item of result.items) {
         const entry = this.entries.get(item.assetId);
         if (!entry) continue;
@@ -395,11 +431,20 @@ export class FormulaMaterialFolderSaveManager {
     this.undoAction = action;
     this.undoState = {
       kind: action.kind,
-      assetIds: action.changes.map(change => change.assetId),
+      assetIds: action.kind === 'material'
+        ? [action.change.assetId]
+        : action.changes.map(change => change.assetId),
       phase: 'ready',
       error: null,
       conflict: false,
     };
+  }
+
+  /** 资料编辑成功后登记为同一会话的「最近一次修改」，覆盖更早的用途撤销槽。 */
+  recordMaterialUndo(change: FormulaMaterialSavedDetailChange | null): void {
+    if (!change) return;
+    this.recordUndo({ kind: 'material', change });
+    this.notify();
   }
 
   hasBlockingChanges(): boolean {

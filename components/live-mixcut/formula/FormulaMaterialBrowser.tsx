@@ -11,6 +11,8 @@ import {
   type FormulaMaterialFolderQueryResult,
 } from '@/lib/live-mixcut/formula/material-folders';
 import type { FormulaMaterialView, FormulaMaterialViewItem } from '@/lib/live-mixcut/formula/material-view';
+import type { FormulaMaterialNoteItem } from '@/lib/live-mixcut/formula/material-notes';
+import type { FormulaMaterialSavedDetailChange } from '@/lib/live-mixcut/formula/material-details-contract';
 import {
   FormulaMaterialFolderSaveConflict,
   getFormulaMaterialFolderSaveManager,
@@ -19,6 +21,7 @@ import {
 } from './material-folder-save';
 import { useFormulaMaterialFolderSave } from './use-material-folder-save';
 import styles from './formula-material-browser.module.css';
+import FormulaMaterialDetailsDialog from './FormulaMaterialDetailsDialog';
 
 type TileSize = 'small' | 'medium' | 'large';
 type BrowserViewMode = 'grid' | 'list';
@@ -321,8 +324,9 @@ export default function FormulaMaterialBrowser({
   selectedAssetId,
   onSelectAsset,
   readOnly,
-  detailContent,
   sidebarFooter,
+  detailNote,
+  onReloadDetails,
 }: {
   projectId: string;
   batchId: string;
@@ -330,8 +334,9 @@ export default function FormulaMaterialBrowser({
   selectedAssetId: string | null;
   onSelectAsset: (assetId: string) => void;
   readOnly: boolean;
-  detailContent?: ReactNode;
   sidebarFooter?: ReactNode;
+  detailNote?: FormulaMaterialNoteItem | null;
+  onReloadDetails: () => Promise<void>;
 }) {
   const [folder, setFolder] = useState<FormulaMaterialFolderQuery>('all');
   const [search, setSearch] = useState('');
@@ -355,6 +360,8 @@ export default function FormulaMaterialBrowser({
     index: 0,
   });
   const compact = useMediaQuery('(max-width: 1023px)');
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [detailsNotice, setDetailsNotice] = useState('');
   const selectFirst = useRef(false);
   const lastSelectedRef = useRef(selectedAssetId);
   const rootRef = useRef<HTMLElement | null>(null);
@@ -435,6 +442,19 @@ export default function FormulaMaterialBrowser({
       if (!response.ok) throw new Error(body.message || '撤销分类修改失败');
       return body;
     },
+    undoMaterial: async change => {
+      const response = await fetch(undoUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind: 'material', change }),
+      });
+      const body = await response.json();
+      if (response.status === 409 && body.code === 'conflict' && !body.message?.includes('冻结')) {
+        throw new FormulaMaterialFolderSaveConflict(body.message || '素材资料已变化，无法撤销');
+      }
+      if (!response.ok) throw new Error(body.message || '撤销素材资料修改失败');
+      return body;
+    },
   }), [batchUrl, foldersUrl, undoUrl, viewUrl]);
   const manager = getFormulaMaterialFolderSaveManager(projectId, batchId);
   const { snapshot } = useFormulaMaterialFolderSave(projectId, batchId, port);
@@ -468,11 +488,13 @@ export default function FormulaMaterialBrowser({
         if (selectFirst.current) {
           selectFirst.current = false;
           if (value.items[0]) {
-            lastSelectedRef.current = value.items[0].assetId;
-            setCurrentTime(0);
+            const first = value.items[0];
+            lastSelectedRef.current = first.assetId;
+            setCurrentTime(first.usableInUs === null ? 0 : first.usableInUs / 1_000_000);
             setPlaying(false);
-            setRangeEndUs(null);
-            onSelectAsset(value.items[0].assetId);
+            setRangeEndUs(first.usableInUs !== null && first.usableOutUs !== null
+              && first.usableOutUs > first.usableInUs ? first.usableOutUs : null);
+            onSelectAsset(first.assetId);
           }
         }
       } catch (error) {
@@ -486,7 +508,8 @@ export default function FormulaMaterialBrowser({
   }, [base, folder, onSelectAsset, projectId, query, view.revision]);
 
   useEffect(() => {
-    if (!selectedAssetId && view.items[0]) onSelectAsset(view.items[0].assetId);
+    if (selectedAssetId || !view.items[0]) return;
+    onSelectAsset(view.items[0].assetId);
   }, [onSelectAsset, selectedAssetId, view.items]);
 
   useEffect(() => {
@@ -547,6 +570,11 @@ export default function FormulaMaterialBrowser({
     .filter(item => folderMatches(item, item.folders, folder));
   const selectedBase = view.items.find(item => item.assetId === selectedAssetId) ?? null;
   const selected = selectedBase ? { ...selectedBase, folders: effectiveFolders(selectedBase) } : null;
+  const effectiveInUs = selected?.usableInUs ?? null;
+  const effectiveOutUs = selected?.usableOutUs ?? null;
+  const effectiveRange = effectiveInUs !== null && effectiveOutUs !== null && effectiveOutUs > effectiveInUs
+    ? { inUs: effectiveInUs, outUs: effectiveOutUs } : null;
+  const previewUsesEffective = Boolean(effectiveRange && rangeEndUs === effectiveOutUs);
   const selectedEntry = selected ? snapshot.entries[selected.assetId] : undefined;
   const selectedVisibleIndex = visibleItems.findIndex(item => item.assetId === selectedAssetId);
   const anchorIndex = navigationAnchor.assetId === selectedAssetId
@@ -620,14 +648,49 @@ export default function FormulaMaterialBrowser({
     return completed.ok;
   }
 
+  async function undoLast(): Promise<void> {
+    const kind = snapshot.undo?.kind;
+    const result = await manager.undo();
+    if (result.ok && kind === 'material') {
+      try { await onReloadDetails(); setDetailsNotice(''); }
+      catch { setDetailsNotice('已撤销，但刷新显示失败；请刷新页面核对'); }
+    }
+  }
+
+  async function detailsSaved(
+    change: FormulaMaterialSavedDetailChange | null,
+    savedItem: FormulaMaterialViewItem,
+  ): Promise<void> {
+    manager.recordMaterialUndo(change);
+    setDetailsNotice('已保存片段与说明');
+    setDetailsOpen(false);
+    if (savedItem.usableInUs !== null && savedItem.usableOutUs !== null
+      && savedItem.usableOutUs > savedItem.usableInUs) {
+      const start = savedItem.usableInUs / 1_000_000;
+      setCurrentTime(start);
+      setRangeEndUs(savedItem.usableOutUs);
+      if (videoRef.current) videoRef.current.currentTime = start;
+    }
+    try { await onReloadDetails(); }
+    catch { setDetailsNotice('已保存，但刷新显示失败；请刷新页面核对'); }
+  }
+
   function selectAsset(assetId: string, autoplay: boolean, openPreview = false): void {
     const visibleIndex = visibleItems.findIndex(item => item.assetId === assetId);
+    const target = view.items.find(item => item.assetId === assetId)
+      ?? visibleItems.find(item => item.assetId === assetId);
+    const start = target?.usableInUs;
+    const end = target?.usableOutUs;
     if (visibleIndex >= 0) setNavigationAnchor({ assetId, index: visibleIndex });
     if (assetId !== selectedAssetId) {
       lastSelectedRef.current = assetId;
-      setCurrentTime(0);
       setDuration(0);
-      setRangeEndUs(null);
+    }
+    setCurrentTime(start === null || start === undefined ? 0 : start / 1_000_000);
+    setRangeEndUs(start !== null && start !== undefined && end !== null && end !== undefined
+      && end > start ? end : null);
+    if (videoRef.current && start !== null && start !== undefined) {
+      videoRef.current.currentTime = start / 1_000_000;
     }
     setPlaying(autoplay);
     onSelectAsset(assetId);
@@ -790,6 +853,11 @@ export default function FormulaMaterialBrowser({
     className={styles.categoryPanel} aria-label="所属文件夹" data-material-category-panel="1">
     <div className={styles.categoryHeader}>
       <h3>所属文件夹</h3>
+      {!large && <button type="button" data-testid="material-details-open"
+        className="text-[11px] font-medium text-accent underline disabled:text-ink-tertiary disabled:no-underline"
+        disabled={readOnly || !view.editable || !detailNote} onClick={() => setDetailsOpen(true)}>
+        片段／说明
+      </button>}
       <span role="status" data-testid={large ? 'material-large-folder-save-status' : 'material-folder-save-status'}
         className={`${styles.saveStatus} ${selectedEntry?.phase === 'error' ? styles.saveStatusError
           : selectedEntry?.phase === 'saving' ? styles.saveStatusSaving : ''}`}>
@@ -807,6 +875,9 @@ export default function FormulaMaterialBrowser({
       </label>)}
     </div>
     <p className={styles.categoryHint}>勾选立即保存；全部取消即进入未分类，不代表删除。</p>
+    {!large && detailsNotice && <p role="status" data-testid="material-details-status" className="text-xs text-ok">
+      {detailsNotice}
+    </p>}
     {selectedEntry?.phase === 'error' && <div className={styles.saveError}>
       <p role="alert">{selectedEntry.error}</p>
       <div className={styles.saveErrorActions}>
@@ -974,11 +1045,14 @@ export default function FormulaMaterialBrowser({
           <span aria-live="polite">{snapshot.state === 'saving' ? '正在保存分类改动'
             : snapshot.state === 'error' ? '有分类未保存' : '分类修改会自动保存'}</span>
           <button type="button" data-testid="material-undo" className={styles.undoButton}
-            disabled={undo?.phase !== 'ready'} onClick={() => void manager.undo()}>
-            {undo?.phase === 'undoing' ? '正在撤销分类修改…'
-              : `撤销最近一次${undo?.kind === 'batch' ? `批量（${undo.assetIds.length} 条）` : ''}修改`}
+            disabled={undo?.phase !== 'ready'} onClick={() => void undoLast()}>
+            {undo?.phase === 'undoing' ? '正在撤销最近一次修改…'
+              : undo?.kind === 'material' ? '撤销最近一次资料修改'
+                : `撤销最近一次${undo?.kind === 'batch' ? `批量（${undo.assetIds.length} 条）` : ''}修改`}
           </button>
-          {undo?.phase === 'saved' && <span role="status" className={styles.undoSaved}>已撤销最近一次分类修改</span>}
+          {undo?.phase === 'saved' && <span role="status" className={styles.undoSaved}>
+            {undo.kind === 'material' ? '已撤销最近一次资料修改' : '已撤销最近一次分类修改'}
+          </span>}
           <span className={styles.footerSpacer} />
           <span>全部 {counts.all} · 未分类 {counts.uncategorized}</span>
           <span>{visibleItems.length} 段素材 · 双击放大预览</span>
@@ -1009,6 +1083,12 @@ export default function FormulaMaterialBrowser({
               <p className={styles.previewFilename} title={sourceName}>{sourceName}</p>
               <p className={styles.previewMeta}>
                 {selected.codes[0]?.logicalCode ?? '未编号'} · {formatSeconds(currentTime)} / {duration ? formatSeconds(duration) : '—'}
+                <span data-testid="material-effective-range">
+                  {' · '}
+                  {effectiveRange
+                    ? `有效 ${(effectiveRange.inUs / 1_000_000).toFixed(3).replace(/\.?0+$/, '')}–${(effectiveRange.outUs / 1_000_000).toFixed(3).replace(/\.?0+$/, '')} 秒`
+                    : '尚无有效片段'}
+                </span>
               </p>
             </div>
             <button type="button" className={styles.iconButton} data-testid="material-expand"
@@ -1043,9 +1123,13 @@ export default function FormulaMaterialBrowser({
             <span className={styles.transportSpacer} />
             <button type="button" className={styles.rangeButton} data-testid="material-play-range"
               disabled={!available || selected.usableInUs === null || selected.usableOutUs === null}
-              onClick={playEffectiveRange}>有效片段</button>
+              aria-pressed={previewUsesEffective} onClick={playEffectiveRange}>
+              <span data-testid="material-preview-effective">有效片段</span>
+            </button>
             <button type="button" className={styles.sourceButton} data-testid="material-play-source"
-              disabled={!available} onClick={playFromStart}>原片</button>
+              disabled={!available} aria-pressed={!previewUsesEffective} onClick={playFromStart}>
+              <span data-testid="material-preview-original">原片</span>
+            </button>
           </div>
           {categoryPanel(false)}
           {failed.length > 0 && failed.some(entry => entry.assetId !== selected.assetId) && <div className={styles.failedList}>
@@ -1060,10 +1144,6 @@ export default function FormulaMaterialBrowser({
               </div>;
             })}
           </div>}
-          {detailContent && <details className={styles.detailPanel}>
-            <summary>片段 / 说明</summary>
-            <div className={styles.detailBody}>{detailContent}</div>
-          </details>}
         </> : <div className={styles.noSelection}>选择素材查看完整画面、连续播放和所属文件夹</div>}
       </aside>
     </div>
@@ -1140,5 +1220,14 @@ export default function FormulaMaterialBrowser({
         </div>
       </div>
     </dialog>}
+    {detailsOpen && selected && detailNote && <FormulaMaterialDetailsDialog
+      projectId={projectId}
+      batchId={batchId}
+      item={selected}
+      note={detailNote}
+      readOnly={readOnly || !view.editable}
+      onSaved={(change, savedItem) => void detailsSaved(change, savedItem)}
+      onClose={() => setDetailsOpen(false)}
+    />}
   </section>;
 }
