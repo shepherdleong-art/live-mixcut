@@ -5,6 +5,11 @@ import {
   FORMULA_MATERIAL_FOLDER_IDS,
   normalizeFormulaMaterialFolders,
   type FormulaMaterialFolder,
+  type FormulaMaterialFolderBatchResult,
+  type FormulaMaterialFolderUndoChange,
+  type FormulaMaterialFolderUndoResult,
+  type FormulaMaterialFolderWriteChange,
+  type FormulaMaterialFolderWriteIntent,
 } from './material-folders.ts';
 
 /**
@@ -74,6 +79,73 @@ function currentFolderRevision(db: Database.Database, collectionId: string, asse
   return row?.revision ?? 0;
 }
 
+function currentFolders(db: Database.Database, collectionId: string, assetId: string): FormulaMaterialFolder[] {
+  const rows = db.prepare(`SELECT folder FROM live_mixcut_formula_material_folders
+    WHERE collectionId=? AND assetId=? ORDER BY folder`).all(collectionId, assetId) as Array<{ folder: string }>;
+  return normalizeFormulaMaterialFolders(rows.map(row => row.folder));
+}
+
+const sameFolders = (left: readonly string[], right: readonly string[]): boolean =>
+  left.length === right.length && left.every((folder, index) => folder === right[index]);
+
+function normalizeWriteIntent(input: {
+  assetId: string;
+  folders: readonly unknown[];
+  expectedRevision: number;
+}): FormulaMaterialFolderWriteIntent {
+  if (typeof input.assetId !== 'string' || !input.assetId) {
+    throw new BatchDomainError('invalid_input', '缺少素材身份');
+  }
+  if (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 0) {
+    throw new BatchDomainError('invalid_input', '缺少有效的用途版本');
+  }
+  try {
+    if (!Array.isArray(input.folders)) throw new Error();
+    return {
+      assetId: input.assetId,
+      expectedRevision: input.expectedRevision,
+      folders: normalizeFormulaMaterialFolders(input.folders),
+    };
+  } catch {
+    throw new BatchDomainError('invalid_input', '素材文件夹格式无效');
+  }
+}
+
+function assertUniqueAssetIds(items: readonly { assetId: string }[]): void {
+  if (new Set(items.map(item => item.assetId)).size !== items.length) {
+    throw new BatchDomainError('invalid_input', '同一批用途修改不能重复包含同一素材');
+  }
+}
+
+function writeFolders(
+  db: Database.Database,
+  collectionId: string,
+  assetId: string,
+  folders: FormulaMaterialFolder[],
+  currentRevision: number,
+  now: string,
+): SavedFormulaMaterialFolders {
+  const existingFolders = currentFolders(db, collectionId, assetId);
+  const unchanged = sameFolders(existingFolders, folders);
+  if (unchanged && currentRevision > 0) {
+    const row = db.prepare(`SELECT revision, updatedAt, origin FROM live_mixcut_formula_material_folder_sets
+      WHERE collectionId=? AND assetId=?`).get(collectionId, assetId) as Omit<FolderSetRow, 'assetId'>;
+    return { assetId, folders, revision: row.revision, updatedAt: row.updatedAt, origin: row.origin, changed: false };
+  }
+  const revision = currentRevision + 1;
+  db.prepare(`INSERT INTO live_mixcut_formula_material_folder_sets
+    (collectionId,assetId,revision,updatedAt,origin) VALUES (?,?,?,?, 'manual')
+    ON CONFLICT(collectionId,assetId) DO UPDATE SET
+      revision=excluded.revision, updatedAt=excluded.updatedAt, origin='manual'`)
+    .run(collectionId, assetId, revision, now);
+  db.prepare(`DELETE FROM live_mixcut_formula_material_folders
+    WHERE collectionId=? AND assetId=?`).run(collectionId, assetId);
+  const insert = db.prepare(`INSERT INTO live_mixcut_formula_material_folders
+    (collectionId,assetId,folder,revision,updatedAt) VALUES (?,?,?,?,?)`);
+  for (const folder of folders) insert.run(collectionId, assetId, folder, revision, now);
+  return { assetId, folders, revision, updatedAt: now, origin: 'manual', changed: true };
+}
+
 export interface SaveFormulaMaterialFoldersInput {
   assetId: string;
   folders: readonly unknown[];
@@ -98,46 +170,131 @@ export function saveFormulaMaterialFolders(
   assertFormulaBatch(db, projectId, batchId, true);
   const collection = getFormulaCollection(db, projectId, batchId);
   if (!collection) throw new BatchDomainError('not_found', '当前批次的资料集合不存在');
-  if (typeof input.assetId !== 'string' || !input.assetId) throw new BatchDomainError('invalid_input', '缺少素材身份');
-  if (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 0) {
-    throw new BatchDomainError('invalid_input', '缺少有效的用途版本');
-  }
-  let folders: FormulaMaterialFolder[];
-  try {
-    if (!Array.isArray(input.folders)) throw new Error();
-    folders = normalizeFormulaMaterialFolders(input.folders);
-  } catch {
-    throw new BatchDomainError('invalid_input', '素材文件夹格式无效');
-  }
+  const intent = normalizeWriteIntent(input);
   const now = (input.now ?? new Date()).toISOString();
   const write = db.transaction(() => {
-    assertAssetInCollection(db, collection.id, input.assetId);
-    const currentRevision = currentFolderRevision(db, collection.id, input.assetId);
-    if (currentRevision !== input.expectedRevision) {
+    assertAssetInCollection(db, collection.id, intent.assetId);
+    const currentRevision = currentFolderRevision(db, collection.id, intent.assetId);
+    if (currentRevision !== intent.expectedRevision) {
       throw new BatchDomainError('conflict', '素材用途已在其他窗口更新，请重新读取后重试');
     }
-    const existing = db.prepare(`SELECT folder FROM live_mixcut_formula_material_folders
-      WHERE collectionId=? AND assetId=? ORDER BY folder`).all(collection.id, input.assetId) as Array<{ folder: string }>;
-    const existingFolders = normalizeFormulaMaterialFolders(existing.map(row => row.folder));
-    const unchanged = existingFolders.length === folders.length
-      && existingFolders.every((folder, index) => folder === folders[index]);
-    if (unchanged && currentRevision > 0) {
-      const row = db.prepare(`SELECT revision, updatedAt, origin FROM live_mixcut_formula_material_folder_sets
-        WHERE collectionId=? AND assetId=?`).get(collection.id, input.assetId) as Omit<FolderSetRow, 'assetId'>;
-      return { assetId: input.assetId, folders, revision: row.revision, updatedAt: row.updatedAt, origin: row.origin, changed: false };
+    return writeFolders(db, collection.id, intent.assetId, intent.folders, currentRevision, now);
+  });
+  return write.immediate();
+}
+
+/**
+ * 一次批量替换所选素材的完整用途集合。事务开始时先核对全部身份与版本，
+ * 再写任何一行；后项失败、冲突或数据库注入失败都会连同前项一起回滚。
+ */
+export function saveFormulaMaterialFolderBatch(
+  db: Database.Database,
+  projectId: string,
+  batchId: string,
+  input: { items: readonly FormulaMaterialFolderWriteIntent[]; now?: Date },
+): FormulaMaterialFolderBatchResult {
+  assertFormulaBatch(db, projectId, batchId, true);
+  const collection = getFormulaCollection(db, projectId, batchId);
+  if (!collection) throw new BatchDomainError('not_found', '当前批次的资料集合不存在');
+  if (!Array.isArray(input.items) || !input.items.length) {
+    throw new BatchDomainError('invalid_input', '批量分类至少需要一条素材');
+  }
+  const intents = input.items.map(normalizeWriteIntent);
+  assertUniqueAssetIds(intents);
+  const now = (input.now ?? new Date()).toISOString();
+  const write = db.transaction(() => {
+    const before = intents.map(intent => {
+      assertAssetInCollection(db, collection.id, intent.assetId);
+      const beforeRevision = currentFolderRevision(db, collection.id, intent.assetId);
+      if (beforeRevision !== intent.expectedRevision) {
+        throw new BatchDomainError('conflict', '所选素材的用途已在其他窗口更新，请重新读取后重试');
+      }
+      return {
+        intent,
+        beforeRevision,
+        beforeFolders: currentFolders(db, collection.id, intent.assetId),
+      };
+    });
+    const items: FormulaMaterialFolderWriteChange[] = [];
+    for (const item of before) {
+      const saved = writeFolders(
+        db,
+        collection.id,
+        item.intent.assetId,
+        item.intent.folders,
+        item.beforeRevision,
+        now,
+      );
+      items.push({
+        assetId: saved.assetId,
+        beforeFolders: item.beforeFolders,
+        beforeRevision: item.beforeRevision,
+        folders: saved.folders,
+        foldersRevision: saved.revision,
+        changed: saved.changed,
+      });
     }
-    const revision = currentRevision + 1;
-    db.prepare(`INSERT INTO live_mixcut_formula_material_folder_sets
-      (collectionId,assetId,revision,updatedAt,origin) VALUES (?,?,?,?, 'manual')
-      ON CONFLICT(collectionId,assetId) DO UPDATE SET
-        revision=excluded.revision, updatedAt=excluded.updatedAt, origin='manual'`)
-      .run(collection.id, input.assetId, revision, now);
-    db.prepare(`DELETE FROM live_mixcut_formula_material_folders
-      WHERE collectionId=? AND assetId=?`).run(collection.id, input.assetId);
-    const insert = db.prepare(`INSERT INTO live_mixcut_formula_material_folders
-      (collectionId,assetId,folder,revision,updatedAt) VALUES (?,?,?,?,?)`);
-    for (const folder of folders) insert.run(collection.id, input.assetId, folder, revision, now);
-    return { assetId: input.assetId, folders, revision, updatedAt: now, origin: 'manual' as const, changed: true };
+    return { items };
+  });
+  return write.immediate();
+}
+
+/**
+ * 撤销一次人工用途修改。只接受「当前值仍等于 after 且版本仍是该次保存后的
+ * 版本」的素材，全部核对通过后才恢复 before；不会读取或重写整份素材资料。
+ */
+export function undoFormulaMaterialFolderChanges(
+  db: Database.Database,
+  projectId: string,
+  batchId: string,
+  changes: readonly FormulaMaterialFolderUndoChange[],
+  nowInput?: Date,
+): FormulaMaterialFolderUndoResult {
+  assertFormulaBatch(db, projectId, batchId, true);
+  const collection = getFormulaCollection(db, projectId, batchId);
+  if (!collection) throw new BatchDomainError('not_found', '当前批次的资料集合不存在');
+  if (!Array.isArray(changes) || !changes.length) {
+    throw new BatchDomainError('invalid_input', '没有可撤销的分类修改');
+  }
+  const normalized = changes.map(change => {
+    if (typeof change.assetId !== 'string' || !change.assetId
+      || !Number.isSafeInteger(change.expectedRevision) || change.expectedRevision < 0) {
+      throw new BatchDomainError('invalid_input', '撤销记录缺少素材身份或版本');
+    }
+    try {
+      if (!Array.isArray(change.beforeFolders) || !Array.isArray(change.afterFolders)) throw new Error();
+      return {
+        ...change,
+        beforeFolders: normalizeFormulaMaterialFolders(change.beforeFolders),
+        afterFolders: normalizeFormulaMaterialFolders(change.afterFolders),
+      };
+    } catch {
+      throw new BatchDomainError('invalid_input', '撤销记录的用途格式无效');
+    }
+  });
+  assertUniqueAssetIds(normalized);
+  const now = (nowInput ?? new Date()).toISOString();
+  const write = db.transaction(() => {
+    for (const change of normalized) {
+      assertAssetInCollection(db, collection.id, change.assetId);
+      const revision = currentFolderRevision(db, collection.id, change.assetId);
+      const folders = currentFolders(db, collection.id, change.assetId);
+      if (revision !== change.expectedRevision || !sameFolders(folders, change.afterFolders)) {
+        throw new BatchDomainError('conflict', '素材用途已在其他窗口更新，无法撤销；请重新核对当前分类');
+      }
+    }
+    return {
+      items: normalized.map(change => {
+        const revision = currentFolderRevision(db, collection.id, change.assetId);
+        const saved = writeFolders(db, collection.id, change.assetId, change.beforeFolders, revision, now);
+        return {
+          assetId: saved.assetId,
+          folders: saved.folders,
+          foldersRevision: saved.revision,
+          changed: saved.changed,
+        };
+      }),
+    };
   });
   return write.immediate();
 }
