@@ -248,6 +248,7 @@ export async function saveFormulaMaterialDetails(
         mergeProfileContent(currentProfileContent(currentItem, note), input.profile),
         note.source,
         false,
+        true,
       );
       const oldContent = note.profile?.content ?? null;
       if (oldContent && sameJson(oldContent, nextContent)) {
