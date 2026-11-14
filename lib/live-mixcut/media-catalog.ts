@@ -46,6 +46,14 @@ export interface LinkedSourceLocation {
 
 export type BatchAssetSourceLocation = Module4SourceLocation | ManagedSourceLocation | LinkedSourceLocation;
 
+/**
+ * 可进入正式资料、分析、排时间和生成来源判断的来源类型。
+ * 只有用户原文件链接与项目托管副本算正式来源；预览代理不是来源，不能混入。
+ */
+export function isFormalSourceKind(sourceKind: BatchAssetSourceKind): sourceKind is 'managed' | 'linked' {
+  return sourceKind === 'managed' || sourceKind === 'linked';
+}
+
 export interface BatchAssetSourceRow {
   id: string;
   assetId: string;
@@ -135,8 +143,20 @@ export async function computeFileSha256(filePath: string): Promise<string> {
   return hash.digest('hex');
 }
 
-/** 校验文件扩展名、普通文件属性和真实视频容器。 */
-async function inspectVideoFile(filePath: string): Promise<VideoMediaProbe> {
+/** 同一文件身份：设备、文件标识、大小与修改时间全部一致才算没变。 */
+export function sameFileIdentity(left: Stats, right: Stats): boolean {
+  return left.dev === right.dev
+    && left.ino === right.ino
+    && left.size === right.size
+    && left.mtimeMs === right.mtimeMs;
+}
+
+/**
+ * 校验文件扩展名、普通文件属性和真实视频容器，并返回探测前的文件身份。
+ *
+ * 身份用于调用方在完整核验后确认「探测 + 哈希期间没有被替换/改写」。
+ */
+async function inspectVideoFileWithIdentity(filePath: string): Promise<{ media: VideoMediaProbe; stat: Stats }> {
   if (!SUPPORTED_VIDEO_MIME_BY_EXTENSION[path.extname(filePath).toLowerCase()]) {
     throw new Error('仅支持 MP4、MOV、AVI、WebM 视频文件');
   }
@@ -147,6 +167,9 @@ async function inspectVideoFile(filePath: string): Promise<VideoMediaProbe> {
   if (stat.isSymbolicLink() || !stat.isFile()) {
     throw new Error('文件不是安全的普通文件');
   }
+  if (stat.size <= 0) {
+    throw new Error('文件为空');
+  }
   const media = await probeVideoMedia(filePath);
   if (media.errorMessage || media.durationUs <= 0 || media.width <= 0 || media.height <= 0) {
     throw new Error('无法读取视频容器或媒体信息');
@@ -154,7 +177,12 @@ async function inspectVideoFile(filePath: string): Promise<VideoMediaProbe> {
   if (!isDetectedVideoContainerCompatible(filePath, media.format)) {
     throw new Error('视频内容与文件扩展名不一致');
   }
-  return media;
+  return { media, stat };
+}
+
+/** 校验文件扩展名、普通文件属性和真实视频容器。 */
+async function inspectVideoFile(filePath: string): Promise<VideoMediaProbe> {
+  return (await inspectVideoFileWithIdentity(filePath)).media;
 }
 
 /** 素材库路径安全:防 `..`、越界与符号链接(与单条混剪共用同一套规则) */
@@ -417,6 +445,10 @@ export async function registerModule4Video(
 /**
  * 登记用户原文件位置为链接来源(链接 Adapter)。
  * 素材身份是内容指纹;用户原文件永远只被引用,任何项目操作都不删除它。
+ *
+ * 首次登记或重试都做完整核验:探测和哈希前后必须是同一普通文件身份
+ * (dev/ino/size/mtimeMs);期间被替换或改写则抛错且不落库。成功后把本次
+ * 核验身份写入 lastVerifiedIdentityJson,供后续核验缓存使用。
  */
 export async function registerLinkedSource(
   db: Database.Database,
@@ -428,21 +460,44 @@ export async function registerLinkedSource(
     now?: () => Date;
   },
 ): Promise<string> {
-  const media = await inspectVideoFile(input.filePath);
+  const absolutePath = path.resolve(input.filePath);
+  const { media, stat: before } = await inspectVideoFileWithIdentity(absolutePath);
   const createdAt = nowIso(input.now);
-  const fingerprint = await computeFileSha256(input.filePath);
+  const fingerprint = await computeFileSha256(absolutePath);
+  let after: Stats;
+  try {
+    after = lstatSync(absolutePath);
+  } catch {
+    throw new Error('文件在核验期间发生变化，未登记');
+  }
+  if (after.isSymbolicLink() || !after.isFile() || !sameFileIdentity(before, after)) {
+    throw new Error('文件在核验期间发生变化，未登记');
+  }
   const location: LinkedSourceLocation = {
     kind: 'linked',
-    absolutePath: path.resolve(input.filePath),
+    absolutePath,
   };
-  return resolveAssetId(db, projectId, 'linked', location, fingerprint, {
-    displayName: input.displayName ?? path.basename(input.filePath),
+  const assetId = resolveAssetId(db, projectId, 'linked', location, fingerprint, {
+    displayName: input.displayName ?? path.basename(absolutePath),
     durationSec: media.durationUs / 1_000_000,
     width: media.width,
     height: media.height,
     format: media.format ?? '',
     ...(input.role ? { role: input.role } : {}),
   }, createdAt);
+  try {
+    // 完整核验刚通过：同一路径若曾被标记 changed/offline，重新登记应恢复健康，
+    // 否则状态会永远卡在旧结论，资料层继续显示不可用。
+    db.prepare(`
+      UPDATE live_mixcut_asset_sources
+      SET lastVerifiedIdentityJson = ?, health = 'healthy'
+      WHERE assetId = ? AND sourceKind = 'linked' AND locationJson = ?
+    `).run(statIdentityJson(after), assetId, JSON.stringify(location));
+    syncAssetStatusFromSources(db, assetId);
+  } catch {
+    // 身份记录失败不阻塞登记本身;后续核验会回退到完整路径。
+  }
+  return assetId;
 }
 
 /**

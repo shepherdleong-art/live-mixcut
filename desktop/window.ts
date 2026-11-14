@@ -5,16 +5,21 @@ import { readdir } from 'node:fs/promises';
 import { extname, isAbsolute, join, relative, resolve } from 'node:path';
 
 import { CHANNELS, registerIpcHandlers, sameOrigin, type DesktopIpcHandlers } from './ipc';
+import {
+  buildLinkedImportRequestBody,
+  linkedImportProgress,
+  parseLinkedImportResponse,
+  safeLinkedDisplayName,
+  type LinkedImportContext,
+  type LinkedImportFailure,
+  type LinkedImportResult,
+  type LinkedImportStatus,
+} from './import-contract';
 import type { DesktopService } from './service-spawn';
 import { applyThemePreference } from './theme';
 
 const LINKED_MEDIA_EXTENSIONS = new Set(['.mp4', '.mov', '.avi', '.webm']);
 const MAX_LINKED_IMPORT_FILES = 500;
-
-interface LinkedImportResponse {
-  assetIds: string[];
-  errors: Array<{ index: number; message: string }>;
-}
 
 interface RelocateLinkedSourceResponse {
   relocated: boolean;
@@ -35,14 +40,6 @@ export interface DesktopWindowHost {
   clearIpcHandlers(): void;
   onWindowClosed(): void;
   shutdown(): Promise<void>;
-}
-
-function isLinkedImportResponse(value: unknown): value is LinkedImportResponse {
-  if (!value || typeof value !== 'object') return false;
-  const candidate = value as Record<string, unknown>;
-  return Array.isArray(candidate.assetIds)
-    && candidate.assetIds.every((assetId) => typeof assetId === 'string')
-    && Array.isArray(candidate.errors);
 }
 
 function isRelocateLinkedSourceResponse(value: unknown): value is RelocateLinkedSourceResponse {
@@ -90,44 +87,84 @@ async function collectFolderMediaFiles(directory: string): Promise<string[]> {
   return files.sort((left, right) => left.localeCompare(right));
 }
 
+function sendLinkedImportProgress(
+  window: BrowserWindow,
+  payload: ReturnType<typeof linkedImportProgress>,
+): void {
+  if (window.isDestroyed()) return;
+  window.webContents.send(CHANNELS.linkedImportProgress, payload);
+}
+
+function emptyLinkedImportResult(total = 0): LinkedImportResult {
+  return { requestId: randomUUID(), total, imported: 0, skipped: 0, failed: [] };
+}
+
+/**
+ * 逐条登记用户原生选择的本机原片。
+ *
+ * 单条失败不中断同批其他文件；每条请求只带一条路径和可选批次。进度与回执
+ * 只把 basename 和状态交给渲染进程，绝对路径留在主进程。
+ */
 async function postLinkedFiles(
   window: BrowserWindow,
   currentService: DesktopService,
   desktopSecret: string,
   filePaths: string[],
-): Promise<{ requestId: string; count: number }> {
+  context?: LinkedImportContext,
+): Promise<LinkedImportResult> {
+  if (filePaths.length > MAX_LINKED_IMPORT_FILES) {
+    throw new Error(`一次最多登记 ${MAX_LINKED_IMPORT_FILES} 个视频，请分批选择`);
+  }
   const projectId = currentProjectId(window);
   const requestId = randomUUID();
-  let count = 0;
+  const total = filePaths.length;
+  let imported = 0;
+  let skipped = 0;
+  const failed: LinkedImportFailure[] = [];
+
+  const report = (completed: number, filePath: string, status: LinkedImportStatus): void => {
+    sendLinkedImportProgress(window, linkedImportProgress({ requestId, completed, total, filePath, status }));
+  };
+
   for (let index = 0; index < filePaths.length; index += 1) {
-    const response = await fetch(`${currentService.origin}/api/desktop/import-linked`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-creative-studio-desktop-secret': desktopSecret,
-      },
-      // Keep the HTTP contract unchanged; one selected path is sent per
-      // request so the renderer can show honest N/M progress.
-      body: JSON.stringify({ projectId, filePaths: [filePaths[index]] }),
-      redirect: 'error',
-    });
-    if (!response.ok) {
-      throw new Error(`原片登记失败（HTTP ${response.status}）`);
-    }
-    const payload: unknown = await response.json().catch(() => null);
-    if (!isLinkedImportResponse(payload)) {
-      throw new Error('原片登记服务返回了无效结果');
-    }
-    count += payload.assetIds.length;
-    if (!window.isDestroyed()) {
-      window.webContents.send(CHANNELS.linkedImportProgress, {
-        requestId,
-        completed: index + 1,
-        total: filePaths.length,
+    const filePath = filePaths[index];
+    // 先报告正在核验，绝不把哈希/探测中的文件显示成已上传。
+    report(index, filePath, 'processing');
+    try {
+      const response = await fetch(`${currentService.origin}/api/desktop/import-linked`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-creative-studio-desktop-secret': desktopSecret,
+        },
+        body: JSON.stringify(buildLinkedImportRequestBody({ projectId, batchId: context?.batchId, filePath })),
+        redirect: 'error',
       });
+      if (!response.ok) {
+        throw new Error(`原片登记失败（HTTP ${response.status}）`);
+      }
+      const payload: unknown = await response.json().catch(() => null);
+      const parsed = parseLinkedImportResponse(payload);
+      imported += parsed.imported;
+      skipped += parsed.skipped;
+      if (parsed.failed.length > 0) {
+        const message = parsed.failed[0]?.message || '原片登记失败';
+        failed.push({ index, name: safeLinkedDisplayName(filePath) ?? '原片', message });
+        report(index + 1, filePath, 'failed');
+      } else {
+        report(index + 1, filePath, parsed.skipped > 0 ? 'skipped' : 'imported');
+      }
+    } catch (error) {
+      failed.push({
+        index,
+        name: safeLinkedDisplayName(filePath) ?? '原片',
+        message: error instanceof Error ? error.message : '原片登记失败',
+      });
+      report(index + 1, filePath, 'failed');
     }
   }
-  return { requestId, count };
+
+  return { requestId, total, imported, skipped, failed };
 }
 
 async function postRelocatedSource(
@@ -172,18 +209,21 @@ function createDesktopIpcHandlers(
       }
       throw new Error(`不支持的桌面平台：${process.platform}`);
     },
-    chooseMediaFiles: async () => {
+    chooseMediaFiles: async (context) => {
       const selection = await dialog.showOpenDialog(window, {
         title: '选择本机原片',
         properties: ['openFile', 'multiSelections'],
         filters: [{ name: '视频', extensions: ['mp4', 'mov', 'avi', 'webm'] }],
       });
       if (selection.canceled || selection.filePaths.length === 0) {
-        return { requestId: randomUUID(), count: 0 };
+        return emptyLinkedImportResult();
       }
-      return postLinkedFiles(window, host.service, host.desktopSecret, selection.filePaths);
+      if (selection.filePaths.length > MAX_LINKED_IMPORT_FILES) {
+        throw new Error(`一次最多登记 ${MAX_LINKED_IMPORT_FILES} 个视频，请分批选择`);
+      }
+      return postLinkedFiles(window, host.service, host.desktopSecret, selection.filePaths, context);
     },
-    chooseFolder: async () => {
+    chooseFolder: async (context) => {
       const selection = await dialog.showOpenDialog(window, {
         title: '选择原片文件夹',
         properties: ['openDirectory'],
@@ -201,9 +241,9 @@ function createDesktopIpcHandlers(
         throw new Error('无法读取所选文件夹');
       }
       if (filePaths.length === 0) {
-        return { requestId: randomUUID(), count: 0 };
+        return emptyLinkedImportResult();
       }
-      return postLinkedFiles(window, host.service, host.desktopSecret, filePaths);
+      return postLinkedFiles(window, host.service, host.desktopSecret, filePaths, context);
     },
     relocateLinkedSource: async (assetId, sourceId) => {
       const selection = await dialog.showOpenDialog(window, {

@@ -1,0 +1,441 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { register } from 'node:module';
+
+register('./typescript-extension-loader.mjs', import.meta.url);
+
+/**
+ * 票 04：桌面大文件原路径登记。
+ *
+ * 使用真实临时数据根、真实 SQLite、真实 FFmpeg 视频和真实回环路由；
+ * 外部服务与收费模型都不参与。
+ *
+ * 大文件只生成一次，先断言“登记前后原片完全不变”，再用同一份文件制造
+ * “哈希期间变化”的失败回执；后一步会故意改动该临时夹具，不再复用其内容。
+ */
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-linked-import-'));
+const mediaRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-linked-media-'));
+const secret = 'test-desktop-secret-4f2c';
+const previousRoot = process.env.CREATIVE_STUDIO_DATA_ROOT;
+const previousDesktop = process.env.CREATIVE_STUDIO_DESKTOP;
+const previousSecret = process.env.CREATIVE_STUDIO_DESKTOP_SECRET;
+process.env.CREATIVE_STUDIO_DATA_ROOT = root;
+process.env.CREATIVE_STUDIO_DESKTOP = '1';
+process.env.CREATIVE_STUDIO_DESKTOP_SECRET = secret;
+
+const { NextRequest } = await import('next/server.js');
+const projectRoutes = await import('../app/api/live-mixcut/projects/route.ts');
+const linkedRoutes = await import('../app/api/desktop/import-linked/route.ts');
+const desktopActivityRoutes = await import('../app/api/desktop/activity/route.ts');
+const { runFfmpeg } = await import('../lib/ffmpeg.ts');
+const { closeDb, getDb } = await import('../lib/db.ts');
+const { createBatchProduction } = await import('../lib/live-mixcut/versions.ts');
+const { getFormulaMaterialIndex } = await import('../lib/live-mixcut/formula/material-bindings.ts');
+const { groupFormulaVideoUploads, FORMULA_VIDEO_UPLOAD_LIMITS } = await import('../lib/live-mixcut/formula/video-upload.ts');
+const { listAssetSources, resolveSourceFilePath } = await import('../lib/live-mixcut/media-catalog.ts');
+const contract = await import('../desktop/import-contract.ts');
+
+type Json = Record<string, unknown>;
+interface Project { id: string; batchId: string }
+
+let project: Project;
+const originalFetch = globalThis.fetch;
+let fetchCalls = 0;
+globalThis.fetch = (async (...args: Parameters<typeof fetch>) => {
+  fetchCalls += 1;
+  return originalFetch(...args);
+}) as typeof fetch;
+
+async function readJson(response: Response): Promise<Json> {
+  return await response.json() as Json;
+}
+
+async function callRoute(body: unknown, options: {
+  secret?: string | null;
+  desktop?: string | null;
+  rawBody?: string;
+  headers?: Record<string, string>;
+} = {}): Promise<Response> {
+  const headers: Record<string, string> = {
+    'content-type': 'application/json',
+    ...(options.headers ?? {}),
+  };
+  if (options.secret !== null) headers['x-creative-studio-desktop-secret'] = options.secret ?? secret;
+  const savedDesktop = process.env.CREATIVE_STUDIO_DESKTOP;
+  if (options.desktop !== undefined) {
+    if (options.desktop === null) delete process.env.CREATIVE_STUDIO_DESKTOP;
+    else process.env.CREATIVE_STUDIO_DESKTOP = options.desktop;
+  }
+  try {
+    return await linkedRoutes.POST(new NextRequest('http://localhost/api/desktop/import-linked', {
+      method: 'POST',
+      headers,
+      body: options.rawBody ?? JSON.stringify(body),
+    }));
+  } finally {
+    if (savedDesktop === undefined) delete process.env.CREATIVE_STUDIO_DESKTOP;
+    else process.env.CREATIVE_STUDIO_DESKTOP = savedDesktop;
+  }
+}
+
+function sha256File(filePath: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const hash = createHash('sha256');
+    const stream = fs.createReadStream(filePath);
+    stream.on('data', chunk => hash.update(chunk as Buffer));
+    stream.on('end', () => resolve(hash.digest('hex')));
+    stream.on('error', reject);
+  });
+}
+
+function snapshotDirectory(directory: string): Array<{ relative: string; size: number }> {
+  const rows: Array<{ relative: string; size: number }> = [];
+  const walk = (current: string): void => {
+    for (const entry of fs.readdirSync(current, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      const absolute = path.join(current, entry.name);
+      const relative = path.relative(directory, absolute);
+      if (entry.isDirectory()) walk(absolute);
+      else rows.push({ relative, size: fs.lstatSync(absolute).size });
+    }
+  };
+  walk(directory);
+  return rows;
+}
+
+async function video(filePath: string, color: string): Promise<string> {
+  await runFfmpeg(['-f', 'lavfi', '-i', `color=${color}:s=64x64:r=24:d=0.6`,
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', filePath]);
+  return filePath;
+}
+
+async function importLinked(filePath: string, batchId = project.batchId): Promise<Response> {
+  return await callRoute({ projectId: project.id, batchId, filePaths: [filePath] });
+}
+
+function linkedSources(assetId: string) {
+  return listAssetSources(getDb(), assetId).filter(source => source.sourceKind === 'linked');
+}
+
+function bindings(assetId: string) {
+  return getFormulaMaterialIndex(getDb(), project.id, project.batchId).bindings.filter(item => item.assetId === assetId);
+}
+
+function linkedSourceCount(): number {
+  return (getDb().prepare(`SELECT count(*) AS count FROM live_mixcut_asset_sources WHERE sourceKind='linked'`)
+    .get() as { count: number }).count;
+}
+
+try {
+  // 通过真实项目路由完成就绪检查与建表，再建立公式批次。
+  project = (await readJson(await projectRoutes.POST(new NextRequest('http://localhost/api/live-mixcut/projects', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ storeCode: 'K店', productCode: 'LINKED04', editorName: '技术验收' }),
+  })))).project as unknown as Project;
+  project.batchId = createBatchProduction(getDb(), project.id, '原路径登记', undefined, { planningMode: 'formula' });
+
+  // ---------------------------------------------------------------------------
+  // 1. 桌面鉴权：无密钥 / 伪造密钥 / 非桌面模式一律 403。
+  // ---------------------------------------------------------------------------
+  const smallA = await video(path.join(mediaRoot, 'raw-one.mp4'), 'red');
+  const missingSecret = await callRoute({ projectId: project.id, batchId: project.batchId, filePaths: [smallA] }, { secret: null });
+  assert.equal(missingSecret.status, 403, '没有桌面密钥必须拒绝');
+  const forgedSecret = await callRoute({ projectId: project.id, batchId: project.batchId, filePaths: [smallA] }, { secret: 'x'.repeat(secret.length) });
+  assert.equal(forgedSecret.status, 403, '伪造桌面密钥必须拒绝');
+  const notDesktop = await callRoute({ projectId: project.id, batchId: project.batchId, filePaths: [smallA] }, { desktop: null });
+  assert.equal(notDesktop.status, 403, '非桌面模式不能调用原路径登记');
+  const activityDenied = await desktopActivityRoutes.GET(new NextRequest('http://localhost/api/desktop/activity', {
+    headers: { 'x-creative-studio-desktop-secret': secret },
+  }));
+  assert.equal(activityDenied.status, 200, 'activity 路由复用同一桌面鉴权 helper');
+  assert.equal(linkedSourceCount(), 0, '被拒绝的请求不能落库');
+
+  // ---------------------------------------------------------------------------
+  // 2. 请求体有界且只含单条路径；空路径、NUL、非字符串、越界数组被拒绝。
+  // ---------------------------------------------------------------------------
+  const invalidBodies: Array<{ body: unknown; rawBody?: string; label: string; status?: number }> = [
+    { body: { projectId: project.id, batchId: project.batchId, filePaths: [] }, label: '空数组' },
+    { body: { projectId: project.id, batchId: project.batchId, filePaths: [smallA, smallA] }, label: '超过单条' },
+    { body: { projectId: project.id, batchId: project.batchId, filePaths: [123] }, label: '非字符串' },
+    { body: { projectId: project.id, batchId: project.batchId, filePaths: [''] }, label: '空路径' },
+    { body: { projectId: project.id, batchId: project.batchId, filePaths: [`${mediaRoot}\u0000x.mp4`] }, label: 'NUL' },
+    { body: { projectId: project.id, filePaths: [smallA] }, label: '缺批次' },
+    { body: { projectId: project.id, batchId: project.batchId, filePaths: [smallA] }, rawBody: JSON.stringify({ filler: 'x'.repeat(70 * 1024) }), label: '超过 64 KiB', status: 413 },
+  ];
+  for (const item of invalidBodies) {
+    const response = item.rawBody
+      ? await callRoute(null, {
+        rawBody: JSON.stringify({
+          projectId: project.id, batchId: project.batchId, filePaths: [smallA],
+          filler: 'x'.repeat(70 * 1024),
+        }),
+      })
+      : await callRoute(item.body);
+    assert.equal(response.status, item.status ?? 400, `${item.label} 必须被拒绝`);
+    assert.equal(linkedSourceCount(), 0, `${item.label} 不能落库`);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 3. 合法登记：稳定 assetId、默认 M 编号、来源身份、批次绑定和重启回读。
+  // ---------------------------------------------------------------------------
+  const importedResponse = await importLinked(smallA);
+  assert.equal(importedResponse.status, 200);
+  const imported = await readJson(importedResponse);
+  assert.equal((imported.receipts as Json[])[0].status, 'imported');
+  assert.equal((imported.receipts as Json[])[0].name, 'raw-one.mp4');
+  assert.deepEqual(imported.errors, []);
+  assert.equal((imported.assetIds as string[]).length, 1);
+  const importedAssetId = (imported.assetIds as string[])[0];
+  assert.equal(JSON.stringify(imported).includes(mediaRoot), false, '回执不能泄露绝对路径');
+  let index = getFormulaMaterialIndex(getDb(), project.id, project.batchId);
+  const importedBinding = index.bindings.find(item => item.assetId === importedAssetId)!;
+  assert.equal(importedBinding.logicalCode, 'M1');
+  assert.equal(importedBinding.sourcePath, 'raw-one.mp4', 'sourcePath 只能是规范化 basename');
+  assert.equal(/[:\\/]|\.\./.test(importedBinding.sourcePath), false, 'sourcePath 不能含盘符、目录或越级');
+  assert.equal(importedBinding.available, true, '健康 linked 来源必须可进入正式资料');
+  const importedSource = linkedSources(importedAssetId)[0];
+  assert.equal(importedSource.locationJson.kind, 'linked');
+  assert.equal(resolveSourceFilePath(importedSource.locationJson), path.resolve(smallA));
+  assert.equal(importedSource.health, 'healthy');
+  assert.ok(importedSource.lastVerifiedIdentityJson, '登记时要持久化完整核验身份');
+  const identity = JSON.parse(importedSource.lastVerifiedIdentityJson!) as { dev: number; ino: number; size: number; mtimeMs: number };
+  const liveStat = fs.lstatSync(smallA);
+  assert.deepEqual(identity, { dev: liveStat.dev, ino: liveStat.ino, size: liveStat.size, mtimeMs: liveStat.mtimeMs });
+
+  // 重试：不重复绑定，回执明确为 skipped。
+  const retried = await readJson(await importLinked(smallA));
+  assert.equal((retried.receipts as Json[])[0].status, 'skipped');
+  assert.equal(linkedSources(importedAssetId).length, 1, '同一路径重试不能新增来源');
+  assert.equal(bindings(importedAssetId).length, 1, '同一路径重试不能重复绑定');
+
+  // 重启（重新打开 DB）后身份、编号和绑定仍在。
+  closeDb();
+  index = getFormulaMaterialIndex(getDb(), project.id, project.batchId);
+  const afterRestart = index.bindings.find(item => item.assetId === importedAssetId)!;
+  assert.equal(afterRestart.logicalCode, 'M1');
+  assert.equal(afterRestart.available, true);
+  assert.equal(linkedSources(importedAssetId).length, 1);
+
+  // ---------------------------------------------------------------------------
+  // 4. 同内容不同路径复用素材身份并追加来源；同名不同内容分别保留。
+  // ---------------------------------------------------------------------------
+  const alternateDirectory = path.join(mediaRoot, 'backup');
+  fs.mkdirSync(alternateDirectory, { recursive: true });
+  const alternate = path.join(alternateDirectory, 'raw-one-alias.mp4');
+  fs.copyFileSync(smallA, alternate);
+  const alternateReceipt = await readJson(await importLinked(alternate));
+  assert.equal((alternateReceipt.receipts as Json[])[0].status, 'imported');
+  assert.equal((alternateReceipt.assetIds as string[])[0], importedAssetId, '同内容不同路径复用同一素材身份');
+  assert.equal(linkedSources(importedAssetId).length, 2, '新增路径要留下可追溯来源');
+  const aliasBindings = bindings(importedAssetId);
+  assert.equal(aliasBindings.length, 2);
+  assert.deepEqual([...new Set(aliasBindings.map(item => item.logicalCode))], ['M1'], '新来源共享软件编号');
+  assert.deepEqual([...new Set(aliasBindings.map(item => item.sourcePath))].sort(), ['raw-one-alias.mp4', 'raw-one.mp4']);
+
+  const sameNameA = await video(path.join(mediaRoot, 'same-name.mp4'), 'blue');
+  const secondDirectory = path.join(mediaRoot, 'second');
+  fs.mkdirSync(secondDirectory, { recursive: true });
+  const sameNameB = await video(path.join(secondDirectory, 'same-name.mp4'), 'green');
+  const sameNameReceiptA = await readJson(await importLinked(sameNameA));
+  const sameNameReceiptB = await readJson(await importLinked(sameNameB));
+  const sameNameAssetA = (sameNameReceiptA.assetIds as string[])[0];
+  const sameNameAssetB = (sameNameReceiptB.assetIds as string[])[0];
+  assert.notEqual(sameNameAssetA, sameNameAssetB, '同名但内容不同必须是两份素材');
+  assert.equal(linkedSources(sameNameAssetA).length, 1);
+  assert.equal(linkedSources(sameNameAssetB).length, 1);
+  index = getFormulaMaterialIndex(getDb(), project.id, project.batchId);
+  const codes = new Set(index.bindings.filter(item => [sameNameAssetA, sameNameAssetB].includes(item.assetId))
+    .map(item => item.logicalCode));
+  assert.equal(codes.size, 2, '两份同名异内容素材各自取得编号');
+
+  // 健康 linked 来源可以进入正式资料视图（而不是只有托管副本）。
+  const { readFormulaMaterialView } = await import('../lib/live-mixcut/formula/material-view.ts');
+  const view = readFormulaMaterialView(getDb(), project.id, project.batchId);
+  const linkedItem = view.items.find(item => item.assetId === importedAssetId)!;
+  assert.equal(linkedItem.available, true);
+  assert.equal(linkedItem.sources.some(source => source.available), true);
+
+  // 原路径素材能完成人工区间保存：正式来源解析从 linked 原片核验，不要求托管副本。
+  const { readFormulaAssetRanges, saveFormulaAssetRanges } = await import('../lib/live-mixcut/formula/asset-ranges.ts');
+  const rangesBefore = readFormulaAssetRanges(getDb(), project.id, project.batchId);
+  const rangeItem = rangesBefore.items.find(item => item.assetId === importedAssetId)!;
+  assert.ok(rangeItem, '原路径素材必须进入人工区间列表');
+  const rangesAfterSave = await saveFormulaAssetRanges(getDb(), project.id, project.batchId, {
+    assetId: importedAssetId,
+    contentFingerprint: rangeItem.contentFingerprint,
+    expectedInputRevision: rangesBefore.inputRevision,
+    expectedRangeRevision: 0,
+    confirmed: true,
+    ranges: [{ inUs: 0, outUs: 600_000, label: '原路径片段' }],
+  });
+  assert.equal(rangesAfterSave.items.find(item => item.assetId === importedAssetId)?.saved?.ranges[0]?.outUs, 600_000,
+    'linked 原片必须可用于人工有效区间');
+
+  // ---------------------------------------------------------------------------
+  // 5. 单条失败有明确回执：空文件、损坏、伪装扩展名、目录、符号链接。
+  // ---------------------------------------------------------------------------
+  const empty = path.join(mediaRoot, 'empty.mp4');
+  fs.writeFileSync(empty, '');
+  const emptyReceipt = await readJson(await importLinked(empty));
+  assert.equal((emptyReceipt.receipts as Json[])[0].status, 'failed');
+  assert.match(String((emptyReceipt.errors as Json[])[0].message), /空/);
+
+  const corrupt = path.join(mediaRoot, 'corrupt.mp4');
+  fs.writeFileSync(corrupt, Buffer.from('this is not a video container'));
+  const corruptReceipt = await readJson(await importLinked(corrupt));
+  assert.equal((corruptReceipt.receipts as Json[])[0].status, 'failed');
+  assert.ok(String((corruptReceipt.errors as Json[])[0].message).length > 0);
+
+  const disguised = path.join(mediaRoot, 'disguised.webm');
+  fs.copyFileSync(smallA, disguised);
+  const disguisedReceipt = await readJson(await importLinked(disguised));
+  assert.equal((disguisedReceipt.receipts as Json[])[0].status, 'failed');
+  assert.match(String((disguisedReceipt.errors as Json[])[0].message), /扩展名|容器/);
+
+  const directoryWithVideoExtension = path.join(mediaRoot, 'folder.mp4');
+  fs.mkdirSync(directoryWithVideoExtension, { recursive: true });
+  const directoryReceipt = await readJson(await importLinked(directoryWithVideoExtension));
+  assert.equal((directoryReceipt.receipts as Json[])[0].status, 'failed');
+  assert.match(String((directoryReceipt.errors as Json[])[0].message), /普通文件|不存在/);
+
+  // Windows 没有创建文件符号链接的权限时，用 junction（同样是符号链接路径）
+  // 验证 lstat 拒绝；两者都不允许进入登记。
+  const junction = path.join(mediaRoot, 'linked-directory');
+  let symlinkChecked = false;
+  try {
+    fs.symlinkSync(mediaRoot, junction, 'junction');
+    const junctionReceipt = await readJson(await importLinked(junction));
+    assert.equal((junctionReceipt.receipts as Json[])[0].status, 'failed', '符号链接/junction 必须被拒绝');
+    symlinkChecked = true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EPERM') throw error;
+  } finally {
+    fs.rmSync(junction, { force: true, recursive: true });
+  }
+  if (!symlinkChecked) console.log('desktop-linked-import: 当前系统不允许创建符号链接，符号链接路径未实测');
+
+  // 相对路径 / 越级路径不能借回环接口登记。
+  const relativeReceipt = await readJson(await importLinked('raw-one.mp4'));
+  assert.equal((relativeReceipt.receipts as Json[])[0].status, 'failed');
+  assert.match(String((relativeReceipt.errors as Json[])[0].message), /绝对路径|原生选择/);
+
+  // ---------------------------------------------------------------------------
+  // 6. 真实超过 256 MiB 的原片：成功登记、不复制、不改名、不在旁边写任何文件。
+  // ---------------------------------------------------------------------------
+  const largeDirectory = path.join(mediaRoot, 'large-source');
+  fs.mkdirSync(largeDirectory, { recursive: true });
+  const largePath = path.join(largeDirectory, 'camera-original.mp4');
+  await runFfmpeg(['-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30',
+    '-vf', 'noise=alls=100:allf=t+u', '-t', '8',
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '0', '-pix_fmt', 'yuv420p', '-y', largePath]);
+  const largeSize = fs.statSync(largePath).size;
+  assert.ok(largeSize > 256 * 1024 * 1024, `大文件夹具必须超过 256 MiB，实际 ${largeSize}`);
+  const largeHashBefore = await sha256File(largePath);
+  const largeStatBefore = fs.statSync(largePath);
+  const largeNameBefore = path.basename(largePath);
+  const largeListingBefore = snapshotDirectory(largeDirectory);
+
+  const largeReceipt = await readJson(await importLinked(largePath));
+  assert.equal((largeReceipt.receipts as Json[])[0].status, 'imported');
+  const largeAssetId = (largeReceipt.assetIds as string[])[0];
+  assert.ok(largeAssetId);
+  assert.equal(await sha256File(largePath), largeHashBefore, '登记不能修改原片内容');
+  const largeStatAfter = fs.statSync(largePath);
+  assert.equal(largeStatAfter.size, largeStatBefore.size);
+  assert.equal(largeStatAfter.mtimeMs, largeStatBefore.mtimeMs);
+  assert.equal(path.basename(largePath), largeNameBefore);
+  assert.deepEqual(snapshotDirectory(largeDirectory), largeListingBefore, '原片目录不能出现代理、转码或任何衍生物');
+  assert.deepEqual(linkedSources(largeAssetId).map(source => source.sourceKind), ['linked'], '原路径登记只能留下 linked 来源');
+  const largeRelative = path.relative(path.join(root, 'storage'), largePath);
+  assert.equal(fs.existsSync(path.join(root, 'storage', 'live-mixcut', 'media', project.id, largeRelative)), false);
+  const largeBinding = getFormulaMaterialIndex(getDb(), project.id, project.batchId).bindings
+    .find(item => item.assetId === largeAssetId)!;
+  assert.equal(largeBinding.sourcePath, 'camera-original.mp4');
+  assert.equal(largeBinding.available, true);
+
+  // ---------------------------------------------------------------------------
+  // 7. 哈希期间文件变化：明确失败且不新增来源/绑定。
+  // ---------------------------------------------------------------------------
+  const beforeRaceSourceCount = linkedSources(largeAssetId).length;
+  const beforeRaceBindingCount = bindings(largeAssetId).length;
+  const beforeRaceTotalSources = linkedSourceCount();
+  const beforeRaceIdentity = linkedSources(largeAssetId)[0].lastVerifiedIdentityJson;
+  const racePending = importLinked(largePath);
+  const changer = setInterval(() => {
+    try { fs.appendFileSync(largePath, Buffer.alloc(4096)); } catch { /* 文件被占用时下一拍再试 */ }
+  }, 10);
+  const raceResponse = await racePending;
+  clearInterval(changer);
+  const race = await readJson(raceResponse);
+  assert.equal((race.receipts as Json[])[0].status, 'failed', '核验期间变化必须明确失败');
+  assert.equal(linkedSourceCount(), beforeRaceTotalSources, '失败请求不能落库');
+  assert.equal(linkedSources(largeAssetId).length, beforeRaceSourceCount);
+  assert.equal(bindings(largeAssetId).length, beforeRaceBindingCount);
+  assert.equal(linkedSources(largeAssetId)[0].lastVerifiedIdentityJson, beforeRaceIdentity, '失败不能改写已持久化的核验身份');
+
+  // ---------------------------------------------------------------------------
+  // 8. 浏览器上传限额保持 256 MiB；桌面原路径登记不受此限制。
+  // ---------------------------------------------------------------------------
+  assert.equal(FORMULA_VIDEO_UPLOAD_LIMITS.fileBytes, 256 * 1024 * 1024);
+  const atLimit = groupFormulaVideoUploads([{ name: 'at-limit.mp4', size: 256 * 1024 * 1024 }]);
+  assert.equal(atLimit.rejected.length, 0);
+  const overLimit = groupFormulaVideoUploads([{ name: 'too-large.mp4', size: 256 * 1024 * 1024 + 1 }]);
+  assert.equal(overLimit.rejected.length, 1);
+  assert.match(overLimit.rejected[0].message, /256 MiB/);
+
+  // ---------------------------------------------------------------------------
+  // 9. 桌面桥接纯函数：请求体、上下文、回执解析和进度都不携带绝对路径。
+  // ---------------------------------------------------------------------------
+  assert.deepEqual(contract.buildLinkedImportRequestBody({
+    projectId: 'p', batchId: 'b', filePath: 'C:\\相机\\原片.mp4',
+  }), { projectId: 'p', batchId: 'b', filePaths: ['C:\\相机\\原片.mp4'] });
+  assert.deepEqual(contract.buildLinkedImportRequestBody({
+    projectId: 'p', filePath: 'C:\\相机\\原片.mp4',
+  }), { projectId: 'p', filePaths: ['C:\\相机\\原片.mp4'] });
+  assert.deepEqual(contract.normalizeLinkedImportContext(undefined), undefined);
+  assert.deepEqual(contract.normalizeLinkedImportContext({ batchId: 'b' }), { batchId: 'b' });
+  assert.throws(() => contract.normalizeLinkedImportContext({ batchId: 5 }), /batchId/);
+  assert.throws(() => contract.normalizeLinkedImportContext({ filePath: 'C:\\秘密\\原片.mp4' }), /filePath/);
+  assert.throws(() => contract.normalizeLinkedImportContext('batch'), /上下文/);
+
+  const parsed = contract.parseLinkedImportResponse({
+    receipts: [
+      { index: 0, name: 'C:\\秘密\\原片.mp4', status: 'imported' },
+      { index: 1, name: '../逃逸.mp4', status: 'skipped' },
+      { index: 2, name: '坏.mp4', status: 'failed', message: '文件在核验期间发生变化' },
+    ],
+    assetIds: ['asset-1'],
+    errors: [{ index: 2, message: '文件在核验期间发生变化' }],
+  });
+  assert.equal(parsed.imported, 1);
+  assert.equal(parsed.skipped, 1);
+  assert.equal(parsed.failed.length, 1);
+  assert.equal(parsed.failed[0].index, 2);
+  assert.equal(parsed.failed[0].name, '坏.mp4');
+  assert.equal(JSON.stringify(parsed).includes('秘密'), false, '回执解析必须剥掉绝对路径');
+  assert.equal(JSON.stringify(parsed).includes('..'), false, '回执解析不能保留越级路径');
+
+  const progress = contract.linkedImportProgress({
+    requestId: 'request-1', completed: 1, total: 2, filePath: 'C:\\秘密\\原片.mp4', status: 'imported',
+  });
+  assert.deepEqual(progress, { requestId: 'request-1', completed: 1, total: 2, name: '原片.mp4', status: 'imported' });
+  assert.equal(JSON.stringify(progress).includes('秘密'), false, '进度事件不能携带绝对路径');
+
+  assert.equal(fetchCalls, 0, '登记与分析不得调用任何外部模型服务');
+
+  console.log('desktop-linked-import: 鉴权、请求边界、大文件原路径登记、去重、失败回执、重启回读、浏览器限额与桥接契约通过');
+} finally {
+  globalThis.fetch = originalFetch;
+  closeDb();
+  if (previousRoot === undefined) delete process.env.CREATIVE_STUDIO_DATA_ROOT;
+  else process.env.CREATIVE_STUDIO_DATA_ROOT = previousRoot;
+  if (previousDesktop === undefined) delete process.env.CREATIVE_STUDIO_DESKTOP;
+  else process.env.CREATIVE_STUDIO_DESKTOP = previousDesktop;
+  if (previousSecret === undefined) delete process.env.CREATIVE_STUDIO_DESKTOP_SECRET;
+  else process.env.CREATIVE_STUDIO_DESKTOP_SECRET = previousSecret;
+  fs.rmSync(mediaRoot, { recursive: true, force: true });
+  fs.rmSync(root, { recursive: true, force: true });
+}
