@@ -312,8 +312,9 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
     };
     const usableOf = (item: NonNullable<ReturnType<typeof formulaGenerationMaterialForAsset>>, durationUs: number) => {
       const manual = manualRangeForGeneration(request, item.assetId, item.contentFingerprint);
-      const inUs = manual?.inUs ?? item.usableInUs ?? 0;
-      const outUs = manual?.outUs ?? item.usableOutUs ?? durationUs;
+      // 口播作为纯画面时，素材视图的有效区间为 null，回退到视觉边界；没有边界才按原片长度兼容。
+      const inUs = manual?.inUs ?? item.usableInUs ?? item.analysis?.usableInUs ?? 0;
+      const outUs = manual?.outUs ?? item.usableOutUs ?? item.analysis?.usableOutUs ?? durationUs;
       return { inUs: Math.max(0, Math.min(inUs, durationUs)), outUs: Math.min(outUs, durationUs) };
     };
 
@@ -338,15 +339,15 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
       const durationUs = spoken && cleaned?.status === 'transcribed' ? cleaned.mediaDurationUs
         : item.range?.mediaDurationUs ?? item.analysis?.durationUs ?? durations.get(selectedAssetId) ?? 0;
       const isVo = item.voiceOver;
-      // 口播取段只受人工区间和实际原声约束；画面分析的有效区间只服务非口播镜头，
-      // 不能把口播裁短或凭空加上一段画面。
+      // 口播有实际原声时只受人工区间和原声起止约束；口播当纯画面用时，才和非口播一样
+      // 使用视觉边界。没有合法 boundary 的非口播素材不会得到可用区间。
       const manual = isVo ? manualRangeForGeneration(request, item.assetId, item.contentFingerprint) : null;
-      const usable = isVo
+      const usable = isVo && spoken
         ? { inUs: manual?.inUs ?? 0, outUs: manual?.outUs ?? durationUs }
         : usableOf(item, durationUs);
       let file: SchedulingFile | null = null;
       if (durationUs > 0 && usable.outUs > usable.inUs) {
-        file = isVo
+        file = isVo && spoken
           ? schedulingFile({ assetId: selectedAssetId, contentFingerprint: item.contentFingerprint,
             sourceName: source.sourceName }, logicalCode, durationUs, usable.inUs, usable.outUs, spoken)
           : schedulingFile({ assetId: selectedAssetId, contentFingerprint: item.contentFingerprint,
@@ -404,10 +405,11 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
       const durationUs = spoken && cleaned?.status === 'transcribed' ? cleaned.mediaDurationUs
         : analysis?.durationUs ?? durations.get(binding.assetId) ?? 0;
       if (durationUs <= 0) continue;
-      // 口播的区间只认实际原声；新增的视觉观察用于用途，不拿抽帧结果改口播取段。
+      // 口播有实际原声时只认原声；口播当纯画面时才使用视觉边界。
       const file = isVo
         ? spoken ? schedulingFile(binding, logicalCode, durationUs, 0, durationUs, spoken)
-          : schedulingFile(binding, logicalCode, durationUs, 0, durationUs, null)
+          : analysis ? schedulingFile(binding, logicalCode, durationUs, analysis.usableInUs, analysis.usableOutUs, null,
+            analysis.action ?? null) : null
         : spoken ? schedulingFile(binding, logicalCode, durationUs, 0, durationUs, spoken)
           : analysis ? schedulingFile(binding, logicalCode, durationUs, analysis.usableInUs, analysis.usableOutUs, null,
             analysis.action ?? null)

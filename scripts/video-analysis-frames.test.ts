@@ -52,7 +52,10 @@ async function check(filePath: string, name: string, sourceName = `${name}.mp4`,
 try {
   // 帧编号换成时间：图 3 开始、图 6 是最后能用的一张（取它和下一张的中点）、图 1～2 是铺垫。
   shared.videoAnalysisReply = { summary: '模特坐到沙发上', sellingPoints: ['坐感'], semanticTags: ['中景'], qualityIssues: [],
-    coverFrames: [2, 99], action: { description: '开始坐下', seen: true, kind: 'discrete', startFrame: 3, doneFrame: 5, endFrame: 6,
+    coverFrames: [2, 99],
+    effectiveRange: { kind: 'partial', startFrame: 3, endFrame: 6, startEvidence: ['身体开始下沉'], endEvidence: ['坐定'],
+      startReason: '正式表演开始', endReason: '动作完成', reason: '图3～图6是正式内容' },
+    action: { description: '开始坐下', seen: true, kind: 'discrete', startFrame: 3, doneFrame: 5, endFrame: 6,
       prepFrames: [1, 2], reason: '图3身体开始下沉' } };
   const normalPath = path.join(root, 'normal.mp4');
   await runFfmpeg(['-f', 'lavfi', '-i', 'color=c=green:s=96x128:r=24:d=2',
@@ -67,7 +70,13 @@ try {
   assert.equal(normal.request.images.length, 8, '2 秒素材每 0.25 秒一张，结尾之外的帧不要');
   assert.equal(normal.result.durationUs, 2_000_000);
   assert.deepEqual(normal.result.usableRanges, [{ startUs: 500_000, endUs: 1_375_000, qualityScore: 1 }],
-    '有效片段从动作开始的那一下算起，到最后能用的一张');
+    '有效片段由正片边界派生，不再由动作打点决定');
+  assert.equal(normal.result.boundary?.status, 'partial');
+  assert.deepEqual([normal.result.boundary?.startUs, normal.result.boundary?.endUs], [500_000, 1_375_000]);
+  assert.deepEqual(normal.result.boundary?.evidence.startEvidence, ['身体开始下沉']);
+  assert.deepEqual(normal.result.boundary?.evidence.endEvidence, ['坐定']);
+  assert.equal(normal.result.boundary?.evidence.usedAudioEvidence, false);
+  assert.deepEqual(normal.result.boundary?.corrections, []);
   assert.deepEqual(normal.result.action, { description: '开始坐下', seen: true, kind: 'discrete', startUs: 500_000,
     doneUs: 1_000_000, endUs: 1_375_000, prepUs: [0, 250_000], reason: '图3身体开始下沉', stepUs: 250_000 });
   assert.deepEqual(normal.result.coverFrameTimesUs, [250_000], '不存在的帧编号不认');
@@ -75,15 +84,27 @@ try {
   assert.equal(normal.result.summary, '模特坐到沙发上');
 
   // 容器比画面长（音轨多出一截）：只抽到最后一帧画面为止。
-  shared.videoAnalysisReply = { summary: '蓝色画面', action: {} };
+  shared.videoAnalysisReply = { summary: '蓝色画面', action: {},
+    effectiveRange: { kind: 'entire', startFrame: 1, endFrame: 1, startEvidence: [], endEvidence: [], reason: '整段正式内容' } };
   const tailPath = path.join(root, 'audio-tail.mp4');
   await runFfmpeg(['-f', 'lavfi', '-i', 'color=c=blue:s=96x128:r=24:d=5.041667',
     '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono', '-t', '5.056',
     '-c:v', 'libx264', '-c:a', 'aac', '-y', tailPath], { timeoutMs: 20_000 });
   const tail = await check(tailPath, 'audio-tail');
   assert(tail.request.images.length >= 20 && tail.request.images.length <= 21);
+  assert.equal(tail.result.boundary?.status, 'model_entire', '模型明确整段有效');
   assert.deepEqual(tail.result.usableRanges, [{ startUs: 0, endUs: tail.result.durationUs, qualityScore: 1 }],
-    '模型没给打点：从头用到结尾');
+    '模型明确整段时整段有效');
+
+  // 模型没有返回 effectiveRange：不能静默补成全片。
+  shared.videoAnalysisReply = { summary: '没有正片边界' };
+  const missingPath = path.join(root, 'missing-boundary.mp4');
+  await runFfmpeg(['-f', 'lavfi', '-i', 'color=c=yellow:s=96x128:r=24:d=1',
+    '-c:v', 'libx264', '-y', missingPath], { timeoutMs: 20_000 });
+  const missing = await check(missingPath, 'missing-boundary');
+  assert.equal(missing.result.boundary?.status, 'incomplete');
+  assert.equal(missing.result.boundary?.startUs, null);
+  assert.deepEqual(missing.result.usableRanges, [], '缺字段不得回退整段');
 
   // 单帧短片也有一张图。
   const shortPath = path.join(root, 'one-frame.mp4');

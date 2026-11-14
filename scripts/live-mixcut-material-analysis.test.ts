@@ -132,7 +132,7 @@ try {
   assert.deepEqual(pickFormulaUsableRange(await vision.analyze({ assetId: red })), { inUs: 600_000, outUs: 2_500_000 });
   assert.deepEqual(pickFormulaUsableRange(rangesOf([{ startUs: 0, endUs: 1_000_000, qualityScore: 0.5 },
     { startUs: 2_000_000, endUs: 4_000_000, qualityScore: 0.5 }])), { inUs: 2_000_000, outUs: 4_000_000 });
-  assert.deepEqual(pickFormulaUsableRange(rangesOf([])), { inUs: 0, outUs: 0 });
+  assert.equal(pickFormulaUsableRange(rangesOf([])), null, '没有合法区间时不再伪造 0 秒区间');
 
   // 分析入口不再按选中脚本收窄：没有脚本或未被选中的素材也补资料。
   const batchF = createBatchProduction(db, 'p', '第六批', undefined, { planningMode: 'formula' });

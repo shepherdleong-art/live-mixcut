@@ -7,8 +7,10 @@ import {
   type VideoActionFrame,
 } from './video-analysis-prompt.ts';
 
-/** 分析方法：有效片段从最关键的那一下算起。之前按画质挑有效片段的分析没有这一项，要重做。 */
-export const VIDEO_ACTION_ANALYSIS_METHOD = 'action-frames/1';
+/** 分析方法：有效片段按正式拍摄状态的正片边界识别；动作打点单独保存。 */
+export const VIDEO_BOUNDARY_ANALYSIS_METHOD = 'boundary-frames/2';
+/** 旧导入仍引用这个名字；与正片边界方法同值，避免同时存在两套方法版本。 */
+export const VIDEO_ACTION_ANALYSIS_METHOD = VIDEO_BOUNDARY_ANALYSIS_METHOD;
 
 interface RawAnalysis {
   summary?: unknown;
@@ -17,6 +19,7 @@ interface RawAnalysis {
   qualityIssues?: unknown;
   coverFrames?: unknown;
   action?: unknown;
+  effectiveRange?: unknown;
   folders?: unknown;
   speech?: unknown;
 }
@@ -27,28 +30,61 @@ export interface VideoActionMarks {
   /** 图里是否真的看到了文件名说的动作。 */
   seen: boolean;
   kind: 'discrete' | 'continuous';
-  /** 最关键的那一下开始的时间；有效片段从这里算起。 */
+  /** 最关键的那一下开始的时间；动作打点从这里算起，不再直接决定有效片段。 */
   startUs: number;
   doneUs: number | null;
-  /** 画面能用到的地方；有效片段到这里为止。 */
+  /** 画面能用到的地方；动作打点到这里为止。 */
   endUs: number;
   prepUs: [number, number] | null;
   reason: string;
   stepUs: number;
 }
 
+export type VideoEffectiveBoundaryStatus =
+  | 'model_entire' | 'partial' | 'reviewed_entire' | 'reviewed_partial' | 'incomplete';
+
+/** 正片边界依据：为什么从这里进入正式状态、为什么在这里退出正式状态。 */
+export interface VideoEffectiveBoundaryEvidence {
+  startReason: string;
+  endReason: string;
+  startEvidence: string[];
+  endEvidence: string[];
+  /** 票 03 预留：是否使用了声音（口令/原声）证据。票 02 固定为 false。 */
+  usedAudioEvidence: boolean;
+  /** 票 03 预留：是否经过首尾局部复核。票 02 固定为 false。 */
+  reviewed: boolean;
+}
+
+/**
+ * 正片边界：进入正式拍摄状态到退出正式内容为止。
+ * incomplete 时 startUs/endUs 为 null，调用方绝不能回退成整段。
+ */
+export interface VideoEffectiveBoundary {
+  status: VideoEffectiveBoundaryStatus;
+  startUs: number | null;
+  endUs: number | null;
+  evidence: VideoEffectiveBoundaryEvidence;
+  /** 模型原始 effectiveRange；保存判断过程，不只留换算后的秒数。 */
+  raw: unknown;
+  /** 程序修正记录：缺字段、非法帧号、顺序修正、时间夹取。 */
+  corrections: string[];
+}
+
 export interface VideoContentAnalysis {
-  /** 旧分析没有这些项：method、durationUs、action、speechObservation。 */
+  /** 旧分析没有这些项：method、durationUs、action、speechObservation、boundary。 */
   method?: string;
   durationUs?: number;
   summary: string;
   sellingPoints: string[];
   semanticTags: string[];
+  /** 由 boundary 派生；boundary 未完成时为空数组，不回退整段。 */
   usableRanges: Array<{ startUs: number; endUs: number; qualityScore: number }>;
   qualityIssues: string[];
   coverFrameTimesUs: number[];
   scenes: Array<{ startUs: number; endUs: number; description: string; labels: string[]; qualityScore: number }>;
   action?: VideoActionMarks;
+  /** 正片边界；旧分析没有。incomplete 表示边界步骤未完成，不等于整段有效。 */
+  boundary?: VideoEffectiveBoundary;
   /** 只见画面的事实：是否明确看到人物对镜头说话；背景交谈、画外音不算。 */
   speechObservation?: VideoSpeechObservation;
   /** 模型给的原始用途值，未做词表校验；服务端归类时统一去重、记录词表外值。 */
@@ -105,6 +141,98 @@ export function readVideoActionMarks(raw: unknown, frames: readonly VideoActionF
   };
 }
 
+/** 正片边界换算成可用的有效片段；incomplete 或起止不合法时为空，绝不回退整段。 */
+export function videoEffectiveUsableRanges(boundary: VideoEffectiveBoundary | null | undefined):
+Array<{ startUs: number; endUs: number; qualityScore: number }> {
+  if (!boundary || boundary.status === 'incomplete'
+    || boundary.startUs === null || boundary.endUs === null || boundary.endUs <= boundary.startUs) return [];
+  return [{ startUs: Math.round(boundary.startUs), endUs: Math.round(boundary.endUs), qualityScore: 1 }];
+}
+
+export function videoEffectiveBoundaryIsComplete(boundary: VideoEffectiveBoundary | null | undefined): boolean {
+  return videoEffectiveUsableRanges(boundary).length > 0;
+}
+
+/**
+ * 读模型返回的正片边界。kind 缺失/非法/uncertain、帧号非法或起止顺序错误都记 incomplete，
+ * 并留下程序修正记录；不能把缺字段静默补成整段。
+ */
+export function readVideoEffectiveBoundary(raw: unknown, frames: readonly VideoActionFrame[],
+  durationUs: number, stepUs: number): VideoEffectiveBoundary {
+  const corrections: string[] = [];
+  const value = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : null;
+  const text = (input: unknown, max = 300): string =>
+    typeof input === 'string' ? input.trim().slice(0, max) : '';
+  const list = (input: unknown): string[] => Array.isArray(input)
+    ? input.filter((item): item is string => typeof item === 'string').map(item => item.trim()).filter(Boolean).slice(0, 8)
+    : [];
+  const reason = text(value?.reason);
+  const evidence = {
+    startReason: text(value?.startReason) || reason,
+    endReason: text(value?.endReason) || reason,
+    startEvidence: list(value?.startEvidence),
+    endEvidence: list(value?.endEvidence),
+    usedAudioEvidence: false,
+    reviewed: false,
+  };
+  const incomplete = (): VideoEffectiveBoundary => ({
+    status: 'incomplete', startUs: null, endUs: null, evidence, raw: value ?? raw, corrections,
+  });
+  if (!value) {
+    corrections.push('缺少 effectiveRange');
+    return incomplete();
+  }
+  const kind = value.kind;
+  if (kind !== 'entire' && kind !== 'partial' && kind !== 'uncertain') {
+    corrections.push(kind === undefined ? 'effectiveRange.kind 缺失' : `effectiveRange.kind 非法：${text(kind, 40)}`);
+    return incomplete();
+  }
+  if (kind === 'uncertain') {
+    corrections.push('模型无法确定正片边界（kind=uncertain）');
+    return incomplete();
+  }
+  if (kind === 'entire') {
+    if (durationUs <= 0) {
+      corrections.push('素材时长无效，无法确认整段边界');
+      return incomplete();
+    }
+    return { status: 'model_entire', startUs: 0, endUs: Math.round(durationUs), evidence, raw: value, corrections };
+  }
+  const frameTime = (index: unknown): number | null => {
+    const number = Number(index);
+    return Number.isInteger(number) && number >= 1 && number <= frames.length ? frames[number - 1].timeUs : null;
+  };
+  const startFrame = frameTime(value.startFrame);
+  const endFrame = frameTime(value.endFrame);
+  if (startFrame === null) {
+    corrections.push(value.startFrame === undefined ? '缺少起点帧号' : `起点帧号非法：${text(value.startFrame, 40)}`);
+  }
+  if (endFrame === null) {
+    corrections.push(value.endFrame === undefined ? '缺少终点帧号' : `终点帧号非法：${text(value.endFrame, 40)}`);
+  }
+  if (startFrame === null || endFrame === null) return incomplete();
+  if (startFrame > endFrame) {
+    corrections.push(`起点帧号晚于终点（顺序错误）：${String(value.startFrame)} > ${String(value.endFrame)}`);
+    return incomplete();
+  }
+  if (startFrame === endFrame) {
+    corrections.push('起点和终点是同一帧，无法形成有效区间');
+    return incomplete();
+  }
+  let startUs = startFrame;
+  let endUs = Number(value.endFrame) === frames.length
+    ? durationUs
+    : Math.min(durationUs, endFrame + Math.round(stepUs / 2));
+  if (startUs < 0) { startUs = 0; corrections.push('起点时间夹取到 0'); }
+  if (startUs > durationUs) { startUs = durationUs; corrections.push('起点时间夹取到素材结尾'); }
+  if (endUs > durationUs) { endUs = durationUs; corrections.push('终点时间夹取到素材结尾'); }
+  if (endUs <= startUs) {
+    corrections.push('换算后的区间没有长度');
+    return incomplete();
+  }
+  return { status: 'partial', startUs: Math.round(startUs), endUs: Math.round(endUs), evidence, raw: value, corrections };
+}
+
 /** 整段素材按固定间隔抽帧；落在素材结尾之外的帧不要。 */
 async function extractActionFrames(filePath: string, durationUs: number, stepUs: number, cacheDir: string, signal?: AbortSignal) {
   // 重试或旧目录里留下的图片不能冒充这次抽出的帧。
@@ -156,23 +284,25 @@ export async function analyzeVideoWithVision(input: {
     signal: input.signal,
   });
   const action = readVideoActionMarks(raw.action, frames, durationUs, stepUs);
+  const boundary = readVideoEffectiveBoundary(raw.effectiveRange, frames, durationUs, stepUs);
   const summary = typeof raw.summary === 'string' ? raw.summary.trim() : '';
   const semanticTags = strings(raw.semanticTags);
   const coverFrameTimesUs = (Array.isArray(raw.coverFrames) ? raw.coverFrames : []).map(Number)
     .filter(index => Number.isInteger(index) && index >= 1 && index <= frames.length).map(index => frames[index - 1].timeUs);
   const speechObservation = readVideoSpeechObservation(raw.speech);
   return {
-    method: VIDEO_ACTION_ANALYSIS_METHOD,
+    method: VIDEO_BOUNDARY_ANALYSIS_METHOD,
     durationUs,
     summary,
     sellingPoints: strings(raw.sellingPoints),
     semanticTags,
-    // 有效片段：从最关键的那一下，到最后一张能用的画面。
-    usableRanges: [{ startUs: action.startUs, endUs: action.endUs, qualityScore: 1 }],
+    // 有效片段只由正片边界派生；动作打点不再决定区间。
+    usableRanges: videoEffectiveUsableRanges(boundary),
     qualityIssues: strings(raw.qualityIssues),
     coverFrameTimesUs,
     scenes: [{ startUs: 0, endUs: durationUs, description: action.description || summary, labels: semanticTags, qualityScore: 1 }],
     action,
+    boundary,
     speechObservation,
     ...('folders' in raw ? { folders: raw.folders } : {}),
   };

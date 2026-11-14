@@ -69,6 +69,7 @@ export async function createProductionFixture(options = {}) {
           calls.push({ kind: 'vision', model: payload.model, images: images.length });
           if (controls.holdVision) await new Promise(resolve => pendingVision.push(resolve));
           answer = { summary: '合成测试画面展示', sellingPoints: [], semanticTags: ['展示'], qualityIssues: [], coverFrames: [], folders: [],
+            effectiveRange: { kind: 'entire', startFrame: 1, endFrame: total, startEvidence: ['整段正式内容'], endEvidence: ['整段正式内容'], reason: '测试素材整段可用' },
             action: { description: '合成测试画面展示', kind: 'continuous', startFrame: 1, endFrame: total } };
         } else {
           const prompt = JSON.parse(content);
