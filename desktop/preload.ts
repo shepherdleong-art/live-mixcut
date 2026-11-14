@@ -9,6 +9,7 @@ import type { DesktopBridge, LinkedImportContext, LinkedImportProgress } from '.
 const PLATFORM_CHANNEL = 'desktop:platform';
 const CHOOSE_MEDIA_FILES_CHANNEL = 'desktop:choose-media-files';
 const CHOOSE_FOLDER_CHANNEL = 'desktop:choose-folder';
+const CANCEL_LINKED_IMPORT_CHANNEL = 'desktop:cancel-linked-import';
 const GET_APP_VERSION_CHANNEL = 'desktop:get-app-version';
 const RELOCATE_LINKED_SOURCE_CHANNEL = 'desktop:relocate-linked-source';
 const OPEN_FOLDER_CHANNEL = 'desktop:open-folder';
@@ -55,6 +56,7 @@ const desktopBridge: DesktopBridge = Object.freeze({
   platform: () => ipcRenderer.invoke(PLATFORM_CHANNEL),
   chooseMediaFiles: (context?: LinkedImportContext) => ipcRenderer.invoke(CHOOSE_MEDIA_FILES_CHANNEL, context),
   chooseFolder: (context?: LinkedImportContext) => ipcRenderer.invoke(CHOOSE_FOLDER_CHANNEL, context),
+  cancelLinkedImport: (requestId: string) => ipcRenderer.invoke(CANCEL_LINKED_IMPORT_CHANNEL, requestId),
   getAppVersion: () => ipcRenderer.invoke(GET_APP_VERSION_CHANNEL),
   relocateLinkedSource: (assetId: string, sourceId: string) => ipcRenderer.invoke(
     RELOCATE_LINKED_SOURCE_CHANNEL,

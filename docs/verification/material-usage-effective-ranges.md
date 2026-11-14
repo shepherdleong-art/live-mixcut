@@ -168,7 +168,7 @@ desktop-linked-import 13s
 | 测试 | 结果 | 判断 |
 | --- | --- | --- |
 | `live-mixcut-material-analysis-concurrency.test.ts` | `3 !== 4` | 已知基线失败：Windows 慢机并发模型调用重叠不足；放宽窗口会超过 240 秒上限，不为了变绿改弱断言 |
-| `live-mixcut-original-speech-reference.test.ts` | `18 !== 17` | 集成分支基线失败：票 01 已追加 v18，但这个旧测试仍断言最新迁移为 v17；属于跨票测试未同步，票 06 未改它 |
+| `live-mixcut-original-speech-reference.test.ts` | 已通过 | 集成分支后续已同步 v18 迁移断言；本轮重跑通过 |
 | `live-mixcut-media-lifecycle.test.ts` | `audio probe child was not registered` | 集成分支基线失败：测试依赖 Unix shell 包装脚本，在当前 Windows 环境无法登记子进程；不是本次新增失败 |
 
 静态检查：
@@ -178,6 +178,76 @@ npm run typecheck          # 通过
 npm run lint               # 0 error，15 条既有 warning
 npm run build:desktop      # 通过
 ```
+
+## 双轴审查修正（2026-11-14）
+
+本轮在 `spec/review-fixes` 上修正双轴代码审查发现的问题，不改变已确认的规格方向。
+
+### 修正内容
+
+- **声音证据**：首尾复核只有模型明确返回 `audioUsed: true` 时才记 `usedAudioEvidence=true`；字段缺失或非 `true` 一律为 `false`，不再默认使用声音证据。
+- **复核触发**：首尾出现正常台词不再触发复核；只有口令/打板类词（如 cut、好、停、OK、开始、结束、再来、卡了）或 `cleanSourceSpeech` 的 `removedHead`／`removedTail` 出现时才触发。首尾可疑正则补充「走出画面、离开画面、镜头下移、摇镜、曝光、虚焦、遮挡、调整、等待、撤离」。初判整段、边界缺失/非法和抽帧过疏仍触发。
+- **复核窗口**：初判是合法部分区间（含 `reviewed_partial`）时，开头窗口围绕初判 `startUs`、结尾窗口围绕初判 `endUs`，各最长 5 秒、各 12 张、不重叠并夹在文件内；初判整段/未完成/缺失时才看文件首尾。提示词仍使用「开头/结尾候选窗口」标签，并说明窗口围绕初判起止。
+- **分析核验缓存**：`verifyFormulaCandidate` 新增默认严格的 `fast` 选项。分析画面和原声识别在来源 `health='healthy'` 且当前 stat 与 `lastVerifiedIdentityJson` 完全一致时跳过整文件 Hash，仍做 ffprobe 和最终文件身份复核；身份缺失/不一致/非 healthy 自动回退严格路径。正式生成、人工区间、素材详情、手动台词仍走严格路径。fast 与 strict 的缓存键分开，严格调用不会复用快速结论。
+- **代理状态**：`PreviewProxyStatus` 新增 `pending`；需要代理、尚未生成、无失败、无活动租约、无在飞任务时如实返回 `pending`，不再伪装成 `generating`。内部 `publishStatus` 改名为 `clearProxyFailure`，行为不变。
+- **桌面导入超时/取消**：桌面主进程为每次导入保存 `AbortController`，逐条登记默认 10 分钟超时，`fetch` 传入 `signal`。新增 `cancelLinkedImport(requestId)` 桥接/IPC；渲染进程导入中显示「停止本次导入」，取消后当前条和剩余条标记为「已停止」，已成功条目保留。请求超时/取消/失败都映射成安全中文回执，不含绝对路径。
+- **回环路由复用**：`import-linked` 与 `relocate-linked` 共用 `readBoundedDesktopJson`、`parseDesktopAbsolutePath`、同源校验和 `safeLinkedDisplayName`，删除自造请求体读取、绝对路径解析和第三份 basename 清洗。
+- **文档与注释**：ADR-0006 增加可追踪验收文档链接并标注 `.scratch` 为不随仓库提交；修正「可用区间」旧称和陈旧票号注释。
+
+### 本轮测试
+
+```sh
+node scripts/live-mixcut-port/run-tests.mjs \
+  scripts/live-mixcut-boundary-review.test.ts \
+  scripts/live-mixcut-linked-preview-verification.test.ts \
+  scripts/live-mixcut-desktop-linked-import.test.ts \
+  scripts/live-mixcut-material-flow-acceptance.test.ts \
+  scripts/live-mixcut-effective-boundary.test.ts \
+  scripts/live-mixcut-material-analysis.test.ts \
+  scripts/live-mixcut-material-view.test.ts \
+  scripts/live-mixcut-scheduling.test.ts \
+  scripts/live-mixcut-original-speech-reference.test.ts
+```
+
+结果：全部通过。
+
+```text
+boundary-review              PASS 55s
+linked-preview-verification  PASS 30s
+desktop-linked-import        PASS 38s
+material-flow-acceptance     PASS 42s
+effective-boundary           PASS 30s
+material-analysis            PASS 44s
+material-view                PASS 11s
+scheduling                   PASS 11s
+original-speech-reference    PASS 80s
+```
+
+新增/更新的断言覆盖：
+
+- 正常台词「好舒服」不触发复核，口令和清洗事实中的口令会触发；
+- 中段合法部分区间的复核窗口覆盖初判起止，而不是文件首尾；
+- 模型缺失 `audioUsed` 时不记声音证据，显式 `true` 才记；
+- 分析核验身份一致时 0 次整文件 Hash，身份缺失/变化/非健康时回退完整核验，strict 仍做完整 Hash；
+- 未生成代理在无失败/租约/在飞任务时返回 `pending`；
+- 桌面逐条登记的超时、取消当前条、取消后剩余条不再发起、已成功条目保留、回执不含绝对路径。
+
+静态检查：
+
+```sh
+npm run typecheck          # 通过
+npm run lint               # 0 error，15 条既有 warning
+npm run build:desktop      # 通过
+```
+
+### 已知限制（本轮未改）
+
+- **代理仍按需等待**：预览 GET 内仍会按需生成代理并在请求内等待，通过 `X-Preview-Source`／`X-Preview-Proxy-Status` 和失败 503 如实表达状态；本轮只修正状态查询的 `pending`，不新增后台任务队列。
+- **浏览时刷新来源健康**：资料视图读取前仍会刷新来源健康，以便离线/变化提示；已使用 stat 快速路径，身份一致时不重复整文件 Hash。
+- **文件回来后恢复健康**：`verifyAssetSources` 在身份一致时恢复 `healthy` 的行为保持不变。
+- **v17 旧方法分析**：旧方法没有 `boundary`，显式重分析时仍会重新看画面补边界，无法只靠文字补齐。
+- **口播纯画面缺口**：口播当纯画面使用且 `boundary` 为 `incomplete` 时，缺口提示仍不完整；记录为已知限制，未在本轮扩展。
+- **真实模型/GUI/正式导出未验证**：真实收费模型小样本、真实桌面 GUI 的导入/停止/重新定位点击流程、正式渲染和导出仍需用户授权与代表性实拍素材，不能用本轮可控服务测试代替。
 
 ## 真实模型评估（未执行，等待授权）
 
@@ -201,7 +271,7 @@ npm run build:desktop      # 通过
 
 ## 人工观感与原生 GUI（未验证）
 
-- **未验证**：真实桌面 GUI 中原生选择器、「选择视频」「选择文件夹」、逐条导入进度和重新定位入口的点击流程。本记录只验证了桌面密钥路由、桥接契约、桌面编译和真实文件登记。
+- **未验证**：真实桌面 GUI 中原生选择器、「选择视频」「选择文件夹」、逐条导入进度、导入中的「停止本次导入」和重新定位入口的点击流程。本记录只验证了桌面密钥路由、桥接契约、桌面编译、真实文件登记，以及逐条超时/取消的纯契约执行层。
 - **未验证**：真实浏览器播放 HEVC／10bit 原片；本记录使用可直放 MP4 和需要代理的 `.mov` 合成媒体。
 - **未验证**：数 GiB 相机原片；本记录使用真实可解码的 `>256 MiB` 文件。
 - **未验证**：真实正式渲染／导出使用原片。本记录验证了生成快照、排时间取段和正式候选来源解析均为 `linked` 原片，没有执行真实出片。

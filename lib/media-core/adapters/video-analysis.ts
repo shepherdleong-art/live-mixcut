@@ -6,7 +6,7 @@ import {
   buildVideoAnalysisPrompt, buildVideoBoundaryReviewPrompt, buildVideoFolderClassificationPrompt,
   videoActionFrameLabel, videoActionFrameStepUs, videoBoundaryReviewFrameLabel,
   VIDEO_ACTION_MAX_FRAMES, VIDEO_ANALYSIS_SYSTEM_PROMPT, VIDEO_BOUNDARY_REVIEW_EDGE_WINDOW_US,
-  VIDEO_BOUNDARY_REVIEW_FRAMES_PER_EDGE, VIDEO_BOUNDARY_REVIEW_SYSTEM_PROMPT,
+  VIDEO_BOUNDARY_REVIEW_FRAMES_PER_EDGE, VIDEO_BOUNDARY_REVIEW_MAX_FRAMES, VIDEO_BOUNDARY_REVIEW_SYSTEM_PROMPT,
   VIDEO_FOLDER_CLASSIFICATION_SYSTEM_PROMPT,
   type VideoActionFrame, type VideoBoundaryReviewFrame,
 } from './video-analysis-prompt.ts';
@@ -59,9 +59,9 @@ export interface VideoEffectiveBoundaryEvidence {
   endReason: string;
   startEvidence: string[];
   endEvidence: string[];
-  /** 票 03 预留：是否使用了声音（口令/原声）证据。票 02 固定为 false。 */
+  /** 是否使用了声音（口令/原声）证据；只有复核模型明确返回 audioUsed=true 才为 true。 */
   usedAudioEvidence: boolean;
-  /** 票 03 预留：是否经过首尾局部复核。票 02 固定为 false。 */
+  /** 是否经过首尾局部复核。 */
   reviewed: boolean;
 }
 
@@ -303,37 +303,114 @@ export interface VideoBoundaryReviewWindows {
 }
 
 /**
- * 复核只读首尾候选窗口：各最多 5 秒、12 张；短素材首尾各占一半，窗口不重叠。
- * 单次复核图片总数固定不超过全片一次请求的上限。
+ * 复核只读首尾候选窗口：各最多 5 秒、12 张；窗口不重叠并夹在文件内。
+ *
+ * 初判是合法部分区间（含 reviewed_partial）时，开头窗口围绕初判起点、
+ * 结尾窗口围绕初判终点，而不是固定看文件首尾；初判整段、未完成或缺失时
+ * 仍看文件首尾。单次复核图片总数不超过全片一次请求的上限。
  */
-export function videoBoundaryReviewWindows(durationUs: number): VideoBoundaryReviewWindows {
+export function videoBoundaryReviewWindows(durationUs: number,
+  boundary?: Pick<VideoEffectiveBoundary, 'status' | 'startUs' | 'endUs'> | null): VideoBoundaryReviewWindows {
   const duration = Math.max(0, Math.round(durationUs));
-  const edge = Math.min(VIDEO_BOUNDARY_REVIEW_EDGE_WINDOW_US, Math.floor(duration / 2));
-  // 极短素材也要保证至少一张，并让间隔不小于 50 毫秒。
-  const frames = edge > 0 ? Math.min(VIDEO_BOUNDARY_REVIEW_FRAMES_PER_EDGE,
-    Math.max(1, Math.floor(edge / 50_000))) : 0;
-  const interval = frames > 0 ? Math.floor(edge / frames) : 0;
+  const maxRadius = Math.floor(VIDEO_BOUNDARY_REVIEW_EDGE_WINDOW_US / 2);
+  const partial = boundary
+    && (boundary.status === 'partial' || boundary.status === 'reviewed_partial')
+    && boundary.startUs !== null && boundary.endUs !== null
+    && boundary.endUs > boundary.startUs
+    && boundary.startUs >= 0 && boundary.endUs <= duration
+    ? { startUs: Math.round(boundary.startUs), endUs: Math.round(boundary.endUs) }
+    : null;
+  let head: { startUs: number; endUs: number };
+  let tail: { startUs: number; endUs: number };
+  if (partial) {
+    // 以初判起止为中心各取最多 5 秒；区间很短时缩到中点，保证两个窗口不重叠。
+    const inner = partial.endUs - partial.startUs;
+    const radius = Math.min(maxRadius, Math.max(50_000, Math.floor(inner / 2)));
+    const midpoint = Math.floor((partial.startUs + partial.endUs) / 2);
+    head = {
+      startUs: Math.max(0, partial.startUs - radius),
+      endUs: Math.min(midpoint, Math.min(duration, partial.startUs + radius)),
+    };
+    tail = {
+      startUs: Math.max(midpoint, Math.max(0, partial.endUs - radius)),
+      endUs: Math.min(duration, partial.endUs + radius),
+    };
+  } else {
+    const edge = Math.min(VIDEO_BOUNDARY_REVIEW_EDGE_WINDOW_US, Math.floor(duration / 2));
+    head = { startUs: 0, endUs: edge };
+    tail = { startUs: duration - edge, endUs: duration };
+  }
+  // 极短素材也要保证至少一张，并让间隔不小于 50 毫秒（窗口本身更短时按窗口长度）。
+  const framesFor = (window: { startUs: number; endUs: number }): { frames: number; interval: number } => {
+    const length = Math.max(0, window.endUs - window.startUs);
+    if (length <= 0) return { frames: 0, interval: 0 };
+    const frames = Math.min(
+      VIDEO_BOUNDARY_REVIEW_FRAMES_PER_EDGE,
+      Math.floor(VIDEO_BOUNDARY_REVIEW_MAX_FRAMES / 2),
+      Math.max(1, Math.floor(length / 50_000)),
+    );
+    return { frames, interval: Math.max(1, Math.floor(length / frames)) };
+  };
+  const headFrames = framesFor(head);
+  const tailFrames = framesFor(tail);
   return {
-    head: { startUs: 0, endUs: edge },
-    tail: { startUs: duration - edge, endUs: duration },
-    headFrames: frames, tailFrames: frames, totalFrames: frames * 2,
-    headIntervalUs: interval, tailIntervalUs: interval,
+    head, tail,
+    headFrames: headFrames.frames, tailFrames: tailFrames.frames,
+    totalFrames: headFrames.frames + tailFrames.frames,
+    headIntervalUs: headFrames.interval, tailIntervalUs: tailFrames.interval,
   };
 }
 
 /** 首尾可疑迹象：只触发一次局部复核，不直接决定任何裁切。 */
-const REVIEW_HEAD_SUSPICIOUS = /遮挡|门框|手部|设备|调机位|找构图|调整|等待|铺垫|未就位|没就位/;
-const REVIEW_TAIL_SUSPICIOUS = /cut|口令|松懈|离场|看场外|撤镜|抖动|NG|笑场|撤离|停止认真/i;
+const REVIEW_HEAD_SUSPICIOUS = /遮挡|门框|手部|设备|调机位|找构图|调整|等待|铺垫|未就位|没就位|镜头下移|摇镜|曝光|虚焦/;
+const REVIEW_TAIL_SUSPICIOUS = /cut|口令|松懈|离场|看场外|撤镜|抖动|NG|笑场|撤离|走出画面|离开画面/i;
 
 /**
- * 是否需要首尾局部复核：初判整段、首尾可疑、边界缺失/非法、全片抽帧过疏或首尾有人声口令。
+ * 首尾口令/打板类词。正常台词（例如「好舒服」）不在这里，不能由单个字触发复核。
+ * 这里做整词匹配：口令前后可以有标点，但不把包含「好」的普通表达当成口令。
+ */
+const VIDEO_BOUNDARY_COMMAND_WORDS = new Set([
+  'cut', 'ok', 'action', 'ng',
+  '好', '停', '可以', '过', '卡', '开始', '结束', '收', '再来', '重来', '卡了',
+]);
+
+/** 去掉标点和首尾空白，用于整词比对；不改变词中间的汉字。 */
+export function normalizeVideoBoundaryCueText(text: string): string {
+  return text.trim().toLowerCase()
+    .replace(/^[「『"'（(\[]+/, '')
+    .replace(/[」』"'）)\]！!？?。，、：:；;…\s]+$/, '');
+}
+
+/** 这个首尾词是否是口令/打板类；正常台词不算。 */
+export function isVideoBoundaryCommandCue(text: string): boolean {
+  const normalized = normalizeVideoBoundaryCueText(text);
+  if (!normalized) return false;
+  if (VIDEO_BOUNDARY_COMMAND_WORDS.has(normalized)) return true;
+  // 英文打板口令偶尔带语气词，例如「cut啊」「OK！」。
+  return /^(cut|ok|action|ng)(?:啊|呀|吧|了)?$/i.test(normalized);
+}
+
+/** 首尾词级线索里是否出现口令；清理事实里的 removedHead/removedTail 同样算。 */
+export function videoBoundarySpeechHasCommandCue(
+  speech: VideoBoundarySpeechContext | null | undefined,
+): boolean {
+  if (!speech) return false;
+  if (speech.cues.some(cue => isVideoBoundaryCommandCue(cue.text))) return true;
+  return [...speech.cleaned?.removedHead ?? [], ...speech.cleaned?.removedTail ?? []]
+    .some(isVideoBoundaryCommandCue);
+}
+
+/**
+ * 是否需要首尾局部复核：初判整段、首尾可疑、边界缺失/非法、全片抽帧过疏或
+ * 首尾出现口令/打板类词。普通台词不触发。
  * 已经复核过的边界不重复复核；复核失败留下的 reviewed=false 会在下次显式分析时补上。
  */
 export function videoBoundaryReviewNeeded(input: {
   boundary?: VideoEffectiveBoundary | null;
   durationUs?: number | null;
   frameStepUs?: number | null;
-  hasSpeechCue?: boolean;
+  /** 首尾窗口内的词级线索和清洗事实；只有口令类词才触发，正常台词不触发。 */
+  speech?: VideoBoundarySpeechContext | null;
 }): boolean {
   const boundary = input.boundary;
   if (!boundary) return true;
@@ -343,7 +420,7 @@ export function videoBoundaryReviewNeeded(input: {
   const text = [boundary.evidence.startReason, boundary.evidence.endReason,
     ...boundary.evidence.startEvidence, ...boundary.evidence.endEvidence].join(' ');
   if (REVIEW_HEAD_SUSPICIOUS.test(text) || REVIEW_TAIL_SUSPICIOUS.test(text)) return true;
-  if (input.hasSpeechCue) return true;
+  if (videoBoundarySpeechHasCommandCue(input.speech)) return true;
   const stepUs = input.frameStepUs != null
     ? input.frameStepUs : input.durationUs ? videoActionFrameStepUs(input.durationUs) : 0;
   return stepUs >= VIDEO_BOUNDARY_REVIEW_SPARSE_STEP_US;
@@ -406,7 +483,8 @@ export function readVideoBoundaryReview(raw: unknown, input: VideoBoundaryReview
     throw new Error(`边界复核返回的 kind 非法：${text(kind, 40) || '（缺失）'}，已保留初步边界`);
   }
   const cueCount = input.speech?.cues.length ?? 0;
-  const audioUsed = cueCount > 0 && value.audioUsed !== false;
+  // 只有模型明确返回 audioUsed=true 才记为使用声音证据；缺失或非 true 一律 false。
+  const audioUsed = cueCount > 0 && value.audioUsed === true;
   const startEvidence = list(value.startEvidence);
   const endEvidence = list(value.endEvidence);
   const reviewEvidence = {
@@ -509,7 +587,8 @@ export function markVideoBoundaryReviewFailed(boundary: VideoEffectiveBoundary, 
 }
 
 /**
- * 首尾局部复核入口：只抽开头/结尾候选窗口的图片，附词级线索和绝对时间，调用同一個视觉模型。
+ * 首尾局部复核入口：只抽开头/结尾候选窗口的图片，附词级线索和绝对时间，调用同一个视觉模型。
+ * 初判是合法部分区间时窗口围绕初判起止，不再固定看文件首尾。
  * 返回已更新的 boundary（reviewed_* / incomplete）并记录图片数量和时间范围。
  */
 export async function reviewVideoBoundaryWithVision(input: {
@@ -531,7 +610,7 @@ export async function reviewVideoBoundaryWithVision(input: {
   input.signal?.throwIfAborted();
   const durationUs = Math.round(input.durationUs);
   if (!(durationUs > 0)) throw new Error('边界复核需要有效的素材时长');
-  const windows = videoBoundaryReviewWindows(durationUs);
+  const windows = videoBoundaryReviewWindows(durationUs, input.boundary);
   const extracted = await extractBoundaryReviewFrames(input.filePath, windows, input.cacheDir, input.signal);
   const frames: VideoBoundaryReviewFrame[] = extracted.map(({ index, timeUs, edge }) => ({ index, timeUs, edge }));
   const images = extracted.map(frame => ({

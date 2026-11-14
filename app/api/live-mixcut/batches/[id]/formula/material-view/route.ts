@@ -4,6 +4,7 @@ import { assertFormulaApiReady } from '@/lib/live-mixcut/formula/runtime-readine
 import { readFormulaMaterialView } from '@/lib/live-mixcut/formula/material-view';
 import { verifyAssetSources } from '@/lib/live-mixcut/media-catalog';
 import { BatchDomainError } from '@/lib/live-mixcut/errors';
+import { sanitizeMessage } from '@/lib/log-sanitize';
 import { BATCH_NO_STORE_HEADERS, batchRouteErrorResponse } from '../../../response';
 
 export const runtime = 'nodejs';
@@ -26,7 +27,13 @@ export async function GET(request: NextRequest, route: { params: Promise<{ id: s
     const db = getDb();
     const preliminary = readFormulaMaterialView(db, projectId, id);
     await Promise.all([...new Set(preliminary.items.map(item => item.assetId))]
-      .map(assetId => verifyAssetSources(db, assetId).catch(() => undefined)));
+      .map(assetId => verifyAssetSources(db, assetId).catch(error => {
+        // 明确降级：单个来源核验失败只影响健康提示，不阻断整页资料读取。
+        // 日志只留脱敏原因和素材身份，不记录原片路径。
+        const reason = sanitizeMessage(error instanceof Error ? error.message : String(error))
+          .replace(/\s+/g, ' ').trim().slice(0, 200);
+        console.warn(`[material-view] 来源核验失败，已跳过该来源（assetId=${assetId}）：${reason || '未知原因'}`);
+      })));
     return NextResponse.json(readFormulaMaterialView(db, projectId, id), { headers: BATCH_NO_STORE_HEADERS });
   } catch (error) { return batchRouteErrorResponse(error, 'formula_material_view_read_failed', '无法读取素材资料'); }
 }

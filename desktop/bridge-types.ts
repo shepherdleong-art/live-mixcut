@@ -18,6 +18,8 @@ export interface DesktopBridge {
    */
   chooseMediaFiles(context?: LinkedImportContext): Promise<LinkedImportResult>;
   chooseFolder(context?: LinkedImportContext): Promise<LinkedImportResult | null>;
+  /** 停止本次逐条登记；已成功的条目保留。requestId 来自进度事件。 */
+  cancelLinkedImport(requestId: string): Promise<boolean>;
   getAppVersion(): Promise<string>;
   relocateLinkedSource(assetId: string, sourceId: string): Promise<{ relocated: boolean }>;
   openFolder(relativePath: string): Promise<{ opened: boolean; message?: string }>;

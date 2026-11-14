@@ -54,6 +54,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
   const desktopBridge = useSyncExternalStore(subscribeDesktopBridge, readDesktopBridge, readServerDesktopBridge);
   const [linkedBusy, setLinkedBusy] = useState(false);
   const [linkedProgress, setLinkedProgress] = useState<LinkedImportProgress | null>(null);
+  const [linkedRequestId, setLinkedRequestId] = useState<string | null>(null);
   const [linkedResult, setLinkedResult] = useState<{ imported: number; skipped: number; failed: Array<{ name: string; message: string }> } | null>(null);
   const [error, setError] = useState('');
   const [progress, setProgress] = useState('');
@@ -225,6 +226,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
       const detail = (event as CustomEvent<LinkedImportProgress>).detail;
       if (!detail || typeof detail.name !== 'string' || !Number.isInteger(detail.completed)) return;
       setLinkedProgress(detail);
+      setLinkedRequestId(detail.requestId);
     };
     window.addEventListener('creative-studio:linked-import-progress', onLinkedProgress);
     return () => window.removeEventListener('creative-studio:linked-import-progress', onLinkedProgress);
@@ -237,7 +239,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
   async function importLinkedSelection(kind: 'files' | 'folder') {
     const bridge = desktopBridge;
     if (!bridge || linkedBusy || readOnly) return;
-    setLinkedBusy(true); setError(''); setLinkedResult(null); setLinkedProgress(null); setProgress('');
+    setLinkedBusy(true); setError(''); setLinkedResult(null); setLinkedProgress(null); setLinkedRequestId(null); setProgress('');
     try {
       const result = kind === 'files'
         ? await bridge.chooseMediaFiles({ batchId })
@@ -367,6 +369,8 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
                 : `登记失败 ${linkedProgress.completed} / ${linkedProgress.total}：${linkedProgress.name}`}
         </p>}
         {progress && <p role="status" className="text-xs text-ink-secondary">{progress}</p>}
+        {linkedBusy && linkedRequestId && <button type="button" className="btn-secondary"
+          onClick={() => { void desktopBridge?.cancelLinkedImport(linkedRequestId); }}>停止本次导入</button>}
         {uploading && <button type="button" className="btn-secondary" onClick={() => controllerRef.current?.abort()}>停止本次导入</button>}
         {desktopBridge ? <details className="w-full text-xs text-ink-secondary"><summary className="cursor-pointer">托管复制（会把文件复制到工作台）</summary>
           <div className="mt-1 flex flex-wrap gap-2">

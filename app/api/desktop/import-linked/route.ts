@@ -3,6 +3,12 @@ import type Database from 'better-sqlite3';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
 import { DESKTOP_NO_STORE_HEADERS, isDesktopRequestAuthorized } from '@/lib/desktop-request-auth';
+import {
+  BodyTooLargeError,
+  parseDesktopAbsolutePath,
+  readBoundedDesktopJson,
+} from '@/lib/desktop-request-body';
+import { isSameOriginRequest } from '@/lib/same-origin-request';
 import { BatchDomainError } from '@/lib/live-mixcut/errors';
 import { assertBatchApiReady } from '@/lib/live-mixcut/runtime-readiness';
 import { registerLinkedSource } from '@/lib/live-mixcut/media-catalog';
@@ -10,6 +16,7 @@ import { assertFormulaApiReady } from '@/lib/live-mixcut/formula/runtime-readine
 import { assertFormulaBatch, getFormulaCollection } from '@/lib/live-mixcut/formula/collection-store';
 import { readFormulaInputEditing } from '@/lib/live-mixcut/formula/input-editing';
 import { normalizeFormulaSourcePath, registerFormulaAssetBinding } from '@/lib/live-mixcut/formula/material-bindings';
+import { safeLinkedDisplayName } from '@/desktop/import-contract';
 import { BATCH_NO_STORE_HEADERS, batchRouteErrorResponse } from '../../live-mixcut/batches/response';
 
 export const runtime = 'nodejs';
@@ -35,38 +42,6 @@ interface LinkedImportReceipt {
   bindingId?: string;
 }
 
-class BodyTooLargeError extends Error {}
-
-async function readBoundedJson(request: NextRequest): Promise<unknown> {
-  const declaredLength = Number(request.headers.get('content-length'));
-  if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) {
-    throw new BodyTooLargeError('请求体过大');
-  }
-  if (!request.body) throw new BatchDomainError('invalid_input', '请求体格式不正确');
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > MAX_BODY_BYTES) {
-        await reader.cancel().catch(() => undefined);
-        throw new BodyTooLargeError('请求体过大');
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock?.();
-  }
-  try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
-  } catch {
-    throw new BatchDomainError('invalid_input', '请求体必须是有效的 JSON');
-  }
-}
-
 function parseImportRequest(value: unknown): LinkedImportRequest {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new BatchDomainError('invalid_input', '请求体格式不正确');
@@ -80,28 +55,8 @@ function parseImportRequest(value: unknown): LinkedImportRequest {
   if (input.filePaths.length < 1 || input.filePaths.length > MAX_PATHS_PER_REQUEST) {
     throw new BatchDomainError('invalid_input', `每次只能登记 ${MAX_PATHS_PER_REQUEST} 条原片路径`);
   }
-  const filePaths: string[] = [];
-  for (const raw of input.filePaths) {
-    if (typeof raw !== 'string') throw new BatchDomainError('invalid_input', '原片路径必须是字符串');
-    if (!raw.trim()) throw new BatchDomainError('invalid_input', '原片路径不能为空');
-    if (raw.includes('\0')) throw new BatchDomainError('invalid_input', '原片路径不能包含 NUL 字符');
-    filePaths.push(raw);
-  }
+  const filePaths = input.filePaths.map(raw => parseDesktopAbsolutePath(raw));
   return { projectId, batchId, filePaths };
-}
-
-/** 回执只展示 basename；越级片段和空名字统一回退成「原片」。 */
-function receiptDisplayName(filePath: string): string {
-  const base = path.basename(filePath.replaceAll('\\', '/'));
-  return !base || base === '.' || base === '..' ? '原片' : base;
-}
-
-/** 桌面主进程只能提交原生选择得到的绝对路径；相对路径/越级注入一律失败。 */
-function resolveDesktopSelectedPath(filePath: string): string {
-  if (!path.isAbsolute(filePath)) throw new Error('必须使用原生选择得到的绝对路径');
-  const resolved = path.resolve(filePath);
-  if (!path.basename(resolved)) throw new Error('必须使用原生选择得到的绝对路径');
-  return resolved;
 }
 
 /** 失败回执只给可照做的中文原因，不回显绝对路径或底层堆栈。 */
@@ -150,7 +105,7 @@ function existingBindingId(db: Database.Database, projectId: string, batchId: st
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
-  if (!isDesktopRequestAuthorized(request)) {
+  if (!isDesktopRequestAuthorized(request) || !isSameOriginRequest(request)) {
     return NextResponse.json(
       { error: 'desktop_import_linked_denied', message: '只有桌面主进程可以登记本机原片' },
       { status: 403, headers: DESKTOP_NO_STORE_HEADERS },
@@ -159,7 +114,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   let input: LinkedImportRequest;
   try {
-    input = parseImportRequest(await readBoundedJson(request));
+    input = parseImportRequest(await readBoundedDesktopJson(request, MAX_BODY_BYTES));
   } catch (error) {
     if (error instanceof BodyTooLargeError) {
       return NextResponse.json(
@@ -191,10 +146,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const errors: Array<{ index: number; message: string }> = [];
 
   for (const [index, rawFilePath] of input.filePaths.entries()) {
-    const provisionalName = receiptDisplayName(rawFilePath);
+    const provisionalName = safeLinkedDisplayName(rawFilePath) ?? '原片';
     try {
-      const absolutePath = resolveDesktopSelectedPath(rawFilePath);
-      const name = receiptDisplayName(absolutePath);
+      // parseImportRequest 已按共享 helper 解析成原生选择得到的绝对路径。
+      const absolutePath = rawFilePath;
+      const name = safeLinkedDisplayName(absolutePath) ?? '原片';
       const sourcePath = normalizeFormulaSourcePath(name);
       const existingAssetId = findExistingLinkedAssetId(db, input.projectId, absolutePath);
       const wasBound = existingAssetId

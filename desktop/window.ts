@@ -7,13 +7,11 @@ import { extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { CHANNELS, registerIpcHandlers, sameOrigin, type DesktopIpcHandlers } from './ipc';
 import {
   buildLinkedImportRequestBody,
-  linkedImportProgress,
   parseLinkedImportResponse,
-  safeLinkedDisplayName,
+  runLinkedImportBatch,
   type LinkedImportContext,
-  type LinkedImportFailure,
+  type LinkedImportProgress,
   type LinkedImportResult,
-  type LinkedImportStatus,
 } from './import-contract';
 import type { DesktopService } from './service-spawn';
 import { applyThemePreference } from './theme';
@@ -89,14 +87,28 @@ async function collectFolderMediaFiles(directory: string): Promise<string[]> {
 
 function sendLinkedImportProgress(
   window: BrowserWindow,
-  payload: ReturnType<typeof linkedImportProgress>,
+  payload: LinkedImportProgress,
 ): void {
   if (window.isDestroyed()) return;
   window.webContents.send(CHANNELS.linkedImportProgress, payload);
 }
 
-function emptyLinkedImportResult(total = 0): LinkedImportResult {
-  return { requestId: randomUUID(), total, imported: 0, skipped: 0, failed: [] };
+function emptyLinkedImportResult(): LinkedImportResult {
+  return { requestId: randomUUID(), total: 0, imported: 0, skipped: 0, failed: [] };
+}
+
+/** 运行中的逐条导入；渲染进程用 requestId 请求停止。 */
+const activeLinkedImports = new Map<string, AbortController>();
+
+/**
+ * 停止一次正在进行的原片登记。主进程按 requestId 中止当前条和后续条目，
+ * 已成功的条目保留；返回 false 表示该次导入已结束或不存在。
+ */
+function cancelLinkedImport(requestId: string): boolean {
+  const controller = activeLinkedImports.get(requestId);
+  if (!controller) return false;
+  controller.abort(new Error('已停止'));
+  return true;
 }
 
 /**
@@ -117,54 +129,35 @@ async function postLinkedFiles(
   }
   const projectId = currentProjectId(window);
   const requestId = randomUUID();
-  const total = filePaths.length;
-  let imported = 0;
-  let skipped = 0;
-  const failed: LinkedImportFailure[] = [];
-
-  const report = (completed: number, filePath: string, status: LinkedImportStatus): void => {
-    sendLinkedImportProgress(window, linkedImportProgress({ requestId, completed, total, filePath, status }));
-  };
-
-  for (let index = 0; index < filePaths.length; index += 1) {
-    const filePath = filePaths[index];
-    // 先报告正在核验，绝不把哈希/探测中的文件显示成已上传。
-    report(index, filePath, 'processing');
-    try {
-      const response = await fetch(`${currentService.origin}/api/desktop/import-linked`, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          'x-creative-studio-desktop-secret': desktopSecret,
-        },
-        body: JSON.stringify(buildLinkedImportRequestBody({ projectId, batchId: context?.batchId, filePath })),
-        redirect: 'error',
-      });
-      if (!response.ok) {
-        throw new Error(`原片登记失败（HTTP ${response.status}）`);
-      }
-      const payload: unknown = await response.json().catch(() => null);
-      const parsed = parseLinkedImportResponse(payload);
-      imported += parsed.imported;
-      skipped += parsed.skipped;
-      if (parsed.failed.length > 0) {
-        const message = parsed.failed[0]?.message || '原片登记失败';
-        failed.push({ index, name: safeLinkedDisplayName(filePath) ?? '原片', message });
-        report(index + 1, filePath, 'failed');
-      } else {
-        report(index + 1, filePath, parsed.skipped > 0 ? 'skipped' : 'imported');
-      }
-    } catch (error) {
-      failed.push({
-        index,
-        name: safeLinkedDisplayName(filePath) ?? '原片',
-        message: error instanceof Error ? error.message : '原片登记失败',
-      });
-      report(index + 1, filePath, 'failed');
-    }
+  const controller = new AbortController();
+  activeLinkedImports.set(requestId, controller);
+  try {
+    return await runLinkedImportBatch({
+      requestId,
+      filePaths,
+      signal: controller.signal,
+      onProgress: payload => sendLinkedImportProgress(window, payload),
+      post: async (filePath, _index, signal) => {
+        const response = await fetch(`${currentService.origin}/api/desktop/import-linked`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-creative-studio-desktop-secret': desktopSecret,
+          },
+          body: JSON.stringify(buildLinkedImportRequestBody({ projectId, batchId: context?.batchId, filePath })),
+          redirect: 'error',
+          signal,
+        });
+        if (!response.ok) {
+          throw new Error(`原片登记失败（HTTP ${response.status}）`);
+        }
+        const payload: unknown = await response.json().catch(() => null);
+        return parseLinkedImportResponse(payload);
+      },
+    });
+  } finally {
+    activeLinkedImports.delete(requestId);
   }
-
-  return { requestId, total, imported, skipped, failed };
 }
 
 async function postRelocatedSource(
@@ -253,6 +246,7 @@ function createDesktopIpcHandlers(
       }
       return postLinkedFiles(window, host.service, host.desktopSecret, filePaths, context);
     },
+    cancelLinkedImport: (requestId) => cancelLinkedImport(requestId),
     relocateLinkedSource: async (assetId, sourceId) => {
       const selection = await dialog.showOpenDialog(window, {
         title: '重新定位原片',

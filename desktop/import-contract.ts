@@ -174,3 +174,133 @@ export function linkedImportProgress(input: {
     status: input.status,
   };
 }
+
+/** 单条原片登记的默认超时；桌面主进程可注入更短值用于测试。 */
+export const LINKED_IMPORT_ITEM_TIMEOUT_MS = 10 * 60 * 1000;
+export const LINKED_IMPORT_CANCELLED_MESSAGE = '已停止';
+
+export interface LinkedImportPostResult {
+  imported: number;
+  skipped: number;
+  failed: LinkedImportFailure[];
+}
+
+export interface RunLinkedImportBatchInput {
+  requestId: string;
+  filePaths: readonly string[];
+  /** 单条登记超时；默认 10 分钟。 */
+  timeoutMs?: number;
+  /** 用户点击「停止本次导入」时中止；已成功的条目保留。 */
+  signal?: AbortSignal;
+  /**
+   * 发送单条登记请求。必须把 signal 传给 fetch；超时或取消时它会被中止。
+   * 返回值只包含计数和失败回执，绝不能包含绝对路径。
+   */
+  post: (filePath: string, index: number, signal: AbortSignal) => Promise<LinkedImportPostResult>;
+  onProgress?: (progress: LinkedImportProgress) => void;
+}
+
+function timeoutLabel(timeoutMs: number): string {
+  return timeoutMs >= 60_000
+    ? `${Math.round(timeoutMs / 60_000)} 分钟`
+    : `${Math.max(1, Math.round(timeoutMs / 1_000))} 秒`;
+}
+
+/** 超时回执使用可读中文原因，不暴露底层堆栈或路径。 */
+export function linkedImportTimeoutMessage(timeoutMs: number): string {
+  return `原片登记超过 ${timeoutLabel(timeoutMs)}，已跳过这一条`;
+}
+
+/** 失败原因不能夹带绝对路径；无法安全展示时用固定中文原因。 */
+function safeLinkedImportFailureMessage(error: unknown, filePath: string): string {
+  const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  const stripped = raw
+    .replaceAll(filePath, '原片')
+    .replace(/[A-Za-z]:[\\/][^\s"'<>]*/g, '原片')
+    .trim();
+  if (!stripped || /[\\/]/.test(stripped)) return '原片登记失败';
+  return stripped.slice(0, 300);
+}
+
+/**
+ * 逐条登记原片的可测试执行层：单条超时、用户取消、剩余条目不再发起、
+ * 已成功条目保留，失败回执只含 basename 和安全中文原因。
+ *
+ * 主进程只负责原生选择和真实 fetch；这个纯函数负责顺序、超时、取消和回执口径。
+ */
+export async function runLinkedImportBatch(input: RunLinkedImportBatchInput): Promise<LinkedImportResult> {
+  const total = input.filePaths.length;
+  const timeoutMs = input.timeoutMs ?? LINKED_IMPORT_ITEM_TIMEOUT_MS;
+  const cancelSignal = input.signal;
+  const importedFailures: LinkedImportFailure[] = [];
+  let imported = 0;
+  let skipped = 0;
+
+  const report = (completed: number, filePath: string, status: LinkedImportStatus): void => {
+    input.onProgress?.(linkedImportProgress({
+      requestId: input.requestId, completed, total, filePath, status,
+    }));
+  };
+  const fail = (index: number, filePath: string, message: string): void => {
+    importedFailures.push({ index, name: safeLinkedDisplayName(filePath) ?? '原片', message });
+    report(index + 1, filePath, 'failed');
+  };
+  /** 取消后剩余条目直接标记失败，不再发起任何请求。 */
+  const failRemaining = (from: number): void => {
+    for (let index = from; index < total; index += 1) {
+      fail(index, input.filePaths[index], LINKED_IMPORT_CANCELLED_MESSAGE);
+    }
+  };
+
+  for (let index = 0; index < total; index += 1) {
+    const filePath = input.filePaths[index];
+    if (cancelSignal?.aborted) {
+      failRemaining(index);
+      break;
+    }
+    report(index, filePath, 'processing');
+    const timeoutSignal = AbortSignal.timeout(timeoutMs);
+    const itemSignal = cancelSignal
+      ? AbortSignal.any([cancelSignal, timeoutSignal])
+      : timeoutSignal;
+    try {
+      const result = await input.post(filePath, index, itemSignal);
+      if (cancelSignal?.aborted) {
+        fail(index, filePath, LINKED_IMPORT_CANCELLED_MESSAGE);
+        failRemaining(index + 1);
+        break;
+      }
+      if (timeoutSignal.aborted) {
+        fail(index, filePath, linkedImportTimeoutMessage(timeoutMs));
+        continue;
+      }
+      imported += Math.max(0, Math.floor(result.imported));
+      skipped += Math.max(0, Math.floor(result.skipped));
+      if (result.failed.length > 0) {
+        const message = result.failed[0]?.message || '原片登记失败';
+        fail(index, filePath, safeLinkedImportFailureMessage(message, filePath));
+      } else {
+        report(index + 1, filePath, result.skipped > 0 ? 'skipped' : 'imported');
+      }
+    } catch (error) {
+      if (cancelSignal?.aborted) {
+        fail(index, filePath, LINKED_IMPORT_CANCELLED_MESSAGE);
+        failRemaining(index + 1);
+        break;
+      }
+      if (timeoutSignal.aborted) {
+        fail(index, filePath, linkedImportTimeoutMessage(timeoutMs));
+        continue;
+      }
+      fail(index, filePath, safeLinkedImportFailureMessage(error, filePath));
+    }
+  }
+
+  return {
+    requestId: input.requestId,
+    total,
+    imported,
+    skipped,
+    failed: importedFailures,
+  };
+}

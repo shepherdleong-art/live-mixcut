@@ -7,6 +7,7 @@ import {
   parseDesktopAbsolutePath,
   readBoundedDesktopJson,
 } from '@/lib/desktop-request-body';
+import { isSameOriginRequest } from '@/lib/same-origin-request';
 import { BatchDomainError } from '@/lib/live-mixcut/errors';
 import { assertBatchApiReady } from '@/lib/live-mixcut/runtime-readiness';
 import { relocateLinkedSource } from '@/lib/live-mixcut/media-catalog';
@@ -44,20 +45,6 @@ function parseRelocateRequest(value: unknown): RelocateLinkedRequest {
     sourceId: required('sourceId'),
     filePath: parseDesktopAbsolutePath(input.filePath),
   };
-}
-
-/**
- * 桌面主进程 fetch 是服务端请求，通常没有 Origin；若带了 Origin（例如被浏览器
- * 误触发），必须与回环服务同源，避免跨站页面借任何可用凭证调用本接口。
- */
-function isSameOriginRequest(request: NextRequest): boolean {
-  const origin = request.headers.get('origin');
-  if (!origin) return true;
-  try {
-    return new URL(origin).origin === request.nextUrl.origin;
-  } catch {
-    return false;
-  }
 }
 
 /** 把底层文件错误收敛成可照做的中文原因，不向渲染进程回显绝对路径。 */

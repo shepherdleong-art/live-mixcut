@@ -178,8 +178,6 @@ export interface ApplyFormulaMaterialFolderClassificationInput {
   analysisId: string | null;
   contentFingerprint: string;
   provider: { id: string; name: string; model: string } | null;
-  /** 这次归类使用的词表/提示版本；不传则使用当前版本。 */
-  method?: string;
   now?: Date;
   /** 停止或运行失效时在事务内再检查一次，迟到结果不能落库。 */
   assertActive?: () => void;
@@ -469,7 +467,7 @@ export function applyFormulaMaterialFolderClassification(
           folders: existingFolders,
           rejected: [...input.prediction.rejected],
           reason: '已保留人工用途，不再写入这次 AI 归类',
-          method: input.method ?? FORMULA_MATERIAL_FOLDER_METHOD,
+          method: FORMULA_MATERIAL_FOLDER_METHOD,
           source: input.source,
           analysisId: input.analysisId,
           provider: input.provider,
@@ -505,7 +503,7 @@ export function applyFormulaMaterialFolderClassification(
       foldersJson: JSON.stringify(input.prediction.status === 'assigned' ? folders : input.prediction.folders),
       rejectedJson: JSON.stringify(input.prediction.rejected),
       reason: input.prediction.reason || null,
-      method: input.method ?? FORMULA_MATERIAL_FOLDER_METHOD,
+      method: FORMULA_MATERIAL_FOLDER_METHOD,
       analysisId: input.analysisId,
       contentFingerprint: input.contentFingerprint,
       providerId: input.provider?.id ?? null,
@@ -542,7 +540,7 @@ export function applyFormulaMaterialFolderClassification(
         folders: terminal ? folders : existingFolders,
         rejected: [...input.prediction.rejected],
         reason: input.prediction.reason || null,
-        method: input.method ?? FORMULA_MATERIAL_FOLDER_METHOD,
+        method: FORMULA_MATERIAL_FOLDER_METHOD,
         source: input.source,
         analysisId: input.analysisId,
         provider: input.provider,

@@ -125,7 +125,7 @@ export function saveFormulaMaterialAnalysis(db: Database.Database, projectId: st
     ? { ...input.analysis, foldersMethod: FORMULA_MATERIAL_FOLDER_METHOD }
     : input.analysis;
   // incomplete 以 0/0 落库（列 NOT NULL），由 analysis.boundary.status 区分，不伪造全片。
-  // 素材时长用探测到的；旧分析没有时长，才退回正片边界或显式可用区间的结尾。
+  // 素材时长用探测到的；旧分析没有时长，才退回正片边界或显式有效片段的结尾。
   const durationUs = input.analysis.durationUs ?? input.analysis.boundary?.endUs
     ?? input.analysis.usableRanges.reduce((max, item) => Math.max(max, item.endUs), 0);
   db.prepare(`INSERT INTO live_mixcut_formula_material_analysis

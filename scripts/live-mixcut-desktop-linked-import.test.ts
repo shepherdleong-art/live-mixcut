@@ -317,10 +317,12 @@ try {
   }
   if (!symlinkChecked) console.log('desktop-linked-import: 当前系统不允许创建符号链接，符号链接路径未实测');
 
-  // 相对路径 / 越级路径不能借回环接口登记。
-  const relativeReceipt = await readJson(await importLinked('raw-one.mp4'));
-  assert.equal((relativeReceipt.receipts as Json[])[0].status, 'failed');
-  assert.match(String((relativeReceipt.errors as Json[])[0].message), /绝对路径|原生选择/);
+  // 相对路径 / 越级路径不能借回环接口登记：共享的绝对路径校验在请求层直接拒绝。
+  const relativeResponse = await importLinked('raw-one.mp4');
+  assert.equal(relativeResponse.status, 400, '相对路径必须在请求层拒绝');
+  const relativeBody = await readJson(relativeResponse);
+  assert.match(String(relativeBody.message), /绝对路径|原生选择/);
+  assert.equal(JSON.stringify(relativeBody).includes('raw-one.mp4'), false, '拒绝原因不能回显路径');
 
   // ---------------------------------------------------------------------------
   // 6. 真实超过 256 MiB 的原片：成功登记、不复制、不改名、不在旁边写任何文件。
@@ -423,6 +425,85 @@ try {
   });
   assert.deepEqual(progress, { requestId: 'request-1', completed: 1, total: 2, name: '原片.mp4', status: 'imported' });
   assert.equal(JSON.stringify(progress).includes('秘密'), false, '进度事件不能携带绝对路径');
+
+  // 单条执行/超时/取消：主进程与渲染进程共用的纯契约。
+  {
+    const timeoutProgress: string[] = [];
+    const timeoutPosted: number[] = [];
+    const timedOut = await contract.runLinkedImportBatch({
+      requestId: 'timeout-batch',
+      filePaths: ['C:\\秘密\\first.mp4', 'C:\\秘密\\second.mp4'],
+      timeoutMs: 20,
+      onProgress: value => timeoutProgress.push(`${value.completed}/${value.total}:${value.status}:${value.name}`),
+      post: async (_filePath, index, signal) => {
+        timeoutPosted.push(index);
+        if (index === 0) return { imported: 1, skipped: 0, failed: [] };
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(resolve, 1_000);
+          signal.addEventListener('abort', () => {
+            clearTimeout(timer);
+            reject(signal.reason ?? new Error('aborted'));
+          }, { once: true });
+        });
+        return { imported: 1, skipped: 0, failed: [] };
+      },
+    });
+    assert.equal(timedOut.imported, 1, '单条超时不能抹掉已成功条目');
+    assert.deepEqual(timedOut.failed.map(item => item.index), [1], '超时只记当前条');
+    assert.match(timedOut.failed[0].message, /超时|超过 1 秒/, '超时要映射成可读失败回执');
+    assert.deepEqual(timeoutPosted, [0, 1], '超时后其他条照常发起');
+    assert.equal(JSON.stringify(timedOut).includes('秘密'), false, '超时回执不能含绝对路径');
+    assert.ok(timeoutProgress.includes('1/2:imported:first.mp4'));
+  }
+
+  {
+    const controller = new AbortController();
+    const cancelPosted: number[] = [];
+    let releaseSecond!: () => void;
+    const secondGate = new Promise<void>(resolve => { releaseSecond = resolve; });
+    const running = contract.runLinkedImportBatch({
+      requestId: 'cancel-batch',
+      filePaths: ['C:\\秘密\\one.mp4', 'C:\\秘密\\two.mp4', 'C:\\秘密\\three.mp4'],
+      signal: controller.signal,
+      post: async (_filePath, index, signal) => {
+        cancelPosted.push(index);
+        if (index === 0) return { imported: 1, skipped: 0, failed: [] };
+        if (index === 1) {
+          await new Promise<void>((resolve, reject) => {
+            secondGate.then(resolve);
+            signal.addEventListener('abort', () => reject(signal.reason ?? new Error('aborted')), { once: true });
+          });
+          return { imported: 1, skipped: 0, failed: [] };
+        }
+        return { imported: 1, skipped: 0, failed: [] };
+      },
+    });
+    while (cancelPosted.length < 2) await new Promise(resolve => setTimeout(resolve, 5));
+    controller.abort(new Error('用户停止'));
+    releaseSecond();
+    const cancelled = await running;
+    assert.equal(cancelled.imported, 1, '取消后已成功条目保留');
+    assert.deepEqual(cancelPosted, [0, 1], '取消当前条后，剩余条不再发起');
+    assert.deepEqual(cancelled.failed.map(item => item.index), [1, 2], '当前条和剩余条都标为失败');
+    assert.ok(cancelled.failed.every(item => item.message === contract.LINKED_IMPORT_CANCELLED_MESSAGE),
+      '取消原因必须是安全的「已停止」');
+    assert.equal(JSON.stringify(cancelled).includes('秘密'), false, '取消回执不能含绝对路径');
+  }
+
+  {
+    const preAborted = new AbortController();
+    preAborted.abort();
+    let preAbortedPosts = 0;
+    const preCancelled = await contract.runLinkedImportBatch({
+      requestId: 'pre-cancelled',
+      filePaths: ['C:\\秘密\\a.mp4', 'C:\\秘密\\b.mp4'],
+      signal: preAborted.signal,
+      post: async () => { preAbortedPosts += 1; return { imported: 1, skipped: 0, failed: [] }; },
+    });
+    assert.equal(preAbortedPosts, 0, '开始前已取消时不能发起请求');
+    assert.equal(preCancelled.failed.length, 2);
+    assert.ok(preCancelled.failed.every(item => item.message === contract.LINKED_IMPORT_CANCELLED_MESSAGE));
+  }
 
   assert.equal(fetchCalls, 0, '登记与分析不得调用任何外部模型服务');
 
