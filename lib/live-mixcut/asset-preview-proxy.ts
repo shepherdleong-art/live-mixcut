@@ -140,7 +140,12 @@ export async function ensureAssetPreviewProxy(
   options: PreviewProxyOptions = {},
 ): Promise<PreviewProxyResult> {
   const probe = options.probe ?? probeVideoMedia;
-  const media = request.probe ?? await probe(request.sourceFilePath);
+  let media: VideoMediaProbe;
+  try {
+    media = request.probe ?? await probe(request.sourceFilePath);
+  } catch {
+    return failure('无法读取原片媒体信息，预览代理未生成；原片状态不会被标记为离线');
+  }
   if (!media.errorMessage && isBrowserPlayableMedia(media, request.sourceFilePath)) {
     return { status: 'not_needed', absolutePath: null, relativePath: null };
   }
@@ -248,7 +253,14 @@ async function generateProxy(
     lastFailures.set(absolutePath, message);
     return failure(message);
   } finally {
-    if (temporaryPath) fs.rmSync(temporaryPath, { force: true });
+    if (temporaryPath) {
+      try {
+        fs.rmSync(temporaryPath, { force: true });
+      } catch {
+        // Windows 上杀毒/索引可能短暂占用临时文件；不能让清理失败覆盖
+        // 已经确定的 failed/cancelled 结果。下次同 key 会覆盖重建。
+      }
+    }
   }
 }
 
