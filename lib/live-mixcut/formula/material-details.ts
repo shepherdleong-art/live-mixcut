@@ -144,7 +144,11 @@ function rangeProtection(
   }
   const action = item.analysis?.action;
   if (action && (action.doneUs ?? action.endUs) > action.startUs) {
-    spans.push({ inUs: action.startUs, outUs: action.doneUs ?? action.endUs });
+    // 动作打点不能把保护区间伸出正片边界；有效片段本身就是硬边界。
+    const boundary = item.analysis?.boundary;
+    const protectedInUs = Math.max(action.startUs, boundary?.startUs ?? 0);
+    const protectedOutUs = Math.min(action.doneUs ?? action.endUs, boundary?.endUs ?? Number.POSITIVE_INFINITY);
+    if (protectedOutUs > protectedInUs) spans.push({ inUs: protectedInUs, outUs: protectedOutUs });
   }
   for (const note of notes.filter(note => note.source.assetId === item.assetId)) {
     const speech = note.speech;

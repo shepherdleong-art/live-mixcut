@@ -100,6 +100,8 @@ const fixture = http.createServer(async (request, response) => {
         semanticTags: [],
         qualityIssues: [],
         coverFrames: [1],
+        effectiveRange: { kind: 'entire', startFrame: 1, endFrame: images.length,
+          startEvidence: ['整段正式内容'], endEvidence: ['整段正式内容'], reason: '测试素材整段可用' },
         action: {
           description: '展示产品', seen: true, kind: 'continuous',
           startFrame: 1, doneFrame: null, endFrame: images.length,

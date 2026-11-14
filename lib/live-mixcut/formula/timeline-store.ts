@@ -63,11 +63,15 @@ export function readFormulaTimelineInput(db: Database.Database, stageId: string,
   return { selection, input: { ...frozen, slots: selection.slots.map(slot => {
     const analysis = analysisByAsset.get(slot.assetId ?? '');
     const action = analysis?.action;
-    const analysisRanges = analysis && analysis.usableOutUs > analysis.usableInUs && action && action.seen !== false
-      ? [{ id: `analysis:${slot.assetId}`, label: '分析动作',
+    const boundary = analysis?.boundary;
+    // 有效片段只由 boundary 决定；动作打点不再决定「有没有有效区间」。
+    const analysisRanges = analysis && analysis.usableOutUs > analysis.usableInUs
+      ? [{ id: `analysis:${slot.assetId}`, label: '分析边界',
         inUs: analysis.usableInUs, outUs: analysis.usableOutUs,
-        protected: action.endUs > action.startUs
-          ? { inUs: action.startUs, outUs: action.doneUs ?? action.endUs } : null }]
+        protected: action && action.endUs > action.startUs
+          ? { inUs: Math.max(action.startUs, boundary?.startUs ?? action.startUs),
+            outUs: Math.min(action.doneUs ?? action.endUs, boundary?.endUs ?? (action.doneUs ?? action.endUs)) }
+          : null }]
       : [];
     return { slotId: slot.slotId, logicalCode: slot.logicalCode,
       assetId: slot.assetId!, contentFingerprint: slot.candidate!.contentFingerprint, sourceId: slot.candidate!.sourceId,

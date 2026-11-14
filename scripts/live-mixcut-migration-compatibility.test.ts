@@ -390,7 +390,7 @@ try {
   assert.equal(upgraded.available, true, JSON.stringify(upgraded));
   assert.equal(upgraded.schemaState, 'ready');
   assert.equal(upgraded.targetVersion, latestSchemaVersion);
-  assert.deepEqual(upgraded.appliedVersions, [14, 15, 16, 17]);
+  assert.deepEqual(upgraded.appliedVersions, [14, 15, 16, 17, 18]);
   assert.equal(modelCalls, 0, '升级不调用任何模型或网络');
 
   assert.deepEqual(db.prepare(`SELECT id,status,currentVersionId,progressJson,controlState,archivedAt,planningMode

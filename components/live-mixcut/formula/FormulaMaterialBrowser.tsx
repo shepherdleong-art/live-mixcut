@@ -629,6 +629,15 @@ export default function FormulaMaterialBrowser({
   const effectiveOutUs = selected?.usableOutUs ?? null;
   const effectiveRange = effectiveInUs !== null && effectiveOutUs !== null && effectiveOutUs > effectiveInUs
     ? { inUs: effectiveInUs, outUs: effectiveOutUs } : null;
+  const boundary = selected?.analysis?.boundary ?? null;
+  const boundaryStatus = boundary?.status ?? null;
+  const boundaryStatusLabel = boundary
+    ? boundary.status === 'incomplete' ? '边界未完成'
+      : boundary.status === 'model_entire' ? '整段有效（模型判断）'
+        : boundary.status === 'reviewed_entire' ? '整段有效（复核确认）'
+          : boundary.status === 'reviewed_partial' ? '部分有效（已复核）'
+            : '部分有效'
+    : null;
   const previewUsesEffective = Boolean(effectiveRange && rangeEndUs === effectiveOutUs);
   const selectedEntry = selected ? snapshot.entries[selected.assetId] : undefined;
   const selectedVisibleIndex = visibleItems.findIndex(item => item.assetId === selectedAssetId);
@@ -1298,9 +1307,23 @@ export default function FormulaMaterialBrowser({
                   {' · '}
                   {effectiveRange
                     ? `有效 ${(effectiveRange.inUs / 1_000_000).toFixed(3).replace(/\.?0+$/, '')}–${(effectiveRange.outUs / 1_000_000).toFixed(3).replace(/\.?0+$/, '')} 秒`
-                    : '尚无有效片段'}
+                    : boundaryStatus === 'incomplete' ? '边界未完成' : '尚无有效片段'}
                 </span>
               </p>
+              {boundary && <div className={styles.boundaryEvidence} data-testid="material-boundary-evidence">
+                <p className={styles.boundaryTitle} data-testid="material-boundary-status">{boundaryStatusLabel}</p>
+                {boundary.startUs !== null && boundary.endUs !== null && <p>
+                  有效 {(boundary.startUs / 1_000_000).toFixed(3).replace(/\.?0+$/, '')}–{(boundary.endUs / 1_000_000).toFixed(3).replace(/\.?0+$/, '')} 秒
+                </p>}
+                {boundary.evidence.startReason && <p>起点：{boundary.evidence.startReason}</p>}
+                {boundary.evidence.endReason && <p>终点：{boundary.evidence.endReason}</p>}
+                {boundary.evidence.startEvidence.length > 0 && <p>开头证据：{boundary.evidence.startEvidence.join('、')}</p>}
+                {boundary.evidence.endEvidence.length > 0 && <p>结尾证据：{boundary.evidence.endEvidence.join('、')}</p>}
+                <p>{boundary.evidence.reviewed ? '已复核' : '未复核'} · {boundary.evidence.usedAudioEvidence ? '使用了声音证据' : '仅画面证据'}</p>
+                {boundary.status === 'incomplete' && boundary.corrections.length > 0 && <p>
+                  未完成原因：{boundary.corrections.join('；')}
+                </p>}
+              </div>}
             </div>
             <button type="button" className={styles.iconButton} data-testid="material-expand"
               aria-label="放大素材预览" title="放大预览（双击卡片也可）" disabled={!available}

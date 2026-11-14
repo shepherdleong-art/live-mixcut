@@ -292,7 +292,9 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
       const selected = actionFrames(file, need);
       let length = selected.outFrame - selected.inFrame;
       const short = need - length;
-      const spareTail = timeUsToFrameFloor(file.durationUs, SCHEDULING_FPS) - selected.outFrame;
+      // 多用原片也只能在有效片段以内，不能为了补半秒伸进正片结束后的口令、松懈或撤镜。
+      const usableOutFrame = timeUsToFrameFloor(Math.min(file.usableOutUs, file.durationUs), SCHEDULING_FPS);
+      const spareTail = usableOutFrame - selected.outFrame;
       if (short > 0 && short <= BORROW_MAX_FRAMES && spareTail >= short) {
         length = need;
         warnings.push(`${item.logicalCode} 的配音只比有效片段长 ${(short / SCHEDULING_FPS).toFixed(1)} 秒：这个镜头多用一点原片，不插补镜`);
@@ -333,10 +335,11 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
     let remain = Math.max(0, lastSpeechEndFrame + TAIL_FRAMES - last.timelineEndFrame);
     const lastFile = filesByAsset.get(last.assetId);
     if (lastFile) {
-      // 口播镜头最多放到被剪掉的倒数和口令之前；其余素材和「多用原片」一样只认文件长度。
+      // 口播镜头最多放到被剪掉的倒数和口令之前；其余素材只认有效片段结尾，
+      // 收尾也不能把画面伸进正片结束后的口令、松懈或撤镜。
       const limitUs = last.kind === 'vo'
         ? Math.min(lastFile.durationUs, lastFile.speech?.tailCutStartUs ?? lastFile.durationUs)
-        : lastFile.durationUs;
+        : Math.min(lastFile.durationUs, lastFile.usableOutUs);
       const available = timeUsToFrameFloor(limitUs, SCHEDULING_FPS) - microsecondsToFrames(last.sourceOutUs);
       const take = Math.max(0, Math.min(remain, available));
       if (take > 0) {

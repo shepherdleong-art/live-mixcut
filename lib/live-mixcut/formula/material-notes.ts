@@ -7,7 +7,7 @@ import { BatchDomainError } from '../errors.ts';
 import { assertFormulaBatch, bumpFormulaCollectionRevision, getFormulaCollection } from './collection-store.ts';
 import { getFormulaMaterialIndex } from './material-bindings.ts';
 import { readFormulaInputs } from './import-store.ts';
-import { assertVideoContentAnalysis, type VideoContentModel } from '../../media-core/adapters/video-analysis.ts';
+import { assertVideoContentAnalysis, type VideoContentModel, type VideoEffectiveBoundary } from '../../media-core/adapters/video-analysis.ts';
 import { dataRoot } from '../../data-root.ts';
 import { sanitizeMessage } from '../../log-sanitize.ts';
 import { listAssetSources, resolveSourceFilePath } from '../media-catalog.ts';
@@ -15,7 +15,7 @@ import { verifyFormulaCandidateCached, recheckFormulaCandidateCached } from './c
 import type { FormulaVerifiedCandidate } from './candidate-media.ts';
 import { inFormulaAnalysisScope, readFormulaAnalysisScope, type FormulaAnalysisScope } from './analysis-scope.ts';
 import {
-  listFormulaMaterialAnalyses, saveFormulaMaterialAnalysis,
+  isFormulaAnalysisBoundaryComplete, listAllFormulaMaterialAnalyses, listFormulaMaterialAnalyses, saveFormulaMaterialAnalysis,
   type FormulaMaterialAnalysis,
 } from './material-analysis.ts';
 import { isVoiceOver } from '../scheduling/text.ts';
@@ -110,8 +110,12 @@ export interface FormulaMaterialSpeechView {
   referenceSource: FormulaMaterialSpeechReferenceSource | null;
 }
 export type FormulaMaterialAnalysisView = Pick<FormulaMaterialAnalysis, 'id' | 'durationUs' | 'usableInUs' | 'usableOutUs' | 'description'> & {
-  /** 动作打点：有效区间要至少覆盖 [startUs, doneUs]，别把准备动作当成正片。 */
+  /** 动作打点：只描述动作，不再决定有效片段。 */
   action: FormulaMaterialAnalysis['analysis']['action'] | null;
+  /** 正片边界依据；旧方法结果没有。incomplete 表示边界步骤未完成。 */
+  boundary: VideoEffectiveBoundary | null;
+  /** true 表示这是旧方法留下的缓存观察：说明可读，但不能当作现行有效片段。 */
+  legacy: boolean;
   /** 分析给的代表帧，封面取其中间帧。 */
   coverFrameTimesUs: number[];
 };
@@ -365,6 +369,8 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
   }
   const profiles = collection ? db.prepare('SELECT * FROM live_mixcut_formula_material_profiles WHERE collectionId=? ORDER BY revision DESC').all(collection.id) as ProfileRow[] : [];
   const analyses = listFormulaMaterialAnalyses(db, projectId);
+  // 旧方法的分析仍保留说明和缓存观察，但有效片段必须按现行边界方法补齐。
+  const allAnalyses = listAllFormulaMaterialAnalyses(db, projectId);
   const assetIds = [...new Set(index.bindings.map(binding => binding.assetId))];
   const folderAssignments = collection
     ? readFormulaMaterialFolderAssignments(db, collection.id, assetIds)
@@ -407,6 +413,7 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
     const inputFingerprint = createHash('sha256').update(JSON.stringify(source)).digest('hex');
     const profile = current.get(binding.id) ?? null;
     const analysis = analyses.get(binding.contentFingerprint) ?? null;
+    const legacyAnalysis = analysis ? null : allAnalyses.get(binding.contentFingerprint) ?? null;
     const folderAssignment = folderAssignments.get(binding.assetId);
     const folderClassification = folderClassifications.get(binding.assetId);
     const plannedLine = formulaMaterialPlannedLine(binding.voLine, fields);
@@ -427,7 +434,10 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
     const classificationTerminal = folderClassification
       && ['assigned', 'empty', 'unknown'].includes(folderClassification.status)
       && folderClassification.method === FORMULA_MATERIAL_FOLDER_METHOD;
-    const needsModel = !analysis || Boolean(!folderAssignment || folderAssignment.origin !== 'manual')
+    // 非口播素材必须有现行方法的合法正片边界；incomplete 不能靠旧说明或动作打点冒充完成。
+    const boundaryReady = Boolean(analysis && isFormulaAnalysisBoundaryComplete(analysis.analysis));
+    const needsBoundary = !voiceOver && !boundaryReady;
+    const needsModel = !analysis || needsBoundary || Boolean(!folderAssignment || folderAssignment.origin !== 'manual')
       && !classificationTerminal
       && (!analysisHasFolders || folderClassification?.status === 'invalid' || folderClassification?.status === 'failed');
     const classification: FormulaMaterialFolderClassificationView | null = folderAssignment?.origin === 'manual'
@@ -451,8 +461,13 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
       stale: Boolean(profile && profile.inputFingerprint !== inputFingerprint),
       analysis: analysis ? { id: analysis.id, durationUs: analysis.durationUs, usableInUs: analysis.usableInUs,
         usableOutUs: analysis.usableOutUs, description: analysis.description,
-        action: analysis.analysis.method === 'action-frames/1' ? analysis.analysis.action ?? null : null,
-        coverFrameTimesUs: analysis.analysis.coverFrameTimesUs ?? [] } : null,
+        action: analysis.analysis.action ?? null,
+        boundary: analysis.analysis.boundary ?? null,
+        legacy: false,
+        coverFrameTimesUs: analysis.analysis.coverFrameTimesUs ?? [] }
+        : legacyAnalysis ? { id: legacyAnalysis.id, durationUs: legacyAnalysis.durationUs, usableInUs: 0, usableOutUs: 0,
+          description: legacyAnalysis.description, action: legacyAnalysis.analysis.action ?? null, boundary: null,
+          legacy: true, coverFrameTimesUs: legacyAnalysis.analysis.coverFrameTimesUs ?? [] } : null,
       folders: folderAssignment?.folders ?? [],
       foldersRevision: folderAssignment?.revision ?? 0,
       foldersOrigin: folderAssignment?.origin ?? null,
@@ -590,7 +605,12 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
     const folderAssignments = readFormulaMaterialFolderAssignments(db, collection.id, candidateAssetIds);
     const folderClassifications = readFormulaMaterialFolderClassifications(db, collection.id, candidateAssetIds);
     // 画面分析和用途是两件独立的事：已有画面不能再挡住口播补用途所需的视觉观察。
-    const pendingVideo = candidates.filter(item => !analyses.has(item.source.contentFingerprint));
+    // 非口播已有分析但正片边界未完成时，仍要重新看图补边界。
+    const pendingVideo = candidates.filter(item => {
+      const analysis = analyses.get(item.source.contentFingerprint);
+      if (!analysis) return true;
+      return !item.voiceOver && !isFormulaAnalysisBoundaryComplete(analysis.analysis);
+    });
     // 归类缺口：没有人工用途、也没有当前词表版本的完成归类；旧版本要按已有观察重判。
     const pendingClassification = candidates.filter(item => {
       const assignment = folderAssignments.get(item.source.assetId);

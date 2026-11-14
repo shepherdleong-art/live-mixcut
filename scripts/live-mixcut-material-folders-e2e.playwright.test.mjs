@@ -239,6 +239,8 @@ const fixture = https.createServer({ cert: fs.readFileSync(cert), key: fs.readFi
         semanticTags: ['实拍合成', behavior.key],
         qualityIssues: [],
         coverFrames: [1],
+        effectiveRange: { kind: 'partial', startFrame: 2, endFrame: images.length,
+          startEvidence: ['第二帧开始正式展示'], endEvidence: ['展示结束'], reason: '第一帧是铺垫' },
         action: {
           description: behavior.summary, seen: true, kind: 'continuous',
           startFrame: 2, doneFrame: null, endFrame: images.length,

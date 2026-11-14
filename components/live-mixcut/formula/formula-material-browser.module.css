@@ -896,6 +896,30 @@
   white-space: nowrap;
 }
 
+.boundaryEvidence {
+  display: grid;
+  gap: 1px;
+  max-height: 96px;
+  margin-top: 4px;
+  overflow: auto;
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: #f5f6f8;
+  color: var(--color-ink-secondary);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.boundaryEvidence p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.boundaryTitle {
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
 .iconButton {
   display: grid;
   width: 30px;

@@ -186,7 +186,7 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
 
 // ② 文案里逐字写着口播台词：这一行不配音，由那段口播的原片来说。
 {
-  const vo = material('VO1', [file('VO1', { duration: 8, speech: speech('预算想买真皮沙发的，机会来了。', 2, 5) })],
+  const vo = material('VO1', [file('VO1', { duration: 8, out: 8, speech: speech('预算想买真皮沙发的，机会来了。', 2, 5) })],
     { voLine: '预算想买真皮沙发的，机会来了。' });
   const materials = [material('S1', [file('S1')]), vo, material('S2', [file('S2')])];
   const input = baseInput({
@@ -322,14 +322,13 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
 // ⑨ 有效片段太短：差半秒以内多用原片；超过半秒插补镜，补镜至少 1 秒。
 {
   const materials = [material('P1', [file('P1', { in: 1, out: 3 })]), material('P9', [file('P9', { in: 0, out: 4 })])];
-  // 配音 2.4 秒，比有效片段长 0.4 秒：多用原片。
+  // 配音 2.4 秒，比有效片段长 0.4 秒：不能越过有效片段结尾，改用补镜。
   {
     const input = baseInput({ script: { scriptNumber: '9', copyIndex: 1, lines: ['这一行要读两秒四。'], codes: ['P1'] }, materials });
     const { timeline } = build(input, 2.4);
-    // 这个镜头多用原片：60 帧配音 + 19 帧收尾，没有补镜。
-    assert.equal(timeline.clips.length, 1);
-    assert.equal(timeline.clips[0].timelineEndFrame - timeline.clips[0].timelineStartFrame, 60 + 19);
-    assert.equal(timeline.clips.filter(clip => clip.kind === 'filler').length, 0);
+    const shot = timeline.clips.find(clip => clip.logicalCode === 'P1')!;
+    assert.equal(shot.sourceOutUs, 3 * US, '多用原片也不能越过有效片段结尾');
+    assert.equal(timeline.clips.filter(clip => clip.kind === 'filler').length, 1, '差 0.4 秒改用补镜，不越界');
   }
   // 配音 3.6 秒：P1 放满有效片段，后面插补镜。
   {
@@ -455,7 +454,7 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
 
 // ⑮ 口播余量不能伸进被剪掉的倒数和口令。
 {
-  const vo = material('VO1', [file('VO1', { duration: 8, speech: speech('开始说正事', 1.0, 4.0, { head: 0.95, tail: 4.1 }) })], { voLine: '开始说正事' });
+  const vo = material('VO1', [file('VO1', { duration: 8, in: 0, out: 8, speech: speech('开始说正事', 1.0, 4.0, { head: 0.95, tail: 4.1 }) })], { voLine: '开始说正事' });
   const materials = [material('S1', [file('S1')]), vo];
   const input = baseInput({ script: { scriptNumber: '15', copyIndex: 1, lines: ['开始说正事'], codes: ['VO1'] }, materials });
   const { timeline } = build(input, 2);
@@ -563,10 +562,13 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
     assert.equal(sound.timelineEndUs - sound.timelineStartUs, sound.sourceOutUs - sound.sourceInUs,
       '配音的时间线长度必须等于音频真实长度');
   }
-  // 配音占的画面窗口不短于声音，声音不会溢出到下一段。
+  // 有效片段是硬边界：镜头放满后，多出的配音由后续补镜覆盖，不静帧也不越过边界。
   const first = timeline.sounds.find(sound => sound.kind === 'narration')!;
-  const covering = timeline.clips.find(clip => clip.timelineStartFrame === first.timelineStartFrame)!;
-  assert.ok(covering.timelineEndUs >= first.timelineEndUs, '画面窗口不能比配音短');
+  const coveringIndex = timeline.clips.findIndex(clip => clip.timelineStartFrame === first.timelineStartFrame);
+  const covering = timeline.clips[coveringIndex]!;
+  assert.ok(covering.sourceOutUs <= 5 * US, '镜头不越过有效片段结尾');
+  const coveredUntil = timeline.clips[coveringIndex + 1]?.timelineEndUs ?? covering.timelineEndUs;
+  assert.ok(coveredUntil >= first.timelineEndUs, '配音尾部由后续补镜覆盖');
 }
 
 // ㉒ 成片最后一段是口播镜头时，收尾只拉长画面，原声不能被一起拉长。

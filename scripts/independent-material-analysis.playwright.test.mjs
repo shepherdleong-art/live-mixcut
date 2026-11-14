@@ -69,6 +69,7 @@ const fixture = http.createServer(async (request, response) => {
             : sourceName.startsWith('G20_') ? ['atmosphere_ending']
               : sourceName.startsWith('G21_') ? ['experience_process'] : [];
       answer = { summary: `${payload.model} 实际画面`, sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrames: [],
+        effectiveRange: { kind: 'entire', startFrame: 1, endFrame: total, startEvidence: ['整段正式内容'], endEvidence: ['整段正式内容'], reason: '测试素材整段可用' },
         action: { description: '合成色块展示', kind: 'continuous', startFrame: 1, endFrame: total },
         folders,
       };
