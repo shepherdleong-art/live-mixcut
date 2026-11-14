@@ -90,7 +90,7 @@ try {
   assert.equal(oldMethod.method, 'folders/1');
   assert.deepEqual(readFormulaMaterialFolderItem(db, 'p', batch, red).folders, ['atmosphere_ending'],
     'v18 重建 folders 表后旧用途原样保留');
-  assert.equal(db.prepare(`SELECT count(*) AS count FROM live_mixcut_formula_asset_bindings`).get()?.count, 2,
+  assert.equal((db.prepare(`SELECT count(*) AS count FROM live_mixcut_formula_asset_bindings`).get() as { count: number }).count, 2,
     '绑定在迁移后保留');
 
   // 新用途可以人工保存，且不会把氛围结尾复制成氛围开头。
