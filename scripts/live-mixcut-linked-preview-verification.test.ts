@@ -81,6 +81,15 @@ function snapshotDirectory(directory: string): Array<{ relative: string; size: n
   return rows;
 }
 
+async function waitFor(predicate: () => boolean, label: string, timeoutMs = 5_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (predicate()) return;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  throw new Error(`等待超时：${label}`);
+}
+
 function sourceOf(assetId: string, sourceKind: 'linked' | 'managed' = 'linked') {
   return listAssetSources(getDb(), assetId).find(source => source.sourceKind === sourceKind);
 }
@@ -252,6 +261,10 @@ try {
     getPreviewProxyStatus,
     isBrowserPlayableMedia,
     previewProxyAbsolutePath,
+    cleanupAssetPreviewProxyCache,
+    acquirePreviewProxyLease,
+    previewProxyLeasePath,
+    PREVIEW_PROXY_PROFILE_VERSION,
   } = await import('../lib/live-mixcut/asset-preview-proxy.ts');
   const { probeVideoMedia } = await import('../lib/ffmpeg.ts');
   const proxyPath = path.join(mediaRoot, 'needs-proxy.mov');
@@ -525,7 +538,133 @@ try {
   assert.equal((autoRefreshItem.sources as Json[])[0].health, 'offline', '浏览时必须自动刷新离线状态');
   assert.equal(autoRefreshItem.available, false);
 
-  console.log('linked-preview-verification: 身份变化、受控代理、并发去重、正式来源排除、离线与重新定位通过');
+  // ---------------------------------------------------------------------------
+  // 6. 租约与清理：租约内保留，释放/过期/超限可清理，不影响原片和正式候选。
+  // ---------------------------------------------------------------------------
+  const readyProxyPath = previewProxyAbsolutePath(proxyAssetId, proxyRequest.fingerprint);
+  assert.ok(fs.existsSync(readyProxyPath), '前置：正式候选测试后代理应仍就绪');
+
+  const lease = acquirePreviewProxyLease(readyProxyPath, {
+    assetId: proxyAssetId,
+    fingerprint: proxyRequest.fingerprint,
+  });
+  assert.ok(fs.existsSync(previewProxyLeasePath(readyProxyPath)), '生成/使用期间必须留下可观察租约');
+  const leasedCleanup = await cleanupAssetPreviewProxyCache({
+    maxAgeMs: 0, maxBytes: 0, orphanPartAgeMs: 0,
+  });
+  assert.equal(fs.existsSync(readyProxyPath), true, '租约内的代理不能被清理');
+  assert.ok(leasedCleanup.preservedLeased >= 1);
+  lease.release();
+  assert.equal(fs.existsSync(previewProxyLeasePath(readyProxyPath)), false, '释放后租约文件必须删除');
+  const releasedCleanup = await cleanupAssetPreviewProxyCache({
+    maxAgeMs: 0, maxBytes: Number.MAX_SAFE_INTEGER, orphanPartAgeMs: 0,
+  });
+  assert.equal(fs.existsSync(readyProxyPath), false, '释放租约后可清理');
+  assert.ok(releasedCleanup.deletedProxies >= 1);
+
+  // 过期租约与孤立 `.part`。
+  fs.mkdirSync(previewCacheRoot, { recursive: true });
+  const expiredProxy = path.join(previewCacheRoot, `expired-${PREVIEW_PROXY_PROFILE_VERSION}.mp4`);
+  fs.writeFileSync(expiredProxy, Buffer.alloc(64, 1));
+  const oldTime = new Date(Date.now() - 60_000).toISOString();
+  fs.writeFileSync(previewProxyLeasePath(expiredProxy), JSON.stringify({
+    assetId: 'expired',
+    fingerprint: 'expired',
+    profileVersion: PREVIEW_PROXY_PROFILE_VERSION,
+    pid: 1,
+    token: 'old-token',
+    startedAt: oldTime,
+    renewedAt: oldTime,
+  }));
+  const oldPart = path.join(previewCacheRoot, 'old.00000000-0000-4000-8000-000000000000.part.mp4');
+  fs.writeFileSync(oldPart, Buffer.alloc(32, 2));
+  const oldPartDate = new Date(Date.now() - 120_000);
+  fs.utimesSync(oldPart, oldPartDate, oldPartDate);
+  const freshPart = path.join(previewCacheRoot, 'fresh.00000000-0000-4000-8000-000000000001.part.mp4');
+  fs.writeFileSync(freshPart, Buffer.alloc(32, 3));
+  const expiryCleanup = await cleanupAssetPreviewProxyCache({
+    maxAgeMs: 0, maxBytes: Number.MAX_SAFE_INTEGER, leaseTtlMs: 1_000, orphanPartAgeMs: 60_000,
+  });
+  assert.equal(fs.existsSync(previewProxyLeasePath(expiredProxy)), false, '过期租约必须清理');
+  assert.equal(fs.existsSync(expiredProxy), false, '过期租约不再保护代理');
+  assert.equal(fs.existsSync(oldPart), false, '超龄孤立 .part 必须清理');
+  assert.equal(fs.existsSync(freshPart), true, '新 .part 不能被误删');
+  assert.ok(expiryCleanup.deletedLeaseFiles >= 1);
+  assert.ok(expiryCleanup.deletedPartFiles >= 1);
+  fs.rmSync(freshPart, { force: true });
+
+  // 超限清理：从最旧的无租约代理开始删。
+  const limitFiles = [0, 1, 2].map(index => path.join(
+    previewCacheRoot,
+    `limit-${index}-${PREVIEW_PROXY_PROFILE_VERSION}.mp4`,
+  ));
+  for (const [index, file] of limitFiles.entries()) {
+    fs.writeFileSync(file, Buffer.alloc(2_048, index + 1));
+    const stamp = new Date(Date.now() - (3 - index) * 60_000);
+    fs.utimesSync(file, stamp, stamp);
+  }
+  const overLimitCleanup = await cleanupAssetPreviewProxyCache({
+    maxAgeMs: Number.MAX_SAFE_INTEGER, maxBytes: 4_096, orphanPartAgeMs: 0,
+  });
+  const remainingProxyBytes = snapshotDirectory(previewCacheRoot)
+    .filter(row => row.relative.endsWith('.mp4') && !row.relative.endsWith('.part.mp4'))
+    .reduce((total, row) => total + row.size, 0);
+  assert.ok(remainingProxyBytes <= 4_096, `清理后缓存 ${remainingProxyBytes} 必须回到上限内`);
+  assert.equal(fs.existsSync(limitFiles[0]), false, '最旧代理先被清理');
+  assert.equal(fs.existsSync(limitFiles[2]), true, '较新的代理保留');
+  assert.ok(overLimitCleanup.deletedProxies >= 1);
+
+  // 正在生成：租约保护 `.part`，清理不打断；完成后租约释放。
+  let releaseEncode!: () => void;
+  const encodeGate = new Promise<void>(resolve => { releaseEncode = resolve; });
+  let encodeStartedResolve!: () => void;
+  const encodeStarted = new Promise<void>(resolve => { encodeStartedResolve = resolve; });
+  const gatedGeneration = ensureAssetPreviewProxy(proxyRequest, {
+    encode: async (args, opts) => {
+      // 模拟 FFmpeg 已创建临时文件但尚未完成编码，便于观察租约保护 `.part`。
+      fs.writeFileSync(args[args.length - 1], Buffer.from('partial-preview'));
+      encodeStartedResolve();
+      await encodeGate;
+      await runFfmpeg(args, opts);
+    },
+  });
+  await encodeStarted;
+  await waitFor(() => fs.existsSync(previewProxyLeasePath(readyProxyPath)), '生成租约未出现');
+  const partsDuringGeneration = snapshotDirectory(previewCacheRoot)
+    .filter(row => row.relative.endsWith('.part.mp4'));
+  assert.ok(partsDuringGeneration.length > 0, '生成期间必须存在 .part 临时文件');
+  const duringCleanup = await cleanupAssetPreviewProxyCache({
+    maxAgeMs: 0, maxBytes: 0, orphanPartAgeMs: 0,
+  });
+  assert.equal(fs.existsSync(previewProxyLeasePath(readyProxyPath)), true, '生成中的租约不能被清理');
+  assert.equal(
+    snapshotDirectory(previewCacheRoot).filter(row => row.relative.endsWith('.part.mp4')).length,
+    partsDuringGeneration.length,
+    '租约内 .part 不能被清理',
+  );
+  assert.ok(duringCleanup.preservedLeased >= 1);
+  releaseEncode();
+  const generated = await gatedGeneration;
+  assert.equal(generated.status, 'ready', `受租约保护的生成失败：${generated.message ?? ''}`);
+  assert.equal(fs.existsSync(previewProxyLeasePath(readyProxyPath)), false, '生成完成必须释放租约');
+
+  // 清理没有碰原片、正式来源和正式候选。
+  assert.equal(await computeFileSha256(proxyPath), proxyHashBefore, '清理不能修改原片');
+  const sourcesAfterCleanup = listAssetSources(getDb(), proxyAssetId);
+  assert.equal(sourcesAfterCleanup.length, 1);
+  assert.equal(sourcesAfterCleanup[0].locationJson.kind, 'linked');
+  const candidateAfterCleanup = await verifyFormulaCandidate(
+    getDb(),
+    project.id,
+    proxyAssetId,
+    `sha256:${proxyHashBefore}`,
+    sourcesAfterCleanup.map(source => ({ id: source.id, location: source.locationJson })),
+    new AbortController().signal,
+  );
+  assert.ok(candidateAfterCleanup, '清理后正式候选仍必须读取原片');
+  assert.equal(candidateAfterCleanup!.location.kind, 'linked');
+
+  console.log('linked-preview-verification: 身份变化、受控代理、并发去重、租约清理、正式来源排除、离线与重新定位通过');
 } finally {
   closeDb();
   if (previousRoot === undefined) delete process.env.CREATIVE_STUDIO_DATA_ROOT;
