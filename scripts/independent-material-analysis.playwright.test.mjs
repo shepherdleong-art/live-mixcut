@@ -41,7 +41,9 @@ const fixture = http.createServer(async (request, response) => {
     const payload = JSON.parse(Buffer.concat(chunks));
     const content = payload.messages.find(message => message.role === 'user').content;
     const prompt = typeof content === 'string' ? JSON.parse(content) : content.find(part => part.type === 'text').text;
-    const kind = typeof content !== 'string' ? 'vision' : prompt.kind === 'material_names' ? 'filename' : 'columns';
+    const kind = typeof content !== 'string'
+      ? prompt.includes('这次不是看整套全片图片') ? 'review' : 'vision'
+      : prompt.kind === 'material_names' ? 'filename' : 'columns';
     let answer;
     if (kind === 'columns') {
       assert.equal(prompt.kind, 'scripts');
@@ -53,6 +55,13 @@ const fixture = http.createServer(async (request, response) => {
         description: item.filename, category: '', sellingPoints: [], actions: [], speech: 'unknown',
         evidence: [{ field: 'description', source: 'filename', quote: item.filename }], conflicts: [],
       } })) };
+    } else if (kind === 'review') {
+      // 票 03：首尾局部复核只接收局部图片并返回复核结构。
+      const images = content.filter(part => part.type === 'image_url');
+      assert(images.length > 0 && images.length <= 50, '复核请求只含首尾局部图片且不超上限');
+      answer = { kind: 'entire', startFrame: 1, endFrame: images.length,
+        startEvidence: ['首尾仍是正式内容'], endEvidence: ['首尾仍是正式内容'],
+        startReason: '首帧已进入正式状态', endReason: '尾帧仍属正式内容', reason: '复核确认整段', audioUsed: false };
     } else {
       const total = Number(prompt.match(/给出 (\d+) 张图/)[1]);
       const images = content.filter(part => part.type === 'image_url');
@@ -74,10 +83,10 @@ const fixture = http.createServer(async (request, response) => {
         folders,
       };
     }
-    const sourceName = kind === 'vision' ? prompt.match(/^素材文件名：(.*)$/m)?.[1] : '';
+    const sourceName = kind === 'vision' || kind === 'review' ? prompt.match(/^素材文件名：(.*)$/m)?.[1] : '';
     calls.push({ kind, model: payload.model, items: kind === 'filename' ? prompt.items.map(item => item.filename) : undefined,
       sourceName: sourceName || undefined,
-      images: kind === 'vision' ? content.filter(part => part.type === 'image_url').length : undefined });
+      images: kind === 'vision' || kind === 'review' ? content.filter(part => part.type === 'image_url').length : undefined });
     if (hold === kind && (!holdVisionSource || sourceName === holdVisionSource)) {
       await new Promise(resolve => { held.push(resolve); });
     }
@@ -301,6 +310,7 @@ try {
   let saved = await notes();
   const firstAnalysisCalls = calls.slice(callsBeforeAnalysis);
   assert.equal(firstAnalysisCalls.filter(call => call.kind === 'vision').length, 3, '整池三段都分析');
+  assert.equal(firstAnalysisCalls.filter(call => call.kind === 'review').length, 3, '整段初判自动补三次首尾局部复核');
   assert.equal(calls.filter(call => call.kind === 'filename').length, 0, '文件名整理由程序直接读，不调用文字模型');
   assert.equal(saved.run.progress.organize.total, 3);
   assert.equal(saved.run.progress.video.total, 3);
@@ -421,6 +431,8 @@ try {
   const retryCalls = calls.slice(beforeRetryStop);
   assert.equal(retryCalls.filter(call => call.kind === 'vision').length, 1);
   assert.equal(retryCalls.find(call => call.kind === 'vision').sourceName, stoppedName);
+  assert.equal(retryCalls.filter(call => call.kind === 'review').length, 2,
+    '补分析项和停止前已完成的整段初判都补首尾复核');
   assert.equal(saved.items.find(item => item.sourceName.includes('G1_')).analysis.id, g1InitialAnalysisId);
   assert.equal(saved.items.find(item => item.sourceName.includes('G1_')).profile.id, manualId);
   assert.equal(saved.items.find(item => item.sourceName.includes('G1_')).profile.content.description, '人工说明始终保留。');
@@ -443,6 +455,7 @@ try {
   const voiceCalls = calls.slice(voiceCallsBefore);
   assert.equal(voiceCalls.filter(call => call.kind === 'vision').length, 1, '口播需要补视觉观察');
   assert.equal(voiceCalls.find(call => call.kind === 'vision').sourceName, 'VO2_口播_“来”.mp4');
+  assert.equal(voiceCalls.filter(call => call.kind === 'review').length, 1, '口播的视觉整段初判也补首尾复核');
   assert.equal(voiceCalls.filter(call => call.kind === 'speech').length, 1);
   assert(saved.run.providers.vision, '口播视觉观察使用显式选择的支持视觉模型');
   const voiceNote = saved.items.find(item => item.sourceName === 'VO2_口播_“来”.mp4');
@@ -520,6 +533,8 @@ try {
   }
   assert.equal(saved.run.errors.length, 0);
   assert.equal(calls.slice(beforeFailureRetry).filter(call => call.kind === 'vision').length, 7);
+  assert.equal(calls.slice(beforeFailureRetry).filter(call => call.kind === 'review').length, 7,
+    '重试成功的整段初判都补首尾复核');
 
   const callCount = calls.length;
   await stop(); await start();
