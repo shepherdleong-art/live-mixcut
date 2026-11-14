@@ -78,6 +78,12 @@ function folderSummary(folders: readonly FormulaMaterialFolder[]): string {
   return folders.map(id => FORMULA_MATERIAL_FOLDERS.find(folder => folder.id === id)?.label).filter(Boolean).join('、');
 }
 
+function usRangeText(startUs: number | null, endUs: number | null): string {
+  if (startUs === null || endUs === null) return '未完成';
+  const text = (us: number) => (us / 1_000_000).toFixed(3).replace(/\.?0+$/, '');
+  return `${text(startUs)}–${text(endUs)} 秒`;
+}
+
 function statusText(entry: FormulaMaterialFolderSaveSnapshot['entries'][string] | undefined): string {
   if (!entry) return '勾选即保存';
   if (entry.phase === 'saving') return '保存中…';
@@ -1320,6 +1326,19 @@ export default function FormulaMaterialBrowser({
                 {boundary.evidence.startEvidence.length > 0 && <p>开头证据：{boundary.evidence.startEvidence.join('、')}</p>}
                 {boundary.evidence.endEvidence.length > 0 && <p>结尾证据：{boundary.evidence.endEvidence.join('、')}</p>}
                 <p>{boundary.evidence.reviewed ? '已复核' : '未复核'} · {boundary.evidence.usedAudioEvidence ? '使用了声音证据' : '仅画面证据'}</p>
+                {boundary.review && <div data-testid="material-boundary-review">
+                  <p>复核：{boundary.review.status === 'reviewed' ? '已复核' : boundary.review.status === 'uncertain' ? '复核无法确定' : '复核失败'}
+                    {' · '}{boundary.review.audio.used
+                      ? `使用声音证据（首尾 ${boundary.review.audio.cueCount} 个词）` : '未使用声音证据'}</p>
+                  <p>复核前：{usRangeText(boundary.review.before.startUs, boundary.review.before.endUs)}
+                    {' → '}复核后：{boundary.review.after
+                      ? usRangeText(boundary.review.after.startUs, boundary.review.after.endUs)
+                      : boundary.review.status === 'failed' ? '维持初步边界（未复核）' : '未完成'}</p>
+                  {boundary.review.evidence.startReason && <p>复核起点：{boundary.review.evidence.startReason}</p>}
+                  {boundary.review.evidence.endReason && <p>复核终点：{boundary.review.evidence.endReason}</p>}
+                  {boundary.review.reason && <p>复核依据：{boundary.review.reason}</p>}
+                  {boundary.review.status === 'failed' && boundary.review.message && <p>复核失败：{boundary.review.message}</p>}
+                </div>}
                 {boundary.status === 'incomplete' && boundary.corrections.length > 0 && <p>
                   未完成原因：{boundary.corrections.join('；')}
                 </p>}

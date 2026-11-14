@@ -351,6 +351,26 @@ export default function FormulaMaterialDetailsDialog({
             {boundary?.evidence.endReason && <p className="sm:col-span-2">终点：{boundary.evidence.endReason}</p>}
             <p>动作打点：{actionRange ? `${seconds(actionRange.inUs)} – ${seconds(actionRange.outUs)} 秒` : '没有可用动作打点'}</p>
             <p>原声清洗：{speechRange ? `${seconds(speechRange.inUs)} – ${seconds(speechRange.outUs)} 秒` : '没有已识别的清洗区间'}</p>
+            {boundary?.review && <>
+              <p className="sm:col-span-2" data-testid="material-boundary-review">
+                复核：{boundary.review.status === 'reviewed' ? '已复核'
+                  : boundary.review.status === 'uncertain' ? '复核无法确定' : '复核失败'}
+                {' · '}{boundary.review.audio.used
+                  ? `使用声音证据（首尾 ${boundary.review.audio.cueCount} 个词）` : '未使用声音证据'}
+              </p>
+              <p className="sm:col-span-2">复核前：{boundary.review.before.startUs !== null && boundary.review.before.endUs !== null
+                ? `${seconds(boundary.review.before.startUs)} – ${seconds(boundary.review.before.endUs)} 秒` : '未完成'}
+                {' → '}复核后：{boundary.review.after
+                  ? boundary.review.after.startUs !== null && boundary.review.after.endUs !== null
+                    ? `${seconds(boundary.review.after.startUs)} – ${seconds(boundary.review.after.endUs)} 秒`
+                    : '未完成'
+                  : boundary.review.status === 'failed' ? '维持初步边界（未复核）' : '未完成'}</p>
+              {boundary.review.evidence.startReason && <p className="sm:col-span-2">复核起点：{boundary.review.evidence.startReason}</p>}
+              {boundary.review.evidence.endReason && <p className="sm:col-span-2">复核终点：{boundary.review.evidence.endReason}</p>}
+              {boundary.review.reason && <p className="sm:col-span-2">复核依据：{boundary.review.reason}</p>}
+              {boundary.review.status === 'failed' && boundary.review.message
+                && <p className="sm:col-span-2">复核失败：{boundary.review.message}</p>}
+            </>}
           </div>
           <p className="text-xs leading-5 text-ink-tertiary">
             保存时会重新核验真实媒体时长。片段必须完整包含已有动作打点和原声清洗边界；非法值会保留在输入框并说明原因。

@@ -198,6 +198,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
           setNotes(current => current?.run ? { ...current, run: { ...current.run, ...progress.run } } : current);
           // 每完成一条就回填文件夹计数和列表；切文件夹、改用途仍只走本地 API。
           const resultViewKey = `${progress.run.succeeded}:${progress.run.progress.video.done}:`
+            + `${progress.run.progress.review.done}:`
             + `${progress.run.progress.classify.done}:${progress.run.state}`;
           if (resultViewKey !== lastResultViewKey) {
             lastResultViewKey = resultViewKey;
@@ -411,12 +412,14 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
           <div className="mt-2 space-y-2">
             {stage('第 1 步 整理（本地）', runProgress?.organize)}
             {stage('第 2 步 画面', runProgress?.video)}
+            {stage('第 2 步 边界复核', runProgress?.review)}
             {stage('第 2 步 自动归类', runProgress?.classify)}
             {stage('第 2 步 口播', runProgress?.speech)}
             {errors.length > 0 && <div className="space-y-2">
               <p className="text-xs text-fail">失败 {errors.length} 条，按阶段和原因分组：</p>
               <ul className="space-y-1 text-xs text-fail">{visibleErrorGroups.map((group, i) => <li key={i}>
                 <p>{group.stage === 'organize' ? '整理' : group.stage === 'video' ? '画面'
+                  : group.stage === 'review' ? '边界复核'
                   : group.stage === 'classify' ? '自动归类' : '口播'}：{group.message}（{group.bindingIds.length} 条）</p>
                 <p className="break-all text-ink-tertiary">{group.bindingIds.map(id => notes.items.find(note => note.bindingId === id)?.sourceName ?? id).join('、')}</p>
               </li>)}</ul>

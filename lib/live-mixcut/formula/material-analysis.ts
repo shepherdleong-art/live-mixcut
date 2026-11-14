@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import {
   VIDEO_BOUNDARY_ANALYSIS_METHOD, videoEffectiveBoundaryIsComplete, videoEffectiveUsableRanges,
-  type VideoContentAnalysis,
+  type VideoContentAnalysis, type VideoEffectiveBoundary,
 } from '../../media-core/adapters/video-analysis.ts';
 import { getFormulaMaterialIndex } from './material-bindings.ts';
 import { readFormulaInputs } from './import-store.ts';
@@ -139,6 +139,27 @@ export function saveFormulaMaterialAnalysis(db: Database.Database, projectId: st
     .run(randomUUID(), projectId, input.contentFingerprint, Math.round(durationUs), range.inUs, range.outUs,
       formulaAnalysisDescription(input.analysis), input.provider.id, input.provider.name, input.provider.model,
       JSON.stringify(storedAnalysis), new Date().toISOString(), VIDEO_BOUNDARY_ANALYSIS_METHOD);
+  return readFormulaMaterialAnalysis(db, projectId, input.contentFingerprint)!;
+}
+
+/**
+ * 保存复核后的正片边界。复核只能更新同一条现行方法的分析，不改说明和用途；
+ * reviewed_* 按新边界派生有效片段，incomplete 以 0/0 落库但保留未完成状态。
+ */
+export function saveFormulaMaterialAnalysisReview(db: Database.Database, projectId: string, input: {
+  contentFingerprint: string; boundary: VideoEffectiveBoundary;
+}): FormulaMaterialAnalysis {
+  const existing = readFormulaMaterialAnalysis(db, projectId, input.contentFingerprint);
+  if (!existing) throw new Error('边界复核保存失败：找不到这段素材的画面分析');
+  if (!isCurrentFormulaAnalysis(existing.analysis)) throw new Error('边界复核保存失败：画面分析不是现行方法');
+  const ranges = videoEffectiveUsableRanges(input.boundary);
+  const range = ranges[0] ?? { startUs: 0, endUs: 0 };
+  const analysis: VideoContentAnalysis = { ...existing.analysis, usableRanges: ranges, boundary: input.boundary };
+  db.prepare(`UPDATE live_mixcut_formula_material_analysis
+    SET durationUs=?,usableInUs=?,usableOutUs=?,analysisJson=?,analyzedAt=?
+    WHERE projectId=? AND contentFingerprint=?`)
+    .run(Math.round(existing.analysis.durationUs ?? existing.durationUs), range.startUs, range.endUs,
+      JSON.stringify(analysis), new Date().toISOString(), projectId, input.contentFingerprint);
   return readFormulaMaterialAnalysis(db, projectId, input.contentFingerprint)!;
 }
 

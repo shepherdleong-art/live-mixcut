@@ -39,8 +39,8 @@ try {
     formulaMaterialAnalysisGap, pickFormulaUsableRange, saveFormulaMaterialAnalysis,
   } = await import('../lib/live-mixcut/formula/material-analysis.ts');
   const {
-    readVideoEffectiveBoundary, videoEffectiveUsableRanges,
-    VIDEO_BOUNDARY_ANALYSIS_METHOD, VIDEO_ACTION_ANALYSIS_METHOD,
+    readVideoEffectiveBoundary, videoEffectiveUsableRanges, videoBoundaryReviewNeeded,
+    VIDEO_BOUNDARY_ANALYSIS_METHOD, VIDEO_ACTION_ANALYSIS_METHOD, VIDEO_BOUNDARY_REVIEW_METHOD,
   } = await import('../lib/media-core/adapters/video-analysis.ts');
   const { captureFormulaGenerationMaterialSnapshot } = await import('../lib/live-mixcut/formula/generation-materials.ts');
   const { captureFormulaSpeechService } = await import('../lib/live-mixcut/formula/speech-provider.ts');
@@ -103,16 +103,29 @@ try {
     return organizeFormulaMaterialNotes(db, 'p', batch, { expectedRevision: revision, bindingIds: [bindingId] }, model);
   }
 
-  // 票 03 预留：复核状态和 usedAudioEvidence/reviewed 字段已进入类型，合法复核区间仍可派生。
+  // 票 03：复核后的 reviewed_* 边界继续派生有效片段，并保留复核前后记录。
   {
     const base = readVideoEffectiveBoundary({ kind: 'partial', startFrame: 5, endFrame: 13,
       startEvidence: ['正式开始'], endEvidence: ['正式结束'], reason: '' }, frames, 4 * US, stepUs);
+    const review = {
+      method: VIDEO_BOUNDARY_REVIEW_METHOD, status: 'reviewed' as const, kind: 'partial' as const, reason: '',
+      evidence: { startReason: '', endReason: '', startEvidence: [], endEvidence: [] },
+      audio: { used: true, cueCount: 2 },
+      before: { status: base.status, startUs: base.startUs, endUs: base.endUs },
+      after: { status: 'reviewed_partial' as const, startUs: base.startUs, endUs: base.endUs },
+    };
     const reviewedPartial = { ...base, status: 'reviewed_partial' as const,
-      evidence: { ...base.evidence, reviewed: true, usedAudioEvidence: true } };
+      evidence: { ...base.evidence, reviewed: true, usedAudioEvidence: true }, review };
     assert.deepEqual(videoEffectiveUsableRanges(reviewedPartial),
       [{ startUs: US, endUs: 3 * US + Math.round(stepUs / 2), qualityScore: 1 }]);
-    assert.deepEqual(videoEffectiveUsableRanges({ ...base, status: 'reviewed_entire' as const, startUs: 0, endUs: 4 * US }),
+    assert.equal(videoBoundaryReviewNeeded({ boundary: reviewedPartial, durationUs: 4 * US, frameStepUs: stepUs }), false,
+      '已复核的边界不再重复复核');
+    const reviewedEntire = { ...base, status: 'reviewed_entire' as const, startUs: 0, endUs: 4 * US,
+      evidence: { ...base.evidence, reviewed: true } };
+    assert.deepEqual(videoEffectiveUsableRanges(reviewedEntire),
       [{ startUs: 0, endUs: 4 * US, qualityScore: 1 }]);
+    assert.equal(videoBoundaryReviewNeeded({ boundary: base, durationUs: 4 * US, frameStepUs: stepUs }), false,
+      '普通部分区间和已复核边界不重复复核');
   }
 
   // a) 模型明确整段有效。

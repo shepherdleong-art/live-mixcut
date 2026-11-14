@@ -7,7 +7,10 @@ import { BatchDomainError } from '../errors.ts';
 import { assertFormulaBatch, bumpFormulaCollectionRevision, getFormulaCollection } from './collection-store.ts';
 import { getFormulaMaterialIndex } from './material-bindings.ts';
 import { readFormulaInputs } from './import-store.ts';
-import { assertVideoContentAnalysis, type VideoContentModel, type VideoEffectiveBoundary } from '../../media-core/adapters/video-analysis.ts';
+import {
+  assertVideoContentAnalysis, markVideoBoundaryReviewFailed, videoBoundaryReviewNeeded, videoBoundaryReviewWindows,
+  type VideoBoundarySpeechContext, type VideoContentAnalysis, type VideoContentModel, type VideoEffectiveBoundary,
+} from '../../media-core/adapters/video-analysis.ts';
 import { dataRoot } from '../../data-root.ts';
 import { sanitizeMessage } from '../../log-sanitize.ts';
 import { listAssetSources, resolveSourceFilePath } from '../media-catalog.ts';
@@ -15,7 +18,8 @@ import { verifyFormulaCandidateCached, recheckFormulaCandidateCached } from './c
 import type { FormulaVerifiedCandidate } from './candidate-media.ts';
 import { inFormulaAnalysisScope, readFormulaAnalysisScope, type FormulaAnalysisScope } from './analysis-scope.ts';
 import {
-  isFormulaAnalysisBoundaryComplete, listAllFormulaMaterialAnalyses, listFormulaMaterialAnalyses, saveFormulaMaterialAnalysis,
+  isFormulaAnalysisBoundaryComplete, listAllFormulaMaterialAnalyses, listFormulaMaterialAnalyses,
+  saveFormulaMaterialAnalysis, saveFormulaMaterialAnalysisReview,
   type FormulaMaterialAnalysis,
 } from './material-analysis.ts';
 import { isVoiceOver } from '../scheduling/text.ts';
@@ -30,7 +34,8 @@ import {
 import type { FormulaMaterialFolder, FormulaMaterialFolderClassificationView } from './material-folders.ts';
 import { FORMULA_MATERIAL_FOLDER_METHOD } from './material-folders.ts';
 import {
-  formulaSpeechCacheRange, listFormulaSourceSpeechCaches, readFormulaSourceSpeechCache, saveFormulaSourceSpeechCache,
+  formulaBoundarySpeechContext, formulaSpeechCacheRange, listFormulaSourceSpeechCaches, readFormulaSourceSpeechCache,
+  saveFormulaSourceSpeechCache,
   type FormulaSourceSpeechCache,
 } from './speech-cache.ts';
 import { captureFormulaSpeechService, formulaSpeechServiceLabel, resolveFormulaSpeechService, type FormulaSpeechService } from './speech-provider.ts';
@@ -119,10 +124,11 @@ export type FormulaMaterialAnalysisView = Pick<FormulaMaterialAnalysis, 'id' | '
   /** 分析给的代表帧，封面取其中间帧。 */
   coverFrameTimesUs: number[];
 };
-export type FormulaMaterialStage = 'organize' | 'video' | 'speech' | 'classify';
+export type FormulaMaterialStage = 'organize' | 'video' | 'review' | 'speech' | 'classify';
 export interface FormulaMaterialRunProgress {
   organize: { total: number; done: number; failed: number };
   video: { total: number; done: number; failed: number };
+  review: { total: number; done: number; failed: number };
   speech: { total: number; done: number; failed: number; noSpeech: number; noAudio: number; unconfigured: number };
   classify: { total: number; done: number; failed: number; empty: number; unknown: number; manual: number };
 }
@@ -234,6 +240,7 @@ function waitWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T>
 
 function emptyProgress(): FormulaMaterialRunProgress {
   return { organize: { total: 0, done: 0, failed: 0 }, video: { total: 0, done: 0, failed: 0 },
+    review: { total: 0, done: 0, failed: 0 },
     speech: { total: 0, done: 0, failed: 0, noSpeech: 0, noAudio: 0, unconfigured: 0 },
     classify: { total: 0, done: 0, failed: 0, empty: 0, unknown: 0, manual: 0 } };
 }
@@ -245,6 +252,7 @@ function parseProgress(value: string): FormulaMaterialRunProgress {
     return {
       organize: { ...base.organize, ...(parsed?.organize ?? {}) },
       video: { ...base.video, ...(parsed?.video ?? {}) },
+      review: { ...base.review, ...(parsed?.review ?? {}) },
       speech: { ...base.speech, ...(parsed?.speech ?? {}) },
       classify: { ...base.classify, ...(parsed?.classify ?? {}) },
     };
@@ -305,6 +313,30 @@ function describeClassificationFailure(error: unknown, timeoutMs = VISION_TIMEOU
   const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
   const detail = sanitizeMessage(raw).replace(/\s+/g, ' ').trim().slice(0, 300);
   return detail ? `自动归类失败：${detail}` : '自动归类失败，请重试';
+}
+
+function describeBoundaryReviewFailure(error: unknown, timeoutMs = VISION_TIMEOUT_MS): string {
+  if (error instanceof BatchDomainError) return error.message;
+  if (error instanceof Error && error.name === 'TimeoutError') {
+    return `边界复核超过 ${timeoutLabel(timeoutMs)}，已保留初步边界`;
+  }
+  const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  const detail = sanitizeMessage(raw).replace(/\s+/g, ' ').trim().slice(0, 300);
+  return detail ? `边界复核失败：${detail}` : '边界复核失败，已保留初步边界';
+}
+
+/** 这段现行分析是否还需要一次首尾局部复核；没有 boundary 的旧形态分析保持兼容，不额外复核。 */
+function boundaryReviewIsPending(analysis: VideoContentAnalysis | null | undefined,
+  cache: FormulaSourceSpeechCache | null | undefined, plannedLine: string | null): boolean {
+  if (!analysis?.boundary) return false;
+  const durationUs = analysis.durationUs ?? 0;
+  if (!(durationUs > 0)) return false;
+  const speech = cache ? formulaBoundarySpeechContext(cache, plannedLine, videoBoundaryReviewWindows(durationUs)) : null;
+  return videoBoundaryReviewNeeded({
+    boundary: analysis.boundary, durationUs,
+    frameStepUs: analysis.frameStepUs ?? analysis.action?.stepUs ?? null,
+    hasSpeechCue: Boolean(speech?.cues.length),
+  });
 }
 interface ProfileRow {
   id: string; bindingId: string; revision: number; inputFingerprint: string; origin: 'ai' | 'manual'; contentJson: string; provenanceJson: string;
@@ -437,7 +469,11 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
     // 非口播素材必须有现行方法的合法正片边界；incomplete 不能靠旧说明或动作打点冒充完成。
     const boundaryReady = Boolean(analysis && isFormulaAnalysisBoundaryComplete(analysis.analysis));
     const needsBoundary = !voiceOver && !boundaryReady;
-    const needsModel = !analysis || needsBoundary || Boolean(!folderAssignment || folderAssignment.origin !== 'manual')
+    // 整段初判、首尾可疑、抽帧过疏或首尾有口令迹象时，显式分析还要补一次局部复核。
+    const reviewPending = analysis
+      ? boundaryReviewIsPending(analysis.analysis, speechCaches.get(binding.contentFingerprint), plannedLine) : false;
+    const needsModel = !analysis || needsBoundary || reviewPending
+      || Boolean(!folderAssignment || folderAssignment.origin !== 'manual')
       && !classificationTerminal
       && (!analysisHasFolders || folderClassification?.status === 'invalid' || folderClassification?.status === 'failed');
     const classification: FormulaMaterialFolderClassificationView | null = folderAssignment?.origin === 'manual'
@@ -520,7 +556,7 @@ function runFromRow(row: RunRow): FormulaMaterialOrganizeRun {
   try {
     const parsed = JSON.parse(row.errorsJson);
     if (Array.isArray(parsed)) errors = parsed.map(item => ({ bindingId: String(item?.bindingId ?? ''),
-      stage: ['organize', 'video', 'speech', 'classify'].includes(item?.stage) ? item.stage : 'video',
+      stage: ['organize', 'video', 'review', 'speech', 'classify'].includes(item?.stage) ? item.stage : 'video',
       message: String(item?.message ?? '') }));
   } catch { errors = []; }
   try {
@@ -626,18 +662,6 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
       return !(analysis && !record && hasCachedFolders);
     });
     const needsClassifier = pendingClassification.some(item => analyses.has(item.source.contentFingerprint));
-    if ((pendingVideo.length || needsClassifier) && !model) {
-      throw new BatchDomainError('invalid_input', '请先选「AI 模型」');
-    }
-    if (needsClassifier && !model?.classify) {
-      throw new BatchDomainError('invalid_input', '所选模型不支持按已有观察补归类，请换一个支持画面理解的模型');
-    }
-    const visionModel = (pendingVideo.length || needsClassifier) ? model : null;
-    if (visionModel) {
-      const active = db.prepare("SELECT count(*) AS count FROM live_mixcut_formula_material_organize_runs WHERE state='running' AND providerId=? AND updatedAt>?")
-        .get(visionModel.id, new Date(Date.now() - RUN_LEASE_MS).toISOString()) as { count: number };
-      if (active.count >= 2) throw new BatchDomainError('conflict', '此模型已有两批素材在分析，请稍后重试');
-    }
     // 口播或类型待判断的素材：同一内容、同一识别服务已经存过结果就直接复用。
     // 旧资料明确非口播的素材不为了归类额外转写；无音轨由核验结果直接结束，不调用服务。
     const speechService = captureFormulaSpeechService();
@@ -647,6 +671,26 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
     const speechCandidates = candidates.filter(item => item.voiceType !== 'no');
     const pendingSpeech = speechService.configured
       ? speechCandidates.filter(item => !speechCaches.has(item.source.contentFingerprint)) : [];
+    // 复核缺口单独算：不重新看全片，只在同一轮补首尾局部；已复核或普通部分区间不需要。
+    const reviewCandidates = candidates.filter(item => {
+      const analysis = analyses.get(item.source.contentFingerprint);
+      return analysis
+        ? boundaryReviewIsPending(analysis.analysis, speechCaches.get(item.source.contentFingerprint), item.plannedLine)
+        : false;
+    });
+    const canReview = Boolean(model?.reviewBoundary);
+    if (!model && (pendingVideo.length || needsClassifier || reviewCandidates.length)) {
+      throw new BatchDomainError('invalid_input', '请先选「AI 模型」');
+    }
+    if (needsClassifier && !model?.classify) {
+      throw new BatchDomainError('invalid_input', '所选模型不支持按已有观察补归类，请换一个支持画面理解的模型');
+    }
+    const visionModel = (pendingVideo.length || needsClassifier || (reviewCandidates.length > 0 && canReview)) ? model : null;
+    if (visionModel) {
+      const active = db.prepare("SELECT count(*) AS count FROM live_mixcut_formula_material_organize_runs WHERE state='running' AND providerId=? AND updatedAt>?")
+        .get(visionModel.id, new Date(Date.now() - RUN_LEASE_MS).toISOString()) as { count: number };
+      if (active.count >= 2) throw new BatchDomainError('conflict', '此模型已有两批素材在分析，请稍后重试');
+    }
     const progress = emptyProgress();
     progress.organize.total = candidates.length;
     progress.video.total = pendingVideo.length;
@@ -1222,6 +1266,65 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
         done.delete(item.bindingId);
       } finally { writeProgress(); }
     };
+    /** 首尾局部复核：只在该条运行仍有效、输入未变化时落库；失败只记这一条。 */
+    const reviewBoundary = async (job: { item: FormulaMaterialNoteItem; speech: VideoBoundarySpeechContext | null }) => {
+      const visionModel = started.visionModel;
+      if (!visionModel?.reviewBoundary) return;
+      const timeoutMs = input.visionTimeoutMs ?? VISION_TIMEOUT_MS;
+      const itemSignal = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
+      const item = job.item;
+      const entry = evidenceAnalyses.get(item.source.contentFingerprint);
+      if (!entry?.analysis.boundary) return;
+      const initialBoundary = entry.analysis.boundary;
+      try {
+        assertRunActive();
+        const candidate = await waitWithSignal(verifyFormulaCandidateCached(db, projectId, item.source.assetId, item.source.contentFingerprint,
+          listAssetSources(db, item.source.assetId).map(source => ({ id: source.id, location: source.locationJson })), signal), itemSignal);
+        if (!candidate) throw new BatchDomainError('invalid_input', '原片无法核验，请检查素材后重试');
+        const cacheDir = path.join(dataRoot(), 'storage', 'live-mixcut', 'analysis', started.id, `review-${item.bindingId}`);
+        try {
+          const boundary = await callWithRateLimit(itemSignal, () => visionModel.reviewBoundary!({
+            filePath: resolveSourceFilePath(candidate.location), cacheDir, signal: itemSignal,
+            durationUs: entry.analysis.durationUs ?? candidate.media.durationUs,
+            boundary: initialBoundary, speech: job.speech,
+            sourceName: item.source.filename, logicalCode: item.source.logicalCode,
+            materialFields: item.source.table?.fields ?? {},
+          }), true);
+          signal.throwIfAborted();
+          assertRunActive();
+          if (!inputIsCurrent(item)) {
+            markSuperseded(item);
+            return;
+          }
+          recheckFormulaCandidateCached(db, projectId, candidate);
+          const saved = saveFormulaMaterialAnalysisReview(db, projectId, {
+            contentFingerprint: item.source.contentFingerprint, boundary,
+          });
+          evidenceAnalyses.set(item.source.contentFingerprint, saved);
+          started.progress.review.done += 1;
+        } finally { fs.rmSync(cacheDir, { recursive: true, force: true }); }
+      } catch (error) {
+        signal.throwIfAborted();
+        if (!inputIsCurrent(item)) {
+          markSuperseded(item);
+          return;
+        }
+        // 停止或运行失效后，迟到的复核失败也不写资料；只在运行仍有效时记录失败。
+        assertRunActive();
+        const message = describeBoundaryReviewFailure(error, timeoutMs);
+        try {
+          const failed = markVideoBoundaryReviewFailed(initialBoundary, message, job.speech);
+          const saved = saveFormulaMaterialAnalysisReview(db, projectId, {
+            contentFingerprint: item.source.contentFingerprint, boundary: failed,
+          });
+          evidenceAnalyses.set(item.source.contentFingerprint, saved);
+        } catch (recordError) {
+          if (!(recordError instanceof Error)) throw recordError;
+        }
+        errors.push({ bindingId: item.bindingId, stage: 'review', message });
+        started.progress.review.failed += 1;
+      } finally { writeProgress(); }
+    };
     type AnalysisWork = { kind: 'video'; item: FormulaMaterialNoteItem } | { kind: 'speech'; item: FormulaMaterialNoteItem }
       | { kind: 'classify'; item: FormulaMaterialNoteItem };
     const cachedClassificationWork = started.pendingClassification.filter(item =>
@@ -1244,7 +1347,40 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
         } finally { gate.release(); }
       }
     });
-    try { await Promise.all(runners); } finally { clearInterval(recovery); }
+    try {
+      await Promise.all(runners);
+      // 画面说明先入账：复核停止或失败只影响这一条复核，不连累已成功的说明/用途/原声。
+      flushCommits();
+      // 第三阶段：画面和原声都跑完后补首尾局部复核。顺序执行能拿到本轮刚缓存的口令，
+      // 仍复用同一个工作池、限流、取消、超时和失败记账。
+      const reviewWork = started.visionModel?.reviewBoundary
+        ? started.candidates.flatMap(item => {
+          const entry = evidenceAnalyses.get(item.source.contentFingerprint);
+          if (!entry) return [];
+          const cache = evidenceSpeechCaches.get(item.source.contentFingerprint);
+          const durationUs = entry.analysis.durationUs ?? 0;
+          const speech = cache && durationUs > 0
+            ? formulaBoundarySpeechContext(cache, item.plannedLine, videoBoundaryReviewWindows(durationUs)) : null;
+          if (!boundaryReviewIsPending(entry.analysis, cache, item.plannedLine)) return [];
+          return [{ item, speech }];
+        })
+        : [];
+      if (reviewWork.length) {
+        started.progress.review.total = reviewWork.length;
+        writeProgress();
+        let reviewCursor = 0;
+        const reviewRunners = Array.from({ length: Math.min(MAX_ANALYSIS_CONCURRENCY, reviewWork.length) }, async () => {
+          for (;;) {
+            if (signal.aborted) return;
+            if (!await gate.acquire(signal)) return;
+            const next = reviewWork[reviewCursor++];
+            if (!next) { gate.release(); return; }
+            try { await reviewBoundary(next); } finally { gate.release(); }
+          }
+        });
+        await Promise.all(reviewRunners);
+      }
+    } finally { clearInterval(recovery); }
     flushCommits();
     update(errors.length ? 'failed' : 'completed', errors.length ? '部分素材尚未分析完成，可继续未完成项' : null);
   } catch (error) {

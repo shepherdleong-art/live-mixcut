@@ -3,9 +3,18 @@ import path from 'node:path';
 import { runFfmpeg, probeDurationSec } from '../../ffmpeg.ts';
 import { FORMULA_MATERIAL_FOLDER_METHOD } from '../../live-mixcut/formula/material-folders.ts';
 import {
-  buildVideoAnalysisPrompt, buildVideoFolderClassificationPrompt, videoActionFrameLabel, videoActionFrameStepUs,
-  VIDEO_ACTION_MAX_FRAMES, VIDEO_ANALYSIS_SYSTEM_PROMPT, VIDEO_FOLDER_CLASSIFICATION_SYSTEM_PROMPT,
-  type VideoActionFrame,
+  buildVideoAnalysisPrompt, buildVideoBoundaryReviewPrompt, buildVideoFolderClassificationPrompt,
+  videoActionFrameLabel, videoActionFrameStepUs, videoBoundaryReviewFrameLabel,
+  VIDEO_ACTION_MAX_FRAMES, VIDEO_ANALYSIS_SYSTEM_PROMPT, VIDEO_BOUNDARY_REVIEW_EDGE_WINDOW_US,
+  VIDEO_BOUNDARY_REVIEW_FRAMES_PER_EDGE, VIDEO_BOUNDARY_REVIEW_SYSTEM_PROMPT,
+  VIDEO_FOLDER_CLASSIFICATION_SYSTEM_PROMPT,
+  type VideoActionFrame, type VideoBoundaryReviewFrame,
+} from './video-analysis-prompt.ts';
+
+export {
+  VIDEO_ACTION_MAX_FRAMES, VIDEO_BOUNDARY_REVIEW_EDGE_WINDOW_US,
+  VIDEO_BOUNDARY_REVIEW_FRAMES_PER_EDGE, VIDEO_BOUNDARY_REVIEW_MAX_FRAMES,
+  videoActionFrameStepUs,
 } from './video-analysis-prompt.ts';
 
 /** 分析方法：有效片段按正式拍摄状态的正片边界识别；动作打点单独保存。 */
@@ -69,12 +78,57 @@ export interface VideoEffectiveBoundary {
   raw: unknown;
   /** 程序修正记录：缺字段、非法帧号、顺序修正、时间夹取。 */
   corrections: string[];
+  /** 票 03：首尾局部复核的前后边界、依据、声音证据和调用记录。 */
+  review?: VideoBoundaryReviewRecord;
+}
+
+/** 首尾窗口内的词级线索；只用于复核上下文，绝不单独决定裁切。 */
+export interface VideoBoundarySpeechCue {
+  text: string; startUs: number; endUs: number; window: 'head' | 'tail';
+}
+export interface VideoBoundarySpeechContext {
+  cues: VideoBoundarySpeechCue[];
+  cleaned: {
+    headCutEndUs: number | null; tailCutStartUs: number | null;
+    removedHead: string[]; removedTail: string[];
+  } | null;
+}
+
+export interface VideoBoundaryReviewRecord {
+  method: string;
+  /** reviewed=已给出复核结论；uncertain=模型明确无法确定；failed=复核调用/解析失败。 */
+  status: 'reviewed' | 'uncertain' | 'failed';
+  kind: 'entire' | 'partial' | 'uncertain' | null;
+  reason: string;
+  evidence: {
+    startReason: string; endReason: string; startEvidence: string[]; endEvidence: string[];
+  };
+  audio: { used: boolean; cueCount: number };
+  /** 复核前的边界快照。 */
+  before: { status: VideoEffectiveBoundaryStatus; startUs: number | null; endUs: number | null };
+  /** 复核后的边界；失败或不确定时明确未完成。 */
+  after: { status: VideoEffectiveBoundaryStatus; startUs: number | null; endUs: number | null } | null;
+  /** 这次复核实际发出的局部图片数量和首尾时间范围，不记录图片内容。 */
+  request?: {
+    images: number;
+    headWindowUs: [number, number];
+    tailWindowUs: [number, number];
+    frameTimesUs: number[];
+    providerId?: string; model?: string;
+  };
+  /** 复核模型原始返回，保存判断过程。 */
+  raw?: unknown;
+  /** 失败原因；只在该条失败时出现。 */
+  message?: string;
+  corrections?: string[];
 }
 
 export interface VideoContentAnalysis {
-  /** 旧分析没有这些项：method、durationUs、action、speechObservation、boundary。 */
+  /** 旧分析没有这些项：method、durationUs、frameStepUs、action、speechObservation、boundary。 */
   method?: string;
   durationUs?: number;
+  /** 全片观察时的抽帧间隔；用于判断长素材是否需要局部复核。 */
+  frameStepUs?: number;
   summary: string;
   sellingPoints: string[];
   semanticTags: string[];
@@ -236,6 +290,283 @@ export function readVideoEffectiveBoundary(raw: unknown, frames: readonly VideoA
   return { status: 'partial', startUs: Math.round(startUs), endUs: Math.round(endUs), evidence, raw: value, corrections };
 }
 
+/** 复核方法版本；保存在 boundary.review.method，便于以后升级。 */
+export const VIDEO_BOUNDARY_REVIEW_METHOD = 'boundary-review/1';
+/** 全片抽帧间隔达到 0.5 秒（约 25 秒以上素材）就认为过疏，需要首尾局部复核。 */
+export const VIDEO_BOUNDARY_REVIEW_SPARSE_STEP_US = 500_000;
+
+export interface VideoBoundaryReviewWindows {
+  head: { startUs: number; endUs: number };
+  tail: { startUs: number; endUs: number };
+  headFrames: number; tailFrames: number; totalFrames: number;
+  headIntervalUs: number; tailIntervalUs: number;
+}
+
+/**
+ * 复核只读首尾候选窗口：各最多 5 秒、12 张；短素材首尾各占一半，窗口不重叠。
+ * 单次复核图片总数固定不超过全片一次请求的上限。
+ */
+export function videoBoundaryReviewWindows(durationUs: number): VideoBoundaryReviewWindows {
+  const duration = Math.max(0, Math.round(durationUs));
+  const edge = Math.min(VIDEO_BOUNDARY_REVIEW_EDGE_WINDOW_US, Math.floor(duration / 2));
+  // 极短素材也要保证至少一张，并让间隔不小于 50 毫秒。
+  const frames = edge > 0 ? Math.min(VIDEO_BOUNDARY_REVIEW_FRAMES_PER_EDGE,
+    Math.max(1, Math.floor(edge / 50_000))) : 0;
+  const interval = frames > 0 ? Math.floor(edge / frames) : 0;
+  return {
+    head: { startUs: 0, endUs: edge },
+    tail: { startUs: duration - edge, endUs: duration },
+    headFrames: frames, tailFrames: frames, totalFrames: frames * 2,
+    headIntervalUs: interval, tailIntervalUs: interval,
+  };
+}
+
+/** 首尾可疑迹象：只触发一次局部复核，不直接决定任何裁切。 */
+const REVIEW_HEAD_SUSPICIOUS = /遮挡|门框|手部|设备|调机位|找构图|调整|等待|铺垫|未就位|没就位/;
+const REVIEW_TAIL_SUSPICIOUS = /cut|口令|松懈|离场|看场外|撤镜|抖动|NG|笑场|撤离|停止认真/i;
+
+/**
+ * 是否需要首尾局部复核：初判整段、首尾可疑、边界缺失/非法、全片抽帧过疏或首尾有人声口令。
+ * 已经复核过的边界不重复复核；复核失败留下的 reviewed=false 会在下次显式分析时补上。
+ */
+export function videoBoundaryReviewNeeded(input: {
+  boundary?: VideoEffectiveBoundary | null;
+  durationUs?: number | null;
+  frameStepUs?: number | null;
+  hasSpeechCue?: boolean;
+}): boolean {
+  const boundary = input.boundary;
+  if (!boundary) return true;
+  if (boundary.status === 'incomplete') return true;
+  if (boundary.evidence.reviewed || boundary.status === 'reviewed_entire' || boundary.status === 'reviewed_partial') return false;
+  if (boundary.status === 'model_entire') return true;
+  const text = [boundary.evidence.startReason, boundary.evidence.endReason,
+    ...boundary.evidence.startEvidence, ...boundary.evidence.endEvidence].join(' ');
+  if (REVIEW_HEAD_SUSPICIOUS.test(text) || REVIEW_TAIL_SUSPICIOUS.test(text)) return true;
+  if (input.hasSpeechCue) return true;
+  const stepUs = input.frameStepUs != null
+    ? input.frameStepUs : input.durationUs ? videoActionFrameStepUs(input.durationUs) : 0;
+  return stepUs >= VIDEO_BOUNDARY_REVIEW_SPARSE_STEP_US;
+}
+
+/** 只抽首尾候选窗口的密集帧；不读完整视频、也不重复发送整套全片图片。 */
+async function extractBoundaryReviewFrames(filePath: string, windows: VideoBoundaryReviewWindows,
+  cacheDir: string, signal?: AbortSignal): Promise<Array<VideoBoundaryReviewFrame & { file: string }>> {
+  fs.rmSync(cacheDir, { recursive: true, force: true });
+  fs.mkdirSync(cacheDir, { recursive: true });
+  const frames: Array<{ timeUs: number; edge: 'head' | 'tail'; file: string }> = [];
+  for (const edge of ['head', 'tail'] as const) {
+    const window = windows[edge];
+    const count = edge === 'head' ? windows.headFrames : windows.tailFrames;
+    const interval = edge === 'head' ? windows.headIntervalUs : windows.tailIntervalUs;
+    if (!count || window.endUs <= window.startUs || interval <= 0) continue;
+    const directory = path.join(cacheDir, edge);
+    fs.mkdirSync(directory, { recursive: true });
+    await runFfmpeg(['-ss', (window.startUs / 1_000_000).toFixed(6), '-i', filePath,
+      '-t', ((window.endUs - window.startUs) / 1_000_000).toFixed(6), '-an',
+      '-vf', `fps=1000000/${interval}:eof_action=pass,scale=960:960:force_original_aspect_ratio=decrease`,
+      '-frames:v', String(count), '-q:v', '4', '-y', path.join(directory, 'f%04d.jpg')],
+    { timeoutMs: 180_000, signal });
+    signal?.throwIfAborted();
+    const names = fs.readdirSync(directory).filter(name => /^f\d{4}\.jpg$/.test(name)).sort();
+    for (const [position, name] of names.entries()) {
+      const file = path.join(directory, name);
+      if (fs.statSync(file).size <= 0) continue;
+      // 输出时间按窗口起点换算回素材绝对时间；窗口最后一帧不会越过素材结尾。
+      frames.push({ timeUs: Math.min(window.endUs - 1, window.startUs + position * interval), edge, file });
+    }
+  }
+  frames.sort((left, right) => left.timeUs - right.timeUs);
+  if (!frames.length) throw new Error('边界复核抽帧失败：没有抽出任何画面，请检查视频画面是否可解码');
+  return frames.map((frame, position) => ({ ...frame, index: position + 1 }));
+}
+
+export interface VideoBoundaryReviewInput {
+  frames: readonly VideoBoundaryReviewFrame[];
+  windows: VideoBoundaryReviewWindows;
+  durationUs: number;
+  initial: VideoEffectiveBoundary;
+  speech?: VideoBoundarySpeechContext | null;
+}
+
+/**
+ * 读复核返回：confirmed/收紧写回 reviewed_*，uncertain 记为 incomplete（不兜底整段）。
+ * 复核只确认或收紧；初判合法的部分区间不会被无依据扩成整段。
+ */
+export function readVideoBoundaryReview(raw: unknown, input: VideoBoundaryReviewInput): VideoEffectiveBoundary {
+  const value = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : null;
+  if (!value) throw new Error('边界复核没有返回 JSON，已保留初步边界');
+  const text = (inputValue: unknown, max = 300): string =>
+    typeof inputValue === 'string' ? inputValue.trim().slice(0, max) : '';
+  const list = (inputValue: unknown): string[] => Array.isArray(inputValue)
+    ? inputValue.filter((item): item is string => typeof item === 'string').map(item => item.trim()).filter(Boolean).slice(0, 8)
+    : [];
+  const kind = value.kind;
+  if (kind !== 'entire' && kind !== 'partial' && kind !== 'uncertain') {
+    throw new Error(`边界复核返回的 kind 非法：${text(kind, 40) || '（缺失）'}，已保留初步边界`);
+  }
+  const cueCount = input.speech?.cues.length ?? 0;
+  const audioUsed = cueCount > 0 && value.audioUsed !== false;
+  const startEvidence = list(value.startEvidence);
+  const endEvidence = list(value.endEvidence);
+  const reviewEvidence = {
+    startReason: text(value.startReason) || input.initial.evidence.startReason,
+    endReason: text(value.endReason) || input.initial.evidence.endReason,
+    startEvidence: startEvidence.length ? startEvidence : input.initial.evidence.startEvidence,
+    endEvidence: endEvidence.length ? endEvidence : input.initial.evidence.endEvidence,
+  };
+  const before = { status: input.initial.status, startUs: input.initial.startUs, endUs: input.initial.endUs };
+  const review = (status: VideoBoundaryReviewRecord['status'], after: VideoBoundaryReviewRecord['after'],
+    corrections: string[]): VideoBoundaryReviewRecord => ({
+    method: VIDEO_BOUNDARY_REVIEW_METHOD, status, kind, reason: text(value.reason), evidence: reviewEvidence,
+    audio: { used: audioUsed, cueCount }, before, after, raw: value,
+    ...(corrections.length ? { corrections } : {}),
+  });
+  if (kind === 'uncertain') {
+    return {
+      status: 'incomplete', startUs: null, endUs: null,
+      evidence: { ...reviewEvidence, usedAudioEvidence: audioUsed, reviewed: false },
+      raw: input.initial.raw,
+      corrections: [...input.initial.corrections, '复核无法确定正片边界（kind=uncertain）'],
+      review: review('uncertain', { status: 'incomplete', startUs: null, endUs: null },
+        ['复核无法确定正片边界（kind=uncertain）']),
+    };
+  }
+  const corrections: string[] = [];
+  let status: VideoEffectiveBoundaryStatus;
+  let startUs: number;
+  let endUs: number;
+  const initialPartial = input.initial.startUs !== null && input.initial.endUs !== null
+    && (input.initial.status === 'partial' || input.initial.status === 'reviewed_partial');
+  if (kind === 'entire') {
+    if (initialPartial) {
+      // 复核倾向整段也不能把合法部分区间扩大；只确认原区间。
+      status = 'reviewed_partial';
+      startUs = input.initial.startUs!;
+      endUs = input.initial.endUs!;
+      corrections.push('复核倾向整段，但合法部分区间只确认不扩大');
+    } else {
+      status = 'reviewed_entire';
+      startUs = 0;
+      endUs = input.durationUs;
+    }
+  } else {
+    const frameAt = (index: unknown): VideoBoundaryReviewFrame | null => {
+      const number = Number(index);
+      return Number.isInteger(number) && number >= 1 && number <= input.frames.length
+        ? input.frames[number - 1] : null;
+    };
+    const startFrame = frameAt(value.startFrame);
+    const endFrame = frameAt(value.endFrame);
+    if (!startFrame || !endFrame) {
+      throw new Error('边界复核返回的起止帧号无效，已保留初步边界');
+    }
+    const interval = endFrame.edge === 'tail' ? input.windows.tailIntervalUs : input.windows.headIntervalUs;
+    const reviewedStart = startFrame.timeUs;
+    const reviewedEnd = endFrame.index === input.frames.length
+      ? input.durationUs
+      : Math.min(input.durationUs, endFrame.timeUs + Math.round(interval / 2));
+    if (reviewedEnd <= reviewedStart) throw new Error('边界复核返回的区间没有长度，已保留初步边界');
+    startUs = reviewedStart;
+    endUs = reviewedEnd;
+    if (initialPartial) {
+      const clampedStart = Math.max(input.initial.startUs!, startUs);
+      const clampedEnd = Math.min(input.initial.endUs!, endUs);
+      if (clampedEnd <= clampedStart) throw new Error('边界复核收紧后没有有效长度，已保留初步边界');
+      if (clampedStart !== startUs || clampedEnd !== endUs) corrections.push('复核区间按初判区间收紧，不扩大合法部分区间');
+      startUs = clampedStart;
+      endUs = clampedEnd;
+    }
+    status = 'reviewed_partial';
+  }
+  return {
+    status, startUs: Math.round(startUs), endUs: Math.round(endUs),
+    evidence: { ...reviewEvidence, usedAudioEvidence: audioUsed, reviewed: true },
+    raw: input.initial.raw,
+    corrections: [...input.initial.corrections, ...corrections],
+    review: review('reviewed', { status, startUs: Math.round(startUs), endUs: Math.round(endUs) }, corrections),
+  };
+}
+
+/** 复核失败但初步边界成功：保留初判区间并明确标记未复核。 */
+export function markVideoBoundaryReviewFailed(boundary: VideoEffectiveBoundary, message: string,
+  speech?: VideoBoundarySpeechContext | null): VideoEffectiveBoundary {
+  const detail = message.trim().slice(0, 300) || '边界复核失败';
+  return {
+    ...boundary,
+    evidence: { ...boundary.evidence, reviewed: false },
+    review: {
+      method: VIDEO_BOUNDARY_REVIEW_METHOD, status: 'failed', kind: null, reason: '',
+      evidence: {
+        startReason: boundary.evidence.startReason, endReason: boundary.evidence.endReason,
+        startEvidence: boundary.evidence.startEvidence, endEvidence: boundary.evidence.endEvidence,
+      },
+      audio: { used: false, cueCount: speech?.cues.length ?? 0 },
+      before: { status: boundary.status, startUs: boundary.startUs, endUs: boundary.endUs },
+      after: null, message: detail,
+    },
+  };
+}
+
+/**
+ * 首尾局部复核入口：只抽开头/结尾候选窗口的图片，附词级线索和绝对时间，调用同一個视觉模型。
+ * 返回已更新的 boundary（reviewed_* / incomplete）并记录图片数量和时间范围。
+ */
+export async function reviewVideoBoundaryWithVision(input: {
+  filePath: string;
+  cacheDir: string;
+  signal?: AbortSignal;
+  durationUs: number;
+  boundary: VideoEffectiveBoundary;
+  speech?: VideoBoundarySpeechContext | null;
+  sourceName?: string | null;
+  logicalCode?: string | null;
+  materialFields?: Record<string, string>;
+  provider: { id: string; model: string };
+  complete: (call: {
+    systemPrompt: string; userPrompt: string;
+    images: Array<{ mimeType: string; imageBase64: string; label: string }>;
+  }) => Promise<unknown>;
+}): Promise<VideoEffectiveBoundary> {
+  input.signal?.throwIfAborted();
+  const durationUs = Math.round(input.durationUs);
+  if (!(durationUs > 0)) throw new Error('边界复核需要有效的素材时长');
+  const windows = videoBoundaryReviewWindows(durationUs);
+  const extracted = await extractBoundaryReviewFrames(input.filePath, windows, input.cacheDir, input.signal);
+  const frames: VideoBoundaryReviewFrame[] = extracted.map(({ index, timeUs, edge }) => ({ index, timeUs, edge }));
+  const images = extracted.map(frame => ({
+    mimeType: 'image/jpeg',
+    imageBase64: fs.readFileSync(frame.file).toString('base64'),
+    label: videoBoundaryReviewFrameLabel(frame),
+  }));
+  const raw = await input.complete({
+    systemPrompt: VIDEO_BOUNDARY_REVIEW_SYSTEM_PROMPT,
+    userPrompt: buildVideoBoundaryReviewPrompt({
+      sourceName: input.sourceName ?? null, logicalCode: input.logicalCode, materialFields: input.materialFields,
+      durationUs, boundary: input.boundary, frames,
+      headWindowUs: { ...windows.head, intervalUs: windows.headIntervalUs },
+      tailWindowUs: { ...windows.tail, intervalUs: windows.tailIntervalUs },
+      speech: input.speech ?? null,
+    }),
+    images,
+  });
+  input.signal?.throwIfAborted();
+  const boundary = readVideoBoundaryReview(raw, { frames, windows, durationUs, initial: input.boundary, speech: input.speech });
+  return {
+    ...boundary,
+    review: boundary.review ? {
+      ...boundary.review,
+      request: {
+        images: images.length,
+        headWindowUs: [windows.head.startUs, windows.head.endUs],
+        tailWindowUs: [windows.tail.startUs, windows.tail.endUs],
+        frameTimesUs: frames.map(frame => frame.timeUs),
+        providerId: input.provider.id, model: input.provider.model,
+      },
+    } : boundary.review,
+  };
+}
+
 /** 整段素材按固定间隔抽帧；落在素材结尾之外的帧不要。 */
 async function extractActionFrames(filePath: string, durationUs: number, stepUs: number, cacheDir: string, signal?: AbortSignal) {
   // 重试或旧目录里留下的图片不能冒充这次抽出的帧。
@@ -296,6 +627,7 @@ export async function analyzeVideoWithVision(input: {
   return {
     method: VIDEO_BOUNDARY_ANALYSIS_METHOD,
     durationUs,
+    frameStepUs: stepUs,
     summary,
     sellingPoints: strings(raw.sellingPoints),
     semanticTags,
@@ -352,6 +684,11 @@ export interface VideoContentModel {
     materialFields?: Record<string, string>; summary: string; scenes: readonly string[];
     sellingPoints: readonly string[]; semanticTags: readonly string[]; actionDescription?: string | null;
     speechText?: string | null }): Promise<VideoFolderClassification>;
+  /** 首尾局部复核：只读原片的首尾窗口，不重新发送整套全片图片或完整视频。 */
+  reviewBoundary?(input: { filePath: string; cacheDir: string; signal: AbortSignal;
+    durationUs: number; boundary: VideoEffectiveBoundary; speech?: VideoBoundarySpeechContext | null;
+    sourceName?: string | null; logicalCode?: string | null;
+    materialFields?: Record<string, string> }): Promise<VideoEffectiveBoundary>;
 }
 
 export async function listVideoContentModels(): Promise<Array<Pick<VideoContentModel, 'id' | 'name' | 'model'>>> {
@@ -379,6 +716,19 @@ export async function resolveVideoContentModel(providerId: string): Promise<Vide
     classify: async input => {
       await assertSameModel();
       return classifyVideoMaterialFolders({ ...input, providerId: selected.id, model: selected.model });
+    },
+    reviewBoundary: async input => {
+      await assertSameModel();
+      const { completeJson } = await import('../../script-providers/index.ts');
+      return reviewVideoBoundaryWithVision({
+        ...input,
+        provider: { id: selected.id, model: selected.model },
+        complete: call => completeJson({
+          providerId: selected.id, model: selected.model,
+          systemPrompt: call.systemPrompt, userPrompt: call.userPrompt,
+          temperature: 0.1, images: call.images, signal: input.signal,
+        }),
+      });
     },
   };
 }
