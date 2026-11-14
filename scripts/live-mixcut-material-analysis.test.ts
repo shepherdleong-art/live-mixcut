@@ -132,7 +132,7 @@ try {
   assert.deepEqual(pickFormulaUsableRange(await vision.analyze({ assetId: red })), { inUs: 600_000, outUs: 2_500_000 });
   assert.deepEqual(pickFormulaUsableRange(rangesOf([{ startUs: 0, endUs: 1_000_000, qualityScore: 0.5 },
     { startUs: 2_000_000, endUs: 4_000_000, qualityScore: 0.5 }])), { inUs: 2_000_000, outUs: 4_000_000 });
-  assert.deepEqual(pickFormulaUsableRange(rangesOf([])), { inUs: 0, outUs: 0 });
+  assert.equal(pickFormulaUsableRange(rangesOf([])), null, '没有合法区间时不再伪造 0 秒区间');
 
   // 分析入口不再按选中脚本收窄：没有脚本或未被选中的素材也补资料。
   const batchF = createBatchProduction(db, 'p', '第六批', undefined, { planningMode: 'formula' });
@@ -229,7 +229,10 @@ try {
   confirmFormulaImportSession(db, 'p', batchG, scriptsG.id, { expectedRevision: revisionG, excludedKeys: [] });
   assert.deepEqual(formulaMaterialAnalysisGap(db, 'p', batchG).missingCodes, ['P11'], '旧方法的分析要重做，生成前检查拦住');
   let notesG = readFormulaMaterialNotes(db, 'p', batchG);
-  assert.equal(notesG.items[0].analysis, null, '界面上显示为还没分析');
+  assert.equal(notesG.items[0].analysis?.legacy, true, '旧方法的分析只保留说明和缓存观察，不再当作现行边界');
+  assert.deepEqual([notesG.items[0].analysis?.usableInUs, notesG.items[0].analysis?.usableOutUs], [0, 0],
+    '旧方法不能继续提供有效片段');
+  assert.equal(notesG.items[0].needsModel, true, '显式分析仍要补现行正片边界');
   const sourceNameG = notesG.items[0].sourceName;
   const seenNames: Array<string | null | undefined> = [];
   const actionVision = { id: 'action-vision', name: '打点视觉', model: 'action/1',

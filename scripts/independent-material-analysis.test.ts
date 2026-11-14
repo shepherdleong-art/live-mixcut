@@ -76,7 +76,9 @@ try {
       await new Promise<void>(resolve => { releaseVisual = resolve; });
     }
     return Response.json({ choices: [{ message: { content: JSON.stringify({ summary: '实际抽帧的蓝色画面', sellingPoints: [], semanticTags: [],
-      action: { description: '蓝色画面', kind: 'continuous', startFrame: 1, endFrame: total }, qualityIssues: [], coverFrames: [],
+      action: { description: '蓝色画面', kind: 'continuous', startFrame: 1, endFrame: total },
+      effectiveRange: { kind: 'entire', startFrame: 1, endFrame: total, startEvidence: ['整段可用'], endEvidence: ['整段可用'], reason: '整段正式内容' },
+      qualityIssues: [], coverFrames: [],
       folders: [],
     }) } }] });
   };

@@ -146,6 +146,7 @@ try {
       }
       observedFrames += images.length;
       return Response.json({ choices: [{ message: { content: JSON.stringify({ summary: '蓝色合成展示画面',
+        effectiveRange: { kind: 'entire', startFrame: 1, endFrame: total, startEvidence: ['整段正式内容'], endEvidence: ['整段正式内容'], reason: '测试素材整段可用' },
         action: { description: '蓝色画面', kind: 'continuous', startFrame: 1, endFrame: total },
         sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrames: [] }) } }] });
     };

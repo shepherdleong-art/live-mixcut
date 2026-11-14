@@ -57,6 +57,7 @@ const fixture = http.createServer(async (request, response) => {
         semanticTags: [],
         qualityIssues: [],
         coverFrames: [1],
+        effectiveRange: { kind: 'entire', startFrame: 1, endFrame: total, startEvidence: ['整段正式内容'], endEvidence: ['整段正式内容'], reason: '口播画面整段可用' },
         action: { description: '人物对镜头介绍产品', kind: 'continuous', startFrame: 1, endFrame: total },
         speech: { onCamera: 'yes', reason: '人物正面看镜头并开口说话' },
         folders: ['speech_opening'],
