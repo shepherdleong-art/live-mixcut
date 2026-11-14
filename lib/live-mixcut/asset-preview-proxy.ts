@@ -122,6 +122,339 @@ const inflight = new Map<string, Promise<PreviewProxyResult>>();
 /** 最近一次失败状态可查询；成功或重新开始生成时清除。 */
 const lastFailures = new Map<string, string>();
 
+/** 租约心跳间隔与默认有效期（进程崩溃后到期即可被清理）。 */
+const PREVIEW_PROXY_LEASE_HEARTBEAT_MS = 5_000;
+export const PREVIEW_PROXY_LEASE_TTL_MS = 15 * 60 * 1000;
+
+export interface PreviewProxyLeaseInfo {
+  assetId: string;
+  fingerprint: string;
+  profileVersion: string;
+  pid: number;
+  token: string;
+  startedAt: string;
+  renewedAt: string;
+}
+
+export interface PreviewProxyLease {
+  /** `<proxy>.lease` 绝对路径，供测试/诊断观察。 */
+  path: string;
+  token: string;
+  renew(): void;
+  release(): void;
+}
+
+export function previewProxyLeasePath(absoluteProxyPath: string): string {
+  return `${absoluteProxyPath}.lease`;
+}
+
+function writeLeaseFile(leasePath: string, info: PreviewProxyLeaseInfo): void {
+  const temporaryPath = `${leasePath}.${randomUUID()}.tmp`;
+  try {
+    fs.writeFileSync(temporaryPath, JSON.stringify(info));
+    try {
+      fs.renameSync(temporaryPath, leasePath);
+    } catch (error) {
+      // Windows 上目标已存在时 rename 可能失败；租约文件不是不可变数据，
+      // 直接覆盖即可。若覆盖也失败才把错误交给调用方。
+      if (!fs.existsSync(leasePath)) throw error;
+      fs.rmSync(leasePath, { force: true });
+      fs.renameSync(temporaryPath, leasePath);
+    }
+  } finally {
+    fs.rmSync(temporaryPath, { force: true });
+  }
+}
+
+export function readPreviewProxyLease(
+  absoluteProxyPath: string,
+): PreviewProxyLeaseInfo | null {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(previewProxyLeasePath(absoluteProxyPath), 'utf8')) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const info = parsed as Partial<PreviewProxyLeaseInfo>;
+    if (typeof info.token !== 'string' || typeof info.renewedAt !== 'string'
+      || !Number.isFinite(Date.parse(info.renewedAt))) return null;
+    return info as PreviewProxyLeaseInfo;
+  } catch {
+    return null;
+  }
+}
+
+function isLeaseActive(absoluteProxyPath: string, now: number, ttlMs: number): boolean {
+  const info = readPreviewProxyLease(absoluteProxyPath);
+  if (!info) return false;
+  return now - Date.parse(info.renewedAt) <= ttlMs;
+}
+
+/**
+ * 获取代理生成/读取租约。租约文件 `<proxy>.lease` 记录 pid/token/时间戳；
+ * 生成期间每 5 秒续租，完成/失败/取消后释放。进程崩溃后心跳停止，
+ * 超过 TTL 的租约可被清理函数删除。
+ */
+export function acquirePreviewProxyLease(
+  absoluteProxyPath: string,
+  input: { assetId: string; fingerprint: string },
+): PreviewProxyLease {
+  const leasePath = previewProxyLeasePath(absoluteProxyPath);
+  // 同进程已由 inflight 去重；这里再挡住另一个进程正在使用的活动租约，
+  // 避免互相覆盖心跳。进程崩溃后的过期租约允许直接接管。
+  const existingLease = readPreviewProxyLease(absoluteProxyPath);
+  if (existingLease && Date.now() - Date.parse(existingLease.renewedAt) <= PREVIEW_PROXY_LEASE_TTL_MS) {
+    throw new Error('该预览代理正在生成或使用中');
+  }
+  fs.mkdirSync(path.dirname(leasePath), { recursive: true });
+  const token = randomUUID();
+  const startedAt = new Date().toISOString();
+  const info: PreviewProxyLeaseInfo = {
+    assetId: input.assetId,
+    fingerprint: input.fingerprint,
+    profileVersion: PREVIEW_PROXY_PROFILE_VERSION,
+    pid: process.pid,
+    token,
+    startedAt,
+    renewedAt: startedAt,
+  };
+  writeLeaseFile(leasePath, info);
+  const timer = setInterval(() => {
+    info.renewedAt = new Date().toISOString();
+    try {
+      writeLeaseFile(leasePath, info);
+    } catch {
+      // 心跳失败不中断正在运行的 FFmpeg；清理函数仍会按 TTL 判断。
+    }
+  }, PREVIEW_PROXY_LEASE_HEARTBEAT_MS);
+  timer.unref?.();
+  let released = false;
+  return {
+    path: leasePath,
+    token,
+    renew() {
+      if (released) return;
+      info.renewedAt = new Date().toISOString();
+      try {
+        writeLeaseFile(leasePath, info);
+      } catch {
+        // 同上：续租失败不改变已开始的生成结果。
+      }
+    },
+    release() {
+      if (released) return;
+      released = true;
+      clearInterval(timer);
+      try {
+        const current = readPreviewProxyLease(absoluteProxyPath);
+        if (current?.token === token) fs.rmSync(leasePath, { force: true });
+      } catch {
+        // 租约文件可能已被清理；释放是幂等的。
+      }
+    },
+  };
+}
+
+export interface PreviewProxyCleanupOptions {
+  /** 删除最后修改超过该时长的代理（默认 7 天）。 */
+  maxAgeMs?: number;
+  /** 缓存总量上限（默认 2 GiB）；只删除无租约代理，租约内不会被删。 */
+  maxBytes?: number;
+  /** 租约超过该时长未续租即视为过期（默认 15 分钟）。 */
+  leaseTtlMs?: number;
+  /** 无租约 `.part` 至少保留该时长，避免误删别进程刚创建的文件（默认 1 小时）。 */
+  orphanPartAgeMs?: number;
+  now?: () => number;
+}
+
+export interface PreviewProxyCleanupResult {
+  deletedProxies: number;
+  deletedPartFiles: number;
+  deletedLeaseFiles: number;
+  preservedLeased: number;
+  freedBytes: number;
+  errors: number;
+}
+
+const DEFAULT_CLEANUP_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const DEFAULT_CLEANUP_MAX_BYTES = 2 * 1024 * 1024 * 1024;
+const DEFAULT_ORPHAN_PART_AGE_MS = 60 * 60 * 1000;
+
+function previewCacheRoot(): string {
+  return path.join(dataRoot(), 'storage', 'live-mixcut', 'cache', 'previews');
+}
+
+function walkFiles(directory: string): string[] {
+  const files: string[] = [];
+  const walk = (current: string): void => {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(current, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const absolute = path.join(current, entry.name);
+      if (entry.isSymbolicLink()) continue;
+      if (entry.isDirectory()) walk(absolute);
+      else if (entry.isFile()) files.push(absolute);
+    }
+  };
+  walk(directory);
+  return files;
+}
+
+/** 从 `.part.mp4` 临时文件推导最终代理路径。 */
+function finalPathOfPart(partPath: string): string | null {
+  const match = /\.([0-9a-f-]{36})\.part\.mp4$/i.exec(partPath);
+  return match ? partPath.slice(0, match.index) : null;
+}
+
+/**
+ * 受控预览代理缓存清理。
+ *
+ * 只扫描 `dataRoot()/storage/live-mixcut/cache/previews`：
+ * - 租约内（未过期）的代理及其 `.part` 一律保留；
+ * - 过期租约、无租约且超过保留时长的孤立 `.part` 删除；
+ * - 超过 maxAgeMs 的无租约代理删除；
+ * - 超过 maxBytes 时从最旧的无租约代理开始删，直到回到上限之下。
+ *
+ * 不触碰原片目录、缩略图、正式来源或正式候选。
+ */
+export async function cleanupAssetPreviewProxyCache(
+  options: PreviewProxyCleanupOptions = {},
+): Promise<PreviewProxyCleanupResult> {
+  const root = previewCacheRoot();
+  const result: PreviewProxyCleanupResult = {
+    deletedProxies: 0,
+    deletedPartFiles: 0,
+    deletedLeaseFiles: 0,
+    preservedLeased: 0,
+    freedBytes: 0,
+    errors: 0,
+  };
+  if (!fs.existsSync(root)) return result;
+
+  const now = options.now?.() ?? Date.now();
+  const leaseTtlMs = options.leaseTtlMs ?? PREVIEW_PROXY_LEASE_TTL_MS;
+  const maxAgeMs = options.maxAgeMs ?? DEFAULT_CLEANUP_MAX_AGE_MS;
+  const maxBytes = options.maxBytes ?? DEFAULT_CLEANUP_MAX_BYTES;
+  const orphanPartAgeMs = options.orphanPartAgeMs ?? DEFAULT_ORPHAN_PART_AGE_MS;
+  const files = walkFiles(root);
+  const activeProxyPaths = new Set<string>();
+
+  // 先处理租约，建立受保护集合。无效/过期租约立即删除。
+  for (const file of files) {
+    if (!file.endsWith('.lease')) continue;
+    const proxyPath = file.slice(0, -'.lease'.length);
+    const info = readPreviewProxyLease(proxyPath);
+    if (info && now - Date.parse(info.renewedAt) <= leaseTtlMs) {
+      activeProxyPaths.add(proxyPath);
+      result.preservedLeased += 1;
+      continue;
+    }
+    try {
+      fs.rmSync(file, { force: true });
+      result.deletedLeaseFiles += 1;
+    } catch {
+      result.errors += 1;
+    }
+  }
+
+  // 孤立 `.part`：没有活动租约且超过保留时长才删除。
+  for (const file of files) {
+    if (!file.endsWith('.part.mp4')) continue;
+    const finalPath = finalPathOfPart(file);
+    if (finalPath && activeProxyPaths.has(finalPath)) continue;
+    let stat: fs.Stats;
+    try {
+      stat = fs.lstatSync(file);
+    } catch {
+      continue;
+    }
+    if (now - stat.mtimeMs < orphanPartAgeMs) continue;
+    try {
+      fs.rmSync(file, { force: true });
+      result.deletedPartFiles += 1;
+      result.freedBytes += stat.size;
+    } catch {
+      result.errors += 1;
+    }
+  }
+
+  type ProxyEntry = { file: string; size: number; mtimeMs: number };
+  const proxies: ProxyEntry[] = [];
+  for (const file of files) {
+    if (!file.endsWith('.mp4') || file.endsWith('.part.mp4')) continue;
+    try {
+      const stat = fs.lstatSync(file);
+      if (!stat.isFile()) continue;
+      proxies.push({ file, size: stat.size, mtimeMs: stat.mtimeMs });
+    } catch {
+      continue;
+    }
+  }
+
+  const deleted = new Set<string>();
+  // 超龄代理（只删无租约的）。
+  for (const entry of proxies) {
+    if (activeProxyPaths.has(entry.file)) continue;
+    if (now - entry.mtimeMs <= maxAgeMs) continue;
+    try {
+      fs.rmSync(entry.file, { force: true });
+      deleted.add(entry.file);
+      result.deletedProxies += 1;
+      result.freedBytes += entry.size;
+    } catch {
+      result.errors += 1;
+    }
+  }
+
+  // 总量上限：从最旧的无租约代理开始删；保护中的代理绝不删除。
+  let remainingBytes = proxies
+    .filter(entry => !deleted.has(entry.file))
+    .reduce((total, entry) => total + entry.size, 0);
+  if (remainingBytes > maxBytes) {
+    const removable = proxies
+      .filter(entry => !deleted.has(entry.file) && !activeProxyPaths.has(entry.file))
+      .sort((left, right) => left.mtimeMs - right.mtimeMs || left.file.localeCompare(right.file));
+    for (const entry of removable) {
+      if (remainingBytes <= maxBytes) break;
+      try {
+        fs.rmSync(entry.file, { force: true });
+        deleted.add(entry.file);
+        result.deletedProxies += 1;
+        result.freedBytes += entry.size;
+        remainingBytes -= entry.size;
+      } catch {
+        result.errors += 1;
+      }
+    }
+  }
+
+  // 代理被删除后，对应的过期租约也不应残留。
+  for (const file of files) {
+    if (!file.endsWith('.lease')) continue;
+    const proxyPath = file.slice(0, -'.lease'.length);
+    if (!deleted.has(proxyPath)) continue;
+    try {
+      fs.rmSync(file, { force: true });
+      result.deletedLeaseFiles += 1;
+    } catch {
+      result.errors += 1;
+    }
+  }
+  return result;
+}
+
+const OPPORTUNISTIC_CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
+let lastOpportunisticCleanupAt = 0;
+
+/** 预览生成前机会式清理：不阻塞请求，失败静默。 */
+function maybeCleanupOpportunistically(): void {
+  const now = Date.now();
+  if (now - lastOpportunisticCleanupAt < OPPORTUNISTIC_CLEANUP_INTERVAL_MS) return;
+  lastOpportunisticCleanupAt = now;
+  void cleanupAssetPreviewProxyCache().catch(() => undefined);
+}
+
 function publishStatus(absolutePath: string): void {
   lastFailures.delete(absolutePath);
 }
@@ -154,6 +487,7 @@ export async function ensureAssetPreviewProxy(
   }
 
   const absolutePath = previewProxyAbsolutePath(request.assetId, request.fingerprint);
+  maybeCleanupOpportunistically();
   publishStatus(absolutePath);
   const existing = inflight.get(absolutePath);
   if (existing) return existing;
@@ -176,6 +510,7 @@ async function generateProxy(
   const timeoutMs = options.timeoutMs ?? PREVIEW_PROXY_TIMEOUT_MS;
   const relativePath = previewProxyRelativePath(request.assetId, request.fingerprint);
   let temporaryPath = '';
+  let lease: PreviewProxyLease | null = null;
   try {
     if (fs.existsSync(absolutePath)) {
       try {
@@ -188,6 +523,13 @@ async function generateProxy(
         // 损坏/不可读的缓存按未命中处理，下面重建。
       }
     }
+
+    // 从磁盘空间检查开始就持有租约：清理函数不会删除本 key 的代理或
+    // `.part`；心跳在 FFmpeg 编码期间持续续租。失败/取消也会在 finally 释放。
+    lease = acquirePreviewProxyLease(absolutePath, {
+      assetId: request.assetId,
+      fingerprint: request.fingerprint,
+    });
 
     const sourceStat = fs.lstatSync(request.sourceFilePath);
     const freeBytes = await (options.freeBytes ?? defaultFreeBytes)();
@@ -253,6 +595,7 @@ async function generateProxy(
     lastFailures.set(absolutePath, message);
     return failure(message);
   } finally {
+    lease?.release();
     if (temporaryPath) {
       try {
         fs.rmSync(temporaryPath, { force: true });
@@ -273,12 +616,13 @@ export function getPreviewProxyStatus(
   if (!needsProxy) return 'not_needed';
   const absolutePath = previewProxyAbsolutePath(assetId, fingerprint);
   if (inflight.has(absolutePath)) return 'generating';
-  if (lastFailures.has(absolutePath)) return 'failed';
   try {
     const stat = fs.lstatSync(absolutePath);
     if (stat.isFile() && !stat.isSymbolicLink() && stat.size > 0) return 'ready';
   } catch {
     // 尚未生成。
   }
+  if (lastFailures.has(absolutePath)) return 'failed';
+  if (isLeaseActive(absolutePath, Date.now(), PREVIEW_PROXY_LEASE_TTL_MS)) return 'generating';
   return 'generating';
 }
