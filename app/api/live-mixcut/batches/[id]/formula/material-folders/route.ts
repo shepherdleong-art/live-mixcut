@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
 import { assertFormulaApiReady } from '@/lib/live-mixcut/formula/runtime-readiness';
 import { queryFormulaMaterialFolders, readFormulaMaterialFolderItem } from '@/lib/live-mixcut/formula/material-folder-query';
+import { refreshFormulaMaterialIndex } from '@/lib/live-mixcut/formula/material-bindings';
 import { saveFormulaMaterialFolders } from '@/lib/live-mixcut/formula/material-folder-store';
 import { BatchDomainError } from '@/lib/live-mixcut/errors';
 import { BATCH_NO_STORE_HEADERS, batchRouteErrorResponse } from '../../../response';
@@ -19,7 +20,10 @@ export async function GET(request: NextRequest, route: { params: Promise<{ id: s
     const { id } = await route.params;
     const projectId = materialFolderProjectId(request);
     await assertFormulaApiReady();
-    const result = queryFormulaMaterialFolders(getDb(), projectId, id, {
+    const db = getDb();
+    // 浏览即刷新来源健康：身份未变只 stat，离线/变化会在卡片与详情明确显示。
+    await refreshFormulaMaterialIndex(db, projectId, id, request.signal);
+    const result = queryFormulaMaterialFolders(db, projectId, id, {
       folder: request.nextUrl.searchParams.get('folder'),
       query: request.nextUrl.searchParams.get('q'),
     });

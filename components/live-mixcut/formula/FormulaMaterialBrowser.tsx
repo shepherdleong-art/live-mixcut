@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import Image from 'next/image';
 import { Icon } from '@/components/ui/Icon';
 import {
@@ -10,7 +10,7 @@ import {
   type FormulaMaterialFolderQuery,
   type FormulaMaterialFolderQueryResult,
 } from '@/lib/live-mixcut/formula/material-folders';
-import type { FormulaMaterialView, FormulaMaterialViewItem } from '@/lib/live-mixcut/formula/material-view';
+import type { FormulaMaterialView, FormulaMaterialViewItem, FormulaMaterialViewSource } from '@/lib/live-mixcut/formula/material-view';
 import type { FormulaMaterialNoteItem } from '@/lib/live-mixcut/formula/material-notes';
 import type { FormulaMaterialSavedDetailChange } from '@/lib/live-mixcut/formula/material-details-contract';
 import {
@@ -26,6 +26,16 @@ import FormulaMaterialDetailsDialog from './FormulaMaterialDetailsDialog';
 type TileSize = 'small' | 'medium' | 'large';
 type BrowserViewMode = 'grid' | 'list';
 const MATERIAL_PAGE_SIZE = 60;
+
+// 桌面桥接是外部环境事实；浏览器与 SSR 永远没有。用外部存储读取，避免在
+// effect 里同步 setState 造成级联渲染。
+const subscribeDesktopBridge = () => () => {};
+const readDesktopBridgeAvailability = (): boolean => (
+  typeof window === 'undefined'
+    ? false
+    : Boolean((window as Window & { desktopBridge?: unknown }).desktopBridge)
+);
+const readServerDesktopBridgeAvailability = (): boolean => false;
 
 interface BrowsePosition {
   page: number;
@@ -382,6 +392,13 @@ export default function FormulaMaterialBrowser({
   const compact = useMediaQuery('(max-width: 1023px)');
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [detailsNotice, setDetailsNotice] = useState('');
+  const [relocatingSourceId, setRelocatingSourceId] = useState<string | null>(null);
+  const [relocateError, setRelocateError] = useState('');
+  const desktopBridgeAvailable = useSyncExternalStore(
+    subscribeDesktopBridge,
+    readDesktopBridgeAvailability,
+    readServerDesktopBridgeAvailability,
+  );
   const lastSelectedRef = useRef(selectedAssetId);
   const rootRef = useRef<HTMLElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -641,6 +658,9 @@ export default function FormulaMaterialBrowser({
   const available = Boolean(selected?.available && selected.status !== 'archived');
   const inlinePlayerVisible = expanded ? false : compact ? mobilePreviewOpen : true;
   const sourceName = selected?.sources[0]?.sourceName ?? '';
+  const sourceIssues = selected?.sources.filter(source => source.health !== 'healthy') ?? [];
+  const relocatableIssues = sourceIssues.filter(source => source.sourceId && source.sourceKind === 'linked');
+  const changedSource = sourceIssues.some(source => source.health === 'changed');
 
   useEffect(() => {
     if (page <= pageCount) return;
@@ -878,6 +898,27 @@ export default function FormulaMaterialBrowser({
     window.requestAnimationFrame(() => playbackStageRef.current?.focus());
   }
 
+  async function relocateSource(source: FormulaMaterialViewSource): Promise<void> {
+    if (!selected || !source.sourceId || source.sourceKind !== 'linked') return;
+    const bridge = window.desktopBridge;
+    if (!bridge) {
+      setRelocateError('重新定位原片仅桌面版可用，请使用桌面端打开工作台');
+      return;
+    }
+    setRelocatingSourceId(source.sourceId);
+    setRelocateError('');
+    try {
+      const result = await bridge.relocateLinkedSource(selected.assetId, source.sourceId);
+      if (!result.relocated) return;
+      setDetailsNotice('已重新定位原片');
+      await onReloadDetails();
+    } catch (error) {
+      setRelocateError(error instanceof Error ? error.message : '原片重新定位失败');
+    } finally {
+      setRelocatingSourceId(null);
+    }
+  }
+
   function navigate(direction: -1 | 1): void {
     const targetIndex = direction < 0 ? previousIndex : nextIndex;
     const target = visibleItems[targetIndex];
@@ -948,6 +989,37 @@ export default function FormulaMaterialBrowser({
       : selected?.sources.some(source => source.excluded)
         ? '预览代理文件已排除，原片不可用'
         : selected ? '素材文件不可用' : '选择素材，即可预览'}</div>;
+
+  /**
+   * 离线/已变化来源的明确提示。健康同内容来源仍可用时只提示「部分来源」，
+   * 不把整条素材误报成不可用；只有来源类型是原路径时才提供重新定位入口。
+   */
+  const sourceHealthNotice = sourceIssues.length > 0 ? <div
+    className={styles.sourceHealth} role="status" data-testid="material-source-health">
+    <strong>{changedSource ? '原片内容已变化' : '原片离线或已被移动'}</strong>
+    <p>
+      {selected?.available
+        ? '这条来源当前不可用，但同一素材仍有其他健康来源可继续使用。'
+        : changedSource
+          ? '原片内容与登记身份不一致，不能继续预览或用于正式生成。'
+          : '原片暂不可读，预览和正式生成暂不可用；素材资料与绑定仍保留。'}
+    </p>
+    {relocatableIssues.length > 0 && (desktopBridgeAvailable
+      ? <div className={styles.sourceHealthActions}>
+        {relocatableIssues.map(source => <button key={source.sourceId} type="button"
+          disabled={relocatingSourceId !== null}
+          onClick={() => void relocateSource(source)}>
+          {relocatingSourceId === source.sourceId
+            ? '正在核验新位置…'
+            : `重新定位原片${relocatableIssues.length > 1 ? `（${source.sourceName}）` : ''}`}
+        </button>)}
+      </div>
+      : <p className={styles.sourceHealthHint}>重新定位原片仅桌面版可用；浏览器端请重新选择原片导入。</p>)}
+    {relocatableIssues.length === 0 && <p className={styles.sourceHealthHint}>
+      托管副本不可用，请重新导入同一内容；不会把低清预览代理当作正式素材。
+    </p>}
+    {relocateError && <p role="alert" className={styles.sourceHealthError}>{relocateError}</p>}
+  </div> : null;
 
   const categoryPanel = (large: boolean) => selected ? <section
     className={styles.categoryPanel} aria-label="所属文件夹" data-material-category-panel="1">
@@ -1113,6 +1185,7 @@ export default function FormulaMaterialBrowser({
             data-testid={viewMode === 'list' ? 'material-list' : 'material-grid'}>
               {pageItems.map(item => {
                 const itemSourceName = item.sources[0]?.sourceName ?? item.assetId;
+                const sourceIssue = item.sources.find(source => source.health !== 'healthy');
                 const active = item.assetId === selectedAssetId;
                 const entry = snapshot.entries[item.assetId];
                 const checked = selectedIds.has(item.assetId);
@@ -1135,6 +1208,11 @@ export default function FormulaMaterialBrowser({
                     <span className={styles.playHint} aria-hidden="true"><Icon name="play" size={16} /></span>
                     {entry?.phase === 'error' && <span className={`${styles.cardStatus} ${styles.cardStatusError}`}>保存失败</span>}
                     {entry?.phase === 'saving' && <span className={`${styles.cardStatus} ${styles.cardStatusSaving}`}>保存中</span>}
+                    {sourceIssue && <span className={`${styles.cardStatus} ${styles.cardStatusOffline}`}>
+                      {!item.available
+                        ? (sourceIssue.health === 'changed' ? '内容已变化' : '原片离线')
+                        : '部分来源离线'}
+                    </span>}
                   </span>
                   <span className={styles.cardInfo}>
                     <span className={styles.cardTitle} title={item.description || itemSourceName}>
@@ -1232,6 +1310,7 @@ export default function FormulaMaterialBrowser({
               <Icon name="close" size={16} />
             </button>
           </div>
+          {sourceHealthNotice}
           <div className={styles.stage} ref={playbackStageRef} tabIndex={0}
             data-testid="material-preview-stage" role="group"
             aria-label="当前素材播放器。空格播放或暂停，左右方向键切换素材">
@@ -1348,6 +1427,7 @@ export default function FormulaMaterialBrowser({
           <aside className={styles.largeAside} aria-label="大图预览分类">
             <p className={styles.largeAsideHint}>勾选后自动保存，可多选</p>
             {categoryPanel(true)}
+            {sourceHealthNotice}
             {movedOut && <p className={styles.largeMovedHint}>这条素材已移出当前文件夹；继续浏览会按移出前的位置找下一条。</p>}
           </aside>
         </div>

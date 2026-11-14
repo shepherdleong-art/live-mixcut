@@ -186,7 +186,15 @@ async function postRelocatedSource(
     redirect: 'error',
   });
   if (!response.ok) {
-    throw new Error(`原片重新定位失败（HTTP ${response.status}）`);
+    // 回环接口只返回可照做的中文原因（内容不一致/文件不存在等），把原因
+    // 带给渲染进程，避免用户只看到裸 HTTP 状态码。绝对路径仍只留在主进程。
+    const payload: unknown = await response.json().catch(() => null);
+    const message = payload && typeof payload === 'object'
+      && typeof (payload as { message?: unknown }).message === 'string'
+      && (payload as { message: string }).message.length <= 300
+      ? (payload as { message: string }).message
+      : `原片重新定位失败（HTTP ${response.status}）`;
+    throw new Error(message);
   }
   const payload: unknown = await response.json().catch(() => null);
   if (!isRelocateLinkedSourceResponse(payload)) {

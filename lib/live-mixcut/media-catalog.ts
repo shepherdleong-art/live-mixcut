@@ -16,6 +16,7 @@ import {
   syncAssetStatusFromSources,
   type BatchAssetSourceKind,
 } from './assets.ts';
+import { BatchDomainError } from './errors.ts';
 
 export type BatchAssetSourceHealth = 'healthy' | 'offline' | 'changed';
 
@@ -547,18 +548,38 @@ export async function registerManagedCopy(
 }
 
 export function listAssetSources(db: Database.Database, assetId: string): BatchAssetSourceView[] {
+  return listAssetSourcesForAssets(db, [assetId]).get(assetId) ?? [];
+}
+
+/** 批量读取来源视图（一次查询），供素材资料视图避免 N+1。 */
+export function listAssetSourcesForAssets(
+  db: Database.Database,
+  assetIds: ReadonlyArray<string>,
+): Map<string, BatchAssetSourceView[]> {
+  const ids = [...new Set(assetIds.filter((id) => typeof id === 'string' && id))];
+  const result = new Map<string, BatchAssetSourceView[]>();
+  if (ids.length === 0) return result;
+  const placeholders = ids.map(() => '?').join(', ');
   const rows = db.prepare(`
-    SELECT * FROM live_mixcut_asset_sources WHERE assetId = ? ORDER BY createdAt, id
-  `).all(assetId) as BatchAssetSourceRow[];
-  return rows.map((row) => ({
-    id: row.id,
-    assetId: row.assetId,
-    sourceKind: row.sourceKind,
-    locationJson: parseSourceLocation(row.sourceKind, row.locationJson),
-    health: row.health,
-    lastVerifiedIdentityJson: row.lastVerifiedIdentityJson ?? null,
-    createdAt: row.createdAt,
-  }));
+    SELECT * FROM live_mixcut_asset_sources
+    WHERE assetId IN (${placeholders})
+    ORDER BY createdAt, id
+  `).all(...ids) as BatchAssetSourceRow[];
+  for (const row of rows) {
+    const view: BatchAssetSourceView = {
+      id: row.id,
+      assetId: row.assetId,
+      sourceKind: row.sourceKind,
+      locationJson: parseSourceLocation(row.sourceKind, row.locationJson),
+      health: row.health,
+      lastVerifiedIdentityJson: row.lastVerifiedIdentityJson ?? null,
+      createdAt: row.createdAt,
+    };
+    const current = result.get(row.assetId);
+    if (current) current.push(view);
+    else result.set(row.assetId, [view]);
+  }
+  return result;
 }
 
 /**
@@ -715,6 +736,12 @@ export async function verifyAssetSources(db: Database.Database, assetId: string)
         const stat = lstatSync(filePath);
         if (stat.isFile() && !stat.isSymbolicLink()) {
           if (statMatchesIdentityJson(stat, row.lastVerifiedIdentityJson)) {
+            // 身份未变：信任上次完整核验。之前若因文件暂时缺失/不可读被标成
+            // offline，现在同一身份已回来必须恢复 healthy，否则界面会一直
+            // 显示离线，直到用户重新导入。
+            if (row.health !== 'healthy') {
+              db.prepare(`UPDATE live_mixcut_asset_sources SET health = 'healthy' WHERE id = ?`).run(row.id);
+            }
             continue;
           }
           const fingerprint = await computeFileSha256(filePath);
@@ -762,16 +789,31 @@ export async function relocateLinkedSource(
   if (!source) {
     throw new Error('链接来源不存在或不属于该素材');
   }
-  await inspectVideoFile(input.newFilePath);
+  // 完整核验：探测 + 整文件 SHA-256 前后必须是同一普通文件身份，防止读取
+  // 期间被替换。内容不同只允许登记为新素材，不能静默替换旧原片。
+  const { stat: before } = await inspectVideoFileWithIdentity(input.newFilePath);
   const fingerprint = await computeFileSha256(input.newFilePath);
+  let after: Stats;
+  try {
+    after = lstatSync(input.newFilePath);
+  } catch {
+    throw new BatchDomainError('conflict', '新位置文件在核验期间发生变化，未重新定位');
+  }
+  if (after.isSymbolicLink() || !after.isFile() || !sameFileIdentity(before, after)) {
+    throw new BatchDomainError('conflict', '新位置文件在核验期间发生变化，未重新定位');
+  }
   if (asset.contentFingerprint !== `sha256:${fingerprint}`) {
-    throw new Error('新位置文件内容与素材不一致,不能静默替换;如需使用新内容请登记为新素材');
+    throw new BatchDomainError(
+      'conflict',
+      '新位置文件内容与素材不一致，不能静默替换；如需使用新内容请登记为新素材',
+    );
   }
   const location: LinkedSourceLocation = {
     kind: 'linked',
     absolutePath: path.resolve(input.newFilePath),
   };
   const locationJson = JSON.stringify(location);
+  const identityJson = statIdentityJson(after);
   db.transaction(() => {
     const duplicate = db.prepare(`
       SELECT id FROM live_mixcut_asset_sources
@@ -781,8 +823,10 @@ export async function relocateLinkedSource(
       db.prepare(`DELETE FROM live_mixcut_asset_sources WHERE id = ?`).run(source.id);
     } else {
       db.prepare(`
-        UPDATE live_mixcut_asset_sources SET locationJson = ?, health = 'healthy' WHERE id = ?
-      `).run(locationJson, source.id);
+        UPDATE live_mixcut_asset_sources
+        SET locationJson = ?, health = 'healthy', lastVerifiedIdentityJson = ?
+        WHERE id = ?
+      `).run(locationJson, identityJson, source.id);
     }
   }).immediate();
   syncAssetStatusFromSources(db, assetId, input.now);
