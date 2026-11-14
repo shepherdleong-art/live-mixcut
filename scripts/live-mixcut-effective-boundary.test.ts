@@ -103,6 +103,18 @@ try {
     return organizeFormulaMaterialNotes(db, 'p', batch, { expectedRevision: revision, bindingIds: [bindingId] }, model);
   }
 
+  // 票 03 预留：复核状态和 usedAudioEvidence/reviewed 字段已进入类型，合法复核区间仍可派生。
+  {
+    const base = readVideoEffectiveBoundary({ kind: 'partial', startFrame: 5, endFrame: 13,
+      startEvidence: ['正式开始'], endEvidence: ['正式结束'], reason: '' }, frames, 4 * US, stepUs);
+    const reviewedPartial = { ...base, status: 'reviewed_partial' as const,
+      evidence: { ...base.evidence, reviewed: true, usedAudioEvidence: true } };
+    assert.deepEqual(videoEffectiveUsableRanges(reviewedPartial),
+      [{ startUs: US, endUs: 3 * US + Math.round(stepUs / 2), qualityScore: 1 }]);
+    assert.deepEqual(videoEffectiveUsableRanges({ ...base, status: 'reviewed_entire' as const, startUs: 0, endUs: 4 * US }),
+      [{ startUs: 0, endUs: 4 * US, qualityScore: 1 }]);
+  }
+
   // a) 模型明确整段有效。
   {
     const asset = await video('m57-entire');
