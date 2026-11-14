@@ -53,10 +53,8 @@ try {
   assert.match(formulaMaterialFolderPrompt(), /atmosphere_opening（氛围开头）/);
   assert.doesNotMatch(formulaMaterialFolderPrompt(), /空镜开头/);
 
-  // 旧库升级：用途行原样保留，归类方法默认旧版本。
+  // 先在 v17 旧库写入旧七类用途、绑定和归类记录，再升级，验证迁移原样保留。
   const options = { db, ...schemaUpgradeRuntimePaths(root) };
-  const readiness = await checkBatchProductionReadiness(options);
-  assert.equal(readiness.available, true);
   seedLiveMixcutProjects(options, ['p']);
   const batch = createBatchProduction(db, 'p', '八类用途验收', undefined, { planningMode: 'formula' });
   const { ensureFormulaCollection } = await import('../lib/live-mixcut/formula/collection-store.ts');
@@ -75,7 +73,7 @@ try {
   const blueBinding = registerFormulaAssetBinding(db, 'p', batch, { assetId: blue, sourcePath: '相机/G2_体验.mp4' });
   assert.ok(blueBinding.logicalCode);
 
-  // 旧七类用途数据（含氛围结尾）在 v18 后仍可读。
+  // 旧七类用途数据（含氛围结尾）写入 v17 库。
   db.prepare(`INSERT INTO live_mixcut_formula_material_folder_sets (collectionId,assetId,revision,updatedAt,origin)
     VALUES (?,?,?,?, 'ai')`).run(collection.id, red, 1, new Date().toISOString());
   db.prepare(`INSERT INTO live_mixcut_formula_material_folders (collectionId,assetId,folder,revision,updatedAt)
@@ -84,10 +82,16 @@ try {
     (collectionId,assetId,status,source,foldersJson,rejectedJson,reason,contentFingerprint,updatedAt)
     VALUES (?,?,'assigned','vision','["atmosphere_ending"]','[]','旧词表',?,?)`)
     .run(collection.id, red, redBinding.contentFingerprint, new Date().toISOString());
+
+  const readiness = await checkBatchProductionReadiness(options);
+  assert.equal(readiness.available, true);
   const oldMethod = db.prepare(`SELECT method FROM live_mixcut_formula_material_folder_classifications
     WHERE collectionId=? AND assetId=?`).get(collection.id, red) as { method: string };
   assert.equal(oldMethod.method, 'folders/1');
-  assert.deepEqual(readFormulaMaterialFolderItem(db, 'p', batch, red).folders, ['atmosphere_ending']);
+  assert.deepEqual(readFormulaMaterialFolderItem(db, 'p', batch, red).folders, ['atmosphere_ending'],
+    'v18 重建 folders 表后旧用途原样保留');
+  assert.equal(db.prepare(`SELECT count(*) AS count FROM live_mixcut_formula_asset_bindings`).get()?.count, 2,
+    '绑定在迁移后保留');
 
   // 新用途可以人工保存，且不会把氛围结尾复制成氛围开头。
   saveFormulaMaterialFolders(db, 'p', batch, {
