@@ -4,7 +4,7 @@ import { BatchDomainError } from '../errors.ts';
 import { createBatchProductionVersion, updateBatchProductionStatus } from '../versions.ts';
 import { createBatchExternalScript, snapshotScriptIntoBatch } from '../scripts.ts';
 import { createOutputPlan } from '../plans.ts';
-import { listAssetSources } from '../media-catalog.ts';
+import { listAssetSources, isFormalSourceKind } from '../media-catalog.ts';
 import { assertFormulaBatch, getFormulaCollection } from './collection-store.ts';
 import { readFormulaInputs, type FormulaImportedRow } from './import-store.ts';
 import { readFormulaSettings } from './settings-store.ts';
@@ -115,7 +115,8 @@ function captureInput(db: Database.Database, projectId: string, batchId: string,
     externalNarrations,
     // 这里只冻结可供核验的来源身份，不将 healthy 或 AI 文件名说明当成画面、台词及可用区间证明。
     mediaSources: [...new Set(index.bindings.map(binding => binding.assetId))].sort().map(assetId => ({ assetId,
-      sources: listAssetSources(db, assetId).filter(source => source.sourceKind === 'managed' && source.locationJson.kind === 'managed')
+      sources: listAssetSources(db, assetId).filter(source => isFormalSourceKind(source.sourceKind)
+        && (source.locationJson.kind === 'managed' || source.locationJson.kind === 'linked'))
         .map(source => ({ id: source.id, location: source.locationJson, health: source.health })) })),
     productionResources: resolveFormulaProductionResources(db, view.saved.settings.production),
     presentationProject: captureFormulaPresentationProject(db, projectId, batchId),

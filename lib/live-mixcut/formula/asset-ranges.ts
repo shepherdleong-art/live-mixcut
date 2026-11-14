@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { BatchDomainError } from '../errors.ts';
-import { listAssetSources } from '../media-catalog.ts';
+import { listAssetSources, isFormalSourceKind } from '../media-catalog.ts';
 import { assertFormulaBatch, getFormulaCollection } from './collection-store.ts';
 import { getFormulaMaterialIndex } from './material-bindings.ts';
 import { verifyFormulaCandidate, recheckFormulaCandidate } from './candidate-media.ts';
@@ -56,7 +56,7 @@ export async function saveFormulaAssetRanges(db: Database.Database, projectId: s
     return item;
   };
   readExpected();
-  const sources = listAssetSources(db, input.assetId).filter(source => source.sourceKind === 'managed')
+  const sources = listAssetSources(db, input.assetId).filter(source => isFormalSourceKind(source.sourceKind))
     .map(source => ({ id: source.id, location: source.locationJson }));
   const media = input.ranges.length ? await verifyFormulaCandidate(db, projectId, input.assetId, input.contentFingerprint, sources, signal) : null;
   if (input.ranges.length && !media) throw new BatchDomainError('conflict', '无法核验原片，文件可能缺失、损坏或内容已变化');

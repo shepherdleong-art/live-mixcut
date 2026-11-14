@@ -16,6 +16,7 @@ import {
 import { getFormulaMaterialIndex } from './material-bindings.ts';
 import { readFormulaInputs } from './import-store.ts';
 import { readFormulaEffectiveMaterialVoices } from './material-effective-voice.ts';
+import { FORMULA_MATERIAL_FOLDER_METHOD } from './material-folders.ts';
 
 export interface FormulaMaterialAnalysis {
   id: string;
@@ -118,6 +119,11 @@ export function saveFormulaMaterialAnalysis(db: Database.Database, projectId: st
   provider: { id: string; name: string; model: string };
 }): FormulaMaterialAnalysis {
   const range = pickFormulaUsableRange(input.analysis) ?? { inUs: 0, outUs: 0 };
+  // 保存边界就是词表版本的落点：旧分析不会被重新保存，只有新结果才补上当前版本；
+  // 这样旧缓存不会被误当成新词表结果，也不需要每个调用方自己记得填。
+  const storedAnalysis: VideoContentAnalysis = input.analysis.folders !== undefined && input.analysis.foldersMethod === undefined
+    ? { ...input.analysis, foldersMethod: FORMULA_MATERIAL_FOLDER_METHOD }
+    : input.analysis;
   // incomplete 以 0/0 落库（列 NOT NULL），由 analysis.boundary.status 区分，不伪造全片。
   // 素材时长用探测到的；旧分析没有时长，才退回正片边界或显式可用区间的结尾。
   const durationUs = input.analysis.durationUs ?? input.analysis.boundary?.endUs
@@ -132,7 +138,7 @@ export function saveFormulaMaterialAnalysis(db: Database.Database, projectId: st
       OR json_extract(live_mixcut_formula_material_analysis.analysisJson, '$.boundary.status') = 'incomplete'`)
     .run(randomUUID(), projectId, input.contentFingerprint, Math.round(durationUs), range.inUs, range.outUs,
       formulaAnalysisDescription(input.analysis), input.provider.id, input.provider.name, input.provider.model,
-      JSON.stringify(input.analysis), new Date().toISOString(), VIDEO_BOUNDARY_ANALYSIS_METHOD);
+      JSON.stringify(storedAnalysis), new Date().toISOString(), VIDEO_BOUNDARY_ANALYSIS_METHOD);
   return readFormulaMaterialAnalysis(db, projectId, input.contentFingerprint)!;
 }
 

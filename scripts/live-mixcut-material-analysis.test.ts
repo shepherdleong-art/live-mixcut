@@ -229,7 +229,10 @@ try {
   confirmFormulaImportSession(db, 'p', batchG, scriptsG.id, { expectedRevision: revisionG, excludedKeys: [] });
   assert.deepEqual(formulaMaterialAnalysisGap(db, 'p', batchG).missingCodes, ['P11'], '旧方法的分析要重做，生成前检查拦住');
   let notesG = readFormulaMaterialNotes(db, 'p', batchG);
-  assert.equal(notesG.items[0].analysis, null, '界面上显示为还没分析');
+  assert.equal(notesG.items[0].analysis?.legacy, true, '旧方法的分析只保留说明和缓存观察，不再当作现行边界');
+  assert.deepEqual([notesG.items[0].analysis?.usableInUs, notesG.items[0].analysis?.usableOutUs], [0, 0],
+    '旧方法不能继续提供有效片段');
+  assert.equal(notesG.items[0].needsModel, true, '显式分析仍要补现行正片边界');
   const sourceNameG = notesG.items[0].sourceName;
   const seenNames: Array<string | null | undefined> = [];
   const actionVision = { id: 'action-vision', name: '打点视觉', model: 'action/1',
@@ -416,6 +419,10 @@ try {
 
   console.log('formula-material-analysis: 每段只分析一次、换批次复用、口播补视觉、整池范围、生成前检查、失败重试、旧方法重做与底稿合并通过');
 } finally {
+  const { processLifecycle } = await import('../lib/process-lifecycle.ts');
+  for (const connection of processLifecycle.databases.values()) {
+    try { connection.close(); } catch { /* already closed */ }
+  }
   db.close();
   fs.rmSync(root, { recursive: true, force: true });
 }

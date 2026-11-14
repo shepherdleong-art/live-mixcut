@@ -28,6 +28,7 @@ import {
   readFormulaMaterialFolderClassifications, readFormulaMaterialFolderPrediction,
 } from './material-folder-store.ts';
 import type { FormulaMaterialFolder, FormulaMaterialFolderClassificationView } from './material-folders.ts';
+import { FORMULA_MATERIAL_FOLDER_METHOD } from './material-folders.ts';
 import {
   formulaSpeechCacheRange, listFormulaSourceSpeechCaches, readFormulaSourceSpeechCache, saveFormulaSourceSpeechCache,
   type FormulaSourceSpeechCache,
@@ -427,10 +428,12 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
       observed: voiceObservations.get(binding.assetId),
     });
     const voiceOver = resolvedVoice.status === 'yes';
-    // 新分析的 folders 可以直接本地归类；旧缓存没有用途字段时才需要文字模型补归类。
-    const analysisHasFolders = Boolean(analysis && Object.prototype.hasOwnProperty.call(analysis.analysis, 'folders'));
+    // 只有当前用途词表产生的 folders 才能在本地直接归类；旧词表要重新判断。
+    const analysisHasFolders = Boolean(analysis && analysis.analysis.foldersMethod === FORMULA_MATERIAL_FOLDER_METHOD
+      && Object.prototype.hasOwnProperty.call(analysis.analysis, 'folders'));
     const classificationTerminal = folderClassification
-      && ['assigned', 'empty', 'unknown'].includes(folderClassification.status);
+      && ['assigned', 'empty', 'unknown'].includes(folderClassification.status)
+      && folderClassification.method === FORMULA_MATERIAL_FOLDER_METHOD;
     // 非口播素材必须有现行方法的合法正片边界；incomplete 不能靠旧说明或动作打点冒充完成。
     const boundaryReady = Boolean(analysis && isFormulaAnalysisBoundaryComplete(analysis.analysis));
     const needsBoundary = !voiceOver && !boundaryReady;
@@ -443,6 +446,7 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
         folders: folderAssignment.folders,
         rejected: [],
         reason: '人工用途优先，AI 不再覆盖',
+        method: folderClassification?.method ?? FORMULA_MATERIAL_FOLDER_METHOD,
         source: folderClassification?.source ?? 'vision',
         analysisId: folderClassification?.analysisId ?? analysis?.id ?? null,
         provider: folderClassification?.provider ?? null,
@@ -607,16 +611,18 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
       if (!analysis) return true;
       return !item.voiceOver && !isFormulaAnalysisBoundaryComplete(analysis.analysis);
     });
-    // 归类缺口：没有人工用途、也没有完成的 AI 归类；旧缓存没有用途字段时还要补文字归类。
+    // 归类缺口：没有人工用途、也没有当前词表版本的完成归类；旧版本要按已有观察重判。
     const pendingClassification = candidates.filter(item => {
       const assignment = folderAssignments.get(item.source.assetId);
       if (assignment?.origin === 'manual') return false;
       const record = folderClassifications.get(item.source.assetId);
-      if (record && ['assigned', 'empty', 'unknown'].includes(record.status)) return false;
+      if (record && ['assigned', 'empty', 'unknown'].includes(record.status)
+        && record.method === FORMULA_MATERIAL_FOLDER_METHOD) return false;
       const analysis = analyses.get(item.source.contentFingerprint);
       const hasCachedFolders = Boolean(analysis
+        && analysis.analysis.foldersMethod === FORMULA_MATERIAL_FOLDER_METHOD
         && Object.prototype.hasOwnProperty.call(analysis.analysis, 'folders'));
-      // 新分析本身带用途且从未归类过：第一步可本地落库，不需要额外模型。
+      // 当前词表的新分析本身带用途且从未归类过：第一步可本地落库，不需要额外模型。
       return !(analysis && !record && hasCachedFolders);
     });
     const needsClassifier = pendingClassification.some(item => analyses.has(item.source.contentFingerprint));
@@ -812,8 +818,9 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
     return started.folderAssignments.get(item.source.assetId)?.origin === 'manual';
   }
   function classificationAlreadyDone(item: FormulaMaterialNoteItem): boolean {
-    const status = started.folderClassifications.get(item.source.assetId)?.status;
-    return Boolean(status && ['assigned', 'empty', 'unknown'].includes(status));
+    const record = started.folderClassifications.get(item.source.assetId);
+    return Boolean(record && ['assigned', 'empty', 'unknown'].includes(record.status)
+      && record.method === FORMULA_MATERIAL_FOLDER_METHOD);
   }
   function classifyFromRaw(item: FormulaMaterialNoteItem, raw: unknown,
     source: 'vision' | 'cached_observation', analysisId: string | null): void {
@@ -949,9 +956,10 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
         started.progress.classify.done += 1;
       } else {
         const cached = started.analyses.get(item.source.contentFingerprint);
-        // 上次归类已明确失败时不在本地重放同一份旧值；交给工作池里的文字
+        // 上次归类已明确失败或用了旧词表时，不在本地重放旧值；交给工作池里的文字
         // 补归类重试，避免一条失败记两次，也让“重试”真的调用模型。
         if (cached && !started.folderClassifications.has(item.source.assetId)
+          && cached.analysis.foldersMethod === FORMULA_MATERIAL_FOLDER_METHOD
           && Object.prototype.hasOwnProperty.call(cached.analysis, 'folders')) {
           classifyFromRaw(item, cached.analysis.folders, 'cached_observation', cached.id);
         }

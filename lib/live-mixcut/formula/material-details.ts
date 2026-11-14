@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { BatchDomainError } from '../errors.ts';
-import { listAssetSources } from '../media-catalog.ts';
+import { listAssetSources, isFormalSourceKind } from '../media-catalog.ts';
 import { normalizeLogicalCode } from './parse.ts';
 import {
   assertFormulaBatch,
@@ -225,7 +225,7 @@ export async function saveFormulaMaterialDetails(
       throw new BatchDomainError('invalid_input', '有效片段起点必须小于终点');
     }
     const sources = listAssetSources(db, input.assetId)
-      .filter(source => source.sourceKind === 'managed')
+      .filter(source => isFormalSourceKind(source.sourceKind))
       .map(source => ({ id: source.id, location: source.locationJson }));
     candidate = await verifyFormulaCandidate(db, projectId, input.assetId, beforeItem.contentFingerprint, sources,
       options.signal ?? new AbortController().signal);
