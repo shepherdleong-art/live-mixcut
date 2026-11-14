@@ -336,7 +336,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
     <div className={browserStyles.toolsPopover}>
       {notice}
       <h2 className="sr-only">素材文件夹与画面分析</h2>
-      <p className="text-xs leading-5 text-ink-secondary">导入原始视频后按七类用途浏览；分类勾选即保存，不移动或重命名原文件。没有编号的素材自动获得软件编号，全部可用原片默认参与画面分析和自动归类，口播取段仍按实际原声。</p>
+      <p className="text-xs leading-5 text-ink-secondary">导入原始视频后按八类用途浏览；分类勾选即保存，不移动或重命名原文件。没有编号的素材自动获得软件编号，全部可用原片默认参与画面分析和自动归类，口播取段仍按实际原声。</p>
       {aiControls}
       <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-hairline bg-surface px-2 py-1.5">
         <p className="text-xs font-medium text-ink">导入素材</p>

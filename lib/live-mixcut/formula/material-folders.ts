@@ -2,17 +2,24 @@
  * 素材文件夹（用途分类）的稳定词表与公开查询类型。
  *
  * 这里是纯定义，客户端和服务端都可以安全导入。「全部素材」和「未分类」
- * 是查询入口，不是存储用途；实际可保存的只有下面七类。
+ * 是查询入口，不是存储用途；实际可保存的只有下面八类。
  */
 export const FORMULA_MATERIAL_FOLDERS = [
   { id: 'hook_opening', label: '钩子开头', description: '开头用来抓住注意力的强冲突、反差或悬念画面' },
   { id: 'pain_opening', label: '痛点开头', description: '开头直接呈现用户痛点、麻烦或不满意场景' },
   { id: 'speech_opening', label: '口播开头', description: '开头有人对镜头说话，适合用口播抓住注意力' },
+  { id: 'atmosphere_opening', label: '氛围开头', description: '适合开场的整体外观、空间氛围、人物状态或产品就位画面；不要求强冲突、痛点或卖点验证' },
   { id: 'selling_process', label: '卖点过程验证', description: '演示产品功能、材质、效果或使用过程的卖点画面' },
   { id: 'experience_process', label: '体验过程验证', description: '人物实际体验、试坐、试用产品并给出真实反应的过程' },
   { id: 'promo_ending', label: '促销结尾', description: '适合放在结尾的促销、价格、优惠或行动号召画面' },
   { id: 'atmosphere_ending', label: '氛围结尾', description: '适合放在结尾的氛围、收束或品牌感画面' },
 ] as const;
+
+/**
+ * 用途词表与归类提示的独立版本。词表或提示结构变化时递增；旧版本的
+ * assigned/empty/unknown 不再算完成，显式分析时按已有观察重新判断。
+ */
+export const FORMULA_MATERIAL_FOLDER_METHOD = 'folders/2';
 
 export type FormulaMaterialFolder = typeof FORMULA_MATERIAL_FOLDERS[number]['id'];
 export type FormulaMaterialFolderQuery = 'all' | 'uncategorized' | FormulaMaterialFolder;
@@ -64,6 +71,8 @@ export interface FormulaMaterialFolderClassificationView {
   /** 词表外或格式错误里被丢弃的原值；排查用。 */
   rejected: string[];
   reason: string | null;
+  /** 这次归类使用的词表/提示版本；旧版本在显式分析时会重新判断。 */
+  method: string;
   source: 'vision' | 'cached_observation';
   analysisId: string | null;
   provider: { id: string; name: string; model: string } | null;
