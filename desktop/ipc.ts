@@ -1,6 +1,7 @@
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 
 import type { DesktopBridge, ThemePreference } from './bridge-types';
+import { normalizeLinkedImportContext, type LinkedImportContext } from './import-contract';
 
 export const CHANNELS = {
   platform: 'desktop:platform',
@@ -34,8 +35,8 @@ export type RevealItemResult = Awaited<
 
 export interface DesktopIpcHandlers {
   platform(): DesktopPlatform;
-  chooseMediaFiles(): Promise<MediaSelectionResult>;
-  chooseFolder(): Promise<FolderSelectionResult>;
+  chooseMediaFiles(context?: LinkedImportContext): Promise<MediaSelectionResult>;
+  chooseFolder(context?: LinkedImportContext): Promise<FolderSelectionResult>;
   getAppVersion(): string;
   relocateLinkedSource(assetId: string, sourceId: string): Promise<RelocateLinkedSourceResult>;
   openFolder(relativePath: string): Promise<OpenFolderResult>;
@@ -92,11 +93,11 @@ export function registerIpcHandlers(options: RegisterIpcOptions): () => void {
   );
   ipcMain.handle(
     CHANNELS.chooseMediaFiles,
-    protectedHandler(() => options.handlers.chooseMediaFiles()),
+    protectedHandler((context: unknown) => options.handlers.chooseMediaFiles(normalizeLinkedImportContext(context))),
   );
   ipcMain.handle(
     CHANNELS.chooseFolder,
-    protectedHandler(() => options.handlers.chooseFolder()),
+    protectedHandler((context: unknown) => options.handlers.chooseFolder(normalizeLinkedImportContext(context))),
   );
   ipcMain.handle(
     CHANNELS.getAppVersion,

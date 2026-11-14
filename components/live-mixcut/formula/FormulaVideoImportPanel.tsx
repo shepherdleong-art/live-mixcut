@@ -1,9 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { FormulaMaterialIndex } from '@/lib/live-mixcut/formula/material-bindings';
 import type { FormulaMaterialNoteItem, FormulaMaterialNotesView, FormulaMaterialProgressView } from '@/lib/live-mixcut/formula/material-notes';
 import type { FormulaMaterialView } from '@/lib/live-mixcut/formula/material-view';
+import type { DesktopBridge, LinkedImportProgress } from '@/desktop/bridge-types';
 import { groupFormulaVideoUploads } from '@/lib/live-mixcut/formula/video-upload';
 import { fingerprintsEqual } from '@/lib/live-mixcut/fingerprint-format';
 import FormulaMaterialBrowser from './FormulaMaterialBrowser';
@@ -11,6 +12,15 @@ import browserStyles from './formula-material-browser.module.css';
 
 type MaterialModel = { id: string; name: string; model: string };
 type NotesView = FormulaMaterialNotesView & { videoProviders?: MaterialModel[] };
+
+// 桌面桥接是外部环境事实，不是 React 状态；浏览器永远返回 null。
+const subscribeDesktopBridge = () => () => {};
+const readDesktopBridge = (): DesktopBridge | null => (
+  typeof window === 'undefined'
+    ? null
+    : (window as Window & { desktopBridge?: DesktopBridge }).desktopBridge ?? null
+);
+const readServerDesktopBridge = (): DesktopBridge | null => null;
 
 function needsVision(items: readonly FormulaMaterialNoteItem[], bindingIds: readonly string[]): boolean {
   const selected = new Set(bindingIds);
@@ -41,6 +51,10 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [organizing, setOrganizing] = useState(false);
+  const desktopBridge = useSyncExternalStore(subscribeDesktopBridge, readDesktopBridge, readServerDesktopBridge);
+  const [linkedBusy, setLinkedBusy] = useState(false);
+  const [linkedProgress, setLinkedProgress] = useState<LinkedImportProgress | null>(null);
+  const [linkedResult, setLinkedResult] = useState<{ imported: number; skipped: number; failed: Array<{ name: string; message: string }> } | null>(null);
   const [error, setError] = useState('');
   const [progress, setProgress] = useState('');
   const [failures, setFailures] = useState<Array<{ file: File; message: string }>>([]);
@@ -105,6 +119,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
   }, [materialsUrl, notesUrl, viewUrl, inputRevision]);
   const running = notes?.run?.state === 'running';
   const items = notes?.items ?? [];
+  const importBusy = busy || linkedBusy;
   const analysisBindingIds = notes?.defaultSelection ?? [];
   const models = notes?.videoProviders;
   const selectedModelId = models?.some(model => model.id === aiModelId) ? aiModelId : '';
@@ -203,6 +218,44 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
   }, [running, organizing, notesUrl, loadNotes, loadView]);
   useEffect(() => () => { controllerRef.current?.abort(); organizeRef.current?.abort(); }, []);
 
+  // 原生桥接只在桌面壳里存在；浏览器继续用文件输入回退。
+  useEffect(() => {
+    const onLinkedProgress = (event: Event): void => {
+      const detail = (event as CustomEvent<LinkedImportProgress>).detail;
+      if (!detail || typeof detail.name !== 'string' || !Number.isInteger(detail.completed)) return;
+      setLinkedProgress(detail);
+    };
+    window.addEventListener('creative-studio:linked-import-progress', onLinkedProgress);
+    return () => window.removeEventListener('creative-studio:linked-import-progress', onLinkedProgress);
+  }, []);
+
+  /**
+   * 桌面原路径登记：路径只由原生选择器产生，主进程逐条调用受桌面密钥保护的
+   * 回环接口。这里只显示 basename 和逐条状态，不在渲染进程拼本机路径。
+   */
+  async function importLinkedSelection(kind: 'files' | 'folder') {
+    const bridge = desktopBridge;
+    if (!bridge || linkedBusy || readOnly) return;
+    setLinkedBusy(true); setError(''); setLinkedResult(null); setLinkedProgress(null); setProgress('');
+    try {
+      const result = kind === 'files'
+        ? await bridge.chooseMediaFiles({ batchId })
+        : await bridge.chooseFolder({ batchId });
+      if (!result) return; // 取消文件夹选择
+      const failed = result.failed.map(item => ({ name: item.name, message: item.message }));
+      setLinkedResult({ imported: result.imported, skipped: result.skipped, failed });
+      setProgress(`本次登记 ${result.imported} 个原片，已存在 ${result.skipped} 个，失败 ${failed.length} 个。`);
+      if (result.total > 0) {
+        await Promise.all([loadIndex(), loadNotes(), loadView()]);
+        await onChanged();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '原片登记失败');
+    } finally {
+      setLinkedBusy(false);
+    }
+  }
+
   async function upload(files: File[]) {
     if (!index || controllerRef.current) return;
     const controller = new AbortController();
@@ -288,23 +341,53 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
       <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-hairline bg-surface px-2 py-1.5">
         <p className="text-xs font-medium text-ink">导入素材</p>
         <div className="flex flex-wrap gap-2">
-          <label className={`inline-flex cursor-pointer items-center rounded-lg border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus-within:ring-2 focus-within:ring-accent ${busy || !index ? 'opacity-50' : 'hover:bg-surface-subtle'}`}><span>选择视频</span>
-            <input className="sr-only" type="file" multiple accept=".mp4,.mov,.avi,.webm" aria-label="选择实拍视频" disabled={busy || !index}
-              onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; if (files.length) void upload(files); }} />
-          </label>
-          <label className={`inline-flex cursor-pointer items-center rounded-lg border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus-within:ring-2 focus-within:ring-accent ${busy || !index ? 'opacity-50' : 'hover:bg-surface-subtle'}`}><span>选择文件夹</span>
-            <input className="sr-only" type="file" multiple {...{ webkitdirectory: '' }} aria-label="选择实拍文件夹" disabled={busy || !index}
-              onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; if (files.length) void upload(files); }} />
-          </label>
+          {desktopBridge ? <>
+            <button type="button" className="btn-secondary" disabled={importBusy || !index} onClick={() => void importLinkedSelection('files')}>选择视频</button>
+            <button type="button" className="btn-secondary" disabled={importBusy || !index} onClick={() => void importLinkedSelection('folder')}>选择文件夹</button>
+          </> : <>
+            <label className={`inline-flex cursor-pointer items-center rounded-lg border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus-within:ring-2 focus-within:ring-accent ${importBusy || !index ? 'opacity-50' : 'hover:bg-surface-subtle'}`}><span>选择视频</span>
+              <input className="sr-only" type="file" multiple accept=".mp4,.mov,.avi,.webm" aria-label="选择实拍视频" disabled={importBusy || !index}
+                onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; if (files.length) void upload(files); }} />
+            </label>
+            <label className={`inline-flex cursor-pointer items-center rounded-lg border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus-within:ring-2 focus-within:ring-accent ${importBusy || !index ? 'opacity-50' : 'hover:bg-surface-subtle'}`}><span>选择文件夹</span>
+              <input className="sr-only" type="file" multiple {...{ webkitdirectory: '' }} aria-label="选择实拍文件夹" disabled={importBusy || !index}
+                onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; if (files.length) void upload(files); }} />
+            </label>
+          </>}
         </div>
+        {desktopBridge && <p className="w-full text-xs leading-5 text-ink-secondary">桌面端默认登记原片、不复制：原文件名、位置和内容保持不变，不在原片旁生成转码或缓存文件。</p>}
+        {desktopBridge && linkedProgress && <p role="status" className="text-xs text-ink-secondary">
+          {linkedProgress.status === 'processing'
+            ? `正在核验 ${linkedProgress.name}（第 ${linkedProgress.completed + 1} / ${linkedProgress.total} 条）`
+            : linkedProgress.status === 'imported'
+              ? `已登记原片 ${linkedProgress.completed} / ${linkedProgress.total}：${linkedProgress.name}`
+              : linkedProgress.status === 'skipped'
+                ? `已存在 ${linkedProgress.completed} / ${linkedProgress.total}：${linkedProgress.name}`
+                : `登记失败 ${linkedProgress.completed} / ${linkedProgress.total}：${linkedProgress.name}`}
+        </p>}
         {progress && <p role="status" className="text-xs text-ink-secondary">{progress}</p>}
         {uploading && <button type="button" className="btn-secondary" onClick={() => controllerRef.current?.abort()}>停止本次导入</button>}
-        <details className="ml-auto text-xs text-ink-secondary"><summary className="cursor-pointer">格式与重复导入</summary>
+        {desktopBridge ? <details className="w-full text-xs text-ink-secondary"><summary className="cursor-pointer">托管复制（会把文件复制到工作台）</summary>
+          <div className="mt-1 flex flex-wrap gap-2">
+            <label className={`inline-flex cursor-pointer items-center rounded-lg border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus-within:ring-2 focus-within:ring-accent ${importBusy || !index ? 'opacity-50' : 'hover:bg-surface-subtle'}`}><span>选择视频并复制</span>
+              <input className="sr-only" type="file" multiple accept=".mp4,.mov,.avi,.webm" aria-label="选择实拍视频并托管复制" disabled={importBusy || !index}
+                onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; if (files.length) void upload(files); }} />
+            </label>
+            <label className={`inline-flex cursor-pointer items-center rounded-lg border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink focus-within:ring-2 focus-within:ring-accent ${importBusy || !index ? 'opacity-50' : 'hover:bg-surface-subtle'}`}><span>选择文件夹并复制</span>
+              <input className="sr-only" type="file" multiple {...{ webkitdirectory: '' }} aria-label="选择实拍文件夹并托管复制" disabled={importBusy || !index}
+                onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; if (files.length) void upload(files); }} />
+            </label>
+          </div>
+          <p className="mt-1 max-w-xl">这条备选会把原片复制到工作台托管；单文件不超过 256 MiB，每次请求不超过 100 个文件、512 MiB。关闭页面后可重新选择原文件夹，已保存且内容相同的文件会跳过。</p>
+        </details> : <details className="ml-auto text-xs text-ink-secondary"><summary className="cursor-pointer">格式与重复导入</summary>
           <p className="mt-1 max-w-xl">单文件不超过 256 MiB；每次请求不超过 100 个文件、512 MiB。关闭页面后可重新选择原文件夹，已保存且内容相同的文件会跳过。同内容的新来源不重复算一条素材；同名但内容不同会分别保存。</p>
-        </details>
+        </details>}
+        {linkedResult && linkedResult.failed.length > 0 && <ul className="max-h-28 w-full overflow-auto text-xs text-fail">
+          {linkedResult.failed.map((item, i) => <li key={i}>{item.name}：{item.message}</li>)}
+        </ul>}
         {failures.length > 0 && <div className="space-y-2">
           <ul className="max-h-28 w-full overflow-auto text-xs text-fail">{failures.map((item, i) => <li key={i}>{item.file.webkitRelativePath || item.file.name}：{item.message}</li>)}</ul>
-          <button type="button" className="btn-secondary" disabled={busy} onClick={() => void upload(failures.map(item => item.file))}>重试未完成文件</button>
+          <button type="button" className="btn-secondary" disabled={importBusy} onClick={() => void upload(failures.map(item => item.file))}>重试未完成文件</button>
         </div>}
       </div>
       {error && <p role="alert" className="mt-2 text-sm text-fail">{error}</p>}
