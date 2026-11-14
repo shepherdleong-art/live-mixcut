@@ -13,6 +13,7 @@ import { VIDEO_ACTION_ANALYSIS_METHOD, type VideoContentAnalysis } from '../../m
 import { getFormulaMaterialIndex } from './material-bindings.ts';
 import { readFormulaInputs } from './import-store.ts';
 import { readFormulaEffectiveMaterialVoices } from './material-effective-voice.ts';
+import { FORMULA_MATERIAL_FOLDER_METHOD } from './material-folders.ts';
 
 export interface FormulaMaterialAnalysis {
   id: string;
@@ -99,6 +100,11 @@ export function saveFormulaMaterialAnalysis(db: Database.Database, projectId: st
   provider: { id: string; name: string; model: string };
 }): FormulaMaterialAnalysis {
   const range = pickFormulaUsableRange(input.analysis);
+  // 保存边界就是词表版本的落点：旧分析不会被重新保存，只有新结果才补上当前版本；
+  // 这样旧缓存不会被误当成新词表结果，也不需要每个调用方自己记得填。
+  const storedAnalysis: VideoContentAnalysis = input.analysis.folders !== undefined && input.analysis.foldersMethod === undefined
+    ? { ...input.analysis, foldersMethod: FORMULA_MATERIAL_FOLDER_METHOD }
+    : input.analysis;
   // 有效片段可能停在结尾之前，素材时长要用探测到的；旧分析没有时长，才退回有效片段的结尾。
   const durationUs = input.analysis.durationUs ?? input.analysis.usableRanges.reduce((max, item) => Math.max(max, item.endUs), 0);
   db.prepare(`INSERT INTO live_mixcut_formula_material_analysis
@@ -110,7 +116,7 @@ export function saveFormulaMaterialAnalysis(db: Database.Database, projectId: st
     WHERE json_extract(live_mixcut_formula_material_analysis.analysisJson, '$.method') IS NOT ?`)
     .run(randomUUID(), projectId, input.contentFingerprint, Math.round(durationUs), range.inUs, range.outUs,
       formulaAnalysisDescription(input.analysis), input.provider.id, input.provider.name, input.provider.model,
-      JSON.stringify(input.analysis), new Date().toISOString(), VIDEO_ACTION_ANALYSIS_METHOD);
+      JSON.stringify(storedAnalysis), new Date().toISOString(), VIDEO_ACTION_ANALYSIS_METHOD);
   return readFormulaMaterialAnalysis(db, projectId, input.contentFingerprint)!;
 }
 

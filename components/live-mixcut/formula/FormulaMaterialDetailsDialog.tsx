@@ -444,7 +444,7 @@ export default function FormulaMaterialDetailsDialog({
                 ? <p className="text-xs leading-5 text-ink-secondary">已自动归入：{classificationLabels.join('、')}
                   {classification.reason ? `。${classification.reason}` : ''}</p>
                 : classification.status === 'empty'
-                  ? <p className="text-xs leading-5 text-ink-secondary">未分类：{classification.reason || '没有适用七类用途'}。未分类仍可取用。</p>
+                  ? <p className="text-xs leading-5 text-ink-secondary">未分类：{classification.reason || '没有适用八类用途'}。未分类仍可取用。</p>
                   : classification.status === 'unknown'
                     ? <p className="text-xs leading-5 text-warn">候选用途不在固定词表：{classification.reason || '未识别'}。未分类仍可取用。</p>
                     : <p className="text-xs leading-5 text-fail">自动归类失败：{classification.reason || '可重新分析重试'}。画面资料已保留，关闭后用「分析素材」重试。</p>}

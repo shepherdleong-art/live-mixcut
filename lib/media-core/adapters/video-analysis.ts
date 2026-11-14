@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { runFfmpeg, probeDurationSec } from '../../ffmpeg.ts';
+import { FORMULA_MATERIAL_FOLDER_METHOD } from '../../live-mixcut/formula/material-folders.ts';
 import {
   buildVideoAnalysisPrompt, buildVideoFolderClassificationPrompt, videoActionFrameLabel, videoActionFrameStepUs,
   VIDEO_ACTION_MAX_FRAMES, VIDEO_ANALYSIS_SYSTEM_PROMPT, VIDEO_FOLDER_CLASSIFICATION_SYSTEM_PROMPT,
@@ -53,6 +54,8 @@ export interface VideoContentAnalysis {
   speechObservation?: VideoSpeechObservation;
   /** 模型给的原始用途值，未做词表校验；服务端归类时统一去重、记录词表外值。 */
   folders?: unknown;
+  /** 产生 folders 时使用的用途词表版本；旧分析没有该字段，视为旧词表。 */
+  foldersMethod?: string;
 }
 
 export interface VideoSpeechObservation {
@@ -174,7 +177,7 @@ export async function analyzeVideoWithVision(input: {
     scenes: [{ startUs: 0, endUs: durationUs, description: action.description || summary, labels: semanticTags, qualityScore: 1 }],
     action,
     speechObservation,
-    ...('folders' in raw ? { folders: raw.folders } : {}),
+    ...('folders' in raw ? { folders: raw.folders, foldersMethod: FORMULA_MATERIAL_FOLDER_METHOD } : {}),
   };
 }
 

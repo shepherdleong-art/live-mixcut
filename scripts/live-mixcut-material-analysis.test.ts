@@ -416,6 +416,10 @@ try {
 
   console.log('formula-material-analysis: 每段只分析一次、换批次复用、口播补视觉、整池范围、生成前检查、失败重试、旧方法重做与底稿合并通过');
 } finally {
+  const { processLifecycle } = await import('../lib/process-lifecycle.ts');
+  for (const connection of processLifecycle.databases.values()) {
+    try { connection.close(); } catch { /* already closed */ }
+  }
   db.close();
   fs.rmSync(root, { recursive: true, force: true });
 }
