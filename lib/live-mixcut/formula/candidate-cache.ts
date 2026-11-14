@@ -7,7 +7,7 @@
  */
 import type Database from 'better-sqlite3';
 import { verifyFormulaCandidate, recheckFormulaCandidate,
-  type FormulaCandidateSource, type FormulaVerifiedCandidate } from './candidate-media.ts';
+  type FormulaCandidateSource, type FormulaVerifiedCandidate, type VerifyFormulaCandidateOptions } from './candidate-media.ts';
 
 const caches = new WeakMap<Database.Database, Map<string, Promise<FormulaVerifiedCandidate | null>>>();
 
@@ -17,17 +17,19 @@ function cacheFor(db: Database.Database): Map<string, Promise<FormulaVerifiedCan
   return cache;
 }
 
-function key(projectId: string, assetId: string, contentFingerprint: string): string {
-  return `${projectId}\u0000${assetId}\u0000${contentFingerprint}`;
+/** fast 与 strict 分开缓存：严格调用绝不能复用快速路径的结论，反之亦然。 */
+function key(projectId: string, assetId: string, contentFingerprint: string, fast: boolean): string {
+  return `${projectId}\u0000${assetId}\u0000${contentFingerprint}\u0000${fast ? 'fast' : 'strict'}`;
 }
 
 export function verifyFormulaCandidateCached(db: Database.Database, projectId: string, assetId: string,
-  contentFingerprint: string, sources: FormulaCandidateSource[], signal: AbortSignal): Promise<FormulaVerifiedCandidate | null> {
+  contentFingerprint: string, sources: FormulaCandidateSource[], signal: AbortSignal,
+  options: VerifyFormulaCandidateOptions = {}): Promise<FormulaVerifiedCandidate | null> {
   const cache = cacheFor(db);
-  const cacheKey = key(projectId, assetId, contentFingerprint);
+  const cacheKey = key(projectId, assetId, contentFingerprint, options.fast === true);
   const existing = cache.get(cacheKey);
   if (existing) return existing;
-  const pending = verifyFormulaCandidate(db, projectId, assetId, contentFingerprint, sources, signal)
+  const pending = verifyFormulaCandidate(db, projectId, assetId, contentFingerprint, sources, signal, options)
     .then(candidate => {
       // 核验不过的文件不作长期缓存：补回原片后重试能重新核验。
       if (!candidate) cache.delete(cacheKey);
@@ -42,7 +44,9 @@ export function recheckFormulaCandidateCached(db: Database.Database, projectId: 
   try {
     recheckFormulaCandidate(db, projectId, candidate);
   } catch (error) {
-    cacheFor(db).delete(key(projectId, candidate.assetId, candidate.contentFingerprint));
+    // 两种核验模式的结果都要作废，避免下一次重试复用旧身份。
+    cacheFor(db).delete(key(projectId, candidate.assetId, candidate.contentFingerprint, true));
+    cacheFor(db).delete(key(projectId, candidate.assetId, candidate.contentFingerprint, false));
     throw error;
   }
 }

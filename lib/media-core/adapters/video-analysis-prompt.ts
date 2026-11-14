@@ -59,6 +59,8 @@ export function buildVideoBoundaryReviewPrompt(input: {
     .map(([key, value]) => `素材表 ${key}：${value.trim()}`).filter(row => !row.endsWith('：'));
   const headFrames = input.frames.filter(frame => frame.edge === 'head');
   const tailFrames = input.frames.filter(frame => frame.edge === 'tail');
+  const partialInitial = (input.boundary.status === 'partial' || input.boundary.status === 'reviewed_partial')
+    && input.boundary.startUs !== null && input.boundary.endUs !== null;
   const cues = input.speech?.cues ?? [];
   const cueLines = cues.length
     ? cues.map(cue => `- ${cue.window === 'head' ? '开头' : '结尾'} ${(cue.startUs / 1_000_000).toFixed(2)}–${(cue.endUs / 1_000_000).toFixed(2)} 秒：「${cue.text}」`)
@@ -78,6 +80,10 @@ export function buildVideoBoundaryReviewPrompt(input: {
       + `每 ${(input.headWindowUs.intervalUs / 1_000_000).toFixed(2)} 秒一张。`,
     `- 结尾候选窗口 ${seconds(input.tailWindowUs.startUs)}–${seconds(input.tailWindowUs.endUs)}，${tailFrames.length} 张图，`
       + `每 ${(input.tailWindowUs.intervalUs / 1_000_000).toFixed(2)} 秒一张。`,
+    partialInitial
+      ? `- 初判是合法部分区间：开头窗口围绕初判起点 ${seconds(input.boundary.startUs)}，`
+        + `结尾窗口围绕初判终点 ${seconds(input.boundary.endUs)}；复核只确认或收紧，不能无依据扩大。`
+      : '',
     '每张图前面写了编号、绝对时间和属于开头还是结尾；图片按时间顺序排列。',
     '',
     `初判状态：${input.boundary.status}；初判有效区间：${seconds(input.boundary.startUs)}–${seconds(input.boundary.endUs)}。`,

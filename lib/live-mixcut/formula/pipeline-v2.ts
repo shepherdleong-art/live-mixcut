@@ -340,7 +340,7 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
         : item.range?.mediaDurationUs ?? item.analysis?.durationUs ?? durations.get(selectedAssetId) ?? 0;
       const isVo = item.voiceOver;
       // 口播有实际原声时只受人工区间和原声起止约束；口播当纯画面用时，才和非口播一样
-      // 使用视觉边界。没有合法 boundary 的非口播素材不会得到可用区间。
+      // 使用视觉边界。没有合法 boundary 的非口播素材不会得到有效片段。
       const manual = isVo ? manualRangeForGeneration(request, item.assetId, item.contentFingerprint) : null;
       const usable = isVo && spoken
         ? { inUs: manual?.inUs ?? 0, outUs: manual?.outUs ?? durationUs }

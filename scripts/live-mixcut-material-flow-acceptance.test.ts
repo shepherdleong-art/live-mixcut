@@ -430,7 +430,7 @@ try {
   ]);
   assert.equal(notes.run?.state, 'completed', `显式分析失败：${notes.run?.message ?? ''}`);
   assert.equal(counters.analyze, 7, '显式分析只对七条素材各调用一次画面模型');
-  assert.equal(counters.review, 2, '初判整段和首尾有口令人声的两条各复核一次');
+  assert.equal(counters.review, 1, '初判整段的一条触发复核；正常台词不再触发');
   assert.equal(counters.speech, 1, '仅口播素材调用一次可控原声识别');
   assert.equal(counters.unexpectedFetch, 0, '不能调用任何真实收费服务');
 

@@ -40,11 +40,13 @@ try {
   const { assignFormulaVoice } = await import('../lib/live-mixcut/scheduling/voice.ts');
   const { arrangeFormulaTime } = await import('../lib/live-mixcut/scheduling/arrange-time.ts');
   const {
-    readVideoEffectiveBoundary, reviewVideoBoundaryWithVision, videoActionFrameStepUs,
+    readVideoEffectiveBoundary, readVideoBoundaryReview, reviewVideoBoundaryWithVision, videoActionFrameStepUs,
     videoBoundaryReviewNeeded, videoBoundaryReviewWindows, videoEffectiveUsableRanges,
-    VIDEO_ACTION_MAX_FRAMES, VIDEO_BOUNDARY_REVIEW_FRAMES_PER_EDGE, VIDEO_BOUNDARY_ANALYSIS_METHOD,
+    VIDEO_ACTION_MAX_FRAMES, VIDEO_BOUNDARY_REVIEW_FRAMES_PER_EDGE, VIDEO_BOUNDARY_REVIEW_MAX_FRAMES,
+    VIDEO_BOUNDARY_ANALYSIS_METHOD,
   } = await import('../lib/media-core/adapters/video-analysis.ts');
   type VideoBoundarySpeechContext = import('../lib/media-core/adapters/video-analysis.ts').VideoBoundarySpeechContext;
+  type VideoEffectiveBoundary = import('../lib/media-core/adapters/video-analysis.ts').VideoEffectiveBoundary;
   type VideoContentAnalysis = import('../lib/media-core/adapters/video-analysis.ts').VideoContentAnalysis;
   type VideoContentModel = import('../lib/media-core/adapters/video-analysis.ts').VideoContentModel;
 
@@ -101,6 +103,18 @@ try {
       startFrame: undefined, endFrame: undefined,
       startEvidence: [], endEvidence: [], startReason: '', endReason: '',
       reason: '复核判断', audioUsed: false, ...extras,
+    };
+  }
+
+  function speechContext(
+    cues: VideoBoundarySpeechContext['cues'],
+    cleaned: Partial<NonNullable<VideoBoundarySpeechContext['cleaned']>> = {},
+  ): VideoBoundarySpeechContext {
+    return {
+      cues,
+      cleaned: {
+        headCutEndUs: null, tailCutStartUs: null, removedHead: [], removedTail: [], ...cleaned,
+      },
     };
   }
 
@@ -175,6 +189,23 @@ try {
     const short = videoBoundaryReviewWindows(4 * US);
     assert.deepEqual(short.head, { startUs: 0, endUs: 2 * US });
     assert.deepEqual(short.tail, { startUs: 2 * US, endUs: 4 * US });
+    // 初判是合法部分区间时，窗口围绕初判起止，不再固定看文件首尾。
+    const midPartial: VideoEffectiveBoundary = {
+      status: 'partial', startUs: 6 * US, endUs: 14 * US,
+      evidence: { startReason: '', endReason: '', startEvidence: [], endEvidence: [], usedAudioEvidence: false, reviewed: false },
+      raw: null, corrections: [],
+    };
+    const mid = videoBoundaryReviewWindows(20 * US, midPartial);
+    assert.deepEqual(mid.head, { startUs: 3_500_000, endUs: 8_500_000 }, '开头窗口围绕初判起点');
+    assert.deepEqual(mid.tail, { startUs: 11_500_000, endUs: 16_500_000 }, '结尾窗口围绕初判终点');
+    assert.equal(mid.headFrames, VIDEO_BOUNDARY_REVIEW_FRAMES_PER_EDGE);
+    assert.equal(mid.tailFrames, VIDEO_BOUNDARY_REVIEW_FRAMES_PER_EDGE);
+    assert.ok(mid.totalFrames <= VIDEO_BOUNDARY_REVIEW_MAX_FRAMES, '局部窗口总数不超上限');
+    assert.equal(mid.head.endUs <= mid.tail.startUs, true, '两个局部窗口不能重叠');
+    // 初判整段时仍看文件首尾。
+    const entirePartial = videoBoundaryReviewWindows(20 * US, { ...midPartial, status: 'model_entire', startUs: 0, endUs: 20 * US });
+    assert.deepEqual(entirePartial.head, { startUs: 0, endUs: 5 * US });
+    assert.deepEqual(entirePartial.tail, { startUs: 15 * US, endUs: 20 * US });
   }
 
   // 2) 触发条件：初判整段、首尾可疑、边界缺失/非法、抽帧过疏。
@@ -188,8 +219,19 @@ try {
     }, frames, 4 * US, stepUs);
     assert.equal(videoBoundaryReviewNeeded({ boundary: cleanPartial, durationUs: 4 * US, frameStepUs: stepUs }), false,
       '普通部分区间不重复花钱');
+    const normalSpeech = speechContext([
+      { text: '好舒服', startUs: 3_400_000, endUs: 3_800_000, window: 'tail' },
+    ]);
     assert.equal(videoBoundaryReviewNeeded({ boundary: cleanPartial, durationUs: 4 * US, frameStepUs: stepUs,
-      hasSpeechCue: true }), true, '首尾出现口令迹象要复核');
+      speech: normalSpeech }), false, '正常台词不能触发复核');
+    const commandSpeech = speechContext([
+      { text: 'cut', startUs: 3_500_000, endUs: 3_700_000, window: 'tail' },
+    ]);
+    assert.equal(videoBoundaryReviewNeeded({ boundary: cleanPartial, durationUs: 4 * US, frameStepUs: stepUs,
+      speech: commandSpeech }), true, '首尾出现口令要复核');
+    assert.equal(videoBoundaryReviewNeeded({ boundary: cleanPartial, durationUs: 4 * US, frameStepUs: stepUs,
+      speech: speechContext([], { removedHead: ['再来'], removedTail: ['好'] }) }), true,
+    '清洗事实里的首尾口令也要复核');
     const occluded = readVideoEffectiveBoundary({
       kind: 'partial', startFrame: 5, endFrame: 13,
       startEvidence: ['门框遮挡结束'], endEvidence: ['正式内容结束'], reason: '',
@@ -202,11 +244,16 @@ try {
     }, frames, 4 * US, stepUs);
     assert.equal(videoBoundaryReviewNeeded({ boundary: tailClapper, durationUs: 4 * US, frameStepUs: stepUs }), true,
       '首尾有口令/松懈/撤镜迹象要复核');
+    const newSuspicious = readVideoEffectiveBoundary({
+      kind: 'partial', startFrame: 2, endFrame: 13,
+      startEvidence: ['镜头下移', '虚焦'], endEvidence: ['走出画面'], reason: '',
+    }, frames, 4 * US, stepUs);
+    assert.equal(videoBoundaryReviewNeeded({ boundary: newSuspicious, durationUs: 4 * US, frameStepUs: stepUs }), true,
+      '画面退出/遮挡/曝光等首尾可疑迹象要复核');
     const missing = readVideoEffectiveBoundary(undefined, frames, 4 * US, stepUs);
     assert.equal(videoBoundaryReviewNeeded({ boundary: missing, durationUs: 4 * US, frameStepUs: stepUs }), true,
       '边界缺失或非法要复核');
-    assert.equal(videoBoundaryReviewNeeded({ boundary: entire, durationUs: 4 * US, frameStepUs: stepUs,
-      hasSpeechCue: false }), true);
+    assert.equal(videoBoundaryReviewNeeded({ boundary: entire, durationUs: 4 * US, frameStepUs: stepUs }), true);
     const reviewed = { ...entire, status: 'reviewed_entire' as const,
       evidence: { ...entire.evidence, reviewed: true } };
     assert.equal(videoBoundaryReviewNeeded({ boundary: reviewed, durationUs: 4 * US, frameStepUs: stepUs }), false,
@@ -297,6 +344,40 @@ try {
     assert.equal(notExpanded.review?.kind, 'entire');
   }
 
+  // 4b) 初判合法部分区间：复核窗口围绕初判起止，而不是文件首尾。
+  {
+    const media = await video('review-mid-partial', 20);
+    const initial: VideoEffectiveBoundary = {
+      status: 'partial', startUs: 6 * US, endUs: 14 * US,
+      evidence: { startReason: '正式内容开始', endReason: '正式内容结束', startEvidence: ['正式构图'], endEvidence: ['表达完成'], usedAudioEvidence: false, reviewed: false },
+      raw: { kind: 'partial' }, corrections: [],
+    };
+    let capturedPrompt = '';
+    const reviewed = await reviewVideoBoundaryWithVision({
+      filePath: media.file, cacheDir: path.join(root, 'mid-partial-cache'), durationUs: 20 * US, boundary: initial,
+      provider: { id: 'fixture', model: 'boundary-review/1' },
+      complete: async call => {
+        capturedPrompt = call.userPrompt;
+        reviewCalls.push({ label: 'mid-partial', images: call.images, userPrompt: call.userPrompt });
+        return reviewRaw('entire');
+      },
+    });
+    assert.deepEqual(reviewed.review?.request?.headWindowUs, [3_500_000, 8_500_000],
+      '中段部分区间的复核开头窗口必须覆盖初判起点');
+    assert.deepEqual(reviewed.review?.request?.tailWindowUs, [11_500_000, 16_500_000],
+      '中段部分区间的复核结尾窗口必须覆盖初判终点');
+    assert.match(capturedPrompt, /围绕初判起点/, '提示词要说明窗口围绕初判起止');
+    assert.equal(reviewed.status, 'reviewed_partial');
+    assert.deepEqual([reviewed.startUs, reviewed.endUs], [6 * US, 14 * US], '复核整段倾向不能扩大合法部分区间');
+    const call = reviewCalls.at(-1)!;
+    for (const image of call.images) {
+      const match = /^图(\d+)（(\d+\.\d{2}) 秒，(开头|结尾)）$/.exec(image.label)!;
+      const timeUs = Math.round(Number(match[2]) * US);
+      if (match[3] === '开头') assert.ok(timeUs >= 3_500_000 && timeUs <= 8_500_000, `开头图不应离开初判起点窗口：${image.label}`);
+      else assert.ok(timeUs >= 11_500_000 && timeUs <= 16_500_000, `结尾图不应离开初判终点窗口：${image.label}`);
+    }
+  }
+
   // 5) 复核无法确定：记为 incomplete，不能兜底整段。
   {
     const media = await video('review-uncertain', 4);
@@ -346,6 +427,16 @@ try {
     assert.equal(reviewed.review?.audio.used, true);
     assert.equal(reviewed.review?.audio.cueCount, 1);
     assert.equal(reviewed.review?.request?.headWindowUs[1], windows.head.endUs);
+    // 只有模型明确 audioUsed=true 才记为使用声音证据；缺失/非 true 一律 false。
+    const missingAudioFlag = readVideoBoundaryReview({ kind: 'entire' }, {
+      frames: [], windows, durationUs: 12 * US, initial, speech,
+    });
+    assert.equal(missingAudioFlag.evidence.usedAudioEvidence, false,
+      '模型没有明确返回 audioUsed=true 时不能记为使用声音证据');
+    const explicitAudioFlag = readVideoBoundaryReview({ kind: 'entire', audioUsed: true }, {
+      frames: [], windows, durationUs: 12 * US, initial, speech,
+    });
+    assert.equal(explicitAudioFlag.evidence.usedAudioEvidence, true, '模型明确 audioUsed=true 才记为声音证据');
   }
 
   // 7) 同一次「分析素材」内自动复核：确认整段 → reviewed_entire，进度分阶段。

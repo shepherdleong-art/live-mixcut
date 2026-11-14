@@ -20,7 +20,7 @@ import {
  * - 只按内容指纹和版本化规格复用，不进入 live_mixcut_asset_sources；
  * - 正式生成/导出仍读取原片。
  */
-export type PreviewProxyStatus = 'not_needed' | 'ready' | 'generating' | 'failed';
+export type PreviewProxyStatus = 'not_needed' | 'pending' | 'ready' | 'generating' | 'failed';
 
 /**
  * 代理规格版本。参数变化必须推进版本号，否则旧缓存会被错误复用。
@@ -455,7 +455,7 @@ function maybeCleanupOpportunistically(): void {
   void cleanupAssetPreviewProxyCache().catch(() => undefined);
 }
 
-function publishStatus(absolutePath: string): void {
+function clearProxyFailure(absolutePath: string): void {
   lastFailures.delete(absolutePath);
 }
 
@@ -488,7 +488,7 @@ export async function ensureAssetPreviewProxy(
 
   const absolutePath = previewProxyAbsolutePath(request.assetId, request.fingerprint);
   maybeCleanupOpportunistically();
-  publishStatus(absolutePath);
+  clearProxyFailure(absolutePath);
   const existing = inflight.get(absolutePath);
   if (existing) return existing;
 
@@ -516,7 +516,7 @@ async function generateProxy(
       try {
         const stat = fs.lstatSync(absolutePath);
         if (stat.isFile() && !stat.isSymbolicLink() && stat.size > 0) {
-          publishStatus(absolutePath);
+          clearProxyFailure(absolutePath);
           return { status: 'ready', absolutePath, relativePath };
         }
       } catch {
@@ -585,7 +585,7 @@ async function generateProxy(
       const current = fs.existsSync(absolutePath) ? fs.lstatSync(absolutePath) : null;
       if (!current || !current.isFile() || current.size <= 0) throw error;
     }
-    publishStatus(absolutePath);
+    clearProxyFailure(absolutePath);
     return { status: 'ready', absolutePath, relativePath };
   } catch (error) {
     const cancelled = options.signal?.aborted === true || (error instanceof Error && /取消|abort/i.test(error.message));
@@ -624,5 +624,6 @@ export function getPreviewProxyStatus(
   }
   if (lastFailures.has(absolutePath)) return 'failed';
   if (isLeaseActive(absolutePath, Date.now(), PREVIEW_PROXY_LEASE_TTL_MS)) return 'generating';
-  return 'generating';
+  // 需要代理、尚未生成、没有失败也没有活动租约/在飞任务：明确说 pending，不伪装成 generating。
+  return 'pending';
 }

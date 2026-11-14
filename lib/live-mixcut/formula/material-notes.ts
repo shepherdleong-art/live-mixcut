@@ -331,11 +331,14 @@ function boundaryReviewIsPending(analysis: VideoContentAnalysis | null | undefin
   if (!analysis?.boundary) return false;
   const durationUs = analysis.durationUs ?? 0;
   if (!(durationUs > 0)) return false;
-  const speech = cache ? formulaBoundarySpeechContext(cache, plannedLine, videoBoundaryReviewWindows(durationUs)) : null;
+  // 复核窗口按初判边界：合法部分区间围绕初判起止；整段/未完成才看文件首尾。
+  const speech = cache
+    ? formulaBoundarySpeechContext(cache, plannedLine, videoBoundaryReviewWindows(durationUs, analysis.boundary))
+    : null;
   return videoBoundaryReviewNeeded({
     boundary: analysis.boundary, durationUs,
     frameStepUs: analysis.frameStepUs ?? analysis.action?.stepUs ?? null,
-    hasSpeechCue: Boolean(speech?.cues.length),
+    speech,
   });
 }
 interface ProfileRow {
@@ -1101,7 +1104,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
         if (!visionModel) throw new BatchDomainError('invalid_input', '请选择支持画面理解的模型');
         assertRunActive();
         candidate = await waitWithSignal(verifyFormulaCandidateCached(db, projectId, item.source.assetId, item.source.contentFingerprint,
-          listAssetSources(db, item.source.assetId).map(source => ({ id: source.id, location: source.locationJson })), signal), itemSignal);
+          listAssetSources(db, item.source.assetId).map(source => ({ id: source.id, location: source.locationJson })), signal, { fast: true }), itemSignal);
         if (!candidate) throw new BatchDomainError('invalid_input', '原片无法核验，请检查素材后重试');
         const cacheDir = path.join(dataRoot(), 'storage', 'live-mixcut', 'analysis', started.id, item.bindingId);
         try {
@@ -1212,7 +1215,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
       try {
         assertRunActive();
         const candidate = await waitWithSignal(verifyFormulaCandidateCached(db, projectId, item.source.assetId, item.source.contentFingerprint,
-          listAssetSources(db, item.source.assetId).map(source => ({ id: source.id, location: source.locationJson })), signal), itemSignal);
+          listAssetSources(db, item.source.assetId).map(source => ({ id: source.id, location: source.locationJson })), signal, { fast: true }), itemSignal);
         if (!candidate) throw new BatchDomainError('invalid_input', '原片无法核验，请检查素材后重试');
         const speechService = resolveFormulaSpeechService(started.speechService);
         const controlledSpeechService: SpeechTranscriptionAdapter = {
@@ -1360,7 +1363,8 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
           const cache = evidenceSpeechCaches.get(item.source.contentFingerprint);
           const durationUs = entry.analysis.durationUs ?? 0;
           const speech = cache && durationUs > 0
-            ? formulaBoundarySpeechContext(cache, item.plannedLine, videoBoundaryReviewWindows(durationUs)) : null;
+            ? formulaBoundarySpeechContext(cache, item.plannedLine,
+              videoBoundaryReviewWindows(durationUs, entry.analysis.boundary)) : null;
           if (!boundaryReviewIsPending(entry.analysis, cache, item.plannedLine)) return [];
           return [{ item, speech }];
         })

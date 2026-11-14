@@ -276,6 +276,13 @@ try {
   const proxyHashBefore = await computeFileSha256(proxyPath);
   const mediaRootBefore = snapshotDirectory(mediaRoot);
 
+  // 需要代理、尚未生成、没有失败/租约/在飞任务时必须是 pending，不能伪装成 generating。
+  assert.equal(
+    getPreviewProxyStatus(proxyAssetId, `sha256:${proxyHashBefore}`, true),
+    'pending',
+    '未生成且无失败、无活动租约时必须报告 pending',
+  );
+
   const proxyResponse = await previewRoutes.GET(previewRequest(proxyAssetId), {
     params: Promise.resolve({ assetId: proxyAssetId }),
   });
@@ -381,6 +388,73 @@ try {
     .find(binding => binding.assetId === proxyAssetId);
   assert.equal(proxyBinding?.available, true);
   assert.equal(allSources.length, 1, '生成代理不能新增素材来源');
+
+  // ---------------------------------------------------------------------------
+  // 4b. 分析/原声核验快速路径：身份一致时不整文件哈希；缺失/变化/非健康回退严格核验。
+  // ---------------------------------------------------------------------------
+  const analysisPath = await video(path.join(mediaRoot, 'analysis-fast.mp4'), 'olive');
+  const analysisAssetId = await registerLinkedSource(getDb(), project.id, {
+    filePath: analysisPath, displayName: 'analysis-fast.mp4',
+  });
+  bindAsset(analysisAssetId, 'analysis-fast.mp4');
+  const analysisSource = sourceOf(analysisAssetId)!;
+  const analysisFingerprint = `sha256:${await computeFileSha256(analysisPath)}`;
+  const analysisSources = listAssetSources(getDb(), analysisAssetId)
+    .map(source => ({ id: source.id, location: source.locationJson }));
+  let analysisHashCalls = 0;
+  const countedAnalysisHash = async (filePath: string): Promise<string> => {
+    analysisHashCalls += 1;
+    return computeFileSha256(filePath);
+  };
+
+  analysisHashCalls = 0;
+  const fastCandidate = await verifyFormulaCandidate(getDb(), project.id, analysisAssetId,
+    analysisFingerprint, analysisSources, new AbortController().signal,
+    { fast: true, hashFile: countedAnalysisHash });
+  assert.ok(fastCandidate, '身份一致时分析核验仍必须成功');
+  assert.equal(analysisHashCalls, 0, '身份一致的分析/原声核验不能整文件哈希');
+  assert.ok(fastCandidate!.media.durationUs > 0, '快速路径仍必须做媒体探测');
+
+  analysisHashCalls = 0;
+  const strictCandidate = await verifyFormulaCandidate(getDb(), project.id, analysisAssetId,
+    analysisFingerprint, analysisSources, new AbortController().signal,
+    { hashFile: countedAnalysisHash });
+  assert.ok(strictCandidate, '严格核验必须成功');
+  assert.ok(analysisHashCalls >= 2, `strict 路径必须保留完整 Hash，实际 ${analysisHashCalls}`);
+
+  // 身份缺失：退回严格核验，并重新持久化身份供下一次快速路径使用。
+  getDb().prepare('UPDATE live_mixcut_asset_sources SET lastVerifiedIdentityJson = NULL WHERE id = ?').run(analysisSource.id);
+  analysisHashCalls = 0;
+  const refilled = await verifyFormulaCandidate(getDb(), project.id, analysisAssetId,
+    analysisFingerprint, analysisSources, new AbortController().signal,
+    { fast: true, hashFile: countedAnalysisHash });
+  assert.ok(refilled, '身份缺失时必须回退严格核验并成功');
+  assert.ok(analysisHashCalls >= 2, `身份缺失时必须重新完整读取，实际 ${analysisHashCalls}`);
+  assert.ok(sourceOf(analysisAssetId)!.lastVerifiedIdentityJson, '严格核验后必须刷新可复用身份');
+  analysisHashCalls = 0;
+  await verifyFormulaCandidate(getDb(), project.id, analysisAssetId,
+    analysisFingerprint, analysisSources, new AbortController().signal,
+    { fast: true, hashFile: countedAnalysisHash });
+  assert.equal(analysisHashCalls, 0, '身份刷新后的下一次分析核验回到快速路径');
+
+  // 身份变化：退回严格核验。
+  fs.utimesSync(analysisPath, new Date(), new Date(Date.now() + 5_000));
+  analysisHashCalls = 0;
+  const touchedCandidate = await verifyFormulaCandidate(getDb(), project.id, analysisAssetId,
+    analysisFingerprint, analysisSources, new AbortController().signal,
+    { fast: true, hashFile: countedAnalysisHash });
+  assert.ok(touchedCandidate, '身份变化但内容未变时必须完成严格核验');
+  assert.ok(analysisHashCalls >= 2, `身份不一致时必须重新完整读取，实际 ${analysisHashCalls}`);
+
+  // 来源非 healthy：即使身份一致也不能走快速路径。
+  getDb().prepare(`UPDATE live_mixcut_asset_sources SET health = 'offline' WHERE id = ?`).run(analysisSource.id);
+  analysisHashCalls = 0;
+  const unhealthyCandidate = await verifyFormulaCandidate(getDb(), project.id, analysisAssetId,
+    analysisFingerprint, analysisSources, new AbortController().signal,
+    { fast: true, hashFile: countedAnalysisHash });
+  assert.ok(unhealthyCandidate, '来源非 healthy 时严格核验仍可确认文件内容');
+  assert.ok(analysisHashCalls >= 2, `来源非 healthy 时必须重新完整读取，实际 ${analysisHashCalls}`);
+  getDb().prepare(`UPDATE live_mixcut_asset_sources SET health = 'healthy' WHERE id = ?`).run(analysisSource.id);
 
   // 代理就绪但原片离线：正式候选必须失败，不能借代理冒充可生成来源。
   const recoveredProxy = await ensureAssetPreviewProxy(proxyRequest);
