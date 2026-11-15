@@ -219,8 +219,8 @@ try {
     const step60 = videoActionFrameStepUs(60 * US);
     assert.deepEqual(windows.head, { startUs: 0, endUs: 5 * US });
     assert.deepEqual(windows.tail, { startUs: 55 * US, endUs: 60 * US });
-    assert.equal(windows.headFrames, Math.ceil(5 * US / step60));
-    assert.equal(windows.tailFrames, Math.ceil(5 * US / step60));
+    assert.equal(windows.headFrames, Math.max(12, Math.ceil(5 * US / step60)));
+    assert.equal(windows.tailFrames, Math.max(12, Math.ceil(5 * US / step60)));
     assert.ok(windows.headIntervalUs <= step60, '开头复核间隔不能比全片初判更疏');
     assert.ok(windows.tailIntervalUs <= step60, '结尾复核间隔不能比全片初判更疏');
     assert.ok(windows.totalFrames <= VIDEO_ACTION_MAX_FRAMES, '单次复核图片数不超过全片一次请求上限');

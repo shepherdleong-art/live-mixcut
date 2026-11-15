@@ -1297,6 +1297,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
             durationUs: entry.analysis.durationUs ?? candidate.media.durationUs,
             boundary: initialBoundary, speech: job.speech,
             frameStepUs: entry.analysis.frameStepUs ?? entry.analysis.action?.stepUs ?? null,
+            startUs: entry.analysis.videoStartUs ?? 0,
             sourceName: item.source.filename, logicalCode: item.source.logicalCode,
             materialFields: item.source.table?.fields ?? {},
           }), true);

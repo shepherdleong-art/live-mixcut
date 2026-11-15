@@ -155,7 +155,7 @@ try {
 
   // 上游最多接受 50 张图；末尾端点占一张，因此按 49 个间隔计算，不能发出 51 张。
   assert.equal(VIDEO_ACTION_MAX_FRAMES, 50);
-  assert.equal(videoActionFrameStepUs(12_250_000), 250_000);
+  assert.equal(videoActionFrameStepUs(12_250_000), 300_000);
   assert.equal(videoActionFrameStepUs(12_500_000), 300_000);
   assert.equal(videoActionFrameStepUs(12_750_000), 300_000);
   assert.equal(videoActionFrameStepUs(27_800_000), 600_000);

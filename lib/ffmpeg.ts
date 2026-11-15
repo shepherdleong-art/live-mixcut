@@ -263,21 +263,32 @@ export async function probeDurationSec(filePath: string, options: { signal?: Abo
 }
 
 /**
- * 视频流自身的时长。相机原片的音轨可能比画面长，容器时长会把“素材结尾”
+ * 视频流自身的时长和起点。相机原片的音轨可能比画面长，容器时长会把“素材结尾”
  * 撑到没有画面的位置；抽帧、正片边界和端点覆盖都以最后可解码画面为准。
- * ffprobe 读不到视频流时长时退回容器时长，端点探测仍会按实际画面判断覆盖。
+ * start_time 非 0 的容器（MPEG-TS 等）用它把 showinfo 的绝对时间换算回 0 起点。
+ * ffprobe 读不到时退回容器时长、起点 0，端点探测仍会按实际画面判断覆盖。
  */
-export async function probeVideoStreamDurationSec(filePath: string, options: { signal?: AbortSignal } = {}): Promise<number> {
+export async function probeVideoStreamTiming(filePath: string, options: { signal?: AbortSignal } = {}):
+Promise<{ durationUs: number; startUs: number }> {
   try {
     const result = await captureMediaOutput(resolveFfprobeCandidatePath(),
-      ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=duration', '-of', 'csv=p=0', filePath],
+      ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=duration,start_time', '-of', 'json', filePath],
       { signal: options.signal, timeoutMs: PROBE_DURATION_FFPROBE_TIMEOUT_MS });
-    const duration = parseFloat(result.stdout.trim());
-    if (result.code === 0 && Number.isFinite(duration) && duration > 0) return duration;
+    const parsed = JSON.parse(result.stdout) as { streams?: Array<{ duration?: string; start_time?: string }> };
+    const duration = parseFloat(parsed.streams?.[0]?.duration ?? '');
+    const start = parseFloat(parsed.streams?.[0]?.start_time ?? '');
+    if (result.code === 0 && Number.isFinite(duration) && duration > 0) {
+      return { durationUs: Math.round(duration * 1_000_000), startUs: Number.isFinite(start) ? Math.round(start * 1_000_000) : 0 };
+    }
   } catch (error) {
     if (processLifecycle.shuttingDown || options.signal?.aborted || (error instanceof Error && error.name === 'AbortError')) throw error;
   }
-  return probeDurationSec(filePath, options);
+  return { durationUs: Math.round((await probeDurationSec(filePath, options)) * 1_000_000), startUs: 0 };
+}
+
+/** 视频流时长；需要同时换算绝对时间时用 probeVideoStreamTiming。 */
+export async function probeVideoStreamDurationSec(filePath: string, options: { signal?: AbortSignal } = {}): Promise<number> {
+  return (await probeVideoStreamTiming(filePath, options)).durationUs / 1_000_000;
 }
 
 export interface VideoMediaProbe {

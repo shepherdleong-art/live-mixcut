@@ -242,7 +242,9 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
     // 片尾：符合结尾用途且满足硬条件的非口播素材 → 公式里没用上的镜头 →
     // 全景展示 → 全景体验，都用过了就重复用。没有结尾用途时后三类保持原顺序。
     // 首选池都短得不能当画面时，才退回其余非口播素材，保证片尾仍有画面。
-    const preferred = [...endingPool, ...spare, ...widePool, ...wideExperiencePool];
+    // 同一文件可能同时属于多个池子；按第一次出现的优先级去重，避免重复项抬高被抽中概率。
+    const preferred = [...new Map([...endingPool, ...spare, ...widePool, ...wideExperiencePool]
+      .map(file => [file.assetId, file] as const)).values()];
     let index = 0;
     return (excluded) => {
       for (const pool of [preferred, nonVoPool]) {

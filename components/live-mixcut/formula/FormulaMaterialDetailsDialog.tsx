@@ -151,8 +151,9 @@ export default function FormulaMaterialDetailsDialog({
   }, [busy, onClose]);
 
   const selectedSource = item.sources.find(source => source.bindingId === bindingId) ?? item.sources[0];
-  const durationUs = item.analysis?.durationUs ?? item.range?.mediaDurationUs
-    ?? note.speech?.durationUs ?? null;
+  // 人工区间和原声按原片实际时长校验；画面分析的时长只到视频流末尾，音轨可能更长。
+  const durationUs = item.range?.mediaDurationUs ?? note.speech?.durationUs
+    ?? item.analysis?.durationUs ?? null;
   const action = item.analysis?.action;
   const boundary = item.analysis?.boundary;
   const boundaryLabel = boundary

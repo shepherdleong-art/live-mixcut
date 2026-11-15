@@ -18,14 +18,14 @@ export const VIDEO_ACTION_MAX_FRAMES = 50;
 export const VIDEO_BOUNDARY_REVIEW_FRAMES_PER_EDGE = 24;
 /** 首尾候选窗口最长各 5 秒；短素材两个窗口各占一半。 */
 export const VIDEO_BOUNDARY_REVIEW_EDGE_WINDOW_US = 5_000_000;
-export const VIDEO_BOUNDARY_REVIEW_MAX_FRAMES = 50;
+export const VIDEO_BOUNDARY_REVIEW_MAX_FRAMES = VIDEO_ACTION_MAX_FRAMES;
 
 /**
  * 12.25 秒以内每 0.25 秒一张；更长的素材最多 50 张。
- * 最后一张真实可解码画面固定补一张，因此按 49 个网格间隔计算，避免第 51 张。
+ * 网格最多 48 张，留两张给真实首末端点，避免第 51 张触发裁剪后出现假“间隔过疏”。
  */
 export function videoActionFrameStepUs(durationUs: number): number {
-  return Math.max(250_000, Math.ceil(durationUs / (VIDEO_ACTION_MAX_FRAMES - 1) / 50_000) * 50_000);
+  return Math.max(250_000, Math.ceil(durationUs / (VIDEO_ACTION_MAX_FRAMES - 2) / 50_000) * 50_000);
 }
 
 export function videoActionFrameLabel(frame: VideoActionFrame): string {

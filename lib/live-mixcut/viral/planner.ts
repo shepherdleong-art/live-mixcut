@@ -92,10 +92,11 @@ interface RankedShot {
   rank: number;
 }
 
-/** 一次选择的结果。 */
+/** 一次选择的结果。placement 表示这次越级是为位置用途，而不是查重。 */
 interface ChainPick {
   shot: RankedShot;
   how: 'top' | 'beyond' | 'weak' | 'relaxed';
+  placement?: boolean;
 }
 
 interface SlotDraft {
@@ -396,7 +397,7 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
       if (!matches.length) return null;
       const allowed = (item: RankedShot): boolean => hardOk(item.group.code, isFirstLine) && overlapOk(item.group.code);
       const pick = leastUsedSort(matches.filter(allowed))[0] ?? null;
-      return pick ? { shot: pick, how: 'top' } : null;
+      return pick ? { shot: pick, how: pick.rank > options.topK ? 'beyond' : 'top', placement: true } : null;
     };
 
     /** 最后一行优先结尾用途，其次才沿用全景展示/全景体验；都只在够贴的候选里优先。 */
@@ -416,9 +417,9 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
         if (wideFitting.length) {
           const allowed = (item: RankedShot): boolean => hardOk(item.group.code, isFirstLine) && overlapOk(item.group.code);
           const widePick = leastUsedSort(wideFitting.filter(allowed))[0] ?? null;
-          if (widePick) return { shot: widePick, how: 'top' };
+          if (widePick) return { shot: widePick, how: widePick.rank > options.topK ? 'beyond' : 'top', placement: true };
           const relaxedWide = leastUsedSort(wideFitting.filter(item => hardOk(item.group.code, isFirstLine)))[0] ?? null;
-          if (relaxedWide) return { shot: relaxedWide, how: 'relaxed' };
+          if (relaxedWide) return { shot: relaxedWide, how: 'relaxed', placement: true };
         }
       }
       return runChain(pool, code => hardOk(code, isFirstLine));
@@ -667,7 +668,9 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
               placementFlags.push({
                 level: 'yellow',
                 kind: 'fit',
-                text: `前 ${options.topK} 个够贴的镜头都会违反查重，超出前 ${options.topK} 个，改用第 ${picked.shot.rank} 名`,
+                text: picked.placement
+                  ? `为了位置适配，超出前 ${options.topK} 个，改用第 ${picked.shot.rank} 名`
+                  : `前 ${options.topK} 个够贴的镜头都会违反查重，超出前 ${options.topK} 个，改用第 ${picked.shot.rank} 名`,
               });
             } else if (picked.how === 'weak') {
               placementFlags.push({

@@ -437,7 +437,7 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
   assert.ok(ending.every(clip => clip.logicalCode !== 'D1'), 'D1 已在公式里用过，结尾不重复用');
 }
 
-// ⑩.3 仅结尾用途的口播素材不进入结尾补镜；仍先用公式没用上的 non-VO 镜头。
+// ⑩.3 仅结尾用途的口播素材不进入结尾补镜；仍先用公式没用上的非口播镜头。
 {
   const vo = material('VO1', [file('VO1', { duration: 8, speech: speech('现场的话', 1, 4) })], { voLine: '现场的话' });
   const endingVoice = material('VO2', [file('VO2', { duration: 8, speech: speech('另一段现场的话', 1, 4) })],

@@ -64,15 +64,3 @@ export function formulaPlacementTier(facts: FormulaPlacementFacts, placement: Fo
   }
   return 3;
 }
-
-/** 按位置层级稳定排序；同层保持调用方原来的顺序。 */
-export function orderByFormulaPlacement<T>(
-  items: readonly T[],
-  placement: FormulaMaterialPlacement,
-  factsOf: (item: T) => FormulaPlacementFacts,
-): T[] {
-  return items
-    .map((item, index) => ({ item, index, tier: formulaPlacementTier(factsOf(item), placement) }))
-    .sort((left, right) => left.tier - right.tier || left.index - right.index)
-    .map(entry => entry.item);
-}
