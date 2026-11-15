@@ -330,7 +330,8 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
           voLine: plannedLineOf(request, selectedAssetId ?? ''), wide: item?.wide ?? false,
           wideExperience: item?.wideExperience ?? false,
           // 没选中来源时不回填素材级并集，避免另一份来源的平台替这份缺片放宽限制。
-          platforms: platform ? [] : item?.platforms ?? [] });
+          // 旧快照可能没有用途字段；没有就按无用途处理，不能回读今天的资料。
+          platforms: platform ? [] : item?.platforms ?? [], folders: [...(item?.folders ?? [])] });
         continue;
       }
       const entry = speech.get(selectedAssetId);
@@ -356,7 +357,7 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
       }
       materials.push({ logicalCode, kind: materialKindForGeneration(request, logicalCode, selectedAssetId),
         files: file ? [file] : [], isVo, voLine: item.plannedLine, wide: item.wide,
-        wideExperience: item.wideExperience, platforms: [...source.platforms] });
+        wideExperience: item.wideExperience, platforms: [...source.platforms], folders: [...(item.folders ?? [])] });
     }
 
     for (const item of [...snapshot.view.items].sort((left, right) => left.assetId.localeCompare(right.assetId))) {
@@ -378,7 +379,7 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
       materials.push({ logicalCode: source.logicalCode,
         kind: materialKindForGeneration(request, source.logicalCode, item.assetId), files: [file],
         isVo: false, voLine: null, wide: item.wide, wideExperience: item.wideExperience,
-        platforms: [...source.platforms] });
+        platforms: [...source.platforms], folders: [...(item.folders ?? [])] });
     }
     return materials;
   }

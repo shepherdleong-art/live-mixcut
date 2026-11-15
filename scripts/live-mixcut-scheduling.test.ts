@@ -32,10 +32,11 @@ function file(assetId: string, options: { in?: number; out?: number; duration?: 
 }
 
 function material(code: string, files: SchedulingFile[], options: {
-  voLine?: string; wide?: boolean; wideExperience?: boolean;
+  voLine?: string; wide?: boolean; wideExperience?: boolean; folders?: SchedulingSlotMaterial['folders'];
 } = {}): SchedulingSlotMaterial {
   return { logicalCode: code, kind: code.replace(/\d+$/, ''), files, isVo: /^VO/i.test(code),
-    voLine: options.voLine ?? null, wide: options.wide ?? false, wideExperience: options.wideExperience ?? false };
+    voLine: options.voLine ?? null, wide: options.wide ?? false, wideExperience: options.wideExperience ?? false,
+    folders: options.folders };
 }
 
 function words(text: string, startUs: number, endUs: number): SchedulingWord[] {
@@ -389,6 +390,68 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
   const { timeline } = build(input, 2);
   const ending = timeline.clips.filter(clip => clip.kind === 'filler' && clip.fillerCause === 'ending');
   assert.equal(ending[0].logicalCode, 'W1', '公式镜头用完了就用全景展示');
+}
+
+// ⑩.1 结尾镜头优先符合结尾用途且满足硬条件的素材，排在 spare、全景展示、全景体验之前。
+{
+  const vo = material('VO1', [file('VO1', { duration: 8, speech: speech('现场的话', 1, 4) })], { voLine: '现场的话' });
+  const materials = [
+    material('P1', [file('P1')]),
+    material('P2', [file('P2')]),
+    vo,
+    material('P3', [file('P3', { in: 1, out: 5 })]), // 公式里没用上：原有 spare
+    material('W1', [file('W1')], { wide: true }),
+    material('WE1', [file('WE1')], { wideExperience: true }),
+    material('E1', [file('E1', { in: 1, out: 5, duration: 6 })], { folders: ['atmosphere_ending'] }),
+  ];
+  const input = baseInput({
+    script: { scriptNumber: '10.1', copyIndex: 1, lines: ['第一句。', '第二句。', '最后一句。'], codes: ['P1', 'P2', 'P3', 'VO1'] },
+    materials,
+  });
+  const { timeline } = build(input, 2);
+  const ending = timeline.clips.filter(clip => clip.kind === 'filler' && clip.fillerCause === 'ending');
+  assert.ok(ending.length > 0);
+  assert.ok(ending.every(clip => clip.logicalCode === 'E1'), '结尾用途优先于 spare 和全景');
+  const first = ending[0];
+  assert.ok(first.sourceInUs >= 1 * US, '结尾镜头不越过有效片段开头');
+  assert.ok(first.sourceOutUs <= 5 * US, '结尾镜头不越过有效片段结尾');
+  assert.ok(first.timelineEndFrame - first.timelineStartFrame >= 25, '结尾镜头仍是真实画面，不静帧');
+  assert.deepEqual(timeline.clips.filter(clip => clip.kind === 'shot' || clip.kind === 'vo').map(clip => clip.logicalCode),
+    ['P1', 'P2', 'VO1'], '用途偏好只影响结尾补镜，不改写公式镜头');
+}
+
+// ⑩.2 兼具开头和结尾用途的素材可以当结尾镜头；已经用过的同一素材不能重复用。
+{
+  const dual = material('D1', [file('D1')], { folders: ['atmosphere_opening', 'atmosphere_ending'] });
+  const vo = material('VO1', [file('VO1', { duration: 8, speech: speech('现场的话', 1, 4) })], { voLine: '现场的话' });
+  const materials = [material('P1', [file('P1')]), material('P2', [file('P2')]), vo, dual];
+  const input = baseInput({
+    script: { scriptNumber: '10.2', copyIndex: 1, lines: ['第一句。', '第二句。', '最后一句。'], codes: ['P1', 'D1', 'P2', 'VO1'] },
+    materials,
+  });
+  const { timeline } = build(input, 2);
+  const all = timeline.clips.map(clip => clip.assetId);
+  assert.equal(new Set(all).size, all.length, '同一素材不因多用途在同一条成片里重复');
+  const ending = timeline.clips.filter(clip => clip.kind === 'filler' && clip.fillerCause === 'ending');
+  assert.ok(ending.length > 0);
+  assert.ok(ending.every(clip => clip.logicalCode !== 'D1'), 'D1 已在公式里用过，结尾不重复用');
+}
+
+// ⑩.3 仅结尾用途的口播素材不进入结尾补镜；仍先用公式没用上的 non-VO 镜头。
+{
+  const vo = material('VO1', [file('VO1', { duration: 8, speech: speech('现场的话', 1, 4) })], { voLine: '现场的话' });
+  const endingVoice = material('VO2', [file('VO2', { duration: 8, speech: speech('另一段现场的话', 1, 4) })],
+    { voLine: '另一段现场的话', folders: ['atmosphere_ending'] });
+  const materials = [material('P1', [file('P1')]), material('P2', [file('P2')]), vo,
+    material('P3', [file('P3')]), endingVoice];
+  const input = baseInput({
+    script: { scriptNumber: '10.3', copyIndex: 1, lines: ['第一句。', '第二句。', '最后一句。'], codes: ['P1', 'P2', 'P3', 'VO1'] },
+    materials,
+  });
+  const { timeline } = build(input, 2);
+  const ending = timeline.clips.filter(clip => clip.kind === 'filler' && clip.fillerCause === 'ending');
+  assert.ok(ending.length > 0);
+  assert.ok(ending.every(clip => clip.logicalCode === 'P3'), '结尾补镜只用非口播；没有结尾用途时保持原有的 spare 顺序');
 }
 
 // ⑪ 同号轮换：脚本 18 用第 1 份，脚本 49 用第 2 份（份次从 0 数）。
