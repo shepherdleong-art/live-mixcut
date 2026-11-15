@@ -37,6 +37,7 @@ try {
   const { readFormulaMaterialNotes } = await import('../lib/live-mixcut/formula/material-notes.ts');
   const { saveFormulaMaterialDetails } = await import('../lib/live-mixcut/formula/material-details.ts');
   const { saveFormulaAssetRanges, readFormulaAssetRanges } = await import('../lib/live-mixcut/formula/asset-ranges.ts');
+  const { saveFormulaMaterialFolders } = await import('../lib/live-mixcut/formula/material-folder-store.ts');
   const { saveFormulaSourceSpeechCache } = await import('../lib/live-mixcut/formula/speech-cache.ts');
   const { captureFormulaSpeechService } = await import('../lib/live-mixcut/formula/speech-provider.ts');
   const { saveFormulaMaterialSpeechEvidence } = await import('../lib/live-mixcut/formula/material-speech-reference.ts');
@@ -195,9 +196,22 @@ try {
   });
   analyse(m1Binding.contentFingerprint, '人物对镜头说坐感');
   analyse(p1aBinding.contentFingerprint, '产品正面', { startUs: 500_000, doneUs: 900_000, endUs: 1_300_000, seen: true });
-  analyse(p1bBinding.contentFingerprint, '产品正面另一份');
+  // 同号两份文件都要有动作打点：选片会按稳定编号在两者间轮换，
+  // 缺少动作会让最后一句的取段变成长满有效片段，掩盖结尾镜头测试。
+  analyse(p1bBinding.contentFingerprint, '产品正面另一份', { startUs: 500_000, doneUs: 900_000, endUs: 1_300_000, seen: true });
   analyse(p3Binding.contentFingerprint, '扶手细节', { startUs: 400_000, doneUs: 1_000_000, endUs: 1_500_000, seen: true });
   analyse(p4Binding.contentFingerprint, '坐感细节');
+
+  // 公式外的结尾氛围素材：冻结后改用途，验证旧请求仍读冻结用途、新请求才读新用途。
+  const endingAsset = await video('E1-ending');
+  const endingBinding = registerFormulaAssetBinding(db, 'p', mixedBatch, {
+    assetId: endingAsset, sourcePath: '素材/E1_产品展示_氛围_抖音_无人出镜.mp4',
+  });
+  analyse(endingBinding.contentFingerprint, '结尾氛围');
+  await setRange(endingAsset, 100_000, 1_900_000);
+  saveFormulaMaterialFolders(db, 'p', mixedBatch, {
+    assetId: endingAsset, folders: ['atmosphere_ending'], expectedRevision: 0,
+  });
 
   let m1View = readFormulaMaterialView(db, 'p', mixedBatch).items.find(item => item.assetId === m1Asset)!;
   await saveFormulaMaterialDetails(db, 'p', mixedBatch, {
@@ -258,6 +272,8 @@ try {
   assert.equal(frozenM1.range?.ranges[0]?.outUs, 1_680_000);
   assert.equal(plannedLineForGeneration(request1, m1Asset), '坐得稳。');
   assert.equal(snapshot1.sourceSpeech.find(item => item.contentFingerprint === m1Binding.contentFingerprint)?.status, 'transcribed');
+  assert.deepEqual(snapshot1.view.items.find(item => item.assetId === endingAsset)?.folders, ['atmosphere_ending'],
+    '生成快照冻结当时用途');
   const frozenBeforeEdits = JSON.stringify(snapshot1);
 
   // 冻结后再改资料：先显式打开下一份输入，再改说明、范围、平台、类型和文件夹。
@@ -275,7 +291,12 @@ try {
     platforms: { expectedRevision: m1View.detailsRevision, value: ['小红书'] },
   });
   await setRange(m1Asset, 200_000, 1_800_000);
+  saveFormulaMaterialFolders(db, 'p', mixedBatch, {
+    assetId: endingAsset, folders: ['hook_opening'], expectedRevision: 1,
+  });
   const afterEdit = readFormulaMaterialView(db, 'p', mixedBatch).items.find(item => item.assetId === m1Asset)!;
+  const afterEndingEdit = readFormulaMaterialView(db, 'p', mixedBatch).items.find(item => item.assetId === endingAsset)!;
+  assert.deepEqual(afterEndingEdit.folders, ['hook_opening'], '新资料改成开头用途');
   assert.equal(afterEdit.voiceOver, false);
   assert.deepEqual(afterEdit.platforms, ['小红书']);
   assert.equal(afterEdit.range?.ranges[0]?.outUs, 1_800_000);
@@ -311,6 +332,9 @@ try {
   assert.equal(p3Materials.length, 1);
   assert.deepEqual(p3Materials[0].platforms, ['抖音'], '定声音和排时间使用被选中来源的平台限制');
   assert.equal(p3Materials[0].files[0]?.fileName.includes('_抖音_'), true);
+  assert.deepEqual(oldVoiceStage.input.script.codes, ['M1', 'P2', 'P1', 'P3'], '外来脚本表的编号公式顺序不变');
+  const frozenEndingMaterial = oldVoiceStage.input.materials.find(item => item.logicalCode === endingBinding.logicalCode);
+  assert.deepEqual(frozenEndingMaterial?.folders, ['atmosphere_ending'], '排时间材料读取冻结快照里的用途');
   const oldSchedule = readFormulaScheduleResult(db, oldSelectStage)!;
   if (!oldSchedule) {
     throw new Error(JSON.stringify(db.prepare(`SELECT t.id,t.workType,t.status,t.targetId,a.errorCode,a.errorMessage
@@ -322,6 +346,8 @@ try {
   const oldSound = oldSchedule.timeline.sounds.find(sound => sound.kind === 'source')!;
   assert.equal(oldSound.text, '坐得稳', '实际播放和字幕使用清洗后的实际原声');
   assert(oldSchedule.timeline.words.some(word => word.text === '坐得稳'));
+  const oldEndingClips = oldSchedule.timeline.clips.filter(clip => clip.kind === 'filler' && clip.fillerCause === 'ending');
+  assert.ok(oldEndingClips.some(clip => clip.assetId === endingAsset), '旧请求按冻结时的结尾用途选结尾镜头');
   assert.equal(oldVoice.plan.lines[0].fate?.logicalCode, 'M1', '冻结前 M1 明确类型不被前缀误判');
   assert.equal(JSON.stringify(formulaGenerationMaterialSnapshot(readFormulaGenerationRequest(db, 'p', mixedBatch, request1.id))),
     frozenBeforeEdits, '旧请求快照不被冻结后的资料修改覆盖');
@@ -337,6 +363,8 @@ try {
   assert.deepEqual(newM1.platforms, ['小红书']);
   assert.equal(newM1.description, '新草稿里的口播说明');
   assert.equal(newM1.range?.ranges[0]?.outUs, 1_800_000);
+  assert.deepEqual(snapshot2.view.items.find(item => item.assetId === endingAsset)?.folders, ['hook_opening'],
+    '新请求读取修改后的用途');
   await runPendingOnce({ db, workerId: 'snapshot-new-run', concurrency: 1, executors: [executor], log: () => {} });
   const newSelectStage = (db.prepare("SELECT id FROM live_mixcut_formula_stages WHERE planId=? AND kind='select'")
     .get(request2.outputs[0].planId) as { id: string }).id;
@@ -346,6 +374,8 @@ try {
   const newSchedule = readFormulaScheduleResult(db, newSelectStage)!;
   assert.equal(newSchedule.timeline.sounds.some(sound => sound.kind === 'source'), false,
     '新请求没有把已改平台的口播强行塞回画面');
+  assert.equal(newSchedule.timeline.clips.some(clip => clip.kind === 'filler' && clip.fillerCause === 'ending'
+    && clip.assetId === endingAsset), false, '改成开头用途后，新排时间不再把它当结尾偏好');
   // 脚本三行都不再由 M1 承担原声，三行都要配音。
   assert.equal(readFormulaVoiceNarrationResult(db, newSelectStage)?.items.length, 3);
 
