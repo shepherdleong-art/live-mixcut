@@ -20,6 +20,16 @@ function seconds(value: number | null | undefined): string {
   return (value / 1_000_000).toFixed(3).replace(/\.?0+$/, '');
 }
 
+function frameCoverageText(coverage: {
+  frameCount: number; firstFrameUs: number; lastFrameUs: number;
+  coversFirst: boolean; coversLast: boolean; problems: string[];
+}): string {
+  const at = (value: number) => `${(value / 1_000_000).toFixed(2)} 秒`;
+  return `${coverage.frameCount} 张 · ${at(coverage.firstFrameUs)}–${at(coverage.lastFrameUs)}`
+    + ` · 首帧${coverage.coversFirst ? '已覆盖' : '未覆盖'}、末帧${coverage.coversLast ? '已覆盖' : '未覆盖'}`
+    + (coverage.problems.length ? ` · ${coverage.problems.join('；')}` : '');
+}
+
 function micros(value: string): number | null {
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed * 1_000_000) : null;
@@ -349,6 +359,9 @@ export default function FormulaMaterialDetailsDialog({
             <p>{boundary ? `${boundary.evidence.reviewed ? '已复核' : '未复核'} · ${boundary.evidence.usedAudioEvidence ? '使用了声音证据' : '仅画面证据'}` : '视觉边界依据尚未生成'}</p>
             {boundary?.evidence.startReason && <p className="sm:col-span-2">起点：{boundary.evidence.startReason}</p>}
             {boundary?.evidence.endReason && <p className="sm:col-span-2">终点：{boundary.evidence.endReason}</p>}
+            {item.analysis?.frameCoverage && <p className="sm:col-span-2" data-testid="material-frame-coverage">
+              全片抽帧：{frameCoverageText(item.analysis.frameCoverage)}
+            </p>}
             <p>动作打点：{actionRange ? `${seconds(actionRange.inUs)} – ${seconds(actionRange.outUs)} 秒` : '没有可用动作打点'}</p>
             <p>原声清洗：{speechRange ? `${seconds(speechRange.inUs)} – ${seconds(speechRange.outUs)} 秒` : '没有已识别的清洗区间'}</p>
             {boundary?.review && <>
@@ -368,9 +381,15 @@ export default function FormulaMaterialDetailsDialog({
               {boundary.review.evidence.startReason && <p className="sm:col-span-2">复核起点：{boundary.review.evidence.startReason}</p>}
               {boundary.review.evidence.endReason && <p className="sm:col-span-2">复核终点：{boundary.review.evidence.endReason}</p>}
               {boundary.review.reason && <p className="sm:col-span-2">复核依据：{boundary.review.reason}</p>}
+              {boundary.review.request?.coverage && <p className="sm:col-span-2" data-testid="material-review-coverage">
+                复核抽帧：{frameCoverageText(boundary.review.request.coverage)}
+              </p>}
               {boundary.review.status === 'failed' && boundary.review.message
                 && <p className="sm:col-span-2">复核失败：{boundary.review.message}</p>}
             </>}
+            {boundary?.status === 'incomplete' && boundary.corrections.length > 0 && <p className="sm:col-span-2 text-warn">
+              未完成原因：{boundary.corrections.join('；')}
+            </p>}
           </div>
           <p className="text-xs leading-5 text-ink-tertiary">
             保存时会重新核验真实媒体时长。片段必须完整包含已有动作打点和原声清洗边界；非法值会保留在输入框并说明原因。

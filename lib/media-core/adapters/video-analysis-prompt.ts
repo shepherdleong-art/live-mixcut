@@ -11,15 +11,22 @@ export interface VideoBoundaryReviewFrame extends VideoActionFrame { edge: 'head
 
 export const VIDEO_ACTION_MAX_FRAMES = 50;
 
-/** 首尾各抽 12 张；两次复核合计不超过全片一次请求的图片上限。 */
-export const VIDEO_BOUNDARY_REVIEW_FRAMES_PER_EDGE = 12;
+/**
+ * 首尾各最多 25 张；单次复核总数不超过全片一次请求的 50 张。
+ * 实际每边张数按全片初判间隔计算：5 秒窗口、0.25 秒间隔需要 20 张，
+ * 再补一张真实端点图，仍不超过 25。
+ */
+export const VIDEO_BOUNDARY_REVIEW_FRAMES_PER_EDGE = 25;
 /** 首尾候选窗口最长各 5 秒；短素材两个窗口各占一半。 */
 export const VIDEO_BOUNDARY_REVIEW_EDGE_WINDOW_US = 5_000_000;
-export const VIDEO_BOUNDARY_REVIEW_MAX_FRAMES = VIDEO_BOUNDARY_REVIEW_FRAMES_PER_EDGE * 2;
+export const VIDEO_BOUNDARY_REVIEW_MAX_FRAMES = 50;
 
-/** 12.5 秒以内每 0.25 秒一张；更长的素材最多 50 张，间隔按 0.05 秒取整。 */
+/**
+ * 12.25 秒以内每 0.25 秒一张；更长的素材最多 50 张。
+ * 最后一张真实可解码画面固定补一张，因此按 49 个网格间隔计算，避免第 51 张。
+ */
 export function videoActionFrameStepUs(durationUs: number): number {
-  return Math.max(250_000, Math.ceil(durationUs / VIDEO_ACTION_MAX_FRAMES / 50_000) * 50_000);
+  return Math.max(250_000, Math.ceil(durationUs / (VIDEO_ACTION_MAX_FRAMES - 1) / 50_000) * 50_000);
 }
 
 export function videoActionFrameLabel(frame: VideoActionFrame): string {

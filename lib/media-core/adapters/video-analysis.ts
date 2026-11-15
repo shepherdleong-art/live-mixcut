@@ -18,9 +18,95 @@ export {
 } from './video-analysis-prompt.ts';
 
 /** 分析方法：有效片段按正式拍摄状态的正片边界识别；动作打点单独保存。 */
-export const VIDEO_BOUNDARY_ANALYSIS_METHOD = 'boundary-frames/2';
+export const VIDEO_BOUNDARY_ANALYSIS_METHOD = 'boundary-frames/3';
 /** 旧导入仍引用这个名字；与正片边界方法同值，避免同时存在两套方法版本。 */
 export const VIDEO_ACTION_ANALYSIS_METHOD = VIDEO_BOUNDARY_ANALYSIS_METHOD;
+
+/**
+ * 端点覆盖事实：这次实际发了哪些图、首尾是否看到真实可解码画面。
+ * 只记录抽帧事实，不把请求窗口的起止当成已经观察到的画面。
+ */
+export interface VideoFrameCoverage {
+  /** 实际发送的图片数量，必须与 frames 长度一致。 */
+  frameCount: number;
+  /** 第一张和最后一张实际图片的时间。 */
+  firstFrameUs: number;
+  lastFrameUs: number;
+  /** 这次实际发送的全部图片时间，按时间递增；用于和抽帧数量、尾部长度相互核对。 */
+  frameTimesUs: number[];
+  /** 素材首个/最后可解码画面的实际时间；无法探测时为 null。 */
+  firstDecodableUs: number | null;
+  lastDecodableUs: number | null;
+  /** 实际图片是否覆盖首个/最后可解码画面。 */
+  coversFirst: boolean;
+  coversLast: boolean;
+  /** 名义抽帧间隔和相邻图片的最大实际间隔。 */
+  stepUs: number;
+  maxGapUs: number;
+  /** 抽帧或时间戳异常；非空时帧号不能可靠对应原片，边界记未完成。 */
+  problems: string[];
+}
+
+/** 抽帧时间与探测到的可解码边界相差不超过 50 毫秒就算实际看到。 */
+const VIDEO_FRAME_ENDPOINT_TOLERANCE_US = 50_000;
+
+/** showinfo 每帧输出一行 pts_time；-copyts 下是素材绝对时间。 */
+function showinfoFrameTimes(stderr: string): number[] {
+  const times: number[] = [];
+  const pattern = /pts_time:(\d+(?:\.\d+)?)/g;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(stderr)) !== null) {
+    const seconds = Number(match[1]);
+    if (Number.isFinite(seconds)) times.push(Math.round(seconds * 1_000_000));
+  }
+  return times;
+}
+
+/**
+ * -frames:v 在输出端截断，滤镜可能多处理一两张才停；多出的尾部时间戳没有对应图片。
+ * 只有时间戳少于图片、或明显多于图片时才说明抽帧结果不能核对。
+ */
+function frameTimeCountMismatch(imageCount: number, timeCount: number): boolean {
+  return timeCount < imageCount || timeCount > imageCount + 2;
+}
+
+/**
+ * 检查覆盖记录和实际图片能否互相核对。
+ * 这里只返回“帧号不能对应原片”的问题；端点没看到由 coversFirst/coversLast 表达。
+ */
+export function videoFrameCoverageProblems(coverage: VideoFrameCoverage | null | undefined,
+  frames: readonly VideoActionFrame[], durationUs: number): string[] {
+  if (!coverage) return ['缺少端点覆盖记录'];
+  const problems = [...coverage.problems];
+  if (coverage.frameCount !== frames.length) {
+    problems.push(`端点覆盖记录 ${coverage.frameCount} 张与实际图片 ${frames.length} 张不一致`);
+  }
+  if (!Array.isArray(coverage.frameTimesUs) || coverage.frameTimesUs.length !== coverage.frameCount) {
+    problems.push('端点覆盖记录的图片时间数量与抽帧数量不一致');
+  }
+  if (!frames.length) {
+    problems.push('没有可用的观察图片');
+  } else {
+    if (Math.abs(frames[0].timeUs - coverage.firstFrameUs) > 1_000) {
+      problems.push('覆盖记录的首帧时间与第一张实际图片不一致');
+    }
+    if (Math.abs(frames[frames.length - 1].timeUs - coverage.lastFrameUs) > 1_000) {
+      problems.push('覆盖记录的末帧时间与最后一张实际图片不一致');
+    }
+    for (const [index, frame] of frames.entries()) {
+      if (frame.timeUs < 0 || frame.timeUs > Math.max(0, durationUs) + 1_000) {
+        problems.push(`第 ${index + 1} 张图片时间 ${(frame.timeUs / 1_000_000).toFixed(3)} 秒不在素材范围内`);
+        break;
+      }
+      if (index > 0 && frame.timeUs <= frames[index - 1].timeUs) {
+        problems.push('图片时间没有严格递增，帧号无法对应原片');
+        break;
+      }
+    }
+  }
+  return [...new Set(problems)];
+}
+
 
 interface RawAnalysis {
   summary?: unknown;
@@ -113,7 +199,10 @@ export interface VideoBoundaryReviewRecord {
     images: number;
     headWindowUs: [number, number];
     tailWindowUs: [number, number];
+    /** 实际发出图片的时间；不是窗口起止。 */
     frameTimesUs: number[];
+    /** 首尾端点覆盖事实；整段结论必须有它。 */
+    coverage?: VideoFrameCoverage;
     providerId?: string; model?: string;
   };
   /** 复核模型原始返回，保存判断过程。 */
@@ -129,6 +218,8 @@ export interface VideoContentAnalysis {
   durationUs?: number;
   /** 全片观察时的抽帧间隔；用于判断长素材是否需要局部复核。 */
   frameStepUs?: number;
+  /** 全片观察实际抽出的图片时间、数量与端点覆盖；整段结论必须有它。 */
+  frameCoverage?: VideoFrameCoverage;
   summary: string;
   sellingPoints: string[];
   semanticTags: string[];
@@ -215,7 +306,7 @@ export function videoEffectiveBoundaryIsComplete(boundary: VideoEffectiveBoundar
  * 并留下程序修正记录；不能把缺字段静默补成整段。
  */
 export function readVideoEffectiveBoundary(raw: unknown, frames: readonly VideoActionFrame[],
-  durationUs: number, stepUs: number): VideoEffectiveBoundary {
+  durationUs: number, stepUs: number, coverage?: VideoFrameCoverage | null): VideoEffectiveBoundary {
   const corrections: string[] = [];
   const value = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : null;
   const text = (input: unknown, max = 300): string =>
@@ -253,7 +344,24 @@ export function readVideoEffectiveBoundary(raw: unknown, frames: readonly VideoA
       corrections.push('素材时长无效，无法确认整段边界');
       return incomplete();
     }
+    // 整段有效必须实际看到首个和最后可解码画面，不能把未观察区间自动并入。
+    const coverageProblems = videoFrameCoverageProblems(coverage, frames, durationUs);
+    if (coverageProblems.length) corrections.push(...coverageProblems);
+    if (!coverage?.coversFirst) corrections.push('整段有效需要实际看到首个可解码画面，当前端点证据不足');
+    if (!coverage?.coversLast) corrections.push('整段有效需要实际看到最后可解码画面，当前端点证据不足');
+    if (corrections.length) {
+      corrections.push('整段结论缺少可核对的端点证据，按未完成处理');
+      return incomplete();
+    }
     return { status: 'model_entire', startUs: 0, endUs: Math.round(durationUs), evidence, raw: value, corrections };
+  }
+  // 部分区间也要求帧时间能对应原片；端点没覆盖时仍可给部分区间，但不能扩到文件结尾。
+  if (coverage) {
+    const mappingProblems = videoFrameCoverageProblems(coverage, frames, durationUs);
+    if (mappingProblems.length) {
+      corrections.push(...mappingProblems);
+      return incomplete();
+    }
   }
   const frameTime = (index: unknown): number | null => {
     const number = Number(index);
@@ -276,10 +384,13 @@ export function readVideoEffectiveBoundary(raw: unknown, frames: readonly VideoA
     corrections.push('起点和终点是同一帧，无法形成有效区间');
     return incomplete();
   }
+  const endFrameIndex = Number(value.endFrame);
+  const nextFrame = frames[endFrameIndex] ?? null;
   let startUs = startFrame;
-  let endUs = Number(value.endFrame) === frames.length
-    ? durationUs
-    : Math.min(durationUs, endFrame + Math.round(stepUs / 2));
+  // 终点取最后可用帧和下一张已观察帧的中点，绝不越过下一张；只有真实看到文件末尾时才允许 durationUs。
+  let endUs = nextFrame
+    ? Math.min(durationUs, Math.round((endFrame + nextFrame.timeUs) / 2))
+    : coverage?.coversLast ? durationUs : endFrame;
   if (startUs < 0) { startUs = 0; corrections.push('起点时间夹取到 0'); }
   if (startUs > durationUs) { startUs = durationUs; corrections.push('起点时间夹取到素材结尾'); }
   if (endUs > durationUs) { endUs = durationUs; corrections.push('终点时间夹取到素材结尾'); }
@@ -291,7 +402,7 @@ export function readVideoEffectiveBoundary(raw: unknown, frames: readonly VideoA
 }
 
 /** 复核方法版本；保存在 boundary.review.method，便于以后升级。 */
-export const VIDEO_BOUNDARY_REVIEW_METHOD = 'boundary-review/1';
+export const VIDEO_BOUNDARY_REVIEW_METHOD = 'boundary-review/2';
 /** 全片抽帧间隔达到 0.5 秒（约 25 秒以上素材）就认为过疏，需要首尾局部复核。 */
 export const VIDEO_BOUNDARY_REVIEW_SPARSE_STEP_US = 500_000;
 
@@ -303,16 +414,20 @@ export interface VideoBoundaryReviewWindows {
 }
 
 /**
- * 复核只读首尾候选窗口：各最多 5 秒、12 张；窗口不重叠并夹在文件内。
+ * 复核只读首尾候选窗口：各最多 5 秒；窗口不重叠并夹在文件内。
  *
  * 初判是合法部分区间（含 reviewed_partial）时，开头窗口围绕初判起点、
  * 结尾窗口围绕初判终点，而不是固定看文件首尾；初判整段、未完成或缺失时
- * 仍看文件首尾。单次复核图片总数不超过全片一次请求的上限。
+ * 仍看文件首尾。图片间隔不得比同一素材的全片初判更疏：按 frameStepUs 计算
+ * 每边张数，单次复核总数不超过全片一次请求的 50 张。
  */
 export function videoBoundaryReviewWindows(durationUs: number,
-  boundary?: Pick<VideoEffectiveBoundary, 'status' | 'startUs' | 'endUs'> | null): VideoBoundaryReviewWindows {
+  boundary?: Pick<VideoEffectiveBoundary, 'status' | 'startUs' | 'endUs'> | null,
+  frameStepUs?: number | null): VideoBoundaryReviewWindows {
   const duration = Math.max(0, Math.round(durationUs));
   const maxRadius = Math.floor(VIDEO_BOUNDARY_REVIEW_EDGE_WINDOW_US / 2);
+  // 全片初判的抽帧间隔是局部复核的上限；缺省时按素材时长推算同一规则。
+  const stepUs = Math.max(50_000, Math.round(frameStepUs && frameStepUs > 0 ? frameStepUs : videoActionFrameStepUs(duration)));
   const partial = boundary
     && (boundary.status === 'partial' || boundary.status === 'reviewed_partial')
     && boundary.startUs !== null && boundary.endUs !== null
@@ -340,14 +455,13 @@ export function videoBoundaryReviewWindows(durationUs: number,
     head = { startUs: 0, endUs: edge };
     tail = { startUs: duration - edge, endUs: duration };
   }
-  // 极短素材也要保证至少一张，并让间隔不小于 50 毫秒（窗口本身更短时按窗口长度）。
+  // 窗口内按全片间隔抽帧；极短素材至少一张，间隔由窗口长度决定。
   const framesFor = (window: { startUs: number; endUs: number }): { frames: number; interval: number } => {
     const length = Math.max(0, window.endUs - window.startUs);
     if (length <= 0) return { frames: 0, interval: 0 };
     const frames = Math.min(
       VIDEO_BOUNDARY_REVIEW_FRAMES_PER_EDGE,
-      Math.floor(VIDEO_BOUNDARY_REVIEW_MAX_FRAMES / 2),
-      Math.max(1, Math.floor(length / 50_000)),
+      Math.max(1, Math.ceil(length / stepUs)),
     );
     return { frames, interval: Math.max(1, Math.floor(length / frames)) };
   };
@@ -426,12 +540,17 @@ export function videoBoundaryReviewNeeded(input: {
   return stepUs >= VIDEO_BOUNDARY_REVIEW_SPARSE_STEP_US;
 }
 
-/** 只抽首尾候选窗口的密集帧；不读完整视频、也不重复发送整套全片图片。 */
+/**
+ * 只抽首尾候选窗口的局部帧；不读完整视频、也不重复发送整套全片图片。
+ * 首尾窗口贴到文件边缘时，额外补真实首个/最后可解码画面，并记录端点覆盖。
+ */
 async function extractBoundaryReviewFrames(filePath: string, windows: VideoBoundaryReviewWindows,
-  cacheDir: string, signal?: AbortSignal): Promise<Array<VideoBoundaryReviewFrame & { file: string }>> {
+  durationUs: number, cacheDir: string, signal?: AbortSignal):
+Promise<{ frames: Array<VideoBoundaryReviewFrame & { file: string }>; coverage: VideoFrameCoverage }> {
   fs.rmSync(cacheDir, { recursive: true, force: true });
   fs.mkdirSync(cacheDir, { recursive: true });
-  const frames: Array<{ timeUs: number; edge: 'head' | 'tail'; file: string }> = [];
+  const collected: Array<{ timeUs: number; edge: 'head' | 'tail'; file: string; endpoint?: boolean }> = [];
+  const problems: string[] = [];
   for (const edge of ['head', 'tail'] as const) {
     const window = windows[edge];
     const count = edge === 'head' ? windows.headFrames : windows.tailFrames;
@@ -439,23 +558,88 @@ async function extractBoundaryReviewFrames(filePath: string, windows: VideoBound
     if (!count || window.endUs <= window.startUs || interval <= 0) continue;
     const directory = path.join(cacheDir, edge);
     fs.mkdirSync(directory, { recursive: true });
-    await runFfmpeg(['-ss', (window.startUs / 1_000_000).toFixed(6), '-i', filePath,
-      '-t', ((window.endUs - window.startUs) / 1_000_000).toFixed(6), '-an',
-      '-vf', `fps=1000000/${interval}:eof_action=pass,scale=960:960:force_original_aspect_ratio=decrease`,
+    let stderr = '';
+    await runFfmpeg(['-ss', (window.startUs / 1_000_000).toFixed(6), '-t',
+      ((window.endUs - window.startUs) / 1_000_000).toFixed(6), '-copyts', '-i', filePath, '-an',
+      '-vf', `fps=1000000/${interval}:eof_action=pass,scale=960:960:force_original_aspect_ratio=decrease,showinfo`,
       '-frames:v', String(count), '-q:v', '4', '-y', path.join(directory, 'f%04d.jpg')],
-    { timeoutMs: 180_000, signal });
+    { timeoutMs: 180_000, signal, onStderrChunk: text => { stderr = (stderr + text).slice(-200_000); } });
     signal?.throwIfAborted();
     const names = fs.readdirSync(directory).filter(name => /^f\d{4}\.jpg$/.test(name)).sort();
+    const parsedTimes = showinfoFrameTimes(stderr);
+    if (frameTimeCountMismatch(names.length, parsedTimes.length)) {
+      problems.push(`${edge === 'head' ? '开头' : '结尾'}局部抽帧时间戳 ${parsedTimes.length} 个与图片 ${names.length} 张不一致`);
+    }
+    let previousTimeUs: number | null = null;
     for (const [position, name] of names.entries()) {
       const file = path.join(directory, name);
       if (fs.statSync(file).size <= 0) continue;
-      // 输出时间按窗口起点换算回素材绝对时间；窗口最后一帧不会越过素材结尾。
-      frames.push({ timeUs: Math.min(window.endUs - 1, window.startUs + position * interval), edge, file });
+      // -copyts 下 showinfo 给的是素材绝对时间；缺失时才退回窗口起点加网格。
+      const timeUs = parsedTimes[position] ?? window.startUs + position * interval;
+      // fps 网格从 0 秒对齐，窗口起点不在网格上时第一张可能早于窗口不到一个间隔，仍是真实画面。
+      if (timeUs < window.startUs - interval - 1_000 || timeUs > window.endUs + interval + 1_000) {
+        problems.push(`${edge === 'head' ? '开头' : '结尾'}局部图片时间 ${(timeUs / 1_000_000).toFixed(2)} 秒不在候选窗口附近`);
+        break;
+      }
+      if (previousTimeUs !== null && timeUs <= previousTimeUs) {
+        problems.push(`${edge === 'head' ? '开头' : '结尾'}局部图片时间没有严格递增`);
+        break;
+      }
+      if (previousTimeUs !== null && timeUs - previousTimeUs > interval + 50_000) {
+        problems.push(`${edge === 'head' ? '开头' : '结尾'}局部抽帧间隔过疏`);
+      }
+      previousTimeUs = timeUs;
+      collected.push({ timeUs, edge, file });
+    }
+    // 窗口贴到文件边缘时补真实端点；中间部分区间不需要文件端点。
+    const touchesFileEdge = edge === 'head' ? window.startUs <= 0 : window.endUs >= Math.round(durationUs);
+    if (touchesFileEdge) {
+      const endpoint = await extractEndpointFrame(filePath, edge === 'head' ? 'first' : 'last', cacheDir, signal);
+      if (endpoint) collected.push({ timeUs: endpoint.timeUs, edge, file: endpoint.file, endpoint: true });
     }
   }
-  frames.sort((left, right) => left.timeUs - right.timeUs);
-  if (!frames.length) throw new Error('边界复核抽帧失败：没有抽出任何画面，请检查视频画面是否可解码');
-  return frames.map((frame, position) => ({ ...frame, index: position + 1 }));
+  const firstEndpointAny = collected.find(frame => frame.endpoint && frame.edge === 'head') ?? null;
+  const lastEndpointAny = collected.find(frame => frame.endpoint && frame.edge === 'tail') ?? null;
+  // 网格时间落在真实可解码范围之外时，没有对应画面；端点图替换这些名义网格点。
+  const bounded = collected.filter(frame => frame.endpoint
+    || ((!firstEndpointAny || frame.timeUs >= firstEndpointAny.timeUs - 1_000)
+      && (!lastEndpointAny || frame.timeUs <= lastEndpointAny.timeUs + 1_000)));
+  const sorted = [...bounded].sort((left, right) => left.timeUs - right.timeUs);
+  const unique: typeof sorted = [];
+  for (const frame of sorted) {
+    const previous = unique[unique.length - 1];
+    if (previous && Math.abs(frame.timeUs - previous.timeUs) <= 1_000) {
+      // 同一画面只发一次；端点记录优先保留，便于端点覆盖核对。
+      if (frame.endpoint && !previous.endpoint) unique[unique.length - 1] = frame;
+      continue;
+    }
+    unique.push(frame);
+  }
+  if (!unique.length) throw new Error('边界复核抽帧失败：没有抽出任何画面，请检查视频画面是否可解码');
+  const frames = unique.map((frame, position) => ({ ...frame, index: position + 1 }));
+  const firstEndpoint = unique.find(frame => frame.endpoint && frame.edge === 'head') ?? null;
+  const lastEndpoint = unique.find(frame => frame.endpoint && frame.edge === 'tail') ?? null;
+  const headTouchesFileStart = windows.head.startUs <= 0;
+  const tailTouchesFileEnd = windows.tail.endUs >= Math.round(durationUs);
+  const gapsFor = (edge: 'head' | 'tail'): number[] => {
+    const times = unique.filter(frame => frame.edge === edge).map(frame => frame.timeUs);
+    return times.slice(1).map((time, index) => time - times[index]);
+  };
+  const maxGapUs = Math.max(0, ...gapsFor('head'), ...gapsFor('tail'));
+  const coverage: VideoFrameCoverage = {
+    frameCount: frames.length,
+    firstFrameUs: unique[0].timeUs,
+    lastFrameUs: unique[unique.length - 1].timeUs,
+    frameTimesUs: frames.map(frame => frame.timeUs),
+    firstDecodableUs: firstEndpoint?.timeUs ?? null,
+    lastDecodableUs: lastEndpoint?.timeUs ?? null,
+    coversFirst: headTouchesFileStart && Boolean(firstEndpoint),
+    coversLast: tailTouchesFileEnd && Boolean(lastEndpoint),
+    stepUs: Math.max(windows.headIntervalUs, windows.tailIntervalUs),
+    maxGapUs,
+    problems: [...new Set(problems)],
+  };
+  return { frames, coverage };
 }
 
 export interface VideoBoundaryReviewInput {
@@ -464,6 +648,8 @@ export interface VideoBoundaryReviewInput {
   durationUs: number;
   initial: VideoEffectiveBoundary;
   speech?: VideoBoundarySpeechContext | null;
+  /** 这次复核实际发出的图片时间和端点覆盖；整段结论必须有它。 */
+  coverage?: VideoFrameCoverage | null;
 }
 
 /**
@@ -510,12 +696,22 @@ export function readVideoBoundaryReview(raw: unknown, input: VideoBoundaryReview
         ['复核无法确定正片边界（kind=uncertain）']),
     };
   }
+  const initialPartial = input.initial.startUs !== null && input.initial.endUs !== null
+    && (input.initial.status === 'partial' || input.initial.status === 'reviewed_partial');
+  const coverageProblems = videoFrameCoverageProblems(input.coverage, input.frames, input.durationUs);
+  const incompleteReview = (reasons: string[]): VideoEffectiveBoundary => ({
+    status: 'incomplete', startUs: null, endUs: null,
+    evidence: { ...reviewEvidence, usedAudioEvidence: audioUsed, reviewed: false },
+    raw: input.initial.raw,
+    corrections: [...input.initial.corrections, ...reasons],
+    review: review('reviewed', { status: 'incomplete', startUs: null, endUs: null }, reasons),
+  });
+  // 帧号无法对应原片时，任何换算都不可信；整段和部分区间都要保持未完成。
+  if (coverageProblems.length) return incompleteReview(coverageProblems);
   const corrections: string[] = [];
   let status: VideoEffectiveBoundaryStatus;
   let startUs: number;
   let endUs: number;
-  const initialPartial = input.initial.startUs !== null && input.initial.endUs !== null
-    && (input.initial.status === 'partial' || input.initial.status === 'reviewed_partial');
   if (kind === 'entire') {
     if (initialPartial) {
       // 复核倾向整段也不能把合法部分区间扩大；只确认原区间。
@@ -524,6 +720,14 @@ export function readVideoBoundaryReview(raw: unknown, input: VideoBoundaryReview
       endUs = input.initial.endUs!;
       corrections.push('复核倾向整段，但合法部分区间只确认不扩大');
     } else {
+      // 整段有效必须实际覆盖文件首个和最后可解码画面；缺端点不能扩到 durationUs。
+      const endpointReasons: string[] = [];
+      if (!input.coverage?.coversFirst) endpointReasons.push('复核返回整段，但没有实际观察到首个可解码画面');
+      if (!input.coverage?.coversLast) endpointReasons.push('复核返回整段，但没有实际观察到最后可解码画面');
+      if (endpointReasons.length) {
+        endpointReasons.push('端点覆盖不足，整段结论按未完成处理');
+        return incompleteReview(endpointReasons);
+      }
       status = 'reviewed_entire';
       startUs = 0;
       endUs = input.durationUs;
@@ -539,11 +743,12 @@ export function readVideoBoundaryReview(raw: unknown, input: VideoBoundaryReview
     if (!startFrame || !endFrame) {
       throw new Error('边界复核返回的起止帧号无效，已保留初步边界');
     }
-    const interval = endFrame.edge === 'tail' ? input.windows.tailIntervalUs : input.windows.headIntervalUs;
     const reviewedStart = startFrame.timeUs;
-    const reviewedEnd = endFrame.index === input.frames.length
-      ? input.durationUs
-      : Math.min(input.durationUs, endFrame.timeUs + Math.round(interval / 2));
+    // 终点取最后可用帧和下一张已观察帧的中点；只有真实看到文件末尾才允许 durationUs。
+    const nextFrame = input.frames[endFrame.index] ?? null;
+    const reviewedEnd = nextFrame
+      ? Math.min(input.durationUs, Math.round((endFrame.timeUs + nextFrame.timeUs) / 2))
+      : input.coverage?.coversLast ? input.durationUs : endFrame.timeUs;
     if (reviewedEnd <= reviewedStart) throw new Error('边界复核返回的区间没有长度，已保留初步边界');
     startUs = reviewedStart;
     endUs = reviewedEnd;
@@ -598,6 +803,8 @@ export async function reviewVideoBoundaryWithVision(input: {
   durationUs: number;
   boundary: VideoEffectiveBoundary;
   speech?: VideoBoundarySpeechContext | null;
+  /** 同一素材全片初判的抽帧间隔；局部复核不能比它更疏。 */
+  frameStepUs?: number | null;
   sourceName?: string | null;
   logicalCode?: string | null;
   materialFields?: Record<string, string>;
@@ -610,10 +817,10 @@ export async function reviewVideoBoundaryWithVision(input: {
   input.signal?.throwIfAborted();
   const durationUs = Math.round(input.durationUs);
   if (!(durationUs > 0)) throw new Error('边界复核需要有效的素材时长');
-  const windows = videoBoundaryReviewWindows(durationUs, input.boundary);
-  const extracted = await extractBoundaryReviewFrames(input.filePath, windows, input.cacheDir, input.signal);
-  const frames: VideoBoundaryReviewFrame[] = extracted.map(({ index, timeUs, edge }) => ({ index, timeUs, edge }));
-  const images = extracted.map(frame => ({
+  const windows = videoBoundaryReviewWindows(durationUs, input.boundary, input.frameStepUs);
+  const extracted = await extractBoundaryReviewFrames(input.filePath, windows, durationUs, input.cacheDir, input.signal);
+  const frames: VideoBoundaryReviewFrame[] = extracted.frames.map(({ index, timeUs, edge }) => ({ index, timeUs, edge }));
+  const images = extracted.frames.map(frame => ({
     mimeType: 'image/jpeg',
     imageBase64: fs.readFileSync(frame.file).toString('base64'),
     label: videoBoundaryReviewFrameLabel(frame),
@@ -630,7 +837,8 @@ export async function reviewVideoBoundaryWithVision(input: {
     images,
   });
   input.signal?.throwIfAborted();
-  const boundary = readVideoBoundaryReview(raw, { frames, windows, durationUs, initial: input.boundary, speech: input.speech });
+  const boundary = readVideoBoundaryReview(raw, { frames, windows, durationUs, initial: input.boundary,
+    speech: input.speech, coverage: extracted.coverage });
   return {
     ...boundary,
     review: boundary.review ? {
@@ -640,29 +848,131 @@ export async function reviewVideoBoundaryWithVision(input: {
         headWindowUs: [windows.head.startUs, windows.head.endUs],
         tailWindowUs: [windows.tail.startUs, windows.tail.endUs],
         frameTimesUs: frames.map(frame => frame.timeUs),
+        coverage: extracted.coverage,
         providerId: input.provider.id, model: input.provider.model,
       },
     } : boundary.review,
   };
 }
 
-/** 整段素材按固定间隔抽帧；落在素材结尾之外的帧不要。 */
-async function extractActionFrames(filePath: string, durationUs: number, stepUs: number, cacheDir: string, signal?: AbortSignal) {
-  // 重试或旧目录里留下的图片不能冒充这次抽出的帧。
+interface ExtractedFrame { timeUs: number; file: string; endpoint?: 'first' | 'last' }
+
+/** 抽出首个或最后可解码画面；-copyts 让 showinfo 给出素材绝对时间。 */
+async function extractEndpointFrame(filePath: string, edge: 'first' | 'last',
+  cacheDir: string, signal?: AbortSignal): Promise<ExtractedFrame | null> {
+  const directory = path.join(cacheDir, `endpoint-${edge}`);
+  fs.rmSync(directory, { recursive: true, force: true });
+  fs.mkdirSync(directory, { recursive: true });
+  let stderr = '';
+  const filters = 'scale=960:960:force_original_aspect_ratio=decrease,showinfo';
+  const output = path.join(directory, 'f%04d.jpg');
+  // 结尾从文件末尾前 0.1 秒解码到 EOF，取最后一张；120 张上限足够覆盖高帧率短片。
+  const args = edge === 'first'
+    ? ['-copyts', '-i', filePath, '-an', '-vf', filters, '-frames:v', '1', '-q:v', '4', '-y', output]
+    : ['-sseof', '-0.1', '-copyts', '-i', filePath, '-an', '-vf', filters, '-frames:v', '120', '-q:v', '4', '-y', output];
+  try {
+    await runFfmpeg(args, { timeoutMs: 60_000, signal,
+      onStderrChunk: text => { stderr = (stderr + text).slice(-200_000); } });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return null;
+  }
+  signal?.throwIfAborted();
+  const names = fs.readdirSync(directory).filter(name => /^f\d{4}\.jpg$/.test(name)).sort();
+  const times = showinfoFrameTimes(stderr);
+  if (!names.length) return null;
+  const position = edge === 'first' ? 0 : names.length - 1;
+  const timeUs = times[position] ?? times[times.length - 1];
+  if (timeUs === undefined) return null;
+  const file = path.join(directory, names[position]);
+  if (fs.statSync(file).size <= 0) return null;
+  return { timeUs, file, endpoint: edge };
+}
+
+function uniqueEndpoints(frames: ExtractedFrame[]): ExtractedFrame[] {
+  const sorted = [...frames].sort((left, right) => left.timeUs - right.timeUs);
+  const unique: ExtractedFrame[] = [];
+  for (const frame of sorted) {
+    // 同一画面不重复发给模型；1 毫秒内的重复直接丢掉。
+    if (unique.length && Math.abs(frame.timeUs - unique[unique.length - 1].timeUs) <= 1_000) {
+      if (frame.endpoint && !unique[unique.length - 1].endpoint) unique[unique.length - 1] = frame;
+      continue;
+    }
+    unique.push(frame);
+  }
+  return unique;
+}
+
+function buildFrameCoverage(frames: readonly VideoActionFrame[], stepUs: number,
+  firstDecodableUs: number | null, lastDecodableUs: number | null, problems: string[]): VideoFrameCoverage {
+  const firstFrameUs = frames[0]?.timeUs ?? 0;
+  const lastFrameUs = frames[frames.length - 1]?.timeUs ?? 0;
+  const maxGapUs = frames.reduce((max, frame, index) =>
+    index ? Math.max(max, frame.timeUs - frames[index - 1].timeUs) : max, 0);
+  const gaps = [...problems];
+  if (maxGapUs > stepUs + Math.max(20_000, Math.round(stepUs * 0.1))) {
+    gaps.push(`抽帧间隔过疏：相邻图片最大间隔 ${(maxGapUs / 1_000_000).toFixed(2)} 秒，超过每 ${(stepUs / 1_000_000).toFixed(2)} 秒一张`);
+  }
+  return {
+    frameCount: frames.length,
+    firstFrameUs,
+    lastFrameUs,
+    frameTimesUs: frames.map(frame => frame.timeUs),
+    firstDecodableUs,
+    lastDecodableUs,
+    coversFirst: firstDecodableUs !== null && Math.abs(firstFrameUs - firstDecodableUs) <= VIDEO_FRAME_ENDPOINT_TOLERANCE_US,
+    coversLast: lastDecodableUs !== null && Math.abs(lastFrameUs - lastDecodableUs) <= VIDEO_FRAME_ENDPOINT_TOLERANCE_US,
+    stepUs,
+    maxGapUs,
+    problems: [...new Set(gaps)],
+  };
+}
+
+/**
+ * 整段素材按固定间隔抽帧，并补首个/最后一个真实可解码画面。
+ * 返回实际图片时间和端点覆盖；旧目录里的图片不能冒充这次抽出的帧。
+ */
+async function extractActionFrames(filePath: string, durationUs: number, stepUs: number, cacheDir: string, signal?: AbortSignal):
+Promise<{ frames: Array<VideoActionFrame & { file: string }>; coverage: VideoFrameCoverage }> {
   fs.rmSync(cacheDir, { recursive: true, force: true });
   fs.mkdirSync(cacheDir, { recursive: true });
+  const gridDir = path.join(cacheDir, 'grid');
+  fs.mkdirSync(gridDir, { recursive: true });
+  let stderr = '';
   // eof_action=pass：只有一帧的短片也要留下这一帧，默认会被 fps 丢掉。
-  await runFfmpeg(['-i', filePath, '-an', '-vf', `fps=1000000/${stepUs}:eof_action=pass,scale=960:960:force_original_aspect_ratio=decrease`,
-    '-frames:v', String(VIDEO_ACTION_MAX_FRAMES + 1), '-q:v', '4', '-y', path.join(cacheDir, 'f%04d.jpg')],
-  { timeoutMs: 180_000, signal });
+  await runFfmpeg(['-copyts', '-i', filePath, '-an', '-vf',
+    `fps=1000000/${stepUs}:eof_action=pass,scale=960:960:force_original_aspect_ratio=decrease,showinfo`,
+    '-frames:v', String(VIDEO_ACTION_MAX_FRAMES - 1), '-q:v', '4', '-y', path.join(gridDir, 'f%04d.jpg')],
+  { timeoutMs: 180_000, signal, onStderrChunk: text => { stderr = (stderr + text).slice(-200_000); } });
   signal?.throwIfAborted();
-  const frames = fs.readdirSync(cacheDir).filter(name => /^f\d{4}\.jpg$/.test(name)).sort()
-    .map((name, position) => ({ timeUs: position * stepUs, file: path.join(cacheDir, name) }))
-    .filter((frame, position) => (position === 0 || frame.timeUs < durationUs) && fs.statSync(frame.file).size > 0)
-    .slice(0, VIDEO_ACTION_MAX_FRAMES)
-    .map((frame, position) => ({ ...frame, index: position + 1 }));
+  const names = fs.readdirSync(gridDir).filter(name => /^f\d{4}\.jpg$/.test(name)).sort();
+  const parsedTimes = showinfoFrameTimes(stderr);
+  const problems: string[] = [];
+  if (frameTimeCountMismatch(names.length, parsedTimes.length)) {
+    problems.push(`全片抽帧时间戳 ${parsedTimes.length} 个与图片 ${names.length} 张不一致`);
+  }
+  const grid: ExtractedFrame[] = names.map((name, position) => ({
+    // 时间戳缺失时退回名义网格，但覆盖记录会保留不一致警告，整段结论不能成立。
+    timeUs: parsedTimes[position] ?? position * stepUs,
+    file: path.join(gridDir, name),
+  })).filter(frame => fs.statSync(frame.file).size > 0);
+  const first = await extractEndpointFrame(filePath, 'first', cacheDir, signal);
+  const last = await extractEndpointFrame(filePath, 'last', cacheDir, signal);
+  // 网格时间落在真实可解码范围之外时，没有对应画面；端点图替换这些名义网格点。
+  const boundedGrid = grid.filter(frame =>
+    (!first || frame.timeUs >= first.timeUs - 1_000) && (!last || frame.timeUs <= last.timeUs + 1_000));
+  let merged = uniqueEndpoints([...boundedGrid, ...(first ? [first] : []), ...(last ? [last] : [])]);
+  // 端点优先：超过 50 张时丢掉紧挨末端点之前的那张网格图，保留真实结尾。
+  while (merged.length > VIDEO_ACTION_MAX_FRAMES) {
+    const endpointPosition = merged.findIndex(frame => frame.endpoint === 'last');
+    if (endpointPosition > 0) merged.splice(endpointPosition - 1, 1);
+    else merged = merged.slice(0, VIDEO_ACTION_MAX_FRAMES);
+  }
+  const frames = merged.map((frame, position) => ({ timeUs: frame.timeUs, file: frame.file, index: position + 1 }));
   if (!frames.length) throw new Error('素材画面抽取失败：没有抽出任何画面，请检查视频画面是否可解码');
-  return frames;
+  const coverage = buildFrameCoverage(frames, stepUs,
+    first?.timeUs ?? null, last?.timeUs ?? null, problems);
+  return { frames, coverage };
 }
 
 export async function analyzeVideoWithVision(input: {
@@ -682,8 +992,8 @@ export async function analyzeVideoWithVision(input: {
   const durationUs = Math.round(durationSec * 1_000_000);
   const stepUs = videoActionFrameStepUs(durationUs);
   const extracted = await extractActionFrames(input.filePath, durationUs, stepUs, input.cacheDir, input.signal);
-  const frames: VideoActionFrame[] = extracted.map(({ index, timeUs }) => ({ index, timeUs }));
-  const images = extracted.map(frame => ({ mimeType: 'image/jpeg', imageBase64: fs.readFileSync(frame.file).toString('base64'),
+  const frames: VideoActionFrame[] = extracted.frames.map(({ index, timeUs }) => ({ index, timeUs }));
+  const images = extracted.frames.map(frame => ({ mimeType: 'image/jpeg', imageBase64: fs.readFileSync(frame.file).toString('base64'),
     label: videoActionFrameLabel(frame) }));
   const { completeJson } = await import('../../script-providers/index.ts');
   const raw = await completeJson<RawAnalysis>({
@@ -697,7 +1007,7 @@ export async function analyzeVideoWithVision(input: {
     signal: input.signal,
   });
   const action = readVideoActionMarks(raw.action, frames, durationUs, stepUs);
-  const boundary = readVideoEffectiveBoundary(raw.effectiveRange, frames, durationUs, stepUs);
+  const boundary = readVideoEffectiveBoundary(raw.effectiveRange, frames, durationUs, stepUs, extracted.coverage);
   const summary = typeof raw.summary === 'string' ? raw.summary.trim() : '';
   const semanticTags = strings(raw.semanticTags);
   const coverFrameTimesUs = (Array.isArray(raw.coverFrames) ? raw.coverFrames : []).map(Number)
@@ -707,6 +1017,7 @@ export async function analyzeVideoWithVision(input: {
     method: VIDEO_BOUNDARY_ANALYSIS_METHOD,
     durationUs,
     frameStepUs: stepUs,
+    frameCoverage: extracted.coverage,
     summary,
     sellingPoints: strings(raw.sellingPoints),
     semanticTags,
@@ -766,6 +1077,7 @@ export interface VideoContentModel {
   /** 首尾局部复核：只读原片的首尾窗口，不重新发送整套全片图片或完整视频。 */
   reviewBoundary?(input: { filePath: string; cacheDir: string; signal: AbortSignal;
     durationUs: number; boundary: VideoEffectiveBoundary; speech?: VideoBoundarySpeechContext | null;
+    frameStepUs?: number | null;
     sourceName?: string | null; logicalCode?: string | null;
     materialFields?: Record<string, string> }): Promise<VideoEffectiveBoundary>;
 }
