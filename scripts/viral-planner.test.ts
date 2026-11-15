@@ -366,6 +366,177 @@ const flags = (film: ViralPlannedFilm): ViralPlannerFlag[] => film.slots.flatMap
   assert.equal(filmOf(result.films, 'C-1').slots[1].code, 'N2', '没有全景镜头就按普通规矩挑');
 }
 
+// ---------- 9.1 首镜优先开头用途，最后一行优先结尾用途；用途只是够贴候选之间的偏好 ----------
+{
+  const materials = [
+    material('N1'),
+    material('O1', { folders: ['atmosphere_opening'] }),
+    material('E1', { folders: ['promo_ending'] }),
+    material('D1', { folders: ['hook_opening', 'atmosphere_ending'] }),
+  ];
+  const scripts = [script('A', '抖音', [line(0, '看这个开场。'), line(1, '点下方看看。', { paragraph: 'cta' })])];
+  const rankings = [ranking('A', [
+    [0, [['N1', 10], ['E1', 9.5], ['O1', 9], ['D1', 8]]],
+    [1, [['N1', 10], ['E1', 9.5], ['O1', 9], ['D1', 8]]],
+  ])];
+  const result = planned({ materials, scripts, rankings });
+  const film = filmOf(result.films, 'A-1');
+  assert.deepEqual(codes(film), ['O1', 'E1'], '首镜优先开头用途，最后一行优先结尾用途，不只看贴合分');
+  assert.deepEqual(film.slots[0].candidates.map(candidate => candidate.code), ['N1', 'E1', 'O1', 'D1'],
+    '用途不改变 AI 候选，只改变纯计算选择');
+  for (const slot of film.slots) {
+    assert.equal(new Set(slot.candidates.map(candidate => candidate.code)).size, slot.candidates.length,
+      '多用途素材不会在候选里重复出现');
+  }
+
+  // 没有位置匹配时仍按原来的贴合分与使用次数挑；仅结尾用途的不是开头偏好。
+  const noOpening = planned({
+    materials: [material('N2'), material('E2', { folders: ['atmosphere_ending'] })],
+    scripts: [script('B', '抖音', [line(0, '看这个开场。')])],
+    rankings: [ranking('B', [[0, [['E2', 10], ['N2', 9]]]])],
+  });
+  assert.deepEqual(codes(filmOf(noOpening.films, 'B-1')), ['E2'], '没有开头用途时沿用原来的贴合排序');
+
+  // 够贴的门槛不能被用途偏好绕过：不够贴的开头用途素材仍然不选。
+  const notFitting = planned({
+    materials: [material('N3'), material('O3', { folders: ['atmosphere_opening'] })],
+    scripts: [script('C', '抖音', [line(0, '看这个开场。')])],
+    rankings: [ranking('C', [[0, [['N3', 10], ['O3', 4]]]])],
+  });
+  assert.deepEqual(codes(filmOf(notFitting.films, 'C-1')), ['N3'], '匹配候选不够贴时沿用现有 chain');
+
+  // 连相关候选都没有时，兜底也按同一位置语义优先，但不强配。
+  const fallback = planned({
+    materials: [material('N4'), material('O4', { folders: ['atmosphere_opening'] }),
+      material('E4', { folders: ['atmosphere_ending'] }), material('W4', { wide: true })],
+    scripts: [script('D', '抖音', [line(0, '看这个开场。'), line(1, '点下方看看。', { paragraph: 'cta' })])],
+    rankings: [ranking('D', [[0, []], [1, []]])],
+  });
+  const fallbackFilm = filmOf(fallback.films, 'D-1');
+  assert.equal(fallbackFilm.slots[0].code, 'O4', '兜底时首镜优先开头用途');
+  assert.equal(fallbackFilm.slots[1].code, 'E4', '兜底时最后一行优先结尾用途，不先挑全景');
+  assert.equal(fallbackFilm.slots[0].pick, 'fallback');
+}
+
+// ---------- 9.2 双用途素材：两边都能参与，但只形成一条候选，不增加权重，也不在同一成片重复 ----------
+{
+  const materials = [
+    material('D1', { folders: ['atmosphere_opening', 'atmosphere_ending'] }),
+    material('N1'),
+    material('N2'),
+  ];
+  const dualAtOpening = planned({
+    materials,
+    scripts: [script('A', '抖音', [line(0, '看这个开场。')])],
+    rankings: [ranking('A', [[0, [['D1', 10], ['N1', 9]]]])],
+  });
+  assert.deepEqual(codes(filmOf(dualAtOpening.films, 'A-1')), ['D1'], '双用途素材可以当首镜');
+  assert.deepEqual(filmOf(dualAtOpening.films, 'A-1').slots[0].candidates.map(candidate => candidate.code), ['D1', 'N1'],
+    '双用途只形成一条候选');
+  assert.deepEqual(dualAtOpening.report.shotUsage.find(item => item.code === 'D1'), { code: 'D1', uses: 1 },
+    '多用途不增加使用计数或权重');
+
+  const dualAtEnding = planned({
+    materials,
+    scripts: [script('B', '抖音', [line(0, '看这个靠背。'), line(1, '点下方看看。', { paragraph: 'cta' })])],
+    rankings: [ranking('B', [[0, [['N1', 10]]], [1, [['N2', 10], ['D1', 9]]]])],
+  });
+  assert.deepEqual(codes(filmOf(dualAtEnding.films, 'B-1')), ['N1', 'D1'], '双用途素材可以当结尾镜头');
+
+  const sameFilm = planned({
+    materials,
+    scripts: [script('C', '抖音', [line(0, '看这个靠背。'), line(1, '点下方看看。', { paragraph: 'cta' })])],
+    rankings: [ranking('C', [[0, [['D1', 10], ['N1', 9]]], [1, [['D1', 10], ['N2', 9]]]])],
+  });
+  assert.deepEqual(codes(filmOf(sameFilm.films, 'C-1')), ['D1', 'N2'], '同一成片不因两个用途重复使用同一素材');
+}
+
+// ---------- 9.3 仅全景仍是结尾适配事实，但不能越过结尾用途偏好 ----------
+{
+  const wideOnly = planned({
+    materials: [material('N1'), material('W1', { wide: true })],
+    scripts: [script('A', '抖音', [line(0, '看这个靠背。'), line(1, '点下方看看。', { paragraph: 'cta' })])],
+    rankings: [ranking('A', [[0, [['N1', 10]]], [1, [['N1', 10], ['W1', 9]]]])],
+  });
+  assert.deepEqual(codes(filmOf(wideOnly.films, 'A-1')), ['N1', 'W1'], '没有结尾用途时仍优先全景展示');
+
+  const endingBeatsWide = planned({
+    materials: [
+      material('N2'),
+      material('W2', { wide: true }),
+      material('E2', { folders: ['atmosphere_ending'] }),
+      material('X1'),
+    ],
+    scripts: [script('B', '抖音', [line(0, '看这个靠背。'), line(1, '点下方看看。', { paragraph: 'cta' })])],
+    rankings: [ranking('B', [[0, [['X1', 10], ['N2', 9]]], [1, [['W2', 10], ['E2', 8]]]])],
+  });
+  assert.deepEqual(codes(filmOf(endingBeatsWide.films, 'B-1')), ['X1', 'E2'], '仅因是全景不能越过结尾用途偏好');
+}
+
+// ---------- 9.4 平台标注和开场不重复仍是硬条件，用途偏好不能覆盖 ----------
+{
+  const platform = planned({
+    materials: [
+      material('N1'),
+      material('N2'),
+      material('O1', { platforms: ['小红书'], folders: ['atmosphere_opening'] }),
+      material('E1', { platforms: ['小红书'], folders: ['promo_ending'] }),
+    ],
+    scripts: [script('A', '抖音', [line(0, '看这个开场。'), line(1, '点下方看看。', { paragraph: 'cta' })])],
+    rankings: [ranking('A', [[0, [['O1', 10], ['N1', 9]]], [1, [['E1', 10], ['N2', 9]]]])],
+  });
+  const film = filmOf(platform.films, 'A-1');
+  assert.deepEqual(codes(film), ['N1', 'N2'], '平台不符的用途偏好不能用');
+  for (const slot of film.slots) {
+    assert.ok(slot.material.platforms.length === 0 || slot.material.platforms.includes(film.platform));
+  }
+
+  const openings = planned({
+    materials: [material('O1', { folders: ['atmosphere_opening'] }), material('N1'), material('N2')],
+    scripts: [script('B', '抖音', [line(0, '看这个开场。')]), script('C', '抖音', [line(0, '看这个开场。')])],
+    rankings: [
+      ranking('B', [[0, [['N1', 10], ['O1', 9]]]]),
+      ranking('C', [[0, [['N2', 10], ['O1', 9]]]]),
+    ],
+  });
+  assert.deepEqual(openings.films.map(film => film.slots[0].code), ['O1', 'N2'], '开场用途优先，但开场全批不重复仍然生效');
+
+  const dedupe = planned({
+    materials: [
+      material('E1', { folders: ['atmosphere_ending'] }),
+      material('A1'), material('A2'), material('B1'), material('B2'),
+    ],
+    scripts: [
+      script('D', '抖音', [line(0, '看这个靠背。'), line(1, '点下方看看。', { paragraph: 'cta' })]),
+      script('E', '抖音', [line(0, '看这个座包。'), line(1, '点下方看看。', { paragraph: 'cta' })]),
+    ],
+    rankings: [
+      ranking('D', [[0, [['A1', 10]]], [1, [['E1', 10], ['A2', 9]]]]),
+      ranking('E', [[0, [['B1', 10]]], [1, [['E1', 10], ['B2', 9]]]]),
+    ],
+    options: { cap: 0 },
+  });
+  assert.deepEqual(codes(filmOf(dedupe.films, 'D-1')), ['A1', 'E1']);
+  assert.deepEqual(codes(filmOf(dedupe.films, 'E-1')), ['B1', 'B2'], '结尾用途候选违反查重时沿用原兜底，不硬配');
+  assert.equal(dedupe.report.shotUsage.find(item => item.code === 'E1')?.uses, 1);
+}
+
+// ---------- 9.5 口播首行完全不变：真实口播资料优先，用途不制造口播 ----------
+{
+  const voText = '真实口播这一句。';
+  const materials = [
+    voMaterial('VO1', voText, ['抖音']),
+    material('G1', { folders: ['hook_opening', 'atmosphere_opening'] }),
+  ];
+  const result = planned({
+    materials,
+    scripts: [script('A', '抖音', [line(0, voText, { paragraph: 'hook', isVoiceOver: true })])],
+    rankings: [ranking('A', [[0, [['G1', 10]]]])],
+  });
+  assert.deepEqual(codes(filmOf(result.films, 'A-1')), ['VO1'], '口播首行仍按真实口播资料选');
+  assert.equal(filmOf(result.films, 'A-1').slots[0].pick, 'vo');
+}
+
 // ---------- 10. 会插补镜：配音估算比有效片段长 0.5 秒以上 ----------
 
 {
