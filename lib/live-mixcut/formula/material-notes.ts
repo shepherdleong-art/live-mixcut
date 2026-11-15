@@ -630,7 +630,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
     || input.bindingIds.some(id => typeof id !== 'string') || new Set(input.bindingIds).size !== input.bindingIds.length)) {
     throw new BatchDomainError('invalid_input', '素材选择格式无效');
   }
-  const promptVersion = 'formula-material-combined/2';
+  const promptVersion = 'formula-material-combined/3';
   const started = db.transaction(() => {
     assertFormulaBatch(db, projectId, batchId, true);
     const view = readFormulaMaterialNotes(db, projectId, batchId);

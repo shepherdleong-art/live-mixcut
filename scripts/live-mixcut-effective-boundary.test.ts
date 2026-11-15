@@ -36,7 +36,8 @@ try {
   const { saveFormulaAssetRanges, readFormulaAssetRanges } = await import('../lib/live-mixcut/formula/asset-ranges.ts');
   const { saveFormulaMaterialDetails } = await import('../lib/live-mixcut/formula/material-details.ts');
   const {
-    formulaMaterialAnalysisGap, pickFormulaUsableRange, saveFormulaMaterialAnalysis,
+    formulaMaterialAnalysisGap, isCurrentFormulaAnalysis, pickFormulaUsableRange,
+    readFormulaMaterialAnalysis, saveFormulaMaterialAnalysis,
   } = await import('../lib/live-mixcut/formula/material-analysis.ts');
   const {
     readVideoEffectiveBoundary, videoEffectiveUsableRanges, videoBoundaryReviewNeeded,
@@ -53,9 +54,9 @@ try {
   const options = { db, ...schemaUpgradeRuntimePaths(root) };
   assert.equal((await checkBatchProductionReadiness(options)).available, true);
   seedLiveMixcutProjects(options, ['p']);
-  assert.equal(VIDEO_BOUNDARY_ANALYSIS_METHOD, 'boundary-frames/3', '抽帧覆盖规则变化后递增分析方法版本');
+  assert.equal(VIDEO_BOUNDARY_ANALYSIS_METHOD, 'boundary-frames/4', '运动边界口径变化后递增分析方法版本');
   assert.equal(VIDEO_ACTION_ANALYSIS_METHOD, VIDEO_BOUNDARY_ANALYSIS_METHOD, '旧导入常量保留为同值别名');
-  assert.equal(VIDEO_BOUNDARY_REVIEW_METHOD, 'boundary-review/2', '复核密度与端点覆盖变化后递增复核方法版本');
+  assert.equal(VIDEO_BOUNDARY_REVIEW_METHOD, 'boundary-review/3', '运动边界复核口径变化后递增复核方法版本');
 
   let colorSeed = 0x304050;
   async function video(name: string, seconds = 4): Promise<string> {
@@ -148,6 +149,43 @@ try {
       [{ startUs: 0, endUs: 4 * US, qualityScore: 1 }]);
     assert.equal(videoBoundaryReviewNeeded({ boundary: base, durationUs: 4 * US, frameStepUs: stepUs }), false,
       '普通部分区间和已复核边界不重复复核');
+    // 票 03：复核方法升级后，旧复核结果只在显式分析时补复核，不能冒充现行口径。
+    const oldReview = { ...reviewedPartial, review: { ...review, method: 'boundary-review/2' } };
+    assert.equal(videoBoundaryReviewNeeded({ boundary: oldReview, durationUs: 4 * US, frameStepUs: stepUs }), true,
+      '旧复核方法的结果要补复核');
+    const currentReview = { ...reviewedPartial, review: { ...review, method: VIDEO_BOUNDARY_REVIEW_METHOD } };
+    assert.equal(videoBoundaryReviewNeeded({ boundary: currentReview, durationUs: 4 * US, frameStepUs: stepUs }), false,
+      '现行复核方法的结果不重复复核');
+  }
+
+  // 票 03：分析方法升级后，旧边界只在显式分析时补齐；读取/浏览不调用模型。
+  {
+    const asset = await video('old-method');
+    const binding = registerFormulaAssetBinding(db, 'p', batch, { assetId: asset, sourcePath: '素材/G13_旧运动方法.mp4' });
+    saveFormulaMaterialAnalysis(db, 'p', {
+      contentFingerprint: binding.contentFingerprint,
+      analysis: {
+        ...analysisFor({ kind: 'entire', startEvidence: ['全程正式'], endEvidence: ['全程正式'], reason: '' },
+          { summary: '旧运动方法结果' }),
+        method: 'boundary-frames/3',
+      },
+      provider: { id: 'fixture', name: '边界视觉', model: 'boundary/1' },
+    });
+    const viewed = readFormulaMaterialView(db, 'p', batch).items.find(candidate => candidate.assetId === asset)!;
+    assert.equal(viewed.analysis?.legacy, true, '旧运动方法不冒充现行分析');
+    const note = readFormulaMaterialNotes(db, 'p', batch).items.find(candidate => candidate.bindingId === binding.id)!;
+    assert.equal(note.needsModel, true, '旧运动方法在显式分析时算缺口');
+    assert.equal(note.analysis?.legacy, true);
+    const explicitModel = modelFor(
+      { kind: 'partial', startFrame: 5, endFrame: 13, startEvidence: ['晃动稳定后'], endEvidence: ['回拉前'], reason: '' },
+      { summary: '显式分析后的新方法结果' });
+    await analyze(binding.id, explicitModel);
+    const current = readFormulaMaterialView(db, 'p', batch).items.find(candidate => candidate.assetId === asset)!;
+    assert.equal(current.analysis?.legacy, false, '显式分析后补成现行方法');
+    assert.equal(current.analysis?.boundary?.status, 'partial');
+    const raw = readFormulaMaterialAnalysis(db, 'p', binding.contentFingerprint)!.analysis;
+    assert.equal(raw.method, VIDEO_BOUNDARY_ANALYSIS_METHOD, '显式分析写入现行方法版本');
+    assert.equal(isCurrentFormulaAnalysis(raw), true);
   }
 
   // 票 02：整段结论必须有真实首尾覆盖；部分区间不得扩到未观察的结尾。

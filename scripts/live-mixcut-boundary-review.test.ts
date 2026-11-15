@@ -296,6 +296,18 @@ try {
     }, frames, 4 * US, stepUs);
     assert.equal(videoBoundaryReviewNeeded({ boundary: newSuspicious, durationUs: 4 * US, frameStepUs: stepUs }), true,
       '画面退出/遮挡/曝光等首尾可疑迹象要复核');
+    const motionSuspicious = readVideoEffectiveBoundary({
+      kind: 'partial', startFrame: 3, endFrame: 13,
+      startEvidence: ['开头起手晃动'], endEvidence: ['收尾反向回拉开始'], reason: '',
+    }, frames, 4 * US, stepUs);
+    assert.equal(videoBoundaryReviewNeeded({ boundary: motionSuspicious, durationUs: 4 * US, frameStepUs: stepUs }), true,
+      '起手晃动和反向回拉的初判要复核');
+    const roundTripPartial = readVideoEffectiveBoundary({
+      kind: 'partial', startFrame: 3, endFrame: 13,
+      startEvidence: ['构图稳定'], endEvidence: ['连贯正式往返运镜，未见退出'], reason: '',
+    }, frames, 4 * US, stepUs);
+    assert.equal(videoBoundaryReviewNeeded({ boundary: roundTripPartial, durationUs: 4 * US, frameStepUs: stepUs }), false,
+      '正式往返运镜不能被关键词机械触发裁切');
     const missing = readVideoEffectiveBoundary(undefined, frames, 4 * US, stepUs);
     assert.equal(videoBoundaryReviewNeeded({ boundary: missing, durationUs: 4 * US, frameStepUs: stepUs }), true,
       '边界缺失或非法要复核');
@@ -364,6 +376,16 @@ try {
       '端点覆盖记录和实际请求使用同一组图片时间');
     assert.equal(reviewed.review?.request?.coverage?.lastFrameUs! >= 3_900_000, true);
     assert.deepEqual(reviewed.review?.request?.coverage?.problems, []);
+    // 票 03：复核提示词必须带运动边界口径，静态证据不足时要明确 uncertain。
+    assert.match(call.userPrompt, /主体可见/, '开头不能只看主体是否可见');
+    assert.match(call.userPrompt, /非预期晃动/, '复核要判断起手晃动是否稳定');
+    assert.match(call.userPrompt, /起手晃动|找构图/, '轻微起手晃动和找构图不算正片');
+    assert.match(call.userPrompt, /推近|横移/, '正常有意运镜不能被误裁');
+    assert.match(call.userPrompt, /收手式反向|反向回拉/, '收尾反向回拉会结束正片');
+    assert.match(call.userPrompt, /撤镜/, '撤镜是结束证据');
+    assert.match(call.userPrompt, /同一场景或产品/, '同一场景/产品可见只是连续性证据');
+    assert.match(call.userPrompt, /正式往返/, '正式往返运镜可以保留');
+    assert.match(call.userPrompt, /uncertain/, '静态证据不足要返回 uncertain');
   }
 
   // 4) 复核收紧：合法部分区间不扩大；初判整段可收紧成 reviewed_partial。
@@ -447,6 +469,61 @@ try {
         && timeUs <= 16_500_000 + reviewed.review!.request!.coverage!.stepUs + 1_000,
         `结尾图不应离开初判终点窗口：${image.label}`);
     }
+  }
+
+  // 4c) 票 03：开头起手晃动后稳定、尾部反向回拉收紧、正式往返保留、静态证据不足不确定。
+  {
+    const media = await video('review-motion-boundary', 4);
+    const initial = readVideoEffectiveBoundary(
+      { kind: 'entire', startEvidence: ['看起来全程正式'], endEvidence: ['看起来全程正式'], reason: '初看整段' },
+      frames, 4 * US, stepUs, coverageFor(frames));
+    const motionReviewed = await reviewVideoBoundaryWithVision({
+      filePath: media.file, cacheDir: path.join(root, 'motion-cache'), durationUs: 4 * US, boundary: initial,
+      frameStepUs: stepUs, provider: { id: 'fixture', model: 'boundary-review/1' },
+      complete: async () => reviewRaw('partial', {
+        startFrame: 5, endFrame: 16,
+        startEvidence: ['前 1 秒有轻微但可感知的起手晃动', '晃动稳定、构图就位后正片开始'],
+        endEvidence: ['收尾出现收手式反向回拉', '终点落在回拉开始之前'],
+        startReason: '开头起手晃动稳定后开始', endReason: '收尾反向回拉开始前结束',
+      }),
+    });
+    assert.equal(motionReviewed.status, 'reviewed_partial');
+    assert.equal(motionReviewed.startUs, US, '开头晃动稳定后才进入正片');
+    assert.ok(motionReviewed.endUs! < 4 * US, '终点落在反向回拉开始前，不保留到文件结尾');
+    assert.match(motionReviewed.evidence.startReason, /晃动稳定/);
+    assert.match(motionReviewed.evidence.endReason, /回拉/);
+    assert.deepEqual(motionReviewed.evidence.startEvidence,
+      ['前 1 秒有轻微但可感知的起手晃动', '晃动稳定、构图就位后正片开始']);
+    assert.deepEqual(motionReviewed.evidence.endEvidence,
+      ['收尾出现收手式反向回拉', '终点落在回拉开始之前']);
+    assert.equal(motionReviewed.review?.request?.coverage?.coversFirst, true);
+    assert.equal(motionReviewed.review?.request?.coverage?.coversLast, true);
+
+    // 连贯正式往返运镜不是废片：复核仍可确认整段，不能机械裁掉所有方向变化。
+    const roundTrip = await reviewVideoBoundaryWithVision({
+      filePath: media.file, cacheDir: path.join(root, 'round-trip-cache'), durationUs: 4 * US, boundary: initial,
+      frameStepUs: stepUs, provider: { id: 'fixture', model: 'boundary-review/1' },
+      complete: async () => reviewRaw('entire', {
+        startEvidence: ['首帧构图稳定，正式运镜已建立'],
+        endEvidence: ['连贯正式往返运镜持续到末帧，未见收手或撤镜'],
+        startReason: '开场稳定', endReason: '正式往返运镜仍在进行',
+      }),
+    });
+    assert.equal(roundTrip.status, 'reviewed_entire');
+    assert.deepEqual([roundTrip.startUs, roundTrip.endUs], [0, 4 * US], '正式往返运镜不被机械裁切');
+    assert.match(roundTrip.evidence.endEvidence.join(' '), /正式往返/);
+
+    // 静态图无法判断轻微晃动时明确 uncertain，不能声称稳定或整段正式。
+    const uncertain = await reviewVideoBoundaryWithVision({
+      filePath: media.file, cacheDir: path.join(root, 'motion-uncertain-cache'), durationUs: 4 * US, boundary: initial,
+      frameStepUs: stepUs, provider: { id: 'fixture', model: 'boundary-review/1' },
+      complete: async () => reviewRaw('uncertain', { reason: '静态图分辨不出开头轻微晃动是否已经稳定' }),
+    });
+    assert.equal(uncertain.status, 'incomplete');
+    assert.equal(uncertain.review?.status, 'uncertain');
+    assert.match(uncertain.review?.reason ?? '', /静态图/);
+    assert.equal(uncertain.evidence.reviewed, false);
+    assert.deepEqual(videoEffectiveUsableRanges(uncertain), [], '证据不足不产生整段兜底');
   }
 
   // 5) 复核无法确定：记为 incomplete，不能兜底整段。
