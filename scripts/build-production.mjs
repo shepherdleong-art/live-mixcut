@@ -3,6 +3,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { scanWatchedSources } from './runtime/build-stamp.mjs';
+import { copyTree } from './runtime/copy-tree.mjs';
 
 // Runtime data must never be an input to Turbopack's dynamic filesystem tracing.
 // Do not copy the repository root: portable installations also contain media,
@@ -16,7 +17,7 @@ export const BUILD_FILES = [
 export function prepareBuildInputs(root, stage) {
   for (const name of [...BUILD_DIRS, ...BUILD_FILES]) {
     const source = path.join(root, name);
-    if (fs.existsSync(source)) fs.cpSync(source, path.join(stage, name), { recursive: true });
+    if (fs.existsSync(source)) copyTree(source, path.join(stage, name));
   }
   // Hard links avoid duplicating several GB of immutable installed dependencies.
   // Unlike a directory junction, they keep module resolution inside the stage.
@@ -62,7 +63,7 @@ export function materializeBuildLinks(stage) {
           throw new Error(`构建产物包含指向构建目录之外的链接：${file}`);
         }
         const temporary = `${file}.materializing`;
-        fs.cpSync(source, temporary, { recursive: true, dereference: true });
+        copyTree(source, temporary, { dereference: true });
         fs.unlinkSync(file);
         renameBuildDirectory(temporary, file);
       } else if (entry.isDirectory()) visit(file);

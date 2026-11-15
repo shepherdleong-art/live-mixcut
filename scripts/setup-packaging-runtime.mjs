@@ -4,6 +4,8 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
+import { copyTree } from './runtime/copy-tree.mjs';
+
 const root = process.cwd();
 const packaging = path.join(root, 'packaging');
 const contract = JSON.parse(fs.readFileSync(path.join(packaging, 'film-runtime.json'), 'utf8'));
@@ -16,7 +18,7 @@ const cacheDir = path.join(root, '.cache', 'packaging-browser');
 const browser = await install({ browser: Browser.CHROMEHEADLESSSHELL, buildId: contract.chromeVersion, cacheDir });
 const target = path.join(packaging, 'runtime', 'chrome-headless-shell');
 fs.mkdirSync(target, { recursive: true });
-fs.cpSync(path.dirname(browser.executablePath), target, { recursive: true });
+copyTree(path.dirname(browser.executablePath), target);
 const hyperframesVersion = JSON.parse(fs.readFileSync(path.join(packaging, 'node_modules/hyperframes/package.json'), 'utf8')).version;
 if (hyperframesVersion !== contract.hyperframesVersion) throw new Error('包装依赖版本与运行时契约不一致');
 console.log(`包装运行时已安装（HyperFrames ${hyperframesVersion} / Chrome ${contract.chromeVersion}）`);
