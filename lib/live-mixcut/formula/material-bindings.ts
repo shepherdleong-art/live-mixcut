@@ -48,9 +48,10 @@ export function registerFormulaAssetBinding(db: Database.Database, projectId: st
     assertFormulaBatch(db, projectId, batchId, true);
     const asset = db.prepare(`SELECT a.contentFingerprint FROM live_mixcut_assets a WHERE a.id=? AND a.projectId=?
       AND a.mediaKind='video' AND a.status='online' AND EXISTS (
-        SELECT 1 FROM live_mixcut_asset_sources s WHERE s.assetId=a.id AND s.sourceKind='managed' AND s.health='healthy')`)
+        SELECT 1 FROM live_mixcut_asset_sources s
+        WHERE s.assetId=a.id AND s.health='healthy' AND s.sourceKind IN ('managed','linked'))`)
       .get(input.assetId, projectId) as { contentFingerprint: string } | undefined;
-    if (!asset) throw new BatchDomainError('invalid_input', '素材尚未完成本项目的托管导入或已不可用');
+    if (!asset) throw new BatchDomainError('invalid_input', '素材尚未完成本项目的导入或已不可用');
     const current = ensureFormulaCollection(db, projectId, batchId);
     const existing = db.prepare('SELECT * FROM live_mixcut_formula_asset_bindings WHERE collectionId=? AND assetId=? AND sourcePath=?')
       .get(current.id, input.assetId, sourcePath) as FormulaAssetBinding | undefined;
@@ -129,7 +130,8 @@ export function getFormulaMaterialIndex(db: Database.Database, projectId: string
   const inputs = readFormulaInputs(db, projectId, batchId);
   const collection = getFormulaCollection(db, projectId, batchId);
   const rows = collection ? db.prepare(`SELECT f.*, (a.status='online' AND a.contentFingerprint=f.contentFingerprint AND EXISTS (
-    SELECT 1 FROM live_mixcut_asset_sources s WHERE s.assetId=a.id AND s.sourceKind='managed' AND s.health='healthy')) AS available
+    SELECT 1 FROM live_mixcut_asset_sources s
+    WHERE s.assetId=a.id AND s.health='healthy' AND s.sourceKind IN ('managed','linked'))) AS available
     FROM live_mixcut_formula_asset_bindings f JOIN live_mixcut_assets a ON a.id=f.assetId AND a.projectId=?
     WHERE f.collectionId=? ORDER BY f.sourcePath, f.id`).all(projectId, collection.id) as Array<FormulaAssetBinding & { available: number }> : [];
   // 编号以库里的为准（可能人工改过）；旧绑定若已保存口播台词或全景标记，

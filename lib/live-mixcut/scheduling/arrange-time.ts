@@ -10,6 +10,7 @@ import {
   BORROW_MAX_US, MIN_FILLER_US, SCHEDULING_FPS, SCHEDULING_VERSION, SPEECH_MARGIN_US, TAIL_US,
 } from './types.ts';
 import { timeUsToFrameCeil, timeUsToFrameFloor, timeUsToFrameNearest } from '../../media-core/render-contract.ts';
+import { hasFormulaPlacement } from '../formula/material-placement.ts';
 import { isVoiceOver, stripEmoji } from './text.ts';
 import { relatedAssetIds } from './voice.ts';
 
@@ -139,6 +140,10 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
   const filesByAsset = new Map(materials.flatMap(material => material.files).map(file => [file.assetId, file]));
   const widePool = rotate(materials.filter(material => material.wide).flatMap(material => material.files), seed);
   const wideExperiencePool = rotate(materials.filter(material => material.wideExperience).flatMap(material => material.files), seed);
+  // 结尾用途是软偏好：只用非口播素材，且仍受 used、有效片段和后面的重复兜底约束。
+  const endingPool = rotate(materials
+    .filter(material => !material.isVo && hasFormulaPlacement(material.folders, 'ending'))
+    .flatMap(material => material.files), seed);
   const used = new Set<string>();
   for (const item of plan.items) {
     if (item.kind === 'shot' && !item.dropped) used.add(item.file.assetId);
@@ -234,9 +239,12 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
   }
 
   function endingChooser(): (excluded: ReadonlySet<string>) => SchedulingFile | null {
-    // 片尾按确认单：公式里没用上的镜头 → 全景展示 → 全景体验，都用过了就重复用。
-    // 首选三类都短得不能当画面时，才退回其余非口播素材，保证片尾仍有画面。
-    const preferred = [...spare, ...widePool, ...wideExperiencePool];
+    // 片尾：符合结尾用途且满足硬条件的非口播素材 → 公式里没用上的镜头 →
+    // 全景展示 → 全景体验，都用过了就重复用。没有结尾用途时后三类保持原顺序。
+    // 首选池都短得不能当画面时，才退回其余非口播素材，保证片尾仍有画面。
+    // 同一文件可能同时属于多个池子；按第一次出现的优先级去重，避免重复项抬高被抽中概率。
+    const preferred = [...new Map([...endingPool, ...spare, ...widePool, ...wideExperiencePool]
+      .map(file => [file.assetId, file] as const)).values()];
     let index = 0;
     return (excluded) => {
       for (const pool of [preferred, nonVoPool]) {
@@ -292,7 +300,9 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
       const selected = actionFrames(file, need);
       let length = selected.outFrame - selected.inFrame;
       const short = need - length;
-      const spareTail = timeUsToFrameFloor(file.durationUs, SCHEDULING_FPS) - selected.outFrame;
+      // 多用原片也只能在有效片段以内，不能为了补半秒伸进正片结束后的口令、松懈或撤镜。
+      const usableOutFrame = timeUsToFrameFloor(Math.min(file.usableOutUs, file.durationUs), SCHEDULING_FPS);
+      const spareTail = usableOutFrame - selected.outFrame;
       if (short > 0 && short <= BORROW_MAX_FRAMES && spareTail >= short) {
         length = need;
         warnings.push(`${item.logicalCode} 的配音只比有效片段长 ${(short / SCHEDULING_FPS).toFixed(1)} 秒：这个镜头多用一点原片，不插补镜`);
@@ -333,10 +343,11 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
     let remain = Math.max(0, lastSpeechEndFrame + TAIL_FRAMES - last.timelineEndFrame);
     const lastFile = filesByAsset.get(last.assetId);
     if (lastFile) {
-      // 口播镜头最多放到被剪掉的倒数和口令之前；其余素材和「多用原片」一样只认文件长度。
+      // 口播镜头最多放到被剪掉的倒数和口令之前；其余素材只认有效片段结尾，
+      // 收尾也不能把画面伸进正片结束后的口令、松懈或撤镜。
       const limitUs = last.kind === 'vo'
         ? Math.min(lastFile.durationUs, lastFile.speech?.tailCutStartUs ?? lastFile.durationUs)
-        : lastFile.durationUs;
+        : Math.min(lastFile.durationUs, lastFile.usableOutUs);
       const available = timeUsToFrameFloor(limitUs, SCHEDULING_FPS) - microsecondsToFrames(last.sourceOutUs);
       const take = Math.max(0, Math.min(remain, available));
       if (take > 0) {

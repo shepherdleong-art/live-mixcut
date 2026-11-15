@@ -19,7 +19,12 @@
  */
 import type Database from 'better-sqlite3';
 import type { ViralPlatform } from '../viral/platforms.ts';
-import type { BatchAssetStatus } from '../assets.ts';
+import type { BatchAssetStatus, BatchAssetSourceKind } from '../assets.ts';
+import {
+  listAssetSourcesForAssets,
+  type BatchAssetSourceHealth,
+  type BatchAssetSourceView,
+} from '../media-catalog.ts';
 import { getFormulaMaterialIndex, type FormulaAssetBinding, type FormulaMaterialIndex } from './material-bindings.ts';
 import {
   FORMULA_MATERIAL_CONTENT_FIELDS,
@@ -63,6 +68,12 @@ export interface FormulaMaterialViewSource {
   bindingId: string;
   assetId: string;
   contentFingerprint: string;
+  /** 对应来源行 id；没有来源行（旧快照/异常数据）时为 null。 */
+  sourceId: string | null;
+  /** 来源类型：原路径 linked、托管副本 managed 或模块 4 产物。 */
+  sourceKind: BatchAssetSourceKind | null;
+  /** 该来源最近一次核验的健康状态；界面据此区分离线/已变化。 */
+  health: BatchAssetSourceHealth;
   sourceName: string;
   sourcePath: string;
   logicalCode: string | null;
@@ -190,6 +201,38 @@ function bindingFilenameFacts(binding: FormulaAssetBinding & { available: boolea
   };
 }
 
+function sourceBasename(value: string): string {
+  return value.replaceAll('\\', '/').split('/').filter(Boolean).at(-1) ?? value;
+}
+
+/**
+ * 为一条绑定选择要展示的来源行。
+ *
+ * 优先选择健康来源，因此同一素材存在健康同内容副本时不会因为某条旧路径
+ * 离线而误报整体不可用；没有健康来源时回落到与绑定文件名最匹配的离线/
+ * 已变化来源，界面才能把「重新定位原片」指向正确的来源。
+ */
+function chooseSourceForBinding(
+  binding: FormulaAssetBinding,
+  sources: readonly BatchAssetSourceView[],
+): BatchAssetSourceView | null {
+  const linked = sources.filter(source => source.sourceKind === 'linked');
+  const managed = sources.filter(source => source.sourceKind !== 'linked');
+  const matchingLinked = linked.filter(source => (
+    source.locationJson.kind === 'linked'
+    && sourceBasename(source.locationJson.absolutePath).toLocaleLowerCase() === binding.sourceName.toLocaleLowerCase()
+  ));
+  const ordered = [
+    ...matchingLinked.filter(source => source.health === 'healthy'),
+    ...linked.filter(source => source.health === 'healthy' && !matchingLinked.includes(source)),
+    ...managed.filter(source => source.health === 'healthy'),
+    ...matchingLinked,
+    ...linked.filter(source => !matchingLinked.includes(source)),
+    ...managed,
+  ];
+  return ordered[0] ?? null;
+}
+
 /** 表格字段读取：从素材表原始字段读结构化事实；路径/链接列不进入对外资料。 */
 function tableFacts(fields: Record<string, string> | undefined): { group: string; platforms: ViralPlatform[]; plannedLine: string | null } | null {
   if (!fields) return null;
@@ -226,6 +269,7 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
   const assetRows = assetIds.length ? db.prepare(`SELECT a.id AS assetId, a.status, a.contentFingerprint FROM live_mixcut_assets a
     WHERE a.id IN (${assetIds.map(() => '?').join(',')})`).all(...assetIds) as AssetRow[] : [];
   const assets = new Map(assetRows.map(row => [row.assetId, row]));
+  const sourcesByAsset = listAssetSourcesForAssets(db, assetIds);
   const folderAssignments = collection
     ? readFormulaMaterialFolderAssignments(db, collection.id, assetIds)
     : new Map();
@@ -290,10 +334,14 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
     const definition = binding.logicalCode ? definitions.get(binding.logicalCode) : undefined;
     const table = tableFacts(definition?.fields);
     const voiceOver = note.voiceOver;
+    const chosenSource = chooseSourceForBinding(binding, sourcesByAsset.get(binding.assetId) ?? []);
     const source: FormulaMaterialViewSource = {
       bindingId: binding.id,
       assetId: binding.assetId,
       contentFingerprint: binding.contentFingerprint,
+      sourceId: chosenSource?.id ?? null,
+      sourceKind: chosenSource?.sourceKind ?? null,
+      health: chosenSource?.health ?? 'offline',
       sourceName: binding.sourceName,
       sourcePath: binding.sourcePath,
       logicalCode: binding.logicalCode,

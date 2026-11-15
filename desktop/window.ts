@@ -5,16 +5,19 @@ import { readdir } from 'node:fs/promises';
 import { extname, isAbsolute, join, relative, resolve } from 'node:path';
 
 import { CHANNELS, registerIpcHandlers, sameOrigin, type DesktopIpcHandlers } from './ipc';
+import {
+  buildLinkedImportRequestBody,
+  parseLinkedImportResponse,
+  runLinkedImportBatch,
+  type LinkedImportContext,
+  type LinkedImportProgress,
+  type LinkedImportResult,
+} from './import-contract';
 import type { DesktopService } from './service-spawn';
 import { applyThemePreference } from './theme';
 
 const LINKED_MEDIA_EXTENSIONS = new Set(['.mp4', '.mov', '.avi', '.webm']);
 const MAX_LINKED_IMPORT_FILES = 500;
-
-interface LinkedImportResponse {
-  assetIds: string[];
-  errors: Array<{ index: number; message: string }>;
-}
 
 interface RelocateLinkedSourceResponse {
   relocated: boolean;
@@ -35,14 +38,6 @@ export interface DesktopWindowHost {
   clearIpcHandlers(): void;
   onWindowClosed(): void;
   shutdown(): Promise<void>;
-}
-
-function isLinkedImportResponse(value: unknown): value is LinkedImportResponse {
-  if (!value || typeof value !== 'object') return false;
-  const candidate = value as Record<string, unknown>;
-  return Array.isArray(candidate.assetIds)
-    && candidate.assetIds.every((assetId) => typeof assetId === 'string')
-    && Array.isArray(candidate.errors);
 }
 
 function isRelocateLinkedSourceResponse(value: unknown): value is RelocateLinkedSourceResponse {
@@ -90,44 +85,79 @@ async function collectFolderMediaFiles(directory: string): Promise<string[]> {
   return files.sort((left, right) => left.localeCompare(right));
 }
 
+function sendLinkedImportProgress(
+  window: BrowserWindow,
+  payload: LinkedImportProgress,
+): void {
+  if (window.isDestroyed()) return;
+  window.webContents.send(CHANNELS.linkedImportProgress, payload);
+}
+
+function emptyLinkedImportResult(): LinkedImportResult {
+  return { requestId: randomUUID(), total: 0, imported: 0, skipped: 0, failed: [] };
+}
+
+/** 运行中的逐条导入；渲染进程用 requestId 请求停止。 */
+const activeLinkedImports = new Map<string, AbortController>();
+
+/**
+ * 停止一次正在进行的原片登记。主进程按 requestId 中止当前条和后续条目，
+ * 已成功的条目保留；返回 false 表示该次导入已结束或不存在。
+ */
+function cancelLinkedImport(requestId: string): boolean {
+  const controller = activeLinkedImports.get(requestId);
+  if (!controller) return false;
+  controller.abort(new Error('已停止'));
+  return true;
+}
+
+/**
+ * 逐条登记用户原生选择的本机原片。
+ *
+ * 单条失败不中断同批其他文件；每条请求只带一条路径和可选批次。进度与回执
+ * 只把 basename 和状态交给渲染进程，绝对路径留在主进程。
+ */
 async function postLinkedFiles(
   window: BrowserWindow,
   currentService: DesktopService,
   desktopSecret: string,
   filePaths: string[],
-): Promise<{ requestId: string; count: number }> {
+  context?: LinkedImportContext,
+): Promise<LinkedImportResult> {
+  if (filePaths.length > MAX_LINKED_IMPORT_FILES) {
+    throw new Error(`一次最多登记 ${MAX_LINKED_IMPORT_FILES} 个视频，请分批选择`);
+  }
   const projectId = currentProjectId(window);
   const requestId = randomUUID();
-  let count = 0;
-  for (let index = 0; index < filePaths.length; index += 1) {
-    const response = await fetch(`${currentService.origin}/api/desktop/import-linked`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-creative-studio-desktop-secret': desktopSecret,
+  const controller = new AbortController();
+  activeLinkedImports.set(requestId, controller);
+  try {
+    return await runLinkedImportBatch({
+      requestId,
+      filePaths,
+      signal: controller.signal,
+      onProgress: payload => sendLinkedImportProgress(window, payload),
+      post: async (filePath, _index, signal) => {
+        const response = await fetch(`${currentService.origin}/api/desktop/import-linked`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-creative-studio-desktop-secret': desktopSecret,
+          },
+          body: JSON.stringify(buildLinkedImportRequestBody({ projectId, batchId: context?.batchId, filePath })),
+          redirect: 'error',
+          signal,
+        });
+        if (!response.ok) {
+          throw new Error(`原片登记失败（HTTP ${response.status}）`);
+        }
+        const payload: unknown = await response.json().catch(() => null);
+        return parseLinkedImportResponse(payload);
       },
-      // Keep the HTTP contract unchanged; one selected path is sent per
-      // request so the renderer can show honest N/M progress.
-      body: JSON.stringify({ projectId, filePaths: [filePaths[index]] }),
-      redirect: 'error',
     });
-    if (!response.ok) {
-      throw new Error(`原片登记失败（HTTP ${response.status}）`);
-    }
-    const payload: unknown = await response.json().catch(() => null);
-    if (!isLinkedImportResponse(payload)) {
-      throw new Error('原片登记服务返回了无效结果');
-    }
-    count += payload.assetIds.length;
-    if (!window.isDestroyed()) {
-      window.webContents.send(CHANNELS.linkedImportProgress, {
-        requestId,
-        completed: index + 1,
-        total: filePaths.length,
-      });
-    }
+  } finally {
+    activeLinkedImports.delete(requestId);
   }
-  return { requestId, count };
 }
 
 async function postRelocatedSource(
@@ -149,7 +179,15 @@ async function postRelocatedSource(
     redirect: 'error',
   });
   if (!response.ok) {
-    throw new Error(`原片重新定位失败（HTTP ${response.status}）`);
+    // 回环接口只返回可照做的中文原因（内容不一致/文件不存在等），把原因
+    // 带给渲染进程，避免用户只看到裸 HTTP 状态码。绝对路径仍只留在主进程。
+    const payload: unknown = await response.json().catch(() => null);
+    const message = payload && typeof payload === 'object'
+      && typeof (payload as { message?: unknown }).message === 'string'
+      && (payload as { message: string }).message.length <= 300
+      ? (payload as { message: string }).message
+      : `原片重新定位失败（HTTP ${response.status}）`;
+    throw new Error(message);
   }
   const payload: unknown = await response.json().catch(() => null);
   if (!isRelocateLinkedSourceResponse(payload)) {
@@ -172,18 +210,21 @@ function createDesktopIpcHandlers(
       }
       throw new Error(`不支持的桌面平台：${process.platform}`);
     },
-    chooseMediaFiles: async () => {
+    chooseMediaFiles: async (context) => {
       const selection = await dialog.showOpenDialog(window, {
         title: '选择本机原片',
         properties: ['openFile', 'multiSelections'],
         filters: [{ name: '视频', extensions: ['mp4', 'mov', 'avi', 'webm'] }],
       });
       if (selection.canceled || selection.filePaths.length === 0) {
-        return { requestId: randomUUID(), count: 0 };
+        return emptyLinkedImportResult();
       }
-      return postLinkedFiles(window, host.service, host.desktopSecret, selection.filePaths);
+      if (selection.filePaths.length > MAX_LINKED_IMPORT_FILES) {
+        throw new Error(`一次最多登记 ${MAX_LINKED_IMPORT_FILES} 个视频，请分批选择`);
+      }
+      return postLinkedFiles(window, host.service, host.desktopSecret, selection.filePaths, context);
     },
-    chooseFolder: async () => {
+    chooseFolder: async (context) => {
       const selection = await dialog.showOpenDialog(window, {
         title: '选择原片文件夹',
         properties: ['openDirectory'],
@@ -201,10 +242,11 @@ function createDesktopIpcHandlers(
         throw new Error('无法读取所选文件夹');
       }
       if (filePaths.length === 0) {
-        return { requestId: randomUUID(), count: 0 };
+        return emptyLinkedImportResult();
       }
-      return postLinkedFiles(window, host.service, host.desktopSecret, filePaths);
+      return postLinkedFiles(window, host.service, host.desktopSecret, filePaths, context);
     },
+    cancelLinkedImport: (requestId) => cancelLinkedImport(requestId),
     relocateLinkedSource: async (assetId, sourceId) => {
       const selection = await dialog.showOpenDialog(window, {
         title: '重新定位原片',

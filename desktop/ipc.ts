@@ -1,11 +1,13 @@
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 
 import type { DesktopBridge, ThemePreference } from './bridge-types';
+import { normalizeLinkedImportContext, type LinkedImportContext } from './import-contract';
 
 export const CHANNELS = {
   platform: 'desktop:platform',
   chooseMediaFiles: 'desktop:choose-media-files',
   chooseFolder: 'desktop:choose-folder',
+  cancelLinkedImport: 'desktop:cancel-linked-import',
   getAppVersion: 'desktop:get-app-version',
   relocateLinkedSource: 'desktop:relocate-linked-source',
   openFolder: 'desktop:open-folder',
@@ -34,8 +36,10 @@ export type RevealItemResult = Awaited<
 
 export interface DesktopIpcHandlers {
   platform(): DesktopPlatform;
-  chooseMediaFiles(): Promise<MediaSelectionResult>;
-  chooseFolder(): Promise<FolderSelectionResult>;
+  chooseMediaFiles(context?: LinkedImportContext): Promise<MediaSelectionResult>;
+  chooseFolder(context?: LinkedImportContext): Promise<FolderSelectionResult>;
+  /** 停止一次正在进行的逐条原片登记；已成功的条目保留。 */
+  cancelLinkedImport(requestId: string): boolean;
   getAppVersion(): string;
   relocateLinkedSource(assetId: string, sourceId: string): Promise<RelocateLinkedSourceResult>;
   openFolder(relativePath: string): Promise<OpenFolderResult>;
@@ -92,11 +96,15 @@ export function registerIpcHandlers(options: RegisterIpcOptions): () => void {
   );
   ipcMain.handle(
     CHANNELS.chooseMediaFiles,
-    protectedHandler(() => options.handlers.chooseMediaFiles()),
+    protectedHandler((context: unknown) => options.handlers.chooseMediaFiles(normalizeLinkedImportContext(context))),
   );
   ipcMain.handle(
     CHANNELS.chooseFolder,
-    protectedHandler(() => options.handlers.chooseFolder()),
+    protectedHandler((context: unknown) => options.handlers.chooseFolder(normalizeLinkedImportContext(context))),
+  );
+  ipcMain.handle(
+    CHANNELS.cancelLinkedImport,
+    protectedHandler((requestId: string) => options.handlers.cancelLinkedImport(requestId)),
   );
   ipcMain.handle(
     CHANNELS.getAppVersion,

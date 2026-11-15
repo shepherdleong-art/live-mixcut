@@ -680,6 +680,15 @@
   color: #fff;
 }
 
+.cardStatusOffline {
+  top: auto;
+  right: auto;
+  bottom: 7px;
+  left: 7px;
+  background: rgba(24, 28, 36, .82);
+  color: #fff;
+}
+
 .listCards .card {
   display: grid;
   grid-template-columns: 92px minmax(0, 1fr);
@@ -887,6 +896,30 @@
   white-space: nowrap;
 }
 
+.boundaryEvidence {
+  display: grid;
+  gap: 1px;
+  max-height: 96px;
+  margin-top: 4px;
+  overflow: auto;
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: #f5f6f8;
+  color: var(--color-ink-secondary);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.boundaryEvidence p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.boundaryTitle {
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
 .iconButton {
   display: grid;
   width: 30px;
@@ -960,6 +993,70 @@
   font-size: 11px;
   line-height: 1.45;
   pointer-events: none;
+}
+
+.sourceHealth {
+  flex: none;
+  margin: 0 0 6px;
+  padding: 7px 9px;
+  border: 1px solid #ecd3ae;
+  border-radius: 8px;
+  background: #fff8ec;
+  color: #7a4812;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.sourceHealth strong {
+  display: block;
+  margin-bottom: 1px;
+  color: #8a3d0b;
+  font-size: 12px;
+}
+
+.sourceHealth p {
+  margin: 0;
+}
+
+.sourceHealthActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 5px;
+}
+
+.sourceHealthActions button {
+  padding: 3px 8px;
+  border: 1px solid #d59a4c;
+  border-radius: 6px;
+  background: #fff;
+  color: #7a4812;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sourceHealthActions button:hover:not(:disabled) {
+  background: #fdf0dc;
+}
+
+.sourceHealthActions button:disabled {
+  cursor: wait;
+  opacity: .65;
+}
+
+.sourceHealthHint {
+  margin-top: 4px !important;
+  color: #94683a;
+}
+
+.sourceHealthError {
+  margin-top: 4px !important;
+  color: var(--color-fail);
+}
+
+.largeAside .sourceHealth {
+  margin-top: 8px;
 }
 
 .transport {

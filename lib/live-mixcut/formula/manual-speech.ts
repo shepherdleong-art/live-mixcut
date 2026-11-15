@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { BatchDomainError } from '../errors.ts';
-import { listAssetSources } from '../media-catalog.ts';
+import { listAssetSources, isFormalSourceKind } from '../media-catalog.ts';
 import { assertFormulaBatch, getFormulaCollection } from './collection-store.ts';
 import { getFormulaMaterialIndex } from './material-bindings.ts';
 import { readFormulaInputEditing } from './input-editing.ts';
@@ -132,7 +132,7 @@ export async function saveFormulaManualSpeech(db: Database.Database, projectId: 
   };
   const before = readExpected();
   if (before.replay) return before.view;
-  const sources = listAssetSources(db, input.assetId).filter(source => source.sourceKind === 'managed')
+  const sources = listAssetSources(db, input.assetId).filter(source => isFormalSourceKind(source.sourceKind))
     .map(source => ({ id: source.id, location: source.locationJson }));
   const media = parsed.mode === 'automatic' ? null : await verifyFormulaCandidate(db, projectId, input.assetId, input.contentFingerprint, sources, signal);
   if (parsed.mode !== 'automatic' && !media) throw new BatchDomainError('conflict', '无法核验原片，请检查文件是否缺失、损坏或已变化');

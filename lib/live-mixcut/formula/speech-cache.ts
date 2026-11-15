@@ -7,6 +7,7 @@
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 import type { SpeechTranscription, SpeechTranscriptionAdapter } from '../../media-core/adapters/alignment.ts';
+import type { VideoBoundarySpeechContext } from '../../media-core/adapters/video-analysis.ts';
 import type { SchedulingWord } from '../scheduling/types.ts';
 import { SPEECH_MARGIN_US } from '../scheduling/types.ts';
 import { cleanSourceSpeech, type CleanedSourceSpeech } from '../source-speech-clean.ts';
@@ -117,6 +118,35 @@ export function formulaSourceSpeechFromCache(entry: FormulaSourceSpeechCache, as
   return { ...identity, status: 'transcribed', sourceId, mediaDurationUs: entry.mediaDurationUs,
     reviewStatus: 'pending', text: entry.text, words: entry.words, audioStreamIndex: 0,
     transcriptionIdentity: entry.transcriptionIdentity, cleaned };
+}
+
+/**
+ * 复核上下文只取首尾候选窗口里的词级时间和清洗事实；中间台词不发送。
+ * 没有成功转写、没有词或窗口内没有词时返回 null，界面据此明确未使用声音证据。
+ */
+export function formulaBoundarySpeechContext(entry: FormulaSourceSpeechCache | null | undefined,
+  plannedLine: string | null, windows: { head: { startUs: number; endUs: number }; tail: { startUs: number; endUs: number } },
+): VideoBoundarySpeechContext | null {
+  if (!entry || entry.status !== 'transcribed' || !entry.words.length) return null;
+  const cleaned = cleanSourceSpeech({ text: entry.text, words: entry.words, plannedLine });
+  const inWindow = (word: SchedulingWord, window: { startUs: number; endUs: number }): boolean =>
+    word.endUs > window.startUs && word.startUs < window.endUs;
+  const cues: VideoBoundarySpeechContext['cues'] = [];
+  for (const word of entry.words) {
+    const text = word.text.trim();
+    if (!text) continue;
+    if (inWindow(word, windows.head)) cues.push({ text, startUs: word.startUs, endUs: word.endUs, window: 'head' });
+    else if (inWindow(word, windows.tail)) cues.push({ text, startUs: word.startUs, endUs: word.endUs, window: 'tail' });
+  }
+  if (!cues.length) return null;
+  cues.sort((left, right) => left.startUs - right.startUs);
+  return {
+    cues: cues.slice(0, 24),
+    cleaned: {
+      headCutEndUs: cleaned.headCutEndUs ?? null, tailCutStartUs: cleaned.tailCutStartUs ?? null,
+      removedHead: [...cleaned.removedHead], removedTail: [...cleaned.removedTail],
+    },
+  };
 }
 
 export interface FormulaVoiceSpeechGap {

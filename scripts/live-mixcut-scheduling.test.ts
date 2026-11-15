@@ -32,10 +32,11 @@ function file(assetId: string, options: { in?: number; out?: number; duration?: 
 }
 
 function material(code: string, files: SchedulingFile[], options: {
-  voLine?: string; wide?: boolean; wideExperience?: boolean;
+  voLine?: string; wide?: boolean; wideExperience?: boolean; folders?: SchedulingSlotMaterial['folders'];
 } = {}): SchedulingSlotMaterial {
   return { logicalCode: code, kind: code.replace(/\d+$/, ''), files, isVo: /^VO/i.test(code),
-    voLine: options.voLine ?? null, wide: options.wide ?? false, wideExperience: options.wideExperience ?? false };
+    voLine: options.voLine ?? null, wide: options.wide ?? false, wideExperience: options.wideExperience ?? false,
+    folders: options.folders };
 }
 
 function words(text: string, startUs: number, endUs: number): SchedulingWord[] {
@@ -186,7 +187,7 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
 
 // ② 文案里逐字写着口播台词：这一行不配音，由那段口播的原片来说。
 {
-  const vo = material('VO1', [file('VO1', { duration: 8, speech: speech('预算想买真皮沙发的，机会来了。', 2, 5) })],
+  const vo = material('VO1', [file('VO1', { duration: 8, out: 8, speech: speech('预算想买真皮沙发的，机会来了。', 2, 5) })],
     { voLine: '预算想买真皮沙发的，机会来了。' });
   const materials = [material('S1', [file('S1')]), vo, material('S2', [file('S2')])];
   const input = baseInput({
@@ -322,14 +323,13 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
 // ⑨ 有效片段太短：差半秒以内多用原片；超过半秒插补镜，补镜至少 1 秒。
 {
   const materials = [material('P1', [file('P1', { in: 1, out: 3 })]), material('P9', [file('P9', { in: 0, out: 4 })])];
-  // 配音 2.4 秒，比有效片段长 0.4 秒：多用原片。
+  // 配音 2.4 秒，比有效片段长 0.4 秒：不能越过有效片段结尾，改用补镜。
   {
     const input = baseInput({ script: { scriptNumber: '9', copyIndex: 1, lines: ['这一行要读两秒四。'], codes: ['P1'] }, materials });
     const { timeline } = build(input, 2.4);
-    // 这个镜头多用原片：60 帧配音 + 19 帧收尾，没有补镜。
-    assert.equal(timeline.clips.length, 1);
-    assert.equal(timeline.clips[0].timelineEndFrame - timeline.clips[0].timelineStartFrame, 60 + 19);
-    assert.equal(timeline.clips.filter(clip => clip.kind === 'filler').length, 0);
+    const shot = timeline.clips.find(clip => clip.logicalCode === 'P1')!;
+    assert.equal(shot.sourceOutUs, 3 * US, '多用原片也不能越过有效片段结尾');
+    assert.equal(timeline.clips.filter(clip => clip.kind === 'filler').length, 1, '差 0.4 秒改用补镜，不越界');
   }
   // 配音 3.6 秒：P1 放满有效片段，后面插补镜。
   {
@@ -390,6 +390,68 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
   const { timeline } = build(input, 2);
   const ending = timeline.clips.filter(clip => clip.kind === 'filler' && clip.fillerCause === 'ending');
   assert.equal(ending[0].logicalCode, 'W1', '公式镜头用完了就用全景展示');
+}
+
+// ⑩.1 结尾镜头优先符合结尾用途且满足硬条件的素材，排在 spare、全景展示、全景体验之前。
+{
+  const vo = material('VO1', [file('VO1', { duration: 8, speech: speech('现场的话', 1, 4) })], { voLine: '现场的话' });
+  const materials = [
+    material('P1', [file('P1')]),
+    material('P2', [file('P2')]),
+    vo,
+    material('P3', [file('P3', { in: 1, out: 5 })]), // 公式里没用上：原有 spare
+    material('W1', [file('W1')], { wide: true }),
+    material('WE1', [file('WE1')], { wideExperience: true }),
+    material('E1', [file('E1', { in: 1, out: 5, duration: 6 })], { folders: ['atmosphere_ending'] }),
+  ];
+  const input = baseInput({
+    script: { scriptNumber: '10.1', copyIndex: 1, lines: ['第一句。', '第二句。', '最后一句。'], codes: ['P1', 'P2', 'P3', 'VO1'] },
+    materials,
+  });
+  const { timeline } = build(input, 2);
+  const ending = timeline.clips.filter(clip => clip.kind === 'filler' && clip.fillerCause === 'ending');
+  assert.ok(ending.length > 0);
+  assert.ok(ending.every(clip => clip.logicalCode === 'E1'), '结尾用途优先于 spare 和全景');
+  const first = ending[0];
+  assert.ok(first.sourceInUs >= 1 * US, '结尾镜头不越过有效片段开头');
+  assert.ok(first.sourceOutUs <= 5 * US, '结尾镜头不越过有效片段结尾');
+  assert.ok(first.timelineEndFrame - first.timelineStartFrame >= 25, '结尾镜头仍是真实画面，不静帧');
+  assert.deepEqual(timeline.clips.filter(clip => clip.kind === 'shot' || clip.kind === 'vo').map(clip => clip.logicalCode),
+    ['P1', 'P2', 'VO1'], '用途偏好只影响结尾补镜，不改写公式镜头');
+}
+
+// ⑩.2 兼具开头和结尾用途的素材可以当结尾镜头；已经用过的同一素材不能重复用。
+{
+  const dual = material('D1', [file('D1')], { folders: ['atmosphere_opening', 'atmosphere_ending'] });
+  const vo = material('VO1', [file('VO1', { duration: 8, speech: speech('现场的话', 1, 4) })], { voLine: '现场的话' });
+  const materials = [material('P1', [file('P1')]), material('P2', [file('P2')]), vo, dual];
+  const input = baseInput({
+    script: { scriptNumber: '10.2', copyIndex: 1, lines: ['第一句。', '第二句。', '最后一句。'], codes: ['P1', 'D1', 'P2', 'VO1'] },
+    materials,
+  });
+  const { timeline } = build(input, 2);
+  const all = timeline.clips.map(clip => clip.assetId);
+  assert.equal(new Set(all).size, all.length, '同一素材不因多用途在同一条成片里重复');
+  const ending = timeline.clips.filter(clip => clip.kind === 'filler' && clip.fillerCause === 'ending');
+  assert.ok(ending.length > 0);
+  assert.ok(ending.every(clip => clip.logicalCode !== 'D1'), 'D1 已在公式里用过，结尾不重复用');
+}
+
+// ⑩.3 仅结尾用途的口播素材不进入结尾补镜；仍先用公式没用上的非口播镜头。
+{
+  const vo = material('VO1', [file('VO1', { duration: 8, speech: speech('现场的话', 1, 4) })], { voLine: '现场的话' });
+  const endingVoice = material('VO2', [file('VO2', { duration: 8, speech: speech('另一段现场的话', 1, 4) })],
+    { voLine: '另一段现场的话', folders: ['atmosphere_ending'] });
+  const materials = [material('P1', [file('P1')]), material('P2', [file('P2')]), vo,
+    material('P3', [file('P3')]), endingVoice];
+  const input = baseInput({
+    script: { scriptNumber: '10.3', copyIndex: 1, lines: ['第一句。', '第二句。', '最后一句。'], codes: ['P1', 'P2', 'P3', 'VO1'] },
+    materials,
+  });
+  const { timeline } = build(input, 2);
+  const ending = timeline.clips.filter(clip => clip.kind === 'filler' && clip.fillerCause === 'ending');
+  assert.ok(ending.length > 0);
+  assert.ok(ending.every(clip => clip.logicalCode === 'P3'), '结尾补镜只用非口播；没有结尾用途时保持原有的 spare 顺序');
 }
 
 // ⑪ 同号轮换：脚本 18 用第 1 份，脚本 49 用第 2 份（份次从 0 数）。
@@ -455,7 +517,7 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
 
 // ⑮ 口播余量不能伸进被剪掉的倒数和口令。
 {
-  const vo = material('VO1', [file('VO1', { duration: 8, speech: speech('开始说正事', 1.0, 4.0, { head: 0.95, tail: 4.1 }) })], { voLine: '开始说正事' });
+  const vo = material('VO1', [file('VO1', { duration: 8, in: 0, out: 8, speech: speech('开始说正事', 1.0, 4.0, { head: 0.95, tail: 4.1 }) })], { voLine: '开始说正事' });
   const materials = [material('S1', [file('S1')]), vo];
   const input = baseInput({ script: { scriptNumber: '15', copyIndex: 1, lines: ['开始说正事'], codes: ['VO1'] }, materials });
   const { timeline } = build(input, 2);
@@ -563,10 +625,13 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
     assert.equal(sound.timelineEndUs - sound.timelineStartUs, sound.sourceOutUs - sound.sourceInUs,
       '配音的时间线长度必须等于音频真实长度');
   }
-  // 配音占的画面窗口不短于声音，声音不会溢出到下一段。
+  // 有效片段是硬边界：镜头放满后，多出的配音由后续补镜覆盖，不静帧也不越过边界。
   const first = timeline.sounds.find(sound => sound.kind === 'narration')!;
-  const covering = timeline.clips.find(clip => clip.timelineStartFrame === first.timelineStartFrame)!;
-  assert.ok(covering.timelineEndUs >= first.timelineEndUs, '画面窗口不能比配音短');
+  const coveringIndex = timeline.clips.findIndex(clip => clip.timelineStartFrame === first.timelineStartFrame);
+  const covering = timeline.clips[coveringIndex]!;
+  assert.ok(covering.sourceOutUs <= 5 * US, '镜头不越过有效片段结尾');
+  const coveredUntil = timeline.clips[coveringIndex + 1]?.timelineEndUs ?? covering.timelineEndUs;
+  assert.ok(coveredUntil >= first.timelineEndUs, '配音尾部由后续补镜覆盖');
 }
 
 // ㉒ 成片最后一段是口播镜头时，收尾只拉长画面，原声不能被一起拉长。

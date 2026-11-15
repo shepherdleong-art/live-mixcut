@@ -3,13 +3,24 @@ import { getDb } from '@/lib/db';
 import { assertBatchApiReady } from '@/lib/live-mixcut/runtime-readiness';
 import { resolveVerifiedProjectAssetMedia, projectAssetMimeType } from '@/lib/live-mixcut/project-asset-media';
 import { projectAssetMediaResponse } from '@/lib/live-mixcut/project-asset-media-response';
-import { ensureBrowserPreview } from '@/lib/video-browser-preview';
+import {
+  ensureAssetPreviewProxy,
+  isBrowserPlayableMedia,
+} from '@/lib/live-mixcut/asset-preview-proxy';
+import { probeVideoMedia } from '@/lib/ffmpeg';
 import { BATCH_NO_STORE_HEADERS, batchRouteErrorResponse } from '../../../batches/response';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-/** 项目素材原片预览：只接受 projectId + assetId，按 Range 流式读取。 */
+/**
+ * 项目素材原片预览：只接受 projectId + assetId。
+ *
+ * - 一个来源会先用身份缓存快速核验（身份未变不重复整文件哈希）；
+ * - 浏览器可直放的原片继续按 Range 读取原片；
+ * - 需要兼容转码时生成/复用受控缓存代理，代理绝不写入原片目录；
+ * - 代理失败不会把健康原片标成离线，也不冒充可正式生成的来源。
+ */
 export async function GET(
   request: NextRequest,
   context: { params: Promise<{ assetId: string }> },
@@ -24,20 +35,55 @@ export async function GET(
   }
   try {
     await assertBatchApiReady();
-    const media = await resolveVerifiedProjectAssetMedia(getDb(), projectId, assetId);
-    // 本路由只服务浏览器播放（下载/导出不经此）：视频原片可能是 HEVC/10bit
-    // （Seedance 2.5 1080p），浏览器放不动，统一换（必要时懒生成的）H.264
-    // 预览衍生物；衍生物不是被追踪的素材本体，跳过文件身份校验。
+    const media = await resolveVerifiedProjectAssetMedia(getDb(), projectId, assetId, { fast: true });
     const mimeType = projectAssetMimeType(media.filePath);
-    const served = mimeType.startsWith('video/')
-      ? await ensureBrowserPreview(media.filePath)
-      : media.filePath;
-    return projectAssetMediaResponse(
-      request,
-      served,
-      served === media.filePath ? mimeType : 'video/mp4',
-      {},
-      served === media.filePath ? media.fileIdentity : undefined,
+    // 代理判定需要编码/像素格式；严格核验已返回探测结果，快速路径可能只从
+    // 素材记录还原了时长和尺寸，此时补一次只读元数据探测（不读完整文件）。
+    const probe = media.media.videoCodec ? media.media : await probeVideoMedia(media.filePath);
+
+    if (!mimeType.startsWith('video/') || isBrowserPlayableMedia(probe, media.filePath)) {
+      return projectAssetMediaResponse(
+        request,
+        media.filePath,
+        mimeType,
+        { 'X-Preview-Source': 'original', 'X-Preview-Proxy-Status': 'not_needed' },
+        media.fileIdentity,
+      );
+    }
+
+    const proxy = await ensureAssetPreviewProxy({
+      assetId,
+      fingerprint: media.fingerprint,
+      sourceFilePath: media.filePath,
+      fileIdentity: media.fileIdentity,
+      probe,
+    }, { signal: request.signal });
+
+    if (proxy.status === 'ready' && proxy.absolutePath) {
+      return projectAssetMediaResponse(
+        request,
+        proxy.absolutePath,
+        'video/mp4',
+        { 'X-Preview-Source': 'proxy', 'X-Preview-Proxy-Status': 'ready' },
+      );
+    }
+
+    // 原片本身不可直放且代理未就绪：明确失败，不返回一个浏览器打不开的
+    // 原片冒充成功。原片健康状态由来源核验维护，这里不改写。
+    return NextResponse.json(
+      {
+        error: 'asset_preview_proxy_unavailable',
+        code: 'conflict',
+        message: proxy.message ?? '原片无法直接播放，预览代理暂不可用；正式素材与原片仍保留',
+      },
+      {
+        status: 503,
+        headers: {
+          ...BATCH_NO_STORE_HEADERS,
+          'X-Preview-Source': 'original',
+          'X-Preview-Proxy-Status': 'failed',
+        },
+      },
     );
   } catch (error) {
     return batchRouteErrorResponse(error, 'asset_preview_failed', '素材预览失败');

@@ -53,7 +53,20 @@ const fixture = http.createServer(async (request, response) => {
     const images = content.filter(part => part.type === 'image_url');
     assert(images.length > 0, '真实抽帧必须上传图片');
     assert(images.every(image => image.image_url.url.startsWith('data:image/jpeg;base64,')));
-    calls.push({ kind: 'vision', sourceName, images: images.length });
+    const review = prompt.includes('这次不是看整套全片图片');
+    calls.push({ kind: review ? 'review' : 'vision', sourceName, images: images.length });
+    if (review) {
+      // 票 03：首尾局部复核只返回复核结构。
+      assert(images.length <= 50, '复核请求图片数不超过全片上限');
+      response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+        choices: [{ message: { content: JSON.stringify({
+          kind: 'entire', startFrame: 1, endFrame: images.length,
+          startEvidence: ['首尾仍是正式内容'], endEvidence: ['首尾仍是正式内容'],
+          startReason: '首帧已进入正式状态', endReason: '尾帧仍属正式内容', reason: '复核确认整段', audioUsed: false,
+        }) } }],
+      }));
+      return;
+    }
     behavior.hold?.enter();
     if (behavior.hold) await behavior.hold.released;
     if (response.destroyed) return;
@@ -61,6 +74,8 @@ const fixture = http.createServer(async (request, response) => {
       choices: [{ message: { content: JSON.stringify({
         summary: `画面观察：${sourceName}`,
         sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrames: [1],
+        effectiveRange: { kind: 'entire', startFrame: 1, endFrame: images.length,
+          startEvidence: ['整段正式内容'], endEvidence: ['整段正式内容'], reason: '测试素材整段可用' },
         action: {
           description: '展示产品', seen: true, kind: 'continuous',
           startFrame: 1, doneFrame: null, endFrame: images.length,

@@ -36,23 +36,59 @@ async function check(filePath: string, name: string, sourceName = `${name}.mp4`,
   const request = shared.videoAnalysisRequests.at(-1)!;
   assert(request.images.length > 0);
   const stepUs = result.action!.stepUs;
+  // 每张图前面带编号和实际抽出的时间；时间必须来自本次真实抽出的图片。
+  const times = request.images.map((image, i) => {
+    const match = /^图(\d+)（(\d+\.\d{2}) 秒）$/.exec(image.label!);
+    assert(match, `图片标签要带编号和实际时间：${image.label}`);
+    assert.equal(Number(match![1]), i + 1);
+    return Math.round(Number(match![2]) * 1_000_000);
+  });
   for (const [i, image] of request.images.entries()) {
-    // 每张图前面带编号和时间，模型靠它对上编号。
-    assert.equal(image.label, `图${i + 1}（${(i * stepUs / 1_000_000).toFixed(2)} 秒）`);
     const bytes = Buffer.from(image.imageBase64, 'base64');
     assert.equal((await sharp(bytes).metadata()).format, 'jpeg');
   }
+  for (let i = 1; i < times.length; i += 1) assert(times[i] > times[i - 1], '实际图片时间必须递增');
+  const coverage = result.frameCoverage;
+  assert(coverage, '分析必须保存端点覆盖事实');
+  assert.equal(coverage!.frameCount, request.images.length, '覆盖记录的数量要和实际图片一致');
+  assert.equal(coverage!.frameTimesUs.length, request.images.length, '覆盖记录保存每张实际图片时间');
+  assert.deepEqual(coverage!.frameTimesUs, [...coverage!.frameTimesUs].sort((left, right) => left - right));
+  // 提示词标签保留两位小数；覆盖记录保存微秒，两者应能相互核对。
+  assert(Math.abs(coverage!.firstFrameUs - times[0]) <= 10_000, '首帧时间要和第一张实际图片一致');
+  assert(Math.abs(coverage!.lastFrameUs - times.at(-1)!) <= 10_000, '末帧时间要和最后一张实际图片一致');
+  assert.equal(coverage!.coversFirst, true, '首个可解码画面要被实际抽出');
+  assert.equal(coverage!.coversLast, true, '最后可解码画面要被实际抽出');
+  assert(times.at(-1)! >= result.durationUs! - 100_000, '最后一张图片要落在文件末尾附近');
+  assert.deepEqual(coverage!.problems, []);
   assert(request.userPrompt.includes(`素材文件名：${sourceName}`), '文件名要交给模型');
   assert(request.userPrompt.includes('真正开始的那一下'), '剪辑规矩要交给模型');
   assert(request.userPrompt.includes(`给出 ${request.images.length} 张图`));
+  // 票 03：正片边界按真实可剪辑的运动口径，不再只看主体是否可见。
+  assert(request.userPrompt.includes('主体可见'), '开头不能只看主体是否可见');
+  assert(request.userPrompt.includes('非预期晃动'), '开头要判断非预期晃动是否稳定');
+  assert(request.userPrompt.includes('起手晃动'), '轻微起手晃动不算正片');
+  assert(request.userPrompt.includes('找构图'), '找构图和调机位不算正片');
+  assert(request.userPrompt.includes('推近') && request.userPrompt.includes('横移'), '正常有意运镜不能被误裁');
+  assert(request.userPrompt.includes('收手式反向'), '收尾反向回拉要结束正片');
+  assert(request.userPrompt.includes('逐帧比较开头'), '开头要逐帧比较轻微晃动');
+  assert(request.userPrompt.includes('门框只作前景'), '门框作为前景不能保留');
+  assert(request.userPrompt.includes('相反方向的回拉'), '结尾要逐帧比较反向回拉');
+  assert(request.userPrompt.includes('回拉') && request.userPrompt.includes('撤镜'), '回拉和撤镜是结束证据');
+  assert(request.userPrompt.includes('仍拍到同一场景或产品'), '同一场景/产品可见只是连续性证据');
+  assert(request.userPrompt.includes('正式往返'), '正式往返运镜可以保留');
+  assert(request.userPrompt.includes('动作打点') && request.userPrompt.includes('不决定有效片段'), '动作打点与正片边界继续分开');
+  assert(request.userPrompt.includes('uncertain') && request.userPrompt.includes('静态'), '静态证据不足要返回 uncertain');
   assert.equal(result.method, VIDEO_ACTION_ANALYSIS_METHOD);
-  return { request, result, stepUs };
+  return { request, result, stepUs, times };
 }
 
 try {
   // 帧编号换成时间：图 3 开始、图 6 是最后能用的一张（取它和下一张的中点）、图 1～2 是铺垫。
   shared.videoAnalysisReply = { summary: '模特坐到沙发上', sellingPoints: ['坐感'], semanticTags: ['中景'], qualityIssues: [],
-    coverFrames: [2, 99], action: { description: '开始坐下', seen: true, kind: 'discrete', startFrame: 3, doneFrame: 5, endFrame: 6,
+    coverFrames: [2, 99],
+    effectiveRange: { kind: 'partial', startFrame: 3, endFrame: 6, startEvidence: ['身体开始下沉'], endEvidence: ['坐定'],
+      startReason: '正式表演开始', endReason: '动作完成', reason: '图3～图6是正式内容' },
+    action: { description: '开始坐下', seen: true, kind: 'discrete', startFrame: 3, doneFrame: 5, endFrame: 6,
       prepFrames: [1, 2], reason: '图3身体开始下沉' } };
   const normalPath = path.join(root, 'normal.mp4');
   await runFfmpeg(['-f', 'lavfi', '-i', 'color=c=green:s=96x128:r=24:d=2',
@@ -64,26 +100,50 @@ try {
   assert(normal.request.userPrompt.includes('素材表 卖点：高回弹'));
   assert(!normal.request.userPrompt.includes('程序整理'), '程序底稿不能进入画面提示词');
   assert.equal(normal.stepUs, 250_000);
-  assert.equal(normal.request.images.length, 8, '2 秒素材每 0.25 秒一张，结尾之外的帧不要');
+  assert.equal(normal.request.images.length, 9, '2 秒素材每 0.25 秒一张，并补上真实最后一张');
+  assert(Math.abs(normal.result.frameCoverage!.lastDecodableUs! - normal.times.at(-1)!) <= 10_000,
+    '最后可解码画面就是实际抽出的末帧');
+  assert(normal.result.frameCoverage!.maxGapUs <= normal.stepUs, '相邻实际图片间隔不能比全片抽帧更疏');
   assert.equal(normal.result.durationUs, 2_000_000);
   assert.deepEqual(normal.result.usableRanges, [{ startUs: 500_000, endUs: 1_375_000, qualityScore: 1 }],
-    '有效片段从动作开始的那一下算起，到最后能用的一张');
+    '有效片段由正片边界派生，不再由动作打点决定');
+  assert.equal(normal.result.boundary?.status, 'partial');
+  assert.deepEqual([normal.result.boundary?.startUs, normal.result.boundary?.endUs], [500_000, 1_375_000]);
+  assert.deepEqual(normal.result.boundary?.evidence.startEvidence, ['身体开始下沉']);
+  assert.deepEqual(normal.result.boundary?.evidence.endEvidence, ['坐定']);
+  assert.equal(normal.result.boundary?.evidence.usedAudioEvidence, false);
+  assert.deepEqual(normal.result.boundary?.corrections, []);
   assert.deepEqual(normal.result.action, { description: '开始坐下', seen: true, kind: 'discrete', startUs: 500_000,
     doneUs: 1_000_000, endUs: 1_375_000, prepUs: [0, 250_000], reason: '图3身体开始下沉', stepUs: 250_000 });
   assert.deepEqual(normal.result.coverFrameTimesUs, [250_000], '不存在的帧编号不认');
   assert.equal(normal.result.scenes[0].description, '开始坐下');
   assert.equal(normal.result.summary, '模特坐到沙发上');
 
-  // 容器比画面长（音轨多出一截）：只抽到最后一帧画面为止。
-  shared.videoAnalysisReply = { summary: '蓝色画面', action: {} };
+  // 音轨比画面长 1 秒：素材时长按视频流算，不能按容器时长把结尾撑到没有画面的位置。
+  shared.videoAnalysisReply = { summary: '蓝色画面', action: {},
+    effectiveRange: { kind: 'entire', startFrame: 1, endFrame: 1, startEvidence: [], endEvidence: [], reason: '整段正式内容' } };
   const tailPath = path.join(root, 'audio-tail.mp4');
   await runFfmpeg(['-f', 'lavfi', '-i', 'color=c=blue:s=96x128:r=24:d=5.041667',
-    '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono', '-t', '5.056',
+    '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono', '-t', '6.0',
     '-c:v', 'libx264', '-c:a', 'aac', '-y', tailPath], { timeoutMs: 20_000 });
   const tail = await check(tailPath, 'audio-tail');
-  assert(tail.request.images.length >= 20 && tail.request.images.length <= 21);
+  assert.equal(tail.result.durationUs, 5_041_667, '素材时长按视频流算，不按更长的音轨');
+  assert(tail.request.images.length >= 20 && tail.request.images.length <= 50);
+  assert(tail.times.at(-1)! >= tail.result.durationUs! - 100_000, '容器比画面长时仍要看到最后一张画面');
+  assert.equal(tail.result.frameCoverage?.coversLast, true, '音轨更长时仍要覆盖最后可解码画面');
+  assert.equal(tail.result.boundary?.status, 'model_entire', '模型明确整段有效');
   assert.deepEqual(tail.result.usableRanges, [{ startUs: 0, endUs: tail.result.durationUs, qualityScore: 1 }],
-    '模型没给打点：从头用到结尾');
+    '模型明确整段时整段有效');
+
+  // 模型没有返回 effectiveRange：不能静默补成全片。
+  shared.videoAnalysisReply = { summary: '没有正片边界' };
+  const missingPath = path.join(root, 'missing-boundary.mp4');
+  await runFfmpeg(['-f', 'lavfi', '-i', 'color=c=yellow:s=96x128:r=24:d=1',
+    '-c:v', 'libx264', '-y', missingPath], { timeoutMs: 20_000 });
+  const missing = await check(missingPath, 'missing-boundary');
+  assert.equal(missing.result.boundary?.status, 'incomplete');
+  assert.equal(missing.result.boundary?.startUs, null);
+  assert.deepEqual(missing.result.usableRanges, [], '缺字段不得回退整段');
 
   // 单帧短片也有一张图。
   const shortPath = path.join(root, 'one-frame.mp4');
@@ -93,13 +153,14 @@ try {
   assert.equal(short.request.images.length, 1);
   assert.equal(short.request.images[0].label, '图1（0.00 秒）');
 
-  // 上游最多接受 50 张图；长素材加大间隔，不能按 0.25 秒发出 51 张。
+  // 上游最多接受 50 张图；末尾端点占一张，因此按 49 个间隔计算，不能发出 51 张。
   assert.equal(VIDEO_ACTION_MAX_FRAMES, 50);
-  assert.equal(videoActionFrameStepUs(12_250_000), 250_000);
-  assert.equal(videoActionFrameStepUs(12_500_000), 250_000);
+  assert.equal(videoActionFrameStepUs(12_250_000), 300_000);
+  assert.equal(videoActionFrameStepUs(12_500_000), 300_000);
   assert.equal(videoActionFrameStepUs(12_750_000), 300_000);
   assert.equal(videoActionFrameStepUs(27_800_000), 600_000);
   assert.equal(videoActionFrameStepUs(43_200_000), 900_000);
+  assert.equal(videoActionFrameStepUs(30_000_000), 650_000);
   assert.equal(safeProviderErrorHint(JSON.stringify({ error: {
     message: 'Too many images in request: 51, maximum allowed: 50.', type: 'invalid_request_error', param: '', code: '0',
   } })), '单次请求图片超过模型上限（51 / 50 张）');
@@ -107,8 +168,9 @@ try {
   await runFfmpeg(['-f', 'lavfi', '-i', 'color=c=gray:s=64x64:r=24:d=30',
     '-c:v', 'libx264', '-y', longPath], { timeoutMs: 30_000 });
   const long = await check(longPath, 'long');
-  assert.equal(long.stepUs, 600_000);
-  assert(long.request.images.length <= VIDEO_ACTION_MAX_FRAMES && long.request.images.length >= 49);
+  assert.equal(long.stepUs, 650_000);
+  assert(long.request.images.length <= VIDEO_ACTION_MAX_FRAMES && long.request.images.length >= 47);
+  assert(long.times.at(-1)! >= 29_900_000, '30 秒素材最后一张仍要接近真实结尾');
 
   // 打点读不懂时的退路。
   const frames = Array.from({ length: 8 }, (_, i) => ({ index: i + 1, timeUs: i * 250_000 }));

@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
-import type { DesktopBridge } from './bridge-types';
+import type { DesktopBridge, LinkedImportContext, LinkedImportProgress } from './bridge-types';
 
 // Keep the sandboxed preload's runtime dependency surface limited to Electron.
 // The shared bridge-types file is intentionally type-only here; importing its
@@ -9,6 +9,7 @@ import type { DesktopBridge } from './bridge-types';
 const PLATFORM_CHANNEL = 'desktop:platform';
 const CHOOSE_MEDIA_FILES_CHANNEL = 'desktop:choose-media-files';
 const CHOOSE_FOLDER_CHANNEL = 'desktop:choose-folder';
+const CANCEL_LINKED_IMPORT_CHANNEL = 'desktop:cancel-linked-import';
 const GET_APP_VERSION_CHANNEL = 'desktop:get-app-version';
 const RELOCATE_LINKED_SOURCE_CHANNEL = 'desktop:relocate-linked-source';
 const OPEN_FOLDER_CHANNEL = 'desktop:open-folder';
@@ -26,11 +27,13 @@ ipcRenderer.on(QUIT_REQUESTED_CHANNEL, () => {
   else quitRequested = true;
 });
 
-function isLinkedImportProgress(value: unknown): value is { requestId: string; completed: number; total: number } {
+function isLinkedImportProgress(value: unknown): value is LinkedImportProgress {
   if (!value || typeof value !== 'object') return false;
   const candidate = value as Record<string, unknown>;
   const completed = candidate.completed;
   const total = candidate.total;
+  const name = candidate.name;
+  const status = candidate.status;
   return typeof candidate.requestId === 'string'
     && candidate.requestId.length > 0
     && candidate.requestId.length <= 128
@@ -40,13 +43,20 @@ function isLinkedImportProgress(value: unknown): value is { requestId: string; c
     && Number.isInteger(total)
     && completed >= 0
     && completed <= total
-    && total <= 500;
+    && total <= 500
+    && typeof name === 'string'
+    && name.length > 0
+    && name.length <= 255
+    && name !== '.' && name !== '..'
+    && !/[/\\\u0000-\u001f\u007f]/.test(name)
+    && (status === 'processing' || status === 'imported' || status === 'skipped' || status === 'failed');
 }
 
 const desktopBridge: DesktopBridge = Object.freeze({
   platform: () => ipcRenderer.invoke(PLATFORM_CHANNEL),
-  chooseMediaFiles: () => ipcRenderer.invoke(CHOOSE_MEDIA_FILES_CHANNEL),
-  chooseFolder: () => ipcRenderer.invoke(CHOOSE_FOLDER_CHANNEL),
+  chooseMediaFiles: (context?: LinkedImportContext) => ipcRenderer.invoke(CHOOSE_MEDIA_FILES_CHANNEL, context),
+  chooseFolder: (context?: LinkedImportContext) => ipcRenderer.invoke(CHOOSE_FOLDER_CHANNEL, context),
+  cancelLinkedImport: (requestId: string) => ipcRenderer.invoke(CANCEL_LINKED_IMPORT_CHANNEL, requestId),
   getAppVersion: () => ipcRenderer.invoke(GET_APP_VERSION_CHANNEL),
   relocateLinkedSource: (assetId: string, sourceId: string) => ipcRenderer.invoke(
     RELOCATE_LINKED_SOURCE_CHANNEL,

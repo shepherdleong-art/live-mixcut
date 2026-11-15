@@ -7,6 +7,11 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+// Windows：删除临时数据根前关闭懒打开的全局 SQLite 连接，避免收尾 EBUSY
+// 把已经通过的断言伪装成失败。只影响测试子进程，不进入生产构建。
+const windowsTeardown = pathToFileURL(path.resolve('scripts/runtime/test-windows-teardown.mjs')).href;
 
 const args = process.argv.slice(2);
 const files = args[0] === '--all'
@@ -22,7 +27,7 @@ for (const file of files) {
   const started = Date.now();
   const testEnv = { ...process.env, CREATIVE_STUDIO_DATA_ROOT: root };
   delete testEnv.LIVE_MIXCUT_DATA_ROOT;
-  const run = spawnSync(process.execPath, [file], {
+  const run = spawnSync(process.execPath, ['--import', windowsTeardown, file], {
     env: testEnv,
     encoding: 'utf8', timeout: 240_000, maxBuffer: 64 * 1024 * 1024,
   });

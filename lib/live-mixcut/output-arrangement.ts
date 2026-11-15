@@ -678,8 +678,9 @@ export function getBatchOutputArrangementView(
   const existingAssetIds = new Set(poolRows.map((row) => row.assetId));
   const extraAssetIds = new Set<string>();
   // Project uploads remain available for explicit editing without mutating the frozen pool.
+  // 原路径登记（linked）与托管副本同为正式来源；预览代理不是 asset_sources 来源。
   const uploaded = db.prepare(`SELECT a.id FROM live_mixcut_assets a WHERE a.projectId=? AND a.status='online' AND a.mediaKind='video'
-    AND EXISTS (SELECT 1 FROM live_mixcut_asset_sources s WHERE s.assetId=a.id AND s.sourceKind='managed' AND s.health='healthy')
+    AND EXISTS (SELECT 1 FROM live_mixcut_asset_sources s WHERE s.assetId=a.id AND s.sourceKind IN ('managed','linked') AND s.health='healthy')
     ORDER BY a.createdAt,a.id`).all(projectId) as Array<{ id: string }>;
   for (const asset of uploaded) if (!existingAssetIds.has(asset.id)) extraAssetIds.add(asset.id);
   for (const clip of clips) {

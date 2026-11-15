@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import Image from 'next/image';
 import { Icon } from '@/components/ui/Icon';
 import {
@@ -10,7 +10,7 @@ import {
   type FormulaMaterialFolderQuery,
   type FormulaMaterialFolderQueryResult,
 } from '@/lib/live-mixcut/formula/material-folders';
-import type { FormulaMaterialView, FormulaMaterialViewItem } from '@/lib/live-mixcut/formula/material-view';
+import type { FormulaMaterialView, FormulaMaterialViewItem, FormulaMaterialViewSource } from '@/lib/live-mixcut/formula/material-view';
 import type { FormulaMaterialNoteItem } from '@/lib/live-mixcut/formula/material-notes';
 import type { FormulaMaterialSavedDetailChange } from '@/lib/live-mixcut/formula/material-details-contract';
 import {
@@ -26,6 +26,16 @@ import FormulaMaterialDetailsDialog from './FormulaMaterialDetailsDialog';
 type TileSize = 'small' | 'medium' | 'large';
 type BrowserViewMode = 'grid' | 'list';
 const MATERIAL_PAGE_SIZE = 60;
+
+// 桌面桥接是外部环境事实；浏览器与 SSR 永远没有。用外部存储读取，避免在
+// effect 里同步 setState 造成级联渲染。
+const subscribeDesktopBridge = () => () => {};
+const readDesktopBridgeAvailability = (): boolean => (
+  typeof window === 'undefined'
+    ? false
+    : Boolean((window as Window & { desktopBridge?: unknown }).desktopBridge)
+);
+const readServerDesktopBridgeAvailability = (): boolean => false;
 
 interface BrowsePosition {
   page: number;
@@ -66,6 +76,16 @@ function folderLabel(folder: FormulaMaterialFolderQuery): string {
 function folderSummary(folders: readonly FormulaMaterialFolder[]): string {
   if (!folders.length) return '未分类';
   return folders.map(id => FORMULA_MATERIAL_FOLDERS.find(folder => folder.id === id)?.label).filter(Boolean).join('、');
+}
+
+function usRangeText(startUs: number | null, endUs: number | null): string {
+  if (startUs === null || endUs === null) return '未完成';
+  const text = (us: number) => (us / 1_000_000).toFixed(3).replace(/\.?0+$/, '');
+  return `${text(startUs)}–${text(endUs)} 秒`;
+}
+
+function usSecondsText(value: number | null | undefined): string {
+  return value === null || value === undefined ? '—' : `${(value / 1_000_000).toFixed(2)} 秒`;
 }
 
 function statusText(entry: FormulaMaterialFolderSaveSnapshot['entries'][string] | undefined): string {
@@ -382,6 +402,13 @@ export default function FormulaMaterialBrowser({
   const compact = useMediaQuery('(max-width: 1023px)');
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [detailsNotice, setDetailsNotice] = useState('');
+  const [relocatingSourceId, setRelocatingSourceId] = useState<string | null>(null);
+  const [relocateError, setRelocateError] = useState('');
+  const desktopBridgeAvailable = useSyncExternalStore(
+    subscribeDesktopBridge,
+    readDesktopBridgeAvailability,
+    readServerDesktopBridgeAvailability,
+  );
   const lastSelectedRef = useRef(selectedAssetId);
   const rootRef = useRef<HTMLElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -612,6 +639,17 @@ export default function FormulaMaterialBrowser({
   const effectiveOutUs = selected?.usableOutUs ?? null;
   const effectiveRange = effectiveInUs !== null && effectiveOutUs !== null && effectiveOutUs > effectiveInUs
     ? { inUs: effectiveInUs, outUs: effectiveOutUs } : null;
+  const boundary = selected?.analysis?.boundary ?? null;
+  const frameCoverage = selected?.analysis?.frameCoverage ?? null;
+  const reviewCoverage = boundary?.review?.request?.coverage ?? null;
+  const boundaryStatus = boundary?.status ?? null;
+  const boundaryStatusLabel = boundary
+    ? boundary.status === 'incomplete' ? '边界未完成'
+      : boundary.status === 'model_entire' ? '整段有效（模型判断）'
+        : boundary.status === 'reviewed_entire' ? '整段有效（复核确认）'
+          : boundary.status === 'reviewed_partial' ? '部分有效（已复核）'
+            : '部分有效'
+    : null;
   const previewUsesEffective = Boolean(effectiveRange && rangeEndUs === effectiveOutUs);
   const selectedEntry = selected ? snapshot.entries[selected.assetId] : undefined;
   const selectedVisibleIndex = visibleItems.findIndex(item => item.assetId === selectedAssetId);
@@ -641,6 +679,9 @@ export default function FormulaMaterialBrowser({
   const available = Boolean(selected?.available && selected.status !== 'archived');
   const inlinePlayerVisible = expanded ? false : compact ? mobilePreviewOpen : true;
   const sourceName = selected?.sources[0]?.sourceName ?? '';
+  const sourceIssues = selected?.sources.filter(source => source.health !== 'healthy') ?? [];
+  const relocatableIssues = sourceIssues.filter(source => source.sourceId && source.sourceKind === 'linked');
+  const changedSource = sourceIssues.some(source => source.health === 'changed');
 
   useEffect(() => {
     if (page <= pageCount) return;
@@ -878,6 +919,27 @@ export default function FormulaMaterialBrowser({
     window.requestAnimationFrame(() => playbackStageRef.current?.focus());
   }
 
+  async function relocateSource(source: FormulaMaterialViewSource): Promise<void> {
+    if (!selected || !source.sourceId || source.sourceKind !== 'linked') return;
+    const bridge = window.desktopBridge;
+    if (!bridge) {
+      setRelocateError('重新定位原片仅桌面版可用，请使用桌面端打开工作台');
+      return;
+    }
+    setRelocatingSourceId(source.sourceId);
+    setRelocateError('');
+    try {
+      const result = await bridge.relocateLinkedSource(selected.assetId, source.sourceId);
+      if (!result.relocated) return;
+      setDetailsNotice('已重新定位原片');
+      await onReloadDetails();
+    } catch (error) {
+      setRelocateError(error instanceof Error ? error.message : '原片重新定位失败');
+    } finally {
+      setRelocatingSourceId(null);
+    }
+  }
+
   function navigate(direction: -1 | 1): void {
     const targetIndex = direction < 0 ? previousIndex : nextIndex;
     const target = visibleItems[targetIndex];
@@ -948,6 +1010,37 @@ export default function FormulaMaterialBrowser({
       : selected?.sources.some(source => source.excluded)
         ? '预览代理文件已排除，原片不可用'
         : selected ? '素材文件不可用' : '选择素材，即可预览'}</div>;
+
+  /**
+   * 离线/已变化来源的明确提示。健康同内容来源仍可用时只提示「部分来源」，
+   * 不把整条素材误报成不可用；只有来源类型是原路径时才提供重新定位入口。
+   */
+  const sourceHealthNotice = sourceIssues.length > 0 ? <div
+    className={styles.sourceHealth} role="status" data-testid="material-source-health">
+    <strong>{changedSource ? '原片内容已变化' : '原片离线或已被移动'}</strong>
+    <p>
+      {selected?.available
+        ? '这条来源当前不可用，但同一素材仍有其他健康来源可继续使用。'
+        : changedSource
+          ? '原片内容与登记身份不一致，不能继续预览或用于正式生成。'
+          : '原片暂不可读，预览和正式生成暂不可用；素材资料与绑定仍保留。'}
+    </p>
+    {relocatableIssues.length > 0 && (desktopBridgeAvailable
+      ? <div className={styles.sourceHealthActions}>
+        {relocatableIssues.map(source => <button key={source.sourceId} type="button"
+          disabled={relocatingSourceId !== null}
+          onClick={() => void relocateSource(source)}>
+          {relocatingSourceId === source.sourceId
+            ? '正在核验新位置…'
+            : `重新定位原片${relocatableIssues.length > 1 ? `（${source.sourceName}）` : ''}`}
+        </button>)}
+      </div>
+      : <p className={styles.sourceHealthHint}>重新定位原片仅桌面版可用；浏览器端请重新选择原片导入。</p>)}
+    {relocatableIssues.length === 0 && <p className={styles.sourceHealthHint}>
+      托管副本不可用，请重新导入同一内容；不会把低清预览代理当作正式素材。
+    </p>}
+    {relocateError && <p role="alert" className={styles.sourceHealthError}>{relocateError}</p>}
+  </div> : null;
 
   const categoryPanel = (large: boolean) => selected ? <section
     className={styles.categoryPanel} aria-label="所属文件夹" data-material-category-panel="1">
@@ -1113,6 +1206,7 @@ export default function FormulaMaterialBrowser({
             data-testid={viewMode === 'list' ? 'material-list' : 'material-grid'}>
               {pageItems.map(item => {
                 const itemSourceName = item.sources[0]?.sourceName ?? item.assetId;
+                const sourceIssue = item.sources.find(source => source.health !== 'healthy');
                 const active = item.assetId === selectedAssetId;
                 const entry = snapshot.entries[item.assetId];
                 const checked = selectedIds.has(item.assetId);
@@ -1135,6 +1229,11 @@ export default function FormulaMaterialBrowser({
                     <span className={styles.playHint} aria-hidden="true"><Icon name="play" size={16} /></span>
                     {entry?.phase === 'error' && <span className={`${styles.cardStatus} ${styles.cardStatusError}`}>保存失败</span>}
                     {entry?.phase === 'saving' && <span className={`${styles.cardStatus} ${styles.cardStatusSaving}`}>保存中</span>}
+                    {sourceIssue && <span className={`${styles.cardStatus} ${styles.cardStatusOffline}`}>
+                      {!item.available
+                        ? (sourceIssue.health === 'changed' ? '内容已变化' : '原片离线')
+                        : '部分来源离线'}
+                    </span>}
                   </span>
                   <span className={styles.cardInfo}>
                     <span className={styles.cardTitle} title={item.description || itemSourceName}>
@@ -1220,9 +1319,47 @@ export default function FormulaMaterialBrowser({
                   {' · '}
                   {effectiveRange
                     ? `有效 ${(effectiveRange.inUs / 1_000_000).toFixed(3).replace(/\.?0+$/, '')}–${(effectiveRange.outUs / 1_000_000).toFixed(3).replace(/\.?0+$/, '')} 秒`
-                    : '尚无有效片段'}
+                    : boundaryStatus === 'incomplete' ? '边界未完成' : '尚无有效片段'}
                 </span>
               </p>
+              {boundary && <div className={styles.boundaryEvidence} data-testid="material-boundary-evidence">
+                <p className={styles.boundaryTitle} data-testid="material-boundary-status">{boundaryStatusLabel}</p>
+                {boundary.startUs !== null && boundary.endUs !== null && <p>
+                  有效 {(boundary.startUs / 1_000_000).toFixed(3).replace(/\.?0+$/, '')}–{(boundary.endUs / 1_000_000).toFixed(3).replace(/\.?0+$/, '')} 秒
+                </p>}
+                {boundary.evidence.startReason && <p>起点：{boundary.evidence.startReason}</p>}
+                {boundary.evidence.endReason && <p>终点：{boundary.evidence.endReason}</p>}
+                {boundary.evidence.startEvidence.length > 0 && <p>开头证据：{boundary.evidence.startEvidence.join('、')}</p>}
+                {boundary.evidence.endEvidence.length > 0 && <p>结尾证据：{boundary.evidence.endEvidence.join('、')}</p>}
+                <p>{boundary.evidence.reviewed ? '已复核' : '未复核'} · {boundary.evidence.usedAudioEvidence ? '使用了声音证据' : '仅画面证据'}</p>
+                {frameCoverage && <p data-testid="material-frame-coverage">
+                  全片抽帧：{frameCoverage.frameCount} 张 · {usSecondsText(frameCoverage.firstFrameUs)}–{usSecondsText(frameCoverage.lastFrameUs)}
+                  {' · '}首帧{frameCoverage.coversFirst ? '已覆盖' : '未覆盖'}、末帧{frameCoverage.coversLast ? '已覆盖' : '未覆盖'}
+                  {frameCoverage.problems.length > 0 ? ` · ${frameCoverage.problems.join('；')}` : ''}
+                </p>}
+                {boundary.review && <div data-testid="material-boundary-review">
+                  <p>复核：{boundary.review.status === 'reviewed' ? '已复核' : boundary.review.status === 'uncertain' ? '复核无法确定' : '复核失败'}
+                    {' · '}{boundary.review.audio.used
+                      ? `使用声音证据（首尾 ${boundary.review.audio.cueCount} 个词）` : '未使用声音证据'}</p>
+                  <p>复核前：{usRangeText(boundary.review.before.startUs, boundary.review.before.endUs)}
+                    {' → '}复核后：{boundary.review.after
+                      ? usRangeText(boundary.review.after.startUs, boundary.review.after.endUs)
+                      : boundary.review.status === 'failed' ? '维持初步边界（未复核）' : '未完成'}</p>
+                  {boundary.review.evidence.startReason && <p>复核起点：{boundary.review.evidence.startReason}</p>}
+                  {boundary.review.evidence.endReason && <p>复核终点：{boundary.review.evidence.endReason}</p>}
+                  {boundary.review.reason && <p>复核依据：{boundary.review.reason}</p>}
+                  {reviewCoverage && <p data-testid="material-review-coverage">
+                    复核抽帧：{boundary.review.request?.images ?? reviewCoverage.frameCount} 张
+                    {' · '}{usSecondsText(reviewCoverage.firstFrameUs)}–{usSecondsText(reviewCoverage.lastFrameUs)}
+                    {' · '}首帧{reviewCoverage.coversFirst ? '已覆盖' : '未覆盖'}、末帧{reviewCoverage.coversLast ? '已覆盖' : '未覆盖'}
+                    {reviewCoverage.problems.length > 0 ? ` · ${reviewCoverage.problems.join('；')}` : ''}
+                  </p>}
+                  {boundary.review.status === 'failed' && boundary.review.message && <p>复核失败：{boundary.review.message}</p>}
+                </div>}
+                {boundary.status === 'incomplete' && boundary.corrections.length > 0 && <p>
+                  未完成原因：{boundary.corrections.join('；')}
+                </p>}
+              </div>}
             </div>
             <button type="button" className={styles.iconButton} data-testid="material-expand"
               aria-label="放大素材预览" title="放大预览（双击卡片也可）" disabled={!available}
@@ -1232,6 +1369,7 @@ export default function FormulaMaterialBrowser({
               <Icon name="close" size={16} />
             </button>
           </div>
+          {sourceHealthNotice}
           <div className={styles.stage} ref={playbackStageRef} tabIndex={0}
             data-testid="material-preview-stage" role="group"
             aria-label="当前素材播放器。空格播放或暂停，左右方向键切换素材">
@@ -1348,6 +1486,7 @@ export default function FormulaMaterialBrowser({
           <aside className={styles.largeAside} aria-label="大图预览分类">
             <p className={styles.largeAsideHint}>勾选后自动保存，可多选</p>
             {categoryPanel(true)}
+            {sourceHealthNotice}
             {movedOut && <p className={styles.largeMovedHint}>这条素材已移出当前文件夹；继续浏览会按移出前的位置找下一条。</p>}
           </aside>
         </div>
