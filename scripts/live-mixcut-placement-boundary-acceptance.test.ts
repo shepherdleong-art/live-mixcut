@@ -17,7 +17,7 @@ register('./typescript-extension-loader.mjs', import.meta.url);
  * 真实样本边界来自 docs/verification/material-usage-placement-and-boundary-quality/real-model-results.json：
  * - M12 真实模型仍返回整段 0–9.603s（用户接受为已知限制）；组合流程改用可控 partial +
  *   用户确认的人工区间 1.0–9.2s，验证排时间不越界，不把自动整段当作质量通过。
- * - M16 0–6.625s、M8 3.0–8.937s、M52 0–7.981s、M1/M56 整段，直接作为输入边界。
+ * - M16 人工 1.0–6.0s（模型 0–6.625s 偏松，作对照）、M8 3.0–8.937s、M52 0–7.981s、M1/M56 整段，直接作为输入边界。
  */
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'placement-boundary-acceptance-'));
 const mediaRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'placement-boundary-media-'));
@@ -511,6 +511,16 @@ try {
   } as never);
   assert.deepEqual([viewItem(assets.M12!.assetId).usableInUs, viewItem(assets.M12!.assetId).usableOutUs],
     [1_000_000, 9_200_000], '人工有效片段优先于可控边界');
+  // 用户 2026-11-15 目视：M16 1.0–6.0 秒可用，最后一秒回拉；人工区间优先于模型 0–6.625 秒。
+  ranges = readFormulaAssetRanges(db, 'p', batchId);
+  const m16RangeItem = ranges.items.find(item => item.assetId === assets.M16!.assetId)!;
+  await saveFormulaAssetRanges(db, 'p', batchId, {
+    assetId: assets.M16!.assetId, contentFingerprint: m16RangeItem.contentFingerprint,
+    expectedInputRevision: ranges.inputRevision, expectedRangeRevision: m16RangeItem.saved?.revision ?? 0,
+    confirmed: true, ranges: [{ inUs: 1_000_000, outUs: 6_000_000, label: '用户确认 M16 人工区间' }],
+  } as never);
+  assert.deepEqual([viewItem(assets.M16!.assetId).usableInUs, viewItem(assets.M16!.assetId).usableOutUs],
+    [1_000_000, 6_000_000], 'M16 人工区间 1.0–6.0 优先');
   assert.equal(viewItem(assets.M12!.assetId).foldersOrigin, 'manual');
   assert.equal(viewItem(assets.M8!.assetId).foldersOrigin, 'manual');
 
@@ -678,7 +688,7 @@ try {
   });
   const s1Timeline = arrangeFormulaTime({
     plan: s1Plan, materials: s1Materials, judgment: null, scriptNumber: '90', copyIndex: 1,
-    narrations: [takes(0, s1Lines[0]!, 6.0), takes(1, s1Lines[1]!, 1.4), takes(2, s1Lines[2]!, 6.0),
+    narrations: [takes(0, s1Lines[0]!, 6.0), takes(1, s1Lines[1]!, 1.4), takes(2, s1Lines[2]!, 5.0),
       takes(3, s1Lines[3]!, 1.0), takes(4, s1Lines[4]!, 1.0)],
   });
   assert.deepEqual(validateFormulaShortFilm({ plan: s1Plan, timeline: s1Timeline, materials: s1Materials }), []);
@@ -705,11 +715,11 @@ try {
   assert.ok(s1M12.sourceOutUs >= 8_880_000 && s1M12.sourceOutUs <= 8_940_000,
     'M12 动作做完 +0.5 秒余量后仍落在有效片段内');
   const s1M16 = clipsOf(s1Timeline, 'M16')[0]!;
-  assert.ok(s1M16.sourceInUs >= 0 && s1M16.sourceOutUs <= 6_625_000,
-    'M16 反向回移前结束，不越过 6.625 秒');
-  assert.ok(s1M16.sourceOutUs >= 6_000_000, 'M16 配音比动作余量长时多用原片而不是立刻插镜');
-  assert.equal(s1M16.timelineEndFrame - s1M16.timelineStartFrame, 150,
-    'M16 用 6 秒原片覆盖整句配音，不额外插补镜');
+  assert.ok(s1M16.sourceInUs >= 1_000_000 && s1M16.sourceOutUs <= 6_000_000,
+    'M16 按人工 1.0–6.0 秒取段，不进入开头和最后一秒回拉');
+  assert.ok(s1M16.sourceOutUs >= 5_900_000, 'M16 用满人工区间覆盖整句配音');
+  assert.equal(s1M16.timelineEndFrame - s1M16.timelineStartFrame, 125,
+    'M16 用 5 秒人工区间覆盖配音，不额外插补镜');
   const s1M16Index = s1Timeline.clips.findIndex(clip => clip === s1M16);
   assert.equal(s1Timeline.clips[s1M16Index + 1]!.assetId, m1, 'M16 后面直接接公式镜头，没有因多用原片插补镜');
   const s1M1 = clipsOf(s1Timeline, 'M1')[0]!;
@@ -726,15 +736,16 @@ try {
   });
   const s2Timeline = arrangeFormulaTime({
     plan: s2Plan, materials: s2Materials, judgment: null, scriptNumber: '91', copyIndex: 1,
-    narrations: [takes(0, s2Lines[0]!, 1.0), takes(1, s2Lines[1]!, 1.0), takes(2, s2Lines[2]!, 6.0)],
+    narrations: [takes(0, s2Lines[0]!, 1.0), takes(1, s2Lines[1]!, 1.0), takes(2, s2Lines[2]!, 5.0)],
   });
   assert.deepEqual(validateFormulaShortFilm({ plan: s2Plan, timeline: s2Timeline, materials: s2Materials }), []);
   assertTimelineWithin(s2Timeline, s2Materials, '外来公式成片');
   assert.deepEqual(s2Timeline.clips.filter(clip => clip.kind === 'shot').map(clip => clip.logicalCode),
     ['M56', 'M52', 'M16'], '排时间按冻结的外来公式顺序取段');
   const s2M16 = clipsOf(s2Timeline, 'M16')[0]!;
-  assert.ok(s2M16.sourceOutUs > 6_000_000 && s2M16.sourceOutUs <= 6_625_000,
-    'M16 片尾收尾和多用原片都不能越过 6.625 秒');
+  assert.ok(s2M16.sourceInUs >= 1_000_000 && s2M16.sourceOutUs <= 6_000_000,
+    'M16 片尾收尾和多用原片都不能越过人工 1.0–6.0 秒');
+  assert.ok(s2M16.sourceOutUs >= 5_900_000, 'M16 用满人工区间覆盖最后一句配音');
   const s2Ending = s2Timeline.clips.filter(clip => clip.kind === 'filler' && clip.fillerCause === 'ending');
   assert.ok(s2Ending.length > 0);
   assert.equal(s2Ending.at(-1)!.assetId, m12, '结尾补镜选择双用途 M12');
@@ -778,7 +789,7 @@ try {
   });
   const s2Rebuilt = arrangeFormulaTime({
     plan: s2PlanAgain, materials: s2MaterialsAgain, judgment: null, scriptNumber: '91', copyIndex: 1,
-    narrations: [takes(0, s2Lines[0]!, 1.0), takes(1, s2Lines[1]!, 1.0), takes(2, s2Lines[2]!, 6.0)],
+    narrations: [takes(0, s2Lines[0]!, 1.0), takes(1, s2Lines[1]!, 1.0), takes(2, s2Lines[2]!, 5.0)],
   });
   assert.equal(JSON.stringify(s2Rebuilt), s2Json, '同一冻结请求重排得到逐字相同的旧成片时间轴');
 

@@ -3058,7 +3058,7 @@
     }
   },
   "humanReview": {
-    "note": "人工观感证据与模型结果分开记录；M12 由用户 2026-11-15 对照页确认，其余引用 2026-11-14 已确认记录或标注待补。",
+    "note": "人工观感证据与模型结果分开记录；M12、M16 由用户 2026-11-15 对照页确认，M8/M52/M1/M56 引用 2026-11-14 已确认记录。",
     "M12": {
       "startUs": 1000000,
       "endUs": 9200000,
@@ -3072,10 +3072,16 @@
       }
     },
     "M16": {
-      "endUs": 6625000,
-      "basis": "模型识别到 6.625s 反向回移；人工入出点待组合验收补",
-      "confirmedAt": null,
-      "result": "pending-human"
+      "startUs": 1000000,
+      "endUs": 6000000,
+      "basis": "用户目视对照页：1.0–6.0s 可用，最后一秒回拉；模型 0–6.625s 偏松",
+      "confirmedAt": "2026-11-15",
+      "result": "pass-with-manual-range",
+      "modelFinal": {
+        "status": "reviewed_partial",
+        "startUs": 0,
+        "endUs": 6625000
+      }
     },
     "M8": {
       "startUs": 3000000,
