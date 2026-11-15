@@ -70,6 +70,9 @@ async function check(filePath: string, name: string, sourceName = `${name}.mp4`,
   assert(request.userPrompt.includes('找构图'), '找构图和调机位不算正片');
   assert(request.userPrompt.includes('推近') && request.userPrompt.includes('横移'), '正常有意运镜不能被误裁');
   assert(request.userPrompt.includes('收手式反向'), '收尾反向回拉要结束正片');
+  assert(request.userPrompt.includes('逐帧比较开头'), '开头要逐帧比较轻微晃动');
+  assert(request.userPrompt.includes('门框只作前景'), '门框作为前景不能保留');
+  assert(request.userPrompt.includes('相反方向的回拉'), '结尾要逐帧比较反向回拉');
   assert(request.userPrompt.includes('回拉') && request.userPrompt.includes('撤镜'), '回拉和撤镜是结束证据');
   assert(request.userPrompt.includes('仍拍到同一场景或产品'), '同一场景/产品可见只是连续性证据');
   assert(request.userPrompt.includes('正式往返'), '正式往返运镜可以保留');
@@ -116,17 +119,18 @@ try {
   assert.equal(normal.result.scenes[0].description, '开始坐下');
   assert.equal(normal.result.summary, '模特坐到沙发上');
 
-  // 容器比画面长（音轨多出一截）：只抽到最后一帧画面为止。
+  // 音轨比画面长 1 秒：素材时长按视频流算，不能按容器时长把结尾撑到没有画面的位置。
   shared.videoAnalysisReply = { summary: '蓝色画面', action: {},
     effectiveRange: { kind: 'entire', startFrame: 1, endFrame: 1, startEvidence: [], endEvidence: [], reason: '整段正式内容' } };
   const tailPath = path.join(root, 'audio-tail.mp4');
   await runFfmpeg(['-f', 'lavfi', '-i', 'color=c=blue:s=96x128:r=24:d=5.041667',
-    '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono', '-t', '5.056',
+    '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono', '-t', '6.0',
     '-c:v', 'libx264', '-c:a', 'aac', '-y', tailPath], { timeoutMs: 20_000 });
   const tail = await check(tailPath, 'audio-tail');
+  assert.equal(tail.result.durationUs, 5_041_667, '素材时长按视频流算，不按更长的音轨');
   assert(tail.request.images.length >= 20 && tail.request.images.length <= 50);
   assert(tail.times.at(-1)! >= tail.result.durationUs! - 100_000, '容器比画面长时仍要看到最后一张画面');
-  assert.equal(tail.result.frameCoverage?.coversLast, true);
+  assert.equal(tail.result.frameCoverage?.coversLast, true, '音轨更长时仍要覆盖最后可解码画面');
   assert.equal(tail.result.boundary?.status, 'model_entire', '模型明确整段有效');
   assert.deepEqual(tail.result.usableRanges, [{ startUs: 0, endUs: tail.result.durationUs, qualityScore: 1 }],
     '模型明确整段时整段有效');

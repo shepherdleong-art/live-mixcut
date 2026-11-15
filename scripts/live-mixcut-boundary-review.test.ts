@@ -224,16 +224,18 @@ try {
     assert.ok(windows.headIntervalUs <= step60, '开头复核间隔不能比全片初判更疏');
     assert.ok(windows.tailIntervalUs <= step60, '结尾复核间隔不能比全片初判更疏');
     assert.ok(windows.totalFrames <= VIDEO_ACTION_MAX_FRAMES, '单次复核图片数不超过全片一次请求上限');
-    // 短素材首尾各占一半，窗口不重叠；10 秒素材的尾部不能放粗到 0.42 秒一张。
+    // 短视频首尾加密到 0.1 秒一张，窗口不重叠；轻微晃动/回拉不能被放粗漏掉。
     const short = videoBoundaryReviewWindows(4 * US);
     assert.deepEqual(short.head, { startUs: 0, endUs: 2 * US });
     assert.deepEqual(short.tail, { startUs: 2 * US, endUs: 4 * US });
-    assert.equal(short.headFrames, 8, '2 秒窗口按全片 0.25 秒间隔需要 8 张');
-    assert.equal(short.headIntervalUs, 250_000);
+    assert.equal(short.headFrames, 20, '2 秒窗口按 0.1 秒间隔需要 20 张');
+    assert.equal(short.headIntervalUs, 100_000);
+    assert.ok(short.totalFrames <= VIDEO_ACTION_MAX_FRAMES, '短视频首尾合计不超过 50 张');
     const m12 = videoBoundaryReviewWindows(10_090_000, null, videoActionFrameStepUs(10_090_000));
-    assert.deepEqual(m12.tail, { startUs: 5_090_000, endUs: 10_090_000 });
-    assert.equal(m12.tailIntervalUs, 250_000, '10 秒素材的尾部复核仍是 0.25 秒一张，不是 0.42 秒');
-    assert(m12.tailFrames >= 20, '尾部窗口要按 0.25 秒间隔抽够 20 张');
+    assert.deepEqual(m12.tail, { startUs: 7_690_000, endUs: 10_090_000 });
+    assert.equal(m12.tailIntervalUs, 100_000, '10 秒素材尾部要加密到 0.1 秒一张');
+    assert.equal(m12.tailFrames, 24, '2.4 秒窗口按 0.1 秒间隔抽 24 张');
+    assert.ok(m12.totalFrames <= VIDEO_ACTION_MAX_FRAMES, '短视频首尾合计不超过 50 张');
     // 初判是合法部分区间时，窗口围绕初判起止，不再固定看文件首尾。
     const midPartial: VideoEffectiveBoundary = {
       status: 'partial', startUs: 6 * US, endUs: 14 * US,
@@ -400,16 +402,16 @@ try {
       filePath: media.file, cacheDir, durationUs: 4 * US, boundary: initial, frameStepUs: stepUs,
       provider: { id: 'fixture', model: 'boundary-review/1' },
       complete: async () => reviewRaw('partial', {
-        startFrame: 3, endFrame: 15,
+        startFrame: 3, endFrame: windows.headFrames + 7,
         startEvidence: ['门框遮挡结束', '正式构图建立'], endEvidence: ['演员松懈', '镜头开始撤离'],
         startReason: '前两张仍在找构图', endReason: '正式内容已退出',
       }),
     });
     assert.equal(reviewed.status, 'reviewed_partial', JSON.stringify(reviewed.corrections));
     const expectedStart = windows.head.startUs + 2 * interval;
-    // 第 15 张是结尾网格的 3.5 秒，下一张是 3.75 秒；终点取两者中点。
+    // 结尾第 7 张和下一张的中点；终点不能越过下一张已观察帧。
     const expectedEnd = Math.round((windows.tail.startUs + 6 * interval + windows.tail.startUs + 7 * interval) / 2);
-    assert.equal(expectedEnd, 3_625_000);
+    assert.equal(expectedEnd, 2_650_000);
     assert.deepEqual([reviewed.startUs, reviewed.endUs], [expectedStart, expectedEnd],
       '复核帧号换算回绝对时间，终点取最后一帧和下一帧的中点');
     assert.equal(reviewed.evidence.reviewed, true);
@@ -477,11 +479,12 @@ try {
     const initial = readVideoEffectiveBoundary(
       { kind: 'entire', startEvidence: ['看起来全程正式'], endEvidence: ['看起来全程正式'], reason: '初看整段' },
       frames, 4 * US, stepUs, coverageFor(frames));
+    const motionWindows = videoBoundaryReviewWindows(4 * US, null, stepUs);
     const motionReviewed = await reviewVideoBoundaryWithVision({
       filePath: media.file, cacheDir: path.join(root, 'motion-cache'), durationUs: 4 * US, boundary: initial,
       frameStepUs: stepUs, provider: { id: 'fixture', model: 'boundary-review/1' },
       complete: async () => reviewRaw('partial', {
-        startFrame: 5, endFrame: 16,
+        startFrame: 11, endFrame: motionWindows.headFrames + 10,
         startEvidence: ['前 1 秒有轻微但可感知的起手晃动', '晃动稳定、构图就位后正片开始'],
         endEvidence: ['收尾出现收手式反向回拉', '终点落在回拉开始之前'],
         startReason: '开头起手晃动稳定后开始', endReason: '收尾反向回拉开始前结束',
@@ -641,7 +644,8 @@ try {
       { kind: 'entire', startEvidence: ['看起来全程正式'], endEvidence: ['看起来全程正式'], reason: '粗看整段' },
       { summary: '复核收紧起点终点', durationUs: 4 * US }, {
         raw: reviewRaw('partial', {
-          startFrame: 3, endFrame: 15, startEvidence: ['门框遮挡结束', '正式构图建立'],
+          startFrame: 3, endFrame: videoBoundaryReviewWindows(4 * US, null, stepUs).headFrames + 7,
+          startEvidence: ['门框遮挡结束', '正式构图建立'],
           endEvidence: ['演员松懈', '撤镜'], startReason: '前段还在找构图', endReason: '正式内容已退出',
         }),
       });
@@ -649,7 +653,7 @@ try {
     const windows = videoBoundaryReviewWindows(4 * US, null, stepUs);
     const interval = windows.headIntervalUs;
     const expectedStart = windows.head.startUs + 2 * interval;
-    // 第 15 张是结尾网格 3.5 秒，下一张 3.75 秒；终点取中点。
+    // 结尾第 7 张和下一张的中点；终点不能越过下一张已观察帧。
     const expectedEnd = Math.round((windows.tail.startUs + 6 * interval + windows.tail.startUs + 7 * interval) / 2);
     const item = readFormulaMaterialView(db, 'p', batch).items.find(candidate => candidate.assetId === media.assetId)!;
     assert.equal(item.analysis?.boundary?.status, 'reviewed_partial');
@@ -726,11 +730,13 @@ try {
       { text: 'cut', startUs: 10_900_000, endUs: 11_100_000 },
       { text: '好', startUs: 11_300_000, endUs: 11_500_000 },
     ]);
+    const cutWindows = videoBoundaryReviewWindows(12 * US, null, stepUs);
     const cutModel = modelFor(
       { kind: 'entire', startEvidence: ['全程正式'], endEvidence: ['全程正式'], reason: '初看整段' },
       { summary: '结尾口令撤镜', durationUs: 12 * US }, {
         raw: reviewRaw('partial', {
-          startFrame: 1, endFrame: 39, startEvidence: ['开头即正式内容'], endEvidence: ['演员松懈', '撤镜'],
+          startFrame: 1, endFrame: cutWindows.headFrames + 17,
+          startEvidence: ['开头即正式内容'], endEvidence: ['演员松懈', '撤镜'],
           startReason: '首帧已进入正式画面', endReason: '口令伴随撤镜，正式内容退出', audioUsed: true,
         }),
       });
@@ -741,10 +747,9 @@ try {
     assert.ok(!cutCall.userPrompt.includes('中间台词'), '首尾窗口外的正常台词不发送');
     assert.ok(cutCall.userPrompt.includes('退出正片'), '提示词要求口令与画面退出正片状态相符');
     const windows = videoBoundaryReviewWindows(12 * US, null, stepUs);
-    // 第 39 张是结尾网格 11.5 秒，下一张 11.75 秒；终点取中点，不能写到 12 秒。
-    const expectedEnd = Math.round((windows.tail.startUs + 18 * windows.tailIntervalUs
-      + windows.tail.startUs + 19 * windows.tailIntervalUs) / 2);
-    assert.equal(expectedEnd, 11_625_000);
+    // 结尾第 17 张和下一张的中点；终点取中点，不能写到 12 秒。
+    const expectedEnd = Math.round((windows.tail.startUs + 16 * windows.tailIntervalUs
+      + windows.tail.startUs + 17 * windows.tailIntervalUs) / 2);
     const cutItem = readFormulaMaterialView(db, 'p', batch).items.find(candidate => candidate.assetId === cutMedia.assetId)!;
     assert.equal(cutItem.analysis?.boundary?.status, 'reviewed_partial');
     assert.ok(cutItem.usableOutUs! < 12 * US, '终点不越过正片结束到文件结尾');
@@ -892,7 +897,7 @@ try {
       assert.equal(boundary?.review?.audio.used, persistedReview!.audioUsed);
       assert.equal(boundary?.evidence.reviewed, true);
       assert.deepEqual(boundary?.review?.evidence.endEvidence, ['演员松懈', '撤镜']);
-      assert.equal(boundary?.review?.request?.images, 17);
+      assert.equal(boundary?.review?.request?.images, 41, '短视频首尾各 20 张 + 真实末帧');
       assert.equal(boundary?.review?.request?.coverage?.coversFirst, true, '重启后仍能追溯复核首帧覆盖');
       assert.equal(boundary?.review?.request?.coverage?.coversLast, true, '重启后仍能追溯复核末帧覆盖');
       assert.deepEqual([item.analysis?.usableInUs, item.analysis?.usableOutUs],
@@ -922,10 +927,10 @@ try {
     });
     const request = reviewed.review!.request!;
     const tailTimes = request.frameTimesUs.filter(time => time >= windows.tail.startUs);
-    assert(tailTimes.length >= 20, '尾部复核按 0.25 秒间隔抽够 20 张');
+    assert(tailTimes.length >= 24, '尾部复核加密到 0.1 秒，抽够 24 张');
     assert(tailTimes.at(-1)! >= durationUs - 100_000, `尾部证据必须看到真实结尾，实际 ${tailTimes.at(-1)}`);
     assert(tailTimes.at(-1)! > 9_900_000, '不能只抽到 9.26 秒就宣称整段');
-    assert.equal(windows.tailIntervalUs, 250_000);
+    assert.equal(windows.tailIntervalUs, 100_000);
     assert.equal(request.coverage?.coversLast, true);
     assert.equal(request.coverage?.lastDecodableUs! >= durationUs - 100_000, true);
     assert.equal(reviewed.status, 'reviewed_entire');
@@ -933,7 +938,8 @@ try {
 
     // 模拟旧的固定 12 张尾部证据：最后一张只到 9.71 秒，不能写完整文件范围。
     const headTimes = Array.from({ length: 12 }, (_, index) => index * 420_000);
-    const oldTailTimes = Array.from({ length: 12 }, (_, index) => windows.tail.startUs + index * 420_000);
+    // 旧的固定 12 张尾部窗口从文件末尾前 5 秒开始，最后一张只到 9.71 秒。
+    const oldTailTimes = Array.from({ length: 12 }, (_, index) => durationUs - 5_000_000 + index * 420_000);
     const truncated = [...headTimes, ...oldTailTimes].map((timeUs, index) => ({
       index: index + 1, timeUs, edge: index < 12 ? 'head' as const : 'tail' as const,
     }));

@@ -262,6 +262,24 @@ export async function probeDurationSec(filePath: string, options: { signal?: Abo
   throw new Error(`ffprobe failed for ${filePath} (ffmpeg fallback also failed): ${result.stderr.slice(-500)}`);
 }
 
+/**
+ * 视频流自身的时长。相机原片的音轨可能比画面长，容器时长会把“素材结尾”
+ * 撑到没有画面的位置；抽帧、正片边界和端点覆盖都以最后可解码画面为准。
+ * ffprobe 读不到视频流时长时退回容器时长，端点探测仍会按实际画面判断覆盖。
+ */
+export async function probeVideoStreamDurationSec(filePath: string, options: { signal?: AbortSignal } = {}): Promise<number> {
+  try {
+    const result = await captureMediaOutput(resolveFfprobeCandidatePath(),
+      ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=duration', '-of', 'csv=p=0', filePath],
+      { signal: options.signal, timeoutMs: PROBE_DURATION_FFPROBE_TIMEOUT_MS });
+    const duration = parseFloat(result.stdout.trim());
+    if (result.code === 0 && Number.isFinite(duration) && duration > 0) return duration;
+  } catch (error) {
+    if (processLifecycle.shuttingDown || options.signal?.aborted || (error instanceof Error && error.name === 'AbortError')) throw error;
+  }
+  return probeDurationSec(filePath, options);
+}
+
 export interface VideoMediaProbe {
   durationUs: number;
   /** 显示宽（已按旋转元数据归一：±90/270° 时与 height 交换） */
