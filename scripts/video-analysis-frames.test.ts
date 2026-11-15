@@ -63,6 +63,18 @@ async function check(filePath: string, name: string, sourceName = `${name}.mp4`,
   assert(request.userPrompt.includes(`素材文件名：${sourceName}`), '文件名要交给模型');
   assert(request.userPrompt.includes('真正开始的那一下'), '剪辑规矩要交给模型');
   assert(request.userPrompt.includes(`给出 ${request.images.length} 张图`));
+  // 票 03：正片边界按真实可剪辑的运动口径，不再只看主体是否可见。
+  assert(request.userPrompt.includes('主体可见'), '开头不能只看主体是否可见');
+  assert(request.userPrompt.includes('非预期晃动'), '开头要判断非预期晃动是否稳定');
+  assert(request.userPrompt.includes('起手晃动'), '轻微起手晃动不算正片');
+  assert(request.userPrompt.includes('找构图'), '找构图和调机位不算正片');
+  assert(request.userPrompt.includes('推近') && request.userPrompt.includes('横移'), '正常有意运镜不能被误裁');
+  assert(request.userPrompt.includes('收手式反向'), '收尾反向回拉要结束正片');
+  assert(request.userPrompt.includes('回拉') && request.userPrompt.includes('撤镜'), '回拉和撤镜是结束证据');
+  assert(request.userPrompt.includes('仍拍到同一场景或产品'), '同一场景/产品可见只是连续性证据');
+  assert(request.userPrompt.includes('正式往返'), '正式往返运镜可以保留');
+  assert(request.userPrompt.includes('动作打点') && request.userPrompt.includes('不决定有效片段'), '动作打点与正片边界继续分开');
+  assert(request.userPrompt.includes('uncertain') && request.userPrompt.includes('静态'), '静态证据不足要返回 uncertain');
   assert.equal(result.method, VIDEO_ACTION_ANALYSIS_METHOD);
   return { request, result, stepUs, times };
 }

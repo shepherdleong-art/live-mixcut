@@ -18,7 +18,7 @@ export {
 } from './video-analysis-prompt.ts';
 
 /** 分析方法：有效片段按正式拍摄状态的正片边界识别；动作打点单独保存。 */
-export const VIDEO_BOUNDARY_ANALYSIS_METHOD = 'boundary-frames/3';
+export const VIDEO_BOUNDARY_ANALYSIS_METHOD = 'boundary-frames/4';
 /** 旧导入仍引用这个名字；与正片边界方法同值，避免同时存在两套方法版本。 */
 export const VIDEO_ACTION_ANALYSIS_METHOD = VIDEO_BOUNDARY_ANALYSIS_METHOD;
 
@@ -402,7 +402,7 @@ export function readVideoEffectiveBoundary(raw: unknown, frames: readonly VideoA
 }
 
 /** 复核方法版本；保存在 boundary.review.method，便于以后升级。 */
-export const VIDEO_BOUNDARY_REVIEW_METHOD = 'boundary-review/2';
+export const VIDEO_BOUNDARY_REVIEW_METHOD = 'boundary-review/3';
 /** 全片抽帧间隔达到 0.5 秒（约 25 秒以上素材）就认为过疏，需要首尾局部复核。 */
 export const VIDEO_BOUNDARY_REVIEW_SPARSE_STEP_US = 500_000;
 
@@ -476,8 +476,8 @@ export function videoBoundaryReviewWindows(durationUs: number,
 }
 
 /** 首尾可疑迹象：只触发一次局部复核，不直接决定任何裁切。 */
-const REVIEW_HEAD_SUSPICIOUS = /遮挡|门框|手部|设备|调机位|找构图|调整|等待|铺垫|未就位|没就位|镜头下移|摇镜|曝光|虚焦/;
-const REVIEW_TAIL_SUSPICIOUS = /cut|口令|松懈|离场|看场外|撤镜|抖动|NG|笑场|撤离|走出画面|离开画面/i;
+const REVIEW_HEAD_SUSPICIOUS = /遮挡|门框|手部|设备|调机位|找构图|调整|等待|铺垫|未就位|没就位|镜头下移|摇镜|曝光|虚焦|晃动|起手|反向|回拉|收手|撤镜|修正构图/;
+const REVIEW_TAIL_SUSPICIOUS = /cut|口令|松懈|离场|看场外|撤镜|抖动|晃动|NG|笑场|撤离|走出画面|离开画面|反向|回拉|收手|修正构图/i;
 
 /**
  * 首尾口令/打板类词。正常台词（例如「好舒服」）不在这里，不能由单个字触发复核。
@@ -529,7 +529,12 @@ export function videoBoundaryReviewNeeded(input: {
   const boundary = input.boundary;
   if (!boundary) return true;
   if (boundary.status === 'incomplete') return true;
-  if (boundary.evidence.reviewed || boundary.status === 'reviewed_entire' || boundary.status === 'reviewed_partial') return false;
+  const reviewed = boundary.evidence.reviewed
+    || boundary.status === 'reviewed_entire' || boundary.status === 'reviewed_partial';
+  if (reviewed) {
+    // 旧复核方法的结果不算现行完成；只在用户显式分析时补复核，不在读取/浏览时调用模型。
+    return boundary.review?.method ? boundary.review.method !== VIDEO_BOUNDARY_REVIEW_METHOD : false;
+  }
   if (boundary.status === 'model_entire') return true;
   const text = [boundary.evidence.startReason, boundary.evidence.endReason,
     ...boundary.evidence.startEvidence, ...boundary.evidence.endEvidence].join(' ');
