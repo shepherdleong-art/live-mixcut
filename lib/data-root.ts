@@ -2,18 +2,32 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 // The independent app never defaults to Creative Studio's checkout or business database.
+// Each platform uses the same per-user location the desktop shell picks on its own
+// (Electron's app.getPath('appData')): %APPDATA%\LiveMixcut on Windows,
+// ~/Library/Application Support/LiveMixcut on macOS. Dev server, desktop shell and
+// the stop script therefore resolve one directory without extra environment variables.
+const defaultDataRoot = process.platform === 'win32'
+  ? path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'LiveMixcut')
+  : path.join(os.homedir(), 'Library', 'Application Support', 'LiveMixcut');
 const root = path.resolve(process.env.LIVE_MIXCUT_DATA_ROOT || process.env.CREATIVE_STUDIO_DATA_ROOT
- || path.join(os.homedir(), 'Library', 'Application Support', 'LiveMixcut'));
+ || defaultDataRoot);
 export function dataRoot(): string { return root; }
 
 /** 从路径本身往上找到第一个存在的祖先；沿途任何一级是悬空链接都返回它。 */
 function findUnmountedLink(target: string): string | null {
-  for (let current = target; ; current = path.dirname(current)) {
+  // parent 在循环体里算，不写成 `for (...; current = path.dirname(current))`：
+  // Turbopack 16.2.7 不会重写 for 更新表达式里的 `path.dirname`，产物里会留下裸
+  // `path` 标识符，instrumentation 一加载就抛 ReferenceError（HTTP 500 → 桌面端
+  // 健康检查超时）。语义与原文一致，只是把更新表达式挪进循环体。
+  let current = target;
+  for (;;) {
+    const parent = path.dirname(current);
     let stat: fs.Stats;
     try {
       stat = fs.lstatSync(current);
     } catch {
-      if (path.dirname(current) === current) return null;
+      if (parent === current) return null;
+      current = parent;
       continue;
     }
     if (stat.isSymbolicLink()) {
