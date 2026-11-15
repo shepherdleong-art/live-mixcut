@@ -119,6 +119,8 @@ export type FormulaMaterialAnalysisView = Pick<FormulaMaterialAnalysis, 'id' | '
   action: FormulaMaterialAnalysis['analysis']['action'] | null;
   /** 正片边界依据；旧方法结果没有。incomplete 表示边界步骤未完成。 */
   boundary: VideoEffectiveBoundary | null;
+  /** 全片观察实际抽出的图片时间、数量和端点覆盖；旧分析没有。 */
+  frameCoverage: VideoContentAnalysis['frameCoverage'] | null;
   /** true 表示这是旧方法留下的缓存观察：说明可读，但不能当作现行有效片段。 */
   legacy: boolean;
   /** 分析给的代表帧，封面取其中间帧。 */
@@ -332,8 +334,10 @@ function boundaryReviewIsPending(analysis: VideoContentAnalysis | null | undefin
   const durationUs = analysis.durationUs ?? 0;
   if (!(durationUs > 0)) return false;
   // 复核窗口按初判边界：合法部分区间围绕初判起止；整段/未完成才看文件首尾。
+  // 窗口密度跟随全片初判抽帧间隔，不能比初判更疏。
+  const frameStepUs = analysis.frameStepUs ?? analysis.action?.stepUs ?? null;
   const speech = cache
-    ? formulaBoundarySpeechContext(cache, plannedLine, videoBoundaryReviewWindows(durationUs, analysis.boundary))
+    ? formulaBoundarySpeechContext(cache, plannedLine, videoBoundaryReviewWindows(durationUs, analysis.boundary, frameStepUs))
     : null;
   return videoBoundaryReviewNeeded({
     boundary: analysis.boundary, durationUs,
@@ -502,10 +506,12 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
         usableOutUs: analysis.usableOutUs, description: analysis.description,
         action: analysis.analysis.action ?? null,
         boundary: analysis.analysis.boundary ?? null,
+        frameCoverage: analysis.analysis.frameCoverage ?? null,
         legacy: false,
         coverFrameTimesUs: analysis.analysis.coverFrameTimesUs ?? [] }
         : legacyAnalysis ? { id: legacyAnalysis.id, durationUs: legacyAnalysis.durationUs, usableInUs: 0, usableOutUs: 0,
           description: legacyAnalysis.description, action: legacyAnalysis.analysis.action ?? null, boundary: null,
+          frameCoverage: null,
           legacy: true, coverFrameTimesUs: legacyAnalysis.analysis.coverFrameTimesUs ?? [] } : null,
       folders: folderAssignment?.folders ?? [],
       foldersRevision: folderAssignment?.revision ?? 0,
@@ -1290,6 +1296,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
             filePath: resolveSourceFilePath(candidate.location), cacheDir, signal: itemSignal,
             durationUs: entry.analysis.durationUs ?? candidate.media.durationUs,
             boundary: initialBoundary, speech: job.speech,
+            frameStepUs: entry.analysis.frameStepUs ?? entry.analysis.action?.stepUs ?? null,
             sourceName: item.source.filename, logicalCode: item.source.logicalCode,
             materialFields: item.source.table?.fields ?? {},
           }), true);
@@ -1364,7 +1371,8 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
           const durationUs = entry.analysis.durationUs ?? 0;
           const speech = cache && durationUs > 0
             ? formulaBoundarySpeechContext(cache, item.plannedLine,
-              videoBoundaryReviewWindows(durationUs, entry.analysis.boundary)) : null;
+              videoBoundaryReviewWindows(durationUs, entry.analysis.boundary,
+                entry.analysis.frameStepUs ?? entry.analysis.action?.stepUs ?? null)) : null;
           if (!boundaryReviewIsPending(entry.analysis, cache, item.plannedLine)) return [];
           return [{ item, speech }];
         })

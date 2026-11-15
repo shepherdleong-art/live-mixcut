@@ -72,6 +72,8 @@ function resolveFfmpegCandidatePath(): string {
 export interface RunFfmpegOptions {
   /** 每次解析到 -progress 输出时回调（已换算为秒） */
   onProgressSec?: (outTimeSec: number) => void;
+  /** 逐块收到 stderr 文本；用于读取 showinfo 等诊断输出，不改变错误处理。 */
+  onStderrChunk?: (text: string) => void;
   timeoutMs?: number;
   /** 中止直接 FFmpeg 子进程；等子进程真正退出后才 reject 一个可区分的 AbortError */
   signal?: AbortSignal;
@@ -200,7 +202,9 @@ export function runFfmpeg(args: string[], opts: RunFfmpegOptions = {}): Promise<
       if (last >= 0) opts.onProgressSec(last / 1e6);
     });
     child.stderr.on('data', (buf: Buffer) => {
-      stderrTail = (stderrTail + buf.toString()).slice(-4000);
+      const text = buf.toString();
+      stderrTail = (stderrTail + text).slice(-4000);
+      opts.onStderrChunk?.(text);
     });
     child.on('error', (err) => {
       if (aborted) done(makeAbortError(`ffmpeg aborted: ${err.message}`));

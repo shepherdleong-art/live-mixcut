@@ -75,7 +75,8 @@ const { readViralMaterialCatalog, createViralMaterialSnapshot } = await import('
 const { captureFormulaSpeechService } = await import('../lib/live-mixcut/formula/speech-provider.ts');
 const { verifyFormulaCandidate } = await import('../lib/live-mixcut/formula/candidate-media.ts');
 const {
-  readVideoEffectiveBoundary, videoEffectiveUsableRanges, VIDEO_BOUNDARY_ANALYSIS_METHOD,
+  readVideoEffectiveBoundary, videoEffectiveUsableRanges,
+  VIDEO_BOUNDARY_ANALYSIS_METHOD, VIDEO_BOUNDARY_REVIEW_METHOD,
 } = await import('../lib/media-core/adapters/video-analysis.ts');
 const { previewProxyAbsolutePath } = await import('../lib/live-mixcut/asset-preview-proxy.ts');
 
@@ -196,11 +197,21 @@ interface AnalysisSpec {
 
 function buildAnalysis(spec: AnalysisSpec) {
   const frames = framesFor(spec.durationUs);
-  const boundary = readVideoEffectiveBoundary(spec.raw, frames, spec.durationUs, STEP_US);
+  const firstFrameUs = frames[0]?.timeUs ?? 0;
+  const lastFrameUs = frames[frames.length - 1]?.timeUs ?? 0;
+  const frameCoverage = {
+    frameCount: frames.length, firstFrameUs, lastFrameUs,
+    frameTimesUs: frames.map(frame => frame.timeUs),
+    firstDecodableUs: firstFrameUs, lastDecodableUs: lastFrameUs,
+    coversFirst: true, coversLast: true,
+    stepUs: STEP_US, maxGapUs: STEP_US, problems: [],
+  };
+  const boundary = readVideoEffectiveBoundary(spec.raw, frames, spec.durationUs, STEP_US, frameCoverage);
   return {
     method: VIDEO_BOUNDARY_ANALYSIS_METHOD,
     durationUs: spec.durationUs,
     frameStepUs: STEP_US,
+    frameCoverage,
     summary: spec.summary,
     sellingPoints: [],
     semanticTags: [],
@@ -267,12 +278,16 @@ const model = {
       evidence: { startReason: '首帧已进入正式画面', endReason: '尾帧仍在正式内容', startEvidence: [], endEvidence: [], usedAudioEvidence: !confirmsEntire, reviewed: true },
       corrections: [],
       review: {
-        method: 'boundary-review/1', status: 'reviewed', kind: confirmsEntire ? 'entire' : 'partial', reason: '复核确认',
+        method: VIDEO_BOUNDARY_REVIEW_METHOD, status: 'reviewed', kind: confirmsEntire ? 'entire' : 'partial', reason: '复核确认',
         evidence: { startReason: '', endReason: '', startEvidence: [], endEvidence: [] },
         audio: { used: !confirmsEntire, cueCount: confirmsEntire ? 0 : 1 },
         before: { status: input.boundary.status, startUs: input.boundary.startUs, endUs: input.boundary.endUs },
         after: { status, startUs, endUs },
-        request: { images: 24, headWindowUs: [0, 0], tailWindowUs: [0, 0], frameTimesUs: [] },
+        request: { images: 24, headWindowUs: [0, 0], tailWindowUs: [0, 0], frameTimesUs: [],
+          coverage: { frameCount: 24, firstFrameUs: 0, lastFrameUs: input.durationUs,
+            frameTimesUs: Array.from({ length: 24 }, (_, index) => Math.round(index * input.durationUs / 23)),
+            firstDecodableUs: 0, lastDecodableUs: input.durationUs,
+            coversFirst: true, coversLast: true, stepUs: STEP_US, maxGapUs: STEP_US, problems: [] } },
       },
     };
   },
