@@ -144,6 +144,14 @@ export default function FormulaMaterialDetailsDialog({
   const durationUs = item.analysis?.durationUs ?? item.range?.mediaDurationUs
     ?? note.speech?.durationUs ?? null;
   const action = item.analysis?.action;
+  const boundary = item.analysis?.boundary;
+  const boundaryLabel = boundary
+    ? boundary.status === 'incomplete' ? '边界未完成'
+      : boundary.status === 'model_entire' ? '整段有效（模型判断）'
+        : boundary.status === 'reviewed_entire' ? '整段有效（复核确认）'
+          : boundary.status === 'reviewed_partial' ? '部分有效（已复核）'
+            : '部分有效'
+    : null;
   const actionRange = action && (action.doneUs ?? action.endUs) > action.startUs
     ? { inUs: action.startUs, outUs: action.doneUs ?? action.endUs } : null;
   const speechRange = noteRange(note);
@@ -164,6 +172,10 @@ export default function FormulaMaterialDetailsDialog({
   const analysisGap = useMemo(() => {
     const gaps: string[] = [];
     if (!item.analysis) gaps.push('画面分析尚未完成；保存说明不会代替分析，关闭后可用「分析素材」补齐');
+    else if (item.analysis.legacy) gaps.push('旧方法的有效片段已停用；说明和缓存观察仍保留，关闭后可用「分析素材」补正片边界');
+    else if (item.analysis.boundary?.status === 'incomplete') {
+      gaps.push('正片边界未完成；生成前会视为缺分析。其他说明、用途和原声资料已保留，可重新分析补齐边界');
+    }
     if (item.voiceType !== 'no' && !note.speech) gaps.push('这段素材还没有原声检查结果；保存类型不会启动转写，关闭后可用「分析素材」补齐');
     else if (item.voiceType !== 'no' && note.speech?.status !== 'transcribed') {
       gaps.push(`${note.speech?.message ?? '原声尚未识别'}；保存类型不会伪造转写或完成状态，补分析仍需显式点「分析素材」`);
@@ -332,8 +344,33 @@ export default function FormulaMaterialDetailsDialog({
             </label>
           </div>
           <div className="grid gap-2 rounded-lg bg-surface-subtle p-2 text-xs leading-5 text-ink-secondary sm:grid-cols-2">
+            <p>正片边界：{boundaryLabel ?? '尚无边界依据'}{boundary && boundary.startUs !== null && boundary.endUs !== null
+              ? `（${seconds(boundary.startUs)} – ${seconds(boundary.endUs)} 秒）` : ''}</p>
+            <p>{boundary ? `${boundary.evidence.reviewed ? '已复核' : '未复核'} · ${boundary.evidence.usedAudioEvidence ? '使用了声音证据' : '仅画面证据'}` : '视觉边界依据尚未生成'}</p>
+            {boundary?.evidence.startReason && <p className="sm:col-span-2">起点：{boundary.evidence.startReason}</p>}
+            {boundary?.evidence.endReason && <p className="sm:col-span-2">终点：{boundary.evidence.endReason}</p>}
             <p>动作打点：{actionRange ? `${seconds(actionRange.inUs)} – ${seconds(actionRange.outUs)} 秒` : '没有可用动作打点'}</p>
             <p>原声清洗：{speechRange ? `${seconds(speechRange.inUs)} – ${seconds(speechRange.outUs)} 秒` : '没有已识别的清洗区间'}</p>
+            {boundary?.review && <>
+              <p className="sm:col-span-2" data-testid="material-boundary-review">
+                复核：{boundary.review.status === 'reviewed' ? '已复核'
+                  : boundary.review.status === 'uncertain' ? '复核无法确定' : '复核失败'}
+                {' · '}{boundary.review.audio.used
+                  ? `使用声音证据（首尾 ${boundary.review.audio.cueCount} 个词）` : '未使用声音证据'}
+              </p>
+              <p className="sm:col-span-2">复核前：{boundary.review.before.startUs !== null && boundary.review.before.endUs !== null
+                ? `${seconds(boundary.review.before.startUs)} – ${seconds(boundary.review.before.endUs)} 秒` : '未完成'}
+                {' → '}复核后：{boundary.review.after
+                  ? boundary.review.after.startUs !== null && boundary.review.after.endUs !== null
+                    ? `${seconds(boundary.review.after.startUs)} – ${seconds(boundary.review.after.endUs)} 秒`
+                    : '未完成'
+                  : boundary.review.status === 'failed' ? '维持初步边界（未复核）' : '未完成'}</p>
+              {boundary.review.evidence.startReason && <p className="sm:col-span-2">复核起点：{boundary.review.evidence.startReason}</p>}
+              {boundary.review.evidence.endReason && <p className="sm:col-span-2">复核终点：{boundary.review.evidence.endReason}</p>}
+              {boundary.review.reason && <p className="sm:col-span-2">复核依据：{boundary.review.reason}</p>}
+              {boundary.review.status === 'failed' && boundary.review.message
+                && <p className="sm:col-span-2">复核失败：{boundary.review.message}</p>}
+            </>}
           </div>
           <p className="text-xs leading-5 text-ink-tertiary">
             保存时会重新核验真实媒体时长。片段必须完整包含已有动作打点和原声清洗边界；非法值会保留在输入框并说明原因。
@@ -444,7 +481,7 @@ export default function FormulaMaterialDetailsDialog({
                 ? <p className="text-xs leading-5 text-ink-secondary">已自动归入：{classificationLabels.join('、')}
                   {classification.reason ? `。${classification.reason}` : ''}</p>
                 : classification.status === 'empty'
-                  ? <p className="text-xs leading-5 text-ink-secondary">未分类：{classification.reason || '没有适用七类用途'}。未分类仍可取用。</p>
+                  ? <p className="text-xs leading-5 text-ink-secondary">未分类：{classification.reason || '没有适用八类用途'}。未分类仍可取用。</p>
                   : classification.status === 'unknown'
                     ? <p className="text-xs leading-5 text-warn">候选用途不在固定词表：{classification.reason || '未识别'}。未分类仍可取用。</p>
                     : <p className="text-xs leading-5 text-fail">自动归类失败：{classification.reason || '可重新分析重试'}。画面资料已保留，关闭后用「分析素材」重试。</p>}

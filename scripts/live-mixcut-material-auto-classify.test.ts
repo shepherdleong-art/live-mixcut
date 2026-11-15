@@ -17,6 +17,8 @@ register('./typescript-extension-loader.mjs', import.meta.url);
 interface VisionCall {
   sourceName: string;
   images: number;
+  /** analysis=全片观察；review=票 03 的首尾局部复核。 */
+  kind?: 'analysis' | 'review';
 }
 
 interface ClassificationCall {
@@ -84,7 +86,8 @@ const fixture = http.createServer(async (request, response) => {
     const behavior = behaviors.get(sourceName) ?? {};
     if (typeof content !== 'string') {
       const images = content.filter(part => part.type === 'image_url');
-      visionCalls.push({ sourceName, images: images.length });
+      const kind = prompt.includes('这次不是看整套全片图片') ? 'review' as const : 'analysis' as const;
+      visionCalls.push({ sourceName, images: images.length, kind });
       assert(images.length > 0, '真实抽帧必须上传图片');
       for (const image of images) assert(image.image_url?.url.startsWith('data:image/jpeg;base64,'));
       behavior.hold?.notifyEntered();
@@ -94,12 +97,25 @@ const fixture = http.createServer(async (request, response) => {
         answer(response, 'fixture vision failed', behavior.visionStatus);
         return;
       }
+      if (kind === 'review') {
+        // 票 03：首尾局部复核请求只回复核结构；图片数量不超过全片请求上限。
+        assert(images.length <= 50, '复核请求图片数不超过全片上限');
+        answer(response, {
+          kind: 'entire', startFrame: 1, endFrame: images.length,
+          startEvidence: ['首尾仍在正式画面'], endEvidence: ['首尾仍在正式画面'],
+          startReason: '首帧已进入正式状态', endReason: '尾帧仍属正式内容',
+          reason: 'fixture 复核确认整段', audioUsed: false,
+        });
+        return;
+      }
       answer(response, {
         summary: `画面观察：${sourceName}`,
         sellingPoints: [],
         semanticTags: [],
         qualityIssues: [],
         coverFrames: [1],
+        effectiveRange: { kind: 'entire', startFrame: 1, endFrame: images.length,
+          startEvidence: ['整段正式内容'], endEvidence: ['整段正式内容'], reason: '测试素材整段可用' },
         action: {
           description: '展示产品', seen: true, kind: 'continuous',
           startFrame: 1, doneFrame: null, endFrame: images.length,
@@ -226,6 +242,8 @@ try {
   assert.equal(mainNotes.run?.total, 6);
   assert.deepEqual(mainNotes.run?.progress.organize, { total: 6, done: 6, failed: 0 });
   assert.deepEqual(mainNotes.run?.progress.video, { total: 6, done: 5, failed: 1 });
+  assert.deepEqual(mainNotes.run?.progress.review, { total: 5, done: 5, failed: 0 },
+    '整段初判自动进入首尾局部复核，失败的一条不进入复核');
   assert.deepEqual(mainNotes.run?.progress.classify, { total: 6, done: 4, failed: 1, empty: 1, unknown: 1, manual: 0 });
   assert.equal(mainNotes.run?.succeeded, 5, '画面成功即保留，归类格式错不抹掉画面');
   assert.equal(mainNotes.run?.errors.filter(error => error.stage === 'video').length, 1);
@@ -413,7 +431,11 @@ try {
     { expectedRevision: stopNotes.revision, visionTimeoutMs: 30_000 }, model);
   assert.equal(stopNotes.run?.state, 'completed');
   const retried = visionCalls.slice(beforeRetry);
-  assert.deepEqual(retried.map(call => call.sourceName), ['IMG_停止慢.mp4'], '重试只补未完成项');
+  assert.deepEqual(retried.filter(call => call.kind !== 'review').map(call => call.sourceName),
+    ['IMG_停止慢.mp4'], '重试只补未完成项');
+  assert.deepEqual(retried.filter(call => call.kind === 'review').map(call => call.sourceName).sort(),
+    ['IMG_停止慢.mp4', 'IMG_停止快.mp4'].sort(), '整段初判重试后补首尾复核');
+  assert.deepEqual(stopNotes.run?.progress.review, { total: 2, done: 2, failed: 0 });
   assert.deepEqual(stopNotes.items.find(item => item.sourceName === 'IMG_停止慢.mp4')?.folders, ['experience_process']);
 
   // 单条超时单独记录，不连带其他结果。

@@ -3,6 +3,7 @@ import { BatchDomainError } from '../errors.ts';
 import { assertFormulaBatch, bumpFormulaCollectionRevision, getFormulaCollection } from './collection-store.ts';
 import {
   FORMULA_MATERIAL_FOLDER_IDS,
+  FORMULA_MATERIAL_FOLDER_METHOD,
   isFormulaMaterialFolder,
   normalizeFormulaMaterialFolders,
   type FormulaMaterialFolder,
@@ -17,7 +18,7 @@ import {
 
 /**
  * 素材用途的字段级持久化。每个「资料集合＋素材身份」都有一条版本锚点，
- * 因此空用途（人工清空）也有 revision；归属行只表达实际选中的七类用途。
+ * 因此空用途（人工清空）也有 revision；归属行只表达实际选中的八类用途。
  * 此模块不读写 material profiles、画面分析、原声、编号或媒体文件。
  */
 export interface FormulaMaterialFolderAssignment {
@@ -47,6 +48,7 @@ interface ClassificationRow {
   foldersJson: string;
   rejectedJson: string;
   reason: string | null;
+  method: string;
   analysisId: string | null;
   providerId: string | null;
   providerName: string | null;
@@ -102,7 +104,7 @@ export function readFormulaMaterialFolderClassifications(
   const uniqueAssetIds = [...new Set(assetIds)];
   if (!uniqueAssetIds.length) return new Map();
   const placeholders = uniqueAssetIds.map(() => '?').join(',');
-  const rows = db.prepare(`SELECT assetId, status, source, foldersJson, rejectedJson, reason, analysisId,
+  const rows = db.prepare(`SELECT assetId, status, source, foldersJson, rejectedJson, reason, method, analysisId,
     providerId, providerName, model, updatedAt
     FROM live_mixcut_formula_material_folder_classifications
     WHERE collectionId=? AND assetId IN (${placeholders})`).all(collectionId, ...uniqueAssetIds) as ClassificationRow[];
@@ -111,6 +113,7 @@ export function readFormulaMaterialFolderClassifications(
     folders: normalizeFormulaMaterialFolders(parseStringArray(row.foldersJson)),
     rejected: parseStringArray(row.rejectedJson),
     reason: row.reason,
+    method: row.method,
     source: row.source,
     analysisId: row.analysisId,
     provider: row.providerId && row.providerName && row.model
@@ -131,7 +134,7 @@ export interface FormulaMaterialFolderPrediction {
  * 服务端词表校验。格式错误与词表外值分开：
  * - 非数组或非字符串：invalid（可重试的分析失败）；
  * - 只有词表外值：unknown，保存空用途并留下原因；
- * - 空数组：empty，明确「没有适用七类用途」，不是弃用；
+ * - 空数组：empty，明确「没有适用八类用途」，不是弃用；
  * - 有效值去重后按词表顺序保存。
  */
 export function readFormulaMaterialFolderPrediction(raw: unknown): FormulaMaterialFolderPrediction {
@@ -164,7 +167,7 @@ export function readFormulaMaterialFolderPrediction(raw: unknown): FormulaMateri
       reason: `用途不在固定词表：${rejectedList.slice(0, 6).join('、')}` };
   }
   return { status: 'empty', folders: [], rejected: [],
-    reason: '画面和声音没有指向七类固定用途' };
+    reason: '画面和声音没有指向八类固定用途' };
 }
 
 export interface ApplyFormulaMaterialFolderClassificationInput {
@@ -450,7 +453,7 @@ export function applyFormulaMaterialFolderClassification(
       (db.prepare(`SELECT folder FROM live_mixcut_formula_material_folders
         WHERE collectionId=? AND assetId=? ORDER BY folder`).all(collection.id, input.assetId) as Array<{ folder: string }>)
         .map(row => row.folder));
-    const previousClassification = db.prepare(`SELECT status,source,foldersJson,rejectedJson,reason,analysisId,
+    const previousClassification = db.prepare(`SELECT status,source,foldersJson,rejectedJson,reason,method,analysisId,
       contentFingerprint,providerId,providerName,model FROM live_mixcut_formula_material_folder_classifications
       WHERE collectionId=? AND assetId=?`).get(collection.id, input.assetId) as Record<string, string | null> | undefined;
     if (current?.origin === 'manual') {
@@ -464,6 +467,7 @@ export function applyFormulaMaterialFolderClassification(
           folders: existingFolders,
           rejected: [...input.prediction.rejected],
           reason: '已保留人工用途，不再写入这次 AI 归类',
+          method: FORMULA_MATERIAL_FOLDER_METHOD,
           source: input.source,
           analysisId: input.analysisId,
           provider: input.provider,
@@ -499,6 +503,7 @@ export function applyFormulaMaterialFolderClassification(
       foldersJson: JSON.stringify(input.prediction.status === 'assigned' ? folders : input.prediction.folders),
       rejectedJson: JSON.stringify(input.prediction.rejected),
       reason: input.prediction.reason || null,
+      method: FORMULA_MATERIAL_FOLDER_METHOD,
       analysisId: input.analysisId,
       contentFingerprint: input.contentFingerprint,
       providerId: input.provider?.id ?? null,
@@ -508,16 +513,18 @@ export function applyFormulaMaterialFolderClassification(
     const classificationChanged = !previousClassification
       || Object.entries(classification).some(([key, value]) => previousClassification[key] !== value);
     db.prepare(`INSERT INTO live_mixcut_formula_material_folder_classifications
-      (collectionId,assetId,status,source,foldersJson,rejectedJson,reason,analysisId,contentFingerprint,
+      (collectionId,assetId,status,source,foldersJson,rejectedJson,reason,method,analysisId,contentFingerprint,
        providerId,providerName,model,updatedAt)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
       ON CONFLICT(collectionId,assetId) DO UPDATE SET
         status=excluded.status, source=excluded.source, foldersJson=excluded.foldersJson,
-        rejectedJson=excluded.rejectedJson, reason=excluded.reason, analysisId=excluded.analysisId,
+        rejectedJson=excluded.rejectedJson, reason=excluded.reason, method=excluded.method,
+        analysisId=excluded.analysisId,
         contentFingerprint=excluded.contentFingerprint, providerId=excluded.providerId,
         providerName=excluded.providerName, model=excluded.model, updatedAt=excluded.updatedAt`)
       .run(collection.id, input.assetId, input.prediction.status, input.source,
-        classification.foldersJson, classification.rejectedJson, classification.reason, classification.analysisId,
+        classification.foldersJson, classification.rejectedJson, classification.reason, classification.method,
+        classification.analysisId,
         classification.contentFingerprint, classification.providerId, classification.providerName,
         classification.model, now);
     if (foldersChanged || classificationChanged) bumpFormulaCollectionRevision(db, collection.id, updatedAt);
@@ -533,6 +540,7 @@ export function applyFormulaMaterialFolderClassification(
         folders: terminal ? folders : existingFolders,
         rejected: [...input.prediction.rejected],
         reason: input.prediction.reason || null,
+        method: FORMULA_MATERIAL_FOLDER_METHOD,
         source: input.source,
         analysisId: input.analysisId,
         provider: input.provider,

@@ -1,0 +1,61 @@
+{
+  "batchId": "be70418e-36a6-431e-a5b2-d262cba66b42",
+  "run": {
+    "state": "completed",
+    "total": 121,
+    "succeeded": 121,
+    "skipped": 0,
+    "progress": {
+      "organize": {
+        "total": 121,
+        "done": 121,
+        "failed": 0
+      },
+      "video": {
+        "total": 121,
+        "done": 121,
+        "failed": 0
+      },
+      "review": {
+        "total": 119,
+        "done": 119,
+        "failed": 0
+      },
+      "speech": {
+        "total": 1,
+        "done": 1,
+        "failed": 0,
+        "noSpeech": 0,
+        "noAudio": 0,
+        "unconfigured": 0
+      },
+      "classify": {
+        "total": 121,
+        "done": 121,
+        "failed": 0,
+        "empty": 1,
+        "unknown": 0,
+        "manual": 0
+      }
+    },
+    "errors": [],
+    "message": null
+  },
+  "items": 121,
+  "boundaryCounts": {
+    "reviewed_entire": 92,
+    "reviewed_partial": 27,
+    "partial": 2
+  },
+  "reviewCounts": {
+    "reviewed": 119,
+    "none": 2
+  },
+  "folderCounts": {
+    "atmosphere_opening": 102,
+    "atmosphere_ending": 63,
+    "selling_process": 56,
+    "experience_process": 52
+  },
+  "seconds": 1267
+}

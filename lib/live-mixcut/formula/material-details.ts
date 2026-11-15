@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { BatchDomainError } from '../errors.ts';
-import { listAssetSources } from '../media-catalog.ts';
+import { listAssetSources, isFormalSourceKind } from '../media-catalog.ts';
 import { normalizeLogicalCode } from './parse.ts';
 import {
   assertFormulaBatch,
@@ -144,7 +144,11 @@ function rangeProtection(
   }
   const action = item.analysis?.action;
   if (action && (action.doneUs ?? action.endUs) > action.startUs) {
-    spans.push({ inUs: action.startUs, outUs: action.doneUs ?? action.endUs });
+    // 动作打点不能把保护区间伸出正片边界；有效片段本身就是硬边界。
+    const boundary = item.analysis?.boundary;
+    const protectedInUs = Math.max(action.startUs, boundary?.startUs ?? 0);
+    const protectedOutUs = Math.min(action.doneUs ?? action.endUs, boundary?.endUs ?? Number.POSITIVE_INFINITY);
+    if (protectedOutUs > protectedInUs) spans.push({ inUs: protectedInUs, outUs: protectedOutUs });
   }
   for (const note of notes.filter(note => note.source.assetId === item.assetId)) {
     const speech = note.speech;
@@ -221,7 +225,7 @@ export async function saveFormulaMaterialDetails(
       throw new BatchDomainError('invalid_input', '有效片段起点必须小于终点');
     }
     const sources = listAssetSources(db, input.assetId)
-      .filter(source => source.sourceKind === 'managed')
+      .filter(source => isFormalSourceKind(source.sourceKind))
       .map(source => ({ id: source.id, location: source.locationJson }));
     candidate = await verifyFormulaCandidate(db, projectId, input.assetId, beforeItem.contentFingerprint, sources,
       options.signal ?? new AbortController().signal);

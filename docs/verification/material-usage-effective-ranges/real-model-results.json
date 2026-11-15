@@ -1,0 +1,471 @@
+{
+  "model": {
+    "provider": "gpt",
+    "model": "GPT-5-6-Luna-Standard",
+    "executionScope": "company",
+    "transport": "LiteLLM 127.0.0.1:4001 + COS"
+  },
+  "date": "2026-11-14",
+  "authorization": "用户允许用真实样本跑测试",
+  "samples": [
+    {
+      "code": "M8",
+      "logicalCode": "TDY236",
+      "durationUs": 9427528,
+      "description": "镜头从门口缓慢推近，展示阳光充足的客厅中一把奶油色休闲椅、造型落地灯、置物架和小狗。",
+      "boundary": {
+        "status": "reviewed_partial",
+        "startUs": 3000000,
+        "endUs": 9427528,
+        "startReason": "图1至图6仍有明显门框遮挡，图7起正式展示构图建立，画面可用于正片内容。",
+        "endReason": "结尾图22仍在持续展示和推近，未观察到正式内容退出，因此终点保留至图22。",
+        "startEvidence": [
+          "图7中门框遮挡基本退出画面",
+          "休闲椅、落地灯、置物架和室内环境完整可见",
+          "正式展示构图已经建立"
+        ],
+        "endEvidence": [
+          "图22仍处于持续推近展示状态",
+          "产品和室内环境仍清晰可见",
+          "未出现离场、撤镜、现场口令或明显NG"
+        ],
+        "usedAudioEvidence": false,
+        "reviewed": true,
+        "corrections": [
+          "复核区间按初判区间收紧，不扩大合法部分区间"
+        ],
+        "review": {
+          "status": "reviewed",
+          "kind": "partial",
+          "reason": "仅确认并收紧为正式画面真正可用的图7至图22，未依据人声线索裁切。",
+          "audio": {
+            "used": false,
+            "cueCount": 11
+          },
+          "before": {
+            "status": "partial",
+            "startUs": 3000000,
+            "endUs": 9427528
+          },
+          "after": {
+            "status": "reviewed_partial",
+            "startUs": 3000000,
+            "endUs": 9427528
+          }
+        }
+      },
+      "action": {
+        "description": "镜头持续推近展示客厅中的休闲椅及造型落地灯。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 9427528,
+        "prepUs": null,
+        "reason": "第1帧起镜头已经开始向室内推近，休闲椅和落地灯随运镜逐渐成为展示主体。",
+        "stepUs": 250000
+      },
+      "usable": [
+        3000000,
+        9427528
+      ],
+      "folders": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "speech": {
+        "status": "transcribed",
+        "text": "会噉样嘅我哋边个舐嘢啊",
+        "inUs": 430000,
+        "outUs": 8310000
+      },
+      "classification": {
+        "status": "assigned",
+        "folders": [
+          "atmosphere_opening",
+          "atmosphere_ending"
+        ],
+        "reason": null
+      }
+    },
+    {
+      "code": "M1",
+      "logicalCode": "TDY236",
+      "durationUs": 7287256,
+      "description": "镜头缓慢推近展示客厅中的米白色软包休闲椅，旁边有落地灯、置物架和小狗。",
+      "boundary": {
+        "status": "reviewed_entire",
+        "startUs": 0,
+        "endUs": 7287256,
+        "startReason": "开头即进入正式产品展示状态，构图完整且正式推近运镜已建立。",
+        "endReason": "结尾仍处于连续正式产品展示和推近运镜中，未出现退出正片的画面证据。",
+        "startEvidence": [
+          "第1帧已是构图完整的室内休闲椅展示画面，产品与场景均已就位，未见遮挡或调机状态。",
+          "前段画面持续平稳推近，正式展示运镜已经建立。"
+        ],
+        "endEvidence": [
+          "第23帧仍在持续平稳推近并展示休闲椅，画面未见撤镜、抖动、遮挡、松懈或正式内容退出。"
+        ],
+        "usedAudioEvidence": false,
+        "reviewed": true,
+        "corrections": [],
+        "review": {
+          "status": "reviewed",
+          "kind": "entire",
+          "reason": "首尾均处于连续、稳定的正式室内产品展示状态，无需收紧边界。",
+          "audio": {
+            "used": false,
+            "cueCount": 0
+          },
+          "before": {
+            "status": "model_entire",
+            "startUs": 0,
+            "endUs": 7287256
+          },
+          "after": {
+            "status": "reviewed_entire",
+            "startUs": 0,
+            "endUs": 7287256
+          }
+        }
+      },
+      "action": {
+        "description": "镜头持续缓慢推近展示米白色休闲椅。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 7287256,
+        "prepUs": null,
+        "reason": "第1帧已经进入完整构图并开始向休闲椅推进，之后画面持续靠近产品。",
+        "stepUs": 250000
+      },
+      "usable": [
+        0,
+        7287256
+      ],
+      "folders": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "speech": {
+        "status": "no_speech",
+        "text": null,
+        "inUs": null,
+        "outUs": null
+      },
+      "classification": {
+        "status": "assigned",
+        "folders": [
+          "atmosphere_opening",
+          "atmosphere_ending"
+        ],
+        "reason": null
+      }
+    },
+    {
+      "code": "M56",
+      "logicalCode": "TDY236",
+      "durationUs": 6372540,
+      "description": "一名男子坐在宽大软包休闲椅上低头使用手机，镜头持续展示座椅与室内环境。",
+      "boundary": {
+        "status": "reviewed_entire",
+        "startUs": 0,
+        "endUs": 6372540,
+        "startReason": "开头即已进入正式拍摄状态，人物和场景就位，画面可直接使用。",
+        "endReason": "结尾仍保持正式体验与拍摄构图，未出现正式内容退出迹象。",
+        "startEvidence": [
+          "第1帧人物、座椅、手机及室内环境均已完整入画，画面无遮挡且构图稳定"
+        ],
+        "endEvidence": [
+          "第23帧人物仍坐在座椅上持续使用手机，未见离场、松懈、撤镜或明显NG"
+        ],
+        "usedAudioEvidence": false,
+        "reviewed": true,
+        "corrections": [],
+        "review": {
+          "status": "reviewed",
+          "kind": "entire",
+          "reason": "根据画面判断，整段首尾均处于正式拍摄状态，无需收紧边界。",
+          "audio": {
+            "used": false,
+            "cueCount": 11
+          },
+          "before": {
+            "status": "model_entire",
+            "startUs": 0,
+            "endUs": 6372540
+          },
+          "after": {
+            "status": "reviewed_entire",
+            "startUs": 0,
+            "endUs": 6372540
+          }
+        }
+      },
+      "action": {
+        "description": "人物持续坐在休闲椅上使用手机。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 6372540,
+        "prepUs": null,
+        "reason": "第1帧开始人物已经坐在椅上并双手操作手机，后续持续保持这一体验状态。",
+        "stepUs": 250000
+      },
+      "usable": [
+        0,
+        6372540
+      ],
+      "folders": [
+        "atmosphere_opening",
+        "experience_process",
+        "atmosphere_ending"
+      ],
+      "speech": {
+        "status": "transcribed",
+        "text": "嚟啦啲老师都唔算",
+        "inUs": 1110000,
+        "outUs": 6372540
+      },
+      "classification": {
+        "status": "assigned",
+        "folders": [
+          "atmosphere_opening",
+          "experience_process",
+          "atmosphere_ending"
+        ],
+        "reason": null
+      }
+    },
+    {
+      "code": "M52",
+      "logicalCode": "TDY236",
+      "durationUs": 9329773,
+      "description": "近景展示手指按压白色沙发坐垫，坐垫受压形成明显凹陷，背景可见一只狗。",
+      "boundary": {
+        "status": "reviewed_partial",
+        "startUs": 0,
+        "endUs": 8125000,
+        "startReason": "开头已是稳定的沙发坐垫按压演示，无需收紧起点。",
+        "endReason": "图21手指抬起，随后手部离开画面，正式演示在此退出。",
+        "startEvidence": [
+          "图1中沙发坐垫与手部已完整入画，按压演示画面稳定建立"
+        ],
+        "endEvidence": [
+          "图21中手指已抬起并离开按压位置，正式演示动作结束；图22起手部离开画面"
+        ],
+        "usedAudioEvidence": false,
+        "reviewed": true,
+        "corrections": [
+          "复核区间按初判区间收紧，不扩大合法部分区间"
+        ],
+        "review": {
+          "status": "reviewed",
+          "kind": "partial",
+          "reason": "首尾均处于正式演示状态，但结尾在手指抬起并开始离画处结束。",
+          "audio": {
+            "used": false,
+            "cueCount": 24
+          },
+          "before": {
+            "status": "partial",
+            "startUs": 0,
+            "endUs": 8125000
+          },
+          "after": {
+            "status": "reviewed_partial",
+            "startUs": 0,
+            "endUs": 8125000
+          }
+        }
+      },
+      "action": {
+        "description": "用手指持续按压沙发坐垫，展示坐垫受压后的凹陷和形变。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 1250000,
+        "doneUs": null,
+        "endUs": 7875000,
+        "prepUs": [
+          0,
+          1000000
+        ],
+        "reason": "第6帧起两根手指明确接触并持续压入坐垫，坐垫开始出现集中凹陷；第33帧手指开始抬起。",
+        "stepUs": 250000
+      },
+      "usable": [
+        0,
+        8125000
+      ],
+      "folders": [
+        "selling_process"
+      ],
+      "speech": {
+        "status": "transcribed",
+        "text": "嗯来啦诶你提报啲有冇提报到啊我觉得你可以将啲AI提报佢啊",
+        "inUs": 630000,
+        "outUs": 9190000
+      },
+      "classification": {
+        "status": "assigned",
+        "folders": [
+          "selling_process"
+        ],
+        "reason": null
+      }
+    },
+    {
+      "code": "M104",
+      "logicalCode": "TDY236",
+      "durationUs": 8842426,
+      "description": "男子在室内搬运一张米白色软包休闲椅，将其放到地面后短暂离开，随后再次回来调整椅子位置。",
+      "boundary": {
+        "status": "reviewed_entire",
+        "startUs": 0,
+        "endUs": 8842426,
+        "startReason": "素材开头已直接进入正式搬运展示状态，无明显调机、遮挡或准备动作。",
+        "endReason": "素材结尾仍处于休闲椅搬运调整和产品展示过程中，未退出正式拍摄状态。",
+        "startEvidence": [
+          "图1起始即为人物与休闲椅完整入画，人物正在进行搬运展示，画面无遮挡且构图稳定。"
+        ],
+        "endEvidence": [
+          "图23人物仍在正式搬运和调整休闲椅，未见离场、松懈、撤镜、明显抖动或其他退出正片迹象。"
+        ],
+        "usedAudioEvidence": false,
+        "reviewed": true,
+        "corrections": [],
+        "review": {
+          "status": "reviewed",
+          "kind": "entire",
+          "reason": "首尾画面均处于连续的正式产品展示内容，未发现需要收紧的有效边界。",
+          "audio": {
+            "used": false,
+            "cueCount": 17
+          },
+          "before": {
+            "status": "model_entire",
+            "startUs": 0,
+            "endUs": 8842426
+          },
+          "after": {
+            "status": "reviewed_entire",
+            "startUs": 0,
+            "endUs": 8842426
+          }
+        }
+      },
+      "action": {
+        "description": "男子将软包休闲椅搬运并放到地面完成摆放。",
+        "seen": true,
+        "kind": "discrete",
+        "startUs": 0,
+        "doneUs": 3000000,
+        "endUs": 3125000,
+        "prepUs": null,
+        "reason": "第1帧人物已经托举着椅子处于搬运动作中，随后持续下放，至第13帧椅子稳定落地并完成初次摆放。",
+        "stepUs": 250000
+      },
+      "usable": [
+        3510000,
+        8150000
+      ],
+      "folders": [
+        "selling_process",
+        "atmosphere_ending"
+      ],
+      "speech": {
+        "status": "transcribed",
+        "text": "诶就噉样放跟住就坐低得啦嗯OK啦啊",
+        "inUs": 3510000,
+        "outUs": 8150000
+      },
+      "classification": {
+        "status": "assigned",
+        "folders": [
+          "selling_process",
+          "atmosphere_ending"
+        ],
+        "reason": null
+      }
+    },
+    {
+      "code": "M54",
+      "logicalCode": "TDY236",
+      "durationUs": 3900522,
+      "description": "近景展示人物坐在奶油色软包座椅上，并将手臂放到带软垫的扶手上。",
+      "boundary": {
+        "status": "reviewed_entire",
+        "startUs": 0,
+        "endUs": 3900522,
+        "startReason": "开头已处于正式拍摄画面，无明显调机、遮挡或准备动作。",
+        "endReason": "结尾仍在持续展示正式体验状态，未出现正片退出迹象。",
+        "startEvidence": [
+          "首帧已呈现人物坐在座椅上的完整展示构图，画面无遮挡且机位稳定"
+        ],
+        "endEvidence": [
+          "末帧人物仍保持手臂放置于扶手上的正式体验状态，未见离场、松懈、撤镜或明显抖动"
+        ],
+        "usedAudioEvidence": false,
+        "reviewed": true,
+        "corrections": [],
+        "review": {
+          "status": "reviewed",
+          "kind": "entire",
+          "reason": "首尾画面均处于稳定的正式拍摄状态，未发现需要收紧边界的视觉证据。",
+          "audio": {
+            "used": false,
+            "cueCount": 6
+          },
+          "before": {
+            "status": "model_entire",
+            "startUs": 0,
+            "endUs": 3900522
+          },
+          "after": {
+            "status": "reviewed_entire",
+            "startUs": 0,
+            "endUs": 3900522
+          }
+        }
+      },
+      "action": {
+        "description": "人物将手臂放到座椅的软包扶手上。",
+        "seen": true,
+        "kind": "discrete",
+        "startUs": 1000000,
+        "doneUs": 1750000,
+        "endUs": 3900522,
+        "prepUs": [
+          0,
+          750000
+        ],
+        "reason": "第5帧开始可见手臂明显向扶手方向移动，第8帧手臂已稳定放置在软包扶手上。",
+        "stepUs": 250000
+      },
+      "usable": [
+        0,
+        3900522
+      ],
+      "folders": [
+        "selling_process",
+        "experience_process"
+      ],
+      "speech": {
+        "status": "transcribed",
+        "text": "卡转下一节",
+        "inUs": 3110000,
+        "outUs": 3900522
+      },
+      "classification": {
+        "status": "assigned",
+        "folders": [
+          "selling_process",
+          "experience_process"
+        ],
+        "reason": null
+      }
+    }
+  ]
+}

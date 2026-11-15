@@ -14,6 +14,8 @@ import {
   computeFileSha256,
   listAssetSources,
   resolveSourceFilePath,
+  statIdentityJson,
+  statMatchesIdentityJson,
   type BatchAssetSourceView,
 } from './media-catalog.ts';
 import { getAsset, syncAssetStatusFromSources, type BatchAssetRow } from './assets.ts';
@@ -42,6 +44,27 @@ export interface MaterializedAssetThumbnail {
 }
 
 export type ProjectAssetThumbnailFit = 'cover' | 'source';
+
+/** 完整核验时的整文件 SHA-256；测试可注入计数/替身，生产默认顺序读盘。 */
+export type ProjectAssetHashFile = (filePath: string) => Promise<string>;
+
+export interface ResolveVerifiedProjectAssetMediaOptions {
+  /**
+   * 预览、缩略图、Range 与代理生成使用的快速路径：来源 healthy 且当前
+   * stat(dev/ino/size/mtimeMs) 与最近一次完整核验身份完全一致时，信任上次
+   * 结论，不再重复读完整文件。身份缺失/不一致/来源非 healthy 会退回完整核验。
+   *
+   * 默认（不传或 false）永远是严格路径：完整 SHA-256 + 最终文件身份复核。
+   * 正式生成、人工区间保存等关键动作不得传 fast。
+   */
+  fast?: boolean;
+  /** 覆盖整文件哈希实现；用于测试观察哈希次数，生产不传。 */
+  hashFile?: ProjectAssetHashFile;
+}
+
+export interface MaterializeAssetThumbnailOptions {
+  hashFile?: ProjectAssetHashFile;
+}
 
 const thumbnailJobs = new Map<string, Promise<MaterializedAssetThumbnail>>();
 
@@ -114,15 +137,51 @@ function markSourceHealth(
   }
 }
 
+/** 从登记时保存的媒体信息还原一次轻量探测结果；缺少关键字段时返回 null。 */
+function mediaFromAsset(asset: BatchAssetRow & { mediaJson: unknown }): VideoMediaProbe | null {
+  const media = asset.mediaJson as unknown as Record<string, unknown> | null | undefined;
+  const durationSec = typeof media?.durationSec === 'number' ? media.durationSec : 0;
+  const width = typeof media?.width === 'number' ? media.width : 0;
+  const height = typeof media?.height === 'number' ? media.height : 0;
+  if (!(durationSec > 0 && width > 0 && height > 0)) return null;
+  return {
+    durationUs: Math.round(durationSec * 1_000_000),
+    width,
+    height,
+    fps: typeof media?.fps === 'number' ? media.fps : 0,
+    format: typeof media?.format === 'string' ? media.format : '',
+  };
+}
+
+function persistVerifiedIdentity(
+  db: Database.Database,
+  source: BatchAssetSourceView,
+  identityJson: string,
+): void {
+  if (source.lastVerifiedIdentityJson === identityJson) return;
+  db.prepare(`UPDATE live_mixcut_asset_sources SET lastVerifiedIdentityJson = ? WHERE id = ?`)
+    .run(identityJson, source.id);
+}
+
 /**
  * 从项目素材库解析并重新核验一个来源。调用方不能传入路径；这里只读
  * projectId + assetId，重新检查来源健康、普通文件、完整内容指纹与容器。
+ *
+ * 快速路径（fast=true，仅限预览/缩略图/Range/代理）：来源 healthy 且
+ * dev/ino/size/mtimeMs 与 lastVerifiedIdentityJson 完全一致时直接复用上次
+ * 完整核验结论，不再重复整文件哈希。身份缺失、不一致或来源非 healthy 时
+ * 退回下面的完整核验，不会把同名同大小当成同内容。
+ *
+ * 默认严格路径供正式生成、人工区间保存等关键动作使用：完整 SHA-256（两次）
+ * + FFprobe + 最终普通文件身份复核；成功后持久化本次身份供快速路径复用。
  */
 export async function resolveVerifiedProjectAssetMedia(
   db: Database.Database,
   projectId: string,
   assetId: string,
+  options: ResolveVerifiedProjectAssetMediaOptions = {},
 ): Promise<VerifiedProjectAssetMedia> {
+  const hashFile = options.hashFile ?? computeFileSha256;
   const asset = getAsset(db, projectId, assetId);
   if (!asset) throw new BatchDomainError('not_found', '素材不存在');
   if (asset.status !== 'online') {
@@ -137,21 +196,50 @@ export async function resolveVerifiedProjectAssetMedia(
   let sawOffline = false;
   for (const source of sources) {
     let filePath: string;
+    let currentStat: fs.Stats;
     try {
       filePath = resolveSourceFilePath(source.locationJson);
       // linked 文件可以位于系统的符号链接目录（例如 macOS /var -> /private/var），
       // 受控 storage 来源的父级安全性已由 resolveSourceFilePath/resolveStoragePath
       // 核验；这里统一再核验最终路径本身不是符号链接。
-      assertRegularFile(filePath);
+      currentStat = assertRegularFile(filePath);
     } catch {
       sawOffline = true;
       markSourceHealth(db, source, 'offline');
       continue;
     }
 
+    // 快速路径：身份完整一致时跳过整文件哈希；媒体信息优先取登记时保存的
+    // 轻量结果，缺少时才做一次只读元数据的 FFprobe（仍不读完整文件）。
+    if (options.fast && source.health === 'healthy' && statMatchesIdentityJson(currentStat, source.lastVerifiedIdentityJson)) {
+      const fingerprint = asset.contentFingerprint.startsWith('sha256:')
+        ? asset.contentFingerprint.slice('sha256:'.length)
+        : asset.contentFingerprint;
+      let media = mediaFromAsset(asset);
+      if (!media) {
+        try {
+          media = await probeVideoMedia(filePath);
+        } catch {
+          media = null;
+        }
+      }
+      if (fingerprint && media && !media.errorMessage
+        && media.durationUs > 0 && media.width > 0 && media.height > 0) {
+        return {
+          asset,
+          source,
+          filePath,
+          fingerprint,
+          fileIdentity: projectAssetFileIdentity(currentStat),
+          media,
+        };
+      }
+      // 媒体信息不完整时不能凭身份缓存冒充可用；落入完整核验重新探测。
+    }
+
     let fingerprint: string;
     try {
-      fingerprint = await computeFileSha256(filePath);
+      fingerprint = await hashFile(filePath);
     } catch {
       sawOffline = true;
       markSourceHealth(db, source, 'offline');
@@ -179,7 +267,7 @@ export async function resolveVerifiedProjectAssetMedia(
     let afterFinalHash: fs.Stats;
     try {
       beforeFinalHash = assertRegularFile(filePath);
-      finalFingerprint = await computeFileSha256(filePath);
+      finalFingerprint = await hashFile(filePath);
       afterFinalHash = assertRegularFile(filePath);
     } catch {
       sawOffline = true;
@@ -195,6 +283,9 @@ export async function resolveVerifiedProjectAssetMedia(
       continue;
     }
     markSourceHealth(db, source, 'healthy');
+    // 完整核验通过后记录最终文件身份，供下一次快速路径复用。必须使用最终
+    // 哈希之后的 stat，不能把探测前的旧身份写回去。
+    persistVerifiedIdentity(db, source, statIdentityJson(afterFinalHash));
     const finalAssetState = getAsset(db, projectId, assetId);
     if (finalAssetState?.status !== 'online') {
       throw new BatchDomainError('conflict', '素材在核验期间变为离线或归档');
@@ -226,6 +317,7 @@ async function materializeThumbnail(
   absolutePath: string,
   relativePath: string,
   fit: ProjectAssetThumbnailFit,
+  hashFile: ProjectAssetHashFile,
 ): Promise<MaterializedAssetThumbnail> {
   if (fs.existsSync(absolutePath)) {
     assertRegularFile(absolutePath);
@@ -249,7 +341,7 @@ async function materializeThumbnail(
 
     // Do not publish a frame derived from a file that changed while FFmpeg read it.
     const beforeAfterHash = assertRegularFile(source.filePath);
-    const afterFingerprint = await computeFileSha256(source.filePath);
+    const afterFingerprint = await hashFile(source.filePath);
     const afterAfterHash = assertRegularFile(source.filePath);
     if (
       afterFingerprint !== source.fingerprint
@@ -270,105 +362,34 @@ async function materializeThumbnail(
 }
 
 /**
- * 缩略图确定性缓存探测:对每个来源做一次完整 SHA-256 内容核验(不能省——
- * 省了就会在原片被替换后继续吐旧缩略图),但不跑 ffprobe、不做第二遍全量
- * 哈希;命中已发布的缓存文件时直接返回。未命中返回 null,由调用方走完整
- * 核验并生成。核验失败时的报错语义与 resolveVerifiedProjectAssetMedia 一致。
- */
-async function resolvePublishedAssetThumbnail(
-  db: Database.Database,
-  projectId: string,
-  assetId: string,
-  fit: ProjectAssetThumbnailFit,
-): Promise<MaterializedAssetThumbnail | null> {
-  const asset = getAsset(db, projectId, assetId);
-  if (!asset) throw new BatchDomainError('not_found', '素材不存在');
-  if (asset.status !== 'online') {
-    throw new BatchDomainError(
-      'conflict',
-      asset.status === 'archived' ? '素材已归档' : '素材来源离线,请先重新同步或定位原片',
-    );
-  }
-
-  const sources = listAssetSources(db, assetId);
-  let sawChanged = false;
-  let sawOffline = false;
-  for (const source of sources) {
-    let filePath: string;
-    try {
-      filePath = resolveSourceFilePath(source.locationJson);
-      assertRegularFile(filePath);
-    } catch {
-      sawOffline = true;
-      markSourceHealth(db, source, 'offline');
-      continue;
-    }
-
-    let fingerprint: string;
-    try {
-      fingerprint = await computeFileSha256(filePath);
-    } catch {
-      sawOffline = true;
-      markSourceHealth(db, source, 'offline');
-      continue;
-    }
-    if (asset.contentFingerprint !== `sha256:${fingerprint}`) {
-      sawChanged = true;
-      markSourceHealth(db, source, 'changed');
-      continue;
-    }
-
-    const relativePath = thumbnailRelativePath(projectId, assetId, fingerprint, fit);
-    const absolutePath = assertNoStorageSymlink(storageRoot(), relativePath);
-    if (!absolutePath.startsWith(`${path.resolve(storageRoot())}${path.sep}`)) {
-      throw new Error('缩略图缓存路径越界');
-    }
-    if (fs.existsSync(absolutePath)) {
-      assertRegularFile(absolutePath);
-      markSourceHealth(db, source, 'healthy');
-      return { absolutePath, relativePath, fingerprint };
-    }
-    // 缓存键只由内容指纹决定:首个内容匹配的来源已确定唯一缓存路径,不存在
-    // “别的来源命中另一个缓存文件”的可能,直接回退到完整生成路径。
-    return null;
-  }
-
-  syncAssetStatusFromSources(db, assetId);
-  if (sawChanged) {
-    throw new BatchDomainError('conflict', '素材内容已变化,请重新登记素材');
-  }
-  if (sawOffline || sources.length === 0) {
-    throw new BatchDomainError('conflict', '素材来源离线或不可读,请重新定位原片');
-  }
-  throw new BatchDomainError('conflict', '素材没有可用来源');
-}
-
-/**
  * 生成受控、稳定身份的缩略图。缓存 key 只依赖项目/素材/完整指纹，临时
  * 文件原子发布，原片永远不被改写。
  *
- * 快速路径:确定性缓存已发布时,只做一次内容 SHA-256 核验(替换原片会得到
- * 新指纹、落新缓存键),跳过 ffprobe 与第二遍全量哈希;未命中再走完整核验。
+ * 快速路径：先以身份缓存解析来源；身份一致时只 stat，命中已发布缓存就
+ * 直接返回。只有缓存未命中才生成一次，并在发布前用同一完整指纹复核。
  */
 export async function materializeProjectAssetThumbnail(
   db: Database.Database,
   projectId: string,
   assetId: string,
   fit: ProjectAssetThumbnailFit = 'cover',
+  options: MaterializeAssetThumbnailOptions = {},
 ): Promise<MaterializedAssetThumbnail> {
-  const published = await resolvePublishedAssetThumbnail(db, projectId, assetId, fit);
-  if (published) return published;
-
-  const source = await resolveVerifiedProjectAssetMedia(db, projectId, assetId);
+  const hashFile = options.hashFile ?? computeFileSha256;
+  const source = await resolveVerifiedProjectAssetMedia(db, projectId, assetId, { fast: true, hashFile });
   const relativePath = thumbnailRelativePath(projectId, assetId, source.fingerprint, fit);
   const absolutePath = assertNoStorageSymlink(storageRoot(), relativePath);
   if (!absolutePath.startsWith(`${path.resolve(storageRoot())}${path.sep}`)) {
     throw new Error('缩略图缓存路径越界');
   }
+  if (fs.existsSync(absolutePath)) {
+    assertRegularFile(absolutePath);
+    return { absolutePath, relativePath, fingerprint: source.fingerprint };
+  }
   const key = absolutePath;
   let job = thumbnailJobs.get(key);
   if (!job) {
-    job = materializeThumbnail(source, absolutePath, relativePath, fit);
+    job = materializeThumbnail(source, absolutePath, relativePath, fit, hashFile);
     thumbnailJobs.set(key, job);
     void job.finally(() => {
       if (thumbnailJobs.get(key) === job) thumbnailJobs.delete(key);

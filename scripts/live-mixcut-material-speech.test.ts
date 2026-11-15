@@ -81,7 +81,7 @@ try {
   const vision = (active: { current: number; max: number }) => ({ id: 'speech-pool-vision', name: '画面', model: 'pool/1',
     analyze: async () => {
       active.current += 1; active.max = Math.max(active.max, active.current);
-      await new Promise(resolve => setTimeout(resolve, 30));
+      await new Promise(resolve => setTimeout(resolve, 500));
       active.current -= 1;
       return { method, durationUs: 3_000_000, summary: '画面', sellingPoints: [], semanticTags: [], qualityIssues: [],
         coverFrameTimesUs: [], usableRanges: [{ startUs: 0, endUs: 3_000_000, qualityScore: 1 }],
@@ -91,7 +91,7 @@ try {
   // 画面与口播共用 4 路工作池，合计不超过 4。
   const batchA = createBatchProduction(db, 'p', '混合并发', undefined, { planningMode: 'formula' });
   const combo = { current: 0, max: 0 };
-  const asrDelay = 30;
+  const asrDelay = 500;
   const originalFetchStub = globalThis.fetch;
   globalThis.fetch = async (input) => {
     combo.current += 1; combo.max = Math.max(combo.max, combo.current);

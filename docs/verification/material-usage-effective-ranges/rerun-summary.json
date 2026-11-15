@@ -1,0 +1,4551 @@
+{
+  "summary": {
+    "batchId": "be70418e-36a6-431e-a5b2-d262cba66b42",
+    "items": 121,
+    "statusCounts": {
+      "reviewed_entire": 92,
+      "reviewed_partial": 27,
+      "partial": 2
+    },
+    "folderCounts": {
+      "atmosphere_opening": 102,
+      "atmosphere_ending": 63,
+      "selling_process": 56,
+      "experience_process": 52
+    },
+    "usedAudio": 0,
+    "headTrim": 9,
+    "tailTrim": 19,
+    "bothTrim": 1,
+    "noReview": 2,
+    "zeroFolders": 1,
+    "entireCount": 92,
+    "trimmedCount": 27,
+    "largestTrims": [
+      {
+        "code": "M23",
+        "status": "reviewed_partial",
+        "duration": 9.256712,
+        "start": 0,
+        "end": 5.978292,
+        "headTrim": 0,
+        "tailTrim": 3.27842,
+        "startReason": "首帧已进入可用的室内展示画面，正式运镜已经建立。",
+        "endReason": "图16仍保持连续展示构图；图17开始明显撤镜并离开主体，故正式内容结束于图16。",
+        "folders": [
+          "atmosphere_opening"
+        ]
+      },
+      {
+        "code": "M85",
+        "status": "reviewed_partial",
+        "duration": 8.822177,
+        "start": 0,
+        "end": 5.697654,
+        "headTrim": 0,
+        "tailTrim": 3.124523,
+        "startReason": "图1已是人物躺坐在休闲椅上看手机的完整正式画面，无需后移起点。",
+        "endReason": "图16仍保持稳定的正式体验构图；图17起出现明显撤镜和画面拉远，因此正式内容结束于图16。",
+        "folders": [
+          "atmosphere_opening",
+          "experience_process",
+          "atmosphere_ending"
+        ]
+      },
+      {
+        "code": "M8",
+        "status": "reviewed_partial",
+        "duration": 9.427528,
+        "start": 3,
+        "end": 9.427528,
+        "headTrim": 3,
+        "tailTrim": 0,
+        "startReason": "图7起遮挡基本退出，主体空间和休闲椅构图完整可用，正式画面开始。",
+        "endReason": "图22仍处于正式推进展示状态，未发现正片退出证据，因此保留至候选结尾。",
+        "folders": [
+          "atmosphere_opening"
+        ]
+      },
+      {
+        "code": "M116",
+        "status": "reviewed_partial",
+        "duration": 7.997959,
+        "start": 2.999232,
+        "end": 7.997959,
+        "headTrim": 2.999232,
+        "tailTrim": 0,
+        "startReason": "图1至图9人物仍处于前倾调整和准备动作，尚未形成正式体验画面；图10起人物已就位并开始正式体验。",
+        "endReason": "截至图23人物仍在休闲椅上保持后仰体验状态，未出现明确的正片退出迹象，因此保留至素材结尾。",
+        "folders": [
+          "atmosphere_opening",
+          "selling_process",
+          "experience_process",
+          "atmosphere_ending"
+        ]
+      },
+      {
+        "code": "M65",
+        "status": "reviewed_partial",
+        "duration": 6.418027,
+        "start": 2.406753,
+        "end": 6.418027,
+        "headTrim": 2.406753,
+        "tailTrim": 0,
+        "startReason": "图1至图9人物仍在弯腰调整和准备，尚未进入正式体验；图10起已坐入休闲椅并形成可用正式画面。",
+        "endReason": "片段末尾人物仍在椅上保持体验状态，未出现明确的正式内容退出信号。",
+        "folders": [
+          "atmosphere_opening",
+          "selling_process",
+          "experience_process",
+          "atmosphere_ending"
+        ]
+      },
+      {
+        "code": "M83",
+        "status": "reviewed_partial",
+        "duration": 5.243016,
+        "start": 2.403049,
+        "end": 5.243016,
+        "headTrim": 2.403049,
+        "tailTrim": 0,
+        "startReason": "前段画面持续从明显倾斜状态调整构图，图12起画面基本稳定并达到可用正式构图。",
+        "endReason": "截至图22仍保持正式室内构图，人物持续在椅上使用手机，未出现明确的正片退出迹象。",
+        "folders": [
+          "atmosphere_opening",
+          "experience_process"
+        ]
+      },
+      {
+        "code": "M61",
+        "status": "reviewed_partial",
+        "duration": 6.620862,
+        "start": 2.09271,
+        "end": 6.620862,
+        "headTrim": 2.09271,
+        "tailTrim": 0,
+        "startReason": "图1至图5为空场景，图6仅有局部人物进入画面；图7人物完整可见并开始走向产品，正式内容从此处可用。",
+        "endReason": "截至图22人物仍在持续躺靠体验，未观察到正式内容退出，因此保留至素材末尾。",
+        "folders": [
+          "selling_process",
+          "experience_process"
+        ]
+      },
+      {
+        "code": "M115",
+        "status": "reviewed_partial",
+        "duration": 5.858889,
+        "start": 0,
+        "end": 3.783865,
+        "headTrim": 0,
+        "tailTrim": 2.075024,
+        "startReason": "首帧产品和构图已就位，画面稳定且无明显调机位或遮挡。",
+        "endReason": "图16为沙发仍基本可辨识的最后阶段，随后镜头明显撤离至窗帘和地面，产品主体退出正式展示。",
+        "folders": [
+          "atmosphere_opening",
+          "selling_process",
+          "atmosphere_ending"
+        ]
+      },
+      {
+        "code": "M114",
+        "status": "reviewed_partial",
+        "duration": 8.692653,
+        "start": 0,
+        "end": 6.700582,
+        "headTrim": 0,
+        "tailTrim": 1.992071,
+        "startReason": "图1已进入可直接使用的正式产品展示画面。",
+        "endReason": "图19仍保持完整产品展示；从图20起出现床铺侵入和撤镜趋势，至图23产品明显偏离画面，因此终点收紧至图19。",
+        "folders": [
+          "atmosphere_opening",
+          "atmosphere_ending"
+        ]
+      },
+      {
+        "code": "M15",
+        "status": "reviewed_partial",
+        "duration": 7.140385,
+        "start": 0,
+        "end": 5.206531,
+        "headTrim": 0,
+        "tailTrim": 1.933854,
+        "startReason": "首帧已是构图稳定、产品完整就位的正式沙发展示画面，无需收紧起点。",
+        "endReason": "图18仍可见沙发主体但镜头已明显撤离，之后画面主要转为空墙和地面，故将终点收紧至图18。",
+        "folders": [
+          "atmosphere_opening"
+        ]
+      },
+      {
+        "code": "M35",
+        "status": "reviewed_partial",
+        "duration": 8.419252,
+        "start": 0,
+        "end": 6.489839,
+        "headTrim": 0,
+        "tailTrim": 1.929413,
+        "startReason": "图1已处于稳定的沙发产品展示状态，无明显调机、遮挡或准备动作。",
+        "endReason": "图19仍在展示沙发扶手细节；图20起镜头明显撤离并扩大到墙面、地板，正式产品展示已退出，因此终点收在图19。",
+        "folders": [
+          "atmosphere_opening",
+          "selling_process",
+          "atmosphere_ending"
+        ]
+      },
+      {
+        "code": "M37",
+        "status": "reviewed_partial",
+        "duration": 8.408594,
+        "start": 0,
+        "end": 6.481624,
+        "headTrim": 0,
+        "tailTrim": 1.92697,
+        "startReason": "图1已建立清晰的沙发产品展示构图，无明显调机位、遮挡或准备动作。",
+        "endReason": "图19为仍可用的产品展示画面；其后镜头明显向外撤离，正式展示构图开始退出。",
+        "folders": [
+          "atmosphere_opening",
+          "selling_process",
+          "atmosphere_ending"
+        ]
+      },
+      {
+        "code": "M90",
+        "status": "reviewed_partial",
+        "duration": 5.9461,
+        "start": 0,
+        "end": 4.087943,
+        "headTrim": 0,
+        "tailTrim": 1.858157,
+        "startReason": "图1已进入稳定的正式拍摄构图，人物、休闲椅和手机使用状态均已就位。",
+        "endReason": "图17后镜头明显撤离人物并转向灯具与地面，主体逐步出画，属于正式人物内容退出。",
+        "folders": [
+          "atmosphere_opening",
+          "experience_process",
+          "atmosphere_ending"
+        ]
+      },
+      {
+        "code": "M18",
+        "status": "reviewed_partial",
+        "duration": 6.510068,
+        "start": 0,
+        "end": 4.74692,
+        "headTrim": 0,
+        "tailTrim": 1.763148,
+        "startReason": "开头即已形成可用构图，产品清晰可见，未见明显调机位或遮挡。",
+        "endReason": "图18后产品持续移出画面，图19起主体展示明显减弱，后续主要是墙面和地板，属于运镜撤离阶段。",
+        "folders": [
+          "atmosphere_opening",
+          "selling_process"
+        ]
+      },
+      {
+        "code": "M102",
+        "status": "reviewed_partial",
+        "duration": 8.559478,
+        "start": 0,
+        "end": 6.954569,
+        "headTrim": 0,
+        "tailTrim": 1.604909,
+        "startReason": "开头即为构图稳定、产品完整就位的正式展示画面。",
+        "endReason": "正式展示在图20结束；图21起镜头开始撤离并将躺椅移出主要画面。",
+        "folders": [
+          "atmosphere_opening",
+          "atmosphere_ending"
+        ]
+      },
+      {
+        "code": "M106",
+        "status": "reviewed_partial",
+        "duration": 9.113243,
+        "start": 1.518872,
+        "end": 9.113243,
+        "headTrim": 1.518872,
+        "tailTrim": 0,
+        "startReason": "图1至图4人物处于调整姿势并拿取、展开书本的过渡状态；图5起正式阅读画面真正建立。",
+        "endReason": "截至图23仍在持续阅读，正式内容尚未退出，因此终点保留至最后一张图。",
+        "folders": [
+          "atmosphere_opening",
+          "selling_process",
+          "experience_process",
+          "atmosphere_ending"
+        ]
+      },
+      {
+        "code": "M52",
+        "status": "reviewed_partial",
+        "duration": 9.329773,
+        "start": 0,
+        "end": 7.940483,
+        "headTrim": 0,
+        "tailTrim": 1.38929,
+        "startReason": "开头即已建立沙发坐垫特写，手部正在进行正式按压演示，无需后移起点。",
+        "endReason": "图20仍在持续按压；图21开始抬指退出，之后图22至图23仅保留空坐垫状态，因此终点收紧至图20。",
+        "folders": [
+          "selling_process"
+        ]
+      },
+      {
+        "code": "M91",
+        "status": "partial",
+        "duration": 13.488685,
+        "start": 0.6,
+        "end": 12.15,
+        "headTrim": 0.6,
+        "tailTrim": 1.338685,
+        "startReason": "第3帧起人物和椅子构图较清晰，正式体验内容已经建立。",
+        "endReason": "第42帧开始快速转向并明显模糊，人物和椅子不再是正式主体。",
+        "folders": [
+          "selling_process",
+          "experience_process"
+        ]
+      },
+      {
+        "code": "M64",
+        "status": "reviewed_partial",
+        "duration": 4.964943,
+        "start": 1.294775,
+        "end": 4.964943,
+        "headTrim": 1.294775,
+        "tailTrim": 0,
+        "startReason": "图1至图5人物尚在画面边缘准备，未进入正式体验；图6开始正式坐入椅子，动作和构图均已进入可用正片状态。",
+        "endReason": "截至图22人物仍持续躺靠体验，正式内容尚未退出，因此终点保留至图22。",
+        "folders": [
+          "atmosphere_opening",
+          "selling_process",
+          "experience_process"
+        ]
+      },
+      {
+        "code": "M60",
+        "status": "reviewed_partial",
+        "duration": 6.345488,
+        "start": 0,
+        "end": 5.155707,
+        "headTrim": 0,
+        "tailTrim": 1.189781,
+        "startReason": "开头即为稳定、完整的正式展示画面，无需收紧起点。",
+        "endReason": "图20为最后一张仍保持稳定正式展示构图的画面，图21起开始明显撤移运镜，因此终点收紧至图20。",
+        "folders": [
+          "atmosphere_opening",
+          "selling_process",
+          "experience_process"
+        ]
+      }
+    ],
+    "zeroFolderItems": [
+      {
+        "code": "M46",
+        "classification": "empty"
+      }
+    ],
+    "noReviewItems": [
+      {
+        "code": "M88",
+        "duration": 8.18941,
+        "start": 0,
+        "end": 7.125,
+        "startReason": "第1帧人物、产品和室内环境均已就位，画面已经进入正式展示状态。",
+        "endReason": "第30帧起镜头明显下移并偏离人物与产品，正式展示开始退出。"
+      },
+      {
+        "code": "M91",
+        "duration": 13.488685,
+        "start": 0.6,
+        "end": 12.15,
+        "startReason": "第3帧起人物和椅子构图较清晰，正式体验内容已经建立。",
+        "endReason": "第42帧开始快速转向并明显模糊，人物和椅子不再是正式主体。"
+      }
+    ]
+  },
+  "items": [
+    {
+      "code": "M1",
+      "logicalCodes": [
+        "M1"
+      ],
+      "durationUs": 7287256,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 7287256,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "素材一开始已进入可用正式画面，无需收紧起点。",
+      "endReason": "素材结束时仍处于连续正式展示状态，未出现退出正片的画面证据。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续缓慢推近休闲椅，突出其软包造型和室内陈设。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 7287256,
+        "prepUs": null,
+        "reason": "从第一张图起镜头就已处于可用构图并持续向休闲椅推进，没有需要等待或调整的铺垫。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M2",
+      "logicalCodes": [
+        "M2"
+      ],
+      "durationUs": 8466939,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 8466939,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "素材从图1起即为完整且可用的正式展示画面，未见调机位或进入前的非正式状态",
+      "endReason": "素材至图23仍保持正式展示状态，未出现明确的正片退出迹象",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续缓慢移动展示休闲椅及其所在的客厅环境。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 8466939,
+        "prepUs": null,
+        "reason": "第1帧起休闲椅和整体空间已经处于可用构图中，随后镜头持续进行缓慢移动展示。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M3",
+      "logicalCodes": [
+        "M3"
+      ],
+      "durationUs": 7303424,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 7303424,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "首帧已是完整、清晰且稳定的正式室内展示画面，无需收紧起点。",
+      "endReason": "末帧仍处于正式环境展示状态，未出现正式内容退出证据，无需提前结束。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续缓慢展示客厅环境和休闲椅。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 7303424,
+        "prepUs": null,
+        "reason": "首帧起画面已进入持续环境展示状态，后续主要变化为构图缓慢移动，没有单次明确动作。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M4",
+      "logicalCodes": [
+        "M4"
+      ],
+      "durationUs": 7262063,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 7262063,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "素材起始即已进入产品和室内环境的正式展示状态，无需收紧起点",
+      "endReason": "素材结尾仍处于连续、稳定的正式展示状态，未出现退出正片的画面证据",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续缓慢移动展示休闲椅及周围室内空间。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 7262063,
+        "prepUs": null,
+        "reason": "第1帧起休闲椅已完整呈现，后续画面持续通过镜头移动改变空间构图。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M5",
+      "logicalCodes": [
+        "M5"
+      ],
+      "durationUs": 6764785,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 6764785,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即为构图完整且可直接使用的正式产品展示画面，无调机位或遮挡迹象。",
+      "endReason": "结尾仍处于连续稳定的正式展示运镜中，未出现正片退出信号。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续移动展示休闲椅及其周围的客厅布置。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 6764785,
+        "prepUs": null,
+        "reason": "第1帧起座椅已经完整入画，镜头从一开始就持续进行展示性移动。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M6",
+      "logicalCodes": [
+        "M6"
+      ],
+      "durationUs": 6297347,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 6297347,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "首帧已是构图完整、无遮挡且产品就位的正式展示画面。",
+      "endReason": "末帧仍保持稳定的正式场景展示，镜头运动属于持续展示，未出现正片退出迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续横向移动展示休闲椅及其所在的客厅空间。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 6297347,
+        "prepUs": null,
+        "reason": "首帧起画面已进入连续横向移动，休闲椅和环境随镜头逐步展示。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M7",
+      "logicalCodes": [
+        "M7"
+      ],
+      "durationUs": 7421156,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 7421156,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "首帧已进入正式产品展示状态，无需收紧起点。",
+      "endReason": "末帧仍处于稳定的正式产品展示运镜中，未出现正式内容退出迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续缓慢横移并略微推近，展示躺椅及周围客厅环境。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 7421156,
+        "prepUs": null,
+        "reason": "第1帧起画面就已建立完整构图，随后镜头持续向右横移并逐步靠近躺椅。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M8",
+      "logicalCodes": [
+        "M8"
+      ],
+      "durationUs": 9427528,
+      "status": "reviewed_partial",
+      "startUs": 3000000,
+      "endUs": 9427528,
+      "headTrimUs": 3000000,
+      "tailTrimUs": 0,
+      "startReason": "图7起遮挡基本退出，主体空间和休闲椅构图完整可用，正式画面开始。",
+      "endReason": "图22仍处于正式推进展示状态，未发现正片退出证据，因此保留至候选结尾。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续缓慢向前推进，逐步靠近并展示休闲椅及室内布置。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 9427528,
+        "prepUs": null,
+        "reason": "第1帧起画面已开始向室内推进，主体空间随镜头移动逐渐扩大并靠近。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M9",
+      "logicalCodes": [
+        "M9"
+      ],
+      "durationUs": 9293175,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 9293175,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "起始帧已进入稳定且可用的正式产品展示画面。",
+      "endReason": "末帧仍处于连续正式展示状态，未观察到正式内容结束或退出拍摄状态。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续缓慢移动，展示单人休闲椅及其所在室内环境。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 9293175,
+        "prepUs": null,
+        "reason": "从第一帧起休闲椅已完整入画，画面随后持续进行缓慢的横向展示，没有单独的离散动作起止。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M10",
+      "logicalCodes": [
+        "M10"
+      ],
+      "durationUs": 10456032,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 10456032,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "首帧构图完整且产品已就位，正式展示从开头即已开始。",
+      "endReason": "末帧仍保持正式产品展示画面，未出现明确的正片退出信号。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "通过缓慢横向移动镜头持续展示休闲椅及客厅环境。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 10456032,
+        "prepUs": null,
+        "reason": "第1帧起休闲椅已完整入画并开始进行连续的空间展示。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M11",
+      "logicalCodes": [
+        "M11"
+      ],
+      "durationUs": 8605034,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 8605034,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "首帧已进入可用的正式室内展示状态，构图稳定且主体完整呈现。",
+      "endReason": "末帧仍处于连续正式展示运镜中，没有明确的正片退出迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续缓慢移动，展示休闲椅、落地灯及客厅整体环境。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 8605034,
+        "prepUs": null,
+        "reason": "首帧已经进入稳定展示状态，随后构图随镜头缓慢移动而变化。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M12",
+      "logicalCodes": [
+        "M12"
+      ],
+      "durationUs": 10094308,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 10094308,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即为完整且稳定的产品展示画面，无需收紧起点。",
+      "endReason": "结尾仍处于连续的正式产品展示运镜中，未出现退出正片的画面证据。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续缓慢向右前方移动，逐步靠近并展示休闲椅。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 10094308,
+        "prepUs": null,
+        "reason": "第1帧起镜头已开始持续移动，椅子及环境随运镜逐步改变构图，没有单独的离散动作。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M13",
+      "logicalCodes": [
+        "M13"
+      ],
+      "durationUs": 7904989,
+      "status": "reviewed_partial",
+      "startUs": 0,
+      "endUs": 6752174,
+      "headTrimUs": 0,
+      "tailTrimUs": 1152815,
+      "startReason": "图1已建立完整正式展示构图，产品与室内环境就位，画面可直接作为正片开始。",
+      "endReason": "图21仍保持休闲椅与室内环境的正式展示；图22起出现明显向上向右的撤镜和构图变化，因此正式内容在图21结束。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "持续运镜展示休闲椅及其所在的室内空间。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 7904989,
+        "prepUs": null,
+        "reason": "第1帧起休闲椅已完整呈现，镜头随后持续缓慢移动展示产品和环境。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M14",
+      "logicalCodes": [
+        "M14"
+      ],
+      "durationUs": 9615941,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 9615941,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即为已建立完成的正式产品展示画面，休闲椅完整就位且构图清晰。",
+      "endReason": "结尾仍保持正式产品展示状态，未出现正式表达退出、撤离或明显NG迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续横向移动展示休闲椅的整体外观。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 9615941,
+        "prepUs": null,
+        "reason": "第一帧起休闲椅已经处于可展示状态，后续画面持续通过镜头移动改变展示角度。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M15",
+      "logicalCodes": [
+        "M15"
+      ],
+      "durationUs": 7140385,
+      "status": "reviewed_partial",
+      "startUs": 0,
+      "endUs": 5206531,
+      "headTrimUs": 0,
+      "tailTrimUs": 1933854,
+      "startReason": "首帧已是构图稳定、产品完整就位的正式沙发展示画面，无需收紧起点。",
+      "endReason": "图18仍可见沙发主体但镜头已明显撤离，之后画面主要转为空墙和地面，故将终点收紧至图18。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续横向扫过沙发，展示其整体外观与靠背、扶手细节。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 7140385,
+        "prepUs": null,
+        "reason": "首帧镜头已开始沿沙发进行连续横向移动，画面中的沙发构图随运镜逐步向左移动。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M16",
+      "logicalCodes": [
+        "M16"
+      ],
+      "durationUs": 7402902,
+      "status": "reviewed_partial",
+      "startUs": 0,
+      "endUs": 6631764,
+      "headTrimUs": 0,
+      "tailTrimUs": 771138,
+      "startReason": "图1已处于可用的正式沙发展示画面，未发现需要收紧的开头边界。",
+      "endReason": "图23出现明显反向回移和构图变化，正式展示在图22结束。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续从左向右横向扫过沙发，展示靠背、坐垫和扶手。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 7402902,
+        "prepUs": null,
+        "reason": "第1张图已经看到镜头在沙发上开始横向移动，后续持续扫向右侧扶手。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M17",
+      "logicalCodes": [
+        "M17"
+      ],
+      "durationUs": 9446145,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 9446145,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即为完整且可用的沙发展示画面，未见进入拍摄前的调机、遮挡或松懈状态。",
+      "endReason": "结尾仍在连续展示沙发，未出现正式内容结束或退出拍摄状态的画面证据。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续缓慢移动并逐步靠近沙发靠背与扶手，展示其外观和软包细节。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 9446145,
+        "prepUs": null,
+        "reason": "第1帧起沙发已处于画面中，镜头随后持续移动构图并展示沙发细节。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M18",
+      "logicalCodes": [
+        "M18"
+      ],
+      "durationUs": 6510068,
+      "status": "reviewed_partial",
+      "startUs": 0,
+      "endUs": 4746920,
+      "headTrimUs": 0,
+      "tailTrimUs": 1763148,
+      "startReason": "开头即已形成可用构图，产品清晰可见，未见明显调机位或遮挡。",
+      "endReason": "图18后产品持续移出画面，图19起主体展示明显减弱，后续主要是墙面和地板，属于运镜撤离阶段。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续横向移动，展示软垫表面和外沿。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 6510068,
+        "prepUs": null,
+        "reason": "第1帧起产品已处于展示状态，随后画面持续向右移动。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M19",
+      "logicalCodes": [
+        "M19"
+      ],
+      "durationUs": 8152336,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 8152336,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "首帧已进入稳定的产品近景展示状态，画面可直接用于展示椅子细节。",
+      "endReason": "末帧仍处于连续的产品展示运镜中，未出现正式内容结束或明显撤离迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续缓慢移动并拉开视野，展示休闲椅的整体外观和软包细节。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 8152336,
+        "prepUs": null,
+        "reason": "首帧已经看到椅子并开始持续改变取景范围，后续逐步展示更多座面、扶手和底座。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M20",
+      "logicalCodes": [
+        "M20"
+      ],
+      "durationUs": 7946893,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 7946893,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "首帧已进入可用的正式产品展示状态，无需收紧起点。",
+      "endReason": "末帧仍处于稳定的产品展示运镜中，虽出现狗进入背景，但未形成明确的正片退出信号。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续横移并近距离展示休闲椅的靠背、坐垫和扶手。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 7946893,
+        "prepUs": null,
+        "reason": "第一帧产品已处于正式展示状态，镜头从一开始就沿椅子缓慢移动。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M21",
+      "logicalCodes": [
+        "M21"
+      ],
+      "durationUs": 6972222,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 6972222,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即已进入清晰稳定的产品展示构图，沙发主体就位且画面可用。",
+      "endReason": "结尾仍保持正式产品展示状态，镜头运动连续稳定，未出现正片退出迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续缓慢横向移动，逐步展示沙发的靠背、座面和扶手。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 6972222,
+        "prepUs": null,
+        "reason": "从第1帧起画面就已在进行稳定的产品展示运镜，沙发主体随镜头逐步改变取景位置。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M22",
+      "logicalCodes": [
+        "M22"
+      ],
+      "durationUs": 6611837,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 6611837,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "素材开头即已进入正式展示状态，产品完整就位且画面可用。",
+      "endReason": "素材结尾仍保持稳定的产品展示状态，未出现正式内容退出。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续缓慢推近展示休闲椅的软包靠背、坐垫和扶手。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 6611837,
+        "prepUs": null,
+        "reason": "从第1帧起休闲椅已处于展示状态，随后镜头持续向产品靠近，没有更早的等待或调机位画面。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M23",
+      "logicalCodes": [
+        "M23"
+      ],
+      "durationUs": 9256712,
+      "status": "reviewed_partial",
+      "startUs": 0,
+      "endUs": 5978292,
+      "headTrimUs": 0,
+      "tailTrimUs": 3278420,
+      "startReason": "首帧已进入可用的室内展示画面，正式运镜已经建立。",
+      "endReason": "图16仍保持连续展示构图；图17开始明显撤镜并离开主体，故正式内容结束于图16。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续横向右移展示软包座椅及周围空间。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 9256712,
+        "prepUs": null,
+        "reason": "首帧已经开始横向展示，画面中的座椅和置物架随镜头持续向左移动。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M24",
+      "logicalCodes": [
+        "M24"
+      ],
+      "durationUs": 7060136,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 7060136,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头画面已完成构图，沙发主体清晰可见，未出现调机或准备阶段迹象。",
+      "endReason": "结尾仍保持对沙发和室内环境的连续展示，未出现撤离、松懈、口令或NG等退出正式拍摄的画面证据。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续横向移动展示白色沙发、靠垫及周边环境。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 7060136,
+        "prepUs": null,
+        "reason": "第1帧起镜头已在持续移动并展示沙发主体，没有等待或调机位过程。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M25",
+      "logicalCodes": [
+        "M25"
+      ],
+      "durationUs": 6464671,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 6464671,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即为可用的正式产品展示画面，产品和构图已就位，未见调机位或遮挡。",
+      "endReason": "结尾仍处于连续正式运镜和产品细节展示状态，未出现明确的正片退出证据。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续向右移动并逐渐靠近沙发椅，展示其整体外观及靠背、扶手和坐垫细节。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 6464671,
+        "prepUs": null,
+        "reason": "第1帧起镜头已在正式展示产品，随后持续向右靠近，未见其他动作铺垫。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M26",
+      "logicalCodes": [
+        "M26"
+      ],
+      "durationUs": 6851179,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 6851179,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即为产品完整就位的正式展示画面。",
+      "endReason": "结尾仍处于持续的产品展示状态，未出现正式内容退出迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "通过缓慢推近再拉远镜头持续展示休闲椅的整体外观。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 6851179,
+        "prepUs": null,
+        "reason": "第1张画面中产品已经完整展示，镜头从一开始便处于产品展示和缓慢运动状态。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M27",
+      "logicalCodes": [
+        "M27"
+      ],
+      "durationUs": 7085238,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 7085238,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即为产品和室内环境完整就位的正式展示画面，无需收紧起点。",
+      "endReason": "结尾仍保持正式产品展示状态，未见正式内容退出迹象，无需提前结束。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头缓慢横向移动，持续展示休闲椅的外观、软垫和室内陈设。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 7085238,
+        "prepUs": null,
+        "reason": "第1帧起休闲椅已经处于展示状态，镜头随后持续横向移动构图。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M28",
+      "logicalCodes": [
+        "M28"
+      ],
+      "durationUs": 12765215,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 12765215,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即为清晰、完整且稳定的正式产品展示画面，无需收紧起点。",
+      "endReason": "结尾仍在进行正式产品展示，未观察到正式内容退出或镜头撤离。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续横向移动，从不同位置展示休闲椅的整体外观。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 12765215,
+        "prepUs": null,
+        "reason": "第1帧起椅子已处于展示状态，随后画面持续横向移动改变构图。",
+        "stepUs": 300000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M29",
+      "logicalCodes": [
+        "M29"
+      ],
+      "durationUs": 11617234,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 11617234,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "首帧已进入正式产品展示状态，椅子主体清晰入画且构图稳定。",
+      "endReason": "末帧仍保持正式产品展示画面，未见正式内容退出或明显随意动作。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续横向移动展示休闲椅的软包结构、扶手和底座。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 11617234,
+        "prepUs": null,
+        "reason": "首帧起产品已就位，镜头从展示椅子主体开始持续横向移动，没有等待或人物铺垫。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M30",
+      "logicalCodes": [
+        "M30"
+      ],
+      "durationUs": 9306349,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 9306349,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即为完整、清晰且稳定的椅子产品展示画面，已进入正式拍摄状态。",
+      "endReason": "结尾仍保持椅子主体展示和正式运镜，未出现正式内容完成后的撤离、松懈或撤镜。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续缓慢横向移动展示休闲椅的整体外观。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 9306349,
+        "prepUs": null,
+        "reason": "第1帧起产品已经处于展示状态，后续画面可见取景持续向右移动并改变展示角度。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M31",
+      "logicalCodes": [
+        "M31"
+      ],
+      "durationUs": 11031950,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 11031950,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即为稳定可用的躺椅产品展示画面。",
+      "endReason": "结尾仍处于连续的产品展示运镜中，未出现明确的正式拍摄结束或退出正片迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续横向移动展示躺椅的软垫、椅身和底座外观。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 11031950,
+        "prepUs": null,
+        "reason": "第1帧起镜头已经处于持续移动展示状态，后续画面持续改变躺椅的取景范围和角度。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M32",
+      "logicalCodes": [
+        "M32"
+      ],
+      "durationUs": 7867846,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 7867846,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即已进入清晰、完整的正式展示构图，无需收紧起点。",
+      "endReason": "结尾仍保持正式展示状态，未出现明确的正片退出迹象，无需提前结束。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续向右移动，逐步展示躺椅的坐垫、椅背、椅身和底座。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 7867846,
+        "prepUs": null,
+        "reason": "第1帧起镜头已开始沿水平方向移动，躺椅在画面中的位置和构图持续变化。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M33",
+      "logicalCodes": [
+        "M33"
+      ],
+      "durationUs": 8094694,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 8094694,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头已直接进入稳定的产品展示画面。",
+      "endReason": "结尾仍处于连续的椅子产品展示状态，未见明确退出正片的画面证据。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续横向移动，逐步展示休闲椅的整体造型与底座。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 8094694,
+        "prepUs": null,
+        "reason": "第1帧起椅子已处于正式展示构图中，随后画面持续横向移动并改变取景位置。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M34",
+      "logicalCodes": [
+        "M34"
+      ],
+      "durationUs": 6922245,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 6922245,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即为完整且稳定的产品展示画面，无调机、遮挡或现场准备状态。",
+      "endReason": "结尾仍处于连续的产品展示运镜中，未出现正式内容退出迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续缓慢移动展示休闲椅的整体外观、软包细节和圆形底座。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 6922245,
+        "prepUs": null,
+        "reason": "第1帧起产品已经完整就位并开始连续展示，之后主要是镜头缓慢移动构图变化。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M35",
+      "logicalCodes": [
+        "M35"
+      ],
+      "durationUs": 8419252,
+      "status": "reviewed_partial",
+      "startUs": 0,
+      "endUs": 6489839,
+      "headTrimUs": 0,
+      "tailTrimUs": 1929413,
+      "startReason": "图1已处于稳定的沙发产品展示状态，无明显调机、遮挡或准备动作。",
+      "endReason": "图19仍在展示沙发扶手细节；图20起镜头明显撤离并扩大到墙面、地板，正式产品展示已退出，因此终点收在图19。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续横向移动，依次展示沙发软包、靠背、坐垫和扶手细节。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 8419252,
+        "prepUs": null,
+        "reason": "首帧沙发产品已经处于展示状态，随后镜头持续向右移动并逐步展示扶手细节。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M36",
+      "logicalCodes": [
+        "M36"
+      ],
+      "durationUs": 7011791,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 7011791,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "首帧已进入正式产品展示，构图和运镜均已建立，无需收紧起点。",
+      "endReason": "末帧仍处于连续稳定的产品展示中，未出现明确的正式内容退出证据。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续沿软垫表面移动，展示其绗缝纹理和边缘结构。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 7011791,
+        "prepUs": null,
+        "reason": "第一帧起镜头已在软垫上持续移动，产品纹理和包边随运镜逐步展示。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M37",
+      "logicalCodes": [
+        "M37"
+      ],
+      "durationUs": 8408594,
+      "status": "reviewed_partial",
+      "startUs": 0,
+      "endUs": 6481624,
+      "headTrimUs": 0,
+      "tailTrimUs": 1926970,
+      "startReason": "图1已建立清晰的沙发产品展示构图，无明显调机位、遮挡或准备动作。",
+      "endReason": "图19为仍可用的产品展示画面；其后镜头明显向外撤离，正式展示构图开始退出。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续横向扫过沙发，展示软包表面、靠背和扶手细节。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 8408594,
+        "prepUs": null,
+        "reason": "第1帧起镜头已在稳定展示沙发，随后持续横向移动并逐步扫到扶手细节。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M38",
+      "logicalCodes": [
+        "M38"
+      ],
+      "durationUs": 8685737,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 8685737,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头已直接进入稳定的椅子与人物局部特写，正式展示状态从图1开始。",
+      "endReason": "结尾持续展示椅子扶手和底座，画面虽有近距离移动但未出现正式内容退出或明确结束信号。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "人物持续坐靠在椅子上，身体与黑色扶手保持接触。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 8685737,
+        "prepUs": null,
+        "reason": "第1帧人物已经处于坐靠状态，后续仅持续保持坐靠并伴随镜头移动。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "selling_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M39",
+      "logicalCodes": [
+        "M39"
+      ],
+      "durationUs": 11214558,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 11214558,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头已进入可用的正式产品展示画面，无需收紧起点。",
+      "endReason": "结尾仍处于连续的产品展示状态，未发现正式内容退出证据。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续缓慢移动，展示椅身、靠垫和底座的外观细节。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 11214558,
+        "prepUs": null,
+        "reason": "从第1帧起画面已进入椅身近距离展示，随后镜头持续移动并逐渐带出底座和周围环境。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "selling_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M40",
+      "logicalCodes": [
+        "M40"
+      ],
+      "durationUs": 9260317,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 9260317,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即为可直接使用的产品细节展示画面，无需收紧起点。",
+      "endReason": "末帧仍处于正式产品展示状态，未发现明确的正片退出证据。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续近距离横向展示坐垫面料、缝线和椅框包边细节。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 9260317,
+        "prepUs": null,
+        "reason": "第1帧起产品细节已经在画面中，镜头随后持续移动展示不同区域，没有明显等待或铺垫。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "selling_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M41",
+      "logicalCodes": [
+        "M41"
+      ],
+      "durationUs": 9358209,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 9358209,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即进入清晰可用的沙发产品展示状态，无明显调机位或遮挡。",
+      "endReason": "结尾仍处于正式展示状态，画面稳定并完成更完整的沙发与环境构图，未见明确退出正片迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续从沙发局部特写拉远，展示沙发整体。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 9358209,
+        "prepUs": null,
+        "reason": "第1帧已处于沙发局部展示状态，随后画面持续向后拉远并逐步呈现整体。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M42",
+      "logicalCodes": [
+        "M42"
+      ],
+      "durationUs": 8718639,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 8718639,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头已直接进入稳定的产品展示构图。",
+      "endReason": "结尾仍处于连续的产品展示状态，未出现明显正式拍摄结束迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续向右横移，展示沙发坐垫与靠垫的接缝和整体厚度。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 8718639,
+        "prepUs": null,
+        "reason": "从第1帧开始画面就已处于沙发近景展示状态，并持续向右移动露出靠垫与接缝。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M43",
+      "logicalCodes": [
+        "M43"
+      ],
+      "durationUs": 11398866,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 11398866,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "首帧已进入产品正式近景展示，画面构图和运镜均可用，无需收紧起点。",
+      "endReason": "末帧仍处于连续产品展示状态，未出现明确的正式内容退出证据，因此保留至文件末尾。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续横向扫过软垫表面，展示材质和边缘细节。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 11398866,
+        "prepUs": null,
+        "reason": "第1帧起镜头已经在产品表面持续移动，没有额外等待或人物铺垫。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M44",
+      "logicalCodes": [
+        "M44"
+      ],
+      "durationUs": 10830544,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 10830544,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即为可用的正式画面，未见调机位、遮挡或进入拍摄过程。",
+      "endReason": "结尾仍处于正式体验画面，未见正式表达结束或退出拍摄状态。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "人物持续坐着并倚靠在椅背上体验椅子。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 10830544,
+        "prepUs": null,
+        "reason": "第1帧人物已经处于坐姿并与椅背接触，后续持续保持该体验状态。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "experience_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M45",
+      "logicalCodes": [
+        "M45"
+      ],
+      "durationUs": 10734490,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 10734490,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即为可用的正式产品展示构图，画面稳定且无现场操作遮挡。",
+      "endReason": "结尾仍保持正式产品展示状态，运镜未退出且没有可见的非正式收尾迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续移动展示沙发坐垫、靠背及底座的外观细节。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 10734490,
+        "prepUs": null,
+        "reason": "第1帧起产品已经处于画面中，镜头随即持续移动并逐步展示更多沙发结构。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M46",
+      "logicalCodes": [
+        "M46"
+      ],
+      "durationUs": 1444422,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 1444422,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "首帧已呈现手部对软垫和黑色边缘的持续正式操作，未见开机、遮挡或调机位状态。",
+      "endReason": "结尾画面中操作对象仍在持续，未见正式表达完成、人员离场、撤镜、明显抖动或其他明确退出正片信号。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "手部持续按压并调整白色软垫与黑色边缘的位置。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 1444422,
+        "prepUs": null,
+        "reason": "第1张图中手部已经接触并按压软垫，后续画面显示软垫和黑色边缘持续发生位置变化。",
+        "stepUs": 250000
+      },
+      "folders": [],
+      "classification": "empty",
+      "speech": {}
+    },
+    {
+      "code": "M47",
+      "logicalCodes": [
+        "M47"
+      ],
+      "durationUs": 4796259,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 4796259,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即处于可用的产品细节展示状态，画面主体已就位。",
+      "endReason": "结尾仍在正式展示产品软包细节，未出现正式内容退出迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "手部持续接触并轻压白色坐垫，同时贴靠黑色软包边缘。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 4796259,
+        "prepUs": null,
+        "reason": "第1帧起手部已经接触坐垫和软包，后续主要保持接触状态并随镜头移动，没有明确的离散按压起止动作。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "selling_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M48",
+      "logicalCodes": [
+        "M48"
+      ],
+      "durationUs": 4649864,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 4649864,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "首帧即为可用的正式产品展示画面。",
+      "endReason": "末帧仍处于正式产品展示状态，未出现明确结束动作。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "人物手部持续按住白色坐垫边缘，展示坐垫的触感和包边细节。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 4649864,
+        "prepUs": null,
+        "reason": "第1帧手部已经接触并按住坐垫，之后持续保持接触状态，未见明确的单次开始或完成动作。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "selling_process",
+        "experience_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M49",
+      "logicalCodes": [
+        "M49"
+      ],
+      "durationUs": 4067075,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 4067075,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即为已建立的正式产品近距离展示画面。",
+      "endReason": "结尾仍持续进行座椅内衬与缝线细节展示，未出现可确认的正片退出。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续靠近并展示座椅侧面内衬及缝线细节。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 4067075,
+        "prepUs": null,
+        "reason": "从第一张起座椅局部已进入展示状态，后续画面持续向内衬和缝线细节靠近。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "selling_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M50",
+      "logicalCodes": [
+        "M50"
+      ],
+      "durationUs": 5562336,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 5562336,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即为构图稳定的座椅坐垫与手部正式近景展示，未发现需要收紧起点的画面退出或准备过程。",
+      "endReason": "结尾仍在持续展示坐垫边缘和拉链，人物手部保持正式操作状态，未出现明确退出正片的视觉证据。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "手部沿黑色坐垫边缘操作并展示拉链结构。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 3250000,
+        "doneUs": null,
+        "endUs": 5562336,
+        "prepUs": [
+          0,
+          3000000
+        ],
+        "reason": "第14张开始手指明确捏住坐垫边缘拉链位置，后续持续保持操作和展示状态。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "selling_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M51",
+      "logicalCodes": [
+        "M51"
+      ],
+      "durationUs": 6546304,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 6546304,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "画面开头已直接进入稳定的坐垫按压演示，正式内容从图1开始。",
+      "endReason": "画面结尾仍保持稳定按压演示，未出现正式内容退出迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "手指持续按压沙发坐垫，展示坐垫受压下陷的状态。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 6546304,
+        "prepUs": null,
+        "reason": "第一张图中手指已经接触并按压坐垫，坐垫表面出现明显凹陷。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "selling_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M52",
+      "logicalCodes": [
+        "M52"
+      ],
+      "durationUs": 9329773,
+      "status": "reviewed_partial",
+      "startUs": 0,
+      "endUs": 7940483,
+      "headTrimUs": 0,
+      "tailTrimUs": 1389290,
+      "startReason": "开头即已建立沙发坐垫特写，手部正在进行正式按压演示，无需后移起点。",
+      "endReason": "图20仍在持续按压；图21开始抬指退出，之后图22至图23仅保留空坐垫状态，因此终点收紧至图20。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "用手指持续按压沙发坐垫，观察坐垫的柔软凹陷与回弹。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 1000000,
+        "doneUs": null,
+        "endUs": 8125000,
+        "prepUs": [
+          0,
+          750000
+        ],
+        "reason": "第5帧手指开始明确接触并向下按压坐垫，随后持续造成明显凹陷。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "selling_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M53",
+      "logicalCodes": [
+        "M53"
+      ],
+      "durationUs": 9283333,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 9283333,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "首帧已进入稳定的坐垫按压展示画面，正式内容从文件开头开始。",
+      "endReason": "末帧仍处于连续的按压展示状态，未出现正式内容退出迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "手掌持续按压沙发坐垫，使坐垫表面产生凹陷和褶皱。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 9283333,
+        "prepUs": null,
+        "reason": "首帧手掌已经压在坐垫上并形成明显凹陷，动作从画面开始即处于进行状态。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "selling_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M54",
+      "logicalCodes": [
+        "M54"
+      ],
+      "durationUs": 3900522,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 3900522,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头已进入正式拍摄构图，人物和产品均已就位。",
+      "endReason": "结尾仍在持续展示使用扶手的状态，画面未退出正式内容。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "人物将手臂放到座椅的软包扶手上并保持使用状态。",
+        "seen": true,
+        "kind": "discrete",
+        "startUs": 1000000,
+        "doneUs": 2000000,
+        "endUs": 3900522,
+        "prepUs": [
+          0,
+          750000
+        ],
+        "reason": "第5帧开始手臂明显向扶手方向移动，第9帧已稳定放置在扶手上。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "selling_process",
+        "experience_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M55",
+      "logicalCodes": [
+        "M55"
+      ],
+      "durationUs": 4591156,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 4591156,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头画面已进入正式拍摄状态，人物与椅子就位，构图稳定可用。",
+      "endReason": "结尾仍处于人物坐在椅上的正式使用状态，未出现明确的正片退出信号。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "人物将手臂放到椅子的软包扶手上并保持放置状态。",
+        "seen": true,
+        "kind": "discrete",
+        "startUs": 1500000,
+        "doneUs": 2250000,
+        "endUs": 4591156,
+        "prepUs": [
+          0,
+          1250000
+        ],
+        "reason": "第7张开始手臂明显向椅子扶手移动，第10张前臂已经稳定放置在扶手上。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "experience_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M56",
+      "logicalCodes": [
+        "M56"
+      ],
+      "durationUs": 6372540,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 6372540,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "首帧已进入正式拍摄状态，人物和场景均已就位，构图完整可用。",
+      "endReason": "末帧仍处于连续的正式体验状态，未出现明确退出正片的画面迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "人物持续坐在休闲椅上使用手机。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 6372540,
+        "prepUs": null,
+        "reason": "首帧人物已经坐定并双手持手机操作，持续状态从画面开始即已建立。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "experience_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M57",
+      "logicalCodes": [
+        "M57"
+      ],
+      "durationUs": 6565397,
+      "status": "reviewed_partial",
+      "startUs": 0,
+      "endUs": 5607942,
+      "headTrimUs": 0,
+      "tailTrimUs": 957455,
+      "startReason": "图1已进入稳定、完整且可用的正式拍摄画面，无明显调机位或遮挡。",
+      "endReason": "图21仍保持正式画面状态；图22起人物动作明显转为抬手和触碰额头，像是正式表达结束后的松懈动作，因此终点收在图21。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "男子持续坐在休闲椅上使用手机，结尾抬手揉额头。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 6565397,
+        "prepUs": null,
+        "reason": "第1帧人物已经坐定并双手持手机，持续低头操作，后段可见抬手揉额头。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "experience_process",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M58",
+      "logicalCodes": [
+        "M58"
+      ],
+      "durationUs": 6384422,
+      "status": "reviewed_partial",
+      "startUs": 266017,
+      "endUs": 6384422,
+      "headTrimUs": 266017,
+      "tailTrimUs": 0,
+      "startReason": "图1仍可见人物手持手机，正式状态尚未完全建立；从图2起手机移开，人物与产品进入稳定展示状态。",
+      "endReason": "截至图23仍保持正式坐姿体验和产品展示，未观察到明确的正片退出迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "男子持续坐在休闲椅上放松体验。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 6384422,
+        "prepUs": null,
+        "reason": "第1帧开始人物已经坐在椅上并保持放松坐姿，后续持续进行体验。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process",
+        "experience_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M59",
+      "logicalCodes": [
+        "M59"
+      ],
+      "durationUs": 6668549,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 6668549,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即进入正式拍摄画面，人物和休闲椅已完成构图并开始体验。",
+      "endReason": "结尾仍处于正式体验状态，没有画面退出或收机迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "男子持续斜躺在休闲椅上使用手机，展示椅子的休息体验。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 6668549,
+        "prepUs": null,
+        "reason": "第1帧人物已经斜躺在椅中并拿着手机，连续体验状态从开头就已开始。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process",
+        "experience_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M60",
+      "logicalCodes": [
+        "M60"
+      ],
+      "durationUs": 6345488,
+      "status": "reviewed_partial",
+      "startUs": 0,
+      "endUs": 5155707,
+      "headTrimUs": 0,
+      "tailTrimUs": 1189781,
+      "startReason": "开头即为稳定、完整的正式展示画面，无需收紧起点。",
+      "endReason": "图20为最后一张仍保持稳定正式展示构图的画面，图21起开始明显撤移运镜，因此终点收紧至图20。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "男子持续斜躺在休闲椅上看手机。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 6345488,
+        "prepUs": null,
+        "reason": "第1帧人物已经斜躺在椅子上并手持手机，后续持续保持看手机的体验状态。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process",
+        "experience_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M61",
+      "logicalCodes": [
+        "M61"
+      ],
+      "durationUs": 6620862,
+      "status": "reviewed_partial",
+      "startUs": 2092710,
+      "endUs": 6620862,
+      "headTrimUs": 2092710,
+      "tailTrimUs": 0,
+      "startReason": "图1至图5为空场景，图6仅有局部人物进入画面；图7人物完整可见并开始走向产品，正式内容从此处可用。",
+      "endReason": "截至图22人物仍在持续躺靠体验，未观察到正式内容退出，因此保留至素材末尾。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "男子坐入休闲椅并向后躺靠体验。",
+        "seen": true,
+        "kind": "discrete",
+        "startUs": 3000000,
+        "doneUs": 3500000,
+        "endUs": 6620862,
+        "prepUs": [
+          1750000,
+          2750000
+        ],
+        "reason": "第13帧可见男子开始屈身坐下，随后在第14至15帧完成坐定并向后躺靠。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "selling_process",
+        "experience_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M62",
+      "logicalCodes": [
+        "M62"
+      ],
+      "durationUs": 6979546,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 6979546,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "从图1开始画面已完整就位并具备正式产品展示条件，后续人物入画和体验过程均保持正式拍摄状态。",
+      "endReason": "图23仍处于人物躺靠体验的正式表达中，未出现退出正片的视觉迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "人物坐入躺椅并向后躺靠体验。",
+        "seen": true,
+        "kind": "discrete",
+        "startUs": 3250000,
+        "doneUs": 3750000,
+        "endUs": 6979546,
+        "prepUs": [
+          2750000,
+          3000000
+        ],
+        "reason": "人物在14帧开始下坐并调整身体，15帧坐定，16帧已经明显向后躺靠。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process",
+        "experience_process",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M63",
+      "logicalCodes": [
+        "M63"
+      ],
+      "durationUs": 6622154,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 6622154,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头已进入正式拍摄状态，客厅、躺椅及展示环境均已稳定就位。",
+      "endReason": "结尾仍处于正式体验表达中，人物未退出画面，未出现明确的正片结束迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "男子走近躺椅并坐入椅中，随后向后躺靠体验。",
+        "seen": true,
+        "kind": "discrete",
+        "startUs": 3000000,
+        "doneUs": 4000000,
+        "endUs": 6622154,
+        "prepUs": [
+          0,
+          2750000
+        ],
+        "reason": "第13帧可见男子开始屈身坐入躺椅，之后逐步向后躺靠并在第17帧基本稳定。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process",
+        "experience_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M64",
+      "logicalCodes": [
+        "M64"
+      ],
+      "durationUs": 4964943,
+      "status": "reviewed_partial",
+      "startUs": 1294775,
+      "endUs": 4964943,
+      "headTrimUs": 1294775,
+      "tailTrimUs": 0,
+      "startReason": "图1至图5人物尚在画面边缘准备，未进入正式体验；图6开始正式坐入椅子，动作和构图均已进入可用正片状态。",
+      "endReason": "截至图22人物仍持续躺靠体验，正式内容尚未退出，因此终点保留至图22。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "男子坐入休闲椅并向后躺靠，展示坐躺体验。",
+        "seen": true,
+        "kind": "discrete",
+        "startUs": 1250000,
+        "doneUs": 2000000,
+        "endUs": 4964943,
+        "prepUs": [
+          0,
+          1000000
+        ],
+        "reason": "第6帧人物开始屈身下坐，随后在椅中坐稳并逐渐向后躺靠。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process",
+        "experience_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M65",
+      "logicalCodes": [
+        "M65"
+      ],
+      "durationUs": 6418027,
+      "status": "reviewed_partial",
+      "startUs": 2406753,
+      "endUs": 6418027,
+      "headTrimUs": 2406753,
+      "tailTrimUs": 0,
+      "startReason": "图1至图9人物仍在弯腰调整和准备，尚未进入正式体验；图10起已坐入休闲椅并形成可用正式画面。",
+      "endReason": "片段末尾人物仍在椅上保持体验状态，未出现明确的正式内容退出信号。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "男子坐入休闲椅并让椅背后仰，随后持续躺靠体验。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 2000000,
+        "doneUs": null,
+        "endUs": 6418027,
+        "prepUs": [
+          0,
+          1750000
+        ],
+        "reason": "第9帧开始人物由弯腰准备转为明显向后落座，随后逐步躺靠并保持体验状态。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process",
+        "experience_process",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M66",
+      "logicalCodes": [
+        "M66"
+      ],
+      "durationUs": 6832313,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 6832313,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即为完整稳定的正式展示画面，人物已坐在休闲椅中，环境与产品均已就位，画面无遮挡且运镜连续建立。",
+      "endReason": "结尾仍保持正式展示构图，人物持续坐在休闲椅中使用手机，镜头为连续平稳的展示运镜，未见撤镜、离场、松懈、口令或明显抖动。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "男子持续半躺在休闲椅上使用手机。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 6832313,
+        "prepUs": null,
+        "reason": "第1帧已经看到男子处于半躺坐姿并在看手机，持续状态从开头即成立。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process",
+        "experience_process",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M67",
+      "logicalCodes": [
+        "M67"
+      ],
+      "durationUs": 5911814,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 5911814,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即为可用的正式拍摄画面，无需收紧起点。",
+      "endReason": "结尾仍处于正式体验状态，未出现明确退出正片的画面证据。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "男子持续躺坐在休闲椅上使用手机。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 5911814,
+        "prepUs": null,
+        "reason": "第1帧人物已经处于躺坐并双手使用手机的持续状态，后续未发生明显动作切换。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "experience_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M68",
+      "logicalCodes": [
+        "M68"
+      ],
+      "durationUs": 4346395,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 4346395,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "首帧已进入完整、稳定的正式拍摄画面。",
+      "endReason": "末帧仍保持人物在椅上的正式体验状态，未出现正片退出迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "人物持续坐在休闲椅上玩手机并体验座椅状态。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 4346395,
+        "prepUs": null,
+        "reason": "首帧人物已经坐定并持续低头操作手机，未看到入座前的铺垫过程。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "experience_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M69",
+      "logicalCodes": [
+        "M69"
+      ],
+      "durationUs": 8084966,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 8084966,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头首帧已进入可用的正式拍摄画面，无需收紧起点。",
+      "endReason": "结尾仍在持续展示人物使用休闲椅的正式内容，拉远后的画面仍稳定且未退出正片。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "男子持续躺靠在休闲椅上使用手机。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 8084966,
+        "prepUs": null,
+        "reason": "第1帧人物已经处于躺靠并看手机的持续体验状态，后续姿态基本保持不变。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "experience_process",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M70",
+      "logicalCodes": [
+        "M70"
+      ],
+      "durationUs": 6533401,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 6533401,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "首帧已进入可用的正式画面，人物和产品环境均已就位。",
+      "endReason": "末帧仍处于正式体验内容中，未出现明确的正片结束迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "男子持续半躺在休闲椅上使用手机，体现座椅的休闲体验状态。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 6533401,
+        "prepUs": null,
+        "reason": "首帧人物已经处于半躺并看手机的持续体验状态，没有需要等待的动作铺垫。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "experience_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M71",
+      "logicalCodes": [
+        "M71"
+      ],
+      "durationUs": 5679705,
+      "status": "reviewed_partial",
+      "startUs": 0,
+      "endUs": 5679705,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "首帧已进入可直接使用的正式构图，人物和场景均已就位。",
+      "endReason": "结尾镜头持续向右撤离主体并转向环境展示，正式人物画面在图22处退出。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "人物持续坐在休闲椅上使用手机。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 5679705,
+        "prepUs": null,
+        "reason": "首帧已经看到人物坐定并双手持手机使用，状态从一开始就在持续。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "experience_process",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M72",
+      "logicalCodes": [
+        "M72"
+      ],
+      "durationUs": 6708390,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 6708390,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头已建立完整且可用的正式构图，人物和产品均已就位。",
+      "endReason": "结尾仍处于正式拍摄状态，未出现明确退出正片的画面信号。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "人物持续躺坐在休闲椅上使用手机。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 6708390,
+        "prepUs": null,
+        "reason": "第1帧人物已经处于躺坐并看手机的状态，后续持续保持该体验动作。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "experience_process",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M73",
+      "logicalCodes": [
+        "M73"
+      ],
+      "durationUs": 6199388,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 6199388,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "首帧已进入正式拍摄状态，人物、产品体验场景和环境均已就位，画面构图稳定并开始正式推近。",
+      "endReason": "末帧仍保持正式体验画面和连续推近，未出现退出正片的画面证据。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "人物持续坐在休闲椅上使用手机。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 6199388,
+        "prepUs": null,
+        "reason": "第1帧人物已经坐定并正在看手机，整个片段持续保持这一体验状态。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "experience_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M74",
+      "logicalCodes": [
+        "M74"
+      ],
+      "durationUs": 4840408,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 4840408,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "首帧已具备完整正式构图，人物和场景均已就位，无调机位或遮挡迹象。",
+      "endReason": "末帧仍保持连续稳定的正式画面，人物未退出状态，未出现正式内容结束或现场收工信号。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "男子持续坐在休闲椅上放松并看手机。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 4840408,
+        "prepUs": null,
+        "reason": "第一帧人物已经坐在椅上并持续低头看手机，未观察到动作开始前的等待或走入铺垫。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "experience_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M75",
+      "logicalCodes": [
+        "M75"
+      ],
+      "durationUs": 6335850,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 6335850,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "首帧已进入正式拍摄状态，人物和产品均已就位，画面构图完整可用。",
+      "endReason": "末帧仍处于正式坐姿体验画面，未出现正式内容退出迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "人物持续坐在休闲椅上靠坐并使用手机。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 6335850,
+        "prepUs": null,
+        "reason": "首帧人物已经处于靠坐并操作手机的状态，后续持续保持该体验动作。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "experience_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M76",
+      "logicalCodes": [
+        "M76"
+      ],
+      "durationUs": 5127891,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 5127891,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "首帧已进入正式拍摄状态，人物和产品完整就位，构图清晰可用。",
+      "endReason": "结尾仍在正式展示人物使用休闲椅的状态，镜头移动平稳，未出现退出正片的画面证据。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "人物持续倚坐在休闲椅上使用手机。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 5127891,
+        "prepUs": null,
+        "reason": "首帧人物已经处于倚坐并双手使用手机的持续状态，后续动作未发生明确切换。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process",
+        "experience_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M77",
+      "logicalCodes": [
+        "M77"
+      ],
+      "durationUs": 6689728,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 6689728,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "首帧已进入正式展示画面，人物、产品和环境均已就位，画面可直接使用。",
+      "endReason": "末帧仍处于连续正式展示状态，没有出现内容退出迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "男子持续躺靠在休闲椅上使用手机。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 6689728,
+        "prepUs": null,
+        "reason": "首帧已看到男子处于躺靠状态并双手使用手机，整个片段持续保持该体验动作。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "experience_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M78",
+      "logicalCodes": [
+        "M78"
+      ],
+      "durationUs": 4873379,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 4873379,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "首帧已进入正式拍摄状态，人物与产品休闲椅均完整就位，画面无遮挡且构图稳定。",
+      "endReason": "结尾仍处于正式内容和连续运镜中，人物持续体验休闲椅，没有画面退出正片的迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "男子持续躺坐在休闲椅上使用手机，展示椅子的休闲体验状态。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 4873379,
+        "prepUs": null,
+        "reason": "第1帧人物已经处于躺坐并使用手机的持续体验状态，后续保持该动作。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "selling_process",
+        "experience_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M79",
+      "logicalCodes": [
+        "M79"
+      ],
+      "durationUs": 5491723,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 5491723,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "首帧已进入正式拍摄画面，人物和休闲椅完整就位并开始坐靠使用手机。",
+      "endReason": "末帧仍处于连续正式拍摄状态，人物持续坐靠使用手机，未出现明显退出正片的画面变化。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "男子持续坐在休闲椅上翘腿玩手机。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 5491723,
+        "prepUs": null,
+        "reason": "首帧已经看到男子坐定在椅上并持续操作手机，没有需要等待的动作铺垫。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "experience_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M80",
+      "logicalCodes": [
+        "M80"
+      ],
+      "durationUs": 7439773,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 7439773,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即为完整可用的正式画面，人物和休闲椅已就位，构图及产品展示均已建立。",
+      "endReason": "结尾人物仍处于正式体验状态，镜头仍在展示座椅与环境，未出现明确退出正片的画面证据。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "人物持续坐在休闲椅上放松并玩手机。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 7439773,
+        "prepUs": null,
+        "reason": "第一帧人物已经坐在椅中并持续操作手机，未看到进入或调整姿势的铺垫过程。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process",
+        "experience_process",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M81",
+      "logicalCodes": [
+        "M81"
+      ],
+      "durationUs": 7167007,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 7167007,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "首帧已进入完整且可用的正式画面。",
+      "endReason": "末帧仍保持正式拍摄状态，未出现明确退出正片的画面证据。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "男子持续坐在休闲椅中使用手机。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 7167007,
+        "prepUs": null,
+        "reason": "首帧人物已经坐定并持续低头看手机，画面中未出现需要等待的动作铺垫。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "experience_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M82",
+      "logicalCodes": [
+        "M82"
+      ],
+      "durationUs": 6244966,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 6244966,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即为可直接使用的完整正式画面，无需收紧起点。",
+      "endReason": "结尾仍处于连续的正式拍摄状态，未出现明确的正片退出信号。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "人物持续坐在休闲椅上看手机。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 6244966,
+        "prepUs": null,
+        "reason": "第1帧人物已经坐定并正在看手机，后续画面持续保持这一体验状态，没有更明确的离散动作开始。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "experience_process",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M83",
+      "logicalCodes": [
+        "M83"
+      ],
+      "durationUs": 5243016,
+      "status": "reviewed_partial",
+      "startUs": 2403049,
+      "endUs": 5243016,
+      "headTrimUs": 2403049,
+      "tailTrimUs": 0,
+      "startReason": "前段画面持续从明显倾斜状态调整构图，图12起画面基本稳定并达到可用正式构图。",
+      "endReason": "截至图22仍保持正式室内构图，人物持续在椅上使用手机，未出现明确的正片退出迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "男子持续坐在休闲椅上使用手机。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 5243016,
+        "prepUs": null,
+        "reason": "第1帧开始人物已经坐在椅上并手持手机，持续使用状态清晰可见。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "experience_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M84",
+      "logicalCodes": [
+        "M84"
+      ],
+      "durationUs": 6106145,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 6106145,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "首帧已进入完整正式画面，人物、休闲椅及环境构图均已就位。",
+      "endReason": "末帧仍保持正式拍摄状态，人物未离场或松懈，镜头运动未表现为撤镜或NG。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "男子持续躺坐在休闲椅中使用手机。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 6106145,
+        "prepUs": null,
+        "reason": "第一帧人物已经处于躺坐并双手使用手机的持续状态，后续没有明显开始或结束的一下。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "experience_process",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M85",
+      "logicalCodes": [
+        "M85"
+      ],
+      "durationUs": 8822177,
+      "status": "reviewed_partial",
+      "startUs": 0,
+      "endUs": 5697654,
+      "headTrimUs": 0,
+      "tailTrimUs": 3124523,
+      "startReason": "图1已是人物躺坐在休闲椅上看手机的完整正式画面，无需后移起点。",
+      "endReason": "图16仍保持稳定的正式体验构图；图17起出现明显撤镜和画面拉远，因此正式内容结束于图16。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "人物持续半躺在休闲椅上使用手机。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 8822177,
+        "prepUs": null,
+        "reason": "第1帧人物已经处于半躺看手机的持续体验状态，后续动作未发生明显切换。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "experience_process",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M86",
+      "logicalCodes": [
+        "M86"
+      ],
+      "durationUs": 5532517,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 5532517,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头已是稳定可用的室内展示画面，人物正在休闲椅上使用手机，未见调机位或遮挡。",
+      "endReason": "结尾仍处于连续正式展示运镜中，镜头转向并展示落地灯与休闲椅，未出现正式内容结束迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "人物持续躺坐在休闲椅上使用手机。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 5532517,
+        "prepUs": null,
+        "reason": "第1帧人物已经处于躺坐并双手操作手机的状态，后续持续保持该动作。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "experience_process",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M87",
+      "logicalCodes": [
+        "M87"
+      ],
+      "durationUs": 6987007,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 6987007,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "第1帧已进入正式拍摄状态，构图完整且推近运镜已建立。",
+      "endReason": "第23帧仍处于连续正式拍摄中，未出现明确的正片退出信号。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "人物半躺在休闲椅上持续玩手机。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 6987007,
+        "prepUs": null,
+        "reason": "第1帧人物已经处于半躺并使用手机的状态，后续持续保持该体验状态。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "experience_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M88",
+      "logicalCodes": [
+        "M88"
+      ],
+      "durationUs": 8189410,
+      "status": "partial",
+      "startUs": 0,
+      "endUs": 7125000,
+      "headTrimUs": 0,
+      "tailTrimUs": 1064410,
+      "startReason": "第1帧人物、产品和室内环境均已就位，画面已经进入正式展示状态。",
+      "endReason": "第30帧起镜头明显下移并偏离人物与产品，正式展示开始退出。",
+      "reviewed": false,
+      "usedAudioEvidence": false,
+      "reviewStatus": null,
+      "action": {
+        "description": "人物持续半躺在休闲椅上玩手机，展示椅子的使用体验。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 7125000,
+        "prepUs": null,
+        "reason": "第1帧人物已经处于稳定半躺并使用手机的状态，未看到进入或坐下过程。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process",
+        "experience_process",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M89",
+      "logicalCodes": [
+        "M89"
+      ],
+      "durationUs": 6842449,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 6842449,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "首帧已进入可用正式构图，人物和产品均已就位，正式运镜已经建立。",
+      "endReason": "末帧仍保持正式拍摄内容，人物未退出状态，镜头运动仍为连续展示空间的正式运镜。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "人物持续躺坐在休闲椅上使用手机。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 6842449,
+        "prepUs": null,
+        "reason": "第1帧人物已经处于躺坐并看手机的状态，后续持续保持该体验动作。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "experience_process",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M90",
+      "logicalCodes": [
+        "M90"
+      ],
+      "durationUs": 5946100,
+      "status": "reviewed_partial",
+      "startUs": 0,
+      "endUs": 4087943,
+      "headTrimUs": 0,
+      "tailTrimUs": 1858157,
+      "startReason": "图1已进入稳定的正式拍摄构图，人物、休闲椅和手机使用状态均已就位。",
+      "endReason": "图17后镜头明显撤离人物并转向灯具与地面，主体逐步出画，属于正式人物内容退出。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "男子持续半躺在休闲椅上使用手机。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 5946100,
+        "prepUs": null,
+        "reason": "第1帧人物已经处于半躺并操作手机的持续状态，后续没有明显开始或结束的一下。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "experience_process",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M91",
+      "logicalCodes": [
+        "M91"
+      ],
+      "durationUs": 13488685,
+      "status": "partial",
+      "startUs": 600000,
+      "endUs": 12150000,
+      "headTrimUs": 600000,
+      "tailTrimUs": 1338685,
+      "startReason": "第3帧起人物和椅子构图较清晰，正式体验内容已经建立。",
+      "endReason": "第42帧开始快速转向并明显模糊，人物和椅子不再是正式主体。",
+      "reviewed": false,
+      "usedAudioEvidence": false,
+      "reviewStatus": null,
+      "action": {
+        "description": "男子持续坐在白色软包椅中进行坐姿体验。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 600000,
+        "doneUs": null,
+        "endUs": 12150000,
+        "prepUs": [
+          0,
+          300000
+        ],
+        "reason": "第3帧起男子已稳定坐在椅中，椅子的靠背、扶手和坐垫均持续可见。",
+        "stepUs": 300000
+      },
+      "folders": [
+        "selling_process",
+        "experience_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M92",
+      "logicalCodes": [
+        "M92"
+      ],
+      "durationUs": 6336395,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 6336395,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "首帧已经进入可用的正式产品展示画面。",
+      "endReason": "末帧仍处于连续的产品细节展示和操作状态，未出现正式内容退出。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "手部持续扶住并按压产品边缘，配合调整角度展示内衬、包边和拉链细节。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 6336395,
+        "prepUs": null,
+        "reason": "第一帧已经看到手部扶住产品边缘并进行展示操作，后续持续调整和按压。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M93",
+      "logicalCodes": [
+        "M93"
+      ],
+      "durationUs": 4153605,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 4153605,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "素材开头即已进入正式产品操作状态，无需收紧起点。",
+      "endReason": "素材结尾仍处于连续的正式拆垫操作中，未出现明确的正片退出状态。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "男子将休闲椅上的软垫从椅体上拆下并移开。",
+        "seen": true,
+        "kind": "discrete",
+        "startUs": 1000000,
+        "doneUs": 3250000,
+        "endUs": 4153605,
+        "prepUs": [
+          0,
+          750000
+        ],
+        "reason": "前几帧主要是手扶椅垫和调整位置，图5开始上方软垫明显被向上提起，拆卸动作正式开始。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "selling_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M94",
+      "logicalCodes": [
+        "M94"
+      ],
+      "durationUs": 4658571,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 4658571,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即处于正式拆卸演示状态，人物和产品已就位，画面可直接使用。",
+      "endReason": "结尾持续保持空椅的正式展示构图，未出现退出正片的画面证据。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "男子将休闲椅上的米白色软垫逐步拆下并移出画面。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 4658571,
+        "prepUs": null,
+        "reason": "第1帧人物双手已经抓住椅垫并开始向外搬移，动作没有等待或走位铺垫。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "selling_process",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M95",
+      "logicalCodes": [
+        "M95"
+      ],
+      "durationUs": 4754558,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 4754558,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即为完整构图下的正式操作画面，没有调机位或遮挡。",
+      "endReason": "片尾持续保持稳定的产品展示画面，没有明确退出正片的视觉迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "男子将椅子的白色软垫整体抬起并搬离。",
+        "seen": true,
+        "kind": "discrete",
+        "startUs": 0,
+        "doneUs": 2000000,
+        "endUs": 4754558,
+        "prepUs": null,
+        "reason": "第1帧男子已开始弯身抓扶软垫，随后持续抬起并在第9帧将其搬出画面。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "selling_process",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M96",
+      "logicalCodes": [
+        "M96"
+      ],
+      "durationUs": 8340612,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 8340612,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即为清晰完整的产品展示画面，未见进入拍摄前的调机、遮挡或非正式状态。",
+      "endReason": "结尾仍保持产品展示构图和正式运镜，未出现正式内容退出迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续缓慢环绕并展示休闲椅的外观与软垫结构。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 8340612,
+        "prepUs": null,
+        "reason": "第1帧起产品已经处于展示状态，随后画面视角持续缓慢变化，未出现其他关键离散动作。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M97",
+      "logicalCodes": [
+        "M97"
+      ],
+      "durationUs": 7723855,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 7723855,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "首帧已进入正式产品展示状态，无需收紧起点。",
+      "endReason": "末帧仍处于连续的产品展示运镜中，未出现明确退出正式拍摄状态的画面证据。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续横向移动，依次展示休闲椅的软垫、外壳和圆盘底座。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 7723855,
+        "prepUs": null,
+        "reason": "第1帧起镜头已在正式展示构图中，并持续向右移动展示产品细节。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M98",
+      "logicalCodes": [
+        "M98"
+      ],
+      "durationUs": 8710113,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 8710113,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "首帧即为可用的正式展示画面，产品已就位且运镜已经建立。",
+      "endReason": "末帧仍处于连续的环境展示运镜中，未出现明确的正式拍摄退出状态。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续横向移动，从休闲椅展示逐步移向窗边环境。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 8710113,
+        "prepUs": null,
+        "reason": "首帧已看到镜头开始移动，椅子与背景位置随后持续发生横向变化。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M99",
+      "logicalCodes": [
+        "M99"
+      ],
+      "durationUs": 8984240,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 8984240,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即已建立产品与场景构图，镜头处于连续正式展示运镜状态。",
+      "endReason": "结尾仍在持续展示休闲椅，画面稳定且未出现正式内容结束或撤离迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续缓慢拉远并调整构图，逐步展示休闲椅的整体外观。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 8984240,
+        "prepUs": null,
+        "reason": "从第1张开始画面已处于持续运镜状态，休闲椅和周围场景随镜头移动逐步展开。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M100",
+      "logicalCodes": [
+        "M100"
+      ],
+      "durationUs": 10236349,
+      "status": "reviewed_partial",
+      "startUs": 0,
+      "endUs": 9194676,
+      "headTrimUs": 0,
+      "tailTrimUs": 1041673,
+      "startReason": "从图1起产品已完整就位并处于可用展示构图，未见开场调机或遮挡。",
+      "endReason": "图22仍保持椅子完整展示；图23开始明显撤镜并转向环境，椅子部分出画，因此正式内容止于图22。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续环绕移动展示休闲椅的整体外观。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 10236349,
+        "prepUs": null,
+        "reason": "从第一帧起椅子已处于展示状态，后续画面可见构图随镜头持续横向移动并呈现不同角度。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M101",
+      "logicalCodes": [
+        "M101"
+      ],
+      "durationUs": 9571950,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 9571950,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头画面已经建立完整正式展示构图，产品清晰可见，无调机位或遮挡。",
+      "endReason": "结尾仍在持续进行稳定的躺椅与空间展示，未出现明确的正式内容退出信号。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续缓慢横移展示静态摆放的休闲躺椅及室内环境。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 9571950,
+        "prepUs": null,
+        "reason": "从第1帧起躺椅已处于展示状态，随后画面持续缓慢改变构图进行产品展示。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M102",
+      "logicalCodes": [
+        "M102"
+      ],
+      "durationUs": 8559478,
+      "status": "reviewed_partial",
+      "startUs": 0,
+      "endUs": 6954569,
+      "headTrimUs": 0,
+      "tailTrimUs": 1604909,
+      "startReason": "开头即为构图稳定、产品完整就位的正式展示画面。",
+      "endReason": "正式展示在图20结束；图21起镜头开始撤离并将躺椅移出主要画面。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续横向移动展示躺椅及其所在室内环境。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 8559478,
+        "prepUs": null,
+        "reason": "第1帧起躺椅已完整展示，随后画面持续向右横移并逐渐带出小狗和更宽的室内环境。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M103",
+      "logicalCodes": [
+        "M103"
+      ],
+      "durationUs": 6889342,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 6889342,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "首帧已进入正式展示状态，产品和环境构图就位，画面可直接使用。",
+      "endReason": "末帧仍处于持续的正式展示运镜中，未出现明确退出正片的画面证据。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续缓慢拉远，逐步展示休闲椅的整体外观及周围环境。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 6889342,
+        "prepUs": null,
+        "reason": "首帧已能看到休闲椅，且镜头从一开始就处于持续拉远展示状态。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M104",
+      "logicalCodes": [
+        "M104"
+      ],
+      "durationUs": 8842426,
+      "status": "reviewed_partial",
+      "startUs": 0,
+      "endUs": 8842426,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "从图1开始已进入正式产品展示和搬运动作，画面可直接使用。",
+      "endReason": "截至图23仍在持续调整椅子，尚未出现明确的正式内容退出证据，因此终点保留至最后一张图。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "男子持续搬运、放下并再次抬起调整休闲椅。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 8842426,
+        "prepUs": null,
+        "reason": "第一帧中男子已经抱住椅子并处于搬运动作中，随后持续完成放置和再次调整。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M105",
+      "logicalCodes": [
+        "M105"
+      ],
+      "durationUs": 7995601,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 7995601,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即为人物搬运完整休闲椅的正式展示画面，主体和构图均已就位，无需收紧起点。",
+      "endReason": "结尾仍处于正式坐躺体验展示状态，未出现正式内容退出迹象，无需提前结束。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "男子坐入休闲椅并向后躺靠体验。",
+        "seen": true,
+        "kind": "discrete",
+        "startUs": 3250000,
+        "doneUs": 4000000,
+        "endUs": 7995601,
+        "prepUs": [
+          0,
+          3000000
+        ],
+        "reason": "第14帧男子开始屈膝下坐，随后在第16至17帧坐定并靠入椅背。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process",
+        "experience_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M106",
+      "logicalCodes": [
+        "M106"
+      ],
+      "durationUs": 9113243,
+      "status": "reviewed_partial",
+      "startUs": 1518872,
+      "endUs": 9113243,
+      "headTrimUs": 1518872,
+      "tailTrimUs": 0,
+      "startReason": "图1至图4人物处于调整姿势并拿取、展开书本的过渡状态；图5起正式阅读画面真正建立。",
+      "endReason": "截至图23仍在持续阅读，正式内容尚未退出，因此终点保留至最后一张图。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "男子坐在懒人沙发上持续翻阅书籍阅读。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 1500000,
+        "doneUs": null,
+        "endUs": 9113243,
+        "prepUs": [
+          0,
+          1250000
+        ],
+        "reason": "前段人物从扶靠和拿书调整姿势，至第7帧开始稳定手持书籍阅读。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process",
+        "experience_process",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M107",
+      "logicalCodes": [
+        "M107"
+      ],
+      "durationUs": 5417211,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 5417211,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即为完整正式构图，人物已就位并开始阅读，未见调机位、遮挡或现场准备动作。",
+      "endReason": "结尾仍处于正式阅读和稳定运镜中，未出现正式表达退出、演员松懈、离场、撤镜或明显抖动。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "人物持续坐在懒人沙发上阅读书籍。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 5417211,
+        "prepUs": null,
+        "reason": "第1帧已明确看到人物坐定并正在翻阅书籍，阅读状态从开头持续存在。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "experience_process",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M108",
+      "logicalCodes": [
+        "M108"
+      ],
+      "durationUs": 5681701,
+      "status": "reviewed_partial",
+      "startUs": 0,
+      "endUs": 4625000,
+      "headTrimUs": 0,
+      "tailTrimUs": 1056701,
+      "startReason": "图1起人物、豆袋椅及阅读动作均已就位，画面可直接作为正式内容使用。",
+      "endReason": "以图21为正式内容的最后可用画面；图22起镜头明显撤离并使人物与产品构图退出，不再保留后续画面。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "男子持续坐在豆袋椅上阅读。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 4625000,
+        "prepUs": null,
+        "reason": "第1帧已经看到男子处于坐定并阅读的持续状态，没有需要等待的动作铺垫。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "experience_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M109",
+      "logicalCodes": [
+        "M109"
+      ],
+      "durationUs": 7947143,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 7947143,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即为完整可用的正式阅读画面，无需收紧起点。",
+      "endReason": "结尾人物仍在正式阅读，持续拉远属于画面运镜，未出现正式内容退出证据。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "男子持续坐在懒人沙发上阅读书籍。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 7947143,
+        "prepUs": null,
+        "reason": "第1帧人物已经坐定并持续低头阅读，没有看到动作开始前的等待或走入过程。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "experience_process",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M110",
+      "logicalCodes": [
+        "M110"
+      ],
+      "durationUs": 4071814,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 4071814,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即为完整可用的正式拍摄画面，无需收紧起点。",
+      "endReason": "末尾画面仍处于正式阅读状态，未出现明确的正片退出迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "男子坐在懒人沙发上持续阅读书籍。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 4071814,
+        "prepUs": null,
+        "reason": "第1张图中人物已经坐在沙发上并手持打开的书阅读，持续状态从开头即可见。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "experience_process",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M111",
+      "logicalCodes": [
+        "M111"
+      ],
+      "durationUs": 6305193,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 6305193,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即为构图稳定的沙发产品展示画面，正式运镜已建立，无需收紧起点。",
+      "endReason": "结尾仍在持续推近展示沙发，未出现运镜撤离或其他退出正式内容的迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续推近展示沙发的整体外观与软包细节。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 6305193,
+        "prepUs": null,
+        "reason": "首帧开始沙发已处于正式展示状态，随后画面持续向沙发推近并逐步突出其软包造型。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M112",
+      "logicalCodes": [
+        "M112"
+      ],
+      "durationUs": 7100544,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 7100544,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即为产品完整、清晰且无遮挡的正式展示画面。",
+      "endReason": "结尾仍在持续进行平稳的产品展示，未出现正式内容退出迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续缓慢横向移动，展示休闲椅的整体外观。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 7100544,
+        "prepUs": null,
+        "reason": "从第1帧开始椅子已处于完整展示状态，后续画面可见取景逐渐横向移动并露出更多窗帘区域。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M113",
+      "logicalCodes": [
+        "M113"
+      ],
+      "durationUs": 3996213,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 3996213,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "首帧已进入正式产品展示状态。",
+      "endReason": "末帧仍处于正式产品展示状态，未见正片退出迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "通过缓慢运镜持续展示休闲椅的整体造型和软垫细节。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 3996213,
+        "prepUs": null,
+        "reason": "第1帧起休闲椅已处于完整展示状态，随后镜头持续缓慢移动并突出产品。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M114",
+      "logicalCodes": [
+        "M114"
+      ],
+      "durationUs": 8692653,
+      "status": "reviewed_partial",
+      "startUs": 0,
+      "endUs": 6700582,
+      "headTrimUs": 0,
+      "tailTrimUs": 1992071,
+      "startReason": "图1已进入可直接使用的正式产品展示画面。",
+      "endReason": "图19仍保持完整产品展示；从图20起出现床铺侵入和撤镜趋势，至图23产品明显偏离画面，因此终点收紧至图19。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "通过缓慢横移持续展示休闲椅的外观和室内摆放效果。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 8692653,
+        "prepUs": null,
+        "reason": "第1帧起休闲椅已经完整可见，镜头从静态构图开始持续横向移动展示，没有需要等待的人物动作。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M115",
+      "logicalCodes": [
+        "M115"
+      ],
+      "durationUs": 5858889,
+      "status": "reviewed_partial",
+      "startUs": 0,
+      "endUs": 3783865,
+      "headTrimUs": 0,
+      "tailTrimUs": 2075024,
+      "startReason": "首帧产品和构图已就位，画面稳定且无明显调机位或遮挡。",
+      "endReason": "图16为沙发仍基本可辨识的最后阶段，随后镜头明显撤离至窗帘和地面，产品主体退出正式展示。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "镜头持续横向移动展示沙发的整体造型、软包细节和周围环境。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 5858889,
+        "prepUs": null,
+        "reason": "首帧沙发已经处于展示状态，镜头从一开始就持续向右横移，未见等待或调机位过程。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M116",
+      "logicalCodes": [
+        "M116"
+      ],
+      "durationUs": 7997959,
+      "status": "reviewed_partial",
+      "startUs": 2999232,
+      "endUs": 7997959,
+      "headTrimUs": 2999232,
+      "tailTrimUs": 0,
+      "startReason": "图1至图9人物仍处于前倾调整和准备动作，尚未形成正式体验画面；图10起人物已就位并开始正式体验。",
+      "endReason": "截至图23人物仍在休闲椅上保持后仰体验状态，未出现明确的正片退出迹象，因此保留至素材结尾。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "男子从前倾坐姿逐渐向后仰躺入休闲椅。",
+        "seen": true,
+        "kind": "discrete",
+        "startUs": 250000,
+        "doneUs": 4000000,
+        "endUs": 7997959,
+        "prepUs": [
+          0,
+          0
+        ],
+        "reason": "第2帧开始可见男子身体和头部继续向后移动，椅背随之展开，至第17帧基本后仰到位。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process",
+        "experience_process",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M117",
+      "logicalCodes": [
+        "M117"
+      ],
+      "durationUs": 4961270,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 4961270,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头画面已建立稳定构图，人物和休闲椅处于正式展示状态。",
+      "endReason": "结尾人物仍在椅上保持正式内容中的连续动作，未出现明确的正片退出信号。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "男子持续坐在白色休闲椅上使用手机。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 4961270,
+        "prepUs": null,
+        "reason": "第1帧人物已经坐在椅上并低头操作手机，连续使用状态从开头即已开始。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "experience_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M118",
+      "logicalCodes": [
+        "M118"
+      ],
+      "durationUs": 37463605,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 37463605,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即为稳定的正式展示构图，人物与产品已就位。",
+      "endReason": "结尾仍处于休闲椅体验展示状态，没有画面退出正式拍摄的明确证据。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "男子坐入休闲椅并向后躺靠体验椅子的坐躺功能。",
+        "seen": true,
+        "kind": "discrete",
+        "startUs": 6000000,
+        "doneUs": 7500000,
+        "endUs": 34125000,
+        "prepUs": [
+          0,
+          5250000
+        ],
+        "reason": "第9帧男子开始屈身坐下，第10至11帧完成坐定并向后躺靠；前面行走和站立属于动作铺垫。",
+        "stepUs": 750000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process",
+        "experience_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M119",
+      "logicalCodes": [
+        "M119"
+      ],
+      "durationUs": 12396485,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 12396485,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "首帧已是完整且可用的正式体验画面，无调机位、遮挡或准备状态。",
+      "endReason": "结尾仍保持正式体验和稳定构图，未出现明确的正片退出信号。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "人物持续体验并调节休闲椅靠背的后仰角度。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 12396485,
+        "prepUs": null,
+        "reason": "首帧人物已经坐在椅上并处于后仰调节过程，随后椅背角度持续发生变化。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process",
+        "experience_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M120",
+      "logicalCodes": [
+        "M120"
+      ],
+      "durationUs": 6567302,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 6567302,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "首帧已进入正式展示状态，产品与人物就位且画面可用。",
+      "endReason": "末帧仍处于连续正式展示运镜中，未出现明确的正片退出迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "人物坐在休闲椅上持续旋转座椅，展示椅身和底座。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 6567302,
+        "prepUs": null,
+        "reason": "首帧座椅和人物已处于体验状态，后续画面中椅身相对镜头持续改变方向，可见旋转过程。",
+        "stepUs": 250000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process",
+        "experience_process"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    },
+    {
+      "code": "M121",
+      "logicalCodes": [
+        "M121"
+      ],
+      "durationUs": 12762608,
+      "status": "reviewed_entire",
+      "startUs": 0,
+      "endUs": 12762608,
+      "headTrimUs": 0,
+      "tailTrimUs": 0,
+      "startReason": "开头即已进入正式拍摄状态，人物和产品完整就位，画面无遮挡。",
+      "endReason": "结尾仍保持正式使用展示状态，未出现退出正片的画面迹象。",
+      "reviewed": true,
+      "usedAudioEvidence": false,
+      "reviewStatus": "reviewed",
+      "action": {
+        "description": "人物坐在休闲椅上使用手机，椅子持续旋转展示不同角度。",
+        "seen": true,
+        "kind": "continuous",
+        "startUs": 0,
+        "doneUs": null,
+        "endUs": 12762608,
+        "prepUs": null,
+        "reason": "第1帧人物已经坐在椅上使用手机，椅子处于正式展示状态，后续画面可见椅子持续改变朝向。",
+        "stepUs": 300000
+      },
+      "folders": [
+        "atmosphere_opening",
+        "selling_process",
+        "experience_process",
+        "atmosphere_ending"
+      ],
+      "classification": "assigned",
+      "speech": {}
+    }
+  ]
+}

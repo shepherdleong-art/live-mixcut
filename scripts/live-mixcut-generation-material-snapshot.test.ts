@@ -235,9 +235,9 @@ try {
   });
   // 人工区间必须覆盖实际原声；切掉半个词的区间由排时间检查明确拒绝。
   await setRange(m1Asset, 200_000, 1_680_000);
-  await setRange(p1a, 300_000, 1_000_000);
-  await setRange(p1b, 300_000, 1_000_000);
-  await setRange(p3, 300_000, 1_000_000);
+  await setRange(p1a, 100_000, 1_900_000);
+  await setRange(p1b, 100_000, 1_900_000);
+  await setRange(p3, 100_000, 1_900_000);
 
   const script = await importScript(mixedBatch, [[12, '抖音', 4, 9, 'M1 P2 P1 P3', '坐得稳。\n轻松擦洗。\n很结实。']]);
   const settings = await saveSettings(mixedBatch, script.id, 'mixed', ['1:2']);

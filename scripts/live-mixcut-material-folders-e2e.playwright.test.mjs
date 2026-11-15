@@ -208,46 +208,59 @@ const fixture = https.createServer({ cert: fs.readFileSync(cert), key: fs.readFi
     const call = { kind: '', model: payload.model, sourceName, at: new Date().toISOString() };
     let answer;
     if (Array.isArray(content)) {
-      call.kind = 'vision';
-      call.images = content.filter(part => part.type === 'image_url').length;
       const images = content.filter(part => part.type === 'image_url');
-      assert(images.length > 0, '真实抽帧必须上传图片');
-      for (const image of images) {
-        assert(image.image_url.url.startsWith('data:image/jpeg;base64,'));
-        assert.equal((await sharp(Buffer.from(image.image_url.url.split(',')[1], 'base64')).metadata()).format, 'jpeg');
-      }
-      calls.push(call);
-      const gate = holds.find(item => !item.used && item.match(call));
-      if (gate) {
-        gate.used = true;
-        gate.notifyEntered();
-        await gate.released.promise;
-      }
-      const failures = visionFailures.get(visionBehavior(sourceName).key) ?? 0;
-      if (failures > 0) {
-        visionFailures.set(visionBehavior(sourceName).key, failures - 1);
-        call.status = 500;
-        if (!response.destroyed) {
-          response.writeHead(500, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { message: '注入必要分析缺口' } }));
+      if (textContent.includes('这次不是看整套全片图片')) {
+        // 票 03：整段初判后的首尾局部复核，只回局部图片和复核结构。
+        call.kind = 'review';
+        call.images = images.length;
+        calls.push(call);
+        assert(images.length > 0 && images.length <= 50, '复核只发首尾局部图片且不超上限');
+        answer = { kind: 'entire', startFrame: 1, endFrame: images.length,
+          startEvidence: ['首尾仍是正式内容'], endEvidence: ['首尾仍是正式内容'],
+          startReason: '首帧已进入正式状态', endReason: '尾帧仍属正式内容', reason: '复核确认整段', audioUsed: false };
+      } else {
+        call.kind = 'vision';
+        call.images = images.length;
+        assert(images.length > 0, '真实抽帧必须上传图片');
+        for (const image of images) {
+          assert(image.image_url.url.startsWith('data:image/jpeg;base64,'));
+          assert.equal((await sharp(Buffer.from(image.image_url.url.split(',')[1], 'base64')).metadata()).format, 'jpeg');
         }
-        return;
+        calls.push(call);
+        const gate = holds.find(item => !item.used && item.match(call));
+        if (gate) {
+          gate.used = true;
+          gate.notifyEntered();
+          await gate.released.promise;
+        }
+        const failures = visionFailures.get(visionBehavior(sourceName).key) ?? 0;
+        if (failures > 0) {
+          visionFailures.set(visionBehavior(sourceName).key, failures - 1);
+          call.status = 500;
+          if (!response.destroyed) {
+            response.writeHead(500, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { message: '注入必要分析缺口' } }));
+          }
+          return;
+        }
+        const behavior = visionBehavior(sourceName);
+        answer = {
+          summary: behavior.summary,
+          sellingPoints: behavior.key === 'multi' ? ['半青皮耐刮'] : [],
+          semanticTags: ['实拍合成', behavior.key],
+          qualityIssues: [],
+          coverFrames: [1],
+          effectiveRange: { kind: 'partial', startFrame: 2, endFrame: images.length,
+            startEvidence: ['第二帧开始正式展示'], endEvidence: ['展示结束'], reason: '第一帧是铺垫' },
+          action: {
+            description: behavior.summary, seen: true, kind: 'continuous',
+            startFrame: 2, doneFrame: null, endFrame: images.length,
+            prepFrames: [1, 1], reason: '第一帧是铺垫，第二帧开始展示',
+          },
+          speech: { onCamera: behavior.onCamera, reason: behavior.onCamera === 'yes' ? '人物明确对镜头说话' : '没有对镜说话' },
+          folders: behavior.folders,
+        };
+        call.status = 200;
       }
-      const behavior = visionBehavior(sourceName);
-      answer = {
-        summary: behavior.summary,
-        sellingPoints: behavior.key === 'multi' ? ['半青皮耐刮'] : [],
-        semanticTags: ['实拍合成', behavior.key],
-        qualityIssues: [],
-        coverFrames: [1],
-        action: {
-          description: behavior.summary, seen: true, kind: 'continuous',
-          startFrame: 2, doneFrame: null, endFrame: images.length,
-          prepFrames: [1, 1], reason: '第一帧是铺垫，第二帧开始展示',
-        },
-        speech: { onCamera: behavior.onCamera, reason: behavior.onCamera === 'yes' ? '人物明确对镜头说话' : '没有对镜说话' },
-        folders: behavior.folders,
-      };
-      call.status = 200;
     } else if (textContent.includes('这段素材没有重新抽帧')) {
       call.kind = 'classify';
       calls.push(call);

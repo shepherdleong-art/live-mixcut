@@ -108,7 +108,9 @@ try {
   const { seedLiveMixcutProjects } = await import('./live-mixcut-test-helpers.ts');
   seedLiveMixcutProjects(options, ['p']);
   assert.equal((await checkBatchProductionReadiness(options)).available, true);
-  assert.equal(readLiveMixcutAppliedVersions(db).at(-1), 17, '原始口播资料表采用追加迁移 v17');
+  const appliedVersions = readLiveMixcutAppliedVersions(db);
+  assert.ok(appliedVersions.includes(17), '原始口播资料表采用追加迁移 v17');
+  assert.equal(appliedVersions.at(-1), 18, '用途八类采用追加迁移 v18');
 
   let colorCursor = 0x202020;
   async function video(name: string, withAudio: boolean, seconds = 3): Promise<string> {

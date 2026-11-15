@@ -52,6 +52,7 @@ try {
   }, 'PATCH'), route));
   const manualId = notes.items[0].profile.id;
   let visualCalls = 0;
+  let reviewCalls = 0;
   let filenameCalls = 0;
   let holdVisual = false;
   let enteredVisual: (() => void) | undefined;
@@ -64,10 +65,17 @@ try {
       filenameCalls++;
       return Response.json({ choices: [{ message: { content: '{}' } }] });
     }
-    visualCalls++;
     const prompt = content.find((part: { type: string }) => part.type === 'text').text;
-    const total = Number(prompt.match(/给出 (\d+) 张图/)[1]);
     const frames = content.filter((part: { type: string }) => part.type === 'image_url');
+    if (prompt.includes('这次不是看整套全片图片')) {
+      // 票 03：整段初判后的首尾局部复核，只返回局部图片和复核结构。
+      reviewCalls++;
+      assert(frames.length > 0 && frames.length <= 50, '复核只发首尾局部图片且不超过全片上限');
+      return Response.json({ choices: [{ message: { content: JSON.stringify({ kind: 'entire', startFrame: 1, endFrame: frames.length,
+        startEvidence: ['整段可用'], endEvidence: ['整段可用'], startReason: '', endReason: '', reason: '复核确认整段', audioUsed: false }) } }] });
+    }
+    visualCalls++;
+    const total = Number(prompt.match(/给出 (\d+) 张图/)[1]);
     assert.equal(frames.length, total);
     assert(frames.length > 0, 'the real frame extractor must supply images');
     for (const frame of frames) assert.equal((await sharp(Buffer.from(frame.image_url.url.split(',')[1], 'base64')).metadata()).format, 'jpeg');
@@ -76,18 +84,22 @@ try {
       await new Promise<void>(resolve => { releaseVisual = resolve; });
     }
     return Response.json({ choices: [{ message: { content: JSON.stringify({ summary: '实际抽帧的蓝色画面', sellingPoints: [], semanticTags: [],
-      action: { description: '蓝色画面', kind: 'continuous', startFrame: 1, endFrame: total }, qualityIssues: [], coverFrames: [],
+      action: { description: '蓝色画面', kind: 'continuous', startFrame: 1, endFrame: total },
+      effectiveRange: { kind: 'entire', startFrame: 1, endFrame: total, startEvidence: ['整段可用'], endEvidence: ['整段可用'], reason: '整段正式内容' },
+      qualityIssues: [], coverFrames: [],
       folders: [],
     }) } }] });
   };
   notes = await read(await materials.POST(json(url, { expectedRevision: notes.revision, visionProviderId: provider.id }), route));
   assert.equal(visualCalls, 1, 'manual descriptions must not prevent required visual range analysis');
+  assert.equal(reviewCalls, 1, '整段初判自动补一次首尾局部复核');
   assert.equal(filenameCalls, 0, '文件名整理由程序直接读，不调用文字模型');
   assert(notes.items[0].analysis?.usableOutUs > 0, 'public results expose the real analysed usable range');
   assert.equal(notes.items[0].profile.id, manualId, 'visual range metadata preserves the authoritative manual profile');
   assert.equal(notes.items[0].profile.content.description, '人工说明先保存');
   assert.deepEqual(notes.run.progress, {
     organize: { total: 1, done: 1, failed: 0 }, video: { total: 1, done: 1, failed: 0 },
+    review: { total: 1, done: 1, failed: 0 },
     speech: { total: 0, done: 0, failed: 0, noSpeech: 0, noAudio: 0, unconfigured: 0 },
     classify: { total: 1, done: 1, failed: 0, empty: 1, unknown: 0, manual: 0 },
   });
