@@ -384,6 +384,7 @@ assert.equal(unknownVoice.status, 'needs_evidence');
 assert.equal(unknownVoice.route, 'unknown');
 assert.equal(unknownVoice.finalRangeUs, null, 'ASR 有文字也不能把未知口径当成口播或非口播');
 assert.match(unknownVoice.pendingReasons.join('\n'), /口播身份/);
+assert.deepEqual(readAutomaticVideoBoundaryFacts({ automaticFacts: unknownVoice.facts }).issues, []);
 
 const unconfirmed = decideLunaMaterialBoundary({
   ...visualEvidence(0, 7_800_000),
@@ -435,7 +436,7 @@ const mismatchedTranscript = decideLunaMaterialBoundary({
   speech: {
     status: 'transcribed',
     text: '普通聊天',
-    words: [{ text: 'OK cut', startUs: 8_400_000, endUs: 8_800_000 }],
+    words: [{ text: 'OK cut', startUs: 6_400_000, endUs: 6_800_000 }],
     reference: asrReference,
   },
 });
@@ -451,6 +452,7 @@ const voiceFailure = decideLunaMaterialBoundary({
 assert.equal(voiceFailure.status, 'failed');
 assert.equal(voiceFailure.facts?.failure?.stage, 'asr');
 assert.equal(voiceFailure.finalRangeUs, null);
+assert.deepEqual(readAutomaticVideoBoundaryFacts({ automaticFacts: voiceFailure.facts }).issues, []);
 
 const voiceUnconfigured = decideLunaMaterialBoundary({
   ...evidence,
@@ -477,6 +479,7 @@ const allClapper = decideLunaMaterialBoundary({
 assert.equal(allClapper.status, 'needs_manual');
 assert.equal(allClapper.finalRangeUs, null, '全是口令时不能把完整转写当作正式台词');
 assert.match(allClapper.pendingReasons.join('\n'), /没有正式台词/);
+assert.deepEqual(readAutomaticVideoBoundaryFacts({ automaticFacts: allClapper.facts }).issues, []);
 
 const shortFrames = decideLunaMaterialBoundary(commandSpeech(
   'action. cut.',
@@ -489,6 +492,7 @@ assert.equal(shortFrames.status, 'needs_manual');
 assert.equal(shortFrames.finalRangeUs?.endUs, 1_521_000);
 assert.equal(shortFrames.renderRangeUs, null, '0.52 秒不一定等于 13 个完整帧');
 assert.match(shortFrames.pendingReasons.join('\n'), /不足 13 个完整输出帧/);
+assert.deepEqual(readAutomaticVideoBoundaryFacts({ automaticFacts: shortFrames.facts }).issues, []);
 
 const thirteenFrames = decideLunaMaterialBoundary(commandSpeech(
   'action. cut.',

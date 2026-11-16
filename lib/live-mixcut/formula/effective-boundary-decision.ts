@@ -45,6 +45,10 @@ export interface DecideLunaMaterialBoundaryInput {
   voice: EffectiveBoundaryVoice;
   plannedLine?: string | null;
   speech?: EffectiveBoundarySpeech | null;
+  /**
+   * Real decoded video stream. `startUs/endUs` retain source PTS for audit;
+   * all evidence and output ranges use elapsed media time `0..durationUs`.
+   */
   videoStream: VideoAutomaticBoundaryCacheIdentity['videoStream'];
   cacheIdentity: Omit<VideoAutomaticBoundaryCacheIdentity, 'videoStream'>;
   coarseLocation: VideoAutomaticBoundaryCoarseLocation;
@@ -216,12 +220,15 @@ function automaticDecision(
   };
 }
 
-function pendingEdge(reason: string): VideoAutomaticBoundaryFacts['edges']['start'] {
+function pendingEdge(
+  reason: string,
+  field: 'start' | 'end',
+): VideoAutomaticBoundaryFacts['edges']['start'] {
   return {
     source: 'visual_review_inset',
     status: 'pending',
     basisUs: null,
-    offsetUs: null,
+    offsetUs: field === 'start' ? 1_000_000 : -1_000_000,
     finalUs: null,
     reference: null,
     reason,
@@ -272,8 +279,8 @@ function visualDecision(input: DecideLunaMaterialBoundaryInput): LunaMaterialBou
       asr: asrFact(input.speech),
       commands: { start: null, end: null },
       edges: {
-        start: { ...pendingEdge(startIssue ?? '等待端点合成'), reference: input.startReview.reference },
-        end: { ...pendingEdge(endIssue ?? '等待端点合成'), reference: input.endReview.reference },
+        start: { ...pendingEdge(startIssue ?? '等待端点合成', 'start'), reference: input.startReview.reference },
+        end: { ...pendingEdge(endIssue ?? '等待端点合成', 'end'), reference: input.endReview.reference },
       },
       audio: audioFact(input.speech),
       failure: null,
@@ -371,7 +378,7 @@ function speechGapDecision(
     endReview: input.endReview,
     asr,
     commands: { start: null, end: null },
-    edges: { start: pendingEdge(reason), end: pendingEdge(reason) },
+    edges: { start: pendingEdge(reason, 'start'), end: pendingEdge(reason, 'end') },
     audio: audioFact(input.speech),
     failure: failed ? { stage: 'asr', code: 'asr_failed', message: reason } : null,
   });
@@ -573,7 +580,7 @@ function nonSpeechDecision(input: DecideLunaMaterialBoundaryInput): LunaMaterial
     source: 'visual_review_inset',
     status: startIssue ? 'pending' : 'resolved',
     basisUs: input.startReview.endpointUs,
-    offsetUs: startIssue ? null : 1_000_000,
+    offsetUs: 1_000_000,
     finalUs: startIssue ? null : finalRangeUs?.startUs ?? null,
     reference: input.startReview.reference,
     reason: startIssue ?? '按 Luna 复核入点向内保留 1 秒',
@@ -586,7 +593,7 @@ function nonSpeechDecision(input: DecideLunaMaterialBoundaryInput): LunaMaterial
     source: 'visual_review_inset',
     status: endIssue ? 'pending' : 'resolved',
     basisUs: input.endReview.endpointUs,
-    offsetUs: endIssue ? null : -1_000_000,
+    offsetUs: -1_000_000,
     finalUs: endIssue ? null : finalRangeUs?.endUs ?? null,
     reference: input.endReview.reference,
     reason: endIssue ?? '按 Luna 复核出点向内保留 1 秒',
@@ -664,7 +671,7 @@ function unknownVoiceDecision(input: DecideLunaMaterialBoundaryInput): LunaMater
     endReview: input.endReview,
     asr: asrFact(input.speech),
     commands: { start: null, end: null },
-    edges: { start: pendingEdge(reason), end: pendingEdge(reason) },
+    edges: { start: pendingEdge(reason, 'start'), end: pendingEdge(reason, 'end') },
     audio: audioFact(input.speech),
     failure: null,
   });
