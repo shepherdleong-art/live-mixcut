@@ -3,6 +3,7 @@
 日期：2026-11-17
 任务：[ticket 07](../../.scratch/luna-material-boundaries/issues/07-workflow-regression.md)
 基线：`c5855ea81d272d444a08e6a222e141135e5279de`
+集成复验 tip：`1834417`（`spec/luna-material-boundaries`，快进合并）
 环境：Windows，Node 22.22.3，隔离临时数据根
 
 ## 结论
@@ -77,6 +78,10 @@ node scripts/live-mixcut-port/run-tests.mjs --all
 
 结果：`121/123 通过`。业务相关测试全部通过，包括票 01–06 的边界契约、决策、采样、媒体、
 服务、编排、资料详情、快照、排时间、渲染、打包、viral 和本次整链。
+
+同一命令在快进后的集成分支 tip `1834417` 上再次执行，结果仍为 `121/123 通过`，失败项与失败
+签名完全相同。集成复验还包括：`npm run typecheck` 通过、`npm run lint` 为 `0 errors,
+34 warnings`、`npm run build` 通过，以及详情页 Playwright 烟测通过。
 
 两个失败均不由本票文件修改：
 
