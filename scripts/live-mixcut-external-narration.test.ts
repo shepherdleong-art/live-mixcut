@@ -44,7 +44,7 @@ try {
   await runFfmpeg(['-f', 'lavfi', '-i', 'sine=frequency=880:duration=2', '-ar', '48000', '-ac', '2', '-c:a', 'pcm_s16le', '-y', voice]);
   const assetId = await registerManagedCopy(db, 'p', { sourcePath: video });
   registerFormulaAssetBinding(db, 'p', batchId, { assetId, sourcePath: 'G1_静物.mp4' });
-  await seedFormulaMaterialAnalysis({ db }, 'p', batchId);
+  await seedFormulaMaterialAnalysis({ db }, 'p', batchId, { fullRanges: true });
   const book = new ExcelJS.Workbook();
   book.addWorksheet('脚本').addRows([['序号', '平台', '镜头数', '预估时长(s)', '画面分镜(逻辑镜号组合)', '脚本文案'],
     [12, '抖音', 1, 16, 'G1', '坐得稳。靠背舒服。']]);

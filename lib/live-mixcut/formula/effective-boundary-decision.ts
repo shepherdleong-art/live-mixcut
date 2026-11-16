@@ -558,8 +558,13 @@ function nonSpeechDecision(input: DecideLunaMaterialBoundaryInput): LunaMaterial
 
   const startBasisUs = startCommand?.endUs ?? (needStartVisual ? input.startReview.endpointUs! : null);
   const endBasisUs = endCommand?.startUs ?? (needEndVisual ? input.endReview.endpointUs! : null);
-  const reviewedRangeUs = startBasisUs !== null && endBasisUs !== null
+  const reviewedCandidateUs = startBasisUs !== null && endBasisUs !== null
     ? { startUs: startBasisUs, endUs: endBasisUs } : null;
+  const reviewedRangeUs = reviewedCandidateUs
+    && reviewedCandidateUs.startUs >= 0
+    && reviewedCandidateUs.endUs <= durationUs
+    && reviewedCandidateUs.endUs > reviewedCandidateUs.startUs
+    ? reviewedCandidateUs : null;
   const finalRangeUs = reviewedRangeUs ? {
     startUs: startCommand ? startBasisUs! : startBasisUs! + 1_000_000,
     endUs: endCommand ? endBasisUs! : endBasisUs! - 1_000_000,
@@ -612,13 +617,16 @@ function nonSpeechDecision(input: DecideLunaMaterialBoundaryInput): LunaMaterial
   };
 
   if (!reviewedRangeUs) {
+    const evidenceComplete = !startIssue && !endIssue;
     return automaticDecision(input, {
-      status: 'needs_evidence',
+      status: evidenceComplete ? 'needs_manual' : 'needs_evidence',
       route,
       reviewedRangeUs: null,
       finalRangeUs: null,
       renderRangeUs: null,
-      pendingReasons: reasons.length ? reasons : ['缺少决定该端边界的证据'],
+      pendingReasons: reasons.length ? reasons
+        : evidenceComplete ? ['逐端证据合成后的范围顺序非法或超出真实视频流；不扩大范围']
+          : ['缺少决定该端边界的证据'],
       warnings,
     }, factsBase);
   }

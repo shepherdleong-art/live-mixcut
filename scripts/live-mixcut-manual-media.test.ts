@@ -63,7 +63,7 @@ try {
     voiceReplacementId = await registerManagedCopy(db, 'p', { sourcePath: voice });
     registerFormulaAssetBinding(db, 'p', batchId, { assetId: voiceReplacementId, sourcePath: 'VO2_口播.mp4' });
   }
-  await seedFormulaMaterialAnalysis({ db }, 'p', batchId);
+  await seedFormulaMaterialAnalysis({ db }, 'p', batchId, { fullRanges: true });
   const baseRevision = manualSpeechMedia ? 4 : 3;
   const originalFormula = 'VO1 G1 G2';
   const book = new ExcelJS.Workbook();

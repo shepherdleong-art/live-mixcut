@@ -366,6 +366,12 @@ function freezeOne(note: FormulaMaterialNoteItem, manual: FormulaSavedAssetRange
     state.pendingReasons = ['人工有效片段必须只有一个合法连续区间'];
     return state;
   }
+  if (note.analysis?.boundaryVersion === 'unknown') {
+    const state = baseState(note, contentFingerprint, durationUs);
+    state.status = 'unknown';
+    state.pendingReasons = ['无法识别自动边界事实版本'];
+    return state;
+  }
 
   if (automatic) {
     const version = readStoredVideoBoundaryVersion(automatic);

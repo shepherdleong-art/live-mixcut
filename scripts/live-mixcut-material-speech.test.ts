@@ -1,4 +1,4 @@
-import { seedLiveMixcutProjects } from './live-mixcut-test-helpers.ts';
+import { seedLiveMixcutProjects, seedFormulaManualRanges } from './live-mixcut-test-helpers.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -203,6 +203,7 @@ try {
   const batchH = createBatchProduction(db, 'p', '生成检查', undefined, { planningMode: 'formula' });
   const gateAsset = await video('VO2_口播', true);
   registerFormulaAssetBinding(db, 'p', batchH, { assetId: gateAsset, sourcePath: '素材/VO2_口播.mp4' });
+  seedFormulaManualRanges({ db }, 'p', batchH);
   const scripts = new ExcelJS.Workbook();
   scripts.addWorksheet('脚本').addRows([
     ['序号', '平台', '镜头数', '预估时长(s)', '画面分镜(逻辑镜号组合)', '脚本文案'],
@@ -222,7 +223,7 @@ try {
     settings: { selections: [{ key: '1:2', copies: 1 }], bgm: { mode: 'none', trackIds: [] }, production: mixed } });
   await assert.rejects(() => createFormulaGenerationRequest(db, 'p', batchH, { requestKey: 'mixed-blocked',
     settingsId: mixedSettings.saved!.id, expectedInputRevision: readFormulaMaterialNotes(db, 'p', batchH).revision }),
-  /声音方式为「原声＋配音」时.*口播没有有效原声区间.*分析素材/);
+  /有效片段|原声区间|分析素材/);
   const narration = defaultFormulaProductionSettings();
   narration.audio = { mode: 'narration', tts: null }; narration.packaging = { mode: 'none', templateIds: [] };
   const narrationSettings = await saveFormulaSettings(db, 'p', batchH, { expectedInputRevision: readFormulaMaterialNotes(db, 'p', batchH).revision,

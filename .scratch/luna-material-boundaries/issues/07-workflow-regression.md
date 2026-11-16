@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: pending
+Execution: claimed
 Blocked by: 05, 06
 
 # 07 · 在既有完整业务入口验收新旧流程

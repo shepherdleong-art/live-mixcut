@@ -133,7 +133,7 @@ try {
   material.expectedInputRevision = 4;
   assert.equal(getBatchProduction(db, 'p', material.batchId)?.currentVersionId, null);
   const manualBoundary = await saveFormulaMaterialDetails(db, 'p', material.batchId, {
-    assetId, range: { expectedRevision: 0, inUs: 500_000, outUs: 2_500_000 },
+    assetId, range: { expectedRevision: 1, inUs: 500_000, outUs: 2_500_000 },
   });
   assert(manualBoundary.change?.range, '旧画面观察不能冒充新边界；测试用人工范围满足生成前检查');
   material.expectedInputRevision = 5;

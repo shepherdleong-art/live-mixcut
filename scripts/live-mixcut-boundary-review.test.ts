@@ -173,9 +173,6 @@ try {
     }
   }
 
-  let persistedReview: { bindingId: string; beforeStatus: string; afterStartUs: number; afterEndUs: number;
-    audioUsed: boolean } | null = null;
-
   // 1) 局部复核窗口：只覆盖首尾，各 12 张，总数不超过全片上限。
   {
     const windows = videoBoundaryReviewWindows(60 * US);

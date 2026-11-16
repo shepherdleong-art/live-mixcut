@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import fs from 'node:fs';
 import {
   LUNA_COARSE_METHOD, LUNA_ENDPOINT_METHOD,
   LUNA_ENDPOINT_PROMPT_METHOD, LUNA_PARSER_METHOD, LUNA_SAMPLING_METHOD,
@@ -40,6 +41,22 @@ import {
 export const FORMULA_LUNA_PROJECT_SCOPE_PREFIX = 'project:';
 const FORMULA_LUNA_FINAL_METHOD = 'formula-luna-binding-final/1';
 
+function waitForStage<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<T>((resolve, reject) => {
+    const cleanup = () => signal.removeEventListener('abort', onAbort);
+    const onAbort = () => {
+      cleanup();
+      reject(signal.reason);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    operation.then(
+      value => { cleanup(); resolve(value); },
+      error => { cleanup(); reject(error); },
+    );
+  });
+}
+
 export function formulaLunaProjectTaskScope(projectId: string): string {
   return `${FORMULA_LUNA_PROJECT_SCOPE_PREFIX}${projectId}`;
 }
@@ -70,7 +87,7 @@ export function formulaLunaAsrEvidenceIdentity(entry: FormulaSourceSpeechCache |
 }
 
 export function formulaLunaAsrReference(entry: FormulaSourceSpeechCache | null | undefined): VideoAutomaticBoundaryReference | null {
-  if (!entry) return null;
+  if (!entry || entry.status !== 'transcribed') return null;
   return {
     kind: 'asr',
     method: `${SOURCE_SPEECH_CLEAN_METHOD}+${entry.transcriptionIdentity?.adapterVersion ?? entry.status}`,
@@ -444,16 +461,31 @@ export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): P
     && (!strictCommands.valid || (!strictCommands.start || !strictCommands.end));
 
   let prepared: LunaPreparedVideo | null = null;
+  const assertSourceUnchanged = () => {
+    if (!prepared) return;
+    let stat: fs.Stats;
+    try {
+      stat = fs.statSync(input.filePath);
+    } catch {
+      throw new Error('原片在 Luna 分析期间已不可用，本次边界结果未保存');
+    }
+    if (stat.size !== prepared.source.size || stat.mtimeMs !== prepared.source.mtimeMs) {
+      throw new Error('原片在 Luna 分析期间发生变化，本次边界结果未保存');
+    }
+  };
   if (visualRequired) {
     if (!input.stages) {
       return failureDecision(input, '缺少 Luna 画面复核服务；请选择支持图片输入的模型后重试',
         () => boundaryProvider({ stages: null, existing: input.existingDecision, speech: input.speechEntry, visualRequired: true }));
     }
     try {
-      prepared = await input.stages.prepareVideo({ filePath: input.filePath, signal: input.signal });
+      prepared = await input.callStage(stageSignal => waitForStage(
+        input.stages!.prepareVideo({ filePath: input.filePath, signal: stageSignal }), stageSignal,
+      ));
       input.signal.throwIfAborted();
       input.assertActive();
       input.assertCurrent();
+      assertSourceUnchanged();
     } catch (error) {
       input.signal.throwIfAborted();
       const message = error instanceof Error ? error.message : String(error);
@@ -475,7 +507,8 @@ export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): P
     let last: T | null = null;
     try {
       return await input.callStage(async stageSignal => {
-        const fact = await operation(stageSignal);
+        const fact = await waitForStage(operation(stageSignal), stageSignal);
+        assertSourceUnchanged();
         last = fact;
         if (retryableRateLimit(fact)) {
           throw new Error(fact.failure?.message ?? 'Luna 阶段触发限流');
@@ -533,6 +566,7 @@ export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): P
     }
   }
 
+  assertSourceUnchanged();
   const provider = boundaryProvider({
     stages: input.stages,
     existing: input.existingDecision,

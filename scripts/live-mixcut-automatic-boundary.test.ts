@@ -8,6 +8,11 @@ import type { VideoContentAnalysis, VideoContentModel } from '../lib/media-core/
 import type { FormulaGenerationRequest } from '../lib/live-mixcut/formula/generation.ts';
 import type { FormulaSelection } from '../lib/live-mixcut/formula/selection.ts';
 
+/**
+ * Historical direct-caller compatibility. The production analysis endpoint
+ * always supplies the Luna boundary route; current end-to-end coverage lives
+ * in `live-mixcut-luna-workflow-regression.test.ts`.
+ */
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'automatic-boundary-'));
 process.env.CREATIVE_STUDIO_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
@@ -68,7 +73,7 @@ try {
   let asrCalls = 0;
   const model = (seconds = 10): VideoContentModel => ({ ...provider,
     analyze: async () => { visionCalls += 1; return observed(seconds); },
-    reviewBoundary: async () => { reviewCalls += 1; throw new Error('当前规则不能调用视觉复核'); } });
+    reviewBoundary: async () => { reviewCalls += 1; throw new Error('legacy direct caller keeps the retired adapter unused'); } });
   globalThis.fetch = async (url, init) => {
     assert.match(String(url), /^https:\/\/boundary-fixture\.test\//);
     const audio = Buffer.from(await ((init!.body as FormData).get('file') as Blob).arrayBuffer());
@@ -87,7 +92,8 @@ try {
   const silent = await video();
   const silentRun = await analyze(silent.id, model());
   assert.equal(silentRun.run?.state, 'completed', JSON.stringify(silentRun.run?.errors));
-  assert.deepEqual([readItem(silent.assetId).usableInUs, readItem(silent.assetId).usableOutUs], [US, 9 * US]);
+  assert.deepEqual([readItem(silent.assetId).usableInUs, readItem(silent.assetId).usableOutUs], [US, 9 * US],
+    'legacy direct callers preserve their frozen pre-Luna default');
   assert.equal(readItem(silent.assetId).automaticBoundary?.policy?.audioStatus, 'no_audio_stream');
   assert.equal(asrCalls, 0, '无音轨不调用识别');
   await analyze(silent.id, null);
@@ -209,7 +215,7 @@ try {
   assert.equal(readItem(cancelled.assetId).automaticBoundary?.evidence.usedAudioEvidence, false);
   globalThis.fetch = successfulFetch;
   assert.equal(reviewCalls, 0);
-  console.log('automatic boundary workflow: nonvoice ASR/cache/default/cues/manual/frozen/scheduling/short passed');
+  console.log('automatic boundary legacy compatibility: direct-call defaults/cues/manual/frozen/scheduling/short passed');
 } finally {
   globalThis.fetch = originalFetch;
   db.close();

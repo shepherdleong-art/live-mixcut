@@ -455,7 +455,8 @@ try {
   assert.equal(redItem.plannedLine, '老计划台词', '计划台词升级后可读');
   assert.equal(redItem.voiceType, 'yes');
   assert.equal(redItem.voiceTypeSource, 'planned_line');
-  assert.deepEqual([redItem.usableInUs, redItem.usableOutUs], [100_000, 1_100_000], '人工有效片段升级后可读');
+  assert.deepEqual([redItem.usableInUs, redItem.usableOutUs], [120_000, 1_080_000],
+    '人工有效片段升级后按 25 fps 向内对齐完整帧');
   assert.equal(redItem.range?.ranges[0].label, '旧人工片段');
   assert.equal(redItem.analysis?.description, '旧画面分析', 'v3 画面缓存升级后可读');
   const sourceView = redItem.sources.find(source => source.bindingId === 'binding-red-g1')!;
