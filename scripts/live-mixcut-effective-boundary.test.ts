@@ -141,7 +141,8 @@ try {
     assert.deepEqual(pickFormulaUsableRange(analysisFor(
       { kind: 'entire', startFrame: 1, endFrame: 17, startEvidence: [], endEvidence: [], reason: '' },
       { summary: '整段产品展示' })), { inUs: 0, outUs: 4 * US });
-    assert.equal(formulaMaterialAnalysisGap(db, 'p', batch, ['M57']).missingSources, 0);
+    assert.equal(formulaMaterialAnalysisGap(db, 'p', batch, ['M57']).missingSources, 1,
+      '旧视觉边界可浏览，但不能冒充新 Luna 流程完成');
   }
 
   // b) M56 类持续人物状态：整段都是正式表演时整段有效是合法结果，动作打点照常保存。
@@ -237,7 +238,8 @@ try {
     assert.deepEqual([item.usableInUs, item.usableOutUs], [US, 3 * US], '视觉未给边界时照常使用本地规则');
     assert.equal(item.description, '边界缺失但画面说明可保留', '说明等其他资料仍保留');
     assert.deepEqual(item.folders, ['selling_process'], '用途资料仍保留');
-    assert.equal(formulaMaterialAnalysisGap(db, 'p', batch, ['G9']).missingSources, 0, '本地边界已完成');
+    assert.equal(formulaMaterialAnalysisGap(db, 'p', batch, ['G9']).missingSources, 1,
+      '旧视觉边界仍是新流程缺口');
     const detail = notes.items.find(candidate => candidate.bindingId === binding.id)!;
     assert.equal(detail.analysis?.boundary?.status, 'automatic');
     assert.equal(detail.profile?.content.description, '边界缺失但画面说明可保留');
@@ -250,7 +252,7 @@ try {
     const repaired = readFormulaMaterialView(db, 'p', batch).items.find(candidate => candidate.assetId === asset)!;
     assert.equal(repaired.analysis?.boundary?.status, 'automatic', '再次分析仍使用本地规则');
     assert.deepEqual([repaired.usableInUs, repaired.usableOutUs], [US, 3 * US]);
-    assert.equal(formulaMaterialAnalysisGap(db, 'p', batch, ['G9']).missingSources, 0);
+    assert.equal(formulaMaterialAnalysisGap(db, 'p', batch, ['G9']).missingSources, 1);
   }
 
   // f) 人工有效片段优先；重分析不覆盖人工区间。
@@ -268,7 +270,8 @@ try {
       ranges: [{ inUs: 500_000, outUs: 2_500_000 }],
     });
     const before = readFormulaMaterialView(db, 'p', batch).items.find(candidate => candidate.assetId === asset)!;
-    assert.deepEqual([before.usableInUs, before.usableOutUs], [500_000, 2_500_000], '人工有效片段优先于 AI 边界');
+    assert.deepEqual([before.usableInUs, before.usableOutUs], [520_000, 2_480_000],
+      '人工有效片段优先，并按完整输出帧向内对齐用于预览');
     assert.equal(before.range?.ranges[0]?.inUs, 500_000);
 
     // 模拟一次明确重分析（同方法只留第一份，先删掉旧结果再写入）。
@@ -281,7 +284,7 @@ try {
       provider: { id: 'fixture', name: '边界视觉', model: 'boundary/1' },
     });
     const after = readFormulaMaterialView(db, 'p', batch).items.find(candidate => candidate.assetId === asset)!;
-    assert.deepEqual([after.usableInUs, after.usableOutUs], [500_000, 2_500_000], '重分析不覆盖人工区间');
+    assert.deepEqual([after.usableInUs, after.usableOutUs], [520_000, 2_480_000], '重分析不覆盖人工区间');
     assert.equal(after.analysis?.boundary?.status, 'model_entire',
       'stored observation keeps its own version while the manual range remains effective');
     assert.equal(after.range?.ranges[0]?.inUs, 500_000);

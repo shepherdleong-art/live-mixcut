@@ -173,7 +173,12 @@ try {
   assert.equal(item.speech, 'no');
   assert.equal(item.descriptionOrigin, 'manual');
   assert.equal(item.descriptionProfileId, combined.change.profile.afterProfileId);
-  assert.deepEqual([item.usableInUs, item.usableOutUs], [500_000, 2_600_000]);
+  assert.deepEqual([item.usableInUs, item.usableOutUs], [520_000, 2_600_000],
+    '预览与成片取用按人工决策向内对齐完整输出帧');
+  assert.deepEqual(item.range?.ranges.map(range => [range.inUs, range.outUs]), [[500_000, 2_600_000]],
+    '人工记录本身保留未对齐的精确决策值');
+  assert.equal(item.rangeStatus, 'current');
+  assert.equal(item.usableRangeOrigin, 'manual');
   assert.equal(item.range?.revision, 2);
   assert.equal(item.range?.ranges[0].protected, null, '动作打点保留为分析事实，不锁死人工片段');
   assert.deepEqual(item.platforms, ['小红书']);
@@ -221,7 +226,7 @@ try {
   view = readFormulaMaterialView(db, 'p', batch);
   item = view.items.find(candidate => candidate.assetId === assetId)!;
   assert.equal(item.description, '修正后的画面说明');
-  assert.deepEqual([item.usableInUs, item.usableOutUs], [500_000, 2_600_000]);
+  assert.deepEqual([item.usableInUs, item.usableOutUs], [520_000, 2_600_000]);
   assert.equal(item.sources.find(source => source.bindingId === binding.id)?.logicalCode, 'G9');
   const descriptionOnly = await saveFormulaMaterialDetails(db, 'p', batch, {
     assetId,
@@ -287,7 +292,7 @@ try {
   view = readFormulaMaterialView(db, 'p', batch);
   item = view.items.find(candidate => candidate.assetId === assetId)!;
   assert.equal(item.description, '只修改说明');
-  assert.deepEqual([item.usableInUs, item.usableOutUs], [500_000, 2_600_000]);
+  assert.deepEqual([item.usableInUs, item.usableOutUs], [520_000, 2_600_000]);
   assert.equal(item.range?.ranges[0].protected, null);
   assert.deepEqual(item.platforms, ['抖音', '详情页']);
   assert.equal(item.voiceOver, false);
@@ -321,7 +326,8 @@ try {
   view = readFormulaMaterialView(db, 'p', batch);
   item = view.items.find(candidate => candidate.assetId === assetId)!;
   assert.equal(item.description, '跨字段撤销前说明', '冲突时不部分恢复说明');
-  assert.deepEqual([item.usableInUs, item.usableOutUs], [400_000, 2_500_000], '冲突时不部分恢复范围');
+  assert.deepEqual([item.usableInUs, item.usableOutUs], [400_000, 2_480_000],
+    '冲突时不部分恢复范围；生效范围按出点向内对齐完整帧');
   assert.deepEqual(item.platforms, ['详情页'], '保留其他窗口的新平台值');
   assert.equal(item.sources.find(source => source.bindingId === binding.id)?.logicalCode, 'G6',
     '冲突时不部分恢复编号');
@@ -388,7 +394,7 @@ try {
   view = readFormulaMaterialView(db, 'p', batch);
   item = view.items.find(candidate => candidate.assetId === assetId)!;
   assert.equal(item.description, '跨字段撤销前说明');
-  assert.deepEqual([item.usableInUs, item.usableOutUs], [400_000, 2_500_000]);
+  assert.deepEqual([item.usableInUs, item.usableOutUs], [400_000, 2_480_000]);
   assert.deepEqual(item.platforms, ['详情页']);
   assert.equal(item.range?.ranges[0].protected, null);
   assert.equal(item.sources.length, 2);

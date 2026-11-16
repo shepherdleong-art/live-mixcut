@@ -892,7 +892,10 @@ export function videoBoundaryAudioLabel(boundary: VideoEffectiveBoundary): strin
     if (audio.message) return audio.message;
     const labels: Record<BoundaryAudioStatus, string> = {
       transcribed: boundary.automaticFacts.commands.start || boundary.automaticFacts.commands.end
-        ? '已识别现场口令' : '已识别口播台词',
+        ? '已识别现场口令'
+        : boundary.automaticFacts.route === 'speech_asr'
+          ? '已识别口播台词'
+          : '已检查声音，未发现完整现场口令',
       no_speech: '已检查声音，未检测到人声',
       no_audio_stream: '没有音轨；口播身份另用画面观察或人工确认',
       unconfigured: '声音未确认：未配置识别，视觉结果可单独使用',

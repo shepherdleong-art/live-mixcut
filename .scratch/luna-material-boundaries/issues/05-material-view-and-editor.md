@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: pending
+Execution: claimed
 Blocked by: 04
 
 # 05 · 统一素材回读、来源说明与预览编辑

@@ -44,6 +44,7 @@ import { normalizeViralPlatforms, VIRAL_PLATFORMS } from '../viral/platforms.ts'
 import { readFormulaMaterialFolderAssignments } from './material-folder-store.ts';
 import type { FormulaMaterialFolder, FormulaMaterialFolderClassificationView } from './material-folders.ts';
 import type { FormulaSavedAssetRanges } from './range-contract.ts';
+import { alignRangeInwardToFrames } from '../../media-core/render-contract.ts';
 import { readFormulaMaterialDetailAssignments } from './material-detail-store.ts';
 import {
   readFormulaMaterialSpeechReferencesForCollection,
@@ -145,11 +146,16 @@ export interface FormulaMaterialViewItem {
   platformsOrigin: 'manual' | 'source';
   /** 平台与镜头类型人工覆盖的字段级版本；从未人工保存为 0。 */
   detailsRevision: number;
-  /** 有效片段：人工区间优先，否则用拍摄口令与首尾一秒规则。 */
+  /** 有效片段：当前人工区间优先，否则采用已保存的版本化自动边界。 */
   usableInUs: number | null;
   usableOutUs: number | null;
+  /** Which persisted fact currently supplies the effective range. */
+  usableRangeOrigin: 'manual' | 'automatic' | 'speech' | 'legacy_analysis' | null;
   /** 人工区间完整快照；有效编辑与撤销都按它的 revision/id 校验。 */
   range: FormulaSavedAssetRanges | null;
+  /** Current manual ranges are additionally projected to inward-aligned render frames. */
+  rangeStatus: FormulaMaterialRangeStatus;
+  manualRangeIssue: string | null;
   analysis: FormulaMaterialNoteItem['analysis'];
   automaticBoundary?: FormulaMaterialNoteItem['automaticBoundary'];
   /** 用途文件夹；旧资料没有该字段时为空集合（票 04 起写入）。 */
@@ -164,6 +170,9 @@ export interface FormulaMaterialViewItem {
   needsModel: boolean;
   stale: boolean;
 }
+
+export type FormulaMaterialRangeStatus =
+  | 'current' | 'cleared' | 'stale_content' | 'unsupported_multiple' | 'invalid' | null;
 
 export interface FormulaMaterialView {
   revision: number;
@@ -442,20 +451,54 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
       const folderAssignment = folderAssignments.get(binding.assetId);
       let usableInUs: number | null = null;
       let usableOutUs: number | null = null;
-      if (saved && saved.ranges.length) {
-        usableInUs = Math.min(...saved.ranges.map(range => range.inUs));
-        usableOutUs = Math.max(...saved.ranges.map(range => range.outUs));
-      } else if (anchorNote.automaticBoundary) {
+      let usableRangeOrigin: FormulaMaterialViewItem['usableRangeOrigin'] = null;
+      let rangeStatus: FormulaMaterialRangeStatus = null;
+      let manualRangeIssue: string | null = null;
+      if (saved && saved.contentFingerprint !== binding.contentFingerprint) {
+        rangeStatus = 'stale_content';
+        manualRangeIssue = '人工有效片段属于旧内容，不能作为当前生效范围';
+      } else if (saved && saved.ranges.length === 0) {
+        rangeStatus = 'cleared';
+      } else if (saved && saved.ranges.length > 1) {
+        rangeStatus = 'unsupported_multiple';
+        manualRangeIssue = '本版只支持一个连续人工有效片段，不能把多段范围拼成一段';
+      } else if (saved) {
+        const manualDurationUs = saved.mediaDurationUs ?? anchorNote.analysis?.durationUs ?? null;
+        const aligned = manualDurationUs && manualDurationUs > 0
+          ? alignRangeInwardToFrames({ startUs: saved.ranges[0].inUs, endUs: saved.ranges[0].outUs },
+            manualDurationUs)
+          : null;
+        if (aligned) {
+          rangeStatus = 'current';
+          usableInUs = aligned.startUs;
+          usableOutUs = aligned.endUs;
+          usableRangeOrigin = 'manual';
+        } else {
+          rangeStatus = 'invalid';
+          manualRangeIssue = '人工有效片段无效、超出原片或不足 13 个完整输出帧';
+        }
+      }
+      if (usableRangeOrigin === null && anchorNote.automaticBoundary) {
         usableInUs = anchorNote.automaticBoundary.startUs;
         usableOutUs = anchorNote.automaticBoundary.endUs;
-      } else if (anchorNote.voiceType === 'yes' && anchorNote.speech?.status === 'transcribed'
+        if (usableInUs !== null && usableOutUs !== null) usableRangeOrigin = 'automatic';
+      }
+      if (usableRangeOrigin === null && anchorNote.voiceType === 'yes' && anchorNote.speech?.status === 'transcribed'
         && anchorNote.speech.inUs !== null && anchorNote.speech.outUs !== null) {
         // 口播继续按实际原声取段；新增的视觉观察只用于用途和说明，不改变口播区间。
         usableInUs = anchorNote.speech.inUs;
         usableOutUs = anchorNote.speech.outUs;
-      } else if (anchorNote.voiceType !== 'yes' && anchorNote.analysis) {
+        usableRangeOrigin = 'speech';
+      }
+      if (usableRangeOrigin === null && anchorNote.voiceType !== 'yes' && anchorNote.analysis) {
         usableInUs = anchorNote.analysis.usableInUs;
         usableOutUs = anchorNote.analysis.usableOutUs;
+        if (usableInUs !== null && usableOutUs !== null && usableOutUs > usableInUs) {
+          usableRangeOrigin = 'legacy_analysis';
+        } else {
+          usableInUs = null;
+          usableOutUs = null;
+        }
       }
       items.set(binding.assetId, {
         assetId: binding.assetId,
@@ -482,8 +525,10 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
         platforms: detailAssignment?.platforms ?? anchorForAsset.platforms,
         platformsOrigin: detailAssignment?.platforms === null || detailAssignment?.platforms === undefined ? 'source' : 'manual',
         detailsRevision: detailAssignment?.revision ?? 0,
-        usableInUs, usableOutUs,
+        usableInUs, usableOutUs, usableRangeOrigin,
         range: saved ?? null,
+        rangeStatus,
+        manualRangeIssue,
         analysis: anchorNote.analysis,
         folders: folderAssignment?.folders ?? [],
         foldersRevision: folderAssignment?.revision ?? 0,

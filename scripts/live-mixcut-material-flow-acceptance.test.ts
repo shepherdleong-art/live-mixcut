@@ -523,7 +523,7 @@ try {
       description: '人工确认的氛围开头说明' },
   });
   assert.deepEqual([viewItem(openingAsset.assetId).usableInUs, viewItem(openingAsset.assetId).usableOutUs],
-    [500_000, 2_500_000], '人工有效片段优先');
+    [520_000, 2_480_000], '人工有效片段优先，并按完整输出帧向内对齐预览');
 
   // 制造边界缺口：删掉该素材的分析，再用相反用途/说明重分析。
   const openingFingerprint = openingNoteBefore.source.contentFingerprint;
@@ -536,7 +536,8 @@ try {
   const protectedItem = viewItem(openingAsset.assetId);
   assert.deepEqual(protectedItem.folders, ['atmosphere_opening'], '重分析不覆盖人工用途');
   assert.equal(protectedItem.description, '人工确认的氛围开头说明', '重分析不覆盖人工说明');
-  assert.deepEqual([protectedItem.usableInUs, protectedItem.usableOutUs], [500_000, 2_500_000], '重分析不覆盖人工区间');
+  assert.deepEqual([protectedItem.usableInUs, protectedItem.usableOutUs], [520_000, 2_480_000],
+    '重分析不覆盖人工区间；生效范围仍按完整帧对齐');
   assert.deepEqual(readViralMaterialCatalog(getDb(), project.id, project.batchId)
     .items.find(item => item.logicalCode === 'G1')?.folders, ['atmosphere_opening']);
 
@@ -692,7 +693,7 @@ try {
   const snapshot = captureFormulaGenerationMaterialSnapshot(getDb(), project.id, project.batchId,
     captureFormulaSpeechService(), new Date().toISOString());
   const openingSnapshotItem = snapshot.view.items.find(item => item.assetId === openingAsset.assetId)!;
-  assert.deepEqual([openingSnapshotItem.usableInUs, openingSnapshotItem.usableOutUs], [500_000, 2_500_000],
+  assert.deepEqual([openingSnapshotItem.usableInUs, openingSnapshotItem.usableOutUs], [520_000, 2_480_000],
     '生成快照冻结人工有效片段');
   const manualSnapshotItem = snapshot.view.items.find(item => item.assetId === manualAsset.assetId)!;
   assert.equal(manualSnapshotItem.analysis?.boundary?.status, 'automatic');
@@ -760,7 +761,7 @@ try {
   const restartedOpening = viewItem(openingAsset.assetId);
   assert.deepEqual(restartedOpening.folders, ['atmosphere_opening']);
   assert.equal(restartedOpening.description, '人工确认的氛围开头说明');
-  assert.deepEqual([restartedOpening.usableInUs, restartedOpening.usableOutUs], [500_000, 2_500_000]);
+  assert.deepEqual([restartedOpening.usableInUs, restartedOpening.usableOutUs], [520_000, 2_480_000]);
   assert.equal(viewItem(largeAsset.assetId).analysis?.boundary?.status, 'automatic');
   assert.equal(viewItem(voiceAsset.assetId).speechReference?.text, '这款真舒服');
 
@@ -921,7 +922,8 @@ try {
   assert.equal(legacyViewItem.description, '旧人工说明', '旧人工说明保留');
   assert.deepEqual(legacyViewItem.platforms, ['淘宝信息流'], '旧平台限制保留');
   assert.deepEqual(legacyViewItem.folders, ['atmosphere_ending'], '旧七类用途原样保留，不批量复制成氛围开头');
-  assert.deepEqual([legacyViewItem.usableInUs, legacyViewItem.usableOutUs], [100_000, 1_100_000], '旧人工有效片段保留');
+  assert.deepEqual([legacyViewItem.usableInUs, legacyViewItem.usableOutUs], [120_000, 1_080_000],
+    '旧人工决策保留，预览与取用按完整输出帧向内对齐');
   assert.equal(legacyViewItem.speechReference?.text, '旧的原声', '旧原声引用保留');
   assert.equal(legacyViewItem.speechReference?.inUs, 300_000);
   const legacyNote = readFormulaMaterialNotes(legacyDb, 'legacy', 'batch-legacy').items.find(item => item.bindingId === 'legacy-binding')!;

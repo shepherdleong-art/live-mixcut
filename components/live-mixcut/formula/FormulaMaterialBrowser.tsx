@@ -1,6 +1,12 @@
 'use client';
 
-import { videoBoundaryLabel, videoBoundaryAudioLabel } from '@/lib/media-core/effective-boundary-policy';
+import { videoBoundaryAudioLabel } from '@/lib/media-core/effective-boundary-policy';
+import {
+  formulaBoundaryEdgeLabel,
+  formulaBoundaryGapMessages,
+  formulaBoundaryHeadline,
+  formulaBoundaryVersionLabel,
+} from '@/lib/live-mixcut/formula/material-boundary-presentation';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import Image from 'next/image';
 import { Icon } from '@/components/ui/Icon';
@@ -640,8 +646,31 @@ export default function FormulaMaterialBrowser({
   const effectiveRange = effectiveInUs !== null && effectiveOutUs !== null && effectiveOutUs > effectiveInUs
     ? { inUs: effectiveInUs, outUs: effectiveOutUs } : null;
   const boundary = selected?.automaticBoundary ?? selected?.analysis?.boundary ?? null;
-  const boundaryStatus = boundary?.status ?? null;
-  const boundaryStatusLabel = boundary ? videoBoundaryLabel(boundary) : null;
+  const boundaryVersion = selected?.analysis?.boundaryVersion ?? null;
+  const boundaryIssues = selected?.analysis?.boundaryIssues ?? [];
+  const boundaryStatusLabel = selected ? formulaBoundaryHeadline({
+    boundary,
+    version: boundaryVersion,
+    issues: boundaryIssues,
+    analysisPresent: Boolean(selected.analysis),
+    analysisLegacy: Boolean(selected.analysis?.legacy),
+    manualStatus: selected.rangeStatus,
+  }) : null;
+  const boundaryGapMessages = selected ? formulaBoundaryGapMessages({
+    boundary,
+    version: boundaryVersion,
+    issues: boundaryIssues,
+    analysisPresent: Boolean(selected.analysis),
+    analysisLegacy: Boolean(selected.analysis?.legacy),
+    manualStatus: selected.rangeStatus,
+    manualIssue: selected.manualRangeIssue,
+  }) : [];
+  const automaticFacts = boundary?.automaticFacts ?? null;
+  const resolvedReviewedRange = automaticFacts?.reviewedRangeUs ?? null;
+  const resolvedFinalRange = automaticFacts?.finalRangeUs ?? null;
+  const resolvedRenderRange = automaticFacts?.renderRangeUs
+    ?? (effectiveRange ? { startUs: effectiveRange.inUs, endUs: effectiveRange.outUs } : null);
+  const manualCurrent = selected?.rangeStatus === 'current';
   const previewUsesEffective = Boolean(effectiveRange && rangeEndUs === effectiveOutUs);
   const selectedEntry = selected ? snapshot.entries[selected.assetId] : undefined;
   const selectedVisibleIndex = visibleItems.findIndex(item => item.assetId === selectedAssetId);
@@ -1320,21 +1349,48 @@ export default function FormulaMaterialBrowser({
                   {' · '}
                   {effectiveRange
                     ? `有效 ${(effectiveRange.inUs / 1_000_000).toFixed(3).replace(/\.?0+$/, '')}–${(effectiveRange.outUs / 1_000_000).toFixed(3).replace(/\.?0+$/, '')} 秒`
-                    : boundaryStatus === 'incomplete' ? '需手动设置有效片段' : '尚无有效片段'}
+                    : selected.manualRangeIssue ? '人工片段未生效' : '尚无有效片段'}
                 </span>
               </p>
-              {boundary && <div className={styles.boundaryEvidence} data-testid="material-boundary-evidence">
-                <p className={styles.boundaryTitle} data-testid="material-boundary-status">{selected.range?.ranges.length ? `人工设置优先 · 自动建议：${boundaryStatusLabel}` : boundaryStatusLabel}</p>
-                {boundary.startUs !== null && boundary.endUs !== null && <p>
-                  自动建议 {(boundary.startUs / 1_000_000).toFixed(3).replace(/\.?0+$/, '')}–{(boundary.endUs / 1_000_000).toFixed(3).replace(/\.?0+$/, '')} 秒
+              <div className={styles.boundaryEvidence} data-testid="material-boundary-evidence">
+                <p className={styles.boundaryTitle} data-testid="material-boundary-status">{boundaryStatusLabel}</p>
+                <p data-testid="material-boundary-version">
+                  {manualCurrent ? '人工范围（当前生效）' : formulaBoundaryVersionLabel(boundaryVersion)}
+                </p>
+                {manualCurrent && selected.range?.ranges[0] && <p data-testid="material-manual-range">
+                  人工决策 {usRangeText(selected.range.ranges[0].inUs, selected.range.ranges[0].outUs)}
+                  {effectiveRange && <>{' · '}对齐后 {usRangeText(effectiveRange.inUs, effectiveRange.outUs)}</>}
                 </p>}
-                {boundary.evidence.startReason && <p>起点：{boundary.evidence.startReason}</p>}
-                {boundary.evidence.endReason && <p>终点：{boundary.evidence.endReason}</p>}
-                {boundary.evidence.startEvidence.length > 0 && <p>开头证据：{boundary.evidence.startEvidence.join('、')}</p>}
-                {boundary.evidence.endEvidence.length > 0 && <p>结尾证据：{boundary.evidence.endEvidence.join('、')}</p>}
-                <p>{videoBoundaryAudioLabel(boundary)}</p>
-                {boundary.corrections.length > 0 && <p>{boundary.corrections.join("；")}</p>}
-                {boundary.review && <div data-testid="material-boundary-review">
+                <p data-testid="material-boundary-start-source">
+                  起点来源：{manualCurrent ? formulaBoundaryEdgeLabel(null, true)
+                    : formulaBoundaryEdgeLabel(automaticFacts?.edges.start)}
+                </p>
+                <p data-testid="material-boundary-end-source">
+                  终点来源：{manualCurrent ? formulaBoundaryEdgeLabel(null, true)
+                    : formulaBoundaryEdgeLabel(automaticFacts?.edges.end)}
+                </p>
+                {automaticFacts && <>
+                  <p data-testid="material-boundary-reviewed-range">
+                    复核前：{usRangeText(resolvedReviewedRange?.startUs ?? null, resolvedReviewedRange?.endUs ?? null)}
+                  </p>
+                  <p data-testid="material-boundary-final-range">
+                    精确决策：{usRangeText(resolvedFinalRange?.startUs ?? null, resolvedFinalRange?.endUs ?? null)}
+                  </p>
+                  <p data-testid="material-boundary-render-range">
+                    完整帧取用：{usRangeText(resolvedRenderRange?.startUs ?? null, resolvedRenderRange?.endUs ?? null)}
+                  </p>
+                  <p data-testid="material-boundary-audio-status">{videoBoundaryAudioLabel(boundary!)}</p>
+                </>}
+                {!automaticFacts && boundary && <p data-testid="material-boundary-audio-status">{videoBoundaryAudioLabel(boundary)}</p>}
+                {boundary?.evidence.startReason && <p>起点依据：{boundary.evidence.startReason}</p>}
+                {boundary?.evidence.endReason && <p>终点依据：{boundary.evidence.endReason}</p>}
+                {boundary?.evidence.startEvidence.length ? <p>开头证据：{boundary.evidence.startEvidence.join('、')}</p> : null}
+                {boundary?.evidence.endEvidence.length ? <p>结尾证据：{boundary.evidence.endEvidence.join('、')}</p> : null}
+                {boundaryGapMessages.length > 0 && <p data-testid="material-boundary-pending-reasons">
+                  {boundaryGapMessages.join('；')}
+                </p>}
+                {boundary?.corrections.length ? <p>{boundary.corrections.join('；')}</p> : null}
+                {boundary?.review && <div data-testid="material-boundary-review">
                   <p>复核：{boundary.review.status === 'reviewed' ? '已复核' : boundary.review.status === 'uncertain' ? '复核无法确定' : '复核失败'}
                     {' · '}{boundary.review.audio.used
                       ? `使用声音证据（首尾 ${boundary.review.audio.cueCount} 个词）` : '未使用声音证据'}</p>
@@ -1347,7 +1403,7 @@ export default function FormulaMaterialBrowser({
                   {boundary.review.reason && <p>复核依据：{boundary.review.reason}</p>}
                   {boundary.review.status === 'failed' && boundary.review.message && <p>复核失败：{boundary.review.message}</p>}
                 </div>}
-              </div>}
+              </div>
             </div>
             <button type="button" className={styles.iconButton} data-testid="material-expand"
               aria-label="放大素材预览" title="放大预览（双击卡片也可）" disabled={!available}
