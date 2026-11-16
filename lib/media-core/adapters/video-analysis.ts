@@ -1,6 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { resolveAutomaticVideoBoundary, type AutomaticVideoBoundaryPolicy } from '../effective-boundary-policy.ts';
+import {
+  readAutomaticVideoBoundaryFacts, resolveAutomaticVideoBoundary,
+  type AutomaticVideoBoundaryPolicy, type VideoAutomaticBoundaryFacts,
+} from '../effective-boundary-policy.ts';
 import { runFfmpeg, probeDurationSec } from '../../ffmpeg.ts';
 import { FORMULA_MATERIAL_FOLDER_METHOD } from '../../live-mixcut/formula/material-folders.ts';
 import {
@@ -18,7 +21,7 @@ export {
   videoActionFrameStepUs,
 } from './video-analysis-prompt.ts';
 
-/** 画面观察缓存版本；自动有效片段使用独立的 policy.method，不重做已成功的视觉观察。 */
+/** 画面观察缓存版本；自动有效片段使用独立的策略或事实方法，不重做已成功的视觉观察。 */
 export const VIDEO_BOUNDARY_ANALYSIS_METHOD = 'boundary-frames/2';
 /** 旧导入仍引用这个名字；与正片边界方法同值，避免同时存在两套方法版本。 */
 export const VIDEO_ACTION_ANALYSIS_METHOD = VIDEO_BOUNDARY_ANALYSIS_METHOD;
@@ -66,12 +69,14 @@ export interface VideoEffectiveBoundaryEvidence {
 }
 
 /**
- * 有效片段边界：当前按口令与默认裁剪计算；缺 policy 的记录是旧视觉判断。
+ * 有效片段边界：旧记录按 policy 或无 policy 的旧视觉语义解释；新事实在 automaticFacts。
  * incomplete 时 startUs/endUs 为 null，调用方绝不能回退成整段。
  */
 export interface VideoEffectiveBoundary {
-  /** 当前规则的来源；缺失表示旧视觉边界，历史快照仍按冻结值读取。 */
+  /** 旧口令／首尾一秒策略；缺失不表示记录一定更旧，须结合 automaticFacts 和 method 判断。 */
   policy?: AutomaticVideoBoundaryPolicy;
+  /** 新版本化自动边界事实；旧视觉记录和旧口令策略都没有这个字段。 */
+  automaticFacts?: VideoAutomaticBoundaryFacts;
   status: VideoEffectiveBoundaryStatus;
   startUs: number | null;
   endUs: number | null;
@@ -203,6 +208,17 @@ export function readVideoActionMarks(raw: unknown, frames: readonly VideoActionF
 /** 正片边界换算成可用的有效片段；incomplete 或起止不合法时为空，绝不回退整段。 */
 export function videoEffectiveUsableRanges(boundary: VideoEffectiveBoundary | null | undefined):
 Array<{ startUs: number; endUs: number; qualityScore: number }> {
+  if (boundary?.automaticFacts) {
+    const read = readAutomaticVideoBoundaryFacts(boundary);
+    const facts = read.facts;
+    if (read.version !== 'luna_boundary_facts' || !facts || facts.status !== 'complete' || !facts.finalRangeUs) return [];
+    for (const key of ['startUs', 'endUs'] as const) {
+      const persisted = boundary[key];
+      const expected = key === 'startUs' ? facts.finalRangeUs.startUs : facts.finalRangeUs.endUs;
+      if (persisted !== null && persisted !== expected) return [];
+    }
+    return [{ startUs: facts.finalRangeUs.startUs, endUs: facts.finalRangeUs.endUs, qualityScore: 1 }];
+  }
   if (!boundary || boundary.status === 'incomplete'
     || boundary.startUs === null || boundary.endUs === null || boundary.endUs <= boundary.startUs) return [];
   return [{ startUs: Math.round(boundary.startUs), endUs: Math.round(boundary.endUs), qualityScore: 1 }];
