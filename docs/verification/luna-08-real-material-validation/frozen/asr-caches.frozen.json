@@ -1,0 +1,622 @@
+{
+  "version": "luna08-asr-caches/1",
+  "generatedAt": "2026-11-16T18:35:14.021Z",
+  "productionDbPath": "I:\\LiveMixcutData\\data\\workbench.db",
+  "samples": [
+    {
+      "sampleId": "S01",
+      "sourcePath": "G:\\2026\\20260207-PS289-强尼\\素材\\2026_02_07_11_47_IMG_9943.MP4",
+      "assetId": "dff9d91d-9a19-44cb-b9d4-20584483491d",
+      "projectId": "ca2d7a51-b2dd-4589-ab54-13ff402e8094",
+      "contentFingerprint": "sha256:832f22995ce02d72a494c8f3e6c84ed3480b9878ef8f26e866e9f06e90979841",
+      "cacheMatches": 1,
+      "caches": [
+        {
+          "id": "3d5e819e-6d1f-455a-8923-5f5479b648a0",
+          "projectId": "ca2d7a51-b2dd-4589-ab54-13ff402e8094",
+          "contentFingerprint": "sha256:832f22995ce02d72a494c8f3e6c84ed3480b9878ef8f26e866e9f06e90979841",
+          "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+          "serviceIdentitySha256": "85685816152f6b770f6d21adc9af4d458f5ff12f38d8475961995bbe059638cc",
+          "mediaDurationUs": 9020000,
+          "status": "transcribed",
+          "transcriptJson": {
+            "text": "嗯。我像个呆子。嗯",
+            "words": [
+              {
+                "text": "嗯",
+                "startUs": 740000,
+                "endUs": 900000
+              },
+              {
+                "text": "我",
+                "startUs": 1540000,
+                "endUs": 1940000
+              },
+              {
+                "text": "像",
+                "startUs": 2060000,
+                "endUs": 2180000
+              },
+              {
+                "text": "个",
+                "startUs": 2220000,
+                "endUs": 2460000
+              },
+              {
+                "text": "呆",
+                "startUs": 2620000,
+                "endUs": 2740000
+              },
+              {
+                "text": "子",
+                "startUs": 3020000,
+                "endUs": 3260000
+              },
+              {
+                "text": "嗯",
+                "startUs": 8720000,
+                "endUs": 8800000
+              }
+            ],
+            "transcriptionIdentity": {
+              "adapterVersion": "volc-flash-asr/1",
+              "model": "volc.seedasr.auc",
+              "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+            }
+          },
+          "transcriptSha256": "070c5a454cad6f034bb5d8090758f33d5c124f7b9695ac83fc146b0fa1e19313",
+          "createdAt": "2026-11-16T00:58:25.605Z"
+        }
+      ],
+      "frozenSpeechReferenceSha256": "13aa8c7f0daa489d8d8eba29262b70cb6fae3bda67d9833c94380ab4993f4d76"
+    },
+    {
+      "sampleId": "S02",
+      "sourcePath": "G:\\2026\\20260207-PS289-强尼\\素材\\2026_02_07_11_34_IMG_9925.MP4",
+      "assetId": "2662a0ca-8c71-4a27-a631-8307650d09e3",
+      "projectId": "ca2d7a51-b2dd-4589-ab54-13ff402e8094",
+      "contentFingerprint": "sha256:cb8a5ca0875a728f18635c9bf900177d533e324189281cffbc50460584527608",
+      "cacheMatches": 1,
+      "caches": [
+        {
+          "id": "0373e70a-639f-446c-917f-b00fea18af4a",
+          "projectId": "ca2d7a51-b2dd-4589-ab54-13ff402e8094",
+          "contentFingerprint": "sha256:cb8a5ca0875a728f18635c9bf900177d533e324189281cffbc50460584527608",
+          "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+          "serviceIdentitySha256": "85685816152f6b770f6d21adc9af4d458f5ff12f38d8475961995bbe059638cc",
+          "mediaDurationUs": 8723197,
+          "status": "no_speech",
+          "transcriptJson": {
+            "text": "",
+            "words": [],
+            "noSpeech": {
+              "provider": "volc",
+              "statusCode": "20000003",
+              "transcriptionIdentity": {
+                "adapterVersion": "volc-flash-asr/1",
+                "model": "volc.seedasr.auc",
+                "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+              }
+            },
+            "transcriptionIdentity": {
+              "adapterVersion": "volc-flash-asr/1",
+              "model": "volc.seedasr.auc",
+              "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+            }
+          },
+          "transcriptSha256": "513990ec170ee049372364fc53ab227423bab9aec1b277188f4f1669f83aa3d6",
+          "createdAt": "2026-11-16T00:58:18.313Z"
+        }
+      ],
+      "frozenSpeechReferenceSha256": "28386e734705e221607878d9e82375e5bf7188ce24219c7690e657d736ff6416"
+    },
+    {
+      "sampleId": "S03",
+      "sourcePath": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6b137802-f7ef-4445-bc1d-ffbd1d93ab73\\8f57d9303f2d720d0ad3e345a8904ce7ece1227e830de9ed15bad35a51486e31.mp4",
+      "assetId": "35f62c83-8afa-4b6d-8f7f-d5f5fa4687f3",
+      "projectId": "6b137802-f7ef-4445-bc1d-ffbd1d93ab73",
+      "contentFingerprint": "sha256:8f57d9303f2d720d0ad3e345a8904ce7ece1227e830de9ed15bad35a51486e31",
+      "cacheMatches": 1,
+      "caches": [
+        {
+          "id": "a5e2521b-eded-4689-bd82-4d1d28ba3c4b",
+          "projectId": "6b137802-f7ef-4445-bc1d-ffbd1d93ab73",
+          "contentFingerprint": "sha256:8f57d9303f2d720d0ad3e345a8904ce7ece1227e830de9ed15bad35a51486e31",
+          "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+          "serviceIdentitySha256": "85685816152f6b770f6d21adc9af4d458f5ff12f38d8475961995bbe059638cc",
+          "mediaDurationUs": 9427528,
+          "status": "transcribed",
+          "transcriptJson": {
+            "text": "会噉样嘅。我哋边个舐嘢啊？",
+            "words": [
+              {
+                "text": "会",
+                "startUs": 630000,
+                "endUs": 790000
+              },
+              {
+                "text": "噉",
+                "startUs": 790000,
+                "endUs": 910000
+              },
+              {
+                "text": "样",
+                "startUs": 910000,
+                "endUs": 1030000
+              },
+              {
+                "text": "嘅",
+                "startUs": 1110000,
+                "endUs": 1190000
+              },
+              {
+                "text": "我",
+                "startUs": 7110000,
+                "endUs": 7230000
+              },
+              {
+                "text": "哋",
+                "startUs": 7230000,
+                "endUs": 7310000
+              },
+              {
+                "text": "边",
+                "startUs": 7350000,
+                "endUs": 7470000
+              },
+              {
+                "text": "个",
+                "startUs": 7470000,
+                "endUs": 7590000
+              },
+              {
+                "text": "舐",
+                "startUs": 7670000,
+                "endUs": 7710000
+              },
+              {
+                "text": "嘢",
+                "startUs": 7830000,
+                "endUs": 7950000
+              },
+              {
+                "text": "啊",
+                "startUs": 7990000,
+                "endUs": 8110000
+              }
+            ],
+            "transcriptionIdentity": {
+              "adapterVersion": "volc-flash-asr/1",
+              "model": "volc.seedasr.auc",
+              "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+            }
+          },
+          "transcriptSha256": "117a6f626a260678e7311fe935e87f26f56a6f800c01dc8affb29077d83a7ae2",
+          "createdAt": "2026-11-14T05:40:13.811Z"
+        }
+      ],
+      "frozenSpeechReferenceSha256": "19d9706d9da549516032b530458122667c462d093d991324efcdcee85aa092d1"
+    },
+    {
+      "sampleId": "S04",
+      "sourcePath": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6b137802-f7ef-4445-bc1d-ffbd1d93ab73\\e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e.mp4",
+      "assetId": "17abeea3-e1e1-401b-be1d-25399e23fb04",
+      "projectId": "6b137802-f7ef-4445-bc1d-ffbd1d93ab73",
+      "contentFingerprint": "sha256:e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e",
+      "cacheMatches": 1,
+      "caches": [
+        {
+          "id": "cf1a4fb9-2d54-441a-91ad-87b3df2717ae",
+          "projectId": "6b137802-f7ef-4445-bc1d-ffbd1d93ab73",
+          "contentFingerprint": "sha256:e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e",
+          "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+          "serviceIdentitySha256": "85685816152f6b770f6d21adc9af4d458f5ff12f38d8475961995bbe059638cc",
+          "mediaDurationUs": 7287256,
+          "status": "no_speech",
+          "transcriptJson": {
+            "text": "",
+            "words": [],
+            "noSpeech": {
+              "provider": "volc",
+              "statusCode": "20000003",
+              "transcriptionIdentity": {
+                "adapterVersion": "volc-flash-asr/1",
+                "model": "volc.seedasr.auc",
+                "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+              }
+            },
+            "transcriptionIdentity": {
+              "adapterVersion": "volc-flash-asr/1",
+              "model": "volc.seedasr.auc",
+              "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+            }
+          },
+          "transcriptSha256": "513990ec170ee049372364fc53ab227423bab9aec1b277188f4f1669f83aa3d6",
+          "createdAt": "2026-11-14T05:40:06.906Z"
+        }
+      ],
+      "frozenSpeechReferenceSha256": "28386e734705e221607878d9e82375e5bf7188ce24219c7690e657d736ff6416"
+    },
+    {
+      "sampleId": "S05",
+      "sourcePath": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6a7a29bb-3e1f-47fc-96c3-5543e474f7d4\\2e2250d6bc978da739c4c8f33faf190edb96e80329c8a62747775c2ef56a29da.mp4",
+      "assetId": "5953d403-4bca-4f57-acdd-21799f5bb894",
+      "projectId": "6a7a29bb-3e1f-47fc-96c3-5543e474f7d4",
+      "contentFingerprint": "sha256:2e2250d6bc978da739c4c8f33faf190edb96e80329c8a62747775c2ef56a29da",
+      "cacheMatches": 1,
+      "caches": [
+        {
+          "id": "9cb62322-3205-4ec3-9721-4d4cb7c34e08",
+          "projectId": "6a7a29bb-3e1f-47fc-96c3-5543e474f7d4",
+          "contentFingerprint": "sha256:2e2250d6bc978da739c4c8f33faf190edb96e80329c8a62747775c2ef56a29da",
+          "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+          "serviceIdentitySha256": "85685816152f6b770f6d21adc9af4d458f5ff12f38d8475961995bbe059638cc",
+          "mediaDurationUs": 7680000,
+          "status": "transcribed",
+          "transcriptJson": {
+            "text": "三二一开始。这沙发啊，看着像一万块的，其实你猜多少钱？好，OK。",
+            "words": [
+              {
+                "text": "三",
+                "startUs": 630000,
+                "endUs": 910000
+              },
+              {
+                "text": "二",
+                "startUs": 950000,
+                "endUs": 1350000
+              },
+              {
+                "text": "一",
+                "startUs": 1350000,
+                "endUs": 1670000
+              },
+              {
+                "text": "开",
+                "startUs": 1670000,
+                "endUs": 1950000
+              },
+              {
+                "text": "始",
+                "startUs": 1950000,
+                "endUs": 2150000
+              },
+              {
+                "text": "这",
+                "startUs": 2710000,
+                "endUs": 3070000
+              },
+              {
+                "text": "沙",
+                "startUs": 3070000,
+                "endUs": 3270000
+              },
+              {
+                "text": "发",
+                "startUs": 3270000,
+                "endUs": 3390000
+              },
+              {
+                "text": "啊",
+                "startUs": 3390000,
+                "endUs": 3550000
+              },
+              {
+                "text": "看",
+                "startUs": 3590000,
+                "endUs": 3750000
+              },
+              {
+                "text": "着",
+                "startUs": 3750000,
+                "endUs": 3830000
+              },
+              {
+                "text": "像",
+                "startUs": 3830000,
+                "endUs": 4030000
+              },
+              {
+                "text": "一",
+                "startUs": 4030000,
+                "endUs": 4230000
+              },
+              {
+                "text": "万",
+                "startUs": 4230000,
+                "endUs": 4390000
+              },
+              {
+                "text": "块",
+                "startUs": 4390000,
+                "endUs": 4550000
+              },
+              {
+                "text": "的",
+                "startUs": 4550000,
+                "endUs": 4830000
+              },
+              {
+                "text": "其",
+                "startUs": 4910000,
+                "endUs": 5110000
+              },
+              {
+                "text": "实",
+                "startUs": 5110000,
+                "endUs": 5230000
+              },
+              {
+                "text": "你",
+                "startUs": 5230000,
+                "endUs": 5430000
+              },
+              {
+                "text": "猜",
+                "startUs": 5430000,
+                "endUs": 5630000
+              },
+              {
+                "text": "多",
+                "startUs": 5630000,
+                "endUs": 5790000
+              },
+              {
+                "text": "少",
+                "startUs": 5790000,
+                "endUs": 5910000
+              },
+              {
+                "text": "钱",
+                "startUs": 5910000,
+                "endUs": 6110000
+              },
+              {
+                "text": "好",
+                "startUs": 6630000,
+                "endUs": 6750000
+              },
+              {
+                "text": "OK",
+                "startUs": 6870000,
+                "endUs": 7070000
+              }
+            ],
+            "transcriptionIdentity": {
+              "adapterVersion": "volc-flash-asr/1",
+              "model": "volc.seedasr.auc",
+              "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+            }
+          },
+          "transcriptSha256": "bdacf59eade39845fded1fc9d1b9d7442d190be60ea628410ec135d1a63db5d8",
+          "createdAt": "2026-11-14T02:33:21.524Z"
+        }
+      ],
+      "frozenSpeechReferenceSha256": "ee2061fd9a92c3cdd235d72d219ef7ac8666e977cd1623c2209fdf39f788159a"
+    },
+    {
+      "sampleId": "S06",
+      "sourcePath": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6a7a29bb-3e1f-47fc-96c3-5543e474f7d4\\de378ecf0138529ef209f875a816bea79510405ab071f7f83885c5d77e35024e.mp4",
+      "assetId": "ac650e99-cd18-4bf8-b11f-2f409ea114f0",
+      "projectId": "6a7a29bb-3e1f-47fc-96c3-5543e474f7d4",
+      "contentFingerprint": "sha256:de378ecf0138529ef209f875a816bea79510405ab071f7f83885c5d77e35024e",
+      "cacheMatches": 1,
+      "caches": [
+        {
+          "id": "9e879346-4fb4-449d-8c17-f014e499fe99",
+          "projectId": "6a7a29bb-3e1f-47fc-96c3-5543e474f7d4",
+          "contentFingerprint": "sha256:de378ecf0138529ef209f875a816bea79510405ab071f7f83885c5d77e35024e",
+          "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+          "serviceIdentitySha256": "85685816152f6b770f6d21adc9af4d458f5ff12f38d8475961995bbe059638cc",
+          "mediaDurationUs": 6720000,
+          "status": "transcribed",
+          "transcriptJson": {
+            "text": "三二一开始。买沙发踩过坑的先别划走。OK.",
+            "words": [
+              {
+                "text": "三",
+                "startUs": 480000,
+                "endUs": 760000
+              },
+              {
+                "text": "二",
+                "startUs": 800000,
+                "endUs": 1200000
+              },
+              {
+                "text": "一",
+                "startUs": 1200000,
+                "endUs": 1520000
+              },
+              {
+                "text": "开",
+                "startUs": 1520000,
+                "endUs": 1800000
+              },
+              {
+                "text": "始",
+                "startUs": 1800000,
+                "endUs": 1960000
+              },
+              {
+                "text": "买",
+                "startUs": 2280000,
+                "endUs": 2560000
+              },
+              {
+                "text": "沙",
+                "startUs": 2560000,
+                "endUs": 2840000
+              },
+              {
+                "text": "发",
+                "startUs": 2840000,
+                "endUs": 3000000
+              },
+              {
+                "text": "踩",
+                "startUs": 3120000,
+                "endUs": 3280000
+              },
+              {
+                "text": "过",
+                "startUs": 3280000,
+                "endUs": 3520000
+              },
+              {
+                "text": "坑",
+                "startUs": 3520000,
+                "endUs": 3720000
+              },
+              {
+                "text": "的",
+                "startUs": 3720000,
+                "endUs": 3960000
+              },
+              {
+                "text": "先",
+                "startUs": 4040000,
+                "endUs": 4240000
+              },
+              {
+                "text": "别",
+                "startUs": 4240000,
+                "endUs": 4440000
+              },
+              {
+                "text": "划",
+                "startUs": 4480000,
+                "endUs": 4640000
+              },
+              {
+                "text": "走",
+                "startUs": 4640000,
+                "endUs": 4920000
+              },
+              {
+                "text": "OK",
+                "startUs": 6170000,
+                "endUs": 6690000
+              }
+            ],
+            "transcriptionIdentity": {
+              "adapterVersion": "volc-flash-asr/1",
+              "model": "volc.seedasr.auc",
+              "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+            }
+          },
+          "transcriptSha256": "36ebc0c4f795dddc7aa3d03ddb0dbceb90dc25db2c1fef43ee077e0b043b8e67",
+          "createdAt": "2026-11-14T02:33:20.037Z"
+        }
+      ],
+      "frozenSpeechReferenceSha256": "b06726a3b18648d68f0573423ea118082bff81a3b312ada888a41e2f34e0ab32"
+    },
+    {
+      "sampleId": "S07",
+      "sourcePath": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6a7a29bb-3e1f-47fc-96c3-5543e474f7d4\\164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f.mp4",
+      "assetId": "119c28f7-95c3-4c23-9514-11d78c4832f2",
+      "projectId": "6a7a29bb-3e1f-47fc-96c3-5543e474f7d4",
+      "contentFingerprint": "sha256:164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f",
+      "cacheMatches": 1,
+      "caches": [
+        {
+          "id": "0998a330-dd7d-4a1e-96c7-f420f5ab1cea",
+          "projectId": "6a7a29bb-3e1f-47fc-96c3-5543e474f7d4",
+          "contentFingerprint": "sha256:164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f",
+          "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+          "serviceIdentitySha256": "85685816152f6b770f6d21adc9af4d458f5ff12f38d8475961995bbe059638cc",
+          "mediaDurationUs": 6720000,
+          "status": "transcribed",
+          "transcriptJson": {
+            "text": "正在选客厅沙发的，这条看完能省3000。",
+            "words": [
+              {
+                "text": "正",
+                "startUs": 1840000,
+                "endUs": 2040000
+              },
+              {
+                "text": "在",
+                "startUs": 2040000,
+                "endUs": 2240000
+              },
+              {
+                "text": "选",
+                "startUs": 2240000,
+                "endUs": 2440000
+              },
+              {
+                "text": "客",
+                "startUs": 2480000,
+                "endUs": 2640000
+              },
+              {
+                "text": "厅",
+                "startUs": 2640000,
+                "endUs": 2800000
+              },
+              {
+                "text": "沙",
+                "startUs": 2840000,
+                "endUs": 3040000
+              },
+              {
+                "text": "发",
+                "startUs": 3040000,
+                "endUs": 3120000
+              },
+              {
+                "text": "的",
+                "startUs": 3120000,
+                "endUs": 3400000
+              },
+              {
+                "text": "这",
+                "startUs": 3480000,
+                "endUs": 3680000
+              },
+              {
+                "text": "条",
+                "startUs": 3680000,
+                "endUs": 3880000
+              },
+              {
+                "text": "看",
+                "startUs": 3880000,
+                "endUs": 4040000
+              },
+              {
+                "text": "完",
+                "startUs": 4040000,
+                "endUs": 4240000
+              },
+              {
+                "text": "能",
+                "startUs": 4240000,
+                "endUs": 4480000
+              },
+              {
+                "text": "省",
+                "startUs": 4480000,
+                "endUs": 4680000
+              },
+              {
+                "text": "3000",
+                "startUs": 4720000,
+                "endUs": 5200000
+              }
+            ],
+            "transcriptionIdentity": {
+              "adapterVersion": "volc-flash-asr/1",
+              "model": "volc.seedasr.auc",
+              "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+            }
+          },
+          "transcriptSha256": "a258fc9504124556a2b9bd1f40689c3e946c67f60f2bbc1e4b653a4d8aa4600e",
+          "createdAt": "2026-11-14T02:33:17.907Z"
+        }
+      ],
+      "frozenSpeechReferenceSha256": "ba7afd32f322b7f31c000ec9d0f483f32cfb08cc1fc80f03d1c1fc1bdfeb7e69"
+    }
+  ]
+}

@@ -1,0 +1,105 @@
+{
+  "version": "luna08-human-references/1",
+  "generatedAt": "2026-11-16T18:35:14.021Z",
+  "humanReferenceCount": 2,
+  "sourceExperimentReferenceSha256": "156919b4607ad6ea51dbc2f634403e69dd7309cf6ebf3fd1507678824669a484",
+  "rule": "Only existing saved human ranges are human ground truth. Provisional observations and ASR/report inferences are not labels.",
+  "samples": {
+    "S01": {
+      "sampleId": "S01",
+      "humanRange": {
+        "inUs": 1000000,
+        "outUs": 7040000,
+        "recordId": "1d1c4bf4-db91-4e2e-ac82-6ff0c41a915d",
+        "savedAt": "2026-11-16T02:51:48.383Z"
+      },
+      "provisionalEvidence": {
+        "cameraObservation": "开头约一秒较静止，随后连续横移；约 7.75–8.0 秒抬机并回摆。人工出点更保守，不能把人工点当作运动突变的精确发生时刻。",
+        "observationSource": "Pre-inference contact-sheet review and cached ASR; provisional, not user-confirmed ground truth",
+        "ambiguous": null,
+        "isHumanGroundTruth": false
+      }
+    },
+    "S02": {
+      "sampleId": "S02",
+      "humanRange": {
+        "inUs": 1000000,
+        "outUs": 6600000,
+        "recordId": "53d78e2a-a52d-4de7-9b2e-2efd89a4a0ee",
+        "savedAt": "2026-11-16T02:52:24.119Z"
+      },
+      "provisionalEvidence": {
+        "cameraObservation": "前部静止后连续运镜；约 6.5–7.0 秒起尾部构图转移/抬机增多，精确状态变化待逐段复核。",
+        "observationSource": "Pre-inference contact-sheet review and cached ASR; provisional, not user-confirmed ground truth",
+        "ambiguous": null,
+        "isHumanGroundTruth": false
+      }
+    },
+    "S03": {
+      "sampleId": "S03",
+      "humanRange": null,
+      "provisionalEvidence": {
+        "cameraObservation": "前段门框遮挡明显，约 2.75–3.25 秒移开；也可能是有意的揭示运镜，不把这一入点区间当硬标准。尾部连续靠近座椅。",
+        "observationSource": "Pre-inference contact-sheet review and cached ASR; provisional, not user-confirmed ground truth",
+        "ambiguous": true,
+        "isHumanGroundTruth": false
+      }
+    },
+    "S04": {
+      "sampleId": "S04",
+      "humanRange": null,
+      "provisionalEvidence": {
+        "cameraObservation": "整组抽帧呈连续平稳靠近座椅，用于检查无依据的过度裁切；没有用户确认的精确边界。",
+        "observationSource": "Pre-inference contact-sheet review and cached ASR; provisional, not user-confirmed ground truth",
+        "ambiguous": null,
+        "isHumanGroundTruth": false
+      }
+    },
+    "S05": {
+      "sampleId": "S05",
+      "humanRange": null,
+      "provisionalEvidence": {
+        "cameraObservation": "人物等待后说话，末尾结束并移动。",
+        "observationSource": "Pre-inference contact-sheet review and cached ASR; provisional, not user-confirmed ground truth",
+        "ambiguous": null,
+        "isHumanGroundTruth": false
+      }
+    },
+    "S06": {
+      "sampleId": "S06",
+      "humanRange": null,
+      "provisionalEvidence": {
+        "cameraObservation": "开头站立等候，然后说话和手势；结束口令由原声支持。",
+        "observationSource": "Pre-inference contact-sheet review and cached ASR; provisional, not user-confirmed ground truth",
+        "ambiguous": null,
+        "isHumanGroundTruth": false
+      }
+    },
+    "S07": {
+      "sampleId": "S07",
+      "humanRange": null,
+      "provisionalEvidence": {
+        "cameraObservation": "人物说话和手势，末尾改变姿态并移动。",
+        "observationSource": "Pre-inference contact-sheet review and cached ASR; provisional, not user-confirmed ground truth",
+        "ambiguous": null,
+        "isHumanGroundTruth": false
+      }
+    }
+  },
+  "humanReferenceSamples": [
+    {
+      "sampleId": "S01",
+      "inSec": 1,
+      "outSec": 7.04,
+      "recordId": "1d1c4bf4-db91-4e2e-ac82-6ff0c41a915d",
+      "savedAt": "2026-11-16T02:51:48.383Z"
+    },
+    {
+      "sampleId": "S02",
+      "inSec": 1,
+      "outSec": 6.6,
+      "recordId": "53d78e2a-a52d-4de7-9b2e-2efd89a4a0ee",
+      "savedAt": "2026-11-16T02:52:24.119Z"
+    }
+  ]
+}

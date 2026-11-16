@@ -1,0 +1,56 @@
+{
+  "version": "luna08-real-run-blocked/1",
+  "attemptDate": "2026-11-17",
+  "timezone": "Asia/Singapore",
+  "requestedRunId": "luna08-20261117-03",
+  "command": "node scripts/luna-08-real-run.ts",
+  "precheck": {
+    "providerHealth": {
+      "url": "http://127.0.0.1:4001/health/liveliness",
+      "httpStatus": 200
+    },
+    "providerConfiguration": {
+      "id": "gpt",
+      "model": "GPT-5-6-Luna-Standard",
+      "executionScope": "company",
+      "supportsVision": true
+    },
+    "asrConfiguration": {
+      "id": "volc-flash-asr",
+      "resourceId": "volc.seedasr.auc",
+      "model": "bigmodel",
+      "enabled": true
+    },
+    "requiredEnvironmentKeysPresent": {
+      "CREATIVE_STUDIO_COS_SECRET_ID": true,
+      "CREATIVE_STUDIO_COS_SECRET_KEY": true,
+      "CREATIVE_STUDIO_COS_DOMAIN": true,
+      "CREATIVE_STUDIO_VOLC_ASR_API_KEY": true
+    }
+  },
+  "policyDecision": {
+    "result": "rejected_before_execution",
+    "reason": "The run would send base64-encoded frames and audio from original local media to the configured Luna/ASR providers without explicit approval for exporting that sensitive payload to those specific destinations.",
+    "fullReviewerTextRecordedIn": "blocked.txt"
+  },
+  "actualResults": {
+    "modelCalls": 0,
+    "asrCalls": 0,
+    "sourceRegistrationsInNewProject": 0,
+    "stageResults": 0,
+    "savedDecisions": 0,
+    "previewsCreated": 0
+  },
+  "productionDatabaseRead": {
+    "path": "I:/LiveMixcutData/data/workbench.db",
+    "size": 17809408,
+    "mtimeNs": 1794822815568230100,
+    "sha256": "01bdf10d7886a15f1246a15dcd0dd0f68d7ab5b363c0904dc1629d0f012062a1",
+    "access": "read-only hash / SQLite VACUUM INTO copy; no production writes"
+  },
+  "cleanup": {
+    "isolatedCopiesRemovedAfterAttempt": true,
+    "reason": "The copied database contains provider credentials and production records; it is not retained in ticket evidence."
+  },
+  "noWorkaroundAttempted": true
+}
