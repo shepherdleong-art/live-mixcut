@@ -1,6 +1,7 @@
-// 生产构建 + 临时数据根 + 真实 SQLite/媒体；只通过公开页面和 API 验证票 09。
-// 不调用外部模型；失败和跨窗口竞争只在公开 PATCH 边界注入。
+// 生产构建 + 临时数据根 + 真实 SQLite/媒体；交互只走公开页面和 API。
+// 版本化边界事实只写入隔离库作为持久化回读夹具；失败和跨窗口竞争仍在公开 PATCH 边界注入。
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,6 +9,7 @@ import net from 'node:net';
 import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { chromium, expect } from '@playwright/test';
+import Database from 'better-sqlite3';
 
 const buildRoot = path.resolve(process.env.CREATIVE_STUDIO_TEST_BUILD_ROOT || '.');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'material-details-ui-'));
@@ -25,6 +27,7 @@ let server;
 let browser;
 let page;
 let logs = '';
+let materialNotesPosts = 0;
 const fixtureModel = http.createServer(async (request, response) => {
   try {
     const chunks = [];
@@ -89,6 +92,103 @@ async function api(url, body, method = 'POST') {
   return value;
 }
 
+function seedLunaBoundary({ projectId, collectionId, assetId, bindingId, contentFingerprint,
+  inputFingerprint, durationUs }) {
+  const db = new Database(path.join(root, 'data', 'workbench.db'));
+  const finalRangeUs = { startUs: 1_000_000, endUs: 1_940_000 };
+  const reviewedRangeUs = { startUs: 0, endUs: 2_940_000 };
+  const renderRangeUs = { startUs: 1_000_000, endUs: 1_920_000 };
+  const facts = {
+    method: 'luna-boundary-facts/1',
+    status: 'complete',
+    route: 'non_speech_visual_inset',
+    durationUs,
+    coarseLocation: {
+      status: 'complete', method: 'luna-coarse/1', rangeUs: reviewedRangeUs,
+      reference: { kind: 'coarse_location', method: 'luna-coarse/1', cacheKey: 'ui-coarse' },
+      message: null,
+    },
+    startReview: {
+      status: 'complete', method: 'luna-edge-review/1', windowUs: { startUs: 0, endUs: 1_500_000 },
+      endpointUs: 0,
+      reference: { kind: 'start_review', method: 'luna-edge-review/1', cacheKey: 'ui-start' },
+      message: null,
+    },
+    endReview: {
+      status: 'complete', method: 'luna-edge-review/1', windowUs: { startUs: 1_440_000, endUs: durationUs },
+      endpointUs: 2_940_000,
+      reference: { kind: 'end_review', method: 'luna-edge-review/1', cacheKey: 'ui-end' },
+      message: null,
+    },
+    reviewedRangeUs,
+    asr: { status: 'not_applicable', reference: null, wordRangeUs: null, cleaned: null, message: null },
+    commands: { start: null, end: null },
+    edges: {
+      start: {
+        source: 'visual_review_inset', status: 'resolved', basisUs: 0, offsetUs: 1_000_000,
+        finalUs: 1_000_000,
+        reference: { kind: 'start_review', method: 'luna-edge-review/1', cacheKey: 'ui-start' },
+        reason: '按画面复核入点向内保留一秒',
+      },
+      end: {
+        source: 'visual_review_inset', status: 'resolved', basisUs: 2_940_000,
+        offsetUs: -1_000_000, finalUs: 1_940_000,
+        reference: { kind: 'end_review', method: 'luna-edge-review/1', cacheKey: 'ui-end' },
+        reason: '按画面复核出点向内保留一秒',
+      },
+    },
+    finalRangeUs,
+    renderRangeUs,
+    audio: {
+      status: 'failed', checked: false, reference: null,
+      message: '声音检查失败；视觉边界成功仍可保留并重试',
+    },
+    pendingReasons: [],
+    warnings: [],
+    failure: null,
+    cacheIdentity: {
+      method: 'automatic-boundary-evidence/1',
+      projectTaskScope: `project:${projectId}`,
+      contentFingerprint,
+      videoStream: { startUs: 0, endUs: durationUs, durationUs, frameRate: 25, variableFrameRate: false },
+      provider: { id: 'luna', model: 'gpt-5-6-luna-standard', executionScope: 'hosted' },
+      methods: {
+        coarse: 'luna-coarse/1', startReview: 'luna-edge-review/1', endReview: 'luna-edge-review/1',
+        prompt: 'luna-boundary-prompt/1', sampling: 'boundary-sampling/1',
+        motion: 'boundary-motion/1', parser: 'boundary-parser/1', asr: null,
+      },
+    },
+    bindingInputs: {
+      method: 'automatic-boundary-inputs/1', speechType: 'non_speech',
+      speechTypeSource: 'manual', plannedLine: null, asrCleaningMethod: null,
+      manualRangeRevision: null,
+    },
+  };
+  try {
+    const analysis = db.prepare(`SELECT id,analysisJson FROM live_mixcut_formula_material_analysis
+      WHERE projectId=? AND contentFingerprint=?`).get(projectId, contentFingerprint);
+    assert(analysis, 'analysis fixture must exist');
+    const parsed = JSON.parse(analysis.analysisJson);
+    delete parsed.boundary;
+    parsed.durationUs = durationUs;
+    parsed.usableRanges = [{ startUs: 0, endUs: durationUs, qualityScore: 1 }];
+    db.prepare(`UPDATE live_mixcut_formula_material_analysis
+      SET durationUs=?,analysisJson=?,analyzedAt=? WHERE id=?`)
+      .run(durationUs, JSON.stringify(parsed), new Date().toISOString(), analysis.id);
+    db.prepare('DELETE FROM live_mixcut_formula_asset_ranges WHERE collectionId=? AND assetId=?')
+      .run(collectionId, assetId);
+    db.prepare('UPDATE live_mixcut_formula_collections SET revision=revision+1,updatedAt=? WHERE id=?')
+      .run(new Date().toISOString(), collectionId);
+    db.prepare(`INSERT INTO live_mixcut_formula_luna_binding_decisions
+      (id,collectionId,bindingId,contentFingerprint,inputFingerprint,revision,decisionKey,factsJson,analysisId,createdAt)
+      VALUES (?,?,?,?,?,1,?,?,?,?)`)
+      .run(randomUUID(), collectionId, bindingId, contentFingerprint, inputFingerprint,
+        'material-details-ui-luna', JSON.stringify(facts), analysis.id, new Date().toISOString());
+  } finally {
+    db.close();
+  }
+}
+
 const ffmpeg = (await import('ffmpeg-static')).default;
 const filename = 'G1_钩子_悬念_抖快.mp4';
 const videoPath = path.join(root, filename);
@@ -108,6 +208,11 @@ try {
   page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
+  page.on('request', request => {
+    if (request.method() === 'POST' && request.url().includes('/formula/material-notes')) {
+      materialNotesPosts += 1;
+    }
+  });
   await page.goto(origin, { waitUntil: 'networkidle' });
   await page.getByTestId('new-live-mixcut-store').selectOption('K店');
   await page.getByTestId('new-live-mixcut-product-code').fill('DETAILS09');
@@ -132,8 +237,9 @@ try {
   await page.getByRole('button', { name: `查看素材 ${filename}`, exact: true }).click();
   const preview = page.getByTestId('material-preview');
   await expect(preview).toBeVisible();
-  await expect(page.getByTestId('material-effective-range')).toContainText('有效 1–2 秒');
-  await expect(page.getByTestId('material-boundary-status')).toContainText('首尾各裁 1 秒');
+  await expect(page.getByTestId('material-effective-range')).toContainText('尚无有效片段');
+  await expect(page.getByTestId('material-boundary-status')).toContainText('尚无画面分析');
+  await expect(page.getByTestId('material-boundary-pending-reasons')).toContainText('画面分析尚未完成');
 
   // 非法范围：起点不小于终点在界面拒绝，超出真实时长由服务端拒绝；输入都保留，数据库不改。
   await page.getByTestId('material-details-open').click();
@@ -160,7 +266,7 @@ try {
   };
   await dragHandle('拖动有效片段入点', 0.2);
   await expect(startInput).toHaveValue('0.6');
-  await expect(endInput).toHaveValue('2');
+  await expect(endInput).toHaveValue('3');
   await expect.poll(() => editorPreview.evaluate(video => video.currentTime)).toBeCloseTo(0.6, 2);
   await dragHandle('拖动有效片段出点', 0.8);
   await expect(endInput).toHaveValue('2.4');
@@ -358,6 +464,45 @@ try {
   await page.getByRole('button', { name: '保存素材说明', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   assert.deepEqual([(await item()).usableInUs, (await item()).usableOutUs], [800_000, 2_200_000]);
+
+  // Ticket 05 readback: persisted Luna facts drive list, details, exact/render
+  // ranges, per-edge sources and sound uncertainty without any new model call.
+  const beforeSeedView = await view();
+  const beforeSeedNote = (await notes()).items.find(note => note.bindingId === bindingId);
+  assert(beforeSeedNote?.analysis);
+  seedLunaBoundary({
+    projectId,
+    collectionId: beforeSeedView.collectionId,
+    assetId: beforeSeedView.items.find(candidate => candidate.sources.some(source => source.bindingId === bindingId)).assetId,
+    bindingId,
+    contentFingerprint: beforeSeedNote.source.contentFingerprint,
+    inputFingerprint: beforeSeedNote.inputFingerprint,
+    durationUs: 3_000_000,
+  });
+  const postsBeforeReadback = materialNotesPosts;
+  const revisionAfterSeed = (await view()).revision;
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: `查看素材 ${filename}`, exact: true }).click();
+  await expect(page.getByTestId('material-effective-range')).toContainText('有效 1–1.92 秒');
+  await expect(page.getByTestId('material-boundary-status')).toContainText('按 Luna 复核内缩一秒');
+  await expect(page.getByTestId('material-boundary-version')).toContainText('Luna 复核边界');
+  await expect(page.getByTestId('material-boundary-start-source')).toContainText('Luna 复核后内缩 · 已确定');
+  await expect(page.getByTestId('material-boundary-end-source')).toContainText('Luna 复核后内缩 · 已确定');
+  await expect(page.getByTestId('material-boundary-reviewed-range')).toContainText('0–2.94 秒');
+  await expect(page.getByTestId('material-boundary-final-range')).toContainText('1–1.94 秒');
+  await expect(page.getByTestId('material-boundary-render-range')).toContainText('1–1.92 秒');
+  await expect(page.getByTestId('material-boundary-audio-status')).toContainText('声音检查失败');
+  await page.getByTestId('material-details-open').click();
+  await expect(startInput).toHaveValue('1');
+  await expect(endInput).toHaveValue('1.92');
+  await expect(page.getByTestId('material-details-boundary-status')).toContainText('按 Luna 复核内缩一秒');
+  await expect(page.getByTestId('material-details-boundary-final-range')).toContainText('1 – 1.94 秒');
+  await expect(page.getByTestId('material-details-boundary-render-range')).toContainText('1 – 1.92 秒');
+  await expect(page.getByTestId('material-details-boundary-audio-status')).toContainText('声音检查失败');
+  await page.screenshot({ path: path.join(evidence, '07-luna-readback.png'), fullPage: true });
+  await page.getByRole('button', { name: '关闭片段说明', exact: true }).click();
+  assert.equal(materialNotesPosts, postsBeforeReadback, '打开、刷新和展开详情不发起新的素材分析');
+  assert.equal((await view()).revision, revisionAfterSeed, '只读回读没有数据库副作用');
   assert.deepEqual(pageErrors, []);
 
   fs.writeFileSync(path.join(evidence, 'result.json'), JSON.stringify({
@@ -369,7 +514,7 @@ try {
     platforms: (await item()).platforms,
     screenshots: fs.readdirSync(evidence).filter(name => name.endsWith('.png')).sort(),
   }, null, 2));
-  console.log('material-details browser: 拖动/逐帧预览/选段播放/窄屏/取消、非法范围保留、保存后预览/资料一致、刷新回读、失败重试、撤销与跨窗口冲突通过');
+  console.log('material-details browser: 拖动/逐帧预览/选段播放/窄屏/取消、非法范围保留、保存后预览/资料一致、刷新回读、失败重试、撤销、跨窗口冲突与 Luna 版本化事实回读通过');
 } catch (error) {
   if (page) {
     fs.writeFileSync(path.join(evidence, 'failure.txt'), `${error?.stack ?? error}\n\n--- server ---\n${logs}`);

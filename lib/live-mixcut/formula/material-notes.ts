@@ -11,7 +11,9 @@ import {
   assertVideoContentAnalysis,
   type VideoContentModel, type VideoEffectiveBoundary,
 } from '../../media-core/adapters/video-analysis.ts';
-import { resolveAutomaticVideoBoundary } from '../../media-core/effective-boundary-policy.ts';
+import {
+  readAutomaticVideoBoundaryFacts, resolveAutomaticVideoBoundary,
+} from '../../media-core/effective-boundary-policy.ts';
 import { dataRoot } from '../../data-root.ts';
 import { sanitizeMessage } from '../../log-sanitize.ts';
 import { listAssetSources, resolveSourceFilePath } from '../media-catalog.ts';
@@ -19,7 +21,7 @@ import { verifyFormulaCandidateCached, recheckFormulaCandidateCached } from './c
 import type { FormulaVerifiedCandidate } from './candidate-media.ts';
 import { inFormulaAnalysisScope, readFormulaAnalysisScope, type FormulaAnalysisScope } from './analysis-scope.ts';
 import {
-  listAllFormulaMaterialAnalyses, listFormulaMaterialAnalyses, listFormulaAssetDurations, withFormulaAutomaticBoundary,
+  listAllFormulaMaterialAnalyses, listFormulaMaterialAnalyses, listFormulaAssetDurations,
   saveFormulaMaterialAnalysis, saveFormulaMaterialAnalysisBoundary,
   type FormulaMaterialAnalysis,
 } from './material-analysis.ts';
@@ -135,6 +137,10 @@ export type FormulaMaterialAnalysisView = Pick<FormulaMaterialAnalysis, 'id' | '
   legacy: boolean;
   /** 分析给的代表帧，封面取其中间帧。 */
   coverFrameTimesUs: number[];
+  /** Persisted method family; legacy values stay historical, never Luna-complete. */
+  boundaryVersion: FormulaMaterialAnalysis['boundaryVersion'];
+  /** Validation issues that forced a Luna fact set to fail closed. */
+  boundaryIssues: string[];
 };
 export type FormulaMaterialStage = 'organize' | 'video' | 'review' | 'speech' | 'classify';
 export type FormulaMaterialBoundaryPhase = 'coarse' | 'start_review' | 'end_review' | 'finalize';
@@ -476,12 +482,8 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
     const folderClassification = folderClassifications.get(binding.assetId);
     const plannedLine = formulaMaterialPlannedLine(binding.voLine, fields);
     const boundaryCache = boundaryCaches.get(binding.contentFingerprint);
-    const audioStatus = run?.errors.some(error => error.stage === 'speech' && error.bindingId === binding.id)
-      ? 'failed' : speechService.configured ? 'pending' : 'unconfigured';
     const durationUs = durations.get(binding.assetId) ?? storedAnalysis?.durationUs ?? boundaryCache?.mediaDurationUs ?? 0;
-    let analysis = storedAnalysis ? withFormulaAutomaticBoundary({ ...storedAnalysis, durationUs }, boundaryCache, audioStatus, plannedLine) : null;
-    const automaticBoundary = analysis?.analysis.boundary ?? (durationUs > 0
-      ? resolveAutomaticVideoBoundary({ durationUs, speech: boundaryCache, plannedLine, audioStatus }) : null);
+    let analysis = storedAnalysis ? { ...storedAnalysis, durationUs } : null;
     const legacyVoice = legacyFormulaMaterialVoice({
       detectedCode: binding.detectedCode,
       plannedLine,
@@ -529,6 +531,8 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
         ...analysis,
         usableInUs: boundary.startUs ?? 0,
         usableOutUs: boundary.endUs ?? 0,
+        boundaryVersion: 'luna_boundary_facts',
+        boundaryIssues: readAutomaticVideoBoundaryFacts({ automaticFacts: facts }).issues,
         analysis: {
           ...analysis.analysis,
           boundary,
@@ -538,6 +542,7 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
         },
       };
     }
+    const automaticBoundary = analysis?.analysis.boundary ?? null;
     const lunaFacts = analysis?.analysis.boundary?.automaticFacts;
     // 只有当前用途词表产生的 folders 才能在本地直接归类；旧词表要重新判断。
     const analysisHasFolders = Boolean(analysis && analysis.analysis.foldersMethod === FORMULA_MATERIAL_FOLDER_METHOD
@@ -580,10 +585,14 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
         usableOutUs: analysis.usableOutUs, description: analysis.description,
         action: analysis.analysis.action ?? null,
         boundary: analysis.analysis.boundary ?? null,
+        boundaryVersion: analysis.boundaryVersion,
+        boundaryIssues: analysis.boundaryIssues,
         legacy: false,
         coverFrameTimesUs: analysis.analysis.coverFrameTimesUs ?? [] }
         : legacyAnalysis ? { id: legacyAnalysis.id, durationUs: legacyAnalysis.durationUs, usableInUs: 0, usableOutUs: 0,
           description: legacyAnalysis.description, action: legacyAnalysis.analysis.action ?? null, boundary: null,
+          boundaryVersion: legacyAnalysis.boundaryVersion,
+          boundaryIssues: legacyAnalysis.boundaryIssues,
           legacy: true, coverFrameTimesUs: legacyAnalysis.analysis.coverFrameTimesUs ?? [] } : null,
       folders: folderAssignment?.folders ?? [],
       foldersRevision: folderAssignment?.revision ?? 0,

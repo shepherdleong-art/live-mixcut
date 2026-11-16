@@ -114,6 +114,7 @@ try {
   const { registerManagedCopy } = await import('../lib/live-mixcut/media-catalog.ts');
   const { registerFormulaAssetBinding } = await import('../lib/live-mixcut/formula/material-bindings.ts');
   const { saveFormulaMaterialNote } = await import('../lib/live-mixcut/formula/material-notes.ts');
+  const { saveFormulaMaterialDetails } = await import('../lib/live-mixcut/formula/material-details.ts');
   const { defaultTextStyle } = await import('../lib/media-core/cover-domain.ts');
   const { OUTPUT_PRESETS } = await import('../lib/media-core/cover-types.ts');
   const material = await prepare('冻结来源和预设');
@@ -131,6 +132,11 @@ try {
   await assert.rejects(() => awaitingNotes, /已变化|核验期间.*变化/, '说明修改推进集合版本，并在核验期间被输入比较发现');
   material.expectedInputRevision = 4;
   assert.equal(getBatchProduction(db, 'p', material.batchId)?.currentVersionId, null);
+  const manualBoundary = await saveFormulaMaterialDetails(db, 'p', material.batchId, {
+    assetId, range: { expectedRevision: 0, inUs: 500_000, outUs: 2_500_000 },
+  });
+  assert(manualBoundary.change?.range, '旧画面观察不能冒充新边界；测试用人工范围满足生成前检查');
+  material.expectedInputRevision = 5;
   db.exec(`CREATE TABLE final_edit_tts_providers (id TEXT PRIMARY KEY,name TEXT,model TEXT,enabled INTEGER,keyEnv TEXT,apiKey TEXT,type TEXT,baseUrl TEXT);
     INSERT INTO final_edit_tts_providers VALUES ('vapi-qwen3-tts','测试配音','frozen-model',1,NULL,'secret-not-in-snapshot','vapi-qwen-json-url','https://voice.example');
     CREATE TABLE final_edit_title_presets (id TEXT PRIMARY KEY,name TEXT,stylesByPresetJson TEXT);`);
@@ -139,7 +145,7 @@ try {
     framing: { scale: 1.4, offsetX: 0.2, offsetY: 0 },
   }])) };
   db.prepare('INSERT INTO final_edit_title_presets VALUES (?,?,?)').run('cover', '保留旧预设', JSON.stringify(preset));
-  const fullSettings = await saveFormulaSettings(db, 'p', material.batchId, { ...settingsInput, expectedInputRevision: 4,
+  const fullSettings = await saveFormulaSettings(db, 'p', material.batchId, { ...settingsInput, expectedInputRevision: 5,
     expectedSettingsRevision: 1, scriptsSessionId: material.scriptsSessionId, settings: { ...settingsInput.settings, production: {
       outputPreset: '3x4', audio: { mode: 'mixed', tts: { providerId: 'vapi-qwen3-tts', voice: 'Cherry', speed: 1.2 } },
       packaging: { mode: 'random', templateIds: ['overlay-poster', 'overlay-variety'] }, cover: { mode: 'uniform', presetIds: ['cover'] },
@@ -156,7 +162,7 @@ try {
   assert(!JSON.stringify(frozen).includes('secret-not-in-snapshot'));
   db.exec("DELETE FROM final_edit_title_presets; UPDATE final_edit_tts_providers SET model='new-model',enabled=0;");
   createBatchProductionVersion(db, material.batchId, { copyCount: 1 });
-  saveFormulaMaterialNote(db, 'p', material.batchId, binding.id, { expectedRevision: 4, expectedProfileId: changedNote.id,
+  saveFormulaMaterialNote(db, 'p', material.batchId, binding.id, { expectedRevision: 5, expectedProfileId: changedNote.id,
     content: { ...content, description: '新草稿说明' } });
   assert.deepEqual(await createFormulaGenerationRequest(db, 'p', material.batchId, material), frozen,
     '旧请求不依赖仍在目录里的预设和当前说明；后续执行另外核验实际文件与供应商能力');

@@ -10,8 +10,8 @@ import { readFormulaInputs } from './import-store.ts';
 import { readFormulaEffectiveMaterialVoices } from './material-effective-voice.ts';
 import { FORMULA_MATERIAL_FOLDER_METHOD } from './material-folders.ts';
 import {
-  readStoredVideoEffectiveBoundary, resolveAutomaticVideoBoundary,
-  type BoundaryAudioStatus, type BoundarySpeech,
+  readAutomaticVideoBoundaryFacts, readStoredVideoBoundaryVersion, readStoredVideoEffectiveBoundary,
+  type StoredVideoEffectiveBoundaryVersion,
 } from '../../media-core/effective-boundary-policy.ts';
 import { listFormulaBoundarySpeechCaches } from './speech-cache.ts';
 import { captureFormulaSpeechService } from './speech-provider.ts';
@@ -19,6 +19,7 @@ import { readFormulaAssetRanges } from './asset-ranges.ts';
 import { getFormulaCollection } from './collection-store.ts';
 import { readFormulaLunaBindingDecisions } from './material-luna-boundary-store.ts';
 import { formulaLunaAsrReference, formulaLunaVoice } from './luna-boundary-orchestration.ts';
+import { alignRangeInwardToFrames } from '../../media-core/render-contract.ts';
 
 export interface FormulaMaterialAnalysis {
   id: string;
@@ -32,6 +33,10 @@ export interface FormulaMaterialAnalysis {
   model: string;
   analyzedAt: string;
   analysis: VideoContentAnalysis;
+  /** Version of the persisted boundary that produced the effective range. */
+  boundaryVersion: StoredVideoEffectiveBoundaryVersion | null;
+  /** Fail-closed validation issues for a malformed or incomplete Luna fact set. */
+  boundaryIssues: string[];
 }
 
 export interface FormulaMaterialAnalysisGap {
@@ -41,18 +46,6 @@ export interface FormulaMaterialAnalysisGap {
   missingByCode: Record<string, number>;
   /** 还差几段，合计。 */
   missingSources: number;
-}
-
-/** 复用画面观察，仅在本地计算当前有效片段；不改人工范围，不写历史快照。 */
-export function withFormulaAutomaticBoundary(entry: FormulaMaterialAnalysis, speech: BoundarySpeech | null | undefined,
-  audioStatus: BoundaryAudioStatus, plannedLine?: string | null): FormulaMaterialAnalysis {
-  // Persisted boundaries retain their own version semantics. Only a missing
-  // boundary may synthesize the legacy local suggestion; a new Luna fact must
-  // never be re-trimmed on read.
-  if (entry.analysis.boundary) return entry;
-  const boundary = resolveAutomaticVideoBoundary({ durationUs: entry.durationUs, speech, audioStatus, plannedLine });
-  return { ...entry, usableInUs: boundary.startUs ?? 0, usableOutUs: boundary.endUs ?? 0,
-    analysis: { ...entry.analysis, boundary, usableRanges: videoEffectiveUsableRanges(boundary) } };
 }
 
 /** 导入时已保存的探测时长，供未做画面观察的素材本地计算默认范围。 */
@@ -77,6 +70,8 @@ interface AnalysisRow {
 
 function toAnalysis(row: AnalysisRow): FormulaMaterialAnalysis {
   const parsed = JSON.parse(row.analysisJson) as VideoContentAnalysis;
+  const boundaryVersion = parsed.boundary ? readStoredVideoBoundaryVersion(parsed.boundary) : null;
+  const boundaryFacts = parsed.boundary ? readAutomaticVideoBoundaryFacts(parsed.boundary) : null;
   const boundary = parsed.boundary ? readStoredVideoEffectiveBoundary(parsed.boundary) : parsed.boundary;
   const analysis = boundary
     ? { ...parsed, boundary, usableRanges: videoEffectiveUsableRanges(boundary) }
@@ -87,7 +82,8 @@ function toAnalysis(row: AnalysisRow): FormulaMaterialAnalysis {
     usableInUs: boundary ? range?.startUs ?? 0 : row.usableInUs,
     usableOutUs: boundary ? range?.endUs ?? 0 : row.usableOutUs, description: row.description,
     providerId: row.providerId, providerName: row.providerName, model: row.model, analyzedAt: row.analyzedAt,
-    analysis,
+    analysis, boundaryVersion, boundaryIssues: boundaryFacts?.version === 'luna_boundary_facts'
+      ? boundaryFacts.issues : [],
   };
 }
 
@@ -234,7 +230,15 @@ export function formulaMaterialAnalysisGap(db: Database.Database, projectId: str
   const caches = listFormulaBoundarySpeechCaches(db, projectId, service.configured ? JSON.stringify(service.identity) : undefined);
   const rangeItems = readFormulaAssetRanges(db, projectId, batchId).items;
   const manual = new Map(rangeItems
-    .filter(item => item.saved?.contentFingerprint === item.contentFingerprint && item.saved.ranges.length === 1)
+    .filter(item => {
+      if (item.saved?.contentFingerprint !== item.contentFingerprint || item.saved.ranges.length !== 1) return false;
+      const durationUs = item.saved.mediaDurationUs ?? durations.get(item.assetId)
+        ?? analysed.get(item.contentFingerprint)?.durationUs ?? 0;
+      return alignRangeInwardToFrames({
+        startUs: item.saved.ranges[0].inUs,
+        endUs: item.saved.ranges[0].outUs,
+      }, durationUs) !== null;
+    })
     .map(item => [item.assetId, item.saved!] as const));
   const collection = getFormulaCollection(db, projectId, batchId);
   const bindingDecisions = collection
@@ -271,15 +275,15 @@ export function formulaMaterialAnalysisGap(db: Database.Database, projectId: str
       missingSources += 1;
       continue;
     }
-    const cache = caches.get(binding.contentFingerprint);
-    const voice = voices.get(binding.id);
-    const durationUs = durations.get(binding.assetId) ?? analysis?.durationUs ?? cache?.mediaDurationUs ?? 0;
     const storedBoundary = analysis?.analysis.boundary;
-    if (storedBoundary && isFormulaAnalysisBoundaryComplete(analysis!.analysis)) continue;
-    const boundary = storedBoundary ? null
-      : resolveAutomaticVideoBoundary({ durationUs, speech: cache, plannedLine: voice?.plannedLine });
-    // 所有类型都遵守自动硬边界；非口播仍需已完成画面观察。
-    if (!storedBoundary && (analysis || voice?.status === 'yes') && videoEffectiveBoundaryIsComplete(boundary)) continue;
+    // Historical visual and filming-command results remain readable for
+    // browsing, but only a persisted Luna fact set satisfies the new flow.
+    // Missing boundaries and legacy methods stay explicit gaps instead of
+    // synthesizing another local one-second suggestion.
+    if (storedBoundary
+      && readStoredVideoBoundaryVersion(storedBoundary) === 'luna_boundary_facts'
+      && storedBoundary.automaticFacts?.cacheIdentity.contentFingerprint === binding.contentFingerprint
+      && isFormulaAnalysisBoundaryComplete(analysis!.analysis)) continue;
     missingByCode[code] = (missingByCode[code] ?? 0) + 1;
     missingSources += 1;
   }

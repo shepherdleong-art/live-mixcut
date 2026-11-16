@@ -68,7 +68,10 @@ function captureInput(db: Database.Database, projectId: string, batchId: string,
   const scope = readFormulaScriptScope(db, projectId, batchId, view.scripts);
   const gap = scope.codes ? formulaMaterialAnalysisGap(db, projectId, batchId, scope.codes)
     : formulaMaterialAnalysisGap(db, projectId, batchId);
-  if (gap.missingSources) {
+  // New-rule requests use the version-aware boundary preflight below, which
+  // distinguishes legacy, incomplete and manual ranges instead of treating any
+  // old automatic range as the same generic analysis gap.
+  if (!isFormulaRulesV2(rulesVersion) && gap.missingSources) {
     const codes = gap.missingCodes.slice(0, 6).join('、') + (gap.missingCodes.length > 6 ? ' 等' : '');
     throw new BatchDomainError('conflict',
       `还有 ${gap.missingSources} 段素材缺画面分析或有效片段（${codes}）。缺分析请点「分析素材」；自动裁剪后太短的素材请手动设置有效片段`);

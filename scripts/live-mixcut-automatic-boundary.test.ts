@@ -124,7 +124,8 @@ try {
   assert.deepEqual([scheduled().usableInUs, scheduled().usableOutUs], [1_800_000, 8_400_000]);
   await saveFormulaMaterialDetails(db, 'p', batch, { assetId: spoken.assetId, range: { expectedRevision: 0, inUs: 410_000, outUs: 9_610_000 } });
   await analyze(spoken.id, null);
-  assert.deepEqual([readItem(spoken.assetId).usableInUs, readItem(spoken.assetId).usableOutUs], [410_000, 9_610_000]);
+  assert.deepEqual([readItem(spoken.assetId).usableInUs, readItem(spoken.assetId).usableOutUs],
+    [440_000, 9_600_000], '人工决策按完整输出帧向内对齐后用于预览');
   assert.deepEqual([scheduled().usableInUs, scheduled().usableOutUs], [1_800_000, 8_400_000], '冻结后人工改动不改历史快照');
   const updatedRequest = { input: { materialSnapshot: freeze() } } as unknown as FormulaGenerationRequest;
   const updated = buildFormulaSchedulingMaterials(db, 'p', updatedRequest, selection, new Map()).find(item => item.logicalCode === spoken.logicalCode)!.files[0];
