@@ -51,3 +51,4 @@ Blocked by: none
 - **建议**：不切换默认分类器；ASR 文本只作钩子/痛点辅助证据；任何生产改动先补人工确认的真实促销正例、困难反例、ASR 失败分支及同模型复跑条件。人工用途优先、八类词表和空分类保持不变。
 - **检查**：`node scripts/live-mixcut-port/run-tests.mjs scripts/luna-09-usage-evidence-lib.test.ts` → 1/1 通过；`npx tsc --noEmit` → 通过；focused ESLint 无输出（无 findings）。生产数据根未被使用；运行前清除 `LIVE_MIXCUT_DATA_ROOT`，`CREATIVE_STUDIO_DATA_ROOT` 断言为隔离 `db-snapshot`。
 - **未完成原因**：缺一条人工在推理前确认的真实明确促销正例（实际优惠、券、立减、到手价或购买行动），以及对应人工参考。**Execution 保持 claimed（不设 resolved）**，不阻塞边界实施，不授权更换分类器或全量重归类。
+- **提交**：`775ca61`（`t09: 补验钩子痛点促销的声音证据`）。
