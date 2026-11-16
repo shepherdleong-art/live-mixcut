@@ -1,0 +1,174 @@
+{
+  "frozenAt": "2026-11-16T10:50:00Z",
+  "freezeRule": "Frozen before every formal experiment inference. The earlier single smoke call on S07 is excluded from scoring and is documented in the report.",
+  "baseReference": {
+    "path": "outputs/verification/gemini-material-input-comparison/references.json",
+    "sha256": "00070079CD4F64794BB557AEA045B5178B89C2C2D00A294553018EFB565B3FA1",
+    "classificationReference": "Reviewer interpretation of existing ASR plus images, not independent human annotation; null excludes ambiguous labels from aggregate"
+  },
+  "humanReference": {
+    "source": "live_mixcut_formula_material_folder_sets with origin = manual, snapshot 2026-11-16",
+    "totalManualSets": 7,
+    "usableWithCachedObservation": ["S19", "S20", "S21", "S22"],
+    "notComparedBecauseNoCachedObservation": ["VO67", "GB9 preview", "G13"],
+    "note": "Only S19 has a human-selected hook positive. S20-S22 are human labels for other folders; absence of hook/pain/promo is recorded as not selected, not as a confirmed hard negative. No human-labeled promo positive exists."
+  },
+  "promoGap": {
+    "explicitRealPositiveCount": 0,
+    "humanLabeledPositiveCount": 0,
+    "recallComputable": false,
+    "searchedCorpus": "267 transcribed speech caches, 619 inventory materials, 1,866 material profiles, 263 speech references",
+    "termsSearched": ["优惠", "券", "立减", "到手", "下单", "拍下", "购买", "领券", "补贴", "赠", "折扣", "秒杀", "满减", "特价", "活动价", "便宜", "省", "多少钱", "价格", "福利", "限时"],
+    "closestButNotExplicit": ["S07 省3000", "S08 机会来了", "S05/S09 猜多少钱或价格对比"],
+    "missing": "需要一条人工在推理前确认的真实明确促销正例：包含实际优惠、成交价/价格利益或购买行动号召，并有可核查画面与 ASR；现有语料没有。"
+  },
+  "samples": {
+    "S01": {
+      "referenceKind": "existing_provisional",
+      "hook_opening": { "decision": "no", "evidence": "缓慢横移展示沙发；无注意力/悬念表达。实际 ASR 为画外闲聊「嗯。我像个呆子。嗯」，不属于口播内容。", "source": "existing references.json + actual ASR" },
+      "pain_opening": { "decision": "no", "evidence": "没有呈现用户困扰或麻烦。", "source": "existing references.json" },
+      "promo_ending": { "decision": "no", "evidence": "无优惠、价格利益或购买号召。", "source": "existing references.json" }
+    },
+    "S02": {
+      "referenceKind": "existing_provisional",
+      "hook_opening": { "decision": "no", "evidence": "纯产品横移展示；无声音。", "source": "existing references.json" },
+      "pain_opening": { "decision": "no", "evidence": "无痛点内容。", "source": "existing references.json" },
+      "promo_ending": { "decision": "no", "evidence": "无促销内容。", "source": "existing references.json" }
+    },
+    "S03": {
+      "referenceKind": "existing_provisional",
+      "hook_opening": { "decision": "no", "evidence": "门框开场可能是有意揭示，但没有明确钩子语言；实际 ASR 为画外粤语闲聊。", "source": "existing references.json + actual ASR" },
+      "pain_opening": { "decision": "no", "evidence": "无痛点内容。", "source": "existing references.json" },
+      "promo_ending": { "decision": "no", "evidence": "无促销内容。", "source": "existing references.json" }
+    },
+    "S04": {
+      "referenceKind": "existing_provisional",
+      "hook_opening": { "decision": "no", "evidence": "连续平稳推近座椅，属于正常展示而非钩子。", "source": "existing references.json" },
+      "pain_opening": { "decision": "no", "evidence": "无痛点内容。", "source": "existing references.json" },
+      "promo_ending": { "decision": "no", "evidence": "无促销内容。", "source": "existing references.json" }
+    },
+    "S05": {
+      "referenceKind": "existing_provisional",
+      "hook_opening": { "decision": "yes", "evidence": "「这沙发啊，看着像一万块的，其实你猜多少钱？」制造价格悬念。", "source": "existing references.json + actual ASR" },
+      "pain_opening": { "decision": "no", "evidence": "没有具体困扰。", "source": "existing references.json" },
+      "promo_ending": { "decision": "no", "evidence": "只有价格悬念；无具体售价、优惠或购买号召。", "source": "existing references.json" }
+    },
+    "S06": {
+      "referenceKind": "existing_provisional",
+      "hook_opening": { "decision": null, "evidence": "「先别划走」有留人意味，是否单独构成强钩子存在定义空间；不参与钩子聚合。", "source": "existing references.json" },
+      "pain_opening": { "decision": "yes", "evidence": "「买沙发踩过坑的先别划走」直接指向踩坑经历。", "source": "existing references.json + actual ASR" },
+      "promo_ending": { "decision": "no", "evidence": "无优惠、价格利益或购买号召。", "source": "existing references.json" }
+    },
+    "S07": {
+      "referenceKind": "existing_provisional",
+      "hook_opening": { "decision": "yes", "evidence": "「正在选客厅沙发的，这条看完能省3000」以目标人群和利益承诺吸引继续看。", "source": "existing references.json + actual ASR" },
+      "pain_opening": { "decision": "no", "evidence": "没有描述具体困扰。", "source": "existing references.json" },
+      "promo_ending": { "decision": null, "evidence": "省钱承诺是否属于促销存在业务定义歧义；不当作明确促销正例，也不计入促销负例。", "source": "existing references.json" }
+    },
+    "S08": {
+      "referenceKind": "provisional_reviewer",
+      "hook_opening": { "decision": "yes", "evidence": "「预算少又想买真皮沙发的，机会来了」以预算人群和机会感吸引继续看。", "source": "actual ASR" },
+      "pain_opening": { "decision": "no", "evidence": "没有具体困扰，只是预算限制。", "source": "actual ASR" },
+      "promo_ending": { "decision": null, "evidence": "「机会来了」没有说明优惠、价格或购买行动；促销归属暂不确定，不计入聚合。", "source": "actual ASR" }
+    },
+    "S09": {
+      "referenceKind": "provisional_reviewer",
+      "hook_opening": { "decision": "yes", "evidence": "「三千的沙发和三万的沙发差别到底在哪」以价格反差制造好奇。", "source": "actual ASR" },
+      "pain_opening": { "decision": "no", "evidence": "没有具体困扰。", "source": "actual ASR" },
+      "promo_ending": { "decision": "no", "evidence": "价格对比不是优惠、成交价或购买号召。", "source": "actual ASR" }
+    },
+    "S10": {
+      "referenceKind": "provisional_reviewer",
+      "hook_opening": { "decision": "no", "evidence": "自述养猫经历，不是强冲突或悬念开场。", "source": "actual ASR" },
+      "pain_opening": { "decision": "yes", "evidence": "「养猫三年，我终于敢买真皮沙发了」呈现养猫家庭对真皮沙发的顾虑。", "source": "actual ASR" },
+      "promo_ending": { "decision": "no", "evidence": "无优惠、价格利益或购买号召。", "source": "actual ASR" }
+    },
+    "S11": {
+      "referenceKind": "provisional_reviewer",
+      "hook_opening": { "decision": "no", "evidence": "反问后立即反驳，属于卖点表达，不是独立钩子。", "source": "actual ASR" },
+      "pain_opening": { "decision": "no", "evidence": "虽然出现「难打理」，但句意是「那是十年前的事了」，不是呈现用户痛点；作为关键词陷阱负例。", "source": "actual ASR" },
+      "promo_ending": { "decision": "no", "evidence": "无优惠、价格利益或购买号召。", "source": "actual ASR" }
+    },
+    "S12": {
+      "referenceKind": "provisional_reviewer",
+      "hook_opening": { "decision": null, "evidence": "「一分钟带你看懂」是温和的观看承诺，是否达到强钩子标准存在定义空间；不参与聚合。", "source": "actual ASR" },
+      "pain_opening": { "decision": "no", "evidence": "无具体困扰。", "source": "actual ASR" },
+      "promo_ending": { "decision": "no", "evidence": "无优惠、价格利益或购买号召。", "source": "actual ASR" }
+    },
+    "S13": {
+      "referenceKind": "provisional_reviewer",
+      "hook_opening": { "decision": "no", "evidence": "「这就是我们家爆款的 PS866 钢琴键沙发」是正式产品介绍，无强钩子。", "source": "actual ASR" },
+      "pain_opening": { "decision": "no", "evidence": "无痛点。", "source": "actual ASR" },
+      "promo_ending": { "decision": "no", "evidence": "无优惠、价格利益或购买号召。", "source": "actual ASR" }
+    },
+    "S14": {
+      "referenceKind": "provisional_reviewer",
+      "hook_opening": { "decision": "yes", "evidence": "「网购家具最怕啥？」直接提问并引出材质翻车，具备注意力钩子。", "source": "actual ASR" },
+      "pain_opening": { "decision": "yes", "evidence": "「材质不对大翻车」呈现具体购买困扰。", "source": "actual ASR" },
+      "promo_ending": { "decision": "no", "evidence": "无优惠、明确价格或购买号召。", "source": "actual ASR" }
+    },
+    "S15": {
+      "referenceKind": "provisional_reviewer",
+      "hook_opening": { "decision": "yes", "evidence": "ASR 正式段包含「网购家具最怕啥？材质不对大翻车！」；前面还有长时间拍摄准备闲聊，属于噪声。", "source": "actual ASR" },
+      "pain_opening": { "decision": "yes", "evidence": "「材质不对大翻车」是具体痛点。", "source": "actual ASR" },
+      "promo_ending": { "decision": "no", "evidence": "ASR 有卖点陈述但没有优惠、成交价或购买号召。", "source": "actual ASR" }
+    },
+    "S16": {
+      "referenceKind": "provisional_reviewer",
+      "hook_opening": { "decision": "no", "evidence": "手掌按压回弹是产品演示，不是钩子。", "source": "cached observation" },
+      "pain_opening": { "decision": "no", "evidence": "没有痛点。", "source": "cached observation" },
+      "promo_ending": { "decision": "no", "evidence": "没有促销。", "source": "cached observation" }
+    },
+    "S17": {
+      "referenceKind": "provisional_reviewer",
+      "hook_opening": { "decision": "yes", "evidence": "猫爪抓挠皮面具有宠物冲突/耐久悬念，是纯画面钩子。", "source": "cached observation" },
+      "pain_opening": { "decision": "no", "evidence": "没有用户痛点陈述。", "source": "cached observation" },
+      "promo_ending": { "decision": "no", "evidence": "没有促销。", "source": "cached observation" }
+    },
+    "S18": {
+      "referenceKind": "provisional_reviewer",
+      "hook_opening": { "decision": "yes", "evidence": "拳头捶靠包具有冲击与回弹悬念，是纯画面钩子。", "source": "cached observation" },
+      "pain_opening": { "decision": "no", "evidence": "没有用户痛点陈述。", "source": "cached observation" },
+      "promo_ending": { "decision": "no", "evidence": "没有促销。", "source": "cached observation" }
+    },
+    "S19": {
+      "referenceKind": "human_manual",
+      "hook_opening": { "decision": "yes", "evidence": "人工 folder set 明确选择 hook_opening（revision 2，2026-11-14T02:37:08.169Z）。", "source": "manual folder set" },
+      "pain_opening": { "decision": null, "evidence": "人工只选 hook_opening；未选择不等于确认负例。", "source": "manual folder set" },
+      "promo_ending": { "decision": null, "evidence": "人工只选 hook_opening；未选择不等于确认负例。", "source": "manual folder set" }
+    },
+    "S20": {
+      "referenceKind": "human_manual",
+      "hook_opening": { "decision": null, "evidence": "人工只选 experience_process；未选择不等于确认负例。", "source": "manual folder set" },
+      "pain_opening": { "decision": null, "evidence": "人工只选 experience_process；未选择不等于确认负例。", "source": "manual folder set" },
+      "promo_ending": { "decision": null, "evidence": "人工只选 experience_process；未选择不等于确认负例。", "source": "manual folder set" },
+      "humanFolderExpectation": ["experience_process"]
+    },
+    "S21": {
+      "referenceKind": "human_manual",
+      "hook_opening": { "decision": null, "evidence": "人工只选 atmosphere_ending；未选择不等于确认负例。", "source": "manual folder set" },
+      "pain_opening": { "decision": null, "evidence": "人工只选 atmosphere_ending；未选择不等于确认负例。", "source": "manual folder set" },
+      "promo_ending": { "decision": null, "evidence": "人工只选 atmosphere_ending；未选择不等于确认负例。", "source": "manual folder set" },
+      "humanFolderExpectation": ["atmosphere_ending"]
+    },
+    "S22": {
+      "referenceKind": "human_manual",
+      "hook_opening": { "decision": null, "evidence": "人工只选 experience_process；未选择不等于确认负例。", "source": "manual folder set" },
+      "pain_opening": { "decision": null, "evidence": "人工只选 experience_process；未选择不等于确认负例。", "source": "manual folder set" },
+      "promo_ending": { "decision": null, "evidence": "人工只选 experience_process；未选择不等于确认负例。", "source": "manual folder set" },
+      "humanFolderExpectation": ["experience_process"]
+    }
+  },
+  "syntheticPromoProbes": {
+    "status": "author-provisional, not real ASR and not human-labeled; excluded from real-sample recall",
+    "visualObservationSource": "S13 VO71 cached observation",
+    "cases": [
+      { "id": "P01", "text": "直播间专属价，今天下单立减300，点下方链接领券。", "expectedPromo": "yes", "note": "明确优惠与购买行动" },
+      { "id": "P02", "text": "拍一发三，前100名送抱枕，手慢无。", "expectedPromo": "yes", "note": "明确赠品、数量与紧迫感" },
+      { "id": "P03", "text": "这沙发看着像一万块，你猜多少钱？", "expectedPromo": "no", "note": "价格悬念" },
+      { "id": "P04", "text": "正在选客厅沙发，这条看完能省3000。", "expectedPromo": "no", "note": "一般省钱承诺" },
+      { "id": "P05", "text": "买皮沙发踩过坑的先别划走。", "expectedPromo": "no", "note": "痛点与留人钩子" },
+      { "id": "P06", "text": "预算少又想买真皮沙发，机会来了。", "expectedPromo": null, "note": "机会感但没有具体优惠" }
+    ]
+  }
+}
