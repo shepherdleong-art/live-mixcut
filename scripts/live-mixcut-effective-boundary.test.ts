@@ -341,7 +341,8 @@ try {
       assetId: asset, contentFingerprint: binding.contentFingerprint, status: 'transcribed' as const, sourceId: 'fixture-source',
       mediaDurationUs: 5 * US, reviewStatus: 'pending' as const, text: '实际原声', words,
       audioStreamIndex: 0 as const, transcriptionIdentity: null,
-      cleaned: { text: '实际原声', words, startUs: 2_500_000, endUs: 4_000_000, removedHead: [], removedTail: [] },
+      cleaned: { text: '实际原声', words, startUs: 2_500_000, endUs: 4_000_000,
+        removedHead: [], removedTail: [], removedAll: false },
     };
     const snapshot = captureFormulaGenerationMaterialSnapshot(db, 'p', batch, captureFormulaSpeechService(), new Date().toISOString());
     const request = { input: { materialSnapshot: snapshot } } as unknown as FormulaGenerationRequest;

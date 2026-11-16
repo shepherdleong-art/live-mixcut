@@ -9,8 +9,7 @@ import { randomUUID } from 'node:crypto';
 import type { SpeechTranscription, SpeechTranscriptionAdapter } from '../../media-core/adapters/alignment.ts';
 import type { VideoBoundarySpeechContext } from '../../media-core/adapters/video-analysis.ts';
 import type { SchedulingWord } from '../scheduling/types.ts';
-import { SPEECH_MARGIN_US } from '../scheduling/types.ts';
-import { cleanSourceSpeech, type CleanedSourceSpeech } from '../source-speech-clean.ts';
+import { cleanSourceSpeech, cleanedSourceSpeechRange, type CleanedSourceSpeech } from '../source-speech-clean.ts';
 import { readFormulaInputs } from './import-store.ts';
 import { captureFormulaSpeechService } from './speech-provider.ts';
 import { readFormulaManualSpeech } from './manual-speech.ts';
@@ -104,13 +103,8 @@ export interface FormulaSpeechRange {
 export function formulaSpeechCacheRange(entry: FormulaSourceSpeechCache, plannedLine: string | null): FormulaSpeechRange | null {
   if (entry.status !== 'transcribed' || !entry.words.length) return null;
   const cleaned = cleanSourceSpeech({ text: entry.text, words: entry.words, plannedLine });
-  if (!cleaned.words.length) return null;
-  const headLimit = cleaned.headCutEndUs ?? 0;
-  const tailLimit = cleaned.tailCutStartUs ?? entry.mediaDurationUs;
-  const inUs = Math.max(0, headLimit, cleaned.startUs - SPEECH_MARGIN_US);
-  const outUs = Math.min(entry.mediaDurationUs, tailLimit, cleaned.endUs + SPEECH_MARGIN_US);
-  if (outUs <= inUs) return null;
-  return { text: cleaned.text, inUs, outUs, cleaned };
+  const range = cleanedSourceSpeechRange(cleaned, { startUs: 0, endUs: entry.mediaDurationUs });
+  return range ? { text: cleaned.text, inUs: range.inUs, outUs: range.outUs, cleaned } : null;
 }
 
 /** 生成时把缓存还原成声音阶段的识别结果；不存在的结论返回 null。 */

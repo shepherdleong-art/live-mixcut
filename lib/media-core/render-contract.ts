@@ -3,6 +3,12 @@
 export const FINAL_EDIT_FPS = 25 as const;
 export const FINAL_EDIT_INTRO_FRAMES = 20 as const;
 export const FINAL_EDIT_INTRO_DURATION_US = 800_000;
+export const MIN_EFFECTIVE_RANGE_FRAMES = 13 as const;
+
+export interface RenderAlignedRange {
+  startUs: number;
+  endUs: number;
+}
 
 export function timeUsToFrameFloor(timeUs: number, fps: number = FINAL_EDIT_FPS): number {
   return Math.floor(Math.max(0, timeUs) * fps / 1_000_000);
@@ -25,4 +31,26 @@ export function timeUsToFrameNearest(timeUs: number, fps: number = FINAL_EDIT_FP
  */
 export function sourceFrameLimit(durationUs: number, fps: number = FINAL_EDIT_FPS): number {
   return Math.floor(Math.max(0, durationUs) * fps / 1_000_000);
+}
+
+/**
+ * Align an exact material decision range inward to complete output frames.
+ * Returns null when the range is invalid, out of the real video stream, or has
+ * fewer than the minimum number of complete frames.
+ */
+export function alignRangeInwardToFrames(
+  range: RenderAlignedRange | null | undefined,
+  durationUs: number,
+  minFrames: number = MIN_EFFECTIVE_RANGE_FRAMES,
+): RenderAlignedRange | null {
+  if (!range || !Number.isSafeInteger(range.startUs) || !Number.isSafeInteger(range.endUs)
+    || range.startUs < 0 || range.endUs <= range.startUs || range.endUs > durationUs
+    || !Number.isSafeInteger(durationUs) || durationUs <= 0) return null;
+  const startFrame = timeUsToFrameCeil(range.startUs, FINAL_EDIT_FPS);
+  const endFrame = timeUsToFrameFloor(range.endUs, FINAL_EDIT_FPS);
+  if (endFrame - startFrame < minFrames) return null;
+  return {
+    startUs: Math.round(startFrame * 1_000_000 / FINAL_EDIT_FPS),
+    endUs: Math.round(endFrame * 1_000_000 / FINAL_EDIT_FPS),
+  };
 }

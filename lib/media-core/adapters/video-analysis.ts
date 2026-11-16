@@ -211,13 +211,13 @@ Array<{ startUs: number; endUs: number; qualityScore: number }> {
   if (boundary?.automaticFacts) {
     const read = readAutomaticVideoBoundaryFacts(boundary);
     const facts = read.facts;
-    if (read.version !== 'luna_boundary_facts' || !facts || facts.status !== 'complete' || !facts.finalRangeUs) return [];
+    if (read.version !== 'luna_boundary_facts' || !facts || facts.status !== 'complete' || !facts.renderRangeUs) return [];
     for (const key of ['startUs', 'endUs'] as const) {
       const persisted = boundary[key];
-      const expected = key === 'startUs' ? facts.finalRangeUs.startUs : facts.finalRangeUs.endUs;
+      const expected = key === 'startUs' ? facts.renderRangeUs.startUs : facts.renderRangeUs.endUs;
       if (persisted !== null && persisted !== expected) return [];
     }
-    return [{ startUs: facts.finalRangeUs.startUs, endUs: facts.finalRangeUs.endUs, qualityScore: 1 }];
+    return [{ startUs: facts.renderRangeUs.startUs, endUs: facts.renderRangeUs.endUs, qualityScore: 1 }];
   }
   if (!boundary || boundary.status === 'incomplete'
     || boundary.startUs === null || boundary.endUs === null || boundary.endUs <= boundary.startUs) return [];

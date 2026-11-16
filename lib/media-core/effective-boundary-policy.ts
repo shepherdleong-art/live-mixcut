@@ -1,5 +1,10 @@
 import type { VideoEffectiveBoundary } from './adapters/video-analysis.ts';
-import { FINAL_EDIT_FPS, timeUsToFrameCeil } from './render-contract.ts';
+import {
+  FINAL_EDIT_FPS,
+  MIN_EFFECTIVE_RANGE_FRAMES,
+  alignRangeInwardToFrames,
+  timeUsToFrameCeil,
+} from './render-contract.ts';
 
 export const AUTOMATIC_VIDEO_BOUNDARY_METHOD = 'filming-commands/1';
 /** 版本化自动边界事实；与旧拍摄口令策略、画面观察方法分别演进。 */
@@ -37,7 +42,8 @@ export type VideoAutomaticBoundaryRoute =
   | 'speech_asr'
   | 'non_speech_visual_inset'
   | 'non_speech_commands'
-  | 'non_speech_mixed_commands';
+  | 'non_speech_mixed_commands'
+  | 'unknown';
 
 /** complete 之外的状态都不得被读取成一个完整有效片段。 */
 export type VideoAutomaticBoundaryFactsStatus = 'complete' | 'needs_evidence' | 'needs_manual' | 'failed';
@@ -178,7 +184,10 @@ export interface VideoAutomaticBoundaryFacts {
   asr: VideoAutomaticBoundaryAsr;
   commands: { start: VideoAutomaticBoundaryCommand | null; end: VideoAutomaticBoundaryCommand | null };
   edges: { start: VideoAutomaticBoundaryEdge; end: VideoAutomaticBoundaryEdge };
+  /** 确定性决策的精确范围；可以不是 25 fps 帧边界。 */
   finalRangeUs: VideoAutomaticBoundaryRange | null;
+  /** 成片实际取用的范围；由 finalRangeUs 向内对齐完整 25 fps 输出帧。 */
+  renderRangeUs: VideoAutomaticBoundaryRange | null;
   audio: VideoAutomaticBoundaryAudio;
   /** 待补证据等可重试原因；与 failed 的异常分开。 */
   pendingReasons: string[];
@@ -212,15 +221,25 @@ function commandKind(text: string): 'start' | 'end' | null {
   return null;
 }
 
+export interface ReadBoundaryFilmingCommandsResult {
+  valid: boolean;
+  start: FilmingCommand | null;
+  end: FilmingCommand | null;
+}
+
 /** Keep original word timestamps: never interpolate a command hidden inside a larger ASR token. */
-function commands(speech: BoundarySpeech, durationUs: number, plannedLine: string):
-{ valid: boolean; start: FilmingCommand | null; end: FilmingCommand | null } {
+export function readBoundaryFilmingCommands(
+  speech: BoundarySpeech,
+  durationUs: number,
+  plannedLine: string,
+): ReadBoundaryFilmingCommandsResult {
   const words = speech.words.filter(word => plain(word.text));
-  const invalid = words.some((word, index) => !Number.isSafeInteger(word.startUs) || !Number.isSafeInteger(word.endUs)
+  const normalized = words.map(word => plain(word.text));
+  const invalid = Boolean(plain(speech.text)) && plain(speech.text) !== normalized.join('')
+    || words.some((word, index) => !Number.isSafeInteger(word.startUs) || !Number.isSafeInteger(word.endUs)
     || word.startUs < 0 || word.endUs <= word.startUs || word.endUs > durationUs
     || (index > 0 && word.startUs < words[index - 1].endUs));
   if (invalid) return { valid: false, start: null, end: null };
-  const normalized = words.map(word => plain(word.text));
   const planned = plain(plannedLine);
   // Punctuation helps when ASR returns adjacent word timestamps without silence.
   // Only use text offsets when the transcript and timed words agree exactly.
@@ -268,7 +287,8 @@ export function resolveAutomaticVideoBoundary(input: {
 }): VideoEffectiveBoundary {
   const speech = input.speech;
   const cues = speech?.status === 'transcribed'
-    ? commands(speech, input.durationUs, input.plannedLine ?? '') : { valid: true, start: null, end: null };
+    ? readBoundaryFilmingCommands(speech, input.durationUs, input.plannedLine ?? '')
+    : { valid: true, start: null, end: null };
   const startUs = cues.start?.endUs ?? TRIM_US;
   const endUs = cues.end?.startUs ?? input.durationUs - TRIM_US;
   const policy: AutomaticVideoBoundaryPolicy = {
@@ -442,7 +462,7 @@ function automaticFactsIssues(value: unknown): string[] {
   const statuses: VideoAutomaticBoundaryFactsStatus[] = ['complete', 'needs_evidence', 'needs_manual', 'failed'];
   if (!statuses.includes(facts.status as VideoAutomaticBoundaryFactsStatus)) issues.push('自动边界事实 status 非法');
   const routes: VideoAutomaticBoundaryRoute[] = [
-    'speech_asr', 'non_speech_visual_inset', 'non_speech_commands', 'non_speech_mixed_commands',
+    'speech_asr', 'non_speech_visual_inset', 'non_speech_commands', 'non_speech_mixed_commands', 'unknown',
   ];
   if (!routes.includes(facts.route as VideoAutomaticBoundaryRoute)) issues.push('自动边界事实 route 非法');
   if (!safeInteger(facts.durationUs) || facts.durationUs <= 0) issues.push('自动边界事实 durationUs 非法');
@@ -492,6 +512,22 @@ function automaticFactsIssues(value: unknown): string[] {
   if (finalRange) issues.push(finalRange);
   const finalDuration = rangeDurationIssue(facts.finalRangeUs, 'finalRangeUs', durationUs);
   if (finalDuration) issues.push(finalDuration);
+  const renderRange = rangeIssue(facts.renderRangeUs, 'renderRangeUs');
+  if (renderRange) issues.push(renderRange);
+  const renderDuration = rangeDurationIssue(facts.renderRangeUs, 'renderRangeUs', durationUs);
+  if (renderDuration) issues.push(renderDuration);
+  if (validRange(facts.finalRangeUs)) {
+    const expectedRender = alignRangeInwardToFrames(facts.finalRangeUs, durationUs);
+    if (facts.renderRangeUs !== null && facts.renderRangeUs !== undefined
+      && (!validRange(facts.renderRangeUs)
+        || facts.renderRangeUs.startUs !== expectedRender?.startUs
+        || facts.renderRangeUs.endUs !== expectedRender?.endUs)) {
+      issues.push('renderRangeUs 不是 finalRangeUs 向内对齐的完整输出帧范围');
+    }
+    if (facts.status === 'complete' && !expectedRender) {
+      issues.push(`最终有效片段不足 ${MIN_EFFECTIVE_RANGE_FRAMES} 个完整输出帧`);
+    }
+  }
 
   const asr = record(facts.asr);
   const asrStatuses: VideoAutomaticBoundaryAsrStatus[] = [
@@ -607,7 +643,9 @@ function automaticFactsIssues(value: unknown): string[] {
 
   if (facts.status === 'complete') {
     const typed = facts as unknown as VideoAutomaticBoundaryFacts;
+    if (typed.route === 'unknown') issues.push('口播身份未知的自动边界不能标记 complete');
     if (!typed.finalRangeUs) issues.push('自动边界状态 complete 但缺少 finalRangeUs');
+    if (!typed.renderRangeUs) issues.push('自动边界状态 complete 但缺少 renderRangeUs');
     if (typed.failure) issues.push('自动边界状态 complete 不应同时记录 failure');
     if (edges) {
       issues.push(...reviewedRangeEdgeIssues(typed, 'start'));
@@ -764,7 +802,7 @@ function incompleteBoundary(value: Record<string, unknown>, corrections: string[
 }
 
 /**
- * 读取持久化的有效片段。新事实完整时以 `finalRangeUs` 为准，绝不再次应用内缩；
+ * 读取持久化的有效片段。新事实完整时以 `renderRangeUs` 为准，绝不再次应用内缩；
  * 事实缺字段、状态未完成或和顶层范围冲突时 fail closed，不回退整段。
  */
 export function readStoredVideoEffectiveBoundary(value: unknown): VideoEffectiveBoundary | null {
@@ -783,19 +821,19 @@ export function readStoredVideoEffectiveBoundary(value: unknown): VideoEffective
         ...(facts.failure ? [facts.failure.message] : []),
       ], facts);
     }
-    if (!facts.finalRangeUs) return incompleteBoundary(boundary, ['缺少最终有效片段'], facts);
+    if (!facts.renderRangeUs) return incompleteBoundary(boundary, ['缺少可渲染的有效片段'], facts);
     const inconsistencies: string[] = [];
     for (const key of ['startUs', 'endUs'] as const) {
       const persisted = boundary[key];
       if (persisted === null || persisted === undefined) continue;
-      const expected = key === 'startUs' ? facts.finalRangeUs.startUs : facts.finalRangeUs.endUs;
+      const expected = key === 'startUs' ? facts.renderRangeUs.startUs : facts.renderRangeUs.endUs;
       if (persisted !== expected) inconsistencies.push(`顶层 ${key} 与自动边界事实不一致`);
     }
     if (inconsistencies.length) return incompleteBoundary(boundary, inconsistencies, facts);
     return {
       status: 'automatic',
-      startUs: facts.finalRangeUs.startUs,
-      endUs: facts.finalRangeUs.endUs,
+      startUs: facts.renderRangeUs.startUs,
+      endUs: facts.renderRangeUs.endUs,
       evidence: automaticFactsEvidence(facts),
       raw: boundary.raw ?? null,
       corrections: readStringList(boundary.corrections) ?? [],
@@ -838,7 +876,8 @@ export function videoBoundaryLabel(boundary: VideoEffectiveBoundary): string {
     if (facts.route === 'speech_asr') return '按实际 ASR 台词取段';
     if (facts.route === 'non_speech_visual_inset') return '按 Luna 复核内缩一秒';
     if (facts.route === 'non_speech_commands') return '按现场口令取段';
-    return '按现场口令与 Luna 复核取段';
+    if (facts.route === 'non_speech_mixed_commands') return '按现场口令与 Luna 复核取段';
+    return '口播身份待确认';
   }
   if (boundary.policy) return boundary.status === 'incomplete' ? '需手动设置有效片段'
     : boundary.evidence.usedAudioEvidence ? '按拍摄口令裁剪' : '首尾各裁 1 秒';

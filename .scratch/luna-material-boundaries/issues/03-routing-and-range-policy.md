@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: pending
+Execution: claimed
 Blocked by: 01
 
 # 03 · 实现口播分流与逐端确定性取段

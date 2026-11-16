@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
-import { cleanSourceSpeech, splitSpeechSentences } from '../lib/live-mixcut/source-speech-clean.ts';
+import {
+  cleanSourceSpeech,
+  cleanedSourceSpeechRange,
+  splitSpeechSentences,
+} from '../lib/live-mixcut/source-speech-clean.ts';
 
 // 原声清洗是纯函数：编造的识别文字和逐字时间，每个字 300 毫秒。
 let clock = 0;
@@ -21,6 +25,7 @@ const charWords = (text: string) => {
   assert.equal(cleaned.text, '买沙发踩过坑的先别划走');
   assert.deepEqual(cleaned.removedHead, ['三二一开始']);
   assert.deepEqual(cleaned.removedTail, ['OK']);
+  assert.equal(cleaned.removedAll, false);
   assert.equal(cleaned.words[0].text, '买');
   assert.equal(cleaned.startUs, all[5].startUs, '说话起止从清洗后的第一个字算');
   assert.equal(cleaned.endUs, all[all.length - 3].endUs);
@@ -114,6 +119,8 @@ const charWords = (text: string) => {
   const cleaned = cleanSourceSpeech({ text: allClapper, words: charWords(allClapper) });
   assert.equal(cleaned.text, allClapper, '没有台词时原样返回，不剪成空');
   assert.deepEqual([cleaned.headCutEndUs, cleaned.tailCutStartUs], [null, null]);
+  assert.equal(cleaned.removedAll, true, '边界决策必须能识别全是口令的兜底结果');
+  assert.equal(cleanedSourceSpeechRange(cleaned, { startUs: 0, endUs: 10_000_000 }), null);
 }
 
 // 6. 识别文字和逐字时间对不上、或没有逐字时间时，不切小句也不剪。
