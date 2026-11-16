@@ -1,0 +1,976 @@
+{
+  "version": "luna08-missing-labels/1",
+  "generatedAt": "2026-11-16T18:43:20.266Z",
+  "humanLabelCount": 0,
+  "statement": "N01-N10 are unlabelled. Candidate pointers are media-search aids, not ground truth and not acceptance evidence.",
+  "acceptedExistingHumanReferences": {
+    "count": 2,
+    "samples": [
+      "S01",
+      "S02"
+    ],
+    "note": "These two saved ranges exist, but the one-second rule was proposed after seeing them and is not an independent holdout."
+  },
+  "items": [
+    {
+      "sampleId": "N01",
+      "label": "long-head-adjust",
+      "requirement": "非口播、无口令；开头连续数秒调机位/找构图/左右试探，之后进入稳定正式画面；8–12 秒。",
+      "labelStatus": "missing_human_reference",
+      "humanReference": null,
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "candidatePointers": [
+        {
+          "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6b137802-f7ef-4445-bc1d-ffbd1d93ab73\\8f57d9303f2d720d0ad3e345a8904ce7ece1227e830de9ed15bad35a51486e31.mp4",
+          "assetId": "35f62c83-8afa-4b6d-8f7f-d5f5fa4687f3",
+          "projectId": "6b137802-f7ef-4445-bc1d-ffbd1d93ab73",
+          "contentFingerprint": "sha256:8f57d9303f2d720d0ad3e345a8904ce7ece1227e830de9ed15bad35a51486e31",
+          "sourceKind": "managed",
+          "durationSec": 9.427528,
+          "observedEvidence": {
+            "summary": "镜头从门口缓慢推进，展示明亮客厅中的奶油色休闲椅、落地灯、置物架和小狗。",
+            "speechObservation": {
+              "onCamera": "no",
+              "reason": "画面中没有人物对镜头说话，只有室内静态陈设和小狗。"
+            },
+            "boundary": {
+              "status": "reviewed_partial",
+              "startUs": 3000000,
+              "endUs": 9427528,
+              "evidence": {
+                "startReason": "图7起遮挡基本退出，主体空间和休闲椅构图完整可用，正式画面开始。",
+                "endReason": "图22仍处于正式推进展示状态，未发现正片退出证据，因此保留至候选结尾。",
+                "startEvidence": [
+                  "图7起门框基本退出画面",
+                  "室内空间、休闲椅和灯具形成完整构图",
+                  "正式推进运镜已经建立"
+                ],
+                "endEvidence": [
+                  "图22仍为持续推进展示画面",
+                  "未见撤镜、明显抖动、NG或拍摄结束后的松懈状态"
+                ],
+                "usedAudioEvidence": false,
+                "reviewed": true
+              },
+              "raw": {
+                "kind": "partial",
+                "startFrame": 13,
+                "endFrame": 36,
+                "startEvidence": [
+                  "门框遮挡基本退出",
+                  "室内空间和休闲椅完整进入构图",
+                  "正式推镜画面建立"
+                ],
+                "endEvidence": [
+                  "镜头持续推进至素材末帧",
+                  "未见运镜撤离或明显NG"
+                ],
+                "startReason": "第13帧起门框不再明显遮挡主体，休闲椅和室内环境形成完整可用构图。",
+                "endReason": "素材结束时镜头仍在正式推进展示，未出现表达完成后的撤离或NG。",
+                "reason": "前段主要是从门口进入并消除门框遮挡，正式空间展示从第13帧开始并持续至片尾。"
+              },
+              "corrections": [
+                "复核区间按初判区间收紧，不扩大合法部分区间"
+              ],
+              "review": {
+                "method": "boundary-review/1",
+                "status": "reviewed",
+                "kind": "partial",
+                "reason": "仅确认并收紧为图7至图22的可见正式内容区间，未依据资料扩大边界。",
+                "evidence": {
+                  "startReason": "图7起遮挡基本退出，主体空间和休闲椅构图完整可用，正式画面开始。",
+                  "endReason": "图22仍处于正式推进展示状态，未发现正片退出证据，因此保留至候选结尾。",
+                  "startEvidence": [
+                    "图7起门框基本退出画面",
+                    "室内空间、休闲椅和灯具形成完整构图",
+                    "正式推进运镜已经建立"
+                  ],
+                  "endEvidence": [
+                    "图22仍为持续推进展示画面",
+                    "未见撤镜、明显抖动、NG或拍摄结束后的松懈状态"
+                  ]
+                },
+                "audio": {
+                  "used": false,
+                  "cueCount": 11
+                },
+                "before": {
+                  "status": "partial",
+                  "startUs": 3000000,
+                  "endUs": 9427528
+                },
+                "after": {
+                  "status": "reviewed_partial",
+                  "startUs": 3000000,
+                  "endUs": 9427528
+                },
+                "raw": {
+                  "kind": "partial",
+                  "startFrame": 7,
+                  "endFrame": 22,
+                  "startEvidence": [
+                    "图7起门框基本退出画面",
+                    "室内空间、休闲椅和灯具形成完整构图",
+                    "正式推进运镜已经建立"
+                  ],
+                  "endEvidence": [
+                    "图22仍为持续推进展示画面",
+                    "未见撤镜、明显抖动、NG或拍摄结束后的松懈状态"
+                  ],
+                  "startReason": "图7起遮挡基本退出，主体空间和休闲椅构图完整可用，正式画面开始。",
+                  "endReason": "图22仍处于正式推进展示状态，未发现正片退出证据，因此保留至候选结尾。",
+                  "reason": "仅确认并收紧为图7至图22的可见正式内容区间，未依据资料扩大边界。",
+                  "audioUsed": false
+                },
+                "corrections": [
+                  "复核区间按初判区间收紧，不扩大合法部分区间"
+                ],
+                "request": {
+                  "images": 22,
+                  "headWindowUs": [
+                    500000,
+                    5500000
+                  ],
+                  "tailWindowUs": [
+                    6927528,
+                    9427528
+                  ],
+                  "frameTimesUs": [
+                    500000,
+                    916666,
+                    1333332,
+                    1749998,
+                    2166664,
+                    2583330,
+                    2999996,
+                    3416662,
+                    3833328,
+                    4249994,
+                    4666660,
+                    5083326,
+                    6927528,
+                    7135861,
+                    7344194,
+                    7552527,
+                    7760860,
+                    7969193,
+                    8177526,
+                    8385859,
+                    8594192,
+                    8802525
+                  ],
+                  "providerId": "gpt",
+                  "model": "GPT-5-6-Luna-Standard"
+                }
+              }
+            },
+            "source": "existing production analysis observation; not a human label"
+          },
+          "candidateReason": "S03 的既有暂定观察只指出前段门框遮挡/移开，仍可作为“长开头建立”候选；观摩尚未由人签认。",
+          "isHumanLabel": false
+        }
+      ],
+      "requiredHumanFields": [
+        "sampleId",
+        "sourcePath",
+        "sourceSha256",
+        "onCameraSpeech (yes|no|unknown)",
+        "plannedLine",
+        "startCommandTextAndWordTiming",
+        "endCommandTextAndWordTiming",
+        "formalStateDescription",
+        "acceptableInSec [min,max]",
+        "preferredInSec",
+        "acceptableOutSec [min,max]",
+        "preferredOutSec",
+        "mustExcludeSec",
+        "toleranceInterpretation",
+        "reviewedBy",
+        "reviewedAt"
+      ],
+      "freezeRule": "Create a new frozen copy of this record before any inference. Model outputs and provisional analysis descriptions are never human labels."
+    },
+    {
+      "sampleId": "N02",
+      "label": "tail-release",
+      "requirement": "非口播、无口令；尾部明确松手、下沉、回摆或甩动；8–12 秒。",
+      "labelStatus": "missing_human_reference",
+      "humanReference": null,
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "candidatePointers": [
+        {
+          "path": "G:\\2026\\20260207-PS289-强尼\\素材\\2026_02_07_11_47_IMG_9943.MP4",
+          "assetId": "dff9d91d-9a19-44cb-b9d4-20584483491d",
+          "projectId": "ca2d7a51-b2dd-4589-ab54-13ff402e8094",
+          "contentFingerprint": "sha256:832f22995ce02d72a494c8f3e6c84ed3480b9878ef8f26e866e9f06e90979841",
+          "sourceKind": "linked",
+          "durationSec": 9.02,
+          "observedEvidence": {
+            "summary": "镜头缓慢横向展示客厅中的黑色皮质转角沙发及其靠垫、背景装饰。",
+            "speechObservation": {
+              "onCamera": "no",
+              "reason": "画面中没有人物，也没有可见对镜口型或表达动作。"
+            },
+            "boundary": {
+              "status": "automatic",
+              "startUs": 1000000,
+              "endUs": 8020000,
+              "policy": {
+                "method": "filming-commands/1",
+                "defaultTrimUs": 1000000,
+                "audioStatus": "transcribed",
+                "startSource": "default",
+                "endSource": "default",
+                "startCommand": null,
+                "endCommand": null
+              },
+              "raw": null,
+              "corrections": [],
+              "evidence": {
+                "startReason": "未识别到明确开拍口令，开头裁掉 1 秒",
+                "endReason": "未识别到明确停拍口令，结尾裁掉 1 秒",
+                "startEvidence": [],
+                "endEvidence": [],
+                "usedAudioEvidence": false,
+                "reviewed": false
+              }
+            },
+            "source": "existing production analysis observation; not a human label"
+          },
+          "candidateReason": "S01 的暂定观察提到尾部抬机回摆；不是新素材，且人工范围已存在，必须作为公开旧样本而非留出集。",
+          "isHumanLabel": false
+        }
+      ],
+      "requiredHumanFields": [
+        "sampleId",
+        "sourcePath",
+        "sourceSha256",
+        "onCameraSpeech (yes|no|unknown)",
+        "plannedLine",
+        "startCommandTextAndWordTiming",
+        "endCommandTextAndWordTiming",
+        "formalStateDescription",
+        "acceptableInSec [min,max]",
+        "preferredInSec",
+        "acceptableOutSec [min,max]",
+        "preferredOutSec",
+        "mustExcludeSec",
+        "toleranceInterpretation",
+        "reviewedBy",
+        "reviewedAt"
+      ],
+      "freezeRule": "Create a new frozen copy of this record before any inference. Model outputs and provisional analysis descriptions are never human labels."
+    },
+    {
+      "sampleId": "N03",
+      "label": "normal-motion",
+      "requirement": "非口播、无口令；连续平稳推/拉/摇/移，构图成立；6–10 秒。",
+      "labelStatus": "missing_human_reference",
+      "humanReference": null,
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "candidatePointers": [
+        {
+          "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6b137802-f7ef-4445-bc1d-ffbd1d93ab73\\e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e.mp4",
+          "assetId": "17abeea3-e1e1-401b-be1d-25399e23fb04",
+          "projectId": "6b137802-f7ef-4445-bc1d-ffbd1d93ab73",
+          "contentFingerprint": "sha256:e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e",
+          "sourceKind": "managed",
+          "durationSec": 7.287256,
+          "observedEvidence": {
+            "summary": "镜头在明亮客厅中缓慢推近展示一把奶油色软包休闲椅，旁边有落地灯、装饰画、置物架和小狗。",
+            "speechObservation": {
+              "onCamera": "no",
+              "reason": "画面中没有人物对镜头说话，仅有静态室内场景和一只小狗。"
+            },
+            "boundary": {
+              "status": "reviewed_entire",
+              "startUs": 0,
+              "endUs": 7287256,
+              "evidence": {
+                "startReason": "素材一开始已进入可用正式画面，无需收紧起点。",
+                "endReason": "素材结束时仍处于连续正式展示状态，未出现退出正片的画面证据。",
+                "startEvidence": [
+                  "图1起始即为完整客厅构图，休闲椅及室内环境清晰就位，画面无明显遮挡，正式推近已建立"
+                ],
+                "endEvidence": [
+                  "图23仍在持续展示休闲椅及室内环境，画面保持稳定且无撤镜、遮挡、松懈或明显NG迹象"
+                ],
+                "usedAudioEvidence": false,
+                "reviewed": true
+              },
+              "raw": {
+                "kind": "entire",
+                "startFrame": 1,
+                "endFrame": 28,
+                "startEvidence": [
+                  "产品和室内场景已经完整就位",
+                  "画面无明显遮挡，正式推镜已建立"
+                ],
+                "endEvidence": [
+                  "镜头持续展示产品至素材结束",
+                  "未出现撤离、口令或明显NG"
+                ],
+                "startReason": "开头已是完整客厅构图，休闲椅等主体清晰可见且镜头推近已经开始。",
+                "endReason": "素材结尾仍在持续展示休闲椅和室内环境，没有退出正式内容的迹象。",
+                "reason": "全段均为连续稳定的室内产品展示推镜，因此整段可作为正式内容使用。"
+              },
+              "corrections": [],
+              "review": {
+                "method": "boundary-review/1",
+                "status": "reviewed",
+                "kind": "entire",
+                "reason": "首尾均已进入并保持正式拍摄状态，整段画面连续有效。",
+                "evidence": {
+                  "startReason": "素材一开始已进入可用正式画面，无需收紧起点。",
+                  "endReason": "素材结束时仍处于连续正式展示状态，未出现退出正片的画面证据。",
+                  "startEvidence": [
+                    "图1起始即为完整客厅构图，休闲椅及室内环境清晰就位，画面无明显遮挡，正式推近已建立"
+                  ],
+                  "endEvidence": [
+                    "图23仍在持续展示休闲椅及室内环境，画面保持稳定且无撤镜、遮挡、松懈或明显NG迹象"
+                  ]
+                },
+                "audio": {
+                  "used": false,
+                  "cueCount": 0
+                },
+                "before": {
+                  "status": "model_entire",
+                  "startUs": 0,
+                  "endUs": 7287256
+                },
+                "after": {
+                  "status": "reviewed_entire",
+                  "startUs": 0,
+                  "endUs": 7287256
+                },
+                "raw": {
+                  "kind": "entire",
+                  "startFrame": 1,
+                  "endFrame": 23,
+                  "startEvidence": [
+                    "图1起始即为完整客厅构图，休闲椅及室内环境清晰就位，画面无明显遮挡，正式推近已建立"
+                  ],
+                  "endEvidence": [
+                    "图23仍在持续展示休闲椅及室内环境，画面保持稳定且无撤镜、遮挡、松懈或明显NG迹象"
+                  ],
+                  "startReason": "素材一开始已进入可用正式画面，无需收紧起点。",
+                  "endReason": "素材结束时仍处于连续正式展示状态，未出现退出正片的画面证据。",
+                  "reason": "首尾均已进入并保持正式拍摄状态，整段画面连续有效。",
+                  "audioUsed": false
+                },
+                "request": {
+                  "images": 23,
+                  "headWindowUs": [
+                    0,
+                    3643628
+                  ],
+                  "tailWindowUs": [
+                    3643628,
+                    7287256
+                  ],
+                  "frameTimesUs": [
+                    0,
+                    303635,
+                    607270,
+                    910905,
+                    1214540,
+                    1518175,
+                    1821810,
+                    2125445,
+                    2429080,
+                    2732715,
+                    3036350,
+                    3339985,
+                    3643628,
+                    3947263,
+                    4250898,
+                    4554533,
+                    4858168,
+                    5161803,
+                    5465438,
+                    5769073,
+                    6072708,
+                    6376343,
+                    6679978
+                  ],
+                  "providerId": "gpt",
+                  "model": "GPT-5-6-Luna-Standard"
+                }
+              }
+            },
+            "source": "existing production analysis observation; not a human label"
+          },
+          "candidateReason": "S04 的旧实验说明为连续平稳靠近座椅，用于反查过度裁切；无人签认。",
+          "isHumanLabel": false
+        }
+      ],
+      "requiredHumanFields": [
+        "sampleId",
+        "sourcePath",
+        "sourceSha256",
+        "onCameraSpeech (yes|no|unknown)",
+        "plannedLine",
+        "startCommandTextAndWordTiming",
+        "endCommandTextAndWordTiming",
+        "formalStateDescription",
+        "acceptableInSec [min,max]",
+        "preferredInSec",
+        "acceptableOutSec [min,max]",
+        "preferredOutSec",
+        "mustExcludeSec",
+        "toleranceInterpretation",
+        "reviewedBy",
+        "reviewedAt"
+      ],
+      "freezeRule": "Create a new frozen copy of this record before any inference. Model outputs and provisional analysis descriptions are never human labels."
+    },
+    {
+      "sampleId": "N04",
+      "label": "static-or-natural-ease",
+      "requirement": "非口播；构图成立的静止展示，或自然起幅/落幅；5–10 秒。",
+      "labelStatus": "missing_human_reference",
+      "humanReference": null,
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "candidatePointers": [
+        {
+          "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6a7a29bb-3e1f-47fc-96c3-5543e474f7d4\\e0265333f37f1d7ccd73a67dc649f34cdb5c0a96c5ca14b4162f4ef935e51433.mp4",
+          "assetId": "3379c648-821c-4bc1-b97e-960674a12e36",
+          "projectId": "6a7a29bb-3e1f-47fc-96c3-5543e474f7d4",
+          "contentFingerprint": "sha256:e0265333f37f1d7ccd73a67dc649f34cdb5c0a96c5ca14b4162f4ef935e51433",
+          "sourceKind": "managed",
+          "durationSec": 10.56,
+          "observedEvidence": {
+            "summary": "近距离拍摄黑色皮质沙发坐垫，手掌按压并滑过坐垫后离开，展示坐垫形变与回弹。",
+            "speechObservation": {
+              "onCamera": "no",
+              "reason": "画面中没有人物面部或对镜口型，只有一只手进行产品演示。"
+            },
+            "boundary": null,
+            "source": "existing production analysis observation; not a human label"
+          },
+          "candidateReason": "从现有非口播画面描述中检索到持续/缓慢展示镜头；只能当候选，不能由模型描述替代人工标签。",
+          "isHumanLabel": false
+        }
+      ],
+      "requiredHumanFields": [
+        "sampleId",
+        "sourcePath",
+        "sourceSha256",
+        "onCameraSpeech (yes|no|unknown)",
+        "plannedLine",
+        "startCommandTextAndWordTiming",
+        "endCommandTextAndWordTiming",
+        "formalStateDescription",
+        "acceptableInSec [min,max]",
+        "preferredInSec",
+        "acceptableOutSec [min,max]",
+        "preferredOutSec",
+        "mustExcludeSec",
+        "toleranceInterpretation",
+        "reviewedBy",
+        "reviewedAt"
+      ],
+      "freezeRule": "Create a new frozen copy of this record before any inference. Model outputs and provisional analysis descriptions are never human labels."
+    },
+    {
+      "sampleId": "N05",
+      "label": "nonvoice-both-commands",
+      "requirement": "非口播；画外完整开拍口令和停拍口令；8–12 秒。",
+      "labelStatus": "missing_human_reference",
+      "humanReference": null,
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "candidatePointers": [
+        {
+          "path": "G:\\2026\\20260207-PS289-强尼\\素材\\2026_02_07_14_57_IMG_0025.MP4",
+          "assetId": "4b5c96f7-56ad-4101-a82f-309b619d0a1a",
+          "projectId": "ca2d7a51-b2dd-4589-ab54-13ff402e8094",
+          "contentFingerprint": "sha256:89247a93850047a3ece30d0341dc5f9f0d175dfd98f60eee8e48689d65d0637c",
+          "sourceKind": "linked",
+          "durationSec": 12.955,
+          "observedEvidence": {
+            "summary": "男子在客厅黑色沙发上持续站立、走动和跳跃，展示沙发的承托与稳定表现。",
+            "speechObservation": {
+              "onCamera": "no",
+              "reason": "人物未明显面向镜头进行口型表达，画面中看不到对镜口播。"
+            },
+            "boundary": {
+              "status": "reviewed_entire",
+              "startUs": 0,
+              "endUs": 12955000,
+              "evidence": {
+                "startReason": "开头即已进入正式拍摄状态，人物和产品就位且画面无遮挡、构图稳定。",
+                "endReason": "结尾仍处于正式体验过程中，未出现退出正片的画面证据。",
+                "startEvidence": [
+                  "图1中人物与沙发均已完整入画，构图稳定，人物已站在沙发上进行正式体验动作"
+                ],
+                "endEvidence": [
+                  "图24中人物仍在沙发上进行体验动作，画面稳定，未见离场、松懈、撤镜或明显NG"
+                ],
+                "usedAudioEvidence": false,
+                "reviewed": true
+              },
+              "raw": {
+                "kind": "entire",
+                "startFrame": 1,
+                "endFrame": 44,
+                "startEvidence": [
+                  "人物和沙发均已完整入画",
+                  "正式动作展示从画面开始即已建立"
+                ],
+                "endEvidence": [
+                  "最后一帧人物仍在沙发上进行正式体验",
+                  "未见离场或明确结束口令"
+                ],
+                "startReason": "画面开始时人物已站在沙发上，产品和体验动作均已就位。",
+                "endReason": "结尾人物仍处于沙发体验过程中，未出现离场或明显NG。",
+                "reason": "整段均为人物在沙发上进行站立、走动和跳跃测试的正式展示内容。"
+              },
+              "corrections": [],
+              "review": {
+                "method": "boundary-review/1",
+                "status": "reviewed",
+                "kind": "entire",
+                "reason": "首尾画面均处于连续、稳定的正式拍摄状态，未发现需要收紧边界的视觉证据。",
+                "evidence": {
+                  "startReason": "开头即已进入正式拍摄状态，人物和产品就位且画面无遮挡、构图稳定。",
+                  "endReason": "结尾仍处于正式体验过程中，未出现退出正片的画面证据。",
+                  "startEvidence": [
+                    "图1中人物与沙发均已完整入画，构图稳定，人物已站在沙发上进行正式体验动作"
+                  ],
+                  "endEvidence": [
+                    "图24中人物仍在沙发上进行体验动作，画面稳定，未见离场、松懈、撤镜或明显NG"
+                  ]
+                },
+                "audio": {
+                  "used": false,
+                  "cueCount": 20
+                },
+                "before": {
+                  "status": "model_entire",
+                  "startUs": 0,
+                  "endUs": 12955000
+                },
+                "after": {
+                  "status": "reviewed_entire",
+                  "startUs": 0,
+                  "endUs": 12955000
+                },
+                "raw": {
+                  "kind": "entire",
+                  "startFrame": 1,
+                  "endFrame": 24,
+                  "startEvidence": [
+                    "图1中人物与沙发均已完整入画，构图稳定，人物已站在沙发上进行正式体验动作"
+                  ],
+                  "endEvidence": [
+                    "图24中人物仍在沙发上进行体验动作，画面稳定，未见离场、松懈、撤镜或明显NG"
+                  ],
+                  "startReason": "开头即已进入正式拍摄状态，人物和产品就位且画面无遮挡、构图稳定。",
+                  "endReason": "结尾仍处于正式体验过程中，未出现退出正片的画面证据。",
+                  "reason": "首尾画面均处于连续、稳定的正式拍摄状态，未发现需要收紧边界的视觉证据。",
+                  "audioUsed": false
+                },
+                "request": {
+                  "images": 24,
+                  "headWindowUs": [
+                    0,
+                    5000000
+                  ],
+                  "tailWindowUs": [
+                    7955000,
+                    12955000
+                  ],
+                  "frameTimesUs": [
+                    0,
+                    416666,
+                    833332,
+                    1249998,
+                    1666664,
+                    2083330,
+                    2499996,
+                    2916662,
+                    3333328,
+                    3749994,
+                    4166660,
+                    4583326,
+                    7955000,
+                    8371666,
+                    8788332,
+                    9204998,
+                    9621664,
+                    10038330,
+                    10454996,
+                    10871662,
+                    11288328,
+                    11704994,
+                    12121660,
+                    12538326
+                  ],
+                  "providerId": "gpt",
+                  "model": "GPT-5-6-Luna-Standard"
+                }
+              }
+            },
+            "source": "existing production analysis observation; not a human label"
+          },
+          "candidateReason": "现有原声缓存可见“三秒走”与末尾“卡”的候选，但词级完整性和是否确属现场口令必须人工听看确认。",
+          "isHumanLabel": false
+        }
+      ],
+      "requiredHumanFields": [
+        "sampleId",
+        "sourcePath",
+        "sourceSha256",
+        "onCameraSpeech (yes|no|unknown)",
+        "plannedLine",
+        "startCommandTextAndWordTiming",
+        "endCommandTextAndWordTiming",
+        "formalStateDescription",
+        "acceptableInSec [min,max]",
+        "preferredInSec",
+        "acceptableOutSec [min,max]",
+        "preferredOutSec",
+        "mustExcludeSec",
+        "toleranceInterpretation",
+        "reviewedBy",
+        "reviewedAt"
+      ],
+      "freezeRule": "Create a new frozen copy of this record before any inference. Model outputs and provisional analysis descriptions are never human labels."
+    },
+    {
+      "sampleId": "N06",
+      "label": "nonvoice-start-only",
+      "requirement": "非口播；只有明确开拍口令，尾部无停拍口令；8–12 秒。",
+      "labelStatus": "missing_human_reference",
+      "humanReference": null,
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "candidatePointers": [
+        {
+          "path": "G:\\2026\\20260312-TG1T-餐边柜-蕉皮\\素材\\2026_03_12_15_34_IMG_0601.MP4",
+          "assetId": "0f18c705-38bf-4d8a-bd45-d163afe4a0db",
+          "projectId": "8c77d886-e71a-4fc7-aa84-455d17fd3752",
+          "contentFingerprint": "sha256:f97087796aa0da36523783eb0fcfb3c1d4f208254fafd803d67de757cbd2e405",
+          "sourceKind": "linked",
+          "durationSec": 10.038526,
+          "observedEvidence": {
+            "summary": "一名女生蹲在木质置物架旁，将手中的麦片袋放入打开的抽屉里。",
+            "speechObservation": {
+              "onCamera": "no",
+              "reason": "画面中人物未面向镜头，且主要动\n作为放置物品，无交流行为。"
+            },
+            "boundary": {
+              "status": "automatic",
+              "startUs": 1000000,
+              "endUs": 9038526,
+              "policy": {
+                "method": "filming-commands/1",
+                "defaultTrimUs": 1000000,
+                "audioStatus": "transcribed",
+                "startSource": "default",
+                "endSource": "default",
+                "startCommand": null,
+                "endCommand": null
+              },
+              "raw": null,
+              "corrections": [],
+              "evidence": {
+                "startReason": "未识别到明确开拍口令，开头裁掉 1 秒",
+                "endReason": "未识别到明确停拍口令，结尾裁掉 1 秒",
+                "startEvidence": [],
+                "endEvidence": [],
+                "usedAudioEvidence": false,
+                "reviewed": false
+              }
+            },
+            "source": "existing production analysis observation; not a human label"
+          },
+          "candidateReason": "现有 ASR 可见“三二一，开”候选，但该条把歌声/闲聊也识别为文字，必须人工确认口播身份与口令边界。",
+          "isHumanLabel": false
+        }
+      ],
+      "requiredHumanFields": [
+        "sampleId",
+        "sourcePath",
+        "sourceSha256",
+        "onCameraSpeech (yes|no|unknown)",
+        "plannedLine",
+        "startCommandTextAndWordTiming",
+        "endCommandTextAndWordTiming",
+        "formalStateDescription",
+        "acceptableInSec [min,max]",
+        "preferredInSec",
+        "acceptableOutSec [min,max]",
+        "preferredOutSec",
+        "mustExcludeSec",
+        "toleranceInterpretation",
+        "reviewedBy",
+        "reviewedAt"
+      ],
+      "freezeRule": "Create a new frozen copy of this record before any inference. Model outputs and provisional analysis descriptions are never human labels."
+    },
+    {
+      "sampleId": "N07",
+      "label": "nonvoice-end-only",
+      "requirement": "非口播；只有明确停拍口令，开头无口令；8–12 秒。",
+      "labelStatus": "missing_human_reference",
+      "humanReference": null,
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "candidatePointers": [
+        {
+          "path": "G:\\2026\\20260312-TG1T-餐边柜-蕉皮\\素材\\2026_03_12_15_59_IMG_0635.MP4",
+          "assetId": "db3e948a-1e4e-4104-8d69-e953ea99dc14",
+          "projectId": "8c77d886-e71a-4fc7-aa84-455d17fd3752",
+          "contentFingerprint": "sha256:74b4cab8bb960beb7157892c58ff7004b18b12b29daad2ebeb5687d1445ffd66",
+          "sourceKind": "linked",
+          "durationSec": 6.645828,
+          "observedEvidence": {
+            "summary": "镜头\n展示摆放了电器的木质餐边柜，随后有一只手在画外伸入并比出大拇指点赞\n。",
+            "speechObservation": {
+              "onCamera": "no",
+              "reason": "画面中仅出现手部动作\n，无人物口播。"
+            },
+            "boundary": {
+              "status": "automatic",
+              "startUs": 1000000,
+              "endUs": 5645828,
+              "policy": {
+                "method": "filming-commands/1",
+                "defaultTrimUs": 1000000,
+                "audioStatus": "transcribed",
+                "startSource": "default",
+                "endSource": "default",
+                "startCommand": null,
+                "endCommand": null
+              },
+              "raw": null,
+              "corrections": [],
+              "evidence": {
+                "startReason": "未识别到明确开拍口令，开头裁掉 1 秒",
+                "endReason": "未识别到明确停拍口令，结尾裁掉 1 秒",
+                "startEvidence": [],
+                "endEvidence": [],
+                "usedAudioEvidence": false,
+                "reviewed": false
+              }
+            },
+            "source": "existing production analysis observation; not a human label"
+          },
+          "candidateReason": "现有原声缓存含末尾“OK”候选，但没有经人工确认的完整停拍口令；普通 OK 不得自动当口令。",
+          "isHumanLabel": false
+        }
+      ],
+      "requiredHumanFields": [
+        "sampleId",
+        "sourcePath",
+        "sourceSha256",
+        "onCameraSpeech (yes|no|unknown)",
+        "plannedLine",
+        "startCommandTextAndWordTiming",
+        "endCommandTextAndWordTiming",
+        "formalStateDescription",
+        "acceptableInSec [min,max]",
+        "preferredInSec",
+        "acceptableOutSec [min,max]",
+        "preferredOutSec",
+        "mustExcludeSec",
+        "toleranceInterpretation",
+        "reviewedBy",
+        "reviewedAt"
+      ],
+      "freezeRule": "Create a new frozen copy of this record before any inference. Model outputs and provisional analysis descriptions are never human labels."
+    },
+    {
+      "sampleId": "N08",
+      "label": "extreme-short",
+      "requirement": "极短正式镜头，或内缩后不足 13 个完整 25 fps 输出帧。",
+      "labelStatus": "missing_human_reference",
+      "humanReference": null,
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "candidatePointers": [
+        {
+          "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6a7a29bb-3e1f-47fc-96c3-5543e474f7d4\\e5cd9d931ade027034f9569f5bf56d736d1aad5ade1e41d04ef0bb4d9948c6d9.mp4",
+          "assetId": "bfc232e9-e578-4c3f-83b0-b69275bdad95",
+          "projectId": "6a7a29bb-3e1f-47fc-96c3-5543e474f7d4",
+          "contentFingerprint": "sha256:e5cd9d931ade027034f9569f5bf56d736d1aad5ade1e41d04ef0bb4d9948c6d9",
+          "sourceKind": "managed",
+          "durationSec": 0.48,
+          "observedEvidence": {
+            "summary": "双手展示黑色和棕色两块沙发皮革材质样板，背景为沙发和展示海报。",
+            "speechObservation": {
+              "onCamera": "unknown",
+              "reason": "画面只看到手部和材质样板，没有看到人物面部、口型或明确对镜表达。"
+            },
+            "boundary": null,
+            "source": "existing production analysis observation; not a human label"
+          },
+          "candidateReason": "现有资产时长 0.48 秒，天然不足 13 帧；仍需人确认它是正式镜头而非误导入材料。",
+          "isHumanLabel": false
+        }
+      ],
+      "requiredHumanFields": [
+        "sampleId",
+        "sourcePath",
+        "sourceSha256",
+        "onCameraSpeech (yes|no|unknown)",
+        "plannedLine",
+        "startCommandTextAndWordTiming",
+        "endCommandTextAndWordTiming",
+        "formalStateDescription",
+        "acceptableInSec [min,max]",
+        "preferredInSec",
+        "acceptableOutSec [min,max]",
+        "preferredOutSec",
+        "mustExcludeSec",
+        "toleranceInterpretation",
+        "reviewedBy",
+        "reviewedAt"
+      ],
+      "freezeRule": "Create a new frozen copy of this record before any inference. Model outputs and provisional analysis descriptions are never human labels."
+    },
+    {
+      "sampleId": "N09",
+      "label": "no-command-speech",
+      "requirement": "无口令口播；正式台词完整，不得额外裁一秒。",
+      "labelStatus": "missing_human_reference",
+      "humanReference": null,
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "candidatePointers": [
+        {
+          "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6a7a29bb-3e1f-47fc-96c3-5543e474f7d4\\164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f.mp4",
+          "assetId": "119c28f7-95c3-4c23-9514-11d78c4832f2",
+          "projectId": "6a7a29bb-3e1f-47fc-96c3-5543e474f7d4",
+          "contentFingerprint": "sha256:164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f",
+          "sourceKind": "managed",
+          "durationSec": 6.72,
+          "observedEvidence": {
+            "summary": "女子站在黑色皮质沙发旁面向镜头口播，并配合张手、指向和手势动作。",
+            "speechObservation": {
+              "onCamera": "yes",
+              "reason": "女子多帧保持面向镜头的眼神和明显说话口型，并配合口播手势。"
+            },
+            "boundary": null,
+            "source": "existing production analysis observation; not a human label"
+          },
+          "candidateReason": "S07 是无明确口令口播候选，但当前只有既有 ASR，没有人逐字听看签认。",
+          "isHumanLabel": false
+        }
+      ],
+      "requiredHumanFields": [
+        "sampleId",
+        "sourcePath",
+        "sourceSha256",
+        "onCameraSpeech (yes|no|unknown)",
+        "plannedLine",
+        "startCommandTextAndWordTiming",
+        "endCommandTextAndWordTiming",
+        "formalStateDescription",
+        "acceptableInSec [min,max]",
+        "preferredInSec",
+        "acceptableOutSec [min,max]",
+        "preferredOutSec",
+        "mustExcludeSec",
+        "toleranceInterpretation",
+        "reviewedBy",
+        "reviewedAt"
+      ],
+      "freezeRule": "Create a new frozen copy of this record before any inference. Model outputs and provisional analysis descriptions are never human labels."
+    },
+    {
+      "sampleId": "N10",
+      "label": "asr-listening-check",
+      "requirement": "S05/S06/S07 或新增口播的人工听看复核；确认完整正式词和被清洗现场话术。",
+      "labelStatus": "missing_human_reference",
+      "humanReference": null,
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "candidatePointers": [
+        {
+          "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6a7a29bb-3e1f-47fc-96c3-5543e474f7d4\\2e2250d6bc978da739c4c8f33faf190edb96e80329c8a62747775c2ef56a29da.mp4",
+          "assetId": "5953d403-4bca-4f57-acdd-21799f5bb894",
+          "projectId": "6a7a29bb-3e1f-47fc-96c3-5543e474f7d4",
+          "contentFingerprint": "sha256:2e2250d6bc978da739c4c8f33faf190edb96e80329c8a62747775c2ef56a29da",
+          "sourceKind": "managed",
+          "durationSec": 7.68,
+          "observedEvidence": {
+            "summary": "一名女性站在黑色皮质沙发旁面向镜头口播，并用手势介绍沙发。",
+            "speechObservation": {
+              "onCamera": "yes",
+              "reason": "人物多帧保持面向镜头和眼神交流，且能看到张嘴、连续口型及配合表达的手势。"
+            },
+            "boundary": null,
+            "source": "existing production analysis observation; not a human label"
+          },
+          "candidateReason": "三条既有口播可做人工听看复核候选；ASR 自身不能作为人工真值。",
+          "isHumanLabel": false
+        },
+        {
+          "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6a7a29bb-3e1f-47fc-96c3-5543e474f7d4\\de378ecf0138529ef209f875a816bea79510405ab071f7f83885c5d77e35024e.mp4",
+          "assetId": "ac650e99-cd18-4bf8-b11f-2f409ea114f0",
+          "projectId": "6a7a29bb-3e1f-47fc-96c3-5543e474f7d4",
+          "contentFingerprint": "sha256:de378ecf0138529ef209f875a816bea79510405ab071f7f83885c5d77e35024e",
+          "sourceKind": "managed",
+          "durationSec": 6.72,
+          "observedEvidence": {
+            "summary": "女性站在客厅沙发前正对镜头口播并配合手势表达。",
+            "speechObservation": {
+              "onCamera": "yes",
+              "reason": "人物正面看向镜头，画面中可见连续张口及口型变化，并配合手势表达。"
+            },
+            "boundary": null,
+            "source": "existing production analysis observation; not a human label"
+          },
+          "candidateReason": "三条既有口播可做人工听看复核候选；ASR 自身不能作为人工真值。",
+          "isHumanLabel": false
+        },
+        {
+          "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6a7a29bb-3e1f-47fc-96c3-5543e474f7d4\\164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f.mp4",
+          "assetId": "119c28f7-95c3-4c23-9514-11d78c4832f2",
+          "projectId": "6a7a29bb-3e1f-47fc-96c3-5543e474f7d4",
+          "contentFingerprint": "sha256:164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f",
+          "sourceKind": "managed",
+          "durationSec": 6.72,
+          "observedEvidence": {
+            "summary": "女子站在黑色皮质沙发旁面向镜头口播，并配合张手、指向和手势动作。",
+            "speechObservation": {
+              "onCamera": "yes",
+              "reason": "女子多帧保持面向镜头的眼神和明显说话口型，并配合口播手势。"
+            },
+            "boundary": null,
+            "source": "existing production analysis observation; not a human label"
+          },
+          "candidateReason": "三条既有口播可做人工听看复核候选；ASR 自身不能作为人工真值。",
+          "isHumanLabel": false
+        }
+      ],
+      "requiredHumanFields": [
+        "sampleId",
+        "sourcePath",
+        "sourceSha256",
+        "onCameraSpeech (yes|no|unknown)",
+        "plannedLine",
+        "startCommandTextAndWordTiming",
+        "endCommandTextAndWordTiming",
+        "formalStateDescription",
+        "acceptableInSec [min,max]",
+        "preferredInSec",
+        "acceptableOutSec [min,max]",
+        "preferredOutSec",
+        "mustExcludeSec",
+        "toleranceInterpretation",
+        "reviewedBy",
+        "reviewedAt"
+      ],
+      "freezeRule": "Create a new frozen copy of this record before any inference. Model outputs and provisional analysis descriptions are never human labels."
+    }
+  ]
+}

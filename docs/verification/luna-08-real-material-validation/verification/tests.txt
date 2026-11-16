@@ -1,0 +1,38 @@
+Ticket 08 focused tests
+Date: 2026-11-17
+Environment: Windows, Node 22.22.3, local-only temp data roots
+
+Command:
+node scripts/live-mixcut-port/run-tests.mjs scripts/luna-08-replay.test.ts scripts/luna-08-annotation.test.ts scripts/luna-08-report.test.ts scripts/live-mixcut-luna-workflow-regression.test.ts scripts/live-mixcut-effective-boundary-decision.test.ts
+
+Output:
+PASS luna-08-replay.test.ts 0s
+PASS luna-08-annotation.test.ts 0s
+PASS luna-08-report.test.ts 0s
+PASS live-mixcut-luna-workflow-regression.test.ts 32s
+PASS live-mixcut-effective-boundary-decision.test.ts 0s
+
+5/5 通过
+
+Coverage used for ticket 08:
+- Ticket 07 T05 exercises double-ended, start-only, end-only and conflicting
+  filming-command branches (including the one-second inset only on the visual
+  endpoint).
+- Ticket 07 T06 exercises no audio stream, ASR unconfigured, ASR failure /
+  invalid timestamps, and distinguishes "not checked" from "checked and no
+  command".
+- Ticket 07 T07 and T10 exercise short ranges, uncertainty, cancellation,
+  timeout, source mutation and stale-result rejection.
+- live-mixcut-effective-boundary-decision.test.ts independently covers ASR
+  failure alongside a valid visual range and rejects ordinary "OK"/"开始" as
+  filming commands.
+
+These are controlled failure-injection results. They do not prove that a real
+ASR service failed on S01-S07, and they do not prove real command recognition.
+
+Additional deterministic checks:
+node scripts/luna-08-replay.test.ts
+-> luna 08 deterministic replay: S01-S07 exact and render ranges passed
+
+node scripts/luna-08-annotation.test.ts
+-> luna 08 annotation packet: N01-N10 present with no invented human labels
