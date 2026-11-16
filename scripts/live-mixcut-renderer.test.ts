@@ -280,7 +280,8 @@ try {
   edit({ type: 'split_audio_clip', track: 'narration', clipId: view.audioPlan!.clips[1].id, atUs: 3_000_000 });
   edit({ type: 'set_narration_gain', gainDb: -6 });
   const editedView = current();
-  assert.equal(editedView.audioPlan!.bodyDurationUs, 3_520_000);
+  assert.equal(editedView.audioPlan!.bodyDurationUs, 4_000_000,
+    'the explicit new-rule VO range keeps the edited body at the confirmed four-second span');
   assert.equal(editedView.audioPlan!.clips.length, 4);
   assert.deepEqual(editedView.formulaPreview!.audioTimeline.clips.map(clip => clip.gainDb), [0, 0, -6, -6],
     '配音增益不再连带改变实拍原声');
@@ -293,7 +294,7 @@ try {
   }
   assert(toneAmplitude(editedAudio, intro + 2.1, 0.25, 440) < 0.001, '移动后原来的配音位置必须安静');
   assert.equal(edited.editRevision, editedView.editRevision);
-  assert(Math.abs(edited.durationUs - 4_320_000) < 50_000, '编辑后使用实际正文长度，不按整段口播长度裁短');
+  assert(Math.abs(edited.durationUs - 4_800_000) < 50_000, '编辑后使用实际正文长度，不按整段口播长度裁短');
   assert.deepEqual(edited.subtitleCues.map(cue => [cue.text, cue.startUs, cue.endUs]),
     editedView.subtitleCues.map(cue => [cue.text, cue.startUs, cue.endUs]), '导出与当前预览使用同一字幕坐标');
   edit({ type: 'set_music', trackId: 'music', gainDb: -6, fadeInSec: 0, fadeOutSec: 0 });

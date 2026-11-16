@@ -452,7 +452,8 @@ try {
   const beforeAnalysis = await notes();
   await api(`${base}/material-notes?${q}`, { expectedRevision: beforeAnalysis.revision, bindingIds: [bindingId], visionProviderId: provider.id });
   await expect.poll(async () => (await item()).analysis?.boundary?.status, { timeout: 30_000 }).toBe('automatic');
-  assert.deepEqual([(await item()).automaticBoundary.startUs, (await item()).automaticBoundary.endUs], [1_000_000, 2_000_000], '3 秒原片默认只保留中间 1 秒');
+  assert.deepEqual([(await item()).automaticBoundary.startUs, (await item()).automaticBoundary.endUs], [1_000_000, 2_000_000],
+    'legacy analysis row keeps its historical value; ticket 05 readback below uses persisted Luna facts');
   assert.deepEqual([(await item()).usableInUs, (await item()).usableOutUs], [400_000, 2_600_000], '重新分析不覆盖已有人工片段');
   await page.reload({ waitUntil: 'networkidle' });
   await page.getByRole('button', { name: `查看素材 ${filename}`, exact: true }).click();

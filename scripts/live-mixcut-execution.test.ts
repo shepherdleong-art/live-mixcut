@@ -1,4 +1,4 @@
-import { seedLiveMixcutProjects } from './live-mixcut-test-helpers.ts';
+import { seedLiveMixcutProjects, seedFormulaManualRanges } from './live-mixcut-test-helpers.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -167,6 +167,7 @@ try {
       if (audioMode === 'mixed') assert.equal(voice.speech?.status, 'transcribed', '口播原声在分析素材时识别');
     } finally { globalThis.fetch = originalFetch; }
   }
+  seedFormulaManualRanges({ db }, 'p', batchId);
   const request = await createFormulaGenerationRequest(db, 'p', batchId, { requestKey: 'execute', settingsId: settings.saved!.id, expectedInputRevision: inputRevision + 1 });
   const queuedProgress = getBatchWorkspace(db, 'p', batchId).formulaGeneration;
   assert.equal(queuedProgress?.total, 1, '生成进度来自已保存的输出计划');

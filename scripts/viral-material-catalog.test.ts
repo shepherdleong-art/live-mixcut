@@ -97,11 +97,11 @@ try {
   }
 
   const batch = createBatchProduction(db, 'p', '素材清单', undefined, { planningMode: 'formula' });
-  const red = await video('red.mp4', 'red');
+  const red = await video('red.mp4', 'red', 3);
   const orange = await video('orange.mp4', 'orange');
   const purple = await video('purple.mp4', 'purple');
   const brown = await video('brown.mp4', 'brown');
-  const green = await video('green.mp4', 'green');
+  const green = await video('green.mp4', 'green', 3);
   const g1 = registerFormulaAssetBinding(db, 'p', batch, { assetId: red,
     sourcePath: '素材/G1_钩子镜头_悬念-抗造_抖快-淘宝信息流_单人出镜_成人跳坐.mp4' });
   registerFormulaAssetBinding(db, 'p', batch, { assetId: red,
@@ -158,6 +158,26 @@ try {
   let notes = readFormulaMaterialNotes(db, 'p', batch);
   await organizeFormulaMaterialNotes(db, 'p', batch,
     { expectedRevision: notes.revision, bindingIds: [g1.id, vo1.id, vo3.id] }, vision);
+  const { readFormulaAssetRanges, saveFormulaAssetRanges } =
+    await import('../lib/live-mixcut/formula/asset-ranges.ts');
+  const rangeView = readFormulaAssetRanges(db, 'p', batch);
+  await saveFormulaAssetRanges(db, 'p', batch, {
+    assetId: red,
+    contentFingerprint: g1.contentFingerprint,
+    expectedInputRevision: rangeView.inputRevision,
+    expectedRangeRevision: rangeView.items.find(item => item.assetId === red)?.saved?.revision ?? 0,
+    confirmed: true,
+    ranges: [{ label: '人工确认画面', inUs: 600_000, outUs: 2_500_000, protected: null }],
+  });
+  const greenRangeView = readFormulaAssetRanges(db, 'p', batch);
+  await saveFormulaAssetRanges(db, 'p', batch, {
+    assetId: green,
+    contentFingerprint: vo3.contentFingerprint,
+    expectedInputRevision: greenRangeView.inputRevision,
+    expectedRangeRevision: greenRangeView.items.find(item => item.assetId === green)?.saved?.revision ?? 0,
+    confirmed: true,
+    ranges: [{ label: '人工确认画面', inUs: 600_000, outUs: 2_500_000, protected: null }],
+  });
 
   // 用途只作取用参考：多用途不会把同一素材拆成多个候选。
   saveFormulaMaterialFolders(db, 'p', batch, { assetId: red, folders: ['hook_opening', 'selling_process'],
@@ -184,7 +204,8 @@ try {
   assert.equal(g1Item.description, '红色布艺沙发正面，手按压坐垫');
   assert.deepEqual(g1Item.sellingPoints, ['坐垫易清洁']);
   assert.deepEqual(g1Item.actions, ['手按压坐垫']);
-  assert.deepEqual([g1Item.usableInUs, g1Item.usableOutUs], [600_000, 2_500_000]);
+  assert.deepEqual([g1Item.usableInUs, g1Item.usableOutUs], [600_000, 2_480_000],
+    'the exact 2.50-second decision is read as the last complete 25 fps frame');
   assert.equal(g1Item.voiceOver, false);
   assert.deepEqual(g1Item.folders, ['hook_opening', 'selling_process']);
   assert.deepEqual(g1Item.sourceCodes, ['G1', 'P3', 'S5'], '旧别名只供追溯，不各算一个候选');
@@ -213,7 +234,7 @@ try {
   assert.equal(vo3Item.voiceOver, false, '确认没人声不能当口播');
   assert.equal(vo3Item.voiceReference, null);
   assert.deepEqual(vo3Item.missing, [], '确认没人声但画面分析完整，不挡写脚本');
-  assert.deepEqual([vo3Item.usableInUs, vo3Item.usableOutUs], [600_000, 2_500_000],
+  assert.deepEqual([vo3Item.usableInUs, vo3Item.usableOutUs], [600_000, 2_480_000],
     '确认没人声的口播镜头沿用画面有效片段，仍可作为画面取用');
 
   // 6. 按平台取清单：同一素材只要有一份符合平台的来源就出现；编号、文件名和

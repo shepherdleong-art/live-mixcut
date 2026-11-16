@@ -60,8 +60,10 @@ try {
       evidence: [{ field: 'description', source: 'material_table', quote: '手持产品讲解' }] },
   });
   const { saveFormulaManualSpeech, readFormulaManualSpeech } = await import('../lib/live-mixcut/formula/manual-speech.ts');
+  const speechInputRevision = readFormulaMaterialNotes(db, task.id, task.batchId).revision;
   await saveFormulaManualSpeech(db, task.id, task.batchId, {
-    assetId, contentFingerprint: noteView.items[0].source.contentFingerprint, expectedInputRevision: 3, expectedSpeechRevision: 0,
+    assetId, contentFingerprint: noteView.items[0].source.contentFingerprint,
+    expectedInputRevision: speechInputRevision, expectedSpeechRevision: 0,
     confirmed: true, mode: 'no_speech', segments: [],
   });
   const currentNote = readFormulaMaterialNotes(db, task.id, task.batchId);
@@ -72,8 +74,10 @@ try {
   });
   const { readFormulaExternalNarrations } = await import('../lib/live-mixcut/formula/external-narration.ts');
   const { saveFormulaAssetRanges, readFormulaAssetRanges } = await import('../lib/live-mixcut/formula/asset-ranges.ts');
+  const rangeInputRevision = readFormulaMaterialNotes(db, task.id, task.batchId).revision;
   await saveFormulaAssetRanges(db, task.id, task.batchId, {
-    assetId, contentFingerprint: noteView.items[0].source.contentFingerprint, expectedInputRevision: 4, expectedRangeRevision: 0,
+    assetId, contentFingerprint: noteView.items[0].source.contentFingerprint,
+    expectedInputRevision: rangeInputRevision, expectedRangeRevision: 0,
     confirmed: true, ranges: [{ label: '人工保留区间', inUs: 0, outUs: 800_000, protected: null }],
   });
   const { getFormulaCollection } = await import('../lib/live-mixcut/formula/collection-store.ts');

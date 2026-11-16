@@ -1,4 +1,4 @@
-import { seedLiveMixcutProjects } from './live-mixcut-test-helpers.ts';
+import { seedLiveMixcutProjects, seedFormulaManualRanges } from './live-mixcut-test-helpers.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -136,6 +136,7 @@ try {
         audioStreamIndex: 0, transcriptionIdentity: null } });
     await organizeFormulaMaterialNotes(db, 'p', batchId,
       { expectedRevision: notes.revision, bindingIds: [g1.id, p1.id, p2.id, p3.id, vo1.id] }, vision);
+    seedFormulaManualRanges({ db }, 'p', batchId);
     const comparisonModel = {
       id: 'fake-compare', name: '假对照', model: 'fake-compare/1',
       async complete() { return { matches: [{ pointId: 'SP1', materialCodes: ['G1'] }] }; },
