@@ -5,7 +5,10 @@
  * 纯函数：输入识别文字和逐字时间，输出清洗后的文字、逐字时间、说话起止和被剪掉的部分。
  */
 import type { SchedulingSpeech, SchedulingWord } from './scheduling/types.ts';
+import { SPEECH_MARGIN_US } from './scheduling/types.ts';
 import { normalizeSpeechText } from './scheduling/text.ts';
+
+export const SOURCE_SPEECH_CLEAN_METHOD = 'source-speech-clean/1' as const;
 
 export interface SourceSpeechInput {
   text: string;
@@ -17,6 +20,8 @@ export interface SourceSpeechInput {
 export interface CleanedSourceSpeech extends SchedulingSpeech {
   removedHead: string[];
   removedTail: string[];
+  /** 所有内容都像倒数/口令时，清洗器保留原文而不是返回空；边界决策必须拒绝它。 */
+  removedAll: boolean;
 }
 
 const COUNTDOWN = /^(三二一|一二三|321|123|二一|21)(开始|走|开|来|zou|go|start)?/i;
@@ -90,7 +95,7 @@ export function cleanSourceSpeech(input: SourceSpeechInput): CleanedSourceSpeech
   const unchanged = (): CleanedSourceSpeech => ({
     text: input.text, words: [...words], removedHead: [], removedTail: [],
     startUs: words[0]?.startUs ?? 0, endUs: words.at(-1)?.endUs ?? 0,
-    headCutEndUs: null, tailCutStartUs: null,
+    headCutEndUs: null, tailCutStartUs: null, removedAll: false,
   });
   if (!words.length || !sentences.length) return unchanged();
 
@@ -137,7 +142,12 @@ export function cleanSourceSpeech(input: SourceSpeechInput): CleanedSourceSpeech
     removedTail.unshift(content);
   }
 
-  if (tailWordStart <= headWordEnd) return unchanged();
+  if (tailWordStart <= headWordEnd) {
+    return {
+      ...unchanged(),
+      removedAll: removedHead.length > 0 || removedTail.length > 0,
+    };
+  }
   const kept = words.slice(headWordEnd, tailWordStart);
   if (!kept.length) return unchanged();
   return {
@@ -149,5 +159,21 @@ export function cleanSourceSpeech(input: SourceSpeechInput): CleanedSourceSpeech
     tailCutStartUs: tailWordStart < words.length ? words[tailWordStart].startUs : null,
     removedHead,
     removedTail,
+    removedAll: false,
   };
+}
+
+/** Apply the existing 0.2 s speech margin and cleaned clapper limits inside real video bounds. */
+export function cleanedSourceSpeechRange(
+  cleaned: CleanedSourceSpeech,
+  bounds: { startUs: number; endUs: number },
+): { inUs: number; outUs: number } | null {
+  if (cleaned.removedAll || !cleaned.words.length
+    || !Number.isSafeInteger(bounds.startUs) || !Number.isSafeInteger(bounds.endUs)
+    || bounds.startUs < 0 || bounds.endUs <= bounds.startUs) return null;
+  const headLimit = cleaned.headCutEndUs ?? bounds.startUs;
+  const tailLimit = cleaned.tailCutStartUs ?? bounds.endUs;
+  const inUs = Math.max(bounds.startUs, headLimit, cleaned.startUs - SPEECH_MARGIN_US);
+  const outUs = Math.min(bounds.endUs, tailLimit, cleaned.endUs + SPEECH_MARGIN_US);
+  return outUs > inUs ? { inUs, outUs } : null;
 }
