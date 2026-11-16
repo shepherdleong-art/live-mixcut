@@ -49,6 +49,9 @@ export function validateFormulaShortFilm(input: ValidateInput): string[] {
     if (file && (clip.sourceInUs < 0 || clip.sourceOutUs > file.durationUs)) {
       problems.push(`画面 ${clip.id} 超出素材 ${file.fileName} 的范围`);
     }
+    if (file?.hardRange && (clip.sourceInUs < file.hardRange.inUs || clip.sourceOutUs > file.hardRange.outUs)) {
+      problems.push(`画面 ${clip.id} 超出冻结有效片段 ${file.fileName} 的硬边界`);
+    }
     previousEnd = clip.timelineEndFrame;
   }
   const pictureEnd = timeline.clips.at(-1)?.timelineEndFrame ?? 0;

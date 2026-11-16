@@ -247,7 +247,8 @@ try {
   });
   const snapshot1 = formulaGenerationMaterialSnapshot(request1);
   assert(snapshot1);
-  assert.equal(snapshot1.structureVersion, 'formula-generation-material-snapshot/1');
+  assert.equal(snapshot1.structureVersion, 'formula-generation-material-snapshot/2');
+  assert.equal(snapshot1.boundaries?.structureVersion, 'formula-generation-boundary-freeze/1');
   assert.equal(snapshot1.revision, request1.input.inputRevision);
   assert.equal(snapshot1.frozenAt, request1.input.materialSnapshot!.frozenAt);
   const frozenM1 = snapshot1.view.items.find(item => item.assetId === m1Asset)!;
