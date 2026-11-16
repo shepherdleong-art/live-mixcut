@@ -430,14 +430,16 @@ try {
   ]);
   assert.equal(notes.run?.state, 'completed', `显式分析失败：${notes.run?.message ?? ''}`);
   assert.equal(counters.analyze, 7, '显式分析只对七条素材各调用一次画面模型');
-  assert.equal(counters.review, 1, '初判整段的一条触发复核；正常台词不再触发');
+  assert.equal(counters.review, 0,
+    'the retired reviewBoundary adapter is not called by the explicit analysis run');
   assert.equal(counters.speech, 1, '仅口播素材调用一次可控原声识别');
   assert.equal(counters.unexpectedFetch, 0, '不能调用任何真实收费服务');
 
   const largeView = viewItem(largeAsset.assetId);
-  assert.equal(largeView.analysis?.boundary?.status, 'reviewed_entire');
-  assert.deepEqual([largeView.usableInUs, largeView.usableOutUs], [0, 8 * US]);
-  assert.equal(largeView.analysis?.boundary?.evidence.reviewed, true);
+  assert.equal(largeView.analysis?.boundary?.status, 'automatic');
+  assert.deepEqual([largeView.usableInUs, largeView.usableOutUs], [US, 7 * US]);
+  assert.equal(largeView.analysis?.boundary?.evidence.reviewed, false,
+    'the direct legacy-compatible call does not claim a Luna review');
   assert.deepEqual(largeView.folders, ['atmosphere_opening', 'selling_process'], '八类用途落库');
   const voiceView = viewItem(voiceAsset.assetId);
   assert.equal(voiceView.voiceOver, true);
@@ -596,7 +598,7 @@ try {
   assert.equal(resumed.run?.state, 'completed');
   assert.equal(counters.analyze, 1, '续跑只补被停止的那一条缺口');
   assert.equal(counters.review, 0, '已复核/合法边界不重复复核');
-  assert.equal(viewItem(fillerAsset.assetId).analysis?.boundary?.status, 'partial');
+  assert.equal(viewItem(fillerAsset.assetId).analysis?.boundary?.status, 'automatic');
 
   // 同名不同内容：分别保留素材身份，不能互相覆盖。
   const sameNameDirA = path.join(mediaRoot, 'same-name-a');
@@ -693,7 +695,7 @@ try {
   assert.deepEqual([openingSnapshotItem.usableInUs, openingSnapshotItem.usableOutUs], [500_000, 2_500_000],
     '生成快照冻结人工有效片段');
   const manualSnapshotItem = snapshot.view.items.find(item => item.assetId === manualAsset.assetId)!;
-  assert.equal(manualSnapshotItem.analysis?.boundary?.status, 'partial');
+  assert.equal(manualSnapshotItem.analysis?.boundary?.status, 'automatic');
   const request = { input: { materialSnapshot: snapshot } } as unknown as import('../lib/live-mixcut/formula/generation.ts').FormulaGenerationRequest;
   const selection = { slots: [
     { slotId: 'slot-g1', logicalCode: 'G1', assetId: openingAsset.assetId },
@@ -702,10 +704,13 @@ try {
   ] } as unknown as import('../lib/live-mixcut/formula/selection.ts').FormulaSelection;
   const materials = buildFormulaSchedulingMaterials(getDb(), project.id, request, selection, new Map());
   const g1File = materials.find(material => material.logicalCode === 'G1')!.files[0]!;
-  assert.deepEqual([g1File.usableInUs, g1File.usableOutUs], [500_000, 2_500_000], '排时间只取人工有效片段');
+  assert.deepEqual([g1File.usableInUs, g1File.usableOutUs], [520_000, 2_480_000],
+    '排时间只向人工有效片段内对齐完整 25 fps 帧');
   const p2File = materials.find(material => material.logicalCode === 'P2')!.files[0]!;
-  const p2OutUs = 3 * US + Math.round(STEP_US / 2);
+  const p2OutUs = 3 * US;
   assert.deepEqual([p2File.usableInUs, p2File.usableOutUs], [US, p2OutUs]);
+  assert(p2OutUs < 3 * US + Math.round(STEP_US / 2),
+    'action completion padding cannot extend beyond the effective boundary');
   assert.equal(p2File.action?.doneUs, 2_900_000, '动作打点随生成冻结');
 
   const plan = assignFormulaVoice({
@@ -756,7 +761,7 @@ try {
   assert.deepEqual(restartedOpening.folders, ['atmosphere_opening']);
   assert.equal(restartedOpening.description, '人工确认的氛围开头说明');
   assert.deepEqual([restartedOpening.usableInUs, restartedOpening.usableOutUs], [500_000, 2_500_000]);
-  assert.equal(viewItem(largeAsset.assetId).analysis?.boundary?.status, 'reviewed_entire');
+  assert.equal(viewItem(largeAsset.assetId).analysis?.boundary?.status, 'automatic');
   assert.equal(viewItem(voiceAsset.assetId).speechReference?.text, '这款真舒服');
 
   console.log('material-flow-acceptance: 原路径大文件登记、八类分析/纠错、人工优先、零隐式模型调用、停止续跑、代理与重新定位、排时间边界、重启回读通过');
@@ -902,6 +907,7 @@ try {
   const upgrade = await checkBatchProductionReadiness(legacyOptions);
   assert.equal(upgrade.available, true, `旧库升级失败：${upgrade.message ?? ''}`);
   assert.equal(readLiveMixcutAppliedVersions(legacyDb).includes(18), true, 'v18 追加迁移已应用');
+  assert.equal(readLiveMixcutAppliedVersions(legacyDb).includes(19), true, 'v19 Luna 缓存迁移已应用');
 
   const { readFormulaGenerationRequest } = await import('../lib/live-mixcut/formula/generation.ts');
   const { formulaGenerationMaterialSnapshot } = await import('../lib/live-mixcut/formula/generation-materials.ts');
@@ -929,8 +935,8 @@ try {
   assert.equal(legacyRun?.providerName, '旧画面模型');
   const legacyGap = formulaMaterialAnalysisGap(legacyDb, 'legacy', 'batch-legacy');
   assert.equal(legacyGap.missingSources, 0, '未引用编号时不统计缺口');
-  assert.equal(formulaMaterialAnalysisGap(legacyDb, 'legacy', 'batch-legacy', ['G7']).missingSources, 1,
-    '旧方法分析被当作缺口，不能冒充现行有效片段');
+  assert.equal(formulaMaterialAnalysisGap(legacyDb, 'legacy', 'batch-legacy', ['G7']).missingSources, 0,
+    'a valid manual range satisfies the gap without treating the old analysis as current');
   const frozenRequest = readFormulaGenerationRequest(legacyDb, 'legacy', 'batch-legacy', 'legacy-request');
   assert.deepEqual(frozenRequest.input, legacyFrozenInput, '旧冻结请求逐字回读，不采用今天的新资料');
   assert.equal(formulaGenerationMaterialSnapshot(frozenRequest), null, '旧请求没有结构化快照时继续走兼容读法');

@@ -118,7 +118,7 @@ try {
   const { OUTPUT_PRESETS } = await import('../lib/media-core/cover-types.ts');
   const material = await prepare('冻结来源和预设');
   const source = path.join(root, 'fixture.mp4');
-  await runFfmpeg(['-f', 'lavfi', '-i', 'color=red:s=64x64:r=24:d=0.5', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', source]);
+  await runFfmpeg(['-f', 'lavfi', '-i', 'color=red:s=64x64:r=24:d=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', source]);
   const assetId = await registerManagedCopy(db, 'p', { sourcePath: source });
   const binding = registerFormulaAssetBinding(db, 'p', material.batchId, { assetId, sourcePath: '实拍/G1_正面.mp4' });
   await seedFormulaMaterialAnalysis({ db }, 'p', material.batchId);

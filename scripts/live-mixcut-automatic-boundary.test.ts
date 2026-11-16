@@ -104,11 +104,12 @@ try {
   assert.equal(asrCalls, 1, '同一内容与识别服务复用成功缓存');
   assert.equal(reviewCalls, 0);
 
-  // 旧视觉结果即时本地投影，读取不写库；关闭识别配置也保留已识别的口令事实。
+  // 已存边界按自己的版本读取，不再在 readback 时用旧首尾规则重新裁切。
   const cached = await video();
   saveFormulaMaterialAnalysis(db, 'p', { contentFingerprint: cached.contentFingerprint, analysis: observed(10), provider });
   const beforeRead = readFormulaMaterialAnalysis(db, 'p', cached.contentFingerprint)!;
-  assert.deepEqual([readItem(cached.assetId).usableInUs, readItem(cached.assetId).usableOutUs], [US, 9 * US]);
+  assert.deepEqual([readItem(cached.assetId).usableInUs, readItem(cached.assetId).usableOutUs], [0, 10 * US],
+    'stored visual range is not reinterpreted as the old local one-second policy');
   assert.equal(readFormulaMaterialAnalysis(db, 'p', cached.contentFingerprint)!.analyzedAt, beforeRead.analyzedAt);
   assert.equal(readFormulaMaterialAnalysis(db, 'p', cached.contentFingerprint)!.analysis.boundary?.status, 'model_entire');
   delete process.env.FINAL_EDIT_ALIGNMENT_API_KEY;
@@ -174,7 +175,8 @@ try {
   const short = await video(2);
   await analyze(short.id, model(2));
   assert.equal(readItem(short.assetId).automaticBoundary?.status, 'incomplete');
-  assert.equal(readItem(short.assetId).needsModel, false, '太短不要求重做画面分析');
+  assert.equal(readItem(short.assetId).needsModel, true,
+    'a sparse-only result still requires one explicit Luna decision; known needs_manual facts then stop retries');
   assert.equal(formulaMaterialAnalysisGap(db, 'p', batch, [short.logicalCode!]).missingSources, 1);
   const callsBefore = visionCalls;
   await analyze(short.id, null);

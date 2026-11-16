@@ -241,7 +241,8 @@ try {
     const detail = notes.items.find(candidate => candidate.bindingId === binding.id)!;
     assert.equal(detail.analysis?.boundary?.status, 'automatic');
     assert.equal(detail.profile?.content.description, '边界缺失但画面说明可保留');
-    assert.equal(detail.needsModel, false, '本地规则无需重做视觉观察');
+    assert.equal(detail.needsModel, true,
+      'a current sparse observation without new Luna facts requires the explicit two-stage boundary run');
     // 再次显式分析可以修复 incomplete 结果；同方法只在「未完成」时允许覆盖。
     await analyze(binding.id, modelFor(
       { kind: 'partial', startFrame: 5, endFrame: 13, startEvidence: ['门框结束'], endEvidence: ['正式结束'], reason: '重试成功' },
@@ -281,7 +282,8 @@ try {
     });
     const after = readFormulaMaterialView(db, 'p', batch).items.find(candidate => candidate.assetId === asset)!;
     assert.deepEqual([after.usableInUs, after.usableOutUs], [500_000, 2_500_000], '重分析不覆盖人工区间');
-    assert.equal(after.analysis?.boundary?.status, 'automatic', '自动建议在本地计算');
+    assert.equal(after.analysis?.boundary?.status, 'model_entire',
+      'stored observation keeps its own version while the manual range remains effective');
     assert.equal(after.range?.ranges[0]?.inUs, 500_000);
   }
 

@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: pending
+Execution: claimed
 Blocked by: 02, 03
 
 # 04 · 将新边界流程接入显式分析、缓存与进度

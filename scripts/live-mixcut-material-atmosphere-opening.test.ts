@@ -128,9 +128,9 @@ try {
     contentFingerprint: redBinding.contentFingerprint, analysis,
     provider: { id: 'fixture', name: '验收画面', model: 'fixture/1' },
   });
-  // 人工用途优先：这次重归类不会覆盖人工值，也不需要模型。
+  // 人工用途优先，但旧稀疏观察仍需一次显式 Luna 边界运行。
   const manualBefore = readFormulaMaterialNotes(db, 'p', batch).items.find(item => item.bindingId === redBinding.id)!;
-  assert.equal(manualBefore.needsModel, false);
+  assert.equal(manualBefore.needsModel, true);
   let analyzeCalls = 0;
   let classifyCalls = 0;
   const model = {

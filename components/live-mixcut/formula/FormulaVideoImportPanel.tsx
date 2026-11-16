@@ -132,14 +132,15 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
     ?? detailCandidates.find(item => item.profile) ?? detailCandidates[0] ?? null;
   const errors = notes?.run?.errors ?? [];
   const errorGroups = [...errors.reduce((groups, error) => {
-    const key = JSON.stringify([error.stage, error.message]);
+    const key = JSON.stringify([error.stage, error.phase ?? null, error.message]);
     const current = groups.get(key);
     if (current) current.bindingIds.push(error.bindingId);
     else groups.set(key, { stage: error.stage, message: error.message, bindingIds: [error.bindingId] });
     return groups;
-  }, new Map<string, { stage: string; message: string; bindingIds: string[] }>()).values()];
+  }, new Map<string, { stage: string; phase?: string; message: string; bindingIds: string[] }>()).values()];
   const visibleErrorGroups = showAllErrors ? errorGroups : errorGroups.slice(0, 5);
-  const failedAnalysisBindingIds = new Set(errors.filter(error => error.stage === 'video' || error.stage === 'speech')
+  const failedAnalysisBindingIds = new Set(errors.filter(error =>
+    error.stage === 'video' || error.stage === 'speech' || error.stage === 'review')
     .map(error => error.bindingId));
   const overallTotal = notes?.run?.total ?? 0;
   const overallCompleted = Math.min(overallTotal, notes?.run?.succeeded ?? 0);
@@ -213,12 +214,13 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
         const nextRun = progress.run;
         if (nextRun) {
           setNotes(current => current ? { ...current, run: {
-            providerName: '', model: '', bindingIds: [], providers: { vision: null, speech: null },
+            providerName: '', model: '', bindingIds: [], providers: { vision: null, boundary: null, speech: null },
             ...current.run, ...nextRun,
           } } : current);
           // 每完成一条就回填文件夹计数和列表；切文件夹、改用途仍只走本地 API。
           const resultViewKey = `${nextRun.succeeded}:${nextRun.progress.video.done}:`
             + `${nextRun.progress.review.done}:`
+            + `${nextRun.progress.boundary?.final.done ?? 0}:`
             + `${nextRun.progress.classify.done}:${nextRun.state}`;
           if (resultViewKey !== lastResultViewKey) {
             lastResultViewKey = resultViewKey;
@@ -345,8 +347,8 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
 
   const missing = index?.codes.filter(code => code.status !== 'available' && (code.defined || code.referencedBy.length)) ?? [];
   const runProgress = notes?.run?.progress;
-  const stage = (label: string, value: { total: number; done: number; failed: number } | undefined) => value && value.total > 0
-    ? <div className="space-y-1"><div className="flex justify-between text-xs text-ink-secondary"><span>{label}</span><span>{value.done} / {value.total}{value.failed ? ` · ${value.failed} 条失败` : ''}</span></div>
+  const stage = (label: string, value: { total: number; done: number; failed: number; reused?: number } | undefined) => value && value.total > 0
+    ? <div className="space-y-1"><div className="flex justify-between text-xs text-ink-secondary"><span>{label}</span><span>{value.done} / {value.total}{value.reused ? ` · 复用 ${value.reused}` : ''}{value.failed ? ` · ${value.failed} 条失败` : ''}</span></div>
       <div className="h-1.5 overflow-hidden rounded bg-surface-subtle"><span className="block h-full bg-accent" style={{ width: `${Math.min(100, Math.round(value.done / value.total * 100))}%` }} /></div></div>
     : null;
   const runText = notes?.run
@@ -450,14 +452,19 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
           <div className="mt-2 space-y-2">
             {stage('第 1 步 整理（本地）', runProgress?.organize)}
             {stage('第 2 步 画面', runProgress?.video)}
-            {stage('第 2 步 有效片段', runProgress?.review)}
+            {stage('第 2 步 Luna 粗定位', runProgress?.boundary?.coarse)}
+            {stage('第 2 步 入点复核', runProgress?.boundary?.startReview)}
+            {stage('第 2 步 出点复核', runProgress?.boundary?.endReview)}
+            {stage('第 2 步 有效片段计算', runProgress?.boundary?.final ?? runProgress?.review)}
             {stage('第 2 步 自动归类', runProgress?.classify)}
             {stage('第 2 步 原声与拍摄口令', runProgress?.speech)}
             {errors.length > 0 && <div className="space-y-2">
               <p className="text-xs text-fail">失败 {errors.length} 条，按阶段和原因分组：</p>
               <ul className="space-y-1 text-xs text-fail">{visibleErrorGroups.map((group, i) => <li key={i}>
                 <p>{group.stage === 'organize' ? '整理' : group.stage === 'video' ? '画面'
-                  : group.stage === 'review' ? '有效片段'
+                  : group.stage === 'review' ? group.phase === 'coarse' ? 'Luna 粗定位'
+                    : group.phase === 'start_review' ? '入点复核'
+                      : group.phase === 'end_review' ? '出点复核' : '有效片段'
                   : group.stage === 'classify' ? '自动归类' : '口播'}：{group.message}（{group.bindingIds.length} 条）</p>
                 <p className="break-all text-ink-tertiary">{group.bindingIds.map(id => notes.items.find(note => note.bindingId === id)?.sourceName ?? id).join('、')}</p>
               </li>)}</ul>

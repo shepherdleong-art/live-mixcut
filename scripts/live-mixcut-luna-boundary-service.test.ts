@@ -134,6 +134,8 @@ try {
   assert.equal(head.cacheIdentity?.methods.prompt, LUNA_ENDPOINT_PROMPT_METHOD);
   assert.equal(head.cacheIdentity?.methods.motion, LUNA_MOTION_METHOD);
   assert.equal(head.cacheIdentity?.methods.parser, LUNA_PARSER_METHOD);
+  assert.equal(head.cacheIdentity?.inputs.promptInputsSha256.length, 64);
+  assert.equal(head.cacheIdentity?.inputs.asrEvidenceSha256?.length, 64);
   assert.notEqual(head.cacheIdentity?.key, tail.cacheIdentity?.key,
     'independent endpoint evidence must have independent cache identity');
   assert.doesNotMatch(calls[1].userPrompt, /粗定位|出点：/, 'head request must not receive coarse or tail answers');
@@ -162,6 +164,46 @@ try {
   assert(changedSpeech.cacheIdentity?.key);
   assert.notEqual(changedSpeech.cacheIdentity?.key, head.cacheIdentity?.key,
     'ASR evidence version/content must participate in stage cache identity');
+
+  const changedPrompt = await stages.reviewEndpoint({
+    prepared,
+    edge: 'head',
+    candidateUs: 0,
+    cacheDir: path.join(root, 'cache-head-changed-prompt'),
+    projectTaskScope: 'task:fixture',
+    contentFingerprint: 'content-fixture',
+    speechReference: speech,
+    sourceName: 'different-name.mp4',
+    logicalCode: 'G99',
+    asrEvidenceIdentityJson: '{"service":"fixture"}',
+    asrCleaningMethod: 'source-speech-clean/1',
+  });
+  assert.notEqual(changedPrompt.cacheIdentity?.inputs.promptInputsSha256,
+    head.cacheIdentity?.inputs.promptInputsSha256,
+    'prompt-relevant source labels are part of the cache key');
+  assert.notEqual(changedPrompt.cacheIdentity?.inputs.asrEvidenceSha256,
+    head.cacheIdentity?.inputs.asrEvidenceSha256,
+    'ASR service and cleaning identity are part of the cache key');
+
+  let cachedProviderCalls = 0;
+  const cachedStages = createLunaBoundaryStages({
+    provider,
+    loadStage: async identity => identity.key === coarse.cacheIdentity?.key ? coarse : null,
+    complete: async () => {
+      cachedProviderCalls += 1;
+      throw new Error('cache hit must not call the provider');
+    },
+  });
+  const cachedPrepared = await cachedStages.prepareVideo({ filePath: file });
+  const cachedCoarse = await cachedStages.locateCoarse({
+    prepared: cachedPrepared,
+    cacheDir: path.join(root, 'cache-coarse-hit'),
+    projectTaskScope: 'task:fixture',
+    contentFingerprint: 'content-fixture',
+    speechReference: speech,
+  });
+  assert.equal(cachedCoarse.cacheIdentity?.key, coarse.cacheIdentity?.key);
+  assert.equal(cachedProviderCalls, 0, 'a real stage-cache hit skips provider completion');
 
   const markerFile = path.join(root, 'last-marker.mp4');
   await runFfmpeg([
