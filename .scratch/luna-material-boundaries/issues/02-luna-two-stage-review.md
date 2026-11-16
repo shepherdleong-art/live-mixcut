@@ -75,3 +75,10 @@ Blocked by: 01
 - 50 张图片上限来自现有应用上限；供应商没有可信声明值，20 MiB 是保守预检而非供应商承诺。长于 12.5 秒的 4 fps 粗定位需后续分段策略。
 - 运动实现为版本化的 Node 角点／块匹配光流／RANSAC 方法，不是实验机上的 OpenCV 同名实现；方法身份和可靠性已显式保存。
 - 未调用真实 Luna，也未重跑真实素材；模型实际切点效果仍由 ticket 08 用独立人工参考验收，模型自评置信度不当作准确率。
+
+2026-11-16 补记：integration tip 在记录证据后前进到 `74c208d`（合入 ticket 03 路由与确定性范围）。已再次合入 `spec/luna-material-boundaries`，合并提交 `e73369c`。在最终 tip 上复验：
+
+- 本票 7 个测试加 ticket 03 的 `live-mixcut-effective-boundary-decision.test.ts`、`live-mixcut-source-speech-clean.test.ts` → `9/9 通过`。
+- `npm run typecheck` → exit 0。
+- 本票新增/修改文件的定向 `eslint` → exit 0。
+- 既有相关 10 个测试 → `9/10 通过`；唯一失败仍是未修改的陈旧断言 `scripts/live-mixcut-material-flow-acceptance.test.ts:433`（期待 `review=1`，生产当前为 `0`）。
