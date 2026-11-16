@@ -2,7 +2,7 @@
 
 日期：2026-11-17\
 分支：`spec/luna-review-fixes`\
-基线：`fa3f54a`（Luna integration tip，待最终合并）\
+集成：`fa3f54a`（Luna integration tip；合并时已是 ancestor，无冲突）\
 工作树：`I:\实拍混剪工作台-PUIKIN\.cache\worktrees\luna-review-fixes`
 
 ## 修复范围
@@ -56,12 +56,12 @@ npm run typecheck
 npm test
 ```
 
-结果：`123/127 通过`。四项隔离复跑仍失败，均与本次 Luna 语义无关：
+结果：`125/127 通过`。两项隔离复跑仍失败，均与本次 Luna 语义无关：
 
 - `live-mixcut-data-root-guard.test.ts`：Windows 创建符号链接 `EPERM`，没有 symlink 权限。
 - `live-mixcut-media-lifecycle.test.ts`：测试桩断言“audio probe child was not registered”，隔离复跑相同。
-- `live-mixcut-narration-stage.test.ts`：缺少 `packaging/runtime/chrome-headless-shell/chrome-headless-shell.exe`。
-- `packaging-render.test.ts`：同一包装运行时缺失。
+
+`live-mixcut-narration-stage.test.ts` 与 `packaging-render.test.ts` 在链接主工作区已准备的包装 runtime 后均通过。
 
 ```powershell
 npm run build
