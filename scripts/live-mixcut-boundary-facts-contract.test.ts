@@ -77,6 +77,7 @@ const facts: VideoAutomaticBoundaryFacts = {
     },
   },
   finalRangeUs: { startUs: US, endUs: 6_800_000 },
+  renderRangeUs: { startUs: US, endUs: 6_800_000 },
   audio: {
     status: 'no_audio_stream',
     checked: false,
@@ -135,8 +136,8 @@ assert.deepEqual(videoEffectiveUsableRanges(reread), [{ startUs: US, endUs: 6_80
 const cloneFacts = (): VideoAutomaticBoundaryFacts => structuredClone(facts);
 const stored = (value: VideoAutomaticBoundaryFacts) => ({
   automaticFacts: value,
-  startUs: value.finalRangeUs?.startUs ?? null,
-  endUs: value.finalRangeUs?.endUs ?? null,
+  startUs: value.renderRangeUs?.startUs ?? null,
+  endUs: value.renderRangeUs?.endUs ?? null,
 });
 
 const speech = cloneFacts();
@@ -165,10 +166,14 @@ speech.edges.end = {
   reference: speech.asr.reference, reason: '台词终点后留 0.2 秒',
 };
 speech.finalRangeUs = { startUs: 2_510_000, endUs: 6_310_000 };
+speech.renderRangeUs = { startUs: 2_520_000, endUs: 6_280_000 };
 speech.bindingInputs = { ...speech.bindingInputs, speechType: 'speech', plannedLine: '计划台词', asrCleaningMethod: 'source-speech-clean/1' };
 assert.deepEqual(readAutomaticVideoBoundaryFacts(stored(speech)).issues, []);
 const speechRead = readStoredVideoEffectiveBoundary(stored(speech));
-assert.deepEqual(videoEffectiveUsableRanges(speechRead), [{ startUs: 2_510_000, endUs: 6_310_000, qualityScore: 1 }]);
+assert.deepEqual(speechRead?.automaticFacts?.finalRangeUs, { startUs: 2_510_000, endUs: 6_310_000 },
+  '冻结 ASR 决策值保持不变');
+assert.deepEqual(videoEffectiveUsableRanges(speechRead), [{ startUs: 2_520_000, endUs: 6_280_000, qualityScore: 1 }],
+  '实际取用向内对齐到完整 25 fps 帧');
 assert.equal(speechRead?.automaticFacts?.edges.start.source, 'asr_cleaned');
 assert.equal(speechRead?.automaticFacts?.edges.end.source, 'asr_cleaned');
 
@@ -198,6 +203,7 @@ commands.edges.end = {
   reference: commands.commands.end!.reference, reason: '停拍口令开始',
 };
 commands.finalRangeUs = { startUs: 1_800_000, endUs: 8_400_000 };
+commands.renderRangeUs = { startUs: 1_800_000, endUs: 8_400_000 };
 assert.deepEqual(readAutomaticVideoBoundaryFacts(stored(commands)).issues, []);
 const commandsRead = readStoredVideoEffectiveBoundary(stored(commands));
 assert.deepEqual(videoEffectiveUsableRanges(commandsRead), [{ startUs: 1_800_000, endUs: 8_400_000, qualityScore: 1 }]);
@@ -218,6 +224,7 @@ mixed.edges.start = {
 };
 mixed.reviewedRangeUs = { startUs: 1_800_000, endUs: 7_800_000 };
 mixed.finalRangeUs = { startUs: 1_800_000, endUs: 6_800_000 };
+mixed.renderRangeUs = { startUs: 1_800_000, endUs: 6_800_000 };
 assert.deepEqual(readAutomaticVideoBoundaryFacts(stored(mixed)).issues, []);
 const mixedRead = readStoredVideoEffectiveBoundary(stored(mixed));
 assert.deepEqual(videoEffectiveUsableRanges(mixedRead), [{ startUs: 1_800_000, endUs: 6_800_000, qualityScore: 1 }]);
@@ -233,6 +240,7 @@ assert.deepEqual(
 const pending = cloneFacts();
 pending.status = 'needs_evidence';
 pending.finalRangeUs = null;
+pending.renderRangeUs = null;
 pending.pendingReasons = ['ASR 词级时间缺失'];
 const pendingRead = readStoredVideoEffectiveBoundary(stored(pending));
 assert.equal(pendingRead?.status, 'incomplete');
@@ -242,6 +250,7 @@ assert.equal(pendingRead?.automaticFacts?.status, 'needs_evidence');
 const short = cloneFacts();
 short.status = 'needs_manual';
 short.finalRangeUs = null;
+short.renderRangeUs = null;
 short.pendingReasons = ['不足 13 个完整输出帧'];
 const shortRead = readStoredVideoEffectiveBoundary(stored(short));
 assert.equal(shortRead?.status, 'incomplete');
@@ -251,6 +260,7 @@ assert.deepEqual(shortRead?.automaticFacts?.pendingReasons, ['不足 13 个完�
 const failed = cloneFacts();
 failed.status = 'failed';
 failed.finalRangeUs = null;
+failed.renderRangeUs = null;
 failed.failure = { stage: 'end_review', code: 'provider_timeout', message: '出点复核超时' };
 const failedRead = readStoredVideoEffectiveBoundary(stored(failed));
 assert.equal(failedRead?.status, 'incomplete');
@@ -271,6 +281,16 @@ missingFinal.finalRangeUs = null;
 assert(readAutomaticVideoBoundaryFacts(stored(missingFinal)).issues.some(issue => issue.includes('缺少 finalRangeUs')));
 assert.equal(readStoredVideoEffectiveBoundary(stored(missingFinal))?.status, 'incomplete');
 
+const missingRender = cloneFacts();
+missingRender.renderRangeUs = null;
+assert(readAutomaticVideoBoundaryFacts(stored(missingRender)).issues.some(issue => issue.includes('缺少 renderRangeUs')));
+assert.equal(readStoredVideoEffectiveBoundary(stored(missingRender))?.status, 'incomplete');
+
+const misalignedRender = cloneFacts();
+misalignedRender.renderRangeUs = { startUs: 1_001_000, endUs: 6_800_000 };
+assert(readAutomaticVideoBoundaryFacts(stored(misalignedRender)).issues.some(issue => issue.includes('renderRangeUs')));
+assert.equal(readStoredVideoEffectiveBoundary(stored(misalignedRender))?.status, 'incomplete');
+
 const invalid = cloneFacts();
 invalid.finalRangeUs = { startUs: 5_000_000, endUs: 4_000_000 };
 assert(readAutomaticVideoBoundaryFacts(stored(invalid)).issues.some(issue => issue.includes('finalRangeUs')));
@@ -281,6 +301,7 @@ assert.deepEqual(videoEffectiveUsableRanges(invalidEmbedded as VideoEffectiveBou
 
 const outOfBounds = cloneFacts();
 outOfBounds.finalRangeUs = { startUs: US, endUs: 9 * US };
+outOfBounds.renderRangeUs = { startUs: US, endUs: 9 * US };
 outOfBounds.edges.end = { ...outOfBounds.edges.end, finalUs: 9 * US, basisUs: 10 * US };
 assert(readAutomaticVideoBoundaryFacts(stored(outOfBounds)).issues.some(issue => issue.includes('超出素材时长')));
 assert.equal(readStoredVideoEffectiveBoundary(stored(outOfBounds))?.status, 'incomplete');
@@ -303,6 +324,7 @@ missingMixedCommand.edges.start = {
 };
 missingMixedCommand.reviewedRangeUs = { startUs: 1_800_000, endUs: 7_800_000 };
 missingMixedCommand.finalRangeUs = { startUs: 1_800_000, endUs: 6_800_000 };
+missingMixedCommand.renderRangeUs = { startUs: 1_800_000, endUs: 6_800_000 };
 assert(readAutomaticVideoBoundaryFacts(stored(missingMixedCommand)).issues.some(issue => issue.includes('口令事实')));
 
 const mismatched = { ...stored(facts), endUs: 7_800_000 };
@@ -401,6 +423,7 @@ try {
   assert.deepEqual([saved.usableInUs, saved.usableOutUs], [US, 6_800_000]);
   assert.deepEqual(saved.analysis.boundary?.automaticFacts?.reviewedRangeUs, facts.reviewedRangeUs);
   assert.deepEqual(saved.analysis.boundary?.automaticFacts?.finalRangeUs, facts.finalRangeUs);
+  assert.deepEqual(saved.analysis.boundary?.automaticFacts?.renderRangeUs, facts.renderRangeUs);
   assert.deepEqual(videoEffectiveUsableRanges(saved.analysis.boundary),
     [{ startUs: US, endUs: 6_800_000, qualityScore: 1 }]);
   const readAgain = readFormulaMaterialAnalysis(db, 'p', 'storage-valid')!;
