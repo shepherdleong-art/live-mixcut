@@ -1,8 +1,8 @@
 # Luna 08 · 固定回放、真实调用与人工证据
 
-日期：2026-11-17  
-分支：`spec/luna-08`  
-基线：`b87a8de`（07 已合并）  
+日期：2026-11-17\
+分支：`spec/luna-08`\
+基线：`b87a8de`（07 已合并）\
 证据目录：`docs/verification/luna-08-real-material-validation/`
 
 ## 结论

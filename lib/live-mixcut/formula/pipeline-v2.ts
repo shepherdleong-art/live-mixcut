@@ -30,7 +30,8 @@ import { verifyFormulaCandidateCached, recheckFormulaCandidateCached } from './c
 import type { FormulaVerifiedCandidate } from './candidate-media.ts';
 import { formulaGenerationMaterialSnapshot, formulaGenerationMaterialForAsset,
   isVoiceOverForGeneration, materialKindForGeneration, manualRangeForGeneration,
-  plannedLineForGeneration, formulaGenerationBoundaryForBinding, formulaGenerationBoundaryForAsset,
+  plannedLineForGeneration, formulaGenerationBoundaryForBinding,
+  formulaGenerationSourceForAsset,
   FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION } from './generation-materials.ts';
 import type { FormulaFrozenBoundary } from './generation-boundaries.ts';
 import { isViralPlatformUsable, normalizeViralPlatforms, type ViralPlatform } from '../viral/platforms.ts';
@@ -313,9 +314,9 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
       }
       return available[0] ?? matching[0] ?? item.sources[0] ?? null;
     };
-    const frozenBoundaryOf = (item: NonNullable<ReturnType<typeof formulaGenerationMaterialForAsset>>,
+    const frozenBoundaryOf = (_item: NonNullable<ReturnType<typeof formulaGenerationMaterialForAsset>>,
       bindingId: string | null | undefined): FormulaFrozenBoundary | null =>
-      formulaGenerationBoundaryForBinding(request, bindingId) ?? formulaGenerationBoundaryForAsset(request, item.assetId);
+      formulaGenerationBoundaryForBinding(request, bindingId);
     const usableOf = (item: NonNullable<ReturnType<typeof formulaGenerationMaterialForAsset>>,
       bindingId: string | null | undefined, durationUs: number) => {
       if (snapshot.structureVersion === FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION) {
@@ -503,10 +504,12 @@ export function queueFormulaV2Plan(db: Database.Database, projectId: string, bat
         .get(selectStage.id, candidate.assetId) as { id: string } | undefined;
       if (!stage) {
         const id = randomUUID();
+        const bindingId = formulaGenerationSourceForAsset(request, candidate.assetId, slot.logicalCode)?.bindingId ?? null;
         db.prepare(`INSERT INTO live_mixcut_formula_speech_stages
           (id,selectionStageId,assetId,contentFingerprint,revision,inputJson,createdAt) VALUES (?,?,?,?,1,?,?)`)
           .run(id, selectStage.id, candidate.assetId, candidate.contentFingerprint,
-            JSON.stringify({ formatVersion: 1, service: request.input.speechService ?? null }), new Date().toISOString());
+            JSON.stringify({ formatVersion: 1, service: request.input.speechService ?? null, bindingId }),
+            new Date().toISOString());
         stage = { id };
       }
       createBatchTask(db, projectId, { batchId, workType: 'formula_stage', targetKind: 'formula_stage', targetId: stage.id,

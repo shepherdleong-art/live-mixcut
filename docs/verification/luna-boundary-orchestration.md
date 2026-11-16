@@ -1,6 +1,6 @@
 # Luna 两阶段边界：显式分析编排、缓存与并发
 
-日期：2026-11-16  
+日期：2026-11-16\
 Ticket：`.scratch/luna-material-boundaries/issues/04-analysis-orchestration-and-cache.md`
 
 ## 接入点

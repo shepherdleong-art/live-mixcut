@@ -204,6 +204,39 @@ try {
   });
   assert.equal(cachedCoarse.cacheIdentity?.key, coarse.cacheIdentity?.key);
   assert.equal(cachedProviderCalls, 0, 'a real stage-cache hit skips provider completion');
+  assert.equal(Object.hasOwn(coarse.cacheIdentity ?? {}, 'source'), false,
+    'content cache identity must not include source path, size or mtime');
+
+  const replacementPath = path.join(root, 'same-content-different-source.bin');
+  fs.writeFileSync(replacementPath, 'not a video: a cache hit must not invoke ffmpeg');
+  const replacementPrepared = structuredClone(cachedPrepared);
+  const replacementStat = fs.statSync(replacementPath);
+  replacementPrepared.source = {
+    path: replacementPath,
+    size: replacementStat.size,
+    mtimeMs: replacementStat.mtimeMs,
+  };
+  let replacementProviderCalls = 0;
+  const replacementStages = createLunaBoundaryStages({
+    provider,
+    loadStage: async identity => identity.contentFingerprint === 'content-fixture' ? coarse : null,
+    complete: async () => {
+      replacementProviderCalls += 1;
+      throw new Error('cache hit must not call the provider');
+    },
+  });
+  const replacementHit = await replacementStages.locateCoarse({
+    prepared: replacementPrepared,
+    cacheDir: path.join(root, 'cache-coarse-replacement'),
+    projectTaskScope: 'task:fixture',
+    contentFingerprint: 'content-fixture',
+    speechReference: speech,
+  });
+  assert.equal(replacementHit.status, 'complete',
+    'a cache hit must be resolved before extracting frames from the current source binding');
+  assert.equal(replacementHit.cacheIdentity?.key, coarse.cacheIdentity?.key,
+    'the same content and timing keep the same stage key across source paths');
+  assert.equal(replacementProviderCalls, 0);
 
   const markerFile = path.join(root, 'last-marker.mp4');
   await runFfmpeg([
@@ -339,6 +372,72 @@ try {
   assert.equal(mismatch.failure?.code, 'provider_identity_mismatch');
   assert.equal(mismatch.response?.metadata.responseModel, 'other-model',
     'raw response identity must remain visible without fallback');
+
+  const identityRaw = {
+    summary: 'identity fixture',
+    cameraSegments: [{ startSec: 0, endSec: 1, state: 'formal', motion: '', evidenceFrames: ['F000000'] }],
+    range: { inSec: 0, outSec: 1, status: 'confident', confidence: 0.9 },
+    inBoundary: { uncertaintySec: [0, 0], reason: '首帧', evidenceFrames: ['F000000'] },
+    outBoundary: { uncertaintySec: [1, 1.1], reason: '尾部', evidenceFrames: ['F000011'] },
+    limitations: [],
+  };
+  const canonicalAlias = createLunaBoundaryStages({
+    provider,
+    complete: async () => ({
+      raw: identityRaw,
+      metadata: {
+        requestedModel: provider.model, responseModel: 'gpt-5.6-luna-standard',
+        httpStatus: 200, requestId: 'canonical-alias',
+      },
+    }),
+  });
+  const canonicalFact = await canonicalAlias.locateCoarse({
+    prepared,
+    cacheDir: path.join(root, 'cache-canonical-alias'),
+    projectTaskScope: 'task:fixture',
+    contentFingerprint: 'content-fixture',
+  });
+  assert.equal(canonicalFact.status, 'complete',
+    'case and separator-only model canonicalization is accepted as the same configured model');
+
+  const declaredAlias = createLunaBoundaryStages({
+    provider: { ...provider, modelAliases: ['luna-standard-rollout'] },
+    complete: async () => ({
+      raw: identityRaw,
+      metadata: {
+        requestedModel: provider.model, responseModel: 'luna-standard-rollout',
+        httpStatus: 200, requestId: 'declared-alias',
+      },
+    }),
+  });
+  const declaredFact = await declaredAlias.locateCoarse({
+    prepared,
+    cacheDir: path.join(root, 'cache-declared-alias'),
+    projectTaskScope: 'task:fixture',
+    contentFingerprint: 'content-fixture',
+  });
+  assert.equal(declaredFact.status, 'complete',
+    'only an explicitly declared alias may stand in for the configured model');
+
+  const missingIdentity = createLunaBoundaryStages({
+    provider,
+    complete: async () => ({
+      raw: identityRaw,
+      metadata: {
+        requestedModel: provider.model, responseModel: null,
+        httpStatus: 200, requestId: 'missing-identity',
+      },
+    }),
+  });
+  const missing = await missingIdentity.locateCoarse({
+    prepared,
+    cacheDir: path.join(root, 'cache-missing-identity'),
+    projectTaskScope: 'task:fixture',
+    contentFingerprint: 'content-fixture',
+  });
+  assert.equal(missing.status, 'failed');
+  assert.equal(missing.failure?.code, 'provider_identity_mismatch',
+    'a protocol that cannot prove the response model fails closed');
 
   let providerStarted!: () => void;
   const started = new Promise<void>(resolve => { providerStarted = resolve; });

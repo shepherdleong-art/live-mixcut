@@ -13,6 +13,9 @@ import {
   VIDEO_BOUNDARY_ANALYSIS_METHOD, videoEffectiveUsableRanges,
   type VideoContentAnalysis, type VideoEffectiveBoundary,
 } from '../lib/media-core/adapters/video-analysis.ts';
+import {
+  boundaryBindingInputMismatches, boundaryVoiceSourceMatches,
+} from '../lib/live-mixcut/formula/boundary-inputs.ts';
 
 const US = 1_000_000;
 
@@ -128,6 +131,21 @@ assert.deepEqual(decoded.automaticFacts?.finalRangeUs, facts.finalRangeUs);
 assert.deepEqual(videoEffectiveUsableRanges(decoded), [{ startUs: US, endUs: 6_800_000, qualityScore: 1 }]);
 assert.deepEqual(readAutomaticVideoBoundaryFacts(facts).issues, []);
 assert.equal(readStoredVideoBoundaryVersion(facts), 'luna_boundary_facts');
+assert.equal(boundaryVoiceSourceMatches('audio', 'vision_audio'), false,
+  'ASR-only evidence and visual-plus-ASR evidence are not interchangeable');
+assert.equal(boundaryVoiceSourceMatches('legacy_code', 'planned_line'), true,
+  'old collapsed planned-line facts remain readable without a false stale warning');
+const sourceChanged = structuredClone(facts);
+sourceChanged.bindingInputs.speechType = 'speech';
+sourceChanged.bindingInputs.speechTypeSource = 'audio';
+assert(boundaryBindingInputMismatches(sourceChanged, {
+  speechType: 'speech',
+  speechTypeSource: 'vision_audio',
+  plannedLine: null,
+  asrReference: null,
+  manualRangeRevision: null,
+}).some(reason => /口播身份已变化/.test(reason)),
+'changing from audio-only to vision_audio evidence must invalidate the decision');
 
 const reread = readStoredVideoEffectiveBoundary(JSON.parse(JSON.stringify(decoded)));
 assert.deepEqual(videoEffectiveUsableRanges(reread), [{ startUs: US, endUs: 6_800_000, qualityScore: 1 }],

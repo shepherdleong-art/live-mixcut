@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { runFfmpeg } from '../lib/ffmpeg.ts';
-import { prepareLunaVideo } from '../lib/media-core/luna-boundary/probe.ts';
+import { prepareLunaVideo, probeLunaVideoStreamTiming } from '../lib/media-core/luna-boundary/probe.ts';
 
 const US = 1_000_000;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'luna-boundary-media-'));
@@ -23,6 +23,9 @@ try {
     'the real last video frame must remain visible to sampling');
   assert.equal(tailVideo.timing.firstFrameSourcePtsUs, tailVideo.frames[0].sourcePtsUs);
   assert.equal(tailVideo.timing.lastFrameSourcePtsUs, tailVideo.frames.at(-1)!.sourcePtsUs);
+  const streamOnly = await probeLunaVideoStreamTiming({ filePath: audioTail });
+  assert(Math.abs(streamOnly.durationUs - 4 * US) < 80_000,
+    `audio tail must not extend stream-only probing: ${streamOnly.durationUs}`);
 
   const vfrOffset = path.join(root, 'vfr-offset.mkv');
   await runFfmpeg([

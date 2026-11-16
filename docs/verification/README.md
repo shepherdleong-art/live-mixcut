@@ -23,6 +23,7 @@
 | 外部配音界面、原声顺序、禁止静帧、任务删除、归档、侧栏、同源门和媒体收尾 | [审查问题修复](review-fixes.md) |
 | Luna 素材边界 T01–T15：分析、回读、人工覆盖、冻结、排时间、媒体边界及失败竞态 | [Luna 07 整链验收](luna-07-workflow.md)、[详情页证据](luna-07-workflow/07-luna-readback.png) |
 | Luna S01–S07 固定回放、媒体冻结、失败分支与人工参考缺口 | [Luna 08 真实素材验收](luna-08-real-material-validation/report.md)、[可播放对照](luna-08-real-material-validation/index.html) |
+| Luna 两轴审查整改：身份、来源、冻结 ASR、内容缓存、视频流终点、绑定隔离与决策失效 | [Luna 审查修复](luna-review-fixes.md) |
 
 此前最终产品提交为 `0fef0edf4caee9c1a212111b5635cce2fdb0ac2a`。原目标主应用／桌面构建 ID 为 `fcZi_8W9-tPZDrvzOxgwe`。从同一提交的精确 Git 归档重新构建，构建 ID 为 `dlHaFX_tI_5--fUrstphO`，再仅复制 standalone 到另一目录，以全新数据根完成当前 V2 制作、审片修改、三次真实 f3 包装导出、跨批次归档、文件失败重试、重启和播放器检查。[源码来源](final-review/final-runtime/clean-source.json)、[负载审计](final-review/final-runtime/portable-audit.json)和[完整主链报告](final-review/final-runtime/portable-report.json)分开记录。独立归档没有 `.git`，审计中的 Git revision 保留空值，通过归档来源 SHA 和同一构建 ID 关联。
 

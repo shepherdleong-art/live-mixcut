@@ -27,6 +27,8 @@ export interface LunaProviderSnapshot {
   id: string;
   name: string;
   model: string;
+  /** Explicit aliases the operator has declared equivalent to `model`. */
+  modelAliases?: string[];
   executionScope: string;
   supportsImageInput: boolean;
   capacity: {
@@ -83,7 +85,8 @@ export interface LunaStageCacheIdentity {
   key: string;
   projectTaskScope: string;
   contentFingerprint: string;
-  source: {
+  /** Legacy rows only. New content cache keys never include source path, size or mtime. */
+  source?: {
     path: string;
     size: number;
     mtimeMs: number;
@@ -117,7 +120,10 @@ export interface LunaStageCacheIdentity {
     asrEvidenceSha256: string | null;
     intervalsUs: LunaRangeUs[];
     frameTimesUs: number[];
-    frameHashes: string[];
+    /** Actual source PTS for the selected frames; frame bytes belong to contentFingerprint. */
+    frameSourcePtsUs?: number[];
+    /** Legacy rows only. New keys are built before JPEG extraction. */
+    frameHashes?: string[];
     candidateUs: number | null;
   };
 }

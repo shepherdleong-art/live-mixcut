@@ -154,6 +154,15 @@ export interface VideoAutomaticBoundaryCacheIdentity {
   };
 }
 
+export type VideoAutomaticBoundarySpeechTypeSource =
+  | 'manual'
+  | 'planned_line'
+  | 'legacy_code'
+  | 'vision_observation'
+  | 'audio'
+  | 'vision_audio'
+  | 'unknown';
+
 /**
  * 绑定级输入与底层证据分开保存。同内容的不同绑定可以有不同计划台词、
  * 人工口播修正或人工范围修订，不能把最终结果串写到另一条绑定。
@@ -161,7 +170,7 @@ export interface VideoAutomaticBoundaryCacheIdentity {
 export interface VideoAutomaticBoundaryBindingInputs {
   method: string;
   speechType: 'speech' | 'non_speech' | 'unknown';
-  speechTypeSource: 'manual' | 'vision_observation' | 'legacy_code' | 'unknown';
+  speechTypeSource: VideoAutomaticBoundarySpeechTypeSource;
   plannedLine: string | null;
   asrCleaningMethod: string | null;
   manualRangeRevision: number | null;
@@ -626,7 +635,8 @@ function automaticFactsIssues(value: unknown): string[] {
     if (!['speech', 'non_speech', 'unknown'].includes(String(inputs.speechType))) {
       issues.push('bindingInputs.speechType 非法');
     }
-    if (!['manual', 'vision_observation', 'legacy_code', 'unknown'].includes(String(inputs.speechTypeSource))) {
+    if (!['manual', 'planned_line', 'legacy_code', 'vision_observation', 'audio', 'vision_audio', 'unknown']
+      .includes(String(inputs.speechTypeSource))) {
       issues.push('bindingInputs.speechTypeSource 非法');
     }
     if (inputs.plannedLine !== null && typeof inputs.plannedLine !== 'string') {

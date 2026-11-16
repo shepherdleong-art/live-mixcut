@@ -61,6 +61,7 @@ import {
   type FormulaLunaBindingDecisionRecord,
 } from './material-luna-boundary-store.ts';
 import type { LunaBoundaryStages } from '../../media-core/luna-boundary/service.ts';
+import { boundaryBindingInputMismatches } from './boundary-inputs.ts';
 
 export interface FormulaMaterialContent {
   description: string; category: string; sellingPoints: string[]; actions: string[];
@@ -508,18 +509,13 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
         : resolvedVoice.status === 'no' ? 'non_speech' : 'unknown';
       const expectedSpeechSource = formulaLunaVoice(resolvedVoice.status, resolvedVoice.source).source;
       const asrReference = formulaLunaAsrReference(boundaryCache);
-      const staleReasons: string[] = [];
-      if (facts.bindingInputs.speechType !== expectedSpeechType
-        || facts.bindingInputs.speechTypeSource !== expectedSpeechSource) {
-        staleReasons.push('口播身份已变化，需要重新计算 Luna 边界');
-      }
-      if (facts.bindingInputs.manualRangeRevision !== (validManualRange ? manualRange!.revision : null)) {
-        staleReasons.push('人工有效片段修订已变化，需要重新计算');
-      }
-      if ((facts.asr.reference?.cacheKey ?? null) !== (asrReference?.cacheKey ?? null)
-        || (facts.asr.reference?.method ?? null) !== (asrReference?.method ?? null)) {
-        staleReasons.push('ASR 证据版本已变化，需要重新计算');
-      }
+      const staleReasons = boundaryBindingInputMismatches(facts, {
+        speechType: expectedSpeechType,
+        speechTypeSource: expectedSpeechSource,
+        plannedLine,
+        asrReference,
+        manualRangeRevision: validManualRange ? manualRange!.revision : null,
+      });
       const effectiveFacts = staleReasons.length ? {
         ...facts,
         status: 'needs_evidence' as const,

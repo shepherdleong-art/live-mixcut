@@ -12,6 +12,7 @@ import type {
   VideoAutomaticBoundaryReference,
   VideoAutomaticBoundaryReviewStage,
   VideoAutomaticBoundaryRoute,
+  VideoAutomaticBoundarySpeechTypeSource,
 } from '../../media-core/effective-boundary-policy.ts';
 import { readBoundaryFilmingCommands } from '../../media-core/effective-boundary-policy.ts';
 import {
@@ -19,6 +20,7 @@ import {
   cleanSourceSpeech,
   cleanedSourceSpeechRange,
 } from '../source-speech-clean.ts';
+import { AUTOMATIC_BOUNDARY_INPUTS_METHOD } from './boundary-inputs.ts';
 
 export interface EffectiveBoundaryManualRange {
   startUs: number;
@@ -27,7 +29,7 @@ export interface EffectiveBoundaryManualRange {
 
 export interface EffectiveBoundaryVoice {
   status: 'yes' | 'no' | 'unknown';
-  source: 'manual' | 'vision_observation' | 'legacy_code' | 'unknown';
+  source: VideoAutomaticBoundarySpeechTypeSource;
 }
 
 export interface EffectiveBoundarySpeech {
@@ -154,7 +156,7 @@ function asrFact(speech: EffectiveBoundarySpeech | null | undefined): VideoAutom
 
 function bindingInputs(input: DecideLunaMaterialBoundaryInput): VideoAutomaticBoundaryFacts['bindingInputs'] {
   return {
-    method: 'automatic-boundary-inputs/1',
+    method: AUTOMATIC_BOUNDARY_INPUTS_METHOD,
     speechType: input.voice.status === 'yes' ? 'speech'
       : input.voice.status === 'no' ? 'non_speech' : 'unknown',
     speechTypeSource: input.voice.source,
