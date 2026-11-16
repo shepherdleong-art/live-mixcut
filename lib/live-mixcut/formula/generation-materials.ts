@@ -2,10 +2,22 @@ import type Database from 'better-sqlite3';
 import { isVoiceOver, slotKind } from '../scheduling/text.ts';
 import { readFormulaMaterialView, type FormulaMaterialView, type FormulaMaterialViewItem,
   type FormulaMaterialViewSource } from './material-view.ts';
-import { listFormulaSourceSpeechCaches, type FormulaSourceSpeechCache } from './speech-cache.ts';
+import {
+  listFormulaSourceSpeechCaches, readFormulaSourceSpeechCacheById,
+  type FormulaSourceSpeechCache,
+} from './speech-cache.ts';
 import type { FormulaSpeechService } from './speech-provider.ts';
 import type { FormulaGenerationRequest } from './generation.ts';
 import type { FormulaSavedAssetRanges } from './range-contract.ts';
+import { readFormulaMaterialSpeechReferencesForCollection } from './material-speech-reference.ts';
+import {
+  FORMULA_GENERATION_BOUNDARY_FREEZE_VERSION,
+  buildFormulaGenerationBoundaryFreeze,
+  formulaGenerationBoundaryGap,
+  type FormulaFrozenBoundary,
+  type FormulaGenerationBoundaryFreeze,
+  type FormulaGenerationBoundaryGap,
+} from './generation-boundaries.ts';
 
 /**
  * 生成冻结节点的素材资料结构版本。
@@ -13,10 +25,15 @@ import type { FormulaSavedAssetRanges } from './range-contract.ts';
  * 和旧请求里的 materialIndex / materialNotes / assetRanges 并存：旧请求没有本字段时
  * 继续按旧文件名和旧冻结资料读取；新请求只从这份自包含快照读取素材事实。
  */
-export const FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION = 'formula-generation-material-snapshot/1' as const;
+export const FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION = 'formula-generation-material-snapshot/2' as const;
+export const LEGACY_FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION = 'formula-generation-material-snapshot/1' as const;
+
+export type FormulaGenerationMaterialSnapshotVersion =
+  | typeof LEGACY_FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION
+  | typeof FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION;
 
 export interface FormulaGenerationMaterialSnapshot {
-  structureVersion: typeof FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION;
+  structureVersion: FormulaGenerationMaterialSnapshotVersion;
   revision: number;
   frozenAt: string;
   collectionId: string | null;
@@ -24,6 +41,8 @@ export interface FormulaGenerationMaterialSnapshot {
   view: FormulaMaterialView;
   /** 识别原文和逐字时间；用于让执行期字幕与实际播放不依赖今天的缓存表。 */
   sourceSpeech: FormulaSourceSpeechCache[];
+  /** Versioned effective-boundary freeze. /1 snapshots do not have this field. */
+  boundaries?: FormulaGenerationBoundaryFreeze;
 }
 
 function object(value: unknown): Record<string, unknown> | null {
@@ -42,24 +61,58 @@ function isMaterialView(value: unknown): value is FormulaMaterialView {
     }));
 }
 
-/** 只有结构版本和必备身份都完整的快照才生效，坏掉的旧记录退回旧冻结字段。 */
+function isBoundaryFreeze(value: unknown): value is FormulaGenerationBoundaryFreeze {
+  const row = object(value);
+  return Boolean(row && row.structureVersion === FORMULA_GENERATION_BOUNDARY_FREEZE_VERSION
+    && object(row.byBinding) && object(row.byAsset));
+}
+
+function snapshotVersion(value: unknown): FormulaGenerationMaterialSnapshotVersion | null {
+  if (value === LEGACY_FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION
+    || value === FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION) return value;
+  if (typeof value === 'string' && value.startsWith('formula-generation-material-snapshot/')) {
+    throw new Error(`不支持的生成素材快照版本：${value}`);
+  }
+  return null;
+}
+
+/**
+ * /1 keeps the old fallback behavior when malformed. /2 is a new frozen
+ * contract: a damaged boundary projection is an explicit error, never a quiet
+ * downgrade to legacy full-clip behavior.
+ */
 export function formulaGenerationMaterialSnapshot(request: FormulaGenerationRequest): FormulaGenerationMaterialSnapshot | null {
   const value = object(request.input.materialSnapshot);
-  if (!value || value.structureVersion !== FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION
-    || !isMaterialView(value.view) || !Array.isArray(value.sourceSpeech)
-    || typeof value.frozenAt !== 'string') return null;
-  const sourceSpeech = value.sourceSpeech.filter((entry): entry is FormulaSourceSpeechCache => {
+  if (!value) return null;
+  const version = snapshotVersion(value.structureVersion);
+  if (!version) return null;
+  if (!isMaterialView(value.view) || !Array.isArray(value.sourceSpeech) || typeof value.frozenAt !== 'string') {
+    if (version === FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION) {
+      throw new Error('生成素材快照损坏：缺少素材视图或原声证据');
+    }
+    return null;
+  }
+  const view = value.view;
+  const rawSourceSpeech = value.sourceSpeech;
+  const frozenAtValue = value.frozenAt;
+  if (version === FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION && !isBoundaryFreeze(value.boundaries)) {
+    throw new Error('生成素材快照损坏：缺少版本化有效片段投影');
+  }
+  const sourceSpeech = rawSourceSpeech.filter((entry): entry is FormulaSourceSpeechCache => {
     const item = object(entry);
     return Boolean(item && typeof item.contentFingerprint === 'string' && typeof item.status === 'string'
       && typeof item.mediaDurationUs === 'number' && Array.isArray(item.words));
   });
   return {
-    structureVersion: FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION,
-    revision: value.view.revision,
-    frozenAt: value.frozenAt,
-    collectionId: value.view.collectionId,
-    view: value.view,
+    structureVersion: version,
+    revision: view.revision,
+    frozenAt: frozenAtValue,
+    collectionId: view.collectionId,
+    view,
     sourceSpeech,
+    ...(version === FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION
+      ? { boundaries: value.boundaries as FormulaGenerationBoundaryFreeze }
+      : {}),
   };
 }
 
@@ -69,14 +122,29 @@ export function captureFormulaGenerationMaterialSnapshot(db: Database.Database, 
   const caches = speechService.configured
     ? listFormulaSourceSpeechCaches(db, projectId, JSON.stringify(speechService.identity)) : new Map<string, FormulaSourceSpeechCache>();
   const fingerprints = new Set(view.items.map(item => item.contentFingerprint));
+  const extraCaches: FormulaSourceSpeechCache[] = [];
+  if (view.collectionId) {
+    const references = readFormulaMaterialSpeechReferencesForCollection(db, view.collectionId,
+      view.items.map(item => item.assetId));
+    for (const reference of references.values()) {
+      if (!reference.speechCacheId) continue;
+      const cache = readFormulaSourceSpeechCacheById(db, projectId, reference.speechCacheId);
+      if (cache && fingerprints.has(cache.contentFingerprint)) extraCaches.push(cache);
+    }
+  }
+  const sourceSpeech = [...new Map([...caches.values(), ...extraCaches]
+    .filter(entry => fingerprints.has(entry.contentFingerprint))
+    .map(entry => [entry.id, entry] as const)).values()]
+    .sort((left, right) => left.contentFingerprint.localeCompare(right.contentFingerprint)
+      || left.id.localeCompare(right.id));
   return {
     structureVersion: FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION,
     revision: view.revision,
     frozenAt,
     collectionId: view.collectionId,
     view,
-    sourceSpeech: [...caches.values()].filter(entry => fingerprints.has(entry.contentFingerprint))
-      .sort((left, right) => left.contentFingerprint.localeCompare(right.contentFingerprint)),
+    sourceSpeech,
+    boundaries: buildFormulaGenerationBoundaryFreeze(db, projectId, batchId),
   };
 }
 
@@ -146,6 +214,13 @@ export function manualRangeForGeneration(request: FormulaGenerationRequest, asse
   if (snapshot) {
     const item = snapshot.view.items.find(candidate => candidate.assetId === assetId);
     if (!item || (contentFingerprint && item.contentFingerprint !== contentFingerprint)) return null;
+    if (snapshot.structureVersion === FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION) {
+      const manual = snapshot.boundaries?.byAsset[assetId]?.manualRange;
+      return manual ? {
+        id: manual.id, label: '人工有效片段', protected: null,
+        inUs: manual.exactRangeUs.startUs, outUs: manual.exactRangeUs.endUs,
+      } : null;
+    }
     return item.range?.ranges[0] ?? null;
   }
   return request.input.assetRanges?.find(range => range.assetId === assetId
@@ -158,5 +233,35 @@ export function speechCacheForGeneration(request: FormulaGenerationRequest, asse
   if (!snapshot) return null;
   const item = snapshot.view.items.find(candidate => candidate.assetId === assetId);
   if (!item || (contentFingerprint && item.contentFingerprint !== contentFingerprint)) return null;
+  const reference = item.speechReference?.speechCacheId;
+  if (reference) {
+    const frozen = snapshot.sourceSpeech.find(entry => entry.id === reference);
+    if (frozen) return frozen;
+  }
   return snapshot.sourceSpeech.find(entry => entry.contentFingerprint === item.contentFingerprint) ?? null;
 }
+
+export function formulaGenerationBoundaryForBinding(request: FormulaGenerationRequest,
+  bindingId: string | null | undefined): FormulaFrozenBoundary | null {
+  if (!bindingId) return null;
+  const snapshot = formulaGenerationMaterialSnapshot(request);
+  if (!snapshot || snapshot.structureVersion !== FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION) return null;
+  return snapshot.boundaries?.byBinding[bindingId] ?? null;
+}
+
+export function formulaGenerationBoundaryForAsset(request: FormulaGenerationRequest,
+  assetId: string | null | undefined): FormulaFrozenBoundary | null {
+  if (!assetId) return null;
+  const snapshot = formulaGenerationMaterialSnapshot(request);
+  if (!snapshot || snapshot.structureVersion !== FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION) return null;
+  return snapshot.boundaries?.byAsset[assetId] ?? null;
+}
+
+export function formulaGenerationBoundaryGapFor(
+  snapshot: FormulaGenerationMaterialSnapshot,
+  onlyCodes?: readonly string[],
+): FormulaGenerationBoundaryGap {
+  return formulaGenerationBoundaryGap(snapshot, onlyCodes);
+}
+
+export { formulaGenerationBoundaryGap };

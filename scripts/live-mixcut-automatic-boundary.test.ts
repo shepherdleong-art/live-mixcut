@@ -166,10 +166,14 @@ try {
   for (const clip of manualTimeline.clips.filter(item => item.assetId === spoken.assetId)) {
     assert(clip.sourceInUs >= 410_000 && clip.sourceOutUs <= 9_610_000, '人工边界也限制片尾续放');
   }
-  const old = voiceSnapshot.view.items.find(item => item.assetId === spoken.assetId)!;
+  const legacySnapshot = structuredClone(voiceSnapshot);
+  legacySnapshot.structureVersion = 'formula-generation-material-snapshot/1';
+  delete legacySnapshot.boundaries;
+  const old = legacySnapshot.view.items.find(item => item.assetId === spoken.assetId)!;
   delete old.automaticBoundary;
   old.analysis!.boundary = observed(10).boundary!;
-  const legacy = buildFormulaSchedulingMaterials(db, 'p', voiceRequest, selection, speech).find(item => item.logicalCode === spoken.logicalCode)!.files[0];
+  const legacyRequest = { input: { materialSnapshot: legacySnapshot } } as unknown as FormulaGenerationRequest;
+  const legacy = buildFormulaSchedulingMaterials(db, 'p', legacyRequest, selection, speech).find(item => item.logicalCode === spoken.logicalCode)!.files[0];
   assert.deepEqual([legacy.usableInUs, legacy.usableOutUs], [0, 10 * US], '历史口播快照不重新解释');
 
   const short = await video(2);

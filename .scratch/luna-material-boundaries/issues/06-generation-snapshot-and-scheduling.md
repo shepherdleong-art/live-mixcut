@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: pending
+Execution: resolved
 Blocked by: 04
 
 # 06 · 冻结新有效片段并约束所有排时间路径
@@ -21,14 +21,14 @@ Blocked by: 04
 
 ## 验收条件
 
-- [ ] 从分析入口取得结果再冻结，排时间全部 source in／out 都落在被冻结有效片段内（T12）。
-- [ ] S02 的 1.00–6.55 作为决策范围冻结，最终输出按现有规则向内对齐而不会为帧整齐向外扩张。
-- [ ] 公式、补镜、替代、结尾续放与动作余量各有越界回归，不能重新带回收机画面。
-- [ ] 有／无口令口播和统一配音均不再次减一秒；完整 ASR 台词无自动误切。
-- [ ] 冻结后改人工范围或重分析，旧生成不变，新生成使用新范围；人工值仍优先。
-- [ ] 旧版本／缺 policy 的历史快照走兼容行为，不能被新默认回写（T14）。
-- [ ] 新生成不能把失败／未知／过短边界变成全片，合法人工范围可以满足边界缺口。
-- [ ] 生成准备和排时间不重新触发边界推理。
+- [x] 从分析入口取得结果再冻结，排时间全部 source in／out 都落在被冻结有效片段内（T12）。
+- [x] S02 的 1.00–6.55 作为决策范围冻结，最终输出按现有规则向内对齐而不会为帧整齐向外扩张。
+- [x] 公式、补镜、替代、结尾续放与动作余量各有越界回归，不能重新带回收机画面。
+- [x] 有／无口令口播和统一配音均不再次减一秒；完整 ASR 台词无自动误切。
+- [x] 冻结后改人工范围或重分析，旧生成不变，新生成使用新范围；人工值仍优先。
+- [x] 旧版本／缺 policy 的历史快照走兼容行为，不能被新默认回写（T14）。
+- [x] 新生成不能把失败／未知／过短边界变成全片，合法人工范围可以满足边界缺口。
+- [x] 生成准备和排时间不重新触发边界推理。
 
 ## 验证与导航
 
@@ -43,3 +43,31 @@ Blocked by: 04
 ## Comments
 
 2026-11-16：本任务可在 04 后独立于 05 实施，但 07 必须联合验证两者读到同一范围。
+
+2026-11-16：已实现并提交到 `spec/luna-06`，实现提交 `c02956a`。
+
+- 快照升级为 `formula-generation-material-snapshot/2`，新增 `formula-generation-boundary-freeze/1`。每个绑定冻结精确决策范围、25 fps 向内对齐的渲染范围、方法版本、每端来源／偏移、人工修订、音频／ASR 状态、缓存身份和绑定级输入；`/1` 继续按旧行为解析。
+- `generation-boundaries.ts` 按 `luna-boundary-facts/1`、`filming-commands/1`、旧视觉、人工范围和未知版本分别解释；人工范围优先。新规矩生成前置检查只接受合法人工范围或完整 Luna 事实，旧自动结果、未知、待补、失败和过短事实全部 fail closed。
+- 生成快照按 `speechReference.speechCacheId` 冻结被引用的 ASR 行；当前识别服务更换或未配置不再使已冻结证据消失。
+- `buildFormulaSchedulingMaterials()` 对 `/2` 只使用冻结 `renderRangeUs` 和冻结视频时长，不再读当前素材时长或重新内缩。
+- `arrange-time.ts` 用统一有效边界约束公式、补镜、替代、结尾、续放、动作余量和口播；`validate.ts` 新增 `hardRange` 越界检查。
+- S02 冻结精确 `1.00–6.55`、渲染 `1.00–6.52`，测试证明所有排时间出点不超过 `6.52`。
+- 验证记录见 [`docs/verification/luna-generation-boundary-snapshot.md`](../../../docs/verification/luna-generation-boundary-snapshot.md)。
+
+验证命令与结果（均使用现有隔离运行器；Windows 沙箱 `spawn EPERM` 时在沙箱外执行）：
+
+- 票 06 主矩阵 7 项：
+  `node scripts/live-mixcut-port/run-tests.mjs scripts/live-mixcut-generation-boundary-snapshot-v2.test.ts scripts/live-mixcut-scheduling-hard-range.test.ts scripts/live-mixcut-generation-material-snapshot.test.ts scripts/live-mixcut-generation.test.ts scripts/live-mixcut-effective-boundary.test.ts scripts/live-mixcut-scheduling.test.ts scripts/live-mixcut-automatic-boundary.test.ts`
+  → `7/7 通过`。
+- 相邻边界／资料流矩阵 10 项：
+  `node scripts/live-mixcut-port/run-tests.mjs scripts/live-mixcut-material-flow-acceptance.test.ts scripts/live-mixcut-luna-material-orchestration.test.ts scripts/live-mixcut-material-analysis.test.ts scripts/live-mixcut-manual-range-override.test.ts scripts/live-mixcut-material-view.test.ts scripts/live-mixcut-effective-boundary-decision.test.ts scripts/live-mixcut-boundary-facts-contract.test.ts scripts/live-mixcut-boundary-frame-timing.test.ts scripts/live-mixcut-boundary-review.test.ts scripts/live-mixcut-automatic-boundary-policy.test.ts`
+  → `10/10 通过`。
+- `npx tsc --noEmit` → exit 0。
+- 对本票源码、测试及 `scripts/live-mixcut-material-folders-e2e.playwright.test.mjs` 的版本断言运行定向 `npx eslint ...` → exit 0。
+- 合并前复查 integration tip 为 `c734ddc`；`git merge spec/luna-material-boundaries --no-edit` → `Already up to date.`。合并后重新运行上述 7 项和 10 项矩阵，分别 `7/7`、`10/10` 通过，类型与定向 lint 仍为 exit 0。
+
+剩余风险：
+
+- `live-mixcut-voice-pipeline.test.ts` 和 `live-mixcut-content-pipeline.test.ts` 在未修改的 integration tip `c734ddc` 上已因 1–2 秒短素材缺少新边界事实而失败；本票未重写这两个旧 fixture，已在票 07 的整链整改范围保留。
+- Playwright 浏览器验收未在本票执行；只更新了快照版本断言，留给票 07 的浏览器烟测。
+- 本票证明冻结、消费和 fail-closed 行为，不证明真实 Luna 切点准确率；后者仍由票 08 验收。

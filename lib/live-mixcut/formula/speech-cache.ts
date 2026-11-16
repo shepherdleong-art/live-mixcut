@@ -15,6 +15,8 @@ import { captureFormulaSpeechService } from './speech-provider.ts';
 import { readFormulaManualSpeech } from './manual-speech.ts';
 import type { FormulaSourceSpeech } from './source-speech.ts';
 import { readFormulaEffectiveMaterialVoices } from './material-effective-voice.ts';
+import { getFormulaCollection } from './collection-store.ts';
+import { readFormulaMaterialSpeechReferencesForCollection } from './material-speech-reference.ts';
 
 export type FormulaSpeechCacheStatus = 'transcribed' | 'no_speech' | 'no_audio_stream';
 export interface FormulaSourceSpeechCache {
@@ -57,6 +59,14 @@ export function readFormulaSourceSpeechCache(db: Database.Database, projectId: s
   const row = db.prepare(`SELECT * FROM live_mixcut_formula_source_speech_cache
     WHERE projectId=? AND contentFingerprint=? AND serviceIdentityJson=?`)
     .get(projectId, contentFingerprint, serviceIdentityJson) as CacheRow | undefined;
+  return row ? toCache(row) : null;
+}
+
+/** Follow a frozen speech reference to its exact ASR row, even if today's service differs. */
+export function readFormulaSourceSpeechCacheById(db: Database.Database, projectId: string,
+  id: string): FormulaSourceSpeechCache | null {
+  const row = db.prepare('SELECT * FROM live_mixcut_formula_source_speech_cache WHERE projectId=? AND id=?')
+    .get(projectId, id) as CacheRow | undefined;
   return row ? toCache(row) : null;
 }
 
@@ -184,12 +194,20 @@ export function formulaVoiceoverSpeechGap(db: Database.Database, projectId: stri
   const missingByCode: Record<string, number> = {};
   let missingSources = 0;
   const voices = readFormulaEffectiveMaterialVoices(db, projectId, batchId);
+  const collection = getFormulaCollection(db, projectId, batchId);
+  const references = collection
+    ? readFormulaMaterialSpeechReferencesForCollection(db, collection.id,
+      [...new Set([...voices.values()].map(voice => voice.assetId))])
+    : new Map();
   for (const voice of voices.values()) {
     const code = voice.logicalCode;
     if (!code || !referenced.has(code) || voice.status !== 'yes') continue;
     if (voice.excludedReason || !voice.available) continue;
     if (manualRanges.has(voice.contentFingerprint)) continue;
-    const entry = caches.get(voice.contentFingerprint);
+    const reference = references.get(voice.assetId);
+    const referencedCache = reference?.contentFingerprint === voice.contentFingerprint && reference.speechCacheId
+      ? readFormulaSourceSpeechCacheById(db, projectId, reference.speechCacheId) : null;
+    const entry = referencedCache ?? caches.get(voice.contentFingerprint);
     const hasRange = entry && entry.status === 'transcribed' && entry.words.length > 0
       && formulaSpeechCacheRange(entry, voice.plannedLine) !== null;
     if (hasRange) continue;
