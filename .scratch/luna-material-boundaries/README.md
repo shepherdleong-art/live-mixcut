@@ -1,7 +1,7 @@
 # Luna 有效片段接入：规格与任务
 
 Status: ready-for-agent
-Execution: pending
+Execution: claimed
 
 [完整 spec](spec.md) · [今日测试逻辑 HTML](../../outputs/verification/2026-11-16-素材分析测试逻辑.html)
 
