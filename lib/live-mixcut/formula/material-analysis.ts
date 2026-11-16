@@ -1,12 +1,4 @@
-/**
- * 分析画面的结果按素材内容存在项目下。
- *
- * 视觉模型只看画面，给出有效片段和一句简短的画面描述；同一段素材（内容指纹相同）
- * 无论出现在哪个批次，都只分析一次。口播镜头不做画面分析：它的有效片段按原声说话起止算。
- *
- * 有效片段从最关键的那一下算起，开头的铺垫算废片（任务 08）。之前按画质挑有效片段的分析
- * 当作没分析：生成前检查会拦，「分析画面」会重做，并用新结果替换旧的。
- */
+/** 画面观察按项目和内容缓存；当前有效片段在本地按拍摄口令与首尾一秒规则计算。 */
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import {
@@ -17,6 +9,10 @@ import { getFormulaMaterialIndex } from './material-bindings.ts';
 import { readFormulaInputs } from './import-store.ts';
 import { readFormulaEffectiveMaterialVoices } from './material-effective-voice.ts';
 import { FORMULA_MATERIAL_FOLDER_METHOD } from './material-folders.ts';
+import { resolveAutomaticVideoBoundary, type BoundaryAudioStatus, type BoundarySpeech } from '../../media-core/effective-boundary-policy.ts';
+import { listFormulaBoundarySpeechCaches } from './speech-cache.ts';
+import { captureFormulaSpeechService } from './speech-provider.ts';
+import { readFormulaAssetRanges } from './asset-ranges.ts';
 
 export interface FormulaMaterialAnalysis {
   id: string;
@@ -39,6 +35,29 @@ export interface FormulaMaterialAnalysisGap {
   missingByCode: Record<string, number>;
   /** 还差几段，合计。 */
   missingSources: number;
+}
+
+/** 复用画面观察，仅在本地计算当前有效片段；不改人工范围，不写历史快照。 */
+export function withFormulaAutomaticBoundary(entry: FormulaMaterialAnalysis, speech: BoundarySpeech | null | undefined,
+  audioStatus: BoundaryAudioStatus, plannedLine?: string | null): FormulaMaterialAnalysis {
+  const boundary = resolveAutomaticVideoBoundary({ durationUs: entry.durationUs, speech, audioStatus, plannedLine });
+  return { ...entry, usableInUs: boundary.startUs ?? 0, usableOutUs: boundary.endUs ?? 0,
+    analysis: { ...entry.analysis, boundary, usableRanges: videoEffectiveUsableRanges(boundary) } };
+}
+
+/** 导入时已保存的探测时长，供未做画面观察的素材本地计算默认范围。 */
+export function listFormulaAssetDurations(db: Database.Database, projectId: string): Map<string, number> {
+  const result = new Map<string, number>();
+  const rows = db.prepare('SELECT id,mediaJson FROM live_mixcut_assets WHERE projectId=?').all(projectId) as
+    Array<{ id: string; mediaJson: string }>;
+  for (const row of rows) {
+    try {
+      const media = JSON.parse(row.mediaJson) as { durationUs?: number; durationSec?: number };
+      const durationUs = media.durationUs ?? Math.round((media.durationSec ?? 0) * 1_000_000);
+      if (Number.isSafeInteger(durationUs) && durationUs > 0) result.set(row.id, durationUs);
+    } catch { /* 没有合法探测时长时等显式分析核验，不猜全片。 */ }
+  }
+  return result;
 }
 
 interface AnalysisRow {
@@ -135,7 +154,8 @@ export function saveFormulaMaterialAnalysis(db: Database.Database, projectId: st
       description=excluded.description, providerId=excluded.providerId, providerName=excluded.providerName,
       model=excluded.model, analysisJson=excluded.analysisJson, analyzedAt=excluded.analyzedAt
     WHERE json_extract(live_mixcut_formula_material_analysis.analysisJson, '$.method') IS NOT ?
-      OR json_extract(live_mixcut_formula_material_analysis.analysisJson, '$.boundary.status') = 'incomplete'`)
+      OR (json_extract(live_mixcut_formula_material_analysis.analysisJson, '$.boundary.status') = 'incomplete'
+        AND json_extract(live_mixcut_formula_material_analysis.analysisJson, '$.boundary.policy.method') IS NULL)`)
     .run(randomUUID(), projectId, input.contentFingerprint, Math.round(durationUs), range.inUs, range.outUs,
       formulaAnalysisDescription(input.analysis), input.provider.id, input.provider.name, input.provider.model,
       JSON.stringify(storedAnalysis), new Date().toISOString(), VIDEO_BOUNDARY_ANALYSIS_METHOD);
@@ -143,25 +163,29 @@ export function saveFormulaMaterialAnalysis(db: Database.Database, projectId: st
 }
 
 /**
- * 保存复核后的正片边界。复核只能更新同一条现行方法的分析，不改说明和用途；
- * reviewed_* 按新边界派生有效片段，incomplete 以 0/0 落库但保留未完成状态。
+ * 保存本地计算的有效片段，仅更新现行分析的边界，不改说明和用途；
+ * incomplete 以 0/0 落库但保留未完成状态，不回退全片。
  */
-export function saveFormulaMaterialAnalysisReview(db: Database.Database, projectId: string, input: {
-  contentFingerprint: string; boundary: VideoEffectiveBoundary;
+export function saveFormulaMaterialAnalysisBoundary(db: Database.Database, projectId: string, input: {
+  contentFingerprint: string; boundary: VideoEffectiveBoundary; durationUs?: number;
 }): FormulaMaterialAnalysis {
   const existing = readFormulaMaterialAnalysis(db, projectId, input.contentFingerprint);
-  if (!existing) throw new Error('边界复核保存失败：找不到这段素材的画面分析');
-  if (!isCurrentFormulaAnalysis(existing.analysis)) throw new Error('边界复核保存失败：画面分析不是现行方法');
+  if (!existing) throw new Error('有效片段保存失败：找不到这段素材的画面分析');
+  if (!isCurrentFormulaAnalysis(existing.analysis)) throw new Error('有效片段保存失败：画面分析不是现行方法');
   const ranges = videoEffectiveUsableRanges(input.boundary);
   const range = ranges[0] ?? { startUs: 0, endUs: 0 };
-  const analysis: VideoContentAnalysis = { ...existing.analysis, usableRanges: ranges, boundary: input.boundary };
+  const durationUs = input.durationUs ?? existing.analysis.durationUs ?? existing.durationUs;
+  const analysis: VideoContentAnalysis = { ...existing.analysis, durationUs, usableRanges: ranges, boundary: input.boundary };
   db.prepare(`UPDATE live_mixcut_formula_material_analysis
     SET durationUs=?,usableInUs=?,usableOutUs=?,analysisJson=?,analyzedAt=?
     WHERE projectId=? AND contentFingerprint=?`)
-    .run(Math.round(existing.analysis.durationUs ?? existing.durationUs), range.startUs, range.endUs,
+    .run(Math.round(durationUs), range.startUs, range.endUs,
       JSON.stringify(analysis), new Date().toISOString(), projectId, input.contentFingerprint);
   return readFormulaMaterialAnalysis(db, projectId, input.contentFingerprint)!;
 }
+
+/** 历史复核读写入口；现行素材流程只调用本地边界计算。 */
+export const saveFormulaMaterialAnalysisReview = saveFormulaMaterialAnalysisBoundary;
 
 /**
  * 生成前检查：本批公式用到、但还没有画面分析的非口播素材。
@@ -181,20 +205,27 @@ export function formulaMaterialAnalysisGap(db: Database.Database, projectId: str
   }
   const index = getFormulaMaterialIndex(db, projectId, batchId);
   const analysed = listFormulaMaterialAnalyses(db, projectId);
+  const durations = listFormulaAssetDurations(db, projectId);
   const voices = readFormulaEffectiveMaterialVoices(db, projectId, batchId);
+  const service = captureFormulaSpeechService();
+  const caches = listFormulaBoundarySpeechCaches(db, projectId, service.configured ? JSON.stringify(service.identity) : undefined);
+  const manual = new Set(readFormulaAssetRanges(db, projectId, batchId).items
+    .filter(item => item.saved?.contentFingerprint === item.contentFingerprint && item.saved.ranges.length)
+    .map(item => item.assetId));
   const missingByCode: Record<string, number> = {};
   let missingSources = 0;
   for (const binding of index.bindings) {
     const code = binding.logicalCode;
     if (!code || !referenced.has(code)) continue;
     if (binding.excludedReason || !binding.available) continue;
-    // 生成前缺口不要求口播画面：口播有效片段按原声说话起止算；
-    // 用途分析仍会补视觉观察，但不会拿抽帧结果冒充原声区间。
-    if (voices.get(binding.id)?.status === 'yes') continue;
+    if (manual.has(binding.assetId)) continue;
     const analysis = analysed.get(binding.contentFingerprint);
-    // 非口播必须已有现行方法的合法正片边界；缺字段/非法帧号的 incomplete 视为没分析。
-    if (analysis && isCurrentFormulaAnalysis(analysis.analysis)
-      && isFormulaAnalysisBoundaryComplete(analysis.analysis)) continue;
+    const cache = caches.get(binding.contentFingerprint);
+    const voice = voices.get(binding.id);
+    const durationUs = durations.get(binding.assetId) ?? analysis?.durationUs ?? cache?.mediaDurationUs ?? 0;
+    const boundary = resolveAutomaticVideoBoundary({ durationUs, speech: cache, plannedLine: voice?.plannedLine });
+    // 所有类型都遵守自动硬边界；非口播仍需已完成画面观察。
+    if ((analysis || voice?.status === 'yes') && videoEffectiveBoundaryIsComplete(boundary)) continue;
     missingByCode[code] = (missingByCode[code] ?? 0) + 1;
     missingSources += 1;
   }

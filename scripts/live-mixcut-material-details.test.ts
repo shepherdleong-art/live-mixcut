@@ -7,7 +7,7 @@ import Database from 'better-sqlite3';
 
 /**
  * 票 09：真实临时 SQLite + ffmpeg 媒体上的片段、说明、平台、类型与编号编辑。
- * 不调用模型；范围必须经过实际媒体核验，动作保护与字段版本参与保存和撤销。
+ * 不调用模型；范围必须经过实际媒体核验，人工边界优先，字段版本参与保存和撤销。
  */
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'formula-material-details-'));
 const previousRoot = process.env.CREATIVE_STUDIO_DATA_ROOT;
@@ -175,8 +175,7 @@ try {
   assert.equal(item.descriptionProfileId, combined.change.profile.afterProfileId);
   assert.deepEqual([item.usableInUs, item.usableOutUs], [500_000, 2_600_000]);
   assert.equal(item.range?.revision, 2);
-  assert.deepEqual(item.range?.ranges[0].protected, { inUs: 1_000_000, outUs: 2_000_000 },
-    '动作打点保留为区间保护并参与检查');
+  assert.equal(item.range?.ranges[0].protected, null, '动作打点保留为分析事实，不锁死人工片段');
   assert.deepEqual(item.platforms, ['小红书']);
   assert.equal(item.platformsOrigin, 'manual');
   assert.equal(item.voiceOver, false);
@@ -194,7 +193,7 @@ try {
   assert.equal((db.prepare('SELECT count(*) AS count FROM live_mixcut_formula_material_profiles WHERE bindingId=?')
     .get(binding.id) as { count: number }).count, 2, '说明以新 revision 追加，旧记录保留');
 
-  // 非法范围保留数据库旧值；起点/终点、真实时长与动作保护都由服务端拒绝。
+  // 非法范围保留数据库旧值；起点/终点、真实时长与最短帧数都由服务端拒绝。
   const beforeInvalid = readFormulaMaterialView(db, 'p', batch);
   await assert.rejects(saveFormulaMaterialDetails(db, 'p', batch, {
     assetId,
@@ -206,8 +205,8 @@ try {
   }), /超出原片实际时长/);
   await assert.rejects(saveFormulaMaterialDetails(db, 'p', batch, {
     assetId,
-    range: { expectedRevision: 2, inUs: 1_500_000, outUs: 2_200_000 },
-  }), /完整包含保护动作/);
+    range: { expectedRevision: 2, inUs: 1_500_000, outUs: 1_800_000 },
+  }), /完整输出帧/);
   const afterInvalid = readFormulaMaterialView(db, 'p', batch);
   assert.deepEqual([afterInvalid.items[0].usableInUs, afterInvalid.items[0].usableOutUs],
     [beforeInvalid.items[0].usableInUs, beforeInvalid.items[0].usableOutUs]);
@@ -289,7 +288,7 @@ try {
   item = view.items.find(candidate => candidate.assetId === assetId)!;
   assert.equal(item.description, '只修改说明');
   assert.deepEqual([item.usableInUs, item.usableOutUs], [500_000, 2_600_000]);
-  assert.deepEqual(item.range?.ranges[0].protected, { inUs: 1_000_000, outUs: 2_000_000 });
+  assert.equal(item.range?.ranges[0].protected, null);
   assert.deepEqual(item.platforms, ['抖音', '详情页']);
   assert.equal(item.voiceOver, false);
   assert.equal(item.sources.find(source => source.bindingId === binding.id)?.logicalCode, 'G9');
@@ -339,7 +338,7 @@ try {
   assert.deepEqual(item.folders, ['hook_opening', 'promo_ending']);
   assert.equal(item.sources.find(source => source.bindingId === binding.id)?.logicalCode, 'G6');
 
-  // 原声清洗边界也进入保护：没有人工类型覆盖时，口播区间不能把实际说话的起止截掉。
+  // 人工边界可修正原声建议；保存不篡改原声识别事实。
   const speechMedia = path.join(root, 'speech.mp4');
   await runFfmpeg(['-f', 'lavfi', '-i', 'color=green:s=96x160:r=25:d=3',
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', speechMedia]);
@@ -368,17 +367,18 @@ try {
   assert.equal(voiceNote.speech?.status, 'transcribed');
   const speechInUs = voiceNote.speech!.inUs!;
   const speechOutUs = voiceNote.speech!.outUs!;
-  await assert.rejects(saveFormulaMaterialDetails(db, 'p', batch, {
-    assetId: speechAssetId,
-    range: { expectedRevision: 0, inUs: speechInUs + 1, outUs: speechOutUs },
-  }), /完整包含保护动作/);
   await saveFormulaMaterialDetails(db, 'p', batch, {
     assetId: speechAssetId,
-    range: { expectedRevision: 0, inUs: speechInUs - 100_000, outUs: speechOutUs + 100_000 },
+    range: { expectedRevision: 0, inUs: speechInUs + 1, outUs: speechOutUs },
+  });
+  assert.deepEqual(readFormulaMaterialView(db, 'p', batch).items.find(candidate => candidate.assetId === speechAssetId)?.range?.ranges
+    .map(range => [range.inUs, range.outUs]), [[speechInUs + 1, speechOutUs]], '裁入原声建议内仍可保存人工边界');
+  await saveFormulaMaterialDetails(db, 'p', batch, {
+    assetId: speechAssetId,
+    range: { expectedRevision: 1, inUs: speechInUs - 100_000, outUs: speechOutUs + 100_000 },
   });
   const voiceItem = readFormulaMaterialView(db, 'p', batch).items.find(candidate => candidate.assetId === speechAssetId)!;
-  assert.deepEqual(voiceItem.range?.ranges[0].protected, { inUs: speechInUs, outUs: speechOutUs },
-    '原声清洗边界保留为有效片段保护');
+  assert.equal(voiceItem.range?.ranges[0].protected, null, '原声建议不锁死人工片段');
   assert.equal(voiceItem.sources.every(source => source.speech?.status === 'transcribed'), true);
 
   // 重启后所有有效值与版本回读一致。
@@ -390,13 +390,13 @@ try {
   assert.equal(item.description, '跨字段撤销前说明');
   assert.deepEqual([item.usableInUs, item.usableOutUs], [400_000, 2_500_000]);
   assert.deepEqual(item.platforms, ['详情页']);
-  assert.deepEqual(item.range?.ranges[0].protected, { inUs: 1_000_000, outUs: 2_000_000 });
+  assert.equal(item.range?.ranges[0].protected, null);
   assert.equal(item.sources.length, 2);
   assert.equal(item.sources.every(source => source.platforms.includes('详情页')), true);
   assert.equal(readFormulaMaterialDetailAssignments(db, getFormulaCollection(db, 'p', batch)!.id, [assetId])
     .get(assetId)?.revision, 6);
-  assert.deepEqual(view.items.find(candidate => candidate.assetId === speechAssetId)?.range?.ranges[0].protected,
-    { inUs: speechInUs, outUs: speechOutUs }, '重启后原声保护边界仍可读取');
+  assert.equal(view.items.find(candidate => candidate.assetId === speechAssetId)?.range?.ranges[0].protected,
+    null, '重启后人工片段仍不带自动保护');
 
   // 只读批次拒绝保存和撤销，但读取仍看到真实资料。
   createBatchProductionVersion(db, batch, { copyCount: 1 });
@@ -412,7 +412,7 @@ try {
   assert.equal((db.prepare('SELECT count(*) AS count FROM live_mixcut_formula_material_organize_runs')
     .get() as { count: number }).count, 0, '资料编辑没有发起或伪造模型分析');
 
-  console.log('formula-material-details: 合法/非法范围、动作保护、说明与范围字段隔离、平台/类型/编号、版本推进、多来源一致、完整撤销、跨字段冲突、只读拒绝与重启回读通过');
+  console.log('formula-material-details: 合法/非法范围、人工边界优先、说明与范围字段隔离、平台/类型/编号、版本推进、多来源一致、完整撤销、跨字段冲突、只读拒绝与重启回读通过');
 } finally {
   try { db.close(); } catch { /* already closed */ }
   if (previousRoot === undefined) delete process.env.CREATIVE_STUDIO_DATA_ROOT;

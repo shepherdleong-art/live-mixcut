@@ -107,7 +107,13 @@ export interface ViralComparisonsView {
   ready: boolean;
   /** 为什么不能对照：没有素材 / 素材还没分析完。 */
   blockedReason: 'no_materials' | 'missing_analysis' | null;
-  materials: { total: number; missingCount: number; reasons: string[] };
+  materials: {
+    total: number;
+    missingCount: number;
+    reasons: string[];
+    /** 缺口身份只用于界面定位，不进入对照缓存或模型提示词。 */
+    pending: Array<Pick<ViralMaterialItem, 'assetId' | 'logicalCode' | 'fileName' | 'missing'>>;
+  };
   points: ViralComparisonPointView[];
   /** 补拍参考：没有镜头的卖点。 */
   needsFootage: ViralComparisonPointView[];
@@ -606,6 +612,9 @@ export function readViralComparisonsView(db: Database.Database, projectId: strin
       total: catalog.items.length,
       missingCount: missingItems.length,
       reasons: [...new Set(missingItems.flatMap(item => item.missing))],
+      pending: missingItems.map(item => ({
+        assetId: item.assetId, logicalCode: item.logicalCode, fileName: item.fileName, missing: [...item.missing],
+      })),
     },
     points: pointFootage,
     needsFootage: pointFootage.filter(point => point.count === 0),

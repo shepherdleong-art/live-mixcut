@@ -139,6 +139,21 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
     return groups;
   }, new Map<string, { stage: string; message: string; bindingIds: string[] }>()).values()];
   const visibleErrorGroups = showAllErrors ? errorGroups : errorGroups.slice(0, 5);
+  const failedAnalysisBindingIds = new Set(errors.filter(error => error.stage === 'video' || error.stage === 'speech')
+    .map(error => error.bindingId));
+  const overallTotal = notes?.run?.total ?? 0;
+  const overallCompleted = Math.min(overallTotal, notes?.run?.succeeded ?? 0);
+  const overallFailed = Math.min(overallTotal, failedAnalysisBindingIds.size);
+  const overallPending = Math.max(0, overallTotal - overallCompleted - overallFailed);
+  const noteByBinding = new Map(items.map(item => [item.bindingId, item]));
+  const analysisStatusByAsset = Object.fromEntries((view?.items ?? []).map(item => {
+    const related = item.sources.map(source => noteByBinding.get(source.bindingId))
+      .filter((note): note is FormulaMaterialNoteItem => Boolean(note));
+    const status = item.analysis ? 'completed' as const
+      : related.some(note => failedAnalysisBindingIds.has(note.bindingId)) ? 'failed' as const : 'pending' as const;
+    return [item.assetId, status];
+  }));
+  const contentReviewRejected = errors.some(error => /HTTP\s*451|内容审核拒绝/i.test(error.message));
 
   // 分析进行中时锁住「AI 模型」；卸载时放开。
   const modelLocked = running || organizing;
@@ -195,12 +210,16 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
         const progress = await read<FormulaMaterialProgressView>(await fetch(`${notesUrl}&progress=1`, { cache: 'no-store', signal: controller.signal }));
         if (controller.signal.aborted) return;
         if (progress.run?.state === 'running') sawRunning.current = true;
-        if (progress.run) {
-          setNotes(current => current?.run ? { ...current, run: { ...current.run, ...progress.run } } : current);
+        const nextRun = progress.run;
+        if (nextRun) {
+          setNotes(current => current ? { ...current, run: {
+            providerName: '', model: '', bindingIds: [], providers: { vision: null, speech: null },
+            ...current.run, ...nextRun,
+          } } : current);
           // 每完成一条就回填文件夹计数和列表；切文件夹、改用途仍只走本地 API。
-          const resultViewKey = `${progress.run.succeeded}:${progress.run.progress.video.done}:`
-            + `${progress.run.progress.review.done}:`
-            + `${progress.run.progress.classify.done}:${progress.run.state}`;
+          const resultViewKey = `${nextRun.succeeded}:${nextRun.progress.video.done}:`
+            + `${nextRun.progress.review.done}:`
+            + `${nextRun.progress.classify.done}:${nextRun.state}`;
           if (resultViewKey !== lastResultViewKey) {
             lastResultViewKey = resultViewKey;
             await loadView();
@@ -335,7 +354,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
       : notes.run.succeeded > 0 ? '部分完成' : '未完成'
     : '';
   const toolsPanel = <details open={items.length === 0} className={browserStyles.toolsDetails}>
-    <summary>导入与分析 · {items.length} 个来源{runText ? ` · ${runText}` : ''}</summary>
+    <summary>导入与分析 · {items.length} 个来源{runText ? ` · ${runText}` : ''}{notes?.run ? ` · ${overallCompleted}/${overallTotal}` : ''}</summary>
     <div className={browserStyles.toolsPopover}>
       {notice}
       <h2 className="sr-only">素材文件夹与画面分析</h2>
@@ -410,20 +429,35 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
             <p className="mt-1 max-w-xl">默认分析当前全部可用原片，没有脚本或编号也会分析；文件夹浏览和多窗口改动不影响正在进行的分析。停止或失败后再次点「分析素材」只补没完成的项，已缓存的不重复调模型。</p>
           </details>
         </div>
+        {notes?.run && <div className="space-y-1.5" data-testid="material-analysis-overall">
+          <div className="flex justify-between gap-3 text-xs text-ink-secondary">
+            <span>{running || organizing ? '整体分析进度' : '本次整体结果'}</span>
+            <span className="font-medium text-ink">{overallCompleted} / {overallTotal}</span>
+          </div>
+          <div className="h-2 overflow-hidden rounded bg-surface-subtle" role="progressbar" aria-label="素材分析整体进度"
+            aria-valuemin={0} aria-valuemax={overallTotal} aria-valuenow={overallCompleted}>
+            <span className={`block h-full ${overallFailed ? 'bg-warn' : 'bg-accent'}`}
+              style={{ width: `${overallTotal ? Math.min(100, Math.round(overallCompleted / overallTotal * 100)) : 0}%` }} />
+          </div>
+          <p className="text-xs text-ink-secondary" aria-live="polite">
+            已完成 {overallCompleted} · 失败 {overallFailed} · {running || organizing ? '进行中/待完成' : '待完成'} {overallPending}
+          </p>
+          {contentReviewRejected && <p className="text-xs text-warn">有素材被上游内容审核拒绝（HTTP 451）。普通重试不会绕过审核；请换视觉模型，或调整对应素材后重试。</p>}
+        </div>}
         {requiresModel && !selectedModelId && <p className="text-xs text-warn">要分析画面或按已有观察补归类，先在「AI 模型」里选一个支持视觉理解的模型；也可以先导入视频并手动填写说明。</p>}
         {notes?.run && <details open={running} className="space-y-2 text-xs text-ink-secondary">
           <summary className="cursor-pointer">本次分析结果{notes.run.message ? `：${runText} ${notes.run.message}` : `：${runText}`}</summary>
           <div className="mt-2 space-y-2">
             {stage('第 1 步 整理（本地）', runProgress?.organize)}
             {stage('第 2 步 画面', runProgress?.video)}
-            {stage('第 2 步 边界复核', runProgress?.review)}
+            {stage('第 2 步 有效片段', runProgress?.review)}
             {stage('第 2 步 自动归类', runProgress?.classify)}
-            {stage('第 2 步 口播', runProgress?.speech)}
+            {stage('第 2 步 原声与拍摄口令', runProgress?.speech)}
             {errors.length > 0 && <div className="space-y-2">
               <p className="text-xs text-fail">失败 {errors.length} 条，按阶段和原因分组：</p>
               <ul className="space-y-1 text-xs text-fail">{visibleErrorGroups.map((group, i) => <li key={i}>
                 <p>{group.stage === 'organize' ? '整理' : group.stage === 'video' ? '画面'
-                  : group.stage === 'review' ? '边界复核'
+                  : group.stage === 'review' ? '有效片段'
                   : group.stage === 'classify' ? '自动归类' : '口播'}：{group.message}（{group.bindingIds.length} 条）</p>
                 <p className="break-all text-ink-tertiary">{group.bindingIds.map(id => notes.items.find(note => note.bindingId === id)?.sourceName ?? id).join('、')}</p>
               </li>)}</ul>
@@ -440,7 +474,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
 
   return <section className="flex h-full min-h-0 flex-col overflow-hidden" aria-label="实拍视频导入与分析素材">
     {view ? <FormulaMaterialBrowser projectId={projectId} batchId={batchId} view={view} readOnly={readOnly}
-      onEnterScripts={onEnterScripts}
+      onEnterScripts={onEnterScripts} analysisStatusByAsset={analysisStatusByAsset}
       selectedAssetId={detailAssetId} onSelectAsset={setDetailAssetId}
       sidebarFooter={toolsPanel}
       detailNote={detail}

@@ -15,6 +15,7 @@ import type { FormulaGenerationOutput, FormulaGenerationRequest } from './genera
 import type { FormulaSelection } from './selection.ts';
 import { isVoiceOver } from '../scheduling/text.ts';
 import { voiceUsableRange } from '../scheduling/arrange-time.ts';
+import { FINAL_EDIT_FPS } from '../../media-core/render-contract.ts';
 import type { SchedulingFile, SchedulingJudgment, SchedulingScript, SchedulingSlotMaterial,
   SchedulingSpeech, VoicePlan } from '../scheduling/types.ts';
 import { withCleanedSourceSpeech, type FormulaSourceSpeech } from './source-speech.ts';
@@ -312,6 +313,14 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
     };
     const usableOf = (item: NonNullable<ReturnType<typeof formulaGenerationMaterialForAsset>>, durationUs: number) => {
       const manual = manualRangeForGeneration(request, item.assetId, item.contentFingerprint);
+      const boundary = item.automaticBoundary ?? item.analysis?.boundary;
+      if (boundary?.policy) {
+        // 只向有效片段内取整，防止排时间的最近帧取整把开拍口令带回成片。
+        const inUs = manual?.inUs ?? boundary.startUs ?? 0;
+        const outUs = manual?.outUs ?? boundary.endUs ?? 0;
+        return { inUs: Math.ceil(inUs * FINAL_EDIT_FPS / 1_000_000) * 1_000_000 / FINAL_EDIT_FPS,
+          outUs: Math.floor(Math.min(outUs, durationUs) * FINAL_EDIT_FPS / 1_000_000) * 1_000_000 / FINAL_EDIT_FPS };
+      }
       // 口播作为纯画面时，素材视图的有效区间为 null，回退到视觉边界；没有边界才按原片长度兼容。
       const inUs = manual?.inUs ?? item.usableInUs ?? item.analysis?.usableInUs ?? 0;
       const outUs = manual?.outUs ?? item.usableOutUs ?? item.analysis?.usableOutUs ?? durationUs;
@@ -339,10 +348,10 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
       const durationUs = spoken && cleaned?.status === 'transcribed' ? cleaned.mediaDurationUs
         : item.range?.mediaDurationUs ?? item.analysis?.durationUs ?? durations.get(selectedAssetId) ?? 0;
       const isVo = item.voiceOver;
-      // 口播有实际原声时只受人工区间和原声起止约束；口播当纯画面用时，才和非口播一样
-      // 使用视觉边界。没有合法 boundary 的非口播素材不会得到有效片段。
+      // 新规则：口播和画面遵守同一硬边界；缺 policy 的历史快照保留当时的原声取段方式。
       const manual = isVo ? manualRangeForGeneration(request, item.assetId, item.contentFingerprint) : null;
-      const usable = isVo && spoken
+      const currentBoundary = item.automaticBoundary ?? item.analysis?.boundary;
+      const usable = isVo && spoken && !currentBoundary?.policy
         ? { inUs: manual?.inUs ?? 0, outUs: manual?.outUs ?? durationUs }
         : usableOf(item, durationUs);
       let file: SchedulingFile | null = null;
@@ -354,6 +363,7 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
             sourceName: source.sourceName }, logicalCode, durationUs, usable.inUs, usable.outUs, null,
             item.analysis?.action ?? null);
       }
+      if (file && currentBoundary?.policy) file.hardRange = { inUs: usable.inUs, outUs: usable.outUs };
       materials.push({ logicalCode, kind: materialKindForGeneration(request, logicalCode, selectedAssetId),
         files: file ? [file] : [], isVo, voLine: item.plannedLine, wide: item.wide,
         wideExperience: item.wideExperience, platforms: [...source.platforms] });
@@ -375,6 +385,9 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
         sourceName: source.sourceName }, source.logicalCode, durationUs, usable.inUs, usable.outUs, null,
         item.analysis.action ?? null);
       if (!file) continue;
+      if ((item.automaticBoundary ?? item.analysis?.boundary)?.policy) {
+        file.hardRange = { inUs: usable.inUs, outUs: usable.outUs };
+      }
       materials.push({ logicalCode: source.logicalCode,
         kind: materialKindForGeneration(request, source.logicalCode, item.assetId), files: [file],
         isVo: false, voLine: null, wide: item.wide, wideExperience: item.wideExperience,

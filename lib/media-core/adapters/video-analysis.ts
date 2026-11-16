@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { resolveAutomaticVideoBoundary, type AutomaticVideoBoundaryPolicy } from '../effective-boundary-policy.ts';
 import { runFfmpeg, probeDurationSec } from '../../ffmpeg.ts';
 import { FORMULA_MATERIAL_FOLDER_METHOD } from '../../live-mixcut/formula/material-folders.ts';
 import {
@@ -17,7 +18,7 @@ export {
   videoActionFrameStepUs,
 } from './video-analysis-prompt.ts';
 
-/** 分析方法：有效片段按正式拍摄状态的正片边界识别；动作打点单独保存。 */
+/** 画面观察缓存版本；自动有效片段使用独立的 policy.method，不重做已成功的视觉观察。 */
 export const VIDEO_BOUNDARY_ANALYSIS_METHOD = 'boundary-frames/2';
 /** 旧导入仍引用这个名字；与正片边界方法同值，避免同时存在两套方法版本。 */
 export const VIDEO_ACTION_ANALYSIS_METHOD = VIDEO_BOUNDARY_ANALYSIS_METHOD;
@@ -29,7 +30,6 @@ interface RawAnalysis {
   qualityIssues?: unknown;
   coverFrames?: unknown;
   action?: unknown;
-  effectiveRange?: unknown;
   folders?: unknown;
   speech?: unknown;
 }
@@ -51,7 +51,7 @@ export interface VideoActionMarks {
 }
 
 export type VideoEffectiveBoundaryStatus =
-  | 'model_entire' | 'partial' | 'reviewed_entire' | 'reviewed_partial' | 'incomplete';
+  | 'model_entire' | 'partial' | 'reviewed_entire' | 'reviewed_partial' | 'incomplete' | 'automatic';
 
 /** 正片边界依据：为什么从这里进入正式状态、为什么在这里退出正式状态。 */
 export interface VideoEffectiveBoundaryEvidence {
@@ -59,22 +59,24 @@ export interface VideoEffectiveBoundaryEvidence {
   endReason: string;
   startEvidence: string[];
   endEvidence: string[];
-  /** 是否使用了声音（口令/原声）证据；只有复核模型明确返回 audioUsed=true 才为 true。 */
+  /** 当前规则是否命中拍摄口令；旧复核记录保留当时模型的 audioUsed。 */
   usedAudioEvidence: boolean;
   /** 是否经过首尾局部复核。 */
   reviewed: boolean;
 }
 
 /**
- * 正片边界：进入正式拍摄状态到退出正式内容为止。
+ * 有效片段边界：当前按口令与默认裁剪计算；缺 policy 的记录是旧视觉判断。
  * incomplete 时 startUs/endUs 为 null，调用方绝不能回退成整段。
  */
 export interface VideoEffectiveBoundary {
+  /** 当前规则的来源；缺失表示旧视觉边界，历史快照仍按冻结值读取。 */
+  policy?: AutomaticVideoBoundaryPolicy;
   status: VideoEffectiveBoundaryStatus;
   startUs: number | null;
   endUs: number | null;
   evidence: VideoEffectiveBoundaryEvidence;
-  /** 模型原始 effectiveRange；保存判断过程，不只留换算后的秒数。 */
+  /** 旧模型的原始 effectiveRange；当前规则的来源记录在 policy。 */
   raw: unknown;
   /** 程序修正记录：缺字段、非法帧号、顺序修正、时间夹取。 */
   corrections: string[];
@@ -291,7 +293,7 @@ export function readVideoEffectiveBoundary(raw: unknown, frames: readonly VideoA
 }
 
 /** 复核方法版本；保存在 boundary.review.method，便于以后升级。 */
-export const VIDEO_BOUNDARY_REVIEW_METHOD = 'boundary-review/1';
+export const VIDEO_BOUNDARY_REVIEW_METHOD = 'boundary-review/2';
 /** 全片抽帧间隔达到 0.5 秒（约 25 秒以上素材）就认为过疏，需要首尾局部复核。 */
 export const VIDEO_BOUNDARY_REVIEW_SPARSE_STEP_US = 500_000;
 
@@ -349,7 +351,9 @@ export function videoBoundaryReviewWindows(durationUs: number,
       Math.floor(VIDEO_BOUNDARY_REVIEW_MAX_FRAMES / 2),
       Math.max(1, Math.floor(length / 50_000)),
     );
-    return { frames, interval: Math.max(1, Math.floor(length / frames)) };
+    // 两端都要采到；除以 frames 会让复核漏掉末尾一个完整间隔。
+    // 减 1 微秒避免采样点落到排他的窗口终点之外。
+    return { frames, interval: Math.max(1, Math.floor((length - 1) / Math.max(1, frames - 1))) };
   };
   const headFrames = framesFor(head);
   const tailFrames = framesFor(tail);
@@ -413,8 +417,12 @@ export function videoBoundaryReviewNeeded(input: {
   speech?: VideoBoundarySpeechContext | null;
 }): boolean {
   const boundary = input.boundary;
+  if (boundary?.policy) return false;
   if (!boundary) return true;
   if (boundary.status === 'incomplete') return true;
+  if (boundary.review?.status === 'failed') return true;
+  // 显式再次分析时升级局部复核；浏览/刷新不执行模型，旧有效边界暂时仍可读。
+  if (boundary.review && boundary.review.method !== VIDEO_BOUNDARY_REVIEW_METHOD) return true;
   if (boundary.evidence.reviewed || boundary.status === 'reviewed_entire' || boundary.status === 'reviewed_partial') return false;
   if (boundary.status === 'model_entire') return true;
   const text = [boundary.evidence.startReason, boundary.evidence.endReason,
@@ -439,9 +447,11 @@ async function extractBoundaryReviewFrames(filePath: string, windows: VideoBound
     if (!count || window.endUs <= window.startUs || interval <= 0) continue;
     const directory = path.join(cacheDir, edge);
     fs.mkdirSync(directory, { recursive: true });
-    await runFfmpeg(['-ss', (window.startUs / 1_000_000).toFixed(6), '-i', filePath,
-      '-t', ((window.endUs - window.startUs) / 1_000_000).toFixed(6), '-an',
-      '-vf', `fps=1000000/${interval}:eof_action=pass,scale=960:960:force_original_aspect_ratio=decrease`,
+    await runFfmpeg(['-ss', (window.startUs / 1_000_000).toFixed(6),
+      '-t', ((window.endUs - window.startUs) / 1_000_000).toFixed(6), '-i', filePath, '-an',
+      // 在输入侧截窗口，再延长最后一张用于采样收尾。否则 fps 的最后一个
+      // 输出时刻会被输出侧 -t 舍弃，漏掉真正末帧。发送数量仍由 count 限制。
+      '-vf', `tpad=stop_mode=clone:stop_duration=${(interval / 1_000_000).toFixed(6)},fps=1000000/${interval}:start_time=0:round=up:eof_action=pass,scale=960:960:force_original_aspect_ratio=decrease`,
       '-frames:v', String(count), '-q:v', '4', '-y', path.join(directory, 'f%04d.jpg')],
     { timeoutMs: 180_000, signal });
     signal?.throwIfAborted();
@@ -651,8 +661,10 @@ async function extractActionFrames(filePath: string, durationUs: number, stepUs:
   // 重试或旧目录里留下的图片不能冒充这次抽出的帧。
   fs.rmSync(cacheDir, { recursive: true, force: true });
   fs.mkdirSync(cacheDir, { recursive: true });
-  // eof_action=pass：只有一帧的短片也要留下这一帧，默认会被 fps 丢掉。
-  await runFfmpeg(['-i', filePath, '-an', '-vf', `fps=1000000/${stepUs}:eof_action=pass,scale=960:960:force_original_aspect_ratio=decrease`,
+  // round=up 保留采样时刻之前最近的一帧，尤其 0 秒必须保留实际首帧。
+  // 默认 round=near 会取半个间隔之后的图，却被标成 0 秒，漏掉短暂的准备画面。
+  // eof_action=pass：只有一帧的短片也要留下这一帧。
+  await runFfmpeg(['-i', filePath, '-an', '-vf', `fps=1000000/${stepUs}:start_time=0:round=up:eof_action=pass,scale=960:960:force_original_aspect_ratio=decrease`,
     '-frames:v', String(VIDEO_ACTION_MAX_FRAMES + 1), '-q:v', '4', '-y', path.join(cacheDir, 'f%04d.jpg')],
   { timeoutMs: 180_000, signal });
   signal?.throwIfAborted();
@@ -697,7 +709,7 @@ export async function analyzeVideoWithVision(input: {
     signal: input.signal,
   });
   const action = readVideoActionMarks(raw.action, frames, durationUs, stepUs);
-  const boundary = readVideoEffectiveBoundary(raw.effectiveRange, frames, durationUs, stepUs);
+  const boundary = resolveAutomaticVideoBoundary({ durationUs });
   const summary = typeof raw.summary === 'string' ? raw.summary.trim() : '';
   const semanticTags = strings(raw.semanticTags);
   const coverFrameTimesUs = (Array.isArray(raw.coverFrames) ? raw.coverFrames : []).map(Number)
@@ -710,7 +722,7 @@ export async function analyzeVideoWithVision(input: {
     summary,
     sellingPoints: strings(raw.sellingPoints),
     semanticTags,
-    // 有效片段只由正片边界派生；动作打点不再决定区间。
+    // 视觉响应不决定区间；声音完成后再按口令更新默认边界。
     usableRanges: videoEffectiveUsableRanges(boundary),
     qualityIssues: strings(raw.qualityIssues),
     coverFrameTimesUs,

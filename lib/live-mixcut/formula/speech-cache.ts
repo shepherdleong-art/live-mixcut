@@ -61,6 +61,18 @@ export function readFormulaSourceSpeechCache(db: Database.Database, projectId: s
   return row ? toCache(row) : null;
 }
 
+/** 拍摄口令是原片事实：配置关闭/更换后仍可复用最近成功识别，当前服务结果优先。 */
+export function listFormulaBoundarySpeechCaches(db: Database.Database, projectId: string,
+  preferredIdentityJson?: string): Map<string, FormulaSourceSpeechCache> {
+  const rows = db.prepare(`SELECT * FROM live_mixcut_formula_source_speech_cache
+    WHERE projectId=? ORDER BY createdAt, rowid`).all(projectId) as CacheRow[];
+  const result = new Map(rows.map(row => [row.contentFingerprint, toCache(row)]));
+  if (preferredIdentityJson) {
+    for (const row of rows) if (row.serviceIdentityJson === preferredIdentityJson) result.set(row.contentFingerprint, toCache(row));
+  }
+  return result;
+}
+
 /** 只缓存成功、无人声、无音轨三种结果；调用失败下次还会重试。 */
 export function saveFormulaSourceSpeechCache(db: Database.Database, projectId: string, input: {
   contentFingerprint: string; serviceIdentityJson: string; result: FormulaSourceSpeech;

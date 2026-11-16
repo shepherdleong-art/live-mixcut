@@ -49,9 +49,11 @@ export interface SchedulingFile {
   /** 素材编号；补镜和替代镜头用它做标记。 */
   logicalCode?: string | null;
   durationUs: number;
-  /** 有效片段（非口播来自「分析画面」；口播由本模块按说话起止加余量算出）。 */
+  /** 允许取用的片段；口播在自动／人工硬边界内再与说话起止及余量相交。 */
   usableInUs: number;
   usableOutUs: number;
+  /** 新有效片段规则的硬边界，包含人工覆盖；原声余量和片尾续放也不能越过。旧快照缺失时保持旧行为。 */
+  hardRange?: { inUs: number; outUs: number };
   /** 仅口播镜头：清洗后的原声。 */
   speech: SchedulingSpeech | null;
   /** 冻结画面分析里的动作打点；非口播镜头按它决定结尾落在动作做完。 */

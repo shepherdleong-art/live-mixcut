@@ -71,7 +71,7 @@ function captureInput(db: Database.Database, projectId: string, batchId: string,
   if (gap.missingSources) {
     const codes = gap.missingCodes.slice(0, 6).join('、') + (gap.missingCodes.length > 6 ? ' 等' : '');
     throw new BatchDomainError('conflict',
-      `还有 ${gap.missingSources} 段素材没分析画面（${codes}），请先在第一步点「分析素材」`);
+      `还有 ${gap.missingSources} 段素材缺画面分析或有效片段（${codes}）。缺分析请点「分析素材」；自动裁剪后太短的素材请手动设置有效片段`);
   }
   // 声音方式为「原声＋配音」时需要实际原声区间；「统一配音」只把口播当画面用，不拦。
   if (view.saved.settings.production.audio.mode === 'mixed') {

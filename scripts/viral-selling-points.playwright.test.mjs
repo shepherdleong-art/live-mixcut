@@ -111,12 +111,12 @@ async function start() {
 async function stop() {
   if (!server || server.exitCode !== null) return;
   const owned = server;
+  const exited = new Promise(resolve => owned.once('exit', resolve));
   owned.kill('SIGTERM');
-  await new Promise(resolve => {
-    const timer = setTimeout(() => { owned.kill('SIGKILL'); resolve(); }, 15_000);
-    owned.once('exit', () => { clearTimeout(timer); resolve(); });
-  });
-  assert.equal(owned.exitCode, 0);
+  const timer = setTimeout(() => owned.kill('SIGKILL'), 15_000);
+  await exited;
+  clearTimeout(timer);
+  assert(owned.exitCode === 0 || (process.platform === 'win32' && owned.signalCode === 'SIGTERM'));
 }
 async function json(url, body, method = 'POST') {
   const response = await fetch(`${origin}${url}`, body === undefined ? undefined : {
@@ -132,7 +132,8 @@ try {
   const provider = await json('/api/providers/script', {
     name: '验收看图模型', baseUrl: fixtureOrigin, apiKey: 'fixture-key', model: 'fixture-vision', supportsVision: true,
   });
-  browser = await chromium.launch({ headless: true, executablePath: path.resolve('packaging/runtime/chrome-headless-shell/chrome-headless-shell') });
+  browser = await chromium.launch({ headless: true,
+    executablePath: path.resolve(`packaging/runtime/chrome-headless-shell/chrome-headless-shell${process.platform === 'win32' ? '.exe' : ''}`) });
   page = await browser.newPage({ viewport: { width: 1440, height: 1200 } });
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));

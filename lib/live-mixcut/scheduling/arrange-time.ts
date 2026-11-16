@@ -53,8 +53,8 @@ export interface SchedulingArrangeInput {
 interface PictureRange { inFrame: number; outFrame: number }
 
 function usableFrames(file: SchedulingFile): PictureRange {
-  const upper = Math.min(file.usableOutUs, file.durationUs);
-  const inFrame = frameWithin(file.usableInUs, 0, Number.POSITIVE_INFINITY);
+  const upper = Math.min(file.usableOutUs, file.durationUs, file.hardRange?.outUs ?? file.durationUs);
+  const inFrame = frameWithin(file.usableInUs, file.hardRange?.inUs ?? 0, Number.POSITIVE_INFINITY);
   const outFrame = Math.max(inFrame + 1, frameWithin(upper, 0, upper));
   return { inFrame, outFrame };
 }
@@ -88,8 +88,9 @@ export function voiceUsableRange(file: SchedulingFile): { inUs: number; outUs: n
 export function voiceFrames(file: SchedulingFile): PictureRange {
   const range = voiceUsableRange(file);
   const speech = file.speech;
-  const headLimit = speech?.headCutEndUs ?? 0;
-  const tailLimit = Math.min(file.usableOutUs, file.durationUs, speech?.tailCutStartUs ?? file.durationUs);
+  const headLimit = Math.max(speech?.headCutEndUs ?? 0, file.hardRange?.inUs ?? 0);
+  const tailLimit = Math.min(file.usableOutUs, file.durationUs, speech?.tailCutStartUs ?? file.durationUs,
+    file.hardRange?.outUs ?? file.durationUs);
   const inFrame = frameWithin(Math.max(file.usableInUs, range.inUs), headLimit, Number.POSITIVE_INFINITY);
   return { inFrame, outFrame: Math.max(inFrame + 1, frameWithin(Math.min(tailLimit, range.outUs), 0, tailLimit)) };
 }
@@ -338,7 +339,8 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
       // 口播镜头最多放到被剪掉的倒数和口令之前；其余素材只认有效片段结尾，
       // 收尾也不能把画面伸进正片结束后的口令、松懈或撤镜。
       const limitUs = last.kind === 'vo'
-        ? Math.min(lastFile.durationUs, lastFile.speech?.tailCutStartUs ?? lastFile.durationUs)
+        ? Math.min(lastFile.durationUs, lastFile.speech?.tailCutStartUs ?? lastFile.durationUs,
+          lastFile.hardRange?.outUs ?? lastFile.durationUs)
         : Math.min(lastFile.durationUs, lastFile.usableOutUs);
       const available = timeUsToFrameFloor(limitUs, SCHEDULING_FPS) - microsecondsToFrames(last.sourceOutUs);
       const take = Math.max(0, Math.min(remain, available));

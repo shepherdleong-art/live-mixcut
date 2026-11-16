@@ -1,5 +1,6 @@
 'use client';
 
+import { videoBoundaryLabel, videoBoundaryAudioLabel } from '@/lib/media-core/effective-boundary-policy';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormulaMaterialNoteItem } from '@/lib/live-mixcut/formula/material-notes';
 import type { FormulaMaterialViewItem } from '@/lib/live-mixcut/formula/material-view';
@@ -9,21 +10,13 @@ import type {
 } from '@/lib/live-mixcut/formula/material-details-contract';
 import { FORMULA_MATERIAL_FOLDERS } from '@/lib/live-mixcut/formula/material-folders';
 import { VIRAL_PLATFORMS, type ViralPlatform } from '@/lib/live-mixcut/viral/platforms';
+import MaterialRangeEditor, { materialRangeMicros as micros, materialRangeSeconds as seconds } from './MaterialRangeEditor';
+import { FINAL_EDIT_FPS } from '@/lib/media-core/render-contract';
 
 type PreparedSave = {
   view: { revision: number; items: FormulaMaterialViewItem[] };
   change: FormulaMaterialSavedDetailChange | null;
 };
-
-function seconds(value: number | null | undefined): string {
-  if (value === null || value === undefined) return '';
-  return (value / 1_000_000).toFixed(3).replace(/\.?0+$/, '');
-}
-
-function micros(value: string): number | null {
-  const parsed = Number(value);
-  return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed * 1_000_000) : null;
-}
 
 function splitList(value: string): string[] {
   return [...new Set(value.split(/[，,\n]/).map(item => item.trim()).filter(Boolean))];
@@ -99,6 +92,7 @@ export default function FormulaMaterialDetailsDialog({
   const [platforms, setPlatforms] = useState<ViralPlatform[]>([...item.platforms]);
   const [start, setStart] = useState(initialStart);
   const [end, setEnd] = useState(initialEnd);
+  const [previewDurationUs, setPreviewDurationUs] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [phase, setPhase] = useState<'idle' | 'saving' | 'error' | 'conflict'>('idle');
   const [error, setError] = useState('');
@@ -141,17 +135,11 @@ export default function FormulaMaterialDetailsDialog({
   }, [busy, onClose]);
 
   const selectedSource = item.sources.find(source => source.bindingId === bindingId) ?? item.sources[0];
-  const durationUs = item.analysis?.durationUs ?? item.range?.mediaDurationUs
-    ?? note.speech?.durationUs ?? null;
+  const durationUs = item.range?.mediaDurationUs ?? item.analysis?.durationUs
+    ?? note.speech?.durationUs ?? previewDurationUs;
   const action = item.analysis?.action;
-  const boundary = item.analysis?.boundary;
-  const boundaryLabel = boundary
-    ? boundary.status === 'incomplete' ? '边界未完成'
-      : boundary.status === 'model_entire' ? '整段有效（模型判断）'
-        : boundary.status === 'reviewed_entire' ? '整段有效（复核确认）'
-          : boundary.status === 'reviewed_partial' ? '部分有效（已复核）'
-            : '部分有效'
-    : null;
+  const boundary = item.automaticBoundary ?? item.analysis?.boundary;
+  const boundaryLabel = boundary ? videoBoundaryLabel(boundary) : null;
   const actionRange = action && (action.doneUs ?? action.endUs) > action.startUs
     ? { inUs: action.startUs, outUs: action.doneUs ?? action.endUs } : null;
   const speechRange = noteRange(note);
@@ -168,13 +156,22 @@ export default function FormulaMaterialDetailsDialog({
   const platformsDirty = !samePlatforms(platforms, item.platforms);
   const typeDirty = typeChoice !== (item.voiceOverOrigin === 'manual' ? (item.voiceOver ? 'yes' : 'no') : 'auto');
   const dirty = profileDirty || codeDirty || rangeDirty || platformsDirty || typeDirty;
+  const draftInUs = micros(start);
+  const draftOutUs = micros(end);
+  const cuts = (range: { inUs: number; outUs: number } | null) => range !== null
+    && draftInUs !== null && draftOutUs !== null && draftOutUs > draftInUs
+    && (draftInUs > range.inUs || draftOutUs < range.outUs);
+  const rangeWarnings = [
+    cuts(actionRange) ? '所选片段缩短了 AI 标记的动作。' : '',
+    cuts(speechRange) ? '所选片段可能截掉已识别的原声，请试听确认。' : '',
+  ].filter(Boolean);
 
   const analysisGap = useMemo(() => {
     const gaps: string[] = [];
     if (!item.analysis) gaps.push('画面分析尚未完成；保存说明不会代替分析，关闭后可用「分析素材」补齐');
     else if (item.analysis.legacy) gaps.push('旧方法的有效片段已停用；说明和缓存观察仍保留，关闭后可用「分析素材」补正片边界');
-    else if (item.analysis.boundary?.status === 'incomplete') {
-      gaps.push('正片边界未完成；生成前会视为缺分析。其他说明、用途和原声资料已保留，可重新分析补齐边界');
+    else if (item.analysis.boundary?.status === 'incomplete' && !item.range?.ranges.length) {
+      gaps.push('自动裁剪后太短，请在预览框中手动设置有效片段；无需反复分析画面');
     }
     if (item.voiceType !== 'no' && !note.speech) gaps.push('这段素材还没有原声检查结果；保存类型不会启动转写，关闭后可用「分析素材」补齐');
     else if (item.voiceType !== 'no' && note.speech?.status !== 'transcribed') {
@@ -184,7 +181,7 @@ export default function FormulaMaterialDetailsDialog({
       gaps.push('放进「口播开头」只表示用途，不会制造原声；没有清洗后的实际人声时不会生成原声引用');
     }
     return gaps;
-  }, [item.analysis, item.folders, item.voiceType, note.speech, speechReference]);
+  }, [item.analysis, item.range, item.folders, item.voiceType, note.speech, speechReference]);
 
   function chooseBinding(next: string) {
     setBindingId(next);
@@ -217,8 +214,9 @@ export default function FormulaMaterialDetailsDialog({
         setPhase('error');
         return;
       }
-      if (outUs - inUs < 500_000) {
-        setError('有效片段至少需要 0.5 秒；输入已保留');
+      if (Math.floor(outUs * FINAL_EDIT_FPS / 1_000_000) - Math.ceil(inUs * FINAL_EDIT_FPS / 1_000_000)
+        < Math.ceil(0.5 * FINAL_EDIT_FPS)) {
+        setError('有效片段至少需要容纳 13 个完整输出帧（约 0.52 秒）；输入已保留');
         setPhase('error');
         return;
       }
@@ -316,8 +314,7 @@ export default function FormulaMaterialDetailsDialog({
 
       <div className="space-y-4 p-4">
         <p id="material-details-help" className="rounded-lg border border-hairline bg-surface-subtle p-3 text-xs leading-5 text-ink-secondary">
-          这里只修改这条素材的有效片段和已有资料；不会改变用途文件夹、素材身份或来源，也不发起画面分析或原声识别。
-          保存后原片预览、搜索结果和后续资料读取使用同一份值。
+          拖动入点和出点，边看画面边选择要保留的部分。保存后，素材预览和后续剪辑使用你的人工设置。
         </p>
         {readOnly && <p role="note" className="rounded-lg border border-warn/30 bg-warn/5 p-3 text-sm text-warn">
           当前批次已冻结，只能查看；要从新输入版本开始修改。
@@ -327,30 +324,26 @@ export default function FormulaMaterialDetailsDialog({
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 id="material-range-title" className="text-sm font-semibold text-ink">有效片段</h3>
             <p className="text-xs text-ink-secondary">
-              {item.range?.ranges.length ? `人工片段版本 ${item.range.revision}` : '当前沿用分析区间'}
+              {item.range?.ranges.length ? `人工片段版本 ${item.range.revision}` : '当前沿用自动裁剪'}
               {durationUs !== null ? ` · 原片 ${seconds(durationUs)} 秒` : ''}
             </p>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="text-xs text-ink-secondary">起点（秒）
-              <input aria-label="有效片段起点（秒）" type="number" min="0" step="0.001" value={start}
-                disabled={readOnly || busy} onChange={event => setStart(event.target.value)}
-                className="mt-1 w-full rounded border border-hairline bg-surface px-2 py-2 text-sm text-ink" />
-            </label>
-            <label className="text-xs text-ink-secondary">终点（秒）
-              <input aria-label="有效片段终点（秒）" type="number" min="0" step="0.001" value={end}
-                disabled={readOnly || busy} onChange={event => setEnd(event.target.value)}
-                className="mt-1 w-full rounded border border-hairline bg-surface px-2 py-2 text-sm text-ink" />
-            </label>
-          </div>
+          <MaterialRangeEditor projectId={projectId} assetId={item.assetId} start={start} end={end}
+            durationUs={durationUs} disabled={readOnly || busy} onDuration={setPreviewDurationUs}
+            onChange={(edge, value) => edge === 'start' ? setStart(value) : setEnd(value)} />
+          {rangeDirty && rangeWarnings.length > 0 && <p role="note" data-testid="material-range-warning"
+            className="rounded-lg border border-warn/30 bg-warn/5 p-3 text-xs leading-5 text-warn">
+            {rangeWarnings.join(' ')} 人工设置优先，可以直接保存。
+          </p>}
           <div className="grid gap-2 rounded-lg bg-surface-subtle p-2 text-xs leading-5 text-ink-secondary sm:grid-cols-2">
-            <p>正片边界：{boundaryLabel ?? '尚无边界依据'}{boundary && boundary.startUs !== null && boundary.endUs !== null
+            <p>自动建议：{boundaryLabel ?? '尚无边界依据'}{boundary && boundary.startUs !== null && boundary.endUs !== null
               ? `（${seconds(boundary.startUs)} – ${seconds(boundary.endUs)} 秒）` : ''}</p>
-            <p>{boundary ? `${boundary.evidence.reviewed ? '已复核' : '未复核'} · ${boundary.evidence.usedAudioEvidence ? '使用了声音证据' : '仅画面证据'}` : '视觉边界依据尚未生成'}</p>
+            <p>{boundary ? videoBoundaryAudioLabel(boundary) : '自动裁剪依据尚未生成'}</p>
             {boundary?.evidence.startReason && <p className="sm:col-span-2">起点：{boundary.evidence.startReason}</p>}
             {boundary?.evidence.endReason && <p className="sm:col-span-2">终点：{boundary.evidence.endReason}</p>}
             <p>动作打点：{actionRange ? `${seconds(actionRange.inUs)} – ${seconds(actionRange.outUs)} 秒` : '没有可用动作打点'}</p>
             <p>原声清洗：{speechRange ? `${seconds(speechRange.inUs)} – ${seconds(speechRange.outUs)} 秒` : '没有已识别的清洗区间'}</p>
+            {boundary?.corrections.length ? <p className="sm:col-span-2">{boundary.corrections.join("；")}</p> : null}
             {boundary?.review && <>
               <p className="sm:col-span-2" data-testid="material-boundary-review">
                 复核：{boundary.review.status === 'reviewed' ? '已复核'
@@ -373,7 +366,7 @@ export default function FormulaMaterialDetailsDialog({
             </>}
           </div>
           <p className="text-xs leading-5 text-ink-tertiary">
-            保存时会重新核验真实媒体时长。片段必须完整包含已有动作打点和原声清洗边界；非法值会保留在输入框并说明原因。
+            人工设置优先于自动裁剪、动作和原声建议。片段须在原片时长内，并至少保留约 0.52 秒。
           </p>
         </section>
 

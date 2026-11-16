@@ -271,7 +271,7 @@ export default function SellingPointPanel({ projectId, batchId, sourceFingerprin
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h2 className="text-base font-semibold text-ink">卖点清单</h2>
-          <p className="mt-1 text-sm text-ink-secondary">点「提取卖点」才会读图：先切片，再按顺序看图提取、去重、复看可疑证据，最后整理成核心卖点＋详解。重新提取会生成新版本，旧版本保留。</p>
+          <p className="mt-1 text-sm text-ink-secondary">点「提取卖点」才会读图：先切片，同页看图和证据复看最多 4 路并发，再按原顺序去重、整理成核心卖点＋详解。重新提取会生成新版本，旧版本保留。</p>
         </div>
         {view?.libraries?.length ? <label className="text-sm text-ink">版本
           <select aria-label="卖点库版本" className="ml-2 rounded-lg border border-hairline bg-surface px-3 py-2 text-sm text-ink"
@@ -327,6 +327,14 @@ export default function SellingPointPanel({ projectId, batchId, sourceFingerprin
           onClick={() => void runComparison()}>重新对照</button>}
         {comparisonError && <span role="alert" className="text-fail">{comparisonError}</span>}
         {comparisonMessage && <span role="status" className="text-ok">{comparisonMessage}</span>}
+        {comparison && comparison.materials.pending.length > 0 && <details className="w-full">
+          <summary className="cursor-pointer text-warn">查看 {comparison.materials.pending.length} 段未完成素材</summary>
+          <ul className="mt-1 max-h-32 space-y-1 overflow-auto rounded bg-warn/5 p-2 text-ink-secondary">
+            {comparison.materials.pending.map(item => <li key={item.assetId}>
+              <span className="font-medium text-ink">{item.logicalCode}</span> · {item.fileName} · {item.missing.join('、')}
+            </li>)}
+          </ul>
+        </details>}
       </div>}
       {view?.library && !viewingLatest && <p className="text-xs text-warn">正在查看第 {view.library.revision} 版（历史版本）。勾选只改这一版；写脚本用最新版。</p>}
       {points.length > 0 && <div className="flex flex-wrap gap-x-4 gap-y-1 rounded-lg bg-surface-subtle px-3 py-2 text-xs text-ink-secondary" aria-label="卖点汇总">

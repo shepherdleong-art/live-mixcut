@@ -145,12 +145,13 @@ export interface FormulaMaterialViewItem {
   platformsOrigin: 'manual' | 'source';
   /** 平台与镜头类型人工覆盖的字段级版本；从未人工保存为 0。 */
   detailsRevision: number;
-  /** 有效片段：人工区间优先，否则用画面分析。 */
+  /** 有效片段：人工区间优先，否则用拍摄口令与首尾一秒规则。 */
   usableInUs: number | null;
   usableOutUs: number | null;
   /** 人工区间完整快照；有效编辑与撤销都按它的 revision/id 校验。 */
   range: FormulaSavedAssetRanges | null;
   analysis: FormulaMaterialNoteItem['analysis'];
+  automaticBoundary?: FormulaMaterialNoteItem['automaticBoundary'];
   /** 用途文件夹；旧资料没有该字段时为空集合（票 04 起写入）。 */
   folders: FormulaMaterialFolder[];
   /** 用途集合自己的字段级版本；从未人工保存为 0。 */
@@ -444,6 +445,9 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
       if (saved && saved.ranges.length) {
         usableInUs = Math.min(...saved.ranges.map(range => range.inUs));
         usableOutUs = Math.max(...saved.ranges.map(range => range.outUs));
+      } else if (anchorNote.automaticBoundary) {
+        usableInUs = anchorNote.automaticBoundary.startUs;
+        usableOutUs = anchorNote.automaticBoundary.endUs;
       } else if (anchorNote.voiceType === 'yes' && anchorNote.speech?.status === 'transcribed'
         && anchorNote.speech.inUs !== null && anchorNote.speech.outUs !== null) {
         // 口播继续按实际原声取段；新增的视觉观察只用于用途和说明，不改变口播区间。
@@ -486,6 +490,7 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
         foldersOrigin: folderAssignment?.origin ?? null,
         classification: note.classification,
         needsModel: anchorNote.needsModel,
+        automaticBoundary: anchorNote.automaticBoundary,
         stale: anchorNote.stale,
       });
     }

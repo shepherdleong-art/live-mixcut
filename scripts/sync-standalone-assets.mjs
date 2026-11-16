@@ -1,6 +1,7 @@
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { copyTree } from './runtime/copy-tree.mjs';
 import { writeBuildStamp } from './runtime/build-stamp.mjs';
 import { syncPackagingAssets } from './sync-packaging-assets.mjs';
 
@@ -19,7 +20,7 @@ function copyDirectory(source, destination) {
     throw new Error(`Missing required build asset directory: ${source}`);
   }
   mkdirSync(destination, { recursive: true });
-  cpSync(source, destination, { recursive: true, force: true, verbatimSymlinks: true });
+  copyTree(source, destination, { force: true, verbatimSymlinks: true });
 }
 
 if (!existsSync(standaloneDir)) {

@@ -428,6 +428,44 @@ try {
   assert.equal(noPointsView.libraries.length, 0);
   assert.equal(noPointsView.points.length, 0);
 
+  // 7.5 长图提速：页内看图与证据复看都最多 4 路并发，最终事实仍按页面原顺序整理。
+  seedLiveMixcutProjects({ db }, ['parallel']);
+  const parallelBytes = await imageBytes(1200, 20000, '#d9c7aa');
+  await importDetailPageImage(db, 'parallel', { sourceName: '长图.jpg', bytes: parallelBytes });
+  const active = { extract: 0, recheck: 0 };
+  const maxActive = { extract: 0, recheck: 0 };
+  const delayed = async <T>(kind: keyof typeof active, work: () => T): Promise<T> => {
+    active[kind] += 1;
+    maxActive[kind] = Math.max(maxActive[kind], active[kind]);
+    await sleep(25);
+    try { return work(); } finally { active[kind] -= 1; }
+  };
+  const parallelTitles = ['加厚坐垫', '实木框架', '头层牛皮', '高回弹海绵', '小 Q 簧内芯', '加宽扶手', '耐磨面料', '加固底座'];
+  let parallelFacts: string[] = [];
+  const parallelBase = makeModel({
+    id: 'parallel-selling',
+    extract: input => delayed('extract', () => {
+      const offset = Math.floor((input.startIndex - 1) / 6) * 2;
+      return { productName: '云朵沙发 A100', category: '沙发', brand: '云朵家居', points: parallelTitles.slice(offset, offset + 2).map((title, index) => ({
+        title, fact: `座垫厚 ${12 + offset + index} 厘米`, evidenceQuote: `依据 ${offset + index}`, tileRefs: [`tile_${input.startIndex}`], limits: [], confidence: 'high',
+      })) };
+    }),
+    organize: facts => {
+      parallelFacts = facts.map(fact => fact.title);
+      return [{ title: '加厚坐垫与内芯', detail: '座垫厚 12 厘米。', factIds: facts.map(fact => fact.id) }];
+    },
+  });
+  const parallelModel: ViralSellingPointVisionModel = {
+    ...parallelBase,
+    recheck: ({ claim }) => delayed('recheck', () => ({ quote: claim })),
+  };
+  const parallelView = await sp.organizeSellingPointExtraction(db, 'parallel', { expectedRevision: 0 }, parallelModel);
+  assert.equal(parallelView.run?.state, 'completed', parallelView.run?.message ?? '并行提取应完成');
+  assert.equal(maxActive.extract, 4, '页内看图按 creative studio 的 4 路并发执行');
+  assert.equal(maxActive.recheck, 4, '独立证据复看也最多 4 路并发');
+  assert.deepEqual(parallelFacts, parallelTitles, '并发完成顺序不能改变卖点事实顺序');
+  assert.equal(parallelView.run?.counts.rawPoints, 8);
+
   // 8. 关闭应用/进程被强杀后：运行标为已停止，重开后由用户决定是否继续。
   const { processLifecycle } = await import('../lib/process-lifecycle.ts');
   const staleAt = new Date(Date.now() - 10 * 60_000).toISOString();

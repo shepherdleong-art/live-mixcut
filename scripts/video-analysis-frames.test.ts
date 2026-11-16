@@ -69,14 +69,10 @@ try {
   assert.equal(normal.stepUs, 250_000);
   assert.equal(normal.request.images.length, 8, '2 秒素材每 0.25 秒一张，结尾之外的帧不要');
   assert.equal(normal.result.durationUs, 2_000_000);
-  assert.deepEqual(normal.result.usableRanges, [{ startUs: 500_000, endUs: 1_375_000, qualityScore: 1 }],
-    '有效片段由正片边界派生，不再由动作打点决定');
-  assert.equal(normal.result.boundary?.status, 'partial');
-  assert.deepEqual([normal.result.boundary?.startUs, normal.result.boundary?.endUs], [500_000, 1_375_000]);
-  assert.deepEqual(normal.result.boundary?.evidence.startEvidence, ['身体开始下沉']);
-  assert.deepEqual(normal.result.boundary?.evidence.endEvidence, ['坐定']);
-  assert.equal(normal.result.boundary?.evidence.usedAudioEvidence, false);
-  assert.deepEqual(normal.result.boundary?.corrections, []);
+  assert.deepEqual(normal.result.usableRanges, [], '2 秒样本裁剪后为空，需手动设置');
+  assert.equal(normal.result.boundary?.status, 'incomplete');
+  assert.equal(normal.result.boundary?.policy?.method, 'filming-commands/1');
+  assert(!normal.request.userPrompt.includes('effectiveRange'), '视觉请求不再判断有效片段');
   assert.deepEqual(normal.result.action, { description: '开始坐下', seen: true, kind: 'discrete', startUs: 500_000,
     doneUs: 1_000_000, endUs: 1_375_000, prepUs: [0, 250_000], reason: '图3身体开始下沉', stepUs: 250_000 });
   assert.deepEqual(normal.result.coverFrameTimesUs, [250_000], '不存在的帧编号不认');
@@ -92,9 +88,8 @@ try {
     '-c:v', 'libx264', '-c:a', 'aac', '-y', tailPath], { timeoutMs: 20_000 });
   const tail = await check(tailPath, 'audio-tail');
   assert(tail.request.images.length >= 20 && tail.request.images.length <= 21);
-  assert.equal(tail.result.boundary?.status, 'model_entire', '模型明确整段有效');
-  assert.deepEqual(tail.result.usableRanges, [{ startUs: 0, endUs: tail.result.durationUs, qualityScore: 1 }],
-    '模型明确整段时整段有效');
+  assert.equal(tail.result.boundary?.status, 'automatic');
+  assert.deepEqual(tail.result.usableRanges, [{ startUs: 1_000_000, endUs: tail.result.durationUs! - 1_000_000, qualityScore: 1 }]);
 
   // 模型没有返回 effectiveRange：不能静默补成全片。
   shared.videoAnalysisReply = { summary: '没有正片边界' };

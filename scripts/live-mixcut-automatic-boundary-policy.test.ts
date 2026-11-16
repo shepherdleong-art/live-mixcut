@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import { resolveAutomaticVideoBoundary, AUTOMATIC_VIDEO_BOUNDARY_METHOD,
+  type FilmingCommand } from '../lib/media-core/effective-boundary-policy.ts';
+const US = 1_000_000;
+const word = (text: string, start: number, end: number): FilmingCommand => ({ text, startUs: Math.round(start * US), endUs: Math.round(end * US) });
+const range = (words: FilmingCommand[] = [], text = words.map(item => item.text).join(' '), duration = 10, plannedLine?: string) =>
+  resolveAutomaticVideoBoundary({ durationUs: Math.round(duration * US), plannedLine,
+    speech: { status: 'transcribed', text, words } });
+const bounds = (boundary: ReturnType<typeof range>) => [boundary.startUs, boundary.endUs];
+assert.deepEqual(bounds(range()), [US, 9 * US]);
+const both = range([word('321action', 0.2, 1.8), word('产品展示', 3, 7), word('OK cut', 8.4, 8.8)]);
+assert.deepEqual(bounds(both), [1_800_000, 8_400_000]);
+assert.equal(both.policy?.method, AUTOMATIC_VIDEO_BOUNDARY_METHOD);
+assert.equal(both.policy?.startSource, 'command');
+assert.equal(both.policy?.endSource, 'command');
+assert.deepEqual(bounds(range([word('action', 0.2, 0.6)])), [600_000, 9 * US], '口令覆盖该端，不能再裁 1 秒');
+assert.deepEqual(bounds(range([word('cut', 9.4, 9.8)])), [US, 9_400_000]);
+const split = range([word('3', 0.2, 0.4), word('2', 0.6, 0.8), word('1', 1, 1.2), word('ACTION!', 1.4, 1.8),
+  word('台词', 3, 7), word('OK,', 8.4, 8.5), word('CUT!', 8.6, 8.8)]);
+assert.deepEqual(bounds(split), [1_800_000, 8_400_000]);
+assert.match(split.policy!.endCommand!.text, /^OK/);
+assert.deepEqual(bounds(range([word('三', 0.2, 0.4), word('二', 0.6, 0.8), word('一', 1, 1.2), word('开始', 1.4, 1.8),
+  word('停机', 8.4, 8.8)])), [1_800_000, 8_400_000]);
+assert.deepEqual(bounds(range([word('好舒服', 0.1, 0.8), word('OK', 9.2, 9.6)])), [US, 9 * US]);
+assert.deepEqual(bounds(range([word('action', 0.2, 0.6), word('camera', 0.6, 0.9), word('cutting', 9, 9.4)], 'action camera cutting')), [US, 9 * US]);
+assert.deepEqual(bounds(range([word('321action', 0.2, 1.8)], '321action', 10, '321 action 是产品的名称')), [US, 9 * US]);
+assert.deepEqual(bounds(range([word('321action产品展示', 0.2, 3)])), [US, 9 * US], '没有逐词时间不能猜口令结束点');
+const long = [word('action', 0.2, 0.8), ...Array.from({ length: 50 }, (_, i) => word('展示', 2 + i * 0.1, 2.05 + i * 0.1)), word('OKcut', 8.4, 8.8)];
+assert.deepEqual(bounds(range(long)), [800_000, 8_400_000], '中间台词多也不能漏掉结尾口令');
+for (const words of [[word('action', -1, 1)], [word('cut', 9, 11)], [word('action', 2, 1)],
+  [word('action', 1, 2), word('cut', 1.5, 2.5)], [{ text: 'action', startUs: NaN, endUs: US }]]) {
+  const boundary = range(words);
+  assert.deepEqual(bounds(boundary), [US, 9 * US]);
+  assert.equal(boundary.policy?.audioStatus, 'invalid_timestamps');
+}
+for (const duration of [0, 1, 2, 2.5]) {
+  assert.equal(range([], '', duration).status, 'incomplete');
+  assert.deepEqual(bounds(range([], '', duration)), [null, null], '短片不补全片');
+}
+assert.deepEqual(bounds(range([], '', 2.52)), [US, 1_520_000]);
+assert.equal(range([word('action', 0, 1.001), word('cut', 1.521, 1.8)], '', 3).status, 'incomplete', '至少保留 13 个完整帧');
+assert.equal(resolveAutomaticVideoBoundary({ durationUs: 10 * US, audioStatus: 'unconfigured' }).policy?.audioStatus, 'unconfigured');
+console.log('automatic policy: default/both/one-sided/split/Chinese/false positives/timestamps/short/full frames passed');
