@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { decideLunaMaterialBoundary } from '../lib/live-mixcut/formula/effective-boundary-decision.ts';
+import { formulaLunaVoice } from '../lib/live-mixcut/formula/luna-boundary-orchestration.ts';
 import { readAutomaticVideoBoundaryFacts } from '../lib/media-core/effective-boundary-policy.ts';
 import { videoEffectiveUsableRanges } from '../lib/media-core/adapters/video-analysis.ts';
 
@@ -252,6 +253,20 @@ assert.deepEqual(s07.finalRangeUs, { startUs: 1_640_000, endUs: 5_400_000 },
   '没有 321/OK 的口播仍只按 ASR 加减 0.2 秒');
 assert.deepEqual(s07.renderRangeUs, { startUs: 1_640_000, endUs: 5_400_000 });
 assert.equal(s07.facts?.asr.cleaned?.text, '正在选客厅沙发的这条看完能省3000');
+
+assert.equal(formulaLunaVoice('yes', 'audio').source, 'audio',
+  'ASR-only voice evidence must not be relabelled as vision observation');
+assert.equal(formulaLunaVoice('no', 'vision_audio').source, 'vision_audio',
+  'combined visual and audio evidence must remain distinguishable');
+const audioSourceSpeech = decideLunaMaterialBoundary({
+  ...speechEvidence('正在选客厅沙发的，这条看完能省3000。', [
+    { text: '正在选客厅沙发的这条看完能省3000', startUs: 1_840_000, endUs: 5_200_000 },
+  ], 6_720_000),
+  voice: formulaLunaVoice('yes', 'audio'),
+});
+assert.equal(audioSourceSpeech.facts?.bindingInputs.speechTypeSource, 'audio');
+assert.deepEqual(readAutomaticVideoBoundaryFacts({ automaticFacts: audioSourceSpeech.facts }).issues, [],
+  'new source values persist and read back without being downgraded');
 
 const speechVisualConflict = decideLunaMaterialBoundary({
   ...speechEvidence('正在选客厅沙发的，这条看完能省3000。', [

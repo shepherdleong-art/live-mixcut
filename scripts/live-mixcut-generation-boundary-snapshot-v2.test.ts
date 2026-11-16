@@ -30,7 +30,8 @@ try {
   const { createBatchProduction } = await import('../lib/live-mixcut/versions.ts');
   const { runFfmpeg } = await import('../lib/ffmpeg.ts');
   const { registerManagedCopy } = await import('../lib/live-mixcut/media-catalog.ts');
-  const { registerFormulaAssetBinding, getFormulaMaterialIndex } = await import('../lib/live-mixcut/formula/material-bindings.ts');
+  const { registerFormulaAssetBinding, getFormulaMaterialIndex, mapFormulaAssetBinding } =
+    await import('../lib/live-mixcut/formula/material-bindings.ts');
   const { getFormulaCollection } = await import('../lib/live-mixcut/formula/collection-store.ts');
   const { saveFormulaMaterialAnalysis } = await import('../lib/live-mixcut/formula/material-analysis.ts');
   const { readFormulaMaterialNotes } = await import('../lib/live-mixcut/formula/material-notes.ts');
@@ -38,7 +39,7 @@ try {
   const { saveFormulaLunaBindingDecision } = await import('../lib/live-mixcut/formula/material-luna-boundary-store.ts');
   const {
     captureFormulaGenerationMaterialSnapshot, formulaGenerationBoundaryGap,
-    formulaGenerationBoundaryForBinding, formulaGenerationMaterialSnapshot,
+    formulaGenerationBoundaryForBinding, formulaGenerationMaterialSnapshot, speechCacheForGeneration,
   } = await import('../lib/live-mixcut/formula/generation-materials.ts');
   const { decideLunaMaterialBoundary } = await import('../lib/live-mixcut/formula/effective-boundary-decision.ts');
   const { buildFormulaSchedulingMaterials } = await import('../lib/live-mixcut/formula/pipeline-v2.ts');
@@ -294,6 +295,8 @@ try {
   });
   assert.equal(voiceDecision.status, 'complete');
   assert.deepEqual(voiceDecision.finalRangeUs, { startUs: 1_800_000, endUs: 4_200_000 });
+  const { readAutomaticVideoBoundaryFacts } = await import('../lib/media-core/effective-boundary-policy.ts');
+  assert.deepEqual(readAutomaticVideoBoundaryFacts({ automaticFacts: voiceDecision.facts }).issues, []);
   saveFormulaLunaBindingDecision(db, {
     projectId: 'p', batchId: batch, collectionId: collection.id,
     bindingId: voiceBinding.id, contentFingerprint: voiceBinding.contentFingerprint,
@@ -307,6 +310,12 @@ try {
   const frozenVoice = voiceSnapshot.boundaries?.byBinding[voiceBinding.id];
   assert.equal(frozenVoice?.version, 'luna_boundary_facts');
   assert.equal(frozenVoice?.route, 'speech_asr');
+  assert.equal(frozenVoice?.status, 'complete', JSON.stringify({
+    plannedLine: frozenVoice?.bindingInputs?.plannedLine,
+    notePlannedLine: readFormulaMaterialNotes(db, 'p', batch).items
+      .find(item => item.bindingId === voiceBinding.id)?.plannedLine,
+    pendingReasons: frozenVoice?.pendingReasons,
+  }));
   assert.deepEqual(frozenVoice?.exactRangeUs, { startUs: 1_800_000, endUs: 4_200_000 });
   assert.deepEqual(frozenVoice?.renderRangeUs, { startUs: 1_800_000, endUs: 4_200_000 });
   assert.equal(frozenVoice?.edges.start.source, 'asr_cleaned');
@@ -336,6 +345,72 @@ try {
     assert(clip.sourceInUs >= 1_800_000 && clip.sourceOutUs <= 4_200_000, JSON.stringify(clip));
   }
 
+  const sameContentOther = saveFormulaSourceSpeechCache(db, 'p', {
+    contentFingerprint: voiceBinding.contentFingerprint,
+    serviceIdentityJson: JSON.stringify({ provider: 'another-asr', model: 'asr-other' }),
+    result: {
+      algorithmVersion: 'formula-source-speech/1', executionReady: false, assetId: voiceAsset,
+      contentFingerprint: voiceBinding.contentFingerprint, status: 'transcribed', sourceId: voiceAsset,
+      mediaDurationUs: 6 * US, reviewStatus: 'pending', text: '同内容但不同转写',
+      words: [{ text: '同内容但不同转写', startUs: 1_000_000, endUs: 2_000_000 }],
+      audioStreamIndex: 0, transcriptionIdentity: speechService.identity,
+    },
+  });
+  assert(sameContentOther);
+  saveFormulaMaterialSpeechEvidence(db, {
+    collectionId: collection.id, assetId: voiceAsset, contentFingerprint: voiceBinding.contentFingerprint,
+    voice: { status: 'yes', source: 'vision_audio', reason: '口播', hasAudio: true,
+      analysisId: voiceNote.analysis?.id ?? null },
+    reference: {
+      source: 'source_speech', text: '同内容但不同转写', plannedLine: '实际台词', actualText: '同内容但不同转写',
+      inUs: 800_000, outUs: 2_200_000, mediaDurationUs: 6 * US, voiceStatus: 'yes',
+      speechCacheId: sameContentOther.id, serviceIdentityJson: sameContentOther.serviceIdentityJson,
+    },
+  });
+  const exactSpeechSnapshot = captureFormulaGenerationMaterialSnapshot(
+    db, 'p', batch, captureFormulaSpeechService(), new Date().toISOString(),
+  );
+  assert(exactSpeechSnapshot.sourceSpeech.some(entry => entry.id === cache.id),
+    'the ASR row keyed by the frozen boundary must be captured even when the material reference points elsewhere');
+  const exactRequest = ({ input: { materialSnapshot: exactSpeechSnapshot } }) as unknown as
+    import('../lib/live-mixcut/formula/generation.ts').FormulaGenerationRequest;
+  assert.equal(speechCacheForGeneration(exactRequest, voiceAsset, voiceBinding.contentFingerprint, voiceBinding.id)?.id,
+    cache.id, 'generation follows the frozen ASR reference, not merely matching content');
+  const missingFrozen = structuredClone(exactSpeechSnapshot);
+  missingFrozen.sourceSpeech = missingFrozen.sourceSpeech.filter(entry => entry.id !== cache.id);
+  const missingRequest = ({ input: { materialSnapshot: missingFrozen } }) as unknown as
+    import('../lib/live-mixcut/formula/generation.ts').FormulaGenerationRequest;
+  assert.equal(speechCacheForGeneration(missingRequest, voiceAsset, voiceBinding.contentFingerprint, voiceBinding.id),
+    null, 'a same-content transcript cannot substitute for missing frozen ASR evidence');
+
+  const aliasBinding = registerFormulaAssetBinding(db, 'p', batch, {
+    assetId: voiceAsset, sourcePath: '素材/VO99_口播_同内容另一绑定.mp4',
+  });
+  mapFormulaAssetBinding(db, 'p', batch, aliasBinding.id, {
+    logicalCode: 'VO99', expectedRevision: getFormulaCollection(db, 'p', batch)!.revision,
+  });
+  const aliasSnapshot = captureFormulaGenerationMaterialSnapshot(
+    db, 'p', batch, captureFormulaSpeechService(), new Date().toISOString(),
+  );
+  assert(aliasSnapshot.boundaries?.byAsset[voiceAsset]?.status === 'complete',
+    'the donor binding still has a complete asset-level projection');
+  const aliasWithoutBinding = structuredClone(aliasSnapshot);
+  delete aliasWithoutBinding.boundaries!.byBinding[aliasBinding.id];
+  assert(aliasWithoutBinding.view.items.find(item => item.assetId === voiceAsset)?.sources
+    .some(source => source.bindingId === aliasBinding.id && source.logicalCode === 'VO99'),
+  JSON.stringify(aliasWithoutBinding.view.items.find(item => item.assetId === voiceAsset)?.sources
+    .map(source => ({ bindingId: source.bindingId, code: source.logicalCode }))));
+  assert.equal(formulaGenerationBoundaryGap(aliasWithoutBinding, ['VO99']).missingSources, 1,
+    'a missing binding decision cannot be satisfied by the same asset donor row');
+  const aliasRequest = ({ input: { materialSnapshot: aliasWithoutBinding } }) as unknown as
+    import('../lib/live-mixcut/formula/generation.ts').FormulaGenerationRequest;
+  const aliasSelection = ({ slots: [{
+    slotId: 'vo99', logicalCode: 'VO99', assetId: voiceAsset,
+  }] }) as unknown as import('../lib/live-mixcut/formula/selection.ts').FormulaSelection;
+  const aliasMaterials = buildFormulaSchedulingMaterials(db, 'p', aliasRequest, aliasSelection, new Map());
+  assert.equal(aliasMaterials.find(material => material.logicalCode === 'VO99')?.files.length, 0,
+    'scheduling must not donate another binding range to the missing binding');
+
   // /1 snapshots keep their old shape and do not gain the /2 boundary projection.
   const v1 = structuredClone(snapshot) as unknown as Record<string, unknown>;
   v1.structureVersion = 'formula-generation-material-snapshot/1';
@@ -343,7 +418,7 @@ try {
   const parsedV1 = formulaGenerationMaterialSnapshot({ input: { materialSnapshot: v1 } } as never);
   assert.equal(parsedV1?.structureVersion, 'formula-generation-material-snapshot/1');
   assert.equal(parsedV1?.boundaries, undefined);
-  assert.equal(getFormulaMaterialIndex(db, 'p', batch).bindings.length, 2);
+  assert.equal(getFormulaMaterialIndex(db, 'p', batch).bindings.length, 3);
 
   // New-rule generation rejects an old automatic result until analysis is
   // completed or a legal manual range is set; the manual path then succeeds.

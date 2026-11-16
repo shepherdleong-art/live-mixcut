@@ -30,6 +30,8 @@ export interface LunaBoundaryStageProviderInput {
   id: string;
   name: string;
   model: string;
+  /** Exact aliases accepted in addition to model case/separator normalization. */
+  modelAliases?: string[];
   executionScope: string;
   supportsImageInput?: boolean;
   /** Provider-declared capacity only; absence must not be treated as unlimited. */
@@ -153,6 +155,7 @@ function normalizedProvider(input: LunaBoundaryStageProviderInput, runtime: Luna
     id: input.id,
     name: input.name,
     model: input.model,
+    modelAliases: [...new Set((input.modelAliases ?? []).map(alias => alias.trim()).filter(Boolean))],
     executionScope: input.executionScope,
     supportsImageInput: input.supportsImageInput !== false,
     capacity: {
@@ -318,9 +321,12 @@ function assertResponseIdentity(metadata: LunaResponseMetadata, provider: LunaPr
     throw new StageFailure('provider_identity_mismatch',
       `请求模型 ${metadata.requestedModel} 与固定配置 ${provider.model} 不一致`);
   }
-  if (metadata.responseModel && metadata.responseModel !== provider.model) {
+  const canonicalModel = (value: string): string => value.normalize('NFKC').trim().toLowerCase()
+    .replace(/[\s._:/]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
+  const acceptedModels = new Set([provider.model, ...(provider.modelAliases ?? [])].map(canonicalModel));
+  if (metadata.responseModel && !acceptedModels.has(canonicalModel(metadata.responseModel))) {
     throw new StageFailure('provider_identity_mismatch',
-      `响应模型 ${metadata.responseModel} 与固定配置 ${provider.model} 不一致，不自动换模型`);
+      `响应模型 ${metadata.responseModel} 与固定配置 ${provider.model} 及其声明别名不一致，不自动换模型`);
   }
 }
 
@@ -332,7 +338,7 @@ function cacheIdentity(input: {
   provider: LunaProviderSnapshot;
   promptMethod: string;
   motion: boolean;
-  images: readonly PackagedImage[];
+  frames: readonly LunaSelectedFrame[];
   intervalsUs: readonly LunaRangeUs[];
   candidateUs: number | null;
   speechReference?: LunaSpeechReference | null;
@@ -360,7 +366,6 @@ function cacheIdentity(input: {
     stage: input.stage,
     projectTaskScope: input.projectTaskScope,
     contentFingerprint: input.contentFingerprint,
-    source: { ...input.prepared.source },
     videoStream: {
       containerStartUs: input.prepared.timing.containerStartUs,
       sourceStartUs: input.prepared.timing.sourceStartUs,
@@ -387,8 +392,8 @@ function cacheIdentity(input: {
       promptInputsSha256,
       asrEvidenceSha256,
       intervalsUs: input.intervalsUs.map(interval => ({ ...interval })),
-      frameTimesUs: input.images.map(image => image.frame.timeUs),
-      frameHashes: input.images.map(image => image.sha256),
+      frameTimesUs: input.frames.map(frame => frame.timeUs),
+      frameSourcePtsUs: input.frames.map(frame => frame.sourcePtsUs),
       candidateUs: input.candidateUs,
     },
   };
@@ -521,6 +526,23 @@ export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): Lun
         if (!selection.frames.length) {
           throw new StageFailure('frame_extraction_failed', 'Luna 粗定位没有可抽取的画面');
         }
+        const intervals = [{ startUs: 0, endUs: input.prepared.timing.durationUs }];
+        identity = cacheIdentity({
+          stage: 'coarse', prepared: input.prepared, projectTaskScope: input.projectTaskScope,
+          contentFingerprint: input.contentFingerprint, provider,
+          promptMethod: LUNA_COARSE_PROMPT_METHOD, motion: false, frames: selection.frames,
+          intervalsUs: intervals, candidateUs: null, speechReference: input.speechReference,
+          sourceName: input.sourceName, logicalCode: input.logicalCode,
+          asrEvidenceIdentityJson: input.asrEvidenceIdentityJson, asrCleaningMethod: input.asrCleaningMethod,
+        });
+        const cached = await runtime.loadStage?.(identity);
+        if (cached && cached.stage === 'coarse' && cached.status === 'complete'
+          && cached.cacheIdentity?.key === identity.key
+          && cached.cacheIdentity.method === identity.method) {
+          input.signal?.throwIfAborted();
+          assertSourceUnchanged(input.prepared);
+          return { ...cached, cacheIdentity: identity };
+        }
         const files = await extractFrames({
           filePath: input.prepared.source.path, frames: selection.frames, directory, signal: input.signal,
         });
@@ -540,24 +562,10 @@ export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): Lun
           systemPrompt: LUNA_BOUNDARY_SYSTEM_PROMPT,
           userPrompt,
           images,
-          intervalsUs: [{ startUs: 0, endUs: input.prepared.timing.durationUs }],
+          intervalsUs: intervals,
           provider,
         });
-        identity = cacheIdentity({
-          stage: 'coarse', prepared: input.prepared, projectTaskScope: input.projectTaskScope,
-          contentFingerprint: input.contentFingerprint, provider,
-          promptMethod: LUNA_COARSE_PROMPT_METHOD, motion: false, images,
-          intervalsUs: request.intervalsUs, candidateUs: null, speechReference: input.speechReference,
-          sourceName: input.sourceName, logicalCode: input.logicalCode,
-          asrEvidenceIdentityJson: input.asrEvidenceIdentityJson, asrCleaningMethod: input.asrCleaningMethod,
-        });
         enforceBudget(request.budget);
-        const cached = await runtime.loadStage?.(identity);
-        if (cached && cached.stage === 'coarse' && cached.status === 'complete'
-          && cached.cacheIdentity?.key === identity.key
-          && cached.cacheIdentity.method === identity.method) {
-          return { ...cached, cacheIdentity: identity };
-        }
         await assertProvider(runtime);
         input.signal?.throwIfAborted();
         const labels = lunaPromptImageLabels(promptFrames);
@@ -629,6 +637,32 @@ export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): Lun
           throw new StageFailure('capacity_exceeded',
             `端点复核需要 ${selection.frames.length} 张图，超过 ${provider.capacity.imageLimit} 张容量；不截掉末尾或降低采样率`);
         }
+        identity = cacheIdentity({
+          stage: input.edge === 'head' ? 'start_review' : 'end_review',
+          prepared: input.prepared,
+          projectTaskScope: input.projectTaskScope,
+          contentFingerprint: input.contentFingerprint,
+          provider,
+          promptMethod: LUNA_ENDPOINT_PROMPT_METHOD,
+          motion: true,
+          frames: selection.frames,
+          intervalsUs: intervals,
+          candidateUs: input.candidateUs,
+          speechReference: input.speechReference,
+          sourceName: input.sourceName,
+          logicalCode: input.logicalCode,
+          asrEvidenceIdentityJson: input.asrEvidenceIdentityJson,
+          asrCleaningMethod: input.asrCleaningMethod,
+        });
+        const cached = await runtime.loadStage?.(identity);
+        if (cached && cached.status === 'complete'
+          && cached.method === LUNA_ENDPOINT_METHOD
+          && cached.cacheIdentity?.key === identity.key
+          && cached.cacheIdentity.method === identity.method) {
+          input.signal?.throwIfAborted();
+          assertSourceUnchanged(input.prepared);
+          return { ...cached, cacheIdentity: identity };
+        }
         const files = await extractFrames({
           filePath: input.prepared.source.path, frames: selection.frames, directory, signal: input.signal,
         });
@@ -659,31 +693,7 @@ export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): Lun
           intervalsUs: intervals,
           provider,
         });
-        identity = cacheIdentity({
-          stage: input.edge === 'head' ? 'start_review' : 'end_review',
-          prepared: input.prepared,
-          projectTaskScope: input.projectTaskScope,
-          contentFingerprint: input.contentFingerprint,
-          provider,
-          promptMethod: LUNA_ENDPOINT_PROMPT_METHOD,
-          motion: true,
-          images,
-          intervalsUs: intervals,
-          candidateUs: input.candidateUs,
-          speechReference: input.speechReference,
-          sourceName: input.sourceName,
-          logicalCode: input.logicalCode,
-          asrEvidenceIdentityJson: input.asrEvidenceIdentityJson,
-          asrCleaningMethod: input.asrCleaningMethod,
-        });
         enforceBudget(request.budget);
-        const cached = await runtime.loadStage?.(identity);
-        if (cached && cached.status === 'complete'
-          && cached.method === LUNA_ENDPOINT_METHOD
-          && cached.cacheIdentity?.key === identity.key
-          && cached.cacheIdentity.method === identity.method) {
-          return { ...cached, cacheIdentity: identity };
-        }
         await assertProvider(runtime);
         input.signal?.throwIfAborted();
         const labels = lunaPromptImageLabels(promptFrames);

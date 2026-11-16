@@ -1,6 +1,6 @@
 # Luna 生成边界快照与排时间约束
 
-日期：2026-11-16  
+日期：2026-11-16\
 任务：[ticket 06](../../.scratch/luna-material-boundaries/issues/06-generation-snapshot-and-scheduling.md)
 
 ## 交付内容

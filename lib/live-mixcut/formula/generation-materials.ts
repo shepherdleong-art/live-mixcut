@@ -3,9 +3,10 @@ import { isVoiceOver, slotKind } from '../scheduling/text.ts';
 import { readFormulaMaterialView, type FormulaMaterialView, type FormulaMaterialViewItem,
   type FormulaMaterialViewSource } from './material-view.ts';
 import {
-  listFormulaSourceSpeechCaches, readFormulaSourceSpeechCacheById,
+  listFormulaSourceSpeechCaches, readFormulaSourceSpeechCacheById, readFormulaSourceSpeechCacheByReference,
   type FormulaSourceSpeechCache,
 } from './speech-cache.ts';
+import { formulaLunaAsrReferenceMatches } from './luna-asr-evidence.ts';
 import type { FormulaSpeechService } from './speech-provider.ts';
 import type { FormulaGenerationRequest } from './generation.ts';
 import type { FormulaSavedAssetRanges } from './range-contract.ts';
@@ -132,6 +133,16 @@ export function captureFormulaGenerationMaterialSnapshot(db: Database.Database, 
       if (cache && fingerprints.has(cache.contentFingerprint)) extraCaches.push(cache);
     }
   }
+  const boundaries = buildFormulaGenerationBoundaryFreeze(db, projectId, batchId);
+  for (const boundary of Object.values(boundaries.byBinding)) {
+    for (const reference of [boundary.edges.start.reference, boundary.edges.end.reference]) {
+      if (reference?.kind !== 'asr') continue;
+      const cache = readFormulaSourceSpeechCacheByReference(
+        db, projectId, boundary.contentFingerprint, reference,
+      );
+      if (cache && fingerprints.has(cache.contentFingerprint)) extraCaches.push(cache);
+    }
+  }
   const sourceSpeech = [...new Map([...caches.values(), ...extraCaches]
     .filter(entry => fingerprints.has(entry.contentFingerprint))
     .map(entry => [entry.id, entry] as const)).values()]
@@ -144,7 +155,7 @@ export function captureFormulaGenerationMaterialSnapshot(db: Database.Database, 
     collectionId: view.collectionId,
     view,
     sourceSpeech,
-    boundaries: buildFormulaGenerationBoundaryFreeze(db, projectId, batchId),
+    boundaries,
   };
 }
 
@@ -228,17 +239,31 @@ export function manualRangeForGeneration(request: FormulaGenerationRequest, asse
 }
 
 export function speechCacheForGeneration(request: FormulaGenerationRequest, assetId: string,
-  contentFingerprint?: string | null): FormulaSourceSpeechCache | null {
+  contentFingerprint?: string | null, bindingId?: string | null): FormulaSourceSpeechCache | null {
   const snapshot = formulaGenerationMaterialSnapshot(request);
   if (!snapshot) return null;
   const item = snapshot.view.items.find(candidate => candidate.assetId === assetId);
   if (!item || (contentFingerprint && item.contentFingerprint !== contentFingerprint)) return null;
+  if (snapshot.structureVersion === FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION) {
+    const boundary = bindingId ? snapshot.boundaries?.byBinding[bindingId] : null;
+    const reference = boundary?.edges.start.reference?.kind === 'asr'
+      ? boundary.edges.start.reference
+      : boundary?.edges.end.reference?.kind === 'asr' ? boundary.edges.end.reference : null;
+    if (reference) {
+      return snapshot.sourceSpeech.find(entry =>
+        entry.contentFingerprint === item.contentFingerprint
+        && formulaLunaAsrReferenceMatches(entry, reference)) ?? null;
+    }
+    if (boundary?.route === 'speech_asr') return null;
+  }
   const reference = item.speechReference?.speechCacheId;
   if (reference) {
     const frozen = snapshot.sourceSpeech.find(entry => entry.id === reference);
     if (frozen) return frozen;
   }
-  return snapshot.sourceSpeech.find(entry => entry.contentFingerprint === item.contentFingerprint) ?? null;
+  return snapshot.structureVersion === LEGACY_FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION
+    ? snapshot.sourceSpeech.find(entry => entry.contentFingerprint === item.contentFingerprint) ?? null
+    : null;
 }
 
 export function formulaGenerationBoundaryForBinding(request: FormulaGenerationRequest,

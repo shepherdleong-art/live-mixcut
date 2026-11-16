@@ -19,17 +19,15 @@ import type {
   AnalysisResult,
 } from './types';
 import type { ScriptProviderRuntimeConfig } from './config';
-import { resolveStoredScriptProvider } from './store';
+import { resolveStoredScriptProvider } from './store.ts';
 import {
   chatCompletion,
   parseJsonResponse,
   buildAnalysisPrompt,
   type ChatImagePart,
   type ChatResponseMetadata,
-} from './openai-compatible';
-import { createScriptProviderRequestControl } from './request-control.ts';
-
-const DEFAULT_GEMINI_TIMEOUT_MS = 120_000;
+} from './openai-compatible.ts';
+import { geminiNativeCall } from './gemini-native.ts';
 
 interface GeminiCallOptions {
   temperature?: number;
@@ -90,76 +88,6 @@ function getApiStyle(runtime?: ScriptProviderRuntimeConfig): 'native' | 'openai-
   return runtime?.apiStyle === 'native-gemini' ? 'native' : 'openai-compatible';
 }
 
-// ── Native Gemini API call ──
-
-async function geminiNativeCall(
-  prompt: string,
-  runtime?: ScriptProviderRuntimeConfig,
-  options?: GeminiCallOptions,
-): Promise<string> {
-  const baseUrl = (runtime?.baseUrl || geminiConfig.defaultBaseUrl).replace(/\/$/, '');
-  const apiKey = runtime?.apiKey;
-  const model = runtime?.model || geminiConfig.defaultModel;
-
-  if (!apiKey) {
-    throw new Error('Gemini API Key 未配置。请在供应商配置页填写。');
-  }
-
-  const url = `${baseUrl}/v1beta/models/${model}:generateContent?key=${apiKey}`;
-
-  const parts: Array<Record<string, unknown>> = [{ text: prompt }];
-  for (const image of options?.images ?? []) {
-    // Gemini 原生 generateContent 只接受 inlineData；公司供应商的 COS URL 传输不适用于此适配器。
-    if (!image.imageBase64) throw new Error('Gemini 原生接口只支持 base64 图片输入');
-    if (image.label) parts.push({ text: image.label });
-    parts.push({ inlineData: { mimeType: image.mimeType, data: image.imageBase64 } });
-  }
-
-  const requestControl = createScriptProviderRequestControl({
-    externalSignal: options?.signal,
-    timeoutMs: options?.timeoutMs,
-    defaultTimeoutMs: DEFAULT_GEMINI_TIMEOUT_MS,
-    timeoutMessage: (timeoutMs) => `Gemini (native) 请求超时（${timeoutMs}ms）`,
-  });
-  try {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts }],
-        generationConfig: {
-          temperature: options?.temperature ?? 0.7,
-          maxOutputTokens: options?.maxTokens ?? runtime?.maxTokens ?? geminiConfig.maxTokens,
-        },
-      }),
-      signal: requestControl.signal,
-    });
-
-    if (!res.ok) {
-      const errText = await res.text();
-      throw new Error(`Gemini (native) error ${res.status}: ${errText.slice(0, 500)}`);
-    }
-
-    const data = await res.json() as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-      modelVersion?: string;
-    };
-    options?.onResponseMetadata?.({
-      requestedModel: model,
-      responseModel: typeof data.modelVersion === 'string' ? data.modelVersion : null,
-      httpStatus: res.status,
-      requestId: res.headers.get('x-request-id'),
-    });
-    const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    if (!rawText.trim()) throw new Error('Gemini 返回了空响应');
-    return rawText;
-  } catch (error) {
-    return requestControl.rethrow(error);
-  } finally {
-    requestControl.dispose();
-  }
-}
-
 // ── Unified call (routes to native or openai-compatible) ──
 
 async function geminiCall(
@@ -187,7 +115,7 @@ async function geminiCall(
 
   // Native path: combine system + user into a single prompt (Gemini native doesn't have system role)
   const combined = `${systemPrompt}\n\n${userPrompt}`;
-  return geminiNativeCall(combined, runtime, options);
+  return geminiNativeCall(geminiConfig, combined, runtime, options);
 }
 
 // ── Public API ──

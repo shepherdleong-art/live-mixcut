@@ -27,37 +27,55 @@ function parsedStage(value: string): FormulaLunaStageFact | null {
   }
 }
 
+/** Compare content-bearing identity fields only; legacy source stat and JPEG hashes are not cache inputs. */
+function sameContentIdentity(left: LunaStageCacheIdentity, right: LunaStageCacheIdentity): boolean {
+  if (left.method !== right.method || left.stage !== right.stage
+    || left.projectTaskScope !== right.projectTaskScope
+    || left.contentFingerprint !== right.contentFingerprint
+    || JSON.stringify(left.videoStream) !== JSON.stringify(right.videoStream)
+    || JSON.stringify(left.provider) !== JSON.stringify(right.provider)
+    || JSON.stringify(left.methods) !== JSON.stringify(right.methods)) return false;
+  const leftInputs = left.inputs;
+  const rightInputs = right.inputs;
+  if (leftInputs.speechSha256 !== rightInputs.speechSha256
+    || leftInputs.promptInputsSha256 !== rightInputs.promptInputsSha256
+    || leftInputs.asrEvidenceSha256 !== rightInputs.asrEvidenceSha256
+    || JSON.stringify(leftInputs.intervalsUs) !== JSON.stringify(rightInputs.intervalsUs)
+    || JSON.stringify(leftInputs.frameTimesUs) !== JSON.stringify(rightInputs.frameTimesUs)
+    || leftInputs.candidateUs !== rightInputs.candidateUs) return false;
+  return leftInputs.frameSourcePtsUs === undefined || rightInputs.frameSourcePtsUs === undefined
+    || JSON.stringify(leftInputs.frameSourcePtsUs) === JSON.stringify(rightInputs.frameSourcePtsUs);
+}
+
 /**
  * Content-keyed stage lookup used by the Luna service before its provider call.
  * Corrupt or identity-mismatched rows are misses; they are never promoted into facts.
  */
 export function loadFormulaLunaStageCache(db: Database.Database, projectId: string,
   identity: LunaStageCacheIdentity): FormulaLunaStageFact | null {
-  const row = db.prepare(`SELECT factJson,identityJson FROM live_mixcut_formula_luna_stage_cache
-    WHERE projectId=? AND projectTaskScope=? AND contentFingerprint=? AND stage=? AND cacheKey=?`)
-    .get(projectId, identity.projectTaskScope, identity.contentFingerprint,
-      identity.stage === 'coarse' ? 'coarse' : identity.stage, identity.key) as StageRow | undefined;
-  if (!row) return null;
-  let storedIdentity: LunaStageCacheIdentity;
-  try {
-    storedIdentity = JSON.parse(row.identityJson) as LunaStageCacheIdentity;
-  } catch {
-    return null;
+  const rows = db.prepare(`SELECT factJson,identityJson FROM live_mixcut_formula_luna_stage_cache
+    WHERE projectId=? AND projectTaskScope=? AND contentFingerprint=? AND stage=?
+    ORDER BY createdAt DESC, rowid DESC`)
+    .all(projectId, identity.projectTaskScope, identity.contentFingerprint,
+      identity.stage === 'coarse' ? 'coarse' : identity.stage) as StageRow[];
+  for (const row of rows) {
+    let storedIdentity: LunaStageCacheIdentity;
+    try {
+      storedIdentity = JSON.parse(row.identityJson) as LunaStageCacheIdentity;
+    } catch {
+      continue;
+    }
+    if (!sameContentIdentity(storedIdentity, identity)) continue;
+    const fact = parsedStage(row.factJson);
+    if (!fact || fact.status !== 'complete') continue;
+    return { ...fact, cacheIdentity: identity };
   }
-  if (storedIdentity.method !== identity.method || storedIdentity.key !== identity.key
-    || storedIdentity.stage !== identity.stage
-    || JSON.stringify(storedIdentity) !== JSON.stringify(identity)) return null;
-  const fact = parsedStage(row.factJson);
-  if (!fact || fact.status !== 'complete' || fact.cacheIdentity?.key !== identity.key) return null;
-  return fact;
+  return null;
 }
 
 export function hasFormulaLunaStageCache(db: Database.Database, projectId: string,
   identity: LunaStageCacheIdentity): boolean {
-  return Boolean(db.prepare(`SELECT 1 FROM live_mixcut_formula_luna_stage_cache
-    WHERE projectId=? AND projectTaskScope=? AND contentFingerprint=? AND stage=? AND cacheKey=?
-      AND identityJson=?`).get(projectId, identity.projectTaskScope, identity.contentFingerprint,
-    identity.stage, identity.key, JSON.stringify(identity)));
+  return Boolean(loadFormulaLunaStageCache(db, projectId, identity));
 }
 
 /** Only validated complete stage facts are retained; failed/cancelled calls remain retryable. */

@@ -44,6 +44,7 @@ function consumeResponsesEvent(
   payload: string,
   onTextDelta: (accumulated: string) => void,
   onReasoningDelta: (accumulated: string) => void,
+  onResponseIdentity: (identity: { id: string | null; model: string | null }) => void,
 ): void {
   let event: Record<string, unknown>;
   try {
@@ -53,6 +54,13 @@ function consumeResponsesEvent(
   }
 
   const type = String(event.type || '');
+  if (event.response && typeof event.response === 'object') {
+    const response = event.response as { id?: unknown; model?: unknown };
+    onResponseIdentity({
+      id: typeof response.id === 'string' ? response.id : null,
+      model: typeof response.model === 'string' ? response.model : null,
+    });
+  }
   if (type === 'response.output_text.delta') {
     onTextDelta(String(event.delta || ''));
     return;
@@ -75,9 +83,11 @@ async function readResponsesText(
   body: ReadableStream<Uint8Array>,
   signal: AbortSignal,
   callbacks: ResponsesReadOptions,
-): Promise<string> {
+): Promise<{ text: string; responseModel: string | null; responseId: string | null }> {
   let text = '';
   let reasoning = '';
+  let responseModel: string | null = null;
+  let responseId: string | null = null;
   await readSseStream(body, signal, {
     onLine: (payload) => consumeResponsesEvent(
       payload,
@@ -89,9 +99,13 @@ async function readResponsesText(
         reasoning += delta;
         callbacks.onReasoningDelta?.(reasoning);
       },
+      identity => {
+        if (identity.id) responseId = identity.id;
+        if (identity.model) responseModel = identity.model;
+      },
     ),
   });
-  return text;
+  return { text, responseModel, responseId };
 }
 
 export async function chatCompletion(
@@ -143,20 +157,19 @@ export async function chatCompletion(
       const errorText = await response.text();
       throw new Error(`${config.name} (openai-responses) error ${response.status}: ${errorText.slice(0, 500)}`);
     }
-    options.onResponseMetadata?.({
-      requestedModel: model,
-      responseModel: null,
-      httpStatus: response.status,
-      requestId: response.headers.get('x-request-id'),
-    });
-
     if (!response.body) throw new Error('OpenAI Responses 返回了空响应流');
-    const rawText = await readResponsesText(response.body, requestControl.signal, {
+    const streamed = await readResponsesText(response.body, requestControl.signal, {
       onTextDelta: options.onTextDelta,
       onReasoningDelta: options.onReasoningDelta,
     });
-    if (!rawText.trim()) throw new Error(`${config.name} (openai-responses) 返回了空响应`);
-    return rawText;
+    options.onResponseMetadata?.({
+      requestedModel: model,
+      responseModel: streamed.responseModel,
+      httpStatus: response.status,
+      requestId: response.headers.get('x-request-id') ?? streamed.responseId,
+    });
+    if (!streamed.text.trim()) throw new Error(`${config.name} (openai-responses) 返回了空响应`);
+    return streamed.text;
   } catch (error) {
     return requestControl.rethrow(error);
   } finally {

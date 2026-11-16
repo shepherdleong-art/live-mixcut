@@ -24,7 +24,9 @@ import type {
   LunaEndpointStageInput,
 } from '../lib/media-core/luna-boundary/service.ts';
 import type { LunaPreparedVideo } from '../lib/media-core/luna-boundary/probe.ts';
-import { loadFormulaLunaStageCache } from '../lib/live-mixcut/formula/material-luna-boundary-store.ts';
+import {
+  loadFormulaLunaStageCache, saveFormulaLunaBindingDecision,
+} from '../lib/live-mixcut/formula/material-luna-boundary-store.ts';
 
 const US = 1_000_000;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'luna-material-orchestration-'));
@@ -418,6 +420,63 @@ try {
     endReview: { total: 1, done: 1, failed: 0, reused: 1 },
     final: { total: 1, done: 1, failed: 0, reused: 1 },
   });
+
+  let mutationSequence = 0;
+  const mutateLatestDecision = (bindingId: string, mutate: (facts: Record<string, unknown>) => void) => {
+    const row = db.prepare(`SELECT collectionId,contentFingerprint,inputFingerprint,decisionKey,factsJson,analysisId
+      FROM live_mixcut_formula_luna_binding_decisions
+      WHERE bindingId=? ORDER BY revision DESC LIMIT 1`).get(bindingId) as {
+        collectionId: string; contentFingerprint: string; inputFingerprint: string; decisionKey: string;
+        factsJson: string; analysisId: string | null;
+      };
+    const facts = JSON.parse(row.factsJson) as Record<string, unknown>;
+    mutate(facts);
+    saveFormulaLunaBindingDecision(db, {
+      projectId: 'p', batchId: fixture.batchId, collectionId: row.collectionId, bindingId,
+      contentFingerprint: row.contentFingerprint, inputFingerprint: row.inputFingerprint,
+      decisionKey: `mutant-${++mutationSequence}`,
+      facts: facts as unknown as import('../lib/media-core/effective-boundary-policy.ts').VideoAutomaticBoundaryFacts,
+      analysisId: row.analysisId, assertActive: () => {}, assertCurrent: () => {},
+    });
+    notes = readFormulaMaterialNotes(db, 'p', fixture.batchId);
+  };
+  const methodUpgrades: Array<[string, (methods: Record<string, unknown>) => void]> = [
+    ['prompt', methods => { methods.prompt = 'luna-edge-prompt/0'; }],
+    ['sampling', methods => { methods.sampling = 'luna-boundary-sampling/0'; }],
+    ['parser', methods => { methods.parser = 'luna-boundary-parser/0'; }],
+  ];
+  for (const [label, mutateMethod] of methodUpgrades) {
+    mutateLatestDecision(fixture.binding.id, facts => {
+      mutateMethod((facts.cacheIdentity as { methods: Record<string, unknown> }).methods);
+    });
+    notes = await organizeFormulaMaterialNotes(db, 'p', fixture.batchId, {
+      expectedRevision: notes.revision,
+      lunaBoundary: { stages },
+    }, model);
+    assert.equal(notes.run?.progress.boundary.final.reused, 0,
+      `${label} method upgrade must invalidate a complete binding decision`);
+  }
+  mutateLatestDecision(fixture.binding.id, facts => {
+    (facts.cacheIdentity as { provider: { model: string } }).provider.model = 'GPT-5-6-Luna-Changed';
+  });
+  notes = await organizeFormulaMaterialNotes(db, 'p', fixture.batchId, {
+    expectedRevision: notes.revision,
+    lunaBoundary: { stages },
+  }, model);
+  assert.equal(notes.run?.progress.boundary.final.reused, 0,
+    'model configuration upgrade must invalidate a complete binding decision');
+  mutateLatestDecision(fixture.binding.id, facts => {
+    facts.status = 'needs_manual';
+    facts.renderRangeUs = null;
+    facts.pendingReasons = ['fixture needs manual'];
+    (facts.cacheIdentity as { methods: Record<string, unknown> }).methods.parser = 'stale-parser/0';
+  });
+  notes = await organizeFormulaMaterialNotes(db, 'p', fixture.batchId, {
+    expectedRevision: notes.revision,
+    lunaBoundary: { stages },
+  }, model);
+  assert.equal(notes.run?.progress.boundary.final.reused, 0,
+    'method upgrades also invalidate a needs-manual decision');
 
   // Same content, same asset, two bindings with different prompt inputs must
   // retain distinct binding-level decisions rather than last-write-wins.

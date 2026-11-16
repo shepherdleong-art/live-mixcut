@@ -19,6 +19,8 @@ import {
   type VideoAutomaticBoundaryReference,
 } from '../../media-core/effective-boundary-policy.ts';
 import type { VideoEffectiveBoundary } from '../../media-core/adapters/video-analysis.ts';
+import type { FormulaSourceSpeechCache } from './speech-cache.ts';
+import { formulaLunaAsrReferenceMatches } from './luna-asr-evidence.ts';
 import { readFormulaAssetRanges } from './asset-ranges.ts';
 import type { FormulaSavedAssetRanges } from './range-contract.ts';
 import { readFormulaMaterialNotes, type FormulaMaterialNoteItem } from './material-notes.ts';
@@ -456,7 +458,7 @@ export function frozenBoundaryIsGenerationReady(state: FormulaFrozenBoundary | n
 export function formulaGenerationBoundaryGap(
   snapshot: {
     boundaries?: FormulaGenerationBoundaryFreeze;
-    sourceSpeech?: Array<{ contentFingerprint: string; status: string; words: unknown[] }>;
+    sourceSpeech?: FormulaSourceSpeechCache[];
     view: { items: Array<{
       available: boolean;
       contentFingerprint: string;
@@ -478,8 +480,7 @@ export function formulaGenerationBoundaryGap(
       const key = `${source.bindingId}:${code}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      const state = snapshot.boundaries?.byBinding[source.bindingId]
-        ?? snapshot.boundaries?.byAsset[source.assetId] ?? null;
+      const state = snapshot.boundaries?.byBinding[source.bindingId] ?? null;
       if (!frozenBoundaryIsGenerationReady(state)) {
         missingByCode[code] = (missingByCode[code] ?? 0) + 1;
         missingSources += 1;
@@ -488,7 +489,8 @@ export function formulaGenerationBoundaryGap(
       if (state!.version === 'luna_boundary_facts' && state!.route === 'speech_asr') {
         const frozenSpeech = snapshot.sourceSpeech?.some(entry =>
           entry.contentFingerprint === item.contentFingerprint && entry.status === 'transcribed'
-          && entry.words.length > 0);
+          && entry.words.length > 0
+          && formulaLunaAsrReferenceMatches(entry, state!.edges.start.reference ?? state!.edges.end.reference));
         if (!frozenSpeech) {
           missingByCode[code] = (missingByCode[code] ?? 0) + 1;
           missingSources += 1;
@@ -501,4 +503,3 @@ export function formulaGenerationBoundaryGap(
     missingByCode, missingSources,
   };
 }
-

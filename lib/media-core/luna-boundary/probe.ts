@@ -41,6 +41,7 @@ export interface LunaPreparedVideo {
 interface ProbeStream {
   start_time?: string;
   duration?: string;
+  nb_frames?: string;
   avg_frame_rate?: string;
   r_frame_rate?: string;
   time_base?: string;
@@ -54,10 +55,16 @@ interface ProbeFrame {
   pkt_duration_time?: string;
 }
 
+interface ProbePacket {
+  pts_time?: string;
+  duration_time?: string;
+}
+
 interface ProbeJson {
   streams?: ProbeStream[];
   format?: { duration?: string };
   frames?: ProbeFrame[];
+  packets?: ProbePacket[];
 }
 
 function abortError(): Error {
@@ -126,6 +133,54 @@ async function readProbeJson(filePath: string, signal?: AbortSignal): Promise<Pr
   });
 }
 
+async function readStreamProbeJson(filePath: string, signal?: AbortSignal,
+  includePackets = false): Promise<ProbeJson> {
+  signal?.throwIfAborted();
+  const args = [
+    '-v', 'error',
+    '-select_streams', 'v:0',
+    '-show_streams',
+    ...(includePackets ? ['-show_packets'] : []),
+    '-show_entries',
+    `stream=start_time,duration,nb_frames,avg_frame_rate,r_frame_rate,time_base,width,height:format=duration${includePackets ? ':packet=pts_time,duration_time' : ''}`,
+    '-of', 'json',
+    filePath,
+  ];
+  return new Promise<ProbeJson>((resolve, reject) => {
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+    const { child } = spawnMediaProcess(resolveFfprobePath(), args, signal);
+    const finish = (error?: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (error) reject(error);
+      else resolve(JSON.parse(stdout) as ProbeJson);
+    };
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      finish(new Error(`Luna 视频流时长取证超时（${FFPROBE_TIMEOUT_MS}ms）`));
+    }, FFPROBE_TIMEOUT_MS);
+    child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString(); });
+    child.stderr.on('data', (chunk: Buffer) => { stderr = (stderr + chunk.toString()).slice(-4000); });
+    child.once('error', error => finish(error));
+    child.once('close', code => {
+      if (signal?.aborted) { finish(abortError()); return; }
+      if (code !== 0) {
+        finish(new Error(`Luna 视频流时长取证失败（ffprobe ${code}）：${stderr.slice(-1200)}`));
+        return;
+      }
+      try {
+        JSON.parse(stdout);
+        finish();
+      } catch {
+        finish(new Error('Luna 视频流时长取证失败：ffprobe 未返回有效 JSON'));
+      }
+    });
+  });
+}
+
 function median(values: readonly number[]): number {
   if (!values.length) return 0;
   const ordered = values.slice().sort((left, right) => left - right);
@@ -140,6 +195,74 @@ function sourceIdentity(filePath: string): LunaSourceIdentity {
 
 function sameIdentity(left: LunaSourceIdentity, right: LunaSourceIdentity): boolean {
   return left.size === right.size && left.mtimeMs === right.mtimeMs;
+}
+
+export interface LunaVideoStreamTiming {
+  containerStartUs: number | null;
+  sourceStartUs: number;
+  sourceEndUs: number;
+  durationUs: number;
+  frameRate: number | null;
+  variableFrameRate: boolean | null;
+  frameCount: number;
+  timeBase: string | null;
+  width: number;
+  height: number;
+}
+
+/** Probe only the first video stream; never let a longer audio track extend the usable end. */
+export async function probeLunaVideoStreamTiming(input: {
+  filePath: string;
+  signal?: AbortSignal;
+}): Promise<LunaVideoStreamTiming> {
+  input.signal?.throwIfAborted();
+  const before = sourceIdentity(input.filePath);
+  let json = await readStreamProbeJson(input.filePath, input.signal);
+  input.signal?.throwIfAborted();
+  if (!sameIdentity(before, sourceIdentity(input.filePath))) {
+    throw new Error('原片在 Luna 视频流时长取证期间发生变化，已停止使用该证据');
+  }
+  const stream = json.streams?.[0];
+  if (!stream) throw new Error('Luna 边界输入没有可读取的视频流');
+
+  const declaredDuration = finiteNumber(stream.duration);
+  let durationUs = declaredDuration !== null && declaredDuration > 0
+    ? Math.round(declaredDuration * US) : null;
+  const containerStartUs = finiteNumber(stream.start_time) !== null
+    ? Math.round(finiteNumber(stream.start_time)! * US) : null;
+  let sourceStartUs = containerStartUs ?? 0;
+  if (durationUs === null) {
+    json = await readStreamProbeJson(input.filePath, input.signal, true);
+    input.signal?.throwIfAborted();
+    if (!sameIdentity(before, sourceIdentity(input.filePath))) {
+      throw new Error('原片在 Luna 视频流时长取证期间发生变化，已停止使用该证据');
+    }
+    const packets = (json.packets ?? []).map(packet => ({
+      ptsUs: finiteNumber(packet.pts_time),
+      durationUs: finiteNumber(packet.duration_time),
+    })).filter((packet): packet is { ptsUs: number; durationUs: number | null } => packet.ptsUs !== null)
+      .sort((left, right) => left.ptsUs - right.ptsUs);
+    if (!packets.length) throw new Error('Luna 边界输入没有可读取的视频包时间');
+    sourceStartUs = Math.round(packets[0].ptsUs * US);
+    const last = packets.at(-1)!;
+    const lastDuration = last.durationUs ?? (packets.length > 1
+      ? last.ptsUs - packets[packets.length - 2].ptsUs : 0);
+    durationUs = Math.max(1, Math.round((last.ptsUs + lastDuration) * US) - sourceStartUs);
+  }
+  if (!(durationUs > 0)) throw new Error('Luna 边界输入的视频流时长无效');
+  const frameCount = Number.parseInt(stream.nb_frames ?? '', 10);
+  return {
+    containerStartUs,
+    sourceStartUs,
+    sourceEndUs: sourceStartUs + durationUs,
+    durationUs,
+    frameRate: fraction(stream.avg_frame_rate) ?? fraction(stream.r_frame_rate),
+    variableFrameRate: null,
+    frameCount: Number.isSafeInteger(frameCount) && frameCount > 0 ? frameCount : 0,
+    timeBase: stream.time_base?.trim() || null,
+    width: Number(stream.width) || 0,
+    height: Number(stream.height) || 0,
+  };
 }
 
 /**

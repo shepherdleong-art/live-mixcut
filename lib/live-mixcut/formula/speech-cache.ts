@@ -17,6 +17,7 @@ import type { FormulaSourceSpeech } from './source-speech.ts';
 import { readFormulaEffectiveMaterialVoices } from './material-effective-voice.ts';
 import { getFormulaCollection } from './collection-store.ts';
 import { readFormulaMaterialSpeechReferencesForCollection } from './material-speech-reference.ts';
+import { formulaLunaAsrReferenceMatches } from './luna-asr-evidence.ts';
 
 export type FormulaSpeechCacheStatus = 'transcribed' | 'no_speech' | 'no_audio_stream';
 export interface FormulaSourceSpeechCache {
@@ -68,6 +69,18 @@ export function readFormulaSourceSpeechCacheById(db: Database.Database, projectI
   const row = db.prepare('SELECT * FROM live_mixcut_formula_source_speech_cache WHERE projectId=? AND id=?')
     .get(projectId, id) as CacheRow | undefined;
   return row ? toCache(row) : null;
+}
+
+/** Resolve the exact ASR row named by a frozen boundary reference, never by content alone. */
+export function readFormulaSourceSpeechCacheByReference(db: Database.Database, projectId: string,
+  contentFingerprint: string, reference: import('../../media-core/effective-boundary-policy.ts')
+    .VideoAutomaticBoundaryReference | null | undefined): FormulaSourceSpeechCache | null {
+  if (!reference || reference.kind !== 'asr') return null;
+  const rows = db.prepare(`SELECT * FROM live_mixcut_formula_source_speech_cache
+    WHERE projectId=? AND contentFingerprint=? ORDER BY createdAt, rowid`)
+    .all(projectId, contentFingerprint) as CacheRow[];
+  const entry = rows.map(toCache).find(candidate => formulaLunaAsrReferenceMatches(candidate, reference));
+  return entry ?? null;
 }
 
 /** 拍摄口令是原片事实：配置关闭/更换后仍可复用最近成功识别，当前服务结果优先。 */

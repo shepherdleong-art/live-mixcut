@@ -20,6 +20,7 @@ import { getFormulaCollection } from './collection-store.ts';
 import { readFormulaLunaBindingDecisions } from './material-luna-boundary-store.ts';
 import { formulaLunaAsrReference, formulaLunaVoice } from './luna-boundary-orchestration.ts';
 import { alignRangeInwardToFrames } from '../../media-core/render-contract.ts';
+import { boundaryBindingInputMismatches } from './boundary-inputs.ts';
 
 export interface FormulaMaterialAnalysis {
   id: string;
@@ -261,12 +262,13 @@ export function formulaMaterialAnalysisGap(db: Database.Database, projectId: str
       const expectedSource = formulaLunaVoice(currentVoice?.status ?? 'unknown',
         currentVoice?.source ?? 'unknown').source;
       const asrReference = formulaLunaAsrReference(caches.get(binding.contentFingerprint));
-      const current = decision.facts.bindingInputs;
-      if (current.speechType === expectedSpeechType
-        && current.speechTypeSource === expectedSource
-        && current.plannedLine === (currentVoice?.plannedLine ?? null)
-        && current.manualRangeRevision === null
-        && (decision.facts.asr.reference?.cacheKey ?? null) === (asrReference?.cacheKey ?? null)) continue;
+      if (boundaryBindingInputMismatches(decision.facts, {
+        speechType: expectedSpeechType,
+        speechTypeSource: expectedSource,
+        plannedLine: currentVoice?.plannedLine ?? null,
+        asrReference,
+        manualRangeRevision: null,
+      }).length === 0) continue;
     }
     // A new versioned decision that is not complete must fail closed. Do not
     // replace it with the legacy local rule.

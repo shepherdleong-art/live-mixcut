@@ -20,7 +20,10 @@ import {
 } from './pipeline-v2.ts';
 import { verifyFormulaCandidateCached, recheckFormulaCandidateCached } from './candidate-cache.ts';
 import { formulaSourceSpeechFromCache, readFormulaSourceSpeechCache } from './speech-cache.ts';
-import { plannedLineForGeneration, speechCacheForGeneration, formulaGenerationMaterialSnapshot } from './generation-materials.ts';
+import {
+  plannedLineForGeneration, speechCacheForGeneration, formulaGenerationMaterialSnapshot,
+  formulaGenerationBoundaryForBinding, FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION,
+} from './generation-materials.ts';
 import { buildFormulaSchedulePlan, readFormulaScheduleInput, readFormulaScheduleStage, readFormulaScheduleStageResult,
   scheduleScriptOf, verifyFormulaScheduleFiles, withFormulaFrozenActions, type FormulaScheduleStageResult } from './schedule.ts';
 import { measureFormulaScheduleAudioLoudness } from './schedule-audio-loudness.ts';
@@ -335,7 +338,25 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
         const plannedLine = plannedLineForGeneration(request, source.assetId);
         let result = (() => {
           // 新快照已经冻结识别原文和逐字时间；执行只认快照，不读今天的缓存表。
-          const frozen = !source.manualSpeech ? speechCacheForGeneration(request, source.assetId, source.contentFingerprint) : null;
+          const snapshot = formulaGenerationMaterialSnapshot(request);
+          const item = snapshot?.view.items.find(candidateItem => candidateItem.assetId === source.assetId);
+          const frozenBindingId = source.bindingId ?? item?.sources
+            .find(candidateSource => candidateSource.sourceId === candidate.sourceId)?.bindingId ?? null;
+          const frozen = !source.manualSpeech
+            ? speechCacheForGeneration(request, source.assetId, source.contentFingerprint, frozenBindingId)
+            : null;
+          const frozenBoundary = formulaGenerationBoundaryForBinding(request, frozenBindingId);
+          const needsExactSpeech = !source.manualSpeech && (
+            frozenBoundary?.route === 'speech_asr'
+            || (snapshot?.structureVersion === FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION
+              && !frozenBindingId
+              && Object.values(snapshot.boundaries?.byBinding ?? {})
+                .some(boundary => boundary.assetId === source.assetId && boundary.route === 'speech_asr'))
+          );
+          if (!frozen && needsExactSpeech) {
+            throw new BatchDomainError('conflict',
+              '冻结的口播边界找不到对应 ASR 证据，不能改用同内容的另一条转写；请重新生成请求');
+          }
           if (frozen) return formulaSourceSpeechFromCache(frozen, source.assetId, candidate.sourceId, plannedLine);
           // 「分析素材」已经识别过同一内容、同一服务：直接复用，不再调识别服务。
           const identity = !source.manualSpeech && source.service?.configured ? JSON.stringify(source.service.identity) : null;

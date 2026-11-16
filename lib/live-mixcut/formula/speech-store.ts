@@ -9,6 +9,7 @@ import type { FormulaGenerationRequest } from './generation.ts';
 import type { FormulaSourceSpeech } from './source-speech.ts';
 import type { FormulaSpeechService } from './speech-provider.ts';
 import type { FormulaSavedManualSpeech } from './manual-speech.ts';
+import { formulaGenerationSourceForAsset } from './generation-materials.ts';
 
 export interface FormulaSpeechStage {
   id: string; selectionStageId: string; assetId: string; contentFingerprint: string; revision: number;
@@ -32,9 +33,11 @@ export function queueFormulaSpeech(db: Database.Database, projectId: string, bat
       .get(stage.id, assetId) as FormulaSpeechStage | undefined;
     if (!row) {
       const manual = request.input.manualSpeech?.find(item => item.assetId === assetId && item.contentFingerprint === candidate.contentFingerprint);
+      const logicalCode = selection.slots.find(slot => slot.assetId === assetId)?.logicalCode ?? null;
+      const bindingId = formulaGenerationSourceForAsset(request, assetId, logicalCode)?.bindingId ?? null;
       row = { id: randomUUID(), selectionStageId: stage.id, assetId, contentFingerprint: candidate.contentFingerprint, revision: 1,
         inputJson: JSON.stringify({ formatVersion: 1, service: manual ? null : request.input.speechService ?? null,
-          ...(manual ? { manualSpeech: manual } : {}) }) };
+          bindingId, ...(manual ? { manualSpeech: manual } : {}) }) };
       db.prepare(`INSERT INTO live_mixcut_formula_speech_stages (id,selectionStageId,assetId,contentFingerprint,revision,inputJson,createdAt)
         VALUES (?,?,?,?,?,?,?)`).run(row.id, row.selectionStageId, assetId, row.contentFingerprint, row.revision, row.inputJson, new Date().toISOString());
     }
@@ -43,12 +46,19 @@ export function queueFormulaSpeech(db: Database.Database, projectId: string, bat
   }
 }
 
-export function readFormulaSpeechStage(db: Database.Database, id: string): FormulaSpeechStage & { service: FormulaSpeechService | null; manualSpeech: FormulaSavedManualSpeech | null } {
+export function readFormulaSpeechStage(db: Database.Database, id: string): FormulaSpeechStage & {
+  service: FormulaSpeechService | null;
+  manualSpeech: FormulaSavedManualSpeech | null;
+  bindingId: string | null;
+} {
   const row = db.prepare('SELECT * FROM live_mixcut_formula_speech_stages WHERE id=?').get(id) as FormulaSpeechStage | undefined;
   if (!row) throw new BatchDomainError('not_found', '原声检查任务不存在');
   const input = JSON.parse(row.inputJson);
   if (input.formatVersion !== 1) throw new BatchDomainError('conflict', '不支持这次原声检查的输入版本');
-  return { ...row, service: input.service, manualSpeech: input.manualSpeech ?? null };
+  return {
+    ...row, service: input.service, manualSpeech: input.manualSpeech ?? null,
+    bindingId: typeof input.bindingId === 'string' && input.bindingId ? input.bindingId : null,
+  };
 }
 
 /** 只复用同项目、同内容、同处理/服务输入的成功依据；使用方仍须核验当前原片。 */

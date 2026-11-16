@@ -623,6 +623,13 @@ try {
   assert.equal(s05Facts?.asr.cleaned?.text, '这沙发啊看着像一万块的其实你猜多少钱');
   assert.equal(s06Facts?.asr.cleaned?.text, '买沙发踩过坑的先别划走');
   assert.equal(s07Facts?.asr.cleaned?.text, '正在选客厅沙发的这条看完能省3000');
+  speechNotes = await organizeFormulaMaterialNotes(db, 'p', speechBatch, {
+    expectedRevision: speechNotes.revision,
+    lunaBoundary: { stages: fixtureStages(speechCalls, new Map()) },
+  }, workflowModel);
+  assert.deepEqual(speechCalls, { prepare: 0, coarse: 0, head: 0, tail: 0 });
+  assert.equal(speechNotes.run?.progress.boundary.final.reused, 3,
+    'all three ASR-only decisions reuse without visual-stage or provider calls');
   assert(s05Facts?.route === 'speech_asr' && s06Facts?.route === 'speech_asr'
     && s07Facts?.route === 'speech_asr');
 
