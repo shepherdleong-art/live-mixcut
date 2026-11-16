@@ -209,6 +209,8 @@ node .scratch\luna-material-boundaries\09-usage-evidence\compare-runs.mjs
 
 测试结果：`luna-09 usage evidence lib: all assertions passed`。主轮/重复轮各 50 次请求全部成功；HTTP 200；0 重试。
 
+合并后复验：`git merge spec/luna-material-boundaries`（integration tip `8db33b1`）无冲突，merge commit `473728a`。合并差异只涉及边界事实/usableRanges，未改 `classifyVideoMaterialFolders`、`buildVideoFolderClassificationPrompt` 或用途词表；因此没有重跑 100 次正式对照。复验结果：`npx tsc --noEmit` 通过；`luna-09-usage-evidence-lib.test.ts` 1/1；focused ESLint 无 findings；合并后单次分类冒烟仍返回 S07 的 `hook_opening` + `speech_opening`；integration 的 `live-mixcut-boundary-facts-contract.test.ts` 1/1。
+
 ### 证据文件
 
 - [逐样本完整表](tables.md)

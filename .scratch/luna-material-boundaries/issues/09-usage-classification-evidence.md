@@ -52,3 +52,4 @@ Blocked by: none
 - **检查**：`node scripts/live-mixcut-port/run-tests.mjs scripts/luna-09-usage-evidence-lib.test.ts` → 1/1 通过；`npx tsc --noEmit` → 通过；focused ESLint 无输出（无 findings）。生产数据根未被使用；运行前清除 `LIVE_MIXCUT_DATA_ROOT`，`CREATIVE_STUDIO_DATA_ROOT` 断言为隔离 `db-snapshot`。
 - **未完成原因**：缺一条人工在推理前确认的真实明确促销正例（实际优惠、券、立减、到手价或购买行动），以及对应人工参考。**Execution 保持 claimed（不设 resolved）**，不阻塞边界实施，不授权更换分类器或全量重归类。
 - **提交**：`775ca61`（`t09: 补验钩子痛点促销的声音证据`）。
+- **合并复验**：`git merge spec/luna-material-boundaries`（integration tip `8db33b1`）无冲突，merge commit `473728a`。合并差异只涉及边界事实/usableRanges，未改补归类函数、提示词或用途词表；未重跑 100 次正式对照。合并后 `npx tsc --noEmit` 通过，`luna-09-usage-evidence-lib.test.ts` 1/1，focused ESLint 无 findings，S07 单次分类冒烟仍为 hook+speech，`live-mixcut-boundary-facts-contract.test.ts` 1/1。
