@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: claimed
+Execution: resolved
 Blocked by: 01
 
 # 03 · 实现口播分流与逐端确定性取段
@@ -22,14 +22,14 @@ Blocked by: 01
 
 ## 验收条件
 
-- [ ] 复核 0–7.80 得到 1.00–6.80；复核 2.40–8.00 得到 3.40–7.00；重复运行不再内缩（T01、T02）。
-- [ ] 使用冻结 ASR 词级数据，S05、S06、S07 分别为 2.51–6.31、2.08–5.12、1.64–5.40，正式台词保留（T03）。
-- [ ] S07 无明确口令仍走 ASR，不能回到早期已废弃的额外一秒诊断。
-- [ ] ASR 原文与计划台词不一致时以实际原声为准；普通 OK／好／开始不因单关键词误切非口播（T04）。
-- [ ] 非口播双端口令、仅开拍、仅停拍、无口令分别计算正确，口令端偏移始终为零；混合后无效范围不会扩大（T05）。
-- [ ] 无音轨、未配置、识别失败、时间非法、口播身份未知分别显示正确状态；口播缺词时间不伪造结果（T06）。
-- [ ] 12／13 完整帧临界、非帧对齐入点、反向范围和明确不确定输出正确处理（T07）。
-- [ ] 人工有效片段优先；即使与台词或动作冲突，合法人工范围仍可保存。
+- [x] 复核 0–7.80 得到 1.00–6.80；复核 2.40–8.00 得到 3.40–7.00；重复运行不再内缩（T01、T02）。
+- [x] 使用冻结 ASR 词级数据，S05、S06、S07 分别为 2.51–6.31、2.08–5.12、1.64–5.40，正式台词保留（T03）。
+- [x] S07 无明确口令仍走 ASR，不能回到早期已废弃的额外一秒诊断。
+- [x] ASR 原文与计划台词不一致时以实际原声为准；普通 OK／好／开始不因单关键词误切非口播（T04）。
+- [x] 非口播双端口令、仅开拍、仅停拍、无口令分别计算正确，口令端偏移始终为零；混合后无效范围不会扩大（T05）。
+- [x] 无音轨、未配置、识别失败、时间非法、口播身份未知分别显示正确状态；口播缺词时间不伪造结果（T06）。
+- [x] 12／13 完整帧临界、非帧对齐入点、反向范围和明确不确定输出正确处理（T07）。
+- [x] 人工有效片段优先；即使与台词或动作冲突，合法人工范围仍可保存。
 
 ## 验证与导航
 
@@ -44,3 +44,21 @@ Blocked by: 01
 ## Comments
 
 2026-11-16：用户最后确认“口播素材不用砍，继续沿用 ASR 口播取段”，此规则优先于此前对无口令素材的一般表述。
+
+2026-11-16：已实现并提交到 `spec/luna-03`，实现提交 `9861fd7`；随后合并 integration tip `17f1ecf`，合并提交 `b258f74`。
+
+- 新增单一确定性入口 `lib/live-mixcut/formula/effective-boundary-decision.ts`：人工范围先分流；口播身份未知直接留缺口；确认口播复用既有 `cleanSourceSpeech` 与 0.2 秒余量，不加减一秒；非口播逐端使用严格现场口令或 Luna 复核 ±1 秒。
+- 严格口令复用既有完整词组、词级时间、计划台词排除与普通词防误判规则；普通 `OK／好／可以／开始`、计划台词中的口令字样和原文／词级时间不一致都不会触发裁切。
+- 无音轨、未配置、执行失败、时间非法、口播缺词和身份未知分别落为独立状态；非口播视觉结果可与“声音未确认”并存，口播失败不会套用非口播默认范围。
+- 新增共享的 25 fps 向内完整帧对齐 helper 与 13 帧门槛。精确决策值保留在 `finalRangeUs`；新增 `renderRangeUs` 作为唯一渲染／生成可用范围，`2.51–6.31` 等冻结实验值不被改写，读取和重复序列化只采用已存 `renderRangeUs`。
+- 工作台没有在本票接入 `organizeFormulaMaterialNotes`、缓存提交、界面或生成编排；这些仍属 ticket 04/06。本票交付 ticket 04 可直接调用的纯决策结果与版本化事实，人工保存链沿用既有 `saveFormulaAssetRanges`，未改其保护规则。
+
+验证命令与结果（隔离运行器用 `node scripts/live-mixcut-port/run-tests.mjs ...`）：
+
+- 合并前 focused 9/9 通过：boundary-facts-contract、effective-boundary-decision、automatic-boundary-policy、source-speech-clean、material-speech、manual-range-override、effective-boundary、boundary-review、generation-material-snapshot。
+- 合并后 relevant 13/14 通过：上列 9 项加 automatic-boundary、material-analysis、source-speech、material-view 均通过；`material-flow-acceptance` 停在第 433 行旧断言 `counters.review === 1`，实际为 0。该断言早于本票（blame `17efd5aa`），当前 `organizeFormulaMaterialNotes` 本就不调用 `reviewBoundary`，且该整链接线与旧复核语义应由 ticket 04/07 更新；不是本票决策回归。
+- `npm run typecheck` → exit 0。
+- 对本票改动文件运行 `npx eslint ...` → exit 0。
+- 全仓 `npm run lint` → 仍被既有 `scripts/live-mixcut-boundary-review.test.ts:176 prefer-const` 阻断（该行 blame `0d2bceed`）；本票改动文件无 lint 错误。
+
+证据覆盖：T01/T02、S05/S06/S07 精确 ASR、S07 无口令、计划台词差异、普通词防误判、双端／单端口令、声音异常矩阵、12/13 帧、非帧对齐、反向／越界／明确不确定、真实视频流尾夹取、非零流起点和人工优先均有断言。没有新增真实模型调用；测试中的提供方值是可复现的控制输入，不冒充 Luna 准确率。
