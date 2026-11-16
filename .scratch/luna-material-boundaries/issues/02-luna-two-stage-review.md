@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: claimed
+Execution: resolved
 Blocked by: 01
 
 # 02 · 接入 Luna 全片粗定位与独立端点密集复核
@@ -23,15 +23,15 @@ Blocked by: 01
 
 ## 验收条件
 
-- [ ] 时间夹具证明全片覆盖、两个窗口正确、10 fps 时间映射正确，入点不是总被固定到原片零点（T02）。
-- [ ] 粗定位／复核没有收到人工范围；两端请求不收到粗定位答案；ASR 文本明确标参考而非已听音。
-- [ ] 模型返回未内缩范围，且正常平稳运镜／静止展示不因运动量单独判废。
-- [ ] 对非零视频起始时间、可变帧率、音轨较长和尾部无更多帧的素材，证据帧与时间真实，不靠复制尾帧补齐（T08）。
-- [ ] 非法端点、无证据、明确不确定以及标签矛盾有可见处理结果，不默认为整段（T07）。
-- [ ] 缺运动证据和容量超限分别可诊断；未知提供方容量不能当作无限输入。
-- [ ] 提供方身份变化或不支持所需图片输入时报告失败，不自动换模型。
-- [ ] 每个阶段尊重 signal；完成后只返回结构化事实，由编排负责提交和统一调用闸门。
-- [ ] 桌面打包运行时可完成抽帧／运动估计的本机烟测，且原片身份未变。
+- [x] 时间夹具证明全片覆盖、两个窗口正确、10 fps 时间映射正确，入点不是总被固定到原片零点（T02）。
+- [x] 粗定位／复核没有收到人工范围；两端请求不收到粗定位答案；ASR 文本明确标参考而非已听音。
+- [x] 模型返回未内缩范围，且正常平稳运镜／静止展示不因运动量单独判废。
+- [x] 对非零视频起始时间、可变帧率、音轨较长和尾部无更多帧的素材，证据帧与时间真实，不靠复制尾帧补齐（T08）。
+- [x] 非法端点、无证据、明确不确定以及标签矛盾有可见处理结果，不默认为整段（T07）。
+- [x] 缺运动证据和容量超限分别可诊断；未知提供方容量不能当作无限输入。
+- [x] 提供方身份变化或不支持所需图片输入时报告失败，不自动换模型。
+- [x] 每个阶段尊重 signal；完成后只返回结构化事实，由编排负责提交和统一调用闸门。
+- [x] 桌面打包运行时可完成抽帧／运动估计的本机烟测，且原片身份未变。
 
 ## 验证与导航
 
@@ -46,3 +46,32 @@ Blocked by: 01
 ## Comments
 
 2026-11-16：实验实际使用图片时序；Luna 网关未读取原生视频。需保留这一输入事实。
+
+2026-11-16：已实施并提交到 `spec/luna-02`，实现提交 `7e52fb4`；随后合入当时的 integration tip `17f1ecf`，合并提交 `6a63efc`。工作树保留在 `I:\实拍混剪工作台-PUIKIN\.cache\worktrees\luna-02`。
+
+交付内容：
+
+- 新增公共入口 `lib/media-core/luna-boundary/index.ts`。阶段接口 `prepareVideo()`、`locateCoarse()`、`reviewEndpoint()` 可独立调用；只返回版本化事实、原始响应和缓存身份，不写资料库，不计算最终一秒内缩。
+- `prepareLunaVideo()` 读取真实视频流时长、容器起点、首末帧和全部实际帧 PTS；边界坐标以首条真实画面为零点，原始 PTS 单独保留。非零起点、VFR、音轨较长和尾部真实帧均有媒体夹具。
+- 4 fps 全片粗定位与 10 fps 独立端点复核按 ticket 规则实现。端点窗口为候选 ±1.5 秒并集首／末 3 秒，0.1 秒网格向外取整、合并重叠；另取 33%／50%／67% `contextOnly` 参照图。两端请求不含粗定位、另一端或人工答案，ASR 固定标注为文本参考且“没有听到音频”。
+- 提示词、采样、解析、运动、阶段缓存身份均带版本，见 `docs/verification/luna-boundary-service.md`。端点事实保持未内缩值；`keep_edge` 标签与合法向内数值矛盾时显式纠正为 `trim` 并保留原始响应。
+- 运动证据生产化为纯 Node/TypeScript 的角点、块匹配光流和 RANSAC 部分仿射，Sharp 解码；不依赖用户的 Python/OpenCV。缺失、断窗和不可靠估计写 `reliable=false` 与具体原因，不动裁切结果。
+- 未知提供方容量按保守 50 张、20 MiB 编码输入预算处理；4 fps 的 50 张边界为 12.5 秒，超限在模型调用前失败，不截片、不稀释采样。提供方声明容量时参与缓存身份。
+- `completeJson()` 增加响应身份回调；阶段要求请求模型、实际响应模型与固定配置一致，身份缺失、漂移、模型变化或不支持图片输入都 fail closed，不自动换模型。
+- 打包沿用现有 `ffmpeg-static`、`@ffprobe-installer/ffprobe`、`sharp`／`@img`；隔离数据根烟测实际完成抽帧、JPEG 解码、运动估计，并核验原片 size/mtime 未变。
+
+验证命令与结果（媒体夹具因沙箱禁止 ffmpeg 子进程，在沙箱外执行）：
+
+- `node scripts/live-mixcut-port/run-tests.mjs <7 个新 Luna 测试>` → `7/7 通过`。覆盖：
+  `live-mixcut-luna-boundary-sampling.test.ts`、`-media`、`-motion`、`-contract`、`-service`、`-packaging`、`-provider-meta`。
+- `npm run typecheck` → exit 0。
+- `npx eslint lib/media-core/luna-boundary lib/script-providers/... scripts/live-mixcut-luna-boundary-*.test.ts` → exit 0。
+- 既有相关回归：`boundary-facts-contract`、`automatic-boundary-policy`、`boundary-frame-timing`、`video-analysis-frames`、`boundary-review`、`automatic-boundary`、`script-provider-json-repair`、`script-provider-sse`、`script-provider-stream-adapters` 全部通过；`material-flow-acceptance` 仍命中探索文档已记录的陈旧断言 `scripts/live-mixcut-material-flow-acceptance.test.ts:433`（期待 `review=1`，当前生产明确为 `0`，本票未改该文件）。
+- `npm run lint` → 全仓仍有既有 `prefer-const` 错误 `scripts/live-mixcut-boundary-review.test.ts:176` 和 35 个既有 warning；本票新增/修改文件的定向 lint 为 exit 0。
+
+剩余限制：
+
+- 本票只交付可调度阶段服务和证据，不包含 ticket 04 的显式分析接入、持久缓存提交、进度、统一调用闸门与运行级清理。
+- 50 张图片上限来自现有应用上限；供应商没有可信声明值，20 MiB 是保守预检而非供应商承诺。长于 12.5 秒的 4 fps 粗定位需后续分段策略。
+- 运动实现为版本化的 Node 角点／块匹配光流／RANSAC 方法，不是实验机上的 OpenCV 同名实现；方法身份和可靠性已显式保存。
+- 未调用真实 Luna，也未重跑真实素材；模型实际切点效果仍由 ticket 08 用独立人工参考验收，模型自评置信度不当作准确率。
