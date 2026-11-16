@@ -25,6 +25,7 @@ import {
   parseJsonResponse,
   buildAnalysisPrompt,
   type ChatImagePart,
+  type ChatResponseMetadata,
 } from './openai-compatible';
 import { createScriptProviderRequestControl } from './request-control.ts';
 
@@ -36,6 +37,7 @@ interface GeminiCallOptions {
   timeoutMs?: number;
   signal?: AbortSignal;
   images?: ChatImagePart[];
+  onResponseMetadata?: (metadata: ChatResponseMetadata) => void;
 }
 
 // ── Provider Config ──
@@ -140,7 +142,14 @@ async function geminiNativeCall(
 
     const data = await res.json() as {
       candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      modelVersion?: string;
     };
+    options?.onResponseMetadata?.({
+      requestedModel: model,
+      responseModel: typeof data.modelVersion === 'string' ? data.modelVersion : null,
+      httpStatus: res.status,
+      requestId: res.headers.get('x-request-id'),
+    });
     const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
     if (!rawText.trim()) throw new Error('Gemini 返回了空响应');
     return rawText;
@@ -172,6 +181,7 @@ async function geminiCall(
       signal: options?.signal,
       responseFormat,
       images: options?.images,
+      onResponseMetadata: options?.onResponseMetadata,
     }, runtime);
   }
 
@@ -198,6 +208,7 @@ export async function geminiCompleteJson<T>(input: {
   timeoutMs?: number;
   signal?: AbortSignal;
   images?: ChatImagePart[];
+  onResponseMetadata?: (metadata: ChatResponseMetadata) => void;
 }, runtime?: ScriptProviderRuntimeConfig): Promise<T> {
   const rawText = await geminiCall(
     input.systemPrompt,
@@ -210,6 +221,7 @@ export async function geminiCompleteJson<T>(input: {
       timeoutMs: input.timeoutMs,
       signal: input.signal,
       images: input.images,
+      onResponseMetadata: input.onResponseMetadata,
     },
   );
   return parseJsonResponse<T>(rawText, 'Gemini');

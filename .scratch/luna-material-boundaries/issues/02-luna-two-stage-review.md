@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: pending
+Execution: claimed
 Blocked by: 01
 
 # 02 · 接入 Luna 全片粗定位与独立端点密集复核

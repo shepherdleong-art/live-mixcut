@@ -1,0 +1,296 @@
+import type {
+  LunaBoundaryEdgeObservation, LunaBoundaryObservation, LunaCoarseEvidence,
+  LunaParsedCoarseResponse, LunaParsedEndpointResponse,
+  LunaReviewParseContext, LunaStageFailure,
+} from './contracts.ts';
+import type { LunaPreparedFrame, LunaRangeUs } from './sampling.ts';
+
+const US = 1_000_000;
+const ENDPOINT_EVIDENCE_TOLERANCE_US = 350_000;
+const WINDOW_TOLERANCE_US = 100_000;
+const KEEP_EDGE_TOLERANCE_US = 100_000;
+
+type JsonRecord = Record<string, unknown>;
+
+function record(value: unknown): JsonRecord | null {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as JsonRecord : null;
+}
+
+function text(value: unknown, max = 800): string {
+  return typeof value === 'string' ? value.trim().slice(0, max) : '';
+}
+
+function list(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === 'string').map(item => item.trim()).filter(Boolean)
+    : [];
+}
+
+function timeUs(value: unknown, durationUs: number): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null;
+  const result = Math.round(value * US);
+  return Number.isSafeInteger(result) && result <= durationUs + 5_000 ? result : null;
+}
+
+export function lunaUncertaintyRange(value: unknown, durationUs: number): LunaRangeUs | null {
+  if (!Array.isArray(value) || value.length !== 2) return null;
+  const startUs = timeUs(value[0], durationUs);
+  const endUs = timeUs(value[1], durationUs);
+  return startUs !== null && endUs !== null && endUs >= startUs ? { startUs, endUs } : null;
+}
+
+function failure(code: LunaStageFailure['code'], message: string): LunaStageFailure {
+  return { code, message };
+}
+
+interface EvidenceResolution {
+  refs: string[];
+  frames: Array<LunaPreparedFrame & { contextOnly: boolean }>;
+  unknown: string[];
+}
+
+function resolveEvidence(value: unknown, frames: ReadonlyArray<LunaPreparedFrame & { contextOnly: boolean }>): EvidenceResolution {
+  const refs = list(value);
+  const resolved: Array<LunaPreparedFrame & { contextOnly: boolean }> = [];
+  const unknown: string[] = [];
+  for (const ref of refs) {
+    const matches = frames.filter(frame => ref.includes(frame.frameId));
+    if (!matches.length) unknown.push(ref);
+    else if (!resolved.some(frame => frame.frameId === matches[0].frameId)) resolved.push(matches[0]);
+  }
+  return { refs, frames: resolved, unknown };
+}
+
+function observation(value: unknown, durationUs: number,
+  frames: ReadonlyArray<LunaPreparedFrame & { contextOnly: boolean }>): LunaBoundaryObservation | null {
+  const item = record(value);
+  if (!item) return null;
+  const startUs = timeUs(item.startSec, durationUs);
+  const endUs = timeUs(item.endSec, durationUs);
+  const state = item.state;
+  const evidence = resolveEvidence(item.evidenceFrames, frames);
+  if (startUs === null || endUs === null || endUs <= startUs
+    || (state !== 'setup' && state !== 'formal' && state !== 'release' && state !== 'uncertain')
+    || !evidence.refs.length || evidence.unknown.length) return null;
+  return { startUs, endUs, state, motion: text(item.motion, 500), evidenceFrames: evidence.refs };
+}
+
+function observations(value: unknown, durationUs: number,
+  frames: ReadonlyArray<LunaPreparedFrame & { contextOnly: boolean }>): LunaBoundaryObservation[] | null {
+  if (!Array.isArray(value)) return null;
+  const parsed = value.map(item => observation(item, durationUs, frames));
+  return parsed.every((item): item is LunaBoundaryObservation => item !== null) ? parsed : null;
+}
+
+function intersects(interval: LunaRangeUs, intervals: readonly LunaRangeUs[]): boolean {
+  return intervals.some(candidate => interval.startUs <= candidate.endUs + WINDOW_TOLERANCE_US
+    && interval.endUs >= candidate.startUs - WINDOW_TOLERANCE_US);
+}
+
+function insideWindows(us: number, intervals: readonly LunaRangeUs[]): boolean {
+  return intervals.some(interval => us >= interval.startUs - WINDOW_TOLERANCE_US
+    && us <= interval.endUs + WINDOW_TOLERANCE_US);
+}
+
+function nearestEvidenceDistance(us: number,
+  frames: ReadonlyArray<LunaPreparedFrame & { contextOnly: boolean }>): number {
+  const dense = frames.filter(frame => !frame.contextOnly);
+  return dense.length ? Math.min(...dense.map(frame => Math.abs(frame.timeUs - us))) : Number.POSITIVE_INFINITY;
+}
+
+function coarseBoundary(value: unknown, durationUs: number,
+  frames: ReadonlyArray<LunaPreparedFrame & { contextOnly: boolean }>): {
+  boundary: LunaBoundaryEdgeObservation | null;
+  issue: LunaStageFailure | null;
+} {
+  const item = record(value);
+  if (!item) return { boundary: null, issue: failure('invalid_response', '粗定位缺少边界观察对象') };
+  const uncertaintyUs = lunaUncertaintyRange(item.uncertaintySec, durationUs);
+  const evidence = resolveEvidence(item.evidenceFrames, frames);
+  const reason = text(item.reason);
+  if (!uncertaintyUs) return { boundary: null, issue: failure('invalid_time', '粗定位边界不确定区间非法') };
+  if (!reason) return { boundary: null, issue: failure('missing_evidence', '粗定位边界缺少理由') };
+  if (!evidence.refs.length) return { boundary: null, issue: failure('missing_evidence', '粗定位边界缺少证据帧') };
+  if (evidence.unknown.length) {
+    return { boundary: null, issue: failure('invalid_evidence', `粗定位引用了未提供的帧：${evidence.unknown.join('、')}`) };
+  }
+  return {
+    boundary: { uncertaintyUs, reason, evidenceFrames: evidence.refs },
+    issue: null,
+  };
+}
+
+export function parseLunaCoarseResponse(raw: unknown, input: {
+  durationUs: number;
+  frames: ReadonlyArray<LunaPreparedFrame & { contextOnly: boolean }>;
+}): LunaParsedCoarseResponse {
+  const value = record(raw);
+  const failed = (issue: LunaStageFailure): LunaParsedCoarseResponse => ({
+    status: 'failed', evidence: null, warnings: [], corrections: [], failure: issue,
+  });
+  if (!value) return failed(failure('invalid_response', '粗定位没有返回 JSON 对象'));
+  const summary = text(value.summary);
+  const cameraSegments = observations(value.cameraSegments, input.durationUs, input.frames);
+  const range = record(value.range);
+  if (!summary) return failed(failure('invalid_response', '粗定位 summary 为空'));
+  if (!cameraSegments) return failed(failure('invalid_response', '粗定位 cameraSegments 非法'));
+  if (!range) return failed(failure('invalid_response', '粗定位缺少 range'));
+  const rangeStatus = range.status;
+  if (rangeStatus !== 'confident' && rangeStatus !== 'uncertain' && rangeStatus !== 'no_usable') {
+    return failed(failure('invalid_response', '粗定位 range.status 非法'));
+  }
+  const inSec = timeUs(range.inSec, input.durationUs);
+  const outSec = timeUs(range.outSec, input.durationUs);
+  if (inSec === null || outSec === null || outSec <= inSec) {
+    return failed(failure('invalid_time', '粗定位范围非法、反向或超出真实视频流'));
+  }
+  const rangeUs = { startUs: inSec, endUs: outSec };
+  const inBoundary = coarseBoundary(value.inBoundary, input.durationUs, input.frames);
+  const outBoundary = coarseBoundary(value.outBoundary, input.durationUs, input.frames);
+  if (inBoundary.issue) return failed(inBoundary.issue);
+  if (outBoundary.issue) return failed(outBoundary.issue);
+  const inEvidence = resolveEvidence(inBoundary.boundary!.evidenceFrames, input.frames);
+  const outEvidence = resolveEvidence(outBoundary.boundary!.evidenceFrames, input.frames);
+  if (nearestEvidenceDistance(inSec, inEvidence.frames) > ENDPOINT_EVIDENCE_TOLERANCE_US
+    || nearestEvidenceDistance(outSec, outEvidence.frames) > ENDPOINT_EVIDENCE_TOLERANCE_US) {
+    return failed(failure('missing_evidence', '粗定位端点附近缺少可核查证据帧'));
+  }
+  const confidence = typeof range.confidence === 'number' && Number.isFinite(range.confidence)
+    && range.confidence >= 0 && range.confidence <= 1 ? range.confidence : null;
+  if (confidence === null) return failed(failure('invalid_response', '粗定位 confidence 非法'));
+  const warnings = rangeStatus === 'confident' ? [] : [`模型粗定位状态为 ${rangeStatus}，不生成可用候选范围`];
+  const evidence: LunaCoarseEvidence = {
+    summary,
+    cameraSegments,
+    rangeUs: rangeStatus === 'confident' ? rangeUs : null,
+    rangeStatus,
+    inBoundary: inBoundary.boundary!,
+    outBoundary: outBoundary.boundary!,
+    limitations: list(value.limitations),
+  };
+  return {
+    status: rangeStatus === 'confident' ? 'complete' : 'uncertain',
+    evidence,
+    warnings,
+    corrections: [],
+    failure: null,
+  };
+}
+
+export function parseLunaEndpointResponse(raw: unknown, input: LunaReviewParseContext): LunaParsedEndpointResponse {
+  const value = record(raw);
+  const failed = (issue: LunaStageFailure): LunaParsedEndpointResponse => ({
+    status: 'failed', evidence: null, warnings: [], corrections: [], failure: issue,
+  });
+  if (!value) return failed(failure('invalid_response', '端点复核没有返回 JSON 对象'));
+  const summary = text(value.summary);
+  if (!summary) return failed(failure('invalid_response', '端点复核 summary 为空'));
+  const parsedObservations = observations(value.observations, input.durationUs, input.frames);
+  if (!parsedObservations) return failed(failure('invalid_response', '端点复核 observations 非法'));
+  const boundary = record(value.boundary);
+  if (!boundary) return failed(failure('invalid_response', '端点复核缺少 boundary'));
+  const decision = boundary.decision;
+  if (decision !== 'trim' && decision !== 'keep_edge' && decision !== 'uncertain') {
+    return failed(failure('invalid_response', '端点复核 decision 非法'));
+  }
+  const boundaryTimeUs = timeUs(boundary.timeSec, input.durationUs);
+  const uncertaintyUs = lunaUncertaintyRange(boundary.uncertaintySec, input.durationUs);
+  const evidence = resolveEvidence(boundary.evidenceFrames, input.frames);
+  const confidence = typeof boundary.confidence === 'number' && Number.isFinite(boundary.confidence)
+    && boundary.confidence >= 0 && boundary.confidence <= 1 ? boundary.confidence : null;
+  const reason = text(boundary.reason, 1200);
+  const beforeEvidence = text(boundary.beforeEvidence, 1200);
+  const afterEvidence = text(boundary.afterEvidence, 1200);
+  const riskOfDiscardingFormal = text(boundary.riskOfDiscardingFormal, 1200);
+  if (boundaryTimeUs === null) return failed(failure('invalid_time', '端点复核时间缺失、非法或超出真实视频流'));
+  if (!uncertaintyUs) return failed(failure('invalid_time', '端点复核 uncertaintySec 非法'));
+  if (!intersects(uncertaintyUs, input.intervalsUs)) {
+    return failed(failure('invalid_time', '端点复核不确定区间不在本次取证窗口内'));
+  }
+  if (confidence === null) return failed(failure('invalid_response', '端点复核 confidence 非法'));
+  if (evidence.unknown.length) {
+    return failed(failure('invalid_evidence', `端点复核引用了未提供的帧：${evidence.unknown.join('、')}`));
+  }
+  const limitations = list(value.limitations);
+  if (decision === 'uncertain') {
+    if (!reason) return failed(failure('missing_evidence', '端点复核明确不确定但没有说明理由'));
+    return {
+      status: 'uncertain',
+      evidence: {
+        summary, observations: parsedObservations, decision, endpointUs: null,
+        uncertaintyUs, confidence, reason, beforeEvidence, afterEvidence,
+        evidenceFrames: evidence.refs, riskOfDiscardingFormal, limitations,
+      },
+      warnings: ['模型明确表示端点无法确定，未生成默认范围'],
+      corrections: [], failure: null,
+    };
+  }
+  if (!evidence.refs.length) return failed(failure('missing_evidence', '端点复核没有引用任何证据帧'));
+  const denseEvidence = evidence.frames.filter(frame => !frame.contextOnly);
+  if (!denseEvidence.length) {
+    return {
+      status: 'uncertain',
+      evidence: {
+        summary, observations: parsedObservations, decision, endpointUs: null,
+        uncertaintyUs, confidence, reason, beforeEvidence, afterEvidence,
+        evidenceFrames: evidence.refs, riskOfDiscardingFormal, limitations,
+      },
+      warnings: ['端点复核只引用了 contextOnly 参照图，不能作为端点证据'],
+      corrections: [], failure: null,
+    };
+  }
+  if (!insideWindows(boundaryTimeUs, input.intervalsUs)) {
+    return failed(failure('invalid_time', '端点复核时间不在本次取证窗口内'));
+  }
+  if (!reason || !beforeEvidence || !afterEvidence) {
+    return failed(failure('missing_evidence', '端点复核缺少边界理由或前后画面证据'));
+  }
+  if (nearestEvidenceDistance(boundaryTimeUs, denseEvidence) > ENDPOINT_EVIDENCE_TOLERANCE_US) {
+    return {
+      status: 'uncertain',
+      evidence: {
+        summary, observations: parsedObservations, decision, endpointUs: null,
+        uncertaintyUs, confidence, reason, beforeEvidence, afterEvidence,
+        evidenceFrames: evidence.refs, riskOfDiscardingFormal, limitations,
+      },
+      warnings: ['端点附近缺少可核查的密集证据帧，保留为不确定'],
+      corrections: [], failure: null,
+    };
+  }
+
+  const corrections: string[] = [];
+  const warnings: string[] = [];
+  const edgeUs = input.edge === 'head' ? 0 : input.durationUs;
+  let normalizedDecision: 'trim' | 'keep_edge' = decision;
+  let endpointUs = boundaryTimeUs;
+  if (decision === 'keep_edge') {
+    const inwardUs = input.edge === 'head' ? boundaryTimeUs : input.durationUs - boundaryTimeUs;
+    if (inwardUs > KEEP_EDGE_TOLERANCE_US) {
+      normalizedDecision = 'trim';
+      corrections.push(`keep_edge 标签与数值不一致；数值向内 ${inwardUs}µs 且有合法证据，按实际裁切处理`);
+      warnings.push('已纠正 keep_edge 标签，原始响应保留');
+    } else {
+      endpointUs = edgeUs;
+    }
+  }
+  return {
+    status: 'complete',
+    evidence: {
+      summary,
+      observations: parsedObservations,
+      decision: normalizedDecision,
+      endpointUs,
+      uncertaintyUs,
+      confidence,
+      reason,
+      beforeEvidence,
+      afterEvidence,
+      evidenceFrames: evidence.refs,
+      riskOfDiscardingFormal,
+      limitations,
+    },
+    warnings,
+    corrections,
+    failure: null,
+  };
+}

@@ -69,10 +69,19 @@ export interface ChatOptions {
   onTextDelta?: (accumulated: string) => void;
   /** 回调累积推理全文，不是增量。 */
   onReasoningDelta?: (accumulated: string) => void;
+  /** Additive response identity for callers that must prove the configured model was used. */
+  onResponseMetadata?: (metadata: ChatResponseMetadata) => void;
   /** 非空时，user message 变成多模态 content 数组（文本在前、图片在后）。 */
   images?: ChatImagePart[];
   /** 仅由脚本注册入口为精确公司 GPT 调用启用的内部 usage 记账标记。 */
   usageContext?: LlmUsageContext;
+}
+
+export interface ChatResponseMetadata {
+  requestedModel: string;
+  responseModel: string | null;
+  httpStatus: number | null;
+  requestId: string | null;
 }
 
 /** Normalizes a (trailing-slash-stripped) base URL to the /chat/completions endpoint. */
@@ -190,6 +199,12 @@ export async function chatCompletion(
         onTextDelta: options.onTextDelta,
         onReasoningDelta: options.onReasoningDelta,
       });
+      options.onResponseMetadata?.({
+        requestedModel: model,
+        responseModel: streamed.responseModel,
+        httpStatus: res.status,
+        requestId: res.headers.get('x-request-id') ?? streamed.responseId,
+      });
       finishLlmUsageCall(usageAttempt, {
         usage: streamed.usage,
         serializedPrompt,
@@ -204,6 +219,8 @@ export async function chatCompletion(
     let data: {
       choices?: Array<{ message?: { content?: string } }>;
       usage?: unknown;
+      model?: unknown;
+      id?: unknown;
     };
     try {
       const parsed: unknown = JSON.parse(rawResponse);
@@ -227,6 +244,13 @@ export async function chatCompletion(
       rawOutput: rawText,
       hasImages: Boolean(options.images?.length),
     });
+    options.onResponseMetadata?.({
+      requestedModel: model,
+      responseModel: typeof data.model === 'string' ? data.model : null,
+      httpStatus: res.status,
+      requestId: res.headers.get('x-request-id')
+        ?? (typeof data.id === 'string' ? data.id : null),
+    });
     if (!rawText.trim()) throw new Error(`${config.name} 返回了空响应`);
     return rawText;
   } catch (error) {
@@ -243,10 +267,12 @@ async function readStreamingChatResponse(
     onTextDelta?: (accumulated: string) => void;
     onReasoningDelta?: (accumulated: string) => void;
   },
-): Promise<{ text: string; usage: unknown }> {
+): Promise<{ text: string; usage: unknown; responseModel: string | null; responseId: string | null }> {
   let text = '';
   let reasoning = '';
   let usage: unknown;
+  let responseModel: string | null = null;
+  let responseId: string | null = null;
   await readSseStream(body, signal, {
     onLine(payload) {
       let event: Record<string, unknown>;
@@ -256,6 +282,8 @@ async function readStreamingChatResponse(
         throw new Error(`OpenAI Compatible 返回了无效 SSE JSON: ${payload.slice(0, 300)}`);
       }
       const choices = Array.isArray(event.choices) ? event.choices : [];
+      if (typeof event.model === 'string') responseModel = event.model;
+      if (typeof event.id === 'string') responseId = event.id;
       const delta = choices[0] && typeof choices[0] === 'object'
         ? (choices[0] as { delta?: Record<string, unknown> }).delta
         : undefined;
@@ -272,7 +300,7 @@ async function readStreamingChatResponse(
       if (event.usage && typeof event.usage === 'object') usage = event.usage;
     },
   });
-  return { text, usage };
+  return { text, usage, responseModel, responseId };
 }
 
 // ── JSON extraction ──
