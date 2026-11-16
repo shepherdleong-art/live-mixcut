@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: pending
+Execution: claimed
 Blocked by: 04
 
 # 06 · 冻结新有效片段并约束所有排时间路径

@@ -1,0 +1,219 @@
+import assert from 'node:assert/strict';
+import {
+  arrangeFormulaTime, validateFormulaShortFilm,
+  type NarrationTake, type SchedulingFile, type SchedulingSlotMaterial, type SchedulingSpeech, type VoicePlan,
+} from '../lib/live-mixcut/scheduling/index.ts';
+
+/**
+ * Ticket 06: every timeline path uses the frozen hard range.
+ *
+ * These cases deliberately give the file a wider usable range than its hard
+ * range. A scheduling path that reads usableOutUs directly must be caught here.
+ */
+const US = 1_000_000;
+
+function file(assetId: string, options: {
+  duration?: number; in?: number; out?: number; hardIn?: number; hardOut?: number;
+  speech?: SchedulingSpeech | null; action?: { start: number; done: number | null; end?: number; seen?: boolean } | null;
+}): SchedulingFile {
+  return {
+    assetId, contentFingerprint: `fp-${assetId}`, fileName: `${assetId}.mp4`, logicalCode: assetId,
+    durationUs: Math.round((options.duration ?? 10) * US),
+    usableInUs: Math.round((options.in ?? 0.5) * US),
+    usableOutUs: Math.round((options.out ?? 6) * US),
+    hardRange: { inUs: Math.round((options.hardIn ?? 1) * US), outUs: Math.round((options.hardOut ?? 4) * US) },
+    speech: options.speech ?? null,
+    ...(options.action === undefined ? {} : { action: options.action === null ? null : {
+      startUs: Math.round(options.action.start * US),
+      doneUs: options.action.done === null ? null : Math.round(options.action.done * US),
+      endUs: Math.round((options.action.end ?? options.action.done ?? options.action.start) * US),
+      seen: options.action.seen ?? true,
+    } }),
+  };
+}
+
+function material(code: string, files: SchedulingFile[], options: { vo?: boolean; voLine?: string } = {}): SchedulingSlotMaterial {
+  return { logicalCode: code, kind: code.replace(/\d+$/, ''), files, isVo: options.vo ?? /^VO/i.test(code),
+    voLine: options.voLine ?? null, wide: false, wideExperience: false };
+}
+
+function speech(text: string, startUs: number, endUs: number, extra: { head?: number; tail?: number } = {}): SchedulingSpeech {
+  return {
+    text,
+    startUs: Math.round(startUs * US),
+    endUs: Math.round(endUs * US),
+    words: [{ text, startUs: Math.round(startUs * US), endUs: Math.round(endUs * US) }],
+    headCutEndUs: extra.head === undefined ? null : Math.round(extra.head * US),
+    tailCutStartUs: extra.tail === undefined ? null : Math.round(extra.tail * US),
+  };
+}
+
+function plan(items: VoicePlan['items'], lineTexts: string[], mode: 'mixed' | 'narration' = 'mixed',
+  sources: Array<{ lineIndex: number; logicalCode: string }> = []): VoicePlan {
+  return {
+    algorithmVersion: 'formula-scheduling/6', mode,
+    lines: lineTexts.map((text, index) => {
+      const source = sources.find(item => item.lineIndex === index);
+      return { index, text, fate: source
+        ? { type: 'source' as const, logicalCode: source.logicalCode, basis: 'planned' as const }
+        : null };
+    }),
+    items,
+    voUsage: items.filter(item => item.kind === 'vo').map(item => ({ slotIndex: (item as Extract<VoicePlan['items'][number], { kind: 'vo' }>).slotIndex,
+      logicalCode: (item as Extract<VoicePlan['items'][number], { kind: 'vo' }>).logicalCode,
+      role: 'anchor' as const,
+      coversLines: sources.filter(source => source.logicalCode
+        === (item as Extract<VoicePlan['items'][number], { kind: 'vo' }>).logicalCode).map(source => source.lineIndex) })),
+    unusedSlots: [], missingCodes: [], movedLast: false, warnings: [],
+  };
+}
+
+function narrations(texts: string[], seconds: number[]): NarrationTake[] {
+  return texts.map((text, lineIndex) => ({ lineIndex, text,
+    durationUs: Math.round(seconds[lineIndex] * US), words: [] }));
+}
+
+function render(planValue: VoicePlan, materials: SchedulingSlotMaterial[], takes: NarrationTake[]) {
+  const timeline = arrangeFormulaTime({ plan: planValue, materials, narrations: takes, judgment: null,
+    scriptNumber: '1', copyIndex: 1 });
+  const problems = validateFormulaShortFilm({ plan: planValue, timeline, materials });
+  assert.deepEqual(problems, [], problems.join('；'));
+  return timeline;
+}
+
+function assertWithin(timeline: ReturnType<typeof arrangeFormulaTime>, hard: Map<string, { inUs: number; outUs: number }>) {
+  for (const clip of timeline.clips) {
+    const range = hard.get(clip.assetId);
+    assert(range, `missing hard range for ${clip.assetId}`);
+    assert(clip.sourceInUs >= range.inUs, `${clip.assetId} in ${clip.sourceInUs} < ${range.inUs}`);
+    assert(clip.sourceOutUs <= range.outUs, `${clip.assetId} out ${clip.sourceOutUs} > ${range.outUs}`);
+    if (clip.kind === 'vo') {
+      const sound = timeline.sounds.find(candidate => candidate.kind === 'source' && candidate.slotIndex === clip.slotIndex);
+      if (sound) assert(sound.sourceOutUs <= range.outUs, `VO sound out ${sound.sourceOutUs} > ${range.outUs}`);
+    }
+  }
+}
+
+// Formula shot + action margin + tail fallback.
+{
+  const p1 = file('P1', { in: 0.5, out: 6, hardIn: 1, hardOut: 4,
+    action: { start: 1, done: 3.9, end: 5 } });
+  const materials = [material('P1', [p1])];
+  const scriptPlan = plan([{ kind: 'shot', slotIndex: 0, logicalCode: 'P1', file: p1,
+    lineIndexes: [0], dropped: false, substitution: null }], ['动作镜头读一秒二。']);
+  const timeline = render(scriptPlan, materials, narrations(['动作镜头读一秒二。'], [1.2]));
+  for (const clip of timeline.clips.filter(item => item.assetId === 'P1')) {
+    assert.ok(clip.sourceOutUs <= 4 * US, `action + 0.5s must stop at the hard end, got ${clip.sourceOutUs}`);
+  }
+  assertWithin(timeline, new Map([['P1', { inUs: 1 * US, outUs: 4 * US }]]));
+}
+
+// Insert/gap filler path.
+{
+  const p1 = file('P1', { in: 0.2, out: 8, hardIn: 1, hardOut: 2.2 });
+  const p2 = file('P2', { in: 0, out: 8, hardIn: 0.5, hardOut: 1.7 });
+  const materials = [material('P1', [p1]), material('P2', [p2])];
+  const scriptPlan = plan([{ kind: 'insert', lineIndexes: [0] }], ['没有公式画面的一行。']);
+  const timeline = render(scriptPlan, materials, narrations(['没有公式画面的一行。'], [1]));
+  assert.ok(timeline.clips.some(clip => clip.kind === 'filler' && clip.fillerCause === 'gap'));
+  assertWithin(timeline, new Map([['P1', { inUs: 1 * US, outUs: 2_200_000 }],
+    ['P2', { inUs: 500_000, outUs: 1_700_000 }]]));
+}
+
+// Substitute path.
+{
+  const s9 = file('S9', { in: 0.5, out: 6, hardIn: 2, hardOut: 3 });
+  const substitution = { replacedCode: 'S2', from: 'same-kind' as const, file: s9 };
+  const materials = [material('S2', []), material('S9', [s9])];
+  const scriptPlan = plan([{ kind: 'shot', slotIndex: 1, logicalCode: 'S2', file: s9,
+    lineIndexes: [0], dropped: false, substitution }], ['缺号替代读一秒。']);
+  const timeline = render(scriptPlan, materials, narrations(['缺号替代读一秒。'], [1]));
+  assert.equal(timeline.clips[0].kind, 'substitute');
+  assertWithin(timeline, new Map([['S9', { inUs: 2 * US, outUs: 3 * US }]]));
+}
+
+// Ending/preferred pool and final fallback filler path.
+{
+  const e1 = file('E1', { in: 0.5, out: 8, hardIn: 3, hardOut: 4.25 });
+  const materials = [material('E1', [e1])];
+  const scriptPlan = plan([{ kind: 'ending', lineIndexes: [0] }], ['最后一句收尾。']);
+  const timeline = render(scriptPlan, materials, narrations(['最后一句收尾。'], [1]));
+  const ending = timeline.clips.filter(clip => clip.fillerCause === 'ending' || clip.kind === 'filler');
+  assert.ok(ending.length > 0);
+  assertWithin(timeline, new Map([['E1', { inUs: 3 * US, outUs: 4_250_000 }]]));
+}
+
+// VO source cutting and tail continuation.
+{
+  const vo = file('VO1', { duration: 8, in: 0.5, out: 7.5, hardIn: 1.5, hardOut: 4.5,
+    speech: speech('实际台词', 2, 4) });
+  const materials = [material('VO1', [vo], { vo: true, voLine: '实际台词' })];
+  const scriptPlan = plan([{ kind: 'vo', slotIndex: 0, logicalCode: 'VO1', file: vo, role: 'anchor' }],
+    ['实际台词'], 'mixed', [{ lineIndex: 0, logicalCode: 'VO1' }]);
+  const timeline = render(scriptPlan, materials, []);
+  assertWithin(timeline, new Map([['VO1', { inUs: 1_500_000, outUs: 4_500_000 }]]));
+  const last = timeline.clips.at(-1)!;
+  assert.equal(last.sourceOutUs, 4_480_000,
+    'tail continuation reaches the last full frame inside the hard end');
+  assert.equal(timeline.sounds.find(sound => sound.kind === 'source')!.sourceOutUs, 4_200_000,
+    'VO audio stops at the speech range, not the extended picture');
+}
+
+// A speech range wider than the hard range cannot escape it.
+{
+  const vo = file('VO2', { duration: 8, in: 0.5, out: 7.5, hardIn: 1.5, hardOut: 4.5,
+    speech: speech('超出硬边界的台词', 1.8, 5.2) });
+  const materials = [material('VO2', [vo], { vo: true, voLine: '超出硬边界的台词' })];
+  const scriptPlan = plan([{ kind: 'vo', slotIndex: 0, logicalCode: 'VO2', file: vo, role: 'anchor' }],
+    ['超出硬边界的台词'], 'mixed', [{ lineIndex: 0, logicalCode: 'VO2' }]);
+  const timeline = render(scriptPlan, materials, []);
+  assertWithin(timeline, new Map([['VO2', { inUs: 1_500_000, outUs: 4_500_000 }]]));
+  assert.equal(timeline.sounds.find(sound => sound.kind === 'source')!.sourceOutUs, 4_480_000);
+}
+
+// Unified narration uses the same frozen picture boundary; it adds no second trim.
+{
+  const vo = file('VO3', { duration: 8, in: 0.5, out: 7.5, hardIn: 1.5, hardOut: 4.5,
+    speech: speech('统一配音台词', 2, 4) });
+  const materials = [material('VO3', [vo], { vo: true, voLine: '统一配音台词' })];
+  const scriptPlan = plan([{ kind: 'shot', slotIndex: 0, logicalCode: 'VO3', file: vo,
+    lineIndexes: [0], dropped: false, substitution: null }], ['统一配音台词'], 'narration');
+  const timeline = render(scriptPlan, materials, narrations(['统一配音台词'], [1]));
+  const clip = timeline.clips[0];
+  assert.equal(clip.sourceInUs, 1_520_000,
+    'unified narration starts at the first full frame inside the frozen hard in');
+  assert.ok(clip.sourceOutUs <= 4_500_000);
+  assert.equal(timeline.sounds.every(sound => sound.kind === 'narration'), true,
+    'unified narration does not play or extend source sound');
+  assertWithin(timeline, new Map([['VO3', { inUs: 1_500_000, outUs: 4_500_000 }]]));
+}
+
+// Borrowing extra source frames must also respect the hard end.
+{
+  const p1 = file('P1', { duration: 10, in: 0.5, out: 6, hardIn: 1, hardOut: 3 });
+  const materials = [material('P1', [p1]), material('P9', [file('P9', { in: 0, out: 6, hardIn: 0.5, hardOut: 2 })])];
+  const scriptPlan = plan([{ kind: 'shot', slotIndex: 0, logicalCode: 'P1', file: p1,
+    lineIndexes: [0], dropped: false, substitution: null }], ['这一行读两秒四。']);
+  const timeline = render(scriptPlan, materials, narrations(['这一行读两秒四。'], [2.4]));
+  const shot = timeline.clips.find(clip => clip.assetId === 'P1')!;
+  assert.ok(shot.sourceOutUs <= 3 * US, `borrow extension must not cross hard end, got ${shot.sourceOutUs}`);
+  assertWithin(timeline, new Map([['P1', { inUs: 1 * US, outUs: 3 * US }],
+    ['P9', { inUs: 500_000, outUs: 2 * US }]]));
+}
+
+// Final validation takes hardRange seriously even if a caller constructs a bad clip.
+{
+  const p1 = file('P1', { in: 1, out: 3, hardIn: 1, hardOut: 3 });
+  const materials = [material('P1', [p1])];
+  const scriptPlan = plan([{ kind: 'shot', slotIndex: 0, logicalCode: 'P1', file: p1,
+    lineIndexes: [0], dropped: false, substitution: null }], ['一句。']);
+  const timeline = render(scriptPlan, materials, narrations(['一句。'], [1]));
+  timeline.clips[0].sourceOutUs = 3 * US + 40_000;
+  timeline.clips[0].timelineEndFrame += 1;
+  timeline.clips[0].timelineEndUs += 40_000;
+  const problems = validateFormulaShortFilm({ plan: scriptPlan, timeline, materials });
+  assert(problems.some(problem => problem.includes('有效片段') || problem.includes('hardRange')),
+    JSON.stringify(problems));
+}
+
+console.log('scheduling hard-range: formula/insert/substitute/ending/VO/borrow/validation passed');
