@@ -70,7 +70,8 @@ Ticket：`.scratch/luna-material-boundaries/issues/04-analysis-orchestration-and
 - 分析中新增人工范围或改正口播身份，旧结果不提交；
 - 只读资料视图不调用阶段、不推进集合版本；
 - 生成 gap 读取绑定级完成事实；
-- 文件级 `boundary.policy` 不再被当作新事实版本标记。
+- 分析回读与生成 gap 不再把 `boundary.policy` 当作新事实版本标记；排时间链路的
+  `policy` 分支仍按 ticket 06 的 `/2` 快照与 `renderRangeUs` 工作处理。
 
 `scripts/live-mixcut-luna-boundary-service.test.ts` 另外验证：
 

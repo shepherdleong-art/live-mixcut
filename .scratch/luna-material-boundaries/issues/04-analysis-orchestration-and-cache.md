@@ -55,6 +55,7 @@ Blocked by: 02, 03
 - 阶段身份加入素材文件名／编号提示词哈希、ASR 行／服务身份和清洗方法。阶段命中在 provider completion 前返回；失败、取消和超时事实不落缓存。每内容／阶段保留最近 24 个方法身份，临时抽帧目录在每条结束时清理。
 - 429 初始由 ticket 02 服务包成失败事实；编排层重新识别并抛入现有 `callWithRateLimit()`，因此仍会降两个工作闸门、按配置退避并重试。每个主阶段使用独立超时信号。
 - `readFormulaMaterialNotes()` 按绑定向最新事实投影；不再用旧首尾规则覆盖已存新事实。`formulaMaterialAnalysisGap()` 读取绑定级完成事实和人工范围，失败／未知事实不再被本地默认规则补成完整。
+- 本票分析和 gap 路径不再使用 `boundary.policy` 推断新事实版本；排时间仍按 ticket 06 的 `/2` 快照与 `renderRangeUs` 工作处理，不伪称本票已完成调度侧改造。
 - 进度新增粗定位、入点、出点、最终计算及复用计数；错误带具体 phase。公开 API 在边界缺口时要求模型，完整缓存／人工范围不额外要求 Luna。
 - ADR-0009 与 `docs/verification/luna-boundary-orchestration.md` 记录了 content-keyed stage／binding-keyed final 的实现修订。
 
