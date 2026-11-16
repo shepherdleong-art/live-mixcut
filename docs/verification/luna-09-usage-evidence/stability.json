@@ -1,0 +1,699 @@
+{
+  "generatedAt": "2026-11-16T10:55:34.612Z",
+  "runs": {
+    "main": {
+      "runAt": "2026-11-16T10:50:52.571Z",
+      "runLabel": "main",
+      "completeness": {
+        "realCallsPlanned": 44,
+        "realCallsSucceeded": 44,
+        "realCallsFailed": 0,
+        "syntheticCallsPlanned": 6,
+        "syntheticCallsSucceeded": 6,
+        "syntheticCallsFailed": 0
+      }
+    },
+    "repeat": {
+      "runAt": "2026-11-16T10:54:56.925Z",
+      "runLabel": "repeat",
+      "completeness": {
+        "realCallsPlanned": 44,
+        "realCallsSucceeded": 44,
+        "realCallsFailed": 0,
+        "syntheticCallsPlanned": 6,
+        "syntheticCallsSucceeded": 6,
+        "syntheticCallsFailed": 0
+      }
+    }
+  },
+  "actualProviderTemperature": {
+    "main": {
+      "adapterRequested": 0.1,
+      "actualProviderRequests": [
+        1
+      ],
+      "note": "The provider adapter forces temperature=1 for GPT-5-6-Luna-Standard; captured request bodies are authoritative."
+    },
+    "repeat": {
+      "adapterRequested": 0.1,
+      "actualProviderRequests": [
+        1
+      ],
+      "note": "The provider adapter forces temperature=1 for GPT-5-6-Luna-Standard; captured request bodies are authoritative."
+    }
+  },
+  "exactFolderSetAgreement": {
+    "same": 31,
+    "total": 44
+  },
+  "labelStability": {
+    "hook_opening": {
+      "total": 44,
+      "same": 44,
+      "changed": 0,
+      "changedRows": []
+    },
+    "pain_opening": {
+      "total": 44,
+      "same": 44,
+      "changed": 0,
+      "changedRows": []
+    },
+    "promo_ending": {
+      "total": 44,
+      "same": 44,
+      "changed": 0,
+      "changedRows": []
+    }
+  },
+  "perSample": [
+    {
+      "sampleId": "S01",
+      "arm": "visual",
+      "sameSet": false,
+      "mainFolders": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "repeatFolders": [
+        "atmosphere_opening"
+      ]
+    },
+    {
+      "sampleId": "S01",
+      "arm": "visual_asr",
+      "sameSet": false,
+      "mainFolders": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "repeatFolders": [
+        "atmosphere_opening",
+        "selling_process"
+      ]
+    },
+    {
+      "sampleId": "S02",
+      "arm": "visual",
+      "sameSet": false,
+      "mainFolders": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "repeatFolders": [
+        "atmosphere_opening",
+        "selling_process",
+        "atmosphere_ending"
+      ]
+    },
+    {
+      "sampleId": "S02",
+      "arm": "visual_asr",
+      "sameSet": false,
+      "mainFolders": [
+        "atmosphere_opening",
+        "selling_process",
+        "atmosphere_ending"
+      ],
+      "repeatFolders": [
+        "atmosphere_opening"
+      ]
+    },
+    {
+      "sampleId": "S03",
+      "arm": "visual",
+      "sameSet": false,
+      "mainFolders": [
+        "atmosphere_opening",
+        "selling_process"
+      ],
+      "repeatFolders": [
+        "atmosphere_opening"
+      ]
+    },
+    {
+      "sampleId": "S03",
+      "arm": "visual_asr",
+      "sameSet": true,
+      "mainFolders": [
+        "atmosphere_opening"
+      ],
+      "repeatFolders": [
+        "atmosphere_opening"
+      ]
+    },
+    {
+      "sampleId": "S04",
+      "arm": "visual",
+      "sameSet": false,
+      "mainFolders": [
+        "atmosphere_opening"
+      ],
+      "repeatFolders": [
+        "atmosphere_opening",
+        "selling_process",
+        "atmosphere_ending"
+      ]
+    },
+    {
+      "sampleId": "S04",
+      "arm": "visual_asr",
+      "sameSet": false,
+      "mainFolders": [
+        "atmosphere_opening"
+      ],
+      "repeatFolders": [
+        "atmosphere_opening",
+        "selling_process",
+        "atmosphere_ending"
+      ]
+    },
+    {
+      "sampleId": "S05",
+      "arm": "visual",
+      "sameSet": false,
+      "mainFolders": [
+        "speech_opening"
+      ],
+      "repeatFolders": [
+        "speech_opening",
+        "atmosphere_opening"
+      ]
+    },
+    {
+      "sampleId": "S05",
+      "arm": "visual_asr",
+      "sameSet": true,
+      "mainFolders": [
+        "hook_opening",
+        "speech_opening"
+      ],
+      "repeatFolders": [
+        "hook_opening",
+        "speech_opening"
+      ]
+    },
+    {
+      "sampleId": "S06",
+      "arm": "visual",
+      "sameSet": true,
+      "mainFolders": [
+        "speech_opening"
+      ],
+      "repeatFolders": [
+        "speech_opening"
+      ]
+    },
+    {
+      "sampleId": "S06",
+      "arm": "visual_asr",
+      "sameSet": true,
+      "mainFolders": [
+        "hook_opening",
+        "pain_opening",
+        "speech_opening"
+      ],
+      "repeatFolders": [
+        "hook_opening",
+        "pain_opening",
+        "speech_opening"
+      ]
+    },
+    {
+      "sampleId": "S07",
+      "arm": "visual",
+      "sameSet": true,
+      "mainFolders": [
+        "speech_opening"
+      ],
+      "repeatFolders": [
+        "speech_opening"
+      ]
+    },
+    {
+      "sampleId": "S07",
+      "arm": "visual_asr",
+      "sameSet": true,
+      "mainFolders": [
+        "hook_opening",
+        "speech_opening"
+      ],
+      "repeatFolders": [
+        "hook_opening",
+        "speech_opening"
+      ]
+    },
+    {
+      "sampleId": "S08",
+      "arm": "visual",
+      "sameSet": true,
+      "mainFolders": [
+        "speech_opening"
+      ],
+      "repeatFolders": [
+        "speech_opening"
+      ]
+    },
+    {
+      "sampleId": "S08",
+      "arm": "visual_asr",
+      "sameSet": true,
+      "mainFolders": [
+        "hook_opening",
+        "pain_opening",
+        "speech_opening"
+      ],
+      "repeatFolders": [
+        "hook_opening",
+        "pain_opening",
+        "speech_opening"
+      ]
+    },
+    {
+      "sampleId": "S09",
+      "arm": "visual",
+      "sameSet": true,
+      "mainFolders": [
+        "speech_opening"
+      ],
+      "repeatFolders": [
+        "speech_opening"
+      ]
+    },
+    {
+      "sampleId": "S09",
+      "arm": "visual_asr",
+      "sameSet": true,
+      "mainFolders": [
+        "hook_opening",
+        "speech_opening"
+      ],
+      "repeatFolders": [
+        "hook_opening",
+        "speech_opening"
+      ]
+    },
+    {
+      "sampleId": "S10",
+      "arm": "visual",
+      "sameSet": false,
+      "mainFolders": [
+        "speech_opening"
+      ],
+      "repeatFolders": [
+        "speech_opening",
+        "atmosphere_opening"
+      ]
+    },
+    {
+      "sampleId": "S10",
+      "arm": "visual_asr",
+      "sameSet": false,
+      "mainFolders": [
+        "hook_opening",
+        "speech_opening",
+        "atmosphere_opening"
+      ],
+      "repeatFolders": [
+        "hook_opening",
+        "speech_opening"
+      ]
+    },
+    {
+      "sampleId": "S11",
+      "arm": "visual",
+      "sameSet": true,
+      "mainFolders": [
+        "speech_opening"
+      ],
+      "repeatFolders": [
+        "speech_opening"
+      ]
+    },
+    {
+      "sampleId": "S11",
+      "arm": "visual_asr",
+      "sameSet": true,
+      "mainFolders": [
+        "hook_opening",
+        "speech_opening"
+      ],
+      "repeatFolders": [
+        "hook_opening",
+        "speech_opening"
+      ]
+    },
+    {
+      "sampleId": "S12",
+      "arm": "visual",
+      "sameSet": true,
+      "mainFolders": [
+        "speech_opening",
+        "selling_process"
+      ],
+      "repeatFolders": [
+        "speech_opening",
+        "selling_process"
+      ]
+    },
+    {
+      "sampleId": "S12",
+      "arm": "visual_asr",
+      "sameSet": true,
+      "mainFolders": [
+        "speech_opening",
+        "selling_process"
+      ],
+      "repeatFolders": [
+        "speech_opening",
+        "selling_process"
+      ]
+    },
+    {
+      "sampleId": "S13",
+      "arm": "visual",
+      "sameSet": true,
+      "mainFolders": [
+        "speech_opening",
+        "selling_process"
+      ],
+      "repeatFolders": [
+        "speech_opening",
+        "selling_process"
+      ]
+    },
+    {
+      "sampleId": "S13",
+      "arm": "visual_asr",
+      "sameSet": true,
+      "mainFolders": [
+        "speech_opening",
+        "atmosphere_opening",
+        "selling_process"
+      ],
+      "repeatFolders": [
+        "speech_opening",
+        "atmosphere_opening",
+        "selling_process"
+      ]
+    },
+    {
+      "sampleId": "S14",
+      "arm": "visual",
+      "sameSet": true,
+      "mainFolders": [
+        "speech_opening",
+        "atmosphere_opening"
+      ],
+      "repeatFolders": [
+        "speech_opening",
+        "atmosphere_opening"
+      ]
+    },
+    {
+      "sampleId": "S14",
+      "arm": "visual_asr",
+      "sameSet": true,
+      "mainFolders": [
+        "pain_opening",
+        "speech_opening"
+      ],
+      "repeatFolders": [
+        "pain_opening",
+        "speech_opening"
+      ]
+    },
+    {
+      "sampleId": "S15",
+      "arm": "visual",
+      "sameSet": false,
+      "mainFolders": [],
+      "repeatFolders": [
+        "atmosphere_opening"
+      ]
+    },
+    {
+      "sampleId": "S15",
+      "arm": "visual_asr",
+      "sameSet": false,
+      "mainFolders": [],
+      "repeatFolders": [
+        "speech_opening"
+      ]
+    },
+    {
+      "sampleId": "S16",
+      "arm": "visual",
+      "sameSet": true,
+      "mainFolders": [
+        "selling_process"
+      ],
+      "repeatFolders": [
+        "selling_process"
+      ]
+    },
+    {
+      "sampleId": "S16",
+      "arm": "visual_asr",
+      "sameSet": true,
+      "mainFolders": [
+        "selling_process"
+      ],
+      "repeatFolders": [
+        "selling_process"
+      ]
+    },
+    {
+      "sampleId": "S17",
+      "arm": "visual",
+      "sameSet": true,
+      "mainFolders": [
+        "hook_opening",
+        "selling_process"
+      ],
+      "repeatFolders": [
+        "hook_opening",
+        "selling_process"
+      ]
+    },
+    {
+      "sampleId": "S17",
+      "arm": "visual_asr",
+      "sameSet": true,
+      "mainFolders": [
+        "hook_opening",
+        "selling_process"
+      ],
+      "repeatFolders": [
+        "hook_opening",
+        "selling_process"
+      ]
+    },
+    {
+      "sampleId": "S18",
+      "arm": "visual",
+      "sameSet": true,
+      "mainFolders": [
+        "hook_opening",
+        "selling_process"
+      ],
+      "repeatFolders": [
+        "hook_opening",
+        "selling_process"
+      ]
+    },
+    {
+      "sampleId": "S18",
+      "arm": "visual_asr",
+      "sameSet": true,
+      "mainFolders": [
+        "hook_opening",
+        "selling_process"
+      ],
+      "repeatFolders": [
+        "hook_opening",
+        "selling_process"
+      ]
+    },
+    {
+      "sampleId": "S19",
+      "arm": "visual",
+      "sameSet": true,
+      "mainFolders": [
+        "atmosphere_opening"
+      ],
+      "repeatFolders": [
+        "atmosphere_opening"
+      ]
+    },
+    {
+      "sampleId": "S19",
+      "arm": "visual_asr",
+      "sameSet": false,
+      "mainFolders": [],
+      "repeatFolders": [
+        "atmosphere_opening"
+      ]
+    },
+    {
+      "sampleId": "S20",
+      "arm": "visual",
+      "sameSet": true,
+      "mainFolders": [
+        "atmosphere_opening"
+      ],
+      "repeatFolders": [
+        "atmosphere_opening"
+      ]
+    },
+    {
+      "sampleId": "S20",
+      "arm": "visual_asr",
+      "sameSet": true,
+      "mainFolders": [
+        "atmosphere_opening"
+      ],
+      "repeatFolders": [
+        "atmosphere_opening"
+      ]
+    },
+    {
+      "sampleId": "S21",
+      "arm": "visual",
+      "sameSet": true,
+      "mainFolders": [
+        "atmosphere_opening"
+      ],
+      "repeatFolders": [
+        "atmosphere_opening"
+      ]
+    },
+    {
+      "sampleId": "S21",
+      "arm": "visual_asr",
+      "sameSet": true,
+      "mainFolders": [
+        "atmosphere_opening"
+      ],
+      "repeatFolders": [
+        "atmosphere_opening"
+      ]
+    },
+    {
+      "sampleId": "S22",
+      "arm": "visual",
+      "sameSet": true,
+      "mainFolders": [],
+      "repeatFolders": []
+    },
+    {
+      "sampleId": "S22",
+      "arm": "visual_asr",
+      "sameSet": true,
+      "mainFolders": [],
+      "repeatFolders": []
+    }
+  ],
+  "synthetic": {
+    "rows": [
+      {
+        "id": "P01",
+        "mainFolders": [
+          "speech_opening",
+          "selling_process",
+          "promo_ending"
+        ],
+        "repeatFolders": [
+          "speech_opening",
+          "atmosphere_opening",
+          "selling_process",
+          "promo_ending"
+        ],
+        "same": false,
+        "mainScore": "hit",
+        "repeatScore": "hit"
+      },
+      {
+        "id": "P02",
+        "mainFolders": [
+          "speech_opening",
+          "selling_process",
+          "promo_ending"
+        ],
+        "repeatFolders": [
+          "speech_opening",
+          "selling_process",
+          "promo_ending"
+        ],
+        "same": true,
+        "mainScore": "hit",
+        "repeatScore": "hit"
+      },
+      {
+        "id": "P03",
+        "mainFolders": [
+          "hook_opening",
+          "speech_opening",
+          "selling_process"
+        ],
+        "repeatFolders": [
+          "speech_opening",
+          "atmosphere_opening",
+          "selling_process"
+        ],
+        "same": false,
+        "mainScore": "true_negative",
+        "repeatScore": "true_negative"
+      },
+      {
+        "id": "P04",
+        "mainFolders": [
+          "speech_opening",
+          "selling_process"
+        ],
+        "repeatFolders": [
+          "speech_opening",
+          "selling_process"
+        ],
+        "same": true,
+        "mainScore": "true_negative",
+        "repeatScore": "true_negative"
+      },
+      {
+        "id": "P05",
+        "mainFolders": [
+          "speech_opening",
+          "atmosphere_opening",
+          "selling_process"
+        ],
+        "repeatFolders": [
+          "speech_opening",
+          "atmosphere_opening",
+          "selling_process"
+        ],
+        "same": true,
+        "mainScore": "true_negative",
+        "repeatScore": "true_negative"
+      },
+      {
+        "id": "P06",
+        "mainFolders": [
+          "speech_opening",
+          "atmosphere_opening",
+          "selling_process"
+        ],
+        "repeatFolders": [
+          "speech_opening",
+          "atmosphere_opening",
+          "selling_process"
+        ],
+        "same": true,
+        "mainScore": "excluded",
+        "repeatScore": "excluded"
+      }
+    ],
+    "exactSetAgreement": 4,
+    "total": 6,
+    "scoreAgreement": 6
+  }
+}
