@@ -60,6 +60,9 @@ export interface LunaBoundaryStageRuntime {
   assertProvider?: () => Promise<void> | void;
   maxImages?: number;
   maxEncodedBytes?: number;
+  /** Content-keyed loader. A hit must avoid the provider completion while retaining original evidence. */
+  loadStage?: (identity: LunaStageCacheIdentity) =>
+    Promise<LunaCoarseStageFact | LunaEndpointStageFact | null>;
 }
 
 export interface LunaPreparedStageInput {
@@ -71,6 +74,10 @@ export interface LunaPreparedStageInput {
   sourceName?: string | null;
   logicalCode?: string | null;
   speechReference?: LunaSpeechReference | null;
+  /** Stable identity for the ASR cache row/transcription method used by the prompt. */
+  asrEvidenceIdentityJson?: string | null;
+  /** Cleaning method is part of the evidence semantics even when raw words are unchanged. */
+  asrCleaningMethod?: string | null;
 }
 
 export type LunaCoarseStageInput = LunaPreparedStageInput;
@@ -329,8 +336,23 @@ function cacheIdentity(input: {
   intervalsUs: readonly LunaRangeUs[];
   candidateUs: number | null;
   speechReference?: LunaSpeechReference | null;
+  sourceName?: string | null;
+  logicalCode?: string | null;
+  asrEvidenceIdentityJson?: string | null;
+  asrCleaningMethod?: string | null;
 }): LunaStageCacheIdentity {
   const speechSha256 = input.speechReference ? hash(JSON.stringify(input.speechReference)) : null;
+  const promptInputsSha256 = hash(JSON.stringify({
+    sourceName: input.sourceName?.trim() || null,
+    logicalCode: input.logicalCode?.trim() || null,
+  }));
+  const asrEvidenceSha256 = input.speechReference || input.asrEvidenceIdentityJson || input.asrCleaningMethod
+    ? hash(JSON.stringify({
+      speechReference: input.speechReference ?? null,
+      asrEvidenceIdentityJson: input.asrEvidenceIdentityJson ?? null,
+      asrCleaningMethod: input.asrCleaningMethod ?? null,
+    }))
+    : null;
   const stageMethod: LunaStageCacheIdentity['methods']['stage'] = input.stage === 'coarse'
     ? LUNA_COARSE_METHOD : LUNA_ENDPOINT_METHOD;
   const keyInput: Omit<LunaStageCacheIdentity, 'key'> = {
@@ -362,6 +384,8 @@ function cacheIdentity(input: {
     },
     inputs: {
       speechSha256,
+      promptInputsSha256,
+      asrEvidenceSha256,
       intervalsUs: input.intervalsUs.map(interval => ({ ...interval })),
       frameTimesUs: input.images.map(image => image.frame.timeUs),
       frameHashes: input.images.map(image => image.sha256),
@@ -524,8 +548,16 @@ export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): Lun
           contentFingerprint: input.contentFingerprint, provider,
           promptMethod: LUNA_COARSE_PROMPT_METHOD, motion: false, images,
           intervalsUs: request.intervalsUs, candidateUs: null, speechReference: input.speechReference,
+          sourceName: input.sourceName, logicalCode: input.logicalCode,
+          asrEvidenceIdentityJson: input.asrEvidenceIdentityJson, asrCleaningMethod: input.asrCleaningMethod,
         });
         enforceBudget(request.budget);
+        const cached = await runtime.loadStage?.(identity);
+        if (cached && cached.stage === 'coarse' && cached.status === 'complete'
+          && cached.cacheIdentity?.key === identity.key
+          && cached.cacheIdentity.method === identity.method) {
+          return { ...cached, cacheIdentity: identity };
+        }
         await assertProvider(runtime);
         input.signal?.throwIfAborted();
         const labels = lunaPromptImageLabels(promptFrames);
@@ -639,8 +671,19 @@ export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): Lun
           intervalsUs: intervals,
           candidateUs: input.candidateUs,
           speechReference: input.speechReference,
+          sourceName: input.sourceName,
+          logicalCode: input.logicalCode,
+          asrEvidenceIdentityJson: input.asrEvidenceIdentityJson,
+          asrCleaningMethod: input.asrCleaningMethod,
         });
         enforceBudget(request.budget);
+        const cached = await runtime.loadStage?.(identity);
+        if (cached && cached.status === 'complete'
+          && cached.method === LUNA_ENDPOINT_METHOD
+          && cached.cacheIdentity?.key === identity.key
+          && cached.cacheIdentity.method === identity.method) {
+          return { ...cached, cacheIdentity: identity };
+        }
         await assertProvider(runtime);
         input.signal?.throwIfAborted();
         const labels = lunaPromptImageLabels(promptFrames);
@@ -707,7 +750,11 @@ export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): Lun
 
 /** Resolve the existing configured vision provider without permitting an implicit model fallback. */
 export async function resolveLunaBoundaryStages(providerId: string,
-  options: { maxImages?: number; maxEncodedBytes?: number } = {}): Promise<LunaBoundaryStages> {
+  options: {
+    maxImages?: number;
+    maxEncodedBytes?: number;
+    loadStage?: LunaBoundaryStageRuntime['loadStage'];
+  } = {}): Promise<LunaBoundaryStages> {
   const { completeJson, getProviderMeta } = await import('../../script-providers/index.ts');
   const { listVideoContentModels } = await import('../adapters/video-analysis.ts');
   const selected = (await listVideoContentModels()).find(item => item.id === providerId);
@@ -730,6 +777,7 @@ export async function resolveLunaBoundaryStages(providerId: string,
     },
     maxImages: options.maxImages,
     maxEncodedBytes: options.maxEncodedBytes,
+    loadStage: options.loadStage,
     assertProvider: assertSameProvider,
     complete: async request => {
       let metadata: LunaResponseMetadata = {

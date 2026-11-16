@@ -110,7 +110,7 @@ try {
   assert.equal((await checkBatchProductionReadiness(options)).available, true);
   const appliedVersions = readLiveMixcutAppliedVersions(db);
   assert.ok(appliedVersions.includes(17), '原始口播资料表采用追加迁移 v17');
-  assert.equal(appliedVersions.at(-1), 18, '用途八类采用追加迁移 v18');
+  assert.equal(appliedVersions.at(-1), 19, 'Luna 阶段与绑定事实采用追加迁移 v19');
 
   let colorCursor = 0x202020;
   async function video(name: string, withAudio: boolean, seconds = 3): Promise<string> {
@@ -355,7 +355,8 @@ try {
   }, vision);
   assert.equal(failureNotes.run?.state, 'failed');
   assert.equal(failureNotes.run?.progress.video.done, 2, '原声失败不阻断两条画面分析');
-  assert.equal(failureNotes.run?.progress.speech.failed, 1, '明确非口播的乙不强制转写');
+  assert.equal(failureNotes.run?.progress.speech.failed, 2,
+    'non-voice materials also check for off-camera filming commands');
   assert(failureNotes.items.every(item => item.analysis));
   assert.deepEqual(failureNotes.items.find(item => item.source.assetId === failA.assetId)?.folders, ['speech_opening']);
   assert.deepEqual(failureNotes.items.find(item => item.source.assetId === failB.assetId)?.folders, ['promo_ending']);
@@ -450,7 +451,8 @@ try {
   manualTypeNotes = await organizeFormulaMaterialNotes(db, 'p', manualTypeBatch, {
     expectedRevision: manualTypeNotes.revision,
   }, vision);
-  assert.equal(asrCalls, beforeAsr, '人工明确为非口播后，分类不额外强制转写');
+  assert.equal(asrCalls, beforeAsr + 1,
+    'non-voice material still runs the sound check for off-camera filming commands');
   assert.equal(manualTypeNotes.items[0].voiceType, 'no');
   assert.equal(manualTypeNotes.items[0].voiceTypeSource, 'manual');
   assert.equal(manualTypeNotes.items[0].speech, null);
@@ -467,7 +469,8 @@ try {
   legacyNoNotes = await organizeFormulaMaterialNotes(db, 'p', legacyNoBatch, {
     expectedRevision: legacyNoNotes.revision,
   }, vision);
-  assert.equal(asrCalls, beforeAsr, '明确非口播不因归类补做原声识别');
+  assert.equal(asrCalls, beforeAsr + 1,
+    'legacy non-voice material also checks sound for off-camera filming commands');
   assert.equal(legacyNoNotes.items[0].voiceType, 'no');
   assert.equal(legacyNoNotes.items[0].voiceTypeSource, 'legacy_code');
   assert(legacyNoNotes.items[0].analysis, '非口播仍补用途所需的画面观察');

@@ -433,8 +433,8 @@ try {
   const retried = visionCalls.slice(beforeRetry);
   assert.deepEqual(retried.filter(call => call.kind !== 'review').map(call => call.sourceName),
     ['IMG_停止慢.mp4'], '重试只补未完成项');
-  assert.deepEqual(retried.filter(call => call.kind === 'review').map(call => call.sourceName).sort(),
-    ['IMG_停止慢.mp4', 'IMG_停止快.mp4'].sort(), '整段初判重试后补首尾复核');
+  assert.deepEqual(retried.filter(call => call.kind === 'review').map(call => call.sourceName), [],
+    'the retired reviewBoundary adapter is not part of the explicit run');
   assert.deepEqual(stopNotes.run?.progress.review, { total: 2, done: 2, failed: 0 });
   assert.deepEqual(stopNotes.items.find(item => item.sourceName === 'IMG_停止慢.mp4')?.folders, ['experience_process']);
 

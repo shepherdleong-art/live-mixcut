@@ -111,6 +111,10 @@ export interface LunaStageCacheIdentity {
   };
   inputs: {
     speechSha256: string | null;
+    /** Prompt-relevant source labels are cached even when the image inputs are identical. */
+    promptInputsSha256: string;
+    /** ASR cache/service identity and cleaning method, not only raw transcript text. */
+    asrEvidenceSha256: string | null;
     intervalsUs: LunaRangeUs[];
     frameTimesUs: number[];
     frameHashes: string[];

@@ -16,6 +16,9 @@ import {
 import { listFormulaBoundarySpeechCaches } from './speech-cache.ts';
 import { captureFormulaSpeechService } from './speech-provider.ts';
 import { readFormulaAssetRanges } from './asset-ranges.ts';
+import { getFormulaCollection } from './collection-store.ts';
+import { readFormulaLunaBindingDecisions } from './material-luna-boundary-store.ts';
+import { formulaLunaAsrReference, formulaLunaVoice } from './luna-boundary-orchestration.ts';
 
 export interface FormulaMaterialAnalysis {
   id: string;
@@ -43,6 +46,10 @@ export interface FormulaMaterialAnalysisGap {
 /** 复用画面观察，仅在本地计算当前有效片段；不改人工范围，不写历史快照。 */
 export function withFormulaAutomaticBoundary(entry: FormulaMaterialAnalysis, speech: BoundarySpeech | null | undefined,
   audioStatus: BoundaryAudioStatus, plannedLine?: string | null): FormulaMaterialAnalysis {
+  // Persisted boundaries retain their own version semantics. Only a missing
+  // boundary may synthesize the legacy local suggestion; a new Luna fact must
+  // never be re-trimmed on read.
+  if (entry.analysis.boundary) return entry;
   const boundary = resolveAutomaticVideoBoundary({ durationUs: entry.durationUs, speech, audioStatus, plannedLine });
   return { ...entry, usableInUs: boundary.startUs ?? 0, usableOutUs: boundary.endUs ?? 0,
     analysis: { ...entry.analysis, boundary, usableRanges: videoEffectiveUsableRanges(boundary) } };
@@ -225,9 +232,14 @@ export function formulaMaterialAnalysisGap(db: Database.Database, projectId: str
   const voices = readFormulaEffectiveMaterialVoices(db, projectId, batchId);
   const service = captureFormulaSpeechService();
   const caches = listFormulaBoundarySpeechCaches(db, projectId, service.configured ? JSON.stringify(service.identity) : undefined);
-  const manual = new Set(readFormulaAssetRanges(db, projectId, batchId).items
-    .filter(item => item.saved?.contentFingerprint === item.contentFingerprint && item.saved.ranges.length)
-    .map(item => item.assetId));
+  const rangeItems = readFormulaAssetRanges(db, projectId, batchId).items;
+  const manual = new Map(rangeItems
+    .filter(item => item.saved?.contentFingerprint === item.contentFingerprint && item.saved.ranges.length === 1)
+    .map(item => [item.assetId, item.saved!] as const));
+  const collection = getFormulaCollection(db, projectId, batchId);
+  const bindingDecisions = collection
+    ? readFormulaLunaBindingDecisions(db, collection.id, index.bindings.map(binding => binding.id))
+    : new Map();
   const missingByCode: Record<string, number> = {};
   let missingSources = 0;
   for (const binding of index.bindings) {
@@ -236,12 +248,38 @@ export function formulaMaterialAnalysisGap(db: Database.Database, projectId: str
     if (binding.excludedReason || !binding.available) continue;
     if (manual.has(binding.assetId)) continue;
     const analysis = analysed.get(binding.contentFingerprint);
+    const decision = bindingDecisions.get(binding.id);
+    if (decision?.facts.status === 'complete'
+      && decision.contentFingerprint === binding.contentFingerprint) {
+      const currentVoice = voices.get(binding.id);
+      const expectedSpeechType = currentVoice?.status === 'yes' ? 'speech'
+        : currentVoice?.status === 'no' ? 'non_speech' : 'unknown';
+      const expectedSource = formulaLunaVoice(currentVoice?.status ?? 'unknown',
+        currentVoice?.source ?? 'unknown').source;
+      const asrReference = formulaLunaAsrReference(caches.get(binding.contentFingerprint));
+      const current = decision.facts.bindingInputs;
+      if (current.speechType === expectedSpeechType
+        && current.speechTypeSource === expectedSource
+        && current.plannedLine === (currentVoice?.plannedLine ?? null)
+        && current.manualRangeRevision === null
+        && (decision.facts.asr.reference?.cacheKey ?? null) === (asrReference?.cacheKey ?? null)) continue;
+    }
+    // A new versioned decision that is not complete must fail closed. Do not
+    // replace it with the legacy local rule.
+    if (decision) {
+      missingByCode[code] = (missingByCode[code] ?? 0) + 1;
+      missingSources += 1;
+      continue;
+    }
     const cache = caches.get(binding.contentFingerprint);
     const voice = voices.get(binding.id);
     const durationUs = durations.get(binding.assetId) ?? analysis?.durationUs ?? cache?.mediaDurationUs ?? 0;
-    const boundary = resolveAutomaticVideoBoundary({ durationUs, speech: cache, plannedLine: voice?.plannedLine });
+    const storedBoundary = analysis?.analysis.boundary;
+    if (storedBoundary && isFormulaAnalysisBoundaryComplete(analysis!.analysis)) continue;
+    const boundary = storedBoundary ? null
+      : resolveAutomaticVideoBoundary({ durationUs, speech: cache, plannedLine: voice?.plannedLine });
     // 所有类型都遵守自动硬边界；非口播仍需已完成画面观察。
-    if ((analysis || voice?.status === 'yes') && videoEffectiveBoundaryIsComplete(boundary)) continue;
+    if (!storedBoundary && (analysis || voice?.status === 'yes') && videoEffectiveBoundaryIsComplete(boundary)) continue;
     missingByCode[code] = (missingByCode[code] ?? 0) + 1;
     missingSources += 1;
   }

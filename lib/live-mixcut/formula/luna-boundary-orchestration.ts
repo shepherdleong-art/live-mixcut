@@ -1,0 +1,624 @@
+import { createHash } from 'node:crypto';
+import {
+  LUNA_COARSE_METHOD, LUNA_ENDPOINT_METHOD,
+  LUNA_ENDPOINT_PROMPT_METHOD, LUNA_PARSER_METHOD, LUNA_SAMPLING_METHOD,
+  lunaCoarseLocationFact, lunaReviewStageFact,
+  type LunaCoarseStageFact, type LunaEndpointStageFact,
+  type LunaSpeechReference,
+} from '../../media-core/luna-boundary/contracts.ts';
+import { LUNA_MOTION_METHOD } from '../../media-core/luna-boundary/motion.ts';
+import {
+  lunaReviewEdgesNeeded,
+  type LunaBoundaryStages,
+} from '../../media-core/luna-boundary/service.ts';
+import type { LunaPreparedVideo } from '../../media-core/luna-boundary/probe.ts';
+import type { VideoEffectiveBoundary } from '../../media-core/adapters/video-analysis.ts';
+import {
+  readBoundaryFilmingCommands,
+  readStoredVideoEffectiveBoundary,
+  type VideoAutomaticBoundaryCacheIdentity,
+  type VideoAutomaticBoundaryCoarseLocation,
+  type VideoAutomaticBoundaryFacts,
+  type VideoAutomaticBoundaryReference,
+  type VideoAutomaticBoundaryReviewStage,
+} from '../../media-core/effective-boundary-policy.ts';
+import { SOURCE_SPEECH_CLEAN_METHOD } from '../source-speech-clean.ts';
+import type { FormulaVerifiedCandidate } from './candidate-media.ts';
+import type { FormulaSourceSpeechCache } from './speech-cache.ts';
+import type {
+  FormulaLunaBindingDecisionRecord,
+  FormulaLunaStageFact,
+} from './material-luna-boundary-store.ts';
+import {
+  decideLunaMaterialBoundary,
+  type EffectiveBoundaryManualRange,
+  type EffectiveBoundarySpeech,
+  type EffectiveBoundaryVoice,
+  type LunaMaterialBoundaryDecision,
+} from './effective-boundary-decision.ts';
+
+export const FORMULA_LUNA_PROJECT_SCOPE_PREFIX = 'project:';
+const FORMULA_LUNA_FINAL_METHOD = 'formula-luna-binding-final/1';
+
+export function formulaLunaProjectTaskScope(projectId: string): string {
+  return `${FORMULA_LUNA_PROJECT_SCOPE_PREFIX}${projectId}`;
+}
+
+function hash(value: unknown): string {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
+
+export function formulaLunaSpeechReference(entry: FormulaSourceSpeechCache | null | undefined): LunaSpeechReference | null {
+  if (!entry || entry.status !== 'transcribed') return null;
+  return {
+    status: entry.status,
+    text: entry.text,
+    words: entry.words.map(word => ({ text: word.text, startUs: word.startUs, endUs: word.endUs })),
+  };
+}
+
+export function formulaLunaAsrEvidenceIdentity(entry: FormulaSourceSpeechCache | null | undefined): string | null {
+  return entry ? JSON.stringify({
+    id: entry.id,
+    contentFingerprint: entry.contentFingerprint,
+    serviceIdentityJson: entry.serviceIdentityJson,
+    status: entry.status,
+    transcriptionIdentity: entry.transcriptionIdentity,
+    createdAt: entry.createdAt,
+    cleaningMethod: SOURCE_SPEECH_CLEAN_METHOD,
+  }) : null;
+}
+
+export function formulaLunaAsrReference(entry: FormulaSourceSpeechCache | null | undefined): VideoAutomaticBoundaryReference | null {
+  if (!entry) return null;
+  return {
+    kind: 'asr',
+    method: `${SOURCE_SPEECH_CLEAN_METHOD}+${entry.transcriptionIdentity?.adapterVersion ?? entry.status}`,
+    cacheKey: hash(formulaLunaAsrEvidenceIdentity(entry)),
+  };
+}
+
+export function formulaLunaSpeech(entry: FormulaSourceSpeechCache | null | undefined,
+  options: { configured: boolean; failed: boolean }): EffectiveBoundarySpeech {
+  if (entry?.status === 'transcribed') {
+    return {
+      status: 'transcribed',
+      text: entry.text,
+      words: entry.words.map(word => ({ text: word.text, startUs: word.startUs, endUs: word.endUs })),
+      reference: formulaLunaAsrReference(entry),
+      commandReference: formulaLunaAsrReference(entry),
+      message: null,
+    };
+  }
+  if (entry?.status === 'no_speech') {
+    return { status: 'no_speech', reference: null, message: '已检查声音，未检测到人声' };
+  }
+  if (entry?.status === 'no_audio_stream') {
+    return { status: 'no_audio_stream', reference: null, message: '没有音轨，不调用原声识别' };
+  }
+  if (options.failed) return { status: 'failed', reference: null, message: '原声检查失败，可重试该步骤' };
+  if (!options.configured) return { status: 'unconfigured', reference: null, message: '声音未确认：原声识别未配置' };
+  return { status: 'pending', reference: null, message: '声音未确认：原声识别待完成' };
+}
+
+export function formulaLunaVoice(status: 'yes' | 'no' | 'unknown',
+  source: string): EffectiveBoundaryVoice {
+  return {
+    status,
+    source: source === 'manual' ? 'manual'
+      : source === 'vision_observation' || source === 'vision' || source === 'audio' || source === 'vision_audio'
+        ? 'vision_observation'
+        : source === 'planned_line' || source === 'legacy_code' ? 'legacy_code' : 'unknown',
+  };
+}
+
+function commands(speech: EffectiveBoundarySpeech | null | undefined, durationUs: number, plannedLine: string | null) {
+  return speech?.status === 'transcribed' && speech.text && speech.words?.length
+    ? readBoundaryFilmingCommands({ status: 'transcribed', text: speech.text, words: speech.words },
+      durationUs, plannedLine ?? '')
+    : { valid: true, start: null, end: null };
+}
+
+function notRequiredCoarse(reason: string): VideoAutomaticBoundaryCoarseLocation {
+  return { status: 'not_required', method: null, rangeUs: null, reference: null, message: reason };
+}
+
+function notRequiredReview(reason: string): VideoAutomaticBoundaryReviewStage {
+  return { status: 'not_required', method: null, windowUs: null, endpointUs: null, reference: null, message: reason };
+}
+
+function failedCoarse(message: string): VideoAutomaticBoundaryCoarseLocation {
+  return { status: 'failed', method: LUNA_COARSE_METHOD, rangeUs: null, reference: null, message };
+}
+
+function failedReview(message: string): VideoAutomaticBoundaryReviewStage {
+  return { status: 'failed', method: LUNA_ENDPOINT_METHOD, windowUs: null, endpointUs: null, reference: null, message };
+}
+
+function boundaryProvider(input: {
+  stages: LunaBoundaryStages | null;
+  existing: FormulaLunaBindingDecisionRecord | null;
+  speech: FormulaSourceSpeechCache | null | undefined;
+  visualRequired: boolean;
+}): VideoAutomaticBoundaryCacheIdentity['provider'] {
+  if (input.visualRequired && input.stages) {
+    return {
+      id: input.stages.provider.id,
+      model: input.stages.provider.model,
+      executionScope: input.stages.provider.executionScope,
+    };
+  }
+  if (!input.visualRequired && input.speech?.transcriptionIdentity) {
+    return {
+      id: `asr:${input.speech.transcriptionIdentity.adapterVersion}`,
+      model: input.speech.transcriptionIdentity.model,
+      executionScope: 'local',
+    };
+  }
+  return input.existing?.facts.cacheIdentity.provider
+    ?? { id: 'none', model: 'none', executionScope: 'local' };
+}
+
+export function formulaLunaDecisionKey(input: {
+  contentFingerprint: string;
+  inputFingerprint: string;
+  plannedLine: string | null;
+  voice: EffectiveBoundaryVoice;
+  manualRange: EffectiveBoundaryManualRange | null;
+  manualRangeRevision: number | null;
+  speech: FormulaSourceSpeechCache | null | undefined;
+  provider: VideoAutomaticBoundaryCacheIdentity['provider'];
+  videoStream: VideoAutomaticBoundaryCacheIdentity['videoStream'];
+  coarse?: FormulaLunaStageFact | null;
+  start?: FormulaLunaStageFact | null;
+  end?: FormulaLunaStageFact | null;
+}): string {
+  return hash({
+    method: FORMULA_LUNA_FINAL_METHOD,
+    contentFingerprint: input.contentFingerprint,
+    inputFingerprint: input.inputFingerprint,
+    plannedLine: input.plannedLine,
+    voice: input.voice,
+    manualRange: input.manualRange,
+    manualRangeRevision: input.manualRangeRevision,
+    asrEvidence: formulaLunaAsrEvidenceIdentity(input.speech),
+    provider: input.provider,
+    videoStream: input.videoStream,
+    stages: [input.coarse, input.start, input.end].map(fact => fact?.cacheIdentity
+      ? { stage: fact.cacheIdentity.stage, key: fact.cacheIdentity.key, status: fact.status }
+      : null),
+  });
+}
+
+export function formulaBoundaryFromFacts(facts: VideoAutomaticBoundaryFacts): VideoEffectiveBoundary {
+  return readStoredVideoEffectiveBoundary({
+    automaticFacts: facts,
+    status: facts.status === 'complete' ? 'automatic' : 'incomplete',
+    startUs: facts.renderRangeUs?.startUs ?? null,
+    endUs: facts.renderRangeUs?.endUs ?? null,
+    raw: null,
+    corrections: facts.warnings,
+  })!;
+}
+
+function sameBindingInputs(input: FormulaLunaBoundaryInput,
+  existing: FormulaLunaBindingDecisionRecord): boolean {
+  const facts = existing.facts;
+  if (existing.contentFingerprint !== input.contentFingerprint) return false;
+  if (existing.inputFingerprint !== input.inputFingerprint) return false;
+  if (facts.bindingInputs.plannedLine !== input.plannedLine) return false;
+  if (facts.bindingInputs.manualRangeRevision !== input.manualRangeRevision) return false;
+  const speechType = input.voice.status === 'yes' ? 'speech'
+    : input.voice.status === 'no' ? 'non_speech' : 'unknown';
+  if (facts.bindingInputs.speechType !== speechType) return false;
+  const speechTypeSource = formulaLunaVoice(input.voice.status, input.voice.source).source;
+  if (facts.bindingInputs.speechTypeSource !== speechTypeSource) return false;
+  const asrReference = formulaLunaAsrReference(input.speechEntry);
+  if ((facts.asr.reference?.cacheKey ?? null) !== (asrReference?.cacheKey ?? null)) return false;
+  if (facts.asr.reference?.method !== undefined && asrReference?.method !== undefined
+    && facts.asr.reference.method !== asrReference.method) return false;
+  if (input.stages) {
+    const provider = input.stages.provider;
+    if (facts.cacheIdentity.provider.id !== provider.id
+      || facts.cacheIdentity.provider.model !== provider.model
+      || facts.cacheIdentity.provider.executionScope !== provider.executionScope) return false;
+  }
+  if (facts.cacheIdentity.videoStream.durationUs !== input.durationUs) return false;
+  return true;
+}
+
+export interface FormulaLunaBoundaryInput {
+  projectId: string;
+  contentFingerprint: string;
+  inputFingerprint: string;
+  sourceName: string;
+  logicalCode: string | null;
+  plannedLine: string | null;
+  durationUs: number;
+  filePath: string;
+  candidate: FormulaVerifiedCandidate;
+  manualRange: EffectiveBoundaryManualRange | null;
+  manualRangeRevision: number | null;
+  manualRangeIssue: string | null;
+  voice: EffectiveBoundaryVoice;
+  speechEntry: FormulaSourceSpeechCache | null | undefined;
+  speechConfigured: boolean;
+  speechFailed: boolean;
+  stages: LunaBoundaryStages | null;
+  existingDecision: FormulaLunaBindingDecisionRecord | null;
+  cacheDir: string;
+  signal: AbortSignal;
+  callStage: <T>(operation: (stageSignal: AbortSignal) => Promise<T>) => Promise<T>;
+  assertActive: () => void;
+  assertCurrent: () => void;
+  cachedStageExists: (fact: FormulaLunaStageFact) => boolean;
+  onStage?: (fact: FormulaLunaStageFact, reused: boolean) => void;
+}
+
+export interface FormulaLunaBoundaryResult {
+  decision: LunaMaterialBoundaryDecision;
+  decisionKey: string;
+  reused: boolean;
+  prepared: LunaPreparedVideo | null;
+  coarse: FormulaLunaStageFact | null;
+  start: FormulaLunaStageFact | null;
+  end: FormulaLunaStageFact | null;
+  visualRequired: boolean;
+  reusedStages: { coarse: boolean; start: boolean; end: boolean };
+}
+
+function failureDecision(input: FormulaLunaBoundaryInput, message: string,
+  factsProvider: () => VideoAutomaticBoundaryCacheIdentity['provider']): FormulaLunaBoundaryResult {
+  const speech = formulaLunaSpeech(input.speechEntry, {
+    configured: input.speechConfigured,
+    failed: input.speechFailed,
+  });
+  const provider = factsProvider();
+  const cacheIdentity = {
+    method: FORMULA_LUNA_FINAL_METHOD,
+    projectTaskScope: formulaLunaProjectTaskScope(input.projectId),
+    contentFingerprint: input.contentFingerprint,
+    videoStream: {
+      startUs: 0,
+      endUs: input.durationUs,
+      durationUs: input.durationUs,
+      frameRate: input.candidate.media.fps || null,
+      variableFrameRate: null,
+    },
+    provider,
+    methods: {
+      coarse: null, startReview: null, endReview: null, prompt: null,
+      sampling: null, motion: null, parser: null, asr: speech.status === 'transcribed' ? SOURCE_SPEECH_CLEAN_METHOD : null,
+    },
+  };
+  const coarseLocation = failedCoarse(message);
+  const decision = decideLunaMaterialBoundary({
+    manualRange: null,
+    manualRangeRevision: input.manualRangeRevision,
+    voice: input.voice,
+    plannedLine: input.plannedLine,
+    speech,
+    videoStream: cacheIdentity.videoStream,
+    cacheIdentity,
+    coarseLocation,
+    startReview: failedReview(message),
+    endReview: failedReview(message),
+  });
+  return {
+    decision,
+    decisionKey: formulaLunaDecisionKey({
+      contentFingerprint: input.contentFingerprint,
+      inputFingerprint: input.inputFingerprint,
+      plannedLine: input.plannedLine,
+      voice: input.voice,
+      manualRange: input.manualRange,
+      manualRangeRevision: input.manualRangeRevision,
+      speech: input.speechEntry,
+      provider,
+      videoStream: cacheIdentity.videoStream,
+    }),
+    reused: false,
+    prepared: null,
+    coarse: null,
+    start: null,
+    end: null,
+    visualRequired: true,
+    reusedStages: { coarse: false, start: false, end: false },
+  };
+}
+
+function retryableRateLimit(fact: FormulaLunaStageFact): boolean {
+  if (fact.status !== 'failed') return false;
+  const message = fact.failure?.message ?? '';
+  return /(^|\D)429(\D|$)|rate.?limit|too many requests|限流/i.test(message);
+}
+
+/**
+ * Run one material's boundary inside the existing explicit-analysis run.
+ * Cache hits never call the provider; each endpoint can succeed or fail independently.
+ */
+export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): Promise<FormulaLunaBoundaryResult> {
+  input.signal.throwIfAborted();
+  input.assertActive();
+  input.assertCurrent();
+  const speech = formulaLunaSpeech(input.speechEntry, {
+    configured: input.speechConfigured,
+    failed: input.speechFailed,
+  });
+  if (input.existingDecision
+    && (input.existingDecision.facts.status === 'complete' || input.existingDecision.facts.status === 'needs_manual')
+    && sameBindingInputs(input, input.existingDecision)) {
+    return {
+      decision: {
+        kind: 'automatic',
+        status: input.existingDecision.facts.status,
+        route: input.existingDecision.facts.route,
+        reviewedRangeUs: input.existingDecision.facts.reviewedRangeUs,
+        finalRangeUs: input.existingDecision.facts.finalRangeUs,
+        renderRangeUs: input.existingDecision.facts.renderRangeUs,
+        facts: input.existingDecision.facts,
+        pendingReasons: [...input.existingDecision.facts.pendingReasons],
+        warnings: [...input.existingDecision.facts.warnings],
+      },
+      decisionKey: input.existingDecision.decisionKey,
+      reused: true,
+      prepared: null,
+      coarse: null,
+      start: null,
+      end: null,
+      visualRequired: input.existingDecision.facts.route === 'non_speech_visual_inset'
+        || input.existingDecision.facts.route === 'non_speech_mixed_commands',
+      reusedStages: {
+        coarse: input.existingDecision.facts.coarseLocation.status === 'complete',
+        start: input.existingDecision.facts.startReview.status === 'complete',
+        end: input.existingDecision.facts.endReview.status === 'complete',
+      },
+    };
+  }
+  if (input.manualRange) {
+    const provider = boundaryProvider({
+      stages: input.stages, existing: input.existingDecision, speech: input.speechEntry, visualRequired: false,
+    });
+    const videoStream = {
+      startUs: 0,
+      endUs: input.durationUs,
+      durationUs: input.durationUs,
+      frameRate: input.candidate.media.fps || null,
+      variableFrameRate: null,
+    };
+    const cacheIdentity = {
+      method: FORMULA_LUNA_FINAL_METHOD,
+      projectTaskScope: formulaLunaProjectTaskScope(input.projectId),
+      contentFingerprint: input.contentFingerprint,
+      videoStream,
+      provider,
+      methods: {
+        coarse: null, startReview: null, endReview: null, prompt: null,
+        sampling: null, motion: null, parser: null,
+        asr: speech.status === 'transcribed' ? SOURCE_SPEECH_CLEAN_METHOD : null,
+      },
+    };
+    const decision = decideLunaMaterialBoundary({
+      manualRange: input.manualRange,
+      manualRangeRevision: input.manualRangeRevision,
+      voice: input.voice,
+      plannedLine: input.plannedLine,
+      speech,
+      videoStream,
+      cacheIdentity,
+      coarseLocation: notRequiredCoarse('人工有效片段优先，不调用 Luna'),
+      startReview: notRequiredReview('人工有效片段优先'),
+      endReview: notRequiredReview('人工有效片段优先'),
+    });
+    return {
+      decision,
+      decisionKey: formulaLunaDecisionKey({
+        contentFingerprint: input.contentFingerprint, inputFingerprint: input.inputFingerprint,
+        plannedLine: input.plannedLine, voice: input.voice, manualRange: input.manualRange,
+        manualRangeRevision: input.manualRangeRevision, speech: input.speechEntry, provider, videoStream,
+      }),
+      reused: false,
+      prepared: null,
+      coarse: null,
+      start: null,
+      end: null,
+      visualRequired: false,
+      reusedStages: { coarse: false, start: false, end: false },
+    };
+  }
+  if (input.manualRangeIssue) {
+    return failureDecision(input, input.manualRangeIssue, () => boundaryProvider({
+      stages: input.stages, existing: input.existingDecision, speech: input.speechEntry, visualRequired: false,
+    }));
+  }
+
+  const commandRead = commands(speech, input.durationUs, input.plannedLine);
+  const strictCommands = commandRead.valid ? commandRead : { valid: false, start: null, end: null };
+  const edgesNeeded = input.voice.status === 'no'
+    ? lunaReviewEdgesNeeded({
+      startCommandControlled: Boolean(strictCommands.start),
+      endCommandControlled: Boolean(strictCommands.end),
+    })
+    : [];
+  const visualRequired = input.voice.status === 'no'
+    && (!strictCommands.valid || (!strictCommands.start || !strictCommands.end));
+
+  let prepared: LunaPreparedVideo | null = null;
+  if (visualRequired) {
+    if (!input.stages) {
+      return failureDecision(input, '缺少 Luna 画面复核服务；请选择支持图片输入的模型后重试',
+        () => boundaryProvider({ stages: null, existing: input.existingDecision, speech: input.speechEntry, visualRequired: true }));
+    }
+    try {
+      prepared = await input.stages.prepareVideo({ filePath: input.filePath, signal: input.signal });
+      input.signal.throwIfAborted();
+      input.assertActive();
+      input.assertCurrent();
+    } catch (error) {
+      input.signal.throwIfAborted();
+      const message = error instanceof Error ? error.message : String(error);
+      return failureDecision(input, `Luna 原片时间核验失败：${message}`,
+        () => boundaryProvider({ stages: input.stages, existing: input.existingDecision, speech: input.speechEntry, visualRequired: true }));
+    }
+  }
+
+  let coarseFact: LunaCoarseStageFact | null = null;
+  let startFact: LunaEndpointStageFact | null = null;
+  let endFact: LunaEndpointStageFact | null = null;
+  const reusedStages = { coarse: false, start: false, end: false };
+  const speechReference = formulaLunaSpeechReference(input.speechEntry);
+  const asrEvidenceIdentityJson = formulaLunaAsrEvidenceIdentity(input.speechEntry);
+
+  async function invokeStage<T extends FormulaLunaStageFact>(
+    operation: (stageSignal: AbortSignal) => Promise<T>,
+  ): Promise<T> {
+    let last: T | null = null;
+    try {
+      return await input.callStage(async stageSignal => {
+        const fact = await operation(stageSignal);
+        last = fact;
+        if (retryableRateLimit(fact)) {
+          throw new Error(fact.failure?.message ?? 'Luna 阶段触发限流');
+        }
+        return fact;
+      });
+    } catch (error) {
+      input.signal.throwIfAborted();
+      if (last) return last;
+      throw error;
+    }
+  }
+
+  if (visualRequired && prepared && input.stages) {
+    const stageInput = {
+      prepared,
+      cacheDir: input.cacheDir,
+      projectTaskScope: formulaLunaProjectTaskScope(input.projectId),
+      contentFingerprint: input.contentFingerprint,
+      sourceName: input.sourceName,
+      logicalCode: input.logicalCode,
+      speechReference,
+      asrEvidenceIdentityJson,
+      asrCleaningMethod: input.speechEntry ? SOURCE_SPEECH_CLEAN_METHOD : null,
+    };
+    const coarse = await invokeStage(stageSignal =>
+      input.stages!.locateCoarse({ ...stageInput, signal: stageSignal }));
+    if (coarse.stage !== 'coarse') throw new Error('Luna 粗定位返回了错误的阶段类型');
+    coarseFact = coarse;
+    input.signal.throwIfAborted();
+    input.assertActive();
+    input.assertCurrent();
+    reusedStages.coarse = input.cachedStageExists(coarseFact);
+    input.onStage?.(coarseFact, reusedStages.coarse);
+
+    if (coarseFact.status === 'complete' && coarseFact.evidence?.rangeUs) {
+      const coarseRange = coarseFact.evidence.rangeUs;
+      for (const edge of edgesNeeded) {
+        const candidateUs = edge === 'head' ? coarseRange.startUs : coarseRange.endUs;
+        const fact = await invokeStage(stageSignal => input.stages!.reviewEndpoint({
+          ...stageInput,
+          edge,
+          candidateUs,
+          signal: stageSignal,
+        }));
+        input.signal.throwIfAborted();
+        input.assertActive();
+        input.assertCurrent();
+        const reused = input.cachedStageExists(fact);
+        if (edge === 'head') startFact = fact;
+        else endFact = fact;
+        reusedStages[edge === 'head' ? 'start' : 'end'] = reused;
+        input.onStage?.(fact, reused);
+      }
+    }
+  }
+
+  const provider = boundaryProvider({
+    stages: input.stages,
+    existing: input.existingDecision,
+    speech: input.speechEntry,
+    visualRequired,
+  });
+  const videoStream = prepared ? {
+    startUs: prepared.timing.sourceStartUs,
+    endUs: prepared.timing.sourceEndUs,
+    durationUs: prepared.timing.durationUs,
+    frameRate: prepared.timing.frameRate,
+    variableFrameRate: prepared.timing.variableFrameRate,
+  } : {
+    startUs: 0,
+    endUs: input.durationUs,
+    durationUs: input.durationUs,
+    frameRate: input.candidate.media.fps || null,
+    variableFrameRate: null,
+  };
+  const coarseLocation = visualRequired
+    ? coarseFact ? lunaCoarseLocationFact(coarseFact) : failedCoarse('Luna 粗定位未返回结果')
+    : notRequiredCoarse(input.voice.status === 'no'
+      ? '两端均由完整现场口令确定，跳过画面粗定位'
+      : '当前分流不需要 Luna 视觉阶段');
+  const startReview = edgesNeeded.includes('head')
+    ? startFact ? lunaReviewStageFact(startFact) : failedReview('入点复核未返回结果')
+    : notRequiredReview(strictCommands.start
+      ? '开拍口令已确定入点'
+      : '当前分流不需要入点视觉复核');
+  const endReview = edgesNeeded.includes('tail')
+    ? endFact ? lunaReviewStageFact(endFact) : failedReview('出点复核未返回结果')
+    : notRequiredReview(strictCommands.end
+      ? '停拍口令已确定出点'
+      : '当前分流不需要出点视觉复核');
+  const cacheIdentity = {
+    method: FORMULA_LUNA_FINAL_METHOD,
+    projectTaskScope: formulaLunaProjectTaskScope(input.projectId),
+    contentFingerprint: input.contentFingerprint,
+    videoStream,
+    provider,
+    methods: {
+      coarse: coarseFact?.method ?? null,
+      startReview: startFact?.method ?? null,
+      endReview: endFact?.method ?? null,
+      prompt: visualRequired ? LUNA_ENDPOINT_PROMPT_METHOD : null,
+      sampling: visualRequired ? LUNA_SAMPLING_METHOD : null,
+      motion: startFact || endFact ? LUNA_MOTION_METHOD : null,
+      parser: visualRequired ? LUNA_PARSER_METHOD : null,
+      asr: speech.status === 'transcribed' ? `${SOURCE_SPEECH_CLEAN_METHOD}+${input.speechEntry?.transcriptionIdentity?.adapterVersion ?? 'manual'}` : null,
+    },
+  };
+  const decision = decideLunaMaterialBoundary({
+    manualRange: input.manualRange,
+    manualRangeRevision: input.manualRangeRevision,
+    voice: input.voice,
+    plannedLine: input.plannedLine,
+    speech,
+    videoStream,
+    cacheIdentity,
+    coarseLocation,
+    startReview,
+    endReview,
+  });
+  const decisionKey = formulaLunaDecisionKey({
+    contentFingerprint: input.contentFingerprint,
+    inputFingerprint: input.inputFingerprint,
+    plannedLine: input.plannedLine,
+    voice: input.voice,
+    manualRange: input.manualRange,
+    manualRangeRevision: input.manualRangeRevision,
+    speech: input.speechEntry,
+    provider,
+    videoStream,
+    coarse: coarseFact,
+    start: startFact,
+    end: endFact,
+  });
+  return {
+    decision,
+    decisionKey,
+    reused: false,
+    prepared,
+    coarse: coarseFact,
+    start: startFact,
+    end: endFact,
+    visualRequired,
+    reusedStages,
+  };
+}
