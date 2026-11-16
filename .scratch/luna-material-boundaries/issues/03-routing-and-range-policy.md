@@ -45,7 +45,7 @@ Blocked by: 01
 
 2026-11-16：用户最后确认“口播素材不用砍，继续沿用 ASR 口播取段”，此规则优先于此前对无口令素材的一般表述。
 
-2026-11-16：已实现并提交到 `spec/luna-03`，实现提交 `9861fd7`；随后合并 integration tip `17f1ecf`，合并提交 `b258f74`。
+2026-11-16：已实现并提交到 `spec/luna-03`，实现提交 `9861fd7`，待补端口的契约修正提交 `4e56048`；随后合并 integration tip `17f1ecf`，合并提交 `b258f74`。
 
 - 新增单一确定性入口 `lib/live-mixcut/formula/effective-boundary-decision.ts`：人工范围先分流；口播身份未知直接留缺口；确认口播复用既有 `cleanSourceSpeech` 与 0.2 秒余量，不加减一秒；非口播逐端使用严格现场口令或 Luna 复核 ±1 秒。
 - 严格口令复用既有完整词组、词级时间、计划台词排除与普通词防误判规则；普通 `OK／好／可以／开始`、计划台词中的口令字样和原文／词级时间不一致都不会触发裁切。
@@ -56,7 +56,7 @@ Blocked by: 01
 验证命令与结果（隔离运行器用 `node scripts/live-mixcut-port/run-tests.mjs ...`）：
 
 - 合并前 focused 9/9 通过：boundary-facts-contract、effective-boundary-decision、automatic-boundary-policy、source-speech-clean、material-speech、manual-range-override、effective-boundary、boundary-review、generation-material-snapshot。
-- 合并后 relevant 13/14 通过：上列 9 项加 automatic-boundary、material-analysis、source-speech、material-view 均通过；`material-flow-acceptance` 停在第 433 行旧断言 `counters.review === 1`，实际为 0。该断言早于本票（blame `17efd5aa`），当前 `organizeFormulaMaterialNotes` 本就不调用 `reviewBoundary`，且该整链接线与旧复核语义应由 ticket 04/07 更新；不是本票决策回归。
+- 最终 relevant 13/14 通过：上列 9 项加 automatic-boundary、material-analysis、source-speech、material-view 均通过；`material-flow-acceptance` 停在第 433 行旧断言 `counters.review === 1`，实际为 0。该断言早于本票（blame `17efd5aa`），当前 `organizeFormulaMaterialNotes` 本就不调用 `reviewBoundary`，且该整链接线与旧复核语义应由 ticket 04/07 更新；不是本票决策回归。
 - `npm run typecheck` → exit 0。
 - 对本票改动文件运行 `npx eslint ...` → exit 0。
 - 全仓 `npm run lint` → 仍被既有 `scripts/live-mixcut-boundary-review.test.ts:176 prefer-const` 阻断（该行 blame `0d2bceed`）；本票改动文件无 lint 错误。
