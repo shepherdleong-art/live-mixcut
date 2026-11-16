@@ -90,6 +90,12 @@ export async function chatCompletion(
       const errorText = await response.text();
       throw new Error(`${config.name} (anthropic-messages) error ${response.status}: ${errorText.slice(0, 500)}`);
     }
+    options.onResponseMetadata?.({
+      requestedModel: model,
+      responseModel: null,
+      httpStatus: response.status,
+      requestId: response.headers.get('x-request-id'),
+    });
 
     if (streaming) {
       if (!response.body) throw new Error(`${config.name} (anthropic-messages) 返回了空响应流`);
