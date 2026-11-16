@@ -24,6 +24,8 @@ assert.match(report, /S02/);
 assert.match(report, /只有两条|only two/i);
 assert.match(report, /0\.0725/);
 assert.match(report, /不.*普遍|not.*general/i);
+assert.match(report, /10 fps/);
+assert.match(report, /新增.*独立样本.*0/);
 assert.match(report, /N01/);
 
 console.log('luna 08 report: playable comparison and explicit unresolved sections present');
