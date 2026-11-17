@@ -155,6 +155,17 @@ node scripts/luna-08-real-evidence.ts
 node scripts/luna-08-report.ts
 ```
 
+合并当前集成分支：
+
+```powershell
+git fetch origin spec/luna-material-boundaries
+# origin 没有该远程 ref
+git merge --no-ff spec/luna-material-boundaries
+# Already up to date；本地 tip 为 82bb241
+```
+
+合并后重新执行 `npm run typecheck`、定向 ESLint 和 5 个定向测试，结果均为通过。
+
 ## 文件
 
 - `real-run/authorized-luna08-20261117-07/run.json`：项目/批次、供应商/ASR、调用、预检、生产 DB 前后证明、媒体完整解码。

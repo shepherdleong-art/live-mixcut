@@ -36,7 +36,7 @@ Observed:
 PASS luna-08-replay.test.ts 0s
 PASS luna-08-annotation.test.ts 0s
 PASS luna-08-report.test.ts 0s
-PASS live-mixcut-luna-workflow-regression.test.ts 38s
+PASS live-mixcut-luna-workflow-regression.test.ts 40s
 PASS live-mixcut-effective-boundary-decision.test.ts 0s
 5/5 passed
 
@@ -73,3 +73,25 @@ Observed:
 - source-media.frozen.json blob: a9b41f893708e2473c364522e73048dddea81aaa
 - missing-labels.json blob: 7d621a08f9c1853d3e26816a270172e4ab53ff49
 - missing-labels.csv blob: 5af9326a8b2902f10ea66da78d8606e04d0c7592
+
+6. Integration tip
+
+Command:
+git fetch origin spec/luna-material-boundaries
+
+Observed:
+fatal: couldn't find remote ref spec/luna-material-boundaries
+
+The local integration branch is still `spec/luna-material-boundaries`
+at 82bb241. It is an ancestor of the accepted-run branch.
+
+Command:
+git merge --no-ff spec/luna-material-boundaries
+
+Observed:
+Already up to date.
+
+Post-merge rerun:
+- npm run typecheck: passed
+- targeted ESLint: 0 errors, 0 warnings
+- five focused ticket-08 suites: 5/5 passed

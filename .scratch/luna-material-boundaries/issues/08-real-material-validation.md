@@ -159,3 +159,10 @@ node scripts/luna-08-report.ts
 - 无口令口播听看、单端/双端口令真实样本：S05–S07 只有 ASR/视觉机器证据，没有人耳签认。
 
 因此 `Execution: claimed` 保持不变，不能建议把该自动边界作为已验收默认。剩余必须先补人的 S01/S02 反例裁决、S03 人工范围、S04–S07 边界标签与 S05–S07 听看；独立代表 N01–N10 仍为空。
+
+2026-11-17 合并与复验：
+
+- `git fetch origin spec/luna-material-boundaries` 返回 `fatal: couldn't find remote ref spec/luna-material-boundaries`；没有远程同名分支可拉取。
+- 本地当前集成 tip `spec/luna-material-boundaries` = `82bb241`，是本分支接受运行提交的祖先。`git merge --no-ff spec/luna-material-boundaries` 返回 `Already up to date.`，无需伪造合并提交。
+- 合并检查后重跑：`npm run typecheck` 通过；4 个改动脚本的定向 ESLint `0 errors, 0 warnings`；ticket 08 五个定向测试 `5/5 通过`（整链回归 40 秒）。
+- 本地 headless Chromium 打开 `index.html`：35 个 video 元素、0 个媒体加载错误；S03 失败文本可见。截图见 `real-run/authorized-luna08-20261117-07/html-top.png`、`html-s03.png`。

@@ -9,7 +9,7 @@ Output:
 PASS luna-08-replay.test.ts 0s
 PASS luna-08-annotation.test.ts 0s
 PASS luna-08-report.test.ts 0s
-PASS live-mixcut-luna-workflow-regression.test.ts 38s
+PASS live-mixcut-luna-workflow-regression.test.ts 40s
 PASS live-mixcut-effective-boundary-decision.test.ts 0s
 
 5/5 通过
