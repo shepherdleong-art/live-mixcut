@@ -12,7 +12,9 @@ const evidenceRoot = path.resolve(
   process.env.LUNA08_EVIDENCE_DIR ?? 'docs/verification/luna-08-real-material-validation',
 );
 const runId = process.env.LUNA08_ACCEPTED_RUN_ID ?? 'luna08-20261117-07';
-const runRoot = path.join(evidenceRoot, 'real-run', `authorized-${runId}`);
+const runRoot = process.env.LUNA08_RUN_EVIDENCE_ROOT
+  ? path.resolve(process.env.LUNA08_RUN_EVIDENCE_ROOT)
+  : path.join(evidenceRoot, 'real-run', `authorized-${runId}`);
 const sourceFrozenPath = path.join(evidenceRoot, 'frozen/source-media.frozen.json');
 const replayInputPath = path.join(evidenceRoot, 'frozen/replay-inputs.json');
 const replayResultPath = path.join(evidenceRoot, 'replay/results.json');

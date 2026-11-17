@@ -108,3 +108,7 @@ S04 精确 `1.900–5.303s`、渲染 `1.920–5.280s`。通用冗余入点细化
 `uncertain` 段（`8.703–8.803s`）不一致，因此有界合成正确未触发；S04 的 head 在产生
 observations 前收到 HTTP 502，最终继续 fail closed。该 live 结果不改变本轮实现语义，
 详见 `luna-boundary-quality-fixes.md` 和 run 09 证据。
+
+同项目 S04-only child retry `run09-retry1` 随后复用 coarse/tail/ASR，只调用 head 一次
+HTTP 200；live 观察到 `setup → formal` 且无 uncertain 段，最终按直接 `1.000s` trim
+得到 `1.000–5.403s`。合并后的 run 09 达到 7/7，但该结果仍是机器事实，不是人工边界验收。

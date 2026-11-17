@@ -1,0 +1,291 @@
+{
+  "version": "luna08-s04-retry-result/1",
+  "attemptId": "run09-retry1",
+  "parentRunId": "luna08-20261117-09",
+  "startedAt": "2026-11-17T04:26:15.019Z",
+  "finishedAt": "2026-11-17T04:26:57.177Z",
+  "durationMs": 42158,
+  "success": true,
+  "run": {
+    "id": "675b292d-684a-41d2-9b50-007e41462a34",
+    "state": "completed",
+    "providerName": "",
+    "model": "",
+    "total": 1,
+    "succeeded": 1,
+    "skipped": 1,
+    "errors": [],
+    "message": null,
+    "bindingIds": [
+      "323d47f5-4750-43c9-b0ff-d044aa999d75"
+    ],
+    "progress": {
+      "organize": {
+        "total": 1,
+        "done": 1,
+        "failed": 0
+      },
+      "video": {
+        "total": 0,
+        "done": 0,
+        "failed": 0
+      },
+      "review": {
+        "total": 1,
+        "done": 1,
+        "failed": 0
+      },
+      "boundary": {
+        "coarse": {
+          "total": 1,
+          "done": 1,
+          "failed": 0,
+          "reused": 1
+        },
+        "startReview": {
+          "total": 1,
+          "done": 1,
+          "failed": 0,
+          "reused": 0
+        },
+        "endReview": {
+          "total": 1,
+          "done": 1,
+          "failed": 0,
+          "reused": 1
+        },
+        "final": {
+          "total": 1,
+          "done": 1,
+          "failed": 0,
+          "reused": 0
+        }
+      },
+      "speech": {
+        "total": 0,
+        "done": 0,
+        "failed": 0,
+        "noSpeech": 0,
+        "noAudio": 0,
+        "unconfigured": 0
+      },
+      "classify": {
+        "total": 1,
+        "done": 1,
+        "failed": 0,
+        "empty": 0,
+        "unknown": 0,
+        "manual": 0
+      }
+    },
+    "providers": {
+      "vision": null,
+      "boundary": {
+        "id": "gpt",
+        "name": "GPT / OpenAI",
+        "model": "GPT-5-6-Luna-Standard",
+        "executionScope": "company"
+      },
+      "speech": {
+        "configured": true,
+        "name": "火山 Flash ASR",
+        "identity": {
+          "adapterVersion": "volc-flash-asr/1",
+          "model": "volc.seedasr.auc",
+          "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+        }
+      }
+    }
+  },
+  "runError": null,
+  "s04": {
+    "status": "complete",
+    "exactRangeUs": {
+      "startUs": 1000000,
+      "endUs": 5403000
+    },
+    "renderRangeUs": {
+      "startUs": 1000000,
+      "endUs": 5400000
+    },
+    "pendingReasons": [],
+    "warnings": [
+      "入点复核仅向内细化 1.000s，未超过强制 1 秒内缩；按原片边沿计算，避免重复裁切（原始复核值保留）"
+    ],
+    "coarseLocation": {
+      "status": "complete",
+      "method": "luna-coarse/1",
+      "rangeUs": {
+        "startUs": 0,
+        "endUs": 6803333
+      },
+      "rangeStatus": "confident",
+      "reference": {
+        "kind": "coarse_location",
+        "method": "luna-coarse/1",
+        "cacheKey": "88cae44d46c03bcabd65a588057bf375d29a951d5449bda281c50f75c1d2db05"
+      },
+      "message": null
+    },
+    "startReview": {
+      "status": "complete",
+      "method": "luna-edge-review/1",
+      "windowUs": {
+        "startUs": 0,
+        "endUs": 3000000
+      },
+      "endpointUs": 1000000,
+      "uncertaintyUs": {
+        "startUs": 900000,
+        "endUs": 1100000
+      },
+      "resolution": null,
+      "reference": {
+        "kind": "start_review",
+        "method": "luna-edge-review/1",
+        "cacheKey": "c7b34e071a6043517a14862c72619b216f0ef94a4f0a2f913c2f43b63ba37b16"
+      },
+      "message": null
+    },
+    "endReview": {
+      "status": "complete",
+      "method": "luna-edge-review/1",
+      "windowUs": {
+        "startUs": 3800000,
+        "endUs": 6803333
+      },
+      "endpointUs": 6403000,
+      "uncertaintyUs": {
+        "startUs": 6303000,
+        "endUs": 6503000
+      },
+      "resolution": null,
+      "reference": {
+        "kind": "end_review",
+        "method": "luna-edge-review/1",
+        "cacheKey": "dae79d822662c3c30549f5e282ab070cedc04cd1f67b86430feb3062292b1d02"
+      },
+      "message": null
+    }
+  },
+  "calls": {
+    "modelHttpAttempts": 1,
+    "modelHttp200": 1,
+    "modelHttp502": 0,
+    "asrHttpAttempts": 0,
+    "healthCalls": 2,
+    "cosRequests": 34,
+    "modelWallMs": 24323,
+    "modelUsage": {
+      "prompt_tokens": 25553,
+      "completion_tokens": 1025,
+      "total_tokens": 26578,
+      "input_tokens": 25553,
+      "output_tokens": 0
+    },
+    "modelCostMicros": 20000
+  },
+  "stages": [
+    {
+      "type": "prepare",
+      "status": null,
+      "reused": false,
+      "durationMs": 12733,
+      "error": null
+    },
+    {
+      "type": "coarse",
+      "status": "complete",
+      "reused": true,
+      "durationMs": 4,
+      "error": null
+    },
+    {
+      "type": "head",
+      "status": "complete",
+      "reused": false,
+      "durationMs": 28995,
+      "error": null
+    },
+    {
+      "type": "tail",
+      "status": "complete",
+      "reused": true,
+      "durationMs": 5,
+      "error": null
+    }
+  ],
+  "stageCacheBefore": [
+    {
+      "stage": "coarse",
+      "cacheKey": "88cae44d46c03bcabd65a588057bf375d29a951d5449bda281c50f75c1d2db05",
+      "createdAt": "2026-11-17T04:05:40.648Z"
+    },
+    {
+      "stage": "end_review",
+      "cacheKey": "dae79d822662c3c30549f5e282ab070cedc04cd1f67b86430feb3062292b1d02",
+      "createdAt": "2026-11-17T04:06:26.632Z"
+    }
+  ],
+  "stageCacheAfter": [
+    {
+      "stage": "coarse",
+      "cacheKey": "88cae44d46c03bcabd65a588057bf375d29a951d5449bda281c50f75c1d2db05",
+      "createdAt": "2026-11-17T04:05:40.648Z"
+    },
+    {
+      "stage": "end_review",
+      "cacheKey": "dae79d822662c3c30549f5e282ab070cedc04cd1f67b86430feb3062292b1d02",
+      "createdAt": "2026-11-17T04:06:26.632Z"
+    },
+    {
+      "stage": "start_review",
+      "cacheKey": "c7b34e071a6043517a14862c72619b216f0ef94a4f0a2f913c2f43b63ba37b16",
+      "createdAt": "2026-11-17T04:26:57.138Z"
+    }
+  ],
+  "decisionBefore": {
+    "id": "03415a40-6b6a-4bc2-bc3d-fc00ea39a3b8",
+    "revision": 1,
+    "decisionKey": "c542f2c2be0639c8be301539ca2e8276f5d64cd75ad5a9f76c18f6d37bb4ae05",
+    "status": "needs_evidence"
+  },
+  "decisionAfter": {
+    "id": "8a427ca1-9b5b-44b9-80c5-eb695c8a4b1c",
+    "revision": 2,
+    "decisionKey": "91ecf3a4a1cd509a670f029cc5a0f546e9e9076f1ddc5f9877cf10149c36f02e",
+    "status": "complete"
+  },
+  "previews": [
+    {
+      "sampleId": "S04",
+      "kind": "exact",
+      "range": {
+        "startUs": 1000000,
+        "endUs": 5403000
+      },
+      "file": "previews/S04-exact.mp4",
+      "sha256": "259502bd30bf449307c8d9677da938c8a4df4b14367f816a0a799fc09bb4e2ef",
+      "size": 327591,
+      "probedDurationUs": 4416667,
+      "expectedDurationUs": 4403000,
+      "fullDecodePassed": true,
+      "decodeError": null
+    },
+    {
+      "sampleId": "S04",
+      "kind": "render",
+      "range": {
+        "startUs": 1000000,
+        "endUs": 5400000
+      },
+      "file": "previews/S04-render.mp4",
+      "sha256": "2ee4e94effa5c09679e9faff6e21e8b543694f3bd615ceea1000da5f2458cc74",
+      "size": 326681,
+      "probedDurationUs": 4400000,
+      "expectedDurationUs": 4400000,
+      "fullDecodePassed": true,
+      "decodeError": null
+    }
+  ]
+}

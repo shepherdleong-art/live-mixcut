@@ -126,3 +126,12 @@ guard 仍会把直接复核 `0.900s` 折回视频边沿后得到 `1.000s`，只�
 `docs/verification/luna-08-real-material-validation/report.md` 与
 `real-run/authorized-luna08-20261117-09/`。这不是人工切点验收，S03–S07 人工边界和
 S05–S07 听看仍为空。
+
+### S04 child retry 完成
+
+随后在同一 isolated project/batch/data root 内只重试 S04（`run09-retry1`），复用
+coarse、tail、ASR 和分类，只发出 1 次 head HTTP 200、0 次 ASR、0 次 502。live head
+观察到 `setup 0.000–1.000s → formal 1.000–3.000s`，没有 uncertain 段；decision 直接
+`trim @ 1.000s`，经冗余内缩 guard 后 final exact `1.000–5.403s`、render
+`1.000–5.400s`。有界 `1.900–5.303s` 分支因此不适用。合并 run 09 为 7/7 complete；
+报告与 HTML 使用 `real-run/authorized-luna08-20261117-09/run09-retry1/combined/`。

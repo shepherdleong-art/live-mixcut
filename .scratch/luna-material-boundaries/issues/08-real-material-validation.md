@@ -211,3 +211,12 @@ node scripts/luna-08-report.ts
 - 12 个 run 09 previews 全部存在、SHA-256 匹配、完整解码、视频流时长在一帧内、首帧坐标 SSIM ≥0.95（范围 `0.997655–0.999470`）。七条原片运行前后/当前哈希、size、mtime 未变；生产 DB 主库前后仍为 `01bdf10d7886a15f1246a15dcd0dd0f68d7ab5b363c0904dc1629d0f012062a1`，当前仍等于运行结束。
 - 三段报告已更新：`report.md`、`metrics.md`、`index.html`；run 09 目录含 `before-after-3way.json/.csv`、`run09-diagnostics.json`、`comparison.*`、`readback.json`、`generation-snapshot.json`、`provider-usage.json`、`sanitization.json` 和 12 个 previews。`luna-08-report.test.ts` 通过；headless Chromium 打开 HTML 得到 34/34 video metadata、0 media error。
 - 人工缺口没有变化：S03–S07 仍无人工边界签认，S05–S07 仍无人耳听看，新增人工标签仍为 **0**。本票继续保持 `Execution: claimed`，不能勾选真实效果或人工验收项，也不能建议把自动边界作为已验收默认。
+
+2026-11-17 S04-only child retry：
+
+- 初始 run 09 的 38 个 evidence 文件在子尝试前后 SHA-256、size、mtime 全部相同；未另跑完整 7 条。子尝试 `run09-retry1` 使用同一 isolated project/batch/data root，只传 S04 binding。
+- S04 的 coarse、tail、ASR 与分类全部复用；只新增 `start_review`。实际调用 **1 次 Luna HTTP 200**、**0 次 ASR**、**0 次 502**；模型时间 24323 ms，子尝试总时长 42158 ms，成本 20000 micros，输入/输出 token 25553/1025，COS 34 次。
+- live head observations 为 `setup 0.000–1.000s → formal 1.000–3.000s`，没有 `uncertain` 段；decision `trim`、endpoint `1.000s`、uncertainty `0.900–1.100s`。冗余内缩 guard 保留 raw 值并得到 final exact `1.000–5.403s`、render `1.000–5.400s`。条件预期 `1.900–5.303s / 1.920–5.280s` 不适用。
+- 合并 run 09 为 **7/7 complete / state completed**：20 次 Luna HTTP（19×200、1 次初始 502）、7 次 ASR HTTP 200、19 条 usage ledger 合计 380000 micros；两次 attempt 时间合计 203868 ms。14 个 previews 全部存在、hash 匹配、完整解码、视频流时长在一帧内、首帧 SSIM ≥0.95。
+- 原片运行前/后/当前未变；生产 DB 主库仍为 `01bdf10d7886a15f1246a15dcd0dd0f68d7ab5b363c0904dc1629d0f012062a1`。S03 的 live 模型差异不变；S01/S05–S07 的逐条范围也不变。
+- 报告、metrics、HTML 已切换到 combined 证据：`real-run/authorized-luna08-20261117-09/run09-retry1/combined/`。人工缺口仍为 S03–S07 边界签认与 S05–S07 听看，新增人工标签 0；本票仍 `Execution: claimed`。

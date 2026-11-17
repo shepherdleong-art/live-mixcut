@@ -1,0 +1,4421 @@
+{
+  "version": "luna08-s04-retry-observations/1",
+  "observations": [
+    {
+      "type": "prepare",
+      "sampleId": "S04",
+      "bindingId": "323d47f5-4750-43c9-b0ff-d044aa999d75",
+      "startedAt": "2026-11-17T04:26:15.399Z",
+      "durationMs": 12733,
+      "status": null,
+      "reused": false,
+      "error": null,
+      "stageFact": {
+        "timing": {
+          "containerStartUs": 0,
+          "sourceStartUs": 0,
+          "sourceEndUs": 6803333,
+          "durationUs": 6803333,
+          "firstFrameSourcePtsUs": 0,
+          "lastFrameSourcePtsUs": 6786667,
+          "frameRate": 59.97060264576188,
+          "variableFrameRate": false,
+          "frameCount": 408,
+          "timeBase": "1/600",
+          "width": 3840,
+          "height": 2160
+        },
+        "frames": [
+          {
+            "sourceIndex": 0,
+            "frameId": "F000000",
+            "timeUs": 0,
+            "sourcePtsUs": 0
+          },
+          {
+            "sourceIndex": 1,
+            "frameId": "F000001",
+            "timeUs": 16667,
+            "sourcePtsUs": 16667
+          },
+          {
+            "sourceIndex": 2,
+            "frameId": "F000002",
+            "timeUs": 33333,
+            "sourcePtsUs": 33333
+          },
+          {
+            "sourceIndex": 3,
+            "frameId": "F000003",
+            "timeUs": 50000,
+            "sourcePtsUs": 50000
+          },
+          {
+            "sourceIndex": 4,
+            "frameId": "F000004",
+            "timeUs": 66667,
+            "sourcePtsUs": 66667
+          },
+          {
+            "sourceIndex": 5,
+            "frameId": "F000005",
+            "timeUs": 83333,
+            "sourcePtsUs": 83333
+          },
+          {
+            "sourceIndex": 6,
+            "frameId": "F000006",
+            "timeUs": 100000,
+            "sourcePtsUs": 100000
+          },
+          {
+            "sourceIndex": 7,
+            "frameId": "F000007",
+            "timeUs": 116667,
+            "sourcePtsUs": 116667
+          },
+          {
+            "sourceIndex": 8,
+            "frameId": "F000008",
+            "timeUs": 133333,
+            "sourcePtsUs": 133333
+          },
+          {
+            "sourceIndex": 9,
+            "frameId": "F000009",
+            "timeUs": 150000,
+            "sourcePtsUs": 150000
+          },
+          {
+            "sourceIndex": 10,
+            "frameId": "F000010",
+            "timeUs": 166667,
+            "sourcePtsUs": 166667
+          },
+          {
+            "sourceIndex": 11,
+            "frameId": "F000011",
+            "timeUs": 183333,
+            "sourcePtsUs": 183333
+          },
+          {
+            "sourceIndex": 12,
+            "frameId": "F000012",
+            "timeUs": 200000,
+            "sourcePtsUs": 200000
+          },
+          {
+            "sourceIndex": 13,
+            "frameId": "F000013",
+            "timeUs": 216667,
+            "sourcePtsUs": 216667
+          },
+          {
+            "sourceIndex": 14,
+            "frameId": "F000014",
+            "timeUs": 233333,
+            "sourcePtsUs": 233333
+          },
+          {
+            "sourceIndex": 15,
+            "frameId": "F000015",
+            "timeUs": 250000,
+            "sourcePtsUs": 250000
+          },
+          {
+            "sourceIndex": 16,
+            "frameId": "F000016",
+            "timeUs": 266667,
+            "sourcePtsUs": 266667
+          },
+          {
+            "sourceIndex": 17,
+            "frameId": "F000017",
+            "timeUs": 283333,
+            "sourcePtsUs": 283333
+          },
+          {
+            "sourceIndex": 18,
+            "frameId": "F000018",
+            "timeUs": 300000,
+            "sourcePtsUs": 300000
+          },
+          {
+            "sourceIndex": 19,
+            "frameId": "F000019",
+            "timeUs": 316667,
+            "sourcePtsUs": 316667
+          },
+          {
+            "sourceIndex": 20,
+            "frameId": "F000020",
+            "timeUs": 333333,
+            "sourcePtsUs": 333333
+          },
+          {
+            "sourceIndex": 21,
+            "frameId": "F000021",
+            "timeUs": 350000,
+            "sourcePtsUs": 350000
+          },
+          {
+            "sourceIndex": 22,
+            "frameId": "F000022",
+            "timeUs": 366667,
+            "sourcePtsUs": 366667
+          },
+          {
+            "sourceIndex": 23,
+            "frameId": "F000023",
+            "timeUs": 383333,
+            "sourcePtsUs": 383333
+          },
+          {
+            "sourceIndex": 24,
+            "frameId": "F000024",
+            "timeUs": 400000,
+            "sourcePtsUs": 400000
+          },
+          {
+            "sourceIndex": 25,
+            "frameId": "F000025",
+            "timeUs": 416667,
+            "sourcePtsUs": 416667
+          },
+          {
+            "sourceIndex": 26,
+            "frameId": "F000026",
+            "timeUs": 433333,
+            "sourcePtsUs": 433333
+          },
+          {
+            "sourceIndex": 27,
+            "frameId": "F000027",
+            "timeUs": 450000,
+            "sourcePtsUs": 450000
+          },
+          {
+            "sourceIndex": 28,
+            "frameId": "F000028",
+            "timeUs": 466667,
+            "sourcePtsUs": 466667
+          },
+          {
+            "sourceIndex": 29,
+            "frameId": "F000029",
+            "timeUs": 483333,
+            "sourcePtsUs": 483333
+          },
+          {
+            "sourceIndex": 30,
+            "frameId": "F000030",
+            "timeUs": 500000,
+            "sourcePtsUs": 500000
+          },
+          {
+            "sourceIndex": 31,
+            "frameId": "F000031",
+            "timeUs": 516667,
+            "sourcePtsUs": 516667
+          },
+          {
+            "sourceIndex": 32,
+            "frameId": "F000032",
+            "timeUs": 533333,
+            "sourcePtsUs": 533333
+          },
+          {
+            "sourceIndex": 33,
+            "frameId": "F000033",
+            "timeUs": 550000,
+            "sourcePtsUs": 550000
+          },
+          {
+            "sourceIndex": 34,
+            "frameId": "F000034",
+            "timeUs": 566667,
+            "sourcePtsUs": 566667
+          },
+          {
+            "sourceIndex": 35,
+            "frameId": "F000035",
+            "timeUs": 583333,
+            "sourcePtsUs": 583333
+          },
+          {
+            "sourceIndex": 36,
+            "frameId": "F000036",
+            "timeUs": 600000,
+            "sourcePtsUs": 600000
+          },
+          {
+            "sourceIndex": 37,
+            "frameId": "F000037",
+            "timeUs": 616667,
+            "sourcePtsUs": 616667
+          },
+          {
+            "sourceIndex": 38,
+            "frameId": "F000038",
+            "timeUs": 633333,
+            "sourcePtsUs": 633333
+          },
+          {
+            "sourceIndex": 39,
+            "frameId": "F000039",
+            "timeUs": 650000,
+            "sourcePtsUs": 650000
+          },
+          {
+            "sourceIndex": 40,
+            "frameId": "F000040",
+            "timeUs": 666667,
+            "sourcePtsUs": 666667
+          },
+          {
+            "sourceIndex": 41,
+            "frameId": "F000041",
+            "timeUs": 683333,
+            "sourcePtsUs": 683333
+          },
+          {
+            "sourceIndex": 42,
+            "frameId": "F000042",
+            "timeUs": 700000,
+            "sourcePtsUs": 700000
+          },
+          {
+            "sourceIndex": 43,
+            "frameId": "F000043",
+            "timeUs": 716667,
+            "sourcePtsUs": 716667
+          },
+          {
+            "sourceIndex": 44,
+            "frameId": "F000044",
+            "timeUs": 733333,
+            "sourcePtsUs": 733333
+          },
+          {
+            "sourceIndex": 45,
+            "frameId": "F000045",
+            "timeUs": 750000,
+            "sourcePtsUs": 750000
+          },
+          {
+            "sourceIndex": 46,
+            "frameId": "F000046",
+            "timeUs": 766667,
+            "sourcePtsUs": 766667
+          },
+          {
+            "sourceIndex": 47,
+            "frameId": "F000047",
+            "timeUs": 783333,
+            "sourcePtsUs": 783333
+          },
+          {
+            "sourceIndex": 48,
+            "frameId": "F000048",
+            "timeUs": 800000,
+            "sourcePtsUs": 800000
+          },
+          {
+            "sourceIndex": 49,
+            "frameId": "F000049",
+            "timeUs": 816667,
+            "sourcePtsUs": 816667
+          },
+          {
+            "sourceIndex": 50,
+            "frameId": "F000050",
+            "timeUs": 833333,
+            "sourcePtsUs": 833333
+          },
+          {
+            "sourceIndex": 51,
+            "frameId": "F000051",
+            "timeUs": 850000,
+            "sourcePtsUs": 850000
+          },
+          {
+            "sourceIndex": 52,
+            "frameId": "F000052",
+            "timeUs": 866667,
+            "sourcePtsUs": 866667
+          },
+          {
+            "sourceIndex": 53,
+            "frameId": "F000053",
+            "timeUs": 883333,
+            "sourcePtsUs": 883333
+          },
+          {
+            "sourceIndex": 54,
+            "frameId": "F000054",
+            "timeUs": 900000,
+            "sourcePtsUs": 900000
+          },
+          {
+            "sourceIndex": 55,
+            "frameId": "F000055",
+            "timeUs": 916667,
+            "sourcePtsUs": 916667
+          },
+          {
+            "sourceIndex": 56,
+            "frameId": "F000056",
+            "timeUs": 933333,
+            "sourcePtsUs": 933333
+          },
+          {
+            "sourceIndex": 57,
+            "frameId": "F000057",
+            "timeUs": 950000,
+            "sourcePtsUs": 950000
+          },
+          {
+            "sourceIndex": 58,
+            "frameId": "F000058",
+            "timeUs": 966667,
+            "sourcePtsUs": 966667
+          },
+          {
+            "sourceIndex": 59,
+            "frameId": "F000059",
+            "timeUs": 983333,
+            "sourcePtsUs": 983333
+          },
+          {
+            "sourceIndex": 60,
+            "frameId": "F000060",
+            "timeUs": 1000000,
+            "sourcePtsUs": 1000000
+          },
+          {
+            "sourceIndex": 61,
+            "frameId": "F000061",
+            "timeUs": 1016667,
+            "sourcePtsUs": 1016667
+          },
+          {
+            "sourceIndex": 62,
+            "frameId": "F000062",
+            "timeUs": 1033333,
+            "sourcePtsUs": 1033333
+          },
+          {
+            "sourceIndex": 63,
+            "frameId": "F000063",
+            "timeUs": 1050000,
+            "sourcePtsUs": 1050000
+          },
+          {
+            "sourceIndex": 64,
+            "frameId": "F000064",
+            "timeUs": 1066667,
+            "sourcePtsUs": 1066667
+          },
+          {
+            "sourceIndex": 65,
+            "frameId": "F000065",
+            "timeUs": 1083333,
+            "sourcePtsUs": 1083333
+          },
+          {
+            "sourceIndex": 66,
+            "frameId": "F000066",
+            "timeUs": 1100000,
+            "sourcePtsUs": 1100000
+          },
+          {
+            "sourceIndex": 67,
+            "frameId": "F000067",
+            "timeUs": 1116667,
+            "sourcePtsUs": 1116667
+          },
+          {
+            "sourceIndex": 68,
+            "frameId": "F000068",
+            "timeUs": 1133333,
+            "sourcePtsUs": 1133333
+          },
+          {
+            "sourceIndex": 69,
+            "frameId": "F000069",
+            "timeUs": 1150000,
+            "sourcePtsUs": 1150000
+          },
+          {
+            "sourceIndex": 70,
+            "frameId": "F000070",
+            "timeUs": 1166667,
+            "sourcePtsUs": 1166667
+          },
+          {
+            "sourceIndex": 71,
+            "frameId": "F000071",
+            "timeUs": 1183333,
+            "sourcePtsUs": 1183333
+          },
+          {
+            "sourceIndex": 72,
+            "frameId": "F000072",
+            "timeUs": 1200000,
+            "sourcePtsUs": 1200000
+          },
+          {
+            "sourceIndex": 73,
+            "frameId": "F000073",
+            "timeUs": 1216667,
+            "sourcePtsUs": 1216667
+          },
+          {
+            "sourceIndex": 74,
+            "frameId": "F000074",
+            "timeUs": 1233333,
+            "sourcePtsUs": 1233333
+          },
+          {
+            "sourceIndex": 75,
+            "frameId": "F000075",
+            "timeUs": 1250000,
+            "sourcePtsUs": 1250000
+          },
+          {
+            "sourceIndex": 76,
+            "frameId": "F000076",
+            "timeUs": 1266667,
+            "sourcePtsUs": 1266667
+          },
+          {
+            "sourceIndex": 77,
+            "frameId": "F000077",
+            "timeUs": 1283333,
+            "sourcePtsUs": 1283333
+          },
+          {
+            "sourceIndex": 78,
+            "frameId": "F000078",
+            "timeUs": 1300000,
+            "sourcePtsUs": 1300000
+          },
+          {
+            "sourceIndex": 79,
+            "frameId": "F000079",
+            "timeUs": 1316667,
+            "sourcePtsUs": 1316667
+          },
+          {
+            "sourceIndex": 80,
+            "frameId": "F000080",
+            "timeUs": 1333333,
+            "sourcePtsUs": 1333333
+          },
+          {
+            "sourceIndex": 81,
+            "frameId": "F000081",
+            "timeUs": 1350000,
+            "sourcePtsUs": 1350000
+          },
+          {
+            "sourceIndex": 82,
+            "frameId": "F000082",
+            "timeUs": 1366667,
+            "sourcePtsUs": 1366667
+          },
+          {
+            "sourceIndex": 83,
+            "frameId": "F000083",
+            "timeUs": 1383333,
+            "sourcePtsUs": 1383333
+          },
+          {
+            "sourceIndex": 84,
+            "frameId": "F000084",
+            "timeUs": 1400000,
+            "sourcePtsUs": 1400000
+          },
+          {
+            "sourceIndex": 85,
+            "frameId": "F000085",
+            "timeUs": 1416667,
+            "sourcePtsUs": 1416667
+          },
+          {
+            "sourceIndex": 86,
+            "frameId": "F000086",
+            "timeUs": 1433333,
+            "sourcePtsUs": 1433333
+          },
+          {
+            "sourceIndex": 87,
+            "frameId": "F000087",
+            "timeUs": 1450000,
+            "sourcePtsUs": 1450000
+          },
+          {
+            "sourceIndex": 88,
+            "frameId": "F000088",
+            "timeUs": 1466667,
+            "sourcePtsUs": 1466667
+          },
+          {
+            "sourceIndex": 89,
+            "frameId": "F000089",
+            "timeUs": 1483333,
+            "sourcePtsUs": 1483333
+          },
+          {
+            "sourceIndex": 90,
+            "frameId": "F000090",
+            "timeUs": 1500000,
+            "sourcePtsUs": 1500000
+          },
+          {
+            "sourceIndex": 91,
+            "frameId": "F000091",
+            "timeUs": 1516667,
+            "sourcePtsUs": 1516667
+          },
+          {
+            "sourceIndex": 92,
+            "frameId": "F000092",
+            "timeUs": 1533333,
+            "sourcePtsUs": 1533333
+          },
+          {
+            "sourceIndex": 93,
+            "frameId": "F000093",
+            "timeUs": 1550000,
+            "sourcePtsUs": 1550000
+          },
+          {
+            "sourceIndex": 94,
+            "frameId": "F000094",
+            "timeUs": 1566667,
+            "sourcePtsUs": 1566667
+          },
+          {
+            "sourceIndex": 95,
+            "frameId": "F000095",
+            "timeUs": 1583333,
+            "sourcePtsUs": 1583333
+          },
+          {
+            "sourceIndex": 96,
+            "frameId": "F000096",
+            "timeUs": 1600000,
+            "sourcePtsUs": 1600000
+          },
+          {
+            "sourceIndex": 97,
+            "frameId": "F000097",
+            "timeUs": 1616667,
+            "sourcePtsUs": 1616667
+          },
+          {
+            "sourceIndex": 98,
+            "frameId": "F000098",
+            "timeUs": 1633333,
+            "sourcePtsUs": 1633333
+          },
+          {
+            "sourceIndex": 99,
+            "frameId": "F000099",
+            "timeUs": 1650000,
+            "sourcePtsUs": 1650000
+          },
+          {
+            "sourceIndex": 100,
+            "frameId": "F000100",
+            "timeUs": 1666667,
+            "sourcePtsUs": 1666667
+          },
+          {
+            "sourceIndex": 101,
+            "frameId": "F000101",
+            "timeUs": 1683333,
+            "sourcePtsUs": 1683333
+          },
+          {
+            "sourceIndex": 102,
+            "frameId": "F000102",
+            "timeUs": 1700000,
+            "sourcePtsUs": 1700000
+          },
+          {
+            "sourceIndex": 103,
+            "frameId": "F000103",
+            "timeUs": 1716667,
+            "sourcePtsUs": 1716667
+          },
+          {
+            "sourceIndex": 104,
+            "frameId": "F000104",
+            "timeUs": 1733333,
+            "sourcePtsUs": 1733333
+          },
+          {
+            "sourceIndex": 105,
+            "frameId": "F000105",
+            "timeUs": 1750000,
+            "sourcePtsUs": 1750000
+          },
+          {
+            "sourceIndex": 106,
+            "frameId": "F000106",
+            "timeUs": 1766667,
+            "sourcePtsUs": 1766667
+          },
+          {
+            "sourceIndex": 107,
+            "frameId": "F000107",
+            "timeUs": 1783333,
+            "sourcePtsUs": 1783333
+          },
+          {
+            "sourceIndex": 108,
+            "frameId": "F000108",
+            "timeUs": 1800000,
+            "sourcePtsUs": 1800000
+          },
+          {
+            "sourceIndex": 109,
+            "frameId": "F000109",
+            "timeUs": 1816667,
+            "sourcePtsUs": 1816667
+          },
+          {
+            "sourceIndex": 110,
+            "frameId": "F000110",
+            "timeUs": 1833333,
+            "sourcePtsUs": 1833333
+          },
+          {
+            "sourceIndex": 111,
+            "frameId": "F000111",
+            "timeUs": 1850000,
+            "sourcePtsUs": 1850000
+          },
+          {
+            "sourceIndex": 112,
+            "frameId": "F000112",
+            "timeUs": 1866667,
+            "sourcePtsUs": 1866667
+          },
+          {
+            "sourceIndex": 113,
+            "frameId": "F000113",
+            "timeUs": 1883333,
+            "sourcePtsUs": 1883333
+          },
+          {
+            "sourceIndex": 114,
+            "frameId": "F000114",
+            "timeUs": 1900000,
+            "sourcePtsUs": 1900000
+          },
+          {
+            "sourceIndex": 115,
+            "frameId": "F000115",
+            "timeUs": 1916667,
+            "sourcePtsUs": 1916667
+          },
+          {
+            "sourceIndex": 116,
+            "frameId": "F000116",
+            "timeUs": 1933333,
+            "sourcePtsUs": 1933333
+          },
+          {
+            "sourceIndex": 117,
+            "frameId": "F000117",
+            "timeUs": 1950000,
+            "sourcePtsUs": 1950000
+          },
+          {
+            "sourceIndex": 118,
+            "frameId": "F000118",
+            "timeUs": 1966667,
+            "sourcePtsUs": 1966667
+          },
+          {
+            "sourceIndex": 119,
+            "frameId": "F000119",
+            "timeUs": 1985000,
+            "sourcePtsUs": 1985000
+          },
+          {
+            "sourceIndex": 120,
+            "frameId": "F000120",
+            "timeUs": 2001667,
+            "sourcePtsUs": 2001667
+          },
+          {
+            "sourceIndex": 121,
+            "frameId": "F000121",
+            "timeUs": 2018333,
+            "sourcePtsUs": 2018333
+          },
+          {
+            "sourceIndex": 122,
+            "frameId": "F000122",
+            "timeUs": 2035000,
+            "sourcePtsUs": 2035000
+          },
+          {
+            "sourceIndex": 123,
+            "frameId": "F000123",
+            "timeUs": 2051667,
+            "sourcePtsUs": 2051667
+          },
+          {
+            "sourceIndex": 124,
+            "frameId": "F000124",
+            "timeUs": 2068333,
+            "sourcePtsUs": 2068333
+          },
+          {
+            "sourceIndex": 125,
+            "frameId": "F000125",
+            "timeUs": 2085000,
+            "sourcePtsUs": 2085000
+          },
+          {
+            "sourceIndex": 126,
+            "frameId": "F000126",
+            "timeUs": 2101667,
+            "sourcePtsUs": 2101667
+          },
+          {
+            "sourceIndex": 127,
+            "frameId": "F000127",
+            "timeUs": 2118333,
+            "sourcePtsUs": 2118333
+          },
+          {
+            "sourceIndex": 128,
+            "frameId": "F000128",
+            "timeUs": 2135000,
+            "sourcePtsUs": 2135000
+          },
+          {
+            "sourceIndex": 129,
+            "frameId": "F000129",
+            "timeUs": 2151667,
+            "sourcePtsUs": 2151667
+          },
+          {
+            "sourceIndex": 130,
+            "frameId": "F000130",
+            "timeUs": 2168333,
+            "sourcePtsUs": 2168333
+          },
+          {
+            "sourceIndex": 131,
+            "frameId": "F000131",
+            "timeUs": 2185000,
+            "sourcePtsUs": 2185000
+          },
+          {
+            "sourceIndex": 132,
+            "frameId": "F000132",
+            "timeUs": 2201667,
+            "sourcePtsUs": 2201667
+          },
+          {
+            "sourceIndex": 133,
+            "frameId": "F000133",
+            "timeUs": 2218333,
+            "sourcePtsUs": 2218333
+          },
+          {
+            "sourceIndex": 134,
+            "frameId": "F000134",
+            "timeUs": 2235000,
+            "sourcePtsUs": 2235000
+          },
+          {
+            "sourceIndex": 135,
+            "frameId": "F000135",
+            "timeUs": 2251667,
+            "sourcePtsUs": 2251667
+          },
+          {
+            "sourceIndex": 136,
+            "frameId": "F000136",
+            "timeUs": 2268333,
+            "sourcePtsUs": 2268333
+          },
+          {
+            "sourceIndex": 137,
+            "frameId": "F000137",
+            "timeUs": 2285000,
+            "sourcePtsUs": 2285000
+          },
+          {
+            "sourceIndex": 138,
+            "frameId": "F000138",
+            "timeUs": 2301667,
+            "sourcePtsUs": 2301667
+          },
+          {
+            "sourceIndex": 139,
+            "frameId": "F000139",
+            "timeUs": 2318333,
+            "sourcePtsUs": 2318333
+          },
+          {
+            "sourceIndex": 140,
+            "frameId": "F000140",
+            "timeUs": 2335000,
+            "sourcePtsUs": 2335000
+          },
+          {
+            "sourceIndex": 141,
+            "frameId": "F000141",
+            "timeUs": 2351667,
+            "sourcePtsUs": 2351667
+          },
+          {
+            "sourceIndex": 142,
+            "frameId": "F000142",
+            "timeUs": 2368333,
+            "sourcePtsUs": 2368333
+          },
+          {
+            "sourceIndex": 143,
+            "frameId": "F000143",
+            "timeUs": 2385000,
+            "sourcePtsUs": 2385000
+          },
+          {
+            "sourceIndex": 144,
+            "frameId": "F000144",
+            "timeUs": 2401667,
+            "sourcePtsUs": 2401667
+          },
+          {
+            "sourceIndex": 145,
+            "frameId": "F000145",
+            "timeUs": 2418333,
+            "sourcePtsUs": 2418333
+          },
+          {
+            "sourceIndex": 146,
+            "frameId": "F000146",
+            "timeUs": 2435000,
+            "sourcePtsUs": 2435000
+          },
+          {
+            "sourceIndex": 147,
+            "frameId": "F000147",
+            "timeUs": 2451667,
+            "sourcePtsUs": 2451667
+          },
+          {
+            "sourceIndex": 148,
+            "frameId": "F000148",
+            "timeUs": 2468333,
+            "sourcePtsUs": 2468333
+          },
+          {
+            "sourceIndex": 149,
+            "frameId": "F000149",
+            "timeUs": 2485000,
+            "sourcePtsUs": 2485000
+          },
+          {
+            "sourceIndex": 150,
+            "frameId": "F000150",
+            "timeUs": 2501667,
+            "sourcePtsUs": 2501667
+          },
+          {
+            "sourceIndex": 151,
+            "frameId": "F000151",
+            "timeUs": 2518333,
+            "sourcePtsUs": 2518333
+          },
+          {
+            "sourceIndex": 152,
+            "frameId": "F000152",
+            "timeUs": 2535000,
+            "sourcePtsUs": 2535000
+          },
+          {
+            "sourceIndex": 153,
+            "frameId": "F000153",
+            "timeUs": 2551667,
+            "sourcePtsUs": 2551667
+          },
+          {
+            "sourceIndex": 154,
+            "frameId": "F000154",
+            "timeUs": 2568333,
+            "sourcePtsUs": 2568333
+          },
+          {
+            "sourceIndex": 155,
+            "frameId": "F000155",
+            "timeUs": 2585000,
+            "sourcePtsUs": 2585000
+          },
+          {
+            "sourceIndex": 156,
+            "frameId": "F000156",
+            "timeUs": 2601667,
+            "sourcePtsUs": 2601667
+          },
+          {
+            "sourceIndex": 157,
+            "frameId": "F000157",
+            "timeUs": 2618333,
+            "sourcePtsUs": 2618333
+          },
+          {
+            "sourceIndex": 158,
+            "frameId": "F000158",
+            "timeUs": 2635000,
+            "sourcePtsUs": 2635000
+          },
+          {
+            "sourceIndex": 159,
+            "frameId": "F000159",
+            "timeUs": 2651667,
+            "sourcePtsUs": 2651667
+          },
+          {
+            "sourceIndex": 160,
+            "frameId": "F000160",
+            "timeUs": 2668333,
+            "sourcePtsUs": 2668333
+          },
+          {
+            "sourceIndex": 161,
+            "frameId": "F000161",
+            "timeUs": 2685000,
+            "sourcePtsUs": 2685000
+          },
+          {
+            "sourceIndex": 162,
+            "frameId": "F000162",
+            "timeUs": 2701667,
+            "sourcePtsUs": 2701667
+          },
+          {
+            "sourceIndex": 163,
+            "frameId": "F000163",
+            "timeUs": 2718333,
+            "sourcePtsUs": 2718333
+          },
+          {
+            "sourceIndex": 164,
+            "frameId": "F000164",
+            "timeUs": 2735000,
+            "sourcePtsUs": 2735000
+          },
+          {
+            "sourceIndex": 165,
+            "frameId": "F000165",
+            "timeUs": 2751667,
+            "sourcePtsUs": 2751667
+          },
+          {
+            "sourceIndex": 166,
+            "frameId": "F000166",
+            "timeUs": 2768333,
+            "sourcePtsUs": 2768333
+          },
+          {
+            "sourceIndex": 167,
+            "frameId": "F000167",
+            "timeUs": 2785000,
+            "sourcePtsUs": 2785000
+          },
+          {
+            "sourceIndex": 168,
+            "frameId": "F000168",
+            "timeUs": 2801667,
+            "sourcePtsUs": 2801667
+          },
+          {
+            "sourceIndex": 169,
+            "frameId": "F000169",
+            "timeUs": 2818333,
+            "sourcePtsUs": 2818333
+          },
+          {
+            "sourceIndex": 170,
+            "frameId": "F000170",
+            "timeUs": 2835000,
+            "sourcePtsUs": 2835000
+          },
+          {
+            "sourceIndex": 171,
+            "frameId": "F000171",
+            "timeUs": 2851667,
+            "sourcePtsUs": 2851667
+          },
+          {
+            "sourceIndex": 172,
+            "frameId": "F000172",
+            "timeUs": 2868333,
+            "sourcePtsUs": 2868333
+          },
+          {
+            "sourceIndex": 173,
+            "frameId": "F000173",
+            "timeUs": 2885000,
+            "sourcePtsUs": 2885000
+          },
+          {
+            "sourceIndex": 174,
+            "frameId": "F000174",
+            "timeUs": 2901667,
+            "sourcePtsUs": 2901667
+          },
+          {
+            "sourceIndex": 175,
+            "frameId": "F000175",
+            "timeUs": 2918333,
+            "sourcePtsUs": 2918333
+          },
+          {
+            "sourceIndex": 176,
+            "frameId": "F000176",
+            "timeUs": 2935000,
+            "sourcePtsUs": 2935000
+          },
+          {
+            "sourceIndex": 177,
+            "frameId": "F000177",
+            "timeUs": 2951667,
+            "sourcePtsUs": 2951667
+          },
+          {
+            "sourceIndex": 178,
+            "frameId": "F000178",
+            "timeUs": 2968333,
+            "sourcePtsUs": 2968333
+          },
+          {
+            "sourceIndex": 179,
+            "frameId": "F000179",
+            "timeUs": 2985000,
+            "sourcePtsUs": 2985000
+          },
+          {
+            "sourceIndex": 180,
+            "frameId": "F000180",
+            "timeUs": 3001667,
+            "sourcePtsUs": 3001667
+          },
+          {
+            "sourceIndex": 181,
+            "frameId": "F000181",
+            "timeUs": 3018333,
+            "sourcePtsUs": 3018333
+          },
+          {
+            "sourceIndex": 182,
+            "frameId": "F000182",
+            "timeUs": 3035000,
+            "sourcePtsUs": 3035000
+          },
+          {
+            "sourceIndex": 183,
+            "frameId": "F000183",
+            "timeUs": 3051667,
+            "sourcePtsUs": 3051667
+          },
+          {
+            "sourceIndex": 184,
+            "frameId": "F000184",
+            "timeUs": 3068333,
+            "sourcePtsUs": 3068333
+          },
+          {
+            "sourceIndex": 185,
+            "frameId": "F000185",
+            "timeUs": 3085000,
+            "sourcePtsUs": 3085000
+          },
+          {
+            "sourceIndex": 186,
+            "frameId": "F000186",
+            "timeUs": 3101667,
+            "sourcePtsUs": 3101667
+          },
+          {
+            "sourceIndex": 187,
+            "frameId": "F000187",
+            "timeUs": 3118333,
+            "sourcePtsUs": 3118333
+          },
+          {
+            "sourceIndex": 188,
+            "frameId": "F000188",
+            "timeUs": 3135000,
+            "sourcePtsUs": 3135000
+          },
+          {
+            "sourceIndex": 189,
+            "frameId": "F000189",
+            "timeUs": 3151667,
+            "sourcePtsUs": 3151667
+          },
+          {
+            "sourceIndex": 190,
+            "frameId": "F000190",
+            "timeUs": 3168333,
+            "sourcePtsUs": 3168333
+          },
+          {
+            "sourceIndex": 191,
+            "frameId": "F000191",
+            "timeUs": 3185000,
+            "sourcePtsUs": 3185000
+          },
+          {
+            "sourceIndex": 192,
+            "frameId": "F000192",
+            "timeUs": 3201667,
+            "sourcePtsUs": 3201667
+          },
+          {
+            "sourceIndex": 193,
+            "frameId": "F000193",
+            "timeUs": 3218333,
+            "sourcePtsUs": 3218333
+          },
+          {
+            "sourceIndex": 194,
+            "frameId": "F000194",
+            "timeUs": 3235000,
+            "sourcePtsUs": 3235000
+          },
+          {
+            "sourceIndex": 195,
+            "frameId": "F000195",
+            "timeUs": 3251667,
+            "sourcePtsUs": 3251667
+          },
+          {
+            "sourceIndex": 196,
+            "frameId": "F000196",
+            "timeUs": 3268333,
+            "sourcePtsUs": 3268333
+          },
+          {
+            "sourceIndex": 197,
+            "frameId": "F000197",
+            "timeUs": 3285000,
+            "sourcePtsUs": 3285000
+          },
+          {
+            "sourceIndex": 198,
+            "frameId": "F000198",
+            "timeUs": 3301667,
+            "sourcePtsUs": 3301667
+          },
+          {
+            "sourceIndex": 199,
+            "frameId": "F000199",
+            "timeUs": 3318333,
+            "sourcePtsUs": 3318333
+          },
+          {
+            "sourceIndex": 200,
+            "frameId": "F000200",
+            "timeUs": 3335000,
+            "sourcePtsUs": 3335000
+          },
+          {
+            "sourceIndex": 201,
+            "frameId": "F000201",
+            "timeUs": 3351667,
+            "sourcePtsUs": 3351667
+          },
+          {
+            "sourceIndex": 202,
+            "frameId": "F000202",
+            "timeUs": 3368333,
+            "sourcePtsUs": 3368333
+          },
+          {
+            "sourceIndex": 203,
+            "frameId": "F000203",
+            "timeUs": 3385000,
+            "sourcePtsUs": 3385000
+          },
+          {
+            "sourceIndex": 204,
+            "frameId": "F000204",
+            "timeUs": 3401667,
+            "sourcePtsUs": 3401667
+          },
+          {
+            "sourceIndex": 205,
+            "frameId": "F000205",
+            "timeUs": 3418333,
+            "sourcePtsUs": 3418333
+          },
+          {
+            "sourceIndex": 206,
+            "frameId": "F000206",
+            "timeUs": 3435000,
+            "sourcePtsUs": 3435000
+          },
+          {
+            "sourceIndex": 207,
+            "frameId": "F000207",
+            "timeUs": 3451667,
+            "sourcePtsUs": 3451667
+          },
+          {
+            "sourceIndex": 208,
+            "frameId": "F000208",
+            "timeUs": 3468333,
+            "sourcePtsUs": 3468333
+          },
+          {
+            "sourceIndex": 209,
+            "frameId": "F000209",
+            "timeUs": 3485000,
+            "sourcePtsUs": 3485000
+          },
+          {
+            "sourceIndex": 210,
+            "frameId": "F000210",
+            "timeUs": 3501667,
+            "sourcePtsUs": 3501667
+          },
+          {
+            "sourceIndex": 211,
+            "frameId": "F000211",
+            "timeUs": 3518333,
+            "sourcePtsUs": 3518333
+          },
+          {
+            "sourceIndex": 212,
+            "frameId": "F000212",
+            "timeUs": 3535000,
+            "sourcePtsUs": 3535000
+          },
+          {
+            "sourceIndex": 213,
+            "frameId": "F000213",
+            "timeUs": 3551667,
+            "sourcePtsUs": 3551667
+          },
+          {
+            "sourceIndex": 214,
+            "frameId": "F000214",
+            "timeUs": 3568333,
+            "sourcePtsUs": 3568333
+          },
+          {
+            "sourceIndex": 215,
+            "frameId": "F000215",
+            "timeUs": 3585000,
+            "sourcePtsUs": 3585000
+          },
+          {
+            "sourceIndex": 216,
+            "frameId": "F000216",
+            "timeUs": 3601667,
+            "sourcePtsUs": 3601667
+          },
+          {
+            "sourceIndex": 217,
+            "frameId": "F000217",
+            "timeUs": 3618333,
+            "sourcePtsUs": 3618333
+          },
+          {
+            "sourceIndex": 218,
+            "frameId": "F000218",
+            "timeUs": 3635000,
+            "sourcePtsUs": 3635000
+          },
+          {
+            "sourceIndex": 219,
+            "frameId": "F000219",
+            "timeUs": 3651667,
+            "sourcePtsUs": 3651667
+          },
+          {
+            "sourceIndex": 220,
+            "frameId": "F000220",
+            "timeUs": 3668333,
+            "sourcePtsUs": 3668333
+          },
+          {
+            "sourceIndex": 221,
+            "frameId": "F000221",
+            "timeUs": 3685000,
+            "sourcePtsUs": 3685000
+          },
+          {
+            "sourceIndex": 222,
+            "frameId": "F000222",
+            "timeUs": 3701667,
+            "sourcePtsUs": 3701667
+          },
+          {
+            "sourceIndex": 223,
+            "frameId": "F000223",
+            "timeUs": 3718333,
+            "sourcePtsUs": 3718333
+          },
+          {
+            "sourceIndex": 224,
+            "frameId": "F000224",
+            "timeUs": 3735000,
+            "sourcePtsUs": 3735000
+          },
+          {
+            "sourceIndex": 225,
+            "frameId": "F000225",
+            "timeUs": 3751667,
+            "sourcePtsUs": 3751667
+          },
+          {
+            "sourceIndex": 226,
+            "frameId": "F000226",
+            "timeUs": 3768333,
+            "sourcePtsUs": 3768333
+          },
+          {
+            "sourceIndex": 227,
+            "frameId": "F000227",
+            "timeUs": 3785000,
+            "sourcePtsUs": 3785000
+          },
+          {
+            "sourceIndex": 228,
+            "frameId": "F000228",
+            "timeUs": 3801667,
+            "sourcePtsUs": 3801667
+          },
+          {
+            "sourceIndex": 229,
+            "frameId": "F000229",
+            "timeUs": 3818333,
+            "sourcePtsUs": 3818333
+          },
+          {
+            "sourceIndex": 230,
+            "frameId": "F000230",
+            "timeUs": 3835000,
+            "sourcePtsUs": 3835000
+          },
+          {
+            "sourceIndex": 231,
+            "frameId": "F000231",
+            "timeUs": 3851667,
+            "sourcePtsUs": 3851667
+          },
+          {
+            "sourceIndex": 232,
+            "frameId": "F000232",
+            "timeUs": 3868333,
+            "sourcePtsUs": 3868333
+          },
+          {
+            "sourceIndex": 233,
+            "frameId": "F000233",
+            "timeUs": 3885000,
+            "sourcePtsUs": 3885000
+          },
+          {
+            "sourceIndex": 234,
+            "frameId": "F000234",
+            "timeUs": 3901667,
+            "sourcePtsUs": 3901667
+          },
+          {
+            "sourceIndex": 235,
+            "frameId": "F000235",
+            "timeUs": 3918333,
+            "sourcePtsUs": 3918333
+          },
+          {
+            "sourceIndex": 236,
+            "frameId": "F000236",
+            "timeUs": 3935000,
+            "sourcePtsUs": 3935000
+          },
+          {
+            "sourceIndex": 237,
+            "frameId": "F000237",
+            "timeUs": 3951667,
+            "sourcePtsUs": 3951667
+          },
+          {
+            "sourceIndex": 238,
+            "frameId": "F000238",
+            "timeUs": 3968333,
+            "sourcePtsUs": 3968333
+          },
+          {
+            "sourceIndex": 239,
+            "frameId": "F000239",
+            "timeUs": 3985000,
+            "sourcePtsUs": 3985000
+          },
+          {
+            "sourceIndex": 240,
+            "frameId": "F000240",
+            "timeUs": 4001667,
+            "sourcePtsUs": 4001667
+          },
+          {
+            "sourceIndex": 241,
+            "frameId": "F000241",
+            "timeUs": 4018333,
+            "sourcePtsUs": 4018333
+          },
+          {
+            "sourceIndex": 242,
+            "frameId": "F000242",
+            "timeUs": 4035000,
+            "sourcePtsUs": 4035000
+          },
+          {
+            "sourceIndex": 243,
+            "frameId": "F000243",
+            "timeUs": 4051667,
+            "sourcePtsUs": 4051667
+          },
+          {
+            "sourceIndex": 244,
+            "frameId": "F000244",
+            "timeUs": 4068333,
+            "sourcePtsUs": 4068333
+          },
+          {
+            "sourceIndex": 245,
+            "frameId": "F000245",
+            "timeUs": 4085000,
+            "sourcePtsUs": 4085000
+          },
+          {
+            "sourceIndex": 246,
+            "frameId": "F000246",
+            "timeUs": 4101667,
+            "sourcePtsUs": 4101667
+          },
+          {
+            "sourceIndex": 247,
+            "frameId": "F000247",
+            "timeUs": 4118333,
+            "sourcePtsUs": 4118333
+          },
+          {
+            "sourceIndex": 248,
+            "frameId": "F000248",
+            "timeUs": 4135000,
+            "sourcePtsUs": 4135000
+          },
+          {
+            "sourceIndex": 249,
+            "frameId": "F000249",
+            "timeUs": 4151667,
+            "sourcePtsUs": 4151667
+          },
+          {
+            "sourceIndex": 250,
+            "frameId": "F000250",
+            "timeUs": 4168333,
+            "sourcePtsUs": 4168333
+          },
+          {
+            "sourceIndex": 251,
+            "frameId": "F000251",
+            "timeUs": 4185000,
+            "sourcePtsUs": 4185000
+          },
+          {
+            "sourceIndex": 252,
+            "frameId": "F000252",
+            "timeUs": 4201667,
+            "sourcePtsUs": 4201667
+          },
+          {
+            "sourceIndex": 253,
+            "frameId": "F000253",
+            "timeUs": 4218333,
+            "sourcePtsUs": 4218333
+          },
+          {
+            "sourceIndex": 254,
+            "frameId": "F000254",
+            "timeUs": 4235000,
+            "sourcePtsUs": 4235000
+          },
+          {
+            "sourceIndex": 255,
+            "frameId": "F000255",
+            "timeUs": 4251667,
+            "sourcePtsUs": 4251667
+          },
+          {
+            "sourceIndex": 256,
+            "frameId": "F000256",
+            "timeUs": 4268333,
+            "sourcePtsUs": 4268333
+          },
+          {
+            "sourceIndex": 257,
+            "frameId": "F000257",
+            "timeUs": 4285000,
+            "sourcePtsUs": 4285000
+          },
+          {
+            "sourceIndex": 258,
+            "frameId": "F000258",
+            "timeUs": 4301667,
+            "sourcePtsUs": 4301667
+          },
+          {
+            "sourceIndex": 259,
+            "frameId": "F000259",
+            "timeUs": 4318333,
+            "sourcePtsUs": 4318333
+          },
+          {
+            "sourceIndex": 260,
+            "frameId": "F000260",
+            "timeUs": 4335000,
+            "sourcePtsUs": 4335000
+          },
+          {
+            "sourceIndex": 261,
+            "frameId": "F000261",
+            "timeUs": 4351667,
+            "sourcePtsUs": 4351667
+          },
+          {
+            "sourceIndex": 262,
+            "frameId": "F000262",
+            "timeUs": 4368333,
+            "sourcePtsUs": 4368333
+          },
+          {
+            "sourceIndex": 263,
+            "frameId": "F000263",
+            "timeUs": 4385000,
+            "sourcePtsUs": 4385000
+          },
+          {
+            "sourceIndex": 264,
+            "frameId": "F000264",
+            "timeUs": 4401667,
+            "sourcePtsUs": 4401667
+          },
+          {
+            "sourceIndex": 265,
+            "frameId": "F000265",
+            "timeUs": 4418333,
+            "sourcePtsUs": 4418333
+          },
+          {
+            "sourceIndex": 266,
+            "frameId": "F000266",
+            "timeUs": 4435000,
+            "sourcePtsUs": 4435000
+          },
+          {
+            "sourceIndex": 267,
+            "frameId": "F000267",
+            "timeUs": 4451667,
+            "sourcePtsUs": 4451667
+          },
+          {
+            "sourceIndex": 268,
+            "frameId": "F000268",
+            "timeUs": 4468333,
+            "sourcePtsUs": 4468333
+          },
+          {
+            "sourceIndex": 269,
+            "frameId": "F000269",
+            "timeUs": 4485000,
+            "sourcePtsUs": 4485000
+          },
+          {
+            "sourceIndex": 270,
+            "frameId": "F000270",
+            "timeUs": 4501667,
+            "sourcePtsUs": 4501667
+          },
+          {
+            "sourceIndex": 271,
+            "frameId": "F000271",
+            "timeUs": 4518333,
+            "sourcePtsUs": 4518333
+          },
+          {
+            "sourceIndex": 272,
+            "frameId": "F000272",
+            "timeUs": 4535000,
+            "sourcePtsUs": 4535000
+          },
+          {
+            "sourceIndex": 273,
+            "frameId": "F000273",
+            "timeUs": 4551667,
+            "sourcePtsUs": 4551667
+          },
+          {
+            "sourceIndex": 274,
+            "frameId": "F000274",
+            "timeUs": 4568333,
+            "sourcePtsUs": 4568333
+          },
+          {
+            "sourceIndex": 275,
+            "frameId": "F000275",
+            "timeUs": 4585000,
+            "sourcePtsUs": 4585000
+          },
+          {
+            "sourceIndex": 276,
+            "frameId": "F000276",
+            "timeUs": 4601667,
+            "sourcePtsUs": 4601667
+          },
+          {
+            "sourceIndex": 277,
+            "frameId": "F000277",
+            "timeUs": 4618333,
+            "sourcePtsUs": 4618333
+          },
+          {
+            "sourceIndex": 278,
+            "frameId": "F000278",
+            "timeUs": 4635000,
+            "sourcePtsUs": 4635000
+          },
+          {
+            "sourceIndex": 279,
+            "frameId": "F000279",
+            "timeUs": 4651667,
+            "sourcePtsUs": 4651667
+          },
+          {
+            "sourceIndex": 280,
+            "frameId": "F000280",
+            "timeUs": 4668333,
+            "sourcePtsUs": 4668333
+          },
+          {
+            "sourceIndex": 281,
+            "frameId": "F000281",
+            "timeUs": 4685000,
+            "sourcePtsUs": 4685000
+          },
+          {
+            "sourceIndex": 282,
+            "frameId": "F000282",
+            "timeUs": 4701667,
+            "sourcePtsUs": 4701667
+          },
+          {
+            "sourceIndex": 283,
+            "frameId": "F000283",
+            "timeUs": 4718333,
+            "sourcePtsUs": 4718333
+          },
+          {
+            "sourceIndex": 284,
+            "frameId": "F000284",
+            "timeUs": 4735000,
+            "sourcePtsUs": 4735000
+          },
+          {
+            "sourceIndex": 285,
+            "frameId": "F000285",
+            "timeUs": 4751667,
+            "sourcePtsUs": 4751667
+          },
+          {
+            "sourceIndex": 286,
+            "frameId": "F000286",
+            "timeUs": 4768333,
+            "sourcePtsUs": 4768333
+          },
+          {
+            "sourceIndex": 287,
+            "frameId": "F000287",
+            "timeUs": 4785000,
+            "sourcePtsUs": 4785000
+          },
+          {
+            "sourceIndex": 288,
+            "frameId": "F000288",
+            "timeUs": 4801667,
+            "sourcePtsUs": 4801667
+          },
+          {
+            "sourceIndex": 289,
+            "frameId": "F000289",
+            "timeUs": 4818333,
+            "sourcePtsUs": 4818333
+          },
+          {
+            "sourceIndex": 290,
+            "frameId": "F000290",
+            "timeUs": 4835000,
+            "sourcePtsUs": 4835000
+          },
+          {
+            "sourceIndex": 291,
+            "frameId": "F000291",
+            "timeUs": 4851667,
+            "sourcePtsUs": 4851667
+          },
+          {
+            "sourceIndex": 292,
+            "frameId": "F000292",
+            "timeUs": 4868333,
+            "sourcePtsUs": 4868333
+          },
+          {
+            "sourceIndex": 293,
+            "frameId": "F000293",
+            "timeUs": 4885000,
+            "sourcePtsUs": 4885000
+          },
+          {
+            "sourceIndex": 294,
+            "frameId": "F000294",
+            "timeUs": 4901667,
+            "sourcePtsUs": 4901667
+          },
+          {
+            "sourceIndex": 295,
+            "frameId": "F000295",
+            "timeUs": 4918333,
+            "sourcePtsUs": 4918333
+          },
+          {
+            "sourceIndex": 296,
+            "frameId": "F000296",
+            "timeUs": 4935000,
+            "sourcePtsUs": 4935000
+          },
+          {
+            "sourceIndex": 297,
+            "frameId": "F000297",
+            "timeUs": 4951667,
+            "sourcePtsUs": 4951667
+          },
+          {
+            "sourceIndex": 298,
+            "frameId": "F000298",
+            "timeUs": 4968333,
+            "sourcePtsUs": 4968333
+          },
+          {
+            "sourceIndex": 299,
+            "frameId": "F000299",
+            "timeUs": 4985000,
+            "sourcePtsUs": 4985000
+          },
+          {
+            "sourceIndex": 300,
+            "frameId": "F000300",
+            "timeUs": 5001667,
+            "sourcePtsUs": 5001667
+          },
+          {
+            "sourceIndex": 301,
+            "frameId": "F000301",
+            "timeUs": 5018333,
+            "sourcePtsUs": 5018333
+          },
+          {
+            "sourceIndex": 302,
+            "frameId": "F000302",
+            "timeUs": 5035000,
+            "sourcePtsUs": 5035000
+          },
+          {
+            "sourceIndex": 303,
+            "frameId": "F000303",
+            "timeUs": 5051667,
+            "sourcePtsUs": 5051667
+          },
+          {
+            "sourceIndex": 304,
+            "frameId": "F000304",
+            "timeUs": 5068333,
+            "sourcePtsUs": 5068333
+          },
+          {
+            "sourceIndex": 305,
+            "frameId": "F000305",
+            "timeUs": 5085000,
+            "sourcePtsUs": 5085000
+          },
+          {
+            "sourceIndex": 306,
+            "frameId": "F000306",
+            "timeUs": 5101667,
+            "sourcePtsUs": 5101667
+          },
+          {
+            "sourceIndex": 307,
+            "frameId": "F000307",
+            "timeUs": 5118333,
+            "sourcePtsUs": 5118333
+          },
+          {
+            "sourceIndex": 308,
+            "frameId": "F000308",
+            "timeUs": 5135000,
+            "sourcePtsUs": 5135000
+          },
+          {
+            "sourceIndex": 309,
+            "frameId": "F000309",
+            "timeUs": 5151667,
+            "sourcePtsUs": 5151667
+          },
+          {
+            "sourceIndex": 310,
+            "frameId": "F000310",
+            "timeUs": 5168333,
+            "sourcePtsUs": 5168333
+          },
+          {
+            "sourceIndex": 311,
+            "frameId": "F000311",
+            "timeUs": 5185000,
+            "sourcePtsUs": 5185000
+          },
+          {
+            "sourceIndex": 312,
+            "frameId": "F000312",
+            "timeUs": 5201667,
+            "sourcePtsUs": 5201667
+          },
+          {
+            "sourceIndex": 313,
+            "frameId": "F000313",
+            "timeUs": 5218333,
+            "sourcePtsUs": 5218333
+          },
+          {
+            "sourceIndex": 314,
+            "frameId": "F000314",
+            "timeUs": 5235000,
+            "sourcePtsUs": 5235000
+          },
+          {
+            "sourceIndex": 315,
+            "frameId": "F000315",
+            "timeUs": 5251667,
+            "sourcePtsUs": 5251667
+          },
+          {
+            "sourceIndex": 316,
+            "frameId": "F000316",
+            "timeUs": 5268333,
+            "sourcePtsUs": 5268333
+          },
+          {
+            "sourceIndex": 317,
+            "frameId": "F000317",
+            "timeUs": 5285000,
+            "sourcePtsUs": 5285000
+          },
+          {
+            "sourceIndex": 318,
+            "frameId": "F000318",
+            "timeUs": 5301667,
+            "sourcePtsUs": 5301667
+          },
+          {
+            "sourceIndex": 319,
+            "frameId": "F000319",
+            "timeUs": 5318333,
+            "sourcePtsUs": 5318333
+          },
+          {
+            "sourceIndex": 320,
+            "frameId": "F000320",
+            "timeUs": 5335000,
+            "sourcePtsUs": 5335000
+          },
+          {
+            "sourceIndex": 321,
+            "frameId": "F000321",
+            "timeUs": 5351667,
+            "sourcePtsUs": 5351667
+          },
+          {
+            "sourceIndex": 322,
+            "frameId": "F000322",
+            "timeUs": 5368333,
+            "sourcePtsUs": 5368333
+          },
+          {
+            "sourceIndex": 323,
+            "frameId": "F000323",
+            "timeUs": 5385000,
+            "sourcePtsUs": 5385000
+          },
+          {
+            "sourceIndex": 324,
+            "frameId": "F000324",
+            "timeUs": 5401667,
+            "sourcePtsUs": 5401667
+          },
+          {
+            "sourceIndex": 325,
+            "frameId": "F000325",
+            "timeUs": 5418333,
+            "sourcePtsUs": 5418333
+          },
+          {
+            "sourceIndex": 326,
+            "frameId": "F000326",
+            "timeUs": 5435000,
+            "sourcePtsUs": 5435000
+          },
+          {
+            "sourceIndex": 327,
+            "frameId": "F000327",
+            "timeUs": 5451667,
+            "sourcePtsUs": 5451667
+          },
+          {
+            "sourceIndex": 328,
+            "frameId": "F000328",
+            "timeUs": 5468333,
+            "sourcePtsUs": 5468333
+          },
+          {
+            "sourceIndex": 329,
+            "frameId": "F000329",
+            "timeUs": 5485000,
+            "sourcePtsUs": 5485000
+          },
+          {
+            "sourceIndex": 330,
+            "frameId": "F000330",
+            "timeUs": 5501667,
+            "sourcePtsUs": 5501667
+          },
+          {
+            "sourceIndex": 331,
+            "frameId": "F000331",
+            "timeUs": 5518333,
+            "sourcePtsUs": 5518333
+          },
+          {
+            "sourceIndex": 332,
+            "frameId": "F000332",
+            "timeUs": 5535000,
+            "sourcePtsUs": 5535000
+          },
+          {
+            "sourceIndex": 333,
+            "frameId": "F000333",
+            "timeUs": 5551667,
+            "sourcePtsUs": 5551667
+          },
+          {
+            "sourceIndex": 334,
+            "frameId": "F000334",
+            "timeUs": 5568333,
+            "sourcePtsUs": 5568333
+          },
+          {
+            "sourceIndex": 335,
+            "frameId": "F000335",
+            "timeUs": 5585000,
+            "sourcePtsUs": 5585000
+          },
+          {
+            "sourceIndex": 336,
+            "frameId": "F000336",
+            "timeUs": 5601667,
+            "sourcePtsUs": 5601667
+          },
+          {
+            "sourceIndex": 337,
+            "frameId": "F000337",
+            "timeUs": 5618333,
+            "sourcePtsUs": 5618333
+          },
+          {
+            "sourceIndex": 338,
+            "frameId": "F000338",
+            "timeUs": 5635000,
+            "sourcePtsUs": 5635000
+          },
+          {
+            "sourceIndex": 339,
+            "frameId": "F000339",
+            "timeUs": 5651667,
+            "sourcePtsUs": 5651667
+          },
+          {
+            "sourceIndex": 340,
+            "frameId": "F000340",
+            "timeUs": 5668333,
+            "sourcePtsUs": 5668333
+          },
+          {
+            "sourceIndex": 341,
+            "frameId": "F000341",
+            "timeUs": 5685000,
+            "sourcePtsUs": 5685000
+          },
+          {
+            "sourceIndex": 342,
+            "frameId": "F000342",
+            "timeUs": 5701667,
+            "sourcePtsUs": 5701667
+          },
+          {
+            "sourceIndex": 343,
+            "frameId": "F000343",
+            "timeUs": 5718333,
+            "sourcePtsUs": 5718333
+          },
+          {
+            "sourceIndex": 344,
+            "frameId": "F000344",
+            "timeUs": 5735000,
+            "sourcePtsUs": 5735000
+          },
+          {
+            "sourceIndex": 345,
+            "frameId": "F000345",
+            "timeUs": 5751667,
+            "sourcePtsUs": 5751667
+          },
+          {
+            "sourceIndex": 346,
+            "frameId": "F000346",
+            "timeUs": 5768333,
+            "sourcePtsUs": 5768333
+          },
+          {
+            "sourceIndex": 347,
+            "frameId": "F000347",
+            "timeUs": 5785000,
+            "sourcePtsUs": 5785000
+          },
+          {
+            "sourceIndex": 348,
+            "frameId": "F000348",
+            "timeUs": 5801667,
+            "sourcePtsUs": 5801667
+          },
+          {
+            "sourceIndex": 349,
+            "frameId": "F000349",
+            "timeUs": 5818333,
+            "sourcePtsUs": 5818333
+          },
+          {
+            "sourceIndex": 350,
+            "frameId": "F000350",
+            "timeUs": 5835000,
+            "sourcePtsUs": 5835000
+          },
+          {
+            "sourceIndex": 351,
+            "frameId": "F000351",
+            "timeUs": 5851667,
+            "sourcePtsUs": 5851667
+          },
+          {
+            "sourceIndex": 352,
+            "frameId": "F000352",
+            "timeUs": 5868333,
+            "sourcePtsUs": 5868333
+          },
+          {
+            "sourceIndex": 353,
+            "frameId": "F000353",
+            "timeUs": 5885000,
+            "sourcePtsUs": 5885000
+          },
+          {
+            "sourceIndex": 354,
+            "frameId": "F000354",
+            "timeUs": 5903333,
+            "sourcePtsUs": 5903333
+          },
+          {
+            "sourceIndex": 355,
+            "frameId": "F000355",
+            "timeUs": 5920000,
+            "sourcePtsUs": 5920000
+          },
+          {
+            "sourceIndex": 356,
+            "frameId": "F000356",
+            "timeUs": 5936667,
+            "sourcePtsUs": 5936667
+          },
+          {
+            "sourceIndex": 357,
+            "frameId": "F000357",
+            "timeUs": 5953333,
+            "sourcePtsUs": 5953333
+          },
+          {
+            "sourceIndex": 358,
+            "frameId": "F000358",
+            "timeUs": 5970000,
+            "sourcePtsUs": 5970000
+          },
+          {
+            "sourceIndex": 359,
+            "frameId": "F000359",
+            "timeUs": 5986667,
+            "sourcePtsUs": 5986667
+          },
+          {
+            "sourceIndex": 360,
+            "frameId": "F000360",
+            "timeUs": 6003333,
+            "sourcePtsUs": 6003333
+          },
+          {
+            "sourceIndex": 361,
+            "frameId": "F000361",
+            "timeUs": 6020000,
+            "sourcePtsUs": 6020000
+          },
+          {
+            "sourceIndex": 362,
+            "frameId": "F000362",
+            "timeUs": 6036667,
+            "sourcePtsUs": 6036667
+          },
+          {
+            "sourceIndex": 363,
+            "frameId": "F000363",
+            "timeUs": 6053333,
+            "sourcePtsUs": 6053333
+          },
+          {
+            "sourceIndex": 364,
+            "frameId": "F000364",
+            "timeUs": 6070000,
+            "sourcePtsUs": 6070000
+          },
+          {
+            "sourceIndex": 365,
+            "frameId": "F000365",
+            "timeUs": 6086667,
+            "sourcePtsUs": 6086667
+          },
+          {
+            "sourceIndex": 366,
+            "frameId": "F000366",
+            "timeUs": 6103333,
+            "sourcePtsUs": 6103333
+          },
+          {
+            "sourceIndex": 367,
+            "frameId": "F000367",
+            "timeUs": 6120000,
+            "sourcePtsUs": 6120000
+          },
+          {
+            "sourceIndex": 368,
+            "frameId": "F000368",
+            "timeUs": 6136667,
+            "sourcePtsUs": 6136667
+          },
+          {
+            "sourceIndex": 369,
+            "frameId": "F000369",
+            "timeUs": 6153333,
+            "sourcePtsUs": 6153333
+          },
+          {
+            "sourceIndex": 370,
+            "frameId": "F000370",
+            "timeUs": 6170000,
+            "sourcePtsUs": 6170000
+          },
+          {
+            "sourceIndex": 371,
+            "frameId": "F000371",
+            "timeUs": 6186667,
+            "sourcePtsUs": 6186667
+          },
+          {
+            "sourceIndex": 372,
+            "frameId": "F000372",
+            "timeUs": 6203333,
+            "sourcePtsUs": 6203333
+          },
+          {
+            "sourceIndex": 373,
+            "frameId": "F000373",
+            "timeUs": 6220000,
+            "sourcePtsUs": 6220000
+          },
+          {
+            "sourceIndex": 374,
+            "frameId": "F000374",
+            "timeUs": 6236667,
+            "sourcePtsUs": 6236667
+          },
+          {
+            "sourceIndex": 375,
+            "frameId": "F000375",
+            "timeUs": 6253333,
+            "sourcePtsUs": 6253333
+          },
+          {
+            "sourceIndex": 376,
+            "frameId": "F000376",
+            "timeUs": 6270000,
+            "sourcePtsUs": 6270000
+          },
+          {
+            "sourceIndex": 377,
+            "frameId": "F000377",
+            "timeUs": 6286667,
+            "sourcePtsUs": 6286667
+          },
+          {
+            "sourceIndex": 378,
+            "frameId": "F000378",
+            "timeUs": 6303333,
+            "sourcePtsUs": 6303333
+          },
+          {
+            "sourceIndex": 379,
+            "frameId": "F000379",
+            "timeUs": 6320000,
+            "sourcePtsUs": 6320000
+          },
+          {
+            "sourceIndex": 380,
+            "frameId": "F000380",
+            "timeUs": 6336667,
+            "sourcePtsUs": 6336667
+          },
+          {
+            "sourceIndex": 381,
+            "frameId": "F000381",
+            "timeUs": 6353333,
+            "sourcePtsUs": 6353333
+          },
+          {
+            "sourceIndex": 382,
+            "frameId": "F000382",
+            "timeUs": 6370000,
+            "sourcePtsUs": 6370000
+          },
+          {
+            "sourceIndex": 383,
+            "frameId": "F000383",
+            "timeUs": 6386667,
+            "sourcePtsUs": 6386667
+          },
+          {
+            "sourceIndex": 384,
+            "frameId": "F000384",
+            "timeUs": 6403333,
+            "sourcePtsUs": 6403333
+          },
+          {
+            "sourceIndex": 385,
+            "frameId": "F000385",
+            "timeUs": 6420000,
+            "sourcePtsUs": 6420000
+          },
+          {
+            "sourceIndex": 386,
+            "frameId": "F000386",
+            "timeUs": 6436667,
+            "sourcePtsUs": 6436667
+          },
+          {
+            "sourceIndex": 387,
+            "frameId": "F000387",
+            "timeUs": 6453333,
+            "sourcePtsUs": 6453333
+          },
+          {
+            "sourceIndex": 388,
+            "frameId": "F000388",
+            "timeUs": 6470000,
+            "sourcePtsUs": 6470000
+          },
+          {
+            "sourceIndex": 389,
+            "frameId": "F000389",
+            "timeUs": 6486667,
+            "sourcePtsUs": 6486667
+          },
+          {
+            "sourceIndex": 390,
+            "frameId": "F000390",
+            "timeUs": 6503333,
+            "sourcePtsUs": 6503333
+          },
+          {
+            "sourceIndex": 391,
+            "frameId": "F000391",
+            "timeUs": 6520000,
+            "sourcePtsUs": 6520000
+          },
+          {
+            "sourceIndex": 392,
+            "frameId": "F000392",
+            "timeUs": 6536667,
+            "sourcePtsUs": 6536667
+          },
+          {
+            "sourceIndex": 393,
+            "frameId": "F000393",
+            "timeUs": 6553333,
+            "sourcePtsUs": 6553333
+          },
+          {
+            "sourceIndex": 394,
+            "frameId": "F000394",
+            "timeUs": 6570000,
+            "sourcePtsUs": 6570000
+          },
+          {
+            "sourceIndex": 395,
+            "frameId": "F000395",
+            "timeUs": 6586667,
+            "sourcePtsUs": 6586667
+          },
+          {
+            "sourceIndex": 396,
+            "frameId": "F000396",
+            "timeUs": 6603333,
+            "sourcePtsUs": 6603333
+          },
+          {
+            "sourceIndex": 397,
+            "frameId": "F000397",
+            "timeUs": 6620000,
+            "sourcePtsUs": 6620000
+          },
+          {
+            "sourceIndex": 398,
+            "frameId": "F000398",
+            "timeUs": 6636667,
+            "sourcePtsUs": 6636667
+          },
+          {
+            "sourceIndex": 399,
+            "frameId": "F000399",
+            "timeUs": 6653333,
+            "sourcePtsUs": 6653333
+          },
+          {
+            "sourceIndex": 400,
+            "frameId": "F000400",
+            "timeUs": 6670000,
+            "sourcePtsUs": 6670000
+          },
+          {
+            "sourceIndex": 401,
+            "frameId": "F000401",
+            "timeUs": 6686667,
+            "sourcePtsUs": 6686667
+          },
+          {
+            "sourceIndex": 402,
+            "frameId": "F000402",
+            "timeUs": 6703333,
+            "sourcePtsUs": 6703333
+          },
+          {
+            "sourceIndex": 403,
+            "frameId": "F000403",
+            "timeUs": 6720000,
+            "sourcePtsUs": 6720000
+          },
+          {
+            "sourceIndex": 404,
+            "frameId": "F000404",
+            "timeUs": 6736667,
+            "sourcePtsUs": 6736667
+          },
+          {
+            "sourceIndex": 405,
+            "frameId": "F000405",
+            "timeUs": 6753333,
+            "sourcePtsUs": 6753333
+          },
+          {
+            "sourceIndex": 406,
+            "frameId": "F000406",
+            "timeUs": 6770000,
+            "sourcePtsUs": 6770000
+          },
+          {
+            "sourceIndex": 407,
+            "frameId": "F000407",
+            "timeUs": 6786667,
+            "sourcePtsUs": 6786667
+          }
+        ],
+        "source": {
+          "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6b137802-f7ef-4445-bc1d-ffbd1d93ab73\\e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e.mp4",
+          "size": 29405685,
+          "mtimeMs": 1794633919392.854
+        },
+        "request": null
+      }
+    },
+    {
+      "type": "coarse",
+      "sampleId": "S04",
+      "bindingId": "323d47f5-4750-43c9-b0ff-d044aa999d75",
+      "startedAt": "2026-11-17T04:26:28.133Z",
+      "durationMs": 4,
+      "status": "complete",
+      "reused": true,
+      "error": null,
+      "stageFact": {
+        "stage": "coarse",
+        "method": "luna-coarse/1",
+        "status": "complete",
+        "timing": {
+          "containerStartUs": 0,
+          "sourceStartUs": 0,
+          "sourceEndUs": 6803333,
+          "durationUs": 6803333,
+          "firstFrameSourcePtsUs": 0,
+          "lastFrameSourcePtsUs": 6786667,
+          "frameRate": 59.97060264576188,
+          "variableFrameRate": false,
+          "frameCount": 408,
+          "timeBase": "1/600",
+          "width": 3840,
+          "height": 2160
+        },
+        "provider": {
+          "id": "gpt",
+          "name": "GPT / OpenAI",
+          "model": "GPT-5-6-Luna-Standard",
+          "modelAliases": [],
+          "executionScope": "company",
+          "supportsImageInput": true,
+          "capacity": {
+            "source": "conservative_application_limit",
+            "imageLimit": 50,
+            "encodedByteLimit": 20971520,
+            "providerDeclaredImageLimit": null,
+            "providerDeclaredEncodedByteLimit": null
+          }
+        },
+        "evidence": {
+          "summary": "全片从首帧即为成立的室内产品构图，并持续平稳推进；未见调机位或尾部松手、抬机、下沉、反向回摆等退出动作。",
+          "cameraSegments": [
+            {
+              "startUs": 0,
+              "endUs": 6803333,
+              "state": "formal",
+              "motion": "连续平稳推近，构图逐步收紧",
+              "evidenceFrames": [
+                "F000000 0.000s",
+                "F000120 2.002s",
+                "F000240 4.002s",
+                "F000390 6.503s",
+                "F000407 6.787s"
+              ]
+            }
+          ],
+          "rangeUs": {
+            "startUs": 0,
+            "endUs": 6803333
+          },
+          "rangeStatus": "confident",
+          "inBoundary": {
+            "uncertaintyUs": {
+              "startUs": 0,
+              "endUs": 15000
+            },
+            "reason": "首帧已具备稳定、清楚的完整室内构图，随后保持同向平稳推进，未见前置调机位。",
+            "evidenceFrames": [
+              "F000000 0.000s",
+              "F000015 0.250s",
+              "F000030 0.500s"
+            ]
+          },
+          "outBoundary": {
+            "uncertaintyUs": {
+              "startUs": 6787000,
+              "endUs": 6803333
+            },
+            "reason": "末段仍在连续推进，F000390至F000407未出现收机或反向退出；以真实视频流结束作为排他出点。",
+            "evidenceFrames": [
+              "F000360 6.003s",
+              "F000375 6.253s",
+              "F000390 6.503s",
+              "F000407 6.787s"
+            ]
+          },
+          "limitations": [
+            "未提供可用ASR参考，未听取音频。"
+          ]
+        },
+        "response": {
+          "raw": {
+            "summary": "全片从首帧即为成立的室内产品构图，并持续平稳推进；未见调机位或尾部松手、抬机、下沉、反向回摆等退出动作。",
+            "cameraSegments": [
+              {
+                "startSec": 0,
+                "endSec": 6.803333,
+                "state": "formal",
+                "motion": "连续平稳推近，构图逐步收紧",
+                "evidenceFrames": [
+                  "F000000 0.000s",
+                  "F000120 2.002s",
+                  "F000240 4.002s",
+                  "F000390 6.503s",
+                  "F000407 6.787s"
+                ]
+              }
+            ],
+            "range": {
+              "inSec": 0,
+              "outSec": 6.803333,
+              "status": "confident",
+              "confidence": 0.96
+            },
+            "inBoundary": {
+              "uncertaintySec": [
+                0,
+                0.015
+              ],
+              "reason": "首帧已具备稳定、清楚的完整室内构图，随后保持同向平稳推进，未见前置调机位。",
+              "evidenceFrames": [
+                "F000000 0.000s",
+                "F000015 0.250s",
+                "F000030 0.500s"
+              ]
+            },
+            "outBoundary": {
+              "uncertaintySec": [
+                6.787,
+                6.803333
+              ],
+              "reason": "末段仍在连续推进，F000390至F000407未出现收机或反向退出；以真实视频流结束作为排他出点。",
+              "evidenceFrames": [
+                "F000360 6.003s",
+                "F000375 6.253s",
+                "F000390 6.503s",
+                "F000407 6.787s"
+              ]
+            },
+            "limitations": [
+              "未提供可用ASR参考，未听取音频。"
+            ]
+          },
+          "metadata": {
+            "requestedModel": "GPT-5-6-Luna-Standard",
+            "responseModel": "GPT-5-6-Luna-Standard",
+            "httpStatus": 200,
+            "requestId": "ed5cfa64-c13a-4e55-b53e-01a07496d56e"
+          }
+        },
+        "warnings": [],
+        "corrections": [],
+        "failure": null,
+        "cacheIdentity": {
+          "method": "luna-stage-cache/1",
+          "stage": "coarse",
+          "projectTaskScope": "project:f0ad4077-ca93-41f9-8bf1-fdd97447d38d",
+          "contentFingerprint": "sha256:e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e",
+          "videoStream": {
+            "containerStartUs": 0,
+            "sourceStartUs": 0,
+            "sourceEndUs": 6803333,
+            "durationUs": 6803333,
+            "frameRate": 59.97060264576188,
+            "variableFrameRate": false,
+            "frameCount": 408
+          },
+          "provider": {
+            "id": "gpt",
+            "model": "GPT-5-6-Luna-Standard",
+            "executionScope": "company"
+          },
+          "methods": {
+            "stage": "luna-coarse/1",
+            "prompt": "luna-coarse-prompt/1",
+            "sampling": "luna-boundary-sampling/1",
+            "motion": null,
+            "parser": "luna-boundary-parser/3"
+          },
+          "inputs": {
+            "speechSha256": null,
+            "promptInputsSha256": "c3840270b20f9ab057070568ec55095bda30d2dd9fa1a789f5d94a281059aeaa",
+            "asrEvidenceSha256": "7f2d3969f2bcd74c67cb4d3626a706811922597036c0654a7cc98fae3706cd4e",
+            "intervalsUs": [
+              {
+                "startUs": 0,
+                "endUs": 6803333
+              }
+            ],
+            "frameTimesUs": [
+              0,
+              250000,
+              500000,
+              750000,
+              1000000,
+              1250000,
+              1500000,
+              1750000,
+              2001667,
+              2251667,
+              2501667,
+              2751667,
+              3001667,
+              3251667,
+              3501667,
+              3751667,
+              4001667,
+              4251667,
+              4501667,
+              4751667,
+              5001667,
+              5251667,
+              5501667,
+              5751667,
+              6003333,
+              6253333,
+              6503333,
+              6786667
+            ],
+            "frameSourcePtsUs": [
+              0,
+              250000,
+              500000,
+              750000,
+              1000000,
+              1250000,
+              1500000,
+              1750000,
+              2001667,
+              2251667,
+              2501667,
+              2751667,
+              3001667,
+              3251667,
+              3501667,
+              3751667,
+              4001667,
+              4251667,
+              4501667,
+              4751667,
+              5001667,
+              5251667,
+              5501667,
+              5751667,
+              6003333,
+              6253333,
+              6503333,
+              6786667
+            ],
+            "candidateUs": null
+          },
+          "key": "88cae44d46c03bcabd65a588057bf375d29a951d5449bda281c50f75c1d2db05"
+        },
+        "request": {
+          "method": "luna-coarse-prompt/1",
+          "promptSha256": "63937a215931cfd10ee8284ea96a4fc6a36166fde5cae3cfb37f4ce97fd64e02",
+          "imageCount": 28,
+          "imageSha256": [
+            "e4043e6ee143b3745ac7dfa7e18189b637cca906135aea6783d89ae21e024b7b",
+            "d9be6f29240bc0e2570be4d257141e05dd42c572b9120a64bae474f8d78f634a",
+            "52ae287dae6ebd69bd8a32c06d85d6d3f5d4c9f229c27e190343b1a45a3b3873",
+            "fb5597090f95dd03efa0a82793e7405afb7fc3a6bf37e711e06fad75f59d32ea",
+            "46e68903cb7240f35a43d2389efb38b371ffaa6d6ed48dedb81bb3f6690a55c3",
+            "906ae1657b8fe1afb70a98936b2e9c1aa9b806109877d182d1c1b1dd03fa4cb9",
+            "113e19668bcf26f8459cecccd464883445fa8f2cb8c2642644a33dd7447f868e",
+            "12bc81eca8f441b4be713c60f97a974260e6e0d004934aef7a8e69157ffbe341",
+            "44059dc7b648a6dab17b0e5142c94a8aeb1cc6cf6d5571ff0544d128cfea4550",
+            "bdd649651ee27a36ab51e58aa6e7de9ac38c6e028b87cec6680c4b5e78184e61",
+            "23d34acccdf092509bcd7d94854f0d1347fdbd4331ed28663ffa8e783aaa55bf",
+            "ba4a78a616ccad364ffc507a290bbeb44677f7e85056692b581f2e90b590a6a9",
+            "9a7ec96f41079320a4af32341e25314ac9f03cac244449e3a13b6d14ee5e1ea9",
+            "70fc1d2372fd32385c7b200ea796c76caeb1cee3e6875ede5b84dd304c7cd61f",
+            "b93d01cb9295d680cadbef920683aa5fcac63f3d66bd1b13c5f752c8e96c2c55",
+            "511f230e565be471f73f72dd892bdd6de6b17fe0a4f5b6a4fec85cb37881ecbf",
+            "53c5052f2b558ab21530d73382c2a3edc89e426f14460d40a30428829d82f269",
+            "762d06f4de835fd9c628276428b5701b7259efe1e2ad6d482b181a08a41c93ee",
+            "0876fb67c4661915df46fa759ae280bee92c8cf4ec3583d7a0dbed070bebbc91",
+            "337dccdab1149cad382f1736facb70e0bb7fc10cf8a4a1859916375fa89c6ef3",
+            "4f4e5c865f75536eb667e7a2152a9b11c32ca2689b367c88ae479fbcbf7a5d60",
+            "46a493adc3ef772111520b60f5f713d3513b48a8d2c176e2bae08d86579d9c86",
+            "19bc18e0819e41eb237f69d810a15348819bd08942845abc5794126545cb6655",
+            "14fde520fea1910aa47d05a4cbafdcc8ff1ea48712798c5299fb5b1d3115b16b",
+            "3e20212ce87347e26df7343556e83c9af1cf9197d6f777ddef61df43818b58bd",
+            "4e26cc5e62c12375b62882a1417cd66b6da63da9005cf5577c9807800da66a19",
+            "3c7e03c8459458f84cc35584d035e8a1c9b9933e42ec598437d52625d5007e8d",
+            "da998b8cfad94bc6b5025db665eaaed7e3818aa493a3d3a94f8a4564fee794f9"
+          ],
+          "intervalsUs": [
+            {
+              "startUs": 0,
+              "endUs": 6803333
+            }
+          ],
+          "budget": {
+            "maxImages": 50,
+            "maxEncodedBytes": 20971520,
+            "imageCount": 28,
+            "encodedBytes": 1131262,
+            "base64Bytes": 1508384,
+            "estimatedJsonBytes": 1515687,
+            "source": "conservative_application_limit"
+          },
+          "note": "Prompt text and request body omitted; only reproducibility metadata retained."
+        }
+      }
+    },
+    {
+      "type": "head",
+      "sampleId": "S04",
+      "bindingId": "323d47f5-4750-43c9-b0ff-d044aa999d75",
+      "startedAt": "2026-11-17T04:26:28.140Z",
+      "durationMs": 28995,
+      "status": "complete",
+      "reused": false,
+      "error": null,
+      "stageFact": {
+        "stage": "head_review",
+        "edge": "head",
+        "method": "luna-edge-review/1",
+        "status": "complete",
+        "timing": {
+          "containerStartUs": 0,
+          "sourceStartUs": 0,
+          "sourceEndUs": 6803333,
+          "durationUs": 6803333,
+          "firstFrameSourcePtsUs": 0,
+          "lastFrameSourcePtsUs": 6786667,
+          "frameRate": 59.97060264576188,
+          "variableFrameRate": false,
+          "frameCount": 408,
+          "timeBase": "1/600",
+          "width": 3840,
+          "height": 2160
+        },
+        "provider": {
+          "id": "gpt",
+          "name": "GPT / OpenAI",
+          "model": "GPT-5-6-Luna-Standard",
+          "modelAliases": [],
+          "executionScope": "company",
+          "supportsImageInput": true,
+          "capacity": {
+            "source": "conservative_application_limit",
+            "imageLimit": 50,
+            "encodedByteLimit": 20971520,
+            "providerDeclaredImageLimit": null,
+            "providerDeclaredEncodedByteLimit": null
+          }
+        },
+        "candidateUs": 0,
+        "inspectedIntervalsUs": [
+          {
+            "startUs": 0,
+            "endUs": 3000000
+          }
+        ],
+        "windowUs": {
+          "startUs": 0,
+          "endUs": 3000000
+        },
+        "evidence": {
+          "summary": "最早可用正式画面估计从约1.000s开始；此前存在明显左移后停顿并反向右移的调机位/构图调整。",
+          "observations": [
+            {
+              "startUs": 0,
+              "endUs": 1000000,
+              "state": "setup",
+              "motion": "0.000–0.400s连续向左移且逐步减速，0.400–0.900s趋于停稳；随后方向由左移转为右移，伴随反向构图调整。",
+              "evidenceFrames": [
+                "F000000",
+                "F000006",
+                "F000012",
+                "F000018",
+                "F000024",
+                "F000030",
+                "F000036",
+                "F000042",
+                "F000048",
+                "F000054",
+                "F000060"
+              ]
+            },
+            {
+              "startUs": 1000000,
+              "endUs": 3000000,
+              "state": "formal",
+              "motion": "约1.000s后右移/推进连续增强，主体构图成立，画面持续稳定向正式展示方向发展。",
+              "evidenceFrames": [
+                "F000060",
+                "F000066",
+                "F000072",
+                "F000078",
+                "F000084",
+                "F000090",
+                "F000096",
+                "F000102",
+                "F000108",
+                "F000114",
+                "F000120",
+                "F000126",
+                "F000132",
+                "F000138",
+                "F000144",
+                "F000150",
+                "F000156",
+                "F000162",
+                "F000168",
+                "F000174",
+                "F000179"
+              ]
+            }
+          ],
+          "decision": "trim",
+          "endpointUs": 1000000,
+          "uncertaintyUs": {
+            "startUs": 900000,
+            "endUs": 1100000
+          },
+          "confidence": 0.78,
+          "reason": "0.000–0.900s有可靠的左移减速、停稳及随后反向运动，符合调机位/重新构图特征；F000060之后运动方向稳定转为右移并逐步推进，构图仍完整。",
+          "beforeEvidence": "F000006–F000054的dx由-1.009%逐步降至-0.081%，显示左移减速；F000060仍接近停稳。",
+          "afterEvidence": "F000066–F000179的dx持续为正，且scale持续为正，右移/推进连续，无再次反向或明显松手收机迹象。",
+          "evidenceFrames": [
+            "F000054",
+            "F000060",
+            "F000066",
+            "F000084",
+            "F000120",
+            "F000179"
+          ],
+          "riskOfDiscardingFormal": "约0.900–1.000s可能已具备可用静止展示画面；若将入点定在1.000s，存在少量误删正式起幅的风险。",
+          "limitations": [
+            "仅复核了0.000–3.000s密集窗口；3.000s后的画面只作contextOnly参照，不能用于端点唯一判定。",
+            "没有可用ASR参考，未检查现场口令或口播。",
+            "F000000缺少前一帧运动证据，无法判断素材更早于0.000s的状态。"
+          ]
+        },
+        "motion": [
+          {
+            "reliable": false,
+            "trackedPoints": 0,
+            "inlierRatio": null,
+            "dxPercentWidth": null,
+            "dyPercentHeight": null,
+            "rotationDeg": null,
+            "scalePercent": null,
+            "medianResidualPx": null,
+            "missingReason": "本段密集窗口没有前一张图，运动证据缺失",
+            "frameId": "F000000",
+            "fromFrameId": null,
+            "timeGapUs": null
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 205,
+            "inlierRatio": 0.946,
+            "dxPercentWidth": -1.009,
+            "dyPercentHeight": 0.019,
+            "rotationDeg": 0.04,
+            "scalePercent": -0.132,
+            "medianResidualPx": 0.268,
+            "missingReason": null,
+            "frameId": "F000006",
+            "fromFrameId": "F000000",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 200,
+            "inlierRatio": 0.95,
+            "dxPercentWidth": -0.843,
+            "dyPercentHeight": -0.009,
+            "rotationDeg": -0.013,
+            "scalePercent": 0.061,
+            "medianResidualPx": 0.244,
+            "missingReason": null,
+            "frameId": "F000012",
+            "fromFrameId": "F000006",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 199,
+            "inlierRatio": 0.935,
+            "dxPercentWidth": -0.672,
+            "dyPercentHeight": -0.001,
+            "rotationDeg": 0.085,
+            "scalePercent": 0.101,
+            "medianResidualPx": 0.202,
+            "missingReason": null,
+            "frameId": "F000018",
+            "fromFrameId": "F000012",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 194,
+            "inlierRatio": 0.943,
+            "dxPercentWidth": -0.584,
+            "dyPercentHeight": 0.03,
+            "rotationDeg": 0.087,
+            "scalePercent": 0.223,
+            "medianResidualPx": 0.272,
+            "missingReason": null,
+            "frameId": "F000024",
+            "fromFrameId": "F000018",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 196,
+            "inlierRatio": 0.954,
+            "dxPercentWidth": -0.33,
+            "dyPercentHeight": 0.076,
+            "rotationDeg": 0.107,
+            "scalePercent": 0.151,
+            "medianResidualPx": 0.394,
+            "missingReason": null,
+            "frameId": "F000030",
+            "fromFrameId": "F000024",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 185,
+            "inlierRatio": 0.968,
+            "dxPercentWidth": -0.271,
+            "dyPercentHeight": 0.093,
+            "rotationDeg": 0.161,
+            "scalePercent": 0.139,
+            "medianResidualPx": 0.455,
+            "missingReason": null,
+            "frameId": "F000036",
+            "fromFrameId": "F000030",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 190,
+            "inlierRatio": 0.937,
+            "dxPercentWidth": -0.177,
+            "dyPercentHeight": 0.026,
+            "rotationDeg": 0.083,
+            "scalePercent": 0.212,
+            "medianResidualPx": 0.274,
+            "missingReason": null,
+            "frameId": "F000042",
+            "fromFrameId": "F000036",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 195,
+            "inlierRatio": 0.938,
+            "dxPercentWidth": -0.137,
+            "dyPercentHeight": -0.041,
+            "rotationDeg": -0.052,
+            "scalePercent": 0.356,
+            "medianResidualPx": 0.303,
+            "missingReason": null,
+            "frameId": "F000048",
+            "fromFrameId": "F000042",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 189,
+            "inlierRatio": 0.915,
+            "dxPercentWidth": -0.081,
+            "dyPercentHeight": -0.033,
+            "rotationDeg": 0.051,
+            "scalePercent": 0.424,
+            "medianResidualPx": 0.278,
+            "missingReason": null,
+            "frameId": "F000054",
+            "fromFrameId": "F000048",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 191,
+            "inlierRatio": 0.921,
+            "dxPercentWidth": -0.029,
+            "dyPercentHeight": -0.007,
+            "rotationDeg": 0.04,
+            "scalePercent": 0.525,
+            "medianResidualPx": 0.322,
+            "missingReason": null,
+            "frameId": "F000060",
+            "fromFrameId": "F000054",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 190,
+            "inlierRatio": 0.916,
+            "dxPercentWidth": 0.002,
+            "dyPercentHeight": 0.015,
+            "rotationDeg": 0.063,
+            "scalePercent": 0.607,
+            "medianResidualPx": 0.323,
+            "missingReason": null,
+            "frameId": "F000066",
+            "fromFrameId": "F000060",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 185,
+            "inlierRatio": 0.957,
+            "dxPercentWidth": 0.041,
+            "dyPercentHeight": 0.022,
+            "rotationDeg": 0.108,
+            "scalePercent": 0.72,
+            "medianResidualPx": 0.363,
+            "missingReason": null,
+            "frameId": "F000072",
+            "fromFrameId": "F000066",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 187,
+            "inlierRatio": 0.909,
+            "dxPercentWidth": 0.055,
+            "dyPercentHeight": -0.013,
+            "rotationDeg": -0.026,
+            "scalePercent": 0.734,
+            "medianResidualPx": 0.347,
+            "missingReason": null,
+            "frameId": "F000078",
+            "fromFrameId": "F000072",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 188,
+            "inlierRatio": 0.931,
+            "dxPercentWidth": 0.198,
+            "dyPercentHeight": 0.018,
+            "rotationDeg": 0.101,
+            "scalePercent": 0.887,
+            "medianResidualPx": 0.404,
+            "missingReason": null,
+            "frameId": "F000084",
+            "fromFrameId": "F000078",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 185,
+            "inlierRatio": 0.941,
+            "dxPercentWidth": 0.135,
+            "dyPercentHeight": -0.014,
+            "rotationDeg": 0.046,
+            "scalePercent": 1.172,
+            "medianResidualPx": 0.399,
+            "missingReason": null,
+            "frameId": "F000090",
+            "fromFrameId": "F000084",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 185,
+            "inlierRatio": 0.935,
+            "dxPercentWidth": 0.173,
+            "dyPercentHeight": -0.032,
+            "rotationDeg": 0.129,
+            "scalePercent": 1.203,
+            "medianResidualPx": 0.445,
+            "missingReason": null,
+            "frameId": "F000096",
+            "fromFrameId": "F000090",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 193,
+            "inlierRatio": 0.938,
+            "dxPercentWidth": 0.241,
+            "dyPercentHeight": -0.078,
+            "rotationDeg": 0.1,
+            "scalePercent": 1.192,
+            "medianResidualPx": 0.402,
+            "missingReason": null,
+            "frameId": "F000102",
+            "fromFrameId": "F000096",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 193,
+            "inlierRatio": 0.933,
+            "dxPercentWidth": 0.093,
+            "dyPercentHeight": -0.106,
+            "rotationDeg": -0.074,
+            "scalePercent": 1.321,
+            "medianResidualPx": 0.436,
+            "missingReason": null,
+            "frameId": "F000108",
+            "fromFrameId": "F000102",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 179,
+            "inlierRatio": 0.95,
+            "dxPercentWidth": 0.191,
+            "dyPercentHeight": -0.004,
+            "rotationDeg": 0.088,
+            "scalePercent": 1.312,
+            "medianResidualPx": 0.432,
+            "missingReason": null,
+            "frameId": "F000114",
+            "fromFrameId": "F000108",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 187,
+            "inlierRatio": 0.941,
+            "dxPercentWidth": 0.274,
+            "dyPercentHeight": -0.029,
+            "rotationDeg": 0.048,
+            "scalePercent": 1.249,
+            "medianResidualPx": 0.382,
+            "missingReason": null,
+            "frameId": "F000120",
+            "fromFrameId": "F000114",
+            "timeGapUs": 101667
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 185,
+            "inlierRatio": 0.962,
+            "dxPercentWidth": 0.194,
+            "dyPercentHeight": -0.074,
+            "rotationDeg": 0.062,
+            "scalePercent": 1.165,
+            "medianResidualPx": 0.412,
+            "missingReason": null,
+            "frameId": "F000126",
+            "fromFrameId": "F000120",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 182,
+            "inlierRatio": 0.973,
+            "dxPercentWidth": 0.229,
+            "dyPercentHeight": -0.084,
+            "rotationDeg": -0.027,
+            "scalePercent": 1.093,
+            "medianResidualPx": 0.353,
+            "missingReason": null,
+            "frameId": "F000132",
+            "fromFrameId": "F000126",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 178,
+            "inlierRatio": 0.972,
+            "dxPercentWidth": 0.394,
+            "dyPercentHeight": -0.074,
+            "rotationDeg": 0.036,
+            "scalePercent": 1.033,
+            "medianResidualPx": 0.325,
+            "missingReason": null,
+            "frameId": "F000138",
+            "fromFrameId": "F000132",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 168,
+            "inlierRatio": 0.976,
+            "dxPercentWidth": 0.369,
+            "dyPercentHeight": -0.047,
+            "rotationDeg": -0.043,
+            "scalePercent": 0.995,
+            "medianResidualPx": 0.322,
+            "missingReason": null,
+            "frameId": "F000144",
+            "fromFrameId": "F000138",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 178,
+            "inlierRatio": 0.983,
+            "dxPercentWidth": 0.416,
+            "dyPercentHeight": -0.044,
+            "rotationDeg": -0.033,
+            "scalePercent": 1.083,
+            "medianResidualPx": 0.377,
+            "missingReason": null,
+            "frameId": "F000150",
+            "fromFrameId": "F000144",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 175,
+            "inlierRatio": 0.989,
+            "dxPercentWidth": 0.246,
+            "dyPercentHeight": -0.063,
+            "rotationDeg": -0.019,
+            "scalePercent": 1.121,
+            "medianResidualPx": 0.326,
+            "missingReason": null,
+            "frameId": "F000156",
+            "fromFrameId": "F000150",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 176,
+            "inlierRatio": 1,
+            "dxPercentWidth": 0.238,
+            "dyPercentHeight": -0.092,
+            "rotationDeg": -0.008,
+            "scalePercent": 1.141,
+            "medianResidualPx": 0.31,
+            "missingReason": null,
+            "frameId": "F000162",
+            "fromFrameId": "F000156",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 189,
+            "inlierRatio": 0.995,
+            "dxPercentWidth": 0.242,
+            "dyPercentHeight": -0.096,
+            "rotationDeg": -0.005,
+            "scalePercent": 1.223,
+            "medianResidualPx": 0.333,
+            "missingReason": null,
+            "frameId": "F000168",
+            "fromFrameId": "F000162",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 187,
+            "inlierRatio": 0.989,
+            "dxPercentWidth": 0.257,
+            "dyPercentHeight": -0.007,
+            "rotationDeg": -0.009,
+            "scalePercent": 1.422,
+            "medianResidualPx": 0.377,
+            "missingReason": null,
+            "frameId": "F000174",
+            "fromFrameId": "F000168",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 188,
+            "inlierRatio": 0.979,
+            "dxPercentWidth": 0.191,
+            "dyPercentHeight": 0.048,
+            "rotationDeg": -0.021,
+            "scalePercent": 1.431,
+            "medianResidualPx": 0.384,
+            "missingReason": null,
+            "frameId": "F000179",
+            "fromFrameId": "F000174",
+            "timeGapUs": 83333
+          }
+        ],
+        "response": {
+          "raw": {
+            "summary": "最早可用正式画面估计从约1.000s开始；此前存在明显左移后停顿并反向右移的调机位/构图调整。",
+            "observations": [
+              {
+                "startSec": 0,
+                "endSec": 1,
+                "state": "setup",
+                "motion": "0.000–0.400s连续向左移且逐步减速，0.400–0.900s趋于停稳；随后方向由左移转为右移，伴随反向构图调整。",
+                "evidenceFrames": [
+                  "F000000",
+                  "F000006",
+                  "F000012",
+                  "F000018",
+                  "F000024",
+                  "F000030",
+                  "F000036",
+                  "F000042",
+                  "F000048",
+                  "F000054",
+                  "F000060"
+                ]
+              },
+              {
+                "startSec": 1,
+                "endSec": 3,
+                "state": "formal",
+                "motion": "约1.000s后右移/推进连续增强，主体构图成立，画面持续稳定向正式展示方向发展。",
+                "evidenceFrames": [
+                  "F000060",
+                  "F000066",
+                  "F000072",
+                  "F000078",
+                  "F000084",
+                  "F000090",
+                  "F000096",
+                  "F000102",
+                  "F000108",
+                  "F000114",
+                  "F000120",
+                  "F000126",
+                  "F000132",
+                  "F000138",
+                  "F000144",
+                  "F000150",
+                  "F000156",
+                  "F000162",
+                  "F000168",
+                  "F000174",
+                  "F000179"
+                ]
+              }
+            ],
+            "boundary": {
+              "timeSec": 1,
+              "uncertaintySec": [
+                0.9,
+                1.1
+              ],
+              "decision": "trim",
+              "confidence": 0.78,
+              "reason": "0.000–0.900s有可靠的左移减速、停稳及随后反向运动，符合调机位/重新构图特征；F000060之后运动方向稳定转为右移并逐步推进，构图仍完整。",
+              "beforeEvidence": "F000006–F000054的dx由-1.009%逐步降至-0.081%，显示左移减速；F000060仍接近停稳。",
+              "afterEvidence": "F000066–F000179的dx持续为正，且scale持续为正，右移/推进连续，无再次反向或明显松手收机迹象。",
+              "evidenceFrames": [
+                "F000054",
+                "F000060",
+                "F000066",
+                "F000084",
+                "F000120",
+                "F000179"
+              ],
+              "riskOfDiscardingFormal": "约0.900–1.000s可能已具备可用静止展示画面；若将入点定在1.000s，存在少量误删正式起幅的风险。"
+            },
+            "limitations": [
+              "仅复核了0.000–3.000s密集窗口；3.000s后的画面只作contextOnly参照，不能用于端点唯一判定。",
+              "没有可用ASR参考，未检查现场口令或口播。",
+              "F000000缺少前一帧运动证据，无法判断素材更早于0.000s的状态。"
+            ]
+          },
+          "metadata": {
+            "requestedModel": "GPT-5-6-Luna-Standard",
+            "responseModel": "GPT-5-6-Luna-Standard",
+            "httpStatus": 200,
+            "requestId": "1e993766-22dd-48ba-b3f2-45f8f5b70ad3"
+          }
+        },
+        "warnings": [],
+        "corrections": [],
+        "failure": null,
+        "cacheIdentity": {
+          "method": "luna-stage-cache/1",
+          "stage": "start_review",
+          "projectTaskScope": "project:f0ad4077-ca93-41f9-8bf1-fdd97447d38d",
+          "contentFingerprint": "sha256:e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e",
+          "videoStream": {
+            "containerStartUs": 0,
+            "sourceStartUs": 0,
+            "sourceEndUs": 6803333,
+            "durationUs": 6803333,
+            "frameRate": 59.97060264576188,
+            "variableFrameRate": false,
+            "frameCount": 408
+          },
+          "provider": {
+            "id": "gpt",
+            "model": "GPT-5-6-Luna-Standard",
+            "executionScope": "company"
+          },
+          "methods": {
+            "stage": "luna-edge-review/1",
+            "prompt": "luna-edge-prompt/2",
+            "sampling": "luna-boundary-sampling/1",
+            "motion": "luna-motion-block-ransac-partial-affine/1",
+            "parser": "luna-boundary-parser/3"
+          },
+          "inputs": {
+            "speechSha256": null,
+            "promptInputsSha256": "c3840270b20f9ab057070568ec55095bda30d2dd9fa1a789f5d94a281059aeaa",
+            "asrEvidenceSha256": "7f2d3969f2bcd74c67cb4d3626a706811922597036c0654a7cc98fae3706cd4e",
+            "intervalsUs": [
+              {
+                "startUs": 0,
+                "endUs": 3000000
+              }
+            ],
+            "frameTimesUs": [
+              0,
+              100000,
+              200000,
+              300000,
+              400000,
+              500000,
+              600000,
+              700000,
+              800000,
+              900000,
+              1000000,
+              1100000,
+              1200000,
+              1300000,
+              1400000,
+              1500000,
+              1600000,
+              1700000,
+              1800000,
+              1900000,
+              2001667,
+              2101667,
+              2201667,
+              2251667,
+              2301667,
+              2401667,
+              2501667,
+              2601667,
+              2701667,
+              2801667,
+              2901667,
+              2985000,
+              3501667,
+              4501667
+            ],
+            "frameSourcePtsUs": [
+              0,
+              100000,
+              200000,
+              300000,
+              400000,
+              500000,
+              600000,
+              700000,
+              800000,
+              900000,
+              1000000,
+              1100000,
+              1200000,
+              1300000,
+              1400000,
+              1500000,
+              1600000,
+              1700000,
+              1800000,
+              1900000,
+              2001667,
+              2101667,
+              2201667,
+              2251667,
+              2301667,
+              2401667,
+              2501667,
+              2601667,
+              2701667,
+              2801667,
+              2901667,
+              2985000,
+              3501667,
+              4501667
+            ],
+            "candidateUs": 0
+          },
+          "key": "c7b34e071a6043517a14862c72619b216f0ef94a4f0a2f913c2f43b63ba37b16"
+        },
+        "request": {
+          "method": "luna-edge-prompt/2",
+          "promptSha256": "066e47e1cafab280220aa45f87acca61ee5e6eb4710095ee972b3b3b723694be",
+          "imageCount": 34,
+          "imageSha256": [
+            "e4043e6ee143b3745ac7dfa7e18189b637cca906135aea6783d89ae21e024b7b",
+            "b333c94f5ed89a490c9ebdcfd2b54c0c2b073f2a570e39f975ae034831884443",
+            "47b236810bdcc86c33b0639bf488f2fce636943959be50eb5a56379db425e2cb",
+            "3433afb8d40432b2c706e791c7bad2c051f6e2eabecdc18be0b14ced36cddc6b",
+            "ddc70a733f766ed3e0779df97267a4c720d8023bf13d97b9703e8f7b7af01437",
+            "52ae287dae6ebd69bd8a32c06d85d6d3f5d4c9f229c27e190343b1a45a3b3873",
+            "960dea0d703a8df3ba5ba94354c99f89da4b5e34beb6ac9c033bcf1736a3dee6",
+            "649204305f5f1f75b2fad90c73fffd2d58a98c7ecf3619f388f34e02e126fc69",
+            "37c2845886374fb5b0af7dfb6a0ebd2be57950308b868831c2d44563c1ab2797",
+            "cb755ec949ddd0b2493e4587f78641b21efa3ad52249d820709f25df03bd850a",
+            "46e68903cb7240f35a43d2389efb38b371ffaa6d6ed48dedb81bb3f6690a55c3",
+            "de101c231e02a41adc33d553b8a265d6af1e31596a11c52df49ccb499c7f1e1c",
+            "37f3e6d2b3dcd6d29033aaa99e3eb7e97dd318d3e55504382db4a6a28e0d9642",
+            "88f3b874ff9dd1dfdcdf8318edb72096531b5540259255f65b9a64f31328e32a",
+            "0ea773014c9b4e28af99d8c8b94ec265630bf47295491abe0523800b5e5331cc",
+            "113e19668bcf26f8459cecccd464883445fa8f2cb8c2642644a33dd7447f868e",
+            "8762627a292c1b7aa2f0b912281ac656f334c017dd6a626c5fe968141741f1d3",
+            "0768da7a14ab5a85dd76aefcf38ddee7c24795799abf398ae35e550faf431cfa",
+            "291b6d00512f31f281d91a8f945400180eade133bcbe0542e1e64600e292cf1a",
+            "568e7bbccca98ba1510d24039e7a90a015829ed6ed1e36c1fe2fb024a150b844",
+            "44059dc7b648a6dab17b0e5142c94a8aeb1cc6cf6d5571ff0544d128cfea4550",
+            "2806d8c4d401bf3bfd3ebe16295437fd8052b1816168f7e95aec69883f15da93",
+            "daaae2ac87d257c7b14c8786f140a0eafb6f4be0802027080fb399016b6d15d6",
+            "bdd649651ee27a36ab51e58aa6e7de9ac38c6e028b87cec6680c4b5e78184e61",
+            "bc0e22812c1b97244e7e26fd7d321c509ad9a90aea399f19466980b2018d44e5",
+            "089ac12de2faf16d2e0e28a6fad10cf1c7412fb9a1a594986f6e6e28ffe5e586",
+            "23d34acccdf092509bcd7d94854f0d1347fdbd4331ed28663ffa8e783aaa55bf",
+            "6cf150a9ca25115c9c7c955a5f7f0ff59570ac40c0ba04a5d15f1441bd1975cb",
+            "649faba35868ed42cf203328b3c0c262084d772746cb1174c10294ddca9dde51",
+            "97d66982e4ed8412f929cc06c9fafc5a7a8283e03ab7bf111a265c169c10f5c8",
+            "97fd7edcd0dea5c210a94e155592757afba55b203d59b33ec374253aa0a9f17b",
+            "ce159cf83bc76837447d6290239807ae0c1743c712577750bf40c4519624f32d",
+            "b93d01cb9295d680cadbef920683aa5fcac63f3d66bd1b13c5f752c8e96c2c55",
+            "0876fb67c4661915df46fa759ae280bee92c8cf4ec3583d7a0dbed070bebbc91"
+          ],
+          "intervalsUs": [
+            {
+              "startUs": 0,
+              "endUs": 3000000
+            }
+          ],
+          "budget": {
+            "maxImages": 50,
+            "maxEncodedBytes": 20971520,
+            "imageCount": 34,
+            "encodedBytes": 1339195,
+            "base64Bytes": 1785628,
+            "estimatedJsonBytes": 1802775,
+            "source": "conservative_application_limit"
+          },
+          "note": "Prompt text and request body omitted; only reproducibility metadata retained."
+        }
+      }
+    },
+    {
+      "type": "tail",
+      "sampleId": "S04",
+      "bindingId": "323d47f5-4750-43c9-b0ff-d044aa999d75",
+      "startedAt": "2026-11-17T04:26:57.140Z",
+      "durationMs": 5,
+      "status": "complete",
+      "reused": true,
+      "error": null,
+      "stageFact": {
+        "stage": "end_review",
+        "edge": "tail",
+        "method": "luna-edge-review/1",
+        "status": "complete",
+        "timing": {
+          "containerStartUs": 0,
+          "sourceStartUs": 0,
+          "sourceEndUs": 6803333,
+          "durationUs": 6803333,
+          "firstFrameSourcePtsUs": 0,
+          "lastFrameSourcePtsUs": 6786667,
+          "frameRate": 59.97060264576188,
+          "variableFrameRate": false,
+          "frameCount": 408,
+          "timeBase": "1/600",
+          "width": 3840,
+          "height": 2160
+        },
+        "provider": {
+          "id": "gpt",
+          "name": "GPT / OpenAI",
+          "model": "GPT-5-6-Luna-Standard",
+          "modelAliases": [],
+          "executionScope": "company",
+          "supportsImageInput": true,
+          "capacity": {
+            "source": "conservative_application_limit",
+            "imageLimit": 50,
+            "encodedByteLimit": 20971520,
+            "providerDeclaredImageLimit": null,
+            "providerDeclaredEncodedByteLimit": null
+          }
+        },
+        "candidateUs": 6803333,
+        "inspectedIntervalsUs": [
+          {
+            "startUs": 3800000,
+            "endUs": 6803333
+          }
+        ],
+        "windowUs": {
+          "startUs": 3800000,
+          "endUs": 6803333
+        },
+        "evidence": {
+          "summary": "正式拍摄持续至约6.4秒，随后出现反向退出并逐步加速；建议在反向退出明确形成前结束。",
+          "observations": [
+            {
+              "startUs": 3800000,
+              "endUs": 6303000,
+              "state": "formal",
+              "motion": "连续、平滑推近，缩放约从2.10%逐步降至0.65%，构图持续成立。",
+              "evidenceFrames": [
+                "F000234",
+                "F000270",
+                "F000330",
+                "F000372"
+              ]
+            },
+            {
+              "startUs": 6303000,
+              "endUs": 6503000,
+              "state": "uncertain",
+              "motion": "推近减弱并在F000384附近转为反向，随后位移和缩放负向增强；转折点无法精确到帧。",
+              "evidenceFrames": [
+                "F000378",
+                "F000384",
+                "F000390",
+                "F000396"
+              ]
+            },
+            {
+              "startUs": 6503000,
+              "endUs": 6803333,
+              "state": "release",
+              "motion": "反向移动明显加速，dx、dy及scale持续负向，表现为原构图退出。",
+              "evidenceFrames": [
+                "F000396",
+                "F000402",
+                "F000407"
+              ]
+            }
+          ],
+          "decision": "trim",
+          "endpointUs": 6403000,
+          "uncertaintyUs": {
+            "startUs": 6303000,
+            "endUs": 6503000
+          },
+          "confidence": 0.82,
+          "reason": "F000378（6.303秒）仍接近稳定推近末段；F000384（6.403秒）已出现缩放符号反转，F000396之后反向位移明显加速，故正式拍摄的最后可保留边界应位于约6.4秒附近。",
+          "beforeEvidence": "F000372至F000378仍为清楚、连贯的产品构图，运动减速但未见松手或原构图退出。",
+          "afterEvidence": "F000384开始缩放由正转负，F000396至F000407出现持续增强的负向dx/dy与scale，符合反向回摆/退出。",
+          "evidenceFrames": [
+            "F000378",
+            "F000384",
+            "F000396",
+            "F000402",
+            "F000407"
+          ],
+          "riskOfDiscardingFormal": "若将边界提前至6.303秒，可能丢弃推近落幅的正式画面；若延后至6.503秒以后，较可能保留已经开始的反向退出。",
+          "limitations": [
+            "仅提供3.800秒之后的密集窗口，窗口前状态未复核。",
+            "未提供可用ASR参考，未检查现场口令或音频。",
+            "6.303至6.503秒之间缺少更密集帧，反向转折的精确帧存在不确定性。"
+          ]
+        },
+        "motion": [
+          {
+            "reliable": false,
+            "trackedPoints": 0,
+            "inlierRatio": null,
+            "dxPercentWidth": null,
+            "dyPercentHeight": null,
+            "rotationDeg": null,
+            "scalePercent": null,
+            "medianResidualPx": null,
+            "missingReason": "本段密集窗口没有前一张图，运动证据缺失",
+            "frameId": "F000228",
+            "fromFrameId": null,
+            "timeGapUs": null
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 192,
+            "inlierRatio": 0.964,
+            "dxPercentWidth": 0.198,
+            "dyPercentHeight": 0.185,
+            "rotationDeg": -0.024,
+            "scalePercent": 2.101,
+            "medianResidualPx": 0.616,
+            "missingReason": null,
+            "frameId": "F000234",
+            "fromFrameId": "F000228",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 197,
+            "inlierRatio": 0.964,
+            "dxPercentWidth": 0.13,
+            "dyPercentHeight": 0.233,
+            "rotationDeg": 0.016,
+            "scalePercent": 2.129,
+            "medianResidualPx": 0.674,
+            "missingReason": null,
+            "frameId": "F000240",
+            "fromFrameId": "F000234",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 192,
+            "inlierRatio": 0.974,
+            "dxPercentWidth": 0.257,
+            "dyPercentHeight": 0.183,
+            "rotationDeg": -0.038,
+            "scalePercent": 2.07,
+            "medianResidualPx": 0.567,
+            "missingReason": null,
+            "frameId": "F000246",
+            "fromFrameId": "F000240",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 193,
+            "inlierRatio": 0.974,
+            "dxPercentWidth": 0.343,
+            "dyPercentHeight": 0.186,
+            "rotationDeg": -0.075,
+            "scalePercent": 2.005,
+            "medianResidualPx": 0.538,
+            "missingReason": null,
+            "frameId": "F000252",
+            "fromFrameId": "F000246",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 187,
+            "inlierRatio": 0.957,
+            "dxPercentWidth": 0.365,
+            "dyPercentHeight": 0.171,
+            "rotationDeg": -0.089,
+            "scalePercent": 1.917,
+            "medianResidualPx": 0.567,
+            "missingReason": null,
+            "frameId": "F000258",
+            "fromFrameId": "F000252",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 185,
+            "inlierRatio": 0.973,
+            "dxPercentWidth": 0.324,
+            "dyPercentHeight": 0.105,
+            "rotationDeg": -0.05,
+            "scalePercent": 1.808,
+            "medianResidualPx": 0.518,
+            "missingReason": null,
+            "frameId": "F000264",
+            "fromFrameId": "F000258",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 175,
+            "inlierRatio": 0.971,
+            "dxPercentWidth": 0.223,
+            "dyPercentHeight": 0.046,
+            "rotationDeg": -0.03,
+            "scalePercent": 1.946,
+            "medianResidualPx": 0.461,
+            "missingReason": null,
+            "frameId": "F000270",
+            "fromFrameId": "F000264",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 188,
+            "inlierRatio": 0.963,
+            "dxPercentWidth": 0.199,
+            "dyPercentHeight": 0.063,
+            "rotationDeg": -0.01,
+            "scalePercent": 2.055,
+            "medianResidualPx": 0.502,
+            "missingReason": null,
+            "frameId": "F000276",
+            "fromFrameId": "F000270",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 191,
+            "inlierRatio": 0.953,
+            "dxPercentWidth": 0.228,
+            "dyPercentHeight": 0.028,
+            "rotationDeg": -0.016,
+            "scalePercent": 1.991,
+            "medianResidualPx": 0.487,
+            "missingReason": null,
+            "frameId": "F000282",
+            "fromFrameId": "F000276",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 175,
+            "inlierRatio": 0.983,
+            "dxPercentWidth": 0.195,
+            "dyPercentHeight": 0.118,
+            "rotationDeg": -0.022,
+            "scalePercent": 2.046,
+            "medianResidualPx": 0.559,
+            "missingReason": null,
+            "frameId": "F000288",
+            "fromFrameId": "F000282",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 177,
+            "inlierRatio": 0.983,
+            "dxPercentWidth": 0.163,
+            "dyPercentHeight": 0.154,
+            "rotationDeg": -0.019,
+            "scalePercent": 2.041,
+            "medianResidualPx": 0.547,
+            "missingReason": null,
+            "frameId": "F000294",
+            "fromFrameId": "F000288",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 180,
+            "inlierRatio": 0.961,
+            "dxPercentWidth": 0.136,
+            "dyPercentHeight": 0.146,
+            "rotationDeg": -0.018,
+            "scalePercent": 1.973,
+            "medianResidualPx": 0.494,
+            "missingReason": null,
+            "frameId": "F000300",
+            "fromFrameId": "F000294",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 175,
+            "inlierRatio": 0.954,
+            "dxPercentWidth": -0.002,
+            "dyPercentHeight": 0.13,
+            "rotationDeg": 0.013,
+            "scalePercent": 1.918,
+            "medianResidualPx": 0.419,
+            "missingReason": null,
+            "frameId": "F000306",
+            "fromFrameId": "F000300",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 170,
+            "inlierRatio": 0.959,
+            "dxPercentWidth": 0.044,
+            "dyPercentHeight": 0.13,
+            "rotationDeg": 0.012,
+            "scalePercent": 1.944,
+            "medianResidualPx": 0.463,
+            "missingReason": null,
+            "frameId": "F000312",
+            "fromFrameId": "F000306",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 163,
+            "inlierRatio": 0.957,
+            "dxPercentWidth": -0.025,
+            "dyPercentHeight": 0.041,
+            "rotationDeg": 0.06,
+            "scalePercent": 1.886,
+            "medianResidualPx": 0.404,
+            "missingReason": null,
+            "frameId": "F000318",
+            "fromFrameId": "F000312",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 155,
+            "inlierRatio": 0.974,
+            "dxPercentWidth": -0.003,
+            "dyPercentHeight": 0.051,
+            "rotationDeg": 0.028,
+            "scalePercent": 2.184,
+            "medianResidualPx": 0.426,
+            "missingReason": null,
+            "frameId": "F000324",
+            "fromFrameId": "F000318",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 146,
+            "inlierRatio": 0.979,
+            "dxPercentWidth": -0.168,
+            "dyPercentHeight": 0.074,
+            "rotationDeg": 0.021,
+            "scalePercent": 1.991,
+            "medianResidualPx": 0.411,
+            "missingReason": null,
+            "frameId": "F000330",
+            "fromFrameId": "F000324",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 142,
+            "inlierRatio": 0.965,
+            "dxPercentWidth": -0.056,
+            "dyPercentHeight": 0.141,
+            "rotationDeg": 0.028,
+            "scalePercent": 2.018,
+            "medianResidualPx": 0.351,
+            "missingReason": null,
+            "frameId": "F000336",
+            "fromFrameId": "F000330",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 154,
+            "inlierRatio": 0.961,
+            "dxPercentWidth": -0.066,
+            "dyPercentHeight": 0.091,
+            "rotationDeg": 0.025,
+            "scalePercent": 1.972,
+            "medianResidualPx": 0.37,
+            "missingReason": null,
+            "frameId": "F000342",
+            "fromFrameId": "F000336",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 173,
+            "inlierRatio": 0.942,
+            "dxPercentWidth": -0.078,
+            "dyPercentHeight": 0.078,
+            "rotationDeg": 0.018,
+            "scalePercent": 1.872,
+            "medianResidualPx": 0.406,
+            "missingReason": null,
+            "frameId": "F000348",
+            "fromFrameId": "F000342",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 168,
+            "inlierRatio": 0.94,
+            "dxPercentWidth": 0.003,
+            "dyPercentHeight": 0.085,
+            "rotationDeg": -0.003,
+            "scalePercent": 1.679,
+            "medianResidualPx": 0.374,
+            "missingReason": null,
+            "frameId": "F000354",
+            "fromFrameId": "F000348",
+            "timeGapUs": 101666
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 171,
+            "inlierRatio": 0.953,
+            "dxPercentWidth": 0.055,
+            "dyPercentHeight": 0.098,
+            "rotationDeg": 0.011,
+            "scalePercent": 1.387,
+            "medianResidualPx": 0.382,
+            "missingReason": null,
+            "frameId": "F000360",
+            "fromFrameId": "F000354",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 166,
+            "inlierRatio": 0.976,
+            "dxPercentWidth": 0.16,
+            "dyPercentHeight": 0.132,
+            "rotationDeg": -0.035,
+            "scalePercent": 1.008,
+            "medianResidualPx": 0.332,
+            "missingReason": null,
+            "frameId": "F000366",
+            "fromFrameId": "F000360",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 165,
+            "inlierRatio": 0.982,
+            "dxPercentWidth": 0.098,
+            "dyPercentHeight": 0.152,
+            "rotationDeg": -0.01,
+            "scalePercent": 0.648,
+            "medianResidualPx": 0.322,
+            "missingReason": null,
+            "frameId": "F000372",
+            "fromFrameId": "F000366",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 166,
+            "inlierRatio": 0.994,
+            "dxPercentWidth": -0.044,
+            "dyPercentHeight": 0.086,
+            "rotationDeg": 0.001,
+            "scalePercent": 0.273,
+            "medianResidualPx": 0.236,
+            "missingReason": null,
+            "frameId": "F000378",
+            "fromFrameId": "F000372",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 165,
+            "inlierRatio": 0.952,
+            "dxPercentWidth": -0.116,
+            "dyPercentHeight": -0.081,
+            "rotationDeg": 0.009,
+            "scalePercent": -0.223,
+            "medianResidualPx": 0.346,
+            "missingReason": null,
+            "frameId": "F000384",
+            "fromFrameId": "F000378",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 161,
+            "inlierRatio": 0.957,
+            "dxPercentWidth": 0.005,
+            "dyPercentHeight": -0.244,
+            "rotationDeg": -0.027,
+            "scalePercent": -0.458,
+            "medianResidualPx": 0.332,
+            "missingReason": null,
+            "frameId": "F000390",
+            "fromFrameId": "F000384",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 168,
+            "inlierRatio": 0.958,
+            "dxPercentWidth": -0.305,
+            "dyPercentHeight": -0.492,
+            "rotationDeg": -0.052,
+            "scalePercent": -0.799,
+            "medianResidualPx": 0.403,
+            "missingReason": null,
+            "frameId": "F000396",
+            "fromFrameId": "F000390",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 162,
+            "inlierRatio": 0.975,
+            "dxPercentWidth": -0.707,
+            "dyPercentHeight": -0.866,
+            "rotationDeg": -0.016,
+            "scalePercent": -1.239,
+            "medianResidualPx": 0.465,
+            "missingReason": null,
+            "frameId": "F000402",
+            "fromFrameId": "F000396",
+            "timeGapUs": 100000
+          },
+          {
+            "reliable": true,
+            "trackedPoints": 168,
+            "inlierRatio": 1,
+            "dxPercentWidth": -0.655,
+            "dyPercentHeight": -0.942,
+            "rotationDeg": -0.044,
+            "scalePercent": -1.465,
+            "medianResidualPx": 0.553,
+            "missingReason": null,
+            "frameId": "F000407",
+            "fromFrameId": "F000402",
+            "timeGapUs": 83334
+          }
+        ],
+        "response": {
+          "raw": {
+            "summary": "正式拍摄持续至约6.4秒，随后出现反向退出并逐步加速；建议在反向退出明确形成前结束。",
+            "observations": [
+              {
+                "startSec": 3.8,
+                "endSec": 6.303,
+                "state": "formal",
+                "motion": "连续、平滑推近，缩放约从2.10%逐步降至0.65%，构图持续成立。",
+                "evidenceFrames": [
+                  "F000234",
+                  "F000270",
+                  "F000330",
+                  "F000372"
+                ]
+              },
+              {
+                "startSec": 6.303,
+                "endSec": 6.503,
+                "state": "uncertain",
+                "motion": "推近减弱并在F000384附近转为反向，随后位移和缩放负向增强；转折点无法精确到帧。",
+                "evidenceFrames": [
+                  "F000378",
+                  "F000384",
+                  "F000390",
+                  "F000396"
+                ]
+              },
+              {
+                "startSec": 6.503,
+                "endSec": 6.803333,
+                "state": "release",
+                "motion": "反向移动明显加速，dx、dy及scale持续负向，表现为原构图退出。",
+                "evidenceFrames": [
+                  "F000396",
+                  "F000402",
+                  "F000407"
+                ]
+              }
+            ],
+            "boundary": {
+              "timeSec": 6.403,
+              "uncertaintySec": [
+                6.303,
+                6.503
+              ],
+              "decision": "trim",
+              "confidence": 0.82,
+              "reason": "F000378（6.303秒）仍接近稳定推近末段；F000384（6.403秒）已出现缩放符号反转，F000396之后反向位移明显加速，故正式拍摄的最后可保留边界应位于约6.4秒附近。",
+              "beforeEvidence": "F000372至F000378仍为清楚、连贯的产品构图，运动减速但未见松手或原构图退出。",
+              "afterEvidence": "F000384开始缩放由正转负，F000396至F000407出现持续增强的负向dx/dy与scale，符合反向回摆/退出。",
+              "evidenceFrames": [
+                "F000378",
+                "F000384",
+                "F000396",
+                "F000402",
+                "F000407"
+              ],
+              "riskOfDiscardingFormal": "若将边界提前至6.303秒，可能丢弃推近落幅的正式画面；若延后至6.503秒以后，较可能保留已经开始的反向退出。"
+            },
+            "limitations": [
+              "仅提供3.800秒之后的密集窗口，窗口前状态未复核。",
+              "未提供可用ASR参考，未检查现场口令或音频。",
+              "6.303至6.503秒之间缺少更密集帧，反向转折的精确帧存在不确定性。"
+            ]
+          },
+          "metadata": {
+            "requestedModel": "GPT-5-6-Luna-Standard",
+            "responseModel": "GPT-5-6-Luna-Standard",
+            "httpStatus": 200,
+            "requestId": "5cebb08f-31a0-4b22-94bc-ff96c534abee"
+          }
+        },
+        "warnings": [],
+        "corrections": [],
+        "failure": null,
+        "cacheIdentity": {
+          "method": "luna-stage-cache/1",
+          "stage": "end_review",
+          "projectTaskScope": "project:f0ad4077-ca93-41f9-8bf1-fdd97447d38d",
+          "contentFingerprint": "sha256:e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e",
+          "videoStream": {
+            "containerStartUs": 0,
+            "sourceStartUs": 0,
+            "sourceEndUs": 6803333,
+            "durationUs": 6803333,
+            "frameRate": 59.97060264576188,
+            "variableFrameRate": false,
+            "frameCount": 408
+          },
+          "provider": {
+            "id": "gpt",
+            "model": "GPT-5-6-Luna-Standard",
+            "executionScope": "company"
+          },
+          "methods": {
+            "stage": "luna-edge-review/1",
+            "prompt": "luna-edge-prompt/2",
+            "sampling": "luna-boundary-sampling/1",
+            "motion": "luna-motion-block-ransac-partial-affine/1",
+            "parser": "luna-boundary-parser/3"
+          },
+          "inputs": {
+            "speechSha256": null,
+            "promptInputsSha256": "c3840270b20f9ab057070568ec55095bda30d2dd9fa1a789f5d94a281059aeaa",
+            "asrEvidenceSha256": "7f2d3969f2bcd74c67cb4d3626a706811922597036c0654a7cc98fae3706cd4e",
+            "intervalsUs": [
+              {
+                "startUs": 3800000,
+                "endUs": 6803333
+              }
+            ],
+            "frameTimesUs": [
+              2251667,
+              3501667,
+              3801667,
+              3901667,
+              4001667,
+              4101667,
+              4201667,
+              4301667,
+              4401667,
+              4501667,
+              4601667,
+              4701667,
+              4801667,
+              4901667,
+              5001667,
+              5101667,
+              5201667,
+              5301667,
+              5401667,
+              5501667,
+              5601667,
+              5701667,
+              5801667,
+              5903333,
+              6003333,
+              6103333,
+              6203333,
+              6303333,
+              6403333,
+              6503333,
+              6603333,
+              6703333,
+              6786667
+            ],
+            "frameSourcePtsUs": [
+              2251667,
+              3501667,
+              3801667,
+              3901667,
+              4001667,
+              4101667,
+              4201667,
+              4301667,
+              4401667,
+              4501667,
+              4601667,
+              4701667,
+              4801667,
+              4901667,
+              5001667,
+              5101667,
+              5201667,
+              5301667,
+              5401667,
+              5501667,
+              5601667,
+              5701667,
+              5801667,
+              5903333,
+              6003333,
+              6103333,
+              6203333,
+              6303333,
+              6403333,
+              6503333,
+              6603333,
+              6703333,
+              6786667
+            ],
+            "candidateUs": 6803333
+          },
+          "key": "dae79d822662c3c30549f5e282ab070cedc04cd1f67b86430feb3062292b1d02"
+        },
+        "request": {
+          "method": "luna-edge-prompt/2",
+          "promptSha256": "fe8761a1cd930efc8375a769b44daca6f39e1dab1d522bb95739467f031c715d",
+          "imageCount": 33,
+          "imageSha256": [
+            "bdd649651ee27a36ab51e58aa6e7de9ac38c6e028b87cec6680c4b5e78184e61",
+            "b93d01cb9295d680cadbef920683aa5fcac63f3d66bd1b13c5f752c8e96c2c55",
+            "7d2f29525129fbcd71d259748a1d75e92812f1c717f9c9dd706e2b2b6cded623",
+            "2844f7523de1e562c7d95bf60a7937f6d8523a14a64c3caae23ad031ad37b513",
+            "53c5052f2b558ab21530d73382c2a3edc89e426f14460d40a30428829d82f269",
+            "4959c02e15154670185e55fcb83cb93dbc9bc23f387473ae511ce55a73361abe",
+            "f0b4bd98418ef20c014c1f4962c975bfaf38f6d1d9e5d6ee1200d4fe38d25cbf",
+            "3234f617fd495a284679d475916e87c12d472de2a66936d0d3e05a8149589cff",
+            "d7f2c7572323d7d410038545c95db74af8684b22884407f18c69ad8f0c289b4c",
+            "0876fb67c4661915df46fa759ae280bee92c8cf4ec3583d7a0dbed070bebbc91",
+            "f6b964074513a4036cd15265f62cc9669feca5524180c7e983f38116d41e1ea9",
+            "bd2aa1d49aa5b543441acbe7539ec9d37cbe7844d6be92649eae701c95ac516d",
+            "a8268bd61cb885b8d08be561cf29fd3fb6c2d63b35270171f249080a508c02af",
+            "b577d34954e5251c069d343ff857a09f0b4557e4d35ba4faab42c01f745331a1",
+            "4f4e5c865f75536eb667e7a2152a9b11c32ca2689b367c88ae479fbcbf7a5d60",
+            "b80acdd663b9fe47b302a3dd2d9249fb9771f09757653fea54aaac631da0af71",
+            "6d9449dcbdea78e7e76db6653fe90e474171c33edec2011742504aa35fac762f",
+            "598bc432624f2f65fb6cc8548377ba08e68b2465852c3e89a3675a226c5ba9a3",
+            "5c87bb083da12634f94dbe491490cd320a000c503f1a2349ceb884a8fbf24437",
+            "19bc18e0819e41eb237f69d810a15348819bd08942845abc5794126545cb6655",
+            "17fcc4786375535b7c9409537bf8f959a1ebf6e14e3b31f736e517c6b66c10dc",
+            "db985793ff9b6d814268fce87f4a52d8ef2ae4e5a14a823db2db170c28b84e14",
+            "54359742274315e1c693943839c009413d29477f368fc3163a97a2633c1d84b3",
+            "026c4c36e32d9a9329f4c3177750231abfef2ccbf4fc1e9f50749c0618d0d807",
+            "3e20212ce87347e26df7343556e83c9af1cf9197d6f777ddef61df43818b58bd",
+            "c563d423ed5130adf2850f7cd3eaa3574e0c13e309c2f8754b553b0f252fe12f",
+            "bfd5b921ca069bfe318c86beb8ee49d9904fbe4e23f7bb641142d2b72ce0510e",
+            "93aceb5c761906e772be4a6deb33b6f478e77dedc4ae0a77872b37127ac5d27e",
+            "c566fbc75ed4d1014906dfa73d75f5d88b18dfd8ef67aabc74fb1d1dd5639e7c",
+            "3c7e03c8459458f84cc35584d035e8a1c9b9933e42ec598437d52625d5007e8d",
+            "e8816a2569447b654519f5b625c35680f0f133f7b38b7ed41897c51b28c8a85a",
+            "96a3969952a67c5dd46ba4f6e0285eae4240df22fe79272d3d7cc4b771b66c31",
+            "da998b8cfad94bc6b5025db665eaaed7e3818aa493a3d3a94f8a4564fee794f9"
+          ],
+          "intervalsUs": [
+            {
+              "startUs": 3800000,
+              "endUs": 6803333
+            }
+          ],
+          "budget": {
+            "maxImages": 50,
+            "maxEncodedBytes": 20971520,
+            "imageCount": 33,
+            "encodedBytes": 1376533,
+            "base64Bytes": 1835424,
+            "estimatedJsonBytes": 1852417,
+            "source": "conservative_application_limit"
+          },
+          "note": "Prompt text and request body omitted; only reproducibility metadata retained."
+        }
+      }
+    }
+  ]
+}

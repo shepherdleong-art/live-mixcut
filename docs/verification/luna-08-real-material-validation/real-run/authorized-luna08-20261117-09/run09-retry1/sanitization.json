@@ -1,0 +1,11 @@
+{
+  "version": "luna08-evidence-sanitization/1",
+  "attemptId": "run09-retry1",
+  "policy": "Request prompt/body fields replaced by reproducibility metadata; no credentials, signed URLs, image bytes, or audio bytes retained.",
+  "sanitizedFiles": [
+    "stage-observations.json",
+    "stage-observations.jsonl"
+  ],
+  "forbiddenTokensFound": [],
+  "passed": true
+}

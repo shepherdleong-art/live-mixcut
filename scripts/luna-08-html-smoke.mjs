@@ -7,8 +7,10 @@ const evidenceRoot = path.resolve(
   process.env.LUNA08_EVIDENCE_DIR ?? 'docs/verification/luna-08-real-material-validation',
 );
 const runId = process.env.LUNA08_ACCEPTED_RUN_ID ?? 'luna08-20261117-09';
-const rerunRoot = path.join(evidenceRoot, 'real-run', `authorized-${runId}`);
-const expectedVideoCount = Number(process.env.LUNA08_EXPECTED_HTML_VIDEOS ?? 34);
+const rerunRoot = process.env.LUNA08_RUN_EVIDENCE_ROOT
+  ? path.resolve(process.env.LUNA08_RUN_EVIDENCE_ROOT)
+  : path.join(evidenceRoot, 'real-run', `authorized-${runId}`);
+const expectedVideoCount = Number(process.env.LUNA08_EXPECTED_HTML_VIDEOS ?? 36);
 
 const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });

@@ -9,8 +9,41 @@ const baselineRunId = process.env.LUNA08_BASELINE_RUN_ID ?? 'luna08-20261117-07'
 const middleRunId = process.env.LUNA08_MIDDLE_RUN_ID ?? 'luna08-20261117-08';
 const latestRunId = process.env.LUNA08_ACCEPTED_RUN_ID ?? 'luna08-20261117-09';
 const runIds = [baselineRunId, middleRunId, latestRunId];
-const runRoots = runIds.map(runId => path.join(evidenceRoot, 'real-run', `authorized-${runId}`));
-const latestRoot = runRoots[2];
+const defaultLatestRoot = path.join(evidenceRoot, 'real-run', `authorized-${latestRunId}`);
+const latestRoot = process.env.LUNA08_LATEST_RUN_ROOT
+  ? path.resolve(process.env.LUNA08_LATEST_RUN_ROOT)
+  : defaultLatestRoot;
+const runRoots = [
+  path.join(evidenceRoot, 'real-run', `authorized-${baselineRunId}`),
+  path.join(evidenceRoot, 'real-run', `authorized-${middleRunId}`),
+  latestRoot,
+];
+const latestRel = path.relative(evidenceRoot, latestRoot).replaceAll('\\', '/');
+const initialRunRoot = path.join(evidenceRoot, 'real-run', `authorized-${latestRunId}`);
+const initialSummary = readJson<{
+  run: { errors: Array<{ message?: string }> };
+}>(path.join(initialRunRoot, 'summary.json'));
+const retryRoot = process.env.LUNA08_RETRY_ROOT
+  ? path.resolve(process.env.LUNA08_RETRY_ROOT)
+  : path.join(latestRoot, '..');
+const retryRel = path.relative(evidenceRoot, retryRoot).replaceAll('\\', '/');
+const retryResult = readJson<{
+  attemptId: string;
+  success: boolean;
+  durationMs: number;
+  startedAt: string;
+  finishedAt: string;
+  calls: {
+    modelHttpAttempts: number;
+    modelHttp200: number;
+    modelHttp502: number;
+    asrHttpAttempts: number;
+    modelWallMs: number;
+    modelCostMicros: number;
+    modelUsage: Record<string, number>;
+  };
+  stages: Array<{ type: string; status: string | null; reused: boolean; durationMs: number }>;
+}>(path.join(retryRoot, 'retry-result.json'));
 
 interface RangeUs {
   startUs: number;
@@ -442,27 +475,55 @@ const s03 = {
 const s04Facts = factsById[2].get('S04')!;
 const s04HeadObservation = latestObservations.find(item =>
   item.sampleId === 'S04' && item.type === 'head');
+const s04HeadEvidence = s04HeadObservation?.stageFact?.evidence;
+const s04HeadObservations = s04HeadEvidence?.observations ?? [];
+const s04Setup = s04HeadObservations.find(item => item.state === 'setup');
+const s04Formal = s04HeadObservations.find(item => item.state === 'formal');
 const s04 = {
   status: sampleById[2].get('S04')!.status,
   coarseRangeUs: s04Facts.coarseLocation.rangeUs,
   headStatus: s04Facts.startReview.status,
-  headFailure: s04HeadObservation?.stageFact?.failure
-    ?? (s04Facts.startReview.status === 'failed'
-      ? { code: 'provider_failed', message: s04Facts.startReview.message ?? '' }
-      : null),
+  headFailure: s04Facts.startReview.status === 'failed'
+    ? s04HeadObservation?.stageFact?.failure
+      ?? { code: 'provider_failed', message: s04Facts.startReview.message ?? '' }
+    : null,
+  initialHeadFailure: {
+    code: 'provider_failed',
+    message: initialSummary.run.errors[0]?.message ?? 'S04 head failed before child retry',
+  },
   tailStatus: s04Facts.endReview.status,
   tailEndpointUs: s04Facts.endReview.endpointUs,
   tailUncertaintyUs: s04Facts.endReview.uncertaintyUs,
   finalRangeUs: s04Facts.finalRangeUs,
   renderRangeUs: s04Facts.renderRangeUs,
   pendingReasons: s04Facts.pendingReasons,
+  warnings: s04Facts.warnings,
   failClosedWithoutFabricatedRange: sampleById[2].get('S04')!.ranges.exact === null,
+  recoveredBy: retryResult.attemptId,
+  retry: {
+    success: retryResult.success,
+    durationMs: retryResult.durationMs,
+    calls: retryResult.calls,
+    reusedStages: retryResult.stages,
+    headDecision: s04HeadEvidence?.decision ?? null,
+    headEndpointUs: s04HeadEvidence?.endpointUs ?? null,
+    headUncertaintyUs: s04HeadEvidence?.uncertaintyUs ?? null,
+    observations: s04HeadObservations,
+    headObservations: s04HeadObservations,
+  },
+  headTransition: {
+    setupStartUs: s04Setup?.startUs ?? null,
+    setupEndUs: s04Setup?.endUs ?? null,
+    formalStartUs: s04Formal?.startUs ?? null,
+    formalEndUs: s04Formal?.endUs ?? null,
+    hasUncertainObservation: s04HeadObservations.some(item => item.state === 'uncertain'),
+  },
   expectedConditionalBoundedRangeUs: {
     headBasisUs: 900_000,
     exactRangeUs: { startUs: 1_900_000, endUs: 5_303_000 },
     renderRangeUs: { startUs: 1_920_000, endUs: 5_280_000 },
     applicable: false,
-    reason: 'head review returned HTTP 502 before setup -> uncertain -> formal observations',
+    reason: 'live retry observed setup -> formal with no uncertain segment; direct 1.000s head trim applied',
   },
 };
 
@@ -552,14 +613,15 @@ const humanRows = ['S01', 'S02'].map(sampleId => {
   return `| ${sampleId} | ${human} | ${metric07} | ${metric08} | ${metric09} | ${errors} | ${trims} |`;
 }).join('\n');
 
-const report = `# Luna 08 · Run 07 → 08 → 09 有界不确定真实验收
+const report = `# Luna 08 · Run 07 → 08 → 09 有界不确定真实验收（含 S04 child retry）
 
 日期：2026-11-17\\
 分支：\`spec/luna-08-rerun-2\`\\
 基于：\`e459d4e\`\\
 历史：\`${baselineRunId}\` → \`${middleRunId}\`\\
 本次：\`${latestRunId}\`\\
-证据：\`real-run/authorized-${latestRunId}/\`
+证据：\`${latestRel}/\`\\
+S04 子尝试：\`${retryRel}/\`
 
 ## 结论
 
@@ -567,7 +629,7 @@ const report = `# Luna 08 · Run 07 → 08 → 09 有界不确定真实验收
 
 **S03 自动完成，但 live 模型没有走预期的有界不确定合成。** 本次 tail 的 observations 是 \`formal\` 至 \`${sec(s03.transition.before?.endUs)}s\`、\`uncertain\` \`${rangeText(s03.transition.uncertain ? { startUs: s03.transition.uncertain.startUs, endUs: s03.transition.uncertain.endUs } : null)}s\`、\`release\` 自 \`${sec(s03.transition.after?.startUs)}s\`；但模型 \`boundary.decision\` 是 \`${s03.tail.decision}\`，\`boundary.uncertaintySec\` 是 \`${rangeText(s03.tail.uncertaintyUs)}s\`，与 observational uncertain 区间不一致。解析器因此保留直接端点 \`${sec(s03.tail.endpointUs)}s\`，没有伪造 \`8.703s\` 保守合成端点。实际精确范围 \`${rangeText(s03.actualExactRangeUs)}s\`、渲染 \`${rangeText(s03.actualRenderRangeUs)}s\`；若按 observations 的 uncertain 起点应用有界策略才会得到精确 \`${rangeText(s03.expectedConservativeExactRangeUs)}s\`、渲染 \`${rangeText(s03.expectedConservativeRenderRangeUs)}s\`，本次未发生。
 
-**S04 fail closed。** live 入点复核调用在返回 observations 前收到 HTTP 502，没有 \`setup → uncertain → formal\` 可审查事实；条件预期（若该转移被观察到）为保守 bases \`0.900s\`、精确 \`1.900–5.303s\`、渲染 \`1.920–5.280s\`，但本次不适用。出点复核虽完成于 \`${sec(s04.tailEndpointUs)}s\`，最终仍保持 \`${s04.status}\`、exact/render 均 null、pending “${s04.pendingReasons.join('；')}”。没有用 tail 或历史范围拼出结果。
+**S04 已由同一隔离项目内的 \`${s04.recoveredBy}\` 恢复。** 初始 run 的 head 在 observations 前收到 HTTP 502；子尝试只重试 S04，复用 coarse、tail 和 ASR，只发出 1 次 head HTTP 200（0 次 ASR、0 次 502）。live head 观察到 \`setup\` \`${sec(s04.headTransition.setupStartUs)}–${sec(s04.headTransition.setupEndUs)}s\` → \`formal\` \`${sec(s04.headTransition.formalStartUs)}–${sec(s04.headTransition.formalEndUs)}s\`，没有 \`uncertain\` 段，因此条件预期 \`0.900s → 1.900–5.303s / render 1.920–5.280s\` 不适用。直接 head trim \`${sec(s04.retry.headEndpointUs)}s\` 经冗余内缩 guard 得到最终 exact \`${rangeText(s04.finalRangeUs)}s\`、render \`${rangeText(s04.renderRangeUs)}s\`；warning：“${s04.warnings.join('；') || '无'}”。
 
 **稳定性。** S05–S07 精确/渲染范围与 run 07、08 完全不变；S01 本次变为 \`${rangeText(sampleRows.find(row => row.sampleId === 'S01')!.after.exact)}s\`（较 run 08 出点 +0.100s）；S02 出点为 \`${sec(s02.exactEndUs)}s\`。S01/S02 人工参考精确端点 MAE 从 run 07 \`${callSummaries[0].humanMae.toFixed(5)}\`、run 08 \`${callSummaries[1].humanMae.toFixed(5)}\` 变为 run 09 \`${callSummaries[2].humanMae.toFixed(5)}\`。仍只有两条旧人工范围、非独立留出，不能外推为普遍精度。
 
@@ -582,8 +644,9 @@ const report = `# Luna 08 · Run 07 → 08 → 09 有界不确定真实验收
 | S02 raw=0.800s 分支 | 本次未重现；run 07 事实回放仍为 final \`1.000s\` | run 08 \`fix-acceptance-replay.json\` |
 | S03 自动完成 | **PASS（实际）**：\`${rangeText(s03.actualExactRangeUs)}s\` | run 09 readback |
 | S03 预期有界端点 \`8.703s\` | **未发生**；live decision \`${s03.tail.decision}\`，uncertainty 与 observations 不一致 | \`run09-diagnostics.json\` |
-| S04 预期有界入点 | **未观察到**；head HTTP 502，无 observations | \`run09-diagnostics.json\` |
-| S04 fail closed | **PASS**：无 exact/render，pending 入点复核 | run 09 readback |
+| S04 初始 head | 初始 HTTP 502；子尝试仅重试 S04 | \`${retryRel}/retry-result.json\` |
+| S04 最终范围 | **PASS**：\`${rangeText(s04.finalRangeUs)}s\` / render \`${rangeText(s04.renderRangeUs)}s\` | combined readback |
+| S04 有界 0.900s 分支 | **不适用**；live observations 为 \`setup → formal\`，无 \`uncertain\` 段 | \`run09-diagnostics.json\` |
 | S01/S05/S06/S07 稳定性 | S05–S07 不变；S01 出点 +0.100s | 三段范围表 |
 
 ## 调用、成本与耗时
@@ -604,7 +667,14 @@ const report = `# Luna 08 · Run 07 → 08 → 09 有界不确定真实验收
 | COS requests | ${callSummaries[0].cosRequests} | ${callSummaries[1].cosRequests} | ${callSummaries[2].cosRequests} |
 | 新 previews | ${callSummaries[0].previews} | ${callSummaries[1].previews} | ${callSummaries[2].previews} |
 
-run 09 的 19 次模型 HTTP 中有 **18 次 200、1 次 502**；502 对应 S04 head，未发生额外 retry，故 \`excessModelHttpAttempts=0\` 表示“没有超过每个 stage 一次调用”，不代表 502 已恢复。模型成功响应均为 \`${comparisons[2].provider.model}\`。18 条 usage ledger 合计 \`${callSummaries[2].modelCostMicros}\` micros；该 ledger 未编码币种。ASR 为 7/7 HTTP 200，状态计数 \`${JSON.stringify(comparisons[2].calls.recorded.asrStatusCounts ?? {})}\`。
+合并后的 run 09 共 **20 次模型 HTTP**：**19 次 200、1 次 502**。初始 attempt 为 19 次（18×200、1×502）；\`${retryResult.attemptId}\` 为 1 次（1×200、0×502），没有触发额外 stage retry。模型成功响应均为 \`${comparisons[2].provider.model}\`。19 条 usage ledger 合计 \`${callSummaries[2].modelCostMicros}\` micros；该 ledger 未编码币种。ASR 为 7/7 HTTP 200，状态计数 \`${JSON.stringify(comparisons[2].calls.recorded.asrStatusCounts ?? {})}\`。
+
+S04 child retry：
+
+| 路径 | Luna | 200 / 502 | ASR | 模型时间 | 成本 |
+| --- | ---: | --- | ---: | ---: | ---: |
+| initial \`${latestRunId}\` | 19 | 18 / 1 | 7 | ${callSummaries[2].modelWallMs - retryResult.calls.modelWallMs} ms | ${callSummaries[2].modelCostMicros - retryResult.calls.modelCostMicros} micros |
+| \`${retryResult.attemptId}\` | ${retryResult.calls.modelHttpAttempts} | ${retryResult.calls.modelHttp200} / ${retryResult.calls.modelHttp502} | ${retryResult.calls.asrHttpAttempts} | ${retryResult.calls.modelWallMs} ms | ${retryResult.calls.modelCostMicros} micros |
 
 Provider / destination：
 
@@ -625,7 +695,7 @@ ${Object.entries(callSummaries[2].stageTiming).map(([stage, timing]) =>
 | --- | ---: | ---: | ---: | ---: | ---: | --- | --- |
 ${sampleRows.map(row => `| ${row.sampleId} | ${rangeText(row.before.exact)} | ${rangeText(row.middle.exact)} | ${rangeText(row.after.exact)} | ${rangeText(row.after.render)} | ${row.delta08to09} | ${row.afterHead} / ${row.afterTail} | ${row.after.pendingReasons.join('；') || '—'} |`).join('\n')}
 
-S01 出点从 run 08 \`6.700s\` 移到 \`6.800s\`；S02 出点从 \`6.450s\` 移到 \`6.503s\`。S03 从“无范围”变为 \`1.000–7.803s\`。S04 继续无范围，但原因已从 run 08 的“模型 uncertain”变为 run 09 的“head HTTP 502”。
+S01 出点从 run 08 \`6.700s\` 移到 \`6.800s\`；S02 出点从 \`6.450s\` 移到 \`6.503s\`。S03 从“无范围”变为 \`1.000–7.803s\`。S04 初始无范围，child retry 成功后为 \`1.000–5.403s\`；合并完成数为 **7/7**。
 
 ## S02 头部
 
@@ -647,13 +717,13 @@ live 的最终起点为 \`${sec(s02.exactStartUs)}s\`，未在复核端点之上
 - 有界合成未应用原因：${s03.boundedBranchRejectedBecause.map(reason => `\`${reason}\``).join('；')}。
 - 实际：\`${rangeText(s03.actualExactRangeUs)}s\`，渲染 \`${rangeText(s03.actualRenderRangeUs)}s\`。如果只按 observations 的 uncertain 起点 \`${sec(s03.conservativeBasisFromObservationsUs)}s\` 生成保守 exact/render，本应为 \`${rangeText(s03.expectedConservativeExactRangeUs)}s\` / \`${rangeText(s03.expectedConservativeRenderRangeUs)}s\`；该结果没有写回。
 
-## S04 live 诊断
+## S04 child retry 诊断
 
-- coarse：\`${rangeText(s04.coarseRangeUs)}s\`。
-- head：\`${s04.headStatus}\`；failure code \`${s04.headFailure?.code ?? 'missing'}\`；message “${s04.headFailure?.message ?? ''}”。没有 observations、decision 或 endpoint。
-- tail：\`${s04.tailStatus}\` @ \`${sec(s04.tailEndpointUs)}s\`，uncertainty \`${rangeText(s04.tailUncertaintyUs)}s\`。
-- 条件预期：若 live observations 为 \`setup → uncertain → formal\`，才使用保守 basis \`${sec(s04.expectedConditionalBoundedRangeUs.headBasisUs)}s\`，得到 exact \`${rangeText(s04.expectedConditionalBoundedRangeUs.exactRangeUs)}s\`、render \`${rangeText(s04.expectedConditionalBoundedRangeUs.renderRangeUs)}s\`；本次 HTTP 502 使该前提不成立。
-- final：\`${s04.status}\`；exact/render null；pending “${s04.pendingReasons.join('；')}”。未拼接 tail 或 run 07 的旧范围。
+- 初始 attempt：head failure \`${s04.initialHeadFailure.code}\`，message “${s04.initialHeadFailure.message}”。coarse、tail、ASR 与分类均已缓存。
+- \`${retryResult.attemptId}\`：只处理 S04；coarse 与 tail 复用，ASR 调用 0，新 head 调用 1 次 HTTP 200。
+- head observations：\`setup\` \`${sec(s04.headTransition.setupStartUs)}–${sec(s04.headTransition.setupEndUs)}s\` → \`formal\` \`${sec(s04.headTransition.formalStartUs)}–${sec(s04.headTransition.formalEndUs)}s\`；无 uncertain 段。
+- decision \`${s04.retry.headDecision}\`，endpoint \`${sec(s04.retry.headEndpointUs)}s\`，uncertainty \`${rangeText(s04.retry.headUncertaintyUs)}s\`。直接复核的 \`1.000s\` 未超过强制一秒，guard 保留原事实并得到最终起点 \`1.000s\`。
+- final：\`${s04.status}\`；exact \`${rangeText(s04.finalRangeUs)}s\`、render \`${rangeText(s04.renderRangeUs)}s\`；warning “${s04.warnings.join('；') || '无'}”。
 
 ## 人工参考与缺口
 
@@ -682,12 +752,11 @@ S01/S02 的 09 精确端点平均 MAE 为 \`${callSummaries[2].humanMae.toFixed(
 
 ## 默认启用判断
 
-**不通过。** S02 的 live 结果满足起点要求，S04 在缺证据时正确 fail closed；但：
+**不通过。** S02 的 live 结果满足起点要求，S04 的初始 502 已由同项目 child retry 恢复为 7/7；但：
 
 1. S03 的 live 模型改变为 \`trim\` 且 uncertainty 标签与 observations 不一致，预期 \`8.703s\` 有界端点没有发生；
-2. S04 的 head 因 HTTP 502 未产生可审查 observations；
-3. S01 出点发生 \`+0.100s\` 漂移；
-4. S03–S07 仍无人工边界签认，S05–S07 仍无人工听看。
+2. S01 出点发生 \`+0.100s\` 漂移；
+3. S03–S07 仍无人工边界签认，S05–S07 仍无人工听看。
 
 因此不能把本次写成“真实切点验收通过”，人工设置兜底必须保留。
 
@@ -703,15 +772,27 @@ $env:LUNA08_ACCEPTED_RUN_ID='${latestRunId}'
 node scripts/luna-08-real-evidence.ts
 node scripts/luna-08-sanitize-evidence.ts
 node scripts/luna-08-rerun-2-report.ts
+
+# S04-only child retry
+$env:LUNA08_PARENT_RUN_ID='${latestRunId}'
+$env:LUNA08_RETRY_ID='${retryResult.attemptId}'
+node --experimental-loader ./scripts/typescript-extension-loader.mjs scripts/luna-08-run09-s04-retry.ts
+node scripts/luna-08-run09-combine.ts
+$env:LUNA08_RUN_EVIDENCE_ROOT='${retryRel}/combined'
+node scripts/luna-08-real-evidence.ts
+node scripts/luna-08-sanitize-evidence.ts
+$env:LUNA08_LATEST_RUN_ROOT='${latestRel}'
+node scripts/luna-08-rerun-2-report.ts
 \`\`\`
 
 ## 文件
 
-- \`real-run/authorized-${latestRunId}/run.json\`、\`network-calls.json\`、\`stage-observations.json\`、\`readback.json\`、\`generation-snapshot.json\`、\`provider-usage.json\`
-- \`real-run/authorized-${latestRunId}/comparison.json\`、\`comparison.csv\`、\`comparison-summary.json\`
-- \`real-run/authorized-${latestRunId}/before-after-3way.json\`、\`before-after-3way.csv\`、\`run09-diagnostics.json\`
-- \`real-run/authorized-${latestRunId}/previews/\`：12 个真实片段；S04 无自动范围，没有片段。
-- \`real-run/authorized-${latestRunId}/authorization.md\`、\`sanitization.json\`、\`prior-evidence-preservation.json\`
+- \`${latestRel}/run.json\`、\`network-calls.json\`、\`stage-observations.json\`、\`readback.json\`、\`generation-snapshot.json\`、\`provider-usage.json\`
+- \`${latestRel}/comparison.json\`、\`comparison.csv\`、\`comparison-summary.json\`
+- \`${latestRel}/before-after-3way.json\`、\`before-after-3way.csv\`、\`run09-diagnostics.json\`
+- \`${latestRel}/previews/\`：14 个真实片段，覆盖 7 条 complete。
+- \`${retryRel}/retry-result.json\`、\`run.json\`、\`network-calls.json\`、\`stage-observations.json\`、\`provider-usage.json\`、\`previews/S04-*.mp4\`
+- \`real-run/authorized-${latestRunId}/authorization.md\`、\`${latestRel}/sanitization.json\`、\`prior-evidence-preservation.json\`
 `;
 
 const metrics = `# Luna 08 metrics
@@ -756,10 +837,12 @@ const metrics = `# Luna 08 metrics
 ## S04 actual
 
 - coarse: \`${rangeText(s04.coarseRangeUs)}\`
-- head: \`${s04.headStatus}\`, failure \`${s04.headFailure?.code ?? 'missing'}\`
+- initial head: \`failed\`, \`${s04.initialHeadFailure.code}\`
+- child retry: \`${retryResult.attemptId}\`, ${retryResult.calls.modelHttpAttempts} Luna / ${retryResult.calls.asrHttpAttempts} ASR, ${retryResult.durationMs} ms
+- head observations: \`setup\` \`${sec(s04.headTransition.setupStartUs)}–${sec(s04.headTransition.setupEndUs)}s\` -> \`formal\` \`${sec(s04.headTransition.formalStartUs)}–${sec(s04.headTransition.formalEndUs)}s\`; uncertain=${s04.headTransition.hasUncertainObservation}
+- head decision: \`${s04.retry.headDecision}\`, endpoint \`${sec(s04.retry.headEndpointUs)}s\`
 - tail: \`${s04.tailStatus} @ ${sec(s04.tailEndpointUs)}s\`
-- conditional exact/render if bounded head were observed: \`${rangeText(s04.expectedConditionalBoundedRangeUs.exactRangeUs)}s\` / \`${rangeText(s04.expectedConditionalBoundedRangeUs.renderRangeUs)}s\` (not applicable)
-- final: \`${s04.status}\`, exact/render null, pending \`${s04.pendingReasons.join('; ')}\`
+- final: \`${s04.status}\`, exact/render \`${rangeText(s04.finalRangeUs)}s\` / \`${rangeText(s04.renderRangeUs)}s\`
 
 ## Ranges
 
@@ -792,8 +875,10 @@ const sampleCards = sampleIds.map(sampleId => {
       .filter(media => media.sampleId === sampleId)
       .map(media => ({
         ...media,
-        label: runIds[index],
-        src: `real-run/authorized-${runIds[index]}/previews/${path.basename(media.file)}`,
+        label: index === 2 ? `${runIds[index]} combined` : runIds[index],
+        src: index === 2
+          ? `${latestRel}/previews/${path.basename(media.file)}`
+          : `real-run/authorized-${runIds[index]}/previews/${path.basename(media.file)}`,
       })));
   const videos = figures.map(media => `
     <figure>
@@ -819,7 +904,7 @@ const html = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Luna 08 · Run 07 → 08 → 09</title>
+<title>Luna 08 · Run 07 → 08 → 09 final</title>
 <style>
 :root{--ink:#17201d;--muted:#63716b;--line:#d7dfda;--paper:#f5f7f4;--card:#fff;--ok:#0b6b48;--warn:#9a5b00;--bad:#a02a2a}
 *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 ui-sans-serif,"Microsoft YaHei",sans-serif}
@@ -836,25 +921,25 @@ table{border-collapse:collapse;width:100%;background:#fff}.wrap{overflow:auto}th
 </head>
 <body>
 <header>
-  <h1>Luna 08 · Run 07 → 08 → 09</h1>
-  <p>基于有界端点不确定修复的独立 run 09。S02 最终起点为 1.000s；S03 实际完成但未走预期 8.703s 保守合成；S04 head 收到 HTTP 502 并保持 fail closed。</p>
+  <h1>Luna 08 · Run 07 → 08 → 09 final</h1>
+  <p>独立 run 09 合并结果：S02 最终起点 1.000s；S03 实际完成但未走预期 8.703s 保守合成；S04 初始 head 502 后由 <code>${escapeHtml(retryResult.attemptId)}</code> 单素材重试恢复，合并完成 7/7。</p>
   <div class="badges">
-    <span class="badge ok">19 Luna attempts · 18 × 200</span>
-    <span class="badge bad">1 × HTTP 502</span>
+    <span class="badge ok">20 Luna attempts · 19 × 200</span>
+    <span class="badge warn">1 × HTTP 502 (initial)</span>
     <span class="badge ok">7 ASR / 7 HTTP 200</span>
     <span class="badge ok">S02 final start 1.000s</span>
     <span class="badge warn">S03 actual 1.000–7.803s</span>
-    <span class="badge bad">S04 head 502 · fail closed</span>
-    <span class="badge warn">6 / 7 automatic</span>
+    <span class="badge ok">S04 recovered 1.000–5.403s</span>
+    <span class="badge ok">7 / 7 automatic</span>
     <span class="badge ok">DB / sources / 04–08 unchanged</span>
   </div>
 </header>
 <main>
-  <div class="notice bad"><b>判定边界：</b>本次不是人工切点验收通过。S03 的 live decision 为 <code>${escapeHtml(s03.tail.decision ?? 'missing')}</code>，且模型 uncertainty 标签与 observations 不一致，因此预期 8.703s 有界端点没有被应用。S04 的 head 在 observations 前返回 HTTP 502，没有可审查的 setup→uncertain→formal 事实。S03–S07 仍缺人工边界，S05–S07 仍缺人工听看。</div>
+  <div class="notice bad"><b>判定边界：</b>本次不是人工切点验收通过。S03 的 live decision 为 <code>${escapeHtml(s03.tail.decision ?? 'missing')}</code>，且模型 uncertainty 标签与 observations 不一致，因此预期 8.703s 有界端点没有被应用。S04 初始 head 502 已由同项目 child retry 恢复；live head 是 setup→formal，没有 uncertain 段。S03–S07 仍缺人工边界，S05–S07 仍缺人工听看。</div>
   <div class="grid">
     <div class="card"><small>07 complete</small><b>${callSummaries[0].completed} / 7</b></div>
     <div class="card"><small>08 complete</small><b>${callSummaries[1].completed} / 7</b></div>
-    <div class="card"><small>09 complete</small><b>${callSummaries[2].completed} / 7</b></div>
+    <div class="card"><small>09 combined complete</small><b>${callSummaries[2].completed} / 7</b></div>
     <div class="card"><small>Luna 07 → 08 → 09</small><b>${callSummaries[0].modelHttpAttempts} → ${callSummaries[1].modelHttpAttempts} → ${callSummaries[2].modelHttpAttempts}</b></div>
     <div class="card"><small>S01/S02 MAE 07 → 08 → 09</small><b>${callSummaries[0].humanMae.toFixed(5)} → ${callSummaries[1].humanMae.toFixed(5)} → ${callSummaries[2].humanMae.toFixed(5)} s</b></div>
   </div>
@@ -876,10 +961,10 @@ table{border-collapse:collapse;width:100%;background:#fff}.wrap{overflow:auto}th
   </section>
 
   <section class="card">
-    <h2>S04 fail closed</h2>
-    <p>coarse <code>${rangeText(s04.coarseRangeUs)}s</code> · head <code>${escapeHtml(s04.headStatus)}</code> · failure <code>${escapeHtml(s04.headFailure?.code ?? 'missing')}</code>.</p>
-    <p>tail <code>${escapeHtml(s04.tailStatus)} @ ${sec(s04.tailEndpointUs)}s</code> was retained as evidence but did not create a range.</p>
-    <p class="bad">Final ${escapeHtml(s04.status)}; exact/render null; ${escapeHtml(s04.pendingReasons.join('；'))}.</p>
+    <h2>S04 child retry recovery</h2>
+    <p>Initial head <code>${escapeHtml(s04.initialHeadFailure.code)}</code>; <code>${escapeHtml(retryResult.attemptId)}</code> sent ${retryResult.calls.modelHttpAttempts} Luna request / ${retryResult.calls.asrHttpAttempts} ASR, with coarse and tail reused.</p>
+    <p>head observations: <code>setup ${sec(s04.headTransition.setupStartUs)}–${sec(s04.headTransition.setupEndUs)}s</code> → <code>formal ${sec(s04.headTransition.formalStartUs)}–${sec(s04.headTransition.formalEndUs)}s</code>; uncertain=${s04.headTransition.hasUncertainObservation}.</p>
+    <p><b>Final ${escapeHtml(s04.status)}:</b> exact <code>${rangeText(s04.finalRangeUs)}s</code>, render <code>${rangeText(s04.renderRangeUs)}s</code>. The 0.900s bounded branch was not applicable.</p>
   </section>
 
   <section>
@@ -905,18 +990,21 @@ table{border-collapse:collapse;width:100%;background:#fff}.wrap{overflow:auto}th
   <section class="card">
     <h2>Evidence links</h2>
     <div class="links">
-      <a href="real-run/authorized-${latestRunId}/before-after-3way.json">before-after-3way.json</a>
-      <a href="real-run/authorized-${latestRunId}/before-after-3way.csv">before-after-3way.csv</a>
-      <a href="real-run/authorized-${latestRunId}/run09-diagnostics.json">run09-diagnostics.json</a>
-      <a href="real-run/authorized-${latestRunId}/comparison.json">comparison.json</a>
-      <a href="real-run/authorized-${latestRunId}/network-calls.json">network-calls.json</a>
-      <a href="real-run/authorized-${latestRunId}/stage-observations.json">stage-observations.json</a>
-      <a href="real-run/authorized-${latestRunId}/readback.json">readback.json</a>
-      <a href="real-run/authorized-${latestRunId}/provider-usage.json">provider-usage.json</a>
-      <a href="real-run/authorized-${latestRunId}/generation-snapshot.json">generation-snapshot.json</a>
-      <a href="real-run/authorized-${latestRunId}/prior-evidence-preservation.json">prior-evidence-preservation.json</a>
-      <a href="real-run/authorized-${latestRunId}/sanitization.json">sanitization.json</a>
-      <a href="real-run/authorized-${latestRunId}/authorization.md">authorization.md</a>
+      <a href="${latestRel}/before-after-3way.json">before-after-3way.json</a>
+      <a href="${latestRel}/before-after-3way.csv">before-after-3way.csv</a>
+      <a href="${latestRel}/run09-diagnostics.json">run09-diagnostics.json</a>
+      <a href="${latestRel}/comparison.json">comparison.json</a>
+      <a href="${latestRel}/network-calls.json">network-calls.json</a>
+      <a href="${latestRel}/stage-observations.json">stage-observations.json</a>
+      <a href="${latestRel}/readback.json">readback.json</a>
+      <a href="${latestRel}/provider-usage.json">provider-usage.json</a>
+      <a href="${latestRel}/generation-snapshot.json">generation-snapshot.json</a>
+      <a href="${latestRel}/prior-evidence-preservation.json">prior-evidence-preservation.json</a>
+      <a href="${latestRel}/sanitization.json">sanitization.json</a>
+      <a href="${retryRel}/retry-result.json">retry-result.json</a>
+      <a href="${retryRel}/run.json">retry run.json</a>
+      <a href="${retryRel}/network-calls.json">retry network-calls.json</a>
+      <a href="${retryRel}/authorization.md">retry authorization.md</a>
       <a href="report.md">report.md</a>
       <a href="metrics.md">metrics.md</a>
     </div>
@@ -937,7 +1025,8 @@ console.log(JSON.stringify({
   modelHttp502: callSummaries[2].modelHttp502,
   s02NoDoubleTrim: s02.noDoubleTrim,
   s03BoundedBranchApplied: s03.boundedBranchApplied,
-  s04FailClosed: s04.failClosedWithoutFabricatedRange,
+  s04Completed: s04.status === 'complete',
+  s04RecoveredBy: s04.recoveredBy,
   previews: comparisons[2].mediaSummary.previewCount,
   htmlVideos: (html.match(/<video\b/g) ?? []).length,
   priorEvidenceUnchanged: beforeAfter.priorEvidencePreservation.unchanged,

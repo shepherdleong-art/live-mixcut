@@ -7,9 +7,16 @@ const htmlPath = path.join(root, 'index.html');
 const reportPath = path.join(root, 'report.md');
 const comparisonPath = path.join(
   root,
-  'real-run/authorized-luna08-20261117-09/comparison.json',
+  'real-run/authorized-luna08-20261117-09/run09-retry1/combined/comparison.json',
 );
-const runRoot = path.join(root, 'real-run/authorized-luna08-20261117-09');
+const runRoot = path.join(
+  root,
+  'real-run/authorized-luna08-20261117-09/run09-retry1/combined',
+);
+const retryRoot = path.join(
+  root,
+  'real-run/authorized-luna08-20261117-09/run09-retry1',
+);
 const beforeAfterPath = path.join(runRoot, 'before-after-3way.json');
 const diagnosticsPath = path.join(runRoot, 'run09-diagnostics.json');
 
@@ -58,8 +65,22 @@ const beforeAfter = JSON.parse(fs.readFileSync(beforeAfterPath, 'utf8')) as {
   s04: {
     status: string;
     headStatus: string;
-    finalRangeUs: unknown;
+    finalRangeUs: { startUs: number; endUs: number } | null;
+    renderRangeUs: { startUs: number; endUs: number } | null;
     failClosedWithoutFabricatedRange: boolean;
+    recoveredBy: string;
+    retry: {
+      success: boolean;
+      headDecision: string | null;
+      headEndpointUs: number | null;
+    };
+    headTransition: {
+      setupStartUs: number;
+      setupEndUs: number;
+      formalStartUs: number;
+      formalEndUs: number;
+      hasUncertainObservation: boolean;
+    };
     expectedConditionalBoundedRangeUs: {
       exactRangeUs: { startUs: number; endUs: number };
       renderRangeUs: { startUs: number; endUs: number };
@@ -78,7 +99,14 @@ const diagnostics = JSON.parse(fs.readFileSync(diagnosticsPath, 'utf8')) as {
     };
     tail: { decision: string; uncertaintyUs: { startUs: number; endUs: number } };
   };
-  s04: { headFailure: { code: string; message: string } };
+  s04: {
+    initialHeadFailure: { code: string; message: string };
+    recoveredBy: string;
+    retry: {
+      headDecision: string | null;
+      headObservations: Array<{ state: string; startUs: number; endUs: number }>;
+    };
+  };
 };
 const sanitization = JSON.parse(fs.readFileSync(path.join(runRoot, 'sanitization.json'), 'utf8')) as {
   passed: boolean;
@@ -90,7 +118,7 @@ assert.deepEqual(beforeAfter.runs, [
   'luna08-20261117-08',
   'luna08-20261117-09',
 ]);
-assert.equal(comparison.mediaSummary.previewCount, 12);
+assert.equal(comparison.mediaSummary.previewCount, 14);
 assert.equal(comparison.mediaSummary.allDecodeNow, true);
 assert.equal(comparison.mediaSummary.allVideoDurationsWithinOneFrame, true);
 assert.equal(comparison.mediaSummary.allCoordinateFramesMatch, true);
@@ -103,11 +131,11 @@ const s03 = comparison.samples.find(sample => sample.sampleId === 'S03');
 const s04 = comparison.samples.find(sample => sample.sampleId === 'S04');
 assert.deepEqual(s02?.ranges.exact, { startUs: 1_000_000, endUs: 6_503_000 });
 assert.deepEqual(s03?.ranges.exact, { startUs: 1_000_000, endUs: 7_803_000 });
-assert.equal(s04?.status, 'needs_evidence');
-assert.equal(s04?.ranges.exact, null);
+assert.equal(s04?.status, 'complete');
+assert.deepEqual(s04?.ranges.exact, { startUs: 1_000_000, endUs: 5_403_000 });
 
-assert.equal(beforeAfter.callSummaries[2].modelHttpAttempts, 19);
-assert.equal(beforeAfter.callSummaries[2].modelHttp200, 18);
+assert.equal(beforeAfter.callSummaries[2].modelHttpAttempts, 20);
+assert.equal(beforeAfter.callSummaries[2].modelHttp200, 19);
 assert.equal(beforeAfter.callSummaries[2].modelHttp502, 1);
 assert.equal(beforeAfter.callSummaries[2].retriesAboveOneAttemptPerStage, 0);
 assert.equal(beforeAfter.s02.rawHeadEndpointUs, 0);
@@ -131,9 +159,21 @@ assert.equal(diagnostics.s03.transition.uncertain.endUs, 8_803_000);
 assert.equal(diagnostics.s03.transition.after.state, 'release');
 assert.deepEqual(diagnostics.s03.tail.uncertaintyUs, { startUs: 8_803_000, endUs: 8_903_000 });
 assert.equal(diagnostics.s03.tail.decision, 'trim');
-assert.equal(beforeAfter.s04.headStatus, 'failed');
-assert.equal(beforeAfter.s04.finalRangeUs, null);
-assert.equal(beforeAfter.s04.failClosedWithoutFabricatedRange, true);
+assert.equal(beforeAfter.s04.headStatus, 'complete');
+assert.deepEqual(beforeAfter.s04.finalRangeUs, { startUs: 1_000_000, endUs: 5_403_000 });
+assert.deepEqual(beforeAfter.s04.renderRangeUs, { startUs: 1_000_000, endUs: 5_400_000 });
+assert.equal(beforeAfter.s04.failClosedWithoutFabricatedRange, false);
+assert.equal(beforeAfter.s04.recoveredBy, 'run09-retry1');
+assert.equal(beforeAfter.s04.retry.success, true);
+assert.equal(beforeAfter.s04.retry.headDecision, 'trim');
+assert.equal(beforeAfter.s04.retry.headEndpointUs, 1_000_000);
+assert.deepEqual(beforeAfter.s04.headTransition, {
+  setupStartUs: 0,
+  setupEndUs: 1_000_000,
+  formalStartUs: 1_000_000,
+  formalEndUs: 3_000_000,
+  hasUncertainObservation: false,
+});
 assert.deepEqual(beforeAfter.s04.expectedConditionalBoundedRangeUs.exactRangeUs, {
   startUs: 1_900_000,
   endUs: 5_303_000,
@@ -143,7 +183,10 @@ assert.deepEqual(beforeAfter.s04.expectedConditionalBoundedRangeUs.renderRangeUs
   endUs: 5_280_000,
 });
 assert.equal(beforeAfter.s04.expectedConditionalBoundedRangeUs.applicable, false);
-assert.match(diagnostics.s04.headFailure.message, /HTTP 502/);
+assert.match(diagnostics.s04.initialHeadFailure.message, /HTTP 502/);
+assert.equal(diagnostics.s04.recoveredBy, 'run09-retry1');
+assert.equal(diagnostics.s04.retry.headDecision, 'trim');
+assert.equal(diagnostics.s04.retry.headObservations.some(item => item.state === 'uncertain'), false);
 assert.ok(Math.abs(beforeAfter.humanReference.latestExactMae - 0.08425) < 1e-9);
 assert.equal(beforeAfter.humanReference.newHumanLabels, 0);
 assert.equal(beforeAfter.priorEvidencePreservation.unchanged, true);
@@ -151,12 +194,13 @@ assert.equal(sanitization.passed, true);
 assert.deepEqual(sanitization.forbiddenTokensFound, []);
 
 assert.match(html, /Run 07 → 08 → 09/);
-assert.match(html, /19 Luna attempts · 18 × 200/);
+assert.match(html, /20 Luna attempts · 19 × 200/);
 assert.match(html, /S02 final start 1\.000s/);
 assert.match(html, /S03 actual 1\.000–7\.803s/);
-assert.match(html, /S04 head 502/);
+assert.match(html, /S04 recovered 1\.000–5\.403s/);
+assert.match(html, /S04 child retry recovery/);
 assert.match(html, /本次不是人工切点验收通过/);
-assert.equal((html.match(/<video\b/g) ?? []).length, 34);
+assert.equal((html.match(/<video\b/g) ?? []).length, 36);
 for (const media of html.matchAll(/src="((?:media|real-run)\/[^"]+\.mp4)"/g)) {
   assert.equal(fs.existsSync(path.join(root, media[1])), true,
     `HTML points to missing media: ${media[1]}`);
@@ -172,7 +216,10 @@ assert.match(report, /1\.000–7\.703s/);
 assert.match(report, /1\.000–7\.680s/);
 assert.match(report, /1\.900–5\.303s/);
 assert.match(report, /1\.920–5\.280s/);
-assert.match(report, /S04 fail closed/);
+assert.match(report, /S04 已由同一隔离项目内的 `run09-retry1` 恢复/);
+assert.match(report, /S04 子尝试/);
+assert.match(report, /1\.000–5\.403s/);
+assert.match(report, /1\.000–5\.400s/);
 assert.match(report, /HTTP 502/);
 assert.match(report, /0\.08425/);
 assert.match(report, /两条旧人工范围/);
@@ -184,5 +231,9 @@ assert.match(report, /04–08 的 72 个证据文件/);
 const stageText = fs.readFileSync(path.join(runRoot, 'stage-observations.json'), 'utf8');
 assert.doesNotMatch(stageText, /"systemPrompt"|"userPrompt"/);
 assert.doesNotMatch(stageText, /q-signature=|Authorization: Bearer/);
+assert.equal(
+  JSON.parse(fs.readFileSync(path.join(retryRoot, 'retry-result.json'), 'utf8')).success,
+  true,
+);
 
 console.log('luna 08 run 09: three-run ranges, S02/S03/S04 diagnosis, media and preservation present');
