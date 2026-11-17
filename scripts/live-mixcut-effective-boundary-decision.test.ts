@@ -143,6 +143,39 @@ const visualT02 = decideLunaMaterialBoundary({
 assert.equal(visualT02.status, 'complete');
 assert.deepEqual(visualT02.finalRangeUs, { startUs: 3_400_000, endUs: 7_000_000 });
 
+const s02Shaped = decideLunaMaterialBoundary({
+  ...visualEvidence(800_000, 7_500_000, 8_720_000),
+  coarseLocation: {
+    ...visualEvidence(0, 8_620_000, 8_720_000).coarseLocation,
+    rangeUs: { startUs: 0, endUs: 8_620_000 },
+  },
+  voice: { status: 'no', source: 'vision_observation' },
+  plannedLine: null,
+  speech: { status: 'no_audio_stream' },
+});
+assert.equal(s02Shaped.status, 'complete');
+assert.deepEqual(s02Shaped.finalRangeUs, { startUs: 1_000_000, endUs: 6_500_000 },
+  'a 0.8s head refinement is already covered by the mandatory one-second inset and must not be applied twice');
+assert.equal(s02Shaped.facts?.startReview.endpointUs, 800_000,
+  'the raw head-review endpoint remains preserved for audit');
+assert.equal(s02Shaped.facts?.edges.start.basisUs, 0,
+  'the deterministic guard uses the video edge as the basis after collapsing the redundant trim');
+assert.match(s02Shaped.warnings.join('\n'), /强制 1 秒内缩/);
+assert.match(s02Shaped.warnings.join('\n'), /原始复核值保留/);
+
+const clearSetupTrim = decideLunaMaterialBoundary({
+  ...visualEvidence(1_200_000, 7_500_000, 8_720_000),
+  voice: { status: 'no', source: 'vision_observation' },
+  plannedLine: null,
+  speech: { status: 'no_audio_stream' },
+});
+assert.equal(clearSetupTrim.status, 'complete');
+assert.equal(clearSetupTrim.facts?.edges.start.basisUs, 1_200_000);
+assert.deepEqual(clearSetupTrim.finalRangeUs, { startUs: 2_200_000, endUs: 6_500_000 },
+  'a clear 1.2s setup trim remains governed by its endpoint review');
+assert.doesNotMatch(clearSetupTrim.warnings.join('\n'), /强制 1 秒内缩/,
+  'the redundant-head-trim guard must not rewrite clear setup trims');
+
 const asrReference = {
   kind: 'asr' as const,
   method: 'formula-source-speech/1',
@@ -340,6 +373,21 @@ assert.equal(endOnly.route, 'non_speech_mixed_commands');
 assert.deepEqual(endOnly.finalRangeUs, { startUs: 1_000_000, endUs: 8_400_000 },
   '只有停拍口令时，入点仍按 Luna 复核加一秒');
 assert.deepEqual([endOnly.facts?.edges.start.offsetUs, endOnly.facts?.edges.end.offsetUs], [1_000_000, 0]);
+
+const endOnlyWithRedundantHead = decideLunaMaterialBoundary({
+  ...commandSpeech('产品展示. OK cut.', [
+    { text: '产品展示', startUs: 1_000_000, endUs: 8_000_000 },
+    { text: 'OKcut', startUs: 8_400_000, endUs: 8_800_000 },
+  ]),
+  startReview: {
+    ...visualEvidence(800_000, 9_000_000, 10 * US).startReview,
+    endpointUs: 800_000,
+  },
+});
+assert.deepEqual(endOnlyWithRedundantHead.finalRangeUs, { startUs: 1_000_000, endUs: 8_400_000 },
+  'the redundant head guard also applies when only the tail is command-controlled');
+assert.equal(endOnlyWithRedundantHead.facts?.edges.start.basisUs, 0);
+assert.match(endOnlyWithRedundantHead.warnings.join('\n'), /强制 1 秒内缩/);
 
 const ordinaryWords = decideLunaMaterialBoundary(commandSpeech(
   '好舒服。OK。准备开始。',

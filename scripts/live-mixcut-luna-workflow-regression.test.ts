@@ -843,16 +843,16 @@ try {
   const shortPlans = new Map<string, StagePlan>([[
     'P14_极短.mp4',
     {
-      coarse: { startUs: 500_000, endUs: 2_900_000 },
-      head: { endpointUs: 500_000 },
-      tail: { endpointUs: 2_900_000 },
+      coarse: { startUs: 0, endUs: 2_400_000 },
+      head: { endpointUs: 0 },
+      tail: { endpointUs: 2_400_000 },
     },
   ]]);
   const shortNotes = await analyzeBinding(shortBatch, shortVideo.binding.id,
     fixtureStages({ prepare: 0, coarse: 0, head: 0, tail: 0 }, shortPlans));
   const shortFacts = shortNotes.items[0].analysis?.boundary?.automaticFacts;
   assert.equal(shortFacts?.status, 'needs_manual');
-  assert.deepEqual(shortFacts?.finalRangeUs, { startUs: 1_500_000, endUs: 1_900_000 });
+  assert.deepEqual(shortFacts?.finalRangeUs, { startUs: 1_000_000, endUs: 1_400_000 });
   assert.equal(shortFacts?.renderRangeUs, null);
   assert.match(shortFacts?.pendingReasons.join('\n') ?? '', /13 个完整输出帧/);
   assert.deepEqual([shortNotes.items[0].analysis?.usableInUs, shortNotes.items[0].analysis?.usableOutUs], [0, 0]);

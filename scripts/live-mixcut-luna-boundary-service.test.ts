@@ -207,6 +207,39 @@ try {
   assert.equal(Object.hasOwn(coarse.cacheIdentity ?? {}, 'source'), false,
     'content cache identity must not include source path, size or mtime');
 
+  const provisionalCoarse = {
+    ...coarse,
+    status: 'uncertain' as const,
+    evidence: {
+      ...coarse.evidence!,
+      rangeStatus: 'uncertain' as const,
+      rangeUs: { startUs: 0, endUs: 1_100_000 },
+    },
+    warnings: ['模型粗定位状态为 uncertain，范围仅作为临时候选；必须由入点/出点复核决定最终边界'],
+  };
+  let provisionalProviderCalls = 0;
+  const provisionalStages = createLunaBoundaryStages({
+    provider,
+    loadStage: async identity => identity.key === provisionalCoarse.cacheIdentity?.key
+      ? provisionalCoarse : null,
+    complete: async () => {
+      provisionalProviderCalls += 1;
+      throw new Error('provisional coarse cache hit must not call the provider');
+    },
+  });
+  const provisionalPrepared = await provisionalStages.prepareVideo({ filePath: file });
+  const provisionalCached = await provisionalStages.locateCoarse({
+    prepared: provisionalPrepared,
+    cacheDir: path.join(root, 'cache-provisional-hit'),
+    projectTaskScope: 'task:fixture',
+    contentFingerprint: 'content-fixture',
+    speechReference: speech,
+  });
+  assert.equal(provisionalCached.status, 'uncertain');
+  assert.deepEqual(provisionalCached.evidence?.rangeUs, { startUs: 0, endUs: 1_100_000 });
+  assert.equal(provisionalProviderCalls, 0,
+    'a structurally valid provisional coarse fact must be reusable without a provider call');
+
   const replacementPath = path.join(root, 'same-content-different-source.bin');
   fs.writeFileSync(replacementPath, 'not a video: a cache hit must not invoke ffmpeg');
   const replacementPrepared = structuredClone(cachedPrepared);

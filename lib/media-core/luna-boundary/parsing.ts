@@ -158,11 +158,14 @@ export function parseLunaCoarseResponse(raw: unknown, input: {
   const confidence = typeof range.confidence === 'number' && Number.isFinite(range.confidence)
     && range.confidence >= 0 && range.confidence <= 1 ? range.confidence : null;
   if (confidence === null) return failed(failure('invalid_response', '粗定位 confidence 非法'));
-  const warnings = rangeStatus === 'confident' ? [] : [`模型粗定位状态为 ${rangeStatus}，不生成可用候选范围`];
+  const warnings = rangeStatus === 'confident' ? []
+    : rangeStatus === 'uncertain'
+      ? ['模型粗定位状态为 uncertain，范围仅作为临时候选；必须由入点/出点复核决定最终边界']
+      : [`模型粗定位状态为 ${rangeStatus}，不生成可用候选范围`];
   const evidence: LunaCoarseEvidence = {
     summary,
     cameraSegments,
-    rangeUs: rangeStatus === 'confident' ? rangeUs : null,
+    rangeUs: rangeStatus === 'confident' || rangeStatus === 'uncertain' ? rangeUs : null,
     rangeStatus,
     inBoundary: inBoundary.boundary!,
     outBoundary: outBoundary.boundary!,

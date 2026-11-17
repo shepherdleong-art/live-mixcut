@@ -166,3 +166,11 @@ node scripts/luna-08-report.ts
 - 本地当前集成 tip `spec/luna-material-boundaries` = `82bb241`，是本分支接受运行提交的祖先。`git merge --no-ff spec/luna-material-boundaries` 返回 `Already up to date.`，无需伪造合并提交。
 - 合并检查后重跑：`npm run typecheck` 通过；4 个改动脚本的定向 ESLint `0 errors, 0 warnings`；ticket 08 五个定向测试 `5/5 通过`（整链回归 40 秒）。
 - 本地 headless Chromium 打开 `index.html`：35 个 video 元素、0 个媒体加载错误；S03 失败文本可见。截图见 `real-run/authorized-luna08-20261117-07/html-top.png`、`html-s03.png`。
+
+2026-11-17 S02/S03 受控质量修复：
+
+- 已用授权真实运行的阶段事实复现：S02 入点复核 `0.800s` 被再叠加强制一秒后成为 `1.800s`；S03 粗定位 `uncertain` 但范围 `2.252–8.936667s` 结构合法，旧流程却未生成候选范围或端点复核。
+- 修复以受控阶段事实验证：S02 形状精确入点改为 `1.000s`，原始 `0.800s` 复核证据保留并记录纠正 warning；`1.200s` 清晰准备段仍得到 `2.200s`。S03 形状现在触发两端复核，受控成功结果为 `1.000–7.800s`；复核不确定、失败或缺候选范围时仍 fail closed。
+- 临时候选可写读阶段缓存并复用；`luna-edge-prompt/2`、`luna-boundary-parser/2`、`formula-luna-binding-final/2` 使旧阶段/最终缓存失效。详情见 `docs/verification/luna-boundary-quality-fixes.md`。
+- 本次没有发出真实 provider/ASR 请求，没有改写历史原始响应或运行证据。S03 真实新端点范围和 S02 真实重跑仍未验证；本票继续 `Execution: claimed`，上述真实效果项仍不能勾选。
+- 提交 `0985aa6` 后合并当前 `spec/luna-material-boundaries` tip `0db0b3b` 返回 `Already up to date.`。合并后 `npm run typecheck`、定向 ESLint 和 15 个聚焦边界测试均通过（`15/15`）；生产构建也通过，剩余两条 Turbopack NFT tracing 为仓库既存警告。

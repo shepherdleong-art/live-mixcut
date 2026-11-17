@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
-import type { LunaMotionEvidence, LunaSpeechReference } from '../lib/media-core/luna-boundary/contracts.ts';
+import {
+  LUNA_ENDPOINT_PROMPT_METHOD,
+  LUNA_PARSER_METHOD,
+  type LunaMotionEvidence,
+  type LunaSpeechReference,
+} from '../lib/media-core/luna-boundary/contracts.ts';
 import {
   buildLunaCoarsePrompt,
   buildLunaEndpointPrompt,
@@ -78,6 +83,11 @@ assert.match(headPrompt, /只提供该端自己的密集窗口/);
 assert.match(headPrompt, /ASR 文本参考，不是实听/);
 assert.match(headPrompt, /你没有听到音频/);
 assert.match(headPrompt, /"missingReason":"可跟踪角点不足"/);
+assert.match(headPrompt, /构图和主体已经清楚建立后/, 'endpoint prompt must qualify direction/speed changes');
+assert.match(headPrompt, /实际等待|构图不完整|遮挡|反复调平|明确预卷/,
+  'endpoint prompt must require positive setup evidence instead of ordinary motion changes');
+assert.equal(LUNA_ENDPOINT_PROMPT_METHOD, 'luna-edge-prompt/2');
+assert.equal(LUNA_PARSER_METHOD, 'luna-boundary-parser/2');
 
 const tailPrompt = buildLunaEndpointPrompt({
   edge: 'tail',
@@ -110,6 +120,44 @@ const coarseValid = parseLunaCoarseResponse({
 }, { durationUs: 9 * US, frames });
 assert.equal(coarseValid.status, 'complete');
 assert.deepEqual(coarseValid.evidence?.rangeUs, { startUs: 0, endUs: 7_800_000 });
+
+const coarseProvisional = parseLunaCoarseResponse({
+  summary: '门后推进展示，尾部仍有正式画面',
+  cameraSegments: [{
+    startSec: 0, endSec: 8.936667, state: 'formal', motion: '持续缓慢推进',
+    evidenceFrames: ['F000000', 'F000022', 'F000089'],
+  }],
+  range: { inSec: 2.252, outSec: 8.936667, status: 'uncertain', confidence: 0.55 },
+  inBoundary: {
+    uncertaintySec: [2.2, 2.5], reason: '门框遮挡和构图建立', evidenceFrames: ['F000022', 'F000023'],
+  },
+  outBoundary: {
+    uncertaintySec: [8.8, 8.936667], reason: '尾部仍推进，未见退出', evidenceFrames: ['F000088', 'F000089'],
+  },
+  limitations: ['开头建立段不确定'],
+}, { durationUs: 8_936_667, frames });
+assert.equal(coarseProvisional.status, 'uncertain');
+assert.equal(coarseProvisional.evidence?.rangeStatus, 'uncertain');
+assert.deepEqual(coarseProvisional.evidence?.rangeUs, { startUs: 2_252_000, endUs: 8_936_667 },
+  'an uncertain but structurally valid range must remain a provisional endpoint-review candidate');
+assert.match(coarseProvisional.warnings.join('\n'), /临时候选.*复核/,
+  'provisional range warning must state that endpoint reviews still decide the boundary');
+
+const coarseNoUsable = parseLunaCoarseResponse({
+  summary: '没有明确正式范围',
+  cameraSegments: [{
+    startSec: 0, endSec: 9, state: 'uncertain', motion: '看得不清',
+    evidenceFrames: ['F000000', 'F000089'],
+  }],
+  range: { inSec: 2.252, outSec: 8.936667, status: 'no_usable', confidence: 0.2 },
+  inBoundary: { uncertaintySec: [2.2, 2.5], reason: '门框遮挡', evidenceFrames: ['F000022', 'F000023'] },
+  outBoundary: { uncertaintySec: [8.8, 8.936667], reason: '末帧', evidenceFrames: ['F000088', 'F000089'] },
+  limitations: [],
+}, { durationUs: 9 * US, frames });
+assert.equal(coarseNoUsable.evidence?.rangeStatus, 'no_usable');
+assert.equal(coarseNoUsable.evidence?.rangeUs, null,
+  'no_usable must never become an endpoint-review candidate');
+assert.match(coarseNoUsable.warnings.join('\n'), /不生成可用候选范围/);
 
 const coarseInvalid = parseLunaCoarseResponse({
   summary: '越界',

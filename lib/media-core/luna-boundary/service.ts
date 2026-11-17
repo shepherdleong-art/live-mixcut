@@ -536,7 +536,11 @@ export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): Lun
           asrEvidenceIdentityJson: input.asrEvidenceIdentityJson, asrCleaningMethod: input.asrCleaningMethod,
         });
         const cached = await runtime.loadStage?.(identity);
-        if (cached && cached.stage === 'coarse' && cached.status === 'complete'
+        const cachedCoarseUsable = cached?.stage === 'coarse'
+          && (cached.status === 'complete'
+            || cached.status === 'uncertain' && cached.evidence?.rangeStatus === 'uncertain'
+              && Boolean(cached.evidence.rangeUs));
+        if (cached && cachedCoarseUsable
           && cached.cacheIdentity?.key === identity.key
           && cached.cacheIdentity.method === identity.method) {
           input.signal?.throwIfAborted();
