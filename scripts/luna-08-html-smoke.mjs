@@ -6,11 +6,11 @@ import { chromium } from 'playwright';
 const evidenceRoot = path.resolve(
   process.env.LUNA08_EVIDENCE_DIR ?? 'docs/verification/luna-08-real-material-validation',
 );
-const runId = process.env.LUNA08_ACCEPTED_RUN_ID ?? 'luna08-20261117-09';
+const runId = process.env.LUNA08_ACCEPTED_RUN_ID ?? 'luna08-20261117-10';
 const rerunRoot = process.env.LUNA08_RUN_EVIDENCE_ROOT
   ? path.resolve(process.env.LUNA08_RUN_EVIDENCE_ROOT)
   : path.join(evidenceRoot, 'real-run', `authorized-${runId}`);
-const expectedVideoCount = Number(process.env.LUNA08_EXPECTED_HTML_VIDEOS ?? 36);
+const expectedVideoCount = Number(process.env.LUNA08_EXPECTED_HTML_VIDEOS ?? 46);
 
 const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
