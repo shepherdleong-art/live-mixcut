@@ -1,0 +1,506 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Luna 08 人工标注 · 确认版</title>
+<style>
+  :root{--bg:#f5f2ec;--card:#fffdf9;--ink:#1f2933;--muted:#6b7280;--line:#e0d9cb;--teal:#0f766e;--teal-soft:#d8f0ea;--amber:#b45309;--amber-soft:#fdf3e3;--red:#b42318;--green:#177245}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+  button,input,select,textarea{font:inherit;color:inherit}
+  .bar{position:sticky;top:0;z-index:10;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;padding:10px 20px;background:rgba(255,253,249,.96);border-bottom:1px solid var(--line);backdrop-filter:blur(8px)}
+  .bar h1{margin:0;font-size:16px}
+  .meter{flex:1;min-width:170px;max-width:300px}
+  .meter-top{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-bottom:3px}
+  .track{height:7px;border-radius:99px;background:#e7e1d4;overflow:hidden}
+  .fill{height:100%;width:0;background:var(--teal);transition:width .2s}
+  .buttons{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
+  .btn{border:1px solid var(--line);background:#fff;border-radius:7px;padding:6px 11px;font-size:13px;cursor:pointer}
+  .btn:hover{background:#faf7f0}
+  .btn.primary{background:var(--teal);border-color:var(--teal);color:#fff}
+  .btn.primary:hover{background:#0b5f58}
+  .btn.danger{color:var(--red);border-color:#e8bdb8}
+  .save-state{font-size:11px;color:var(--muted)}
+  main{max-width:980px;margin:0 auto;padding:16px 16px 80px}
+  .intro{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin-bottom:14px;font-size:13px;color:var(--muted)}
+  .intro b{color:var(--ink)}
+  .who{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:10px}
+  .who label{font-size:12px;color:var(--muted)}
+  .who input{border:1px solid #cfc7b8;border-radius:6px;padding:5px 8px;background:#fff}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px 16px;margin-bottom:14px;box-shadow:0 1px 3px rgba(31,41,51,.05);scroll-margin-top:80px}
+  .card.done{border-color:#9ad3c3;background:#fcfffd}
+  .head{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline}
+  .tag{background:var(--teal-soft);color:#0b5f58;border-radius:99px;padding:1px 9px;font-size:12px;font-weight:700}
+  .head h2{margin:0;font-size:16px}
+  .dur{color:var(--muted);font-size:12px;margin-left:auto}
+  .video-wrap{position:relative;margin-top:10px;background:#111;border-radius:8px;overflow:hidden}
+  video{display:block;width:100%;max-height:400px;background:#111}
+  .timeline{margin-top:10px}
+  .slider-row{display:grid;grid-template-columns:58px 1fr 76px;gap:8px;align-items:center;margin-top:4px}
+  .slider-row label{font-size:12px;font-weight:650}
+  .slider-row .val{font:12px ui-monospace,Consolas,monospace;text-align:right}
+  input[type=range]{width:100%;accent-color:var(--teal)}
+  .play-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+  .play-row .now{font:12px ui-monospace,Consolas,monospace;color:var(--muted)}
+  .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px;margin-top:12px}
+  .f{display:flex;flex-direction:column;gap:3px;min-width:0}
+  .f.full{grid-column:1/-1}
+  .f label{font-size:12px;font-weight:650;color:#475467}
+  .f .hint{font-size:11px;color:var(--muted);font-weight:400}
+  input[type=text],input[type=date],select,textarea{width:100%;border:1px solid #cfc7b8;border-radius:6px;padding:6px 8px;background:#fff;outline:none}
+  input:focus,select:focus,textarea:focus{border-color:var(--teal);box-shadow:0 0 0 3px rgba(15,118,110,.1)}
+  textarea{min-height:44px;resize:vertical}
+  .seg{display:flex;flex-wrap:wrap;gap:6px}
+  .seg label{display:inline-flex;gap:5px;align-items:center;font-size:13px;font-weight:400;border:1px solid var(--line);border-radius:99px;padding:4px 10px;cursor:pointer;background:#fff}
+  .seg input{accent-color:var(--teal)}
+  .candidate{background:var(--amber-soft);border:1px solid #eccf9e;border-radius:8px;padding:10px 12px;margin-top:10px;font-size:13px}
+  .candidate h4{margin:0 0 6px;font-size:13px;color:#7a4a10}
+  .candidate code{background:#fff6e6;padding:1px 5px;border-radius:4px;font-size:12px}
+  .confirm{display:inline-flex;gap:7px;align-items:center;margin-top:8px;font-size:13px;font-weight:600;color:#7a4a10;cursor:pointer}
+  .confirm input{width:16px;height:16px;accent-color:var(--teal)}
+  .status{margin-top:8px;font-size:12px;min-height:17px;color:var(--muted)}
+  .status.ok{color:var(--green)}
+  .status.err{color:var(--red)}
+  .sec{margin:26px 0 10px}
+  .sec h2{margin:0;font-size:17px}
+  .sec p{margin:3px 0 0;font-size:12px;color:var(--muted)}
+  .promo{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+  .promo .fields{margin-top:0}
+  .toast{position:fixed;right:18px;bottom:18px;z-index:50;background:#1f2933;color:#fff;padding:9px 13px;border-radius:7px;font-size:13px;opacity:0;transform:translateY(6px);pointer-events:none;transition:.2s}
+  .toast.show{opacity:1;transform:none}
+  .toast.err{background:var(--red)}
+  @media(max-width:720px){.fields{grid-template-columns:1fr}.slider-row{grid-template-columns:48px 1fr 70px}.dur{margin-left:0}}
+</style>
+</head>
+<body>
+
+<div class="bar">
+  <h1>Luna 08 人工标注 · 确认版</h1>
+  <div class="meter">
+    <div class="meter-top"><span id="progressText">0 / 11</span><span class="save-state" id="saveState">草稿未保存</span></div>
+    <div class="track"><div class="fill" id="fill"></div></div>
+  </div>
+  <div class="buttons">
+    <button class="btn primary" id="exportCsv">导出 CSV</button>
+    <button class="btn" id="exportJson">导出 JSON</button>
+    <button class="btn danger" id="clearBtn">清空</button>
+  </div>
+</div>
+
+<main>
+  <div class="intro">
+    <b>已恢复你上次填的内容：</b>入出点、口播判断、正式状态说明都在。现在只需确认少量结构性字段。
+    <br>黄框是机器候选（来自 ASR），<b>必须你亲自核对后勾选</b>；不对就直接改文字再勾。
+    <div class="who">
+      <label>审核人 <input id="whoInput" type="text" placeholder="姓名/工号"></label>
+      <label>日期 <input id="dateInput" type="date"></label>
+      <button class="btn" id="applyWho">应用到全部</button>
+      <span class="save-state">草稿自动保存在本机浏览器</span>
+    </div>
+  </div>
+  <section id="cards"></section>
+
+  <div class="sec">
+    <h2>促销证据（Ticket 09）</h2>
+    <p>至少一条真实明确促销正例；负例写“猜多少钱／省3000”这类困难样本即可。</p>
+  </div>
+  <div class="promo">
+    <div class="fields">
+      <div class="f">
+        <label>类型</label>
+        <select id="promoRole">
+          <option value="positive">真实正例（有视频）</option>
+          <option value="negative">真实负例（有视频）</option>
+          <option value="copy_only">只有话术示例（无视频，不计召回）</option>
+        </select>
+      </div>
+      <div class="f"><label>文件路径 <span class="hint">只有话术示例时可留空</span></label><input id="promoPath" type="text" placeholder="视频路径"></div>
+      <div class="f"><label>促销子类</label>
+        <select id="promoSubtype"><option value="">—</option><option>优惠</option><option>券</option><option>立减</option><option>到手价</option><option>购买行动</option><option>其他</option></select>
+      </div>
+      <div class="f"><label>证据来源</label>
+        <select id="promoSource"><option>画面+实际 ASR</option><option>画面</option><option>实际 ASR</option></select>
+      </div>
+      <div class="f full"><label>台词逐字</label><textarea id="promoTranscript" placeholder="你实际听到的促销台词，或计划使用的促销话术"></textarea></div>
+      <div class="f full"><label>画面证据</label><textarea id="promoVisual" placeholder="画面里的优惠、券、价格或购买行动"></textarea></div>
+      <div class="f full"><label>结论／理由</label><textarea id="promoReason" placeholder="正例写为什么是促销；负例写为什么不是"></textarea></div>
+    </div>
+    <p><button class="btn" id="exportPromo">导出促销 CSV</button></p>
+  </div>
+</main>
+
+<div class="toast" id="toast"></div>
+<script type="application/json" id="data">{"generatedAt":"2026-11-17T08:42:08.411Z","source":"Edge draft recovered from 085511.log (2026-11-17)","samples":[{"item":{"id":"N01","file":"N01.mp4","title":"长开头调机位","dur":9.427528},"row":{"inSec":1.88,"outSec":7.59,"speech":"no","formal":"遮挡其实是前景来的，这个可以用","exclude":"","startCmd":"","endCmd":"","transcript":"","removed":"","verdict":"","usable":"yes","unusableReason":"","reviewedBy":"","reviewedAt":"2026-11-17"}},{"item":{"id":"N02","file":"N02.mp4","title":"尾部松手／收机","dur":9.02},"row":{"inSec":1.75,"outSec":7.48,"speech":"no","formal":"持续、稳定地运镜，展示靠包。前面在调整运镜，后面已经拍完要站起身，所以不用了","exclude":"","startCmd":"","endCmd":"","transcript":"","removed":"","verdict":"","usable":"yes","unusableReason":"","reviewedBy":"","reviewedAt":"2026-11-17"}},{"item":{"id":"N03","file":"N03.mp4","title":"正常平稳运镜","dur":7.287256},"row":{"inSec":1.43,"outSec":5.85,"speech":"no","formal":"开头调整一下，然后才是真正平稳运镜，结尾我很明显往后拉了一下，那就是不要的部分","exclude":"","startCmd":"","endCmd":"","transcript":"","removed":"","verdict":"","usable":"yes","unusableReason":"","reviewedBy":"","reviewedAt":"2026-11-17"}},{"item":{"id":"N04","file":"N04.mp4","title":"静止展示／自然起落幅","dur":10.56},"row":{"inSec":3.25,"outSec":8.9,"speech":"no","formal":"看到手开始，手离开结束","exclude":"","startCmd":"","endCmd":"","transcript":"","removed":"","verdict":"","usable":"yes","unusableReason":"","reviewedBy":"","reviewedAt":"2026-11-17"}},{"item":{"id":"N05","file":"N05.mp4","title":"双端现场口令","dur":12.955011,"commands":true},"row":{"inSec":1.2,"outSec":11.44,"speech":"no","formal":"开头讲了321，然后才开始跳。结尾说了好的cut，那就不要了","exclude":"","startCmd":"三秒走 | 380 | 1060","endCmd":"卡 | 12080 | 12160","transcript":"","removed":"","verdict":"","usable":"yes","unusableReason":"","reviewedBy":"","reviewedAt":"2026-11-17","startCandidates":[{"text":"三秒走","startMs":380,"endMs":1060}],"endCandidates":[{"text":"卡","startMs":12080,"endMs":12160}],"commandConfirmed":false}},{"item":{"id":"N06","file":"N06.mp4","title":"仅开拍口令","dur":9.989955,"commands":true},"row":{"inSec":3.88,"outSec":8.11,"speech":"no","formal":"321走开始，嗯嗯OK结束","exclude":"","startCmd":"三二一开 | 290 | 1090","endCmd":"","transcript":"","removed":"","verdict":"","usable":"yes","unusableReason":"","reviewedBy":"","reviewedAt":"2026-11-17","startCandidates":[{"text":"三二一开","startMs":290,"endMs":1090}],"endCandidates":[],"commandConfirmed":false}},{"item":{"id":"N07","file":"N07.mp4","title":"仅停拍口令","dur":6.636667,"commands":true},"row":{"inSec":1.96,"outSec":5.28,"speech":"yes","formal":"开头321来。结尾OK","exclude":"","startCmd":"","endCmd":"OK | 5590 | 6110","transcript":"","removed":"","verdict":"","usable":"yes","unusableReason":"","reviewedBy":"","reviewedAt":"2026-11-17","startCandidates":[],"endCandidates":[{"text":"OK","startMs":5590,"endMs":6110}],"commandConfirmed":false}},{"item":{"id":"N08","file":"N08.mp4","title":"极短镜头","dur":0.48,"short":true},"row":{"inSec":0,"outSec":0.46,"speech":"no","formal":"","exclude":"","startCmd":"","endCmd":"","transcript":"","removed":"","verdict":"","usable":"no","unusableReason":"0.4秒，估计是废片","reviewedBy":"","reviewedAt":"2026-11-17"}},{"item":{"id":"N09","file":"N10c.mp4","title":"无口令口播","dur":6.72,"listening":true},"row":{"inSec":1.4,"outSec":5.46,"speech":"yes","formal":"你选对入点出点没问题","exclude":"","startCmd":"","endCmd":"","transcript":"正在选客厅沙发的，这条看完能省3000。","removed":"—","verdict":"通过","usable":"yes","unusableReason":"","reviewedBy":"","reviewedAt":"2026-11-17","transcriptCandidate":"正在选客厅沙发的，这条看完能省3000。","removedCandidate":"—","listenConfirmed":false}},{"item":{"id":"N10a","file":"N10a.mp4","title":"ASR 听看 · 价格钩子","dur":7.68,"listening":true},"row":{"inSec":2.15,"outSec":6.22,"speech":"yes","formal":"你选的没问题，按口播声音来","exclude":"","startCmd":"","endCmd":"","transcript":"三二一开始。这沙发啊，看着像一万块的，其实你猜多少钱？好，OK。","removed":"三二一开始；好；OK","verdict":"通过","usable":"yes","unusableReason":"","reviewedBy":"","reviewedAt":"2026-11-17","transcriptCandidate":"三二一开始。这沙发啊，看着像一万块的，其实你猜多少钱？好，OK。","removedCandidate":"三二一开始；好；OK","listenConfirmed":false}},{"item":{"id":"N10b","file":"N10b.mp4","title":"ASR 听看 · 痛点","dur":6.72,"listening":true},"row":{"inSec":1.86,"outSec":5.39,"speech":"yes","formal":"有听到321开始，然后女生开始口播","exclude":"","startCmd":"","endCmd":"","transcript":"三二一开始。买沙发踩过坑的先别划走。OK.","removed":"三二一开始；OK","verdict":"通过","usable":"yes","unusableReason":"","reviewedBy":"","reviewedAt":"2026-11-17","transcriptCandidate":"三二一开始。买沙发踩过坑的先别划走。OK.","removedCandidate":"三二一开始；OK","listenConfirmed":false}}]}</script>
+<script>
+(() => {
+  'use strict';
+  const KEY = 'luna08-annotation-confirm-v1';
+  const PAYLOAD = JSON.parse(document.getElementById('data').textContent);
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+  const today = new Date().toISOString().slice(0, 10);
+  let store = load();
+  let timer = null;
+
+  function load() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(KEY) || 'null');
+      if (parsed && parsed.rows) return parsed;
+    } catch (_) {}
+    return { rows: {}, who: '', promo: {} };
+  }
+  function save() {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      try {
+        localStorage.setItem(KEY, JSON.stringify(store));
+        $('#saveState').textContent = '已保存 ' + new Date().toLocaleTimeString('zh-CN', { hour12: false });
+      } catch (_) { $('#saveState').textContent = '自动保存不可用'; }
+    }, 200);
+  }
+  function stateFor(id) {
+    if (!store.rows[id]) store.rows[id] = {};
+    return store.rows[id];
+  }
+  function esc(v) {
+    return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  function fmt(n) { return Number(n).toFixed(3); }
+
+  function commandsText(list) {
+    return (list || []).map(c => `${c.text} | ${c.startMs} | ${c.endMs}`).join('\n');
+  }
+
+  function card(entry) {
+    const { item, row } = entry;
+    const s = stateFor(item.id);
+    const val = (key, fallback) => s[key] !== undefined ? s[key] : fallback;
+    const speech = val('speech', row.speech || '');
+    const formal = val('formal', row.formal || '');
+    const inSec = Number(val('inSec', row.inSec ?? 0));
+    const outSec = Number(val('outSec', row.outSec ?? item.dur));
+    const startCmd = val('startCmd', row.startCmd || '');
+    const endCmd = val('endCmd', row.endCmd || '');
+    const transcript = val('transcript', row.transcript || '');
+    const removed = val('removed', row.removed || '');
+    const verdict = val('verdict', row.verdict || '');
+    const usable = val('usable', row.usable || 'yes');
+    const unusableReason = val('unusableReason', row.unusableReason || '');
+    const commandConfirmed = Boolean(val('commandConfirmed', false));
+    const listenConfirmed = Boolean(val('listenConfirmed', false));
+
+    const commandBlock = item.commands ? `
+      <div class="candidate">
+        <h4>机器候选（ASR）— 请核对后勾选</h4>
+        ${row.startCandidates?.length ? `<div>开拍：<code>${esc(commandsText(row.startCandidates))}</code></div>` : ''}
+        ${row.endCandidates?.length ? `<div>停拍：<code>${esc(commandsText(row.endCandidates))}</code></div>` : ''}
+        ${!row.startCandidates?.length && !row.endCandidates?.length ? '<div>ASR 没有找到明确口令。</div>' : ''}
+        <label class="confirm"><input type="checkbox" data-flag="commandConfirmed" data-for="${item.id}" ${commandConfirmed ? 'checked' : ''}>我听过并确认上面的口令原文与时间正确</label>
+      </div>
+      <div class="f full"><label>开拍口令 <span class="hint">原文 | 起ms | 止ms</span></label><input type="text" data-field="startCmd" data-for="${item.id}" value="${esc(startCmd)}"></div>
+      <div class="f full"><label>停拍口令 <span class="hint">原文 | 起ms | 止ms</span></label><input type="text" data-field="endCmd" data-for="${item.id}" value="${esc(endCmd)}"></div>
+    ` : '';
+
+    const listenBlock = item.listening ? `
+      <div class="candidate">
+        <h4>机器转写（不是人工真值）— 请听看后勾选</h4>
+        <div><code>${esc(row.transcriptCandidate || '')}</code></div>
+        <div style="margin-top:4px">机器认为被清洗的现场话术：${esc(row.removedCandidate || '—')}</div>
+        <label class="confirm"><input type="checkbox" data-flag="listenConfirmed" data-for="${item.id}" ${listenConfirmed ? 'checked' : ''}>我实际听过，确认正式台词完整、现场话术已排除</label>
+      </div>
+      <div class="f full"><label>实际台词逐字（你听到的）</label><textarea data-field="transcript" data-for="${item.id}">${esc(transcript)}</textarea></div>
+      <div class="f"><label>被清洗的现场话术</label><input type="text" data-field="removed" data-for="${item.id}" value="${esc(removed)}"></div>
+      <div class="f"><label>听看结论</label><select data-field="verdict" data-for="${item.id}">
+        <option value="">—</option>
+        ${['通过', '需修正', '无法判断'].map(v => `<option ${verdict === v ? 'selected' : ''}>${v}</option>`).join('')}
+      </select></div>
+    ` : '';
+
+    return `<article class="card" data-id="${item.id}" id="card-${item.id}">
+      <div class="head">
+        <span class="tag">${item.id}</span>
+        <h2>${esc(item.title)}</h2>
+        <span class="dur">${fmt(item.dur)}s</span>
+      </div>
+      <div class="video-wrap"><video data-video="${item.id}" src="media/${item.file}" preload="metadata" playsinline></video></div>
+      <div class="timeline">
+        <div class="slider-row">
+          <label>入点</label>
+          <input data-in="${item.id}" type="range" min="0" max="${item.dur}" step="0.01" value="${inSec}">
+          <span class="val" data-inval="${item.id}">${fmt(inSec)}s</span>
+        </div>
+        <div class="slider-row">
+          <label>出点</label>
+          <input data-out="${item.id}" type="range" min="0" max="${item.dur}" step="0.01" value="${outSec}">
+          <span class="val" data-outval="${item.id}">${fmt(outSec)}s</span>
+        </div>
+        <div class="play-row">
+          <button class="btn" data-play="${item.id}">▶ 播放所选</button>
+          <span class="now" data-now="${item.id}">0.000s</span>
+        </div>
+      </div>
+      <div class="fields">
+        <div class="f full">
+          <label>对镜口播</label>
+          <div class="seg">
+            ${['yes', 'no', 'unknown'].map(v => `<label><input type="radio" name="sp-${item.id}" data-speech="${item.id}" value="${v}" ${speech === v ? 'checked' : ''}>${v === 'yes' ? '是（口播）' : v === 'no' ? '不是' : '不确定'}</label>`).join('')}
+          </div>
+        </div>
+        <div class="f full">
+          <label>正式状态怎么开始／结束的？</label>
+          <input type="text" data-field="formal" data-for="${item.id}" value="${esc(formal)}">
+        </div>
+        ${item.short ? `
+        <div class="f full">
+          <label>有合法有效片段吗？</label>
+          <div class="seg">
+            <label><input type="radio" name="us-${item.id}" data-usable="${item.id}" value="yes" ${usable === 'yes' ? 'checked' : ''}>有</label>
+            <label><input type="radio" name="us-${item.id}" data-usable="${item.id}" value="no" ${usable === 'no' ? 'checked' : ''}>没有</label>
+          </div>
+        </div>
+        <div class="f full"><label>没有的原因</label><input type="text" data-field="unusableReason" data-for="${item.id}" value="${esc(unusableReason)}"></div>
+        ` : ''}
+        ${commandBlock}
+        ${listenBlock}
+        <div class="f full"><label>必须排除的区间 <span class="hint">起-止，多条用逗号；没有留空</span></label><input type="text" data-field="exclude" data-for="${item.id}" value="${esc(val('exclude', row.exclude || ''))}"></div>
+      </div>
+      <div class="status" data-status="${item.id}"></div>
+    </article>`;
+  }
+
+  function render() {
+    try {
+      $('#cards').innerHTML = PAYLOAD.samples.map(card).join('');
+      bind();
+      refreshAll();
+    } catch (error) {
+      $('#cards').innerHTML = `<div class="intro" style="color:#b42318">页面渲染失败：${esc(error.message)}</div>`;
+      throw error;
+    }
+  }
+
+  function bind() {
+    $$('[data-in]').forEach(el => el.addEventListener('input', () => {
+      const id = el.dataset.in;
+      const s = stateFor(id);
+      let v = Number(el.value);
+      if (v > Number(s.outSec ?? 0) - 0.08) v = Math.max(0, Number(s.outSec ?? 0) - 0.08);
+      s.inSec = +v.toFixed(3);
+      el.value = s.inSec;
+      $(`[data-inval="${id}"]`).textContent = `${fmt(s.inSec)}s`;
+      save(); refresh(id);
+    }));
+    $$('[data-out]').forEach(el => el.addEventListener('input', () => {
+      const id = el.dataset.out;
+      const s = stateFor(id);
+      let v = Number(el.value);
+      if (v < Number(s.inSec ?? 0) + 0.08) v = Number(s.inSec ?? 0) + 0.08;
+      s.outSec = +v.toFixed(3);
+      el.value = s.outSec;
+      $(`[data-outval="${id}"]`).textContent = `${fmt(s.outSec)}s`;
+      save(); refresh(id);
+    }));
+    $$('[data-play]').forEach(b => b.addEventListener('click', () => {
+      const id = b.dataset.play;
+      const s = stateFor(id);
+      const video = $(`video[data-video="${id}"]`);
+      video.currentTime = Number(s.inSec ?? 0);
+      video.play();
+      const stop = () => {
+        if (video.currentTime >= Number(s.outSec ?? video.duration) - 0.02) {
+          video.pause();
+          video.removeEventListener('timeupdate', stop);
+        }
+      };
+      video.addEventListener('timeupdate', stop);
+    }));
+    $$('video').forEach(v => v.addEventListener('timeupdate', () => {
+      const el = $(`[data-now="${v.dataset.video}"]`);
+      if (el) el.textContent = `${fmt(v.currentTime)}s`;
+    }));
+    $$('[data-field]').forEach(el => {
+      const h = () => { stateFor(el.dataset.for)[el.dataset.field] = el.value; save(); refresh(el.dataset.for); };
+      el.addEventListener('input', h);
+      el.addEventListener('change', h);
+    });
+    $$('[data-flag]').forEach(el => el.addEventListener('change', () => {
+      stateFor(el.dataset.for)[el.dataset.flag] = el.checked;
+      save(); refresh(el.dataset.for);
+    }));
+    $$('[data-speech]').forEach(el => el.addEventListener('change', () => {
+      stateFor(el.dataset.speech).speech = el.value; save(); refresh(el.dataset.speech);
+    }));
+    $$('[data-usable]').forEach(el => el.addEventListener('change', () => {
+      stateFor(el.dataset.usable).usable = el.value; save(); refresh(el.dataset.usable);
+    }));
+  }
+
+  function valueOf(id, key, fallback) {
+    const s = store.rows[id] || {};
+    return s[key] !== undefined ? s[key] : fallback;
+  }
+
+  function problem(id) {
+    const entry = PAYLOAD.samples.find(x => x.item.id === id);
+    const { item, row } = entry;
+    if (!valueOf(id, 'speech', row.speech)) return '选一下是否口播';
+    if (item.short && valueOf(id, 'usable', row.usable) === 'no') {
+      if (!String(valueOf(id, 'unusableReason', row.unusableReason) || '').trim()) return '写一句没有的原因';
+      return '';
+    }
+    if (!String(valueOf(id, 'formal', row.formal) || '').trim()) return '写一句正式状态';
+    const inSec = Number(valueOf(id, 'inSec', row.inSec ?? 0));
+    const outSec = Number(valueOf(id, 'outSec', row.outSec ?? item.dur));
+    if (outSec - inSec < 13 / 25 - 0.001) return '所选不足 13 帧';
+    if (item.commands && !valueOf(id, 'commandConfirmed', false)) return '核对并勾选口令确认';
+    if (item.listening && !valueOf(id, 'listenConfirmed', false)) return '听看后勾选确认';
+    if (item.listening && !String(valueOf(id, 'transcript', row.transcript) || '').trim()) return '补实际台词';
+    if (item.listening && !valueOf(id, 'verdict', row.verdict)) return '选听看结论';
+    return '';
+  }
+
+  function refresh(id) {
+    const msg = problem(id);
+    const card = $(`#card-${id}`);
+    const status = $(`[data-status="${id}"]`);
+    if (!card || !status) return;
+    card.classList.toggle('done', !msg);
+    status.className = `status ${msg ? 'err' : 'ok'}`;
+    status.textContent = msg || '✓ 这一条好了';
+    progress();
+  }
+  function refreshAll() { PAYLOAD.samples.forEach(({ item }) => refresh(item.id)); }
+  function progress() {
+    const done = PAYLOAD.samples.filter(({ item }) => !problem(item.id)).length;
+    $('#progressText').textContent = `${done} / ${PAYLOAD.samples.length}`;
+    $('#fill').style.width = `${(done / PAYLOAD.samples.length) * 100}%`;
+  }
+  function toast(text, err = false) {
+    const el = $('#toast');
+    el.textContent = text;
+    el.className = `toast show ${err ? 'err' : ''}`;
+    clearTimeout(el.dataset.t);
+    el.dataset.t = setTimeout(() => { el.className = 'toast'; }, 2600);
+  }
+  function csvCell(v) {
+    const t = v == null ? '' : String(v);
+    return /[",\r\n]/.test(t) ? `"${t.replaceAll('"', '""')}"` : t;
+  }
+  function download(name, content, type) {
+    const url = URL.createObjectURL(new Blob([content], { type }));
+    const a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function finalRow(entry) {
+    const { item, row } = entry;
+    const get = (k, f) => valueOf(item.id, k, f);
+    return {
+      sampleId: item.id,
+      label: item.title,
+      path: item.file,
+      durationSec: item.dur,
+      onCameraSpeech: get('speech', row.speech),
+      formalStateDescription: String(get('formal', row.formal) || '').trim(),
+      inSec: item.short && get('usable', row.usable) === 'no' ? null : Number(get('inSec', row.inSec ?? 0)),
+      outSec: item.short && get('usable', row.usable) === 'no' ? null : Number(get('outSec', row.outSec ?? item.dur)),
+      startCommand: item.commands ? String(get('startCmd', row.startCmd) || '') : '',
+      endCommand: item.commands ? String(get('endCmd', row.endCmd) || '') : '',
+      mustExcludeSec: String(get('exclude', row.exclude) || ''),
+      actualTranscript: item.listening ? String(get('transcript', row.transcript) || '') : '',
+      removedSpeech: item.listening ? String(get('removed', row.removed) || '') : '',
+      listeningVerdict: item.listening ? String(get('verdict', row.verdict) || '') : '',
+      usable: item.short ? get('usable', row.usable) : 'yes',
+      unusableReason: item.short ? String(get('unusableReason', row.unusableReason) || '') : '',
+      reviewedBy: $('#whoInput').value.trim(),
+      reviewedAt: $('#dateInput').value || today
+    };
+  }
+
+  function exportCsv() {
+    const bad = PAYLOAD.samples.filter(({ item }) => problem(item.id));
+    if (bad.length) {
+      $(`#card-${bad[0].item.id}`).scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return toast(`${bad[0].item.id}: ${problem(bad[0].item.id)}`, true);
+    }
+    const header = ['sampleId', 'label', 'path', 'durationSec', 'onCameraSpeech', 'formalStateDescription',
+      'acceptableInSecMin', 'acceptableInSecMax', 'preferredInSec',
+      'acceptableOutSecMin', 'acceptableOutSecMax', 'preferredOutSec',
+      'startCommandTextAndWordTiming', 'endCommandTextAndWordTiming', 'mustExcludeSec',
+      'actualTranscript', 'removedSpeech', 'listeningVerdict', 'usable', 'unusableReason',
+      'reviewedBy', 'reviewedAt'];
+    const lines = PAYLOAD.samples.map(entry => {
+      const r = finalRow(entry);
+      return [r.sampleId, r.label, r.path, r.durationSec, r.onCameraSpeech, r.formalStateDescription,
+        r.inSec, r.inSec, r.inSec, r.outSec, r.outSec, r.outSec,
+        r.startCommand, r.endCommand, r.mustExcludeSec,
+        r.actualTranscript, r.removedSpeech, r.listeningVerdict, r.usable, r.unusableReason,
+        r.reviewedBy, r.reviewedAt];
+    });
+    const csv = '\ufeff' + [header, ...lines].map(l => l.map(csvCell).join(',')).join('\r\n') + '\r\n';
+    download('missing-labels.filled.csv', csv, 'text/csv;charset=utf-8');
+    toast('CSV 已导出');
+  }
+
+  function exportJson() {
+    const bad = PAYLOAD.samples.filter(({ item }) => problem(item.id));
+    if (bad.length) return toast(`${bad[0].item.id}: ${problem(bad[0].item.id)}`, true);
+    const items = PAYLOAD.samples.map(entry => ({ ...finalRow(entry), isHumanLabel: true }));
+    download('missing-labels.filled.json', JSON.stringify({
+      version: 'luna08-annotation-confirm/1',
+      generatedAt: new Date().toISOString(),
+      humanLabelCount: items.length,
+      items
+    }, null, 2), 'application/json');
+    toast('JSON 已导出');
+  }
+
+  function exportPromo() {
+    const role = $('#promoRole').value;
+    const path = $('#promoPath').value.trim();
+    const transcript = $('#promoTranscript').value.trim();
+    const visual = $('#promoVisual').value.trim();
+    const reason = $('#promoReason').value.trim();
+    if (role !== 'copy_only' && !path) return toast('先填促销样本路径，或改选“只有话术示例”', true);
+    if (role === 'positive' && (!transcript || !visual)) return toast('正例需要台词和画面证据', true);
+    if (role === 'copy_only' && !transcript) return toast('话术示例至少要有台词', true);
+    if (!reason) return toast('写一句结论理由', true);
+    const header = ['role', 'path', 'transcript', 'visualEvidence', 'promoSubtype', 'source',
+      'countsAsRealRecall', 'reason', 'reviewedBy', 'reviewedAt'];
+    const line = [role, path, transcript, visual, $('#promoSubtype').value, $('#promoSource').value,
+      role === 'copy_only' ? 'no' : 'yes', reason,
+      $('#whoInput').value.trim(), $('#dateInput').value || today];
+    const csv = '\ufeff' + [header, line].map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
+    download('promo-labels.filled.csv', csv, 'text/csv;charset=utf-8');
+    toast('促销 CSV 已导出');
+  }
+
+  $('#whoInput').value = store.who || '';
+  $('#dateInput').value = store.date || today;
+  $('#whoInput').addEventListener('input', () => { store.who = $('#whoInput').value; save(); });
+  $('#dateInput').addEventListener('change', () => { store.date = $('#dateInput').value; save(); });
+  $('#applyWho').addEventListener('click', () => {
+    store.who = $('#whoInput').value;
+    store.date = $('#dateInput').value;
+    save();
+    toast('审核人已应用');
+  });
+  $('#exportCsv').addEventListener('click', exportCsv);
+  $('#exportJson').addEventListener('click', exportJson);
+  $('#exportPromo').addEventListener('click', exportPromo);
+  $('#clearBtn').addEventListener('click', () => {
+    if (!confirm('清空本机草稿？已导出的文件不受影响。')) return;
+    localStorage.removeItem(KEY);
+    store = { rows: {}, who: '', promo: {} };
+    render();
+    toast('已清空');
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

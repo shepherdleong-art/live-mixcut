@@ -272,3 +272,12 @@ node scripts/luna-08-report.ts
 - 提交 `01ac9ad`（`test(luna): record final /5 run 11 live acceptance`）包含 run 11 证据、`report.md`/`metrics.md`/`index.html` 07→11 更新、`scripts/luna-08-run11-report.ts`、`scripts/luna-08-prior-evidence.ts` 和本票注释。
 - `git merge --no-ff spec/luna-material-boundaries` 返回 `Already up to date.`；当前集成 tip 为 `1b595b3`，已是本分支父提交，没有伪造空合并提交。
 - 合并后未再改代码；worktree `I:\实拍混剪工作台-PUIKIN\.cache\worktrees\luna-08-final-5` 保留，branch `spec/luna-08-final-5`，工作区 clean。
+
+2026-11-17 人工标签冻结与真实模型对比：
+
+- 用户口头确认“基本OK”，11 条人工标签已冻结：`docs/verification/luna-08-real-material-validation/annotation/human-labels.frozen.json`（sha256 `3d8beaa1…c6cb9f`）与 `human-labels.filled.csv`（sha256 `649717ca…0f0e05`）。草稿来源为 Edge localStorage `085511.log`，入出点、口播判断与文字说明逐条恢复。
+- 对比 run 11 真实响应：原始只完成 4/7（S02/S04/S05/S06/S07），S01/S03 fail closed；`/6` 后处理补齐 7/7，但对 6 条有人工范围的样本端点 MAE 为 **0.423s**，仅 S07（0.150s）接近阈值。
+- 明确反例：N03（S04）出点早 1.048s，裁掉正常正式运镜；N02（S01）入点早 0.75s、出点早 0.78s；N01（S03）入点晚 0.62s；N09（S07）入点晚 0.24s。详见 `docs/verification/luna-08-real-material-validation/human-vs-model.md`。
+- 结论：工程接入通过，真实切点效果未通过，不得把自动边界启用为默认，人工设置仍为必要兜底。本票保持 `Execution: claimed`。
+- 促销：无真实视频正例，仅登记话术示例“林氏家居双十一，XX沙发只需这个价！”，`countsAsRealRecall=no`，不计算召回率；Ticket 09 相应验收项仍未满足。
+- 待复核：N07 用途候选为“非口播”但人工判断口播=yes；N05 正式状态说明“开头讲了321”与口令候选“三秒走”不一致。两处均保留原值。
