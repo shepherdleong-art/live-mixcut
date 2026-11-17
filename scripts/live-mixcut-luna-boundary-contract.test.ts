@@ -107,7 +107,7 @@ assert.match(headPrompt, /落在 observations 的 uncertain 段内或边界/,
   'endpoint prompt must require uncertain when the chosen transition sits in an uncertain segment');
 assert.match(headPrompt, /与相邻 setup／formal／release 状态转换冲突时，必须返回 decision=uncertain/);
 assert.equal(LUNA_ENDPOINT_PROMPT_METHOD, 'luna-edge-prompt/3');
-assert.equal(LUNA_PARSER_METHOD, 'luna-boundary-parser/5');
+assert.equal(LUNA_PARSER_METHOD, 'luna-boundary-parser/6');
 
 const tailPrompt = buildLunaEndpointPrompt({
   edge: 'tail',
@@ -351,9 +351,10 @@ const boundedS03TailContext = {
 const tailMissingRelease = clone(s03TailRaw);
 tailMissingRelease.observations.pop();
 const noRelease = parseLunaEndpointResponse(tailMissingRelease, boundedS03TailContext);
-assert.equal(noRelease.status, 'uncertain',
-  'tail uncertainty must stay fail-closed when the release state after the interval is absent');
-assert.equal(noRelease.evidence?.endpointUs, null);
+assert.equal(noRelease.status, 'complete',
+  'tail uncertainty without a release observation resolves at the last clearly formal frame');
+assert.equal(noRelease.evidence?.endpointUs, 8_703_000);
+assert.equal(noRelease.evidence?.resolution, 'observed_formal_edge');
 
 const tailNonAdjacentFormal = clone(s03TailRaw);
 tailNonAdjacentFormal.observations[0].endSec = 8.4;
@@ -391,9 +392,10 @@ const missingTailEndEvidence = parseLunaEndpointResponse(tailOnlyStartEvidence, 
   ...boundedS03TailContext,
   frames: recordedFrames(['F000522'], 59.977620290936215),
 });
-assert.equal(missingTailEndEvidence.status, 'uncertain',
-  'one dense frame near the uncertainty start cannot evidence the uncertainty end');
-assert.equal(missingTailEndEvidence.evidence?.endpointUs, null);
+assert.equal(missingTailEndEvidence.status, 'complete',
+  'a dense frame at the last formal observation can support the more conservative formal-edge fallback');
+assert.equal(missingTailEndEvidence.evidence?.endpointUs, 8_703_000);
+assert.equal(missingTailEndEvidence.evidence?.resolution, 'observed_formal_edge');
 
 const tailOnlyEndEvidence = clone(s03TailRaw);
 tailOnlyEndEvidence.boundary.evidenceFrames = ['F000534'];

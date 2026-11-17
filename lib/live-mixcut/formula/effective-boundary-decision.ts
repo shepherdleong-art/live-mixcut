@@ -280,7 +280,8 @@ function visualStartBasis(review: VideoAutomaticBoundaryReviewStage): {
   warning: string | null;
 } {
   const endpointUs = Number.isSafeInteger(review.endpointUs) ? review.endpointUs : null;
-  if (review.status === 'complete' && review.resolution === 'bounded_uncertainty'
+  if (review.status === 'complete'
+    && (review.resolution === 'bounded_uncertainty' || review.resolution === 'observed_formal_edge')
     && endpointUs !== null && endpointUs > 0 && endpointUs <= MANDATORY_VISUAL_INSET_US) {
     return { basisUs: endpointUs, collapsed: false, warning: null };
   }
@@ -300,7 +301,7 @@ function boundedReviewWarnings(
   review: VideoAutomaticBoundaryReviewStage,
   field: 'start' | 'end',
 ): string[] {
-  if (review.resolution !== 'bounded_uncertainty') return [];
+  if (review.resolution !== 'bounded_uncertainty' && review.resolution !== 'observed_formal_edge') return [];
   if (review.message?.trim()) return [review.message];
   const range = review.uncertaintyUs;
   const interval = range ? `${(range.startUs / 1_000_000).toFixed(3)}–${(range.endUs / 1_000_000).toFixed(3)}s` : '';
@@ -316,6 +317,11 @@ function reviewEdgeReason(
     return field === 'start'
       ? '入点复核不确定，按不确定区间后侧的正式状态起点保守取段，再向内保留 1 秒'
       : '出点复核不确定，按不确定区间前侧的正式状态终点保守取段，再向内保留 1 秒';
+  }
+  if (review.resolution === 'observed_formal_edge') {
+    return field === 'start'
+      ? '入点复核未给稳定数值，按观察到的 formal 状态起点保守取段，再向内保留 1 秒'
+      : '出点复核未给稳定数值，按观察到的 formal 状态终点保守取段，再向内保留 1 秒';
   }
   if (field === 'start' && collapsed) {
     return '入点复核的细化未超过强制 1 秒内缩，按原片边沿后统一内缩 1 秒';

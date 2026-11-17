@@ -246,6 +246,14 @@ node scripts/luna-08-report.ts
 - Run 10 原始阶段事实回放：S03 tail `8.703s` → `1.000–7.703s` / render `1.000–7.680s`；S01 tail `7.703s` → `1.000–6.703s` / render `1.000–6.680s`。方法升级为 parser `/5`、final `/5`。
 - 报告仍是真实阶段事实的确定性重放，不是新 provider 调用或人工签认；本票保持 `Execution: claimed`。
 
+2026-11-17 正式状态边缘兜底：
+
+- Run 11 的 live observations 已清楚给出 formal 段，但模型单点 `timeSec`/`uncertaintySec` 不稳定：S01 tail 为 `formal 6.000–7.700 → release 7.700–9.020`，S03 tail 为 `formal 5.902–8.803 → uncertain 8.803–8.937`，S03 head 为 `setup→0.700 → uncertain→1.500 → formal 1.500–3.000`。
+- `decision=uncertain` 时新增 formal 状态边缘兜底：入点取最早 formal 起点（前面若有 uncertain 仍须有 setup），出点取最晚 formal 终点（后面可为 release 或 uncertain）；报告区间与观察段不再强制逐微秒相等。
+- 仍要求单个复核窗口、0.10 秒抽帧容差、边缘两端密集非 contextOnly 证据；缺 formal、缺 setup、跨窗口、覆盖整窗、重叠观察或证据不足继续 fail closed。直接 trim/keep_edge 落入不确定段仍不合成。
+- 对 run 11 live facts 确定性重放：S01 `1.000–6.700 / 1.000–6.680`，S03 `2.500–7.803 / 2.520–7.800`，S02/S04/S05–S07 保持；parser/final `/6`。聚焦矩阵 `11/11`、typecheck、定向 ESLint 通过。
+- 这是 run 11 真实阶段输出的确定性重放，不是新 provider 调用或人工签认；本票保持 `Execution: claimed`。
+
 2026-11-17 最终授权 live run 11（parser/final `/5`）：
 
 - 用户授权、独立 worktree `spec/luna-08-final-5`（基于 `1b595b3`）和隔离 DB `.cache/luna08-runs/luna08-20261117-11` 下执行 `luna08-20261117-11`，方法为 `luna-edge-prompt/3` / `luna-boundary-parser/5` / `formula-luna-binding-final/5`。实际 **19 次 Luna HTTP 全部 200**、**0 次 502/其他**、**0 次重试**；**7 次 Volc ASR 全部 200**，状态 `{"transcribed":5,"no_speech":2}`；模型响应均为 `GPT-5-6-Luna-Standard`。模型累计 HTTP 时间 **380509 ms**，整 run **165868 ms**，usage ledger **380000 micros**（19 条，账本未编码币种），输入／输出 token **441015 / 13799**；COS 517 次、LiteLLM health 20 次。

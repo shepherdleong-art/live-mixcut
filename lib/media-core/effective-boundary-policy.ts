@@ -83,8 +83,8 @@ export interface VideoAutomaticBoundaryReviewStage {
   endpointUs: number | null;
   /** 保留端点复核时的不确定区间；complete 后仍可用于追溯。 */
   uncertaintyUs?: VideoAutomaticBoundaryRange | null;
-  /** 未由模型直接给点，而是由不确定区间两侧的清晰状态保守合成。 */
-  resolution?: 'bounded_uncertainty' | null;
+  /** 未由模型直接给点，而是由观察到的状态边缘或不确定区间保守合成。 */
+  resolution?: 'bounded_uncertainty' | 'observed_formal_edge' | null;
   reference: VideoAutomaticBoundaryReference | null;
   message: string | null;
 }
@@ -538,7 +538,8 @@ function automaticFactsIssues(value: unknown): string[] {
     const uncertaintyIssue = uncertaintyRangeIssue(review.uncertaintyUs, `${field}.uncertaintyUs`, durationUs);
     if (uncertaintyIssue) issues.push(uncertaintyIssue);
     if (review.resolution !== undefined && review.resolution !== null
-      && review.resolution !== 'bounded_uncertainty') {
+      && review.resolution !== 'bounded_uncertainty'
+      && review.resolution !== 'observed_formal_edge') {
       issues.push(`${field}.resolution 非法`);
     }
     const reference = referenceIssue(review.reference, `${field}.reference`);
