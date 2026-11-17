@@ -1,180 +1,156 @@
-# Luna 08 · 真实 Luna/ASR 隔离验收与人工证据
+# Luna 08 · S02/S03 修复后真实重跑
 
 日期：2026-11-17\
-分支：`spec/luna-08-real`\
-基线：`82bb241`\
-接受运行：`luna08-20261117-07`\
-证据目录：`docs/verification/luna-08-real-material-validation/real-run/authorized-luna08-20261117-07/`
+分支：`spec/luna-08-rerun`\
+基于：`b5c05e3`\
+修复前：`luna08-20261117-07`\
+修复后：`luna08-20261117-08`\
+证据：`real-run/authorized-luna08-20261117-08/`
 
 ## 结论
 
-**授权后的真实调用已执行。** 隔离项目使用 provider `gpt` 和 `GPT-5-6-Luna-Standard`，得到 17 次 Luna HTTP 200；Volc Flash ASR 得到 7 次 HTTP 200。模型请求重试 0 次，ASR 重试 0 次。所有返回模型身份为 `GPT-5-6-Luna-Standard`。
+**S02 的最终入点已回到 `1.000s`，但这次真实调用没有再次出现 `0.800s` 原始端点。** 真实重跑的入点复核原始值为 `0.000s`、warning 为 `无`、最终精确起点为 `1.000s`；修复前是原始 `0.800s` → 最终 `1.800s`。用 run 07 的真实 S02 事实做无网络、确定性当前决策回放，原始 `0.800s` 保持不变，最终为 `1.000s` 且生成“强制一秒已覆盖该细化”的 warning。因此**重复内缩缺陷在确定性回放中确认已修复；本次线上模型未重新命中 0.8s 分支**。
 
-**自动边界只完成 6/7。** S01 `1.000–6.703`、S02 `1.800–6.500`、S04 `2.200–4.903`、S05 `2.510–6.310`、S06 `2.080–5.120`、S07 `1.640–5.400` 秒。S03 的粗定位明确返回 `uncertain`，没有生成端点或片段。
+**S03 的端点失败路径正确 fail closed。** 重跑粗定位为可用的 `2.252–8.937`（`confident`），入点复核完成于 `0.000`，出点复核仍为 `uncertain`，不确定区间 `8.703–8.903`。两端复核都已发出，但出点没有确定值，最终没有制造范围：`needs_evidence`，唯一 pending 原因是“出点复核未完成”。由于这次粗定位已经是 `confident`，live run 没有重演 run 07 的 `uncertain` 粗定位；临时候选触发复核仍只有受控回归证据。
 
-**真实效果没有整体变好。** S01 相对保存人工出点少 `0.337` 秒；S02 入点晚 `0.800` 秒、出点早 `0.100` 秒。两条旧人工参考上的精确端点平均 MAE 从历史 `0.0725` 增至真实 `0.30925` 秒。S04–S07 没有人工作为真值的边界或听看签认，不能判“通过”。
+**稳定性与回归。** S01 出点由 `6.703s` 变为 `6.700s`（-0.003s），S05/S06/S07 精确范围逐项不变；S02 入点修正且出点改为 `6.450s`。**S04 从自动完成退化为 `needs_evidence`**：新入点复核在 `0.600–0.900s` uncertain，完整结果从 `2.200–4.903s` 消失。自动完成数由 6/7 降至 5/7。
 
-**不建议以“已验收默认”启用。** 没有发现未解释的网络/供应商崩溃；S03 是模型明确保守失败，S02 的 0.800 秒头部误裁则是可解释但未修正的真实质量反例。二者足以阻止宣称自动切点已普遍可用。人工设置仍是必要兜底。
+**仍不能宣称验收通过。** 没有人对 S03/S04–S07 的有效边界签认，也没有人耳听看 S05–S07；新增人工标签仍为 **0**。S02–S07 不能写成“人工通过”。本票继续保持 `Execution: claimed`。
 
-## 授权、隔离与环境
+## 请求验收结果
 
-- 用户明确授权把 S01–S07 的本地抽帧和音频发送到当时配置的 GPT-5-6-Luna-Standard provider 和 Volc ASR。
-- 本运行复制生产 DB 到 `.cache/luna08-runs/luna08-20261117-07`，创建独立项目/批次；源片只读登记，不复制、不改名。
-- 冻结输入仍为 7 条、196.7 MiB；历史抽帧粗定位 221/221、密集复核 550/550，0 缺失/0 不匹配；人工参考只有 2 条。
-- 模型：`gpt / GPT-5-6-Luna-Standard / company`。
-- 本地端点：`http://127.0.0.1:4001/v1/chat/completions`。
-- LiteLLM 上游：`https://llm-gateway-idc.linshimuye.com/v1`。
-- ASR：`https://openspeech.bytedance.com/api/v3/auc/bigmodel/recognize/flash`，Resource-Id `volc.seedasr.auc`，模型 `bigmodel`。
-- COS 传输：`chanzhong-1314313902.linshimuye.com`，签名 Host `chanzhong-1314313902.cos.ap-guangzhou.myqcloud.com`。HTTP 证据只保存方法、origin/path、状态、耗时和脱敏元数据，不保存 headers、签名、请求体、图片或音频。
+| 项目 | 结论 | 证据 |
+| --- | --- | --- |
+| S02 最终起点 | **PASS**：`1.000s` | run 08 readback |
+| S02 raw=0.800s → final=1.000s | **PASS（确定性回放）**，raw 保留、warning 存在 | `fix-acceptance-replay.json` |
+| S02 live 是否重现 raw=0.800s | **未重现**；live raw=`0.000s` | run 08 stage facts |
+| S03 两端复核 | **PASS**：head/tail 各 1 次调用 | stage timing |
+| S03 复核不确定时 fail closed | **PASS**：tail=`uncertain`，无 exact/render | readback |
+| S03 live 是否经过 uncertain 粗定位 | **未重现**；本次 coarse=`confident` | stage facts |
+| S01/S05/S06/S07 稳定性 | S05–S07 不变；S01 出点仅 -0.003s | before/after table |
+| 回归 | **S04 新失败** | status/ranges |
 
-第一次 `04` 在本地模块解析阶段失败，0 次外传；`05` 成功调用 7 次 ASR，但 7 条画面分析在 HTTP 前被“尚未配置公司供应商”拒绝，随后 post-processing 又遇到错误的 `usage_call_events` 列查询；`06` 的硬预检在 0 次外传时正确报告 `runtime_not_configured`。三次失败均单独保存，未覆盖。
+## 调用、成本与耗时
 
-## 真实调用身份、次数与耗时
+| 指标 | luna08-20261117-07 | luna08-20261117-08 | 变化 |
+| --- | ---: | ---: | ---: |
+| Luna HTTP POST / logical | 17 / 17 | 19 / 19 | +2 |
+| Luna coarse/head/tail | 4/3/3 | 4/4/4 | +0/+1/+1 |
+| 模型重试 | 0 | 0 | 0 |
+| ASR HTTP POST | 7 | 7 | 0 |
+| ASR 重试 | 0 | 0 | 0 |
+| 模型累计 HTTP 时间 | 284267 ms | 345314 ms | +61047 ms |
+| 整次 run 时间 | 142383 ms | 153091 ms | +10708 ms |
+| 记录成本 | 340000 micros | 380000 micros | +40000 |
+| 输入 / 输出 token | 389192 / 11908 | 446386 / 13899 | +57194 / +1991 |
+| COS requests | 648 | 555 | -93 |
+| 新 previews | 12 | 10 | -2 |
 
-| 项目 | 结果 |
-| --- | ---: |
-| Luna 模型 POST | 17 |
-| Luna 逻辑调用 | 17 |
-| Luna 阶段（coarse/head/tail） | 10 |
-| 模型重试 | 0 |
-| ASR POST | 7 |
-| ASR 状态 | 5 transcribed / 2 no_speech |
-| ASR 重试 | 0 |
-| COS | 648 requests（180 PUT，288 GET 206，180 GET 404） |
-| LiteLLM health | 18 GET 200 |
-| 模型 wall time | 284267 ms，17 次并发调用 |
-| ASR wall time | 4737 ms |
-| 记录成本 | 340000 micros（0.34 计费单位；币种未编码） |
-| Token | 输入 389192 / 输出 11908 |
+身份：provider `gpt / GPT-5-6-Luna-Standard / company`；19 个响应模型均为 `GPT-5-6-Luna-Standard`。ASR 状态计数：`{"transcribed":5,"no_speech":2}`。成本数字是 usage ledger 的 micros 原值，账本未编码币种。
 
 阶段耗时：
 
 | 阶段 | 调用 | 完成 | 失败 | 累计 ms | 最长 ms |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| vision | 7 | 7 | 0 | 165.9 | 31.0 |
-| prepare | 4 | 4 | 0 | 79.4 | 25.8 |
-| coarse | 4 | 4 | 0 | 88.7 | 24.9 |
-| head | 3 | 3 | 0 | 66.0 | 23.7 |
-| tail | 3 | 3 | 0 | 75.7 | 25.5 |
+| vision | 7 | 7 | 0 | 187702 | 34105 |
+| prepare | 4 | 4 | 0 | 81509 | 26224 |
+| coarse | 4 | 4 | 0 | 87013 | 22763 |
+| head | 4 | 4 | 0 | 97240 | 25509 |
+| tail | 4 | 4 | 0 | 104209 | 28197 |
 
-## 逐条真实结果与历史对照
+## 逐条 before / after
 
-| 样本 | 分流 | 状态 | 真实粗定位 s | 真实复核 s | 真实精确 s | 真实渲染 s | 帧 | 历史精确 s | 历史→真实入/出差 s |
-| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| S01 | non_speech_visual_inset | 自动完成 | 0.000–7.750 | 0.000–7.703 | 1.000–6.703 | 1.000–6.680 | 142 | 1.00–6.80 | +0.000 / -0.097 |
-| S02 | non_speech_visual_inset | 自动完成 | 0.000–8.620 | 0.800–7.500 | 1.800–6.500 | 1.800–6.480 | 117 | 1.00–6.55 | +0.800 / -0.050 |
-| S03 | non_speech_visual_inset | 证据不足 | 未生成 | 未生成 | 未生成 | 未生成 | — | 1.00–7.80 | — |
-| S04 | non_speech_visual_inset | 自动完成 | 0.000–6.803 | 1.200–5.903 | 2.200–4.903 | 2.200–4.880 | 67 | 1.00–5.50 | +1.200 / -0.597 |
-| S05 | speech_asr | 自动完成 | 未生成 | 2.710–6.110 | 2.510–6.310 | 2.520–6.280 | 94 | 2.51–6.31 | +0.000 / +0.000 |
-| S06 | speech_asr | 自动完成 | 未生成 | 2.280–4.920 | 2.080–5.120 | 2.080–5.120 | 76 | 2.08–5.12 | +0.000 / +0.000 |
-| S07 | speech_asr | 自动完成 | 未生成 | 1.840–5.200 | 1.640–5.400 | 1.640–5.400 | 94 | 1.64–5.40 | +0.000 / +0.000 |
+| 样本 | 07 状态 | 07 粗定位 s | 07 head / tail | 07 精确 s | 08 状态 | 08 粗定位 s | 08 head / tail | 08 精确 s | 07→08 入/出差 s |
+| --- | --- | ---: | --- | ---: | --- | ---: | --- | ---: | ---: |
+| S01 | 自动完成 | 0.000–7.750 | complete @ 0.000s / complete @ 7.703s | 1.000–6.703 | 自动完成 | 0.000–9.020 | complete @ 0.000s / complete @ 7.700s | 1.000–6.700 | +0.000 / -0.003 |
+| S02 | 自动完成 | 0.000–8.620 | complete @ 0.800s / complete @ 7.500s | 1.800–6.500 | 自动完成 | 0.000–8.000 | complete @ 0.000s / complete @ 7.450s | 1.000–6.450 | -0.800 / -0.050 |
+| S03 | 证据不足 | 未生成 | 未调用（无候选） / 未调用（无候选） | 未生成 | 证据不足 | 2.252–8.937 | complete @ 0.000s / uncertain @ —s | 未生成 | — |
+| S04 | 自动完成 | 0.000–6.803 | complete @ 1.200s / complete @ 5.903s | 2.200–4.903 | 证据不足 | 0.000–6.803 | uncertain @ —s / complete @ 6.303s | 未生成 | — |
+| S05 | 自动完成 | 未生成 | 未调用 / 未调用 | 2.510–6.310 | 自动完成 | 未生成 | 未调用 / 未调用 | 2.510–6.310 | +0.000 / +0.000 |
+| S06 | 自动完成 | 未生成 | 未调用 / 未调用 | 2.080–5.120 | 自动完成 | 未生成 | 未调用 / 未调用 | 2.080–5.120 | +0.000 / +0.000 |
+| S07 | 自动完成 | 未生成 | 未调用 / 未调用 | 1.640–5.400 | 自动完成 | 未生成 | 未调用 / 未调用 | 1.640–5.400 | +0.000 / +0.000 |
 
-- S01、S02、S04、S05、S06、S07 自动完成；S03 为 `needs_evidence`。
-- S05–S07 沿用 ASR 清洗范围；S05 实际删除“三二一开始”“好”“OK”，S06 删除“三二一开始”“OK”，S07 没有口令词，仅保留台词前后 0.2 秒。
-- S05、S06、S07 与历史精确值逐项相同；S01 出点少 0.097 秒；S02 入点晚 0.800 秒、出点早 0.050 秒；S04 入点晚 1.200 秒、出点早 0.597 秒。
+S03 的粗定位保留 `2.252–8.937` 仅用于定位端点；它没有被当成最终范围。端点 uncertain 的不确定区间为 `8.703–8.903s`。S04 没有生成任何最终范围，也没有用旧 `2.200–4.903s` 回填。
 
-## 人工参考误差、残留和误裁
+## S02 头部重复内缩
 
-保存人工边界只有两条旧参考（S01/S02）；其余没有人工真值。
+| 证据路径 | raw head | warning | final exact | final render |
+| --- | ---: | --- | ---: | ---: |
+| run 07 实跑 | 0.800s | 无 | 1.800–6.500s | 1.800–6.480s |
+| run 08 实跑 | 0.000s | 无 | 1.000–6.450s | 1.000–6.440s |
+| run 07 事实 → 当前决策回放 | 0.800s | 入点复核仅向内细化 0.800s，未超过强制 1 秒内缩；按原片边沿计算，避免重复裁切（原始复核值保留） | 1.000–6.500s | 1.000–6.480s |
 
-| 样本 | 人工 s | 旧基线 MAE | 旧粗定位 MAE | 旧复核 MAE | 旧内缩 MAE | 新粗定位 MAE | 新复核 MAE | 新精确 MAE | 新渲染 MAE | 新入/出误差 s | 新头/尾残留 s | 新头/尾误裁 s |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| S01 | 1.00–7.04 | 0.4900 | 1.1050 | 0.8800 | 0.1200 | 0.8550 | 0.8315 | 0.1685 | 0.1800 | +0.000 / -0.337 | 0.000 / 0.000 | 0.000 / 0.337 |
-| S02 | 1.00–6.60 | 0.5100 | 1.5100 | 0.9750 | 0.0250 | 1.5100 | 0.5500 | 0.4500 | 0.4600 | +0.800 / -0.100 | 0.000 / 0.000 | 0.800 / 0.100 |
+确定性回放的四项检查：raw 仍为 800ms=true，final start=1000ms=true，最终事实保留 raw=true，guard warning=true。该回放 **0 次网络调用**，只读取 run 07 的持久化事实，不使用人工范围。
 
-- S01：真实入点与人工相同；出点少 0.337 秒，尾部残留 0、尾部误裁 0.337 秒；渲染后尾部误裁 0.360 秒（旧内缩渲染尾部误裁为 0.240 秒）。
-- S02：真实入点晚 0.800 秒、出点早 0.100 秒；头部/尾部误裁为 0.800 / 0.100 秒；渲染后为 0.800 / 0.120 秒。新精确范围比人工少 0.900 秒，整片 117 帧，而人工范围对应约 140 帧。
-- S01/S02 的真实精确端点平均 MAE 为 `0.30925` 秒；旧内缩为 `0.0725` 秒。此比较不是独立留出测试；10 fps（约 0.1 秒）观察粒度也不能宣称逐帧精度。
-- 没有新增带人工参考的独立样本：新增数量 **0**。人工手动修正只适用于 S01/S02 的保存范围；其他样本是否需要调整无法由模型输出自证。
-- S04 的真实精确范围比旧内缩晚入 `1.200` 秒、早出 `0.597` 秒；没有人工参考，不能把这些差值判成残留或误裁，但必须先由人看片段确认是否过度保守。
+## S03 失败事实
 
-## 真实/ASR/视觉冲突
+- run 07：coarse `uncertain` 且没有候选范围；没有 head/tail 调用。
+- run 08：coarse `confident`，范围 `2.252–8.937`；head `complete`，端点 `0.000`；tail `uncertain`，端点 `—`，消息“模型明确表示端点无法确定，未生成默认范围”。
+- 最终：status `needs_evidence`，final/render 均为 null，pending “出点复核未完成”。没有伪造范围。
 
-- **S01**：非口播标签下 ASR 检出人声；是否画外/背景需人耳确认
-- **S02**：全片视觉动作称从 0s 连续，但端点复核找到更晚的正式起点
-- **S03**：非口播标签下 ASR 检出人声；是否画外/背景需人耳确认；视觉粗定位明确返回 uncertain，未生成候选范围，也未调用端点复核
-- **S04**：全片视觉动作称从 0s 连续，但端点复核找到更晚的正式起点
+## 人工参考与缺口
 
-- **S01**：tail — keep_edge 标签与数值不一致；数值向内 1317000µs 且有合法证据，按实际裁切处理
+| 样本 | 人工 s | 07 精确 MAE | 08 精确 MAE | 08 入/出误差 s | 08 头/尾误裁 s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| S01 | 1.00–7.04s | 0.1685 | 0.1700 | 0.000 / -0.340 | 0.000 / 0.340 |
+| S02 | 1.00–6.60s | 0.4500 | 0.0750 | 0.000 / -0.150 | 0.000 / 0.150 |
 
-时长口径：
+S01/S02 精确端点平均 MAE：run 07 `0.30925` → run 08 `0.12250`；历史固定内缩为 `0.0725`。仍是两条旧人工范围、非独立留出，不能宣称普遍精度。
 
-- S02：Luna 视频流 8.620000s；ASR/画面分析容器 8.723197s；差 +0.103s。
-- S03：Luna 视频流 8.936667s；ASR/画面分析容器 9.427528s；差 +0.491s。
-- S04：Luna 视频流 6.803333s；ASR/画面分析容器 7.287256s；差 +0.484s。
+- S01：08 入点误差 0、出点 -0.340s，尾部误裁 0.340s。
+- S02：08 入点误差 0、出点 -0.150s；run 07 的入点为 +0.800s。头部误差消失，但尾部误差由 -0.100s 增至 -0.150s。
+- S03/S04–S07：没有人工边界真值；不能判定自动结果“通过”。
+- S05–S07：ASR 与范围是机器事实，尚未人耳听看。S06 新转写少一个“，”标点，范围未变。
+- 新增人工标签：**0**。N01–N10 仍缺。
 
-这些差异不改变本次边界对视频流坐标的使用，但说明“全片画面分析/ASR 容器时长”和“Luna 视频流时长”并非同一个口径，后续需由领域规则明确。
+## 媒体、哈希与隔离
 
-## S03 失败
+- 新 previews 10 个，仅覆盖 5 条 complete；S03/S04 因没有最终范围而没有片段，未用历史范围代替。
+- 全部存在：true；SHA-256 匹配：true；当前完整解码：true；视频流时长在一帧内：true；首帧坐标 SSIM ≥0.95：true。
+- 10 个 preview 的首帧 SSIM 范围：0.997655–0.999470。
+- 七条原片运行前/后/当前哈希、size、mtime 一致：true。
+- 生产 DB 主库运行前后 SHA-256：`01bdf10d7886a15f1246a15dcd0dd0f68d7ab5b363c0904dc1629d0f012062a1`；运行期间未变：true；当前仍与运行结束一致：true。WAL 0 字节，SHM 哈希相同、mtime 变化。
+- 新 run 使用隔离目录 `.cache/luna08-runs/luna08-20261117-08`；run 07 及 04–06/blocked 证据未覆盖。
+- 请求体已从 stage observations/cache 中剥离，只留 prompt hash、图片 hash、budget 和响应 metadata；见 `sanitization.json`。网络日志不含 headers、query、签名、请求体、图片或音频。
 
-S03 粗定位返回 HTTP 200，但模型状态是 `uncertain`：
+## 授权
 
-- 开头约 1.75–2.50 秒处仍在大面积门框遮挡、快速建立构图；
-- 尾巴仍处于持续推进，缺少实际退出证据；
-- 模型没有给出可用的内部范围，所以管线上没有造假候选，也没有调用入/出点复核。
-
-该条状态 `needs_evidence`，需要人工设置有效片段。现有自动重试只针对可重试限流，不应对确定性的 `uncertain` 盲目重复付费调用。
-
-## 媒体与完整性
-
-- 真实视频 12 个，S03 因无自动范围没有片段。
-- 全部片段存在、SHA-256 与 `run.json` 一致、当前再次完整解码通过。
-- 全部 12 个片段的视频流时长与请求范围相差 ≤ 1 帧（最大 0.013667 秒）；容器/音轨可因 AAC padding 略长。
-- 每个片段首帧与源片对应入点的 SSIM 为 0.9976–0.9995，坐标对照通过。
-- 七条原片运行前、运行后、当前复算 SHA-256 / size / mtime 均与冻结值一致。
-- 生产 DB 主库运行前后 SHA-256 均为 `01bdf10d7886a15f1246a15dcd0dd0f68d7ab5b363c0904dc1629d0f012062a1`；当前仍一致：`true`。WAL 为 0 字节；SHM 哈希相同、mtime 变化。
-- 既有历史片段 23 个仍在原目录，全部可解码；没有覆盖或删除 blocked 证据。
-
-## ASR 核对
-
-- S01、S03 的 ASR 与历史缓存逐字和逐词相同；但画面观察均判定无对镜说话，ASR 可能是画外/背景人声，需人工听看。
-- S02、S04 均为 `no_speech`，与历史相同。
-- S05、S07 文本和词时间与历史相同；S06 只多一个逗号，词时间不变。
-- S05 尾巴删除“好 / OK”，S06 删除“OK”，S07 无额外口令内缩。
-- 以上只是机器转写事实，不等于人工听看通过。N01–N10 人类标签数仍为 0。
+本次运行得到明确授权：S01–S07 抽帧可发往 `chanzhong-1314313902.linshimuye.com` / `chanzhong-1314313902.cos.ap-guangzhou.myqcloud.com`，仅用于 `GPT-5-6-Luna-Standard` 获取图片；Luna 与 Volc ASR 沿用先前授权。记录见 `authorization.md`。没有发现其他未授权目的地。
 
 ## 默认启用判断
 
-**本次不把新默认标记为验收通过。** 明确原因不是“执行策略阻断”，而是：
+**不通过。** S02 的重复内缩缺陷已被当前决策回放确认修复，S03 在端点不确定时正确失败；但本次 live 运行：
 
-1. S03 真实模型明确无法给出自动范围，当前完成率 6/7；
-2. S02 有保存人工参考，但真实结果出现 0.800 秒头部误裁，超过 0.5 秒；
-3. S03–S07 仍缺人工边界，S05–S07 仍缺人工听看。
+1. 没有重新命中 S02 的 0.800s raw 分支，也没有重新命中 S03 的 uncertain coarse 分支；
+2. S04 退化为无自动范围，完成率从 6/7 降到 5/7；
+3. S03/S04–S07 缺少人工边界签认，S05–S07 缺少人工听看；
+4. S01/S02 相对人工参考仍有 0.340s / 0.150s 尾部误裁。
 
-没有发现供应商请求故障、身份漂移或服务端崩溃；也没有重试掩盖失败。上述是模型/数据证据不足与真实质量反例，不是基础设施异常。
+因此不能把本运行写成“真实切点验收通过”，仍应保留人工设置兜底。
 
 ## 执行记录
 
 ```powershell
-$env:LUNA08_RUN_ID='luna08-20261117-07'
-$env:LUNA08_REAL_RUN_OUTPUT='docs/verification/luna-08-real-material-validation/real-run/authorized-luna08-20261117-07'
-$env:LUNA08_ISOLATED_ROOT='I:\实拍混剪工作台-PUIKIN\.cache\luna08-runs\luna08-20261117-07'
+$env:LUNA08_RUN_ID='luna08-20261117-08'
+$env:LUNA08_REAL_RUN_OUTPUT='real-run/authorized-luna08-20261117-08'
+$env:LUNA08_ISOLATED_ROOT='I:\实拍混剪工作台-PUIKIN\.cache\luna08-runs\luna08-20261117-08'
 $env:CREATIVE_STUDIO_APPLICATION_ROOT='I:\LiveMixcutData'
 node --experimental-loader ./scripts/typescript-extension-loader.mjs scripts/luna-08-real-run.ts
+$env:LUNA08_ACCEPTED_RUN_ID='luna08-20261117-08'
 node scripts/luna-08-real-evidence.ts
-node scripts/luna-08-report.ts
+node scripts/luna-08-sanitize-evidence.ts
+node scripts/luna-08-fix-acceptance-replay.ts
+node scripts/luna-08-rerun-report.ts
 ```
 
-合并当前集成分支：
-
-```powershell
-git fetch origin spec/luna-material-boundaries
-# origin 没有该远程 ref
-git merge --no-ff spec/luna-material-boundaries
-# Already up to date；本地 tip 为 82bb241
-```
-
-合并后重新执行 `npm run typecheck`、定向 ESLint 和 5 个定向测试，结果均为通过。
+当前集成分支 `spec/luna-material-boundaries` 的 tip 为 `b5c05e3`；执行
+`git merge --no-ff spec/luna-material-boundaries` 返回 `Already up to date.`，
+因为该 tip 已是本验证分支的祖先。没有伪造空合并提交。
 
 ## 文件
 
-- `real-run/authorized-luna08-20261117-07/run.json`：项目/批次、供应商/ASR、调用、预检、生产 DB 前后证明、媒体完整解码。
-- `real-run/authorized-luna08-20261117-07/network-calls.json`、`network-calls.jsonl`：每次实际 HTTP 尝试，不含 headers、body、签名或 secrets。
-- `real-run/authorized-luna08-20261117-07/stage-observations.json`、`.jsonl`：每个视觉/Luna 阶段耗时、状态、原始事实和失败。
-- `real-run/authorized-luna08-20261117-07/readback.json`、`binding-decisions.json`、`generation-snapshot.json`：持久化结果。
-- `real-run/authorized-luna08-20261117-07/comparison.json`、`comparison.csv`、`comparison-summary.json`：历史/人工/真实对照、媒体验证。
-- `verification/real-run-checks.txt`：本地证据校验、5 个定向测试、TypeScript 和 HTML 冒烟结果。
-- `real-run/authorized-luna08-20261117-07/previews/`：真实精确范围与渲染范围片段，含 S03 缺失事实。
-- `real-run/authorized-luna08-20261117-07/analysis-frames/`：判断边界的有序抽帧图。
-- `real-run/authorized-luna08-20261117-04/bootstrap-failure.md`、`...-05/partial-failure.md`、`...-06/gate-failure.md`：未掩盖的失败尝试。
-- `real-run/blocked.txt`：授权前的历史阻断原文，保持原样。
+- `real-run/authorized-luna08-20261117-08/run.json`、`network-calls.json`、`stage-observations.json`、`readback.json`、`generation-snapshot.json`、`provider-usage.json`
+- `real-run/authorized-luna08-20261117-08/comparison.json`、`comparison.csv`、`comparison-summary.json`
+- `real-run/authorized-luna08-20261117-08/before-after.json`、`before-after.csv`、`fix-acceptance-replay.json`
+- `real-run/authorized-luna08-20261117-08/previews/`：10 个真实片段，S03/S04 明示失败。
+- `real-run/authorized-luna08-20261117-08/authorization.md`、`sanitization.json`、`html-smoke.json`、`html-smoke.png`

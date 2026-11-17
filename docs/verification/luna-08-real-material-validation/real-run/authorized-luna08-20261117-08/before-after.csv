@@ -1,0 +1,8 @@
+sampleId,beforeStatus,beforeHead,beforeTail,beforeExactInSec,beforeExactOutSec,afterStatus,afterHead,afterTail,afterExactInSec,afterExactOutSec,afterRenderInSec,afterRenderOutSec,afterFrames,deltaInSec,deltaOutSec
+S01,complete,complete @ 0.000s,complete @ 7.703s,1.000,6.703,complete,complete @ 0.000s,complete @ 7.700s,1.000,6.700,1.000,6.680,142,+0.000,-0.003
+S02,complete,complete @ 0.800s,complete @ 7.500s,1.800,6.500,complete,complete @ 0.000s,complete @ 7.450s,1.000,6.450,1.000,6.440,136,-0.800,-0.050
+S03,needs_evidence,未调用（无候选）,未调用（无候选）,,,needs_evidence,complete @ 0.000s,uncertain @ —s,,,,,,,
+S04,complete,complete @ 1.200s,complete @ 5.903s,2.200,4.903,needs_evidence,uncertain @ —s,complete @ 6.303s,,,,,,,
+S05,complete,未调用,未调用,2.510,6.310,complete,未调用,未调用,2.510,6.310,2.520,6.280,94,+0.000,+0.000
+S06,complete,未调用,未调用,2.080,5.120,complete,未调用,未调用,2.080,5.120,2.080,5.120,76,+0.000,+0.000
+S07,complete,未调用,未调用,1.640,5.400,complete,未调用,未调用,1.640,5.400,1.640,5.400,94,+0.000,+0.000

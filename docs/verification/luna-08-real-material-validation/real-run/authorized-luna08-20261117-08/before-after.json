@@ -1,0 +1,670 @@
+{
+  "version": "luna08-before-after/1",
+  "generatedAt": "2026-11-17T02:37:07.623Z",
+  "baselineRunId": "luna08-20261117-07",
+  "rerunId": "luna08-20261117-08",
+  "calls": {
+    "baseline": {
+      "modelHttpAttempts": 17,
+      "modelLogicalInvocations": 17,
+      "excessModelHttpAttempts": 0,
+      "lunaStageInvocations": 10,
+      "lunaStageCacheRows": 9,
+      "asrHttpAttempts": 7,
+      "asrLogicalTranscriptionInputs": 7,
+      "excessAsrHttpAttempts": 0,
+      "asrSuccessCacheRows": 7,
+      "asrStatusCounts": {
+        "transcribed": 5,
+        "no_speech": 2
+      },
+      "networkByKind": {
+        "litellm_health": 18,
+        "cos_media": 648,
+        "luna_model": 17,
+        "volc_asr": 7
+      },
+      "usageEventRows": 17,
+      "usageLedgerRows": 17,
+      "modelCostMicros": 340000,
+      "usageTotals": {
+        "gpt|GPT-5-6-Luna-Standard|llm_vision": {
+          "callCount": 17,
+          "costMicros": 340000,
+          "quantity": {}
+        }
+      },
+      "stageTiming": {
+        "vision": {
+          "invocations": 7,
+          "completed": 7,
+          "failed": 0,
+          "totalMs": 165855,
+          "maxMs": 31004
+        },
+        "prepare": {
+          "invocations": 4,
+          "completed": 4,
+          "failed": 0,
+          "totalMs": 79365,
+          "maxMs": 25767
+        },
+        "coarse": {
+          "invocations": 4,
+          "completed": 4,
+          "failed": 0,
+          "totalMs": 88739,
+          "maxMs": 24943
+        },
+        "head": {
+          "invocations": 3,
+          "completed": 3,
+          "failed": 0,
+          "totalMs": 66045,
+          "maxMs": 23703
+        },
+        "tail": {
+          "invocations": 3,
+          "completed": 3,
+          "failed": 0,
+          "totalMs": 75727,
+          "maxMs": 25536
+        }
+      }
+    },
+    "rerun": {
+      "modelHttpAttempts": 19,
+      "modelLogicalInvocations": 19,
+      "excessModelHttpAttempts": 0,
+      "lunaStageInvocations": 12,
+      "lunaStageCacheRows": 10,
+      "asrHttpAttempts": 7,
+      "asrLogicalTranscriptionInputs": 7,
+      "excessAsrHttpAttempts": 0,
+      "asrSuccessCacheRows": 7,
+      "asrStatusCounts": {
+        "transcribed": 5,
+        "no_speech": 2
+      },
+      "networkByKind": {
+        "litellm_health": 20,
+        "cos_media": 555,
+        "luna_model": 19,
+        "volc_asr": 7
+      },
+      "usageEventRows": 19,
+      "usageLedgerRows": 19,
+      "modelCostMicros": 380000,
+      "usageTotals": {
+        "gpt|GPT-5-6-Luna-Standard|llm_vision": {
+          "callCount": 19,
+          "costMicros": 380000,
+          "quantity": {
+            "request": 19
+          }
+        }
+      },
+      "stageTiming": {
+        "vision": {
+          "invocations": 7,
+          "completed": 7,
+          "failed": 0,
+          "totalMs": 187702,
+          "maxMs": 34105
+        },
+        "prepare": {
+          "invocations": 4,
+          "completed": 4,
+          "failed": 0,
+          "totalMs": 81509,
+          "maxMs": 26224
+        },
+        "coarse": {
+          "invocations": 4,
+          "completed": 4,
+          "failed": 0,
+          "totalMs": 87013,
+          "maxMs": 22763
+        },
+        "head": {
+          "invocations": 4,
+          "completed": 4,
+          "failed": 0,
+          "totalMs": 97240,
+          "maxMs": 25509
+        },
+        "tail": {
+          "invocations": 4,
+          "completed": 4,
+          "failed": 0,
+          "totalMs": 104209,
+          "maxMs": 28197
+        }
+      }
+    },
+    "baselineRunDurationMs": 142383,
+    "rerunRunDurationMs": 153091,
+    "baselineModelDurationMs": {
+      "count": 17,
+      "min": 14207,
+      "max": 20067,
+      "total": 284267
+    },
+    "rerunModelDurationMs": {
+      "count": 19,
+      "min": 15274,
+      "max": 22091,
+      "total": 345314
+    }
+  },
+  "samples": [
+    {
+      "sampleId": "S01",
+      "beforeStatus": "complete",
+      "beforeCoarse": {
+        "startUs": 0,
+        "endUs": 7750000
+      },
+      "beforeReviewed": {
+        "startUs": 0,
+        "endUs": 7703000
+      },
+      "beforeExact": {
+        "startUs": 1000000,
+        "endUs": 6703000
+      },
+      "beforeRender": {
+        "startUs": 1000000,
+        "endUs": 6680000
+      },
+      "beforeHead": "complete @ 0.000s",
+      "beforeTail": "complete @ 7.703s",
+      "afterStatus": "complete",
+      "afterCoarse": {
+        "startUs": 0,
+        "endUs": 9020000
+      },
+      "afterReviewed": {
+        "startUs": 0,
+        "endUs": 7700000
+      },
+      "afterExact": {
+        "startUs": 1000000,
+        "endUs": 6700000
+      },
+      "afterRender": {
+        "startUs": 1000000,
+        "endUs": 6680000
+      },
+      "afterFrames": 142,
+      "afterHead": "complete @ 0.000s",
+      "afterTail": "complete @ 7.700s",
+      "delta": "+0.000 / -0.003",
+      "beforeWarnings": [],
+      "afterWarnings": [
+        "模型粗定位状态为 uncertain，范围仅作为临时候选；必须由入点/出点复核决定最终边界"
+      ]
+    },
+    {
+      "sampleId": "S02",
+      "beforeStatus": "complete",
+      "beforeCoarse": {
+        "startUs": 0,
+        "endUs": 8620000
+      },
+      "beforeReviewed": {
+        "startUs": 800000,
+        "endUs": 7500000
+      },
+      "beforeExact": {
+        "startUs": 1800000,
+        "endUs": 6500000
+      },
+      "beforeRender": {
+        "startUs": 1800000,
+        "endUs": 6480000
+      },
+      "beforeHead": "complete @ 0.800s",
+      "beforeTail": "complete @ 7.500s",
+      "afterStatus": "complete",
+      "afterCoarse": {
+        "startUs": 0,
+        "endUs": 8000000
+      },
+      "afterReviewed": {
+        "startUs": 0,
+        "endUs": 7450000
+      },
+      "afterExact": {
+        "startUs": 1000000,
+        "endUs": 6450000
+      },
+      "afterRender": {
+        "startUs": 1000000,
+        "endUs": 6440000
+      },
+      "afterFrames": 136,
+      "afterHead": "complete @ 0.000s",
+      "afterTail": "complete @ 7.450s",
+      "delta": "-0.800 / -0.050",
+      "beforeWarnings": [],
+      "afterWarnings": []
+    },
+    {
+      "sampleId": "S03",
+      "beforeStatus": "needs_evidence",
+      "beforeCoarse": null,
+      "beforeReviewed": null,
+      "beforeExact": null,
+      "beforeRender": null,
+      "beforeHead": "未调用（无候选）",
+      "beforeTail": "未调用（无候选）",
+      "afterStatus": "needs_evidence",
+      "afterCoarse": {
+        "startUs": 2252000,
+        "endUs": 8936667
+      },
+      "afterReviewed": null,
+      "afterExact": null,
+      "afterRender": null,
+      "afterFrames": null,
+      "afterHead": "complete @ 0.000s",
+      "afterTail": "uncertain @ —s",
+      "delta": "—",
+      "beforeWarnings": [],
+      "afterWarnings": []
+    },
+    {
+      "sampleId": "S04",
+      "beforeStatus": "complete",
+      "beforeCoarse": {
+        "startUs": 0,
+        "endUs": 6803333
+      },
+      "beforeReviewed": {
+        "startUs": 1200000,
+        "endUs": 5903000
+      },
+      "beforeExact": {
+        "startUs": 2200000,
+        "endUs": 4903000
+      },
+      "beforeRender": {
+        "startUs": 2200000,
+        "endUs": 4880000
+      },
+      "beforeHead": "complete @ 1.200s",
+      "beforeTail": "complete @ 5.903s",
+      "afterStatus": "needs_evidence",
+      "afterCoarse": {
+        "startUs": 0,
+        "endUs": 6803333
+      },
+      "afterReviewed": null,
+      "afterExact": null,
+      "afterRender": null,
+      "afterFrames": null,
+      "afterHead": "uncertain @ —s",
+      "afterTail": "complete @ 6.303s",
+      "delta": "—",
+      "beforeWarnings": [],
+      "afterWarnings": []
+    },
+    {
+      "sampleId": "S05",
+      "beforeStatus": "complete",
+      "beforeCoarse": null,
+      "beforeReviewed": {
+        "startUs": 2710000,
+        "endUs": 6110000
+      },
+      "beforeExact": {
+        "startUs": 2510000,
+        "endUs": 6310000
+      },
+      "beforeRender": {
+        "startUs": 2520000,
+        "endUs": 6280000
+      },
+      "beforeHead": "未调用",
+      "beforeTail": "未调用",
+      "afterStatus": "complete",
+      "afterCoarse": null,
+      "afterReviewed": {
+        "startUs": 2710000,
+        "endUs": 6110000
+      },
+      "afterExact": {
+        "startUs": 2510000,
+        "endUs": 6310000
+      },
+      "afterRender": {
+        "startUs": 2520000,
+        "endUs": 6280000
+      },
+      "afterFrames": 94,
+      "afterHead": "未调用",
+      "afterTail": "未调用",
+      "delta": "+0.000 / +0.000",
+      "beforeWarnings": [],
+      "afterWarnings": []
+    },
+    {
+      "sampleId": "S06",
+      "beforeStatus": "complete",
+      "beforeCoarse": null,
+      "beforeReviewed": {
+        "startUs": 2280000,
+        "endUs": 4920000
+      },
+      "beforeExact": {
+        "startUs": 2080000,
+        "endUs": 5120000
+      },
+      "beforeRender": {
+        "startUs": 2080000,
+        "endUs": 5120000
+      },
+      "beforeHead": "未调用",
+      "beforeTail": "未调用",
+      "afterStatus": "complete",
+      "afterCoarse": null,
+      "afterReviewed": {
+        "startUs": 2280000,
+        "endUs": 4920000
+      },
+      "afterExact": {
+        "startUs": 2080000,
+        "endUs": 5120000
+      },
+      "afterRender": {
+        "startUs": 2080000,
+        "endUs": 5120000
+      },
+      "afterFrames": 76,
+      "afterHead": "未调用",
+      "afterTail": "未调用",
+      "delta": "+0.000 / +0.000",
+      "beforeWarnings": [],
+      "afterWarnings": []
+    },
+    {
+      "sampleId": "S07",
+      "beforeStatus": "complete",
+      "beforeCoarse": null,
+      "beforeReviewed": {
+        "startUs": 1840000,
+        "endUs": 5200000
+      },
+      "beforeExact": {
+        "startUs": 1640000,
+        "endUs": 5400000
+      },
+      "beforeRender": {
+        "startUs": 1640000,
+        "endUs": 5400000
+      },
+      "beforeHead": "未调用",
+      "beforeTail": "未调用",
+      "afterStatus": "complete",
+      "afterCoarse": null,
+      "afterReviewed": {
+        "startUs": 1840000,
+        "endUs": 5200000
+      },
+      "afterExact": {
+        "startUs": 1640000,
+        "endUs": 5400000
+      },
+      "afterRender": {
+        "startUs": 1640000,
+        "endUs": 5400000
+      },
+      "afterFrames": 94,
+      "afterHead": "未调用",
+      "afterTail": "未调用",
+      "delta": "+0.000 / +0.000",
+      "beforeWarnings": [],
+      "afterWarnings": []
+    }
+  ],
+  "fixAcceptanceReplay": {
+    "s02Raw080": {
+      "sourceRun": "luna08-20261117-07",
+      "rawHeadEndpointUs": 800000,
+      "rawEndEndpointUs": 7500000,
+      "finalStartUs": 1000000,
+      "guardWarning": "入点复核仅向内细化 0.800s，未超过强制 1 秒内缩；按原片边沿计算，避免重复裁切（原始复核值保留）",
+      "decision": {
+        "status": "complete",
+        "route": "non_speech_visual_inset",
+        "reviewedRangeUs": {
+          "startUs": 0,
+          "endUs": 7500000
+        },
+        "finalRangeUs": {
+          "startUs": 1000000,
+          "endUs": 6500000
+        },
+        "renderRangeUs": {
+          "startUs": 1000000,
+          "endUs": 6480000
+        },
+        "pendingReasons": [],
+        "warnings": [
+          "入点复核仅向内细化 0.800s，未超过强制 1 秒内缩；按原片边沿计算，避免重复裁切（原始复核值保留）"
+        ],
+        "facts": {
+          "status": "complete",
+          "coarseLocation": {
+            "status": "complete",
+            "method": "luna-coarse/1",
+            "rangeUs": {
+              "startUs": 0,
+              "endUs": 8620000
+            },
+            "reference": {
+              "kind": "coarse_location",
+              "method": "luna-coarse/1",
+              "cacheKey": "54115f8f66a409cffb41624898c8e7138d526cb635039334d208d1b73bbe0c3a"
+            },
+            "message": null
+          },
+          "startReview": {
+            "status": "complete",
+            "method": "luna-edge-review/1",
+            "windowUs": {
+              "startUs": 0,
+              "endUs": 3000000
+            },
+            "endpointUs": 800000,
+            "reference": {
+              "kind": "start_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "14c8ab9a032e156f63c063da990cd1ff5f59da95375223cacbc921e91e2595f7"
+            },
+            "message": null
+          },
+          "endReview": {
+            "status": "complete",
+            "method": "luna-edge-review/1",
+            "windowUs": {
+              "startUs": 5600000,
+              "endUs": 8620000
+            },
+            "endpointUs": 7500000,
+            "reference": {
+              "kind": "end_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "9cf96c6bc1192e82ca960ee33cb28d062e6440861794531a7635f0e19ed7e213"
+            },
+            "message": null
+          },
+          "reviewedRangeUs": {
+            "startUs": 0,
+            "endUs": 7500000
+          },
+          "edges": {
+            "start": {
+              "source": "visual_review_inset",
+              "status": "resolved",
+              "basisUs": 0,
+              "offsetUs": 1000000,
+              "finalUs": 1000000,
+              "reference": {
+                "kind": "start_review",
+                "method": "luna-edge-review/1",
+                "cacheKey": "14c8ab9a032e156f63c063da990cd1ff5f59da95375223cacbc921e91e2595f7"
+              },
+              "reason": "入点复核的细化未超过强制 1 秒内缩，按原片边沿后统一内缩 1 秒"
+            },
+            "end": {
+              "source": "visual_review_inset",
+              "status": "resolved",
+              "basisUs": 7500000,
+              "offsetUs": -1000000,
+              "finalUs": 6500000,
+              "reference": {
+                "kind": "end_review",
+                "method": "luna-edge-review/1",
+                "cacheKey": "9cf96c6bc1192e82ca960ee33cb28d062e6440861794531a7635f0e19ed7e213"
+              },
+              "reason": "按 Luna 复核出点向内保留 1 秒"
+            }
+          },
+          "finalRangeUs": {
+            "startUs": 1000000,
+            "endUs": 6500000
+          },
+          "renderRangeUs": {
+            "startUs": 1000000,
+            "endUs": 6480000
+          },
+          "pendingReasons": [],
+          "warnings": [
+            "入点复核仅向内细化 0.800s，未超过强制 1 秒内缩；按原片边沿计算，避免重复裁切（原始复核值保留）"
+          ]
+        }
+      },
+      "checks": {
+        "rawHeadRemained800ms": true,
+        "finalStartIs1000ms": true,
+        "rawHeadPreservedInFacts": true,
+        "guardWarningPresent": true
+      }
+    },
+    "s03ReviewFailure": {
+      "sourceRun": "luna08-20261117-08",
+      "headReviewStatus": "complete",
+      "headRawEndpointUs": 0,
+      "tailReviewStatus": "uncertain",
+      "tailRawEndpointUs": null,
+      "tailMessage": "模型明确表示端点无法确定，未生成默认范围",
+      "decision": {
+        "status": "needs_evidence",
+        "route": "non_speech_visual_inset",
+        "reviewedRangeUs": null,
+        "finalRangeUs": null,
+        "renderRangeUs": null,
+        "pendingReasons": [
+          "出点复核未完成"
+        ],
+        "warnings": [],
+        "facts": {
+          "status": "needs_evidence",
+          "coarseLocation": {
+            "status": "complete",
+            "method": "luna-coarse/1",
+            "rangeUs": {
+              "startUs": 2252000,
+              "endUs": 8936667
+            },
+            "rangeStatus": "confident",
+            "reference": {
+              "kind": "coarse_location",
+              "method": "luna-coarse/1",
+              "cacheKey": "78bdee54bb301ad5d4f499ffb5074f9a31e105c38ab569dace9ffda5658bb5ad"
+            },
+            "message": null
+          },
+          "startReview": {
+            "status": "complete",
+            "method": "luna-edge-review/1",
+            "windowUs": {
+              "startUs": 0,
+              "endUs": 3800000
+            },
+            "endpointUs": 0,
+            "reference": {
+              "kind": "start_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "6fbc09b21ec86e7155797ea29883a73a2ee0a2faa2ab55a4d040815aa9cda745"
+            },
+            "message": null
+          },
+          "endReview": {
+            "status": "uncertain",
+            "method": "luna-edge-review/1",
+            "windowUs": {
+              "startUs": 5900000,
+              "endUs": 8936667
+            },
+            "endpointUs": null,
+            "reference": {
+              "kind": "end_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "879a9239981fc2a6be7160df07d09f03bdfb63b774584e25686d2446315cab06"
+            },
+            "message": "模型明确表示端点无法确定，未生成默认范围"
+          },
+          "reviewedRangeUs": null,
+          "edges": {
+            "start": {
+              "source": "visual_review_inset",
+              "status": "pending",
+              "basisUs": null,
+              "offsetUs": 1000000,
+              "finalUs": null,
+              "reference": {
+                "kind": "start_review",
+                "method": "luna-edge-review/1",
+                "cacheKey": "6fbc09b21ec86e7155797ea29883a73a2ee0a2faa2ab55a4d040815aa9cda745"
+              },
+              "reason": "等待端点合成"
+            },
+            "end": {
+              "source": "visual_review_inset",
+              "status": "pending",
+              "basisUs": null,
+              "offsetUs": -1000000,
+              "finalUs": null,
+              "reference": {
+                "kind": "end_review",
+                "method": "luna-edge-review/1",
+                "cacheKey": "879a9239981fc2a6be7160df07d09f03bdfb63b774584e25686d2446315cab06"
+              },
+              "reason": "出点复核未完成"
+            }
+          },
+          "finalRangeUs": null,
+          "renderRangeUs": null,
+          "pendingReasons": [
+            "出点复核未完成"
+          ],
+          "warnings": []
+        }
+      },
+      "checks": {
+        "bothReviewStagesPresent": true,
+        "failedClosedWithoutRange": true
+      }
+    }
+  },
+  "humanReference": {
+    "sampleCount": 2,
+    "newHumanLabels": 0,
+    "baselineExactMae": 0.30925,
+    "rerunExactMae": 0.1225,
+    "humanLabelCount": 0
+  }
+}

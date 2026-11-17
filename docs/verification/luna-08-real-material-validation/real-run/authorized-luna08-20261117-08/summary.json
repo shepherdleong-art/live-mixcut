@@ -1,0 +1,248 @@
+{
+  "version": "luna08-real-run-summary/1",
+  "run": {
+    "id": "a07d5580-1098-4e3d-a5be-77b9df7f90dc",
+    "state": "failed",
+    "providerName": "GPT / OpenAI",
+    "model": "GPT-5-6-Luna-Standard",
+    "total": 7,
+    "succeeded": 7,
+    "skipped": 0,
+    "errors": [
+      {
+        "bindingId": "9d4a2755-96dc-43c9-96a8-b14e4c034f5e",
+        "stage": "review",
+        "phase": "start_review",
+        "message": "Luna 边界阶段失败，可重试"
+      },
+      {
+        "bindingId": "c735ccb1-e38e-4372-9069-a55c388396df",
+        "stage": "review",
+        "phase": "end_review",
+        "message": "Luna 边界阶段失败，可重试"
+      }
+    ],
+    "message": "部分素材尚未分析完成，可继续未完成项",
+    "bindingIds": [
+      "7b7c7ab2-4258-421b-af0d-069fc756fcd8",
+      "bd1e48de-c376-4082-a33c-2694eacd32af",
+      "c735ccb1-e38e-4372-9069-a55c388396df",
+      "9d4a2755-96dc-43c9-96a8-b14e4c034f5e",
+      "dd8b839a-c9e2-4228-9c09-0234414bb22e",
+      "21788550-aea6-4591-82e6-84db5a0dc814",
+      "dfc2737b-239a-42e2-8d8e-5208b05ce988"
+    ],
+    "progress": {
+      "organize": {
+        "total": 7,
+        "done": 7,
+        "failed": 0
+      },
+      "video": {
+        "total": 7,
+        "done": 7,
+        "failed": 0
+      },
+      "review": {
+        "total": 7,
+        "done": 7,
+        "failed": 0
+      },
+      "boundary": {
+        "coarse": {
+          "total": 4,
+          "done": 4,
+          "failed": 0,
+          "reused": 0
+        },
+        "startReview": {
+          "total": 4,
+          "done": 3,
+          "failed": 1,
+          "reused": 0
+        },
+        "endReview": {
+          "total": 4,
+          "done": 3,
+          "failed": 1,
+          "reused": 0
+        },
+        "final": {
+          "total": 7,
+          "done": 7,
+          "failed": 0,
+          "reused": 0
+        }
+      },
+      "speech": {
+        "total": 7,
+        "done": 7,
+        "failed": 0,
+        "noSpeech": 2,
+        "noAudio": 0,
+        "unconfigured": 0
+      },
+      "classify": {
+        "total": 7,
+        "done": 7,
+        "failed": 0,
+        "empty": 0,
+        "unknown": 0,
+        "manual": 0
+      }
+    },
+    "providers": {
+      "vision": {
+        "id": "gpt",
+        "name": "GPT / OpenAI",
+        "model": "GPT-5-6-Luna-Standard"
+      },
+      "boundary": {
+        "id": "gpt",
+        "name": "GPT / OpenAI",
+        "model": "GPT-5-6-Luna-Standard",
+        "executionScope": "company"
+      },
+      "speech": {
+        "configured": true,
+        "name": "火山 Flash ASR",
+        "identity": {
+          "adapterVersion": "volc-flash-asr/1",
+          "model": "volc.seedasr.auc",
+          "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+        }
+      }
+    }
+  },
+  "state": "failed",
+  "runError": null,
+  "samples": [
+    {
+      "sampleId": "S01",
+      "route": "non_speech_visual_inset",
+      "status": "complete",
+      "exactRangeUs": {
+        "startUs": 1000000,
+        "endUs": 6700000
+      },
+      "renderRangeUs": {
+        "startUs": 1000000,
+        "endUs": 6680000
+      },
+      "usableInUs": 1000000,
+      "usableOutUs": 6680000,
+      "pendingReasons": [],
+      "warnings": [
+        "模型粗定位状态为 uncertain，范围仅作为临时候选；必须由入点/出点复核决定最终边界"
+      ],
+      "failure": null,
+      "voiceType": "no"
+    },
+    {
+      "sampleId": "S02",
+      "route": "non_speech_visual_inset",
+      "status": "complete",
+      "exactRangeUs": {
+        "startUs": 1000000,
+        "endUs": 6450000
+      },
+      "renderRangeUs": {
+        "startUs": 1000000,
+        "endUs": 6440000
+      },
+      "usableInUs": 1000000,
+      "usableOutUs": 6440000,
+      "pendingReasons": [],
+      "warnings": [],
+      "failure": null,
+      "voiceType": "no"
+    },
+    {
+      "sampleId": "S03",
+      "route": "non_speech_visual_inset",
+      "status": "needs_evidence",
+      "exactRangeUs": null,
+      "renderRangeUs": null,
+      "usableInUs": null,
+      "usableOutUs": null,
+      "pendingReasons": [
+        "出点复核未完成"
+      ],
+      "warnings": [],
+      "failure": null,
+      "voiceType": "no"
+    },
+    {
+      "sampleId": "S04",
+      "route": "non_speech_visual_inset",
+      "status": "needs_evidence",
+      "exactRangeUs": null,
+      "renderRangeUs": null,
+      "usableInUs": null,
+      "usableOutUs": null,
+      "pendingReasons": [
+        "入点复核未完成"
+      ],
+      "warnings": [],
+      "failure": null,
+      "voiceType": "no"
+    },
+    {
+      "sampleId": "S05",
+      "route": "speech_asr",
+      "status": "complete",
+      "exactRangeUs": {
+        "startUs": 2510000,
+        "endUs": 6310000
+      },
+      "renderRangeUs": {
+        "startUs": 2520000,
+        "endUs": 6280000
+      },
+      "usableInUs": 2520000,
+      "usableOutUs": 6280000,
+      "pendingReasons": [],
+      "warnings": [],
+      "failure": null,
+      "voiceType": "yes"
+    },
+    {
+      "sampleId": "S06",
+      "route": "speech_asr",
+      "status": "complete",
+      "exactRangeUs": {
+        "startUs": 2080000,
+        "endUs": 5120000
+      },
+      "renderRangeUs": {
+        "startUs": 2080000,
+        "endUs": 5120000
+      },
+      "usableInUs": 2080000,
+      "usableOutUs": 5120000,
+      "pendingReasons": [],
+      "warnings": [],
+      "failure": null,
+      "voiceType": "yes"
+    },
+    {
+      "sampleId": "S07",
+      "route": "speech_asr",
+      "status": "complete",
+      "exactRangeUs": {
+        "startUs": 1640000,
+        "endUs": 5400000
+      },
+      "renderRangeUs": {
+        "startUs": 1640000,
+        "endUs": 5400000
+      },
+      "usableInUs": 1640000,
+      "usableOutUs": 5400000,
+      "pendingReasons": [],
+      "warnings": [],
+      "failure": null,
+      "voiceType": "yes"
+    }
+  ]
+}

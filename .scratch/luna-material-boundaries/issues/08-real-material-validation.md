@@ -174,3 +174,19 @@ node scripts/luna-08-report.ts
 - 临时候选可写读阶段缓存并复用；`luna-edge-prompt/2`、`luna-boundary-parser/2`、`formula-luna-binding-final/2` 使旧阶段/最终缓存失效。详情见 `docs/verification/luna-boundary-quality-fixes.md`。
 - 本次没有发出真实 provider/ASR 请求，没有改写历史原始响应或运行证据。S03 真实新端点范围和 S02 真实重跑仍未验证；本票继续 `Execution: claimed`，上述真实效果项仍不能勾选。
 - 提交 `0985aa6` 后合并当前 `spec/luna-material-boundaries` tip `0db0b3b` 返回 `Already up to date.`。合并后 `npm run typecheck`、定向 ESLint 和 15 个聚焦边界测试均通过（`15/15`）；生产构建也通过，剩余两条 Turbopack NFT tracing 为仓库既存警告。
+
+2026-11-17 S02/S03 修复后授权真实重跑：
+
+- 用户明确授权本 run 把 S01–S07 的 JPEG 抽帧上传到 COS `chanzhong-1314313902.linshimuye.com` / signed host `chanzhong-1314313902.cos.ap-guangzhou.myqcloud.com`，仅供 `GPT-5-6-Luna-Standard` 取图；Luna 和 Volc ASR 沿用先前授权。授权、调用和证据中均无凭据、签名、请求体或媒体字节。
+- 新 run `luna08-20261117-08` 使用独立 `spec/luna-08-rerun` worktree、隔离 DB `.cache/luna08-runs/luna08-20261117-08` 和同一冻结源片/引用。run 07、04–06、blocked 及旧人工证据未改动。
+- 实际发出 **19** 次 Luna HTTP 200（17 → 19；coarse/head/tail = 4/4/4），**0** 次模型重试；**7** 次 Volc ASR HTTP 200，**0** 次重试。所有响应模型均为 `GPT-5-6-Luna-Standard`。模型累计 HTTP 时间 345314 ms（run 07 为 284267 ms），整次 run 153091 ms（run 07 为 142383 ms），usage ledger 380000 micros（run 07 为 340000），输入/输出 token 446386/13899（run 07 为 389192/11908）。
+- 逐条 07 → 08 精确范围：S01 `1.000–6.703` → `1.000–6.700`；S02 `1.800–6.500` → `1.000–6.450`；S03 两边均为 `needs_evidence`、无范围；S04 `2.200–4.903` → `needs_evidence`；S05 `2.510–6.310` 不变；S06 `2.080–5.120` 不变；S07 `1.640–5.400` 不变。自动完成从 6/7 降至 **5/7**。
+- S02 live：raw head `0.000s`、无 warning、final `1.000–6.450s`，所以本次没有重演 run 07 的 raw `0.800s`。对 run 07 的持久化 S02 事实执行 0 网络调用的当前决策回放：raw head 仍为 `0.800s`，final exact `1.000–6.500s`，并产生“未超过强制 1 秒内缩，避免重复裁切”的 warning；raw 保留、final 起点、warning 四项检查全部通过。重复内缩缺陷已由该确定性回放确认修复，但 live 的 0.8s 分支未重新观测。
+- S03 live：coarse 为 `confident` 的 `2.252–8.936667s`，head 与 tail 各调用一次；head `complete @ 0.000s`，tail `uncertain`，不确定区间 `8.703–8.903s`。最终 `needs_evidence`、exact/render 均 null、pending 仅“出点复核未完成”，没有用候选范围伪造片段。本 run 没有重现 run 07 的 `uncertain` coarse，因此临时候选触发复核仍只有受控回归证据；端点不确定时 fail closed 已由 live 结果确认。
+- S04 回归：coarse 仍为 `0.000–6.803s`，但 head review 在 `0.600–0.900s` 间返回 `uncertain`，tail `complete @ 6.303s`；没有生成 final/render，旧 `2.200–4.903s` 未被回填。这是本次修复后明确的新失败。
+- S01/S02 旧人工参考精确端点 MAE 从 `0.30925` 降至 `0.12250s`，但仍差于历史固定内缩 `0.0725s`。S01 入/出误差 `0 / -0.340s`；S02 为 `0 / -0.150s`。S02 头部 0.800s 误差消失，尾部误差由 -0.100s 变为 -0.150s。两条仍是旧参考、非独立留出，不能外推。
+- 新 previews 10 个（只有 5 条 complete）；全部存在、SHA-256 匹配、再次完整解码、视频流时长在一帧内、首帧 SSIM ≥0.95，SSIM 范围 `0.997655–0.999470`。七条原片运行前/后/当前哈希、size、mtime 未变；生产 DB 前后与当前均为 `01bdf10d7886a15f1246a15dcd0dd0f68d7ab5b363c0904dc1629d0f012062a1`。
+- 证据目录：`docs/verification/luna-08-real-material-validation/real-run/authorized-luna08-20261117-08/`。其中 `before-after.json/.csv`、`fix-acceptance-replay.json`、`comparison.*`、`readback.json`、`stage-observations.json`、`provider-usage.json`、`generation-snapshot.json`、`sanitization.json`、`authorization.md` 和 10 个 previews；根目录 `report.md`、`metrics.md`、`index.html` 已同时记录 before/after。
+- 验证：定向边界/回放/报告测试 `5/5` 通过，`npm run typecheck` 通过，改动脚本定向 ESLint `0 errors, 0 warnings`；headless Chromium 打开 HTML 得到 22 个 before/after video 元素、22/22 加载 metadata、0 媒体错误。截图 `real-run/authorized-luna08-20261117-08/html-smoke.png`。
+- 提交 `54853c8` 后检查当前 `spec/luna-material-boundaries` tip 仍为 `b5c05e3`；`git merge --no-ff spec/luna-material-boundaries` 返回 `Already up to date.`，该 tip 已是本分支祖先，没有伪造空合并提交。
+- 人工缺口未变化：新增人工边界/听看标签 **0**，N01–N10 仍空。没有对 S03/S04–S07 宣称人工通过。`Status:` 不变，`Execution: claimed` 保持不变；本票不能 resolved。
