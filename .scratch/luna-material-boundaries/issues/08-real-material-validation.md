@@ -258,3 +258,9 @@ node scripts/luna-08-report.ts
 - 证据：`docs/verification/luna-08-real-material-validation/real-run/authorized-luna08-20261117-11/`（`run.json`、`network-calls.json`、`stage-observations.json`、`readback.json`、`generation-snapshot.json`、`provider-usage.json`、`comparison.json/.csv`、`before-after-5way.json/.csv`、`run11-diagnostics.json`、`prior-evidence-before/after/preservation.json`、`authorization.md`、10 个 previews、`html-smoke.json/.png`）。`report.md`、`metrics.md`、`index.html` 已更新为 07→11。
 - 验证：15 个聚焦测试 **15/15 通过**（含 run 09 S03 矛盾 trim fail-closed、S02 冗余入点 guard、S03/S04 有界不确定、生成快照、完整工作流回归和 run 11 报告）；`npm run typecheck` 通过；3 个新增/改写脚本定向 ESLint 为 `0 errors, 0 warnings`；headless Chromium 打开 HTML 得到 **56/56** video metadata、0 media error。
 - 人工缺口未变化：S03–S07 边界签认仍为 **0**，S05–S07 人耳听看仍为 **0**，N01–N10 仍空。本 run 没有人工验收；本票保持 `Execution: claimed`，不能勾选真实效果/人工验收项，也不能建议把自动边界作为已验收默认。
+
+2026-11-17 run 11 提交与集成检查：
+
+- 提交 `01ac9ad`（`test(luna): record final /5 run 11 live acceptance`）包含 run 11 证据、`report.md`/`metrics.md`/`index.html` 07→11 更新、`scripts/luna-08-run11-report.ts`、`scripts/luna-08-prior-evidence.ts` 和本票注释。
+- `git merge --no-ff spec/luna-material-boundaries` 返回 `Already up to date.`；当前集成 tip 为 `1b595b3`，已是本分支父提交，没有伪造空合并提交。
+- 合并后未再改代码；worktree `I:\实拍混剪工作台-PUIKIN\.cache\worktrees\luna-08-final-5` 保留，branch `spec/luna-08-final-5`，工作区 clean。
