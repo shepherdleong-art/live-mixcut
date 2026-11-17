@@ -31,3 +31,28 @@ Run 10 的真实端点在语义上是有界的，但模型报告的不确定区�
 聚焦矩阵 `11/11` 通过；`npm run typecheck` 与定向 ESLint 通过。生产构建完成了 Next.js 编译、类型检查和静态页面生成，但在包装资源同步阶段因该 worktree 缺少打包依赖目录 `node_modules` 而停止；这是隔离 worktree 环境问题，不是本次逻辑改动。
 
 这是 Run 10 真实阶段事实的确定性重放，不是新的 provider 调用，也不是人工切点验收。
+
+## 2026-11-17 Run 11 真实 `/5` 验证
+
+授权 live run `luna08-20261117-11` 使用同一冻结素材，实际方法为
+`luna-edge-prompt/3` / `luna-boundary-parser/5` / `formula-luna-binding-final/5`。
+本次 live 输出没有重现 Run 10 的端点事实：
+
+- S03 head：`setup 0.000–0.700s → uncertain 0.700–1.500s → formal 1.500–3.000s`，
+  模型报告 uncertainty `1.500–1.800s`，不覆盖观察 uncertain 段；没有合成入点。
+- S03 tail：`formal 5.902–8.803s → uncertain 8.803–8.937s`，报告 uncertainty
+  `8.803–8.903s`，但 uncertain 之后没有 release 观察；没有合成出点。
+- S01 tail：`formal 6.000–7.700s → release 7.700–9.020s`，报告 uncertainty
+  `7.703–7.803s`，但没有 uncertain 观察段；没有合成出点。
+
+S03 与 S01 因此都是 `needs_evidence`、无 exact/render。任务预期的
+`8.703s → 1.000–7.703s / 1.000–7.680s` 与 `7.703s → 1.000–6.703s / 1.000–6.680s`
+未被 live 输出重现，没有回填。若仅作诊断，S03 观察 uncertain 起点为 `8.803s`
+（缺 release，未应用）；S01 观察 transition 为 `7.700s`（未应用）。
+
+S02 通过：raw head `0.000s`，exact `1.000–6.403s`、render `1.000–6.400s`，
+tail 有界端点 `7.403s`。S04 自动完成：exact `1.000–4.802s`、render
+`1.000–4.800s`，head `keep_edge @ 0.000s`，tail 有界端点 `5.802s`。
+S05–S07 与 07–10 完全一致。Run 09 的矛盾 `trim` 仍由确定性回放覆盖为 fail closed。
+
+这不是人工切点验收，Ticket 08 保持 `Execution: claimed`。

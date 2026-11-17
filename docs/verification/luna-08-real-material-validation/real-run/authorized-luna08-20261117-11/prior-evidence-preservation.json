@@ -1,0 +1,23 @@
+{
+  "version": "luna08-prior-evidence-preservation/1",
+  "checkedAt": "2026-11-17T06:58:04.231Z",
+  "runs": [
+    "authorized-luna08-20261117-04",
+    "authorized-luna08-20261117-05",
+    "authorized-luna08-20261117-06",
+    "authorized-luna08-20261117-07",
+    "authorized-luna08-20261117-08",
+    "authorized-luna08-20261117-09",
+    "authorized-luna08-20261117-10"
+  ],
+  "beforeManifest": "I:\\实拍混剪工作台-PUIKIN\\.cache\\worktrees\\luna-08-final-5\\docs\\verification\\luna-08-real-material-validation\\real-run\\authorized-luna08-20261117-11\\prior-evidence-before.json",
+  "afterManifest": "I:\\实拍混剪工作台-PUIKIN\\.cache\\worktrees\\luna-08-final-5\\docs\\verification\\luna-08-real-material-validation\\real-run\\authorized-luna08-20261117-11\\prior-evidence-after.json",
+  "beforeFileCount": 203,
+  "afterFileCount": 203,
+  "beforeTotalBytes": 30478703,
+  "afterTotalBytes": 30478703,
+  "addedFiles": [],
+  "removedFiles": [],
+  "changedFiles": [],
+  "unchanged": true
+}
