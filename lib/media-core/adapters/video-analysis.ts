@@ -4,6 +4,7 @@ import {
   readAutomaticVideoBoundaryFacts, resolveAutomaticVideoBoundary,
   type AutomaticVideoBoundaryPolicy, type VideoAutomaticBoundaryFacts,
 } from '../effective-boundary-policy.ts';
+import { isCurrentLunaFinalMethod } from '../luna-boundary/final-method.ts';
 import { runFfmpeg, probeDurationSec } from '../../ffmpeg.ts';
 import { FORMULA_MATERIAL_FOLDER_METHOD } from '../../live-mixcut/formula/material-folders.ts';
 import {
@@ -211,7 +212,9 @@ Array<{ startUs: number; endUs: number; qualityScore: number }> {
   if (boundary?.automaticFacts) {
     const read = readAutomaticVideoBoundaryFacts(boundary);
     const facts = read.facts;
-    if (read.version !== 'luna_boundary_facts' || !facts || facts.status !== 'complete' || !facts.renderRangeUs) return [];
+    if (read.version !== 'luna_boundary_facts' || !facts
+      || !isCurrentLunaFinalMethod(facts.cacheIdentity.method)
+      || facts.status !== 'complete' || !facts.renderRangeUs) return [];
     for (const key of ['startUs', 'endUs'] as const) {
       const persisted = boundary[key];
       const expected = key === 'startUs' ? facts.renderRangeUs.startUs : facts.renderRangeUs.endUs;

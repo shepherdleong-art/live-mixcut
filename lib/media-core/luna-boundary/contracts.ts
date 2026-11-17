@@ -10,8 +10,8 @@ export const LUNA_COARSE_METHOD = 'luna-coarse/1';
 export const LUNA_ENDPOINT_METHOD = 'luna-edge-review/1';
 export const LUNA_SAMPLING_METHOD = 'luna-boundary-sampling/1';
 export const LUNA_COARSE_PROMPT_METHOD = 'luna-coarse-prompt/1';
-export const LUNA_ENDPOINT_PROMPT_METHOD = 'luna-edge-prompt/2';
-export const LUNA_PARSER_METHOD = 'luna-boundary-parser/3';
+export const LUNA_ENDPOINT_PROMPT_METHOD = 'luna-edge-prompt/3';
+export const LUNA_PARSER_METHOD = 'luna-boundary-parser/4';
 export const LUNA_STAGE_CACHE_METHOD = 'luna-stage-cache/1';
 
 export const LUNA_CONSERVATIVE_MAX_IMAGES = 50;
@@ -256,6 +256,21 @@ export interface LunaReviewParseContext {
   intervalsUs: readonly LunaRangeUs[];
 }
 
+/** Facts that may be persisted and safely cited by a cache reference. */
+export function lunaStageFactReusable(fact: LunaCoarseStageFact | LunaEndpointStageFact): boolean {
+  if (!fact.cacheIdentity) return false;
+  if (fact.status === 'complete') return true;
+  if (fact.stage === 'coarse') {
+    const range = fact.evidence?.rangeUs;
+    return fact.status === 'uncertain'
+      && fact.evidence?.rangeStatus === 'uncertain'
+      && Boolean(range && Number.isSafeInteger(range.startUs) && Number.isSafeInteger(range.endUs)
+        && range.startUs >= 0 && range.endUs > range.startUs && range.endUs <= fact.timing.durationUs);
+  }
+  return fact.status === 'uncertain'
+    && Boolean(fact.evidence && fact.response?.raw !== null && fact.response?.raw !== undefined);
+}
+
 /** Convert the service result into ticket 01's versioned coarse-location fact. */
 export function lunaCoarseLocationFact(fact: LunaCoarseStageFact): VideoAutomaticBoundaryCoarseLocation {
   const status = fact.status === 'complete' ? 'complete'
@@ -268,7 +283,7 @@ export function lunaCoarseLocationFact(fact: LunaCoarseStageFact): VideoAutomati
     method: fact.method,
     rangeUs: candidateUsable ? fact.evidence?.rangeUs ?? null : null,
     rangeStatus,
-    reference: fact.cacheIdentity ? {
+    reference: lunaStageFactReusable(fact) && fact.cacheIdentity ? {
       kind: 'coarse_location',
       method: fact.method,
       cacheKey: fact.cacheIdentity.key,
@@ -288,7 +303,7 @@ export function lunaReviewStageFact(fact: LunaEndpointStageFact): VideoAutomatic
     endpointUs: fact.status === 'complete' ? fact.evidence?.endpointUs ?? null : null,
     uncertaintyUs: fact.evidence?.uncertaintyUs ?? null,
     resolution: fact.evidence?.resolution === 'bounded_uncertainty' ? 'bounded_uncertainty' : null,
-    reference: fact.cacheIdentity ? {
+    reference: lunaStageFactReusable(fact) && fact.cacheIdentity ? {
       kind: fact.edge === 'head' ? 'start_review' : 'end_review',
       method: fact.method,
       cacheKey: fact.cacheIdentity.key,

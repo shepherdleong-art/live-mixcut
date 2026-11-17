@@ -6,6 +6,10 @@ import {
   type VideoAutomaticBoundaryEdgeStatus,
 } from '../../media-core/effective-boundary-policy.ts';
 import type { VideoEffectiveBoundary } from '../../media-core/adapters/video-analysis.ts';
+import {
+  isCurrentLunaFinalMethod,
+  lunaFinalMethodIssue,
+} from '../../media-core/luna-boundary/final-method.ts';
 import type { FormulaMaterialRangeStatus } from './material-view.ts';
 
 export type FormulaBoundaryVersion = StoredVideoEffectiveBoundaryVersion | null;
@@ -55,6 +59,10 @@ export function formulaBoundaryHeadline(input: {
   if (!analysisPresent) return '尚无画面分析，需分析或人工设置有效片段';
   if (analysisLegacy) return '旧方法画面观察；新边界尚未完成';
   if (version === 'unknown') return '无法识别边界版本，请重新分析或人工设置';
+  if (version === 'luna_boundary_facts' && boundary?.automaticFacts
+    && !isCurrentLunaFinalMethod(boundary.automaticFacts.cacheIdentity.method)) {
+    return 'Luna 边界为旧版最终方法，需重新分析或人工设置';
+  }
   if (version === 'luna_boundary_facts' && issues.length) return 'Luna 边界事实损坏，请重新分析或人工设置';
   if (manualStatus === 'current') {
     return boundary ? `人工有效片段优先 · 自动建议：${videoBoundaryLabel(boundary)}` : '人工有效片段已生效';
@@ -92,6 +100,11 @@ export function formulaBoundaryGapMessages(input: {
     return messages;
   }
   if (input.version === 'luna_boundary_facts' && input.issues.length) {
+    const methodIssue = facts ? lunaFinalMethodIssue(facts.cacheIdentity.method) : null;
+    if (methodIssue) {
+      messages.push(methodIssue);
+      return [...new Set(messages)];
+    }
     messages.push(`Luna 边界事实未通过校验：${input.issues.join('；')}`);
     return messages;
   }

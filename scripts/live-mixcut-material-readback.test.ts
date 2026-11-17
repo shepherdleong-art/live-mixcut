@@ -46,6 +46,7 @@ try {
     LUNA_AUTOMATIC_VIDEO_BOUNDARY_METHOD, readStoredVideoEffectiveBoundary,
     videoBoundaryAudioLabel, videoBoundaryLabel,
   } = await import('../lib/media-core/effective-boundary-policy.ts');
+  const { CURRENT_LUNA_FINAL_METHOD } = await import('../lib/media-core/luna-boundary/final-method.ts');
   const { alignRangeInwardToFrames } = await import('../lib/media-core/render-contract.ts');
 
   const options = { db, ...schemaUpgradeRuntimePaths(root) };
@@ -205,7 +206,7 @@ try {
     warnings: [],
     failure: null,
     cacheIdentity: {
-      method: 'automatic-boundary-evidence/1',
+      method: CURRENT_LUNA_FINAL_METHOD,
       projectTaskScope: 'project:p',
       contentFingerprint,
       videoStream: {

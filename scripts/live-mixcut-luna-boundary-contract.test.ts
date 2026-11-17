@@ -103,8 +103,11 @@ assert.match(headPrompt, /"missingReason":"可跟踪角点不足"/);
 assert.match(headPrompt, /构图和主体已经清楚建立后/, 'endpoint prompt must qualify direction/speed changes');
 assert.match(headPrompt, /实际等待|构图不完整|遮挡|反复调平|明确预卷/,
   'endpoint prompt must require positive setup evidence instead of ordinary motion changes');
-assert.equal(LUNA_ENDPOINT_PROMPT_METHOD, 'luna-edge-prompt/2');
-assert.equal(LUNA_PARSER_METHOD, 'luna-boundary-parser/3');
+assert.match(headPrompt, /落在 observations 的 uncertain 段内或边界/,
+  'endpoint prompt must require uncertain when the chosen transition sits in an uncertain segment');
+assert.match(headPrompt, /与相邻 setup／formal／release 状态转换冲突时，必须返回 decision=uncertain/);
+assert.equal(LUNA_ENDPOINT_PROMPT_METHOD, 'luna-edge-prompt/3');
+assert.equal(LUNA_PARSER_METHOD, 'luna-boundary-parser/4');
 
 const tailPrompt = buildLunaEndpointPrompt({
   edge: 'tail',
@@ -368,10 +371,109 @@ assert.equal(overlappingTail.evidence?.endpointUs, null);
 
 const tailWithoutNearbyBoundaryEvidence = clone(s03TailRaw);
 tailWithoutNearbyBoundaryEvidence.boundary.evidenceFrames = ['F000354'];
-const insufficientTail = parseLunaEndpointResponse(tailWithoutNearbyBoundaryEvidence, boundedS03TailContext);
+for (const observation of tailWithoutNearbyBoundaryEvidence.observations) {
+  observation.evidenceFrames = ['F000354'];
+}
+const insufficientTail = parseLunaEndpointResponse(tailWithoutNearbyBoundaryEvidence, {
+  ...boundedS03TailContext,
+  frames: recordedFrames(['F000354'], 59.977620290936215),
+});
 assert.equal(insufficientTail.status, 'uncertain',
   'the uncertainty interval needs dense boundary evidence near the transition');
 assert.equal(insufficientTail.evidence?.endpointUs, null);
+
+const tailOnlyStartEvidence = clone(s03TailRaw);
+tailOnlyStartEvidence.boundary.evidenceFrames = ['F000522'];
+for (const observation of tailOnlyStartEvidence.observations) {
+  observation.evidenceFrames = ['F000522'];
+}
+const missingTailEndEvidence = parseLunaEndpointResponse(tailOnlyStartEvidence, {
+  ...boundedS03TailContext,
+  frames: recordedFrames(['F000522'], 59.977620290936215),
+});
+assert.equal(missingTailEndEvidence.status, 'uncertain',
+  'one dense frame near the uncertainty start cannot evidence the uncertainty end');
+assert.equal(missingTailEndEvidence.evidence?.endpointUs, null);
+
+const tailOnlyEndEvidence = clone(s03TailRaw);
+tailOnlyEndEvidence.boundary.evidenceFrames = ['F000534'];
+for (const observation of tailOnlyEndEvidence.observations) {
+  observation.evidenceFrames = ['F000534'];
+}
+const missingTailStartEvidence = parseLunaEndpointResponse(tailOnlyEndEvidence, {
+  ...boundedS03TailContext,
+  frames: recordedFrames(['F000534'], 59.977620290936215),
+});
+assert.equal(missingTailStartEvidence.status, 'uncertain',
+  'one dense frame near the uncertainty end cannot evidence the uncertainty start');
+assert.equal(missingTailStartEvidence.evidence?.endpointUs, null);
+
+const disjointWindowsRaw = {
+  summary: '4.2 到 5.0 秒之间是不确定段。',
+  observations: [
+    {
+      startSec: 3, endSec: 4.2, state: 'formal', motion: '正式展示',
+      evidenceFrames: ['F000030', 'F000042'],
+    },
+    {
+      startSec: 4.2, endSec: 5, state: 'uncertain', motion: '开始松手，退出时刻不清楚',
+      evidenceFrames: ['F000042', 'F000050'],
+    },
+    {
+      startSec: 5, endSec: 6, state: 'release', motion: '已退出正式构图',
+      evidenceFrames: ['F000050', 'F000060'],
+    },
+  ],
+  boundary: {
+    timeSec: 4.6, uncertaintySec: [4.2, 5], decision: 'uncertain', confidence: 0.6,
+    reason: '退出时刻无法精确确定', beforeEvidence: '4.2 秒前仍正式', afterEvidence: '5 秒后已退出',
+    evidenceFrames: ['F000042', 'F000050'], riskOfDiscardingFormal: '',
+  },
+  limitations: [],
+};
+const disjointFrames = recordedFrames(
+  disjointWindowsRaw.observations.flatMap(item => item.evidenceFrames),
+  10,
+);
+const acceptedInOneWindow = parseLunaEndpointResponse(disjointWindowsRaw, {
+  edge: 'tail',
+  durationUs: 9 * US,
+  frames: disjointFrames,
+  intervalsUs: [
+    { startUs: 3_900_000, endUs: 5_100_000 },
+    { startUs: 7_000_000, endUs: 8_000_000 },
+  ],
+});
+assert.equal(acceptedInOneWindow.status, 'complete',
+  'a bounded uncertainty wholly inside one of two disjoint review windows remains reviewable');
+assert.equal(acceptedInOneWindow.evidence?.endpointUs, 4_200_000);
+
+const gapSpanningRaw = clone(disjointWindowsRaw);
+gapSpanningRaw.observations[0].endSec = 4.1;
+gapSpanningRaw.observations[1].startSec = 4.1;
+gapSpanningRaw.observations[1].endSec = 5.1;
+gapSpanningRaw.observations[1].evidenceFrames = ['F000041', 'F000051'];
+gapSpanningRaw.observations[2].startSec = 5.1;
+gapSpanningRaw.observations[2].evidenceFrames = ['F000051', 'F000060'];
+gapSpanningRaw.boundary.uncertaintySec = [4.1, 5.1];
+gapSpanningRaw.boundary.timeSec = 4.6;
+gapSpanningRaw.boundary.evidenceFrames = ['F000041', 'F000051'];
+const gapSpanningFrames = recordedFrames(
+  gapSpanningRaw.observations.flatMap(item => item.evidenceFrames),
+  10,
+);
+const spanningDisjointWindows = parseLunaEndpointResponse(gapSpanningRaw, {
+  edge: 'tail',
+  durationUs: 9 * US,
+  frames: gapSpanningFrames,
+  intervalsUs: [
+    { startUs: 3_900_000, endUs: 5_000_000 },
+    { startUs: 5_200_000, endUs: 6_000_000 },
+  ],
+});
+assert.equal(spanningDisjointWindows.status, 'uncertain',
+  'an uncertainty interval spanning the gap between disjoint windows must fail closed');
+assert.equal(spanningDisjointWindows.evidence?.endpointUs, null);
 
 const wholeWindowTail = parseLunaEndpointResponse(s03TailRaw, {
   ...boundedS03TailContext,

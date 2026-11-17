@@ -1,5 +1,10 @@
 import type { VideoEffectiveBoundary } from './adapters/video-analysis.ts';
 import {
+  CURRENT_LUNA_FINAL_METHOD,
+  isCurrentLunaFinalMethod,
+  lunaFinalMethodIssue,
+} from './luna-boundary/final-method.ts';
+import {
   FINAL_EDIT_FPS,
   MIN_EFFECTIVE_RANGE_FRAMES,
   alignRangeInwardToFrames,
@@ -858,6 +863,8 @@ export function readStoredVideoEffectiveBoundary(value: unknown): VideoEffective
       return incompleteBoundary(boundary, factsRead.issues.length ? factsRead.issues : ['自动边界事实不可用']);
     }
     const facts = factsRead.facts;
+    const finalMethodIssue = lunaFinalMethodIssue(facts.cacheIdentity.method);
+    if (finalMethodIssue) return incompleteBoundary(boundary, [finalMethodIssue], facts);
     if (facts.status !== 'complete') {
       return incompleteBoundary(boundary, [
         `自动边界事实状态为 ${facts.status}`,
@@ -914,6 +921,9 @@ export function readStoredVideoEffectiveBoundary(value: unknown): VideoEffective
 export function videoBoundaryLabel(boundary: VideoEffectiveBoundary): string {
   if (boundary.automaticFacts) {
     const facts = boundary.automaticFacts;
+    if (!isCurrentLunaFinalMethod(facts.cacheIdentity.method)) {
+      return `旧版 Luna 最终方法（当前要求 ${CURRENT_LUNA_FINAL_METHOD}）`;
+    }
     if (facts.status === 'needs_evidence') return '边界待补证据';
     if (facts.status === 'needs_manual') return '需手动设置有效片段';
     if (facts.status === 'failed') return '边界分析失败';

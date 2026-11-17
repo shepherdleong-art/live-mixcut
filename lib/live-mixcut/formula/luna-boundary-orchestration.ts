@@ -8,6 +8,10 @@ import {
 } from '../../media-core/luna-boundary/contracts.ts';
 import { LUNA_MOTION_METHOD } from '../../media-core/luna-boundary/motion.ts';
 import {
+  CURRENT_LUNA_FINAL_METHOD,
+  isCurrentLunaFinalMethod,
+} from '../../media-core/luna-boundary/final-method.ts';
+import {
   lunaReviewEdgesNeeded,
   type LunaBoundaryStages,
 } from '../../media-core/luna-boundary/service.ts';
@@ -45,7 +49,7 @@ import {
 export { formulaLunaAsrEvidenceIdentity, formulaLunaAsrReference, formulaLunaSpeechReference } from './luna-asr-evidence.ts';
 
 export const FORMULA_LUNA_PROJECT_SCOPE_PREFIX = 'project:';
-export const FORMULA_LUNA_FINAL_METHOD = 'formula-luna-binding-final/3';
+export const FORMULA_LUNA_FINAL_METHOD = CURRENT_LUNA_FINAL_METHOD;
 
 function waitForStage<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
   if (signal.aborted) return Promise.reject(signal.reason);
@@ -198,7 +202,7 @@ export function formulaBoundaryFromFacts(facts: VideoAutomaticBoundaryFacts): Vi
 function sameBindingInputs(input: FormulaLunaBoundaryInput,
   existing: FormulaLunaBindingDecisionRecord, durationUs: number, visualRequired: boolean): boolean {
   const facts = existing.facts;
-  if (facts.cacheIdentity.method !== FORMULA_LUNA_FINAL_METHOD) return false;
+  if (!isCurrentLunaFinalMethod(facts.cacheIdentity.method)) return false;
   if (existing.contentFingerprint !== input.contentFingerprint) return false;
   if (existing.inputFingerprint !== input.inputFingerprint) return false;
   const speechType = input.voice.status === 'yes' ? 'speech'

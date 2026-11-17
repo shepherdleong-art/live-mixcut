@@ -3,6 +3,7 @@ import { decideLunaMaterialBoundary } from '../lib/live-mixcut/formula/effective
 import { formulaLunaVoice } from '../lib/live-mixcut/formula/luna-boundary-orchestration.ts';
 import { readAutomaticVideoBoundaryFacts } from '../lib/media-core/effective-boundary-policy.ts';
 import { videoEffectiveUsableRanges } from '../lib/media-core/adapters/video-analysis.ts';
+import { CURRENT_LUNA_FINAL_METHOD } from '../lib/media-core/luna-boundary/final-method.ts';
 
 const US = 1_000_000;
 
@@ -15,7 +16,7 @@ const evidence = {
     variableFrameRate: false,
   },
   cacheIdentity: {
-    method: 'automatic-boundary-evidence/1',
+    method: CURRENT_LUNA_FINAL_METHOD,
     projectTaskScope: 'project:p/batch:b',
     contentFingerprint: 'content',
     provider: { id: 'luna', model: 'gpt-5-6-luna-standard', executionScope: 'hosted' },
@@ -398,6 +399,35 @@ assert.equal(endOnly.route, 'non_speech_mixed_commands');
 assert.deepEqual(endOnly.finalRangeUs, { startUs: 1_000_000, endUs: 8_400_000 },
   '只有停拍口令时，入点仍按 Luna 复核加一秒');
 assert.deepEqual([endOnly.facts?.edges.start.offsetUs, endOnly.facts?.edges.end.offsetUs], [1_000_000, 0]);
+
+for (const status of ['pending', 'failed', 'uncertain'] as const) {
+  const endOnlyWithoutUsableHead = decideLunaMaterialBoundary({
+    ...commandSpeech('产品展示. OK cut.', [
+      { text: '产品展示', startUs: 1_000_000, endUs: 8_000_000 },
+      { text: 'OKcut', startUs: 8_400_000, endUs: 8_800_000 },
+    ]),
+    startReview: {
+      status,
+      method: status === 'pending' ? null : 'luna-edge-review/1',
+      windowUs: status === 'failed' || status === 'uncertain'
+        ? { startUs: 0, endUs: 3_000_000 } : null,
+      endpointUs: null,
+      reference: status === 'failed' || status === 'uncertain'
+        ? { kind: 'start_review', method: 'luna-edge-review/1', cacheKey: `missing-head-${status}` }
+        : null,
+      message: `fixture ${status} head review`,
+    },
+  });
+  assert.equal(endOnlyWithoutUsableHead.status, 'needs_evidence');
+  assert.equal(endOnlyWithoutUsableHead.route, 'non_speech_mixed_commands');
+  assert.equal(endOnlyWithoutUsableHead.finalRangeUs, null);
+  assert.equal(endOnlyWithoutUsableHead.renderRangeUs, null);
+  assert.match(endOnlyWithoutUsableHead.pendingReasons.join('\n'), /入点复核/,
+    `an end-only command with a ${status} head review must return a precise pending head edge`);
+  assert.equal(endOnlyWithoutUsableHead.facts?.edges.start.status, 'pending');
+  assert.equal(endOnlyWithoutUsableHead.facts?.edges.start.basisUs, null);
+  assert.equal(endOnlyWithoutUsableHead.facts?.edges.start.finalUs, null);
+}
 
 const endOnlyWithRedundantHead = decideLunaMaterialBoundary({
   ...commandSpeech('产品展示. OK cut.', [

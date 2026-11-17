@@ -124,7 +124,9 @@ export function buildLunaEndpointPrompt(input: {
     '{"summary":"","observations":[{"startSec":0,"endSec":1,"state":"setup|formal|release|uncertain","motion":"","evidenceFrames":[]}],',
     '"boundary":{"timeSec":0,"uncertaintySec":[0,0],"decision":"trim|keep_edge|uncertain","confidence":0,',
     '"reason":"","beforeEvidence":"","afterEvidence":"","evidenceFrames":[],"riskOfDiscardingFormal":""},"limitations":[]}',
-    '只返回 JSON。timeSec 是未内缩的观察结果；decision=uncertain 时明确表示无法确定，不得猜一个完整范围。',
+    '只返回 JSON。timeSec 是未内缩的观察结果。拟选时间落在 observations 的 uncertain 段内或边界、'
+      + '或与相邻 setup／formal／release 状态转换冲突时，必须返回 decision=uncertain，不得用 trim 或 keep_edge 掩饰；'
+      + '只有明确 decision=uncertain 的候选才会被保守复核，不得猜一个完整范围。',
     'evidenceFrames 必须引用本次提供的帧号；contextOnly 图片不能作为端点唯一证据。',
   ].join('\n');
 }
