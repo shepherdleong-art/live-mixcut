@@ -647,8 +647,9 @@ function nonSpeechDecision(input: DecideLunaMaterialBoundaryInput): LunaMaterial
     warnings.push(`停拍口令「${endCommand.text}」与出点视觉复核冲突；按口令开始处取段`);
   }
 
-  const startBasisUs = startCommand?.endUs ?? (needStartVisual ? startVisual!.basisUs! : null);
-  const endBasisUs = endCommand?.startUs ?? (needEndVisual ? input.endReview.endpointUs! : null);
+  const startBasisUs = startCommand?.endUs ?? (needStartVisual ? startVisual?.basisUs ?? null : null);
+  const endBasisUs = endCommand?.startUs
+    ?? (needEndVisual && Number.isSafeInteger(input.endReview.endpointUs) ? input.endReview.endpointUs : null);
   const reviewedCandidateUs = startBasisUs !== null && endBasisUs !== null
     ? { startUs: startBasisUs, endUs: endBasisUs } : null;
   const reviewedRangeUs = reviewedCandidateUs

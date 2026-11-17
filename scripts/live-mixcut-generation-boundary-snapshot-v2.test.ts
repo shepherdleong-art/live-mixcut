@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import ExcelJS from 'exceljs';
+import { CURRENT_LUNA_FINAL_METHOD } from '../lib/media-core/luna-boundary/final-method.ts';
 
 /**
  * Ticket 06: freeze the effective boundary separately from the material view.
@@ -95,7 +96,7 @@ try {
   const provider = { id: 'luna-fixture', model: 'GPT-5-6-Luna-Standard', executionScope: 'hosted' };
   const evidence = {
     cacheIdentity: {
-      method: 'formula-luna-binding-final/1',
+      method: CURRENT_LUNA_FINAL_METHOD,
       projectTaskScope: 'project:p',
       contentFingerprint: 'placeholder',
       provider,
@@ -164,6 +165,32 @@ try {
   assert.equal(frozen.cacheIdentity?.provider.model, 'GPT-5-6-Luna-Standard');
   assert.equal(frozen.durationUs, 8 * US);
 
+  for (const [index, staleMethod] of [
+    'formula-luna-binding-final/1',
+    'formula-luna-binding-final/2',
+    'formula-luna-binding-final/3',
+  ].entries()) {
+    const staleFacts = structuredClone(decision.facts!);
+    staleFacts.cacheIdentity.method = staleMethod;
+    saveFormulaLunaBindingDecision(db, {
+      projectId: 'p', batchId: batch, collectionId: collection.id,
+      bindingId: binding.id, contentFingerprint: binding.contentFingerprint,
+      inputFingerprint: note.inputFingerprint, decisionKey: `s02-stale-method-${index}`,
+      facts: staleFacts, analysisId: note.analysis?.id ?? null,
+      assertActive: () => {}, assertCurrent: () => {},
+    });
+    const staleSnapshot = captureFormulaGenerationMaterialSnapshot(
+      db, 'p', batch, captureFormulaSpeechService(), new Date().toISOString(),
+    );
+    const staleState = staleSnapshot.boundaries?.byBinding[binding.id];
+    assert(staleState);
+    assert.notEqual(staleState.status, 'complete', `${staleMethod} must not freeze as a complete boundary`);
+    assert.equal(staleState.renderRangeUs, null, `${staleMethod} must not provide a render range to generation`);
+    assert.equal(staleState.stale, true, `${staleMethod} must be marked stale`);
+    assert.equal(formulaGenerationBoundaryGap(staleSnapshot, ['S02']).missingSources, 1,
+      `new generation must reject ${staleMethod}`);
+  }
+
   const request = ({ input: { materialSnapshot: snapshot } }) as unknown as
     import('../lib/live-mixcut/formula/generation.ts').FormulaGenerationRequest;
   const selection = ({ slots: [{ slotId: 's02', logicalCode: 'S02', assetId: asset }] }) as unknown as
@@ -225,6 +252,11 @@ try {
   legacyState.version = 'legacy_visual';
   legacyState.method = 'legacy-visual/1';
   assert.equal(formulaGenerationBoundaryGap(legacySnapshot, ['S02']).missingSources, 1);
+  const legacyCommandsSnapshot = structuredClone(snapshot);
+  const legacyCommandsState = legacyCommandsSnapshot.boundaries!.byBinding[binding.id];
+  legacyCommandsState.version = 'legacy_filming_commands';
+  legacyCommandsState.method = 'filming-commands/1';
+  assert.equal(formulaGenerationBoundaryGap(legacyCommandsSnapshot, ['S02']).missingSources, 1);
   const incompleteSnapshot = structuredClone(snapshot);
   const incompleteState = incompleteSnapshot.boundaries!.byBinding[binding.id];
   incompleteState.status = 'needs_evidence';

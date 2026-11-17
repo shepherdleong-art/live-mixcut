@@ -108,10 +108,32 @@ function observationsAreOrdered(observations: readonly LunaBoundaryObservation[]
     || item.startUs >= observations[index - 1].endUs - BOUNDED_UNCERTAINTY_ADJACENCY_US);
 }
 
+function overlaps(left: LunaRangeUs, right: LunaRangeUs): boolean {
+  return left.startUs < right.endUs && left.endUs > right.startUs;
+}
+
+function clearDecisionContradictsObservations(
+  edge: LunaReviewEdge,
+  boundaryTimeUs: number,
+  observations: readonly LunaBoundaryObservation[],
+  reportedUncertaintyUs: LunaRangeUs,
+): boolean {
+  const uncertain = observations.filter(item => item.state === 'uncertain');
+  if (uncertain.length !== 1 || !observationsAreOrdered(observations)) return false;
+  const segment = uncertain[0];
+  if (boundaryTimeUs < segment.startUs || boundaryTimeUs > segment.endUs) return false;
+  if (!overlaps(reportedUncertaintyUs, segment)) return true;
+  if (reportedUncertaintyUs.startUs === segment.startUs && reportedUncertaintyUs.endUs === segment.endUs) return true;
+  const containingState = observations.find(item =>
+    boundaryTimeUs >= item.startUs && boundaryTimeUs < item.endUs)?.state;
+  return edge === 'tail' ? containingState === 'release' : containingState === 'setup';
+}
+
 function boundedEndpointResolution(
   edge: LunaReviewEdge,
   observations: readonly LunaBoundaryObservation[],
   boundaryEvidence: EvidenceResolution,
+  frames: ReadonlyArray<LunaPreparedFrame & { contextOnly: boolean }>,
   uncertaintyUs: LunaRangeUs,
   intervalsUs: readonly LunaRangeUs[],
 ): { endpointUs: number; correction: string; warning: string } | null {
@@ -130,12 +152,17 @@ function boundedEndpointResolution(
     : before.state !== 'setup' || after.state !== 'formal') return null;
   if (Math.abs(before.endUs - uncertaintyUs.startUs) > BOUNDED_UNCERTAINTY_ADJACENCY_US
     || Math.abs(after.startUs - uncertaintyUs.endUs) > BOUNDED_UNCERTAINTY_ADJACENCY_US) return null;
-  const windowStartUs = Math.min(...intervalsUs.map(interval => interval.startUs));
-  const windowEndUs = Math.max(...intervalsUs.map(interval => interval.endUs));
+  const containingWindow = intervalsUs.find(interval =>
+    uncertaintyUs.startUs >= interval.startUs && uncertaintyUs.endUs <= interval.endUs);
+  if (!containingWindow) return null;
+  const windowStartUs = containingWindow.startUs;
+  const windowEndUs = containingWindow.endUs;
   if (uncertaintyUs.startUs <= windowStartUs || uncertaintyUs.endUs >= windowEndUs) return null;
-  const denseEvidence = boundaryEvidence.frames.filter(frame => !frame.contextOnly);
-  if (!denseEvidence.some(frame => frame.timeUs >= uncertaintyUs.startUs - BOUNDED_UNCERTAINTY_ADJACENCY_US
-    && frame.timeUs <= uncertaintyUs.endUs + BOUNDED_UNCERTAINTY_ADJACENCY_US)) return null;
+  if (!boundaryEvidence.frames.length) return null;
+  const denseEvidence = frames.filter(frame => !frame.contextOnly);
+  const hasDenseNear = (timeUs: number) => denseEvidence.some(frame =>
+    Math.abs(frame.timeUs - timeUs) <= BOUNDED_UNCERTAINTY_ADJACENCY_US);
+  if (!hasDenseNear(uncertaintyUs.startUs) || !hasDenseNear(uncertaintyUs.endUs)) return null;
   const interval = `${seconds(uncertaintyUs.startUs)}–${seconds(uncertaintyUs.endUs)}s`;
   const endpointUs = edge === 'tail' ? uncertaintyUs.startUs : uncertaintyUs.endUs;
   const direction = edge === 'tail' ? '回退到不确定区间起点' : '推进到不确定区间终点';
@@ -267,7 +294,7 @@ export function parseLunaEndpointResponse(raw: unknown, input: LunaReviewParseCo
   if (decision === 'uncertain') {
     if (!reason) return failed(failure('missing_evidence', '端点复核明确不确定但没有说明理由'));
     const bounded = boundedEndpointResolution(
-      input.edge, parsedObservations, evidence, uncertaintyUs, input.intervalsUs,
+      input.edge, parsedObservations, evidence, input.frames, uncertaintyUs, input.intervalsUs,
     );
     if (bounded) {
       const edgeUs = input.edge === 'head' ? 0 : input.durationUs;
@@ -328,6 +355,22 @@ export function parseLunaEndpointResponse(raw: unknown, input: LunaReviewParseCo
       },
       warnings: ['端点附近缺少可核查的密集证据帧，保留为不确定'],
       corrections: [], failure: null,
+    };
+  }
+  if (clearDecisionContradictsObservations(input.edge, boundaryTimeUs, parsedObservations, uncertaintyUs)) {
+    return {
+      status: 'uncertain',
+      evidence: {
+        summary, observations: parsedObservations, decision: 'uncertain', endpointUs: null,
+        uncertaintyUs, confidence, reason, beforeEvidence, afterEvidence,
+        evidenceFrames: evidence.refs, riskOfDiscardingFormal, limitations,
+      },
+      warnings: [
+        `模型返回 ${decision}，但拟选时间 ${seconds(boundaryTimeUs)}s 与 observations 的 `
+        + 'uncertain／清晰状态转换冲突；不生成端点，保留为待补证据',
+      ],
+      corrections: [],
+      failure: null,
     };
   }
 

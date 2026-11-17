@@ -25,20 +25,31 @@ import {
 } from '../lib/live-mixcut/formula/luna-boundary-orchestration.ts';
 
 const US = 1_000_000;
-const runRoot = path.resolve(
+const run08Root = path.resolve(
   'docs/verification/luna-08-real-material-validation/real-run/authorized-luna08-20261117-08',
 );
-const observations = (JSON.parse(fs.readFileSync(path.join(runRoot, 'stage-observations.json'), 'utf8')) as {
+const run09Root = path.resolve(
+  'docs/verification/luna-08-real-material-validation/real-run/authorized-luna08-20261117-09',
+);
+type RecordedObservation = {
+  sampleId: string;
+  type: string;
+  stageFact: LunaCoarseStageFact | LunaEndpointStageFact;
+};
+const observations08 = (JSON.parse(fs.readFileSync(path.join(run08Root, 'stage-observations.json'), 'utf8')) as {
   observations: Array<{
     sampleId: string;
     type: string;
     stageFact: LunaCoarseStageFact | LunaEndpointStageFact;
   }>;
 }).observations;
+const observations09 = (JSON.parse(fs.readFileSync(path.join(run09Root, 'stage-observations.json'), 'utf8')) as {
+  observations: RecordedObservation[];
+}).observations;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'luna-bounded-uncertainty-'));
 
-function recorded(sampleId: string, type: 'coarse' | 'head' | 'tail') {
-  const item = observations.find(observation => observation.sampleId === sampleId && observation.type === type);
+function recordedFrom(source: readonly RecordedObservation[], sampleId: string, type: 'coarse' | 'head' | 'tail') {
+  const item = source.find(observation => observation.sampleId === sampleId && observation.type === type);
   assert(item, `missing recorded ${sampleId} ${type} stage`);
   return item.stageFact;
 }
@@ -67,10 +78,11 @@ function currentIdentity(identity: LunaStageCacheIdentity, sampleId: string): Lu
   };
 }
 
-function replayStages(sampleId: string, filePath: string): LunaBoundaryStages {
-  const coarse = recorded(sampleId, 'coarse') as LunaCoarseStageFact;
-  const head = recorded(sampleId, 'head') as LunaEndpointStageFact;
-  const tail = recorded(sampleId, 'tail') as LunaEndpointStageFact;
+function replayStages(sampleId: string, filePath: string,
+  source: readonly RecordedObservation[] = observations08): LunaBoundaryStages {
+  const coarse = recordedFrom(source, sampleId, 'coarse') as LunaCoarseStageFact;
+  const head = recordedFrom(source, sampleId, 'head') as LunaEndpointStageFact;
+  const tail = recordedFrom(source, sampleId, 'tail') as LunaEndpointStageFact;
   const provider = coarse.provider as LunaProviderSnapshot;
   const timing = coarse.timing;
   const stat = fs.statSync(filePath);
@@ -139,8 +151,9 @@ function replayStages(sampleId: string, filePath: string): LunaBoundaryStages {
   } as LunaBoundaryStages & { getCalls: () => typeof calls };
 }
 
-async function replay(sampleId: string, filePath: string) {
-  const stages = replayStages(sampleId, filePath);
+async function replay(sampleId: string, filePath: string,
+  source: readonly RecordedObservation[] = observations08) {
+  const stages = replayStages(sampleId, filePath, source);
   const controller = new AbortController();
   const result = await runFormulaLunaBoundary({
     projectId: 'bounded-uncertainty-project',
@@ -149,7 +162,7 @@ async function replay(sampleId: string, filePath: string) {
     sourceName: `${sampleId}.mp4`,
     logicalCode: sampleId,
     plannedLine: null,
-    durationUs: recorded(sampleId, 'coarse').timing.durationUs,
+    durationUs: recordedFrom(source, sampleId, 'coarse').timing.durationUs,
     filePath,
     candidate: { media: { fps: 25 } } as never,
     manualRange: null,
@@ -172,7 +185,7 @@ async function replay(sampleId: string, filePath: string) {
 }
 
 try {
-  assert.equal(FORMULA_LUNA_FINAL_METHOD, 'formula-luna-binding-final/3');
+  assert.equal(FORMULA_LUNA_FINAL_METHOD, 'formula-luna-binding-final/4');
   const s03File = path.join(root, 'S03.mp4');
   const s04File = path.join(root, 'S04.mp4');
   await runFfmpeg(['-f', 'lavfi', '-i', 'color=green:s=64x64:r=25:d=9',
@@ -237,7 +250,27 @@ try {
     automaticFacts: s04.result.decision.facts,
   }).issues, []);
 
-  console.log('luna bounded uncertainty: recorded S03/S04 endpoint replay passed');
+  const s01Run09 = await replay('S01', s03File, observations09);
+  assert.equal(s01Run09.result.decision.status, 'complete');
+  assert.deepEqual(s01Run09.result.decision.finalRangeUs, { startUs: 1_000_000, endUs: 6_800_000 },
+    'S01 keeps its existing range when the reported uncertainty overlaps the observed transition');
+  assert.deepEqual(s01Run09.result.decision.renderRangeUs, { startUs: 1_000_000, endUs: 6_800_000 });
+
+  const s03Run09 = await replay('S03', s03File, observations09);
+  assert.deepEqual([s03Run09.calls.prepare, s03Run09.calls.coarse, s03Run09.calls.head, s03Run09.calls.tail],
+    [1, 1, 1, 1]);
+  assert.equal(s03Run09.result.end?.status, 'uncertain');
+  assert.equal((s03Run09.result.end as LunaEndpointStageFact).evidence?.endpointUs, null);
+  assert.equal(((s03Run09.result.end as LunaEndpointStageFact).response?.raw as {
+    boundary: { decision: string };
+  }).boundary.decision, 'trim', 'the contradictory raw label remains available for audit');
+  assert.equal(s03Run09.result.decision.status, 'needs_evidence');
+  assert.equal(s03Run09.result.decision.finalRangeUs, null);
+  assert.equal(s03Run09.result.decision.renderRangeUs, null);
+  assert.notDeepEqual(s03Run09.result.decision.finalRangeUs, { startUs: 1_000_000, endUs: 7_803_000 });
+  assert.match(s03Run09.result.decision.pendingReasons.join('\n'), /出点复核/);
+
+  console.log('luna bounded uncertainty: consistent S03/S04 and contradictory run 09 S03 replays passed');
 } finally {
   assert.ok(path.resolve(root).startsWith(path.resolve(os.tmpdir()) + path.sep));
   fs.rmSync(root, { recursive: true, force: true });

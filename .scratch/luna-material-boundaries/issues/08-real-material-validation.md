@@ -220,3 +220,10 @@ node scripts/luna-08-report.ts
 - 合并 run 09 为 **7/7 complete / state completed**：20 次 Luna HTTP（19×200、1 次初始 502）、7 次 ASR HTTP 200、19 条 usage ledger 合计 380000 micros；两次 attempt 时间合计 203868 ms。14 个 previews 全部存在、hash 匹配、完整解码、视频流时长在一帧内、首帧 SSIM ≥0.95。
 - 原片运行前/后/当前未变；生产 DB 主库仍为 `01bdf10d7886a15f1246a15dcd0dd0f68d7ab5b363c0904dc1629d0f012062a1`。S03 的 live 模型差异不变；S01/S05–S07 的逐条范围也不变。
 - 报告、metrics、HTML 已切换到 combined 证据：`real-run/authorized-luna08-20261117-09/run09-retry1/combined/`。人工缺口仍为 S03–S07 边界签认与 S05–S07 听看，新增人工标签 0；本票仍 `Execution: claimed`。
+
+2026-11-17 最终正确性修复：
+
+- run 09 S03 的 `trim @ 8.803s` 与 observations 的 `formal→8.703 → uncertain→8.803 → release→8.803+` 冲突。解析现在把该类清晰标签改为 `uncertain`、端点为空；完整编排回放不再生成旧的 `1.000–7.803s`，而是 `needs_evidence`。一致 `decision=uncertain` 的 S03 形状仍保守得到 `8.703s`，最终精确 `1.000–7.703s`／渲染 `1.000–7.680s`。
+- 最终方法、端点提示词、解析分别升级为 `formula-luna-binding-final/4`、`luna-edge-prompt/3`、`luna-boundary-parser/4`。`/1`–`/3` Luna 最终事实只保留审计，资料回读和生成均 fail closed；合法人工范围仍可满足生成。
+- 有界不确定只在单个复核窗口内成立，且两端都要求密集证据；不确定端点事实和原始观察写入阶段缓存，重试可复用，不再暴露悬空缓存 key。只一端有停拍口令且入点复核缺失／失败／不确定时返回 pending 入点，不再抛错。
+- 聚焦回归 `14/14` 通过，包含真实 run 09 S03 raw fact 回放、S01 现有范围、S02 冗余入点 guard、S03/S04 一致不确定合成和生成/资料旧版本拒绝；`npm run typecheck`、定向 ESLint 与生产构建通过。没有发出新的 provider／ASR 请求，没有改写历史原始响应；真实模型重跑仍待授权执行。

@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
-import type {
-  LunaCoarseStageFact,
-  LunaEndpointStageFact,
-  LunaStageCacheIdentity,
+import {
+  lunaStageFactReusable,
+  type LunaCoarseStageFact,
+  type LunaEndpointStageFact,
+  type LunaStageCacheIdentity,
 } from '../../media-core/luna-boundary/contracts.ts';
 import type {
   VideoAutomaticBoundaryFacts,
@@ -28,13 +29,7 @@ function parsedStage(value: string): FormulaLunaStageFact | null {
 }
 
 export function cacheableFormulaLunaStageFact(fact: FormulaLunaStageFact): boolean {
-  if (!fact.cacheIdentity) return false;
-  if (fact.status === 'complete') return true;
-  const range = fact.stage === 'coarse' ? fact.evidence?.rangeUs : null;
-  return fact.stage === 'coarse' && fact.status === 'uncertain'
-    && fact.evidence?.rangeStatus === 'uncertain'
-    && Boolean(range && Number.isSafeInteger(range.startUs) && Number.isSafeInteger(range.endUs)
-      && range.startUs >= 0 && range.endUs > range.startUs && range.endUs <= fact.timing.durationUs);
+  return lunaStageFactReusable(fact);
 }
 
 /** Compare content-bearing identity fields only; legacy source stat and JPEG hashes are not cache inputs. */

@@ -16,6 +16,7 @@ import {
   type LunaCoarseStageFact,
   type LunaEndpointStageFact,
   type LunaProviderSnapshot,
+  type LunaStageCacheIdentity,
 } from '../lib/media-core/luna-boundary/contracts.ts';
 import { LUNA_MOTION_METHOD } from '../lib/media-core/luna-boundary/motion.ts';
 import type {
@@ -152,6 +153,7 @@ type FakeStageOptions = {
   delayMs?: number;
   coarseStatus?: 'complete' | 'uncertain';
   coarseRangeUs?: { startUs: number; endUs: number };
+  tailStatus?: 'complete' | 'uncertain';
 };
 
 function fakeStages(calls: StageCalls, options: FakeStageOptions = {}): LunaBoundaryStages {
@@ -265,11 +267,12 @@ function fakeStages(calls: StageCalls, options: FakeStageOptions = {}): LunaBoun
           cacheIdentity: identity,
         };
       }
+      const status = input.edge === 'tail' ? options.tailStatus ?? 'complete' : 'complete';
       return {
         stage: input.edge === 'head' ? 'head_review' : 'end_review',
         edge: input.edge,
         method: LUNA_ENDPOINT_METHOD,
-        status: 'complete',
+        status,
         timing: input.prepared.timing,
         provider,
         candidateUs: input.candidateUs,
@@ -278,11 +281,13 @@ function fakeStages(calls: StageCalls, options: FakeStageOptions = {}): LunaBoun
         evidence: {
           summary: '端点复核',
           observations: [],
-          decision: input.edge === 'head' ? 'keep_edge' : 'trim',
-          endpointUs: endpoint,
-          uncertaintyUs: { startUs: endpoint, endUs: endpoint },
-          confidence: 0.9,
-          reason: '正式画面端点',
+          decision: status === 'complete' ? (input.edge === 'head' ? 'keep_edge' : 'trim') : 'uncertain',
+          endpointUs: status === 'complete' ? endpoint : null,
+          uncertaintyUs: status === 'complete'
+            ? { startUs: endpoint, endUs: endpoint }
+            : { startUs: 2_800_000, endUs: 3_000_000 },
+          confidence: status === 'complete' ? 0.9 : 0.4,
+          reason: status === 'complete' ? '正式画面端点' : '尾部退出原因仍不确定',
           beforeEvidence: '',
           afterEvidence: '',
           evidenceFrames: [],
@@ -293,9 +298,20 @@ function fakeStages(calls: StageCalls, options: FakeStageOptions = {}): LunaBoun
         request: null,
         response: {
           metadata: { requestedModel: provider.model, responseModel: provider.model, httpStatus: 200, requestId: input.edge },
-          raw: { fixture: input.edge },
+          raw: status === 'uncertain'
+            ? {
+              fixture: input.edge,
+              observations: [{
+                startSec: 2.8,
+                endSec: 3,
+                state: 'uncertain',
+                motion: '保留原始尾部观察',
+                evidenceFrames: [],
+              }],
+            }
+            : { fixture: input.edge },
         },
-        warnings: [],
+        warnings: status === 'uncertain' ? ['端点不确定'] : [],
         corrections: [],
         failure: null,
         cacheIdentity: identity,
@@ -470,15 +486,37 @@ try {
   }, model);
   assert.equal(notes.run?.progress.boundary.final.reused, 0,
     'model configuration upgrade must invalidate a complete binding decision');
-  mutateLatestDecision(fixture.binding.id, facts => {
-    (facts.cacheIdentity as { method: string }).method = 'formula-luna-binding-final/0';
-  });
-  notes = await organizeFormulaMaterialNotes(db, 'p', fixture.batchId, {
-    expectedRevision: notes.revision,
-    lunaBoundary: { stages },
-  }, model);
-  assert.equal(notes.run?.progress.boundary.final.reused, 0,
-    'final decision version changes must invalidate a complete binding decision');
+  for (const staleMethod of [
+    'formula-luna-binding-final/1',
+    'formula-luna-binding-final/2',
+    'formula-luna-binding-final/3',
+    'formula-luna-binding-final/0',
+  ]) {
+    mutateLatestDecision(fixture.binding.id, facts => {
+      (facts.cacheIdentity as { method: string }).method = staleMethod;
+    });
+    const staleItem = notes.items.find(candidate => candidate.bindingId === fixture.binding.id)!;
+    assert.equal(staleItem.analysis?.boundary?.status, 'incomplete',
+      `${staleMethod} must project as an incomplete boundary, not current semantics`);
+    assert.deepEqual([staleItem.analysis?.usableInUs, staleItem.analysis?.usableOutUs], [0, 0],
+      `${staleMethod} must not remain usable in material analysis`);
+    assert.equal(staleItem.automaticBoundary?.automaticFacts?.cacheIdentity.method, staleMethod,
+      'the historical Luna fact remains available for audit');
+    assert.match(staleItem.analysis?.boundary?.corrections.join('\n') ?? '', /最终方法|重新分析/);
+    const staleViewItem = readFormulaMaterialView(db, 'p', fixture.batchId).items
+      .find(candidate => candidate.assetId === fixture.assetId)!;
+    assert.equal(staleViewItem.usableInUs, null, `${staleMethod} must not fill a usable range in the material view`);
+    assert.equal(staleViewItem.usableOutUs, null);
+    assert.match(staleViewItem.analysis?.boundary?.corrections.join('\n') ?? '', /最终方法|重新分析/);
+    assert.equal(formulaMaterialAnalysisGap(db, 'p', fixture.batchId, ['G1']).missingSources, 1,
+      `${staleMethod} must remain a generation gap`);
+    notes = await organizeFormulaMaterialNotes(db, 'p', fixture.batchId, {
+      expectedRevision: notes.revision,
+      lunaBoundary: { stages },
+    }, model);
+    assert.equal(notes.run?.progress.boundary.final.reused, 0,
+      `${staleMethod} must invalidate a complete binding decision`);
+  }
   mutateLatestDecision(fixture.binding.id, facts => {
     facts.status = 'needs_manual';
     facts.renderRangeUs = null;
@@ -529,6 +567,53 @@ try {
   assert.deepEqual([provisionalCalls.coarse, provisionalCalls.head, provisionalCalls.tail], [1, 1, 1],
     'a persisted provisional coarse fact and its endpoint facts must be reused without provider calls');
   assert.equal(provisionalNotes.items[0].analysis?.boundary?.automaticFacts?.status, 'complete');
+
+  const uncertainEndpointBatch = fixture.createBatch('Luna 不确定端点缓存');
+  const uncertainEndpointAsset = await fixture.addVideo(
+    uncertainEndpointBatch, 'G17_尾部不确定.mp4', 'olive',
+  );
+  const uncertainEndpointCalls: StageCalls = { analyze: 0, prepare: 0, coarse: 0, head: 0, tail: 0 };
+  const uncertainEndpointStages = fakeStages(uncertainEndpointCalls, { tailStatus: 'uncertain' });
+  let uncertainEndpointNotes = readFormulaMaterialNotes(db, 'p', uncertainEndpointBatch);
+  uncertainEndpointNotes = await organizeFormulaMaterialNotes(db, 'p', uncertainEndpointBatch, {
+    expectedRevision: uncertainEndpointNotes.revision,
+    bindingIds: [uncertainEndpointAsset.binding.id],
+    lunaBoundary: { stages: uncertainEndpointStages },
+  }, model);
+  const uncertainFacts = uncertainEndpointNotes.items[0].analysis?.boundary?.automaticFacts;
+  assert.equal(uncertainFacts?.status, 'needs_evidence');
+  assert.equal(uncertainFacts?.endReview.status, 'uncertain');
+  assert.equal(uncertainFacts?.finalRangeUs, null);
+  const uncertainStageRow = db.prepare(`SELECT identityJson,factJson,cacheKey
+    FROM live_mixcut_formula_luna_stage_cache
+    WHERE contentFingerprint=? AND stage='end_review'
+    ORDER BY createdAt DESC, rowid DESC LIMIT 1`)
+    .get(uncertainEndpointAsset.binding.contentFingerprint) as {
+      identityJson: string; factJson: string; cacheKey: string;
+    } | undefined;
+  assert(uncertainStageRow, 'uncertain endpoint evidence must be persisted rather than leaving a dangling reference');
+  const persistedUncertainFact = JSON.parse(uncertainStageRow.factJson) as LunaEndpointStageFact;
+  assert.equal(persistedUncertainFact.status, 'uncertain');
+  assert.deepEqual(
+    (persistedUncertainFact.response?.raw as { observations: Array<{ motion: string }> }).observations[0].motion,
+    '保留原始尾部观察',
+    'the raw uncertain observations remain available for later audit or retry',
+  );
+  assert.equal(uncertainFacts?.endReview.reference?.cacheKey, uncertainStageRow.cacheKey);
+  const loadedUncertain = loadFormulaLunaStageCache(
+    db, 'p', JSON.parse(uncertainStageRow.identityJson) as LunaStageCacheIdentity,
+  );
+  assert.equal(loadedUncertain?.stage, 'end_review');
+  assert.equal(loadedUncertain?.status, 'uncertain');
+  assert.equal(loadedUncertain?.response?.raw instanceof Object, true);
+  uncertainEndpointNotes = await organizeFormulaMaterialNotes(db, 'p', uncertainEndpointBatch, {
+    expectedRevision: uncertainEndpointNotes.revision,
+    bindingIds: [uncertainEndpointAsset.binding.id],
+    lunaBoundary: { stages: uncertainEndpointStages },
+  }, model);
+  assert.equal(uncertainEndpointCalls.tail, 1,
+    'the persisted uncertain endpoint stage must be reusable by a later retry');
+  assert.equal(uncertainEndpointNotes.items[0].analysis?.boundary?.automaticFacts?.status, 'needs_evidence');
 
   // Same content, same asset, two bindings with different prompt inputs must
   // retain distinct binding-level decisions rather than last-write-wins.

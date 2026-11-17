@@ -16,6 +16,10 @@ import {
 import {
   boundaryBindingInputMismatches, boundaryVoiceSourceMatches,
 } from '../lib/live-mixcut/formula/boundary-inputs.ts';
+import {
+  CURRENT_LUNA_FINAL_METHOD,
+  isCurrentLunaFinalMethod,
+} from '../lib/media-core/luna-boundary/final-method.ts';
 
 const US = 1_000_000;
 
@@ -91,7 +95,7 @@ const facts: VideoAutomaticBoundaryFacts = {
   warnings: [],
   failure: null,
   cacheIdentity: {
-    method: 'automatic-boundary-evidence/1',
+    method: CURRENT_LUNA_FINAL_METHOD,
     projectTaskScope: 'project:p/batch:b',
     contentFingerprint: 'content-s01',
     videoStream: {
@@ -131,6 +135,10 @@ assert.deepEqual(decoded.automaticFacts?.finalRangeUs, facts.finalRangeUs);
 assert.deepEqual(videoEffectiveUsableRanges(decoded), [{ startUs: US, endUs: 6_800_000, qualityScore: 1 }]);
 assert.deepEqual(readAutomaticVideoBoundaryFacts(facts).issues, []);
 assert.equal(readStoredVideoBoundaryVersion(facts), 'luna_boundary_facts');
+assert.equal(CURRENT_LUNA_FINAL_METHOD, 'formula-luna-binding-final/4');
+assert.equal(isCurrentLunaFinalMethod(CURRENT_LUNA_FINAL_METHOD), true);
+assert.equal(isCurrentLunaFinalMethod('filming-commands/1'), false);
+assert.equal(isCurrentLunaFinalMethod('legacy-visual/1'), false);
 assert.equal(boundaryVoiceSourceMatches('audio', 'vision_audio'), false,
   'ASR-only evidence and visual-plus-ASR evidence are not interchangeable');
 assert.equal(boundaryVoiceSourceMatches('legacy_code', 'planned_line'), true,
@@ -157,6 +165,16 @@ const stored = (value: VideoAutomaticBoundaryFacts) => ({
   startUs: value.renderRangeUs?.startUs ?? null,
   endUs: value.renderRangeUs?.endUs ?? null,
 });
+for (const staleMethod of ['formula-luna-binding-final/1', 'formula-luna-binding-final/2', 'formula-luna-binding-final/3']) {
+  assert.equal(isCurrentLunaFinalMethod(staleMethod), false);
+  const stale = structuredClone(facts);
+  stale.cacheIdentity.method = staleMethod;
+  const staleRead = readStoredVideoEffectiveBoundary(stored(stale));
+  assert.equal(staleRead?.status, 'incomplete', `${staleMethod} must not read as a current complete boundary`);
+  assert.deepEqual(videoEffectiveUsableRanges(staleRead), [], `${staleMethod} must not provide a render range`);
+  assert.equal(staleRead?.automaticFacts?.cacheIdentity.method, staleMethod,
+    'historical Luna stage facts remain available for audit');
+}
 
 const speech = cloneFacts();
 speech.route = 'speech_asr';

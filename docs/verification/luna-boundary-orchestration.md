@@ -112,3 +112,21 @@ observations 前收到 HTTP 502，最终继续 fail closed。该 live 结果不�
 同项目 S04-only child retry `run09-retry1` 随后复用 coarse/tail/ASR，只调用 head 一次
 HTTP 200；live 观察到 `setup → formal` 且无 uncertain 段，最终按直接 `1.000s` trim
 得到 `1.000–5.403s`。合并后的 run 09 达到 7/7，但该结果仍是机器事实，不是人工边界验收。
+
+## 2026-11-17 最终正确性修复
+
+本修订把最终方法提升为 `formula-luna-binding-final/4`，端点提示词与解析分别为
+`luna-edge-prompt/3`、`luna-boundary-parser/4`。资料回读、生成冻结和重新分析共用
+`final-method.ts` 的单一当前版本谓词；旧 `/1`–`/3` 事实仍可展开审计，但状态为
+`incomplete`／`needs_evidence`，没有可用渲染范围，也不能满足生成 gap。
+
+端点不确定合成现在要求整个区间落在同一个复核窗口内，并在两个端点附近都有密集非
+`contextOnly` 帧。明确不确定的完整端点事实会写入阶段缓存，原始观察可供后续重试复用；
+只有可持久化事实才带缓存引用。清晰标签与观察到的不确定状态冲突时返回
+`status="uncertain"`、端点为空，不进入保守合成。run 09 S03 的 `trim` 原始事实回放由
+完整编排确认不会生成 `1.000–7.803s`；一致的 `decision="uncertain"` 形状仍得到
+`1.000–7.703s`／渲染 `1.000–7.680s`。
+
+混合口令中只有停拍口令、入点复核缺失／失败／不确定时，决策返回具体的入点待补原因和
+pending edge，`finalRangeUs`／`renderRangeUs` 为空。详见
+`docs/verification/luna-final-correctness-fixes.md`。

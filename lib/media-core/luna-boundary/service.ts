@@ -6,6 +6,7 @@ import {
   LUNA_COARSE_METHOD, LUNA_COARSE_PROMPT_METHOD, LUNA_CONSERVATIVE_MAX_ENCODED_BYTES,
   LUNA_CONSERVATIVE_MAX_IMAGES, LUNA_ENDPOINT_METHOD, LUNA_ENDPOINT_PROMPT_METHOD,
   LUNA_PARSER_METHOD, LUNA_SAMPLING_METHOD, LUNA_STAGE_CACHE_METHOD,
+  lunaStageFactReusable,
   type LunaCoarseStageFact, type LunaEndpointStageFact, type LunaMotionEvidence,
   type LunaProviderSnapshot, type LunaRequestImage, type LunaResponseMetadata,
   type LunaSpeechReference, type LunaStageBudgetEvidence, type LunaStageCacheIdentity,
@@ -659,7 +660,8 @@ export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): Lun
           asrCleaningMethod: input.asrCleaningMethod,
         });
         const cached = await runtime.loadStage?.(identity);
-        if (cached && cached.status === 'complete'
+        if (cached && lunaStageFactReusable(cached)
+          && cached.stage !== 'coarse'
           && cached.method === LUNA_ENDPOINT_METHOD
           && cached.cacheIdentity?.key === identity.key
           && cached.cacheIdentity.method === identity.method) {

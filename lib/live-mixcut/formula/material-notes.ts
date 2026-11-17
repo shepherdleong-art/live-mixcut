@@ -63,6 +63,10 @@ import {
 } from './material-luna-boundary-store.ts';
 import type { LunaBoundaryStages } from '../../media-core/luna-boundary/service.ts';
 import { boundaryBindingInputMismatches } from './boundary-inputs.ts';
+import {
+  isCurrentLunaFinalMethod,
+  lunaFinalMethodIssue,
+} from '../../media-core/luna-boundary/final-method.ts';
 
 export interface FormulaMaterialContent {
   description: string; category: string; sellingPoints: string[]; actions: string[];
@@ -510,13 +514,17 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
         : resolvedVoice.status === 'no' ? 'non_speech' : 'unknown';
       const expectedSpeechSource = formulaLunaVoice(resolvedVoice.status, resolvedVoice.source).source;
       const asrReference = formulaLunaAsrReference(boundaryCache);
-      const staleReasons = boundaryBindingInputMismatches(facts, {
+      const methodIssue = lunaFinalMethodIssue(facts.cacheIdentity.method);
+      const staleReasons = [
+        ...(methodIssue ? [methodIssue] : []),
+        ...boundaryBindingInputMismatches(facts, {
         speechType: expectedSpeechType,
         speechTypeSource: expectedSpeechSource,
         plannedLine,
         asrReference,
         manualRangeRevision: validManualRange ? manualRange!.revision : null,
-      });
+        }),
+      ];
       const effectiveFacts = staleReasons.length ? {
         ...facts,
         status: 'needs_evidence' as const,
@@ -529,7 +537,10 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
         usableInUs: boundary.startUs ?? 0,
         usableOutUs: boundary.endUs ?? 0,
         boundaryVersion: 'luna_boundary_facts',
-        boundaryIssues: readAutomaticVideoBoundaryFacts({ automaticFacts: facts }).issues,
+        boundaryIssues: [
+          ...(methodIssue ? [methodIssue] : []),
+          ...readAutomaticVideoBoundaryFacts({ automaticFacts: facts }).issues,
+        ],
         analysis: {
           ...analysis.analysis,
           boundary,
@@ -550,7 +561,7 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
     // New Luna facts are required unless a valid manual range or a terminal
     // needs_manual result already resolves this binding.
     const boundaryTerminal = validManualRange
-      || lunaFacts?.status === 'complete'
+      || lunaFacts?.status === 'complete' && isCurrentLunaFinalMethod(lunaFacts.cacheIdentity.method)
       || lunaFacts?.status === 'needs_manual'
       || lunaFacts?.status === 'needs_evidence' && lunaFacts.route === 'unknown';
     const boundaryNeedsModel = !boundaryTerminal && resolvedVoice.status !== 'yes';

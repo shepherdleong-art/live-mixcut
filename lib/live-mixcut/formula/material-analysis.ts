@@ -20,6 +20,10 @@ import { getFormulaCollection } from './collection-store.ts';
 import { readFormulaLunaBindingDecisions } from './material-luna-boundary-store.ts';
 import { formulaLunaAsrReference, formulaLunaVoice } from './luna-boundary-orchestration.ts';
 import { alignRangeInwardToFrames } from '../../media-core/render-contract.ts';
+import {
+  isCurrentLunaFinalMethod,
+  lunaFinalMethodIssue,
+} from '../../media-core/luna-boundary/final-method.ts';
 import { boundaryBindingInputMismatches } from './boundary-inputs.ts';
 
 export interface FormulaMaterialAnalysis {
@@ -78,13 +82,15 @@ function toAnalysis(row: AnalysisRow): FormulaMaterialAnalysis {
     ? { ...parsed, boundary, usableRanges: videoEffectiveUsableRanges(boundary) }
     : parsed;
   const range = boundary ? videoEffectiveUsableRanges(boundary)[0] : null;
+  const finalMethodIssue = boundaryFacts?.facts
+    ? lunaFinalMethodIssue(boundaryFacts.facts.cacheIdentity.method) : null;
   return {
     id: row.id, contentFingerprint: row.contentFingerprint, durationUs: row.durationUs,
     usableInUs: boundary ? range?.startUs ?? 0 : row.usableInUs,
     usableOutUs: boundary ? range?.endUs ?? 0 : row.usableOutUs, description: row.description,
     providerId: row.providerId, providerName: row.providerName, model: row.model, analyzedAt: row.analyzedAt,
     analysis, boundaryVersion, boundaryIssues: boundaryFacts?.version === 'luna_boundary_facts'
-      ? boundaryFacts.issues : [],
+      ? [...(finalMethodIssue ? [finalMethodIssue] : []), ...boundaryFacts.issues] : [],
   };
 }
 
@@ -255,6 +261,7 @@ export function formulaMaterialAnalysisGap(db: Database.Database, projectId: str
     const analysis = analysed.get(binding.contentFingerprint);
     const decision = bindingDecisions.get(binding.id);
     if (decision?.facts.status === 'complete'
+      && isCurrentLunaFinalMethod(decision.facts.cacheIdentity.method)
       && decision.contentFingerprint === binding.contentFingerprint) {
       const currentVoice = voices.get(binding.id);
       const expectedSpeechType = currentVoice?.status === 'yes' ? 'speech'
@@ -284,6 +291,7 @@ export function formulaMaterialAnalysisGap(db: Database.Database, projectId: str
     // synthesizing another local one-second suggestion.
     if (storedBoundary
       && readStoredVideoBoundaryVersion(storedBoundary) === 'luna_boundary_facts'
+      && isCurrentLunaFinalMethod(storedBoundary.automaticFacts?.cacheIdentity.method)
       && storedBoundary.automaticFacts?.cacheIdentity.contentFingerprint === binding.contentFingerprint
       && isFormulaAnalysisBoundaryComplete(analysis!.analysis)) continue;
     missingByCode[code] = (missingByCode[code] ?? 0) + 1;

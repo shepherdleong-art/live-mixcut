@@ -28,10 +28,10 @@
 | 粗定位 | `luna-coarse/1` |
 | 端点复核 | `luna-edge-review/1` |
 | 粗定位提示词 | `luna-coarse-prompt/1` |
-| 端点提示词 | `luna-edge-prompt/2` |
+| 端点提示词 | `luna-edge-prompt/3` |
 | 采样 | `luna-boundary-sampling/1` |
 | 运动估计 | `luna-motion-block-ransac-partial-affine/1` |
-| 解析 | `luna-boundary-parser/3` |
+| 解析 | `luna-boundary-parser/4` |
 | 阶段缓存身份 | `luna-stage-cache/1` |
 
 粗定位以 4 fps 覆盖全片，长边最长 960。端点窗口为“候选点前后各 1.5 秒”与“原片前或后 3 秒”的并集，按 0.1 秒网格向外取整并合并重叠区间；窗口内按 10 fps 选择真实帧。另从粗定位帧中取约 33%、50%、67% 的 `contextOnly` 参照图，与密集帧时间重叠时去掉。

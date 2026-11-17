@@ -19,6 +19,10 @@ import {
   type VideoAutomaticBoundaryReference,
 } from '../../media-core/effective-boundary-policy.ts';
 import type { VideoEffectiveBoundary } from '../../media-core/adapters/video-analysis.ts';
+import {
+  isCurrentLunaFinalMethod,
+  lunaFinalMethodIssue,
+} from '../../media-core/luna-boundary/final-method.ts';
 import type { FormulaSourceSpeechCache } from './speech-cache.ts';
 import { formulaLunaAsrReferenceMatches } from './luna-asr-evidence.ts';
 import { readFormulaAssetRanges } from './asset-ranges.ts';
@@ -263,18 +267,25 @@ function withLunaFacts(note: FormulaMaterialNoteItem, contentFingerprint: string
   state.edges = factsEdges(facts);
   state.exactRangeUs = facts.finalRangeUs;
   state.renderRangeUs = facts.status === 'complete' ? facts.renderRangeUs : null;
+  const methodIssue = lunaFinalMethodIssue(facts.cacheIdentity.method);
+  if (methodIssue) {
+    state.status = 'needs_evidence';
+    state.renderRangeUs = null;
+    state.stale = true;
+    state.pendingReasons = [...new Set([...state.pendingReasons, methodIssue])];
+  }
   if (issues.length) {
     state.status = 'invalid';
     state.renderRangeUs = null;
     state.pendingReasons = [...new Set([...state.pendingReasons, ...issues])];
     state.stale = issues.some(issue => /stale|变化|失效|不匹配/.test(issue));
-  } else if (facts.status !== 'complete') {
+  } else if (!methodIssue && facts.status !== 'complete') {
     state.status = facts.status;
-  } else if (!facts.renderRangeUs) {
+  } else if (!methodIssue && !facts.renderRangeUs) {
     state.status = 'needs_manual';
     state.pendingReasons = [...new Set([...state.pendingReasons,
       `有效片段不足 ${MIN_EFFECTIVE_RANGE_FRAMES} 个完整输出帧`])];
-  } else {
+  } else if (!methodIssue) {
     state.status = 'complete';
   }
   if (state.status === 'complete' && state.renderRangeUs && durationUs > 0) {
@@ -443,6 +454,8 @@ export function frozenBoundaryIsGenerationReady(state: FormulaFrozenBoundary | n
   if (!state || state.status !== 'complete' || state.stale) return false;
   if (state.version !== 'manual' && state.version !== 'luna_boundary_facts') return false;
   if (!state.exactRangeUs || !state.renderRangeUs) return false;
+  if (state.version === 'luna_boundary_facts'
+    && !isCurrentLunaFinalMethod(state.cacheIdentity?.method)) return false;
   if (state.version === 'luna_boundary_facts' && state.factsStatus !== 'complete') return false;
   if (frameCount(state.renderRangeUs, state.durationUs) < MIN_EFFECTIVE_RANGE_FRAMES) return false;
   const aligned = alignRangeInwardToFrames(state.exactRangeUs, state.durationUs);
