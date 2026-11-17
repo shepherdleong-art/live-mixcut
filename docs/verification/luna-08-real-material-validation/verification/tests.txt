@@ -9,7 +9,7 @@ Output:
 PASS luna-08-replay.test.ts 0s
 PASS luna-08-annotation.test.ts 0s
 PASS luna-08-report.test.ts 0s
-PASS live-mixcut-luna-workflow-regression.test.ts 32s
+PASS live-mixcut-luna-workflow-regression.test.ts 40s
 PASS live-mixcut-effective-boundary-decision.test.ts 0s
 
 5/5 通过
@@ -29,6 +29,12 @@ Coverage used for ticket 08:
 
 These are controlled failure-injection results. They do not prove that a real
 ASR service failed on S01-S07, and they do not prove real command recognition.
+
+Authorized real run `luna08-20261117-07` separately proves the configured
+Luna and Volc ASR endpoints were reachable and returned HTTP 200. It does not
+turn these injected failure branches into real failures. See
+`verification/real-run-checks.txt` and
+`real-run/authorized-luna08-20261117-07/comparison.json`.
 
 Additional deterministic checks:
 node scripts/luna-08-replay.test.ts
