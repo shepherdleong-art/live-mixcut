@@ -594,13 +594,14 @@ async function main(): Promise<void> {
     `${[csvHeaders.join(','), ...csvRows].join('\n')}\n`, 'utf8');
 
   const humanSamples = samples.filter(sample => sample.humanReference);
-  const actualHumanExactMae = humanSamples.length
-    ? humanSamples.reduce((sum, sample) => sum + (sample.metrics?.exact?.endpointMeanAbsoluteErrorSec ?? 0), 0)
-      / humanSamples.length : null;
-  const priorHumanExactMae = humanSamples.length
-    ? humanSamples.reduce((sum, sample) =>
-      sum + (sample.priorMetricsAgainstHuman?.final?.endpointMeanAbsoluteErrorSec ?? 0), 0)
-      / humanSamples.length : null;
+  const averageDefined = (values: Array<number | null | undefined>): number | null => {
+    const defined = values.filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
+    return defined.length ? defined.reduce((sum, value) => sum + value, 0) / defined.length : null;
+  };
+  const actualHumanExactMae = averageDefined(humanSamples.map(
+    sample => sample.metrics?.exact?.endpointMeanAbsoluteErrorSec));
+  const priorHumanExactMae = averageDefined(humanSamples.map(
+    sample => sample.priorMetricsAgainstHuman?.final?.endpointMeanAbsoluteErrorSec));
   const result = {
     runId,
     state: summary.run.state,

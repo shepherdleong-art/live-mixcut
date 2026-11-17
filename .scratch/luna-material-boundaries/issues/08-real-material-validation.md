@@ -238,3 +238,10 @@ node scripts/luna-08-report.ts
 - **S05–S07 稳定**：exact/render 与 07、08、09 完全一致。
 - 10 个 run 10 previews 全部存在、SHA-256 匹配、完整解码、视频流时长在一帧内、首帧坐标 SSIM ≥0.95（`0.997655–0.999470`，最大时长差 `13667 µs`）。七条原片、生产 DB 主库前后未变；04–09 共 167 个证据文件、25443908 字节 before/after 全部相同。
 - 证据与报告：`docs/verification/luna-08-real-material-validation/real-run/authorized-luna08-20261117-10/`、`report.md`、`metrics.md`、`index.html`。人工边界／听看新增标签仍为 **0**；本票保持 `Execution: claimed`，不宣称人工验收通过。
+
+2026-11-17 报告区间与观察段量化差异修复：
+
+- Run 10 暴露报告 uncertainty 与观察 uncertain 段相差一个抽帧刻度：S03 `8.703–8.903` 对观察 `8.703–8.803`；S01 `7.700–7.900` 对观察 `7.703–7.903`。旧解析要求逐微秒相等，导致真实有界端点被误判缺失。
+- 现在报告区间保留用于审计和单窗口约束，合成端点取该窗口内由正确相邻清晰状态包住的观察 uncertain 段边界；两端仍要求 `±0.10s` 内有密集非 contextOnly 证据。直接 `trim/keep_edge` 落入不确定段仍 fail closed。
+- Run 10 原始阶段事实回放：S03 tail `8.703s` → `1.000–7.703s` / render `1.000–7.680s`；S01 tail `7.703s` → `1.000–6.703s` / render `1.000–6.680s`。方法升级为 parser `/5`、final `/5`。
+- 报告仍是真实阶段事实的确定性重放，不是新 provider 调用或人工签认；本票保持 `Execution: claimed`。

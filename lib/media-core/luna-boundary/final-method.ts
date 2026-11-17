@@ -5,7 +5,7 @@
  * the prompt, parser and deterministic decision semantics that produced those
  * facts, so older complete-looking rows must not feed new generation.
  */
-export const CURRENT_LUNA_FINAL_METHOD = 'formula-luna-binding-final/4' as const;
+export const CURRENT_LUNA_FINAL_METHOD = 'formula-luna-binding-final/5' as const;
 
 export function isCurrentLunaFinalMethod(value: unknown): boolean {
   return value === CURRENT_LUNA_FINAL_METHOD;

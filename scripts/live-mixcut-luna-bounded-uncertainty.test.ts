@@ -31,6 +31,9 @@ const run08Root = path.resolve(
 const run09Root = path.resolve(
   'docs/verification/luna-08-real-material-validation/real-run/authorized-luna08-20261117-09',
 );
+const run10Root = path.resolve(
+  'docs/verification/luna-08-real-material-validation/real-run/authorized-luna08-20261117-10',
+);
 type RecordedObservation = {
   sampleId: string;
   type: string;
@@ -44,6 +47,9 @@ const observations08 = (JSON.parse(fs.readFileSync(path.join(run08Root, 'stage-o
   }>;
 }).observations;
 const observations09 = (JSON.parse(fs.readFileSync(path.join(run09Root, 'stage-observations.json'), 'utf8')) as {
+  observations: RecordedObservation[];
+}).observations;
+const observations10 = (JSON.parse(fs.readFileSync(path.join(run10Root, 'stage-observations.json'), 'utf8')) as {
   observations: RecordedObservation[];
 }).observations;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'luna-bounded-uncertainty-'));
@@ -185,7 +191,7 @@ async function replay(sampleId: string, filePath: string,
 }
 
 try {
-  assert.equal(FORMULA_LUNA_FINAL_METHOD, 'formula-luna-binding-final/4');
+  assert.equal(FORMULA_LUNA_FINAL_METHOD, 'formula-luna-binding-final/5');
   const s03File = path.join(root, 'S03.mp4');
   const s04File = path.join(root, 'S04.mp4');
   await runFfmpeg(['-f', 'lavfi', '-i', 'color=green:s=64x64:r=25:d=9',
@@ -270,7 +276,27 @@ try {
   assert.notDeepEqual(s03Run09.result.decision.finalRangeUs, { startUs: 1_000_000, endUs: 7_803_000 });
   assert.match(s03Run09.result.decision.pendingReasons.join('\n'), /出点复核/);
 
-  console.log('luna bounded uncertainty: consistent S03/S04 and contradictory run 09 S03 replays passed');
+  const s03Run10 = await replay('S03', s03File, observations10);
+  assert.deepEqual([s03Run10.calls.prepare, s03Run10.calls.coarse, s03Run10.calls.head, s03Run10.calls.tail],
+    [1, 1, 1, 1]);
+  assert.equal((s03Run10.result.end as LunaEndpointStageFact).evidence?.endpointUs, 8_703_000,
+    'the observed uncertain segment is narrower than the reported interval; use its start for the tail');
+  assert.deepEqual(s03Run10.result.decision.finalRangeUs, { startUs: 1_000_000, endUs: 7_703_000 });
+  assert.deepEqual(s03Run10.result.decision.renderRangeUs, { startUs: 1_000_000, endUs: 7_680_000 });
+  assert.deepEqual((s03Run10.result.end as LunaEndpointStageFact).evidence?.uncertaintyUs,
+    { startUs: 8_703_000, endUs: 8_903_000 },
+    'the raw reported interval remains distinct from the narrower observed uncertain segment');
+  assert.match(s03Run10.result.decision.warnings.join('\n'), /8\.703/);
+  assert.match(s03Run10.result.decision.warnings.join('\n'), /8\.903/);
+  assert.equal(s03Run10.result.decision.facts?.endReview.resolution, 'bounded_uncertainty');
+
+  const s01Run10 = await replay('S01', s03File, observations10);
+  assert.equal(s01Run10.result.decision.status, 'complete');
+  assert.deepEqual(s01Run10.result.decision.finalRangeUs, { startUs: 1_000_000, endUs: 6_703_000 },
+    'a quantized observed uncertain segment inside the reported interval resolves conservatively');
+  assert.deepEqual(s01Run10.result.decision.renderRangeUs, { startUs: 1_000_000, endUs: 6_680_000 });
+
+  console.log('luna bounded uncertainty: consistent S03/S04, contradictory run 09, and quantized run 10 replays passed');
 } finally {
   assert.ok(path.resolve(root).startsWith(path.resolve(os.tmpdir()) + path.sep));
   fs.rmSync(root, { recursive: true, force: true });

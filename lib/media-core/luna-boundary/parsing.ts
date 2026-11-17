@@ -136,22 +136,29 @@ function boundedEndpointResolution(
   frames: ReadonlyArray<LunaPreparedFrame & { contextOnly: boolean }>,
   uncertaintyUs: LunaRangeUs,
   intervalsUs: readonly LunaRangeUs[],
-): { endpointUs: number; correction: string; warning: string } | null {
+): {
+  endpointUs: number;
+  observedUncertaintyUs: LunaRangeUs;
+  correction: string;
+  warning: string;
+} | null {
   if (observations.length < 3 || !observationsAreOrdered(observations)) return null;
   if (observations.filter(item => item.state === 'uncertain').length !== 1) return null;
   const uncertainIndices = observations.flatMap((item, index) =>
     item.state === 'uncertain'
-      && item.startUs === uncertaintyUs.startUs
-      && item.endUs === uncertaintyUs.endUs ? [index] : []);
+      && item.endUs > item.startUs
+      && item.startUs >= uncertaintyUs.startUs - BOUNDED_UNCERTAINTY_ADJACENCY_US
+      && item.endUs <= uncertaintyUs.endUs + BOUNDED_UNCERTAINTY_ADJACENCY_US ? [index] : []);
   if (uncertainIndices.length !== 1) return null;
   const uncertainIndex = uncertainIndices[0];
+  const uncertain = observations[uncertainIndex];
   const before = observations[uncertainIndex - 1];
   const after = observations[uncertainIndex + 1];
   if (!before || !after) return null;
   if (edge === 'tail' ? before.state !== 'formal' || after.state !== 'release'
     : before.state !== 'setup' || after.state !== 'formal') return null;
-  if (Math.abs(before.endUs - uncertaintyUs.startUs) > BOUNDED_UNCERTAINTY_ADJACENCY_US
-    || Math.abs(after.startUs - uncertaintyUs.endUs) > BOUNDED_UNCERTAINTY_ADJACENCY_US) return null;
+  if (Math.abs(before.endUs - uncertain.startUs) > BOUNDED_UNCERTAINTY_ADJACENCY_US
+    || Math.abs(after.startUs - uncertain.endUs) > BOUNDED_UNCERTAINTY_ADJACENCY_US) return null;
   const containingWindow = intervalsUs.find(interval =>
     uncertaintyUs.startUs >= interval.startUs && uncertaintyUs.endUs <= interval.endUs);
   if (!containingWindow) return null;
@@ -162,16 +169,19 @@ function boundedEndpointResolution(
   const denseEvidence = frames.filter(frame => !frame.contextOnly);
   const hasDenseNear = (timeUs: number) => denseEvidence.some(frame =>
     Math.abs(frame.timeUs - timeUs) <= BOUNDED_UNCERTAINTY_ADJACENCY_US);
-  if (!hasDenseNear(uncertaintyUs.startUs) || !hasDenseNear(uncertaintyUs.endUs)) return null;
-  const interval = `${seconds(uncertaintyUs.startUs)}–${seconds(uncertaintyUs.endUs)}s`;
-  const endpointUs = edge === 'tail' ? uncertaintyUs.startUs : uncertaintyUs.endUs;
+  if (!hasDenseNear(uncertain.startUs) || !hasDenseNear(uncertain.endUs)) return null;
+  const reportedInterval = `${seconds(uncertaintyUs.startUs)}–${seconds(uncertaintyUs.endUs)}s`;
+  const observedInterval = `${seconds(uncertain.startUs)}–${seconds(uncertain.endUs)}s`;
+  const endpointUs = edge === 'tail' ? uncertain.startUs : uncertain.endUs;
   const direction = edge === 'tail' ? '回退到不确定区间起点' : '推进到不确定区间终点';
   return {
     endpointUs,
-    correction: `端点不确定区间为 ${interval}；观察到 ${before.state} 结束于 ${seconds(before.endUs)}s、`
+    observedUncertaintyUs: { startUs: uncertain.startUs, endUs: uncertain.endUs },
+    correction: `模型报告不确定区间为 ${reportedInterval}；观察到的实际不确定段为 ${observedInterval}，`
+      + `为准确定位使用观察段；${before.state} 结束于 ${seconds(before.endUs)}s、`
       + `${after.state} 始于 ${seconds(after.startUs)}s，保守${direction} ${seconds(endpointUs)}s`,
     warning: `模型端点不确定；已按相邻清晰状态保守定在 ${seconds(endpointUs)}s，`
-      + `原始响应与 ${interval} 不确定区间保留`,
+      + `原始响应与 ${reportedInterval} 报告区间保留`,
   };
 }
 
@@ -305,6 +315,7 @@ export function parseLunaEndpointResponse(raw: unknown, input: LunaReviewParseCo
           decision: bounded.endpointUs === edgeUs ? 'keep_edge' : 'trim',
           endpointUs: bounded.endpointUs,
           uncertaintyUs, resolution: 'bounded_uncertainty',
+          observedUncertaintyUs: bounded.observedUncertaintyUs,
           confidence, reason, beforeEvidence, afterEvidence,
           evidenceFrames: evidence.refs, riskOfDiscardingFormal, limitations,
         },
