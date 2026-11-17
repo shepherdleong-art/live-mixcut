@@ -1,5 +1,21 @@
 # Luna 08 metrics · Run 11
 
+## Final parser/final `/6` post-processing
+
+Run 11 live responses re-evaluated deterministically:
+
+| sample | exact | render |
+| --- | ---: | ---: |
+| S01 | 1.000–6.700 | 1.000–6.680 |
+| S02 | 1.000–6.403 | 1.000–6.400 |
+| S03 | 2.500–7.803 | 2.520–7.800 |
+| S04 | 1.000–4.802 | 1.000–4.800 |
+| S05 | 2.510–6.310 | 2.520–6.280 |
+| S06 | 2.080–5.120 | 2.080–5.120 |
+| S07 | 1.640–5.400 | 1.640–5.400 |
+
+Automatic boundaries: **7/7**. No new provider/ASR call was made for this deterministic re-evaluation. Human labels remain 0.
+
 ## Before / after
 
 | item | 07 | 08 | 09 | 10 | 11 |
