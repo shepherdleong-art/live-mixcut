@@ -173,3 +173,4 @@ node scripts/luna-08-report.ts
 - 修复以受控阶段事实验证：S02 形状精确入点改为 `1.000s`，原始 `0.800s` 复核证据保留并记录纠正 warning；`1.200s` 清晰准备段仍得到 `2.200s`。S03 形状现在触发两端复核，受控成功结果为 `1.000–7.800s`；复核不确定、失败或缺候选范围时仍 fail closed。
 - 临时候选可写读阶段缓存并复用；`luna-edge-prompt/2`、`luna-boundary-parser/2`、`formula-luna-binding-final/2` 使旧阶段/最终缓存失效。详情见 `docs/verification/luna-boundary-quality-fixes.md`。
 - 本次没有发出真实 provider/ASR 请求，没有改写历史原始响应或运行证据。S03 真实新端点范围和 S02 真实重跑仍未验证；本票继续 `Execution: claimed`，上述真实效果项仍不能勾选。
+- 提交 `0985aa6` 后合并当前 `spec/luna-material-boundaries` tip `0db0b3b` 返回 `Already up to date.`。合并后 `npm run typecheck`、定向 ESLint 和 15 个聚焦边界测试均通过（`15/15`）；生产构建也通过，剩余两条 Turbopack NFT tracing 为仓库既存警告。

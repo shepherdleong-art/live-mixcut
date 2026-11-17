@@ -42,6 +42,14 @@ S03 的 `1.000–7.800s` 是受控端点事实下的工程回归结果，不是�
 - `scripts/live-mixcut-luna-boundary-service.test.ts`：真实服务命中临时候选缓存时零 provider 调用。
 - `scripts/live-mixcut-luna-workflow-regression.test.ts`：完整分析、保存、回读、生成消费和无效范围 fail closed。
 
+合并当前 `spec/luna-material-boundaries` tip `0db0b3b` 后复验：
+
+- `git merge --no-ff spec/luna-material-boundaries`：`Already up to date.`
+- 15 个聚焦 Luna/边界测试：`15/15 通过`，其中完整工作流回归约 40 秒。
+- `npm run typecheck`：通过。
+- 15 个改动实现/测试文件的定向 ESLint：通过。
+- `npm run build`：生产编译、静态页面生成和 standalone 资源同步通过；仅有仓库既存的两条 Turbopack NFT tracing 警告。
+
 ## 残余风险
 
 - 一秒阈值是当前规则常数；未来若调整强制内缩，guard 和测试必须同步修改。
