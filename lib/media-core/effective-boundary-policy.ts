@@ -296,12 +296,15 @@ export function readBoundaryFilmingCommands(
         startUs: words[from].startUs, endUs: words[to].endUs });
     }
   }
-  // For split “OK, cut”, keep OK too; for split countdowns keep the complete group.
-  const starts = found.filter(item => item.kind === 'start').sort((a, b) => a.startUs - b.startUs || b.endUs - a.endUs);
-  const start = starts[0] ?? null;
-  const ends = found.filter(item => item.kind === 'end' && (!start || item.startUs >= start.endUs))
+  // 现场常见「第一次口令没开成、不停机再喊一次」。此时取最后一次开拍口令，
+  // 并配对它之后的第一条停拍口令；没有停拍口令则只锁开拍端。
+  const starts = found.filter(item => item.kind === 'start')
     .sort((a, b) => a.startUs - b.startUs || b.endUs - a.endUs);
-  return { valid: true, start, end: ends[0] ?? null };
+  const ends = found.filter(item => item.kind === 'end')
+    .sort((a, b) => a.startUs - b.startUs || b.endUs - a.endUs);
+  const start = starts.at(-1) ?? null;
+  const end = (start ? ends.find(item => item.startUs >= start.endUs) : ends[0]) ?? null;
+  return { valid: true, start, end };
 }
 
 /** Current automatic policy. Manual ranges are applied by the caller, before this suggestion. */

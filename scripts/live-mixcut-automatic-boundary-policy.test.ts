@@ -31,6 +31,20 @@ assert.deepEqual(bounds(range([word('三', 0.2, 0.4), word('二', 0.6, 0.8), wor
   [1_800_000, 9 * US], '「三二一来」是完整开拍口令');
 assert.deepEqual(bounds(range([word('三秒走', 0.2, 1.0)])), [1_000_000, 9 * US],
   '「三秒走」是「三二一走」的常见误听');
+const retake = range([
+  word('三', 0.29, 0.49), word('二', 0.57, 0.69), word('一', 0.73, 0.89), word('开', 0.89, 1.09),
+  word('三', 2.81, 2.97), word('二', 3.01, 3.13), word('一', 3.13, 3.29), word('来', 3.41, 3.45),
+]);
+assert.deepEqual(bounds(retake), [3_450_000, 9 * US],
+  '第一次口令没开成、不停机再喊一次时，取最后一次开拍口令');
+const retakeWithStop = range([
+  word('三二一开', 0.89, 1.09),
+  word('三二一开始', 3.41, 3.85),
+  word('台词', 4, 6),
+  word('OK cut', 8.4, 8.8),
+], '三二一开。三二一开始！台词。OK cut。');
+assert.deepEqual(bounds(retakeWithStop), [3_850_000, 8_400_000],
+  '多次开拍口令时，入点取停拍口令之前最后一次');
 assert.deepEqual(bounds(range([word('action', 0.2, 0.6), word('camera', 0.6, 0.9), word('cutting', 9, 9.4)], 'action camera cutting')), [US, 9 * US]);
 assert.deepEqual(bounds(range([word('321action', 0.2, 1.8)], '321action', 10, '321 action 是产品的名称')), [US, 9 * US]);
 assert.deepEqual(bounds(range([word('321action产品展示', 0.2, 3)])), [US, 9 * US], '没有逐词时间不能猜口令结束点');
