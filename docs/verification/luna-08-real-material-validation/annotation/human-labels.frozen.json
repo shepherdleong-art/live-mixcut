@@ -59,7 +59,7 @@
       "durationSec": 7.287256,
       "onCameraSpeech": "no",
       "inSec": 1.43,
-      "outSec": 5.85,
+      "outSec": 4.89,
       "formalStateDescription": "开头调整一下，然后才是真正平稳运镜，结尾我很明显往后拉了一下，那就是不要的部分",
       "startCommands": [],
       "endCommands": [],
@@ -274,6 +274,14 @@
       "from": "三秒走",
       "to": "321走",
       "note": "用户确认开拍口令为“321走”；保留 ASR 词级时间 380–1060ms。"
+    },
+    {
+      "sampleId": "N03",
+      "field": "outSec",
+      "from": 5.85,
+      "to": 4.89,
+      "note": "用户查看模型 4.802s 的成片后确认“这个4.8也可以，能用”，把人工出点改为 4.890s。",
+      "at": "2026-11-17"
     }
   ]
 }

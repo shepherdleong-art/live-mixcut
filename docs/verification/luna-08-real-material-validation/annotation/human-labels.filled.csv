@@ -1,7 +1,7 @@
 ﻿sampleId,code,label,title,durationSec,onCameraSpeech,acceptableInSecMin,acceptableInSecMax,preferredInSec,acceptableOutSecMin,acceptableOutSecMax,preferredOutSec,startCommandTextAndWordTiming,endCommandTextAndWordTiming,mustExcludeSec,actualTranscript,removedSpeech,listeningVerdict,usable,unusableReason,formalStateDescription,reviewedBy,reviewedAt
 N01,S03,long-head-adjust,长开头调机位,9.427528,no,1.88,1.88,1.88,7.59,7.59,7.59,,,,,,,yes,,遮挡其实是前景来的，这个可以用,用户口头确认并更正（2026-11-17）,2026-11-17
 N02,S01,tail-release,尾部松手／收机,9.02,no,1.75,1.75,1.75,7.48,7.48,7.48,,,,,,,yes,,持续、稳定地运镜，展示靠包。前面在调整运镜，后面已经拍完要站起身，所以不用了,用户口头确认并更正（2026-11-17）,2026-11-17
-N03,S04,normal-motion,正常平稳运镜,7.287256,no,1.43,1.43,1.43,5.85,5.85,5.85,,,,,,,yes,,开头调整一下，然后才是真正平稳运镜，结尾我很明显往后拉了一下，那就是不要的部分,用户口头确认并更正（2026-11-17）,2026-11-17
+N03,S04,normal-motion,正常平稳运镜,7.287256,no,1.43,1.43,1.43,4.89,4.89,4.89,,,,,,,yes,,开头调整一下，然后才是真正平稳运镜，结尾我很明显往后拉了一下，那就是不要的部分,用户口头确认并更正（2026-11-17）,2026-11-17
 N04,,static-or-natural-ease,静止展示／自然起落幅,10.56,no,3.25,3.25,3.25,8.9,8.9,8.9,,,,,,,yes,,看到手开始，手离开结束,用户口头确认并更正（2026-11-17）,2026-11-17
 N05,,nonvoice-both-commands,双端现场口令,12.955011,no,1.2,1.2,1.2,11.44,11.44,11.44,321走 | 380 | 1060,卡 | 12080 | 12160,,,,,yes,,开头讲了321，然后才开始跳。结尾说了好的cut，那就不要了,用户口头确认并更正（2026-11-17）,2026-11-17
 N06,,nonvoice-start-only,仅开拍口令,9.989955,no,3.88,3.88,3.88,8.11,8.11,8.11,三二一开 | 290 | 1090,,,,,,yes,,321走开始，嗯嗯OK结束,用户口头确认并更正（2026-11-17）,2026-11-17
