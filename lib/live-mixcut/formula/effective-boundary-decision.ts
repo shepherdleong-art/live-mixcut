@@ -178,6 +178,17 @@ function completeReview(
   if ((review.endpointUs as number) < 0 || (review.endpointUs as number) > durationUs) {
     return `${field === 'start' ? '入点' : '出点'}复核超出真实视频流`;
   }
+  if (review.resolution === 'bounded_uncertainty') {
+    const uncertainty = review.uncertaintyUs;
+    if (!uncertainty || !Number.isSafeInteger(uncertainty.startUs) || !Number.isSafeInteger(uncertainty.endUs)
+      || uncertainty.startUs < 0 || uncertainty.endUs < uncertainty.startUs || uncertainty.endUs > durationUs) {
+      return `${field === 'start' ? '入点' : '出点'}保守复核缺少合法不确定区间`;
+    }
+    const expected = field === 'start' ? uncertainty.endUs : uncertainty.startUs;
+    if (review.endpointUs !== expected) {
+      return `${field === 'start' ? '入点' : '出点'}保守复核端点与不确定区间不一致`;
+    }
+  }
   const window = review.windowUs;
   if (!window || !Number.isSafeInteger(window.startUs) || !Number.isSafeInteger(window.endUs)
     || window.startUs < 0 || window.endUs <= window.startUs || window.endUs > durationUs
@@ -269,6 +280,10 @@ function visualStartBasis(review: VideoAutomaticBoundaryReviewStage): {
   warning: string | null;
 } {
   const endpointUs = Number.isSafeInteger(review.endpointUs) ? review.endpointUs : null;
+  if (review.status === 'complete' && review.resolution === 'bounded_uncertainty'
+    && endpointUs !== null && endpointUs > 0 && endpointUs <= MANDATORY_VISUAL_INSET_US) {
+    return { basisUs: endpointUs, collapsed: false, warning: null };
+  }
   if (review.status !== 'complete' || endpointUs === null || endpointUs <= 0
     || endpointUs > MANDATORY_VISUAL_INSET_US) {
     return { basisUs: endpointUs, collapsed: false, warning: null };
@@ -281,9 +296,38 @@ function visualStartBasis(review: VideoAutomaticBoundaryReviewStage): {
   };
 }
 
+function boundedReviewWarnings(
+  review: VideoAutomaticBoundaryReviewStage,
+  field: 'start' | 'end',
+): string[] {
+  if (review.resolution !== 'bounded_uncertainty') return [];
+  if (review.message?.trim()) return [review.message];
+  const range = review.uncertaintyUs;
+  const interval = range ? `${(range.startUs / 1_000_000).toFixed(3)}–${(range.endUs / 1_000_000).toFixed(3)}s` : '';
+  return [`${field === 'start' ? '入点' : '出点'}复核不确定；已按相邻清晰状态保守合成端点${interval ? `（${interval}）` : ''}`];
+}
+
+function reviewEdgeReason(
+  review: VideoAutomaticBoundaryReviewStage,
+  field: 'start' | 'end',
+  collapsed: boolean,
+): string {
+  if (review.resolution === 'bounded_uncertainty') {
+    return field === 'start'
+      ? '入点复核不确定，按不确定区间后侧的正式状态起点保守取段，再向内保留 1 秒'
+      : '出点复核不确定，按不确定区间前侧的正式状态终点保守取段，再向内保留 1 秒';
+  }
+  if (field === 'start' && collapsed) {
+    return '入点复核的细化未超过强制 1 秒内缩，按原片边沿后统一内缩 1 秒';
+  }
+  return field === 'start' ? '按 Luna 复核入点向内保留 1 秒' : '按 Luna 复核出点向内保留 1 秒';
+}
+
 function visualDecision(input: DecideLunaMaterialBoundaryInput): LunaMaterialBoundaryDecision {
   const durationUs = input.videoStream.durationUs;
   const warnings = audioWarning(input.speech);
+  warnings.push(...boundedReviewWarnings(input.startReview, 'start'));
+  warnings.push(...boundedReviewWarnings(input.endReview, 'end'));
   const startIssue = completeReview(input.startReview, 'start', durationUs);
   const endIssue = completeReview(input.endReview, 'end', durationUs);
   const coarseIssue = coarseLocationIssue(input.coarseLocation, durationUs);
@@ -350,14 +394,12 @@ function visualDecision(input: DecideLunaMaterialBoundaryInput): LunaMaterialBou
         start: {
           source: 'visual_review_inset', status: 'resolved', basisUs: reviewedRangeUs!.startUs,
           offsetUs: 1_000_000, finalUs: finalRangeUs.startUs, reference: input.startReview.reference,
-          reason: startVisual?.collapsed
-            ? '入点复核的细化未超过强制 1 秒内缩，按原片边沿后统一内缩 1 秒'
-            : '按 Luna 复核入点向内保留 1 秒',
+          reason: reviewEdgeReason(input.startReview, 'start', Boolean(startVisual?.collapsed)),
         },
         end: {
           source: 'visual_review_inset', status: 'resolved', basisUs: reviewedRangeUs!.endUs,
           offsetUs: -1_000_000, finalUs: finalRangeUs.endUs, reference: input.endReview.reference,
-          reason: '按 Luna 复核出点向内保留 1 秒',
+          reason: reviewEdgeReason(input.endReview, 'end', false),
         },
       },
       audio: audioFact(input.speech),
@@ -382,14 +424,12 @@ function visualDecision(input: DecideLunaMaterialBoundaryInput): LunaMaterialBou
       start: {
         source: 'visual_review_inset', status: 'resolved', basisUs: reviewedRangeUs!.startUs,
         offsetUs: 1_000_000, finalUs: finalRangeUs.startUs, reference: input.startReview.reference,
-        reason: startVisual?.collapsed
-          ? '入点复核的细化未超过强制 1 秒内缩，按原片边沿后统一内缩 1 秒'
-          : '按 Luna 复核入点向内保留 1 秒',
+        reason: reviewEdgeReason(input.startReview, 'start', Boolean(startVisual?.collapsed)),
       },
       end: {
         source: 'visual_review_inset', status: 'resolved', basisUs: reviewedRangeUs!.endUs,
         offsetUs: -1_000_000, finalUs: finalRangeUs.endUs, reference: input.endReview.reference,
-        reason: '按 Luna 复核出点向内保留 1 秒',
+        reason: reviewEdgeReason(input.endReview, 'end', false),
       },
     },
     audio: audioFact(input.speech),
@@ -566,6 +606,8 @@ function commandReference(speech: EffectiveBoundarySpeech | null | undefined): V
 function nonSpeechDecision(input: DecideLunaMaterialBoundaryInput): LunaMaterialBoundaryDecision {
   const durationUs = input.videoStream.durationUs;
   const warnings = audioWarning(input.speech);
+  warnings.push(...boundedReviewWarnings(input.startReview, 'start'));
+  warnings.push(...boundedReviewWarnings(input.endReview, 'end'));
   let commandRead: ReturnType<typeof readBoundaryFilmingCommands> = { valid: true, start: null, end: null };
   if (input.speech?.status === 'transcribed' && input.speech.words?.length && input.speech.text) {
     const boundarySpeech: BoundarySpeech = {
@@ -637,9 +679,7 @@ function nonSpeechDecision(input: DecideLunaMaterialBoundaryInput): LunaMaterial
     offsetUs: 1_000_000,
     finalUs: startIssue ? null : finalRangeUs?.startUs ?? null,
     reference: input.startReview.reference,
-    reason: startIssue ?? (startVisual?.collapsed
-      ? '入点复核的细化未超过强制 1 秒内缩，按原片边沿后统一内缩 1 秒'
-      : '按 Luna 复核入点向内保留 1 秒'),
+    reason: startIssue ?? reviewEdgeReason(input.startReview, 'start', Boolean(startVisual?.collapsed)),
   };
   const endEdge: VideoAutomaticBoundaryFacts['edges']['end'] = endCommand ? {
     source: 'filming_command', status: 'resolved', basisUs: endCommand.startUs, offsetUs: 0,
@@ -652,7 +692,7 @@ function nonSpeechDecision(input: DecideLunaMaterialBoundaryInput): LunaMaterial
     offsetUs: -1_000_000,
     finalUs: endIssue ? null : finalRangeUs?.endUs ?? null,
     reference: input.endReview.reference,
-    reason: endIssue ?? '按 Luna 复核出点向内保留 1 秒',
+    reason: endIssue ?? reviewEdgeReason(input.endReview, 'end', false),
   };
   const factsBase = {
     coarseLocation: needStartVisual || needEndVisual ? input.coarseLocation : {

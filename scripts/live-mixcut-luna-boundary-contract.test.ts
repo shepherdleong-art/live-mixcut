@@ -43,6 +43,23 @@ const speech: LunaSpeechReference = {
 };
 const headIntervals: LunaRangeUs[] = [{ startUs: 0, endUs: 3 * US }];
 const tailIntervals: LunaRangeUs[] = [{ startUs: 6 * US, endUs: 9 * US }];
+
+function recordedFrames(frameIds: string[], frameRate: number): Array<LunaPreparedFrame & { contextOnly: boolean }> {
+  return [...new Set(frameIds)].map(frameId => {
+    const sourceIndex = Number(frameId.slice(1));
+    const timeUs = Math.round(sourceIndex * US / frameRate);
+    return {
+      sourceIndex,
+      frameId,
+      timeUs,
+      sourcePtsUs: timeUs,
+      contextOnly: false,
+    };
+  });
+}
+
+const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
 const motion: LunaMotionEvidence[] = [{
   frameId: 'F000001',
   fromFrameId: 'F000000',
@@ -87,7 +104,7 @@ assert.match(headPrompt, /构图和主体已经清楚建立后/, 'endpoint promp
 assert.match(headPrompt, /实际等待|构图不完整|遮挡|反复调平|明确预卷/,
   'endpoint prompt must require positive setup evidence instead of ordinary motion changes');
 assert.equal(LUNA_ENDPOINT_PROMPT_METHOD, 'luna-edge-prompt/2');
-assert.equal(LUNA_PARSER_METHOD, 'luna-boundary-parser/2');
+assert.equal(LUNA_PARSER_METHOD, 'luna-boundary-parser/3');
 
 const tailPrompt = buildLunaEndpointPrompt({
   edge: 'tail',
@@ -206,6 +223,189 @@ const uncertain = parseLunaEndpointResponse({
 }, { edge: 'head', durationUs: 9 * US, frames, intervalsUs: headIntervals });
 assert.equal(uncertain.status, 'uncertain');
 assert.equal(uncertain.evidence?.endpointUs, null, 'uncertain must never become a default endpoint');
+
+const s03TailRaw = {
+  summary: '尾部正式构图持续成立；退出点落在 8.703–8.903 秒之间。',
+  observations: [
+    {
+      startSec: 5.902, endSec: 8.703, state: 'formal',
+      motion: '连续稳定的推近，主体和构图清楚成立。',
+      evidenceFrames: ['F000354', 'F000360', 'F000390', 'F000420', 'F000456', 'F000492', 'F000522'],
+    },
+    {
+      startSec: 8.703, endSec: 8.903, state: 'uncertain',
+      motion: '减速后方向转变，画面仍清楚，无法确认是否已收机。',
+      evidenceFrames: ['F000522', 'F000528', 'F000534'],
+    },
+    {
+      startSec: 8.903, endSec: 8.937, state: 'release',
+      motion: '末段出现反向位移，更像退出原构图或收机。',
+      evidenceFrames: ['F000534', 'F000535'],
+    },
+  ],
+  boundary: {
+    timeSec: 8.803,
+    uncertaintySec: [8.703, 8.903],
+    decision: 'uncertain',
+    confidence: 0.68,
+    reason: '最后可保留边界位于运动减速和方向转变之间。',
+    beforeEvidence: '8.703 秒仍保持清楚的产品展示构图。',
+    afterEvidence: '8.903 秒出现疑似反向回摆。',
+    evidenceFrames: ['F000522', 'F000528', 'F000534'],
+    riskOfDiscardingFormal: '直接取 8.703 秒可能误删正常落幅；保留到 8.903 秒可能带上收机。',
+  },
+  limitations: ['8.803–8.903 秒之间仅有 0.10 秒采样。'],
+};
+const s03TailFrames = recordedFrames(
+  s03TailRaw.observations.flatMap(item => item.evidenceFrames),
+  59.977620290936215,
+);
+const boundedS03Tail = parseLunaEndpointResponse(s03TailRaw, {
+  edge: 'tail',
+  durationUs: 8_936_667,
+  frames: s03TailFrames,
+  intervalsUs: [{ startUs: 5_900_000, endUs: 8_936_667 }],
+});
+assert.equal(boundedS03Tail.status, 'complete',
+  'S03 tail uncertainty bounded by formal and release observations must resolve conservatively');
+assert.equal(boundedS03Tail.evidence?.endpointUs, 8_703_000,
+  'the tail endpoint must use the exact formal observation end, not boundary.timeSec or the interval midpoint');
+assert.equal(boundedS03Tail.evidence?.decision, 'trim');
+assert.deepEqual(boundedS03Tail.evidence?.uncertaintyUs, { startUs: 8_703_000, endUs: 8_903_000 });
+assert.match(boundedS03Tail.warnings.join('\n'), /保守/);
+assert.match(boundedS03Tail.corrections.join('\n'), /8\.703/);
+
+const s03TailWithoutBoundaryPoint = clone(s03TailRaw);
+(s03TailWithoutBoundaryPoint.boundary as { timeSec: number | null }).timeSec = null;
+const boundedWithoutBoundaryPoint = parseLunaEndpointResponse(s03TailWithoutBoundaryPoint, {
+  edge: 'tail',
+  durationUs: 8_936_667,
+  frames: s03TailFrames,
+  intervalsUs: [{ startUs: 5_900_000, endUs: 8_936_667 }],
+});
+assert.equal(boundedWithoutBoundaryPoint.status, 'complete');
+assert.equal(boundedWithoutBoundaryPoint.evidence?.endpointUs, 8_703_000,
+  'bounded resolution must use observation times even when the model boundary point is absent');
+
+const s04HeadRaw = {
+  summary: '前 0.6 秒调机位，0.9 秒后进入连续正式运动。',
+  observations: [
+    {
+      startSec: 0, endSec: 0.6, state: 'setup',
+      motion: '先持续向左移动并明显减速，构图随后进入停顿。',
+      evidenceFrames: ['F000006', 'F000012', 'F000018', 'F000024', 'F000030', 'F000036', 'F000042'],
+    },
+    {
+      startSec: 0.6, endSec: 0.9, state: 'uncertain',
+      motion: '接近静止后开始向右并放大，可能是调机结束，也可能是正式起幅。',
+      evidenceFrames: ['F000048', 'F000054', 'F000060', 'F000066', 'F000072', 'F000078', 'F000084'],
+    },
+    {
+      startSec: 0.9, endSec: 3, state: 'formal',
+      motion: '向右并持续推近，方向和速度总体连贯，主体和完整构图成立。',
+      evidenceFrames: ['F000090', 'F000096', 'F000102', 'F000108', 'F000114', 'F000120', 'F000126',
+        'F000132', 'F000138', 'F000144', 'F000150', 'F000156', 'F000162', 'F000168', 'F000174', 'F000179'],
+    },
+  ],
+  boundary: {
+    timeSec: 0.8,
+    uncertaintySec: [0.6, 0.9],
+    decision: 'uncertain',
+    confidence: 0.72,
+    reason: '无法由帧间资料精确确定反向运动的意图。',
+    beforeEvidence: '前 0.6 秒持续调整构图并接近停住。',
+    afterEvidence: '0.9 秒后持续向右移动并推近，构图完整。',
+    evidenceFrames: ['F000048', 'F000060', 'F000078', 'F000084', 'F000090', 'F000126'],
+    riskOfDiscardingFormal: '后移到 0.9 秒可能丢失自然起幅；从 0 秒保留可能带上调机。',
+  },
+  limitations: ['帧间资料无法确认反向运动的意图。'],
+};
+const s04HeadFrames = recordedFrames(
+  s04HeadRaw.observations.flatMap(item => item.evidenceFrames),
+  59.97060264576188,
+);
+const boundedS04Head = parseLunaEndpointResponse(s04HeadRaw, {
+  edge: 'head',
+  durationUs: 6_803_333,
+  frames: s04HeadFrames,
+  intervalsUs: [{ startUs: 0, endUs: 3_000_000 }],
+});
+assert.equal(boundedS04Head.status, 'complete',
+  'S04 head uncertainty bounded by setup and formal observations must resolve conservatively');
+assert.equal(boundedS04Head.evidence?.endpointUs, 900_000,
+  'the head endpoint must use the exact formal observation start, not boundary.timeSec or the interval midpoint');
+assert.equal(boundedS04Head.evidence?.decision, 'trim');
+assert.deepEqual(boundedS04Head.evidence?.uncertaintyUs, { startUs: 600_000, endUs: 900_000 });
+assert.match(boundedS04Head.warnings.join('\n'), /保守/);
+assert.match(boundedS04Head.corrections.join('\n'), /0\.900/);
+
+const boundedS03TailContext = {
+  edge: 'tail' as const,
+  durationUs: 8_936_667,
+  frames: s03TailFrames,
+  intervalsUs: [{ startUs: 5_900_000, endUs: 8_936_667 }],
+};
+const tailMissingRelease = clone(s03TailRaw);
+tailMissingRelease.observations.pop();
+const noRelease = parseLunaEndpointResponse(tailMissingRelease, boundedS03TailContext);
+assert.equal(noRelease.status, 'uncertain',
+  'tail uncertainty must stay fail-closed when the release state after the interval is absent');
+assert.equal(noRelease.evidence?.endpointUs, null);
+
+const tailNonAdjacentFormal = clone(s03TailRaw);
+tailNonAdjacentFormal.observations[0].endSec = 8.4;
+const nonAdjacentTail = parseLunaEndpointResponse(tailNonAdjacentFormal, boundedS03TailContext);
+assert.equal(nonAdjacentTail.status, 'uncertain',
+  'tail uncertainty must stay fail-closed when formal does not end at the uncertainty start');
+assert.equal(nonAdjacentTail.evidence?.endpointUs, null);
+
+const tailOverlappingObservations = clone(s03TailRaw);
+tailOverlappingObservations.observations[0].endSec = 8.9;
+const overlappingTail = parseLunaEndpointResponse(tailOverlappingObservations, boundedS03TailContext);
+assert.equal(overlappingTail.status, 'uncertain',
+  'overlapping observations must not be normalized into a conservative endpoint');
+assert.equal(overlappingTail.evidence?.endpointUs, null);
+
+const tailWithoutNearbyBoundaryEvidence = clone(s03TailRaw);
+tailWithoutNearbyBoundaryEvidence.boundary.evidenceFrames = ['F000354'];
+const insufficientTail = parseLunaEndpointResponse(tailWithoutNearbyBoundaryEvidence, boundedS03TailContext);
+assert.equal(insufficientTail.status, 'uncertain',
+  'the uncertainty interval needs dense boundary evidence near the transition');
+assert.equal(insufficientTail.evidence?.endpointUs, null);
+
+const wholeWindowTail = parseLunaEndpointResponse(s03TailRaw, {
+  ...boundedS03TailContext,
+  intervalsUs: [{ startUs: 8_703_000, endUs: 8_903_000 }],
+});
+assert.equal(wholeWindowTail.status, 'uncertain',
+  'uncertainty covering the whole inspected window must stay fail-closed');
+assert.equal(wholeWindowTail.evidence?.endpointUs, null);
+
+const reversedTailUncertainty = clone(s03TailRaw);
+reversedTailUncertainty.boundary.uncertaintySec = [8.903, 8.703];
+const reversedTail = parseLunaEndpointResponse(reversedTailUncertainty, boundedS03TailContext);
+assert.equal(reversedTail.status, 'failed');
+assert.equal(reversedTail.evidence?.endpointUs ?? null, null);
+
+const boundedS04HeadContext = {
+  edge: 'head' as const,
+  durationUs: 6_803_333,
+  frames: s04HeadFrames,
+  intervalsUs: [{ startUs: 0, endUs: 3_000_000 }],
+};
+const headMissingSetup = clone(s04HeadRaw);
+headMissingSetup.observations.shift();
+const noSetup = parseLunaEndpointResponse(headMissingSetup, boundedS04HeadContext);
+assert.equal(noSetup.status, 'uncertain',
+  'head uncertainty must stay fail-closed when the setup state before the interval is absent');
+assert.equal(noSetup.evidence?.endpointUs, null);
+
+const headWrongAdjacentState = clone(s04HeadRaw);
+headWrongAdjacentState.observations[0].state = 'formal';
+const wrongHeadState = parseLunaEndpointResponse(headWrongAdjacentState, boundedS04HeadContext);
+assert.equal(wrongHeadState.status, 'uncertain',
+  'a formal state before head uncertainty is not the setup evidence required for a conservative start');
+assert.equal(wrongHeadState.evidence?.endpointUs, null);
 
 const invalidEvidence = parseLunaEndpointResponse({
   summary: '引用不存在的图',
