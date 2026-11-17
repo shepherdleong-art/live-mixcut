@@ -1,0 +1,1235 @@
+{
+  "version": "luna08-prior-evidence/1",
+  "capturedAt": "2026-11-17T06:58:04.035Z",
+  "runs": [
+    "authorized-luna08-20261117-04",
+    "authorized-luna08-20261117-05",
+    "authorized-luna08-20261117-06",
+    "authorized-luna08-20261117-07",
+    "authorized-luna08-20261117-08",
+    "authorized-luna08-20261117-09",
+    "authorized-luna08-20261117-10"
+  ],
+  "fileCount": 203,
+  "totalBytes": 30478703,
+  "files": [
+    {
+      "path": "real-run/authorized-luna08-20261117-04/bootstrap-failure.md",
+      "size": 761,
+      "mtimeNs": "1794897798907542600",
+      "sha256": "bed2c60d2b92e9f7b4e951e7f69504db8863e1dfe43502af705ec84fd71cf75f"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-05/partial-failure.md",
+      "size": 2702,
+      "mtimeNs": "1794897798909541500",
+      "sha256": "47d4d3a6888143926180a088b2888bd5f492955ffb7e0a86d0e01ff8f1fd37e6"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-06/gate-failure.md",
+      "size": 1012,
+      "mtimeNs": "1794897798913065700",
+      "sha256": "8e357914e351e42f4cd56572b7f618aa37503569d3f9df74b38f46f35c9c5fdb"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/analysis-frames/S01-tail-6.2-8.2.jpg",
+      "size": 68986,
+      "mtimeNs": "1794897798917062900",
+      "sha256": "0328fe3c7fa99fe14acecb6941e29ba6ecdb3d67e67fefbd0f26e39770342044"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/analysis-frames/S02-head-0.0-2.4.jpg",
+      "size": 121484,
+      "mtimeNs": "1794897798920063700",
+      "sha256": "fa82875281e246818bd60e3d22411dcb1ff1137012e3d4e50212b62c3e1460a6"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/analysis-frames/S02-tail-6.2-7.8.jpg",
+      "size": 84262,
+      "mtimeNs": "1794897798922063600",
+      "sha256": "34def5703d371f870f5bb56a73783ae81b582492dbf75d7a8d0efdcb0866a405"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/analysis-frames/S03-head-1.4-3.2.jpg",
+      "size": 99279,
+      "mtimeNs": "1794897798924063400",
+      "sha256": "dd8420ae4e314cd084d00cc27a0cc73a9dbbfa8b6271913b6a5db072a31d795a"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/analysis-frames/S04-head-0.0-3.0.jpg",
+      "size": 125541,
+      "mtimeNs": "1794897798927065200",
+      "sha256": "4ab644a0c6e5a293da86e265e091e910e8c765c412ef1d3017ca98740992c0e0"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/analysis-frames/S04-tail-4.4-6.4.jpg",
+      "size": 111878,
+      "mtimeNs": "1794897798930064300",
+      "sha256": "0ec1c9bffc9b6bee8a859332170210fd023e65e906d4a5749026af4dc330c15f"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/asr-by-sample.json",
+      "size": 17241,
+      "mtimeNs": "1794897798932065700",
+      "sha256": "f4170d9b75483848279ba9737fc97dd694304f4bbe6bc60f934dbbb72eec2f12"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/binding-decisions.json",
+      "size": 60825,
+      "mtimeNs": "1794897798934064600",
+      "sha256": "19495603db636539f4fa4f68b64c7daba314d20b269ffe5baf2416f8c7399097"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/comparison-summary.json",
+      "size": 1015,
+      "mtimeNs": "1794897798936064400",
+      "sha256": "297d8a30a526e390bec629a7aed4b24d9fed61ed96e80f87a60698aba363ecad"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/comparison.csv",
+      "size": 1468,
+      "mtimeNs": "1794897798938551000",
+      "sha256": "28b73476ab9292f5e1ed8452ca43beae2bbca1998733287996fbc7ef7a9540f6"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/comparison.json",
+      "size": 78214,
+      "mtimeNs": "1794897798941068100",
+      "sha256": "1f3681e0ffbadd5e8a799cc277ff2fd120560fd36b887246632d47a384664b0d"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/generation-snapshot.json",
+      "size": 189943,
+      "mtimeNs": "1794897798944066000",
+      "sha256": "0da9d26709ea1063ca508f0c860977b55fe12aa8354e74ef2c921c639ab6d3b7"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/html-s03.png",
+      "size": 38929,
+      "mtimeNs": "1794897798946068500",
+      "sha256": "34a2e553b715f49f93eea1430ef63332cf7ecae86615d5204afd20afa2501b69"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/html-top.png",
+      "size": 247592,
+      "mtimeNs": "1794897798950066700",
+      "sha256": "30c600c3ca69f85002634f7d2c9f0f5c3e9c97a7e836df63365b8142c266d236"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/network-calls.json",
+      "size": 335833,
+      "mtimeNs": "1794897798952064800",
+      "sha256": "9e51ab9dea187b8c045a7f1715bfb1c2e3924b108893cf70f640a80efa74a46b"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/network-calls.jsonl",
+      "size": 245880,
+      "mtimeNs": "1794897798955065300",
+      "sha256": "56ab08744b19bd38217532d5bfceb4e43e5e523eebc4b4cd6e3c630f8e35f306"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/preflight.json",
+      "size": 7069,
+      "mtimeNs": "1794897798957361800",
+      "sha256": "595c221b59136020cf647419be432c2a880dbe0511c8397ecd27077b0d6ae1d9"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/previews/S01-exact.mp4",
+      "size": 332083,
+      "mtimeNs": "1794897798962169000",
+      "sha256": "2dcd7f750cbcec346cd3bdf2561566039609a3346ad22421929c556e7a552b4d"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/previews/S01-render.mp4",
+      "size": 331312,
+      "mtimeNs": "1794897798965722300",
+      "sha256": "3d0b847c390788130c0b57ff93f5d669a54809f45ab4e076d63c7f546c3d042c"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/previews/S02-exact.mp4",
+      "size": 249145,
+      "mtimeNs": "1794897798969721900",
+      "sha256": "5f449a4c4dc6d47c6d23b0683afcac56e84438acaecca675b521b4e6b60ac2d5"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/previews/S02-render.mp4",
+      "size": 248371,
+      "mtimeNs": "1794897798973721900",
+      "sha256": "2d27f3b48b93cd3637b4db8fa61b8685264b17bffb98515ea11f18d4e01ac6b2"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/previews/S04-exact.mp4",
+      "size": 198643,
+      "mtimeNs": "1794897798977723400",
+      "sha256": "de352573e6eb1fc9313fe6c3ef0fadd32a08fe1d1de2ef6e3fa93abb3ba1c473"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/previews/S04-render.mp4",
+      "size": 195980,
+      "mtimeNs": "1794897798981244200",
+      "sha256": "a177ef78e6133176b9c213970576730bd28c1aed801bdb1e77ae08915ffac8a8"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/previews/S05-exact.mp4",
+      "size": 171170,
+      "mtimeNs": "1794897798984853600",
+      "sha256": "9193ea422a1ef1e918e0a1715099ad0d81b245f93c5117a0666fc6106ca9a55d"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/previews/S05-render.mp4",
+      "size": 169559,
+      "mtimeNs": "1794897798988081100",
+      "sha256": "9eac8396abe08187049d48ef9d54fb4a1f6351373985cf43d32f9e2253cff326"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/previews/S06-exact.mp4",
+      "size": 157318,
+      "mtimeNs": "1794897798990800000",
+      "sha256": "e887152c64c29ed8f2269e66abec8b797d82e37c7baa753e7bada518dad0510b"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/previews/S06-render.mp4",
+      "size": 157318,
+      "mtimeNs": "1794897798995979400",
+      "sha256": "e887152c64c29ed8f2269e66abec8b797d82e37c7baa753e7bada518dad0510b"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/previews/S07-exact.mp4",
+      "size": 188940,
+      "mtimeNs": "1794897798999978700",
+      "sha256": "eb556c05f453c5140a53d80d3ab7d8679a325e95d5dd7b6bffe418f35f01fa38"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/previews/S07-render.mp4",
+      "size": 188940,
+      "mtimeNs": "1794897799002977400",
+      "sha256": "eb556c05f453c5140a53d80d3ab7d8679a325e95d5dd7b6bffe418f35f01fa38"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/provider-usage.json",
+      "size": 54454,
+      "mtimeNs": "1794897799005977400",
+      "sha256": "c05471d9c4c4eea75544a7f307524051534e26c9402d745b9c961266146e272e"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/readback.json",
+      "size": 133492,
+      "mtimeNs": "1794897799007977000",
+      "sha256": "f43223a559203e0c8565d30099a54bcf3461c9b013ac09f145cdad921eb8cf6d"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/run.json",
+      "size": 77588,
+      "mtimeNs": "1794897799011981300",
+      "sha256": "62fafefeccfd5cc8b4b8ee14522a7b4bf0453be81011497dd28644134267485c"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/stage-cache-by-sample.json",
+      "size": 462733,
+      "mtimeNs": "1794897799015977600",
+      "sha256": "028feaf317efd84515ba7525ffb25d936f63d58a3b74b092a0764913de16f488"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/stage-observations.json",
+      "size": 800693,
+      "mtimeNs": "1794897799022977000",
+      "sha256": "ea359525bd9c8c9d429d9c98ea5ce8f7018e913cd5fba5a26a2b2de94d29a8fb"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/stage-observations.jsonl",
+      "size": 475431,
+      "mtimeNs": "1794897799025976600",
+      "sha256": "663d97d84ae3e4ed5473edb05c0c53dbc17a2ed2777a93671a915f37be9485d0"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-07/summary.json",
+      "size": 5935,
+      "mtimeNs": "1794897799030978100",
+      "sha256": "56a8cc021ebbee94151038b1613271166b9703a067cd4587a5867dcd3fef235a"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-08/asr-by-sample.json",
+      "size": 17238,
+      "mtimeNs": "1794897799034979100",
+      "sha256": "cfc4bb5a54fdb7c3ea74c403fe471670eb2762d91e379db519319abef281e8d5"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-08/authorization.md",
+      "size": 754,
+      "mtimeNs": "1794897799036977600",
+      "sha256": "7cfda9e7613ae4dd5cec86c468d32af7563426912b97e2c75e09fb5866ab84bb"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-08/before-after.csv",
+      "size": 1109,
+      "mtimeNs": "1794897799038977300",
+      "sha256": "4ad67ff03de401098a108dae817de35f4a0ceaf3b647208b327bcf488bf7276d"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-08/before-after.json",
+      "size": 19044,
+      "mtimeNs": "1794897799040976700",
+      "sha256": "587170ee891862856c105ca6d9f837f4c7aba6ac181e675a3732f29a8d29f248"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-08/binding-decisions.json",
+      "size": 62898,
+      "mtimeNs": "1794897799041976100",
+      "sha256": "3cfa3835556bdc4dd31b69a4cf0d44365468d1f589f33874d7786e0d7a4bf6a1"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-08/comparison-summary.json",
+      "size": 1081,
+      "mtimeNs": "1794897799043976600",
+      "sha256": "3d6674cc753e649721af418ea397a04e0580be7b46b45262449e09673612ced3"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-08/comparison.csv",
+      "size": 1423,
+      "mtimeNs": "1794897799045977300",
+      "sha256": "b6d03ecd9386a6f0d38993f86a1d7eda89c67ebce8c8c60ff40b8005e15b644a"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-08/comparison.json",
+      "size": 75625,
+      "mtimeNs": "1794897799048977700",
+      "sha256": "277f4ce1b0990c45e14789b3a67daebd877c5cd7e283565d425827c27abe42c6"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-08/fix-acceptance-replay.json",
+      "size": 7849,
+      "mtimeNs": "1794897799051977900",
+      "sha256": "1aa89ef4a20350cb385b2e137510371a4d44773acd811c943a9c1b304011e964"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-08/generation-snapshot.json",
+      "size": 193753,
+      "mtimeNs": "1794897799053977500",
+      "sha256": "5308a31b27c7d9630995ba32235cfc833c1c836c0ea7ab9420c9dd6c24b66512"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-08/html-smoke.json",
+      "size": 1770,
+      "mtimeNs": "1794897799054977000",
+      "sha256": "3bc8679a6c4707b0ec9966d220b52618f2ce9b1034f75822d35be6a29af7e513"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-08/html-smoke.png",
+      "size": 244489,
+      "mtimeNs": "1794897799057977000",
+      "sha256": "dd704279d934bf55e8e26948df591ded676f05cff56782dc2127d69a1d33fffa"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-08/network-calls.json",
+      "size": 292678,
+      "mtimeNs": "1794897799060977600",
+      "sha256": "cb87a3910e254b808506effba1618e25649fd4dfab0bc5035ff8a1a163e7097e"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-08/network-calls.jsonl",
+      "size": 213991,
+      "mtimeNs": "1794897799062978200",
+      "sha256": "c8168f258a5af6ab7b5d07a61a310d37264f4a7099204cf8757b7c4327de0e62"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-08/preflight.json",
+      "size": 7069,
+      "mtimeNs": "1794897799065978100",
+      "sha256": "6baec5c723ace2a93f2ea0a732d30b3b41f8822ae124581d4dfb470fdbb94bb2"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-08/previews/S01-exact.mp4",
+      "size": 332083,
+      "mtimeNs": "1794897799069977300",
+      "sha256": "270a56c32bbf937694cd51e43a5863902c6496e38836e6f5e70361cd0e389bbc"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-08/previews/S01-render.mp4",
+      "size": 331312,
+      "mtimeNs": "1794897799073977100",
+      "sha256": "3d0b847c390788130c0b57ff93f5d669a54809f45ab4e076d63c7f546c3d042c"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-08/previews/S02-exact.mp4",
+      "size": 274343,
+      "mtimeNs": "1794897799077978900",
+      "sha256": "f4400cdc03e2b17a55ed2451484e2cbfb9eb3b74eaa0f35e4e252df954647476"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-08/previews/S02-render.mp4",
+      "size": 274114,
+      "mtimeNs": "1794897799080979400",
+      "sha256": "48fd1eb14b6889bc470701430e11d36a552563c68f47b01be09222f3b341f99a"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-08/previews/S05-exact.mp4",
+      "size": 171170,
+      "mtimeNs": "1794897799084496000",
+      "sha256": "9193ea422a1ef1e918e0a1715099ad0d81b245f93c5117a0666fc6106ca9a55d"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-08/previews/S05-render.mp4",
+      "size": 169559,
+      "mtimeNs": "1794897799086496400",
+      "sha256": "9eac8396abe08187049d48ef9d54fb4a1f6351373985cf43d32f9e2253cff326"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-08/previews/S06-exact.mp4",
+      "size": 157318,
+      "mtimeNs": "1794897799089123900",
+      "sha256": "e887152c64c29ed8f2269e66abec8b797d82e37c7baa753e7bada518dad0510b"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-08/previews/S06-render.mp4",
+      "size": 157318,
+      "mtimeNs": "1794897799092009200",
+      "sha256": "e887152c64c29ed8f2269e66abec8b797d82e37c7baa753e7bada518dad0510b"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-08/previews/S07-exact.mp4",
+      "size": 188940,
+      "mtimeNs": "1794897799095529100",
+      "sha256": "eb556c05f453c5140a53d80d3ab7d8679a325e95d5dd7b6bffe418f35f01fa38"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-08/previews/S07-render.mp4",
+      "size": 188940,
+      "mtimeNs": "1794897799098529200",
+      "sha256": "eb556c05f453c5140a53d80d3ab7d8679a325e95d5dd7b6bffe418f35f01fa38"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-08/provider-usage.json",
+      "size": 60840,
+      "mtimeNs": "1794897799099529500",
+      "sha256": "ce33be77d551a8eaf114a018e5f894438a9862a9f6476bc0a9c4f7498a93c917"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-08/readback.json",
+      "size": 137543,
+      "mtimeNs": "1794897799101529600",
+      "sha256": "6c31d0e4d4fbfa612dfc8acfea1fb71587a21210793eb5ae74fb92420de7fe8e"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-08/run.json",
+      "size": 76966,
+      "mtimeNs": "1794897799103529500",
+      "sha256": "b1edf506651ec9c833d5988339bccc865a33eece1aedf59f0e1319422f9f644a"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-08/sanitization.json",
+      "size": 440,
+      "mtimeNs": "1794897799105530000",
+      "sha256": "17770ea05010e9a606ad5150c19498a79ca2d5dbc8a4256c1fa974d1468c374e"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-08/stage-cache-by-sample.json",
+      "size": 271168,
+      "mtimeNs": "1794897799108529400",
+      "sha256": "6f8aa79c8caeb071a6b249168efcb4a3142d738b86104c3e8fc0345a0aad3ac6"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-08/stage-observations.json",
+      "size": 639258,
+      "mtimeNs": "1794897799113531800",
+      "sha256": "5aebe9195afad311341aca8e07224a0b6003244f40755a9e8768cf07100465c0"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-08/stage-observations.jsonl",
+      "size": 345182,
+      "mtimeNs": "1794897799117050100",
+      "sha256": "be6574a988eaf33a68240e7d735872b939818fe877c57b3cbc3b09dc5761e755"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-08/summary.json",
+      "size": 6112,
+      "mtimeNs": "1794897799119050300",
+      "sha256": "b1d3d69923e5282e6e246c50f01e849accfd3c68b5eda395d2097ee991bf00ba"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/asr-by-sample.json",
+      "size": 17238,
+      "mtimeNs": "1794897799121677400",
+      "sha256": "84629f6884a768530ea506d5ab94fbfc312df0faa98e5e67234bb63476d8d251"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/authorization.md",
+      "size": 750,
+      "mtimeNs": "1794897799123679200",
+      "sha256": "8995710048a9559736e43fb3071be3ca842568b5dd55ba476894d1fc9f822422"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/before-after-3way.csv",
+      "size": 1140,
+      "mtimeNs": "1794897799125678700",
+      "sha256": "db30169ba50b5f1eefb36f1aa2d4cb03fb91f57a57f858deb7596bc1f7e423f9"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/before-after-3way.json",
+      "size": 20659,
+      "mtimeNs": "1794897799127680800",
+      "sha256": "0b1d3c7f01753f28179676f34d0f2eda7f6fda0f8c34c5babd11b9f68f798d43"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/binding-decisions.json",
+      "size": 64348,
+      "mtimeNs": "1794897799129679600",
+      "sha256": "870497b3651069658874334ed80aaf7ca997b85c9165833f783e8bb5796902ef"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/comparison-summary.json",
+      "size": 953,
+      "mtimeNs": "1794897799132679700",
+      "sha256": "d3901793351ac158d877a1cd87797f53d7402aac7623266ef83cd08b3998496e"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/comparison.csv",
+      "size": 1450,
+      "mtimeNs": "1794897799135186200",
+      "sha256": "c13da629f5c21b50a514a8f5b4d2333a9d7b6df937970b2ba967aaec1e701652"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/comparison.json",
+      "size": 77835,
+      "mtimeNs": "1794897799136799900",
+      "sha256": "a5c4716882bb6a252710043fdce3ee619653f968193b49638281c5b5f49d2506"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/generation-snapshot.json",
+      "size": 195519,
+      "mtimeNs": "1794897799139800600",
+      "sha256": "95f2457fe2df83589a2e9992cb1f50d49c9e5320e74fd345de3e6ec2eda2357a"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/html-smoke.json",
+      "size": 2616,
+      "mtimeNs": "1794897799141801200",
+      "sha256": "a233072bf91f6ef5703c14cccc8b0c5c60cd661030cb720b8fef323166dd916d"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/html-smoke.png",
+      "size": 250184,
+      "mtimeNs": "1794897799145802300",
+      "sha256": "fa16f55ec3ddd09461828bd2860a58cb62df785e8b8b11cc8fa9ea2a6e0a53db"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/network-calls.json",
+      "size": 273795,
+      "mtimeNs": "1794897799148801800",
+      "sha256": "728c12fc46fd399c2e775288358887e504eef83100df872b5d46461fedee0eb5"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/network-calls.jsonl",
+      "size": 200035,
+      "mtimeNs": "1794897799151801000",
+      "sha256": "cbe669247499affa833d7f6cda491254d742676e40c423d62a426552d04c8a1c"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/preflight.json",
+      "size": 7141,
+      "mtimeNs": "1794897799153802100",
+      "sha256": "2eb09fbc227f61867cb843077861e8afadd0894d5dbceaeccae3e4f552b49959"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/previews/S01-exact.mp4",
+      "size": 336176,
+      "mtimeNs": "1794897799159927500",
+      "sha256": "b7ac67ec484b59eb894227e17302400802f6fa155ae836bd0f41b4a8e1aefd50"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/previews/S01-render.mp4",
+      "size": 336176,
+      "mtimeNs": "1794897799163928100",
+      "sha256": "b7ac67ec484b59eb894227e17302400802f6fa155ae836bd0f41b4a8e1aefd50"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/previews/S02-exact.mp4",
+      "size": 276579,
+      "mtimeNs": "1794897799167447200",
+      "sha256": "11e6402a18f55e7d6a4724f8f58c35109f1511a3ccaa7b2c08f2d5ffe7a29bbd"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/previews/S02-render.mp4",
+      "size": 275736,
+      "mtimeNs": "1794897799172969200",
+      "sha256": "6ad9cd1f722be4e365bda338717bcd90ed74dee899f91f667d5f9234f1879d19"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/previews/S03-exact.mp4",
+      "size": 464669,
+      "mtimeNs": "1794897799177480900",
+      "sha256": "2f2a3d9cc8d6e3904e5bf3fa339c28eaf9ef65bde57dd3bee2e1dcdcb7b5eb24"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/previews/S03-render.mp4",
+      "size": 464652,
+      "mtimeNs": "1794897799181480500",
+      "sha256": "28035e60f51ac42d5791b87978c7218208ce4d286976ea272ee949f8e09911ee"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/previews/S05-exact.mp4",
+      "size": 171170,
+      "mtimeNs": "1794897799184480800",
+      "sha256": "9193ea422a1ef1e918e0a1715099ad0d81b245f93c5117a0666fc6106ca9a55d"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/previews/S05-render.mp4",
+      "size": 169559,
+      "mtimeNs": "1794897799187996100",
+      "sha256": "9eac8396abe08187049d48ef9d54fb4a1f6351373985cf43d32f9e2253cff326"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/previews/S06-exact.mp4",
+      "size": 157318,
+      "mtimeNs": "1794897799190995200",
+      "sha256": "e887152c64c29ed8f2269e66abec8b797d82e37c7baa753e7bada518dad0510b"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/previews/S06-render.mp4",
+      "size": 157318,
+      "mtimeNs": "1794897799193996100",
+      "sha256": "e887152c64c29ed8f2269e66abec8b797d82e37c7baa753e7bada518dad0510b"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/previews/S07-exact.mp4",
+      "size": 188940,
+      "mtimeNs": "1794897799197993700",
+      "sha256": "eb556c05f453c5140a53d80d3ab7d8679a325e95d5dd7b6bffe418f35f01fa38"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/previews/S07-render.mp4",
+      "size": 188940,
+      "mtimeNs": "1794897799200995000",
+      "sha256": "eb556c05f453c5140a53d80d3ab7d8679a325e95d5dd7b6bffe418f35f01fa38"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/prior-evidence-after.json",
+      "size": 21192,
+      "mtimeNs": "1794897799204519000",
+      "sha256": "4af41f2c4eb96348f5f19b22bab3af537049d03e1f0c04c1f7f084ad750fdf05"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/prior-evidence-before.json",
+      "size": 21192,
+      "mtimeNs": "1794897799207035700",
+      "sha256": "051aa496bbecc3ad51018da7609bb08b7fd218f5d8932da12af19f55ace1512a"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/prior-evidence-preservation.json",
+      "size": 624,
+      "mtimeNs": "1794897799209036000",
+      "sha256": "360cdbb3544cf216aaac91e3c7cc7d4260d65f182dc23a16fbe3aa2ed96f9df9"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/provider-usage.json",
+      "size": 58808,
+      "mtimeNs": "1794897799212039000",
+      "sha256": "cf2d638a748480baf5ad609e15001aa642ffef75ea8b3cdafa0a0942592211d1"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/readback.json",
+      "size": 140370,
+      "mtimeNs": "1794897799215037800",
+      "sha256": "a7b0c3486f9b7d91d49bbf1a2b854ef787bacfb7d8deba6099907f7f5f386461"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run.json",
+      "size": 77806,
+      "mtimeNs": "1794897799218036100",
+      "sha256": "491b28af447f201c64f3b4207bfc25a18dec828cf9118a9043233d70e99b2b33"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-diagnostics.json",
+      "size": 2765,
+      "mtimeNs": "1794897799221036100",
+      "sha256": "0c4595a82c5439f5518b1ad95fe8ef57ab147e3c0a9dc636a9d6d29d43f05cf2"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/authorization.md",
+      "size": 423,
+      "mtimeNs": "1794897799223554100",
+      "sha256": "2734e3ae125f40b492156ccb876a1a2836d8a07b4244f9d02ce4463b45a5b468"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/bootstrap-failure.md",
+      "size": 423,
+      "mtimeNs": "1794897799226065200",
+      "sha256": "3df561e24a1f34a8ec7ddfd1025f07a25fccb5ea4e12a41394ff9280dcde52c0"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/asr-by-sample.json",
+      "size": 17238,
+      "mtimeNs": "1794897799229067700",
+      "sha256": "84629f6884a768530ea506d5ab94fbfc312df0faa98e5e67234bb63476d8d251"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/authorization.md",
+      "size": 423,
+      "mtimeNs": "1794897799231066100",
+      "sha256": "2734e3ae125f40b492156ccb876a1a2836d8a07b4244f9d02ce4463b45a5b468"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/before-after-3way.csv",
+      "size": 1039,
+      "mtimeNs": "1794897799234068500",
+      "sha256": "6af208a0b53e9ebb57b083e71b82dcb50ada01c87b0af62b65f3a97559f0961b"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/before-after-3way.json",
+      "size": 25564,
+      "mtimeNs": "1794897799236282300",
+      "sha256": "4b608000742212d7f55e424391d4fc03c59739d9dddc1b54d5078f20a067123c"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/binding-decisions.json",
+      "size": 73982,
+      "mtimeNs": "1794897799238281700",
+      "sha256": "34ae97020726bb0075ab387f673447723b7a3eefd307c12e0c02db2017cc3cb3"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/combined-summary.json",
+      "size": 2800,
+      "mtimeNs": "1794897799241082700",
+      "sha256": "c6c158d26fc914bc2559e05762f6660a0410ce7fe3c75f9988c81312351606d1"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/comparison-summary.json",
+      "size": 856,
+      "mtimeNs": "1794897799242794500",
+      "sha256": "a63c1767016fe2b928c58e54f9aa2a2275921b8f367d5f02c8921e45741f48f8"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/comparison.csv",
+      "size": 1486,
+      "mtimeNs": "1794897799244795900",
+      "sha256": "bb69e169dbd57e4aa96723a9dd2d3f13c18231488074e9119cd7e60f9ff3279e"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/comparison.json",
+      "size": 80652,
+      "mtimeNs": "1794897799246796800",
+      "sha256": "1ef07554936def994bc9c269b49cccd9c944f48bd14996f270afd7ed4e64ad44"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/generation-snapshot.json",
+      "size": 197375,
+      "mtimeNs": "1794897799248795500",
+      "sha256": "1d1db8187bc6dc6b72e7056b9c22f21a9c8bf3899afe6f22b375c64839231dbb"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/html-smoke.json",
+      "size": 3065,
+      "mtimeNs": "1794897799250796300",
+      "sha256": "9c287d789438500b95984ff8bf97428189f7c9a5db7df2413476326e7f735560"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/html-smoke.png",
+      "size": 249309,
+      "mtimeNs": "1794897799253795500",
+      "sha256": "a534274f45356bdf7b84d932c0c17f811c0276f8e0a87ad79aee911e8c53f37e"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/network-calls.json",
+      "size": 321166,
+      "mtimeNs": "1794897799258796500",
+      "sha256": "2003ee4db99a7f644fb104a28fe8d0d114e28a79bf692a3a8d3004cfdfc785e4"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/preflight.json",
+      "size": 11231,
+      "mtimeNs": "1794897799261796400",
+      "sha256": "27242d7f0a5aa8e7d6b3eb4f553402947b252b43389c1d2fd034e041abce18d4"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/previews/S01-exact.mp4",
+      "size": 336176,
+      "mtimeNs": "1794897799268795500",
+      "sha256": "b7ac67ec484b59eb894227e17302400802f6fa155ae836bd0f41b4a8e1aefd50"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/previews/S01-render.mp4",
+      "size": 336176,
+      "mtimeNs": "1794897799272795600",
+      "sha256": "b7ac67ec484b59eb894227e17302400802f6fa155ae836bd0f41b4a8e1aefd50"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/previews/S02-exact.mp4",
+      "size": 276579,
+      "mtimeNs": "1794897799276311300",
+      "sha256": "11e6402a18f55e7d6a4724f8f58c35109f1511a3ccaa7b2c08f2d5ffe7a29bbd"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/previews/S02-render.mp4",
+      "size": 275736,
+      "mtimeNs": "1794897799280823800",
+      "sha256": "6ad9cd1f722be4e365bda338717bcd90ed74dee899f91f667d5f9234f1879d19"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/previews/S03-exact.mp4",
+      "size": 464669,
+      "mtimeNs": "1794897799285336300",
+      "sha256": "2f2a3d9cc8d6e3904e5bf3fa339c28eaf9ef65bde57dd3bee2e1dcdcb7b5eb24"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/previews/S03-render.mp4",
+      "size": 464652,
+      "mtimeNs": "1794897799288845600",
+      "sha256": "28035e60f51ac42d5791b87978c7218208ce4d286976ea272ee949f8e09911ee"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/previews/S04-exact.mp4",
+      "size": 327591,
+      "mtimeNs": "1794897799291844600",
+      "sha256": "259502bd30bf449307c8d9677da938c8a4df4b14367f816a0a799fc09bb4e2ef"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/previews/S04-render.mp4",
+      "size": 326681,
+      "mtimeNs": "1794897799294355200",
+      "sha256": "2ee4e94effa5c09679e9faff6e21e8b543694f3bd615ceea1000da5f2458cc74"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/previews/S05-exact.mp4",
+      "size": 171170,
+      "mtimeNs": "1794897799298354500",
+      "sha256": "9193ea422a1ef1e918e0a1715099ad0d81b245f93c5117a0666fc6106ca9a55d"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/previews/S05-render.mp4",
+      "size": 169559,
+      "mtimeNs": "1794897799300354400",
+      "sha256": "9eac8396abe08187049d48ef9d54fb4a1f6351373985cf43d32f9e2253cff326"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/previews/S06-exact.mp4",
+      "size": 157318,
+      "mtimeNs": "1794897799303354500",
+      "sha256": "e887152c64c29ed8f2269e66abec8b797d82e37c7baa753e7bada518dad0510b"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/previews/S06-render.mp4",
+      "size": 157318,
+      "mtimeNs": "1794897799306355000",
+      "sha256": "e887152c64c29ed8f2269e66abec8b797d82e37c7baa753e7bada518dad0510b"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/previews/S07-exact.mp4",
+      "size": 188940,
+      "mtimeNs": "1794897799309871200",
+      "sha256": "eb556c05f453c5140a53d80d3ab7d8679a325e95d5dd7b6bffe418f35f01fa38"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/previews/S07-render.mp4",
+      "size": 188940,
+      "mtimeNs": "1794897799313874300",
+      "sha256": "eb556c05f453c5140a53d80d3ab7d8679a325e95d5dd7b6bffe418f35f01fa38"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/prior-evidence-preservation.json",
+      "size": 624,
+      "mtimeNs": "1794897799315872200",
+      "sha256": "360cdbb3544cf216aaac91e3c7cc7d4260d65f182dc23a16fbe3aa2ed96f9df9"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/provider-usage.json",
+      "size": 62017,
+      "mtimeNs": "1794897799317871600",
+      "sha256": "819a3e87701c302a2ac45292a3a717dea50502bc24312d37a228651a16d932de"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/readback.json",
+      "size": 141904,
+      "mtimeNs": "1794897799319871300",
+      "sha256": "a24c6326000a95d252dae466b246ee0232a8051df526da18f77d435ed8f878a7"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/run.json",
+      "size": 80912,
+      "mtimeNs": "1794897799321871300",
+      "sha256": "cdb6c5eefb5d83d485f56a886a485616514cb21db8e40f1d7a6930050f78ad27"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/run09-diagnostics.json",
+      "size": 7505,
+      "mtimeNs": "1794897799322871100",
+      "sha256": "1b1991e66081a2719d87c18adcfc3525ca6f018cc0c20f7d12cab5eb56ffab6a"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/sanitization.json",
+      "size": 440,
+      "mtimeNs": "1794897799324871400",
+      "sha256": "d7dc8ea68cb1021f6ad3785d22c5ecff9a8a3917ee9cccdbfd0937341919c9d8"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/stage-cache-by-sample.json",
+      "size": 336600,
+      "mtimeNs": "1794897799329394800",
+      "sha256": "e1f6a99f31703965c21e554627906409514063456705e1a410696b8ad4af9b71"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/stage-observations.json",
+      "size": 712343,
+      "mtimeNs": "1794897799334393400",
+      "sha256": "03e72bc8c9bbfa90ad6641bc0f46badbb39b5d0132f3d58ebf0f4d6b6cb13af9"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/stage-observations.jsonl",
+      "size": 372079,
+      "mtimeNs": "1794897799337394300",
+      "sha256": "582bfbb197d64eb665e7d7f25c9774e67987fab1b5a791da69daee8c67b0d26a"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/combined/summary.json",
+      "size": 371724,
+      "mtimeNs": "1794897799340392900",
+      "sha256": "b5cb0d790ed6b3a029e843f932cf4610924a3d7268d709effbbeb55cfac3ccdf"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/generation-snapshot.json",
+      "size": 197375,
+      "mtimeNs": "1794897799343539500",
+      "sha256": "1d1db8187bc6dc6b72e7056b9c22f21a9c8bf3899afe6f22b375c64839231dbb"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/network-calls.json",
+      "size": 18329,
+      "mtimeNs": "1794897799346497200",
+      "sha256": "a46f6a101c01f0a04cc4647fe969f057681c309330cc7c9acf868b34a372282b"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/network-calls.jsonl",
+      "size": 13081,
+      "mtimeNs": "1794897799348049400",
+      "sha256": "30d554cfa9a9d339a6f30e9f7496b9a8fcbc6a507fbf8fc1969213978b3ef3b9"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/parent-evidence-after.json",
+      "size": 7731,
+      "mtimeNs": "1794897799351012900",
+      "sha256": "3a0d0ee5c6b19c2e8b0554016303e8bec473c43c3af0fb8cbe0c857acff36ba6"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/parent-evidence-before.json",
+      "size": 7731,
+      "mtimeNs": "1794897799352012700",
+      "sha256": "ae154074c84829e443d9d75eeb5d387412620649adebe794f01e4f5a99695035"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/parent-evidence-preservation.json",
+      "size": 196,
+      "mtimeNs": "1794897799353013200",
+      "sha256": "2e6c6af27e61e45fe34596c674021dc8280ba2901338fe47f8207e954f94a669"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/preflight.json",
+      "size": 7537,
+      "mtimeNs": "1794897799355013200",
+      "sha256": "ee7e4ef4a7e5f9427b221b198f155abe346c03388c43251c867fc3ef4a5f218a"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/previews/S04-exact.mp4",
+      "size": 327591,
+      "mtimeNs": "1794897799359013200",
+      "sha256": "259502bd30bf449307c8d9677da938c8a4df4b14367f816a0a799fc09bb4e2ef"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/previews/S04-render.mp4",
+      "size": 326681,
+      "mtimeNs": "1794897799362537500",
+      "sha256": "2ee4e94effa5c09679e9faff6e21e8b543694f3bd615ceea1000da5f2458cc74"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/provider-usage.json",
+      "size": 3547,
+      "mtimeNs": "1794897799364532900",
+      "sha256": "513173ddb205d2708916445c69b7f552669a4e763fb1f2c37cf174b32dfa2db7"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/readback.json",
+      "size": 141904,
+      "mtimeNs": "1794897799366533200",
+      "sha256": "a24c6326000a95d252dae466b246ee0232a8051df526da18f77d435ed8f878a7"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/retry-result.json",
+      "size": 7440,
+      "mtimeNs": "1794897799367532800",
+      "sha256": "29755a6962ffbd3480dc1a4679de3974772fa8b3582b33fe196abbca60810df5"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/run.json",
+      "size": 13593,
+      "mtimeNs": "1794897799369532600",
+      "sha256": "e03a87db5df6e54dba0447a7800d97eff5042fbfb030973307851700f1baab68"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/sanitization.json",
+      "size": 376,
+      "mtimeNs": "1794897799370532300",
+      "sha256": "7beda214b797c465a1f0fc2a1d7edbb4e2fdce2f18f636dfcf164c8350de1f6f"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/stage-observations.json",
+      "size": 137633,
+      "mtimeNs": "1794897799372533000",
+      "sha256": "d9dab8c343335b807ead4ab8bab10ad9b660e5fd4eee6fab3357d6a805218214"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/stage-observations.jsonl",
+      "size": 74410,
+      "mtimeNs": "1794897799374532200",
+      "sha256": "fb6b6655332707f155ee4cc2d655aacb5c30e4bd867090de38e0bb5c3b41191d"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/run09-retry1/summary.json",
+      "size": 5429,
+      "mtimeNs": "1794897799376532400",
+      "sha256": "164b16076d5076024c021ecb5cbdf6270cca24b814cbd97b64dfea9bbc3a66fd"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/sanitization.json",
+      "size": 440,
+      "mtimeNs": "1794897799378533400",
+      "sha256": "4243e97f9f91880e6a487b9bd331f122f213b50660f5c2dfb98023c666990bd6"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/stage-cache-by-sample.json",
+      "size": 302086,
+      "mtimeNs": "1794897799381532600",
+      "sha256": "8c7f62fa72be176ded36e7c9c9d92b23b80910cd83c58d6a50f03436c00783c8"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/stage-observations.json",
+      "size": 614086,
+      "mtimeNs": "1794897799385532800",
+      "sha256": "58fd032ef585503744e8ae03d47e578f955c74dfa26a55213015f27e55a06cdf"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/stage-observations.jsonl",
+      "size": 330051,
+      "mtimeNs": "1794897799387533100",
+      "sha256": "90da515891c787561e725958eaafa219c43e0bb0e36a7408a666d2e48f7c04fa"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-09/summary.json",
+      "size": 5927,
+      "mtimeNs": "1794897799389532300",
+      "sha256": "fded885f951838f28844db7e7f873a2ec8b27f40b6717ee6cf79ee28ed32128c"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/asr-by-sample.json",
+      "size": 17235,
+      "mtimeNs": "1794897799391043600",
+      "sha256": "8ffd78dbed31ae7145154963cdba8651cac3deb3fd7a06d176088af4f6d8f16e"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/authorization.md",
+      "size": 786,
+      "mtimeNs": "1794897799393044000",
+      "sha256": "68056f6c23042436f8ba2ac7760838d0c00bfb92a04be5729c3df2223aca9cc8"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/before-after-4way.csv",
+      "size": 2459,
+      "mtimeNs": "1794897799395044100",
+      "sha256": "e2b78daacd2759f3adeb8b5f4c62ddce58faabbf53ae46e934949c39f886436c"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/before-after-4way.json",
+      "size": 31533,
+      "mtimeNs": "1794897799396560700",
+      "sha256": "78a7a900990df317e6a0d713cfc8f2157f6483ecee0f2fd9003620b461b80330"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/binding-decisions.json",
+      "size": 65404,
+      "mtimeNs": "1794897799398558300",
+      "sha256": "970d411cbc45c442a10b3e83cda3b35b9a2d31ee705d827854e2181ad4b3ddcd"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/comparison-summary.json",
+      "size": 1085,
+      "mtimeNs": "1794897799399558600",
+      "sha256": "2276c543a11fc2e9a4ea25f34c709c393be24e2460772a420be78889717c9b20"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/comparison.csv",
+      "size": 1333,
+      "mtimeNs": "1794897799401558700",
+      "sha256": "c48942a2f53287348f111e030594d8cee5357f918dfbcbb51cb9a4bebfd7d816"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/comparison.json",
+      "size": 74505,
+      "mtimeNs": "1794897799402558700",
+      "sha256": "36e43f5df509970cbad5a4b11ea49ffe4bfb151196f9c656a5e6bd0a866e094d"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/generation-snapshot.json",
+      "size": 198265,
+      "mtimeNs": "1794897799404557900",
+      "sha256": "5610ea11a7a63a33caf04012c504cd7dc166f52c64f77161ec096a7c49045a65"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/html-smoke.json",
+      "size": 3770,
+      "mtimeNs": "1794897799406558400",
+      "sha256": "31e247cf4bdbd97fbca634259a805442ebb408e964ee7db728f32473f021d6b7"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/html-smoke.png",
+      "size": 250291,
+      "mtimeNs": "1794897799409558300",
+      "sha256": "e423f82bdfb6319f190361d940c93e6b8802210f535859ce2397a90ea56fa5b9"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/network-calls.json",
+      "size": 273992,
+      "mtimeNs": "1794897799411073000",
+      "sha256": "ffb57417344d91819a317f47242463fc5dd17af1f39f69c2b36a3dfec722753f"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/network-calls.jsonl",
+      "size": 200169,
+      "mtimeNs": "1794897799414072000",
+      "sha256": "d96bad12de486112d595c905890add6636dec7e1f045c32ddba64bca419fe2e1"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/preflight.json",
+      "size": 6987,
+      "mtimeNs": "1794897799415071300",
+      "sha256": "9a612491f3a47e05e943812fc0a48ceac15a58280121f39113867d026dba7c12"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/previews/S02-exact.mp4",
+      "size": 272191,
+      "mtimeNs": "1794897799419072600",
+      "sha256": "78bddf05068273c56162f3d861e2fae3100c37ffcd3a11ad329771172d9a7d40"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/previews/S02-render.mp4",
+      "size": 272155,
+      "mtimeNs": "1794897799422071900",
+      "sha256": "f46ea189c8b450f1faf75b6c76bdbbc423ee95831a7b1a5714fccc774e3ace9c"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/previews/S04-exact.mp4",
+      "size": 320493,
+      "mtimeNs": "1794897799425072400",
+      "sha256": "65da8bb08fb1fe3a0573f959c27fdf4215afbbb361b5048a7452c6dbd1845a10"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/previews/S04-render.mp4",
+      "size": 317528,
+      "mtimeNs": "1794897799428073200",
+      "sha256": "6d3163e42ddd249583b5883cac170d5d0eca2a8d42cbfe8a49df00f75b89c65a"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/previews/S05-exact.mp4",
+      "size": 171170,
+      "mtimeNs": "1794897799431072100",
+      "sha256": "9193ea422a1ef1e918e0a1715099ad0d81b245f93c5117a0666fc6106ca9a55d"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/previews/S05-render.mp4",
+      "size": 169559,
+      "mtimeNs": "1794897799433072400",
+      "sha256": "9eac8396abe08187049d48ef9d54fb4a1f6351373985cf43d32f9e2253cff326"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/previews/S06-exact.mp4",
+      "size": 157318,
+      "mtimeNs": "1794897799436071900",
+      "sha256": "e887152c64c29ed8f2269e66abec8b797d82e37c7baa753e7bada518dad0510b"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/previews/S06-render.mp4",
+      "size": 157318,
+      "mtimeNs": "1794897799438072100",
+      "sha256": "e887152c64c29ed8f2269e66abec8b797d82e37c7baa753e7bada518dad0510b"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/previews/S07-exact.mp4",
+      "size": 188940,
+      "mtimeNs": "1794897799440071800",
+      "sha256": "eb556c05f453c5140a53d80d3ab7d8679a325e95d5dd7b6bffe418f35f01fa38"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/previews/S07-render.mp4",
+      "size": 188940,
+      "mtimeNs": "1794897799442836900",
+      "sha256": "eb556c05f453c5140a53d80d3ab7d8679a325e95d5dd7b6bffe418f35f01fa38"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/prior-evidence-after.json",
+      "size": 41683,
+      "mtimeNs": "1794897799444836700",
+      "sha256": "a493d7d0524d920b8676f77cfc79c3afe5a7ea2eba48ad5f38baa4c82a7be83b"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/prior-evidence-before.json",
+      "size": 41679,
+      "mtimeNs": "1794897799446353700",
+      "sha256": "2e550b7f709f1c8a8ddf7e5d37ba6e3ba31381dcc64d24ab6c6597b4bb75ed2d"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/prior-evidence-preservation.json",
+      "size": 660,
+      "mtimeNs": "1794897799448353900",
+      "sha256": "2e1590e93ab4287353ce7c61f9454d41a10d0f70bd88d62b1832b19f5301a698"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/provider-usage.json",
+      "size": 60840,
+      "mtimeNs": "1794897799450354000",
+      "sha256": "7bad1fa59034b0dda9ccdf61fdf22370c2bf446644f70bd4b3f6971018f2ab81"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/readback.json",
+      "size": 142927,
+      "mtimeNs": "1794897799452352800",
+      "sha256": "4cfa70b6ef9f85952005b56f7923999ec9bb00f54b00c6c874d6c73405f82a0d"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/run.json",
+      "size": 76516,
+      "mtimeNs": "1794897799453894000",
+      "sha256": "bb2b299ec151fc01241cc4d0d91d626abcafd4d17a3a6b9578d665fa3de0d1fd"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/run10-diagnostics.json",
+      "size": 15936,
+      "mtimeNs": "1794897799454890300",
+      "sha256": "0497bf460f737d694231bd86b8d8efbcdebc21a39070ab0eece7b7041a6d5f80"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/sanitization.json",
+      "size": 440,
+      "mtimeNs": "1794897799455967400",
+      "sha256": "97616d1b3d77c04e93256631891f18fb5351ca3bc877e40bb78630a935ed9878"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/stage-cache-by-sample.json",
+      "size": 332402,
+      "mtimeNs": "1794897799458968800",
+      "sha256": "3a917dd9bf5916af1d61ee5d1633ffca355941768fe12990ffdf495e7c00bbf6"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/stage-observations.json",
+      "size": 631409,
+      "mtimeNs": "1794897799462486200",
+      "sha256": "8031e998c09f559d26a1189b790f6d2d92f6f783a1b448f25d5dda7ecd659924"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/stage-observations.jsonl",
+      "size": 341065,
+      "mtimeNs": "1794897799465229100",
+      "sha256": "eb848fa4a3c0214d237e6a2cdd0b76ebf172560fdddeb5af7e5e4b6bd02c18ae"
+    },
+    {
+      "path": "real-run/authorized-luna08-20261117-10/summary.json",
+      "size": 5812,
+      "mtimeNs": "1794897799467229400",
+      "sha256": "638e0d370520e58a056932f54101275fb8755d54bd4ca99cdc146f84da12d871"
+    }
+  ]
+}

@@ -1,0 +1,408 @@
+{
+  "version": "luna08-run11-diagnostics/1",
+  "runId": "luna08-20261117-11",
+  "generatedAt": "2026-11-17T07:03:37.861Z",
+  "actualVersions": {
+    "endpointPrompt": "luna-edge-prompt/3",
+    "parser": "luna-boundary-parser/5",
+    "finalMethod": "formula-luna-binding-final/5",
+    "coarseMethod": "luna-coarse/1",
+    "sampling": "luna-boundary-sampling/1",
+    "motion": "luna-motion-block-ransac-partial-affine/1"
+  },
+  "modelIdentities": [
+    "GPT-5-6-Luna-Standard"
+  ],
+  "calls": {
+    "runId": "luna08-20261117-11",
+    "state": "completed",
+    "durationMs": 165868,
+    "completed": 5,
+    "modelHttpAttempts": 19,
+    "modelHttp200": 19,
+    "modelHttp502": 0,
+    "modelHttpOther": 0,
+    "retriesAboveOneAttemptPerStage": 0,
+    "asrHttpAttempts": 7,
+    "asrHttp200": 7,
+    "asrRetriesAboveOnePerInput": 0,
+    "modelWallMs": 380509,
+    "modelCostMicros": 380000,
+    "promptTokens": 441015,
+    "completionTokens": 13799,
+    "healthCalls": 20,
+    "cosRequests": 517,
+    "previews": 10,
+    "humanMae": null,
+    "stageTiming": {
+      "vision": {
+        "invocations": 7,
+        "completed": 7,
+        "failed": 0,
+        "totalMs": 189826,
+        "maxMs": 34556
+      },
+      "prepare": {
+        "invocations": 4,
+        "completed": 4,
+        "failed": 0,
+        "totalMs": 76648,
+        "maxMs": 25264
+      },
+      "coarse": {
+        "invocations": 4,
+        "completed": 4,
+        "failed": 0,
+        "totalMs": 95801,
+        "maxMs": 27810
+      },
+      "head": {
+        "invocations": 4,
+        "completed": 4,
+        "failed": 0,
+        "totalMs": 101326,
+        "maxMs": 27908
+      },
+      "tail": {
+        "invocations": 4,
+        "completed": 4,
+        "failed": 0,
+        "totalMs": 135770,
+        "maxMs": 41542
+      }
+    }
+  },
+  "gates": {
+    "s02Start1000NoDoubleTrim": true,
+    "s03ExpectedConservativeBranchObserved": false,
+    "s03CoherentFinalRange": false,
+    "s03FailedClosedWithoutInvalidRange": true,
+    "s01ExpectedConservativeBranchObserved": false,
+    "s01FailedClosedWithoutInvalidRange": true,
+    "s04Completed": true,
+    "s05ThroughS07Stable": true,
+    "contradictoryTrimFailClosed": true
+  },
+  "s01": {
+    "status": "needs_evidence",
+    "exactRangeUs": null,
+    "renderRangeUs": null,
+    "pendingReasons": [
+      "出点复核未完成"
+    ],
+    "head": {
+      "status": "complete",
+      "decision": "keep_edge",
+      "endpointUs": 0,
+      "observationsText": "formal 0.000–3.000s"
+    },
+    "tail": {
+      "status": "uncertain",
+      "decision": "uncertain",
+      "endpointUs": null,
+      "reportedUncertainUs": {
+        "startUs": 7703000,
+        "endUs": 7803000
+      },
+      "observedUncertainUs": null,
+      "formalEndUs": 7700000,
+      "releaseStartUs": 7700000,
+      "observationsText": "formal 6.000–7.700s → release 7.700–9.020s",
+      "reason": "F000462（7.703s）仍保持清楚且成立的沙发展示构图；到F000468（7.803s）出现可靠性不足但幅度突增的运动，画面明显开始上抬/退出，无法在未提供的帧间精确确定转折。"
+    },
+    "expectedConservativeExactRangeUs": {
+      "startUs": 1000000,
+      "endUs": 6703000
+    },
+    "expectedConservativeRenderRangeUs": {
+      "startUs": 1000000,
+      "endUs": 6680000
+    },
+    "diagnosticTransitionExactRangeUs": {
+      "startUs": 1000000,
+      "endUs": 6700000
+    },
+    "diagnosticTransitionRenderRangeUs": {
+      "startUs": 1000000,
+      "endUs": 6680000
+    },
+    "acceptance": "expected_observed_uncertainty_branch_not_observed_fail_closed",
+    "priorExactRangeUs": null
+  },
+  "s02": {
+    "status": "complete",
+    "exactRangeUs": {
+      "startUs": 1000000,
+      "endUs": 6403000
+    },
+    "renderRangeUs": {
+      "startUs": 1000000,
+      "endUs": 6400000
+    },
+    "rawHeadEndpointUs": 0,
+    "headDecision": "keep_edge",
+    "headObservationsText": "formal 0.000–0.700s → formal 0.700–3.000s",
+    "noDoubleTrim": true,
+    "warnings": [
+      "模型端点不确定；已按相邻清晰状态保守定在 7.403s，原始响应与 7.403–7.503s 报告区间保留"
+    ],
+    "tail": {
+      "status": "complete",
+      "decision": "trim",
+      "endpointUs": 7403000,
+      "uncertaintyUs": {
+        "startUs": 7403000,
+        "endUs": 7503000
+      },
+      "resolution": "bounded_uncertainty",
+      "observationsText": "formal 5.600–7.403s → uncertain 7.403–7.503s → release 7.503–8.620s"
+    }
+  },
+  "s03": {
+    "status": "needs_evidence",
+    "exactRangeUs": null,
+    "renderRangeUs": null,
+    "pendingReasons": [
+      "入点复核未完成",
+      "出点复核未完成"
+    ],
+    "coarseRangeUs": {
+      "startUs": 0,
+      "endUs": 8936667
+    },
+    "head": {
+      "status": "uncertain",
+      "decision": "uncertain",
+      "endpointUs": null,
+      "reportedUncertainUs": {
+        "startUs": 1500000,
+        "endUs": 1800000
+      },
+      "observedUncertainUs": {
+        "startUs": 700000,
+        "endUs": 1500000
+      },
+      "formalAfterStartUs": 1500000,
+      "observationsText": "setup 0.000–0.700s → uncertain 0.700–1.500s → formal 1.500–3.000s",
+      "reason": "0.0至约0.7秒有明显前向移动后反向回摆，符合调机位/找构图特征；1.5至1.8秒开始转为持续同向展开，但正式运动起点受帧间变化限制。"
+    },
+    "tail": {
+      "status": "uncertain",
+      "decision": "uncertain",
+      "endpointUs": null,
+      "reportedUncertainUs": {
+        "startUs": 8803000,
+        "endUs": 8903000
+      },
+      "observedUncertainUs": {
+        "startUs": 8803000,
+        "endUs": 8937000
+      },
+      "formalEndUs": 8803000,
+      "releaseStartUs": null,
+      "observationsText": "formal 5.902–8.803s → uncertain 8.803–8.937s",
+      "reason": "F000354至F000528期间运动连续且构图成立；F000528至F000534间scale由0.209变为-0.410，dx由正向变化并出现速度/方向突变，疑似退出正式拍摄。无法确定突变发生在该帧间的具体时刻。"
+    },
+    "expectedConservativeExactRangeUs": {
+      "startUs": 1000000,
+      "endUs": 7703000
+    },
+    "expectedConservativeRenderRangeUs": {
+      "startUs": 1000000,
+      "endUs": 7680000
+    },
+    "diagnosticBoundedExactRangeUs": {
+      "startUs": 1000000,
+      "endUs": 7803000
+    },
+    "diagnosticBoundedRenderRangeUs": {
+      "startUs": 1000000,
+      "endUs": 7800000
+    },
+    "acceptance": "expected_observed_uncertainty_branch_not_observed_fail_closed"
+  },
+  "s04": {
+    "status": "complete",
+    "exactRangeUs": {
+      "startUs": 1000000,
+      "endUs": 4802000
+    },
+    "renderRangeUs": {
+      "startUs": 1000000,
+      "endUs": 4800000
+    },
+    "coarseRangeUs": {
+      "startUs": 0,
+      "endUs": 6803333
+    },
+    "head": {
+      "status": "complete",
+      "decision": "keep_edge",
+      "endpointUs": 0,
+      "uncertaintyUs": {
+        "startUs": 0,
+        "endUs": 100000
+      },
+      "resolution": null,
+      "observationsText": "formal 0.000–0.800s → formal 0.800–3.000s"
+    },
+    "tail": {
+      "status": "complete",
+      "decision": "trim",
+      "endpointUs": 5802000,
+      "uncertaintyUs": {
+        "startUs": 5802000,
+        "endUs": 6003000
+      },
+      "resolution": "bounded_uncertainty",
+      "observationsText": "formal 3.802–5.102s → formal 5.102–5.802s → uncertain 5.802–6.003s → release 6.003–6.803s"
+    },
+    "warnings": [
+      "模型端点不确定；已按相邻清晰状态保守定在 5.802s，原始响应与 5.802–6.003s 报告区间保留"
+    ]
+  },
+  "stableSamples": {
+    "S05": {
+      "stableAcrossRun07To11": true,
+      "latest": {
+        "sampleId": "S05",
+        "route": "speech_asr",
+        "status": "complete",
+        "exactRangeUs": {
+          "startUs": 2510000,
+          "endUs": 6310000
+        },
+        "renderRangeUs": {
+          "startUs": 2520000,
+          "endUs": 6280000
+        },
+        "usableInUs": 2520000,
+        "usableOutUs": 6280000,
+        "pendingReasons": [],
+        "warnings": [],
+        "failure": null,
+        "voiceType": "yes"
+      }
+    },
+    "S06": {
+      "stableAcrossRun07To11": true,
+      "latest": {
+        "sampleId": "S06",
+        "route": "speech_asr",
+        "status": "complete",
+        "exactRangeUs": {
+          "startUs": 2080000,
+          "endUs": 5120000
+        },
+        "renderRangeUs": {
+          "startUs": 2080000,
+          "endUs": 5120000
+        },
+        "usableInUs": 2080000,
+        "usableOutUs": 5120000,
+        "pendingReasons": [],
+        "warnings": [],
+        "failure": null,
+        "voiceType": "yes"
+      }
+    },
+    "S07": {
+      "stableAcrossRun07To11": true,
+      "latest": {
+        "sampleId": "S07",
+        "route": "speech_asr",
+        "status": "complete",
+        "exactRangeUs": {
+          "startUs": 1640000,
+          "endUs": 5400000
+        },
+        "renderRangeUs": {
+          "startUs": 1640000,
+          "endUs": 5400000
+        },
+        "usableInUs": 1640000,
+        "usableOutUs": 5400000,
+        "pendingReasons": [],
+        "warnings": [],
+        "failure": null,
+        "voiceType": "yes"
+      }
+    }
+  },
+  "humanReference": {
+    "sampleCount": 2,
+    "newHumanLabels": 0,
+    "latestTwoSampleMae": null,
+    "latestS02Mae": 0.0985,
+    "comparisonSummaryActualHumanExactMae": 0.0985,
+    "limitation": "Only S01 and S02 have saved human ranges; S01 has no automatic range in run 11, so a two-sample MAE cannot be computed. The S02-only exact MAE is shown separately."
+  },
+  "media": {
+    "previewCount": 10,
+    "allExist": true,
+    "allHashesMatch": true,
+    "allDecodeNow": true,
+    "allVideoDurationsWithinOneFrame": true,
+    "allCoordinateFramesMatch": true,
+    "ssimMin": 0.997655,
+    "ssimMax": 0.99947,
+    "maxVideoDurationDeltaUs": 3000
+  },
+  "integrity": {
+    "sourceFrozen": 7,
+    "runSourceHashesBeforeUnchanged": true,
+    "runSourceHashesAfterUnchanged": true,
+    "currentSourceHashesUnchanged": true,
+    "productionDbUnchangedDuringRun": true,
+    "productionDbSha256Before": "01bdf10d7886a15f1246a15dcd0dd0f68d7ab5b363c0904dc1629d0f012062a1",
+    "productionDbSha256After": "01bdf10d7886a15f1246a15dcd0dd0f68d7ab5b363c0904dc1629d0f012062a1",
+    "productionDbSha256Current": "01bdf10d7886a15f1246a15dcd0dd0f68d7ab5b363c0904dc1629d0f012062a1",
+    "productionDbStillMatchesRunEnd": true,
+    "productionDbWalShmSha256AtRunEnd": {
+      "main": {
+        "path": "I:\\LiveMixcutData\\data\\workbench.db",
+        "exists": true,
+        "size": 17809408,
+        "mtimeNs": 1794822815568230100,
+        "sha256": "01bdf10d7886a15f1246a15dcd0dd0f68d7ab5b363c0904dc1629d0f012062a1"
+      },
+      "wal": {
+        "path": "I:\\LiveMixcutData\\data\\workbench.db-wal",
+        "exists": true,
+        "size": 0,
+        "mtimeNs": 1794894642767333600,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "shm": {
+        "path": "I:\\LiveMixcutData\\data\\workbench.db-shm",
+        "exists": true,
+        "size": 32768,
+        "mtimeNs": 1794898341223072300,
+        "sha256": "fd4c9fda9cd3f9ae7c962b0ddf37232294d55580e1aa165aa06129b8549389eb"
+      }
+    }
+  },
+  "preservation": {
+    "version": "luna08-prior-evidence-preservation/1",
+    "checkedAt": "2026-11-17T06:58:04.231Z",
+    "runs": [
+      "authorized-luna08-20261117-04",
+      "authorized-luna08-20261117-05",
+      "authorized-luna08-20261117-06",
+      "authorized-luna08-20261117-07",
+      "authorized-luna08-20261117-08",
+      "authorized-luna08-20261117-09",
+      "authorized-luna08-20261117-10"
+    ],
+    "beforeManifest": "I:\\实拍混剪工作台-PUIKIN\\.cache\\worktrees\\luna-08-final-5\\docs\\verification\\luna-08-real-material-validation\\real-run\\authorized-luna08-20261117-11\\prior-evidence-before.json",
+    "afterManifest": "I:\\实拍混剪工作台-PUIKIN\\.cache\\worktrees\\luna-08-final-5\\docs\\verification\\luna-08-real-material-validation\\real-run\\authorized-luna08-20261117-11\\prior-evidence-after.json",
+    "beforeFileCount": 203,
+    "afterFileCount": 203,
+    "beforeTotalBytes": 30478703,
+    "afterTotalBytes": 30478703,
+    "addedFiles": [],
+    "removedFiles": [],
+    "changedFiles": [],
+    "unchanged": true
+  }
+}

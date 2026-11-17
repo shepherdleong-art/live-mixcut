@@ -1,0 +1,35 @@
+{
+  "runId": "luna08-20261117-11",
+  "state": "completed",
+  "completedBoundaries": 5,
+  "incomplete": [
+    {
+      "sampleId": "S01",
+      "status": "needs_evidence",
+      "pendingReasons": [
+        "出点复核未完成"
+      ]
+    },
+    {
+      "sampleId": "S03",
+      "status": "needs_evidence",
+      "pendingReasons": [
+        "入点复核未完成",
+        "出点复核未完成"
+      ]
+    }
+  ],
+  "modelCalls": 19,
+  "asrCalls": 7,
+  "modelCostMicros": 380000,
+  "actualHumanExactMae": 0.0985,
+  "priorHumanExactMae": 0.0725,
+  "allMediaDecoded": true,
+  "allMediaVideoDurationsValid": true,
+  "sourceHashesUnchanged": true,
+  "productionDbUnchangedDuringRun": true,
+  "artifacts": [
+    "I:\\实拍混剪工作台-PUIKIN\\.cache\\worktrees\\luna-08-final-5\\docs\\verification\\luna-08-real-material-validation\\real-run\\authorized-luna08-20261117-11\\comparison.json",
+    "I:\\实拍混剪工作台-PUIKIN\\.cache\\worktrees\\luna-08-final-5\\docs\\verification\\luna-08-real-material-validation\\real-run\\authorized-luna08-20261117-11\\comparison.csv"
+  ]
+}
