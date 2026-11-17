@@ -107,7 +107,7 @@ assert.match(headPrompt, /落在 observations 的 uncertain 段内或边界/,
   'endpoint prompt must require uncertain when the chosen transition sits in an uncertain segment');
 assert.match(headPrompt, /与相邻 setup／formal／release 状态转换冲突时，必须返回 decision=uncertain/);
 assert.equal(LUNA_ENDPOINT_PROMPT_METHOD, 'luna-edge-prompt/3');
-assert.equal(LUNA_PARSER_METHOD, 'luna-boundary-parser/4');
+assert.equal(LUNA_PARSER_METHOD, 'luna-boundary-parser/5');
 
 const tailPrompt = buildLunaEndpointPrompt({
   edge: 'tail',
