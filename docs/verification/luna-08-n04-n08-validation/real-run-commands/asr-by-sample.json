@@ -1,0 +1,383 @@
+{
+  "version": "luna08-asr-run/1",
+  "samples": {
+    "N05": [
+      {
+        "id": "29d35f97-ac4a-407e-a029-91df7fdc773f",
+        "contentFingerprint": "sha256:89247a93850047a3ece30d0341dc5f9f0d175dfd98f60eee8e48689d65d0637c",
+        "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+        "mediaDurationUs": 12955000,
+        "status": "transcribed",
+        "transcript": {
+          "text": "三秒走。呜呜呜呜呜。哦，我唔要。做咩啊？唔得 㗎 张嘢。可以可以，我觉得真系好。好嘅，卡。",
+          "words": [
+            {
+              "text": "三",
+              "startUs": 380000,
+              "endUs": 540000
+            },
+            {
+              "text": "秒",
+              "startUs": 700000,
+              "endUs": 780000
+            },
+            {
+              "text": "走",
+              "startUs": 980000,
+              "endUs": 1060000
+            },
+            {
+              "text": "呜",
+              "startUs": 1740000,
+              "endUs": 1820000
+            },
+            {
+              "text": "呜",
+              "startUs": 1860000,
+              "endUs": 1940000
+            },
+            {
+              "text": "呜",
+              "startUs": 1980000,
+              "endUs": 2180000
+            },
+            {
+              "text": "呜",
+              "startUs": 2220000,
+              "endUs": 2260000
+            },
+            {
+              "text": "呜",
+              "startUs": 2300000,
+              "endUs": 2420000
+            },
+            {
+              "text": "哦",
+              "startUs": 4680000,
+              "endUs": 4960000
+            },
+            {
+              "text": "我",
+              "startUs": 5080000,
+              "endUs": 5240000
+            },
+            {
+              "text": "唔",
+              "startUs": 5360000,
+              "endUs": 5400000
+            },
+            {
+              "text": "要",
+              "startUs": 5440000,
+              "endUs": 5760000
+            },
+            {
+              "text": "做",
+              "startUs": 6040000,
+              "endUs": 6160000
+            },
+            {
+              "text": "咩",
+              "startUs": 6200000,
+              "endUs": 6320000
+            },
+            {
+              "text": "啊",
+              "startUs": 6320000,
+              "endUs": 6400000
+            },
+            {
+              "text": "唔",
+              "startUs": 6400000,
+              "endUs": 6520000
+            },
+            {
+              "text": "得",
+              "startUs": 6520000,
+              "endUs": 6640000
+            },
+            {
+              "text": "㗎",
+              "startUs": 6680000,
+              "endUs": 6760000
+            },
+            {
+              "text": "张",
+              "startUs": 6800000,
+              "endUs": 6920000
+            },
+            {
+              "text": "嘢",
+              "startUs": 7000000,
+              "endUs": 7160000
+            },
+            {
+              "text": "可",
+              "startUs": 7400000,
+              "endUs": 7560000
+            },
+            {
+              "text": "以",
+              "startUs": 7560000,
+              "endUs": 7840000
+            },
+            {
+              "text": "可",
+              "startUs": 8760000,
+              "endUs": 8840000
+            },
+            {
+              "text": "以",
+              "startUs": 8840000,
+              "endUs": 8960000
+            },
+            {
+              "text": "我",
+              "startUs": 9080000,
+              "endUs": 9120000
+            },
+            {
+              "text": "觉",
+              "startUs": 9200000,
+              "endUs": 9240000
+            },
+            {
+              "text": "得",
+              "startUs": 9240000,
+              "endUs": 9280000
+            },
+            {
+              "text": "真",
+              "startUs": 9320000,
+              "endUs": 9480000
+            },
+            {
+              "text": "系",
+              "startUs": 9480000,
+              "endUs": 9560000
+            },
+            {
+              "text": "好",
+              "startUs": 9560000,
+              "endUs": 9760000
+            },
+            {
+              "text": "好",
+              "startUs": 11280000,
+              "endUs": 11520000
+            },
+            {
+              "text": "嘅",
+              "startUs": 11640000,
+              "endUs": 11760000
+            },
+            {
+              "text": "卡",
+              "startUs": 12080000,
+              "endUs": 12160000
+            }
+          ],
+          "transcriptionIdentity": {
+            "adapterVersion": "volc-flash-asr/1",
+            "model": "volc.seedasr.auc",
+            "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+          }
+        },
+        "transcriptSha256": "abcca30cf8e19224ae257f1313de42d1a09eac22b2bbff0d0e6b2b0d75010fd6",
+        "createdAt": "2026-11-17T13:15:32.823Z"
+      }
+    ],
+    "N06": [
+      {
+        "id": "a2781704-e916-4636-a72d-a13856315ef8",
+        "contentFingerprint": "sha256:f97087796aa0da36523783eb0fcfb3c1d4f208254fafd803d67de757cbd2e405",
+        "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+        "mediaDurationUs": 10038526,
+        "status": "transcribed",
+        "transcript": {
+          "text": "三二一，开！哎哎，三二一，嚟！嗯。",
+          "words": [
+            {
+              "text": "三",
+              "startUs": 290000,
+              "endUs": 490000
+            },
+            {
+              "text": "二",
+              "startUs": 570000,
+              "endUs": 690000
+            },
+            {
+              "text": "一",
+              "startUs": 730000,
+              "endUs": 890000
+            },
+            {
+              "text": "开",
+              "startUs": 890000,
+              "endUs": 1090000
+            },
+            {
+              "text": "哎",
+              "startUs": 2130000,
+              "endUs": 2170000
+            },
+            {
+              "text": "哎",
+              "startUs": 2450000,
+              "endUs": 2490000
+            },
+            {
+              "text": "三",
+              "startUs": 2810000,
+              "endUs": 2970000
+            },
+            {
+              "text": "二",
+              "startUs": 3010000,
+              "endUs": 3130000
+            },
+            {
+              "text": "一",
+              "startUs": 3130000,
+              "endUs": 3290000
+            },
+            {
+              "text": "嚟",
+              "startUs": 3410000,
+              "endUs": 3450000
+            },
+            {
+              "text": "嗯",
+              "startUs": 8690000,
+              "endUs": 8970000
+            }
+          ],
+          "transcriptionIdentity": {
+            "adapterVersion": "volc-flash-asr/1",
+            "model": "volc.seedasr.auc",
+            "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+          }
+        },
+        "transcriptSha256": "c466fe1538db0c7e658f4fe7dda6786905bc12023fed6bda02646d3d87ad19ae",
+        "createdAt": "2026-11-17T13:15:35.633Z"
+      }
+    ],
+    "N07": [
+      {
+        "id": "470870f1-9d9f-41c7-b258-02ac8e01f63e",
+        "contentFingerprint": "sha256:74b4cab8bb960beb7157892c58ff7004b18b12b29daad2ebeb5687d1445ffd66",
+        "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+        "mediaDurationUs": 6645828,
+        "status": "transcribed",
+        "transcript": {
+          "text": "灵活到离谱。三二一来。这实用性，灵活到离谱。OK.",
+          "words": [
+            {
+              "text": "灵",
+              "startUs": 40000,
+              "endUs": 80000
+            },
+            {
+              "text": "活",
+              "startUs": 80000,
+              "endUs": 160000
+            },
+            {
+              "text": "到",
+              "startUs": 240000,
+              "endUs": 320000
+            },
+            {
+              "text": "离",
+              "startUs": 400000,
+              "endUs": 440000
+            },
+            {
+              "text": "谱",
+              "startUs": 520000,
+              "endUs": 560000
+            },
+            {
+              "text": "三",
+              "startUs": 1000000,
+              "endUs": 1280000
+            },
+            {
+              "text": "二",
+              "startUs": 1360000,
+              "endUs": 1640000
+            },
+            {
+              "text": "一",
+              "startUs": 1640000,
+              "endUs": 1800000
+            },
+            {
+              "text": "来",
+              "startUs": 1880000,
+              "endUs": 2080000
+            },
+            {
+              "text": "这",
+              "startUs": 2120000,
+              "endUs": 2440000
+            },
+            {
+              "text": "实",
+              "startUs": 2440000,
+              "endUs": 2560000
+            },
+            {
+              "text": "用",
+              "startUs": 2560000,
+              "endUs": 2760000
+            },
+            {
+              "text": "性",
+              "startUs": 2760000,
+              "endUs": 2960000
+            },
+            {
+              "text": "灵",
+              "startUs": 3160000,
+              "endUs": 3360000
+            },
+            {
+              "text": "活",
+              "startUs": 3360000,
+              "endUs": 3520000
+            },
+            {
+              "text": "到",
+              "startUs": 3520000,
+              "endUs": 3720000
+            },
+            {
+              "text": "离",
+              "startUs": 3720000,
+              "endUs": 3920000
+            },
+            {
+              "text": "谱",
+              "startUs": 3920000,
+              "endUs": 4040000
+            },
+            {
+              "text": "OK",
+              "startUs": 5590000,
+              "endUs": 5750000
+            }
+          ],
+          "transcriptionIdentity": {
+            "adapterVersion": "volc-flash-asr/1",
+            "model": "volc.seedasr.auc",
+            "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+          }
+        },
+        "transcriptSha256": "bce512f73ace128eb5cb527d31187bef5e9c52a5add788797bcac88e90b524ad",
+        "createdAt": "2026-11-17T13:15:38.482Z"
+      }
+    ]
+  }
+}

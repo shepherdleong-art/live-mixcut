@@ -1,0 +1,511 @@
+{
+  "version": "luna08-binding-decisions/1",
+  "decisions": [
+    {
+      "id": "734ffa88-0916-49f4-ac20-dc29a6eabc04",
+      "collectionId": "c240c41c-3170-4fc0-89e9-b7f800ca3238",
+      "bindingId": "ebd3076a-055c-48b3-9816-1606afb4a987",
+      "contentFingerprint": "sha256:89247a93850047a3ece30d0341dc5f9f0d175dfd98f60eee8e48689d65d0637c",
+      "inputFingerprint": "1c75d1482dfaafb64fe7a6ece64060368aaa2c06225a781343bc0998b45d36e8",
+      "revision": 1,
+      "decisionKey": "9d4bd9c0998bb417c6f279c1ba7bc0334f14559f88b18d4fa564183989021910",
+      "factsJson": "{\"method\":\"luna-boundary-facts/1\",\"status\":\"complete\",\"route\":\"non_speech_commands\",\"durationUs\":12955000,\"coarseLocation\":{\"status\":\"not_required\",\"method\":null,\"rangeUs\":null,\"rangeStatus\":null,\"reference\":null,\"message\":\"两端均由完整现场口令确定，跳过画面粗定位\"},\"startReview\":{\"status\":\"not_required\",\"method\":null,\"windowUs\":null,\"endpointUs\":null,\"reference\":null,\"message\":\"开拍口令已确定入点\"},\"endReview\":{\"status\":\"not_required\",\"method\":null,\"windowUs\":null,\"endpointUs\":null,\"reference\":null,\"message\":\"停拍口令已确定出点\"},\"reviewedRangeUs\":{\"startUs\":1060000,\"endUs\":12080000},\"asr\":{\"status\":\"complete\",\"reference\":{\"kind\":\"asr\",\"method\":\"source-speech-clean/1+volc-flash-asr/1\",\"cacheKey\":\"29a5eb6fa1829fb6cdfda81bad5af08b07508399de8bea4fa4bc0bd63a04d071\"},\"wordRangeUs\":null,\"cleaned\":null,\"message\":null},\"commands\":{\"start\":{\"kind\":\"start\",\"text\":\"三 秒 走\",\"startUs\":380000,\"endUs\":1060000,\"reference\":{\"kind\":\"asr\",\"method\":\"source-speech-clean/1+volc-flash-asr/1\",\"cacheKey\":\"29a5eb6fa1829fb6cdfda81bad5af08b07508399de8bea4fa4bc0bd63a04d071\"}},\"end\":{\"kind\":\"end\",\"text\":\"卡\",\"startUs\":12080000,\"endUs\":12160000,\"reference\":{\"kind\":\"asr\",\"method\":\"source-speech-clean/1+volc-flash-asr/1\",\"cacheKey\":\"29a5eb6fa1829fb6cdfda81bad5af08b07508399de8bea4fa4bc0bd63a04d071\"}}},\"edges\":{\"start\":{\"source\":\"filming_command\",\"status\":\"resolved\",\"basisUs\":1060000,\"offsetUs\":0,\"finalUs\":1060000,\"reference\":{\"kind\":\"asr\",\"method\":\"source-speech-clean/1+volc-flash-asr/1\",\"cacheKey\":\"29a5eb6fa1829fb6cdfda81bad5af08b07508399de8bea4fa4bc0bd63a04d071\"},\"reason\":\"开拍口令「三 秒 走」结束后开始\"},\"end\":{\"source\":\"filming_command\",\"status\":\"resolved\",\"basisUs\":12080000,\"offsetUs\":0,\"finalUs\":12080000,\"reference\":{\"kind\":\"asr\",\"method\":\"source-speech-clean/1+volc-flash-asr/1\",\"cacheKey\":\"29a5eb6fa1829fb6cdfda81bad5af08b07508399de8bea4fa4bc0bd63a04d071\"},\"reason\":\"停拍口令「卡」开始前结束\"}},\"finalRangeUs\":{\"startUs\":1060000,\"endUs\":12080000},\"renderRangeUs\":{\"startUs\":1080000,\"endUs\":12080000},\"audio\":{\"status\":\"transcribed\",\"checked\":true,\"reference\":{\"kind\":\"asr\",\"method\":\"source-speech-clean/1+volc-flash-asr/1\",\"cacheKey\":\"29a5eb6fa1829fb6cdfda81bad5af08b07508399de8bea4fa4bc0bd63a04d071\"},\"message\":\"已识别声音\"},\"pendingReasons\":[],\"warnings\":[],\"failure\":null,\"cacheIdentity\":{\"method\":\"formula-luna-binding-final/6\",\"projectTaskScope\":\"project:0abbc1ad-2282-4375-a055-09135e0c7a9c\",\"contentFingerprint\":\"sha256:89247a93850047a3ece30d0341dc5f9f0d175dfd98f60eee8e48689d65d0637c\",\"videoStream\":{\"startUs\":0,\"endUs\":12955000,\"durationUs\":12955000,\"frameRate\":59.97684291779236,\"variableFrameRate\":null},\"provider\":{\"id\":\"asr:volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"executionScope\":\"local\"},\"methods\":{\"coarse\":null,\"startReview\":null,\"endReview\":null,\"prompt\":null,\"sampling\":null,\"motion\":null,\"parser\":null,\"asr\":\"source-speech-clean/1+volc-flash-asr/1\"}},\"bindingInputs\":{\"method\":\"automatic-boundary-inputs/2\",\"speechType\":\"non_speech\",\"speechTypeSource\":\"manual\",\"plannedLine\":null,\"asrCleaningMethod\":null,\"manualRangeRevision\":null}}",
+      "analysisId": "084231fc-3fe6-4e48-a5a6-c1ca349352ce",
+      "createdAt": "2026-11-17T13:16:08.279Z",
+      "facts": {
+        "method": "luna-boundary-facts/1",
+        "status": "complete",
+        "route": "non_speech_commands",
+        "durationUs": 12955000,
+        "coarseLocation": {
+          "status": "not_required",
+          "method": null,
+          "rangeUs": null,
+          "rangeStatus": null,
+          "reference": null,
+          "message": "两端均由完整现场口令确定，跳过画面粗定位"
+        },
+        "startReview": {
+          "status": "not_required",
+          "method": null,
+          "windowUs": null,
+          "endpointUs": null,
+          "reference": null,
+          "message": "开拍口令已确定入点"
+        },
+        "endReview": {
+          "status": "not_required",
+          "method": null,
+          "windowUs": null,
+          "endpointUs": null,
+          "reference": null,
+          "message": "停拍口令已确定出点"
+        },
+        "reviewedRangeUs": {
+          "startUs": 1060000,
+          "endUs": 12080000
+        },
+        "asr": {
+          "status": "complete",
+          "reference": {
+            "kind": "asr",
+            "method": "source-speech-clean/1+volc-flash-asr/1",
+            "cacheKey": "29a5eb6fa1829fb6cdfda81bad5af08b07508399de8bea4fa4bc0bd63a04d071"
+          },
+          "wordRangeUs": null,
+          "cleaned": null,
+          "message": null
+        },
+        "commands": {
+          "start": {
+            "kind": "start",
+            "text": "三 秒 走",
+            "startUs": 380000,
+            "endUs": 1060000,
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "29a5eb6fa1829fb6cdfda81bad5af08b07508399de8bea4fa4bc0bd63a04d071"
+            }
+          },
+          "end": {
+            "kind": "end",
+            "text": "卡",
+            "startUs": 12080000,
+            "endUs": 12160000,
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "29a5eb6fa1829fb6cdfda81bad5af08b07508399de8bea4fa4bc0bd63a04d071"
+            }
+          }
+        },
+        "edges": {
+          "start": {
+            "source": "filming_command",
+            "status": "resolved",
+            "basisUs": 1060000,
+            "offsetUs": 0,
+            "finalUs": 1060000,
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "29a5eb6fa1829fb6cdfda81bad5af08b07508399de8bea4fa4bc0bd63a04d071"
+            },
+            "reason": "开拍口令「三 秒 走」结束后开始"
+          },
+          "end": {
+            "source": "filming_command",
+            "status": "resolved",
+            "basisUs": 12080000,
+            "offsetUs": 0,
+            "finalUs": 12080000,
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "29a5eb6fa1829fb6cdfda81bad5af08b07508399de8bea4fa4bc0bd63a04d071"
+            },
+            "reason": "停拍口令「卡」开始前结束"
+          }
+        },
+        "finalRangeUs": {
+          "startUs": 1060000,
+          "endUs": 12080000
+        },
+        "renderRangeUs": {
+          "startUs": 1080000,
+          "endUs": 12080000
+        },
+        "audio": {
+          "status": "transcribed",
+          "checked": true,
+          "reference": {
+            "kind": "asr",
+            "method": "source-speech-clean/1+volc-flash-asr/1",
+            "cacheKey": "29a5eb6fa1829fb6cdfda81bad5af08b07508399de8bea4fa4bc0bd63a04d071"
+          },
+          "message": "已识别声音"
+        },
+        "pendingReasons": [],
+        "warnings": [],
+        "failure": null,
+        "cacheIdentity": {
+          "method": "formula-luna-binding-final/6",
+          "projectTaskScope": "project:0abbc1ad-2282-4375-a055-09135e0c7a9c",
+          "contentFingerprint": "sha256:89247a93850047a3ece30d0341dc5f9f0d175dfd98f60eee8e48689d65d0637c",
+          "videoStream": {
+            "startUs": 0,
+            "endUs": 12955000,
+            "durationUs": 12955000,
+            "frameRate": 59.97684291779236,
+            "variableFrameRate": null
+          },
+          "provider": {
+            "id": "asr:volc-flash-asr/1",
+            "model": "volc.seedasr.auc",
+            "executionScope": "local"
+          },
+          "methods": {
+            "coarse": null,
+            "startReview": null,
+            "endReview": null,
+            "prompt": null,
+            "sampling": null,
+            "motion": null,
+            "parser": null,
+            "asr": "source-speech-clean/1+volc-flash-asr/1"
+          }
+        },
+        "bindingInputs": {
+          "method": "automatic-boundary-inputs/2",
+          "speechType": "non_speech",
+          "speechTypeSource": "manual",
+          "plannedLine": null,
+          "asrCleaningMethod": null,
+          "manualRangeRevision": null
+        }
+      }
+    },
+    {
+      "id": "cf96daff-5a8e-498e-b6c7-2e091c6e4c84",
+      "collectionId": "c240c41c-3170-4fc0-89e9-b7f800ca3238",
+      "bindingId": "01fa10c6-31dc-4216-84bb-c28282267f1c",
+      "contentFingerprint": "sha256:74b4cab8bb960beb7157892c58ff7004b18b12b29daad2ebeb5687d1445ffd66",
+      "inputFingerprint": "b0c3297637ecf441f8583cb2bfaa04a8ceb3a79e9d55c7057f23bcbc52bbb656",
+      "revision": 1,
+      "decisionKey": "43b0c62e200e569f3a4524c1397af954868b6bee833c4a29e786f8a0f7fe60fb",
+      "factsJson": "{\"method\":\"luna-boundary-facts/1\",\"status\":\"complete\",\"route\":\"non_speech_commands\",\"durationUs\":6636667,\"coarseLocation\":{\"status\":\"not_required\",\"method\":null,\"rangeUs\":null,\"rangeStatus\":null,\"reference\":null,\"message\":\"两端均由完整现场口令确定，跳过画面粗定位\"},\"startReview\":{\"status\":\"not_required\",\"method\":null,\"windowUs\":null,\"endpointUs\":null,\"reference\":null,\"message\":\"开拍口令已确定入点\"},\"endReview\":{\"status\":\"not_required\",\"method\":null,\"windowUs\":null,\"endpointUs\":null,\"reference\":null,\"message\":\"停拍口令已确定出点\"},\"reviewedRangeUs\":{\"startUs\":2080000,\"endUs\":5590000},\"asr\":{\"status\":\"complete\",\"reference\":{\"kind\":\"asr\",\"method\":\"source-speech-clean/1+volc-flash-asr/1\",\"cacheKey\":\"a7872ee1b11fd749a290e06c4df6ef29d46c16104bb8755b50c391e790ebc502\"},\"wordRangeUs\":null,\"cleaned\":null,\"message\":null},\"commands\":{\"start\":{\"kind\":\"start\",\"text\":\"三 二 一 来\",\"startUs\":1000000,\"endUs\":2080000,\"reference\":{\"kind\":\"asr\",\"method\":\"source-speech-clean/1+volc-flash-asr/1\",\"cacheKey\":\"a7872ee1b11fd749a290e06c4df6ef29d46c16104bb8755b50c391e790ebc502\"}},\"end\":{\"kind\":\"end\",\"text\":\"OK\",\"startUs\":5590000,\"endUs\":5750000,\"reference\":{\"kind\":\"asr\",\"method\":\"source-speech-clean/1+volc-flash-asr/1\",\"cacheKey\":\"a7872ee1b11fd749a290e06c4df6ef29d46c16104bb8755b50c391e790ebc502\"}}},\"edges\":{\"start\":{\"source\":\"filming_command\",\"status\":\"resolved\",\"basisUs\":2080000,\"offsetUs\":0,\"finalUs\":2080000,\"reference\":{\"kind\":\"asr\",\"method\":\"source-speech-clean/1+volc-flash-asr/1\",\"cacheKey\":\"a7872ee1b11fd749a290e06c4df6ef29d46c16104bb8755b50c391e790ebc502\"},\"reason\":\"开拍口令「三 二 一 来」结束后开始\"},\"end\":{\"source\":\"filming_command\",\"status\":\"resolved\",\"basisUs\":5590000,\"offsetUs\":0,\"finalUs\":5590000,\"reference\":{\"kind\":\"asr\",\"method\":\"source-speech-clean/1+volc-flash-asr/1\",\"cacheKey\":\"a7872ee1b11fd749a290e06c4df6ef29d46c16104bb8755b50c391e790ebc502\"},\"reason\":\"停拍口令「OK」开始前结束\"}},\"finalRangeUs\":{\"startUs\":2080000,\"endUs\":5590000},\"renderRangeUs\":{\"startUs\":2080000,\"endUs\":5560000},\"audio\":{\"status\":\"transcribed\",\"checked\":true,\"reference\":{\"kind\":\"asr\",\"method\":\"source-speech-clean/1+volc-flash-asr/1\",\"cacheKey\":\"a7872ee1b11fd749a290e06c4df6ef29d46c16104bb8755b50c391e790ebc502\"},\"message\":\"已识别声音\"},\"pendingReasons\":[],\"warnings\":[],\"failure\":null,\"cacheIdentity\":{\"method\":\"formula-luna-binding-final/6\",\"projectTaskScope\":\"project:0abbc1ad-2282-4375-a055-09135e0c7a9c\",\"contentFingerprint\":\"sha256:74b4cab8bb960beb7157892c58ff7004b18b12b29daad2ebeb5687d1445ffd66\",\"videoStream\":{\"startUs\":0,\"endUs\":6636667,\"durationUs\":6636667,\"frameRate\":59.81918633852335,\"variableFrameRate\":null},\"provider\":{\"id\":\"asr:volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"executionScope\":\"local\"},\"methods\":{\"coarse\":null,\"startReview\":null,\"endReview\":null,\"prompt\":null,\"sampling\":null,\"motion\":null,\"parser\":null,\"asr\":\"source-speech-clean/1+volc-flash-asr/1\"}},\"bindingInputs\":{\"method\":\"automatic-boundary-inputs/2\",\"speechType\":\"non_speech\",\"speechTypeSource\":\"manual\",\"plannedLine\":null,\"asrCleaningMethod\":null,\"manualRangeRevision\":null}}",
+      "analysisId": "241cfefa-4b3d-4e4a-ae37-8d109b1ed7b5",
+      "createdAt": "2026-11-17T13:16:08.287Z",
+      "facts": {
+        "method": "luna-boundary-facts/1",
+        "status": "complete",
+        "route": "non_speech_commands",
+        "durationUs": 6636667,
+        "coarseLocation": {
+          "status": "not_required",
+          "method": null,
+          "rangeUs": null,
+          "rangeStatus": null,
+          "reference": null,
+          "message": "两端均由完整现场口令确定，跳过画面粗定位"
+        },
+        "startReview": {
+          "status": "not_required",
+          "method": null,
+          "windowUs": null,
+          "endpointUs": null,
+          "reference": null,
+          "message": "开拍口令已确定入点"
+        },
+        "endReview": {
+          "status": "not_required",
+          "method": null,
+          "windowUs": null,
+          "endpointUs": null,
+          "reference": null,
+          "message": "停拍口令已确定出点"
+        },
+        "reviewedRangeUs": {
+          "startUs": 2080000,
+          "endUs": 5590000
+        },
+        "asr": {
+          "status": "complete",
+          "reference": {
+            "kind": "asr",
+            "method": "source-speech-clean/1+volc-flash-asr/1",
+            "cacheKey": "a7872ee1b11fd749a290e06c4df6ef29d46c16104bb8755b50c391e790ebc502"
+          },
+          "wordRangeUs": null,
+          "cleaned": null,
+          "message": null
+        },
+        "commands": {
+          "start": {
+            "kind": "start",
+            "text": "三 二 一 来",
+            "startUs": 1000000,
+            "endUs": 2080000,
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "a7872ee1b11fd749a290e06c4df6ef29d46c16104bb8755b50c391e790ebc502"
+            }
+          },
+          "end": {
+            "kind": "end",
+            "text": "OK",
+            "startUs": 5590000,
+            "endUs": 5750000,
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "a7872ee1b11fd749a290e06c4df6ef29d46c16104bb8755b50c391e790ebc502"
+            }
+          }
+        },
+        "edges": {
+          "start": {
+            "source": "filming_command",
+            "status": "resolved",
+            "basisUs": 2080000,
+            "offsetUs": 0,
+            "finalUs": 2080000,
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "a7872ee1b11fd749a290e06c4df6ef29d46c16104bb8755b50c391e790ebc502"
+            },
+            "reason": "开拍口令「三 二 一 来」结束后开始"
+          },
+          "end": {
+            "source": "filming_command",
+            "status": "resolved",
+            "basisUs": 5590000,
+            "offsetUs": 0,
+            "finalUs": 5590000,
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "a7872ee1b11fd749a290e06c4df6ef29d46c16104bb8755b50c391e790ebc502"
+            },
+            "reason": "停拍口令「OK」开始前结束"
+          }
+        },
+        "finalRangeUs": {
+          "startUs": 2080000,
+          "endUs": 5590000
+        },
+        "renderRangeUs": {
+          "startUs": 2080000,
+          "endUs": 5560000
+        },
+        "audio": {
+          "status": "transcribed",
+          "checked": true,
+          "reference": {
+            "kind": "asr",
+            "method": "source-speech-clean/1+volc-flash-asr/1",
+            "cacheKey": "a7872ee1b11fd749a290e06c4df6ef29d46c16104bb8755b50c391e790ebc502"
+          },
+          "message": "已识别声音"
+        },
+        "pendingReasons": [],
+        "warnings": [],
+        "failure": null,
+        "cacheIdentity": {
+          "method": "formula-luna-binding-final/6",
+          "projectTaskScope": "project:0abbc1ad-2282-4375-a055-09135e0c7a9c",
+          "contentFingerprint": "sha256:74b4cab8bb960beb7157892c58ff7004b18b12b29daad2ebeb5687d1445ffd66",
+          "videoStream": {
+            "startUs": 0,
+            "endUs": 6636667,
+            "durationUs": 6636667,
+            "frameRate": 59.81918633852335,
+            "variableFrameRate": null
+          },
+          "provider": {
+            "id": "asr:volc-flash-asr/1",
+            "model": "volc.seedasr.auc",
+            "executionScope": "local"
+          },
+          "methods": {
+            "coarse": null,
+            "startReview": null,
+            "endReview": null,
+            "prompt": null,
+            "sampling": null,
+            "motion": null,
+            "parser": null,
+            "asr": "source-speech-clean/1+volc-flash-asr/1"
+          }
+        },
+        "bindingInputs": {
+          "method": "automatic-boundary-inputs/2",
+          "speechType": "non_speech",
+          "speechTypeSource": "manual",
+          "plannedLine": null,
+          "asrCleaningMethod": null,
+          "manualRangeRevision": null
+        }
+      }
+    },
+    {
+      "id": "c85bf530-8915-465c-8bc0-533b58f22c89",
+      "collectionId": "c240c41c-3170-4fc0-89e9-b7f800ca3238",
+      "bindingId": "4b7a18c1-6d1a-4797-ad74-2ce0d2f6fc97",
+      "contentFingerprint": "sha256:f97087796aa0da36523783eb0fcfb3c1d4f208254fafd803d67de757cbd2e405",
+      "inputFingerprint": "0e7316a1bb2c281cce8268faf0a329aa48e5b07c30f98b69abef0d67c52d2b9a",
+      "revision": 1,
+      "decisionKey": "00e12825080091cf6c261b08c58ecaea443e49e7721cd020b05972445d458dc7",
+      "factsJson": "{\"method\":\"luna-boundary-facts/1\",\"status\":\"complete\",\"route\":\"non_speech_mixed_commands\",\"durationUs\":9935000,\"coarseLocation\":{\"status\":\"complete\",\"method\":\"luna-coarse/1\",\"rangeUs\":{\"startUs\":1100000,\"endUs\":8500000},\"rangeStatus\":\"confident\",\"reference\":{\"kind\":\"coarse_location\",\"method\":\"luna-coarse/1\",\"cacheKey\":\"731da90f7bb6d895d3596ceb4c0687a251f7ea1e76538e0892c35aa4c8e39621\"},\"message\":null},\"startReview\":{\"status\":\"not_required\",\"method\":null,\"windowUs\":null,\"endpointUs\":null,\"reference\":null,\"message\":\"开拍口令已确定入点\"},\"endReview\":{\"status\":\"complete\",\"method\":\"luna-edge-review/1\",\"windowUs\":{\"startUs\":6900000,\"endUs\":9935000},\"endpointUs\":8703000,\"uncertaintyUs\":{\"startUs\":8703000,\"endUs\":8803000},\"resolution\":\"bounded_uncertainty\",\"reference\":{\"kind\":\"end_review\",\"method\":\"luna-edge-review/1\",\"cacheKey\":\"3a1b40f3cf7b647381b0b1914b0082f14a8e1f46a0d85792d0ea47c62ba58f3e\"},\"message\":\"模型端点不确定；已按相邻清晰状态保守定在 8.703s，原始响应与 8.703–8.803s 报告区间保留\"},\"reviewedRangeUs\":{\"startUs\":1090000,\"endUs\":8703000},\"asr\":{\"status\":\"complete\",\"reference\":{\"kind\":\"asr\",\"method\":\"source-speech-clean/1+volc-flash-asr/1\",\"cacheKey\":\"fb4e90f5a0183bc5cc77d01dff0c6a4913cdf4e42b30bb5bf50fed7f1f6488a5\"},\"wordRangeUs\":null,\"cleaned\":null,\"message\":null},\"commands\":{\"start\":{\"kind\":\"start\",\"text\":\"三 二 一 开\",\"startUs\":290000,\"endUs\":1090000,\"reference\":{\"kind\":\"asr\",\"method\":\"source-speech-clean/1+volc-flash-asr/1\",\"cacheKey\":\"fb4e90f5a0183bc5cc77d01dff0c6a4913cdf4e42b30bb5bf50fed7f1f6488a5\"}},\"end\":null},\"edges\":{\"start\":{\"source\":\"filming_command\",\"status\":\"resolved\",\"basisUs\":1090000,\"offsetUs\":0,\"finalUs\":1090000,\"reference\":{\"kind\":\"asr\",\"method\":\"source-speech-clean/1+volc-flash-asr/1\",\"cacheKey\":\"fb4e90f5a0183bc5cc77d01dff0c6a4913cdf4e42b30bb5bf50fed7f1f6488a5\"},\"reason\":\"开拍口令「三 二 一 开」结束后开始\"},\"end\":{\"source\":\"visual_review_inset\",\"status\":\"resolved\",\"basisUs\":8703000,\"offsetUs\":-1000000,\"finalUs\":7703000,\"reference\":{\"kind\":\"end_review\",\"method\":\"luna-edge-review/1\",\"cacheKey\":\"3a1b40f3cf7b647381b0b1914b0082f14a8e1f46a0d85792d0ea47c62ba58f3e\"},\"reason\":\"出点复核不确定，按不确定区间前侧的正式状态终点保守取段，再向内保留 1 秒\"}},\"finalRangeUs\":{\"startUs\":1090000,\"endUs\":7703000},\"renderRangeUs\":{\"startUs\":1120000,\"endUs\":7680000},\"audio\":{\"status\":\"transcribed\",\"checked\":true,\"reference\":{\"kind\":\"asr\",\"method\":\"source-speech-clean/1+volc-flash-asr/1\",\"cacheKey\":\"fb4e90f5a0183bc5cc77d01dff0c6a4913cdf4e42b30bb5bf50fed7f1f6488a5\"},\"message\":\"已识别声音\"},\"pendingReasons\":[],\"warnings\":[\"模型端点不确定；已按相邻清晰状态保守定在 8.703s，原始响应与 8.703–8.803s 报告区间保留\"],\"failure\":null,\"cacheIdentity\":{\"method\":\"formula-luna-binding-final/6\",\"projectTaskScope\":\"project:0abbc1ad-2282-4375-a055-09135e0c7a9c\",\"contentFingerprint\":\"sha256:f97087796aa0da36523783eb0fcfb3c1d4f208254fafd803d67de757cbd2e405\",\"videoStream\":{\"startUs\":0,\"endUs\":9935000,\"durationUs\":9935000,\"frameRate\":59.989934574735784,\"variableFrameRate\":false},\"provider\":{\"id\":\"gpt\",\"model\":\"GPT-5-6-Luna-Standard\",\"executionScope\":\"company\"},\"methods\":{\"coarse\":\"luna-coarse/1\",\"startReview\":null,\"endReview\":\"luna-edge-review/1\",\"prompt\":\"luna-edge-prompt/3\",\"sampling\":\"luna-boundary-sampling/1\",\"motion\":\"luna-motion-block-ransac-partial-affine/1\",\"parser\":\"luna-boundary-parser/6\",\"asr\":\"source-speech-clean/1+volc-flash-asr/1\"}},\"bindingInputs\":{\"method\":\"automatic-boundary-inputs/2\",\"speechType\":\"non_speech\",\"speechTypeSource\":\"manual\",\"plannedLine\":null,\"asrCleaningMethod\":null,\"manualRangeRevision\":null}}",
+      "analysisId": "903d25a6-4955-4586-be94-fc5ba8f07bb9",
+      "createdAt": "2026-11-17T13:17:30.177Z",
+      "facts": {
+        "method": "luna-boundary-facts/1",
+        "status": "complete",
+        "route": "non_speech_mixed_commands",
+        "durationUs": 9935000,
+        "coarseLocation": {
+          "status": "complete",
+          "method": "luna-coarse/1",
+          "rangeUs": {
+            "startUs": 1100000,
+            "endUs": 8500000
+          },
+          "rangeStatus": "confident",
+          "reference": {
+            "kind": "coarse_location",
+            "method": "luna-coarse/1",
+            "cacheKey": "731da90f7bb6d895d3596ceb4c0687a251f7ea1e76538e0892c35aa4c8e39621"
+          },
+          "message": null
+        },
+        "startReview": {
+          "status": "not_required",
+          "method": null,
+          "windowUs": null,
+          "endpointUs": null,
+          "reference": null,
+          "message": "开拍口令已确定入点"
+        },
+        "endReview": {
+          "status": "complete",
+          "method": "luna-edge-review/1",
+          "windowUs": {
+            "startUs": 6900000,
+            "endUs": 9935000
+          },
+          "endpointUs": 8703000,
+          "uncertaintyUs": {
+            "startUs": 8703000,
+            "endUs": 8803000
+          },
+          "resolution": "bounded_uncertainty",
+          "reference": {
+            "kind": "end_review",
+            "method": "luna-edge-review/1",
+            "cacheKey": "3a1b40f3cf7b647381b0b1914b0082f14a8e1f46a0d85792d0ea47c62ba58f3e"
+          },
+          "message": "模型端点不确定；已按相邻清晰状态保守定在 8.703s，原始响应与 8.703–8.803s 报告区间保留"
+        },
+        "reviewedRangeUs": {
+          "startUs": 1090000,
+          "endUs": 8703000
+        },
+        "asr": {
+          "status": "complete",
+          "reference": {
+            "kind": "asr",
+            "method": "source-speech-clean/1+volc-flash-asr/1",
+            "cacheKey": "fb4e90f5a0183bc5cc77d01dff0c6a4913cdf4e42b30bb5bf50fed7f1f6488a5"
+          },
+          "wordRangeUs": null,
+          "cleaned": null,
+          "message": null
+        },
+        "commands": {
+          "start": {
+            "kind": "start",
+            "text": "三 二 一 开",
+            "startUs": 290000,
+            "endUs": 1090000,
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "fb4e90f5a0183bc5cc77d01dff0c6a4913cdf4e42b30bb5bf50fed7f1f6488a5"
+            }
+          },
+          "end": null
+        },
+        "edges": {
+          "start": {
+            "source": "filming_command",
+            "status": "resolved",
+            "basisUs": 1090000,
+            "offsetUs": 0,
+            "finalUs": 1090000,
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "fb4e90f5a0183bc5cc77d01dff0c6a4913cdf4e42b30bb5bf50fed7f1f6488a5"
+            },
+            "reason": "开拍口令「三 二 一 开」结束后开始"
+          },
+          "end": {
+            "source": "visual_review_inset",
+            "status": "resolved",
+            "basisUs": 8703000,
+            "offsetUs": -1000000,
+            "finalUs": 7703000,
+            "reference": {
+              "kind": "end_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "3a1b40f3cf7b647381b0b1914b0082f14a8e1f46a0d85792d0ea47c62ba58f3e"
+            },
+            "reason": "出点复核不确定，按不确定区间前侧的正式状态终点保守取段，再向内保留 1 秒"
+          }
+        },
+        "finalRangeUs": {
+          "startUs": 1090000,
+          "endUs": 7703000
+        },
+        "renderRangeUs": {
+          "startUs": 1120000,
+          "endUs": 7680000
+        },
+        "audio": {
+          "status": "transcribed",
+          "checked": true,
+          "reference": {
+            "kind": "asr",
+            "method": "source-speech-clean/1+volc-flash-asr/1",
+            "cacheKey": "fb4e90f5a0183bc5cc77d01dff0c6a4913cdf4e42b30bb5bf50fed7f1f6488a5"
+          },
+          "message": "已识别声音"
+        },
+        "pendingReasons": [],
+        "warnings": [
+          "模型端点不确定；已按相邻清晰状态保守定在 8.703s，原始响应与 8.703–8.803s 报告区间保留"
+        ],
+        "failure": null,
+        "cacheIdentity": {
+          "method": "formula-luna-binding-final/6",
+          "projectTaskScope": "project:0abbc1ad-2282-4375-a055-09135e0c7a9c",
+          "contentFingerprint": "sha256:f97087796aa0da36523783eb0fcfb3c1d4f208254fafd803d67de757cbd2e405",
+          "videoStream": {
+            "startUs": 0,
+            "endUs": 9935000,
+            "durationUs": 9935000,
+            "frameRate": 59.989934574735784,
+            "variableFrameRate": false
+          },
+          "provider": {
+            "id": "gpt",
+            "model": "GPT-5-6-Luna-Standard",
+            "executionScope": "company"
+          },
+          "methods": {
+            "coarse": "luna-coarse/1",
+            "startReview": null,
+            "endReview": "luna-edge-review/1",
+            "prompt": "luna-edge-prompt/3",
+            "sampling": "luna-boundary-sampling/1",
+            "motion": "luna-motion-block-ransac-partial-affine/1",
+            "parser": "luna-boundary-parser/6",
+            "asr": "source-speech-clean/1+volc-flash-asr/1"
+          }
+        },
+        "bindingInputs": {
+          "method": "automatic-boundary-inputs/2",
+          "speechType": "non_speech",
+          "speechTypeSource": "manual",
+          "plannedLine": null,
+          "asrCleaningMethod": null,
+          "manualRangeRevision": null
+        }
+      }
+    }
+  ]
+}

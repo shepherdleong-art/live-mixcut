@@ -295,3 +295,11 @@ node scripts/luna-08-report.ts
 - **N05**：12.955s 需 52 张图，超过 50 张保守预算，粗定位 `capacity_exceeded`，口令无机会生效。已知容量边界。
 - **N06／N07 口令分支未被验证**：用真实 ASR 词级数据跑 `readBoundaryFilmingCommands` 均为 `valid=true` 但 start/end 为 null。原因：`开`、`来` 不在白名单；逗号把「三二一，开」拆段；`OK` 单独出现按 ADR-0008 有意不采纳；N05 的 ASR 还把「321走」误听成「三秒走」。
 - 结论：口令分支未验证，视觉分支偏差 0.96–1.68s，自动边界仍不宜作为默认。报告 `docs/verification/luna-08-n04-n08-validation/report.md`。本票保持 `Execution: claimed`。
+
+2026-11-17 口令放宽后 N05–N07 真实验证（run `luna08-n05-20261117-02`，隔离库）：
+
+- 按用户决定改：口令白名单接受「三二一开」「三二一来」「三秒走」「OK」「卡」，普通「好」「可以」仍不裁切；粗定位图片预算 50 → 60。ADR-0009 同步修订。
+- 结果 **3/3 完成，全部走口令分支**：N05 `non_speech_commands` `1.060–12.080`（人工 `1.20–11.44`，入 -0.140 / 出 +0.640）；N06 `non_speech_mixed_commands` `1.090–7.703`（人工 `3.88–8.11`，入 -2.790 / 出 -0.407）；N07 `non_speech_commands` `2.080–5.590`（人工 `1.96–5.28`，入 +0.120 / 出 +0.310）。
+- 双端口令（N05、N07）正确跳过粗定位与端点复核，口令端偏移为零；单端口令（N06）仅尾部走视觉内缩。容量 60 后 N05 不再 `capacity_exceeded`。
+- **N06 暴露真实歧义**：素材开头有两次「三二一」，ASR 只给第一次，规则取了 1.09s，而人工认为开拍在 3.88s。需要后续按“最后一次开拍口令”择取，或保留人工确认。
+- 报告：`docs/verification/luna-08-n04-n08-validation/report-commands.md`。原片与生产库未改变。本票仍 `Execution: claimed`。
