@@ -87,3 +87,18 @@ Ticket：`.scratch/luna-material-boundaries/issues/04-analysis-orchestration-and
 - S03 粗定位为 `uncertain`，但 `2.252–8.936667s`、两端不确定区间和证据帧均合法。旧解析把范围置空，编排因此不调用端点复核。现在该范围只作为临时候选去定位入点/出点和两端密集复核；最终仍只能由复核端点组成。复核不确定或失败时不采用粗范围，继续 `needs_evidence`。
 
 临时候选按内容身份写入阶段缓存，重试可复用；粗定位 `rangeStatus`、原始响应和警告保留。端点提示词升级为 `luna-edge-prompt/2`，解析升级为 `luna-boundary-parser/2`，最终绑定决策升级为 `formula-luna-binding-final/2`。阶段缓存 key 因提示词／解析版本变化而失效，最终决策也会显式拒绝旧 `cacheIdentity.method`，不会静默沿用旧结果。
+
+## 2026-11-17 有界端点不确定
+
+run `luna08-20261117-08` 的 S03 tail 与 S04 head 都返回了 `uncertain`，但观察分别形成
+`formal → uncertain → release` 和 `setup → uncertain → formal`。解析器现在只在这两组
+相邻清晰状态、观察顺序、密集证据和复核窗口全部一致时，把端点保守合成为
+S03 `8.703s`（出点区间起点）和 S04 `0.900s`（入点区间终点）；不使用
+`boundary.timeSec` 或中点。原始响应、`uncertaintyUs` 和
+`resolution="bounded_uncertainty"` 进入阶段事实，最终绑定事实同时保留不确定区间与
+保守 warning；端点理由区分直接复核和保守合成。
+
+最终决策仍只应用一次强制一秒：S03 精确 `1.000–7.703s`、渲染 `1.000–7.680s`；
+S04 精确 `1.900–5.303s`、渲染 `1.920–5.280s`。通用冗余入点细化 guard 继续保留，
+只对直接 `0 < head ≤ 1s` 复核生效，不折叠有界不确定合成端点。解析与最终方法分别升级为
+`luna-boundary-parser/3`、`formula-luna-binding-final/3`。

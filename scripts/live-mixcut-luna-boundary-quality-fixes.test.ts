@@ -33,7 +33,7 @@ import {
 
 const US = 1_000_000;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'luna-quality-fixes-'));
-assert.equal(FORMULA_LUNA_FINAL_METHOD, 'formula-luna-binding-final/2');
+assert.equal(FORMULA_LUNA_FINAL_METHOD, 'formula-luna-binding-final/3');
 
 const provider: LunaProviderSnapshot = {
   id: 'luna-quality-fixture',

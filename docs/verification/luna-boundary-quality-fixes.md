@@ -1,8 +1,8 @@
-# Luna S02/S03 边界质量修复
+# Luna 边界质量修复（S02/S03/S04）
 
 日期：2026-11-17\
-分支：`spec/luna-boundary-quality-fixes`\
-证据：`docs/verification/luna-08-real-material-validation/real-run/authorized-luna08-20261117-07/stage-observations.json`
+分支：历史 S02/S03 修复在 `spec/luna-boundary-quality-fixes`；有界不确定修复在 `spec/luna-bounded-uncertainty`\
+证据：`real-run/authorized-luna08-20261117-07/stage-observations.json`；有界不确定回放使用 `real-run/authorized-luna08-20261117-08/stage-observations.json`
 
 ## 诊断
 
@@ -64,3 +64,41 @@ S03 的 `1.000–7.800s` 是受控端点事实下的工程回归结果，不是�
 - S03 live 的 coarse 为 `confident 2.252–8.936667s`，head/tail 均已调用；head `complete @ 0.000s`，tail `uncertain 8.703–8.903s`，最终 `needs_evidence` 且无 exact/render。端点不确定时 fail closed 已确认；本次没有重现 run 07 的 `uncertain` coarse，临时候选触发复核仍需以受控测试为证据。
 - S04 live 出现回归：head review `uncertain 0.600–0.900s`，未生成最终范围。自动完成从 6/7 降至 5/7。
 - 人工缺口未补齐，不能把本 run 写成切点验收通过。完整 before/after、调用、成本和媒体证据见 `docs/verification/luna-08-real-material-validation/report.md` 及 `real-run/authorized-luna08-20261117-08/`。
+
+## 2026-11-17 有界端点不确定
+
+run `luna08-20261117-08` 的两个端点并非“整段无法判断”，而是被相邻清晰状态夹住：
+
+- S03 tail：`formal` 结束于 `8.703s`，`uncertain` 为 `8.703–8.903s`，
+  `release` 始于 `8.903s`。
+- S04 head：`setup` 结束于 `0.600s`，`uncertain` 为 `0.600–0.900s`，
+  `formal` 始于 `0.900s`。
+
+端点解析现在只在这些观察形成完整、有序、无异常重叠的相邻状态，且不确定区间没有覆盖整个
+复核窗口、附近有密集边界证据时继续：
+
+- 出点取不确定区间起点；最终出点只减一次强制 `1s`。
+- 入点取不确定区间终点；最终入点只加一次强制 `1s`。
+
+端点直接复用观察时间，不使用模型 `boundary.timeSec`、区间中点或另一条估计。原始响应、
+`uncertaintyUs`、`resolution="bounded_uncertainty"`、warning 和 correction 均保留；
+最终绑定事实也投影不确定区间与保守标记。任一相邻清晰状态缺失、区间反向或畸形、观察重叠
+不一致、证据不足或不确定区间覆盖整个窗口时，仍保持 `uncertain`/`failed`，不生成范围。
+
+使用 run 08 记录的原始端点响应和窗口、在隔离临时媒体与无 provider/ASR 网络调用的条件下，
+经生产编排与最终决策回放得到：
+
+| 样本 | 原始不确定端点 | 保守端点 | 精确最终范围 | 25 fps 渲染范围 |
+| --- | --- | ---: | ---: | ---: |
+| S03 | tail `8.703–8.903s` | `8.703s` | `1.000–7.703s` | `1.000–7.680s` |
+| S04 | head `0.600–0.900s` | `0.900s` | `1.900–5.303s` | `1.920–5.280s` |
+
+S01/S02/S05/S06/S07 的既有精确／渲染回归未改变；直接 `0 < 入点复核 ≤ 1s` 的冗余内缩
+guard 仍会把直接复核 `0.900s` 折回视频边沿后得到 `1.000s`，只有带
+`resolution="bounded_uncertainty"` 的保守合成端点绕过该折叠并正常加一秒。
+
+方法版本：`luna-boundary-parser/3`、`formula-luna-binding-final/3`；端点提示词仍为
+`luna-edge-prompt/2`。旧解析阶段缓存和旧最终决策因版本不同不能冒充本次语义。
+
+这不是新的真实模型观测，也不是人工切点验收。S03/S04 的真实边界是否位于保守端点仍需人工
+看片；S03/S04 新增人工范围仍为空。

@@ -176,6 +176,31 @@ assert.deepEqual(clearSetupTrim.finalRangeUs, { startUs: 2_200_000, endUs: 6_500
 assert.doesNotMatch(clearSetupTrim.warnings.join('\n'), /强制 1 秒内缩/,
   'the redundant-head-trim guard must not rewrite clear setup trims');
 
+const directShortHeadTrim = decideLunaMaterialBoundary({
+  ...visualEvidence(900_000, 7_500_000, 8_720_000),
+  voice: { status: 'no', source: 'vision_observation' },
+  plannedLine: null,
+  speech: { status: 'no_audio_stream' },
+});
+assert.deepEqual(directShortHeadTrim.finalRangeUs, { startUs: 1_000_000, endUs: 6_500_000 },
+  'the redundant-head-trim guard must remain active for direct model endpoint reviews');
+assert.match(directShortHeadTrim.warnings.join('\n'), /强制 1 秒内缩/);
+
+const inconsistentBoundedHead = decideLunaMaterialBoundary({
+  ...visualEvidence(0, 7_500_000, 8_720_000),
+  startReview: {
+    ...visualEvidence(0, 7_500_000, 8_720_000).startReview,
+    endpointUs: 900_000,
+    resolution: 'bounded_uncertainty',
+    uncertaintyUs: { startUs: 600_000, endUs: 1_000_000 },
+  },
+  voice: { status: 'no', source: 'vision_observation' },
+  speech: { status: 'no_audio_stream' },
+});
+assert.equal(inconsistentBoundedHead.status, 'needs_evidence');
+assert.equal(inconsistentBoundedHead.finalRangeUs, null);
+assert.match(inconsistentBoundedHead.pendingReasons.join('\n'), /保守复核端点与不确定区间不一致/);
+
 const asrReference = {
   kind: 'asr' as const,
   method: 'formula-source-speech/1',

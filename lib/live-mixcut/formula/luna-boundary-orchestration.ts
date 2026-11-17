@@ -45,7 +45,7 @@ import {
 export { formulaLunaAsrEvidenceIdentity, formulaLunaAsrReference, formulaLunaSpeechReference } from './luna-asr-evidence.ts';
 
 export const FORMULA_LUNA_PROJECT_SCOPE_PREFIX = 'project:';
-export const FORMULA_LUNA_FINAL_METHOD = 'formula-luna-binding-final/2';
+export const FORMULA_LUNA_FINAL_METHOD = 'formula-luna-binding-final/3';
 
 function waitForStage<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
   if (signal.aborted) return Promise.reject(signal.reason);

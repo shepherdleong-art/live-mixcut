@@ -31,7 +31,7 @@
 | 端点提示词 | `luna-edge-prompt/2` |
 | 采样 | `luna-boundary-sampling/1` |
 | 运动估计 | `luna-motion-block-ransac-partial-affine/1` |
-| 解析 | `luna-boundary-parser/2` |
+| 解析 | `luna-boundary-parser/3` |
 | 阶段缓存身份 | `luna-stage-cache/1` |
 
 粗定位以 4 fps 覆盖全片，长边最长 960。端点窗口为“候选点前后各 1.5 秒”与“原片前或后 3 秒”的并集，按 0.1 秒网格向外取整并合并重叠区间；窗口内按 10 fps 选择真实帧。另从粗定位帧中取约 33%、50%、67% 的 `contextOnly` 参照图，与密集帧时间重叠时去掉。
@@ -65,6 +65,8 @@
 解析检查时间范围、端点顺序、复核窗口、证据帧归属、`contextOnly` 唯一证据、不确定区间和标签一致性。`keep_edge` 与向内数值矛盾且数值/证据合法时，改成显式 `trim` 并保留原始响应与纠正记录；其余矛盾进入 `uncertain` 或 `failed`，不回退整段。
 
 `range.status="uncertain"` 但 `inSec/outSec`、端点不确定区间和证据帧都合法时，解析器保留该范围作为“临时候选”，状态仍是 `uncertain`。临时候选只用于选择入点/出点复核的候选时间，不成为最终边界；`no_usable`、非法范围或缺端点证据仍不生成候选。成功的临时候选可进入内容级阶段缓存，重试无需再次调用粗定位；最终事实继续保留 `rangeStatus=uncertain` 和警告。
+
+端点复核 `decision="uncertain"` 时，若观察严格形成“出点 `formal → uncertain → release`”或“入点 `setup → uncertain → formal`”，且不确定区间、观察顺序、相邻边界、密集证据和复核窗口都一致，解析器会把状态提升为 `complete`，分别保守取不确定区间起点（出点）或终点（入点）。端点只来自观察时间，不使用 `boundary.timeSec` 或中点；原始响应、不确定区间、warning/correction 与 `resolution="bounded_uncertainty"` 保留。任一相邻状态缺失、区间反向、观察重叠、证据不足或区间覆盖整个窗口时仍是 `uncertain`/`failed`，不生成默认端点。
 
 端点提示词补充了通用判据：构图和主体已经清楚建立后，小幅或普通的方向／速度变化本身不是调机位或测试拍摄的证据；仍需实际等待、构图不完整、遮挡、反复调平或明确预卷等正面事实。该规则是提示词补充，不替代确定性的一秒内缩与临时候选规则。
 

@@ -76,6 +76,10 @@ export interface VideoAutomaticBoundaryReviewStage {
   method: string | null;
   windowUs: VideoAutomaticBoundaryRange | null;
   endpointUs: number | null;
+  /** 保留端点复核时的不确定区间；complete 后仍可用于追溯。 */
+  uncertaintyUs?: VideoAutomaticBoundaryRange | null;
+  /** 未由模型直接给点，而是由不确定区间两侧的清晰状态保守合成。 */
+  resolution?: 'bounded_uncertainty' | null;
   reference: VideoAutomaticBoundaryReference | null;
   message: string | null;
 }
@@ -364,6 +368,17 @@ function rangeDurationIssue(value: unknown, label: string, durationUs: number): 
   return null;
 }
 
+function uncertaintyRangeIssue(value: unknown, label: string, durationUs: number): string | null {
+  if (value === null || value === undefined) return null;
+  const range = record(value);
+  if (!range || !safeInteger(range.startUs) || !safeInteger(range.endUs)
+    || range.startUs < 0 || range.endUs < range.startUs) {
+    return `${label}非法：需要非负且终点不早于起点的整数微秒范围`;
+  }
+  if (range.endUs > durationUs) return `${label}超出素材时长`;
+  return null;
+}
+
 function referenceIssue(value: unknown, label: string): string | null {
   if (value === null || value === undefined) return null;
   const reference = record(value);
@@ -514,6 +529,12 @@ function automaticFactsIssues(value: unknown): string[] {
     if (review.endpointUs !== null) {
       const endpointIssue = durationIssue(review.endpointUs, `${field}.endpointUs`, durationUs);
       if (endpointIssue) issues.push(endpointIssue);
+    }
+    const uncertaintyIssue = uncertaintyRangeIssue(review.uncertaintyUs, `${field}.uncertaintyUs`, durationUs);
+    if (uncertaintyIssue) issues.push(uncertaintyIssue);
+    if (review.resolution !== undefined && review.resolution !== null
+      && review.resolution !== 'bounded_uncertainty') {
+      issues.push(`${field}.resolution 非法`);
     }
     const reference = referenceIssue(review.reference, `${field}.reference`);
     if (reference) issues.push(reference);

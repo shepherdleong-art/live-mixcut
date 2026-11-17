@@ -190,3 +190,11 @@ node scripts/luna-08-report.ts
 - 验证：定向边界/回放/报告测试 `5/5` 通过，`npm run typecheck` 通过，改动脚本定向 ESLint `0 errors, 0 warnings`；headless Chromium 打开 HTML 得到 22 个 before/after video 元素、22/22 加载 metadata、0 媒体错误。截图 `real-run/authorized-luna08-20261117-08/html-smoke.png`。
 - 提交 `54853c8` 后检查当前 `spec/luna-material-boundaries` tip 仍为 `b5c05e3`；`git merge --no-ff spec/luna-material-boundaries` 返回 `Already up to date.`，该 tip 已是本分支祖先，没有伪造空合并提交。
 - 人工缺口未变化：新增人工边界/听看标签 **0**，N01–N10 仍空。没有对 S03/S04–S07 宣称人工通过。`Status:` 不变，`Execution: claimed` 保持不变；本票不能 resolved。
+
+2026-11-17 有界端点不确定：
+
+- 使用 run 08 的 S03 tail 与 S04 head 原始响应回放，不发出 provider/ASR 请求。S03 的 `formal → uncertain → release` 和 S04 的 `setup → uncertain → formal` 均被解析器识别为有界不确定；端点只取观察时间：S03 tail `8.703s`、S04 head `0.900s`。模型 `boundary.timeSec`（`8.803s`、`0.800s`）和中点不参与取值。
+- 经生产编排和最终决策，S03 精确 `1.000–7.703s`、渲染 `1.000–7.680s`；S04 精确 `1.900–5.303s`、渲染 `1.920–5.280s`。原始响应、`uncertaintyUs`、`resolution="bounded_uncertainty"` 和 warning/correction 保留；S03 头部复核与 S04 尾部复核继续按各自完整端点计算。
+- 负向回归覆盖缺相邻状态、非相邻边界、观察异常重叠、边界密集证据不足、区间反向、区间覆盖整个复核窗口和相邻状态类型错误；这些情况仍不产生端点或最终范围。直接 `0.900s` 入点复核仍受冗余内缩 guard 影响，只有有界不确定合成端点会按 `+1s` 得到 `1.900s`。
+- S01/S02/S05/S06/S07 既有精确／渲染回归不变。解析与最终方法升级为 `luna-boundary-parser/3`、`formula-luna-binding-final/3`，端点提示词仍为 `luna-edge-prompt/2`。详情见 `docs/verification/luna-boundary-quality-fixes.md`。
+- 本次是历史阶段事实的确定性回放，不是新真实模型运行，也不是人工切点验收；S03/S04 人工范围仍未新增。`Execution: claimed` 保持不变，不能勾选真实效果或人工验收项。
