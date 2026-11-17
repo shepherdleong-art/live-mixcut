@@ -55,3 +55,12 @@ S03 的 `1.000–7.800s` 是受控端点事实下的工程回归结果，不是�
 - 一秒阈值是当前规则常数；未来若调整强制内缩，guard 和测试必须同步修改。
 - 临时候选只代表“可以用于定位复核”，不代表模型粗定位已可信。最终结果必须保留该警告，不能把它当成独立验收结论。
 - 真实 S03 仍未由新端点复核产生范围；受控测试不能替代真实切点人工复核。
+
+## 2026-11-17 授权真实重跑
+
+修复后独立 run `luna08-20261117-08` 已用同一冻结源片执行真实 Luna/Volc ASR：
+
+- S02 live 的 raw head 为 `0.000s`、无 warning、final exact 为 `1.000–6.450s`，没有重演 run 07 的 `0.800s`。用 run 07 的真实持久化事实执行 0 网络调用的当前决策回放，raw `0.800s` 保持、final exact `1.000–6.500s`、redundant-trim warning 出现；重复内缩 guard 由实际 raw 事实确认修复。
+- S03 live 的 coarse 为 `confident 2.252–8.936667s`，head/tail 均已调用；head `complete @ 0.000s`，tail `uncertain 8.703–8.903s`，最终 `needs_evidence` 且无 exact/render。端点不确定时 fail closed 已确认；本次没有重现 run 07 的 `uncertain` coarse，临时候选触发复核仍需以受控测试为证据。
+- S04 live 出现回归：head review `uncertain 0.600–0.900s`，未生成最终范围。自动完成从 6/7 降至 5/7。
+- 人工缺口未补齐，不能把本 run 写成切点验收通过。完整 before/after、调用、成本和媒体证据见 `docs/verification/luna-08-real-material-validation/report.md` 及 `real-run/authorized-luna08-20261117-08/`。

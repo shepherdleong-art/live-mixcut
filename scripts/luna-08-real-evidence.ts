@@ -130,6 +130,7 @@ interface StageObservation {
       reason?: string;
       riskOfDiscardingFormal?: string;
       uncertaintyUs?: { startUs: number; endUs: number } | null;
+      rangeUs?: { startUs: number; endUs: number } | null;
     } | null;
   } | null;
 }
@@ -401,8 +402,7 @@ async function main(): Promise<void> {
     const asrEntry = asr.samples[sample.sampleId]?.[0] ?? null;
     const facts = readbackById.get(sample.sampleId)?.automaticFacts ?? null;
     const videoDurationUs = facts?.cacheIdentity?.videoStream?.durationUs ?? source.videoDurationUs;
-    const actualCoarse = facts?.coarseLocation?.status === 'complete'
-      ? facts.coarseLocation.rangeUs ?? null : null;
+    const actualCoarse = facts?.coarseLocation?.rangeUs ?? null;
     const actualReviewed = facts?.reviewedRangeUs ?? null;
     const ranges = {
       defaultTrim: { startUs: 1_000_000, endUs: Math.max(0, videoDurationUs - 1_000_000) },
@@ -438,7 +438,10 @@ async function main(): Promise<void> {
     }
     const coarseStage = observations.find(item => item.sampleId === sample.sampleId && item.type === 'coarse');
     if (coarseStage?.status === 'uncertain') {
-      conflicts.push('coarse visual stage returned uncertain; no candidate range or endpoint calls were generated');
+      const provisional = Boolean(coarseStage.stageFact?.evidence?.rangeUs);
+      conflicts.push(provisional
+        ? 'coarse visual stage returned uncertain; its structurally valid range was used only as a provisional candidate for endpoint review'
+        : 'coarse visual stage returned uncertain without a usable provisional range; no endpoint calls were generated');
     }
     const corrected = observations.filter(item => item.sampleId === sample.sampleId
       && (item.stageFact?.corrections?.length ?? 0) > 0)
