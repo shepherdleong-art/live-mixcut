@@ -102,3 +102,13 @@ S03 `8.703s`（出点区间起点）和 S04 `0.900s`（入点区间终点）；�
 S04 精确 `1.900–5.303s`、渲染 `1.920–5.280s`。通用冗余入点细化 guard 继续保留，
 只对直接 `0 < head ≤ 1s` 复核生效，不折叠有界不确定合成端点。解析与最终方法分别升级为
 `luna-boundary-parser/3`、`formula-luna-binding-final/3`。
+
+后续授权 run `luna08-20261117-09` 表明 live 模型仍可能改变端点标签：S03 本次返回
+`decision="trim"`，其 `boundary.uncertaintySec`（`8.803–8.903s`）也与 observations 的
+`uncertain` 段（`8.703–8.803s`）不一致，因此有界合成正确未触发；S04 的 head 在产生
+observations 前收到 HTTP 502，最终继续 fail closed。该 live 结果不改变本轮实现语义，
+详见 `luna-boundary-quality-fixes.md` 和 run 09 证据。
+
+同项目 S04-only child retry `run09-retry1` 随后复用 coarse/tail/ASR，只调用 head 一次
+HTTP 200；live 观察到 `setup → formal` 且无 uncertain 段，最终按直接 `1.000s` trim
+得到 `1.000–5.403s`。合并后的 run 09 达到 7/7，但该结果仍是机器事实，不是人工边界验收。

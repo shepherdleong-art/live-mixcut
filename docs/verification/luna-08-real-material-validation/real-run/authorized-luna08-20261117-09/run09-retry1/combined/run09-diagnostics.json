@@ -1,0 +1,283 @@
+{
+  "version": "luna08-run-diagnostics/1",
+  "runId": "luna08-20261117-09",
+  "s02": {
+    "rawHeadEndpointUs": 0,
+    "exactStartUs": 1000000,
+    "exactEndUs": 6503000,
+    "renderRangeUs": {
+      "startUs": 1000000,
+      "endUs": 6480000
+    },
+    "warnings": [],
+    "noDoubleTrim": true
+  },
+  "s03": {
+    "status": "complete",
+    "coarseRangeUs": {
+      "startUs": 0,
+      "endUs": 8936667
+    },
+    "head": {
+      "status": "complete",
+      "endpointUs": 0
+    },
+    "tail": {
+      "decision": "trim",
+      "status": "complete",
+      "endpointUs": 8803000,
+      "uncertaintyUs": {
+        "startUs": 8803000,
+        "endUs": 8903000
+      },
+      "resolution": null
+    },
+    "transition": {
+      "before": {
+        "state": "formal",
+        "endUs": 8703000
+      },
+      "uncertain": {
+        "state": "uncertain",
+        "startUs": 8703000,
+        "endUs": 8803000
+      },
+      "after": {
+        "state": "release",
+        "startUs": 8803000
+      }
+    },
+    "conservativeBasisFromObservationsUs": 8703000,
+    "expectedConservativeExactRangeUs": {
+      "startUs": 1000000,
+      "endUs": 7703000
+    },
+    "expectedConservativeRenderRangeUs": {
+      "startUs": 1000000,
+      "endUs": 7680000
+    },
+    "actualExactRangeUs": {
+      "startUs": 1000000,
+      "endUs": 7803000
+    },
+    "actualRenderRangeUs": {
+      "startUs": 1000000,
+      "endUs": 7800000
+    },
+    "boundedBranchApplied": false,
+    "boundedBranchRejectedBecause": [
+      "model decision is trim, not uncertain",
+      "observation uncertainty 8.703–8.803s differs from boundary.uncertaintySec 8.803–8.903s"
+    ]
+  },
+  "s04": {
+    "status": "complete",
+    "coarseRangeUs": {
+      "startUs": 0,
+      "endUs": 6803333
+    },
+    "headStatus": "complete",
+    "headFailure": null,
+    "initialHeadFailure": {
+      "code": "provider_failed",
+      "message": "GPT / OpenAI (openai-compatible) 请求失败（HTTP 502）：上游未提供可安全识别的原因"
+    },
+    "tailStatus": "complete",
+    "tailEndpointUs": 6403000,
+    "tailUncertaintyUs": {
+      "startUs": 6303000,
+      "endUs": 6503000
+    },
+    "finalRangeUs": {
+      "startUs": 1000000,
+      "endUs": 5403000
+    },
+    "renderRangeUs": {
+      "startUs": 1000000,
+      "endUs": 5400000
+    },
+    "pendingReasons": [],
+    "warnings": [
+      "入点复核仅向内细化 1.000s，未超过强制 1 秒内缩；按原片边沿计算，避免重复裁切（原始复核值保留）"
+    ],
+    "failClosedWithoutFabricatedRange": false,
+    "recoveredBy": "run09-retry1",
+    "retry": {
+      "success": true,
+      "durationMs": 42158,
+      "calls": {
+        "modelHttpAttempts": 1,
+        "modelHttp200": 1,
+        "modelHttp502": 0,
+        "asrHttpAttempts": 0,
+        "healthCalls": 2,
+        "cosRequests": 34,
+        "modelWallMs": 24323,
+        "modelUsage": {
+          "prompt_tokens": 25553,
+          "completion_tokens": 1025,
+          "total_tokens": 26578,
+          "input_tokens": 25553,
+          "output_tokens": 0
+        },
+        "modelCostMicros": 20000
+      },
+      "reusedStages": [
+        {
+          "type": "prepare",
+          "status": null,
+          "reused": false,
+          "durationMs": 12733,
+          "error": null
+        },
+        {
+          "type": "coarse",
+          "status": "complete",
+          "reused": true,
+          "durationMs": 4,
+          "error": null
+        },
+        {
+          "type": "head",
+          "status": "complete",
+          "reused": false,
+          "durationMs": 28995,
+          "error": null
+        },
+        {
+          "type": "tail",
+          "status": "complete",
+          "reused": true,
+          "durationMs": 5,
+          "error": null
+        }
+      ],
+      "headDecision": "trim",
+      "headEndpointUs": 1000000,
+      "headUncertaintyUs": {
+        "startUs": 900000,
+        "endUs": 1100000
+      },
+      "observations": [
+        {
+          "startUs": 0,
+          "endUs": 1000000,
+          "state": "setup",
+          "motion": "0.000–0.400s连续向左移且逐步减速，0.400–0.900s趋于停稳；随后方向由左移转为右移，伴随反向构图调整。",
+          "evidenceFrames": [
+            "F000000",
+            "F000006",
+            "F000012",
+            "F000018",
+            "F000024",
+            "F000030",
+            "F000036",
+            "F000042",
+            "F000048",
+            "F000054",
+            "F000060"
+          ]
+        },
+        {
+          "startUs": 1000000,
+          "endUs": 3000000,
+          "state": "formal",
+          "motion": "约1.000s后右移/推进连续增强，主体构图成立，画面持续稳定向正式展示方向发展。",
+          "evidenceFrames": [
+            "F000060",
+            "F000066",
+            "F000072",
+            "F000078",
+            "F000084",
+            "F000090",
+            "F000096",
+            "F000102",
+            "F000108",
+            "F000114",
+            "F000120",
+            "F000126",
+            "F000132",
+            "F000138",
+            "F000144",
+            "F000150",
+            "F000156",
+            "F000162",
+            "F000168",
+            "F000174",
+            "F000179"
+          ]
+        }
+      ],
+      "headObservations": [
+        {
+          "startUs": 0,
+          "endUs": 1000000,
+          "state": "setup",
+          "motion": "0.000–0.400s连续向左移且逐步减速，0.400–0.900s趋于停稳；随后方向由左移转为右移，伴随反向构图调整。",
+          "evidenceFrames": [
+            "F000000",
+            "F000006",
+            "F000012",
+            "F000018",
+            "F000024",
+            "F000030",
+            "F000036",
+            "F000042",
+            "F000048",
+            "F000054",
+            "F000060"
+          ]
+        },
+        {
+          "startUs": 1000000,
+          "endUs": 3000000,
+          "state": "formal",
+          "motion": "约1.000s后右移/推进连续增强，主体构图成立，画面持续稳定向正式展示方向发展。",
+          "evidenceFrames": [
+            "F000060",
+            "F000066",
+            "F000072",
+            "F000078",
+            "F000084",
+            "F000090",
+            "F000096",
+            "F000102",
+            "F000108",
+            "F000114",
+            "F000120",
+            "F000126",
+            "F000132",
+            "F000138",
+            "F000144",
+            "F000150",
+            "F000156",
+            "F000162",
+            "F000168",
+            "F000174",
+            "F000179"
+          ]
+        }
+      ]
+    },
+    "headTransition": {
+      "setupStartUs": 0,
+      "setupEndUs": 1000000,
+      "formalStartUs": 1000000,
+      "formalEndUs": 3000000,
+      "hasUncertainObservation": false
+    },
+    "expectedConditionalBoundedRangeUs": {
+      "headBasisUs": 900000,
+      "exactRangeUs": {
+        "startUs": 1900000,
+        "endUs": 5303000
+      },
+      "renderRangeUs": {
+        "startUs": 1920000,
+        "endUs": 5280000
+      },
+      "applicable": false,
+      "reason": "live retry observed setup -> formal with no uncertain segment; direct 1.000s head trim applied"
+    }
+  }
+}

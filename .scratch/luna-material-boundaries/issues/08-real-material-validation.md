@@ -198,3 +198,25 @@ node scripts/luna-08-report.ts
 - 负向回归覆盖缺相邻状态、非相邻边界、观察异常重叠、边界密集证据不足、区间反向、区间覆盖整个复核窗口和相邻状态类型错误；这些情况仍不产生端点或最终范围。直接 `0.900s` 入点复核仍受冗余内缩 guard 影响，只有有界不确定合成端点会按 `+1s` 得到 `1.900s`。
 - S01/S02/S05/S06/S07 既有精确／渲染回归不变。解析与最终方法升级为 `luna-boundary-parser/3`、`formula-luna-binding-final/3`，端点提示词仍为 `luna-edge-prompt/2`。详情见 `docs/verification/luna-boundary-quality-fixes.md`。
 - 本次是历史阶段事实的确定性回放，不是新真实模型运行，也不是人工切点验收；S03/S04 人工范围仍未新增。`Execution: claimed` 保持不变，不能勾选真实效果或人工验收项。
+
+2026-11-17 有界不确定后授权真实 run 09：
+
+- 用户明确授权本 run 把 S01–S07 的本地抽帧/音频发送到 `GPT-5-6-Luna-Standard`、Volc ASR，以及 COS `chanzhong-1314313902.linshimuye.com` / signed host `chanzhong-1314313902.cos.ap-guangzhou.myqcloud.com`，仅用于 Luna 取图。授权记录见 `real-run/authorized-luna08-20261117-09/authorization.md`；证据中无凭据、签名、请求体、图片或音频字节。
+- 新 run `luna08-20261117-09` 使用独立 worktree `spec/luna-08-rerun-2`（基于 `e459d4e`）、隔离 DB `.cache/luna08-runs/luna08-20261117-09` 和同一冻结源片/人工参考。run 04–08 及既有冻结/回放/标注证据未改动；72 个 prior-run 文件在运行前后的 SHA-256、size、mtime 全部相同，见 `prior-evidence-preservation.json`。
+- 实际发出 **19** 次 Luna HTTP：**18 次 200、1 次 502**；该 502 对应 S04 head，未重试。按每 stage 一次调用的 surplus 计为 **0** 次重试，并不表示 502 已恢复。**7** 次 Volc ASR 全部 HTTP 200、0 次重试。模型累计 HTTP 时间 345047 ms，整次 run 161710 ms；18 条 usage ledger 合计 360000 micros，输入/输出 token 415014/12490。ASR 状态为 `{"transcribed":5,"no_speech":2}`。
+- S02：live 入点复核 raw `0.000s`、无 warning，最终 exact `1.000–6.503s`、render `1.000–6.480s`；最终起点为 `1.000s`，没有 double trim。本次没有重演 run 07 的 raw `0.800s` 分支；该分支继续由 run 08 的零网络确定性回放证明。
+- S03：coarse `0.000–8.936667s`，head `complete @ 0.000s`；tail observations 为 `formal` 至 `8.703s` → `uncertain 8.703–8.803s` → `release` 自 `8.803s`，但模型 decision 为 `trim`、`boundary.uncertaintySec` 为 `8.803–8.903s`，与 observations 不一致。有界合成未触发，直接端点 `8.803s` 产生 exact `1.000–7.803s`、render `1.000–7.800s`。若只按 observations 的 uncertain 起点才应为 exact `1.000–7.703s`、render `1.000–7.680s`；该保守结果没有被伪造或回填。
+- S04：coarse `0.000–6.803333s`；head 在返回 observations 前收到 HTTP 502，failure `provider_failed`，没有 `setup → uncertain → formal` 可审核事实；tail `complete @ 6.403s` 仍保留。最终 `needs_evidence`、exact/render null、pending “入点复核未完成”，没有用 tail 或 run 07 旧范围拼接。
+- 稳定性：S05–S07 的 exact/render 与 run 07、08 完全不变；S01 变为 `1.000–6.800s`，较 run 08 出点 +0.100s；S02 出点为 `6.503s`。S01/S02 旧人工参考的精确端点 MAE 为 run 07 `0.30925` → run 08 `0.12250` → run 09 `0.08425`；仍是两条旧参考、非独立留出，不能外推。
+- 12 个 run 09 previews 全部存在、SHA-256 匹配、完整解码、视频流时长在一帧内、首帧坐标 SSIM ≥0.95（范围 `0.997655–0.999470`）。七条原片运行前后/当前哈希、size、mtime 未变；生产 DB 主库前后仍为 `01bdf10d7886a15f1246a15dcd0dd0f68d7ab5b363c0904dc1629d0f012062a1`，当前仍等于运行结束。
+- 三段报告已更新：`report.md`、`metrics.md`、`index.html`；run 09 目录含 `before-after-3way.json/.csv`、`run09-diagnostics.json`、`comparison.*`、`readback.json`、`generation-snapshot.json`、`provider-usage.json`、`sanitization.json` 和 12 个 previews。`luna-08-report.test.ts` 通过；headless Chromium 打开 HTML 得到 34/34 video metadata、0 media error。
+- 人工缺口没有变化：S03–S07 仍无人工边界签认，S05–S07 仍无人耳听看，新增人工标签仍为 **0**。本票继续保持 `Execution: claimed`，不能勾选真实效果或人工验收项，也不能建议把自动边界作为已验收默认。
+
+2026-11-17 S04-only child retry：
+
+- 初始 run 09 的 38 个 evidence 文件在子尝试前后 SHA-256、size、mtime 全部相同；未另跑完整 7 条。子尝试 `run09-retry1` 使用同一 isolated project/batch/data root，只传 S04 binding。
+- S04 的 coarse、tail、ASR 与分类全部复用；只新增 `start_review`。实际调用 **1 次 Luna HTTP 200**、**0 次 ASR**、**0 次 502**；模型时间 24323 ms，子尝试总时长 42158 ms，成本 20000 micros，输入/输出 token 25553/1025，COS 34 次。
+- live head observations 为 `setup 0.000–1.000s → formal 1.000–3.000s`，没有 `uncertain` 段；decision `trim`、endpoint `1.000s`、uncertainty `0.900–1.100s`。冗余内缩 guard 保留 raw 值并得到 final exact `1.000–5.403s`、render `1.000–5.400s`。条件预期 `1.900–5.303s / 1.920–5.280s` 不适用。
+- 合并 run 09 为 **7/7 complete / state completed**：20 次 Luna HTTP（19×200、1 次初始 502）、7 次 ASR HTTP 200、19 条 usage ledger 合计 380000 micros；两次 attempt 时间合计 203868 ms。14 个 previews 全部存在、hash 匹配、完整解码、视频流时长在一帧内、首帧 SSIM ≥0.95。
+- 原片运行前/后/当前未变；生产 DB 主库仍为 `01bdf10d7886a15f1246a15dcd0dd0f68d7ab5b363c0904dc1629d0f012062a1`。S03 的 live 模型差异不变；S01/S05–S07 的逐条范围也不变。
+- 报告、metrics、HTML 已切换到 combined 证据：`real-run/authorized-luna08-20261117-09/run09-retry1/combined/`。人工缺口仍为 S03–S07 边界签认与 S05–S07 听看，新增人工标签 0；本票仍 `Execution: claimed`。

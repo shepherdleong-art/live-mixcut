@@ -102,3 +102,36 @@ guard 仍会把直接复核 `0.900s` 折回视频边沿后得到 `1.000s`，只�
 
 这不是新的真实模型观测，也不是人工切点验收。S03/S04 的真实边界是否位于保守端点仍需人工
 看片；S03/S04 新增人工范围仍为空。
+
+## 2026-11-17 有界不确定后真实 run 09
+
+授权真实 run `luna08-20261117-09` 已使用同一冻结素材验证 live 行为：
+
+- S02 的入点复核 raw 为 `0.000s`，最终 exact 起点仍为 `1.000s`，没有重复一秒。run 07 的
+  raw `0.800s` 分支未重现，继续由零网络确定性回放覆盖。
+- S03 的 tail observations 仍为 `formal 5.902–8.703s → uncertain 8.703–8.803s →
+  release 8.803–8.937s`，但模型返回 `decision="trim"`，且
+  `boundary.uncertaintySec="8.803–8.903s"` 与 observations 的 uncertain 区间不一致。解析器
+  没有合成为保守端点，直接采用 `8.803s`，最终 exact `1.000–7.803s`、render
+  `1.000–7.800s`。预期 `8.703s → exact 1.000–7.703s / render 1.000–7.680s` 的保守分支
+  本次没有发生。
+- S04 的 head 请求在返回 observations 前收到 HTTP 502；若观察到
+  `setup → uncertain → formal`，条件预期为 exact `1.900–5.303s` / render `1.920–5.280s`，
+  但本次前提不成立。虽然 tail `complete @ 6.403s` 已保存，最终仍为 `needs_evidence`、
+  无 exact/render。没有用 tail 或历史范围拼接结果。
+- S01 出点较 run 08 移动 `+0.100s`，S05–S07 不变。S01/S02 旧人工参考 MAE 为
+  `0.30925 → 0.12250 → 0.08425`，仍不是独立留出或全量精度承诺。
+
+完整调用、成本、逐段范围和媒体校验见
+`docs/verification/luna-08-real-material-validation/report.md` 与
+`real-run/authorized-luna08-20261117-09/`。这不是人工切点验收，S03–S07 人工边界和
+S05–S07 听看仍为空。
+
+### S04 child retry 完成
+
+随后在同一 isolated project/batch/data root 内只重试 S04（`run09-retry1`），复用
+coarse、tail、ASR 和分类，只发出 1 次 head HTTP 200、0 次 ASR、0 次 502。live head
+观察到 `setup 0.000–1.000s → formal 1.000–3.000s`，没有 uncertain 段；decision 直接
+`trim @ 1.000s`，经冗余内缩 guard 后 final exact `1.000–5.403s`、render
+`1.000–5.400s`。有界 `1.900–5.303s` 分支因此不适用。合并 run 09 为 7/7 complete；
+报告与 HTML 使用 `real-run/authorized-luna08-20261117-09/run09-retry1/combined/`。

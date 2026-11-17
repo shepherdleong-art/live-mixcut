@@ -1,0 +1,96 @@
+{
+  "version": "luna08-combined-summary/1",
+  "runId": "luna08-20261117-09",
+  "attempts": [
+    {
+      "attemptId": "luna08-20261117-09-initial",
+      "state": "failed",
+      "startedAt": "2026-11-17T04:04:13.871Z",
+      "finishedAt": "2026-11-17T04:06:55.581Z",
+      "durationMs": 161710,
+      "modelHttpAttempts": 19,
+      "asrHttpAttempts": 7,
+      "modelCostMicros": 360000,
+      "errors": [
+        {
+          "bindingId": "323d47f5-4750-43c9-b0ff-d044aa999d75",
+          "stage": "review",
+          "phase": "start_review",
+          "message": "GPT / OpenAI (openai-compatible) 请求失败（HTTP 502）：上游未提供可安全识别的原因"
+        }
+      ]
+    },
+    {
+      "attemptId": "run09-retry1",
+      "state": "completed",
+      "startedAt": "2026-11-17T04:26:15.019Z",
+      "finishedAt": "2026-11-17T04:26:57.177Z",
+      "durationMs": 42158,
+      "modelHttpAttempts": 1,
+      "modelHttp200": 1,
+      "modelHttp502": 0,
+      "asrHttpAttempts": 0,
+      "modelCostMicros": 20000,
+      "errors": []
+    }
+  ],
+  "completed": 7,
+  "total": 7,
+  "s04": {
+    "sampleId": "S04",
+    "route": "non_speech_visual_inset",
+    "status": "complete",
+    "exactRangeUs": {
+      "startUs": 1000000,
+      "endUs": 5403000
+    },
+    "renderRangeUs": {
+      "startUs": 1000000,
+      "endUs": 5400000
+    },
+    "usableInUs": 1000000,
+    "usableOutUs": 5400000,
+    "pendingReasons": [],
+    "warnings": [
+      "入点复核仅向内细化 1.000s，未超过强制 1 秒内缩；按原片边沿计算，避免重复裁切（原始复核值保留）"
+    ],
+    "failure": null,
+    "voiceType": "no"
+  },
+  "calls": {
+    "modelHttpAttempts": 20,
+    "modelHttp200": 19,
+    "modelHttp502": 1,
+    "asrHttpAttempts": 7,
+    "modelCostMicros": 380000
+  },
+  "priorEvidencePreservation": {
+    "version": "luna08-prior-evidence-preservation/1",
+    "checkedAt": "2026-11-17T04:09:51.1148749Z",
+    "runs": [
+      "authorized-luna08-20261117-04",
+      "authorized-luna08-20261117-05",
+      "authorized-luna08-20261117-06",
+      "authorized-luna08-20261117-07",
+      "authorized-luna08-20261117-08"
+    ],
+    "beforeManifest": "prior-evidence-before.json",
+    "afterManifest": "prior-evidence-after.json",
+    "beforeFileCount": 72,
+    "afterFileCount": 72,
+    "beforeTotalBytes": 11362396,
+    "afterTotalBytes": 11362396,
+    "addedFiles": [],
+    "removedFiles": [],
+    "changedFiles": [],
+    "unchanged": true
+  },
+  "retryParentEvidencePreservation": {
+    "version": "luna08-parent-evidence-preservation/1",
+    "parentRunId": "luna08-20261117-09",
+    "fileCountBefore": 38,
+    "fileCountAfter": 38,
+    "changedFiles": [],
+    "unchanged": true
+  }
+}

@@ -1,0 +1,233 @@
+{
+  "version": "luna08-s04-retry-summary/1",
+  "run": {
+    "id": "675b292d-684a-41d2-9b50-007e41462a34",
+    "state": "completed",
+    "providerName": "",
+    "model": "",
+    "total": 1,
+    "succeeded": 1,
+    "skipped": 1,
+    "errors": [],
+    "message": null,
+    "bindingIds": [
+      "323d47f5-4750-43c9-b0ff-d044aa999d75"
+    ],
+    "progress": {
+      "organize": {
+        "total": 1,
+        "done": 1,
+        "failed": 0
+      },
+      "video": {
+        "total": 0,
+        "done": 0,
+        "failed": 0
+      },
+      "review": {
+        "total": 1,
+        "done": 1,
+        "failed": 0
+      },
+      "boundary": {
+        "coarse": {
+          "total": 1,
+          "done": 1,
+          "failed": 0,
+          "reused": 1
+        },
+        "startReview": {
+          "total": 1,
+          "done": 1,
+          "failed": 0,
+          "reused": 0
+        },
+        "endReview": {
+          "total": 1,
+          "done": 1,
+          "failed": 0,
+          "reused": 1
+        },
+        "final": {
+          "total": 1,
+          "done": 1,
+          "failed": 0,
+          "reused": 0
+        }
+      },
+      "speech": {
+        "total": 0,
+        "done": 0,
+        "failed": 0,
+        "noSpeech": 0,
+        "noAudio": 0,
+        "unconfigured": 0
+      },
+      "classify": {
+        "total": 1,
+        "done": 1,
+        "failed": 0,
+        "empty": 0,
+        "unknown": 0,
+        "manual": 0
+      }
+    },
+    "providers": {
+      "vision": null,
+      "boundary": {
+        "id": "gpt",
+        "name": "GPT / OpenAI",
+        "model": "GPT-5-6-Luna-Standard",
+        "executionScope": "company"
+      },
+      "speech": {
+        "configured": true,
+        "name": "火山 Flash ASR",
+        "identity": {
+          "adapterVersion": "volc-flash-asr/1",
+          "model": "volc.seedasr.auc",
+          "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+        }
+      }
+    }
+  },
+  "state": "completed",
+  "runError": null,
+  "samples": [
+    {
+      "sampleId": "S01",
+      "route": "non_speech_visual_inset",
+      "status": "complete",
+      "exactRangeUs": {
+        "startUs": 1000000,
+        "endUs": 6800000
+      },
+      "renderRangeUs": {
+        "startUs": 1000000,
+        "endUs": 6800000
+      },
+      "usableInUs": 1000000,
+      "usableOutUs": 6800000,
+      "pendingReasons": [],
+      "warnings": [],
+      "failure": null,
+      "voiceType": "no"
+    },
+    {
+      "sampleId": "S02",
+      "route": "non_speech_visual_inset",
+      "status": "complete",
+      "exactRangeUs": {
+        "startUs": 1000000,
+        "endUs": 6503000
+      },
+      "renderRangeUs": {
+        "startUs": 1000000,
+        "endUs": 6480000
+      },
+      "usableInUs": 1000000,
+      "usableOutUs": 6480000,
+      "pendingReasons": [],
+      "warnings": [],
+      "failure": null,
+      "voiceType": "no"
+    },
+    {
+      "sampleId": "S03",
+      "route": "non_speech_visual_inset",
+      "status": "complete",
+      "exactRangeUs": {
+        "startUs": 1000000,
+        "endUs": 7803000
+      },
+      "renderRangeUs": {
+        "startUs": 1000000,
+        "endUs": 7800000
+      },
+      "usableInUs": 1000000,
+      "usableOutUs": 7800000,
+      "pendingReasons": [],
+      "warnings": [],
+      "failure": null,
+      "voiceType": "no"
+    },
+    {
+      "sampleId": "S04",
+      "route": "non_speech_visual_inset",
+      "status": "complete",
+      "exactRangeUs": {
+        "startUs": 1000000,
+        "endUs": 5403000
+      },
+      "renderRangeUs": {
+        "startUs": 1000000,
+        "endUs": 5400000
+      },
+      "usableInUs": 1000000,
+      "usableOutUs": 5400000,
+      "pendingReasons": [],
+      "warnings": [
+        "入点复核仅向内细化 1.000s，未超过强制 1 秒内缩；按原片边沿计算，避免重复裁切（原始复核值保留）"
+      ],
+      "failure": null,
+      "voiceType": "no"
+    },
+    {
+      "sampleId": "S05",
+      "route": "speech_asr",
+      "status": "complete",
+      "exactRangeUs": {
+        "startUs": 2510000,
+        "endUs": 6310000
+      },
+      "renderRangeUs": {
+        "startUs": 2520000,
+        "endUs": 6280000
+      },
+      "usableInUs": 2520000,
+      "usableOutUs": 6280000,
+      "pendingReasons": [],
+      "warnings": [],
+      "failure": null,
+      "voiceType": "yes"
+    },
+    {
+      "sampleId": "S06",
+      "route": "speech_asr",
+      "status": "complete",
+      "exactRangeUs": {
+        "startUs": 2080000,
+        "endUs": 5120000
+      },
+      "renderRangeUs": {
+        "startUs": 2080000,
+        "endUs": 5120000
+      },
+      "usableInUs": 2080000,
+      "usableOutUs": 5120000,
+      "pendingReasons": [],
+      "warnings": [],
+      "failure": null,
+      "voiceType": "yes"
+    },
+    {
+      "sampleId": "S07",
+      "route": "speech_asr",
+      "status": "complete",
+      "exactRangeUs": {
+        "startUs": 1640000,
+        "endUs": 5400000
+      },
+      "renderRangeUs": {
+        "startUs": 1640000,
+        "endUs": 5400000
+      },
+      "usableInUs": 1640000,
+      "usableOutUs": 5400000,
+      "pendingReasons": [],
+      "warnings": [],
+      "failure": null,
+      "voiceType": "yes"
+    }
+  ]
+}
