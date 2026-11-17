@@ -602,6 +602,10 @@ node scripts/luna-08-fix-acceptance-replay.ts
 node scripts/luna-08-rerun-report.ts
 \`\`\`
 
+当前集成分支 \`spec/luna-material-boundaries\` 的 tip 为 \`b5c05e3\`；执行
+\`git merge --no-ff spec/luna-material-boundaries\` 返回 \`Already up to date.\`，
+因为该 tip 已是本验证分支的祖先。没有伪造空合并提交。
+
 ## 文件
 
 - \`${rerunRel}/run.json\`、\`network-calls.json\`、\`stage-observations.json\`、\`readback.json\`、\`generation-snapshot.json\`、\`provider-usage.json\`

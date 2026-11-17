@@ -188,4 +188,5 @@ node scripts/luna-08-report.ts
 - 新 previews 10 个（只有 5 条 complete）；全部存在、SHA-256 匹配、再次完整解码、视频流时长在一帧内、首帧 SSIM ≥0.95，SSIM 范围 `0.997655–0.999470`。七条原片运行前/后/当前哈希、size、mtime 未变；生产 DB 前后与当前均为 `01bdf10d7886a15f1246a15dcd0dd0f68d7ab5b363c0904dc1629d0f012062a1`。
 - 证据目录：`docs/verification/luna-08-real-material-validation/real-run/authorized-luna08-20261117-08/`。其中 `before-after.json/.csv`、`fix-acceptance-replay.json`、`comparison.*`、`readback.json`、`stage-observations.json`、`provider-usage.json`、`generation-snapshot.json`、`sanitization.json`、`authorization.md` 和 10 个 previews；根目录 `report.md`、`metrics.md`、`index.html` 已同时记录 before/after。
 - 验证：定向边界/回放/报告测试 `5/5` 通过，`npm run typecheck` 通过，改动脚本定向 ESLint `0 errors, 0 warnings`；headless Chromium 打开 HTML 得到 22 个 before/after video 元素、22/22 加载 metadata、0 媒体错误。截图 `real-run/authorized-luna08-20261117-08/html-smoke.png`。
+- 提交 `54853c8` 后检查当前 `spec/luna-material-boundaries` tip 仍为 `b5c05e3`；`git merge --no-ff spec/luna-material-boundaries` 返回 `Already up to date.`，该 tip 已是本分支祖先，没有伪造空合并提交。
 - 人工缺口未变化：新增人工边界/听看标签 **0**，N01–N10 仍空。没有对 S03/S04–S07 宣称人工通过。`Status:` 不变，`Execution: claimed` 保持不变；本票不能 resolved。
