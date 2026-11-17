@@ -1,0 +1,52 @@
+{
+  "version": "luna08-source-media/1",
+  "generatedAt": "2026-11-17T12:52:43.531Z",
+  "scope": "N04–N08 targeted validation",
+  "samples": [
+    {
+      "sampleId": "N04",
+      "sourcePath": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6a7a29bb-3e1f-47fc-96c3-5543e474f7d4\\e0265333f37f1d7ccd73a67dc649f34cdb5c0a96c5ca14b4162f4ef935e51433.mp4",
+      "sourceMode": "managed",
+      "size": 8444872,
+      "mtimeNs": 1794622162894241500,
+      "sha256": "e0265333f37f1d7ccd73a67dc649f34cdb5c0a96c5ca14b4162f4ef935e51433",
+      "videoDurationUs": 0
+    },
+    {
+      "sampleId": "N05",
+      "sourcePath": "G:\\2026\\20260207-PS289-强尼\\素材\\2026_02_07_14_57_IMG_0025.MP4",
+      "sourceMode": "linked",
+      "size": 92180347,
+      "mtimeNs": 1770447460903000000,
+      "sha256": "89247a93850047a3ece30d0341dc5f9f0d175dfd98f60eee8e48689d65d0637c",
+      "videoDurationUs": 0
+    },
+    {
+      "sampleId": "N06",
+      "sourcePath": "G:\\2026\\20260312-TG1T-餐边柜-蕉皮\\素材\\2026_03_12_15_34_IMG_0601.MP4",
+      "sourceMode": "linked",
+      "size": 70482071,
+      "mtimeNs": 1773300894362000000,
+      "sha256": "f97087796aa0da36523783eb0fcfb3c1d4f208254fafd803d67de757cbd2e405",
+      "videoDurationUs": 0
+    },
+    {
+      "sampleId": "N07",
+      "sourcePath": "G:\\2026\\20260312-TG1T-餐边柜-蕉皮\\素材\\2026_03_12_15_59_IMG_0635.MP4",
+      "sourceMode": "linked",
+      "size": 47294720,
+      "mtimeNs": 1773302370858000000,
+      "sha256": "74b4cab8bb960beb7157892c58ff7004b18b12b29daad2ebeb5687d1445ffd66",
+      "videoDurationUs": 0
+    },
+    {
+      "sampleId": "N08",
+      "sourcePath": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6a7a29bb-3e1f-47fc-96c3-5543e474f7d4\\e5cd9d931ade027034f9569f5bf56d736d1aad5ade1e41d04ef0bb4d9948c6d9.mp4",
+      "sourceMode": "managed",
+      "size": 853936,
+      "mtimeNs": 1794622218144297700,
+      "sha256": "e5cd9d931ade027034f9569f5bf56d736d1aad5ade1e41d04ef0bb4d9948c6d9",
+      "videoDurationUs": 0
+    }
+  ]
+}

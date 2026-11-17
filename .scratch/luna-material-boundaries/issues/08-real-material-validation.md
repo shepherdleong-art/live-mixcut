@@ -287,3 +287,11 @@ node scripts/luna-08-report.ts
 - N07 `onCameraSpeech`：`yes` → `no`（用户确认不是口播）。
 - N05 开拍口令：ASR 候选“三秒走” → 用户确认“321走”；词级时间沿用 380–1060ms。
 - 冻结标签与 CSV 已重写：json sha256 `ec558cca…d112eb`、csv `ab6fc7a9…85669b`。两处更正不影响 `human-vs-model.md` 的误差表（这两个样本本批没有真实模型输出）。原“待复核”两项已清除。
+
+2026-11-17 N04–N08 针对性真实验证（run `luna08-n04-20261117-01`，隔离库，生产库未写入）：
+
+- 结果 2/5 完成。N06 `2.200–7.803`（人工 `3.880–8.110`，入点早 1.680s）、N07 `1.000–4.902`（人工 `1.960–5.280`，入点早 0.960s）、N08 正确 `needs_manual`、N05 `needs_evidence`、N04 未执行。
+- **N04**：画面分析被上游内容审核拒绝（HTTP 451），未进入边界阶段。
+- **N05**：12.955s 需 52 张图，超过 50 张保守预算，粗定位 `capacity_exceeded`，口令无机会生效。已知容量边界。
+- **N06／N07 口令分支未被验证**：用真实 ASR 词级数据跑 `readBoundaryFilmingCommands` 均为 `valid=true` 但 start/end 为 null。原因：`开`、`来` 不在白名单；逗号把「三二一，开」拆段；`OK` 单独出现按 ADR-0008 有意不采纳；N05 的 ASR 还把「321走」误听成「三秒走」。
+- 结论：口令分支未验证，视觉分支偏差 0.96–1.68s，自动边界仍不宜作为默认。报告 `docs/verification/luna-08-n04-n08-validation/report.md`。本票保持 `Execution: claimed`。
