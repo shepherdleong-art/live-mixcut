@@ -56,6 +56,7 @@ import {
   formulaBoundaryFromFacts, formulaLunaAsrReference, formulaLunaVoice, runFormulaLunaBoundary,
 } from './luna-boundary-orchestration.ts';
 import {
+  cacheableFormulaLunaStageFact,
   hasFormulaLunaStageCache, readFormulaLunaBindingDecisions, saveFormulaLunaBindingDecision,
   saveFormulaLunaStageCache,
   type FormulaLunaBindingDecisionRecord,
@@ -1507,7 +1508,8 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
             signal.throwIfAborted();
             assertRunActive();
             if (!inputIsCurrent(item)) throw new BatchDomainError('conflict', '素材输入已变更，本次阶段结果已丢弃');
-            if (fact.status === 'complete') saveFormulaLunaStageCache(db, projectId, fact, {
+            const cacheable = cacheableFormulaLunaStageFact(fact);
+            if (cacheable) saveFormulaLunaStageCache(db, projectId, fact, {
               assertActive: assertRunActive,
               assertCurrent: () => {
                 if (!inputIsCurrent(item)) {
@@ -1519,7 +1521,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
               : fact.cacheIdentity?.stage === 'start_review' ? 'startReview' : 'endReview';
             const counter = started.progress.boundary[key];
             counter.total += 1;
-            if (fact.status === 'complete') {
+            if (cacheable) {
               counter.done += 1;
               if (reused) counter.reused = (counter.reused ?? 0) + 1;
             } else {

@@ -45,7 +45,7 @@ import {
 export { formulaLunaAsrEvidenceIdentity, formulaLunaAsrReference, formulaLunaSpeechReference } from './luna-asr-evidence.ts';
 
 export const FORMULA_LUNA_PROJECT_SCOPE_PREFIX = 'project:';
-const FORMULA_LUNA_FINAL_METHOD = 'formula-luna-binding-final/1';
+export const FORMULA_LUNA_FINAL_METHOD = 'formula-luna-binding-final/2';
 
 function waitForStage<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
   if (signal.aborted) return Promise.reject(signal.reason);
@@ -114,7 +114,7 @@ function commands(speech: EffectiveBoundarySpeech | null | undefined, durationUs
 }
 
 function notRequiredCoarse(reason: string): VideoAutomaticBoundaryCoarseLocation {
-  return { status: 'not_required', method: null, rangeUs: null, reference: null, message: reason };
+  return { status: 'not_required', method: null, rangeUs: null, rangeStatus: null, reference: null, message: reason };
 }
 
 function notRequiredReview(reason: string): VideoAutomaticBoundaryReviewStage {
@@ -122,7 +122,7 @@ function notRequiredReview(reason: string): VideoAutomaticBoundaryReviewStage {
 }
 
 function failedCoarse(message: string): VideoAutomaticBoundaryCoarseLocation {
-  return { status: 'failed', method: LUNA_COARSE_METHOD, rangeUs: null, reference: null, message };
+  return { status: 'failed', method: LUNA_COARSE_METHOD, rangeUs: null, rangeStatus: null, reference: null, message };
 }
 
 function failedReview(message: string): VideoAutomaticBoundaryReviewStage {
@@ -198,6 +198,7 @@ export function formulaBoundaryFromFacts(facts: VideoAutomaticBoundaryFacts): Vi
 function sameBindingInputs(input: FormulaLunaBoundaryInput,
   existing: FormulaLunaBindingDecisionRecord, durationUs: number, visualRequired: boolean): boolean {
   const facts = existing.facts;
+  if (facts.cacheIdentity.method !== FORMULA_LUNA_FINAL_METHOD) return false;
   if (existing.contentFingerprint !== input.contentFingerprint) return false;
   if (existing.inputFingerprint !== input.inputFingerprint) return false;
   const speechType = input.voice.status === 'yes' ? 'speech'
@@ -476,7 +477,10 @@ export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): P
       end: null,
       visualRequired,
       reusedStages: {
-        coarse: input.existingDecision.facts.coarseLocation.status === 'complete',
+        coarse: input.existingDecision.facts.coarseLocation.status === 'complete'
+          || input.existingDecision.facts.coarseLocation.status === 'pending'
+            && input.existingDecision.facts.coarseLocation.rangeStatus === 'uncertain'
+            && Boolean(input.existingDecision.facts.coarseLocation.rangeUs),
         start: input.existingDecision.facts.startReview.status === 'complete',
         end: input.existingDecision.facts.endReview.status === 'complete',
       },
@@ -569,7 +573,7 @@ export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): P
     reusedStages.coarse = input.cachedStageExists(coarseFact);
     input.onStage?.(coarseFact, reusedStages.coarse);
 
-    if (coarseFact.status === 'complete' && coarseFact.evidence?.rangeUs) {
+    if (coarseFact.evidence?.rangeUs) {
       const coarseRange = coarseFact.evidence.rangeUs;
       for (const edge of edgesNeeded) {
         const candidateUs = edge === 'head' ? coarseRange.startUs : coarseRange.endUs;

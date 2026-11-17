@@ -150,6 +150,8 @@ type FakeStageOptions = {
   rateLimitCoarseAttempts?: number;
   providerModel?: string;
   delayMs?: number;
+  coarseStatus?: 'complete' | 'uncertain';
+  coarseRangeUs?: { startUs: number; endUs: number };
 };
 
 function fakeStages(calls: StageCalls, options: FakeStageOptions = {}): LunaBoundaryStages {
@@ -205,17 +207,18 @@ function fakeStages(calls: StageCalls, options: FakeStageOptions = {}): LunaBoun
         };
       }
       if (options.delayMs) await new Promise(resolve => setTimeout(resolve, options.delayMs));
+      const status = options.coarseStatus ?? 'complete';
       return {
         stage: 'coarse',
         method: LUNA_COARSE_METHOD,
-        status: 'complete',
+        status,
         timing: input.prepared.timing,
         provider,
         evidence: {
           summary: '全片正式展示',
           cameraSegments: [],
-          rangeUs: { startUs: 0, endUs: 3 * US },
-          rangeStatus: 'confident',
+          rangeUs: options.coarseRangeUs ?? { startUs: 0, endUs: 3 * US },
+          rangeStatus: status === 'complete' ? 'confident' : 'uncertain',
           inBoundary: { uncertaintyUs: { startUs: 0, endUs: 0 }, reason: '首帧', evidenceFrames: [] },
           outBoundary: { uncertaintyUs: { startUs: 3 * US, endUs: 3 * US }, reason: '末帧', evidenceFrames: [] },
           limitations: [],
@@ -225,7 +228,9 @@ function fakeStages(calls: StageCalls, options: FakeStageOptions = {}): LunaBoun
           metadata: { requestedModel: provider.model, responseModel: provider.model, httpStatus: 200, requestId: 'coarse' },
           raw: { fixture: 'coarse' },
         },
-        warnings: [],
+        warnings: status === 'uncertain'
+          ? ['模型粗定位状态为 uncertain，范围仅作为临时候选；必须由入点/出点复核决定最终边界']
+          : [],
         corrections: [],
         failure: null,
         cacheIdentity: identity,
@@ -466,6 +471,15 @@ try {
   assert.equal(notes.run?.progress.boundary.final.reused, 0,
     'model configuration upgrade must invalidate a complete binding decision');
   mutateLatestDecision(fixture.binding.id, facts => {
+    (facts.cacheIdentity as { method: string }).method = 'formula-luna-binding-final/0';
+  });
+  notes = await organizeFormulaMaterialNotes(db, 'p', fixture.batchId, {
+    expectedRevision: notes.revision,
+    lunaBoundary: { stages },
+  }, model);
+  assert.equal(notes.run?.progress.boundary.final.reused, 0,
+    'final decision version changes must invalidate a complete binding decision');
+  mutateLatestDecision(fixture.binding.id, facts => {
     facts.status = 'needs_manual';
     facts.renderRangeUs = null;
     facts.pendingReasons = ['fixture needs manual'];
@@ -477,6 +491,44 @@ try {
   }, model);
   assert.equal(notes.run?.progress.boundary.final.reused, 0,
     'method upgrades also invalidate a needs-manual decision');
+
+  const provisionalBatch = fixture.createBatch('Luna 临时粗定位缓存');
+  const provisionalAsset = await fixture.addVideo(provisionalBatch, 'G16_临时粗定位.mp4', 'sienna');
+  const provisionalCalls: StageCalls = { analyze: 0, prepare: 0, coarse: 0, head: 0, tail: 0 };
+  const provisionalStages = fakeStages(provisionalCalls, {
+    coarseStatus: 'uncertain',
+    coarseRangeUs: { startUs: 0, endUs: 3 * US },
+  });
+  let provisionalNotes = readFormulaMaterialNotes(db, 'p', provisionalBatch);
+  provisionalNotes = await organizeFormulaMaterialNotes(db, 'p', provisionalBatch, {
+    expectedRevision: provisionalNotes.revision,
+    bindingIds: [provisionalAsset.binding.id],
+    lunaBoundary: { stages: provisionalStages },
+  }, model);
+  const provisionalFacts = provisionalNotes.items[0].analysis?.boundary?.automaticFacts;
+  assert.equal(provisionalNotes.run?.state, 'completed',
+    'a provisional coarse result must remain reviewable rather than becoming a run failure');
+  assert.equal(provisionalFacts?.status, 'complete');
+  assert.equal(provisionalFacts?.coarseLocation.status, 'pending');
+  assert.equal(provisionalFacts?.coarseLocation.rangeStatus, 'uncertain');
+  assert.deepEqual(provisionalFacts?.coarseLocation.rangeUs, { startUs: 0, endUs: 3 * US });
+  assert.deepEqual([provisionalCalls.coarse, provisionalCalls.head, provisionalCalls.tail], [1, 1, 1]);
+  assert.equal((db.prepare(`SELECT count(*) AS count FROM live_mixcut_formula_luna_stage_cache
+    WHERE contentFingerprint=? AND stage='coarse'`)
+    .get(provisionalAsset.binding.contentFingerprint) as { count: number }).count, 1,
+  'the provisional coarse fact must be persisted in the content stage cache');
+
+  db.prepare(`DELETE FROM live_mixcut_formula_luna_binding_decisions
+    WHERE bindingId=?`).run(provisionalAsset.binding.id);
+  provisionalNotes = readFormulaMaterialNotes(db, 'p', provisionalBatch);
+  provisionalNotes = await organizeFormulaMaterialNotes(db, 'p', provisionalBatch, {
+    expectedRevision: provisionalNotes.revision,
+    bindingIds: [provisionalAsset.binding.id],
+    lunaBoundary: { stages: provisionalStages },
+  }, model);
+  assert.deepEqual([provisionalCalls.coarse, provisionalCalls.head, provisionalCalls.tail], [1, 1, 1],
+    'a persisted provisional coarse fact and its endpoint facts must be reused without provider calls');
+  assert.equal(provisionalNotes.items[0].analysis?.boundary?.automaticFacts?.status, 'complete');
 
   // Same content, same asset, two bindings with different prompt inputs must
   // retain distinct binding-level decisions rather than last-write-wins.

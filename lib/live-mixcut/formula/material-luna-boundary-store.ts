@@ -27,6 +27,16 @@ function parsedStage(value: string): FormulaLunaStageFact | null {
   }
 }
 
+export function cacheableFormulaLunaStageFact(fact: FormulaLunaStageFact): boolean {
+  if (!fact.cacheIdentity) return false;
+  if (fact.status === 'complete') return true;
+  const range = fact.stage === 'coarse' ? fact.evidence?.rangeUs : null;
+  return fact.stage === 'coarse' && fact.status === 'uncertain'
+    && fact.evidence?.rangeStatus === 'uncertain'
+    && Boolean(range && Number.isSafeInteger(range.startUs) && Number.isSafeInteger(range.endUs)
+      && range.startUs >= 0 && range.endUs > range.startUs && range.endUs <= fact.timing.durationUs);
+}
+
 /** Compare content-bearing identity fields only; legacy source stat and JPEG hashes are not cache inputs. */
 function sameContentIdentity(left: LunaStageCacheIdentity, right: LunaStageCacheIdentity): boolean {
   if (left.method !== right.method || left.stage !== right.stage
@@ -67,7 +77,7 @@ export function loadFormulaLunaStageCache(db: Database.Database, projectId: stri
     }
     if (!sameContentIdentity(storedIdentity, identity)) continue;
     const fact = parsedStage(row.factJson);
-    if (!fact || fact.status !== 'complete') continue;
+    if (!fact || !cacheableFormulaLunaStageFact(fact)) continue;
     return { ...fact, cacheIdentity: identity };
   }
   return null;
@@ -78,11 +88,11 @@ export function hasFormulaLunaStageCache(db: Database.Database, projectId: strin
   return Boolean(loadFormulaLunaStageCache(db, projectId, identity));
 }
 
-/** Only validated complete stage facts are retained; failed/cancelled calls remain retryable. */
+/** Complete facts and structurally valid uncertain coarse candidates are retained; failures remain retryable. */
 export function saveFormulaLunaStageCache(db: Database.Database, projectId: string,
   fact: FormulaLunaStageFact,
   guards: { assertActive?: () => void; assertCurrent?: () => void } = {}): void {
-  if (fact.status !== 'complete' || !fact.cacheIdentity) return;
+  if (!cacheableFormulaLunaStageFact(fact) || !fact.cacheIdentity) return;
   const identity = fact.cacheIdentity;
   const stage = identity.stage;
   db.transaction(() => {

@@ -10,8 +10,8 @@ export const LUNA_COARSE_METHOD = 'luna-coarse/1';
 export const LUNA_ENDPOINT_METHOD = 'luna-edge-review/1';
 export const LUNA_SAMPLING_METHOD = 'luna-boundary-sampling/1';
 export const LUNA_COARSE_PROMPT_METHOD = 'luna-coarse-prompt/1';
-export const LUNA_ENDPOINT_PROMPT_METHOD = 'luna-edge-prompt/1';
-export const LUNA_PARSER_METHOD = 'luna-boundary-parser/1';
+export const LUNA_ENDPOINT_PROMPT_METHOD = 'luna-edge-prompt/2';
+export const LUNA_PARSER_METHOD = 'luna-boundary-parser/2';
 export const LUNA_STAGE_CACHE_METHOD = 'luna-stage-cache/1';
 
 export const LUNA_CONSERVATIVE_MAX_IMAGES = 50;
@@ -258,10 +258,14 @@ export interface LunaReviewParseContext {
 export function lunaCoarseLocationFact(fact: LunaCoarseStageFact): VideoAutomaticBoundaryCoarseLocation {
   const status = fact.status === 'complete' ? 'complete'
     : fact.status === 'uncertain' ? 'pending' : 'failed';
+  const rangeStatus = fact.evidence?.rangeStatus ?? null;
+  const candidateUsable = fact.status === 'complete'
+    || fact.status === 'uncertain' && rangeStatus === 'uncertain';
   return {
     status,
     method: fact.method,
-    rangeUs: fact.status === 'complete' ? fact.evidence?.rangeUs ?? null : null,
+    rangeUs: candidateUsable ? fact.evidence?.rangeUs ?? null : null,
+    rangeStatus,
     reference: fact.cacheIdentity ? {
       kind: 'coarse_location',
       method: fact.method,

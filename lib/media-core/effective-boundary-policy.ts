@@ -64,6 +64,8 @@ export interface VideoAutomaticBoundaryCoarseLocation {
   status: VideoAutomaticBoundaryStageStatus;
   method: string | null;
   rangeUs: VideoAutomaticBoundaryRange | null;
+  /** New facts distinguish a confidently located range from an uncertain review candidate. */
+  rangeStatus?: 'confident' | 'uncertain' | 'no_usable' | null;
   reference: VideoAutomaticBoundaryReference | null;
   message: string | null;
 }
@@ -488,6 +490,11 @@ function automaticFactsIssues(value: unknown): string[] {
   if (coarseRange) issues.push(coarseRange);
   const coarseDuration = rangeDurationIssue(coarse?.rangeUs, 'coarseLocation.rangeUs', durationUs);
   if (coarseDuration) issues.push(coarseDuration);
+  if (coarse?.rangeStatus !== undefined && coarse.rangeStatus !== null
+    && coarse.rangeStatus !== 'confident' && coarse.rangeStatus !== 'uncertain'
+    && coarse.rangeStatus !== 'no_usable') {
+    issues.push('coarseLocation.rangeStatus 非法');
+  }
   const coarseReference = referenceIssue(coarse?.reference, 'coarseLocation.reference');
   if (coarseReference) issues.push(coarseReference);
   if (coarse?.message !== null && coarse?.message !== undefined && typeof coarse.message !== 'string') {
@@ -670,7 +677,11 @@ function automaticFactsIssues(value: unknown): string[] {
         }
       }
       if (typed.route === 'non_speech_visual_inset') {
-        if (typed.coarseLocation?.status !== 'complete' || typed.startReview?.status !== 'complete'
+        const coarseUsable = typed.coarseLocation?.status === 'complete'
+          || typed.coarseLocation?.status === 'pending'
+            && typed.coarseLocation.rangeStatus === 'uncertain'
+            && Boolean(typed.coarseLocation.rangeUs);
+        if (!coarseUsable || typed.startReview?.status !== 'complete'
           || typed.endReview?.status !== 'complete' || !typed.reviewedRangeUs) {
           issues.push('画面复核边界 complete 但缺少粗定位或端点复核事实');
         }
@@ -786,13 +797,15 @@ function legacyEvidence(value: Record<string, unknown>): VideoEffectiveBoundary[
 }
 
 function automaticFactsEvidence(facts: VideoAutomaticBoundaryFacts): VideoEffectiveBoundary['evidence'] {
+  const coarseUsable = facts.coarseLocation.status === 'complete'
+    || facts.coarseLocation.status === 'pending' && facts.coarseLocation.rangeStatus === 'uncertain';
   return {
     startReason: facts.edges.start.reason,
     endReason: facts.edges.end.reason,
     startEvidence: facts.coarseLocation.rangeUs ? ['Luna 粗定位'] : [],
     endEvidence: facts.asr.wordRangeUs ? ['ASR 词级时间'] : [],
     usedAudioEvidence: Boolean(facts.commands.start || facts.commands.end || facts.asr.status === 'complete'),
-    reviewed: facts.coarseLocation.status === 'complete'
+    reviewed: coarseUsable
       && facts.startReview.status === 'complete' && facts.endReview.status === 'complete',
   };
 }
