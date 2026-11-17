@@ -1,0 +1,22 @@
+{
+  "version": "luna08-prior-evidence-preservation/1",
+  "checkedAt": "2026-11-17T05:58:19.6547572Z",
+  "runs": [
+    "authorized-luna08-20261117-04",
+    "authorized-luna08-20261117-05",
+    "authorized-luna08-20261117-06",
+    "authorized-luna08-20261117-07",
+    "authorized-luna08-20261117-08",
+    "authorized-luna08-20261117-09"
+  ],
+  "beforeManifest": "prior-evidence-before.json",
+  "afterManifest": "prior-evidence-after.json",
+  "beforeFileCount": 167,
+  "afterFileCount": 167,
+  "beforeTotalBytes": 25443908,
+  "afterTotalBytes": 25443908,
+  "addedFiles": [],
+  "removedFiles": [],
+  "changedFiles": [],
+  "unchanged": true
+}
