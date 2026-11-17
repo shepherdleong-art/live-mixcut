@@ -24,13 +24,13 @@ Blocked by: 07
 ## 验收条件
 
 - [x] 固定回放得到 S01 1.00–6.80、S02 1.00–6.55、S03 1.00–7.80、S04 1.00–5.50；口播 S05 2.51–6.31、S06 2.08–5.12、S07 1.64–5.40。
-- [ ] 新推理独立留存，原数据和人工标注哈希未变化；新结果不要求与旧模型随机输出逐字相同。
+- [x] 新推理独立留存，原数据和人工标注哈希未变化；新结果不要求与旧模型随机输出逐字相同。
 - [ ] 新增代表性状态有独立人工参考和可核查片段，没有拿模型建议回填人工答案。
 - [ ] 重点长开头调整和尾部收机在人工可接受范围内被排除，正常正式画面没有未解释的严重误裁；逐条记录通过或失败。
 - [ ] 无口令口播不额外裁一秒；听看核对没有自动切掉正式台词。单端／双端口令端未重复内缩。
-- [ ] 全部对照片段通过完整解码与时长检查，预览范围对应原片坐标；原片、生产数据库和已有人工记录未改变。
+- [x] 全部对照片段通过完整解码与时长检查，预览范围对应原片坐标；原片、生产数据库和已有人工记录未改变。
 - [x] 报告明确只有两条旧人工参考、规则非独立留出测试、10 fps 观察粒度与新增样本数量；不宣称普遍 0.07 秒精度。
-- [ ] 所有严重残留／误裁反例已有修正与复验，或明确列为未达标；样本／人工参考不足时本票保持未完成。
+- [x] 所有严重残留／误裁反例已有修正与复验，或明确列为未达标；样本／人工参考不足时本票保持未完成。
 
 ## 验证与导航
 
@@ -80,3 +80,82 @@ node scripts/live-mixcut-port/run-tests.mjs `
 - 无口令口播听看和单端/双端口令真实样本：只有既有 ASR/历史样本；ASR 失败与口令组合仅由 ticket 07 可控故障注入覆盖，不能冒充真实样本已验收。
 - 全部新增对照片段与生产数据库前后不变：历史对照片段和原片已验证，但没有真实新结果的片段；也没有在真实运行前后形成完整生产库对照。
 - 严重残留/误裁反例修正或判未达标：没有真实新结果可产生/复验这些反例，故保持未解决。
+
+2026-11-17 授权真实运行：
+
+用户随后明确授权把 S01–S07 的本地抽帧/音频发送到当前配置的 `GPT-5-6-Luna-Standard` provider 和 Volc ASR。本次没有绕过执行策略。
+
+本地/预检失败均保留，没有覆盖：
+
+- `real-run/authorized-luna08-20261117-04/bootstrap-failure.md`：缺少 TypeScript extension loader，0 外传。
+- `real-run/authorized-luna08-20261117-05/partial-failure.md`：7 次 ASR HTTP 200；7 条画面分析在 HTTP 前报“尚未配置公司供应商”；post-processing 另有 `usage_call_events.providerId` 错列。
+- `real-run/authorized-luna08-20261117-06/gate-failure.md`：硬预检以 `runtime_not_configured` 停止，0 外传。
+- `real-run/blocked.txt`：授权前阻断原文原样保留。
+
+接受证据：`docs/verification/luna-08-real-material-validation/real-run/authorized-luna08-20261117-07/`。
+
+准确命令：
+
+```powershell
+$env:LUNA08_RUN_ID='luna08-20261117-07'
+$env:LUNA08_REAL_RUN_OUTPUT='docs/verification/luna-08-real-material-validation/real-run/authorized-luna08-20261117-07'
+$env:LUNA08_ISOLATED_ROOT='I:\实拍混剪工作台-PUIKIN\.cache\luna08-runs\luna08-20261117-07'
+$env:CREATIVE_STUDIO_APPLICATION_ROOT='I:\LiveMixcutData'
+node --experimental-loader ./scripts/typescript-extension-loader.mjs scripts/luna-08-real-run.ts
+node scripts/luna-08-real-evidence.ts
+node scripts/luna-08-report.ts
+```
+
+实际目的与服务：
+
+- 模型：`gpt / GPT-5-6-Luna-Standard / company`；本地 `http://127.0.0.1:4001/v1/chat/completions`，LiteLLM 上游 `https://llm-gateway-idc.linshimuye.com/v1`。17 次 POST 全部 HTTP 200，返回模型均 `GPT-5-6-Luna-Standard`；0 次重试。
+- ASR：`volc-flash-asr / volc.seedasr.auc / bigmodel`，`https://openspeech.bytedance.com/api/v3/auc/bigmodel/recognize/flash`。7 次 POST 全部 HTTP 200；5 `transcribed`、2 `no_speech`；0 次重试。
+- 预算/用量：17 次模型调用在 usage ledger 合计 `340000` micros（`0.34` 个计费单位，账本未编码币种）；输入 389192 / 输出 11908 tokens。ASR 成本未记录。
+- 传输：COS 648 次（180 PUT、288 GET 206、180 GET 404）；LiteLLM health 18 次 GET 200。日志不含 headers、body、密钥、签名或图片/音频。
+
+真实结果：
+
+| 样本 | 状态 | 真实精确 s | 真实渲染 s | 帧 | 历史精确 s | S01/S02 人工 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| S01 | complete | 1.000–6.703 | 1.000–6.680 | 142 | 1.00–6.80 | 1.00–7.04 |
+| S02 | complete | 1.800–6.500 | 1.800–6.480 | 117 | 1.00–6.55 | 1.00–6.60 |
+| S03 | needs_evidence | — | — | — | 1.00–7.80 | 缺 |
+| S04 | complete | 2.200–4.903 | 2.200–4.880 | 67 | 1.00–5.50 | 缺 |
+| S05 | complete | 2.510–6.310 | 2.520–6.280 | 94 | 2.51–6.31 | 缺 |
+| S06 | complete | 2.080–5.120 | 2.080–5.120 | 76 | 2.08–5.12 | 缺 |
+| S07 | complete | 1.640–5.400 | 1.640–5.400 | 94 | 1.64–5.40 | 缺 |
+
+有保存人工参考的误差：
+
+- S01 入 `+0.000s`、出 `-0.337s`；尾部误裁 0.337s；渲染尾部误裁 0.360s。
+- S02 入 `+0.800s`、出 `-0.100s`；头/尾误裁 0.800/0.100s；渲染 0.800/0.120s。
+- S01/S02 真实精确端点平均 MAE `0.30925s`，旧内缩 `0.0725s`。同样的两条旧参考、非独立留出，不能外推；但真实结果确实更差。
+
+失败与冲突：
+
+- S03 coarse HTTP 200 但状态 `uncertain`：开头约 1.75–2.50s 门框遮挡/快速建立，尾部仍推进、未见退出；没有候选范围，未调用端点复核，也没有片段。
+- S02 全片视觉动作称从 0s 连续，但端点复核找到 0.800s 更晚的正式起点；保存人工为 1.000s。新入点 1.800s 是真实 0.800s 头部误裁。
+- S01/S03 的 ASR 有转写，而视觉观察无对镜说话；可能是画外/背景人声，未由人听看判定。
+- S01 尾部原始 `keep_edge` 与数值裁切不一致；解析器保留原始响应并纠正为 1.317s 内缩。
+- S02/S03/S04 的 ASR/全片画面容器时长分别比 Luna 视频流长 0.103/0.491/0.484s；本次边界使用视频流坐标。
+
+完整解码与不变性：
+
+- 12 个真实片段全部存在、SHA-256 与 run.json 一致、再次完整解码通过；视频流时长均在 1 帧内，最大差 0.013667s；首帧对源片起点 SSIM 0.9976–0.9995。
+- 7 条原片运行前/后/当前 SHA-256、size、mtime 均与冻结一致。
+- 生产 DB 主库前后 SHA-256 均为 `01bdf10d7886a15f1246a15dcd0dd0f68d7ab5b363c0904dc1629d0f012062a1`，当前仍一致；WAL 0 字节，SHM 哈希相同但 mtime 变化。
+- 23 个历史片段保留且全部可解码；人工参考/标注文件未改。
+
+本次勾选：
+
+- 新推理独立留存、原片/人工记录未变。
+- 所有真实生成的 12 个片段完整解码、时长与源坐标核验通过，生产库前后未变。
+- 严重反例已明确列为未达标：S03 无自动结果，S02 有 0.800s 人工参考头部误裁；这不是“修正后通过”。
+
+仍未勾选：
+
+- 新增代表性状态人工参考：N01–N10 仍 0 条。
+- 长开头/尾部收机人工可接受与正常画面严重误裁逐条通过：S02 已出现真实反例，S03/S04–S07 缺人工参考。
+- 无口令口播听看、单端/双端口令真实样本：S05–S07 只有 ASR/视觉机器证据，没有人耳签认。
+
+因此 `Execution: claimed` 保持不变，不能建议把该自动边界作为已验收默认。剩余必须先补人的 S01/S02 反例裁决、S03 人工范围、S04–S07 边界标签与 S05–S07 听看；独立代表 N01–N10 仍为空。
