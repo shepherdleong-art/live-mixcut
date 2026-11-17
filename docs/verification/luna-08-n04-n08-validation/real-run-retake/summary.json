@@ -1,0 +1,123 @@
+{
+  "version": "luna08-real-run-summary/1",
+  "run": {
+    "id": "2ffa8367-fc43-4589-b113-0ce105efd70a",
+    "state": "completed",
+    "providerName": "GPT / OpenAI",
+    "model": "GPT-5-6-Luna-Standard",
+    "total": 1,
+    "succeeded": 1,
+    "skipped": 0,
+    "errors": [],
+    "message": null,
+    "bindingIds": [
+      "b714b230-d7e2-4692-8e2f-7a12ca88a78c"
+    ],
+    "progress": {
+      "organize": {
+        "total": 1,
+        "done": 1,
+        "failed": 0
+      },
+      "video": {
+        "total": 1,
+        "done": 1,
+        "failed": 0
+      },
+      "review": {
+        "total": 1,
+        "done": 1,
+        "failed": 0
+      },
+      "boundary": {
+        "coarse": {
+          "total": 1,
+          "done": 1,
+          "failed": 0,
+          "reused": 0
+        },
+        "startReview": {
+          "total": 0,
+          "done": 0,
+          "failed": 0,
+          "reused": 0
+        },
+        "endReview": {
+          "total": 1,
+          "done": 1,
+          "failed": 0,
+          "reused": 0
+        },
+        "final": {
+          "total": 1,
+          "done": 1,
+          "failed": 0,
+          "reused": 0
+        }
+      },
+      "speech": {
+        "total": 1,
+        "done": 1,
+        "failed": 0,
+        "noSpeech": 0,
+        "noAudio": 0,
+        "unconfigured": 0
+      },
+      "classify": {
+        "total": 1,
+        "done": 1,
+        "failed": 0,
+        "empty": 0,
+        "unknown": 0,
+        "manual": 0
+      }
+    },
+    "providers": {
+      "vision": {
+        "id": "gpt",
+        "name": "GPT / OpenAI",
+        "model": "GPT-5-6-Luna-Standard"
+      },
+      "boundary": {
+        "id": "gpt",
+        "name": "GPT / OpenAI",
+        "model": "GPT-5-6-Luna-Standard",
+        "executionScope": "company"
+      },
+      "speech": {
+        "configured": true,
+        "name": "火山 Flash ASR",
+        "identity": {
+          "adapterVersion": "volc-flash-asr/1",
+          "model": "volc.seedasr.auc",
+          "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+        }
+      }
+    }
+  },
+  "state": "completed",
+  "runError": null,
+  "samples": [
+    {
+      "sampleId": "N06",
+      "route": "non_speech_mixed_commands",
+      "status": "complete",
+      "exactRangeUs": {
+        "startUs": 1090000,
+        "endUs": 7803000
+      },
+      "renderRangeUs": {
+        "startUs": 1120000,
+        "endUs": 7800000
+      },
+      "usableInUs": 1120000,
+      "usableOutUs": 7800000,
+      "pendingReasons": [],
+      "warnings": [
+        "模型端点未给出可精确到帧的数值；已按明确观察到的 formal 状态终点保守取 8.803s，原始响应保留"
+      ],
+      "failure": null,
+      "voiceType": "no"
+    }
+  ]
+}

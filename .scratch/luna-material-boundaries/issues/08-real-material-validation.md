@@ -303,3 +303,11 @@ node scripts/luna-08-report.ts
 - 双端口令（N05、N07）正确跳过粗定位与端点复核，口令端偏移为零；单端口令（N06）仅尾部走视觉内缩。容量 60 后 N05 不再 `capacity_exceeded`。
 - **N06 暴露真实歧义**：素材开头有两次「三二一」，ASR 只给第一次，规则取了 1.09s，而人工认为开拍在 3.88s。需要后续按“最后一次开拍口令”择取，或保留人工确认。
 - 报告：`docs/verification/luna-08-n04-n08-validation/report-commands.md`。原片与生产库未改变。本票仍 `Execution: claimed`。
+
+2026-11-17 多次开拍口令（不关机重录）修正与 N06 复验（run `luna08-n06-20261117-04`）：
+
+- 用户确认：现场偶尔第一次口令没开成，不关闭重录会再喊一次，因此同一素材可能有两条开拍口令。
+- 规则改为取“停拍口令之前最后一次开拍口令”；停拍口令取该次开拍之后的第一条。补充粤语「嚟」（「来」）作为完整开拍变体。
+- N06 复验：路由 `non_speech_mixed_commands`，入点由 `1.090s` 修正为 `3.450s`，出点 `7.803s`；对照人工 `3.880–8.110`，入/出误差从 `-2.790 / -0.407` 降到 `-0.430 / -0.307`。
+- 回归：policy、decision、automatic-boundary、workflow、boundary-facts、luna-boundary-contract 全部通过；typecheck 与定向 ESLint 通过。
+- 报告更新：`docs/verification/luna-08-n04-n08-validation/report-commands.md`；证据 `real-run-retake2/`。原片与生产库未改变。

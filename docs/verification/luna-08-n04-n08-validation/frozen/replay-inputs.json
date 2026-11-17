@@ -2,19 +2,9 @@
   "version": "luna08-replay-inputs/1",
   "samples": [
     {
-      "sampleId": "N05",
-      "voice": "no",
-      "durationUs": 12955011
-    },
-    {
       "sampleId": "N06",
       "voice": "no",
       "durationUs": 9989955
-    },
-    {
-      "sampleId": "N07",
-      "voice": "no",
-      "durationUs": 6636667
     }
   ]
 }

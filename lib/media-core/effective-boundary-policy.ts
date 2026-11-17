@@ -239,8 +239,9 @@ function plain(text: string): string {
  * 这些在孤立成句时视为完整口令；普通「好」「可以」仍不裁切。
  */
 function commandKind(text: string): 'start' | 'end' | null {
-  // 「三秒走」是「三二一走」的常见 ASR 误听；只在完整孤立成句时接受。
-  if (/^(?:(?:321|三二一|三秒|3|三)(?:action|开始|开拍|开始拍摄|start|go|走|开|来|跑)|action|开拍|开始拍摄)$/.test(text)) {
+  // 「三秒走」是「三二一走」的常见 ASR 误听；「嚟」是粤语「来」的字形。
+  // 都只在完整孤立成句时接受。
+  if (/^(?:(?:321|三二一|三秒|3|三)(?:action|开始|开拍|开始拍摄|start|go|走|开|来|嚟|跑)|action|开拍|开始拍摄)$/.test(text)) {
     return 'start';
   }
   if (/^(?:(?:ok|好)?cut(?:ok)?|停止拍摄|结束拍摄|停机|咔|咔了|卡|卡了|ok|好的ok)$/.test(text)) return 'end';

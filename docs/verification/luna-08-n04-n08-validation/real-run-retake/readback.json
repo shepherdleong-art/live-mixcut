@@ -1,0 +1,603 @@
+{
+  "version": "luna08-readback/1",
+  "viewRevision": 8,
+  "items": [
+    {
+      "sampleId": "N06",
+      "assetId": "6b437841-d12e-438e-b1e0-45f245cfd428",
+      "bindingId": "b714b230-d7e2-4692-8e2f-7a12ca88a78c",
+      "contentFingerprint": "sha256:f97087796aa0da36523783eb0fcfb3c1d4f208254fafd803d67de757cbd2e405",
+      "voiceType": "no",
+      "voiceTypeSource": "manual",
+      "usableInUs": 1120000,
+      "usableOutUs": 7800000,
+      "usableRangeOrigin": "automatic",
+      "rangeStatus": null,
+      "automaticBoundary": {
+        "status": "automatic",
+        "startUs": 1120000,
+        "endUs": 7800000,
+        "evidence": {
+          "startReason": "开拍口令「三 二 一 开」结束后开始",
+          "endReason": "出点复核未给稳定数值，按观察到的 formal 状态终点保守取段，再向内保留 1 秒",
+          "startEvidence": [
+            "Luna 粗定位"
+          ],
+          "endEvidence": [],
+          "usedAudioEvidence": true,
+          "reviewed": false
+        },
+        "raw": null,
+        "corrections": [
+          "模型端点未给出可精确到帧的数值；已按明确观察到的 formal 状态终点保守取 8.803s，原始响应保留"
+        ],
+        "automaticFacts": {
+          "method": "luna-boundary-facts/1",
+          "status": "complete",
+          "route": "non_speech_mixed_commands",
+          "durationUs": 9935000,
+          "coarseLocation": {
+            "status": "complete",
+            "method": "luna-coarse/1",
+            "rangeUs": {
+              "startUs": 1100000,
+              "endUs": 7600000
+            },
+            "rangeStatus": "confident",
+            "reference": {
+              "kind": "coarse_location",
+              "method": "luna-coarse/1",
+              "cacheKey": "b4faa30dbda3738ab823ca6882c9f31ff176e4ac473271e75396b5b0af137dfe"
+            },
+            "message": null
+          },
+          "startReview": {
+            "status": "not_required",
+            "method": null,
+            "windowUs": null,
+            "endpointUs": null,
+            "reference": null,
+            "message": "开拍口令已确定入点"
+          },
+          "endReview": {
+            "status": "complete",
+            "method": "luna-edge-review/1",
+            "windowUs": {
+              "startUs": 6100000,
+              "endUs": 9935000
+            },
+            "endpointUs": 8803000,
+            "uncertaintyUs": {
+              "startUs": 8803000,
+              "endUs": 8903000
+            },
+            "resolution": "observed_formal_edge",
+            "reference": {
+              "kind": "end_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "24c97bb1f510ebaf325653c21dc533c59ceee98ebee34f93e98fb42e8c3b01f0"
+            },
+            "message": "模型端点未给出可精确到帧的数值；已按明确观察到的 formal 状态终点保守取 8.803s，原始响应保留"
+          },
+          "reviewedRangeUs": {
+            "startUs": 1090000,
+            "endUs": 8803000
+          },
+          "asr": {
+            "status": "complete",
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "530a126f02c71f999de2aea7ab8f3112d93c76af5d46bf343cf383c9256b282e"
+            },
+            "wordRangeUs": null,
+            "cleaned": null,
+            "message": null
+          },
+          "commands": {
+            "start": {
+              "kind": "start",
+              "text": "三 二 一 开",
+              "startUs": 290000,
+              "endUs": 1090000,
+              "reference": {
+                "kind": "asr",
+                "method": "source-speech-clean/1+volc-flash-asr/1",
+                "cacheKey": "530a126f02c71f999de2aea7ab8f3112d93c76af5d46bf343cf383c9256b282e"
+              }
+            },
+            "end": null
+          },
+          "edges": {
+            "start": {
+              "source": "filming_command",
+              "status": "resolved",
+              "basisUs": 1090000,
+              "offsetUs": 0,
+              "finalUs": 1090000,
+              "reference": {
+                "kind": "asr",
+                "method": "source-speech-clean/1+volc-flash-asr/1",
+                "cacheKey": "530a126f02c71f999de2aea7ab8f3112d93c76af5d46bf343cf383c9256b282e"
+              },
+              "reason": "开拍口令「三 二 一 开」结束后开始"
+            },
+            "end": {
+              "source": "visual_review_inset",
+              "status": "resolved",
+              "basisUs": 8803000,
+              "offsetUs": -1000000,
+              "finalUs": 7803000,
+              "reference": {
+                "kind": "end_review",
+                "method": "luna-edge-review/1",
+                "cacheKey": "24c97bb1f510ebaf325653c21dc533c59ceee98ebee34f93e98fb42e8c3b01f0"
+              },
+              "reason": "出点复核未给稳定数值，按观察到的 formal 状态终点保守取段，再向内保留 1 秒"
+            }
+          },
+          "finalRangeUs": {
+            "startUs": 1090000,
+            "endUs": 7803000
+          },
+          "renderRangeUs": {
+            "startUs": 1120000,
+            "endUs": 7800000
+          },
+          "audio": {
+            "status": "transcribed",
+            "checked": true,
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "530a126f02c71f999de2aea7ab8f3112d93c76af5d46bf343cf383c9256b282e"
+            },
+            "message": "已识别声音"
+          },
+          "pendingReasons": [],
+          "warnings": [
+            "模型端点未给出可精确到帧的数值；已按明确观察到的 formal 状态终点保守取 8.803s，原始响应保留"
+          ],
+          "failure": null,
+          "cacheIdentity": {
+            "method": "formula-luna-binding-final/6",
+            "projectTaskScope": "project:2106d9e2-9593-4ac5-8062-6df97c5c743b",
+            "contentFingerprint": "sha256:f97087796aa0da36523783eb0fcfb3c1d4f208254fafd803d67de757cbd2e405",
+            "videoStream": {
+              "startUs": 0,
+              "endUs": 9935000,
+              "durationUs": 9935000,
+              "frameRate": 59.989934574735784,
+              "variableFrameRate": false
+            },
+            "provider": {
+              "id": "gpt",
+              "model": "GPT-5-6-Luna-Standard",
+              "executionScope": "company"
+            },
+            "methods": {
+              "coarse": "luna-coarse/1",
+              "startReview": null,
+              "endReview": "luna-edge-review/1",
+              "prompt": "luna-edge-prompt/3",
+              "sampling": "luna-boundary-sampling/1",
+              "motion": "luna-motion-block-ransac-partial-affine/1",
+              "parser": "luna-boundary-parser/6",
+              "asr": "source-speech-clean/1+volc-flash-asr/1"
+            }
+          },
+          "bindingInputs": {
+            "method": "automatic-boundary-inputs/2",
+            "speechType": "non_speech",
+            "speechTypeSource": "manual",
+            "plannedLine": null,
+            "asrCleaningMethod": null,
+            "manualRangeRevision": null
+          }
+        }
+      },
+      "automaticFacts": {
+        "method": "luna-boundary-facts/1",
+        "status": "complete",
+        "route": "non_speech_mixed_commands",
+        "durationUs": 9935000,
+        "coarseLocation": {
+          "status": "complete",
+          "method": "luna-coarse/1",
+          "rangeUs": {
+            "startUs": 1100000,
+            "endUs": 7600000
+          },
+          "rangeStatus": "confident",
+          "reference": {
+            "kind": "coarse_location",
+            "method": "luna-coarse/1",
+            "cacheKey": "b4faa30dbda3738ab823ca6882c9f31ff176e4ac473271e75396b5b0af137dfe"
+          },
+          "message": null
+        },
+        "startReview": {
+          "status": "not_required",
+          "method": null,
+          "windowUs": null,
+          "endpointUs": null,
+          "reference": null,
+          "message": "开拍口令已确定入点"
+        },
+        "endReview": {
+          "status": "complete",
+          "method": "luna-edge-review/1",
+          "windowUs": {
+            "startUs": 6100000,
+            "endUs": 9935000
+          },
+          "endpointUs": 8803000,
+          "uncertaintyUs": {
+            "startUs": 8803000,
+            "endUs": 8903000
+          },
+          "resolution": "observed_formal_edge",
+          "reference": {
+            "kind": "end_review",
+            "method": "luna-edge-review/1",
+            "cacheKey": "24c97bb1f510ebaf325653c21dc533c59ceee98ebee34f93e98fb42e8c3b01f0"
+          },
+          "message": "模型端点未给出可精确到帧的数值；已按明确观察到的 formal 状态终点保守取 8.803s，原始响应保留"
+        },
+        "reviewedRangeUs": {
+          "startUs": 1090000,
+          "endUs": 8803000
+        },
+        "asr": {
+          "status": "complete",
+          "reference": {
+            "kind": "asr",
+            "method": "source-speech-clean/1+volc-flash-asr/1",
+            "cacheKey": "530a126f02c71f999de2aea7ab8f3112d93c76af5d46bf343cf383c9256b282e"
+          },
+          "wordRangeUs": null,
+          "cleaned": null,
+          "message": null
+        },
+        "commands": {
+          "start": {
+            "kind": "start",
+            "text": "三 二 一 开",
+            "startUs": 290000,
+            "endUs": 1090000,
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "530a126f02c71f999de2aea7ab8f3112d93c76af5d46bf343cf383c9256b282e"
+            }
+          },
+          "end": null
+        },
+        "edges": {
+          "start": {
+            "source": "filming_command",
+            "status": "resolved",
+            "basisUs": 1090000,
+            "offsetUs": 0,
+            "finalUs": 1090000,
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "530a126f02c71f999de2aea7ab8f3112d93c76af5d46bf343cf383c9256b282e"
+            },
+            "reason": "开拍口令「三 二 一 开」结束后开始"
+          },
+          "end": {
+            "source": "visual_review_inset",
+            "status": "resolved",
+            "basisUs": 8803000,
+            "offsetUs": -1000000,
+            "finalUs": 7803000,
+            "reference": {
+              "kind": "end_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "24c97bb1f510ebaf325653c21dc533c59ceee98ebee34f93e98fb42e8c3b01f0"
+            },
+            "reason": "出点复核未给稳定数值，按观察到的 formal 状态终点保守取段，再向内保留 1 秒"
+          }
+        },
+        "finalRangeUs": {
+          "startUs": 1090000,
+          "endUs": 7803000
+        },
+        "renderRangeUs": {
+          "startUs": 1120000,
+          "endUs": 7800000
+        },
+        "audio": {
+          "status": "transcribed",
+          "checked": true,
+          "reference": {
+            "kind": "asr",
+            "method": "source-speech-clean/1+volc-flash-asr/1",
+            "cacheKey": "530a126f02c71f999de2aea7ab8f3112d93c76af5d46bf343cf383c9256b282e"
+          },
+          "message": "已识别声音"
+        },
+        "pendingReasons": [],
+        "warnings": [
+          "模型端点未给出可精确到帧的数值；已按明确观察到的 formal 状态终点保守取 8.803s，原始响应保留"
+        ],
+        "failure": null,
+        "cacheIdentity": {
+          "method": "formula-luna-binding-final/6",
+          "projectTaskScope": "project:2106d9e2-9593-4ac5-8062-6df97c5c743b",
+          "contentFingerprint": "sha256:f97087796aa0da36523783eb0fcfb3c1d4f208254fafd803d67de757cbd2e405",
+          "videoStream": {
+            "startUs": 0,
+            "endUs": 9935000,
+            "durationUs": 9935000,
+            "frameRate": 59.989934574735784,
+            "variableFrameRate": false
+          },
+          "provider": {
+            "id": "gpt",
+            "model": "GPT-5-6-Luna-Standard",
+            "executionScope": "company"
+          },
+          "methods": {
+            "coarse": "luna-coarse/1",
+            "startReview": null,
+            "endReview": "luna-edge-review/1",
+            "prompt": "luna-edge-prompt/3",
+            "sampling": "luna-boundary-sampling/1",
+            "motion": "luna-motion-block-ransac-partial-affine/1",
+            "parser": "luna-boundary-parser/6",
+            "asr": "source-speech-clean/1+volc-flash-asr/1"
+          }
+        },
+        "bindingInputs": {
+          "method": "automatic-boundary-inputs/2",
+          "speechType": "non_speech",
+          "speechTypeSource": "manual",
+          "plannedLine": null,
+          "asrCleaningMethod": null,
+          "manualRangeRevision": null
+        }
+      },
+      "analysis": {
+        "id": "86210b59-648b-4bca-94e1-c90c9c49d2ba",
+        "durationUs": 10038526,
+        "usableInUs": 1120000,
+        "usableOutUs": 7800000,
+        "description": "画面展示木质咖啡柜及其内部电器，人物打开抽屉并将食品包装放入后展示收纳空间。",
+        "action": {
+          "description": "人物拉开咖啡柜下方抽屉，展示抽屉内部的收纳空间。",
+          "seen": true,
+          "kind": "discrete",
+          "startUs": 3750000,
+          "doneUs": 4750000,
+          "endUs": 7125000,
+          "prepUs": [
+            0,
+            3500000
+          ],
+          "reason": "第16帧人物的手开始伸向抽屉把手，随后第18帧抽屉开始被拉开，第20帧已完全打开。",
+          "stepUs": 250000
+        },
+        "boundary": {
+          "status": "automatic",
+          "startUs": 1120000,
+          "endUs": 7800000,
+          "evidence": {
+            "startReason": "开拍口令「三 二 一 开」结束后开始",
+            "endReason": "出点复核未给稳定数值，按观察到的 formal 状态终点保守取段，再向内保留 1 秒",
+            "startEvidence": [
+              "Luna 粗定位"
+            ],
+            "endEvidence": [],
+            "usedAudioEvidence": true,
+            "reviewed": false
+          },
+          "raw": null,
+          "corrections": [
+            "模型端点未给出可精确到帧的数值；已按明确观察到的 formal 状态终点保守取 8.803s，原始响应保留"
+          ],
+          "automaticFacts": {
+            "method": "luna-boundary-facts/1",
+            "status": "complete",
+            "route": "non_speech_mixed_commands",
+            "durationUs": 9935000,
+            "coarseLocation": {
+              "status": "complete",
+              "method": "luna-coarse/1",
+              "rangeUs": {
+                "startUs": 1100000,
+                "endUs": 7600000
+              },
+              "rangeStatus": "confident",
+              "reference": {
+                "kind": "coarse_location",
+                "method": "luna-coarse/1",
+                "cacheKey": "b4faa30dbda3738ab823ca6882c9f31ff176e4ac473271e75396b5b0af137dfe"
+              },
+              "message": null
+            },
+            "startReview": {
+              "status": "not_required",
+              "method": null,
+              "windowUs": null,
+              "endpointUs": null,
+              "reference": null,
+              "message": "开拍口令已确定入点"
+            },
+            "endReview": {
+              "status": "complete",
+              "method": "luna-edge-review/1",
+              "windowUs": {
+                "startUs": 6100000,
+                "endUs": 9935000
+              },
+              "endpointUs": 8803000,
+              "uncertaintyUs": {
+                "startUs": 8803000,
+                "endUs": 8903000
+              },
+              "resolution": "observed_formal_edge",
+              "reference": {
+                "kind": "end_review",
+                "method": "luna-edge-review/1",
+                "cacheKey": "24c97bb1f510ebaf325653c21dc533c59ceee98ebee34f93e98fb42e8c3b01f0"
+              },
+              "message": "模型端点未给出可精确到帧的数值；已按明确观察到的 formal 状态终点保守取 8.803s，原始响应保留"
+            },
+            "reviewedRangeUs": {
+              "startUs": 1090000,
+              "endUs": 8803000
+            },
+            "asr": {
+              "status": "complete",
+              "reference": {
+                "kind": "asr",
+                "method": "source-speech-clean/1+volc-flash-asr/1",
+                "cacheKey": "530a126f02c71f999de2aea7ab8f3112d93c76af5d46bf343cf383c9256b282e"
+              },
+              "wordRangeUs": null,
+              "cleaned": null,
+              "message": null
+            },
+            "commands": {
+              "start": {
+                "kind": "start",
+                "text": "三 二 一 开",
+                "startUs": 290000,
+                "endUs": 1090000,
+                "reference": {
+                  "kind": "asr",
+                  "method": "source-speech-clean/1+volc-flash-asr/1",
+                  "cacheKey": "530a126f02c71f999de2aea7ab8f3112d93c76af5d46bf343cf383c9256b282e"
+                }
+              },
+              "end": null
+            },
+            "edges": {
+              "start": {
+                "source": "filming_command",
+                "status": "resolved",
+                "basisUs": 1090000,
+                "offsetUs": 0,
+                "finalUs": 1090000,
+                "reference": {
+                  "kind": "asr",
+                  "method": "source-speech-clean/1+volc-flash-asr/1",
+                  "cacheKey": "530a126f02c71f999de2aea7ab8f3112d93c76af5d46bf343cf383c9256b282e"
+                },
+                "reason": "开拍口令「三 二 一 开」结束后开始"
+              },
+              "end": {
+                "source": "visual_review_inset",
+                "status": "resolved",
+                "basisUs": 8803000,
+                "offsetUs": -1000000,
+                "finalUs": 7803000,
+                "reference": {
+                  "kind": "end_review",
+                  "method": "luna-edge-review/1",
+                  "cacheKey": "24c97bb1f510ebaf325653c21dc533c59ceee98ebee34f93e98fb42e8c3b01f0"
+                },
+                "reason": "出点复核未给稳定数值，按观察到的 formal 状态终点保守取段，再向内保留 1 秒"
+              }
+            },
+            "finalRangeUs": {
+              "startUs": 1090000,
+              "endUs": 7803000
+            },
+            "renderRangeUs": {
+              "startUs": 1120000,
+              "endUs": 7800000
+            },
+            "audio": {
+              "status": "transcribed",
+              "checked": true,
+              "reference": {
+                "kind": "asr",
+                "method": "source-speech-clean/1+volc-flash-asr/1",
+                "cacheKey": "530a126f02c71f999de2aea7ab8f3112d93c76af5d46bf343cf383c9256b282e"
+              },
+              "message": "已识别声音"
+            },
+            "pendingReasons": [],
+            "warnings": [
+              "模型端点未给出可精确到帧的数值；已按明确观察到的 formal 状态终点保守取 8.803s，原始响应保留"
+            ],
+            "failure": null,
+            "cacheIdentity": {
+              "method": "formula-luna-binding-final/6",
+              "projectTaskScope": "project:2106d9e2-9593-4ac5-8062-6df97c5c743b",
+              "contentFingerprint": "sha256:f97087796aa0da36523783eb0fcfb3c1d4f208254fafd803d67de757cbd2e405",
+              "videoStream": {
+                "startUs": 0,
+                "endUs": 9935000,
+                "durationUs": 9935000,
+                "frameRate": 59.989934574735784,
+                "variableFrameRate": false
+              },
+              "provider": {
+                "id": "gpt",
+                "model": "GPT-5-6-Luna-Standard",
+                "executionScope": "company"
+              },
+              "methods": {
+                "coarse": "luna-coarse/1",
+                "startReview": null,
+                "endReview": "luna-edge-review/1",
+                "prompt": "luna-edge-prompt/3",
+                "sampling": "luna-boundary-sampling/1",
+                "motion": "luna-motion-block-ransac-partial-affine/1",
+                "parser": "luna-boundary-parser/6",
+                "asr": "source-speech-clean/1+volc-flash-asr/1"
+              }
+            },
+            "bindingInputs": {
+              "method": "automatic-boundary-inputs/2",
+              "speechType": "non_speech",
+              "speechTypeSource": "manual",
+              "plannedLine": null,
+              "asrCleaningMethod": null,
+              "manualRangeRevision": null
+            }
+          }
+        },
+        "boundaryVersion": "luna_boundary_facts",
+        "boundaryIssues": [],
+        "legacy": false,
+        "coverFrameTimesUs": [
+          0,
+          4750000,
+          7000000
+        ]
+      },
+      "speechReference": null,
+      "speech": "no",
+      "description": "画面展示木质咖啡柜及其内部电器，人物打开抽屉并将食品包装放入后展示收纳空间。",
+      "folders": [
+        "atmosphere_opening",
+        "selling_process"
+      ],
+      "classification": {
+        "status": "assigned",
+        "folders": [
+          "atmosphere_opening",
+          "selling_process"
+        ],
+        "rejected": [],
+        "reason": null,
+        "method": "folders/2",
+        "source": "vision",
+        "analysisId": "86210b59-648b-4bca-94e1-c90c9c49d2ba",
+        "provider": {
+          "id": "gpt",
+          "name": "GPT / OpenAI",
+          "model": "GPT-5-6-Luna-Standard"
+        },
+        "updatedAt": "2026-11-17T13:26:22.733Z"
+      },
+      "stale": false
+    }
+  ]
+}

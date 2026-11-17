@@ -1,0 +1,89 @@
+{
+  "version": "luna08-provider-usage/1",
+  "usageStartedAt": "2026-11-17T13:29:35.915Z",
+  "usageEventRows": [
+    {
+      "eventKey": "llm-call:0c4e5f7b-b06d-4747-8bdb-8bb9564f5a04",
+      "status": "recorded",
+      "ownerInstanceId": "usage-146c25c5-74f0-4904-b31a-60a328c745ae",
+      "snapshotJson": "{\"schemaVersion\":1,\"provider\":{\"providerTable\":\"script_providers\",\"providerId\":\"gpt\",\"providerName\":\"GPT / OpenAI\",\"providerType\":\"openai-compatible\",\"executionScope\":\"company\",\"apiStyle\":\"openai-compatible\",\"configuredModel\":\"GPT-5-6-Luna-Standard\",\"requestModel\":\"GPT-5-6-Luna-Standard\",\"baseUrl\":\"http://127.0.0.1:4001\"},\"coreModelKey\":\"company-gpt-5-6-luna\",\"pricingVersion\":\"core-usage-pricing-2026-09-30\",\"priceComponents\":[{\"key\":\"request\",\"unit\":\"request\",\"unitPriceMicros\":20000,\"priceScale\":1}],\"startedAt\":\"2026-11-17T13:29:44.643Z\",\"projectId\":\"\",\"refType\":\"llm_call\",\"refId\":\"0c4e5f7b-b06d-4747-8bdb-8bb9564f5a04\"}",
+      "usageJson": "{\"quantity\":{\"uncachedInputTokens\":26190,\"cachedReadTokens\":0,\"outputTokens\":519},\"callCount\":1,\"category\":\"llm_vision\",\"detail\":{\"source\":\"openai-compatible\",\"estimated\":false,\"promptTokens\":26190,\"completionTokens\":519,\"uncachedInputTokens\":26190,\"cachedReadTokens\":0,\"outputTokens\":519,\"rawUsage\":{\"completion_tokens\":519,\"prompt_tokens\":26190,\"total_tokens\":26709,\"completion_tokens_details\":{\"audio_tokens\":0,\"reasoning_tokens\":0,\"text_tokens\":0,\"image_tokens\":0},\"prompt_tokens_details\":{\"audio_tokens\":0,\"cached_tokens\":0,\"text_tokens\":0,\"image_tokens\":0},\"usage_semantic\":\"openai\",\"usage_source\":\"anthropic\",\"input_tokens\":26190,\"output_tokens\":0,\"claude_cache_creation_5_m_tokens\":0,\"claude_cache_creation_1_h_tokens\":0}}}",
+      "projectId": "",
+      "refType": "llm_call",
+      "refId": "0c4e5f7b-b06d-4747-8bdb-8bb9564f5a04",
+      "errorMessage": null,
+      "createdAt": "2026-11-17T13:29:44.644Z",
+      "updatedAt": "2026-11-17T13:30:08.069Z"
+    },
+    {
+      "eventKey": "llm-call:7e8f4b2f-201a-42f3-800e-7f2a3d73c245",
+      "status": "recorded",
+      "ownerInstanceId": "usage-146c25c5-74f0-4904-b31a-60a328c745ae",
+      "snapshotJson": "{\"schemaVersion\":1,\"provider\":{\"providerTable\":\"script_providers\",\"providerId\":\"gpt\",\"providerName\":\"GPT / OpenAI\",\"providerType\":\"openai-compatible\",\"executionScope\":\"company\",\"apiStyle\":\"openai-compatible\",\"configuredModel\":\"GPT-5-6-Luna-Standard\",\"requestModel\":\"GPT-5-6-Luna-Standard\",\"baseUrl\":\"http://127.0.0.1:4001\"},\"coreModelKey\":\"company-gpt-5-6-luna\",\"pricingVersion\":\"core-usage-pricing-2026-09-30\",\"priceComponents\":[{\"key\":\"request\",\"unit\":\"request\",\"unitPriceMicros\":20000,\"priceScale\":1}],\"startedAt\":\"2026-11-17T13:30:39.767Z\",\"projectId\":\"\",\"refType\":\"llm_call\",\"refId\":\"7e8f4b2f-201a-42f3-800e-7f2a3d73c245\"}",
+      "usageJson": "{\"quantity\":{\"uncachedInputTokens\":26759,\"cachedReadTokens\":0,\"outputTokens\":923},\"callCount\":1,\"category\":\"llm_vision\",\"detail\":{\"source\":\"openai-compatible\",\"estimated\":false,\"promptTokens\":26759,\"completionTokens\":923,\"uncachedInputTokens\":26759,\"cachedReadTokens\":0,\"outputTokens\":923,\"rawUsage\":{\"completion_tokens\":923,\"prompt_tokens\":26759,\"total_tokens\":27682,\"completion_tokens_details\":{\"audio_tokens\":0,\"reasoning_tokens\":0,\"text_tokens\":0,\"image_tokens\":0},\"prompt_tokens_details\":{\"audio_tokens\":0,\"cached_tokens\":0,\"text_tokens\":0,\"image_tokens\":0},\"usage_semantic\":\"openai\",\"usage_source\":\"anthropic\",\"input_tokens\":26759,\"output_tokens\":0,\"claude_cache_creation_5_m_tokens\":0,\"claude_cache_creation_1_h_tokens\":0}}}",
+      "projectId": "",
+      "refType": "llm_call",
+      "refId": "7e8f4b2f-201a-42f3-800e-7f2a3d73c245",
+      "errorMessage": null,
+      "createdAt": "2026-11-17T13:30:39.768Z",
+      "updatedAt": "2026-11-17T13:31:35.147Z"
+    },
+    {
+      "eventKey": "llm-call:d7e16107-098d-4293-8f7c-c8a2bc2780b0",
+      "status": "recorded",
+      "ownerInstanceId": "usage-146c25c5-74f0-4904-b31a-60a328c745ae",
+      "snapshotJson": "{\"schemaVersion\":1,\"provider\":{\"providerTable\":\"script_providers\",\"providerId\":\"gpt\",\"providerName\":\"GPT / OpenAI\",\"providerType\":\"openai-compatible\",\"executionScope\":\"company\",\"apiStyle\":\"openai-compatible\",\"configuredModel\":\"GPT-5-6-Luna-Standard\",\"requestModel\":\"GPT-5-6-Luna-Standard\",\"baseUrl\":\"http://127.0.0.1:4001\"},\"coreModelKey\":\"company-gpt-5-6-luna\",\"pricingVersion\":\"core-usage-pricing-2026-09-30\",\"priceComponents\":[{\"key\":\"request\",\"unit\":\"request\",\"unitPriceMicros\":20000,\"priceScale\":1}],\"startedAt\":\"2026-11-17T13:31:43.219Z\",\"projectId\":\"\",\"refType\":\"llm_call\",\"refId\":\"d7e16107-098d-4293-8f7c-c8a2bc2780b0\"}",
+      "usageJson": "{\"quantity\":{\"uncachedInputTokens\":28782,\"cachedReadTokens\":0,\"outputTokens\":941},\"callCount\":1,\"category\":\"llm_vision\",\"detail\":{\"source\":\"openai-compatible\",\"estimated\":false,\"promptTokens\":28782,\"completionTokens\":941,\"uncachedInputTokens\":28782,\"cachedReadTokens\":0,\"outputTokens\":941,\"rawUsage\":{\"completion_tokens\":941,\"prompt_tokens\":28782,\"total_tokens\":29723,\"completion_tokens_details\":{\"audio_tokens\":0,\"reasoning_tokens\":0,\"text_tokens\":0,\"image_tokens\":0},\"prompt_tokens_details\":{\"audio_tokens\":0,\"cached_tokens\":0,\"text_tokens\":0,\"image_tokens\":0},\"usage_semantic\":\"openai\",\"usage_source\":\"anthropic\",\"input_tokens\":28782,\"output_tokens\":0,\"claude_cache_creation_5_m_tokens\":0,\"claude_cache_creation_1_h_tokens\":0}}}",
+      "projectId": "",
+      "refType": "llm_call",
+      "refId": "d7e16107-098d-4293-8f7c-c8a2bc2780b0",
+      "errorMessage": null,
+      "createdAt": "2026-11-17T13:31:43.219Z",
+      "updatedAt": "2026-11-17T13:32:04.101Z"
+    }
+  ],
+  "usageLedgerRows": [
+    {
+      "providerId": "gpt",
+      "model": "GPT-5-6-Luna-Standard",
+      "category": "llm_vision",
+      "unit": "request",
+      "quantity": 1,
+      "callCount": 1,
+      "costMicros": 20000,
+      "detailJson": "{\"source\":\"openai-compatible\",\"estimated\":false,\"promptTokens\":26190,\"completionTokens\":519,\"uncachedInputTokens\":26190,\"cachedReadTokens\":0,\"outputTokens\":519,\"rawUsage\":{\"completion_tokens\":519,\"prompt_tokens\":26190,\"total_tokens\":26709,\"completion_tokens_details\":{\"audio_tokens\":0,\"reasoning_tokens\":0,\"text_tokens\":0,\"image_tokens\":0},\"prompt_tokens_details\":{\"audio_tokens\":0,\"cached_tokens\":0,\"text_tokens\":0,\"image_tokens\":0},\"usage_semantic\":\"openai\",\"usage_source\":\"anthropic\",\"input_tokens\":26190,\"output_tokens\":0,\"claude_cache_creation_5_m_tokens\":0,\"claude_cache_creation_1_h_tokens\":0},\"priceComponents\":[{\"key\":\"request\",\"unit\":\"request\",\"quantity\":1,\"unitPriceMicros\":20000,\"priceScale\":1,\"componentCostMicros\":20000}]}",
+      "projectId": "",
+      "refType": "llm_call",
+      "refId": "0c4e5f7b-b06d-4747-8bdb-8bb9564f5a04",
+      "createdAt": "2026-11-17T13:30:08.069Z"
+    },
+    {
+      "providerId": "gpt",
+      "model": "GPT-5-6-Luna-Standard",
+      "category": "llm_vision",
+      "unit": "request",
+      "quantity": 1,
+      "callCount": 1,
+      "costMicros": 20000,
+      "detailJson": "{\"source\":\"openai-compatible\",\"estimated\":false,\"promptTokens\":26759,\"completionTokens\":923,\"uncachedInputTokens\":26759,\"cachedReadTokens\":0,\"outputTokens\":923,\"rawUsage\":{\"completion_tokens\":923,\"prompt_tokens\":26759,\"total_tokens\":27682,\"completion_tokens_details\":{\"audio_tokens\":0,\"reasoning_tokens\":0,\"text_tokens\":0,\"image_tokens\":0},\"prompt_tokens_details\":{\"audio_tokens\":0,\"cached_tokens\":0,\"text_tokens\":0,\"image_tokens\":0},\"usage_semantic\":\"openai\",\"usage_source\":\"anthropic\",\"input_tokens\":26759,\"output_tokens\":0,\"claude_cache_creation_5_m_tokens\":0,\"claude_cache_creation_1_h_tokens\":0},\"priceComponents\":[{\"key\":\"request\",\"unit\":\"request\",\"quantity\":1,\"unitPriceMicros\":20000,\"priceScale\":1,\"componentCostMicros\":20000}]}",
+      "projectId": "",
+      "refType": "llm_call",
+      "refId": "7e8f4b2f-201a-42f3-800e-7f2a3d73c245",
+      "createdAt": "2026-11-17T13:31:35.146Z"
+    },
+    {
+      "providerId": "gpt",
+      "model": "GPT-5-6-Luna-Standard",
+      "category": "llm_vision",
+      "unit": "request",
+      "quantity": 1,
+      "callCount": 1,
+      "costMicros": 20000,
+      "detailJson": "{\"source\":\"openai-compatible\",\"estimated\":false,\"promptTokens\":28782,\"completionTokens\":941,\"uncachedInputTokens\":28782,\"cachedReadTokens\":0,\"outputTokens\":941,\"rawUsage\":{\"completion_tokens\":941,\"prompt_tokens\":28782,\"total_tokens\":29723,\"completion_tokens_details\":{\"audio_tokens\":0,\"reasoning_tokens\":0,\"text_tokens\":0,\"image_tokens\":0},\"prompt_tokens_details\":{\"audio_tokens\":0,\"cached_tokens\":0,\"text_tokens\":0,\"image_tokens\":0},\"usage_semantic\":\"openai\",\"usage_source\":\"anthropic\",\"input_tokens\":28782,\"output_tokens\":0,\"claude_cache_creation_5_m_tokens\":0,\"claude_cache_creation_1_h_tokens\":0},\"priceComponents\":[{\"key\":\"request\",\"unit\":\"request\",\"quantity\":1,\"unitPriceMicros\":20000,\"priceScale\":1,\"componentCostMicros\":20000}]}",
+      "projectId": "",
+      "refType": "llm_call",
+      "refId": "d7e16107-098d-4293-8f7c-c8a2bc2780b0",
+      "createdAt": "2026-11-17T13:32:04.101Z"
+    }
+  ]
+}

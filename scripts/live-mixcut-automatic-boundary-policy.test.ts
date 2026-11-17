@@ -31,6 +31,8 @@ assert.deepEqual(bounds(range([word('三', 0.2, 0.4), word('二', 0.6, 0.8), wor
   [1_800_000, 9 * US], '「三二一来」是完整开拍口令');
 assert.deepEqual(bounds(range([word('三秒走', 0.2, 1.0)])), [1_000_000, 9 * US],
   '「三秒走」是「三二一走」的常见误听');
+assert.deepEqual(bounds(range([word('三二一嚟', 0.2, 1.0)])), [1_000_000, 9 * US],
+  '「嚟」是粤语「来」，也是完整开拍口令');
 const retake = range([
   word('三', 0.29, 0.49), word('二', 0.57, 0.69), word('一', 0.73, 0.89), word('开', 0.89, 1.09),
   word('三', 2.81, 2.97), word('二', 3.01, 3.13), word('一', 3.13, 3.29), word('来', 3.41, 3.45),

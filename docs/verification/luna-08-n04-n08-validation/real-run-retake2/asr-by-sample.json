@@ -1,0 +1,81 @@
+{
+  "version": "luna08-asr-run/1",
+  "samples": {
+    "N06": [
+      {
+        "id": "ddcd58f2-9655-49b7-ad01-084f75c6f218",
+        "contentFingerprint": "sha256:f97087796aa0da36523783eb0fcfb3c1d4f208254fafd803d67de757cbd2e405",
+        "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+        "mediaDurationUs": 10038526,
+        "status": "transcribed",
+        "transcript": {
+          "text": "三二一开，哎哎，三二一嚟。嗯。",
+          "words": [
+            {
+              "text": "三",
+              "startUs": 290000,
+              "endUs": 490000
+            },
+            {
+              "text": "二",
+              "startUs": 570000,
+              "endUs": 690000
+            },
+            {
+              "text": "一",
+              "startUs": 730000,
+              "endUs": 890000
+            },
+            {
+              "text": "开",
+              "startUs": 890000,
+              "endUs": 1090000
+            },
+            {
+              "text": "哎",
+              "startUs": 2130000,
+              "endUs": 2170000
+            },
+            {
+              "text": "哎",
+              "startUs": 2450000,
+              "endUs": 2490000
+            },
+            {
+              "text": "三",
+              "startUs": 2810000,
+              "endUs": 2970000
+            },
+            {
+              "text": "二",
+              "startUs": 3010000,
+              "endUs": 3130000
+            },
+            {
+              "text": "一",
+              "startUs": 3130000,
+              "endUs": 3290000
+            },
+            {
+              "text": "嚟",
+              "startUs": 3410000,
+              "endUs": 3450000
+            },
+            {
+              "text": "嗯",
+              "startUs": 8690000,
+              "endUs": 8970000
+            }
+          ],
+          "transcriptionIdentity": {
+            "adapterVersion": "volc-flash-asr/1",
+            "model": "volc.seedasr.auc",
+            "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+          }
+        },
+        "transcriptSha256": "5ef3c7eb2c93a5d4af68af3b33c336fa63e1e35651446a4041c095e85a677f8d",
+        "createdAt": "2026-11-17T13:29:38.462Z"
+      }
+    ]
+  }
+}
