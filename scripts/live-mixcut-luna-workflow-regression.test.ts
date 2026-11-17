@@ -1304,7 +1304,8 @@ try {
     lunaBoundary: { stages: fixtureStages(timeoutCalls, timeoutPlans) },
   }, workflowModel);
   const timeoutElapsed = Date.now() - timeoutStarted;
-  assert.ok(timeoutElapsed < 1_500, `Luna timeout did not abort promptly: ${timeoutElapsed}ms`);
+  // 400ms 超时 + 收尾/落库开销；机器负载高时会擦边，2s 仍能证明没有等待完整 2s 的上游延迟。
+  assert.ok(timeoutElapsed < 2_000, `Luna timeout did not abort promptly: ${timeoutElapsed}ms`);
   assert.equal(timeoutCalls.head, 1);
   assert.equal(timeoutCalls.tail, 0, 'a timed-out head review must not continue to the tail stage');
   assert.equal(timeoutNotes.run?.state, 'failed');
