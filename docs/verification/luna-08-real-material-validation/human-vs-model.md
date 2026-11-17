@@ -1,7 +1,7 @@
 # Luna 08 人工标签与真实模型对比
 
 日期：2026-11-17
-人工标签：`annotation/human-labels.frozen.json`（11 条，用户口头确认“基本OK”）
+人工标签：`annotation/human-labels.frozen.json`（11 条；用户确认“基本OK”，随后更正 N07 为非口播、N05 开拍口令为“321走”）
 对比对象：run 11 真实 Luna 响应；`/6` 列为 parser/final `/6` 确定性后处理
 判定阈值：单端偏差 ≤ 0.15s 记为 ok，超过即视为误裁或残留
 
@@ -34,12 +34,19 @@
 ## 未覆盖
 
 - N05／N06／N07（口令组合）、N04（静止／自然起落幅）、N08（极短）在本批没有对应的真实模型输出，只有人工标签，未参与误差计算。
-- N07 的候选用途是“非口播”，但人工口播判断为 yes；以人工判断为准，候选分类待复核。
-- N05 正式状态说明写“开头讲了321”，而口令候选是“三秒走”，两者不一致，保留原值待复核。
+
+## 人工更正
+
+2026-11-17 用户更正两项，已写入冻结标签：
+
+- N07：`onCameraSpeech` 由 `yes` 改为 `no`（该镜头不是口播）。
+- N05：开拍口令由 ASR 候选“三秒走”改为用户确认的“321走”；词级时间沿用该口令的 380–1060ms，未改动。
+
+两处更正不影响上表误差（这两个样本本批没有真实模型输出）。
 
 ## 数据
 
 - 人工标签：`annotation/human-labels.frozen.json`、`annotation/human-labels.filled.csv`
-- 冻结哈希：json `3d8beaa1…c6cb9f`，csv `649717ca…0f0e05`
+- 冻结哈希：json `ec558cca…d112eb`，csv `ab6fc7a9…85669b`（更正后）
 - 对比原始：`.cache/human-vs-model.json`（未入库）
 - 促销：仅话术示例“林氏家居双十一，XX沙发只需这个价！”，`countsAsRealRecall=no`，不计算召回率。

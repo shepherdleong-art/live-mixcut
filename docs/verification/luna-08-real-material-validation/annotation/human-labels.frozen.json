@@ -1,12 +1,9 @@
 {
   "version": "luna08-human-labels/1",
   "frozenAt": "2026-11-17T16:45:00+08:00",
-  "reviewer": "用户口头确认（“基本OK”）",
+  "reviewer": "用户口头确认并更正（2026-11-17）",
   "confirmationBasis": "checklist-static.html 逐条核对后口头确认；未逐字段二次签字",
-  "knownDiscrepancies": [
-    "N05 formalStateDescription 写“开头讲了321”，但口令候选为“三秒走”；两者保留原值，待人工复核。",
-    "N07 用途标签为 nonvoice-end-only，但人工口播判断为 yes（口播）；以人工判断为准，分类标签待复核。"
-  ],
+  "knownDiscrepancies": [],
   "sourceDraft": "Edge localStorage 085511.log（2026-11-17）",
   "acceptedExistingHumanReferences": {
     "count": 2,
@@ -102,7 +99,7 @@
       "formalStateDescription": "开头讲了321，然后才开始跳。结尾说了好的cut，那就不要了",
       "startCommands": [
         {
-          "text": "三秒走",
+          "text": "321走",
           "startMs": 380,
           "endMs": 1060
         }
@@ -150,7 +147,7 @@
       "title": "仅停拍口令",
       "file": "N07.mp4",
       "durationSec": 6.636667,
-      "onCameraSpeech": "yes",
+      "onCameraSpeech": "no",
       "inSec": 1.96,
       "outSec": 5.28,
       "formalStateDescription": "开头321来。结尾OK",
@@ -261,6 +258,22 @@
       "source": "仅话术示例（无视频）",
       "countsAsRealRecall": false,
       "reason": "明确双十一促销语境与价格利益；暂无真实促销视频素材，只作话术参考，不计算促销召回率。"
+    }
+  ],
+  "corrections": [
+    {
+      "sampleId": "N07",
+      "field": "onCameraSpeech",
+      "from": "yes",
+      "to": "no",
+      "note": "用户确认 N07 不是口播。"
+    },
+    {
+      "sampleId": "N05",
+      "field": "startCommands[0].text",
+      "from": "三秒走",
+      "to": "321走",
+      "note": "用户确认开拍口令为“321走”；保留 ASR 词级时间 380–1060ms。"
     }
   ]
 }
