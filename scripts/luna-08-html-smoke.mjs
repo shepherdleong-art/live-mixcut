@@ -6,8 +6,9 @@ import { chromium } from 'playwright';
 const evidenceRoot = path.resolve(
   process.env.LUNA08_EVIDENCE_DIR ?? 'docs/verification/luna-08-real-material-validation',
 );
-const runId = process.env.LUNA08_ACCEPTED_RUN_ID ?? 'luna08-20261117-08';
+const runId = process.env.LUNA08_ACCEPTED_RUN_ID ?? 'luna08-20261117-09';
 const rerunRoot = path.join(evidenceRoot, 'real-run', `authorized-${runId}`);
+const expectedVideoCount = Number(process.env.LUNA08_EXPECTED_HTML_VIDEOS ?? 34);
 
 const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
@@ -51,7 +52,7 @@ await page.screenshot({
 });
 await browser.close();
 
-const passed = result.videoCount === 22
+const passed = result.videoCount === expectedVideoCount
   && result.metadataLoadedCount === result.videoCount
   && result.errorCount === 0
   && pageErrors.length === 0

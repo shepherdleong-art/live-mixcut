@@ -1,0 +1,110 @@
+{
+  "version": "luna08-run-diagnostics/1",
+  "runId": "luna08-20261117-09",
+  "s02": {
+    "rawHeadEndpointUs": 0,
+    "exactStartUs": 1000000,
+    "exactEndUs": 6503000,
+    "renderRangeUs": {
+      "startUs": 1000000,
+      "endUs": 6480000
+    },
+    "warnings": [],
+    "noDoubleTrim": true
+  },
+  "s03": {
+    "status": "complete",
+    "coarseRangeUs": {
+      "startUs": 0,
+      "endUs": 8936667
+    },
+    "head": {
+      "status": "complete",
+      "endpointUs": 0
+    },
+    "tail": {
+      "decision": "trim",
+      "status": "complete",
+      "endpointUs": 8803000,
+      "uncertaintyUs": {
+        "startUs": 8803000,
+        "endUs": 8903000
+      },
+      "resolution": null
+    },
+    "transition": {
+      "before": {
+        "state": "formal",
+        "endUs": 8703000
+      },
+      "uncertain": {
+        "state": "uncertain",
+        "startUs": 8703000,
+        "endUs": 8803000
+      },
+      "after": {
+        "state": "release",
+        "startUs": 8803000
+      }
+    },
+    "conservativeBasisFromObservationsUs": 8703000,
+    "expectedConservativeExactRangeUs": {
+      "startUs": 1000000,
+      "endUs": 7703000
+    },
+    "expectedConservativeRenderRangeUs": {
+      "startUs": 1000000,
+      "endUs": 7680000
+    },
+    "actualExactRangeUs": {
+      "startUs": 1000000,
+      "endUs": 7803000
+    },
+    "actualRenderRangeUs": {
+      "startUs": 1000000,
+      "endUs": 7800000
+    },
+    "boundedBranchApplied": false,
+    "boundedBranchRejectedBecause": [
+      "model decision is trim, not uncertain",
+      "observation uncertainty 8.703–8.803s differs from boundary.uncertaintySec 8.803–8.903s"
+    ]
+  },
+  "s04": {
+    "status": "needs_evidence",
+    "coarseRangeUs": {
+      "startUs": 0,
+      "endUs": 6803333
+    },
+    "headStatus": "failed",
+    "headFailure": {
+      "code": "provider_failed",
+      "message": "GPT / OpenAI (openai-compatible) 请求失败（HTTP 502）：上游未提供可安全识别的原因"
+    },
+    "tailStatus": "complete",
+    "tailEndpointUs": 6403000,
+    "tailUncertaintyUs": {
+      "startUs": 6303000,
+      "endUs": 6503000
+    },
+    "finalRangeUs": null,
+    "renderRangeUs": null,
+    "pendingReasons": [
+      "入点复核未完成"
+    ],
+    "failClosedWithoutFabricatedRange": true,
+    "expectedConditionalBoundedRangeUs": {
+      "headBasisUs": 900000,
+      "exactRangeUs": {
+        "startUs": 1900000,
+        "endUs": 5303000
+      },
+      "renderRangeUs": {
+        "startUs": 1920000,
+        "endUs": 5280000
+      },
+      "applicable": false,
+      "reason": "head review returned HTTP 502 before setup -> uncertain -> formal observations"
+    }
+  }
+}
