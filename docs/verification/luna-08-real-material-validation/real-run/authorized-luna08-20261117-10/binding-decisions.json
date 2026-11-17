@@ -1,0 +1,1166 @@
+{
+  "version": "luna08-binding-decisions/1",
+  "decisions": [
+    {
+      "id": "8330fd03-790b-4e62-9437-017930ecc00c",
+      "collectionId": "93622cc7-9a74-49e1-9444-85e9c18ab8f2",
+      "bindingId": "a417b71a-68ab-4b1b-9fa0-9b9b18ee46d4",
+      "contentFingerprint": "sha256:e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e",
+      "inputFingerprint": "e5ef79ab0eadf4097682f5eea213955f72e60e935149423e4ee669ce2bb8b554",
+      "revision": 1,
+      "decisionKey": "5454730f320396f7a85c2dca0afdb4dddb9c9a02a7fc4e5505db113f467d8fac",
+      "factsJson": "{\"method\":\"luna-boundary-facts/1\",\"status\":\"complete\",\"route\":\"non_speech_visual_inset\",\"durationUs\":6803333,\"coarseLocation\":{\"status\":\"complete\",\"method\":\"luna-coarse/1\",\"rangeUs\":{\"startUs\":0,\"endUs\":6803333},\"rangeStatus\":\"confident\",\"reference\":{\"kind\":\"coarse_location\",\"method\":\"luna-coarse/1\",\"cacheKey\":\"4a3abcb4bc1f8b601350771c1a8d2aeaa1e952118d26d150172c92ffafed0739\"},\"message\":null},\"startReview\":{\"status\":\"complete\",\"method\":\"luna-edge-review/1\",\"windowUs\":{\"startUs\":0,\"endUs\":3000000},\"endpointUs\":0,\"uncertaintyUs\":{\"startUs\":0,\"endUs\":0},\"resolution\":null,\"reference\":{\"kind\":\"start_review\",\"method\":\"luna-edge-review/1\",\"cacheKey\":\"4b502bacce9497bc997ffb68c524c26bcb4fa18183e9cc3d4ad09023e9c038b4\"},\"message\":null},\"endReview\":{\"status\":\"complete\",\"method\":\"luna-edge-review/1\",\"windowUs\":{\"startUs\":3800000,\"endUs\":6803333},\"endpointUs\":6303000,\"uncertaintyUs\":{\"startUs\":6303000,\"endUs\":6403000},\"resolution\":\"bounded_uncertainty\",\"reference\":{\"kind\":\"end_review\",\"method\":\"luna-edge-review/1\",\"cacheKey\":\"a9d8fdcf53157ee383ae973d6b34b8b13d1197dff7fe65585fad9a132751a1e6\"},\"message\":\"模型端点不确定；已按相邻清晰状态保守定在 6.303s，原始响应与 6.303–6.403s 不确定区间保留\"},\"reviewedRangeUs\":{\"startUs\":0,\"endUs\":6303000},\"asr\":{\"status\":\"complete\",\"reference\":null,\"wordRangeUs\":null,\"cleaned\":null,\"message\":\"已检查声音，未检测到人声\"},\"commands\":{\"start\":null,\"end\":null},\"edges\":{\"start\":{\"source\":\"visual_review_inset\",\"status\":\"resolved\",\"basisUs\":0,\"offsetUs\":1000000,\"finalUs\":1000000,\"reference\":{\"kind\":\"start_review\",\"method\":\"luna-edge-review/1\",\"cacheKey\":\"4b502bacce9497bc997ffb68c524c26bcb4fa18183e9cc3d4ad09023e9c038b4\"},\"reason\":\"按 Luna 复核入点向内保留 1 秒\"},\"end\":{\"source\":\"visual_review_inset\",\"status\":\"resolved\",\"basisUs\":6303000,\"offsetUs\":-1000000,\"finalUs\":5303000,\"reference\":{\"kind\":\"end_review\",\"method\":\"luna-edge-review/1\",\"cacheKey\":\"a9d8fdcf53157ee383ae973d6b34b8b13d1197dff7fe65585fad9a132751a1e6\"},\"reason\":\"出点复核不确定，按不确定区间前侧的正式状态终点保守取段，再向内保留 1 秒\"}},\"finalRangeUs\":{\"startUs\":1000000,\"endUs\":5303000},\"renderRangeUs\":{\"startUs\":1000000,\"endUs\":5280000},\"audio\":{\"status\":\"no_speech\",\"checked\":true,\"reference\":null,\"message\":\"已检查声音，未检测到人声\"},\"pendingReasons\":[],\"warnings\":[\"模型端点不确定；已按相邻清晰状态保守定在 6.303s，原始响应与 6.303–6.403s 不确定区间保留\"],\"failure\":null,\"cacheIdentity\":{\"method\":\"formula-luna-binding-final/4\",\"projectTaskScope\":\"project:5ceb81fc-53e0-4202-9601-6b7834829527\",\"contentFingerprint\":\"sha256:e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e\",\"videoStream\":{\"startUs\":0,\"endUs\":6803333,\"durationUs\":6803333,\"frameRate\":59.97060264576188,\"variableFrameRate\":false},\"provider\":{\"id\":\"gpt\",\"model\":\"GPT-5-6-Luna-Standard\",\"executionScope\":\"company\"},\"methods\":{\"coarse\":\"luna-coarse/1\",\"startReview\":\"luna-edge-review/1\",\"endReview\":\"luna-edge-review/1\",\"prompt\":\"luna-edge-prompt/3\",\"sampling\":\"luna-boundary-sampling/1\",\"motion\":\"luna-motion-block-ransac-partial-affine/1\",\"parser\":\"luna-boundary-parser/4\",\"asr\":null}},\"bindingInputs\":{\"method\":\"automatic-boundary-inputs/2\",\"speechType\":\"non_speech\",\"speechTypeSource\":\"manual\",\"plannedLine\":null,\"asrCleaningMethod\":null,\"manualRangeRevision\":null}}",
+      "analysisId": "5ee928a1-57f2-40cb-9fdf-000eb058957e",
+      "createdAt": "2026-11-17T05:53:29.269Z",
+      "facts": {
+        "method": "luna-boundary-facts/1",
+        "status": "complete",
+        "route": "non_speech_visual_inset",
+        "durationUs": 6803333,
+        "coarseLocation": {
+          "status": "complete",
+          "method": "luna-coarse/1",
+          "rangeUs": {
+            "startUs": 0,
+            "endUs": 6803333
+          },
+          "rangeStatus": "confident",
+          "reference": {
+            "kind": "coarse_location",
+            "method": "luna-coarse/1",
+            "cacheKey": "4a3abcb4bc1f8b601350771c1a8d2aeaa1e952118d26d150172c92ffafed0739"
+          },
+          "message": null
+        },
+        "startReview": {
+          "status": "complete",
+          "method": "luna-edge-review/1",
+          "windowUs": {
+            "startUs": 0,
+            "endUs": 3000000
+          },
+          "endpointUs": 0,
+          "uncertaintyUs": {
+            "startUs": 0,
+            "endUs": 0
+          },
+          "resolution": null,
+          "reference": {
+            "kind": "start_review",
+            "method": "luna-edge-review/1",
+            "cacheKey": "4b502bacce9497bc997ffb68c524c26bcb4fa18183e9cc3d4ad09023e9c038b4"
+          },
+          "message": null
+        },
+        "endReview": {
+          "status": "complete",
+          "method": "luna-edge-review/1",
+          "windowUs": {
+            "startUs": 3800000,
+            "endUs": 6803333
+          },
+          "endpointUs": 6303000,
+          "uncertaintyUs": {
+            "startUs": 6303000,
+            "endUs": 6403000
+          },
+          "resolution": "bounded_uncertainty",
+          "reference": {
+            "kind": "end_review",
+            "method": "luna-edge-review/1",
+            "cacheKey": "a9d8fdcf53157ee383ae973d6b34b8b13d1197dff7fe65585fad9a132751a1e6"
+          },
+          "message": "模型端点不确定；已按相邻清晰状态保守定在 6.303s，原始响应与 6.303–6.403s 不确定区间保留"
+        },
+        "reviewedRangeUs": {
+          "startUs": 0,
+          "endUs": 6303000
+        },
+        "asr": {
+          "status": "complete",
+          "reference": null,
+          "wordRangeUs": null,
+          "cleaned": null,
+          "message": "已检查声音，未检测到人声"
+        },
+        "commands": {
+          "start": null,
+          "end": null
+        },
+        "edges": {
+          "start": {
+            "source": "visual_review_inset",
+            "status": "resolved",
+            "basisUs": 0,
+            "offsetUs": 1000000,
+            "finalUs": 1000000,
+            "reference": {
+              "kind": "start_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "4b502bacce9497bc997ffb68c524c26bcb4fa18183e9cc3d4ad09023e9c038b4"
+            },
+            "reason": "按 Luna 复核入点向内保留 1 秒"
+          },
+          "end": {
+            "source": "visual_review_inset",
+            "status": "resolved",
+            "basisUs": 6303000,
+            "offsetUs": -1000000,
+            "finalUs": 5303000,
+            "reference": {
+              "kind": "end_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "a9d8fdcf53157ee383ae973d6b34b8b13d1197dff7fe65585fad9a132751a1e6"
+            },
+            "reason": "出点复核不确定，按不确定区间前侧的正式状态终点保守取段，再向内保留 1 秒"
+          }
+        },
+        "finalRangeUs": {
+          "startUs": 1000000,
+          "endUs": 5303000
+        },
+        "renderRangeUs": {
+          "startUs": 1000000,
+          "endUs": 5280000
+        },
+        "audio": {
+          "status": "no_speech",
+          "checked": true,
+          "reference": null,
+          "message": "已检查声音，未检测到人声"
+        },
+        "pendingReasons": [],
+        "warnings": [
+          "模型端点不确定；已按相邻清晰状态保守定在 6.303s，原始响应与 6.303–6.403s 不确定区间保留"
+        ],
+        "failure": null,
+        "cacheIdentity": {
+          "method": "formula-luna-binding-final/4",
+          "projectTaskScope": "project:5ceb81fc-53e0-4202-9601-6b7834829527",
+          "contentFingerprint": "sha256:e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e",
+          "videoStream": {
+            "startUs": 0,
+            "endUs": 6803333,
+            "durationUs": 6803333,
+            "frameRate": 59.97060264576188,
+            "variableFrameRate": false
+          },
+          "provider": {
+            "id": "gpt",
+            "model": "GPT-5-6-Luna-Standard",
+            "executionScope": "company"
+          },
+          "methods": {
+            "coarse": "luna-coarse/1",
+            "startReview": "luna-edge-review/1",
+            "endReview": "luna-edge-review/1",
+            "prompt": "luna-edge-prompt/3",
+            "sampling": "luna-boundary-sampling/1",
+            "motion": "luna-motion-block-ransac-partial-affine/1",
+            "parser": "luna-boundary-parser/4",
+            "asr": null
+          }
+        },
+        "bindingInputs": {
+          "method": "automatic-boundary-inputs/2",
+          "speechType": "non_speech",
+          "speechTypeSource": "manual",
+          "plannedLine": null,
+          "asrCleaningMethod": null,
+          "manualRangeRevision": null
+        }
+      }
+    },
+    {
+      "id": "bbe231df-131b-4a36-a0e0-24d8b626b4bc",
+      "collectionId": "93622cc7-9a74-49e1-9444-85e9c18ab8f2",
+      "bindingId": "32de668c-7550-4e73-89c1-15580f7e71ae",
+      "contentFingerprint": "sha256:2e2250d6bc978da739c4c8f33faf190edb96e80329c8a62747775c2ef56a29da",
+      "inputFingerprint": "03f07b41de717a86d492bd9c12ae0f2a99d1f5c7459cc09a22ae06f6e496547a",
+      "revision": 1,
+      "decisionKey": "bfa1c4cc5b0b91ad749155434623ecdbab8ca8da97608599f0f0e32074d9afca",
+      "factsJson": "{\"method\":\"luna-boundary-facts/1\",\"status\":\"complete\",\"route\":\"speech_asr\",\"durationUs\":7680000,\"coarseLocation\":{\"status\":\"not_required\",\"method\":null,\"rangeUs\":null,\"rangeStatus\":null,\"reference\":null,\"message\":\"当前分流不需要 Luna 视觉阶段\"},\"startReview\":{\"status\":\"not_required\",\"method\":null,\"windowUs\":null,\"endpointUs\":null,\"reference\":null,\"message\":\"开拍口令已确定入点\"},\"endReview\":{\"status\":\"not_required\",\"method\":null,\"windowUs\":null,\"endpointUs\":null,\"reference\":null,\"message\":\"当前分流不需要出点视觉复核\"},\"reviewedRangeUs\":{\"startUs\":2710000,\"endUs\":6110000},\"asr\":{\"status\":\"complete\",\"reference\":{\"kind\":\"asr\",\"method\":\"source-speech-clean/1+volc-flash-asr/1\",\"cacheKey\":\"30c2661144885289904a569ccad9db67a00ae3bc2aabe998f277314f16b81bb6\"},\"wordRangeUs\":{\"startUs\":2710000,\"endUs\":6110000},\"cleaned\":{\"text\":\"这沙发啊看着像一万块的其实你猜多少钱\",\"wordRangeUs\":{\"startUs\":2710000,\"endUs\":6110000},\"removedHead\":[\"三二一开始\"],\"removedTail\":[\"好\",\"OK\"],\"headCutEndUs\":2150000,\"tailCutStartUs\":6630000},\"message\":null},\"commands\":{\"start\":null,\"end\":null},\"edges\":{\"start\":{\"source\":\"asr_cleaned\",\"status\":\"resolved\",\"basisUs\":2710000,\"offsetUs\":200000,\"finalUs\":2510000,\"reference\":{\"kind\":\"asr\",\"method\":\"source-speech-clean/1+volc-flash-asr/1\",\"cacheKey\":\"30c2661144885289904a569ccad9db67a00ae3bc2aabe998f277314f16b81bb6\"},\"reason\":\"正式台词起点前保留 0.2 秒\"},\"end\":{\"source\":\"asr_cleaned\",\"status\":\"resolved\",\"basisUs\":6110000,\"offsetUs\":-200000,\"finalUs\":6310000,\"reference\":{\"kind\":\"asr\",\"method\":\"source-speech-clean/1+volc-flash-asr/1\",\"cacheKey\":\"30c2661144885289904a569ccad9db67a00ae3bc2aabe998f277314f16b81bb6\"},\"reason\":\"正式台词终点后保留 0.2 秒\"}},\"finalRangeUs\":{\"startUs\":2510000,\"endUs\":6310000},\"renderRangeUs\":{\"startUs\":2520000,\"endUs\":6280000},\"audio\":{\"status\":\"transcribed\",\"checked\":true,\"reference\":{\"kind\":\"asr\",\"method\":\"source-speech-clean/1+volc-flash-asr/1\",\"cacheKey\":\"30c2661144885289904a569ccad9db67a00ae3bc2aabe998f277314f16b81bb6\"},\"message\":\"已识别声音\"},\"pendingReasons\":[],\"warnings\":[],\"failure\":null,\"cacheIdentity\":{\"method\":\"formula-luna-binding-final/4\",\"projectTaskScope\":\"project:5ceb81fc-53e0-4202-9601-6b7834829527\",\"contentFingerprint\":\"sha256:2e2250d6bc978da739c4c8f33faf190edb96e80329c8a62747775c2ef56a29da\",\"videoStream\":{\"startUs\":0,\"endUs\":7680000,\"durationUs\":7680000,\"frameRate\":50,\"variableFrameRate\":null},\"provider\":{\"id\":\"asr:volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"executionScope\":\"local\"},\"methods\":{\"coarse\":null,\"startReview\":null,\"endReview\":null,\"prompt\":null,\"sampling\":null,\"motion\":null,\"parser\":null,\"asr\":\"source-speech-clean/1+volc-flash-asr/1\"}},\"bindingInputs\":{\"method\":\"automatic-boundary-inputs/2\",\"speechType\":\"speech\",\"speechTypeSource\":\"manual\",\"plannedLine\":null,\"asrCleaningMethod\":\"source-speech-clean/1\",\"manualRangeRevision\":null}}",
+      "analysisId": "2bdabaee-df96-4202-8628-d6ca27f1041d",
+      "createdAt": "2026-11-17T05:53:29.517Z",
+      "facts": {
+        "method": "luna-boundary-facts/1",
+        "status": "complete",
+        "route": "speech_asr",
+        "durationUs": 7680000,
+        "coarseLocation": {
+          "status": "not_required",
+          "method": null,
+          "rangeUs": null,
+          "rangeStatus": null,
+          "reference": null,
+          "message": "当前分流不需要 Luna 视觉阶段"
+        },
+        "startReview": {
+          "status": "not_required",
+          "method": null,
+          "windowUs": null,
+          "endpointUs": null,
+          "reference": null,
+          "message": "开拍口令已确定入点"
+        },
+        "endReview": {
+          "status": "not_required",
+          "method": null,
+          "windowUs": null,
+          "endpointUs": null,
+          "reference": null,
+          "message": "当前分流不需要出点视觉复核"
+        },
+        "reviewedRangeUs": {
+          "startUs": 2710000,
+          "endUs": 6110000
+        },
+        "asr": {
+          "status": "complete",
+          "reference": {
+            "kind": "asr",
+            "method": "source-speech-clean/1+volc-flash-asr/1",
+            "cacheKey": "30c2661144885289904a569ccad9db67a00ae3bc2aabe998f277314f16b81bb6"
+          },
+          "wordRangeUs": {
+            "startUs": 2710000,
+            "endUs": 6110000
+          },
+          "cleaned": {
+            "text": "这沙发啊看着像一万块的其实你猜多少钱",
+            "wordRangeUs": {
+              "startUs": 2710000,
+              "endUs": 6110000
+            },
+            "removedHead": [
+              "三二一开始"
+            ],
+            "removedTail": [
+              "好",
+              "OK"
+            ],
+            "headCutEndUs": 2150000,
+            "tailCutStartUs": 6630000
+          },
+          "message": null
+        },
+        "commands": {
+          "start": null,
+          "end": null
+        },
+        "edges": {
+          "start": {
+            "source": "asr_cleaned",
+            "status": "resolved",
+            "basisUs": 2710000,
+            "offsetUs": 200000,
+            "finalUs": 2510000,
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "30c2661144885289904a569ccad9db67a00ae3bc2aabe998f277314f16b81bb6"
+            },
+            "reason": "正式台词起点前保留 0.2 秒"
+          },
+          "end": {
+            "source": "asr_cleaned",
+            "status": "resolved",
+            "basisUs": 6110000,
+            "offsetUs": -200000,
+            "finalUs": 6310000,
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "30c2661144885289904a569ccad9db67a00ae3bc2aabe998f277314f16b81bb6"
+            },
+            "reason": "正式台词终点后保留 0.2 秒"
+          }
+        },
+        "finalRangeUs": {
+          "startUs": 2510000,
+          "endUs": 6310000
+        },
+        "renderRangeUs": {
+          "startUs": 2520000,
+          "endUs": 6280000
+        },
+        "audio": {
+          "status": "transcribed",
+          "checked": true,
+          "reference": {
+            "kind": "asr",
+            "method": "source-speech-clean/1+volc-flash-asr/1",
+            "cacheKey": "30c2661144885289904a569ccad9db67a00ae3bc2aabe998f277314f16b81bb6"
+          },
+          "message": "已识别声音"
+        },
+        "pendingReasons": [],
+        "warnings": [],
+        "failure": null,
+        "cacheIdentity": {
+          "method": "formula-luna-binding-final/4",
+          "projectTaskScope": "project:5ceb81fc-53e0-4202-9601-6b7834829527",
+          "contentFingerprint": "sha256:2e2250d6bc978da739c4c8f33faf190edb96e80329c8a62747775c2ef56a29da",
+          "videoStream": {
+            "startUs": 0,
+            "endUs": 7680000,
+            "durationUs": 7680000,
+            "frameRate": 50,
+            "variableFrameRate": null
+          },
+          "provider": {
+            "id": "asr:volc-flash-asr/1",
+            "model": "volc.seedasr.auc",
+            "executionScope": "local"
+          },
+          "methods": {
+            "coarse": null,
+            "startReview": null,
+            "endReview": null,
+            "prompt": null,
+            "sampling": null,
+            "motion": null,
+            "parser": null,
+            "asr": "source-speech-clean/1+volc-flash-asr/1"
+          }
+        },
+        "bindingInputs": {
+          "method": "automatic-boundary-inputs/2",
+          "speechType": "speech",
+          "speechTypeSource": "manual",
+          "plannedLine": null,
+          "asrCleaningMethod": "source-speech-clean/1",
+          "manualRangeRevision": null
+        }
+      }
+    },
+    {
+      "id": "597cb848-4ef2-488a-8501-404790ee6062",
+      "collectionId": "93622cc7-9a74-49e1-9444-85e9c18ab8f2",
+      "bindingId": "40d165e5-fdfb-46b0-9288-e3bf9184ff44",
+      "contentFingerprint": "sha256:de378ecf0138529ef209f875a816bea79510405ab071f7f83885c5d77e35024e",
+      "inputFingerprint": "cb6a33f57fc55c79fc35809896066be361c74dc4177c764005878c78a5d41903",
+      "revision": 1,
+      "decisionKey": "055f80d17ccc493571b8563a5132dd8267fc908a95382c337476b36ec42bb8cb",
+      "factsJson": "{\"method\":\"luna-boundary-facts/1\",\"status\":\"complete\",\"route\":\"speech_asr\",\"durationUs\":6720000,\"coarseLocation\":{\"status\":\"not_required\",\"method\":null,\"rangeUs\":null,\"rangeStatus\":null,\"reference\":null,\"message\":\"当前分流不需要 Luna 视觉阶段\"},\"startReview\":{\"status\":\"not_required\",\"method\":null,\"windowUs\":null,\"endpointUs\":null,\"reference\":null,\"message\":\"开拍口令已确定入点\"},\"endReview\":{\"status\":\"not_required\",\"method\":null,\"windowUs\":null,\"endpointUs\":null,\"reference\":null,\"message\":\"当前分流不需要出点视觉复核\"},\"reviewedRangeUs\":{\"startUs\":2280000,\"endUs\":4920000},\"asr\":{\"status\":\"complete\",\"reference\":{\"kind\":\"asr\",\"method\":\"source-speech-clean/1+volc-flash-asr/1\",\"cacheKey\":\"9e797056ed52af6bc0e857150c6167dfdde23494188185e667610298cee287b2\"},\"wordRangeUs\":{\"startUs\":2280000,\"endUs\":4920000},\"cleaned\":{\"text\":\"买沙发踩过坑的先别划走\",\"wordRangeUs\":{\"startUs\":2280000,\"endUs\":4920000},\"removedHead\":[\"三二一开始\"],\"removedTail\":[\"OK\"],\"headCutEndUs\":1960000,\"tailCutStartUs\":6170000},\"message\":null},\"commands\":{\"start\":null,\"end\":null},\"edges\":{\"start\":{\"source\":\"asr_cleaned\",\"status\":\"resolved\",\"basisUs\":2280000,\"offsetUs\":200000,\"finalUs\":2080000,\"reference\":{\"kind\":\"asr\",\"method\":\"source-speech-clean/1+volc-flash-asr/1\",\"cacheKey\":\"9e797056ed52af6bc0e857150c6167dfdde23494188185e667610298cee287b2\"},\"reason\":\"正式台词起点前保留 0.2 秒\"},\"end\":{\"source\":\"asr_cleaned\",\"status\":\"resolved\",\"basisUs\":4920000,\"offsetUs\":-200000,\"finalUs\":5120000,\"reference\":{\"kind\":\"asr\",\"method\":\"source-speech-clean/1+volc-flash-asr/1\",\"cacheKey\":\"9e797056ed52af6bc0e857150c6167dfdde23494188185e667610298cee287b2\"},\"reason\":\"正式台词终点后保留 0.2 秒\"}},\"finalRangeUs\":{\"startUs\":2080000,\"endUs\":5120000},\"renderRangeUs\":{\"startUs\":2080000,\"endUs\":5120000},\"audio\":{\"status\":\"transcribed\",\"checked\":true,\"reference\":{\"kind\":\"asr\",\"method\":\"source-speech-clean/1+volc-flash-asr/1\",\"cacheKey\":\"9e797056ed52af6bc0e857150c6167dfdde23494188185e667610298cee287b2\"},\"message\":\"已识别声音\"},\"pendingReasons\":[],\"warnings\":[],\"failure\":null,\"cacheIdentity\":{\"method\":\"formula-luna-binding-final/4\",\"projectTaskScope\":\"project:5ceb81fc-53e0-4202-9601-6b7834829527\",\"contentFingerprint\":\"sha256:de378ecf0138529ef209f875a816bea79510405ab071f7f83885c5d77e35024e\",\"videoStream\":{\"startUs\":0,\"endUs\":6720000,\"durationUs\":6720000,\"frameRate\":50,\"variableFrameRate\":null},\"provider\":{\"id\":\"asr:volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"executionScope\":\"local\"},\"methods\":{\"coarse\":null,\"startReview\":null,\"endReview\":null,\"prompt\":null,\"sampling\":null,\"motion\":null,\"parser\":null,\"asr\":\"source-speech-clean/1+volc-flash-asr/1\"}},\"bindingInputs\":{\"method\":\"automatic-boundary-inputs/2\",\"speechType\":\"speech\",\"speechTypeSource\":\"manual\",\"plannedLine\":null,\"asrCleaningMethod\":\"source-speech-clean/1\",\"manualRangeRevision\":null}}",
+      "analysisId": "eb880b6d-d8c5-43ac-9c4a-546232e83b72",
+      "createdAt": "2026-11-17T05:53:29.735Z",
+      "facts": {
+        "method": "luna-boundary-facts/1",
+        "status": "complete",
+        "route": "speech_asr",
+        "durationUs": 6720000,
+        "coarseLocation": {
+          "status": "not_required",
+          "method": null,
+          "rangeUs": null,
+          "rangeStatus": null,
+          "reference": null,
+          "message": "当前分流不需要 Luna 视觉阶段"
+        },
+        "startReview": {
+          "status": "not_required",
+          "method": null,
+          "windowUs": null,
+          "endpointUs": null,
+          "reference": null,
+          "message": "开拍口令已确定入点"
+        },
+        "endReview": {
+          "status": "not_required",
+          "method": null,
+          "windowUs": null,
+          "endpointUs": null,
+          "reference": null,
+          "message": "当前分流不需要出点视觉复核"
+        },
+        "reviewedRangeUs": {
+          "startUs": 2280000,
+          "endUs": 4920000
+        },
+        "asr": {
+          "status": "complete",
+          "reference": {
+            "kind": "asr",
+            "method": "source-speech-clean/1+volc-flash-asr/1",
+            "cacheKey": "9e797056ed52af6bc0e857150c6167dfdde23494188185e667610298cee287b2"
+          },
+          "wordRangeUs": {
+            "startUs": 2280000,
+            "endUs": 4920000
+          },
+          "cleaned": {
+            "text": "买沙发踩过坑的先别划走",
+            "wordRangeUs": {
+              "startUs": 2280000,
+              "endUs": 4920000
+            },
+            "removedHead": [
+              "三二一开始"
+            ],
+            "removedTail": [
+              "OK"
+            ],
+            "headCutEndUs": 1960000,
+            "tailCutStartUs": 6170000
+          },
+          "message": null
+        },
+        "commands": {
+          "start": null,
+          "end": null
+        },
+        "edges": {
+          "start": {
+            "source": "asr_cleaned",
+            "status": "resolved",
+            "basisUs": 2280000,
+            "offsetUs": 200000,
+            "finalUs": 2080000,
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "9e797056ed52af6bc0e857150c6167dfdde23494188185e667610298cee287b2"
+            },
+            "reason": "正式台词起点前保留 0.2 秒"
+          },
+          "end": {
+            "source": "asr_cleaned",
+            "status": "resolved",
+            "basisUs": 4920000,
+            "offsetUs": -200000,
+            "finalUs": 5120000,
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "9e797056ed52af6bc0e857150c6167dfdde23494188185e667610298cee287b2"
+            },
+            "reason": "正式台词终点后保留 0.2 秒"
+          }
+        },
+        "finalRangeUs": {
+          "startUs": 2080000,
+          "endUs": 5120000
+        },
+        "renderRangeUs": {
+          "startUs": 2080000,
+          "endUs": 5120000
+        },
+        "audio": {
+          "status": "transcribed",
+          "checked": true,
+          "reference": {
+            "kind": "asr",
+            "method": "source-speech-clean/1+volc-flash-asr/1",
+            "cacheKey": "9e797056ed52af6bc0e857150c6167dfdde23494188185e667610298cee287b2"
+          },
+          "message": "已识别声音"
+        },
+        "pendingReasons": [],
+        "warnings": [],
+        "failure": null,
+        "cacheIdentity": {
+          "method": "formula-luna-binding-final/4",
+          "projectTaskScope": "project:5ceb81fc-53e0-4202-9601-6b7834829527",
+          "contentFingerprint": "sha256:de378ecf0138529ef209f875a816bea79510405ab071f7f83885c5d77e35024e",
+          "videoStream": {
+            "startUs": 0,
+            "endUs": 6720000,
+            "durationUs": 6720000,
+            "frameRate": 50,
+            "variableFrameRate": null
+          },
+          "provider": {
+            "id": "asr:volc-flash-asr/1",
+            "model": "volc.seedasr.auc",
+            "executionScope": "local"
+          },
+          "methods": {
+            "coarse": null,
+            "startReview": null,
+            "endReview": null,
+            "prompt": null,
+            "sampling": null,
+            "motion": null,
+            "parser": null,
+            "asr": "source-speech-clean/1+volc-flash-asr/1"
+          }
+        },
+        "bindingInputs": {
+          "method": "automatic-boundary-inputs/2",
+          "speechType": "speech",
+          "speechTypeSource": "manual",
+          "plannedLine": null,
+          "asrCleaningMethod": "source-speech-clean/1",
+          "manualRangeRevision": null
+        }
+      }
+    },
+    {
+      "id": "0ffe0af9-dc1c-4890-b5e7-ae63204caf93",
+      "collectionId": "93622cc7-9a74-49e1-9444-85e9c18ab8f2",
+      "bindingId": "ba54dd7a-5bef-471c-b1c1-88a9be32f2a3",
+      "contentFingerprint": "sha256:164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f",
+      "inputFingerprint": "46a27672e8d3c9b55c7ad55c3b6f117ec30c8dcafc8583f00f532f85ab512c3f",
+      "revision": 1,
+      "decisionKey": "3562fa2917183785bfb43f4a426f30ff0306ecb0717d9cb8b24038c54e1698e9",
+      "factsJson": "{\"method\":\"luna-boundary-facts/1\",\"status\":\"complete\",\"route\":\"speech_asr\",\"durationUs\":6720000,\"coarseLocation\":{\"status\":\"not_required\",\"method\":null,\"rangeUs\":null,\"rangeStatus\":null,\"reference\":null,\"message\":\"当前分流不需要 Luna 视觉阶段\"},\"startReview\":{\"status\":\"not_required\",\"method\":null,\"windowUs\":null,\"endpointUs\":null,\"reference\":null,\"message\":\"当前分流不需要入点视觉复核\"},\"endReview\":{\"status\":\"not_required\",\"method\":null,\"windowUs\":null,\"endpointUs\":null,\"reference\":null,\"message\":\"当前分流不需要出点视觉复核\"},\"reviewedRangeUs\":{\"startUs\":1840000,\"endUs\":5200000},\"asr\":{\"status\":\"complete\",\"reference\":{\"kind\":\"asr\",\"method\":\"source-speech-clean/1+volc-flash-asr/1\",\"cacheKey\":\"5a67b880349271caf6103caf2c2f12fde45f8672f2e9068e2eba5a626a3f4b74\"},\"wordRangeUs\":{\"startUs\":1840000,\"endUs\":5200000},\"cleaned\":{\"text\":\"正在选客厅沙发的这条看完能省3000\",\"wordRangeUs\":{\"startUs\":1840000,\"endUs\":5200000},\"removedHead\":[],\"removedTail\":[],\"headCutEndUs\":null,\"tailCutStartUs\":null},\"message\":null},\"commands\":{\"start\":null,\"end\":null},\"edges\":{\"start\":{\"source\":\"asr_cleaned\",\"status\":\"resolved\",\"basisUs\":1840000,\"offsetUs\":200000,\"finalUs\":1640000,\"reference\":{\"kind\":\"asr\",\"method\":\"source-speech-clean/1+volc-flash-asr/1\",\"cacheKey\":\"5a67b880349271caf6103caf2c2f12fde45f8672f2e9068e2eba5a626a3f4b74\"},\"reason\":\"正式台词起点前保留 0.2 秒\"},\"end\":{\"source\":\"asr_cleaned\",\"status\":\"resolved\",\"basisUs\":5200000,\"offsetUs\":-200000,\"finalUs\":5400000,\"reference\":{\"kind\":\"asr\",\"method\":\"source-speech-clean/1+volc-flash-asr/1\",\"cacheKey\":\"5a67b880349271caf6103caf2c2f12fde45f8672f2e9068e2eba5a626a3f4b74\"},\"reason\":\"正式台词终点后保留 0.2 秒\"}},\"finalRangeUs\":{\"startUs\":1640000,\"endUs\":5400000},\"renderRangeUs\":{\"startUs\":1640000,\"endUs\":5400000},\"audio\":{\"status\":\"transcribed\",\"checked\":true,\"reference\":{\"kind\":\"asr\",\"method\":\"source-speech-clean/1+volc-flash-asr/1\",\"cacheKey\":\"5a67b880349271caf6103caf2c2f12fde45f8672f2e9068e2eba5a626a3f4b74\"},\"message\":\"已识别声音\"},\"pendingReasons\":[],\"warnings\":[],\"failure\":null,\"cacheIdentity\":{\"method\":\"formula-luna-binding-final/4\",\"projectTaskScope\":\"project:5ceb81fc-53e0-4202-9601-6b7834829527\",\"contentFingerprint\":\"sha256:164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f\",\"videoStream\":{\"startUs\":0,\"endUs\":6720000,\"durationUs\":6720000,\"frameRate\":50,\"variableFrameRate\":null},\"provider\":{\"id\":\"asr:volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"executionScope\":\"local\"},\"methods\":{\"coarse\":null,\"startReview\":null,\"endReview\":null,\"prompt\":null,\"sampling\":null,\"motion\":null,\"parser\":null,\"asr\":\"source-speech-clean/1+volc-flash-asr/1\"}},\"bindingInputs\":{\"method\":\"automatic-boundary-inputs/2\",\"speechType\":\"speech\",\"speechTypeSource\":\"manual\",\"plannedLine\":null,\"asrCleaningMethod\":\"source-speech-clean/1\",\"manualRangeRevision\":null}}",
+      "analysisId": "01db4a62-f750-4598-943c-0e278c29ad07",
+      "createdAt": "2026-11-17T05:53:29.956Z",
+      "facts": {
+        "method": "luna-boundary-facts/1",
+        "status": "complete",
+        "route": "speech_asr",
+        "durationUs": 6720000,
+        "coarseLocation": {
+          "status": "not_required",
+          "method": null,
+          "rangeUs": null,
+          "rangeStatus": null,
+          "reference": null,
+          "message": "当前分流不需要 Luna 视觉阶段"
+        },
+        "startReview": {
+          "status": "not_required",
+          "method": null,
+          "windowUs": null,
+          "endpointUs": null,
+          "reference": null,
+          "message": "当前分流不需要入点视觉复核"
+        },
+        "endReview": {
+          "status": "not_required",
+          "method": null,
+          "windowUs": null,
+          "endpointUs": null,
+          "reference": null,
+          "message": "当前分流不需要出点视觉复核"
+        },
+        "reviewedRangeUs": {
+          "startUs": 1840000,
+          "endUs": 5200000
+        },
+        "asr": {
+          "status": "complete",
+          "reference": {
+            "kind": "asr",
+            "method": "source-speech-clean/1+volc-flash-asr/1",
+            "cacheKey": "5a67b880349271caf6103caf2c2f12fde45f8672f2e9068e2eba5a626a3f4b74"
+          },
+          "wordRangeUs": {
+            "startUs": 1840000,
+            "endUs": 5200000
+          },
+          "cleaned": {
+            "text": "正在选客厅沙发的这条看完能省3000",
+            "wordRangeUs": {
+              "startUs": 1840000,
+              "endUs": 5200000
+            },
+            "removedHead": [],
+            "removedTail": [],
+            "headCutEndUs": null,
+            "tailCutStartUs": null
+          },
+          "message": null
+        },
+        "commands": {
+          "start": null,
+          "end": null
+        },
+        "edges": {
+          "start": {
+            "source": "asr_cleaned",
+            "status": "resolved",
+            "basisUs": 1840000,
+            "offsetUs": 200000,
+            "finalUs": 1640000,
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "5a67b880349271caf6103caf2c2f12fde45f8672f2e9068e2eba5a626a3f4b74"
+            },
+            "reason": "正式台词起点前保留 0.2 秒"
+          },
+          "end": {
+            "source": "asr_cleaned",
+            "status": "resolved",
+            "basisUs": 5200000,
+            "offsetUs": -200000,
+            "finalUs": 5400000,
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "5a67b880349271caf6103caf2c2f12fde45f8672f2e9068e2eba5a626a3f4b74"
+            },
+            "reason": "正式台词终点后保留 0.2 秒"
+          }
+        },
+        "finalRangeUs": {
+          "startUs": 1640000,
+          "endUs": 5400000
+        },
+        "renderRangeUs": {
+          "startUs": 1640000,
+          "endUs": 5400000
+        },
+        "audio": {
+          "status": "transcribed",
+          "checked": true,
+          "reference": {
+            "kind": "asr",
+            "method": "source-speech-clean/1+volc-flash-asr/1",
+            "cacheKey": "5a67b880349271caf6103caf2c2f12fde45f8672f2e9068e2eba5a626a3f4b74"
+          },
+          "message": "已识别声音"
+        },
+        "pendingReasons": [],
+        "warnings": [],
+        "failure": null,
+        "cacheIdentity": {
+          "method": "formula-luna-binding-final/4",
+          "projectTaskScope": "project:5ceb81fc-53e0-4202-9601-6b7834829527",
+          "contentFingerprint": "sha256:164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f",
+          "videoStream": {
+            "startUs": 0,
+            "endUs": 6720000,
+            "durationUs": 6720000,
+            "frameRate": 50,
+            "variableFrameRate": null
+          },
+          "provider": {
+            "id": "asr:volc-flash-asr/1",
+            "model": "volc.seedasr.auc",
+            "executionScope": "local"
+          },
+          "methods": {
+            "coarse": null,
+            "startReview": null,
+            "endReview": null,
+            "prompt": null,
+            "sampling": null,
+            "motion": null,
+            "parser": null,
+            "asr": "source-speech-clean/1+volc-flash-asr/1"
+          }
+        },
+        "bindingInputs": {
+          "method": "automatic-boundary-inputs/2",
+          "speechType": "speech",
+          "speechTypeSource": "manual",
+          "plannedLine": null,
+          "asrCleaningMethod": "source-speech-clean/1",
+          "manualRangeRevision": null
+        }
+      }
+    },
+    {
+      "id": "7964a5fd-aa43-431d-862e-6ab125b67b5f",
+      "collectionId": "93622cc7-9a74-49e1-9444-85e9c18ab8f2",
+      "bindingId": "e0b5d109-c3d2-4b50-aea8-28a34a1c4053",
+      "contentFingerprint": "sha256:8f57d9303f2d720d0ad3e345a8904ce7ece1227e830de9ed15bad35a51486e31",
+      "inputFingerprint": "7547f0ab7daa43621cd7ed2e10a6f7c81090ee86e0f727525cdee6c251a9d3be",
+      "revision": 1,
+      "decisionKey": "c38862ac2b17bc738de1ed746f2bab3853fc9c36d9b57bee012ade8987b61953",
+      "factsJson": "{\"method\":\"luna-boundary-facts/1\",\"status\":\"needs_evidence\",\"route\":\"non_speech_visual_inset\",\"durationUs\":8936667,\"coarseLocation\":{\"status\":\"complete\",\"method\":\"luna-coarse/1\",\"rangeUs\":{\"startUs\":0,\"endUs\":8936667},\"rangeStatus\":\"confident\",\"reference\":{\"kind\":\"coarse_location\",\"method\":\"luna-coarse/1\",\"cacheKey\":\"c480a087492217973f8ead26595b6a02f374aea09413a5e36d2b49481c9a7b96\"},\"message\":null},\"startReview\":{\"status\":\"complete\",\"method\":\"luna-edge-review/1\",\"windowUs\":{\"startUs\":0,\"endUs\":3000000},\"endpointUs\":0,\"uncertaintyUs\":{\"startUs\":0,\"endUs\":0},\"resolution\":null,\"reference\":{\"kind\":\"start_review\",\"method\":\"luna-edge-review/1\",\"cacheKey\":\"ccb2e0d5f128f299ce94bb9b348a838892a2edaa462e5b186c652fc7c35b5de6\"},\"message\":null},\"endReview\":{\"status\":\"uncertain\",\"method\":\"luna-edge-review/1\",\"windowUs\":{\"startUs\":5900000,\"endUs\":8936667},\"endpointUs\":null,\"uncertaintyUs\":{\"startUs\":8703000,\"endUs\":8903000},\"resolution\":null,\"reference\":{\"kind\":\"end_review\",\"method\":\"luna-edge-review/1\",\"cacheKey\":\"907b35f6e0fa4b3cf1ebfe6c9df48a2e961638a5e5f80e83330273103195c2bb\"},\"message\":\"模型明确表示端点无法确定，未生成默认范围\"},\"reviewedRangeUs\":null,\"asr\":{\"status\":\"complete\",\"reference\":{\"kind\":\"asr\",\"method\":\"source-speech-clean/1+volc-flash-asr/1\",\"cacheKey\":\"45a4a7a1e30d8a66fb06b5df475b538d71a46fa620cd2044e5c2ca81fa83f9d3\"},\"wordRangeUs\":null,\"cleaned\":null,\"message\":null},\"commands\":{\"start\":null,\"end\":null},\"edges\":{\"start\":{\"source\":\"visual_review_inset\",\"status\":\"pending\",\"basisUs\":null,\"offsetUs\":1000000,\"finalUs\":null,\"reference\":{\"kind\":\"start_review\",\"method\":\"luna-edge-review/1\",\"cacheKey\":\"ccb2e0d5f128f299ce94bb9b348a838892a2edaa462e5b186c652fc7c35b5de6\"},\"reason\":\"等待端点合成\"},\"end\":{\"source\":\"visual_review_inset\",\"status\":\"pending\",\"basisUs\":null,\"offsetUs\":-1000000,\"finalUs\":null,\"reference\":{\"kind\":\"end_review\",\"method\":\"luna-edge-review/1\",\"cacheKey\":\"907b35f6e0fa4b3cf1ebfe6c9df48a2e961638a5e5f80e83330273103195c2bb\"},\"reason\":\"出点复核未完成\"}},\"finalRangeUs\":null,\"renderRangeUs\":null,\"audio\":{\"status\":\"transcribed\",\"checked\":true,\"reference\":{\"kind\":\"asr\",\"method\":\"source-speech-clean/1+volc-flash-asr/1\",\"cacheKey\":\"45a4a7a1e30d8a66fb06b5df475b538d71a46fa620cd2044e5c2ca81fa83f9d3\"},\"message\":\"已识别声音\"},\"pendingReasons\":[\"出点复核未完成\"],\"warnings\":[],\"failure\":null,\"cacheIdentity\":{\"method\":\"formula-luna-binding-final/4\",\"projectTaskScope\":\"project:5ceb81fc-53e0-4202-9601-6b7834829527\",\"contentFingerprint\":\"sha256:8f57d9303f2d720d0ad3e345a8904ce7ece1227e830de9ed15bad35a51486e31\",\"videoStream\":{\"startUs\":0,\"endUs\":8936667,\"durationUs\":8936667,\"frameRate\":59.977620290936215,\"variableFrameRate\":false},\"provider\":{\"id\":\"gpt\",\"model\":\"GPT-5-6-Luna-Standard\",\"executionScope\":\"company\"},\"methods\":{\"coarse\":\"luna-coarse/1\",\"startReview\":\"luna-edge-review/1\",\"endReview\":\"luna-edge-review/1\",\"prompt\":\"luna-edge-prompt/3\",\"sampling\":\"luna-boundary-sampling/1\",\"motion\":\"luna-motion-block-ransac-partial-affine/1\",\"parser\":\"luna-boundary-parser/4\",\"asr\":\"source-speech-clean/1+volc-flash-asr/1\"}},\"bindingInputs\":{\"method\":\"automatic-boundary-inputs/2\",\"speechType\":\"non_speech\",\"speechTypeSource\":\"manual\",\"plannedLine\":null,\"asrCleaningMethod\":null,\"manualRangeRevision\":null}}",
+      "analysisId": "af0ce120-c0c4-4c0e-9253-c9f59a6c2fc7",
+      "createdAt": "2026-11-17T05:53:36.099Z",
+      "facts": {
+        "method": "luna-boundary-facts/1",
+        "status": "needs_evidence",
+        "route": "non_speech_visual_inset",
+        "durationUs": 8936667,
+        "coarseLocation": {
+          "status": "complete",
+          "method": "luna-coarse/1",
+          "rangeUs": {
+            "startUs": 0,
+            "endUs": 8936667
+          },
+          "rangeStatus": "confident",
+          "reference": {
+            "kind": "coarse_location",
+            "method": "luna-coarse/1",
+            "cacheKey": "c480a087492217973f8ead26595b6a02f374aea09413a5e36d2b49481c9a7b96"
+          },
+          "message": null
+        },
+        "startReview": {
+          "status": "complete",
+          "method": "luna-edge-review/1",
+          "windowUs": {
+            "startUs": 0,
+            "endUs": 3000000
+          },
+          "endpointUs": 0,
+          "uncertaintyUs": {
+            "startUs": 0,
+            "endUs": 0
+          },
+          "resolution": null,
+          "reference": {
+            "kind": "start_review",
+            "method": "luna-edge-review/1",
+            "cacheKey": "ccb2e0d5f128f299ce94bb9b348a838892a2edaa462e5b186c652fc7c35b5de6"
+          },
+          "message": null
+        },
+        "endReview": {
+          "status": "uncertain",
+          "method": "luna-edge-review/1",
+          "windowUs": {
+            "startUs": 5900000,
+            "endUs": 8936667
+          },
+          "endpointUs": null,
+          "uncertaintyUs": {
+            "startUs": 8703000,
+            "endUs": 8903000
+          },
+          "resolution": null,
+          "reference": {
+            "kind": "end_review",
+            "method": "luna-edge-review/1",
+            "cacheKey": "907b35f6e0fa4b3cf1ebfe6c9df48a2e961638a5e5f80e83330273103195c2bb"
+          },
+          "message": "模型明确表示端点无法确定，未生成默认范围"
+        },
+        "reviewedRangeUs": null,
+        "asr": {
+          "status": "complete",
+          "reference": {
+            "kind": "asr",
+            "method": "source-speech-clean/1+volc-flash-asr/1",
+            "cacheKey": "45a4a7a1e30d8a66fb06b5df475b538d71a46fa620cd2044e5c2ca81fa83f9d3"
+          },
+          "wordRangeUs": null,
+          "cleaned": null,
+          "message": null
+        },
+        "commands": {
+          "start": null,
+          "end": null
+        },
+        "edges": {
+          "start": {
+            "source": "visual_review_inset",
+            "status": "pending",
+            "basisUs": null,
+            "offsetUs": 1000000,
+            "finalUs": null,
+            "reference": {
+              "kind": "start_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "ccb2e0d5f128f299ce94bb9b348a838892a2edaa462e5b186c652fc7c35b5de6"
+            },
+            "reason": "等待端点合成"
+          },
+          "end": {
+            "source": "visual_review_inset",
+            "status": "pending",
+            "basisUs": null,
+            "offsetUs": -1000000,
+            "finalUs": null,
+            "reference": {
+              "kind": "end_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "907b35f6e0fa4b3cf1ebfe6c9df48a2e961638a5e5f80e83330273103195c2bb"
+            },
+            "reason": "出点复核未完成"
+          }
+        },
+        "finalRangeUs": null,
+        "renderRangeUs": null,
+        "audio": {
+          "status": "transcribed",
+          "checked": true,
+          "reference": {
+            "kind": "asr",
+            "method": "source-speech-clean/1+volc-flash-asr/1",
+            "cacheKey": "45a4a7a1e30d8a66fb06b5df475b538d71a46fa620cd2044e5c2ca81fa83f9d3"
+          },
+          "message": "已识别声音"
+        },
+        "pendingReasons": [
+          "出点复核未完成"
+        ],
+        "warnings": [],
+        "failure": null,
+        "cacheIdentity": {
+          "method": "formula-luna-binding-final/4",
+          "projectTaskScope": "project:5ceb81fc-53e0-4202-9601-6b7834829527",
+          "contentFingerprint": "sha256:8f57d9303f2d720d0ad3e345a8904ce7ece1227e830de9ed15bad35a51486e31",
+          "videoStream": {
+            "startUs": 0,
+            "endUs": 8936667,
+            "durationUs": 8936667,
+            "frameRate": 59.977620290936215,
+            "variableFrameRate": false
+          },
+          "provider": {
+            "id": "gpt",
+            "model": "GPT-5-6-Luna-Standard",
+            "executionScope": "company"
+          },
+          "methods": {
+            "coarse": "luna-coarse/1",
+            "startReview": "luna-edge-review/1",
+            "endReview": "luna-edge-review/1",
+            "prompt": "luna-edge-prompt/3",
+            "sampling": "luna-boundary-sampling/1",
+            "motion": "luna-motion-block-ransac-partial-affine/1",
+            "parser": "luna-boundary-parser/4",
+            "asr": "source-speech-clean/1+volc-flash-asr/1"
+          }
+        },
+        "bindingInputs": {
+          "method": "automatic-boundary-inputs/2",
+          "speechType": "non_speech",
+          "speechTypeSource": "manual",
+          "plannedLine": null,
+          "asrCleaningMethod": null,
+          "manualRangeRevision": null
+        }
+      }
+    },
+    {
+      "id": "37bb4bba-9479-4da1-83a5-997220879851",
+      "collectionId": "93622cc7-9a74-49e1-9444-85e9c18ab8f2",
+      "bindingId": "8e31e858-88d2-4c4d-8ce7-a49597cc2141",
+      "contentFingerprint": "sha256:832f22995ce02d72a494c8f3e6c84ed3480b9878ef8f26e866e9f06e90979841",
+      "inputFingerprint": "f057a61957e02ea8e188ea7886dca4cbe292cb9f37595ca1ba2847c160fddf27",
+      "revision": 1,
+      "decisionKey": "cb8ca6cc9ebe5c8a0359c059af05eec6f40dbd610c9ac7adb29a5ab511127957",
+      "factsJson": "{\"method\":\"luna-boundary-facts/1\",\"status\":\"needs_evidence\",\"route\":\"non_speech_visual_inset\",\"durationUs\":9020000,\"coarseLocation\":{\"status\":\"complete\",\"method\":\"luna-coarse/1\",\"rangeUs\":{\"startUs\":0,\"endUs\":9020000},\"rangeStatus\":\"confident\",\"reference\":{\"kind\":\"coarse_location\",\"method\":\"luna-coarse/1\",\"cacheKey\":\"7c67037cecc9fb3d842c9d74e93a818a6b4b6e345b37da54f2c0039b3ba6eb28\"},\"message\":null},\"startReview\":{\"status\":\"complete\",\"method\":\"luna-edge-review/1\",\"windowUs\":{\"startUs\":0,\"endUs\":3000000},\"endpointUs\":0,\"uncertaintyUs\":{\"startUs\":0,\"endUs\":0},\"resolution\":null,\"reference\":{\"kind\":\"start_review\",\"method\":\"luna-edge-review/1\",\"cacheKey\":\"a18d5e87916db3b1a047eaa67b4ce84de177f77122423b0ce3afefceb34b6e55\"},\"message\":null},\"endReview\":{\"status\":\"uncertain\",\"method\":\"luna-edge-review/1\",\"windowUs\":{\"startUs\":6000000,\"endUs\":9020000},\"endpointUs\":null,\"uncertaintyUs\":{\"startUs\":7700000,\"endUs\":7900000},\"resolution\":null,\"reference\":{\"kind\":\"end_review\",\"method\":\"luna-edge-review/1\",\"cacheKey\":\"5c25eb1c6957ab0c5a4f41ffd76e706f0dd428798b2515c8df0b36362f43fd0b\"},\"message\":\"模型明确表示端点无法确定，未生成默认范围\"},\"reviewedRangeUs\":null,\"asr\":{\"status\":\"complete\",\"reference\":{\"kind\":\"asr\",\"method\":\"source-speech-clean/1+volc-flash-asr/1\",\"cacheKey\":\"ff877b631c8bd28a2caf6155c8ccbf15bfe3e3f5ecd0428505df8075d4e949f8\"},\"wordRangeUs\":null,\"cleaned\":null,\"message\":null},\"commands\":{\"start\":null,\"end\":null},\"edges\":{\"start\":{\"source\":\"visual_review_inset\",\"status\":\"pending\",\"basisUs\":null,\"offsetUs\":1000000,\"finalUs\":null,\"reference\":{\"kind\":\"start_review\",\"method\":\"luna-edge-review/1\",\"cacheKey\":\"a18d5e87916db3b1a047eaa67b4ce84de177f77122423b0ce3afefceb34b6e55\"},\"reason\":\"等待端点合成\"},\"end\":{\"source\":\"visual_review_inset\",\"status\":\"pending\",\"basisUs\":null,\"offsetUs\":-1000000,\"finalUs\":null,\"reference\":{\"kind\":\"end_review\",\"method\":\"luna-edge-review/1\",\"cacheKey\":\"5c25eb1c6957ab0c5a4f41ffd76e706f0dd428798b2515c8df0b36362f43fd0b\"},\"reason\":\"出点复核未完成\"}},\"finalRangeUs\":null,\"renderRangeUs\":null,\"audio\":{\"status\":\"transcribed\",\"checked\":true,\"reference\":{\"kind\":\"asr\",\"method\":\"source-speech-clean/1+volc-flash-asr/1\",\"cacheKey\":\"ff877b631c8bd28a2caf6155c8ccbf15bfe3e3f5ecd0428505df8075d4e949f8\"},\"message\":\"已识别声音\"},\"pendingReasons\":[\"出点复核未完成\"],\"warnings\":[],\"failure\":null,\"cacheIdentity\":{\"method\":\"formula-luna-binding-final/4\",\"projectTaskScope\":\"project:5ceb81fc-53e0-4202-9601-6b7834829527\",\"contentFingerprint\":\"sha256:832f22995ce02d72a494c8f3e6c84ed3480b9878ef8f26e866e9f06e90979841\",\"videoStream\":{\"startUs\":0,\"endUs\":9020000,\"durationUs\":9020000,\"frameRate\":59.97782705099778,\"variableFrameRate\":false},\"provider\":{\"id\":\"gpt\",\"model\":\"GPT-5-6-Luna-Standard\",\"executionScope\":\"company\"},\"methods\":{\"coarse\":\"luna-coarse/1\",\"startReview\":\"luna-edge-review/1\",\"endReview\":\"luna-edge-review/1\",\"prompt\":\"luna-edge-prompt/3\",\"sampling\":\"luna-boundary-sampling/1\",\"motion\":\"luna-motion-block-ransac-partial-affine/1\",\"parser\":\"luna-boundary-parser/4\",\"asr\":\"source-speech-clean/1+volc-flash-asr/1\"}},\"bindingInputs\":{\"method\":\"automatic-boundary-inputs/2\",\"speechType\":\"non_speech\",\"speechTypeSource\":\"manual\",\"plannedLine\":null,\"asrCleaningMethod\":null,\"manualRangeRevision\":null}}",
+      "analysisId": "27c0a08f-2ded-4163-a214-3548694a4012",
+      "createdAt": "2026-11-17T05:53:47.513Z",
+      "facts": {
+        "method": "luna-boundary-facts/1",
+        "status": "needs_evidence",
+        "route": "non_speech_visual_inset",
+        "durationUs": 9020000,
+        "coarseLocation": {
+          "status": "complete",
+          "method": "luna-coarse/1",
+          "rangeUs": {
+            "startUs": 0,
+            "endUs": 9020000
+          },
+          "rangeStatus": "confident",
+          "reference": {
+            "kind": "coarse_location",
+            "method": "luna-coarse/1",
+            "cacheKey": "7c67037cecc9fb3d842c9d74e93a818a6b4b6e345b37da54f2c0039b3ba6eb28"
+          },
+          "message": null
+        },
+        "startReview": {
+          "status": "complete",
+          "method": "luna-edge-review/1",
+          "windowUs": {
+            "startUs": 0,
+            "endUs": 3000000
+          },
+          "endpointUs": 0,
+          "uncertaintyUs": {
+            "startUs": 0,
+            "endUs": 0
+          },
+          "resolution": null,
+          "reference": {
+            "kind": "start_review",
+            "method": "luna-edge-review/1",
+            "cacheKey": "a18d5e87916db3b1a047eaa67b4ce84de177f77122423b0ce3afefceb34b6e55"
+          },
+          "message": null
+        },
+        "endReview": {
+          "status": "uncertain",
+          "method": "luna-edge-review/1",
+          "windowUs": {
+            "startUs": 6000000,
+            "endUs": 9020000
+          },
+          "endpointUs": null,
+          "uncertaintyUs": {
+            "startUs": 7700000,
+            "endUs": 7900000
+          },
+          "resolution": null,
+          "reference": {
+            "kind": "end_review",
+            "method": "luna-edge-review/1",
+            "cacheKey": "5c25eb1c6957ab0c5a4f41ffd76e706f0dd428798b2515c8df0b36362f43fd0b"
+          },
+          "message": "模型明确表示端点无法确定，未生成默认范围"
+        },
+        "reviewedRangeUs": null,
+        "asr": {
+          "status": "complete",
+          "reference": {
+            "kind": "asr",
+            "method": "source-speech-clean/1+volc-flash-asr/1",
+            "cacheKey": "ff877b631c8bd28a2caf6155c8ccbf15bfe3e3f5ecd0428505df8075d4e949f8"
+          },
+          "wordRangeUs": null,
+          "cleaned": null,
+          "message": null
+        },
+        "commands": {
+          "start": null,
+          "end": null
+        },
+        "edges": {
+          "start": {
+            "source": "visual_review_inset",
+            "status": "pending",
+            "basisUs": null,
+            "offsetUs": 1000000,
+            "finalUs": null,
+            "reference": {
+              "kind": "start_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "a18d5e87916db3b1a047eaa67b4ce84de177f77122423b0ce3afefceb34b6e55"
+            },
+            "reason": "等待端点合成"
+          },
+          "end": {
+            "source": "visual_review_inset",
+            "status": "pending",
+            "basisUs": null,
+            "offsetUs": -1000000,
+            "finalUs": null,
+            "reference": {
+              "kind": "end_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "5c25eb1c6957ab0c5a4f41ffd76e706f0dd428798b2515c8df0b36362f43fd0b"
+            },
+            "reason": "出点复核未完成"
+          }
+        },
+        "finalRangeUs": null,
+        "renderRangeUs": null,
+        "audio": {
+          "status": "transcribed",
+          "checked": true,
+          "reference": {
+            "kind": "asr",
+            "method": "source-speech-clean/1+volc-flash-asr/1",
+            "cacheKey": "ff877b631c8bd28a2caf6155c8ccbf15bfe3e3f5ecd0428505df8075d4e949f8"
+          },
+          "message": "已识别声音"
+        },
+        "pendingReasons": [
+          "出点复核未完成"
+        ],
+        "warnings": [],
+        "failure": null,
+        "cacheIdentity": {
+          "method": "formula-luna-binding-final/4",
+          "projectTaskScope": "project:5ceb81fc-53e0-4202-9601-6b7834829527",
+          "contentFingerprint": "sha256:832f22995ce02d72a494c8f3e6c84ed3480b9878ef8f26e866e9f06e90979841",
+          "videoStream": {
+            "startUs": 0,
+            "endUs": 9020000,
+            "durationUs": 9020000,
+            "frameRate": 59.97782705099778,
+            "variableFrameRate": false
+          },
+          "provider": {
+            "id": "gpt",
+            "model": "GPT-5-6-Luna-Standard",
+            "executionScope": "company"
+          },
+          "methods": {
+            "coarse": "luna-coarse/1",
+            "startReview": "luna-edge-review/1",
+            "endReview": "luna-edge-review/1",
+            "prompt": "luna-edge-prompt/3",
+            "sampling": "luna-boundary-sampling/1",
+            "motion": "luna-motion-block-ransac-partial-affine/1",
+            "parser": "luna-boundary-parser/4",
+            "asr": "source-speech-clean/1+volc-flash-asr/1"
+          }
+        },
+        "bindingInputs": {
+          "method": "automatic-boundary-inputs/2",
+          "speechType": "non_speech",
+          "speechTypeSource": "manual",
+          "plannedLine": null,
+          "asrCleaningMethod": null,
+          "manualRangeRevision": null
+        }
+      }
+    },
+    {
+      "id": "4d6e389e-acbe-4ff2-855d-5e4eba8320fc",
+      "collectionId": "93622cc7-9a74-49e1-9444-85e9c18ab8f2",
+      "bindingId": "4d934ff6-a491-4113-88b5-c3366c1513f0",
+      "contentFingerprint": "sha256:cb8a5ca0875a728f18635c9bf900177d533e324189281cffbc50460584527608",
+      "inputFingerprint": "7a15d336ee28c17658f4fc5d79c625ec2bf60fab6807fa12f9b3c05054d31c95",
+      "revision": 1,
+      "decisionKey": "b2b73de50a66dd7017047f280ef413cdee953b497b36c6f88f0627d72e18fe79",
+      "factsJson": "{\"method\":\"luna-boundary-facts/1\",\"status\":\"complete\",\"route\":\"non_speech_visual_inset\",\"durationUs\":8620000,\"coarseLocation\":{\"status\":\"complete\",\"method\":\"luna-coarse/1\",\"rangeUs\":{\"startUs\":0,\"endUs\":7850000},\"rangeStatus\":\"confident\",\"reference\":{\"kind\":\"coarse_location\",\"method\":\"luna-coarse/1\",\"cacheKey\":\"5e85a747d80b1c57d06e3a8c42b4788173d0462abcb62523d283b1f2b41e948e\"},\"message\":null},\"startReview\":{\"status\":\"complete\",\"method\":\"luna-edge-review/1\",\"windowUs\":{\"startUs\":0,\"endUs\":3000000},\"endpointUs\":0,\"uncertaintyUs\":{\"startUs\":0,\"endUs\":100000},\"resolution\":null,\"reference\":{\"kind\":\"start_review\",\"method\":\"luna-edge-review/1\",\"cacheKey\":\"a11877950aef6427bb0fa28d09bcd76be4c63c43310b9851853e6d8643b166f6\"},\"message\":null},\"endReview\":{\"status\":\"complete\",\"method\":\"luna-edge-review/1\",\"windowUs\":{\"startUs\":5600000,\"endUs\":8620000},\"endpointUs\":7403000,\"uncertaintyUs\":{\"startUs\":7403000,\"endUs\":7503000},\"resolution\":\"bounded_uncertainty\",\"reference\":{\"kind\":\"end_review\",\"method\":\"luna-edge-review/1\",\"cacheKey\":\"be381b6d7587f3ad1525bf5111e6b890793605e9bc0881e19920d7a2b87baccb\"},\"message\":\"模型端点不确定；已按相邻清晰状态保守定在 7.403s，原始响应与 7.403–7.503s 不确定区间保留\"},\"reviewedRangeUs\":{\"startUs\":0,\"endUs\":7403000},\"asr\":{\"status\":\"complete\",\"reference\":null,\"wordRangeUs\":null,\"cleaned\":null,\"message\":\"已检查声音，未检测到人声\"},\"commands\":{\"start\":null,\"end\":null},\"edges\":{\"start\":{\"source\":\"visual_review_inset\",\"status\":\"resolved\",\"basisUs\":0,\"offsetUs\":1000000,\"finalUs\":1000000,\"reference\":{\"kind\":\"start_review\",\"method\":\"luna-edge-review/1\",\"cacheKey\":\"a11877950aef6427bb0fa28d09bcd76be4c63c43310b9851853e6d8643b166f6\"},\"reason\":\"按 Luna 复核入点向内保留 1 秒\"},\"end\":{\"source\":\"visual_review_inset\",\"status\":\"resolved\",\"basisUs\":7403000,\"offsetUs\":-1000000,\"finalUs\":6403000,\"reference\":{\"kind\":\"end_review\",\"method\":\"luna-edge-review/1\",\"cacheKey\":\"be381b6d7587f3ad1525bf5111e6b890793605e9bc0881e19920d7a2b87baccb\"},\"reason\":\"出点复核不确定，按不确定区间前侧的正式状态终点保守取段，再向内保留 1 秒\"}},\"finalRangeUs\":{\"startUs\":1000000,\"endUs\":6403000},\"renderRangeUs\":{\"startUs\":1000000,\"endUs\":6400000},\"audio\":{\"status\":\"no_speech\",\"checked\":true,\"reference\":null,\"message\":\"已检查声音，未检测到人声\"},\"pendingReasons\":[],\"warnings\":[\"模型端点不确定；已按相邻清晰状态保守定在 7.403s，原始响应与 7.403–7.503s 不确定区间保留\"],\"failure\":null,\"cacheIdentity\":{\"method\":\"formula-luna-binding-final/4\",\"projectTaskScope\":\"project:5ceb81fc-53e0-4202-9601-6b7834829527\",\"contentFingerprint\":\"sha256:cb8a5ca0875a728f18635c9bf900177d533e324189281cffbc50460584527608\",\"videoStream\":{\"startUs\":0,\"endUs\":8620000,\"durationUs\":8620000,\"frameRate\":59.97679814385151,\"variableFrameRate\":false},\"provider\":{\"id\":\"gpt\",\"model\":\"GPT-5-6-Luna-Standard\",\"executionScope\":\"company\"},\"methods\":{\"coarse\":\"luna-coarse/1\",\"startReview\":\"luna-edge-review/1\",\"endReview\":\"luna-edge-review/1\",\"prompt\":\"luna-edge-prompt/3\",\"sampling\":\"luna-boundary-sampling/1\",\"motion\":\"luna-motion-block-ransac-partial-affine/1\",\"parser\":\"luna-boundary-parser/4\",\"asr\":null}},\"bindingInputs\":{\"method\":\"automatic-boundary-inputs/2\",\"speechType\":\"non_speech\",\"speechTypeSource\":\"manual\",\"plannedLine\":null,\"asrCleaningMethod\":null,\"manualRangeRevision\":null}}",
+      "analysisId": "f202ef18-ef15-4426-aae8-0fcaef5c88f2",
+      "createdAt": "2026-11-17T05:53:48.032Z",
+      "facts": {
+        "method": "luna-boundary-facts/1",
+        "status": "complete",
+        "route": "non_speech_visual_inset",
+        "durationUs": 8620000,
+        "coarseLocation": {
+          "status": "complete",
+          "method": "luna-coarse/1",
+          "rangeUs": {
+            "startUs": 0,
+            "endUs": 7850000
+          },
+          "rangeStatus": "confident",
+          "reference": {
+            "kind": "coarse_location",
+            "method": "luna-coarse/1",
+            "cacheKey": "5e85a747d80b1c57d06e3a8c42b4788173d0462abcb62523d283b1f2b41e948e"
+          },
+          "message": null
+        },
+        "startReview": {
+          "status": "complete",
+          "method": "luna-edge-review/1",
+          "windowUs": {
+            "startUs": 0,
+            "endUs": 3000000
+          },
+          "endpointUs": 0,
+          "uncertaintyUs": {
+            "startUs": 0,
+            "endUs": 100000
+          },
+          "resolution": null,
+          "reference": {
+            "kind": "start_review",
+            "method": "luna-edge-review/1",
+            "cacheKey": "a11877950aef6427bb0fa28d09bcd76be4c63c43310b9851853e6d8643b166f6"
+          },
+          "message": null
+        },
+        "endReview": {
+          "status": "complete",
+          "method": "luna-edge-review/1",
+          "windowUs": {
+            "startUs": 5600000,
+            "endUs": 8620000
+          },
+          "endpointUs": 7403000,
+          "uncertaintyUs": {
+            "startUs": 7403000,
+            "endUs": 7503000
+          },
+          "resolution": "bounded_uncertainty",
+          "reference": {
+            "kind": "end_review",
+            "method": "luna-edge-review/1",
+            "cacheKey": "be381b6d7587f3ad1525bf5111e6b890793605e9bc0881e19920d7a2b87baccb"
+          },
+          "message": "模型端点不确定；已按相邻清晰状态保守定在 7.403s，原始响应与 7.403–7.503s 不确定区间保留"
+        },
+        "reviewedRangeUs": {
+          "startUs": 0,
+          "endUs": 7403000
+        },
+        "asr": {
+          "status": "complete",
+          "reference": null,
+          "wordRangeUs": null,
+          "cleaned": null,
+          "message": "已检查声音，未检测到人声"
+        },
+        "commands": {
+          "start": null,
+          "end": null
+        },
+        "edges": {
+          "start": {
+            "source": "visual_review_inset",
+            "status": "resolved",
+            "basisUs": 0,
+            "offsetUs": 1000000,
+            "finalUs": 1000000,
+            "reference": {
+              "kind": "start_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "a11877950aef6427bb0fa28d09bcd76be4c63c43310b9851853e6d8643b166f6"
+            },
+            "reason": "按 Luna 复核入点向内保留 1 秒"
+          },
+          "end": {
+            "source": "visual_review_inset",
+            "status": "resolved",
+            "basisUs": 7403000,
+            "offsetUs": -1000000,
+            "finalUs": 6403000,
+            "reference": {
+              "kind": "end_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "be381b6d7587f3ad1525bf5111e6b890793605e9bc0881e19920d7a2b87baccb"
+            },
+            "reason": "出点复核不确定，按不确定区间前侧的正式状态终点保守取段，再向内保留 1 秒"
+          }
+        },
+        "finalRangeUs": {
+          "startUs": 1000000,
+          "endUs": 6403000
+        },
+        "renderRangeUs": {
+          "startUs": 1000000,
+          "endUs": 6400000
+        },
+        "audio": {
+          "status": "no_speech",
+          "checked": true,
+          "reference": null,
+          "message": "已检查声音，未检测到人声"
+        },
+        "pendingReasons": [],
+        "warnings": [
+          "模型端点不确定；已按相邻清晰状态保守定在 7.403s，原始响应与 7.403–7.503s 不确定区间保留"
+        ],
+        "failure": null,
+        "cacheIdentity": {
+          "method": "formula-luna-binding-final/4",
+          "projectTaskScope": "project:5ceb81fc-53e0-4202-9601-6b7834829527",
+          "contentFingerprint": "sha256:cb8a5ca0875a728f18635c9bf900177d533e324189281cffbc50460584527608",
+          "videoStream": {
+            "startUs": 0,
+            "endUs": 8620000,
+            "durationUs": 8620000,
+            "frameRate": 59.97679814385151,
+            "variableFrameRate": false
+          },
+          "provider": {
+            "id": "gpt",
+            "model": "GPT-5-6-Luna-Standard",
+            "executionScope": "company"
+          },
+          "methods": {
+            "coarse": "luna-coarse/1",
+            "startReview": "luna-edge-review/1",
+            "endReview": "luna-edge-review/1",
+            "prompt": "luna-edge-prompt/3",
+            "sampling": "luna-boundary-sampling/1",
+            "motion": "luna-motion-block-ransac-partial-affine/1",
+            "parser": "luna-boundary-parser/4",
+            "asr": null
+          }
+        },
+        "bindingInputs": {
+          "method": "automatic-boundary-inputs/2",
+          "speechType": "non_speech",
+          "speechTypeSource": "manual",
+          "plannedLine": null,
+          "asrCleaningMethod": null,
+          "manualRangeRevision": null
+        }
+      }
+    }
+  ]
+}

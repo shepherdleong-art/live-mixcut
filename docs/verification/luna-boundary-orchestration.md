@@ -130,3 +130,9 @@ HTTP 200；live 观察到 `setup → formal` 且无 uncertain 段，最终按直
 混合口令中只有停拍口令、入点复核缺失／失败／不确定时，决策返回具体的入点待补原因和
 pending edge，`finalRangeUs`／`renderRangeUs` 为空。详见
 `docs/verification/luna-final-correctness-fixes.md`。
+
+授权 live run `luna08-20261117-10` 随后确认了一个尚未闭合的差异：S02 和 S04 完成，
+但 S03 明确返回 `decision="uncertain"`、报告 uncertainty `8.703–8.903s`，observations
+的 uncertain 段却是 `8.703–8.803s`；S01 同样只差 0.003s。当前 `/4` 要求区间与观察段
+精确相等，因此两者都不合成端点，最终 `needs_evidence`。这安全 fail closed，却未满足
+“必须产生连贯最终范围”的 run 10 验收；不能把该结果或条件预期范围写成 live 通过。

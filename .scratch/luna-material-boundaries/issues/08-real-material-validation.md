@@ -227,3 +227,14 @@ node scripts/luna-08-report.ts
 - 最终方法、端点提示词、解析分别升级为 `formula-luna-binding-final/4`、`luna-edge-prompt/3`、`luna-boundary-parser/4`。`/1`–`/3` Luna 最终事实只保留审计，资料回读和生成均 fail closed；合法人工范围仍可满足生成。
 - 有界不确定只在单个复核窗口内成立，且两端都要求密集证据；不确定端点事实和原始观察写入阶段缓存，重试可复用，不再暴露悬空缓存 key。只一端有停拍口令且入点复核缺失／失败／不确定时返回 pending 入点，不再抛错。
 - 聚焦回归 `14/14` 通过，包含真实 run 09 S03 raw fact 回放、S01 现有范围、S02 冗余入点 guard、S03/S04 一致不确定合成和生成/资料旧版本拒绝；`npm run typecheck`、定向 ESLint 与生产构建通过。没有发出新的 provider／ASR 请求，没有改写历史原始响应；真实模型重跑仍待授权执行。
+
+2026-11-17 最终 live run 10：
+
+- 用户授权、独立 worktree `spec/luna-08-final` 和隔离 DB 下执行 `luna08-20261117-10`，方法为 `luna-edge-prompt/3` / `luna-boundary-parser/4` / `formula-luna-binding-final/4`。实际 19 次 Luna HTTP 全部 200、0 次 502／重试；7 次 ASR 全部 200；模型响应均为 `GPT-5-6-Luna-Standard`。模型累计 370928 ms，整 run 162820 ms，`380000` micros，输入／输出 token `441013 / 13210`。
+- **S02 通过**：raw head `0.000s`，无 head warning，最终 exact `1.000–6.403s`、render `1.000–6.400s`，没有 double trim。尾部有界不确定端点为 `7.403s`。
+- **S04 通过自动完成**：head 直接 `keep_edge @ 0.000s`，没有 502，没有 child retry；tail 为 `bounded_uncertainty @ 6.303s`，最终 exact `1.000–5.303s`、render `1.000–5.280s`。条件 `1.900–5.303s` 分支不适用。
+- **S03 未满足本次“连贯最终范围”验收**：live decision 明确为 `uncertain`，报告 uncertainty `8.703–8.903s`，observations 为 `formal→8.703 → uncertain 8.703–8.803 → release 8.803+`。解析器 /4 要求报告区间与观察 uncertain 段完全相等，因此没有采用 `8.703s` 保守端点；最终 `needs_evidence`、exact/render 为空。该行为安全 fail closed，没有产出旧的无效范围，但不能写成连贯范围通过。
+- **S01 发生 no-range 回退**：live tail `decision=uncertain`，报告 uncertainty `7.700–7.900s`，观察 uncertain 为 `7.703–7.903s`，仅差 0.003s，但同样的精确等号条件拒绝有界合成；最终较 run 09 `1.000–6.800s` 变为 `needs_evidence`，无 exact/render。模型输出确实变化，不能写成稳定。
+- **S05–S07 稳定**：exact/render 与 07、08、09 完全一致。
+- 10 个 run 10 previews 全部存在、SHA-256 匹配、完整解码、视频流时长在一帧内、首帧坐标 SSIM ≥0.95（`0.997655–0.999470`，最大时长差 `13667 µs`）。七条原片、生产 DB 主库前后未变；04–09 共 167 个证据文件、25443908 字节 before/after 全部相同。
+- 证据与报告：`docs/verification/luna-08-real-material-validation/real-run/authorized-luna08-20261117-10/`、`report.md`、`metrics.md`、`index.html`。人工边界／听看新增标签仍为 **0**；本票保持 `Execution: claimed`，不宣称人工验收通过。
