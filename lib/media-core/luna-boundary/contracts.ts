@@ -11,7 +11,7 @@ export const LUNA_ENDPOINT_METHOD = 'luna-edge-review/1';
 export const LUNA_SAMPLING_METHOD = 'luna-boundary-sampling/1';
 export const LUNA_COARSE_PROMPT_METHOD = 'luna-coarse-prompt/1';
 export const LUNA_ENDPOINT_PROMPT_METHOD = 'luna-edge-prompt/3';
-export const LUNA_PARSER_METHOD = 'luna-boundary-parser/5';
+export const LUNA_PARSER_METHOD = 'luna-boundary-parser/6';
 export const LUNA_STAGE_CACHE_METHOD = 'luna-stage-cache/1';
 
 export const LUNA_CONSERVATIVE_MAX_IMAGES = 50;
@@ -197,7 +197,7 @@ export interface LunaEndpointEvidence {
   endpointUs: number | null;
   uncertaintyUs: LunaRangeUs;
   /** A conservative endpoint derived from clear observations bracketing an uncertain interval. */
-  resolution?: 'bounded_uncertainty';
+  resolution?: 'bounded_uncertainty' | 'observed_formal_edge';
   /** Narrower interval actually covered by the uncertain observation; raw uncertaintyUs remains the model report. */
   observedUncertaintyUs?: LunaRangeUs;
   confidence: number;
@@ -304,7 +304,9 @@ export function lunaReviewStageFact(fact: LunaEndpointStageFact): VideoAutomatic
     windowUs: fact.windowUs,
     endpointUs: fact.status === 'complete' ? fact.evidence?.endpointUs ?? null : null,
     uncertaintyUs: fact.evidence?.observedUncertaintyUs ?? fact.evidence?.uncertaintyUs ?? null,
-    resolution: fact.evidence?.resolution === 'bounded_uncertainty' ? 'bounded_uncertainty' : null,
+    resolution: fact.evidence?.resolution === 'bounded_uncertainty'
+      ? 'bounded_uncertainty'
+      : fact.evidence?.resolution === 'observed_formal_edge' ? 'observed_formal_edge' : null,
     reference: lunaStageFactReusable(fact) && fact.cacheIdentity ? {
       kind: fact.edge === 'head' ? 'start_review' : 'end_review',
       method: fact.method,

@@ -491,6 +491,7 @@ try {
     'formula-luna-binding-final/2',
     'formula-luna-binding-final/3',
     'formula-luna-binding-final/4',
+    'formula-luna-binding-final/5',
     'formula-luna-binding-final/0',
   ]) {
     mutateLatestDecision(fixture.binding.id, facts => {

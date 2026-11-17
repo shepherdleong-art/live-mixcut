@@ -135,7 +135,7 @@ assert.deepEqual(decoded.automaticFacts?.finalRangeUs, facts.finalRangeUs);
 assert.deepEqual(videoEffectiveUsableRanges(decoded), [{ startUs: US, endUs: 6_800_000, qualityScore: 1 }]);
 assert.deepEqual(readAutomaticVideoBoundaryFacts(facts).issues, []);
 assert.equal(readStoredVideoBoundaryVersion(facts), 'luna_boundary_facts');
-assert.equal(CURRENT_LUNA_FINAL_METHOD, 'formula-luna-binding-final/5');
+assert.equal(CURRENT_LUNA_FINAL_METHOD, 'formula-luna-binding-final/6');
 assert.equal(isCurrentLunaFinalMethod(CURRENT_LUNA_FINAL_METHOD), true);
 assert.equal(isCurrentLunaFinalMethod('filming-commands/1'), false);
 assert.equal(isCurrentLunaFinalMethod('legacy-visual/1'), false);
@@ -165,7 +165,7 @@ const stored = (value: VideoAutomaticBoundaryFacts) => ({
   startUs: value.renderRangeUs?.startUs ?? null,
   endUs: value.renderRangeUs?.endUs ?? null,
 });
-for (const staleMethod of ['formula-luna-binding-final/1', 'formula-luna-binding-final/2', 'formula-luna-binding-final/3', 'formula-luna-binding-final/4']) {
+for (const staleMethod of ['formula-luna-binding-final/1', 'formula-luna-binding-final/2', 'formula-luna-binding-final/3', 'formula-luna-binding-final/4', 'formula-luna-binding-final/5']) {
   assert.equal(isCurrentLunaFinalMethod(staleMethod), false);
   const stale = structuredClone(facts);
   stale.cacheIdentity.method = staleMethod;

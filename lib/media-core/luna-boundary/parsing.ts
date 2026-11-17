@@ -185,6 +185,60 @@ function boundedEndpointResolution(
   };
 }
 
+function observedFormalEdgeResolution(
+  edge: LunaReviewEdge,
+  observations: readonly LunaBoundaryObservation[],
+  boundaryEvidence: EvidenceResolution,
+  frames: ReadonlyArray<LunaPreparedFrame & { contextOnly: boolean }>,
+  uncertaintyUs: LunaRangeUs,
+  intervalsUs: readonly LunaRangeUs[],
+  durationUs: number,
+): { endpointUs: number; correction: string; warning: string } | null {
+  if (!observations.length || !observationsAreOrdered(observations)) return null;
+  const containingWindow = intervalsUs.find(interval =>
+    uncertaintyUs.startUs >= interval.startUs && uncertaintyUs.endUs <= interval.endUs);
+  if (!containingWindow
+    || uncertaintyUs.startUs <= containingWindow.startUs
+    || uncertaintyUs.endUs >= containingWindow.endUs) return null;
+  const formalIndices = observations.flatMap((item, index) => item.state === 'formal' ? [index] : []);
+  if (!formalIndices.length) return null;
+  const formalIndex = edge === 'head' ? formalIndices[0] : formalIndices.at(-1)!;
+  const formal = observations[formalIndex];
+  const endpointUs = edge === 'head' ? formal.startUs : formal.endUs;
+  if (edge === 'head' && formalIndex > 0
+    && observations[formalIndex - 1].state !== 'setup'
+    && observations[formalIndex - 1].state !== 'uncertain') return null;
+  if (edge === 'head' && formalIndex > 0 && observations[formalIndex - 1].state === 'uncertain'
+    && !observations.slice(0, formalIndex).some(item => item.state === 'setup')) return null;
+  if (edge === 'tail' && formalIndex < observations.length - 1
+    && observations[formalIndex + 1].state !== 'release'
+    && observations[formalIndex + 1].state !== 'uncertain') return null;
+  if (edge === 'head' && formalIndex > 0
+    && Math.abs(observations[formalIndex - 1].endUs - formal.startUs) > BOUNDED_UNCERTAINTY_ADJACENCY_US) return null;
+  if (edge === 'tail' && formalIndex < observations.length - 1
+    && Math.abs(observations[formalIndex + 1].startUs - formal.endUs) > BOUNDED_UNCERTAINTY_ADJACENCY_US) return null;
+  const endpointWindow = intervalsUs.find(interval =>
+    endpointUs >= interval.startUs && endpointUs <= interval.endUs);
+  if (!endpointWindow) return null;
+  if (!boundaryEvidence.frames.length) return null;
+  const denseEvidence = frames.filter(frame => !frame.contextOnly);
+  if (!denseEvidence.some(frame => Math.abs(frame.timeUs - endpointUs) <= BOUNDED_UNCERTAINTY_ADJACENCY_US)) {
+    return null;
+  }
+  if (edge === 'head' && endpointUs > 0 && formalIndex === 0) return null;
+  if (edge === 'tail' && endpointUs < durationUs && formalIndex === observations.length - 1) return null;
+  const adjacent = edge === 'head'
+    ? formalIndex === 0 ? '视频开头' : `${observations[formalIndex - 1].state} 后`
+    : formalIndex === observations.length - 1 ? '视频结尾前' : `${observations[formalIndex + 1].state} 前`;
+  return {
+    endpointUs,
+    correction: `模型端点数值不稳定，但观察状态明确：${adjacent}的 formal 段在 ${seconds(endpointUs)}s `
+      + `${edge === 'head' ? '开始' : '结束'}，采用该正式状态边缘`,
+    warning: `模型端点未给出可精确到帧的数值；已按明确观察到的 formal 状态`
+      + `${edge === 'head' ? '起点' : '终点'}保守取 ${seconds(endpointUs)}s，原始响应保留`,
+  };
+}
+
 function coarseBoundary(value: unknown, durationUs: number,
   frames: ReadonlyArray<LunaPreparedFrame & { contextOnly: boolean }>): {
   boundary: LunaBoundaryEdgeObservation | null;
@@ -321,6 +375,26 @@ export function parseLunaEndpointResponse(raw: unknown, input: LunaReviewParseCo
         },
         warnings: [bounded.warning],
         corrections: [bounded.correction],
+        failure: null,
+      };
+    }
+    const observedFormal = observedFormalEdgeResolution(
+      input.edge, parsedObservations, evidence, input.frames, uncertaintyUs, input.intervalsUs, input.durationUs,
+    );
+    if (observedFormal) {
+      const edgeUs = input.edge === 'head' ? 0 : input.durationUs;
+      return {
+        status: 'complete',
+        evidence: {
+          summary, observations: parsedObservations,
+          decision: observedFormal.endpointUs === edgeUs ? 'keep_edge' : 'trim',
+          endpointUs: observedFormal.endpointUs,
+          uncertaintyUs, resolution: 'observed_formal_edge',
+          confidence, reason, beforeEvidence, afterEvidence,
+          evidenceFrames: evidence.refs, riskOfDiscardingFormal, limitations,
+        },
+        warnings: [observedFormal.warning],
+        corrections: [observedFormal.correction],
         failure: null,
       };
     }
