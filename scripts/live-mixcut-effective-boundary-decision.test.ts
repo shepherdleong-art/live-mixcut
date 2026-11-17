@@ -452,8 +452,20 @@ const ordinaryWords = decideLunaMaterialBoundary(commandSpeech(
     { text: '准备开始', startUs: 7_000_000, endUs: 7_400_000 },
   ],
 ));
-assert.equal(ordinaryWords.route, 'non_speech_visual_inset', '普通 OK／好／开始不能单独成为口令');
-assert.deepEqual(ordinaryWords.finalRangeUs, { startUs: 1_000_000, endUs: 8_000_000 });
+assert.equal(ordinaryWords.route, 'non_speech_mixed_commands', '孤立成句的 OK 现在作为停拍口令');
+assert.equal(ordinaryWords.facts?.commands.end?.text, 'OK');
+assert.deepEqual(ordinaryWords.finalRangeUs, { startUs: 1_000_000, endUs: 3_000_000 });
+
+const ordinaryNonCommands = decideLunaMaterialBoundary(commandSpeech(
+  '好舒服。可以。准备开始。',
+  [
+    { text: '好舒服', startUs: 200_000, endUs: 800_000 },
+    { text: '可以', startUs: 3_000_000, endUs: 3_200_000 },
+    { text: '准备开始', startUs: 7_000_000, endUs: 7_400_000 },
+  ],
+));
+assert.equal(ordinaryNonCommands.route, 'non_speech_visual_inset', '普通「好」「可以」不能单独成为口令');
+assert.deepEqual(ordinaryNonCommands.finalRangeUs, { startUs: 1_000_000, endUs: 8_000_000 });
 
 const plannedCommand = decideLunaMaterialBoundary(commandSpeech(
   '产品名就叫OK cut。',

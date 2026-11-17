@@ -14,7 +14,8 @@ export const LUNA_ENDPOINT_PROMPT_METHOD = 'luna-edge-prompt/3';
 export const LUNA_PARSER_METHOD = 'luna-boundary-parser/6';
 export const LUNA_STAGE_CACHE_METHOD = 'luna-stage-cache/1';
 
-export const LUNA_CONSERVATIVE_MAX_IMAGES = 50;
+/** 保守图片预算：12–13 秒素材按 4 fps 需要 48–52 张，留出余量到 60。 */
+export const LUNA_CONSERVATIVE_MAX_IMAGES = 60;
 export const LUNA_CONSERVATIVE_MAX_ENCODED_BYTES = 20 * 1024 * 1024;
 
 export interface LunaSpeechReference {

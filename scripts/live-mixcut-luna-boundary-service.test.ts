@@ -103,7 +103,7 @@ try {
   assert.equal(new Set(coarse.request?.images.map(image => image.sha256)).size, 5,
     'separate source frames must not be duplicated into artificial evidence');
   assert.equal(coarse.provider.capacity.source, 'conservative_application_limit');
-  assert.equal(coarse.provider.capacity.imageLimit, 50);
+  assert.equal(coarse.provider.capacity.imageLimit, 60);
   assert.equal(coarse.response?.metadata.responseModel, provider.model);
   assert.equal(lunaCoarseLocationFact(coarse).status, 'complete');
 

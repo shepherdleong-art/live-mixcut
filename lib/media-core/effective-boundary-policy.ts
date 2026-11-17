@@ -234,10 +234,16 @@ function plain(text: string): string {
   return text.normalize('NFKC').toLowerCase().replace(/[\p{P}\p{S}\s]/gu, '');
 }
 
-/** Only complete commands; ordinary “OK”, “好” and “可以” cannot cut footage. */
+/**
+ * 现场口令词表。真实拍摄常说「三二一开」「三二一来」「卡」「OK」，
+ * 这些在孤立成句时视为完整口令；普通「好」「可以」仍不裁切。
+ */
 function commandKind(text: string): 'start' | 'end' | null {
-  if (/^(?:(?:321|三二一)(?:action|开始|开拍|start|go|走)|action|开拍|开始拍摄)$/.test(text)) return 'start';
-  if (/^(?:(?:ok|好)?cut(?:ok)?|停止拍摄|结束拍摄|停机|咔|咔了|卡了)$/.test(text)) return 'end';
+  // 「三秒走」是「三二一走」的常见 ASR 误听；只在完整孤立成句时接受。
+  if (/^(?:(?:321|三二一|三秒|3|三)(?:action|开始|开拍|开始拍摄|start|go|走|开|来|跑)|action|开拍|开始拍摄)$/.test(text)) {
+    return 'start';
+  }
+  if (/^(?:(?:ok|好)?cut(?:ok)?|停止拍摄|结束拍摄|停机|咔|咔了|卡|卡了|ok|好的ok)$/.test(text)) return 'end';
   return null;
 }
 

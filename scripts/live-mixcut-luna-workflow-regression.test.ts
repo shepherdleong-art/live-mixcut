@@ -633,8 +633,8 @@ try {
   assert(s05Facts?.route === 'speech_asr' && s06Facts?.route === 'speech_asr'
     && s07Facts?.route === 'speech_asr');
 
-  // T04: ordinary OK/开始 in non-speech audio remains body language, not a
-  // filming command; the visual route still runs.
+  // T04: 2026-11-17 起孤立成句的「OK」视为完整停拍口令；泛化的「好」「可以」
+  // 仍不是口令，非口播应继续走视觉分支。
   const ordinaryBatch = await fixture.batch('T04 ordinary words');
   const ordinary = await fixture.video(ordinaryBatch, 'P3_展示_普通词.mp4', [
     '-f', 'lavfi', '-i', 'color=silver:s=96x96:r=25:d=10',
@@ -642,9 +642,9 @@ try {
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest',
   ]);
   await fixture.voice(ordinaryBatch, ordinary.assetId, false);
-  await fixture.speech(ordinary.binding, 10 * US, 'transcribed', '好舒服。OK。准备开始。', [
+  await fixture.speech(ordinary.binding, 10 * US, 'transcribed', '好舒服。可以。准备开始。', [
     { text: '好舒服', startUs: 200_000, endUs: 800_000 },
-    { text: 'OK', startUs: 3_000_000, endUs: 3_200_000 },
+    { text: '可以', startUs: 3_000_000, endUs: 3_200_000 },
     { text: '准备开始', startUs: 7_000_000, endUs: 7_400_000 },
   ]);
   const ordinaryCalls: StageCalls = { prepare: 0, coarse: 0, head: 0, tail: 0 };

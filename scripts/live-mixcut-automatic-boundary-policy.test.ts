@@ -21,7 +21,16 @@ assert.deepEqual(bounds(split), [1_800_000, 8_400_000]);
 assert.match(split.policy!.endCommand!.text, /^OK/);
 assert.deepEqual(bounds(range([word('三', 0.2, 0.4), word('二', 0.6, 0.8), word('一', 1, 1.2), word('开始', 1.4, 1.8),
   word('停机', 8.4, 8.8)])), [1_800_000, 8_400_000]);
-assert.deepEqual(bounds(range([word('好舒服', 0.1, 0.8), word('OK', 9.2, 9.6)])), [US, 9 * US]);
+assert.deepEqual(bounds(range([word('好舒服', 0.1, 0.8), word('OK', 9.2, 9.6)])), [US, 9_200_000],
+  '孤立成句的 OK 现在作为停拍口令');
+assert.deepEqual(bounds(range([word('好', 0.1, 0.4), word('可以', 0.6, 0.9)])), [US, 9 * US],
+  '普通「好」「可以」仍不能单独成为口令');
+assert.deepEqual(bounds(range([word('三', 0.2, 0.4), word('二', 0.6, 0.8), word('一', 1, 1.2), word('开', 1.4, 1.8)])),
+  [1_800_000, 9 * US], '「三二一开」是完整开拍口令');
+assert.deepEqual(bounds(range([word('三', 0.2, 0.4), word('二', 0.6, 0.8), word('一', 1, 1.2), word('来', 1.4, 1.8)])),
+  [1_800_000, 9 * US], '「三二一来」是完整开拍口令');
+assert.deepEqual(bounds(range([word('三秒走', 0.2, 1.0)])), [1_000_000, 9 * US],
+  '「三秒走」是「三二一走」的常见误听');
 assert.deepEqual(bounds(range([word('action', 0.2, 0.6), word('camera', 0.6, 0.9), word('cutting', 9, 9.4)], 'action camera cutting')), [US, 9 * US]);
 assert.deepEqual(bounds(range([word('321action', 0.2, 1.8)], '321action', 10, '321 action 是产品的名称')), [US, 9 * US]);
 assert.deepEqual(bounds(range([word('321action产品展示', 0.2, 3)])), [US, 9 * US], '没有逐词时间不能猜口令结束点');
