@@ -11,7 +11,7 @@ import { copyTree } from './runtime/copy-tree.mjs';
 export const BUILD_DIRS = ['app', 'components', 'lib', 'public', 'types', 'scripts', 'runtime', 'desktop'];
 export const BUILD_FILES = [
   'package.json', 'package-lock.json', 'next.config.ts', 'tsconfig.json',
-  'postcss.config.mjs', 'next-env.d.ts', 'instrumentation.ts',
+  'postcss.config.mjs', 'next-env.d.ts', 'instrumentation.ts', 'proxy.ts',
 ];
 
 export function prepareBuildInputs(root, stage) {

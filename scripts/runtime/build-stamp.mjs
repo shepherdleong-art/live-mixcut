@@ -25,7 +25,7 @@ export const WATCHED_FILES = [
   'scripts/sync-standalone-assets.mjs',
   'scripts/build-production.mjs',
   'scripts/runtime/build-stamp.mjs',
-  'instrumentation.ts',
+  'instrumentation.ts', 'proxy.ts',
 ];
 /** 这些文件更新时必须先 npm ci 再重建，否则构建会沿用旧依赖。 */
 export const DEPS_FILES = ['package.json', 'package-lock.json'];
