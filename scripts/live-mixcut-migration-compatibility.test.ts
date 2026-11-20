@@ -390,7 +390,7 @@ try {
   assert.equal(upgraded.available, true, JSON.stringify(upgraded));
   assert.equal(upgraded.schemaState, 'ready');
   assert.equal(upgraded.targetVersion, latestSchemaVersion);
-  assert.deepEqual(upgraded.appliedVersions, [14, 15, 16, 17, 18, 19]);
+  assert.deepEqual(upgraded.appliedVersions, [14, 15, 16, 17, 18, 19, 20, 21, 22]);
   assert.equal(modelCalls, 0, '升级不调用任何模型或网络');
 
   assert.deepEqual(db.prepare(`SELECT id,status,currentVersionId,progressJson,controlState,archivedAt,planningMode
@@ -408,6 +408,8 @@ try {
     .get() as { count: number }).count, 0, 'v19 stage cache starts empty');
   assert.equal((db.prepare(`SELECT count(*) AS count FROM live_mixcut_formula_luna_binding_decisions`)
     .get() as { count: number }).count, 0, 'v19 binding facts start empty');
+  assert.equal((db.prepare('SELECT count(*) AS count FROM live_mixcut_formula_disabled_materials')
+    .get() as { count: number }).count, 0, 'v20 不自动停用旧素材');
   assert.equal(fileHash(oldExportVideo), exportHashes.video, '旧成片文件不变');
   assert.equal(fileHash(oldExportSheet), exportHashes.manifest, '旧导出清单不变');
   for (const asset of [red, blue, yellow, green, purple]) {

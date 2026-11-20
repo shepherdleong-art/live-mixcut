@@ -81,7 +81,7 @@ export interface FormulaMaterialViewSource {
   /** 文件名里读到的编号；与生效编号不一致时是可核对的兼容冲突。 */
   filenameCode: string | null;
   excluded: boolean;
-  excludedReason: 'preview' | null;
+  excludedReason: FormulaAssetBinding['excludedReason'];
   available: boolean;
   /** 旧平台标注（素材表字段优先，否则文件名第 4 段，再继承同素材资料）。 */
   group: string;
@@ -115,6 +115,7 @@ export interface FormulaMaterialViewItem {
   status: BatchAssetStatus;
   /** 至少有一个来源副本可用且未归档。 */
   available: boolean;
+  disabled: boolean;
   sources: FormulaMaterialViewSource[];
   /** 旧编号别名与素材表定义/脚本引用，按本素材身份聚合。 */
   codes: FormulaMaterialViewCode[];
@@ -149,6 +150,8 @@ export interface FormulaMaterialViewItem {
   /** 有效片段：当前人工区间优先，否则采用已保存的版本化自动边界。 */
   usableInUs: number | null;
   usableOutUs: number | null;
+  /** 工作台登记的原片时长；人工边界只认它，代理容器时长不能替代。 */
+  mediaDurationUs: number | null;
   /** Which persisted fact currently supplies the effective range. */
   usableRangeOrigin: 'manual' | 'automatic' | 'speech' | 'legacy_analysis' | null;
   /** 人工区间完整快照；有效编辑与撤销都按它的 revision/id 校验。 */
@@ -263,7 +266,14 @@ function tableFacts(fields: Record<string, string> | undefined): { group: string
 /**
  * 读取当前资料集合的统一素材资料视图。纯读：不触发模型调用、不重排成片。
  */
-export function readFormulaMaterialView(db: Database.Database, projectId: string, batchId: string): FormulaMaterialView {
+/**
+ * 读取统一素材资料视图。
+ *
+ * `assetId` 只用于保存这类「只改一条」的场景：仍然按同一套规则计算，
+ * 但只返回这一条素材，避免为了回显一条记录去构建、传输整批素材。
+ */
+export function readFormulaMaterialView(db: Database.Database, projectId: string, batchId: string,
+  options: { assetId?: string } = {}): FormulaMaterialView {
   const index = getFormulaMaterialIndex(db, projectId, batchId);
   const notes = readFormulaMaterialNotes(db, projectId, batchId);
   const ranges = readFormulaAssetRanges(db, projectId, batchId);
@@ -279,6 +289,20 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
   const assetRows = assetIds.length ? db.prepare(`SELECT a.id AS assetId, a.status, a.contentFingerprint FROM live_mixcut_assets a
     WHERE a.id IN (${assetIds.map(() => '?').join(',')})`).all(...assetIds) as AssetRow[] : [];
   const assets = new Map(assetRows.map(row => [row.assetId, row]));
+  const assetDurationRows = assetIds.length ? db.prepare(`SELECT id, mediaJson FROM live_mixcut_assets
+    WHERE id IN (${assetIds.map(() => '?').join(',')})`).all(...assetIds) as Array<{ id: string; mediaJson: string }> : [];
+  const registeredDurations = new Map<string, number>();
+  for (const row of assetDurationRows) {
+    try {
+      const media = JSON.parse(row.mediaJson) as { durationUs?: number; durationSec?: number };
+      const durationUs = Number.isSafeInteger(media.durationUs) && (media.durationUs as number) > 0
+        ? media.durationUs as number
+        : typeof media.durationSec === 'number' && media.durationSec > 0 ? Math.round(media.durationSec * 1_000_000) : 0;
+      if (durationUs > 0) registeredDurations.set(row.id, durationUs);
+    } catch {
+      // 损坏的登记资料按未知处理，由界面给出原因。
+    }
+  }
   const sourcesByAsset = listAssetSourcesForAssets(db, assetIds);
   const folderAssignments = collection
     ? readFormulaMaterialFolderAssignments(db, collection.id, assetIds)
@@ -405,6 +429,7 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
     if (current) {
       current.sources.push(source);
       current.available ||= binding.available;
+      current.disabled ||= binding.excludedReason === 'disabled';
       current.stale ||= note.stale;
     } else {
       // 素材级类型与全景取锚点来源（资料最全的那份），不取第一条来源。
@@ -505,6 +530,7 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
         contentFingerprint: binding.contentFingerprint,
         status: assetRow?.status ?? 'offline',
         available: binding.available,
+        disabled: binding.excludedReason === 'disabled',
         sources: [source],
         codes: [],
         description, descriptionOrigin, descriptionBasis,
@@ -526,6 +552,7 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
         platformsOrigin: detailAssignment?.platforms === null || detailAssignment?.platforms === undefined ? 'source' : 'manual',
         detailsRevision: detailAssignment?.revision ?? 0,
         usableInUs, usableOutUs, usableRangeOrigin,
+        mediaDurationUs: registeredDurations.get(binding.assetId) ?? null,
         range: saved ?? null,
         rangeStatus,
         manualRangeIssue,
@@ -605,8 +632,9 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
     const right = b.sources.map(source => source.sourcePath).sort()[0] ?? '';
     return left < right ? -1 : left > right ? 1 : 0;
   });
+  const scoped = options.assetId ? ordered.filter(item => item.assetId === options.assetId) : ordered;
   // 资料版本取用途集合版本：说明、片段、平台、类型、编号和用途变化都会推进它，
   // 下游不能只凭导入版本判断资料是否仍是同一份。
   return { revision: collection?.revision ?? index.revision, collectionId: collection?.id ?? null, editable: editing.editable,
-    items: ordered, codes: index.codes };
+    items: scoped, codes: options.assetId ? [] : index.codes };
 }

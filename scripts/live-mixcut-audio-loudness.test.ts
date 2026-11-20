@@ -9,7 +9,7 @@ process.env.CREATIVE_STUDIO_DATA_ROOT = root;
 const db = new Database(path.join(root, 'test.db'));
 const { checkBatchProductionReadiness } = await import('../lib/live-mixcut/readiness.ts');
 const { schemaUpgradeRuntimePaths } = await import('../lib/schema-upgrade/runtime.ts');
-const { LIVE_MIXCUT_MIGRATIONS } = await import('../lib/live-mixcut/schema.ts');
+const { readLiveMixcutAppliedVersions } = await import('../lib/live-mixcut/schema.ts');
 const { runFfmpeg } = await import('../lib/ffmpeg.ts');
 const {
   AUDIO_TARGET_LUFS, AUTO_GAIN_LIMIT_DB, MIN_LOUDNESS_DURATION_US,
@@ -22,7 +22,7 @@ try {
   db.exec("CREATE TABLE projects (id TEXT PRIMARY KEY,name TEXT NOT NULL); INSERT INTO projects VALUES ('p','响度');");
   const options = { db, ...schemaUpgradeRuntimePaths(root) };
   assert.equal((await checkBatchProductionReadiness(options)).available, true);
-  assert.equal(LIVE_MIXCUT_MIGRATIONS.at(-1)?.version, 19);
+  assert(readLiveMixcutAppliedVersions(db).includes(13));
 
   assert.deepEqual(audioLoudnessFact(-26), { measuredLufs: -26, autoGainDb: 10, autoGainLimited: false, status: 'measured' });
   assert.deepEqual(audioLoudnessFact(-50), { measuredLufs: -50, autoGainDb: 20, autoGainLimited: true, status: 'measured' });
