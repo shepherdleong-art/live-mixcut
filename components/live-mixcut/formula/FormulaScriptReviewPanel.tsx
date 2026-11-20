@@ -45,6 +45,7 @@ export default function FormulaScriptReviewPanel({
 }) {
   const [view, setView] = useState<FormulaScriptReviewView | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [copies, setCopies] = useState<Record<string, number>>({});
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [currentKey, setCurrentKey] = useState<string | null>(null);
@@ -66,6 +67,7 @@ export default function FormulaScriptReviewPanel({
   const apply = useCallback((next: FormulaScriptReviewView) => {
     setView(next);
     setSelected(new Set(next.selection.items.map(item => item.key)));
+    setCopies(Object.fromEntries(next.selection.items.map(item => [item.key, item.copies])));
     setCurrentKey(current => current && next.scripts.some(script => script.key === current)
       ? current : next.scripts[0]?.key ?? null);
   }, []);
@@ -110,6 +112,7 @@ export default function FormulaScriptReviewPanel({
   const current = matching[currentIndex] ?? matching[0] ?? null;
   const nextScript = currentIndex >= 0 ? matching[currentIndex + 1] ?? null : matching[0] ?? null;
   const locked = readOnly || !view?.editable;
+  const selectedCopies = [...selected].reduce((sum, key) => sum + (copies[key] ?? 1), 0);
 
   function toggle(key: string, checked: boolean) {
     setSelected(previous => {
@@ -131,7 +134,7 @@ export default function FormulaScriptReviewPanel({
           expectedInputRevision: view.inputRevision,
           expectedSettingsRevision: view.settingsRevision,
           scriptsSessionId: view.scriptsSessionId,
-          items: scripts.filter(script => selected.has(script.key)).map(script => ({ key: script.key, copies: 1 })),
+          items: scripts.filter(script => selected.has(script.key)).map(script => ({ key: script.key, copies: copies[script.key] ?? 1 })),
         }),
       }));
       apply(next);
@@ -275,6 +278,15 @@ export default function FormulaScriptReviewPanel({
                   {firstLine(script.bodyText)}
                 </span>
               </button>
+              {!view.viralConfirmed && <label className="ml-auto shrink-0 text-xs text-ink-secondary">份数
+                <input aria-label={`脚本 ${script.scriptNumber} 份数`} type="number" min={1} max={1000}
+                  className="ml-1 w-14 rounded border border-hairline px-1" disabled={locked || !selected.has(script.key)}
+                  value={copies[script.key] ?? 1}
+                  onChange={event => {
+                    const count = event.target.valueAsNumber;
+                    if (Number.isSafeInteger(count) && count > 0) setCopies(previous => ({ ...previous, [script.key]: count }));
+                  }} />
+              </label>}
             </div>
           </li>)}
           {!matching.length && <li className="p-3 text-sm text-ink-secondary">
@@ -329,7 +341,7 @@ export default function FormulaScriptReviewPanel({
         </div>
         <div className="flex flex-wrap items-center gap-2 border-t border-hairline bg-surface p-3 md:sticky md:bottom-0 md:z-10">
           <span className="text-sm text-ink" data-testid="script-review-selected-count">
-            已选 {selected.size} 条 · 共 {selected.size} 份
+            已选 {selected.size} 条 · 共 {selectedCopies} 份
           </span>
           <button type="button" className="btn-secondary ml-auto" disabled={locked || busy}
             data-testid="script-review-save-selection"

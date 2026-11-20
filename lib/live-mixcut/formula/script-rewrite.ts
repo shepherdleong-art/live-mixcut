@@ -54,17 +54,8 @@ function hasTable(db: Database.Database, name: string): boolean {
  */
 export function readFormulaScriptLineMap(db: Database.Database, projectId: string, batchId: string,
   scriptsSessionId: string, scriptKey: string): FormulaScriptLineMap | null {
-  if (hasTable(db, 'live_mixcut_formula_script_line_maps')) {
-    const row = db.prepare(`SELECT linesJson,updatedAt FROM live_mixcut_formula_script_line_maps
-      WHERE scriptsSessionId=? AND scriptKey=?`).get(scriptsSessionId, scriptKey) as {
-        linesJson: string; updatedAt: string;
-      } | undefined;
-    if (row) {
-      try {
-        return { scriptKey, scriptsSessionId, lines: JSON.parse(row.linesJson) as FormulaScriptLine[], updatedAt: row.updatedAt };
-      } catch { /* 损坏时按脚本行还原，不阻断改稿 */ }
-    }
-  }
+  const saved = readSavedFormulaScriptLineMap(db, scriptsSessionId, scriptKey);
+  if (saved) return saved;
   const inputs = readFormulaInputs(db, projectId, batchId);
   const row = (inputs.scripts?.rows ?? []).find(item => 'scriptNumber' in item && item.key === scriptKey);
   if (!row || !('codes' in row)) return null;
@@ -74,6 +65,17 @@ export function readFormulaScriptLineMap(db: Database.Database, projectId: strin
     lines: deriveLinesFromScript(row.bodyText, row.codes),
     updatedAt: new Date(0).toISOString(),
   };
+}
+
+export function readSavedFormulaScriptLineMap(db: Database.Database, scriptsSessionId: string,
+  scriptKey: string): FormulaScriptLineMap | null {
+  if (!hasTable(db, 'live_mixcut_formula_script_line_maps')) return null;
+  const row = db.prepare(`SELECT linesJson,updatedAt FROM live_mixcut_formula_script_line_maps
+    WHERE scriptsSessionId=? AND scriptKey=?`).get(scriptsSessionId, scriptKey) as {
+      linesJson: string; updatedAt: string;
+    } | undefined;
+  if (!row) return null;
+  return { scriptKey, scriptsSessionId, lines: JSON.parse(row.linesJson) as FormulaScriptLine[], updatedAt: row.updatedAt };
 }
 
 /**
@@ -105,13 +107,6 @@ export function deriveLinesFromScript(bodyText: string, codes: readonly string[]
     cursor += count;
     return { ...line, codes: slice };
   });
-}
-
-function writeLineMap(db: Database.Database, collectionId: string, map: FormulaScriptLineMap): void {
-  db.prepare(`INSERT INTO live_mixcut_formula_script_line_maps
-    (collectionId,scriptsSessionId,scriptKey,linesJson,updatedAt) VALUES (?,?,?,?,?)
-    ON CONFLICT(scriptsSessionId,scriptKey) DO UPDATE SET linesJson=excluded.linesJson,updatedAt=excluded.updatedAt`)
-    .run(collectionId, map.scriptsSessionId, map.scriptKey, JSON.stringify(map.lines), map.updatedAt);
 }
 
 function scriptRowOf(session: FormulaImportSessionView, scriptKey: string): FormulaScriptInput {
@@ -166,26 +161,14 @@ export async function rewriteFormulaScriptFullText(db: Database.Database, projec
   const row = scriptRowOf(session, input.scriptKey);
   const previous = previousMap?.lines ?? deriveLinesFromScript(row.values['脚本文案'], normalizeCodes(row.values['画面分镜(逻辑镜号组合)']));
   const aligned = alignFormulaScriptLines({ previous, nextText: input.text, idPrefix: input.scriptKey });
-  const { codes, formula } = formulaFromLines(aligned.lines);
-  const shotCount = String(codes.length);
-  const nextSession = await editFormulaScriptRow(db, projectId, batchId, session.id, {
-    expectedRevision: session.baseRevision,
-    expectedDraftRevision: session.draftRevision,
-    key: input.scriptKey,
-    values: {
-      ...row.values,
-      '脚本文案': input.text,
-      '画面分镜(逻辑镜号组合)': formula,
-      '镜头数': shotCount,
-    },
-  });
+
   const map: FormulaScriptLineMap = {
     scriptKey: input.scriptKey,
-    scriptsSessionId: nextSession.id,
+    scriptsSessionId: session.id,
     lines: aligned.lines,
     updatedAt: new Date().toISOString(),
   };
-  writeLineMap(db, collection.id, map);
+  const nextSession = await saveMappedScript(db, projectId, batchId, session, map, input.text);
   return {
     session: nextSession,
     map,
@@ -200,23 +183,17 @@ export async function rewriteFormulaScriptFullText(db: Database.Database, projec
  * 新句配镜结果写回（工单 08 使用）：只接受仍属于同一脚本修订的行，
  * 旧修订的迟到结果不能覆盖新稿。
  */
-export function applyFormulaLineShot(db: Database.Database, projectId: string, batchId: string, input: {
-  scriptsSessionId: string; scriptKey: string; lineId: string; codes: readonly string[];
-}): FormulaScriptLineMap {
-  const collection = getFormulaCollection(db, projectId, batchId);
-  if (!collection) throw new BatchDomainError('not_found', '当前批次还没有脚本资料');
-  const map = readFormulaScriptLineMap(db, projectId, batchId, input.scriptsSessionId, input.scriptKey);
-  if (!map) throw new BatchDomainError('conflict', '这条稿已更新，请重新读取后再配镜');
-  const target = map.lines.find(line => line.id === input.lineId);
-  if (!target) throw new BatchDomainError('conflict', '这一行已变化，旧配镜结果已丢弃');
-  const next: FormulaScriptLineMap = {
-    ...map,
-    lines: map.lines.map(line => line.id === input.lineId
-      ? { ...line, codes: [...input.codes], pendingShot: false } : line),
-    updatedAt: new Date().toISOString(),
-  };
-  writeLineMap(db, collection.id, next);
-  return next;
+export function saveMappedScript(db: Database.Database, projectId: string, batchId: string,
+  session: FormulaImportSessionView, map: FormulaScriptLineMap, text?: string): Promise<FormulaImportSessionView> {
+  const row = scriptRowOf(session, map.scriptKey);
+  const { codes, formula } = formulaFromLines(map.lines);
+  return editFormulaScriptRow(db, projectId, batchId, session.id, {
+    expectedRevision: session.baseRevision,
+    expectedDraftRevision: session.draftRevision,
+    key: map.scriptKey,
+    values: { ...row.values, '脚本文案': text ?? row.values['脚本文案'],
+      '画面分镜(逻辑镜号组合)': formula, '镜头数': String(codes.length) },
+  }, map);
 }
 
 /** 草稿整表确认；确认前不生成，也不启动制作。 */

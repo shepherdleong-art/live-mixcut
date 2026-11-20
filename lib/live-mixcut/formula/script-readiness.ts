@@ -9,9 +9,9 @@ import type Database from 'better-sqlite3';
 import { BatchDomainError } from '../errors.ts';
 import { formulaVoiceoverSpeechGap } from './speech-cache.ts';
 import { readFormulaSettings } from './settings-store.ts';
-import { readFormulaMaterialReadiness, type FormulaMaterialGapKind } from './material-readiness.ts';
+import { formulaMaterialGapLabel, readFormulaMaterialReadiness, type FormulaMaterialReadinessBinding, type FormulaMaterialGapKind } from './material-readiness.ts';
 import { readFormulaScriptReview, saveFormulaScriptSelection, type FormulaScriptReviewView } from './script-review.ts';
-import { readFormulaScriptLineMap } from './script-rewrite.ts';
+import { readSavedFormulaScriptLineMap } from './script-rewrite.ts';
 import { FORMULA_MAX_OUTPUTS } from './settings.ts';
 
 export type FormulaScriptReadinessState = 'ready' | 'blocked';
@@ -89,24 +89,27 @@ export function readFormulaScriptReadiness(db: Database.Database, projectId: str
   const mode = settings.saved?.settings.production.audio.mode ?? 'mixed';
   const selectedScripts = review.scripts.filter(script => chosen.has(script.key));
   const codes = [...new Set(selectedScripts.flatMap(script => script.codes))];
-  const readiness = readFormulaMaterialReadiness(db, projectId, batchId, codes.length ? codes : undefined);
-  // 按编号聚合：只要该编号有一个可用绑定就绪，这个编号就算可用；否则列出全部原因。
-  const byCode = new Map<string, typeof readiness.assets>();
+  const readiness = readFormulaMaterialReadiness(db, projectId, batchId, codes);
+  const missingSpeech = new Set(mode === 'mixed'
+    ? formulaVoiceoverSpeechGap(db, projectId, batchId, codes).missingBindingIds : []);
+  const byCode = new Map<string, Array<FormulaMaterialReadinessBinding & { assetId: string }>>();
   for (const asset of readiness.assets) {
-    for (const code of asset.codes) {
-      byCode.set(code, [...(byCode.get(code) ?? []), asset]);
+    for (const binding of asset.bindings) {
+      if (!binding.logicalCode) continue;
+      const group = byCode.get(binding.logicalCode) ?? [];
+      group.push({ ...binding, assetId: asset.assetId });
+      byCode.set(binding.logicalCode, group);
     }
   }
-  const speechGap = mode === 'mixed'
-    ? formulaVoiceoverSpeechGap(db, projectId, batchId, codes.length ? codes : undefined)
-    : { missingCodes: [] as string[], missingByCode: {} as Record<string, number>, missingSources: 0 };
+  const missingBindings = new Set<string>();
+  const unboundCodes = new Set<string>();
   const scripts: FormulaScriptReadiness[] = selectedScripts.map(script => {
     const gaps: FormulaScriptGap[] = [];
     const scriptReasons: string[] = [];
     if (!script.codes.length) scriptReasons.push('这条脚本还没有配镜');
     // 改稿后还有待配镜的句子：这条稿在配好前不能开工，其他已就绪稿不受影响。
     const lineMap = review.scriptsSessionId
-      ? readFormulaScriptLineMap(db, projectId, batchId,
+      ? readSavedFormulaScriptLineMap(db,
         review.draft?.sessionId ?? review.scriptsSessionId, script.key) : null;
     const pending = lineMap?.lines.filter(line => line.pendingShot) ?? [];
     if (pending.length) {
@@ -114,28 +117,25 @@ export function readFormulaScriptReadiness(db: Database.Database, projectId: str
     }
     for (const code of [...new Set(script.codes)]) {
       const candidates = byCode.get(code) ?? [];
-      const usable = candidates.filter(asset => !asset.disabled && asset.ready);
-      if (usable.length) continue;
-      const usableCandidates = candidates.filter(asset => !asset.disabled);
-      const reported = usableCandidates.length ? usableCandidates : candidates;
+      const available = candidates.filter(binding => binding.available && !binding.disabled);
+      const reported = available.length
+        ? available.filter(binding => binding.kind !== 'ready' || missingSpeech.has(binding.bindingId))
+        : candidates;
+      if (available.length && !reported.length) continue;
       if (!reported.length) {
+        unboundCodes.add(code);
         gaps.push({ code, kind: 'unavailable', label: '原片不可用', reasons: ['本批次没有这个编号的可用素材'], assetIds: [], sourceNames: [] });
         continue;
       }
-      const first = reported[0]!;
-      gaps.push({
-        code, kind: first.kind, label: first.label,
-        reasons: [...new Set(reported.flatMap(asset => asset.reasons))],
-        assetIds: [...new Set(reported.map(asset => asset.assetId))],
-        sourceNames: [...new Set(reported.flatMap(asset => asset.sourceNames))],
-      });
-    }
-    // 「原声＋配音」时口播还必须有可用原声区间；统一配音只把口播当画面用。
-    for (const code of [...new Set(script.codes)]) {
-      if ((speechGap.missingByCode[code] ?? 0) <= 0) continue;
-      if (gaps.some(gap => gap.code === code)) continue;
-      gaps.push({ code, kind: 'speech_pending', label: '所需原声区间待确认',
-        reasons: ['声音方式为「原声＋配音」时，口播需要可用原声区间'], assetIds: [], sourceNames: [] });
+      for (const binding of reported) missingBindings.add(binding.bindingId);
+      const kind = reported[0]!.kind === 'ready' ? 'speech_pending' : reported[0]!.kind;
+      const reasons = new Set(reported.flatMap(binding => binding.reasons));
+      if (reported.some(binding => missingSpeech.has(binding.bindingId))) {
+        reasons.add('声音方式为「原声＋配音」时，口播需要可用原声区间');
+      }
+      gaps.push({ code, kind, label: formulaMaterialGapLabel(kind), reasons: [...reasons],
+        assetIds: [...new Set(reported.map(binding => binding.assetId))],
+        sourceNames: [...new Set(reported.map(binding => binding.sourceName))] });
     }
     return {
       key: script.key,
@@ -148,8 +148,7 @@ export function readFormulaScriptReadiness(db: Database.Database, projectId: str
     };
   });
   const ready = scripts.filter(script => script.state === 'ready');
-  const missingCodes = [...new Set(scripts.flatMap(script => script.gaps.map(gap => gap.code)))];
-  const missingSources = missingCodes.reduce((total, code) => total + Math.max(1, speechGap.missingByCode[code] ?? 0), 0);
+  const missingSources = missingBindings.size + unboundCodes.size;
   const affectedScripts = scripts.filter(script => script.gaps.length || script.scriptReasons.length).length;
   return {
     inputRevision: review.inputRevision,

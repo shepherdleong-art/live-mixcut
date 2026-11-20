@@ -100,7 +100,7 @@ try {
   const sheet = wb.addWorksheet('脚本');
   sheet.addRow(['序号', '平台', '镜头数', '预估时长(s)', '画面分镜(逻辑镜号组合)', '脚本文案']);
   sheet.addRow(['4', '抖音', 5, 5, '【M74】【M67】【M97】【M35】【M25】', originalText]);
-  let index = getFormulaMaterialIndex(db, 'p', batch);
+  const index = getFormulaMaterialIndex(db, 'p', batch);
   const session = await createFormulaImportSession(db, 'p', batch, {
     kind: 'scripts', filename: '脚本.xlsx', bytes: Buffer.from(await wb.xlsx.writeBuffer()),
     expectedRevision: index.revision,
@@ -128,6 +128,8 @@ try {
   assert.deepEqual(assigned.map.lines.map(line => line.codes.join(',')), ['M35', 'M74', 'M97', 'M81', 'M25'],
     '新句取实际素材，其余镜头顺序不变');
   assert.deepEqual(formulaPendingShotLines(db, 'p', batch, scriptKey), []);
+  assert.deepEqual((readFormulaInputs(db, 'p', batch).drafts[0]!.preview.rows[0] as { codes: string[] }).codes,
+    ['M35', 'M74', 'M97', 'M81', 'M25'], '确认入口读到更新后的整条公式');
   // 重试不会叠加重复镜头。
   const retry = await assignFormulaLineShots(db, 'p', batch, {
     scriptsSessionId: rewrite.session.id, scriptKey, platform: '抖音',
@@ -140,7 +142,8 @@ try {
   const second = await rewriteFormulaScriptFullText(db, 'p', batch, {
     scriptsSessionId: rewrite.session.id, scriptKey,
     text: `${nextText}\n再补一句没有对应素材的话。`,
-    expectedRevision: rewrite.session.baseRevision, expectedDraftRevision: rewrite.session.draftRevision,
+    expectedRevision: rewrite.session.baseRevision,
+    expectedDraftRevision: readFormulaInputs(db, 'p', batch).drafts[0]!.draftRevision,
   });
   assert.equal(second.pendingLines.length, 1);
   const none = await assignFormulaLineShots(db, 'p', batch, {

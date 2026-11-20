@@ -141,6 +141,7 @@ try {
   await expect(page.getByTestId('script-review-list').locator('[data-script-key]')).toHaveCount(10);
   await page.getByTestId('script-review-next').click();
   await expect(page.getByTestId('script-review-fulltext')).toContainText('第 2 条脚本的标题句。');
+  await page.getByLabel('脚本 1 份数', { exact: true }).fill('3');
   await page.getByTestId('script-review-check-2').uncheck();
   await expect(page.getByTestId('script-review-selected-count')).toContainText('已选 9 条');
   await page.getByTestId('script-review-save-selection').click();
@@ -149,12 +150,15 @@ try {
   // 去生成设置：同一份选择，没有第二张全文表。
   await page.getByTestId('script-review-to-settings').click();
   await expect(page.getByTestId('settings-selection-summary')).toContainText('已选 9 条', { timeout: 20_000 });
+  await expect(page.getByTestId('settings-selection-summary')).toContainText('11 份');
   const settings = page.getByLabel('生成设置');
   await expect(settings.getByTestId('settings-readiness-summary')).toBeVisible({ timeout: 20_000 });
   assert.equal(await settings.locator('textarea').count(), 0, '生成设置不重复显示整篇文案');
   await page.screenshot({ path: path.join(evidence, '03-settings-desktop.png'), fullPage: true });
   await page.getByRole('button', { name: '调整选择', exact: true }).first().click();
   await expect(page.getByTestId('script-review-panel')).toBeVisible();
+
+  await expect(page.getByLabel('脚本 1 份数', { exact: true })).toHaveValue('3');
 
   // 窄窗口：首条、末条都能操作到底部按钮。
   await page.setViewportSize({ width: 760, height: 900 });
@@ -190,6 +194,7 @@ try {
   const settingsView = await api(`${base}/settings?${q}`, undefined, 'GET');
   assert(settingsView.saved, '保存勾选后应能读到生成设置');
   assert.equal(settingsView.saved.settings.selections.length, 9, '生成设置读到同一份 9 条选择');
+  assert.equal(settingsView.saved.totalCopies, 11);
   const inspection = new Database(dbPath, { readonly: true });
   try {
     assert.equal((inspection.prepare('SELECT count(*) AS count FROM live_mixcut_formula_generation_requests').get()).count, 0,

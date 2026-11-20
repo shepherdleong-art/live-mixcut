@@ -182,6 +182,7 @@ export interface FormulaVoiceSpeechGap {
   /** 还缺口播原声区间的编号；按编号顺序。 */
   missingCodes: string[];
   missingByCode: Record<string, number>;
+  missingBindingIds: string[];
   missingSources: number;
 }
 
@@ -205,7 +206,7 @@ export function formulaVoiceoverSpeechGap(db: Database.Database, projectId: stri
     .filter(item => item.saved?.mode === 'speech' && item.saved.segments.length > 0)
     .map(item => item.contentFingerprint));
   const missingByCode: Record<string, number> = {};
-  let missingSources = 0;
+  const missingBindingIds: string[] = [];
   const voices = readFormulaEffectiveMaterialVoices(db, projectId, batchId);
   const collection = getFormulaCollection(db, projectId, batchId);
   const references = collection
@@ -225,11 +226,12 @@ export function formulaVoiceoverSpeechGap(db: Database.Database, projectId: stri
       && formulaSpeechCacheRange(entry, voice.plannedLine) !== null;
     if (hasRange) continue;
     missingByCode[code] = (missingByCode[code] ?? 0) + 1;
-    missingSources += 1;
+    missingBindingIds.push(voice.bindingId);
   }
   return {
     missingCodes: Object.keys(missingByCode).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })),
     missingByCode,
-    missingSources,
+    missingBindingIds,
+    missingSources: missingBindingIds.length,
   };
 }

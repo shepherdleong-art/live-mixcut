@@ -12,13 +12,13 @@ import type Database from 'better-sqlite3';
 import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
 import { BatchDomainError } from '../errors.ts';
 import { readFormulaScriptLineMap, type FormulaScriptLineMap } from './script-rewrite.ts';
-import { applyFormulaLineShot } from './script-rewrite.ts';
+import { saveMappedScript } from './script-rewrite.ts';
 import type { FormulaScriptLine } from './script-line-align.ts';
 import { readViralMaterialCatalog, type ViralMaterialItem } from '../viral/material-catalog.ts';
 import { rankViralScript, rankableMaterials } from '../viral/schedule.ts';
 import { platformVoiceLines } from '../viral/common.ts';
 import { isViralPlatform, type ViralPlatform } from '../viral/platforms.ts';
-import { readFormulaInputs } from './import-store.ts';
+import { readFormulaInputs, reviseFormulaScriptImport } from './import-store.ts';
 
 export interface FormulaLineShotResult {
   map: FormulaScriptLineMap;
@@ -74,6 +74,13 @@ export async function assignFormulaLineShots(db: Database.Database, projectId: s
     return { map, assigned: [], calls: 0,
       unresolved: targets.map(line => ({ lineId: line.id, text: line.text, reason: '本批没有这个平台可用的非口播素材' })) };
   }
+  // A confirmed sheet is immutable. Apply rankings to its editable revision and check that
+  // revision again inside the transaction after the model returns.
+  if (currentDraft && currentDraft.id !== input.scriptsSessionId) {
+    throw new BatchDomainError('conflict', '这条稿已更新，请重新读取后再配镜');
+  }
+  const session = currentDraft ?? await reviseFormulaScriptImport(db, projectId, batchId, input.scriptsSessionId,
+    { expectedRevision: inputs.revision });
   const draft = {
     id: input.scriptKey,
     platform,
@@ -103,7 +110,7 @@ export async function assignFormulaLineShots(db: Database.Database, projectId: s
   const used = new Set(map.lines.flatMap(line => line.codes));
   const assigned: FormulaLineShotResult['assigned'] = [];
   const unresolved: FormulaLineShotResult['unresolved'] = [];
-  let current = map;
+
   for (const target of targets) {
     // 排序结果按 draft 里的行号回读；draft 行号就是 targets 的顺序。
     const lineIndex = targets.indexOf(target);
@@ -121,13 +128,14 @@ export async function assignFormulaLineShots(db: Database.Database, projectId: s
     }
     const material = byCode.get(chosen.code) as ViralMaterialItem;
     used.add(material.logicalCode);
-    current = applyFormulaLineShot(db, projectId, batchId, {
-      scriptsSessionId: input.scriptsSessionId, scriptKey: input.scriptKey,
-      lineId: target.id, codes: [material.logicalCode],
-    });
     assigned.push({ lineId: target.id, text: target.text, code: material.logicalCode });
   }
-  return { map: current, assigned, unresolved, calls: ranked.cached ? 0 : 1 };
+  const codesByLine = new Map(assigned.map(item => [item.lineId, item.code]));
+  const nextMap = { ...map, scriptsSessionId: session.id, updatedAt: new Date().toISOString(),
+    lines: map.lines.map(line => codesByLine.has(line.id)
+      ? { ...line, codes: [codesByLine.get(line.id)!], pendingShot: false } : line) };
+  if (assigned.length) await saveMappedScript(db, projectId, batchId, session, nextMap);
+  return { map: assigned.length ? nextMap : map, assigned, unresolved, calls: ranked.cached ? 0 : 1 };
 }
 
 /** 当前修订里还有多少待配镜行；生成设置和审稿页据此拦住这条稿。 */

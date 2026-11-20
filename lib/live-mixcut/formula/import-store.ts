@@ -4,6 +4,7 @@ import type Database from 'better-sqlite3';
 import { BatchDomainError } from '../errors.ts';
 import { assertFormulaBatch as assertFormula, getFormulaCollection as collection, ensureFormulaCollection } from './collection-store.ts';
 import { readFormulaWorkbook, type FormulaWorkbookKind, type FormulaWorkbookPreview, type FormulaScriptRow, type FormulaMaterialRow, type FormulaSheetMapping } from './workbook.ts';
+import type { FormulaScriptLine } from './script-line-align.ts';
 import { FORMULA_WORKBOOK_FIELDS } from './workbook-fields.ts';
 import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
 import { readScriptEditValues, validateScriptInputs, type FormulaScriptInput } from './script-rows.ts';
@@ -175,7 +176,7 @@ export async function remapFormulaImportSession(db: Database.Database, projectId
 
 export async function editFormulaScriptRow(db: Database.Database, projectId: string, batchId: string, sessionId: string, input: {
   expectedRevision: number; expectedDraftRevision: number; key: string; values: unknown;
-}): Promise<FormulaImportSessionView> {
+}, lineMap?: { lines: FormulaScriptLine[]; updatedAt: string }): Promise<FormulaImportSessionView> {
   const row = editableSession(db, projectId, batchId, sessionId, input);
   if (row.kind !== 'scripts') throw new BatchDomainError('invalid_input', '此操作仅用于脚本表');
   let preview = sessionView(row).preview;
@@ -196,6 +197,13 @@ export async function editFormulaScriptRow(db: Database.Database, projectId: str
   }
   return db.transaction(() => {
     const latest = editableSession(db, projectId, batchId, sessionId, input);
+    if (lineMap) {
+      db.prepare(`INSERT INTO live_mixcut_formula_script_line_maps
+        (collectionId,scriptsSessionId,scriptKey,linesJson,updatedAt)
+        SELECT collectionId,id,?,?,? FROM live_mixcut_formula_import_sessions WHERE id=?
+        ON CONFLICT(scriptsSessionId,scriptKey) DO UPDATE SET linesJson=excluded.linesJson,updatedAt=excluded.updatedAt`)
+        .run(input.key, JSON.stringify(lineMap.lines), lineMap.updatedAt, sessionId);
+    }
     const excludedKeys = (JSON.parse(latest.excludedKeysJson) as string[]).filter(key => key !== input.key);
     if (!Object.keys(changes).length && excludedKeys.length === JSON.parse(latest.excludedKeysJson).length) return sessionView(latest);
     target.values = values;
@@ -249,6 +257,9 @@ export async function reviseFormulaScriptImport(db: Database.Database, projectId
     db.prepare(`INSERT INTO live_mixcut_formula_import_sessions (id,collectionId,kind,fingerprint,filename,baseRevision,previewJson,createdAt,workbookBytes,extractionJson,excludedKeysJson)
       VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(id, current.id, 'scripts', preview.fingerprint, row.filename, current.revision, next.previewJson,
       new Date().toISOString(), row.workbookBytes, row.extractionJson, row.excludedKeysJson);
+    db.prepare(`INSERT INTO live_mixcut_formula_script_line_maps (collectionId,scriptsSessionId,scriptKey,linesJson,updatedAt)
+      SELECT collectionId,?,scriptKey,linesJson,updatedAt FROM live_mixcut_formula_script_line_maps
+      WHERE collectionId=? AND scriptsSessionId=?`).run(id, current.id, sessionId);
     return sessionView(next);
   }).immediate();
 }

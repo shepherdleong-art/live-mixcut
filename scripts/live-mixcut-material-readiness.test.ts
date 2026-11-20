@@ -166,7 +166,7 @@ try {
   await markNonVoice(manualAsset);
   saveAnalysis(manual.contentFingerprint, 4 * US);
   storeDecision(manual, 4 * US);
-  let ranges = readFormulaAssetRanges(db, 'p', batch);
+  const ranges = readFormulaAssetRanges(db, 'p', batch);
   await saveFormulaAssetRanges(db, 'p', batch, {
     assetId: manualAsset, contentFingerprint: manual.contentFingerprint,
     expectedInputRevision: ranges.inputRevision,
@@ -194,7 +194,7 @@ try {
   sheet.addRow(['序号', '平台', '镜头数', '预估时长(s)', '画面分镜(逻辑镜号组合)', '脚本文案']);
   sheet.addRow(['1', '抖音', 1, 5, '【M1】', '第一句。']);
   sheet.addRow(['2', '抖音', 2, 5, '【M1】【M3】', '第二句。']);
-  let index = getFormulaMaterialIndex(db, 'p', batch);
+  const index = getFormulaMaterialIndex(db, 'p', batch);
   const session = await createFormulaImportSession(db, 'p', batch, {
     kind: 'scripts', filename: '脚本.xlsx', bytes: Buffer.from(await wb.xlsx.writeBuffer()),
     expectedRevision: index.revision,

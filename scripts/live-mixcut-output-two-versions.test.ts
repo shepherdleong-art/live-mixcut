@@ -123,9 +123,22 @@ try {
     expectedRevision: inputs.revision, expectedDraftRevision: 0,
   });
   assert.deepEqual(rewritten.map.lines.map(line => line.codes.join(',')), ['M35', 'M74', 'M97', '', 'M25']);
-  const { applyFormulaLineShot } = await import('../lib/live-mixcut/formula/script-rewrite.ts');
-  applyFormulaLineShot(db, 'p', batchId, { scriptsSessionId: rewritten.session.id, scriptKey,
-    lineId: rewritten.map.lines[3]!.id, codes: ['M67'] });
+  const { assignFormulaLineShots } = await import('../lib/live-mixcut/formula/script-line-shots.ts');
+  const { saveFormulaMaterialAnalysis } = await import('../lib/live-mixcut/formula/material-analysis.ts');
+  const { VIDEO_BOUNDARY_ANALYSIS_METHOD } = await import('../lib/media-core/adapters/video-analysis.ts');
+  const candidate = getFormulaMaterialIndex(db, 'p', batchId).bindings.find(binding => binding.logicalCode === 'M67')!;
+  saveFormulaMaterialAnalysis(db, 'p', { contentFingerprint: candidate.contentFingerprint,
+    provider: { id: 'fixture', name: 'fixture', model: 'fixture' }, analysis: {
+      method: VIDEO_BOUNDARY_ANALYSIS_METHOD, durationUs: 3_000_000, summary: '坐垫按压回弹',
+      sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrameTimesUs: [],
+      usableRanges: [{ startUs: 0, endUs: 3_000_000, qualityScore: 1 }],
+      scenes: [{ startUs: 0, endUs: 3_000_000, description: '坐垫按压回弹', labels: [], qualityScore: 1 }] } });
+  const assigned = await assignFormulaLineShots(db, 'p', batchId, {
+    scriptsSessionId: rewritten.session.id, scriptKey, platform: '抖音',
+    model: { id: 'fixture-ranking', name: 'fixture', model: 'fixture/1',
+      async complete() { return { lines: [{ lineIndex: 0, candidates: [{ code: 'M67', score: 9 }], voiceOverIndex: null }] }; } },
+  });
+  assert.deepEqual(assigned.assigned.map(item => item.code), ['M67']);
   const draftInputs = readFormulaInputs(db, 'p', batchId);
   const draft = draftInputs.drafts.find(item => item.id === rewritten.session.id)!;
   confirmFormulaDraftSession(db, 'p', batchId, draft.id, {
@@ -139,6 +152,7 @@ try {
   });
   const secondRequest = await createFormulaGenerationRequest(db, 'p', batchId,
     { requestKey: 'version-2', settingsId: revisedSettings.saved!.id, expectedInputRevision: revised.revision });
+  assert.deepEqual(secondRequest.outputs[0]!.slots.map(slot => slot.logicalCode), ['M35', 'M74', 'M97', 'M67', 'M25']);
   await work();
   const secondWorkspace = getBatchWorkspace(db, 'p', batchId);
   assert.equal(secondWorkspace.formulaGeneration?.ready, 1, JSON.stringify(secondWorkspace.counts));
@@ -154,9 +168,7 @@ try {
   const codeOf = new Map([...assetsByCode].map(([code, assetId]) => [assetId, code]));
   const codes = (entry: typeof history[number]) => entry.clips.map(clip =>
     clip.formulaSourceId ?? codeOf.get(clip.assetId) ?? '');
-  // 新句配的 M67 与原句重复，成片取段时会被替代/补镜处理；这里核对改稿决定的前四段顺序。
-  assert.deepEqual(codes(history[0]!).slice(0, 3), ['M35', 'M74', 'M97'], '新版按改稿后的编号顺序');
-  assert.equal(codes(history[0]!).at(-1), 'M25', '结尾仍是 M25');
+  assert.deepEqual(codes(history[0]!), ['M35', 'M74', 'M97', 'M67', 'M25'], '新版实际编排包含新句的镜头');
   assert.deepEqual(codes(history[1]!), ['M74', 'M67', 'M97', 'M35', 'M25'], '旧版仍保留修改前的编号顺序');
   assert(assetsByCode.get('M35'), '夹具素材已登记');
   assert.notDeepEqual(history[0]!.clips.map(clip => clip.assetId), history[1]!.clips.map(clip => clip.assetId),

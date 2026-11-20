@@ -54,7 +54,7 @@ try {
   sheet.addRow(['1', '抖音', 2, 5, '【M1】【M2】', '第一段前半句，\n后半句接上。\n\n第二段另起。']);
   sheet.addRow(['2', '抖音', 1, 5, '【M3】', '第二条脚本。']);
   sheet.addRow(['3', '抖音', 1, 5, '【M1】', '第三条脚本。']);
-  let index = getFormulaMaterialIndex(db, 'p', batch);
+  const index = getFormulaMaterialIndex(db, 'p', batch);
   const session = await createFormulaImportSession(db, 'p', batch, {
     kind: 'scripts', filename: '脚本.xlsx', bytes: Buffer.from(await wb.xlsx.writeBuffer()),
     expectedRevision: index.revision,

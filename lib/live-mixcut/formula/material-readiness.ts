@@ -10,15 +10,14 @@
 import type Database from 'better-sqlite3';
 import { formulaLunaAsrReferenceMatches } from './luna-asr-evidence.ts';
 import {
-  buildFormulaGenerationBoundaryFreeze,
   frozenBoundaryIsGenerationReady,
   type FormulaFrozenBoundary,
 } from './generation-boundaries.ts';
-import { listFormulaSourceSpeechCaches, type FormulaSourceSpeechCache } from './speech-cache.ts';
+import type { FormulaSourceSpeechCache } from './speech-cache.ts';
 import { captureFormulaSpeechService } from './speech-provider.ts';
 import { readFormulaInputs } from './import-store.ts';
 import { readFormulaMaterialNotes, type FormulaMaterialNoteItem } from './material-notes.ts';
-import { readFormulaMaterialView } from './material-view.ts';
+import { captureFormulaGenerationMaterialSnapshot } from './generation-materials.ts';
 
 export type FormulaMaterialGapKind =
   | 'ready'
@@ -106,12 +105,11 @@ function unique<T>(values: Iterable<T>): T[] {
 }
 
 function speechReady(note: FormulaMaterialNoteItem, state: FormulaFrozenBoundary,
-  caches: Map<string, FormulaSourceSpeechCache>): boolean {
+  caches: FormulaSourceSpeechCache[]): boolean {
   if (state.version !== 'luna_boundary_facts' || state.route !== 'speech_asr') return true;
   const reference = state.edges.start.reference ?? state.edges.end.reference;
-  const cache = caches.get(note.source.contentFingerprint);
-  return Boolean(cache && cache.status === 'transcribed' && cache.words.length
-    && formulaLunaAsrReferenceMatches(cache, reference));
+  return caches.some(cache => cache.contentFingerprint === note.source.contentFingerprint
+    && cache.status === 'transcribed' && cache.words.length && formulaLunaAsrReferenceMatches(cache, reference));
 }
 
 /**
@@ -119,7 +117,7 @@ function speechReady(note: FormulaMaterialNoteItem, state: FormulaFrozenBoundary
  * 不通过时再按事实分类，界面才能给出可操作的原因，而不是笼统的「未完成」。
  */
 function classify(note: FormulaMaterialNoteItem, state: FormulaFrozenBoundary | null,
-  caches: Map<string, FormulaSourceSpeechCache>): { kind: FormulaMaterialGapKind; reasons: string[] } {
+  caches: FormulaSourceSpeechCache[]): { kind: FormulaMaterialGapKind; reasons: string[] } {
   if (note.excluded) return { kind: 'disabled', reasons: ['本批次已停用，原片仍保留'] };
   if (!note.available) return { kind: 'unavailable', reasons: ['原片离线或内容已变化，需要重新定位或重新导入'] };
   if (!state) return { kind: 'no_analysis', reasons: ['没有可读取的有效片段依据'] };
@@ -185,13 +183,9 @@ function runCodes(notes: FormulaMaterialNoteItem[], bindingIds: readonly string[
 export function readFormulaMaterialReadiness(db: Database.Database, projectId: string,
   batchId: string, onlyCodes?: readonly string[]): FormulaMaterialReadinessView {
   const notesView = readFormulaMaterialNotes(db, projectId, batchId);
-  const view = readFormulaMaterialView(db, projectId, batchId);
+  const { view, boundaries, sourceSpeech } = captureFormulaGenerationMaterialSnapshot(
+    db, projectId, batchId, captureFormulaSpeechService(), new Date().toISOString());
   const inputs = readFormulaInputs(db, projectId, batchId);
-  const freeze = buildFormulaGenerationBoundaryFreeze(db, projectId, batchId);
-  const speechService = captureFormulaSpeechService();
-  const caches = speechService.configured
-    ? listFormulaSourceSpeechCaches(db, projectId, JSON.stringify(speechService.identity))
-    : new Map<string, FormulaSourceSpeechCache>();
   const wanted = onlyCodes ? new Set(onlyCodes) : null;
   const scripts = (inputs.scripts?.rows ?? []).filter(row => 'codes' in row);
   const scriptsByCode = new Map<string, string[]>();
@@ -208,8 +202,8 @@ export function readFormulaMaterialReadiness(db: Database.Database, projectId: s
       const note = notesByBinding.get(source.bindingId);
       if (!note) continue;
       if (wanted && !(source.logicalCode && wanted.has(source.logicalCode))) continue;
-      const state = freeze.byBinding[source.bindingId] ?? null;
-      const { kind, reasons } = classify(note, state, caches);
+      const state = boundaries?.byBinding[source.bindingId] ?? null;
+      const { kind, reasons } = classify(note, state, sourceSpeech);
       bindings.push({
         bindingId: source.bindingId,
         logicalCode: source.logicalCode,

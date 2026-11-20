@@ -50,6 +50,11 @@ const previous = [
   assert.deepEqual(result.lines.map(line => line.codes.join(',')),
     ['M35', 'M74', 'M97', '', 'M25']);
   assert.equal(result.lines[3]!.pendingShot, true, '新句标成待配镜');
+  for (const revised of ['用手按一下皮面，回弹很慢。', '用手按一下皮面，回弹较慢。']) {
+    const kept = alignFormulaScriptLines({ previous: result.lines,
+      nextText: result.lines.map((line, i) => i === 3 ? revised : line.text).join('\n') });
+    assert.equal(kept.lines[3]?.pendingShot, true, '再次保存或改错字仍需配镜');
+  }
   assert.deepEqual(result.deleted.map(line => line.codes.join(',')), ['M67'], '删句移去它在本稿的引用');
   assert.equal(result.changes.find(change => change.previous?.id === 'line-4')?.kind, 'moved');
   const formula = formulaFromLines(result.lines);

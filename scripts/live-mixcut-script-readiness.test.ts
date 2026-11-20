@@ -65,7 +65,7 @@ try {
   sheet.addRow(['2', '抖音', 2, 5, '【M1】【M3】', '第二条：缺 M3。']);
   sheet.addRow(['3', '抖音', 1, 5, '【M4】', '第三条：缺 M4。']);
   sheet.addRow(['4', '抖音', 1, 5, '【M2】', '第四条：全部就绪。']);
-  let index = getFormulaMaterialIndex(db, 'p', batch);
+  const index = getFormulaMaterialIndex(db, 'p', batch);
   const session = await createFormulaImportSession(db, 'p', batch, {
     kind: 'scripts', filename: '脚本.xlsx', bytes: Buffer.from(await wb.xlsx.writeBuffer()),
     expectedRevision: index.revision,
@@ -144,6 +144,13 @@ try {
     scriptsSessionId: current.scriptsSessionId!, selected: blockedKeys,
   }), /没有可生成/);
   assert.equal(readFormulaScriptReview(db, 'p', batch).selection.items.length, 2, '失败时保留原勾选');
+  // 同一编号的两个来源只有一个就绪时，正式生成仍会拒绝。跨脚本只计同一绑定一次。
+  const alias = registerFormulaAssetBinding(db, 'p', batch, {
+    assetId: await video(), sourcePath: '另一机位/M1_展示_整体外观_抖音_无人出镜.mp4' });
+  const alternate = readFormulaScriptReadiness(db, 'p', batch, [byNumber('1').key, byNumber('2').key]);
+  assert.equal(alternate.counts.ready, 0);
+  assert.equal(alternate.missingSources, 2, '同一 M1 缺口只计一次，另有 M3');
+  assert.deepEqual(alternate.scripts[0]!.gaps[0]!.assetIds, [alias.assetId]);
   console.log('script readiness: per-script gaps, deduped sources, only-ready keeps copies, no request created');
 } finally {
   db.close();

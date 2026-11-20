@@ -52,7 +52,7 @@ try {
   const sheet = wb.addWorksheet('脚本');
   sheet.addRow(['序号', '平台', '镜头数', '预估时长(s)', '画面分镜(逻辑镜号组合)', '脚本文案']);
   sheet.addRow(['4', '抖音', 5, 5, '【M74】【M67】【M97】【M35】【M25】', originalText]);
-  let index = getFormulaMaterialIndex(db, 'p', batch);
+  const index = getFormulaMaterialIndex(db, 'p', batch);
   const session = await createFormulaImportSession(db, 'p', batch, {
     kind: 'scripts', filename: '脚本.xlsx', bytes: Buffer.from(await wb.xlsx.writeBuffer()),
     expectedRevision: index.revision,

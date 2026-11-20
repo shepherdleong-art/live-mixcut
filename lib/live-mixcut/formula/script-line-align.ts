@@ -84,7 +84,7 @@ export function alignFormulaScriptLines(input: {
   const texts = splitLines(input.nextText);
   const prefix = input.idPrefix ?? 'line';
   const remaining = input.previous.map((line, index) => ({ line, index, used: false }));
-  const assigned = new Array<{ line: FormulaScriptLine; change: FormulaScriptLineChange } | null>(texts.length).fill(null);
+  const assigned = new Array<{ line: FormulaScriptLine; fragments?: FormulaScriptLine[]; change: FormulaScriptLineChange } | null>(texts.length).fill(null);
   const changes: FormulaScriptLineChange[] = [];
 
   // 第一轮：完全一致（只差标点、空格、全半角）。
@@ -94,7 +94,7 @@ export function alignFormulaScriptLines(input: {
     const hit = remaining.find(candidate => !candidate.used && lineKey(candidate.line.text) === key);
     if (!hit) continue;
     hit.used = true;
-    assigned[position] = { line: { ...hit.line, text, pendingShot: false }, change: { kind: 'kept', text, previous: hit.line } };
+    assigned[position] = { line: { ...hit.line, text }, change: { kind: 'kept', text, previous: hit.line } };
   }
 
   // 第二轮：错字、标点的小改；按编辑距离从近到远，避免短句抢走长句。
@@ -120,7 +120,7 @@ export function alignFormulaScriptLines(input: {
     if (target.used) continue;
     target.used = true;
     assigned[candidate.position] = {
-      line: { ...target.line, text: texts[candidate.position]!, pendingShot: false },
+      line: { ...target.line, text: texts[candidate.position]! },
       change: { kind: 'edited', text: texts[candidate.position]!, previous: target.line },
     };
   }
@@ -146,7 +146,8 @@ export function alignFormulaScriptLines(input: {
     for (const entry of matched) entry.used = true;
     const merged = matched.flatMap(entry => entry.line.codes);
     assigned[position] = {
-      line: { id: matched[0]!.line.id, text, codes: merged, pendingShot: false },
+      line: { id: matched[0]!.line.id, text, codes: merged },
+      fragments: matched.some(entry => entry.line.pendingShot) ? matched.map(entry => entry.line) : undefined,
       change: { kind: 'edited', text, previous: matched[0]!.line },
     };
   }
@@ -167,7 +168,7 @@ export function alignFormulaScriptLines(input: {
   const deleted = remaining.filter(entry => !entry.used).map(entry => entry.line);
 
   // 位置变了但句子还在：标成移动，让界面能说明「镜头跟着走」。
-  const lines = assigned.map(entry => entry!.line);
+  const lines = assigned.flatMap(entry => entry!.fragments ?? [entry!.line]);
   const order = new Map(input.previous.map((line, index) => [line.id, index]));
   for (const [index, entry] of assigned.entries()) {
     if (!entry) continue;
