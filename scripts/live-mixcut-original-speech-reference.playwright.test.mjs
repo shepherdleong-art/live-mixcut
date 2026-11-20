@@ -1,6 +1,8 @@
 // 生产构建 + 临时数据根 + 真实 SQLite/媒体 + 可控画面/原声 HTTP 替身。
 // 票 06：无 VO 原文件名经一轮分析形成统一原声引用；改用途不改口播事实；重启后可回读。
+import { skipFirstPreviewProxyPrompt } from './live-mixcut-material-dialogs.playwright.mjs';
 import assert from 'node:assert/strict';
+import { packagedChromium, stopTestServer } from './live-mixcut-playwright-runtime.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -107,14 +109,7 @@ async function start() {
 }
 
 async function stop() {
-  if (!server || server.exitCode !== null) return;
-  const owned = server;
-  owned.kill('SIGTERM');
-  await new Promise(resolve => {
-    const timer = setTimeout(() => { owned.kill('SIGKILL'); resolve(); }, 15_000);
-    owned.once('exit', () => { clearTimeout(timer); resolve(); });
-  });
-  assert.equal(owned.exitCode, 0);
+  await stopTestServer(server, origin);
   server = null;
 }
 
@@ -155,7 +150,7 @@ try {
   });
   browser = await chromium.launch({
     headless: true,
-    executablePath: path.resolve('packaging/runtime/chrome-headless-shell/chrome-headless-shell'),
+    executablePath: packagedChromium,
   });
   page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   const pageErrors = [];
@@ -175,6 +170,7 @@ try {
   const notes = () => api(`${base}/material-notes?${q}`, undefined, 'GET');
 
   await expect(page.getByLabel('选择实拍视频', { exact: true })).toBeEnabled();
+  await skipFirstPreviewProxyPrompt(page);
   await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(videoPath);
   await expect.poll(async () => (await view()).items.length, { timeout: 20_000 }).toBe(1);
   const initialNote = (await notes()).items[0];
@@ -228,7 +224,8 @@ try {
   await page.getByRole('button', { name: '关闭片段说明', exact: true }).click();
 
   await page.getByRole('checkbox', { name: '痛点开头', exact: true }).check();
-  await expect.poll(async () => (await view()).items[0].folders.includes('pain_opening')).toBe(true);
+  await expect(page.getByTestId('material-folder-save-status')).toHaveText('已保存', { timeout: 30_000 });
+  assert((await view()).items[0].folders.includes('pain_opening'));
   await page.getByRole('checkbox', { name: '口播开头', exact: true }).uncheck();
   await expect(page.getByTestId('material-folder-save-status')).toHaveText('已保存');
   const afterFolderChange = (await view()).items[0];

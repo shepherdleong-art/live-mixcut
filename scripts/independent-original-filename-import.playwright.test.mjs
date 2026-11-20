@@ -1,6 +1,8 @@
 // Production build + real UI + real upload API + temporary SQLite and FFmpeg media.
 // No provider is configured: import and reload must not start a model call.
+import { skipFirstPreviewProxyPrompt } from './live-mixcut-material-dialogs.playwright.mjs';
 import assert from 'node:assert/strict';
+import { packagedChromium, stopTestServer } from './live-mixcut-playwright-runtime.mjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -54,14 +56,8 @@ async function start() {
 }
 
 async function stop() {
-  if (!server || server.exitCode !== null) return;
-  const owned = server;
-  owned.kill('SIGTERM');
-  await new Promise(resolve => {
-    const timer = setTimeout(() => { owned.kill('SIGKILL'); resolve(); }, 15_000);
-    owned.once('exit', () => { clearTimeout(timer); resolve(); });
-  });
-  assert.equal(owned.exitCode, 0);
+  await stopTestServer(server, origin);
+  server = null;
 }
 
 async function api(url, body, method = 'POST') {
@@ -88,7 +84,7 @@ try {
   await start();
   browser = await chromium.launch({
     headless: true,
-    executablePath: path.resolve('packaging/runtime/chrome-headless-shell/chrome-headless-shell'),
+    executablePath: packagedChromium,
   });
   page = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
   const errors = [];
@@ -109,6 +105,7 @@ try {
   const viewUrl = `/api/live-mixcut/batches/${project.batchId}/formula/material-view?projectId=${projectId}`;
 
   await expect(page.getByLabel('选择实拍视频', { exact: true })).toBeEnabled();
+  await skipFirstPreviewProxyPrompt(page);
   await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(video);
   await expect.poll(async () => (await api(viewUrl, undefined, 'GET')).items.length, { timeout: 20_000 }).toBe(1);
   let view = await api(viewUrl, undefined, 'GET');
@@ -116,27 +113,30 @@ try {
   assert.equal(view.items[0].sources[0].sourceName, 'IMG_20261113_142530.mp4');
   const code = view.items[0].sources[0].logicalCode;
 
-  const row = page.getByRole('row').filter({ hasText: 'IMG_20261113_142530.mp4' });
-  await expect(row).toBeVisible();
-  await expect(row).toContainText('尚未分析');
-  await expect(row).toContainText('IMG_20261113_142530.mp4');
-  await expect(row).not.toContainText(code, { timeout: 2_000 });
-  await row.click();
-  const aside = page.locator('aside');
-  await expect(aside).toContainText('原文件名：IMG_20261113_142530.mp4');
-  await expect(aside).toContainText('来源：IMG_20261113_142530.mp4');
-  await expect(aside).toContainText(`软件编号：${code}`);
-  await expect(aside).toContainText('非口播镜头');
-
+  const card = page.getByRole('button', { name: '查看素材 IMG_20261113_142530.mp4', exact: true });
+  const inspect = async () => {
+    await expect(card).toBeVisible();
+    await expect(card).toContainText('画面分析未完成');
+    await expect(card).toContainText('IMG_20261113_142530.mp4');
+    await expect(card).not.toContainText(code);
+    await card.click();
+    await page.getByRole('button', { name: '片段／说明', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: '片段／说明与资料修正' });
+    await expect(dialog).toContainText('IMG_20261113_142530.mp4');
+    await expect(dialog.getByLabel('编号对应来源').locator('option:checked')).toContainText('IMG_20261113_142530.mp4');
+    await expect(dialog.getByLabel('素材编号', { exact: true })).toHaveValue(code);
+    await expect(dialog.getByTestId('material-speech-facts')).toContainText('类型待分析');
+    await dialog.getByRole('button', { name: '关闭片段说明' }).click();
+  };
+  await inspect();
   await page.reload({ waitUntil: 'networkidle' });
-  const reopened = page.getByRole('row').filter({ hasText: 'IMG_20261113_142530.mp4' });
-  await expect(reopened).toBeVisible();
-  await reopened.click();
-  await expect(page.locator('aside')).toContainText(`软件编号：${code}`);
+  await inspect();
   view = await api(viewUrl, undefined, 'GET');
   assert.equal(view.items[0].sources[0].logicalCode, code);
   assert.equal(view.items[0].sources.length, 1);
 
+  const importTools = page.locator('details').filter({ has: page.locator('summary', { hasText: '导入与分析 ·' }) }).first();
+  if (!(await importTools.evaluate(element => element.open))) await importTools.locator('summary').first().click();
   await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(video);
   await expect(page.getByText(/已存在 1 个/)).toBeVisible({ timeout: 20_000 });
   view = await api(viewUrl, undefined, 'GET');

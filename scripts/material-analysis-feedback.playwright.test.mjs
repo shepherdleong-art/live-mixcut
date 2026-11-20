@@ -1,5 +1,6 @@
 // 素材分析反馈的最小生产验收：一条成功、一条由本机假模型返回 HTTP 451。
 // 不读取正式任务，不调用真实供应商。
+import { skipFirstPreviewProxyPrompt } from './live-mixcut-material-dialogs.playwright.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -154,6 +155,7 @@ try {
     if (!await importTools.evaluate(details => details.open)) await importTools.locator('summary').first().click();
     await expect(page.getByLabel('选择实拍视频', { exact: true })).toBeVisible();
   };
+  await skipFirstPreviewProxyPrompt(page);
   await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(videos);
   await expect.poll(async () => (await notes()).items.length, { timeout: 20_000 }).toBe(2);
   // 给成功素材设定有效片段，隔离本用例的画面 451 与 Luna 边界服务。

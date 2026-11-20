@@ -312,11 +312,15 @@ try {
   await expect(page.getByText('有镜头 2 段', { exact: true })).toBeVisible();
   await expect(page.getByText('有镜头 1 段', { exact: true })).toBeVisible();
   // 卖点默认收起成一行；镜头例子在「看依据和限定」里，先点开卖点再点开依据才显示。
-  await expect(page.getByText('手按坐垫，坐垫回弹', { exact: false })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '看依据和限定', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: /^坐垫填充/ }).click();
-  await page.getByRole('button', { name: '看依据和限定', exact: true }).first().click();
-  await expect(page.getByText('手按坐垫，坐垫回弹', { exact: false })).toBeVisible();
+  const sellingPoints = page.getByLabel('卖点库', { exact: true });
+  const cushion = sellingPoints.getByRole('listitem').filter({ has: page.getByRole('checkbox', { name: '勾选卖点 坐垫填充', exact: true }) });
+  const cushionExample = cushion.getByText('手按坐垫，坐垫回弹', { exact: false });
+  await expect(cushionExample).toHaveCount(0);
+  await expect(sellingPoints.getByRole('button', { name: '看依据和限定', exact: true })).toHaveCount(0);
+  await cushion.getByRole('button', { name: /^坐垫填充/ }).click();
+  await expect(cushionExample).toHaveCount(0);
+  await cushion.getByRole('button', { name: '看依据和限定', exact: true }).click();
+  await expect(cushionExample).toBeVisible();
   // 补拍参考不单独占一栏：卡上打标签，清单顶部汇总。
   await expect(page.getByText('没拍到镜头 · 补拍参考', { exact: true })).toBeVisible();
   await expect(page.getByLabel('卖点汇总').getByText(/1 条没拍到镜头（补拍参考）：头层牛皮/)).toBeVisible();
@@ -328,7 +332,7 @@ try {
   await page.screenshot({ path: path.join(evidence, '02-compared.png'), fullPage: true });
 
   // 「全部展开」一次展开全部卖点，「全部收起」收回成一行一条。
-  const pointToggles = page.getByLabel('卖点库', { exact: true }).getByRole('button', { name: /^(坐垫填充|实木框架|头层牛皮)/ });
+  const pointToggles = sellingPoints.getByRole('button', { name: /^(坐垫填充|实木框架|头层牛皮)/ });
   await expect(pointToggles).toHaveCount(3);
   await page.getByRole('button', { name: '全部展开', exact: true }).click();
   for (let index = 0; index < 3; index += 1) await expect(pointToggles.nth(index)).toHaveAttribute('aria-expanded', 'true');

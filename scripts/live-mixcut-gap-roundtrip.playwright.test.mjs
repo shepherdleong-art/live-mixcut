@@ -2,6 +2,7 @@
 // 先 npm run build，再 node scripts/live-mixcut-gap-roundtrip.playwright.test.mjs。
 // 覆盖工单 09（T3）：生成设置按当前勾选报缺口；点缺口跳到那一段原片；
 // 保存人工片段后回来，勾选、份数与未保存设置仍在，脚本就绪状态更新，请求数不变。
+import { skipFirstPreviewProxyPrompt, closeSavedMaterialDetails } from './live-mixcut-material-dialogs.playwright.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -86,6 +87,7 @@ try {
 
   await page.goto(taskUrl, { waitUntil: 'networkidle' });
   const fileInput = page.getByLabel('选择实拍视频', { exact: true });
+  await skipFirstPreviewProxyPrompt(page);
   await fileInput.setInputFiles([gapVideo, unusedVideo]);
   await expect.poll(async () => (await api(`${base}/material-view?${q}`, undefined, 'GET')).items.length,
     { timeout: 40_000 }).toBe(2);
@@ -187,6 +189,7 @@ try {
   await drag('拖动有效片段入点', 0.15);
   await drag('拖动有效片段出点', 0.75);
   await page.getByRole('button', { name: '保存素材说明', exact: true }).click();
+  await closeSavedMaterialDetails(page);
   await expect(dialog).toHaveCount(0, { timeout: 20_000 });
 
   // 回到生成设置：勾选、份数和未保存的目标秒数都还在；脚本 02 已就绪。

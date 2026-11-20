@@ -1,7 +1,9 @@
 // Production build + temporary data root + real SQLite/FFmpeg + controlled HTTP model.
 // Covers ticket 05 in the actual folder browser: no-script analyse-all, automatic
 // classification, retry, stop/late-response rejection, manual precedence and restart.
+import { skipFirstPreviewProxyPrompt } from './live-mixcut-material-dialogs.playwright.mjs';
 import assert from 'node:assert/strict';
+import { packagedChromium, stopTestServer } from './live-mixcut-playwright-runtime.mjs';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -129,14 +131,7 @@ async function start() {
   throw new Error(`production server startup timed out: ${logs}`);
 }
 async function stop() {
-  if (!server || server.exitCode !== null) return;
-  const owned = server;
-  owned.kill('SIGTERM');
-  await new Promise(resolve => {
-    const timer = setTimeout(() => { owned.kill('SIGKILL'); resolve(); }, 15_000);
-    owned.once('exit', () => { clearTimeout(timer); resolve(); });
-  });
-  assert.equal(owned.exitCode, 0, `server shutdown failed: ${logs}`);
+  await stopTestServer(server, origin);
   server = null;
 }
 async function api(url, body, method = body === undefined ? 'GET' : 'POST') {
@@ -181,7 +176,7 @@ try {
   });
   browser = await chromium.launch({
     headless: true,
-    executablePath: path.resolve('packaging/runtime/chrome-headless-shell/chrome-headless-shell'),
+    executablePath: packagedChromium,
   });
   page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   const pageErrors = [];
@@ -213,6 +208,7 @@ try {
 
   await page.getByRole('button', { name: '准备素材', exact: true }).click();
   await expect(page.getByLabel('选择实拍视频', { exact: true })).toBeEnabled();
+  await skipFirstPreviewProxyPrompt(page);
   await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(initialFiles);
   await expect.poll(async () => (await view()).items.length, { timeout: 20_000 }).toBe(4);
   await page.waitForTimeout(1_800);

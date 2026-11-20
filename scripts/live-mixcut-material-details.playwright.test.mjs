@@ -1,5 +1,6 @@
 // 生产构建 + 临时数据根 + 真实 SQLite/媒体；交互只走公开页面和 API。
 // 版本化边界事实只写入隔离库作为持久化回读夹具；失败和跨窗口竞争仍在公开 PATCH 边界注入。
+import { skipFirstPreviewProxyPrompt, closeSavedMaterialDetails } from './live-mixcut-material-dialogs.playwright.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -230,6 +231,7 @@ try {
     candidate.sources.some(source => source.sourceName === filename));
 
   await expect(page.getByLabel('选择实拍视频', { exact: true })).toBeEnabled();
+  await skipFirstPreviewProxyPrompt(page);
   await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(videoPath);
   await expect.poll(async () => (await view()).items.length, { timeout: 20_000 }).toBe(1);
   const current = await item();
@@ -294,6 +296,7 @@ try {
 
   // 越界由把手自己收住；失败保留草稿，不提前写库。
   await page.getByRole('button', { name: '保存素材说明', exact: true }).click();
+  await closeSavedMaterialDetails(page);
   await expect(dialog).toHaveCount(0);
   assert.deepEqual([(await item()).range?.ranges[0]?.inUs, (await item()).range?.ranges[0]?.outUs], [600_000, 2_400_000],
     '合法草稿保存后回读到同一范围');
@@ -331,6 +334,7 @@ try {
   await page.getByLabel('平台限制 小红书', { exact: true }).check();
   await page.getByLabel('素材编号', { exact: true }).fill('G9');
   await page.getByRole('button', { name: '保存素材说明', exact: true }).click();
+  await closeSavedMaterialDetails(page);
   await expect(dialog).toHaveCount(0);
   await expect.poll(async () => {
     const saved = await item();
@@ -406,6 +410,7 @@ try {
   await expect(page.getByLabel('素材内容说明', { exact: true })).toHaveValue('失败后重试仍保留的说明');
   assert.equal((await item()).description, '人工修正的画面说明', '失败时数据库没有冒充已保存');
   await page.getByRole('button', { name: '重试保存', exact: true }).click();
+  await closeSavedMaterialDetails(page);
   await expect(page.getByRole('dialog', { name: '片段／说明与资料修正' })).toHaveCount(0);
   await expect.poll(async () => (await item()).description).toBe('失败后重试仍保留的说明');
   await page.unroute('**/material-details?*');
@@ -474,6 +479,7 @@ try {
   await expect(page.getByTestId('material-range-warning')).toContainText('人工设置优先，可以直接保存');
   await page.screenshot({ path: path.join(evidence, '06-ai-override-warning.png'), fullPage: true });
   await page.getByRole('button', { name: '保存素材说明', exact: true }).click();
+  await closeSavedMaterialDetails(page);
   await expect(dialog).toHaveCount(0);
   assert.deepEqual([(await item()).usableInUs, (await item()).usableOutUs], [760_000, 2_160_000]);
 

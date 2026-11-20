@@ -101,6 +101,11 @@ try {
   await expect.poll(async () => (await api(`${base}/material-view?${q}`, undefined, 'GET')).items.length,
     { timeout: 30_000 }).toBe(1);
 
+  const proxyDialog = page.getByRole('dialog', { name: '预览代理', exact: true });
+  await proxyDialog.getByRole('button', { name: '暂时跳过', exact: true }).click();
+  await expect(proxyDialog.getByText('本批次已跳过批量代理', { exact: true })).toBeVisible();
+  await proxyDialog.getByRole('button', { name: '关闭预览代理窗口', exact: true }).click();
+
   // 整批素材状态与最近一次分析同屏（工单 03）。
   await page.getByTestId('material-menu-status').click();
   await expect(page.getByTestId('material-readiness')).toBeVisible({ timeout: 20_000 });
@@ -141,7 +146,8 @@ try {
   await expect(page.getByTestId('script-review-list').locator('[data-script-key]')).toHaveCount(10);
   await page.getByTestId('script-review-next').click();
   await expect(page.getByTestId('script-review-fulltext')).toContainText('第 2 条脚本的标题句。');
-  await page.getByLabel('脚本 1 份数', { exact: true }).fill('3');
+  const firstScriptCopies = panel.getByRole('spinbutton', { name: '脚本 1 份数', exact: true });
+  await firstScriptCopies.fill('3');
   await page.getByTestId('script-review-check-2').uncheck();
   await expect(page.getByTestId('script-review-selected-count')).toContainText('已选 9 条');
   await page.getByTestId('script-review-save-selection').click();
@@ -158,7 +164,7 @@ try {
   await page.getByRole('button', { name: '调整选择', exact: true }).first().click();
   await expect(page.getByTestId('script-review-panel')).toBeVisible();
 
-  await expect(page.getByLabel('脚本 1 份数', { exact: true })).toHaveValue('3');
+  await expect(firstScriptCopies).toHaveValue('3');
 
   // 窄窗口：首条、末条都能操作到底部按钮。
   await page.setViewportSize({ width: 760, height: 900 });

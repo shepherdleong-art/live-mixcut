@@ -1,6 +1,8 @@
 // Run after npm run build. Only the public UI/HTTP seams agreed in the extraction spec are used.
 // No app routes are mocked; real SQLite, uploads, probing, thumbnails and media serving run.
+import { skipFirstPreviewProxyPrompt, closeSavedMaterialDetails } from './live-mixcut-material-dialogs.playwright.mjs';
 import assert from 'node:assert/strict';
+import { packagedChromium, stopTestServer } from './live-mixcut-playwright-runtime.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,7 +14,7 @@ import ExcelJS from 'exceljs';
 const buildRoot = path.resolve(process.env.CREATIVE_STUDIO_TEST_BUILD_ROOT || '.');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'live-mixcut-manual-import-'));
 const evidence = path.resolve(process.env.LIVE_MIXCUT_IMPORT_EVIDENCE || 'outputs/manual-import-verification');
-const browserPath = path.resolve('packaging/runtime/chrome-headless-shell/chrome-headless-shell');
+const browserPath = packagedChromium;
 assert(fs.existsSync(path.join(buildRoot, '.next/standalone/server.js')), '请先运行 npm run build');
 assert(fs.existsSync(browserPath), '请先运行 npm run setup:packaging');
 fs.mkdirSync(evidence, { recursive: true });
@@ -43,14 +45,8 @@ async function start() {
   throw new Error(`生产服务启动超时: ${logs}`);
 }
 async function stop() {
-  if (!server || server.exitCode !== null) return;
-  const owned = server;
-  owned.kill('SIGTERM');
-  await new Promise(resolve => {
-    const timer = setTimeout(() => { owned.kill('SIGKILL'); resolve(); }, 15_000);
-    owned.once('exit', () => { clearTimeout(timer); resolve(); });
-  });
-  assert.equal(owned.exitCode, 0, '生产服务须优雅退出');
+  await stopTestServer(server, origin);
+  server = null;
 }
 async function json(url, options) {
   const response = await fetch(`${origin}${url}`, options);
@@ -98,7 +94,15 @@ try {
   const providers = await json('/api/providers/script');
   assert(providers.every(provider => !provider.configured), '人工导入不以前置模型配置为条件');
   await expect(page.getByLabel('选择实拍视频', { exact: true })).toBeEnabled();
+  const tools = page.locator('details').filter({ has: page.locator('summary', { hasText: '导入与分析 ·' }) }).first();
+  const openTools = async () => {
+    if (!await tools.evaluate(element => element.open)) await tools.locator('summary').first().click();
+  };
+  await openTools();
+  await skipFirstPreviewProxyPrompt(page);
   await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(videoPath);
+  await expect.poll(async () => (await json(`${base}/formula/materials${q}`)).bindings.length).toBe(1);
+  await openTools();
   await expect(page.getByText('本次导入 1 个，已存在 0 个，未完成 0 个。', { exact: true })).toBeVisible({ timeout: 30_000 });
   const materials = await json(`${base}/formula/materials${q}`);
   assert.equal(materials.bindings.length, 1);
@@ -107,7 +111,8 @@ try {
   const thumbnail = await fetch(`${origin}/api/live-mixcut/assets/${assetId}/thumbnail${q}`);
   assert(thumbnail.ok && thumbnail.headers.get('content-type').startsWith('image/'));
   assert((await thumbnail.arrayBuffer()).byteLength > 100);
-  await page.getByRole('button', { name: '预览 G1_展示.mp4', exact: true }).click();
+  await tools.locator('summary').first().click();
+  await page.getByRole('button', { name: '查看素材 G1_展示.mp4', exact: true }).click();
   const video = page.locator('video').first();
   await expect.poll(() => video.evaluate(element => element.readyState)).toBeGreaterThanOrEqual(2);
   await video.evaluate(element => { element.muted = true; return element.play(); });
@@ -115,13 +120,16 @@ try {
   await video.evaluate(element => element.pause());
   checks.push('真实界面上传/探测/缩略图/视频播放');
 
-  await page.getByRole('button', { name: '修改说明', exact: true }).click();
+  await page.getByRole('button', { name: '片段／说明', exact: true }).click();
   await page.getByLabel('素材内容说明', { exact: true }).fill('人工确认的测试展示画面。');
   await page.getByLabel('素材类别', { exact: true }).fill('展示');
   await page.getByLabel('素材口播标记', { exact: true }).selectOption('no');
   await page.getByRole('button', { name: '保存素材说明', exact: true }).click();
-  await expect(page.getByText('人工确认的测试展示画面。', { exact: true })).toBeVisible();
+  await closeSavedMaterialDetails(page);
+  await expect.poll(async () => (await json(`${base}/formula/material-view${q}`)).items[0].description).toBe('人工确认的测试展示画面。');
+  await expect(page.getByTestId('material-preview-panel').getByText('人工确认的测试展示画面。', { exact: true })).toBeVisible({ timeout: 30_000 });
   await page.screenshot({ path: path.join(evidence, 'material-preview.png'), fullPage: true });
+  await openTools();
   await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles({ name: 'G2_损坏.mp4', mimeType: 'video/mp4', buffer: Buffer.from('invalid media') });
   await expect(page.getByText(/本次导入 0 个，已存在 0 个，未完成 1 个/)).toBeVisible();
   assert.equal((await json(`${base}/formula/materials${q}`)).bindings.length, 1, '坏媒体不能生成成功绑定');
@@ -133,7 +141,7 @@ try {
   await expect(page.getByText(/待确认：手动映射.xlsx/)).toBeVisible();
   for (const [index, field] of fields.entries()) await page.getByRole('combobox', { name: `人工映射 ${field}对应列`, exact: true }).selectOption(String(index + 1));
   await page.getByRole('button', { name: '保存列对应并重新预览', exact: true }).click();
-  await expect(page.getByText('已保存列对应，预览已更新。', { exact: true })).toBeVisible();
+  await expect(page.getByText('已保存列对应，预览已更新。', { exact: true }).filter({visible:true})).toBeVisible();
   await page.getByRole('button', { name: '修改脚本 1', exact: true }).click();
   await page.getByText('查看 Excel 原文与修改记录', { exact: true }).click();
   await expect(page.getByText('第一行原始文案。', { exact: true }).first()).toBeVisible();
@@ -142,9 +150,16 @@ try {
   const editedDraft = (await json(`${base}/formula/imports${q}`)).drafts[0];
   assert.equal(editedDraft.preview.scriptInputs[0].original['脚本文案'], '第一行原始文案。', '人工修改保留 Excel 原文');
   await page.getByRole('button', { name: '确认导入 2 条', exact: true }).click();
-  await expect(page.getByText('已保存 2 条脚本表资料，刷新或重新打开批次后仍可查看。', { exact: true })).toBeVisible();
-  await page.getByRole('checkbox', { name: '选择脚本 2', exact: true }).uncheck();
+  await expect(page.getByText('已保存 2 条脚本表资料，刷新或重新打开批次后仍可查看。', { exact: true }).filter({visible:true})).toBeVisible();
+  await page.getByTestId('script-tab-review').click();
+  const secondScript = page.getByRole('checkbox', { name: '选择脚本 2', exact: true });
+  await expect(secondScript).toBeChecked();
   await page.getByRole('spinbutton', { name: '脚本 1 份数', exact: true }).fill('3');
+  await secondScript.uncheck();
+  await expect(secondScript).not.toBeChecked();
+  await page.getByTestId('script-review-save-selection').click();
+  await expect(page.getByText(/已保存 1 条选择/)).toBeVisible();
+  await page.getByTestId('script-review-to-settings').click();
   await page.getByRole('radio', { name: '不加音乐', exact: true }).check();
   await page.getByRole('radio', { name: '不加包装', exact: true }).check();
   await page.getByRole('button', { name: '保存生成设置', exact: true }).click();
@@ -156,6 +171,7 @@ try {
   assert.deepEqual(savedSettings.saved.settings.selections, [{ key: input.scripts.rows[0].key, copies: 3 }]);
   await page.screenshot({ path: path.join(evidence, 'script-settings.png'), fullPage: true });
 
+  await page.getByTestId('script-tab-prepare').click();
   await page.getByLabel('选择脚本表', { exact: true }).setInputFiles({ name: '损坏.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from('not an xlsx') });
   await expect(page.getByRole('alert')).toBeVisible();
   assert.equal((await json(`${base}/formula/imports${q}`)).scripts.rows.length, 2, '坏表格不替换已确认资料');
@@ -174,6 +190,7 @@ try {
 
   await page.reload({ waitUntil: 'networkidle' });
   await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
+  await page.getByTestId('script-tab-review').click();
   await expect(page.getByRole('checkbox', { name: '选择脚本 1', exact: true })).toBeChecked();
   await expect(page.getByRole('checkbox', { name: '选择脚本 2', exact: true })).not.toBeChecked();
   await expect(page.getByRole('spinbutton', { name: '脚本 1 份数', exact: true })).toHaveValue('3');
@@ -181,8 +198,9 @@ try {
   await start();
   await page.goto(taskUrl, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: '准备素材', exact: true }).click();
-  await expect(page.getByText('人工确认的测试展示画面。', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('material-preview-panel').getByText('人工确认的测试展示画面。', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
+  await page.getByTestId('script-tab-review').click();
   await expect(page.getByRole('spinbutton', { name: '脚本 1 份数', exact: true })).toHaveValue('3');
   await expect(page.getByRole('checkbox', { name: '选择脚本 2', exact: true })).not.toBeChecked();
   await expect(page.getByText('人工修订后保留的文案。', { exact: true }).first()).toBeVisible();
