@@ -1,4 +1,4 @@
-// 不依赖生产构建的测试运行器：每个测试用独立临时数据根，单个超时 5 分钟。
+// 不依赖生产构建的测试运行器：每个测试用独立临时数据根，默认单项超时 5 分钟。
 // 用法：
 //   node scripts/live-mixcut-port/run-tests.mjs scripts/live-mixcut-*.test.ts   # 跑指定测试，全过才退出 0
 //   node scripts/live-mixcut-port/run-tests.mjs --all                          # 全部 .test.ts
@@ -21,21 +21,23 @@ const files = args[0] === '--all'
     : args;
 if (!files.length) { console.error('没有要跑的测试'); process.exit(1); }
 
+// 这两项分别需要真实多次成片渲染、300 条媒体导入和限流恢复等待。
+// 素材分析自身的 120 秒性能断言仍由用例独立计时。
+const longRunningTests = new Set(['live-mixcut-narration-stage.test.ts', 'live-mixcut-material-analysis-concurrency.test.ts']);
 const results = [];
 for (const file of files) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'live-mixcut-test-'));
   const started = Date.now();
+  const name = path.basename(file);
   const testEnv = { ...process.env, CREATIVE_STUDIO_DATA_ROOT: root };
   delete testEnv.LIVE_MIXCUT_DATA_ROOT;
   const run = spawnSync(process.execPath, ['--import', windowsTeardown, file], {
     env: testEnv,
-    // The 300-material concurrency fixture legitimately takes ~4 minutes on
-    // Windows once ffmpeg setup and process teardown are included.
-    encoding: 'utf8', timeout: 300_000, maxBuffer: 64 * 1024 * 1024,
+    timeout: longRunningTests.has(name) ? 600_000 : 300_000,
+    encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
   });
   fs.rmSync(root, { recursive: true, force: true });
   const passed = run.status === 0;
-  const name = path.basename(file);
   results.push({ name, passed, seconds: Math.round((Date.now() - started) / 1000),
     tail: passed ? '' : `${run.error ? `${run.error.message}\n` : ''}${(run.stderr || run.stdout || '').trim().split('\n').slice(-12).join('\n')}` });
   console.log(`${passed ? 'PASS' : 'FAIL'} ${name} ${results.at(-1).seconds}s`);

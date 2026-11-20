@@ -1,70 +1,57 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
+import { channel } from 'node:diagnostics_channel';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import type { ChildProcess } from 'node:child_process';
+import { processLifecycle } from '../lib/process-lifecycle.ts';
+import { probeAudioChannels } from '../lib/media-core/audio-channels.ts';
+import { detectVideoScenes } from '../lib/media-core/scene-detect.ts';
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'live-mixcut-media-lifecycle-'));
-const ffprobe = path.join(root, 'ffprobe-wrapper');
-const ffmpeg = path.join(root, 'ffmpeg-wrapper');
-const probePid = path.join(root, 'probe.pid');
-const scenePid = path.join(root, 'scene.pid');
-const script = (pidFile: string) => `#!/bin/sh
-if [ "$1" = "-version" ]; then exit 0; fi
-echo $$ > '${pidFile}'
-exec sleep 60
-`;
-fs.writeFileSync(ffprobe, script(probePid), { mode: 0o755 });
-fs.writeFileSync(ffmpeg, script(scenePid), { mode: 0o755 });
-process.env.CREATIVE_STUDIO_FFPROBE = ffprobe;
-process.env.CREATIVE_STUDIO_FFMPEG = ffmpeg;
+// 保持本机媒体输入打开，直到取消真实的 FFprobe / FFmpeg 子进程。
+const server = createServer();
+server.listen(0, '127.0.0.1');
+await once(server, 'listening');
+const address = server.address();
+assert.ok(address && typeof address !== 'string');
+const input = `http://127.0.0.1:${address.port}/input`;
+const spawned: ChildProcess[] = [];
+const children = channel('child_process');
+const recordChild = (event: unknown) => spawned.push((event as { process: ChildProcess }).process);
+children.subscribe(recordChild);
 
-const { processLifecycle } = await import('../lib/process-lifecycle.ts');
-const { probeAudioChannels } = await import('../lib/media-core/audio-channels.ts');
-const { detectVideoScenes } = await import('../lib/media-core/scene-detect.ts');
-
-async function waitFor(condition: () => boolean, message: string): Promise<void> {
-  const deadline = Date.now() + 5_000;
-  while (Date.now() < deadline) {
-    if (condition()) return;
-    await new Promise(resolve => setTimeout(resolve, 10));
-  }
-  throw new Error(message);
+function activePid(): number {
+  assert.equal(processLifecycle.ffmpegProcesses.size, 1, 'media child must be registered');
+  const child = spawned.at(-1);
+  assert.ok(child?.pid && child.exitCode === null && child.signalCode === null, 'media child must be running');
+  return child.pid;
 }
 
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false;
-    throw error;
-  }
+function assertReaped(pid: number) {
+  assert.equal(processLifecycle.ffmpegProcesses.size, 0, 'media child must close before settling');
+  assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' }, 'media child must be reaped');
 }
 
 try {
   const probeController = new AbortController();
-  const probing = probeAudioChannels('fixture.wav', { signal: probeController.signal });
-  await waitFor(() => fs.existsSync(probePid) && processLifecycle.ffmpegProcesses.size === 1,
-    'audio probe child was not registered');
-  const probeProcess = Number(fs.readFileSync(probePid, 'utf8'));
+  const probeStarted = once(server, 'request', { signal: AbortSignal.timeout(10_000) });
+  const probing = probeAudioChannels(input, { signal: probeController.signal });
+  await probeStarted;
+  const probePid = activePid();
   probeController.abort();
   assert.equal(await probing, 0);
-  assert.equal(processLifecycle.ffmpegProcesses.size, 0, 'audio probe must close before settling');
-  assert.equal(alive(probeProcess), false, 'audio probe child must be reaped');
+  assertReaped(probePid);
 
   const sceneController = new AbortController();
-  const detecting = detectVideoScenes({
-    filePath: 'fixture.mp4', durationUs: 1_000_000, signal: sceneController.signal,
-  });
-  await waitFor(() => fs.existsSync(scenePid) && processLifecycle.ffmpegProcesses.size === 1,
-    'scene child was not registered');
-  const sceneProcess = Number(fs.readFileSync(scenePid, 'utf8'));
+  const sceneStarted = once(server, 'request', { signal: AbortSignal.timeout(10_000) });
+  const detecting = detectVideoScenes({ filePath: input, durationUs: 1_000_000, signal: sceneController.signal });
+  await sceneStarted;
+  const scenePid = activePid();
   sceneController.abort();
   await assert.rejects(detecting, (error: unknown) => (error as Error).name === 'AbortError');
-  assert.equal(processLifecycle.ffmpegProcesses.size, 0, 'scene child must close before rejecting');
-  assert.equal(alive(sceneProcess), false, 'scene child must be reaped');
-
+  assertReaped(scenePid);
   console.log('live-mixcut media lifecycle: audio probe and scene ffmpeg are owned, aborted and reaped');
 } finally {
-  fs.rmSync(root, { recursive: true, force: true });
+  children.unsubscribe(recordChild);
+  server.closeAllConnections();
+  server.close();
 }
