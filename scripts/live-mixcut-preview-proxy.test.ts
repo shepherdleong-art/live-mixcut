@@ -14,6 +14,7 @@ register('./typescript-extension-loader.mjs', import.meta.url);
  */
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'preview-proxy-'));
 const mediaRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'preview-proxy-media-'));
+process.env.LIVE_MIXCUT_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_DATA_ROOT = root;
 
 const { NextRequest } = await import('next/server.js');
@@ -31,7 +32,7 @@ const { saveFormulaMaterialDetails } = await import('../lib/live-mixcut/formula/
 const { readFormulaMaterialView } = await import('../lib/live-mixcut/formula/material-view.ts');
 const {
   isDirectlyPlayable, previewProxyFileName, isPreviewProxyArtifact, previewProxyScaleFilter,
-  getPreviewProxyRow, readPreviewProxyView, filmstripAbsolutePath,
+  getPreviewProxyRow, upsertPreviewProxyRow, isProxyReadable, readPreviewProxyView, filmstripAbsolutePath,
   readAssetFilmstrip,
 } = await import('../lib/live-mixcut/preview-proxy/store.ts');
 const { prepareAssetPreviewProxy } = await import('../lib/live-mixcut/preview-proxy/generate.ts');
@@ -350,6 +351,34 @@ try {
   const vfrAsset = await registerLinkedSource(getDb(), projectId, { filePath: vfr, displayName: 'vfr.mp4' });
   registerFormulaAssetBinding(getDb(), projectId, batchB, { assetId: vfrAsset, sourcePath: 'vfr.mp4', assignDefaultCode: true });
   const vfrView = readFormulaMaterialView(getDb(), projectId, batchB).items.find(item => item.assetId === vfrAsset)!;
+  // 首次并发拉八个格子：失败的任务可重试，恢复后整组缩略图只生成一次。
+  const requestStrip = (index: number) => filmstripRoutes.GET(new NextRequest(
+    `http://localhost/api/live-mixcut/assets/${vfrAsset}/filmstrip?projectId=${projectId}&index=${index}`,
+  ), { params: Promise.resolve({ assetId: vfrAsset }) });
+  const indexes = Array.from({ length: 8 }, (_, index) => index);
+  fs.renameSync(vfr, `${vfr}.away`);
+  try {
+    const missing = await Promise.all(indexes.map(requestStrip));
+    assert.ok(missing.every(response => response.status === 404));
+  } finally {
+    fs.renameSync(`${vfr}.away`, vfr);
+  }
+  const rename = fs.renameSync;
+  let publishedFrames = 0;
+  fs.renameSync = (from, to) => {
+    if (String(from).endsWith('.part.jpg')) publishedFrames++;
+    return rename(from, to);
+  };
+  try {
+    const recovered = await Promise.all(indexes.map(requestStrip));
+    await Promise.all(recovered.map(async response => {
+      assert.equal(response.status, 200);
+      assert.ok((await response.arrayBuffer()).byteLength);
+    }));
+    assert.equal(publishedFrames, indexes.length, '八个并发请求应只发布八个缩略图');
+  } finally {
+    fs.renameSync = rename;
+  }
   const vfrInput = readFormulaAssetRanges(getDb(), projectId, batchB).inputRevision;
   // 贴近片尾的入点：仍按登记的原片时长，不按代理容器时长。
   const vfrSaved = await saveFormulaAssetRanges(getDb(), projectId, batchB, {
@@ -375,11 +404,17 @@ try {
   await runFfmpeg(['-f', 'lavfi', '-i', 'color=magenta:s=1920x1080:r=25', '-t', '1',
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', sameNameMov]);
   // 预先放入一个重名的无关文件（不是工作台生成的代理），生成后内容必须不变。
-  const unrelated = path.join(sameNameDir, 'IMG_9959_proxy.mp4');
+  const targetDirectory = path.join(sameNameDir, 'proxy');
+  fs.mkdirSync(targetDirectory);
+  const unrelated = path.join(targetDirectory, 'IMG_9959_proxy.mp4');
   fs.writeFileSync(unrelated, 'unrelated-file-must-survive');
   const unrelatedBefore = fs.readFileSync(unrelated);
   const mp4Asset = await registerLinkedSource(getDb(), projectId, { filePath: sameNameMp4, displayName: 'IMG_9959.mp4' });
   const movAsset = await registerLinkedSource(getDb(), projectId, { filePath: sameNameMov, displayName: 'IMG_9959.mov' });
+  const mp4Fingerprint = (getDb().prepare('SELECT contentFingerprint FROM live_mixcut_assets WHERE id = ?')
+    .get(mp4Asset) as { contentFingerprint: string }).contentFingerprint;
+  const shortName = path.join(targetDirectory, previewProxyFileName('IMG_9959.mp4', mp4Fingerprint, true));
+  fs.writeFileSync(shortName, 'taken-short-name');
   registerFormulaAssetBinding(getDb(), projectId, batchB, { assetId: mp4Asset, sourcePath: 'IMG_9959.mp4', assignDefaultCode: true });
   registerFormulaAssetBinding(getDb(), projectId, batchB, { assetId: movAsset, sourcePath: 'IMG_9959.mov', assignDefaultCode: true });
   await proxyRoutes.PATCH(proxyRequest(batchB, { action: 'generate', assetId: mp4Asset }), { params: Promise.resolve({ id: batchB }) });
@@ -391,9 +426,53 @@ try {
   assert.equal(movRow.status, 'ready', movRow.failureReason ?? '');
   assert.notEqual(mp4Row.proxyPath, movRow.proxyPath, '同名异扩展必须各自定位代理');
   assert.equal(fs.readFileSync(unrelated).toString(), unrelatedBefore.toString(), '预先存在的无关同名文件必须保持完整');
+  assert.equal(fs.readFileSync(shortName, 'utf8'), 'taken-short-name');
   const mp4Bytes = fs.readFileSync(mp4Row.proxyPath);
   const movBytes = fs.readFileSync(movRow.proxyPath);
   assert.notDeepEqual(mp4Bytes, movBytes, '同名异扩展不能串片');
+
+  // 目标名称在登记后被其他文件占用，编码发布与后续重试均不能覆盖它。
+  const changedPath = await video(path.join(mediaRoot, 'replacement.mov'), { size: '160x284', seconds: 0.88 });
+  const changedAsset = await registerLinkedSource(getDb(), projectId, { filePath: changedPath });
+  registerFormulaAssetBinding(getDb(), projectId, batchB, { assetId: changedAsset, sourcePath: 'replacement.mov', assignDefaultCode: true });
+  const source = listAssetSources(getDb(), changedAsset)[0];
+  const fingerprint = (getDb().prepare('SELECT contentFingerprint FROM live_mixcut_assets WHERE id = ?')
+    .get(changedAsset) as { contentFingerprint: string }).contentFingerprint;
+  const record = upsertPreviewProxyRow(getDb(), { projectId, assetId: changedAsset, source, fingerprint, contentFingerprint: fingerprint });
+  const originalBytes = fs.readFileSync(changedPath);
+  fs.copyFileSync(small, changedPath);
+  const wrong = await prepareAssetPreviewProxy(getDb(), projectId, changedAsset);
+  assert.equal(wrong.ok, false);
+  assert.match(wrong.reason ?? '', /原片内容与登记时不同/);
+  assert.equal(fs.existsSync(record.proxyPath), false);
+  assert.equal(readAssetFilmstrip(getDb(), projectId, changedAsset).entries.length, 0);
+  fs.writeFileSync(changedPath, originalBytes);
+  fs.writeFileSync(record.proxyPath, 'appeared-after-reservation');
+  assert.equal((await prepareAssetPreviewProxy(getDb(), projectId, changedAsset)).ok, false);
+  assert.equal(fs.readFileSync(record.proxyPath, 'utf8'), 'appeared-after-reservation');
+  await proxyRoutes.PATCH(proxyRequest(batchB, { action: 'retry', assetId: changedAsset }), { params: Promise.resolve({ id: batchB }) });
+  await waitForPreviewProxyQueue(getDb());
+  const retried = getPreviewProxyRow(getDb(), projectId, changedAsset)!;
+  assert.ok(isProxyReadable(retried), retried.failureReason ?? '');
+  assert.notEqual(retried.proxyPath, record.proxyPath);
+  assert.equal(fs.readFileSync(record.proxyPath, 'utf8'), 'appeared-after-reservation');
+  fs.writeFileSync(retried.proxyPath, 'replaced-after-publication');
+  assert.equal(isProxyReadable(retried), false);
+
+  if (process.platform === 'win32' || process.platform === 'darwin') {
+    const noLinks = { linkFile: async () => { throw Object.assign(new Error('no hard links'), { code: 'ENOTSUP' }); } };
+    const input = { projectId, assetId: changedAsset, source, fingerprint, contentFingerprint: fingerprint, retry: true };
+    const target = upsertPreviewProxyRow(getDb(), input);
+    fs.writeFileSync(target.proxyPath, 'occupied-on-removable-disk');
+    const refused = await prepareAssetPreviewProxy(getDb(), projectId, changedAsset, noLinks);
+    assert.equal(refused.ok, false);
+    assert.equal(fs.readFileSync(target.proxyPath, 'utf8'), 'occupied-on-removable-disk');
+    upsertPreviewProxyRow(getDb(), input);
+    const movedProxy = await prepareAssetPreviewProxy(getDb(), projectId, changedAsset, noLinks);
+    assert.ok(movedProxy.ok, movedProxy.reason);
+    assert.ok(isProxyReadable(getPreviewProxyRow(getDb(), projectId, changedAsset)));
+    assert.equal(fs.readFileSync(target.proxyPath, 'utf8'), 'occupied-on-removable-disk');
+  }
 
   // 重新扫描含原片、代理和未完成文件的目录：代理与未完成文件被跳过，原片仍可选用。
   const { groupFormulaVideoUploads, isPreviewProxyUpload } = await import('../lib/live-mixcut/formula/video-upload.ts');
@@ -432,6 +511,17 @@ try {
   await proxyRoutes.PATCH(proxyRequest(priorityBatch, { action: 'prioritize', assetId: queued[2] }), {
     params: Promise.resolve({ id: priorityBatch }),
   });
+  // 两个批次共享已排队的素材，关闭其中一个只释放它自己的请求。
+  registerFormulaAssetBinding(getDb(), projectId, batchB, { assetId: queued[2], sourcePath: 'shared.mp4', assignDefaultCode: true });
+  await proxyRoutes.PATCH(proxyRequest(batchB, { action: 'set-mode', mode: 'enabled' }), { params: Promise.resolve({ id: batchB }) });
+  await proxyRoutes.PATCH(proxyRequest(batchB, { action: 'set-mode', mode: 'skipped' }), { params: Promise.resolve({ id: batchB }) });
+  const activeAssetState = async () => (await proxyRoutes.GET(new NextRequest(
+    `http://localhost/api/live-mixcut/batches/${priorityBatch}/formula/preview-proxies?projectId=${projectId}&assetId=${queued[2]}`,
+  ), { params: Promise.resolve({ id: priorityBatch }) })).json();
+  const waitingPreview = await activeAssetState();
+  assert.equal(waitingPreview.queued, true);
+  assert.equal(waitingPreview.status, 'pending');
+  assert.equal(waitingPreview.items, undefined, '编辑器轮询只返回当前素材');
   const queuedOrder = pendingPreviewProxyItems(getDb()).map(item => item.assetId);
   assert(queuedOrder[0] === queued[2], `点开的素材必须排到待处理首位：${JSON.stringify(queuedOrder)}`);
   assert(queuedOrder.length >= 2, `其余素材仍需排队：${JSON.stringify(queuedOrder)}`);
@@ -441,6 +531,9 @@ try {
   assert.equal(started[0], queued[2], `被点开的素材必须最先开始生成：${JSON.stringify(started)}`);
   const priorityRow = getPreviewProxyRow(getDb(), projectId, queued[2])!;
   assert.equal(priorityRow.status, 'ready', '被优先的素材必须完成');
+  const readyPreview = await activeAssetState();
+  assert.equal(readyPreview.queued, false);
+  assert.equal(readyPreview.proxyReadable, true);
   const finalView = readPreviewProxyView(getDb(), projectId, priorityBatch);
   assert.equal(finalView.mode, 'enabled');
   assert.ok(finalView.counts.ready >= 1);
@@ -456,6 +549,35 @@ try {
   kickPreviewProxyQueue(getDb());
   await waitForPreviewProxyQueue(getDb());
   assert.equal(getPreviewProxyRow(getDb(), projectId, smallAsset)!.status, 'not_needed');
+
+  // 通过实际浏览器上传入口追加素材，开启过的批次直接排队。
+  const uploadRoute = await import('../app/api/live-mixcut/assets/import/route.ts');
+  const more = await video(path.join(mediaRoot, 'new-upload.mov'), { size: '96x64', seconds: 0.64 });
+  const upload = new FormData();
+  upload.append('files', new File([fs.readFileSync(more)], 'new-upload.mov', { type: 'video/quicktime' }));
+  upload.append('sourcePaths', JSON.stringify(['new-upload.mov']));
+  const imported = await uploadRoute.POST(new NextRequest(
+    `http://localhost/api/live-mixcut/assets/import?projectId=${projectId}&formulaBatchId=${priorityBatch}`,
+    { method: 'POST', body: upload },
+  ));
+  const receipt = await imported.json() as { assetIds: string[]; errors: unknown[] };
+  assert.equal(imported.status, 200);
+  assert.deepEqual(receipt.errors, []);
+  await waitForPreviewProxyQueue(getDb());
+  assert.ok(isProxyReadable(getPreviewProxyRow(getDb(), projectId, receipt.assetIds[0])));
+
+  // 共享预览路由也服务仅有 module4 来源的旧素材。
+  const modulePath = path.join(root, 'storage', 'module4-preview.mp4');
+  fs.copyFileSync(small, modulePath);
+  getDb().prepare('UPDATE live_mixcut_asset_sources SET sourceKind=?, locationJson=? WHERE assetId=?')
+    .run('module4', JSON.stringify({ kind: 'module4', videoJobId: 'test', shotSetId: 'set', relativePath: 'module4-preview.mp4' }), smallAsset);
+  const modulePreview = await previewRoutes.GET(new NextRequest(
+    `http://localhost/api/live-mixcut/assets/${smallAsset}/preview?projectId=${projectId}`,
+    { headers: { range: 'bytes=0-9' } },
+  ), { params: Promise.resolve({ assetId: smallAsset }) });
+  assert.equal(modulePreview.status, 206);
+  assert.equal(modulePreview.headers.get('x-preview-source'), 'original');
+  assert.equal((await modulePreview.arrayBuffer()).byteLength, 10);
 
   console.log('preview proxy: sizing/orientation, reuse, exclusion, offline, probe-free save, retry, filmstrip, queue passed');
 } finally {

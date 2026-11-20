@@ -1,5 +1,7 @@
 import type Database from 'better-sqlite3';
 import {
+  choosePreviewSource,
+  getBatchPreviewMode,
   getPreviewProxyRow,
   listBatchPreviewAssets,
   isProxyReadable,
@@ -30,18 +32,21 @@ interface QueueState {
   db: Database.Database;
   running: boolean;
   current: QueuedItem | null;
-  pending: QueuedItem[];
+  pending: Array<QueuedItem & { batchIds: Set<string>; manual: boolean }>;
+  resumedBatches: Set<string>;
   options: GenerateProxyOptions;
   /** 测试用闸门：设置后队列停在队首，直到放行。 */
   gate: Promise<void> | null;
 }
 
-const states = new WeakMap<Database.Database, QueueState>();
+// Next.js 各路由可以来自不同 bundle；同一数据库连接必须共用同一条队列。
+const shared = globalThis as typeof globalThis & { liveMixcutPreviewQueues?: WeakMap<Database.Database, QueueState> };
+const states = shared.liveMixcutPreviewQueues ??= new WeakMap<Database.Database, QueueState>();
 
 function stateFor(db: Database.Database): QueueState {
   let state = states.get(db);
   if (!state) {
-    state = { db, running: false, current: null, pending: [], options: {}, gate: null };
+    state = { db, running: false, current: null, pending: [], resumedBatches: new Set(), options: {}, gate: null };
     states.set(db, state);
   }
   return state;
@@ -53,12 +58,17 @@ function sameItem(left: QueuedItem, right: QueuedItem): boolean {
 
 /** 当前队列快照（不含正在编码的一条）。 */
 export function pendingPreviewProxyItems(db: Database.Database): QueuedItem[] {
-  return [...stateFor(db).pending];
+  return stateFor(db).pending.map(({ projectId, assetId }) => ({ projectId, assetId }));
 }
 
 /** 本轮队列实际开始生成的素材顺序（按开始时间）。 */
 export function previewProxyStartedOrder(db: Database.Database): string[] {
   return [...(startedOrder.get(db) ?? [])];
+}
+
+export function isPreviewProxyGenerating(db: Database.Database, projectId: string, assetId: string): boolean {
+  const current = stateFor(db).current;
+  return current !== null && sameItem(current, { projectId, assetId });
 }
 
 export function isPreviewProxyQueueBusy(db: Database.Database): boolean {
@@ -74,7 +84,7 @@ export function enqueuePreviewProxy(
   db: Database.Database,
   projectId: string,
   assetId: string,
-  options: { front?: boolean; generate?: GenerateProxyOptions } = {},
+  options: { front?: boolean; batchId?: string; generate?: GenerateProxyOptions } = {},
 ): void {
   const state = stateFor(db);
   if (options.generate) state.options = { ...state.options, ...options.generate };
@@ -82,15 +92,51 @@ export function enqueuePreviewProxy(
   // 正在生成的条目不在 pending 里，也不能被再次排队（否则会重复编码）。
   if (state.current && sameItem(state.current, item)) return;
   const existing = state.pending.findIndex(candidate => sameItem(candidate, item));
-  if (existing >= 0) state.pending.splice(existing, 1);
-  if (options.front) state.pending.unshift(item);
-  else state.pending.push(item);
+  const queued = existing < 0 ? { ...item, batchIds: new Set<string>(), manual: false } : state.pending[existing];
+  if (options.batchId) queued.batchIds.add(options.batchId);
+  else queued.manual = true;
+  if (existing >= 0) {
+    if (!options.front) return;
+    state.pending.splice(existing, 1);
+  }
+  if (options.front) state.pending.unshift(queued);
+  else state.pending.push(queued);
 }
 
-/** 把一条素材从待处理队列移除（生成已就绪、被取消或已改成直接使用原片）。 */
-export function dequeuePreviewProxy(db: Database.Database, projectId: string, assetId: string): void {
+/** 调整已排队的条目，不改变哪一批请求了它。 */
+export function prioritizePreviewProxy(db: Database.Database, projectId: string, assetId: string): boolean {
+  const pending = stateFor(db).pending;
+  const index = pending.findIndex(item => sameItem(item, { projectId, assetId }));
+  if (index < 0) return false;
+  const [item] = pending.splice(index, 1);
+  pending.unshift(item);
+  return true;
+}
+
+/** 批次跳过时释放本批次的请求；其他批次和明确的单条生成继续排队。 */
+export function cancelBatchPreviewProxies(db: Database.Database, projectId: string, batchId: string): void {
   const state = stateFor(db);
-  state.pending = state.pending.filter(item => !sameItem(item, { projectId, assetId }));
+  state.pending = state.pending.filter(item => {
+    if (item.projectId !== projectId) return true;
+    item.batchIds.delete(batchId);
+    return item.manual || item.batchIds.size > 0;
+  });
+}
+
+/** 打开已有批次时，在本次服务启动后恢复一次未完成任务。 */
+export function resumeBatchPreviewProxies(db: Database.Database, projectId: string, batchId: string): void {
+  const state = stateFor(db);
+  if (state.resumedBatches.has(batchId) || getBatchPreviewMode(db, projectId, batchId)?.mode !== 'enabled') return;
+  enqueueBatchPreviewProxies(db, projectId, batchId);
+  kickPreviewProxyQueue(db);
+}
+
+export function enqueueImportedPreviewProxies(
+  db: Database.Database, projectId: string, batchId: string, assetIds: string[],
+): void {
+  if (!assetIds.length || getBatchPreviewMode(db, projectId, batchId)?.mode !== 'enabled') return;
+  enqueueBatchPreviewProxies(db, projectId, batchId, { assetIds: new Set(assetIds) });
+  kickPreviewProxyQueue(db);
 }
 
 /**
@@ -101,15 +147,17 @@ export function enqueueBatchPreviewProxies(
   db: Database.Database,
   projectId: string,
   batchId: string,
-  options: { front?: boolean } = {},
+  options: { assetIds?: Set<string> } = {},
 ): number {
   const assets = listBatchPreviewAssets(db, projectId, batchId);
+  if (!options.assetIds) stateFor(db).resumedBatches.add(batchId);
   let added = 0;
   for (const asset of assets) {
+    if (options.assetIds && !options.assetIds.has(asset.assetId)) continue;
     const row = getPreviewProxyRow(db, projectId, asset.assetId);
     if (row && (row.status === 'failed' || isProxyReadable(row) || row.status === 'not_needed')) continue;
     const sources = listAssetSources(db, asset.assetId);
-    const source = sources.find(candidate => candidate.sourceKind === 'linked' || candidate.sourceKind === 'managed');
+    const source = choosePreviewSource(sources);
     if (!source) continue;
     const fingerprint = asset.contentFingerprint.replace(/^sha256:/, '');
     upsertPreviewProxyRow(db, {
@@ -119,7 +167,7 @@ export function enqueueBatchPreviewProxies(
       source,
       fingerprint,
     });
-    enqueuePreviewProxy(db, projectId, asset.assetId, { front: options.front });
+    enqueuePreviewProxy(db, projectId, asset.assetId, { batchId });
     added += 1;
   }
   return added;
@@ -135,7 +183,8 @@ async function drain(state: QueueState): Promise<void> {
         state.gate = null;
         await gate;
       }
-      const next = state.pending.shift()!;
+      const next = state.pending.shift();
+      if (!next) continue;
       state.current = next;
       const order = startedOrder.get(state.db) ?? [];
       order.push(next.assetId);
@@ -181,6 +230,7 @@ export function kickPreviewProxyQueue(db: Database.Database): void {
 export function resetPreviewProxyQueueForTests(db: Database.Database): void {
   const state = stateFor(db);
   state.pending = [];
+  state.resumedBatches.clear();
   state.current = null;
   state.running = false;
   state.options = {};

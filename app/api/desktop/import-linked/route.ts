@@ -16,6 +16,7 @@ import { assertFormulaApiReady } from '@/lib/live-mixcut/formula/runtime-readine
 import { assertFormulaBatch, getFormulaCollection } from '@/lib/live-mixcut/formula/collection-store';
 import { readFormulaInputEditing } from '@/lib/live-mixcut/formula/input-editing';
 import { normalizeFormulaSourcePath, registerFormulaAssetBinding } from '@/lib/live-mixcut/formula/material-bindings';
+import { enqueueImportedPreviewProxies } from '@/lib/live-mixcut/preview-proxy/queue';
 import { isPreviewProxyUpload } from '@/lib/live-mixcut/formula/video-upload';
 import { safeLinkedDisplayName } from '@/desktop/import-contract';
 import { BATCH_NO_STORE_HEADERS, batchRouteErrorResponse } from '../../live-mixcut/batches/response';
@@ -185,6 +186,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }
   }
 
+  enqueueImportedPreviewProxies(db, input.projectId, input.batchId, assetIds);
   // assetIds/errors 保持旧桌面主进程的读取形状；新主进程按 receipts 逐条显示。
   return NextResponse.json({ receipts, assetIds, errors }, { headers: BATCH_NO_STORE_HEADERS });
 }

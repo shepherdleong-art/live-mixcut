@@ -117,7 +117,7 @@ export default function FormulaMaterialDetailsDialog({
   const [phase, setPhase] = useState<'idle' | 'saving' | 'error' | 'conflict'>('idle');
   const [error, setError] = useState('');
   const [proxyState, setProxyState] = useState<{
-    status: string; failureReason: string | null; originalOnline: boolean; proxyReadable: boolean;
+    status: string; failureReason: string | null; originalOnline: boolean; proxyReadable: boolean; queued: boolean;
   } | null>(null);
   /** 首次预览来源读取完成前不挂载播放器，避免先按原片加载、再切代理导致解码错误。 */
   const [proxyStateLoaded, setProxyStateLoaded] = useState(false);
@@ -129,13 +129,13 @@ export default function FormulaMaterialDetailsDialog({
   // 预览来源：已就绪代理即使原片离线也能继续看画面、定点和保存。
   const refreshProxyState = useCallback(async (signal?: AbortSignal) => {
     const response = await fetch(
-      `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/preview-proxies?projectId=${encodeURIComponent(projectId)}`,
+      `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/preview-proxies?projectId=${encodeURIComponent(projectId)}&assetId=${encodeURIComponent(item.assetId)}`,
       { cache: 'no-store', signal },
     );
     if (!response.ok) return;
-    const body = await response.json() as { items?: Array<{ assetId: string; status: string; failureReason: string | null; originalOnline: boolean; proxyReadable: boolean }> };
-    if (signal?.aborted || !body.items) return;
-    setProxyState(body.items.find(candidate => candidate.assetId === item.assetId) ?? null);
+    const body = await response.json() as NonNullable<typeof proxyState>;
+    if (signal?.aborted) return;
+    setProxyState(body);
     setProxyStateLoaded(true);
   }, [batchId, projectId, item.assetId]);
 
@@ -144,6 +144,14 @@ export default function FormulaMaterialDetailsDialog({
     void Promise.resolve().then(() => refreshProxyState(controller.signal)).catch(() => undefined);
     return () => controller.abort();
   }, [refreshProxyState]);
+
+  const preparingProxy = Boolean(proxyState?.queued || proxyState?.status === 'generating');
+  useEffect(() => {
+    if (!preparingProxy) return;
+    const controller = new AbortController();
+    const timer = window.setInterval(() => { void refreshProxyState(controller.signal).catch(() => undefined); }, 1500);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, [preparingProxy, refreshProxyState]);
 
   useEffect(() => {
     const previousFocus = document.activeElement as HTMLElement | null;
@@ -424,6 +432,9 @@ export default function FormulaMaterialDetailsDialog({
           {currentItem.manualRangeIssue && <p role="note" data-testid="material-manual-range-issue"
             className="rounded-lg border border-warn/30 bg-warn/5 p-3 text-xs leading-5 text-warn">
             {currentItem.manualRangeIssue}；已保留原记录，但不会作为当前生效范围。
+          </p>}
+          {preparingProxy && <p role="status" className="text-xs text-ink-secondary">
+            {proxyState?.status === 'generating' ? '正在生成预览代理' : '预览代理已排队'}，准备好后会自动载入。
           </p>}
           {proxyState && !proxyState.originalOnline && proxyState.proxyReadable && <p role="status"
             data-testid="material-proxy-offline-original"

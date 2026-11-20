@@ -7,14 +7,22 @@ import { listAssetSources } from '@/lib/live-mixcut/media-catalog';
 import {
   assertPreviewProxyBatchEditable,
   getPreviewProxyRow,
+  choosePreviewSource,
+  isProxyReadable,
+  listBatchPreviewAssets,
   readPreviewProxyView,
+  readBatchAssetPreviewState,
   setBatchPreviewMode,
   updatePreviewProxyRow,
   upsertPreviewProxyRow,
   type BatchPreviewMode,
 } from '@/lib/live-mixcut/preview-proxy/store';
 import {
-  dequeuePreviewProxy,
+  cancelBatchPreviewProxies,
+  resumeBatchPreviewProxies,
+  isPreviewProxyGenerating,
+  prioritizePreviewProxy,
+  pendingPreviewProxyItems,
   enqueueBatchPreviewProxies,
   enqueuePreviewProxy,
   kickPreviewProxyQueue,
@@ -43,6 +51,13 @@ export async function GET(request: NextRequest, route: { params: Promise<{ id: s
     const { projectId, db } = context(request);
     await assertFormulaApiReady();
     assertFormulaBatch(db, projectId, id, false);
+    resumeBatchPreviewProxies(db, projectId, id);
+    const assetId = request.nextUrl.searchParams.get('assetId');
+    if (assetId) {
+      const state = readBatchAssetPreviewState(db, projectId, id, assetId);
+      const queued = pendingPreviewProxyItems(db).some(item => item.projectId === projectId && item.assetId === assetId);
+      return NextResponse.json({ ...state, queued }, { headers: BATCH_NO_STORE_HEADERS });
+    }
     return NextResponse.json(readPreviewProxyView(db, projectId, id), { headers: BATCH_NO_STORE_HEADERS });
   } catch (error) {
     return batchRouteErrorResponse(error, 'preview_proxies_read_failed', '无法读取预览代理状态');
@@ -69,11 +84,7 @@ export async function PATCH(request: NextRequest, route: { params: Promise<{ id:
         enqueueBatchPreviewProxies(db, projectId, id);
         kickPreviewProxyQueue(db);
       } else {
-        // 跳过批量准备：清掉尚未开始的条目，正在生成的一条跑完即可。
-        for (const assetId of readPreviewProxyView(db, projectId, id).items
-          .filter(item => item.status === 'pending').map(item => item.assetId)) {
-          dequeuePreviewProxy(db, projectId, assetId);
-        }
+        cancelBatchPreviewProxies(db, projectId, id);
       }
       return NextResponse.json(readPreviewProxyView(db, projectId, id), { headers: BATCH_NO_STORE_HEADERS });
     }
@@ -85,14 +96,17 @@ export async function PATCH(request: NextRequest, route: { params: Promise<{ id:
       assertFormulaBatch(db, projectId, id, false);
       assertPreviewProxyBatchEditable(db, projectId, id);
       const sources = listAssetSources(db, body.assetId);
-      const source = sources.find(candidate => candidate.sourceKind === 'linked' || candidate.sourceKind === 'managed');
+      if (!listBatchPreviewAssets(db, projectId, id).some(item => item.assetId === body.assetId)) {
+        throw new BatchDomainError('not_found', '素材不在当前批次');
+      }
+      const source = choosePreviewSource(sources);
       if (!source) throw new BatchDomainError('not_found', '这条素材没有可用的正式来源');
       const asset = db.prepare('SELECT contentFingerprint FROM live_mixcut_assets WHERE id = ? AND projectId = ?')
         .get(body.assetId, projectId) as { contentFingerprint: string } | undefined;
       if (!asset) throw new BatchDomainError('not_found', '素材不存在');
       // 已有可用成品（或在另一批次已生成）时直接复用，不重复编码。
       const existing = getPreviewProxyRow(db, projectId, body.assetId);
-      if (existing && (existing.status === 'ready' || existing.status === 'not_needed')) {
+      if (existing && (isProxyReadable(existing) || existing.status === 'not_needed' || isPreviewProxyGenerating(db, projectId, body.assetId))) {
         return NextResponse.json(readPreviewProxyView(db, projectId, id), { headers: BATCH_NO_STORE_HEADERS });
       }
       const row = upsertPreviewProxyRow(db, {
@@ -117,9 +131,9 @@ export async function PATCH(request: NextRequest, route: { params: Promise<{ id:
       assertFormulaBatch(db, projectId, id, false);
       const row = getPreviewProxyRow(db, projectId, body.assetId);
       // 只对还在排队的素材生效；已就绪、失败或可直接播放的素材不需要重排。
-      if (row && row.status === 'pending') {
+      if (row?.status === 'pending' && listBatchPreviewAssets(db, projectId, id).some(item => item.assetId === body.assetId)
+        && prioritizePreviewProxy(db, projectId, body.assetId)) {
         updatePreviewProxyRow(db, row.id, { priorityAt: new Date().toISOString() });
-        enqueuePreviewProxy(db, projectId, body.assetId, { front: true });
         kickPreviewProxyQueue(db);
       }
       return NextResponse.json(readPreviewProxyView(db, projectId, id), { headers: BATCH_NO_STORE_HEADERS });

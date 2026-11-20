@@ -10,11 +10,12 @@ import { BATCH_NO_STORE_HEADERS, batchRouteErrorResponse } from '../../../batche
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+const preparing = new WeakMap<ReturnType<typeof getDb>, Map<string, ReturnType<typeof prepareAssetFilmstrip>>>();
+
 /**
  * 时间轴预生成缩略图：`?index=0..7`。
  *
- * 只读取预览准备时已经生成好的受控缓存，不触发逐点取帧、FFmpeg 或原片
- * 哈希；尚未准备好的条目返回 404，由界面显示「准备中」，不会退回旧接口。
+ * 首次缺少缩略图时，同一素材的并发请求共享一次整组准备。之后按格读取缓存。
  */
 export async function GET(request: NextRequest, context: { params: Promise<{ assetId: string }> }) {
   const { assetId } = await context.params;
@@ -37,7 +38,15 @@ export async function GET(request: NextRequest, context: { params: Promise<{ ass
     if (entries.length === 0) {
       // 跳过批量代理或素材可直放时，第一次打开片段编辑器按需准备一次缩略图；
       // 之后拖动只读缓存，不再逐点取帧。
-      await prepareAssetFilmstrip(db, projectId, assetId);
+      const jobs = preparing.get(db) ?? new Map<string, ReturnType<typeof prepareAssetFilmstrip>>();
+      preparing.set(db, jobs);
+      const key = JSON.stringify([projectId, assetId]);
+      let job = jobs.get(key);
+      if (!job) {
+        job = prepareAssetFilmstrip(db, projectId, assetId).finally(() => jobs.delete(key));
+        jobs.set(key, job);
+      }
+      await job;
       entries = readAssetFilmstrip(db, projectId, assetId).entries;
     }
     const entry = entries[index];

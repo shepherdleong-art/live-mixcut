@@ -16,6 +16,7 @@ register('./typescript-extension-loader.mjs', import.meta.url);
  */
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'preview-proxy-perf-'));
 const mediaRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'preview-proxy-perf-media-'));
+process.env.LIVE_MIXCUT_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_DATA_ROOT = root;
 
 const { NextRequest } = await import('next/server.js');

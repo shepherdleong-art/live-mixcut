@@ -8,6 +8,9 @@ import { assertNoStorageSymlink } from '../../media-core/storage-path.ts';
 import { BatchDomainError } from '../errors.ts';
 import {
   listAssetSources,
+  parseStatIdentityJson,
+  statMatchesIdentityJson,
+  type FileStatIdentity,
   resolveSourceFilePath,
   type BatchAssetSourceView,
 } from '../media-catalog.ts';
@@ -224,7 +227,7 @@ export function listBatchPreviewAssets(
   return [...grouped.values()];
 }
 
-function choosePreviewSource(sources: BatchAssetSourceView[]): BatchAssetSourceView | null {
+export function choosePreviewSource(sources: BatchAssetSourceView[]): BatchAssetSourceView | null {
   const formal = sources.filter(source => source.sourceKind === 'linked' || source.sourceKind === 'managed');
   return formal.find(source => source.health === 'healthy') ?? formal[0] ?? null;
 }
@@ -238,17 +241,6 @@ export function getPreviewProxyRow(
     SELECT * FROM live_mixcut_asset_preview_proxies
     WHERE projectId = ? AND assetId = ? AND profileVersion = ?
   `).get(projectId, assetId, PREVIEW_PROXY_PROFILE) as PreviewProxyRow | undefined) ?? null;
-}
-
-function findProxyPathOwner(
-  db: Database.Database,
-  projectId: string,
-  proxyPath: string,
-): PreviewProxyRow | null {
-  return (db.prepare(`
-    SELECT * FROM live_mixcut_asset_preview_proxies
-    WHERE projectId = ? AND proxyPath = ? AND profileVersion = ?
-  `).get(projectId, proxyPath, PREVIEW_PROXY_PROFILE) as PreviewProxyRow | undefined) ?? null;
 }
 
 /**
@@ -268,22 +260,18 @@ export function resolvePreviewProxyTarget(
   const sourceName = sourceNameOf(source);
   const directory = proxyDirectoryFor(sourceDirectory);
   const existing = getPreviewProxyRow(db, projectId, assetId);
-  const candidates = [
-    previewProxyFileName(sourceName, fingerprint, false),
-    previewProxyFileName(sourceName, fingerprint, true),
-    previewProxyFileName(sourceName, `${fingerprint}-${hash(assetId, 16)}`, true),
-  ];
-  for (const proxyFileName of candidates) {
+  if (existing && existing.sourceDirectory === sourceDirectory && isProxyReadable(existing)) {
+    return { sourceDirectory, proxyFileName: existing.proxyFileName, proxyPath: existing.proxyPath };
+  }
+  const reserved = db.prepare(`SELECT 1 FROM live_mixcut_asset_preview_proxies
+    WHERE proxyPath = ? AND id <> ? LIMIT 1`);
+  for (let attempt = 0; ; attempt++) {
+    const suffix = attempt < 2 ? fingerprint : hash(`${fingerprint}:${attempt}`);
+    const proxyFileName = previewProxyFileName(sourceName, suffix, attempt > 0);
     const proxyPath = path.join(directory, proxyFileName);
-    const owner = findProxyPathOwner(db, projectId, proxyPath);
-    if (owner && owner.assetId !== assetId) continue;
-    if (existing && existing.proxyPath === proxyPath) return { proxyFileName, proxyPath, sourceDirectory };
-    // 已存在但不是工作台为这条素材登记的文件：视为无关文件，另选名字保护它。
-    if (!owner && fs.existsSync(proxyPath)) continue;
+    if (reserved.get(proxyPath, existing?.id ?? '') || fs.existsSync(proxyPath)) continue;
     return { proxyFileName, proxyPath, sourceDirectory };
   }
-  const proxyFileName = previewProxyFileName(sourceName, `${fingerprint}-${hash(assetId, 16)}`, true);
-  return { proxyFileName, proxyPath: path.join(directory, proxyFileName), sourceDirectory };
 }
 
 /** 登记/更新一条素材的代理准备任务；已有成品或登记时保持状态。 */
@@ -409,14 +397,21 @@ export function recoverPreviewProxyRows(db: Database.Database): number {
 }
 
 /** 该素材登记的代理是否仍可读（成品完整写入后才算）。 */
-export function isProxyReadable(row: PreviewProxyRow | null): boolean {
-  if (!row || row.status !== 'ready') return false;
+export function readableProxyIdentity(row: PreviewProxyRow | null): FileStatIdentity | null {
+  if (!row || row.status !== 'ready') return null;
   try {
-    const stat = fs.lstatSync(row.proxyPath);
-    return stat.isFile() && !stat.isSymbolicLink() && stat.size > 0;
+    const absolutePath = assertNoStorageSymlink(row.sourceDirectory, row.proxyPath, { allowAbsolute: true });
+    const stat = fs.lstatSync(absolutePath);
+    const identity = JSON.parse(row.mediaJson).proxyIdentity;
+    return stat.isFile() && stat.size > 0 && statMatchesIdentityJson(stat, identity ?? null)
+      ? parseStatIdentityJson(identity) : null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+export function isProxyReadable(row: PreviewProxyRow | null): boolean {
+  return readableProxyIdentity(row) !== null;
 }
 
 export function filmstripCacheRelativePath(
@@ -575,6 +570,22 @@ function rowOriginalOnline(source: BatchAssetSourceView | null): boolean {
   }
 }
 
+/** 片段编辑器轮询当前素材；不构建整批索引和缩略图列表。 */
+export function readBatchAssetPreviewState(db: Database.Database, projectId: string, batchId: string, assetId: string) {
+  const collection = getFormulaCollection(db, projectId, batchId);
+  if (!collection || !db.prepare('SELECT 1 FROM live_mixcut_formula_asset_bindings WHERE collectionId = ? AND assetId = ?')
+    .get(collection.id, assetId)) throw new BatchDomainError('not_found', '素材不在当前批次');
+  const row = getPreviewProxyRow(db, projectId, assetId);
+  const sources = listAssetSources(db, assetId);
+  const proxyReadable = isProxyReadable(row);
+  return {
+    status: row?.status === 'ready' && !proxyReadable ? 'pending' : row?.status ?? 'pending',
+    failureReason: row?.failureReason ?? null,
+    originalOnline: sources.some(source => (source.sourceKind === 'linked' || source.sourceKind === 'managed') && rowOriginalOnline(source)),
+    proxyReadable,
+  };
+}
+
 export function readPreviewProxyView(
   db: Database.Database,
   projectId: string,
@@ -597,7 +608,8 @@ export function readPreviewProxyView(
     const source = sources.find(candidate => candidate.id === row?.sourceId) ?? choosePreviewSource(sources);
     let media: { width?: number; height?: number } = {};
     try { media = JSON.parse(row?.mediaJson ?? '{}') as { width?: number; height?: number }; } catch { /* 空状态 */ }
-    const status: PreviewProxyStatus = row?.status ?? 'pending';
+    const proxyReadable = isProxyReadable(row);
+    const status: PreviewProxyStatus = row?.status === 'ready' && !proxyReadable ? 'pending' : row?.status ?? 'pending';
     counts[status] += 1;
     return {
       assetId: asset.assetId,
@@ -606,7 +618,7 @@ export function readPreviewProxyView(
       status,
       failureReason: row?.failureReason ?? null,
       originalOnline: rowOriginalOnline(source),
-      proxyReadable: isProxyReadable(row),
+      proxyReadable,
       // 可直接使用原片的素材没有代理文件，不显示不存在的代理文件名。
       proxyFileName: status === 'not_needed' ? null : row?.proxyFileName ?? null,
       directPlayable: status === 'not_needed',

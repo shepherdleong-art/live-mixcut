@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import fs from 'node:fs';
 import fsPromises from 'node:fs/promises';
 import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { probeVideoMedia, runFfmpeg, type VideoMediaProbe } from '../../ffmpeg.ts';
-import { resolveSourceFilePath } from '../media-catalog.ts';
+import { assertNoStorageSymlink } from '../../media-core/storage-path.ts';
+import { computeFileSha256, listAssetSources, sameFileIdentity, statIdentityJson, statMatchesIdentityJson, resolveSourceFilePath } from '../media-catalog.ts';
 import {
   FILMSTRIP_FRAME_COUNT,
   PREVIEW_PROXY_PROFILE,
@@ -13,6 +16,7 @@ import {
   filmstripCacheRelativePath,
   getPreviewProxyRow,
   isDirectlyPlayable,
+  choosePreviewSource,
   isProxyReadable,
   previewProxyScaleFilter,
   updatePreviewProxyRow,
@@ -25,7 +29,7 @@ import {
 /**
  * 生成一条预览代理，并一并准备时间轴缩略图。
  *
- * - 先写 `<proxy>.part.mp4`，探测通过后才原子改名，半成品永远不会被当作成品；
+ * - 先写临时文件，探测通过后只在空闲目标名上发布成品；
  * - 目标目录只读或空间不足时直接失败并给出原因，不影响其他目录；
  * - 原片身份在编码前后各核验一次，避免把变化中的内容发布成代理；
  * - 缩略图写受控缓存（工作台数据目录），不写入原片目录。
@@ -42,6 +46,7 @@ export interface GenerateProxyOptions {
   encode?: (args: string[], options: { signal?: AbortSignal; timeoutMs: number }) => Promise<void>;
   /** 测试注入：覆盖磁盘剩余空间检查。 */
   freeBytes?: (directory: string) => Promise<number>;
+  linkFile?: typeof fsPromises.link;
   probe?: (filePath: string) => Promise<VideoMediaProbe>;
   now?: () => Date;
 }
@@ -49,6 +54,47 @@ export interface GenerateProxyOptions {
 const PROXY_TIMEOUT_MS = 10 * 60 * 1000;
 const FILMSTRIP_TIMEOUT_MS = 60_000;
 const MIN_FREE_BYTES = 64 * 1024 * 1024;
+
+const execFileAsync = promisify(execFile);
+
+/** 硬链接和两个桌面系统的同卷移动均在目标已存在时拒绝发布。 */
+async function publishProxyFile(temporary: string, target: string, options: GenerateProxyOptions): Promise<void> {
+  try {
+    await (options.linkFile ?? fsPromises.link)(temporary, target);
+    return;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'EEXIST') throw new Error('代理文件名已被占用，重试时将另选文件名');
+    // exFAT 等移动素材盘不支持硬链接。使用同目录原子移动，不复制半成品。
+    if (!['ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EPERM', 'EACCES', 'EINVAL', 'UNKNOWN'].includes(code ?? '')) throw error;
+  }
+
+  try {
+    if (process.platform === 'win32') {
+      const powershell = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+      await execFileAsync(powershell, [
+        '-NoLogo', '-NoProfile', '-NonInteractive', '-Command',
+        "$ErrorActionPreference='Stop'; [IO.File]::Move($env:MIXCUT_PROXY_TEMP, $env:MIXCUT_PROXY_TARGET)",
+      ], { windowsHide: true, timeout: 30_000, signal: options.signal,
+        env: { ...process.env, MIXCUT_PROXY_TEMP: temporary, MIXCUT_PROXY_TARGET: target } });
+    } else if (process.platform === 'darwin') {
+      const move = `ObjC.import('Foundation');
+        function run(argv) {
+          const error = Ref();
+          if (!$.NSFileManager.defaultManager.moveItemAtPathToPathError(argv[0], argv[1], error)) {
+            throw Error(ObjC.unwrap(error[0].localizedDescription));
+          }
+        }`;
+      await execFileAsync('/usr/bin/osascript', ['-l', 'JavaScript', '-e', move, temporary, target],
+        { timeout: 30_000, signal: options.signal });
+    } else {
+      throw new Error('当前系统与素材盘不支持安全发布代理');
+    }
+  } catch (error) {
+    if (fs.existsSync(target)) throw new Error('代理文件名已被占用，重试时将另选文件名');
+    throw error;
+  }
+}
 
 async function defaultFreeBytes(directory: string): Promise<number> {
   try {
@@ -60,18 +106,23 @@ async function defaultFreeBytes(directory: string): Promise<number> {
   }
 }
 
-function fileIdentity(filePath: string): { dev: number; ino: number; size: number; mtimeMs: number } {
+function fileIdentity(filePath: string): fs.Stats {
   const stat = fs.lstatSync(filePath);
   if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('原片不是安全的普通文件');
-  return { dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs };
+  return stat;
 }
 
-function sameIdentity(
-  left: { dev: number; ino: number; size: number; mtimeMs: number },
-  right: { dev: number; ino: number; size: number; mtimeMs: number },
-): boolean {
-  return left.dev === right.dev && left.ino === right.ino
-    && left.size === right.size && left.mtimeMs === right.mtimeMs;
+async function verifyPreviewSource(
+  sourcePath: string, lastVerifiedIdentityJson: string | null, fingerprint: string,
+): Promise<fs.Stats> {
+  const before = fileIdentity(sourcePath);
+  if (!statMatchesIdentityJson(before, lastVerifiedIdentityJson)) {
+    const digest = await computeFileSha256(sourcePath);
+    if (digest !== fingerprint.replace(/^sha256:/, '') || !sameFileIdentity(before, fileIdentity(sourcePath))) {
+      throw new Error('原片内容与登记时不同，请重新链接或登记正确的原片');
+    }
+  }
+  return before;
 }
 
 /** 时间轴取样点：等距铺满原片，与片段编辑器的固定 8 格一致。 */
@@ -86,6 +137,7 @@ async function materializeFilmstrip(
   mediaPath: string,
   durationUs: number,
   options: GenerateProxyOptions,
+  expectedIdentity = fileIdentity(mediaPath),
 ): Promise<FilmstripEntry[]> {
   const run = options.encode ?? ((args, opts) => runFfmpeg(args, opts));
   const entries: FilmstripEntry[] = [];
@@ -111,13 +163,28 @@ async function materializeFilmstrip(
         '-q:v', '5',
         '-y', temporaryPath,
       ], { signal: options.signal, timeoutMs: FILMSTRIP_TIMEOUT_MS });
-      if (!fs.existsSync(temporaryPath)) throw new Error('时间轴缩略图没有生成');
+      // 末帧可持续到容器结束。按 25fps 抽样的位置可能晚于实际视频的最后一个 PTS。
+      // 从目标点往前找最近的视频帧；低帧率或片尾只剩音频时也能还原屏显内容。
+      let lookbackUs = 1_000_000;
+      while (!fs.existsSync(temporaryPath)) {
+        const beginUs = Math.max(0, us - lookbackUs);
+        await run([
+          '-ss', (beginUs / 1_000_000).toFixed(6), '-i', mediaPath,
+          '-t', ((us - beginUs + 1) / 1_000_000).toFixed(6), '-map', '0:v:0',
+          '-vf', 'scale=320:320:force_original_aspect_ratio=decrease',
+          '-fps_mode', 'passthrough', '-update', '1', '-q:v', '5', '-y', temporaryPath,
+        ], { signal: options.signal, timeoutMs: FILMSTRIP_TIMEOUT_MS });
+        if (beginUs === 0 && !fs.existsSync(temporaryPath)) throw new Error('时间轴缩略图没有生成');
+        lookbackUs *= 2;
+      }
+      if (!sameFileIdentity(expectedIdentity, fileIdentity(mediaPath))) throw new Error('原片在准备时间轴期间发生变化');
       fs.renameSync(temporaryPath, absolutePath);
       entries.push({ us, relativePath });
     } finally {
       fs.rmSync(temporaryPath, { force: true });
     }
   }
+  if (!sameFileIdentity(expectedIdentity, fileIdentity(mediaPath))) throw new Error('原片在准备时间轴期间发生变化');
   return entries;
 }
 
@@ -143,9 +210,7 @@ export async function prepareAssetPreviewProxy(
   }
 
   // 来源位置以数据库为准；sourceId 不是路径，重新读取来源行。
-  const source = db.prepare(`
-    SELECT locationJson FROM live_mixcut_asset_sources WHERE id = ? AND assetId = ?
-  `).get(row.sourceId, assetId) as { locationJson: string } | undefined;
+  const source = listAssetSources(db, assetId).find(item => item.id === row.sourceId);
   if (!source) {
     const reason = '原片来源已不存在，无法生成预览代理';
     updatePreviewProxyRow(db, row.id, { status: 'failed', failureReason: reason }, options.now);
@@ -153,7 +218,7 @@ export async function prepareAssetPreviewProxy(
   }
   let sourcePath: string;
   try {
-    sourcePath = resolveSourceFilePath(JSON.parse(source.locationJson));
+    sourcePath = resolveSourceFilePath(source.locationJson);
   } catch {
     const reason = '原片来源位置无效，无法生成预览代理';
     updatePreviewProxyRow(db, row.id, { status: 'failed', failureReason: reason }, options.now);
@@ -164,21 +229,20 @@ export async function prepareAssetPreviewProxy(
   let temporaryPath = '';
   try {
     options.signal?.throwIfAborted();
-    const before = fileIdentity(sourcePath);
+    const before = await verifyPreviewSource(sourcePath, source.lastVerifiedIdentityJson, row.contentFingerprint);
     const media = await probe(sourcePath);
     if (media.errorMessage || media.durationUs <= 0 || media.width <= 0 || media.height <= 0) {
       throw new Error('原片不可读或媒体信息不完整');
     }
-    const directory = path.dirname(row.proxyPath);
-    await fsPromises.mkdir(directory, { recursive: true });
-    const freeBytes = await (options.freeBytes ?? defaultFreeBytes)(directory);
-    if (freeBytes < MIN_FREE_BYTES) {
-      throw new Error(`磁盘空间不足（剩余 ${Math.floor(freeBytes / (1024 * 1024))}MB）`);
-    }
-
     const direct = isDirectlyPlayable(media, sourcePath);
+    if (!direct) {
+      const directory = assertNoStorageSymlink(row.sourceDirectory, path.dirname(row.proxyPath), { allowAbsolute: true });
+      await fsPromises.mkdir(directory, { recursive: true });
+      const freeBytes = await (options.freeBytes ?? defaultFreeBytes)(directory);
+      if (freeBytes < MIN_FREE_BYTES) throw new Error('目标磁盘空间不足');
+    }
     // 缩略图直接从原片取，不依赖代理是否就绪；可直接播放的素材也走同一条路径。
-    const entries = await materializeFilmstrip(row, sourcePath, media.durationUs, options);
+    const entries = await materializeFilmstrip(row, sourcePath, media.durationUs, options, before);
     writeAssetFilmstrip(db, {
       projectId,
       assetId,
@@ -219,15 +283,15 @@ export async function prepareAssetPreviewProxy(
       temporaryPath,
     ], { signal: options.signal, timeoutMs: PROXY_TIMEOUT_MS });
     options.signal?.throwIfAborted();
-    if (!sameIdentity(before, fileIdentity(sourcePath))) throw new Error('原片在生成代理期间发生变化');
+    if (!sameFileIdentity(before, fileIdentity(sourcePath))) throw new Error('原片在生成代理期间发生变化');
     const proxyProbe = await probe(temporaryPath);
     if (proxyProbe.errorMessage || proxyProbe.durationUs <= 0 || proxyProbe.width <= 0 || proxyProbe.height <= 0) {
       throw new Error('预览代理产物无法解码');
     }
     const published = fs.lstatSync(temporaryPath);
     if (!published.isFile() || published.size <= 0) throw new Error('预览代理产物不是有效文件');
-    fs.renameSync(temporaryPath, row.proxyPath);
-    temporaryPath = '';
+    assertNoStorageSymlink(row.sourceDirectory, path.dirname(row.proxyPath), { allowAbsolute: true });
+    await publishProxyFile(temporaryPath, row.proxyPath, options);
     updatePreviewProxyRow(db, row.id, {
       status: 'ready',
       failureReason: null,
@@ -236,6 +300,7 @@ export async function prepareAssetPreviewProxy(
         height: proxyProbe.height,
         durationUs: proxyProbe.durationUs,
         sourceDurationUs: media.durationUs,
+        proxyIdentity: statIdentityJson(published),
       }),
       filmstripJson: JSON.stringify({ entries }),
       readyAt: new Date().toISOString(),
@@ -284,36 +349,33 @@ export async function prepareAssetFilmstrip(
   const asset = db.prepare('SELECT contentFingerprint FROM live_mixcut_assets WHERE id = ? AND projectId = ?')
     .get(assetId, projectId) as { contentFingerprint: string } | undefined;
   if (!asset) return { ok: false, reason: '素材不存在' };
-  const source = db.prepare(`
-    SELECT locationJson FROM live_mixcut_asset_sources
-    WHERE assetId = ? AND sourceKind IN ('linked', 'managed') AND health = 'healthy'
-    ORDER BY createdAt, id LIMIT 1
-  `).get(assetId) as { locationJson: string } | undefined;
-  if (!source) return { ok: false, reason: '原片离线，暂时不能准备时间轴缩略图' };
-  let sourcePath: string;
   try {
-    sourcePath = resolveSourceFilePath(JSON.parse(source.locationJson));
-    if (!fs.existsSync(sourcePath)) return { ok: false, reason: '原片离线，暂时不能准备时间轴缩略图' };
-  } catch {
-    return { ok: false, reason: '原片来源位置无效' };
-  }
-  try {
-    const media = await (options.probe ?? ((filePath: string) => probeVideoMedia(filePath)))(sourcePath);
-    if (media.errorMessage || media.durationUs <= 0) return { ok: false, reason: '无法读取原片媒体信息' };
-    // 代理已就绪时从代理取帧更快；否则直接读原片。
-    const mediaPath = proxyRow && isProxyReadable(proxyRow) ? proxyRow.proxyPath : sourcePath;
+    let mediaPath: string;
+    let durationUs: number;
+    let before: fs.Stats;
+    if (proxyRow && isProxyReadable(proxyRow)) {
+      mediaPath = proxyRow.proxyPath;
+      const registered = JSON.parse(proxyRow.mediaJson) as { sourceDurationUs: number };
+      durationUs = registered.sourceDurationUs;
+      before = fileIdentity(mediaPath);
+    } else {
+      const source = choosePreviewSource(listAssetSources(db, assetId));
+      if (!source) return { ok: false, reason: '原片离线，暂时不能准备时间轴缩略图' };
+      mediaPath = resolveSourceFilePath(source.locationJson);
+      before = await verifyPreviewSource(mediaPath, source.lastVerifiedIdentityJson, asset.contentFingerprint);
+      const media = await (options.probe ?? probeVideoMedia)(mediaPath);
+      if (media.errorMessage || media.durationUs <= 0) return { ok: false, reason: '无法读取原片媒体信息' };
+      durationUs = media.durationUs;
+    }
     const entries = await materializeFilmstrip(
-      { assetId, contentFingerprint: asset.contentFingerprint },
-      mediaPath,
-      media.durationUs,
-      options,
+      { assetId, contentFingerprint: asset.contentFingerprint }, mediaPath, durationUs, options, before,
     );
     writeAssetFilmstrip(db, {
       projectId,
       assetId,
       contentFingerprint: asset.contentFingerprint,
       mediaPath,
-      durationUs: media.durationUs,
+      durationUs,
       entries,
     }, options.now);
     return { ok: true };
