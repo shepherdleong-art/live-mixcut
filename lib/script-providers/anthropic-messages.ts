@@ -90,20 +90,33 @@ export async function chatCompletion(
       const errorText = await response.text();
       throw new Error(`${config.name} (anthropic-messages) error ${response.status}: ${errorText.slice(0, 500)}`);
     }
-
     if (streaming) {
       if (!response.body) throw new Error(`${config.name} (anthropic-messages) 返回了空响应流`);
-      const rawText = await readAnthropicStream(response.body, requestControl.signal, {
+      const streamed = await readAnthropicStream(response.body, requestControl.signal, {
         onTextDelta: options.onTextDelta,
         onReasoningDelta: options.onReasoningDelta,
       });
-      if (!rawText.trim()) throw new Error(`${config.name} (anthropic-messages) 返回了空响应`);
-      return rawText;
+      options.onResponseMetadata?.({
+        requestedModel: model,
+        responseModel: streamed.responseModel,
+        httpStatus: response.status,
+        requestId: response.headers.get('x-request-id') ?? streamed.responseId,
+      });
+      if (!streamed.text.trim()) throw new Error(`${config.name} (anthropic-messages) 返回了空响应`);
+      return streamed.text;
     }
 
     const data = await response.json() as {
+      id?: string;
+      model?: string;
       content?: string | Array<{ type?: string; text?: string }>;
     };
+    options.onResponseMetadata?.({
+      requestedModel: model,
+      responseModel: typeof data.model === 'string' ? data.model : null,
+      httpStatus: response.status,
+      requestId: response.headers.get('x-request-id') ?? data.id ?? null,
+    });
     const rawText = typeof data.content === 'string'
       ? data.content
       : (data.content || [])
@@ -127,9 +140,11 @@ async function readAnthropicStream(
     onTextDelta?: (accumulated: string) => void;
     onReasoningDelta?: (accumulated: string) => void;
   },
-): Promise<string> {
+): Promise<{ text: string; responseModel: string | null; responseId: string | null }> {
   let text = '';
   let reasoning = '';
+  let responseModel: string | null = null;
+  let responseId: string | null = null;
   await readSseStream(body, signal, {
     onLine(payload) {
       let event: Record<string, unknown>;
@@ -144,6 +159,11 @@ async function readAnthropicStream(
           : String(event.error);
         throw new Error(`Anthropic Messages 流失败: ${message}`);
       }
+      if (event.type === 'message_start' && event.message && typeof event.message === 'object') {
+        const message = event.message as { id?: unknown; model?: unknown };
+        if (typeof message.model === 'string') responseModel = message.model;
+        if (typeof message.id === 'string') responseId = message.id;
+      }
       if (event.type === 'content_block_delta' && event.delta && typeof event.delta === 'object') {
         const delta = event.delta as { type?: unknown; text?: unknown; thinking?: unknown };
         if (delta.type === 'text_delta' && typeof delta.text === 'string') {
@@ -156,7 +176,7 @@ async function readAnthropicStream(
       }
     },
   });
-  return text;
+  return { text, responseModel, responseId };
 }
 
 export async function completeAnthropicMessagesJson<T>(

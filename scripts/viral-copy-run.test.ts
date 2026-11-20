@@ -247,6 +247,7 @@ try {
   overview = readViralWriteOverview(db, 'p', batch);
   assert.equal(overview.readiness.ok, false);
   assert.match(overview.readiness.messages.join('；'), /画面分析/);
+  assert.match(overview.readiness.messages.join('；'), /G1.*G1_/, '缺口提示必须直接定位素材编号和文件名');
   await assert.rejects(startViralWriteRun(db, 'p', batch, { platformCounts: { 淘宝信息流: 1 }, providerId: 'fake-run-text' },
     makeRunModel({}).model), /画面分析/);
 

@@ -1,0 +1,821 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { runFfmpeg } from '../../ffmpeg.ts';
+import {
+  LUNA_COARSE_METHOD, LUNA_COARSE_PROMPT_METHOD, LUNA_CONSERVATIVE_MAX_ENCODED_BYTES,
+  LUNA_CONSERVATIVE_MAX_IMAGES, LUNA_ENDPOINT_METHOD, LUNA_ENDPOINT_PROMPT_METHOD,
+  LUNA_PARSER_METHOD, LUNA_SAMPLING_METHOD, LUNA_STAGE_CACHE_METHOD,
+  lunaStageFactReusable,
+  type LunaCoarseStageFact, type LunaEndpointStageFact, type LunaMotionEvidence,
+  type LunaProviderSnapshot, type LunaRequestImage, type LunaResponseMetadata,
+  type LunaSpeechReference, type LunaStageBudgetEvidence, type LunaStageCacheIdentity,
+  type LunaStageFailure, type LunaStageRequestEvidence,
+} from './contracts.ts';
+import { estimateLunaMotionFromJpeg, LUNA_MOTION_METHOD, type LunaMotionMeasurement } from './motion.ts';
+import { parseLunaCoarseResponse, parseLunaEndpointResponse } from './parsing.ts';
+import {
+  buildLunaCoarsePrompt, buildLunaEndpointPrompt, lunaPromptImageLabels, LUNA_BOUNDARY_SYSTEM_PROMPT,
+} from './prompts.ts';
+import {
+  lunaBoundaryReviewIntervals, lunaCoarseSamples, lunaReviewFrameSelection,
+  type LunaPreparedFrame, type LunaRangeUs, type LunaReviewEdge, type LunaSelectedFrame,
+} from './sampling.ts';
+import { prepareLunaVideo, type LunaPreparedVideo } from './probe.ts';
+
+const TEMPERATURE = 1;
+const MAX_TOKENS = 8192;
+const MOTION_MAX_GAP_US = 250_000;
+
+export interface LunaBoundaryStageProviderInput {
+  id: string;
+  name: string;
+  model: string;
+  /** Exact aliases accepted in addition to model case/separator normalization. */
+  modelAliases?: string[];
+  executionScope: string;
+  supportsImageInput?: boolean;
+  /** Provider-declared capacity only; absence must not be treated as unlimited. */
+  imageLimit?: number | null;
+  encodedByteLimit?: number | null;
+}
+
+export interface LunaStageCompletionRequest {
+  stage: 'coarse' | 'head_review' | 'end_review';
+  systemPrompt: string;
+  userPrompt: string;
+  temperature: number;
+  maxTokens: number;
+  images: Array<{ mimeType: 'image/jpeg'; imageBase64: string; label: string }>;
+  signal?: AbortSignal;
+  preserveImageBytes: true;
+  onResponseMetadata?: (metadata: LunaResponseMetadata) => void;
+}
+
+export interface LunaStageCompletionResult {
+  raw: unknown;
+  metadata?: Partial<LunaResponseMetadata> | null;
+}
+
+export interface LunaBoundaryStageRuntime {
+  provider: LunaBoundaryStageProviderInput;
+  complete: (request: LunaStageCompletionRequest) => Promise<LunaStageCompletionResult>;
+  assertProvider?: () => Promise<void> | void;
+  maxImages?: number;
+  maxEncodedBytes?: number;
+  /** Content-keyed loader. A hit must avoid the provider completion while retaining original evidence. */
+  loadStage?: (identity: LunaStageCacheIdentity) =>
+    Promise<LunaCoarseStageFact | LunaEndpointStageFact | null>;
+}
+
+export interface LunaPreparedStageInput {
+  prepared: LunaPreparedVideo;
+  cacheDir: string;
+  projectTaskScope: string;
+  contentFingerprint: string;
+  signal?: AbortSignal;
+  sourceName?: string | null;
+  logicalCode?: string | null;
+  speechReference?: LunaSpeechReference | null;
+  /** Stable identity for the ASR cache row/transcription method used by the prompt. */
+  asrEvidenceIdentityJson?: string | null;
+  /** Cleaning method is part of the evidence semantics even when raw words are unchanged. */
+  asrCleaningMethod?: string | null;
+}
+
+export type LunaCoarseStageInput = LunaPreparedStageInput;
+
+export interface LunaEndpointStageInput extends LunaPreparedStageInput {
+  edge: LunaReviewEdge;
+  candidateUs: number;
+}
+
+export interface LunaBoundaryStages {
+  readonly provider: LunaProviderSnapshot;
+  readonly maxImages: number;
+  readonly maxEncodedBytes: number;
+  prepareVideo(input: { filePath: string; signal?: AbortSignal }): Promise<LunaPreparedVideo>;
+  locateCoarse(input: LunaCoarseStageInput): Promise<LunaCoarseStageFact>;
+  reviewEndpoint(input: LunaEndpointStageInput): Promise<LunaEndpointStageFact>;
+}
+
+/** The orchestrator decides which visual endpoints are still needed after strict command detection. */
+export function lunaReviewEdgesNeeded(input: {
+  startCommandControlled: boolean;
+  endCommandControlled: boolean;
+}): LunaReviewEdge[] {
+  return [
+    ...(input.startCommandControlled ? [] : ['head' as const]),
+    ...(input.endCommandControlled ? [] : ['tail' as const]),
+  ];
+}
+
+class StageFailure extends Error {
+  readonly code: LunaStageFailure['code'];
+
+  constructor(code: LunaStageFailure['code'], message: string) {
+    super(message);
+    this.name = 'LunaStageFailure';
+    this.code = code;
+  }
+}
+
+interface PackagedImage {
+  frame: LunaSelectedFrame;
+  file: string;
+  buffer: Buffer;
+  sha256: string;
+  encodedBytes: number;
+}
+
+function hash(value: string | Buffer): string {
+  return crypto.createHash('sha256').update(value).digest('hex');
+}
+
+function isAbort(error: unknown): boolean {
+  return error instanceof Error && error.name === 'AbortError';
+}
+
+function stageFailure(error: unknown, fallback: LunaStageFailure['code']): LunaStageFailure {
+  return {
+    code: error instanceof StageFailure ? error.code : fallback,
+    message: error instanceof Error ? error.message : String(error),
+  };
+}
+
+function normalizedProvider(input: LunaBoundaryStageProviderInput, runtime: LunaBoundaryStageRuntime): LunaProviderSnapshot {
+  const declaredImage = Number.isSafeInteger(input.imageLimit) && Number(input.imageLimit) > 0
+    ? Number(input.imageLimit) : null;
+  const declaredBytes = Number.isSafeInteger(input.encodedByteLimit) && Number(input.encodedByteLimit) > 0
+    ? Number(input.encodedByteLimit) : null;
+  const fallbackImages = Number.isSafeInteger(runtime.maxImages) && Number(runtime.maxImages) > 0
+    ? Number(runtime.maxImages) : LUNA_CONSERVATIVE_MAX_IMAGES;
+  const fallbackBytes = Number.isSafeInteger(runtime.maxEncodedBytes) && Number(runtime.maxEncodedBytes) > 0
+    ? Number(runtime.maxEncodedBytes) : LUNA_CONSERVATIVE_MAX_ENCODED_BYTES;
+  return {
+    id: input.id,
+    name: input.name,
+    model: input.model,
+    modelAliases: [...new Set((input.modelAliases ?? []).map(alias => alias.trim()).filter(Boolean))],
+    executionScope: input.executionScope,
+    supportsImageInput: input.supportsImageInput !== false,
+    capacity: {
+      source: declaredImage !== null || declaredBytes !== null ? 'provider_declared' : 'conservative_application_limit',
+      imageLimit: declaredImage ?? fallbackImages,
+      encodedByteLimit: declaredBytes ?? fallbackBytes,
+      providerDeclaredImageLimit: declaredImage,
+      providerDeclaredEncodedByteLimit: declaredBytes,
+    },
+  };
+}
+
+function sameSource(left: LunaPreparedVideo['source'], filePath: string): boolean {
+  try {
+    const current = fs.statSync(filePath);
+    return current.isFile() && current.size === left.size && current.mtimeMs === left.mtimeMs;
+  } catch {
+    return false;
+  }
+}
+
+function assertSourceUnchanged(prepared: LunaPreparedVideo): void {
+  if (!sameSource(prepared.source, prepared.source.path)) {
+    throw new StageFailure('media_probe_failed', '原片身份在 Luna 阶段取证期间发生变化');
+  }
+}
+
+function coarseFrames(prepared: LunaPreparedVideo): LunaSelectedFrame[] {
+  const selection = lunaCoarseSamples(prepared.frames, prepared.timing.durationUs, LUNA_CONSERVATIVE_MAX_IMAGES);
+  return selection.status === 'complete' ? selection.frames : [];
+}
+
+async function extractFrames(input: {
+  filePath: string;
+  frames: readonly LunaSelectedFrame[];
+  directory: string;
+  signal?: AbortSignal;
+}): Promise<string[]> {
+  input.signal?.throwIfAborted();
+  fs.rmSync(input.directory, { recursive: true, force: true });
+  fs.mkdirSync(input.directory, { recursive: true });
+  const indexes = [...new Set(input.frames.map(frame => frame.sourceIndex))];
+  if (!indexes.length) throw new StageFailure('frame_extraction_failed', 'Luna 阶段没有可抽取的画面');
+  const selection = indexes.map(index => `eq(n,${index})`).join('+');
+  try {
+    await runFfmpeg([
+      '-i', input.filePath, '-an',
+      '-vf', `select='${selection}',scale=960:960:force_original_aspect_ratio=decrease`,
+      '-fps_mode', 'passthrough', '-frames:v', String(indexes.length),
+      '-q:v', '4', '-y', path.join(input.directory, 'f%04d.jpg'),
+    ], { timeoutMs: 180_000, signal: input.signal });
+  } catch (error) {
+    if (isAbort(error)) throw error;
+    throw new StageFailure('frame_extraction_failed',
+      `Luna 抽帧失败：${error instanceof Error ? error.message : String(error)}`);
+  }
+  input.signal?.throwIfAborted();
+  const files = fs.readdirSync(input.directory).filter(name => /^f\d{4}\.jpg$/.test(name)).sort()
+    .map(name => path.join(input.directory, name));
+  if (files.length !== indexes.length || files.some(file => fs.statSync(file).size <= 0)) {
+    throw new StageFailure('frame_extraction_failed',
+      `Luna 抽帧数量不一致：期望 ${indexes.length}，实际 ${files.length}`);
+  }
+  return files;
+}
+
+function packageImages(frames: readonly LunaSelectedFrame[], files: readonly string[],
+  signal?: AbortSignal): PackagedImage[] {
+  if (frames.length !== files.length) throw new StageFailure('image_read_failed', 'Luna 图片清单和抽帧数量不一致');
+  return frames.map((frame, index) => {
+    signal?.throwIfAborted();
+    let buffer: Buffer;
+    try {
+      buffer = fs.readFileSync(files[index]);
+    } catch (error) {
+      throw new StageFailure('image_read_failed',
+        `Luna 图片读取失败：${error instanceof Error ? error.message : String(error)}`);
+    }
+    return { frame, file: files[index], buffer, sha256: hash(buffer), encodedBytes: buffer.length };
+  });
+}
+
+function budgetEvidence(images: readonly PackagedImage[], provider: LunaProviderSnapshot,
+  systemPrompt: string, userPrompt: string): LunaStageBudgetEvidence {
+  const encodedBytes = images.reduce((total, image) => total + image.encodedBytes, 0);
+  const base64Bytes = images.reduce((total, image) => total + Math.ceil(image.encodedBytes / 3) * 4, 0);
+  return {
+    maxImages: provider.capacity.imageLimit,
+    maxEncodedBytes: provider.capacity.encodedByteLimit,
+    imageCount: images.length,
+    encodedBytes,
+    base64Bytes,
+    estimatedJsonBytes: Buffer.byteLength(systemPrompt) + Buffer.byteLength(userPrompt) + base64Bytes
+      + images.length * 160,
+    source: provider.capacity.source,
+  };
+}
+
+function enforceBudget(budget: LunaStageBudgetEvidence): void {
+  if (budget.imageCount > budget.maxImages) {
+    throw new StageFailure('capacity_exceeded',
+      `Luna 阶段需要 ${budget.imageCount} 张图，超过 ${budget.maxImages} 张容量；不截掉画面或降低采样率`);
+  }
+  if (budget.encodedBytes > budget.maxEncodedBytes) {
+    throw new StageFailure('capacity_exceeded',
+      `Luna 阶段输入 ${budget.encodedBytes} 字节，超过 ${budget.maxEncodedBytes} 字节容量；不压缩或稀释输入`);
+  }
+}
+
+function imageEvidence(images: readonly PackagedImage[]): LunaRequestImage[] {
+  const labels = lunaPromptImageLabels(images.map(image => image.frame));
+  return images.map((image, index) => ({
+    index: index + 1,
+    frameId: image.frame.frameId,
+    timeUs: image.frame.timeUs,
+    sourcePtsUs: image.frame.sourcePtsUs,
+    contextOnly: image.frame.contextOnly,
+    label: labels[index],
+    sha256: image.sha256,
+    encodedBytes: image.encodedBytes,
+    cacheName: path.basename(image.file),
+  }));
+}
+
+function requestEvidence(input: {
+  method: string;
+  systemPrompt: string;
+  userPrompt: string;
+  images: readonly PackagedImage[];
+  intervalsUs: readonly LunaRangeUs[];
+  provider: LunaProviderSnapshot;
+}): LunaStageRequestEvidence {
+  const budget = budgetEvidence(input.images, input.provider, input.systemPrompt, input.userPrompt);
+  return {
+    method: input.method,
+    systemPrompt: input.systemPrompt,
+    userPrompt: input.userPrompt,
+    promptSha256: hash(`${input.systemPrompt}\n${input.userPrompt}`),
+    images: imageEvidence(input.images),
+    intervalsUs: input.intervalsUs.map(interval => ({ ...interval })),
+    budget,
+  };
+}
+
+function responseMetadata(value: Partial<LunaResponseMetadata> | null | undefined,
+  provider: LunaProviderSnapshot): LunaResponseMetadata {
+  return {
+    requestedModel: typeof value?.requestedModel === 'string' ? value.requestedModel : provider.model,
+    responseModel: typeof value?.responseModel === 'string' && value.responseModel.trim()
+      ? value.responseModel.trim() : null,
+    httpStatus: typeof value?.httpStatus === 'number' && Number.isFinite(value.httpStatus)
+      ? value.httpStatus : null,
+    requestId: typeof value?.requestId === 'string' ? value.requestId : null,
+  };
+}
+
+function assertResponseIdentity(metadata: LunaResponseMetadata, provider: LunaProviderSnapshot): void {
+  if (!metadata.responseModel) {
+    throw new StageFailure('provider_identity_mismatch',
+      '提供方没有返回响应模型身份，无法证明固定 Luna 配置实际生效，未采用该阶段结果');
+  }
+  if (metadata.requestedModel && metadata.requestedModel !== provider.model) {
+    throw new StageFailure('provider_identity_mismatch',
+      `请求模型 ${metadata.requestedModel} 与固定配置 ${provider.model} 不一致`);
+  }
+  const canonicalModel = (value: string): string => value.normalize('NFKC').trim().toLowerCase()
+    .replace(/[\s._:/]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
+  const acceptedModels = new Set([provider.model, ...(provider.modelAliases ?? [])].map(canonicalModel));
+  if (metadata.responseModel && !acceptedModels.has(canonicalModel(metadata.responseModel))) {
+    throw new StageFailure('provider_identity_mismatch',
+      `响应模型 ${metadata.responseModel} 与固定配置 ${provider.model} 及其声明别名不一致，不自动换模型`);
+  }
+}
+
+function cacheIdentity(input: {
+  stage: LunaStageCacheIdentity['stage'];
+  prepared: LunaPreparedVideo;
+  projectTaskScope: string;
+  contentFingerprint: string;
+  provider: LunaProviderSnapshot;
+  promptMethod: string;
+  motion: boolean;
+  frames: readonly LunaSelectedFrame[];
+  intervalsUs: readonly LunaRangeUs[];
+  candidateUs: number | null;
+  speechReference?: LunaSpeechReference | null;
+  sourceName?: string | null;
+  logicalCode?: string | null;
+  asrEvidenceIdentityJson?: string | null;
+  asrCleaningMethod?: string | null;
+}): LunaStageCacheIdentity {
+  const speechSha256 = input.speechReference ? hash(JSON.stringify(input.speechReference)) : null;
+  const promptInputsSha256 = hash(JSON.stringify({
+    sourceName: input.sourceName?.trim() || null,
+    logicalCode: input.logicalCode?.trim() || null,
+  }));
+  const asrEvidenceSha256 = input.speechReference || input.asrEvidenceIdentityJson || input.asrCleaningMethod
+    ? hash(JSON.stringify({
+      speechReference: input.speechReference ?? null,
+      asrEvidenceIdentityJson: input.asrEvidenceIdentityJson ?? null,
+      asrCleaningMethod: input.asrCleaningMethod ?? null,
+    }))
+    : null;
+  const stageMethod: LunaStageCacheIdentity['methods']['stage'] = input.stage === 'coarse'
+    ? LUNA_COARSE_METHOD : LUNA_ENDPOINT_METHOD;
+  const keyInput: Omit<LunaStageCacheIdentity, 'key'> = {
+    method: LUNA_STAGE_CACHE_METHOD,
+    stage: input.stage,
+    projectTaskScope: input.projectTaskScope,
+    contentFingerprint: input.contentFingerprint,
+    videoStream: {
+      containerStartUs: input.prepared.timing.containerStartUs,
+      sourceStartUs: input.prepared.timing.sourceStartUs,
+      sourceEndUs: input.prepared.timing.sourceEndUs,
+      durationUs: input.prepared.timing.durationUs,
+      frameRate: input.prepared.timing.frameRate,
+      variableFrameRate: input.prepared.timing.variableFrameRate,
+      frameCount: input.prepared.timing.frameCount,
+    },
+    provider: {
+      id: input.provider.id,
+      model: input.provider.model,
+      executionScope: input.provider.executionScope,
+    },
+    methods: {
+      stage: stageMethod,
+      prompt: input.promptMethod,
+      sampling: LUNA_SAMPLING_METHOD,
+      motion: input.motion ? LUNA_MOTION_METHOD : null,
+      parser: LUNA_PARSER_METHOD,
+    },
+    inputs: {
+      speechSha256,
+      promptInputsSha256,
+      asrEvidenceSha256,
+      intervalsUs: input.intervalsUs.map(interval => ({ ...interval })),
+      frameTimesUs: input.frames.map(frame => frame.timeUs),
+      frameSourcePtsUs: input.frames.map(frame => frame.sourcePtsUs),
+      candidateUs: input.candidateUs,
+    },
+  };
+  return { ...keyInput, key: hash(JSON.stringify(keyInput)) };
+}
+
+async function assertProvider(runtime: LunaBoundaryStageRuntime): Promise<void> {
+  if (runtime.provider.supportsImageInput === false) {
+    throw new StageFailure('unsupported_image_input', '当前提供方不支持 Luna 所需的图片输入，未自动切换模型');
+  }
+  if (!runtime.assertProvider) return;
+  try {
+    await runtime.assertProvider();
+  } catch (error) {
+    throw new StageFailure('provider_changed',
+      `提供方、模型或运行方式已变化，停止调用：${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+function movedMissing(frame: LunaPreparedFrame, reason: string, fromFrameId: string | null = null,
+  timeGapUs: number | null = null): LunaMotionEvidence {
+  const absent: LunaMotionMeasurement = {
+    reliable: false,
+    trackedPoints: 0,
+    inlierRatio: null,
+    dxPercentWidth: null,
+    dyPercentHeight: null,
+    rotationDeg: null,
+    scalePercent: null,
+    medianResidualPx: null,
+    missingReason: reason,
+  };
+  return { ...absent, frameId: frame.frameId, fromFrameId, timeGapUs };
+}
+
+async function motionEvidence(frames: readonly LunaSelectedFrame[], fileByFrame: ReadonlyMap<string, string>,
+  signal?: AbortSignal): Promise<LunaMotionEvidence[]> {
+  const output: LunaMotionEvidence[] = [];
+  for (let index = 0; index < frames.length; index += 1) {
+    signal?.throwIfAborted();
+    const frame = frames[index];
+    if (index === 0) {
+      output.push(movedMissing(frame, '本段密集窗口没有前一张图，运动证据缺失'));
+      continue;
+    }
+    const previous = frames[index - 1];
+    const gapUs = frame.timeUs - previous.timeUs;
+    if (gapUs <= 0 || gapUs > MOTION_MAX_GAP_US) {
+      output.push(movedMissing(frame, '相邻密集窗口不连续，运动证据缺失', previous.frameId, gapUs));
+      continue;
+    }
+    const previousFile = fileByFrame.get(previous.frameId);
+    const currentFile = fileByFrame.get(frame.frameId);
+    const measurement = previousFile && currentFile
+      ? await estimateLunaMotionFromJpeg(previousFile, currentFile)
+      : movedMissing(frame, '密集帧文件缺失，运动证据不可用');
+    signal?.throwIfAborted();
+    output.push({
+      ...measurement,
+      frameId: frame.frameId,
+      fromFrameId: previous.frameId,
+      timeGapUs: gapUs,
+    });
+  }
+  return output;
+}
+
+export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): LunaBoundaryStages {
+  const provider = normalizedProvider(runtime.provider, runtime);
+
+  const failedCoarse = (prepared: LunaPreparedVideo, error: unknown,
+    request: LunaStageRequestEvidence | null, cacheIdentity: LunaStageCacheIdentity | null,
+    response: { raw: unknown; metadata: LunaResponseMetadata } | null = null): LunaCoarseStageFact => ({
+    stage: 'coarse',
+    method: LUNA_COARSE_METHOD,
+    status: 'failed',
+    timing: prepared.timing,
+    provider,
+    evidence: null,
+    request,
+    response,
+    warnings: [],
+    corrections: [],
+    failure: stageFailure(error, 'provider_failed'),
+    cacheIdentity,
+  });
+
+  const failedEndpoint = (input: LunaEndpointStageInput, error: unknown,
+    request: LunaStageRequestEvidence | null, cacheIdentity: LunaStageCacheIdentity | null,
+    response: { raw: unknown; metadata: LunaResponseMetadata } | null = null): LunaEndpointStageFact => ({
+    stage: input.edge === 'head' ? 'head_review' : 'end_review',
+    edge: input.edge,
+    method: LUNA_ENDPOINT_METHOD,
+    status: 'failed',
+    timing: input.prepared.timing,
+    provider,
+    candidateUs: input.candidateUs,
+    inspectedIntervalsUs: [],
+    windowUs: null,
+    evidence: null,
+    motion: [],
+    request,
+    response,
+    warnings: [],
+    corrections: [],
+    failure: stageFailure(error, 'provider_failed'),
+    cacheIdentity,
+  });
+
+  return {
+    provider,
+    maxImages: provider.capacity.imageLimit,
+    maxEncodedBytes: provider.capacity.encodedByteLimit,
+    prepareVideo: async input => prepareLunaVideo(input),
+
+    locateCoarse: async input => {
+      let request: LunaStageRequestEvidence | null = null;
+      let identity: LunaStageCacheIdentity | null = null;
+      let response: { raw: unknown; metadata: LunaResponseMetadata } | null = null;
+      const directory = path.join(input.cacheDir, 'luna-coarse');
+      try {
+        input.signal?.throwIfAborted();
+        await assertProvider(runtime);
+        assertSourceUnchanged(input.prepared);
+        const selection = lunaCoarseSamples(input.prepared.frames, input.prepared.timing.durationUs,
+          provider.capacity.imageLimit);
+        if (selection.status !== 'complete') {
+          throw new StageFailure('capacity_exceeded', selection.message ?? 'Luna 粗定位图片容量不足');
+        }
+        if (!selection.frames.length) {
+          throw new StageFailure('frame_extraction_failed', 'Luna 粗定位没有可抽取的画面');
+        }
+        const intervals = [{ startUs: 0, endUs: input.prepared.timing.durationUs }];
+        identity = cacheIdentity({
+          stage: 'coarse', prepared: input.prepared, projectTaskScope: input.projectTaskScope,
+          contentFingerprint: input.contentFingerprint, provider,
+          promptMethod: LUNA_COARSE_PROMPT_METHOD, motion: false, frames: selection.frames,
+          intervalsUs: intervals, candidateUs: null, speechReference: input.speechReference,
+          sourceName: input.sourceName, logicalCode: input.logicalCode,
+          asrEvidenceIdentityJson: input.asrEvidenceIdentityJson, asrCleaningMethod: input.asrCleaningMethod,
+        });
+        const cached = await runtime.loadStage?.(identity);
+        const cachedCoarseUsable = cached?.stage === 'coarse'
+          && (cached.status === 'complete'
+            || cached.status === 'uncertain' && cached.evidence?.rangeStatus === 'uncertain'
+              && Boolean(cached.evidence.rangeUs));
+        if (cached && cachedCoarseUsable
+          && cached.cacheIdentity?.key === identity.key
+          && cached.cacheIdentity.method === identity.method) {
+          input.signal?.throwIfAborted();
+          assertSourceUnchanged(input.prepared);
+          return { ...cached, cacheIdentity: identity };
+        }
+        const files = await extractFrames({
+          filePath: input.prepared.source.path, frames: selection.frames, directory, signal: input.signal,
+        });
+        const images = packageImages(selection.frames, files, input.signal);
+        input.signal?.throwIfAborted();
+        assertSourceUnchanged(input.prepared);
+        const promptFrames = images.map(image => ({ ...image.frame, contextOnly: false }));
+        const userPrompt = buildLunaCoarsePrompt({
+          durationUs: input.prepared.timing.durationUs,
+          frames: promptFrames,
+          speechReference: input.speechReference,
+          sourceName: input.sourceName,
+          logicalCode: input.logicalCode,
+        });
+        request = requestEvidence({
+          method: LUNA_COARSE_PROMPT_METHOD,
+          systemPrompt: LUNA_BOUNDARY_SYSTEM_PROMPT,
+          userPrompt,
+          images,
+          intervalsUs: intervals,
+          provider,
+        });
+        enforceBudget(request.budget);
+        await assertProvider(runtime);
+        input.signal?.throwIfAborted();
+        const labels = lunaPromptImageLabels(promptFrames);
+        const completion = await runtime.complete({
+          stage: 'coarse',
+          systemPrompt: request.systemPrompt,
+          userPrompt: request.userPrompt,
+          temperature: TEMPERATURE,
+          maxTokens: MAX_TOKENS,
+          images: images.map((image, index) => ({
+            mimeType: 'image/jpeg' as const,
+            imageBase64: image.buffer.toString('base64'),
+            label: labels[index],
+          })),
+          signal: input.signal,
+          preserveImageBytes: true,
+        });
+        input.signal?.throwIfAborted();
+        response = { raw: completion.raw, metadata: responseMetadata(completion.metadata, provider) };
+        assertResponseIdentity(response.metadata, provider);
+        assertSourceUnchanged(input.prepared);
+        const parsed = parseLunaCoarseResponse(completion.raw, {
+          durationUs: input.prepared.timing.durationUs,
+          frames: promptFrames,
+        });
+        return {
+          stage: 'coarse',
+          method: LUNA_COARSE_METHOD,
+          status: parsed.status,
+          timing: input.prepared.timing,
+          provider,
+          evidence: parsed.evidence,
+          request,
+          response,
+          warnings: parsed.warnings,
+          corrections: parsed.corrections,
+          failure: parsed.failure,
+          cacheIdentity: identity,
+        };
+      } catch (error) {
+        if (isAbort(error)) {
+          fs.rmSync(directory, { recursive: true, force: true });
+          throw error;
+        }
+        return failedCoarse(input.prepared, error, request, identity, response);
+      }
+    },
+
+    reviewEndpoint: async input => {
+      let request: LunaStageRequestEvidence | null = null;
+      let identity: LunaStageCacheIdentity | null = null;
+      let response: { raw: unknown; metadata: LunaResponseMetadata } | null = null;
+      const directory = path.join(input.cacheDir, input.edge === 'head' ? 'luna-review-head' : 'luna-review-tail');
+      let intervals: LunaRangeUs[] = [];
+      try {
+        input.signal?.throwIfAborted();
+        await assertProvider(runtime);
+        assertSourceUnchanged(input.prepared);
+        intervals = lunaBoundaryReviewIntervals(input.prepared.timing.durationUs, input.candidateUs, input.edge);
+        if (!intervals.length) throw new StageFailure('invalid_time', '端点复核窗口为空');
+        const selection = lunaReviewFrameSelection({
+          denseFrames: input.prepared.frames,
+          coarseFrames: coarseFrames(input.prepared),
+          durationUs: input.prepared.timing.durationUs,
+          intervals,
+        });
+        if (!selection.frames.length) throw new StageFailure('missing_evidence', '端点复核没有可提供的画面证据');
+        if (selection.frames.length > provider.capacity.imageLimit) {
+          throw new StageFailure('capacity_exceeded',
+            `端点复核需要 ${selection.frames.length} 张图，超过 ${provider.capacity.imageLimit} 张容量；不截掉末尾或降低采样率`);
+        }
+        identity = cacheIdentity({
+          stage: input.edge === 'head' ? 'start_review' : 'end_review',
+          prepared: input.prepared,
+          projectTaskScope: input.projectTaskScope,
+          contentFingerprint: input.contentFingerprint,
+          provider,
+          promptMethod: LUNA_ENDPOINT_PROMPT_METHOD,
+          motion: true,
+          frames: selection.frames,
+          intervalsUs: intervals,
+          candidateUs: input.candidateUs,
+          speechReference: input.speechReference,
+          sourceName: input.sourceName,
+          logicalCode: input.logicalCode,
+          asrEvidenceIdentityJson: input.asrEvidenceIdentityJson,
+          asrCleaningMethod: input.asrCleaningMethod,
+        });
+        const cached = await runtime.loadStage?.(identity);
+        if (cached && lunaStageFactReusable(cached)
+          && cached.stage !== 'coarse'
+          && cached.method === LUNA_ENDPOINT_METHOD
+          && cached.cacheIdentity?.key === identity.key
+          && cached.cacheIdentity.method === identity.method) {
+          input.signal?.throwIfAborted();
+          assertSourceUnchanged(input.prepared);
+          return { ...cached, cacheIdentity: identity };
+        }
+        const files = await extractFrames({
+          filePath: input.prepared.source.path, frames: selection.frames, directory, signal: input.signal,
+        });
+        const images = packageImages(selection.frames, files, input.signal);
+        const fileByFrame = new Map(images.map(image => [image.frame.frameId, image.file]));
+        const motion = await motionEvidence(selection.denseFrames, fileByFrame, input.signal);
+        input.signal?.throwIfAborted();
+        assertSourceUnchanged(input.prepared);
+        const promptFrames = images.map(image => ({
+          ...image.frame,
+          contextOnly: image.frame.contextOnly,
+        }));
+        const userPrompt = buildLunaEndpointPrompt({
+          edge: input.edge,
+          durationUs: input.prepared.timing.durationUs,
+          intervalsUs: intervals,
+          frames: promptFrames,
+          motion,
+          speechReference: input.speechReference,
+          sourceName: input.sourceName,
+          logicalCode: input.logicalCode,
+        });
+        request = requestEvidence({
+          method: LUNA_ENDPOINT_PROMPT_METHOD,
+          systemPrompt: LUNA_BOUNDARY_SYSTEM_PROMPT,
+          userPrompt,
+          images,
+          intervalsUs: intervals,
+          provider,
+        });
+        enforceBudget(request.budget);
+        await assertProvider(runtime);
+        input.signal?.throwIfAborted();
+        const labels = lunaPromptImageLabels(promptFrames);
+        const completion = await runtime.complete({
+          stage: input.edge === 'head' ? 'head_review' : 'end_review',
+          systemPrompt: request.systemPrompt,
+          userPrompt: request.userPrompt,
+          temperature: TEMPERATURE,
+          maxTokens: MAX_TOKENS,
+          images: images.map((image, index) => ({
+            mimeType: 'image/jpeg' as const,
+            imageBase64: image.buffer.toString('base64'),
+            label: labels[index],
+          })),
+          signal: input.signal,
+          preserveImageBytes: true,
+        });
+        input.signal?.throwIfAborted();
+        response = { raw: completion.raw, metadata: responseMetadata(completion.metadata, provider) };
+        assertResponseIdentity(response.metadata, provider);
+        assertSourceUnchanged(input.prepared);
+        const parsed = parseLunaEndpointResponse(completion.raw, {
+          edge: input.edge,
+          durationUs: input.prepared.timing.durationUs,
+          frames: promptFrames,
+          intervalsUs: intervals,
+        });
+        return {
+          stage: input.edge === 'head' ? 'head_review' : 'end_review',
+          edge: input.edge,
+          method: LUNA_ENDPOINT_METHOD,
+          status: parsed.status,
+          timing: input.prepared.timing,
+          provider,
+          candidateUs: input.candidateUs,
+          inspectedIntervalsUs: intervals,
+          windowUs: intervals.length ? {
+            startUs: intervals[0].startUs, endUs: intervals.at(-1)!.endUs,
+          } : null,
+          evidence: parsed.evidence,
+          motion,
+          request,
+          response,
+          warnings: parsed.warnings,
+          corrections: parsed.corrections,
+          failure: parsed.failure,
+          cacheIdentity: identity,
+        };
+      } catch (error) {
+        if (isAbort(error)) {
+          fs.rmSync(directory, { recursive: true, force: true });
+          throw error;
+        }
+        const failed = failedEndpoint(input, error, request, identity, response);
+        failed.inspectedIntervalsUs = intervals;
+        failed.windowUs = intervals.length ? {
+          startUs: intervals[0].startUs, endUs: intervals.at(-1)!.endUs,
+        } : null;
+        return failed;
+      }
+    },
+  };
+}
+
+/** Resolve the existing configured vision provider without permitting an implicit model fallback. */
+export async function resolveLunaBoundaryStages(providerId: string,
+  options: {
+    maxImages?: number;
+    maxEncodedBytes?: number;
+    loadStage?: LunaBoundaryStageRuntime['loadStage'];
+  } = {}): Promise<LunaBoundaryStages> {
+  const { completeJson, getProviderMeta } = await import('../../script-providers/index.ts');
+  const { listVideoContentModels } = await import('../adapters/video-analysis.ts');
+  const selected = (await listVideoContentModels()).find(item => item.id === providerId);
+  if (!selected) throw new Error('请选择已配置并支持画面理解的模型');
+  const executionScope = getProviderMeta(providerId)?.executionScope ?? 'unknown';
+  const assertSameProvider = async () => {
+    const current = (await listVideoContentModels()).find(item => item.id === providerId);
+    if (!current || current.model !== selected.model
+      || getProviderMeta(providerId)?.executionScope !== executionScope) {
+      throw new Error('画面分析模型或运行方式已变化');
+    }
+  };
+  return createLunaBoundaryStages({
+    provider: {
+      id: selected.id,
+      name: selected.name,
+      model: selected.model,
+      executionScope,
+      supportsImageInput: true,
+    },
+    maxImages: options.maxImages,
+    maxEncodedBytes: options.maxEncodedBytes,
+    loadStage: options.loadStage,
+    assertProvider: assertSameProvider,
+    complete: async request => {
+      let metadata: LunaResponseMetadata = {
+        requestedModel: selected.model,
+        responseModel: null,
+        httpStatus: null,
+        requestId: null,
+      };
+      const raw = await completeJson({
+        providerId: selected.id,
+        model: selected.model,
+        systemPrompt: request.systemPrompt,
+        userPrompt: request.userPrompt,
+        temperature: request.temperature,
+        maxTokens: request.maxTokens,
+        images: request.images,
+        preserveImageBytes: request.preserveImageBytes,
+        signal: request.signal,
+        usageContext: { enabled: true },
+        onResponseMetadata: value => { metadata = { ...metadata, ...value }; },
+      });
+      return { raw, metadata };
+    },
+  });
+}

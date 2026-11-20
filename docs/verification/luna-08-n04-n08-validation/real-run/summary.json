@@ -1,0 +1,209 @@
+{
+  "version": "luna08-real-run-summary/1",
+  "run": {
+    "id": "275b6627-4545-4ec8-b407-0036477477c0",
+    "state": "failed",
+    "providerName": "GPT / OpenAI",
+    "model": "GPT-5-6-Luna-Standard",
+    "total": 5,
+    "succeeded": 4,
+    "skipped": 0,
+    "errors": [
+      {
+        "bindingId": "db009ee6-3282-459a-9728-b08591cdb7b2",
+        "stage": "video",
+        "message": "模型分析失败：GPT / OpenAI (openai-compatible) 请求失败（HTTP 451）：上游内容审核拒绝"
+      },
+      {
+        "bindingId": "db01e26a-9956-488c-9cb1-b465be73be65",
+        "stage": "review",
+        "phase": "end_review",
+        "message": "4 fps 全片粗定位需要 52 张图，超过当前 50 张预算；不截掉片尾或降低采样率"
+      }
+    ],
+    "message": "部分素材尚未分析完成，可继续未完成项",
+    "bindingIds": [
+      "db009ee6-3282-459a-9728-b08591cdb7b2",
+      "db01e26a-9956-488c-9cb1-b465be73be65",
+      "932bcf2e-d3ad-4c3b-874d-f700b6a84736",
+      "2f037624-b7d2-41ef-bf54-f6ebb49a5af0",
+      "6eb44520-8416-4858-bccc-d060066943ab"
+    ],
+    "progress": {
+      "organize": {
+        "total": 5,
+        "done": 5,
+        "failed": 0
+      },
+      "video": {
+        "total": 5,
+        "done": 4,
+        "failed": 1
+      },
+      "review": {
+        "total": 4,
+        "done": 4,
+        "failed": 0
+      },
+      "boundary": {
+        "coarse": {
+          "total": 3,
+          "done": 3,
+          "failed": 0,
+          "reused": 0
+        },
+        "startReview": {
+          "total": 3,
+          "done": 3,
+          "failed": 0,
+          "reused": 0
+        },
+        "endReview": {
+          "total": 4,
+          "done": 3,
+          "failed": 1,
+          "reused": 0
+        },
+        "final": {
+          "total": 4,
+          "done": 4,
+          "failed": 0,
+          "reused": 0
+        }
+      },
+      "speech": {
+        "total": 5,
+        "done": 5,
+        "failed": 0,
+        "noSpeech": 2,
+        "noAudio": 0,
+        "unconfigured": 0
+      },
+      "classify": {
+        "total": 5,
+        "done": 4,
+        "failed": 0,
+        "empty": 0,
+        "unknown": 0,
+        "manual": 0
+      }
+    },
+    "providers": {
+      "vision": {
+        "id": "gpt",
+        "name": "GPT / OpenAI",
+        "model": "GPT-5-6-Luna-Standard"
+      },
+      "boundary": {
+        "id": "gpt",
+        "name": "GPT / OpenAI",
+        "model": "GPT-5-6-Luna-Standard",
+        "executionScope": "company"
+      },
+      "speech": {
+        "configured": true,
+        "name": "火山 Flash ASR",
+        "identity": {
+          "adapterVersion": "volc-flash-asr/1",
+          "model": "volc.seedasr.auc",
+          "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+        }
+      }
+    }
+  },
+  "state": "failed",
+  "runError": null,
+  "samples": [
+    {
+      "sampleId": "N04",
+      "route": null,
+      "status": null,
+      "exactRangeUs": null,
+      "renderRangeUs": null,
+      "usableInUs": null,
+      "usableOutUs": null,
+      "pendingReasons": [],
+      "warnings": [],
+      "failure": null,
+      "voiceType": "no"
+    },
+    {
+      "sampleId": "N05",
+      "route": "non_speech_visual_inset",
+      "status": "needs_evidence",
+      "exactRangeUs": null,
+      "renderRangeUs": null,
+      "usableInUs": null,
+      "usableOutUs": null,
+      "pendingReasons": [
+        "缺少完整 Luna 粗定位证据",
+        "入点复核未完成",
+        "出点复核未完成"
+      ],
+      "warnings": [],
+      "failure": null,
+      "voiceType": "no"
+    },
+    {
+      "sampleId": "N06",
+      "route": "non_speech_visual_inset",
+      "status": "complete",
+      "exactRangeUs": {
+        "startUs": 2200000,
+        "endUs": 7803000
+      },
+      "renderRangeUs": {
+        "startUs": 2200000,
+        "endUs": 7800000
+      },
+      "usableInUs": 2200000,
+      "usableOutUs": 7800000,
+      "pendingReasons": [],
+      "warnings": [
+        "模型端点不确定；已按相邻清晰状态保守定在 1.200s，原始响应与 0.900–1.200s 报告区间保留",
+        "模型端点不确定；已按相邻清晰状态保守定在 8.803s，原始响应与 8.803–8.903s 报告区间保留",
+        "模型粗定位状态为 uncertain，范围仅作为临时候选；必须由入点/出点复核决定最终边界"
+      ],
+      "failure": null,
+      "voiceType": "no"
+    },
+    {
+      "sampleId": "N07",
+      "route": "non_speech_visual_inset",
+      "status": "complete",
+      "exactRangeUs": {
+        "startUs": 1000000,
+        "endUs": 4902000
+      },
+      "renderRangeUs": {
+        "startUs": 1000000,
+        "endUs": 4880000
+      },
+      "usableInUs": 1000000,
+      "usableOutUs": 4880000,
+      "pendingReasons": [],
+      "warnings": [
+        "模型端点不确定；已按相邻清晰状态保守定在 5.902s，原始响应与 5.902–6.003s 报告区间保留"
+      ],
+      "failure": null,
+      "voiceType": "no"
+    },
+    {
+      "sampleId": "N08",
+      "route": "non_speech_visual_inset",
+      "status": "needs_manual",
+      "exactRangeUs": null,
+      "renderRangeUs": null,
+      "usableInUs": null,
+      "usableOutUs": null,
+      "pendingReasons": [
+        "Luna 复核端点反向、零宽或内缩后越过真实视频流；需手动设置"
+      ],
+      "warnings": [
+        "模型粗定位状态为 uncertain，范围仅作为临时候选；必须由入点/出点复核决定最终边界"
+      ],
+      "failure": null,
+      "voiceType": "no"
+    }
+  ]
+}

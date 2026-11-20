@@ -17,6 +17,7 @@ import {
   completeOpenAiCompatibleJson,
   parseJsonResponse,
   type ChatImagePart,
+  type ChatResponseMetadata,
 } from './openai-compatible';
 import {
   chatCompletion as responsesChatCompletion,
@@ -123,6 +124,7 @@ export async function completeJson<T>(input: {
   usageContext?: LlmUsageContextInput;
   onTextDelta?: (accumulated: string) => void;
   onReasoningDelta?: (accumulated: string) => void;
+  onResponseMetadata?: (metadata: ChatResponseMetadata) => void;
 }): Promise<T> {
   checkConfigured(input.providerId);
   const storedRuntime = resolveStoredScriptProvider(input.providerId);
@@ -163,6 +165,7 @@ export async function completeJson<T>(input: {
     images,
     onTextDelta: input.onTextDelta,
     onReasoningDelta: input.onReasoningDelta,
+    onResponseMetadata: input.onResponseMetadata,
     usageContext: {
       ...defaultOptions.usageContext,
       ...(input.usageContext ?? {}),

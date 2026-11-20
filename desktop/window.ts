@@ -13,6 +13,7 @@ import {
   type LinkedImportProgress,
   type LinkedImportResult,
 } from './import-contract';
+import { projectIdFromWorkbenchUrl } from './project-context';
 import type { DesktopService } from './service-spawn';
 import { applyThemePreference } from './theme';
 
@@ -46,19 +47,6 @@ function isRelocateLinkedSourceResponse(value: unknown): value is RelocateLinked
     && typeof value === 'object'
     && typeof (value as { relocated?: unknown }).relocated === 'boolean',
   );
-}
-
-function currentProjectId(window: BrowserWindow): string {
-  try {
-    const pathname = new URL(window.webContents.getURL()).pathname;
-    const segments = pathname.split('/').filter(Boolean);
-    if (segments[0] === 'projects' && segments[1]) {
-      return decodeURIComponent(segments[1]);
-    }
-  } catch {
-    // Treat a missing or malformed renderer URL as an unavailable project context.
-  }
-  throw new Error('请先在工作台中打开一个项目');
 }
 
 async function collectFolderMediaFiles(directory: string): Promise<string[]> {
@@ -127,7 +115,7 @@ async function postLinkedFiles(
   if (filePaths.length > MAX_LINKED_IMPORT_FILES) {
     throw new Error(`一次最多登记 ${MAX_LINKED_IMPORT_FILES} 个视频，请分批选择`);
   }
-  const projectId = currentProjectId(window);
+  const projectId = projectIdFromWorkbenchUrl(window.webContents.getURL());
   const requestId = randomUUID();
   const controller = new AbortController();
   activeLinkedImports.set(requestId, controller);
@@ -168,7 +156,7 @@ async function postRelocatedSource(
   sourceId: string,
   filePath: string,
 ): Promise<RelocateLinkedSourceResponse> {
-  const projectId = currentProjectId(window);
+  const projectId = projectIdFromWorkbenchUrl(window.webContents.getURL());
   const response = await fetch(`${currentService.origin}/api/desktop/relocate-linked`, {
     method: 'POST',
     headers: {

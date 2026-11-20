@@ -1,0 +1,73 @@
+{
+  "version": "luna08-freeze-summary/1",
+  "generatedAt": "2026-11-16T18:35:14.021Z",
+  "experiment": {
+    "frozenSamples": [
+      "S01",
+      "S02",
+      "S03",
+      "S04",
+      "S05",
+      "S06",
+      "S07"
+    ],
+    "validation": "passed",
+    "frozenReferenceTextSha256": "156919b4607ad6ea51dbc2f634403e69dd7309cf6ebf3fd1507678824669a484"
+  },
+  "originalMedia": {
+    "count": 7,
+    "bytesHashed": 206266021,
+    "allStatsMatched": true,
+    "allUnchangedDuringHash": true,
+    "sha256": {
+      "S01": "832f22995ce02d72a494c8f3e6c84ed3480b9878ef8f26e866e9f06e90979841",
+      "S02": "cb8a5ca0875a728f18635c9bf900177d533e324189281cffbc50460584527608",
+      "S03": "8f57d9303f2d720d0ad3e345a8904ce7ece1227e830de9ed15bad35a51486e31",
+      "S04": "e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e",
+      "S05": "2e2250d6bc978da739c4c8f33faf190edb96e80329c8a62747775c2ef56a29da",
+      "S06": "de378ecf0138529ef209f875a816bea79510405ab071f7f83885c5d77e35024e",
+      "S07": "164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f"
+    }
+  },
+  "asr": {
+    "samplesWithMatchingCache": 7,
+    "totalMatchingCaches": 7
+  },
+  "prompts": {
+    "artifactsHashed": 28,
+    "stageArtifactsHashed": 73
+  },
+  "frames": {
+    "coarse": {
+      "checked": 221,
+      "matched": 221,
+      "mismatched": 0,
+      "missing": 0
+    },
+    "dense": {
+      "checked": 550,
+      "matched": 550,
+      "mismatched": 0,
+      "missing": 0
+    }
+  },
+  "humanReferences": {
+    "count": 2,
+    "entries": [
+      {
+        "sampleId": "S01",
+        "inSec": 1,
+        "outSec": 7.04,
+        "recordId": "1d1c4bf4-db91-4e2e-ac82-6ff0c41a915d",
+        "savedAt": "2026-11-16T02:51:48.383Z"
+      },
+      {
+        "sampleId": "S02",
+        "inSec": 1,
+        "outSec": 6.6,
+        "recordId": "53d78e2a-a52d-4de7-9b2e-2efd89a4a0ee",
+        "savedAt": "2026-11-16T02:52:24.119Z"
+      }
+    ]
+  }
+}

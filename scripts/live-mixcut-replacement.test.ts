@@ -81,7 +81,8 @@ try {
   assert.equal(result.slots[0].replacement?.evidence[0].original.cell, 'C2');
   assert.equal(result.slots[0].replacement?.evidence[0].replacement.cell, 'C3');
   assert.ok(result.slots[0].replacement?.differences.includes('湿布变为纸擦拭'));
-  assert.equal(result.slots[0].rangeStatus, 'pending');
+  assert.equal(result.slots[0].rangeStatus, 'confirmed',
+    'the fixture explicitly confirms the new-rule effective range while replacement review remains pending');
   assert.equal(result.executionReady, false, '选到替代素材不代表声音、动作区间或正式成片已核验');
   const nameOnly = structuredClone(request);
   nameOnly.input.sessions = nameOnly.input.sessions.filter(session => session.kind !== 'materials');
@@ -266,17 +267,17 @@ try {
   saveFormulaMaterialNote(db, 'p', conflictBatch, conflictBinding.id, { expectedRevision: 3, expectedProfileId: null,
     content: { description: '文件名是摆拍全景，但表格写清洁演示，尚未核对', category: '', sellingPoints: [], actions: [], speech: 'unknown', evidence: [],
       conflicts: [{ filenameQuote: '摆拍全景', tableQuote: '用纸擦掉表面污渍', message: '动作描述不一致，需要人工确认' }] } });
-  const conflictSettings = await saveFormulaSettings(db, 'p', conflictBatch, { expectedInputRevision: 3, expectedSettingsRevision: 0,
+  const conflictSettings = await saveFormulaSettings(db, 'p', conflictBatch, { expectedInputRevision: 4, expectedSettingsRevision: 0,
     scriptsSessionId: conflictScripts.id, settings: { selections: [{ key: '1:2', copies: 1 }], bgm: { mode: 'none', trackIds: [] } } });
-  const conflictRequest = await createFormulaGenerationRequest(db, 'p', conflictBatch, { requestKey: 'unresolved-conflict', settingsId: conflictSettings.saved!.id, expectedInputRevision: 3 });
+  const conflictRequest = await createFormulaGenerationRequest(db, 'p', conflictBatch, { requestKey: 'unresolved-conflict', settingsId: conflictSettings.saved!.id, expectedInputRevision: 4 });
   reply = validReply;
   const conflict = await selectFormulaOutput(db, 'p', conflictRequest, conflictRequest.outputs[0], new AbortController().signal, () => {}, async () => model);
   assert.equal(conflict.status, 'needs_attention', '已知命名与素材表冲突尚未解释时，不能只挑表格中的有利说法来自动替换');
   createBatchProductionVersion(db, conflictBatch, { copyCount: 1 });
   const conflictNote = readFormulaMaterialNotes(db, 'p', conflictBatch).items[0];
-  saveFormulaMaterialNote(db, 'p', conflictBatch, conflictBinding.id, { expectedRevision: 3, expectedProfileId: conflictNote.profile!.id,
+  saveFormulaMaterialNote(db, 'p', conflictBatch, conflictBinding.id, { expectedRevision: 4, expectedProfileId: conflictNote.profile!.id,
     content: { ...conflictNote.profile!.content, description: '人工核对：文件名有误，确实是纸擦清洁演示，以素材表为准', conflicts: [] } });
-  const explained = await createFormulaGenerationRequest(db, 'p', conflictBatch, { requestKey: 'conflict-explained', settingsId: conflictSettings.saved!.id, expectedInputRevision: 3 });
+  const explained = await createFormulaGenerationRequest(db, 'p', conflictBatch, { requestKey: 'conflict-explained', settingsId: conflictSettings.saved!.id, expectedInputRevision: 5 });
   const explainedSelection = await selectFormulaOutput(db, 'p', explained, explained.outputs[0], new AbortController().signal, () => {}, async () => model);
   assert.equal(explainedSelection.status, 'selected', '人工解释冲突后，新请求可以使用确认后的资料');
   assert.equal(conflictRequest.input.materialNotes[0].profile?.content.conflicts?.length, 1, '旧输入保留当时尚未解释的冲突');

@@ -15,7 +15,7 @@ npm run dev:desktop
 
 Windows 桌面入口：双击 `start-desktop.cmd` 启动，双击 `stop-desktop.cmd` 停止。终端里可用 `start-desktop.cmd --rebuild` 强制重建、`start-desktop.cmd --no-pause` 让脚本调用时启动失败也不等按键。首次启动会自动完成 `npm ci`、包装运行时准备和构建，需要网络且耗时数分钟；之后按构建戳判断是否重建。也可以先按上面的四条命令手工准备，再运行 `start-desktop.cmd`。启动逻辑在 [scripts/windows/start-desktop.mjs](scripts/windows/start-desktop.mjs)，`.cmd` 只做定位和透传。停机和启动共用同一份数据根判定（[lib/data-root.ts](lib/data-root.ts)），`stop-desktop.cmd` 只停止状态文件与健康身份一致的实例。
 
-这两个入口按同一套启动顺序移植，但阶段一交付只验收了 macOS：`desktop/`、媒体与包装链本身已有 win32 分支，未做 Windows 原生界面验收。公司 LiteLLM 代理在 Windows 上不自动启动，需要时自行运行后再在应用里填同一代理密钥。规格与工单见 [.scratch/windows-desktop-entry/README.md](.scratch/windows-desktop-entry/README.md)。
+这两个入口按同一套启动顺序移植，但阶段一交付只验收了 macOS：`desktop/`、媒体与包装链本身已有 win32 分支，未做 Windows 原生界面验收。公司 LiteLLM 代理会在 `.venv-litellm` 与 `config.yaml` 齐备时由 `start-desktop.cmd` 自动启动（端口默认 4001，可用 `CREATIVE_STUDIO_LITELLM_PORT` 覆盖），`stop-desktop.cmd` 一并停止；也可单独运行 `start-litellm.cmd` / `stop-litellm.cmd` 或 `node scripts/windows/litellm.mjs start|stop|status`。规格与工单见 [.scratch/windows-desktop-entry/README.md](.scratch/windows-desktop-entry/README.md)。
 
 默认数据根为 `~/Library/Application Support/LiveMixcut`（Windows 为 `%APPDATA%\LiveMixcut`）。可通过 `LIVE_MIXCUT_DATA_ROOT` 指定独立位置；保留 `CREATIVE_STUDIO_DATA_ROOT` 兼容现有媒体适配器和测试。不要将它们指向原应用数据。运行时不从原项目读取配置。
 
@@ -49,7 +49,7 @@ cp litellm-config.example.yaml config.yaml
 
 ## 测试
 
-- `npm test`：跑全部不需要生产构建的 82 个 `.test.ts`，每个测试使用独立临时数据根。
-- `npm run build && npm run test:built`：先构建，再跑 30 个 `.test.mjs`（含生产浏览器和关机链路）。
+- `npm test`：跑全部不需要生产构建的 127 个 `.test.ts`，每个测试使用独立临时数据根。
+- `npm run build && npm run test:built`：先构建，再跑 42 个 `.test.mjs`（含生产浏览器和关机链路）。
 
 GPL-3.0-only；来源和提取边界见 [docs/extraction-baseline.md](docs/extraction-baseline.md)。

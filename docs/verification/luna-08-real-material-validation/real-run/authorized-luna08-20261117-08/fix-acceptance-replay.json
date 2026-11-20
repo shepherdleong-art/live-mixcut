@@ -1,0 +1,236 @@
+{
+  "version": "luna08-fix-acceptance-replay/1",
+  "generatedAt": "2026-11-17T02:23:57.364Z",
+  "networkCalls": 0,
+  "purpose": "Deterministic current-decision replay of actual prior stage facts; no provider, ASR, human range, or new source input.",
+  "s02RedundantHeadTrim": {
+    "sourceRun": "luna08-20261117-07",
+    "rawHeadEndpointUs": 800000,
+    "rawEndEndpointUs": 7500000,
+    "finalStartUs": 1000000,
+    "guardWarning": "入点复核仅向内细化 0.800s，未超过强制 1 秒内缩；按原片边沿计算，避免重复裁切（原始复核值保留）",
+    "decision": {
+      "status": "complete",
+      "route": "non_speech_visual_inset",
+      "reviewedRangeUs": {
+        "startUs": 0,
+        "endUs": 7500000
+      },
+      "finalRangeUs": {
+        "startUs": 1000000,
+        "endUs": 6500000
+      },
+      "renderRangeUs": {
+        "startUs": 1000000,
+        "endUs": 6480000
+      },
+      "pendingReasons": [],
+      "warnings": [
+        "入点复核仅向内细化 0.800s，未超过强制 1 秒内缩；按原片边沿计算，避免重复裁切（原始复核值保留）"
+      ],
+      "facts": {
+        "status": "complete",
+        "coarseLocation": {
+          "status": "complete",
+          "method": "luna-coarse/1",
+          "rangeUs": {
+            "startUs": 0,
+            "endUs": 8620000
+          },
+          "reference": {
+            "kind": "coarse_location",
+            "method": "luna-coarse/1",
+            "cacheKey": "54115f8f66a409cffb41624898c8e7138d526cb635039334d208d1b73bbe0c3a"
+          },
+          "message": null
+        },
+        "startReview": {
+          "status": "complete",
+          "method": "luna-edge-review/1",
+          "windowUs": {
+            "startUs": 0,
+            "endUs": 3000000
+          },
+          "endpointUs": 800000,
+          "reference": {
+            "kind": "start_review",
+            "method": "luna-edge-review/1",
+            "cacheKey": "14c8ab9a032e156f63c063da990cd1ff5f59da95375223cacbc921e91e2595f7"
+          },
+          "message": null
+        },
+        "endReview": {
+          "status": "complete",
+          "method": "luna-edge-review/1",
+          "windowUs": {
+            "startUs": 5600000,
+            "endUs": 8620000
+          },
+          "endpointUs": 7500000,
+          "reference": {
+            "kind": "end_review",
+            "method": "luna-edge-review/1",
+            "cacheKey": "9cf96c6bc1192e82ca960ee33cb28d062e6440861794531a7635f0e19ed7e213"
+          },
+          "message": null
+        },
+        "reviewedRangeUs": {
+          "startUs": 0,
+          "endUs": 7500000
+        },
+        "edges": {
+          "start": {
+            "source": "visual_review_inset",
+            "status": "resolved",
+            "basisUs": 0,
+            "offsetUs": 1000000,
+            "finalUs": 1000000,
+            "reference": {
+              "kind": "start_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "14c8ab9a032e156f63c063da990cd1ff5f59da95375223cacbc921e91e2595f7"
+            },
+            "reason": "入点复核的细化未超过强制 1 秒内缩，按原片边沿后统一内缩 1 秒"
+          },
+          "end": {
+            "source": "visual_review_inset",
+            "status": "resolved",
+            "basisUs": 7500000,
+            "offsetUs": -1000000,
+            "finalUs": 6500000,
+            "reference": {
+              "kind": "end_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "9cf96c6bc1192e82ca960ee33cb28d062e6440861794531a7635f0e19ed7e213"
+            },
+            "reason": "按 Luna 复核出点向内保留 1 秒"
+          }
+        },
+        "finalRangeUs": {
+          "startUs": 1000000,
+          "endUs": 6500000
+        },
+        "renderRangeUs": {
+          "startUs": 1000000,
+          "endUs": 6480000
+        },
+        "pendingReasons": [],
+        "warnings": [
+          "入点复核仅向内细化 0.800s，未超过强制 1 秒内缩；按原片边沿计算，避免重复裁切（原始复核值保留）"
+        ]
+      }
+    },
+    "checks": {
+      "rawHeadRemained800ms": true,
+      "finalStartIs1000ms": true,
+      "rawHeadPreservedInFacts": true,
+      "guardWarningPresent": true
+    }
+  },
+  "s03ProvisionalRange": {
+    "sourceRun": "luna08-20261117-08",
+    "headReviewStatus": "complete",
+    "headRawEndpointUs": 0,
+    "tailReviewStatus": "uncertain",
+    "tailRawEndpointUs": null,
+    "tailMessage": "模型明确表示端点无法确定，未生成默认范围",
+    "decision": {
+      "status": "needs_evidence",
+      "route": "non_speech_visual_inset",
+      "reviewedRangeUs": null,
+      "finalRangeUs": null,
+      "renderRangeUs": null,
+      "pendingReasons": [
+        "出点复核未完成"
+      ],
+      "warnings": [],
+      "facts": {
+        "status": "needs_evidence",
+        "coarseLocation": {
+          "status": "complete",
+          "method": "luna-coarse/1",
+          "rangeUs": {
+            "startUs": 2252000,
+            "endUs": 8936667
+          },
+          "rangeStatus": "confident",
+          "reference": {
+            "kind": "coarse_location",
+            "method": "luna-coarse/1",
+            "cacheKey": "78bdee54bb301ad5d4f499ffb5074f9a31e105c38ab569dace9ffda5658bb5ad"
+          },
+          "message": null
+        },
+        "startReview": {
+          "status": "complete",
+          "method": "luna-edge-review/1",
+          "windowUs": {
+            "startUs": 0,
+            "endUs": 3800000
+          },
+          "endpointUs": 0,
+          "reference": {
+            "kind": "start_review",
+            "method": "luna-edge-review/1",
+            "cacheKey": "6fbc09b21ec86e7155797ea29883a73a2ee0a2faa2ab55a4d040815aa9cda745"
+          },
+          "message": null
+        },
+        "endReview": {
+          "status": "uncertain",
+          "method": "luna-edge-review/1",
+          "windowUs": {
+            "startUs": 5900000,
+            "endUs": 8936667
+          },
+          "endpointUs": null,
+          "reference": {
+            "kind": "end_review",
+            "method": "luna-edge-review/1",
+            "cacheKey": "879a9239981fc2a6be7160df07d09f03bdfb63b774584e25686d2446315cab06"
+          },
+          "message": "模型明确表示端点无法确定，未生成默认范围"
+        },
+        "reviewedRangeUs": null,
+        "edges": {
+          "start": {
+            "source": "visual_review_inset",
+            "status": "pending",
+            "basisUs": null,
+            "offsetUs": 1000000,
+            "finalUs": null,
+            "reference": {
+              "kind": "start_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "6fbc09b21ec86e7155797ea29883a73a2ee0a2faa2ab55a4d040815aa9cda745"
+            },
+            "reason": "等待端点合成"
+          },
+          "end": {
+            "source": "visual_review_inset",
+            "status": "pending",
+            "basisUs": null,
+            "offsetUs": -1000000,
+            "finalUs": null,
+            "reference": {
+              "kind": "end_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "879a9239981fc2a6be7160df07d09f03bdfb63b774584e25686d2446315cab06"
+            },
+            "reason": "出点复核未完成"
+          }
+        },
+        "finalRangeUs": null,
+        "renderRangeUs": null,
+        "pendingReasons": [
+          "出点复核未完成"
+        ],
+        "warnings": []
+      }
+    },
+    "checks": {
+      "bothReviewStagesPresent": true,
+      "failedClosedWithoutRange": true
+    }
+  }
+}

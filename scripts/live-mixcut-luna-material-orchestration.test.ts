@@ -1,0 +1,944 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import Database from 'better-sqlite3';
+import { seedLiveMixcutProjects } from './live-mixcut-test-helpers.ts';
+import {
+  LUNA_COARSE_METHOD,
+  LUNA_COARSE_PROMPT_METHOD,
+  LUNA_ENDPOINT_METHOD,
+  LUNA_ENDPOINT_PROMPT_METHOD,
+  LUNA_PARSER_METHOD,
+  LUNA_SAMPLING_METHOD,
+  LUNA_STAGE_CACHE_METHOD,
+  type LunaCoarseStageFact,
+  type LunaEndpointStageFact,
+  type LunaProviderSnapshot,
+  type LunaStageCacheIdentity,
+} from '../lib/media-core/luna-boundary/contracts.ts';
+import { LUNA_MOTION_METHOD } from '../lib/media-core/luna-boundary/motion.ts';
+import type {
+  LunaBoundaryStages,
+  LunaCoarseStageInput,
+  LunaEndpointStageInput,
+} from '../lib/media-core/luna-boundary/service.ts';
+import type { LunaPreparedVideo } from '../lib/media-core/luna-boundary/probe.ts';
+import {
+  loadFormulaLunaStageCache, saveFormulaLunaBindingDecision,
+} from '../lib/live-mixcut/formula/material-luna-boundary-store.ts';
+
+const US = 1_000_000;
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'luna-material-orchestration-'));
+process.env.CREATIVE_STUDIO_DATA_ROOT = root;
+process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
+delete process.env.CREATIVE_STUDIO_VOLC_ASR_API_KEY;
+delete process.env.FINAL_EDIT_ALIGNMENT_BASE_URL;
+delete process.env.FINAL_EDIT_ALIGNMENT_API_KEY;
+
+const db = new Database(path.join(root, 'workbench.db'));
+
+type StageCalls = {
+  analyze: number;
+  prepare: number;
+  coarse: number;
+  head: number;
+  tail: number;
+};
+
+function providerSnapshot(model = 'GPT-5-6-Luna-Standard'): LunaProviderSnapshot {
+  return {
+    id: 'luna-fixture',
+    name: 'Luna fixture',
+    model,
+    executionScope: 'fixture',
+    supportsImageInput: true,
+    capacity: {
+      source: 'provider_declared',
+      imageLimit: 50,
+      encodedByteLimit: 20 * 1024 * 1024,
+      providerDeclaredImageLimit: 50,
+      providerDeclaredEncodedByteLimit: 20 * 1024 * 1024,
+    },
+  };
+}
+
+function prepared(filePath: string, durationUs: number): LunaPreparedVideo {
+  const stat = fs.statSync(filePath);
+  return {
+    source: { path: filePath, size: stat.size, mtimeMs: stat.mtimeMs },
+    timing: {
+      containerStartUs: 0,
+      sourceStartUs: 0,
+      sourceEndUs: durationUs,
+      durationUs,
+      firstFrameSourcePtsUs: 0,
+      lastFrameSourcePtsUs: Math.round(durationUs - 40_000),
+      frameRate: 25,
+      variableFrameRate: false,
+      frameCount: Math.round(durationUs / 40_000),
+      timeBase: '1/1000',
+      width: 64,
+      height: 64,
+    },
+    frames: Array.from({ length: Math.round(durationUs / 40_000) }, (_, index) => ({
+      sourceIndex: index,
+      frameId: `F${String(index).padStart(6, '0')}`,
+      timeUs: Math.round(index * 40_000),
+      sourcePtsUs: Math.round(index * 40_000),
+    })),
+  };
+}
+
+function stageIdentity(input: LunaCoarseStageInput | LunaEndpointStageInput, edge?: 'head' | 'tail',
+  providerModel = 'GPT-5-6-Luna-Standard') {
+  const provider = providerSnapshot(providerModel);
+  const promptInputsSha256 = createHash('sha256').update(JSON.stringify({
+    sourceName: input.sourceName?.trim() || null,
+    logicalCode: input.logicalCode?.trim() || null,
+  })).digest('hex');
+  const asrEvidenceSha256 = input.asrEvidenceIdentityJson || input.speechReference
+    ? createHash('sha256').update(JSON.stringify({
+      speechReference: input.speechReference ?? null,
+      asrEvidenceIdentityJson: input.asrEvidenceIdentityJson ?? null,
+      asrCleaningMethod: input.asrCleaningMethod ?? null,
+    })).digest('hex')
+    : null;
+  return {
+    method: LUNA_STAGE_CACHE_METHOD as typeof LUNA_STAGE_CACHE_METHOD,
+    stage: edge === 'head' ? 'start_review' as const : edge === 'tail' ? 'end_review' as const : 'coarse' as const,
+    key: `fixture-${edge ?? 'coarse'}-${input.contentFingerprint}`,
+    projectTaskScope: input.projectTaskScope,
+    contentFingerprint: input.contentFingerprint,
+    source: { ...input.prepared.source },
+    videoStream: {
+      containerStartUs: input.prepared.timing.containerStartUs,
+      sourceStartUs: input.prepared.timing.sourceStartUs,
+      sourceEndUs: input.prepared.timing.sourceEndUs,
+      durationUs: input.prepared.timing.durationUs,
+      frameRate: input.prepared.timing.frameRate,
+      variableFrameRate: input.prepared.timing.variableFrameRate,
+      frameCount: input.prepared.timing.frameCount,
+    },
+    provider: {
+      id: provider.id,
+      model: provider.model,
+      executionScope: provider.executionScope,
+    },
+    methods: {
+      stage: edge ? LUNA_ENDPOINT_METHOD : LUNA_COARSE_METHOD,
+      prompt: edge ? LUNA_ENDPOINT_PROMPT_METHOD : LUNA_COARSE_PROMPT_METHOD,
+      sampling: LUNA_SAMPLING_METHOD,
+      motion: edge ? LUNA_MOTION_METHOD : null,
+      parser: LUNA_PARSER_METHOD,
+    },
+    inputs: {
+      speechSha256: null,
+      promptInputsSha256,
+      asrEvidenceSha256,
+      intervalsUs: edge ? [{ startUs: 0, endUs: 3_000_000 }] : [{ startUs: 0, endUs: 3_000_000 }],
+      frameTimesUs: [],
+      frameHashes: [],
+      candidateUs: 'candidateUs' in input ? input.candidateUs : null,
+    },
+  };
+}
+
+type FakeStageOptions = {
+  tailFailures?: number;
+  coarseFailures?: number;
+  rateLimitCoarseAttempts?: number;
+  providerModel?: string;
+  delayMs?: number;
+  coarseStatus?: 'complete' | 'uncertain';
+  coarseRangeUs?: { startUs: number; endUs: number };
+  tailStatus?: 'complete' | 'uncertain';
+};
+
+function fakeStages(calls: StageCalls, options: FakeStageOptions = {}): LunaBoundaryStages {
+  const provider = providerSnapshot(options.providerModel);
+  let tailFailures = options.tailFailures ?? 0;
+  let coarseFailures = options.coarseFailures ?? 0;
+  let rateLimitCoarseAttempts = options.rateLimitCoarseAttempts ?? 0;
+  return {
+    provider,
+    maxImages: provider.capacity.imageLimit,
+    maxEncodedBytes: provider.capacity.encodedByteLimit,
+    async prepareVideo(input) {
+      calls.prepare += 1;
+      return prepared(input.filePath, 3 * US);
+    },
+    async locateCoarse(input): Promise<LunaCoarseStageFact> {
+      const identity = stageIdentity(input, undefined, provider.model);
+      const cached = loadFormulaLunaStageCache(db, 'p', identity);
+      if (cached?.stage === 'coarse') return cached;
+      calls.coarse += 1;
+      if (rateLimitCoarseAttempts > 0) {
+        rateLimitCoarseAttempts -= 1;
+        return {
+          stage: 'coarse',
+          method: LUNA_COARSE_METHOD,
+          status: 'failed',
+          timing: input.prepared.timing,
+          provider,
+          evidence: null,
+          request: null,
+          response: null,
+          warnings: [],
+          corrections: [],
+          failure: { code: 'provider_failed', message: 'HTTP 429 rate limit exceeded' },
+          cacheIdentity: identity,
+        };
+      }
+      if (coarseFailures > 0) {
+        coarseFailures -= 1;
+        return {
+          stage: 'coarse',
+          method: LUNA_COARSE_METHOD,
+          status: 'failed',
+          timing: input.prepared.timing,
+          provider,
+          evidence: null,
+          request: null,
+          response: null,
+          warnings: [],
+          corrections: [],
+          failure: { code: 'invalid_response', message: 'fixture 粗定位失败' },
+          cacheIdentity: identity,
+        };
+      }
+      if (options.delayMs) await new Promise(resolve => setTimeout(resolve, options.delayMs));
+      const status = options.coarseStatus ?? 'complete';
+      return {
+        stage: 'coarse',
+        method: LUNA_COARSE_METHOD,
+        status,
+        timing: input.prepared.timing,
+        provider,
+        evidence: {
+          summary: '全片正式展示',
+          cameraSegments: [],
+          rangeUs: options.coarseRangeUs ?? { startUs: 0, endUs: 3 * US },
+          rangeStatus: status === 'complete' ? 'confident' : 'uncertain',
+          inBoundary: { uncertaintyUs: { startUs: 0, endUs: 0 }, reason: '首帧', evidenceFrames: [] },
+          outBoundary: { uncertaintyUs: { startUs: 3 * US, endUs: 3 * US }, reason: '末帧', evidenceFrames: [] },
+          limitations: [],
+        },
+        request: null,
+        response: {
+          metadata: { requestedModel: provider.model, responseModel: provider.model, httpStatus: 200, requestId: 'coarse' },
+          raw: { fixture: 'coarse' },
+        },
+        warnings: status === 'uncertain'
+          ? ['模型粗定位状态为 uncertain，范围仅作为临时候选；必须由入点/出点复核决定最终边界']
+          : [],
+        corrections: [],
+        failure: null,
+        cacheIdentity: identity,
+      };
+    },
+    async reviewEndpoint(input): Promise<LunaEndpointStageFact> {
+      const identity = stageIdentity(input, input.edge, provider.model);
+      const cached = loadFormulaLunaStageCache(db, 'p', identity);
+      if (cached && cached.stage !== 'coarse') return cached;
+      if (input.edge === 'head') calls.head += 1;
+      else calls.tail += 1;
+      const endpoint = input.edge === 'head' ? 0 : 3 * US;
+      if (input.edge === 'tail' && tailFailures > 0) {
+        tailFailures -= 1;
+        return {
+          stage: 'end_review',
+          edge: 'tail',
+          method: LUNA_ENDPOINT_METHOD,
+          status: 'failed',
+          timing: input.prepared.timing,
+          provider,
+          candidateUs: input.candidateUs,
+          inspectedIntervalsUs: [],
+          windowUs: null,
+          evidence: null,
+          motion: [],
+          request: null,
+          response: null,
+          warnings: [],
+          corrections: [],
+          failure: { code: 'invalid_response', message: 'fixture 出点复核暂时失败' },
+          cacheIdentity: identity,
+        };
+      }
+      const status = input.edge === 'tail' ? options.tailStatus ?? 'complete' : 'complete';
+      return {
+        stage: input.edge === 'head' ? 'head_review' : 'end_review',
+        edge: input.edge,
+        method: LUNA_ENDPOINT_METHOD,
+        status,
+        timing: input.prepared.timing,
+        provider,
+        candidateUs: input.candidateUs,
+        inspectedIntervalsUs: [{ startUs: 0, endUs: 3 * US }],
+        windowUs: { startUs: 0, endUs: 3 * US },
+        evidence: {
+          summary: '端点复核',
+          observations: [],
+          decision: status === 'complete' ? (input.edge === 'head' ? 'keep_edge' : 'trim') : 'uncertain',
+          endpointUs: status === 'complete' ? endpoint : null,
+          uncertaintyUs: status === 'complete'
+            ? { startUs: endpoint, endUs: endpoint }
+            : { startUs: 2_800_000, endUs: 3_000_000 },
+          confidence: status === 'complete' ? 0.9 : 0.4,
+          reason: status === 'complete' ? '正式画面端点' : '尾部退出原因仍不确定',
+          beforeEvidence: '',
+          afterEvidence: '',
+          evidenceFrames: [],
+          riskOfDiscardingFormal: '',
+          limitations: [],
+        },
+        motion: [],
+        request: null,
+        response: {
+          metadata: { requestedModel: provider.model, responseModel: provider.model, httpStatus: 200, requestId: input.edge },
+          raw: status === 'uncertain'
+            ? {
+              fixture: input.edge,
+              observations: [{
+                startSec: 2.8,
+                endSec: 3,
+                state: 'uncertain',
+                motion: '保留原始尾部观察',
+                evidenceFrames: [],
+              }],
+            }
+            : { fixture: input.edge },
+        },
+        warnings: status === 'uncertain' ? ['端点不确定'] : [],
+        corrections: [],
+        failure: null,
+        cacheIdentity: identity,
+      };
+    },
+  };
+}
+
+async function setup() {
+  db.pragma('foreign_keys=ON');
+  db.exec("CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL); INSERT INTO projects VALUES ('p','Luna 编排');");
+  const { runFfmpeg } = await import('../lib/ffmpeg.ts');
+  const { checkBatchProductionReadiness } = await import('../lib/live-mixcut/readiness.ts');
+  const { schemaUpgradeRuntimePaths } = await import('../lib/schema-upgrade/runtime.ts');
+  const { createBatchProduction } = await import('../lib/live-mixcut/versions.ts');
+  const { registerManagedCopy } = await import('../lib/live-mixcut/media-catalog.ts');
+  const { registerFormulaAssetBinding } = await import('../lib/live-mixcut/formula/material-bindings.ts');
+  const options = { db, ...schemaUpgradeRuntimePaths(root) };
+  assert.equal((await checkBatchProductionReadiness(options)).available, true);
+  seedLiveMixcutProjects(options, ['p']);
+  assert.equal((await checkBatchProductionReadiness(options)).available, true);
+  seedLiveMixcutProjects(options, []);
+  const batchId = createBatchProduction(db, 'p', 'Luna 批次', undefined, { planningMode: 'formula' });
+  const file = path.join(root, 'G1_展示.mp4');
+  await runFfmpeg(['-f', 'lavfi', '-i', 'color=green:s=64x64:r=25:d=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', file]);
+  const assetId = await registerManagedCopy(db, 'p', { sourcePath: file });
+  const binding = registerFormulaAssetBinding(db, 'p', batchId, { assetId, sourcePath: '素材/G1_展示.mp4' });
+  return {
+    batchId, assetId, binding, filePath: file,
+    createBatch: (name: string) => createBatchProduction(db, 'p', name, undefined, { planningMode: 'formula' }),
+    bind: (targetBatchId: string, sourcePath: string) =>
+      registerFormulaAssetBinding(db, 'p', targetBatchId, { assetId, sourcePath }),
+    addVideo: async (targetBatchId: string, name: string, color: string) => {
+      const target = path.join(root, name);
+      await runFfmpeg(['-f', 'lavfi', '-i', `color=${color}:s=64x64:r=25:d=3`,
+        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', target]);
+      const nextAssetId = await registerManagedCopy(db, 'p', { sourcePath: target });
+      return {
+        assetId: nextAssetId,
+        binding: registerFormulaAssetBinding(db, 'p', targetBatchId, {
+          assetId: nextAssetId,
+          sourcePath: `素材/${name}`,
+        }),
+      };
+    },
+  };
+}
+
+try {
+  const fixture = await setup();
+  const { readFormulaMaterialNotes, organizeFormulaMaterialNotes } = await import('../lib/live-mixcut/formula/material-notes.ts');
+  const { VIDEO_BOUNDARY_ANALYSIS_METHOD } = await import('../lib/media-core/adapters/video-analysis.ts');
+  const calls: StageCalls = { analyze: 0, prepare: 0, coarse: 0, head: 0, tail: 0 };
+  const model = {
+    id: 'luna-fixture',
+    name: 'Luna fixture',
+    model: 'GPT-5-6-Luna-Standard',
+    async analyze() {
+      calls.analyze += 1;
+      return {
+        method: VIDEO_BOUNDARY_ANALYSIS_METHOD,
+        durationUs: 3 * US,
+        summary: '绿色产品展示',
+        sellingPoints: [],
+        semanticTags: [],
+        usableRanges: [],
+        qualityIssues: [],
+        coverFrameTimesUs: [],
+        scenes: [{ startUs: 0, endUs: 3 * US, description: '绿色产品展示', labels: [], qualityScore: 1 }],
+        speechObservation: { onCamera: 'no' as const, reason: '没有对镜说话' },
+        folders: [],
+        foldersMethod: 'material-folders/1',
+      };
+    },
+    async classify() {
+      return { folders: [], reason: 'fixture 沿用已有画面观察' };
+    },
+  };
+  const stages = fakeStages(calls);
+  let notes = readFormulaMaterialNotes(db, 'p', fixture.batchId);
+  notes = await organizeFormulaMaterialNotes(db, 'p', fixture.batchId, {
+    expectedRevision: notes.revision,
+    lunaBoundary: { stages },
+  }, model);
+
+  assert.equal(notes.run?.state, 'completed');
+  assert.equal(calls.analyze, 1, 'identity observation still runs in the same explicit analysis');
+  assert.equal(calls.coarse, 1, 'one full-frame coarse pass');
+  assert.equal(calls.head, 1);
+  assert.equal(calls.tail, 1);
+  assert.equal(calls.prepare, 1, 'all Luna stages share one prepared video');
+  const item = notes.items[0];
+  assert.deepEqual([item.analysis?.usableInUs, item.analysis?.usableOutUs], [1 * US, 2 * US]);
+  assert.equal(item.analysis?.boundary?.automaticFacts?.method, 'luna-boundary-facts/1');
+  assert.equal(item.analysis?.boundary?.automaticFacts?.route, 'non_speech_visual_inset');
+  assert.equal(item.analysis?.boundary?.automaticFacts?.cacheIdentity.provider.model, 'GPT-5-6-Luna-Standard');
+  assert.equal(item.needsModel, false, 'complete Luna facts remove the model requirement on refresh');
+  const { formulaMaterialAnalysisGap } = await import('../lib/live-mixcut/formula/material-analysis.ts');
+  assert.equal(formulaMaterialAnalysisGap(db, 'p', fixture.batchId, ['G1']).missingSources, 0,
+    'generation gap reads the binding-scoped Luna facts');
+  assert.deepEqual(notes.run?.progress.boundary, {
+    coarse: { total: 1, done: 1, failed: 0, reused: 0 },
+    startReview: { total: 1, done: 1, failed: 0, reused: 0 },
+    endReview: { total: 1, done: 1, failed: 0, reused: 0 },
+    final: { total: 1, done: 1, failed: 0, reused: 0 },
+  });
+  const readOnlyCalls = { ...calls };
+  const readOnlyRevision = notes.revision;
+  const { readFormulaMaterialView } = await import('../lib/live-mixcut/formula/material-view.ts');
+  readFormulaMaterialNotes(db, 'p', fixture.batchId);
+  readFormulaMaterialNotes(db, 'p', fixture.batchId);
+  readFormulaMaterialView(db, 'p', fixture.batchId);
+  assert.deepEqual(calls, readOnlyCalls, 'opening/refreshing material pages never starts Luna work');
+  assert.equal(readFormulaMaterialNotes(db, 'p', fixture.batchId).revision, readOnlyRevision,
+    'read-only projection does not write material state');
+
+  const beforeReuse = { ...calls };
+  notes = await organizeFormulaMaterialNotes(db, 'p', fixture.batchId, {
+    expectedRevision: notes.revision,
+    lunaBoundary: { stages },
+  }, model);
+  assert.deepEqual(calls, beforeReuse, 'successful stages and final facts are reused without model calls');
+  assert.deepEqual([notes.items[0].analysis?.usableInUs, notes.items[0].analysis?.usableOutUs], [1 * US, 2 * US]);
+  assert.deepEqual(notes.run?.progress.boundary, {
+    coarse: { total: 1, done: 1, failed: 0, reused: 1 },
+    startReview: { total: 1, done: 1, failed: 0, reused: 1 },
+    endReview: { total: 1, done: 1, failed: 0, reused: 1 },
+    final: { total: 1, done: 1, failed: 0, reused: 1 },
+  });
+
+  let mutationSequence = 0;
+  const mutateLatestDecision = (bindingId: string, mutate: (facts: Record<string, unknown>) => void) => {
+    const row = db.prepare(`SELECT collectionId,contentFingerprint,inputFingerprint,decisionKey,factsJson,analysisId
+      FROM live_mixcut_formula_luna_binding_decisions
+      WHERE bindingId=? ORDER BY revision DESC LIMIT 1`).get(bindingId) as {
+        collectionId: string; contentFingerprint: string; inputFingerprint: string; decisionKey: string;
+        factsJson: string; analysisId: string | null;
+      };
+    const facts = JSON.parse(row.factsJson) as Record<string, unknown>;
+    mutate(facts);
+    saveFormulaLunaBindingDecision(db, {
+      projectId: 'p', batchId: fixture.batchId, collectionId: row.collectionId, bindingId,
+      contentFingerprint: row.contentFingerprint, inputFingerprint: row.inputFingerprint,
+      decisionKey: `mutant-${++mutationSequence}`,
+      facts: facts as unknown as import('../lib/media-core/effective-boundary-policy.ts').VideoAutomaticBoundaryFacts,
+      analysisId: row.analysisId, assertActive: () => {}, assertCurrent: () => {},
+    });
+    notes = readFormulaMaterialNotes(db, 'p', fixture.batchId);
+  };
+  const methodUpgrades: Array<[string, (methods: Record<string, unknown>) => void]> = [
+    ['prompt', methods => { methods.prompt = 'luna-edge-prompt/0'; }],
+    ['sampling', methods => { methods.sampling = 'luna-boundary-sampling/0'; }],
+    ['parser', methods => { methods.parser = 'luna-boundary-parser/0'; }],
+  ];
+  for (const [label, mutateMethod] of methodUpgrades) {
+    mutateLatestDecision(fixture.binding.id, facts => {
+      mutateMethod((facts.cacheIdentity as { methods: Record<string, unknown> }).methods);
+    });
+    notes = await organizeFormulaMaterialNotes(db, 'p', fixture.batchId, {
+      expectedRevision: notes.revision,
+      lunaBoundary: { stages },
+    }, model);
+    assert.equal(notes.run?.progress.boundary.final.reused, 0,
+      `${label} method upgrade must invalidate a complete binding decision`);
+  }
+  mutateLatestDecision(fixture.binding.id, facts => {
+    (facts.cacheIdentity as { provider: { model: string } }).provider.model = 'GPT-5-6-Luna-Changed';
+  });
+  notes = await organizeFormulaMaterialNotes(db, 'p', fixture.batchId, {
+    expectedRevision: notes.revision,
+    lunaBoundary: { stages },
+  }, model);
+  assert.equal(notes.run?.progress.boundary.final.reused, 0,
+    'model configuration upgrade must invalidate a complete binding decision');
+  for (const staleMethod of [
+    'formula-luna-binding-final/1',
+    'formula-luna-binding-final/2',
+    'formula-luna-binding-final/3',
+    'formula-luna-binding-final/4',
+    'formula-luna-binding-final/5',
+    'formula-luna-binding-final/0',
+  ]) {
+    mutateLatestDecision(fixture.binding.id, facts => {
+      (facts.cacheIdentity as { method: string }).method = staleMethod;
+    });
+    const staleItem = notes.items.find(candidate => candidate.bindingId === fixture.binding.id)!;
+    assert.equal(staleItem.analysis?.boundary?.status, 'incomplete',
+      `${staleMethod} must project as an incomplete boundary, not current semantics`);
+    assert.deepEqual([staleItem.analysis?.usableInUs, staleItem.analysis?.usableOutUs], [0, 0],
+      `${staleMethod} must not remain usable in material analysis`);
+    assert.equal(staleItem.automaticBoundary?.automaticFacts?.cacheIdentity.method, staleMethod,
+      'the historical Luna fact remains available for audit');
+    assert.match(staleItem.analysis?.boundary?.corrections.join('\n') ?? '', /最终方法|重新分析/);
+    const staleViewItem = readFormulaMaterialView(db, 'p', fixture.batchId).items
+      .find(candidate => candidate.assetId === fixture.assetId)!;
+    assert.equal(staleViewItem.usableInUs, null, `${staleMethod} must not fill a usable range in the material view`);
+    assert.equal(staleViewItem.usableOutUs, null);
+    assert.match(staleViewItem.analysis?.boundary?.corrections.join('\n') ?? '', /最终方法|重新分析/);
+    assert.equal(formulaMaterialAnalysisGap(db, 'p', fixture.batchId, ['G1']).missingSources, 1,
+      `${staleMethod} must remain a generation gap`);
+    notes = await organizeFormulaMaterialNotes(db, 'p', fixture.batchId, {
+      expectedRevision: notes.revision,
+      lunaBoundary: { stages },
+    }, model);
+    assert.equal(notes.run?.progress.boundary.final.reused, 0,
+      `${staleMethod} must invalidate a complete binding decision`);
+  }
+  mutateLatestDecision(fixture.binding.id, facts => {
+    facts.status = 'needs_manual';
+    facts.renderRangeUs = null;
+    facts.pendingReasons = ['fixture needs manual'];
+    (facts.cacheIdentity as { methods: Record<string, unknown> }).methods.parser = 'stale-parser/0';
+  });
+  notes = await organizeFormulaMaterialNotes(db, 'p', fixture.batchId, {
+    expectedRevision: notes.revision,
+    lunaBoundary: { stages },
+  }, model);
+  assert.equal(notes.run?.progress.boundary.final.reused, 0,
+    'method upgrades also invalidate a needs-manual decision');
+
+  const provisionalBatch = fixture.createBatch('Luna 临时粗定位缓存');
+  const provisionalAsset = await fixture.addVideo(provisionalBatch, 'G16_临时粗定位.mp4', 'sienna');
+  const provisionalCalls: StageCalls = { analyze: 0, prepare: 0, coarse: 0, head: 0, tail: 0 };
+  const provisionalStages = fakeStages(provisionalCalls, {
+    coarseStatus: 'uncertain',
+    coarseRangeUs: { startUs: 0, endUs: 3 * US },
+  });
+  let provisionalNotes = readFormulaMaterialNotes(db, 'p', provisionalBatch);
+  provisionalNotes = await organizeFormulaMaterialNotes(db, 'p', provisionalBatch, {
+    expectedRevision: provisionalNotes.revision,
+    bindingIds: [provisionalAsset.binding.id],
+    lunaBoundary: { stages: provisionalStages },
+  }, model);
+  const provisionalFacts = provisionalNotes.items[0].analysis?.boundary?.automaticFacts;
+  assert.equal(provisionalNotes.run?.state, 'completed',
+    'a provisional coarse result must remain reviewable rather than becoming a run failure');
+  assert.equal(provisionalFacts?.status, 'complete');
+  assert.equal(provisionalFacts?.coarseLocation.status, 'pending');
+  assert.equal(provisionalFacts?.coarseLocation.rangeStatus, 'uncertain');
+  assert.deepEqual(provisionalFacts?.coarseLocation.rangeUs, { startUs: 0, endUs: 3 * US });
+  assert.deepEqual([provisionalCalls.coarse, provisionalCalls.head, provisionalCalls.tail], [1, 1, 1]);
+  assert.equal((db.prepare(`SELECT count(*) AS count FROM live_mixcut_formula_luna_stage_cache
+    WHERE contentFingerprint=? AND stage='coarse'`)
+    .get(provisionalAsset.binding.contentFingerprint) as { count: number }).count, 1,
+  'the provisional coarse fact must be persisted in the content stage cache');
+
+  db.prepare(`DELETE FROM live_mixcut_formula_luna_binding_decisions
+    WHERE bindingId=?`).run(provisionalAsset.binding.id);
+  provisionalNotes = readFormulaMaterialNotes(db, 'p', provisionalBatch);
+  provisionalNotes = await organizeFormulaMaterialNotes(db, 'p', provisionalBatch, {
+    expectedRevision: provisionalNotes.revision,
+    bindingIds: [provisionalAsset.binding.id],
+    lunaBoundary: { stages: provisionalStages },
+  }, model);
+  assert.deepEqual([provisionalCalls.coarse, provisionalCalls.head, provisionalCalls.tail], [1, 1, 1],
+    'a persisted provisional coarse fact and its endpoint facts must be reused without provider calls');
+  assert.equal(provisionalNotes.items[0].analysis?.boundary?.automaticFacts?.status, 'complete');
+
+  const uncertainEndpointBatch = fixture.createBatch('Luna 不确定端点缓存');
+  const uncertainEndpointAsset = await fixture.addVideo(
+    uncertainEndpointBatch, 'G17_尾部不确定.mp4', 'olive',
+  );
+  const uncertainEndpointCalls: StageCalls = { analyze: 0, prepare: 0, coarse: 0, head: 0, tail: 0 };
+  const uncertainEndpointStages = fakeStages(uncertainEndpointCalls, { tailStatus: 'uncertain' });
+  let uncertainEndpointNotes = readFormulaMaterialNotes(db, 'p', uncertainEndpointBatch);
+  uncertainEndpointNotes = await organizeFormulaMaterialNotes(db, 'p', uncertainEndpointBatch, {
+    expectedRevision: uncertainEndpointNotes.revision,
+    bindingIds: [uncertainEndpointAsset.binding.id],
+    lunaBoundary: { stages: uncertainEndpointStages },
+  }, model);
+  const uncertainFacts = uncertainEndpointNotes.items[0].analysis?.boundary?.automaticFacts;
+  assert.equal(uncertainFacts?.status, 'needs_evidence');
+  assert.equal(uncertainFacts?.endReview.status, 'uncertain');
+  assert.equal(uncertainFacts?.finalRangeUs, null);
+  const uncertainStageRow = db.prepare(`SELECT identityJson,factJson,cacheKey
+    FROM live_mixcut_formula_luna_stage_cache
+    WHERE contentFingerprint=? AND stage='end_review'
+    ORDER BY createdAt DESC, rowid DESC LIMIT 1`)
+    .get(uncertainEndpointAsset.binding.contentFingerprint) as {
+      identityJson: string; factJson: string; cacheKey: string;
+    } | undefined;
+  assert(uncertainStageRow, 'uncertain endpoint evidence must be persisted rather than leaving a dangling reference');
+  const persistedUncertainFact = JSON.parse(uncertainStageRow.factJson) as LunaEndpointStageFact;
+  assert.equal(persistedUncertainFact.status, 'uncertain');
+  assert.deepEqual(
+    (persistedUncertainFact.response?.raw as { observations: Array<{ motion: string }> }).observations[0].motion,
+    '保留原始尾部观察',
+    'the raw uncertain observations remain available for later audit or retry',
+  );
+  assert.equal(uncertainFacts?.endReview.reference?.cacheKey, uncertainStageRow.cacheKey);
+  const loadedUncertain = loadFormulaLunaStageCache(
+    db, 'p', JSON.parse(uncertainStageRow.identityJson) as LunaStageCacheIdentity,
+  );
+  assert.equal(loadedUncertain?.stage, 'end_review');
+  assert.equal(loadedUncertain?.status, 'uncertain');
+  assert.equal(loadedUncertain?.response?.raw instanceof Object, true);
+  uncertainEndpointNotes = await organizeFormulaMaterialNotes(db, 'p', uncertainEndpointBatch, {
+    expectedRevision: uncertainEndpointNotes.revision,
+    bindingIds: [uncertainEndpointAsset.binding.id],
+    lunaBoundary: { stages: uncertainEndpointStages },
+  }, model);
+  assert.equal(uncertainEndpointCalls.tail, 1,
+    'the persisted uncertain endpoint stage must be reusable by a later retry');
+  assert.equal(uncertainEndpointNotes.items[0].analysis?.boundary?.automaticFacts?.status, 'needs_evidence');
+
+  // Same content, same asset, two bindings with different prompt inputs must
+  // retain distinct binding-level decisions rather than last-write-wins.
+  const { saveFormulaMaterialDetails } = await import('../lib/live-mixcut/formula/material-details.ts');
+  const aliasBatch = fixture.createBatch('Luna 绑定隔离');
+  const aliasA = fixture.bind(aliasBatch, '素材/VO1_口播_“计划甲”.mp4');
+  const aliasB = fixture.bind(aliasBatch, '素材/P8_展示.mp4');
+  await saveFormulaMaterialDetails(db, 'p', aliasBatch, {
+    assetId: fixture.assetId,
+    voiceOver: { expectedRevision: 0, value: false },
+  });
+  let aliasNotes = readFormulaMaterialNotes(db, 'p', aliasBatch);
+  aliasNotes = await organizeFormulaMaterialNotes(db, 'p', aliasBatch, {
+    expectedRevision: aliasNotes.revision,
+    bindingIds: [aliasA.id],
+    lunaBoundary: { stages },
+  }, model);
+  aliasNotes = await organizeFormulaMaterialNotes(db, 'p', aliasBatch, {
+    expectedRevision: aliasNotes.revision,
+    bindingIds: [aliasB.id],
+    lunaBoundary: { stages },
+  }, model);
+  const aliasItemA = aliasNotes.items.find(item => item.bindingId === aliasA.id)!;
+  const aliasItemB = aliasNotes.items.find(item => item.bindingId === aliasB.id)!;
+  assert.equal(aliasItemA.plannedLine, '计划甲');
+  assert.equal(aliasItemB.plannedLine, null);
+  assert.equal(aliasItemA.analysis?.boundary?.automaticFacts?.bindingInputs.plannedLine, '计划甲');
+  assert.equal(aliasItemB.analysis?.boundary?.automaticFacts?.bindingInputs.plannedLine, null);
+  assert.deepEqual([aliasItemA.analysis?.usableInUs, aliasItemA.analysis?.usableOutUs], [1 * US, 2 * US]);
+  assert.deepEqual([aliasItemB.analysis?.usableInUs, aliasItemB.analysis?.usableOutUs], [1 * US, 2 * US]);
+  const changedProviderCalls: StageCalls = { analyze: 0, prepare: 0, coarse: 0, head: 0, tail: 0 };
+  aliasNotes = await organizeFormulaMaterialNotes(db, 'p', aliasBatch, {
+    expectedRevision: aliasNotes.revision,
+    bindingIds: [aliasA.id],
+    lunaBoundary: {
+      stages: fakeStages(changedProviderCalls, { providerModel: 'GPT-5-6-Luna-Changed' }),
+    },
+  }, model);
+  assert.deepEqual([
+    changedProviderCalls.coarse, changedProviderCalls.head, changedProviderCalls.tail,
+  ], [1, 1, 1], 'an actual provider/model change invalidates the content-scoped stages');
+  assert.equal(
+    aliasNotes.items.find(item => item.bindingId === aliasA.id)
+      ?.analysis?.boundary?.automaticFacts?.cacheIdentity.provider.model,
+    'GPT-5-6-Luna-Changed',
+  );
+
+  // One failed endpoint is not cached and retry calls only that endpoint.
+  const retryBatch = fixture.createBatch('Luna 端点重试');
+  const retryAsset = await fixture.addVideo(retryBatch, 'G7_重试.mp4', 'navy');
+  const retryCalls: StageCalls = { analyze: 0, prepare: 0, coarse: 0, head: 0, tail: 0 };
+  const retryStages = fakeStages(retryCalls, { tailFailures: 1 });
+  let retryNotes = readFormulaMaterialNotes(db, 'p', retryBatch);
+  retryNotes = await organizeFormulaMaterialNotes(db, 'p', retryBatch, {
+    expectedRevision: retryNotes.revision,
+    bindingIds: [retryAsset.binding.id],
+    lunaBoundary: { stages: retryStages },
+  }, model);
+  assert.deepEqual([retryCalls.coarse, retryCalls.head, retryCalls.tail], [1, 1, 1]);
+  assert.equal(retryNotes.items[0].analysis?.boundary?.automaticFacts?.status, 'needs_evidence');
+  assert.deepEqual(retryNotes.run?.progress.boundary, {
+    coarse: { total: 1, done: 1, failed: 0, reused: 0 },
+    startReview: { total: 1, done: 1, failed: 0, reused: 0 },
+    endReview: { total: 1, done: 0, failed: 1, reused: 0 },
+    final: { total: 1, done: 1, failed: 0, reused: 0 },
+  });
+  const callsBeforeRetry = { ...retryCalls };
+  retryNotes = await organizeFormulaMaterialNotes(db, 'p', retryBatch, {
+    expectedRevision: retryNotes.revision,
+    bindingIds: [retryAsset.binding.id],
+    lunaBoundary: { stages: retryStages },
+  }, model);
+  assert.deepEqual(retryCalls, {
+    ...callsBeforeRetry,
+    prepare: callsBeforeRetry.prepare + 1,
+    tail: callsBeforeRetry.tail + 1,
+  }, 'retry reuses coarse and head and calls only the missing endpoint');
+  assert.equal(retryNotes.items[0].analysis?.boundary?.automaticFacts?.status, 'complete');
+  assert.deepEqual([retryNotes.items[0].analysis?.usableInUs, retryNotes.items[0].analysis?.usableOutUs],
+    [1 * US, 2 * US]);
+
+  // A provider 429 becomes a thrown stage failure so the existing shared gate
+  // retries it and reduces concurrency; it must never persist as a failed fact.
+  const limitedBatch = fixture.createBatch('Luna 429');
+  await fixture.addVideo(limitedBatch, 'G8_限流.mp4', 'silver');
+  const limitedCalls: StageCalls = { analyze: 0, prepare: 0, coarse: 0, head: 0, tail: 0 };
+  let limitedNotes = readFormulaMaterialNotes(db, 'p', limitedBatch);
+  limitedNotes = await organizeFormulaMaterialNotes(db, 'p', limitedBatch, {
+    expectedRevision: limitedNotes.revision,
+    lunaBoundary: { stages: fakeStages(limitedCalls, { rateLimitCoarseAttempts: 1 }) },
+    rateLimitDelaysMs: [1],
+  }, model);
+  assert.equal(limitedNotes.run?.state, 'completed');
+  assert.deepEqual([limitedCalls.coarse, limitedCalls.head, limitedCalls.tail], [2, 1, 1]);
+  assert.equal(limitedNotes.items[0].analysis?.boundary?.automaticFacts?.status, 'complete');
+
+  // Four endpoints share the run's work/call gates; no material bypasses them.
+  const poolBatch = fixture.createBatch('Luna 并发池');
+  const poolAssets = [];
+  for (let index = 0; index < 5; index += 1) {
+    poolAssets.push(await fixture.addVideo(poolBatch, `G${20 + index}_并发.mp4`,
+      ['red', 'orange', 'green', 'blue', 'white'][index]));
+  }
+  const poolCalls: StageCalls = { analyze: 0, prepare: 0, coarse: 0, head: 0, tail: 0 };
+  const poolBase = fakeStages(poolCalls, { delayMs: 80 });
+  let activeCoarse = 0;
+  let maxActiveCoarse = 0;
+  const poolStages: LunaBoundaryStages = {
+    ...poolBase,
+    async locateCoarse(input) {
+      activeCoarse += 1;
+      maxActiveCoarse = Math.max(maxActiveCoarse, activeCoarse);
+      try { return await poolBase.locateCoarse(input); }
+      finally { activeCoarse -= 1; }
+    },
+  };
+  let poolNotes = readFormulaMaterialNotes(db, 'p', poolBatch);
+  poolNotes = await organizeFormulaMaterialNotes(db, 'p', poolBatch, {
+    expectedRevision: poolNotes.revision,
+    bindingIds: poolAssets.map(item => item.binding.id),
+    lunaBoundary: { stages: poolStages },
+  }, model);
+  assert.equal(poolNotes.run?.state, 'completed');
+  assert.equal(maxActiveCoarse, 4, 'five materials never exceed the shared four-call ceiling');
+  assert.equal(poolCalls.coarse, 5);
+  assert.equal(poolCalls.head, 5);
+  assert.equal(poolCalls.tail, 5);
+
+  const limitedPoolBatch = fixture.createBatch('Luna 并发限流');
+  const limitedPoolAssets = [];
+  for (let index = 0; index < 3; index += 1) {
+    limitedPoolAssets.push(await fixture.addVideo(limitedPoolBatch, `G${30 + index}_限流池.mp4`,
+      ['pink', 'khaki', 'wheat'][index]));
+  }
+  const limitedPoolCalls: StageCalls = { analyze: 0, prepare: 0, coarse: 0, head: 0, tail: 0 };
+  let limitedPoolNotes = readFormulaMaterialNotes(db, 'p', limitedPoolBatch);
+  limitedPoolNotes = await organizeFormulaMaterialNotes(db, 'p', limitedPoolBatch, {
+    expectedRevision: limitedPoolNotes.revision,
+    bindingIds: limitedPoolAssets.map(item => item.binding.id),
+    lunaBoundary: {
+      stages: fakeStages(limitedPoolCalls, { rateLimitCoarseAttempts: 1, delayMs: 30 }),
+    },
+    rateLimitDelaysMs: [1],
+  }, model);
+  assert.equal(limitedPoolNotes.run?.state, 'completed');
+  assert.equal(limitedPoolCalls.coarse, 4, 'one 429 retry while all three materials complete');
+  assert(limitedPoolNotes.items.every(item =>
+    item.analysis?.boundary?.automaticFacts?.status === 'complete'));
+
+  // Stop while one stage ignores abort. The late result must not be cached or
+  // committed, while another material's completed boundary remains available.
+  const cancelBatch = fixture.createBatch('Luna 取消');
+  const heldAsset = await fixture.addVideo(cancelBatch, 'G9_HOLD_取消.mp4', 'maroon');
+  const fastAsset = await fixture.addVideo(cancelBatch, 'G10_完成.mp4', 'teal');
+  const cancelCalls: StageCalls = { analyze: 0, prepare: 0, coarse: 0, head: 0, tail: 0 };
+  let enteredHeld!: () => void;
+  let releaseHeld!: () => void;
+  const heldEntered = new Promise<void>(resolve => { enteredHeld = resolve; });
+  const heldReleased = new Promise<void>(resolve => { releaseHeld = resolve; });
+  const cancelBase = fakeStages(cancelCalls);
+  const cancelStages: LunaBoundaryStages = {
+    ...cancelBase,
+    async locateCoarse(input) {
+      if (input.sourceName?.includes('HOLD')) {
+        for (let attempt = 0; attempt < 500; attempt += 1) {
+          const collection = db.prepare('SELECT id FROM live_mixcut_formula_collections WHERE batchId=?')
+            .get(cancelBatch) as { id: string };
+          if (db.prepare(`SELECT 1 FROM live_mixcut_formula_luna_binding_decisions
+            WHERE collectionId=? AND bindingId=?`).get(collection.id, fastAsset.binding.id)) break;
+          await new Promise(resolve => setTimeout(resolve, 10));
+        }
+        enteredHeld();
+        await heldReleased;
+      }
+      return cancelBase.locateCoarse(input);
+    },
+  };
+  let cancelNotes = readFormulaMaterialNotes(db, 'p', cancelBatch);
+  const cancelController = new AbortController();
+  const cancellingRun = organizeFormulaMaterialNotes(db, 'p', cancelBatch, {
+    expectedRevision: cancelNotes.revision,
+    bindingIds: [heldAsset.binding.id, fastAsset.binding.id],
+    lunaBoundary: { stages: cancelStages },
+    signal: cancelController.signal,
+  }, model);
+  await heldEntered;
+  const running = readFormulaMaterialNotes(db, 'p', cancelBatch).run;
+  assert.equal(running?.state, 'running');
+  cancelController.abort();
+  const { cancelFormulaMaterialAnalysis } = await import('../lib/live-mixcut/formula/material-notes.ts');
+  cancelFormulaMaterialAnalysis(db, 'p', cancelBatch, {
+    expectedRevision: readFormulaMaterialNotes(db, 'p', cancelBatch).revision,
+    runId: running!.id,
+  });
+  releaseHeld();
+  cancelNotes = await cancellingRun;
+  assert.equal(cancelNotes.run?.state, 'cancelled');
+  const { readFormulaLunaBindingDecision } = await import('../lib/live-mixcut/formula/material-luna-boundary-store.ts');
+  const collection = db.prepare('SELECT id FROM live_mixcut_formula_collections WHERE batchId=?')
+    .get(cancelBatch) as { id: string };
+  assert.equal(readFormulaLunaBindingDecision(db, collection.id, heldAsset.binding.id), null,
+    'late held response cannot write a binding decision');
+  assert.equal((db.prepare('SELECT count(*) AS count FROM live_mixcut_formula_luna_stage_cache WHERE contentFingerprint=?')
+    .get(heldAsset.binding.contentFingerprint) as { count: number }).count, 0);
+  const completedFast = readFormulaLunaBindingDecision(db, collection.id, fastAsset.binding.id);
+  assert.equal(completedFast?.facts.status, 'complete', 'other completed material survives cancellation');
+
+  // A manual range saved while coarse/review is in flight wins and prevents the
+  // stale automatic result from creating a binding decision.
+  const manualRaceBatch = fixture.createBatch('Luna 人工并发');
+  const manualRaceAsset = await fixture.addVideo(manualRaceBatch, 'G11_人工并发.mp4', 'olive');
+  let enteredManualRace!: () => void;
+  let releaseManualRace!: () => void;
+  const manualRaceEntered = new Promise<void>(resolve => { enteredManualRace = resolve; });
+  const manualRaceReleased = new Promise<void>(resolve => { releaseManualRace = resolve; });
+  const manualRaceBase = fakeStages({ analyze: 0, prepare: 0, coarse: 0, head: 0, tail: 0 });
+  const manualRaceStages: LunaBoundaryStages = {
+    ...manualRaceBase,
+    async locateCoarse(input) {
+      if (input.sourceName?.includes('G11')) {
+        enteredManualRace();
+        await manualRaceReleased;
+      }
+      return manualRaceBase.locateCoarse(input);
+    },
+  };
+  let manualRaceNotes = readFormulaMaterialNotes(db, 'p', manualRaceBatch);
+  const manualRaceRun = organizeFormulaMaterialNotes(db, 'p', manualRaceBatch, {
+    expectedRevision: manualRaceNotes.revision,
+    lunaBoundary: { stages: manualRaceStages },
+  }, model);
+  await manualRaceEntered;
+  const { saveFormulaAssetRanges } = await import('../lib/live-mixcut/formula/asset-ranges.ts');
+  await saveFormulaAssetRanges(db, 'p', manualRaceBatch, {
+    assetId: manualRaceAsset.assetId,
+    contentFingerprint: manualRaceAsset.binding.contentFingerprint,
+    expectedInputRevision: readFormulaMaterialNotes(db, 'p', manualRaceBatch).revision,
+    expectedRangeRevision: 0,
+    confirmed: true,
+    ranges: [{ label: '人工范围', inUs: 500_000, outUs: 2_500_000 }],
+  });
+  releaseManualRace();
+  manualRaceNotes = await manualRaceRun;
+  const manualRaceCollection = db.prepare('SELECT id FROM live_mixcut_formula_collections WHERE batchId=?')
+    .get(manualRaceBatch) as { id: string };
+  assert.equal(readFormulaLunaBindingDecision(db, manualRaceCollection.id, manualRaceAsset.binding.id), null,
+    'the in-flight automatic result cannot overwrite the manual revision');
+  const savedManual = (await import('../lib/live-mixcut/formula/asset-ranges.ts'))
+    .readFormulaAssetRanges(db, 'p', manualRaceBatch).items[0].saved;
+  assert.deepEqual(savedManual?.ranges.map(range => [range.inUs, range.outUs]), [[500_000, 2_500_000]]);
+  assert.equal(manualRaceNotes.items[0].needsModel, false, 'a valid manual range removes the Luna model requirement');
+
+  // A manual voice correction during the visual pass invalidates the routed
+  // result instead of committing binding inputs for the old identity.
+  const voiceRaceBatch = fixture.createBatch('Luna 口播并发');
+  const voiceRaceAsset = await fixture.addVideo(voiceRaceBatch, 'G12_口播并发.mp4', 'purple');
+  let enteredVoiceRace!: () => void;
+  let releaseVoiceRace!: () => void;
+  const voiceRaceEntered = new Promise<void>(resolve => { enteredVoiceRace = resolve; });
+  const voiceRaceReleased = new Promise<void>(resolve => { releaseVoiceRace = resolve; });
+  const voiceRaceBase = fakeStages({ analyze: 0, prepare: 0, coarse: 0, head: 0, tail: 0 });
+  const voiceRaceStages: LunaBoundaryStages = {
+    ...voiceRaceBase,
+    async locateCoarse(input) {
+      if (input.sourceName?.includes('G12')) {
+        enteredVoiceRace();
+        await voiceRaceReleased;
+      }
+      return voiceRaceBase.locateCoarse(input);
+    },
+  };
+  let voiceRaceNotes = readFormulaMaterialNotes(db, 'p', voiceRaceBatch);
+  const voiceRaceRun = organizeFormulaMaterialNotes(db, 'p', voiceRaceBatch, {
+    expectedRevision: voiceRaceNotes.revision,
+    lunaBoundary: { stages: voiceRaceStages },
+  }, model);
+  await voiceRaceEntered;
+  await saveFormulaMaterialDetails(db, 'p', voiceRaceBatch, {
+    assetId: voiceRaceAsset.assetId,
+    voiceOver: { expectedRevision: 0, value: true },
+  });
+  releaseVoiceRace();
+  voiceRaceNotes = await voiceRaceRun;
+  const voiceRaceCollection = db.prepare('SELECT id FROM live_mixcut_formula_collections WHERE batchId=?')
+    .get(voiceRaceBatch) as { id: string };
+  assert.equal(readFormulaLunaBindingDecision(db, voiceRaceCollection.id, voiceRaceAsset.binding.id), null,
+    'stale non-speech facts cannot be saved after a manual voice correction');
+  assert.equal((db.prepare('SELECT count(*) AS count FROM live_mixcut_formula_luna_stage_cache WHERE contentFingerprint=?')
+    .get(voiceRaceAsset.binding.contentFingerprint) as { count: number }).count, 0,
+  'the stale voice result also cannot seed the content stage cache');
+  assert.equal(voiceRaceNotes.items[0].voiceType, 'yes');
+  assert.equal(voiceRaceNotes.items[0].voiceTypeSource, 'manual');
+
+  // Classification and boundary commits fail independently in both directions.
+  const classifyFailureBatch = fixture.createBatch('Luna 归类失败');
+  fixture.bind(classifyFailureBatch, '素材/G13_归类失败.mp4');
+  let classifyFailureNotes = readFormulaMaterialNotes(db, 'p', classifyFailureBatch);
+  classifyFailureNotes = await organizeFormulaMaterialNotes(db, 'p', classifyFailureBatch, {
+    expectedRevision: classifyFailureNotes.revision,
+    lunaBoundary: { stages: fakeStages({ analyze: 0, prepare: 0, coarse: 0, head: 0, tail: 0 }) },
+  }, {
+    ...model,
+    async classify() { throw new Error('fixture 补归类失败'); },
+  });
+  assert(classifyFailureNotes.run?.errors.some(error => error.stage === 'classify'));
+  assert.equal(classifyFailureNotes.items[0].analysis?.boundary?.automaticFacts?.status, 'complete',
+    'a classification failure does not erase a successful Luna boundary');
+
+  const boundaryFailureBatch = fixture.createBatch('Luna 边界失败');
+  await fixture.addVideo(boundaryFailureBatch, 'G14_边界失败.mp4', 'coral');
+  let boundaryFailureNotes = readFormulaMaterialNotes(db, 'p', boundaryFailureBatch);
+  boundaryFailureNotes = await organizeFormulaMaterialNotes(db, 'p', boundaryFailureBatch, {
+    expectedRevision: boundaryFailureNotes.revision,
+    lunaBoundary: {
+      stages: fakeStages({ analyze: 0, prepare: 0, coarse: 0, head: 0, tail: 0 }, { coarseFailures: 1 }),
+    },
+  }, model);
+  assert.equal(boundaryFailureNotes.items[0].analysis?.boundary?.automaticFacts?.status, 'needs_evidence');
+  assert.equal(boundaryFailureNotes.items[0].classification?.status, 'empty',
+    'a boundary failure keeps the completed folder classification');
+  console.log('luna material orchestration: explicit analysis, stages, range and cache reuse passed');
+} finally {
+  db.close();
+  assert.ok(path.resolve(root).startsWith(path.resolve(os.tmpdir()) + path.sep));
+  fs.rmSync(root, { recursive: true, force: true });
+}

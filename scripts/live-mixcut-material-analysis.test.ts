@@ -40,7 +40,7 @@ try {
   seedLiveMixcutProjects(options, []);
   assert(readLiveMixcutAppliedVersions(db).includes(3), '画面分析表走追加迁移');
 
-  async function video(name: string, color: string, seconds = 1) {
+  async function video(name: string, color: string, seconds = 3) {
     const file = path.join(root, name);
     await runFfmpeg(['-f', 'lavfi', '-i', `color=${color}:s=64x64:r=24:d=${seconds}`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', file]);
     return registerManagedCopy(db, 'p', { sourcePath: file });
@@ -59,7 +59,7 @@ try {
   const vision = { id: 'fake-vision', name: '假视觉', model: 'fake-vision/1', analyze: async (input: { assetId: string }) => {
     calls.push(input.assetId);
     return {
-      method,
+      method, durationUs: 3_000_000,
       summary: input.assetId === green ? '金属脚细节' : '沙发正面全景',
       sellingPoints: ['易清洁'], semanticTags: [], qualityIssues: [], coverFrameTimesUs: [],
       usableRanges: [{ startUs: 0, endUs: 500_000, qualityScore: 0.3 }, { startUs: 600_000, endUs: 2_500_000, qualityScore: 0.9 }],
@@ -78,8 +78,8 @@ try {
   assert(notes.items.find(item => item.voiceOver)?.analysis, '口播也保存画面观察');
   assert.deepEqual(notes.items.find(item => item.voiceOver)?.folders, ['speech_opening']);
   const first = notes.items.find(item => item.source.assetId === red && item.logicalCode === 'G1')!;
-  assert.equal(first.analysis?.usableInUs, 600_000);
-  assert.equal(first.analysis?.usableOutUs, 2_500_000);
+  assert.equal(first.analysis?.usableInUs, 1_000_000);
+  assert.equal(first.analysis?.usableOutUs, 2_000_000);
   assert.equal(first.analysis?.description, '沙发正面全景');
   assert.equal(first.profile?.provenance.analysisId, first.analysis?.id, '说明记录用的是哪次画面分析');
   assert.equal(listFormulaMaterialAnalyses(db, 'p').size, 4);
@@ -110,20 +110,31 @@ try {
     bytes: Buffer.from(await book.xlsx.writeBuffer()), expectedRevision: scriptsRevision });
   confirmFormulaImportSession(db, 'p', batchC, scripts.id, { expectedRevision: scriptsRevision, excludedKeys: [] });
   const gap = formulaMaterialAnalysisGap(db, 'p', batchC);
-  assert.deepEqual(gap.missingCodes, ['G1'], '口播镜头不算没分析');
-  assert.equal(gap.missingSources, 1);
+  assert.deepEqual(gap.missingCodes, ['G1', 'VO1'],
+    '旧画面结果和旧口播资料都还没有新版本化边界');
+  assert.equal(gap.missingSources, 2);
   const revision = readFormulaMaterialNotes(db, 'p', batchC).revision;
   const narration = defaultFormulaProductionSettings();
   narration.audio = { mode: 'narration', tts: null }; narration.packaging = { mode: 'none', templateIds: [] };
   const settings = await saveFormulaSettings(db, 'p', batchC, { expectedInputRevision: revision, expectedSettingsRevision: 0,
     scriptsSessionId: scripts.id, settings: { selections: [{ key: '1:2', copies: 1 }], bgm: { mode: 'none', trackIds: [] }, production: narration } });
   await assert.rejects(() => createFormulaGenerationRequest(db, 'p', batchC, { requestKey: 'blocked', settingsId: settings.saved!.id,
-    expectedInputRevision: revision }), /还有 1 段素材没分析画面（G1）.*分析素材/);
+    expectedInputRevision: revision }), /还有 2 段素材缺画面分析或有效片段（G1、VO1）.*分析素材/);
   saveFormulaMaterialAnalysis(db, 'p', { contentFingerprint: bindingC.contentFingerprint, analysis: await vision.analyze({ assetId: blue }),
     provider: { id: 'fake-vision', name: '假视觉', model: 'fake-vision/1' } });
-  assert.equal(formulaMaterialAnalysisGap(db, 'p', batchC).missingSources, 0);
+  assert.equal(formulaMaterialAnalysisGap(db, 'p', batchC).missingSources, 2,
+    '普通画面观察不是 Luna 边界；G1 和 VO1 仍等待新边界或人工范围');
+  await saveFormulaMaterialDetails(db, 'p', batchC, {
+    assetId: blue, range: { expectedRevision: 0, inUs: 500_000, outUs: 2_500_000 },
+  });
+  await saveFormulaMaterialDetails(db, 'p', batchC, {
+    assetId: red, range: { expectedRevision: 0, inUs: 500_000, outUs: 2_500_000 },
+  });
+  assert.equal(formulaMaterialAnalysisGap(db, 'p', batchC).missingSources, 0,
+    '人工范围可直接满足旧口播素材的边界缺口');
+  const readyRevision = readFormulaSettings(db, 'p', batchC).inputRevision;
   const request = await createFormulaGenerationRequest(db, 'p', batchC, { requestKey: 'ready', settingsId: settings.saved!.id,
-    expectedInputRevision: revision });
+    expectedInputRevision: readyRevision });
   assert.equal(request.outputs.length, 1, '分析齐了才能生成');
 
   // 有效片段取画质最好的一段；分数一样取更长的一段。
@@ -171,7 +182,8 @@ try {
   assert.equal(notesF.run?.total, 2);
   assert.equal(notesF.run?.succeeded, 2);
   assert.equal(notesF.items.find(item => item.source.assetId === lime)?.analysis !== null, true);
-  assert.equal(readFormulaSettings(db, 'p', batchF).materialAnalysis.missingSources, 0, '生成前检查仍只看要生成脚本的缺口');
+  assert.deepEqual(readFormulaSettings(db, 'p', batchF).materialAnalysis.missingCodes, ['G3'],
+    '生成前检查仍只看要生成脚本的缺口；普通画面观察尚未形成新边界');
 
   // 上游偶发抖动：第一次失败、第二次成功，这条照常算分析好了，并且只算成功一次。
   const batchD = createBatchProduction(db, 'p', '第四批', undefined, { planningMode: 'formula' });
@@ -245,17 +257,18 @@ try {
   notesG = await organizeFormulaMaterialNotes(db, 'p', batchG, { expectedRevision: notesG.revision }, actionVision);
   assert.deepEqual(seenNames, [sourceNameG], '原始文件名交给模型：它写着这段素材想拍什么');
   const replaced = notesG.items[0].analysis!;
-  assert.equal(replaced.usableInUs, 1_250_000, '有效片段换成从动作开始算起');
-  assert.equal(replaced.usableOutUs, 2_875_000);
+  assert.equal(replaced.usableInUs, 1_000_000, '有效片段改用首尾一秒规则');
+  assert.equal(replaced.usableOutUs, 2_000_000);
   assert.equal(replaced.durationUs, 3_000_000, '素材时长用探测到的，不用有效片段的结尾');
   assert.notEqual(replaced.id, old.id);
   assert.equal(notesG.items[0].profile?.provenance.analysisId, replaced.id);
-  assert.equal(formulaMaterialAnalysisGap(db, 'p', batchG).missingSources, 0);
+  assert.equal(formulaMaterialAnalysisGap(db, 'p', batchG).missingSources, 1,
+    '仅重新跑旧视觉方法仍未完成 Luna 边界');
   const again = saveFormulaMaterialAnalysis(db, 'p', { contentFingerprint: bindingG.contentFingerprint,
     analysis: { ...await actionVision.analyze({}), usableRanges: [{ startUs: 0, endUs: 1_000_000, qualityScore: 1 }] },
     provider: { id: 'action-vision', name: '打点视觉', model: 'action/1' } });
   assert.equal(again.id, replaced.id, '同一方法的分析只留第一份');
-  assert.equal(again.usableInUs, 1_250_000);
+  assert.equal(again.usableInUs, 1_000_000);
 
   // 一键分析：先由程序读文件名和素材表写底稿，再把画面分析按字段并进去。
   const { usableMaterialNote } = await import('../lib/live-mixcut/formula/material-content.ts');

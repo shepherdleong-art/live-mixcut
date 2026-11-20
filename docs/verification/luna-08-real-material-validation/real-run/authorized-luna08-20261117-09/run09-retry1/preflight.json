@@ -1,0 +1,196 @@
+{
+  "version": "luna08-s04-retry-preflight/1",
+  "attemptId": "run09-retry1",
+  "parentRunId": "luna08-20261117-09",
+  "startedAt": "2026-11-17T04:26:15.018Z",
+  "project": {
+    "id": "f0ad4077-ca93-41f9-8bf1-fdd97447d38d",
+    "name": "20261117-B店-LUNA08-实拍混剪-Codex7-09",
+    "batchId": "452ea3dc-4532-495a-873a-56180de2a06c",
+    "batchName": "20261117-B店-LUNA08-实拍混剪-Codex7-09"
+  },
+  "isolatedDataRoot": "I:\\实拍混剪工作台-PUIKIN\\.cache\\worktrees\\luna-08-rerun-2\\.cache\\luna08-runs\\luna08-20261117-09",
+  "isolatedDb": {
+    "path": "I:\\实拍混剪工作台-PUIKIN\\.cache\\worktrees\\luna-08-rerun-2\\.cache\\luna08-runs\\luna08-20261117-09\\data\\workbench.db",
+    "sha256Before": "78e15b6e0333babec39a1be539aaf275509e3c47dd3a1089144365d195be6395"
+  },
+  "productionDb": {
+    "path": "I:\\LiveMixcutData\\data\\workbench.db",
+    "exists": true,
+    "size": 17809408,
+    "mtimeNs": 1794822815568230100,
+    "sha256": "01bdf10d7886a15f1246a15dcd0dd0f68d7ab5b363c0904dc1629d0f012062a1"
+  },
+  "sourceVerification": [
+    {
+      "sampleId": "S01",
+      "path": "G:\\2026\\20260207-PS289-强尼\\素材\\2026_02_07_11_47_IMG_9943.MP4",
+      "size": 62334191,
+      "mtimeNs": 1770436041741000000,
+      "sha256": "832f22995ce02d72a494c8f3e6c84ed3480b9878ef8f26e866e9f06e90979841",
+      "unchanged": true
+    },
+    {
+      "sampleId": "S02",
+      "path": "G:\\2026\\20260207-PS289-强尼\\素材\\2026_02_07_11_34_IMG_9925.MP4",
+      "size": 61454794,
+      "mtimeNs": 1770435249738000000,
+      "sha256": "cb8a5ca0875a728f18635c9bf900177d533e324189281cffbc50460584527608",
+      "unchanged": true
+    },
+    {
+      "sampleId": "S03",
+      "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6b137802-f7ef-4445-bc1d-ffbd1d93ab73\\8f57d9303f2d720d0ad3e345a8904ce7ece1227e830de9ed15bad35a51486e31.mp4",
+      "size": 38100092,
+      "mtimeNs": 1794633922508438500,
+      "sha256": "8f57d9303f2d720d0ad3e345a8904ce7ece1227e830de9ed15bad35a51486e31",
+      "unchanged": true
+    },
+    {
+      "sampleId": "S04",
+      "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6b137802-f7ef-4445-bc1d-ffbd1d93ab73\\e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e.mp4",
+      "size": 29405685,
+      "mtimeNs": 1794633919392854000,
+      "sha256": "e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e",
+      "unchanged": true
+    },
+    {
+      "sampleId": "S05",
+      "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6a7a29bb-3e1f-47fc-96c3-5543e474f7d4\\2e2250d6bc978da739c4c8f33faf190edb96e80329c8a62747775c2ef56a29da.mp4",
+      "size": 5503856,
+      "mtimeNs": 1794622209225387500,
+      "sha256": "2e2250d6bc978da739c4c8f33faf190edb96e80329c8a62747775c2ef56a29da",
+      "unchanged": true
+    },
+    {
+      "sampleId": "S06",
+      "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6a7a29bb-3e1f-47fc-96c3-5543e474f7d4\\de378ecf0138529ef209f875a816bea79510405ab071f7f83885c5d77e35024e.mp4",
+      "size": 4670988,
+      "mtimeNs": 1794622210145149000,
+      "sha256": "de378ecf0138529ef209f875a816bea79510405ab071f7f83885c5d77e35024e",
+      "unchanged": true
+    },
+    {
+      "sampleId": "S07",
+      "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6a7a29bb-3e1f-47fc-96c3-5543e474f7d4\\164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f.mp4",
+      "size": 4796415,
+      "mtimeNs": 1794622209557073200,
+      "sha256": "164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f",
+      "unchanged": true
+    }
+  ],
+  "binding": {
+    "sampleId": "S04",
+    "assetId": "693b94e5-2401-4fb4-b138-f1f424d75a42",
+    "bindingId": "323d47f5-4750-43c9-b0ff-d044aa999d75",
+    "contentFingerprint": "sha256:e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e",
+    "sourcePath": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6b137802-f7ef-4445-bc1d-ffbd1d93ab73\\e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e.mp4",
+    "sourceName": "S04.mp4"
+  },
+  "notesRevision": 44,
+  "classification": {
+    "status": "assigned",
+    "folders": [
+      "atmosphere_opening",
+      "atmosphere_ending"
+    ],
+    "rejected": [],
+    "reason": null,
+    "method": "folders/2",
+    "source": "vision",
+    "analysisId": "167d2f76-26b7-4993-91e7-a2a5d66d42da",
+    "provider": {
+      "id": "gpt",
+      "name": "GPT / OpenAI",
+      "model": "GPT-5-6-Luna-Standard"
+    },
+    "updatedAt": "2026-11-17T04:04:43.490Z"
+  },
+  "speech": {
+    "configured": true,
+    "identity": {
+      "adapterVersion": "volc-flash-asr/1",
+      "model": "volc.seedasr.auc",
+      "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+    },
+    "cache": {
+      "id": "66df57df-27f3-41c7-b930-011e1f90bce9",
+      "status": "no_speech",
+      "createdAt": "2026-11-17T04:04:52.655Z"
+    },
+    "cacheKeySha256": "06262a39da9702d955fefff8f20caefaf8c0068e75bace674222f6d1438f9344"
+  },
+  "stageCacheBefore": [
+    {
+      "stage": "coarse",
+      "cacheKey": "88cae44d46c03bcabd65a588057bf375d29a951d5449bda281c50f75c1d2db05",
+      "createdAt": "2026-11-17T04:05:40.648Z"
+    },
+    {
+      "stage": "end_review",
+      "cacheKey": "dae79d822662c3c30549f5e282ab070cedc04cd1f67b86430feb3062292b1d02",
+      "createdAt": "2026-11-17T04:06:26.632Z"
+    }
+  ],
+  "decisionBefore": {
+    "id": "03415a40-6b6a-4bc2-bc3d-fc00ea39a3b8",
+    "revision": 1,
+    "decisionKey": "c542f2c2be0639c8be301539ca2e8276f5d64cd75ad5a9f76c18f6d37bb4ae05",
+    "status": "needs_evidence"
+  },
+  "destinations": {
+    "model": {
+      "configuredProvider": {
+        "id": "gpt",
+        "name": "GPT / OpenAI",
+        "type": "openai-compatible",
+        "apiStyle": "openai-compatible",
+        "baseUrl": "http://127.0.0.1:4001",
+        "model": "GPT-5-6-Luna-Standard",
+        "executionScope": "company",
+        "enabled": 1,
+        "supportsVision": 1
+      },
+      "localEndpoint": "http://127.0.0.1:4001/v1/chat/completions",
+      "upstream": {
+        "configPath": "I:\\LiveMixcutData\\config.yaml",
+        "modelName": "GPT-5-6-Luna-Standard",
+        "apiBase": "https://llm-gateway-idc.linshimuye.com/v1"
+      }
+    },
+    "asr": {
+      "configuredProvider": {
+        "id": "volc-flash-asr",
+        "name": "火山 大模型录音文件极速版识别",
+        "type": "volc-flash-asr",
+        "baseUrl": "https://openspeech.bytedance.com/api/v3/auc/bigmodel/recognize/flash",
+        "keyEnv": "CREATIVE_STUDIO_VOLC_ASR_API_KEY",
+        "resourceId": "volc.seedasr.auc",
+        "model": "bigmodel",
+        "enabled": 1,
+        "isBuiltin": 1
+      },
+      "endpoint": "https://openspeech.bytedance.com/api/v3/auc/bigmodel/recognize/flash"
+    },
+    "cos": {
+      "configured": true,
+      "domain": "chanzhong-1314313902.linshimuye.com",
+      "signHost": "chanzhong-1314313902.cos.ap-guangzhou.myqcloud.com",
+      "prefix": "ref-images/"
+    }
+  },
+  "provider": {
+    "providerId": "gpt",
+    "providerName": "GPT / OpenAI",
+    "model": "GPT-5-6-Luna-Standard",
+    "executionScope": "company",
+    "supportsImageInput": true,
+    "capacity": {
+      "source": "conservative_application_limit",
+      "imageLimit": 50,
+      "encodedByteLimit": 20971520,
+      "providerDeclaredImageLimit": null,
+      "providerDeclaredEncodedByteLimit": null
+    }
+  }
+}

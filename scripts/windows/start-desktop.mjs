@@ -190,13 +190,13 @@ delete childEnv.ELECTRON_RUN_AS_NODE;
 // 它，避免 PATH 里恰好没有真实 node.exe（只有 shim）时启动失败。
 childEnv.CREATIVE_STUDIO_NODE ||= process.execPath;
 
-// 公司 LiteLLM 代理只在资源齐备时有意义；Windows 入口不自动拉起它（停机链只认得
-// stop-litellm.sh / stop-stack.ps1），有需要时自行启动，再在应用里填同一代理密钥。
+// 公司 LiteLLM 代理由 start-desktop.cmd 顶部的 litellm.mjs start 负责拉起；
+// 直接运行本脚本（例如经 npm 调用）时不会启动它，可单独运行 start-litellm.cmd。
 const litellmExe = join(root, '.venv-litellm', 'Scripts', 'litellm.exe');
 const litellmConfig = [join(dataRoot, 'config.yaml'), join(root, 'config.yaml')]
   .some((candidate) => existsSync(candidate));
 if (existsSync(litellmExe) && litellmConfig) {
-  console.log('提示：检测到 .venv-litellm 与 config.yaml，但 Windows 入口不自动启动公司 LiteLLM 代理。');
+  console.log('提示：检测到 .venv-litellm 与 config.yaml；直接运行本脚本不会启动 LiteLLM，请用 start-desktop.cmd 或 start-litellm.cmd。');
 }
 
 const passthrough = args.filter((argument) => argument !== '--rebuild' && argument !== '--no-pause');

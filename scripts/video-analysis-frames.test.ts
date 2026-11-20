@@ -63,21 +63,11 @@ async function check(filePath: string, name: string, sourceName = `${name}.mp4`,
   assert(request.userPrompt.includes(`素材文件名：${sourceName}`), '文件名要交给模型');
   assert(request.userPrompt.includes('真正开始的那一下'), '剪辑规矩要交给模型');
   assert(request.userPrompt.includes(`给出 ${request.images.length} 张图`));
-  // 票 03：正片边界按真实可剪辑的运动口径，不再只看主体是否可见。
-  assert(request.userPrompt.includes('主体可见'), '开头不能只看主体是否可见');
-  assert(request.userPrompt.includes('非预期晃动'), '开头要判断非预期晃动是否稳定');
-  assert(request.userPrompt.includes('起手晃动'), '轻微起手晃动不算正片');
-  assert(request.userPrompt.includes('找构图'), '找构图和调机位不算正片');
-  assert(request.userPrompt.includes('推近') && request.userPrompt.includes('横移'), '正常有意运镜不能被误裁');
-  assert(request.userPrompt.includes('收手式反向'), '收尾反向回拉要结束正片');
-  assert(request.userPrompt.includes('逐帧比较开头'), '开头要逐帧比较轻微晃动');
-  assert(request.userPrompt.includes('门框只作前景'), '门框作为前景不能保留');
-  assert(request.userPrompt.includes('相反方向的回拉'), '结尾要逐帧比较反向回拉');
-  assert(request.userPrompt.includes('回拉') && request.userPrompt.includes('撤镜'), '回拉和撤镜是结束证据');
-  assert(request.userPrompt.includes('仍拍到同一场景或产品'), '同一场景/产品可见只是连续性证据');
-  assert(request.userPrompt.includes('正式往返'), '正式往返运镜可以保留');
-  assert(request.userPrompt.includes('动作打点') && request.userPrompt.includes('不决定有效片段'), '动作打点与正片边界继续分开');
-  assert(request.userPrompt.includes('uncertain') && request.userPrompt.includes('静态'), '静态证据不足要返回 uncertain');
+  // 有效片段由程序按人工范围、口播 ASR、现场口令与 Luna 复核确定；画面观察只提供内容与动作。
+  assert(request.userPrompt.includes('不要判断或返回有效片段边界'),
+    '画面分析不再让模型决定有效片段');
+  assert(request.userPrompt.includes('动作打点') && request.userPrompt.includes('不决定有效片段'),
+    '动作打点与有效片段继续分开');
   assert.equal(result.method, VIDEO_ACTION_ANALYSIS_METHOD);
   return { request, result, stepUs, times };
 }
@@ -105,14 +95,10 @@ try {
     '最后可解码画面就是实际抽出的末帧');
   assert(normal.result.frameCoverage!.maxGapUs <= normal.stepUs, '相邻实际图片间隔不能比全片抽帧更疏');
   assert.equal(normal.result.durationUs, 2_000_000);
-  assert.deepEqual(normal.result.usableRanges, [{ startUs: 500_000, endUs: 1_375_000, qualityScore: 1 }],
-    '有效片段由正片边界派生，不再由动作打点决定');
-  assert.equal(normal.result.boundary?.status, 'partial');
-  assert.deepEqual([normal.result.boundary?.startUs, normal.result.boundary?.endUs], [500_000, 1_375_000]);
-  assert.deepEqual(normal.result.boundary?.evidence.startEvidence, ['身体开始下沉']);
-  assert.deepEqual(normal.result.boundary?.evidence.endEvidence, ['坐定']);
-  assert.equal(normal.result.boundary?.evidence.usedAudioEvidence, false);
-  assert.deepEqual(normal.result.boundary?.corrections, []);
+  assert.deepEqual(normal.result.usableRanges, [], '2 秒样本裁剪后为空，需手动设置');
+  assert.equal(normal.result.boundary?.status, 'incomplete');
+  assert.equal(normal.result.boundary?.policy?.method, 'filming-commands/1');
+  assert(!normal.request.userPrompt.includes('effectiveRange'), '视觉请求不再判断有效片段');
   assert.deepEqual(normal.result.action, { description: '开始坐下', seen: true, kind: 'discrete', startUs: 500_000,
     doneUs: 1_000_000, endUs: 1_375_000, prepUs: [0, 250_000], reason: '图3身体开始下沉', stepUs: 250_000 });
   assert.deepEqual(normal.result.coverFrameTimesUs, [250_000], '不存在的帧编号不认');
@@ -131,9 +117,8 @@ try {
   assert(tail.request.images.length >= 20 && tail.request.images.length <= 50);
   assert(tail.times.at(-1)! >= tail.result.durationUs! - 100_000, '容器比画面长时仍要看到最后一张画面');
   assert.equal(tail.result.frameCoverage?.coversLast, true, '音轨更长时仍要覆盖最后可解码画面');
-  assert.equal(tail.result.boundary?.status, 'model_entire', '模型明确整段有效');
-  assert.deepEqual(tail.result.usableRanges, [{ startUs: 0, endUs: tail.result.durationUs, qualityScore: 1 }],
-    '模型明确整段时整段有效');
+  // 边界由 Luna 事实层决定；这里只验证视频流时长与末尾覆盖，不把模型答复当边界。
+  assert.equal(tail.result.boundary?.status, 'automatic');
 
   // 模型没有返回 effectiveRange：不能静默补成全片。
   shared.videoAnalysisReply = { summary: '没有正片边界' };

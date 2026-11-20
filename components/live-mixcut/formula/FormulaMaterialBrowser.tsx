@@ -1,5 +1,12 @@
 'use client';
 
+import { videoBoundaryAudioLabel } from '@/lib/media-core/effective-boundary-policy';
+import {
+  formulaBoundaryEdgeLabel,
+  formulaBoundaryGapMessages,
+  formulaBoundaryHeadline,
+  formulaBoundaryVersionLabel,
+} from '@/lib/live-mixcut/formula/material-boundary-presentation';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import Image from 'next/image';
 import { Icon } from '@/components/ui/Icon';
@@ -361,6 +368,7 @@ export default function FormulaMaterialBrowser({
   onSelectAsset,
   readOnly,
   onEnterScripts,
+  analysisStatusByAsset = {},
   sidebarFooter,
   detailNote,
   onReloadDetails,
@@ -373,6 +381,8 @@ export default function FormulaMaterialBrowser({
   readOnly: boolean;
   /** 直接进入脚本页；只做导航，不做播放、浏览或审核检查。 */
   onEnterScripts?: () => void;
+  /** 当前画面资料与最近一轮失败记录合成的逐条状态。 */
+  analysisStatusByAsset?: Readonly<Record<string, 'completed' | 'failed' | 'pending'>>;
   sidebarFooter?: ReactNode;
   detailNote?: FormulaMaterialNoteItem | null;
   onReloadDetails: () => Promise<void>;
@@ -639,17 +649,35 @@ export default function FormulaMaterialBrowser({
   const effectiveOutUs = selected?.usableOutUs ?? null;
   const effectiveRange = effectiveInUs !== null && effectiveOutUs !== null && effectiveOutUs > effectiveInUs
     ? { inUs: effectiveInUs, outUs: effectiveOutUs } : null;
-  const boundary = selected?.analysis?.boundary ?? null;
+  const boundary = selected?.automaticBoundary ?? selected?.analysis?.boundary ?? null;
+  const boundaryVersion = selected?.analysis?.boundaryVersion ?? null;
+  const boundaryIssues = selected?.analysis?.boundaryIssues ?? [];
+  const boundaryStatusLabel = selected ? formulaBoundaryHeadline({
+    boundary,
+    version: boundaryVersion,
+    issues: boundaryIssues,
+    analysisPresent: Boolean(selected.analysis),
+    analysisLegacy: Boolean(selected.analysis?.legacy),
+    manualStatus: selected.rangeStatus,
+  }) : null;
+  const boundaryGapMessages = selected ? formulaBoundaryGapMessages({
+    boundary,
+    version: boundaryVersion,
+    issues: boundaryIssues,
+    analysisPresent: Boolean(selected.analysis),
+    analysisLegacy: Boolean(selected.analysis?.legacy),
+    manualStatus: selected.rangeStatus,
+    manualIssue: selected.manualRangeIssue,
+  }) : [];
+  const automaticFacts = boundary?.automaticFacts ?? null;
+  const resolvedReviewedRange = automaticFacts?.reviewedRangeUs ?? null;
+  const resolvedFinalRange = automaticFacts?.finalRangeUs ?? null;
+  const resolvedRenderRange = automaticFacts?.renderRangeUs
+    ?? (effectiveRange ? { startUs: effectiveRange.inUs, endUs: effectiveRange.outUs } : null);
+  // 抽帧覆盖来自画面观察；它只作取证，不改变 Luna 决定的范围。
   const frameCoverage = selected?.analysis?.frameCoverage ?? null;
   const reviewCoverage = boundary?.review?.request?.coverage ?? null;
-  const boundaryStatus = boundary?.status ?? null;
-  const boundaryStatusLabel = boundary
-    ? boundary.status === 'incomplete' ? '边界未完成'
-      : boundary.status === 'model_entire' ? '整段有效（模型判断）'
-        : boundary.status === 'reviewed_entire' ? '整段有效（复核确认）'
-          : boundary.status === 'reviewed_partial' ? '部分有效（已复核）'
-            : '部分有效'
-    : null;
+  const manualCurrent = selected?.rangeStatus === 'current';
   const previewUsesEffective = Boolean(effectiveRange && rangeEndUs === effectiveOutUs);
   const selectedEntry = selected ? snapshot.entries[selected.assetId] : undefined;
   const selectedVisibleIndex = visibleItems.findIndex(item => item.assetId === selectedAssetId);
@@ -677,7 +705,7 @@ export default function FormulaMaterialBrowser({
       ? `已移出 · ${visibleItems.length}`
       : `${visibleItems.length} 条`;
   const available = Boolean(selected?.available && selected.status !== 'archived');
-  const inlinePlayerVisible = expanded ? false : compact ? mobilePreviewOpen : true;
+  const inlinePlayerVisible = !detailsOpen && (expanded ? false : compact ? mobilePreviewOpen : true);
   const sourceName = selected?.sources[0]?.sourceName ?? '';
   const sourceIssues = selected?.sources.filter(source => source.health !== 'healthy') ?? [];
   const relocatableIssues = sourceIssues.filter(source => source.sourceId && source.sourceKind === 'linked');
@@ -1048,7 +1076,11 @@ export default function FormulaMaterialBrowser({
       <h3>所属文件夹</h3>
       {!large && <button type="button" data-testid="material-details-open"
         className="text-[11px] font-medium text-accent underline disabled:text-ink-tertiary disabled:no-underline"
-        disabled={readOnly || !view.editable || !detailNote} onClick={() => setDetailsOpen(true)}>
+        disabled={readOnly || !view.editable || !detailNote} onClick={() => {
+          videoRef.current?.pause();
+          setPlaying(false);
+          setDetailsOpen(true);
+        }}>
         片段／说明
       </button>}
       <span role="status" data-testid={large ? 'material-large-folder-save-status' : 'material-folder-save-status'}
@@ -1210,6 +1242,7 @@ export default function FormulaMaterialBrowser({
                 const active = item.assetId === selectedAssetId;
                 const entry = snapshot.entries[item.assetId];
                 const checked = selectedIds.has(item.assetId);
+                const analysisStatus = analysisStatusByAsset[item.assetId] ?? (item.analysis ? 'completed' : 'pending');
                 return <div key={item.assetId} className={styles.cardShell}>
                   {multiSelect && <label className={styles.cardSelect}>
                     <input type="checkbox" checked={checked} aria-label={`选择素材 ${itemSourceName}`}
@@ -1242,6 +1275,10 @@ export default function FormulaMaterialBrowser({
                     <span className={styles.cardFile} title={itemSourceName}>{itemSourceName}</span>
                     <span className={styles.cardFolders}>
                       {item.analysis ? `${formatSeconds(item.analysis.durationUs / 1_000_000)} · ` : ''}{folderSummary(item.folders)}
+                    </span>
+                    <span data-testid="material-analysis-status" className={`mt-1 block text-[10px] ${analysisStatus === 'completed'
+                      ? 'text-ok' : analysisStatus === 'failed' ? 'text-fail' : 'text-ink-tertiary'}`}>
+                      {analysisStatus === 'completed' ? '画面分析完成' : analysisStatus === 'failed' ? '画面分析失败' : '画面分析未完成'}
                     </span>
                     {item.classification && (item.classification.status === 'invalid' || item.classification.status === 'failed')
                       && <span className="mt-1 block truncate text-[10px] text-fail" title={item.classification.reason ?? '自动归类失败'}>
@@ -1319,25 +1356,53 @@ export default function FormulaMaterialBrowser({
                   {' · '}
                   {effectiveRange
                     ? `有效 ${(effectiveRange.inUs / 1_000_000).toFixed(3).replace(/\.?0+$/, '')}–${(effectiveRange.outUs / 1_000_000).toFixed(3).replace(/\.?0+$/, '')} 秒`
-                    : boundaryStatus === 'incomplete' ? '边界未完成' : '尚无有效片段'}
+                    : selected.manualRangeIssue ? '人工片段未生效' : '尚无有效片段'}
                 </span>
               </p>
-              {boundary && <div className={styles.boundaryEvidence} data-testid="material-boundary-evidence">
+              <div className={styles.boundaryEvidence} data-testid="material-boundary-evidence">
                 <p className={styles.boundaryTitle} data-testid="material-boundary-status">{boundaryStatusLabel}</p>
-                {boundary.startUs !== null && boundary.endUs !== null && <p>
-                  有效 {(boundary.startUs / 1_000_000).toFixed(3).replace(/\.?0+$/, '')}–{(boundary.endUs / 1_000_000).toFixed(3).replace(/\.?0+$/, '')} 秒
+                <p data-testid="material-boundary-version">
+                  {manualCurrent ? '人工范围（当前生效）' : formulaBoundaryVersionLabel(boundaryVersion)}
+                </p>
+                {manualCurrent && selected.range?.ranges[0] && <p data-testid="material-manual-range">
+                  人工决策 {usRangeText(selected.range.ranges[0].inUs, selected.range.ranges[0].outUs)}
+                  {effectiveRange && <>{' · '}对齐后 {usRangeText(effectiveRange.inUs, effectiveRange.outUs)}</>}
                 </p>}
-                {boundary.evidence.startReason && <p>起点：{boundary.evidence.startReason}</p>}
-                {boundary.evidence.endReason && <p>终点：{boundary.evidence.endReason}</p>}
-                {boundary.evidence.startEvidence.length > 0 && <p>开头证据：{boundary.evidence.startEvidence.join('、')}</p>}
-                {boundary.evidence.endEvidence.length > 0 && <p>结尾证据：{boundary.evidence.endEvidence.join('、')}</p>}
-                <p>{boundary.evidence.reviewed ? '已复核' : '未复核'} · {boundary.evidence.usedAudioEvidence ? '使用了声音证据' : '仅画面证据'}</p>
+                <p data-testid="material-boundary-start-source">
+                  起点来源：{manualCurrent ? formulaBoundaryEdgeLabel(null, true)
+                    : formulaBoundaryEdgeLabel(automaticFacts?.edges.start)}
+                </p>
+                <p data-testid="material-boundary-end-source">
+                  终点来源：{manualCurrent ? formulaBoundaryEdgeLabel(null, true)
+                    : formulaBoundaryEdgeLabel(automaticFacts?.edges.end)}
+                </p>
+                {automaticFacts && <>
+                  <p data-testid="material-boundary-reviewed-range">
+                    复核前：{usRangeText(resolvedReviewedRange?.startUs ?? null, resolvedReviewedRange?.endUs ?? null)}
+                  </p>
+                  <p data-testid="material-boundary-final-range">
+                    精确决策：{usRangeText(resolvedFinalRange?.startUs ?? null, resolvedFinalRange?.endUs ?? null)}
+                  </p>
+                  <p data-testid="material-boundary-render-range">
+                    完整帧取用：{usRangeText(resolvedRenderRange?.startUs ?? null, resolvedRenderRange?.endUs ?? null)}
+                  </p>
+                  <p data-testid="material-boundary-audio-status">{videoBoundaryAudioLabel(boundary!)}</p>
+                </>}
+                {!automaticFacts && boundary && <p data-testid="material-boundary-audio-status">{videoBoundaryAudioLabel(boundary)}</p>}
+                {boundary?.evidence.startReason && <p>起点依据：{boundary.evidence.startReason}</p>}
+                {boundary?.evidence.endReason && <p>终点依据：{boundary.evidence.endReason}</p>}
+                {boundary?.evidence.startEvidence.length ? <p>开头证据：{boundary.evidence.startEvidence.join('、')}</p> : null}
+                {boundary?.evidence.endEvidence.length ? <p>结尾证据：{boundary.evidence.endEvidence.join('、')}</p> : null}
+                {boundaryGapMessages.length > 0 && <p data-testid="material-boundary-pending-reasons">
+                  {boundaryGapMessages.join('；')}
+                </p>}
+                {boundary?.corrections.length ? <p>{boundary.corrections.join('；')}</p> : null}
                 {frameCoverage && <p data-testid="material-frame-coverage">
                   全片抽帧：{frameCoverage.frameCount} 张 · {usSecondsText(frameCoverage.firstFrameUs)}–{usSecondsText(frameCoverage.lastFrameUs)}
                   {' · '}首帧{frameCoverage.coversFirst ? '已覆盖' : '未覆盖'}、末帧{frameCoverage.coversLast ? '已覆盖' : '未覆盖'}
                   {frameCoverage.problems.length > 0 ? ` · ${frameCoverage.problems.join('；')}` : ''}
                 </p>}
-                {boundary.review && <div data-testid="material-boundary-review">
+                {boundary?.review && <div data-testid="material-boundary-review">
                   <p>复核：{boundary.review.status === 'reviewed' ? '已复核' : boundary.review.status === 'uncertain' ? '复核无法确定' : '复核失败'}
                     {' · '}{boundary.review.audio.used
                       ? `使用声音证据（首尾 ${boundary.review.audio.cueCount} 个词）` : '未使用声音证据'}</p>
@@ -1356,10 +1421,7 @@ export default function FormulaMaterialBrowser({
                   </p>}
                   {boundary.review.status === 'failed' && boundary.review.message && <p>复核失败：{boundary.review.message}</p>}
                 </div>}
-                {boundary.status === 'incomplete' && boundary.corrections.length > 0 && <p>
-                  未完成原因：{boundary.corrections.join('；')}
-                </p>}
-              </div>}
+              </div>
             </div>
             <button type="button" className={styles.iconButton} data-testid="material-expand"
               aria-label="放大素材预览" title="放大预览（双击卡片也可）" disabled={!available}

@@ -15,6 +15,7 @@ import type { FormulaGenerationOutput, FormulaGenerationRequest } from './genera
 import type { FormulaSelection } from './selection.ts';
 import { isVoiceOver } from '../scheduling/text.ts';
 import { voiceUsableRange } from '../scheduling/arrange-time.ts';
+import { FINAL_EDIT_FPS } from '../../media-core/render-contract.ts';
 import type { SchedulingFile, SchedulingJudgment, SchedulingScript, SchedulingSlotMaterial,
   SchedulingSpeech, VoicePlan } from '../scheduling/types.ts';
 import { withCleanedSourceSpeech, type FormulaSourceSpeech } from './source-speech.ts';
@@ -29,7 +30,10 @@ import { verifyFormulaCandidateCached, recheckFormulaCandidateCached } from './c
 import type { FormulaVerifiedCandidate } from './candidate-media.ts';
 import { formulaGenerationMaterialSnapshot, formulaGenerationMaterialForAsset,
   isVoiceOverForGeneration, materialKindForGeneration, manualRangeForGeneration,
-  plannedLineForGeneration } from './generation-materials.ts';
+  plannedLineForGeneration, formulaGenerationBoundaryForBinding,
+  formulaGenerationSourceForAsset,
+  FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION } from './generation-materials.ts';
+import type { FormulaFrozenBoundary } from './generation-boundaries.ts';
 import { isViralPlatformUsable, normalizeViralPlatforms, type ViralPlatform } from '../viral/platforms.ts';
 
 export interface FormulaJudgmentStageInput { formatVersion: 1; judgment: FormulaJudgmentInput }
@@ -310,12 +314,35 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
       }
       return available[0] ?? matching[0] ?? item.sources[0] ?? null;
     };
-    const usableOf = (item: NonNullable<ReturnType<typeof formulaGenerationMaterialForAsset>>, durationUs: number) => {
+    const frozenBoundaryOf = (_item: NonNullable<ReturnType<typeof formulaGenerationMaterialForAsset>>,
+      bindingId: string | null | undefined): FormulaFrozenBoundary | null =>
+      formulaGenerationBoundaryForBinding(request, bindingId);
+    const usableOf = (item: NonNullable<ReturnType<typeof formulaGenerationMaterialForAsset>>,
+      bindingId: string | null | undefined, durationUs: number) => {
+      if (snapshot.structureVersion === FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION) {
+        const frozen = frozenBoundaryOf(item, bindingId);
+        if (!frozen || frozen.status !== 'complete' || !frozen.renderRangeUs || !(frozen.durationUs > 0)) return null;
+        return {
+          inUs: frozen.renderRangeUs.startUs, outUs: frozen.renderRangeUs.endUs,
+          hardRange: { inUs: frozen.renderRangeUs.startUs, outUs: frozen.renderRangeUs.endUs },
+          durationUs: frozen.durationUs, frozen,
+        };
+      }
       const manual = manualRangeForGeneration(request, item.assetId, item.contentFingerprint);
+      const boundary = item.automaticBoundary ?? item.analysis?.boundary;
+      if (boundary?.policy) {
+        // 只向有效片段内取整，防止排时间的最近帧取整把开拍口令带回成片。
+        const inUs = manual?.inUs ?? boundary.startUs ?? 0;
+        const outUs = manual?.outUs ?? boundary.endUs ?? 0;
+        return { inUs: Math.ceil(inUs * FINAL_EDIT_FPS / 1_000_000) * 1_000_000 / FINAL_EDIT_FPS,
+          outUs: Math.floor(Math.min(outUs, durationUs) * FINAL_EDIT_FPS / 1_000_000) * 1_000_000 / FINAL_EDIT_FPS,
+          hardRange: null, durationUs, frozen: null };
+      }
       // 口播作为纯画面时，素材视图的有效区间为 null，回退到视觉边界；没有边界才按原片长度兼容。
       const inUs = manual?.inUs ?? item.usableInUs ?? item.analysis?.usableInUs ?? 0;
       const outUs = manual?.outUs ?? item.usableOutUs ?? item.analysis?.usableOutUs ?? durationUs;
-      return { inUs: Math.max(0, Math.min(inUs, durationUs)), outUs: Math.min(outUs, durationUs) };
+      return { inUs: Math.max(0, Math.min(inUs, durationUs)), outUs: Math.min(outUs, durationUs),
+        hardRange: null, durationUs, frozen: null };
     };
 
     for (const logicalCode of formulaCodes) {
@@ -337,17 +364,24 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
       const entry = speech.get(selectedAssetId);
       const cleaned = entry ? cleanedFormulaSpeech(request, selectedAssetId, entry.result) : null;
       const spoken = cleaned ? speechOf(cleaned) : null;
-      const durationUs = spoken && cleaned?.status === 'transcribed' ? cleaned.mediaDurationUs
-        : item.range?.mediaDurationUs ?? item.analysis?.durationUs ?? durations.get(selectedAssetId) ?? 0;
+      const frozenCandidate = snapshot.structureVersion === FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION
+        ? frozenBoundaryOf(item, source.bindingId) : null;
+      const durationUs = snapshot.structureVersion === FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION
+        ? frozenCandidate?.durationUs ?? 0
+        : spoken && cleaned?.status === 'transcribed' ? cleaned.mediaDurationUs
+          : item.range?.mediaDurationUs ?? item.analysis?.durationUs ?? durations.get(selectedAssetId) ?? 0;
       const isVo = item.voiceOver;
-      // 口播有实际原声时只受人工区间和原声起止约束；口播当纯画面用时，才和非口播一样
-      // 使用视觉边界。没有合法 boundary 的非口播素材不会得到有效片段。
-      const manual = isVo ? manualRangeForGeneration(request, item.assetId, item.contentFingerprint) : null;
-      const usable = isVo && spoken
-        ? { inUs: manual?.inUs ?? 0, outUs: manual?.outUs ?? durationUs }
-        : usableOf(item, durationUs);
+      // 新规则：口播和画面遵守同一硬边界；缺 policy 的历史快照保留当时的原声取段方式。
+      const manual = snapshot.structureVersion === FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION
+        ? null : isVo ? manualRangeForGeneration(request, item.assetId, item.contentFingerprint) : null;
+      const currentBoundary = item.automaticBoundary ?? item.analysis?.boundary;
+      const usable = snapshot.structureVersion === FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION
+        ? usableOf(item, source.bindingId, durationUs)
+        : isVo && spoken && !currentBoundary?.policy
+          ? { inUs: manual?.inUs ?? 0, outUs: manual?.outUs ?? durationUs, hardRange: null, durationUs, frozen: null }
+          : usableOf(item, source.bindingId, durationUs);
       let file: SchedulingFile | null = null;
-      if (durationUs > 0 && usable.outUs > usable.inUs) {
+      if (usable && durationUs > 0 && usable.outUs > usable.inUs) {
         file = isVo && spoken
           ? schedulingFile({ assetId: selectedAssetId, contentFingerprint: item.contentFingerprint,
             sourceName: source.sourceName }, logicalCode, durationUs, usable.inUs, usable.outUs, spoken)
@@ -355,6 +389,8 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
             sourceName: source.sourceName }, logicalCode, durationUs, usable.inUs, usable.outUs, null,
             item.analysis?.action ?? null);
       }
+      if (file && usable?.hardRange) file.hardRange = usable.hardRange;
+      else if (file && currentBoundary?.policy) file.hardRange = { inUs: usable!.inUs, outUs: usable!.outUs };
       materials.push({ logicalCode, kind: materialKindForGeneration(request, logicalCode, selectedAssetId),
         files: file ? [file] : [], isVo, voLine: item.plannedLine, wide: item.wide,
         wideExperience: item.wideExperience, platforms: [...source.platforms], folders: [...(item.folders ?? [])] });
@@ -369,13 +405,21 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
         ? candidates.find(candidate => isViralPlatformUsable(candidate.platforms, platform))
         : candidates[0]) ?? (platform ? undefined : item.sources[0]);
       if (!source?.logicalCode) continue;
-      const durationUs = item.range?.mediaDurationUs ?? item.analysis?.durationUs ?? durations.get(item.assetId) ?? 0;
-      const usable = usableOf(item, durationUs);
-      if (durationUs <= 0 || usable.outUs <= usable.inUs || !item.analysis) continue;
+      const durationUs = snapshot.structureVersion === FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION
+        ? frozenBoundaryOf(item, source.bindingId)?.durationUs ?? 0
+        : item.range?.mediaDurationUs ?? item.analysis?.durationUs ?? durations.get(item.assetId) ?? 0;
+      const usable = usableOf(item, source.bindingId, durationUs);
+      if (!usable || durationUs <= 0 || usable.outUs <= usable.inUs
+        || (snapshot.structureVersion !== FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION && !item.analysis)) continue;
       const file = schedulingFile({ assetId: item.assetId, contentFingerprint: item.contentFingerprint,
         sourceName: source.sourceName }, source.logicalCode, durationUs, usable.inUs, usable.outUs, null,
-        item.analysis.action ?? null);
+        item.analysis?.action ?? null);
       if (!file) continue;
+      if (usable.hardRange) {
+        file.hardRange = usable.hardRange;
+      } else if ((item.automaticBoundary ?? item.analysis?.boundary)?.policy) {
+        file.hardRange = { inUs: usable.inUs, outUs: usable.outUs };
+      }
       materials.push({ logicalCode: source.logicalCode,
         kind: materialKindForGeneration(request, source.logicalCode, item.assetId), files: [file],
         isVo: false, voLine: null, wide: item.wide, wideExperience: item.wideExperience,
@@ -461,10 +505,12 @@ export function queueFormulaV2Plan(db: Database.Database, projectId: string, bat
         .get(selectStage.id, candidate.assetId) as { id: string } | undefined;
       if (!stage) {
         const id = randomUUID();
+        const bindingId = formulaGenerationSourceForAsset(request, candidate.assetId, slot.logicalCode)?.bindingId ?? null;
         db.prepare(`INSERT INTO live_mixcut_formula_speech_stages
           (id,selectionStageId,assetId,contentFingerprint,revision,inputJson,createdAt) VALUES (?,?,?,?,1,?,?)`)
           .run(id, selectStage.id, candidate.assetId, candidate.contentFingerprint,
-            JSON.stringify({ formatVersion: 1, service: request.input.speechService ?? null }), new Date().toISOString());
+            JSON.stringify({ formatVersion: 1, service: request.input.speechService ?? null, bindingId }),
+            new Date().toISOString());
         stage = { id };
       }
       createBatchTask(db, projectId, { batchId, workType: 'formula_stage', targetKind: 'formula_stage', targetId: stage.id,

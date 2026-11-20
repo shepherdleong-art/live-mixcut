@@ -3,6 +3,8 @@ import { getDb } from '@/lib/db';
 import { assertFormulaApiReady } from '@/lib/live-mixcut/formula/runtime-readiness';
 import { readFormulaMaterialNotes, readFormulaMaterialProgress, saveFormulaMaterialNote, organizeFormulaMaterialNotes, cancelFormulaMaterialAnalysis } from '@/lib/live-mixcut/formula/material-notes';
 import { listVideoContentModels, resolveVideoContentModel, type VideoContentModel } from '@/lib/media-core/adapters/video-analysis';
+import { resolveLunaBoundaryStages, type LunaBoundaryStages } from '@/lib/media-core/luna-boundary/service';
+import { loadFormulaLunaStageCache } from '@/lib/live-mixcut/formula/material-luna-boundary-store';
 import { BatchDomainError } from '@/lib/live-mixcut/errors';
 import { BATCH_NO_STORE_HEADERS, batchRouteErrorResponse } from '../../../response';
 
@@ -70,13 +72,20 @@ export async function POST(request: NextRequest, route: { params: Promise<{ id: 
     // 缺画面、或只有旧观察缓存需要补归类时都要模型；纯本地归类不需要。
     const requiresModel = notes.items.some(item => requested.has(item.bindingId) && item.needsModel);
     let model: VideoContentModel | null = null;
+    let lunaStages: LunaBoundaryStages | null = null;
     if (requiresModel) {
       if (typeof body.visionProviderId !== 'string' || !body.visionProviderId) throw new BatchDomainError('invalid_input', '请先选「AI 模型」');
-      try { model = await resolveVideoContentModel(body.visionProviderId); }
+      try {
+        model = await resolveVideoContentModel(body.visionProviderId);
+        lunaStages = await resolveLunaBoundaryStages(body.visionProviderId, {
+          loadStage: async identity => loadFormulaLunaStageCache(db, projectId, identity),
+        });
+      }
       catch { throw new BatchDomainError('invalid_input', '所选画面分析模型未配置或不可用，可先手动填写素材说明'); }
     }
     const result = await organizeFormulaMaterialNotes(db, projectId, id,
-      { expectedRevision: body.expectedRevision, signal: request.signal, bindingIds: body.bindingIds }, model);
+      { expectedRevision: body.expectedRevision, signal: request.signal, bindingIds: body.bindingIds,
+        lunaBoundary: { stages: lunaStages } }, model);
     return NextResponse.json(result, { headers: BATCH_NO_STORE_HEADERS });
   } catch (error) { return batchRouteErrorResponse(error, 'formula_material_organize_failed', '素材分析失败，请重试'); }
 }

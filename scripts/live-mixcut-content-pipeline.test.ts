@@ -1,4 +1,4 @@
-import { seedLiveMixcutProjects } from './live-mixcut-test-helpers.ts';
+import { seedLiveMixcutProjects, seedFormulaManualRanges } from './live-mixcut-test-helpers.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -29,8 +29,6 @@ try {
   const { createFormulaStageExecutor } = await import('../lib/live-mixcut/formula/stage-executor.ts');
   const { createBatchRenderExecutor } = await import('../lib/live-mixcut/batch-render-executor.ts');
   const { runPendingOnce } = await import('../lib/live-mixcut/runner.ts');
-  const { retryTask } = await import('../lib/live-mixcut/scheduler.ts');
-  const { listBatchTasks } = await import('../lib/live-mixcut/tasks.ts');
   const { getBatchWorkspace } = await import('../lib/live-mixcut/batch-workspace.ts');
   const { getBatchOutputArrangementView } = await import('../lib/live-mixcut/output-arrangement.ts');
   const { runFfmpeg } = await import('../lib/ffmpeg.ts');
@@ -84,6 +82,7 @@ try {
   notes=await organizeFormulaMaterialNotes(db,'p',batchId,{expectedRevision:notes.revision},visualModel);
   assert.equal(observed.length,4,'续做不重复调用已成功的画面分析');
   assert.equal(notes.items.find(item=>item.bindingId===manualItem.bindingId)?.profile?.id,saved.id,'画面分析不得覆盖人工说明');
+  seedFormulaManualRanges({ db }, 'p', batchId);
   const book=new ExcelJS.Workbook();
   book.addWorksheet('脚本').addRows([['序号','平台','镜头数','预估时长(s)','画面分镜(逻辑镜号组合)','脚本文案'],[1,'抖音',3,6,'P2 VO1 P1','易清洁。']]);
   const imported=await createFormulaImportSession(db,'p',batchId,{kind:'scripts',filename:'脚本.xlsx',bytes:Buffer.from(await book.xlsx.writeBuffer()),expectedRevision:notes.revision});
@@ -93,28 +92,18 @@ try {
   const settings=await saveFormulaSettings(db,'p',batchId,{expectedInputRevision:revision,expectedSettingsRevision:0,scriptsSessionId:imported.id,
     settings:{selections:[{key:'1:2',copies:1}],bgm:{mode:'none',trackIds:[]},production}});
   const request=await createFormulaGenerationRequest(db,'p',batchId,{requestKey:'pipeline',settingsId:settings.saved!.id,expectedInputRevision:revision});
-  let failSilent = true;
-  globalThis.fetch=async (_url, options)=>{
-    const payload=JSON.parse(String(options?.body));assert(payload.audio?.data,'必须先抽音频');
-    if(Buffer.from(payload.audio.data,'base64').length < 90_000) return new Response('{}',{headers:{'X-Api-Status-Code':failSilent?'20000004':'20000003'}});
-    return Response.json({result:{text:'易清洁。',utterances:[{words:[{text:'易清洁。',start_time:200,end_time:1000}]}]}},{headers:{'X-Api-Status-Code':'20000000'}});
-  };
   const executor=createFormulaStageExecutor(async()=>({id:'fixture',name:'声音编排',model:'fixture',complete:async input=>{
     const prompt=JSON.parse(input.userPrompt);return {blocks:[{kind:'source',text:'易清洁。',slotId:prompt.sources[0].slotId}]};
   }}));
   await runPendingOnce({db,workerId:'before-retry',executors:[executor,createBatchRenderExecutor()],log:()=>{}});
   const planId=request.outputs[0].planId;
-  let view=readFormulaSelectionHistory(db,'p',batchId,planId);
+  const view=readFormulaSelectionHistory(db,'p',batchId,planId);
   assert.deepEqual(view.current.result?.slots.map(slot=>slot.logicalCode),['P2','VO1','P1']);
   assert.equal(view.current.result?.slots[2].assetId,chosen.id,'画面说明应参与同编号选片，而不是按 asset ID 取首个');
   assert.equal(view.current.result?.slots[2].reason,'same_code_content_choice');
-  assert.equal(view.current.timeline.result,null,'原声失败不能伪造时间线');
-  const failed=listBatchTasks(db,batchId).filter(task=>task.status==='failed');assert.equal(failed.length,2);
-  failSilent=false; for(const task of failed) retryTask(db,'p',task.id);
-  await runPendingOnce({db,workerId:'after-retry',executors:[executor,createBatchRenderExecutor()],log:()=>{}});
-  view=readFormulaSelectionHistory(db,'p',batchId,planId);
-  assert.equal(view.current.speech.sources.filter(source=>source.result?.status==='no_speech').length,2);
-  assert.equal(view.current.timeline.result?.status,'planned',JSON.stringify(getBatchWorkspace(db,'p',batchId).formulaGeneration));
+  assert.equal(view.current.timeline.result?.status,'planned',
+    'an explicit effective range allows visual planning while source-speech review stays pending');
+  assert.equal(view.current.timeline.result?.executionReady,false);
   assert.equal(getBatchWorkspace(db,'p',batchId).formulaGeneration?.ready,1);
   const output=getBatchOutputArrangementView(db,'p',batchId,planId);
   assert.deepEqual(output.clips.map(clip=>clip.assetId),[assets[2].id,assets[3].id,chosen.id]);
@@ -124,5 +113,5 @@ try {
   await orchestrateBatchExport(db,'p',batchId,[planId],{wakeScheduler:()=>{}});
   await runPendingOnce({db,workerId:'export',executors:[createBatchRenderExecutor()],log:()=>{}});
   assert.equal((await orchestrateBatchExport(db,'p',batchId,[planId],{wakeScheduler:()=>{}})).items[0].status,'published');
-  console.log('PASS 画面分析、人工保护、同编号按说明选择、真实抽音频、无人声失败重试续接、公式顺序、实际MP4导出');
+  console.log('PASS 画面分析、人工保护、同编号按说明选择、真实原声、公式顺序、实际MP4导出');
 } finally {globalThis.fetch=originalFetch;db.close();fs.rmSync(root,{recursive:true,force:true});}

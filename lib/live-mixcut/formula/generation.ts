@@ -19,7 +19,7 @@ import type { FormulaWorkbookPreview } from './workbook.ts';
 import { queueFormulaSelection } from './selection-store.ts';
 import { readFormulaSelectionRules } from './selection-rules.ts';
 import { captureFormulaSpeechService } from './speech-provider.ts';
-import { captureFormulaGenerationMaterialSnapshot } from './generation-materials.ts';
+import { captureFormulaGenerationMaterialSnapshot, formulaGenerationBoundaryGapFor } from './generation-materials.ts';
 import { assertFormulaNarrationAudio, captureFormulaTtsService } from './narration.ts';
 import { readFormulaExternalNarrations } from './external-narration.ts';
 import { captureFormulaPresentationProject } from './output-presentation.ts';
@@ -68,10 +68,13 @@ function captureInput(db: Database.Database, projectId: string, batchId: string,
   const scope = readFormulaScriptScope(db, projectId, batchId, view.scripts);
   const gap = scope.codes ? formulaMaterialAnalysisGap(db, projectId, batchId, scope.codes)
     : formulaMaterialAnalysisGap(db, projectId, batchId);
-  if (gap.missingSources) {
+  // New-rule requests use the version-aware boundary preflight below, which
+  // distinguishes legacy, incomplete and manual ranges instead of treating any
+  // old automatic range as the same generic analysis gap.
+  if (!isFormulaRulesV2(rulesVersion) && gap.missingSources) {
     const codes = gap.missingCodes.slice(0, 6).join('、') + (gap.missingCodes.length > 6 ? ' 等' : '');
     throw new BatchDomainError('conflict',
-      `还有 ${gap.missingSources} 段素材没分析画面（${codes}），请先在第一步点「分析素材」`);
+      `还有 ${gap.missingSources} 段素材缺画面分析或有效片段（${codes}）。缺分析请点「分析素材」；自动裁剪后太短的素材请手动设置有效片段`);
   }
   // 声音方式为「原声＋配音」时需要实际原声区间；「统一配音」只把口播当画面用，不拦。
   if (view.saved.settings.production.audio.mode === 'mixed') {
@@ -101,6 +104,16 @@ function captureInput(db: Database.Database, projectId: string, batchId: string,
     }>;
   const batch = db.prepare('SELECT currentVersionId FROM live_mixcut_productions WHERE id=?').get(batchId) as { currentVersionId: string | null };
   const speechService = captureFormulaSpeechService();
+  const materialSnapshot = captureFormulaGenerationMaterialSnapshot(db, projectId, batchId, speechService, frozenAt);
+  if (isFormulaRulesV2(rulesVersion)) {
+    const boundaryGap = formulaGenerationBoundaryGapFor(materialSnapshot, scope.codes ?? undefined);
+    if (boundaryGap.missingSources) {
+      const codes = boundaryGap.missingCodes.slice(0, 6).join('、')
+        + (boundaryGap.missingCodes.length > 6 ? ' 等' : '');
+      throw new BatchDomainError('conflict',
+        `还有 ${boundaryGap.missingSources} 段素材没有新规则确认的有效片段（${codes}）。请先点「分析素材」补齐，或手动设置有效片段`);
+    }
+  }
   return {
     formatVersion: 1 as const, algorithmVersion: 'formula-input/1' as const,
     collectionId: collection.id, inputRevision: collection.revision, previousBatchVersionId: batch.currentVersionId,
@@ -109,7 +122,7 @@ function captureInput(db: Database.Database, projectId: string, batchId: string,
       confirmedRevision: row.confirmedRevision, preview: JSON.parse(row.previewJson) as FormulaWorkbookPreview<FormulaImportedRow>,
       excludedKeys: JSON.parse(row.excludedKeysJson) as string[], extraction: row.extractionJson ? JSON.parse(row.extractionJson) as unknown : null })),
     materialIndex: index, materialNotes: notes.items, selectionRules: choices.saved, assetRanges: choices.ranges,
-    materialSnapshot: captureFormulaGenerationMaterialSnapshot(db, projectId, batchId, speechService, frozenAt),
+    materialSnapshot,
     manualSpeech: readFormulaManualSpeech(db, projectId, batchId).items.flatMap(item => item.saved && item.saved.mode !== 'automatic' ? [item.saved] : []),
     replacementHints: readFormulaReplacementHints(db, projectId, batchId).saved,
     externalNarrations,

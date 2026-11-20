@@ -1,0 +1,8 @@
+sampleId,status,route,priorExactInSec,priorExactOutSec,actualExactInSec,actualExactOutSec,actualRenderInSec,actualRenderOutSec,fullOutputFrames,humanInSec,humanOutSec,exactInSignedErrorSec,exactOutSignedErrorSec,exactEndpointMAE,renderInSignedErrorSec,renderOutSignedErrorSec,renderEndpointMAE,headResidueSec,tailResidueSec,falseHeadTrimSec,falseTailTrimSec,defaultTrimEndpointMAE,coarseEndpointMAE,reviewedEndpointMAE,exactVersusPriorStartUs,exactVersusPriorEndUs
+S01,complete,non_speech_visual_inset,1.000000,6.800000,1.000000,6.703000,1.000000,6.680000,142,1.000000,7.040000,0.000000,-0.337000,0.168500,0.000000,-0.360000,0.180000,0.000000,0.000000,0.000000,0.337000,0.490000,0.855000,0.831500,0,-97000
+S02,complete,non_speech_visual_inset,1.000000,6.550000,1.800000,6.500000,1.800000,6.480000,117,1.000000,6.600000,0.800000,-0.100000,0.450000,0.800000,-0.120000,0.460000,0.000000,0.000000,0.800000,0.100000,0.510000,1.510000,0.550000,800000,-50000
+S03,needs_evidence,non_speech_visual_inset,1.000000,7.800000,,,,,,,,,,,,,,,,,,,,,,
+S04,complete,non_speech_visual_inset,1.000000,5.500000,2.200000,4.903000,2.200000,4.880000,67,,,,,,,,,,,,,,,,1200000,-597000
+S05,complete,speech_asr,2.510000,6.310000,2.510000,6.310000,2.520000,6.280000,94,,,,,,,,,,,,,,,,0,0
+S06,complete,speech_asr,2.080000,5.120000,2.080000,5.120000,2.080000,5.120000,76,,,,,,,,,,,,,,,,0,0
+S07,complete,speech_asr,1.640000,5.400000,1.640000,5.400000,1.640000,5.400000,94,,,,,,,,,,,,,,,,0,0

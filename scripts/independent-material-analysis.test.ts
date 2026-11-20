@@ -41,7 +41,7 @@ try {
   const url = `http://localhost/api/live-mixcut/batches/${project.batchId}/formula/material-notes?projectId=${project.id}`;
   const route = { params: Promise.resolve({ id: project.batchId }) };
   const video = path.join(root, 'G1_展示.mp4');
-  await runFfmpeg(['-f', 'lavfi', '-i', 'color=blue:s=96x128:r=24:d=1.5', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', video]);
+  await runFfmpeg(['-f', 'lavfi', '-i', 'color=blue:s=96x128:r=24:d=4.5', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', video]);
   const form = new FormData();
   form.append('files', new File([fs.readFileSync(video)], 'G1_展示.mp4', { type: 'video/mp4' }));
   await read(await assets.POST(new NextRequest(`http://localhost/api/live-mixcut/assets/import?projectId=${project.id}&formulaBatchId=${project.batchId}`, { method: 'POST', body: form })));
@@ -52,7 +52,8 @@ try {
   }, 'PATCH'), route));
   const manualId = notes.items[0].profile.id;
   let visualCalls = 0;
-  let reviewCalls = 0;
+  let coarseCalls = 0;
+  let endpointCalls = 0;
   let filenameCalls = 0;
   let holdVisual = false;
   let enteredVisual: (() => void) | undefined;
@@ -65,14 +66,43 @@ try {
       filenameCalls++;
       return Response.json({ choices: [{ message: { content: '{}' } }] });
     }
-    const prompt = content.find((part: { type: string }) => part.type === 'text').text;
+    const textParts = content.filter((part: { type: string }) => part.type === 'text')
+      .map((part: { text: string }) => part.text);
+    const prompt = textParts[0];
+    const frameIds = [...new Set(textParts.join('\n').match(/F\d{6}/g) ?? [])];
     const frames = content.filter((part: { type: string }) => part.type === 'image_url');
-    if (prompt.includes('这次不是看整套全片图片')) {
-      // 票 03：整段初判后的首尾局部复核，只返回局部图片和复核结构。
-      reviewCalls++;
-      assert(frames.length > 0 && frames.length <= 50, '复核只发首尾局部图片且不超过全片上限');
-      return Response.json({ choices: [{ message: { content: JSON.stringify({ kind: 'entire', startFrame: 1, endFrame: frames.length,
-        startEvidence: ['整段可用'], endEvidence: ['整段可用'], startReason: '', endReason: '', reason: '复核确认整段', audioUsed: false }) } }] });
+    const durationSec = Number(prompt.match(/真实视频流时长 ([\d.]+) 秒/)?.[1] ?? 0);
+    if (prompt.includes('全片粗定位')) {
+      coarseCalls++;
+      assert(frames.length > 0 && frames.length <= 50, '粗定位只发全片时序图片且不超过全片上限');
+      assert(frameIds.length >= 2);
+      return Response.json({ model: request.model, choices: [{ message: { content: JSON.stringify({
+        summary: '全片均为正式展示',
+        cameraSegments: [{ startSec: 0, endSec: durationSec, state: 'formal', motion: '稳定展示',
+          evidenceFrames: [frameIds[0], frameIds.at(-1)] }],
+        range: { inSec: 0, outSec: durationSec, status: 'confident', confidence: 0.9 },
+        inBoundary: { uncertaintySec: [0, 0], reason: '首帧已进入正式状态', evidenceFrames: [frameIds[0]] },
+        outBoundary: { uncertaintySec: [durationSec, durationSec], reason: '末帧仍为正式画面', evidenceFrames: [frameIds.at(-1)] },
+        limitations: [],
+      }) } }] });
+    }
+    if (prompt.includes('请独立复核')) {
+      endpointCalls++;
+      assert(frames.length > 0 && frames.length <= 50, '端点复核只发本端局部图片且不超过全片上限');
+      const head = prompt.includes('入点：最早可以开始使用的正式画面');
+      const endpoint = head ? 0 : Math.max(0, durationSec - 0.001);
+      return Response.json({ model: request.model, choices: [{ message: { content: JSON.stringify({
+        summary: head ? '首帧已是正式画面' : '末帧仍在正式内容',
+        observations: [{ startSec: 0, endSec: durationSec, state: 'formal', motion: '稳定展示',
+          evidenceFrames: [frameIds[0], frameIds.at(-1)] }],
+        boundary: { timeSec: endpoint, uncertaintySec: head ? [0, 0] : [endpoint, durationSec],
+          decision: head ? 'keep_edge' : 'trim', confidence: 0.9,
+          reason: head ? '从首帧开始正式拍摄' : '末帧之后退出正式拍摄',
+          beforeEvidence: head ? '没有更早画面' : '末段仍在展示',
+          afterEvidence: head ? '后续画面连续' : '没有更多正式画面',
+          evidenceFrames: [head ? frameIds[0] : frameIds.at(-1)], riskOfDiscardingFormal: '保守保留正式画面' },
+        limitations: [],
+      }) } }] });
     }
     visualCalls++;
     const total = Number(prompt.match(/给出 (\d+) 张图/)[1]);
@@ -92,7 +122,9 @@ try {
   };
   notes = await read(await materials.POST(json(url, { expectedRevision: notes.revision, visionProviderId: provider.id }), route));
   assert.equal(visualCalls, 1, 'manual descriptions must not prevent required visual range analysis');
-  assert.equal(reviewCalls, 1, '整段初判自动补一次首尾局部复核');
+  assert.equal(coarseCalls, 1, 'one coarse stage runs inside the existing analysis action');
+  assert.equal(endpointCalls, 2,
+    `two independent endpoint reviews run inside the same action ${JSON.stringify(notes.run?.errors)}`);
   assert.equal(filenameCalls, 0, '文件名整理由程序直接读，不调用文字模型');
   assert(notes.items[0].analysis?.usableOutUs > 0, 'public results expose the real analysed usable range');
   assert.equal(notes.items[0].profile.id, manualId, 'visual range metadata preserves the authoritative manual profile');
@@ -100,7 +132,13 @@ try {
   assert.deepEqual(notes.run.progress, {
     organize: { total: 1, done: 1, failed: 0 }, video: { total: 1, done: 1, failed: 0 },
     review: { total: 1, done: 1, failed: 0 },
-    speech: { total: 0, done: 0, failed: 0, noSpeech: 0, noAudio: 0, unconfigured: 0 },
+    boundary: {
+      coarse: { total: 1, done: 1, failed: 0, reused: 0 },
+      startReview: { total: 1, done: 1, failed: 0, reused: 0 },
+      endReview: { total: 1, done: 1, failed: 0, reused: 0 },
+      final: { total: 1, done: 1, failed: 0, reused: 0 },
+    },
+    speech: { total: 0, done: 0, failed: 0, noSpeech: 0, noAudio: 0, unconfigured: 1 },
     classify: { total: 1, done: 1, failed: 0, empty: 1, unknown: 0, manual: 0 },
   });
   const light = await read(await materials.GET(new NextRequest(`${url}&progress=1`), route));
@@ -108,6 +146,8 @@ try {
   assert.equal(light.items, undefined, '轻量进度不返回完整素材列表');
   notes = await read(await materials.POST(json(url, { expectedRevision: notes.revision }), route));
   assert.equal(visualCalls, 1, '画面已有缓存时，无视觉模型也不重复调用');
+  assert.equal(coarseCalls, 1, 'completed Luna stages are reused');
+  assert.equal(endpointCalls, 2);
   assert.equal(notes.run.providers.vision, null, '公共接口允许全缓存运行省略视觉模型');
   console.log('public material analysis: manual description and real visual ranges coexist');
 

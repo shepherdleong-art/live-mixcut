@@ -1,0 +1,608 @@
+{
+  "version": "luna08-readback/1",
+  "viewRevision": 8,
+  "items": [
+    {
+      "sampleId": "N06",
+      "assetId": "b8aee00e-f549-4df4-a38c-ff8ee91ea8c1",
+      "bindingId": "ca9cf513-921a-489b-86b2-e7c3699af05e",
+      "contentFingerprint": "sha256:f97087796aa0da36523783eb0fcfb3c1d4f208254fafd803d67de757cbd2e405",
+      "voiceType": "no",
+      "voiceTypeSource": "manual",
+      "usableInUs": 3480000,
+      "usableOutUs": 7800000,
+      "usableRangeOrigin": "automatic",
+      "rangeStatus": null,
+      "automaticBoundary": {
+        "status": "automatic",
+        "startUs": 3480000,
+        "endUs": 7800000,
+        "evidence": {
+          "startReason": "开拍口令「三 二 一 嚟」结束后开始",
+          "endReason": "出点复核不确定，按不确定区间前侧的正式状态终点保守取段，再向内保留 1 秒",
+          "startEvidence": [
+            "Luna 粗定位"
+          ],
+          "endEvidence": [],
+          "usedAudioEvidence": true,
+          "reviewed": false
+        },
+        "raw": null,
+        "corrections": [
+          "模型端点不确定；已按相邻清晰状态保守定在 8.803s，原始响应与 8.803–8.903s 报告区间保留",
+          "模型粗定位状态为 uncertain，范围仅作为临时候选；必须由入点/出点复核决定最终边界"
+        ],
+        "automaticFacts": {
+          "method": "luna-boundary-facts/1",
+          "status": "complete",
+          "route": "non_speech_mixed_commands",
+          "durationUs": 9935000,
+          "coarseLocation": {
+            "status": "pending",
+            "method": "luna-coarse/1",
+            "rangeUs": {
+              "startUs": 1100000,
+              "endUs": 8150000
+            },
+            "rangeStatus": "uncertain",
+            "reference": {
+              "kind": "coarse_location",
+              "method": "luna-coarse/1",
+              "cacheKey": "75f8e360c23ecf45b794ed4798ed1c85a807509d4e1f07f53c473b858bdbf60c"
+            },
+            "message": "模型粗定位状态为 uncertain，范围仅作为临时候选；必须由入点/出点复核决定最终边界"
+          },
+          "startReview": {
+            "status": "not_required",
+            "method": null,
+            "windowUs": null,
+            "endpointUs": null,
+            "reference": null,
+            "message": "开拍口令已确定入点"
+          },
+          "endReview": {
+            "status": "complete",
+            "method": "luna-edge-review/1",
+            "windowUs": {
+              "startUs": 6600000,
+              "endUs": 9935000
+            },
+            "endpointUs": 8803000,
+            "uncertaintyUs": {
+              "startUs": 8803000,
+              "endUs": 8903000
+            },
+            "resolution": "bounded_uncertainty",
+            "reference": {
+              "kind": "end_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "7e1e7bd817294b721b0c64aab19aebc1d3f77683b609f461a61b7581859f464c"
+            },
+            "message": "模型端点不确定；已按相邻清晰状态保守定在 8.803s，原始响应与 8.803–8.903s 报告区间保留"
+          },
+          "reviewedRangeUs": {
+            "startUs": 3450000,
+            "endUs": 8803000
+          },
+          "asr": {
+            "status": "complete",
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "8a3be747815670a9e0a0d97f79b433415fd0eb81a4425b35b224571e1b4a291a"
+            },
+            "wordRangeUs": null,
+            "cleaned": null,
+            "message": null
+          },
+          "commands": {
+            "start": {
+              "kind": "start",
+              "text": "三 二 一 嚟",
+              "startUs": 2810000,
+              "endUs": 3450000,
+              "reference": {
+                "kind": "asr",
+                "method": "source-speech-clean/1+volc-flash-asr/1",
+                "cacheKey": "8a3be747815670a9e0a0d97f79b433415fd0eb81a4425b35b224571e1b4a291a"
+              }
+            },
+            "end": null
+          },
+          "edges": {
+            "start": {
+              "source": "filming_command",
+              "status": "resolved",
+              "basisUs": 3450000,
+              "offsetUs": 0,
+              "finalUs": 3450000,
+              "reference": {
+                "kind": "asr",
+                "method": "source-speech-clean/1+volc-flash-asr/1",
+                "cacheKey": "8a3be747815670a9e0a0d97f79b433415fd0eb81a4425b35b224571e1b4a291a"
+              },
+              "reason": "开拍口令「三 二 一 嚟」结束后开始"
+            },
+            "end": {
+              "source": "visual_review_inset",
+              "status": "resolved",
+              "basisUs": 8803000,
+              "offsetUs": -1000000,
+              "finalUs": 7803000,
+              "reference": {
+                "kind": "end_review",
+                "method": "luna-edge-review/1",
+                "cacheKey": "7e1e7bd817294b721b0c64aab19aebc1d3f77683b609f461a61b7581859f464c"
+              },
+              "reason": "出点复核不确定，按不确定区间前侧的正式状态终点保守取段，再向内保留 1 秒"
+            }
+          },
+          "finalRangeUs": {
+            "startUs": 3450000,
+            "endUs": 7803000
+          },
+          "renderRangeUs": {
+            "startUs": 3480000,
+            "endUs": 7800000
+          },
+          "audio": {
+            "status": "transcribed",
+            "checked": true,
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "8a3be747815670a9e0a0d97f79b433415fd0eb81a4425b35b224571e1b4a291a"
+            },
+            "message": "已识别声音"
+          },
+          "pendingReasons": [],
+          "warnings": [
+            "模型端点不确定；已按相邻清晰状态保守定在 8.803s，原始响应与 8.803–8.903s 报告区间保留",
+            "模型粗定位状态为 uncertain，范围仅作为临时候选；必须由入点/出点复核决定最终边界"
+          ],
+          "failure": null,
+          "cacheIdentity": {
+            "method": "formula-luna-binding-final/6",
+            "projectTaskScope": "project:fecc0067-a309-4422-9c7b-f9e3c1090687",
+            "contentFingerprint": "sha256:f97087796aa0da36523783eb0fcfb3c1d4f208254fafd803d67de757cbd2e405",
+            "videoStream": {
+              "startUs": 0,
+              "endUs": 9935000,
+              "durationUs": 9935000,
+              "frameRate": 59.989934574735784,
+              "variableFrameRate": false
+            },
+            "provider": {
+              "id": "gpt",
+              "model": "GPT-5-6-Luna-Standard",
+              "executionScope": "company"
+            },
+            "methods": {
+              "coarse": "luna-coarse/1",
+              "startReview": null,
+              "endReview": "luna-edge-review/1",
+              "prompt": "luna-edge-prompt/3",
+              "sampling": "luna-boundary-sampling/1",
+              "motion": "luna-motion-block-ransac-partial-affine/1",
+              "parser": "luna-boundary-parser/6",
+              "asr": "source-speech-clean/1+volc-flash-asr/1"
+            }
+          },
+          "bindingInputs": {
+            "method": "automatic-boundary-inputs/2",
+            "speechType": "non_speech",
+            "speechTypeSource": "manual",
+            "plannedLine": null,
+            "asrCleaningMethod": null,
+            "manualRangeRevision": null
+          }
+        }
+      },
+      "automaticFacts": {
+        "method": "luna-boundary-facts/1",
+        "status": "complete",
+        "route": "non_speech_mixed_commands",
+        "durationUs": 9935000,
+        "coarseLocation": {
+          "status": "pending",
+          "method": "luna-coarse/1",
+          "rangeUs": {
+            "startUs": 1100000,
+            "endUs": 8150000
+          },
+          "rangeStatus": "uncertain",
+          "reference": {
+            "kind": "coarse_location",
+            "method": "luna-coarse/1",
+            "cacheKey": "75f8e360c23ecf45b794ed4798ed1c85a807509d4e1f07f53c473b858bdbf60c"
+          },
+          "message": "模型粗定位状态为 uncertain，范围仅作为临时候选；必须由入点/出点复核决定最终边界"
+        },
+        "startReview": {
+          "status": "not_required",
+          "method": null,
+          "windowUs": null,
+          "endpointUs": null,
+          "reference": null,
+          "message": "开拍口令已确定入点"
+        },
+        "endReview": {
+          "status": "complete",
+          "method": "luna-edge-review/1",
+          "windowUs": {
+            "startUs": 6600000,
+            "endUs": 9935000
+          },
+          "endpointUs": 8803000,
+          "uncertaintyUs": {
+            "startUs": 8803000,
+            "endUs": 8903000
+          },
+          "resolution": "bounded_uncertainty",
+          "reference": {
+            "kind": "end_review",
+            "method": "luna-edge-review/1",
+            "cacheKey": "7e1e7bd817294b721b0c64aab19aebc1d3f77683b609f461a61b7581859f464c"
+          },
+          "message": "模型端点不确定；已按相邻清晰状态保守定在 8.803s，原始响应与 8.803–8.903s 报告区间保留"
+        },
+        "reviewedRangeUs": {
+          "startUs": 3450000,
+          "endUs": 8803000
+        },
+        "asr": {
+          "status": "complete",
+          "reference": {
+            "kind": "asr",
+            "method": "source-speech-clean/1+volc-flash-asr/1",
+            "cacheKey": "8a3be747815670a9e0a0d97f79b433415fd0eb81a4425b35b224571e1b4a291a"
+          },
+          "wordRangeUs": null,
+          "cleaned": null,
+          "message": null
+        },
+        "commands": {
+          "start": {
+            "kind": "start",
+            "text": "三 二 一 嚟",
+            "startUs": 2810000,
+            "endUs": 3450000,
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "8a3be747815670a9e0a0d97f79b433415fd0eb81a4425b35b224571e1b4a291a"
+            }
+          },
+          "end": null
+        },
+        "edges": {
+          "start": {
+            "source": "filming_command",
+            "status": "resolved",
+            "basisUs": 3450000,
+            "offsetUs": 0,
+            "finalUs": 3450000,
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "8a3be747815670a9e0a0d97f79b433415fd0eb81a4425b35b224571e1b4a291a"
+            },
+            "reason": "开拍口令「三 二 一 嚟」结束后开始"
+          },
+          "end": {
+            "source": "visual_review_inset",
+            "status": "resolved",
+            "basisUs": 8803000,
+            "offsetUs": -1000000,
+            "finalUs": 7803000,
+            "reference": {
+              "kind": "end_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "7e1e7bd817294b721b0c64aab19aebc1d3f77683b609f461a61b7581859f464c"
+            },
+            "reason": "出点复核不确定，按不确定区间前侧的正式状态终点保守取段，再向内保留 1 秒"
+          }
+        },
+        "finalRangeUs": {
+          "startUs": 3450000,
+          "endUs": 7803000
+        },
+        "renderRangeUs": {
+          "startUs": 3480000,
+          "endUs": 7800000
+        },
+        "audio": {
+          "status": "transcribed",
+          "checked": true,
+          "reference": {
+            "kind": "asr",
+            "method": "source-speech-clean/1+volc-flash-asr/1",
+            "cacheKey": "8a3be747815670a9e0a0d97f79b433415fd0eb81a4425b35b224571e1b4a291a"
+          },
+          "message": "已识别声音"
+        },
+        "pendingReasons": [],
+        "warnings": [
+          "模型端点不确定；已按相邻清晰状态保守定在 8.803s，原始响应与 8.803–8.903s 报告区间保留",
+          "模型粗定位状态为 uncertain，范围仅作为临时候选；必须由入点/出点复核决定最终边界"
+        ],
+        "failure": null,
+        "cacheIdentity": {
+          "method": "formula-luna-binding-final/6",
+          "projectTaskScope": "project:fecc0067-a309-4422-9c7b-f9e3c1090687",
+          "contentFingerprint": "sha256:f97087796aa0da36523783eb0fcfb3c1d4f208254fafd803d67de757cbd2e405",
+          "videoStream": {
+            "startUs": 0,
+            "endUs": 9935000,
+            "durationUs": 9935000,
+            "frameRate": 59.989934574735784,
+            "variableFrameRate": false
+          },
+          "provider": {
+            "id": "gpt",
+            "model": "GPT-5-6-Luna-Standard",
+            "executionScope": "company"
+          },
+          "methods": {
+            "coarse": "luna-coarse/1",
+            "startReview": null,
+            "endReview": "luna-edge-review/1",
+            "prompt": "luna-edge-prompt/3",
+            "sampling": "luna-boundary-sampling/1",
+            "motion": "luna-motion-block-ransac-partial-affine/1",
+            "parser": "luna-boundary-parser/6",
+            "asr": "source-speech-clean/1+volc-flash-asr/1"
+          }
+        },
+        "bindingInputs": {
+          "method": "automatic-boundary-inputs/2",
+          "speechType": "non_speech",
+          "speechTypeSource": "manual",
+          "plannedLine": null,
+          "asrCleaningMethod": null,
+          "manualRangeRevision": null
+        }
+      },
+      "analysis": {
+        "id": "0519e488-261a-4e31-af9c-5d7306d3903b",
+        "durationUs": 10038526,
+        "usableInUs": 3480000,
+        "usableOutUs": 7800000,
+        "description": "一名女性在咖啡角木质柜前打开抽屉，展示内部收纳空间并将食品袋放入后整理收起。",
+        "action": {
+          "description": "拉开收纳抽屉展示内部空间。",
+          "seen": true,
+          "kind": "discrete",
+          "startUs": 3750000,
+          "doneUs": 4750000,
+          "endUs": 10038526,
+          "prepUs": [
+            0,
+            3500000
+          ],
+          "reason": "第16张开始手部向抽屉把手移动，第18张抽屉明显拉开，第20张已完全打开。",
+          "stepUs": 250000
+        },
+        "boundary": {
+          "status": "automatic",
+          "startUs": 3480000,
+          "endUs": 7800000,
+          "evidence": {
+            "startReason": "开拍口令「三 二 一 嚟」结束后开始",
+            "endReason": "出点复核不确定，按不确定区间前侧的正式状态终点保守取段，再向内保留 1 秒",
+            "startEvidence": [
+              "Luna 粗定位"
+            ],
+            "endEvidence": [],
+            "usedAudioEvidence": true,
+            "reviewed": false
+          },
+          "raw": null,
+          "corrections": [
+            "模型端点不确定；已按相邻清晰状态保守定在 8.803s，原始响应与 8.803–8.903s 报告区间保留",
+            "模型粗定位状态为 uncertain，范围仅作为临时候选；必须由入点/出点复核决定最终边界"
+          ],
+          "automaticFacts": {
+            "method": "luna-boundary-facts/1",
+            "status": "complete",
+            "route": "non_speech_mixed_commands",
+            "durationUs": 9935000,
+            "coarseLocation": {
+              "status": "pending",
+              "method": "luna-coarse/1",
+              "rangeUs": {
+                "startUs": 1100000,
+                "endUs": 8150000
+              },
+              "rangeStatus": "uncertain",
+              "reference": {
+                "kind": "coarse_location",
+                "method": "luna-coarse/1",
+                "cacheKey": "75f8e360c23ecf45b794ed4798ed1c85a807509d4e1f07f53c473b858bdbf60c"
+              },
+              "message": "模型粗定位状态为 uncertain，范围仅作为临时候选；必须由入点/出点复核决定最终边界"
+            },
+            "startReview": {
+              "status": "not_required",
+              "method": null,
+              "windowUs": null,
+              "endpointUs": null,
+              "reference": null,
+              "message": "开拍口令已确定入点"
+            },
+            "endReview": {
+              "status": "complete",
+              "method": "luna-edge-review/1",
+              "windowUs": {
+                "startUs": 6600000,
+                "endUs": 9935000
+              },
+              "endpointUs": 8803000,
+              "uncertaintyUs": {
+                "startUs": 8803000,
+                "endUs": 8903000
+              },
+              "resolution": "bounded_uncertainty",
+              "reference": {
+                "kind": "end_review",
+                "method": "luna-edge-review/1",
+                "cacheKey": "7e1e7bd817294b721b0c64aab19aebc1d3f77683b609f461a61b7581859f464c"
+              },
+              "message": "模型端点不确定；已按相邻清晰状态保守定在 8.803s，原始响应与 8.803–8.903s 报告区间保留"
+            },
+            "reviewedRangeUs": {
+              "startUs": 3450000,
+              "endUs": 8803000
+            },
+            "asr": {
+              "status": "complete",
+              "reference": {
+                "kind": "asr",
+                "method": "source-speech-clean/1+volc-flash-asr/1",
+                "cacheKey": "8a3be747815670a9e0a0d97f79b433415fd0eb81a4425b35b224571e1b4a291a"
+              },
+              "wordRangeUs": null,
+              "cleaned": null,
+              "message": null
+            },
+            "commands": {
+              "start": {
+                "kind": "start",
+                "text": "三 二 一 嚟",
+                "startUs": 2810000,
+                "endUs": 3450000,
+                "reference": {
+                  "kind": "asr",
+                  "method": "source-speech-clean/1+volc-flash-asr/1",
+                  "cacheKey": "8a3be747815670a9e0a0d97f79b433415fd0eb81a4425b35b224571e1b4a291a"
+                }
+              },
+              "end": null
+            },
+            "edges": {
+              "start": {
+                "source": "filming_command",
+                "status": "resolved",
+                "basisUs": 3450000,
+                "offsetUs": 0,
+                "finalUs": 3450000,
+                "reference": {
+                  "kind": "asr",
+                  "method": "source-speech-clean/1+volc-flash-asr/1",
+                  "cacheKey": "8a3be747815670a9e0a0d97f79b433415fd0eb81a4425b35b224571e1b4a291a"
+                },
+                "reason": "开拍口令「三 二 一 嚟」结束后开始"
+              },
+              "end": {
+                "source": "visual_review_inset",
+                "status": "resolved",
+                "basisUs": 8803000,
+                "offsetUs": -1000000,
+                "finalUs": 7803000,
+                "reference": {
+                  "kind": "end_review",
+                  "method": "luna-edge-review/1",
+                  "cacheKey": "7e1e7bd817294b721b0c64aab19aebc1d3f77683b609f461a61b7581859f464c"
+                },
+                "reason": "出点复核不确定，按不确定区间前侧的正式状态终点保守取段，再向内保留 1 秒"
+              }
+            },
+            "finalRangeUs": {
+              "startUs": 3450000,
+              "endUs": 7803000
+            },
+            "renderRangeUs": {
+              "startUs": 3480000,
+              "endUs": 7800000
+            },
+            "audio": {
+              "status": "transcribed",
+              "checked": true,
+              "reference": {
+                "kind": "asr",
+                "method": "source-speech-clean/1+volc-flash-asr/1",
+                "cacheKey": "8a3be747815670a9e0a0d97f79b433415fd0eb81a4425b35b224571e1b4a291a"
+              },
+              "message": "已识别声音"
+            },
+            "pendingReasons": [],
+            "warnings": [
+              "模型端点不确定；已按相邻清晰状态保守定在 8.803s，原始响应与 8.803–8.903s 报告区间保留",
+              "模型粗定位状态为 uncertain，范围仅作为临时候选；必须由入点/出点复核决定最终边界"
+            ],
+            "failure": null,
+            "cacheIdentity": {
+              "method": "formula-luna-binding-final/6",
+              "projectTaskScope": "project:fecc0067-a309-4422-9c7b-f9e3c1090687",
+              "contentFingerprint": "sha256:f97087796aa0da36523783eb0fcfb3c1d4f208254fafd803d67de757cbd2e405",
+              "videoStream": {
+                "startUs": 0,
+                "endUs": 9935000,
+                "durationUs": 9935000,
+                "frameRate": 59.989934574735784,
+                "variableFrameRate": false
+              },
+              "provider": {
+                "id": "gpt",
+                "model": "GPT-5-6-Luna-Standard",
+                "executionScope": "company"
+              },
+              "methods": {
+                "coarse": "luna-coarse/1",
+                "startReview": null,
+                "endReview": "luna-edge-review/1",
+                "prompt": "luna-edge-prompt/3",
+                "sampling": "luna-boundary-sampling/1",
+                "motion": "luna-motion-block-ransac-partial-affine/1",
+                "parser": "luna-boundary-parser/6",
+                "asr": "source-speech-clean/1+volc-flash-asr/1"
+              }
+            },
+            "bindingInputs": {
+              "method": "automatic-boundary-inputs/2",
+              "speechType": "non_speech",
+              "speechTypeSource": "manual",
+              "plannedLine": null,
+              "asrCleaningMethod": null,
+              "manualRangeRevision": null
+            }
+          }
+        },
+        "boundaryVersion": "luna_boundary_facts",
+        "boundaryIssues": [],
+        "legacy": false,
+        "coverFrameTimesUs": [
+          0,
+          4750000,
+          6750000
+        ]
+      },
+      "speechReference": null,
+      "speech": "no",
+      "description": "一名女性在咖啡角木质柜前打开抽屉，展示内部收纳空间并将食品袋放入后整理收起。",
+      "folders": [
+        "atmosphere_opening",
+        "selling_process"
+      ],
+      "classification": {
+        "status": "assigned",
+        "folders": [
+          "atmosphere_opening",
+          "selling_process"
+        ],
+        "rejected": [],
+        "reason": null,
+        "method": "folders/2",
+        "source": "vision",
+        "analysisId": "0519e488-261a-4e31-af9c-5d7306d3903b",
+        "provider": {
+          "id": "gpt",
+          "name": "GPT / OpenAI",
+          "model": "GPT-5-6-Luna-Standard"
+        },
+        "updatedAt": "2026-11-17T13:30:08.079Z"
+      },
+      "stale": false
+    }
+  ]
+}

@@ -148,7 +148,8 @@ try {
   assert.equal(blueItem.description, '蓝色界面里只有这个找车词', '用途写入不改人工说明');
   assert.equal(redItem.description, '金属边缘和桌面关系清楚');
   assert.ok(redItem.analysis, '用途写入不改画面分析');
-  assert.equal(redItem.usableInUs, 100_000, '用途写入不改有效片段');
+  assert.equal(redItem.usableInUs, 120_000,
+    'the stored 1.00-second decision is read back at the first complete 25 fps frame');
 
   // 计数按身份去重，七类相加可以大于全部素材。
   const result = queryFormulaMaterialFolders(db, 'p', batch, { folder: 'all' });

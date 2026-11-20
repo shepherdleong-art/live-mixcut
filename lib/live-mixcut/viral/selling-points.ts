@@ -15,7 +15,7 @@ import { processLifecycle } from '../../process-lifecycle.ts';
 import { BatchDomainError } from '../errors.ts';
 import { modelIdentityOf, parseJson } from './common.ts';
 import { detailPageSourceFingerprint, listDetailPageImages, resolveDetailPageFilePath, type ViralDetailImageView } from './detail-page.ts';
-import { VIRAL_EXTRACT_TILES_PER_CALL } from './extract-estimate.ts';
+import { VIRAL_EXTRACT_CONCURRENCY, VIRAL_EXTRACT_TILES_PER_CALL } from './extract-estimate.ts';
 import { parseViralTileRef, selectViralEvidenceTiles, sliceDetailImageTiles, tileDetailImage, type ViralDetailTile } from './tiling.ts';
 import {
   claimVerifiedByQuote, classifySellingPointRisk, dedupeSellingPointCandidates, findViralCrossProductConflict,
@@ -31,6 +31,26 @@ const RUN_LEASE_MS = 90_000;
 const HEARTBEAT_MS = 15_000;
 /** 卖点整理最多重试一次（参考 creative studio 的做法）。 */
 const ORGANIZE_MAX_ATTEMPTS = 3;
+
+/** 有界并发且保持输入顺序；一项失败后不再领取新工作，并等在飞工作收尾再抛出。 */
+async function mapWithConcurrency<T, R>(items: readonly T[], concurrency: number,
+  worker: (item: T, index: number) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  let failed = false;
+  let firstError: unknown = null;
+  const runners = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (!failed) {
+      const index = cursor++;
+      if (index >= items.length) return;
+      try { results[index] = await worker(items[index], index); }
+      catch (error) { if (!failed) { failed = true; firstError = error; } }
+    }
+  });
+  await Promise.all(runners);
+  if (failed) throw firstError;
+  return results;
+}
 
 export interface ViralSellingPointModelIdentity {
   id: string;
@@ -526,19 +546,25 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
       const info = pageInfo.get(pageIndex)!;
       const tiles = pageTiles.get(pageIndex)!;
       if (!pageResults.has(pageIndex)) {
-        let merged: ViralRawPageExtraction | null = null;
+        const batches: Array<{ startIndex: number; tiles: ViralDetailTile[] }> = [];
         for (let startIndex = 0; startIndex < tiles.length; startIndex += TILE_BATCH_SIZE) {
+          batches.push({ startIndex, tiles: tiles.slice(startIndex, startIndex + TILE_BATCH_SIZE) });
+        }
+        // 同一页内的切片批次互不依赖；4 路并发，合并时仍按切片原顺序。
+        const rawBatches = await mapWithConcurrency(batches, VIRAL_EXTRACT_CONCURRENCY, async batch => {
           signal.throwIfAborted();
           assertRunActive();
-          const batch = tiles.slice(startIndex, startIndex + TILE_BATCH_SIZE);
           const raw = await model.extract({
             pageIndex, filename: info.filename, pageWidth: info.width, pageHeight: info.height,
-            tileCount: tiles.length, startIndex: startIndex + 1, tiles: batch, signal,
+            tileCount: tiles.length, startIndex: batch.startIndex + 1, tiles: batch.tiles, signal,
           });
           counts.modelCalls += 1;
-          const normalized = normalizeRawPageExtraction(raw) ?? { productName: '', category: '', brand: '', points: [] };
-          merged = mergePageExtraction(merged, normalized);
-        }
+          updateRun();
+          return normalizeRawPageExtraction(raw) ?? { productName: '', category: '', brand: '', points: [] };
+        });
+        const merged = rawBatches.reduce<ViralRawPageExtraction | null>(
+          (current, raw) => mergePageExtraction(current, raw), null,
+        );
         pageResults.set(pageIndex, merged ?? { productName: '', category: '', brand: '', points: [] });
       }
       const page = pageResults.get(pageIndex)!;
@@ -579,21 +605,27 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
     const pageTileCounts = started.images.map((_, index) => pageTiles.get(index)?.length ?? 0);
     const eligible: Array<ViralSellingPointCandidate & { evidenceGate: 'passed' | 'skipped' }> = [];
     const pointMeta: ViralLibraryReport['pointMeta'] = {};
-    for (const point of deduped.points) {
-      signal.throwIfAborted();
-      const structural = checkSellingPointStructure({ ...point, tileRefs: point.tileRefs },
-        { pageCount: started.images.length, pageTileCounts });
-      if (!structural.ok) {
-        counts.excludedPoints += 1;
-        errors.push(`「${point.title}」证据不足，已排除：${structural.issues.join('；')}`);
-        continue;
-      }
-      if (isPromotionSellingPoint(point)) {
-        counts.excludedPoints += 1;
-        errors.push(`「${point.title}」是价格或促销信息，已排除`);
-        continue;
-      }
-      if (point.riskLevel === 'high') {
+    type VerificationResult = {
+      point: (ViralSellingPointCandidate & { evidenceGate: 'passed' | 'skipped' }) | null;
+      error: string | null;
+    };
+    // 可疑卖点各自只复看自己的证据，互不依赖；并发执行，入选与错误仍按原候选顺序入账。
+    const verificationResults = await mapWithConcurrency<ViralSellingPointCandidate, VerificationResult>(
+      deduped.points, VIRAL_EXTRACT_CONCURRENCY, async point => {
+        signal.throwIfAborted();
+        assertRunActive();
+        const structural = checkSellingPointStructure({ ...point, tileRefs: point.tileRefs },
+          { pageCount: started.images.length, pageTileCounts });
+        if (!structural.ok) {
+          counts.excludedPoints += 1;
+          return { point: null, error: `「${point.title}」证据不足，已排除：${structural.issues.join('；')}` };
+        }
+        if (isPromotionSellingPoint(point)) {
+          counts.excludedPoints += 1;
+          return { point: null, error: `「${point.title}」是价格或促销信息，已排除` };
+        }
+        if (point.riskLevel !== 'high') return { point: { ...point, evidenceGate: 'skipped' }, error: null };
+
         counts.suspiciousPoints += 1;
         const tiles = selectViralEvidenceTiles(pageTiles.get(point.pageIndex) ?? [], point.tileRefs);
         const claim = point.evidenceQuote || point.fact;
@@ -605,24 +637,25 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
           // 单条复看失败只跳过这一条，不把整轮已完成的提取拖垮。
           counts.excludedPoints += 1;
           const detail = error instanceof Error ? error.message.replace(/\s+/g, ' ').trim().slice(0, 160) : '';
-          errors.push(`「${point.title}」证据复看失败，已跳过${detail ? `：${detail}` : ''}`);
-          updateRun();
-          continue;
+          return { point: null,
+            error: `「${point.title}」证据复看失败，已跳过${detail ? `：${detail}` : ''}` };
         } finally {
           counts.modelCalls += 1;
+          updateRun();
         }
         if (claimVerifiedByQuote(claim, verdict?.quote)) {
           counts.verifiedPoints += 1;
-          eligible.push({ ...point, evidenceGate: 'passed' });
-        } else {
-          counts.excludedPoints += 1;
-          errors.push(`「${point.title}」复看后没有在详情页找到原文依据，已排除`);
+          return { point: { ...point, evidenceGate: 'passed' }, error: null };
         }
-        updateRun();
-      } else {
-        eligible.push({ ...point, evidenceGate: 'skipped' });
-      }
+        counts.excludedPoints += 1;
+        return { point: null, error: `「${point.title}」复看后没有在详情页找到原文依据，已排除` };
+      },
+    );
+    for (const result of verificationResults) {
+      if (result.point) eligible.push(result.point);
+      else if (result.error) errors.push(result.error);
     }
+    updateRun();
     counts.usablePoints = eligible.length;
     if (!eligible.length) {
       finished = 'failed';

@@ -402,14 +402,20 @@ function collectSetup(db: Database.Database, projectId: string, batchId: string,
 function missingMessage(setup: SetupContext): string[] {
   // 以真实缺口为准，而不是只看口播布尔值：类型待确认、但还没有可用原声引用的
   // 素材也必须拦住写脚本，否则它会静默落成没有逐字引用的文案。
-  const missingAnalysis = setup.materials.filter(item =>
-    item.missing.some(reason => reason.includes('画面分析'))).length;
-  const missingSpeech = setup.materials.filter(item =>
-    item.missing.some(reason => reason.includes('原声识别'))).length;
+  const missingAnalysisItems = setup.materials.filter(item =>
+    item.missing.some(reason => reason.includes('画面分析')));
+  const missingSpeechItems = setup.materials.filter(item =>
+    item.missing.some(reason => reason.includes('原声识别')));
+  const missingAnalysis = missingAnalysisItems.length;
+  const missingSpeech = missingSpeechItems.length;
+  const locate = (items: typeof setup.materials) => {
+    const names = items.slice(0, 5).map(item => `${item.logicalCode}（${item.fileName}）`).join('、');
+    return `${names}${items.length > 5 ? ` 等 ${items.length} 段` : ''}`;
+  };
   const messages: string[] = [];
   if (!setup.materials.length) messages.push('当前素材池还没有可用素材，请先在「准备素材」导入并分析正式视频');
-  if (missingAnalysis) messages.push(`还有 ${missingAnalysis} 段可用素材缺画面分析，请先「分析素材」`);
-  if (missingSpeech) messages.push(`还有 ${missingSpeech} 句口播缺原声识别结果，请先「分析素材」`);
+  if (missingAnalysis) messages.push(`还有 ${missingAnalysis} 段可用素材缺画面分析：${locate(missingAnalysisItems)}，请先「分析素材」`);
+  if (missingSpeech) messages.push(`还有 ${missingSpeech} 句口播缺原声识别结果：${locate(missingSpeechItems)}，请先「分析素材」`);
   if (!setup.checkedPoints.length) messages.push('至少勾选一条卖点才能写脚本');
   if (!setup.usableTemplates) messages.push(setup.templateMessage ?? '模板库没有可用且未停用的模板，请先在设置里导入');
   return messages;

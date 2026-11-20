@@ -132,7 +132,8 @@ try {
 
   const currentPresentation = () => getBatchOutputArrangementView(db, 'p', batchId, views[0].planId);
   const beforeLock = currentPresentation();
-  assert(beforeLock.reviewContext?.issues.some(issue => issue.kind === 'range'), '待审自动区间进入实际显示和确认的问题集合');
+  assert(!beforeLock.reviewContext?.issues.some(issue => issue.kind === 'range'),
+    'the fixture explicitly confirms the new-rule range, so pending-range review is not fabricated');
   assert.throws(() => setBatchPlanReviews(db, 'p', batchId, { planIds: [beforeLock.planId], decision: 'approved' }), /所见版本|提醒信息/,
     '公式批次不接受缺少所见版本的旧确认调用');
   assert.equal(setBatchPlanReviews(db, 'p', batchId, { items: [{ planId: beforeLock.planId, ...beforeLock.reviewContext! }], decision: 'approved' }).results[0].status,

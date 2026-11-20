@@ -1,4 +1,4 @@
-import { seedLiveMixcutProjects } from './live-mixcut-test-helpers.ts';
+import { seedLiveMixcutProjects, seedFormulaManualRanges } from './live-mixcut-test-helpers.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -113,8 +113,8 @@ try {
   notes = await organizeFormulaMaterialNotes(db, 'p', batchA, { expectedRevision: notes.revision }, visionA);
   globalThis.fetch = originalFetchStub;
   assert.equal(combo.max, 4, '画面和口播合计最多 4 条在飞');
-  assert.equal(asrCalls, 2, '两段口播各识别一次');
-  assert.deepEqual(notes.run?.progress.speech, { total: 2, done: 2, failed: 0, noSpeech: 0, noAudio: 0, unconfigured: 0 });
+  assert.equal(asrCalls, 4, '所有素材都检查原声和画外拍摄口令');
+  assert.deepEqual(notes.run?.progress.speech, { total: 4, done: 4, failed: 0, noSpeech: 0, noAudio: 0, unconfigured: 0 });
   const firstVo = notes.items.find(item => item.logicalCode === 'VO1')!;
   assert.equal(firstVo.speech?.status, 'transcribed');
   assert.equal(firstVo.speech?.text, '今天很好', '开头的口令被剪掉，实际说话保留');
@@ -123,8 +123,8 @@ try {
   assert.equal(firstVo.speech?.plannedLine, null);
   assert(firstVo.analysis, '口播也补用途所需的视觉观察');
   const voiceView = readFormulaMaterialView(db, 'p', batchA).items.find(item => item.assetId === voA1)!;
-  assert.equal(voiceView.usableInUs, firstVo.speech?.inUs, '口播取段仍按实际原声，不拿抽帧区间');
-  assert.equal(voiceView.usableOutUs, firstVo.speech?.outUs);
+  assert.equal(voiceView.usableInUs, 1_000_000, '口播也遵守默认裁剪；单独「来」不直接作为开拍依据');
+  assert.equal(voiceView.usableOutUs, 2_000_000);
   assert.equal(notes.run?.succeeded, 4);
 
   // 换批次复用同一内容：不再调识别服务。
@@ -203,6 +203,7 @@ try {
   const batchH = createBatchProduction(db, 'p', '生成检查', undefined, { planningMode: 'formula' });
   const gateAsset = await video('VO2_口播', true);
   registerFormulaAssetBinding(db, 'p', batchH, { assetId: gateAsset, sourcePath: '素材/VO2_口播.mp4' });
+  seedFormulaManualRanges({ db }, 'p', batchH);
   const scripts = new ExcelJS.Workbook();
   scripts.addWorksheet('脚本').addRows([
     ['序号', '平台', '镜头数', '预估时长(s)', '画面分镜(逻辑镜号组合)', '脚本文案'],
@@ -222,7 +223,7 @@ try {
     settings: { selections: [{ key: '1:2', copies: 1 }], bgm: { mode: 'none', trackIds: [] }, production: mixed } });
   await assert.rejects(() => createFormulaGenerationRequest(db, 'p', batchH, { requestKey: 'mixed-blocked',
     settingsId: mixedSettings.saved!.id, expectedInputRevision: readFormulaMaterialNotes(db, 'p', batchH).revision }),
-  /声音方式为「原声＋配音」时.*口播没有有效原声区间.*分析素材/);
+  /有效片段|原声区间|分析素材/);
   const narration = defaultFormulaProductionSettings();
   narration.audio = { mode: 'narration', tts: null }; narration.packaging = { mode: 'none', templateIds: [] };
   const narrationSettings = await saveFormulaSettings(db, 'p', batchH, { expectedInputRevision: readFormulaMaterialNotes(db, 'p', batchH).revision,

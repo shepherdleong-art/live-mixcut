@@ -41,6 +41,18 @@ function frameWithin(us: number, lowerUs: number, upperUs: number): number {
   return Math.max(0, frame);
 }
 
+/**
+ * One normalized bound for every source consumer. A frozen hard range is a
+ * ceiling, never just a hint: usable/video duration and the hard range all
+ * intersect here so no later path can reach past it by reading usableOutUs.
+ */
+function effectiveBounds(file: SchedulingFile): { inUs: number; outUs: number } {
+  const hard = file.hardRange;
+  const inUs = Math.max(0, file.usableInUs, hard?.inUs ?? 0);
+  const outUs = Math.min(file.durationUs, file.usableOutUs, hard?.outUs ?? file.durationUs);
+  return { inUs, outUs };
+}
+
 export interface SchedulingArrangeInput {
   plan: VoicePlan;
   materials: SchedulingSlotMaterial[];
@@ -54,9 +66,9 @@ export interface SchedulingArrangeInput {
 interface PictureRange { inFrame: number; outFrame: number }
 
 function usableFrames(file: SchedulingFile): PictureRange {
-  const upper = Math.min(file.usableOutUs, file.durationUs);
-  const inFrame = frameWithin(file.usableInUs, 0, Number.POSITIVE_INFINITY);
-  const outFrame = Math.max(inFrame + 1, frameWithin(upper, 0, upper));
+  const bounds = effectiveBounds(file);
+  const inFrame = frameWithin(bounds.inUs, bounds.inUs, Number.POSITIVE_INFINITY);
+  const outFrame = Math.max(inFrame + 1, frameWithin(bounds.outUs, 0, bounds.outUs));
   return { inFrame, outFrame };
 }
 
@@ -77,21 +89,28 @@ function actionFrames(file: SchedulingFile, desiredFrames: number): PictureRange
 /** 口播的有效片段：说话起止前后各留 0.2 秒，余量不能伸进被剪掉的倒数和口令。 */
 export function voiceUsableRange(file: SchedulingFile): { inUs: number; outUs: number } {
   const speech: SchedulingSpeech | null = file.speech;
-  if (!speech) return { inUs: 0, outUs: file.durationUs };
+  const bounds = effectiveBounds(file);
+  if (!speech) return bounds;
   const headLimit = speech.headCutEndUs ?? 0;
   const tailLimit = speech.tailCutStartUs ?? file.durationUs;
-  const inUs = Math.max(0, headLimit, speech.startUs - SPEECH_MARGIN_US);
-  const outUs = Math.min(file.durationUs, tailLimit, speech.endUs + SPEECH_MARGIN_US);
-  if (outUs <= inUs) return { inUs: Math.max(0, speech.startUs), outUs: Math.min(file.durationUs, speech.endUs) };
+  const inUs = Math.max(bounds.inUs, headLimit, speech.startUs - SPEECH_MARGIN_US);
+  const outUs = Math.min(bounds.outUs, tailLimit, speech.endUs + SPEECH_MARGIN_US);
+  if (outUs <= inUs) {
+    return {
+      inUs: Math.max(bounds.inUs, speech.startUs),
+      outUs: Math.min(bounds.outUs, speech.endUs),
+    };
+  }
   return { inUs, outUs };
 }
 
 export function voiceFrames(file: SchedulingFile): PictureRange {
+  const bounds = effectiveBounds(file);
   const range = voiceUsableRange(file);
   const speech = file.speech;
-  const headLimit = speech?.headCutEndUs ?? 0;
-  const tailLimit = Math.min(file.usableOutUs, file.durationUs, speech?.tailCutStartUs ?? file.durationUs);
-  const inFrame = frameWithin(Math.max(file.usableInUs, range.inUs), headLimit, Number.POSITIVE_INFINITY);
+  const headLimit = Math.max(speech?.headCutEndUs ?? 0, bounds.inUs);
+  const tailLimit = Math.min(bounds.outUs, speech?.tailCutStartUs ?? file.durationUs);
+  const inFrame = frameWithin(Math.max(bounds.inUs, range.inUs), headLimit, Number.POSITIVE_INFINITY);
   return { inFrame, outFrame: Math.max(inFrame + 1, frameWithin(Math.min(tailLimit, range.outUs), 0, tailLimit)) };
 }
 
@@ -136,14 +155,21 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
   const unused: Array<{ logicalCode: string; reason: string }> = plan.unusedSlots.map(slot => ({ logicalCode: slot.logicalCode, reason: slot.reason }));
   const seed = numericSeed(input.scriptNumber, input.copyIndex);
   const nonVoPool = materials.filter(material => !material.isVo).flatMap(material => material.files)
-    .filter(file => microsecondsToFrames(file.usableOutUs) > microsecondsToFrames(file.usableInUs));
+    .filter(file => {
+      const range = usableFrames(file);
+      return range.outFrame > range.inFrame;
+    });
   const filesByAsset = new Map(materials.flatMap(material => material.files).map(file => [file.assetId, file]));
-  const widePool = rotate(materials.filter(material => material.wide).flatMap(material => material.files), seed);
-  const wideExperiencePool = rotate(materials.filter(material => material.wideExperience).flatMap(material => material.files), seed);
+  // 全景池同样只取有合法有效片段的文件：用途是软偏好，不能把无效片段带进成片。
+  const usable = (files: typeof materials[number]['files']) =>
+    files.filter(file => usableFrames(file).outFrame > usableFrames(file).inFrame);
+  const widePool = rotate(usable(materials.filter(material => material.wide).flatMap(material => material.files)), seed);
+  const wideExperiencePool = rotate(usable(materials
+    .filter(material => material.wideExperience).flatMap(material => material.files)), seed);
   // 结尾用途是软偏好：只用非口播素材，且仍受 used、有效片段和后面的重复兜底约束。
-  const endingPool = rotate(materials
+  const endingPool = rotate(usable(materials
     .filter(material => !material.isVo && hasFormulaPlacement(material.folders, 'ending'))
-    .flatMap(material => material.files), seed);
+    .flatMap(material => material.files)), seed);
   const used = new Set<string>();
   for (const item of plan.items) {
     if (item.kind === 'shot' && !item.dropped) used.add(item.file.assetId);
@@ -301,7 +327,7 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
       let length = selected.outFrame - selected.inFrame;
       const short = need - length;
       // 多用原片也只能在有效片段以内，不能为了补半秒伸进正片结束后的口令、松懈或撤镜。
-      const usableOutFrame = timeUsToFrameFloor(Math.min(file.usableOutUs, file.durationUs), SCHEDULING_FPS);
+      const usableOutFrame = timeUsToFrameFloor(effectiveBounds(file).outUs, SCHEDULING_FPS);
       const spareTail = usableOutFrame - selected.outFrame;
       if (short > 0 && short <= BORROW_MAX_FRAMES && spareTail >= short) {
         length = need;
@@ -346,8 +372,9 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
       // 口播镜头最多放到被剪掉的倒数和口令之前；其余素材只认有效片段结尾，
       // 收尾也不能把画面伸进正片结束后的口令、松懈或撤镜。
       const limitUs = last.kind === 'vo'
-        ? Math.min(lastFile.durationUs, lastFile.speech?.tailCutStartUs ?? lastFile.durationUs)
-        : Math.min(lastFile.durationUs, lastFile.usableOutUs);
+        ? Math.min(effectiveBounds(lastFile).outUs,
+          lastFile.speech?.tailCutStartUs ?? lastFile.durationUs)
+        : effectiveBounds(lastFile).outUs;
       const available = timeUsToFrameFloor(limitUs, SCHEDULING_FPS) - microsecondsToFrames(last.sourceOutUs);
       const take = Math.max(0, Math.min(remain, available));
       if (take > 0) {

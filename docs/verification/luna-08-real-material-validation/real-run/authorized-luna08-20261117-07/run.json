@@ -1,0 +1,2259 @@
+{
+  "version": "luna08-real-run/1",
+  "runId": "luna08-20261117-07",
+  "startedAt": "2026-11-17T00:38:27.909Z",
+  "finishedAt": "2026-11-17T00:40:50.292Z",
+  "durationMs": 142383,
+  "project": {
+    "id": "b4ebab9e-fd52-46bc-9cc8-0690c2900f3c",
+    "name": "20261117-B店-LUNA08-实拍混剪-Codex7-07",
+    "batchId": "84a05d37-efc6-4f8a-9139-bf72da2cd79b",
+    "batchName": "20261117-B店-LUNA08-实拍混剪-Codex7-07"
+  },
+  "isolatedDataRoot": "I:\\实拍混剪工作台-PUIKIN\\.cache\\luna08-runs\\luna08-20261117-07",
+  "isolatedDb": {
+    "path": "I:\\实拍混剪工作台-PUIKIN\\.cache\\luna08-runs\\luna08-20261117-07\\data\\workbench.db",
+    "sha256AfterCopy": "4b2debcadc0b5156c4eea40289d272a4aa4e51a60452a687540fa8be42eed78c",
+    "usesNewProject": true,
+    "usesNewBatch": true
+  },
+  "runtimeStack": {
+    "sourcePath": "I:\\LiveMixcutData\\storage\\run\\stack.json",
+    "isolatedPath": "I:\\实拍混剪工作台-PUIKIN\\.cache\\luna08-runs\\luna08-20261117-07\\storage\\run\\stack.json",
+    "copied": true,
+    "sourceSha256": "ec876fadc4cd37753685c93b0d5f706815f2c2fef28b124647e9073fe0fff4de",
+    "isolatedSha256": "ec876fadc4cd37753685c93b0d5f706815f2c2fef28b124647e9073fe0fff4de"
+  },
+  "productionDb": {
+    "path": "I:\\LiveMixcutData\\data\\workbench.db",
+    "sizeBefore": 17809408,
+    "mtimeNsBefore": 1794822815568230100,
+    "sha256Before": "01bdf10d7886a15f1246a15dcd0dd0f68d7ab5b363c0904dc1629d0f012062a1",
+    "sizeAfter": 17809408,
+    "mtimeNsAfter": 1794822815568230100,
+    "sha256After": "01bdf10d7886a15f1246a15dcd0dd0f68d7ab5b363c0904dc1629d0f012062a1",
+    "filesBefore": {
+      "main": {
+        "path": "I:\\LiveMixcutData\\data\\workbench.db",
+        "exists": true,
+        "size": 17809408,
+        "mtimeNs": 1794822815568230100,
+        "sha256": "01bdf10d7886a15f1246a15dcd0dd0f68d7ab5b363c0904dc1629d0f012062a1"
+      },
+      "wal": {
+        "path": "I:\\LiveMixcutData\\data\\workbench.db-wal",
+        "exists": true,
+        "size": 0,
+        "mtimeNs": 1794837230891411200,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "shm": {
+        "path": "I:\\LiveMixcutData\\data\\workbench.db-shm",
+        "exists": true,
+        "size": 32768,
+        "mtimeNs": 1794875820937641500,
+        "sha256": "fd4c9fda9cd3f9ae7c962b0ddf37232294d55580e1aa165aa06129b8549389eb"
+      }
+    },
+    "filesAfter": {
+      "main": {
+        "path": "I:\\LiveMixcutData\\data\\workbench.db",
+        "exists": true,
+        "size": 17809408,
+        "mtimeNs": 1794822815568230100,
+        "sha256": "01bdf10d7886a15f1246a15dcd0dd0f68d7ab5b363c0904dc1629d0f012062a1"
+      },
+      "wal": {
+        "path": "I:\\LiveMixcutData\\data\\workbench.db-wal",
+        "exists": true,
+        "size": 0,
+        "mtimeNs": 1794837230891411200,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "shm": {
+        "path": "I:\\LiveMixcutData\\data\\workbench.db-shm",
+        "exists": true,
+        "size": 32768,
+        "mtimeNs": 1794875888463811800,
+        "sha256": "fd4c9fda9cd3f9ae7c962b0ddf37232294d55580e1aa165aa06129b8549389eb"
+      }
+    },
+    "unchanged": true
+  },
+  "destinations": {
+    "model": {
+      "configuredProvider": {
+        "id": "gpt",
+        "name": "GPT / OpenAI",
+        "type": "openai-compatible",
+        "apiStyle": "openai-compatible",
+        "baseUrl": "http://127.0.0.1:4001",
+        "model": "GPT-5-6-Luna-Standard",
+        "executionScope": "company",
+        "enabled": 1,
+        "supportsVision": 1
+      },
+      "localEndpoint": "http://127.0.0.1:4001/v1/chat/completions",
+      "upstream": {
+        "configPath": "I:\\LiveMixcutData\\config.yaml",
+        "modelName": "GPT-5-6-Luna-Standard",
+        "apiBase": "https://llm-gateway-idc.linshimuye.com/v1"
+      }
+    },
+    "asr": {
+      "configuredProvider": {
+        "id": "volc-flash-asr",
+        "name": "火山 大模型录音文件极速版识别",
+        "type": "volc-flash-asr",
+        "baseUrl": "https://openspeech.bytedance.com/api/v3/auc/bigmodel/recognize/flash",
+        "keyEnv": "CREATIVE_STUDIO_VOLC_ASR_API_KEY",
+        "resourceId": "volc.seedasr.auc",
+        "model": "bigmodel",
+        "enabled": 1,
+        "isBuiltin": 1
+      },
+      "endpoint": "https://openspeech.bytedance.com/api/v3/auc/bigmodel/recognize/flash"
+    },
+    "cos": {
+      "configured": true,
+      "domain": "chanzhong-1314313902.linshimuye.com",
+      "signHost": "chanzhong-1314313902.cos.ap-guangzhou.myqcloud.com",
+      "prefix": "ref-images/"
+    }
+  },
+  "provider": {
+    "providerId": "gpt",
+    "providerName": "GPT / OpenAI",
+    "model": "GPT-5-6-Luna-Standard",
+    "executionScope": "company",
+    "supportsImageInput": true,
+    "capacity": {
+      "source": "conservative_application_limit",
+      "imageLimit": 50,
+      "encodedByteLimit": 20971520,
+      "providerDeclaredImageLimit": null,
+      "providerDeclaredEncodedByteLimit": null
+    }
+  },
+  "speechService": {
+    "configured": true,
+    "identity": {
+      "adapterVersion": "volc-flash-asr/1",
+      "model": "volc.seedasr.auc",
+      "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+    }
+  },
+  "versions": {
+    "version": "luna08-version-manifest/1",
+    "generatedAt": "2026-11-16T18:35:14.021Z",
+    "git": {
+      "branch": "spec/luna-08",
+      "commit": "b87a8de",
+      "baseCommit": null
+    },
+    "experiment": {
+      "root": "I:\\实拍混剪工作台-PUIKIN\\outputs\\verification\\luna-boundary-refinement",
+      "modelAlias": "GPT-5-6-Luna-Standard",
+      "modelIdentityScope": "configured and returned alias, not underlying weights",
+      "coarse": "luna-coarse/1",
+      "endpointReview": "luna-edge-review/1",
+      "coarsePrompt": "luna-coarse-prompt/1",
+      "endpointPrompt": "luna-edge-prompt/1",
+      "sampling": "luna-boundary-sampling/1",
+      "motion": "luna-motion-block-ransac-partial-affine/1",
+      "parser": "luna-boundary-parser/1",
+      "asrRange": "existing-asr-speech-range/1",
+      "asrMarginUs": 200000,
+      "trimRule": "luna-reviewed-plus-one-second/2",
+      "trimEachEndSec": 1,
+      "outputFps": 25,
+      "minimumFullOutputFrames": 13,
+      "newModelCallsDuringHistoricalTrim": 0,
+      "newTranscriptionCallsDuringHistoricalTrim": 0,
+      "acceptedAnalysisCalls": 27,
+      "verifiedPromptHashes": 27,
+      "verifiedFrameHashes": {
+        "coarse": 221,
+        "dense": 550
+      }
+    },
+    "configuredProviders": [
+      {
+        "id": "gemini",
+        "name": "Gemini",
+        "type": "gemini",
+        "apiStyle": "openai-compatible",
+        "baseUrl": "https://cf.api.fan",
+        "model": "gemini-3.8-flash",
+        "enabled": 1,
+        "supportsVision": 1,
+        "executionScope": "external",
+        "hasDatabaseKey": 1,
+        "keyEnv": "GEMINI_API_KEY"
+      },
+      {
+        "id": "gpt",
+        "name": "GPT / OpenAI",
+        "type": "openai-compatible",
+        "apiStyle": "openai-compatible",
+        "baseUrl": "http://127.0.0.1:4001",
+        "model": "GPT-5-6-Luna-Standard",
+        "enabled": 1,
+        "supportsVision": 1,
+        "executionScope": "company",
+        "hasDatabaseKey": 1,
+        "keyEnv": "GPT_API_KEY"
+      },
+      {
+        "id": "kimi",
+        "name": "Kimi（月之暗面）",
+        "type": "openai-compatible",
+        "apiStyle": "openai-compatible",
+        "baseUrl": "",
+        "model": "",
+        "enabled": 0,
+        "supportsVision": 0,
+        "executionScope": "external",
+        "hasDatabaseKey": 0,
+        "keyEnv": "KIMI_API_KEY"
+      },
+      {
+        "id": "qwen",
+        "name": "通义千问",
+        "type": "openai-compatible",
+        "apiStyle": "openai-compatible",
+        "baseUrl": "",
+        "model": "",
+        "enabled": 0,
+        "supportsVision": 0,
+        "executionScope": "external",
+        "hasDatabaseKey": 0,
+        "keyEnv": "QWEN_API_KEY"
+      }
+    ],
+    "configuredAsrProviders": [
+      {
+        "id": "volc-flash-asr",
+        "name": "火山 大模型录音文件极速版识别",
+        "type": "volc-flash-asr",
+        "baseUrl": "https://openspeech.bytedance.com/api/v3/auc/bigmodel/recognize/flash",
+        "keyEnv": "CREATIVE_STUDIO_VOLC_ASR_API_KEY",
+        "resourceId": "volc.seedasr.auc",
+        "model": "bigmodel",
+        "enabled": 1
+      }
+    ],
+    "methodFileHashes": [
+      {
+        "path": "lib/media-core/luna-boundary/contracts.ts",
+        "sha256": "957a951840d0266071d676a031d963bcd26537680bc8c3afb7ff4be0ea98d6d3"
+      },
+      {
+        "path": "lib/media-core/luna-boundary/prompts.ts",
+        "sha256": "b4b9df464c9577542ef9846d089797d3297716e62d65d14131280edfe409cdf2"
+      },
+      {
+        "path": "lib/media-core/luna-boundary/sampling.ts",
+        "sha256": "35667e445085135f3059c5fd4fdc6fa1b8c3c61f2eb8110e37afd4c30b1a3259"
+      },
+      {
+        "path": "lib/media-core/luna-boundary/motion.ts",
+        "sha256": "d2f9f27d35ba6fe659851b7936a2522041ac67c0900573089cdcbbc8100273f1"
+      },
+      {
+        "path": "lib/media-core/luna-boundary/parsing.ts",
+        "sha256": "4e3402e695766ce1db313bfe19b8b19b3cc19e4fa36f2a0c10c7e5e2700c8026"
+      },
+      {
+        "path": "lib/media-core/luna-boundary/service.ts",
+        "sha256": "941bb526cc408ac24a35e9ce5bb0bfd37b21a7fa4d9853b2996bea09e28678eb"
+      },
+      {
+        "path": "lib/live-mixcut/formula/effective-boundary-decision.ts",
+        "sha256": "cd68521f5afc81bc4226adf011742e4d37477f49181a96cff4637fb0f312c3a3"
+      },
+      {
+        "path": "lib/live-mixcut/source-speech-clean.ts",
+        "sha256": "dc011c78092130cb2156101979fc9cff125b41743feb0cd46bc5525931041f6f"
+      },
+      {
+        "path": "lib/live-mixcut/formula/speech-cache.ts",
+        "sha256": "e9ed607b35fc708da97550522fe0ff4bc336a70d0e41bee9cf0ede0e921091a7"
+      },
+      {
+        "path": "lib/media-core/render-contract.ts",
+        "sha256": "cc6bee43e0fdece7792ef18dabec8d67f0dbe54046d113c0893e4c225f69b7be"
+      }
+    ],
+    "promptArtifacts": [
+      {
+        "relativePath": "S01/coarse-repeat1.request.json",
+        "size": 14024,
+        "mtimeMs": 1794812485790.145,
+        "sha256": "e7d3a165f8b4e5d7fcd096d9d722c67d82df0f8c3311a4d5516a9fe522ddc113"
+      },
+      {
+        "relativePath": "S01/coarse.request.json",
+        "size": 14024,
+        "mtimeMs": 1794812081773.6133,
+        "sha256": "e7d3a165f8b4e5d7fcd096d9d722c67d82df0f8c3311a4d5516a9fe522ddc113"
+      },
+      {
+        "relativePath": "S01/review_in-repeat1.request.json",
+        "size": 29842,
+        "mtimeMs": 1794812509852.5986,
+        "sha256": "17f4ee4cd22d427e24bc1d5a0d5ba64b96cfe15ddd519c7ceef7874a5433cb4f"
+      },
+      {
+        "relativePath": "S01/review_in.request.json",
+        "size": 29842,
+        "mtimeMs": 1794812182199.0562,
+        "sha256": "17f4ee4cd22d427e24bc1d5a0d5ba64b96cfe15ddd519c7ceef7874a5433cb4f"
+      },
+      {
+        "relativePath": "S01/review_out-repeat1.request.json",
+        "size": 30345,
+        "mtimeMs": 1794812531915.5881,
+        "sha256": "db3cff94f54c6a110452afa1770281a6b63b829a482ba468c355330520d1c04e"
+      },
+      {
+        "relativePath": "S01/review_out.request.json",
+        "size": 30345,
+        "mtimeMs": 1794812203729.1604,
+        "sha256": "db3cff94f54c6a110452afa1770281a6b63b829a482ba468c355330520d1c04e"
+      },
+      {
+        "relativePath": "S02/coarse-repeat1.request.json",
+        "size": 13058,
+        "mtimeMs": 1794812485791.147,
+        "sha256": "126dc1b5c4d273b89eec9938e3503ab7e233367b80ed9e51f21bc1b9fbc56cbc"
+      },
+      {
+        "relativePath": "S02/coarse.request.json",
+        "size": 13058,
+        "mtimeMs": 1794812182190.543,
+        "sha256": "126dc1b5c4d273b89eec9938e3503ab7e233367b80ed9e51f21bc1b9fbc56cbc"
+      },
+      {
+        "relativePath": "S02/review_in-repeat1.request.json",
+        "size": 29816,
+        "mtimeMs": 1794812510002.0166,
+        "sha256": "5a59b238f008d14b3be2bd3f990dd0fe0ccdd2f2fae144d0b8fc9d937fa45625"
+      },
+      {
+        "relativePath": "S02/review_in.request.json",
+        "size": 29816,
+        "mtimeMs": 1794812207452.1396,
+        "sha256": "5a59b238f008d14b3be2bd3f990dd0fe0ccdd2f2fae144d0b8fc9d937fa45625"
+      },
+      {
+        "relativePath": "S02/review_out-repeat1.request.json",
+        "size": 30314,
+        "mtimeMs": 1794812532536.611,
+        "sha256": "0301279195e7755cbd970a3327f7eb64a71d673814ee6bf1c8f95dcfd1eb7f78"
+      },
+      {
+        "relativePath": "S02/review_out.request.json",
+        "size": 30314,
+        "mtimeMs": 1794812233968.892,
+        "sha256": "0301279195e7755cbd970a3327f7eb64a71d673814ee6bf1c8f95dcfd1eb7f78"
+      },
+      {
+        "relativePath": "S03/coarse.request.json",
+        "size": 13971,
+        "mtimeMs": 1794812227032.644,
+        "sha256": "7a9b6f860dd34c325d98cf8bef9a390e5e0ffa9e4573e0493523d7aa75f80a3f"
+      },
+      {
+        "relativePath": "S03/review_in.request.json",
+        "size": 30128,
+        "mtimeMs": 1794812251277.4504,
+        "sha256": "7b38d2ca86744dd6b4ca75be63b549e621c2f926021ed841d1137d67adab9a7c"
+      },
+      {
+        "relativePath": "S03/review_out.request.json",
+        "size": 30605,
+        "mtimeMs": 1794812278387.6445,
+        "sha256": "1aaff489f4dcdece00020a002acdb2f07e09b88db2863d902e1414d232b37d64"
+      },
+      {
+        "relativePath": "S04/coarse.request.json",
+        "size": 11072,
+        "mtimeMs": 1794812259254.5618,
+        "sha256": "33aa18b8b9e4cef0cdd11c3fbdc431d8ca08d016b50919f3af163f2a5292d13e"
+      },
+      {
+        "relativePath": "S04/review_in.request.json",
+        "size": 29836,
+        "mtimeMs": 1794812278477.7734,
+        "sha256": "50cec8b191e879912421326c2fd9efa78979687aeb3e363bd4edb88431c0407a"
+      },
+      {
+        "relativePath": "S04/review_out.request.json",
+        "size": 29955,
+        "mtimeMs": 1794812303027.1685,
+        "sha256": "b1d7b7a2730d198aed718aa1c6fbab773b7c7bbf7d7e942b116f720852e7b828"
+      },
+      {
+        "relativePath": "S05/coarse.request.json",
+        "size": 13337,
+        "mtimeMs": 1794812303993.0862,
+        "sha256": "ffb30574807724de0ddd5b14be1b4946f8c03b59b99ce53e4c8fb642870cd1be"
+      },
+      {
+        "relativePath": "S05/review_in.request.json",
+        "size": 39217,
+        "mtimeMs": 1794812327658.9382,
+        "sha256": "9173dd006d6020af06f70d67d28de69dab84503a5a2cf00d74831942998e6bc7"
+      },
+      {
+        "relativePath": "S05/review_out.request.json",
+        "size": 31734,
+        "mtimeMs": 1794812358720.843,
+        "sha256": "2c11d12b932b39b33e6e7bf4459438fb9ba17489e5eac1f5b5e750acb980825d"
+      },
+      {
+        "relativePath": "S06/coarse.request.json",
+        "size": 11734,
+        "mtimeMs": 1794812328089.6814,
+        "sha256": "7c9c2dcb45a84feed519213e8d8d75e1cd71af5e7becb361fded7cbeb44f5ac0"
+      },
+      {
+        "relativePath": "S06/review_in.request.json",
+        "size": 34994,
+        "mtimeMs": 1794812350765.6953,
+        "sha256": "1a040ed92203596f2040fb7f2a8aa211d98b52bc1e36a36f962aad15a54c4abb"
+      },
+      {
+        "relativePath": "S06/review_out.request.json",
+        "size": 30884,
+        "mtimeMs": 1794812378232.558,
+        "sha256": "6412756a5abe28d43e306c1ec9bbe1dd3cc172248b4cc7b0f58627806f7e7629"
+      },
+      {
+        "relativePath": "S07/coarse.request.json",
+        "size": 11628,
+        "mtimeMs": 1794812384214.2568,
+        "sha256": "27805a708c882f5ba69dfeb1d5cc0640fbb95a6b34af274da216a57dfbd2bcd0"
+      },
+      {
+        "relativePath": "S07/review_in.request.json",
+        "size": 30751,
+        "mtimeMs": 1794812404126.1204,
+        "sha256": "8f3d609bf01758386f53241ce89b6633e9d74b3d2e9c8e1009d72d010e091df0"
+      },
+      {
+        "relativePath": "S07/review_out.request.json",
+        "size": 30849,
+        "mtimeMs": 1794812430349.0134,
+        "sha256": "cd32e70d2aa2deab3fc54746de4333e03af5baa36021ff61f31ecb1d11d80ccb"
+      },
+      {
+        "relativePath": "experiment-prompts.md",
+        "size": 2867,
+        "mtimeMs": 1794814772395.9124,
+        "sha256": "85c1d0020f18d9d41c495eec61d5ca99d33a3f2ba0cc7fdd2cfcb6046e8f2709"
+      }
+    ],
+    "stageArtifacts": [
+      {
+        "relativePath": "S01/coarse-repeat1.request.json",
+        "size": 14024,
+        "mtimeMs": 1794812485790.145,
+        "sha256": "e7d3a165f8b4e5d7fcd096d9d722c67d82df0f8c3311a4d5516a9fe522ddc113"
+      },
+      {
+        "relativePath": "S01/coarse-repeat1.result.json",
+        "size": 4391,
+        "mtimeMs": 1794812509842.621,
+        "sha256": "c7480f6730fb5b40e34075a3941131e3ca187e12ac0317c374dc28763f1f6775"
+      },
+      {
+        "relativePath": "S01/coarse.request.json",
+        "size": 14024,
+        "mtimeMs": 1794812081773.6133,
+        "sha256": "e7d3a165f8b4e5d7fcd096d9d722c67d82df0f8c3311a4d5516a9fe522ddc113"
+      },
+      {
+        "relativePath": "S01/coarse.result.json",
+        "size": 4614,
+        "mtimeMs": 1794812112686.1228,
+        "sha256": "64e1ebf95f645171d4c7b6ac0aa75f0322d62eef313bad6d82baf78df6715359"
+      },
+      {
+        "relativePath": "S01/review_in-repeat1.request.json",
+        "size": 29842,
+        "mtimeMs": 1794812509852.5986,
+        "sha256": "17f4ee4cd22d427e24bc1d5a0d5ba64b96cfe15ddd519c7ceef7874a5433cb4f"
+      },
+      {
+        "relativePath": "S01/review_in-repeat1.result.json",
+        "size": 4401,
+        "mtimeMs": 1794812531910.08,
+        "sha256": "0738ed9ffeabfe71a2d6eb60c5be7f3b09e21611f5df16c537fc7542307926d2"
+      },
+      {
+        "relativePath": "S01/review_in.request.json",
+        "size": 29842,
+        "mtimeMs": 1794812182199.0562,
+        "sha256": "17f4ee4cd22d427e24bc1d5a0d5ba64b96cfe15ddd519c7ceef7874a5433cb4f"
+      },
+      {
+        "relativePath": "S01/review_in.result.json",
+        "size": 4537,
+        "mtimeMs": 1794812203720.641,
+        "sha256": "11ef4ab2f2c2ed834184da609e0a940c1c4106221c6ecc8d4e4c4a97641aa109"
+      },
+      {
+        "relativePath": "S01/review_out-repeat1.request.json",
+        "size": 30345,
+        "mtimeMs": 1794812531915.5881,
+        "sha256": "db3cff94f54c6a110452afa1770281a6b63b829a482ba468c355330520d1c04e"
+      },
+      {
+        "relativePath": "S01/review_out-repeat1.result.json",
+        "size": 5434,
+        "mtimeMs": 1794812552000.645,
+        "sha256": "0d9bd57ca7d83544e79c13b643a6ee7d04b15e017362b3048066272226f02c7f"
+      },
+      {
+        "relativePath": "S01/review_out.request.json",
+        "size": 30345,
+        "mtimeMs": 1794812203729.1604,
+        "sha256": "db3cff94f54c6a110452afa1770281a6b63b829a482ba468c355330520d1c04e"
+      },
+      {
+        "relativePath": "S01/review_out.result.json",
+        "size": 5551,
+        "mtimeMs": 1794812227025.6458,
+        "sha256": "b509c86d00b125925570df17641dd06a313345f6020644250bced70f219963f3"
+      },
+      {
+        "relativePath": "S01/selected-repeat1.json",
+        "size": 274,
+        "mtimeMs": 1794812552002.5862,
+        "sha256": "e8cb5cc6ac3cbb17aeaa14f67b4fadc2628cd5e58a018c1aa2196591e76fe621"
+      },
+      {
+        "relativePath": "S01/selected.json",
+        "size": 250,
+        "mtimeMs": 1794812227026.6482,
+        "sha256": "0e86c0a5677f3d4c1e496760b210b0ea72acda1e1334a9e6d96bb5728638a0e4"
+      },
+      {
+        "relativePath": "S01/trim-range.json",
+        "size": 1629,
+        "mtimeMs": 1794814771635.7744,
+        "sha256": "417394356608ef7678e590a1a44797747d6236a0896429dabef1d920e264cbbf"
+      },
+      {
+        "relativePath": "S02/coarse-repeat1.request.json",
+        "size": 13058,
+        "mtimeMs": 1794812485791.147,
+        "sha256": "126dc1b5c4d273b89eec9938e3503ab7e233367b80ed9e51f21bc1b9fbc56cbc"
+      },
+      {
+        "relativePath": "S02/coarse-repeat1.result.json",
+        "size": 4165,
+        "mtimeMs": 1794812509996.0178,
+        "sha256": "05b3fa97965763f026ca9f4972a36079b7635a580fab0f6adddfe4e025117588"
+      },
+      {
+        "relativePath": "S02/coarse.request.json",
+        "size": 13058,
+        "mtimeMs": 1794812182190.543,
+        "sha256": "126dc1b5c4d273b89eec9938e3503ab7e233367b80ed9e51f21bc1b9fbc56cbc"
+      },
+      {
+        "relativePath": "S02/coarse.result.json",
+        "size": 3834,
+        "mtimeMs": 1794812207445.1428,
+        "sha256": "58d558813fd5ec607b6e2b1f394899697869b5973d2207ad91917d900b376d07"
+      },
+      {
+        "relativePath": "S02/review_in-repeat1.request.json",
+        "size": 29816,
+        "mtimeMs": 1794812510002.0166,
+        "sha256": "5a59b238f008d14b3be2bd3f990dd0fe0ccdd2f2fae144d0b8fc9d937fa45625"
+      },
+      {
+        "relativePath": "S02/review_in-repeat1.result.json",
+        "size": 5256,
+        "mtimeMs": 1794812532530.6094,
+        "sha256": "3b1d34ae8c2911d3468360dbfc9da03620f2c51a6b49bb04ea0c77c5af237dff"
+      },
+      {
+        "relativePath": "S02/review_in.request.json",
+        "size": 29816,
+        "mtimeMs": 1794812207452.1396,
+        "sha256": "5a59b238f008d14b3be2bd3f990dd0fe0ccdd2f2fae144d0b8fc9d937fa45625"
+      },
+      {
+        "relativePath": "S02/review_in.result.json",
+        "size": 5091,
+        "mtimeMs": 1794812233961.896,
+        "sha256": "b4d4fe34f1ecd5ff5b432b77f5c22b1d653649d67943d8753962875e186fcd6b"
+      },
+      {
+        "relativePath": "S02/review_out-repeat1.request.json",
+        "size": 30314,
+        "mtimeMs": 1794812532536.611,
+        "sha256": "0301279195e7755cbd970a3327f7eb64a71d673814ee6bf1c8f95dcfd1eb7f78"
+      },
+      {
+        "relativePath": "S02/review_out-repeat1.result.json",
+        "size": 5360,
+        "mtimeMs": 1794812557401.247,
+        "sha256": "87c95d51e7acfa0d97da280489a442cc7566d99d61881014f2517de9d243457b"
+      },
+      {
+        "relativePath": "S02/review_out.request.json",
+        "size": 30314,
+        "mtimeMs": 1794812233968.892,
+        "sha256": "0301279195e7755cbd970a3327f7eb64a71d673814ee6bf1c8f95dcfd1eb7f78"
+      },
+      {
+        "relativePath": "S02/review_out.result.json",
+        "size": 4914,
+        "mtimeMs": 1794812259243.111,
+        "sha256": "4b5c430d2d6c2c3cc5483dd20aa91f38d7dd5ee95ff778b26ae2b1cfa43a99c0"
+      },
+      {
+        "relativePath": "S02/selected-repeat1.json",
+        "size": 276,
+        "mtimeMs": 1794812557402.246,
+        "sha256": "c6c3218db65e2dd2084f0a1b725af08f035a1899cde535962578ac4406a8b399"
+      },
+      {
+        "relativePath": "S02/selected.json",
+        "size": 253,
+        "mtimeMs": 1794812259244.1104,
+        "sha256": "33db1c36473b8e4dd141df56623dd87976c2b48cb72de65fac7daef9c494fc91"
+      },
+      {
+        "relativePath": "S02/trim-range.json",
+        "size": 1602,
+        "mtimeMs": 1794814771636.776,
+        "sha256": "13f7279f5084fbe9f437d5f83cb1fa4f8663c6a600fb3af831eea80cc1f069f9"
+      },
+      {
+        "relativePath": "S03/coarse.request.json",
+        "size": 13971,
+        "mtimeMs": 1794812227032.644,
+        "sha256": "7a9b6f860dd34c325d98cf8bef9a390e5e0ffa9e4573e0493523d7aa75f80a3f"
+      },
+      {
+        "relativePath": "S03/coarse.result.json",
+        "size": 4440,
+        "mtimeMs": 1794812251269.0315,
+        "sha256": "0c5acd97cdb34b8a26b30081552930224a2c65759fdcc43fb0197ebf3d7f255c"
+      },
+      {
+        "relativePath": "S03/review_in.request.json",
+        "size": 30128,
+        "mtimeMs": 1794812251277.4504,
+        "sha256": "7b38d2ca86744dd6b4ca75be63b549e621c2f926021ed841d1137d67adab9a7c"
+      },
+      {
+        "relativePath": "S03/review_in.result.json",
+        "size": 6295,
+        "mtimeMs": 1794812278381.6443,
+        "sha256": "d0c392721a72c6b9cfdc44dbeb200c6de426c25029373e686206d5f25f55669d"
+      },
+      {
+        "relativePath": "S03/review_out.request.json",
+        "size": 30605,
+        "mtimeMs": 1794812278387.6445,
+        "sha256": "1aaff489f4dcdece00020a002acdb2f07e09b88db2863d902e1414d232b37d64"
+      },
+      {
+        "relativePath": "S03/review_out.result.json",
+        "size": 4862,
+        "mtimeMs": 1794812303987.5737,
+        "sha256": "b2a0c69100a9eaf2b412a55771c72c79d10305cf6754c594a403d42889bb5a7c"
+      },
+      {
+        "relativePath": "S03/selected.json",
+        "size": 250,
+        "mtimeMs": 1794812303988.5742,
+        "sha256": "2aaadb98bedc6853e98fd30842d3d52e67493748c0d137eed5aedfc7b3bb6a7f"
+      },
+      {
+        "relativePath": "S03/trim-range.json",
+        "size": 926,
+        "mtimeMs": 1794814771636.776,
+        "sha256": "3042a68a6190bfba7b91f026ee220cbb85cd1ea7d1d6eef550a24e58c19f0321"
+      },
+      {
+        "relativePath": "S04/coarse.request.json",
+        "size": 11072,
+        "mtimeMs": 1794812259254.5618,
+        "sha256": "33aa18b8b9e4cef0cdd11c3fbdc431d8ca08d016b50919f3af163f2a5292d13e"
+      },
+      {
+        "relativePath": "S04/coarse.result.json",
+        "size": 3870,
+        "mtimeMs": 1794812278471.7705,
+        "sha256": "6cdd967a82fa7ffaf59fd433b55039e9ed8eddf9720a76071d77d4072ae6f9a6"
+      },
+      {
+        "relativePath": "S04/review_in.request.json",
+        "size": 29836,
+        "mtimeMs": 1794812278477.7734,
+        "sha256": "50cec8b191e879912421326c2fd9efa78979687aeb3e363bd4edb88431c0407a"
+      },
+      {
+        "relativePath": "S04/review_in.result.json",
+        "size": 4002,
+        "mtimeMs": 1794812303019.644,
+        "sha256": "685f6879a55a6e4bc6ad142f84fa8c998a86ced9093528731fd6dc4795833f0a"
+      },
+      {
+        "relativePath": "S04/review_out.request.json",
+        "size": 29955,
+        "mtimeMs": 1794812303027.1685,
+        "sha256": "b1d7b7a2730d198aed718aa1c6fbab773b7c7bbf7d7e942b116f720852e7b828"
+      },
+      {
+        "relativePath": "S04/review_out.result.json",
+        "size": 5022,
+        "mtimeMs": 1794812328080.6812,
+        "sha256": "448c52824cdf26ee26f7a15afc8024804637bf78207c1fb4fe9b98ceaff82a66"
+      },
+      {
+        "relativePath": "S04/selected.json",
+        "size": 250,
+        "mtimeMs": 1794812328081.68,
+        "sha256": "c54c88cffc79e5fd8f24fd56d7a7ec7a5704d12795e95901d5c533dc21022f2a"
+      },
+      {
+        "relativePath": "S04/trim-range.json",
+        "size": 882,
+        "mtimeMs": 1794814771637.7744,
+        "sha256": "c223a59f102f394e989b53b43f6cb9f2494badbf74daedf714b7f8463723bc93"
+      },
+      {
+        "relativePath": "S05/coarse.request.json",
+        "size": 13337,
+        "mtimeMs": 1794812303993.0862,
+        "sha256": "ffb30574807724de0ddd5b14be1b4946f8c03b59b99ce53e4c8fb642870cd1be"
+      },
+      {
+        "relativePath": "S05/coarse.result.json",
+        "size": 4574,
+        "mtimeMs": 1794812327643.9387,
+        "sha256": "de661c194f79a0411dee1437d7b2557d5f230ffe3bebc9e5e70adf77d3ceed9e"
+      },
+      {
+        "relativePath": "S05/review_in.request.json",
+        "size": 39217,
+        "mtimeMs": 1794812327658.9382,
+        "sha256": "9173dd006d6020af06f70d67d28de69dab84503a5a2cf00d74831942998e6bc7"
+      },
+      {
+        "relativePath": "S05/review_in.result.json",
+        "size": 5624,
+        "mtimeMs": 1794812358712.6223,
+        "sha256": "3fe5a531151b842b4c13fa8dae6191aebd631f29e9ce4e385d174f34d355428e"
+      },
+      {
+        "relativePath": "S05/review_out.request.json",
+        "size": 31734,
+        "mtimeMs": 1794812358720.843,
+        "sha256": "2c11d12b932b39b33e6e7bf4459438fb9ba17489e5eac1f5b5e750acb980825d"
+      },
+      {
+        "relativePath": "S05/review_out.result.json",
+        "size": 5694,
+        "mtimeMs": 1794812384198.2915,
+        "sha256": "59449062bf503ca99f03699c3942ba1d50678ce70ccf2ddd7bc7e7b508a69a60"
+      },
+      {
+        "relativePath": "S05/selected.json",
+        "size": 252,
+        "mtimeMs": 1794812384200.2942,
+        "sha256": "1c3c27332a9f36cd912d297cf9b0d788e0ca1746e2e619cab2ae01203736fb03"
+      },
+      {
+        "relativePath": "S05/speech-range.json",
+        "size": 3164,
+        "mtimeMs": 1794813738178.6165,
+        "sha256": "574bb41f52bb3a88bdbb6528c956d575e0030c1f1f6f6bca22bc294c9199b281"
+      },
+      {
+        "relativePath": "S05/trim-range.json",
+        "size": 1067,
+        "mtimeMs": 1794814771637.7744,
+        "sha256": "19bc5f36098533e348d7870b8bebc1b7b62904408792e9e5988e70ceb4b0bf5b"
+      },
+      {
+        "relativePath": "S06/coarse.request.json",
+        "size": 11734,
+        "mtimeMs": 1794812328089.6814,
+        "sha256": "7c9c2dcb45a84feed519213e8d8d75e1cd71af5e7becb361fded7cbeb44f5ac0"
+      },
+      {
+        "relativePath": "S06/coarse.result.json",
+        "size": 4213,
+        "mtimeMs": 1794812350756.9988,
+        "sha256": "f22b92652f0463de78bb3ed4264c06ab698da6159395534188de8332addbebb0"
+      },
+      {
+        "relativePath": "S06/review_in.request.json",
+        "size": 34994,
+        "mtimeMs": 1794812350765.6953,
+        "sha256": "1a040ed92203596f2040fb7f2a8aa211d98b52bc1e36a36f962aad15a54c4abb"
+      },
+      {
+        "relativePath": "S06/review_in.result.json",
+        "size": 5031,
+        "mtimeMs": 1794812378224.558,
+        "sha256": "f8370f8bffa03f7e6a01f33d6727a53a7acec78bae983b5bfd1c9baa1437303b"
+      },
+      {
+        "relativePath": "S06/review_out.request.json",
+        "size": 30884,
+        "mtimeMs": 1794812378232.558,
+        "sha256": "6412756a5abe28d43e306c1ec9bbe1dd3cc172248b4cc7b0f58627806f7e7629"
+      },
+      {
+        "relativePath": "S06/review_out.result.json",
+        "size": 5482,
+        "mtimeMs": 1794812401544.2979,
+        "sha256": "656e7ff4f726f324b515faa421c9c97c096b38d1b6ed7f75b3ef8aab92a9a6cc"
+      },
+      {
+        "relativePath": "S06/selected.json",
+        "size": 252,
+        "mtimeMs": 1794812401546.2976,
+        "sha256": "0ed1f3c18e8f2efe8fcb765630448f445f9cb4c023ed999e0b16d978672824e4"
+      },
+      {
+        "relativePath": "S06/speech-range.json",
+        "size": 2425,
+        "mtimeMs": 1794813738179.6182,
+        "sha256": "d544218d5406f67e1a55af3416d4dad6b078664d8da9dbd67e13d564ae84b958"
+      },
+      {
+        "relativePath": "S06/trim-range.json",
+        "size": 1029,
+        "mtimeMs": 1794814771637.7744,
+        "sha256": "de2708131b6247000ecb0c8662ba17f07fd526dbe47e231e60a9eb124b5ff3e9"
+      },
+      {
+        "relativePath": "S07/coarse.request.json",
+        "size": 11628,
+        "mtimeMs": 1794812384214.2568,
+        "sha256": "27805a708c882f5ba69dfeb1d5cc0640fbb95a6b34af274da216a57dfbd2bcd0"
+      },
+      {
+        "relativePath": "S07/coarse.result.json",
+        "size": 4053,
+        "mtimeMs": 1794812404119.6128,
+        "sha256": "3c4cd819c6989212b971094641b526f0399462308fca6698d451660149b434d2"
+      },
+      {
+        "relativePath": "S07/review_in.request.json",
+        "size": 30751,
+        "mtimeMs": 1794812404126.1204,
+        "sha256": "8f3d609bf01758386f53241ce89b6633e9d74b3d2e9c8e1009d72d010e091df0"
+      },
+      {
+        "relativePath": "S07/review_in.result.json",
+        "size": 5985,
+        "mtimeMs": 1794812430339.6658,
+        "sha256": "6d691d1fc67a3a2458d80622fbba0d21e399f7ed0bb81a4519a59c3ed55ab936"
+      },
+      {
+        "relativePath": "S07/review_out.request.json",
+        "size": 30849,
+        "mtimeMs": 1794812430349.0134,
+        "sha256": "cd32e70d2aa2deab3fc54746de4333e03af5baa36021ff61f31ecb1d11d80ccb"
+      },
+      {
+        "relativePath": "S07/review_out.result.json",
+        "size": 5783,
+        "mtimeMs": 1794812456515.0889,
+        "sha256": "ff6abc0f6327cff1fbb29d65f7abe11461e1a1914358b9b7859aed2afe4b9a8a"
+      },
+      {
+        "relativePath": "S07/selected.json",
+        "size": 252,
+        "mtimeMs": 1794812456516.0894,
+        "sha256": "a3f84ffa8d6dceeea59ad546b02d8d80e2a9bb02df35474514965fbc6fab2e59"
+      },
+      {
+        "relativePath": "S07/speech-range.json",
+        "size": 2781,
+        "mtimeMs": 1794813738180.6404,
+        "sha256": "502cbf1e8ee83cca905e5a1d871d66d8247b5b5b85f0e050cc9c7761739ccc1c"
+      },
+      {
+        "relativePath": "S07/trim-range.json",
+        "size": 926,
+        "mtimeMs": 1794814771638.774,
+        "sha256": "81f6ba4b1e06cc2919874fea8d3fd51c23443e9a160357dd5fb0fa47134d9fe3"
+      }
+    ],
+    "allArtifactHashes": [
+      {
+        "relativePath": "S01/audit-tail.jpg",
+        "size": 205684,
+        "mtimeMs": 1794812484152.0151,
+        "sha256": "97d5b9b36d02347f7595315296adebc0e31bef954fba6ebeb3950318c9a3a59b"
+      },
+      {
+        "relativePath": "S01/coarse-repeat1.request.json",
+        "size": 14024,
+        "mtimeMs": 1794812485790.145,
+        "sha256": "e7d3a165f8b4e5d7fcd096d9d722c67d82df0f8c3311a4d5516a9fe522ddc113"
+      },
+      {
+        "relativePath": "S01/coarse-repeat1.result.json",
+        "size": 4391,
+        "mtimeMs": 1794812509842.621,
+        "sha256": "c7480f6730fb5b40e34075a3941131e3ca187e12ac0317c374dc28763f1f6775"
+      },
+      {
+        "relativePath": "S01/coarse.request.json",
+        "size": 14024,
+        "mtimeMs": 1794812081773.6133,
+        "sha256": "e7d3a165f8b4e5d7fcd096d9d722c67d82df0f8c3311a4d5516a9fe522ddc113"
+      },
+      {
+        "relativePath": "S01/coarse.result.json",
+        "size": 4614,
+        "mtimeMs": 1794812112686.1228,
+        "sha256": "64e1ebf95f645171d4c7b6ac0aa75f0322d62eef313bad6d82baf78df6715359"
+      },
+      {
+        "relativePath": "S01/media.json",
+        "size": 65954,
+        "mtimeMs": 1794811953372.5586,
+        "sha256": "f6af29ae50e1029e09192630650de13ceddd51a50b8725626a0da8f0d0c96778"
+      },
+      {
+        "relativePath": "S01/preview-coarse.json",
+        "size": 258,
+        "mtimeMs": 1794812549787.6355,
+        "sha256": "cfc98ca6d73300c69ef4fcea73159937bbefede46614ef9badc29350ff4f0657"
+      },
+      {
+        "relativePath": "S01/preview-coarse.mp4",
+        "size": 1354673,
+        "mtimeMs": 1794812549250.5427,
+        "sha256": "818c18d89bbc8a52b72dc7acce2e697db62b4af72abdddd4df6b2eba2f017949"
+      },
+      {
+        "relativePath": "S01/preview-manual.json",
+        "size": 260,
+        "mtimeMs": 1794812552449.4287,
+        "sha256": "e5d5dbeaf5f831f8ceae687bb1928a6b9cb765f8e2f6edca935b0426bc39d162"
+      },
+      {
+        "relativePath": "S01/preview-manual.mp4",
+        "size": 983563,
+        "mtimeMs": 1794812552138.641,
+        "sha256": "888f33f445fa3706718d1d870124c96e8e94b95149c482665c1ac3d5834f0502"
+      },
+      {
+        "relativePath": "S01/preview-refined.json",
+        "size": 256,
+        "mtimeMs": 1794812549473.6594,
+        "sha256": "05cca87143eedc24986d0a00b6aba854e8dde7fa50494ade34d0fd4944a4d6eb"
+      },
+      {
+        "relativePath": "S01/preview-refined.mp4",
+        "size": 1250309,
+        "mtimeMs": 1794812549013.6514,
+        "sha256": "05562d6300dfa7542e8e06e5750eb57eadf184dd5ba56a75edeb6a7991b53c23"
+      },
+      {
+        "relativePath": "S01/preview-trim.json",
+        "size": 256,
+        "mtimeMs": 1794814575298.3545,
+        "sha256": "7617160cc23e65f3404b0d324bf8035a0f52cb031e083a9ad5d180ef8698d4ea"
+      },
+      {
+        "relativePath": "S01/preview-trim.mp4",
+        "size": 949759,
+        "mtimeMs": 1794814574991.553,
+        "sha256": "66c3ce81c6f22e5e8680f4104d4a79a3f518ed2b3050cadffeb9b071c5692843"
+      },
+      {
+        "relativePath": "S01/review_in-repeat1.request.json",
+        "size": 29842,
+        "mtimeMs": 1794812509852.5986,
+        "sha256": "17f4ee4cd22d427e24bc1d5a0d5ba64b96cfe15ddd519c7ceef7874a5433cb4f"
+      },
+      {
+        "relativePath": "S01/review_in-repeat1.result.json",
+        "size": 4401,
+        "mtimeMs": 1794812531910.08,
+        "sha256": "0738ed9ffeabfe71a2d6eb60c5be7f3b09e21611f5df16c537fc7542307926d2"
+      },
+      {
+        "relativePath": "S01/review_in.request.json",
+        "size": 29842,
+        "mtimeMs": 1794812182199.0562,
+        "sha256": "17f4ee4cd22d427e24bc1d5a0d5ba64b96cfe15ddd519c7ceef7874a5433cb4f"
+      },
+      {
+        "relativePath": "S01/review_in.result.json",
+        "size": 4537,
+        "mtimeMs": 1794812203720.641,
+        "sha256": "11ef4ab2f2c2ed834184da609e0a940c1c4106221c6ecc8d4e4c4a97641aa109"
+      },
+      {
+        "relativePath": "S01/review_out-repeat1.request.json",
+        "size": 30345,
+        "mtimeMs": 1794812531915.5881,
+        "sha256": "db3cff94f54c6a110452afa1770281a6b63b829a482ba468c355330520d1c04e"
+      },
+      {
+        "relativePath": "S01/review_out-repeat1.result.json",
+        "size": 5434,
+        "mtimeMs": 1794812552000.645,
+        "sha256": "0d9bd57ca7d83544e79c13b643a6ee7d04b15e017362b3048066272226f02c7f"
+      },
+      {
+        "relativePath": "S01/review_out.request.json",
+        "size": 30345,
+        "mtimeMs": 1794812203729.1604,
+        "sha256": "db3cff94f54c6a110452afa1770281a6b63b829a482ba468c355330520d1c04e"
+      },
+      {
+        "relativePath": "S01/review_out.result.json",
+        "size": 5551,
+        "mtimeMs": 1794812227025.6458,
+        "sha256": "b509c86d00b125925570df17641dd06a313345f6020644250bced70f219963f3"
+      },
+      {
+        "relativePath": "S01/selected-repeat1.json",
+        "size": 274,
+        "mtimeMs": 1794812552002.5862,
+        "sha256": "e8cb5cc6ac3cbb17aeaa14f67b4fadc2628cd5e58a018c1aa2196591e76fe621"
+      },
+      {
+        "relativePath": "S01/selected.json",
+        "size": 250,
+        "mtimeMs": 1794812227026.6482,
+        "sha256": "0e86c0a5677f3d4c1e496760b210b0ea72acda1e1334a9e6d96bb5728638a0e4"
+      },
+      {
+        "relativePath": "S01/trim-range.json",
+        "size": 1629,
+        "mtimeMs": 1794814771635.7744,
+        "sha256": "417394356608ef7678e590a1a44797747d6236a0896429dabef1d920e264cbbf"
+      },
+      {
+        "relativePath": "S02/audit-tail.jpg",
+        "size": 302935,
+        "mtimeMs": 1794812484289.0894,
+        "sha256": "322c523129be2e961b5261469edd7b851e6af228d5320f02bf1fbec7c6f69167"
+      },
+      {
+        "relativePath": "S02/coarse-repeat1.request.json",
+        "size": 13058,
+        "mtimeMs": 1794812485791.147,
+        "sha256": "126dc1b5c4d273b89eec9938e3503ab7e233367b80ed9e51f21bc1b9fbc56cbc"
+      },
+      {
+        "relativePath": "S02/coarse-repeat1.result.json",
+        "size": 4165,
+        "mtimeMs": 1794812509996.0178,
+        "sha256": "05b3fa97965763f026ca9f4972a36079b7635a580fab0f6adddfe4e025117588"
+      },
+      {
+        "relativePath": "S02/coarse.request.json",
+        "size": 13058,
+        "mtimeMs": 1794812182190.543,
+        "sha256": "126dc1b5c4d273b89eec9938e3503ab7e233367b80ed9e51f21bc1b9fbc56cbc"
+      },
+      {
+        "relativePath": "S02/coarse.result.json",
+        "size": 3834,
+        "mtimeMs": 1794812207445.1428,
+        "sha256": "58d558813fd5ec607b6e2b1f394899697869b5973d2207ad91917d900b376d07"
+      },
+      {
+        "relativePath": "S02/media.json",
+        "size": 62393,
+        "mtimeMs": 1794811953355.5554,
+        "sha256": "6eb60e36eb8ae24578e2f7e14dd06b2767f0b96cb081312fe4891035f597e029"
+      },
+      {
+        "relativePath": "S02/preview-coarse.json",
+        "size": 262,
+        "mtimeMs": 1794812553084.767,
+        "sha256": "0dd9a9eeb25dc71fd9d4a40cf26f2c71b79b732d3d06ca0ebf6e034fe58caec1"
+      },
+      {
+        "relativePath": "S02/preview-coarse.mp4",
+        "size": 1460305,
+        "mtimeMs": 1794812552762.4707,
+        "sha256": "b9fc8d337fe6688c45566c1afb291d507b68b7a561c29f677dc5cd108c3e4f5f"
+      },
+      {
+        "relativePath": "S02/preview-manual.json",
+        "size": 258,
+        "mtimeMs": 1794812555136.535,
+        "sha256": "38fffa25626df40672fdc358cb1bdda5d4116a35724b85db544b0cc66d701fb2"
+      },
+      {
+        "relativePath": "S02/preview-manual.mp4",
+        "size": 880219,
+        "mtimeMs": 1794812554787.1472,
+        "sha256": "f2c9c8260aab8a9e6a8aa5bde8fcdf6cf78317e2ea479940b55301c3b47c69a6"
+      },
+      {
+        "relativePath": "S02/preview-refined.json",
+        "size": 264,
+        "mtimeMs": 1794812554987.4585,
+        "sha256": "43d06671572b04299ada1ed20c3bcbc4ddda2f565b4994d307edb651ac550c0e"
+      },
+      {
+        "relativePath": "S02/preview-refined.mp4",
+        "size": 1176660,
+        "mtimeMs": 1794812554655.1829,
+        "sha256": "e262412a45b8574b64cfe3ef9923bf0943afa58e5602090d278ad0421c52d1c4"
+      },
+      {
+        "relativePath": "S02/preview-trim.json",
+        "size": 258,
+        "mtimeMs": 1794814574982.0376,
+        "sha256": "11f6e4bdfd263ba81973ed28707962cbfc44a90055642723ad5550de24312db7"
+      },
+      {
+        "relativePath": "S02/preview-trim.mp4",
+        "size": 872066,
+        "mtimeMs": 1794814574665.362,
+        "sha256": "f8ff9e9a68144166cc7c57267213c057078dfc6cc729b0e68de7d56190cfeb9d"
+      },
+      {
+        "relativePath": "S02/review_in-repeat1.request.json",
+        "size": 29816,
+        "mtimeMs": 1794812510002.0166,
+        "sha256": "5a59b238f008d14b3be2bd3f990dd0fe0ccdd2f2fae144d0b8fc9d937fa45625"
+      },
+      {
+        "relativePath": "S02/review_in-repeat1.result.json",
+        "size": 5256,
+        "mtimeMs": 1794812532530.6094,
+        "sha256": "3b1d34ae8c2911d3468360dbfc9da03620f2c51a6b49bb04ea0c77c5af237dff"
+      },
+      {
+        "relativePath": "S02/review_in.request.json",
+        "size": 29816,
+        "mtimeMs": 1794812207452.1396,
+        "sha256": "5a59b238f008d14b3be2bd3f990dd0fe0ccdd2f2fae144d0b8fc9d937fa45625"
+      },
+      {
+        "relativePath": "S02/review_in.result.json",
+        "size": 5091,
+        "mtimeMs": 1794812233961.896,
+        "sha256": "b4d4fe34f1ecd5ff5b432b77f5c22b1d653649d67943d8753962875e186fcd6b"
+      },
+      {
+        "relativePath": "S02/review_out-repeat1.request.json",
+        "size": 30314,
+        "mtimeMs": 1794812532536.611,
+        "sha256": "0301279195e7755cbd970a3327f7eb64a71d673814ee6bf1c8f95dcfd1eb7f78"
+      },
+      {
+        "relativePath": "S02/review_out-repeat1.result.json",
+        "size": 5360,
+        "mtimeMs": 1794812557401.247,
+        "sha256": "87c95d51e7acfa0d97da280489a442cc7566d99d61881014f2517de9d243457b"
+      },
+      {
+        "relativePath": "S02/review_out.request.json",
+        "size": 30314,
+        "mtimeMs": 1794812233968.892,
+        "sha256": "0301279195e7755cbd970a3327f7eb64a71d673814ee6bf1c8f95dcfd1eb7f78"
+      },
+      {
+        "relativePath": "S02/review_out.result.json",
+        "size": 4914,
+        "mtimeMs": 1794812259243.111,
+        "sha256": "4b5c430d2d6c2c3cc5483dd20aa91f38d7dd5ee95ff778b26ae2b1cfa43a99c0"
+      },
+      {
+        "relativePath": "S02/selected-repeat1.json",
+        "size": 276,
+        "mtimeMs": 1794812557402.246,
+        "sha256": "c6c3218db65e2dd2084f0a1b725af08f035a1899cde535962578ac4406a8b399"
+      },
+      {
+        "relativePath": "S02/selected.json",
+        "size": 253,
+        "mtimeMs": 1794812259244.1104,
+        "sha256": "33db1c36473b8e4dd141df56623dd87976c2b48cb72de65fac7daef9c494fc91"
+      },
+      {
+        "relativePath": "S02/trim-range.json",
+        "size": 1602,
+        "mtimeMs": 1794814771636.776,
+        "sha256": "13f7279f5084fbe9f437d5f83cb1fa4f8663c6a600fb3af831eea80cc1f069f9"
+      },
+      {
+        "relativePath": "S03/coarse.request.json",
+        "size": 13971,
+        "mtimeMs": 1794812227032.644,
+        "sha256": "7a9b6f860dd34c325d98cf8bef9a390e5e0ffa9e4573e0493523d7aa75f80a3f"
+      },
+      {
+        "relativePath": "S03/coarse.result.json",
+        "size": 4440,
+        "mtimeMs": 1794812251269.0315,
+        "sha256": "0c5acd97cdb34b8a26b30081552930224a2c65759fdcc43fb0197ebf3d7f255c"
+      },
+      {
+        "relativePath": "S03/media.json",
+        "size": 65616,
+        "mtimeMs": 1794811960980.1167,
+        "sha256": "37d2a2d0df83b0111edd12692fa1dcb9fce7ee8ef8e3473ce6cd3d663bfbb791"
+      },
+      {
+        "relativePath": "S03/preview-coarse.json",
+        "size": 266,
+        "mtimeMs": 1794812558798.4905,
+        "sha256": "590f04b56a25e44ef26bc4c8dbdd8d57fbdce208c4dabd093fa616d8b3fe6e8b"
+      },
+      {
+        "relativePath": "S03/preview-coarse.mp4",
+        "size": 1751852,
+        "mtimeMs": 1794812558448.6802,
+        "sha256": "f63b0159638d03a82fc7de7d56fb5b9359b866a0d7f11e066b9e9d8538131705"
+      },
+      {
+        "relativePath": "S03/preview-refined.json",
+        "size": 256,
+        "mtimeMs": 1794812558892.554,
+        "sha256": "f962365867d2d74e2db304dce8e4427d88d67ed30d0198e0c100fc40df29c29c"
+      },
+      {
+        "relativePath": "S03/preview-refined.mp4",
+        "size": 1728743,
+        "mtimeMs": 1794812558524.5127,
+        "sha256": "184865ad3b9e832b2f5c1ada00b93e0649c9e29370806548b553e660835590fb"
+      },
+      {
+        "relativePath": "S03/preview-trim.json",
+        "size": 256,
+        "mtimeMs": 1794814577888.671,
+        "sha256": "f400b2d1ed687416705ea1ea0416e71ce70a48d33e2f9257d096401fe4d88678"
+      },
+      {
+        "relativePath": "S03/preview-trim.mp4",
+        "size": 1347265,
+        "mtimeMs": 1794814577587.491,
+        "sha256": "71a67743ee4f89eb8c80026957db64e91124c3070d58622c01ec4ecb3c954bbc"
+      },
+      {
+        "relativePath": "S03/review_in.request.json",
+        "size": 30128,
+        "mtimeMs": 1794812251277.4504,
+        "sha256": "7b38d2ca86744dd6b4ca75be63b549e621c2f926021ed841d1137d67adab9a7c"
+      },
+      {
+        "relativePath": "S03/review_in.result.json",
+        "size": 6295,
+        "mtimeMs": 1794812278381.6443,
+        "sha256": "d0c392721a72c6b9cfdc44dbeb200c6de426c25029373e686206d5f25f55669d"
+      },
+      {
+        "relativePath": "S03/review_out.request.json",
+        "size": 30605,
+        "mtimeMs": 1794812278387.6445,
+        "sha256": "1aaff489f4dcdece00020a002acdb2f07e09b88db2863d902e1414d232b37d64"
+      },
+      {
+        "relativePath": "S03/review_out.result.json",
+        "size": 4862,
+        "mtimeMs": 1794812303987.5737,
+        "sha256": "b2a0c69100a9eaf2b412a55771c72c79d10305cf6754c594a403d42889bb5a7c"
+      },
+      {
+        "relativePath": "S03/selected.json",
+        "size": 250,
+        "mtimeMs": 1794812303988.5742,
+        "sha256": "2aaadb98bedc6853e98fd30842d3d52e67493748c0d137eed5aedfc7b3bb6a7f"
+      },
+      {
+        "relativePath": "S03/trim-range.json",
+        "size": 926,
+        "mtimeMs": 1794814771636.776,
+        "sha256": "3042a68a6190bfba7b91f026ee220cbb85cd1ea7d1d6eef550a24e58c19f0321"
+      },
+      {
+        "relativePath": "S04/audit-tail.jpg",
+        "size": 148855,
+        "mtimeMs": 1794812484347.0908,
+        "sha256": "3cc93c91e37b842a69450230b78551d2a289136cdb47b524c7e6525b9198192d"
+      },
+      {
+        "relativePath": "S04/coarse.request.json",
+        "size": 11072,
+        "mtimeMs": 1794812259254.5618,
+        "sha256": "33aa18b8b9e4cef0cdd11c3fbdc431d8ca08d016b50919f3af163f2a5292d13e"
+      },
+      {
+        "relativePath": "S04/coarse.result.json",
+        "size": 3870,
+        "mtimeMs": 1794812278471.7705,
+        "sha256": "6cdd967a82fa7ffaf59fd433b55039e9ed8eddf9720a76071d77d4072ae6f9a6"
+      },
+      {
+        "relativePath": "S04/media.json",
+        "size": 49658,
+        "mtimeMs": 1794811960367.567,
+        "sha256": "4973e5a778d7fe886210cb512aa91f7723f7fef3db6b5034643243a8a99e8545"
+      },
+      {
+        "relativePath": "S04/preview-coarse.json",
+        "size": 266,
+        "mtimeMs": 1794812561829.5315,
+        "sha256": "10c441192ca164ff5167f2a88848362e0c2988364411b802b08895b0390cbc78"
+      },
+      {
+        "relativePath": "S04/preview-coarse.mp4",
+        "size": 1360808,
+        "mtimeMs": 1794812561497.356,
+        "sha256": "9c7625574ab3543bfe05587abf91b387380cb933702f02d31b9bc2e5e3e29fc4"
+      },
+      {
+        "relativePath": "S04/preview-refined.json",
+        "size": 256,
+        "mtimeMs": 1794812561782.255,
+        "sha256": "996876a06a0e951c3dc024a065e07e54e8fd9cfc8df5135af011ddf0a1d27c1d"
+      },
+      {
+        "relativePath": "S04/preview-refined.mp4",
+        "size": 1300708,
+        "mtimeMs": 1794812561452.3064,
+        "sha256": "d5eb6c7a96d1e27e294c05b198c3424ddc1a8e1982e242b4d52e9503462b66eb"
+      },
+      {
+        "relativePath": "S04/preview-trim.json",
+        "size": 256,
+        "mtimeMs": 1794814577452.8496,
+        "sha256": "de5ac07151429e21030c0d087ab0d964c448d45e6a25a6e02e1781c73c5b1827"
+      },
+      {
+        "relativePath": "S04/preview-trim.mp4",
+        "size": 946749,
+        "mtimeMs": 1794814577169.221,
+        "sha256": "2ab92d5c0c828e34e2f7874cbb48ee3ac72b3b3b92afa3cf68fd0d88ba4d5287"
+      },
+      {
+        "relativePath": "S04/review_in.request.json",
+        "size": 29836,
+        "mtimeMs": 1794812278477.7734,
+        "sha256": "50cec8b191e879912421326c2fd9efa78979687aeb3e363bd4edb88431c0407a"
+      },
+      {
+        "relativePath": "S04/review_in.result.json",
+        "size": 4002,
+        "mtimeMs": 1794812303019.644,
+        "sha256": "685f6879a55a6e4bc6ad142f84fa8c998a86ced9093528731fd6dc4795833f0a"
+      },
+      {
+        "relativePath": "S04/review_out.request.json",
+        "size": 29955,
+        "mtimeMs": 1794812303027.1685,
+        "sha256": "b1d7b7a2730d198aed718aa1c6fbab773b7c7bbf7d7e942b116f720852e7b828"
+      },
+      {
+        "relativePath": "S04/review_out.result.json",
+        "size": 5022,
+        "mtimeMs": 1794812328080.6812,
+        "sha256": "448c52824cdf26ee26f7a15afc8024804637bf78207c1fb4fe9b98ceaff82a66"
+      },
+      {
+        "relativePath": "S04/selected.json",
+        "size": 250,
+        "mtimeMs": 1794812328081.68,
+        "sha256": "c54c88cffc79e5fd8f24fd56d7a7ec7a5704d12795e95901d5c533dc21022f2a"
+      },
+      {
+        "relativePath": "S04/trim-range.json",
+        "size": 882,
+        "mtimeMs": 1794814771637.7744,
+        "sha256": "c223a59f102f394e989b53b43f6cb9f2494badbf74daedf714b7f8463723bc93"
+      },
+      {
+        "relativePath": "S05/audit-head.jpg",
+        "size": 464121,
+        "mtimeMs": 1794812484528.819,
+        "sha256": "426216c9a0fbd6635260b4fe8510ecddb3fd85189f9dcf3eb3395bddd42d3d5a"
+      },
+      {
+        "relativePath": "S05/coarse.request.json",
+        "size": 13337,
+        "mtimeMs": 1794812303993.0862,
+        "sha256": "ffb30574807724de0ddd5b14be1b4946f8c03b59b99ce53e4c8fb642870cd1be"
+      },
+      {
+        "relativePath": "S05/coarse.result.json",
+        "size": 4574,
+        "mtimeMs": 1794812327643.9387,
+        "sha256": "de661c194f79a0411dee1437d7b2557d5f230ffe3bebc9e5e70adf77d3ceed9e"
+      },
+      {
+        "relativePath": "S05/media.json",
+        "size": 57772,
+        "mtimeMs": 1794811962733.652,
+        "sha256": "6a7f2c552af5cefa98c6561567153af456b6958626b076dd9d4b5cdd7054604e"
+      },
+      {
+        "relativePath": "S05/preview-coarse.json",
+        "size": 261,
+        "mtimeMs": 1794812562991.5737,
+        "sha256": "83e6c36837049a84b4551afe3ab3bd2cbacd1c44c96333b1eb97b26be43dc875"
+      },
+      {
+        "relativePath": "S05/preview-coarse.mp4",
+        "size": 446850,
+        "mtimeMs": 1794812562728.3135,
+        "sha256": "f2ad8abf315f83e9ab035ef69465a0c197a86dacea1ee2ad9d88b3db4d33b9fa"
+      },
+      {
+        "relativePath": "S05/preview-refined.json",
+        "size": 258,
+        "mtimeMs": 1794812563251.0234,
+        "sha256": "5190d2a11c46d9f0a249302c5af9269d0d32e1795337ac2c8586ef78fdbcfc48"
+      },
+      {
+        "relativePath": "S05/preview-refined.mp4",
+        "size": 607447,
+        "mtimeMs": 1794812562976.064,
+        "sha256": "812a832f6dec04cfd2b4a20d6a5c18a8b11cff9b1fb2a3cdfa45973bd9725dd9"
+      },
+      {
+        "relativePath": "S05/preview-speech.json",
+        "size": 260,
+        "mtimeMs": 1794813907519.9949,
+        "sha256": "eeb05c5a1e79f9a30a3d0bfda62d209f2fd67dc75639615b1026178c4809fb99"
+      },
+      {
+        "relativePath": "S05/preview-speech.mp4",
+        "size": 385870,
+        "mtimeMs": 1794813907209.339,
+        "sha256": "95e860f118171273803c1124d9faf78c21cdec9a97b36c536aae6c3014291961"
+      },
+      {
+        "relativePath": "S05/review_in.request.json",
+        "size": 39217,
+        "mtimeMs": 1794812327658.9382,
+        "sha256": "9173dd006d6020af06f70d67d28de69dab84503a5a2cf00d74831942998e6bc7"
+      },
+      {
+        "relativePath": "S05/review_in.result.json",
+        "size": 5624,
+        "mtimeMs": 1794812358712.6223,
+        "sha256": "3fe5a531151b842b4c13fa8dae6191aebd631f29e9ce4e385d174f34d355428e"
+      },
+      {
+        "relativePath": "S05/review_out.request.json",
+        "size": 31734,
+        "mtimeMs": 1794812358720.843,
+        "sha256": "2c11d12b932b39b33e6e7bf4459438fb9ba17489e5eac1f5b5e750acb980825d"
+      },
+      {
+        "relativePath": "S05/review_out.result.json",
+        "size": 5694,
+        "mtimeMs": 1794812384198.2915,
+        "sha256": "59449062bf503ca99f03699c3942ba1d50678ce70ccf2ddd7bc7e7b508a69a60"
+      },
+      {
+        "relativePath": "S05/selected.json",
+        "size": 252,
+        "mtimeMs": 1794812384200.2942,
+        "sha256": "1c3c27332a9f36cd912d297cf9b0d788e0ca1746e2e619cab2ae01203736fb03"
+      },
+      {
+        "relativePath": "S05/speech-range.json",
+        "size": 3164,
+        "mtimeMs": 1794813738178.6165,
+        "sha256": "574bb41f52bb3a88bdbb6528c956d575e0030c1f1f6f6bca22bc294c9199b281"
+      },
+      {
+        "relativePath": "S05/trim-range.json",
+        "size": 1067,
+        "mtimeMs": 1794814771637.7744,
+        "sha256": "19bc5f36098533e348d7870b8bebc1b7b62904408792e9e5988e70ceb4b0bf5b"
+      },
+      {
+        "relativePath": "S06/coarse.request.json",
+        "size": 11734,
+        "mtimeMs": 1794812328089.6814,
+        "sha256": "7c9c2dcb45a84feed519213e8d8d75e1cd71af5e7becb361fded7cbeb44f5ac0"
+      },
+      {
+        "relativePath": "S06/coarse.result.json",
+        "size": 4213,
+        "mtimeMs": 1794812350756.9988,
+        "sha256": "f22b92652f0463de78bb3ed4264c06ab698da6159395534188de8332addbebb0"
+      },
+      {
+        "relativePath": "S06/media.json",
+        "size": 50434,
+        "mtimeMs": 1794811963147.1587,
+        "sha256": "b3a906d95142a1ca6081d109bf1dcd8b85819cf0618fe9e19de5906ac4e334d9"
+      },
+      {
+        "relativePath": "S06/preview-coarse.json",
+        "size": 261,
+        "mtimeMs": 1794812564301.937,
+        "sha256": "eb474a530ec8767db7f29ea608d48358ea30f091d3a5d895602ea3421c06b84e"
+      },
+      {
+        "relativePath": "S06/preview-coarse.mp4",
+        "size": 481771,
+        "mtimeMs": 1794812564022.7522,
+        "sha256": "1c097ed2fe38c86ff4e3ab4220dba8c28927528d57dbcb0f9ccc948a64791a96"
+      },
+      {
+        "relativePath": "S06/preview-refined.json",
+        "size": 258,
+        "mtimeMs": 1794812564515.876,
+        "sha256": "66d3ecd028d20db02bd9f12c30ab89cd62647ace1dab90880a08eeb227695bfb"
+      },
+      {
+        "relativePath": "S06/preview-refined.mp4",
+        "size": 447408,
+        "mtimeMs": 1794812564215.8755,
+        "sha256": "37c19ee8e20aa3801a3277830fb4b92a60e72fbb7fbfcfbef1df967ce99c83f8"
+      },
+      {
+        "relativePath": "S06/preview-speech.json",
+        "size": 261,
+        "mtimeMs": 1794813907460.9014,
+        "sha256": "42f36f1a43e60e4b69356d2a68882c9a7f3a01e5ff15ed38c55da9c260b1e7ed"
+      },
+      {
+        "relativePath": "S06/preview-speech.mp4",
+        "size": 336893,
+        "mtimeMs": 1794813907125.0427,
+        "sha256": "8ba202ce7a100e2204f2600f58bf787f47c2ccda7feec74dac92625f7bc38170"
+      },
+      {
+        "relativePath": "S06/review_in.request.json",
+        "size": 34994,
+        "mtimeMs": 1794812350765.6953,
+        "sha256": "1a040ed92203596f2040fb7f2a8aa211d98b52bc1e36a36f962aad15a54c4abb"
+      },
+      {
+        "relativePath": "S06/review_in.result.json",
+        "size": 5031,
+        "mtimeMs": 1794812378224.558,
+        "sha256": "f8370f8bffa03f7e6a01f33d6727a53a7acec78bae983b5bfd1c9baa1437303b"
+      },
+      {
+        "relativePath": "S06/review_out.request.json",
+        "size": 30884,
+        "mtimeMs": 1794812378232.558,
+        "sha256": "6412756a5abe28d43e306c1ec9bbe1dd3cc172248b4cc7b0f58627806f7e7629"
+      },
+      {
+        "relativePath": "S06/review_out.result.json",
+        "size": 5482,
+        "mtimeMs": 1794812401544.2979,
+        "sha256": "656e7ff4f726f324b515faa421c9c97c096b38d1b6ed7f75b3ef8aab92a9a6cc"
+      },
+      {
+        "relativePath": "S06/selected.json",
+        "size": 252,
+        "mtimeMs": 1794812401546.2976,
+        "sha256": "0ed1f3c18e8f2efe8fcb765630448f445f9cb4c023ed999e0b16d978672824e4"
+      },
+      {
+        "relativePath": "S06/speech-range.json",
+        "size": 2425,
+        "mtimeMs": 1794813738179.6182,
+        "sha256": "d544218d5406f67e1a55af3416d4dad6b078664d8da9dbd67e13d564ae84b958"
+      },
+      {
+        "relativePath": "S06/trim-range.json",
+        "size": 1029,
+        "mtimeMs": 1794814771637.7744,
+        "sha256": "de2708131b6247000ecb0c8662ba17f07fd526dbe47e231e60a9eb124b5ff3e9"
+      },
+      {
+        "relativePath": "S07/audit-head.jpg",
+        "size": 327709,
+        "mtimeMs": 1794812484657.8643,
+        "sha256": "74b33205249dbb647096c23c4e27a5e6de3b09778ea011a06845040d43fc337b"
+      },
+      {
+        "relativePath": "S07/coarse.request.json",
+        "size": 11628,
+        "mtimeMs": 1794812384214.2568,
+        "sha256": "27805a708c882f5ba69dfeb1d5cc0640fbb95a6b34af274da216a57dfbd2bcd0"
+      },
+      {
+        "relativePath": "S07/coarse.result.json",
+        "size": 4053,
+        "mtimeMs": 1794812404119.6128,
+        "sha256": "3c4cd819c6989212b971094641b526f0399462308fca6698d451660149b434d2"
+      },
+      {
+        "relativePath": "S07/media.json",
+        "size": 50310,
+        "mtimeMs": 1794811964247.9836,
+        "sha256": "4a1d6a130fcfe64bd28284c0ea715f0358da6cbe6b913714ce91ccfa58962357"
+      },
+      {
+        "relativePath": "S07/preview-coarse.json",
+        "size": 260,
+        "mtimeMs": 1794812565803.2314,
+        "sha256": "41d7225c535d05fe52d00f4b7b2bc3308d711ddd34ace1dc25a4f3967e279133"
+      },
+      {
+        "relativePath": "S07/preview-coarse.mp4",
+        "size": 623208,
+        "mtimeMs": 1794812565481.267,
+        "sha256": "4849aaa43806a163874e187f43d19d694e225f343e7317dce3e5e43fab346fe1"
+      },
+      {
+        "relativePath": "S07/preview-refined.json",
+        "size": 258,
+        "mtimeMs": 1794812566084.2585,
+        "sha256": "a95463a7f14725826147c37499562e820f3784e36a77c800eaaf61978353992f"
+      },
+      {
+        "relativePath": "S07/preview-refined.mp4",
+        "size": 646249,
+        "mtimeMs": 1794812565773.2307,
+        "sha256": "1adb63a1748efffb4f9208b965e25098f463e137a7b21d80595a49e933f334a6"
+      },
+      {
+        "relativePath": "S07/preview-speech.json",
+        "size": 260,
+        "mtimeMs": 1794813908515.6653,
+        "sha256": "9bc71a063f941f08e8e18a328db876100a23803dcb25f99141ff3392ab7377b0"
+      },
+      {
+        "relativePath": "S07/preview-speech.mp4",
+        "size": 421138,
+        "mtimeMs": 1794813908244.409,
+        "sha256": "3db616d2c02b990308c7a274c56ab63a0565ea82f7f495aabd042972fc2bfeb0"
+      },
+      {
+        "relativePath": "S07/review_in.request.json",
+        "size": 30751,
+        "mtimeMs": 1794812404126.1204,
+        "sha256": "8f3d609bf01758386f53241ce89b6633e9d74b3d2e9c8e1009d72d010e091df0"
+      },
+      {
+        "relativePath": "S07/review_in.result.json",
+        "size": 5985,
+        "mtimeMs": 1794812430339.6658,
+        "sha256": "6d691d1fc67a3a2458d80622fbba0d21e399f7ed0bb81a4519a59c3ed55ab936"
+      },
+      {
+        "relativePath": "S07/review_out.request.json",
+        "size": 30849,
+        "mtimeMs": 1794812430349.0134,
+        "sha256": "cd32e70d2aa2deab3fc54746de4333e03af5baa36021ff61f31ecb1d11d80ccb"
+      },
+      {
+        "relativePath": "S07/review_out.result.json",
+        "size": 5783,
+        "mtimeMs": 1794812456515.0889,
+        "sha256": "ff6abc0f6327cff1fbb29d65f7abe11461e1a1914358b9b7859aed2afe4b9a8a"
+      },
+      {
+        "relativePath": "S07/selected.json",
+        "size": 252,
+        "mtimeMs": 1794812456516.0894,
+        "sha256": "a3f84ffa8d6dceeea59ad546b02d8d80e2a9bb02df35474514965fbc6fab2e59"
+      },
+      {
+        "relativePath": "S07/speech-range.json",
+        "size": 2781,
+        "mtimeMs": 1794813738180.6404,
+        "sha256": "502cbf1e8ee83cca905e5a1d871d66d8247b5b5b85f0e050cc9c7761739ccc1c"
+      },
+      {
+        "relativePath": "S07/trim-range.json",
+        "size": 926,
+        "mtimeMs": 1794814771638.774,
+        "sha256": "81f6ba4b1e06cc2919874fea8d3fd51c23443e9a160357dd5fb0fa47134d9fe3"
+      },
+      {
+        "relativePath": "comparison.csv",
+        "size": 952,
+        "mtimeMs": 1794814772394.9124,
+        "sha256": "59d4fa2639481eb62a9b6b9162f1212622732e35542df0ababc2864a5e434112"
+      },
+      {
+        "relativePath": "experiment-prompts.md",
+        "size": 2867,
+        "mtimeMs": 1794814772395.9124,
+        "sha256": "85c1d0020f18d9d41c495eec61d5ca99d33a3f2ba0cc7fdd2cfcb6046e8f2709"
+      },
+      {
+        "relativePath": "index.html",
+        "size": 75976,
+        "mtimeMs": 1794814772401.9128,
+        "sha256": "68bf3f349edb7b29f4087d2b836ca0e7f647e59e4fbeff4507defc0790e502ee"
+      },
+      {
+        "relativePath": "references.json",
+        "size": 4437,
+        "mtimeMs": 1794811964254.9856,
+        "sha256": "52cdb6f5757964f3fdaec90aee03f4104e1dcd0df7ea40f47388b2ea88dd8bc6"
+      },
+      {
+        "relativePath": "report.md",
+        "size": 16828,
+        "mtimeMs": 1794814772399.916,
+        "sha256": "b6bae406b7a3839c467859dbc3257e12994abeaa08c932324abf249ba552305c"
+      },
+      {
+        "relativePath": "samples.json",
+        "size": 424427,
+        "mtimeMs": 1794811964252.986,
+        "sha256": "b858e4b9cf65b814f3c52519a31edbaa5922f121b27d7c3dd415a715c39d6ccc"
+      },
+      {
+        "relativePath": "speech-comparison.json",
+        "size": 11059,
+        "mtimeMs": 1794813738185.3577,
+        "sha256": "6406b2b22d97454c70d6a9bd06e5ffb12d1861e0daf0afed2b276e988f4141ee"
+      },
+      {
+        "relativePath": "speech-report.md",
+        "size": 2213,
+        "mtimeMs": 1794814772395.9124,
+        "sha256": "ef5ed3f318c41bd0e38046edf7d06120edbef573fdf20e312ac83509d9549ae8"
+      },
+      {
+        "relativePath": "summary.json",
+        "size": 226071,
+        "mtimeMs": 1794814772393.9124,
+        "sha256": "3e7755d4e5f096d3b25599444ec5eb8708b5c29a5663bbd4af4161755a9bad29"
+      },
+      {
+        "relativePath": "trim-comparison.json",
+        "size": 11068,
+        "mtimeMs": 1794814771642.7742,
+        "sha256": "47de3d53fff6b7bacc8ecbac3583482ce2d1599291472e6dd3bff86bdca21659"
+      },
+      {
+        "relativePath": "trim-report.md",
+        "size": 2127,
+        "mtimeMs": 1794814772396.9136,
+        "sha256": "4bd0c5906c615f1ece9bf20e8600c039419842985957033343ccfeab79a56a33"
+      },
+      {
+        "relativePath": "validation.json",
+        "size": 2207,
+        "mtimeMs": 1794814799665.55,
+        "sha256": "109a0ba6b0cf139e81a1bfcd2796dbd287e217d95cf545f15072758d4990a0e8"
+      }
+    ]
+  },
+  "run": {
+    "state": "failed",
+    "errors": [
+      {
+        "bindingId": "42565f1b-ac7f-4818-b1f5-dfa2f4e8c40a",
+        "stage": "review",
+        "phase": "coarse",
+        "message": "Luna 边界阶段失败，可重试"
+      }
+    ],
+    "error": null,
+    "total": 7,
+    "succeeded": 7,
+    "skipped": 0,
+    "progress": {
+      "organize": {
+        "total": 7,
+        "done": 7,
+        "failed": 0
+      },
+      "video": {
+        "total": 7,
+        "done": 7,
+        "failed": 0
+      },
+      "review": {
+        "total": 7,
+        "done": 7,
+        "failed": 0
+      },
+      "boundary": {
+        "coarse": {
+          "total": 4,
+          "done": 3,
+          "failed": 1,
+          "reused": 0
+        },
+        "startReview": {
+          "total": 3,
+          "done": 3,
+          "failed": 0,
+          "reused": 0
+        },
+        "endReview": {
+          "total": 3,
+          "done": 3,
+          "failed": 0,
+          "reused": 0
+        },
+        "final": {
+          "total": 7,
+          "done": 7,
+          "failed": 0,
+          "reused": 0
+        }
+      },
+      "speech": {
+        "total": 7,
+        "done": 7,
+        "failed": 0,
+        "noSpeech": 2,
+        "noAudio": 0,
+        "unconfigured": 0
+      },
+      "classify": {
+        "total": 7,
+        "done": 7,
+        "failed": 0,
+        "empty": 0,
+        "unknown": 0,
+        "manual": 0
+      }
+    }
+  },
+  "calls": {
+    "modelHttpAttempts": 17,
+    "modelLogicalInvocations": 17,
+    "excessModelHttpAttempts": 0,
+    "lunaStageInvocations": 10,
+    "lunaStageCacheRows": 9,
+    "asrHttpAttempts": 7,
+    "asrLogicalTranscriptionInputs": 7,
+    "excessAsrHttpAttempts": 0,
+    "asrSuccessCacheRows": 7,
+    "asrStatusCounts": {
+      "transcribed": 5,
+      "no_speech": 2
+    },
+    "networkByKind": {
+      "litellm_health": 18,
+      "cos_media": 648,
+      "luna_model": 17,
+      "volc_asr": 7
+    },
+    "usageEventRows": 17,
+    "usageLedgerRows": 17,
+    "modelCostMicros": 340000,
+    "usageTotals": {
+      "gpt|GPT-5-6-Luna-Standard|llm_vision": {
+        "callCount": 17,
+        "costMicros": 340000,
+        "quantity": {}
+      }
+    },
+    "stageTiming": {
+      "vision": {
+        "invocations": 7,
+        "completed": 7,
+        "failed": 0,
+        "totalMs": 165855,
+        "maxMs": 31004
+      },
+      "prepare": {
+        "invocations": 4,
+        "completed": 4,
+        "failed": 0,
+        "totalMs": 79365,
+        "maxMs": 25767
+      },
+      "coarse": {
+        "invocations": 4,
+        "completed": 4,
+        "failed": 0,
+        "totalMs": 88739,
+        "maxMs": 24943
+      },
+      "head": {
+        "invocations": 3,
+        "completed": 3,
+        "failed": 0,
+        "totalMs": 66045,
+        "maxMs": 23703
+      },
+      "tail": {
+        "invocations": 3,
+        "completed": 3,
+        "failed": 0,
+        "totalMs": 75727,
+        "maxMs": 25536
+      }
+    }
+  },
+  "decodeVerification": [
+    {
+      "sampleId": "S01",
+      "fullDecodePassed": true,
+      "durationMs": 3430,
+      "error": null
+    },
+    {
+      "sampleId": "S02",
+      "fullDecodePassed": true,
+      "durationMs": 3345,
+      "error": null
+    },
+    {
+      "sampleId": "S03",
+      "fullDecodePassed": true,
+      "durationMs": 3774,
+      "error": null
+    },
+    {
+      "sampleId": "S04",
+      "fullDecodePassed": true,
+      "durationMs": 2900,
+      "error": null
+    },
+    {
+      "sampleId": "S05",
+      "fullDecodePassed": true,
+      "durationMs": 863,
+      "error": null
+    },
+    {
+      "sampleId": "S06",
+      "fullDecodePassed": true,
+      "durationMs": 801,
+      "error": null
+    },
+    {
+      "sampleId": "S07",
+      "fullDecodePassed": true,
+      "durationMs": 794,
+      "error": null
+    }
+  ],
+  "sourceVerificationBefore": [
+    {
+      "sampleId": "S01",
+      "size": 62334191,
+      "mtimeNs": 1770436041741000000,
+      "sha256": "832f22995ce02d72a494c8f3e6c84ed3480b9878ef8f26e866e9f06e90979841",
+      "sizeUnchanged": true,
+      "mtimeUnchanged": true,
+      "sha256Unchanged": true
+    },
+    {
+      "sampleId": "S02",
+      "size": 61454794,
+      "mtimeNs": 1770435249738000000,
+      "sha256": "cb8a5ca0875a728f18635c9bf900177d533e324189281cffbc50460584527608",
+      "sizeUnchanged": true,
+      "mtimeUnchanged": true,
+      "sha256Unchanged": true
+    },
+    {
+      "sampleId": "S03",
+      "size": 38100092,
+      "mtimeNs": 1794633922508438500,
+      "sha256": "8f57d9303f2d720d0ad3e345a8904ce7ece1227e830de9ed15bad35a51486e31",
+      "sizeUnchanged": true,
+      "mtimeUnchanged": true,
+      "sha256Unchanged": true
+    },
+    {
+      "sampleId": "S04",
+      "size": 29405685,
+      "mtimeNs": 1794633919392854000,
+      "sha256": "e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e",
+      "sizeUnchanged": true,
+      "mtimeUnchanged": true,
+      "sha256Unchanged": true
+    },
+    {
+      "sampleId": "S05",
+      "size": 5503856,
+      "mtimeNs": 1794622209225387500,
+      "sha256": "2e2250d6bc978da739c4c8f33faf190edb96e80329c8a62747775c2ef56a29da",
+      "sizeUnchanged": true,
+      "mtimeUnchanged": true,
+      "sha256Unchanged": true
+    },
+    {
+      "sampleId": "S06",
+      "size": 4670988,
+      "mtimeNs": 1794622210145149000,
+      "sha256": "de378ecf0138529ef209f875a816bea79510405ab071f7f83885c5d77e35024e",
+      "sizeUnchanged": true,
+      "mtimeUnchanged": true,
+      "sha256Unchanged": true
+    },
+    {
+      "sampleId": "S07",
+      "size": 4796415,
+      "mtimeNs": 1794622209557073200,
+      "sha256": "164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f",
+      "sizeUnchanged": true,
+      "mtimeUnchanged": true,
+      "sha256Unchanged": true
+    }
+  ],
+  "sourceVerificationAfter": [
+    {
+      "sampleId": "S01",
+      "size": 62334191,
+      "mtimeNs": 1770436041741000000,
+      "sha256": "832f22995ce02d72a494c8f3e6c84ed3480b9878ef8f26e866e9f06e90979841",
+      "sizeUnchanged": true,
+      "mtimeUnchanged": true,
+      "sha256Unchanged": true
+    },
+    {
+      "sampleId": "S02",
+      "size": 61454794,
+      "mtimeNs": 1770435249738000000,
+      "sha256": "cb8a5ca0875a728f18635c9bf900177d533e324189281cffbc50460584527608",
+      "sizeUnchanged": true,
+      "mtimeUnchanged": true,
+      "sha256Unchanged": true
+    },
+    {
+      "sampleId": "S03",
+      "size": 38100092,
+      "mtimeNs": 1794633922508438500,
+      "sha256": "8f57d9303f2d720d0ad3e345a8904ce7ece1227e830de9ed15bad35a51486e31",
+      "sizeUnchanged": true,
+      "mtimeUnchanged": true,
+      "sha256Unchanged": true
+    },
+    {
+      "sampleId": "S04",
+      "size": 29405685,
+      "mtimeNs": 1794633919392854000,
+      "sha256": "e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e",
+      "sizeUnchanged": true,
+      "mtimeUnchanged": true,
+      "sha256Unchanged": true
+    },
+    {
+      "sampleId": "S05",
+      "size": 5503856,
+      "mtimeNs": 1794622209225387500,
+      "sha256": "2e2250d6bc978da739c4c8f33faf190edb96e80329c8a62747775c2ef56a29da",
+      "sizeUnchanged": true,
+      "mtimeUnchanged": true,
+      "sha256Unchanged": true
+    },
+    {
+      "sampleId": "S06",
+      "size": 4670988,
+      "mtimeNs": 1794622210145149000,
+      "sha256": "de378ecf0138529ef209f875a816bea79510405ab071f7f83885c5d77e35024e",
+      "sizeUnchanged": true,
+      "mtimeUnchanged": true,
+      "sha256Unchanged": true
+    },
+    {
+      "sampleId": "S07",
+      "size": 4796415,
+      "mtimeNs": 1794622209557073200,
+      "sha256": "164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f",
+      "sizeUnchanged": true,
+      "mtimeUnchanged": true,
+      "sha256Unchanged": true
+    }
+  ],
+  "previews": [
+    {
+      "sampleId": "S01",
+      "kind": "exact",
+      "range": {
+        "startUs": 1000000,
+        "endUs": 6703000
+      },
+      "file": "previews/S01-exact.mp4",
+      "sha256": "2dcd7f750cbcec346cd3bdf2561566039609a3346ad22421929c556e7a552b4d",
+      "size": 332083,
+      "probedDurationUs": 5702993,
+      "expectedDurationUs": 5703000,
+      "fullDecodePassed": true,
+      "decodeError": null
+    },
+    {
+      "sampleId": "S01",
+      "kind": "render",
+      "range": {
+        "startUs": 1000000,
+        "endUs": 6680000
+      },
+      "file": "previews/S01-render.mp4",
+      "sha256": "3d0b847c390788130c0b57ff93f5d669a54809f45ab4e076d63c7f546c3d042c",
+      "size": 331312,
+      "probedDurationUs": 5683333,
+      "expectedDurationUs": 5680000,
+      "fullDecodePassed": true,
+      "decodeError": null
+    },
+    {
+      "sampleId": "S02",
+      "kind": "exact",
+      "range": {
+        "startUs": 1800000,
+        "endUs": 6500000
+      },
+      "file": "previews/S02-exact.mp4",
+      "sha256": "5f449a4c4dc6d47c6d23b0683afcac56e84438acaecca675b521b4e6b60ac2d5",
+      "size": 249145,
+      "probedDurationUs": 4700000,
+      "expectedDurationUs": 4700000,
+      "fullDecodePassed": true,
+      "decodeError": null
+    },
+    {
+      "sampleId": "S02",
+      "kind": "render",
+      "range": {
+        "startUs": 1800000,
+        "endUs": 6480000
+      },
+      "file": "previews/S02-render.mp4",
+      "sha256": "2d27f3b48b93cd3637b4db8fa61b8685264b17bffb98515ea11f18d4e01ac6b2",
+      "size": 248371,
+      "probedDurationUs": 4683333,
+      "expectedDurationUs": 4680000,
+      "fullDecodePassed": true,
+      "decodeError": null
+    },
+    {
+      "sampleId": "S04",
+      "kind": "exact",
+      "range": {
+        "startUs": 2200000,
+        "endUs": 4903000
+      },
+      "file": "previews/S04-exact.mp4",
+      "sha256": "de352573e6eb1fc9313fe6c3ef0fadd32a08fe1d1de2ef6e3fa93abb3ba1c473",
+      "size": 198643,
+      "probedDurationUs": 2716667,
+      "expectedDurationUs": 2703000,
+      "fullDecodePassed": true,
+      "decodeError": null
+    },
+    {
+      "sampleId": "S04",
+      "kind": "render",
+      "range": {
+        "startUs": 2200000,
+        "endUs": 4880000
+      },
+      "file": "previews/S04-render.mp4",
+      "sha256": "a177ef78e6133176b9c213970576730bd28c1aed801bdb1e77ae08915ffac8a8",
+      "size": 195980,
+      "probedDurationUs": 2683333,
+      "expectedDurationUs": 2680000,
+      "fullDecodePassed": true,
+      "decodeError": null
+    },
+    {
+      "sampleId": "S05",
+      "kind": "exact",
+      "range": {
+        "startUs": 2510000,
+        "endUs": 6310000
+      },
+      "file": "previews/S05-exact.mp4",
+      "sha256": "9193ea422a1ef1e918e0a1715099ad0d81b245f93c5117a0666fc6106ca9a55d",
+      "size": 171170,
+      "probedDurationUs": 3800000,
+      "expectedDurationUs": 3800000,
+      "fullDecodePassed": true,
+      "decodeError": null
+    },
+    {
+      "sampleId": "S05",
+      "kind": "render",
+      "range": {
+        "startUs": 2520000,
+        "endUs": 6280000
+      },
+      "file": "previews/S05-render.mp4",
+      "sha256": "9eac8396abe08187049d48ef9d54fb4a1f6351373985cf43d32f9e2253cff326",
+      "size": 169559,
+      "probedDurationUs": 3760000,
+      "expectedDurationUs": 3760000,
+      "fullDecodePassed": true,
+      "decodeError": null
+    },
+    {
+      "sampleId": "S06",
+      "kind": "exact",
+      "range": {
+        "startUs": 2080000,
+        "endUs": 5120000
+      },
+      "file": "previews/S06-exact.mp4",
+      "sha256": "e887152c64c29ed8f2269e66abec8b797d82e37c7baa753e7bada518dad0510b",
+      "size": 157318,
+      "probedDurationUs": 3040000,
+      "expectedDurationUs": 3040000,
+      "fullDecodePassed": true,
+      "decodeError": null
+    },
+    {
+      "sampleId": "S06",
+      "kind": "render",
+      "range": {
+        "startUs": 2080000,
+        "endUs": 5120000
+      },
+      "file": "previews/S06-render.mp4",
+      "sha256": "e887152c64c29ed8f2269e66abec8b797d82e37c7baa753e7bada518dad0510b",
+      "size": 157318,
+      "probedDurationUs": 3040000,
+      "expectedDurationUs": 3040000,
+      "fullDecodePassed": true,
+      "decodeError": null
+    },
+    {
+      "sampleId": "S07",
+      "kind": "exact",
+      "range": {
+        "startUs": 1640000,
+        "endUs": 5400000
+      },
+      "file": "previews/S07-exact.mp4",
+      "sha256": "eb556c05f453c5140a53d80d3ab7d8679a325e95d5dd7b6bffe418f35f01fa38",
+      "size": 188940,
+      "probedDurationUs": 3760000,
+      "expectedDurationUs": 3760000,
+      "fullDecodePassed": true,
+      "decodeError": null
+    },
+    {
+      "sampleId": "S07",
+      "kind": "render",
+      "range": {
+        "startUs": 1640000,
+        "endUs": 5400000
+      },
+      "file": "previews/S07-render.mp4",
+      "sha256": "eb556c05f453c5140a53d80d3ab7d8679a325e95d5dd7b6bffe418f35f01fa38",
+      "size": 188940,
+      "probedDurationUs": 3760000,
+      "expectedDurationUs": 3760000,
+      "fullDecodePassed": true,
+      "decodeError": null
+    }
+  ],
+  "humanRangesExposedToInference": false,
+  "humanRangesUsedForInput": 0
+}

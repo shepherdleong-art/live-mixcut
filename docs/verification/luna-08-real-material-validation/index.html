@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Luna 08 · Run 07 → 08 → 09 → 10 → 11 final live</title>
+<style>
+:root{--ink:#17201d;--muted:#63716b;--line:#d7dfda;--paper:#f5f7f4;--card:#fff;--ok:#0b6b48;--warn:#9a5b00;--bad:#a02a2a}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 ui-sans-serif,"Microsoft YaHei",sans-serif}
+header{padding:38px clamp(18px,5vw,70px) 26px;background:linear-gradient(135deg,#132b42,#174c4a 55%,#6a5129);color:#f4fbf7}
+header h1{margin:0 0 10px;font-size:clamp(30px,5vw,52px);letter-spacing:-.035em}header p{max-width:1120px;color:#d6e8de}
+.badges{display:flex;gap:9px;flex-wrap:wrap;margin-top:18px}.badge{padding:6px 10px;border:1px solid #fff5;border-radius:999px;font-size:12px;font-weight:700}.badge.ok{background:#d9f4e8;color:#084a35}.badge.warn{background:#fff0c9;color:#704200}.badge.bad{background:#ffe1dc;color:#8a2020}
+main{max-width:1460px;margin:auto;padding:26px clamp(16px,4vw,46px) 70px}.notice{padding:15px 18px;border:1px solid #e7c575;border-left:7px solid #b37400;background:#fff4d5;border-radius:8px;margin:0 0 20px}.notice.bad{border-color:#e6b4ad;border-left-color:var(--bad);background:#fff2f0}
+.grid,.runs,.videos{display:grid;gap:14px}.grid{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}.runs{grid-template-columns:repeat(5,1fr);margin:12px 0}.runs div{padding:11px;background:#f2f5f3;border-radius:7px}.runs small{display:block;color:var(--muted)}.runs b{font-size:15px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin:16px 0;box-shadow:0 9px 26px #173c2c0a}.card.failed{border:2px solid #d9948a}.card h2{margin:0 0 8px;font-size:28px}.videos{grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}figure{margin:0}figcaption{font-size:12px;color:var(--muted);min-height:36px}video{width:100%;max-height:290px;border-radius:8px;background:#111}
+.grid .card small{display:block;color:var(--muted);font-size:12px}.grid .card b{display:block;margin-top:4px;font-size:22px;line-height:1.15}
+table{border-collapse:collapse;width:100%;background:#fff}.wrap{overflow:auto}th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{background:#e8efea;font-size:12px}.bad{color:var(--bad);font-weight:700}.warn{color:var(--warn);font-weight:700}.muted{color:var(--muted)}code{background:#edf2ef;padding:2px 5px;border-radius:4px;word-break:break-all}.links{display:flex;gap:9px;flex-wrap:wrap}.links a{background:#e3f0e8;border:1px solid #c8ded2;border-radius:7px;padding:8px 10px;color:#0b5a40;text-decoration:none}
+@media(max-width:900px){.runs{grid-template-columns:repeat(3,1fr)}}@media(max-width:560px){.runs{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Luna 08 · Run 07 → 08 → 09 → 10 → 11</h1>
+  <p>最终 live 验收（parser/final /5）：S02 起点 1.000s、S04 自动完成；S03 和 S01 的 live 输出没有重现任务预期的 uncertain 观察事实，均安全 fail closed。S03/S01 的预期范围未通过，本页不宣称验收通过。</p>
+  <div class="badges">
+    <span class="badge ok">19 Luna / 19 × 200</span>
+    <span class="badge ok">7 ASR / 7 HTTP 200</span>
+    <span class="badge ok">S02 final start 1.000s</span>
+    <span class="badge bad">S03 expected branch not observed</span>
+    <span class="badge bad">S01 expected branch not observed</span>
+    <span class="badge ok">S04 1.000–4.802s</span>
+    <span class="badge ok">S05–S07 stable</span>
+    <span class="badge ok">DB / sources / 04–10 unchanged</span>
+  </div>
+</header>
+<main>
+  <div class="notice bad"><b>判定边界：</b>本页不是人工切点验收。S03 tail 为 <code>formal 5.902–8.803s → uncertain 8.803–8.937s</code>，报告 uncertainty <code>8.803–8.903s</code>，缺少 uncertain 后的 release，因此不能合成任何端点；S01 tail 为 <code>formal 6.000–7.700s → release 7.700–9.020s</code>，没有 uncertain 观察段。两者 exact/render 均为空，安全 fail closed。任务预期的 <code>8.703s</code> / <code>7.703s</code> 未被本 run 重现，未回填。</div>
+  <div class="grid">
+    <div class="card"><small>07 complete</small><b>6 / 7</b></div>
+    <div class="card"><small>08 complete</small><b>5 / 7</b></div>
+    <div class="card"><small>09 complete</small><b>7 / 7</b></div>
+    <div class="card"><small>10 complete</small><b>5 / 7</b></div>
+    <div class="card"><small>11 complete</small><b>5 / 7</b></div>
+    <div class="card"><small>Luna 07 → 11</small><b>17 → 19 → 20 → 19 → 19</b></div>
+    <div class="card"><small>cost 07 → 11</small><b>340000 → 380000 → 380000 → 380000 → 380000 micros</b></div>
+  </div>
+
+  <section class="card">
+    <h2>S02 / S04 acceptance</h2>
+    <p><b>S02 PASS:</b> raw head <code>0.000s</code>; exact <code>1.000–6.403s</code>; render <code>1.000–6.400s</code>; no double trim <code>true</code>.</p>
+    <p><b>S04 PASS:</b> head <code>keep_edge @ 0.000s</code>; tail <code>bounded_uncertainty @ 5.802s</code>; exact <code>1.000–4.802s</code>; render <code>1.000–4.800s</code>.</p>
+  </section>
+
+  <section class="card failed">
+    <h2>S03 / S01 fail-closed findings</h2>
+    <p><b>S03:</b> tail <code>formal 5.902–8.803s → uncertain 8.803–8.937s</code>; reported uncertainty <code>8.803–8.903s</code>; observed uncertain <code>8.803–8.937s</code>; release <b>missing</b>. Head <code>setup 0.000–0.700s → uncertain 0.700–1.500s → formal 1.500–3.000s</code>; reported <code>1.500–1.800s</code> does not cover observed uncertain. Actual exact/render <b>—</b>.</p>
+    <p><b>S01:</b> <code>formal 6.000–7.700s → release 7.700–9.020s</code>; reported uncertainty <code>7.703–7.803s</code>; no uncertain observation, formal→release at <code>7.700s</code>. Actual exact/render <b>—</b>. run 10 exact was <code>—</code>.</p>
+  </section>
+
+  <section>
+    <h2>Run 11 ranges</h2>
+    <div class="wrap"><table>
+      <tr><th>sample</th><th>status</th><th>exact</th><th>render</th><th>pending / warning</th></tr>
+      <tr><td>S01</td><td>needs_evidence</td><td>—</td><td>—</td><td>出点复核未完成</td></tr><tr><td>S02</td><td>complete</td><td>1.000–6.403</td><td>1.000–6.400</td><td>—</td></tr><tr><td>S03</td><td>needs_evidence</td><td>—</td><td>—</td><td>入点复核未完成；出点复核未完成</td></tr><tr><td>S04</td><td>complete</td><td>1.000–4.802</td><td>1.000–4.800</td><td>—</td></tr><tr><td>S05</td><td>complete</td><td>2.510–6.310</td><td>2.520–6.280</td><td>—</td></tr><tr><td>S06</td><td>complete</td><td>2.080–5.120</td><td>2.080–5.120</td><td>—</td></tr><tr><td>S07</td><td>complete</td><td>1.640–5.400</td><td>1.640–5.400</td><td>—</td></tr>
+    </table></div>
+  </section>
+
+  <section>
+    <h2>Per-sample evidence and videos</h2>
+
+  <section class="card failed">
+    <h2>S01</h2>
+    <div class="runs">
+      <div><small>07</small><b>complete · 1.000–6.703s</b></div><div><small>08</small><b>complete · 1.000–6.700s</b></div><div><small>09</small><b>complete · 1.000–6.800s</b></div><div><small>10</small><b>needs_evidence · —s</b></div><div><small>11</small><b>needs_evidence · —s</b></div>
+    </div>
+    <p class="bad"><b>Fail closed:</b> 出点复核未完成</p>
+
+    <div class="videos">
+      <figure>
+        <figcaption>luna08-20261117-07 · exact · 1.000–6.703s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-07/previews/S01-exact.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-07 · render · 1.000–6.680s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-07/previews/S01-render.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-08 · exact · 1.000–6.700s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-08/previews/S01-exact.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-08 · render · 1.000–6.680s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-08/previews/S01-render.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-09 · exact · 1.000–6.800s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-09/run09-retry1/combined/previews/S01-exact.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-09 · render · 1.000–6.800s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-09/run09-retry1/combined/previews/S01-render.mp4"></video>
+      </figure></div>
+  </section>
+  <section class="card ">
+    <h2>S02</h2>
+    <div class="runs">
+      <div><small>07</small><b>complete · 1.800–6.500s</b></div><div><small>08</small><b>complete · 1.000–6.450s</b></div><div><small>09</small><b>complete · 1.000–6.503s</b></div><div><small>10</small><b>complete · 1.000–6.403s</b></div><div><small>11</small><b>complete · 1.000–6.403s</b></div>
+    </div>
+
+    <p class="warn"><b>Warning:</b> 模型端点不确定；已按相邻清晰状态保守定在 7.403s，原始响应与 7.403–7.503s 报告区间保留</p>
+    <div class="videos">
+      <figure>
+        <figcaption>luna08-20261117-07 · exact · 1.800–6.500s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-07/previews/S02-exact.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-07 · render · 1.800–6.480s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-07/previews/S02-render.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-08 · exact · 1.000–6.450s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-08/previews/S02-exact.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-08 · render · 1.000–6.440s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-08/previews/S02-render.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-09 · exact · 1.000–6.503s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-09/run09-retry1/combined/previews/S02-exact.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-09 · render · 1.000–6.480s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-09/run09-retry1/combined/previews/S02-render.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-10 · exact · 1.000–6.403s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-10/previews/S02-exact.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-10 · render · 1.000–6.400s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-10/previews/S02-render.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-11 · exact · 1.000–6.403s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-11/previews/S02-exact.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-11 · render · 1.000–6.400s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-11/previews/S02-render.mp4"></video>
+      </figure></div>
+  </section>
+  <section class="card failed">
+    <h2>S03</h2>
+    <div class="runs">
+      <div><small>07</small><b>needs_evidence · —s</b></div><div><small>08</small><b>needs_evidence · —s</b></div><div><small>09</small><b>complete · 1.000–7.803s</b></div><div><small>10</small><b>needs_evidence · —s</b></div><div><small>11</small><b>needs_evidence · —s</b></div>
+    </div>
+    <p class="bad"><b>Fail closed:</b> 入点复核未完成；出点复核未完成</p>
+
+    <div class="videos">
+      <figure>
+        <figcaption>luna08-20261117-09 · exact · 1.000–7.803s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-09/run09-retry1/combined/previews/S03-exact.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-09 · render · 1.000–7.800s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-09/run09-retry1/combined/previews/S03-render.mp4"></video>
+      </figure></div>
+  </section>
+  <section class="card ">
+    <h2>S04</h2>
+    <div class="runs">
+      <div><small>07</small><b>complete · 2.200–4.903s</b></div><div><small>08</small><b>needs_evidence · —s</b></div><div><small>09</small><b>complete · 1.000–5.403s</b></div><div><small>10</small><b>complete · 1.000–5.303s</b></div><div><small>11</small><b>complete · 1.000–4.802s</b></div>
+    </div>
+
+    <p class="warn"><b>Warning:</b> 模型端点不确定；已按相邻清晰状态保守定在 5.802s，原始响应与 5.802–6.003s 报告区间保留</p>
+    <div class="videos">
+      <figure>
+        <figcaption>luna08-20261117-07 · exact · 2.200–4.903s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-07/previews/S04-exact.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-07 · render · 2.200–4.880s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-07/previews/S04-render.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-09 · exact · 1.000–5.403s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-09/run09-retry1/combined/previews/S04-exact.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-09 · render · 1.000–5.400s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-09/run09-retry1/combined/previews/S04-render.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-10 · exact · 1.000–5.303s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-10/previews/S04-exact.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-10 · render · 1.000–5.280s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-10/previews/S04-render.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-11 · exact · 1.000–4.802s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-11/previews/S04-exact.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-11 · render · 1.000–4.800s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-11/previews/S04-render.mp4"></video>
+      </figure></div>
+  </section>
+  <section class="card ">
+    <h2>S05</h2>
+    <div class="runs">
+      <div><small>07</small><b>complete · 2.510–6.310s</b></div><div><small>08</small><b>complete · 2.510–6.310s</b></div><div><small>09</small><b>complete · 2.510–6.310s</b></div><div><small>10</small><b>complete · 2.510–6.310s</b></div><div><small>11</small><b>complete · 2.510–6.310s</b></div>
+    </div>
+
+
+    <div class="videos">
+      <figure>
+        <figcaption>luna08-20261117-07 · exact · 2.510–6.310s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-07/previews/S05-exact.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-07 · render · 2.520–6.280s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-07/previews/S05-render.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-08 · exact · 2.510–6.310s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-08/previews/S05-exact.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-08 · render · 2.520–6.280s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-08/previews/S05-render.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-09 · exact · 2.510–6.310s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-09/run09-retry1/combined/previews/S05-exact.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-09 · render · 2.520–6.280s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-09/run09-retry1/combined/previews/S05-render.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-10 · exact · 2.510–6.310s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-10/previews/S05-exact.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-10 · render · 2.520–6.280s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-10/previews/S05-render.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-11 · exact · 2.510–6.310s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-11/previews/S05-exact.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-11 · render · 2.520–6.280s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-11/previews/S05-render.mp4"></video>
+      </figure></div>
+  </section>
+  <section class="card ">
+    <h2>S06</h2>
+    <div class="runs">
+      <div><small>07</small><b>complete · 2.080–5.120s</b></div><div><small>08</small><b>complete · 2.080–5.120s</b></div><div><small>09</small><b>complete · 2.080–5.120s</b></div><div><small>10</small><b>complete · 2.080–5.120s</b></div><div><small>11</small><b>complete · 2.080–5.120s</b></div>
+    </div>
+
+
+    <div class="videos">
+      <figure>
+        <figcaption>luna08-20261117-07 · exact · 2.080–5.120s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-07/previews/S06-exact.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-07 · render · 2.080–5.120s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-07/previews/S06-render.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-08 · exact · 2.080–5.120s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-08/previews/S06-exact.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-08 · render · 2.080–5.120s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-08/previews/S06-render.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-09 · exact · 2.080–5.120s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-09/run09-retry1/combined/previews/S06-exact.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-09 · render · 2.080–5.120s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-09/run09-retry1/combined/previews/S06-render.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-10 · exact · 2.080–5.120s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-10/previews/S06-exact.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-10 · render · 2.080–5.120s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-10/previews/S06-render.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-11 · exact · 2.080–5.120s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-11/previews/S06-exact.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-11 · render · 2.080–5.120s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-11/previews/S06-render.mp4"></video>
+      </figure></div>
+  </section>
+  <section class="card ">
+    <h2>S07</h2>
+    <div class="runs">
+      <div><small>07</small><b>complete · 1.640–5.400s</b></div><div><small>08</small><b>complete · 1.640–5.400s</b></div><div><small>09</small><b>complete · 1.640–5.400s</b></div><div><small>10</small><b>complete · 1.640–5.400s</b></div><div><small>11</small><b>complete · 1.640–5.400s</b></div>
+    </div>
+
+
+    <div class="videos">
+      <figure>
+        <figcaption>luna08-20261117-07 · exact · 1.640–5.400s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-07/previews/S07-exact.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-07 · render · 1.640–5.400s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-07/previews/S07-render.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-08 · exact · 1.640–5.400s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-08/previews/S07-exact.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-08 · render · 1.640–5.400s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-08/previews/S07-render.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-09 · exact · 1.640–5.400s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-09/run09-retry1/combined/previews/S07-exact.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-09 · render · 1.640–5.400s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-09/run09-retry1/combined/previews/S07-render.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-10 · exact · 1.640–5.400s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-10/previews/S07-exact.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-10 · render · 1.640–5.400s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-10/previews/S07-render.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-11 · exact · 1.640–5.400s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-11/previews/S07-exact.mp4"></video>
+      </figure>
+      <figure>
+        <figcaption>luna08-20261117-11 · render · 1.640–5.400s · 完整解码</figcaption>
+        <video controls preload="metadata" src="real-run/authorized-luna08-20261117-11/previews/S07-render.mp4"></video>
+      </figure></div>
+  </section>
+  </section>
+
+  <section class="card">
+    <h2>Calls / media / integrity</h2>
+    <p><b>Run 11:</b> 19 Luna HTTP 200, 0 × 502, 0 retries; 7/7 ASR HTTP 200; model wall 380509 ms; run 165868 ms; ledger 380000 micros; tokens 441015/13799; COS 517.</p>
+    <p>Previews <b>10</b>; hashes all match; decode all pass; duration within one frame; coordinate SSIM all ≥0.95 (0.997655–0.999470).</p>
+    <p>Sources unchanged <b>true</b>; production DB unchanged <b>true</b>; current equals run end <b>true</b>; runs 04–10 unchanged <b>true</b>.</p>
+    <p><code>01bdf10d7886a15f1246a15dcd0dd0f68d7ab5b363c0904dc1629d0f012062a1</code></p>
+  </section>
+
+  <section class="card">
+    <h2>Evidence links</h2>
+    <div class="links">
+      <a href="real-run/authorized-luna08-20261117-11/before-after-5way.json">before-after-5way.json</a>
+      <a href="real-run/authorized-luna08-20261117-11/before-after-5way.csv">before-after-5way.csv</a>
+      <a href="real-run/authorized-luna08-20261117-11/run11-diagnostics.json">run11-diagnostics.json</a>
+      <a href="real-run/authorized-luna08-20261117-11/comparison.json">comparison.json</a>
+      <a href="real-run/authorized-luna08-20261117-11/network-calls.json">network-calls.json</a>
+      <a href="real-run/authorized-luna08-20261117-11/stage-observations.json">stage-observations.json</a>
+      <a href="real-run/authorized-luna08-20261117-11/readback.json">readback.json</a>
+      <a href="real-run/authorized-luna08-20261117-11/provider-usage.json">provider-usage.json</a>
+      <a href="real-run/authorized-luna08-20261117-11/generation-snapshot.json">generation-snapshot.json</a>
+      <a href="real-run/authorized-luna08-20261117-11/prior-evidence-preservation.json">prior-evidence-preservation.json</a>
+      <a href="real-run/authorized-luna08-20261117-11/sanitization.json">sanitization.json</a>
+      <a href="real-run/authorized-luna08-20261117-11/authorization.md">authorization.md</a>
+      <a href="report.md">report.md</a>
+      <a href="metrics.md">metrics.md</a>
+    </div>
+  </section>
+</main>
+</body>
+</html>

@@ -321,6 +321,9 @@ try {
   assert.equal(missingView.blockedReason, 'missing_analysis');
   assert.equal(missingView.materials.missingCount, 1);
   assert.deepEqual(missingView.materials.reasons, ['缺画面分析']);
+  assert.deepEqual(missingView.materials.pending.map(item => ({ code: item.logicalCode, fileName: item.fileName, missing: item.missing })), [{
+    code: 'G2', fileName: 'G2_钩子镜头_悬念-承重_小红书_单人出镜.mp4', missing: ['缺画面分析'],
+  }], '对照提示提供缺口素材身份，不再只有一个数字');
   const emptyView = comparisons.readViralComparisonsView(db, 'p', emptyBatch, { libraryId: library1.id, model: fixedModel });
   assert.equal(emptyView.ready, false);
   assert.equal(emptyView.blockedReason, 'no_materials');

@@ -1,0 +1,8 @@
+sampleId,status07,exact07InSec,exact07OutSec,status08,exact08InSec,exact08OutSec,status09,exact09InSec,exact09OutSec,render09InSec,render09OutSec,delta08to09InSec,delta08to09OutSec,head09,tail09,pending09
+S01,complete,1.000,6.703,complete,1.000,6.700,complete,1.000,6.800,1.000,6.800,+0.000,+0.100,complete @ 0.000s,complete @ 7.800s,
+S02,complete,1.800,6.500,complete,1.000,6.450,complete,1.000,6.503,1.000,6.480,+0.000,+0.053,complete @ 0.000s,complete @ 7.503s,
+S03,needs_evidence,,,needs_evidence,,,complete,1.000,7.803,1.000,7.800,,,complete @ 0.000s,complete @ 8.803s,
+S04,complete,2.200,4.903,needs_evidence,,,needs_evidence,,,,,,,failed · GPT / OpenAI (openai-compatible) 请求失败（HTTP 502）：上游未提供可安全识别的原因,complete @ 6.403s,入点复核未完成
+S05,complete,2.510,6.310,complete,2.510,6.310,complete,2.510,6.310,2.520,6.280,+0.000,+0.000,未调用,未调用,
+S06,complete,2.080,5.120,complete,2.080,5.120,complete,2.080,5.120,2.080,5.120,+0.000,+0.000,未调用,未调用,
+S07,complete,1.640,5.400,complete,1.640,5.400,complete,1.640,5.400,1.640,5.400,+0.000,+0.000,未调用,未调用,

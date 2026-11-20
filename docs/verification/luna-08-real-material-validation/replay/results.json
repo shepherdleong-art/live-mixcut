@@ -1,0 +1,1514 @@
+{
+  "version": "luna08-replay-results/1",
+  "sourceExperiment": "I:\\实拍混剪工作台-PUIKIN\\outputs\\verification\\luna-boundary-refinement",
+  "modelCalls": 0,
+  "transcriptionCalls": 0,
+  "samples": [
+    {
+      "sampleId": "S01",
+      "route": "non_speech_visual_inset",
+      "reviewedRangeUs": {
+        "startUs": 0,
+        "endUs": 7800000
+      },
+      "finalRangeUs": {
+        "startUs": 1000000,
+        "endUs": 6800000
+      },
+      "renderRangeUs": {
+        "startUs": 1000000,
+        "endUs": 6800000
+      },
+      "fullOutputFrames": 145,
+      "exactMatchesFrozen": true,
+      "renderMatchesFrozen": true,
+      "frameCountMatchesFrozen": true,
+      "routeMatchesFrozen": true,
+      "warnings": [],
+      "facts": {
+        "method": "luna-boundary-facts/1",
+        "status": "complete",
+        "route": "non_speech_visual_inset",
+        "durationUs": 9020000,
+        "coarseLocation": {
+          "status": "complete",
+          "method": "luna-coarse/1",
+          "rangeUs": {
+            "startUs": 0,
+            "endUs": 8250000
+          },
+          "reference": {
+            "kind": "coarse_location",
+            "method": "luna-coarse/1",
+            "cacheKey": "luna08-frozen-S01-coarse_location"
+          },
+          "message": null
+        },
+        "startReview": {
+          "status": "complete",
+          "method": "luna-edge-review/1",
+          "windowUs": {
+            "startUs": 0,
+            "endUs": 3000000
+          },
+          "endpointUs": 0,
+          "reference": {
+            "kind": "start_review",
+            "method": "luna-edge-review/1",
+            "cacheKey": "luna08-frozen-S01-start_review"
+          },
+          "message": null
+        },
+        "endReview": {
+          "status": "complete",
+          "method": "luna-edge-review/1",
+          "windowUs": {
+            "startUs": 6020000,
+            "endUs": 9020000
+          },
+          "endpointUs": 7800000,
+          "reference": {
+            "kind": "end_review",
+            "method": "luna-edge-review/1",
+            "cacheKey": "luna08-frozen-S01-end_review"
+          },
+          "message": null
+        },
+        "reviewedRangeUs": {
+          "startUs": 0,
+          "endUs": 7800000
+        },
+        "asr": {
+          "status": "complete",
+          "reference": {
+            "kind": "asr",
+            "method": "formula-source-speech/1",
+            "cacheKey": "luna08-frozen-S01-asr"
+          },
+          "wordRangeUs": null,
+          "cleaned": null,
+          "message": null
+        },
+        "commands": {
+          "start": null,
+          "end": null
+        },
+        "edges": {
+          "start": {
+            "source": "visual_review_inset",
+            "status": "resolved",
+            "basisUs": 0,
+            "offsetUs": 1000000,
+            "finalUs": 1000000,
+            "reference": {
+              "kind": "start_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "luna08-frozen-S01-start_review"
+            },
+            "reason": "按 Luna 复核入点向内保留 1 秒"
+          },
+          "end": {
+            "source": "visual_review_inset",
+            "status": "resolved",
+            "basisUs": 7800000,
+            "offsetUs": -1000000,
+            "finalUs": 6800000,
+            "reference": {
+              "kind": "end_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "luna08-frozen-S01-end_review"
+            },
+            "reason": "按 Luna 复核出点向内保留 1 秒"
+          }
+        },
+        "finalRangeUs": {
+          "startUs": 1000000,
+          "endUs": 6800000
+        },
+        "renderRangeUs": {
+          "startUs": 1000000,
+          "endUs": 6800000
+        },
+        "audio": {
+          "status": "transcribed",
+          "checked": true,
+          "reference": {
+            "kind": "asr",
+            "method": "formula-source-speech/1",
+            "cacheKey": "luna08-frozen-S01-asr"
+          },
+          "message": "已识别声音"
+        },
+        "pendingReasons": [],
+        "warnings": [],
+        "failure": null,
+        "cacheIdentity": {
+          "method": "automatic-boundary-evidence/1",
+          "projectTaskScope": "project:luna08-frozen-replay",
+          "contentFingerprint": "luna08:S01",
+          "provider": {
+            "id": "frozen-experiment",
+            "model": "GPT-5-6-Luna-Standard",
+            "executionScope": "company"
+          },
+          "methods": {
+            "coarse": "luna-coarse/1",
+            "startReview": "luna-edge-review/1",
+            "endReview": "luna-edge-review/1",
+            "prompt": "luna-coarse-prompt/1+luna-edge-prompt/1",
+            "sampling": "luna-boundary-sampling/1",
+            "motion": "luna-motion-block-ransac-partial-affine/1",
+            "parser": "luna-boundary-parser/1",
+            "asr": "formula-source-speech/1+source-speech-clean/1"
+          },
+          "videoStream": {
+            "startUs": 0,
+            "endUs": 9020000,
+            "durationUs": 9020000,
+            "frameRate": null,
+            "variableFrameRate": null
+          }
+        },
+        "bindingInputs": {
+          "method": "automatic-boundary-inputs/1",
+          "speechType": "non_speech",
+          "speechTypeSource": "vision_observation",
+          "plannedLine": null,
+          "asrCleaningMethod": null,
+          "manualRangeRevision": null
+        }
+      }
+    },
+    {
+      "sampleId": "S02",
+      "route": "non_speech_visual_inset",
+      "reviewedRangeUs": {
+        "startUs": 0,
+        "endUs": 7550000
+      },
+      "finalRangeUs": {
+        "startUs": 1000000,
+        "endUs": 6550000
+      },
+      "renderRangeUs": {
+        "startUs": 1000000,
+        "endUs": 6520000
+      },
+      "fullOutputFrames": 138,
+      "exactMatchesFrozen": true,
+      "renderMatchesFrozen": true,
+      "frameCountMatchesFrozen": true,
+      "routeMatchesFrozen": true,
+      "warnings": [],
+      "facts": {
+        "method": "luna-boundary-facts/1",
+        "status": "complete",
+        "route": "non_speech_visual_inset",
+        "durationUs": 8620000,
+        "coarseLocation": {
+          "status": "complete",
+          "method": "luna-coarse/1",
+          "rangeUs": {
+            "startUs": 0,
+            "endUs": 8620000
+          },
+          "reference": {
+            "kind": "coarse_location",
+            "method": "luna-coarse/1",
+            "cacheKey": "luna08-frozen-S02-coarse_location"
+          },
+          "message": null
+        },
+        "startReview": {
+          "status": "complete",
+          "method": "luna-edge-review/1",
+          "windowUs": {
+            "startUs": 0,
+            "endUs": 3000000
+          },
+          "endpointUs": 0,
+          "reference": {
+            "kind": "start_review",
+            "method": "luna-edge-review/1",
+            "cacheKey": "luna08-frozen-S02-start_review"
+          },
+          "message": null
+        },
+        "endReview": {
+          "status": "complete",
+          "method": "luna-edge-review/1",
+          "windowUs": {
+            "startUs": 5620000,
+            "endUs": 8620000
+          },
+          "endpointUs": 7550000,
+          "reference": {
+            "kind": "end_review",
+            "method": "luna-edge-review/1",
+            "cacheKey": "luna08-frozen-S02-end_review"
+          },
+          "message": null
+        },
+        "reviewedRangeUs": {
+          "startUs": 0,
+          "endUs": 7550000
+        },
+        "asr": {
+          "status": "complete",
+          "reference": {
+            "kind": "asr",
+            "method": "formula-source-speech/1",
+            "cacheKey": "luna08-frozen-S02-asr"
+          },
+          "wordRangeUs": null,
+          "cleaned": null,
+          "message": null
+        },
+        "commands": {
+          "start": null,
+          "end": null
+        },
+        "edges": {
+          "start": {
+            "source": "visual_review_inset",
+            "status": "resolved",
+            "basisUs": 0,
+            "offsetUs": 1000000,
+            "finalUs": 1000000,
+            "reference": {
+              "kind": "start_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "luna08-frozen-S02-start_review"
+            },
+            "reason": "按 Luna 复核入点向内保留 1 秒"
+          },
+          "end": {
+            "source": "visual_review_inset",
+            "status": "resolved",
+            "basisUs": 7550000,
+            "offsetUs": -1000000,
+            "finalUs": 6550000,
+            "reference": {
+              "kind": "end_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "luna08-frozen-S02-end_review"
+            },
+            "reason": "按 Luna 复核出点向内保留 1 秒"
+          }
+        },
+        "finalRangeUs": {
+          "startUs": 1000000,
+          "endUs": 6550000
+        },
+        "renderRangeUs": {
+          "startUs": 1000000,
+          "endUs": 6520000
+        },
+        "audio": {
+          "status": "no_speech",
+          "checked": true,
+          "reference": {
+            "kind": "asr",
+            "method": "formula-source-speech/1",
+            "cacheKey": "luna08-frozen-S02-asr"
+          },
+          "message": "已检查声音，未检测到人声"
+        },
+        "pendingReasons": [],
+        "warnings": [],
+        "failure": null,
+        "cacheIdentity": {
+          "method": "automatic-boundary-evidence/1",
+          "projectTaskScope": "project:luna08-frozen-replay",
+          "contentFingerprint": "luna08:S02",
+          "provider": {
+            "id": "frozen-experiment",
+            "model": "GPT-5-6-Luna-Standard",
+            "executionScope": "company"
+          },
+          "methods": {
+            "coarse": "luna-coarse/1",
+            "startReview": "luna-edge-review/1",
+            "endReview": "luna-edge-review/1",
+            "prompt": "luna-coarse-prompt/1+luna-edge-prompt/1",
+            "sampling": "luna-boundary-sampling/1",
+            "motion": "luna-motion-block-ransac-partial-affine/1",
+            "parser": "luna-boundary-parser/1",
+            "asr": "formula-source-speech/1+source-speech-clean/1"
+          },
+          "videoStream": {
+            "startUs": 0,
+            "endUs": 8620000,
+            "durationUs": 8620000,
+            "frameRate": null,
+            "variableFrameRate": null
+          }
+        },
+        "bindingInputs": {
+          "method": "automatic-boundary-inputs/1",
+          "speechType": "non_speech",
+          "speechTypeSource": "vision_observation",
+          "plannedLine": null,
+          "asrCleaningMethod": null,
+          "manualRangeRevision": null
+        }
+      }
+    },
+    {
+      "sampleId": "S03",
+      "route": "non_speech_visual_inset",
+      "reviewedRangeUs": {
+        "startUs": 0,
+        "endUs": 8800000
+      },
+      "finalRangeUs": {
+        "startUs": 1000000,
+        "endUs": 7800000
+      },
+      "renderRangeUs": {
+        "startUs": 1000000,
+        "endUs": 7800000
+      },
+      "fullOutputFrames": 170,
+      "exactMatchesFrozen": true,
+      "renderMatchesFrozen": true,
+      "frameCountMatchesFrozen": true,
+      "routeMatchesFrozen": true,
+      "warnings": [],
+      "facts": {
+        "method": "luna-boundary-facts/1",
+        "status": "complete",
+        "route": "non_speech_visual_inset",
+        "durationUs": 8936667,
+        "coarseLocation": {
+          "status": "complete",
+          "method": "luna-coarse/1",
+          "rangeUs": {
+            "startUs": 0,
+            "endUs": 8936667
+          },
+          "reference": {
+            "kind": "coarse_location",
+            "method": "luna-coarse/1",
+            "cacheKey": "luna08-frozen-S03-coarse_location"
+          },
+          "message": null
+        },
+        "startReview": {
+          "status": "complete",
+          "method": "luna-edge-review/1",
+          "windowUs": {
+            "startUs": 0,
+            "endUs": 3000000
+          },
+          "endpointUs": 0,
+          "reference": {
+            "kind": "start_review",
+            "method": "luna-edge-review/1",
+            "cacheKey": "luna08-frozen-S03-start_review"
+          },
+          "message": null
+        },
+        "endReview": {
+          "status": "complete",
+          "method": "luna-edge-review/1",
+          "windowUs": {
+            "startUs": 5936667,
+            "endUs": 8936667
+          },
+          "endpointUs": 8800000,
+          "reference": {
+            "kind": "end_review",
+            "method": "luna-edge-review/1",
+            "cacheKey": "luna08-frozen-S03-end_review"
+          },
+          "message": null
+        },
+        "reviewedRangeUs": {
+          "startUs": 0,
+          "endUs": 8800000
+        },
+        "asr": {
+          "status": "complete",
+          "reference": {
+            "kind": "asr",
+            "method": "formula-source-speech/1",
+            "cacheKey": "luna08-frozen-S03-asr"
+          },
+          "wordRangeUs": null,
+          "cleaned": null,
+          "message": null
+        },
+        "commands": {
+          "start": null,
+          "end": null
+        },
+        "edges": {
+          "start": {
+            "source": "visual_review_inset",
+            "status": "resolved",
+            "basisUs": 0,
+            "offsetUs": 1000000,
+            "finalUs": 1000000,
+            "reference": {
+              "kind": "start_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "luna08-frozen-S03-start_review"
+            },
+            "reason": "按 Luna 复核入点向内保留 1 秒"
+          },
+          "end": {
+            "source": "visual_review_inset",
+            "status": "resolved",
+            "basisUs": 8800000,
+            "offsetUs": -1000000,
+            "finalUs": 7800000,
+            "reference": {
+              "kind": "end_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "luna08-frozen-S03-end_review"
+            },
+            "reason": "按 Luna 复核出点向内保留 1 秒"
+          }
+        },
+        "finalRangeUs": {
+          "startUs": 1000000,
+          "endUs": 7800000
+        },
+        "renderRangeUs": {
+          "startUs": 1000000,
+          "endUs": 7800000
+        },
+        "audio": {
+          "status": "transcribed",
+          "checked": true,
+          "reference": {
+            "kind": "asr",
+            "method": "formula-source-speech/1",
+            "cacheKey": "luna08-frozen-S03-asr"
+          },
+          "message": "已识别声音"
+        },
+        "pendingReasons": [],
+        "warnings": [],
+        "failure": null,
+        "cacheIdentity": {
+          "method": "automatic-boundary-evidence/1",
+          "projectTaskScope": "project:luna08-frozen-replay",
+          "contentFingerprint": "luna08:S03",
+          "provider": {
+            "id": "frozen-experiment",
+            "model": "GPT-5-6-Luna-Standard",
+            "executionScope": "company"
+          },
+          "methods": {
+            "coarse": "luna-coarse/1",
+            "startReview": "luna-edge-review/1",
+            "endReview": "luna-edge-review/1",
+            "prompt": "luna-coarse-prompt/1+luna-edge-prompt/1",
+            "sampling": "luna-boundary-sampling/1",
+            "motion": "luna-motion-block-ransac-partial-affine/1",
+            "parser": "luna-boundary-parser/1",
+            "asr": "formula-source-speech/1+source-speech-clean/1"
+          },
+          "videoStream": {
+            "startUs": 0,
+            "endUs": 8936667,
+            "durationUs": 8936667,
+            "frameRate": null,
+            "variableFrameRate": null
+          }
+        },
+        "bindingInputs": {
+          "method": "automatic-boundary-inputs/1",
+          "speechType": "non_speech",
+          "speechTypeSource": "vision_observation",
+          "plannedLine": null,
+          "asrCleaningMethod": null,
+          "manualRangeRevision": null
+        }
+      }
+    },
+    {
+      "sampleId": "S04",
+      "route": "non_speech_visual_inset",
+      "reviewedRangeUs": {
+        "startUs": 0,
+        "endUs": 6500000
+      },
+      "finalRangeUs": {
+        "startUs": 1000000,
+        "endUs": 5500000
+      },
+      "renderRangeUs": {
+        "startUs": 1000000,
+        "endUs": 5480000
+      },
+      "fullOutputFrames": 112,
+      "exactMatchesFrozen": true,
+      "renderMatchesFrozen": true,
+      "frameCountMatchesFrozen": true,
+      "routeMatchesFrozen": true,
+      "warnings": [],
+      "facts": {
+        "method": "luna-boundary-facts/1",
+        "status": "complete",
+        "route": "non_speech_visual_inset",
+        "durationUs": 6803333,
+        "coarseLocation": {
+          "status": "complete",
+          "method": "luna-coarse/1",
+          "rangeUs": {
+            "startUs": 0,
+            "endUs": 6803333
+          },
+          "reference": {
+            "kind": "coarse_location",
+            "method": "luna-coarse/1",
+            "cacheKey": "luna08-frozen-S04-coarse_location"
+          },
+          "message": null
+        },
+        "startReview": {
+          "status": "complete",
+          "method": "luna-edge-review/1",
+          "windowUs": {
+            "startUs": 0,
+            "endUs": 3000000
+          },
+          "endpointUs": 0,
+          "reference": {
+            "kind": "start_review",
+            "method": "luna-edge-review/1",
+            "cacheKey": "luna08-frozen-S04-start_review"
+          },
+          "message": null
+        },
+        "endReview": {
+          "status": "complete",
+          "method": "luna-edge-review/1",
+          "windowUs": {
+            "startUs": 3803333,
+            "endUs": 6803333
+          },
+          "endpointUs": 6500000,
+          "reference": {
+            "kind": "end_review",
+            "method": "luna-edge-review/1",
+            "cacheKey": "luna08-frozen-S04-end_review"
+          },
+          "message": null
+        },
+        "reviewedRangeUs": {
+          "startUs": 0,
+          "endUs": 6500000
+        },
+        "asr": {
+          "status": "complete",
+          "reference": {
+            "kind": "asr",
+            "method": "formula-source-speech/1",
+            "cacheKey": "luna08-frozen-S04-asr"
+          },
+          "wordRangeUs": null,
+          "cleaned": null,
+          "message": null
+        },
+        "commands": {
+          "start": null,
+          "end": null
+        },
+        "edges": {
+          "start": {
+            "source": "visual_review_inset",
+            "status": "resolved",
+            "basisUs": 0,
+            "offsetUs": 1000000,
+            "finalUs": 1000000,
+            "reference": {
+              "kind": "start_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "luna08-frozen-S04-start_review"
+            },
+            "reason": "按 Luna 复核入点向内保留 1 秒"
+          },
+          "end": {
+            "source": "visual_review_inset",
+            "status": "resolved",
+            "basisUs": 6500000,
+            "offsetUs": -1000000,
+            "finalUs": 5500000,
+            "reference": {
+              "kind": "end_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "luna08-frozen-S04-end_review"
+            },
+            "reason": "按 Luna 复核出点向内保留 1 秒"
+          }
+        },
+        "finalRangeUs": {
+          "startUs": 1000000,
+          "endUs": 5500000
+        },
+        "renderRangeUs": {
+          "startUs": 1000000,
+          "endUs": 5480000
+        },
+        "audio": {
+          "status": "no_speech",
+          "checked": true,
+          "reference": {
+            "kind": "asr",
+            "method": "formula-source-speech/1",
+            "cacheKey": "luna08-frozen-S04-asr"
+          },
+          "message": "已检查声音，未检测到人声"
+        },
+        "pendingReasons": [],
+        "warnings": [],
+        "failure": null,
+        "cacheIdentity": {
+          "method": "automatic-boundary-evidence/1",
+          "projectTaskScope": "project:luna08-frozen-replay",
+          "contentFingerprint": "luna08:S04",
+          "provider": {
+            "id": "frozen-experiment",
+            "model": "GPT-5-6-Luna-Standard",
+            "executionScope": "company"
+          },
+          "methods": {
+            "coarse": "luna-coarse/1",
+            "startReview": "luna-edge-review/1",
+            "endReview": "luna-edge-review/1",
+            "prompt": "luna-coarse-prompt/1+luna-edge-prompt/1",
+            "sampling": "luna-boundary-sampling/1",
+            "motion": "luna-motion-block-ransac-partial-affine/1",
+            "parser": "luna-boundary-parser/1",
+            "asr": "formula-source-speech/1+source-speech-clean/1"
+          },
+          "videoStream": {
+            "startUs": 0,
+            "endUs": 6803333,
+            "durationUs": 6803333,
+            "frameRate": null,
+            "variableFrameRate": null
+          }
+        },
+        "bindingInputs": {
+          "method": "automatic-boundary-inputs/1",
+          "speechType": "non_speech",
+          "speechTypeSource": "vision_observation",
+          "plannedLine": null,
+          "asrCleaningMethod": null,
+          "manualRangeRevision": null
+        }
+      }
+    },
+    {
+      "sampleId": "S05",
+      "route": "speech_asr",
+      "reviewedRangeUs": {
+        "startUs": 2710000,
+        "endUs": 6110000
+      },
+      "finalRangeUs": {
+        "startUs": 2510000,
+        "endUs": 6310000
+      },
+      "renderRangeUs": {
+        "startUs": 2520000,
+        "endUs": 6280000
+      },
+      "fullOutputFrames": 94,
+      "exactMatchesFrozen": true,
+      "renderMatchesFrozen": true,
+      "frameCountMatchesFrozen": true,
+      "routeMatchesFrozen": true,
+      "warnings": [],
+      "facts": {
+        "method": "luna-boundary-facts/1",
+        "status": "complete",
+        "route": "speech_asr",
+        "durationUs": 7680000,
+        "coarseLocation": {
+          "status": "complete",
+          "method": "luna-coarse/1",
+          "rangeUs": {
+            "startUs": 2500000,
+            "endUs": 7125000
+          },
+          "reference": {
+            "kind": "coarse_location",
+            "method": "luna-coarse/1",
+            "cacheKey": "luna08-frozen-S05-coarse_location"
+          },
+          "message": null
+        },
+        "startReview": {
+          "status": "not_required",
+          "method": null,
+          "windowUs": null,
+          "endpointUs": null,
+          "reference": null,
+          "message": "口播由 ASR 清洗取段"
+        },
+        "endReview": {
+          "status": "not_required",
+          "method": null,
+          "windowUs": null,
+          "endpointUs": null,
+          "reference": null,
+          "message": "口播由 ASR 清洗取段"
+        },
+        "reviewedRangeUs": {
+          "startUs": 2710000,
+          "endUs": 6110000
+        },
+        "asr": {
+          "status": "complete",
+          "reference": {
+            "kind": "asr",
+            "method": "formula-source-speech/1",
+            "cacheKey": "luna08-frozen-S05-asr"
+          },
+          "wordRangeUs": {
+            "startUs": 2710000,
+            "endUs": 6110000
+          },
+          "cleaned": {
+            "text": "这沙发啊看着像一万块的其实你猜多少钱",
+            "wordRangeUs": {
+              "startUs": 2710000,
+              "endUs": 6110000
+            },
+            "removedHead": [
+              "三二一开始"
+            ],
+            "removedTail": [
+              "好",
+              "OK"
+            ],
+            "headCutEndUs": 2150000,
+            "tailCutStartUs": 6630000
+          },
+          "message": null
+        },
+        "commands": {
+          "start": null,
+          "end": null
+        },
+        "edges": {
+          "start": {
+            "source": "asr_cleaned",
+            "status": "resolved",
+            "basisUs": 2710000,
+            "offsetUs": 200000,
+            "finalUs": 2510000,
+            "reference": {
+              "kind": "asr",
+              "method": "formula-source-speech/1",
+              "cacheKey": "luna08-frozen-S05-asr"
+            },
+            "reason": "正式台词起点前保留 0.2 秒"
+          },
+          "end": {
+            "source": "asr_cleaned",
+            "status": "resolved",
+            "basisUs": 6110000,
+            "offsetUs": -200000,
+            "finalUs": 6310000,
+            "reference": {
+              "kind": "asr",
+              "method": "formula-source-speech/1",
+              "cacheKey": "luna08-frozen-S05-asr"
+            },
+            "reason": "正式台词终点后保留 0.2 秒"
+          }
+        },
+        "finalRangeUs": {
+          "startUs": 2510000,
+          "endUs": 6310000
+        },
+        "renderRangeUs": {
+          "startUs": 2520000,
+          "endUs": 6280000
+        },
+        "audio": {
+          "status": "transcribed",
+          "checked": true,
+          "reference": {
+            "kind": "asr",
+            "method": "formula-source-speech/1",
+            "cacheKey": "luna08-frozen-S05-asr"
+          },
+          "message": "已识别声音"
+        },
+        "pendingReasons": [],
+        "warnings": [],
+        "failure": null,
+        "cacheIdentity": {
+          "method": "automatic-boundary-evidence/1",
+          "projectTaskScope": "project:luna08-frozen-replay",
+          "contentFingerprint": "luna08:S05",
+          "provider": {
+            "id": "frozen-experiment",
+            "model": "GPT-5-6-Luna-Standard",
+            "executionScope": "company"
+          },
+          "methods": {
+            "coarse": "luna-coarse/1",
+            "startReview": "luna-edge-review/1",
+            "endReview": "luna-edge-review/1",
+            "prompt": "luna-coarse-prompt/1+luna-edge-prompt/1",
+            "sampling": "luna-boundary-sampling/1",
+            "motion": "luna-motion-block-ransac-partial-affine/1",
+            "parser": "luna-boundary-parser/1",
+            "asr": "formula-source-speech/1+source-speech-clean/1"
+          },
+          "videoStream": {
+            "startUs": 0,
+            "endUs": 7680000,
+            "durationUs": 7680000,
+            "frameRate": null,
+            "variableFrameRate": null
+          }
+        },
+        "bindingInputs": {
+          "method": "automatic-boundary-inputs/1",
+          "speechType": "speech",
+          "speechTypeSource": "vision_observation",
+          "plannedLine": "这沙发看着像一万块的，其实你猜多少钱？",
+          "asrCleaningMethod": "source-speech-clean/1",
+          "manualRangeRevision": null
+        }
+      }
+    },
+    {
+      "sampleId": "S06",
+      "route": "speech_asr",
+      "reviewedRangeUs": {
+        "startUs": 2280000,
+        "endUs": 4920000
+      },
+      "finalRangeUs": {
+        "startUs": 2080000,
+        "endUs": 5120000
+      },
+      "renderRangeUs": {
+        "startUs": 2080000,
+        "endUs": 5120000
+      },
+      "fullOutputFrames": 76,
+      "exactMatchesFrozen": true,
+      "renderMatchesFrozen": true,
+      "frameCountMatchesFrozen": true,
+      "routeMatchesFrozen": true,
+      "warnings": [],
+      "facts": {
+        "method": "luna-boundary-facts/1",
+        "status": "complete",
+        "route": "speech_asr",
+        "durationUs": 6720000,
+        "coarseLocation": {
+          "status": "complete",
+          "method": "luna-coarse/1",
+          "rangeUs": {
+            "startUs": 1960000,
+            "endUs": 6720000
+          },
+          "reference": {
+            "kind": "coarse_location",
+            "method": "luna-coarse/1",
+            "cacheKey": "luna08-frozen-S06-coarse_location"
+          },
+          "message": null
+        },
+        "startReview": {
+          "status": "not_required",
+          "method": null,
+          "windowUs": null,
+          "endpointUs": null,
+          "reference": null,
+          "message": "口播由 ASR 清洗取段"
+        },
+        "endReview": {
+          "status": "not_required",
+          "method": null,
+          "windowUs": null,
+          "endpointUs": null,
+          "reference": null,
+          "message": "口播由 ASR 清洗取段"
+        },
+        "reviewedRangeUs": {
+          "startUs": 2280000,
+          "endUs": 4920000
+        },
+        "asr": {
+          "status": "complete",
+          "reference": {
+            "kind": "asr",
+            "method": "formula-source-speech/1",
+            "cacheKey": "luna08-frozen-S06-asr"
+          },
+          "wordRangeUs": {
+            "startUs": 2280000,
+            "endUs": 4920000
+          },
+          "cleaned": {
+            "text": "买沙发踩过坑的先别划走",
+            "wordRangeUs": {
+              "startUs": 2280000,
+              "endUs": 4920000
+            },
+            "removedHead": [
+              "三二一开始"
+            ],
+            "removedTail": [
+              "OK"
+            ],
+            "headCutEndUs": 1960000,
+            "tailCutStartUs": 6170000
+          },
+          "message": null
+        },
+        "commands": {
+          "start": null,
+          "end": null
+        },
+        "edges": {
+          "start": {
+            "source": "asr_cleaned",
+            "status": "resolved",
+            "basisUs": 2280000,
+            "offsetUs": 200000,
+            "finalUs": 2080000,
+            "reference": {
+              "kind": "asr",
+              "method": "formula-source-speech/1",
+              "cacheKey": "luna08-frozen-S06-asr"
+            },
+            "reason": "正式台词起点前保留 0.2 秒"
+          },
+          "end": {
+            "source": "asr_cleaned",
+            "status": "resolved",
+            "basisUs": 4920000,
+            "offsetUs": -200000,
+            "finalUs": 5120000,
+            "reference": {
+              "kind": "asr",
+              "method": "formula-source-speech/1",
+              "cacheKey": "luna08-frozen-S06-asr"
+            },
+            "reason": "正式台词终点后保留 0.2 秒"
+          }
+        },
+        "finalRangeUs": {
+          "startUs": 2080000,
+          "endUs": 5120000
+        },
+        "renderRangeUs": {
+          "startUs": 2080000,
+          "endUs": 5120000
+        },
+        "audio": {
+          "status": "transcribed",
+          "checked": true,
+          "reference": {
+            "kind": "asr",
+            "method": "formula-source-speech/1",
+            "cacheKey": "luna08-frozen-S06-asr"
+          },
+          "message": "已识别声音"
+        },
+        "pendingReasons": [],
+        "warnings": [],
+        "failure": null,
+        "cacheIdentity": {
+          "method": "automatic-boundary-evidence/1",
+          "projectTaskScope": "project:luna08-frozen-replay",
+          "contentFingerprint": "luna08:S06",
+          "provider": {
+            "id": "frozen-experiment",
+            "model": "GPT-5-6-Luna-Standard",
+            "executionScope": "company"
+          },
+          "methods": {
+            "coarse": "luna-coarse/1",
+            "startReview": "luna-edge-review/1",
+            "endReview": "luna-edge-review/1",
+            "prompt": "luna-coarse-prompt/1+luna-edge-prompt/1",
+            "sampling": "luna-boundary-sampling/1",
+            "motion": "luna-motion-block-ransac-partial-affine/1",
+            "parser": "luna-boundary-parser/1",
+            "asr": "formula-source-speech/1+source-speech-clean/1"
+          },
+          "videoStream": {
+            "startUs": 0,
+            "endUs": 6720000,
+            "durationUs": 6720000,
+            "frameRate": null,
+            "variableFrameRate": null
+          }
+        },
+        "bindingInputs": {
+          "method": "automatic-boundary-inputs/1",
+          "speechType": "speech",
+          "speechTypeSource": "vision_observation",
+          "plannedLine": "买皮沙发踩过坑的，先别划走。",
+          "asrCleaningMethod": "source-speech-clean/1",
+          "manualRangeRevision": null
+        }
+      }
+    },
+    {
+      "sampleId": "S07",
+      "route": "speech_asr",
+      "reviewedRangeUs": {
+        "startUs": 1840000,
+        "endUs": 5200000
+      },
+      "finalRangeUs": {
+        "startUs": 1640000,
+        "endUs": 5400000
+      },
+      "renderRangeUs": {
+        "startUs": 1640000,
+        "endUs": 5400000
+      },
+      "fullOutputFrames": 94,
+      "exactMatchesFrozen": true,
+      "renderMatchesFrozen": true,
+      "frameCountMatchesFrozen": true,
+      "routeMatchesFrozen": true,
+      "warnings": [],
+      "facts": {
+        "method": "luna-boundary-facts/1",
+        "status": "complete",
+        "route": "speech_asr",
+        "durationUs": 6720000,
+        "coarseLocation": {
+          "status": "complete",
+          "method": "luna-coarse/1",
+          "rangeUs": {
+            "startUs": 1500000,
+            "endUs": 6720000
+          },
+          "reference": {
+            "kind": "coarse_location",
+            "method": "luna-coarse/1",
+            "cacheKey": "luna08-frozen-S07-coarse_location"
+          },
+          "message": null
+        },
+        "startReview": {
+          "status": "not_required",
+          "method": null,
+          "windowUs": null,
+          "endpointUs": null,
+          "reference": null,
+          "message": "口播由 ASR 清洗取段"
+        },
+        "endReview": {
+          "status": "not_required",
+          "method": null,
+          "windowUs": null,
+          "endpointUs": null,
+          "reference": null,
+          "message": "口播由 ASR 清洗取段"
+        },
+        "reviewedRangeUs": {
+          "startUs": 1840000,
+          "endUs": 5200000
+        },
+        "asr": {
+          "status": "complete",
+          "reference": {
+            "kind": "asr",
+            "method": "formula-source-speech/1",
+            "cacheKey": "luna08-frozen-S07-asr"
+          },
+          "wordRangeUs": {
+            "startUs": 1840000,
+            "endUs": 5200000
+          },
+          "cleaned": {
+            "text": "正在选客厅沙发的这条看完能省3000",
+            "wordRangeUs": {
+              "startUs": 1840000,
+              "endUs": 5200000
+            },
+            "removedHead": [],
+            "removedTail": [],
+            "headCutEndUs": null,
+            "tailCutStartUs": null
+          },
+          "message": null
+        },
+        "commands": {
+          "start": null,
+          "end": null
+        },
+        "edges": {
+          "start": {
+            "source": "asr_cleaned",
+            "status": "resolved",
+            "basisUs": 1840000,
+            "offsetUs": 200000,
+            "finalUs": 1640000,
+            "reference": {
+              "kind": "asr",
+              "method": "formula-source-speech/1",
+              "cacheKey": "luna08-frozen-S07-asr"
+            },
+            "reason": "正式台词起点前保留 0.2 秒"
+          },
+          "end": {
+            "source": "asr_cleaned",
+            "status": "resolved",
+            "basisUs": 5200000,
+            "offsetUs": -200000,
+            "finalUs": 5400000,
+            "reference": {
+              "kind": "asr",
+              "method": "formula-source-speech/1",
+              "cacheKey": "luna08-frozen-S07-asr"
+            },
+            "reason": "正式台词终点后保留 0.2 秒"
+          }
+        },
+        "finalRangeUs": {
+          "startUs": 1640000,
+          "endUs": 5400000
+        },
+        "renderRangeUs": {
+          "startUs": 1640000,
+          "endUs": 5400000
+        },
+        "audio": {
+          "status": "transcribed",
+          "checked": true,
+          "reference": {
+            "kind": "asr",
+            "method": "formula-source-speech/1",
+            "cacheKey": "luna08-frozen-S07-asr"
+          },
+          "message": "已识别声音"
+        },
+        "pendingReasons": [],
+        "warnings": [],
+        "failure": null,
+        "cacheIdentity": {
+          "method": "automatic-boundary-evidence/1",
+          "projectTaskScope": "project:luna08-frozen-replay",
+          "contentFingerprint": "luna08:S07",
+          "provider": {
+            "id": "frozen-experiment",
+            "model": "GPT-5-6-Luna-Standard",
+            "executionScope": "company"
+          },
+          "methods": {
+            "coarse": "luna-coarse/1",
+            "startReview": "luna-edge-review/1",
+            "endReview": "luna-edge-review/1",
+            "prompt": "luna-coarse-prompt/1+luna-edge-prompt/1",
+            "sampling": "luna-boundary-sampling/1",
+            "motion": "luna-motion-block-ransac-partial-affine/1",
+            "parser": "luna-boundary-parser/1",
+            "asr": "formula-source-speech/1+source-speech-clean/1"
+          },
+          "videoStream": {
+            "startUs": 0,
+            "endUs": 6720000,
+            "durationUs": 6720000,
+            "frameRate": null,
+            "variableFrameRate": null
+          }
+        },
+        "bindingInputs": {
+          "method": "automatic-boundary-inputs/1",
+          "speechType": "speech",
+          "speechTypeSource": "vision_observation",
+          "plannedLine": "正在选客厅沙发的，这条看完能省三千。",
+          "asrCleaningMethod": "source-speech-clean/1",
+          "manualRangeRevision": null
+        }
+      }
+    }
+  ],
+  "generatedAt": "2026-11-16T18:31:04.985Z",
+  "newInferenceCalls": 0,
+  "humanReferencesUsedForDecision": 0,
+  "humanReferencesUsedForScoringOnly": 2,
+  "rows": [
+    {
+      "sampleId": "S01",
+      "route": "non_speech_visual_inset",
+      "exactRangeUs": {
+        "startUs": 1000000,
+        "endUs": 6800000
+      },
+      "renderRangeUs": {
+        "startUs": 1000000,
+        "endUs": 6800000
+      },
+      "fullOutputFrames": 145,
+      "humanReference": {
+        "inUs": 1000000,
+        "outUs": 7040000,
+        "recordId": "1d1c4bf4-db91-4e2e-ac82-6ff0c41a915d",
+        "savedAt": "2026-11-16T02:51:48.383Z"
+      },
+      "manualAdjustmentsApplied": 0,
+      "metrics": {
+        "defaultTrim": {
+          "inSignedErrorSec": 0,
+          "outSignedErrorSec": 0.98,
+          "inAbsoluteErrorSec": 0,
+          "outAbsoluteErrorSec": 0.98,
+          "endpointMeanAbsoluteErrorSec": 0.49,
+          "headResidueSec": 0,
+          "tailResidueSec": 0.98,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0
+        },
+        "coarse": {
+          "inSignedErrorSec": -1,
+          "outSignedErrorSec": 1.21,
+          "inAbsoluteErrorSec": 1,
+          "outAbsoluteErrorSec": 1.21,
+          "endpointMeanAbsoluteErrorSec": 1.105,
+          "headResidueSec": 1,
+          "tailResidueSec": 1.21,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0
+        },
+        "reviewed": {
+          "inSignedErrorSec": -1,
+          "outSignedErrorSec": 0.76,
+          "inAbsoluteErrorSec": 1,
+          "outAbsoluteErrorSec": 0.76,
+          "endpointMeanAbsoluteErrorSec": 0.88,
+          "headResidueSec": 1,
+          "tailResidueSec": 0.76,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0
+        },
+        "final": {
+          "inSignedErrorSec": 0,
+          "outSignedErrorSec": -0.24,
+          "inAbsoluteErrorSec": 0,
+          "outAbsoluteErrorSec": 0.24,
+          "endpointMeanAbsoluteErrorSec": 0.12,
+          "headResidueSec": 0,
+          "tailResidueSec": 0,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0.24
+        },
+        "render": {
+          "inSignedErrorSec": 0,
+          "outSignedErrorSec": -0.24,
+          "inAbsoluteErrorSec": 0,
+          "outAbsoluteErrorSec": 0.24,
+          "endpointMeanAbsoluteErrorSec": 0.12,
+          "headResidueSec": 0,
+          "tailResidueSec": 0,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0.24
+        }
+      },
+      "warnings": [],
+      "exactMatchesFrozen": true,
+      "renderMatchesFrozen": true,
+      "frameCountMatchesFrozen": true,
+      "routeMatchesFrozen": true
+    },
+    {
+      "sampleId": "S02",
+      "route": "non_speech_visual_inset",
+      "exactRangeUs": {
+        "startUs": 1000000,
+        "endUs": 6550000
+      },
+      "renderRangeUs": {
+        "startUs": 1000000,
+        "endUs": 6520000
+      },
+      "fullOutputFrames": 138,
+      "humanReference": {
+        "inUs": 1000000,
+        "outUs": 6600000,
+        "recordId": "53d78e2a-a52d-4de7-9b2e-2efd89a4a0ee",
+        "savedAt": "2026-11-16T02:52:24.119Z"
+      },
+      "manualAdjustmentsApplied": 0,
+      "metrics": {
+        "defaultTrim": {
+          "inSignedErrorSec": 0,
+          "outSignedErrorSec": 1.02,
+          "inAbsoluteErrorSec": 0,
+          "outAbsoluteErrorSec": 1.02,
+          "endpointMeanAbsoluteErrorSec": 0.51,
+          "headResidueSec": 0,
+          "tailResidueSec": 1.02,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0
+        },
+        "coarse": {
+          "inSignedErrorSec": -1,
+          "outSignedErrorSec": 2.02,
+          "inAbsoluteErrorSec": 1,
+          "outAbsoluteErrorSec": 2.02,
+          "endpointMeanAbsoluteErrorSec": 1.51,
+          "headResidueSec": 1,
+          "tailResidueSec": 2.02,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0
+        },
+        "reviewed": {
+          "inSignedErrorSec": -1,
+          "outSignedErrorSec": 0.95,
+          "inAbsoluteErrorSec": 1,
+          "outAbsoluteErrorSec": 0.95,
+          "endpointMeanAbsoluteErrorSec": 0.975,
+          "headResidueSec": 1,
+          "tailResidueSec": 0.95,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0
+        },
+        "final": {
+          "inSignedErrorSec": 0,
+          "outSignedErrorSec": -0.05,
+          "inAbsoluteErrorSec": 0,
+          "outAbsoluteErrorSec": 0.05,
+          "endpointMeanAbsoluteErrorSec": 0.025,
+          "headResidueSec": 0,
+          "tailResidueSec": 0,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0.05
+        },
+        "render": {
+          "inSignedErrorSec": 0,
+          "outSignedErrorSec": -0.08,
+          "inAbsoluteErrorSec": 0,
+          "outAbsoluteErrorSec": 0.08,
+          "endpointMeanAbsoluteErrorSec": 0.04,
+          "headResidueSec": 0,
+          "tailResidueSec": 0,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0.08
+        }
+      },
+      "warnings": [],
+      "exactMatchesFrozen": true,
+      "renderMatchesFrozen": true,
+      "frameCountMatchesFrozen": true,
+      "routeMatchesFrozen": true
+    },
+    {
+      "sampleId": "S03",
+      "route": "non_speech_visual_inset",
+      "exactRangeUs": {
+        "startUs": 1000000,
+        "endUs": 7800000
+      },
+      "renderRangeUs": {
+        "startUs": 1000000,
+        "endUs": 7800000
+      },
+      "fullOutputFrames": 170,
+      "humanReference": null,
+      "manualAdjustmentsApplied": 0,
+      "metrics": null,
+      "warnings": [],
+      "exactMatchesFrozen": true,
+      "renderMatchesFrozen": true,
+      "frameCountMatchesFrozen": true,
+      "routeMatchesFrozen": true
+    },
+    {
+      "sampleId": "S04",
+      "route": "non_speech_visual_inset",
+      "exactRangeUs": {
+        "startUs": 1000000,
+        "endUs": 5500000
+      },
+      "renderRangeUs": {
+        "startUs": 1000000,
+        "endUs": 5480000
+      },
+      "fullOutputFrames": 112,
+      "humanReference": null,
+      "manualAdjustmentsApplied": 0,
+      "metrics": null,
+      "warnings": [],
+      "exactMatchesFrozen": true,
+      "renderMatchesFrozen": true,
+      "frameCountMatchesFrozen": true,
+      "routeMatchesFrozen": true
+    },
+    {
+      "sampleId": "S05",
+      "route": "speech_asr",
+      "exactRangeUs": {
+        "startUs": 2510000,
+        "endUs": 6310000
+      },
+      "renderRangeUs": {
+        "startUs": 2520000,
+        "endUs": 6280000
+      },
+      "fullOutputFrames": 94,
+      "humanReference": null,
+      "manualAdjustmentsApplied": 0,
+      "metrics": null,
+      "warnings": [],
+      "exactMatchesFrozen": true,
+      "renderMatchesFrozen": true,
+      "frameCountMatchesFrozen": true,
+      "routeMatchesFrozen": true
+    },
+    {
+      "sampleId": "S06",
+      "route": "speech_asr",
+      "exactRangeUs": {
+        "startUs": 2080000,
+        "endUs": 5120000
+      },
+      "renderRangeUs": {
+        "startUs": 2080000,
+        "endUs": 5120000
+      },
+      "fullOutputFrames": 76,
+      "humanReference": null,
+      "manualAdjustmentsApplied": 0,
+      "metrics": null,
+      "warnings": [],
+      "exactMatchesFrozen": true,
+      "renderMatchesFrozen": true,
+      "frameCountMatchesFrozen": true,
+      "routeMatchesFrozen": true
+    },
+    {
+      "sampleId": "S07",
+      "route": "speech_asr",
+      "exactRangeUs": {
+        "startUs": 1640000,
+        "endUs": 5400000
+      },
+      "renderRangeUs": {
+        "startUs": 1640000,
+        "endUs": 5400000
+      },
+      "fullOutputFrames": 94,
+      "humanReference": null,
+      "manualAdjustmentsApplied": 0,
+      "metrics": null,
+      "warnings": [],
+      "exactMatchesFrozen": true,
+      "renderMatchesFrozen": true,
+      "frameCountMatchesFrozen": true,
+      "routeMatchesFrozen": true
+    }
+  ]
+}

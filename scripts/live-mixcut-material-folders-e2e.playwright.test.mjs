@@ -976,7 +976,7 @@ try {
   assert(requestRow);
   const frozenRequest = JSON.parse(requestRow.inputJson);
   const snapshot = frozenRequest.materialSnapshot;
-  assert.equal(snapshot.structureVersion, 'formula-generation-material-snapshot/1');
+  assert.equal(snapshot.structureVersion, 'formula-generation-material-snapshot/2');
   const frozenSpeech = snapshot.view.items.find(item => item.assetId === speech.assetId);
   const frozenMulti = snapshot.view.items.find(item => item.assetId === multi.assetId);
   assert.equal(frozenSpeech.description, '人物坐下后对镜头说真实坐感，人工保留完整动作');

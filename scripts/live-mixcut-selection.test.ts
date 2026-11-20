@@ -35,7 +35,7 @@ try {
   seedLiveMixcutProjects(options, ['p']);
   const batchId = createBatchProduction(db, 'p', '按公式选片', undefined, { planningMode: 'formula' });
   const video = path.join(root, 'original.mp4');
-  await runFfmpeg(['-f', 'lavfi', '-i', 'color=red:s=64x64:r=24:d=0.5', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', video]);
+  await runFfmpeg(['-f', 'lavfi', '-i', 'color=red:s=64x64:r=24:d=0.56', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', video]);
   const assetId = await registerManagedCopy(db, 'p', { sourcePath: video });
   registerFormulaAssetBinding(db, 'p', batchId, { assetId, sourcePath: 'G1_正面.mp4' });
   await seedFormulaMaterialAnalysis({ db }, 'p', batchId);
@@ -60,8 +60,13 @@ try {
   assert.equal(selected.status, 'selected');
   assert.deepEqual(selected.slots.map(slot => slot.assetId), [assetId, assetId]);
   assert.deepEqual(selected.slots.map(slot => slot.slotId), request.outputs[0].slots.map(slot => slot.slotId));
-  assert.equal(selected.slots[0].media?.durationUs, 500_000);
-  assert.equal(selected.slots[0].rangeStatus, 'pending', '选中文件不代表台词和动作区间已核验');
+  const selectedDurationUs = selected.slots[0].media?.durationUs;
+  assert(typeof selectedDurationUs === 'number'
+    && selectedDurationUs >= 560_000
+    && selectedDurationUs < 600_000,
+  'the fixture must exceed the 13-frame boundary without assuming a container-rounded end');
+  assert.equal(selected.slots[0].rangeStatus, 'confirmed',
+    'the fixture seeds an explicit new-rule range; selection still does not imply execution readiness');
   assert.equal(readFormulaSelection(db, 'p', batchId, request.outputs[2].planId)?.status, 'needs_attention');
   assert.ok(listBatchTasks(db, batchId).every(task => task.status === 'succeeded'));
   assert.equal(await runPendingOnce({ db, workerId: 'retry', executors: [formulaStageExecutor], log: () => {} }), 0);
@@ -95,7 +100,7 @@ try {
   assert.equal(listBatchTasks(db, batchId).filter(task => task.status === 'cancelled').length, 3);
   createBatchProductionVersion(db, batchId, { copyCount: 3 });
   const alternateVideo = path.join(root, 'alternate.mp4');
-  await runFfmpeg(['-f', 'lavfi', '-i', 'color=blue:s=64x64:r=24:d=0.5', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', alternateVideo]);
+  await runFfmpeg(['-f', 'lavfi', '-i', 'color=blue:s=64x64:r=24:d=0.56', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', alternateVideo]);
   const alternate = await registerManagedCopy(db, 'p', { sourcePath: alternateVideo });
   registerFormulaAssetBinding(db, 'p', batchId, { assetId: alternate, sourcePath: '另一份/G1_正面.mp4' });
   registerFormulaAssetBinding(db, 'p', batchId, { assetId: alternate, sourcePath: 'VO1.preview.mp4' });

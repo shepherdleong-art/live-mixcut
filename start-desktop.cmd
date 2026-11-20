@@ -11,6 +11,8 @@ rem   start-desktop.cmd --rebuild       force a rebuild first
 rem   start-desktop.cmd --no-pause      do not wait for a key when startup fails
 setlocal EnableExtensions
 cd /d "%~dp0"
+rem Default app data root for this checkout; override with LIVE_MIXCUT_DATA_ROOT.
+if not defined LIVE_MIXCUT_DATA_ROOT set "LIVE_MIXCUT_DATA_ROOT=I:\LiveMixcutData"
 title live-mixcut launcher
 
 set "DO_PAUSE=1"
@@ -20,6 +22,10 @@ if /i "%~2"=="--no-pause" set "DO_PAUSE="
 
 where node.exe >nul 2>nul
 if errorlevel 1 goto no_node
+
+rem Start the project-local LiteLLM sidecar when its runtime is installed.
+rem Failure does not block direct providers; the app reports the state in settings.
+if exist ".venv-litellm\Scripts\litellm.exe" node --no-warnings "scripts\windows\litellm.mjs" start
 
 node "scripts\windows\start-desktop.mjs" %*
 set "EXIT_CODE=%ERRORLEVEL%"

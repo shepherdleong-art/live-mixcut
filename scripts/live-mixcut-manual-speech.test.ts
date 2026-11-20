@@ -1,4 +1,4 @@
-import { seedLiveMixcutProjects } from './live-mixcut-test-helpers.ts';
+import { seedLiveMixcutProjects, seedFormulaManualRanges } from './live-mixcut-test-helpers.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -46,6 +46,7 @@ try {
   const batchId = createBatchProduction(db, 'p', '人工台词离线制作', undefined, { planningMode: 'formula' });
   const assetId = await registerManagedCopy(db, 'p', { sourcePath: source });
   registerFormulaAssetBinding(db, 'p', batchId, { assetId, sourcePath: 'VO1_原声.mp4' });
+  seedFormulaManualRanges({ db }, 'p', batchId);
   const book = new ExcelJS.Workbook();
   book.addWorksheet('脚本').addRows([['序号', '平台', '镜头数', '预估时长(s)', '画面分镜(逻辑镜号组合)', '脚本文案'],
     [12, '抖音', 1, 2, 'VO1', '好擦洗。坐得稳。']]);

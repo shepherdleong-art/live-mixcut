@@ -1,0 +1,84 @@
+{
+  "date": "2026-11-16",
+  "scope": "Documentation validation only; implementation and runtime tests have not been executed",
+  "passed": true,
+  "markdownFiles": 11,
+  "tickets": 9,
+  "userStories": 34,
+  "localLinksChecked": 122,
+  "allTicketsPending": true,
+  "dependencyOrder": [
+    "01",
+    "02",
+    "03",
+    "04",
+    "05",
+    "06",
+    "07",
+    "08",
+    "09"
+  ],
+  "dependencies": {
+    "01": [],
+    "02": [
+      "01"
+    ],
+    "03": [
+      "01"
+    ],
+    "04": [
+      "02",
+      "03"
+    ],
+    "05": [
+      "04"
+    ],
+    "06": [
+      "04"
+    ],
+    "07": [
+      "05",
+      "06"
+    ],
+    "08": [
+      "07"
+    ],
+    "09": []
+  },
+  "frozenRangesMatched": 7,
+  "testSeamConfirmedByUser": true,
+  "hashes": {
+    "README.md": "2cf8ad608eb6dac4bf1d5d4e30f10ee0504ff6814ae47357b293a675f6815d55",
+    "spec.md": "0927e4b86db2adac4b62aeb79cf6ec065213f92044a48fcf9ff5fb50d50c2a75",
+    "issues/01-boundary-contract-and-adr.md": "222f5673295b889e2cf4e3a4822140b55f902231eceffa44229197c147ff1a4c",
+    "issues/02-luna-two-stage-review.md": "d37f1f53f030eadf69aaa8b3b566bf77c8edad3205e85f354ef9751680c9ae3f",
+    "issues/03-routing-and-range-policy.md": "a4f8c05cadc9581f97ca292be557346b9aafca028d2a1e00a724ba05953f73d0",
+    "issues/04-analysis-orchestration-and-cache.md": "3ea1ce81f42cedf45b01e153c049fc25dfdb0cc0c6ae461db197a5fe44dcd389",
+    "issues/05-material-view-and-editor.md": "b362e6fe3b5b96e8279a3207a3bdd03b54773c4fc0715bbc658fcf4672d08951",
+    "issues/06-generation-snapshot-and-scheduling.md": "5ccb408532242347d7cfcf3b23b2bb4a4eaae5723c572151627b44655ff951d7",
+    "issues/07-workflow-regression.md": "1aa31f8dd4eb89c225472247d2bbe1e1399ab0f775edb95e0e027ada74952f2b",
+    "issues/08-real-material-validation.md": "09da72091f9bc9c83dc5915b7c52a6f33a1a0fbe5f1eafb54d554d8349378ad6",
+    "issues/09-usage-classification-evidence.md": "32a71a8aa19c1ec02361bde1ec3b693216c6f98595b29b79ae54b3b6f2330a42"
+  },
+  "errors": [],
+  "sourceHashesUnchanged": {
+    "outputs/verification/gemini-material-input-comparison/summary.json": true,
+    "outputs/verification/luna-boundary-refinement/summary.json": true,
+    "outputs/verification/luna-boundary-refinement/trim-comparison.json": true,
+    "outputs/verification/luna-boundary-refinement/speech-comparison.json": true,
+    "outputs/verification/luna-boundary-refinement/experiment-prompts.md": true
+  },
+  "criticalRequirementsPresent": {
+    "manual_priority": true,
+    "speech_no_extra_trim": true,
+    "asr_margin": true,
+    "visual_coarse_dense": true,
+    "inset_from_review": true,
+    "real_video_duration": true,
+    "minimum_frames": true,
+    "legacy_conflict": true,
+    "legacy_snapshot": true,
+    "classification_separate": true,
+    "limited_reference": true
+  }
+}

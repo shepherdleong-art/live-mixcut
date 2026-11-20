@@ -1,0 +1,422 @@
+{
+  "version": "luna08-s04-retry-run/1",
+  "attemptId": "run09-retry1",
+  "parentRunId": "luna08-20261117-09",
+  "startedAt": "2026-11-17T04:26:15.019Z",
+  "finishedAt": "2026-11-17T04:26:57.177Z",
+  "durationMs": 42158,
+  "project": {
+    "id": "f0ad4077-ca93-41f9-8bf1-fdd97447d38d",
+    "name": "20261117-B店-LUNA08-实拍混剪-Codex7-09",
+    "batchId": "452ea3dc-4532-495a-873a-56180de2a06c",
+    "batchName": "20261117-B店-LUNA08-实拍混剪-Codex7-09"
+  },
+  "isolatedDataRoot": "I:\\实拍混剪工作台-PUIKIN\\.cache\\worktrees\\luna-08-rerun-2\\.cache\\luna08-runs\\luna08-20261117-09",
+  "isolatedDb": {
+    "path": "I:\\实拍混剪工作台-PUIKIN\\.cache\\worktrees\\luna-08-rerun-2\\.cache\\luna08-runs\\luna08-20261117-09\\data\\workbench.db",
+    "sha256Before": "78e15b6e0333babec39a1be539aaf275509e3c47dd3a1089144365d195be6395",
+    "sha256After": "dcb909ea1d5b175508d6a783ad89178a17c0387cee852a1a203bca4923f104bc"
+  },
+  "productionDb": {
+    "path": "I:\\LiveMixcutData\\data\\workbench.db",
+    "before": {
+      "path": "I:\\LiveMixcutData\\data\\workbench.db",
+      "exists": true,
+      "size": 17809408,
+      "mtimeNs": 1794822815568230100,
+      "sha256": "01bdf10d7886a15f1246a15dcd0dd0f68d7ab5b363c0904dc1629d0f012062a1"
+    },
+    "after": {
+      "path": "I:\\LiveMixcutData\\data\\workbench.db",
+      "exists": true,
+      "size": 17809408,
+      "mtimeNs": 1794822815568230100,
+      "sha256": "01bdf10d7886a15f1246a15dcd0dd0f68d7ab5b363c0904dc1629d0f012062a1"
+    },
+    "filesBefore": {
+      "main": {
+        "path": "I:\\LiveMixcutData\\data\\workbench.db",
+        "exists": true,
+        "size": 17809408,
+        "mtimeNs": 1794822815568230100,
+        "sha256": "01bdf10d7886a15f1246a15dcd0dd0f68d7ab5b363c0904dc1629d0f012062a1"
+      },
+      "wal": {
+        "path": "I:\\LiveMixcutData\\data\\workbench.db-wal",
+        "exists": true,
+        "size": 0,
+        "mtimeNs": 1794837230891411200,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "shm": {
+        "path": "I:\\LiveMixcutData\\data\\workbench.db-shm",
+        "exists": true,
+        "size": 32768,
+        "mtimeNs": 1794888232469925600,
+        "sha256": "fd4c9fda9cd3f9ae7c962b0ddf37232294d55580e1aa165aa06129b8549389eb"
+      }
+    },
+    "filesAfter": {
+      "main": {
+        "path": "I:\\LiveMixcutData\\data\\workbench.db",
+        "exists": true,
+        "size": 17809408,
+        "mtimeNs": 1794822815568230100,
+        "sha256": "01bdf10d7886a15f1246a15dcd0dd0f68d7ab5b363c0904dc1629d0f012062a1"
+      },
+      "wal": {
+        "path": "I:\\LiveMixcutData\\data\\workbench.db-wal",
+        "exists": true,
+        "size": 0,
+        "mtimeNs": 1794837230891411200,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "shm": {
+        "path": "I:\\LiveMixcutData\\data\\workbench.db-shm",
+        "exists": true,
+        "size": 32768,
+        "mtimeNs": 1794888232469925600,
+        "sha256": "fd4c9fda9cd3f9ae7c962b0ddf37232294d55580e1aa165aa06129b8549389eb"
+      }
+    },
+    "unchanged": true
+  },
+  "sourceVerificationBefore": [
+    {
+      "sampleId": "S01",
+      "path": "G:\\2026\\20260207-PS289-强尼\\素材\\2026_02_07_11_47_IMG_9943.MP4",
+      "size": 62334191,
+      "mtimeNs": 1770436041741000000,
+      "sha256": "832f22995ce02d72a494c8f3e6c84ed3480b9878ef8f26e866e9f06e90979841",
+      "unchanged": true
+    },
+    {
+      "sampleId": "S02",
+      "path": "G:\\2026\\20260207-PS289-强尼\\素材\\2026_02_07_11_34_IMG_9925.MP4",
+      "size": 61454794,
+      "mtimeNs": 1770435249738000000,
+      "sha256": "cb8a5ca0875a728f18635c9bf900177d533e324189281cffbc50460584527608",
+      "unchanged": true
+    },
+    {
+      "sampleId": "S03",
+      "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6b137802-f7ef-4445-bc1d-ffbd1d93ab73\\8f57d9303f2d720d0ad3e345a8904ce7ece1227e830de9ed15bad35a51486e31.mp4",
+      "size": 38100092,
+      "mtimeNs": 1794633922508438500,
+      "sha256": "8f57d9303f2d720d0ad3e345a8904ce7ece1227e830de9ed15bad35a51486e31",
+      "unchanged": true
+    },
+    {
+      "sampleId": "S04",
+      "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6b137802-f7ef-4445-bc1d-ffbd1d93ab73\\e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e.mp4",
+      "size": 29405685,
+      "mtimeNs": 1794633919392854000,
+      "sha256": "e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e",
+      "unchanged": true
+    },
+    {
+      "sampleId": "S05",
+      "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6a7a29bb-3e1f-47fc-96c3-5543e474f7d4\\2e2250d6bc978da739c4c8f33faf190edb96e80329c8a62747775c2ef56a29da.mp4",
+      "size": 5503856,
+      "mtimeNs": 1794622209225387500,
+      "sha256": "2e2250d6bc978da739c4c8f33faf190edb96e80329c8a62747775c2ef56a29da",
+      "unchanged": true
+    },
+    {
+      "sampleId": "S06",
+      "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6a7a29bb-3e1f-47fc-96c3-5543e474f7d4\\de378ecf0138529ef209f875a816bea79510405ab071f7f83885c5d77e35024e.mp4",
+      "size": 4670988,
+      "mtimeNs": 1794622210145149000,
+      "sha256": "de378ecf0138529ef209f875a816bea79510405ab071f7f83885c5d77e35024e",
+      "unchanged": true
+    },
+    {
+      "sampleId": "S07",
+      "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6a7a29bb-3e1f-47fc-96c3-5543e474f7d4\\164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f.mp4",
+      "size": 4796415,
+      "mtimeNs": 1794622209557073200,
+      "sha256": "164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f",
+      "unchanged": true
+    }
+  ],
+  "sourceVerificationAfter": [
+    {
+      "sampleId": "S01",
+      "size": 62334191,
+      "mtimeNs": 1770436041741000000,
+      "sha256": "832f22995ce02d72a494c8f3e6c84ed3480b9878ef8f26e866e9f06e90979841",
+      "unchanged": true
+    },
+    {
+      "sampleId": "S02",
+      "size": 61454794,
+      "mtimeNs": 1770435249738000000,
+      "sha256": "cb8a5ca0875a728f18635c9bf900177d533e324189281cffbc50460584527608",
+      "unchanged": true
+    },
+    {
+      "sampleId": "S03",
+      "size": 38100092,
+      "mtimeNs": 1794633922508438500,
+      "sha256": "8f57d9303f2d720d0ad3e345a8904ce7ece1227e830de9ed15bad35a51486e31",
+      "unchanged": true
+    },
+    {
+      "sampleId": "S04",
+      "size": 29405685,
+      "mtimeNs": 1794633919392854000,
+      "sha256": "e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e",
+      "unchanged": true
+    },
+    {
+      "sampleId": "S05",
+      "size": 5503856,
+      "mtimeNs": 1794622209225387500,
+      "sha256": "2e2250d6bc978da739c4c8f33faf190edb96e80329c8a62747775c2ef56a29da",
+      "unchanged": true
+    },
+    {
+      "sampleId": "S06",
+      "size": 4670988,
+      "mtimeNs": 1794622210145149000,
+      "sha256": "de378ecf0138529ef209f875a816bea79510405ab071f7f83885c5d77e35024e",
+      "unchanged": true
+    },
+    {
+      "sampleId": "S07",
+      "size": 4796415,
+      "mtimeNs": 1794622209557073200,
+      "sha256": "164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f",
+      "unchanged": true
+    }
+  ],
+  "destinations": {
+    "model": {
+      "configuredProvider": {
+        "id": "gpt",
+        "name": "GPT / OpenAI",
+        "type": "openai-compatible",
+        "apiStyle": "openai-compatible",
+        "baseUrl": "http://127.0.0.1:4001",
+        "model": "GPT-5-6-Luna-Standard",
+        "executionScope": "company",
+        "enabled": 1,
+        "supportsVision": 1
+      },
+      "localEndpoint": "http://127.0.0.1:4001/v1/chat/completions",
+      "upstream": {
+        "configPath": "I:\\LiveMixcutData\\config.yaml",
+        "modelName": "GPT-5-6-Luna-Standard",
+        "apiBase": "https://llm-gateway-idc.linshimuye.com/v1"
+      }
+    },
+    "asr": {
+      "configuredProvider": {
+        "id": "volc-flash-asr",
+        "name": "火山 大模型录音文件极速版识别",
+        "type": "volc-flash-asr",
+        "baseUrl": "https://openspeech.bytedance.com/api/v3/auc/bigmodel/recognize/flash",
+        "keyEnv": "CREATIVE_STUDIO_VOLC_ASR_API_KEY",
+        "resourceId": "volc.seedasr.auc",
+        "model": "bigmodel",
+        "enabled": 1,
+        "isBuiltin": 1
+      },
+      "endpoint": "https://openspeech.bytedance.com/api/v3/auc/bigmodel/recognize/flash"
+    },
+    "cos": {
+      "configured": true,
+      "domain": "chanzhong-1314313902.linshimuye.com",
+      "signHost": "chanzhong-1314313902.cos.ap-guangzhou.myqcloud.com",
+      "prefix": "ref-images/"
+    }
+  },
+  "provider": {
+    "providerId": "gpt",
+    "providerName": "GPT / OpenAI",
+    "model": "GPT-5-6-Luna-Standard",
+    "executionScope": "company",
+    "supportsImageInput": true,
+    "capacity": {
+      "source": "conservative_application_limit",
+      "imageLimit": 50,
+      "encodedByteLimit": 20971520,
+      "providerDeclaredImageLimit": null,
+      "providerDeclaredEncodedByteLimit": null
+    }
+  },
+  "speechService": {
+    "configured": true,
+    "identity": {
+      "adapterVersion": "volc-flash-asr/1",
+      "model": "volc.seedasr.auc",
+      "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+    }
+  },
+  "run": {
+    "id": "675b292d-684a-41d2-9b50-007e41462a34",
+    "state": "completed",
+    "providerName": "",
+    "model": "",
+    "total": 1,
+    "succeeded": 1,
+    "skipped": 1,
+    "errors": [],
+    "message": null,
+    "bindingIds": [
+      "323d47f5-4750-43c9-b0ff-d044aa999d75"
+    ],
+    "progress": {
+      "organize": {
+        "total": 1,
+        "done": 1,
+        "failed": 0
+      },
+      "video": {
+        "total": 0,
+        "done": 0,
+        "failed": 0
+      },
+      "review": {
+        "total": 1,
+        "done": 1,
+        "failed": 0
+      },
+      "boundary": {
+        "coarse": {
+          "total": 1,
+          "done": 1,
+          "failed": 0,
+          "reused": 1
+        },
+        "startReview": {
+          "total": 1,
+          "done": 1,
+          "failed": 0,
+          "reused": 0
+        },
+        "endReview": {
+          "total": 1,
+          "done": 1,
+          "failed": 0,
+          "reused": 1
+        },
+        "final": {
+          "total": 1,
+          "done": 1,
+          "failed": 0,
+          "reused": 0
+        }
+      },
+      "speech": {
+        "total": 0,
+        "done": 0,
+        "failed": 0,
+        "noSpeech": 0,
+        "noAudio": 0,
+        "unconfigured": 0
+      },
+      "classify": {
+        "total": 1,
+        "done": 1,
+        "failed": 0,
+        "empty": 0,
+        "unknown": 0,
+        "manual": 0
+      }
+    },
+    "providers": {
+      "vision": null,
+      "boundary": {
+        "id": "gpt",
+        "name": "GPT / OpenAI",
+        "model": "GPT-5-6-Luna-Standard",
+        "executionScope": "company"
+      },
+      "speech": {
+        "configured": true,
+        "name": "火山 Flash ASR",
+        "identity": {
+          "adapterVersion": "volc-flash-asr/1",
+          "model": "volc.seedasr.auc",
+          "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+        }
+      }
+    }
+  },
+  "runError": null,
+  "calls": {
+    "modelHttpAttempts": 1,
+    "modelHttp200": 1,
+    "modelHttp502": 0,
+    "asrHttpAttempts": 0,
+    "healthCalls": 2,
+    "cosRequests": 34,
+    "modelWallMs": 24323,
+    "modelUsage": {
+      "prompt_tokens": 25553,
+      "completion_tokens": 1025,
+      "total_tokens": 26578,
+      "input_tokens": 25553,
+      "output_tokens": 0
+    },
+    "usageEventRows": 1,
+    "usageLedgerRows": 1,
+    "modelCostMicros": 20000
+  },
+  "stageCacheAfter": [
+    {
+      "stage": "coarse",
+      "cacheKey": "88cae44d46c03bcabd65a588057bf375d29a951d5449bda281c50f75c1d2db05",
+      "createdAt": "2026-11-17T04:05:40.648Z"
+    },
+    {
+      "stage": "end_review",
+      "cacheKey": "dae79d822662c3c30549f5e282ab070cedc04cd1f67b86430feb3062292b1d02",
+      "createdAt": "2026-11-17T04:06:26.632Z"
+    },
+    {
+      "stage": "start_review",
+      "cacheKey": "c7b34e071a6043517a14862c72619b216f0ef94a4f0a2f913c2f43b63ba37b16",
+      "createdAt": "2026-11-17T04:26:57.138Z"
+    }
+  ],
+  "decisionAfter": {
+    "id": "8a427ca1-9b5b-44b9-80c5-eb695c8a4b1c",
+    "revision": 2,
+    "decisionKey": "91ecf3a4a1cd509a670f029cc5a0f546e9e9076f1ddc5f9877cf10149c36f02e",
+    "status": "complete"
+  },
+  "previews": [
+    {
+      "sampleId": "S04",
+      "kind": "exact",
+      "range": {
+        "startUs": 1000000,
+        "endUs": 5403000
+      },
+      "file": "previews/S04-exact.mp4",
+      "sha256": "259502bd30bf449307c8d9677da938c8a4df4b14367f816a0a799fc09bb4e2ef",
+      "size": 327591,
+      "probedDurationUs": 4416667,
+      "expectedDurationUs": 4403000,
+      "fullDecodePassed": true,
+      "decodeError": null
+    },
+    {
+      "sampleId": "S04",
+      "kind": "render",
+      "range": {
+        "startUs": 1000000,
+        "endUs": 5400000
+      },
+      "file": "previews/S04-render.mp4",
+      "sha256": "2ee4e94effa5c09679e9faff6e21e8b543694f3bd615ceea1000da5f2458cc74",
+      "size": 326681,
+      "probedDurationUs": 4400000,
+      "expectedDurationUs": 4400000,
+      "fullDecodePassed": true,
+      "decodeError": null
+    }
+  ]
+}

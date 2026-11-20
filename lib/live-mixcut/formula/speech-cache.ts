@@ -9,13 +9,15 @@ import { randomUUID } from 'node:crypto';
 import type { SpeechTranscription, SpeechTranscriptionAdapter } from '../../media-core/adapters/alignment.ts';
 import type { VideoBoundarySpeechContext } from '../../media-core/adapters/video-analysis.ts';
 import type { SchedulingWord } from '../scheduling/types.ts';
-import { SPEECH_MARGIN_US } from '../scheduling/types.ts';
-import { cleanSourceSpeech, type CleanedSourceSpeech } from '../source-speech-clean.ts';
+import { cleanSourceSpeech, cleanedSourceSpeechRange, type CleanedSourceSpeech } from '../source-speech-clean.ts';
 import { readFormulaInputs } from './import-store.ts';
 import { captureFormulaSpeechService } from './speech-provider.ts';
 import { readFormulaManualSpeech } from './manual-speech.ts';
 import type { FormulaSourceSpeech } from './source-speech.ts';
 import { readFormulaEffectiveMaterialVoices } from './material-effective-voice.ts';
+import { getFormulaCollection } from './collection-store.ts';
+import { readFormulaMaterialSpeechReferencesForCollection } from './material-speech-reference.ts';
+import { formulaLunaAsrReferenceMatches } from './luna-asr-evidence.ts';
 
 export type FormulaSpeechCacheStatus = 'transcribed' | 'no_speech' | 'no_audio_stream';
 export interface FormulaSourceSpeechCache {
@@ -61,6 +63,38 @@ export function readFormulaSourceSpeechCache(db: Database.Database, projectId: s
   return row ? toCache(row) : null;
 }
 
+/** Follow a frozen speech reference to its exact ASR row, even if today's service differs. */
+export function readFormulaSourceSpeechCacheById(db: Database.Database, projectId: string,
+  id: string): FormulaSourceSpeechCache | null {
+  const row = db.prepare('SELECT * FROM live_mixcut_formula_source_speech_cache WHERE projectId=? AND id=?')
+    .get(projectId, id) as CacheRow | undefined;
+  return row ? toCache(row) : null;
+}
+
+/** Resolve the exact ASR row named by a frozen boundary reference, never by content alone. */
+export function readFormulaSourceSpeechCacheByReference(db: Database.Database, projectId: string,
+  contentFingerprint: string, reference: import('../../media-core/effective-boundary-policy.ts')
+    .VideoAutomaticBoundaryReference | null | undefined): FormulaSourceSpeechCache | null {
+  if (!reference || reference.kind !== 'asr') return null;
+  const rows = db.prepare(`SELECT * FROM live_mixcut_formula_source_speech_cache
+    WHERE projectId=? AND contentFingerprint=? ORDER BY createdAt, rowid`)
+    .all(projectId, contentFingerprint) as CacheRow[];
+  const entry = rows.map(toCache).find(candidate => formulaLunaAsrReferenceMatches(candidate, reference));
+  return entry ?? null;
+}
+
+/** 拍摄口令是原片事实：配置关闭/更换后仍可复用最近成功识别，当前服务结果优先。 */
+export function listFormulaBoundarySpeechCaches(db: Database.Database, projectId: string,
+  preferredIdentityJson?: string): Map<string, FormulaSourceSpeechCache> {
+  const rows = db.prepare(`SELECT * FROM live_mixcut_formula_source_speech_cache
+    WHERE projectId=? ORDER BY createdAt, rowid`).all(projectId) as CacheRow[];
+  const result = new Map(rows.map(row => [row.contentFingerprint, toCache(row)]));
+  if (preferredIdentityJson) {
+    for (const row of rows) if (row.serviceIdentityJson === preferredIdentityJson) result.set(row.contentFingerprint, toCache(row));
+  }
+  return result;
+}
+
 /** 只缓存成功、无人声、无音轨三种结果；调用失败下次还会重试。 */
 export function saveFormulaSourceSpeechCache(db: Database.Database, projectId: string, input: {
   contentFingerprint: string; serviceIdentityJson: string; result: FormulaSourceSpeech;
@@ -92,13 +126,8 @@ export interface FormulaSpeechRange {
 export function formulaSpeechCacheRange(entry: FormulaSourceSpeechCache, plannedLine: string | null): FormulaSpeechRange | null {
   if (entry.status !== 'transcribed' || !entry.words.length) return null;
   const cleaned = cleanSourceSpeech({ text: entry.text, words: entry.words, plannedLine });
-  if (!cleaned.words.length) return null;
-  const headLimit = cleaned.headCutEndUs ?? 0;
-  const tailLimit = cleaned.tailCutStartUs ?? entry.mediaDurationUs;
-  const inUs = Math.max(0, headLimit, cleaned.startUs - SPEECH_MARGIN_US);
-  const outUs = Math.min(entry.mediaDurationUs, tailLimit, cleaned.endUs + SPEECH_MARGIN_US);
-  if (outUs <= inUs) return null;
-  return { text: cleaned.text, inUs, outUs, cleaned };
+  const range = cleanedSourceSpeechRange(cleaned, { startUs: 0, endUs: entry.mediaDurationUs });
+  return range ? { text: cleaned.text, inUs: range.inUs, outUs: range.outUs, cleaned } : null;
 }
 
 /** 生成时把缓存还原成声音阶段的识别结果；不存在的结论返回 null。 */
@@ -178,12 +207,20 @@ export function formulaVoiceoverSpeechGap(db: Database.Database, projectId: stri
   const missingByCode: Record<string, number> = {};
   let missingSources = 0;
   const voices = readFormulaEffectiveMaterialVoices(db, projectId, batchId);
+  const collection = getFormulaCollection(db, projectId, batchId);
+  const references = collection
+    ? readFormulaMaterialSpeechReferencesForCollection(db, collection.id,
+      [...new Set([...voices.values()].map(voice => voice.assetId))])
+    : new Map();
   for (const voice of voices.values()) {
     const code = voice.logicalCode;
     if (!code || !referenced.has(code) || voice.status !== 'yes') continue;
     if (voice.excludedReason || !voice.available) continue;
     if (manualRanges.has(voice.contentFingerprint)) continue;
-    const entry = caches.get(voice.contentFingerprint);
+    const reference = references.get(voice.assetId);
+    const referencedCache = reference?.contentFingerprint === voice.contentFingerprint && reference.speechCacheId
+      ? readFormulaSourceSpeechCacheById(db, projectId, reference.speechCacheId) : null;
+    const entry = referencedCache ?? caches.get(voice.contentFingerprint);
     const hasRange = entry && entry.status === 'transcribed' && entry.words.length > 0
       && formulaSpeechCacheRange(entry, voice.plannedLine) !== null;
     if (hasRange) continue;

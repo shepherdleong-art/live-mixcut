@@ -1,0 +1,2396 @@
+{
+  "version": "luna08-real-comparison/1",
+  "generatedAt": "2026-11-17T04:36:45.281Z",
+  "runId": "luna08-20261117-09",
+  "runState": "completed",
+  "runErrors": [],
+  "provider": {
+    "providerId": "gpt",
+    "providerName": "GPT / OpenAI",
+    "model": "GPT-5-6-Luna-Standard",
+    "executionScope": "company",
+    "supportsImageInput": true,
+    "capacity": {
+      "source": "conservative_application_limit",
+      "imageLimit": 50,
+      "encodedByteLimit": 20971520,
+      "providerDeclaredImageLimit": null,
+      "providerDeclaredEncodedByteLimit": null
+    }
+  },
+  "destinations": {
+    "model": {
+      "configuredProvider": {
+        "id": "gpt",
+        "name": "GPT / OpenAI",
+        "type": "openai-compatible",
+        "apiStyle": "openai-compatible",
+        "baseUrl": "http://127.0.0.1:4001",
+        "model": "GPT-5-6-Luna-Standard",
+        "executionScope": "company",
+        "enabled": 1,
+        "supportsVision": 1
+      },
+      "localEndpoint": "http://127.0.0.1:4001/v1/chat/completions",
+      "upstream": {
+        "configPath": "I:\\LiveMixcutData\\config.yaml",
+        "modelName": "GPT-5-6-Luna-Standard",
+        "apiBase": "https://llm-gateway-idc.linshimuye.com/v1"
+      }
+    },
+    "asr": {
+      "configuredProvider": {
+        "id": "volc-flash-asr",
+        "name": "火山 大模型录音文件极速版识别",
+        "type": "volc-flash-asr",
+        "baseUrl": "https://openspeech.bytedance.com/api/v3/auc/bigmodel/recognize/flash",
+        "keyEnv": "CREATIVE_STUDIO_VOLC_ASR_API_KEY",
+        "resourceId": "volc.seedasr.auc",
+        "model": "bigmodel",
+        "enabled": 1,
+        "isBuiltin": 1
+      },
+      "endpoint": "https://openspeech.bytedance.com/api/v3/auc/bigmodel/recognize/flash"
+    },
+    "cos": {
+      "configured": true,
+      "domain": "chanzhong-1314313902.linshimuye.com",
+      "signHost": "chanzhong-1314313902.cos.ap-guangzhou.myqcloud.com",
+      "prefix": "ref-images/"
+    }
+  },
+  "speechService": {
+    "configured": true,
+    "identity": {
+      "adapterVersion": "volc-flash-asr/1",
+      "model": "volc.seedasr.auc",
+      "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+    }
+  },
+  "calls": {
+    "recorded": {
+      "modelHttpAttempts": 20,
+      "modelLogicalInvocations": 20,
+      "excessModelHttpAttempts": 0,
+      "lunaStageInvocations": 15,
+      "lunaStageCacheRows": 12,
+      "asrHttpAttempts": 7,
+      "asrLogicalTranscriptionInputs": 7,
+      "excessAsrHttpAttempts": 0,
+      "asrSuccessCacheRows": 7,
+      "asrStatusCounts": {
+        "transcribed": 5,
+        "no_speech": 2
+      },
+      "networkByKind": {
+        "litellm_health": 22,
+        "cos_media": 551,
+        "luna_model": 20,
+        "volc_asr": 7
+      },
+      "usageEventRows": 20,
+      "usageLedgerRows": 19,
+      "modelCostMicros": 380000,
+      "usageTotals": {
+        "gpt|GPT-5-6-Luna-Standard|llm_vision": {
+          "callCount": 18,
+          "costMicros": 360000,
+          "quantity": {
+            "request": 18
+          }
+        }
+      },
+      "stageTiming": {
+        "vision": {
+          "invocations": 7,
+          "completed": 7,
+          "failed": 0,
+          "totalMs": 185711,
+          "maxMs": 34476
+        },
+        "prepare": {
+          "invocations": 5,
+          "completed": 5,
+          "failed": 0,
+          "totalMs": 98977,
+          "maxMs": 27605
+        },
+        "coarse": {
+          "invocations": 5,
+          "completed": 5,
+          "failed": 0,
+          "totalMs": 97169,
+          "maxMs": 26056
+        },
+        "head": {
+          "invocations": 5,
+          "completed": 4,
+          "failed": 1,
+          "totalMs": 120608,
+          "maxMs": 28995
+        },
+        "tail": {
+          "invocations": 5,
+          "completed": 5,
+          "failed": 0,
+          "totalMs": 113079,
+          "maxMs": 32839
+        }
+      }
+    },
+    "network": {
+      "byEndpoint": {
+        "litellm_health:GET:200": 22,
+        "cos_media:GET:206": 551,
+        "luna_model:POST:200": 19,
+        "volc_asr:POST:200": 7,
+        "luna_model:POST:502": 1
+      },
+      "responseModels": [
+        "GPT-5-6-Luna-Standard"
+      ],
+      "modelDurationMs": {
+        "count": 20,
+        "min": 13298,
+        "max": 24323,
+        "total": 369370
+      },
+      "asrDurationMs": {
+        "count": 7,
+        "min": 457,
+        "max": 1454,
+        "total": 5703
+      },
+      "modelUsage": {
+        "prompt_tokens": 440567,
+        "completion_tokens": 13515,
+        "total_tokens": 454082,
+        "input_tokens": 440567,
+        "output_tokens": 0
+      }
+    }
+  },
+  "integrity": {
+    "sourceFrozen": 7,
+    "runSourceHashesBeforeUnchanged": true,
+    "runSourceHashesAfterUnchanged": true,
+    "currentSourceHashesUnchanged": true,
+    "productionDbUnchangedDuringRun": true,
+    "productionDbSha256Before": "01bdf10d7886a15f1246a15dcd0dd0f68d7ab5b363c0904dc1629d0f012062a1",
+    "productionDbSha256After": "01bdf10d7886a15f1246a15dcd0dd0f68d7ab5b363c0904dc1629d0f012062a1",
+    "productionDbSha256Current": "01bdf10d7886a15f1246a15dcd0dd0f68d7ab5b363c0904dc1629d0f012062a1",
+    "productionDbStillMatchesRunEnd": true,
+    "productionDbWalShmSha256AtRunEnd": {
+      "main": {
+        "path": "I:\\LiveMixcutData\\data\\workbench.db",
+        "exists": true,
+        "size": 17809408,
+        "mtimeNs": 1794822815568230100,
+        "sha256": "01bdf10d7886a15f1246a15dcd0dd0f68d7ab5b363c0904dc1629d0f012062a1"
+      },
+      "wal": {
+        "path": "I:\\LiveMixcutData\\data\\workbench.db-wal",
+        "exists": true,
+        "size": 0,
+        "mtimeNs": 1794837230891411200,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "shm": {
+        "path": "I:\\LiveMixcutData\\data\\workbench.db-shm",
+        "exists": true,
+        "size": 32768,
+        "mtimeNs": 1794888232469925600,
+        "sha256": "fd4c9fda9cd3f9ae7c962b0ddf37232294d55580e1aa165aa06129b8549389eb"
+      }
+    }
+  },
+  "mediaVerification": [
+    {
+      "sampleId": "S01",
+      "kind": "exact",
+      "range": {
+        "startUs": 1000000,
+        "endUs": 6800000
+      },
+      "file": "previews/S01-exact.mp4",
+      "sha256": "b7ac67ec484b59eb894227e17302400802f6fa155ae836bd0f41b4a8e1aefd50",
+      "size": 336176,
+      "probedDurationUs": 5800000,
+      "expectedDurationUs": 5800000,
+      "fullDecodePassed": true,
+      "decodeError": null,
+      "absolutePath": "I:\\实拍混剪工作台-PUIKIN\\.cache\\worktrees\\luna-08-rerun-2\\docs\\verification\\luna-08-real-material-validation\\real-run\\authorized-luna08-20261117-09\\run09-retry1\\combined\\previews\\S01-exact.mp4",
+      "exists": true,
+      "hashMatches": true,
+      "sha256Current": "b7ac67ec484b59eb894227e17302400802f6fa155ae836bd0f41b4a8e1aefd50",
+      "formatDurationUs": 5800000,
+      "videoDurationUs": 5800000,
+      "audioDurationUs": 5800000,
+      "expectedVideoDurationUs": 5800000,
+      "videoDurationDeltaUs": 0,
+      "videoDurationWithinOneFrame": true,
+      "decodePassedNow": true,
+      "decodeErrorNow": null,
+      "coordinateFrameSsim": 0.998565,
+      "coordinateFramePassed": true,
+      "rangeCoordinatesSource": true
+    },
+    {
+      "sampleId": "S01",
+      "kind": "render",
+      "range": {
+        "startUs": 1000000,
+        "endUs": 6800000
+      },
+      "file": "previews/S01-render.mp4",
+      "sha256": "b7ac67ec484b59eb894227e17302400802f6fa155ae836bd0f41b4a8e1aefd50",
+      "size": 336176,
+      "probedDurationUs": 5800000,
+      "expectedDurationUs": 5800000,
+      "fullDecodePassed": true,
+      "decodeError": null,
+      "absolutePath": "I:\\实拍混剪工作台-PUIKIN\\.cache\\worktrees\\luna-08-rerun-2\\docs\\verification\\luna-08-real-material-validation\\real-run\\authorized-luna08-20261117-09\\run09-retry1\\combined\\previews\\S01-render.mp4",
+      "exists": true,
+      "hashMatches": true,
+      "sha256Current": "b7ac67ec484b59eb894227e17302400802f6fa155ae836bd0f41b4a8e1aefd50",
+      "formatDurationUs": 5800000,
+      "videoDurationUs": 5800000,
+      "audioDurationUs": 5800000,
+      "expectedVideoDurationUs": 5800000,
+      "videoDurationDeltaUs": 0,
+      "videoDurationWithinOneFrame": true,
+      "decodePassedNow": true,
+      "decodeErrorNow": null,
+      "coordinateFrameSsim": 0.998565,
+      "coordinateFramePassed": true,
+      "rangeCoordinatesSource": true
+    },
+    {
+      "sampleId": "S02",
+      "kind": "exact",
+      "range": {
+        "startUs": 1000000,
+        "endUs": 6503000
+      },
+      "file": "previews/S02-exact.mp4",
+      "sha256": "11e6402a18f55e7d6a4724f8f58c35109f1511a3ccaa7b2c08f2d5ffe7a29bbd",
+      "size": 276579,
+      "probedDurationUs": 5502993,
+      "expectedDurationUs": 5503000,
+      "fullDecodePassed": true,
+      "decodeError": null,
+      "absolutePath": "I:\\实拍混剪工作台-PUIKIN\\.cache\\worktrees\\luna-08-rerun-2\\docs\\verification\\luna-08-real-material-validation\\real-run\\authorized-luna08-20261117-09\\run09-retry1\\combined\\previews\\S02-exact.mp4",
+      "exists": true,
+      "hashMatches": true,
+      "sha256Current": "11e6402a18f55e7d6a4724f8f58c35109f1511a3ccaa7b2c08f2d5ffe7a29bbd",
+      "formatDurationUs": 5502993,
+      "videoDurationUs": 5500000,
+      "audioDurationUs": 5502993,
+      "expectedVideoDurationUs": 5503000,
+      "videoDurationDeltaUs": -3000,
+      "videoDurationWithinOneFrame": true,
+      "decodePassedNow": true,
+      "decodeErrorNow": null,
+      "coordinateFrameSsim": 0.997655,
+      "coordinateFramePassed": true,
+      "rangeCoordinatesSource": true
+    },
+    {
+      "sampleId": "S02",
+      "kind": "render",
+      "range": {
+        "startUs": 1000000,
+        "endUs": 6480000
+      },
+      "file": "previews/S02-render.mp4",
+      "sha256": "6ad9cd1f722be4e365bda338717bcd90ed74dee899f91f667d5f9234f1879d19",
+      "size": 275736,
+      "probedDurationUs": 5483333,
+      "expectedDurationUs": 5480000,
+      "fullDecodePassed": true,
+      "decodeError": null,
+      "absolutePath": "I:\\实拍混剪工作台-PUIKIN\\.cache\\worktrees\\luna-08-rerun-2\\docs\\verification\\luna-08-real-material-validation\\real-run\\authorized-luna08-20261117-09\\run09-retry1\\combined\\previews\\S02-render.mp4",
+      "exists": true,
+      "hashMatches": true,
+      "sha256Current": "6ad9cd1f722be4e365bda338717bcd90ed74dee899f91f667d5f9234f1879d19",
+      "formatDurationUs": 5483333,
+      "videoDurationUs": 5483333,
+      "audioDurationUs": 5480000,
+      "expectedVideoDurationUs": 5480000,
+      "videoDurationDeltaUs": 3333,
+      "videoDurationWithinOneFrame": true,
+      "decodePassedNow": true,
+      "decodeErrorNow": null,
+      "coordinateFrameSsim": 0.997655,
+      "coordinateFramePassed": true,
+      "rangeCoordinatesSource": true
+    },
+    {
+      "sampleId": "S03",
+      "kind": "exact",
+      "range": {
+        "startUs": 1000000,
+        "endUs": 7803000
+      },
+      "file": "previews/S03-exact.mp4",
+      "sha256": "2f2a3d9cc8d6e3904e5bf3fa339c28eaf9ef65bde57dd3bee2e1dcdcb7b5eb24",
+      "size": 464669,
+      "probedDurationUs": 6802993,
+      "expectedDurationUs": 6803000,
+      "fullDecodePassed": true,
+      "decodeError": null,
+      "absolutePath": "I:\\实拍混剪工作台-PUIKIN\\.cache\\worktrees\\luna-08-rerun-2\\docs\\verification\\luna-08-real-material-validation\\real-run\\authorized-luna08-20261117-09\\run09-retry1\\combined\\previews\\S03-exact.mp4",
+      "exists": true,
+      "hashMatches": true,
+      "sha256Current": "2f2a3d9cc8d6e3904e5bf3fa339c28eaf9ef65bde57dd3bee2e1dcdcb7b5eb24",
+      "formatDurationUs": 6802993,
+      "videoDurationUs": 6800000,
+      "audioDurationUs": 6802993,
+      "expectedVideoDurationUs": 6803000,
+      "videoDurationDeltaUs": -3000,
+      "videoDurationWithinOneFrame": true,
+      "decodePassedNow": true,
+      "decodeErrorNow": null,
+      "coordinateFrameSsim": 0.998323,
+      "coordinateFramePassed": true,
+      "rangeCoordinatesSource": true
+    },
+    {
+      "sampleId": "S03",
+      "kind": "render",
+      "range": {
+        "startUs": 1000000,
+        "endUs": 7800000
+      },
+      "file": "previews/S03-render.mp4",
+      "sha256": "28035e60f51ac42d5791b87978c7218208ce4d286976ea272ee949f8e09911ee",
+      "size": 464652,
+      "probedDurationUs": 6800000,
+      "expectedDurationUs": 6800000,
+      "fullDecodePassed": true,
+      "decodeError": null,
+      "absolutePath": "I:\\实拍混剪工作台-PUIKIN\\.cache\\worktrees\\luna-08-rerun-2\\docs\\verification\\luna-08-real-material-validation\\real-run\\authorized-luna08-20261117-09\\run09-retry1\\combined\\previews\\S03-render.mp4",
+      "exists": true,
+      "hashMatches": true,
+      "sha256Current": "28035e60f51ac42d5791b87978c7218208ce4d286976ea272ee949f8e09911ee",
+      "formatDurationUs": 6800000,
+      "videoDurationUs": 6800000,
+      "audioDurationUs": 6800000,
+      "expectedVideoDurationUs": 6800000,
+      "videoDurationDeltaUs": 0,
+      "videoDurationWithinOneFrame": true,
+      "decodePassedNow": true,
+      "decodeErrorNow": null,
+      "coordinateFrameSsim": 0.998323,
+      "coordinateFramePassed": true,
+      "rangeCoordinatesSource": true
+    },
+    {
+      "sampleId": "S05",
+      "kind": "exact",
+      "range": {
+        "startUs": 2510000,
+        "endUs": 6310000
+      },
+      "file": "previews/S05-exact.mp4",
+      "sha256": "9193ea422a1ef1e918e0a1715099ad0d81b245f93c5117a0666fc6106ca9a55d",
+      "size": 171170,
+      "probedDurationUs": 3800000,
+      "expectedDurationUs": 3800000,
+      "fullDecodePassed": true,
+      "decodeError": null,
+      "absolutePath": "I:\\实拍混剪工作台-PUIKIN\\.cache\\worktrees\\luna-08-rerun-2\\docs\\verification\\luna-08-real-material-validation\\real-run\\authorized-luna08-20261117-09\\run09-retry1\\combined\\previews\\S05-exact.mp4",
+      "exists": true,
+      "hashMatches": true,
+      "sha256Current": "9193ea422a1ef1e918e0a1715099ad0d81b245f93c5117a0666fc6106ca9a55d",
+      "formatDurationUs": 3800000,
+      "videoDurationUs": 3800000,
+      "audioDurationUs": 3800000,
+      "expectedVideoDurationUs": 3800000,
+      "videoDurationDeltaUs": 0,
+      "videoDurationWithinOneFrame": true,
+      "decodePassedNow": true,
+      "decodeErrorNow": null,
+      "coordinateFrameSsim": 0.999175,
+      "coordinateFramePassed": true,
+      "rangeCoordinatesSource": true
+    },
+    {
+      "sampleId": "S05",
+      "kind": "render",
+      "range": {
+        "startUs": 2520000,
+        "endUs": 6280000
+      },
+      "file": "previews/S05-render.mp4",
+      "sha256": "9eac8396abe08187049d48ef9d54fb4a1f6351373985cf43d32f9e2253cff326",
+      "size": 169559,
+      "probedDurationUs": 3760000,
+      "expectedDurationUs": 3760000,
+      "fullDecodePassed": true,
+      "decodeError": null,
+      "absolutePath": "I:\\实拍混剪工作台-PUIKIN\\.cache\\worktrees\\luna-08-rerun-2\\docs\\verification\\luna-08-real-material-validation\\real-run\\authorized-luna08-20261117-09\\run09-retry1\\combined\\previews\\S05-render.mp4",
+      "exists": true,
+      "hashMatches": true,
+      "sha256Current": "9eac8396abe08187049d48ef9d54fb4a1f6351373985cf43d32f9e2253cff326",
+      "formatDurationUs": 3760000,
+      "videoDurationUs": 3760000,
+      "audioDurationUs": 3760000,
+      "expectedVideoDurationUs": 3760000,
+      "videoDurationDeltaUs": 0,
+      "videoDurationWithinOneFrame": true,
+      "decodePassedNow": true,
+      "decodeErrorNow": null,
+      "coordinateFrameSsim": 0.999171,
+      "coordinateFramePassed": true,
+      "rangeCoordinatesSource": true
+    },
+    {
+      "sampleId": "S06",
+      "kind": "exact",
+      "range": {
+        "startUs": 2080000,
+        "endUs": 5120000
+      },
+      "file": "previews/S06-exact.mp4",
+      "sha256": "e887152c64c29ed8f2269e66abec8b797d82e37c7baa753e7bada518dad0510b",
+      "size": 157318,
+      "probedDurationUs": 3040000,
+      "expectedDurationUs": 3040000,
+      "fullDecodePassed": true,
+      "decodeError": null,
+      "absolutePath": "I:\\实拍混剪工作台-PUIKIN\\.cache\\worktrees\\luna-08-rerun-2\\docs\\verification\\luna-08-real-material-validation\\real-run\\authorized-luna08-20261117-09\\run09-retry1\\combined\\previews\\S06-exact.mp4",
+      "exists": true,
+      "hashMatches": true,
+      "sha256Current": "e887152c64c29ed8f2269e66abec8b797d82e37c7baa753e7bada518dad0510b",
+      "formatDurationUs": 3040000,
+      "videoDurationUs": 3040000,
+      "audioDurationUs": 3040000,
+      "expectedVideoDurationUs": 3040000,
+      "videoDurationDeltaUs": 0,
+      "videoDurationWithinOneFrame": true,
+      "decodePassedNow": true,
+      "decodeErrorNow": null,
+      "coordinateFrameSsim": 0.99947,
+      "coordinateFramePassed": true,
+      "rangeCoordinatesSource": true
+    },
+    {
+      "sampleId": "S06",
+      "kind": "render",
+      "range": {
+        "startUs": 2080000,
+        "endUs": 5120000
+      },
+      "file": "previews/S06-render.mp4",
+      "sha256": "e887152c64c29ed8f2269e66abec8b797d82e37c7baa753e7bada518dad0510b",
+      "size": 157318,
+      "probedDurationUs": 3040000,
+      "expectedDurationUs": 3040000,
+      "fullDecodePassed": true,
+      "decodeError": null,
+      "absolutePath": "I:\\实拍混剪工作台-PUIKIN\\.cache\\worktrees\\luna-08-rerun-2\\docs\\verification\\luna-08-real-material-validation\\real-run\\authorized-luna08-20261117-09\\run09-retry1\\combined\\previews\\S06-render.mp4",
+      "exists": true,
+      "hashMatches": true,
+      "sha256Current": "e887152c64c29ed8f2269e66abec8b797d82e37c7baa753e7bada518dad0510b",
+      "formatDurationUs": 3040000,
+      "videoDurationUs": 3040000,
+      "audioDurationUs": 3040000,
+      "expectedVideoDurationUs": 3040000,
+      "videoDurationDeltaUs": 0,
+      "videoDurationWithinOneFrame": true,
+      "decodePassedNow": true,
+      "decodeErrorNow": null,
+      "coordinateFrameSsim": 0.99947,
+      "coordinateFramePassed": true,
+      "rangeCoordinatesSource": true
+    },
+    {
+      "sampleId": "S07",
+      "kind": "exact",
+      "range": {
+        "startUs": 1640000,
+        "endUs": 5400000
+      },
+      "file": "previews/S07-exact.mp4",
+      "sha256": "eb556c05f453c5140a53d80d3ab7d8679a325e95d5dd7b6bffe418f35f01fa38",
+      "size": 188940,
+      "probedDurationUs": 3760000,
+      "expectedDurationUs": 3760000,
+      "fullDecodePassed": true,
+      "decodeError": null,
+      "absolutePath": "I:\\实拍混剪工作台-PUIKIN\\.cache\\worktrees\\luna-08-rerun-2\\docs\\verification\\luna-08-real-material-validation\\real-run\\authorized-luna08-20261117-09\\run09-retry1\\combined\\previews\\S07-exact.mp4",
+      "exists": true,
+      "hashMatches": true,
+      "sha256Current": "eb556c05f453c5140a53d80d3ab7d8679a325e95d5dd7b6bffe418f35f01fa38",
+      "formatDurationUs": 3760000,
+      "videoDurationUs": 3760000,
+      "audioDurationUs": 3760000,
+      "expectedVideoDurationUs": 3760000,
+      "videoDurationDeltaUs": 0,
+      "videoDurationWithinOneFrame": true,
+      "decodePassedNow": true,
+      "decodeErrorNow": null,
+      "coordinateFrameSsim": 0.999134,
+      "coordinateFramePassed": true,
+      "rangeCoordinatesSource": true
+    },
+    {
+      "sampleId": "S07",
+      "kind": "render",
+      "range": {
+        "startUs": 1640000,
+        "endUs": 5400000
+      },
+      "file": "previews/S07-render.mp4",
+      "sha256": "eb556c05f453c5140a53d80d3ab7d8679a325e95d5dd7b6bffe418f35f01fa38",
+      "size": 188940,
+      "probedDurationUs": 3760000,
+      "expectedDurationUs": 3760000,
+      "fullDecodePassed": true,
+      "decodeError": null,
+      "absolutePath": "I:\\实拍混剪工作台-PUIKIN\\.cache\\worktrees\\luna-08-rerun-2\\docs\\verification\\luna-08-real-material-validation\\real-run\\authorized-luna08-20261117-09\\run09-retry1\\combined\\previews\\S07-render.mp4",
+      "exists": true,
+      "hashMatches": true,
+      "sha256Current": "eb556c05f453c5140a53d80d3ab7d8679a325e95d5dd7b6bffe418f35f01fa38",
+      "formatDurationUs": 3760000,
+      "videoDurationUs": 3760000,
+      "audioDurationUs": 3760000,
+      "expectedVideoDurationUs": 3760000,
+      "videoDurationDeltaUs": 0,
+      "videoDurationWithinOneFrame": true,
+      "decodePassedNow": true,
+      "decodeErrorNow": null,
+      "coordinateFrameSsim": 0.999134,
+      "coordinateFramePassed": true,
+      "rangeCoordinatesSource": true
+    },
+    {
+      "sampleId": "S04",
+      "kind": "exact",
+      "range": {
+        "startUs": 1000000,
+        "endUs": 5403000
+      },
+      "file": "previews/S04-exact.mp4",
+      "sha256": "259502bd30bf449307c8d9677da938c8a4df4b14367f816a0a799fc09bb4e2ef",
+      "size": 327591,
+      "probedDurationUs": 4416667,
+      "expectedDurationUs": 4403000,
+      "fullDecodePassed": true,
+      "decodeError": null,
+      "absolutePath": "I:\\实拍混剪工作台-PUIKIN\\.cache\\worktrees\\luna-08-rerun-2\\docs\\verification\\luna-08-real-material-validation\\real-run\\authorized-luna08-20261117-09\\run09-retry1\\combined\\previews\\S04-exact.mp4",
+      "exists": true,
+      "hashMatches": true,
+      "sha256Current": "259502bd30bf449307c8d9677da938c8a4df4b14367f816a0a799fc09bb4e2ef",
+      "formatDurationUs": 4416667,
+      "videoDurationUs": 4416667,
+      "audioDurationUs": 4402993,
+      "expectedVideoDurationUs": 4403000,
+      "videoDurationDeltaUs": 13667,
+      "videoDurationWithinOneFrame": true,
+      "decodePassedNow": true,
+      "decodeErrorNow": null,
+      "coordinateFrameSsim": 0.99833,
+      "coordinateFramePassed": true,
+      "rangeCoordinatesSource": true
+    },
+    {
+      "sampleId": "S04",
+      "kind": "render",
+      "range": {
+        "startUs": 1000000,
+        "endUs": 5400000
+      },
+      "file": "previews/S04-render.mp4",
+      "sha256": "2ee4e94effa5c09679e9faff6e21e8b543694f3bd615ceea1000da5f2458cc74",
+      "size": 326681,
+      "probedDurationUs": 4400000,
+      "expectedDurationUs": 4400000,
+      "fullDecodePassed": true,
+      "decodeError": null,
+      "absolutePath": "I:\\实拍混剪工作台-PUIKIN\\.cache\\worktrees\\luna-08-rerun-2\\docs\\verification\\luna-08-real-material-validation\\real-run\\authorized-luna08-20261117-09\\run09-retry1\\combined\\previews\\S04-render.mp4",
+      "exists": true,
+      "hashMatches": true,
+      "sha256Current": "2ee4e94effa5c09679e9faff6e21e8b543694f3bd615ceea1000da5f2458cc74",
+      "formatDurationUs": 4400000,
+      "videoDurationUs": 4400000,
+      "audioDurationUs": 4400000,
+      "expectedVideoDurationUs": 4400000,
+      "videoDurationDeltaUs": 0,
+      "videoDurationWithinOneFrame": true,
+      "decodePassedNow": true,
+      "decodeErrorNow": null,
+      "coordinateFrameSsim": 0.99833,
+      "coordinateFramePassed": true,
+      "rangeCoordinatesSource": true
+    }
+  ],
+  "mediaSummary": {
+    "previewCount": 14,
+    "allExist": true,
+    "allHashesMatch": true,
+    "allDecodeNow": true,
+    "allVideoDurationsWithinOneFrame": true,
+    "allCoordinateFramesMatch": true
+  },
+  "samples": [
+    {
+      "sampleId": "S01",
+      "route": "non_speech_visual_inset",
+      "status": "complete",
+      "voiceType": "no",
+      "pendingReasons": [],
+      "warnings": [],
+      "failure": null,
+      "provider": {
+        "providerId": "gpt",
+        "providerName": "GPT / OpenAI",
+        "model": "GPT-5-6-Luna-Standard",
+        "executionScope": "company",
+        "supportsImageInput": true,
+        "capacity": {
+          "source": "conservative_application_limit",
+          "imageLimit": 50,
+          "encodedByteLimit": 20971520,
+          "providerDeclaredImageLimit": null,
+          "providerDeclaredEncodedByteLimit": null
+        }
+      },
+      "source": {
+        "path": "G:\\2026\\20260207-PS289-强尼\\素材\\2026_02_07_11_47_IMG_9943.MP4",
+        "sha256": "832f22995ce02d72a494c8f3e6c84ed3480b9878ef8f26e866e9f06e90979841",
+        "videoDurationUs": 9020000,
+        "visualAnalysisDurationUs": 9020000,
+        "asrMediaDurationUs": 9020000,
+        "asrMinusVideoDurationUs": 0
+      },
+      "visualObservation": {
+        "durationUs": 9020000,
+        "summary": "镜头缓慢横移展示客厅中的深灰色皮质沙发及靠枕、墙面装饰和置物架。",
+        "speechObservation": {
+          "onCamera": "no",
+          "reason": "画面中没有人物，也没有可见对镜口型或表达动作。"
+        },
+        "action": {
+          "description": "镜头持续横移展示沙发整体及客厅环境。",
+          "seen": true,
+          "kind": "continuous",
+          "startUs": 0,
+          "doneUs": null,
+          "endUs": 9020000,
+          "prepUs": null,
+          "reason": "从第一张画面开始即可看到镜头持续改变构图，沙发和背景逐步横向展开。",
+          "stepUs": 250000
+        },
+        "qualityIssues": []
+      },
+      "asr": {
+        "id": "1dfd044a-663f-485c-a34f-01fd64ac61af",
+        "contentFingerprint": "sha256:832f22995ce02d72a494c8f3e6c84ed3480b9878ef8f26e866e9f06e90979841",
+        "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+        "mediaDurationUs": 9020000,
+        "status": "transcribed",
+        "transcript": {
+          "text": "嗯。我像个呆子。嗯",
+          "words": [
+            {
+              "text": "嗯",
+              "startUs": 740000,
+              "endUs": 900000
+            },
+            {
+              "text": "我",
+              "startUs": 1540000,
+              "endUs": 1940000
+            },
+            {
+              "text": "像",
+              "startUs": 2060000,
+              "endUs": 2180000
+            },
+            {
+              "text": "个",
+              "startUs": 2220000,
+              "endUs": 2460000
+            },
+            {
+              "text": "呆",
+              "startUs": 2620000,
+              "endUs": 2740000
+            },
+            {
+              "text": "子",
+              "startUs": 3020000,
+              "endUs": 3260000
+            },
+            {
+              "text": "嗯",
+              "startUs": 8720000,
+              "endUs": 8800000
+            }
+          ],
+          "transcriptionIdentity": {
+            "adapterVersion": "volc-flash-asr/1",
+            "model": "volc.seedasr.auc",
+            "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+          }
+        },
+        "transcriptSha256": "070c5a454cad6f034bb5d8090758f33d5c124f7b9695ac83fc146b0fa1e19313",
+        "createdAt": "2026-11-17T04:04:50.085Z"
+      },
+      "asrComparison": {
+        "statusChanged": false,
+        "textEqual": true,
+        "textContentEqual": true,
+        "wordsEqual": true
+      },
+      "ranges": {
+        "defaultTrim": {
+          "startUs": 1000000,
+          "endUs": 8020000
+        },
+        "coarse": {
+          "startUs": 0,
+          "endUs": 9020000
+        },
+        "reviewed": {
+          "startUs": 0,
+          "endUs": 7800000
+        },
+        "exact": {
+          "startUs": 1000000,
+          "endUs": 6800000
+        },
+        "render": {
+          "startUs": 1000000,
+          "endUs": 6800000
+        }
+      },
+      "priorRanges": {
+        "defaultTrim": {
+          "startUs": 1000000,
+          "endUs": 8020000
+        },
+        "coarse": {
+          "startUs": 0,
+          "endUs": 8250000
+        },
+        "reviewed": {
+          "startUs": 0,
+          "endUs": 7800000
+        },
+        "exact": {
+          "startUs": 1000000,
+          "endUs": 6800000
+        },
+        "render": {
+          "startUs": 1000000,
+          "endUs": 6800000
+        }
+      },
+      "priorMetrics": {
+        "defaultTrim": {
+          "inSignedErrorSec": 0,
+          "outSignedErrorSec": 0.98,
+          "inAbsoluteErrorSec": 0,
+          "outAbsoluteErrorSec": 0.98,
+          "endpointMeanAbsoluteErrorSec": 0.49,
+          "headResidueSec": 0,
+          "tailResidueSec": 0.98,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0
+        },
+        "coarse": {
+          "inSignedErrorSec": -1,
+          "outSignedErrorSec": 1.21,
+          "inAbsoluteErrorSec": 1,
+          "outAbsoluteErrorSec": 1.21,
+          "endpointMeanAbsoluteErrorSec": 1.105,
+          "headResidueSec": 1,
+          "tailResidueSec": 1.21,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0
+        },
+        "reviewed": {
+          "inSignedErrorSec": -1,
+          "outSignedErrorSec": 0.76,
+          "inAbsoluteErrorSec": 1,
+          "outAbsoluteErrorSec": 0.76,
+          "endpointMeanAbsoluteErrorSec": 0.88,
+          "headResidueSec": 1,
+          "tailResidueSec": 0.76,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0
+        },
+        "final": {
+          "inSignedErrorSec": 0,
+          "outSignedErrorSec": -0.24,
+          "inAbsoluteErrorSec": 0,
+          "outAbsoluteErrorSec": 0.24,
+          "endpointMeanAbsoluteErrorSec": 0.12,
+          "headResidueSec": 0,
+          "tailResidueSec": 0,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0.24
+        },
+        "render": {
+          "inSignedErrorSec": 0,
+          "outSignedErrorSec": -0.24,
+          "inAbsoluteErrorSec": 0,
+          "outAbsoluteErrorSec": 0.24,
+          "endpointMeanAbsoluteErrorSec": 0.12,
+          "headResidueSec": 0,
+          "tailResidueSec": 0,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0.24
+        }
+      },
+      "humanReference": {
+        "inUs": 1000000,
+        "outUs": 7040000,
+        "recordId": "1d1c4bf4-db91-4e2e-ac82-6ff0c41a915d",
+        "savedAt": "2026-11-16T02:51:48.383Z"
+      },
+      "metrics": {
+        "defaultTrim": {
+          "inSignedErrorSec": 0,
+          "outSignedErrorSec": 0.98,
+          "inAbsoluteErrorSec": 0,
+          "outAbsoluteErrorSec": 0.98,
+          "endpointMeanAbsoluteErrorSec": 0.49,
+          "headResidueSec": 0,
+          "tailResidueSec": 0.98,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0
+        },
+        "coarse": {
+          "inSignedErrorSec": -1,
+          "outSignedErrorSec": 1.98,
+          "inAbsoluteErrorSec": 1,
+          "outAbsoluteErrorSec": 1.98,
+          "endpointMeanAbsoluteErrorSec": 1.49,
+          "headResidueSec": 1,
+          "tailResidueSec": 1.98,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0
+        },
+        "reviewed": {
+          "inSignedErrorSec": -1,
+          "outSignedErrorSec": 0.76,
+          "inAbsoluteErrorSec": 1,
+          "outAbsoluteErrorSec": 0.76,
+          "endpointMeanAbsoluteErrorSec": 0.88,
+          "headResidueSec": 1,
+          "tailResidueSec": 0.76,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0
+        },
+        "exact": {
+          "inSignedErrorSec": 0,
+          "outSignedErrorSec": -0.24,
+          "inAbsoluteErrorSec": 0,
+          "outAbsoluteErrorSec": 0.24,
+          "endpointMeanAbsoluteErrorSec": 0.12,
+          "headResidueSec": 0,
+          "tailResidueSec": 0,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0.24
+        },
+        "render": {
+          "inSignedErrorSec": 0,
+          "outSignedErrorSec": -0.24,
+          "inAbsoluteErrorSec": 0,
+          "outAbsoluteErrorSec": 0.24,
+          "endpointMeanAbsoluteErrorSec": 0.12,
+          "headResidueSec": 0,
+          "tailResidueSec": 0,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0.24
+        }
+      },
+      "priorMetricsAgainstHuman": {
+        "defaultTrim": {
+          "inSignedErrorSec": 0,
+          "outSignedErrorSec": 0.98,
+          "inAbsoluteErrorSec": 0,
+          "outAbsoluteErrorSec": 0.98,
+          "endpointMeanAbsoluteErrorSec": 0.49,
+          "headResidueSec": 0,
+          "tailResidueSec": 0.98,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0
+        },
+        "coarse": {
+          "inSignedErrorSec": -1,
+          "outSignedErrorSec": 1.21,
+          "inAbsoluteErrorSec": 1,
+          "outAbsoluteErrorSec": 1.21,
+          "endpointMeanAbsoluteErrorSec": 1.105,
+          "headResidueSec": 1,
+          "tailResidueSec": 1.21,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0
+        },
+        "reviewed": {
+          "inSignedErrorSec": -1,
+          "outSignedErrorSec": 0.76,
+          "inAbsoluteErrorSec": 1,
+          "outAbsoluteErrorSec": 0.76,
+          "endpointMeanAbsoluteErrorSec": 0.88,
+          "headResidueSec": 1,
+          "tailResidueSec": 0.76,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0
+        },
+        "final": {
+          "inSignedErrorSec": 0,
+          "outSignedErrorSec": -0.24,
+          "inAbsoluteErrorSec": 0,
+          "outAbsoluteErrorSec": 0.24,
+          "endpointMeanAbsoluteErrorSec": 0.12,
+          "headResidueSec": 0,
+          "tailResidueSec": 0,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0.24
+        },
+        "render": {
+          "inSignedErrorSec": 0,
+          "outSignedErrorSec": -0.24,
+          "inAbsoluteErrorSec": 0,
+          "outAbsoluteErrorSec": 0.24,
+          "endpointMeanAbsoluteErrorSec": 0.12,
+          "headResidueSec": 0,
+          "tailResidueSec": 0,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0.24
+        }
+      },
+      "actualVersusPriorExact": {
+        "startDeltaUs": 0,
+        "endDeltaUs": 0
+      },
+      "fullOutputFrames": 145,
+      "conflicts": [
+        "voice=no but ASR found speech; whether it is off-camera/background is unverified without listening"
+      ],
+      "corrections": [
+        {
+          "type": "tail",
+          "message": "keep_edge 标签与数值不一致；数值向内 1220000µs 且有合法证据，按实际裁切处理"
+        }
+      ],
+      "manualAdjustmentNeed": "required_to_reproduce_saved_human_range_without_an_established_tolerance",
+      "severeFailure": null
+    },
+    {
+      "sampleId": "S02",
+      "route": "non_speech_visual_inset",
+      "status": "complete",
+      "voiceType": "no",
+      "pendingReasons": [],
+      "warnings": [],
+      "failure": null,
+      "provider": {
+        "providerId": "gpt",
+        "providerName": "GPT / OpenAI",
+        "model": "GPT-5-6-Luna-Standard",
+        "executionScope": "company",
+        "supportsImageInput": true,
+        "capacity": {
+          "source": "conservative_application_limit",
+          "imageLimit": 50,
+          "encodedByteLimit": 20971520,
+          "providerDeclaredImageLimit": null,
+          "providerDeclaredEncodedByteLimit": null
+        }
+      },
+      "source": {
+        "path": "G:\\2026\\20260207-PS289-强尼\\素材\\2026_02_07_11_34_IMG_9925.MP4",
+        "sha256": "cb8a5ca0875a728f18635c9bf900177d533e324189281cffbc50460584527608",
+        "videoDurationUs": 8620000,
+        "visualAnalysisDurationUs": 8723197,
+        "asrMediaDurationUs": 8723197,
+        "asrMinusVideoDurationUs": 103197
+      },
+      "visualObservation": {
+        "durationUs": 8723197,
+        "summary": "镜头缓慢横向移动展示客厅中的黑色多人沙发及整体空间环境。",
+        "speechObservation": {
+          "onCamera": "no",
+          "reason": "画面中没有人物，也没有看到对镜说话的口型或表达动作。"
+        },
+        "action": {
+          "description": "镜头持续缓慢横向移动，展示沙发及客厅整体环境。",
+          "seen": true,
+          "kind": "continuous",
+          "startUs": 0,
+          "doneUs": null,
+          "endUs": 8723197,
+          "prepUs": null,
+          "reason": "从画面开头即可看到镜头逐渐向右移动，沙发和右侧空间的位置持续发生变化。",
+          "stepUs": 250000
+        },
+        "qualityIssues": []
+      },
+      "asr": {
+        "id": "c0961f53-10ef-4361-8181-05220a7fa033",
+        "contentFingerprint": "sha256:cb8a5ca0875a728f18635c9bf900177d533e324189281cffbc50460584527608",
+        "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+        "mediaDurationUs": 8723197,
+        "status": "no_speech",
+        "transcript": {
+          "text": "",
+          "words": [],
+          "noSpeech": {
+            "provider": "volc",
+            "statusCode": "20000003",
+            "transcriptionIdentity": {
+              "adapterVersion": "volc-flash-asr/1",
+              "model": "volc.seedasr.auc",
+              "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+            }
+          },
+          "transcriptionIdentity": {
+            "adapterVersion": "volc-flash-asr/1",
+            "model": "volc.seedasr.auc",
+            "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+          }
+        },
+        "transcriptSha256": "513990ec170ee049372364fc53ab227423bab9aec1b277188f4f1669f83aa3d6",
+        "createdAt": "2026-11-17T04:04:50.984Z"
+      },
+      "asrComparison": {
+        "statusChanged": false,
+        "textEqual": true,
+        "textContentEqual": true,
+        "wordsEqual": true
+      },
+      "ranges": {
+        "defaultTrim": {
+          "startUs": 1000000,
+          "endUs": 7620000
+        },
+        "coarse": {
+          "startUs": 0,
+          "endUs": 8003000
+        },
+        "reviewed": {
+          "startUs": 0,
+          "endUs": 7503000
+        },
+        "exact": {
+          "startUs": 1000000,
+          "endUs": 6503000
+        },
+        "render": {
+          "startUs": 1000000,
+          "endUs": 6480000
+        }
+      },
+      "priorRanges": {
+        "defaultTrim": {
+          "startUs": 1000000,
+          "endUs": 7620000
+        },
+        "coarse": {
+          "startUs": 0,
+          "endUs": 8620000
+        },
+        "reviewed": {
+          "startUs": 0,
+          "endUs": 7550000
+        },
+        "exact": {
+          "startUs": 1000000,
+          "endUs": 6550000
+        },
+        "render": {
+          "startUs": 1000000,
+          "endUs": 6520000
+        }
+      },
+      "priorMetrics": {
+        "defaultTrim": {
+          "inSignedErrorSec": 0,
+          "outSignedErrorSec": 1.02,
+          "inAbsoluteErrorSec": 0,
+          "outAbsoluteErrorSec": 1.02,
+          "endpointMeanAbsoluteErrorSec": 0.51,
+          "headResidueSec": 0,
+          "tailResidueSec": 1.02,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0
+        },
+        "coarse": {
+          "inSignedErrorSec": -1,
+          "outSignedErrorSec": 2.02,
+          "inAbsoluteErrorSec": 1,
+          "outAbsoluteErrorSec": 2.02,
+          "endpointMeanAbsoluteErrorSec": 1.51,
+          "headResidueSec": 1,
+          "tailResidueSec": 2.02,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0
+        },
+        "reviewed": {
+          "inSignedErrorSec": -1,
+          "outSignedErrorSec": 0.95,
+          "inAbsoluteErrorSec": 1,
+          "outAbsoluteErrorSec": 0.95,
+          "endpointMeanAbsoluteErrorSec": 0.975,
+          "headResidueSec": 1,
+          "tailResidueSec": 0.95,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0
+        },
+        "final": {
+          "inSignedErrorSec": 0,
+          "outSignedErrorSec": -0.05,
+          "inAbsoluteErrorSec": 0,
+          "outAbsoluteErrorSec": 0.05,
+          "endpointMeanAbsoluteErrorSec": 0.025,
+          "headResidueSec": 0,
+          "tailResidueSec": 0,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0.05
+        },
+        "render": {
+          "inSignedErrorSec": 0,
+          "outSignedErrorSec": -0.08,
+          "inAbsoluteErrorSec": 0,
+          "outAbsoluteErrorSec": 0.08,
+          "endpointMeanAbsoluteErrorSec": 0.04,
+          "headResidueSec": 0,
+          "tailResidueSec": 0,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0.08
+        }
+      },
+      "humanReference": {
+        "inUs": 1000000,
+        "outUs": 6600000,
+        "recordId": "53d78e2a-a52d-4de7-9b2e-2efd89a4a0ee",
+        "savedAt": "2026-11-16T02:52:24.119Z"
+      },
+      "metrics": {
+        "defaultTrim": {
+          "inSignedErrorSec": 0,
+          "outSignedErrorSec": 1.02,
+          "inAbsoluteErrorSec": 0,
+          "outAbsoluteErrorSec": 1.02,
+          "endpointMeanAbsoluteErrorSec": 0.51,
+          "headResidueSec": 0,
+          "tailResidueSec": 1.02,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0
+        },
+        "coarse": {
+          "inSignedErrorSec": -1,
+          "outSignedErrorSec": 1.403,
+          "inAbsoluteErrorSec": 1,
+          "outAbsoluteErrorSec": 1.403,
+          "endpointMeanAbsoluteErrorSec": 1.2015,
+          "headResidueSec": 1,
+          "tailResidueSec": 1.403,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0
+        },
+        "reviewed": {
+          "inSignedErrorSec": -1,
+          "outSignedErrorSec": 0.903,
+          "inAbsoluteErrorSec": 1,
+          "outAbsoluteErrorSec": 0.903,
+          "endpointMeanAbsoluteErrorSec": 0.9515,
+          "headResidueSec": 1,
+          "tailResidueSec": 0.903,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0
+        },
+        "exact": {
+          "inSignedErrorSec": 0,
+          "outSignedErrorSec": -0.097,
+          "inAbsoluteErrorSec": 0,
+          "outAbsoluteErrorSec": 0.097,
+          "endpointMeanAbsoluteErrorSec": 0.0485,
+          "headResidueSec": 0,
+          "tailResidueSec": 0,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0.097
+        },
+        "render": {
+          "inSignedErrorSec": 0,
+          "outSignedErrorSec": -0.12,
+          "inAbsoluteErrorSec": 0,
+          "outAbsoluteErrorSec": 0.12,
+          "endpointMeanAbsoluteErrorSec": 0.06,
+          "headResidueSec": 0,
+          "tailResidueSec": 0,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0.12
+        }
+      },
+      "priorMetricsAgainstHuman": {
+        "defaultTrim": {
+          "inSignedErrorSec": 0,
+          "outSignedErrorSec": 1.02,
+          "inAbsoluteErrorSec": 0,
+          "outAbsoluteErrorSec": 1.02,
+          "endpointMeanAbsoluteErrorSec": 0.51,
+          "headResidueSec": 0,
+          "tailResidueSec": 1.02,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0
+        },
+        "coarse": {
+          "inSignedErrorSec": -1,
+          "outSignedErrorSec": 2.02,
+          "inAbsoluteErrorSec": 1,
+          "outAbsoluteErrorSec": 2.02,
+          "endpointMeanAbsoluteErrorSec": 1.51,
+          "headResidueSec": 1,
+          "tailResidueSec": 2.02,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0
+        },
+        "reviewed": {
+          "inSignedErrorSec": -1,
+          "outSignedErrorSec": 0.95,
+          "inAbsoluteErrorSec": 1,
+          "outAbsoluteErrorSec": 0.95,
+          "endpointMeanAbsoluteErrorSec": 0.975,
+          "headResidueSec": 1,
+          "tailResidueSec": 0.95,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0
+        },
+        "final": {
+          "inSignedErrorSec": 0,
+          "outSignedErrorSec": -0.05,
+          "inAbsoluteErrorSec": 0,
+          "outAbsoluteErrorSec": 0.05,
+          "endpointMeanAbsoluteErrorSec": 0.025,
+          "headResidueSec": 0,
+          "tailResidueSec": 0,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0.05
+        },
+        "render": {
+          "inSignedErrorSec": 0,
+          "outSignedErrorSec": -0.08,
+          "inAbsoluteErrorSec": 0,
+          "outAbsoluteErrorSec": 0.08,
+          "endpointMeanAbsoluteErrorSec": 0.04,
+          "headResidueSec": 0,
+          "tailResidueSec": 0,
+          "falseHeadTrimSec": 0,
+          "falseTailTrimSec": 0.08
+        }
+      },
+      "actualVersusPriorExact": {
+        "startDeltaUs": 0,
+        "endDeltaUs": -47000
+      },
+      "fullOutputFrames": 137,
+      "conflicts": [],
+      "corrections": [],
+      "manualAdjustmentNeed": "required_to_reproduce_saved_human_range_without_an_established_tolerance",
+      "severeFailure": null
+    },
+    {
+      "sampleId": "S03",
+      "route": "non_speech_visual_inset",
+      "status": "complete",
+      "voiceType": "no",
+      "pendingReasons": [],
+      "warnings": [],
+      "failure": null,
+      "provider": {
+        "providerId": "gpt",
+        "providerName": "GPT / OpenAI",
+        "model": "GPT-5-6-Luna-Standard",
+        "executionScope": "company",
+        "supportsImageInput": true,
+        "capacity": {
+          "source": "conservative_application_limit",
+          "imageLimit": 50,
+          "encodedByteLimit": 20971520,
+          "providerDeclaredImageLimit": null,
+          "providerDeclaredEncodedByteLimit": null
+        }
+      },
+      "source": {
+        "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6b137802-f7ef-4445-bc1d-ffbd1d93ab73\\8f57d9303f2d720d0ad3e345a8904ce7ece1227e830de9ed15bad35a51486e31.mp4",
+        "sha256": "8f57d9303f2d720d0ad3e345a8904ce7ece1227e830de9ed15bad35a51486e31",
+        "videoDurationUs": 8936667,
+        "visualAnalysisDurationUs": 9427528,
+        "asrMediaDurationUs": 9427528,
+        "asrMinusVideoDurationUs": 490861
+      },
+      "visualObservation": {
+        "durationUs": 9427528,
+        "summary": "镜头从门后缓慢推进，展示采光充足的客厅、米白色休闲椅、落地灯和小狗。",
+        "speechObservation": {
+          "onCamera": "no",
+          "reason": "画面中没有人物，也没有看到对镜说话的口型或表达动作。"
+        },
+        "action": {
+          "description": "镜头持续向前推进并逐渐靠近休闲椅及室内布置。",
+          "seen": true,
+          "kind": "continuous",
+          "startUs": 0,
+          "doneUs": null,
+          "endUs": 9427528,
+          "prepUs": null,
+          "reason": "从第1帧开始画面中的门框和室内主体位置持续变化，能看到镜头向前推进。",
+          "stepUs": 250000
+        },
+        "qualityIssues": []
+      },
+      "asr": {
+        "id": "8b91a2d9-ee7b-489b-9996-110a61643877",
+        "contentFingerprint": "sha256:8f57d9303f2d720d0ad3e345a8904ce7ece1227e830de9ed15bad35a51486e31",
+        "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+        "mediaDurationUs": 9427528,
+        "status": "transcribed",
+        "transcript": {
+          "text": "会噉样嘅。我哋边个舐嘢啊？",
+          "words": [
+            {
+              "text": "会",
+              "startUs": 630000,
+              "endUs": 790000
+            },
+            {
+              "text": "噉",
+              "startUs": 790000,
+              "endUs": 910000
+            },
+            {
+              "text": "样",
+              "startUs": 910000,
+              "endUs": 1030000
+            },
+            {
+              "text": "嘅",
+              "startUs": 1110000,
+              "endUs": 1190000
+            },
+            {
+              "text": "我",
+              "startUs": 7110000,
+              "endUs": 7230000
+            },
+            {
+              "text": "哋",
+              "startUs": 7230000,
+              "endUs": 7310000
+            },
+            {
+              "text": "边",
+              "startUs": 7350000,
+              "endUs": 7470000
+            },
+            {
+              "text": "个",
+              "startUs": 7470000,
+              "endUs": 7590000
+            },
+            {
+              "text": "舐",
+              "startUs": 7670000,
+              "endUs": 7710000
+            },
+            {
+              "text": "嘢",
+              "startUs": 7830000,
+              "endUs": 7950000
+            },
+            {
+              "text": "啊",
+              "startUs": 7990000,
+              "endUs": 8110000
+            }
+          ],
+          "transcriptionIdentity": {
+            "adapterVersion": "volc-flash-asr/1",
+            "model": "volc.seedasr.auc",
+            "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+          }
+        },
+        "transcriptSha256": "117a6f626a260678e7311fe935e87f26f56a6f800c01dc8affb29077d83a7ae2",
+        "createdAt": "2026-11-17T04:04:52.004Z"
+      },
+      "asrComparison": {
+        "statusChanged": false,
+        "textEqual": true,
+        "textContentEqual": true,
+        "wordsEqual": true
+      },
+      "ranges": {
+        "defaultTrim": {
+          "startUs": 1000000,
+          "endUs": 7936667
+        },
+        "coarse": {
+          "startUs": 0,
+          "endUs": 8936667
+        },
+        "reviewed": {
+          "startUs": 0,
+          "endUs": 8803000
+        },
+        "exact": {
+          "startUs": 1000000,
+          "endUs": 7803000
+        },
+        "render": {
+          "startUs": 1000000,
+          "endUs": 7800000
+        }
+      },
+      "priorRanges": {
+        "defaultTrim": {
+          "startUs": 1000000,
+          "endUs": 7936667
+        },
+        "coarse": {
+          "startUs": 0,
+          "endUs": 8936667
+        },
+        "reviewed": {
+          "startUs": 0,
+          "endUs": 8800000
+        },
+        "exact": {
+          "startUs": 1000000,
+          "endUs": 7800000
+        },
+        "render": {
+          "startUs": 1000000,
+          "endUs": 7800000
+        }
+      },
+      "priorMetrics": null,
+      "humanReference": null,
+      "metrics": null,
+      "priorMetricsAgainstHuman": null,
+      "actualVersusPriorExact": {
+        "startDeltaUs": 0,
+        "endDeltaUs": 3000
+      },
+      "fullOutputFrames": 170,
+      "conflicts": [
+        "voice=no but ASR found speech; whether it is off-camera/background is unverified without listening"
+      ],
+      "corrections": [],
+      "manualAdjustmentNeed": "undetermined_no_human_reference",
+      "severeFailure": null
+    },
+    {
+      "sampleId": "S04",
+      "route": "non_speech_visual_inset",
+      "status": "complete",
+      "voiceType": "no",
+      "pendingReasons": [],
+      "warnings": [
+        "入点复核仅向内细化 1.000s，未超过强制 1 秒内缩；按原片边沿计算，避免重复裁切（原始复核值保留）"
+      ],
+      "failure": null,
+      "provider": {
+        "providerId": "gpt",
+        "providerName": "GPT / OpenAI",
+        "model": "GPT-5-6-Luna-Standard",
+        "executionScope": "company",
+        "supportsImageInput": true,
+        "capacity": {
+          "source": "conservative_application_limit",
+          "imageLimit": 50,
+          "encodedByteLimit": 20971520,
+          "providerDeclaredImageLimit": null,
+          "providerDeclaredEncodedByteLimit": null
+        }
+      },
+      "source": {
+        "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6b137802-f7ef-4445-bc1d-ffbd1d93ab73\\e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e.mp4",
+        "sha256": "e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e",
+        "videoDurationUs": 6803333,
+        "visualAnalysisDurationUs": 7287256,
+        "asrMediaDurationUs": 7287256,
+        "asrMinusVideoDurationUs": 483923
+      },
+      "visualObservation": {
+        "durationUs": 7287256,
+        "summary": "镜头缓慢推近展示明亮客厅中的米白色软包休闲椅，旁边有落地灯、置物架和小狗。",
+        "speechObservation": {
+          "onCamera": "no",
+          "reason": "画面中没有人物，也没有看到对镜说话的口型或表达动作。"
+        },
+        "action": {
+          "description": "镜头持续缓慢推近展示休闲椅及周围空间。",
+          "seen": true,
+          "kind": "continuous",
+          "startUs": 0,
+          "doneUs": null,
+          "endUs": 7287256,
+          "prepUs": null,
+          "reason": "从第1帧起画面就开始逐步靠近休闲椅，主体在画面中持续变大。",
+          "stepUs": 250000
+        },
+        "qualityIssues": []
+      },
+      "asr": {
+        "id": "66df57df-27f3-41c7-b930-011e1f90bce9",
+        "contentFingerprint": "sha256:e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e",
+        "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+        "mediaDurationUs": 7287256,
+        "status": "no_speech",
+        "transcript": {
+          "text": "",
+          "words": [],
+          "noSpeech": {
+            "provider": "volc",
+            "statusCode": "20000003",
+            "transcriptionIdentity": {
+              "adapterVersion": "volc-flash-asr/1",
+              "model": "volc.seedasr.auc",
+              "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+            }
+          },
+          "transcriptionIdentity": {
+            "adapterVersion": "volc-flash-asr/1",
+            "model": "volc.seedasr.auc",
+            "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+          }
+        },
+        "transcriptSha256": "513990ec170ee049372364fc53ab227423bab9aec1b277188f4f1669f83aa3d6",
+        "createdAt": "2026-11-17T04:04:52.655Z"
+      },
+      "asrComparison": {
+        "statusChanged": false,
+        "textEqual": true,
+        "textContentEqual": true,
+        "wordsEqual": true
+      },
+      "ranges": {
+        "defaultTrim": {
+          "startUs": 1000000,
+          "endUs": 5803333
+        },
+        "coarse": {
+          "startUs": 0,
+          "endUs": 6803333
+        },
+        "reviewed": {
+          "startUs": 0,
+          "endUs": 6403000
+        },
+        "exact": {
+          "startUs": 1000000,
+          "endUs": 5403000
+        },
+        "render": {
+          "startUs": 1000000,
+          "endUs": 5400000
+        }
+      },
+      "priorRanges": {
+        "defaultTrim": {
+          "startUs": 1000000,
+          "endUs": 5803333
+        },
+        "coarse": {
+          "startUs": 0,
+          "endUs": 6803333
+        },
+        "reviewed": {
+          "startUs": 0,
+          "endUs": 6500000
+        },
+        "exact": {
+          "startUs": 1000000,
+          "endUs": 5500000
+        },
+        "render": {
+          "startUs": 1000000,
+          "endUs": 5480000
+        }
+      },
+      "priorMetrics": null,
+      "humanReference": null,
+      "metrics": null,
+      "priorMetricsAgainstHuman": null,
+      "actualVersusPriorExact": {
+        "startDeltaUs": 0,
+        "endDeltaUs": -97000
+      },
+      "fullOutputFrames": 110,
+      "conflicts": [],
+      "corrections": [],
+      "manualAdjustmentNeed": "undetermined_no_human_reference",
+      "severeFailure": null
+    },
+    {
+      "sampleId": "S05",
+      "route": "speech_asr",
+      "status": "complete",
+      "voiceType": "yes",
+      "pendingReasons": [],
+      "warnings": [],
+      "failure": null,
+      "provider": {
+        "providerId": "gpt",
+        "providerName": "GPT / OpenAI",
+        "model": "GPT-5-6-Luna-Standard",
+        "executionScope": "company",
+        "supportsImageInput": true,
+        "capacity": {
+          "source": "conservative_application_limit",
+          "imageLimit": 50,
+          "encodedByteLimit": 20971520,
+          "providerDeclaredImageLimit": null,
+          "providerDeclaredEncodedByteLimit": null
+        }
+      },
+      "source": {
+        "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6a7a29bb-3e1f-47fc-96c3-5543e474f7d4\\2e2250d6bc978da739c4c8f33faf190edb96e80329c8a62747775c2ef56a29da.mp4",
+        "sha256": "2e2250d6bc978da739c4c8f33faf190edb96e80329c8a62747775c2ef56a29da",
+        "videoDurationUs": 7680000,
+        "visualAnalysisDurationUs": 7680000,
+        "asrMediaDurationUs": 7680000,
+        "asrMinusVideoDurationUs": 0
+      },
+      "visualObservation": {
+        "durationUs": 7680000,
+        "summary": "一名女性站在客厅黑色沙发前面向镜头口播并配合手势，片尾向前走近。",
+        "speechObservation": {
+          "onCamera": "yes",
+          "reason": "人物正面看向镜头，且从第11张起能看到持续张口、口型变化和配合表达的手势。"
+        },
+        "action": {
+          "description": "女性面向镜头持续口播并配合手势介绍沙发。",
+          "seen": true,
+          "kind": "continuous",
+          "startUs": 2500000,
+          "doneUs": null,
+          "endUs": 7125000,
+          "prepUs": [
+            0,
+            2250000
+          ],
+          "reason": "第11张开始出现明显张口说话并抬手 gesturing，区别于前面静止站立状态。",
+          "stepUs": 250000
+        },
+        "qualityIssues": []
+      },
+      "asr": {
+        "id": "88bd7562-5f4e-4e75-ae14-ba44b6fc19a0",
+        "contentFingerprint": "sha256:2e2250d6bc978da739c4c8f33faf190edb96e80329c8a62747775c2ef56a29da",
+        "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+        "mediaDurationUs": 7680000,
+        "status": "transcribed",
+        "transcript": {
+          "text": "三二一开始。这沙发啊，看着像一万块的，其实你猜多少钱？好，OK。",
+          "words": [
+            {
+              "text": "三",
+              "startUs": 630000,
+              "endUs": 910000
+            },
+            {
+              "text": "二",
+              "startUs": 950000,
+              "endUs": 1350000
+            },
+            {
+              "text": "一",
+              "startUs": 1350000,
+              "endUs": 1670000
+            },
+            {
+              "text": "开",
+              "startUs": 1670000,
+              "endUs": 1950000
+            },
+            {
+              "text": "始",
+              "startUs": 1950000,
+              "endUs": 2150000
+            },
+            {
+              "text": "这",
+              "startUs": 2710000,
+              "endUs": 3070000
+            },
+            {
+              "text": "沙",
+              "startUs": 3070000,
+              "endUs": 3270000
+            },
+            {
+              "text": "发",
+              "startUs": 3270000,
+              "endUs": 3390000
+            },
+            {
+              "text": "啊",
+              "startUs": 3390000,
+              "endUs": 3550000
+            },
+            {
+              "text": "看",
+              "startUs": 3590000,
+              "endUs": 3750000
+            },
+            {
+              "text": "着",
+              "startUs": 3750000,
+              "endUs": 3830000
+            },
+            {
+              "text": "像",
+              "startUs": 3830000,
+              "endUs": 4030000
+            },
+            {
+              "text": "一",
+              "startUs": 4030000,
+              "endUs": 4230000
+            },
+            {
+              "text": "万",
+              "startUs": 4230000,
+              "endUs": 4390000
+            },
+            {
+              "text": "块",
+              "startUs": 4390000,
+              "endUs": 4550000
+            },
+            {
+              "text": "的",
+              "startUs": 4550000,
+              "endUs": 4830000
+            },
+            {
+              "text": "其",
+              "startUs": 4910000,
+              "endUs": 5110000
+            },
+            {
+              "text": "实",
+              "startUs": 5110000,
+              "endUs": 5230000
+            },
+            {
+              "text": "你",
+              "startUs": 5230000,
+              "endUs": 5430000
+            },
+            {
+              "text": "猜",
+              "startUs": 5430000,
+              "endUs": 5630000
+            },
+            {
+              "text": "多",
+              "startUs": 5630000,
+              "endUs": 5790000
+            },
+            {
+              "text": "少",
+              "startUs": 5790000,
+              "endUs": 5910000
+            },
+            {
+              "text": "钱",
+              "startUs": 5910000,
+              "endUs": 6110000
+            },
+            {
+              "text": "好",
+              "startUs": 6630000,
+              "endUs": 6750000
+            },
+            {
+              "text": "OK",
+              "startUs": 6870000,
+              "endUs": 7070000
+            }
+          ],
+          "transcriptionIdentity": {
+            "adapterVersion": "volc-flash-asr/1",
+            "model": "volc.seedasr.auc",
+            "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+          }
+        },
+        "transcriptSha256": "bdacf59eade39845fded1fc9d1b9d7442d190be60ea628410ec135d1a63db5d8",
+        "createdAt": "2026-11-17T04:04:53.715Z"
+      },
+      "asrComparison": {
+        "statusChanged": false,
+        "textEqual": true,
+        "textContentEqual": true,
+        "wordsEqual": true
+      },
+      "ranges": {
+        "defaultTrim": {
+          "startUs": 1000000,
+          "endUs": 6680000
+        },
+        "coarse": null,
+        "reviewed": {
+          "startUs": 2710000,
+          "endUs": 6110000
+        },
+        "exact": {
+          "startUs": 2510000,
+          "endUs": 6310000
+        },
+        "render": {
+          "startUs": 2520000,
+          "endUs": 6280000
+        }
+      },
+      "priorRanges": {
+        "defaultTrim": {
+          "startUs": 1000000,
+          "endUs": 6680000
+        },
+        "coarse": {
+          "startUs": 2500000,
+          "endUs": 7125000
+        },
+        "reviewed": {
+          "startUs": 2710000,
+          "endUs": 6110000
+        },
+        "exact": {
+          "startUs": 2510000,
+          "endUs": 6310000
+        },
+        "render": {
+          "startUs": 2520000,
+          "endUs": 6280000
+        }
+      },
+      "priorMetrics": null,
+      "humanReference": null,
+      "metrics": null,
+      "priorMetricsAgainstHuman": null,
+      "actualVersusPriorExact": {
+        "startDeltaUs": 0,
+        "endDeltaUs": 0
+      },
+      "fullOutputFrames": 94,
+      "conflicts": [],
+      "corrections": [],
+      "manualAdjustmentNeed": "undetermined_no_human_reference",
+      "severeFailure": null
+    },
+    {
+      "sampleId": "S06",
+      "route": "speech_asr",
+      "status": "complete",
+      "voiceType": "yes",
+      "pendingReasons": [],
+      "warnings": [],
+      "failure": null,
+      "provider": {
+        "providerId": "gpt",
+        "providerName": "GPT / OpenAI",
+        "model": "GPT-5-6-Luna-Standard",
+        "executionScope": "company",
+        "supportsImageInput": true,
+        "capacity": {
+          "source": "conservative_application_limit",
+          "imageLimit": 50,
+          "encodedByteLimit": 20971520,
+          "providerDeclaredImageLimit": null,
+          "providerDeclaredEncodedByteLimit": null
+        }
+      },
+      "source": {
+        "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6a7a29bb-3e1f-47fc-96c3-5543e474f7d4\\de378ecf0138529ef209f875a816bea79510405ab071f7f83885c5d77e35024e.mp4",
+        "sha256": "de378ecf0138529ef209f875a816bea79510405ab071f7f83885c5d77e35024e",
+        "videoDurationUs": 6720000,
+        "visualAnalysisDurationUs": 6720000,
+        "asrMediaDurationUs": 6720000,
+        "asrMinusVideoDurationUs": 0
+      },
+      "visualObservation": {
+        "durationUs": 6720000,
+        "summary": "室内客厅中，女性站在黑色沙发前正面面对镜头讲话，并配合手势表达。",
+        "speechObservation": {
+          "onCamera": "yes",
+          "reason": "女性全程面向镜头，能看到张口说话并配合眼神和手势表达。"
+        },
+        "action": {
+          "description": "女性抬起一只手并竖起食指进行强调。",
+          "seen": true,
+          "kind": "discrete",
+          "startUs": 4000000,
+          "doneUs": 4250000,
+          "endUs": 6720000,
+          "prepUs": [
+            0,
+            3750000
+          ],
+          "reason": "第17帧开始手从身前抬起并出现竖起食指的动作，第18帧已完成指向姿势。",
+          "stepUs": 250000
+        },
+        "qualityIssues": []
+      },
+      "asr": {
+        "id": "5427a358-d42c-4c84-a094-2f250a469fa8",
+        "contentFingerprint": "sha256:de378ecf0138529ef209f875a816bea79510405ab071f7f83885c5d77e35024e",
+        "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+        "mediaDurationUs": 6720000,
+        "status": "transcribed",
+        "transcript": {
+          "text": "三二一开始。买沙发踩过坑的先别划走。OK.",
+          "words": [
+            {
+              "text": "三",
+              "startUs": 480000,
+              "endUs": 760000
+            },
+            {
+              "text": "二",
+              "startUs": 800000,
+              "endUs": 1200000
+            },
+            {
+              "text": "一",
+              "startUs": 1200000,
+              "endUs": 1520000
+            },
+            {
+              "text": "开",
+              "startUs": 1520000,
+              "endUs": 1800000
+            },
+            {
+              "text": "始",
+              "startUs": 1800000,
+              "endUs": 1960000
+            },
+            {
+              "text": "买",
+              "startUs": 2280000,
+              "endUs": 2560000
+            },
+            {
+              "text": "沙",
+              "startUs": 2560000,
+              "endUs": 2840000
+            },
+            {
+              "text": "发",
+              "startUs": 2840000,
+              "endUs": 3000000
+            },
+            {
+              "text": "踩",
+              "startUs": 3120000,
+              "endUs": 3280000
+            },
+            {
+              "text": "过",
+              "startUs": 3280000,
+              "endUs": 3520000
+            },
+            {
+              "text": "坑",
+              "startUs": 3520000,
+              "endUs": 3720000
+            },
+            {
+              "text": "的",
+              "startUs": 3720000,
+              "endUs": 3960000
+            },
+            {
+              "text": "先",
+              "startUs": 4040000,
+              "endUs": 4240000
+            },
+            {
+              "text": "别",
+              "startUs": 4240000,
+              "endUs": 4440000
+            },
+            {
+              "text": "划",
+              "startUs": 4480000,
+              "endUs": 4640000
+            },
+            {
+              "text": "走",
+              "startUs": 4640000,
+              "endUs": 4920000
+            },
+            {
+              "text": "OK",
+              "startUs": 6170000,
+              "endUs": 6690000
+            }
+          ],
+          "transcriptionIdentity": {
+            "adapterVersion": "volc-flash-asr/1",
+            "model": "volc.seedasr.auc",
+            "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+          }
+        },
+        "transcriptSha256": "36ebc0c4f795dddc7aa3d03ddb0dbceb90dc25db2c1fef43ee077e0b043b8e67",
+        "createdAt": "2026-11-17T04:04:55.377Z"
+      },
+      "asrComparison": {
+        "statusChanged": false,
+        "textEqual": true,
+        "textContentEqual": true,
+        "wordsEqual": true
+      },
+      "ranges": {
+        "defaultTrim": {
+          "startUs": 1000000,
+          "endUs": 5720000
+        },
+        "coarse": null,
+        "reviewed": {
+          "startUs": 2280000,
+          "endUs": 4920000
+        },
+        "exact": {
+          "startUs": 2080000,
+          "endUs": 5120000
+        },
+        "render": {
+          "startUs": 2080000,
+          "endUs": 5120000
+        }
+      },
+      "priorRanges": {
+        "defaultTrim": {
+          "startUs": 1000000,
+          "endUs": 5720000
+        },
+        "coarse": {
+          "startUs": 1960000,
+          "endUs": 6720000
+        },
+        "reviewed": {
+          "startUs": 2280000,
+          "endUs": 4920000
+        },
+        "exact": {
+          "startUs": 2080000,
+          "endUs": 5120000
+        },
+        "render": {
+          "startUs": 2080000,
+          "endUs": 5120000
+        }
+      },
+      "priorMetrics": null,
+      "humanReference": null,
+      "metrics": null,
+      "priorMetricsAgainstHuman": null,
+      "actualVersusPriorExact": {
+        "startDeltaUs": 0,
+        "endDeltaUs": 0
+      },
+      "fullOutputFrames": 76,
+      "conflicts": [],
+      "corrections": [],
+      "manualAdjustmentNeed": "undetermined_no_human_reference",
+      "severeFailure": null
+    },
+    {
+      "sampleId": "S07",
+      "route": "speech_asr",
+      "status": "complete",
+      "voiceType": "yes",
+      "pendingReasons": [],
+      "warnings": [],
+      "failure": null,
+      "provider": {
+        "providerId": "gpt",
+        "providerName": "GPT / OpenAI",
+        "model": "GPT-5-6-Luna-Standard",
+        "executionScope": "company",
+        "supportsImageInput": true,
+        "capacity": {
+          "source": "conservative_application_limit",
+          "imageLimit": 50,
+          "encodedByteLimit": 20971520,
+          "providerDeclaredImageLimit": null,
+          "providerDeclaredEncodedByteLimit": null
+        }
+      },
+      "source": {
+        "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6a7a29bb-3e1f-47fc-96c3-5543e474f7d4\\164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f.mp4",
+        "sha256": "164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f",
+        "videoDurationUs": 6720000,
+        "visualAnalysisDurationUs": 6720000,
+        "asrMediaDurationUs": 6720000,
+        "asrMinusVideoDurationUs": 0
+      },
+      "visualObservation": {
+        "durationUs": 6720000,
+        "summary": "女子站在客厅黑色沙发前面向镜头讲话并配合手势，最后向镜头走近。",
+        "speechObservation": {
+          "onCamera": "yes",
+          "reason": "人物正面看向镜头，图7起可见张口说话并持续配合手势表达。"
+        },
+        "action": {
+          "description": "女子面向镜头持续口播并用双手和手指做手势。",
+          "seen": true,
+          "kind": "continuous",
+          "startUs": 1250000,
+          "doneUs": null,
+          "endUs": 6125000,
+          "prepUs": [
+            0,
+            1000000
+          ],
+          "reason": "前几帧人物基本站立不动，图6开始抬起双手并进入手势表达状态。",
+          "stepUs": 250000
+        },
+        "qualityIssues": []
+      },
+      "asr": {
+        "id": "7d7db6a8-9351-482a-8928-4365aaf2a15d",
+        "contentFingerprint": "sha256:164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f",
+        "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+        "mediaDurationUs": 6720000,
+        "status": "transcribed",
+        "transcript": {
+          "text": "正在选客厅沙发的，这条看完能省3000。",
+          "words": [
+            {
+              "text": "正",
+              "startUs": 1840000,
+              "endUs": 2040000
+            },
+            {
+              "text": "在",
+              "startUs": 2040000,
+              "endUs": 2240000
+            },
+            {
+              "text": "选",
+              "startUs": 2240000,
+              "endUs": 2440000
+            },
+            {
+              "text": "客",
+              "startUs": 2480000,
+              "endUs": 2640000
+            },
+            {
+              "text": "厅",
+              "startUs": 2640000,
+              "endUs": 2800000
+            },
+            {
+              "text": "沙",
+              "startUs": 2840000,
+              "endUs": 3040000
+            },
+            {
+              "text": "发",
+              "startUs": 3040000,
+              "endUs": 3120000
+            },
+            {
+              "text": "的",
+              "startUs": 3120000,
+              "endUs": 3400000
+            },
+            {
+              "text": "这",
+              "startUs": 3480000,
+              "endUs": 3680000
+            },
+            {
+              "text": "条",
+              "startUs": 3680000,
+              "endUs": 3880000
+            },
+            {
+              "text": "看",
+              "startUs": 3880000,
+              "endUs": 4040000
+            },
+            {
+              "text": "完",
+              "startUs": 4040000,
+              "endUs": 4240000
+            },
+            {
+              "text": "能",
+              "startUs": 4240000,
+              "endUs": 4480000
+            },
+            {
+              "text": "省",
+              "startUs": 4480000,
+              "endUs": 4680000
+            },
+            {
+              "text": "3000",
+              "startUs": 4720000,
+              "endUs": 5200000
+            }
+          ],
+          "transcriptionIdentity": {
+            "adapterVersion": "volc-flash-asr/1",
+            "model": "volc.seedasr.auc",
+            "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+          }
+        },
+        "transcriptSha256": "a258fc9504124556a2b9bd1f40689c3e946c67f60f2bbc1e4b653a4d8aa4600e",
+        "createdAt": "2026-11-17T04:04:56.191Z"
+      },
+      "asrComparison": {
+        "statusChanged": false,
+        "textEqual": true,
+        "textContentEqual": true,
+        "wordsEqual": true
+      },
+      "ranges": {
+        "defaultTrim": {
+          "startUs": 1000000,
+          "endUs": 5720000
+        },
+        "coarse": null,
+        "reviewed": {
+          "startUs": 1840000,
+          "endUs": 5200000
+        },
+        "exact": {
+          "startUs": 1640000,
+          "endUs": 5400000
+        },
+        "render": {
+          "startUs": 1640000,
+          "endUs": 5400000
+        }
+      },
+      "priorRanges": {
+        "defaultTrim": {
+          "startUs": 1000000,
+          "endUs": 5720000
+        },
+        "coarse": {
+          "startUs": 1500000,
+          "endUs": 6720000
+        },
+        "reviewed": {
+          "startUs": 1840000,
+          "endUs": 5200000
+        },
+        "exact": {
+          "startUs": 1640000,
+          "endUs": 5400000
+        },
+        "render": {
+          "startUs": 1640000,
+          "endUs": 5400000
+        }
+      },
+      "priorMetrics": null,
+      "humanReference": null,
+      "metrics": null,
+      "priorMetricsAgainstHuman": null,
+      "actualVersusPriorExact": {
+        "startDeltaUs": 0,
+        "endDeltaUs": 0
+      },
+      "fullOutputFrames": 94,
+      "conflicts": [],
+      "corrections": [],
+      "manualAdjustmentNeed": "undetermined_no_human_reference",
+      "severeFailure": null
+    }
+  ],
+  "currentSourceVerification": [
+    {
+      "sampleId": "S01",
+      "path": "G:\\2026\\20260207-PS289-强尼\\素材\\2026_02_07_11_47_IMG_9943.MP4",
+      "size": 62334191,
+      "mtimeNs": 1770436041741000000,
+      "sha256": "832f22995ce02d72a494c8f3e6c84ed3480b9878ef8f26e866e9f06e90979841",
+      "sha256Unchanged": true,
+      "sizeUnchanged": true,
+      "mtimeUnchanged": true
+    },
+    {
+      "sampleId": "S02",
+      "path": "G:\\2026\\20260207-PS289-强尼\\素材\\2026_02_07_11_34_IMG_9925.MP4",
+      "size": 61454794,
+      "mtimeNs": 1770435249738000000,
+      "sha256": "cb8a5ca0875a728f18635c9bf900177d533e324189281cffbc50460584527608",
+      "sha256Unchanged": true,
+      "sizeUnchanged": true,
+      "mtimeUnchanged": true
+    },
+    {
+      "sampleId": "S03",
+      "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6b137802-f7ef-4445-bc1d-ffbd1d93ab73\\8f57d9303f2d720d0ad3e345a8904ce7ece1227e830de9ed15bad35a51486e31.mp4",
+      "size": 38100092,
+      "mtimeNs": 1794633922508438500,
+      "sha256": "8f57d9303f2d720d0ad3e345a8904ce7ece1227e830de9ed15bad35a51486e31",
+      "sha256Unchanged": true,
+      "sizeUnchanged": true,
+      "mtimeUnchanged": true
+    },
+    {
+      "sampleId": "S04",
+      "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6b137802-f7ef-4445-bc1d-ffbd1d93ab73\\e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e.mp4",
+      "size": 29405685,
+      "mtimeNs": 1794633919392854000,
+      "sha256": "e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e",
+      "sha256Unchanged": true,
+      "sizeUnchanged": true,
+      "mtimeUnchanged": true
+    },
+    {
+      "sampleId": "S05",
+      "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6a7a29bb-3e1f-47fc-96c3-5543e474f7d4\\2e2250d6bc978da739c4c8f33faf190edb96e80329c8a62747775c2ef56a29da.mp4",
+      "size": 5503856,
+      "mtimeNs": 1794622209225387500,
+      "sha256": "2e2250d6bc978da739c4c8f33faf190edb96e80329c8a62747775c2ef56a29da",
+      "sha256Unchanged": true,
+      "sizeUnchanged": true,
+      "mtimeUnchanged": true
+    },
+    {
+      "sampleId": "S06",
+      "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6a7a29bb-3e1f-47fc-96c3-5543e474f7d4\\de378ecf0138529ef209f875a816bea79510405ab071f7f83885c5d77e35024e.mp4",
+      "size": 4670988,
+      "mtimeNs": 1794622210145149000,
+      "sha256": "de378ecf0138529ef209f875a816bea79510405ab071f7f83885c5d77e35024e",
+      "sha256Unchanged": true,
+      "sizeUnchanged": true,
+      "mtimeUnchanged": true
+    },
+    {
+      "sampleId": "S07",
+      "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6a7a29bb-3e1f-47fc-96c3-5543e474f7d4\\164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f.mp4",
+      "size": 4796415,
+      "mtimeNs": 1794622209557073200,
+      "sha256": "164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f",
+      "sha256Unchanged": true,
+      "sizeUnchanged": true,
+      "mtimeUnchanged": true
+    }
+  ],
+  "interpretationLimits": [
+    "Only S01 and S02 have saved human ranges; all other samples remain without human boundary labels.",
+    "The one-second inset rule was proposed after seeing S01/S02, so these are not an independent holdout.",
+    "No human listening pass was performed for S05-S07; ASR and visible mouth movement are machine evidence, not human truth.",
+    "No manual adjustment was applied in this run."
+  ]
+}

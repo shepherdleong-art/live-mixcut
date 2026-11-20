@@ -1,0 +1,22 @@
+{
+  "version": "luna08-human-clips/1",
+  "generatedAt": "2026-11-17T14:29:53.391Z",
+  "results": [
+    {
+      "id": "N04",
+      "file": "docs\\verification\\luna-08-n04-n08-validation\\human-clips\\N04-human.mp4",
+      "size": 1537239,
+      "duration": "5.660000",
+      "width": 2160,
+      "height": 3840
+    },
+    {
+      "id": "N08",
+      "file": "docs\\verification\\luna-08-n04-n08-validation\\human-clips\\N08-human.mp4",
+      "size": 330483,
+      "duration": "0.460000",
+      "width": 2160,
+      "height": 3840
+    }
+  ]
+}

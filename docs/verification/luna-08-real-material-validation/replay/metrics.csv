@@ -1,0 +1,8 @@
+sampleId,route,exactInSec,exactOutSec,renderInSec,renderOutSec,fullOutputFrames,humanInSec,humanOutSec,manualAdjustmentsApplied,inSignedErrorSec,outSignedErrorSec,inAbsoluteErrorSec,outAbsoluteErrorSec,endpointMeanAbsoluteErrorSec,headResidueSec,tailResidueSec,falseHeadTrimSec,falseTailTrimSec,defaultTrimEndpointMAE,coarseEndpointMAE,reviewedEndpointMAE
+S01,non_speech_visual_inset,1.000000,6.800000,1.000000,6.800000,145,1.000000,7.040000,0,0.000000,-0.240000,0.000000,0.240000,0.120000,0.000000,0.000000,0.000000,0.240000,0.490000,1.105000,0.880000
+S02,non_speech_visual_inset,1.000000,6.550000,1.000000,6.520000,138,1.000000,6.600000,0,0.000000,-0.050000,0.000000,0.050000,0.025000,0.000000,0.000000,0.000000,0.050000,0.510000,1.510000,0.975000
+S03,non_speech_visual_inset,1.000000,7.800000,1.000000,7.800000,170,,,0,,,,,,,,,,,,
+S04,non_speech_visual_inset,1.000000,5.500000,1.000000,5.480000,112,,,0,,,,,,,,,,,,
+S05,speech_asr,2.510000,6.310000,2.520000,6.280000,94,,,0,,,,,,,,,,,,
+S06,speech_asr,2.080000,5.120000,2.080000,5.120000,76,,,0,,,,,,,,,,,,
+S07,speech_asr,1.640000,5.400000,1.640000,5.400000,94,,,0,,,,,,,,,,,,

@@ -1,0 +1,32 @@
+.editor { --trim-accent: #16786a; display: grid; gap: 14px; }
+.screen { position: relative; overflow: hidden; border-radius: 8px; background: #101617; }
+.video { display: block; width: 100%; height: clamp(210px, 34vh, 360px); object-fit: contain; }
+.screenLabel { position: absolute; left: 12px; top: 10px; border: 1px solid #ffffff30; border-radius: 4px; padding: 3px 7px; background: #101617a8; color: #fff; font-size: 10px; letter-spacing: .06em; pointer-events: none; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.frameControls { display: flex; align-items: center; gap: 7px; }
+.frameControls button { width: 30px; height: 30px; border: 1px solid var(--color-hairline, #d8dedb); border-radius: 4px; font-size: 20px; }
+.timecode { font: 500 13px ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+.length { margin-left: auto; font-size: 12px; color: var(--color-ink-secondary, #58625e); font-variant-numeric: tabular-nums; }
+.timeline { padding: 6px 12px 0; }
+.track { position: relative; height: 48px; border-radius: 5px; background: repeating-linear-gradient(90deg, #d9dfdc 0, #d9dfdc 1px, transparent 1px, transparent 5%), #edf0ee; cursor: crosshair; touch-action: none; }
+.scrubber { position: absolute; inset: 0; }
+.selection { position: absolute; inset-block: 0; background: #61b7a657; border-block: 2px solid var(--trim-accent); pointer-events: none; }
+/* 高于桌面壳 .shell button 的重置，保证拖动手柄始终清晰可见。 */
+.editor .handle { position: absolute; top: -3px; width: 24px; height: 54px; transform: translateX(-50%); z-index: 2; border: 2px solid #fff; border-radius: 5px; background: var(--trim-accent); color: #fff; cursor: ew-resize; touch-action: none; box-shadow: 0 1px 4px #0002; }
+.startHandle { border-radius: 6px 3px 3px 6px; }
+.endHandle { border-radius: 3px 6px 6px 3px; }
+.playhead { position: absolute; top: -7px; bottom: -5px; width: 2px; background: #18251f; z-index: 1; pointer-events: none; }
+.playhead::before { content: ''; position: absolute; top: 0; left: -4px; border: 5px solid transparent; border-top-color: #18251f; }
+.ruler { display: flex; justify-content: space-between; gap: 8px; padding-top: 12px; color: var(--color-ink-secondary, #58625e); font: 11px ui-monospace, monospace; }
+.ruler span:nth-child(2) { font-family: inherit; text-align: center; }
+.inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.endpoint { padding: 12px; border: 1px solid var(--color-hairline, #d8dedb); border-radius: 6px; }
+.endpoint label { display: block; font-size: 12px; font-weight: 600; }
+.endpoint label > span { float: right; font-weight: 400; color: var(--color-ink-secondary, #58625e); }
+.endpoint input { width: 100%; margin-top: 7px; padding: 7px 9px; border: 1px solid var(--color-hairline, #d8dedb); border-radius: 4px; background: var(--color-surface, white); font: 15px ui-monospace, monospace; }
+.endpoint button { margin-top: 8px; color: var(--trim-accent); font-size: 11px; text-decoration: underline; text-underline-offset: 3px; }
+.hint { color: var(--color-ink-secondary, #58625e); font-size: 11px; line-height: 1.7; }
+.error { padding: 8px 10px; border-radius: 4px; background: #fff2df; color: #84541b; font-size: 12px; }
+.editor button:disabled { cursor: not-allowed; opacity: .45; }
+.editor :is(button, input, [role='slider']):focus-visible { outline: 2px solid var(--trim-accent); outline-offset: 3px; }
+@media (max-width: 520px) { .toolbar { gap: 8px; } .length { margin-left: 0; } .ruler span:nth-child(2) { display: none; } .inputs { gap: 8px; } .endpoint { padding: 9px; } }

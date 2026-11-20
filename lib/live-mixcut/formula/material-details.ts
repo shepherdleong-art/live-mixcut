@@ -133,35 +133,6 @@ function ensureAssetInCollection(db: Database.Database, collectionId: string, as
     .get(collectionId, assetId)) throw new BatchDomainError('not_found', '素材不在当前资料集合中');
 }
 
-function rangeProtection(
-  item: FormulaMaterialViewItem,
-  notes: readonly FormulaMaterialNoteItem[],
-  saved: ReturnType<typeof readFormulaAssetRanges>['items'][number]['saved'],
-): { inUs: number; outUs: number } | null {
-  const spans: Array<{ inUs: number; outUs: number }> = [];
-  for (const range of saved?.ranges ?? []) {
-    if (range.protected) spans.push({ inUs: range.protected.inUs, outUs: range.protected.outUs });
-  }
-  const action = item.analysis?.action;
-  if (action && (action.doneUs ?? action.endUs) > action.startUs) {
-    // 动作打点不能把保护区间伸出正片边界；有效片段本身就是硬边界。
-    const boundary = item.analysis?.boundary;
-    const protectedInUs = Math.max(action.startUs, boundary?.startUs ?? 0);
-    const protectedOutUs = Math.min(action.doneUs ?? action.endUs, boundary?.endUs ?? Number.POSITIVE_INFINITY);
-    if (protectedOutUs > protectedInUs) spans.push({ inUs: protectedInUs, outUs: protectedOutUs });
-  }
-  for (const note of notes.filter(note => note.source.assetId === item.assetId)) {
-    const speech = note.speech;
-    if (speech?.status === 'transcribed' && speech.inUs !== null && speech.outUs !== null && speech.outUs > speech.inUs) {
-      spans.push({ inUs: speech.inUs, outUs: speech.outUs });
-    }
-  }
-  return spans.length ? {
-    inUs: Math.min(...spans.map(span => span.inUs)),
-    outUs: Math.max(...spans.map(span => span.outUs)),
-  } : null;
-}
-
 function currentProfileContent(item: FormulaMaterialViewItem, note: FormulaMaterialNoteItem): FormulaMaterialContent {
   // 详情表单展示的是素材身份级有效值（可能来自同素材另一个来源的人工覆盖）。
   // 保存时以这份有效值为基线，只把本次真正改动的字段锁为人工，避免把旧
@@ -298,12 +269,13 @@ export async function saveFormulaMaterialDetails(
       }
       if (!candidate) throw new BatchDomainError('conflict', '原片核验状态已失效，请重试');
       recheckFormulaCandidate(db, projectId, candidate);
-      const protection = rangeProtection(currentItem, notes.items, currentRange);
       const parsed = parseFormulaAvailableRanges([{
         label: currentRange?.ranges[0]?.label ?? '有效片段',
         inUs: input.range.inUs,
         outUs: input.range.outUs,
-        protected: protection,
+        // 人工边界是对 AI 的修正。动作与原声仍保留为独立事实，不能反过来
+        // 锁死人工入/出点；旧版本自动写入的保护也不带入这次人工裁剪。
+        protected: null,
       }], candidate.media.durationUs);
       const previousComparable = currentRange?.ranges.map(({ label, inUs, outUs, protected: protectionValue }) =>
         ({ label, inUs, outUs, protected: protectionValue })) ?? [];

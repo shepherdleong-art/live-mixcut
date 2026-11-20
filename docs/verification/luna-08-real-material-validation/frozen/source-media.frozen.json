@@ -1,0 +1,85 @@
+{
+  "version": "luna08-source-media/1",
+  "generatedAt": "2026-11-16T18:35:14.021Z",
+  "sourceBytesHashed": 206266021,
+  "sampleCount": 7,
+  "samples": [
+    {
+      "sampleId": "S01",
+      "sourcePath": "G:\\2026\\20260207-PS289-强尼\\素材\\2026_02_07_11_47_IMG_9943.MP4",
+      "sourceMode": "linked",
+      "size": 62334191,
+      "mtimeNs": 1770436041741000000,
+      "sha256": "832f22995ce02d72a494c8f3e6c84ed3480b9878ef8f26e866e9f06e90979841",
+      "videoDurationUs": 9020000,
+      "sourceStatMatchesFrozenExperiment": true,
+      "sourceUnchangedDuringHash": true
+    },
+    {
+      "sampleId": "S02",
+      "sourcePath": "G:\\2026\\20260207-PS289-强尼\\素材\\2026_02_07_11_34_IMG_9925.MP4",
+      "sourceMode": "linked",
+      "size": 61454794,
+      "mtimeNs": 1770435249738000000,
+      "sha256": "cb8a5ca0875a728f18635c9bf900177d533e324189281cffbc50460584527608",
+      "videoDurationUs": 8620000,
+      "sourceStatMatchesFrozenExperiment": true,
+      "sourceUnchangedDuringHash": true
+    },
+    {
+      "sampleId": "S03",
+      "sourcePath": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6b137802-f7ef-4445-bc1d-ffbd1d93ab73\\8f57d9303f2d720d0ad3e345a8904ce7ece1227e830de9ed15bad35a51486e31.mp4",
+      "sourceMode": "managed",
+      "size": 38100092,
+      "mtimeNs": 1794633922508438500,
+      "sha256": "8f57d9303f2d720d0ad3e345a8904ce7ece1227e830de9ed15bad35a51486e31",
+      "videoDurationUs": 8936667,
+      "sourceStatMatchesFrozenExperiment": true,
+      "sourceUnchangedDuringHash": true
+    },
+    {
+      "sampleId": "S04",
+      "sourcePath": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6b137802-f7ef-4445-bc1d-ffbd1d93ab73\\e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e.mp4",
+      "sourceMode": "managed",
+      "size": 29405685,
+      "mtimeNs": 1794633919392854000,
+      "sha256": "e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e",
+      "videoDurationUs": 6803333,
+      "sourceStatMatchesFrozenExperiment": true,
+      "sourceUnchangedDuringHash": true
+    },
+    {
+      "sampleId": "S05",
+      "sourcePath": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6a7a29bb-3e1f-47fc-96c3-5543e474f7d4\\2e2250d6bc978da739c4c8f33faf190edb96e80329c8a62747775c2ef56a29da.mp4",
+      "sourceMode": "managed",
+      "size": 5503856,
+      "mtimeNs": 1794622209225387500,
+      "sha256": "2e2250d6bc978da739c4c8f33faf190edb96e80329c8a62747775c2ef56a29da",
+      "videoDurationUs": 7680000,
+      "sourceStatMatchesFrozenExperiment": true,
+      "sourceUnchangedDuringHash": true
+    },
+    {
+      "sampleId": "S06",
+      "sourcePath": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6a7a29bb-3e1f-47fc-96c3-5543e474f7d4\\de378ecf0138529ef209f875a816bea79510405ab071f7f83885c5d77e35024e.mp4",
+      "sourceMode": "managed",
+      "size": 4670988,
+      "mtimeNs": 1794622210145149000,
+      "sha256": "de378ecf0138529ef209f875a816bea79510405ab071f7f83885c5d77e35024e",
+      "videoDurationUs": 6720000,
+      "sourceStatMatchesFrozenExperiment": true,
+      "sourceUnchangedDuringHash": true
+    },
+    {
+      "sampleId": "S07",
+      "sourcePath": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6a7a29bb-3e1f-47fc-96c3-5543e474f7d4\\164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f.mp4",
+      "sourceMode": "managed",
+      "size": 4796415,
+      "mtimeNs": 1794622209557073200,
+      "sha256": "164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f",
+      "videoDurationUs": 6720000,
+      "sourceStatMatchesFrozenExperiment": true,
+      "sourceUnchangedDuringHash": true
+    }
+  ]
+}

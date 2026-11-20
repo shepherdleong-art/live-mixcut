@@ -1,0 +1,121 @@
+{
+  "version": "luna08-real-run-preflight/1",
+  "runId": "luna08-n06-20261117-03",
+  "startedAt": "2026-11-17T13:25:48.008Z",
+  "productionDb": {
+    "path": "I:\\LiveMixcutData\\data\\workbench.db",
+    "size": 17809408,
+    "mtimeNs": 1794822815568230100,
+    "sha256": "01bdf10d7886a15f1246a15dcd0dd0f68d7ab5b363c0904dc1629d0f012062a1",
+    "files": {
+      "main": {
+        "path": "I:\\LiveMixcutData\\data\\workbench.db",
+        "exists": true,
+        "size": 17809408,
+        "mtimeNs": 1794822815568230100,
+        "sha256": "01bdf10d7886a15f1246a15dcd0dd0f68d7ab5b363c0904dc1629d0f012062a1"
+      },
+      "wal": {
+        "path": "I:\\LiveMixcutData\\data\\workbench.db-wal",
+        "exists": true,
+        "size": 0,
+        "mtimeNs": 1794894642767333600,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "shm": {
+        "path": "I:\\LiveMixcutData\\data\\workbench.db-shm",
+        "exists": true,
+        "size": 32768,
+        "mtimeNs": 1794921313297427200,
+        "sha256": "fd4c9fda9cd3f9ae7c962b0ddf37232294d55580e1aa165aa06129b8549389eb"
+      }
+    }
+  },
+  "isolatedDataRoot": "I:\\实拍混剪工作台-PUIKIN\\.cache\\luna08-runs\\luna08-n06-20261117-03",
+  "runtimeStack": {
+    "sourcePath": "I:\\LiveMixcutData\\storage\\run\\stack.json",
+    "isolatedPath": "I:\\实拍混剪工作台-PUIKIN\\.cache\\luna08-runs\\luna08-n06-20261117-03\\storage\\run\\stack.json",
+    "copied": true,
+    "sourceSha256": "ec876fadc4cd37753685c93b0d5f706815f2c2fef28b124647e9073fe0fff4de",
+    "isolatedSha256": "ec876fadc4cd37753685c93b0d5f706815f2c2fef28b124647e9073fe0fff4de"
+  },
+  "envKeysPresent": {
+    "cosSecretId": true,
+    "cosSecretKey": true,
+    "cosDomain": true,
+    "volcAsrKey": true
+  },
+  "destinations": {
+    "model": {
+      "provider": {
+        "id": "gpt",
+        "name": "GPT / OpenAI",
+        "type": "openai-compatible",
+        "apiStyle": "openai-compatible",
+        "baseUrl": "http://127.0.0.1:4001",
+        "model": "GPT-5-6-Luna-Standard",
+        "executionScope": "company",
+        "enabled": 1,
+        "supportsVision": 1
+      },
+      "localEndpoint": "http://127.0.0.1:4001/v1/chat/completions",
+      "upstream": {
+        "configPath": "I:\\LiveMixcutData\\config.yaml",
+        "modelName": "GPT-5-6-Luna-Standard",
+        "apiBase": "https://llm-gateway-idc.linshimuye.com/v1"
+      }
+    },
+    "asr": {
+      "provider": {
+        "id": "volc-flash-asr",
+        "name": "火山 大模型录音文件极速版识别",
+        "type": "volc-flash-asr",
+        "baseUrl": "https://openspeech.bytedance.com/api/v3/auc/bigmodel/recognize/flash",
+        "keyEnv": "CREATIVE_STUDIO_VOLC_ASR_API_KEY",
+        "resourceId": "volc.seedasr.auc",
+        "model": "bigmodel",
+        "enabled": 1,
+        "isBuiltin": 1
+      },
+      "endpoint": "https://openspeech.bytedance.com/api/v3/auc/bigmodel/recognize/flash"
+    },
+    "cos": {
+      "configured": true,
+      "domain": "chanzhong-1314313902.linshimuye.com",
+      "signHost": "chanzhong-1314313902.cos.ap-guangzhou.myqcloud.com",
+      "prefix": "ref-images/"
+    }
+  },
+  "provider": {
+    "providerId": "gpt",
+    "providerName": "GPT / OpenAI",
+    "model": "GPT-5-6-Luna-Standard",
+    "executionScope": "company",
+    "supportsImageInput": true,
+    "capacity": {
+      "source": "conservative_application_limit",
+      "imageLimit": 60,
+      "encodedByteLimit": 20971520,
+      "providerDeclaredImageLimit": null,
+      "providerDeclaredEncodedByteLimit": null
+    }
+  },
+  "speechService": {
+    "configured": true,
+    "identity": {
+      "adapterVersion": "volc-flash-asr/1",
+      "model": "volc.seedasr.auc",
+      "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+    }
+  },
+  "bindings": [
+    {
+      "sampleId": "N06",
+      "assetId": "6b437841-d12e-438e-b1e0-45f245cfd428",
+      "bindingId": "b714b230-d7e2-4692-8e2f-7a12ca88a78c",
+      "contentFingerprint": "sha256:f97087796aa0da36523783eb0fcfb3c1d4f208254fafd803d67de757cbd2e405",
+      "sourcePath": "G:\\2026\\20260312-TG1T-餐边柜-蕉皮\\素材\\2026_03_12_15_34_IMG_0601.MP4",
+      "sourceName": "N06.MP4"
+    }
+  ]
+}

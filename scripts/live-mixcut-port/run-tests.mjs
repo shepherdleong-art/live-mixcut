@@ -1,4 +1,4 @@
-// 不依赖生产构建的测试运行器：每个测试用独立临时数据根，单个超时 4 分钟。
+// 不依赖生产构建的测试运行器：每个测试用独立临时数据根，单个超时 5 分钟。
 // 用法：
 //   node scripts/live-mixcut-port/run-tests.mjs scripts/live-mixcut-*.test.ts   # 跑指定测试，全过才退出 0
 //   node scripts/live-mixcut-port/run-tests.mjs --all                          # 全部 .test.ts
@@ -29,7 +29,9 @@ for (const file of files) {
   delete testEnv.LIVE_MIXCUT_DATA_ROOT;
   const run = spawnSync(process.execPath, ['--import', windowsTeardown, file], {
     env: testEnv,
-    encoding: 'utf8', timeout: 240_000, maxBuffer: 64 * 1024 * 1024,
+    // The 300-material concurrency fixture legitimately takes ~4 minutes on
+    // Windows once ffmpeg setup and process teardown are included.
+    encoding: 'utf8', timeout: 300_000, maxBuffer: 64 * 1024 * 1024,
   });
   fs.rmSync(root, { recursive: true, force: true });
   const passed = run.status === 0;

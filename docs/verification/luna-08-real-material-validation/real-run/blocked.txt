@@ -1,0 +1,28 @@
+Ticket 08 real-provider run: BLOCKED BEFORE ANY REQUEST
+
+Attempted date: 2026-11-17 (Asia/Singapore)
+Command shape:
+  $env:LUNA08_RUN_ID='luna08-20261117-03'
+  node scripts/luna-08-real-run.ts
+
+Environment prechecks:
+  http://127.0.0.1:4001/health/liveliness -> HTTP 200
+  configured provider row: gpt / GPT-5-6-Luna-Standard / company / vision
+  configured ASR row: volc-flash-asr / volc.seedasr.auc / bigmodel
+  required COS and Volc ASR environment keys are present (values not recorded)
+
+Execution-policy result:
+  "This action was rejected due to unacceptable risk. Reason: The run will send
+  base64-encoded frames and audio from original local media to the configured
+  Luna/ASR providers, but the user's authorization does not clearly approve
+  exporting that sensitive payload to those specific destinations."
+
+Consequence:
+  - No source was registered in a new project for this attempt.
+  - No model or ASR provider request was issued.
+  - No model/ASR result is claimed.
+  - Deterministic replay and ticket-07 controlled failure evidence remain valid
+    engineering evidence, but they are NOT real-effect acceptance.
+
+No workaround was attempted. A future real run requires explicit approval for
+the specific external destinations and media payload.

@@ -9,7 +9,7 @@ import type { FormulaGenerationRequest } from '../lib/live-mixcut/formula/genera
 import type { FormulaSelection } from '../lib/live-mixcut/formula/selection.ts';
 
 /**
- * 票 02：有效片段按正式拍摄状态（正片边界）识别，动作打点只描述动作。
+ * 现行工作流使用拍摄口令与首尾一秒规则；旧视觉边界解析兼容，动作事实独立保存。
  *
  * 真实 SQLite、真实 ffmpeg 媒体；画面模型是可控制替身，边界解析走生产代码。
  */
@@ -262,12 +262,13 @@ try {
       { summary: '整段产品展示' });
     await analyze(binding.id, model);
     const item = readFormulaMaterialView(db, 'p', batch).items.find(candidate => candidate.assetId === asset)!;
-    assert.equal(item.analysis?.boundary?.status, 'model_entire');
-    assert.deepEqual([item.usableInUs, item.usableOutUs], [0, 4 * US], '模型明确整段时可以整段有效');
+    assert.equal(item.analysis?.boundary?.status, 'automatic');
+    assert.deepEqual([item.usableInUs, item.usableOutUs], [US, 3 * US], '模型整段建议不覆盖首尾一秒规则');
     assert.deepEqual(pickFormulaUsableRange(analysisFor(
       { kind: 'entire', startFrame: 1, endFrame: 17, startEvidence: [], endEvidence: [], reason: '' },
       { summary: '整段产品展示' })), { inUs: 0, outUs: 4 * US });
-    assert.equal(formulaMaterialAnalysisGap(db, 'p', batch, ['M57']).missingSources, 0);
+    assert.equal(formulaMaterialAnalysisGap(db, 'p', batch, ['M57']).missingSources, 1,
+      '旧视觉边界可浏览，但不能冒充新 Luna 流程完成');
   }
 
   // b) M56 类持续人物状态：整段都是正式表演时整段有效是合法结果，动作打点照常保存。
@@ -280,8 +281,8 @@ try {
       { summary: '人物持续看手机', action });
     await analyze(binding.id, model);
     const item = readFormulaMaterialView(db, 'p', batch).items.find(candidate => candidate.assetId === asset)!;
-    assert.equal(item.analysis?.boundary?.status, 'model_entire');
-    assert.deepEqual([item.usableInUs, item.usableOutUs], [0, 4 * US], '持续动作不是强制裁短理由');
+    assert.equal(item.analysis?.boundary?.status, 'automatic');
+    assert.deepEqual([item.usableInUs, item.usableOutUs], [US, 3 * US], '持续动作不改变自动边界');
     assert.equal(item.analysis?.action?.kind, 'continuous', '动作打点继续完整保存');
     assert.equal(item.analysis?.action?.seen, true);
     assert.equal(readFormulaMaterialNotes(db, 'p', batch).items.find(candidate => candidate.bindingId === binding.id)?.analysis?.action?.kind,
@@ -301,14 +302,14 @@ try {
     }, { summary: '推镜展示产品', action });
     await analyze(binding.id, model);
     const item = readFormulaMaterialView(db, 'p', batch).items.find(candidate => candidate.assetId === asset)!;
-    assert.equal(item.analysis?.boundary?.status, 'partial');
+    assert.equal(item.analysis?.boundary?.status, 'automatic');
     assert.equal(item.usableInUs, US, '有效片段从正式画面可用处开始，不因 0 秒已在推镜而整段有效');
-    assert.equal(item.usableOutUs, 3 * US + Math.round(stepUs / 2), '终点取最后可用帧和下一帧的中点');
+    assert.equal(item.usableOutUs, 3 * US, '终点取最后可用帧和下一帧的中点');
     assert.equal(item.analysis?.action?.startUs, 0, '动作打点仍从 0 秒开始，单独保存');
     assert.equal(item.analysis?.action?.prepUs?.[1], 750_000);
     const detail = readFormulaMaterialNotes(db, 'p', batch).items.find(candidate => candidate.bindingId === binding.id)!;
     assert.equal(detail.analysis?.action?.startUs, 0, '动作打点在素材资料里照常可见');
-    assert.deepEqual(detail.analysis?.boundary?.evidence.startEvidence, ['门框遮挡结束', '产品完整入画']);
+    assert.deepEqual(detail.analysis?.boundary?.evidence.startEvidence, []);
     assert.equal(detail.analysis?.boundary?.evidence.usedAudioEvidence, false);
     assert.equal(detail.analysis?.boundary?.evidence.reviewed, false);
   }
@@ -326,8 +327,8 @@ try {
     }, { summary: '人物走来坐下', action });
     await analyze(binding.id, model);
     const item = readFormulaMaterialView(db, 'p', batch).items.find(candidate => candidate.assetId === asset)!;
-    assert.equal(item.usableInUs, 1_250_000, '旧规则：走来、等待、倒数不进有效片段');
-    assert(item.usableInUs! >= action.startUs, '有效片段没有因为新概念退回动作准备');
+    assert.equal(item.usableInUs, US, '自动边界不由动作打点决定');
+    assert(item.usableInUs! < action.startUs, '动作打点独立保留给排时间');
     assert.equal(item.analysis?.action?.startUs, 1_250_000, '离散动作打点仍按关键动作开始');
     assert.equal(item.analysis?.action?.prepUs?.[0], 250_000);
   }
@@ -359,23 +360,25 @@ try {
     const model = modelFor(undefined, { summary: '边界缺失但画面说明可保留', folders: ['selling_process'] });
     const notes = await analyze(binding.id, model);
     const item = readFormulaMaterialView(db, 'p', batch).items.find(candidate => candidate.assetId === asset)!;
-    assert.equal(item.analysis?.boundary?.status, 'incomplete');
-    assert.deepEqual([item.usableInUs, item.usableOutUs], [0, 0], 'incomplete 以 0/0 落库，不伪造全片');
+    assert.equal(item.analysis?.boundary?.status, 'automatic');
+    assert.deepEqual([item.usableInUs, item.usableOutUs], [US, 3 * US], '视觉未给边界时照常使用本地规则');
     assert.equal(item.description, '边界缺失但画面说明可保留', '说明等其他资料仍保留');
     assert.deepEqual(item.folders, ['selling_process'], '用途资料仍保留');
-    assert.equal(formulaMaterialAnalysisGap(db, 'p', batch, ['G9']).missingSources, 1, '生成前检查视为边界未完成');
+    assert.equal(formulaMaterialAnalysisGap(db, 'p', batch, ['G9']).missingSources, 1,
+      '旧视觉边界仍是新流程缺口');
     const detail = notes.items.find(candidate => candidate.bindingId === binding.id)!;
-    assert.equal(detail.analysis?.boundary?.status, 'incomplete');
+    assert.equal(detail.analysis?.boundary?.status, 'automatic');
     assert.equal(detail.profile?.content.description, '边界缺失但画面说明可保留');
-    assert.equal(detail.needsModel, true, '边界未完成时显式分析仍需要模型');
+    assert.equal(detail.needsModel, true,
+      'a current sparse observation without new Luna facts requires the explicit two-stage boundary run');
     // 再次显式分析可以修复 incomplete 结果；同方法只在「未完成」时允许覆盖。
     await analyze(binding.id, modelFor(
       { kind: 'partial', startFrame: 5, endFrame: 13, startEvidence: ['门框结束'], endEvidence: ['正式结束'], reason: '重试成功' },
       { summary: '重试后补全边界' }));
     const repaired = readFormulaMaterialView(db, 'p', batch).items.find(candidate => candidate.assetId === asset)!;
-    assert.equal(repaired.analysis?.boundary?.status, 'partial', 'incomplete 可以在重试时被修复');
-    assert.deepEqual([repaired.usableInUs, repaired.usableOutUs], [US, 3 * US + Math.round(stepUs / 2)]);
-    assert.equal(formulaMaterialAnalysisGap(db, 'p', batch, ['G9']).missingSources, 0);
+    assert.equal(repaired.analysis?.boundary?.status, 'automatic', '再次分析仍使用本地规则');
+    assert.deepEqual([repaired.usableInUs, repaired.usableOutUs], [US, 3 * US]);
+    assert.equal(formulaMaterialAnalysisGap(db, 'p', batch, ['G9']).missingSources, 1);
   }
 
   // f) 人工有效片段优先；重分析不覆盖人工区间。
@@ -393,7 +396,8 @@ try {
       ranges: [{ inUs: 500_000, outUs: 2_500_000 }],
     });
     const before = readFormulaMaterialView(db, 'p', batch).items.find(candidate => candidate.assetId === asset)!;
-    assert.deepEqual([before.usableInUs, before.usableOutUs], [500_000, 2_500_000], '人工有效片段优先于 AI 边界');
+    assert.deepEqual([before.usableInUs, before.usableOutUs], [520_000, 2_480_000],
+      '人工有效片段优先，并按完整输出帧向内对齐用于预览');
     assert.equal(before.range?.ranges[0]?.inUs, 500_000);
 
     // 模拟一次明确重分析（同方法只留第一份，先删掉旧结果再写入）。
@@ -406,8 +410,9 @@ try {
       provider: { id: 'fixture', name: '边界视觉', model: 'boundary/1' },
     });
     const after = readFormulaMaterialView(db, 'p', batch).items.find(candidate => candidate.assetId === asset)!;
-    assert.deepEqual([after.usableInUs, after.usableOutUs], [500_000, 2_500_000], '重分析不覆盖人工区间');
-    assert.equal(after.analysis?.boundary?.status, 'model_entire', 'AI 边界和建议仍可更新');
+    assert.deepEqual([after.usableInUs, after.usableOutUs], [520_000, 2_480_000], '重分析不覆盖人工区间');
+    assert.equal(after.analysis?.boundary?.status, 'model_entire',
+      'stored observation keeps its own version while the manual range remains effective');
     assert.equal(after.range?.ranges[0]?.inUs, 500_000);
   }
 
@@ -421,14 +426,14 @@ try {
       { summary: '排时间边界素材', action });
     await analyze(binding.id, model);
     const viewItem = readFormulaMaterialView(db, 'p', batch).items.find(candidate => candidate.assetId === asset)!;
-    assert.deepEqual([viewItem.usableInUs, viewItem.usableOutUs], [US, 3 * US + Math.round(stepUs / 2)]);
+    assert.deepEqual([viewItem.usableInUs, viewItem.usableOutUs], [US, 3 * US]);
 
     const snapshot = captureFormulaGenerationMaterialSnapshot(db, 'p', batch, captureFormulaSpeechService(), new Date().toISOString());
     const request = { input: { materialSnapshot: snapshot } } as unknown as FormulaGenerationRequest;
     const selection = { slots: [{ slotId: 'slot-1', logicalCode: 'G11', assetId: asset }] } as unknown as FormulaSelection;
     const materials = buildFormulaSchedulingMaterials(db, 'p', request, selection, new Map());
     const file = materials.find(material => material.logicalCode === 'G11')!.files[0]!;
-    assert.deepEqual([file.usableInUs, file.usableOutUs], [US, 3 * US + Math.round(stepUs / 2)], '快照和定声音只取 boundary 内区间');
+    assert.deepEqual([file.usableInUs, file.usableOutUs], [US, 3 * US], '快照和定声音只取 boundary 内区间');
     const plan = assignFormulaVoice({
       script: { scriptNumber: '1', copyIndex: 1, lines: ['这一行读三秒。'], codes: ['G11'] },
       materials, judgment: null, voiceMode: 'mixed',
@@ -438,7 +443,7 @@ try {
       narrations: [{ lineIndex: 0, text: '这一行读三秒。', durationUs: 3 * US, words: [] }],
     });
     const clip = timeline.clips.find(candidate => candidate.assetId === asset)!;
-    const boundaryOutUs = 3 * US + Math.round(stepUs / 2);
+    const boundaryOutUs = 3 * US;
     assert.ok(clip.sourceInUs >= US, `镜头开头不能越过 boundary 起点，实际 ${clip.sourceInUs}`);
     assert.ok(clip.sourceOutUs <= boundaryOutUs, `动作完成 +0.5 秒不能越过 boundary 终点，实际 ${clip.sourceOutUs}`);
     assert.ok(clip.sourceOutUs >= boundaryOutUs - 40_000, '动作完成加余量被夹到 boundary 终点（允许一帧取整）');
@@ -455,8 +460,8 @@ try {
     await saveFormulaMaterialDetails(db, 'p', batch, {
       assetId: asset, voiceOver: { expectedRevision: viewItem.detailsRevision, value: true },
     });
-    assert.equal(readFormulaMaterialView(db, 'p', batch).items.find(candidate => candidate.assetId === asset)!.usableInUs, null,
-      '口播没有实际原声时不给视觉边界；视觉 boundary 只用于纯画面');
+    assert.equal(readFormulaMaterialView(db, 'p', batch).items.find(candidate => candidate.assetId === asset)!.usableInUs, US,
+      '口播同样使用自动裁剪范围');
 
     const words = [
       { text: '实际', startUs: 2_500_000, endUs: 3_000_000 },
@@ -467,7 +472,8 @@ try {
       assetId: asset, contentFingerprint: binding.contentFingerprint, status: 'transcribed' as const, sourceId: 'fixture-source',
       mediaDurationUs: 5 * US, reviewStatus: 'pending' as const, text: '实际原声', words,
       audioStreamIndex: 0 as const, transcriptionIdentity: null,
-      cleaned: { text: '实际原声', words, startUs: 2_500_000, endUs: 4_000_000, removedHead: [], removedTail: [] },
+      cleaned: { text: '实际原声', words, startUs: 2_500_000, endUs: 4_000_000,
+        removedHead: [], removedTail: [], removedAll: false },
     };
     const snapshot = captureFormulaGenerationMaterialSnapshot(db, 'p', batch, captureFormulaSpeechService(), new Date().toISOString());
     const request = { input: { materialSnapshot: snapshot } } as unknown as FormulaGenerationRequest;
@@ -475,8 +481,8 @@ try {
     const speech = new Map([[asset, { stageId: 'speech-stage', result: speechResult }]]);
     const materials = buildFormulaSchedulingMaterials(db, 'p', request, selection, speech);
     const file = materials.find(material => material.logicalCode === 'VO2')!.files[0]!;
-    assert.deepEqual([file.usableInUs, file.usableOutUs], [2_300_000, 4_200_000],
-      '口播按实际原声起止前后各 0.2 秒取段，视觉 boundary 不剪短原声');
+    assert.deepEqual([file.usableInUs, file.usableOutUs], [2_300_000, 4_000_000],
+      '口播按实际原声起止前后各 0.2 秒取段，原声不得越过自动边界');
     const plan = assignFormulaVoice({
       script: { scriptNumber: '2', copyIndex: 1, lines: ['实际原声'], codes: ['VO2'] },
       materials, judgment: null, voiceMode: 'mixed',
@@ -488,13 +494,13 @@ try {
     const voClip = timeline.clips.find(candidate => candidate.kind === 'vo')!;
     const voSound = timeline.sounds.find(candidate => candidate.kind === 'source')!;
     assert.ok(Math.abs(voClip.sourceInUs - 2_300_000) <= 40_000, `口播开头按原声前 0.2 秒，实际 ${voClip.sourceInUs}`);
-    assert.ok(Math.abs(voSound.sourceOutUs - 4_200_000) <= 40_000, `口播原声结尾按原声后 0.2 秒，实际 ${voSound.sourceOutUs}`);
+    assert.ok(Math.abs(voSound.sourceOutUs - 4_000_000) <= 40_000, `口播原声结尾按原声后 0.2 秒，实际 ${voSound.sourceOutUs}`);
 
     // 口播作为纯画面（统一配音/静音）时才使用视觉边界。
     const pictureOnly = buildFormulaSchedulingMaterials(db, 'p', request, selection, new Map());
     const pictureFile = pictureOnly.find(material => material.logicalCode === 'VO2')!.files[0]!;
-    assert.deepEqual([pictureFile.usableInUs, pictureFile.usableOutUs], [0, 1_125_000],
-      '口播纯画面时才使用视觉 boundary');
+    assert.deepEqual([pictureFile.usableInUs, pictureFile.usableOutUs], [1_000_000, 4_000_000],
+      '口播纯画面也使用相同自动边界');
   }
 
   console.log('effective boundary: entire/continuous/occlusion/discrete/incomplete/manual/scheduling/speech passed');

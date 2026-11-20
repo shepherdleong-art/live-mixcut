@@ -1,12 +1,4 @@
-/**
- * 分析画面的结果按素材内容存在项目下。
- *
- * 视觉模型只看画面，给出有效片段和一句简短的画面描述；同一段素材（内容指纹相同）
- * 无论出现在哪个批次，都只分析一次。口播镜头不做画面分析：它的有效片段按原声说话起止算。
- *
- * 有效片段从最关键的那一下算起，开头的铺垫算废片（任务 08）。之前按画质挑有效片段的分析
- * 当作没分析：生成前检查会拦，「分析画面」会重做，并用新结果替换旧的。
- */
+/** 画面观察按项目和内容缓存；持久化边界按显式方法版本读取，旧规则保持原语义。 */
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import {
@@ -17,6 +9,22 @@ import { getFormulaMaterialIndex } from './material-bindings.ts';
 import { readFormulaInputs } from './import-store.ts';
 import { readFormulaEffectiveMaterialVoices } from './material-effective-voice.ts';
 import { FORMULA_MATERIAL_FOLDER_METHOD } from './material-folders.ts';
+import {
+  readAutomaticVideoBoundaryFacts, readStoredVideoBoundaryVersion, readStoredVideoEffectiveBoundary,
+  type StoredVideoEffectiveBoundaryVersion,
+} from '../../media-core/effective-boundary-policy.ts';
+import { listFormulaBoundarySpeechCaches } from './speech-cache.ts';
+import { captureFormulaSpeechService } from './speech-provider.ts';
+import { readFormulaAssetRanges } from './asset-ranges.ts';
+import { getFormulaCollection } from './collection-store.ts';
+import { readFormulaLunaBindingDecisions } from './material-luna-boundary-store.ts';
+import { formulaLunaAsrReference, formulaLunaVoice } from './luna-boundary-orchestration.ts';
+import { alignRangeInwardToFrames } from '../../media-core/render-contract.ts';
+import {
+  isCurrentLunaFinalMethod,
+  lunaFinalMethodIssue,
+} from '../../media-core/luna-boundary/final-method.ts';
+import { boundaryBindingInputMismatches } from './boundary-inputs.ts';
 
 export interface FormulaMaterialAnalysis {
   id: string;
@@ -30,6 +38,10 @@ export interface FormulaMaterialAnalysis {
   model: string;
   analyzedAt: string;
   analysis: VideoContentAnalysis;
+  /** Version of the persisted boundary that produced the effective range. */
+  boundaryVersion: StoredVideoEffectiveBoundaryVersion | null;
+  /** Fail-closed validation issues for a malformed or incomplete Luna fact set. */
+  boundaryIssues: string[];
 }
 
 export interface FormulaMaterialAnalysisGap {
@@ -41,17 +53,44 @@ export interface FormulaMaterialAnalysisGap {
   missingSources: number;
 }
 
+/** 导入时已保存的探测时长，供未做画面观察的素材本地计算默认范围。 */
+export function listFormulaAssetDurations(db: Database.Database, projectId: string): Map<string, number> {
+  const result = new Map<string, number>();
+  const rows = db.prepare('SELECT id,mediaJson FROM live_mixcut_assets WHERE projectId=?').all(projectId) as
+    Array<{ id: string; mediaJson: string }>;
+  for (const row of rows) {
+    try {
+      const media = JSON.parse(row.mediaJson) as { durationUs?: number; durationSec?: number };
+      const durationUs = media.durationUs ?? Math.round((media.durationSec ?? 0) * 1_000_000);
+      if (Number.isSafeInteger(durationUs) && durationUs > 0) result.set(row.id, durationUs);
+    } catch { /* 没有合法探测时长时等显式分析核验，不猜全片。 */ }
+  }
+  return result;
+}
+
 interface AnalysisRow {
   id: string; contentFingerprint: string; durationUs: number; usableInUs: number; usableOutUs: number;
   description: string; providerId: string; providerName: string; model: string; analyzedAt: string; analysisJson: string;
 }
 
 function toAnalysis(row: AnalysisRow): FormulaMaterialAnalysis {
+  const parsed = JSON.parse(row.analysisJson) as VideoContentAnalysis;
+  const boundaryVersion = parsed.boundary ? readStoredVideoBoundaryVersion(parsed.boundary) : null;
+  const boundaryFacts = parsed.boundary ? readAutomaticVideoBoundaryFacts(parsed.boundary) : null;
+  const boundary = parsed.boundary ? readStoredVideoEffectiveBoundary(parsed.boundary) : parsed.boundary;
+  const analysis = boundary
+    ? { ...parsed, boundary, usableRanges: videoEffectiveUsableRanges(boundary) }
+    : parsed;
+  const range = boundary ? videoEffectiveUsableRanges(boundary)[0] : null;
+  const finalMethodIssue = boundaryFacts?.facts
+    ? lunaFinalMethodIssue(boundaryFacts.facts.cacheIdentity.method) : null;
   return {
     id: row.id, contentFingerprint: row.contentFingerprint, durationUs: row.durationUs,
-    usableInUs: row.usableInUs, usableOutUs: row.usableOutUs, description: row.description,
+    usableInUs: boundary ? range?.startUs ?? 0 : row.usableInUs,
+    usableOutUs: boundary ? range?.endUs ?? 0 : row.usableOutUs, description: row.description,
     providerId: row.providerId, providerName: row.providerName, model: row.model, analyzedAt: row.analyzedAt,
-    analysis: JSON.parse(row.analysisJson) as VideoContentAnalysis,
+    analysis, boundaryVersion, boundaryIssues: boundaryFacts?.version === 'luna_boundary_facts'
+      ? [...(finalMethodIssue ? [finalMethodIssue] : []), ...boundaryFacts.issues] : [],
   };
 }
 
@@ -118,16 +157,21 @@ export function saveFormulaMaterialAnalysis(db: Database.Database, projectId: st
   contentFingerprint: string; analysis: VideoContentAnalysis;
   provider: { id: string; name: string; model: string };
 }): FormulaMaterialAnalysis {
-  const range = pickFormulaUsableRange(input.analysis) ?? { inUs: 0, outUs: 0 };
+  const boundary = input.analysis.boundary
+    ? readStoredVideoEffectiveBoundary(input.analysis.boundary) : input.analysis.boundary;
+  const analysis: VideoContentAnalysis = boundary
+    ? { ...input.analysis, boundary, usableRanges: videoEffectiveUsableRanges(boundary) }
+    : input.analysis;
+  const range = pickFormulaUsableRange(analysis) ?? { inUs: 0, outUs: 0 };
   // 保存边界就是词表版本的落点：旧分析不会被重新保存，只有新结果才补上当前版本；
   // 这样旧缓存不会被误当成新词表结果，也不需要每个调用方自己记得填。
-  const storedAnalysis: VideoContentAnalysis = input.analysis.folders !== undefined && input.analysis.foldersMethod === undefined
-    ? { ...input.analysis, foldersMethod: FORMULA_MATERIAL_FOLDER_METHOD }
-    : input.analysis;
+  const storedAnalysis: VideoContentAnalysis = analysis.folders !== undefined && analysis.foldersMethod === undefined
+    ? { ...analysis, foldersMethod: FORMULA_MATERIAL_FOLDER_METHOD }
+    : analysis;
   // incomplete 以 0/0 落库（列 NOT NULL），由 analysis.boundary.status 区分，不伪造全片。
   // 素材时长用探测到的；旧分析没有时长，才退回正片边界或显式有效片段的结尾。
-  const durationUs = input.analysis.durationUs ?? input.analysis.boundary?.endUs
-    ?? input.analysis.usableRanges.reduce((max, item) => Math.max(max, item.endUs), 0);
+  const durationUs = analysis.durationUs ?? analysis.boundary?.endUs
+    ?? analysis.usableRanges.reduce((max, item) => Math.max(max, item.endUs), 0);
   db.prepare(`INSERT INTO live_mixcut_formula_material_analysis
     (id,projectId,contentFingerprint,durationUs,usableInUs,usableOutUs,description,providerId,providerName,model,analysisJson,analyzedAt)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(projectId, contentFingerprint) DO UPDATE SET
@@ -135,33 +179,39 @@ export function saveFormulaMaterialAnalysis(db: Database.Database, projectId: st
       description=excluded.description, providerId=excluded.providerId, providerName=excluded.providerName,
       model=excluded.model, analysisJson=excluded.analysisJson, analyzedAt=excluded.analyzedAt
     WHERE json_extract(live_mixcut_formula_material_analysis.analysisJson, '$.method') IS NOT ?
-      OR json_extract(live_mixcut_formula_material_analysis.analysisJson, '$.boundary.status') = 'incomplete'`)
+      OR (json_extract(live_mixcut_formula_material_analysis.analysisJson, '$.boundary.status') = 'incomplete'
+        AND json_extract(live_mixcut_formula_material_analysis.analysisJson, '$.boundary.policy.method') IS NULL)`)
     .run(randomUUID(), projectId, input.contentFingerprint, Math.round(durationUs), range.inUs, range.outUs,
-      formulaAnalysisDescription(input.analysis), input.provider.id, input.provider.name, input.provider.model,
+      formulaAnalysisDescription(analysis), input.provider.id, input.provider.name, input.provider.model,
       JSON.stringify(storedAnalysis), new Date().toISOString(), VIDEO_BOUNDARY_ANALYSIS_METHOD);
   return readFormulaMaterialAnalysis(db, projectId, input.contentFingerprint)!;
 }
 
 /**
- * 保存复核后的正片边界。复核只能更新同一条现行方法的分析，不改说明和用途；
- * reviewed_* 按新边界派生有效片段，incomplete 以 0/0 落库但保留未完成状态。
+ * 保存本地计算的有效片段，仅更新现行分析的边界，不改说明和用途；
+ * incomplete 以 0/0 落库但保留未完成状态，不回退全片。
  */
-export function saveFormulaMaterialAnalysisReview(db: Database.Database, projectId: string, input: {
-  contentFingerprint: string; boundary: VideoEffectiveBoundary;
+export function saveFormulaMaterialAnalysisBoundary(db: Database.Database, projectId: string, input: {
+  contentFingerprint: string; boundary: VideoEffectiveBoundary; durationUs?: number;
 }): FormulaMaterialAnalysis {
   const existing = readFormulaMaterialAnalysis(db, projectId, input.contentFingerprint);
-  if (!existing) throw new Error('边界复核保存失败：找不到这段素材的画面分析');
-  if (!isCurrentFormulaAnalysis(existing.analysis)) throw new Error('边界复核保存失败：画面分析不是现行方法');
-  const ranges = videoEffectiveUsableRanges(input.boundary);
+  if (!existing) throw new Error('有效片段保存失败：找不到这段素材的画面分析');
+  if (!isCurrentFormulaAnalysis(existing.analysis)) throw new Error('有效片段保存失败：画面分析不是现行方法');
+  const boundary = readStoredVideoEffectiveBoundary(input.boundary) ?? input.boundary;
+  const ranges = videoEffectiveUsableRanges(boundary);
   const range = ranges[0] ?? { startUs: 0, endUs: 0 };
-  const analysis: VideoContentAnalysis = { ...existing.analysis, usableRanges: ranges, boundary: input.boundary };
+  const durationUs = input.durationUs ?? existing.analysis.durationUs ?? existing.durationUs;
+  const analysis: VideoContentAnalysis = { ...existing.analysis, durationUs, usableRanges: ranges, boundary };
   db.prepare(`UPDATE live_mixcut_formula_material_analysis
     SET durationUs=?,usableInUs=?,usableOutUs=?,analysisJson=?,analyzedAt=?
     WHERE projectId=? AND contentFingerprint=?`)
-    .run(Math.round(existing.analysis.durationUs ?? existing.durationUs), range.startUs, range.endUs,
+    .run(Math.round(durationUs), range.startUs, range.endUs,
       JSON.stringify(analysis), new Date().toISOString(), projectId, input.contentFingerprint);
   return readFormulaMaterialAnalysis(db, projectId, input.contentFingerprint)!;
 }
+
+/** 历史复核读写入口；现行素材流程只调用本地边界计算。 */
+export const saveFormulaMaterialAnalysisReview = saveFormulaMaterialAnalysisBoundary;
 
 /**
  * 生成前检查：本批公式用到、但还没有画面分析的非口播素材。
@@ -181,20 +231,69 @@ export function formulaMaterialAnalysisGap(db: Database.Database, projectId: str
   }
   const index = getFormulaMaterialIndex(db, projectId, batchId);
   const analysed = listFormulaMaterialAnalyses(db, projectId);
+  const durations = listFormulaAssetDurations(db, projectId);
   const voices = readFormulaEffectiveMaterialVoices(db, projectId, batchId);
+  const service = captureFormulaSpeechService();
+  const caches = listFormulaBoundarySpeechCaches(db, projectId, service.configured ? JSON.stringify(service.identity) : undefined);
+  const rangeItems = readFormulaAssetRanges(db, projectId, batchId).items;
+  const manual = new Map(rangeItems
+    .filter(item => {
+      if (item.saved?.contentFingerprint !== item.contentFingerprint || item.saved.ranges.length !== 1) return false;
+      const durationUs = item.saved.mediaDurationUs ?? durations.get(item.assetId)
+        ?? analysed.get(item.contentFingerprint)?.durationUs ?? 0;
+      return alignRangeInwardToFrames({
+        startUs: item.saved.ranges[0].inUs,
+        endUs: item.saved.ranges[0].outUs,
+      }, durationUs) !== null;
+    })
+    .map(item => [item.assetId, item.saved!] as const));
+  const collection = getFormulaCollection(db, projectId, batchId);
+  const bindingDecisions = collection
+    ? readFormulaLunaBindingDecisions(db, collection.id, index.bindings.map(binding => binding.id))
+    : new Map();
   const missingByCode: Record<string, number> = {};
   let missingSources = 0;
   for (const binding of index.bindings) {
     const code = binding.logicalCode;
     if (!code || !referenced.has(code)) continue;
     if (binding.excludedReason || !binding.available) continue;
-    // 生成前缺口不要求口播画面：口播有效片段按原声说话起止算；
-    // 用途分析仍会补视觉观察，但不会拿抽帧结果冒充原声区间。
-    if (voices.get(binding.id)?.status === 'yes') continue;
+    if (manual.has(binding.assetId)) continue;
     const analysis = analysed.get(binding.contentFingerprint);
-    // 非口播必须已有现行方法的合法正片边界；缺字段/非法帧号的 incomplete 视为没分析。
-    if (analysis && isCurrentFormulaAnalysis(analysis.analysis)
-      && isFormulaAnalysisBoundaryComplete(analysis.analysis)) continue;
+    const decision = bindingDecisions.get(binding.id);
+    if (decision?.facts.status === 'complete'
+      && isCurrentLunaFinalMethod(decision.facts.cacheIdentity.method)
+      && decision.contentFingerprint === binding.contentFingerprint) {
+      const currentVoice = voices.get(binding.id);
+      const expectedSpeechType = currentVoice?.status === 'yes' ? 'speech'
+        : currentVoice?.status === 'no' ? 'non_speech' : 'unknown';
+      const expectedSource = formulaLunaVoice(currentVoice?.status ?? 'unknown',
+        currentVoice?.source ?? 'unknown').source;
+      const asrReference = formulaLunaAsrReference(caches.get(binding.contentFingerprint));
+      if (boundaryBindingInputMismatches(decision.facts, {
+        speechType: expectedSpeechType,
+        speechTypeSource: expectedSource,
+        plannedLine: currentVoice?.plannedLine ?? null,
+        asrReference,
+        manualRangeRevision: null,
+      }).length === 0) continue;
+    }
+    // A new versioned decision that is not complete must fail closed. Do not
+    // replace it with the legacy local rule.
+    if (decision) {
+      missingByCode[code] = (missingByCode[code] ?? 0) + 1;
+      missingSources += 1;
+      continue;
+    }
+    const storedBoundary = analysis?.analysis.boundary;
+    // Historical visual and filming-command results remain readable for
+    // browsing, but only a persisted Luna fact set satisfies the new flow.
+    // Missing boundaries and legacy methods stay explicit gaps instead of
+    // synthesizing another local one-second suggestion.
+    if (storedBoundary
+      && readStoredVideoBoundaryVersion(storedBoundary) === 'luna_boundary_facts'
+      && isCurrentLunaFinalMethod(storedBoundary.automaticFacts?.cacheIdentity.method)
+      && storedBoundary.automaticFacts?.cacheIdentity.contentFingerprint === binding.contentFingerprint
+      && isFormulaAnalysisBoundaryComplete(analysis!.analysis)) continue;
     missingByCode[code] = (missingByCode[code] ?? 0) + 1;
     missingSources += 1;
   }

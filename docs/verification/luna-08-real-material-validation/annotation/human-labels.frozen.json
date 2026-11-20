@@ -1,0 +1,287 @@
+{
+  "version": "luna08-human-labels/1",
+  "frozenAt": "2026-11-17T16:45:00+08:00",
+  "reviewer": "用户口头确认并更正（2026-11-17）",
+  "confirmationBasis": "checklist-static.html 逐条核对后口头确认；未逐字段二次签字",
+  "knownDiscrepancies": [],
+  "sourceDraft": "Edge localStorage 085511.log（2026-11-17）",
+  "acceptedExistingHumanReferences": {
+    "count": 2,
+    "samples": [
+      "S01",
+      "S02"
+    ],
+    "note": "旧保存范围，非独立留出集。"
+  },
+  "items": [
+    {
+      "sampleId": "N01",
+      "code": "S03",
+      "label": "long-head-adjust",
+      "title": "长开头调机位",
+      "file": "N01.mp4",
+      "durationSec": 9.427528,
+      "onCameraSpeech": "no",
+      "inSec": 1.88,
+      "outSec": 7.59,
+      "formalStateDescription": "遮挡其实是前景来的，这个可以用",
+      "startCommands": [],
+      "endCommands": [],
+      "mustExcludeSec": "",
+      "usable": "yes",
+      "unusableReason": null,
+      "listening": null
+    },
+    {
+      "sampleId": "N02",
+      "code": "S01",
+      "label": "tail-release",
+      "title": "尾部松手／收机",
+      "file": "N02.mp4",
+      "durationSec": 9.02,
+      "onCameraSpeech": "no",
+      "inSec": 1.75,
+      "outSec": 7.48,
+      "formalStateDescription": "持续、稳定地运镜，展示靠包。前面在调整运镜，后面已经拍完要站起身，所以不用了",
+      "startCommands": [],
+      "endCommands": [],
+      "mustExcludeSec": "",
+      "usable": "yes",
+      "unusableReason": null,
+      "listening": null
+    },
+    {
+      "sampleId": "N03",
+      "code": "S04",
+      "label": "normal-motion",
+      "title": "正常平稳运镜",
+      "file": "N03.mp4",
+      "durationSec": 7.287256,
+      "onCameraSpeech": "no",
+      "inSec": 1.43,
+      "outSec": 4.89,
+      "formalStateDescription": "开头调整一下，然后才是真正平稳运镜，结尾我很明显往后拉了一下，那就是不要的部分",
+      "startCommands": [],
+      "endCommands": [],
+      "mustExcludeSec": "",
+      "usable": "yes",
+      "unusableReason": null,
+      "listening": null
+    },
+    {
+      "sampleId": "N04",
+      "code": null,
+      "label": "static-or-natural-ease",
+      "title": "静止展示／自然起落幅",
+      "file": "N04.mp4",
+      "durationSec": 10.56,
+      "onCameraSpeech": "no",
+      "inSec": 3.25,
+      "outSec": 8.9,
+      "formalStateDescription": "看到手开始，手离开结束",
+      "startCommands": [],
+      "endCommands": [],
+      "mustExcludeSec": "",
+      "usable": "yes",
+      "unusableReason": null,
+      "listening": null
+    },
+    {
+      "sampleId": "N05",
+      "code": null,
+      "label": "nonvoice-both-commands",
+      "title": "双端现场口令",
+      "file": "N05.mp4",
+      "durationSec": 12.955011,
+      "onCameraSpeech": "no",
+      "inSec": 1.2,
+      "outSec": 11.44,
+      "formalStateDescription": "开头讲了321，然后才开始跳。结尾说了好的cut，那就不要了",
+      "startCommands": [
+        {
+          "text": "321走",
+          "startMs": 380,
+          "endMs": 1060
+        }
+      ],
+      "endCommands": [
+        {
+          "text": "卡",
+          "startMs": 12080,
+          "endMs": 12160
+        }
+      ],
+      "mustExcludeSec": "",
+      "usable": "yes",
+      "unusableReason": null,
+      "listening": null
+    },
+    {
+      "sampleId": "N06",
+      "code": null,
+      "label": "nonvoice-start-only",
+      "title": "仅开拍口令",
+      "file": "N06.mp4",
+      "durationSec": 9.989955,
+      "onCameraSpeech": "no",
+      "inSec": 3.88,
+      "outSec": 8.11,
+      "formalStateDescription": "321走开始，嗯嗯OK结束",
+      "startCommands": [
+        {
+          "text": "三二一开",
+          "startMs": 290,
+          "endMs": 1090
+        }
+      ],
+      "endCommands": [],
+      "mustExcludeSec": "",
+      "usable": "yes",
+      "unusableReason": null,
+      "listening": null
+    },
+    {
+      "sampleId": "N07",
+      "code": null,
+      "label": "nonvoice-end-only",
+      "title": "仅停拍口令",
+      "file": "N07.mp4",
+      "durationSec": 6.636667,
+      "onCameraSpeech": "no",
+      "inSec": 1.96,
+      "outSec": 5.28,
+      "formalStateDescription": "开头321来。结尾OK",
+      "startCommands": [],
+      "endCommands": [
+        {
+          "text": "OK",
+          "startMs": 5590,
+          "endMs": 6110
+        }
+      ],
+      "mustExcludeSec": "",
+      "usable": "yes",
+      "unusableReason": null,
+      "listening": null
+    },
+    {
+      "sampleId": "N08",
+      "code": null,
+      "label": "extreme-short",
+      "title": "极短镜头",
+      "file": "N08.mp4",
+      "durationSec": 0.48,
+      "onCameraSpeech": "no",
+      "inSec": null,
+      "outSec": null,
+      "formalStateDescription": "",
+      "startCommands": [],
+      "endCommands": [],
+      "mustExcludeSec": "",
+      "usable": "no",
+      "unusableReason": "0.4秒，估计是废片",
+      "listening": null
+    },
+    {
+      "sampleId": "N09",
+      "code": "S07",
+      "label": "no-command-speech",
+      "title": "无口令口播",
+      "file": "N10c.mp4",
+      "durationSec": 6.72,
+      "onCameraSpeech": "yes",
+      "inSec": 1.4,
+      "outSec": 5.46,
+      "formalStateDescription": "你选对入点出点没问题",
+      "startCommands": [],
+      "endCommands": [],
+      "mustExcludeSec": "",
+      "usable": "yes",
+      "unusableReason": null,
+      "listening": {
+        "actualTranscript": "正在选客厅沙发的，这条看完能省3000。",
+        "removedSpeech": "—",
+        "verdict": "通过"
+      }
+    },
+    {
+      "sampleId": "N10a",
+      "code": "S05",
+      "label": "asr-listening-check",
+      "title": "ASR 听看 · 价格钩子",
+      "file": "N10a.mp4",
+      "durationSec": 7.68,
+      "onCameraSpeech": "yes",
+      "inSec": 2.15,
+      "outSec": 6.22,
+      "formalStateDescription": "你选的没问题，按口播声音来",
+      "startCommands": [],
+      "endCommands": [],
+      "mustExcludeSec": "",
+      "usable": "yes",
+      "unusableReason": null,
+      "listening": {
+        "actualTranscript": "三二一开始。这沙发啊，看着像一万块的，其实你猜多少钱？好，OK。",
+        "removedSpeech": "三二一开始；好；OK",
+        "verdict": "通过"
+      }
+    },
+    {
+      "sampleId": "N10b",
+      "code": "S06",
+      "label": "asr-listening-check",
+      "title": "ASR 听看 · 痛点",
+      "file": "N10b.mp4",
+      "durationSec": 6.72,
+      "onCameraSpeech": "yes",
+      "inSec": 1.86,
+      "outSec": 5.39,
+      "formalStateDescription": "有听到321开始，然后女生开始口播",
+      "startCommands": [],
+      "endCommands": [],
+      "mustExcludeSec": "",
+      "usable": "yes",
+      "unusableReason": null,
+      "listening": {
+        "actualTranscript": "三二一开始。买沙发踩过坑的先别划走。OK.",
+        "removedSpeech": "三二一开始；OK",
+        "verdict": "通过"
+      }
+    }
+  ],
+  "promo": [
+    {
+      "role": "copy_only",
+      "path": null,
+      "transcript": "林氏家居双十一，XX沙发只需这个价！",
+      "promoSubtype": "到手价",
+      "source": "仅话术示例（无视频）",
+      "countsAsRealRecall": false,
+      "reason": "明确双十一促销语境与价格利益；暂无真实促销视频素材，只作话术参考，不计算促销召回率。"
+    }
+  ],
+  "corrections": [
+    {
+      "sampleId": "N07",
+      "field": "onCameraSpeech",
+      "from": "yes",
+      "to": "no",
+      "note": "用户确认 N07 不是口播。"
+    },
+    {
+      "sampleId": "N05",
+      "field": "startCommands[0].text",
+      "from": "三秒走",
+      "to": "321走",
+      "note": "用户确认开拍口令为“321走”；保留 ASR 词级时间 380–1060ms。"
+    },
+    {
+      "sampleId": "N03",
+      "field": "outSec",
+      "from": 5.85,
+      "to": 4.89,
+      "note": "用户查看模型 4.802s 的成片后确认“这个4.8也可以，能用”，把人工出点改为 4.890s。",
+      "at": "2026-11-17"
+    }
+  ]
+}

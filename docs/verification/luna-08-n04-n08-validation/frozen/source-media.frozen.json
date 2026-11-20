@@ -1,0 +1,16 @@
+{
+  "version": "luna08-source-media/1",
+  "generatedAt": "2026-11-17T12:52:43.531Z",
+  "scope": "N04–N08 targeted validation",
+  "samples": [
+    {
+      "sampleId": "N06",
+      "sourcePath": "G:\\2026\\20260312-TG1T-餐边柜-蕉皮\\素材\\2026_03_12_15_34_IMG_0601.MP4",
+      "sourceMode": "linked",
+      "size": 70482071,
+      "mtimeNs": 1773300894362000000,
+      "sha256": "f97087796aa0da36523783eb0fcfb3c1d4f208254fafd803d67de757cbd2e405",
+      "videoDurationUs": 0
+    }
+  ]
+}

@@ -1,0 +1,97 @@
+Ticket 08 accepted real-run checks
+Date: 2026-11-17
+Accepted run: luna08-20261117-07
+
+1. Local evidence verifier
+
+Command:
+node scripts/luna-08-real-evidence.ts
+
+Observed summary:
+- state: failed (one material needs evidence)
+- completed boundaries: 6 / 7
+- incomplete: S03 needs_evidence
+- Luna HTTP POST: 17
+- Volc ASR HTTP POST: 7
+- recorded model cost: 340000 micros
+- actual S01/S02 exact endpoint MAE: 0.30925 s
+- prior S01/S02 exact endpoint MAE: 0.0725 s
+- all 12 real previews full-decoded: true
+- all 12 video-stream durations within one frame: true
+- all 12 first-frame coordinate SSIM checks >= 0.95: true
+- source hashes unchanged: true
+- production DB unchanged during run: true
+
+CPU/process note:
+The local verifier invokes ffprobe/ffmpeg. Under the normal restricted
+sandbox this failed with spawn EPERM; it was rerun through the approved local
+process-execution path. It made no network calls.
+
+2. Focused ticket-08 suites
+
+Command:
+node scripts/live-mixcut-port/run-tests.mjs scripts/luna-08-replay.test.ts scripts/luna-08-annotation.test.ts scripts/luna-08-report.test.ts scripts/live-mixcut-luna-workflow-regression.test.ts scripts/live-mixcut-effective-boundary-decision.test.ts
+
+Observed:
+PASS luna-08-replay.test.ts 0s
+PASS luna-08-annotation.test.ts 0s
+PASS luna-08-report.test.ts 0s
+PASS live-mixcut-luna-workflow-regression.test.ts 40s
+PASS live-mixcut-effective-boundary-decision.test.ts 0s
+5/5 passed
+
+3. TypeScript
+
+Command:
+npm run typecheck
+
+Observed:
+tsc --noEmit exited 0.
+
+4. HTML smoke check
+
+Local headless Chromium opened index.html with no network.
+
+Observed:
+- title: Luna 08 · 真实素材验收
+- video elements: 35
+- video error count after metadata load: 0
+- S03 failure text visible: 缺少完整 Luna 粗定位证据；入点复核未完成；出点复核未完成
+
+5. Frozen human evidence
+
+Command:
+git diff --quiet HEAD -- \
+  docs/verification/luna-08-real-material-validation/frozen/references.frozen.json \
+  docs/verification/luna-08-real-material-validation/frozen/source-media.frozen.json \
+  docs/verification/luna-08-real-material-validation/annotation/missing-labels.json \
+  docs/verification/luna-08-real-material-validation/annotation/missing-labels.csv
+
+Observed:
+- exit 0 (unchanged)
+- references.frozen.json blob: a60e90886d248992559868958665d8d08f16344f
+- source-media.frozen.json blob: a9b41f893708e2473c364522e73048dddea81aaa
+- missing-labels.json blob: 7d621a08f9c1853d3e26816a270172e4ab53ff49
+- missing-labels.csv blob: 5af9326a8b2902f10ea66da78d8606e04d0c7592
+
+6. Integration tip
+
+Command:
+git fetch origin spec/luna-material-boundaries
+
+Observed:
+fatal: couldn't find remote ref spec/luna-material-boundaries
+
+The local integration branch is still `spec/luna-material-boundaries`
+at 82bb241. It is an ancestor of the accepted-run branch.
+
+Command:
+git merge --no-ff spec/luna-material-boundaries
+
+Observed:
+Already up to date.
+
+Post-merge rerun:
+- npm run typecheck: passed
+- targeted ESLint: 0 errors, 0 warnings
+- five focused ticket-08 suites: 5/5 passed

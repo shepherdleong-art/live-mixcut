@@ -261,7 +261,8 @@ try {
   });
   const snapshot1 = formulaGenerationMaterialSnapshot(request1);
   assert(snapshot1);
-  assert.equal(snapshot1.structureVersion, 'formula-generation-material-snapshot/1');
+  assert.equal(snapshot1.structureVersion, 'formula-generation-material-snapshot/2');
+  assert.equal(snapshot1.boundaries?.structureVersion, 'formula-generation-boundary-freeze/1');
   assert.equal(snapshot1.revision, request1.input.inputRevision);
   assert.equal(snapshot1.frozenAt, request1.input.materialSnapshot!.frozenAt);
   const frozenM1 = snapshot1.view.items.find(item => item.assetId === m1Asset)!;
@@ -397,6 +398,8 @@ try {
     assetId: silentVoice, voiceOver: { expectedRevision: silentView.detailsRevision, value: true },
   });
   await setRange(silentVoice, 200_000, 1_500_000);
+  // 2 秒样本不能首尾各去 1 秒；此用例明确人工保留片段，继续验证声音与冻结资料。
+  await setRange(still, 200_000, 1_800_000);
   const narrationScript = await importScript(narrationBatch, [[3, '抖音', 2, 4, 'M1 P1', '口播画面。\n轻松擦洗。']]);
   const mixedAttempt = await saveSettings(narrationBatch, narrationScript.id, 'mixed', ['1:2']);
   await assert.rejects(() => createFormulaGenerationRequest(db, 'p', narrationBatch, {

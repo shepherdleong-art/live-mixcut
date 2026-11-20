@@ -35,6 +35,12 @@ try {
     registerFormulaAssetBinding(db, 'p', batchId, { assetId, sourcePath: `G1_${color}${color === 'green' ? '.preview' : ''}.mp4` });
   }
   await seedFormulaMaterialAnalysis({ db }, 'p', batchId);
+  // This test exercises the public range editor for the two rotation
+  // candidates, so keep those at revision zero and seed only the other aliases.
+  const seededCollection = db.prepare('SELECT id FROM live_mixcut_formula_collections WHERE batchId=?')
+    .get(batchId) as { id: string };
+  db.prepare('DELETE FROM live_mixcut_formula_asset_ranges WHERE collectionId=? AND assetId IN (?,?)')
+    .run(seededCollection.id, assets[0], assets[1]);
   const book = new ExcelJS.Workbook();
   book.addWorksheet('脚本').addRows([
     ['序号', '平台', '镜头数', '预估时长(s)', '画面分镜(逻辑镜号组合)', '脚本文案'],
@@ -146,7 +152,8 @@ try {
     expectedInputRevision: withOverride.inputRevision });
   const overrideResult = await selectFormulaOutput(db, 'p', overrideRequest, overrideRequest.outputs[0], new AbortController().signal, () => {});
   assert.equal(overrideResult.slots[0].assetId, assets[3], '用户明确的单镜头指定优先于该编号的轮换池');
-  assert.equal(overrideResult.slots[0].rangeStatus, 'pending');
+  assert.equal(overrideResult.slots[0].rangeStatus, 'confirmed',
+    'the manually selected alias also carries an explicit confirmed range fixture');
   assert.equal(overrideResult.slots[0].reason, 'manual_slot');
   assert.equal(overrideResult.slots[1].reason, 'approved_rotation');
   createBatchProductionVersion(db, batchId, { copyCount: 4 });

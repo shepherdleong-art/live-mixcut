@@ -1,0 +1,238 @@
+{
+  "version": "luna08-real-run-summary/1",
+  "run": {
+    "id": "6c9a80ef-e660-425e-a1b3-3acdd32d17fe",
+    "state": "completed",
+    "providerName": "GPT / OpenAI",
+    "model": "GPT-5-6-Luna-Standard",
+    "total": 7,
+    "succeeded": 7,
+    "skipped": 0,
+    "errors": [],
+    "message": null,
+    "bindingIds": [
+      "0908ac98-99fe-4cb4-ae06-b62bbfe96a8b",
+      "16b42dfe-7d4f-4840-95ca-268b09e095a1",
+      "5ed02bd4-ea83-4dc6-b39b-37488dfd7f3d",
+      "0513588f-78a6-4902-9ccd-04cd9b020b79",
+      "201e0dde-1470-4986-8330-04dcae42a1ba",
+      "a0183472-7a98-49aa-8fbb-2d0df3e97f40",
+      "082628ee-57e2-41c6-8a41-74fcfd27f245"
+    ],
+    "progress": {
+      "organize": {
+        "total": 7,
+        "done": 7,
+        "failed": 0
+      },
+      "video": {
+        "total": 7,
+        "done": 7,
+        "failed": 0
+      },
+      "review": {
+        "total": 7,
+        "done": 7,
+        "failed": 0
+      },
+      "boundary": {
+        "coarse": {
+          "total": 4,
+          "done": 4,
+          "failed": 0,
+          "reused": 0
+        },
+        "startReview": {
+          "total": 4,
+          "done": 4,
+          "failed": 0,
+          "reused": 0
+        },
+        "endReview": {
+          "total": 4,
+          "done": 4,
+          "failed": 0,
+          "reused": 0
+        },
+        "final": {
+          "total": 7,
+          "done": 7,
+          "failed": 0,
+          "reused": 0
+        }
+      },
+      "speech": {
+        "total": 7,
+        "done": 7,
+        "failed": 0,
+        "noSpeech": 2,
+        "noAudio": 0,
+        "unconfigured": 0
+      },
+      "classify": {
+        "total": 7,
+        "done": 7,
+        "failed": 0,
+        "empty": 0,
+        "unknown": 0,
+        "manual": 0
+      }
+    },
+    "providers": {
+      "vision": {
+        "id": "gpt",
+        "name": "GPT / OpenAI",
+        "model": "GPT-5-6-Luna-Standard"
+      },
+      "boundary": {
+        "id": "gpt",
+        "name": "GPT / OpenAI",
+        "model": "GPT-5-6-Luna-Standard",
+        "executionScope": "company"
+      },
+      "speech": {
+        "configured": true,
+        "name": "火山 Flash ASR",
+        "identity": {
+          "adapterVersion": "volc-flash-asr/1",
+          "model": "volc.seedasr.auc",
+          "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+        }
+      }
+    }
+  },
+  "state": "completed",
+  "runError": null,
+  "samples": [
+    {
+      "sampleId": "S01",
+      "route": "non_speech_visual_inset",
+      "status": "needs_evidence",
+      "exactRangeUs": null,
+      "renderRangeUs": null,
+      "usableInUs": null,
+      "usableOutUs": null,
+      "pendingReasons": [
+        "出点复核未完成"
+      ],
+      "warnings": [],
+      "failure": null,
+      "voiceType": "no"
+    },
+    {
+      "sampleId": "S02",
+      "route": "non_speech_visual_inset",
+      "status": "complete",
+      "exactRangeUs": {
+        "startUs": 1000000,
+        "endUs": 6403000
+      },
+      "renderRangeUs": {
+        "startUs": 1000000,
+        "endUs": 6400000
+      },
+      "usableInUs": 1000000,
+      "usableOutUs": 6400000,
+      "pendingReasons": [],
+      "warnings": [
+        "模型端点不确定；已按相邻清晰状态保守定在 7.403s，原始响应与 7.403–7.503s 报告区间保留"
+      ],
+      "failure": null,
+      "voiceType": "no"
+    },
+    {
+      "sampleId": "S03",
+      "route": "non_speech_visual_inset",
+      "status": "needs_evidence",
+      "exactRangeUs": null,
+      "renderRangeUs": null,
+      "usableInUs": null,
+      "usableOutUs": null,
+      "pendingReasons": [
+        "入点复核未完成",
+        "出点复核未完成"
+      ],
+      "warnings": [],
+      "failure": null,
+      "voiceType": "no"
+    },
+    {
+      "sampleId": "S04",
+      "route": "non_speech_visual_inset",
+      "status": "complete",
+      "exactRangeUs": {
+        "startUs": 1000000,
+        "endUs": 4802000
+      },
+      "renderRangeUs": {
+        "startUs": 1000000,
+        "endUs": 4800000
+      },
+      "usableInUs": 1000000,
+      "usableOutUs": 4800000,
+      "pendingReasons": [],
+      "warnings": [
+        "模型端点不确定；已按相邻清晰状态保守定在 5.802s，原始响应与 5.802–6.003s 报告区间保留"
+      ],
+      "failure": null,
+      "voiceType": "no"
+    },
+    {
+      "sampleId": "S05",
+      "route": "speech_asr",
+      "status": "complete",
+      "exactRangeUs": {
+        "startUs": 2510000,
+        "endUs": 6310000
+      },
+      "renderRangeUs": {
+        "startUs": 2520000,
+        "endUs": 6280000
+      },
+      "usableInUs": 2520000,
+      "usableOutUs": 6280000,
+      "pendingReasons": [],
+      "warnings": [],
+      "failure": null,
+      "voiceType": "yes"
+    },
+    {
+      "sampleId": "S06",
+      "route": "speech_asr",
+      "status": "complete",
+      "exactRangeUs": {
+        "startUs": 2080000,
+        "endUs": 5120000
+      },
+      "renderRangeUs": {
+        "startUs": 2080000,
+        "endUs": 5120000
+      },
+      "usableInUs": 2080000,
+      "usableOutUs": 5120000,
+      "pendingReasons": [],
+      "warnings": [],
+      "failure": null,
+      "voiceType": "yes"
+    },
+    {
+      "sampleId": "S07",
+      "route": "speech_asr",
+      "status": "complete",
+      "exactRangeUs": {
+        "startUs": 1640000,
+        "endUs": 5400000
+      },
+      "renderRangeUs": {
+        "startUs": 1640000,
+        "endUs": 5400000
+      },
+      "usableInUs": 1640000,
+      "usableOutUs": 5400000,
+      "pendingReasons": [],
+      "warnings": [],
+      "failure": null,
+      "voiceType": "yes"
+    }
+  ]
+}
