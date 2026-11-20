@@ -1539,6 +1539,12 @@
   }
 }
 
+@media (min-width: 1024px) and (min-height: 900px) {
+  .stage {
+    min-height: 500px;
+  }
+}
+
 @media (min-width: 1024px) and (max-height: 820px) {
   .previewHeader {
     min-height: 38px;

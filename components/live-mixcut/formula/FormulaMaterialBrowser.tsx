@@ -368,6 +368,7 @@ export default function FormulaMaterialBrowser({
   onSelectAsset,
   readOnly,
   onEnterScripts,
+  stepActive,
   analysisStatusByAsset = {},
   sidebarFooter,
   statusPanel,
@@ -385,6 +386,7 @@ export default function FormulaMaterialBrowser({
   /** 直接进入脚本页；只做导航，不做播放、浏览或审核检查。 */
   onEnterScripts?: () => void;
   /** 当前画面资料与最近一轮失败记录合成的逐条状态。 */
+  stepActive: boolean;
   analysisStatusByAsset?: Readonly<Record<string, 'completed' | 'failed' | 'pending'>>;
   sidebarFooter?: ReactNode;
   statusPanel?: ReactNode;
@@ -716,7 +718,7 @@ export default function FormulaMaterialBrowser({
       ? `已移出 · ${visibleItems.length}`
       : `${visibleItems.length} 条`;
   const available = Boolean(selected?.available && selected.status !== 'archived');
-  const inlinePlayerVisible = !detailsOpen && (expanded ? false : compact ? mobilePreviewOpen : true);
+  const inlinePlayerVisible = stepActive && !detailsOpen && (expanded ? false : compact ? mobilePreviewOpen : true);
   const sourceName = selected?.sources[0]?.sourceName ?? '';
   const sourceIssues = selected?.sources.filter(source => source.health !== 'healthy') ?? [];
   const relocatableIssues = sourceIssues.filter(source => source.sourceId && source.sourceKind === 'linked');
@@ -1018,7 +1020,7 @@ export default function FormulaMaterialBrowser({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (showingStatus) return;
+      if (!stepActive || showingStatus) return;
       if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
       if (batchDialogOpen) return;
       if (expanded && event.key === 'Escape') {
@@ -1057,6 +1059,9 @@ export default function FormulaMaterialBrowser({
     const frame = window.requestAnimationFrame(() => target.focus());
     return () => window.cancelAnimationFrame(frame);
   }, [expanded]);
+
+  if (!stepActive && playing) setPlaying(false);
+  if (!stepActive && expanded) setExpanded(false);
 
   const renderVideo = (testId: string, className: string) => selected && available
     ? <MaterialVideo
@@ -1547,7 +1552,7 @@ export default function FormulaMaterialBrowser({
     {!showingStatus && compact && mobilePreviewOpen && !expanded && <button type="button" className={styles.mobileBackdrop}
       aria-label="关闭素材预览并返回列表" onClick={closeMobilePreview} />}
 
-    {expanded && selected && <dialog
+    {stepActive && expanded && selected && <dialog
       ref={dialogRef}
       className={styles.largeDialog}
       aria-labelledby="material-large-title"
@@ -1603,7 +1608,7 @@ export default function FormulaMaterialBrowser({
         </div>
       </div>
     </dialog>}
-    {detailsOpen && selected && detailNote && <FormulaMaterialDetailsDialog
+    {stepActive && detailsOpen && selected && detailNote && <FormulaMaterialDetailsDialog
       projectId={projectId}
       batchId={batchId}
       item={selected}

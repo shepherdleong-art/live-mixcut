@@ -295,7 +295,7 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
       <div hidden={step !== 0}
         className={step === 0 ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
         {inputs ? (
-        <FormulaVideoImportPanel projectId={projectId} batchId={batchId} inputRevision={inputs.revision} readOnly={readOnly} onChanged={load}
+        <FormulaVideoImportPanel stepActive={step === 0} projectId={projectId} batchId={batchId} inputRevision={inputs.revision} readOnly={readOnly} onChanged={load}
           onEnterScripts={onEnterScripts}
           aiModelId={aiModelId} onModelLock={setModelLock} notice={workspaceNotice}
           openAssetRequest={pendingReturn ? { assetId: pendingReturn.assetId, nonce: 1 } : null}

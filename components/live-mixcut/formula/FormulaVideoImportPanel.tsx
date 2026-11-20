@@ -40,8 +40,8 @@ async function read<T>(response: Response): Promise<T> {
   return body;
 }
 
-export default function FormulaVideoImportPanel({ projectId, batchId, inputRevision, readOnly, onChanged, onEnterScripts, aiModelId, onModelLock, aiControls, notice, openAssetRequest }: {
-  projectId: string; batchId: string; inputRevision: number; readOnly: boolean; onChanged: () => Promise<void>;
+export default function FormulaVideoImportPanel({ projectId, batchId, stepActive, inputRevision, readOnly, onChanged, onEnterScripts, aiModelId, onModelLock, aiControls, notice, openAssetRequest }: {
+  projectId: string; batchId: string; stepActive: boolean; inputRevision: number; readOnly: boolean; onChanged: () => Promise<void>;
   onEnterScripts: () => void;
   /** 页面最上面选的「AI 模型」（工单 13），画面分析用它；空字符串表示还没选。 */
   aiModelId: string;
@@ -186,14 +186,22 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
   useEffect(() => { onModelLock?.('material-analysis', modelLocked); }, [modelLocked, onModelLock]);
   useEffect(() => () => onModelLock?.('material-analysis', false), [onModelLock]);
 
-  const organize = useCallback(async (current: NotesView, bindingIds: string[], modelId: string) => {
-    const requiresVision = needsVision(current.items, bindingIds);
-    if (organizeRef.current || readOnly || (requiresVision && !current.videoProviders?.some(model => model.id === modelId)) || !bindingIds.length) return;
+  const organize = useCallback(async (modelId: string, requestedBindingIds?: string[]) => {
+    if (organizeRef.current || readOnly) return;
     const controller = new AbortController();
     organizeRef.current = controller;
     sawRunning.current = false;
     setOrganizing(true); setError(''); setAnalysisError('');
     try {
+      const current = await loadNotes(controller.signal);
+      controller.signal.throwIfAborted();
+      if (current.run?.state === 'running') return;
+      const bindingIds = requestedBindingIds ?? current.defaultSelection;
+      if (!bindingIds.length) return;
+      const requiresVision = needsVision(current.items, bindingIds);
+      if (requiresVision && !current.videoProviders?.some(model => model.id === modelId)) {
+        throw new Error('请选择可用的画面分析模型');
+      }
       const next = await read<NotesView>(await fetch(notesUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
         body: JSON.stringify({ expectedRevision: current.revision, bindingIds, visionProviderId: requiresVision ? modelId : null }) }));
       controller.signal.throwIfAborted();
@@ -440,7 +448,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
     : requiresModel && !selectedModelId ? '请在「导入与分析」选择 AI 模型'
     : '');
   const analyzeDisabled = Boolean(analyzeBlockedReason) || modelLocked || stopping;
-  const startAnalysis = () => { if (notes) void organize(notes, analysisBindingIds, selectedModelId); };
+  const startAnalysis = () => { if (notes) void organize(selectedModelId); };
   const toolsPanel = <details open={items.length === 0} className={browserStyles.toolsDetails}>
     <summary>导入与分析 · {items.length} 个来源{modelLocked ? ` · ${overallCompleted}/${overallTotal}` : ''}</summary>
     <div className={browserStyles.toolsPopover}>
@@ -574,7 +582,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
   </details>;
 
   return <section className="flex h-full min-h-0 flex-col overflow-hidden" aria-label="实拍视频导入与分析素材">
-    {proxyDialog.open && <PreviewProxyDialog projectId={projectId} batchId={batchId} firstRun={proxyDialog.firstRun}
+    {stepActive && proxyDialog.open && <PreviewProxyDialog projectId={projectId} batchId={batchId} firstRun={proxyDialog.firstRun}
       onClose={() => setProxyDialog({ open: false, firstRun: false })} />}
     <FormulaMaterialReadinessPanel key={batchId} projectId={projectId} batchId={batchId}
       revisionKey={`${view?.revision ?? 0}:${notes?.revision ?? 0}:${notes?.run?.state ?? ''}:${notes?.run?.succeeded ?? 0}:${errors.length}`}
@@ -589,7 +597,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
         needsModelSelection: bindingIds => !selectedModelId && needsVision(items, bindingIds),
         error: analysisError,
         stages: stageProgress,
-        onStart: bindingIds => { if (notes) void organize(notes, bindingIds, selectedModelId); },
+        onStart: bindingIds => { if (notes) void organize(selectedModelId, bindingIds); },
         onStop: readOnly ? undefined : stopOrganize,
       }}
       onOpenAsset={assetId => {
@@ -597,7 +605,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
         setOpenDetailsRequest(current => ({ assetId, nonce: (current?.nonce ?? 0) + 1 }));
       }}>
       {statusPanel => view ? <FormulaMaterialBrowser
-        projectId={projectId} batchId={batchId} view={view} readOnly={readOnly}
+        projectId={projectId} batchId={batchId} view={view} readOnly={readOnly} stepActive={stepActive}
         onEnterScripts={onEnterScripts} analysisStatusByAsset={analysisStatusByAsset}
         selectedAssetId={detailAssetId} onSelectAsset={setDetailAssetId}
         sidebarFooter={toolsPanel} statusPanel={statusPanel}
