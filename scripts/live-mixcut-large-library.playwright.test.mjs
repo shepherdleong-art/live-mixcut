@@ -1,6 +1,7 @@
 // 票 12：生产构建 + 临时数据根 + 300 个不同内容身份的真实视频。
 // 验证完整查询结果的分页浏览、全选/批量/撤销、播放器生命周期和五个视口。
 import assert from 'node:assert/strict';
+import { packagedChromium, stopTestServer } from './live-mixcut-playwright-runtime.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -70,14 +71,7 @@ async function start() {
 }
 
 async function stop() {
-  if (!server || server.exitCode !== null) return;
-  const owned = server;
-  owned.kill('SIGTERM');
-  await new Promise(resolve => {
-    const timer = setTimeout(() => { owned.kill('SIGKILL'); resolve(); }, 15_000);
-    owned.once('exit', () => { clearTimeout(timer); resolve(); });
-  });
-  assert.equal(owned.exitCode, 0);
+  await stopTestServer(server, origin);
   server = null;
 }
 
@@ -240,7 +234,7 @@ try {
   await start();
   browser = await chromium.launch({
     headless: true,
-    executablePath: path.resolve('packaging/runtime/chrome-headless-shell/chrome-headless-shell'),
+    executablePath: packagedChromium,
     args: ['--autoplay-policy=no-user-gesture-required'],
   });
   page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -266,8 +260,18 @@ try {
   await expect(page.getByLabel('选择实拍视频', { exact: true })).toBeEnabled();
   const importStarted = Date.now();
   await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(files);
-  await expect.poll(async () => (await view()).items.length, { timeout: 360_000, intervals: [500, 1000, 2000] }).toBe(300);
+  // 首次代理选择出现在全部上传和资料刷新结束后；此时才读取这一批的 300 个内容指纹。
+  const proxyDialog = page.getByRole('dialog', { name: '预览代理', exact: true });
+  await expect(proxyDialog).toBeVisible({ timeout: 360_000 });
   metrics.timings.importMs = Date.now() - importStarted;
+  const [proxyChoice] = await Promise.all([
+    page.waitForResponse(response => response.request().method() === 'PATCH'
+      && new URL(response.url()).pathname.endsWith('/formula/preview-proxies')),
+    proxyDialog.getByRole('button', { name: '暂时跳过', exact: true }).click(),
+  ]);
+  assert.equal((await proxyChoice.json()).mode, 'skipped');
+  await expect(proxyDialog.getByText('本批次已跳过批量代理', { exact: true })).toBeVisible();
+  await proxyDialog.getByRole('button', { name: '关闭预览代理窗口' }).click();
   const importedView = await view();
   assert.equal(importedView.items.length, 300);
   assert.equal(new Set(importedView.items.map(item => item.contentFingerprint)).size, 300, '300 条必须保留不同内容身份');
@@ -317,7 +321,15 @@ try {
   metrics.timings.scrollToBottomMs = Date.now() - scrollStarted;
   const search = page.getByLabel('搜索当前文件夹', { exact: true });
   const searchStarted = Date.now();
-  await search.fill('第300条');
+  const [lastMatch] = await Promise.all([
+    page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return url.pathname.endsWith('/formula/material-folders') && url.searchParams.get('q') === '第300条';
+    }),
+    search.fill('第300条'),
+  ]);
+  assert(lastMatch.ok(), `搜索失败：HTTP ${lastMatch.status()}`);
+  assert.equal((await lastMatch.json()).total, 1, '查询结果必须覆盖所有五页');
   await expect(page.getByTestId('material-result-count')).toContainText('1 个匹配');
   await expect(page.getByRole('button', { name: /第300条/ })).toBeVisible();
   metrics.timings.searchLastMs = Date.now() - searchStarted;

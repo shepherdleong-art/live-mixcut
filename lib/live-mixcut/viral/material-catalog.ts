@@ -10,6 +10,7 @@ import { BatchDomainError } from '../errors.ts';
 import type { FormulaMaterialFolder } from '../formula/material-folders.ts';
 import {
   readFormulaMaterialView,
+  type FormulaMaterialView,
   type FormulaMaterialViewItem,
   type FormulaMaterialViewSource,
 } from '../formula/material-view.ts';
@@ -257,7 +258,10 @@ export function readViralMaterialCatalog(db: Database.Database, projectId: strin
   if (platform !== null && !isViralPlatform(platform)) {
     throw new BatchDomainError('invalid_input', '平台只能是淘宝信息流、抖音、小红书或详情页');
   }
-  const view = readFormulaMaterialView(db, projectId, batchId);
+  return buildViralMaterialCatalog(readFormulaMaterialView(db, projectId, batchId), platform);
+}
+
+export function buildViralMaterialCatalog(view: FormulaMaterialView, platform: ViralPlatform | null = null): ViralMaterialCatalog {
   const items: ViralMaterialItem[] = [];
   for (const item of view.items) {
     const liveSources = liveSourcesOf(item);

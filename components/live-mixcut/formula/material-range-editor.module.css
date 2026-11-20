@@ -8,7 +8,17 @@
 .timecode { font: 500 13px ui-monospace, monospace; font-variant-numeric: tabular-nums; }
 .length { margin-left: auto; font-size: 12px; color: var(--color-ink-secondary, #58625e); font-variant-numeric: tabular-nums; }
 .timeline { padding: 6px 12px 0; }
-.track { position: relative; height: 48px; border-radius: 5px; background: repeating-linear-gradient(90deg, #d9dfdc 0, #d9dfdc 1px, transparent 1px, transparent 5%), #edf0ee; cursor: crosshair; touch-action: none; }
+.track { position: relative; height: 56px; border-radius: 5px; background: repeating-linear-gradient(90deg, #d9dfdc 0, #d9dfdc 1px, transparent 1px, transparent 5%), #edf0ee; cursor: crosshair; touch-action: none; }
+/* 只裁胶片条，不裁两侧把手：出点在片尾时把手有一半露在轨道外。 */
+.filmstrip { position: absolute; inset: 0; display: flex; overflow: hidden; border-radius: 5px; pointer-events: none; opacity: .95; }
+.filmstrip img { width: 100%; height: 100%; object-fit: cover; flex: 1 1 0; }
+.filmstripPending { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--color-ink-tertiary, #7d8783); font-size: 11px; pointer-events: none; }
+.dim { position: absolute; inset-block: 0; background: #101617a8; pointer-events: none; }
+.edgeFrame { position: absolute; top: 2px; width: 72px; height: 52px; border-radius: 3px; border: 2px solid #fff; box-shadow: 0 1px 6px #0006; object-fit: cover; pointer-events: none; z-index: 3; background: #101617; }
+.edgeFrameStart { transform: translateX(0); }
+.edgeFrameEnd { transform: translateX(-100%); }
+.edgeFrameLabel { position: absolute; left: 3px; bottom: 2px; border-radius: 2px; padding: 0 3px; background: #101617c4; color: #fff; font-size: 9px; line-height: 14px; }
+.edgeHint { position: absolute; bottom: 2px; z-index: 3; border-radius: 3px; padding: 1px 5px; background: #101617d9; color: #fff; font-size: 10px; pointer-events: none; }
 .scrubber { position: absolute; inset: 0; }
 .selection { position: absolute; inset-block: 0; background: #61b7a657; border-block: 2px solid var(--trim-accent); pointer-events: none; }
 /* 高于桌面壳 .shell button 的重置，保证拖动手柄始终清晰可见。 */
@@ -23,6 +33,9 @@
 .endpoint { padding: 12px; border: 1px solid var(--color-hairline, #d8dedb); border-radius: 6px; }
 .endpoint label { display: block; font-size: 12px; font-weight: 600; }
 .endpoint label > span { float: right; font-weight: 400; color: var(--color-ink-secondary, #58625e); }
+.endpoint > p:first-child { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 600; }
+.endpointValue { font: 600 15px ui-monospace, monospace; font-variant-numeric: tabular-nums; color: var(--trim-accent); }
+.endpointNote { margin-top: 4px; color: var(--color-ink-secondary, #58625e); font-size: 11px; }
 .endpoint input { width: 100%; margin-top: 7px; padding: 7px 9px; border: 1px solid var(--color-hairline, #d8dedb); border-radius: 4px; background: var(--color-surface, white); font: 15px ui-monospace, monospace; }
 .endpoint button { margin-top: 8px; color: var(--trim-accent); font-size: 11px; text-decoration: underline; text-underline-offset: 3px; }
 .hint { color: var(--color-ink-secondary, #58625e); font-size: 11px; line-height: 1.7; }

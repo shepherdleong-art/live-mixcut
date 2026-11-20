@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import type { ViralSellingPointsView, ViralSellingPointView, ViralExtractRunView } from '@/lib/live-mixcut/viral/selling-points';
-import type { ViralComparisonsView } from '@/lib/live-mixcut/viral/comparisons';
+import type { FormulaMaterialDetailsSaveResult } from '@/lib/live-mixcut/formula/material-details-contract';
+import type { ViralComparisonsView, ViralVoiceTakeView } from '@/lib/live-mixcut/viral/comparisons';
 import { estimateViralSellingPointExtraction } from '@/lib/live-mixcut/viral/extract-estimate';
+import ViralVoiceLinesPanel from './ViralVoiceLinesPanel';
 
 type View = ViralSellingPointsView & {
   /** 「提取卖点」运行最后一步自动对照的结果说明。 */
@@ -80,15 +82,16 @@ function EvidenceTiles({ projectId, libraryId, pointId, onClose }: {
  * 模型由页面最上面的「AI 模型」统一选，这里不再单独选。
  * 卖点默认收起成一行：勾选框、标题和标签；点标题展开详解，「全部展开」一次展开全部。
  * 展开后，限定、卖点原文、详情页原文、镜头例子再收在「看依据和限定」里。
- * 口播台词单独一块放在卖点清单下面，按文件名里的台词合并，点开看原声。
+ * 口播台词按计划台词合并，原片和人工镜头类型可直接在这里核对。
  * 卖点库属于任务，换批次看到同一份；写脚本时冻结勾选由 07 做。
  */
-export default function SellingPointPanel({ projectId, batchId, sourceFingerprint, readOnly, aiModelId, onModelLock }: {
-  projectId: string; batchId: string; sourceFingerprint: string; readOnly: boolean;
+export default function SellingPointPanel({ projectId, batchId, sourceFingerprint, materialRevision, readOnly, aiModelId, onModelLock, onMaterialChanged }: {
+  projectId: string; batchId: string; sourceFingerprint: string; materialRevision: number; readOnly: boolean;
   /** 页面最上面选的「AI 模型」；空字符串表示还没选。 */
   aiModelId: string;
   /** 提取或对照进行中时锁住「AI 模型」，停了才能换。 */
   onModelLock?: (source: string, locked: boolean) => void;
+  onMaterialChanged?: () => void | Promise<void>;
 }) {
   const [view, setView] = useState<View | null>(null);
   const [selectedLibraryId, setSelectedLibraryId] = useState<string>('');
@@ -105,10 +108,13 @@ export default function SellingPointPanel({ projectId, batchId, sourceFingerprin
   const [showNotes, setShowNotes] = useState(false);
   // 卖点对照素材和口播台词对照：结果按内容缓存，界面只读；「重新对照」才调用模型。
   const [comparison, setComparison] = useState<ComparisonView | null>(null);
+  const [comparisonReload, setComparisonReload] = useState(0);
+  const [comparisonLoadError, setComparisonLoadError] = useState('');
   const [comparing, setComparing] = useState(false);
   const [comparisonError, setComparisonError] = useState('');
   const [comparisonMessage, setComparisonMessage] = useState('');
-  const [openLines, setOpenLines] = useState<Set<string>>(() => new Set());
+  const [correctedAtRevision, setCorrectedAtRevision] = useState<Record<string, number>>({});
+  const comparisonMaterialRevision = Math.max(materialRevision, ...Object.values(correctedAtRevision));
   const url = `/api/live-mixcut/viral/selling-points?projectId=${encodeURIComponent(projectId)}`;
 
   const load = useCallback(async (libraryId?: string, signal?: AbortSignal) => {
@@ -128,7 +134,7 @@ export default function SellingPointPanel({ projectId, batchId, sourceFingerprin
 
   const comparisonLibraryId = view?.library?.id ?? '';
 
-  // 打开或切换卖点库版本时只读缓存，不调用模型。要不要重新对照只看卖点库和素材，换模型不算。
+  // 卖点库或素材资料变化时重新读取当前对照状态。
   useEffect(() => {
     if (!batchId) return;
     const controller = new AbortController();
@@ -136,10 +142,30 @@ export default function SellingPointPanel({ projectId, batchId, sourceFingerprin
     if (comparisonLibraryId) params.set('libraryId', comparisonLibraryId);
     void fetch(`/api/live-mixcut/viral/comparisons?${params.toString()}`, { cache: 'no-store', signal: controller.signal })
       .then(read<ComparisonView>)
-      .then(next => { if (!controller.signal.aborted) setComparison(next); })
-      .catch(err => { if (!controller.signal.aborted) setComparisonError(err instanceof Error ? err.message : '读取对照结果失败'); });
+      .then(next => {
+        if (controller.signal.aborted) return;
+        setComparison(next);
+        setComparisonLoadError('');
+      })
+      .catch(err => { if (!controller.signal.aborted) setComparisonLoadError(err instanceof Error ? err.message : '读取对照结果失败'); });
     return () => controller.abort();
-  }, [projectId, batchId, comparisonLibraryId]);
+  }, [projectId, batchId, comparisonLibraryId, comparisonMaterialRevision, comparisonReload]);
+
+  async function correctVoiceTake(take: ViralVoiceTakeView) {
+    const query = new URLSearchParams({ projectId });
+    const response = await fetch(`/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/material-details?${query}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ assetId: take.assetId, voiceOver: { value: false, expectedRevision: take.detailsRevision } }),
+    });
+    if (response.status === 409) setComparisonReload(value => value + 1);
+    const { revision } = await read<FormulaMaterialDetailsSaveResult>(response);
+    setCorrectedAtRevision(current => ({ ...current, [take.assetId]: revision }));
+    try {
+      await onMaterialChanged?.();
+    } catch {
+      setComparisonError('镜头类型已保存。写脚本资料刷新失败，请刷新页面。');
+    }
+  }
 
   async function runComparison() {
     if (!view?.library || !aiModelId || comparing || readOnly) return;
@@ -150,7 +176,8 @@ export default function SellingPointPanel({ projectId, batchId, sourceFingerprin
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ batchId, libraryId: view.library.id, providerId: aiModelId }),
       }));
-      setComparison(next);
+      setComparison(current => current && (current.libraryId !== next.libraryId || current.materialRevision > next.materialRevision)
+        ? current : next);
       if (next.state === 'failed') setComparisonError(next.message || '对照失败，请重试');
       else setComparisonMessage(next.message || '');
     } catch (err) { setComparisonError(err instanceof Error ? err.message : '对照失败，请重试'); }
@@ -250,8 +277,11 @@ export default function SellingPointPanel({ projectId, batchId, sourceFingerprin
   const withFootage = (comparison?.points ?? []).filter(item => item.count > 0).length;
   const needsFootage = comparison?.needsFootage ?? [];
   const allExpanded = points.length > 0 && points.every(point => expandedPoints.has(point.id));
-  const voiceGroups = comparison?.voiceLineGroups ?? [];
-  const decideCount = voiceGroups.filter(group => group.requiresDecision).length;
+  // 保留已保存的修正在当前画面，直到读到包含该修正的资料版本。
+  const voiceGroups = comparison?.voiceLineGroups.flatMap(group => {
+    const takes = group.takes.filter(take => (correctedAtRevision[take.assetId] ?? 0) <= comparison.materialRevision);
+    return takes.length ? [{ ...group, takes }] : [];
+  });
 
   let comparisonStatus = <span className="text-ink-tertiary">正在读取对照状态…</span>;
   if (comparison?.blockedReason === 'no_materials') {
@@ -325,7 +355,7 @@ export default function SellingPointPanel({ projectId, batchId, sourceFingerprin
         {comparisonStatus}
         {showRecompare && !comparing && <button type="button" className="btn-secondary" disabled={busy || readOnly || !aiModelId}
           onClick={() => void runComparison()}>重新对照</button>}
-        {comparisonError && <span role="alert" className="text-fail">{comparisonError}</span>}
+        {(comparisonError || comparisonLoadError) && <span role="alert" className="text-fail">{comparisonError || comparisonLoadError}</span>}
         {comparisonMessage && <span role="status" className="text-ok">{comparisonMessage}</span>}
         {comparison && comparison.materials.pending.length > 0 && <details className="w-full">
           <summary className="cursor-pointer text-warn">查看 {comparison.materials.pending.length} 段未完成素材</summary>
@@ -427,41 +457,7 @@ export default function SellingPointPanel({ projectId, batchId, sourceFingerprin
       <p className="text-xs text-ink-tertiary">勾选保存到卖点库；写脚本时会冻结这次用的勾选。</p>
     </div>
 
-    <div className="card space-y-3 p-4" aria-label="口播台词">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h2 className="text-base font-semibold text-ink">口播台词</h2>
-          <p className="mt-1 text-sm text-ink-secondary">按素材文件名里写的台词合并，点开一句看每条实际说的原声。暗示了卖点库里没有的说法，标「要你定」。</p>
-        </div>
-        {voiceGroups.length > 0 && <p className="text-sm text-ink-secondary">{voiceGroups.length} 句 · 原声 {comparison?.voiceLines.length ?? 0} 条
-          {decideCount > 0 && <span className="text-warn"> · {decideCount} 句要你定</span>}</p>}
-      </div>
-      {!comparison
-        ? <p className="text-sm text-ink-secondary">正在读取口播台词…</p>
-        : voiceGroups.length > 0
-          ? <ul className="divide-y divide-hairline overflow-hidden rounded-lg border border-hairline">
-            {voiceGroups.map(group => {
-              const open = openLines.has(group.line);
-              return <li key={group.line} className={group.requiresDecision ? 'bg-warn/5' : 'bg-surface'}>
-                <button type="button" className="flex w-full items-baseline justify-between gap-3 px-3 py-2 text-left hover:bg-surface-subtle"
-                  aria-expanded={open} onClick={() => setOpenLines(current => toggled(current, group.line))}>
-                  <span className="flex min-w-0 items-baseline gap-1">
-                    <span aria-hidden className="w-3 shrink-0 text-xs text-ink-secondary">{open ? '▾' : '▸'}</span>
-                    <span className="min-w-0 break-words text-sm text-ink">{group.line}</span>
-                  </span>
-                  <span className="shrink-0 text-xs text-ink-tertiary">原声 {group.takes.length} 条</span>
-                </button>
-                {group.requiresDecision && <p className="break-words px-3 pb-2 pl-7 text-xs text-warn">
-                  <span className="mr-1 rounded bg-warn/10 px-1.5 py-0.5 text-[11px]">要你定</span>
-                  {group.suggests.join('；')}
-                </p>}
-                {open && <ul className="space-y-0.5 px-3 pb-2 pl-7 text-xs text-ink-secondary">
-                  {group.takes.map(take => <li key={take} className="break-words">原声：{take}</li>)}
-                </ul>}
-              </li>;
-            })}
-          </ul>
-          : <p className="text-sm text-ink-secondary">素材里还没有识别到口播台词。</p>}
-    </div>
+    <ViralVoiceLinesPanel projectId={projectId} groups={voiceGroups} readOnly={readOnly}
+      loadError={comparisonLoadError} onCorrect={correctVoiceTake} />
   </>;
 }

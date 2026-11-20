@@ -77,7 +77,13 @@ try {
   assert(path.resolve(originalPath).startsWith(path.resolve(root) + path.sep));
   const originalBytes = fs.readFileSync(originalPath);
   fs.writeFileSync(originalPath, '原片内容已被替换');
-  try { await assert.rejects(saveFormulaAssetRanges(db, 'p', batchId, { ...edit, ranges: [{ inUs: 0, outUs: 1_000_000 }] }), /无法核验原片/); }
+  // 保存人工片段只依赖已登记的原片时长：不打开原片、不算指纹。原片内容
+  // 被替换后，越界仍按已登记时长报「实际时长」，而不是核验失败——
+  // 这证明保存没有去读原片（内容核验仍用于导入和重新链接）。
+  try {
+    await assert.rejects(saveFormulaAssetRanges(db, 'p', batchId, { ...edit, ranges: [{ inUs: 0, outUs: 2_100_000 }] }),
+      /实际时长/);
+  }
   finally { fs.writeFileSync(originalPath, originalBytes); }
   const second = await saveFormulaAssetRanges(db, 'p', batchId, { assetId: assets[1], expectedInputRevision: saved.inputRevision,
     expectedRangeRevision: 0, contentFingerprint: saved.items.find(item => item.assetId === assets[1])!.contentFingerprint,

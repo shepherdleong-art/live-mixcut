@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { BatchDomainError } from '../errors.ts';
-import { listAssetSources, isFormalSourceKind } from '../media-catalog.ts';
+import { registeredAssetDurationUs } from '../preview-proxy/store.ts';
 import { normalizeLogicalCode } from './parse.ts';
 import {
   assertFormulaBatch,
@@ -18,7 +18,6 @@ import {
 import { readFormulaMaterialView, type FormulaMaterialViewItem } from './material-view.ts';
 import { readFormulaAssetRanges } from './asset-ranges.ts';
 import { parseFormulaAvailableRanges } from './range-contract.ts';
-import { verifyFormulaCandidate, recheckFormulaCandidate } from './candidate-media.ts';
 import {
   readFormulaMaterialDetailAssignment,
   appendFormulaMaterialDetailAssignment,
@@ -187,30 +186,31 @@ export async function saveFormulaMaterialDetails(
   if (input.profile) ensureBinding(db, collection.id, input.assetId, input.profile.bindingId);
   if (input.logicalCode) ensureBinding(db, collection.id, input.assetId, input.logicalCode.bindingId);
 
-  const beforeView = readFormulaMaterialView(db, projectId, batchId);
+  const beforeView = readFormulaMaterialView(db, projectId, batchId, { assetId: input.assetId });
   const beforeItem = beforeView.items.find(item => item.assetId === input.assetId);
   if (!beforeItem) throw new BatchDomainError('not_found', '素材不在当前资料集合中');
-  let candidate: Awaited<ReturnType<typeof verifyFormulaCandidate>> = null;
+  // 保存人工有效片段只依赖已登记的原片时长，不打开/探测原片、不启动
+  // FFprobe/FFmpeg、不计算 SHA-256；原片内容核验仍用于导入与重新链接。
+  let rangeDurationUs: number | null = null;
   if (input.range) {
     if (input.range.inUs >= input.range.outUs) {
       throw new BatchDomainError('invalid_input', '有效片段起点必须小于终点');
     }
-    const sources = listAssetSources(db, input.assetId)
-      .filter(source => isFormalSourceKind(source.sourceKind))
-      .map(source => ({ id: source.id, location: source.locationJson }));
-    candidate = await verifyFormulaCandidate(db, projectId, input.assetId, beforeItem.contentFingerprint, sources,
-      options.signal ?? new AbortController().signal);
-    if (!candidate) throw new BatchDomainError('conflict', '无法核验原片，文件可能缺失、损坏或内容已变化');
-    if (input.range.outUs > candidate.media.durationUs) {
+    options.signal?.throwIfAborted();
+    rangeDurationUs = registeredAssetDurationUs(db, projectId, input.assetId);
+    if (!rangeDurationUs || rangeDurationUs <= 0) {
+      throw new BatchDomainError('conflict', '这条素材缺少可信的原片时长，请先让原片在线读取或重新登记后再保存片段');
+    }
+    if (input.range.outUs > rangeDurationUs) {
       throw new BatchDomainError('invalid_input',
-        `有效片段终点超出原片实际时长（${(candidate.media.durationUs / 1_000_000).toFixed(2)} 秒）`);
+        `有效片段终点超出原片实际时长（${(rangeDurationUs / 1_000_000).toFixed(2)} 秒）`);
     }
   }
 
   const now = options.now ?? new Date();
   const write = db.transaction(() => {
     assertFormulaBatch(db, projectId, batchId, true);
-    const currentView = readFormulaMaterialView(db, projectId, batchId);
+    const currentView = readFormulaMaterialView(db, projectId, batchId, { assetId: input.assetId });
     const currentItem = currentView.items.find(item => item.assetId === input.assetId);
     if (!currentItem) throw new BatchDomainError('not_found', '素材已不在当前资料集合中');
     const notes = readFormulaMaterialNotes(db, projectId, batchId);
@@ -267,8 +267,7 @@ export async function saveFormulaMaterialDetails(
       if (currentRevision !== input.range.expectedRevision) {
         throw new BatchDomainError('conflict', '有效片段已在其他窗口更新，请重新读取后核对');
       }
-      if (!candidate) throw new BatchDomainError('conflict', '原片核验状态已失效，请重试');
-      recheckFormulaCandidate(db, projectId, candidate);
+      if (!rangeDurationUs) throw new BatchDomainError('conflict', '原片时长已失效，请重新读取后重试');
       const parsed = parseFormulaAvailableRanges([{
         label: currentRange?.ranges[0]?.label ?? '有效片段',
         inUs: input.range.inUs,
@@ -276,7 +275,7 @@ export async function saveFormulaMaterialDetails(
         // 人工边界是对 AI 的修正。动作与原声仍保留为独立事实，不能反过来
         // 锁死人工入/出点；旧版本自动写入的保护也不带入这次人工裁剪。
         protected: null,
-      }], candidate.media.durationUs);
+      }], rangeDurationUs);
       const previousComparable = currentRange?.ranges.map(({ label, inUs, outUs, protected: protectionValue }) =>
         ({ label, inUs, outUs, protected: protectionValue })) ?? [];
       if (!sameJson(previousComparable, parsed)) {
@@ -285,7 +284,7 @@ export async function saveFormulaMaterialDetails(
         const content = {
           origin: 'manual' as const,
           audioStatus: 'pending' as const,
-          mediaDurationUs: candidate.media.durationUs,
+          mediaDurationUs: rangeDurationUs,
           ranges: parsed.map(range => ({ ...range, id: randomUUID() })),
         };
         db.prepare(`INSERT INTO live_mixcut_formula_asset_ranges
@@ -295,7 +294,7 @@ export async function saveFormulaMaterialDetails(
             JSON.stringify(content), now.toISOString());
         change.range = {
           contentFingerprint: currentItem.contentFingerprint,
-          mediaDurationUs: candidate.media.durationUs,
+          mediaDurationUs: rangeDurationUs,
           before: rangeSnapshot(currentRange),
           after: { id, revision },
         };

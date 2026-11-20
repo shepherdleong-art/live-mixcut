@@ -287,7 +287,7 @@
 .topStepsShell .body.colOffA { grid-template-columns: minmax(0, 1fr); }
 .topStepsShell .colOffA .sideCol { display: none; }
 .topStepsShell .mainCol { padding-left: 12px; }
-/* 准备素材是整屏图库工作区：顶部只留 v2 单行导航，画面优先。 */
+/* 准备素材保留整屏图库，批次概览在图库上方展开。 */
 .shell[data-material-workspace='1'] {
   position: fixed;
   z-index: 60;
@@ -313,14 +313,21 @@
 }
 .shell[data-material-workspace='1'] .body,
 .shell[data-material-workspace='1'] .body.colOffA {
+  position: relative;
   grid-template-columns: minmax(0, 1fr);
+}
+.shell[data-material-workspace='1'] .sideCol {
+  position: absolute;
+  z-index: 50;
+  inset: 0 auto 0 0;
+  width: min(280px, 100%);
+  border-right: .5px solid var(--line);
+  background: var(--bg);
+  box-shadow: var(--sh-lg);
 }
 .shell[data-material-workspace='1'] .mainCol {
   padding: 0;
   overflow: hidden;
-}
-.shell[data-material-workspace='1'] .overviewToggle {
-  display: none;
 }
 /* 检查成片：外层交给页面滚动，导航和提示可滚出视野，四区独占一屏。 */
 :global(body > main):has(.pageScrollShell) {

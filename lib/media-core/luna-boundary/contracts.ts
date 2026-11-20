@@ -10,11 +10,16 @@ export const LUNA_COARSE_METHOD = 'luna-coarse/1';
 export const LUNA_ENDPOINT_METHOD = 'luna-edge-review/1';
 export const LUNA_SAMPLING_METHOD = 'luna-boundary-sampling/1';
 export const LUNA_COARSE_PROMPT_METHOD = 'luna-coarse-prompt/1';
-export const LUNA_ENDPOINT_PROMPT_METHOD = 'luna-edge-prompt/3';
+export const LUNA_COARSE_WINDOW_PROMPT_METHOD = 'luna-coarse-window-prompt/1';
+export const LUNA_ENDPOINT_PROMPT_METHOD = 'luna-edge-prompt/7';
+// Paired images carry the same frames and timestamps. Previously validated reviews remain compatible.
+export const LUNA_ENDPOINT_CACHE_PROMPT_METHODS: readonly string[] = [
+  LUNA_ENDPOINT_PROMPT_METHOD, 'luna-edge-prompt/6', 'luna-edge-prompt/5', 'luna-edge-prompt/4',
+];
 export const LUNA_PARSER_METHOD = 'luna-boundary-parser/6';
 export const LUNA_STAGE_CACHE_METHOD = 'luna-stage-cache/1';
 
-/** 保守图片预算：12–13 秒素材按 4 fps 需要 48–52 张，留出余量到 60。 */
+/** 未声明容量的模型使用保守的单次请求图片上限。 */
 export const LUNA_CONSERVATIVE_MAX_IMAGES = 60;
 export const LUNA_CONSERVATIVE_MAX_ENCODED_BYTES = 20 * 1024 * 1024;
 
@@ -76,6 +81,8 @@ export interface LunaStageRequestEvidence {
   userPrompt: string;
   promptSha256: string;
   images: LunaRequestImage[];
+  /** Mapping from submitted image parts to the original frames when some parts contain two panels. */
+  imageParts?: Array<{ frameIds: string[]; label: string; sha256: string; encodedBytes: number }>;
   intervalsUs: LunaRangeUs[];
   budget: LunaStageBudgetEvidence;
 }
@@ -123,6 +130,8 @@ export interface LunaStageCacheIdentity {
     frameTimesUs: number[];
     /** Actual source PTS for the selected frames; frame bytes belong to contentFingerprint. */
     frameSourcePtsUs?: number[];
+    /** Panel count for each submitted part, in frame order. Omitted when each part is a single frame. */
+    imageGroupSizes?: number[];
     /** Legacy rows only. New keys are built before JPEG extraction. */
     frameHashes?: string[];
     candidateUs: number | null;
@@ -185,6 +194,11 @@ export interface LunaCoarseStageFact {
   evidence: LunaCoarseEvidence | null;
   request: LunaStageRequestEvidence | null;
   response: LunaStageResponseEvidence | null;
+  /** Each actual request and response when the whole clip needs multiple requests. */
+  windows?: Array<{
+    request: LunaStageRequestEvidence;
+    response: LunaStageResponseEvidence | null;
+  }>;
   warnings: string[];
   corrections: string[];
   failure: LunaStageFailure | null;
@@ -201,7 +215,8 @@ export interface LunaEndpointEvidence {
   resolution?: 'bounded_uncertainty' | 'observed_formal_edge';
   /** Narrower interval actually covered by the uncertain observation; raw uncertaintyUs remains the model report. */
   observedUncertaintyUs?: LunaRangeUs;
-  confidence: number;
+  /** Model-reported score for inspection. Missing and malformed scores are null. */
+  confidence: number | null;
   reason: string;
   beforeEvidence: string;
   afterEvidence: string;

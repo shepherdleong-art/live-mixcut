@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import { Icon } from '@/components/ui/Icon';
 import { requestPackagingExport } from '@/components/packaging/request-packaging-export';
 import MixcutShell, { type MixcutStepDef } from '@/components/mixcut/MixcutShell';
@@ -762,12 +763,15 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
         || (index === 3 && (!workspace || workspace.cards.length === 0))
       )}
       stepsAriaLabel="实拍混剪步骤"
-      collapseSidebarOnStep={activeStep === 0 ? 0 : 2}
+      collapseSidebarOnStep={2}
       pageScrollOnStep={2}
       stepsInTopbar
       dataAttributes={{ 'data-batch': '1', 'data-material-workspace': activeStep === 0 ? '1' : '0' }}
       topbarLeft={(
         <div className="flex min-w-0 flex-1 items-center gap-3 px-1">
+          <Link href="/" className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-medium text-ink-secondary hover:bg-surface-subtle hover:text-ink">
+            <Icon name="chevron-left" size={15} />返回任务列表
+          </Link>
           <strong className="max-w-64 truncate text-ink" title={task.name}>{task.name}</strong>
           <span className="shrink-0 text-xs text-ink-secondary">/</span>
           <strong className="max-w-48 truncate text-sm font-medium text-ink" title={currentBatch?.name}>{currentBatch?.name ?? '未选择批次'}</strong>
@@ -894,10 +898,12 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
           </main>
         );
         if (activeStep < 2) {
-          if (!selectedBatchId) return commonMain(<div className={shellStyles.emptyState}><strong>请选择批次</strong><span>在左侧选择或新建一个批次，已有批次也可以归档后恢复。</span></div>);
+          if (!selectedBatchId) return commonMain(<div className={shellStyles.emptyState}><strong>请选择批次</strong><span>打开「批次概览」选择或新建批次。</span></div>);
           return commonMain(
-            <FormulaImportPanel key={`${selectedBatchId}:${activeStep}`} projectId={projectId} batchId={selectedBatchId} step={activeStep === 1 ? 1 : 0} onSummary={setFormulaSummary}
+            // 同一个面板跨两步保持挂载：从生成设置跳到素材处理再回来，未保存的勾选和设置仍在。
+            <FormulaImportPanel key={selectedBatchId} projectId={projectId} batchId={selectedBatchId} step={activeStep === 1 ? 1 : 0} onSummary={setFormulaSummary}
               onEnterScripts={() => setActiveStep(1)}
+              onOpenMaterials={() => setActiveStep(0)}
               progress={formulaProgress} readOnly={frozen || !!formulaGeneration} onInputRevised={() => loadWorkspace(selectedBatchId)} onGenerated={async () => {
                 setBatchStatus('running');
                 await Promise.all([loadBatchDetail(selectedBatchId), loadTasks(selectedBatchId), loadWorkspace(selectedBatchId)]);

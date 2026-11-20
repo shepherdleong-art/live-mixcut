@@ -1,7 +1,7 @@
 'use client';
 
 import { videoBoundaryAudioLabel } from '@/lib/media-core/effective-boundary-policy';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormulaMaterialNoteItem } from '@/lib/live-mixcut/formula/material-notes';
 import type { FormulaMaterialViewItem } from '@/lib/live-mixcut/formula/material-view';
 import {
@@ -116,6 +116,42 @@ export default function FormulaMaterialDetailsDialog({
   const [busy, setBusy] = useState(false);
   const [phase, setPhase] = useState<'idle' | 'saving' | 'error' | 'conflict'>('idle');
   const [error, setError] = useState('');
+  const [proxyState, setProxyState] = useState<{
+    status: string; failureReason: string | null; originalOnline: boolean; proxyReadable: boolean; queued: boolean;
+  } | null>(null);
+  /** 首次预览来源读取完成前不挂载播放器，避免先按原片加载、再切代理导致解码错误。 */
+  const [proxyStateLoaded, setProxyStateLoaded] = useState(false);
+  /** 保存成功后用服务端回读的这条素材替换入参，界面无需关闭重开即可继续。 */
+  const [savedItem, setSavedItem] = useState<FormulaMaterialViewItem | null>(null);
+  const [savedNotice, setSavedNotice] = useState('');
+  const currentItem = savedItem ?? item;
+
+  // 预览来源：已就绪代理即使原片离线也能继续看画面、定点和保存。
+  const refreshProxyState = useCallback(async (signal?: AbortSignal) => {
+    const response = await fetch(
+      `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/preview-proxies?projectId=${encodeURIComponent(projectId)}&assetId=${encodeURIComponent(item.assetId)}`,
+      { cache: 'no-store', signal },
+    );
+    if (!response.ok) return;
+    const body = await response.json() as NonNullable<typeof proxyState>;
+    if (signal?.aborted) return;
+    setProxyState(body);
+    setProxyStateLoaded(true);
+  }, [batchId, projectId, item.assetId]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void Promise.resolve().then(() => refreshProxyState(controller.signal)).catch(() => undefined);
+    return () => controller.abort();
+  }, [refreshProxyState]);
+
+  const preparingProxy = Boolean(proxyState?.queued || proxyState?.status === 'generating');
+  useEffect(() => {
+    if (!preparingProxy) return;
+    const controller = new AbortController();
+    const timer = window.setInterval(() => { void refreshProxyState(controller.signal).catch(() => undefined); }, 1500);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, [preparingProxy, refreshProxyState]);
 
   useEffect(() => {
     const previousFocus = document.activeElement as HTMLElement | null;
@@ -154,60 +190,62 @@ export default function FormulaMaterialDetailsDialog({
     };
   }, [busy, onClose]);
 
-  const selectedSource = item.sources.find(source => source.bindingId === bindingId) ?? item.sources[0];
-  const boundary = item.automaticBoundary ?? item.analysis?.boundary ?? null;
-  const boundaryVersion = item.analysis?.boundaryVersion ?? null;
-  const boundaryIssues = item.analysis?.boundaryIssues ?? [];
+  const selectedSource = currentItem.sources.find(source => source.bindingId === bindingId) ?? currentItem.sources[0];
+  const boundary = currentItem.automaticBoundary ?? currentItem.analysis?.boundary ?? null;
+  const boundaryVersion = currentItem.analysis?.boundaryVersion ?? null;
+  const boundaryIssues = currentItem.analysis?.boundaryIssues ?? [];
   const automaticFacts = boundary?.automaticFacts ?? null;
-  const manualCurrent = item.rangeStatus === 'current';
+  const manualCurrent = currentItem.rangeStatus === 'current';
   // 人工区间和原声按原片实际时长校验；画面分析的时长只到视频流末尾，音轨可能更长。
   const durationUs = automaticFacts?.cacheIdentity.videoStream.durationUs
     ?? automaticFacts?.durationUs
-    ?? (manualCurrent ? item.range?.mediaDurationUs : null)
-    ?? item.analysis?.durationUs
+    ?? (manualCurrent ? currentItem.range?.mediaDurationUs : null)
+    ?? currentItem.mediaDurationUs
+    ?? currentItem.analysis?.durationUs
     ?? note.speech?.durationUs
     ?? previewDurationUs;
-  const action = item.analysis?.action;
+  const action = currentItem.analysis?.action;
   const boundaryLabel = formulaBoundaryHeadline({
     boundary,
     version: boundaryVersion,
     issues: boundaryIssues,
-    analysisPresent: Boolean(item.analysis),
-    analysisLegacy: Boolean(item.analysis?.legacy),
-    manualStatus: item.rangeStatus,
+    analysisPresent: Boolean(currentItem.analysis),
+    analysisLegacy: Boolean(currentItem.analysis?.legacy),
+    manualStatus: currentItem.rangeStatus,
   });
   const boundaryGaps = formulaBoundaryGapMessages({
     boundary,
     version: boundaryVersion,
     issues: boundaryIssues,
-    analysisPresent: Boolean(item.analysis),
-    analysisLegacy: Boolean(item.analysis?.legacy),
-    manualStatus: item.rangeStatus,
-    manualIssue: item.manualRangeIssue,
+    analysisPresent: Boolean(currentItem.analysis),
+    analysisLegacy: Boolean(currentItem.analysis?.legacy),
+    manualStatus: currentItem.rangeStatus,
+    manualIssue: currentItem.manualRangeIssue,
   });
   const actionRange = action && (action.doneUs ?? action.endUs) > action.startUs
     ? { inUs: action.startUs, outUs: action.doneUs ?? action.endUs } : null;
   const speechRange = noteRange(note);
   const persistedDurationUs = automaticFacts?.cacheIdentity.videoStream.durationUs
     ?? automaticFacts?.durationUs
-    ?? (manualCurrent ? item.range?.mediaDurationUs : null)
-    ?? item.analysis?.durationUs
+    ?? (manualCurrent ? currentItem.range?.mediaDurationUs : null)
+    ?? currentItem.mediaDurationUs
+    ?? currentItem.analysis?.durationUs
     ?? note.speech?.durationUs
     ?? null;
   const previewDurationMismatch = persistedDurationUs !== null && previewDurationUs !== null
-    && Math.abs(previewDurationUs - persistedDurationUs) > 50_000;
-  const speechReference = item.speechReference;
-  const plannedLine = item.plannedLine ?? note.plannedLine;
-  const classification = item.classification;
+    && Math.abs(previewDurationUs - persistedDurationUs) > 500_000;
+  const speechReference = currentItem.speechReference;
+  const plannedLine = currentItem.plannedLine ?? note.plannedLine;
+  const classification = currentItem.classification;
   const classificationLabels = classification?.folders.map(id =>
     FORMULA_MATERIAL_FOLDERS.find(folder => folder.id === id)?.label ?? id) ?? [];
-  const profileDirty = description !== item.description || category !== item.category
-    || joinList(splitList(sellingPoints)) !== joinList(item.sellingPoints)
-    || joinList(splitList(actions)) !== joinList(item.actions);
+  const profileDirty = description !== currentItem.description || category !== currentItem.category
+    || joinList(splitList(sellingPoints)) !== joinList(currentItem.sellingPoints)
+    || joinList(splitList(actions)) !== joinList(currentItem.actions);
   const codeDirty = code.trim().toUpperCase() !== (selectedSource?.logicalCode ?? '');
   const rangeDirty = start !== initialStart || end !== initialEnd;
-  const platformsDirty = !samePlatforms(platforms, item.platforms);
-  const typeDirty = typeChoice !== (item.voiceOverOrigin === 'manual' ? (item.voiceOver ? 'yes' : 'no') : 'auto');
+  const platformsDirty = !samePlatforms(platforms, currentItem.platforms);
+  const typeDirty = typeChoice !== (currentItem.voiceOverOrigin === 'manual' ? (currentItem.voiceOver ? 'yes' : 'no') : 'auto');
   const dirty = profileDirty || codeDirty || rangeDirty || platformsDirty || typeDirty;
   const draftInUs = micros(start);
   const draftOutUs = micros(end);
@@ -220,18 +258,18 @@ export default function FormulaMaterialDetailsDialog({
   ].filter(Boolean);
 
   const analysisGap = [...boundaryGaps];
-  if (item.voiceType !== 'no' && !note.speech) {
+  if (currentItem.voiceType !== 'no' && !note.speech) {
     analysisGap.push('这段素材还没有原声检查结果；保存类型不会启动转写，关闭后可用「分析素材」补齐');
-  } else if (item.voiceType !== 'no' && note.speech?.status !== 'transcribed') {
+  } else if (currentItem.voiceType !== 'no' && note.speech?.status !== 'transcribed') {
     analysisGap.push(`${note.speech?.message ?? '原声尚未识别'}；保存类型不会伪造转写或完成状态，补分析仍需显式点「分析素材」`);
   }
-  if (!speechReference && item.folders.includes('speech_opening')) {
+  if (!speechReference && currentItem.folders.includes('speech_opening')) {
     analysisGap.push('放进「口播开头」只表示用途，不会制造原声；没有清洗后的实际人声时不会生成原声引用');
   }
 
   function chooseBinding(next: string) {
     setBindingId(next);
-    setCode(item.sources.find(source => source.bindingId === next)?.logicalCode ?? '');
+    setCode(currentItem.sources.find(source => source.bindingId === next)?.logicalCode ?? '');
   }
 
   function togglePlatform(platform: ViralPlatform, checked: boolean) {
@@ -272,11 +310,11 @@ export default function FormulaMaterialDetailsDialog({
       setPhase('error');
       return;
     }
-    const payload: FormulaMaterialDetailsInput = { assetId: item.assetId };
+    const payload: FormulaMaterialDetailsInput = { assetId: currentItem.assetId };
     if (profileDirty) {
       payload.profile = {
         bindingId: note.bindingId,
-        expectedProfileId: item.descriptionProfileId,
+        expectedProfileId: currentItem.descriptionProfileId,
         description,
         category,
         sellingPoints: splitList(sellingPoints),
@@ -285,20 +323,20 @@ export default function FormulaMaterialDetailsDialog({
     }
     if (rangeDirty) {
       payload.range = {
-        expectedRevision: item.range?.revision ?? 0,
+        expectedRevision: currentItem.range?.revision ?? 0,
         inUs: micros(start)!,
         outUs: micros(end)!,
       };
     }
     if (platformsDirty) {
       payload.platforms = {
-        expectedRevision: item.detailsRevision,
+        expectedRevision: currentItem.detailsRevision,
         value: VIRAL_PLATFORMS.filter(platform => platforms.includes(platform)),
       };
     }
     if (typeDirty) {
       payload.voiceOver = {
-        expectedRevision: item.detailsRevision,
+        expectedRevision: currentItem.detailsRevision,
         value: typeChoice === 'auto' ? null : typeChoice === 'yes',
       };
     }
@@ -329,10 +367,27 @@ export default function FormulaMaterialDetailsDialog({
         setError(body.message || '片段或说明未保存，请重试');
         return;
       }
-      const savedItem = body.view.items.find(candidate => candidate.assetId === item.assetId);
-      if (!savedItem) throw new Error('已保存，但刷新素材资料时没有找到这条素材');
-      onSaved(body.change, savedItem);
-      onClose();
+      const nextItem = body.view.items.find(candidate => candidate.assetId === currentItem.assetId);
+      if (!nextItem) throw new Error('已保存，但刷新素材资料时没有找到这条素材');
+      onSaved(body.change, nextItem);
+      // 保存后不关闭：直接回显本次范围并刷新预览来源状态，方便继续处理下一条。
+      const nextRange = nextItem.rangeStatus === 'current' ? nextItem.range?.ranges[0] ?? null : null;
+      if (nextRange) {
+        setStart(seconds(nextRange.inUs));
+        setEnd(seconds(nextRange.outUs));
+      }
+      setDescription(nextItem.description);
+      setCategory(nextItem.category);
+      setSellingPoints(joinList(nextItem.sellingPoints));
+      setActions(joinList(nextItem.actions));
+      setPlatforms([...nextItem.platforms]);
+      setTypeChoice(nextItem.voiceOverOrigin === 'manual' ? (nextItem.voiceOver ? 'yes' : 'no') : 'auto');
+      setCode(selectedSource?.logicalCode ?? '');
+      setSavedItem(nextItem);
+      setPhase('idle');
+      setError('');
+      setSavedNotice('已保存片段与说明，可以继续处理下一条');
+      void refreshProxyState();
     } catch (saveError) {
       setPhase('error');
       setError(saveError instanceof Error ? saveError.message : '片段或说明未保存，请重试');
@@ -350,8 +405,8 @@ export default function FormulaMaterialDetailsDialog({
         <div className="min-w-0 flex-1">
           <h2 id="material-details-title" className="text-base font-semibold text-ink">片段／说明与资料修正</h2>
           <p className="mt-1 break-all text-xs text-ink-secondary">
-            {item.sources.map(source => source.sourceName).join('、')}
-            {item.sources.length > 1 ? ` · 同一素材 ${item.sources.length} 个来源共享片段、说明、平台与类型` : ''}
+            {currentItem.sources.map(source => source.sourceName).join('、')}
+            {currentItem.sources.length > 1 ? ` · 同一素材 ${currentItem.sources.length} 个来源共享片段、说明、平台与类型` : ''}
           </p>
         </div>
         <button ref={closeRef} type="button" className="btn-secondary" disabled={busy}
@@ -370,17 +425,40 @@ export default function FormulaMaterialDetailsDialog({
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 id="material-range-title" className="text-sm font-semibold text-ink">有效片段</h3>
             <p className="text-xs text-ink-secondary">
-              {manualCurrent ? `人工片段版本 ${item.range?.revision}` : `当前：${boundaryLabel}`}
+              {manualCurrent ? `人工片段版本 ${currentItem.range?.revision}` : `当前：${boundaryLabel}`}
               {durationUs !== null ? ` · 原片 ${seconds(durationUs)} 秒` : ''}
             </p>
           </div>
-          {item.manualRangeIssue && <p role="note" data-testid="material-manual-range-issue"
+          {currentItem.manualRangeIssue && <p role="note" data-testid="material-manual-range-issue"
             className="rounded-lg border border-warn/30 bg-warn/5 p-3 text-xs leading-5 text-warn">
-            {item.manualRangeIssue}；已保留原记录，但不会作为当前生效范围。
+            {currentItem.manualRangeIssue}；已保留原记录，但不会作为当前生效范围。
           </p>}
-          <MaterialRangeEditor projectId={projectId} assetId={item.assetId} start={start} end={end}
-            durationUs={durationUs} disabled={readOnly || busy} onDuration={setPreviewDurationUs}
-            onChange={(edge, value) => edge === 'start' ? setStart(value) : setEnd(value)} />
+          {preparingProxy && <p role="status" className="text-xs text-ink-secondary">
+            {proxyState?.status === 'generating' ? '正在生成预览代理' : '预览代理已排队'}，准备好后会自动载入。
+          </p>}
+          {proxyState && !proxyState.originalOnline && proxyState.proxyReadable && <p role="status"
+            data-testid="material-proxy-offline-original"
+            className="rounded-lg border border-warn/30 bg-warn/5 p-3 text-xs leading-5 text-warn">
+            正在使用代理 · 原片离线。仍可预览、拖动和保存；使用这条素材正式生成前需要重新链接原片。
+          </p>}
+          {proxyState && !proxyState.originalOnline && !proxyState.proxyReadable && <p role="status"
+            data-testid="material-proxy-unavailable"
+            className="rounded-lg border border-fail/30 bg-fail/5 p-3 text-xs leading-5 text-fail">
+            原片和代理都不可读，素材盘可能已拔出。已保存的范围仍保留，可提交拔盘前调好的草稿；正式生成需等原片恢复。
+          </p>}
+          <button type="button" className="btn-secondary text-xs" data-testid="material-proxy-refresh"
+            disabled={busy} onClick={() => { void refreshProxyState(); }}>
+            重新检查预览来源
+          </button>
+          {proxyStateLoaded
+            ? <MaterialRangeEditor projectId={projectId} assetId={currentItem.assetId} start={start} end={end}
+              sourceLabel={proxyState?.proxyReadable && !proxyState.originalOnline ? '代理预览 · 原片离线'
+                : proxyState?.proxyReadable ? '代理预览' : '原片预览'}
+              durationUs={durationUs} disabled={readOnly || busy} onDuration={setPreviewDurationUs}
+              onChange={(edge, value) => edge === 'start' ? setStart(value) : setEnd(value)} />
+            : <p role="status" className="rounded-lg border border-hairline bg-surface-subtle p-3 text-xs text-ink-secondary">
+              正在确认预览来源…
+            </p>}
           {previewDurationMismatch && <p role="status" className="rounded-lg border border-warn/30 bg-warn/5 p-3 text-xs leading-5 text-warn">
             预览代理时长与已保存的原片视频流时长不一致；范围校验仍使用原片时长，预览代理只供查看。
           </p>}
@@ -404,10 +482,10 @@ export default function FormulaMaterialDetailsDialog({
               终点来源：{manualCurrent ? formulaBoundaryEdgeLabel(null, true)
                 : formulaBoundaryEdgeLabel(automaticFacts?.edges.end)}
             </p>
-            {manualCurrent && item.range?.ranges[0] && <p className="sm:col-span-2" data-testid="material-manual-range">
-              人工决策：{rangeText({ startUs: item.range.ranges[0].inUs, endUs: item.range.ranges[0].outUs })}
-              {item.usableInUs !== null && item.usableOutUs !== null
-                && <> · 完整帧取用：{rangeText({ startUs: item.usableInUs, endUs: item.usableOutUs })}</>}
+            {manualCurrent && currentItem.range?.ranges[0] && <p className="sm:col-span-2" data-testid="material-manual-range">
+              人工决策：{rangeText({ startUs: currentItem.range.ranges[0].inUs, endUs: currentItem.range.ranges[0].outUs })}
+              {currentItem.usableInUs !== null && currentItem.usableOutUs !== null
+                && <> · 完整帧取用：{rangeText({ startUs: currentItem.usableInUs, endUs: currentItem.usableOutUs })}</>}
             </p>}
             {automaticFacts && <>
               <p data-testid="material-details-boundary-reviewed-range">复核前：{rangeText(automaticFacts.reviewedRangeUs)}</p>
@@ -502,7 +580,7 @@ export default function FormulaMaterialDetailsDialog({
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 id="material-speech-title" className="text-sm font-semibold text-ink">口播判断与实际原声</h3>
             <p className="text-xs text-ink-secondary">
-              {VOICE_TYPE_LABELS[item.voiceType]} · 依据：{VOICE_SOURCE_LABELS[item.voiceTypeSource] ?? item.voiceTypeSource}
+              {VOICE_TYPE_LABELS[currentItem.voiceType]} · 依据：{VOICE_SOURCE_LABELS[currentItem.voiceTypeSource] ?? currentItem.voiceTypeSource}
             </p>
           </div>
           <div className="grid gap-2 rounded-lg bg-surface-subtle p-3 text-xs leading-5 text-ink-secondary sm:grid-cols-2">
@@ -537,7 +615,7 @@ export default function FormulaMaterialDetailsDialog({
               </> : <p data-testid="material-speech-reference">尚未生成。没有清洗后的实际人声时不会补写引用。</p>}
             </div>
           </div>
-          {note.speech?.status === 'transcribed' && item.voiceType === 'no' && !speechReference && (
+          {note.speech?.status === 'transcribed' && currentItem.voiceType === 'no' && !speechReference && (
             <p className="text-xs leading-5 text-warn">
               音轨里有人声，但画面明确不是对镜口播；这段文字只作背景人声事实，不作为口播原声引用。
             </p>
@@ -579,7 +657,7 @@ export default function FormulaMaterialDetailsDialog({
               <select aria-label="编号对应来源" value={bindingId} disabled={readOnly || busy}
                 onChange={event => chooseBinding(event.target.value)}
                 className="mt-1 w-full rounded border border-hairline bg-surface px-2 py-2 text-sm text-ink">
-                {item.sources.map(source => <option key={source.bindingId} value={source.bindingId}>
+                {currentItem.sources.map(source => <option key={source.bindingId} value={source.bindingId}>
                   {source.sourceName} · {source.logicalCode ?? '未编号'}
                 </option>)}
               </select>
@@ -609,6 +687,8 @@ export default function FormulaMaterialDetailsDialog({
       </div>
 
       <div className="sticky bottom-0 border-t border-hairline bg-surface p-4">
+        {savedNotice && !error && <p role="status" data-testid="material-details-saved"
+          className="mb-3 rounded-lg border border-ok/30 bg-ok/5 p-3 text-sm text-ok">{savedNotice}</p>}
         {error && <div role="alert" data-testid="material-details-error"
           className={`mb-3 rounded-lg border p-3 text-sm ${phase === 'conflict'
             ? 'border-warn/30 bg-warn/5 text-warn' : 'border-fail/30 bg-fail/5 text-fail'}`}>

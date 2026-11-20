@@ -45,6 +45,22 @@ export interface MaterializedAssetThumbnail {
 
 export type ProjectAssetThumbnailFit = 'cover' | 'source';
 
+/**
+ * 时间轴逐帧取样用的帧图规格。
+ *
+ * 只服务浏览与选段，不是正式原片，也不写进原片目录；缓存按内容指纹和取样
+ * 时间版本化，同一帧重复请求不会重复解码。
+ */
+export interface MaterializedAssetFrame {
+  absolutePath: string;
+  relativePath: string;
+  fingerprint: string;
+  timeUs: number;
+}
+
+const FRAME_MIN_INTERVAL_US = 50_000;
+const FRAME_CACHE_VERSION = 'frame-v1';
+
 /** 完整核验时的整文件 SHA-256；测试可注入计数/替身，生产默认顺序读盘。 */
 export type ProjectAssetHashFile = (filePath: string) => Promise<string>;
 
@@ -408,5 +424,68 @@ export function projectAssetMimeType(filePath: string): string {
     case '.png': return 'image/png';
     case '.webp': return 'image/webp';
     default: return 'video/mp4';
+  }
+}
+
+function frameRelativePath(projectId: string, assetId: string, fingerprint: string, timeUs: number): string {
+  const safeProject = createHash('sha256').update(projectId).digest('hex').slice(0, 12);
+  const safeAsset = createHash('sha256').update(assetId).digest('hex').slice(0, 12);
+  return path.join('live-mixcut/media', 'frames', safeProject, safeAsset,
+    `${fingerprint.slice(0, 24)}-${FRAME_CACHE_VERSION}-${timeUs}.jpg`);
+}
+
+/**
+ * 取指定时间的原片帧图，供时间轴拖动时辨认内容。
+ *
+ * 取样时间会对齐到 50 毫秒并向内收在真实时长内；同一内容同一时间的帧图
+ * 复用同一缓存文件。原片身份在生成前后各核验一次，不把变化中的画面当正式依据。
+ */
+export async function materializeProjectAssetFrame(
+  db: Database.Database,
+  projectId: string,
+  assetId: string,
+  requestedUs: number,
+  options: MaterializeAssetThumbnailOptions = {},
+): Promise<MaterializedAssetFrame> {
+  if (!Number.isFinite(requestedUs) || requestedUs < 0) throw new BatchDomainError('invalid_input', '帧时间无效');
+  const hashFile = options.hashFile ?? computeFileSha256;
+  const source = await resolveVerifiedProjectAssetMedia(db, projectId, assetId, { fast: true, hashFile });
+  const durationUs = source.media.durationUs;
+  if (!Number.isSafeInteger(durationUs) || durationUs <= 0) {
+    throw new BatchDomainError('conflict', '无法读取原片时长，暂时不能按时间取帧');
+  }
+  const maxUs = Math.max(0, durationUs - 40_000);
+  const timeUs = Math.min(maxUs, Math.round(requestedUs / FRAME_MIN_INTERVAL_US) * FRAME_MIN_INTERVAL_US);
+  const relativePath = frameRelativePath(projectId, assetId, source.fingerprint, timeUs);
+  const absolutePath = assertNoStorageSymlink(storageRoot(), relativePath);
+  if (!absolutePath.startsWith(`${path.resolve(storageRoot())}${path.sep}`)) throw new Error('帧图缓存路径越界');
+  if (fs.existsSync(absolutePath)) {
+    assertRegularFile(absolutePath);
+    return { absolutePath, relativePath, fingerprint: source.fingerprint, timeUs };
+  }
+  await mkdir(path.dirname(absolutePath), { recursive: true });
+  const temporaryPath = `${absolutePath}.${randomUUID()}.tmp.jpg`;
+  try {
+    assertProjectAssetFileIdentity(source.filePath, source.fileIdentity);
+    await runFfmpeg([
+      '-ss', (timeUs / 1_000_000).toFixed(6),
+      '-i', source.filePath,
+      '-frames:v', '1',
+      '-vf', 'scale=320:320:force_original_aspect_ratio=decrease',
+      '-q:v', '5',
+      '-y', temporaryPath,
+    ], { timeoutMs: 30_000 });
+    const afterFingerprint = await hashFile(source.filePath);
+    const afterHash = assertRegularFile(source.filePath);
+    if (afterFingerprint !== source.fingerprint || !matchesProjectAssetFileIdentity(afterHash, source.fileIdentity)) {
+      throw new BatchDomainError('conflict', '素材在取帧期间发生变化');
+    }
+    assertRegularFile(temporaryPath);
+    await rename(temporaryPath, absolutePath).catch((error: unknown) => {
+      if (!fs.existsSync(absolutePath)) throw error;
+    });
+    return { absolutePath, relativePath, fingerprint: source.fingerprint, timeUs };
+  } finally {
+    fs.rmSync(temporaryPath, { force: true });
   }
 }

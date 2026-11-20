@@ -1,0 +1,44 @@
+{
+  "html": "I:\\实拍混剪工作台-PUIKIN\\outputs\\verification\\2026-11-16-素材分析测试逻辑.html",
+  "date": "2026-11-16",
+  "sourceFiles": {
+    "outputs/verification/gemini-material-input-comparison/summary.json": "9a4f0eba3c75cd1fe7c006fb0f5f44bed9762f83459585a1de58c2164d7b5900",
+    "outputs/verification/luna-boundary-refinement/summary.json": "3e7755d4e5f096d3b25599444ec5eb8708b5c29a5663bbd4af4161755a9bad29",
+    "outputs/verification/luna-boundary-refinement/trim-comparison.json": "47de3d53fff6b7bacc8ecbac3583482ce2d1599291472e6dd3bff86bdca21659",
+    "outputs/verification/luna-boundary-refinement/speech-comparison.json": "6406b2b22d97454c70d6a9bd06e5ffb12d1861e0daf0afed2b276e988f4141ee",
+    "outputs/verification/luna-boundary-refinement/experiment-prompts.md": "85c1d0020f18d9d41c495eec61d5ca99d33a3f2ba0cc7fdd2cfcb6046e8f2709"
+  },
+  "finalRanges": {
+    "S01": [
+      1,
+      6.8
+    ],
+    "S02": [
+      1,
+      6.55
+    ],
+    "S03": [
+      1,
+      7.8
+    ],
+    "S04": [
+      1,
+      5.5
+    ],
+    "S05": [
+      2.51,
+      6.31
+    ],
+    "S06": [
+      2.08,
+      5.12
+    ],
+    "S07": [
+      1.64,
+      5.4
+    ]
+  },
+  "scope": "Single-file documentation of completed experiments; no production change",
+  "speechExcludedFromExtraTrim": true,
+  "htmlSha256": "e3cd4e009539cea310047cf5d4c9df238ee755211d5b0de9a3440cf1e5aa584f"
+}

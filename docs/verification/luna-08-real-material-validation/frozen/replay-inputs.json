@@ -365,14 +365,14 @@
       },
       "expected": {
         "exactRangeUs": {
-          "startUs": 2510000,
+          "startUs": 2210000,
           "endUs": 6310000
         },
         "renderRangeUs": {
-          "startUs": 2520000,
+          "startUs": 2240000,
           "endUs": 6280000
         },
-        "fullOutputFrames": 94,
+        "fullOutputFrames": 101,
         "route": "speech_asr"
       }
     },
@@ -482,14 +482,14 @@
       },
       "expected": {
         "exactRangeUs": {
-          "startUs": 2080000,
+          "startUs": 1960000,
           "endUs": 5120000
         },
         "renderRangeUs": {
-          "startUs": 2080000,
+          "startUs": 1960000,
           "endUs": 5120000
         },
-        "fullOutputFrames": 76,
+        "fullOutputFrames": 79,
         "route": "speech_asr"
       }
     },
@@ -589,6 +589,47 @@
       },
       "expected": {
         "exactRangeUs": {
+          "startUs": 1340000,
+          "endUs": 5400000
+        },
+        "renderRangeUs": {
+          "startUs": 1360000,
+          "endUs": 5400000
+        },
+        "fullOutputFrames": 101,
+        "route": "speech_asr"
+      }
+    }
+  ],
+  "expectedRevision": {
+    "method": "formula-luna-binding-final/7",
+    "revisedAt": "2026-11-17",
+    "reason": "口播入点余量由 0.2 秒提高到 0.5 秒开场气口；只有口播样本 S05-S07 的确定性期望值随之改变，非口播 S01-S04 不变。coarseRangeUs、端点与 ASR 输入保持不变。",
+    "previous": {
+      "S05": {
+        "exactRangeUs": {
+          "startUs": 2510000,
+          "endUs": 6310000
+        },
+        "renderRangeUs": {
+          "startUs": 2520000,
+          "endUs": 6280000
+        },
+        "fullOutputFrames": 94
+      },
+      "S06": {
+        "exactRangeUs": {
+          "startUs": 2080000,
+          "endUs": 5120000
+        },
+        "renderRangeUs": {
+          "startUs": 2080000,
+          "endUs": 5120000
+        },
+        "fullOutputFrames": 76
+      },
+      "S07": {
+        "exactRangeUs": {
           "startUs": 1640000,
           "endUs": 5400000
         },
@@ -596,9 +637,8 @@
           "startUs": 1640000,
           "endUs": 5400000
         },
-        "fullOutputFrames": 94,
-        "route": "speech_asr"
+        "fullOutputFrames": 94
       }
     }
-  ]
+  }
 }

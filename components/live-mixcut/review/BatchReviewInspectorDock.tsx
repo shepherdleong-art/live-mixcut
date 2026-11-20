@@ -17,6 +17,7 @@ import BatchCoverDraftPreview from '../BatchCoverDraftPreview';
 import BatchCoverEditorDrawer, { type BatchCoverEditorDraft } from '../BatchCoverEditorDrawer';
 import type { InspectorTab, SelectionTarget, UnifiedFilmState } from './types';
 import type { FormulaReviewMark } from '@/lib/live-mixcut/formula/selection-summary';
+import type { FormulaGenerationHistoryEntry, FormulaOutputVersionSummary } from '@/lib/live-mixcut/formula/output-versions';
 import styles from './batch-unified-review.module.css';
 
 export interface BatchReviewInspectorDockProps {
@@ -65,6 +66,11 @@ export default function BatchReviewInspectorDock({
   const [restoreMessage, setRestoreMessage] = useState('');
   const [restoreError, setRestoreError] = useState('');
   const [prevRestorePlanId, setPrevRestorePlanId] = useState<string | null>(null);
+  // 版本历史：改稿后再次生成会得到新版本；这里只读列出，供逐句核对新旧两版。
+  const [versions, setVersions] = useState<FormulaOutputVersionSummary[]>([]);
+  const [generations, setGenerations] = useState<FormulaGenerationHistoryEntry[]>([]);
+  const [versionError, setVersionError] = useState('');
+  const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
   if ((planId ?? null) !== prevRestorePlanId) {
     setPrevRestorePlanId(planId ?? null);
     setRestoringLine(null);
@@ -74,6 +80,37 @@ export default function BatchReviewInspectorDock({
   }
   const visibleMarks = (film?.formula?.reviewMarks ?? []).filter(mark =>
     !(mark.kind === 'skipped-line' && mark.lineIndex !== undefined && mark.lineIndex === restoredLine));
+
+  useEffect(() => {
+    if (!planId || !arrangement?.outputVersionId) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void fetch(`/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/output-versions`
+        + `?projectId=${encodeURIComponent(projectId)}&planId=${encodeURIComponent(planId)}`,
+      { cache: 'no-store', signal: controller.signal })
+        .then(async response => {
+          const body = await response.json() as FormulaOutputVersionSummary[] | { message?: string };
+          if (!response.ok) throw new Error((body as { message?: string }).message || '无法读取版本');
+          if (!controller.signal.aborted) {
+            setVersions(body as FormulaOutputVersionSummary[]);
+            setVersionError('');
+          }
+        })
+        .catch(err => { if (!controller.signal.aborted) setVersionError(err instanceof Error ? err.message : '无法读取版本'); });
+      // 同一脚本改稿后再生成属于新的批次输入版本；单独取历次生成，供分别核对新旧两版。
+      void fetch(`/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/output-versions`
+        + `?projectId=${encodeURIComponent(projectId)}&planId=${encodeURIComponent(planId)}&history=1`,
+      { cache: 'no-store', signal: controller.signal })
+        .then(async response => {
+          const body = await response.json() as FormulaGenerationHistoryEntry[] | { message?: string };
+          if (!response.ok) throw new Error((body as { message?: string }).message || '无法读取历次生成');
+          if (!controller.signal.aborted) setGenerations(body as FormulaGenerationHistoryEntry[]);
+        })
+        .catch(() => { /* 历史失败不挡当前版本的核对 */ });
+    }, 0);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [planId, arrangement?.outputVersionId, batchId, projectId]);
+  const shownVersion = versions.find(version => version.id === (selectedVersionId ?? arrangement?.outputVersionId)) ?? null;
 
   const handleRestoreLine = async (mark: FormulaReviewMark) => {
     if (!planId || mark.lineIndex === undefined || !arrangement?.outputVersionId) return;
@@ -306,6 +343,62 @@ export default function BatchReviewInspectorDock({
       </div>
 
       <div className={styles.inspectorScroll}>
+        {generations.length > 1 && <details className="mb-3 rounded-lg border border-hairline p-2 text-xs text-ink-secondary"
+          data-testid="generation-history">
+          <summary className="cursor-pointer font-medium text-ink">
+            历次生成（{generations.length}）· 改稿后再生成会各留一版
+          </summary>
+          <ul className="mt-2 space-y-1">
+            {generations.map(entry => <li key={`${entry.batchVersionId}:${entry.planId}`}
+              className={`rounded border p-2 ${entry.current ? 'border-accent bg-accent/5' : 'border-hairline bg-surface'}`}>
+              <p className="text-ink">第 {entry.batchVersionNumber} 次输入版本
+                {entry.current ? '（当前）' : ''} · 脚本 {entry.scriptNumber} 第 {entry.copyIndex} 份</p>
+              <p className="mt-1">镜头：{entry.clips.map(clip => clip.formulaSourceId
+                ?? clip.assetId.slice(0, 8)).join(' → ') || '尚未生成画面'}</p>
+              {entry.subtitleCues.length > 0 && <p className="mt-1 text-ink-secondary">
+                文案：{entry.subtitleCues.map(cue => cue.text).join(' / ')}
+              </p>}
+              {!entry.current && <p className="mt-1 text-ink-tertiary">旧版保留；切到那一版可对照修改前的画面和文案。</p>}
+            </li>)}
+          </ul>
+        </details>}
+        {(versions.length > 0 || versionError) && <details className="mb-3 rounded-lg border border-hairline p-2 text-xs text-ink-secondary"
+          data-testid="output-version-history">
+          <summary className="cursor-pointer font-medium text-ink">
+            生成版本（{versions.length}）
+            {versions.length > 1 ? ' · 可分别核对前后两版' : ''}
+          </summary>
+          {versionError ? <p role="alert" className="mt-2 text-fail">{versionError}</p> : <>
+            <ul className="mt-2 space-y-1">
+              {versions.map(version => <li key={version.id}>
+                <button type="button" onClick={() => setSelectedVersionId(version.id)}
+                  aria-pressed={(selectedVersionId ?? arrangement.outputVersionId) === version.id}
+                  className={`w-full rounded border px-2 py-1 text-left ${(selectedVersionId ?? arrangement.outputVersionId) === version.id
+                    ? 'border-accent bg-accent/5 text-ink' : 'border-hairline bg-surface text-ink-secondary'}`}>
+                  第 {version.versionNumber} 版{version.current ? '（当前）' : ''} · {version.clips.length} 段画面
+                  · {new Date(version.createdAt).toLocaleString('zh-CN')}
+                </button>
+              </li>)}
+            </ul>
+            {shownVersion && <div className="mt-2 space-y-1 rounded bg-surface-subtle p-2" data-testid="output-version-detail">
+              <p className="text-ink">{shownVersion.message}</p>
+              <p>镜头顺序：{shownVersion.clips.map(clip => clip.assetId.slice(0, 6)).join(' → ') || '无'}</p>
+              {shownVersion.subtitleCues.length > 0 && <div>
+                <p className="text-ink">这一版文案（按字幕位置）：</p>
+                <ul className="mt-1 space-y-0.5">
+                  {shownVersion.subtitleCues.map(cue => <li key={cue.id}
+                    className="cursor-pointer text-ink-secondary underline-offset-2 hover:underline"
+                    title={`${(cue.startUs / 1_000_000).toFixed(2)}–${(cue.endUs / 1_000_000).toFixed(2)} 秒`}>
+                    {cue.text}
+                  </li>)}
+                </ul>
+              </div>}
+              {!shownVersion.current && <p className="text-warn">
+                这是旧版；播放和逐句核对仍以当前时间轴为准。旧版画面和文案保留，可对照修改前后的差异。
+              </p>}
+            </div>}
+          </>}
+        </details>}
         {!!film?.formula?.reviewMarks?.length && <details open className="mb-3 rounded-lg border border-warn/40 bg-warn/5 p-2 text-xs text-ink-secondary" data-testid="formula-review-marks">
           <summary className="cursor-pointer font-medium text-ink">AI 改过的地方（{visibleMarks.length}）</summary>
           <ul className="mt-2 space-y-1">

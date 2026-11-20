@@ -18,7 +18,8 @@ export async function PATCH(request: NextRequest, route: { params: Promise<{ id:
     const result = await saveFormulaMaterialDetails(getDb(), projectId, id, body, { signal: request.signal });
     return NextResponse.json({
       ...result,
-      view: readFormulaMaterialView(getDb(), projectId, id),
+      // 保存只回显本次涉及的素材；不再为完成保存构建或传输整批素材视图。
+      view: readFormulaMaterialView(getDb(), projectId, id, { assetId: String((body as { assetId?: unknown }).assetId ?? '') }),
     }, { headers: BATCH_NO_STORE_HEADERS });
   } catch (error) {
     return batchRouteErrorResponse(error, 'formula_material_details_save_failed', '片段或说明未保存，请重试');

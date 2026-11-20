@@ -8,6 +8,7 @@
 /data/
 /storage/
 /outputs/
+/output/
 /packaging/node_modules/
 /packaging/runtime/
 .DS_Store
@@ -15,3 +16,7 @@
 config.yaml
 /.trae/
 /.worktrees/
+__pycache__/
+/.scratch/effective-range-editor/preview-build.log
+/.scratch/effective-range-editor/preview-build.json
+/.scratch/gemini-material-input-comparison/generated-page.js

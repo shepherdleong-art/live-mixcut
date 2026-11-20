@@ -5,6 +5,7 @@ import path from 'node:path';
 import { register } from 'node:module';
 import Database from 'better-sqlite3';
 import ExcelJS from 'exceljs';
+import { fixtureStages, type StagePlan } from './luna-workflow-stage-fixture.ts';
 
 register('./typescript-extension-loader.mjs', import.meta.url);
 
@@ -17,7 +18,7 @@ register('./typescript-extension-loader.mjs', import.meta.url);
  * 真实样本边界来自 docs/verification/material-usage-placement-and-boundary-quality/real-model-results.json：
  * - M12 真实模型仍返回整段 0–9.603s（用户接受为已知限制）；组合流程改用可控 partial +
  *   用户确认的人工区间 1.0–9.2s，验证排时间不越界，不把自动整段当作质量通过。
- * - M16 人工 1.0–6.0s（模型 0–6.625s 偏松，作对照）、M8 3.0–8.937s、M52 0–7.981s、M1/M56 整段，直接作为输入边界。
+ * - M16 人工 1.0–6.0s。M16、M8、M52、M1、M56 的旧复核范围作为阶段替身的输入，验证新规则内缩与对齐。
  */
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'placement-boundary-acceptance-'));
 const mediaRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'placement-boundary-media-'));
@@ -86,6 +87,9 @@ globalThis.fetch = (async (input: Parameters<typeof fetch>[0]) => {
 }) as typeof fetch;
 
 const specs = new Map<string, AnalysisSpec>();
+const stagePlans = new Map<string, StagePlan>();
+const stageCalls = { prepare: 0, coarse: 0, head: 0, tail: 0 };
+const stages = fixtureStages(db, stageCalls, stagePlans);
 
 function framesFor(durationUs: number) {
   return Array.from({ length: Math.floor(durationUs / STEP_US) + 1 },
@@ -235,7 +239,7 @@ function viewItem(assetId: string) {
 async function explicitAnalyze(bindingIds?: string[]) {
   return await organizeFormulaMaterialNotes(db, 'p', batchId,
     { expectedRevision: readFormulaMaterialNotes(db, 'p', batchId).revision,
-      ...(bindingIds ? { bindingIds } : {}) }, model as never);
+      ...(bindingIds ? { bindingIds } : {}), lunaBoundary: { stages } }, model as never);
 }
 
 async function patchFolders(assetId: string, folders: string[]) {
@@ -346,7 +350,7 @@ function assertTimelineWithin(timeline: {
 }
 
 let batchId = '';
-let assets: Record<string, AssetFixture> = {};
+const assets: Record<string, AssetFixture> = {};
 
 try {
   // -------------------------------------------------------------------------
@@ -463,24 +467,30 @@ try {
   // -------------------------------------------------------------------------
   resetCounters();
   const bindings = codes.map(code => assets[code]!.bindingId);
+  // Replay the historical review as controlled observations through the current Luna decision.
+  // The evidence keeps its exact endpoints; V2 consumes the current frame-aligned range.
+  for (const [index, code] of codes.entries()) {
+    const boundary = specs.get(assets[code]!.assetId)!.boundary as { startUs: number; endUs: number };
+    stagePlans.set(names[index]!, { coarse: { startUs: boundary.startUs, endUs: boundary.endUs },
+      head: { endpointUs: boundary.startUs }, tail: { endpointUs: boundary.endUs } });
+  }
   const firstRun = await explicitAnalyze(bindings);
   assert.equal(firstRun.run?.state, 'completed', `显式分析失败：${firstRun.run?.message ?? ''}`);
   assert.deepEqual(counters, { analyze: 6, classify: 0, review: 0, speech: 0, unexpectedFetch: 0, realPaid: 0 },
     '六条素材各一次可控画面分析；边界已复核、用途随分析返回，不再单独归类/复核/原声');
-  const expectedStates: Record<string, string> = {
-    M12: 'reviewed_partial', M16: 'reviewed_partial', M8: 'reviewed_partial',
-    M52: 'reviewed_partial', M1: 'reviewed_entire', M56: 'reviewed_entire',
-  };
-  for (const code of codes) {
-    assert.equal(viewItem(assets[code]!.assetId).analysis?.boundary?.status, expectedStates[code]);
+  assert.deepEqual([stageCalls.coarse, stageCalls.head, stageCalls.tail], [6, 6, 6]);
+  for (const [index, code] of codes.entries()) {
+    const facts = viewItem(assets[code]!.assetId).analysis?.boundary?.automaticFacts;
+    assert.equal(facts?.status, 'complete');
+    assert.deepEqual(facts?.reviewedRangeUs, stagePlans.get(names[index]!)!.coarse);
   }
   assert.deepEqual([viewItem(assets.M12!.assetId).usableInUs, viewItem(assets.M12!.assetId).usableOutUs],
-    [750_000, 9_375_000], '可控 M12 初判/复核的有效片段不含开头晃动和尾部回拉');
-  assert.deepEqual([viewItem(assets.M16!.assetId).usableInUs, viewItem(assets.M16!.assetId).usableOutUs], [0, 6_625_000]);
-  assert.deepEqual([viewItem(assets.M8!.assetId).usableInUs, viewItem(assets.M8!.assetId).usableOutUs], [3_000_000, 8_936_667]);
-  assert.deepEqual([viewItem(assets.M52!.assetId).usableInUs, viewItem(assets.M52!.assetId).usableOutUs], [0, 7_981_180]);
-  assert.deepEqual([viewItem(assets.M1!.assetId).usableInUs, viewItem(assets.M1!.assetId).usableOutUs], [0, 6_803_333]);
-  assert.deepEqual([viewItem(assets.M56!.assetId).usableInUs, viewItem(assets.M56!.assetId).usableOutUs], [0, 5_885_000]);
+    [760_000, 8_360_000], 'M12 保留正时间入点，出点向内一秒，再对齐完整帧');
+  assert.deepEqual([viewItem(assets.M16!.assetId).usableInUs, viewItem(assets.M16!.assetId).usableOutUs], [1_000_000, 5_600_000]);
+  assert.deepEqual([viewItem(assets.M8!.assetId).usableInUs, viewItem(assets.M8!.assetId).usableOutUs], [3_000_000, 7_920_000]);
+  assert.deepEqual([viewItem(assets.M52!.assetId).usableInUs, viewItem(assets.M52!.assetId).usableOutUs], [1_000_000, 6_960_000]);
+  assert.deepEqual([viewItem(assets.M1!.assetId).usableInUs, viewItem(assets.M1!.assetId).usableOutUs], [1_000_000, 5_800_000]);
+  assert.deepEqual([viewItem(assets.M56!.assetId).usableInUs, viewItem(assets.M56!.assetId).usableOutUs], [1_000_000, 4_880_000]);
   assert.deepEqual(viewItem(assets.M52!.assetId).folders, []);
   assert.equal(viewItem(assets.M52!.assetId).wide, true, '仅全景事实仍从素材来源保留');
   assert.equal(viewItem(assets.M52!.assetId).wideExperience, false);
@@ -539,7 +549,8 @@ try {
   assert.equal(protectedM12.description, '人工确认：1.0 秒稳定，9.2 秒开始回拉', '重分析不覆盖人工说明');
   assert.deepEqual([protectedM12.usableInUs, protectedM12.usableOutUs], [1_000_000, 9_200_000],
     '重分析不覆盖人工有效片段');
-  assert.equal(protectedM12.analysis?.boundary?.status, 'reviewed_partial');
+  assert.equal(protectedM12.range?.ranges[0]?.inUs, 1_000_000);
+  assert.equal(protectedM12.range?.ranges[0]?.outUs, 9_200_000);
   assert.deepEqual(viewItem(assets.M8!.assetId).folders, ['atmosphere_opening']);
 
   // -------------------------------------------------------------------------
@@ -778,7 +789,7 @@ try {
   assert.deepEqual([viewItem(assets.M56!.assetId).folders, viewItem(assets.M56!.assetId).foldersOrigin], [[], 'manual'],
     '人工清空进入新资料');
   assert.deepEqual([viewItem(assets.M8!.assetId).usableInUs, viewItem(assets.M8!.assetId).usableOutUs],
-    [3_500_000, 8_000_000], '冻结后的新人工区间只影响新资料');
+    [3_520_000, 8_000_000], '冻结后的新人工区间按完整帧回读，只影响新资料');
   assert.equal(viewItem(assets.M8!.assetId).foldersOrigin, 'manual', 'M8 的人工用途仍在，冻结后的区间修改不动用途');
 
   const s2MaterialsAgain = buildFormulaSchedulingMaterials(db, 'p', request,
@@ -806,12 +817,14 @@ try {
   readFormulaMaterialView(db, 'p', batchId);
   readViralMaterialCatalog(db, 'p', batchId);
   await patchFolders(assets.M1!.assetId, []);
+  const callsBeforeRepeat = { ...stageCalls };
   await explicitAnalyze();
+  assert.deepEqual(stageCalls, callsBeforeRepeat, '已有边界事实无需再调用 Luna');
   assert.deepEqual(counters, { analyze: 0, classify: 0, review: 0, speech: 0, unexpectedFetch: 0, realPaid: 0 },
     '升级、刷新、浏览、改用途、没有缺口的显式分析都不能隐式调用模型');
 
   const calls = {
-    analyze: 7, classify: 0, review: 0, speech: 0,
+    analyze: 7, classify: 0, review: 0, speech: 0, lunaStages: stageCalls,
     paidVision: 0, paidText: 0, paidAsr: 0, paidTts: 0, export: 0,
     afterFreeze: { analyze: 0, classify: 0, review: 0, speech: 0 },
   };

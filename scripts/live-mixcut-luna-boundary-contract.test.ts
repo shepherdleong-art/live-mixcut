@@ -106,7 +106,6 @@ assert.match(headPrompt, /实际等待|构图不完整|遮挡|反复调平|明�
 assert.match(headPrompt, /落在 observations 的 uncertain 段内或边界/,
   'endpoint prompt must require uncertain when the chosen transition sits in an uncertain segment');
 assert.match(headPrompt, /与相邻 setup／formal／release 状态转换冲突时，必须返回 decision=uncertain/);
-assert.equal(LUNA_ENDPOINT_PROMPT_METHOD, 'luna-edge-prompt/3');
 assert.equal(LUNA_PARSER_METHOD, 'luna-boundary-parser/6');
 
 const tailPrompt = buildLunaEndpointPrompt({
@@ -118,6 +117,12 @@ const tailPrompt = buildLunaEndpointPrompt({
   speechReference: speech,
 });
 assert.doesNotMatch(tailPrompt, /入点：/, 'tail request must not include the other endpoint prompt');
+assert.doesNotMatch(tailPrompt, /"uncertaintySec":\[0,0\]/, 'a window starting at six seconds must not give a zero-second example');
+assert.match(tailPrompt, /\[6\.000s,9\.000s\)/);
+assert.match(tailPrompt, /uncertaintySec.*同一个密集窗口/);
+assert.match(tailPrompt, /窗口的起点不重新计为 0 秒/);
+assert.match(tailPrompt, /uncertaintySec.*恰好两个 JSON 数字/);
+assert.equal(LUNA_ENDPOINT_PROMPT_METHOD, 'luna-edge-prompt/7');
 
 const labels = lunaPromptImageLabels([headFrames[0], headFrames[1], headContext]);
 assert.equal(labels[0], 'F000000 | 判断用素材相对时间 0.000s | 原片PTS 7.000s（仅追溯）');
@@ -490,6 +495,7 @@ reversedTailUncertainty.boundary.uncertaintySec = [8.903, 8.703];
 const reversedTail = parseLunaEndpointResponse(reversedTailUncertainty, boundedS03TailContext);
 assert.equal(reversedTail.status, 'failed');
 assert.equal(reversedTail.evidence?.endpointUs ?? null, null);
+assert.match(reversedTail.failure?.message ?? '', /下界 8\.903 秒晚于上界 8\.703 秒/);
 
 const boundedS04HeadContext = {
   edge: 'head' as const,
@@ -550,8 +556,9 @@ const outsideWindow = parseLunaEndpointResponse({
 }, { edge: 'head', durationUs: 9 * US, frames, intervalsUs: headIntervals });
 assert.equal(outsideWindow.status, 'failed');
 assert.equal(outsideWindow.failure?.code, 'invalid_time');
+assert.match(outsideWindow.failure?.message ?? '', /返回 \[4\.900, 5\.100\] 秒.*窗口 \[0\.000, 3\.000\] 秒/);
 
-const headTrim = parseLunaEndpointResponse({
+const headTrimRaw = {
   summary: '入点在 1.2 秒',
   observations: [{
     startSec: 1.2, endSec: 2, state: 'formal', motion: '构图建立',
@@ -564,9 +571,20 @@ const headTrim = parseLunaEndpointResponse({
     riskOfDiscardingFormal: '过早会丢正式起幅',
   },
   limitations: [],
-}, { edge: 'head', durationUs: 9 * US, frames, intervalsUs: headIntervals });
+};
+const headTrimContext = { edge: 'head' as const, durationUs: 9 * US, frames, intervalsUs: headIntervals };
+const headTrim = parseLunaEndpointResponse(headTrimRaw, headTrimContext);
 assert.equal(headTrim.status, 'complete');
 assert.equal(headTrim.evidence?.endpointUs, 1_200_000,
   'a valid head review must be able to return a non-zero in-point (T02)');
+for (const uncertaintySec of [['1.1', '1.3'], { startSec: 1.1, endSec: 1.3 }]) {
+  const parsed = parseLunaEndpointResponse({ ...headTrimRaw, boundary: { ...headTrimRaw.boundary, uncertaintySec } }, headTrimContext);
+  assert.deepEqual(parsed.evidence?.uncertaintyUs, headTrim.evidence?.uncertaintyUs);
+  assert.equal(parsed.evidence?.endpointUs, headTrim.evidence?.endpointUs);
+}
+const malformedHead = parseLunaEndpointResponse({ ...headTrimRaw,
+  boundary: { ...headTrimRaw.boundary, uncertaintySec: ['', '1.3'] } }, headTrimContext);
+assert.equal(malformedHead.status, 'failed');
+assert.match(malformedHead.failure?.message ?? '', /上下界须为有效秒数/);
 
 console.log('luna boundary contract: isolated prompts and fail-closed parsing passed');

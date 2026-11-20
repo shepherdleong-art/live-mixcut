@@ -197,7 +197,7 @@ async function replay(sampleId: string, filePath: string,
 }
 
 try {
-  assert.equal(FORMULA_LUNA_FINAL_METHOD, 'formula-luna-binding-final/6');
+  assert.equal(FORMULA_LUNA_FINAL_METHOD, 'formula-luna-binding-final/7');
   const s03File = path.join(root, 'S03.mp4');
   const s04File = path.join(root, 'S04.mp4');
   await runFfmpeg(['-f', 'lavfi', '-i', 'color=green:s=64x64:r=25:d=9',
@@ -245,9 +245,11 @@ try {
   assert.equal(s04.result.start?.status, 'complete');
   assert.equal(s04.result.end?.status, 'complete');
   assert.equal((s04.result.start as LunaEndpointStageFact).evidence?.endpointUs, 900_000);
-  assert.deepEqual(s04.result.decision.finalRangeUs, { startUs: 1_900_000, endUs: 5_303_000 },
-    'S04 must use the conservative 0.9s head edge and apply the mandatory one-second inset only once');
-  assert.deepEqual(s04.result.decision.renderRangeUs, { startUs: 1_920_000, endUs: 5_280_000 });
+  assert.deepEqual(s04.result.decision.finalRangeUs, { startUs: 900_000, endUs: 5_303_000 },
+    'S04 的 0.9s 是保守合成的正端点，直接作为正式起幅；出点仍内缩一秒');
+  assert.deepEqual(s04.result.decision.renderRangeUs, { startUs: 920_000, endUs: 5_280_000 });
+  assert.equal(s04.result.decision.facts?.edges.start.offsetUs, 0,
+    '入点内缩只对 0 秒边沿生效，正端点不再叠加');
   assert.equal(((s04.result.start as LunaEndpointStageFact).response?.raw as {
     boundary: { decision: string };
   }).boundary.decision, 'uncertain', 'the raw uncertain head response must remain on the stage fact');
@@ -316,8 +318,9 @@ try {
   assert.equal((s03Run11.result.start as LunaEndpointStageFact).evidence?.endpointUs, 1_500_000);
   assert.equal((s03Run11.result.end as LunaEndpointStageFact).evidence?.resolution, 'observed_formal_edge');
   assert.equal((s03Run11.result.end as LunaEndpointStageFact).evidence?.endpointUs, 8_803_000);
-  assert.deepEqual(s03Run11.result.decision.finalRangeUs, { startUs: 2_500_000, endUs: 7_803_000 });
-  assert.deepEqual(s03Run11.result.decision.renderRangeUs, { startUs: 2_520_000, endUs: 7_800_000 });
+  assert.deepEqual(s03Run11.result.decision.finalRangeUs, { startUs: 1_500_000, endUs: 7_803_000 },
+    '观察到的 formal 起点是正时间点，直接作为正式起幅；出点仍内缩一秒');
+  assert.deepEqual(s03Run11.result.decision.renderRangeUs, { startUs: 1_520_000, endUs: 7_800_000 });
 
   console.log('luna formal edge: run 08–11 bounded/observed edge replays passed');
 } finally {

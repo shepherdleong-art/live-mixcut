@@ -2,14 +2,14 @@ import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { BatchDomainError } from '../errors.ts';
 import { verifyAssetSources } from '../media-catalog.ts';
-import { assertFormulaBatch, ensureFormulaCollection, getFormulaCollection } from './collection-store.ts';
+import { assertFormulaBatch, bumpFormulaCollectionRevision, ensureFormulaCollection, getFormulaCollection } from './collection-store.ts';
 import { readFormulaInputs } from './import-store.ts';
 import { normalizeLogicalCode, parseMaterialFilename } from './parse.ts';
 
 export interface FormulaAssetBinding {
   id: string; assetId: string; sourceName: string; sourcePath: string;
   contentFingerprint: string; detectedCode: string | null; logicalCode: string | null;
-  excludedReason: 'preview' | null;
+  excludedReason: 'preview' | 'disabled' | null;
   /** 从文件名直接读出、不用再点整理：口播台词与两种全景标记。 */
   voLine: string | null; wide: boolean; wideExperience: boolean;
 }
@@ -129,6 +129,11 @@ function nextDefaultCode(db: Database.Database, collectionId: string): string {
 export function getFormulaMaterialIndex(db: Database.Database, projectId: string, batchId: string): FormulaMaterialIndex {
   const inputs = readFormulaInputs(db, projectId, batchId);
   const collection = getFormulaCollection(db, projectId, batchId);
+  // 旧库在升级前也可读取编号索引，v20 以前没有人工停用状态。
+  const hasUsageTable = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='live_mixcut_formula_disabled_materials'").get();
+  const disabledAssetIds = new Set(collection && hasUsageTable
+    ? db.prepare('SELECT assetId FROM live_mixcut_formula_disabled_materials WHERE collectionId=?').pluck().all(collection.id) as string[]
+    : []);
   const rows = collection ? db.prepare(`SELECT f.*, (a.status='online' AND a.contentFingerprint=f.contentFingerprint AND EXISTS (
     SELECT 1 FROM live_mixcut_asset_sources s
     WHERE s.assetId=a.id AND s.health='healthy' AND s.sourceKind IN ('managed','linked'))) AS available
@@ -154,7 +159,7 @@ export function getFormulaMaterialIndex(db: Database.Database, projectId: string
       ...row,
       detectedCode: row.detectedCode ?? parsed.logicalCode,
       logicalCode: row.logicalCode ?? parsed.logicalCode,
-      excludedReason: row.excludedReason ?? parsed.excludedReason,
+      excludedReason: row.excludedReason ?? parsed.excludedReason ?? (disabledAssetIds.has(row.assetId) ? 'disabled' as const : null),
       voLine: legacy.voLine?.trim() || parsed.voLine,
       wide: legacyFlag(legacy.wide, parsed.wide),
       wideExperience: legacyFlag(legacy.wideExperience, parsed.wideExperience),
@@ -211,5 +216,23 @@ export function mapFormulaAssetBinding(db: Database.Database, projectId: string,
     const now = new Date().toISOString();
     db.prepare('UPDATE live_mixcut_formula_asset_bindings SET logicalCode=?, updatedAt=? WHERE id=?').run(code, now, bindingId);
     db.prepare('UPDATE live_mixcut_formula_collections SET revision=revision+1, updatedAt=? WHERE id=?').run(now, current.id);
+  }).immediate();
+}
+
+export function setFormulaMaterialDisabled(db: Database.Database, projectId: string, batchId: string,
+  assetId: string, disabled: boolean): void {
+  db.transaction(() => {
+    assertFormulaBatch(db, projectId, batchId, true);
+    const collection = getFormulaCollection(db, projectId, batchId);
+    if (!collection || !db.prepare(`SELECT 1 FROM live_mixcut_formula_asset_bindings
+      WHERE collectionId=? AND assetId=? AND excludedReason IS NULL LIMIT 1`).get(collection.id, assetId)) {
+      throw new BatchDomainError('not_found', '此素材不在当前批次');
+    }
+    const result = disabled
+      ? db.prepare(`INSERT INTO live_mixcut_formula_disabled_materials (collectionId,assetId) VALUES (?,?)
+        ON CONFLICT(collectionId,assetId) DO NOTHING`).run(collection.id, assetId)
+      : db.prepare('DELETE FROM live_mixcut_formula_disabled_materials WHERE collectionId=? AND assetId=?')
+        .run(collection.id, assetId);
+    if (result.changes) bumpFormulaCollectionRevision(db, collection.id);
   }).immediate();
 }

@@ -5,10 +5,13 @@ import type { FormulaMaterialIndex } from '@/lib/live-mixcut/formula/material-bi
 import type { FormulaMaterialNoteItem, FormulaMaterialNotesView, FormulaMaterialProgressView } from '@/lib/live-mixcut/formula/material-notes';
 import type { FormulaMaterialView } from '@/lib/live-mixcut/formula/material-view';
 import type { DesktopBridge, LinkedImportProgress } from '@/desktop/bridge-types';
-import { groupFormulaVideoUploads } from '@/lib/live-mixcut/formula/video-upload';
+import { groupFormulaVideoUploads, isPreviewProxyUpload } from '@/lib/live-mixcut/formula/video-upload';
 import { fingerprintsEqual } from '@/lib/live-mixcut/fingerprint-format';
 import FormulaMaterialBrowser from './FormulaMaterialBrowser';
+import FormulaMaterialReadinessPanel from './FormulaMaterialReadinessPanel';
+import PreviewProxyDialog from './PreviewProxyDialog';
 import browserStyles from './formula-material-browser.module.css';
+import { useFormulaMaterialUsage } from './use-material-usage';
 
 type MaterialModel = { id: string; name: string; model: string };
 type NotesView = FormulaMaterialNotesView & { videoProviders?: MaterialModel[] };
@@ -27,14 +30,18 @@ function needsVision(items: readonly FormulaMaterialNoteItem[], bindingIds: read
   return items.some(item => selected.has(item.bindingId) && item.needsModel);
 }
 
+function isContentReviewRejection(message: string): boolean {
+  return /HTTP\s*451|内容审核拒绝/i.test(message);
+}
+
 async function read<T>(response: Response): Promise<T> {
   const body = await response.json();
   if (!response.ok) throw new Error(body.message || '操作失败，请重试');
   return body;
 }
 
-export default function FormulaVideoImportPanel({ projectId, batchId, inputRevision, readOnly, onChanged, onEnterScripts, aiModelId, onModelLock, aiControls, notice }: {
-  projectId: string; batchId: string; inputRevision: number; readOnly: boolean; onChanged: () => Promise<void>;
+export default function FormulaVideoImportPanel({ projectId, batchId, stepActive, inputRevision, readOnly, onChanged, onEnterScripts, aiModelId, onModelLock, aiControls, notice, openAssetRequest }: {
+  projectId: string; batchId: string; stepActive: boolean; inputRevision: number; readOnly: boolean; onChanged: () => Promise<void>;
   onEnterScripts: () => void;
   /** 页面最上面选的「AI 模型」（工单 13），画面分析用它；空字符串表示还没选。 */
   aiModelId: string;
@@ -44,6 +51,8 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
   aiControls?: ReactNode;
   /** 锁定、修改输入等页面级提示。 */
   notice?: ReactNode;
+  /** 从生成设置的缺口跳过来时要打开的素材；只负责选中并展开现有编辑器。 */
+  openAssetRequest?: { assetId: string; nonce: number } | null;
 }) {
   const [index, setIndex] = useState<FormulaMaterialIndex | null>(null);
   const [notes, setNotes] = useState<NotesView | null>(null);
@@ -57,10 +66,24 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
   const [linkedRequestId, setLinkedRequestId] = useState<string | null>(null);
   const [linkedResult, setLinkedResult] = useState<{ imported: number; skipped: number; failed: Array<{ name: string; message: string }> } | null>(null);
   const [error, setError] = useState('');
+  const [analysisError, setAnalysisError] = useState('');
   const [progress, setProgress] = useState('');
   const [failures, setFailures] = useState<Array<{ file: File; message: string }>>([]);
   const [showAllErrors, setShowAllErrors] = useState(false);
   const [detailAssetId, setDetailAssetId] = useState<string | null>(null);
+  const [proxyDialog, setProxyDialog] = useState<{ open: boolean; firstRun: boolean }>({ open: false, firstRun: false });
+  const [openDetailsRequest, setOpenDetailsRequest] = useState<{ assetId: string; nonce: number } | null>(null);
+  // 外部（生成设置）要求打开某段素材：选中并展开片段／说明编辑器。
+  const externalOpenNonce = openAssetRequest?.nonce ?? 0;
+  useEffect(() => {
+    if (!openAssetRequest?.assetId) return;
+    // 延后一拍发起，避免在 effect 体内同步写状态造成级联渲染。
+    const timer = window.setTimeout(() => {
+      setDetailAssetId(openAssetRequest.assetId);
+      setOpenDetailsRequest({ assetId: openAssetRequest.assetId, nonce: externalOpenNonce });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [openAssetRequest?.assetId, externalOpenNonce]);
   const [stopping, setStopping] = useState(false);
   const controllerRef = useRef<AbortController | null>(null);
   const organizeRef = useRef<AbortController | null>(null);
@@ -89,18 +112,10 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
   }, [viewUrl]);
   /** 片段/说明保存或撤销后，统一刷新编号索引、说明和预览读数。 */
   const reloadDetails = useCallback(async () => {
-    const [nextIndex, nextNotes, nextView] = await Promise.all([
-      read<FormulaMaterialIndex>(await fetch(materialsUrl, { cache: 'no-store' })),
-      read<NotesView>(await fetch(notesUrl, { cache: 'no-store' })),
-      read<FormulaMaterialView>(await fetch(viewUrl, { cache: 'no-store' })),
-    ]);
-    setIndex(nextIndex);
-    setNotes(nextNotes);
-    setView(nextView);
-    setDetailAssetId(current => current && nextView.items.some(item => item.assetId === current)
-      ? current : nextView.items[0]?.assetId ?? null);
+    await Promise.all([loadIndex(), loadNotes(), loadView()]);
     await onChanged();
-  }, [materialsUrl, notesUrl, onChanged, viewUrl]);
+  }, [loadIndex, loadNotes, loadView, onChanged]);
+  const materialUsage = useFormulaMaterialUsage(projectId, batchId, reloadDetails);
   useEffect(() => {
     const controller = new AbortController();
     void fetch(materialsUrl, { cache: 'no-store', signal: controller.signal }).then(read<FormulaMaterialIndex>)
@@ -147,6 +162,16 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
   const overallFailed = Math.min(overallTotal, failedAnalysisBindingIds.size);
   const overallPending = Math.max(0, overallTotal - overallCompleted - overallFailed);
   const noteByBinding = new Map(items.map(item => [item.bindingId, item]));
+  const failedMaterials = new Map<string, { note: FormulaMaterialNoteItem; message: string }>();
+  const materialById = new Map(view?.items.map(item => [item.assetId, item]));
+  for (const failure of errors) {
+    const note = noteByBinding.get(failure.bindingId);
+    if (!note) continue;
+    const current = failedMaterials.get(note.source.assetId);
+    if (!current || isContentReviewRejection(failure.message)) {
+      failedMaterials.set(note.source.assetId, { note, message: failure.message });
+    }
+  }
   const analysisStatusByAsset = Object.fromEntries((view?.items ?? []).map(item => {
     const related = item.sources.map(source => noteByBinding.get(source.bindingId))
       .filter((note): note is FormulaMaterialNoteItem => Boolean(note));
@@ -154,21 +179,29 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
       : related.some(note => failedAnalysisBindingIds.has(note.bindingId)) ? 'failed' as const : 'pending' as const;
     return [item.assetId, status];
   }));
-  const contentReviewRejected = errors.some(error => /HTTP\s*451|内容审核拒绝/i.test(error.message));
+  const contentReviewRejected = errors.some(error => isContentReviewRejection(error.message));
 
   // 分析进行中时锁住「AI 模型」；卸载时放开。
   const modelLocked = running || organizing;
   useEffect(() => { onModelLock?.('material-analysis', modelLocked); }, [modelLocked, onModelLock]);
   useEffect(() => () => onModelLock?.('material-analysis', false), [onModelLock]);
 
-  const organize = useCallback(async (current: NotesView, bindingIds: string[], modelId: string) => {
-    const requiresVision = needsVision(current.items, bindingIds);
-    if (organizeRef.current || readOnly || (requiresVision && !current.videoProviders?.some(model => model.id === modelId)) || !bindingIds.length) return;
+  const organize = useCallback(async (modelId: string, requestedBindingIds?: string[]) => {
+    if (organizeRef.current || readOnly) return;
     const controller = new AbortController();
     organizeRef.current = controller;
     sawRunning.current = false;
-    setOrganizing(true); setError('');
+    setOrganizing(true); setError(''); setAnalysisError('');
     try {
+      const current = await loadNotes(controller.signal);
+      controller.signal.throwIfAborted();
+      if (current.run?.state === 'running') return;
+      const bindingIds = requestedBindingIds ?? current.defaultSelection;
+      if (!bindingIds.length) return;
+      const requiresVision = needsVision(current.items, bindingIds);
+      if (requiresVision && !current.videoProviders?.some(model => model.id === modelId)) {
+        throw new Error('请选择可用的画面分析模型');
+      }
       const next = await read<NotesView>(await fetch(notesUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
         body: JSON.stringify({ expectedRevision: current.revision, bindingIds, visionProviderId: requiresVision ? modelId : null }) }));
       controller.signal.throwIfAborted();
@@ -176,14 +209,14 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
       await loadView();
       await onChanged();
     } catch (err) {
-      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '分析失败');
+      if (!controller.signal.aborted) setAnalysisError(err instanceof Error ? err.message : '分析失败');
       await loadNotes().catch(() => {});
     } finally { if (organizeRef.current === controller) { organizeRef.current = null; setOrganizing(false); } }
   }, [notesUrl, readOnly, onChanged, loadNotes, loadView]);
 
   async function stopOrganize(): Promise<boolean> {
     if (stopping) return false;
-    setStopping(true); setError('');
+    setStopping(true); setError(''); setAnalysisError('');
     organizeRef.current?.abort();
     try {
       const latest = await loadNotes();
@@ -196,7 +229,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
       await loadView();
       return true;
     } catch (err) {
-      setError(err instanceof Error ? err.message : '停止失败，请重试');
+      setAnalysisError(err instanceof Error ? err.message : '停止失败，请重试');
       return false;
     } finally { setStopping(false); }
   }
@@ -272,6 +305,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
       if (result.total > 0) {
         await Promise.all([loadIndex(), loadNotes(), loadView()]);
         await onChanged();
+        if (result.imported > 0) void maybePromptPreviewProxy();
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : '原片登记失败');
@@ -280,8 +314,33 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
     }
   }
 
+  /**
+   * 批次首次导入成功后提示一次「开启 / 暂时跳过」代理。
+   * 已经决定过的批次（含分多次导入）不再弹窗；从素材页仍可重新打开。
+   */
+  async function maybePromptPreviewProxy(): Promise<void> {
+    try {
+      const response = await fetch(
+        `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/preview-proxies?projectId=${encodeURIComponent(projectId)}`,
+        { cache: 'no-store' },
+      );
+      if (!response.ok) return;
+      const state = await response.json() as { mode: string | null };
+      if (state.mode === null) setProxyDialog({ open: true, firstRun: true });
+    } catch {
+      // 提示失败不影响导入本身；用户仍可从素材页打开代理窗口。
+    }
+  }
+
   async function upload(files: File[]) {
     if (!index || controllerRef.current) return;
+    // 工作台生成的预览代理与未完成文件不是正式素材，重新选择整个文件夹时跳过。
+    const formal = files.filter(file => !isPreviewProxyUpload(file));
+    if (!formal.length) {
+      setProgress('所选文件都是工作台生成的预览代理，已跳过。');
+      return;
+    }
+    files = formal;
     const controller = new AbortController();
     controllerRef.current = controller;
     setBusy(true); setUploading(true); setError(''); setFailures([]);
@@ -340,6 +399,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
       try {
         await Promise.all([loadIndex(), loadNotes(), loadView()]);
         await onChanged();
+        if (imported > 0) void maybePromptPreviewProxy();
       }
       catch (err) { setError(err instanceof Error ? err.message : '刷新失败'); }
     }
@@ -351,12 +411,46 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
     ? <div className="space-y-1"><div className="flex justify-between text-xs text-ink-secondary"><span>{label}</span><span>{value.done} / {value.total}{value.reused ? ` · 复用 ${value.reused}` : ''}{value.failed ? ` · ${value.failed} 条失败` : ''}</span></div>
       <div className="h-1.5 overflow-hidden rounded bg-surface-subtle"><span className="block h-full bg-accent" style={{ width: `${Math.min(100, Math.round(value.done / value.total * 100))}%` }} /></div></div>
     : null;
+  const stageProgress = <>
+    {stage('本地整理', runProgress?.organize)}
+    {stage('画面分析', runProgress?.video)}
+    {stage('原声与拍摄口令', runProgress?.speech)}
+    {stage('自动归类', runProgress?.classify)}
+    {stage('Luna 粗定位', runProgress?.boundary?.coarse)}
+    {stage('入点复核', runProgress?.boundary?.startReview)}
+    {stage('出点复核', runProgress?.boundary?.endReview)}
+    {stage('有效片段计算', runProgress?.boundary?.final ?? runProgress?.review)}
+  </>;
   const runText = notes?.run
     ? running ? '正在分析' : notes.run.state === 'completed' ? '完成' : notes.run.state === 'cancelled' ? '已停止'
       : notes.run.succeeded > 0 ? '部分完成' : '未完成'
     : '';
+  const usageControl = (assetId: string) => {
+    const item = materialById.get(assetId);
+    if (!item || !item.sources.some(source => source.excludedReason !== 'preview')) return null;
+    return <div className="space-y-1">
+      <button type="button" className="btn-secondary text-xs"
+        title={item.disabled ? '让此素材重新参与本批次' : '从本批次的后续分析和生产中停用，保留原片'}
+        disabled={readOnly || !view?.editable || Boolean(modelLocked || importBusy || materialUsage.savingAssetId)}
+        onClick={() => void materialUsage.setDisabled(assetId, !item.disabled)}>
+        {materialUsage.savingAssetId === assetId ? '保存中…' : item.disabled ? '恢复使用' : '停用此素材'}
+      </button>
+      {materialUsage.error?.assetId === assetId && <p role="alert" className="text-xs text-fail">{materialUsage.error.message}</p>}
+    </div>;
+  };
+  const analysisBlockedReason = readOnly ? '批次输入已锁定'
+    : importBusy ? '正在导入素材'
+    : materialUsage.savingAssetId !== null ? '正在保存素材状态'
+    : !notes ? '正在读取素材资料…'
+    : '';
+  const analyzeBlockedReason = analysisBlockedReason
+    || (!analysisBindingIds.length ? '没有可分析的素材'
+    : requiresModel && !selectedModelId ? '请在「导入与分析」选择 AI 模型'
+    : '');
+  const analyzeDisabled = Boolean(analyzeBlockedReason) || modelLocked || stopping;
+  const startAnalysis = () => { if (notes) void organize(selectedModelId); };
   const toolsPanel = <details open={items.length === 0} className={browserStyles.toolsDetails}>
-    <summary>导入与分析 · {items.length} 个来源{runText ? ` · ${runText}` : ''}{notes?.run ? ` · ${overallCompleted}/${overallTotal}` : ''}</summary>
+    <summary>导入与分析 · {items.length} 个来源{modelLocked ? ` · ${overallCompleted}/${overallTotal}` : ''}</summary>
     <div className={browserStyles.toolsPopover}>
       {notice}
       <h2 className="sr-only">素材文件夹与画面分析</h2>
@@ -417,12 +511,13 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
         </div>}
       </div>
       {error && <p role="alert" className="mt-2 text-sm text-fail">{error}</p>}
+      {analysisError && <p role="alert" className="mt-2 text-sm text-fail">{analysisError}</p>}
       <div className="mt-2 space-y-2 rounded-lg border border-hairline bg-surface px-2 py-1.5">
         <div className="flex flex-wrap items-center gap-2">
           {running || organizing
             ? <button type="button" className="btn-secondary" disabled={stopping} onClick={() => void stopOrganize()}>{stopping ? '正在停止…' : '停止本次分析'}</button>
-            : <button type="button" className="btn-primary" disabled={readOnly || !analysisBindingIds.length || (requiresModel && !selectedModelId) || busy}
-              onClick={() => { if (notes) void organize(notes, analysisBindingIds, selectedModelId); }}>分析素材</button>}
+            : <button type="button" className="btn-primary" disabled={analyzeDisabled}
+              onClick={startAnalysis}>分析素材</button>}
           <span className="text-xs text-ink-secondary">{analysisBindingIds.length} 段{runText ? ` · ${runText}` : ''}</span>
           {notes?.speechService && <span className={`text-xs ${notes.speechService.configured ? 'text-ink-tertiary' : 'text-warn'}`}>
             原声：{notes.speechService.name} · {notes.speechService.configured ? '已配置' : '未配置'}
@@ -444,20 +539,27 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
           <p className="text-xs text-ink-secondary" aria-live="polite">
             已完成 {overallCompleted} · 失败 {overallFailed} · {running || organizing ? '进行中/待完成' : '待完成'} {overallPending}
           </p>
-          {contentReviewRejected && <p className="text-xs text-warn">有素材被上游内容审核拒绝（HTTP 451）。普通重试不会绕过审核；请换视觉模型，或调整对应素材后重试。</p>}
+          {contentReviewRejected && <p className="text-xs text-warn">有素材被上游内容审核拒绝（HTTP 451）。</p>}
+          {failedMaterials.size > 0 && <>
+            <p className="text-xs text-ink-secondary">可停用失败素材，用其余素材继续生产。停用只影响本批次，原片保留。</p>
+            <ul className="max-h-44 space-y-1 overflow-y-auto text-xs">
+              {[...failedMaterials].map(([assetId, { note, message }]) => <li key={assetId} className="flex flex-wrap items-center justify-between gap-1 border-t border-hairline pt-1">
+                <div className="min-w-0 break-all">
+                  <p>{note.logicalCode && `${note.logicalCode} · `}{note.sourceName}
+                    {materialById.get(assetId)?.disabled && <span className="text-warn"> · 已停用</span>}
+                  </p>
+                  <p className="text-ink-secondary">{message}</p>
+                </div>
+                {usageControl(assetId)}
+              </li>)}
+            </ul>
+          </>}
         </div>}
         {requiresModel && !selectedModelId && <p className="text-xs text-warn">要分析画面或按已有观察补归类，先在「AI 模型」里选一个支持视觉理解的模型；也可以先导入视频并手动填写说明。</p>}
         {notes?.run && <details open={running} className="space-y-2 text-xs text-ink-secondary">
           <summary className="cursor-pointer">本次分析结果{notes.run.message ? `：${runText} ${notes.run.message}` : `：${runText}`}</summary>
           <div className="mt-2 space-y-2">
-            {stage('第 1 步 整理（本地）', runProgress?.organize)}
-            {stage('第 2 步 画面', runProgress?.video)}
-            {stage('第 2 步 Luna 粗定位', runProgress?.boundary?.coarse)}
-            {stage('第 2 步 入点复核', runProgress?.boundary?.startReview)}
-            {stage('第 2 步 出点复核', runProgress?.boundary?.endReview)}
-            {stage('第 2 步 有效片段计算', runProgress?.boundary?.final ?? runProgress?.review)}
-            {stage('第 2 步 自动归类', runProgress?.classify)}
-            {stage('第 2 步 原声与拍摄口令', runProgress?.speech)}
+            {stageProgress}
             {errors.length > 0 && <div className="space-y-2">
               <p className="text-xs text-fail">失败 {errors.length} 条，按阶段和原因分组：</p>
               <ul className="space-y-1 text-xs text-fail">{visibleErrorGroups.map((group, i) => <li key={i}>
@@ -480,12 +582,38 @@ export default function FormulaVideoImportPanel({ projectId, batchId, inputRevis
   </details>;
 
   return <section className="flex h-full min-h-0 flex-col overflow-hidden" aria-label="实拍视频导入与分析素材">
-    {view ? <FormulaMaterialBrowser projectId={projectId} batchId={batchId} view={view} readOnly={readOnly}
-      onEnterScripts={onEnterScripts} analysisStatusByAsset={analysisStatusByAsset}
-      selectedAssetId={detailAssetId} onSelectAsset={setDetailAssetId}
-      sidebarFooter={toolsPanel}
-      detailNote={detail}
-      onReloadDetails={reloadDetails}
-    /> : <div className="m-4 rounded-xl border border-hairline bg-surface-subtle p-6 text-sm text-ink-secondary">正在读取素材资料…</div>}
+    {stepActive && proxyDialog.open && <PreviewProxyDialog projectId={projectId} batchId={batchId} firstRun={proxyDialog.firstRun}
+      onClose={() => setProxyDialog({ open: false, firstRun: false })} />}
+    <FormulaMaterialReadinessPanel key={batchId} projectId={projectId} batchId={batchId}
+      revisionKey={`${view?.revision ?? 0}:${notes?.revision ?? 0}:${notes?.run?.state ?? ''}:${notes?.run?.succeeded ?? 0}:${errors.length}`}
+      disabled={readOnly || !view?.editable}
+      onOpenPreviewProxies={() => setProxyDialog({ open: true, firstRun: false })}
+      previewProxyAvailable={!readOnly && Boolean(view?.editable)}
+      analysis={{
+        run: notes?.run ?? null,
+        active: running || organizing || stopping,
+        stopping,
+        blockedReason: analysisBlockedReason,
+        needsModelSelection: bindingIds => !selectedModelId && needsVision(items, bindingIds),
+        error: analysisError,
+        stages: stageProgress,
+        onStart: bindingIds => { if (notes) void organize(selectedModelId, bindingIds); },
+        onStop: readOnly ? undefined : stopOrganize,
+      }}
+      onOpenAsset={assetId => {
+        setDetailAssetId(assetId);
+        setOpenDetailsRequest(current => ({ assetId, nonce: (current?.nonce ?? 0) + 1 }));
+      }}>
+      {statusPanel => view ? <FormulaMaterialBrowser
+        projectId={projectId} batchId={batchId} view={view} readOnly={readOnly} stepActive={stepActive}
+        onEnterScripts={onEnterScripts} analysisStatusByAsset={analysisStatusByAsset}
+        selectedAssetId={detailAssetId} onSelectAsset={setDetailAssetId}
+        sidebarFooter={toolsPanel} statusPanel={statusPanel}
+        usageControl={detailViewItem ? usageControl(detailViewItem.assetId) : null}
+        detailNote={detail}
+        onReloadDetails={reloadDetails}
+        openDetailsRequest={openDetailsRequest}
+      /> : statusPanel ?? <p className="p-4 text-sm text-ink-secondary">正在读取素材资料…</p>}
+    </FormulaMaterialReadinessPanel>
   </section>;
 }

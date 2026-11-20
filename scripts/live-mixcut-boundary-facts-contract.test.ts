@@ -135,10 +135,30 @@ assert.deepEqual(decoded.automaticFacts?.finalRangeUs, facts.finalRangeUs);
 assert.deepEqual(videoEffectiveUsableRanges(decoded), [{ startUs: US, endUs: 6_800_000, qualityScore: 1 }]);
 assert.deepEqual(readAutomaticVideoBoundaryFacts(facts).issues, []);
 assert.equal(readStoredVideoBoundaryVersion(facts), 'luna_boundary_facts');
-assert.equal(CURRENT_LUNA_FINAL_METHOD, 'formula-luna-binding-final/6');
+assert.equal(CURRENT_LUNA_FINAL_METHOD, 'formula-luna-binding-final/7');
 assert.equal(isCurrentLunaFinalMethod(CURRENT_LUNA_FINAL_METHOD), true);
 assert.equal(isCurrentLunaFinalMethod('filming-commands/1'), false);
 assert.equal(isCurrentLunaFinalMethod('legacy-visual/1'), false);
+
+// 解析端允许 5 毫秒取整余量（秒 → 微秒），回读校验必须用同一余量；
+// 真实批次 3 的 M98 就是因为这里不一致被判成「待处理」。
+{
+  const withTail = (endUs: number): VideoAutomaticBoundaryFacts => ({
+    ...facts,
+    endReview: {
+      ...facts.endReview,
+      uncertaintyUs: { startUs: 7_000_000, endUs },
+    },
+  });
+  assert.deepEqual(readAutomaticVideoBoundaryFacts(withTail(facts.durationUs + 5_000)).issues, [],
+    '5 毫秒取整余量内的不确定区间仍应可用');
+  assert.deepEqual(readAutomaticVideoBoundaryFacts(withTail(facts.durationUs + 333)).issues, [],
+    '真实批次里多出的 333 微秒不应把素材判成待处理');
+  assert(readAutomaticVideoBoundaryFacts(withTail(facts.durationUs + 5_001)).issues
+    .some(issue => issue.includes('uncertaintyUs超出素材时长')),
+  '明显越过真实时长的区间仍然拒绝');
+}
+
 assert.equal(boundaryVoiceSourceMatches('audio', 'vision_audio'), false,
   'ASR-only evidence and visual-plus-ASR evidence are not interchangeable');
 assert.equal(boundaryVoiceSourceMatches('legacy_code', 'planned_line'), true,
@@ -165,7 +185,7 @@ const stored = (value: VideoAutomaticBoundaryFacts) => ({
   startUs: value.renderRangeUs?.startUs ?? null,
   endUs: value.renderRangeUs?.endUs ?? null,
 });
-for (const staleMethod of ['formula-luna-binding-final/1', 'formula-luna-binding-final/2', 'formula-luna-binding-final/3', 'formula-luna-binding-final/4', 'formula-luna-binding-final/5']) {
+for (const staleMethod of ['formula-luna-binding-final/1', 'formula-luna-binding-final/2', 'formula-luna-binding-final/3', 'formula-luna-binding-final/4', 'formula-luna-binding-final/5', 'formula-luna-binding-final/6']) {
   assert.equal(isCurrentLunaFinalMethod(staleMethod), false);
   const stale = structuredClone(facts);
   stale.cacheIdentity.method = staleMethod;
@@ -194,21 +214,21 @@ speech.asr = {
 speech.reviewedRangeUs = { startUs: 2_710_000, endUs: 6_110_000 };
 speech.commands = { start: null, end: null };
 speech.edges.start = {
-  source: 'asr_cleaned', status: 'resolved', basisUs: 2_710_000, offsetUs: 200_000, finalUs: 2_510_000,
-  reference: speech.asr.reference, reason: '台词起点前留 0.2 秒',
+  source: 'asr_cleaned', status: 'resolved', basisUs: 2_710_000, offsetUs: 500_000, finalUs: 2_210_000,
+  reference: speech.asr.reference, reason: '台词起点前留 0.5 秒开场气口',
 };
 speech.edges.end = {
   source: 'asr_cleaned', status: 'resolved', basisUs: 6_110_000, offsetUs: -200_000, finalUs: 6_310_000,
   reference: speech.asr.reference, reason: '台词终点后留 0.2 秒',
 };
-speech.finalRangeUs = { startUs: 2_510_000, endUs: 6_310_000 };
-speech.renderRangeUs = { startUs: 2_520_000, endUs: 6_280_000 };
+speech.finalRangeUs = { startUs: 2_210_000, endUs: 6_310_000 };
+speech.renderRangeUs = { startUs: 2_240_000, endUs: 6_280_000 };
 speech.bindingInputs = { ...speech.bindingInputs, speechType: 'speech', plannedLine: '计划台词', asrCleaningMethod: 'source-speech-clean/1' };
 assert.deepEqual(readAutomaticVideoBoundaryFacts(stored(speech)).issues, []);
 const speechRead = readStoredVideoEffectiveBoundary(stored(speech));
-assert.deepEqual(speechRead?.automaticFacts?.finalRangeUs, { startUs: 2_510_000, endUs: 6_310_000 },
+assert.deepEqual(speechRead?.automaticFacts?.finalRangeUs, { startUs: 2_210_000, endUs: 6_310_000 },
   '冻结 ASR 决策值保持不变');
-assert.deepEqual(videoEffectiveUsableRanges(speechRead), [{ startUs: 2_520_000, endUs: 6_280_000, qualityScore: 1 }],
+assert.deepEqual(videoEffectiveUsableRanges(speechRead), [{ startUs: 2_240_000, endUs: 6_280_000, qualityScore: 1 }],
   '实际取用向内对齐到完整 25 fps 帧');
 assert.equal(speechRead?.automaticFacts?.edges.start.source, 'asr_cleaned');
 assert.equal(speechRead?.automaticFacts?.edges.end.source, 'asr_cleaned');

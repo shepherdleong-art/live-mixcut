@@ -1,7 +1,9 @@
 // Production UI + public APIs + controlled external HTTP provider only.
 // Run after npm run build. SQLite, files, probes and frame extraction stay real.
 // 一键「分析素材」：默认整池可用原片；程序底稿不调模型，画面、用途、停止重试与人工保护在真实界面验证。
+import { skipFirstPreviewProxyPrompt, closeSavedMaterialDetails } from './live-mixcut-material-dialogs.playwright.mjs';
 import assert from 'node:assert/strict';
+import { packagedChromium, stopTestServer, lunaBoundaryFixture } from './live-mixcut-playwright-runtime.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -41,11 +43,14 @@ const fixture = http.createServer(async (request, response) => {
     const payload = JSON.parse(Buffer.concat(chunks));
     const content = payload.messages.find(message => message.role === 'user').content;
     const prompt = typeof content === 'string' ? JSON.parse(content) : content.find(part => part.type === 'text').text;
-    const kind = typeof content !== 'string'
+    const boundary = typeof prompt === 'string' ? lunaBoundaryFixture(prompt, content) : null;
+    const kind = boundary?.kind ?? (typeof content !== 'string'
       ? prompt.includes('这次不是看整套全片图片') ? 'review' : 'vision'
-      : prompt.kind === 'material_names' ? 'filename' : 'columns';
+      : prompt.kind === 'material_names' ? 'filename' : 'columns');
     let answer;
-    if (kind === 'columns') {
+    if (boundary) {
+      answer = boundary.answer;
+    } else if (kind === 'columns') {
       assert.equal(prompt.kind, 'scripts');
       answer = { mapping: [{ sheetId: prompt.sheet.id, headerRow: 1, columns: {
         序号: 1, 平台: 2, 镜头数: 3, '预估时长(s)': 4, '画面分镜(逻辑镜号组合)': 5, 脚本文案: 6,
@@ -80,13 +85,14 @@ const fixture = http.createServer(async (request, response) => {
       answer = { summary: `${payload.model} 实际画面`, sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrames: [],
         effectiveRange: { kind: 'entire', startFrame: 1, endFrame: total, startEvidence: ['整段正式内容'], endEvidence: ['整段正式内容'], reason: '测试素材整段可用' },
         action: { description: '合成色块展示', kind: 'continuous', startFrame: 1, endFrame: total },
+        speech: { onCamera: sourceName.startsWith('VO2_') ? 'yes' : 'no', reason: '按夹具镜头身份标注' },
         folders,
       };
     }
-    const sourceName = kind === 'vision' || kind === 'review' ? prompt.match(/^素材文件名：(.*)$/m)?.[1] : '';
+    const sourceName = Array.isArray(content) ? prompt.match(/^素材文件名：(.*)$/m)?.[1] : '';
     calls.push({ kind, model: payload.model, items: kind === 'filename' ? prompt.items.map(item => item.filename) : undefined,
       sourceName: sourceName || undefined,
-      images: kind === 'vision' || kind === 'review' ? content.filter(part => part.type === 'image_url').length : undefined });
+      images: Array.isArray(content) ? content.filter(part => part.type === 'image_url').length : undefined });
     if (hold === kind && (!holdVisionSource || sourceName === holdVisionSource)) {
       await new Promise(resolve => { held.push(resolve); });
     }
@@ -95,7 +101,7 @@ const fixture = http.createServer(async (request, response) => {
       response.writeHead(failure.status, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { message: failure.message } }));
       return;
     }
-    response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(answer) } }] }));
+    response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ model: payload.model, choices: [{ message: { content: JSON.stringify(answer) } }] }));
   } catch (error) {
     fixtureErrors.push(String(error));
     response.writeHead(500).end('fixture contract failed');
@@ -128,14 +134,8 @@ async function start() {
   throw new Error('production server startup timed out');
 }
 async function stop() {
-  if (!server || server.exitCode !== null) return;
-  const owned = server;
-  owned.kill('SIGTERM');
-  await new Promise(resolve => {
-    const timer = setTimeout(() => { owned.kill('SIGKILL'); resolve(); }, 15_000);
-    owned.once('exit', () => { clearTimeout(timer); resolve(); });
-  });
-  assert.equal(owned.exitCode, 0);
+  await stopTestServer(server, origin);
+  server = null;
 }
 async function json(url, body, method = 'POST') {
   const response = await fetch(`${origin}${url}`, body === undefined ? undefined : {
@@ -169,7 +169,7 @@ try {
   await json('/api/providers/asr', { baseUrl: `${fixtureOrigin}/asr`, apiKey: 'fixture-asr', enabled: true }, 'PUT');
   const providerA = await json('/api/providers/script', { name: '验收模型 A', baseUrl: fixtureOrigin, apiKey: 'fixture-only', model: 'fixture-a', supportsVision: true });
   const providerB = await json('/api/providers/script', { name: '验收模型 B', baseUrl: fixtureOrigin, apiKey: 'fixture-only', model: 'fixture-b', supportsVision: true });
-  browser = await chromium.launch({ headless: true, executablePath: path.resolve('packaging/runtime/chrome-headless-shell/chrome-headless-shell') });
+  browser = await chromium.launch({ headless: true, executablePath: packagedChromium });
   page = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -187,6 +187,18 @@ try {
   const notes = () => json(`${base}/material-notes${q}`);
   const view = () => json(`${base}/material-view${q}`);
   const folders = (folder = 'all') => json(`${base}/material-folders${q}&folder=${folder}`);
+  const runAnalysisToCompletion = async () => {
+    const started = page.waitForResponse(reply => reply.request().method() === 'POST'
+      && new URL(reply.url()).pathname.endsWith('/material-notes'));
+    await page.getByRole('button', { name: '分析素材', exact: true }).click();
+    const reply = await started;
+    assert(reply.ok(), await reply.text());
+    await expect.poll(async () => {
+      const { run } = await notes();
+      if (run.state === 'failed') throw new Error(JSON.stringify(run.errors));
+      return run.state;
+    }, { timeout: 120_000 }).toBe('completed');
+  };
   const inputs = () => json(`${base}/imports${q}`);
   const noteNamed = async part => (await notes()).items.find(item => item.sourceName.includes(part));
   const viewNamed = async part => (await view()).items.find(item =>
@@ -225,6 +237,7 @@ try {
     await expect(page.getByTestId('material-preview-panel')).toContainText(sourceName);
   };
   await expect(page.getByLabel('选择实拍视频', { exact: true })).toBeEnabled();
+  await skipFirstPreviewProxyPrompt(page);
   await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(videos);
   await expect.poll(async () => (await notes()).items.length, { timeout: 15_000 }).toBe(3);
   const initial = await notes();
@@ -286,7 +299,11 @@ try {
   await page.getByRole('button', { name: '保存修改', exact: true }).click();
   await page.screenshot({ path: path.join(evidence, 'table-recognition.png'), fullPage: true });
   await page.getByRole('button', { name: '确认导入 2 条', exact: true }).click();
+  await page.getByTestId('script-tab-review').click();
   await page.getByRole('checkbox', { name: '选择脚本 2', exact: true }).uncheck();
+  await page.getByTestId('script-review-save-selection').click();
+  await expect(page.getByText(/已保存 1 条选择/)).toBeVisible();
+  await page.getByTestId('script-review-to-settings').click();
   await page.getByRole('radio', { name: '不加音乐', exact: true }).check();
   await page.getByRole('radio', { name: '不加包装', exact: true }).check();
   await page.getByRole('button', { name: '保存生成设置', exact: true }).click();
@@ -305,12 +322,13 @@ try {
   await expect(aiModel).toHaveValue(providerB.id);
   await aiModel.selectOption(providerA.id);
   const callsBeforeAnalysis = calls.length;
-  await page.getByRole('button', { name: '分析素材', exact: true }).click();
-  await expect.poll(async () => (await notes()).run.state, { timeout: 30_000 }).toBe('completed');
+  await runAnalysisToCompletion();
   let saved = await notes();
   const firstAnalysisCalls = calls.slice(callsBeforeAnalysis);
   assert.equal(firstAnalysisCalls.filter(call => call.kind === 'vision').length, 3, '整池三段都分析');
-  assert.equal(firstAnalysisCalls.filter(call => call.kind === 'review').length, 3, '整段初判自动补三次首尾局部复核');
+  for (const kind of ['coarse', 'head_review', 'tail_review']) {
+    assert.equal(firstAnalysisCalls.filter(call => call.kind === kind).length, 3, `三段非口播素材完成 ${kind}`);
+  }
   assert.equal(calls.filter(call => call.kind === 'filename').length, 0, '文件名整理由程序直接读，不调用文字模型');
   assert.equal(saved.run.progress.organize.total, 3);
   assert.equal(saved.run.progress.video.total, 3);
@@ -330,9 +348,9 @@ try {
   await expectFolderCount('selling_process', '卖点过程验证', 1);
   await expectFolderCount('uncategorized', '未分类', 1);
   await openRunDetails();
-  await expect(runDetails.getByText('第 1 步 整理（本地）', { exact: true })).toBeVisible();
-  await expect(runDetails.getByText('第 2 步 画面', { exact: true })).toBeVisible();
-  await expect(runDetails.getByText('第 2 步 自动归类', { exact: true })).toBeVisible();
+  await expect(runDetails.getByText('本地整理', { exact: true })).toBeVisible();
+  await expect(runDetails.getByText('画面分析', { exact: true })).toBeVisible();
+  await expect(runDetails.getByText('自动归类', { exact: true })).toBeVisible();
   await page.screenshot({ path: path.join(evidence, 'material-understanding.png'), fullPage: true });
 
   // 人工纠正 AI 归类后，文件夹计数按结果变化；这次写入不经过模型。
@@ -353,6 +371,7 @@ try {
   await page.getByTestId('material-details-open').click();
   await page.getByLabel('素材内容说明', { exact: true }).fill('人工说明始终保留。');
   await page.getByRole('button', { name: '保存素材说明', exact: true }).click();
+  await closeSavedMaterialDetails(page);
   await expect.poll(async () => (await noteNamed('G1_')).profile?.origin).toBe('manual');
   const manualId = (await noteNamed('G1_')).profile.id;
   await expect(page.getByTestId('material-details-status')).toHaveText('已保存片段与说明');
@@ -418,8 +437,7 @@ try {
   await aiModel.selectOption(providerB.id);
   const completedAnalysisId = saved.items.find(item => item.sourceName === completedName).analysis.id;
   const beforeRetryStop = calls.length;
-  await page.getByRole('button', { name: '分析素材', exact: true }).click();
-  await expect.poll(async () => (await notes()).run.state, { timeout: 30_000 }).toBe('completed');
+  await runAnalysisToCompletion();
   saved = await notes();
   const retried = saved.items.find(item => item.sourceName === stoppedName);
   assert(retried.analysis, '继续只补停止项的画面');
@@ -431,10 +449,15 @@ try {
   const retryCalls = calls.slice(beforeRetryStop);
   assert.equal(retryCalls.filter(call => call.kind === 'vision').length, 1);
   assert.equal(retryCalls.find(call => call.kind === 'vision').sourceName, stoppedName);
-  assert.equal(retryCalls.filter(call => call.kind === 'review').length, 2,
-    '补分析项和停止前已完成的整段初判都补首尾复核');
+  for (const kind of ['coarse', 'head_review', 'tail_review']) {
+    const completedSources = new Set(calls.slice(beforeStopRun).filter(call => call.kind === kind).map(call => call.sourceName));
+    assert.deepEqual(completedSources, new Set([completedName, stoppedName, ...initial.items.map(item => item.sourceName)]),
+      `新增素材和切换提供方后的既有素材均以选定模型完成 ${kind}`);
+  }
   assert.equal(saved.items.find(item => item.sourceName.includes('G1_')).analysis.id, g1InitialAnalysisId);
-  assert.equal(saved.items.find(item => item.sourceName.includes('G1_')).profile.id, manualId);
+  const revisedProfile = saved.items.find(item => item.sourceName.includes('G1_')).profile;
+  assert(revisedProfile.manualFields.includes('description'), '后续分析保留人工说明字段');
+  assert.equal((await viewNamed('G1_')).descriptionOrigin, 'manual');
   assert.equal(saved.items.find(item => item.sourceName.includes('G1_')).profile.content.description, '人工说明始终保留。');
   assert.equal((await inputs()).scripts.rows[0].bodyText, '人工修订保留的脚本。');
 
@@ -449,13 +472,12 @@ try {
   const voiceCallsBefore = calls.length;
   await openImportTools();
   await expect(page.getByRole('button', { name: '分析素材', exact: true })).toBeEnabled();
-  await page.getByRole('button', { name: '分析素材', exact: true }).click();
-  await expect.poll(async () => (await notes()).run.state, { timeout: 30_000 }).toBe('completed');
+  await runAnalysisToCompletion();
   saved = await notes();
   const voiceCalls = calls.slice(voiceCallsBefore);
   assert.equal(voiceCalls.filter(call => call.kind === 'vision').length, 1, '口播需要补视觉观察');
   assert.equal(voiceCalls.find(call => call.kind === 'vision').sourceName, 'VO2_口播_“来”.mp4');
-  assert.equal(voiceCalls.filter(call => call.kind === 'review').length, 1, '口播的视觉整段初判也补首尾复核');
+  assert.equal(voiceCalls.filter(call => ['coarse', 'head_review', 'tail_review'].includes(call.kind)).length, 0, '口播按 ASR 正式台词定边界');
   assert.equal(voiceCalls.filter(call => call.kind === 'speech').length, 1);
   assert(saved.run.providers.vision, '口播视觉观察使用显式选择的支持视觉模型');
   const voiceNote = saved.items.find(item => item.sourceName === 'VO2_口播_“来”.mp4');
@@ -466,10 +488,10 @@ try {
   assert.equal(voiceNote.speech.outUs, 2_200_000);
   assert(voiceNote.analysis, '口播也落盘视觉观察/用途');
   assert(voiceNote.folders.includes('speech_opening'));
-  assert.equal(voiceView.usableInUs, voiceNote.speech.inUs, '有效起点取实际原声');
+  assert.equal(voiceView.usableInUs, 720_000, '首词 1.2 秒前保留半秒气口，向内对齐到 25fps 帧');
   assert.equal(voiceView.usableOutUs, voiceNote.speech.outUs, '有效终点取实际原声');
   await selectAsset('VO2_口播_“来”.mp4');
-  await expect(page.getByTestId('material-effective-range')).toHaveText(/有效 1(?:\.0)?–2\.2 秒/);
+  await expect(page.getByTestId('material-effective-range')).toHaveText(/有效 0\.72–2\.2 秒/);
   await page.getByTestId('material-details-open').click();
   await expect(page.getByText(/原声清洗：1(?:\.0)?\s*–\s*2(?:\.2)? 秒/)).toBeVisible();
   await page.getByRole('button', { name: '关闭片段说明', exact: true }).click();
@@ -479,8 +501,7 @@ try {
   await openImportTools();
   await expect(page.getByRole('button', { name: '分析素材', exact: true })).toBeEnabled();
   const beforeCachedRun = calls.length;
-  await page.getByRole('button', { name: '分析素材', exact: true }).click();
-  await expect.poll(async () => (await notes()).run.state, { timeout: 30_000 }).toBe('completed');
+  await runAnalysisToCompletion();
   saved = await notes();
   assert.equal(calls.length, beforeCachedRun, '全缓存运行不得调用外部服务');
   assert.equal(saved.run.providers.vision, null);
@@ -525,24 +546,27 @@ try {
   // 清掉故障后重试整池只补七条失败素材。
   visionFailures.clear();
   const beforeFailureRetry = calls.length;
-  await page.getByRole('button', { name: '分析素材', exact: true }).click();
-  await expect.poll(async () => (await notes()).run.state, { timeout: 30_000 }).toBe('completed');
+  await runAnalysisToCompletion();
   saved = await notes();
   for (const filename of failureNames) {
     assert(saved.items.find(item => item.sourceName === filename)?.analysis, `${filename} 重试后应补齐`);
   }
   assert.equal(saved.run.errors.length, 0);
   assert.equal(calls.slice(beforeFailureRetry).filter(call => call.kind === 'vision').length, 7);
-  assert.equal(calls.slice(beforeFailureRetry).filter(call => call.kind === 'review').length, 7,
-    '重试成功的整段初判都补首尾复核');
+  for (const kind of ['coarse', 'head_review', 'tail_review']) {
+    assert.deepEqual(calls.slice(beforeFailureRetry).filter(call => call.kind === kind).map(call => call.sourceName).sort(),
+      [...failureNames].sort(), `七条失败素材各补一次 ${kind}`);
+  }
 
+  const profileBeforeRestart = (await noteNamed('G1_')).profile;
   const callCount = calls.length;
   await stop(); await start();
   await page.goto(taskUrl, { waitUntil: 'networkidle' });
   const reopened = await notes();
   const reopenedG1 = reopened.items.find(item => item.sourceName.includes('G1_'));
   assert.equal(reopenedG1.analysis.id, g1InitialAnalysisId);
-  assert.equal(reopenedG1.profile.id, manualId);
+  assert.equal(reopenedG1.profile.id, profileBeforeRestart.id);
+  assert(reopenedG1.profile.manualFields.includes('description'));
   assert.equal(reopenedG1.profile.content.description, '人工说明始终保留。');
   assert.deepEqual(reopenedG1.folders, ['pain_opening']);
   assert.equal(reopened.items.find(item => item.sourceName === stoppedName).classification.status, 'manual');
@@ -590,7 +614,7 @@ try {
 } catch (error) {
   if (page) {
     await page.screenshot({ path: path.join(evidence, 'failure.png'), fullPage: true }).catch(() => {});
-    fs.writeFileSync(path.join(evidence, 'failure.txt'), `${String(error)}\n${await page.locator('body').innerText().catch(() => '')}\n${JSON.stringify(calls)}`);
+    fs.writeFileSync(path.join(evidence, 'failure.txt'), `${String(error)}\n${await page.locator('body').innerText().catch(() => '')}\n${JSON.stringify(calls)}\n${JSON.stringify(fixtureErrors)}`);
   }
   throw error;
 } finally {

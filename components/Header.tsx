@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { Icon } from '@/components/ui/Icon';
 import ThemeToggle from '@/components/ThemeToggle';
@@ -15,6 +15,9 @@ const readDesktopShellOnServer = () => false;
 export default function Header() {
   const [showStopConfirm, setShowStopConfirm] = useState(false);
   const [stopping, setStopping] = useState(false);
+  const stopDialogRef = useRef<HTMLDialogElement>(null);
+  const stopTitleId = useId();
+  const stopDescriptionId = useId();
   // In the shell, stopping the service also takes the application down, so the
   // copy must not tell the user to close the window themselves.
   const isDesktop = useSyncExternalStore(
@@ -26,6 +29,14 @@ export default function Header() {
   useEffect(() => window.desktopBridge?.onQuitRequested?.(() => {
     setShowStopConfirm(true);
   }), []);
+
+  useEffect(() => {
+    const dialog = stopDialogRef.current;
+    if (!showStopConfirm || !dialog) return;
+    // The top layer keeps quit confirmation above the workbench and its preview.
+    dialog.showModal();
+    return () => dialog.close();
+  }, [showStopConfirm]);
 
   const handleStop = async () => {
     setStopping(true);
@@ -41,60 +52,66 @@ export default function Header() {
   };
 
   return (
-    <header className="toolbar h-12 gap-5 px-6 text-sm">
-      <Link href="/" className="font-semibold tracking-tight text-ink transition-colors hover:text-accent">
-        实拍混剪
-      </Link>
-      <nav className="ml-auto flex items-center gap-4">
-        <Link href="/" className="text-ink-secondary transition-colors hover:text-ink">实拍任务</Link>
-        <Link href="/settings" className="text-ink-secondary transition-colors hover:text-ink">辅助 AI 设置</Link>
-        <ThemeToggle />
-        <button
-          onClick={() => setShowStopConfirm(true)}
-          className="icon-btn text-ink-tertiary hover:text-fail"
-          title="停止服务"
-          aria-label="停止服务"
-        >
-          <Icon name="power" size={16} />
-        </button>
-      </nav>
+    <>
+      <header className="toolbar h-12 gap-5 px-6 text-sm">
+        <Link href="/" className="font-semibold tracking-tight text-ink transition-colors hover:text-accent">
+          实拍混剪
+        </Link>
+        <nav className="ml-auto flex items-center gap-4">
+          <Link href="/" className="text-ink-secondary transition-colors hover:text-ink">实拍任务</Link>
+          <Link href="/settings" className="text-ink-secondary transition-colors hover:text-ink">辅助 AI 设置</Link>
+          <ThemeToggle />
+          <button
+            onClick={() => setShowStopConfirm(true)}
+            className="icon-btn text-ink-tertiary hover:text-fail"
+            title="停止服务"
+            aria-label="停止服务"
+          >
+            <Icon name="power" size={16} />
+          </button>
+        </nav>
+      </header>
 
       {showStopConfirm && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/30 p-4 backdrop-blur-sm">
-          <div className="card w-full max-w-sm p-6 shadow-[0_20px_60px_rgba(0,0,0,.18)]">
-            <h3 className="mb-2 text-lg font-semibold text-ink">{isDesktop ? '停止服务并退出' : '停止服务'}</h3>
-            {isDesktop ? (
-              <p className="mb-4 text-sm text-ink-secondary">
-                确定要停止工作台服务吗？服务停止后应用会自动退出，后台任务会一并结束；已持久化的任务可在下次启动后恢复。
+        <dialog ref={stopDialogRef} aria-labelledby={stopTitleId} aria-describedby={stopDescriptionId}
+          className="card fixed inset-0 m-auto max-h-[calc(100%_-_2rem)] w-[calc(100%_-_2rem)] max-w-sm overflow-y-auto p-6 text-ink shadow-[0_20px_60px_rgba(0,0,0,.18)] backdrop:bg-black/30 backdrop:backdrop-blur-sm"
+          onCancel={event => {
+            event.preventDefault();
+            if (!stopping) setShowStopConfirm(false);
+          }}
+          onKeyDown={event => event.stopPropagation()}
+        >
+          <h3 id={stopTitleId} className="mb-2 text-lg font-semibold text-ink">{isDesktop ? '停止服务并退出' : '停止服务'}</h3>
+          {isDesktop ? (
+            <p id={stopDescriptionId} className="mb-4 text-sm text-ink-secondary">
+              确定要停止工作台服务吗？服务停止后应用会自动退出，后台任务会一并结束；已持久化的任务可在下次启动后恢复。
+            </p>
+          ) : (
+            <>
+              <p id={stopDescriptionId} className="mb-2 text-sm text-ink-secondary">
+                确定要停止工作台服务吗？停止后需重新运行启动脚本（
+                <code className="rounded bg-surface-subtle px-1 font-mono text-xs">start.command</code>）才能再次使用。
               </p>
-            ) : (
-              <>
-                <p className="mb-2 text-sm text-ink-secondary">
-                  确定要停止工作台服务吗？停止后需重新运行启动脚本（
-
-                  <code className="rounded bg-surface-subtle px-1 font-mono text-xs">start.command</code>）才能再次使用。
-                </p>
-                <p className="mb-4 text-xs text-ink-tertiary">
-                  或直接在终端按 <kbd className="rounded bg-surface-subtle px-1 font-mono">Ctrl+C</kbd>
-                </p>
-              </>
-            )}
-            <div className="flex justify-end gap-3">
-              <button onClick={() => setShowStopConfirm(false)} className="btn-secondary btn-sm" disabled={stopping}>
-                取消
-              </button>
-              <button onClick={handleStop} disabled={stopping} className="btn-danger btn-sm">
-                {stopping ? '关闭中…' : isDesktop ? '确定关闭并退出' : '确定关闭'}
-              </button>
-            </div>
-            {stopping && (
-              <p className="mt-3 text-center text-xs text-ok">
-                {isDesktop ? '服务已关闭，应用即将退出…' : '服务已关闭，可关闭此窗口'}
+              <p className="mb-4 text-xs text-ink-tertiary">
+                或直接在终端按 <kbd className="rounded bg-surface-subtle px-1 font-mono">Ctrl+C</kbd>
               </p>
-            )}
+            </>
+          )}
+          <div className="flex justify-end gap-3">
+            <button onClick={() => setShowStopConfirm(false)} className="btn-secondary btn-sm" disabled={stopping}>
+              取消
+            </button>
+            <button onClick={handleStop} disabled={stopping} className="btn-danger btn-sm">
+              {stopping ? '关闭中…' : isDesktop ? '确定关闭并退出' : '确定关闭'}
+            </button>
           </div>
-        </div>
+          {stopping && (
+            <p className="mt-3 text-center text-xs text-ok">
+              {isDesktop ? '服务已关闭，应用即将退出…' : '服务已关闭，可关闭此窗口'}
+            </p>
+          )}
+        </dialog>
       )}
-    </header>
+    </>
   );
 }

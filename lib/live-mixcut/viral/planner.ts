@@ -17,7 +17,7 @@
  * - 按份次轮转处理，排不满规矩的份少出并写明原因。
  */
 import {
-  estimateSeconds, naturalCompare, round1, usableSecondsOf,
+  estimateSeconds, naturalCompare, platformVoiceLines, round1, usableSecondsOf, voiceLineText,
 } from './common.ts';
 import { pairOverlap, VIRAL_OVERLAP_WARN_PCT } from './overlap.ts';
 import { type FormulaMaterialFolder } from '../formula/material-folders.ts';
@@ -126,17 +126,12 @@ interface SkipPlan {
   reason: string;
 }
 
-const voiceLineOf = (item: ViralMaterialItem): string | null => {
-  const line = item.voiceReference?.text ?? item.voLine;
-  return typeof line === 'string' && line.trim() ? line.trim() : null;
-};
-
 /**
  * 只有真的能提供引用文本的口播素材才按口播镜头排；
  * 口播判断为真、但确认没有可用原声的素材仍可作为画面使用。
  */
 const isVoiceOverItem = (item: ViralMaterialItem): boolean =>
-  item.voiceOver && voiceLineOf(item) !== null;
+  item.voiceOver && voiceLineText(item) !== null;
 
 const itemPlatformOk = (item: ViralMaterialItem, platform: ViralPlatform): boolean =>
   item.platforms.length === 0 || item.platforms.includes(platform);
@@ -235,7 +230,7 @@ function groupHasVoiceOverLine(group: ShotGroup, phrase: string): boolean {
   const target = normalizeVoiceOverText(phrase);
   if (!target) return false;
   return group.items.some(item => {
-    const line = voiceLineOf(item);
+    const line = voiceLineText(item);
     return line !== null && normalizeVoiceOverText(line) === target;
   });
 }
@@ -254,11 +249,6 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
     fixedPicksByKey.set(`${fixed.scriptId}#${fixed.copy}#${fixed.lineIndex}`, fixed);
   }
 
-  const voPhrases = Array.from(
-    new Set(groupList.filter(group => group.isVo)
-      .flatMap(group => group.items.map(voiceLineOf))
-      .filter((line): line is string => Boolean(line))),
-  );
   const declaredVoLines = input.voLines ?? [];
   const voNoteByLine = new Map<string, string>();
   for (const note of input.voNotes ?? []) {
@@ -267,7 +257,7 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
   }
 
   /** 这一行是不是逐字写着某句口播台词；是的话返回台词原句。 */
-  const resolveVoiceOverLine = (line: ViralCopyLine): string | null => {
+  const resolveVoiceOverLine = (line: ViralCopyLine, voPhrases: readonly string[]): string | null => {
     const normalizedLine = normalizeVoiceOverText(line.text);
     if (!normalizedLine) return null;
     const explicit = line.voIndex !== null && line.voIndex !== undefined ? declaredVoLines[line.voIndex] : undefined;
@@ -334,7 +324,8 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
   function planOneFilm(scriptItem: ViralScriptDraft, scriptIndex: number, copy: number): FilmPlan | SkipPlan | null {
     const lines = scriptItem.lines;
     if (!lines.length) return null;
-    const lineVoPhrases = lines.map(resolveVoiceOverLine);
+    const platformPhrases = platformVoiceLines(input.materials, scriptItem.platform);
+    const lineVoPhrases = lines.map(line => resolveVoiceOverLine(line, platformPhrases));
     const nonVoCount = lineVoPhrases.filter(phrase => phrase === null).length;
     // 同一文案的几份最多共用一半非口播镜头；1 行的文案就是 0，两份不能共用。
     const sameLimit = Math.floor(nonVoCount / 2);
@@ -516,7 +507,7 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
               candidate =>
                 candidate.isVo &&
                 candidate.items.some(item => {
-                  const line = voiceLineOf(item);
+                  const line = voiceLineText(item);
                   return line !== null && normalizeVoiceOverText(line) === phraseKey;
                 }) &&
                 groupPlatformOk(candidate, scriptItem.platform) &&
@@ -530,7 +521,7 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
               candidate =>
                 candidate.isVo &&
                 candidate.items.some(item => {
-                  const line = voiceLineOf(item);
+                  const line = voiceLineText(item);
                   return line !== null && normalizeVoiceOverText(line) === phraseKey;
                 }) &&
                 groupPlatformOk(candidate, scriptItem.platform),

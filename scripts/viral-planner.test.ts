@@ -300,6 +300,16 @@ const flags = (film: ViralPlannedFilm): ViralPlannerFlag[] => film.slots.flatMap
   assert.ok(limited.skipped[0].reason.includes('口播'), '写明是口播文件不够');
 }
 
+{
+  const phrase = '看看这张沙发。';
+  const result = planned({
+    materials: [material('P1'), voMaterial('VO1', phrase, ['小红书'])],
+    scripts: [script('A', '淘宝信息流', [line(0, phrase)]), script('B', '小红书', [line(0, phrase)])],
+    rankings: [ranking('A', [[0, [['P1', 10]]]]), ranking('B', [[0, []]])],
+  });
+  assert.deepEqual(result.films.map(codes), [['P1'], ['VO1']], '配音文案和其他平台台词相同时仍用本平台画面');
+}
+
 // ---------- 7. 开场镜头全批不重复；开场用完就少出一份 ----------
 
 {

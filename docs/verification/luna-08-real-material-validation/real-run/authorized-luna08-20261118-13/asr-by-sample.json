@@ -1,0 +1,543 @@
+{
+  "version": "luna08-asr-run/1",
+  "samples": {
+    "S01": [
+      {
+        "id": "a998bf4d-e75a-4fdd-9392-896afe4c54b7",
+        "contentFingerprint": "sha256:832f22995ce02d72a494c8f3e6c84ed3480b9878ef8f26e866e9f06e90979841",
+        "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+        "mediaDurationUs": 9020000,
+        "status": "transcribed",
+        "transcript": {
+          "text": "嗯。我像个呆子。嗯",
+          "words": [
+            {
+              "text": "嗯",
+              "startUs": 740000,
+              "endUs": 900000
+            },
+            {
+              "text": "我",
+              "startUs": 1540000,
+              "endUs": 1940000
+            },
+            {
+              "text": "像",
+              "startUs": 2060000,
+              "endUs": 2180000
+            },
+            {
+              "text": "个",
+              "startUs": 2220000,
+              "endUs": 2460000
+            },
+            {
+              "text": "呆",
+              "startUs": 2620000,
+              "endUs": 2740000
+            },
+            {
+              "text": "子",
+              "startUs": 3020000,
+              "endUs": 3260000
+            },
+            {
+              "text": "嗯",
+              "startUs": 8720000,
+              "endUs": 8800000
+            }
+          ],
+          "transcriptionIdentity": {
+            "adapterVersion": "volc-flash-asr/1",
+            "model": "volc.seedasr.auc",
+            "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+          }
+        },
+        "transcriptSha256": "070c5a454cad6f034bb5d8090758f33d5c124f7b9695ac83fc146b0fa1e19313",
+        "createdAt": "2026-11-17T16:59:45.896Z"
+      }
+    ],
+    "S02": [
+      {
+        "id": "24a9332c-e609-4561-ad89-0c9af1af1e2e",
+        "contentFingerprint": "sha256:cb8a5ca0875a728f18635c9bf900177d533e324189281cffbc50460584527608",
+        "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+        "mediaDurationUs": 8723197,
+        "status": "no_speech",
+        "transcript": {
+          "text": "",
+          "words": [],
+          "noSpeech": {
+            "provider": "volc",
+            "statusCode": "20000003",
+            "transcriptionIdentity": {
+              "adapterVersion": "volc-flash-asr/1",
+              "model": "volc.seedasr.auc",
+              "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+            }
+          },
+          "transcriptionIdentity": {
+            "adapterVersion": "volc-flash-asr/1",
+            "model": "volc.seedasr.auc",
+            "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+          }
+        },
+        "transcriptSha256": "513990ec170ee049372364fc53ab227423bab9aec1b277188f4f1669f83aa3d6",
+        "createdAt": "2026-11-17T16:59:46.819Z"
+      }
+    ],
+    "S03": [
+      {
+        "id": "92f053d1-d12e-46ae-8833-9b5265db438c",
+        "contentFingerprint": "sha256:8f57d9303f2d720d0ad3e345a8904ce7ece1227e830de9ed15bad35a51486e31",
+        "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+        "mediaDurationUs": 9427528,
+        "status": "transcribed",
+        "transcript": {
+          "text": "会噉样嘅。我哋边个舐嘢啊？",
+          "words": [
+            {
+              "text": "会",
+              "startUs": 630000,
+              "endUs": 790000
+            },
+            {
+              "text": "噉",
+              "startUs": 790000,
+              "endUs": 910000
+            },
+            {
+              "text": "样",
+              "startUs": 910000,
+              "endUs": 1030000
+            },
+            {
+              "text": "嘅",
+              "startUs": 1110000,
+              "endUs": 1190000
+            },
+            {
+              "text": "我",
+              "startUs": 7110000,
+              "endUs": 7230000
+            },
+            {
+              "text": "哋",
+              "startUs": 7230000,
+              "endUs": 7310000
+            },
+            {
+              "text": "边",
+              "startUs": 7350000,
+              "endUs": 7470000
+            },
+            {
+              "text": "个",
+              "startUs": 7470000,
+              "endUs": 7590000
+            },
+            {
+              "text": "舐",
+              "startUs": 7670000,
+              "endUs": 7710000
+            },
+            {
+              "text": "嘢",
+              "startUs": 7830000,
+              "endUs": 7950000
+            },
+            {
+              "text": "啊",
+              "startUs": 7990000,
+              "endUs": 8110000
+            }
+          ],
+          "transcriptionIdentity": {
+            "adapterVersion": "volc-flash-asr/1",
+            "model": "volc.seedasr.auc",
+            "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+          }
+        },
+        "transcriptSha256": "117a6f626a260678e7311fe935e87f26f56a6f800c01dc8affb29077d83a7ae2",
+        "createdAt": "2026-11-17T16:59:47.901Z"
+      }
+    ],
+    "S04": [
+      {
+        "id": "6388afac-66c4-452a-819c-6caafb09e4d1",
+        "contentFingerprint": "sha256:e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e",
+        "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+        "mediaDurationUs": 7287256,
+        "status": "no_speech",
+        "transcript": {
+          "text": "",
+          "words": [],
+          "noSpeech": {
+            "provider": "volc",
+            "statusCode": "20000003",
+            "transcriptionIdentity": {
+              "adapterVersion": "volc-flash-asr/1",
+              "model": "volc.seedasr.auc",
+              "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+            }
+          },
+          "transcriptionIdentity": {
+            "adapterVersion": "volc-flash-asr/1",
+            "model": "volc.seedasr.auc",
+            "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+          }
+        },
+        "transcriptSha256": "513990ec170ee049372364fc53ab227423bab9aec1b277188f4f1669f83aa3d6",
+        "createdAt": "2026-11-17T16:59:48.537Z"
+      }
+    ],
+    "S05": [
+      {
+        "id": "ff703a7a-875a-479d-b1c8-1d9b12d09b24",
+        "contentFingerprint": "sha256:2e2250d6bc978da739c4c8f33faf190edb96e80329c8a62747775c2ef56a29da",
+        "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+        "mediaDurationUs": 7680000,
+        "status": "transcribed",
+        "transcript": {
+          "text": "三二一开始。这沙发啊，看着像一万块的，其实你猜多少钱？好，OK。",
+          "words": [
+            {
+              "text": "三",
+              "startUs": 630000,
+              "endUs": 910000
+            },
+            {
+              "text": "二",
+              "startUs": 950000,
+              "endUs": 1350000
+            },
+            {
+              "text": "一",
+              "startUs": 1350000,
+              "endUs": 1670000
+            },
+            {
+              "text": "开",
+              "startUs": 1670000,
+              "endUs": 1950000
+            },
+            {
+              "text": "始",
+              "startUs": 1950000,
+              "endUs": 2150000
+            },
+            {
+              "text": "这",
+              "startUs": 2710000,
+              "endUs": 3070000
+            },
+            {
+              "text": "沙",
+              "startUs": 3070000,
+              "endUs": 3270000
+            },
+            {
+              "text": "发",
+              "startUs": 3270000,
+              "endUs": 3390000
+            },
+            {
+              "text": "啊",
+              "startUs": 3390000,
+              "endUs": 3550000
+            },
+            {
+              "text": "看",
+              "startUs": 3590000,
+              "endUs": 3750000
+            },
+            {
+              "text": "着",
+              "startUs": 3750000,
+              "endUs": 3830000
+            },
+            {
+              "text": "像",
+              "startUs": 3830000,
+              "endUs": 4030000
+            },
+            {
+              "text": "一",
+              "startUs": 4030000,
+              "endUs": 4230000
+            },
+            {
+              "text": "万",
+              "startUs": 4230000,
+              "endUs": 4390000
+            },
+            {
+              "text": "块",
+              "startUs": 4390000,
+              "endUs": 4550000
+            },
+            {
+              "text": "的",
+              "startUs": 4550000,
+              "endUs": 4830000
+            },
+            {
+              "text": "其",
+              "startUs": 4910000,
+              "endUs": 5110000
+            },
+            {
+              "text": "实",
+              "startUs": 5110000,
+              "endUs": 5230000
+            },
+            {
+              "text": "你",
+              "startUs": 5230000,
+              "endUs": 5430000
+            },
+            {
+              "text": "猜",
+              "startUs": 5430000,
+              "endUs": 5630000
+            },
+            {
+              "text": "多",
+              "startUs": 5630000,
+              "endUs": 5790000
+            },
+            {
+              "text": "少",
+              "startUs": 5790000,
+              "endUs": 5910000
+            },
+            {
+              "text": "钱",
+              "startUs": 5910000,
+              "endUs": 6110000
+            },
+            {
+              "text": "好",
+              "startUs": 6630000,
+              "endUs": 6750000
+            },
+            {
+              "text": "OK",
+              "startUs": 6870000,
+              "endUs": 7590000
+            }
+          ],
+          "transcriptionIdentity": {
+            "adapterVersion": "volc-flash-asr/1",
+            "model": "volc.seedasr.auc",
+            "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+          }
+        },
+        "transcriptSha256": "81602d18acc045030de6c36a13b8f7216050bb729c19e90828be542c5eaacfa5",
+        "createdAt": "2026-11-17T16:59:49.632Z"
+      }
+    ],
+    "S06": [
+      {
+        "id": "be3cdf81-d9c9-4f3f-b1f6-d48d06692662",
+        "contentFingerprint": "sha256:de378ecf0138529ef209f875a816bea79510405ab071f7f83885c5d77e35024e",
+        "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+        "mediaDurationUs": 6720000,
+        "status": "transcribed",
+        "transcript": {
+          "text": "三二一开始。买沙发踩过坑的，先别划走。OK.",
+          "words": [
+            {
+              "text": "三",
+              "startUs": 480000,
+              "endUs": 760000
+            },
+            {
+              "text": "二",
+              "startUs": 800000,
+              "endUs": 1200000
+            },
+            {
+              "text": "一",
+              "startUs": 1200000,
+              "endUs": 1520000
+            },
+            {
+              "text": "开",
+              "startUs": 1520000,
+              "endUs": 1800000
+            },
+            {
+              "text": "始",
+              "startUs": 1800000,
+              "endUs": 1960000
+            },
+            {
+              "text": "买",
+              "startUs": 2280000,
+              "endUs": 2560000
+            },
+            {
+              "text": "沙",
+              "startUs": 2560000,
+              "endUs": 2840000
+            },
+            {
+              "text": "发",
+              "startUs": 2840000,
+              "endUs": 3000000
+            },
+            {
+              "text": "踩",
+              "startUs": 3120000,
+              "endUs": 3280000
+            },
+            {
+              "text": "过",
+              "startUs": 3280000,
+              "endUs": 3520000
+            },
+            {
+              "text": "坑",
+              "startUs": 3520000,
+              "endUs": 3720000
+            },
+            {
+              "text": "的",
+              "startUs": 3720000,
+              "endUs": 3960000
+            },
+            {
+              "text": "先",
+              "startUs": 4040000,
+              "endUs": 4240000
+            },
+            {
+              "text": "别",
+              "startUs": 4240000,
+              "endUs": 4440000
+            },
+            {
+              "text": "划",
+              "startUs": 4480000,
+              "endUs": 4640000
+            },
+            {
+              "text": "走",
+              "startUs": 4640000,
+              "endUs": 4920000
+            },
+            {
+              "text": "OK",
+              "startUs": 6170000,
+              "endUs": 6690000
+            }
+          ],
+          "transcriptionIdentity": {
+            "adapterVersion": "volc-flash-asr/1",
+            "model": "volc.seedasr.auc",
+            "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+          }
+        },
+        "transcriptSha256": "d8f818a373077cb7f7bf62a37a75d660e59a5269de2b22eaa7724273a04ef33d",
+        "createdAt": "2026-11-17T16:59:51.115Z"
+      }
+    ],
+    "S07": [
+      {
+        "id": "22d8102e-50d1-49be-861d-d4852a9c40ff",
+        "contentFingerprint": "sha256:164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f",
+        "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+        "mediaDurationUs": 6720000,
+        "status": "transcribed",
+        "transcript": {
+          "text": "正在选客厅沙发的，这条看完能省3000。",
+          "words": [
+            {
+              "text": "正",
+              "startUs": 1840000,
+              "endUs": 2040000
+            },
+            {
+              "text": "在",
+              "startUs": 2040000,
+              "endUs": 2240000
+            },
+            {
+              "text": "选",
+              "startUs": 2240000,
+              "endUs": 2440000
+            },
+            {
+              "text": "客",
+              "startUs": 2480000,
+              "endUs": 2640000
+            },
+            {
+              "text": "厅",
+              "startUs": 2640000,
+              "endUs": 2800000
+            },
+            {
+              "text": "沙",
+              "startUs": 2840000,
+              "endUs": 3040000
+            },
+            {
+              "text": "发",
+              "startUs": 3040000,
+              "endUs": 3120000
+            },
+            {
+              "text": "的",
+              "startUs": 3120000,
+              "endUs": 3400000
+            },
+            {
+              "text": "这",
+              "startUs": 3480000,
+              "endUs": 3680000
+            },
+            {
+              "text": "条",
+              "startUs": 3680000,
+              "endUs": 3880000
+            },
+            {
+              "text": "看",
+              "startUs": 3880000,
+              "endUs": 4040000
+            },
+            {
+              "text": "完",
+              "startUs": 4040000,
+              "endUs": 4240000
+            },
+            {
+              "text": "能",
+              "startUs": 4240000,
+              "endUs": 4480000
+            },
+            {
+              "text": "省",
+              "startUs": 4480000,
+              "endUs": 4680000
+            },
+            {
+              "text": "3000",
+              "startUs": 4720000,
+              "endUs": 5200000
+            }
+          ],
+          "transcriptionIdentity": {
+            "adapterVersion": "volc-flash-asr/1",
+            "model": "volc.seedasr.auc",
+            "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+          }
+        },
+        "transcriptSha256": "a258fc9504124556a2b9bd1f40689c3e946c67f60f2bbc1e4b653a4d8aa4600e",
+        "createdAt": "2026-11-17T16:59:52.158Z"
+      }
+    ]
+  }
+}

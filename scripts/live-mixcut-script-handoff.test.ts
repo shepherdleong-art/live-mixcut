@@ -259,6 +259,17 @@ try {
         }
         if (kind === 'draft') {
           const platform = String(payload.platform ?? '');
+          if (!(payload.voiceOverLines as unknown[]).length) {
+            return {
+              title: '看看沙发皮面', coverTitleParts: { primary: '沙发怎么挑', secondary: '看皮面' },
+              note: '用产品全景开场，再配皮面细节。',
+              segments: [
+                { label: '钩子', text: '想给客厅换沙发？', refs: [] },
+                { label: '卖点', text: '看这张沙发的半青皮。', refs: [1] },
+                { label: '逼单', text: '点下方链接看看。', refs: [] },
+              ],
+            };
+          }
           const hook = platform === '小红书' ? VO2_PLANNED : M1_SPEECH;
           const body = platform === '小红书'
             ? [
@@ -436,7 +447,7 @@ try {
   assert.equal(JSON.stringify(readFormulaInputs(db, 'p', batch).scripts?.rows ?? []), beforeChange,
     '已确认脚本的编号公式和文案不被后续资料修改改写');
 
-  // 真正启动前仍检查空池、画面分析、平台素材和原声引用；用途为空本身不拦。
+  // 真正启动前仍检查空池、画面分析和平台素材；可用画面不需要搭配口播。
   const writeInput = {
     platformCounts: { 淘宝信息流: 1 },
     durations: { 淘宝信息流: 15 },
@@ -481,7 +492,7 @@ try {
     /「淘宝信息流」没有可用素材/,
   );
 
-  const noVoiceBatch = createBatchProduction(db, 'p', '缺原声引用', undefined, { planningMode: 'formula' });
+  const noVoiceBatch = createBatchProduction(db, 'p', '纯配音', undefined, { planningMode: 'formula' });
   const visualOnlyAsset = await video('P9');
   const visualOnly = registerFormulaAssetBinding(db, 'p', noVoiceBatch, {
     assetId: visualOnlyAsset,
@@ -497,10 +508,24 @@ try {
     },
     provider: { id: 'fixture-vision', name: '可控画面', model: 'fixture-vision/1' },
   });
-  await assert.rejects(
-    () => startViralWriteRun(db, 'p', noVoiceBatch, writeInput, makeTextModel([]) as never),
-    /「淘宝信息流」没有可用原声引用/,
-  );
+  registerFormulaAssetBinding(db, 'p', noVoiceBatch, { assetId: p1Asset, sourcePath: p1.sourcePath });
+  registerFormulaAssetBinding(db, 'p', noVoiceBatch, { assetId: p3Asset, sourcePath: p3.sourcePath });
+  const visualCalls: Array<Record<string, unknown>> = [];
+  const visualWrite = await startViralWriteRun(db, 'p', noVoiceBatch,
+    { ...writeInput, durations: { 淘宝信息流: 5 } }, makeTextModel(visualCalls) as never);
+  assert.equal(visualWrite.run?.counts.ready, 1, JSON.stringify(visualWrite.run?.errors));
+  const visualDrafts = visualCalls.filter(call => call.kind === 'draft');
+  assert.equal(visualDrafts.length, 1, '无口播不触发首稿重写');
+  assert.deepEqual(visualDrafts[0]?.voiceOverLines, []);
+  assert.match(JSON.stringify(visualDrafts[0]?.rules), /整篇写成配音文案/);
+  assert.equal(visualCalls.some(call => call.kind === 'vo'), false);
+  assert.ok(visualWrite.scripts[0]!.lines.every(line => !line.isVoiceOver && line.voIndex === null));
+  const visualReview = await scheduleViralReview(db, 'p', noVoiceBatch, { model: makeRankingModel() as never });
+  const visualFilm = visualReview.films.find(film => film.status === 'planned');
+  assert.ok(visualFilm, '无口播也能排出编号公式');
+  assert.equal(visualFilm.slots.length, 3);
+  assert.ok(visualFilm.slots.every(slot => slot.pick !== 'vo'));
+  assert.equal((await confirmViralScripts(db, 'p', noVoiceBatch)).created, true);
 
   // 外来脚本表缺号：保留公式顺序，明确缺号，不用新 M 编号顶替。
   const index = getFormulaMaterialIndex(db, 'p', batch);

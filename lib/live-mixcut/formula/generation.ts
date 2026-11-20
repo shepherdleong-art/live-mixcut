@@ -12,6 +12,7 @@ import { getFormulaMaterialIndex } from './material-bindings.ts';
 import { readFormulaMaterialNotes } from './material-notes.ts';
 import { formulaMaterialAnalysisGap } from './material-analysis.ts';
 import { formulaVoiceoverSpeechGap } from './speech-cache.ts';
+import { readSavedFormulaScriptLineMap } from './script-rewrite.ts';
 import { readFormulaScriptScope } from './analysis-scope.ts';
 import { resolveFormulaProductionResources } from './production-options.ts';
 import { checkFormulaMusicSelection, selectFormulaMusicPool } from './settings-music.ts';
@@ -90,6 +91,12 @@ function captureInput(db: Database.Database, projectId: string, batchId: string,
   if (choices.stale) throw new BatchDomainError('conflict', '脚本已修订，请重新核对单镜头指定或清除旧指定后再生成');
   if (choices.rotationStale) throw new BatchDomainError('conflict', '候选可用区间已修改，请重新批准轮换候选后再生成');
   const selected = new Set(view.saved.settings.selections.map(item => item.key));
+  for (const script of view.scripts.filter(row => selected.has(row.key))) {
+    const map = readSavedFormulaScriptLineMap(db, view.saved.scriptsSessionId, script.key);
+    if (map?.lines.some(line => line.pendingShot)) {
+      throw new BatchDomainError('conflict', `脚本 ${script.scriptNumber} 还有待配镜的句子，请先配镜或调整选择`);
+    }
+  }
   const external = readFormulaExternalNarrations(db, projectId, batchId).items.filter(item => selected.has(item.scriptKey) && item.saved?.audio);
   if (external.some(item => item.stale)) throw new BatchDomainError('conflict', '脚本文案已变化，请重新导入并确认外部配音，或移除旧配音');
   if (external.length && view.saved.settings.production.audio.mode !== 'narration') throw new BatchDomainError('conflict', '外部整篇配音须使用统一配音模式；其他模式请先移除外部配音');

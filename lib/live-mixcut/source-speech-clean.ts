@@ -10,6 +10,14 @@ import { normalizeSpeechText } from './scheduling/text.ts';
 
 export const SOURCE_SPEECH_CLEAN_METHOD = 'source-speech-clean/1' as const;
 
+/**
+ * 有效片段口播入点额外保留的开场气口。
+ *
+ * 人工标注显示：正式台词第一个词前通常还有 0.4–0.55 秒的气口／预卷，
+ * 只留 0.2 秒会把入点切在句子起音上。该余量只用于有效片段，排片仍用 0.2 秒。
+ */
+export const BOUNDARY_SPEECH_HEAD_MARGIN_US = 500_000;
+
 export interface SourceSpeechInput {
   text: string;
   words: SchedulingWord[];
@@ -167,13 +175,18 @@ export function cleanSourceSpeech(input: SourceSpeechInput): CleanedSourceSpeech
 export function cleanedSourceSpeechRange(
   cleaned: CleanedSourceSpeech,
   bounds: { startUs: number; endUs: number },
+  margins: { headUs?: number; tailUs?: number } = {},
 ): { inUs: number; outUs: number } | null {
   if (cleaned.removedAll || !cleaned.words.length
     || !Number.isSafeInteger(bounds.startUs) || !Number.isSafeInteger(bounds.endUs)
     || bounds.startUs < 0 || bounds.endUs <= bounds.startUs) return null;
+  const headMarginUs = margins.headUs ?? SPEECH_MARGIN_US;
+  const tailMarginUs = margins.tailUs ?? SPEECH_MARGIN_US;
+  if (!Number.isSafeInteger(headMarginUs) || headMarginUs < 0
+    || !Number.isSafeInteger(tailMarginUs) || tailMarginUs < 0) return null;
   const headLimit = cleaned.headCutEndUs ?? bounds.startUs;
   const tailLimit = cleaned.tailCutStartUs ?? bounds.endUs;
-  const inUs = Math.max(bounds.startUs, headLimit, cleaned.startUs - SPEECH_MARGIN_US);
-  const outUs = Math.min(bounds.endUs, tailLimit, cleaned.endUs + SPEECH_MARGIN_US);
+  const inUs = Math.max(bounds.startUs, headLimit, cleaned.startUs - headMarginUs);
+  const outUs = Math.min(bounds.endUs, tailLimit, cleaned.endUs + tailMarginUs);
   return outUs > inUs ? { inUs, outUs } : null;
 }

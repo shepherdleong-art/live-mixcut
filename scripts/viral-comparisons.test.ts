@@ -299,11 +299,16 @@ try {
   assert.equal(view.voiceLines[0]?.pointId, null);
   assert.equal(view.voiceLines[1]?.requiresDecision, false);
   assert.equal(view.voiceLines[1]?.pointId, pointIds1[2]);
-  // 界面按口播台词合并：显示文件名里的台词，点开看原声；「要你定」排前面。
+  // 界面按计划台词合并，每个原片保留身份；两段素材转写相同也能分别核对。
   assert.deepEqual(view.voiceLineGroups, [
-    { line: '养猫三年，我终于敢买真皮沙发了。', takes: ['养猫三年我终于敢买真皮沙发了'], requiresDecision: true,
+    { line: '养猫三年，我终于敢买真皮沙发了。', takes: [
+      { assetId: purple, logicalCode: 'VO1', fileName: vo1.sourceName, text: '养猫三年我终于敢买真皮沙发了', detailsRevision: 0 },
+    ], requiresDecision: true,
       suggests: ['暗示不怕猫抓，卖点库里没有防猫抓的说法'] },
-    { line: '买皮沙发踩过坑的，先别划走。', takes: ['买皮沙发踩过坑的先别划走'], requiresDecision: false, suggests: [] },
+    { line: '买皮沙发踩过坑的，先别划走。', takes: [
+      { assetId: brown, logicalCode: 'VO2', fileName: vo2.sourceName, text: '买皮沙发踩过坑的先别划走', detailsRevision: 0 },
+      { assetId: teal, logicalCode: 'VO3', fileName: vo3.sourceName, text: '买皮沙发踩过坑的先别划走', detailsRevision: 0 },
+    ], requiresDecision: false, suggests: [] },
   ]);
   const voiceCached = await comparisons.reviewVoiceLinesAgainstSellingPoints(db, 'p', batch,
     { libraryId: library1.id, model: textModel, signal: new AbortController().signal });
@@ -479,10 +484,11 @@ try {
   assert.deepEqual(oldLibraryView.sellingPointMaterials.result?.matches.map(match => match.pointId), [pointIds1[0]]);
   assert.equal(oldLibraryView.voiceLineReview.result?.lines.length, 2);
 
-  // 15. 口播台词合并（工单 13）：同一句台词拍了几条只列一次，点开看原声；
-  // 文件名没写台词的原声自成一句；「要你定」排前面，几条原声说法不同的都留下。
-  const take = (line: string, plannedLine: string | null, requiresDecision = false, suggests = '') =>
-    ({ line, plannedLine, pointId: null, requiresDecision, suggests });
+  // 15. 计划台词按标点空白归并。没有计划台词时按转写归并，「要你定」优先。
+  const take = (text: string, plannedLine: string | null, requiresDecision = false, suggests = '') => ({
+    take: { assetId: text, logicalCode: 'VO1', fileName: '原片.mp4', text, detailsRevision: 0 },
+    plannedLine, requiresDecision, suggests,
+  });
   assert.deepEqual(comparisons.groupViralVoiceLines([
     take('这是我们家爆款PS866钢琴键沙发好停', '这款是我们家的 PS866 钢琴键沙发。'),
     take('买沙发踩过坑的先别划走', '买皮沙发踩过坑的，先别划走。'),
@@ -492,7 +498,7 @@ try {
     take('养猫三年啊我终于敢买真皮沙发了', '养猫三年，我终于敢买真皮沙发了。', true, '暗示不怕猫抓'),
     take('真皮沙发难打理那是十年前的事了', '真皮沙发难打理？那是十年前的事了。', true, '暗示好打理'),
     take('养猫三年我终于敢买真皮沙发', '养猫三年，我终于敢买真皮沙发了。', true, '暗示耐抓'),
-  ]), [
+  ]).map(group => ({ ...group, takes: group.takes.map(item => item.text) })), [
     { line: '养猫三年，我终于敢买真皮沙发了。', requiresDecision: true, suggests: ['暗示不怕猫抓', '暗示耐抓'],
       takes: ['养猫三年我终于敢买真皮沙发了', '养猫三年啊我终于敢买真皮沙发了', '养猫三年我终于敢买真皮沙发'] },
     { line: '真皮沙发难打理？那是十年前的事了。', requiresDecision: true, suggests: ['暗示好打理'],
@@ -502,6 +508,17 @@ try {
     { line: '买皮沙发踩过坑的，先别划走。', requiresDecision: false, suggests: [], takes: ['买沙发踩过坑的先别划走'] },
     { line: '没写台词的原声', requiresDecision: false, suggests: [], takes: ['没写台词的原声'] },
   ]);
+
+  const { saveFormulaMaterialDetails } = await import('../lib/live-mixcut/formula/material-details.ts');
+  const firstTake = view.voiceLineGroups.flatMap(group => group.takes).find(item => item.assetId === brown)!;
+  const saved = await saveFormulaMaterialDetails(db, 'p', batch, {
+    assetId: firstTake.assetId, voiceOver: { expectedRevision: firstTake.detailsRevision, value: false },
+  });
+  const corrected = comparisons.readViralComparisonsView(db, 'p', batch, { libraryId: library1.id });
+  assert.equal(corrected.materialRevision, saved.revision);
+  assert.deepEqual(corrected.voiceLineGroups.find(group => group.line === '买皮沙发踩过坑的，先别划走。')
+    ?.takes.map(item => item.assetId), [teal], '同一句台词的另一条原片还可独立核对');
+  assert(catalogModule.readViralMaterialCatalog(db, 'p', batch).items.some(item => item.assetId === brown && !item.voiceOver));
 
   console.log('viral-comparisons: 对照结果、编号过滤、缓存、换模型不算过期、重新对照、跳过与自动对照、口播台词合并通过');
 } finally {

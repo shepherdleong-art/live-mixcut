@@ -23,7 +23,7 @@ try {
   const deadline = Date.now() + 60_000;
   server = spawn(process.execPath, ['server.js'], {
     cwd: path.resolve('.next/standalone'),
-    env: { ...process.env, CREATIVE_STUDIO_DATA_ROOT: root, CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE: '1', NEXT_TELEMETRY_DISABLED: '1', HOSTNAME: '127.0.0.1', PORT: String(port) },
+    env: { ...process.env, LIVE_MIXCUT_DATA_ROOT: root, CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE: '1', NEXT_TELEMETRY_DISABLED: '1', HOSTNAME: '127.0.0.1', PORT: String(port) },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   server.stdout.on('data', () => {});
@@ -47,7 +47,30 @@ try {
   await page.getByTestId('new-live-mixcut-editor').fill('验收');
   await page.getByTestId('create-live-mixcut-button').click();
   await page.waitForURL(/\/live-mixcut\/[^/]+$/);
-  await page.getByText('批次列表', { exact: true }).waitFor();
+  const taskUrl = page.url();
+  const materialStep = page.getByRole('button', { name: '准备素材', exact: true });
+  const taskListLink = page.getByRole('link', { name: '返回任务列表', exact: true });
+  const batchOverview = page.getByRole('button', { name: '批次概览', exact: true });
+  const openBatchOverview = async () => {
+    await expect(batchOverview).toHaveAttribute('aria-expanded', 'false');
+    await batchOverview.click();
+    await expect(batchOverview).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByText('批次列表', { exact: true })).toBeVisible();
+  };
+  await expect(materialStep).toHaveAttribute('aria-current', 'step');
+  assert.deepEqual({
+    returnToTaskList: await taskListLink.isVisible(),
+    openBatchOverview: await batchOverview.isVisible(),
+  }, { returnToTaskList: true, openBatchOverview: true }, '准备素材应提供返回任务列表与批次管理入口');
+  await taskListLink.click();
+  await page.waitForURL(`${origin}/`);
+  await page.locator(`a[href="${new URL(taskUrl).pathname}"]`).first().click();
+  await expect(materialStep).toHaveAttribute('aria-current', 'step');
+  await openBatchOverview();
+  await batchOverview.click();
+  await expect(page.getByRole('button', { name: '新建批次', exact: true })).toBeHidden();
+  await openBatchOverview();
+  console.log('PASS 第一步返回任务列表并重新打开任务，批次概览可展开和收起');
   const batch = name => page.locator('[data-testid^="live-mixcut-batch-"]').filter({ hasText: name });
   const select = name => batch(name).locator('button').first();
 
@@ -65,7 +88,8 @@ try {
   await page.getByRole('button', { name: '创建', exact: true }).click();
   await expect(select('空白方案')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('[data-testid^="live-mixcut-batch-"]')).toHaveCount(3);
-  console.log('PASS 新建空白批次');
+  await expect(materialStep).toHaveAttribute('aria-current', 'step');
+  console.log('PASS 第一步新建空白批次');
 
   await page.getByRole('searchbox', { name: '搜索批次' }).fill('第二组');
   await expect(page.locator('[data-testid^="live-mixcut-batch-"]')).toHaveCount(1);
@@ -73,6 +97,7 @@ try {
   await page.getByRole('searchbox', { name: '搜索批次' }).fill('');
   await expect(select('第二组方案')).toHaveAttribute('aria-pressed', 'true');
   await page.reload({ waitUntil: 'networkidle' });
+  await openBatchOverview();
   await expect(select('第二组方案')).toHaveAttribute('aria-pressed', 'true');
   console.log('PASS 搜索、切换与刷新记忆');
 
@@ -95,6 +120,9 @@ try {
     assert(archivedResponse.ok);
   }
   await page.reload({ waitUntil: 'networkidle' });
+  await page.setViewportSize({ width: 760, height: 800 });
+  await expect(taskListLink).toBeInViewport();
+  await openBatchOverview();
   await expect(page.getByRole('button', { name: /归档批次/ })).toHaveCount(1);
   page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: /归档批次/ }).click({ force: true });
@@ -106,7 +134,6 @@ try {
   console.log('PASS 归档最后一个批次后仍可新建空白批次');
   assert.deepEqual(errors, []);
   assert.deepEqual(invalidRequests, []);
-  await page.screenshot({ path: '/tmp/live-mixcut-batches-acceptance.png', fullPage: true });
   console.log('live mixcut batches browser acceptance passed');
 } finally {
   if (browser) await browser.close();

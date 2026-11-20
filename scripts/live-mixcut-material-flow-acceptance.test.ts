@@ -31,6 +31,7 @@ const previousSecret = process.env.CREATIVE_STUDIO_DESKTOP_SECRET;
 const previousAsrUrl = process.env.FINAL_EDIT_ALIGNMENT_BASE_URL;
 const previousAsrKey = process.env.FINAL_EDIT_ALIGNMENT_API_KEY;
 const previousAsrModel = process.env.FINAL_EDIT_ALIGNMENT_MODEL;
+process.env.LIVE_MIXCUT_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_DESKTOP = '1';
 process.env.CREATIVE_STUDIO_DESKTOP_SECRET = secret;
@@ -78,7 +79,8 @@ const {
   readVideoEffectiveBoundary, videoEffectiveUsableRanges,
   VIDEO_BOUNDARY_ANALYSIS_METHOD, VIDEO_BOUNDARY_REVIEW_METHOD,
 } = await import('../lib/media-core/adapters/video-analysis.ts');
-const { previewProxyAbsolutePath } = await import('../lib/live-mixcut/asset-preview-proxy.ts');
+const { upsertPreviewProxyRow } = await import('../lib/live-mixcut/preview-proxy/store.ts');
+const { prepareAssetPreviewProxy } = await import('../lib/live-mixcut/preview-proxy/generate.ts');
 
 type Json = Record<string, unknown>;
 interface Project { id: string; batchId: string }
@@ -634,7 +636,7 @@ try {
   assert.equal(linkedSources(sameAssetB).length, 1);
 
   // ---------------------------------------------------------------------------
-  // 6. 预览代理只写受控缓存、Range 播放；正式来源仍是原片。
+  // 6. 预览代理在原片旁准备、Range 播放；正式来源仍是原片。
   // ---------------------------------------------------------------------------
   const voiceHashBefore = await computeFileSha256(voicePath);
   const proxyRootBefore = snapshotDirectory(mediaRoot);
@@ -643,18 +645,20 @@ try {
   assert.equal(proxyResponseOriginal.headers.get('x-preview-source'), 'original');
   assert.equal((await proxyResponseOriginal.arrayBuffer()).byteLength, 100);
 
+  const source = listAssetSources(getDb(), voiceAsset.assetId).find(item => item.sourceKind === 'linked')!;
+  const sidecar = upsertPreviewProxyRow(getDb(), { projectId: project.id, assetId: voiceAsset.assetId,
+    source, contentFingerprint: `sha256:${voiceHashBefore}`, fingerprint: voiceHashBefore });
+  assert.equal((await prepareAssetPreviewProxy(getDb(), project.id, voiceAsset.assetId)).ok, true);
   const proxyPreview = await previewResponse(voiceAsset.assetId);
   assert.equal(proxyPreview.status, 200, `代理预览失败：${proxyPreview.status}`);
   assert.equal(proxyPreview.headers.get('x-preview-source'), 'proxy');
   assert.equal(proxyPreview.headers.get('x-preview-proxy-status'), 'ready');
   const proxyBytes = Buffer.from(await proxyPreview.arrayBuffer());
   assert.ok(proxyBytes.length > 0);
-  const voiceFingerprint = `sha256:${voiceHashBefore}`;
-  const controlledProxy = previewProxyAbsolutePath(voiceAsset.assetId, voiceFingerprint);
-  assert.ok(fs.existsSync(controlledProxy), '代理必须发布到受控缓存');
-  assert.equal(path.relative(mediaRoot, controlledProxy).startsWith('..'), true, '代理绝不能写进原片目录');
-  assert.equal(await computeFileSha256(voicePath), voiceHashBefore, '生成代理不能修改原片内容');
-  assert.deepEqual(snapshotDirectory(mediaRoot), proxyRootBefore, '生成代理不能改变原片目录');
+  const controlledProxy = sidecar.proxyPath;
+  assert.equal(path.dirname(controlledProxy), path.join(path.dirname(voicePath), 'proxy'));
+  assert.equal(await computeFileSha256(voicePath), voiceHashBefore);
+  assert.deepEqual(snapshotDirectory(mediaRoot).filter(row => row.relative !== path.relative(mediaRoot, controlledProxy)), proxyRootBefore);
   const proxyRange = await previewResponse(voiceAsset.assetId, 'bytes=0-99');
   assert.equal(proxyRange.status, 206, '代理也必须支持 Range');
   assert.equal(proxyRange.headers.get('x-preview-source'), 'proxy');

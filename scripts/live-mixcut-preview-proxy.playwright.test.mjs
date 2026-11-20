@@ -1,0 +1,265 @@
+// 生产构建 + 隔离数据根 + 真实 SQLite/媒体；只走公开页面和公共 API。
+// 先 npm run build，再 node scripts/live-mixcut-preview-proxy.playwright.test.mjs。
+// 覆盖批次预览代理：首次导入提示、跳过/开启、逐条状态、优先处理、
+// 单条生成、失败原因与重试、原片离线仍用代理定点保存。
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import net from 'node:net';
+import { spawn, spawnSync } from 'node:child_process';
+import { chromium, expect } from '@playwright/test';
+import ffmpeg from 'ffmpeg-static';
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'live-mixcut-preview-proxy-ui-'));
+const mediaRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'live-mixcut-preview-proxy-media-'));
+const evidence = path.resolve('outputs/verification/preview-proxies');
+fs.mkdirSync(evidence, { recursive: true });
+for (const name of ['failure.txt', 'failure.png']) fs.rmSync(path.join(evidence, name), { force: true });
+assert.ok(fs.existsSync(path.resolve('.next/standalone/server.js')), '请先完成 npm run build');
+
+const socket = net.createServer();
+await new Promise(resolve => socket.listen(0, '127.0.0.1', resolve));
+const port = socket.address().port;
+await new Promise(resolve => socket.close(resolve));
+const origin = `http://127.0.0.1:${port}`;
+let server;
+let browser;
+let page;
+let logs = '';
+
+async function api(url, body, method = 'POST') {
+  const response = await fetch(`${origin}${url}`, body === undefined ? undefined : {
+    method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const value = await response.json();
+  assert(response.ok, `${method} ${url} → ${response.status}: ${JSON.stringify(value)}`);
+  return value;
+}
+
+function makeVideo(filePath, { size, seconds, codec = ['-c:v', 'libx264'] }) {
+  const made = spawnSync(ffmpeg, ['-y', '-f', 'lavfi', '-i', `testsrc2=size=${size}:rate=25`,
+    '-t', String(seconds), ...codec, '-pix_fmt', 'yuv420p', filePath], { encoding: 'utf8', timeout: 120_000 });
+  assert.equal(made.status, 0, made.stderr);
+}
+
+try {
+  server = spawn(process.execPath, ['server.js'], {
+    cwd: path.resolve('.next/standalone'),
+    env: { ...process.env, LIVE_MIXCUT_DATA_ROOT: root, CREATIVE_STUDIO_DATA_ROOT: root,
+      CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE: '1', HOSTNAME: '127.0.0.1', PORT: String(port),
+      NEXT_TELEMETRY_DISABLED: '1' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  server.stdout.on('data', chunk => { logs += chunk; });
+  server.stderr.on('data', chunk => { logs += chunk; });
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
+    if (server.exitCode !== null) throw new Error(`服务退出 ${server.exitCode}: ${logs}`);
+    try { if ((await fetch(origin)).ok) break; } catch { /* 启动中 */ }
+    await new Promise(resolve => setTimeout(resolve, 200));
+  }
+
+  // 三种素材：需要代理的 1080p、可直接播放的 720p、竖屏。
+  const largePath = path.join(mediaRoot, 'M71_展示_整体外观_抖音_无人出镜.mp4');
+  const smallPath = path.join(mediaRoot, 'M72_展示_整体外观_抖音_无人出镜.mp4');
+  const portraitPath = path.join(mediaRoot, 'M73_展示_整体外观_抖音_无人出镜.mp4');
+  // HEVC 原片浏览器不能直放，必定走代理；尺寸不大，便于在无头浏览器里稳定解码。
+  makeVideo(largePath, { size: '960x540', seconds: 1.2,
+    codec: ['-c:v', 'libx265', '-tag:v', 'hvc1', '-x265-params', 'log-level=error'] });
+  makeVideo(smallPath, { size: '1280x720', seconds: 1.2 });
+  makeVideo(portraitPath, { size: '720x1280', seconds: 1.2 });
+
+  browser = await chromium.launch({ headless: true });
+  page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  const pageErrors = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+  await page.goto(origin, { waitUntil: 'networkidle' });
+  await page.getByTestId('new-live-mixcut-store').selectOption('K店');
+  await page.getByTestId('new-live-mixcut-product-code').fill('PROXYUI');
+  await page.getByTestId('new-live-mixcut-editor').fill('代理验收');
+  await page.getByTestId('create-live-mixcut-button').click();
+  await page.waitForURL(/\/live-mixcut\/[^/]+$/);
+  const taskUrl = page.url();
+  const projectId = page.url().split('/').at(-1);
+  const { project } = await api(`/api/live-mixcut/projects/${projectId}`, undefined, 'GET');
+  const batchId = project.batchId;
+  const base = `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula`;
+  const q = `projectId=${encodeURIComponent(projectId)}`;
+  await api(`${base}/imports?${q}`, undefined, 'GET');
+
+  const proxyDialog = page.getByRole('dialog', { name: '预览代理' });
+  const staleRead = Promise.withResolvers();
+  const releaseRead = Promise.withResolvers();
+  const delivered = Promise.withResolvers();
+  const settingsUrl = origin + base + '/preview-proxies?' + q;
+  const holdFirstDialogRead = async route => {
+    if (route.request().method() !== 'GET' || !await proxyDialog.isVisible()) return route.continue();
+    const response = await route.fetch();
+    staleRead.resolve();
+    await releaseRead.promise;
+    await route.fulfill({ response });
+    delivered.resolve();
+  };
+  await page.route(settingsUrl, holdFirstDialogRead);
+  await page.goto(taskUrl, { waitUntil: 'networkidle' });
+  await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles([largePath, smallPath, portraitPath]);
+  await expect.poll(async () => (await api(`${base}/material-view?${q}`, undefined, 'GET')).items.length,
+    { timeout: 40_000 }).toBe(3);
+
+  // 首次导入后自动出现「预览代理」窗口，可以先跳过。
+
+  await expect(proxyDialog).toBeVisible({ timeout: 20_000 });
+  await staleRead.promise;
+  await proxyDialog.getByTestId('preview-proxy-skip').click();
+  await expect.poll(async () => (await api(`${base}/preview-proxies?${q}`, undefined, 'GET')).mode)
+    .toBe('skipped');
+  const savedMode = proxyDialog.getByText('本批次已跳过批量代理', { exact: true });
+  await expect(savedMode).toBeVisible();
+  releaseRead.resolve();
+  await delivered.promise;
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(savedMode).toBeVisible();
+  await page.unroute(settingsUrl, holdFirstDialogRead);
+  await page.screenshot({ path: path.join(evidence, '01-first-run-skipped.png'), fullPage: true });
+  await proxyDialog.getByRole('button', { name: '关闭预览代理窗口' }).click();
+  await expect(proxyDialog).toHaveCount(0);
+
+  // 追加导入不重复弹窗，且按本批次「跳过」处理。
+  await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(largePath);
+  await expect(proxyDialog).toHaveCount(0);
+
+  // 从素材页重新打开代理窗口，开启批量准备。
+  await page.getByTestId('preview-proxy-open').click();
+  await expect(proxyDialog).toBeVisible();
+  await expect(proxyDialog).toContainText('本批次已跳过批量代理');
+  await proxyDialog.getByTestId('preview-proxy-enable').click();
+  await expect.poll(async () => (await api(`${base}/preview-proxies?${q}`, undefined, 'GET')).mode)
+    .toBe('enabled');
+  // 逐条状态到达：需要代理的变可用，720p 直接使用原片。
+  await expect.poll(async () => {
+    const state = await api(`${base}/preview-proxies?${q}`, undefined, 'GET');
+    return state.items.every(item => item.status === 'ready' || item.status === 'not_needed');
+  }, { timeout: 180_000 }).toBe(true);
+  const state = await api(`${base}/preview-proxies?${q}`, undefined, 'GET');
+  const directItems = state.items.filter(item => item.status === 'not_needed');
+  assert(directItems.length >= 1, `720p H.264 应显示可直接使用原片：${JSON.stringify(state.items)}`);
+  const readyItems = state.items.filter(item => item.status === 'ready');
+  assert(readyItems.length >= 1, `1080p 素材应生成代理：${JSON.stringify(state.items)}`);
+  // 浏览器上传的素材托管在 dataRoot 下，代理必须写在该托管副本旁的 proxy 子目录。
+  for (const item of readyItems) {
+    const proxies = [];
+    const walk = directory => {
+      for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+        const absolute = path.join(directory, entry.name);
+        if (entry.isDirectory()) walk(absolute);
+        else if (entry.name === item.proxyFileName) proxies.push(absolute);
+      }
+    };
+    walk(root);
+    assert.equal(proxies.length, 1, `每条原片只保留一份代理：${item.proxyFileName}`);
+    assert.equal(path.basename(path.dirname(proxies[0])), 'proxy', '代理必须写在 proxy 子目录');
+    assert.ok(proxies[0].startsWith(path.join(root, 'storage')), '浏览器上传的代理必须放在托管副本旁');
+  }
+  await page.screenshot({ path: path.join(evidence, '02-proxies-ready.png'), fullPage: true });
+  await proxyDialog.getByRole('button', { name: '关闭预览代理窗口' }).click();
+
+  // 关闭窗口后，从素材库打开素材：时间轴缩略图来自预生成缓存，拖动不新增取帧。
+  const frameRequests = [];
+  page.on('request', request => {
+    if (request.url().includes('/frame?')) frameRequests.push(request.url());
+  });
+  await page.getByRole('button', { name: /^查看素材 M71_/ }).click();
+  await page.getByTestId('material-details-open').click();
+  const details = page.getByRole('dialog', { name: '片段／说明与资料修正' });
+  await expect(details).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('material-range-filmstrip').locator('img')).toHaveCount(8);
+  await expect.poll(async () => page.getByTestId('material-range-filmstrip').locator('img')
+    .evaluateAll(images => images.filter(image => image.naturalWidth > 0).length), { timeout: 30_000 }).toBe(8);
+  // 预览来源与解码播放由 route/媒体测试覆盖；这里只看用户可见的编辑入口已就绪。
+  await expect.poll(() => page.getByTestId('material-range-preview').evaluate(video => video.readyState),
+    { timeout: 20_000 }).toBeGreaterThanOrEqual(2);
+  await expect(page.getByTestId('material-range-filmstrip')).toBeVisible();
+  const track = page.getByTestId('material-range-track');
+  await track.scrollIntoViewIfNeeded();
+  const bounds = await track.boundingBox();
+  assert(bounds);
+  for (const fraction of [0.2, 0.4, 0.6]) {
+    await page.mouse.move(bounds.x + bounds.width * fraction, bounds.y + bounds.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x + bounds.width * (fraction + 0.05), bounds.y + bounds.height / 2, { steps: 5 });
+    await page.mouse.up();
+  }
+  assert.deepEqual(frameRequests, [], '拖动期间不能再发起逐点取帧');
+
+  // 原片离线但代理仍可读：仍能播放、定点和保存。
+  const largeAsset = state.items.find(item => item.status === 'ready');
+  // 先关闭编辑器，只移走这条素材的托管副本（模拟原片离线），再从素材浏览器重新进入。
+  await details.getByRole('button', { name: '关闭片段说明', exact: true }).click();
+  const managedPath = path.join(root, 'storage', 'live-mixcut', 'media', projectId);
+  const managedFiles = fs.readdirSync(managedPath).filter(name => name.endsWith('.mp4'));
+  assert(managedFiles.length >= 1, '托管副本必须存在');
+  // 托管副本按内容指纹命名；逐条试到对应的原片变离线为止。
+  let managedAbsolute = '';
+  for (const name of managedFiles) {
+    const candidate = path.join(managedPath, name);
+    fs.renameSync(candidate, `${candidate}.moved`);
+    const probe = await api(`${base}/preview-proxies?${q}`, undefined, 'GET');
+    if (probe.items.find(item => item.assetId === largeAsset.assetId)?.originalOnline === false) {
+      managedAbsolute = candidate;
+      break;
+    }
+    fs.renameSync(`${candidate}.moved`, candidate);
+  }
+  assert(managedAbsolute, '必须找到这条素材的托管副本');
+  // 刷新页面（模拟重新打开工作台），确认原片离线时代理仍能播放和保存。
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: /^查看素材 M71_/ }).click();
+  await page.getByTestId('material-details-open').click();
+  await expect(details).toBeVisible();
+  await expect(details.getByTestId('material-proxy-offline-original')).toContainText('正在使用代理 · 原片离线',
+    { timeout: 20_000 });
+  // 原片离线时仍能拖动把手修改草稿（只依赖已登记的原片时长，不读原片）。
+  const offlineIn = page.getByRole('slider', { name: '拖动有效片段入点', exact: true });
+  await expect(offlineIn).toBeEnabled({ timeout: 20_000 });
+  await offlineIn.focus();
+  await offlineIn.press('ArrowRight');
+  await offlineIn.press('ArrowRight');
+  const startCode = page.getByTestId('material-range-start-timecode');
+  assert.notEqual(await startCode.textContent(), '00:00.00', '原片离线时仍能调整入点');
+  await page.screenshot({ path: path.join(evidence, '03-proxy-offline.png'), fullPage: true });
+  const saveButton = page.getByRole('button', { name: '保存素材说明', exact: true });
+  await expect(saveButton).toBeEnabled();
+  await saveButton.click();
+  await expect(page.getByTestId('material-details-saved')).toContainText('已保存', { timeout: 20_000 });
+  const savedRange = await api(`${base}/ranges?${q}`, undefined, 'GET');
+  const saved = savedRange.items.find(item => item.assetId === largeAsset.assetId)?.saved;
+  assert(saved && saved.ranges[0].outUs > saved.ranges[0].inUs, '原片离线时保存的范围必须落库');
+  fs.renameSync(`${managedAbsolute}.moved`, managedAbsolute);
+
+  assert.deepEqual(pageErrors, []);
+  fs.writeFileSync(path.join(evidence, 'result.json'), JSON.stringify({
+    passedAt: new Date().toISOString(), projectId, batchId,
+    items: state.items.map(item => ({ assetId: item.assetId, status: item.status, proxyFileName: item.proxyFileName })),
+    savedRange: saved.ranges[0],
+    screenshots: fs.readdirSync(evidence).filter(name => name.endsWith('.png')).sort(),
+  }, null, 2));
+  console.log('preview proxy browser: first-run prompt, skip/enable, per-item status, filmstrip reuse, offline proxy save passed');
+} catch (error) {
+  if (page) {
+    fs.writeFileSync(path.join(evidence, 'failure.txt'), `${error?.stack ?? error}\n\n--- server ---\n${logs}`);
+    await page.screenshot({ path: path.join(evidence, 'failure.png'), fullPage: true }).catch(() => {});
+  }
+  throw error;
+} finally {
+  if (browser) await browser.close().catch(() => {});
+  if (server && server.exitCode === null) {
+    server.kill('SIGTERM');
+    await new Promise(resolve => {
+      const timer = setTimeout(() => { server.kill('SIGKILL'); resolve(); }, 15_000);
+      server.once('exit', () => { clearTimeout(timer); resolve(); });
+    });
+  }
+  try { fs.rmSync(mediaRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch { /* 临时目录留给系统清理 */ }
+  try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch { /* 临时目录留给系统清理 */ }
+}

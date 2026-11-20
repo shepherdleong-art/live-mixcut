@@ -142,7 +142,25 @@ const visualT02 = decideLunaMaterialBoundary({
   speech: { status: 'no_audio_stream' },
 });
 assert.equal(visualT02.status, 'complete');
-assert.deepEqual(visualT02.finalRangeUs, { startUs: 3_400_000, endUs: 7_000_000 });
+assert.deepEqual(visualT02.finalRangeUs, { startUs: 2_400_000, endUs: 7_000_000 },
+  '模型给出明确正式起幅时，入点不再叠加固定 1 秒；出点仍内缩');
+assert.equal(visualT02.facts?.edges.start.offsetUs, 0);
+assert.equal(visualT02.facts?.edges.end.offsetUs, -1_000_000);
+
+// 入点内缩只在复核落到 0 秒边沿时发生；一旦模型给出正时间点，偏移必须是 0，
+// 否则会在已准确定位的正式起幅上再切掉一秒（run 12 的 S04 就是这样丢了 0.97s）。
+for (const endpointUs of [200_000, 800_000, 1_000_000, 2_400_000]) {
+  const positiveHead = decideLunaMaterialBoundary({
+    ...visualEvidence(endpointUs, 7_800_000),
+    voice: { status: 'no', source: 'vision_observation' },
+    plannedLine: null,
+    speech: { status: 'no_audio_stream' },
+  });
+  assert.equal(positiveHead.facts?.edges.start.offsetUs, 0, `入点 ${endpointUs}µs 不应再叠加 1 秒`);
+  assert.equal(positiveHead.finalRangeUs?.startUs, endpointUs, `入点应直接采用 ${endpointUs}µs`);
+  assert.equal(positiveHead.facts?.edges.end.offsetUs, -1_000_000, '出点始终内缩 1 秒');
+  assert.deepEqual(readAutomaticVideoBoundaryFacts({ automaticFacts: positiveHead.facts }).issues, []);
+}
 
 const s02Shaped = decideLunaMaterialBoundary({
   ...visualEvidence(800_000, 7_500_000, 8_720_000),
@@ -155,14 +173,12 @@ const s02Shaped = decideLunaMaterialBoundary({
   speech: { status: 'no_audio_stream' },
 });
 assert.equal(s02Shaped.status, 'complete');
-assert.deepEqual(s02Shaped.finalRangeUs, { startUs: 1_000_000, endUs: 6_500_000 },
-  'a 0.8s head refinement is already covered by the mandatory one-second inset and must not be applied twice');
+assert.deepEqual(s02Shaped.finalRangeUs, { startUs: 800_000, endUs: 6_500_000 },
+  '0.8s 的入点细化直接作为正式起幅，不再叠加固定 1 秒；出点仍内缩');
 assert.equal(s02Shaped.facts?.startReview.endpointUs, 800_000,
   'the raw head-review endpoint remains preserved for audit');
-assert.equal(s02Shaped.facts?.edges.start.basisUs, 0,
-  'the deterministic guard uses the video edge as the basis after collapsing the redundant trim');
-assert.match(s02Shaped.warnings.join('\n'), /强制 1 秒内缩/);
-assert.match(s02Shaped.warnings.join('\n'), /原始复核值保留/);
+assert.equal(s02Shaped.facts?.edges.start.basisUs, 800_000);
+assert.equal(s02Shaped.facts?.edges.start.offsetUs, 0);
 
 const clearSetupTrim = decideLunaMaterialBoundary({
   ...visualEvidence(1_200_000, 7_500_000, 8_720_000),
@@ -172,10 +188,8 @@ const clearSetupTrim = decideLunaMaterialBoundary({
 });
 assert.equal(clearSetupTrim.status, 'complete');
 assert.equal(clearSetupTrim.facts?.edges.start.basisUs, 1_200_000);
-assert.deepEqual(clearSetupTrim.finalRangeUs, { startUs: 2_200_000, endUs: 6_500_000 },
-  'a clear 1.2s setup trim remains governed by its endpoint review');
-assert.doesNotMatch(clearSetupTrim.warnings.join('\n'), /强制 1 秒内缩/,
-  'the redundant-head-trim guard must not rewrite clear setup trims');
+assert.deepEqual(clearSetupTrim.finalRangeUs, { startUs: 1_200_000, endUs: 6_500_000 },
+  '明确 1.2s 的入点复核直接作为正式起幅，不再叠加固定 1 秒');
 
 const directShortHeadTrim = decideLunaMaterialBoundary({
   ...visualEvidence(900_000, 7_500_000, 8_720_000),
@@ -183,9 +197,8 @@ const directShortHeadTrim = decideLunaMaterialBoundary({
   plannedLine: null,
   speech: { status: 'no_audio_stream' },
 });
-assert.deepEqual(directShortHeadTrim.finalRangeUs, { startUs: 1_000_000, endUs: 6_500_000 },
-  'the redundant-head-trim guard must remain active for direct model endpoint reviews');
-assert.match(directShortHeadTrim.warnings.join('\n'), /强制 1 秒内缩/);
+assert.deepEqual(directShortHeadTrim.finalRangeUs, { startUs: 900_000, endUs: 6_500_000 },
+  '不足 1 秒的入点细化也直接采用，不折叠回 0 秒再统一内缩');
 
 const inconsistentBoundedHead = decideLunaMaterialBoundary({
   ...visualEvidence(0, 7_500_000, 8_720_000),
@@ -246,8 +259,9 @@ const s05 = decideLunaMaterialBoundary({
 });
 assert.equal(s05.status, 'complete');
 assert.equal(s05.route, 'speech_asr');
-assert.deepEqual(s05.finalRangeUs, { startUs: 2_510_000, endUs: 6_310_000 });
-assert.deepEqual(s05.renderRangeUs, { startUs: 2_520_000, endUs: 6_280_000 });
+assert.deepEqual(s05.finalRangeUs, { startUs: 2_210_000, endUs: 6_310_000 },
+  '口播入点保留 0.5 秒开场气口，出点仍留 0.2 秒');
+assert.deepEqual(s05.renderRangeUs, { startUs: 2_240_000, endUs: 6_280_000 });
 assert.equal(s05.facts?.asr.cleaned?.text, '这沙发啊看着像一万块的其实你猜多少钱');
 assert.equal(s05.facts?.edges.start.source, 'asr_cleaned');
 assert.equal(s05.facts?.edges.end.source, 'asr_cleaned');
@@ -255,7 +269,7 @@ assert.deepEqual(readAutomaticVideoBoundaryFacts({ automaticFacts: s05.facts }).
 assert.deepEqual(videoEffectiveUsableRanges({
   automaticFacts: s05.facts!,
   status: 'automatic',
-  startUs: 2_520_000,
+  startUs: 2_240_000,
   endUs: 6_280_000,
   evidence: {
     startReason: '', endReason: '', startEvidence: [], endEvidence: [],
@@ -264,7 +278,7 @@ assert.deepEqual(videoEffectiveUsableRanges({
   raw: null,
   corrections: [],
 }),
-  [{ startUs: 2_520_000, endUs: 6_280_000, qualityScore: 1 }],
+  [{ startUs: 2_240_000, endUs: 6_280_000, qualityScore: 1 }],
   '取段用 renderRangeUs，不改变 finalRangeUs 的冻结实验值');
 
 const s06 = decideLunaMaterialBoundary({
@@ -285,7 +299,8 @@ const s06 = decideLunaMaterialBoundary({
   ], 6_720_000),
   plannedLine: '买皮沙发踩过坑的，先别划走。',
 });
-assert.deepEqual(s06.finalRangeUs, { startUs: 2_080_000, endUs: 5_120_000 }, '计划台词与 ASR 不一致时仍用实际原声');
+assert.deepEqual(s06.finalRangeUs, { startUs: 1_960_000, endUs: 5_120_000 },
+  '计划台词与 ASR 不一致时仍用实际原声；入点被“三二一开始”清洗终点夹住，不越过口令');
 assert.equal(s06.facts?.asr.cleaned?.text, '买沙发踩过坑的先别划走');
 
 const s07 = decideLunaMaterialBoundary({
@@ -308,9 +323,10 @@ const s07 = decideLunaMaterialBoundary({
   ], 6_720_000),
   plannedLine: '正在选客厅沙发的，这条看完能省三千。',
 });
-assert.deepEqual(s07.finalRangeUs, { startUs: 1_640_000, endUs: 5_400_000 },
-  '没有 321/OK 的口播仍只按 ASR 加减 0.2 秒');
-assert.deepEqual(s07.renderRangeUs, { startUs: 1_640_000, endUs: 5_400_000 });
+assert.deepEqual(s07.finalRangeUs, { startUs: 1_340_000, endUs: 5_400_000 },
+  '没有 321/OK 的口播仍按 ASR 取段：入点前 0.5 秒气口、出点后 0.2 秒');
+assert.deepEqual(s07.renderRangeUs, { startUs: 1_360_000, endUs: 5_400_000 },
+  '渲染范围向内对齐到完整 25 fps 帧');
 assert.equal(s07.facts?.asr.cleaned?.text, '正在选客厅沙发的这条看完能省3000');
 
 assert.equal(formulaLunaVoice('yes', 'audio').source, 'audio',
@@ -337,7 +353,7 @@ const speechVisualConflict = decideLunaMaterialBoundary({
   },
   plannedLine: '正在选客厅沙发的，这条看完能省三千。',
 });
-assert.deepEqual(speechVisualConflict.finalRangeUs, { startUs: 1_640_000, endUs: 5_400_000 },
+assert.deepEqual(speechVisualConflict.finalRangeUs, { startUs: 1_340_000, endUs: 5_400_000 },
   '视觉冲突只提示，不截断正式 ASR 台词');
 assert.match(speechVisualConflict.warnings.join('\n'), /视觉范围冲突/);
 
@@ -439,10 +455,10 @@ const endOnlyWithRedundantHead = decideLunaMaterialBoundary({
     endpointUs: 800_000,
   },
 });
-assert.deepEqual(endOnlyWithRedundantHead.finalRangeUs, { startUs: 1_000_000, endUs: 8_400_000 },
-  'the redundant head guard also applies when only the tail is command-controlled');
-assert.equal(endOnlyWithRedundantHead.facts?.edges.start.basisUs, 0);
-assert.match(endOnlyWithRedundantHead.warnings.join('\n'), /强制 1 秒内缩/);
+assert.deepEqual(endOnlyWithRedundantHead.finalRangeUs, { startUs: 800_000, endUs: 8_400_000 },
+  '只有出点受口令控制时，入点同样直接采用复核给出的正式起幅');
+assert.equal(endOnlyWithRedundantHead.facts?.edges.start.basisUs, 800_000);
+assert.equal(endOnlyWithRedundantHead.facts?.edges.start.offsetUs, 0);
 
 const ordinaryWords = decideLunaMaterialBoundary(commandSpeech(
   '好舒服。OK。准备开始。',
@@ -689,8 +705,8 @@ const paddedToVideoEnd = decideLunaMaterialBoundary({
     reference: asrReference,
   },
 });
-assert.deepEqual(paddedToVideoEnd.finalRangeUs, { startUs: 800_000, endUs: 8_000_000 },
-  'ASR 尾余量夹在真实视频流内，不伸进更长音轨');
+assert.deepEqual(paddedToVideoEnd.finalRangeUs, { startUs: 500_000, endUs: 8_000_000 },
+  'ASR 头尾余量夹在真实视频流内，不伸进更长音轨');
 
 const wordOutsideVideo = decideLunaMaterialBoundary({
   ...evidence,

@@ -19,6 +19,7 @@ const secret = '{{SECRET_9f21kq7m}}';
 const previousRoot = process.env.CREATIVE_STUDIO_DATA_ROOT;
 const previousDesktop = process.env.CREATIVE_STUDIO_DESKTOP;
 const previousSecret = process.env.CREATIVE_STUDIO_DESKTOP_SECRET;
+process.env.LIVE_MIXCUT_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_DESKTOP = '1';
 process.env.CREATIVE_STUDIO_DESKTOP_SECRET = secret;
@@ -254,7 +255,7 @@ try {
   assert.equal(sourceOf(identityAssetId)!.health, 'changed', '内容变化来源必须标记 changed');
 
   // ---------------------------------------------------------------------------
-  // 3. 受控缓存预览代理：只写 dataRoot 缓存，原片目录/哈希不变，Range 可拖动。
+  // 3. 开启单条代理后可按 Range 播放，生成前浏览不会启动旧版受控转码。
   // ---------------------------------------------------------------------------
   const {
     ensureAssetPreviewProxy,
@@ -283,6 +284,15 @@ try {
     '未生成且无失败、无活动租约时必须报告 pending',
   );
 
+  const waiting = await previewRoutes.GET(previewRequest(proxyAssetId), { params: Promise.resolve({ assetId: proxyAssetId }) });
+  assert.equal(waiting.status, 503);
+  assert.equal(waiting.headers.get('x-preview-proxy-status'), 'pending');
+  const { upsertPreviewProxyRow } = await import('../lib/live-mixcut/preview-proxy/store.ts');
+  const { prepareAssetPreviewProxy } = await import('../lib/live-mixcut/preview-proxy/generate.ts');
+  const sidecar = upsertPreviewProxyRow(getDb(), { projectId: project.id, assetId: proxyAssetId,
+    source: proxySource, contentFingerprint: `sha256:${proxyHashBefore}`, fingerprint: proxyHashBefore });
+  const prepared = await prepareAssetPreviewProxy(getDb(), project.id, proxyAssetId);
+  assert.ok(prepared.ok, prepared.reason);
   const proxyResponse = await previewRoutes.GET(previewRequest(proxyAssetId), {
     params: Promise.resolve({ assetId: proxyAssetId }),
   });
@@ -293,15 +303,12 @@ try {
   const proxyBytes = Buffer.from(await proxyResponse.arrayBuffer());
   assert.ok(proxyBytes.length > 0);
 
-  // 从真实缓存目录反查唯一文件，确认路径受控且原片目录没有衍生物。
   const previewCacheRoot = path.join(root, 'storage', 'live-mixcut', 'cache', 'previews');
-  const cachedProxyFiles = snapshotDirectory(previewCacheRoot);
-  assert.equal(cachedProxyFiles.length, 1, `代理缓存只能有一个受控文件：${JSON.stringify(cachedProxyFiles)}`);
-  const cachedProxyAbsolute = path.join(previewCacheRoot, cachedProxyFiles[0].relative);
-  assert.ok(fs.existsSync(cachedProxyAbsolute));
-  assert.equal(path.relative(mediaRoot, cachedProxyAbsolute).startsWith('..'), true, '代理绝不能写进原片目录');
-  assert.equal(await computeFileSha256(proxyPath), proxyHashBefore, '生成代理不能修改原片内容');
-  assert.deepEqual(snapshotDirectory(mediaRoot), mediaRootBefore, '原片目录不能出现代理、转码或任何衍生物');
+  assert.equal(fs.existsSync(previewProxyAbsolutePath(proxyAssetId, proxyHashBefore)), false);
+  const cachedProxyAbsolute = sidecar.proxyPath;
+  assert.equal(path.dirname(cachedProxyAbsolute), path.join(mediaRoot, 'proxy'));
+  assert.equal(await computeFileSha256(proxyPath), proxyHashBefore);
+  assert.deepEqual(snapshotDirectory(mediaRoot).filter(row => !row.relative.startsWith(`proxy${path.sep}`)), mediaRootBefore);
 
   const proxyStat = fs.statSync(cachedProxyAbsolute);
   const proxyRange = await previewRoutes.GET(previewRequest(proxyAssetId, { range: 'bytes=0-99' }), {
@@ -476,7 +483,7 @@ try {
   const offlineProxyPreview = await previewRoutes.GET(previewRequest(proxyAssetId), {
     params: Promise.resolve({ assetId: proxyAssetId }),
   });
-  assert.notEqual(offlineProxyPreview.status, 200, '原片离线时不能借代理返回成功预览');
+  assert.notEqual(offlineProxyPreview.status, 200, '只有旧缓存时不能冒充就绪的新代理');
   fs.renameSync(proxiedAway, proxyPath);
   await verifyAssetSources(getDb(), proxyAssetId);
   assert.equal(sourceOf(proxyAssetId)!.health, 'healthy', '原片回到同一路径后恢复健康');

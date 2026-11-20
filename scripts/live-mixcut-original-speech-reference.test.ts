@@ -110,7 +110,7 @@ try {
   assert.equal((await checkBatchProductionReadiness(options)).available, true);
   const appliedVersions = readLiveMixcutAppliedVersions(db);
   assert.ok(appliedVersions.includes(17), '原始口播资料表采用追加迁移 v17');
-  assert.equal(appliedVersions.at(-1), 19, 'Luna 阶段与绑定事实采用追加迁移 v19');
+  assert(appliedVersions.includes(19), 'Luna 阶段与绑定事实采用追加迁移 v19');
 
   let colorCursor = 0x202020;
   async function video(name: string, withAudio: boolean, seconds = 3): Promise<string> {

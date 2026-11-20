@@ -21,21 +21,21 @@ assert.deepEqual(result.samples.map(item => item.finalRangeUs), [
   { startUs: 1_000_000, endUs: 6_550_000 },
   { startUs: 1_000_000, endUs: 7_800_000 },
   { startUs: 1_000_000, endUs: 5_500_000 },
-  { startUs: 2_510_000, endUs: 6_310_000 },
-  { startUs: 2_080_000, endUs: 5_120_000 },
-  { startUs: 1_640_000, endUs: 5_400_000 },
+  { startUs: 2_210_000, endUs: 6_310_000 },
+  { startUs: 1_960_000, endUs: 5_120_000 },
+  { startUs: 1_340_000, endUs: 5_400_000 },
 ]);
 assert.deepEqual(result.samples.map(item => item.renderRangeUs), [
   { startUs: 1_000_000, endUs: 6_800_000 },
   { startUs: 1_000_000, endUs: 6_520_000 },
   { startUs: 1_000_000, endUs: 7_800_000 },
   { startUs: 1_000_000, endUs: 5_480_000 },
-  { startUs: 2_520_000, endUs: 6_280_000 },
-  { startUs: 2_080_000, endUs: 5_120_000 },
-  { startUs: 1_640_000, endUs: 5_400_000 },
+  { startUs: 2_240_000, endUs: 6_280_000 },
+  { startUs: 1_960_000, endUs: 5_120_000 },
+  { startUs: 1_360_000, endUs: 5_400_000 },
 ]);
 assert.deepEqual(result.samples.map(item => item.fullOutputFrames), [
-  145, 138, 170, 112, 94, 76, 94,
+  145, 138, 170, 112, 101, 79, 101,
 ]);
 assert.deepEqual(result.samples.map(item => item.route), [
   'non_speech_visual_inset',

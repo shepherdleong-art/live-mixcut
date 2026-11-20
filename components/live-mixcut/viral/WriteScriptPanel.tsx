@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { VIRAL_PLATFORMS, VIRAL_DEFAULT_DURATIONS, type ViralPlatform } from '@/lib/live-mixcut/viral/platforms';
 import { estimateViralWriteRun, VIRAL_WRITE_MAX_COPIES_PER_SCRIPT } from '@/lib/live-mixcut/viral/write-estimate';
 import { getFormulaMaterialFolderSaveManager } from '@/components/live-mixcut/formula/material-folder-save';
+import { useFormulaMaterialUsage } from '@/components/live-mixcut/formula/use-material-usage';
+import type { ViralWriteReadiness } from '@/lib/live-mixcut/viral/copy-run';
 
 /** 和 copy-run.ts / write-estimate.ts 对齐的最小视图；界面只读这里用到的字段。 */
 interface WritePointView { id: string; title: string; checked: boolean; hasFootage: boolean | null }
@@ -30,10 +32,7 @@ interface ScriptView {
   template: { entryId: string | null; name: string; title: string };
 }
 interface Overview {
-  readiness: {
-    ok: boolean; messages: string[]; materialCount: number; missingAnalysis: number;
-    missingSpeech: number; checkedPoints: number; usableTemplates: number; voiceLineCount: number;
-  };
+  readiness: ViralWriteReadiness;
   sellingPoints: { points: WritePointView[]; checked: number };
   material: { total: number; voiceLines: string[]; groups: Array<{ group: string; count: number }> };
   defaults: { platformCounts: Record<string, number>; durations: Record<string, number>; copies: number };
@@ -68,10 +67,12 @@ function statusText(status: ScriptView['status']): string {
  * 写脚本面板（工单 07）：设置写多少、看预估、开始/停止/继续/重试，已写列表。
  * 挂在 ViralScriptPanel 的 write-script 槽位里；卖点勾选由 05 的面板负责。
  */
-export default function WriteScriptPanel({ projectId, batchId, readOnly, aiModelId, onModelLock }: {
+export default function WriteScriptPanel({ projectId, batchId, readOnly, materialRevision, aiModelId, onModelLock, onMaterialUsageChanged }: {
   projectId: string;
   batchId: string;
   readOnly: boolean;
+  materialRevision: number;
+  onMaterialUsageChanged?: () => void | Promise<void>;
   /** 页面最上面选的「AI 模型」（工单 13）；空字符串表示还没选。 */
   aiModelId: string;
   /** 写文案进行中时锁住「AI 模型」，停了才能换。 */
@@ -127,6 +128,9 @@ export default function WriteScriptPanel({ projectId, batchId, readOnly, aiModel
     const next = await readJson<Overview>(await fetch(baseUrl, { cache: 'no-store', signal }));
     applyOverview(next);
   }, [baseUrl, applyOverview]);
+  const materialUsage = useFormulaMaterialUsage(projectId, batchId, async () => {
+    await Promise.all([load(), onMaterialUsageChanged?.()]);
+  });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -138,7 +142,7 @@ export default function WriteScriptPanel({ projectId, batchId, readOnly, aiModel
       });
     }, 0);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [load]);
+  }, [load, materialRevision]);
 
   useEffect(() => () => { if (pollRef.current) clearInterval(pollRef.current); }, []);
 
@@ -149,7 +153,7 @@ export default function WriteScriptPanel({ projectId, batchId, readOnly, aiModel
 
   const run = overview?.run ?? null;
   const running = run?.state === 'running';
-  const canWrite = Boolean(overview?.readiness.ok) && !running && !readOnly && !busy;
+  const canWrite = Boolean(overview?.readiness.ok) && !running && !readOnly && !busy && !materialUsage.savingAssetId;
   const hasQueued = Boolean(run && (run.counts.queued > 0 || run.counts.writing > 0));
   const canContinue = Boolean(run && !running && hasQueued && !readOnly && !busy);
   const hasFailed = Boolean(run && run.counts.failed > 0);
@@ -193,6 +197,13 @@ export default function WriteScriptPanel({ projectId, batchId, readOnly, aiModel
       clearInterval(poll);
       pollRef.current = null;
       setBusy(false);
+    }
+  }
+
+  async function disableMaterial(assetId: string, fileName: string) {
+    setMessage('');
+    if (await materialUsage.setDisabled(assetId, true)) {
+      setMessage(`已在本批次停用 ${fileName}。可在「准备素材」恢复使用。`);
     }
   }
 
@@ -268,7 +279,7 @@ export default function WriteScriptPanel({ projectId, batchId, readOnly, aiModel
   return <div className="card space-y-4 p-4">
     <div>
       <h2 className="text-base font-semibold text-ink">写脚本</h2>
-      <p className="mt-1 text-sm text-ink-secondary">按爆文模板一批一批写：选平台和每个平台写几条、目标时长、每条出几份。写的时候会看这个平台能用的素材和口播台词。</p>
+      <p className="mt-1 text-sm text-ink-secondary">按爆文模板和各平台可用的素材写脚本。有口播台词时会引用原句，没有口播时整篇用配音。</p>
     </div>
 
     {saveSnapshot.state === 'saving' && <div role="status" data-testid="write-folder-save-pending"
@@ -295,13 +306,31 @@ export default function WriteScriptPanel({ projectId, batchId, readOnly, aiModel
     {overview && overview.readiness.materialCount === 0 && <div role="status" data-testid="write-empty-materials"
       className="rounded-lg border border-dashed border-hairline bg-surface-subtle p-4 text-sm text-ink-secondary">
       <p className="font-medium text-ink">当前素材池还没有可用素材</p>
-      <p className="mt-1">先回到「准备素材」导入原始视频并点「分析素材」。这里不会用演示素材或旧存档补齐。</p>
+      <p className="mt-1">回到「准备素材」导入原片或恢复已停用的素材，再点「分析素材」。</p>
     </div>}
     {overview && !overview.readiness.ok && <div role="alert" className="rounded-lg border border-warn/40 bg-warn/5 p-3 text-sm text-ink">
-      <p className="font-medium">还不能写脚本：</p>
-      <ul className="mt-1 list-disc space-y-0.5 pl-5">
-        {overview.readiness.messages.map((item, index) => <li key={index}>{item}</li>)}
-      </ul>
+      <p className="font-medium">还不能写脚本</p>
+      {overview.readiness.setupMessages.length > 0 && <ul className="mt-1 list-disc space-y-0.5 pl-5">
+        {overview.readiness.setupMessages.map(item => <li key={item}>{item}</li>)}
+      </ul>}
+      {overview.readiness.materialGaps.length > 0 && <>
+        <p className="mt-1 text-ink-secondary">可回到「准备素材」补分析，或停用下列素材。本批次将使用其余素材，原片保留。</p>
+        <ul className="mt-1 max-h-52 divide-y divide-hairline overflow-y-auto">
+          {overview.readiness.materialGaps.map(item => <li key={item.assetId} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+            <div className="min-w-0 break-all">
+              <p>{item.logicalCode} · {item.fileName}</p>
+              <p className="text-xs text-ink-secondary">{item.missing.join(' · ')}</p>
+              {materialUsage.error?.assetId === item.assetId && <p className="text-xs text-fail">{materialUsage.error.message}</p>}
+            </div>
+            <button type="button" className="btn-secondary text-xs"
+              title={`在本批次停用 ${item.fileName}`}
+              disabled={readOnly || busy || running || materialUsage.savingAssetId !== null}
+              onClick={() => void disableMaterial(item.assetId, item.fileName)}>
+              {materialUsage.savingAssetId === item.assetId ? '保存中…' : '停用此素材'}
+            </button>
+          </li>)}
+        </ul>
+      </>}
     </div>}
 
     {overview && <div className="space-y-3">

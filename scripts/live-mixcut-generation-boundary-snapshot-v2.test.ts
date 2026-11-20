@@ -326,7 +326,7 @@ try {
       reference: asrReference, commandReference: asrReference },
   });
   assert.equal(voiceDecision.status, 'complete');
-  assert.deepEqual(voiceDecision.finalRangeUs, { startUs: 1_800_000, endUs: 4_200_000 });
+  assert.deepEqual(voiceDecision.finalRangeUs, { startUs: 1_500_000, endUs: 4_200_000 });
   const { readAutomaticVideoBoundaryFacts } = await import('../lib/media-core/effective-boundary-policy.ts');
   assert.deepEqual(readAutomaticVideoBoundaryFacts({ automaticFacts: voiceDecision.facts }).issues, []);
   saveFormulaLunaBindingDecision(db, {
@@ -348,8 +348,8 @@ try {
       .find(item => item.bindingId === voiceBinding.id)?.plannedLine,
     pendingReasons: frozenVoice?.pendingReasons,
   }));
-  assert.deepEqual(frozenVoice?.exactRangeUs, { startUs: 1_800_000, endUs: 4_200_000 });
-  assert.deepEqual(frozenVoice?.renderRangeUs, { startUs: 1_800_000, endUs: 4_200_000 });
+  assert.deepEqual(frozenVoice?.exactRangeUs, { startUs: 1_500_000, endUs: 4_200_000 });
+  assert.deepEqual(frozenVoice?.renderRangeUs, { startUs: 1_520_000, endUs: 4_200_000 });
   assert.equal(frozenVoice?.edges.start.source, 'asr_cleaned');
   assert.equal(frozenVoice?.edges.end.source, 'asr_cleaned');
   assert.equal(formulaGenerationBoundaryGap(voiceSnapshot, ['VO9']).missingSources, 0);
@@ -363,8 +363,9 @@ try {
   const voiceMaterials = buildFormulaSchedulingMaterials(db, 'p', voiceRequest, voiceSelection,
     new Map([[voiceAsset, { stageId: 'speech', result: voiceSpeechResult }]]));
   const voiceFile = voiceMaterials.find(material => material.logicalCode === 'VO9')!.files[0]!;
-  assert.deepEqual(voiceFile.hardRange, { inUs: 1_800_000, outUs: 4_200_000 });
-  assert.deepEqual([voiceFile.usableInUs, voiceFile.usableOutUs], [1_800_000, 4_200_000]);
+  assert.deepEqual(voiceFile.hardRange, { inUs: 1_520_000, outUs: 4_200_000 });
+  assert.deepEqual([voiceFile.usableInUs, voiceFile.usableOutUs], [1_800_000, 4_200_000],
+    '排片仍用口播证据里的 0.2 秒原声范围，有效片段边界不改变排片余量');
   const voicePlan = assignFormulaVoice({
     script: { scriptNumber: '9', copyIndex: 1, lines: ['实际台词'], codes: ['VO9'] },
     materials: voiceMaterials, judgment: null, voiceMode: 'mixed',
@@ -374,7 +375,7 @@ try {
   });
   assert.equal(voiceTimeline.sounds.find(sound => sound.kind === 'source')!.sourceOutUs, 4_200_000);
   for (const clip of voiceTimeline.clips.filter(clip => clip.assetId === voiceAsset)) {
-    assert(clip.sourceInUs >= 1_800_000 && clip.sourceOutUs <= 4_200_000, JSON.stringify(clip));
+    assert(clip.sourceInUs >= 1_520_000 && clip.sourceOutUs <= 4_200_000, JSON.stringify(clip));
   }
 
   const sameContentOther = saveFormulaSourceSpeechCache(db, 'p', {

@@ -1,30 +1,11 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import { seedLiveMixcutProjects } from './live-mixcut-test-helpers.ts';
-import {
-  LUNA_COARSE_METHOD,
-  LUNA_COARSE_PROMPT_METHOD,
-  LUNA_ENDPOINT_METHOD,
-  LUNA_ENDPOINT_PROMPT_METHOD,
-  LUNA_PARSER_METHOD,
-  LUNA_SAMPLING_METHOD,
-  LUNA_STAGE_CACHE_METHOD,
-  type LunaCoarseStageFact,
-  type LunaEndpointStageFact,
-  type LunaProviderSnapshot,
-} from '../lib/media-core/luna-boundary/contracts.ts';
-import { LUNA_MOTION_METHOD } from '../lib/media-core/luna-boundary/motion.ts';
-import { prepareLunaVideo } from '../lib/media-core/luna-boundary/probe.ts';
-import type {
-  LunaBoundaryStages,
-  LunaCoarseStageInput,
-  LunaEndpointStageInput,
-} from '../lib/media-core/luna-boundary/service.ts';
-import { loadFormulaLunaStageCache } from '../lib/live-mixcut/formula/material-luna-boundary-store.ts';
+import type { LunaBoundaryStages } from '../lib/media-core/luna-boundary/service.ts';
+import { fixtureStages, type StagePlan, type StageCalls } from './luna-workflow-stage-fixture.ts';
 
 const US = 1_000_000;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'luna-workflow-regression-'));
@@ -34,216 +15,6 @@ delete process.env.CREATIVE_STUDIO_VOLC_ASR_API_KEY;
 delete process.env.FINAL_EDIT_ALIGNMENT_BASE_URL;
 delete process.env.FINAL_EDIT_ALIGNMENT_API_KEY;
 const db = new Database(path.join(root, 'workbench.db'));
-
-type StageCalls = { prepare: number; coarse: number; head: number; tail: number };
-type ReviewPlan = {
-  endpointUs: number;
-  status?: 'complete' | 'uncertain' | 'failed';
-  delayMs?: number;
-  ignoreAbort?: boolean;
-};
-type StagePlan = {
-  coarse: { startUs: number; endUs: number };
-  head: ReviewPlan;
-  tail: ReviewPlan;
-  mutateSourceOnCoarse?: boolean;
-};
-
-function providerSnapshot(model = 'GPT-5-6-Luna-Standard'): LunaProviderSnapshot {
-  return {
-    id: 'luna-workflow-fixture',
-    name: 'Luna workflow fixture',
-    model,
-    executionScope: 'fixture',
-    supportsImageInput: true,
-    capacity: {
-      source: 'provider_declared',
-      imageLimit: 50,
-      encodedByteLimit: 20 * 1024 * 1024,
-      providerDeclaredImageLimit: 50,
-      providerDeclaredEncodedByteLimit: 20 * 1024 * 1024,
-    },
-  };
-}
-
-function stageIdentity(input: LunaCoarseStageInput | LunaEndpointStageInput,
-  edge: 'head' | 'tail' | null, provider: LunaProviderSnapshot) {
-  const interval = { startUs: 0, endUs: Math.min(3 * US, input.prepared.timing.durationUs) };
-  const promptInputsSha256 = createHash('sha256').update(JSON.stringify({
-    sourceName: input.sourceName?.trim() || null,
-    logicalCode: input.logicalCode?.trim() || null,
-  })).digest('hex');
-  const asrEvidenceSha256 = input.asrEvidenceIdentityJson || input.speechReference
-    ? createHash('sha256').update(JSON.stringify({
-      speechReference: input.speechReference ?? null,
-      asrEvidenceIdentityJson: input.asrEvidenceIdentityJson ?? null,
-      asrCleaningMethod: input.asrCleaningMethod ?? null,
-    })).digest('hex')
-    : null;
-  const key = createHash('sha256').update(JSON.stringify({
-    contentFingerprint: input.contentFingerprint,
-    sourceName: input.sourceName,
-    logicalCode: input.logicalCode,
-    edge,
-    provider: [provider.id, provider.model, provider.executionScope],
-    timing: input.prepared.timing,
-    source: input.prepared.source,
-  })).digest('hex');
-  return {
-    method: LUNA_STAGE_CACHE_METHOD as typeof LUNA_STAGE_CACHE_METHOD,
-    stage: edge === 'head' ? 'start_review' as const : edge === 'tail' ? 'end_review' as const : 'coarse' as const,
-    key,
-    projectTaskScope: input.projectTaskScope,
-    contentFingerprint: input.contentFingerprint,
-    source: { ...input.prepared.source },
-    videoStream: {
-      containerStartUs: input.prepared.timing.containerStartUs,
-      sourceStartUs: input.prepared.timing.sourceStartUs,
-      sourceEndUs: input.prepared.timing.sourceEndUs,
-      durationUs: input.prepared.timing.durationUs,
-      frameRate: input.prepared.timing.frameRate,
-      variableFrameRate: input.prepared.timing.variableFrameRate,
-      frameCount: input.prepared.timing.frameCount,
-    },
-    provider: {
-      id: provider.id,
-      model: provider.model,
-      executionScope: provider.executionScope,
-    },
-    methods: {
-      stage: edge ? LUNA_ENDPOINT_METHOD : LUNA_COARSE_METHOD,
-      prompt: edge ? LUNA_ENDPOINT_PROMPT_METHOD : LUNA_COARSE_PROMPT_METHOD,
-      sampling: LUNA_SAMPLING_METHOD,
-      motion: edge ? LUNA_MOTION_METHOD : null,
-      parser: LUNA_PARSER_METHOD,
-    },
-    inputs: {
-      speechSha256: null,
-      promptInputsSha256,
-      asrEvidenceSha256,
-      intervalsUs: edge ? [interval] : [interval],
-      frameTimesUs: input.prepared.frames.map(frame => frame.timeUs),
-      frameHashes: input.prepared.frames.map(frame => frame.frameId),
-      candidateUs: 'candidateUs' in input ? input.candidateUs : null,
-    },
-  };
-}
-
-function waitIgnoringAbort(delayMs: number): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, delayMs));
-}
-
-function fixtureStages(calls: StageCalls, plans: Map<string, StagePlan>,
-  provider = providerSnapshot()): LunaBoundaryStages {
-  return {
-    provider,
-    maxImages: provider.capacity.imageLimit,
-    maxEncodedBytes: provider.capacity.encodedByteLimit,
-    async prepareVideo(input) {
-      calls.prepare += 1;
-      return prepareLunaVideo({ filePath: input.filePath, signal: input.signal });
-    },
-    async locateCoarse(input): Promise<LunaCoarseStageFact> {
-      const identity = stageIdentity(input, null, provider);
-      const cached = loadFormulaLunaStageCache(db, 'p', identity);
-      if (cached?.stage === 'coarse') return cached;
-      calls.coarse += 1;
-      const sourceName = input.sourceName ?? '';
-      const plan = plans.get(sourceName) ?? plans.get('*');
-      if (!plan) throw new Error(`missing fixture stage plan for ${input.sourceName}`);
-      if (plan.mutateSourceOnCoarse) {
-        fs.appendFileSync(input.prepared.source.path, Buffer.from('source-mutated-after-prepare'));
-      }
-      return {
-        stage: 'coarse',
-        method: LUNA_COARSE_METHOD,
-        status: 'complete',
-        timing: input.prepared.timing,
-        provider,
-        evidence: {
-          summary: '全片正式展示',
-          cameraSegments: [],
-          rangeUs: plan.coarse,
-          rangeStatus: 'confident',
-          inBoundary: { uncertaintyUs: { startUs: 0, endUs: 0 }, reason: '首帧', evidenceFrames: [] },
-          outBoundary: { uncertaintyUs: { startUs: 0, endUs: 0 }, reason: '末帧', evidenceFrames: [] },
-          limitations: [],
-        },
-        request: null,
-        response: {
-          metadata: {
-            requestedModel: provider.model, responseModel: provider.model,
-            httpStatus: 200, requestId: 'coarse',
-          },
-          raw: { fixture: 'coarse' },
-        },
-        warnings: [],
-        corrections: [],
-        failure: null,
-        cacheIdentity: identity,
-      };
-    },
-    async reviewEndpoint(input): Promise<LunaEndpointStageFact> {
-      const identity = stageIdentity(input, input.edge, provider);
-      const cached = loadFormulaLunaStageCache(db, 'p', identity);
-      if (cached && cached.stage !== 'coarse') return cached;
-      if (input.edge === 'head') calls.head += 1;
-      else calls.tail += 1;
-      const sourceName = input.sourceName ?? '';
-      const plan = plans.get(sourceName) ?? plans.get('*');
-      if (!plan) throw new Error(`missing fixture stage plan for ${input.sourceName}`);
-      const edgePlan = input.edge === 'head' ? plan.head : plan.tail;
-      if (edgePlan.delayMs) await waitIgnoringAbort(edgePlan.delayMs);
-      const durationUs = input.prepared.timing.durationUs;
-      const endpointUs = Math.max(0, Math.min(durationUs, edgePlan.endpointUs));
-      const windowUs = {
-        startUs: Math.max(0, Math.min(endpointUs - 1_500_000, durationUs - 3_000_000)),
-        endUs: Math.min(durationUs, Math.max(endpointUs + 1_500_000, 3_000_000)),
-      };
-      const status = edgePlan.status ?? 'complete';
-      return {
-        stage: input.edge === 'head' ? 'head_review' : 'end_review',
-        edge: input.edge,
-        method: LUNA_ENDPOINT_METHOD,
-        status,
-        timing: input.prepared.timing,
-        provider,
-        candidateUs: input.candidateUs,
-        inspectedIntervalsUs: [windowUs],
-        windowUs,
-        evidence: {
-          summary: '端点复核',
-          observations: [],
-          decision: status === 'complete' ? (input.edge === 'head' ? 'keep_edge' : 'trim') : 'uncertain',
-          endpointUs: status === 'complete' ? endpointUs : null,
-          uncertaintyUs: { startUs: endpointUs, endUs: endpointUs },
-          confidence: status === 'complete' ? 0.9 : 0.3,
-          reason: '正式画面端点',
-          beforeEvidence: '',
-          afterEvidence: '',
-          evidenceFrames: [],
-          riskOfDiscardingFormal: '',
-          limitations: [],
-        },
-        motion: [],
-        request: null,
-        response: status === 'failed' ? null : {
-          metadata: {
-            requestedModel: provider.model, responseModel: provider.model,
-            httpStatus: 200, requestId: input.edge,
-          },
-          raw: { fixture: input.edge },
-        },
-        warnings: [],
-        corrections: [],
-        failure: status === 'failed'
-          ? { code: 'invalid_response', message: 'fixture endpoint failed' }
-          : null,
-        cacheIdentity: identity,
-      };
-    },
-  };
-}
 
 const baseModel = {
   id: 'workflow-vision-fixture',
@@ -405,7 +176,7 @@ try {
   let t01Notes = readFormulaMaterialNotes(db, 'p', t01Batch);
   t01Notes = await organizeFormulaMaterialNotes(db, 'p', t01Batch, {
     expectedRevision: t01Notes.revision,
-    lunaBoundary: { stages: fixtureStages(t01Calls, t01Plans) },
+    lunaBoundary: { stages: fixtureStages(db, t01Calls, t01Plans) },
   }, workflowModel);
   assert.equal(t01Notes.run?.state, 'completed', JSON.stringify(t01Notes.run?.errors));
   assert.deepEqual([t01Calls.prepare, t01Calls.coarse, t01Calls.head, t01Calls.tail], [1, 1, 1, 1]);
@@ -428,7 +199,7 @@ try {
   const beforeRepeat = { ...t01Calls };
   t01Notes = await organizeFormulaMaterialNotes(db, 'p', t01Batch, {
     expectedRevision: t01Notes.revision,
-    lunaBoundary: { stages: fixtureStages(t01Calls, t01Plans) },
+    lunaBoundary: { stages: fixtureStages(db, t01Calls, t01Plans) },
   }, workflowModel);
   assert.deepEqual(t01Calls, beforeRepeat, 'repeat analysis reuses complete facts without stage calls');
   assert.deepEqual([t01Notes.items[0].analysis?.usableInUs, t01Notes.items[0].analysis?.usableOutUs],
@@ -505,19 +276,20 @@ try {
     'T02_visual_10s.mp4',
     { coarse: { startUs: 2_400_000, endUs: 8 * US }, head: { endpointUs: 2_400_000 }, tail: { endpointUs: 8 * US } },
   ]]);
-  const t02Notes = await analyzeBinding(t02Batch, t02.binding.id, fixtureStages(t02Calls, t02Plans));
+  const t02Notes = await analyzeBinding(t02Batch, t02.binding.id, fixtureStages(db, t02Calls, t02Plans));
   const t02Facts = t02Notes.items[0].analysis?.boundary?.automaticFacts;
   assert.deepEqual(t02Facts?.reviewedRangeUs, { startUs: 2_400_000, endUs: 8 * US });
-  assert.deepEqual(t02Facts?.finalRangeUs, { startUs: 3_400_000, endUs: 7 * US });
+  assert.deepEqual(t02Facts?.finalRangeUs, { startUs: 2_400_000, endUs: 7 * US });
+  assert.equal(t02Facts?.edges.start.offsetUs, 0, '明确正式起幅不再叠加固定 1 秒；出点仍内缩');
   assert.deepEqual([t02Notes.items[0].analysis?.usableInUs, t02Notes.items[0].analysis?.usableOutUs],
-    [3_400_000, 7 * US]);
+    [2_400_000, 7 * US]);
   assert.deepEqual([readFormulaMaterialView(db, 'p', t02Batch).items[0].usableInUs,
-    readFormulaMaterialView(db, 'p', t02Batch).items[0].usableOutUs], [3_400_000, 7 * US]);
+    readFormulaMaterialView(db, 'p', t02Batch).items[0].usableOutUs], [2_400_000, 7 * US]);
   const t02Snapshot = captureFormulaGenerationMaterialSnapshot(
     db, 'p', t02Batch, captureFormulaSpeechService(), new Date().toISOString(),
   );
   assert.deepEqual(t02Snapshot.boundaries?.byBinding[t02.binding.id]?.renderRangeUs,
-    { startUs: 3_400_000, endUs: 7 * US });
+    { startUs: 2_400_000, endUs: 7 * US });
 
   // T03/T04: existing word-level ASR records win over their differing planned
   // lines, keep 0.2 seconds of natural speech margin, and never add a second
@@ -605,7 +377,7 @@ try {
   let speechNotes = readFormulaMaterialNotes(db, 'p', speechBatch);
   speechNotes = await organizeFormulaMaterialNotes(db, 'p', speechBatch, {
     expectedRevision: speechNotes.revision,
-    lunaBoundary: { stages: fixtureStages(speechCalls, new Map()) },
+    lunaBoundary: { stages: fixtureStages(db, speechCalls, new Map()) },
   }, workflowModel);
   assert.deepEqual(speechCalls, { prepare: 0, coarse: 0, head: 0, tail: 0 },
     'confirmed speech uses cached ASR and does not call Luna');
@@ -615,17 +387,17 @@ try {
     ?.analysis?.boundary?.automaticFacts;
   const s07Facts = speechNotes.items.find(item => item.logicalCode === 'S07')
     ?.analysis?.boundary?.automaticFacts;
-  assert.deepEqual(s05Facts?.finalRangeUs, { startUs: 2_510_000, endUs: 6_310_000 });
-  assert.deepEqual(s05Facts?.renderRangeUs, { startUs: 2_520_000, endUs: 6_280_000 });
-  assert.deepEqual(s06Facts?.finalRangeUs, { startUs: 2_080_000, endUs: 5_120_000 });
-  assert.deepEqual(s07Facts?.finalRangeUs, { startUs: 1_640_000, endUs: 5_400_000 });
-  assert.deepEqual(s07Facts?.renderRangeUs, { startUs: 1_640_000, endUs: 5_400_000 });
+  assert.deepEqual(s05Facts?.finalRangeUs, { startUs: 2_210_000, endUs: 6_310_000 });
+  assert.deepEqual(s05Facts?.renderRangeUs, { startUs: 2_240_000, endUs: 6_280_000 });
+  assert.deepEqual(s06Facts?.finalRangeUs, { startUs: 1_960_000, endUs: 5_120_000 });
+  assert.deepEqual(s07Facts?.finalRangeUs, { startUs: 1_340_000, endUs: 5_400_000 });
+  assert.deepEqual(s07Facts?.renderRangeUs, { startUs: 1_360_000, endUs: 5_400_000 });
   assert.equal(s05Facts?.asr.cleaned?.text, '这沙发啊看着像一万块的其实你猜多少钱');
   assert.equal(s06Facts?.asr.cleaned?.text, '买沙发踩过坑的先别划走');
   assert.equal(s07Facts?.asr.cleaned?.text, '正在选客厅沙发的这条看完能省3000');
   speechNotes = await organizeFormulaMaterialNotes(db, 'p', speechBatch, {
     expectedRevision: speechNotes.revision,
-    lunaBoundary: { stages: fixtureStages(speechCalls, new Map()) },
+    lunaBoundary: { stages: fixtureStages(db, speechCalls, new Map()) },
   }, workflowModel);
   assert.deepEqual(speechCalls, { prepare: 0, coarse: 0, head: 0, tail: 0 });
   assert.equal(speechNotes.run?.progress.boundary.final.reused, 3,
@@ -653,7 +425,7 @@ try {
     { coarse: { startUs: 0, endUs: 9 * US }, head: { endpointUs: 0 }, tail: { endpointUs: 9 * US } },
   ]]);
   const ordinaryNotes = await analyzeBinding(ordinaryBatch, ordinary.binding.id,
-    fixtureStages(ordinaryCalls, ordinaryPlans));
+    fixtureStages(db, ordinaryCalls, ordinaryPlans));
   const ordinaryFacts = ordinaryNotes.items[0].analysis?.boundary?.automaticFacts;
   assert.equal(ordinaryFacts?.route, 'non_speech_visual_inset');
   assert.deepEqual(ordinaryFacts?.finalRangeUs, { startUs: 1 * US, endUs: 8 * US });
@@ -705,7 +477,7 @@ try {
   ]);
   const bothCalls: StageCalls = { prepare: 0, coarse: 0, head: 0, tail: 0 };
   const bothNotes = await analyzeBinding(commandBatch, commandVideos[0].binding.id,
-    fixtureStages(bothCalls, new Map()));
+    fixtureStages(db, bothCalls, new Map()));
   const bothFacts = bothNotes.items.find(item => item.bindingId === commandVideos[0].binding.id)
     ?.analysis?.boundary?.automaticFacts;
   assert.equal(bothFacts?.route, 'non_speech_commands');
@@ -719,7 +491,7 @@ try {
     { coarse: { startUs: 0, endUs: 9 * US }, head: { endpointUs: 0 }, tail: { endpointUs: 9 * US } },
   ]]);
   const startNotes = await analyzeBinding(commandBatch, commandVideos[1].binding.id,
-    fixtureStages(startCalls, startPlans));
+    fixtureStages(db, startCalls, startPlans));
   const startFacts = startNotes.items.find(item => item.bindingId === commandVideos[1].binding.id)
     ?.analysis?.boundary?.automaticFacts;
   assert.equal(startFacts?.route, 'non_speech_mixed_commands', JSON.stringify(startFacts?.commands));
@@ -733,7 +505,7 @@ try {
     { coarse: { startUs: 0, endUs: 9 * US }, head: { endpointUs: 0 }, tail: { endpointUs: 9 * US } },
   ]]);
   const endNotes = await analyzeBinding(commandBatch, commandVideos[2].binding.id,
-    fixtureStages(endCalls, endPlans));
+    fixtureStages(db, endCalls, endPlans));
   const endFacts = endNotes.items.find(item => item.bindingId === commandVideos[2].binding.id)
     ?.analysis?.boundary?.automaticFacts;
   assert.equal(endFacts?.route, 'non_speech_mixed_commands');
@@ -747,7 +519,7 @@ try {
     { coarse: { startUs: 0, endUs: 8 * US }, head: { endpointUs: 0 }, tail: { endpointUs: 8 * US } },
   ]]);
   const conflictNotes = await analyzeBinding(commandBatch, commandVideos[3].binding.id,
-    fixtureStages(conflictCalls, conflictPlans));
+    fixtureStages(db, conflictCalls, conflictPlans));
   const conflictFacts = conflictNotes.items.find(item => item.bindingId === commandVideos[3].binding.id)
     ?.analysis?.boundary?.automaticFacts;
   assert.equal(conflictFacts?.status, 'needs_manual');
@@ -793,7 +565,7 @@ try {
   ]);
   const noAudioCalls: StageCalls = { prepare: 0, coarse: 0, head: 0, tail: 0 };
   const noAudioNotes = await analyzeBinding(soundBatch, noAudio.binding.id,
-    fixtureStages(noAudioCalls, soundPlans));
+    fixtureStages(db, noAudioCalls, soundPlans));
   const noAudioFacts = noAudioNotes.items.find(item => item.bindingId === noAudio.binding.id)
     ?.analysis?.boundary?.automaticFacts;
   assert.equal(noAudioFacts?.status, 'complete');
@@ -802,7 +574,7 @@ try {
 
   const unconfiguredCalls: StageCalls = { prepare: 0, coarse: 0, head: 0, tail: 0 };
   const unconfiguredNotes = await analyzeBinding(soundBatch, asrUnconfigured.binding.id,
-    fixtureStages(unconfiguredCalls, soundPlans));
+    fixtureStages(db, unconfiguredCalls, soundPlans));
   const unconfiguredFacts = unconfiguredNotes.items.find(item => item.bindingId === asrUnconfigured.binding.id)
     ?.analysis?.boundary?.automaticFacts;
   assert.equal(unconfiguredFacts?.status, 'complete');
@@ -812,7 +584,7 @@ try {
 
   const invalidCalls: StageCalls = { prepare: 0, coarse: 0, head: 0, tail: 0 };
   const invalidNotes = await analyzeBinding(soundBatch, invalidSpeech.binding.id,
-    fixtureStages(invalidCalls, soundPlans));
+    fixtureStages(db, invalidCalls, soundPlans));
   const invalidFacts = invalidNotes.items.find(item => item.bindingId === invalidSpeech.binding.id)
     ?.analysis?.boundary?.automaticFacts;
   assert.equal(invalidFacts?.status, 'complete');
@@ -822,7 +594,7 @@ try {
 
   const unknownCalls: StageCalls = { prepare: 0, coarse: 0, head: 0, tail: 0 };
   const unknownNotes = await analyzeBinding(soundBatch, unknownVoice.binding.id,
-    fixtureStages(unknownCalls, soundPlans), { model: unknownVoiceModel });
+    fixtureStages(db, unknownCalls, soundPlans), { model: unknownVoiceModel });
   const unknownFacts = unknownNotes.items.find(item => item.bindingId === unknownVoice.binding.id)
     ?.analysis?.boundary?.automaticFacts;
   assert.equal(unknownFacts?.status, 'needs_evidence');
@@ -849,7 +621,7 @@ try {
     },
   ]]);
   const shortNotes = await analyzeBinding(shortBatch, shortVideo.binding.id,
-    fixtureStages({ prepare: 0, coarse: 0, head: 0, tail: 0 }, shortPlans));
+    fixtureStages(db, { prepare: 0, coarse: 0, head: 0, tail: 0 }, shortPlans));
   const shortFacts = shortNotes.items[0].analysis?.boundary?.automaticFacts;
   assert.equal(shortFacts?.status, 'needs_manual');
   assert.deepEqual(shortFacts?.finalRangeUs, { startUs: 1_000_000, endUs: 1_400_000 });
@@ -872,7 +644,7 @@ try {
     },
   ]]);
   const uncertainNotes = await analyzeBinding(uncertainBatch, uncertain.binding.id,
-    fixtureStages({ prepare: 0, coarse: 0, head: 0, tail: 0 }, uncertainPlans));
+    fixtureStages(db, { prepare: 0, coarse: 0, head: 0, tail: 0 }, uncertainPlans));
   const uncertainFacts = uncertainNotes.items[0].analysis?.boundary?.automaticFacts;
   assert.equal(uncertainFacts?.status, 'needs_evidence');
   assert.equal(uncertainFacts?.finalRangeUs, null);
@@ -892,7 +664,7 @@ try {
     { coarse: { startUs: 0, endUs: 4 * US }, head: { endpointUs: 0 }, tail: { endpointUs: 4 * US } },
   ]]);
   const audioTailNotes = await analyzeBinding(mediaBatch, audioTail.binding.id,
-    fixtureStages({ prepare: 0, coarse: 0, head: 0, tail: 0 }, audioTailPlans));
+    fixtureStages(db, { prepare: 0, coarse: 0, head: 0, tail: 0 }, audioTailPlans));
   const audioTailFacts = audioTailNotes.items.find(item => item.bindingId === audioTail.binding.id)
     ?.analysis?.boundary?.automaticFacts;
   assert(audioTailFacts);
@@ -917,7 +689,7 @@ try {
     },
   ]]);
   const vfrNotes = await analyzeBinding(mediaBatch, vfr.binding.id,
-    fixtureStages({ prepare: 0, coarse: 0, head: 0, tail: 0 }, vfrPlans));
+    fixtureStages(db, { prepare: 0, coarse: 0, head: 0, tail: 0 }, vfrPlans));
   const vfrFacts = vfrNotes.items.find(item => item.bindingId === vfr.binding.id)
     ?.analysis?.boundary?.automaticFacts;
   assert.equal(vfrFacts?.cacheIdentity.videoStream.startUs, 5 * US);
@@ -940,7 +712,7 @@ try {
     },
   ]]);
   const markerNotes = await analyzeBinding(mediaBatch, marker.binding.id,
-    fixtureStages({ prepare: 0, coarse: 0, head: 0, tail: 0 }, markerPlans));
+    fixtureStages(db, { prepare: 0, coarse: 0, head: 0, tail: 0 }, markerPlans));
   const markerFacts = markerNotes.items.find(item => item.bindingId === marker.binding.id)
     ?.analysis?.boundary?.automaticFacts;
   assert.equal(markerFacts?.endReview.endpointUs, 3_960_000);
@@ -1003,7 +775,7 @@ try {
     { coarse: { startUs: 0, endUs: 8 * US }, head: { endpointUs: 0 }, tail: { endpointUs: 8 * US } },
   ]]);
   const aliasCalls: StageCalls = { prepare: 0, coarse: 0, head: 0, tail: 0 };
-  const aliasStages = fixtureStages(aliasCalls, aliasPlans);
+  const aliasStages = fixtureStages(db, aliasCalls, aliasPlans);
   await analyzeBinding(aliasBatches[1], aliasBindings[1].id, aliasStages);
   assert.deepEqual(aliasCalls, { prepare: 1, coarse: 1, head: 1, tail: 1 });
   await analyzeBinding(aliasBatches[3], aliasBindings[3].id, aliasStages);
@@ -1027,7 +799,7 @@ try {
     ?.analysis?.boundary?.automaticFacts;
   assert.deepEqual(aliasVisual?.finalRangeUs, { startUs: 1 * US, endUs: 7 * US });
   assert.deepEqual(aliasDuplicate?.finalRangeUs, { startUs: 1 * US, endUs: 7 * US });
-  assert.deepEqual(aliasSpeech?.finalRangeUs, { startUs: 2_200_000, endUs: 4_200_000 });
+  assert.deepEqual(aliasSpeech?.finalRangeUs, { startUs: 1_900_000, endUs: 4_200_000 });
   const aliasSnapshots = aliasBatches.map(batchId => captureFormulaGenerationMaterialSnapshot(
     db, 'p', batchId, captureFormulaSpeechService(), new Date().toISOString(),
   ));
@@ -1036,7 +808,7 @@ try {
   assert.deepEqual(aliasSnapshots[1].boundaries?.byBinding[aliasBindings[1].id]?.renderRangeUs,
     { startUs: 1 * US, endUs: 7 * US });
   assert.deepEqual(aliasSnapshots[2].boundaries?.byBinding[aliasBindings[2].id]?.renderRangeUs,
-    { startUs: 2_200_000, endUs: 4_200_000 });
+    { startUs: 1_920_000, endUs: 4_200_000 });
   assert.deepEqual(aliasSnapshots[3].boundaries?.byBinding[aliasBindings[3].id]?.renderRangeUs,
     { startUs: 1 * US, endUs: 7 * US });
 
@@ -1134,7 +906,7 @@ try {
   ]]);
   const mixedCalls: StageCalls = { prepare: 0, coarse: 0, head: 0, tail: 0 };
   const mixedNotes = await analyzeBinding(mixedBatch, newFacts.binding.id,
-    fixtureStages(mixedCalls, mixedPlan));
+    fixtureStages(db, mixedCalls, mixedPlan));
   assert.deepEqual(mixedCalls, { prepare: 1, coarse: 1, head: 1, tail: 1 });
   const itemFor = (bindingId: string) => mixedNotes.items.find(item => item.bindingId === bindingId)!;
   assert.equal(itemFor(legacyVisual.binding.id).analysis?.boundaryVersion, 'legacy_visual');
@@ -1197,7 +969,7 @@ try {
     { coarse: { startUs: 0, endUs: 8 * US }, head: { endpointUs: 0 }, tail: { endpointUs: 8 * US } },
   ]]);
   const t15Analyzed = await analyzeBinding(t15Batch, t15.binding.id,
-    fixtureStages(t15Calls, t15Plans));
+    fixtureStages(db, t15Calls, t15Plans));
   assert.deepEqual(t15Analyzed.items[0].analysis?.boundary?.automaticFacts?.finalRangeUs,
     { startUs: 1 * US, endUs: 7 * US });
   const { FORMULA_MATERIAL_FOLDERS } = await import('../lib/live-mixcut/formula/material-folders.ts');
@@ -1250,7 +1022,7 @@ try {
     provider: { id: workflowModel.id, name: workflowModel.name, model: workflowModel.model },
   });
   const t15FailureNotes = await analyzeBinding(t15Batch, t15Failure.binding.id,
-    fixtureStages(t15FailureCalls, t15FailurePlans), {
+    fixtureStages(db, t15FailureCalls, t15FailurePlans), {
       model: {
         ...workflowModel,
         async classify() {
@@ -1288,24 +1060,25 @@ try {
   ]);
   await fixture.voice(timeoutBatch, timeoutVideo.assetId, false);
   const timeoutCalls: StageCalls = { prepare: 0, coarse: 0, head: 0, tail: 0 };
+  const heldHead = Promise.withResolvers<void>();
   const timeoutPlans = new Map<string, StagePlan>([[
     'T10_timeout.mp4',
     {
       coarse: { startUs: 0, endUs: 8 * US },
-      head: { endpointUs: 0, delayMs: 2_000, ignoreAbort: true },
+      head: { endpointUs: 0, holdUntil: heldHead.promise },
       tail: { endpointUs: 8 * US },
     },
   ]]);
   let timeoutNotes = readFormulaMaterialNotes(db, 'p', timeoutBatch);
-  const timeoutStarted = Date.now();
+  // Leave enough time for real FFprobe on a loaded host. The fake head cannot return before release.
+  const watchdog = setTimeout(() => heldHead.resolve(), 30_000);
   timeoutNotes = await organizeFormulaMaterialNotes(db, 'p', timeoutBatch, {
     expectedRevision: timeoutNotes.revision,
-    boundaryTimeoutMs: 400,
-    lunaBoundary: { stages: fixtureStages(timeoutCalls, timeoutPlans) },
+    boundaryTimeoutMs: 5_000,
+    lunaBoundary: { stages: fixtureStages(db, timeoutCalls, timeoutPlans) },
   }, workflowModel);
-  const timeoutElapsed = Date.now() - timeoutStarted;
-  // 400ms 超时 + 收尾/落库开销；机器负载高时会擦边，2s 仍能证明没有等待完整 2s 的上游延迟。
-  assert.ok(timeoutElapsed < 2_000, `Luna timeout did not abort promptly: ${timeoutElapsed}ms`);
+  clearTimeout(watchdog);
+  heldHead.resolve();
   assert.equal(timeoutCalls.head, 1);
   assert.equal(timeoutCalls.tail, 0, 'a timed-out head review must not continue to the tail stage');
   assert.equal(timeoutNotes.run?.state, 'failed');
@@ -1331,7 +1104,7 @@ try {
   mutatedNotes = await organizeFormulaMaterialNotes(db, 'p', mutatedBatch, {
     expectedRevision: mutatedNotes.revision,
     rateLimitDelaysMs: [],
-    lunaBoundary: { stages: fixtureStages(mutatedCalls, mutatedPlans) },
+    lunaBoundary: { stages: fixtureStages(db, mutatedCalls, mutatedPlans) },
   }, workflowModel);
   assert.equal(mutatedNotes.run?.state, 'failed');
   assert.equal(mutatedCalls.head, 0);

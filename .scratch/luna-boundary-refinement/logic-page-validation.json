@@ -1,0 +1,14 @@
+{
+  "status": "passed",
+  "file": "I:\\实拍混剪工作台-PUIKIN\\outputs\\verification\\2026-11-16-素材分析测试逻辑.html",
+  "htmlTagsBalanced": true,
+  "uniqueIds": 9,
+  "verifiedLinks": 18,
+  "finalSampleRows": 7,
+  "timelineDiagrams": 2,
+  "nativeExpandableSections": 5,
+  "externalDependencies": 0,
+  "speechUsesAsrOnly": true,
+  "sourceHashesChecked": 5,
+  "browserRenderingVerified": false
+}

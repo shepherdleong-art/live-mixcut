@@ -5,12 +5,13 @@ import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 
-// 内存里的数据库 + 可控的假视觉服务：不调用任何真实模型。
+// 使用与工作台相同的 SQLite 日志模式，视觉服务由本地夹具控制。
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'formula-analysis-pool-'));
 process.env.CREATIVE_STUDIO_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
 const db = new Database(path.join(root, 'workbench.db'));
 try {
+  db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys=ON');
   db.exec("CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL); INSERT INTO projects VALUES ('p','素材并发');");
   const { runFfmpeg } = await import('../lib/ffmpeg.ts');
@@ -43,17 +44,21 @@ try {
   assert.equal(await gate.acquire(new AbortController().signal), true, '取消的 waiter 不虚占后续名额');
   gate.release();
 
-  let colorCursor = 0x101010;
-  const nextColor = () => {
-    colorCursor += 7919;
-    return `0x${(colorCursor & 0xffffff).toString(16).padStart(6, '0')}`;
-  };
+  const template = path.join(root, 'template.mp4');
+  await runFfmpeg(['-f', 'lavfi', '-i', 'color=blue:s=32x32:r=24:d=0.4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', template]);
+  const clip = fs.readFileSync(template);
+  let clipNumber = 0;
   async function seedBatch(name: string, count: number) {
     const batchId = createBatchProduction(db, 'p', name, undefined, { planningMode: 'formula' });
     const assets: Array<{ id: string; bindingId: string }> = [];
     for (let index = 0; index < count; index += 1) {
       const file = path.join(root, `${name}-${index}.mp4`);
-      await runFfmpeg(['-f', 'lavfi', '-i', `color=${nextColor()}:s=32x32:r=24:d=0.4`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', file]);
+      // 标准 MP4 free box 让每条素材有独立的真实文件指纹，全部仍走正式导入和媒体探测。
+      const freeBox = Buffer.alloc(12);
+      freeBox.writeUInt32BE(freeBox.length, 0);
+      freeBox.write('free', 4, 'ascii');
+      freeBox.writeUInt32BE(++clipNumber, 8);
+      fs.writeFileSync(file, Buffer.concat([clip, freeBox]));
       const id = await registerManagedCopy(db, 'p', { sourcePath: file });
       const binding = registerFormulaAssetBinding(db, 'p', batchId, { assetId: id, sourcePath: `素材/G${index + 1}_展示.mp4` });
       assets.push({ id, bindingId: binding.id });
@@ -67,14 +72,20 @@ try {
   // 最多 4 条在飞，且全部完成。
   const batchA = await seedBatch('并发八条', 8);
   const active = { current: 0, max: 0 };
+  let releaseFirstWave!: () => void;
+  const firstWave = new Promise<void>(resolve => { releaseFirstWave = resolve; });
+  const releaseTimer = setTimeout(releaseFirstWave, 20_000).unref();
   const eight = { id: 'pool-vision', name: '并发视觉', model: 'pool/1', analyze: async () => {
     active.current += 1; active.max = Math.max(active.max, active.current);
+    if (active.current === 4) releaseFirstWave();
+    await firstWave;
     await new Promise(resolve => setTimeout(resolve, 200));
     active.current -= 1;
     return analysis('并发画面');
   } };
   let notes = readFormulaMaterialNotes(db, 'p', batchA.batchId);
   notes = await organizeFormulaMaterialNotes(db, 'p', batchA.batchId, { expectedRevision: notes.revision }, eight);
+  clearTimeout(releaseTimer);
   assert.equal(active.max, 4, '画面分析最多 4 条在飞');
   assert.equal(notes.run?.state, 'completed');
   assert.deepEqual(notes.run?.progress.organize, { total: 8, done: 8, failed: 0 });

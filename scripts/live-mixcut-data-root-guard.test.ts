@@ -11,7 +11,7 @@ import { dataRootUnavailableReason } from '../lib/data-root.ts';
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'data-root-guard-'));
 const link = (name: string, target: string): string => {
   const file = path.join(scratch, name);
-  fs.symlinkSync(target, file);
+  fs.symlinkSync(target, file, process.platform === 'win32' ? 'junction' : 'dir');
   return file;
 };
 
@@ -57,7 +57,7 @@ try {
   const readonly = path.join(scratch, 'readonly');
   fs.mkdirSync(readonly, { mode: 0o500 });
   try {
-    if (process.getuid?.() !== 0) {
+    if (process.platform !== 'win32' && process.getuid?.() !== 0) {
       assert.match(
         String(dataRootUnavailableReason(readonly)),
         /不可写/,
