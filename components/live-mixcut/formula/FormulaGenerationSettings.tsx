@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormulaSettingsView } from '@/lib/live-mixcut/formula/settings-store';
+import type { FormulaScriptReadinessView } from '@/lib/live-mixcut/formula/script-readiness';
 import { FORMULA_DEFAULT_BGM, FORMULA_MAX_OUTPUTS, type FormulaBgmMode, type FormulaSettings } from '@/lib/live-mixcut/formula/settings';
 import { defaultFormulaProductionSettings, formulaProductionSettingsError } from '@/lib/live-mixcut/formula/production-settings';
 import FormulaProductionSettingsPanel from './FormulaProductionSettingsPanel';
@@ -21,9 +22,15 @@ function summarizeMissingByCode(missingByCode: Record<string, number>, selectedC
   return { sources: codes.reduce((count, code) => count + missingByCode[code], 0), codes };
 }
 
-export default function FormulaGenerationSettings({ projectId, batchId, inputRevision, pendingImport, disabled, onEdit, onGenerated, onInputChanged }: {
+export default function FormulaGenerationSettings({ projectId, batchId, inputRevision, pendingImport, disabled, onEdit, onGenerated, onInputChanged, onAdjustSelection, onOpenMaterial, selectionRevision = 0 }: {
   projectId: string; batchId: string; inputRevision: number; pendingImport: boolean; disabled: boolean; onEdit: (key: string) => void;
   onGenerated: () => Promise<void>; onInputChanged: () => Promise<void>;
+  /** 回审脚本表调整勾选；文案只在审稿处完整编辑。 */
+  onAdjustSelection?: () => void;
+  /** 从缺口跳到具体素材处理（工单 09）；返回后保留本次勾选与未保存设置。 */
+  onOpenMaterial?: (assetId: string, code: string) => void;
+  /** 共享勾选在其他页签被改过；只刷新勾选与份数，保留未保存的声音、包装和时长。 */
+  selectionRevision?: number;
 }) {
   const [view, setView] = useState<FormulaSettingsView | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -37,12 +44,13 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const [query, setQuery] = useState('');
-  const [showAll, setShowAll] = useState(false);
   const [hasExternalNarration, setHasExternalNarration] = useState(false);
+  const [readiness, setReadiness] = useState<FormulaScriptReadinessView | null>(null);
+  const [readinessError, setReadinessError] = useState('');
   const musicInput = useRef<HTMLInputElement>(null);
   const submitting = useRef(false);
   const url = `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/settings?projectId=${encodeURIComponent(projectId)}`;
+  const readinessUrl = `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/script-readiness?projectId=${encodeURIComponent(projectId)}`;
   const effectiveProduction = hasExternalNarration && production.audio.mode !== 'narration'
     ? { ...production, audio: { ...production.audio, mode: 'narration' as const } }
     : production;
@@ -50,8 +58,14 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
     setHasExternalNarration(hasExternalAudio);
     if (hasExternalAudio) setDirty(true);
   }, []);
-  const apply = useCallback((next: FormulaSettingsView) => {
+  const apply = useCallback((next: FormulaSettingsView, preserveLocal = false) => {
     setView(next);
+    if (preserveLocal) {
+      // 往返处理素材会让输入版本变化；正在调整、尚未保存的声音、包装和时长
+      // 必须留在界面上，只刷新素材就绪和版本号。
+      setError(''); setMessage('');
+      return;
+    }
     const previous = next.saved && !next.stale ? next.saved.settings.selections : next.scripts.map(row => ({ key: row.key, copies: 1 }));
     setSelected(new Set(previous.map(item => item.key)));
     const counts = new Map(previous.map(item => [item.key, item.copies]));
@@ -66,13 +80,83 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
     setMarginText(String(savedTiming.speechMarginMs));
     setDirty(!next.saved || next.stale); setError(''); setMessage('');
   }, []);
+  // 未保存标记放进 ref，输入版本变化时不因为闭包旧值丢掉本地改动。
+  const dirtyRef = useRef(dirty);
+  useEffect(() => { dirtyRef.current = dirty; }, [dirty]);
+  const lastInputRevision = useRef<number | null>(null);
   useEffect(() => {
     const controller = new AbortController();
+    const previousRevision = lastInputRevision.current;
+    lastInputRevision.current = inputRevision;
+    const preserve = previousRevision !== null && previousRevision !== inputRevision && dirtyRef.current;
     void fetch(url, { cache: 'no-store', signal: controller.signal }).then(responseBody<FormulaSettingsView>).then(next => {
-      if (!controller.signal.aborted) apply(next);
+      if (!controller.signal.aborted) apply(next, preserve);
     }).catch(err => { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '读取失败'); });
     return () => controller.abort();
   }, [url, inputRevision, apply]);
+
+  // 审脚本表改了勾选后只同步选择；声音、包装、时长等未保存改动保持原样。
+  const lastSelectionRevision = useRef(selectionRevision);
+  useEffect(() => {
+    if (lastSelectionRevision.current === selectionRevision) return;
+    lastSelectionRevision.current = selectionRevision;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void fetch(url, { cache: 'no-store', signal: controller.signal }).then(responseBody<FormulaSettingsView>).then(next => {
+        if (controller.signal.aborted) return;
+        setView(next);
+        const previous = next.saved && !next.stale
+          ? next.saved.settings.selections : next.scripts.map(row => ({ key: row.key, copies: 1 }));
+        setSelected(new Set(previous.map(item => item.key)));
+        const counts = new Map(previous.map(item => [item.key, item.copies]));
+        setCopies(Object.fromEntries(next.scripts.map(row => [row.key, next.viralConfirmed ? '1'
+          : String(counts.get(row.key) ?? 1)])));
+        setDirty(true);
+      }).catch(err => { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '读取失败'); });
+    }, 0);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [selectionRevision, url]);
+
+  // 即时勾选要覆盖刚才在界面上的改动：每次都把当前勾选传给只读判断，不只看已保存结果。
+  const selectedKeyList = [...selected].sort().join(',');
+  // 音色也是「界面当前选择」：刚选、还没保存时不能因为已存设置里没有就挡住生成。
+  const voiceChosen = Boolean(effectiveProduction.audio.tts?.providerId && effectiveProduction.audio.tts?.voice);
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      const query = [...selected].map(key => `key=${encodeURIComponent(key)}`).join('&');
+      const voiceQuery = voiceChosen ? '&voice=1' : '';
+      void fetch(`${readinessUrl}${query ? `&${query}` : ''}${voiceQuery}`, { cache: 'no-store', signal: controller.signal })
+        .then(responseBody<FormulaScriptReadinessView>)
+        .then(next => { if (!controller.signal.aborted) { setReadiness(next); setReadinessError(''); } })
+        .catch(err => { if (!controller.signal.aborted) setReadinessError(err instanceof Error ? err.message : '读取脚本可生成状态失败'); });
+    }, 120);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 勾选内容由 selectedKeyList 代表，避免每次渲染重取
+  }, [readinessUrl, selectedKeyList, inputRevision, voiceChosen]);
+
+  async function onlyReady() {
+    if (!view || !view.scriptsSessionId || busy) return;
+    const keys = [...selected];
+    setBusy(true); setError(''); setMessage('');
+    try {
+      const result = await responseBody<{ kept: string[]; removed: string[]; message: string }>(await fetch(
+        readinessUrl.replace('/script-readiness?', '/script-readiness?'), {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'only_ready', selected: keys,
+            expectedInputRevision: view.inputRevision, expectedSettingsRevision: view.saved?.revision ?? 0,
+            scriptsSessionId: view.scriptsSessionId }),
+        }));
+      // 只调整勾选：保留下来的脚本沿用原份数，声音与包装不动。
+      setSelected(new Set(result.kept));
+      setDirty(true);
+      setMessage(result.message);
+      const query = result.kept.map(key => `key=${encodeURIComponent(key)}`).join('&');
+      setReadiness(await responseBody<FormulaScriptReadinessView>(await fetch(
+        `${readinessUrl}${query ? `&${query}` : ''}${voiceChosen ? '&voice=1' : ''}`, { cache: 'no-store' })));
+    } catch (err) { setError(err instanceof Error ? err.message : '没有可一键保留的脚本'); }
+    finally { setBusy(false); }
+  }
 
   async function reload() {
     setBusy(true); setError('');
@@ -97,7 +181,8 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
     finally { setBusy(false); submitting.current = false; }
   }
   async function generate() {
-    if (locked || invalidSettings || analysisBlocked || speechBlocked || submitting.current || !view) return;
+    if (locked || invalidSettings || analysisBlocked || speechBlocked || globalBlocked || !allSelectedReady
+      || submitting.current || !view) return;
     submitting.current = true; setBusy(true); setError(''); setMessage('');
     try {
       // 旧设置若还保留独立封面预设，按新的“封面跟随包装”规则重新保存。
@@ -174,8 +259,6 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
   const musicError = music.mode === 'auto' && !tracks.length ? '曲库为空，请添加音乐或改为不加音乐。'
     : music.mode === 'manual' && !music.trackIds.length ? '请至少选择一首音乐，或改为不加音乐。'
       : music.mode === 'manual' && missingTracks ? '有已选音乐不在当前曲库，请重新选择或改为不加音乐。' : '';
-  const matching = (view?.scripts ?? []).filter(row => !query || `${row.scriptNumber} ${row.platform} ${row.bodyText}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
-  const rows = showAll ? matching : matching.slice(0, 20);
   const invalidSettings = !view?.scriptsSessionId || !selected.size || invalidCopies || total > FORMULA_MAX_OUTPUTS || !!musicError || !!productionError || !!externalNarrationError || !!timingError;
   const selectedCodes = new Set((view?.scripts ?? []).filter(row => selected.has(row.key)).flatMap(row => row.codes));
   // 生成前检查：这次选中的脚本用到的素材必须都分析过画面。
@@ -184,6 +267,14 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
   // 口播区间：声音方式为「原声＋配音」时缺了就拦；统一配音只把口播当画面用，不拦。
   const speechMissing = summarizeMissingByCode(view?.voiceoverSpeech?.missingByCode ?? {}, selectedCodes);
   const speechBlocked = effectiveProduction.audio.mode === 'mixed' && speechMissing.sources > 0;
+  // 逐条状态以即时勾选为准；读取完成前退回原有素材检查，不让按钮提前放行。
+  const readyCount = readiness?.counts.ready ?? 0;
+  const blockedCount = readiness?.counts.blocked ?? 0;
+  const allSelectedReady = Boolean(readiness) && readiness!.counts.selected > 0 && blockedCount === 0;
+  const globalBlocked = Boolean(readiness?.globalIssues.length);
+  const canOnlyReady = Boolean(readiness) && readyCount > 0 && blockedCount > 0 && !globalBlocked;
+  const generateBlocked = analysisBlocked || speechBlocked || globalBlocked
+    || (Boolean(readiness) && !allSelectedReady);
 
   return <section className="card space-y-4 p-4" aria-label="生成设置">
     <div><h2 className="text-base font-semibold text-ink">选择脚本与生成设置</h2>
@@ -198,32 +289,26 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
       {view.viralConfirmed && <p className="text-sm text-ink-secondary">AI 脚本每行固定 1 份：多出的份数已经是独立的脚本行，不会再按同号轮换。</p>}
       {!pendingImport && !view.hasPendingScripts && view.scripts.length > 0 && <>
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className="btn-secondary" disabled={locked} onClick={() => { setSelected(new Set(view.scripts.map(row => row.key))); setDirty(true); setMessage(''); }}>全选脚本</button>
-          <button type="button" className="btn-secondary" disabled={locked} onClick={() => { setSelected(new Set()); setDirty(true); setMessage(''); }}>取消全选</button>
-          <input aria-label="查找脚本" placeholder="按序号、平台或文案查找" value={query} onChange={event => { setQuery(event.target.value); setShowAll(false); }}
-            className="min-w-48 flex-1 rounded-lg border border-hairline bg-surface px-3 py-2 text-sm text-ink" />
-          <p className="text-sm font-medium text-ink">已选 {selected.size} 条脚本，共 {total} 份</p>
+          <p className="text-sm font-medium text-ink" data-testid="settings-selection-summary">已选 {selected.size} 条脚本，共 {total} 份</p>
+          {onAdjustSelection && <button type="button" className="btn-secondary" onClick={onAdjustSelection}>调整选择</button>}
+          <span className="text-xs text-ink-tertiary">完整文案只在「审脚本表」里编辑。</span>
         </div>
         {(invalidCopies || total > FORMULA_MAX_OUTPUTS || !selected.size) && <p className="text-sm text-fail">
           {!selected.size ? '请至少选择一条脚本。' : invalidCopies ? '份数须为正整数，请检查已选脚本。' : '已超过每批 1,000 份，请减少份数或拆批。'}
         </p>}
-        <div className="overflow-x-auto">
-          <p className="mb-2 text-xs text-ink-tertiary">显示 {rows.length} / {matching.length} 条{query ? '匹配脚本；查找不改变已选范围' : ''}</p>
+        <div className="overflow-x-auto rounded-lg border border-hairline">
           <table className="w-full text-left text-sm">
-            <thead><tr className="border-b border-hairline text-ink-secondary"><th className="p-2">选择</th><th className="p-2">序号</th><th className="p-2">脚本内容</th><th className="p-2">份数</th><th className="p-2">操作</th></tr></thead>
-            <tbody>{rows.map(row => <tr key={row.key} className="border-b border-hairline align-top text-ink">
-              <td className="p-2"><input type="checkbox" aria-label={`选择脚本 ${row.scriptNumber}`} disabled={locked} checked={selected.has(row.key)} onChange={event => {
-                setSelected(previous => { const next = new Set(previous); if (event.target.checked) next.add(row.key); else next.delete(row.key); return next; }); setDirty(true); setMessage('');
-              }} /></td>
+            <thead><tr className="border-b border-hairline text-ink-secondary"><th className="p-2">序号</th><th className="p-2">平台</th><th className="p-2">份数</th><th className="p-2">操作</th></tr></thead>
+            <tbody>{view.scripts.filter(row => selected.has(row.key)).map(row => <tr key={row.key} className="border-b border-hairline align-top text-ink">
               <td className="p-2">{row.scriptNumber}</td>
-              <td className="p-2"><p>{row.codes.join(' → ')}</p><p className="mt-1 whitespace-pre-wrap text-ink-secondary">{row.bodyText}</p><p className="mt-1 text-xs text-ink-tertiary">{row.platform} · 目标 {row.targetDurationSec} 秒 · {row.source.sheet} 第 {row.source.row} 行</p></td>
-              <td className="p-2"><input type="number" min={1} max={FORMULA_MAX_OUTPUTS} step={1} aria-label={`脚本 ${row.scriptNumber} 份数`} value={view.viralConfirmed ? '1' : copies[row.key] ?? '1'} disabled={locked || view.viralConfirmed || !selected.has(row.key)}
+              <td className="p-2">{row.platform}</td>
+              <td className="p-2"><input type="number" min={1} max={FORMULA_MAX_OUTPUTS} step={1} aria-label={`脚本 ${row.scriptNumber} 份数`} value={view.viralConfirmed ? '1' : copies[row.key] ?? '1'} disabled={locked || view.viralConfirmed}
                 onChange={event => { setCopies(previous => ({ ...previous, [row.key]: event.target.value })); setDirty(true); setMessage(''); }} className="w-20 rounded-lg border border-hairline bg-surface p-2 text-ink disabled:opacity-40" /></td>
               <td className="p-2"><button type="button" className="btn-secondary whitespace-nowrap" disabled={locked} onClick={() => onEdit(row.key)}>修改脚本 {row.scriptNumber}</button></td>
-            </tr>)}</tbody>
+            </tr>)}
+            {!selected.size && <tr><td colSpan={4} className="p-3 text-sm text-ink-secondary">还没有勾选脚本。点「调整选择」回审脚本表。</td></tr>}
+            </tbody>
           </table>
-          {matching.length > 20 && <button type="button" className="btn-secondary mt-3" onClick={() => setShowAll(value => !value)}>{showAll ? '收起' : `查看全部 ${matching.length} 条`}</button>}
-          {!matching.length && <p className="py-3 text-sm text-ink-secondary">没有找到匹配的脚本。</p>}
         </div>
       </>}
       <fieldset disabled={locked || !view.scripts.length} className="space-y-2">
@@ -286,12 +371,54 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
         onChange={next => { setProduction(next); setDirty(true); setMessage(''); }} />
       {productionError && <p className="text-sm text-fail">{productionError}</p>}
       {externalNarrationError && <p className="text-sm text-fail">{externalNarrationError}</p>}
+      {readinessError && <p role="alert" className="text-sm text-fail">{readinessError}</p>}
+      {readiness && readiness.globalIssues.length > 0 && <ul role="status" className="space-y-1 text-sm text-warn"
+        data-testid="settings-global-issues">
+        {readiness.globalIssues.map((issue, index) => <li key={index}>{issue}</li>)}
+      </ul>}
+      {readiness && readiness.counts.selected > 0 && <div className="space-y-2 rounded-lg border border-hairline bg-surface-subtle p-3"
+        data-testid="settings-readiness">
+        <p className="text-sm text-ink" data-testid="settings-readiness-summary">
+          当前勾选 {readiness.counts.selected} 条 · 共 {readiness.counts.selectedCopies} 份 ·
+          可生成 {readiness.counts.ready} 条{readiness.counts.blocked ? ` · 有缺口 ${readiness.counts.blocked} 条` : ''}
+        </p>
+        {readiness.counts.blocked > 0 && <ul className="space-y-1 text-xs">
+          {readiness.scripts.filter(script => script.state === 'blocked').map(script => <li key={script.key}
+            className="rounded border border-hairline bg-surface p-2" data-testid="settings-blocked-script">
+            <p className="text-sm text-ink">脚本 {script.scriptNumber}
+              {script.scriptReasons.length ? <span className="ml-1 text-warn">{script.scriptReasons.join('；')}</span> : null}
+            </p>
+            {script.gaps.map(gap => <p key={`${script.key}:${gap.code}`} className="mt-1 text-ink-secondary">
+              {gap.code} · {gap.label}：{gap.reasons.join('；')}
+              {gap.assetIds.length > 0 && onOpenMaterial && <button type="button" className="ml-2 text-accent underline"
+                disabled={locked} onClick={() => onOpenMaterial(gap.assetIds[0]!, gap.code)}>
+                去处理这段素材
+              </button>}
+              {!gap.assetIds.length && onAdjustSelection && <button type="button" className="ml-2 text-accent underline"
+                onClick={onAdjustSelection}>回审脚本表改稿</button>}
+            </p>)}
+          </li>)}
+        </ul>}
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className="btn-secondary" data-testid="settings-only-ready"
+            disabled={locked || !canOnlyReady} onClick={() => void onlyReady()}>
+            只选可生成的 {readyCount} 条
+          </button>
+          {onAdjustSelection && <button type="button" className="btn-secondary" onClick={onAdjustSelection}>调整选择</button>}
+          {readiness.counts.blocked > 0 && readiness.counts.ready === 0 && <span className="text-xs text-warn">
+            所选全部有缺口，保留原勾选；请先处理上面列出的素材或改稿。
+          </span>}
+        </div>
+        <p className="text-xs text-ink-tertiary">
+          缺口段数按绑定计；同一段素材被多条脚本引用只算一次（当前 {readiness.missingSources} 段，影响 {readiness.affectedScripts} 条脚本）。
+        </p>
+      </div>}
       {analysisBlocked && <p role="status" className="text-sm text-warn">还有 {analysisMissing.sources} 段素材没分析画面
         （{analysisMissing.codes.slice(0, 6).join('、')}{analysisMissing.codes.length > 6 ? ' 等' : ''}），请先在第一步点「分析素材」，再回来生成。</p>}
       {speechBlocked && <p role="status" className="text-sm text-warn">声音方式为「原声＋配音」时，还有 {speechMissing.sources} 段口播没有有效原声区间
         （{speechMissing.codes.slice(0, 6).join('、')}{speechMissing.codes.length > 6 ? ' 等' : ''}），请先在第一步点「分析素材」；声音方式改为「统一配音」则不需要原声区间。</p>}
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className="btn-primary" disabled={locked || invalidSettings || analysisBlocked || speechBlocked} onClick={() => void generate()}>{busy ? '处理中…' : '生成'}</button>
+        <button type="button" className="btn-primary" disabled={locked || invalidSettings || generateBlocked} onClick={() => void generate()}>{busy ? '处理中…' : '生成'}</button>
         <button type="button" className="btn-secondary" disabled={locked || invalidSettings} onClick={() => void save()}>保存生成设置</button>
         <button type="button" className="btn-secondary" disabled={busy || disabled} onClick={() => void reload()}>重新读取设置</button>
         <span className="text-xs text-ink-secondary">{dirty ? '当前设置尚未保存' : '设置已保存'}</span>
