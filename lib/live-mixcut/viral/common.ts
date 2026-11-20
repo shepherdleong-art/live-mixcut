@@ -4,7 +4,23 @@
  * 纯函数、不读库、不碰文件；planner / review / review-edit / schedule / copy-run 共用，
  * 避免同一个小逻辑在多个文件里各写一份。
  */
-import { VIRAL_CHARS_PER_SEC } from './planner-types.ts';
+import { VIRAL_CHARS_PER_SEC, type ViralMaterialItem } from './planner-types.ts';
+import { isViralPlatformUsable, type ViralPlatform } from './platforms.ts';
+
+export function voiceLineText(item: ViralMaterialItem): string | null {
+  const text = item.voiceReference?.text ?? item.voLine;
+  return typeof text === 'string' && text.trim() ? text.trim() : null;
+}
+
+export function platformVoiceLines(materials: readonly ViralMaterialItem[], platform: ViralPlatform): string[] {
+  const lines = new Set<string>();
+  for (const item of materials) {
+    if (!item.voiceOver || !isViralPlatformUsable(item.platforms, platform)) continue;
+    const line = voiceLineText(item);
+    if (line) lines.add(line);
+  }
+  return [...lines];
+}
 
 /** 安全解析 JSON：空值、坏值都退回 fallback。 */
 export function parseJson<T>(value: string | null | undefined, fallback: T): T {

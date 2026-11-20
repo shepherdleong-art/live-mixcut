@@ -18,13 +18,14 @@
 import { createHash } from 'node:crypto';
 import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
 import type { ViralCopyLine, ViralMaterialItem, ViralPlatform } from './planner-types.ts';
+import { platformVoiceLines, voiceLineText } from './common.ts';
 import { splitBatchScriptSentences } from '../script-sentences.ts';
 
 // ---------------------------------------------------------------------------
 // 常量与类型
 // ---------------------------------------------------------------------------
 
-export const VIRAL_COPY_PROMPT_VERSION = 'viral-copy-v2';
+export const VIRAL_COPY_PROMPT_VERSION = 'viral-copy-v3';
 /** 写作目标语速：每秒 4 个字（配音估算另按 4.1 字/秒，见 planner-types.ts）。 */
 export const COPY_CHARS_PER_SECOND = 4;
 export const COPY_MIN_CHARS = 20;
@@ -665,8 +666,9 @@ function bodyTextOf(segments: readonly ViralCopySegment[], lines: readonly Viral
   return lines.map(line => line.text).join('\n');
 }
 
-/** 口播台词是否逐字出现在分段正文里。 */
-function hasVoiceOverVerbatim(segments: readonly ViralCopySegment[], voLines: readonly string[]): boolean {
+/** 有可用台词时才要求正文逐字引用。 */
+function meetsVoiceLineRequirement(segments: readonly ViralCopySegment[], voLines: readonly string[]): boolean {
+  if (voLines.length === 0) return true;
   const body = normalizeCompare(segments.map(segment => segment.text).join('\n'));
   return voLines.some(line => {
     const vo = normalizeCompare(line);
@@ -736,19 +738,13 @@ function groupMaterials(materials: readonly ViralMaterialItem[]): Array<Record<s
   return [...groups.entries()].map(([group, items]) => ({ group, items }));
 }
 
-/** 正式逐字引用：计划台词走旧路径，没有计划台词时走清洗后的实际原声。 */
-function voiceLineText(item: ViralMaterialItem): string | null {
-  const text = item.voiceReference?.text ?? item.voLine;
-  return typeof text === 'string' && text.trim() ? text.trim() : null;
-}
-
 /** 这个平台能用的口播文件清单；来源和实际素材编号一起交给模型。 */
-function voiceOverList(materials: readonly ViralMaterialItem[]): Array<Record<string, unknown>> {
+function voiceOverList(materials: readonly ViralMaterialItem[], allowedLines: readonly string[]): Array<Record<string, unknown>> {
   const seen = new Set<string>();
   const lines: Array<Record<string, unknown>> = [];
   for (const item of materials) {
     const text = item.voiceOver ? voiceLineText(item) : null;
-    if (!text) continue;
+    if (!text || !allowedLines.includes(text)) continue;
     const source = item.voiceReference?.source ?? 'planned_line';
     const key = `${item.assetId}#${item.logicalCode}#${source}#${text}`;
     if (seen.has(key)) continue;
@@ -787,15 +783,17 @@ function voiceOverReference(materials: readonly ViralMaterialItem[]): Array<Reco
     }));
 }
 
-function materialRules(hasFootageInfo: boolean): string[] {
+function materialRules(hasFootageInfo: boolean, hasVoiceLines: boolean): string[] {
   return [
     '写的时候要看素材：主卖点只能从下面素材清单能拍到的内容里挑，写出来的每一句尽量有画面配。',
     ...(hasFootageInfo ? ['主卖点只从标了「有镜头」的卖点里挑；标了「无镜头」的卖点一条文案最多带一句。'] : []),
     '素材拍到了、但详情页卖点原文没写的效果，只写动作、不写结果和承诺（写「钥匙刮一刮，你自己看」，不写「防刮」「不留痕」）。',
     '数字只用卖点原文里出现过的，不自己推算（比如不要写「比常规高 9 厘米」）。',
-    '每条文案至少逐字写进一句 voiceOverLines 里的引用，放在模板里意思最合适的位置，多半是开场钩子。',
-    'voiceOverLines 是原片真实引用：逐字照抄，不要改字、不要加语气词、不要换标点。lineSource=planned_line 是计划台词，lineSource=source_speech 是没有预写台词时的实际原声；两种都不受「不念型号」约束。',
-    'voiceOverReference 把计划台词和实际原声分开列出，只用于核对来源、语气和节奏；不要另外编造台词，也不要拿实际原声覆盖计划台词。',
+    ...(hasVoiceLines ? [
+      '每条文案至少逐字写进一句 voiceOverLines 里的引用，放在模板里意思最合适的位置，多半是开场钩子。',
+      'voiceOverLines 是原片真实引用：逐字照抄，不要改字、不要加语气词、不要换标点。lineSource=planned_line 是计划台词，lineSource=source_speech 是没有预写台词时的实际原声；两种都不受「不念型号」约束。',
+      'voiceOverReference 把计划台词和实际原声分开列出，只用于核对来源、语气和节奏；不要另外编造台词，也不要拿实际原声覆盖计划台词。',
+    ] : ['整篇写成配音文案，每句配本平台的实拍画面，不要编造演员原声。']),
     'folders 只是取用参考，不要求镜头放在开头或结尾，也不能证明产品效果、材质、价格或数字承诺；宣传依据仍只来自卖点和详情页原文。',
   ];
 }
@@ -816,7 +814,7 @@ function draftOutputFormat(): Record<string, unknown> {
     title: '标题 4～16 字，写具体卖点或场景',
     coverTitleParts: { primary: '封面主标题 4～12 字', secondary: '封面副标题 4～10 字，只回答主标题提出的那个问题' },
     note: '修改说明 3～5 句：换了哪些卖点/参数、人群换成什么、痛点精简到几个、保留模板什么结构',
-    segments: [{ label: '纯段名，不带【】', text: '这一段的口播正文', refs: ['用到的卖点编号，1-based，至少一段非空'] }],
+    segments: [{ label: '纯段名，不带【】', text: '这一段的文案正文', refs: ['用到的卖点编号，1-based，至少一段非空'] }],
   };
 }
 
@@ -841,9 +839,9 @@ function buildDraftPrompt(input: ViralCopyInput, styleGuide: string, points: rea
     segmentRule: '严格照模板的段落顺序写：用 segments 的 label 标纯段名；痛点只留 1～2 个；【修改说明】不写进正文，放 note。',
     sellingPoints: numberedSellingPoints(points),
     materialGroups: groupMaterials(input.materials),
-    voiceOverLines: voiceOverList(input.materials),
+    voiceOverLines: voiceOverList(input.materials, input.voLines),
     voiceOverReference: voiceOverReference(input.materials),
-    rules: materialRules(hasFootageInfo),
+    rules: materialRules(hasFootageInfo, input.voLines.length > 0),
     styleGuide,
     variants: (input.siblingVariants ?? []).map(variant => ({ title: variant.title, excerpt: variant.excerpt })),
     usedTitles: [...(input.usedTitles ?? [])],
@@ -980,11 +978,11 @@ function buildStylePrompt(template: ViralCopyTemplateInput): Record<string, unkn
   };
 }
 
-function buildVoRepairPrompt(segments: readonly ViralCopySegment[], materials: readonly ViralMaterialItem[]): Record<string, unknown> {
+function buildVoRepairPrompt(segments: readonly ViralCopySegment[], input: ViralCopyInput): Record<string, unknown> {
   return {
     kind: 'viral_vo',
     task: '这条文案里没有逐字写进口播台词。把下面任意一句口播台词原样写进文案最合适的位置（多半是开头钩子），其它内容尽量不要动。',
-    voiceOverLines: voiceOverList(materials),
+    voiceOverLines: voiceOverList(input.materials, input.voLines),
     rule: '口播台词必须逐字照抄，不改字、不加字、不换标点；保留段落结构、卖点和号召下单。',
     outputFormat: draftOutputFormat(),
     currentSegments: segments.map(segment => ({ label: segment.label, text: segment.text,
@@ -1031,9 +1029,12 @@ function describeModelFailure(model: TextJsonModel): string {
  * 写一条文案。成功返回完整结果；失败抛 ViralCopyError，由运行记录这条失败、其他条继续。
  * 软失败（卖点筛选/文风/字数修正/去 AI 味/朗读/说明）降级继续；硬门禁（首稿、结尾、残留、判重、预算）失败。
  */
-export async function writeViralCopy(input: ViralCopyInput, deps: ViralCopyDeps): Promise<ViralCopyResult> {
+export async function writeViralCopy(source: ViralCopyInput, deps: ViralCopyDeps): Promise<ViralCopyResult> {
   deps.signal.throwIfAborted();
-  validateInput(input);
+  validateInput(source);
+  // 旧批次可能只冻结了跨平台台词并集，补写时也可能已停用原来的口播。
+  const availableLines = platformVoiceLines(source.materials, source.platform);
+  const input = { ...source, voLines: source.voLines.filter(line => availableLines.includes(line)) };
   const budget = new CopyCallBudget(Math.max(1, Math.floor(deps.maxCalls ?? COPY_MAX_CALLS)));
   const warnings: ViralCopyWarning[] = [];
   const targetChars = targetCharsForDuration(input.durationSec);
@@ -1093,7 +1094,7 @@ export async function writeViralCopy(input: ViralCopyInput, deps: ViralCopyDeps)
   }
   const styleGuide = buildStyleGuide(input.template, preset, styleAnalysis);
 
-  // 3. 首稿：最多 2 次；结构不合法、refs 越界、没有逐字写口播台词都算不合法。
+  // 3. 首稿最多 2 次；检查结构、卖点引用、标题及本平台可用的口播台词。
   const usedTitles = new Set((input.usedTitles ?? []).map(title => normalizeCompare(title)).filter(Boolean));
   // 同模板写变体时按兄弟变体数轮换主卖点，保证钩子、主卖点和结尾不是只换几个词。
   const focusPoint = pickFocusPoint(whitelist, (input.siblingVariants ?? []).length);
@@ -1110,19 +1111,19 @@ export async function writeViralCopy(input: ViralCopyInput, deps: ViralCopyDeps)
       throw new ViralCopyError('model_failed', describeModelFailure(deps.model), budget.count);
     }
     const parsed = parseDraft(reply, whitelist.length);
-    if (parsed && hasVoiceOverVerbatim(toSegments(parsed.segments, whitelist.map(point => point.id)), input.voLines)
+    if (parsed && meetsVoiceLineRequirement(toSegments(parsed.segments, whitelist.map(point => point.id)), input.voLines)
       && !usedTitles.has(normalizeCompare(parsed.title))) {
       draft = parsed;
       break;
     }
     if (parsed) {
       warnings.push({ code: 'draft_rejected',
-        message: attempt === 1 ? '首稿没写进口播台词或标题重复，重写一次' : '首稿仍不合格' });
+        message: attempt === 1 ? '首稿未通过校验，重写一次' : '首稿仍不合格' });
     }
   }
   if (!draft) {
     throw new ViralCopyError('draft_invalid',
-      `首稿连续 ${COPY_DRAFT_ATTEMPTS} 次结构不正确或没有逐字写进口播台词，已判失败，可重试`, budget.count);
+      `首稿连续 ${COPY_DRAFT_ATTEMPTS} 次未通过校验，请检查段落、卖点引用、标题${input.voLines.length ? '和口播台词' : ''}后重试`, budget.count);
   }
 
   // 4/7. 字数修正：首稿后一次；润色后再做一次终检。
@@ -1236,10 +1237,10 @@ export async function writeViralCopy(input: ViralCopyInput, deps: ViralCopyDeps)
     }
   }
 
-  // 口播台词兜底：每条至少逐字写进一句；没有就定向改一次，仍没有判失败。
-  if (!hasVoiceOverVerbatim(segments, input.voLines)) {
+  // 本平台有可用台词且正文漏写时才补写。
+  if (!meetsVoiceLineRequirement(segments, input.voLines)) {
     try {
-      const reply = await budget.json(DRAFT_SYSTEM_PROMPT, buildVoRepairPrompt(segments, input.materials), deps);
+      const reply = await budget.json(DRAFT_SYSTEM_PROMPT, buildVoRepairPrompt(segments, input), deps);
       const parsed = parseDraft(reply, Math.max(1, whitelist.length));
       if (parsed) {
         const next = toSegments(parsed.segments, whitelist.map(point => point.id));
@@ -1251,7 +1252,7 @@ export async function writeViralCopy(input: ViralCopyInput, deps: ViralCopyDeps)
       deps.signal.throwIfAborted();
       warnings.push({ code: 'vo_fix_skipped', message: '补口播台词的调用失败' });
     }
-    if (!hasVoiceOverVerbatim(segments, input.voLines)) {
+    if (!meetsVoiceLineRequirement(segments, input.voLines)) {
       throw new ViralCopyError('vo_missing', '文案里没有逐字写进口播台词，补写后仍没有，已判失败，可重试', budget.count);
     }
   }

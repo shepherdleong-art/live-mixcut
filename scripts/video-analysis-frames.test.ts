@@ -149,6 +149,9 @@ try {
   assert.equal(safeProviderErrorHint(JSON.stringify({ error: {
     message: 'Too many images in request: 51, maximum allowed: 50.', type: 'invalid_request_error', param: '', code: '0',
   } })), '单次请求图片超过模型上限（51 / 50 张）');
+  assert.equal(safeProviderErrorHint(JSON.stringify({ error: {
+    message: 'litellm.BadRequestError: OpenAIException - Too many images in request: 51, maximum allowed: 50. Model Group=fixture',
+  } })), '单次请求图片超过模型上限（51 / 50 张）');
   const longPath = path.join(root, 'long.mp4');
   await runFfmpeg(['-f', 'lavfi', '-i', 'color=c=gray:s=64x64:r=24:d=30',
     '-c:v', 'libx264', '-y', longPath], { timeoutMs: 30_000 });

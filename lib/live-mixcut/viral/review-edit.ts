@@ -17,7 +17,7 @@ import type Database from 'better-sqlite3';
 import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
 import { BatchDomainError } from '../errors.ts';
 import { readFormulaInputs, reviseFormulaScriptImport } from '../formula/import-store.ts';
-import { estimateSeconds, modelIdentityOf, naturalCompare, parseJson, round1 } from './common.ts';
+import { estimateSeconds, modelIdentityOf, naturalCompare, parseJson, platformVoiceLines, round1 } from './common.ts';
 import { readViralComparisonsView } from './comparisons.ts';
 import { checkViralCopyLine } from './copy-check.ts';
 import {
@@ -405,7 +405,7 @@ export async function rerankViralCopy(db: Database.Database, projectId: string, 
   const ranked = await rankViralScript(db, projectId, {
     draft: subDraft,
     materials: rankableMaterials(context.materials, draft.platform),
-    voLines: context.voLines,
+    voLines: platformVoiceLines(context.materials, draft.platform),
     model: input.model,
     signal: input.signal,
   });
@@ -677,7 +677,7 @@ export async function supplementViralCopies(db: Database.Database, projectId: st
     const ranked = await rankViralScript(db, projectId, {
       draft,
       materials: rankableMaterials(after.materials, draft.platform),
-      voLines: after.voLines,
+      voLines: platformVoiceLines(after.materials, draft.platform),
       model: input.model,
       signal: input.signal,
     });

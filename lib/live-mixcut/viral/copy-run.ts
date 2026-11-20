@@ -19,7 +19,7 @@ import { processLifecycle } from '../../process-lifecycle.ts';
 import {
   VIRAL_PLATFORMS, VIRAL_DEFAULT_DURATIONS, isViralPlatform, isViralPlatformUsable, type ViralPlatform,
 } from './platforms.ts';
-import { parseJson } from './common.ts';
+import { parseJson, platformVoiceLines } from './common.ts';
 import {
   createViralMaterialSnapshot, readViralMaterialCatalog,
   isViralMaterialSnapshot, type ViralMaterialItem, type ViralMaterialSnapshot,
@@ -164,6 +164,8 @@ export interface ViralWriteScriptView {
 export interface ViralWriteReadiness {
   ok: boolean;
   messages: string[];
+  setupMessages: string[];
+  materialGaps: Array<Pick<ViralMaterialItem, 'assetId' | 'logicalCode' | 'fileName' | 'missing'>>;
   materialCount: number;
   missingAnalysis: number;
   missingSpeech: number;
@@ -375,15 +377,8 @@ function collectSetup(db: Database.Database, projectId: string, batchId: string,
   const voLines: string[] = [];
   const voLinesByPlatform: Partial<Record<ViralPlatform, string[]>> = {};
   for (const platform of VIRAL_PLATFORMS) {
-    const lines: string[] = [];
-    for (const item of catalog.items) {
-      const source = item.voiceReference?.text ?? item.voLine;
-      if (!item.voiceOver || !source) continue;
-      const line = source.trim();
-      if (!line || !isViralPlatformUsable(item.platforms, platform)) continue;
-      if (!lines.includes(line)) lines.push(line);
-      if (!voLines.includes(line)) voLines.push(line);
-    }
+    const lines = platformVoiceLines(catalog.items, platform);
+    for (const line of lines) if (!voLines.includes(line)) voLines.push(line);
     voLinesByPlatform[platform] = lines;
   }
   return {
@@ -399,7 +394,7 @@ function collectSetup(db: Database.Database, projectId: string, batchId: string,
   };
 }
 
-function missingMessage(setup: SetupContext): string[] {
+function readinessOf(setup: SetupContext): ViralWriteReadiness {
   // 以真实缺口为准，而不是只看口播布尔值：类型待确认、但还没有可用原声引用的
   // 素材也必须拦住写脚本，否则它会静默落成没有逐字引用的文案。
   const missingAnalysisItems = setup.materials.filter(item =>
@@ -412,44 +407,20 @@ function missingMessage(setup: SetupContext): string[] {
     const names = items.slice(0, 5).map(item => `${item.logicalCode}（${item.fileName}）`).join('、');
     return `${names}${items.length > 5 ? ` 等 ${items.length} 段` : ''}`;
   };
-  const messages: string[] = [];
-  if (!setup.materials.length) messages.push('当前素材池还没有可用素材，请先在「准备素材」导入并分析正式视频');
+  const setupMessages: string[] = [];
+  if (!setup.materials.length) setupMessages.push('当前素材池还没有可用素材，请先在「准备素材」导入并分析正式视频');
+  if (!setup.checkedPoints.length) setupMessages.push('至少勾选一条卖点才能写脚本');
+  if (!setup.usableTemplates) setupMessages.push(setup.templateMessage ?? '模板库没有可用且未停用的模板，请先在设置里导入');
+  const messages: string[] = [...setupMessages];
   if (missingAnalysis) messages.push(`还有 ${missingAnalysis} 段可用素材缺画面分析：${locate(missingAnalysisItems)}，请先「分析素材」`);
   if (missingSpeech) messages.push(`还有 ${missingSpeech} 句口播缺原声识别结果：${locate(missingSpeechItems)}，请先「分析素材」`);
-  if (!setup.checkedPoints.length) messages.push('至少勾选一条卖点才能写脚本');
-  if (!setup.usableTemplates) messages.push(setup.templateMessage ?? '模板库没有可用且未停用的模板，请先在设置里导入');
-  return messages;
-}
-
-/** 正式启动时还要按这次实际要写的平台检查候选、平台限制和口播引用。 */
-function platformMessages(setup: SetupContext,
-  platformCounts: Record<ViralPlatform, number>): string[] {
-  const messages: string[] = [];
-  for (const platform of VIRAL_PLATFORMS) {
-    if (platformCounts[platform] <= 0) continue;
-    const materials = setup.materials.filter(item => isViralPlatformUsable(item.platforms, platform));
-    if (!materials.length) {
-      messages.push(`「${platform}」没有可用素材，请先在「准备素材」导入并分析，或检查素材的平台限制`);
-      continue;
-    }
-    const voiceMaterials = materials.filter(item => item.voiceOver
-      && Boolean(item.voiceReference?.text ?? item.voLine));
-    if (!voiceMaterials.length) {
-      messages.push(`「${platform}」没有可用原声引用，请先在「准备素材」分析口播素材`);
-    }
-  }
-  return messages;
-}
-
-function readinessOf(setup: SetupContext): ViralWriteReadiness {
-  const messages = missingMessage(setup);
-  const missingAnalysis = setup.materials.filter(item =>
-    item.missing.some(reason => reason.includes('画面分析'))).length;
-  const missingSpeech = setup.materials.filter(item =>
-    item.missing.some(reason => reason.includes('原声识别'))).length;
+  const byAsset = new Map([...missingAnalysisItems, ...missingSpeechItems].map(item => [item.assetId, item]));
   return {
     ok: messages.length === 0,
     messages,
+    setupMessages,
+    materialGaps: Array.from(byAsset.values(), ({ assetId, logicalCode, fileName, missing }) =>
+      ({ assetId, logicalCode, fileName, missing })),
     materialCount: setup.materials.length,
     missingAnalysis,
     missingSpeech,
@@ -457,6 +428,19 @@ function readinessOf(setup: SetupContext): ViralWriteReadiness {
     usableTemplates: setup.usableTemplates,
     voiceLineCount: setup.voLines.length,
   };
+}
+
+/** 正式启动时检查每个所选平台都有可用素材。 */
+function platformMessages(setup: SetupContext,
+  platformCounts: Record<ViralPlatform, number>): string[] {
+  const messages: string[] = [];
+  for (const platform of VIRAL_PLATFORMS) {
+    if (platformCounts[platform] <= 0) continue;
+    if (!setup.materials.some(item => isViralPlatformUsable(item.platforms, platform))) {
+      messages.push(`「${platform}」没有可用素材，请先在「准备素材」导入并分析，或检查素材的平台限制`);
+    }
+  }
+  return messages;
 }
 
 function normalizePlatformCounts(input: Partial<Record<ViralPlatform, number>>): Record<ViralPlatform, number> {
@@ -690,12 +674,11 @@ export async function startViralWriteRun(db: Database.Database, projectId: strin
   const platformCounts = normalizePlatformCounts(input.platformCounts);
   const copies = normalizeCopies(input.copies);
   const durations = normalizeDurations(input.durations, platformCounts);
-  const setup = collectSetup(db, projectId, batchId,
-    { id: model.id, name: model.name, model: model.model });
-  const messages = [...missingMessage(setup), ...platformMessages(setup, platformCounts)];
-  if (messages.length) throw new BatchDomainError('invalid_input', messages.join('；'));
-
   const runId = db.transaction(() => {
+    const setup = collectSetup(db, projectId, batchId,
+      { id: model.id, name: model.name, model: model.model });
+    const messages = [...readinessOf(setup).messages, ...platformMessages(setup, platformCounts)];
+    if (messages.length) throw new BatchDomainError('invalid_input', messages.join('；'));
     assertNoRunningRun(db, projectId, batchId);
     const plan = buildPlan(platformCounts, setup.recommendations);
     return insertRun(db, projectId, batchId, { setup, platformCounts, durations, copies, model,

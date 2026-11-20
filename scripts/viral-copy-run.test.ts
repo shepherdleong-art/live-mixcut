@@ -117,7 +117,9 @@ try {
   const { schemaUpgradeRuntimePaths } = await import('../lib/schema-upgrade/runtime.ts');
   const { createBatchProduction } = await import('../lib/live-mixcut/versions.ts');
   const { registerManagedCopy } = await import('../lib/live-mixcut/media-catalog.ts');
-  const { registerFormulaAssetBinding } = await import('../lib/live-mixcut/formula/material-bindings.ts');
+  const { registerFormulaAssetBinding, getFormulaMaterialIndex, setFormulaMaterialDisabled } = await import('../lib/live-mixcut/formula/material-bindings.ts');
+  const { createLiveMixcutBatch } = await import('../lib/live-mixcut/batches.ts');
+  const { formulaMaterialAnalysisGap } = await import('../lib/live-mixcut/formula/material-analysis.ts');
   const { organizeFormulaMaterialNotes, readFormulaMaterialNotes } = await import('../lib/live-mixcut/formula/material-notes.ts');
   const { saveFormulaSourceSpeechCache } = await import('../lib/live-mixcut/formula/speech-cache.ts');
   const { captureFormulaSpeechService } = await import('../lib/live-mixcut/formula/speech-provider.ts');
@@ -271,6 +273,31 @@ try {
   db.prepare('UPDATE live_mixcut_viral_template_entries SET disabled=0').run();
   assert.equal(readViralWriteOverview(db, 'p', batch).readiness.ok, true);
 
+  const failedAsset = await shotAsset();
+  const failed = registerFormulaAssetBinding(db, 'p', batch, { assetId: failedAsset, sourcePath: '素材/G13_未分析.mp4' });
+  const alias = registerFormulaAssetBinding(db, 'p', batch, { assetId: failedAsset, sourcePath: '备份/G14_未分析.mp4' });
+  const missing = readViralWriteOverview(db, 'p', batch).readiness;
+  assert.equal(missing.ok, false);
+  assert.deepEqual(missing.materialGaps.map(item => item.assetId), [failedAsset]);
+  assert.equal(formulaMaterialAnalysisGap(db, 'p', batch, ['G13', 'G14']).missingSources, 2);
+
+  setFormulaMaterialDisabled(db, 'p', batch, failedAsset, true);
+  const disabledIndex = getFormulaMaterialIndex(db, 'p', batch);
+  assert.equal(disabledIndex.bindings.filter(item => item.assetId === failedAsset && item.excludedReason === 'disabled').length, 2);
+  assert(disabledIndex.codes.every(item => !item.candidateAssetIds.includes(failedAsset)));
+  assert.equal(formulaMaterialAnalysisGap(db, 'p', batch, ['G13', 'G14']).missingSources, 0);
+  setFormulaMaterialDisabled(db, 'p', batch, failedAsset, true);
+  assert.equal(getFormulaMaterialIndex(db, 'p', batch).revision, disabledIndex.revision, '重复停用幂等');
+  const selection = readFormulaMaterialNotes(db, 'p', batch).defaultSelection;
+  assert(!selection.includes(failed.id) && !selection.includes(alias.id));
+  assert.equal(readViralWriteOverview(db, 'p', batch).readiness.ok, true);
+
+  const copy = createLiveMixcutBatch(db, 'p', { name: '复制输入', sourceBatchId: batch, copyInputs: true });
+  assert.equal(readViralWriteOverview(db, 'p', copy.id).readiness.missingAnalysis, 0);
+  setFormulaMaterialDisabled(db, 'p', copy.id, failedAsset, false);
+  assert.equal(readViralWriteOverview(db, 'p', copy.id).readiness.missingAnalysis, 1);
+  assert.equal(readViralWriteOverview(db, 'p', batch).readiness.ok, true, '恢复其它批次时，当前批次继续停用');
+
   // 3. 先跑一次 06 的卖点↔镜头对照：写文案时主卖点只挑有镜头的卖点。
   const comparisonModel = makeRunModel({}).model;
   await compareSellingPointsWithMaterials(db, 'p', batch, { libraryId, model: comparisonModel });
@@ -290,6 +317,10 @@ try {
     { platformCounts: { 淘宝信息流: 1 }, durations: { 淘宝信息流: 15 }, copies: 1, providerId: 'fake-run-text' },
     firstRunModel);
   assert.equal(firstRun.run?.state, 'completed');
+  const frozenRow = db.prepare('SELECT frozenJson FROM live_mixcut_viral_write_runs WHERE id=?')
+    .get(firstRun.run?.id) as { frozenJson: string };
+  const frozenItems = JSON.parse(frozenRow.frozenJson).materialSnapshot.items as Array<{ assetId: string }>;
+  assert(frozenItems.some(item => item.assetId === g1Asset) && !frozenItems.some(item => item.assetId === failedAsset));
   assert.deepEqual(firstRun.run?.counts, { total: 1, ready: 1, failed: 0, queued: 0, writing: 0 });
   assert.equal(firstRun.scripts.length, 1, '份数 1 时一条文案一行');
   assert.equal(firstRun.scripts[0].status, 'ready');
@@ -302,7 +333,7 @@ try {
     [['半青皮', true], ['高靠背', false]], '06 有结果时，卖点带上有没有镜头');
   assert(draftPayload.rules?.some(rule => rule.includes('无镜头')), '提示词写进「没镜头的卖点最多带一句」');
   assert.equal(firstRun.run?.frozen?.pointCount, 2, '卖点勾选冻结进运行');
-  assert.equal(firstRun.run?.frozen?.promptVersion, 'viral-copy-v2');
+  assert.equal(firstRun.run?.frozen?.promptVersion, 'viral-copy-v3');
   assert.equal(firstRun.scripts[0]!.template.name, '云朵真皮沙发', '同子类目优先：先挑真皮沙发模板');
   // P5：每个平台只拿它能用的口播台词（只认文件名 voLine）。
   assert.deepEqual(firstRun.run?.frozen?.voLinesByPlatform?.['淘宝信息流'], [VO_LINE, '随便说一句']);

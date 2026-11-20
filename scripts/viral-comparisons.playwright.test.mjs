@@ -1,6 +1,6 @@
 // 生产界面 + 公共 API + 本机回环假模型；SQLite、文件、素材分析结果都是真的。
 // 先 npm run build，再 node scripts/viral-comparisons.playwright.test.mjs。
-// 覆盖：卖点清单显示「有镜头 N 段」和镜头例子、补拍参考、全部口播台词与「要你定」、
+// 覆盖：卖点清单显示「有镜头 N 段」和镜头例子、补拍参考、口播原片预览与修正、
 // 「重新对照」按钮、换卖点库版本要重新对照、素材没分析完时提示先分析素材。
 // 不调用任何真实收费模型。
 import assert from 'node:assert/strict';
@@ -119,15 +119,17 @@ const project = createLiveMixcutProject(db, { storeCode: 'K店', productCode: 'V
 const batchId = project.batchId;
 const missingBatchId = createBatchProduction(db, project.id, '没分析完', undefined, { planningMode: 'formula' });
 
-async function video(name, color) {
+async function video(name, color, withAudio = false) {
   const file = path.join(root, name);
-  await runFfmpeg(['-f', 'lavfi', '-i', `color=${color}:s=64x64:r=24:d=1`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', file]);
+  const args = ['-f', 'lavfi', '-i', `color=${color}:s=64x64:r=24:d=${withAudio ? 5 : 1}`];
+  if (withAudio) args.push('-f', 'lavfi', '-i', 'sine=frequency=440:duration=5', '-c:a', 'aac', '-shortest');
+  await runFfmpeg([...args, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', file]);
   return registerManagedCopy(db, project.id, { sourcePath: file });
 }
 const red = await video('red.mp4', 'red');
 const orange = await video('orange.mp4', 'orange');
-const purple = await video('purple.mp4', 'purple');
-const brown = await video('brown.mp4', 'brown');
+const purple = await video('purple.mp4', 'purple', true);
+const brown = await video('brown.mp4', 'brown', true);
 const green = await video('green.mp4', 'green');
 const yellow = await video('yellow.mp4', 'yellow');
 const bind = (assetId, sourcePath, targetBatch = batchId) =>
@@ -237,7 +239,7 @@ async function stop() {
     const timer = setTimeout(() => { owned.kill('SIGKILL'); resolve(); }, 15_000);
     owned.once('exit', () => { clearTimeout(timer); resolve(); });
   });
-  assert.equal(owned.exitCode, 0);
+  assert(owned.exitCode === 0 || (process.platform === 'win32' && owned.signalCode === 'SIGTERM'));
 }
 async function json(url, body, method = 'POST') {
   const response = await fetch(`${origin}${url}`, body === undefined ? undefined : {
@@ -260,7 +262,7 @@ try {
     supportsVision: true,
   });
   browser = await chromium.launch({ headless: true,
-    executablePath: path.resolve('packaging/runtime/chrome-headless-shell/chrome-headless-shell') });
+    executablePath: path.resolve(`packaging/runtime/chrome-headless-shell/chrome-headless-shell${process.platform === 'win32' ? '.exe' : ''}`) });
   page = await browser.newPage({ viewport: { width: 1440, height: 1200 } });
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
@@ -269,7 +271,7 @@ try {
   await page.getByRole('radio', { name: 'AI 写脚本', exact: true }).check();
 
   // 1. 还没对照：卖点和全部口播台词都能看到；有「重新对照」按钮。
-  // 口播台词单独一块，不再挤在卖点右边；按文件名里的台词显示，点开看原声（工单 13）。
+  // 口播台词在卖点清单下面，原文件名直接显示，点它预览。
   await expect(page.getByText('卖点清单', { exact: true })).toBeVisible();
   await expect(page.getByText('坐垫填充', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '重新对照', exact: true })).toBeVisible();
@@ -278,9 +280,22 @@ try {
   const voicePanel = page.getByLabel('口播台词', { exact: true });
   await expect(voicePanel.getByText('养猫三年，我终于敢买真皮沙发了。', { exact: true })).toBeVisible();
   await expect(voicePanel.getByText('买皮沙发踩过坑的，先别划走。', { exact: true })).toBeVisible();
-  await expect(voicePanel.getByText('原声：养猫三年我终于敢买真皮沙发了', { exact: true })).toHaveCount(0);
-  await voicePanel.getByRole('button', { name: /养猫三年，我终于敢买真皮沙发了。/ }).click();
   await expect(voicePanel.getByText('原声：养猫三年我终于敢买真皮沙发了', { exact: true })).toBeVisible();
+  const firstPreview = voicePanel.getByRole('button', { name: `预览 ${vo1.sourceName}`, exact: true });
+  const secondPreview = voicePanel.getByRole('button', { name: `预览 ${vo2.sourceName}`, exact: true });
+  await expect(firstPreview).toBeVisible();
+  await expect(secondPreview).toBeVisible();
+  const voicePlayer = voicePanel.locator('video');
+  await expect(voicePlayer).toHaveCount(0);
+  await firstPreview.click();
+  await expect(voicePlayer).toHaveAttribute('src', new RegExp(`/assets/${purple}/preview`));
+  await expect.poll(() => voicePlayer.evaluate(video => video.currentTime > 0 && !video.muted)).toBe(true);
+  await voicePanel.screenshot({ path: path.join(evidence, '05-voice-preview.png') });
+  await secondPreview.click();
+  await expect(voicePlayer).toHaveCount(1);
+  await expect(voicePlayer).toHaveAttribute('src', new RegExp(`/assets/${brown}/preview`));
+  await voicePanel.getByRole('button', { name: `收起预览 ${vo2.sourceName}`, exact: true }).click();
+  await expect(voicePlayer).toHaveCount(0);
   const panelBox = await page.getByLabel('卖点库', { exact: true }).boundingBox();
   const voiceBox = await voicePanel.boundingBox();
   assert(panelBox && voiceBox && voiceBox.y >= panelBox.y + panelBox.height, '口播台词在卖点清单下面，不并排');
@@ -403,6 +418,38 @@ try {
   const afterSkip = await json(`/api/live-mixcut/viral/selling-points?${projectQuery}`, undefined, 'GET');
   assert(afterSkip.run.errors.some(item => /先.*分析素材/.test(item)), '跳过原因写进提取说明');
 
+  // 8. 在口播台词里修正原片。接口和界面都应立即只剩另一条口播。
+  await page.getByTestId(`live-mixcut-batch-${batchId}`).getByRole('button').first().click();
+  await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
+  await page.getByRole('radio', { name: 'AI 写脚本', exact: true }).check();
+  const viewUrl = `/api/live-mixcut/batches/${batchId}/formula/material-view?${projectQuery}`;
+  const beforeCorrection = await json(viewUrl, undefined, 'GET');
+  const callsBeforeCorrection = calls.length;
+  await firstPreview.click();
+  await Promise.all([
+    page.waitForResponse(async response => response.request().method() === 'GET'
+      && new URL(response.url()).pathname === '/api/live-mixcut/viral/write-runs'
+      && response.ok() && (await response.json()).readiness.voiceLineCount === 1),
+    voicePanel.getByRole('button', { name: `将 ${vo1.sourceName} 改为画面镜头`, exact: true }).click(),
+  ]);
+  await expect(voicePanel.getByRole('status')).toHaveText('已将 VO1 改为画面镜头。');
+  await expect(firstPreview).toHaveCount(0);
+  await expect(voicePlayer).toHaveCount(0);
+  await expect(secondPreview).toBeVisible();
+  const materialAfter = await json(viewUrl, undefined, 'GET');
+  assert.equal(materialAfter.items.length, beforeCorrection.items.length);
+  const corrected = materialAfter.items.find(item => item.assetId === purple);
+  assert.equal(corrected.voiceType, 'no');
+  assert.equal(corrected.voiceTypeSource, 'manual');
+  assert.equal(corrected.available, true);
+  assert.equal(calls.length, callsBeforeCorrection, '修正只保存人工类型，无需模型');
+
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
+  await page.getByRole('radio', { name: 'AI 写脚本', exact: true }).check();
+  await expect(secondPreview).toBeVisible();
+  await expect(firstPreview).toHaveCount(0);
+
   assert.deepEqual(pageErrors, []);
   assert.deepEqual(fixtureErrors, []);
   fs.writeFileSync(path.join(evidence, 'report.json'), JSON.stringify({
@@ -410,7 +457,7 @@ try {
     libraries: [library1.id, library2.id], calls,
     pageErrors, fixtureErrors,
   }, null, 2));
-  console.log('production viral comparisons UI passed: footage counts, examples, reshoot reference, voice lines, re-compare, version switch, missing analysis hint, auto comparison after extraction');
+  console.log('production viral comparisons UI passed: comparisons, source video playback, one-click voice correction');
 } catch (error) {
   if (page) {
     await page.screenshot({ path: path.join(evidence, 'failure.png'), fullPage: true }).catch(() => {});

@@ -123,7 +123,7 @@ function DetailPageSection({ projectId, readOnly, onChanged }: {
  * 不用改这层结构，也不用碰导入脚本表的代码。
  */
 export default function ViralScriptPanel({ projectId, batchId, source, onSourceChange, readOnly, importView, viralExtras, onInputChanged,
-  aiModelId, onModelLock }: {
+  materialRevision, aiModelId, onModelLock }: {
   projectId: string;
   batchId: string;
   source: ViralScriptSource;
@@ -132,8 +132,9 @@ export default function ViralScriptPanel({ projectId, batchId, source, onSourceC
   importView: ReactNode;
   /** 后续工单的区块（06 卖点对照素材、07 写脚本、08 审脚本表）。 */
   viralExtras?: ReactNode;
-  /** 确认 AI 脚本后通知外层重新读资料版本（第二步的脚本列表要跟着刷新）。 */
-  onInputChanged?: () => void;
+  materialRevision: number;
+  /** 确认脚本或修改素材使用状态后通知外层刷新输入。 */
+  onInputChanged?: () => void | Promise<void>;
   /** 页面最上面选的「AI 模型」（工单 13）；提卖点、对照、写文案、配镜、改文案都用它。空字符串表示还没选。 */
   aiModelId: string;
   /** 某一步开始或停止运行时通知外层，运行中不能换模型。 */
@@ -164,11 +165,11 @@ export default function ViralScriptPanel({ projectId, batchId, source, onSourceC
     {source === 'import' ? importView : <>
       <DetailPageSection projectId={projectId} readOnly={readOnly} onChanged={handleDetailChanged} />
       <SellingPointPanel projectId={projectId} batchId={batchId} sourceFingerprint={fingerprint} readOnly={readOnly}
-        aiModelId={aiModelId} onModelLock={onModelLock} />
+        materialRevision={materialRevision} aiModelId={aiModelId} onModelLock={onModelLock} onMaterialChanged={onInputChanged} />
       {/* 06/07/08 的区块插槽：写脚本、审脚本表都挂在这里，避免改外壳结构。 */}
       <div data-viral-slot="selling-point-comparison" />
       <div data-viral-slot="write-script"><WriteScriptPanel projectId={projectId} batchId={batchId} readOnly={readOnly}
-        aiModelId={aiModelId} onModelLock={onModelLock} /></div>
+        materialRevision={materialRevision} aiModelId={aiModelId} onModelLock={onModelLock} onMaterialUsageChanged={onInputChanged} /></div>
       <div data-viral-slot="script-review">
         <ScriptReviewTable projectId={projectId} batchId={batchId} readOnly={readOnly} onInputChanged={onInputChanged}
           aiModelId={aiModelId} onModelLock={onModelLock} />

@@ -17,7 +17,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
 import { BatchDomainError } from '../errors.ts';
-import { modelIdentityOf, naturalCompare, usableSecondsOf } from './common.ts';
+import { modelIdentityOf, naturalCompare, platformVoiceLines, usableSecondsOf } from './common.ts';
 import { readViralComparisonsView } from './comparisons.ts';
 import {
   isViralMaterialSnapshot, readViralMaterialCatalog, type ViralMaterialItem,
@@ -113,7 +113,7 @@ function modelCacheIdentity(model: TextJsonModel): string {
 }
 
 /** 排镜头的素材清单：只给这个平台能用、有画面分析、有编号的非口播素材。 */
-function rankableMaterials(materials: readonly ViralMaterialItem[], platform: ViralPlatform): ViralMaterialItem[] {
+export function rankableMaterials(materials: readonly ViralMaterialItem[], platform: ViralPlatform): ViralMaterialItem[] {
   return materials.filter(item =>
     !item.voiceOver
     && Boolean(item.logicalCode)
@@ -442,8 +442,9 @@ export async function scheduleViralReview(db: Database.Database, projectId: stri
   let cachedScripts = 0;
   for (const group of drafts) {
     const rankable = rankableMaterials(materials, group.draft.platform);
+    const platformLines = platformVoiceLines(materials, group.draft.platform);
     const ranked = await rankViralScript(db, projectId, {
-      draft: group.draft, materials: rankable, voLines, model: input.model, signal: input.signal,
+      draft: group.draft, materials: rankable, voLines: platformLines, model: input.model, signal: input.signal,
     });
     if (ranked.cached) cachedScripts += 1;
     else calls += 1;
@@ -451,7 +452,8 @@ export async function scheduleViralReview(db: Database.Database, projectId: stri
     const lines: ViralCopyLine[] = group.draft.lines.map(line => {
       const detected = ranked.ranking.lines.find(item => item.lineIndex === line.index)?.voiceOverIndex;
       if (detected === null || detected === undefined) return line;
-      return { ...line, isVoiceOver: true, voIndex: detected };
+      const batchIndex = voLines.indexOf(platformLines[detected]!);
+      return { ...line, isVoiceOver: true, voIndex: batchIndex >= 0 ? batchIndex : null };
     });
     group.draft = { ...group.draft, lines };
     rankings.push({

@@ -17,7 +17,8 @@ import type Database from 'better-sqlite3';
 import { BatchDomainError } from '../errors.ts';
 import { modelIdentityOf } from './common.ts';
 import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
-import { readViralMaterialCatalog, type ViralMaterialCatalog, type ViralMaterialItem } from './material-catalog.ts';
+import { readFormulaMaterialView } from '../formula/material-view.ts';
+import { buildViralMaterialCatalog, readViralMaterialCatalog, type ViralMaterialCatalog, type ViralMaterialItem } from './material-catalog.ts';
 import { readSellingPointsView, type ViralSellingPointLibraryView, type ViralSellingPointView } from './selling-points.ts';
 
 /** 提示词或结果结构变了就换版本号，旧缓存自然失效。 */
@@ -74,24 +75,27 @@ export interface ViralComparisonPointView {
 
 export interface ViralComparisonVoiceLineView {
   line: string;
-  /** 文件名里的台词，只作参考。 */
+  /** 素材资料中的计划台词。 */
   plannedLine: string | null;
   pointId: string | null;
   requiresDecision: boolean;
   suggests: string;
 }
 
-/**
- * 一句口播台词和它拍下来的几条原声。
- *
- * 按术语表，文件名里写的是口播台词，演员实际说的是原声。同一句台词常拍好几条，
- * 原声里还会带「好停」「开始」这类话；界面按台词合并，点开再看每条原声。
- */
+export interface ViralVoiceTakeView {
+  assetId: string;
+  logicalCode: string;
+  fileName: string;
+  text: string;
+  detailsRevision: number;
+}
+
+/** 一句口播台词和实际拍摄的各条原声。 */
 export interface ViralVoiceLineGroupView {
-  /** 文件名里写的口播台词；文件名没写台词时用这条原声。 */
+  /** 优先显示计划台词，没有计划台词时显示转写。 */
   line: string;
-  /** 这句台词实际说出的原声，按素材顺序，已去重。 */
-  takes: string[];
+  /** 同一句转写也可以来自多个不同的素材。 */
+  takes: ViralVoiceTakeView[];
   /** 有一条原声被标「要你定」，整句就要你定。 */
   requiresDecision: boolean;
   /** 暗示了什么；几条原声的说法不同时都列出，已去重。 */
@@ -101,6 +105,7 @@ export interface ViralVoiceLineGroupView {
 export interface ViralComparisonsView {
   libraryId: string | null;
   libraryRevision: number;
+  materialRevision: number;
   /** 界面选中的模型；null 表示还没选。只用来显示，判断要不要重新对照不看它。 */
   textModel: ViralComparisonModelIdentity | null;
   /** 素材分析是否做完；没做完时不调模型。 */
@@ -299,20 +304,24 @@ function assertMaterialsReady(catalog: ViralMaterialCatalog): void {
   }
 }
 
-/** 全部口播台词按实际说的话去重；speechText 为主，文件名台词作参考。 */
+function voiceLineOf(item: ViralMaterialItem): VoiceLineInput | null {
+  if (!item.voiceOver) return null;
+  const plannedLine = trimText(item.voLine) || null;
+  const line = trimText(item.speechText) || plannedLine;
+  return line && normalizeLine(line) ? { line, plannedLine } : null;
+}
+
+/** 对照时按实际说的话去重，同一句话只需要让模型判断一次。 */
 export function collectViralVoiceLines(items: ViralMaterialItem[]): VoiceLineInput[] {
   const seen = new Set<string>();
   const lines: VoiceLineInput[] = [];
   for (const item of items) {
-    if (!item.voiceOver) continue;
-    const speech = trimText(item.speechText);
-    const planned = trimText(item.voLine);
-    const line = speech || planned;
-    if (!line) continue;
-    const key = normalizeLine(line);
-    if (!key || seen.has(key)) continue;
+    const input = voiceLineOf(item);
+    if (!input) continue;
+    const key = normalizeLine(input.line);
+    if (seen.has(key)) continue;
     seen.add(key);
-    lines.push({ line, plannedLine: planned || null });
+    lines.push(input);
   }
   return lines;
 }
@@ -558,16 +567,21 @@ function resolveVoiceLines(items: ViralMaterialItem[], result: ViralVoiceLineRev
 }
 
 /**
- * 原声按口播台词合并：同一句台词（去掉标点空白后相同）的几条原声归在一起。
- * 文件名没写台词的原声自成一句。「要你定」的排前面，其余保持素材顺序。
+ * 原声按计划台词合并，无计划台词时按转写合并。每条素材独立保留。
+ * 「要你定」的排前面，其余保持素材顺序。
  */
-export function groupViralVoiceLines(lines: readonly ViralComparisonVoiceLineView[]): ViralVoiceLineGroupView[] {
+export function groupViralVoiceLines(lines: readonly {
+  take: ViralVoiceTakeView;
+  plannedLine: string | null;
+  requiresDecision: boolean;
+  suggests: string;
+}[]): ViralVoiceLineGroupView[] {
   const groups = new Map<string, ViralVoiceLineGroupView>();
   for (const item of lines) {
-    const line = item.plannedLine?.trim() || item.line;
+    const line = item.plannedLine?.trim() || item.take.text;
     const key = normalizeLine(line) || line;
     const group = groups.get(key) ?? { line, takes: [], requiresDecision: false, suggests: [] };
-    if (!group.takes.includes(item.line)) group.takes.push(item.line);
+    group.takes.push(item.take);
     if (item.requiresDecision) {
       group.requiresDecision = true;
       const suggests = item.suggests.trim();
@@ -589,7 +603,8 @@ export function readViralComparisonsView(db: Database.Database, projectId: strin
   const pointsView = readSellingPointsView(db, projectId, options.libraryId ?? undefined);
   const library = pointsView.library;
   const points = library ? pointsView.points : [];
-  const catalog = readViralMaterialCatalog(db, projectId, batchId);
+  const materialView = readFormulaMaterialView(db, projectId, batchId);
+  const catalog = buildViralMaterialCatalog(materialView);
   const selected = options.model ?? null;
   const libraryCanonical = library ? canonicalLibrary(library, points) : null;
   const catalogCanonical = canonicalCatalog(catalog);
@@ -602,9 +617,24 @@ export function readViralComparisonsView(db: Database.Database, projectId: strin
   const ready = catalog.items.length > 0 && missingItems.length === 0;
   const pointFootage = resolvePointFootage(points, catalog.items, materialState.result);
   const voiceLines = resolveVoiceLines(catalog.items, voiceState.result);
+  const reviewsByText = new Map(voiceLines.map(line => [normalizeLine(line.line), line]));
+  const detailsRevisions = new Map(materialView.items.map(item => [item.assetId, item.detailsRevision]));
+  const recordedLines = catalog.items.flatMap(item => {
+    const spoken = voiceLineOf(item);
+    if (!spoken) return [];
+    const review = reviewsByText.get(normalizeLine(spoken.line));
+    return [{
+      take: { assetId: item.assetId, logicalCode: item.logicalCode, fileName: item.fileName,
+        text: spoken.line, detailsRevision: detailsRevisions.get(item.assetId) ?? 0 },
+      plannedLine: spoken.plannedLine,
+      requiresDecision: review?.requiresDecision ?? false,
+      suggests: review?.suggests ?? '',
+    }];
+  });
   return {
     libraryId,
     libraryRevision: library?.revision ?? 0,
+    materialRevision: catalog.revision,
     textModel: selected,
     ready,
     blockedReason: !catalog.items.length ? 'no_materials' : missingItems.length ? 'missing_analysis' : null,
@@ -619,7 +649,7 @@ export function readViralComparisonsView(db: Database.Database, projectId: strin
     points: pointFootage,
     needsFootage: pointFootage.filter(point => point.count === 0),
     voiceLines,
-    voiceLineGroups: groupViralVoiceLines(voiceLines),
+    voiceLineGroups: groupViralVoiceLines(recordedLines),
     sellingPointMaterials: materialState,
     voiceLineReview: voiceState,
     message: options.message ?? '',
