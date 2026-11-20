@@ -370,8 +370,11 @@ export default function FormulaMaterialBrowser({
   onEnterScripts,
   analysisStatusByAsset = {},
   sidebarFooter,
+  statusPanel,
+  usageControl,
   detailNote,
   onReloadDetails,
+  openDetailsRequest,
 }: {
   projectId: string;
   batchId: string;
@@ -384,8 +387,15 @@ export default function FormulaMaterialBrowser({
   /** 当前画面资料与最近一轮失败记录合成的逐条状态。 */
   analysisStatusByAsset?: Readonly<Record<string, 'completed' | 'failed' | 'pending'>>;
   sidebarFooter?: ReactNode;
+  statusPanel?: ReactNode;
+  usageControl?: ReactNode;
   detailNote?: FormulaMaterialNoteItem | null;
   onReloadDetails: () => Promise<void>;
+  /**
+   * 外部要求打开某条素材的片段／说明编辑器（就绪清单、生成设置缺口入口）。
+   * 只负责选中并展开现有编辑器，不改任何素材状态。
+   */
+  openDetailsRequest?: { assetId: string; nonce: number } | null;
 }) {
   const [folder, setFolder] = useState<FormulaMaterialFolderQuery>('all');
   const [search, setSearch] = useState('');
@@ -411,6 +421,7 @@ export default function FormulaMaterialBrowser({
   });
   const compact = useMediaQuery('(max-width: 1023px)');
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const showingStatus = Boolean(statusPanel);
   const [detailsNotice, setDetailsNotice] = useState('');
   const [relocatingSourceId, setRelocatingSourceId] = useState<string | null>(null);
   const [relocateError, setRelocateError] = useState('');
@@ -717,6 +728,25 @@ export default function FormulaMaterialBrowser({
     return () => window.clearTimeout(timer);
   }, [page, pageCount]);
 
+  // 外部要求打开某条素材的片段／说明：先选中，再展开现有编辑器。
+  // 只读批次沿用「修改输入」流程，这里不强行打开不能保存的对话框。
+  const openDetailsNonce = openDetailsRequest?.nonce ?? 0;
+  const handledOpenNonceRef = useRef(0);
+  useEffect(() => {
+    const target = openDetailsRequest?.assetId;
+    if (!target || readOnly) return;
+    // 只处理一次新的请求；素材刷新（保存后重新读取）不能让编辑器再次弹开。
+    if (handledOpenNonceRef.current === openDetailsNonce) return;
+    if (!view.items.some(item => item.assetId === target)) return;
+    handledOpenNonceRef.current = openDetailsNonce;
+    // 延后一拍发起，避免在 effect 体内同步写状态造成级联渲染。
+    const timer = window.setTimeout(() => {
+      onSelectAsset(target);
+      setDetailsOpen(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [openDetailsNonce, openDetailsRequest?.assetId, onSelectAsset, readOnly, view.items]);
+
   useEffect(() => {
     if (!resultReady || !pendingScrollRestoreRef.current) return;
     const target = pendingScrollRestoreRef.current;
@@ -792,7 +822,7 @@ export default function FormulaMaterialBrowser({
   }
 
   async function saveBatch(folders: FormulaMaterialFolder[]): Promise<boolean> {
-    if (!selectedForBatch.length) return false;
+    if (readOnly || !selectedForBatch.length) return false;
     const completed = await manager.commitBatch(selectedForBatch.map(item => item.assetId), folders);
     if (completed.ok) {
       setSelectedIds(new Set());
@@ -816,7 +846,7 @@ export default function FormulaMaterialBrowser({
   ): Promise<void> {
     manager.recordMaterialUndo(change);
     setDetailsNotice('已保存片段与说明');
-    setDetailsOpen(false);
+    // 保存后保持编辑器打开：范围已在对话框内回显，可以继续核对或直接处理下一条。
     if (savedItem.usableInUs !== null && savedItem.usableOutUs !== null
       && savedItem.usableOutUs > savedItem.usableInUs) {
       const start = savedItem.usableInUs / 1_000_000;
@@ -829,6 +859,12 @@ export default function FormulaMaterialBrowser({
   }
 
   function selectAsset(assetId: string, autoplay: boolean, openPreview = false): void {
+    // 点开尚在排队的素材时，把它的预览代理提到待处理队列首位。
+    void fetch(`/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/preview-proxies?projectId=${encodeURIComponent(projectId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'prioritize', assetId }),
+    }).catch(() => undefined);
     const visibleIndex = visibleItems.findIndex(item => item.assetId === assetId);
     const target = view.items.find(item => item.assetId === assetId)
       ?? visibleItems.find(item => item.assetId === assetId);
@@ -977,7 +1013,12 @@ export default function FormulaMaterialBrowser({
   }
 
   useEffect(() => {
+    if (showingStatus) videoRef.current?.pause();
+  }, [showingStatus]);
+
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (showingStatus) return;
       if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
       if (batchDialogOpen) return;
       if (expanded && event.key === 'Escape') {
@@ -1035,7 +1076,7 @@ export default function FormulaMaterialBrowser({
     />
     : <div className={styles.unavailable}>{selected?.status === 'archived'
       ? '素材已归档，不能播放'
-      : selected?.sources.some(source => source.excluded)
+      : selected?.sources.some(source => source.excludedReason === 'preview')
         ? '预览代理文件已排除，原片不可用'
         : selected ? '素材文件不可用' : '选择素材，即可预览'}</div>;
 
@@ -1074,15 +1115,6 @@ export default function FormulaMaterialBrowser({
     className={styles.categoryPanel} aria-label="所属文件夹" data-material-category-panel="1">
     <div className={styles.categoryHeader}>
       <h3>所属文件夹</h3>
-      {!large && <button type="button" data-testid="material-details-open"
-        className="text-[11px] font-medium text-accent underline disabled:text-ink-tertiary disabled:no-underline"
-        disabled={readOnly || !view.editable || !detailNote} onClick={() => {
-          videoRef.current?.pause();
-          setPlaying(false);
-          setDetailsOpen(true);
-        }}>
-        片段／说明
-      </button>}
       <span role="status" data-testid={large ? 'material-large-folder-save-status' : 'material-folder-save-status'}
         className={`${styles.saveStatus} ${selectedEntry?.phase === 'error' ? styles.saveStatusError
           : selectedEntry?.phase === 'saving' ? styles.saveStatusSaving : ''}`}>
@@ -1099,10 +1131,7 @@ export default function FormulaMaterialBrowser({
         <span>{item.label}</span>
       </label>)}
     </div>
-    <p className={styles.categoryHint}>勾选立即保存；全部取消即进入未分类，不代表删除。</p>
-    {!large && detailsNotice && <p role="status" data-testid="material-details-status" className="text-xs text-ok">
-      {detailsNotice}
-    </p>}
+    <p className={styles.categoryHint}>取消全部勾选后，素材会进入「未分类」。</p>
     {selectedEntry?.phase === 'error' && <div className={styles.saveError}>
       <p role="alert">{selectedEntry.error}</p>
       <div className={styles.saveErrorActions}>
@@ -1114,6 +1143,7 @@ export default function FormulaMaterialBrowser({
 
   return <section ref={rootRef} className={styles.workspace} aria-label="素材文件夹浏览"
     data-testid="material-browser" data-material-browser="1">
+    <fieldset className={styles.libraryFields} hidden={showingStatus} disabled={readOnly}>
     <div className={styles.layout}>
       <aside className={styles.folders} aria-label="素材用途">
         <p className={styles.sideLabel}>素材文件夹</p>
@@ -1143,7 +1173,6 @@ export default function FormulaMaterialBrowser({
             <span>未分类</span><span className={styles.folderCount}>{counts.uncategorized}</span>
           </button>
         </div>
-        <p className={styles.folderHint}>一条素材可同时属于多类。全部素材按素材身份计数，不等于七个文件夹数量相加。</p>
         {sidebarFooter && <div className={styles.sidebarTools}>{sidebarFooter}</div>}
       </aside>
 
@@ -1238,6 +1267,7 @@ export default function FormulaMaterialBrowser({
             data-testid={viewMode === 'list' ? 'material-list' : 'material-grid'}>
               {pageItems.map(item => {
                 const itemSourceName = item.sources[0]?.sourceName ?? item.assetId;
+                const itemTitle = item.description || item.codes[0]?.logicalCode || itemSourceName;
                 const sourceIssue = item.sources.find(source => source.health !== 'healthy');
                 const active = item.assetId === selectedAssetId;
                 const entry = snapshot.entries[item.assetId];
@@ -1269,16 +1299,14 @@ export default function FormulaMaterialBrowser({
                     </span>}
                   </span>
                   <span className={styles.cardInfo}>
-                    <span className={styles.cardTitle} title={item.description || itemSourceName}>
-                      {item.description || itemSourceName}
-                    </span>
-                    <span className={styles.cardFile} title={itemSourceName}>{itemSourceName}</span>
+                    <span className={styles.cardTitle} title={itemTitle}>{itemTitle}</span>
+                    {itemTitle !== itemSourceName && <span className={styles.cardFile} title={itemSourceName}>{itemSourceName}</span>}
                     <span className={styles.cardFolders}>
                       {item.analysis ? `${formatSeconds(item.analysis.durationUs / 1_000_000)} · ` : ''}{folderSummary(item.folders)}
                     </span>
-                    <span data-testid="material-analysis-status" className={`mt-1 block text-[10px] ${analysisStatus === 'completed'
+                    <span data-testid="material-analysis-status" className={`mt-1 block text-[10px] ${item.disabled ? 'text-warn' : analysisStatus === 'completed'
                       ? 'text-ok' : analysisStatus === 'failed' ? 'text-fail' : 'text-ink-tertiary'}`}>
-                      {analysisStatus === 'completed' ? '画面分析完成' : analysisStatus === 'failed' ? '画面分析失败' : '画面分析未完成'}
+                      {item.disabled ? '本批次已停用' : analysisStatus === 'completed' ? '画面分析完成' : analysisStatus === 'failed' ? '画面分析失败' : '画面分析未完成'}
                     </span>
                     {item.classification && (item.classification.status === 'invalid' || item.classification.status === 'failed')
                       && <span className="mt-1 block truncate text-[10px] text-fail" title={item.classification.reason ?? '自动归类失败'}>
@@ -1322,9 +1350,6 @@ export default function FormulaMaterialBrowser({
           {undo?.phase === 'saved' && <span role="status" className={styles.undoSaved}>
             {undo.kind === 'material' ? '已撤销最近一次资料修改' : '已撤销最近一次分类修改'}
           </span>}
-          <span className={styles.footerSpacer} />
-          <span>全部 {counts.all} · 未分类 {counts.uncategorized}</span>
-          <span>{visibleItems.length} 段素材 · 双击放大预览</span>
           {undo?.phase === 'error' && <div className={styles.undoError}>
             <p role="alert">
               {undo.conflict ? `跨窗口冲突：${undo.error}` : `撤销失败：${undo.error}`}
@@ -1349,7 +1374,9 @@ export default function FormulaMaterialBrowser({
               <p className={styles.previewTitle} title={selected.description || sourceName}>
                 {selected.description || sourceName}
               </p>
-              <p className={styles.previewFilename} title={sourceName}>{sourceName}</p>
+              {selected.description && selected.description !== sourceName && <p className={styles.previewFilename} title={sourceName}>
+                {sourceName}
+              </p>}
               <p className={styles.previewMeta}>
                 {selected.codes[0]?.logicalCode ?? '未编号'} · {formatSeconds(currentTime)} / {duration ? formatSeconds(duration) : '—'}
                 <span data-testid="material-effective-range">
@@ -1359,69 +1386,6 @@ export default function FormulaMaterialBrowser({
                     : selected.manualRangeIssue ? '人工片段未生效' : '尚无有效片段'}
                 </span>
               </p>
-              <div className={styles.boundaryEvidence} data-testid="material-boundary-evidence">
-                <p className={styles.boundaryTitle} data-testid="material-boundary-status">{boundaryStatusLabel}</p>
-                <p data-testid="material-boundary-version">
-                  {manualCurrent ? '人工范围（当前生效）' : formulaBoundaryVersionLabel(boundaryVersion)}
-                </p>
-                {manualCurrent && selected.range?.ranges[0] && <p data-testid="material-manual-range">
-                  人工决策 {usRangeText(selected.range.ranges[0].inUs, selected.range.ranges[0].outUs)}
-                  {effectiveRange && <>{' · '}对齐后 {usRangeText(effectiveRange.inUs, effectiveRange.outUs)}</>}
-                </p>}
-                <p data-testid="material-boundary-start-source">
-                  起点来源：{manualCurrent ? formulaBoundaryEdgeLabel(null, true)
-                    : formulaBoundaryEdgeLabel(automaticFacts?.edges.start)}
-                </p>
-                <p data-testid="material-boundary-end-source">
-                  终点来源：{manualCurrent ? formulaBoundaryEdgeLabel(null, true)
-                    : formulaBoundaryEdgeLabel(automaticFacts?.edges.end)}
-                </p>
-                {automaticFacts && <>
-                  <p data-testid="material-boundary-reviewed-range">
-                    复核前：{usRangeText(resolvedReviewedRange?.startUs ?? null, resolvedReviewedRange?.endUs ?? null)}
-                  </p>
-                  <p data-testid="material-boundary-final-range">
-                    精确决策：{usRangeText(resolvedFinalRange?.startUs ?? null, resolvedFinalRange?.endUs ?? null)}
-                  </p>
-                  <p data-testid="material-boundary-render-range">
-                    完整帧取用：{usRangeText(resolvedRenderRange?.startUs ?? null, resolvedRenderRange?.endUs ?? null)}
-                  </p>
-                  <p data-testid="material-boundary-audio-status">{videoBoundaryAudioLabel(boundary!)}</p>
-                </>}
-                {!automaticFacts && boundary && <p data-testid="material-boundary-audio-status">{videoBoundaryAudioLabel(boundary)}</p>}
-                {boundary?.evidence.startReason && <p>起点依据：{boundary.evidence.startReason}</p>}
-                {boundary?.evidence.endReason && <p>终点依据：{boundary.evidence.endReason}</p>}
-                {boundary?.evidence.startEvidence.length ? <p>开头证据：{boundary.evidence.startEvidence.join('、')}</p> : null}
-                {boundary?.evidence.endEvidence.length ? <p>结尾证据：{boundary.evidence.endEvidence.join('、')}</p> : null}
-                {boundaryGapMessages.length > 0 && <p data-testid="material-boundary-pending-reasons">
-                  {boundaryGapMessages.join('；')}
-                </p>}
-                {boundary?.corrections.length ? <p>{boundary.corrections.join('；')}</p> : null}
-                {frameCoverage && <p data-testid="material-frame-coverage">
-                  全片抽帧：{frameCoverage.frameCount} 张 · {usSecondsText(frameCoverage.firstFrameUs)}–{usSecondsText(frameCoverage.lastFrameUs)}
-                  {' · '}首帧{frameCoverage.coversFirst ? '已覆盖' : '未覆盖'}、末帧{frameCoverage.coversLast ? '已覆盖' : '未覆盖'}
-                  {frameCoverage.problems.length > 0 ? ` · ${frameCoverage.problems.join('；')}` : ''}
-                </p>}
-                {boundary?.review && <div data-testid="material-boundary-review">
-                  <p>复核：{boundary.review.status === 'reviewed' ? '已复核' : boundary.review.status === 'uncertain' ? '复核无法确定' : '复核失败'}
-                    {' · '}{boundary.review.audio.used
-                      ? `使用声音证据（首尾 ${boundary.review.audio.cueCount} 个词）` : '未使用声音证据'}</p>
-                  <p>复核前：{usRangeText(boundary.review.before.startUs, boundary.review.before.endUs)}
-                    {' → '}复核后：{boundary.review.after
-                      ? usRangeText(boundary.review.after.startUs, boundary.review.after.endUs)
-                      : boundary.review.status === 'failed' ? '维持初步边界（未复核）' : '未完成'}</p>
-                  {boundary.review.evidence.startReason && <p>复核起点：{boundary.review.evidence.startReason}</p>}
-                  {boundary.review.evidence.endReason && <p>复核终点：{boundary.review.evidence.endReason}</p>}
-                  {boundary.review.reason && <p>复核依据：{boundary.review.reason}</p>}
-                  {reviewCoverage && <p data-testid="material-review-coverage">
-                    复核抽帧：{boundary.review.request?.images ?? reviewCoverage.frameCount} 张
-                    {' · '}{usSecondsText(reviewCoverage.firstFrameUs)}–{usSecondsText(reviewCoverage.lastFrameUs)}
-                    {' · '}首帧{reviewCoverage.coversFirst ? '已覆盖' : '未覆盖'}、末帧{reviewCoverage.coversLast ? '已覆盖' : '未覆盖'}
-                    {reviewCoverage.problems.length > 0 ? ` · ${reviewCoverage.problems.join('；')}` : ''}
-                  </p>}
-                  {boundary.review.status === 'failed' && boundary.review.message && <p>复核失败：{boundary.review.message}</p>}
-                </div>}
-              </div>
             </div>
             <button type="button" className={styles.iconButton} data-testid="material-expand"
               aria-label="放大素材预览" title="放大预览（双击卡片也可）" disabled={!available}
@@ -1437,7 +1401,7 @@ export default function FormulaMaterialBrowser({
             aria-label="当前素材播放器。空格播放或暂停，左右方向键切换素材">
             {inlinePlayerVisible ? renderVideo('material-preview', styles.video)
               : <div className={styles.unavailable}>{selected.status === 'archived' ? '素材已归档，不能播放'
-                : selected.sources.some(source => source.excluded) ? '预览代理文件已排除，原片不可用'
+                : selected.sources.some(source => source.excludedReason === 'preview') ? '预览代理文件已排除，原片不可用'
                   : selected.available ? '打开预览后播放' : '素材文件不可用'}</div>}
             {movedOut && <p className={styles.movedHint} role="status" data-testid="material-moved-out">
               已移出「{folderLabel(folder)}」，预览和播放位置保留
@@ -1464,7 +1428,79 @@ export default function FormulaMaterialBrowser({
               <span data-testid="material-preview-original">原片</span>
             </button>
           </div>
+          <div className={styles.inspectorActions}>
+            <button type="button" className="btn-secondary text-xs" data-testid="material-details-open"
+              disabled={readOnly || !view.editable || !detailNote} onClick={() => {
+                videoRef.current?.pause();
+                setPlaying(false);
+                setDetailsOpen(true);
+              }}>
+              片段／说明
+            </button>
+            {usageControl}
+            {detailsNotice && <p role="status" data-testid="material-details-status" className="basis-full text-xs text-ok">
+              {detailsNotice}
+            </p>}
+          </div>
           {categoryPanel(false)}
+          <details key={selected.assetId} className={styles.detailPanel} data-testid="material-boundary-evidence">
+            <summary>
+              <strong>片段依据</strong>
+              <span data-testid="material-boundary-status">{boundaryStatusLabel}</span>
+              <Icon name="chevron-down" size={14} />
+            </summary>
+            <div className={styles.detailBody}>
+              <p data-testid="material-boundary-version">
+                {manualCurrent ? '人工范围（当前生效）' : formulaBoundaryVersionLabel(boundaryVersion)}
+              </p>
+              {manualCurrent && selected.range?.ranges[0] && <p data-testid="material-manual-range">
+                人工决策 {usRangeText(selected.range.ranges[0].inUs, selected.range.ranges[0].outUs)}
+                {effectiveRange && <>{' · '}对齐后 {usRangeText(effectiveRange.inUs, effectiveRange.outUs)}</>}
+              </p>}
+              <p data-testid="material-boundary-start-source">
+                起点来源：{manualCurrent ? formulaBoundaryEdgeLabel(null, true)
+                  : formulaBoundaryEdgeLabel(automaticFacts?.edges.start)}
+              </p>
+              <p data-testid="material-boundary-end-source">
+                终点来源：{manualCurrent ? formulaBoundaryEdgeLabel(null, true)
+                  : formulaBoundaryEdgeLabel(automaticFacts?.edges.end)}
+              </p>
+              {automaticFacts && <>
+                <p data-testid="material-boundary-reviewed-range">
+                  复核前：{usRangeText(resolvedReviewedRange?.startUs ?? null, resolvedReviewedRange?.endUs ?? null)}
+                </p>
+                <p data-testid="material-boundary-final-range">
+                  精确决策：{usRangeText(resolvedFinalRange?.startUs ?? null, resolvedFinalRange?.endUs ?? null)}
+                </p>
+                <p data-testid="material-boundary-render-range">
+                  完整帧取用：{usRangeText(resolvedRenderRange?.startUs ?? null, resolvedRenderRange?.endUs ?? null)}
+                </p>
+                <p data-testid="material-boundary-audio-status">{videoBoundaryAudioLabel(boundary!)}</p>
+              </>}
+              {!automaticFacts && boundary && <p data-testid="material-boundary-audio-status">{videoBoundaryAudioLabel(boundary)}</p>}
+              {boundary?.evidence.startReason && <p>起点依据：{boundary.evidence.startReason}</p>}
+              {boundary?.evidence.endReason && <p>终点依据：{boundary.evidence.endReason}</p>}
+              {boundary?.evidence.startEvidence.length ? <p>开头证据：{boundary.evidence.startEvidence.join('、')}</p> : null}
+              {boundary?.evidence.endEvidence.length ? <p>结尾证据：{boundary.evidence.endEvidence.join('、')}</p> : null}
+              {boundaryGapMessages.length > 0 && <p data-testid="material-boundary-pending-reasons">
+                {boundaryGapMessages.join('；')}
+              </p>}
+              {boundary?.corrections.length ? <p>{boundary.corrections.join('；')}</p> : null}
+              {boundary?.review && <div data-testid="material-boundary-review">
+                <p>复核：{boundary.review.status === 'reviewed' ? '已复核' : boundary.review.status === 'uncertain' ? '复核无法确定' : '复核失败'}
+                  {' · '}{boundary.review.audio.used
+                    ? `使用声音证据（首尾 ${boundary.review.audio.cueCount} 个词）` : '未使用声音证据'}</p>
+                <p>复核前：{usRangeText(boundary.review.before.startUs, boundary.review.before.endUs)}
+                  {' → '}复核后：{boundary.review.after
+                    ? usRangeText(boundary.review.after.startUs, boundary.review.after.endUs)
+                    : boundary.review.status === 'failed' ? '维持初步边界（未复核）' : '未完成'}</p>
+                {boundary.review.evidence.startReason && <p>复核起点：{boundary.review.evidence.startReason}</p>}
+                {boundary.review.evidence.endReason && <p>复核终点：{boundary.review.evidence.endReason}</p>}
+                {boundary.review.reason && <p>复核依据：{boundary.review.reason}</p>}
+                {boundary.review.status === 'failed' && boundary.review.message && <p>复核失败：{boundary.review.message}</p>}
+              </div>}
+            </div>
+          </details>
           {failed.length > 0 && failed.some(entry => entry.assetId !== selected.assetId) && <div className={styles.failedList}>
             <p>还有 {failed.length} 条素材保存失败</p>
             {failed.map(entry => {
@@ -1480,7 +1516,9 @@ export default function FormulaMaterialBrowser({
         </> : <div className={styles.noSelection}>选择素材查看完整画面、连续播放和所属文件夹</div>}
       </aside>
     </div>
-    {batchDialogOpen && selectedForBatch.length > 0 && <BatchFolderDialog
+    </fieldset>
+    {statusPanel}
+    {!showingStatus && !readOnly && batchDialogOpen && selectedForBatch.length > 0 && <BatchFolderDialog
       key={selectedForBatch.map(item => item.assetId).join(':')}
       items={selectedForBatch}
       saving={batch?.phase === 'saving'}
@@ -1495,7 +1533,7 @@ export default function FormulaMaterialBrowser({
       onSave={saveBatch}
     />}
 
-    {compact && mobilePreviewOpen && !expanded && <button type="button" className={styles.mobileBackdrop}
+    {!showingStatus && compact && mobilePreviewOpen && !expanded && <button type="button" className={styles.mobileBackdrop}
       aria-label="关闭素材预览并返回列表" onClick={closeMobilePreview} />}
 
     {expanded && selected && <dialog

@@ -1,12 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { BatchDomainError } from '../errors.ts';
-import { listAssetSources, isFormalSourceKind } from '../media-catalog.ts';
 import { assertFormulaBatch, getFormulaCollection } from './collection-store.ts';
 import { getFormulaMaterialIndex } from './material-bindings.ts';
-import { verifyFormulaCandidate, recheckFormulaCandidate } from './candidate-media.ts';
 import { parseFormulaAvailableRanges, type FormulaSavedAssetRanges } from './range-contract.ts';
 import { readFormulaInputEditing } from './input-editing.ts';
+import { registeredAssetDurationUs } from '../preview-proxy/store.ts';
 
 export interface FormulaAssetRangesView {
   inputRevision: number; editable: boolean;
@@ -20,7 +19,7 @@ export function readFormulaAssetRanges(db: Database.Database, projectId: string,
   const rows = collection ? db.prepare(`SELECT r.* FROM live_mixcut_formula_asset_ranges r WHERE r.collectionId=? AND NOT EXISTS (
     SELECT 1 FROM live_mixcut_formula_asset_ranges newer WHERE newer.collectionId=r.collectionId AND newer.assetId=r.assetId AND newer.revision>r.revision)`)
     .all(collection.id) as Array<{ id: string; assetId: string; contentFingerprint: string; revision: number; contentJson: string; createdAt: string }> : [];
-  const bindings = index.bindings.filter(binding => binding.logicalCode && !binding.excludedReason);
+  const bindings = index.bindings.filter(binding => binding.logicalCode && binding.excludedReason !== 'preview');
   return { inputRevision: index.revision,
     editable: readFormulaInputEditing(db, projectId, batchId).editable,
     items: [...new Set(bindings.map(binding => binding.assetId))].map(assetId => {
@@ -56,19 +55,21 @@ export async function saveFormulaAssetRanges(db: Database.Database, projectId: s
     return item;
   };
   readExpected();
-  const sources = listAssetSources(db, input.assetId).filter(source => isFormalSourceKind(source.sourceKind))
-    .map(source => ({ id: source.id, location: source.locationJson }));
-  const media = input.ranges.length ? await verifyFormulaCandidate(db, projectId, input.assetId, input.contentFingerprint, sources, signal) : null;
-  if (input.ranges.length && !media) throw new BatchDomainError('conflict', '无法核验原片，文件可能缺失、损坏或内容已变化');
-  const ranges = parseFormulaAvailableRanges(input.ranges, media?.media.durationUs ?? 0);
+  signal.throwIfAborted();
+  // 保存人工有效片段只依赖已登记的原片时长：不打开或探测原片、不启动
+  // FFprobe/FFmpeg、不计算 SHA-256。原片内容核验仍用于导入和重新链接。
+  const durationUs = registeredAssetDurationUs(db, projectId, input.assetId) ?? 0;
+  if (input.ranges.length && durationUs <= 0) {
+    throw new BatchDomainError('conflict', '这条素材缺少可信的原片时长，请先让原片在线读取或重新登记后再保存片段');
+  }
+  const ranges = parseFormulaAvailableRanges(input.ranges, durationUs);
   return db.transaction(() => {
     const current = readExpected();
-    if (media) recheckFormulaCandidate(db, projectId, media);
     const previous = current.saved?.ranges.map(({ label, inUs, outUs, protected: protection }) => ({ inUs, outUs, label, protected: protection }));
     if (current.saved && JSON.stringify(previous) === JSON.stringify(ranges)) return readFormulaAssetRanges(db, projectId, batchId);
     const now = new Date().toISOString();
     const collection = getFormulaCollection(db, projectId, batchId)!;
-    const content = { origin: 'manual', audioStatus: 'pending', mediaDurationUs: media?.media.durationUs ?? null,
+    const content = { origin: 'manual', audioStatus: 'pending', mediaDurationUs: durationUs > 0 ? durationUs : null,
       ranges: ranges.map(range => ({ ...range, id: randomUUID() })) };
     db.prepare(`INSERT INTO live_mixcut_formula_asset_ranges (id,collectionId,assetId,contentFingerprint,revision,contentJson,createdAt)
       VALUES (?,?,?,?,?,?,?)`).run(randomUUID(), collection.id, input.assetId, input.contentFingerprint,
