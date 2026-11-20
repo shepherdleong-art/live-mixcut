@@ -9,7 +9,7 @@ import type { FormulaGenerationRequest } from '../lib/live-mixcut/formula/genera
 import type { FormulaSelection } from '../lib/live-mixcut/formula/selection.ts';
 
 /**
- * 现行工作流使用拍摄口令与首尾一秒规则；旧视觉边界解析兼容，动作事实独立保存。
+ * 验证旧视觉边界及未启用 Luna 的兼容调用；新生成只接受人工范围或当前 Luna 事实。
  *
  * 真实 SQLite、真实 ffmpeg 媒体；画面模型是可控制替身，边界解析走生产代码。
  */
@@ -41,7 +41,7 @@ try {
   } = await import('../lib/live-mixcut/formula/material-analysis.ts');
   const {
     readVideoEffectiveBoundary, videoEffectiveUsableRanges, videoBoundaryReviewNeeded,
-    videoFrameCoverageProblems, videoActionFrameStepUs,
+    videoFrameCoverageProblems,
     VIDEO_BOUNDARY_ANALYSIS_METHOD, VIDEO_ACTION_ANALYSIS_METHOD, VIDEO_BOUNDARY_REVIEW_METHOD,
   } = await import('../lib/media-core/adapters/video-analysis.ts');
   type VideoFrameCoverage = import('../lib/media-core/adapters/video-analysis.ts').VideoFrameCoverage;
@@ -54,7 +54,7 @@ try {
   const options = { db, ...schemaUpgradeRuntimePaths(root) };
   assert.equal((await checkBatchProductionReadiness(options)).available, true);
   seedLiveMixcutProjects(options, ['p']);
-  assert.equal(VIDEO_BOUNDARY_ANALYSIS_METHOD, 'boundary-frames/4', '运动边界口径变化后递增分析方法版本');
+  assert.equal(VIDEO_BOUNDARY_ANALYSIS_METHOD, 'boundary-frames/5', 'Luna 边界与首末帧覆盖合并后使用新的分析版本');
   assert.equal(VIDEO_ACTION_ANALYSIS_METHOD, VIDEO_BOUNDARY_ANALYSIS_METHOD, '旧导入常量保留为同值别名');
   assert.equal(VIDEO_BOUNDARY_REVIEW_METHOD, 'boundary-review/3', '运动边界复核口径变化后递增复核方法版本');
 
@@ -182,7 +182,12 @@ try {
     await analyze(binding.id, explicitModel);
     const current = readFormulaMaterialView(db, 'p', batch).items.find(candidate => candidate.assetId === asset)!;
     assert.equal(current.analysis?.legacy, false, '显式分析后补成现行方法');
-    assert.equal(current.analysis?.boundary?.status, 'partial');
+    assert.equal(current.analysis?.boundary?.status, 'automatic');
+    assert.equal(current.analysis?.boundary?.policy?.method, 'filming-commands/1');
+    assert.deepEqual([current.usableInUs, current.usableOutUs], [US, 3 * US],
+      '未启用 Luna 的兼容分析按原片首尾一秒规则取段');
+    assert.equal(formulaMaterialAnalysisGap(db, 'p', batch, ['G13']).missingSources, 1,
+      '兼容分析结果不能满足新规则生成要求');
     const raw = readFormulaMaterialAnalysis(db, 'p', binding.contentFingerprint)!.analysis;
     assert.equal(raw.method, VIDEO_BOUNDARY_ANALYSIS_METHOD, '显式分析写入现行方法版本');
     assert.equal(isCurrentFormulaAnalysis(raw), true);
@@ -190,8 +195,12 @@ try {
 
   // 票 02：整段结论必须有真实首尾覆盖；部分区间不得扩到未观察的结尾。
   {
-    // 没有端点覆盖记录：模型说整段也不能成立。
-    const uncovered = readVideoEffectiveBoundary({ kind: 'entire', reason: '模型说整段' }, frames, 4 * US, stepUs);
+    // 没有覆盖字段的历史四参数调用保留旧视觉语义。新版复核要求有覆盖记录。
+    const entireResponse = { kind: 'entire', reason: '模型说整段' };
+    assert.equal(readVideoEffectiveBoundary(entireResponse, frames, 4 * US, stepUs).status, 'model_entire');
+    assert.deepEqual(videoFrameCoverageProblems(undefined, frames, 4 * US), ['缺少端点覆盖记录']);
+    const uncovered = readVideoEffectiveBoundary(entireResponse, frames, 4 * US, stepUs,
+      coverageFor(frames, stepUs, { coversFirst: false, coversLast: false }));
     assert.equal(uncovered.status, 'incomplete');
     assert.equal(uncovered.startUs, null);
     assert.equal(uncovered.endUs, null, '端点证据不足时不能输出完整文件范围');

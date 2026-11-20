@@ -721,7 +721,9 @@ try {
       ['red', 'orange', 'green', 'blue', 'white'][index]));
   }
   const poolCalls: StageCalls = { analyze: 0, prepare: 0, coarse: 0, head: 0, tail: 0 };
-  const poolBase = fakeStages(poolCalls, { delayMs: 80 });
+  const poolBase = fakeStages(poolCalls);
+  const fourEntered = Promise.withResolvers<void>();
+  const poolTimeout = setTimeout(() => fourEntered.reject(new Error('四个粗定位请求未同时进入并发池')), 30_000);
   let activeCoarse = 0;
   let maxActiveCoarse = 0;
   const poolStages: LunaBoundaryStages = {
@@ -729,7 +731,11 @@ try {
     async locateCoarse(input) {
       activeCoarse += 1;
       maxActiveCoarse = Math.max(maxActiveCoarse, activeCoarse);
-      try { return await poolBase.locateCoarse(input); }
+      if (activeCoarse === 4) fourEntered.resolve();
+      try {
+        await fourEntered.promise;
+        return await poolBase.locateCoarse(input);
+      }
       finally { activeCoarse -= 1; }
     },
   };
@@ -739,6 +745,7 @@ try {
     bindingIds: poolAssets.map(item => item.binding.id),
     lunaBoundary: { stages: poolStages },
   }, model);
+  clearTimeout(poolTimeout);
   assert.equal(poolNotes.run?.state, 'completed');
   assert.equal(maxActiveCoarse, 4, 'five materials never exceed the shared four-call ceiling');
   assert.equal(poolCalls.coarse, 5);
