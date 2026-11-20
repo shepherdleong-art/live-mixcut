@@ -302,6 +302,8 @@ try {
   const failedRow = getPreviewProxyRow(getDb(), projectId, blockedAsset)!;
   assert.equal(failedRow.status, 'failed');
   assert.ok(failedRow.failureReason, '失败必须带具体原因');
+  assert.equal(readPreviewProxyView(getDb(), projectId, batchA).lastFailure?.assetId, blockedAsset);
+  assert.equal(readPreviewProxyView(getDb(), projectId, batchB).lastFailure, null, '其他批次不得显示此素材的代理失败');
   // 其他素材不受影响：4K 代理仍然就绪。
   assert.equal(getPreviewProxyRow(getDb(), projectId, hevcAsset)!.status, 'ready');
   fs.rmSync(path.join(failureDir, 'proxy'), { force: true });

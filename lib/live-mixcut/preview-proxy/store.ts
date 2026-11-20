@@ -8,6 +8,7 @@ import { assertNoStorageSymlink } from '../../media-core/storage-path.ts';
 import { BatchDomainError } from '../errors.ts';
 import {
   listAssetSources,
+  listAssetSourcesForAssets,
   parseStatIdentityJson,
   statMatchesIdentityJson,
   type FileStatIdentity,
@@ -602,9 +603,10 @@ export function readPreviewProxyView(
   const counts: Record<PreviewProxyStatus, number> = {
     pending: 0, generating: 0, ready: 0, not_needed: 0, failed: 0,
   };
+  const sourcesByAsset = listAssetSourcesForAssets(db, assets.map(asset => asset.assetId));
   const items = assets.map(asset => {
     const row = rowByAsset.get(asset.assetId) ?? null;
-    const sources = listAssetSources(db, asset.assetId);
+    const sources = sourcesByAsset.get(asset.assetId) ?? [];
     const source = sources.find(candidate => candidate.id === row?.sourceId) ?? choosePreviewSource(sources);
     let media: { width?: number; height?: number } = {};
     try { media = JSON.parse(row?.mediaJson ?? '{}') as { width?: number; height?: number }; } catch { /* 空状态 */ }
@@ -638,8 +640,9 @@ export function readPreviewProxyView(
     if (rightRow?.priorityAt) return 1;
     return (leftRow?.createdAt ?? '').localeCompare(rightRow?.createdAt ?? '');
   });
-  const generating = rows.find(row => row.status === 'generating');
-  const failed = rows.find(row => row.status === 'failed');
+  const generating = items.find(item => item.status === 'generating');
+  const failed = items.filter(item => item.status === 'failed')
+    .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''))[0];
   return {
     batchId,
     mode: setting?.mode ?? null,

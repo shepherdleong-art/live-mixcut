@@ -51,9 +51,11 @@ export default function PreviewProxyDialog({
   const [busy, setBusy] = useState(false);
   const url = `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/preview-proxies?projectId=${encodeURIComponent(projectId)}`;
 
-  const load = useCallback(async (signal?: AbortSignal) => {
+  const viewVersion = useRef(0);
+  const load = useCallback(async (signal: AbortSignal) => {
+    const version = viewVersion.current;
     const next = await readJson(await fetch(url, { cache: 'no-store', signal }));
-    setView(next);
+    if (!signal.aborted && version === viewVersion.current) setView(next);
     return next;
   }, [url]);
 
@@ -68,12 +70,19 @@ export default function PreviewProxyDialog({
     return () => controller.abort();
   }, [load]);
 
-  // 窗口打开期间轮询逐条状态；关闭窗口后后台队列继续运行。
+  const shouldPoll = view?.items.some(item => item.status === 'generating'
+    || (item.status === 'pending' && (view.mode === 'enabled' || item.updatedAt !== null)));
   useEffect(() => {
-    if (!view || !view.items.some(item => item.status === 'pending' || item.status === 'generating')) return;
-    const timer = window.setInterval(() => { void load().catch(() => undefined); }, 1_500);
-    return () => window.clearInterval(timer);
-  }, [view, load]);
+    if (busy || !shouldPoll) return;
+    const controller = new AbortController();
+    let timer: number;
+    const refresh = async () => {
+      try { await load(controller.signal); } catch { /* 暂时读取失败，下一轮重试。 */ }
+      if (!controller.signal.aborted) timer = window.setTimeout(refresh, 1_500);
+    };
+    timer = window.setTimeout(refresh, 1_500);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [busy, shouldPoll, load]);
 
   useEffect(() => {
     const previousFocus = document.activeElement as HTMLElement | null;
@@ -107,6 +116,7 @@ export default function PreviewProxyDialog({
 
   async function act(action: 'set-mode' | 'generate' | 'retry' | 'prioritize', payload: Record<string, unknown>) {
     if (busy) return;
+    viewVersion.current += 1;
     setBusy(true);
     setError('');
     try {

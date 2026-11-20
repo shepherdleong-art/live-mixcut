@@ -88,17 +88,39 @@ try {
   const q = `projectId=${encodeURIComponent(projectId)}`;
   await api(`${base}/imports?${q}`, undefined, 'GET');
 
+  const proxyDialog = page.getByRole('dialog', { name: '预览代理' });
+  const staleRead = Promise.withResolvers();
+  const releaseRead = Promise.withResolvers();
+  const delivered = Promise.withResolvers();
+  const settingsUrl = origin + base + '/preview-proxies?' + q;
+  const holdFirstDialogRead = async route => {
+    if (route.request().method() !== 'GET' || !await proxyDialog.isVisible()) return route.continue();
+    const response = await route.fetch();
+    staleRead.resolve();
+    await releaseRead.promise;
+    await route.fulfill({ response });
+    delivered.resolve();
+  };
+  await page.route(settingsUrl, holdFirstDialogRead);
   await page.goto(taskUrl, { waitUntil: 'networkidle' });
   await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles([largePath, smallPath, portraitPath]);
   await expect.poll(async () => (await api(`${base}/material-view?${q}`, undefined, 'GET')).items.length,
     { timeout: 40_000 }).toBe(3);
 
   // 首次导入后自动出现「预览代理」窗口，可以先跳过。
-  const proxyDialog = page.getByRole('dialog', { name: '预览代理' });
+
   await expect(proxyDialog).toBeVisible({ timeout: 20_000 });
+  await staleRead.promise;
   await proxyDialog.getByTestId('preview-proxy-skip').click();
   await expect.poll(async () => (await api(`${base}/preview-proxies?${q}`, undefined, 'GET')).mode)
     .toBe('skipped');
+  const savedMode = proxyDialog.getByText('本批次已跳过批量代理', { exact: true });
+  await expect(savedMode).toBeVisible();
+  releaseRead.resolve();
+  await delivered.promise;
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(savedMode).toBeVisible();
+  await page.unroute(settingsUrl, holdFirstDialogRead);
   await page.screenshot({ path: path.join(evidence, '01-first-run-skipped.png'), fullPage: true });
   await proxyDialog.getByRole('button', { name: '关闭预览代理窗口' }).click();
   await expect(proxyDialog).toHaveCount(0);
