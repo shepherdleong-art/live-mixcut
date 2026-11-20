@@ -6,7 +6,7 @@
  *
  * 用法：
  *   npm run build
- *   node scripts/pukin-batch3-e2e-generate.playwright.test.mjs "<数据根副本>"
+ *   node scripts/pukin-batch3-e2e-generate.manual.mjs "<数据根副本>"
  *
  * 副本由真实数据根复制（workbench.db + storage 里的缩略图/预览缓存）；
  * 原片仍走 G:\ 的链接来源，不复制、不改写。**不使用任何真实 Key、不出网**：

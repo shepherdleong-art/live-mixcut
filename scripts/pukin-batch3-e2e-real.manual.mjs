@@ -9,7 +9,7 @@
  *
  * 用法：
  *   npm run build
- *   node scripts/pukin-batch3-e2e-real.playwright.test.mjs
+ *   node scripts/pukin-batch3-e2e-real.manual.mjs "<真实数据根>"
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -20,7 +20,10 @@ import { spawn } from 'node:child_process';
 import { chromium, expect } from '@playwright/test';
 import Database from 'better-sqlite3';
 
-const REAL_ROOT = 'I:\\LiveMixcutData';
+const sourceRoot = process.argv[2];
+assert.ok(sourceRoot && path.isAbsolute(sourceRoot), '请显式提供真实数据根的绝对路径，本验收会调用付费供应商');
+const REAL_ROOT = fs.realpathSync(sourceRoot);
+assert.ok(fs.existsSync(path.join(REAL_ROOT, 'data', 'workbench.db')), '数据根缺少 data/workbench.db');
 const evidence = path.resolve('outputs/verification/16-batch3-generate-real');
 fs.mkdirSync(evidence, { recursive: true });
 for (const name of ['failure.txt', 'failure.png', 'result.json']) fs.rmSync(path.join(evidence, name), { force: true });

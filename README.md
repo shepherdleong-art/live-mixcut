@@ -49,7 +49,8 @@ cp litellm-config.example.yaml config.yaml
 
 ## 测试
 
-- `npm test`：跑全部不需要生产构建的 127 个 `.test.ts`，每个测试使用独立临时数据根。
-- `npm run build && npm run test:built`：先构建，再跑 42 个 `.test.mjs`（含生产浏览器和关机链路）。
+- `npm test` 运行全部 `.test.ts`，每个测试使用独立临时数据根。
+- `npm run build && npm run test:built` 构建并运行全部 `.test.mjs`，包括生产浏览器与关机链路。
+- 批次 3 的两项人工验收见 [A 版验收记录](docs/verification/script-layout-a.md)。其中真实供应商脚本需要显式传入数据根，会产生调用费用。
 
 GPL-3.0-only；来源和提取边界见 [docs/extraction-baseline.md](docs/extraction-baseline.md)。

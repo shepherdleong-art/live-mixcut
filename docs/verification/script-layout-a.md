@@ -48,7 +48,7 @@
 | `scripts/live-mixcut-script-review.playwright.test.mjs` | 三页签；审稿页无图/视频/贴合分；搜索、下一条、勾选；共享选择；生成设置无第二份全文；窄窗口主操作可达 | `outputs/verification/12-script-review/` |
 | `scripts/live-mixcut-gap-roundtrip.playwright.test.mjs` | 缺口清单；只选可生成的 1 条（请求数仍为 0）；跳到实际绑定素材；保存后返回保留勾选与未保存设置；脚本就绪更新；未引用素材不影响所选计数 | `outputs/verification/14-gap-roundtrip/` |
 | `scripts/live-mixcut-material-details.playwright.test.mjs` | 拖动/逐帧/选段播放/窄屏/取消、保存后回读、失败重试、撤销、跨窗口冲突、Luna 版本化事实回读（已按只读时间码更新） | `outputs/verification/09-material-details/` |
-| `scripts/pukin-batch3-e2e-generate.playwright.test.mjs` | 批次 3 真实数据副本：全选 10 条 → 只选可生成的 1 条（只剩 04）→ 另点生成只开工 4#1。配音/识别指向本机 HTTPS 替身，不出网 | `outputs/verification/15-batch3-generate/` |
+| `scripts/pukin-batch3-e2e-generate.manual.mjs` | 批次 3 真实数据副本：全选 10 条 → 只选可生成的 1 条（只剩 04）→ 另点生成只开工 4#1。配音/识别指向本机 HTTPS 替身，不出网 | `outputs/verification/15-batch3-generate/` |
 
 ## 真实数据核对（批次 3）
 
@@ -92,7 +92,7 @@ node scripts/pukin-batch3-readiness-check.mjs "<快照目录>"
 
 ## 端到端生成（批次 3 副本）
 
-2026-11-18，`scripts/pukin-batch3-e2e-generate.playwright.test.mjs` 在真实数据的副本上
+2026-11-18，`scripts/pukin-batch3-e2e-generate.manual.mjs` 在真实数据的副本上
 跑完整界面流程：全选 10 条 → 「只选可生成的 1 条」只剩脚本 04（请求数 0）→
 另点「生成」→ `生成请求 = 1`、`成片 = 4#1`，刷新后不变。配音/识别指向本机 HTTPS
 替身，不使用真实 Key、不出网。
@@ -106,7 +106,7 @@ node scripts/pukin-batch3-readiness-check.mjs "<快照目录>"
 
 ### 真实供应商复跑
 
-`scripts/pukin-batch3-e2e-real.playwright.test.mjs`（用户授权使用真实 Key）：副本沿用真实
+`scripts/pukin-batch3-e2e-real.manual.mjs`（用户授权使用真实 Key）：副本沿用真实
 配音（豆包 Seed TTS 2.0 · Vivi 2.0）与本机公司网关（LiteLLM，4001），全选 10 条 →
 「只选可生成的 1 条」只剩脚本 04 → 另点「生成」→ **1 个请求、1 条成片 4#1**，
 真实制作已推进到选片 / AI 判断 / 定声音 / 配音（3 个阶段成功）。
