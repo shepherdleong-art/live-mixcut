@@ -1486,6 +1486,11 @@ export default function FormulaMaterialBrowser({
                 {boundaryGapMessages.join('；')}
               </p>}
               {boundary?.corrections.length ? <p>{boundary.corrections.join('；')}</p> : null}
+              {frameCoverage && <p data-testid="material-frame-coverage">
+                全片抽帧：{frameCoverage.frameCount} 张 · {usSecondsText(frameCoverage.firstFrameUs)}–{usSecondsText(frameCoverage.lastFrameUs)}
+                {' · '}首帧{frameCoverage.coversFirst ? '已覆盖' : '未覆盖'}、末帧{frameCoverage.coversLast ? '已覆盖' : '未覆盖'}
+                {frameCoverage.problems.length > 0 ? ` · ${frameCoverage.problems.join('；')}` : ''}
+              </p>}
               {boundary?.review && <div data-testid="material-boundary-review">
                 <p>复核：{boundary.review.status === 'reviewed' ? '已复核' : boundary.review.status === 'uncertain' ? '复核无法确定' : '复核失败'}
                   {' · '}{boundary.review.audio.used
@@ -1497,6 +1502,12 @@ export default function FormulaMaterialBrowser({
                 {boundary.review.evidence.startReason && <p>复核起点：{boundary.review.evidence.startReason}</p>}
                 {boundary.review.evidence.endReason && <p>复核终点：{boundary.review.evidence.endReason}</p>}
                 {boundary.review.reason && <p>复核依据：{boundary.review.reason}</p>}
+                {reviewCoverage && <p data-testid="material-review-coverage">
+                  复核抽帧：{boundary.review.request?.images ?? reviewCoverage.frameCount} 张
+                  {' · '}{usSecondsText(reviewCoverage.firstFrameUs)}–{usSecondsText(reviewCoverage.lastFrameUs)}
+                  {' · '}首帧{reviewCoverage.coversFirst ? '已覆盖' : '未覆盖'}、末帧{reviewCoverage.coversLast ? '已覆盖' : '未覆盖'}
+                  {reviewCoverage.problems.length > 0 ? ` · ${reviewCoverage.problems.join('；')}` : ''}
+                </p>}
                 {boundary.review.status === 'failed' && boundary.review.message && <p>复核失败：{boundary.review.message}</p>}
               </div>}
             </div>

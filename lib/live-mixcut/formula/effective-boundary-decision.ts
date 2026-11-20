@@ -317,7 +317,7 @@ function reviewEdgeReason(
 ): string {
   if (review.resolution === 'bounded_uncertainty') {
     return field === 'start'
-      ? `入点复核不确定，按不确定区间后侧的正式状态起点保守取段${insetUs ? `，再向内保留 ${insetUs / 1_000_000} 秒` : '，作为正式起点'}` 
+      ? `入点复核不确定，按不确定区间后侧的正式状态起点保守取段${insetUs ? `，再向内保留 ${insetUs / 1_000_000} 秒` : '，作为正式起点'}`
       : '出点复核不确定，按不确定区间前侧的正式状态终点保守取段，再向内保留 1 秒';
   }
   if (review.resolution === 'observed_formal_edge') {
