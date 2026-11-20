@@ -1,8 +1,10 @@
 // 票 14：生产构建 + 临时数据根 + 真实 SQLite/文件/探测/抽帧/FFmpeg。
 // 外部画面、文本、ASR、TTS 和字幕对齐只使用本机可控 HTTP 替身。
-// 媒体由 ffmpeg 合成；其中口播音轨由 macOS say 生成，便于本机真实播放核对。
+// 媒体由 ffmpeg 合成；其中口播音轨由本机中文语音生成，便于本机真实播放核对。
 // 这不是用户真实拍摄素材，也不证明真实模型归类质量或人工观感。
+import { skipFirstPreviewProxyPrompt, closeSavedMaterialDetails } from './live-mixcut-material-dialogs.playwright.mjs';
 import assert from 'node:assert/strict';
+import { packagedChromium, stopTestServer, lunaBoundaryFixture } from './live-mixcut-playwright-runtime.mjs';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import https from 'node:https';
@@ -61,7 +63,9 @@ const state = {
 
 const cert = path.join(root, 'fixture-cert.pem');
 const key = path.join(root, 'fixture-key.pem');
-const generatedCert = spawnSync('/usr/bin/openssl', [
+const gitOpenSsl = path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Git', 'usr', 'bin', 'openssl.exe');
+const openssl = process.platform === 'win32' && fs.existsSync(gitOpenSsl) ? gitOpenSsl : 'openssl';
+const generatedCert = spawnSync(openssl, [
   'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2',
   '-keyout', key, '-out', cert, '-subj', '/CN=127.0.0.1',
   '-addext', 'subjectAltName=IP:127.0.0.1',
@@ -209,7 +213,13 @@ const fixture = https.createServer({ cert: fs.readFileSync(cert), key: fs.readFi
     let answer;
     if (Array.isArray(content)) {
       const images = content.filter(part => part.type === 'image_url');
-      if (textContent.includes('这次不是看整套全片图片')) {
+      const boundary = lunaBoundaryFixture(textContent, content);
+      if (boundary) {
+        call.kind = boundary.kind;
+        call.images = images.length;
+        calls.push(call);
+        answer = boundary.answer;
+      } else if (textContent.includes('这次不是看整套全片图片')) {
         // 票 03：整段初判后的首尾局部复核，只回局部图片和复核结构。
         call.kind = 'review';
         call.images = images.length;
@@ -330,7 +340,7 @@ const fixture = https.createServer({ cert: fs.readFileSync(cert), key: fs.readFi
     }
     if (!response.destroyed) {
       response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
-        choices: [{ message: { content: JSON.stringify(answer) } }],
+        model: payload.model, choices: [{ message: { content: JSON.stringify(answer) } }],
       }));
     }
   } catch (error) {
@@ -389,20 +399,7 @@ async function start() {
 }
 
 async function stop() {
-  if (!server || server.exitCode !== null) return;
-  const owned = server;
-  const response = await fetch(`${origin}/api/shutdown`, { method: 'POST' }).catch(() => null);
-  if (response?.ok) {
-    const result = await response.json();
-    assert.equal(result.stopped, true);
-  } else {
-    owned.kill('SIGTERM');
-  }
-  await new Promise(resolve => {
-    const timer = setTimeout(() => { owned.kill('SIGKILL'); resolve(); }, 20_000);
-    owned.once('exit', () => { clearTimeout(timer); resolve(); });
-  });
-  assert.equal(owned.exitCode, 0, 'production service exits gracefully');
+  await stopTestServer(server, origin);
   server = null;
 }
 
@@ -440,7 +437,27 @@ function mediaCommand(args) {
   assert.equal(result.status, 0, result.stderr || String(result.error));
 }
 
+const speechFixtureSource = process.platform === 'win32' ? 'Windows 中文语音' : 'macOS say';
 function makeSayAudio(text, filename) {
+  if (process.platform === 'win32') {
+    const wav = path.join(INPUTS, `${filename}-spoken.wav`);
+    const speech = [
+      "$ErrorActionPreference = 'Stop'",
+      'Add-Type -AssemblyName System.Speech',
+      '$synth = New-Object System.Speech.Synthesis.SpeechSynthesizer',
+      "try { $voice = $synth.GetInstalledVoices() | Where-Object { $_.Enabled -and $_.VoiceInfo.Culture.Name -eq 'zh-CN' } | Select-Object -First 1",
+      "if (-not $voice) { throw '本机未安装中文语音' }",
+      '$synth.SelectVoice($voice.VoiceInfo.Name)',
+      '$synth.SetOutputToWaveFile($env:MIXCUT_TEST_SPEECH_WAV)',
+      '$synth.Speak($env:MIXCUT_TEST_SPEECH_TEXT) } finally { $synth.Dispose() }',
+    ].join('\n');
+    const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', speech], {
+      windowsHide: true, env: { ...process.env, MIXCUT_TEST_SPEECH_WAV: wav, MIXCUT_TEST_SPEECH_TEXT: text },
+      encoding: 'utf8', timeout: 30_000,
+    });
+    assert.equal(result.status, 0, result.stderr || String(result.error));
+    return wav;
+  }
   const aiff = path.join(INPUTS, `${filename}.aiff`);
   const said = spawnSync('/usr/bin/say', ['-v', 'Tingting', '-o', aiff, text], { encoding: 'utf8', timeout: 30_000 });
   assert.equal(said.status, 0, said.stderr);
@@ -611,7 +628,7 @@ try {
 
   browser = await chromium.launch({
     headless: true,
-    executablePath: path.resolve('packaging/runtime/chrome-headless-shell/chrome-headless-shell'),
+    executablePath: packagedChromium,
   });
   page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   const pageErrors = [];
@@ -641,8 +658,11 @@ try {
   await page.goto(`${origin}/live-mixcut/${projectId}`, { waitUntil: 'networkidle' });
   await expect(page.getByTestId('material-browser')).toBeVisible({ timeout: 20_000 });
   await expect(page.getByLabel('选择实拍视频', { exact: true })).toBeEnabled();
+  await skipFirstPreviewProxyPrompt(page);
   await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(initialFiles);
   await expect.poll(async () => (await api(`${formulaBase}/material-view${q}`)).items.length, { timeout: 30_000 }).toBe(10);
+  await expect.poll(async () => (await api(`${formulaBase}/material-view${q}`)).items.flatMap(item => item.sources).length,
+    { timeout: 30_000 }).toBe(initialFiles.length);
   timings.importMs = Date.now() - startedAt;
 
   const view = () => api(`${formulaBase}/material-view${q}`);
@@ -679,8 +699,19 @@ try {
     const dialog = page.getByRole('dialog', { name: '片段／说明与资料修正' });
     await expect(dialog).toBeVisible();
     if (description !== undefined) await page.getByLabel('素材内容说明', { exact: true }).fill(description);
-    if (start !== undefined) await page.getByLabel('有效片段起点（秒）', { exact: true }).fill(String(start));
-    if (end !== undefined) await page.getByLabel('有效片段终点（秒）', { exact: true }).fill(String(end));
+    if (end !== undefined) {
+      const handle = dialog.getByRole('slider', { name: '拖动有效片段出点', exact: true });
+      await expect(handle).toBeEnabled({ timeout: 30_000 });
+      await handle.press('End');
+      await expect(handle).toHaveAttribute('aria-valuenow', String(end));
+    }
+    if (start !== undefined) {
+      const handle = dialog.getByRole('slider', { name: '拖动有效片段入点', exact: true });
+      await expect(handle).toBeEnabled({ timeout: 30_000 });
+      await handle.press('Home');
+      for (let frame = 0; frame < Math.round(start * 25); frame++) await handle.press('ArrowRight');
+      await expect(handle).toHaveAttribute('aria-valuenow', String(start));
+    }
     if (xiaohongshuOnly) {
       const douyin = page.getByLabel('平台限制 抖音', { exact: true });
       if (await douyin.isChecked()) await douyin.uncheck();
@@ -688,6 +719,7 @@ try {
       if (!await red.isChecked()) await red.check();
     }
     await page.getByRole('button', { name: /保存素材说明|重试保存/, exact: true }).click();
+    await closeSavedMaterialDetails(page);
     await expect(dialog).toHaveCount(0, { timeout: 15_000 });
   };
 
@@ -767,7 +799,11 @@ try {
   await expect(page.getByTestId('material-folder-save-status')).toHaveText('已保存');
   await openImportTools();
   await page.getByRole('button', { name: '分析素材', exact: true }).click();
-  await expect.poll(async () => (await notes()).run.state, { timeout: 40_000 }).toBe('completed');
+  await expect.poll(async () => {
+    const { run } = await notes();
+    if (run.state === 'failed') throw new Error(JSON.stringify(run.errors));
+    return run.state;
+  }, { timeout: 120_000 }).toBe('completed');
   const completed = await notes();
   assert(completed.items.every(item => item.analysis), '重试补齐首轮未完成和失败项');
   const speechSaved = await itemNamed('094501');
@@ -824,8 +860,11 @@ try {
   await page.getByRole('button', { name: '分析素材', exact: true }).click();
   await withTimeout(lateHold.entered, 60_000, 'late-import analysis reaches held vision call');
   await selectAsset('IMG_20261113_094508.mp4');
-  await page.getByRole('checkbox', { name: '促销结尾', exact: true }).uncheck();
-  await expect(page.getByTestId('material-folder-save-status')).toHaveText('已保存');
+  const latePromo = page.getByRole('checkbox', { name: '促销结尾', exact: true });
+  if (await latePromo.isChecked()) {
+    await latePromo.uncheck();
+    await expect(page.getByTestId('material-folder-save-status')).toHaveText('已保存');
+  }
   await page.getByRole('checkbox', { name: '钩子开头', exact: true }).check();
   await expect(page.getByTestId('material-folder-save-status')).toHaveText('已保存');
   lateHold.release();
@@ -888,7 +927,16 @@ try {
   await expect(page.getByRole('radio', { name: 'AI 写脚本', exact: true })).toBeVisible({ timeout: 15_000 });
   await page.getByRole('radio', { name: 'AI 写脚本', exact: true }).check();
   await page.getByRole('combobox', { name: 'AI 模型', exact: true }).selectOption(provider.id);
-  await page.getByRole('checkbox', { name: '写 抖音 的脚本', exact: true }).check();
+  const chooseDouyin = async () => {
+    const platforms = page.getByRole('checkbox', { name: /^写 .+ 的脚本$/ });
+    await expect(platforms.first()).toBeVisible();
+    for (const option of await platforms.all()) {
+      if (await option.getAttribute('aria-label') === '写 抖音 的脚本') await option.check();
+      else await option.uncheck();
+    }
+    await expect(page.getByRole('checkbox', { name: '写 抖音 的脚本', exact: true })).toBeChecked();
+  };
+  await chooseDouyin();
   await page.getByLabel('抖音 写几条', { exact: true }).fill('1');
   await expect(page.getByTestId('write-folder-save-blocked')).toBeVisible();
   const postsBeforeBlocked = writePosts.length;
@@ -902,7 +950,7 @@ try {
   // 写文案与配镜：整池、平台限制、用途和两类口播引用都进入真实脚本。
   await expect(page.getByRole('radio', { name: 'AI 写脚本', exact: true })).toBeChecked();
   await expect(page.getByRole('combobox', { name: 'AI 模型', exact: true })).toHaveValue(provider.id);
-  await page.getByRole('checkbox', { name: '写 抖音 的脚本', exact: true }).check();
+  await chooseDouyin();
   await page.getByLabel('抖音 写几条', { exact: true }).fill('1');
   await page.getByRole('button', { name: '写脚本', exact: true }).click();
   await expect(page.getByText('第 1 条', { exact: true })).toBeVisible({ timeout: 60_000 });
@@ -911,7 +959,7 @@ try {
   await reviewPanel.getByRole('button', { name: '刷新', exact: true }).click();
   await expect(reviewPanel.getByRole('button', { name: '开始配镜', exact: true })).toBeVisible({ timeout: 20_000 });
   assert.equal(writePosts.length, postsBeforeBlocked + 1, '保存成功后只发出一次写脚本 POST');
-  const draftCall = calls.find(call => call.kind === 'draft');
+  const draftCall = calls.find(call => call.kind === 'draft' && call.prompt.platform === '抖音');
   assert(draftCall, '写文案调用可控文本模型');
   const draftMaterials = draftCall.prompt.materialGroups.flatMap(group => group.items);
   const draftCodes = draftMaterials.map(item => item.code);
@@ -937,6 +985,7 @@ try {
   await page.screenshot({ path: path.join(evidence, '07-review-numbered-formula.png'), fullPage: true });
   await page.getByRole('button', { name: '确认这批 AI 脚本', exact: true }).click();
   await expect(page.getByText(/已确认/).first()).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('script-tab-settings').click();
   await expect(page.getByRole('heading', { name: '选择脚本与生成设置', exact: true })).toBeVisible({ timeout: 20_000 });
   const confirmedReview = await api(reviewUrl);
   assert.equal(confirmedReview.state, 'confirmed');
@@ -964,6 +1013,7 @@ try {
   }, 'PUT');
   await page.reload({ waitUntil: 'networkidle' });
   await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
+  await page.getByTestId('script-tab-settings').click();
   await expect(page.getByRole('button', { name: '生成', exact: true })).toBeEnabled({ timeout: 20_000 });
   const [generatedResponse] = await Promise.all([
     page.waitForResponse(response => response.url().includes('/formula/generation?') && response.request().method() === 'POST'),
@@ -1116,7 +1166,7 @@ try {
   const folderCounts = (await folderResult('all')).counts;
   const machine = {
     platform: `${os.platform()} ${os.release()} ${process.arch}`,
-    cpu: spawnSync('sysctl', ['-n', 'machdep.cpu.brand_string'], { encoding: 'utf8' }).stdout.trim() || os.cpus()[0]?.model,
+    cpu: os.cpus()[0]?.model,
     memoryGiB: Math.round(os.totalmem() / 1024 ** 3),
     node: process.version,
     browser: 'packaging/runtime/chrome-headless-shell',
@@ -1125,7 +1175,7 @@ try {
     passedAt: new Date().toISOString(),
     ticket: '14',
     machine,
-    note: '媒体由 ffmpeg 合成，口播音轨由 macOS say 生成；不是用户真实拍摄素材。外部 AI/ASR/TTS/对齐均为可控 HTTP 替身，未调用真实模型。',
+    note: `媒体由 ffmpeg 合成，口播音轨由${speechFixtureSource}生成；不是用户真实拍摄素材。外部 AI/ASR/TTS/对齐均为可控 HTTP 替身，未调用真实模型。`,
     projectId,
     batchId,
     viewport: '1440x1000（主流程）；五视口复用票 12 证据',

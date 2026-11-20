@@ -1,79 +1,30 @@
 ## Summary
 
-预览代理从「受控缓存」搬到原片旁的 `proxy/` 子目录，并让保存人工有效片段不再读原片。
+本 PR 将最近的 9 个功能提交接到已合并的 #7 上，并包含对这些改动的审查修复。保留 Luna 两阶段边界判定、首末帧覆盖证据和人工有效片段的优先级。
 
 ```text
-导入完成
-  ├─ 本批次首次？→ 预览代理窗口（开启 720p H.264 / 暂时跳过）
-  └─ 批次开关 enabled
-       └─ 后台队列（串行；点开的素材插到队首，不打断正在生成的一条）
-            ├─ 直放判定：H.264 + yuv420p + MP4/WebM + 长边≤1280 且短边≤720
-            ├─ 编码 → <原片目录>/proxy/<原名>_proxy.mp4（.part → 探测 → 原子改名）
-            └─ 时间轴缩略图 ×8 → 受控缓存（与代理开关解耦）
-
-打开片段
-  ├─ 有已登记代理 → 用代理播放（原片离线仍可拖动、定点、保存）
-  └─ 保存 → 只读已登记的原片时长
-       ✗ 打开/探测原片  ✗ SHA-256  ✗ FFprobe/FFmpeg
+导入素材与批次管理
+├─ 预览代理与缩略图 → 原片旁 proxy/、直接播放、离线选段
+├─ 准备素材 → 整批缺口、失败项停用、逐绑定检查
+├─ A 版脚本审稿 → 份数、逐句配镜、生成选择、版本回读
+└─ 爆文配镜 → 卖点对照、原声预览与人工修正
 ```
 
-```diff
- lib/live-mixcut/
- ├── formula/
- │   ├── asset-ranges.ts        # 保存改用登记时长，不再核验原片
- │   ├── material-details.ts    # 同上；一次提交仍然原子
- │   └── material-view.ts       # 暴露 mediaDurationUs；可按 assetId 只算一条
-+├── preview-proxy/
-+│   ├── store.ts               # 登记、命名、排除、状态视图
-+│   ├── generate.ts            # 编码 + 缩略图，先 .part 后原子改名
-+│   └── queue.ts               # 串行队列、优先处理、跨批次去重
-+└── schema-v22-sql.ts          # 批次开关 / 逐条代理 / 缩略图
-
- app/api/live-mixcut/
-+├── assets/[assetId]/filmstrip/route.ts          # 只读预生成缩略图
-+└── batches/[id]/formula/preview-proxies/route.ts # 开关 / 单条生成 / 优先 / 重试
-```
+- Luna 补入长素材粗定位分窗、复核图片预算及入点修订。素材侧栏与详情均保留抽帧覆盖证据。批次页补入概览、停止确认和返回任务列表入口。
+- 代理按批次启用或跳过，失败提示限于本批次，窗口逐次轮询后台作业。跨批次共用素材、追加导入、文件重名或原片内容变化时，按已登记身份处理。手工片段保存使用登记时长，成片导出继续取原片。
+- 审稿保存保留每条脚本的份数。新增镜头写入编号公式、生成请求与实际编排。尚待配镜的句子、同编号下未就绪的可用素材均进入生成预检。
 
 ## Evidence
 
-- **Before:** 保存人工片段每次读两遍原片算 SHA-256；本机约 10 秒、66 MiB 的 4K HEVC 素材，保存服务单独约 0.4–0.7 秒，与抽帧并行时约 3.1 秒。代理只写受控缓存，拖动到新位置会逐点取帧。
-  **After:** 空闲保存 22 ms / 打开首字节 5 ms；后台仍在编码其他 4K 素材时保存 28 ms / 首字节 3 ms。保存期间原片读取 0 次、`ffmpegProcesses` 增加 0 个，响应只携带本次素材。
-
-  ```text
-  PASS live-mixcut-preview-proxy.test.ts            53s
-  PASS live-mixcut-preview-proxy-performance.test.ts 24s
-  PASS live-mixcut-ranges-rotation.test.ts          12s
-  PASS live-mixcut-material-details.test.ts         15s
-  PASS live-mixcut-material-readback.test.ts         7s
-  PASS live-mixcut-manual-range-override.test.ts     6s
-  PASS live-mixcut-material-view.test.ts             6s
-  PASS live-mixcut-migration-compatibility.test.ts  11s
-  PASS live-mixcut-generation-material-snapshot.test.ts 23s
-  PASS live-mixcut-linked-preview-verification.test.ts 18s
-  PASS live-mixcut-material-frame.test.ts            3s
-  PASS live-mixcut-video-upload.test.ts              0s
-  12/12 通过
-  ```
-
-  ```text
-  preview proxy browser: first-run prompt, skip/enable, per-item status,
-    filmstrip reuse, offline proxy save passed
-  material range browser: readiness panel, filmstrip, held-drag frames,
-    selection playback stop, saved readback passed
-  ```
-
-  截图见 `outputs/verification/preview-proxies/`：首次导入跳过、逐条就绪、原片离线用代理定点。
+- **审稿与生成。** 原实现会清空待配镜标记、重置份数或漏掉新镜头。回归从公开生成入口核对了新旧两版成片的实际镜头顺序。生产浏览器核验了 9 条共 11 份，重开后首条仍为 3 份。
+- **预览与保存。** 回归复现了先发出的代理查询在用户点击「暂时跳过」后才返回，验证窗口仍显示已保存的选择。另覆盖重名文件保护、原片被替换、共享队列、跳过与重试、24 fps 末帧、离线人工选段和八格缩略图并发复用。真实性能测试记录空闲时保存 57 ms、预览首个 HTTP 数据块 11 ms，后台编码时分别为 99 ms、63 ms。
+- **自动化回归。** TypeScript 测试首次全跑 133/141，通过修复和定向复跑后 141/141 项均已通过。300 条素材在 4 路并发上限内完成分析，用时 62.392 秒，原性能门槛为 120 秒；渲染多组成片的配音测试通过仓库运行器，用时 425 秒。
+- **素材工作流。** 卡片优先显示画面说明或原文件名。再次分析会读取已保存的分类版本并提交版本校验，切换到脚本页会释放素材预览播放器。1440×900 桌面首排实测 y=160，播放器高度 500 px。300 条图库跨五页查找末条命中 1 条，实测搜索 5.205 秒，全部归类后撤销正确。
+- **生产浏览器验收。** 本次选取的 18 个相关流程经分项复验均通过。综合端到端测试用标准运行器耗时 207 秒，实测同窗口重试、原声与旁白解码、生成后播放和字幕、旧快照冻结、新修订回读及 12 份源文件哈希。页面和本地替身服务均无异常。
+- **构建。** Windows 独立生产构建、类型检查通过，ESLint 为 0 错误、39 条警告。浏览器测试均使用临时 SQLite 数据根。显式的批次 3 真实供应商验收已移出默认测试发现范围，本次没有使用真实供应商密钥。
 
 ## Merge Danger
 
-**Door:** two-way
+**回退与影响范围。** 涉及素材资料、批次、审稿、配镜和生成入口。数据库增加 schema v22 表；已保存的审稿选择、代理登记和新版本边界事实需要相应版本读取。预览代理会写入素材盘，恢复旧代码前应保留工作台数据备份。
 
-Schema v22 只新增表；代理是派生文件，回滚后删掉 `proxy/` 目录即可。但有三处需要在合并前确认：
-
-- 保存人工片段不再核验原片内容，只信登记时长——这是 ADR-0007 的显式修订，不是回归；原片内容核验仍留在导入与重新链接。
-- 工作台开始往用户素材目录写 `proxy/` 子目录。目录只读或空间不足时该条失败并给出原因，队列继续；`proxy/` 与 `*_proxy*.mp4` 在重新扫描时被排除。
-- 旧版受控缓存里的代理不迁移，升级后按批次开关重新准备。
-
-**Blast Radius:** material
-
-影响预览、人工片段保存、导入扫描与桌面文件夹选择四条路径。另有两个与本 PR 无关的既有测试失败（Windows 符号链接 `EPERM`、进程生命周期时序竞态），以及基线提交就已失败的 `live-mixcut-import.playwright`，均未改动。
+**Luna 实拍验收。** run 13 中，6 条有人工参考的样本入点平均绝对误差为 0.103 秒，出点为 0.304 秒。包括旧记录在内的 7 条样本中，5 条出点超出 0.15 秒容差。工单 08 和默认启用的实拍验收仍待完成。本 PR 保留人工覆盖，未变更部署或默认启用范围。移动盘回退在 Windows 通过模拟不支持硬链接的文件系统错误验证；实物 exFAT 与 macOS 尚待实机复验。[实拍比较记录](https://github.com/shepherdleong-art/live-mixcut/blob/5f1b746/docs/verification/luna-08-real-material-validation/human-vs-model-run13.md)
