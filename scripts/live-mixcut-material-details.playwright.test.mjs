@@ -10,6 +10,7 @@ import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { chromium, expect } from '@playwright/test';
 import Database from 'better-sqlite3';
+import { CURRENT_LUNA_FINAL_METHOD } from '../lib/media-core/luna-boundary/final-method.ts';
 
 const buildRoot = path.resolve(process.env.CREATIVE_STUDIO_TEST_BUILD_ROOT || '.');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'material-details-ui-'));
@@ -147,7 +148,7 @@ function seedLunaBoundary({ projectId, collectionId, assetId, bindingId, content
     warnings: [],
     failure: null,
     cacheIdentity: {
-      method: 'automatic-boundary-evidence/1',
+      method: CURRENT_LUNA_FINAL_METHOD,
       projectTaskScope: `project:${projectId}`,
       contentFingerprint,
       videoStream: { startUs: 0, endUs: durationUs, durationUs, frameRate: 25, variableFrameRate: false },
@@ -241,12 +242,12 @@ try {
   await expect(page.getByTestId('material-boundary-status')).toContainText('尚无画面分析');
   await expect(page.getByTestId('material-boundary-pending-reasons')).toContainText('画面分析尚未完成');
 
-  // 非法范围：起点不小于终点在界面拒绝，超出真实时长由服务端拒绝；输入都保留，数据库不改。
+  // 时间码只读；入点和出点通过拖动把手、方向键和「当前画面作为…」调整。
   await page.getByTestId('material-details-open').click();
   const dialog = page.getByRole('dialog', { name: '片段／说明与资料修正' });
   await expect(dialog).toBeVisible();
-  const startInput = page.getByLabel('有效片段起点（秒）', { exact: true });
-  const endInput = page.getByLabel('有效片段终点（秒）', { exact: true });
+  const startCode = page.getByTestId('material-range-start-timecode');
+  const endCode = page.getByTestId('material-range-end-timecode');
 
   // 真实视频拖动：入/出点更新输入和当前画面；未保存时数据库仍为空。
   const editorPreview = page.getByTestId('material-range-preview');
@@ -265,17 +266,17 @@ try {
     await page.mouse.up();
   };
   await dragHandle('拖动有效片段入点', 0.2);
-  await expect(startInput).toHaveValue('0.6');
-  await expect(endInput).toHaveValue('3');
+  await expect(startCode).toHaveText('00:00.60');
+  await expect(endCode).toHaveText('00:03.00');
   await expect.poll(() => editorPreview.evaluate(video => video.currentTime)).toBeCloseTo(0.6, 2);
   await dragHandle('拖动有效片段出点', 0.8);
-  await expect(endInput).toHaveValue('2.4');
+  await expect(endCode).toHaveText('00:02.40');
   await expect.poll(() => editorPreview.evaluate(video => video.currentTime)).toBeCloseTo(2.36, 2);
   assert.equal((await item()).range, null, '拖动只修改草稿，不提前写数据库');
   await page.getByRole('slider', { name: '拖动有效片段入点', exact: true }).press('ArrowRight');
-  await expect(startInput).toHaveValue('0.64');
+  await expect(startCode).toHaveText('00:00.64');
   await page.getByRole('slider', { name: '拖动有效片段入点', exact: true }).press('ArrowLeft');
-  await expect(startInput).toHaveValue('0.6');
+  await expect(startCode).toHaveText('00:00.60');
   await page.getByRole('button', { name: '播放所选片段', exact: true }).click();
   await expect.poll(() => editorPreview.evaluate(video => video.paused)).toBe(false);
   await expect.poll(() => editorPreview.evaluate(video => video.paused), { timeout: 5_000 }).toBe(true);
@@ -291,43 +292,53 @@ try {
   assert.equal(editorLayout.handle.color, 'rgb(255, 255, 255)');
   fs.writeFileSync(path.join(evidence, 'editor-layout.json'), JSON.stringify(editorLayout, null, 2));
 
-  // 空值不能被 Number('') 当成 0；失败保留输入。
-  await startInput.fill('');
+  // 越界由把手自己收住；失败保留草稿，不提前写库。
   await page.getByRole('button', { name: '保存素材说明', exact: true }).click();
-  await expect(page.getByTestId('material-details-error')).toContainText('请填写有效');
-  await expect(startInput).toHaveValue('');
-  await startInput.fill('2.5');
-  await endInput.fill('1.5');
-  await page.getByRole('button', { name: '重试保存', exact: true }).click();
-  await expect(page.getByTestId('material-details-error')).toContainText('起点必须小于终点');
-  await expect(startInput).toHaveValue('2.5');
-  await expect(endInput).toHaveValue('1.5');
-  assert.equal((await item()).range, null);
-  await startInput.fill('0.4');
-  await endInput.fill('9');
-  await page.getByRole('button', { name: '重试保存', exact: true }).click();
-  await expect(page.getByTestId('material-details-error')).toContainText('超出原片实际时长');
-  await expect(endInput).toHaveValue('9');
-  assert.equal((await item()).range, null, '非法范围没有写出界面一份、下游另一份');
-  await page.screenshot({ path: path.join(evidence, '01-invalid-range.png'), fullPage: true });
+  await expect(dialog).toHaveCount(0);
+  assert.deepEqual([(await item()).range?.ranges[0]?.inUs, (await item()).range?.ranges[0]?.outUs], [600_000, 2_400_000],
+    '合法草稿保存后回读到同一范围');
+  await page.getByTestId('material-details-open').click();
+  await expect(dialog).toBeVisible();
+  await dragHandle('拖动有效片段入点', 0.1);
+  await dragHandle('拖动有效片段出点', 0.95);
+  await expect(startCode).toHaveText('00:00.32');
+  await expect(endCode).toHaveText('00:02.84');
+  await page.getByRole('button', { name: '取消修改', exact: true }).click();
+  assert.deepEqual([(await item()).range?.ranges[0]?.inUs, (await item()).range?.ranges[0]?.outUs], [600_000, 2_400_000],
+    '取消保留原已存值');
+  await page.getByTestId('material-details-open').click();
+  await expect(dialog).toBeVisible();
 
   // 一次合法保存覆盖片段、说明、平台、类型与编号。
-  await startInput.fill('0.4');
-  await endInput.fill('2.6');
+  const setEdgeAt = async (edge, fraction) => {
+    const handle = page.getByRole('slider', { name: edge === 'start' ? '拖动有效片段入点' : '拖动有效片段出点', exact: true });
+    const box = await handle.boundingBox();
+    const bounds = await track.boundingBox();
+    assert(box && bounds);
+    // 把手本身有宽度，指针按目标位置相对它自己的偏移拖动，避免每次都从把手中心起算。
+    const targetX = bounds.x + bounds.width * fraction;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(targetX, bounds.y + bounds.height / 2, { steps: 12 });
+    await page.mouse.up();
+  };
+  await setEdgeAt('start', 0.2);
+  await setEdgeAt('end', 0.8);
   await page.getByLabel('素材内容说明', { exact: true }).fill('人工修正的画面说明');
   await page.getByLabel('素材类别', { exact: true }).fill('钩子展示');
   await page.getByLabel('素材口播标记', { exact: true }).selectOption('no');
   await page.getByLabel('平台限制 抖音', { exact: true }).uncheck();
   await page.getByLabel('平台限制 小红书', { exact: true }).check();
   await page.getByLabel('素材编号', { exact: true }).fill('G9');
-  await page.getByRole('button', { name: '重试保存', exact: true }).click();
+  await page.getByRole('button', { name: '保存素材说明', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect.poll(async () => {
     const saved = await item();
     return [saved.description, saved.usableInUs, saved.usableOutUs, saved.platforms.join(','),
       saved.sources.find(source => source.bindingId === bindingId)?.logicalCode].join('|');
-  }).toBe('人工修正的画面说明|400000|2600000|小红书|G9');
+  }).toBe('人工修正的画面说明|600000|2400000|小红书|G9');
   let saved = await item();
+  // 这次草稿与上次保存的范围相同，不会重复写一版；详情版本仍推进。
   assert.equal(saved.range.revision, 1);
   assert.equal(saved.detailsRevision, 1);
   assert.equal(saved.voiceOverOrigin, 'manual');
@@ -336,29 +347,29 @@ try {
   assert.equal((await notes()).items.find(note => note.bindingId === bindingId).speech, null,
     '只改类型没有制造原声转写');
   assert.equal((await notes()).run, null, '保存资料不触发模型分析');
-  await expect(page.getByTestId('material-effective-range')).toHaveText(/有效 0\.4–2\.6 秒/);
+  await expect(page.getByTestId('material-effective-range')).toHaveText(/有效 0\.6–2\.4 秒/);
   await expect(page.getByLabel('素材预览与所属文件夹').getByText('人工修正的画面说明', { exact: true })).toBeVisible();
 
   // 有效片段播放按统一范围起止；“原片”仍可继续查看全片。
   await expect.poll(() => preview.evaluate(video => video.readyState)).toBeGreaterThanOrEqual(2);
-  await expect.poll(() => preview.evaluate(video => video.currentTime)).toBeGreaterThanOrEqual(0.39);
-  await preview.evaluate(video => { video.muted = true; video.currentTime = 2.58; return video.play(); });
+  await expect.poll(() => preview.evaluate(video => video.currentTime)).toBeGreaterThanOrEqual(0.59);
+  await preview.evaluate(video => { video.muted = true; video.currentTime = 2.38; return video.play(); });
   await expect.poll(() => preview.evaluate(video => video.paused), { timeout: 5_000 }).toBe(true);
   await page.getByTestId('material-preview-original').click();
-  await preview.evaluate(video => { video.currentTime = 2.75; return video.play(); });
-  await expect.poll(() => preview.evaluate(video => video.currentTime)).toBeGreaterThan(2.6);
+  await preview.evaluate(video => { video.currentTime = 2.85; return video.play(); });
+  await expect.poll(() => preview.evaluate(video => video.currentTime)).toBeGreaterThan(2.4);
   await preview.evaluate(video => video.pause());
   await page.getByTestId('material-preview-effective').click();
-  await expect.poll(() => preview.evaluate(video => video.currentTime)).toBeLessThan(0.5);
+  await expect.poll(() => preview.evaluate(video => video.currentTime)).toBeLessThan(0.75);
   await page.screenshot({ path: path.join(evidence, '02-saved-preview.png'), fullPage: true });
 
   // 刷新后，预览范围、次级编辑值和公开资料读数一致。
   await page.reload({ waitUntil: 'networkidle' });
   await page.getByRole('button', { name: `查看素材 ${filename}`, exact: true }).click();
-  await expect(page.getByTestId('material-effective-range')).toHaveText(/有效 0\.4–2\.6 秒/);
+  await expect(page.getByTestId('material-effective-range')).toHaveText(/有效 0\.6–2\.4 秒/);
   await page.getByTestId('material-details-open').click();
-  await expect(page.getByLabel('有效片段起点（秒）', { exact: true })).toHaveValue('0.4');
-  await expect(page.getByLabel('有效片段终点（秒）', { exact: true })).toHaveValue('2.6');
+  await expect(startCode).toHaveText('00:00.60');
+  await expect(endCode).toHaveText('00:02.40');
   await expect(page.getByLabel('素材内容说明', { exact: true })).toHaveValue('人工修正的画面说明');
   await expect(page.getByLabel('素材编号', { exact: true })).toHaveValue('G9');
   await expect(page.getByLabel('平台限制 小红书', { exact: true })).toBeChecked();
@@ -372,10 +383,10 @@ try {
   await expect.poll(() => editorPreview.evaluate(video => video.readyState)).toBeGreaterThanOrEqual(2);
   await track.scrollIntoViewIfNeeded();
   await dragHandle('拖动有效片段出点', 0.72);
-  await expect(endInput).toHaveValue('2.16');
+  await expect(endCode).toHaveText('00:02.16');
   await page.screenshot({ path: path.join(evidence, '02b-narrow-editor.png'), fullPage: true });
   await page.getByRole('button', { name: '取消修改', exact: true }).click();
-  assert.equal((await item()).usableOutUs, 2_600_000);
+  assert.equal((await item()).usableOutUs, 2_400_000);
   await page.setViewportSize({ width: 1440, height: 1000 });
 
   // 保存失败保留输入和数据库旧值，原地重试成功。
@@ -404,7 +415,7 @@ try {
   await page.getByTestId('material-undo').click();
   await expect.poll(async () => (await item()).description).toBe('人工修正的画面说明');
   saved = await item();
-  assert.deepEqual([saved.usableInUs, saved.usableOutUs], [400_000, 2_600_000]);
+  assert.deepEqual([saved.usableInUs, saved.usableOutUs], [600_000, 2_400_000]);
   assert.deepEqual(saved.platforms, ['小红书']);
   assert.equal(saved.sources.find(source => source.bindingId === bindingId)?.logicalCode, 'G9');
   await expect(page.getByText('已撤销最近一次资料修改', { exact: true })).toBeVisible();
@@ -413,7 +424,7 @@ try {
   // 撤销后的值刷新仍一致。
   await page.reload({ waitUntil: 'networkidle' });
   await page.getByRole('button', { name: `查看素材 ${filename}`, exact: true }).click();
-  await expect(page.getByTestId('material-effective-range')).toHaveText(/有效 0\.4–2\.6 秒/);
+  await expect(page.getByTestId('material-effective-range')).toHaveText(/有效 0\.6–2\.4 秒/);
   await page.getByTestId('material-details-open').click();
   await expect(page.getByLabel('素材内容说明', { exact: true })).toHaveValue('人工修正的画面说明');
   await page.getByRole('button', { name: '关闭片段说明', exact: true }).click();
@@ -454,17 +465,17 @@ try {
   await expect.poll(async () => (await item()).analysis?.boundary?.status, { timeout: 30_000 }).toBe('automatic');
   assert.deepEqual([(await item()).automaticBoundary.startUs, (await item()).automaticBoundary.endUs], [1_000_000, 2_000_000],
     'legacy analysis row keeps its historical value; ticket 05 readback below uses persisted Luna facts');
-  assert.deepEqual([(await item()).usableInUs, (await item()).usableOutUs], [400_000, 2_600_000], '重新分析不覆盖已有人工片段');
+  assert.deepEqual([(await item()).usableInUs, (await item()).usableOutUs], [600_000, 2_400_000], '重新分析不覆盖已有人工片段');
   await page.reload({ waitUntil: 'networkidle' });
   await page.getByRole('button', { name: `查看素材 ${filename}`, exact: true }).click();
   await page.getByTestId('material-details-open').click();
-  await startInput.fill('0.8');
-  await endInput.fill('2.2');
+  await dragHandle('拖动有效片段入点', 0.25);
+  await dragHandle('拖动有效片段出点', 0.72);
   await expect(page.getByTestId('material-range-warning')).toContainText('人工设置优先，可以直接保存');
   await page.screenshot({ path: path.join(evidence, '06-ai-override-warning.png'), fullPage: true });
   await page.getByRole('button', { name: '保存素材说明', exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  assert.deepEqual([(await item()).usableInUs, (await item()).usableOutUs], [800_000, 2_200_000]);
+  assert.deepEqual([(await item()).usableInUs, (await item()).usableOutUs], [760_000, 2_160_000]);
 
   // Ticket 05 readback: persisted Luna facts drive list, details, exact/render
   // ranges, per-edge sources and sound uncertainty without any new model call.
@@ -494,8 +505,8 @@ try {
   await expect(page.getByTestId('material-boundary-render-range')).toContainText('1–1.92 秒');
   await expect(page.getByTestId('material-boundary-audio-status')).toContainText('声音检查失败');
   await page.getByTestId('material-details-open').click();
-  await expect(startInput).toHaveValue('1');
-  await expect(endInput).toHaveValue('1.92');
+  await expect(startCode).toHaveText('00:01.00');
+  await expect(endCode).toHaveText('00:01.92');
   await expect(page.getByTestId('material-details-boundary-status')).toContainText('按 Luna 复核内缩一秒');
   await expect(page.getByTestId('material-details-boundary-final-range')).toContainText('1 – 1.94 秒');
   await expect(page.getByTestId('material-details-boundary-render-range')).toContainText('1 – 1.92 秒');
