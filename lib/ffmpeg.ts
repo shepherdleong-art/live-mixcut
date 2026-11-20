@@ -72,6 +72,8 @@ function resolveFfmpegCandidatePath(): string {
 export interface RunFfmpegOptions {
   /** 每次解析到 -progress 输出时回调（已换算为秒） */
   onProgressSec?: (outTimeSec: number) => void;
+  /** 逐块收到 stderr 文本；用于读取 showinfo 等诊断输出，不改变错误处理。 */
+  onStderrChunk?: (text: string) => void;
   timeoutMs?: number;
   /** 中止直接 FFmpeg 子进程；等子进程真正退出后才 reject 一个可区分的 AbortError */
   signal?: AbortSignal;
@@ -200,7 +202,9 @@ export function runFfmpeg(args: string[], opts: RunFfmpegOptions = {}): Promise<
       if (last >= 0) opts.onProgressSec(last / 1e6);
     });
     child.stderr.on('data', (buf: Buffer) => {
-      stderrTail = (stderrTail + buf.toString()).slice(-4000);
+      const text = buf.toString();
+      stderrTail = (stderrTail + text).slice(-4000);
+      opts.onStderrChunk?.(text);
     });
     child.on('error', (err) => {
       if (aborted) done(makeAbortError(`ffmpeg aborted: ${err.message}`));
@@ -256,6 +260,35 @@ export async function probeDurationSec(filePath: string, options: { signal?: Abo
   });
   if (duration !== undefined) return duration;
   throw new Error(`ffprobe failed for ${filePath} (ffmpeg fallback also failed): ${result.stderr.slice(-500)}`);
+}
+
+/**
+ * 视频流自身的时长和起点。相机原片的音轨可能比画面长，容器时长会把“素材结尾”
+ * 撑到没有画面的位置；抽帧、正片边界和端点覆盖都以最后可解码画面为准。
+ * start_time 非 0 的容器（MPEG-TS 等）用它把 showinfo 的绝对时间换算回 0 起点。
+ * ffprobe 读不到时退回容器时长、起点 0，端点探测仍会按实际画面判断覆盖。
+ */
+export async function probeVideoStreamTiming(filePath: string, options: { signal?: AbortSignal } = {}):
+Promise<{ durationUs: number; startUs: number }> {
+  try {
+    const result = await captureMediaOutput(resolveFfprobeCandidatePath(),
+      ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=duration,start_time', '-of', 'json', filePath],
+      { signal: options.signal, timeoutMs: PROBE_DURATION_FFPROBE_TIMEOUT_MS });
+    const parsed = JSON.parse(result.stdout) as { streams?: Array<{ duration?: string; start_time?: string }> };
+    const duration = parseFloat(parsed.streams?.[0]?.duration ?? '');
+    const start = parseFloat(parsed.streams?.[0]?.start_time ?? '');
+    if (result.code === 0 && Number.isFinite(duration) && duration > 0) {
+      return { durationUs: Math.round(duration * 1_000_000), startUs: Number.isFinite(start) ? Math.round(start * 1_000_000) : 0 };
+    }
+  } catch (error) {
+    if (processLifecycle.shuttingDown || options.signal?.aborted || (error instanceof Error && error.name === 'AbortError')) throw error;
+  }
+  return { durationUs: Math.round((await probeDurationSec(filePath, options)) * 1_000_000), startUs: 0 };
+}
+
+/** 视频流时长；需要同时换算绝对时间时用 probeVideoStreamTiming。 */
+export async function probeVideoStreamDurationSec(filePath: string, options: { signal?: AbortSignal } = {}): Promise<number> {
+  return (await probeVideoStreamTiming(filePath, options)).durationUs / 1_000_000;
 }
 
 export interface VideoMediaProbe {

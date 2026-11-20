@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {
-  arrangeFormulaTime, validateFormulaShortFilm,
+  arrangeFormulaTime, SCHEDULING_VERSION, validateFormulaShortFilm,
   type NarrationTake, type SchedulingFile, type SchedulingSlotMaterial, type SchedulingSpeech, type VoicePlan,
 } from '../lib/live-mixcut/scheduling/index.ts';
 
@@ -51,7 +51,7 @@ function speech(text: string, startUs: number, endUs: number, extra: { head?: nu
 function plan(items: VoicePlan['items'], lineTexts: string[], mode: 'mixed' | 'narration' = 'mixed',
   sources: Array<{ lineIndex: number; logicalCode: string }> = []): VoicePlan {
   return {
-    algorithmVersion: 'formula-scheduling/6', mode,
+    algorithmVersion: SCHEDULING_VERSION, mode,
     lines: lineTexts.map((text, index) => {
       const source = sources.find(item => item.lineIndex === index);
       return { index, text, fate: source

@@ -36,12 +36,15 @@ try {
   const { saveFormulaAssetRanges, readFormulaAssetRanges } = await import('../lib/live-mixcut/formula/asset-ranges.ts');
   const { saveFormulaMaterialDetails } = await import('../lib/live-mixcut/formula/material-details.ts');
   const {
-    formulaMaterialAnalysisGap, pickFormulaUsableRange, saveFormulaMaterialAnalysis,
+    formulaMaterialAnalysisGap, isCurrentFormulaAnalysis, pickFormulaUsableRange,
+    readFormulaMaterialAnalysis, saveFormulaMaterialAnalysis,
   } = await import('../lib/live-mixcut/formula/material-analysis.ts');
   const {
     readVideoEffectiveBoundary, videoEffectiveUsableRanges, videoBoundaryReviewNeeded,
+    videoFrameCoverageProblems, videoActionFrameStepUs,
     VIDEO_BOUNDARY_ANALYSIS_METHOD, VIDEO_ACTION_ANALYSIS_METHOD, VIDEO_BOUNDARY_REVIEW_METHOD,
   } = await import('../lib/media-core/adapters/video-analysis.ts');
+  type VideoFrameCoverage = import('../lib/media-core/adapters/video-analysis.ts').VideoFrameCoverage;
   const { captureFormulaGenerationMaterialSnapshot } = await import('../lib/live-mixcut/formula/generation-materials.ts');
   const { captureFormulaSpeechService } = await import('../lib/live-mixcut/formula/speech-provider.ts');
   const { buildFormulaSchedulingMaterials } = await import('../lib/live-mixcut/formula/pipeline-v2.ts');
@@ -51,8 +54,9 @@ try {
   const options = { db, ...schemaUpgradeRuntimePaths(root) };
   assert.equal((await checkBatchProductionReadiness(options)).available, true);
   seedLiveMixcutProjects(options, ['p']);
-  assert.equal(VIDEO_BOUNDARY_ANALYSIS_METHOD, 'boundary-frames/2');
+  assert.equal(VIDEO_BOUNDARY_ANALYSIS_METHOD, 'boundary-frames/4', '运动边界口径变化后递增分析方法版本');
   assert.equal(VIDEO_ACTION_ANALYSIS_METHOD, VIDEO_BOUNDARY_ANALYSIS_METHOD, '旧导入常量保留为同值别名');
+  assert.equal(VIDEO_BOUNDARY_REVIEW_METHOD, 'boundary-review/3', '运动边界复核口径变化后递增复核方法版本');
 
   let colorSeed = 0x304050;
   async function video(name: string, seconds = 4): Promise<string> {
@@ -66,15 +70,34 @@ try {
   const stepUs = 250_000;
   const frames = Array.from({ length: 17 }, (_, index) => ({ index: index + 1, timeUs: index * stepUs }));
 
+  function coverageFor(observed: readonly { timeUs: number }[], step = stepUs,
+    overrides: Partial<VideoFrameCoverage> = {}): VideoFrameCoverage {
+    const firstFrameUs = observed[0]?.timeUs ?? 0;
+    const lastFrameUs = observed[observed.length - 1]?.timeUs ?? 0;
+    const gaps = observed.slice(1).map((frame, index) => frame.timeUs - observed[index].timeUs);
+    return {
+      frameCount: observed.length, firstFrameUs, lastFrameUs,
+      frameTimesUs: observed.map(frame => frame.timeUs),
+      firstDecodableUs: firstFrameUs, lastDecodableUs: lastFrameUs,
+      coversFirst: true, coversLast: true,
+      stepUs: step, maxGapUs: gaps.length ? Math.max(...gaps) : 0,
+      problems: [], ...overrides,
+    };
+  }
+
   function analysisFor(rawEffectiveRange: unknown, overrides: {
     summary: string; durationUs?: number; action?: VideoContentAnalysis['action'];
     folders?: string[]; speech?: VideoContentAnalysis['speechObservation'];
+    coverage?: VideoFrameCoverage;
   }): VideoContentAnalysis {
     const durationUs = overrides.durationUs ?? 4 * US;
-    const boundary = readVideoEffectiveBoundary(rawEffectiveRange, frames, durationUs, stepUs);
+    const coverage = overrides.coverage ?? coverageFor(frames);
+    const boundary = readVideoEffectiveBoundary(rawEffectiveRange, frames, durationUs, stepUs, coverage);
     return {
       method: VIDEO_BOUNDARY_ANALYSIS_METHOD,
       durationUs,
+      frameStepUs: stepUs,
+      frameCoverage: coverage,
       summary: overrides.summary,
       sellingPoints: [],
       semanticTags: [],
@@ -126,6 +149,109 @@ try {
       [{ startUs: 0, endUs: 4 * US, qualityScore: 1 }]);
     assert.equal(videoBoundaryReviewNeeded({ boundary: base, durationUs: 4 * US, frameStepUs: stepUs }), false,
       '普通部分区间和已复核边界不重复复核');
+    // 票 03：复核方法升级后，旧复核结果只在显式分析时补复核，不能冒充现行口径。
+    const oldReview = { ...reviewedPartial, review: { ...review, method: 'boundary-review/2' } };
+    assert.equal(videoBoundaryReviewNeeded({ boundary: oldReview, durationUs: 4 * US, frameStepUs: stepUs }), true,
+      '旧复核方法的结果要补复核');
+    const currentReview = { ...reviewedPartial, review: { ...review, method: VIDEO_BOUNDARY_REVIEW_METHOD } };
+    assert.equal(videoBoundaryReviewNeeded({ boundary: currentReview, durationUs: 4 * US, frameStepUs: stepUs }), false,
+      '现行复核方法的结果不重复复核');
+  }
+
+  // 票 03：分析方法升级后，旧边界只在显式分析时补齐；读取/浏览不调用模型。
+  {
+    const asset = await video('old-method');
+    const binding = registerFormulaAssetBinding(db, 'p', batch, { assetId: asset, sourcePath: '素材/G13_旧运动方法.mp4' });
+    saveFormulaMaterialAnalysis(db, 'p', {
+      contentFingerprint: binding.contentFingerprint,
+      analysis: {
+        ...analysisFor({ kind: 'entire', startEvidence: ['全程正式'], endEvidence: ['全程正式'], reason: '' },
+          { summary: '旧运动方法结果' }),
+        method: 'boundary-frames/3',
+      },
+      provider: { id: 'fixture', name: '边界视觉', model: 'boundary/1' },
+    });
+    const viewed = readFormulaMaterialView(db, 'p', batch).items.find(candidate => candidate.assetId === asset)!;
+    assert.equal(viewed.analysis?.legacy, true, '旧运动方法不冒充现行分析');
+    const note = readFormulaMaterialNotes(db, 'p', batch).items.find(candidate => candidate.bindingId === binding.id)!;
+    assert.equal(note.needsModel, true, '旧运动方法在显式分析时算缺口');
+    assert.equal(note.analysis?.legacy, true);
+    const explicitModel = modelFor(
+      { kind: 'partial', startFrame: 5, endFrame: 13, startEvidence: ['晃动稳定后'], endEvidence: ['回拉前'], reason: '' },
+      { summary: '显式分析后的新方法结果' });
+    await analyze(binding.id, explicitModel);
+    const current = readFormulaMaterialView(db, 'p', batch).items.find(candidate => candidate.assetId === asset)!;
+    assert.equal(current.analysis?.legacy, false, '显式分析后补成现行方法');
+    assert.equal(current.analysis?.boundary?.status, 'partial');
+    const raw = readFormulaMaterialAnalysis(db, 'p', binding.contentFingerprint)!.analysis;
+    assert.equal(raw.method, VIDEO_BOUNDARY_ANALYSIS_METHOD, '显式分析写入现行方法版本');
+    assert.equal(isCurrentFormulaAnalysis(raw), true);
+  }
+
+  // 票 02：整段结论必须有真实首尾覆盖；部分区间不得扩到未观察的结尾。
+  {
+    // 没有端点覆盖记录：模型说整段也不能成立。
+    const uncovered = readVideoEffectiveBoundary({ kind: 'entire', reason: '模型说整段' }, frames, 4 * US, stepUs);
+    assert.equal(uncovered.status, 'incomplete');
+    assert.equal(uncovered.startUs, null);
+    assert.equal(uncovered.endUs, null, '端点证据不足时不能输出完整文件范围');
+    assert(uncovered.corrections.some(item => /端点|首尾|覆盖/.test(item)),
+      `要留下可核对的未完成原因，实际 ${JSON.stringify(uncovered.corrections)}`);
+
+    // 首帧看到了、末帧没看到：仍不能整段。
+    const missingTail = readVideoEffectiveBoundary({ kind: 'entire', reason: '模型说整段' }, frames, 4 * US, stepUs,
+      coverageFor(frames, stepUs, { lastDecodableUs: 4_200_000, coversLast: false }));
+    assert.equal(missingTail.status, 'incomplete');
+    assert(missingTail.corrections.some(item => /最后可解码|端点|末帧/.test(item)));
+
+    const fullCoverage = coverageFor(frames, stepUs);
+    assert.deepEqual(videoFrameCoverageProblems(fullCoverage, frames, 4 * US), []);
+    assert.equal(fullCoverage.frameCount, frames.length);
+    assert.equal(fullCoverage.firstFrameUs, 0);
+    assert.equal(fullCoverage.lastFrameUs, 4 * US);
+    const entire = readVideoEffectiveBoundary({ kind: 'entire', reason: '模型说整段' }, frames, 4 * US, stepUs,
+      fullCoverage);
+    assert.equal(entire.status, 'model_entire', '真实覆盖首尾且模型说整段时才能整段有效');
+    assert.deepEqual([entire.startUs, entire.endUs], [0, 4 * US]);
+
+    // 覆盖记录与实际图片数量不一致：帧号不可信。
+    const mismatched = readVideoEffectiveBoundary({ kind: 'entire', reason: '模型说整段' }, frames, 4 * US, stepUs,
+      { ...fullCoverage, frameCount: frames.length - 1 });
+    assert.equal(mismatched.status, 'incomplete');
+    assert(mismatched.corrections.some(item => /不一致/.test(item)));
+
+    // 图片时间非递增：部分区间也不能换算。
+    const broken = frames.map((frame, index) => index === 3 ? { ...frame, timeUs: 100_000 } : frame);
+    const brokenCoverage = { ...fullCoverage, frameCount: broken.length,
+      firstFrameUs: broken[0].timeUs, lastFrameUs: broken[broken.length - 1].timeUs };
+    const nonMonotonic = readVideoEffectiveBoundary({ kind: 'partial', startFrame: 2, endFrame: 13 },
+      broken, 4 * US, stepUs, brokenCoverage);
+    assert.equal(nonMonotonic.status, 'incomplete');
+    assert(nonMonotonic.corrections.some(item => /递增|帧号/.test(item)));
+
+    // endFrame 是最后一张，但没看到文件末尾：终点停在最后一张，不写 durationUs。
+    const shortTail = readVideoEffectiveBoundary({ kind: 'partial', startFrame: 1, endFrame: 17 },
+      frames, 4_200_000, stepUs, coverageFor(frames, stepUs, { lastDecodableUs: 4_200_000, coversLast: false }));
+    assert.equal(shortTail.status, 'partial');
+    assert.equal(shortTail.endUs, 4 * US, '未观察文件末尾时不能把终点扩到 durationUs');
+
+    // 确实看到最后可解码画面：才允许用 durationUs 收尾。
+    const coveredTail = readVideoEffectiveBoundary({ kind: 'partial', startFrame: 1, endFrame: 17 },
+      frames, 4_200_000, stepUs, coverageFor(frames, stepUs, { lastDecodableUs: 4 * US, coversLast: true }));
+    assert.equal(coveredTail.status, 'partial');
+    assert.equal(coveredTail.endUs, 4_200_000);
+
+    // 实际图片间隔不均匀时，终点取下一张已观察到的不可用画面的中点，不越过它。
+    const irregular = [
+      { index: 1, timeUs: 0 }, { index: 2, timeUs: 400_000 }, { index: 3, timeUs: 1_000_000 },
+      { index: 4, timeUs: 1_900_000 }, { index: 5, timeUs: 2_500_000 },
+    ];
+    const irregularCoverage = coverageFor(irregular, 500_000);
+    const irregularPartial = readVideoEffectiveBoundary({ kind: 'partial', startFrame: 2, endFrame: 4 },
+      irregular, 3_000_000, 500_000, irregularCoverage);
+    assert.equal(irregularPartial.status, 'partial');
+    assert.equal(irregularPartial.startUs, 400_000, '起点就是第一张实际可用图片的时间');
+    assert.equal(irregularPartial.endUs, 2_200_000, '终点不能越过下一张已观察到的画面');
   }
 
   // a) 模型明确整段有效。

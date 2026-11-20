@@ -11,13 +11,19 @@
  *   都违反就往后找（超出前 K 个）→ 用不够贴的 → 最后放宽查重；
  * - 查重只看候选会不会让共用数新超上限；同一文案的份最多共用一半；
  * - 开场镜头全批不重复，每条成片用不同的口播文件，一条成片里同一个镜头不出现两次；
- * - 最后一行优先全景展示、全景体验；
+ * - 首镜在够贴且满足硬条件的候选里优先开头用途，最后一行优先结尾用途；
+ *   全景展示、全景体验仍是结尾适配事实，但不能越过结尾用途偏好；
+ * - 用途只是软偏好，没有匹配时沿用原 chain、放宽和兜底；
  * - 按份次轮转处理，排不满规矩的份少出并写明原因。
  */
 import {
   estimateSeconds, naturalCompare, round1, usableSecondsOf,
 } from './common.ts';
 import { pairOverlap, VIRAL_OVERLAP_WARN_PCT } from './overlap.ts';
+import { type FormulaMaterialFolder } from '../formula/material-folders.ts';
+import {
+  formulaPlacementTier, hasFormulaPlacement, type FormulaMaterialPlacement,
+} from '../formula/material-placement.ts';
 import { checkViralCopyLine } from './copy-check.ts';
 import {
   VIRAL_DEFAULT_CAP,
@@ -47,7 +53,7 @@ import type {
   ViralShotUsage,
 } from './planner-types.ts';
 
-export const VIRAL_PLANNER_VERSION = 'viral-planner/1' as const;
+export const VIRAL_PLANNER_VERSION = 'viral-planner/2' as const;
 
 /** 口播台词比对：去掉空白、标点和符号，只比实际说了什么。 */
 const normalizeVoiceOverText = (value: string): string =>
@@ -63,6 +69,8 @@ interface ShotGroup {
   isVo: boolean;
   wide: boolean;
   wideExperience: boolean;
+  /** 同一编号多份文件的用途并集；只用于位置偏好，不增加候选或权重。 */
+  folders: FormulaMaterialFolder[];
 }
 
 interface ResolvedOptions {
@@ -84,10 +92,11 @@ interface RankedShot {
   rank: number;
 }
 
-/** 一次选择的结果。 */
+/** 一次选择的结果。placement 表示这次越级是为位置用途，而不是查重。 */
 interface ChainPick {
   shot: RankedShot;
   how: 'top' | 'beyond' | 'weak' | 'relaxed';
+  placement?: boolean;
 }
 
 interface SlotDraft {
@@ -148,13 +157,16 @@ function buildGroups(materials: readonly ViralMaterialItem[]): Map<string, ShotG
     seenAssets.add(item.assetId);
     let group = groups.get(code);
     if (!group) {
-      group = { code, items: [], isVo: false, wide: false, wideExperience: false };
+      group = { code, items: [], isVo: false, wide: false, wideExperience: false, folders: [] };
       groups.set(code, group);
     }
     group.items.push(item);
     if (isVoiceOverItem(item)) group.isVo = true;
     if (item.wide) group.wide = true;
     if (item.wideExperience) group.wideExperience = true;
+    for (const folder of item.folders ?? []) {
+      if (!group.folders.includes(folder)) group.folders.push(folder);
+    }
   }
   for (const group of groups.values()) {
     group.items.sort((left, right) => naturalCompare(left.assetId, right.assetId));
@@ -373,33 +385,64 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
       return null;
     };
 
-    /** 最后一行优先全景展示/全景体验：只在够贴的候选里优先，不硬挑不贴的。 */
+    /**
+     * 位置偏好：只在够贴、平台可用且满足同片不重复、开场不重复和查重的候选里优先。
+     * 不单独放宽查重；匹配不上就交回原有 chain、放宽和兜底。
+     */
+    const placementFittingPick = (pool: RankedShot[], placement: FormulaMaterialPlacement,
+      isFirstLine: boolean): ChainPick | null => {
+      const floor = pool[0]!.score * (options.minFitPct / 100);
+      const matches = pool.filter(item =>
+        formulaPlacementTier(item.group, placement) === 0 && item.score >= floor);
+      if (!matches.length) return null;
+      const allowed = (item: RankedShot): boolean => hardOk(item.group.code, isFirstLine) && overlapOk(item.group.code);
+      const pick = leastUsedSort(matches.filter(allowed))[0] ?? null;
+      return pick ? { shot: pick, how: pick.rank > options.topK ? 'beyond' : 'top', placement: true } : null;
+    };
+
+    /** 最后一行优先结尾用途，其次才沿用全景展示/全景体验；都只在够贴的候选里优先。 */
     const selectShot = (pool: RankedShot[], isFirstLine: boolean, isLastLine: boolean): ChainPick | null => {
+      if (isFirstLine) {
+        const opening = placementFittingPick(pool, 'opening', isFirstLine);
+        if (opening) return opening;
+      }
       if (isLastLine) {
+        const ending = placementFittingPick(pool, 'ending', isFirstLine);
+        if (ending) return ending;
         const floor = pool[0]!.score * (options.minFitPct / 100);
         const wideFitting = pool.filter(
-          item => (item.group.wide || item.group.wideExperience) && item.score >= floor,
+          item => formulaPlacementTier(item.group, 'ending') >= 1
+            && formulaPlacementTier(item.group, 'ending') <= 2 && item.score >= floor,
         );
         if (wideFitting.length) {
           const allowed = (item: RankedShot): boolean => hardOk(item.group.code, isFirstLine) && overlapOk(item.group.code);
           const widePick = leastUsedSort(wideFitting.filter(allowed))[0] ?? null;
-          if (widePick) return { shot: widePick, how: 'top' };
+          if (widePick) return { shot: widePick, how: widePick.rank > options.topK ? 'beyond' : 'top', placement: true };
           const relaxedWide = leastUsedSort(wideFitting.filter(item => hardOk(item.group.code, isFirstLine)))[0] ?? null;
-          if (relaxedWide) return { shot: relaxedWide, how: 'relaxed' };
+          if (relaxedWide) return { shot: relaxedWide, how: 'relaxed', placement: true };
         }
       }
       return runChain(pool, code => hardOk(code, isFirstLine));
     };
 
-    /** 没有相关候选（或候选都排不进）时，用平台能用的镜头顶上。 */
+    /** 没有相关候选（或候选都排不进）时，按同一位置语义优先，但不强配。 */
     const chooseFallback = (isFirstLine: boolean, isLastLine: boolean): ShotGroup | null => {
       let pool = groupList.filter(
         group => !group.isVo && groupPlatformOk(group, scriptItem.platform) && !draftCodes.has(group.code),
       );
-      if (isFirstLine) pool = pool.filter(group => !openings.has(group.code));
+      if (isFirstLine) {
+        pool = pool.filter(group => !openings.has(group.code));
+        const opening = pool.filter(group => hasFormulaPlacement(group.folders, 'opening'));
+        if (opening.length) pool = opening;
+      }
       if (isLastLine) {
-        const wide = pool.filter(group => group.wide || group.wideExperience);
-        if (wide.length) pool = wide;
+        const ending = pool.filter(group => hasFormulaPlacement(group.folders, 'ending'));
+        if (ending.length) {
+          pool = ending;
+        } else {
+          const wide = pool.filter(group => group.wide || group.wideExperience);
+          if (wide.length) pool = wide;
+        }
       }
       pool.sort((left, right) => usageOf(left.code) - usageOf(right.code) || naturalCompare(left.code, right.code));
       return pool[0] ?? null;
@@ -625,7 +668,9 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
               placementFlags.push({
                 level: 'yellow',
                 kind: 'fit',
-                text: `前 ${options.topK} 个够贴的镜头都会违反查重，超出前 ${options.topK} 个，改用第 ${picked.shot.rank} 名`,
+                text: picked.placement
+                  ? `为了位置适配，超出前 ${options.topK} 个，改用第 ${picked.shot.rank} 名`
+                  : `前 ${options.topK} 个够贴的镜头都会违反查重，超出前 ${options.topK} 个，改用第 ${picked.shot.rank} 名`,
               });
             } else if (picked.how === 'weak') {
               placementFlags.push({

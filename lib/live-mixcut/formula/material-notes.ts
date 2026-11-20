@@ -9,7 +9,7 @@ import { getFormulaMaterialIndex } from './material-bindings.ts';
 import { readFormulaInputs } from './import-store.ts';
 import {
   assertVideoContentAnalysis,
-  type VideoContentModel, type VideoEffectiveBoundary,
+  type VideoContentAnalysis, type VideoContentModel, type VideoEffectiveBoundary,
 } from '../../media-core/adapters/video-analysis.ts';
 import {
   readAutomaticVideoBoundaryFacts, resolveAutomaticVideoBoundary,
@@ -139,6 +139,8 @@ export type FormulaMaterialAnalysisView = Pick<FormulaMaterialAnalysis, 'id' | '
   action: FormulaMaterialAnalysis['analysis']['action'] | null;
   /** 正片边界依据；旧方法结果没有。incomplete 表示边界步骤未完成。 */
   boundary: VideoEffectiveBoundary | null;
+  /** 全片观察实际抽出的图片时间、数量和端点覆盖；旧分析没有。 */
+  frameCoverage: VideoContentAnalysis['frameCoverage'] | null;
   /** true 表示这是旧方法留下的缓存观察：说明可读，但不能当作现行有效片段。 */
   legacy: boolean;
   /** 分析给的代表帧，封面取其中间帧。 */
@@ -595,12 +597,14 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
         boundary: analysis.analysis.boundary ?? null,
         boundaryVersion: analysis.boundaryVersion,
         boundaryIssues: analysis.boundaryIssues,
+        frameCoverage: analysis.analysis.frameCoverage ?? null,
         legacy: false,
         coverFrameTimesUs: analysis.analysis.coverFrameTimesUs ?? [] }
         : legacyAnalysis ? { id: legacyAnalysis.id, durationUs: legacyAnalysis.durationUs, usableInUs: 0, usableOutUs: 0,
           description: legacyAnalysis.description, action: legacyAnalysis.analysis.action ?? null, boundary: null,
           boundaryVersion: legacyAnalysis.boundaryVersion,
           boundaryIssues: legacyAnalysis.boundaryIssues,
+          frameCoverage: null,
           legacy: true, coverFrameTimesUs: legacyAnalysis.analysis.coverFrameTimesUs ?? [] } : null,
       folders: folderAssignment?.folders ?? [],
       foldersRevision: folderAssignment?.revision ?? 0,
@@ -728,7 +732,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
     || input.bindingIds.some(id => typeof id !== 'string') || new Set(input.bindingIds).size !== input.bindingIds.length)) {
     throw new BatchDomainError('invalid_input', '素材选择格式无效');
   }
-  const promptVersion = 'formula-material-combined/2';
+  const promptVersion = 'formula-material-combined/3';
   const started = db.transaction(() => {
     assertFormulaBatch(db, projectId, batchId, true);
     const view = readFormulaMaterialNotes(db, projectId, batchId);

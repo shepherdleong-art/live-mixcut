@@ -10,8 +10,9 @@
  * 本模块照搬原型 outputs/2026-10-28-实拍混剪排片原型/实拍混剪排片原型.html 的 `Rules.assemble`。
  */
 import { FINAL_EDIT_FPS } from '../../media-core/render-contract.ts';
+import type { FormulaMaterialFolder } from '../formula/material-folders.ts';
 
-export const SCHEDULING_VERSION = 'formula-scheduling/6' as const;
+export const SCHEDULING_VERSION = 'formula-scheduling/7' as const;
 
 /** 收尾：最后一句声音之后，最后一个画面多放 0.75 秒。 */
 export const TAIL_US = 750_000;
@@ -79,6 +80,8 @@ export interface SchedulingSlotMaterial {
   wideExperience: boolean;
   /** 冻结资料的平台限制；空数组表示不限。排片算法本身不在这一步重新解释文件名。 */
   platforms?: string[];
+  /** 冻结资料的用途集合；只在结尾镜头选择时作软偏好，不改变有效片段或取段。 */
+  folders?: FormulaMaterialFolder[];
 }
 
 export interface SchedulingScript {

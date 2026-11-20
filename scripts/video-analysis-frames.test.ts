@@ -36,17 +36,40 @@ async function check(filePath: string, name: string, sourceName = `${name}.mp4`,
   const request = shared.videoAnalysisRequests.at(-1)!;
   assert(request.images.length > 0);
   const stepUs = result.action!.stepUs;
+  // 每张图前面带编号和实际抽出的时间；时间必须来自本次真实抽出的图片。
+  const times = request.images.map((image, i) => {
+    const match = /^图(\d+)（(\d+\.\d{2}) 秒）$/.exec(image.label!);
+    assert(match, `图片标签要带编号和实际时间：${image.label}`);
+    assert.equal(Number(match![1]), i + 1);
+    return Math.round(Number(match![2]) * 1_000_000);
+  });
   for (const [i, image] of request.images.entries()) {
-    // 每张图前面带编号和时间，模型靠它对上编号。
-    assert.equal(image.label, `图${i + 1}（${(i * stepUs / 1_000_000).toFixed(2)} 秒）`);
     const bytes = Buffer.from(image.imageBase64, 'base64');
     assert.equal((await sharp(bytes).metadata()).format, 'jpeg');
   }
+  for (let i = 1; i < times.length; i += 1) assert(times[i] > times[i - 1], '实际图片时间必须递增');
+  const coverage = result.frameCoverage;
+  assert(coverage, '分析必须保存端点覆盖事实');
+  assert.equal(coverage!.frameCount, request.images.length, '覆盖记录的数量要和实际图片一致');
+  assert.equal(coverage!.frameTimesUs.length, request.images.length, '覆盖记录保存每张实际图片时间');
+  assert.deepEqual(coverage!.frameTimesUs, [...coverage!.frameTimesUs].sort((left, right) => left - right));
+  // 提示词标签保留两位小数；覆盖记录保存微秒，两者应能相互核对。
+  assert(Math.abs(coverage!.firstFrameUs - times[0]) <= 10_000, '首帧时间要和第一张实际图片一致');
+  assert(Math.abs(coverage!.lastFrameUs - times.at(-1)!) <= 10_000, '末帧时间要和最后一张实际图片一致');
+  assert.equal(coverage!.coversFirst, true, '首个可解码画面要被实际抽出');
+  assert.equal(coverage!.coversLast, true, '最后可解码画面要被实际抽出');
+  assert(times.at(-1)! >= result.durationUs! - 100_000, '最后一张图片要落在文件末尾附近');
+  assert.deepEqual(coverage!.problems, []);
   assert(request.userPrompt.includes(`素材文件名：${sourceName}`), '文件名要交给模型');
   assert(request.userPrompt.includes('真正开始的那一下'), '剪辑规矩要交给模型');
   assert(request.userPrompt.includes(`给出 ${request.images.length} 张图`));
+  // 有效片段由程序按人工范围、口播 ASR、现场口令与 Luna 复核确定；画面观察只提供内容与动作。
+  assert(request.userPrompt.includes('不要判断或返回有效片段边界'),
+    '画面分析不再让模型决定有效片段');
+  assert(request.userPrompt.includes('动作打点') && request.userPrompt.includes('不决定有效片段'),
+    '动作打点与有效片段继续分开');
   assert.equal(result.method, VIDEO_ACTION_ANALYSIS_METHOD);
-  return { request, result, stepUs };
+  return { request, result, stepUs, times };
 }
 
 try {
@@ -67,7 +90,10 @@ try {
   assert(normal.request.userPrompt.includes('素材表 卖点：高回弹'));
   assert(!normal.request.userPrompt.includes('程序整理'), '程序底稿不能进入画面提示词');
   assert.equal(normal.stepUs, 250_000);
-  assert.equal(normal.request.images.length, 8, '2 秒素材每 0.25 秒一张，结尾之外的帧不要');
+  assert.equal(normal.request.images.length, 9, '2 秒素材每 0.25 秒一张，并补上真实最后一张');
+  assert(Math.abs(normal.result.frameCoverage!.lastDecodableUs! - normal.times.at(-1)!) <= 10_000,
+    '最后可解码画面就是实际抽出的末帧');
+  assert(normal.result.frameCoverage!.maxGapUs <= normal.stepUs, '相邻实际图片间隔不能比全片抽帧更疏');
   assert.equal(normal.result.durationUs, 2_000_000);
   assert.deepEqual(normal.result.usableRanges, [], '2 秒样本裁剪后为空，需手动设置');
   assert.equal(normal.result.boundary?.status, 'incomplete');
@@ -79,17 +105,20 @@ try {
   assert.equal(normal.result.scenes[0].description, '开始坐下');
   assert.equal(normal.result.summary, '模特坐到沙发上');
 
-  // 容器比画面长（音轨多出一截）：只抽到最后一帧画面为止。
+  // 音轨比画面长 1 秒：素材时长按视频流算，不能按容器时长把结尾撑到没有画面的位置。
   shared.videoAnalysisReply = { summary: '蓝色画面', action: {},
     effectiveRange: { kind: 'entire', startFrame: 1, endFrame: 1, startEvidence: [], endEvidence: [], reason: '整段正式内容' } };
   const tailPath = path.join(root, 'audio-tail.mp4');
   await runFfmpeg(['-f', 'lavfi', '-i', 'color=c=blue:s=96x128:r=24:d=5.041667',
-    '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono', '-t', '5.056',
+    '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono', '-t', '6.0',
     '-c:v', 'libx264', '-c:a', 'aac', '-y', tailPath], { timeoutMs: 20_000 });
   const tail = await check(tailPath, 'audio-tail');
-  assert(tail.request.images.length >= 20 && tail.request.images.length <= 21);
+  assert.equal(tail.result.durationUs, 5_041_667, '素材时长按视频流算，不按更长的音轨');
+  assert(tail.request.images.length >= 20 && tail.request.images.length <= 50);
+  assert(tail.times.at(-1)! >= tail.result.durationUs! - 100_000, '容器比画面长时仍要看到最后一张画面');
+  assert.equal(tail.result.frameCoverage?.coversLast, true, '音轨更长时仍要覆盖最后可解码画面');
+  // 边界由 Luna 事实层决定；这里只验证视频流时长与末尾覆盖，不把模型答复当边界。
   assert.equal(tail.result.boundary?.status, 'automatic');
-  assert.deepEqual(tail.result.usableRanges, [{ startUs: 1_000_000, endUs: tail.result.durationUs! - 1_000_000, qualityScore: 1 }]);
 
   // 模型没有返回 effectiveRange：不能静默补成全片。
   shared.videoAnalysisReply = { summary: '没有正片边界' };
@@ -109,13 +138,14 @@ try {
   assert.equal(short.request.images.length, 1);
   assert.equal(short.request.images[0].label, '图1（0.00 秒）');
 
-  // 上游最多接受 50 张图；长素材加大间隔，不能按 0.25 秒发出 51 张。
+  // 上游最多接受 50 张图；末尾端点占一张，因此按 49 个间隔计算，不能发出 51 张。
   assert.equal(VIDEO_ACTION_MAX_FRAMES, 50);
-  assert.equal(videoActionFrameStepUs(12_250_000), 250_000);
-  assert.equal(videoActionFrameStepUs(12_500_000), 250_000);
+  assert.equal(videoActionFrameStepUs(12_250_000), 300_000);
+  assert.equal(videoActionFrameStepUs(12_500_000), 300_000);
   assert.equal(videoActionFrameStepUs(12_750_000), 300_000);
   assert.equal(videoActionFrameStepUs(27_800_000), 600_000);
   assert.equal(videoActionFrameStepUs(43_200_000), 900_000);
+  assert.equal(videoActionFrameStepUs(30_000_000), 650_000);
   assert.equal(safeProviderErrorHint(JSON.stringify({ error: {
     message: 'Too many images in request: 51, maximum allowed: 50.', type: 'invalid_request_error', param: '', code: '0',
   } })), '单次请求图片超过模型上限（51 / 50 张）');
@@ -123,8 +153,9 @@ try {
   await runFfmpeg(['-f', 'lavfi', '-i', 'color=c=gray:s=64x64:r=24:d=30',
     '-c:v', 'libx264', '-y', longPath], { timeoutMs: 30_000 });
   const long = await check(longPath, 'long');
-  assert.equal(long.stepUs, 600_000);
-  assert(long.request.images.length <= VIDEO_ACTION_MAX_FRAMES && long.request.images.length >= 49);
+  assert.equal(long.stepUs, 650_000);
+  assert(long.request.images.length <= VIDEO_ACTION_MAX_FRAMES && long.request.images.length >= 47);
+  assert(long.times.at(-1)! >= 29_900_000, '30 秒素材最后一张仍要接近真实结尾');
 
   // 打点读不懂时的退路。
   const frames = Array.from({ length: 8 }, (_, i) => ({ index: i + 1, timeUs: i * 250_000 }));

@@ -10,6 +10,7 @@ import {
   BORROW_MAX_US, MIN_FILLER_US, SCHEDULING_FPS, SCHEDULING_VERSION, SPEECH_MARGIN_US, TAIL_US,
 } from './types.ts';
 import { timeUsToFrameCeil, timeUsToFrameFloor, timeUsToFrameNearest } from '../../media-core/render-contract.ts';
+import { hasFormulaPlacement } from '../formula/material-placement.ts';
 import { isVoiceOver, stripEmoji } from './text.ts';
 import { relatedAssetIds } from './voice.ts';
 
@@ -159,11 +160,16 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
       return range.outFrame > range.inFrame;
     });
   const filesByAsset = new Map(materials.flatMap(material => material.files).map(file => [file.assetId, file]));
-  const widePool = rotate(materials.filter(material => material.wide).flatMap(material => material.files)
-    .filter(file => usableFrames(file).outFrame > usableFrames(file).inFrame), seed);
-  const wideExperiencePool = rotate(materials.filter(material => material.wideExperience)
-    .flatMap(material => material.files)
-    .filter(file => usableFrames(file).outFrame > usableFrames(file).inFrame), seed);
+  // 全景池同样只取有合法有效片段的文件：用途是软偏好，不能把无效片段带进成片。
+  const usable = (files: typeof materials[number]['files']) =>
+    files.filter(file => usableFrames(file).outFrame > usableFrames(file).inFrame);
+  const widePool = rotate(usable(materials.filter(material => material.wide).flatMap(material => material.files)), seed);
+  const wideExperiencePool = rotate(usable(materials
+    .filter(material => material.wideExperience).flatMap(material => material.files)), seed);
+  // 结尾用途是软偏好：只用非口播素材，且仍受 used、有效片段和后面的重复兜底约束。
+  const endingPool = rotate(usable(materials
+    .filter(material => !material.isVo && hasFormulaPlacement(material.folders, 'ending'))
+    .flatMap(material => material.files)), seed);
   const used = new Set<string>();
   for (const item of plan.items) {
     if (item.kind === 'shot' && !item.dropped) used.add(item.file.assetId);
@@ -259,9 +265,12 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
   }
 
   function endingChooser(): (excluded: ReadonlySet<string>) => SchedulingFile | null {
-    // 片尾按确认单：公式里没用上的镜头 → 全景展示 → 全景体验，都用过了就重复用。
-    // 首选三类都短得不能当画面时，才退回其余非口播素材，保证片尾仍有画面。
-    const preferred = [...spare, ...widePool, ...wideExperiencePool];
+    // 片尾：符合结尾用途且满足硬条件的非口播素材 → 公式里没用上的镜头 →
+    // 全景展示 → 全景体验，都用过了就重复用。没有结尾用途时后三类保持原顺序。
+    // 首选池都短得不能当画面时，才退回其余非口播素材，保证片尾仍有画面。
+    // 同一文件可能同时属于多个池子；按第一次出现的优先级去重，避免重复项抬高被抽中概率。
+    const preferred = [...new Map([...endingPool, ...spare, ...widePool, ...wideExperiencePool]
+      .map(file => [file.assetId, file] as const)).values()];
     let index = 0;
     return (excluded) => {
       for (const pool of [preferred, nonVoPool]) {

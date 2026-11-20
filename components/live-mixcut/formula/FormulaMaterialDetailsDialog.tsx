@@ -24,6 +24,16 @@ type PreparedSave = {
   change: FormulaMaterialSavedDetailChange | null;
 };
 
+// 抽帧覆盖说明：只描述这次实际发了哪些图、首末是否看到，不改变边界。
+function frameCoverageText(coverage: {
+  frameCount: number; firstFrameUs: number; lastFrameUs: number;
+  coversFirst: boolean; coversLast: boolean; problems: string[];
+}): string {
+  const at = (value: number) => `${(value / 1_000_000).toFixed(2)} 秒`;
+  return `${coverage.frameCount} 张 · ${at(coverage.firstFrameUs)}–${at(coverage.lastFrameUs)}`
+    + ` · 首帧${coverage.coversFirst ? '已覆盖' : '未覆盖'}、末帧${coverage.coversLast ? '已覆盖' : '未覆盖'}`
+    + (coverage.problems.length ? ` · ${coverage.problems.join('；')}` : '');
+}
 function splitList(value: string): string[] {
   return [...new Set(value.split(/[，,\n]/).map(item => item.trim()).filter(Boolean))];
 }
@@ -150,6 +160,7 @@ export default function FormulaMaterialDetailsDialog({
   const boundaryIssues = item.analysis?.boundaryIssues ?? [];
   const automaticFacts = boundary?.automaticFacts ?? null;
   const manualCurrent = item.rangeStatus === 'current';
+  // 人工区间和原声按原片实际时长校验；画面分析的时长只到视频流末尾，音轨可能更长。
   const durationUs = automaticFacts?.cacheIdentity.videoStream.durationUs
     ?? automaticFacts?.durationUs
     ?? (manualCurrent ? item.range?.mediaDurationUs : null)
@@ -410,6 +421,9 @@ export default function FormulaMaterialDetailsDialog({
             </p>}
             {boundary?.evidence.startReason && <p className="sm:col-span-2">起点依据：{boundary.evidence.startReason}</p>}
             {boundary?.evidence.endReason && <p className="sm:col-span-2">终点依据：{boundary.evidence.endReason}</p>}
+            {item.analysis?.frameCoverage && <p className="sm:col-span-2" data-testid="material-frame-coverage">
+              全片抽帧：{frameCoverageText(item.analysis.frameCoverage)}
+            </p>}
             <p>动作打点：{actionRange ? `${seconds(actionRange.inUs)} – ${seconds(actionRange.outUs)} 秒` : '没有可用动作打点'}</p>
             <p>原声清洗：{speechRange ? `${seconds(speechRange.inUs)} – ${seconds(speechRange.outUs)} 秒` : '没有已识别的清洗区间'}</p>
             {boundary?.corrections.length ? <p className="sm:col-span-2">{boundary.corrections.join("；")}</p> : null}
@@ -430,9 +444,15 @@ export default function FormulaMaterialDetailsDialog({
               {boundary.review.evidence.startReason && <p className="sm:col-span-2">复核起点：{boundary.review.evidence.startReason}</p>}
               {boundary.review.evidence.endReason && <p className="sm:col-span-2">复核终点：{boundary.review.evidence.endReason}</p>}
               {boundary.review.reason && <p className="sm:col-span-2">复核依据：{boundary.review.reason}</p>}
+              {boundary.review.request?.coverage && <p className="sm:col-span-2" data-testid="material-review-coverage">
+                复核抽帧：{frameCoverageText(boundary.review.request.coverage)}
+              </p>}
               {boundary.review.status === 'failed' && boundary.review.message
                 && <p className="sm:col-span-2">复核失败：{boundary.review.message}</p>}
             </>}
+            {boundary?.status === 'incomplete' && boundary.corrections.length > 0 && <p className="sm:col-span-2 text-warn">
+              未完成原因：{boundary.corrections.join('；')}
+            </p>}
           </div>
           <p className="text-xs leading-5 text-ink-tertiary">
             人工设置优先于自动裁剪、动作和原声建议。片段须在原片时长内，并至少保留约 0.52 秒。

@@ -91,6 +91,10 @@ function usRangeText(startUs: number | null, endUs: number | null): string {
   return `${text(startUs)}–${text(endUs)} 秒`;
 }
 
+function usSecondsText(value: number | null | undefined): string {
+  return value === null || value === undefined ? '—' : `${(value / 1_000_000).toFixed(2)} 秒`;
+}
+
 function statusText(entry: FormulaMaterialFolderSaveSnapshot['entries'][string] | undefined): string {
   if (!entry) return '勾选即保存';
   if (entry.phase === 'saving') return '保存中…';
@@ -670,6 +674,9 @@ export default function FormulaMaterialBrowser({
   const resolvedFinalRange = automaticFacts?.finalRangeUs ?? null;
   const resolvedRenderRange = automaticFacts?.renderRangeUs
     ?? (effectiveRange ? { startUs: effectiveRange.inUs, endUs: effectiveRange.outUs } : null);
+  // 抽帧覆盖来自画面观察；它只作取证，不改变 Luna 决定的范围。
+  const frameCoverage = selected?.analysis?.frameCoverage ?? null;
+  const reviewCoverage = boundary?.review?.request?.coverage ?? null;
   const manualCurrent = selected?.rangeStatus === 'current';
   const previewUsesEffective = Boolean(effectiveRange && rangeEndUs === effectiveOutUs);
   const selectedEntry = selected ? snapshot.entries[selected.assetId] : undefined;
@@ -1390,6 +1397,11 @@ export default function FormulaMaterialBrowser({
                   {boundaryGapMessages.join('；')}
                 </p>}
                 {boundary?.corrections.length ? <p>{boundary.corrections.join('；')}</p> : null}
+                {frameCoverage && <p data-testid="material-frame-coverage">
+                  全片抽帧：{frameCoverage.frameCount} 张 · {usSecondsText(frameCoverage.firstFrameUs)}–{usSecondsText(frameCoverage.lastFrameUs)}
+                  {' · '}首帧{frameCoverage.coversFirst ? '已覆盖' : '未覆盖'}、末帧{frameCoverage.coversLast ? '已覆盖' : '未覆盖'}
+                  {frameCoverage.problems.length > 0 ? ` · ${frameCoverage.problems.join('；')}` : ''}
+                </p>}
                 {boundary?.review && <div data-testid="material-boundary-review">
                   <p>复核：{boundary.review.status === 'reviewed' ? '已复核' : boundary.review.status === 'uncertain' ? '复核无法确定' : '复核失败'}
                     {' · '}{boundary.review.audio.used
@@ -1401,6 +1413,12 @@ export default function FormulaMaterialBrowser({
                   {boundary.review.evidence.startReason && <p>复核起点：{boundary.review.evidence.startReason}</p>}
                   {boundary.review.evidence.endReason && <p>复核终点：{boundary.review.evidence.endReason}</p>}
                   {boundary.review.reason && <p>复核依据：{boundary.review.reason}</p>}
+                  {reviewCoverage && <p data-testid="material-review-coverage">
+                    复核抽帧：{boundary.review.request?.images ?? reviewCoverage.frameCount} 张
+                    {' · '}{usSecondsText(reviewCoverage.firstFrameUs)}–{usSecondsText(reviewCoverage.lastFrameUs)}
+                    {' · '}首帧{reviewCoverage.coversFirst ? '已覆盖' : '未覆盖'}、末帧{reviewCoverage.coversLast ? '已覆盖' : '未覆盖'}
+                    {reviewCoverage.problems.length > 0 ? ` · ${reviewCoverage.problems.join('；')}` : ''}
+                  </p>}
                   {boundary.review.status === 'failed' && boundary.review.message && <p>复核失败：{boundary.review.message}</p>}
                 </div>}
               </div>

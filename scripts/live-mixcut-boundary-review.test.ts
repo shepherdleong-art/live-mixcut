@@ -276,7 +276,9 @@ try {
       },
     });
     const call = reviewCalls.at(-1)!;
-    assert.equal(call.images.length, 24, '开头/结尾各 12 张');
+    // 首尾窗口在中点相接时，同一画面只发一次，所以可能是 23 张。
+    assert(call.images.length >= 23 && call.images.length <= 24,
+      `开头/结尾各 12 张（相接处去重后 ${call.images.length} 张）`);
     assert(call.images.length <= VIDEO_ACTION_MAX_FRAMES);
     for (const [index, image] of call.images.entries()) {
       assert.match(image.label, /^图\d+（\d+\.\d{2} 秒，(开头|结尾)）$/);
@@ -293,7 +295,7 @@ try {
     assert.equal(reviewed.review?.kind, 'entire');
     assert.equal(reviewed.review?.before.status, 'model_entire');
     assert.deepEqual([reviewed.review?.after?.startUs, reviewed.review?.after?.endUs], [0, 4 * US]);
-    assert.equal(reviewed.review?.request?.images, 24);
+    assert.equal(reviewed.review?.request?.images, call.images.length);
     assert.deepEqual(reviewed.review?.request?.headWindowUs, [0, 2 * US]);
     assert.deepEqual(reviewed.review?.request?.tailWindowUs, [2 * US, 4 * US]);
     assert.equal(reviewed.review?.request?.providerId, 'fixture');
@@ -317,8 +319,10 @@ try {
       }),
     });
     assert.equal(reviewed.status, 'reviewed_partial');
-    const expectedStart = windows.head.startUs + 2 * interval;
-    const expectedEnd = windows.tail.startUs + 8 * interval + Math.round(interval / 2);
+    // 帧号按实际发出的图片序号换算；首尾窗口相接处会去重一张，所以用实际帧时间而不是名义网格。
+    const sentTimes = reviewed.review!.request!.frameTimesUs;
+    const expectedStart = sentTimes[2];
+    const expectedEnd = sentTimes[20] + Math.round(interval / 2);
     assert.deepEqual([reviewed.startUs, reviewed.endUs], [expectedStart, expectedEnd],
       '复核帧号换算回绝对时间，终点取最后一帧和下一帧的中点');
     assert.equal(reviewed.evidence.reviewed, true);
