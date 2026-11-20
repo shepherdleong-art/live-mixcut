@@ -12,7 +12,7 @@ import { registerManagedCopy, verifyAssetSources } from '@/lib/live-mixcut/media
 import { assertFormulaApiReady } from '@/lib/live-mixcut/formula/runtime-readiness';
 import { assertFormulaBatch } from '@/lib/live-mixcut/formula/collection-store';
 import { normalizeFormulaSourcePath, registerFormulaAssetBinding } from '@/lib/live-mixcut/formula/material-bindings';
-import { FORMULA_VIDEO_UPLOAD_LIMITS } from '@/lib/live-mixcut/formula/video-upload';
+import { FORMULA_VIDEO_UPLOAD_LIMITS, isPreviewProxyUpload } from '@/lib/live-mixcut/formula/video-upload';
 import { BatchDomainError } from '@/lib/live-mixcut/errors';
 import { SUPPORTED_VIDEO_MIME_BY_EXTENSION } from '@/lib/video-file-format';
 import {
@@ -124,7 +124,10 @@ export async function POST(request: NextRequest) {
       headers: BATCH_NO_STORE_HEADERS,
     });
   }
-  const files = formData.getAll('files').filter((value): value is File => value instanceof File);
+  // 工作台生成的预览代理与未完成文件不是正式素材：服务端也跳过，
+  // 不编号、不分析、不登记为来源。
+  const files = formData.getAll('files').filter((value): value is File => value instanceof File)
+    .filter(file => !isPreviewProxyUpload(file));
   if (files.length === 0) {
     return NextResponse.json({ error: 'files_required', message: '请选择至少一个视频文件' }, {
       status: 400,

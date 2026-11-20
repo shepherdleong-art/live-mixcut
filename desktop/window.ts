@@ -2,7 +2,7 @@ import { app, dialog, shell, BrowserWindow } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
-import { extname, isAbsolute, join, relative, resolve } from 'node:path';
+import { extname, isAbsolute, join, parse, relative, resolve } from 'node:path';
 
 import { CHANNELS, registerIpcHandlers, sameOrigin, type DesktopIpcHandlers } from './ipc';
 import {
@@ -19,6 +19,17 @@ import { applyThemePreference } from './theme';
 
 const LINKED_MEDIA_EXTENSIONS = new Set(['.mp4', '.mov', '.avi', '.webm']);
 const MAX_LINKED_IMPORT_FILES = 500;
+/** 工作台预览代理目录与文件名；重新扫描素材文件夹时必须跳过。 */
+const PREVIEW_PROXY_DIRECTORY = 'proxy';
+const PREVIEW_PROXY_SUFFIX = '_proxy';
+
+function isPreviewProxyFile(name: string): boolean {
+  const lower = name.toLowerCase();
+  if (lower.endsWith('.part.mp4')) return true;
+  const parsed = parse(lower);
+  return parsed.ext === '.mp4'
+    && new RegExp(`^.*${PREVIEW_PROXY_SUFFIX}(-[0-9a-f]{8})?$`).test(parsed.name);
+}
 
 interface RelocateLinkedSourceResponse {
   relocated: boolean;
@@ -59,8 +70,11 @@ async function collectFolderMediaFiles(directory: string): Promise<string[]> {
       }
       const absolutePath = join(currentDirectory, entry.name);
       if (entry.isDirectory()) {
+        // 工作台生成的代理目录不是正式素材来源，重新扫描时整目录跳过。
+        if (entry.name.toLowerCase() === PREVIEW_PROXY_DIRECTORY) continue;
         await walk(absolutePath);
       } else if (entry.isFile() && LINKED_MEDIA_EXTENSIONS.has(extname(entry.name).toLowerCase())) {
+        if (isPreviewProxyFile(entry.name)) continue;
         files.push(absolutePath);
         if (files.length > MAX_LINKED_IMPORT_FILES) return;
       }
