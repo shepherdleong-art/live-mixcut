@@ -40,6 +40,25 @@ export function lunaUncertaintyRange(value: unknown, durationUs: number): LunaRa
   return startUs !== null && endUs !== null && endUs >= startUs ? { startUs, endUs } : null;
 }
 
+function endpointSeconds(value: unknown): number | null {
+  if (typeof value === 'string' && /^(?:\d+(?:\.\d+)?|\.\d+)$/.test(value.trim())) value = Number(value);
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function endpointUncertainty(value: unknown, durationUs: number): LunaRangeUs | { issue: string } {
+  const interval = record(value);
+  const bounds = Array.isArray(value) ? value
+    : interval && 'startSec' in interval && 'endSec' in interval ? [interval.startSec, interval.endSec] : null;
+  if (bounds?.length !== 2) return { issue: '须提供两个秒数作为上下界' };
+  const start = endpointSeconds(bounds[0]);
+  const end = endpointSeconds(bounds[1]);
+  if (start === null || end === null) return { issue: '上下界须为有效秒数' };
+  const range = lunaUncertaintyRange([start, end], durationUs);
+  if (range) return range;
+  if (start > end) return { issue: `下界 ${start.toFixed(3)} 秒晚于上界 ${end.toFixed(3)} 秒` };
+  return { issue: `返回 [${start.toFixed(3)}, ${end.toFixed(3)}] 秒超出真实视频流 0–${seconds(durationUs)} 秒` };
+}
+
 function failure(code: LunaStageFailure['code'], message: string): LunaStageFailure {
   return { code, message };
 }
@@ -101,6 +120,10 @@ function nearestEvidenceDistance(us: number,
 
 function seconds(us: number): string {
   return (us / US).toFixed(3);
+}
+
+function secondsRange({ startUs, endUs }: LunaRangeUs): string {
+  return `[${seconds(startUs)}, ${seconds(endUs)}]`;
 }
 
 function observationsAreOrdered(observations: readonly LunaBoundaryObservation[]): boolean {
@@ -264,6 +287,7 @@ function coarseBoundary(value: unknown, durationUs: number,
 export function parseLunaCoarseResponse(raw: unknown, input: {
   durationUs: number;
   frames: ReadonlyArray<LunaPreparedFrame & { contextOnly: boolean }>;
+  windowUs?: LunaRangeUs;
 }): LunaParsedCoarseResponse {
   const value = record(raw);
   const failed = (issue: LunaStageFailure): LunaParsedCoarseResponse => ({
@@ -290,15 +314,17 @@ export function parseLunaCoarseResponse(raw: unknown, input: {
   const outBoundary = coarseBoundary(value.outBoundary, input.durationUs, input.frames);
   if (inBoundary.issue) return failed(inBoundary.issue);
   if (outBoundary.issue) return failed(outBoundary.issue);
+  const window = input.windowUs;
+  if (window && [rangeUs, ...cameraSegments, inBoundary.boundary!.uncertaintyUs, outBoundary.boundary!.uncertaintyUs]
+    .some(span => span.startUs < window.startUs - 5_000 || span.endUs > window.endUs + 5_000)) {
+    return failed(failure('invalid_time', '粗定位返回的时间超出了本次取证范围'));
+  }
   const inEvidence = resolveEvidence(inBoundary.boundary!.evidenceFrames, input.frames);
   const outEvidence = resolveEvidence(outBoundary.boundary!.evidenceFrames, input.frames);
   if (nearestEvidenceDistance(inSec, inEvidence.frames) > ENDPOINT_EVIDENCE_TOLERANCE_US
     || nearestEvidenceDistance(outSec, outEvidence.frames) > ENDPOINT_EVIDENCE_TOLERANCE_US) {
     return failed(failure('missing_evidence', '粗定位端点附近缺少可核查证据帧'));
   }
-  const confidence = typeof range.confidence === 'number' && Number.isFinite(range.confidence)
-    && range.confidence >= 0 && range.confidence <= 1 ? range.confidence : null;
-  if (confidence === null) return failed(failure('invalid_response', '粗定位 confidence 非法'));
   const warnings = rangeStatus === 'confident' ? []
     : rangeStatus === 'uncertain'
       ? ['模型粗定位状态为 uncertain，范围仅作为临时候选；必须由入点/出点复核决定最终边界']
@@ -338,7 +364,7 @@ export function parseLunaEndpointResponse(raw: unknown, input: LunaReviewParseCo
     return failed(failure('invalid_response', '端点复核 decision 非法'));
   }
   const boundaryTimeUs = timeUs(boundary.timeSec, input.durationUs);
-  const uncertaintyUs = lunaUncertaintyRange(boundary.uncertaintySec, input.durationUs);
+  const uncertaintyUs = endpointUncertainty(boundary.uncertaintySec, input.durationUs);
   const evidence = resolveEvidence(boundary.evidenceFrames, input.frames);
   const confidence = typeof boundary.confidence === 'number' && Number.isFinite(boundary.confidence)
     && boundary.confidence >= 0 && boundary.confidence <= 1 ? boundary.confidence : null;
@@ -346,11 +372,13 @@ export function parseLunaEndpointResponse(raw: unknown, input: LunaReviewParseCo
   const beforeEvidence = text(boundary.beforeEvidence, 1200);
   const afterEvidence = text(boundary.afterEvidence, 1200);
   const riskOfDiscardingFormal = text(boundary.riskOfDiscardingFormal, 1200);
-  if (!uncertaintyUs) return failed(failure('invalid_time', '端点复核 uncertaintySec 非法'));
-  if (!intersects(uncertaintyUs, input.intervalsUs)) {
-    return failed(failure('invalid_time', '端点复核不确定区间不在本次取证窗口内'));
+  if ('issue' in uncertaintyUs) {
+    return failed(failure('invalid_time', `端点复核 uncertaintySec 非法（${uncertaintyUs.issue}）`));
   }
-  if (confidence === null) return failed(failure('invalid_response', '端点复核 confidence 非法'));
+  if (!intersects(uncertaintyUs, input.intervalsUs)) {
+    const windows = input.intervalsUs.map(secondsRange).join('、');
+    return failed(failure('invalid_time', `端点复核不确定区间不在本次取证窗口内（模型返回 ${secondsRange(uncertaintyUs)} 秒，窗口 ${windows} 秒）`));
+  }
   if (evidence.unknown.length) {
     return failed(failure('invalid_evidence', `端点复核引用了未提供的帧：${evidence.unknown.join('、')}`));
   }
@@ -425,7 +453,8 @@ export function parseLunaEndpointResponse(raw: unknown, input: LunaReviewParseCo
     };
   }
   if (!insideWindows(boundaryTimeUs, input.intervalsUs)) {
-    return failed(failure('invalid_time', '端点复核时间不在本次取证窗口内'));
+    const windows = input.intervalsUs.map(secondsRange).join('、');
+    return failed(failure('invalid_time', `端点复核时间不在本次取证窗口内（模型返回 ${seconds(boundaryTimeUs)} 秒，窗口 ${windows} 秒）`));
   }
   if (!reason || !beforeEvidence || !afterEvidence) {
     return failed(failure('missing_evidence', '端点复核缺少边界理由或前后画面证据'));

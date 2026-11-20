@@ -1,0 +1,5500 @@
+{
+  "structureVersion": "formula-generation-material-snapshot/2",
+  "revision": 44,
+  "frozenAt": "2026-11-17T17:01:41.581Z",
+  "collectionId": "182f4d33-0e4b-43f1-a613-b05be7cc3bc4",
+  "view": {
+    "revision": 44,
+    "collectionId": "182f4d33-0e4b-43f1-a613-b05be7cc3bc4",
+    "editable": true,
+    "items": [
+      {
+        "assetId": "38521439-ca2e-4789-8622-53e290904ee8",
+        "contentFingerprint": "sha256:832f22995ce02d72a494c8f3e6c84ed3480b9878ef8f26e866e9f06e90979841",
+        "status": "online",
+        "available": true,
+        "sources": [
+          {
+            "bindingId": "c164a489-17a4-4791-8680-9b4cd05d100b",
+            "assetId": "38521439-ca2e-4789-8622-53e290904ee8",
+            "contentFingerprint": "sha256:832f22995ce02d72a494c8f3e6c84ed3480b9878ef8f26e866e9f06e90979841",
+            "sourceId": "540afac8-1a2a-4b91-a828-55e194ab3522",
+            "sourceKind": "linked",
+            "health": "healthy",
+            "sourceName": "S01.MP4",
+            "sourcePath": "S01.MP4",
+            "logicalCode": "S01",
+            "filenameCode": "S01",
+            "excluded": false,
+            "excludedReason": null,
+            "available": true,
+            "group": "",
+            "platforms": [],
+            "plannedLine": null,
+            "voiceOver": false,
+            "wide": false,
+            "wideExperience": false,
+            "speech": null,
+            "filename": {
+              "logicalCode": "S01",
+              "voLine": null,
+              "wide": false,
+              "wideExperience": false,
+              "group": "",
+              "platforms": [],
+              "excludedReason": null
+            },
+            "table": null,
+            "stale": false
+          }
+        ],
+        "codes": [
+          {
+            "logicalCode": "S01",
+            "defined": false,
+            "description": "",
+            "candidateAssetIds": [
+              "38521439-ca2e-4789-8622-53e290904ee8"
+            ],
+            "referencedBy": [],
+            "status": "available"
+          }
+        ],
+        "description": "镜头缓慢横向移动，展示客厅中的深灰色沙发及其靠背、座面和抱枕细节。",
+        "descriptionOrigin": "ai",
+        "descriptionBasis": "video_frames",
+        "group": "",
+        "descriptionBindingId": "c164a489-17a4-4791-8680-9b4cd05d100b",
+        "descriptionProfileId": "703c4002-f07d-4345-813e-d83dfce284b3",
+        "category": "",
+        "sellingPoints": [
+          "分区软包靠背设计",
+          "宽大的座面",
+          "深灰色皮革质感外观"
+        ],
+        "actions": [
+          "镜头持续横向移动展示整组沙发及客厅环境。"
+        ],
+        "speech": "no",
+        "voiceOver": false,
+        "voiceType": "no",
+        "voiceTypeSource": "manual",
+        "voiceOverOrigin": "manual",
+        "plannedLine": null,
+        "speechReference": null,
+        "wide": false,
+        "wideExperience": false,
+        "platforms": [],
+        "platformsOrigin": "source",
+        "detailsRevision": 1,
+        "usableInUs": 1920000,
+        "usableOutUs": 6680000,
+        "usableRangeOrigin": "automatic",
+        "range": null,
+        "rangeStatus": null,
+        "manualRangeIssue": null,
+        "analysis": {
+          "id": "59ba5940-4230-4e23-a76b-2b6c9c237c09",
+          "durationUs": 9020000,
+          "usableInUs": 1920000,
+          "usableOutUs": 6680000,
+          "description": "镜头缓慢横向移动，展示客厅中的深灰色沙发及其靠背、座面和抱枕细节。",
+          "action": {
+            "description": "镜头持续横向移动展示整组沙发及客厅环境。",
+            "seen": true,
+            "kind": "continuous",
+            "startUs": 0,
+            "doneUs": null,
+            "endUs": 9020000,
+            "prepUs": null,
+            "reason": "从第1帧起沙发画面构图持续发生横向位移，逐步展示到右侧区域。",
+            "stepUs": 250000
+          },
+          "boundary": {
+            "status": "automatic",
+            "startUs": 1920000,
+            "endUs": 6680000,
+            "evidence": {
+              "startReason": "入点复核不确定，按不确定区间后侧的正式状态起点保守取段，作为正式起点",
+              "endReason": "出点复核未给稳定数值，按观察到的 formal 状态终点保守取段，再向内保留 1 秒",
+              "startEvidence": [
+                "Luna 粗定位"
+              ],
+              "endEvidence": [],
+              "usedAudioEvidence": true,
+              "reviewed": true
+            },
+            "raw": null,
+            "corrections": [
+              "模型端点不确定；已按相邻清晰状态保守定在 1.900s，原始响应与 1.700–1.900s 报告区间保留",
+              "模型端点未给出可精确到帧的数值；已按明确观察到的 formal 状态终点保守取 7.703s，原始响应保留"
+            ],
+            "automaticFacts": {
+              "method": "luna-boundary-facts/1",
+              "status": "complete",
+              "route": "non_speech_visual_inset",
+              "durationUs": 9020000,
+              "coarseLocation": {
+                "status": "complete",
+                "method": "luna-coarse/1",
+                "rangeUs": {
+                  "startUs": 0,
+                  "endUs": 7753000
+                },
+                "rangeStatus": "confident",
+                "reference": {
+                  "kind": "coarse_location",
+                  "method": "luna-coarse/1",
+                  "cacheKey": "603f8685bc9d00cdb5d2456f4fbbd5226343b55c3897e6e63abea620f3c0d818"
+                },
+                "message": null
+              },
+              "startReview": {
+                "status": "complete",
+                "method": "luna-edge-review/1",
+                "windowUs": {
+                  "startUs": 0,
+                  "endUs": 3000000
+                },
+                "endpointUs": 1900000,
+                "uncertaintyUs": {
+                  "startUs": 1800000,
+                  "endUs": 1900000
+                },
+                "resolution": "bounded_uncertainty",
+                "reference": {
+                  "kind": "start_review",
+                  "method": "luna-edge-review/1",
+                  "cacheKey": "a455822e7e69e16bd4145831ee1625e3e3bee39bce37ace8725d4806adfe9d4c"
+                },
+                "message": "模型端点不确定；已按相邻清晰状态保守定在 1.900s，原始响应与 1.700–1.900s 报告区间保留"
+              },
+              "endReview": {
+                "status": "complete",
+                "method": "luna-edge-review/1",
+                "windowUs": {
+                  "startUs": 6000000,
+                  "endUs": 9020000
+                },
+                "endpointUs": 7703000,
+                "uncertaintyUs": {
+                  "startUs": 7703000,
+                  "endUs": 7903000
+                },
+                "resolution": "observed_formal_edge",
+                "reference": {
+                  "kind": "end_review",
+                  "method": "luna-edge-review/1",
+                  "cacheKey": "0f8710a428fe1d5a3022a703d258e0a43ee2d5b2279997169d7776d875354640"
+                },
+                "message": "模型端点未给出可精确到帧的数值；已按明确观察到的 formal 状态终点保守取 7.703s，原始响应保留"
+              },
+              "reviewedRangeUs": {
+                "startUs": 1900000,
+                "endUs": 7703000
+              },
+              "asr": {
+                "status": "complete",
+                "reference": {
+                  "kind": "asr",
+                  "method": "source-speech-clean/1+volc-flash-asr/1",
+                  "cacheKey": "87eb7c404df7e1c3e0bd8f2116dda2392906e9827e2f4ed3acbce7009f43c89b"
+                },
+                "wordRangeUs": null,
+                "cleaned": null,
+                "message": null
+              },
+              "commands": {
+                "start": null,
+                "end": null
+              },
+              "edges": {
+                "start": {
+                  "source": "visual_review_inset",
+                  "status": "resolved",
+                  "basisUs": 1900000,
+                  "offsetUs": 0,
+                  "finalUs": 1900000,
+                  "reference": {
+                    "kind": "start_review",
+                    "method": "luna-edge-review/1",
+                    "cacheKey": "a455822e7e69e16bd4145831ee1625e3e3bee39bce37ace8725d4806adfe9d4c"
+                  },
+                  "reason": "入点复核不确定，按不确定区间后侧的正式状态起点保守取段，作为正式起点"
+                },
+                "end": {
+                  "source": "visual_review_inset",
+                  "status": "resolved",
+                  "basisUs": 7703000,
+                  "offsetUs": -1000000,
+                  "finalUs": 6703000,
+                  "reference": {
+                    "kind": "end_review",
+                    "method": "luna-edge-review/1",
+                    "cacheKey": "0f8710a428fe1d5a3022a703d258e0a43ee2d5b2279997169d7776d875354640"
+                  },
+                  "reason": "出点复核未给稳定数值，按观察到的 formal 状态终点保守取段，再向内保留 1 秒"
+                }
+              },
+              "finalRangeUs": {
+                "startUs": 1900000,
+                "endUs": 6703000
+              },
+              "renderRangeUs": {
+                "startUs": 1920000,
+                "endUs": 6680000
+              },
+              "audio": {
+                "status": "transcribed",
+                "checked": true,
+                "reference": {
+                  "kind": "asr",
+                  "method": "source-speech-clean/1+volc-flash-asr/1",
+                  "cacheKey": "87eb7c404df7e1c3e0bd8f2116dda2392906e9827e2f4ed3acbce7009f43c89b"
+                },
+                "message": "已识别声音"
+              },
+              "pendingReasons": [],
+              "warnings": [
+                "模型端点不确定；已按相邻清晰状态保守定在 1.900s，原始响应与 1.700–1.900s 报告区间保留",
+                "模型端点未给出可精确到帧的数值；已按明确观察到的 formal 状态终点保守取 7.703s，原始响应保留"
+              ],
+              "failure": null,
+              "cacheIdentity": {
+                "method": "formula-luna-binding-final/7",
+                "projectTaskScope": "project:45c03435-7251-462d-b3d2-e01803af646d",
+                "contentFingerprint": "sha256:832f22995ce02d72a494c8f3e6c84ed3480b9878ef8f26e866e9f06e90979841",
+                "videoStream": {
+                  "startUs": 0,
+                  "endUs": 9020000,
+                  "durationUs": 9020000,
+                  "frameRate": 59.97782705099778,
+                  "variableFrameRate": false
+                },
+                "provider": {
+                  "id": "gpt",
+                  "model": "GPT-5-6-Luna-Standard",
+                  "executionScope": "company"
+                },
+                "methods": {
+                  "coarse": "luna-coarse/1",
+                  "startReview": "luna-edge-review/1",
+                  "endReview": "luna-edge-review/1",
+                  "prompt": "luna-edge-prompt/4",
+                  "sampling": "luna-boundary-sampling/1",
+                  "motion": "luna-motion-block-ransac-partial-affine/1",
+                  "parser": "luna-boundary-parser/6",
+                  "asr": "source-speech-clean/1+volc-flash-asr/1"
+                }
+              },
+              "bindingInputs": {
+                "method": "automatic-boundary-inputs/2",
+                "speechType": "non_speech",
+                "speechTypeSource": "manual",
+                "plannedLine": null,
+                "asrCleaningMethod": null,
+                "manualRangeRevision": null
+              }
+            }
+          },
+          "boundaryVersion": "luna_boundary_facts",
+          "boundaryIssues": [],
+          "legacy": false,
+          "coverFrameTimesUs": [
+            0,
+            4750000,
+            9000000
+          ]
+        },
+        "folders": [
+          "atmosphere_opening",
+          "atmosphere_ending"
+        ],
+        "foldersRevision": 1,
+        "foldersOrigin": "ai",
+        "classification": {
+          "status": "assigned",
+          "folders": [
+            "atmosphere_opening",
+            "atmosphere_ending"
+          ],
+          "rejected": [],
+          "reason": null,
+          "method": "folders/2",
+          "source": "vision",
+          "analysisId": "59ba5940-4230-4e23-a76b-2b6c9c237c09",
+          "provider": {
+            "id": "gpt",
+            "name": "GPT / OpenAI",
+            "model": "GPT-5-6-Luna-Standard"
+          },
+          "updatedAt": "2026-11-17T16:59:44.692Z"
+        },
+        "needsModel": false,
+        "automaticBoundary": {
+          "status": "automatic",
+          "startUs": 1920000,
+          "endUs": 6680000,
+          "evidence": {
+            "startReason": "入点复核不确定，按不确定区间后侧的正式状态起点保守取段，作为正式起点",
+            "endReason": "出点复核未给稳定数值，按观察到的 formal 状态终点保守取段，再向内保留 1 秒",
+            "startEvidence": [
+              "Luna 粗定位"
+            ],
+            "endEvidence": [],
+            "usedAudioEvidence": true,
+            "reviewed": true
+          },
+          "raw": null,
+          "corrections": [
+            "模型端点不确定；已按相邻清晰状态保守定在 1.900s，原始响应与 1.700–1.900s 报告区间保留",
+            "模型端点未给出可精确到帧的数值；已按明确观察到的 formal 状态终点保守取 7.703s，原始响应保留"
+          ],
+          "automaticFacts": {
+            "method": "luna-boundary-facts/1",
+            "status": "complete",
+            "route": "non_speech_visual_inset",
+            "durationUs": 9020000,
+            "coarseLocation": {
+              "status": "complete",
+              "method": "luna-coarse/1",
+              "rangeUs": {
+                "startUs": 0,
+                "endUs": 7753000
+              },
+              "rangeStatus": "confident",
+              "reference": {
+                "kind": "coarse_location",
+                "method": "luna-coarse/1",
+                "cacheKey": "603f8685bc9d00cdb5d2456f4fbbd5226343b55c3897e6e63abea620f3c0d818"
+              },
+              "message": null
+            },
+            "startReview": {
+              "status": "complete",
+              "method": "luna-edge-review/1",
+              "windowUs": {
+                "startUs": 0,
+                "endUs": 3000000
+              },
+              "endpointUs": 1900000,
+              "uncertaintyUs": {
+                "startUs": 1800000,
+                "endUs": 1900000
+              },
+              "resolution": "bounded_uncertainty",
+              "reference": {
+                "kind": "start_review",
+                "method": "luna-edge-review/1",
+                "cacheKey": "a455822e7e69e16bd4145831ee1625e3e3bee39bce37ace8725d4806adfe9d4c"
+              },
+              "message": "模型端点不确定；已按相邻清晰状态保守定在 1.900s，原始响应与 1.700–1.900s 报告区间保留"
+            },
+            "endReview": {
+              "status": "complete",
+              "method": "luna-edge-review/1",
+              "windowUs": {
+                "startUs": 6000000,
+                "endUs": 9020000
+              },
+              "endpointUs": 7703000,
+              "uncertaintyUs": {
+                "startUs": 7703000,
+                "endUs": 7903000
+              },
+              "resolution": "observed_formal_edge",
+              "reference": {
+                "kind": "end_review",
+                "method": "luna-edge-review/1",
+                "cacheKey": "0f8710a428fe1d5a3022a703d258e0a43ee2d5b2279997169d7776d875354640"
+              },
+              "message": "模型端点未给出可精确到帧的数值；已按明确观察到的 formal 状态终点保守取 7.703s，原始响应保留"
+            },
+            "reviewedRangeUs": {
+              "startUs": 1900000,
+              "endUs": 7703000
+            },
+            "asr": {
+              "status": "complete",
+              "reference": {
+                "kind": "asr",
+                "method": "source-speech-clean/1+volc-flash-asr/1",
+                "cacheKey": "87eb7c404df7e1c3e0bd8f2116dda2392906e9827e2f4ed3acbce7009f43c89b"
+              },
+              "wordRangeUs": null,
+              "cleaned": null,
+              "message": null
+            },
+            "commands": {
+              "start": null,
+              "end": null
+            },
+            "edges": {
+              "start": {
+                "source": "visual_review_inset",
+                "status": "resolved",
+                "basisUs": 1900000,
+                "offsetUs": 0,
+                "finalUs": 1900000,
+                "reference": {
+                  "kind": "start_review",
+                  "method": "luna-edge-review/1",
+                  "cacheKey": "a455822e7e69e16bd4145831ee1625e3e3bee39bce37ace8725d4806adfe9d4c"
+                },
+                "reason": "入点复核不确定，按不确定区间后侧的正式状态起点保守取段，作为正式起点"
+              },
+              "end": {
+                "source": "visual_review_inset",
+                "status": "resolved",
+                "basisUs": 7703000,
+                "offsetUs": -1000000,
+                "finalUs": 6703000,
+                "reference": {
+                  "kind": "end_review",
+                  "method": "luna-edge-review/1",
+                  "cacheKey": "0f8710a428fe1d5a3022a703d258e0a43ee2d5b2279997169d7776d875354640"
+                },
+                "reason": "出点复核未给稳定数值，按观察到的 formal 状态终点保守取段，再向内保留 1 秒"
+              }
+            },
+            "finalRangeUs": {
+              "startUs": 1900000,
+              "endUs": 6703000
+            },
+            "renderRangeUs": {
+              "startUs": 1920000,
+              "endUs": 6680000
+            },
+            "audio": {
+              "status": "transcribed",
+              "checked": true,
+              "reference": {
+                "kind": "asr",
+                "method": "source-speech-clean/1+volc-flash-asr/1",
+                "cacheKey": "87eb7c404df7e1c3e0bd8f2116dda2392906e9827e2f4ed3acbce7009f43c89b"
+              },
+              "message": "已识别声音"
+            },
+            "pendingReasons": [],
+            "warnings": [
+              "模型端点不确定；已按相邻清晰状态保守定在 1.900s，原始响应与 1.700–1.900s 报告区间保留",
+              "模型端点未给出可精确到帧的数值；已按明确观察到的 formal 状态终点保守取 7.703s，原始响应保留"
+            ],
+            "failure": null,
+            "cacheIdentity": {
+              "method": "formula-luna-binding-final/7",
+              "projectTaskScope": "project:45c03435-7251-462d-b3d2-e01803af646d",
+              "contentFingerprint": "sha256:832f22995ce02d72a494c8f3e6c84ed3480b9878ef8f26e866e9f06e90979841",
+              "videoStream": {
+                "startUs": 0,
+                "endUs": 9020000,
+                "durationUs": 9020000,
+                "frameRate": 59.97782705099778,
+                "variableFrameRate": false
+              },
+              "provider": {
+                "id": "gpt",
+                "model": "GPT-5-6-Luna-Standard",
+                "executionScope": "company"
+              },
+              "methods": {
+                "coarse": "luna-coarse/1",
+                "startReview": "luna-edge-review/1",
+                "endReview": "luna-edge-review/1",
+                "prompt": "luna-edge-prompt/4",
+                "sampling": "luna-boundary-sampling/1",
+                "motion": "luna-motion-block-ransac-partial-affine/1",
+                "parser": "luna-boundary-parser/6",
+                "asr": "source-speech-clean/1+volc-flash-asr/1"
+              }
+            },
+            "bindingInputs": {
+              "method": "automatic-boundary-inputs/2",
+              "speechType": "non_speech",
+              "speechTypeSource": "manual",
+              "plannedLine": null,
+              "asrCleaningMethod": null,
+              "manualRangeRevision": null
+            }
+          }
+        },
+        "stale": false
+      },
+      {
+        "assetId": "2e4070ca-c5f0-43c0-b817-3db45eefe2a2",
+        "contentFingerprint": "sha256:cb8a5ca0875a728f18635c9bf900177d533e324189281cffbc50460584527608",
+        "status": "online",
+        "available": true,
+        "sources": [
+          {
+            "bindingId": "638ea5ec-adc5-4fe6-ace5-f4441887c198",
+            "assetId": "2e4070ca-c5f0-43c0-b817-3db45eefe2a2",
+            "contentFingerprint": "sha256:cb8a5ca0875a728f18635c9bf900177d533e324189281cffbc50460584527608",
+            "sourceId": "d1d59ca6-8eea-4a76-a0a1-241c1f9ecff9",
+            "sourceKind": "linked",
+            "health": "healthy",
+            "sourceName": "S02.MP4",
+            "sourcePath": "S02.MP4",
+            "logicalCode": "S02",
+            "filenameCode": "S02",
+            "excluded": false,
+            "excludedReason": null,
+            "available": true,
+            "group": "",
+            "platforms": [],
+            "plannedLine": null,
+            "voiceOver": false,
+            "wide": false,
+            "wideExperience": false,
+            "speech": null,
+            "filename": {
+              "logicalCode": "S02",
+              "voLine": null,
+              "wide": false,
+              "wideExperience": false,
+              "group": "",
+              "platforms": [],
+              "excludedReason": null
+            },
+            "table": null,
+            "stale": false
+          }
+        ],
+        "codes": [
+          {
+            "logicalCode": "S02",
+            "defined": false,
+            "description": "",
+            "candidateAssetIds": [
+              "2e4070ca-c5f0-43c0-b817-3db45eefe2a2"
+            ],
+            "referencedBy": [],
+            "status": "available"
+          }
+        ],
+        "description": "镜头缓慢横向移动展示客厅中的黑色多座沙发及整体空间环境。",
+        "descriptionOrigin": "ai",
+        "descriptionBasis": "video_frames",
+        "group": "",
+        "descriptionBindingId": "638ea5ec-adc5-4fe6-ace5-f4441887c198",
+        "descriptionProfileId": "b9cd58e2-799b-4f4b-a0ac-948aee6b384e",
+        "category": "",
+        "sellingPoints": [
+          "黑色皮质外观",
+          "多座宽敞设计",
+          "厚实靠背与扶手"
+        ],
+        "actions": [
+          "镜头持续缓慢向右移动，展示沙发和客厅整体环境。"
+        ],
+        "speech": "no",
+        "voiceOver": false,
+        "voiceType": "no",
+        "voiceTypeSource": "manual",
+        "voiceOverOrigin": "manual",
+        "plannedLine": null,
+        "speechReference": null,
+        "wide": false,
+        "wideExperience": false,
+        "platforms": [],
+        "platformsOrigin": "source",
+        "detailsRevision": 1,
+        "usableInUs": 1200000,
+        "usableOutUs": 6400000,
+        "usableRangeOrigin": "automatic",
+        "range": null,
+        "rangeStatus": null,
+        "manualRangeIssue": null,
+        "analysis": {
+          "id": "74d974a2-8609-4e58-9734-59975cd07beb",
+          "durationUs": 8723197,
+          "usableInUs": 1200000,
+          "usableOutUs": 6400000,
+          "description": "镜头缓慢横向移动展示客厅中的黑色多座沙发及整体空间环境。",
+          "action": {
+            "description": "镜头持续缓慢向右移动，展示沙发和客厅整体环境。",
+            "seen": true,
+            "kind": "continuous",
+            "startUs": 0,
+            "doneUs": null,
+            "endUs": 8723197,
+            "prepUs": null,
+            "reason": "从第一张图开始即可看到画面构图逐渐向右移动，沙发与右侧空间的位置持续变化。",
+            "stepUs": 250000
+          },
+          "boundary": {
+            "status": "automatic",
+            "startUs": 1200000,
+            "endUs": 6400000,
+            "evidence": {
+              "startReason": "入点复核未给稳定数值，按观察到的 formal 状态起点保守取段，作为正式起点",
+              "endReason": "出点复核不确定，按不确定区间前侧的正式状态终点保守取段，再向内保留 1 秒",
+              "startEvidence": [
+                "Luna 粗定位"
+              ],
+              "endEvidence": [],
+              "usedAudioEvidence": true,
+              "reviewed": true
+            },
+            "raw": null,
+            "corrections": [
+              "模型端点未给出可精确到帧的数值；已按明确观察到的 formal 状态起点保守取 1.200s，原始响应保留",
+              "模型端点不确定；已按相邻清晰状态保守定在 7.403s，原始响应与 7.403–7.503s 报告区间保留"
+            ],
+            "automaticFacts": {
+              "method": "luna-boundary-facts/1",
+              "status": "complete",
+              "route": "non_speech_visual_inset",
+              "durationUs": 8620000,
+              "coarseLocation": {
+                "status": "complete",
+                "method": "luna-coarse/1",
+                "rangeUs": {
+                  "startUs": 0,
+                  "endUs": 8003000
+                },
+                "rangeStatus": "confident",
+                "reference": {
+                  "kind": "coarse_location",
+                  "method": "luna-coarse/1",
+                  "cacheKey": "681cac5b390932e439a78256c4058bdf15c039b525dc9ef53be317074a4c82d6"
+                },
+                "message": null
+              },
+              "startReview": {
+                "status": "complete",
+                "method": "luna-edge-review/1",
+                "windowUs": {
+                  "startUs": 0,
+                  "endUs": 3000000
+                },
+                "endpointUs": 1200000,
+                "uncertaintyUs": {
+                  "startUs": 1100000,
+                  "endUs": 1300000
+                },
+                "resolution": "observed_formal_edge",
+                "reference": {
+                  "kind": "start_review",
+                  "method": "luna-edge-review/1",
+                  "cacheKey": "15a4c8f4ead3de1c25f92617149e63f55c4436a00fb3c61d942ddc3b0f313af7"
+                },
+                "message": "模型端点未给出可精确到帧的数值；已按明确观察到的 formal 状态起点保守取 1.200s，原始响应保留"
+              },
+              "endReview": {
+                "status": "complete",
+                "method": "luna-edge-review/1",
+                "windowUs": {
+                  "startUs": 5600000,
+                  "endUs": 8620000
+                },
+                "endpointUs": 7403000,
+                "uncertaintyUs": {
+                  "startUs": 7403000,
+                  "endUs": 7503000
+                },
+                "resolution": "bounded_uncertainty",
+                "reference": {
+                  "kind": "end_review",
+                  "method": "luna-edge-review/1",
+                  "cacheKey": "c12e4d7f015aaeb96580f0b804c78ddd440f3f95f2fbe9fc4ac9dc05155fe7c6"
+                },
+                "message": "模型端点不确定；已按相邻清晰状态保守定在 7.403s，原始响应与 7.403–7.503s 报告区间保留"
+              },
+              "reviewedRangeUs": {
+                "startUs": 1200000,
+                "endUs": 7403000
+              },
+              "asr": {
+                "status": "complete",
+                "reference": null,
+                "wordRangeUs": null,
+                "cleaned": null,
+                "message": "已检查声音，未检测到人声"
+              },
+              "commands": {
+                "start": null,
+                "end": null
+              },
+              "edges": {
+                "start": {
+                  "source": "visual_review_inset",
+                  "status": "resolved",
+                  "basisUs": 1200000,
+                  "offsetUs": 0,
+                  "finalUs": 1200000,
+                  "reference": {
+                    "kind": "start_review",
+                    "method": "luna-edge-review/1",
+                    "cacheKey": "15a4c8f4ead3de1c25f92617149e63f55c4436a00fb3c61d942ddc3b0f313af7"
+                  },
+                  "reason": "入点复核未给稳定数值，按观察到的 formal 状态起点保守取段，作为正式起点"
+                },
+                "end": {
+                  "source": "visual_review_inset",
+                  "status": "resolved",
+                  "basisUs": 7403000,
+                  "offsetUs": -1000000,
+                  "finalUs": 6403000,
+                  "reference": {
+                    "kind": "end_review",
+                    "method": "luna-edge-review/1",
+                    "cacheKey": "c12e4d7f015aaeb96580f0b804c78ddd440f3f95f2fbe9fc4ac9dc05155fe7c6"
+                  },
+                  "reason": "出点复核不确定，按不确定区间前侧的正式状态终点保守取段，再向内保留 1 秒"
+                }
+              },
+              "finalRangeUs": {
+                "startUs": 1200000,
+                "endUs": 6403000
+              },
+              "renderRangeUs": {
+                "startUs": 1200000,
+                "endUs": 6400000
+              },
+              "audio": {
+                "status": "no_speech",
+                "checked": true,
+                "reference": null,
+                "message": "已检查声音，未检测到人声"
+              },
+              "pendingReasons": [],
+              "warnings": [
+                "模型端点未给出可精确到帧的数值；已按明确观察到的 formal 状态起点保守取 1.200s，原始响应保留",
+                "模型端点不确定；已按相邻清晰状态保守定在 7.403s，原始响应与 7.403–7.503s 报告区间保留"
+              ],
+              "failure": null,
+              "cacheIdentity": {
+                "method": "formula-luna-binding-final/7",
+                "projectTaskScope": "project:45c03435-7251-462d-b3d2-e01803af646d",
+                "contentFingerprint": "sha256:cb8a5ca0875a728f18635c9bf900177d533e324189281cffbc50460584527608",
+                "videoStream": {
+                  "startUs": 0,
+                  "endUs": 8620000,
+                  "durationUs": 8620000,
+                  "frameRate": 59.97679814385151,
+                  "variableFrameRate": false
+                },
+                "provider": {
+                  "id": "gpt",
+                  "model": "GPT-5-6-Luna-Standard",
+                  "executionScope": "company"
+                },
+                "methods": {
+                  "coarse": "luna-coarse/1",
+                  "startReview": "luna-edge-review/1",
+                  "endReview": "luna-edge-review/1",
+                  "prompt": "luna-edge-prompt/4",
+                  "sampling": "luna-boundary-sampling/1",
+                  "motion": "luna-motion-block-ransac-partial-affine/1",
+                  "parser": "luna-boundary-parser/6",
+                  "asr": null
+                }
+              },
+              "bindingInputs": {
+                "method": "automatic-boundary-inputs/2",
+                "speechType": "non_speech",
+                "speechTypeSource": "manual",
+                "plannedLine": null,
+                "asrCleaningMethod": null,
+                "manualRangeRevision": null
+              }
+            }
+          },
+          "boundaryVersion": "luna_boundary_facts",
+          "boundaryIssues": [],
+          "legacy": false,
+          "coverFrameTimesUs": [
+            0,
+            4750000,
+            8500000
+          ]
+        },
+        "folders": [
+          "atmosphere_opening",
+          "atmosphere_ending"
+        ],
+        "foldersRevision": 1,
+        "foldersOrigin": "ai",
+        "classification": {
+          "status": "assigned",
+          "folders": [
+            "atmosphere_opening",
+            "atmosphere_ending"
+          ],
+          "rejected": [],
+          "reason": null,
+          "method": "folders/2",
+          "source": "vision",
+          "analysisId": "74d974a2-8609-4e58-9734-59975cd07beb",
+          "provider": {
+            "id": "gpt",
+            "name": "GPT / OpenAI",
+            "model": "GPT-5-6-Luna-Standard"
+          },
+          "updatedAt": "2026-11-17T16:59:43.459Z"
+        },
+        "needsModel": false,
+        "automaticBoundary": {
+          "status": "automatic",
+          "startUs": 1200000,
+          "endUs": 6400000,
+          "evidence": {
+            "startReason": "入点复核未给稳定数值，按观察到的 formal 状态起点保守取段，作为正式起点",
+            "endReason": "出点复核不确定，按不确定区间前侧的正式状态终点保守取段，再向内保留 1 秒",
+            "startEvidence": [
+              "Luna 粗定位"
+            ],
+            "endEvidence": [],
+            "usedAudioEvidence": true,
+            "reviewed": true
+          },
+          "raw": null,
+          "corrections": [
+            "模型端点未给出可精确到帧的数值；已按明确观察到的 formal 状态起点保守取 1.200s，原始响应保留",
+            "模型端点不确定；已按相邻清晰状态保守定在 7.403s，原始响应与 7.403–7.503s 报告区间保留"
+          ],
+          "automaticFacts": {
+            "method": "luna-boundary-facts/1",
+            "status": "complete",
+            "route": "non_speech_visual_inset",
+            "durationUs": 8620000,
+            "coarseLocation": {
+              "status": "complete",
+              "method": "luna-coarse/1",
+              "rangeUs": {
+                "startUs": 0,
+                "endUs": 8003000
+              },
+              "rangeStatus": "confident",
+              "reference": {
+                "kind": "coarse_location",
+                "method": "luna-coarse/1",
+                "cacheKey": "681cac5b390932e439a78256c4058bdf15c039b525dc9ef53be317074a4c82d6"
+              },
+              "message": null
+            },
+            "startReview": {
+              "status": "complete",
+              "method": "luna-edge-review/1",
+              "windowUs": {
+                "startUs": 0,
+                "endUs": 3000000
+              },
+              "endpointUs": 1200000,
+              "uncertaintyUs": {
+                "startUs": 1100000,
+                "endUs": 1300000
+              },
+              "resolution": "observed_formal_edge",
+              "reference": {
+                "kind": "start_review",
+                "method": "luna-edge-review/1",
+                "cacheKey": "15a4c8f4ead3de1c25f92617149e63f55c4436a00fb3c61d942ddc3b0f313af7"
+              },
+              "message": "模型端点未给出可精确到帧的数值；已按明确观察到的 formal 状态起点保守取 1.200s，原始响应保留"
+            },
+            "endReview": {
+              "status": "complete",
+              "method": "luna-edge-review/1",
+              "windowUs": {
+                "startUs": 5600000,
+                "endUs": 8620000
+              },
+              "endpointUs": 7403000,
+              "uncertaintyUs": {
+                "startUs": 7403000,
+                "endUs": 7503000
+              },
+              "resolution": "bounded_uncertainty",
+              "reference": {
+                "kind": "end_review",
+                "method": "luna-edge-review/1",
+                "cacheKey": "c12e4d7f015aaeb96580f0b804c78ddd440f3f95f2fbe9fc4ac9dc05155fe7c6"
+              },
+              "message": "模型端点不确定；已按相邻清晰状态保守定在 7.403s，原始响应与 7.403–7.503s 报告区间保留"
+            },
+            "reviewedRangeUs": {
+              "startUs": 1200000,
+              "endUs": 7403000
+            },
+            "asr": {
+              "status": "complete",
+              "reference": null,
+              "wordRangeUs": null,
+              "cleaned": null,
+              "message": "已检查声音，未检测到人声"
+            },
+            "commands": {
+              "start": null,
+              "end": null
+            },
+            "edges": {
+              "start": {
+                "source": "visual_review_inset",
+                "status": "resolved",
+                "basisUs": 1200000,
+                "offsetUs": 0,
+                "finalUs": 1200000,
+                "reference": {
+                  "kind": "start_review",
+                  "method": "luna-edge-review/1",
+                  "cacheKey": "15a4c8f4ead3de1c25f92617149e63f55c4436a00fb3c61d942ddc3b0f313af7"
+                },
+                "reason": "入点复核未给稳定数值，按观察到的 formal 状态起点保守取段，作为正式起点"
+              },
+              "end": {
+                "source": "visual_review_inset",
+                "status": "resolved",
+                "basisUs": 7403000,
+                "offsetUs": -1000000,
+                "finalUs": 6403000,
+                "reference": {
+                  "kind": "end_review",
+                  "method": "luna-edge-review/1",
+                  "cacheKey": "c12e4d7f015aaeb96580f0b804c78ddd440f3f95f2fbe9fc4ac9dc05155fe7c6"
+                },
+                "reason": "出点复核不确定，按不确定区间前侧的正式状态终点保守取段，再向内保留 1 秒"
+              }
+            },
+            "finalRangeUs": {
+              "startUs": 1200000,
+              "endUs": 6403000
+            },
+            "renderRangeUs": {
+              "startUs": 1200000,
+              "endUs": 6400000
+            },
+            "audio": {
+              "status": "no_speech",
+              "checked": true,
+              "reference": null,
+              "message": "已检查声音，未检测到人声"
+            },
+            "pendingReasons": [],
+            "warnings": [
+              "模型端点未给出可精确到帧的数值；已按明确观察到的 formal 状态起点保守取 1.200s，原始响应保留",
+              "模型端点不确定；已按相邻清晰状态保守定在 7.403s，原始响应与 7.403–7.503s 报告区间保留"
+            ],
+            "failure": null,
+            "cacheIdentity": {
+              "method": "formula-luna-binding-final/7",
+              "projectTaskScope": "project:45c03435-7251-462d-b3d2-e01803af646d",
+              "contentFingerprint": "sha256:cb8a5ca0875a728f18635c9bf900177d533e324189281cffbc50460584527608",
+              "videoStream": {
+                "startUs": 0,
+                "endUs": 8620000,
+                "durationUs": 8620000,
+                "frameRate": 59.97679814385151,
+                "variableFrameRate": false
+              },
+              "provider": {
+                "id": "gpt",
+                "model": "GPT-5-6-Luna-Standard",
+                "executionScope": "company"
+              },
+              "methods": {
+                "coarse": "luna-coarse/1",
+                "startReview": "luna-edge-review/1",
+                "endReview": "luna-edge-review/1",
+                "prompt": "luna-edge-prompt/4",
+                "sampling": "luna-boundary-sampling/1",
+                "motion": "luna-motion-block-ransac-partial-affine/1",
+                "parser": "luna-boundary-parser/6",
+                "asr": null
+              }
+            },
+            "bindingInputs": {
+              "method": "automatic-boundary-inputs/2",
+              "speechType": "non_speech",
+              "speechTypeSource": "manual",
+              "plannedLine": null,
+              "asrCleaningMethod": null,
+              "manualRangeRevision": null
+            }
+          }
+        },
+        "stale": false
+      },
+      {
+        "assetId": "29358b49-ae04-4f28-910c-64d10ffa7224",
+        "contentFingerprint": "sha256:8f57d9303f2d720d0ad3e345a8904ce7ece1227e830de9ed15bad35a51486e31",
+        "status": "online",
+        "available": true,
+        "sources": [
+          {
+            "bindingId": "a3c259ff-a1b6-447e-8fff-5a368239fb76",
+            "assetId": "29358b49-ae04-4f28-910c-64d10ffa7224",
+            "contentFingerprint": "sha256:8f57d9303f2d720d0ad3e345a8904ce7ece1227e830de9ed15bad35a51486e31",
+            "sourceId": "e5eef7a1-3676-4673-bcf4-b2416f93c18e",
+            "sourceKind": "linked",
+            "health": "healthy",
+            "sourceName": "S03.mp4",
+            "sourcePath": "S03.mp4",
+            "logicalCode": "S03",
+            "filenameCode": "S03",
+            "excluded": false,
+            "excludedReason": null,
+            "available": true,
+            "group": "",
+            "platforms": [],
+            "plannedLine": null,
+            "voiceOver": false,
+            "wide": false,
+            "wideExperience": false,
+            "speech": null,
+            "filename": {
+              "logicalCode": "S03",
+              "voLine": null,
+              "wide": false,
+              "wideExperience": false,
+              "group": "",
+              "platforms": [],
+              "excludedReason": null
+            },
+            "table": null,
+            "stale": false
+          }
+        ],
+        "codes": [
+          {
+            "logicalCode": "S03",
+            "defined": false,
+            "description": "",
+            "candidateAssetIds": [
+              "29358b49-ae04-4f28-910c-64d10ffa7224"
+            ],
+            "referencedBy": [],
+            "status": "available"
+          }
+        ],
+        "description": "镜头缓慢推进展示明亮客厅中的奶油色休闲椅、落地灯、收纳架和小狗。",
+        "descriptionOrigin": "ai",
+        "descriptionBasis": "video_frames",
+        "group": "",
+        "descriptionBindingId": "a3c259ff-a1b6-447e-8fff-5a368239fb76",
+        "descriptionProfileId": "1b3923a9-9d3b-48d8-8c40-3d24c63e9d01",
+        "category": "",
+        "sellingPoints": [
+          "奶油色软包椅面",
+          "宽大承托的靠背与扶手",
+          "黑色外壳搭配金属底座的整体造型"
+        ],
+        "actions": [
+          "镜头持续缓慢向前推进，展示客厅中的休闲椅及整体空间。"
+        ],
+        "speech": "no",
+        "voiceOver": false,
+        "voiceType": "no",
+        "voiceTypeSource": "manual",
+        "voiceOverOrigin": "manual",
+        "plannedLine": null,
+        "speechReference": null,
+        "wide": false,
+        "wideExperience": false,
+        "platforms": [],
+        "platformsOrigin": "source",
+        "detailsRevision": 1,
+        "usableInUs": 1920000,
+        "usableOutUs": 7800000,
+        "usableRangeOrigin": "automatic",
+        "range": null,
+        "rangeStatus": null,
+        "manualRangeIssue": null,
+        "analysis": {
+          "id": "6f64707b-b9d2-405a-8ba8-0ef0909b3477",
+          "durationUs": 9427528,
+          "usableInUs": 1920000,
+          "usableOutUs": 7800000,
+          "description": "镜头缓慢推进展示明亮客厅中的奶油色休闲椅、落地灯、收纳架和小狗。",
+          "action": {
+            "description": "镜头持续缓慢向前推进，展示客厅中的休闲椅及整体空间。",
+            "seen": true,
+            "kind": "continuous",
+            "startUs": 0,
+            "doneUs": null,
+            "endUs": 9427528,
+            "prepUs": null,
+            "reason": "从第1帧起画面就开始由门框遮挡的远景逐步向休闲椅推进，主体持续变大。",
+            "stepUs": 250000
+          },
+          "boundary": {
+            "status": "automatic",
+            "startUs": 1920000,
+            "endUs": 7800000,
+            "evidence": {
+              "startReason": "入点复核不确定，按不确定区间后侧的正式状态起点保守取段，作为正式起点",
+              "endReason": "出点复核未给稳定数值，按观察到的 formal 状态终点保守取段，再向内保留 1 秒",
+              "startEvidence": [
+                "Luna 粗定位"
+              ],
+              "endEvidence": [],
+              "usedAudioEvidence": true,
+              "reviewed": true
+            },
+            "raw": null,
+            "corrections": [
+              "模型端点不确定；已按相邻清晰状态保守定在 1.900s，原始响应与 1.700–1.900s 报告区间保留",
+              "模型端点未给出可精确到帧的数值；已按明确观察到的 formal 状态终点保守取 8.803s，原始响应保留",
+              "模型粗定位状态为 uncertain，范围仅作为临时候选；必须由入点/出点复核决定最终边界"
+            ],
+            "automaticFacts": {
+              "method": "luna-boundary-facts/1",
+              "status": "complete",
+              "route": "non_speech_visual_inset",
+              "durationUs": 8936667,
+              "coarseLocation": {
+                "status": "pending",
+                "method": "luna-coarse/1",
+                "rangeUs": {
+                  "startUs": 1000000,
+                  "endUs": 8936667
+                },
+                "rangeStatus": "uncertain",
+                "reference": {
+                  "kind": "coarse_location",
+                  "method": "luna-coarse/1",
+                  "cacheKey": "3e5ef393c6968193668f2ee74edfaeaac0bafe9f60e0d48a1890022cf355b349"
+                },
+                "message": "模型粗定位状态为 uncertain，范围仅作为临时候选；必须由入点/出点复核决定最终边界"
+              },
+              "startReview": {
+                "status": "complete",
+                "method": "luna-edge-review/1",
+                "windowUs": {
+                  "startUs": 0,
+                  "endUs": 3000000
+                },
+                "endpointUs": 1900000,
+                "uncertaintyUs": {
+                  "startUs": 1700000,
+                  "endUs": 1900000
+                },
+                "resolution": "bounded_uncertainty",
+                "reference": {
+                  "kind": "start_review",
+                  "method": "luna-edge-review/1",
+                  "cacheKey": "0d55452ce472b74d3d9ac1e5e01c0afa747f3cb3bc5256c7c7eeeb3cfda33401"
+                },
+                "message": "模型端点不确定；已按相邻清晰状态保守定在 1.900s，原始响应与 1.700–1.900s 报告区间保留"
+              },
+              "endReview": {
+                "status": "complete",
+                "method": "luna-edge-review/1",
+                "windowUs": {
+                  "startUs": 5900000,
+                  "endUs": 8936667
+                },
+                "endpointUs": 8803000,
+                "uncertaintyUs": {
+                  "startUs": 8803000,
+                  "endUs": 8903000
+                },
+                "resolution": "observed_formal_edge",
+                "reference": {
+                  "kind": "end_review",
+                  "method": "luna-edge-review/1",
+                  "cacheKey": "c8709369cba484c3d98d4191906b9738b363a4d938a7b44ef133362caed61812"
+                },
+                "message": "模型端点未给出可精确到帧的数值；已按明确观察到的 formal 状态终点保守取 8.803s，原始响应保留"
+              },
+              "reviewedRangeUs": {
+                "startUs": 1900000,
+                "endUs": 8803000
+              },
+              "asr": {
+                "status": "complete",
+                "reference": {
+                  "kind": "asr",
+                  "method": "source-speech-clean/1+volc-flash-asr/1",
+                  "cacheKey": "a79d6bd33a2333064b8da7cc7d21a0486f7be1b7f9fe882fc8d154ae7db65520"
+                },
+                "wordRangeUs": null,
+                "cleaned": null,
+                "message": null
+              },
+              "commands": {
+                "start": null,
+                "end": null
+              },
+              "edges": {
+                "start": {
+                  "source": "visual_review_inset",
+                  "status": "resolved",
+                  "basisUs": 1900000,
+                  "offsetUs": 0,
+                  "finalUs": 1900000,
+                  "reference": {
+                    "kind": "start_review",
+                    "method": "luna-edge-review/1",
+                    "cacheKey": "0d55452ce472b74d3d9ac1e5e01c0afa747f3cb3bc5256c7c7eeeb3cfda33401"
+                  },
+                  "reason": "入点复核不确定，按不确定区间后侧的正式状态起点保守取段，作为正式起点"
+                },
+                "end": {
+                  "source": "visual_review_inset",
+                  "status": "resolved",
+                  "basisUs": 8803000,
+                  "offsetUs": -1000000,
+                  "finalUs": 7803000,
+                  "reference": {
+                    "kind": "end_review",
+                    "method": "luna-edge-review/1",
+                    "cacheKey": "c8709369cba484c3d98d4191906b9738b363a4d938a7b44ef133362caed61812"
+                  },
+                  "reason": "出点复核未给稳定数值，按观察到的 formal 状态终点保守取段，再向内保留 1 秒"
+                }
+              },
+              "finalRangeUs": {
+                "startUs": 1900000,
+                "endUs": 7803000
+              },
+              "renderRangeUs": {
+                "startUs": 1920000,
+                "endUs": 7800000
+              },
+              "audio": {
+                "status": "transcribed",
+                "checked": true,
+                "reference": {
+                  "kind": "asr",
+                  "method": "source-speech-clean/1+volc-flash-asr/1",
+                  "cacheKey": "a79d6bd33a2333064b8da7cc7d21a0486f7be1b7f9fe882fc8d154ae7db65520"
+                },
+                "message": "已识别声音"
+              },
+              "pendingReasons": [],
+              "warnings": [
+                "模型端点不确定；已按相邻清晰状态保守定在 1.900s，原始响应与 1.700–1.900s 报告区间保留",
+                "模型端点未给出可精确到帧的数值；已按明确观察到的 formal 状态终点保守取 8.803s，原始响应保留",
+                "模型粗定位状态为 uncertain，范围仅作为临时候选；必须由入点/出点复核决定最终边界"
+              ],
+              "failure": null,
+              "cacheIdentity": {
+                "method": "formula-luna-binding-final/7",
+                "projectTaskScope": "project:45c03435-7251-462d-b3d2-e01803af646d",
+                "contentFingerprint": "sha256:8f57d9303f2d720d0ad3e345a8904ce7ece1227e830de9ed15bad35a51486e31",
+                "videoStream": {
+                  "startUs": 0,
+                  "endUs": 8936667,
+                  "durationUs": 8936667,
+                  "frameRate": 59.977620290936215,
+                  "variableFrameRate": false
+                },
+                "provider": {
+                  "id": "gpt",
+                  "model": "GPT-5-6-Luna-Standard",
+                  "executionScope": "company"
+                },
+                "methods": {
+                  "coarse": "luna-coarse/1",
+                  "startReview": "luna-edge-review/1",
+                  "endReview": "luna-edge-review/1",
+                  "prompt": "luna-edge-prompt/4",
+                  "sampling": "luna-boundary-sampling/1",
+                  "motion": "luna-motion-block-ransac-partial-affine/1",
+                  "parser": "luna-boundary-parser/6",
+                  "asr": "source-speech-clean/1+volc-flash-asr/1"
+                }
+              },
+              "bindingInputs": {
+                "method": "automatic-boundary-inputs/2",
+                "speechType": "non_speech",
+                "speechTypeSource": "manual",
+                "plannedLine": null,
+                "asrCleaningMethod": null,
+                "manualRangeRevision": null
+              }
+            }
+          },
+          "boundaryVersion": "luna_boundary_facts",
+          "boundaryIssues": [],
+          "legacy": false,
+          "coverFrameTimesUs": [
+            7000000,
+            8250000
+          ]
+        },
+        "folders": [
+          "atmosphere_opening",
+          "atmosphere_ending"
+        ],
+        "foldersRevision": 1,
+        "foldersOrigin": "ai",
+        "classification": {
+          "status": "assigned",
+          "folders": [
+            "atmosphere_opening",
+            "atmosphere_ending"
+          ],
+          "rejected": [],
+          "reason": null,
+          "method": "folders/2",
+          "source": "vision",
+          "analysisId": "6f64707b-b9d2-405a-8ba8-0ef0909b3477",
+          "provider": {
+            "id": "gpt",
+            "name": "GPT / OpenAI",
+            "model": "GPT-5-6-Luna-Standard"
+          },
+          "updatedAt": "2026-11-17T16:59:42.050Z"
+        },
+        "needsModel": false,
+        "automaticBoundary": {
+          "status": "automatic",
+          "startUs": 1920000,
+          "endUs": 7800000,
+          "evidence": {
+            "startReason": "入点复核不确定，按不确定区间后侧的正式状态起点保守取段，作为正式起点",
+            "endReason": "出点复核未给稳定数值，按观察到的 formal 状态终点保守取段，再向内保留 1 秒",
+            "startEvidence": [
+              "Luna 粗定位"
+            ],
+            "endEvidence": [],
+            "usedAudioEvidence": true,
+            "reviewed": true
+          },
+          "raw": null,
+          "corrections": [
+            "模型端点不确定；已按相邻清晰状态保守定在 1.900s，原始响应与 1.700–1.900s 报告区间保留",
+            "模型端点未给出可精确到帧的数值；已按明确观察到的 formal 状态终点保守取 8.803s，原始响应保留",
+            "模型粗定位状态为 uncertain，范围仅作为临时候选；必须由入点/出点复核决定最终边界"
+          ],
+          "automaticFacts": {
+            "method": "luna-boundary-facts/1",
+            "status": "complete",
+            "route": "non_speech_visual_inset",
+            "durationUs": 8936667,
+            "coarseLocation": {
+              "status": "pending",
+              "method": "luna-coarse/1",
+              "rangeUs": {
+                "startUs": 1000000,
+                "endUs": 8936667
+              },
+              "rangeStatus": "uncertain",
+              "reference": {
+                "kind": "coarse_location",
+                "method": "luna-coarse/1",
+                "cacheKey": "3e5ef393c6968193668f2ee74edfaeaac0bafe9f60e0d48a1890022cf355b349"
+              },
+              "message": "模型粗定位状态为 uncertain，范围仅作为临时候选；必须由入点/出点复核决定最终边界"
+            },
+            "startReview": {
+              "status": "complete",
+              "method": "luna-edge-review/1",
+              "windowUs": {
+                "startUs": 0,
+                "endUs": 3000000
+              },
+              "endpointUs": 1900000,
+              "uncertaintyUs": {
+                "startUs": 1700000,
+                "endUs": 1900000
+              },
+              "resolution": "bounded_uncertainty",
+              "reference": {
+                "kind": "start_review",
+                "method": "luna-edge-review/1",
+                "cacheKey": "0d55452ce472b74d3d9ac1e5e01c0afa747f3cb3bc5256c7c7eeeb3cfda33401"
+              },
+              "message": "模型端点不确定；已按相邻清晰状态保守定在 1.900s，原始响应与 1.700–1.900s 报告区间保留"
+            },
+            "endReview": {
+              "status": "complete",
+              "method": "luna-edge-review/1",
+              "windowUs": {
+                "startUs": 5900000,
+                "endUs": 8936667
+              },
+              "endpointUs": 8803000,
+              "uncertaintyUs": {
+                "startUs": 8803000,
+                "endUs": 8903000
+              },
+              "resolution": "observed_formal_edge",
+              "reference": {
+                "kind": "end_review",
+                "method": "luna-edge-review/1",
+                "cacheKey": "c8709369cba484c3d98d4191906b9738b363a4d938a7b44ef133362caed61812"
+              },
+              "message": "模型端点未给出可精确到帧的数值；已按明确观察到的 formal 状态终点保守取 8.803s，原始响应保留"
+            },
+            "reviewedRangeUs": {
+              "startUs": 1900000,
+              "endUs": 8803000
+            },
+            "asr": {
+              "status": "complete",
+              "reference": {
+                "kind": "asr",
+                "method": "source-speech-clean/1+volc-flash-asr/1",
+                "cacheKey": "a79d6bd33a2333064b8da7cc7d21a0486f7be1b7f9fe882fc8d154ae7db65520"
+              },
+              "wordRangeUs": null,
+              "cleaned": null,
+              "message": null
+            },
+            "commands": {
+              "start": null,
+              "end": null
+            },
+            "edges": {
+              "start": {
+                "source": "visual_review_inset",
+                "status": "resolved",
+                "basisUs": 1900000,
+                "offsetUs": 0,
+                "finalUs": 1900000,
+                "reference": {
+                  "kind": "start_review",
+                  "method": "luna-edge-review/1",
+                  "cacheKey": "0d55452ce472b74d3d9ac1e5e01c0afa747f3cb3bc5256c7c7eeeb3cfda33401"
+                },
+                "reason": "入点复核不确定，按不确定区间后侧的正式状态起点保守取段，作为正式起点"
+              },
+              "end": {
+                "source": "visual_review_inset",
+                "status": "resolved",
+                "basisUs": 8803000,
+                "offsetUs": -1000000,
+                "finalUs": 7803000,
+                "reference": {
+                  "kind": "end_review",
+                  "method": "luna-edge-review/1",
+                  "cacheKey": "c8709369cba484c3d98d4191906b9738b363a4d938a7b44ef133362caed61812"
+                },
+                "reason": "出点复核未给稳定数值，按观察到的 formal 状态终点保守取段，再向内保留 1 秒"
+              }
+            },
+            "finalRangeUs": {
+              "startUs": 1900000,
+              "endUs": 7803000
+            },
+            "renderRangeUs": {
+              "startUs": 1920000,
+              "endUs": 7800000
+            },
+            "audio": {
+              "status": "transcribed",
+              "checked": true,
+              "reference": {
+                "kind": "asr",
+                "method": "source-speech-clean/1+volc-flash-asr/1",
+                "cacheKey": "a79d6bd33a2333064b8da7cc7d21a0486f7be1b7f9fe882fc8d154ae7db65520"
+              },
+              "message": "已识别声音"
+            },
+            "pendingReasons": [],
+            "warnings": [
+              "模型端点不确定；已按相邻清晰状态保守定在 1.900s，原始响应与 1.700–1.900s 报告区间保留",
+              "模型端点未给出可精确到帧的数值；已按明确观察到的 formal 状态终点保守取 8.803s，原始响应保留",
+              "模型粗定位状态为 uncertain，范围仅作为临时候选；必须由入点/出点复核决定最终边界"
+            ],
+            "failure": null,
+            "cacheIdentity": {
+              "method": "formula-luna-binding-final/7",
+              "projectTaskScope": "project:45c03435-7251-462d-b3d2-e01803af646d",
+              "contentFingerprint": "sha256:8f57d9303f2d720d0ad3e345a8904ce7ece1227e830de9ed15bad35a51486e31",
+              "videoStream": {
+                "startUs": 0,
+                "endUs": 8936667,
+                "durationUs": 8936667,
+                "frameRate": 59.977620290936215,
+                "variableFrameRate": false
+              },
+              "provider": {
+                "id": "gpt",
+                "model": "GPT-5-6-Luna-Standard",
+                "executionScope": "company"
+              },
+              "methods": {
+                "coarse": "luna-coarse/1",
+                "startReview": "luna-edge-review/1",
+                "endReview": "luna-edge-review/1",
+                "prompt": "luna-edge-prompt/4",
+                "sampling": "luna-boundary-sampling/1",
+                "motion": "luna-motion-block-ransac-partial-affine/1",
+                "parser": "luna-boundary-parser/6",
+                "asr": "source-speech-clean/1+volc-flash-asr/1"
+              }
+            },
+            "bindingInputs": {
+              "method": "automatic-boundary-inputs/2",
+              "speechType": "non_speech",
+              "speechTypeSource": "manual",
+              "plannedLine": null,
+              "asrCleaningMethod": null,
+              "manualRangeRevision": null
+            }
+          }
+        },
+        "stale": false
+      },
+      {
+        "assetId": "e3c57542-297f-4e7d-94e8-2b6653632d26",
+        "contentFingerprint": "sha256:e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e",
+        "status": "online",
+        "available": true,
+        "sources": [
+          {
+            "bindingId": "d0d63799-eef3-4318-807f-0534e60fe999",
+            "assetId": "e3c57542-297f-4e7d-94e8-2b6653632d26",
+            "contentFingerprint": "sha256:e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e",
+            "sourceId": "800280a0-5b60-47c4-8e4a-38681da3f406",
+            "sourceKind": "linked",
+            "health": "healthy",
+            "sourceName": "S04.mp4",
+            "sourcePath": "S04.mp4",
+            "logicalCode": "S04",
+            "filenameCode": "S04",
+            "excluded": false,
+            "excludedReason": null,
+            "available": true,
+            "group": "",
+            "platforms": [],
+            "plannedLine": null,
+            "voiceOver": false,
+            "wide": false,
+            "wideExperience": false,
+            "speech": null,
+            "filename": {
+              "logicalCode": "S04",
+              "voLine": null,
+              "wide": false,
+              "wideExperience": false,
+              "group": "",
+              "platforms": [],
+              "excludedReason": null
+            },
+            "table": null,
+            "stale": false
+          }
+        ],
+        "codes": [
+          {
+            "logicalCode": "S04",
+            "defined": false,
+            "description": "",
+            "candidateAssetIds": [
+              "e3c57542-297f-4e7d-94e8-2b6653632d26"
+            ],
+            "referencedBy": [],
+            "status": "available"
+          }
+        ],
+        "description": "镜头缓慢推进展示客厅中的米白色软包休闲椅及整体家居氛围。",
+        "descriptionOrigin": "ai",
+        "descriptionBasis": "video_frames",
+        "group": "",
+        "descriptionBindingId": "d0d63799-eef3-4318-807f-0534e60fe999",
+        "descriptionProfileId": "4b110027-0d0e-4dba-adc7-d95492c1e243",
+        "category": "",
+        "sellingPoints": [
+          "米白色软包材质",
+          "宽大厚实的坐垫、靠背和扶手",
+          "黑色椅身搭配金属底座"
+        ],
+        "actions": [
+          "镜头持续缓慢推进，逐渐突出展示米白色休闲椅。"
+        ],
+        "speech": "no",
+        "voiceOver": false,
+        "voiceType": "no",
+        "voiceTypeSource": "manual",
+        "voiceOverOrigin": "manual",
+        "plannedLine": null,
+        "speechReference": null,
+        "wide": false,
+        "wideExperience": false,
+        "platforms": [],
+        "platformsOrigin": "source",
+        "detailsRevision": 1,
+        "usableInUs": 1200000,
+        "usableOutUs": 5280000,
+        "usableRangeOrigin": "automatic",
+        "range": null,
+        "rangeStatus": null,
+        "manualRangeIssue": null,
+        "analysis": {
+          "id": "946d2bba-aeef-4a96-a594-587cae23c31c",
+          "durationUs": 7287256,
+          "usableInUs": 1200000,
+          "usableOutUs": 5280000,
+          "description": "镜头缓慢推进展示客厅中的米白色软包休闲椅及整体家居氛围。",
+          "action": {
+            "description": "镜头持续缓慢推进，逐渐突出展示米白色休闲椅。",
+            "seen": true,
+            "kind": "continuous",
+            "startUs": 0,
+            "doneUs": null,
+            "endUs": 7287256,
+            "prepUs": null,
+            "reason": "从第1张开始画面已在展示产品，随后取景范围持续缩小、休闲椅逐渐变大。",
+            "stepUs": 250000
+          },
+          "boundary": {
+            "status": "automatic",
+            "startUs": 1200000,
+            "endUs": 5280000,
+            "evidence": {
+              "startReason": "入点复核不确定，按不确定区间后侧的正式状态起点保守取段，作为正式起点",
+              "endReason": "出点复核不确定，按不确定区间前侧的正式状态终点保守取段，再向内保留 1 秒",
+              "startEvidence": [
+                "Luna 粗定位"
+              ],
+              "endEvidence": [],
+              "usedAudioEvidence": true,
+              "reviewed": true
+            },
+            "raw": null,
+            "corrections": [
+              "模型端点不确定；已按相邻清晰状态保守定在 1.200s，原始响应与 1.100–1.200s 报告区间保留",
+              "模型端点不确定；已按相邻清晰状态保守定在 6.303s，原始响应与 6.303–6.403s 报告区间保留"
+            ],
+            "automaticFacts": {
+              "method": "luna-boundary-facts/1",
+              "status": "complete",
+              "route": "non_speech_visual_inset",
+              "durationUs": 6803333,
+              "coarseLocation": {
+                "status": "complete",
+                "method": "luna-coarse/1",
+                "rangeUs": {
+                  "startUs": 0,
+                  "endUs": 6803333
+                },
+                "rangeStatus": "confident",
+                "reference": {
+                  "kind": "coarse_location",
+                  "method": "luna-coarse/1",
+                  "cacheKey": "3239013912ff01528d621b9ae8c1234129684ab94e3fd1569e977ce4bcc7f88f"
+                },
+                "message": null
+              },
+              "startReview": {
+                "status": "complete",
+                "method": "luna-edge-review/1",
+                "windowUs": {
+                  "startUs": 0,
+                  "endUs": 3000000
+                },
+                "endpointUs": 1200000,
+                "uncertaintyUs": {
+                  "startUs": 1100000,
+                  "endUs": 1200000
+                },
+                "resolution": "bounded_uncertainty",
+                "reference": {
+                  "kind": "start_review",
+                  "method": "luna-edge-review/1",
+                  "cacheKey": "65ec857c6d960d5b70b117bf618be72f898928c47874718b4dfb9ad3b4650484"
+                },
+                "message": "模型端点不确定；已按相邻清晰状态保守定在 1.200s，原始响应与 1.100–1.200s 报告区间保留"
+              },
+              "endReview": {
+                "status": "complete",
+                "method": "luna-edge-review/1",
+                "windowUs": {
+                  "startUs": 3800000,
+                  "endUs": 6803333
+                },
+                "endpointUs": 6303000,
+                "uncertaintyUs": {
+                  "startUs": 6303000,
+                  "endUs": 6403000
+                },
+                "resolution": "bounded_uncertainty",
+                "reference": {
+                  "kind": "end_review",
+                  "method": "luna-edge-review/1",
+                  "cacheKey": "7321bf49b4a53e2165c7d1bc9a24f8ed9d4f8dd6e171f35ed3a81f732916840b"
+                },
+                "message": "模型端点不确定；已按相邻清晰状态保守定在 6.303s，原始响应与 6.303–6.403s 报告区间保留"
+              },
+              "reviewedRangeUs": {
+                "startUs": 1200000,
+                "endUs": 6303000
+              },
+              "asr": {
+                "status": "complete",
+                "reference": null,
+                "wordRangeUs": null,
+                "cleaned": null,
+                "message": "已检查声音，未检测到人声"
+              },
+              "commands": {
+                "start": null,
+                "end": null
+              },
+              "edges": {
+                "start": {
+                  "source": "visual_review_inset",
+                  "status": "resolved",
+                  "basisUs": 1200000,
+                  "offsetUs": 0,
+                  "finalUs": 1200000,
+                  "reference": {
+                    "kind": "start_review",
+                    "method": "luna-edge-review/1",
+                    "cacheKey": "65ec857c6d960d5b70b117bf618be72f898928c47874718b4dfb9ad3b4650484"
+                  },
+                  "reason": "入点复核不确定，按不确定区间后侧的正式状态起点保守取段，作为正式起点"
+                },
+                "end": {
+                  "source": "visual_review_inset",
+                  "status": "resolved",
+                  "basisUs": 6303000,
+                  "offsetUs": -1000000,
+                  "finalUs": 5303000,
+                  "reference": {
+                    "kind": "end_review",
+                    "method": "luna-edge-review/1",
+                    "cacheKey": "7321bf49b4a53e2165c7d1bc9a24f8ed9d4f8dd6e171f35ed3a81f732916840b"
+                  },
+                  "reason": "出点复核不确定，按不确定区间前侧的正式状态终点保守取段，再向内保留 1 秒"
+                }
+              },
+              "finalRangeUs": {
+                "startUs": 1200000,
+                "endUs": 5303000
+              },
+              "renderRangeUs": {
+                "startUs": 1200000,
+                "endUs": 5280000
+              },
+              "audio": {
+                "status": "no_speech",
+                "checked": true,
+                "reference": null,
+                "message": "已检查声音，未检测到人声"
+              },
+              "pendingReasons": [],
+              "warnings": [
+                "模型端点不确定；已按相邻清晰状态保守定在 1.200s，原始响应与 1.100–1.200s 报告区间保留",
+                "模型端点不确定；已按相邻清晰状态保守定在 6.303s，原始响应与 6.303–6.403s 报告区间保留"
+              ],
+              "failure": null,
+              "cacheIdentity": {
+                "method": "formula-luna-binding-final/7",
+                "projectTaskScope": "project:45c03435-7251-462d-b3d2-e01803af646d",
+                "contentFingerprint": "sha256:e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e",
+                "videoStream": {
+                  "startUs": 0,
+                  "endUs": 6803333,
+                  "durationUs": 6803333,
+                  "frameRate": 59.97060264576188,
+                  "variableFrameRate": false
+                },
+                "provider": {
+                  "id": "gpt",
+                  "model": "GPT-5-6-Luna-Standard",
+                  "executionScope": "company"
+                },
+                "methods": {
+                  "coarse": "luna-coarse/1",
+                  "startReview": "luna-edge-review/1",
+                  "endReview": "luna-edge-review/1",
+                  "prompt": "luna-edge-prompt/4",
+                  "sampling": "luna-boundary-sampling/1",
+                  "motion": "luna-motion-block-ransac-partial-affine/1",
+                  "parser": "luna-boundary-parser/6",
+                  "asr": null
+                }
+              },
+              "bindingInputs": {
+                "method": "automatic-boundary-inputs/2",
+                "speechType": "non_speech",
+                "speechTypeSource": "manual",
+                "plannedLine": null,
+                "asrCleaningMethod": null,
+                "manualRangeRevision": null
+              }
+            }
+          },
+          "boundaryVersion": "luna_boundary_facts",
+          "boundaryIssues": [],
+          "legacy": false,
+          "coverFrameTimesUs": [
+            3250000,
+            4250000,
+            5250000
+          ]
+        },
+        "folders": [
+          "atmosphere_opening"
+        ],
+        "foldersRevision": 1,
+        "foldersOrigin": "ai",
+        "classification": {
+          "status": "assigned",
+          "folders": [
+            "atmosphere_opening"
+          ],
+          "rejected": [],
+          "reason": null,
+          "method": "folders/2",
+          "source": "vision",
+          "analysisId": "946d2bba-aeef-4a96-a594-587cae23c31c",
+          "provider": {
+            "id": "gpt",
+            "name": "GPT / OpenAI",
+            "model": "GPT-5-6-Luna-Standard"
+          },
+          "updatedAt": "2026-11-17T16:59:39.161Z"
+        },
+        "needsModel": false,
+        "automaticBoundary": {
+          "status": "automatic",
+          "startUs": 1200000,
+          "endUs": 5280000,
+          "evidence": {
+            "startReason": "入点复核不确定，按不确定区间后侧的正式状态起点保守取段，作为正式起点",
+            "endReason": "出点复核不确定，按不确定区间前侧的正式状态终点保守取段，再向内保留 1 秒",
+            "startEvidence": [
+              "Luna 粗定位"
+            ],
+            "endEvidence": [],
+            "usedAudioEvidence": true,
+            "reviewed": true
+          },
+          "raw": null,
+          "corrections": [
+            "模型端点不确定；已按相邻清晰状态保守定在 1.200s，原始响应与 1.100–1.200s 报告区间保留",
+            "模型端点不确定；已按相邻清晰状态保守定在 6.303s，原始响应与 6.303–6.403s 报告区间保留"
+          ],
+          "automaticFacts": {
+            "method": "luna-boundary-facts/1",
+            "status": "complete",
+            "route": "non_speech_visual_inset",
+            "durationUs": 6803333,
+            "coarseLocation": {
+              "status": "complete",
+              "method": "luna-coarse/1",
+              "rangeUs": {
+                "startUs": 0,
+                "endUs": 6803333
+              },
+              "rangeStatus": "confident",
+              "reference": {
+                "kind": "coarse_location",
+                "method": "luna-coarse/1",
+                "cacheKey": "3239013912ff01528d621b9ae8c1234129684ab94e3fd1569e977ce4bcc7f88f"
+              },
+              "message": null
+            },
+            "startReview": {
+              "status": "complete",
+              "method": "luna-edge-review/1",
+              "windowUs": {
+                "startUs": 0,
+                "endUs": 3000000
+              },
+              "endpointUs": 1200000,
+              "uncertaintyUs": {
+                "startUs": 1100000,
+                "endUs": 1200000
+              },
+              "resolution": "bounded_uncertainty",
+              "reference": {
+                "kind": "start_review",
+                "method": "luna-edge-review/1",
+                "cacheKey": "65ec857c6d960d5b70b117bf618be72f898928c47874718b4dfb9ad3b4650484"
+              },
+              "message": "模型端点不确定；已按相邻清晰状态保守定在 1.200s，原始响应与 1.100–1.200s 报告区间保留"
+            },
+            "endReview": {
+              "status": "complete",
+              "method": "luna-edge-review/1",
+              "windowUs": {
+                "startUs": 3800000,
+                "endUs": 6803333
+              },
+              "endpointUs": 6303000,
+              "uncertaintyUs": {
+                "startUs": 6303000,
+                "endUs": 6403000
+              },
+              "resolution": "bounded_uncertainty",
+              "reference": {
+                "kind": "end_review",
+                "method": "luna-edge-review/1",
+                "cacheKey": "7321bf49b4a53e2165c7d1bc9a24f8ed9d4f8dd6e171f35ed3a81f732916840b"
+              },
+              "message": "模型端点不确定；已按相邻清晰状态保守定在 6.303s，原始响应与 6.303–6.403s 报告区间保留"
+            },
+            "reviewedRangeUs": {
+              "startUs": 1200000,
+              "endUs": 6303000
+            },
+            "asr": {
+              "status": "complete",
+              "reference": null,
+              "wordRangeUs": null,
+              "cleaned": null,
+              "message": "已检查声音，未检测到人声"
+            },
+            "commands": {
+              "start": null,
+              "end": null
+            },
+            "edges": {
+              "start": {
+                "source": "visual_review_inset",
+                "status": "resolved",
+                "basisUs": 1200000,
+                "offsetUs": 0,
+                "finalUs": 1200000,
+                "reference": {
+                  "kind": "start_review",
+                  "method": "luna-edge-review/1",
+                  "cacheKey": "65ec857c6d960d5b70b117bf618be72f898928c47874718b4dfb9ad3b4650484"
+                },
+                "reason": "入点复核不确定，按不确定区间后侧的正式状态起点保守取段，作为正式起点"
+              },
+              "end": {
+                "source": "visual_review_inset",
+                "status": "resolved",
+                "basisUs": 6303000,
+                "offsetUs": -1000000,
+                "finalUs": 5303000,
+                "reference": {
+                  "kind": "end_review",
+                  "method": "luna-edge-review/1",
+                  "cacheKey": "7321bf49b4a53e2165c7d1bc9a24f8ed9d4f8dd6e171f35ed3a81f732916840b"
+                },
+                "reason": "出点复核不确定，按不确定区间前侧的正式状态终点保守取段，再向内保留 1 秒"
+              }
+            },
+            "finalRangeUs": {
+              "startUs": 1200000,
+              "endUs": 5303000
+            },
+            "renderRangeUs": {
+              "startUs": 1200000,
+              "endUs": 5280000
+            },
+            "audio": {
+              "status": "no_speech",
+              "checked": true,
+              "reference": null,
+              "message": "已检查声音，未检测到人声"
+            },
+            "pendingReasons": [],
+            "warnings": [
+              "模型端点不确定；已按相邻清晰状态保守定在 1.200s，原始响应与 1.100–1.200s 报告区间保留",
+              "模型端点不确定；已按相邻清晰状态保守定在 6.303s，原始响应与 6.303–6.403s 报告区间保留"
+            ],
+            "failure": null,
+            "cacheIdentity": {
+              "method": "formula-luna-binding-final/7",
+              "projectTaskScope": "project:45c03435-7251-462d-b3d2-e01803af646d",
+              "contentFingerprint": "sha256:e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e",
+              "videoStream": {
+                "startUs": 0,
+                "endUs": 6803333,
+                "durationUs": 6803333,
+                "frameRate": 59.97060264576188,
+                "variableFrameRate": false
+              },
+              "provider": {
+                "id": "gpt",
+                "model": "GPT-5-6-Luna-Standard",
+                "executionScope": "company"
+              },
+              "methods": {
+                "coarse": "luna-coarse/1",
+                "startReview": "luna-edge-review/1",
+                "endReview": "luna-edge-review/1",
+                "prompt": "luna-edge-prompt/4",
+                "sampling": "luna-boundary-sampling/1",
+                "motion": "luna-motion-block-ransac-partial-affine/1",
+                "parser": "luna-boundary-parser/6",
+                "asr": null
+              }
+            },
+            "bindingInputs": {
+              "method": "automatic-boundary-inputs/2",
+              "speechType": "non_speech",
+              "speechTypeSource": "manual",
+              "plannedLine": null,
+              "asrCleaningMethod": null,
+              "manualRangeRevision": null
+            }
+          }
+        },
+        "stale": false
+      },
+      {
+        "assetId": "958f1710-df50-47af-ada7-968fbd2725d6",
+        "contentFingerprint": "sha256:2e2250d6bc978da739c4c8f33faf190edb96e80329c8a62747775c2ef56a29da",
+        "status": "online",
+        "available": true,
+        "sources": [
+          {
+            "bindingId": "26ea11a5-a688-48c9-a47b-68813a400fc8",
+            "assetId": "958f1710-df50-47af-ada7-968fbd2725d6",
+            "contentFingerprint": "sha256:2e2250d6bc978da739c4c8f33faf190edb96e80329c8a62747775c2ef56a29da",
+            "sourceId": "f51d263d-8c2d-4f94-a489-0cb7a4238629",
+            "sourceKind": "linked",
+            "health": "healthy",
+            "sourceName": "S05.mp4",
+            "sourcePath": "S05.mp4",
+            "logicalCode": "S05",
+            "filenameCode": "S05",
+            "excluded": false,
+            "excludedReason": null,
+            "available": true,
+            "group": "",
+            "platforms": [],
+            "plannedLine": null,
+            "voiceOver": true,
+            "wide": false,
+            "wideExperience": false,
+            "speech": {
+              "text": "这沙发啊看着像一万块的其实你猜多少钱",
+              "plannedLine": null,
+              "inUs": 2510000,
+              "outUs": 6310000,
+              "durationUs": 7680000,
+              "hasAudio": true,
+              "voiceType": "yes",
+              "voiceTypeSource": "manual",
+              "referenceSource": "source_speech",
+              "status": "transcribed",
+              "message": null
+            },
+            "filename": {
+              "logicalCode": "S05",
+              "voLine": null,
+              "wide": false,
+              "wideExperience": false,
+              "group": "",
+              "platforms": [],
+              "excludedReason": null
+            },
+            "table": null,
+            "stale": false
+          }
+        ],
+        "codes": [
+          {
+            "logicalCode": "S05",
+            "defined": false,
+            "description": "",
+            "candidateAssetIds": [
+              "958f1710-df50-47af-ada7-968fbd2725d6"
+            ],
+            "referencedBy": [],
+            "status": "available"
+          }
+        ],
+        "description": "一名女性站在客厅黑色沙发前面向镜头讲解，并配合手势表达，最后向前走动。",
+        "descriptionOrigin": "ai",
+        "descriptionBasis": "video_frames",
+        "group": "",
+        "descriptionBindingId": "26ea11a5-a688-48c9-a47b-68813a400fc8",
+        "descriptionProfileId": "e4a2f83c-ba13-4dbb-ab3e-84f218f43fdd",
+        "category": "",
+        "sellingPoints": [],
+        "actions": [
+          "女性面向镜头持续口播并配合手势介绍沙发。"
+        ],
+        "speech": "yes",
+        "voiceOver": true,
+        "voiceType": "yes",
+        "voiceTypeSource": "manual",
+        "voiceOverOrigin": "manual",
+        "plannedLine": null,
+        "speechReference": {
+          "id": "231cf3df-579c-47a0-bde2-178a3dc5c296",
+          "assetId": "958f1710-df50-47af-ada7-968fbd2725d6",
+          "revision": 1,
+          "contentFingerprint": "sha256:2e2250d6bc978da739c4c8f33faf190edb96e80329c8a62747775c2ef56a29da",
+          "source": "source_speech",
+          "text": "这沙发啊看着像一万块的其实你猜多少钱",
+          "plannedLine": null,
+          "actualText": "这沙发啊看着像一万块的其实你猜多少钱",
+          "inUs": 2510000,
+          "outUs": 6310000,
+          "mediaDurationUs": 7680000,
+          "voiceStatus": "yes",
+          "speechCacheId": "ff703a7a-875a-479d-b1c8-1d9b12d09b24",
+          "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+          "algorithmVersion": "formula-material-speech-reference/1",
+          "createdAt": "2026-11-17T16:59:49.633Z"
+        },
+        "wide": false,
+        "wideExperience": false,
+        "platforms": [],
+        "platformsOrigin": "source",
+        "detailsRevision": 1,
+        "usableInUs": 2240000,
+        "usableOutUs": 6280000,
+        "usableRangeOrigin": "automatic",
+        "range": null,
+        "rangeStatus": null,
+        "manualRangeIssue": null,
+        "analysis": {
+          "id": "415c35ef-1584-42a9-9ee5-4b1aa8c172d7",
+          "durationUs": 7680000,
+          "usableInUs": 2240000,
+          "usableOutUs": 6280000,
+          "description": "一名女性站在客厅黑色沙发前面向镜头讲解，并配合手势表达，最后向前走动。",
+          "action": {
+            "description": "女性面向镜头持续口播并配合手势介绍沙发。",
+            "seen": true,
+            "kind": "continuous",
+            "startUs": 2500000,
+            "doneUs": null,
+            "endUs": 7125000,
+            "prepUs": [
+              0,
+              2250000
+            ],
+            "reason": "第11帧起人物张口并开始抬手做介绍手势，进入持续表达状态。",
+            "stepUs": 250000
+          },
+          "boundary": {
+            "status": "automatic",
+            "startUs": 2240000,
+            "endUs": 6280000,
+            "evidence": {
+              "startReason": "正式台词起点前保留 0.5 秒开场气口",
+              "endReason": "正式台词终点后保留 0.2 秒",
+              "startEvidence": [],
+              "endEvidence": [
+                "ASR 词级时间"
+              ],
+              "usedAudioEvidence": true,
+              "reviewed": false
+            },
+            "raw": null,
+            "corrections": [],
+            "automaticFacts": {
+              "method": "luna-boundary-facts/1",
+              "status": "complete",
+              "route": "speech_asr",
+              "durationUs": 7680000,
+              "coarseLocation": {
+                "status": "not_required",
+                "method": null,
+                "rangeUs": null,
+                "rangeStatus": null,
+                "reference": null,
+                "message": "当前分流不需要 Luna 视觉阶段"
+              },
+              "startReview": {
+                "status": "not_required",
+                "method": null,
+                "windowUs": null,
+                "endpointUs": null,
+                "reference": null,
+                "message": "开拍口令已确定入点"
+              },
+              "endReview": {
+                "status": "not_required",
+                "method": null,
+                "windowUs": null,
+                "endpointUs": null,
+                "reference": null,
+                "message": "停拍口令已确定出点"
+              },
+              "reviewedRangeUs": {
+                "startUs": 2710000,
+                "endUs": 6110000
+              },
+              "asr": {
+                "status": "complete",
+                "reference": {
+                  "kind": "asr",
+                  "method": "source-speech-clean/1+volc-flash-asr/1",
+                  "cacheKey": "7a724bf31e1a9998e36123b0304a6e6ff98d3288ec46e17e104597498f07ba56"
+                },
+                "wordRangeUs": {
+                  "startUs": 2710000,
+                  "endUs": 6110000
+                },
+                "cleaned": {
+                  "text": "这沙发啊看着像一万块的其实你猜多少钱",
+                  "wordRangeUs": {
+                    "startUs": 2710000,
+                    "endUs": 6110000
+                  },
+                  "removedHead": [
+                    "三二一开始"
+                  ],
+                  "removedTail": [
+                    "好",
+                    "OK"
+                  ],
+                  "headCutEndUs": 2150000,
+                  "tailCutStartUs": 6630000
+                },
+                "message": null
+              },
+              "commands": {
+                "start": null,
+                "end": null
+              },
+              "edges": {
+                "start": {
+                  "source": "asr_cleaned",
+                  "status": "resolved",
+                  "basisUs": 2710000,
+                  "offsetUs": 500000,
+                  "finalUs": 2210000,
+                  "reference": {
+                    "kind": "asr",
+                    "method": "source-speech-clean/1+volc-flash-asr/1",
+                    "cacheKey": "7a724bf31e1a9998e36123b0304a6e6ff98d3288ec46e17e104597498f07ba56"
+                  },
+                  "reason": "正式台词起点前保留 0.5 秒开场气口"
+                },
+                "end": {
+                  "source": "asr_cleaned",
+                  "status": "resolved",
+                  "basisUs": 6110000,
+                  "offsetUs": -200000,
+                  "finalUs": 6310000,
+                  "reference": {
+                    "kind": "asr",
+                    "method": "source-speech-clean/1+volc-flash-asr/1",
+                    "cacheKey": "7a724bf31e1a9998e36123b0304a6e6ff98d3288ec46e17e104597498f07ba56"
+                  },
+                  "reason": "正式台词终点后保留 0.2 秒"
+                }
+              },
+              "finalRangeUs": {
+                "startUs": 2210000,
+                "endUs": 6310000
+              },
+              "renderRangeUs": {
+                "startUs": 2240000,
+                "endUs": 6280000
+              },
+              "audio": {
+                "status": "transcribed",
+                "checked": true,
+                "reference": {
+                  "kind": "asr",
+                  "method": "source-speech-clean/1+volc-flash-asr/1",
+                  "cacheKey": "7a724bf31e1a9998e36123b0304a6e6ff98d3288ec46e17e104597498f07ba56"
+                },
+                "message": "已识别声音"
+              },
+              "pendingReasons": [],
+              "warnings": [],
+              "failure": null,
+              "cacheIdentity": {
+                "method": "formula-luna-binding-final/7",
+                "projectTaskScope": "project:45c03435-7251-462d-b3d2-e01803af646d",
+                "contentFingerprint": "sha256:2e2250d6bc978da739c4c8f33faf190edb96e80329c8a62747775c2ef56a29da",
+                "videoStream": {
+                  "startUs": 0,
+                  "endUs": 7680000,
+                  "durationUs": 7680000,
+                  "frameRate": 50,
+                  "variableFrameRate": null
+                },
+                "provider": {
+                  "id": "asr:volc-flash-asr/1",
+                  "model": "volc.seedasr.auc",
+                  "executionScope": "local"
+                },
+                "methods": {
+                  "coarse": null,
+                  "startReview": null,
+                  "endReview": null,
+                  "prompt": null,
+                  "sampling": null,
+                  "motion": null,
+                  "parser": null,
+                  "asr": "source-speech-clean/1+volc-flash-asr/1"
+                }
+              },
+              "bindingInputs": {
+                "method": "automatic-boundary-inputs/2",
+                "speechType": "speech",
+                "speechTypeSource": "manual",
+                "plannedLine": null,
+                "asrCleaningMethod": "source-speech-clean/1",
+                "manualRangeRevision": null
+              }
+            }
+          },
+          "boundaryVersion": "luna_boundary_facts",
+          "boundaryIssues": [],
+          "legacy": false,
+          "coverFrameTimesUs": [
+            0,
+            3500000,
+            6000000
+          ]
+        },
+        "folders": [
+          "speech_opening",
+          "atmosphere_opening"
+        ],
+        "foldersRevision": 1,
+        "foldersOrigin": "ai",
+        "classification": {
+          "status": "assigned",
+          "folders": [
+            "speech_opening",
+            "atmosphere_opening"
+          ],
+          "rejected": [],
+          "reason": null,
+          "method": "folders/2",
+          "source": "vision",
+          "analysisId": "415c35ef-1584-42a9-9ee5-4b1aa8c172d7",
+          "provider": {
+            "id": "gpt",
+            "name": "GPT / OpenAI",
+            "model": "GPT-5-6-Luna-Standard"
+          },
+          "updatedAt": "2026-11-17T16:59:59.620Z"
+        },
+        "needsModel": false,
+        "automaticBoundary": {
+          "status": "automatic",
+          "startUs": 2240000,
+          "endUs": 6280000,
+          "evidence": {
+            "startReason": "正式台词起点前保留 0.5 秒开场气口",
+            "endReason": "正式台词终点后保留 0.2 秒",
+            "startEvidence": [],
+            "endEvidence": [
+              "ASR 词级时间"
+            ],
+            "usedAudioEvidence": true,
+            "reviewed": false
+          },
+          "raw": null,
+          "corrections": [],
+          "automaticFacts": {
+            "method": "luna-boundary-facts/1",
+            "status": "complete",
+            "route": "speech_asr",
+            "durationUs": 7680000,
+            "coarseLocation": {
+              "status": "not_required",
+              "method": null,
+              "rangeUs": null,
+              "rangeStatus": null,
+              "reference": null,
+              "message": "当前分流不需要 Luna 视觉阶段"
+            },
+            "startReview": {
+              "status": "not_required",
+              "method": null,
+              "windowUs": null,
+              "endpointUs": null,
+              "reference": null,
+              "message": "开拍口令已确定入点"
+            },
+            "endReview": {
+              "status": "not_required",
+              "method": null,
+              "windowUs": null,
+              "endpointUs": null,
+              "reference": null,
+              "message": "停拍口令已确定出点"
+            },
+            "reviewedRangeUs": {
+              "startUs": 2710000,
+              "endUs": 6110000
+            },
+            "asr": {
+              "status": "complete",
+              "reference": {
+                "kind": "asr",
+                "method": "source-speech-clean/1+volc-flash-asr/1",
+                "cacheKey": "7a724bf31e1a9998e36123b0304a6e6ff98d3288ec46e17e104597498f07ba56"
+              },
+              "wordRangeUs": {
+                "startUs": 2710000,
+                "endUs": 6110000
+              },
+              "cleaned": {
+                "text": "这沙发啊看着像一万块的其实你猜多少钱",
+                "wordRangeUs": {
+                  "startUs": 2710000,
+                  "endUs": 6110000
+                },
+                "removedHead": [
+                  "三二一开始"
+                ],
+                "removedTail": [
+                  "好",
+                  "OK"
+                ],
+                "headCutEndUs": 2150000,
+                "tailCutStartUs": 6630000
+              },
+              "message": null
+            },
+            "commands": {
+              "start": null,
+              "end": null
+            },
+            "edges": {
+              "start": {
+                "source": "asr_cleaned",
+                "status": "resolved",
+                "basisUs": 2710000,
+                "offsetUs": 500000,
+                "finalUs": 2210000,
+                "reference": {
+                  "kind": "asr",
+                  "method": "source-speech-clean/1+volc-flash-asr/1",
+                  "cacheKey": "7a724bf31e1a9998e36123b0304a6e6ff98d3288ec46e17e104597498f07ba56"
+                },
+                "reason": "正式台词起点前保留 0.5 秒开场气口"
+              },
+              "end": {
+                "source": "asr_cleaned",
+                "status": "resolved",
+                "basisUs": 6110000,
+                "offsetUs": -200000,
+                "finalUs": 6310000,
+                "reference": {
+                  "kind": "asr",
+                  "method": "source-speech-clean/1+volc-flash-asr/1",
+                  "cacheKey": "7a724bf31e1a9998e36123b0304a6e6ff98d3288ec46e17e104597498f07ba56"
+                },
+                "reason": "正式台词终点后保留 0.2 秒"
+              }
+            },
+            "finalRangeUs": {
+              "startUs": 2210000,
+              "endUs": 6310000
+            },
+            "renderRangeUs": {
+              "startUs": 2240000,
+              "endUs": 6280000
+            },
+            "audio": {
+              "status": "transcribed",
+              "checked": true,
+              "reference": {
+                "kind": "asr",
+                "method": "source-speech-clean/1+volc-flash-asr/1",
+                "cacheKey": "7a724bf31e1a9998e36123b0304a6e6ff98d3288ec46e17e104597498f07ba56"
+              },
+              "message": "已识别声音"
+            },
+            "pendingReasons": [],
+            "warnings": [],
+            "failure": null,
+            "cacheIdentity": {
+              "method": "formula-luna-binding-final/7",
+              "projectTaskScope": "project:45c03435-7251-462d-b3d2-e01803af646d",
+              "contentFingerprint": "sha256:2e2250d6bc978da739c4c8f33faf190edb96e80329c8a62747775c2ef56a29da",
+              "videoStream": {
+                "startUs": 0,
+                "endUs": 7680000,
+                "durationUs": 7680000,
+                "frameRate": 50,
+                "variableFrameRate": null
+              },
+              "provider": {
+                "id": "asr:volc-flash-asr/1",
+                "model": "volc.seedasr.auc",
+                "executionScope": "local"
+              },
+              "methods": {
+                "coarse": null,
+                "startReview": null,
+                "endReview": null,
+                "prompt": null,
+                "sampling": null,
+                "motion": null,
+                "parser": null,
+                "asr": "source-speech-clean/1+volc-flash-asr/1"
+              }
+            },
+            "bindingInputs": {
+              "method": "automatic-boundary-inputs/2",
+              "speechType": "speech",
+              "speechTypeSource": "manual",
+              "plannedLine": null,
+              "asrCleaningMethod": "source-speech-clean/1",
+              "manualRangeRevision": null
+            }
+          }
+        },
+        "stale": false
+      },
+      {
+        "assetId": "dfd1e009-de10-4f0a-8a80-4af6ca04eb64",
+        "contentFingerprint": "sha256:de378ecf0138529ef209f875a816bea79510405ab071f7f83885c5d77e35024e",
+        "status": "online",
+        "available": true,
+        "sources": [
+          {
+            "bindingId": "820fc551-2585-43a0-b80e-0b60d21d565f",
+            "assetId": "dfd1e009-de10-4f0a-8a80-4af6ca04eb64",
+            "contentFingerprint": "sha256:de378ecf0138529ef209f875a816bea79510405ab071f7f83885c5d77e35024e",
+            "sourceId": "cc233931-0fe0-486d-9e56-29f892c3e0c6",
+            "sourceKind": "linked",
+            "health": "healthy",
+            "sourceName": "S06.mp4",
+            "sourcePath": "S06.mp4",
+            "logicalCode": "S06",
+            "filenameCode": "S06",
+            "excluded": false,
+            "excludedReason": null,
+            "available": true,
+            "group": "",
+            "platforms": [],
+            "plannedLine": null,
+            "voiceOver": true,
+            "wide": false,
+            "wideExperience": false,
+            "speech": {
+              "text": "买沙发踩过坑的先别划走",
+              "plannedLine": null,
+              "inUs": 2080000,
+              "outUs": 5120000,
+              "durationUs": 6720000,
+              "hasAudio": true,
+              "voiceType": "yes",
+              "voiceTypeSource": "manual",
+              "referenceSource": "source_speech",
+              "status": "transcribed",
+              "message": null
+            },
+            "filename": {
+              "logicalCode": "S06",
+              "voLine": null,
+              "wide": false,
+              "wideExperience": false,
+              "group": "",
+              "platforms": [],
+              "excludedReason": null
+            },
+            "table": null,
+            "stale": false
+          }
+        ],
+        "codes": [
+          {
+            "logicalCode": "S06",
+            "defined": false,
+            "description": "",
+            "candidateAssetIds": [
+              "dfd1e009-de10-4f0a-8a80-4af6ca04eb64"
+            ],
+            "referencedBy": [],
+            "status": "available"
+          }
+        ],
+        "description": "女性站在客厅沙发前正对镜头讲解，期间抬起食指进行强调。",
+        "descriptionOrigin": "ai",
+        "descriptionBasis": "video_frames",
+        "group": "",
+        "descriptionBindingId": "820fc551-2585-43a0-b80e-0b60d21d565f",
+        "descriptionProfileId": "0bc8cbc5-31f6-4172-8d18-d02df678bceb",
+        "category": "",
+        "sellingPoints": [],
+        "actions": [
+          "女性对镜讲解时抬起食指进行强调。"
+        ],
+        "speech": "yes",
+        "voiceOver": true,
+        "voiceType": "yes",
+        "voiceTypeSource": "manual",
+        "voiceOverOrigin": "manual",
+        "plannedLine": null,
+        "speechReference": {
+          "id": "59909591-1662-4283-9657-238cd6055377",
+          "assetId": "dfd1e009-de10-4f0a-8a80-4af6ca04eb64",
+          "revision": 1,
+          "contentFingerprint": "sha256:de378ecf0138529ef209f875a816bea79510405ab071f7f83885c5d77e35024e",
+          "source": "source_speech",
+          "text": "买沙发踩过坑的先别划走",
+          "plannedLine": null,
+          "actualText": "买沙发踩过坑的先别划走",
+          "inUs": 2080000,
+          "outUs": 5120000,
+          "mediaDurationUs": 6720000,
+          "voiceStatus": "yes",
+          "speechCacheId": "be3cdf81-d9c9-4f3f-b1f6-d48d06692662",
+          "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+          "algorithmVersion": "formula-material-speech-reference/1",
+          "createdAt": "2026-11-17T16:59:51.116Z"
+        },
+        "wide": false,
+        "wideExperience": false,
+        "platforms": [],
+        "platformsOrigin": "source",
+        "detailsRevision": 1,
+        "usableInUs": 1960000,
+        "usableOutUs": 5120000,
+        "usableRangeOrigin": "automatic",
+        "range": null,
+        "rangeStatus": null,
+        "manualRangeIssue": null,
+        "analysis": {
+          "id": "63db26ed-9877-4e12-b2e8-2373a21ba8d7",
+          "durationUs": 6720000,
+          "usableInUs": 1960000,
+          "usableOutUs": 5120000,
+          "description": "女性站在客厅沙发前正对镜头讲解，期间抬起食指进行强调。",
+          "action": {
+            "description": "女性对镜讲解时抬起食指进行强调。",
+            "seen": true,
+            "kind": "discrete",
+            "startUs": 4000000,
+            "doneUs": 4250000,
+            "endUs": 6720000,
+            "prepUs": [
+              0,
+              3750000
+            ],
+            "reason": "第17帧开始看到她的手从身前抬起并伸出食指，第18帧食指已抬至强调位置。",
+            "stepUs": 250000
+          },
+          "boundary": {
+            "status": "automatic",
+            "startUs": 1960000,
+            "endUs": 5120000,
+            "evidence": {
+              "startReason": "正式台词起点前保留 0.5 秒开场气口",
+              "endReason": "正式台词终点后保留 0.2 秒",
+              "startEvidence": [],
+              "endEvidence": [
+                "ASR 词级时间"
+              ],
+              "usedAudioEvidence": true,
+              "reviewed": false
+            },
+            "raw": null,
+            "corrections": [],
+            "automaticFacts": {
+              "method": "luna-boundary-facts/1",
+              "status": "complete",
+              "route": "speech_asr",
+              "durationUs": 6720000,
+              "coarseLocation": {
+                "status": "not_required",
+                "method": null,
+                "rangeUs": null,
+                "rangeStatus": null,
+                "reference": null,
+                "message": "当前分流不需要 Luna 视觉阶段"
+              },
+              "startReview": {
+                "status": "not_required",
+                "method": null,
+                "windowUs": null,
+                "endpointUs": null,
+                "reference": null,
+                "message": "开拍口令已确定入点"
+              },
+              "endReview": {
+                "status": "not_required",
+                "method": null,
+                "windowUs": null,
+                "endpointUs": null,
+                "reference": null,
+                "message": "停拍口令已确定出点"
+              },
+              "reviewedRangeUs": {
+                "startUs": 2280000,
+                "endUs": 4920000
+              },
+              "asr": {
+                "status": "complete",
+                "reference": {
+                  "kind": "asr",
+                  "method": "source-speech-clean/1+volc-flash-asr/1",
+                  "cacheKey": "5cee175b588d279d4e7e5b1af915ed2b61bb7ad7c77b63bfa56ee5025cb9751b"
+                },
+                "wordRangeUs": {
+                  "startUs": 2280000,
+                  "endUs": 4920000
+                },
+                "cleaned": {
+                  "text": "买沙发踩过坑的先别划走",
+                  "wordRangeUs": {
+                    "startUs": 2280000,
+                    "endUs": 4920000
+                  },
+                  "removedHead": [
+                    "三二一开始"
+                  ],
+                  "removedTail": [
+                    "OK"
+                  ],
+                  "headCutEndUs": 1960000,
+                  "tailCutStartUs": 6170000
+                },
+                "message": null
+              },
+              "commands": {
+                "start": null,
+                "end": null
+              },
+              "edges": {
+                "start": {
+                  "source": "asr_cleaned",
+                  "status": "resolved",
+                  "basisUs": 2280000,
+                  "offsetUs": 500000,
+                  "finalUs": 1960000,
+                  "reference": {
+                    "kind": "asr",
+                    "method": "source-speech-clean/1+volc-flash-asr/1",
+                    "cacheKey": "5cee175b588d279d4e7e5b1af915ed2b61bb7ad7c77b63bfa56ee5025cb9751b"
+                  },
+                  "reason": "正式台词起点前保留 0.5 秒开场气口"
+                },
+                "end": {
+                  "source": "asr_cleaned",
+                  "status": "resolved",
+                  "basisUs": 4920000,
+                  "offsetUs": -200000,
+                  "finalUs": 5120000,
+                  "reference": {
+                    "kind": "asr",
+                    "method": "source-speech-clean/1+volc-flash-asr/1",
+                    "cacheKey": "5cee175b588d279d4e7e5b1af915ed2b61bb7ad7c77b63bfa56ee5025cb9751b"
+                  },
+                  "reason": "正式台词终点后保留 0.2 秒"
+                }
+              },
+              "finalRangeUs": {
+                "startUs": 1960000,
+                "endUs": 5120000
+              },
+              "renderRangeUs": {
+                "startUs": 1960000,
+                "endUs": 5120000
+              },
+              "audio": {
+                "status": "transcribed",
+                "checked": true,
+                "reference": {
+                  "kind": "asr",
+                  "method": "source-speech-clean/1+volc-flash-asr/1",
+                  "cacheKey": "5cee175b588d279d4e7e5b1af915ed2b61bb7ad7c77b63bfa56ee5025cb9751b"
+                },
+                "message": "已识别声音"
+              },
+              "pendingReasons": [],
+              "warnings": [],
+              "failure": null,
+              "cacheIdentity": {
+                "method": "formula-luna-binding-final/7",
+                "projectTaskScope": "project:45c03435-7251-462d-b3d2-e01803af646d",
+                "contentFingerprint": "sha256:de378ecf0138529ef209f875a816bea79510405ab071f7f83885c5d77e35024e",
+                "videoStream": {
+                  "startUs": 0,
+                  "endUs": 6720000,
+                  "durationUs": 6720000,
+                  "frameRate": 50,
+                  "variableFrameRate": null
+                },
+                "provider": {
+                  "id": "asr:volc-flash-asr/1",
+                  "model": "volc.seedasr.auc",
+                  "executionScope": "local"
+                },
+                "methods": {
+                  "coarse": null,
+                  "startReview": null,
+                  "endReview": null,
+                  "prompt": null,
+                  "sampling": null,
+                  "motion": null,
+                  "parser": null,
+                  "asr": "source-speech-clean/1+volc-flash-asr/1"
+                }
+              },
+              "bindingInputs": {
+                "method": "automatic-boundary-inputs/2",
+                "speechType": "speech",
+                "speechTypeSource": "manual",
+                "plannedLine": null,
+                "asrCleaningMethod": "source-speech-clean/1",
+                "manualRangeRevision": null
+              }
+            }
+          },
+          "boundaryVersion": "luna_boundary_facts",
+          "boundaryIssues": [],
+          "legacy": false,
+          "coverFrameTimesUs": [
+            4000000,
+            4250000
+          ]
+        },
+        "folders": [
+          "speech_opening",
+          "atmosphere_opening"
+        ],
+        "foldersRevision": 1,
+        "foldersOrigin": "ai",
+        "classification": {
+          "status": "assigned",
+          "folders": [
+            "speech_opening",
+            "atmosphere_opening"
+          ],
+          "rejected": [],
+          "reason": null,
+          "method": "folders/2",
+          "source": "vision",
+          "analysisId": "63db26ed-9877-4e12-b2e8-2373a21ba8d7",
+          "provider": {
+            "id": "gpt",
+            "name": "GPT / OpenAI",
+            "model": "GPT-5-6-Luna-Standard"
+          },
+          "updatedAt": "2026-11-17T16:59:59.221Z"
+        },
+        "needsModel": false,
+        "automaticBoundary": {
+          "status": "automatic",
+          "startUs": 1960000,
+          "endUs": 5120000,
+          "evidence": {
+            "startReason": "正式台词起点前保留 0.5 秒开场气口",
+            "endReason": "正式台词终点后保留 0.2 秒",
+            "startEvidence": [],
+            "endEvidence": [
+              "ASR 词级时间"
+            ],
+            "usedAudioEvidence": true,
+            "reviewed": false
+          },
+          "raw": null,
+          "corrections": [],
+          "automaticFacts": {
+            "method": "luna-boundary-facts/1",
+            "status": "complete",
+            "route": "speech_asr",
+            "durationUs": 6720000,
+            "coarseLocation": {
+              "status": "not_required",
+              "method": null,
+              "rangeUs": null,
+              "rangeStatus": null,
+              "reference": null,
+              "message": "当前分流不需要 Luna 视觉阶段"
+            },
+            "startReview": {
+              "status": "not_required",
+              "method": null,
+              "windowUs": null,
+              "endpointUs": null,
+              "reference": null,
+              "message": "开拍口令已确定入点"
+            },
+            "endReview": {
+              "status": "not_required",
+              "method": null,
+              "windowUs": null,
+              "endpointUs": null,
+              "reference": null,
+              "message": "停拍口令已确定出点"
+            },
+            "reviewedRangeUs": {
+              "startUs": 2280000,
+              "endUs": 4920000
+            },
+            "asr": {
+              "status": "complete",
+              "reference": {
+                "kind": "asr",
+                "method": "source-speech-clean/1+volc-flash-asr/1",
+                "cacheKey": "5cee175b588d279d4e7e5b1af915ed2b61bb7ad7c77b63bfa56ee5025cb9751b"
+              },
+              "wordRangeUs": {
+                "startUs": 2280000,
+                "endUs": 4920000
+              },
+              "cleaned": {
+                "text": "买沙发踩过坑的先别划走",
+                "wordRangeUs": {
+                  "startUs": 2280000,
+                  "endUs": 4920000
+                },
+                "removedHead": [
+                  "三二一开始"
+                ],
+                "removedTail": [
+                  "OK"
+                ],
+                "headCutEndUs": 1960000,
+                "tailCutStartUs": 6170000
+              },
+              "message": null
+            },
+            "commands": {
+              "start": null,
+              "end": null
+            },
+            "edges": {
+              "start": {
+                "source": "asr_cleaned",
+                "status": "resolved",
+                "basisUs": 2280000,
+                "offsetUs": 500000,
+                "finalUs": 1960000,
+                "reference": {
+                  "kind": "asr",
+                  "method": "source-speech-clean/1+volc-flash-asr/1",
+                  "cacheKey": "5cee175b588d279d4e7e5b1af915ed2b61bb7ad7c77b63bfa56ee5025cb9751b"
+                },
+                "reason": "正式台词起点前保留 0.5 秒开场气口"
+              },
+              "end": {
+                "source": "asr_cleaned",
+                "status": "resolved",
+                "basisUs": 4920000,
+                "offsetUs": -200000,
+                "finalUs": 5120000,
+                "reference": {
+                  "kind": "asr",
+                  "method": "source-speech-clean/1+volc-flash-asr/1",
+                  "cacheKey": "5cee175b588d279d4e7e5b1af915ed2b61bb7ad7c77b63bfa56ee5025cb9751b"
+                },
+                "reason": "正式台词终点后保留 0.2 秒"
+              }
+            },
+            "finalRangeUs": {
+              "startUs": 1960000,
+              "endUs": 5120000
+            },
+            "renderRangeUs": {
+              "startUs": 1960000,
+              "endUs": 5120000
+            },
+            "audio": {
+              "status": "transcribed",
+              "checked": true,
+              "reference": {
+                "kind": "asr",
+                "method": "source-speech-clean/1+volc-flash-asr/1",
+                "cacheKey": "5cee175b588d279d4e7e5b1af915ed2b61bb7ad7c77b63bfa56ee5025cb9751b"
+              },
+              "message": "已识别声音"
+            },
+            "pendingReasons": [],
+            "warnings": [],
+            "failure": null,
+            "cacheIdentity": {
+              "method": "formula-luna-binding-final/7",
+              "projectTaskScope": "project:45c03435-7251-462d-b3d2-e01803af646d",
+              "contentFingerprint": "sha256:de378ecf0138529ef209f875a816bea79510405ab071f7f83885c5d77e35024e",
+              "videoStream": {
+                "startUs": 0,
+                "endUs": 6720000,
+                "durationUs": 6720000,
+                "frameRate": 50,
+                "variableFrameRate": null
+              },
+              "provider": {
+                "id": "asr:volc-flash-asr/1",
+                "model": "volc.seedasr.auc",
+                "executionScope": "local"
+              },
+              "methods": {
+                "coarse": null,
+                "startReview": null,
+                "endReview": null,
+                "prompt": null,
+                "sampling": null,
+                "motion": null,
+                "parser": null,
+                "asr": "source-speech-clean/1+volc-flash-asr/1"
+              }
+            },
+            "bindingInputs": {
+              "method": "automatic-boundary-inputs/2",
+              "speechType": "speech",
+              "speechTypeSource": "manual",
+              "plannedLine": null,
+              "asrCleaningMethod": "source-speech-clean/1",
+              "manualRangeRevision": null
+            }
+          }
+        },
+        "stale": false
+      },
+      {
+        "assetId": "c598468d-1c42-4134-b02f-ab90a7df5656",
+        "contentFingerprint": "sha256:164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f",
+        "status": "online",
+        "available": true,
+        "sources": [
+          {
+            "bindingId": "f0636197-542f-4988-b9d6-f616e72a4c82",
+            "assetId": "c598468d-1c42-4134-b02f-ab90a7df5656",
+            "contentFingerprint": "sha256:164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f",
+            "sourceId": "920bb033-870a-4bae-8014-55075c992a42",
+            "sourceKind": "linked",
+            "health": "healthy",
+            "sourceName": "S07.mp4",
+            "sourcePath": "S07.mp4",
+            "logicalCode": "S07",
+            "filenameCode": "S07",
+            "excluded": false,
+            "excludedReason": null,
+            "available": true,
+            "group": "",
+            "platforms": [],
+            "plannedLine": null,
+            "voiceOver": true,
+            "wide": false,
+            "wideExperience": false,
+            "speech": {
+              "text": "正在选客厅沙发的这条看完能省3000",
+              "plannedLine": null,
+              "inUs": 1640000,
+              "outUs": 5400000,
+              "durationUs": 6720000,
+              "hasAudio": true,
+              "voiceType": "yes",
+              "voiceTypeSource": "manual",
+              "referenceSource": "source_speech",
+              "status": "transcribed",
+              "message": null
+            },
+            "filename": {
+              "logicalCode": "S07",
+              "voLine": null,
+              "wide": false,
+              "wideExperience": false,
+              "group": "",
+              "platforms": [],
+              "excludedReason": null
+            },
+            "table": null,
+            "stale": false
+          }
+        ],
+        "codes": [
+          {
+            "logicalCode": "S07",
+            "defined": false,
+            "description": "",
+            "candidateAssetIds": [
+              "c598468d-1c42-4134-b02f-ab90a7df5656"
+            ],
+            "referencedBy": [],
+            "status": "available"
+          }
+        ],
+        "description": "一名女子站在客厅黑色沙发前面向镜头讲解，期间配合张手、指示和手势并逐渐走近镜头。",
+        "descriptionOrigin": "ai",
+        "descriptionBasis": "video_frames",
+        "group": "",
+        "descriptionBindingId": "f0636197-542f-4988-b9d6-f616e72a4c82",
+        "descriptionProfileId": "ddc8a7d5-25dc-46fd-8002-e49671a83a90",
+        "category": "",
+        "sellingPoints": [],
+        "actions": [
+          "女子面向镜头持续讲解并配合手势表达。"
+        ],
+        "speech": "yes",
+        "voiceOver": true,
+        "voiceType": "yes",
+        "voiceTypeSource": "manual",
+        "voiceOverOrigin": "manual",
+        "plannedLine": null,
+        "speechReference": {
+          "id": "660fdde9-143d-4352-b9b4-9b371e8d3840",
+          "assetId": "c598468d-1c42-4134-b02f-ab90a7df5656",
+          "revision": 1,
+          "contentFingerprint": "sha256:164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f",
+          "source": "source_speech",
+          "text": "正在选客厅沙发的这条看完能省3000",
+          "plannedLine": null,
+          "actualText": "正在选客厅沙发的这条看完能省3000",
+          "inUs": 1640000,
+          "outUs": 5400000,
+          "mediaDurationUs": 6720000,
+          "voiceStatus": "yes",
+          "speechCacheId": "22d8102e-50d1-49be-861d-d4852a9c40ff",
+          "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+          "algorithmVersion": "formula-material-speech-reference/1",
+          "createdAt": "2026-11-17T16:59:52.159Z"
+        },
+        "wide": false,
+        "wideExperience": false,
+        "platforms": [],
+        "platformsOrigin": "source",
+        "detailsRevision": 1,
+        "usableInUs": 1360000,
+        "usableOutUs": 5400000,
+        "usableRangeOrigin": "automatic",
+        "range": null,
+        "rangeStatus": null,
+        "manualRangeIssue": null,
+        "analysis": {
+          "id": "911816cf-8be9-487c-a6d8-b5c636a9aed3",
+          "durationUs": 6720000,
+          "usableInUs": 1360000,
+          "usableOutUs": 5400000,
+          "description": "一名女子站在客厅黑色沙发前面向镜头讲解，期间配合张手、指示和手势并逐渐走近镜头。",
+          "action": {
+            "description": "女子面向镜头持续讲解并配合手势表达。",
+            "seen": true,
+            "kind": "continuous",
+            "startUs": 1500000,
+            "doneUs": null,
+            "endUs": 6720000,
+            "prepUs": [
+              0,
+              1250000
+            ],
+            "reason": "第7张开始她张口并抬手做出明显讲解手势，区别于前面静止站立状态。",
+            "stepUs": 250000
+          },
+          "boundary": {
+            "status": "automatic",
+            "startUs": 1360000,
+            "endUs": 5400000,
+            "evidence": {
+              "startReason": "正式台词起点前保留 0.5 秒开场气口",
+              "endReason": "正式台词终点后保留 0.2 秒",
+              "startEvidence": [],
+              "endEvidence": [
+                "ASR 词级时间"
+              ],
+              "usedAudioEvidence": true,
+              "reviewed": false
+            },
+            "raw": null,
+            "corrections": [],
+            "automaticFacts": {
+              "method": "luna-boundary-facts/1",
+              "status": "complete",
+              "route": "speech_asr",
+              "durationUs": 6720000,
+              "coarseLocation": {
+                "status": "not_required",
+                "method": null,
+                "rangeUs": null,
+                "rangeStatus": null,
+                "reference": null,
+                "message": "当前分流不需要 Luna 视觉阶段"
+              },
+              "startReview": {
+                "status": "not_required",
+                "method": null,
+                "windowUs": null,
+                "endpointUs": null,
+                "reference": null,
+                "message": "当前分流不需要入点视觉复核"
+              },
+              "endReview": {
+                "status": "not_required",
+                "method": null,
+                "windowUs": null,
+                "endpointUs": null,
+                "reference": null,
+                "message": "当前分流不需要出点视觉复核"
+              },
+              "reviewedRangeUs": {
+                "startUs": 1840000,
+                "endUs": 5200000
+              },
+              "asr": {
+                "status": "complete",
+                "reference": {
+                  "kind": "asr",
+                  "method": "source-speech-clean/1+volc-flash-asr/1",
+                  "cacheKey": "85b86d5d8b21bb2e86e6628db36d94f14f5ef4555bb337cff7d6aab4d38b7375"
+                },
+                "wordRangeUs": {
+                  "startUs": 1840000,
+                  "endUs": 5200000
+                },
+                "cleaned": {
+                  "text": "正在选客厅沙发的这条看完能省3000",
+                  "wordRangeUs": {
+                    "startUs": 1840000,
+                    "endUs": 5200000
+                  },
+                  "removedHead": [],
+                  "removedTail": [],
+                  "headCutEndUs": null,
+                  "tailCutStartUs": null
+                },
+                "message": null
+              },
+              "commands": {
+                "start": null,
+                "end": null
+              },
+              "edges": {
+                "start": {
+                  "source": "asr_cleaned",
+                  "status": "resolved",
+                  "basisUs": 1840000,
+                  "offsetUs": 500000,
+                  "finalUs": 1340000,
+                  "reference": {
+                    "kind": "asr",
+                    "method": "source-speech-clean/1+volc-flash-asr/1",
+                    "cacheKey": "85b86d5d8b21bb2e86e6628db36d94f14f5ef4555bb337cff7d6aab4d38b7375"
+                  },
+                  "reason": "正式台词起点前保留 0.5 秒开场气口"
+                },
+                "end": {
+                  "source": "asr_cleaned",
+                  "status": "resolved",
+                  "basisUs": 5200000,
+                  "offsetUs": -200000,
+                  "finalUs": 5400000,
+                  "reference": {
+                    "kind": "asr",
+                    "method": "source-speech-clean/1+volc-flash-asr/1",
+                    "cacheKey": "85b86d5d8b21bb2e86e6628db36d94f14f5ef4555bb337cff7d6aab4d38b7375"
+                  },
+                  "reason": "正式台词终点后保留 0.2 秒"
+                }
+              },
+              "finalRangeUs": {
+                "startUs": 1340000,
+                "endUs": 5400000
+              },
+              "renderRangeUs": {
+                "startUs": 1360000,
+                "endUs": 5400000
+              },
+              "audio": {
+                "status": "transcribed",
+                "checked": true,
+                "reference": {
+                  "kind": "asr",
+                  "method": "source-speech-clean/1+volc-flash-asr/1",
+                  "cacheKey": "85b86d5d8b21bb2e86e6628db36d94f14f5ef4555bb337cff7d6aab4d38b7375"
+                },
+                "message": "已识别声音"
+              },
+              "pendingReasons": [],
+              "warnings": [],
+              "failure": null,
+              "cacheIdentity": {
+                "method": "formula-luna-binding-final/7",
+                "projectTaskScope": "project:45c03435-7251-462d-b3d2-e01803af646d",
+                "contentFingerprint": "sha256:164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f",
+                "videoStream": {
+                  "startUs": 0,
+                  "endUs": 6720000,
+                  "durationUs": 6720000,
+                  "frameRate": 50,
+                  "variableFrameRate": null
+                },
+                "provider": {
+                  "id": "asr:volc-flash-asr/1",
+                  "model": "volc.seedasr.auc",
+                  "executionScope": "local"
+                },
+                "methods": {
+                  "coarse": null,
+                  "startReview": null,
+                  "endReview": null,
+                  "prompt": null,
+                  "sampling": null,
+                  "motion": null,
+                  "parser": null,
+                  "asr": "source-speech-clean/1+volc-flash-asr/1"
+                }
+              },
+              "bindingInputs": {
+                "method": "automatic-boundary-inputs/2",
+                "speechType": "speech",
+                "speechTypeSource": "manual",
+                "plannedLine": null,
+                "asrCleaningMethod": "source-speech-clean/1",
+                "manualRangeRevision": null
+              }
+            }
+          },
+          "boundaryVersion": "luna_boundary_facts",
+          "boundaryIssues": [],
+          "legacy": false,
+          "coverFrameTimesUs": [
+            4750000,
+            2250000
+          ]
+        },
+        "folders": [
+          "speech_opening",
+          "atmosphere_opening"
+        ],
+        "foldersRevision": 1,
+        "foldersOrigin": "ai",
+        "classification": {
+          "status": "assigned",
+          "folders": [
+            "speech_opening",
+            "atmosphere_opening"
+          ],
+          "rejected": [],
+          "reason": null,
+          "method": "folders/2",
+          "source": "vision",
+          "analysisId": "911816cf-8be9-487c-a6d8-b5c636a9aed3",
+          "provider": {
+            "id": "gpt",
+            "name": "GPT / OpenAI",
+            "model": "GPT-5-6-Luna-Standard"
+          },
+          "updatedAt": "2026-11-17T17:00:01.781Z"
+        },
+        "needsModel": false,
+        "automaticBoundary": {
+          "status": "automatic",
+          "startUs": 1360000,
+          "endUs": 5400000,
+          "evidence": {
+            "startReason": "正式台词起点前保留 0.5 秒开场气口",
+            "endReason": "正式台词终点后保留 0.2 秒",
+            "startEvidence": [],
+            "endEvidence": [
+              "ASR 词级时间"
+            ],
+            "usedAudioEvidence": true,
+            "reviewed": false
+          },
+          "raw": null,
+          "corrections": [],
+          "automaticFacts": {
+            "method": "luna-boundary-facts/1",
+            "status": "complete",
+            "route": "speech_asr",
+            "durationUs": 6720000,
+            "coarseLocation": {
+              "status": "not_required",
+              "method": null,
+              "rangeUs": null,
+              "rangeStatus": null,
+              "reference": null,
+              "message": "当前分流不需要 Luna 视觉阶段"
+            },
+            "startReview": {
+              "status": "not_required",
+              "method": null,
+              "windowUs": null,
+              "endpointUs": null,
+              "reference": null,
+              "message": "当前分流不需要入点视觉复核"
+            },
+            "endReview": {
+              "status": "not_required",
+              "method": null,
+              "windowUs": null,
+              "endpointUs": null,
+              "reference": null,
+              "message": "当前分流不需要出点视觉复核"
+            },
+            "reviewedRangeUs": {
+              "startUs": 1840000,
+              "endUs": 5200000
+            },
+            "asr": {
+              "status": "complete",
+              "reference": {
+                "kind": "asr",
+                "method": "source-speech-clean/1+volc-flash-asr/1",
+                "cacheKey": "85b86d5d8b21bb2e86e6628db36d94f14f5ef4555bb337cff7d6aab4d38b7375"
+              },
+              "wordRangeUs": {
+                "startUs": 1840000,
+                "endUs": 5200000
+              },
+              "cleaned": {
+                "text": "正在选客厅沙发的这条看完能省3000",
+                "wordRangeUs": {
+                  "startUs": 1840000,
+                  "endUs": 5200000
+                },
+                "removedHead": [],
+                "removedTail": [],
+                "headCutEndUs": null,
+                "tailCutStartUs": null
+              },
+              "message": null
+            },
+            "commands": {
+              "start": null,
+              "end": null
+            },
+            "edges": {
+              "start": {
+                "source": "asr_cleaned",
+                "status": "resolved",
+                "basisUs": 1840000,
+                "offsetUs": 500000,
+                "finalUs": 1340000,
+                "reference": {
+                  "kind": "asr",
+                  "method": "source-speech-clean/1+volc-flash-asr/1",
+                  "cacheKey": "85b86d5d8b21bb2e86e6628db36d94f14f5ef4555bb337cff7d6aab4d38b7375"
+                },
+                "reason": "正式台词起点前保留 0.5 秒开场气口"
+              },
+              "end": {
+                "source": "asr_cleaned",
+                "status": "resolved",
+                "basisUs": 5200000,
+                "offsetUs": -200000,
+                "finalUs": 5400000,
+                "reference": {
+                  "kind": "asr",
+                  "method": "source-speech-clean/1+volc-flash-asr/1",
+                  "cacheKey": "85b86d5d8b21bb2e86e6628db36d94f14f5ef4555bb337cff7d6aab4d38b7375"
+                },
+                "reason": "正式台词终点后保留 0.2 秒"
+              }
+            },
+            "finalRangeUs": {
+              "startUs": 1340000,
+              "endUs": 5400000
+            },
+            "renderRangeUs": {
+              "startUs": 1360000,
+              "endUs": 5400000
+            },
+            "audio": {
+              "status": "transcribed",
+              "checked": true,
+              "reference": {
+                "kind": "asr",
+                "method": "source-speech-clean/1+volc-flash-asr/1",
+                "cacheKey": "85b86d5d8b21bb2e86e6628db36d94f14f5ef4555bb337cff7d6aab4d38b7375"
+              },
+              "message": "已识别声音"
+            },
+            "pendingReasons": [],
+            "warnings": [],
+            "failure": null,
+            "cacheIdentity": {
+              "method": "formula-luna-binding-final/7",
+              "projectTaskScope": "project:45c03435-7251-462d-b3d2-e01803af646d",
+              "contentFingerprint": "sha256:164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f",
+              "videoStream": {
+                "startUs": 0,
+                "endUs": 6720000,
+                "durationUs": 6720000,
+                "frameRate": 50,
+                "variableFrameRate": null
+              },
+              "provider": {
+                "id": "asr:volc-flash-asr/1",
+                "model": "volc.seedasr.auc",
+                "executionScope": "local"
+              },
+              "methods": {
+                "coarse": null,
+                "startReview": null,
+                "endReview": null,
+                "prompt": null,
+                "sampling": null,
+                "motion": null,
+                "parser": null,
+                "asr": "source-speech-clean/1+volc-flash-asr/1"
+              }
+            },
+            "bindingInputs": {
+              "method": "automatic-boundary-inputs/2",
+              "speechType": "speech",
+              "speechTypeSource": "manual",
+              "plannedLine": null,
+              "asrCleaningMethod": "source-speech-clean/1",
+              "manualRangeRevision": null
+            }
+          }
+        },
+        "stale": false
+      }
+    ],
+    "codes": [
+      {
+        "logicalCode": "S01",
+        "defined": false,
+        "description": "",
+        "candidateAssetIds": [
+          "38521439-ca2e-4789-8622-53e290904ee8"
+        ],
+        "referencedBy": [],
+        "status": "available"
+      },
+      {
+        "logicalCode": "S02",
+        "defined": false,
+        "description": "",
+        "candidateAssetIds": [
+          "2e4070ca-c5f0-43c0-b817-3db45eefe2a2"
+        ],
+        "referencedBy": [],
+        "status": "available"
+      },
+      {
+        "logicalCode": "S03",
+        "defined": false,
+        "description": "",
+        "candidateAssetIds": [
+          "29358b49-ae04-4f28-910c-64d10ffa7224"
+        ],
+        "referencedBy": [],
+        "status": "available"
+      },
+      {
+        "logicalCode": "S04",
+        "defined": false,
+        "description": "",
+        "candidateAssetIds": [
+          "e3c57542-297f-4e7d-94e8-2b6653632d26"
+        ],
+        "referencedBy": [],
+        "status": "available"
+      },
+      {
+        "logicalCode": "S05",
+        "defined": false,
+        "description": "",
+        "candidateAssetIds": [
+          "958f1710-df50-47af-ada7-968fbd2725d6"
+        ],
+        "referencedBy": [],
+        "status": "available"
+      },
+      {
+        "logicalCode": "S06",
+        "defined": false,
+        "description": "",
+        "candidateAssetIds": [
+          "dfd1e009-de10-4f0a-8a80-4af6ca04eb64"
+        ],
+        "referencedBy": [],
+        "status": "available"
+      },
+      {
+        "logicalCode": "S07",
+        "defined": false,
+        "description": "",
+        "candidateAssetIds": [
+          "c598468d-1c42-4134-b02f-ab90a7df5656"
+        ],
+        "referencedBy": [],
+        "status": "available"
+      }
+    ]
+  },
+  "sourceSpeech": [
+    {
+      "id": "22d8102e-50d1-49be-861d-d4852a9c40ff",
+      "projectId": "45c03435-7251-462d-b3d2-e01803af646d",
+      "contentFingerprint": "sha256:164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f",
+      "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+      "mediaDurationUs": 6720000,
+      "status": "transcribed",
+      "text": "正在选客厅沙发的，这条看完能省3000。",
+      "words": [
+        {
+          "text": "正",
+          "startUs": 1840000,
+          "endUs": 2040000
+        },
+        {
+          "text": "在",
+          "startUs": 2040000,
+          "endUs": 2240000
+        },
+        {
+          "text": "选",
+          "startUs": 2240000,
+          "endUs": 2440000
+        },
+        {
+          "text": "客",
+          "startUs": 2480000,
+          "endUs": 2640000
+        },
+        {
+          "text": "厅",
+          "startUs": 2640000,
+          "endUs": 2800000
+        },
+        {
+          "text": "沙",
+          "startUs": 2840000,
+          "endUs": 3040000
+        },
+        {
+          "text": "发",
+          "startUs": 3040000,
+          "endUs": 3120000
+        },
+        {
+          "text": "的",
+          "startUs": 3120000,
+          "endUs": 3400000
+        },
+        {
+          "text": "这",
+          "startUs": 3480000,
+          "endUs": 3680000
+        },
+        {
+          "text": "条",
+          "startUs": 3680000,
+          "endUs": 3880000
+        },
+        {
+          "text": "看",
+          "startUs": 3880000,
+          "endUs": 4040000
+        },
+        {
+          "text": "完",
+          "startUs": 4040000,
+          "endUs": 4240000
+        },
+        {
+          "text": "能",
+          "startUs": 4240000,
+          "endUs": 4480000
+        },
+        {
+          "text": "省",
+          "startUs": 4480000,
+          "endUs": 4680000
+        },
+        {
+          "text": "3000",
+          "startUs": 4720000,
+          "endUs": 5200000
+        }
+      ],
+      "noSpeech": null,
+      "transcriptionIdentity": {
+        "adapterVersion": "volc-flash-asr/1",
+        "model": "volc.seedasr.auc",
+        "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+      },
+      "createdAt": "2026-11-17T16:59:52.158Z"
+    },
+    {
+      "id": "ff703a7a-875a-479d-b1c8-1d9b12d09b24",
+      "projectId": "45c03435-7251-462d-b3d2-e01803af646d",
+      "contentFingerprint": "sha256:2e2250d6bc978da739c4c8f33faf190edb96e80329c8a62747775c2ef56a29da",
+      "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+      "mediaDurationUs": 7680000,
+      "status": "transcribed",
+      "text": "三二一开始。这沙发啊，看着像一万块的，其实你猜多少钱？好，OK。",
+      "words": [
+        {
+          "text": "三",
+          "startUs": 630000,
+          "endUs": 910000
+        },
+        {
+          "text": "二",
+          "startUs": 950000,
+          "endUs": 1350000
+        },
+        {
+          "text": "一",
+          "startUs": 1350000,
+          "endUs": 1670000
+        },
+        {
+          "text": "开",
+          "startUs": 1670000,
+          "endUs": 1950000
+        },
+        {
+          "text": "始",
+          "startUs": 1950000,
+          "endUs": 2150000
+        },
+        {
+          "text": "这",
+          "startUs": 2710000,
+          "endUs": 3070000
+        },
+        {
+          "text": "沙",
+          "startUs": 3070000,
+          "endUs": 3270000
+        },
+        {
+          "text": "发",
+          "startUs": 3270000,
+          "endUs": 3390000
+        },
+        {
+          "text": "啊",
+          "startUs": 3390000,
+          "endUs": 3550000
+        },
+        {
+          "text": "看",
+          "startUs": 3590000,
+          "endUs": 3750000
+        },
+        {
+          "text": "着",
+          "startUs": 3750000,
+          "endUs": 3830000
+        },
+        {
+          "text": "像",
+          "startUs": 3830000,
+          "endUs": 4030000
+        },
+        {
+          "text": "一",
+          "startUs": 4030000,
+          "endUs": 4230000
+        },
+        {
+          "text": "万",
+          "startUs": 4230000,
+          "endUs": 4390000
+        },
+        {
+          "text": "块",
+          "startUs": 4390000,
+          "endUs": 4550000
+        },
+        {
+          "text": "的",
+          "startUs": 4550000,
+          "endUs": 4830000
+        },
+        {
+          "text": "其",
+          "startUs": 4910000,
+          "endUs": 5110000
+        },
+        {
+          "text": "实",
+          "startUs": 5110000,
+          "endUs": 5230000
+        },
+        {
+          "text": "你",
+          "startUs": 5230000,
+          "endUs": 5430000
+        },
+        {
+          "text": "猜",
+          "startUs": 5430000,
+          "endUs": 5630000
+        },
+        {
+          "text": "多",
+          "startUs": 5630000,
+          "endUs": 5790000
+        },
+        {
+          "text": "少",
+          "startUs": 5790000,
+          "endUs": 5910000
+        },
+        {
+          "text": "钱",
+          "startUs": 5910000,
+          "endUs": 6110000
+        },
+        {
+          "text": "好",
+          "startUs": 6630000,
+          "endUs": 6750000
+        },
+        {
+          "text": "OK",
+          "startUs": 6870000,
+          "endUs": 7590000
+        }
+      ],
+      "noSpeech": null,
+      "transcriptionIdentity": {
+        "adapterVersion": "volc-flash-asr/1",
+        "model": "volc.seedasr.auc",
+        "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+      },
+      "createdAt": "2026-11-17T16:59:49.632Z"
+    },
+    {
+      "id": "a998bf4d-e75a-4fdd-9392-896afe4c54b7",
+      "projectId": "45c03435-7251-462d-b3d2-e01803af646d",
+      "contentFingerprint": "sha256:832f22995ce02d72a494c8f3e6c84ed3480b9878ef8f26e866e9f06e90979841",
+      "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+      "mediaDurationUs": 9020000,
+      "status": "transcribed",
+      "text": "嗯。我像个呆子。嗯",
+      "words": [
+        {
+          "text": "嗯",
+          "startUs": 740000,
+          "endUs": 900000
+        },
+        {
+          "text": "我",
+          "startUs": 1540000,
+          "endUs": 1940000
+        },
+        {
+          "text": "像",
+          "startUs": 2060000,
+          "endUs": 2180000
+        },
+        {
+          "text": "个",
+          "startUs": 2220000,
+          "endUs": 2460000
+        },
+        {
+          "text": "呆",
+          "startUs": 2620000,
+          "endUs": 2740000
+        },
+        {
+          "text": "子",
+          "startUs": 3020000,
+          "endUs": 3260000
+        },
+        {
+          "text": "嗯",
+          "startUs": 8720000,
+          "endUs": 8800000
+        }
+      ],
+      "noSpeech": null,
+      "transcriptionIdentity": {
+        "adapterVersion": "volc-flash-asr/1",
+        "model": "volc.seedasr.auc",
+        "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+      },
+      "createdAt": "2026-11-17T16:59:45.896Z"
+    },
+    {
+      "id": "92f053d1-d12e-46ae-8833-9b5265db438c",
+      "projectId": "45c03435-7251-462d-b3d2-e01803af646d",
+      "contentFingerprint": "sha256:8f57d9303f2d720d0ad3e345a8904ce7ece1227e830de9ed15bad35a51486e31",
+      "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+      "mediaDurationUs": 9427528,
+      "status": "transcribed",
+      "text": "会噉样嘅。我哋边个舐嘢啊？",
+      "words": [
+        {
+          "text": "会",
+          "startUs": 630000,
+          "endUs": 790000
+        },
+        {
+          "text": "噉",
+          "startUs": 790000,
+          "endUs": 910000
+        },
+        {
+          "text": "样",
+          "startUs": 910000,
+          "endUs": 1030000
+        },
+        {
+          "text": "嘅",
+          "startUs": 1110000,
+          "endUs": 1190000
+        },
+        {
+          "text": "我",
+          "startUs": 7110000,
+          "endUs": 7230000
+        },
+        {
+          "text": "哋",
+          "startUs": 7230000,
+          "endUs": 7310000
+        },
+        {
+          "text": "边",
+          "startUs": 7350000,
+          "endUs": 7470000
+        },
+        {
+          "text": "个",
+          "startUs": 7470000,
+          "endUs": 7590000
+        },
+        {
+          "text": "舐",
+          "startUs": 7670000,
+          "endUs": 7710000
+        },
+        {
+          "text": "嘢",
+          "startUs": 7830000,
+          "endUs": 7950000
+        },
+        {
+          "text": "啊",
+          "startUs": 7990000,
+          "endUs": 8110000
+        }
+      ],
+      "noSpeech": null,
+      "transcriptionIdentity": {
+        "adapterVersion": "volc-flash-asr/1",
+        "model": "volc.seedasr.auc",
+        "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+      },
+      "createdAt": "2026-11-17T16:59:47.901Z"
+    },
+    {
+      "id": "24a9332c-e609-4561-ad89-0c9af1af1e2e",
+      "projectId": "45c03435-7251-462d-b3d2-e01803af646d",
+      "contentFingerprint": "sha256:cb8a5ca0875a728f18635c9bf900177d533e324189281cffbc50460584527608",
+      "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+      "mediaDurationUs": 8723197,
+      "status": "no_speech",
+      "text": "",
+      "words": [],
+      "noSpeech": {
+        "provider": "volc",
+        "statusCode": "20000003",
+        "transcriptionIdentity": {
+          "adapterVersion": "volc-flash-asr/1",
+          "model": "volc.seedasr.auc",
+          "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+        }
+      },
+      "transcriptionIdentity": {
+        "adapterVersion": "volc-flash-asr/1",
+        "model": "volc.seedasr.auc",
+        "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+      },
+      "createdAt": "2026-11-17T16:59:46.819Z"
+    },
+    {
+      "id": "be3cdf81-d9c9-4f3f-b1f6-d48d06692662",
+      "projectId": "45c03435-7251-462d-b3d2-e01803af646d",
+      "contentFingerprint": "sha256:de378ecf0138529ef209f875a816bea79510405ab071f7f83885c5d77e35024e",
+      "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+      "mediaDurationUs": 6720000,
+      "status": "transcribed",
+      "text": "三二一开始。买沙发踩过坑的，先别划走。OK.",
+      "words": [
+        {
+          "text": "三",
+          "startUs": 480000,
+          "endUs": 760000
+        },
+        {
+          "text": "二",
+          "startUs": 800000,
+          "endUs": 1200000
+        },
+        {
+          "text": "一",
+          "startUs": 1200000,
+          "endUs": 1520000
+        },
+        {
+          "text": "开",
+          "startUs": 1520000,
+          "endUs": 1800000
+        },
+        {
+          "text": "始",
+          "startUs": 1800000,
+          "endUs": 1960000
+        },
+        {
+          "text": "买",
+          "startUs": 2280000,
+          "endUs": 2560000
+        },
+        {
+          "text": "沙",
+          "startUs": 2560000,
+          "endUs": 2840000
+        },
+        {
+          "text": "发",
+          "startUs": 2840000,
+          "endUs": 3000000
+        },
+        {
+          "text": "踩",
+          "startUs": 3120000,
+          "endUs": 3280000
+        },
+        {
+          "text": "过",
+          "startUs": 3280000,
+          "endUs": 3520000
+        },
+        {
+          "text": "坑",
+          "startUs": 3520000,
+          "endUs": 3720000
+        },
+        {
+          "text": "的",
+          "startUs": 3720000,
+          "endUs": 3960000
+        },
+        {
+          "text": "先",
+          "startUs": 4040000,
+          "endUs": 4240000
+        },
+        {
+          "text": "别",
+          "startUs": 4240000,
+          "endUs": 4440000
+        },
+        {
+          "text": "划",
+          "startUs": 4480000,
+          "endUs": 4640000
+        },
+        {
+          "text": "走",
+          "startUs": 4640000,
+          "endUs": 4920000
+        },
+        {
+          "text": "OK",
+          "startUs": 6170000,
+          "endUs": 6690000
+        }
+      ],
+      "noSpeech": null,
+      "transcriptionIdentity": {
+        "adapterVersion": "volc-flash-asr/1",
+        "model": "volc.seedasr.auc",
+        "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+      },
+      "createdAt": "2026-11-17T16:59:51.115Z"
+    },
+    {
+      "id": "6388afac-66c4-452a-819c-6caafb09e4d1",
+      "projectId": "45c03435-7251-462d-b3d2-e01803af646d",
+      "contentFingerprint": "sha256:e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e",
+      "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+      "mediaDurationUs": 7287256,
+      "status": "no_speech",
+      "text": "",
+      "words": [],
+      "noSpeech": {
+        "provider": "volc",
+        "statusCode": "20000003",
+        "transcriptionIdentity": {
+          "adapterVersion": "volc-flash-asr/1",
+          "model": "volc.seedasr.auc",
+          "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+        }
+      },
+      "transcriptionIdentity": {
+        "adapterVersion": "volc-flash-asr/1",
+        "model": "volc.seedasr.auc",
+        "endpointHash": "372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444"
+      },
+      "createdAt": "2026-11-17T16:59:48.537Z"
+    }
+  ],
+  "boundaries": {
+    "structureVersion": "formula-generation-boundary-freeze/1",
+    "byBinding": {
+      "26ea11a5-a688-48c9-a47b-68813a400fc8": {
+        "schemaVersion": "formula-generation-effective-boundary/1",
+        "assetId": "958f1710-df50-47af-ada7-968fbd2725d6",
+        "contentFingerprint": "sha256:2e2250d6bc978da739c4c8f33faf190edb96e80329c8a62747775c2ef56a29da",
+        "bindingId": "26ea11a5-a688-48c9-a47b-68813a400fc8",
+        "logicalCode": "S05",
+        "version": "luna_boundary_facts",
+        "method": "luna-boundary-facts/1",
+        "status": "complete",
+        "route": "speech_asr",
+        "durationUs": 7680000,
+        "exactRangeUs": {
+          "startUs": 2210000,
+          "endUs": 6310000
+        },
+        "renderRangeUs": {
+          "startUs": 2240000,
+          "endUs": 6280000
+        },
+        "edges": {
+          "start": {
+            "source": "asr_cleaned",
+            "status": "resolved",
+            "basisUs": 2710000,
+            "offsetUs": 500000,
+            "finalUs": 2210000,
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "7a724bf31e1a9998e36123b0304a6e6ff98d3288ec46e17e104597498f07ba56"
+            },
+            "reason": "正式台词起点前保留 0.5 秒开场气口"
+          },
+          "end": {
+            "source": "asr_cleaned",
+            "status": "resolved",
+            "basisUs": 6110000,
+            "offsetUs": -200000,
+            "finalUs": 6310000,
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "7a724bf31e1a9998e36123b0304a6e6ff98d3288ec46e17e104597498f07ba56"
+            },
+            "reason": "正式台词终点后保留 0.2 秒"
+          }
+        },
+        "manualRange": null,
+        "audio": {
+          "status": "transcribed",
+          "checked": true,
+          "reference": {
+            "kind": "asr",
+            "method": "source-speech-clean/1+volc-flash-asr/1",
+            "cacheKey": "7a724bf31e1a9998e36123b0304a6e6ff98d3288ec46e17e104597498f07ba56"
+          },
+          "message": "已识别声音"
+        },
+        "warnings": [],
+        "pendingReasons": [],
+        "cacheIdentity": {
+          "method": "formula-luna-binding-final/7",
+          "projectTaskScope": "project:45c03435-7251-462d-b3d2-e01803af646d",
+          "contentFingerprint": "sha256:2e2250d6bc978da739c4c8f33faf190edb96e80329c8a62747775c2ef56a29da",
+          "videoStream": {
+            "startUs": 0,
+            "endUs": 7680000,
+            "durationUs": 7680000,
+            "frameRate": 50,
+            "variableFrameRate": null
+          },
+          "provider": {
+            "id": "asr:volc-flash-asr/1",
+            "model": "volc.seedasr.auc",
+            "executionScope": "local"
+          },
+          "methods": {
+            "coarse": null,
+            "startReview": null,
+            "endReview": null,
+            "prompt": null,
+            "sampling": null,
+            "motion": null,
+            "parser": null,
+            "asr": "source-speech-clean/1+volc-flash-asr/1"
+          }
+        },
+        "bindingInputs": {
+          "method": "automatic-boundary-inputs/2",
+          "speechType": "speech",
+          "speechTypeSource": "manual",
+          "plannedLine": null,
+          "asrCleaningMethod": "source-speech-clean/1",
+          "manualRangeRevision": null
+        },
+        "factsStatus": "complete",
+        "stale": false
+      },
+      "638ea5ec-adc5-4fe6-ace5-f4441887c198": {
+        "schemaVersion": "formula-generation-effective-boundary/1",
+        "assetId": "2e4070ca-c5f0-43c0-b817-3db45eefe2a2",
+        "contentFingerprint": "sha256:cb8a5ca0875a728f18635c9bf900177d533e324189281cffbc50460584527608",
+        "bindingId": "638ea5ec-adc5-4fe6-ace5-f4441887c198",
+        "logicalCode": "S02",
+        "version": "luna_boundary_facts",
+        "method": "luna-boundary-facts/1",
+        "status": "complete",
+        "route": "non_speech_visual_inset",
+        "durationUs": 8620000,
+        "exactRangeUs": {
+          "startUs": 1200000,
+          "endUs": 6403000
+        },
+        "renderRangeUs": {
+          "startUs": 1200000,
+          "endUs": 6400000
+        },
+        "edges": {
+          "start": {
+            "source": "visual_review_inset",
+            "status": "resolved",
+            "basisUs": 1200000,
+            "offsetUs": 0,
+            "finalUs": 1200000,
+            "reference": {
+              "kind": "start_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "15a4c8f4ead3de1c25f92617149e63f55c4436a00fb3c61d942ddc3b0f313af7"
+            },
+            "reason": "入点复核未给稳定数值，按观察到的 formal 状态起点保守取段，作为正式起点"
+          },
+          "end": {
+            "source": "visual_review_inset",
+            "status": "resolved",
+            "basisUs": 7403000,
+            "offsetUs": -1000000,
+            "finalUs": 6403000,
+            "reference": {
+              "kind": "end_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "c12e4d7f015aaeb96580f0b804c78ddd440f3f95f2fbe9fc4ac9dc05155fe7c6"
+            },
+            "reason": "出点复核不确定，按不确定区间前侧的正式状态终点保守取段，再向内保留 1 秒"
+          }
+        },
+        "manualRange": null,
+        "audio": {
+          "status": "no_speech",
+          "checked": true,
+          "reference": null,
+          "message": "已检查声音，未检测到人声"
+        },
+        "warnings": [
+          "模型端点未给出可精确到帧的数值；已按明确观察到的 formal 状态起点保守取 1.200s，原始响应保留",
+          "模型端点不确定；已按相邻清晰状态保守定在 7.403s，原始响应与 7.403–7.503s 报告区间保留"
+        ],
+        "pendingReasons": [],
+        "cacheIdentity": {
+          "method": "formula-luna-binding-final/7",
+          "projectTaskScope": "project:45c03435-7251-462d-b3d2-e01803af646d",
+          "contentFingerprint": "sha256:cb8a5ca0875a728f18635c9bf900177d533e324189281cffbc50460584527608",
+          "videoStream": {
+            "startUs": 0,
+            "endUs": 8620000,
+            "durationUs": 8620000,
+            "frameRate": 59.97679814385151,
+            "variableFrameRate": false
+          },
+          "provider": {
+            "id": "gpt",
+            "model": "GPT-5-6-Luna-Standard",
+            "executionScope": "company"
+          },
+          "methods": {
+            "coarse": "luna-coarse/1",
+            "startReview": "luna-edge-review/1",
+            "endReview": "luna-edge-review/1",
+            "prompt": "luna-edge-prompt/4",
+            "sampling": "luna-boundary-sampling/1",
+            "motion": "luna-motion-block-ransac-partial-affine/1",
+            "parser": "luna-boundary-parser/6",
+            "asr": null
+          }
+        },
+        "bindingInputs": {
+          "method": "automatic-boundary-inputs/2",
+          "speechType": "non_speech",
+          "speechTypeSource": "manual",
+          "plannedLine": null,
+          "asrCleaningMethod": null,
+          "manualRangeRevision": null
+        },
+        "factsStatus": "complete",
+        "stale": false
+      },
+      "820fc551-2585-43a0-b80e-0b60d21d565f": {
+        "schemaVersion": "formula-generation-effective-boundary/1",
+        "assetId": "dfd1e009-de10-4f0a-8a80-4af6ca04eb64",
+        "contentFingerprint": "sha256:de378ecf0138529ef209f875a816bea79510405ab071f7f83885c5d77e35024e",
+        "bindingId": "820fc551-2585-43a0-b80e-0b60d21d565f",
+        "logicalCode": "S06",
+        "version": "luna_boundary_facts",
+        "method": "luna-boundary-facts/1",
+        "status": "complete",
+        "route": "speech_asr",
+        "durationUs": 6720000,
+        "exactRangeUs": {
+          "startUs": 1960000,
+          "endUs": 5120000
+        },
+        "renderRangeUs": {
+          "startUs": 1960000,
+          "endUs": 5120000
+        },
+        "edges": {
+          "start": {
+            "source": "asr_cleaned",
+            "status": "resolved",
+            "basisUs": 2280000,
+            "offsetUs": 500000,
+            "finalUs": 1960000,
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "5cee175b588d279d4e7e5b1af915ed2b61bb7ad7c77b63bfa56ee5025cb9751b"
+            },
+            "reason": "正式台词起点前保留 0.5 秒开场气口"
+          },
+          "end": {
+            "source": "asr_cleaned",
+            "status": "resolved",
+            "basisUs": 4920000,
+            "offsetUs": -200000,
+            "finalUs": 5120000,
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "5cee175b588d279d4e7e5b1af915ed2b61bb7ad7c77b63bfa56ee5025cb9751b"
+            },
+            "reason": "正式台词终点后保留 0.2 秒"
+          }
+        },
+        "manualRange": null,
+        "audio": {
+          "status": "transcribed",
+          "checked": true,
+          "reference": {
+            "kind": "asr",
+            "method": "source-speech-clean/1+volc-flash-asr/1",
+            "cacheKey": "5cee175b588d279d4e7e5b1af915ed2b61bb7ad7c77b63bfa56ee5025cb9751b"
+          },
+          "message": "已识别声音"
+        },
+        "warnings": [],
+        "pendingReasons": [],
+        "cacheIdentity": {
+          "method": "formula-luna-binding-final/7",
+          "projectTaskScope": "project:45c03435-7251-462d-b3d2-e01803af646d",
+          "contentFingerprint": "sha256:de378ecf0138529ef209f875a816bea79510405ab071f7f83885c5d77e35024e",
+          "videoStream": {
+            "startUs": 0,
+            "endUs": 6720000,
+            "durationUs": 6720000,
+            "frameRate": 50,
+            "variableFrameRate": null
+          },
+          "provider": {
+            "id": "asr:volc-flash-asr/1",
+            "model": "volc.seedasr.auc",
+            "executionScope": "local"
+          },
+          "methods": {
+            "coarse": null,
+            "startReview": null,
+            "endReview": null,
+            "prompt": null,
+            "sampling": null,
+            "motion": null,
+            "parser": null,
+            "asr": "source-speech-clean/1+volc-flash-asr/1"
+          }
+        },
+        "bindingInputs": {
+          "method": "automatic-boundary-inputs/2",
+          "speechType": "speech",
+          "speechTypeSource": "manual",
+          "plannedLine": null,
+          "asrCleaningMethod": "source-speech-clean/1",
+          "manualRangeRevision": null
+        },
+        "factsStatus": "complete",
+        "stale": false
+      },
+      "a3c259ff-a1b6-447e-8fff-5a368239fb76": {
+        "schemaVersion": "formula-generation-effective-boundary/1",
+        "assetId": "29358b49-ae04-4f28-910c-64d10ffa7224",
+        "contentFingerprint": "sha256:8f57d9303f2d720d0ad3e345a8904ce7ece1227e830de9ed15bad35a51486e31",
+        "bindingId": "a3c259ff-a1b6-447e-8fff-5a368239fb76",
+        "logicalCode": "S03",
+        "version": "luna_boundary_facts",
+        "method": "luna-boundary-facts/1",
+        "status": "complete",
+        "route": "non_speech_visual_inset",
+        "durationUs": 8936667,
+        "exactRangeUs": {
+          "startUs": 1900000,
+          "endUs": 7803000
+        },
+        "renderRangeUs": {
+          "startUs": 1920000,
+          "endUs": 7800000
+        },
+        "edges": {
+          "start": {
+            "source": "visual_review_inset",
+            "status": "resolved",
+            "basisUs": 1900000,
+            "offsetUs": 0,
+            "finalUs": 1900000,
+            "reference": {
+              "kind": "start_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "0d55452ce472b74d3d9ac1e5e01c0afa747f3cb3bc5256c7c7eeeb3cfda33401"
+            },
+            "reason": "入点复核不确定，按不确定区间后侧的正式状态起点保守取段，作为正式起点"
+          },
+          "end": {
+            "source": "visual_review_inset",
+            "status": "resolved",
+            "basisUs": 8803000,
+            "offsetUs": -1000000,
+            "finalUs": 7803000,
+            "reference": {
+              "kind": "end_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "c8709369cba484c3d98d4191906b9738b363a4d938a7b44ef133362caed61812"
+            },
+            "reason": "出点复核未给稳定数值，按观察到的 formal 状态终点保守取段，再向内保留 1 秒"
+          }
+        },
+        "manualRange": null,
+        "audio": {
+          "status": "transcribed",
+          "checked": true,
+          "reference": {
+            "kind": "asr",
+            "method": "source-speech-clean/1+volc-flash-asr/1",
+            "cacheKey": "a79d6bd33a2333064b8da7cc7d21a0486f7be1b7f9fe882fc8d154ae7db65520"
+          },
+          "message": "已识别声音"
+        },
+        "warnings": [
+          "模型端点不确定；已按相邻清晰状态保守定在 1.900s，原始响应与 1.700–1.900s 报告区间保留",
+          "模型端点未给出可精确到帧的数值；已按明确观察到的 formal 状态终点保守取 8.803s，原始响应保留",
+          "模型粗定位状态为 uncertain，范围仅作为临时候选；必须由入点/出点复核决定最终边界"
+        ],
+        "pendingReasons": [],
+        "cacheIdentity": {
+          "method": "formula-luna-binding-final/7",
+          "projectTaskScope": "project:45c03435-7251-462d-b3d2-e01803af646d",
+          "contentFingerprint": "sha256:8f57d9303f2d720d0ad3e345a8904ce7ece1227e830de9ed15bad35a51486e31",
+          "videoStream": {
+            "startUs": 0,
+            "endUs": 8936667,
+            "durationUs": 8936667,
+            "frameRate": 59.977620290936215,
+            "variableFrameRate": false
+          },
+          "provider": {
+            "id": "gpt",
+            "model": "GPT-5-6-Luna-Standard",
+            "executionScope": "company"
+          },
+          "methods": {
+            "coarse": "luna-coarse/1",
+            "startReview": "luna-edge-review/1",
+            "endReview": "luna-edge-review/1",
+            "prompt": "luna-edge-prompt/4",
+            "sampling": "luna-boundary-sampling/1",
+            "motion": "luna-motion-block-ransac-partial-affine/1",
+            "parser": "luna-boundary-parser/6",
+            "asr": "source-speech-clean/1+volc-flash-asr/1"
+          }
+        },
+        "bindingInputs": {
+          "method": "automatic-boundary-inputs/2",
+          "speechType": "non_speech",
+          "speechTypeSource": "manual",
+          "plannedLine": null,
+          "asrCleaningMethod": null,
+          "manualRangeRevision": null
+        },
+        "factsStatus": "complete",
+        "stale": false
+      },
+      "c164a489-17a4-4791-8680-9b4cd05d100b": {
+        "schemaVersion": "formula-generation-effective-boundary/1",
+        "assetId": "38521439-ca2e-4789-8622-53e290904ee8",
+        "contentFingerprint": "sha256:832f22995ce02d72a494c8f3e6c84ed3480b9878ef8f26e866e9f06e90979841",
+        "bindingId": "c164a489-17a4-4791-8680-9b4cd05d100b",
+        "logicalCode": "S01",
+        "version": "luna_boundary_facts",
+        "method": "luna-boundary-facts/1",
+        "status": "complete",
+        "route": "non_speech_visual_inset",
+        "durationUs": 9020000,
+        "exactRangeUs": {
+          "startUs": 1900000,
+          "endUs": 6703000
+        },
+        "renderRangeUs": {
+          "startUs": 1920000,
+          "endUs": 6680000
+        },
+        "edges": {
+          "start": {
+            "source": "visual_review_inset",
+            "status": "resolved",
+            "basisUs": 1900000,
+            "offsetUs": 0,
+            "finalUs": 1900000,
+            "reference": {
+              "kind": "start_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "a455822e7e69e16bd4145831ee1625e3e3bee39bce37ace8725d4806adfe9d4c"
+            },
+            "reason": "入点复核不确定，按不确定区间后侧的正式状态起点保守取段，作为正式起点"
+          },
+          "end": {
+            "source": "visual_review_inset",
+            "status": "resolved",
+            "basisUs": 7703000,
+            "offsetUs": -1000000,
+            "finalUs": 6703000,
+            "reference": {
+              "kind": "end_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "0f8710a428fe1d5a3022a703d258e0a43ee2d5b2279997169d7776d875354640"
+            },
+            "reason": "出点复核未给稳定数值，按观察到的 formal 状态终点保守取段，再向内保留 1 秒"
+          }
+        },
+        "manualRange": null,
+        "audio": {
+          "status": "transcribed",
+          "checked": true,
+          "reference": {
+            "kind": "asr",
+            "method": "source-speech-clean/1+volc-flash-asr/1",
+            "cacheKey": "87eb7c404df7e1c3e0bd8f2116dda2392906e9827e2f4ed3acbce7009f43c89b"
+          },
+          "message": "已识别声音"
+        },
+        "warnings": [
+          "模型端点不确定；已按相邻清晰状态保守定在 1.900s，原始响应与 1.700–1.900s 报告区间保留",
+          "模型端点未给出可精确到帧的数值；已按明确观察到的 formal 状态终点保守取 7.703s，原始响应保留"
+        ],
+        "pendingReasons": [],
+        "cacheIdentity": {
+          "method": "formula-luna-binding-final/7",
+          "projectTaskScope": "project:45c03435-7251-462d-b3d2-e01803af646d",
+          "contentFingerprint": "sha256:832f22995ce02d72a494c8f3e6c84ed3480b9878ef8f26e866e9f06e90979841",
+          "videoStream": {
+            "startUs": 0,
+            "endUs": 9020000,
+            "durationUs": 9020000,
+            "frameRate": 59.97782705099778,
+            "variableFrameRate": false
+          },
+          "provider": {
+            "id": "gpt",
+            "model": "GPT-5-6-Luna-Standard",
+            "executionScope": "company"
+          },
+          "methods": {
+            "coarse": "luna-coarse/1",
+            "startReview": "luna-edge-review/1",
+            "endReview": "luna-edge-review/1",
+            "prompt": "luna-edge-prompt/4",
+            "sampling": "luna-boundary-sampling/1",
+            "motion": "luna-motion-block-ransac-partial-affine/1",
+            "parser": "luna-boundary-parser/6",
+            "asr": "source-speech-clean/1+volc-flash-asr/1"
+          }
+        },
+        "bindingInputs": {
+          "method": "automatic-boundary-inputs/2",
+          "speechType": "non_speech",
+          "speechTypeSource": "manual",
+          "plannedLine": null,
+          "asrCleaningMethod": null,
+          "manualRangeRevision": null
+        },
+        "factsStatus": "complete",
+        "stale": false
+      },
+      "d0d63799-eef3-4318-807f-0534e60fe999": {
+        "schemaVersion": "formula-generation-effective-boundary/1",
+        "assetId": "e3c57542-297f-4e7d-94e8-2b6653632d26",
+        "contentFingerprint": "sha256:e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e",
+        "bindingId": "d0d63799-eef3-4318-807f-0534e60fe999",
+        "logicalCode": "S04",
+        "version": "luna_boundary_facts",
+        "method": "luna-boundary-facts/1",
+        "status": "complete",
+        "route": "non_speech_visual_inset",
+        "durationUs": 6803333,
+        "exactRangeUs": {
+          "startUs": 1200000,
+          "endUs": 5303000
+        },
+        "renderRangeUs": {
+          "startUs": 1200000,
+          "endUs": 5280000
+        },
+        "edges": {
+          "start": {
+            "source": "visual_review_inset",
+            "status": "resolved",
+            "basisUs": 1200000,
+            "offsetUs": 0,
+            "finalUs": 1200000,
+            "reference": {
+              "kind": "start_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "65ec857c6d960d5b70b117bf618be72f898928c47874718b4dfb9ad3b4650484"
+            },
+            "reason": "入点复核不确定，按不确定区间后侧的正式状态起点保守取段，作为正式起点"
+          },
+          "end": {
+            "source": "visual_review_inset",
+            "status": "resolved",
+            "basisUs": 6303000,
+            "offsetUs": -1000000,
+            "finalUs": 5303000,
+            "reference": {
+              "kind": "end_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "7321bf49b4a53e2165c7d1bc9a24f8ed9d4f8dd6e171f35ed3a81f732916840b"
+            },
+            "reason": "出点复核不确定，按不确定区间前侧的正式状态终点保守取段，再向内保留 1 秒"
+          }
+        },
+        "manualRange": null,
+        "audio": {
+          "status": "no_speech",
+          "checked": true,
+          "reference": null,
+          "message": "已检查声音，未检测到人声"
+        },
+        "warnings": [
+          "模型端点不确定；已按相邻清晰状态保守定在 1.200s，原始响应与 1.100–1.200s 报告区间保留",
+          "模型端点不确定；已按相邻清晰状态保守定在 6.303s，原始响应与 6.303–6.403s 报告区间保留"
+        ],
+        "pendingReasons": [],
+        "cacheIdentity": {
+          "method": "formula-luna-binding-final/7",
+          "projectTaskScope": "project:45c03435-7251-462d-b3d2-e01803af646d",
+          "contentFingerprint": "sha256:e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e",
+          "videoStream": {
+            "startUs": 0,
+            "endUs": 6803333,
+            "durationUs": 6803333,
+            "frameRate": 59.97060264576188,
+            "variableFrameRate": false
+          },
+          "provider": {
+            "id": "gpt",
+            "model": "GPT-5-6-Luna-Standard",
+            "executionScope": "company"
+          },
+          "methods": {
+            "coarse": "luna-coarse/1",
+            "startReview": "luna-edge-review/1",
+            "endReview": "luna-edge-review/1",
+            "prompt": "luna-edge-prompt/4",
+            "sampling": "luna-boundary-sampling/1",
+            "motion": "luna-motion-block-ransac-partial-affine/1",
+            "parser": "luna-boundary-parser/6",
+            "asr": null
+          }
+        },
+        "bindingInputs": {
+          "method": "automatic-boundary-inputs/2",
+          "speechType": "non_speech",
+          "speechTypeSource": "manual",
+          "plannedLine": null,
+          "asrCleaningMethod": null,
+          "manualRangeRevision": null
+        },
+        "factsStatus": "complete",
+        "stale": false
+      },
+      "f0636197-542f-4988-b9d6-f616e72a4c82": {
+        "schemaVersion": "formula-generation-effective-boundary/1",
+        "assetId": "c598468d-1c42-4134-b02f-ab90a7df5656",
+        "contentFingerprint": "sha256:164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f",
+        "bindingId": "f0636197-542f-4988-b9d6-f616e72a4c82",
+        "logicalCode": "S07",
+        "version": "luna_boundary_facts",
+        "method": "luna-boundary-facts/1",
+        "status": "complete",
+        "route": "speech_asr",
+        "durationUs": 6720000,
+        "exactRangeUs": {
+          "startUs": 1340000,
+          "endUs": 5400000
+        },
+        "renderRangeUs": {
+          "startUs": 1360000,
+          "endUs": 5400000
+        },
+        "edges": {
+          "start": {
+            "source": "asr_cleaned",
+            "status": "resolved",
+            "basisUs": 1840000,
+            "offsetUs": 500000,
+            "finalUs": 1340000,
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "85b86d5d8b21bb2e86e6628db36d94f14f5ef4555bb337cff7d6aab4d38b7375"
+            },
+            "reason": "正式台词起点前保留 0.5 秒开场气口"
+          },
+          "end": {
+            "source": "asr_cleaned",
+            "status": "resolved",
+            "basisUs": 5200000,
+            "offsetUs": -200000,
+            "finalUs": 5400000,
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "85b86d5d8b21bb2e86e6628db36d94f14f5ef4555bb337cff7d6aab4d38b7375"
+            },
+            "reason": "正式台词终点后保留 0.2 秒"
+          }
+        },
+        "manualRange": null,
+        "audio": {
+          "status": "transcribed",
+          "checked": true,
+          "reference": {
+            "kind": "asr",
+            "method": "source-speech-clean/1+volc-flash-asr/1",
+            "cacheKey": "85b86d5d8b21bb2e86e6628db36d94f14f5ef4555bb337cff7d6aab4d38b7375"
+          },
+          "message": "已识别声音"
+        },
+        "warnings": [],
+        "pendingReasons": [],
+        "cacheIdentity": {
+          "method": "formula-luna-binding-final/7",
+          "projectTaskScope": "project:45c03435-7251-462d-b3d2-e01803af646d",
+          "contentFingerprint": "sha256:164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f",
+          "videoStream": {
+            "startUs": 0,
+            "endUs": 6720000,
+            "durationUs": 6720000,
+            "frameRate": 50,
+            "variableFrameRate": null
+          },
+          "provider": {
+            "id": "asr:volc-flash-asr/1",
+            "model": "volc.seedasr.auc",
+            "executionScope": "local"
+          },
+          "methods": {
+            "coarse": null,
+            "startReview": null,
+            "endReview": null,
+            "prompt": null,
+            "sampling": null,
+            "motion": null,
+            "parser": null,
+            "asr": "source-speech-clean/1+volc-flash-asr/1"
+          }
+        },
+        "bindingInputs": {
+          "method": "automatic-boundary-inputs/2",
+          "speechType": "speech",
+          "speechTypeSource": "manual",
+          "plannedLine": null,
+          "asrCleaningMethod": "source-speech-clean/1",
+          "manualRangeRevision": null
+        },
+        "factsStatus": "complete",
+        "stale": false
+      }
+    },
+    "byAsset": {
+      "958f1710-df50-47af-ada7-968fbd2725d6": {
+        "schemaVersion": "formula-generation-effective-boundary/1",
+        "assetId": "958f1710-df50-47af-ada7-968fbd2725d6",
+        "contentFingerprint": "sha256:2e2250d6bc978da739c4c8f33faf190edb96e80329c8a62747775c2ef56a29da",
+        "bindingId": "26ea11a5-a688-48c9-a47b-68813a400fc8",
+        "logicalCode": "S05",
+        "version": "luna_boundary_facts",
+        "method": "luna-boundary-facts/1",
+        "status": "complete",
+        "route": "speech_asr",
+        "durationUs": 7680000,
+        "exactRangeUs": {
+          "startUs": 2210000,
+          "endUs": 6310000
+        },
+        "renderRangeUs": {
+          "startUs": 2240000,
+          "endUs": 6280000
+        },
+        "edges": {
+          "start": {
+            "source": "asr_cleaned",
+            "status": "resolved",
+            "basisUs": 2710000,
+            "offsetUs": 500000,
+            "finalUs": 2210000,
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "7a724bf31e1a9998e36123b0304a6e6ff98d3288ec46e17e104597498f07ba56"
+            },
+            "reason": "正式台词起点前保留 0.5 秒开场气口"
+          },
+          "end": {
+            "source": "asr_cleaned",
+            "status": "resolved",
+            "basisUs": 6110000,
+            "offsetUs": -200000,
+            "finalUs": 6310000,
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "7a724bf31e1a9998e36123b0304a6e6ff98d3288ec46e17e104597498f07ba56"
+            },
+            "reason": "正式台词终点后保留 0.2 秒"
+          }
+        },
+        "manualRange": null,
+        "audio": {
+          "status": "transcribed",
+          "checked": true,
+          "reference": {
+            "kind": "asr",
+            "method": "source-speech-clean/1+volc-flash-asr/1",
+            "cacheKey": "7a724bf31e1a9998e36123b0304a6e6ff98d3288ec46e17e104597498f07ba56"
+          },
+          "message": "已识别声音"
+        },
+        "warnings": [],
+        "pendingReasons": [],
+        "cacheIdentity": {
+          "method": "formula-luna-binding-final/7",
+          "projectTaskScope": "project:45c03435-7251-462d-b3d2-e01803af646d",
+          "contentFingerprint": "sha256:2e2250d6bc978da739c4c8f33faf190edb96e80329c8a62747775c2ef56a29da",
+          "videoStream": {
+            "startUs": 0,
+            "endUs": 7680000,
+            "durationUs": 7680000,
+            "frameRate": 50,
+            "variableFrameRate": null
+          },
+          "provider": {
+            "id": "asr:volc-flash-asr/1",
+            "model": "volc.seedasr.auc",
+            "executionScope": "local"
+          },
+          "methods": {
+            "coarse": null,
+            "startReview": null,
+            "endReview": null,
+            "prompt": null,
+            "sampling": null,
+            "motion": null,
+            "parser": null,
+            "asr": "source-speech-clean/1+volc-flash-asr/1"
+          }
+        },
+        "bindingInputs": {
+          "method": "automatic-boundary-inputs/2",
+          "speechType": "speech",
+          "speechTypeSource": "manual",
+          "plannedLine": null,
+          "asrCleaningMethod": "source-speech-clean/1",
+          "manualRangeRevision": null
+        },
+        "factsStatus": "complete",
+        "stale": false
+      },
+      "2e4070ca-c5f0-43c0-b817-3db45eefe2a2": {
+        "schemaVersion": "formula-generation-effective-boundary/1",
+        "assetId": "2e4070ca-c5f0-43c0-b817-3db45eefe2a2",
+        "contentFingerprint": "sha256:cb8a5ca0875a728f18635c9bf900177d533e324189281cffbc50460584527608",
+        "bindingId": "638ea5ec-adc5-4fe6-ace5-f4441887c198",
+        "logicalCode": "S02",
+        "version": "luna_boundary_facts",
+        "method": "luna-boundary-facts/1",
+        "status": "complete",
+        "route": "non_speech_visual_inset",
+        "durationUs": 8620000,
+        "exactRangeUs": {
+          "startUs": 1200000,
+          "endUs": 6403000
+        },
+        "renderRangeUs": {
+          "startUs": 1200000,
+          "endUs": 6400000
+        },
+        "edges": {
+          "start": {
+            "source": "visual_review_inset",
+            "status": "resolved",
+            "basisUs": 1200000,
+            "offsetUs": 0,
+            "finalUs": 1200000,
+            "reference": {
+              "kind": "start_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "15a4c8f4ead3de1c25f92617149e63f55c4436a00fb3c61d942ddc3b0f313af7"
+            },
+            "reason": "入点复核未给稳定数值，按观察到的 formal 状态起点保守取段，作为正式起点"
+          },
+          "end": {
+            "source": "visual_review_inset",
+            "status": "resolved",
+            "basisUs": 7403000,
+            "offsetUs": -1000000,
+            "finalUs": 6403000,
+            "reference": {
+              "kind": "end_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "c12e4d7f015aaeb96580f0b804c78ddd440f3f95f2fbe9fc4ac9dc05155fe7c6"
+            },
+            "reason": "出点复核不确定，按不确定区间前侧的正式状态终点保守取段，再向内保留 1 秒"
+          }
+        },
+        "manualRange": null,
+        "audio": {
+          "status": "no_speech",
+          "checked": true,
+          "reference": null,
+          "message": "已检查声音，未检测到人声"
+        },
+        "warnings": [
+          "模型端点未给出可精确到帧的数值；已按明确观察到的 formal 状态起点保守取 1.200s，原始响应保留",
+          "模型端点不确定；已按相邻清晰状态保守定在 7.403s，原始响应与 7.403–7.503s 报告区间保留"
+        ],
+        "pendingReasons": [],
+        "cacheIdentity": {
+          "method": "formula-luna-binding-final/7",
+          "projectTaskScope": "project:45c03435-7251-462d-b3d2-e01803af646d",
+          "contentFingerprint": "sha256:cb8a5ca0875a728f18635c9bf900177d533e324189281cffbc50460584527608",
+          "videoStream": {
+            "startUs": 0,
+            "endUs": 8620000,
+            "durationUs": 8620000,
+            "frameRate": 59.97679814385151,
+            "variableFrameRate": false
+          },
+          "provider": {
+            "id": "gpt",
+            "model": "GPT-5-6-Luna-Standard",
+            "executionScope": "company"
+          },
+          "methods": {
+            "coarse": "luna-coarse/1",
+            "startReview": "luna-edge-review/1",
+            "endReview": "luna-edge-review/1",
+            "prompt": "luna-edge-prompt/4",
+            "sampling": "luna-boundary-sampling/1",
+            "motion": "luna-motion-block-ransac-partial-affine/1",
+            "parser": "luna-boundary-parser/6",
+            "asr": null
+          }
+        },
+        "bindingInputs": {
+          "method": "automatic-boundary-inputs/2",
+          "speechType": "non_speech",
+          "speechTypeSource": "manual",
+          "plannedLine": null,
+          "asrCleaningMethod": null,
+          "manualRangeRevision": null
+        },
+        "factsStatus": "complete",
+        "stale": false
+      },
+      "dfd1e009-de10-4f0a-8a80-4af6ca04eb64": {
+        "schemaVersion": "formula-generation-effective-boundary/1",
+        "assetId": "dfd1e009-de10-4f0a-8a80-4af6ca04eb64",
+        "contentFingerprint": "sha256:de378ecf0138529ef209f875a816bea79510405ab071f7f83885c5d77e35024e",
+        "bindingId": "820fc551-2585-43a0-b80e-0b60d21d565f",
+        "logicalCode": "S06",
+        "version": "luna_boundary_facts",
+        "method": "luna-boundary-facts/1",
+        "status": "complete",
+        "route": "speech_asr",
+        "durationUs": 6720000,
+        "exactRangeUs": {
+          "startUs": 1960000,
+          "endUs": 5120000
+        },
+        "renderRangeUs": {
+          "startUs": 1960000,
+          "endUs": 5120000
+        },
+        "edges": {
+          "start": {
+            "source": "asr_cleaned",
+            "status": "resolved",
+            "basisUs": 2280000,
+            "offsetUs": 500000,
+            "finalUs": 1960000,
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "5cee175b588d279d4e7e5b1af915ed2b61bb7ad7c77b63bfa56ee5025cb9751b"
+            },
+            "reason": "正式台词起点前保留 0.5 秒开场气口"
+          },
+          "end": {
+            "source": "asr_cleaned",
+            "status": "resolved",
+            "basisUs": 4920000,
+            "offsetUs": -200000,
+            "finalUs": 5120000,
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "5cee175b588d279d4e7e5b1af915ed2b61bb7ad7c77b63bfa56ee5025cb9751b"
+            },
+            "reason": "正式台词终点后保留 0.2 秒"
+          }
+        },
+        "manualRange": null,
+        "audio": {
+          "status": "transcribed",
+          "checked": true,
+          "reference": {
+            "kind": "asr",
+            "method": "source-speech-clean/1+volc-flash-asr/1",
+            "cacheKey": "5cee175b588d279d4e7e5b1af915ed2b61bb7ad7c77b63bfa56ee5025cb9751b"
+          },
+          "message": "已识别声音"
+        },
+        "warnings": [],
+        "pendingReasons": [],
+        "cacheIdentity": {
+          "method": "formula-luna-binding-final/7",
+          "projectTaskScope": "project:45c03435-7251-462d-b3d2-e01803af646d",
+          "contentFingerprint": "sha256:de378ecf0138529ef209f875a816bea79510405ab071f7f83885c5d77e35024e",
+          "videoStream": {
+            "startUs": 0,
+            "endUs": 6720000,
+            "durationUs": 6720000,
+            "frameRate": 50,
+            "variableFrameRate": null
+          },
+          "provider": {
+            "id": "asr:volc-flash-asr/1",
+            "model": "volc.seedasr.auc",
+            "executionScope": "local"
+          },
+          "methods": {
+            "coarse": null,
+            "startReview": null,
+            "endReview": null,
+            "prompt": null,
+            "sampling": null,
+            "motion": null,
+            "parser": null,
+            "asr": "source-speech-clean/1+volc-flash-asr/1"
+          }
+        },
+        "bindingInputs": {
+          "method": "automatic-boundary-inputs/2",
+          "speechType": "speech",
+          "speechTypeSource": "manual",
+          "plannedLine": null,
+          "asrCleaningMethod": "source-speech-clean/1",
+          "manualRangeRevision": null
+        },
+        "factsStatus": "complete",
+        "stale": false
+      },
+      "29358b49-ae04-4f28-910c-64d10ffa7224": {
+        "schemaVersion": "formula-generation-effective-boundary/1",
+        "assetId": "29358b49-ae04-4f28-910c-64d10ffa7224",
+        "contentFingerprint": "sha256:8f57d9303f2d720d0ad3e345a8904ce7ece1227e830de9ed15bad35a51486e31",
+        "bindingId": "a3c259ff-a1b6-447e-8fff-5a368239fb76",
+        "logicalCode": "S03",
+        "version": "luna_boundary_facts",
+        "method": "luna-boundary-facts/1",
+        "status": "complete",
+        "route": "non_speech_visual_inset",
+        "durationUs": 8936667,
+        "exactRangeUs": {
+          "startUs": 1900000,
+          "endUs": 7803000
+        },
+        "renderRangeUs": {
+          "startUs": 1920000,
+          "endUs": 7800000
+        },
+        "edges": {
+          "start": {
+            "source": "visual_review_inset",
+            "status": "resolved",
+            "basisUs": 1900000,
+            "offsetUs": 0,
+            "finalUs": 1900000,
+            "reference": {
+              "kind": "start_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "0d55452ce472b74d3d9ac1e5e01c0afa747f3cb3bc5256c7c7eeeb3cfda33401"
+            },
+            "reason": "入点复核不确定，按不确定区间后侧的正式状态起点保守取段，作为正式起点"
+          },
+          "end": {
+            "source": "visual_review_inset",
+            "status": "resolved",
+            "basisUs": 8803000,
+            "offsetUs": -1000000,
+            "finalUs": 7803000,
+            "reference": {
+              "kind": "end_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "c8709369cba484c3d98d4191906b9738b363a4d938a7b44ef133362caed61812"
+            },
+            "reason": "出点复核未给稳定数值，按观察到的 formal 状态终点保守取段，再向内保留 1 秒"
+          }
+        },
+        "manualRange": null,
+        "audio": {
+          "status": "transcribed",
+          "checked": true,
+          "reference": {
+            "kind": "asr",
+            "method": "source-speech-clean/1+volc-flash-asr/1",
+            "cacheKey": "a79d6bd33a2333064b8da7cc7d21a0486f7be1b7f9fe882fc8d154ae7db65520"
+          },
+          "message": "已识别声音"
+        },
+        "warnings": [
+          "模型端点不确定；已按相邻清晰状态保守定在 1.900s，原始响应与 1.700–1.900s 报告区间保留",
+          "模型端点未给出可精确到帧的数值；已按明确观察到的 formal 状态终点保守取 8.803s，原始响应保留",
+          "模型粗定位状态为 uncertain，范围仅作为临时候选；必须由入点/出点复核决定最终边界"
+        ],
+        "pendingReasons": [],
+        "cacheIdentity": {
+          "method": "formula-luna-binding-final/7",
+          "projectTaskScope": "project:45c03435-7251-462d-b3d2-e01803af646d",
+          "contentFingerprint": "sha256:8f57d9303f2d720d0ad3e345a8904ce7ece1227e830de9ed15bad35a51486e31",
+          "videoStream": {
+            "startUs": 0,
+            "endUs": 8936667,
+            "durationUs": 8936667,
+            "frameRate": 59.977620290936215,
+            "variableFrameRate": false
+          },
+          "provider": {
+            "id": "gpt",
+            "model": "GPT-5-6-Luna-Standard",
+            "executionScope": "company"
+          },
+          "methods": {
+            "coarse": "luna-coarse/1",
+            "startReview": "luna-edge-review/1",
+            "endReview": "luna-edge-review/1",
+            "prompt": "luna-edge-prompt/4",
+            "sampling": "luna-boundary-sampling/1",
+            "motion": "luna-motion-block-ransac-partial-affine/1",
+            "parser": "luna-boundary-parser/6",
+            "asr": "source-speech-clean/1+volc-flash-asr/1"
+          }
+        },
+        "bindingInputs": {
+          "method": "automatic-boundary-inputs/2",
+          "speechType": "non_speech",
+          "speechTypeSource": "manual",
+          "plannedLine": null,
+          "asrCleaningMethod": null,
+          "manualRangeRevision": null
+        },
+        "factsStatus": "complete",
+        "stale": false
+      },
+      "38521439-ca2e-4789-8622-53e290904ee8": {
+        "schemaVersion": "formula-generation-effective-boundary/1",
+        "assetId": "38521439-ca2e-4789-8622-53e290904ee8",
+        "contentFingerprint": "sha256:832f22995ce02d72a494c8f3e6c84ed3480b9878ef8f26e866e9f06e90979841",
+        "bindingId": "c164a489-17a4-4791-8680-9b4cd05d100b",
+        "logicalCode": "S01",
+        "version": "luna_boundary_facts",
+        "method": "luna-boundary-facts/1",
+        "status": "complete",
+        "route": "non_speech_visual_inset",
+        "durationUs": 9020000,
+        "exactRangeUs": {
+          "startUs": 1900000,
+          "endUs": 6703000
+        },
+        "renderRangeUs": {
+          "startUs": 1920000,
+          "endUs": 6680000
+        },
+        "edges": {
+          "start": {
+            "source": "visual_review_inset",
+            "status": "resolved",
+            "basisUs": 1900000,
+            "offsetUs": 0,
+            "finalUs": 1900000,
+            "reference": {
+              "kind": "start_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "a455822e7e69e16bd4145831ee1625e3e3bee39bce37ace8725d4806adfe9d4c"
+            },
+            "reason": "入点复核不确定，按不确定区间后侧的正式状态起点保守取段，作为正式起点"
+          },
+          "end": {
+            "source": "visual_review_inset",
+            "status": "resolved",
+            "basisUs": 7703000,
+            "offsetUs": -1000000,
+            "finalUs": 6703000,
+            "reference": {
+              "kind": "end_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "0f8710a428fe1d5a3022a703d258e0a43ee2d5b2279997169d7776d875354640"
+            },
+            "reason": "出点复核未给稳定数值，按观察到的 formal 状态终点保守取段，再向内保留 1 秒"
+          }
+        },
+        "manualRange": null,
+        "audio": {
+          "status": "transcribed",
+          "checked": true,
+          "reference": {
+            "kind": "asr",
+            "method": "source-speech-clean/1+volc-flash-asr/1",
+            "cacheKey": "87eb7c404df7e1c3e0bd8f2116dda2392906e9827e2f4ed3acbce7009f43c89b"
+          },
+          "message": "已识别声音"
+        },
+        "warnings": [
+          "模型端点不确定；已按相邻清晰状态保守定在 1.900s，原始响应与 1.700–1.900s 报告区间保留",
+          "模型端点未给出可精确到帧的数值；已按明确观察到的 formal 状态终点保守取 7.703s，原始响应保留"
+        ],
+        "pendingReasons": [],
+        "cacheIdentity": {
+          "method": "formula-luna-binding-final/7",
+          "projectTaskScope": "project:45c03435-7251-462d-b3d2-e01803af646d",
+          "contentFingerprint": "sha256:832f22995ce02d72a494c8f3e6c84ed3480b9878ef8f26e866e9f06e90979841",
+          "videoStream": {
+            "startUs": 0,
+            "endUs": 9020000,
+            "durationUs": 9020000,
+            "frameRate": 59.97782705099778,
+            "variableFrameRate": false
+          },
+          "provider": {
+            "id": "gpt",
+            "model": "GPT-5-6-Luna-Standard",
+            "executionScope": "company"
+          },
+          "methods": {
+            "coarse": "luna-coarse/1",
+            "startReview": "luna-edge-review/1",
+            "endReview": "luna-edge-review/1",
+            "prompt": "luna-edge-prompt/4",
+            "sampling": "luna-boundary-sampling/1",
+            "motion": "luna-motion-block-ransac-partial-affine/1",
+            "parser": "luna-boundary-parser/6",
+            "asr": "source-speech-clean/1+volc-flash-asr/1"
+          }
+        },
+        "bindingInputs": {
+          "method": "automatic-boundary-inputs/2",
+          "speechType": "non_speech",
+          "speechTypeSource": "manual",
+          "plannedLine": null,
+          "asrCleaningMethod": null,
+          "manualRangeRevision": null
+        },
+        "factsStatus": "complete",
+        "stale": false
+      },
+      "e3c57542-297f-4e7d-94e8-2b6653632d26": {
+        "schemaVersion": "formula-generation-effective-boundary/1",
+        "assetId": "e3c57542-297f-4e7d-94e8-2b6653632d26",
+        "contentFingerprint": "sha256:e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e",
+        "bindingId": "d0d63799-eef3-4318-807f-0534e60fe999",
+        "logicalCode": "S04",
+        "version": "luna_boundary_facts",
+        "method": "luna-boundary-facts/1",
+        "status": "complete",
+        "route": "non_speech_visual_inset",
+        "durationUs": 6803333,
+        "exactRangeUs": {
+          "startUs": 1200000,
+          "endUs": 5303000
+        },
+        "renderRangeUs": {
+          "startUs": 1200000,
+          "endUs": 5280000
+        },
+        "edges": {
+          "start": {
+            "source": "visual_review_inset",
+            "status": "resolved",
+            "basisUs": 1200000,
+            "offsetUs": 0,
+            "finalUs": 1200000,
+            "reference": {
+              "kind": "start_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "65ec857c6d960d5b70b117bf618be72f898928c47874718b4dfb9ad3b4650484"
+            },
+            "reason": "入点复核不确定，按不确定区间后侧的正式状态起点保守取段，作为正式起点"
+          },
+          "end": {
+            "source": "visual_review_inset",
+            "status": "resolved",
+            "basisUs": 6303000,
+            "offsetUs": -1000000,
+            "finalUs": 5303000,
+            "reference": {
+              "kind": "end_review",
+              "method": "luna-edge-review/1",
+              "cacheKey": "7321bf49b4a53e2165c7d1bc9a24f8ed9d4f8dd6e171f35ed3a81f732916840b"
+            },
+            "reason": "出点复核不确定，按不确定区间前侧的正式状态终点保守取段，再向内保留 1 秒"
+          }
+        },
+        "manualRange": null,
+        "audio": {
+          "status": "no_speech",
+          "checked": true,
+          "reference": null,
+          "message": "已检查声音，未检测到人声"
+        },
+        "warnings": [
+          "模型端点不确定；已按相邻清晰状态保守定在 1.200s，原始响应与 1.100–1.200s 报告区间保留",
+          "模型端点不确定；已按相邻清晰状态保守定在 6.303s，原始响应与 6.303–6.403s 报告区间保留"
+        ],
+        "pendingReasons": [],
+        "cacheIdentity": {
+          "method": "formula-luna-binding-final/7",
+          "projectTaskScope": "project:45c03435-7251-462d-b3d2-e01803af646d",
+          "contentFingerprint": "sha256:e3d042a912dfcf9b2afa657790a2d43033f4e1f6e3db0519eba2770b5bdd436e",
+          "videoStream": {
+            "startUs": 0,
+            "endUs": 6803333,
+            "durationUs": 6803333,
+            "frameRate": 59.97060264576188,
+            "variableFrameRate": false
+          },
+          "provider": {
+            "id": "gpt",
+            "model": "GPT-5-6-Luna-Standard",
+            "executionScope": "company"
+          },
+          "methods": {
+            "coarse": "luna-coarse/1",
+            "startReview": "luna-edge-review/1",
+            "endReview": "luna-edge-review/1",
+            "prompt": "luna-edge-prompt/4",
+            "sampling": "luna-boundary-sampling/1",
+            "motion": "luna-motion-block-ransac-partial-affine/1",
+            "parser": "luna-boundary-parser/6",
+            "asr": null
+          }
+        },
+        "bindingInputs": {
+          "method": "automatic-boundary-inputs/2",
+          "speechType": "non_speech",
+          "speechTypeSource": "manual",
+          "plannedLine": null,
+          "asrCleaningMethod": null,
+          "manualRangeRevision": null
+        },
+        "factsStatus": "complete",
+        "stale": false
+      },
+      "c598468d-1c42-4134-b02f-ab90a7df5656": {
+        "schemaVersion": "formula-generation-effective-boundary/1",
+        "assetId": "c598468d-1c42-4134-b02f-ab90a7df5656",
+        "contentFingerprint": "sha256:164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f",
+        "bindingId": "f0636197-542f-4988-b9d6-f616e72a4c82",
+        "logicalCode": "S07",
+        "version": "luna_boundary_facts",
+        "method": "luna-boundary-facts/1",
+        "status": "complete",
+        "route": "speech_asr",
+        "durationUs": 6720000,
+        "exactRangeUs": {
+          "startUs": 1340000,
+          "endUs": 5400000
+        },
+        "renderRangeUs": {
+          "startUs": 1360000,
+          "endUs": 5400000
+        },
+        "edges": {
+          "start": {
+            "source": "asr_cleaned",
+            "status": "resolved",
+            "basisUs": 1840000,
+            "offsetUs": 500000,
+            "finalUs": 1340000,
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "85b86d5d8b21bb2e86e6628db36d94f14f5ef4555bb337cff7d6aab4d38b7375"
+            },
+            "reason": "正式台词起点前保留 0.5 秒开场气口"
+          },
+          "end": {
+            "source": "asr_cleaned",
+            "status": "resolved",
+            "basisUs": 5200000,
+            "offsetUs": -200000,
+            "finalUs": 5400000,
+            "reference": {
+              "kind": "asr",
+              "method": "source-speech-clean/1+volc-flash-asr/1",
+              "cacheKey": "85b86d5d8b21bb2e86e6628db36d94f14f5ef4555bb337cff7d6aab4d38b7375"
+            },
+            "reason": "正式台词终点后保留 0.2 秒"
+          }
+        },
+        "manualRange": null,
+        "audio": {
+          "status": "transcribed",
+          "checked": true,
+          "reference": {
+            "kind": "asr",
+            "method": "source-speech-clean/1+volc-flash-asr/1",
+            "cacheKey": "85b86d5d8b21bb2e86e6628db36d94f14f5ef4555bb337cff7d6aab4d38b7375"
+          },
+          "message": "已识别声音"
+        },
+        "warnings": [],
+        "pendingReasons": [],
+        "cacheIdentity": {
+          "method": "formula-luna-binding-final/7",
+          "projectTaskScope": "project:45c03435-7251-462d-b3d2-e01803af646d",
+          "contentFingerprint": "sha256:164c5881abe6268f9a77808e877a6b44c7740f1b74a808d67d7ae8fdf785ec2f",
+          "videoStream": {
+            "startUs": 0,
+            "endUs": 6720000,
+            "durationUs": 6720000,
+            "frameRate": 50,
+            "variableFrameRate": null
+          },
+          "provider": {
+            "id": "asr:volc-flash-asr/1",
+            "model": "volc.seedasr.auc",
+            "executionScope": "local"
+          },
+          "methods": {
+            "coarse": null,
+            "startReview": null,
+            "endReview": null,
+            "prompt": null,
+            "sampling": null,
+            "motion": null,
+            "parser": null,
+            "asr": "source-speech-clean/1+volc-flash-asr/1"
+          }
+        },
+        "bindingInputs": {
+          "method": "automatic-boundary-inputs/2",
+          "speechType": "speech",
+          "speechTypeSource": "manual",
+          "plannedLine": null,
+          "asrCleaningMethod": "source-speech-clean/1",
+          "manualRangeRevision": null
+        },
+        "factsStatus": "complete",
+        "stale": false
+      }
+    }
+  }
+}

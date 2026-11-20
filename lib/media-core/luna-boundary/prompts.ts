@@ -52,21 +52,32 @@ function speechLines(speech: LunaSpeechReference | null | undefined): string[] {
 export function buildLunaCoarsePrompt(input: {
   durationUs: number;
   frames: readonly LunaPromptFrame[];
+  windowUs?: LunaRangeUs;
   speechReference?: LunaSpeechReference | null;
   sourceName?: string | null;
   logicalCode?: string | null;
 }): string {
   const last = input.frames.at(-1);
+  const window = input.windowUs;
+  let speech = input.speechReference;
+  if (window && speech) {
+    const words = speech.words.filter(word => word.endUs > window.startUs && word.startUs < window.endUs);
+    speech = words.length ? { ...speech, words, text: words.map(word => word.text).join(' ') } : null;
+  }
   return [
     `素材文件名：${input.sourceName?.trim() || '（未提供）'}`,
     `素材编号：${input.logicalCode?.trim() || '（未提供）'}`,
     `真实视频流时长 ${(input.durationUs / 1_000_000).toFixed(6)} 秒。`,
-    `全片粗定位：以下 ${input.frames.length} 张图覆盖真实视频流；首帧 ${seconds(input.frames[0]?.timeUs ?? 0)}，`
-      + `末帧 ${seconds(last?.timeUs ?? 0)}。请独立确定入点、出点，尤其比较首尾与中间的拍摄状态。`,
+    window
+      ? `全片粗定位的其中一段。判断范围为原片 ${seconds(window.startUs)} 至 ${seconds(window.endUs)}；`
+        + `这 ${input.frames.length} 张图的帧号和秒数均为原片坐标。只判断这段内最早和最晚的正式画面；`
+        + '正式状态延续到画面边沿时照实记录。整段没有正式画面时返回 no_usable，并在观察区间两端引用本段帧作为证据。'
+      : `全片粗定位：以下 ${input.frames.length} 张图覆盖真实视频流；首帧 ${seconds(input.frames[0]?.timeUs ?? 0)}，`
+        + `末帧 ${seconds(last?.timeUs ?? 0)}。请独立确定入点、出点，尤其比较首尾与中间的拍摄状态。`,
     '图片按时间顺序附在请求中；每张图前只写可核对的帧号与时间，不提供其它答案。',
     '',
     LUNA_BOUNDARY_RULES,
-    ...speechLines(input.speechReference),
+    ...speechLines(speech),
     '',
     '输出结构：',
     '{"summary":"","cameraSegments":[{"startSec":0,"endSec":1,"state":"setup|formal|release|uncertain","motion":"","evidenceFrames":[]}],',
@@ -83,6 +94,7 @@ export function buildLunaEndpointPrompt(input: {
   intervalsUs: readonly LunaRangeUs[];
   frames: readonly LunaPromptFrame[];
   motion: readonly LunaMotionEvidence[];
+  pairedImages?: boolean;
   speechReference?: LunaSpeechReference | null;
   sourceName?: string | null;
   logicalCode?: string | null;
@@ -108,25 +120,43 @@ export function buildLunaEndpointPrompt(input: {
     `素材编号：${input.logicalCode?.trim() || '（未提供）'}`,
     `真实视频流时长 ${(input.durationUs / 1_000_000).toFixed(6)} 秒。`,
     `请独立复核${edgeLabel}。本次只提供该端自己的密集窗口 ${intervals}，目标间隔 0.10 秒；`
-      + '另有少量标为 contextOnly 的全片参照图。图片均按原片时间排序，窗口之间没提供的变化不要猜。',
+      + (input.frames.some(frame => frame.contextOnly) ? '另有少量标为 contextOnly 的全片参照图。' : '')
+      + '图片均按原片时间排序，窗口之间没提供的变化不要猜。',
+    ...(input.pairedImages ? ['带两个位置标签的图由同一窗口内相邻的两帧组成。'
+      + '按标签所标的左图、右图、上图或下图读取各帧的编号与时间，证据仍逐帧引用。'] : []),
     '本次没有提供另一端答案，也没有提供其它端点复核结论或人工范围；只能依据本次图片、运动辅助信息和明确标注的 ASR 参考独立判断。',
     '',
     LUNA_BOUNDARY_RULES,
     '构图和主体已经清楚建立后，小幅或普通的方向／速度变化本身不等于调机位或测试拍摄；'
       + '必须有实际等待、构图不完整、遮挡、反复调平或明确预卷等正面证据。',
+    input.edge === 'head'
+      ? '入点另有两条判断：'
+        + '（1）开头约 1 秒内出现明显速度骤降，随后方向反转并重新稳定（例如先快速横移、逐渐减速、再反向推进），'
+        + '本身就是找构图／调机位的正面证据，属于 setup，不适用上一条“普通方向变化不算调机位”；'
+        + '正式起点应放在这次调整结束、运动重新稳定之后。'
+        + '（2）素材从调整中途开始、看不到更早画面时，不能因此认定 0.000s 已是正式画面；'
+        + '缺少更早帧只说明无法核查之前，仍须依据可见的开头是否还在调整来判断，仍在调整就给 setup 或 uncertain。'
+      : '',
     '',
     '相邻密集画面的全局运动辅助测量：dx/dy 是图像中心处的位移（右/下为正，单位为宽/高的百分比），rotation 是拟合旋转角，scale 是相对缩放百分比。',
     '这些是角点与光流估计，可能受透视和人物动作干扰；reliable=false 时不能当可靠证据。高速度、方向变化或减速本身不等于废片，必须结合实际构图、动作和前后连贯性判断。运动值不提供裁切答案。',
     JSON.stringify(measurements),
     ...speechLines(input.speechReference),
     '',
-    '输出结构：',
-    '{"summary":"","observations":[{"startSec":0,"endSec":1,"state":"setup|formal|release|uncertain","motion":"","evidenceFrames":[]}],',
-    '"boundary":{"timeSec":0,"uncertaintySec":[0,0],"decision":"trim|keep_edge|uncertain","confidence":0,',
-    '"reason":"","beforeEvidence":"","afterEvidence":"","evidenceFrames":[],"riskOfDiscardingFormal":""},"limitations":[]}',
+    '返回一个 JSON 对象，包含 summary（文本）、observations（数组）、boundary（对象）和 limitations（文本数组）。',
+    '每个 observations 项包含数字 startSec、endSec，单一状态 state（setup、formal、release 或 uncertain），'
+      + '以及 motion（文本）和 evidenceFrames（帧号数组）。每段 startSec < endSec，位于同一个密集窗口内。',
+    'boundary 包含 timeSec、uncertaintySec、decision（trim、keep_edge 或 uncertain）、confidence（数字）、'
+      + 'reason、beforeEvidence、afterEvidence、evidenceFrames 和 riskOfDiscardingFormal。',
+    '所有时间使用图片标注的素材相对时间，窗口的起点不重新计为 0 秒。'
+      + 'timeSec 与 uncertaintySec 的两个数字必须位于同一个密集窗口内，可等于窗口端点。',
+    'uncertaintySec 始终写成恰好两个 JSON 数字组成的数组 [下界秒, 上界秒]，满足 0 ≤ 下界 ≤ 上界 ≤ 真实视频流时长。'
+      + '端点清楚时，可以把实际 timeSec 作为 uncertaintySec 的两个数字。'
+      + '无法确定端点时，timeSec 可返回 null，uncertaintySec 仍须填写密集画面支持的真实不确定区间。',
     '只返回 JSON。timeSec 是未内缩的观察结果。拟选时间落在 observations 的 uncertain 段内或边界、'
       + '或与相邻 setup／formal／release 状态转换冲突时，必须返回 decision=uncertain，不得用 trim 或 keep_edge 掩饰；'
       + '只有明确 decision=uncertain 的候选才会被保守复核，不得猜一个完整范围。',
-    'evidenceFrames 必须引用本次提供的帧号；contextOnly 图片不能作为端点唯一证据。',
+    'observations 和 boundary 的 evidenceFrames 须逐一列出本次提供的密集画面帧号，至少一帧。'
+      + 'contextOnly 图片仅供回顾整体构图，不用于给端点定时。',
   ].join('\n');
 }

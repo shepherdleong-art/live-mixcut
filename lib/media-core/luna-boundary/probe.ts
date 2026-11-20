@@ -5,7 +5,9 @@ import {
 import type { LunaPreparedFrame } from './sampling.ts';
 
 const US = 1_000_000;
-const FFPROBE_TIMEOUT_MS = 30_000;
+const FFPROBE_STREAM_TIMEOUT_MS = 30_000;
+// Reading exact frame timestamps decodes the video and can take much longer than reading stream metadata.
+const FFPROBE_FRAME_TIMEOUT_MS = 60_000;
 
 export interface LunaVideoTiming {
   /** ffprobe stream start_time before normalization; retained for traceability. */
@@ -112,8 +114,8 @@ async function readProbeJson(filePath: string, signal?: AbortSignal): Promise<Pr
     };
     const timer = setTimeout(() => {
       child.kill('SIGKILL');
-      finish(new Error(`Luna 视频流取证超时（${FFPROBE_TIMEOUT_MS}ms）`));
-    }, FFPROBE_TIMEOUT_MS);
+      finish(new Error(`Luna 视频流取证超时（${FFPROBE_FRAME_TIMEOUT_MS}ms）`));
+    }, FFPROBE_FRAME_TIMEOUT_MS);
     child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString(); });
     child.stderr.on('data', (chunk: Buffer) => { stderr = (stderr + chunk.toString()).slice(-4000); });
     child.once('error', error => finish(error));
@@ -160,8 +162,8 @@ async function readStreamProbeJson(filePath: string, signal?: AbortSignal,
     };
     const timer = setTimeout(() => {
       child.kill('SIGKILL');
-      finish(new Error(`Luna 视频流时长取证超时（${FFPROBE_TIMEOUT_MS}ms）`));
-    }, FFPROBE_TIMEOUT_MS);
+      finish(new Error(`Luna 视频流时长取证超时（${FFPROBE_STREAM_TIMEOUT_MS}ms）`));
+    }, FFPROBE_STREAM_TIMEOUT_MS);
     child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString(); });
     child.stderr.on('data', (chunk: Buffer) => { stderr = (stderr + chunk.toString()).slice(-4000); });
     child.once('error', error => finish(error));

@@ -10,6 +10,7 @@ import {
   alignRangeInwardToFrames,
   timeUsToFrameCeil,
 } from './render-contract.ts';
+import { BOUNDARY_SPEECH_HEAD_MARGIN_US } from '../live-mixcut/source-speech-clean.ts';
 
 export const AUTOMATIC_VIDEO_BOUNDARY_METHOD = 'filming-commands/1';
 /** 版本化自动边界事实；与旧拍摄口令策略、画面观察方法分别演进。 */
@@ -17,6 +18,13 @@ export const LUNA_AUTOMATIC_VIDEO_BOUNDARY_METHOD = 'luna-boundary-facts/1';
 const TRIM_US = 1_000_000;
 const ASR_PADDING_US = 200_000;
 const UTTERANCE_GAP_US = 250_000;
+/**
+ * 解析端接受模型给的秒数时允许 5 毫秒的取整余量（`timeUs`），
+ * 回读校验必须用同一余量，否则「解析时能过、回读时判非法」会把
+ * 一段真实可用的素材卡成待处理。这里只用于边界位置/不确定区间，
+ * 成片取用范围仍由 `renderRangeUs` 向内对齐，不受余量影响。
+ */
+export const BOUNDARY_TIME_TOLERANCE_US = 5_000;
 
 export interface FilmingCommand { text: string; startUs: number; endUs: number }
 export interface BoundarySpeech {
@@ -390,7 +398,8 @@ function uncertaintyRangeIssue(value: unknown, label: string, durationUs: number
     || range.startUs < 0 || range.endUs < range.startUs) {
     return `${label}非法：需要非负且终点不早于起点的整数微秒范围`;
   }
-  if (range.endUs > durationUs) return `${label}超出素材时长`;
+  // 与解析端同一取整余量：模型给的是秒，换成微秒时可能比探测时长多出几毫秒。
+  if (range.endUs > durationUs + BOUNDARY_TIME_TOLERANCE_US) return `${label}超出素材时长`;
   return null;
 }
 
@@ -411,10 +420,14 @@ function readStringList(value: unknown): string[] | null {
   return Array.isArray(value) && value.every(item => typeof item === 'string') ? value : null;
 }
 
-function expectedEdgeOffset(field: 'start' | 'end', source: unknown): number | null {
+function expectedEdgeOffset(field: 'start' | 'end', source: unknown, basisUs: unknown): number | null {
   if (source === 'filming_command') return 0;
-  if (source === 'visual_review_inset') return field === 'start' ? TRIM_US : -TRIM_US;
-  if (source === 'asr_cleaned') return field === 'start' ? ASR_PADDING_US : -ASR_PADDING_US;
+  // 入点只在复核落到素材 0 秒边沿时才固定内缩；模型给出明确正式起幅时偏移为 0。
+  if (source === 'visual_review_inset') {
+    if (field === 'end') return -TRIM_US;
+    return safeInteger(basisUs) && basisUs > 0 ? 0 : TRIM_US;
+  }
+  if (source === 'asr_cleaned') return field === 'start' ? BOUNDARY_SPEECH_HEAD_MARGIN_US : -ASR_PADDING_US;
   return null;
 }
 
@@ -435,7 +448,7 @@ function edgeIssues(value: unknown, field: 'start' | 'end', label: string, durat
       if (issue) issues.push(issue);
     }
   }
-  const expectedOffset = expectedEdgeOffset(field, edge.source);
+  const expectedOffset = expectedEdgeOffset(field, edge.source, edge.basisUs);
   if (expectedOffset !== null && edge.offsetUs !== expectedOffset) {
     issues.push(`${label}.offsetUs 与该端点来源的确定性偏移不一致`);
   }

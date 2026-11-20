@@ -8,6 +8,7 @@ import {
   LUNA_ENDPOINT_METHOD, LUNA_ENDPOINT_PROMPT_METHOD, LUNA_PARSER_METHOD,
   lunaCoarseLocationFact,
   lunaReviewStageFact,
+  type LunaCoarseStageFact,
   type LunaSpeechReference,
 } from '../lib/media-core/luna-boundary/contracts.ts';
 import { LUNA_MOTION_METHOD } from '../lib/media-core/luna-boundary/motion.ts';
@@ -50,7 +51,7 @@ try {
               startSec: 0, endSec: 1.1, state: 'formal', motion: '平稳',
               evidenceFrames: ['F000000', 'F000011'],
             }],
-            range: { inSec: 0, outSec: 1.1, status: 'confident', confidence: 0.9 },
+            range: { inSec: 0, outSec: 1.1, status: 'confident', confidence: '0.9' },
             inBoundary: { uncertaintySec: [0, 0.1], reason: '首帧构图成立', evidenceFrames: ['F000000'] },
             outBoundary: { uncertaintySec: [1, 1.1], reason: '末帧仍有正式画面', evidenceFrames: ['F000011'] },
             limitations: [],
@@ -63,7 +64,7 @@ try {
             }],
             boundary: request.stage === 'head_review'
               ? {
-                  timeSec: 0, uncertaintySec: [0, 0.1], decision: 'keep_edge', confidence: 0.9,
+                  timeSec: 0, uncertaintySec: [0, 0.1], decision: 'keep_edge',
                   reason: '首帧已是正式画面', beforeEvidence: '没有更早画面',
                   afterEvidence: '后续构图连续', evidenceFrames: ['F000000', 'F000001'],
                   riskOfDiscardingFormal: '截掉可能丢失起幅',
@@ -96,7 +97,8 @@ try {
     contentFingerprint: 'content-fixture',
     speechReference: speech,
   });
-  assert.equal(coarse.status, 'complete');
+  assert.equal(coarse.status, 'complete', coarse.failure?.message);
+  assert(coarse.evidence?.rangeUs, 'a misformatted confidence score must leave an intact review candidate');
   assert.equal(coarse.request?.images.length, 5, '1.2 seconds at 4 fps requires five real images');
   assert.equal(coarse.request?.images.at(-1)?.timeUs, 1_100_000,
     'coarse input must end on the actual final picture');
@@ -110,7 +112,7 @@ try {
   const head = await stages.reviewEndpoint({
     prepared,
     edge: 'head',
-    candidateUs: 0,
+    candidateUs: coarse.evidence.rangeUs.startUs,
     cacheDir: path.join(root, 'cache-head'),
     projectTaskScope: 'task:fixture',
     contentFingerprint: 'content-fixture',
@@ -126,8 +128,10 @@ try {
     speechReference: speech,
   });
   assert.equal(calls.length, 3);
-  assert.equal(head.status, 'complete');
+  assert.equal(head.status, 'complete', head.failure?.message);
   assert.equal(tail.status, 'complete');
+  assert.equal(head.evidence?.confidence, null, 'a missing score must not invent a value or block endpoint evidence');
+  assert.equal(tail.evidence?.confidence, 0.88, 'valid review confidence remains available for inspection');
   assert.equal(head.method, LUNA_ENDPOINT_METHOD);
   assert.equal(head.cacheIdentity?.stage, 'start_review');
   assert.equal(tail.cacheIdentity?.stage, 'end_review');
@@ -151,6 +155,30 @@ try {
   assert.equal(lunaReviewStageFact(tail).endpointUs, 1_100_000);
   assert.equal(head.request?.budget.imageCount, head.request?.images.length);
   assert(head.request?.budget.source === 'conservative_application_limit');
+
+  let previousPromptProviderCalls = 0;
+  const previousPrompt = 'luna-edge-prompt/4';
+  const compatibleStages = createLunaBoundaryStages({
+    provider,
+    loadStage: async identity => identity.methods.prompt === previousPrompt && identity.stage === 'start_review'
+      ? { ...head, request: head.request && { ...head.request, method: previousPrompt }, cacheIdentity: identity } : null,
+    complete: async () => {
+      previousPromptProviderCalls += 1;
+      throw new Error('compatible endpoint review should hit its existing cache');
+    },
+  });
+  const cachedHead = await compatibleStages.reviewEndpoint({
+    prepared,
+    edge: 'head',
+    candidateUs: coarse.evidence.rangeUs.startUs,
+    cacheDir: path.join(root, 'cache-previous-prompt'),
+    projectTaskScope: 'task:fixture',
+    contentFingerprint: 'content-fixture',
+    speechReference: speech,
+  });
+  assert.equal(cachedHead.status, 'complete');
+  assert.equal(cachedHead.cacheIdentity?.methods.prompt, previousPrompt);
+  assert.equal(previousPromptProviderCalls, 0);
 
   const changedSpeech = await stages.reviewEndpoint({
     prepared,
@@ -310,26 +338,113 @@ try {
   assert(lastStats.channels[0].mean > 200 && lastStats.channels[2].mean < 50,
     'the coarse tail image must be the real red final picture, not a duplicated blue frame');
 
+  const budgetedTailStages = createLunaBoundaryStages({
+    provider: { ...provider, imageLimit: 32 },
+    complete: async request => {
+      assert.equal(request.images.length, 32, 'the provider must receive at most its declared image count');
+      assert.match(request.images[0].label, /^F000000 /);
+      assert.match(request.images.at(-1)!.label, /^F000099 /);
+      const paired = request.images.find(image => image.label.includes('上图'));
+      assert(paired, 'packed parts must identify the location and frame ID of each picture');
+      const size = await sharp(Buffer.from(paired.imageBase64, 'base64')).metadata();
+      const single = await sharp(Buffer.from(request.images[0].imageBase64, 'base64')).metadata();
+      assert.equal(size.width, single.width);
+      assert.equal(size.height, single.height * 2, 'each packed panel retains its extracted dimensions');
+      return {
+        raw: {
+          summary: '末帧复核', observations: [], limitations: [],
+          boundary: {
+            timeSec: 4, uncertaintySec: [4, 4], decision: 'keep_edge', confidence: 0.9,
+            reason: '结束在素材末尾', beforeEvidence: '此前为正式画面', afterEvidence: '达到末帧',
+            evidenceFrames: ['F000099'], riskOfDiscardingFormal: '',
+          },
+        },
+        metadata: { requestedModel: provider.model, responseModel: provider.model, httpStatus: 200, requestId: 'edge-budget' },
+      };
+    },
+  });
+  const budgetedTail = await budgetedTailStages.reviewEndpoint({
+    prepared: markerPrepared,
+    edge: 'tail',
+    candidateUs: 1_500_000,
+    cacheDir: path.join(root, 'cache-review-budget'),
+    projectTaskScope: 'task:fixture',
+    contentFingerprint: 'content-marker',
+  });
+  assert.equal(budgetedTail.status, 'complete', budgetedTail.failure?.message);
+  assert.equal(budgetedTail.request?.budget.imageCount, 32);
+  assert.equal(budgetedTail.request?.images.length, 40);
+  assert.deepEqual(budgetedTail.request?.imageParts?.flatMap(part => part.frameIds),
+    budgetedTail.request?.images.map(image => image.frameId), 'submission audit preserves every sampled frame in order');
+  assert.deepEqual(budgetedTail.inspectedIntervalsUs, [{ startUs: 0, endUs: 4_000_000 }]);
+
   const after = fs.statSync(file);
   assert.equal(after.size, before.size, 'source size must remain unchanged');
   assert.equal(after.mtimeMs, before.mtimeMs, 'source mtime must remain unchanged');
 
-  let capacityCalls = 0;
-  const noCapacity = createLunaBoundaryStages({
-    provider: { ...provider, imageLimit: 4 },
-    complete: async () => { capacityCalls += 1; throw new Error('must not call'); },
+  // A long original still gets 4 fps coverage through its actual final frame.
+  const longFile = path.join(root, 'long.mp4');
+  await runFfmpeg([
+    '-f', 'lavfi', '-i', 'testsrc2=s=96x64:r=10:d=19.7',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', longFile,
+  ]);
+  const longRequests: LunaStageCompletionRequest[] = [];
+  let cachedLong: LunaCoarseStageFact | null = null;
+  const longStages = createLunaBoundaryStages({
+    provider: { ...provider, imageLimit: 50 },
+    loadStage: async identity => cachedLong?.cacheIdentity?.key === identity.key ? cachedLong : null,
+    complete: async request => {
+      longRequests.push(request);
+      assert(request.images.length <= 50);
+      const label = (value: string) => {
+        const [, id, seconds] = value.match(/^(F\d+) \| 判断用素材相对时间 ([\d.]+)s/) ?? [];
+        assert(id && seconds, value);
+        return { id, time: Number(seconds) };
+      };
+      const start = label(request.images[0].label);
+      const end = label(request.images.at(-1)!.label);
+      return {
+        raw: {
+          summary: '分段正式展示',
+          cameraSegments: [{ startSec: start.time, endSec: end.time, state: 'formal',
+            motion: '稳定', evidenceFrames: [start.id, end.id] }],
+          range: { inSec: start.time, outSec: end.time, status: 'confident' },
+          inBoundary: { uncertaintySec: [start.time, start.time], reason: '开头构图成立', evidenceFrames: [start.id] },
+          outBoundary: { uncertaintySec: [end.time, end.time], reason: '末尾构图成立', evidenceFrames: [end.id] },
+        },
+        metadata: { responseModel: provider.model },
+      };
+    },
   });
-  const capacityPrepared = await noCapacity.prepareVideo({ filePath: file });
-  const capacity = await noCapacity.locateCoarse({
-    prepared: capacityPrepared,
-    cacheDir: path.join(root, 'cache-capacity-images'),
+  const longPrepared = await longStages.prepareVideo({ filePath: longFile });
+  const longInput = {
+    prepared: longPrepared,
+    cacheDir: path.join(root, 'cache-long'),
     projectTaskScope: 'task:fixture',
-    contentFingerprint: 'content-fixture',
+    contentFingerprint: 'content-long',
+  };
+  let scheduledRequests = 0;
+  const longCoarse = await longStages.locateCoarse({
+    ...longInput,
+    callRequest: operation => {
+      scheduledRequests++;
+      return operation(new AbortController().signal);
+    },
   });
-  assert.equal(capacity.status, 'failed');
-  assert.equal(capacity.failure?.code, 'capacity_exceeded');
-  assert.equal(capacityCalls, 0, 'capacity failure must happen before the provider call');
-  assert.equal(capacity.provider.capacity.source, 'provider_declared');
+  assert.equal(longCoarse.status, 'complete', longCoarse.failure?.message);
+  const longLabels = longRequests.flatMap(request => request.images.map(image => image.label));
+  assert.equal(longRequests.length, 2);
+  assert.equal(scheduledRequests, longRequests.length, 'each window has its own request handling');
+  assert.equal(longLabels.length, 79);
+  assert.equal(new Set(longLabels).size, 79);
+  assert.match(longLabels[0], /0\.000s/);
+  assert.match(longLabels.at(-1)!, /19\.600s/);
+  assert.deepEqual(longCoarse.evidence?.rangeUs, { startUs: 0, endUs: 19_600_000 });
+  assert.equal(longCoarse.windows?.length, 2, 'every request retains its evidence separately');
+  assert.equal(longCoarse.provider.capacity.source, 'provider_declared');
+  cachedLong = longCoarse;
+  assert.equal((await longStages.locateCoarse(longInput)).status, 'complete');
+  assert.equal(longRequests.length, 2, 'a completed long clip is reusable as a whole');
 
   let byteCalls = 0;
   const noBytes = createLunaBoundaryStages({

@@ -508,16 +508,17 @@ try {
   const t02Notes = await analyzeBinding(t02Batch, t02.binding.id, fixtureStages(t02Calls, t02Plans));
   const t02Facts = t02Notes.items[0].analysis?.boundary?.automaticFacts;
   assert.deepEqual(t02Facts?.reviewedRangeUs, { startUs: 2_400_000, endUs: 8 * US });
-  assert.deepEqual(t02Facts?.finalRangeUs, { startUs: 3_400_000, endUs: 7 * US });
+  assert.deepEqual(t02Facts?.finalRangeUs, { startUs: 2_400_000, endUs: 7 * US });
+  assert.equal(t02Facts?.edges.start.offsetUs, 0, '明确正式起幅不再叠加固定 1 秒；出点仍内缩');
   assert.deepEqual([t02Notes.items[0].analysis?.usableInUs, t02Notes.items[0].analysis?.usableOutUs],
-    [3_400_000, 7 * US]);
+    [2_400_000, 7 * US]);
   assert.deepEqual([readFormulaMaterialView(db, 'p', t02Batch).items[0].usableInUs,
-    readFormulaMaterialView(db, 'p', t02Batch).items[0].usableOutUs], [3_400_000, 7 * US]);
+    readFormulaMaterialView(db, 'p', t02Batch).items[0].usableOutUs], [2_400_000, 7 * US]);
   const t02Snapshot = captureFormulaGenerationMaterialSnapshot(
     db, 'p', t02Batch, captureFormulaSpeechService(), new Date().toISOString(),
   );
   assert.deepEqual(t02Snapshot.boundaries?.byBinding[t02.binding.id]?.renderRangeUs,
-    { startUs: 3_400_000, endUs: 7 * US });
+    { startUs: 2_400_000, endUs: 7 * US });
 
   // T03/T04: existing word-level ASR records win over their differing planned
   // lines, keep 0.2 seconds of natural speech margin, and never add a second
@@ -615,11 +616,11 @@ try {
     ?.analysis?.boundary?.automaticFacts;
   const s07Facts = speechNotes.items.find(item => item.logicalCode === 'S07')
     ?.analysis?.boundary?.automaticFacts;
-  assert.deepEqual(s05Facts?.finalRangeUs, { startUs: 2_510_000, endUs: 6_310_000 });
-  assert.deepEqual(s05Facts?.renderRangeUs, { startUs: 2_520_000, endUs: 6_280_000 });
-  assert.deepEqual(s06Facts?.finalRangeUs, { startUs: 2_080_000, endUs: 5_120_000 });
-  assert.deepEqual(s07Facts?.finalRangeUs, { startUs: 1_640_000, endUs: 5_400_000 });
-  assert.deepEqual(s07Facts?.renderRangeUs, { startUs: 1_640_000, endUs: 5_400_000 });
+  assert.deepEqual(s05Facts?.finalRangeUs, { startUs: 2_210_000, endUs: 6_310_000 });
+  assert.deepEqual(s05Facts?.renderRangeUs, { startUs: 2_240_000, endUs: 6_280_000 });
+  assert.deepEqual(s06Facts?.finalRangeUs, { startUs: 1_960_000, endUs: 5_120_000 });
+  assert.deepEqual(s07Facts?.finalRangeUs, { startUs: 1_340_000, endUs: 5_400_000 });
+  assert.deepEqual(s07Facts?.renderRangeUs, { startUs: 1_360_000, endUs: 5_400_000 });
   assert.equal(s05Facts?.asr.cleaned?.text, '这沙发啊看着像一万块的其实你猜多少钱');
   assert.equal(s06Facts?.asr.cleaned?.text, '买沙发踩过坑的先别划走');
   assert.equal(s07Facts?.asr.cleaned?.text, '正在选客厅沙发的这条看完能省3000');
@@ -1027,7 +1028,7 @@ try {
     ?.analysis?.boundary?.automaticFacts;
   assert.deepEqual(aliasVisual?.finalRangeUs, { startUs: 1 * US, endUs: 7 * US });
   assert.deepEqual(aliasDuplicate?.finalRangeUs, { startUs: 1 * US, endUs: 7 * US });
-  assert.deepEqual(aliasSpeech?.finalRangeUs, { startUs: 2_200_000, endUs: 4_200_000 });
+  assert.deepEqual(aliasSpeech?.finalRangeUs, { startUs: 1_900_000, endUs: 4_200_000 });
   const aliasSnapshots = aliasBatches.map(batchId => captureFormulaGenerationMaterialSnapshot(
     db, 'p', batchId, captureFormulaSpeechService(), new Date().toISOString(),
   ));
@@ -1036,7 +1037,7 @@ try {
   assert.deepEqual(aliasSnapshots[1].boundaries?.byBinding[aliasBindings[1].id]?.renderRangeUs,
     { startUs: 1 * US, endUs: 7 * US });
   assert.deepEqual(aliasSnapshots[2].boundaries?.byBinding[aliasBindings[2].id]?.renderRangeUs,
-    { startUs: 2_200_000, endUs: 4_200_000 });
+    { startUs: 1_920_000, endUs: 4_200_000 });
   assert.deepEqual(aliasSnapshots[3].boundaries?.byBinding[aliasBindings[3].id]?.renderRangeUs,
     { startUs: 1 * US, endUs: 7 * US });
 

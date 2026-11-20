@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import {
   LUNA_COARSE_METHOD, LUNA_ENDPOINT_METHOD,
-  LUNA_ENDPOINT_PROMPT_METHOD, LUNA_PARSER_METHOD, LUNA_SAMPLING_METHOD,
+  LUNA_ENDPOINT_CACHE_PROMPT_METHODS, LUNA_ENDPOINT_PROMPT_METHOD, LUNA_PARSER_METHOD, LUNA_SAMPLING_METHOD,
   lunaCoarseLocationFact, lunaReviewStageFact,
   type LunaCoarseStageFact, type LunaEndpointStageFact,
 } from '../../media-core/luna-boundary/contracts.ts';
@@ -232,7 +232,7 @@ function sameBindingInputs(input: FormulaLunaBoundaryInput,
   if (facts.cacheIdentity.videoStream.durationUs !== durationUs) return false;
   const methods = facts.cacheIdentity.methods;
   if (visualRequired) {
-    if (methods.prompt !== LUNA_ENDPOINT_PROMPT_METHOD
+    if (!LUNA_ENDPOINT_CACHE_PROMPT_METHODS.includes(methods.prompt ?? '')
       || methods.sampling !== LUNA_SAMPLING_METHOD
       || methods.parser !== LUNA_PARSER_METHOD) return false;
     if (facts.coarseLocation.status === 'not_required'
@@ -567,8 +567,14 @@ export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): P
       asrEvidenceIdentityJson,
       asrCleaningMethod: input.speechEntry ? SOURCE_SPEECH_CLEAN_METHOD : null,
     };
-    const coarse = await invokeStage(stageSignal =>
-      input.stages!.locateCoarse({ ...stageInput, signal: stageSignal }));
+    const stages = input.stages;
+    const coarse = stages.schedulesCoarseRequests
+      ? await waitForStage(stages.locateCoarse({
+        ...stageInput,
+        signal: input.signal,
+        callRequest: operation => input.callStage(stageSignal => waitForStage(operation(stageSignal), stageSignal)),
+      }), input.signal)
+      : await invokeStage(stageSignal => stages.locateCoarse({ ...stageInput, signal: stageSignal }));
     if (coarse.stage !== 'coarse') throw new Error('Luna 粗定位返回了错误的阶段类型');
     coarseFact = coarse;
     input.signal.throwIfAborted();

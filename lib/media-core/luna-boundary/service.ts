@@ -1,14 +1,15 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import sharp from 'sharp';
 import { runFfmpeg } from '../../ffmpeg.ts';
 import {
-  LUNA_COARSE_METHOD, LUNA_COARSE_PROMPT_METHOD, LUNA_CONSERVATIVE_MAX_ENCODED_BYTES,
-  LUNA_CONSERVATIVE_MAX_IMAGES, LUNA_ENDPOINT_METHOD, LUNA_ENDPOINT_PROMPT_METHOD,
+  LUNA_COARSE_METHOD, LUNA_COARSE_PROMPT_METHOD, LUNA_COARSE_WINDOW_PROMPT_METHOD, LUNA_CONSERVATIVE_MAX_ENCODED_BYTES,
+  LUNA_CONSERVATIVE_MAX_IMAGES, LUNA_ENDPOINT_CACHE_PROMPT_METHODS, LUNA_ENDPOINT_METHOD, LUNA_ENDPOINT_PROMPT_METHOD,
   LUNA_PARSER_METHOD, LUNA_SAMPLING_METHOD, LUNA_STAGE_CACHE_METHOD,
   lunaStageFactReusable,
   type LunaCoarseStageFact, type LunaEndpointStageFact, type LunaMotionEvidence,
-  type LunaProviderSnapshot, type LunaRequestImage, type LunaResponseMetadata,
+  type LunaParsedCoarseResponse, type LunaProviderSnapshot, type LunaRequestImage, type LunaResponseMetadata,
   type LunaSpeechReference, type LunaStageBudgetEvidence, type LunaStageCacheIdentity,
   type LunaStageFailure, type LunaStageRequestEvidence,
 } from './contracts.ts';
@@ -83,7 +84,11 @@ export interface LunaPreparedStageInput {
   asrCleaningMethod?: string | null;
 }
 
-export type LunaCoarseStageInput = LunaPreparedStageInput;
+export interface LunaCoarseStageInput extends LunaPreparedStageInput {
+  /** Apply the caller's timeout and rate-limit handling to each model request. */
+  callRequest?: (operation: (signal: AbortSignal) => Promise<LunaStageCompletionResult>) =>
+    Promise<LunaStageCompletionResult>;
+}
 
 export interface LunaEndpointStageInput extends LunaPreparedStageInput {
   edge: LunaReviewEdge;
@@ -94,6 +99,7 @@ export interface LunaBoundaryStages {
   readonly provider: LunaProviderSnapshot;
   readonly maxImages: number;
   readonly maxEncodedBytes: number;
+  readonly schedulesCoarseRequests?: true;
   prepareVideo(input: { filePath: string; signal?: AbortSignal }): Promise<LunaPreparedVideo>;
   locateCoarse(input: LunaCoarseStageInput): Promise<LunaCoarseStageFact>;
   reviewEndpoint(input: LunaEndpointStageInput): Promise<LunaEndpointStageFact>;
@@ -184,11 +190,6 @@ function assertSourceUnchanged(prepared: LunaPreparedVideo): void {
   }
 }
 
-function coarseFrames(prepared: LunaPreparedVideo): LunaSelectedFrame[] {
-  const selection = lunaCoarseSamples(prepared.frames, prepared.timing.durationUs, LUNA_CONSERVATIVE_MAX_IMAGES);
-  return selection.status === 'complete' ? selection.frames : [];
-}
-
 async function extractFrames(input: {
   filePath: string;
   frames: readonly LunaSelectedFrame[];
@@ -239,7 +240,71 @@ function packageImages(frames: readonly LunaSelectedFrame[], files: readonly str
   });
 }
 
-function budgetEvidence(images: readonly PackagedImage[], provider: LunaProviderSnapshot,
+type ReviewImageGroup = [number] | [number, number];
+
+function pairReviewFrames(frames: readonly LunaSelectedFrame[], intervals: readonly LunaRangeUs[],
+  limit: number): ReviewImageGroup[] | null {
+  let pairsNeeded = frames.length - limit;
+  const groups: ReviewImageGroup[] = [];
+  for (let index = 0; index < frames.length; index += 1) {
+    const frame = frames[index];
+    const next = frames[index + 1];
+    // Keep the first and last source pictures as standalone images and do not pair across windows.
+    if (pairsNeeded > 0 && index > 0 && index + 1 < frames.length - 1
+      && !frame.contextOnly && !next.contextOnly
+      && intervals.some(interval => frame.timeUs >= interval.startUs && next.timeUs < interval.endUs)) {
+      groups.push([index, index + 1]);
+      index += 1;
+      pairsNeeded -= 1;
+    } else {
+      groups.push([index]);
+    }
+  }
+  return pairsNeeded === 0 ? groups : null;
+}
+
+interface SubmittedImage {
+  frameIds: string[];
+  label: string;
+  sha256: string;
+  encodedBytes: number;
+  buffer: Buffer;
+}
+
+async function composeReviewImages(groups: readonly ReviewImageGroup[], images: readonly PackagedImage[],
+  labels: readonly string[], signal?: AbortSignal): Promise<SubmittedImage[]> {
+  const submitted: SubmittedImage[] = [];
+  for (const [leftIndex, rightIndex] of groups) {
+    signal?.throwIfAborted();
+    const first = images[leftIndex];
+    if (rightIndex === undefined) {
+      submitted.push({ frameIds: [first.frame.frameId], label: labels[leftIndex],
+        sha256: first.sha256, encodedBytes: first.encodedBytes, buffer: first.buffer });
+      continue;
+    }
+    const second = images[rightIndex];
+    const [a, b] = await Promise.all([sharp(first.buffer).metadata(), sharp(second.buffer).metadata()]);
+    if (!a.width || !a.height || !b.width || !b.height) {
+      throw new StageFailure('image_read_failed', '无法读取端点复核合图的画面尺寸');
+    }
+    const horizontal = Math.max(a.height, b.height) > Math.max(a.width, b.width);
+    const width = horizontal ? a.width + b.width : Math.max(a.width, b.width);
+    const height = horizontal ? Math.max(a.height, b.height) : a.height + b.height;
+    const buffer = await sharp({ create: { width, height, channels: 3, background: '#000000' } })
+      .composite([
+        { input: first.buffer, left: 0, top: 0 },
+        { input: second.buffer, left: horizontal ? a.width : 0, top: horizontal ? 0 : a.height },
+      ])
+      .jpeg({ quality: 90 }).toBuffer();
+    const label = horizontal ? `左图 ${labels[leftIndex]}\n右图 ${labels[rightIndex]}`
+      : `上图 ${labels[leftIndex]}\n下图 ${labels[rightIndex]}`;
+    submitted.push({ frameIds: [first.frame.frameId, second.frame.frameId], label,
+      sha256: hash(buffer), encodedBytes: buffer.length, buffer });
+  }
+  return submitted;
+}
+
+function budgetEvidence(images: readonly { encodedBytes: number }[], provider: LunaProviderSnapshot,
   systemPrompt: string, userPrompt: string): LunaStageBudgetEvidence {
   const encodedBytes = images.reduce((total, image) => total + image.encodedBytes, 0);
   const base64Bytes = images.reduce((total, image) => total + Math.ceil(image.encodedBytes / 3) * 4, 0);
@@ -266,6 +331,55 @@ function enforceBudget(budget: LunaStageBudgetEvidence): void {
   }
 }
 
+function splitCoarseImages(images: readonly PackagedImage[], maxBytes: number): PackagedImage[][] {
+  const batches: PackagedImage[][] = [];
+  let bytes = 0;
+  let batch: PackagedImage[] = [];
+  for (const image of images) {
+    if (batch.length && bytes + image.encodedBytes > maxBytes) {
+      batches.push(batch);
+      batch = [];
+      bytes = 0;
+    }
+    batch.push(image);
+    bytes += image.encodedBytes;
+  }
+  if (batch.length) batches.push(batch);
+  return batches;
+}
+
+function mergeCoarseWindows(windows: readonly LunaParsedCoarseResponse[]): LunaParsedCoarseResponse {
+  const observations = windows.map(window => window.evidence!);
+  const first = observations.findIndex(window => window.rangeUs !== null);
+  const last = observations.findLastIndex(window => window.rangeUs !== null);
+  const head = observations[first >= 0 ? first : 0];
+  const tail = observations[last >= 0 ? last : observations.length - 1];
+  const hasGap = observations.slice(first + 1, last).some(window => window.rangeStatus === 'no_usable');
+  const rangeUs = head.rangeUs && tail.rangeUs && !hasGap
+    ? { startUs: head.rangeUs.startUs, endUs: tail.rangeUs.endUs } : null;
+  const warnings = [...new Set(windows.flatMap(window =>
+    rangeUs && window.evidence?.rangeStatus === 'no_usable' ? [] : window.warnings))];
+  if (hasGap) warnings.push('分段粗定位发现正式画面中间有不可用区段，需确认连续的有效片段');
+  const rangeStatus = first < 0 ? 'no_usable' : rangeUs && observations.every(
+    window => window.rangeStatus !== 'uncertain',
+  ) ? 'confident' : 'uncertain';
+  return {
+    status: rangeStatus === 'confident' ? 'complete' : 'uncertain',
+    evidence: {
+      summary: observations.map(window => window.summary).join('。'),
+      cameraSegments: observations.flatMap(window => window.cameraSegments),
+      rangeUs,
+      rangeStatus,
+      inBoundary: head.inBoundary,
+      outBoundary: tail.outBoundary,
+      limitations: [...new Set(observations.flatMap(window => window.limitations))],
+    },
+    warnings,
+    corrections: windows.flatMap(window => window.corrections),
+    failure: null,
+  };
+}
+
 function imageEvidence(images: readonly PackagedImage[]): LunaRequestImage[] {
   const labels = lunaPromptImageLabels(images.map(image => image.frame));
   return images.map((image, index) => ({
@@ -286,16 +400,20 @@ function requestEvidence(input: {
   systemPrompt: string;
   userPrompt: string;
   images: readonly PackagedImage[];
+  submittedImages?: readonly SubmittedImage[];
   intervalsUs: readonly LunaRangeUs[];
   provider: LunaProviderSnapshot;
 }): LunaStageRequestEvidence {
-  const budget = budgetEvidence(input.images, input.provider, input.systemPrompt, input.userPrompt);
+  const budget = budgetEvidence(input.submittedImages ?? input.images, input.provider, input.systemPrompt, input.userPrompt);
   return {
     method: input.method,
     systemPrompt: input.systemPrompt,
     userPrompt: input.userPrompt,
     promptSha256: hash(`${input.systemPrompt}\n${input.userPrompt}`),
     images: imageEvidence(input.images),
+    ...(input.submittedImages ? { imageParts: input.submittedImages.map(({ frameIds, label, sha256, encodedBytes }) => (
+      { frameIds, label, sha256, encodedBytes }
+    )) } : {}),
     intervalsUs: input.intervalsUs.map(interval => ({ ...interval })),
     budget,
   };
@@ -340,6 +458,7 @@ function cacheIdentity(input: {
   promptMethod: string;
   motion: boolean;
   frames: readonly LunaSelectedFrame[];
+  imageGroupSizes?: number[];
   intervalsUs: readonly LunaRangeUs[];
   candidateUs: number | null;
   speechReference?: LunaSpeechReference | null;
@@ -395,6 +514,7 @@ function cacheIdentity(input: {
       intervalsUs: input.intervalsUs.map(interval => ({ ...interval })),
       frameTimesUs: input.frames.map(frame => frame.timeUs),
       frameSourcePtsUs: input.frames.map(frame => frame.sourcePtsUs),
+      ...(input.imageGroupSizes ? { imageGroupSizes: input.imageGroupSizes } : {}),
       candidateUs: input.candidateUs,
     },
   };
@@ -508,94 +628,132 @@ export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): Lun
     provider,
     maxImages: provider.capacity.imageLimit,
     maxEncodedBytes: provider.capacity.encodedByteLimit,
+    schedulesCoarseRequests: true,
     prepareVideo: async input => prepareLunaVideo(input),
 
     locateCoarse: async input => {
       let request: LunaStageRequestEvidence | null = null;
       let identity: LunaStageCacheIdentity | null = null;
       let response: { raw: unknown; metadata: LunaResponseMetadata } | null = null;
+      const windows: NonNullable<LunaCoarseStageFact['windows']> = [];
       const directory = path.join(input.cacheDir, 'luna-coarse');
       try {
         input.signal?.throwIfAborted();
         await assertProvider(runtime);
         assertSourceUnchanged(input.prepared);
-        const selection = lunaCoarseSamples(input.prepared.frames, input.prepared.timing.durationUs,
-          provider.capacity.imageLimit);
-        if (selection.status !== 'complete') {
-          throw new StageFailure('capacity_exceeded', selection.message ?? 'Luna 粗定位图片容量不足');
-        }
-        if (!selection.frames.length) {
+        const durationUs = input.prepared.timing.durationUs;
+        const frames = lunaCoarseSamples(input.prepared.frames, durationUs);
+        if (!frames.length) {
           throw new StageFailure('frame_extraction_failed', 'Luna 粗定位没有可抽取的画面');
         }
-        const intervals = [{ startUs: 0, endUs: input.prepared.timing.durationUs }];
-        identity = cacheIdentity({
+        const { imageLimit, encodedByteLimit } = provider.capacity;
+        const groupSize = Math.ceil(frames.length / Math.ceil(frames.length / imageLimit));
+        const makeIdentity = (windowed: boolean) => cacheIdentity({
           stage: 'coarse', prepared: input.prepared, projectTaskScope: input.projectTaskScope,
           contentFingerprint: input.contentFingerprint, provider,
-          promptMethod: LUNA_COARSE_PROMPT_METHOD, motion: false, frames: selection.frames,
-          intervalsUs: intervals, candidateUs: null, speechReference: input.speechReference,
+          promptMethod: windowed ? LUNA_COARSE_WINDOW_PROMPT_METHOD : LUNA_COARSE_PROMPT_METHOD,
+          motion: false, frames, intervalsUs: [{ startUs: 0, endUs: durationUs }],
+          candidateUs: null, speechReference: input.speechReference,
           sourceName: input.sourceName, logicalCode: input.logicalCode,
           asrEvidenceIdentityJson: input.asrEvidenceIdentityJson, asrCleaningMethod: input.asrCleaningMethod,
         });
-        const cached = await runtime.loadStage?.(identity);
-        const cachedCoarseUsable = cached?.stage === 'coarse'
-          && (cached.status === 'complete'
-            || cached.status === 'uncertain' && cached.evidence?.rangeStatus === 'uncertain'
-              && Boolean(cached.evidence.rangeUs));
-        if (cached && cachedCoarseUsable
-          && cached.cacheIdentity?.key === identity.key
-          && cached.cacheIdentity.method === identity.method) {
+        const readCache = async (key: LunaStageCacheIdentity) => {
+          const cached = await runtime.loadStage?.(key);
+          if (cached?.stage !== 'coarse' || !lunaStageFactReusable(cached)
+            || cached.cacheIdentity?.key !== key.key || cached.cacheIdentity.method !== key.method) return null;
           input.signal?.throwIfAborted();
           assertSourceUnchanged(input.prepared);
-          return { ...cached, cacheIdentity: identity };
+          return { ...cached, cacheIdentity: key };
+        };
+        let windowed = frames.length > groupSize;
+        identity = makeIdentity(windowed);
+        const cached = await readCache(identity);
+        if (cached) return cached;
+
+        const observations: LunaParsedCoarseResponse[] = [];
+        for (let offset = 0; offset < frames.length; offset += groupSize) {
+          const group = frames.slice(offset, offset + groupSize);
+          const files = await extractFrames({
+            filePath: input.prepared.source.path,
+            frames: group,
+            directory: frames.length > groupSize ? path.join(directory, String(offset)) : directory,
+            signal: input.signal,
+          });
+          const batches = splitCoarseImages(packageImages(group, files, input.signal), encodedByteLimit);
+          if (!windowed && batches.length > 1) {
+            windowed = true;
+            identity = makeIdentity(true);
+            const cachedWindowed = await readCache(identity);
+            if (cachedWindowed) return cachedWindowed;
+          }
+          let batchOffset = offset;
+          for (const images of batches) {
+            const span = {
+              startUs: batchOffset === 0 ? 0 : frames[batchOffset].timeUs,
+              endUs: frames[batchOffset + images.length]?.timeUs ?? durationUs,
+            };
+            batchOffset += images.length;
+            const promptFrames = images.map(image => image.frame);
+            const userPrompt = buildLunaCoarsePrompt({
+              durationUs,
+              frames: promptFrames,
+              windowUs: windowed ? span : undefined,
+              speechReference: input.speechReference,
+              sourceName: input.sourceName,
+              logicalCode: input.logicalCode,
+            });
+            const trace: NonNullable<LunaCoarseStageFact['windows']>[number] = {
+              request: requestEvidence({
+                method: identity.methods.prompt,
+                systemPrompt: LUNA_BOUNDARY_SYSTEM_PROMPT,
+                userPrompt,
+                images,
+                intervalsUs: [span],
+                provider,
+              }),
+              response: null,
+            };
+            request = trace.request;
+            response = null;
+            if (windowed) windows.push(trace);
+            enforceBudget(trace.request.budget);
+            const complete = async (signal?: AbortSignal) => {
+              signal?.throwIfAborted();
+              await assertProvider(runtime);
+              assertSourceUnchanged(input.prepared);
+              return runtime.complete({
+                stage: 'coarse',
+                systemPrompt: trace.request.systemPrompt,
+                userPrompt,
+                temperature: TEMPERATURE,
+                maxTokens: MAX_TOKENS,
+                images: images.map((image, index) => ({
+                  mimeType: 'image/jpeg' as const,
+                  imageBase64: image.buffer.toString('base64'),
+                  label: trace.request.images[index].label,
+                })),
+                signal,
+                preserveImageBytes: true,
+              });
+            };
+            const completion = await (input.callRequest ? input.callRequest(complete) : complete(input.signal));
+            input.signal?.throwIfAborted();
+            response = { raw: completion.raw, metadata: responseMetadata(completion.metadata, provider) };
+            trace.response = response;
+            assertResponseIdentity(response.metadata, provider);
+            assertSourceUnchanged(input.prepared);
+            const parsed = parseLunaCoarseResponse(completion.raw, {
+              durationUs, frames: promptFrames, windowUs: windowed ? span : undefined,
+            });
+            if (parsed.failure) {
+              throw new StageFailure(parsed.failure.code, windowed
+                ? `Luna 粗定位 ${span.startUs / 1_000_000}–${span.endUs / 1_000_000} 秒：${parsed.failure.message}`
+                : parsed.failure.message);
+            }
+            observations.push(parsed);
+          }
         }
-        const files = await extractFrames({
-          filePath: input.prepared.source.path, frames: selection.frames, directory, signal: input.signal,
-        });
-        const images = packageImages(selection.frames, files, input.signal);
-        input.signal?.throwIfAborted();
-        assertSourceUnchanged(input.prepared);
-        const promptFrames = images.map(image => ({ ...image.frame, contextOnly: false }));
-        const userPrompt = buildLunaCoarsePrompt({
-          durationUs: input.prepared.timing.durationUs,
-          frames: promptFrames,
-          speechReference: input.speechReference,
-          sourceName: input.sourceName,
-          logicalCode: input.logicalCode,
-        });
-        request = requestEvidence({
-          method: LUNA_COARSE_PROMPT_METHOD,
-          systemPrompt: LUNA_BOUNDARY_SYSTEM_PROMPT,
-          userPrompt,
-          images,
-          intervalsUs: intervals,
-          provider,
-        });
-        enforceBudget(request.budget);
-        await assertProvider(runtime);
-        input.signal?.throwIfAborted();
-        const labels = lunaPromptImageLabels(promptFrames);
-        const completion = await runtime.complete({
-          stage: 'coarse',
-          systemPrompt: request.systemPrompt,
-          userPrompt: request.userPrompt,
-          temperature: TEMPERATURE,
-          maxTokens: MAX_TOKENS,
-          images: images.map((image, index) => ({
-            mimeType: 'image/jpeg' as const,
-            imageBase64: image.buffer.toString('base64'),
-            label: labels[index],
-          })),
-          signal: input.signal,
-          preserveImageBytes: true,
-        });
-        input.signal?.throwIfAborted();
-        response = { raw: completion.raw, metadata: responseMetadata(completion.metadata, provider) };
-        assertResponseIdentity(response.metadata, provider);
-        assertSourceUnchanged(input.prepared);
-        const parsed = parseLunaCoarseResponse(completion.raw, {
-          durationUs: input.prepared.timing.durationUs,
-          frames: promptFrames,
-        });
+        const parsed = windowed ? mergeCoarseWindows(observations) : observations[0];
         return {
           stage: 'coarse',
           method: LUNA_COARSE_METHOD,
@@ -603,8 +761,9 @@ export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): Lun
           timing: input.prepared.timing,
           provider,
           evidence: parsed.evidence,
-          request,
-          response,
+          request: windowed ? null : request,
+          response: windowed ? null : response,
+          ...(windowed ? { windows } : {}),
           warnings: parsed.warnings,
           corrections: parsed.corrections,
           failure: parsed.failure,
@@ -615,7 +774,10 @@ export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): Lun
           fs.rmSync(directory, { recursive: true, force: true });
           throw error;
         }
-        return failedCoarse(input.prepared, error, request, identity, response);
+        return {
+          ...failedCoarse(input.prepared, error, request, identity, response),
+          ...(windows.length ? { windows } : {}),
+        };
       }
     },
 
@@ -629,20 +791,35 @@ export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): Lun
         input.signal?.throwIfAborted();
         await assertProvider(runtime);
         assertSourceUnchanged(input.prepared);
-        intervals = lunaBoundaryReviewIntervals(input.prepared.timing.durationUs, input.candidateUs, input.edge);
+        const durationUs = input.prepared.timing.durationUs;
+        intervals = lunaBoundaryReviewIntervals(durationUs, input.candidateUs, input.edge);
         if (!intervals.length) throw new StageFailure('invalid_time', '端点复核窗口为空');
-        const selection = lunaReviewFrameSelection({
+        const reviewInput = {
           denseFrames: input.prepared.frames,
-          coarseFrames: coarseFrames(input.prepared),
-          durationUs: input.prepared.timing.durationUs,
-          intervals,
-        });
-        if (!selection.frames.length) throw new StageFailure('missing_evidence', '端点复核没有可提供的画面证据');
+          coarseFrames: lunaCoarseSamples(input.prepared.frames, durationUs),
+          durationUs,
+        };
+        let selection = lunaReviewFrameSelection({ ...reviewInput, intervals });
         if (selection.frames.length > provider.capacity.imageLimit) {
-          throw new StageFailure('capacity_exceeded',
-            `端点复核需要 ${selection.frames.length} 张图，超过 ${provider.capacity.imageLimit} 张容量；不截掉末尾或降低采样率`);
+          const exactIntervals = lunaBoundaryReviewIntervals(durationUs, input.candidateUs, input.edge, false);
+          const exactSelection = lunaReviewFrameSelection({ ...reviewInput, intervals: exactIntervals, exactWindows: true });
+          if (exactSelection.frames.length && exactSelection.frames.length < selection.frames.length) {
+            intervals = exactIntervals;
+            selection = exactSelection;
+          }
         }
-        identity = cacheIdentity({
+        if (!selection.frames.length) throw new StageFailure('missing_evidence', '端点复核没有可提供的画面证据');
+        let imageGroups: ReviewImageGroup[] | undefined;
+        if (selection.frames.length > provider.capacity.imageLimit) {
+          if (provider.capacity.providerDeclaredImageLimit !== null) {
+            imageGroups = pairReviewFrames(selection.frames, intervals, provider.capacity.imageLimit) ?? undefined;
+          }
+          if (!imageGroups) {
+            throw new StageFailure('capacity_exceeded',
+              `端点复核需要 ${selection.frames.length} 张图，超过 ${provider.capacity.imageLimit} 张容量；不截掉末尾或降低采样率`);
+          }
+        }
+        const cacheInput: Parameters<typeof cacheIdentity>[0] = {
           stage: input.edge === 'head' ? 'start_review' : 'end_review',
           prepared: input.prepared,
           projectTaskScope: input.projectTaskScope,
@@ -651,6 +828,7 @@ export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): Lun
           promptMethod: LUNA_ENDPOINT_PROMPT_METHOD,
           motion: true,
           frames: selection.frames,
+          imageGroupSizes: imageGroups?.map(group => group.length),
           intervalsUs: intervals,
           candidateUs: input.candidateUs,
           speechReference: input.speechReference,
@@ -658,16 +836,21 @@ export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): Lun
           logicalCode: input.logicalCode,
           asrEvidenceIdentityJson: input.asrEvidenceIdentityJson,
           asrCleaningMethod: input.asrCleaningMethod,
-        });
-        const cached = await runtime.loadStage?.(identity);
-        if (cached && lunaStageFactReusable(cached)
-          && cached.stage !== 'coarse'
-          && cached.method === LUNA_ENDPOINT_METHOD
-          && cached.cacheIdentity?.key === identity.key
-          && cached.cacheIdentity.method === identity.method) {
-          input.signal?.throwIfAborted();
-          assertSourceUnchanged(input.prepared);
-          return { ...cached, cacheIdentity: identity };
+        };
+        identity = cacheIdentity(cacheInput);
+        if (runtime.loadStage) {
+          const expectedStage = input.edge === 'head' ? 'head_review' : 'end_review';
+          for (const promptMethod of LUNA_ENDPOINT_CACHE_PROMPT_METHODS) {
+            const expected = promptMethod === LUNA_ENDPOINT_PROMPT_METHOD
+              ? identity : cacheIdentity({ ...cacheInput, promptMethod, imageGroupSizes: undefined });
+            const cached = await runtime.loadStage(expected);
+            if (!cached || cached.stage !== expectedStage || !lunaStageFactReusable(cached)
+              || cached.method !== LUNA_ENDPOINT_METHOD || cached.cacheIdentity?.key !== expected.key
+              || cached.cacheIdentity.method !== expected.method) continue;
+            input.signal?.throwIfAborted();
+            assertSourceUnchanged(input.prepared);
+            return { ...cached, cacheIdentity: expected };
+          }
         }
         const files = await extractFrames({
           filePath: input.prepared.source.path, frames: selection.frames, directory, signal: input.signal,
@@ -681,12 +864,15 @@ export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): Lun
           ...image.frame,
           contextOnly: image.frame.contextOnly,
         }));
+        const labels = lunaPromptImageLabels(promptFrames);
+        const submittedImages = imageGroups && await composeReviewImages(imageGroups, images, labels, input.signal);
         const userPrompt = buildLunaEndpointPrompt({
           edge: input.edge,
           durationUs: input.prepared.timing.durationUs,
           intervalsUs: intervals,
           frames: promptFrames,
           motion,
+          pairedImages: Boolean(imageGroups),
           speechReference: input.speechReference,
           sourceName: input.sourceName,
           logicalCode: input.logicalCode,
@@ -696,23 +882,23 @@ export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): Lun
           systemPrompt: LUNA_BOUNDARY_SYSTEM_PROMPT,
           userPrompt,
           images,
+          submittedImages,
           intervalsUs: intervals,
           provider,
         });
         enforceBudget(request.budget);
         await assertProvider(runtime);
         input.signal?.throwIfAborted();
-        const labels = lunaPromptImageLabels(promptFrames);
         const completion = await runtime.complete({
           stage: input.edge === 'head' ? 'head_review' : 'end_review',
           systemPrompt: request.systemPrompt,
           userPrompt: request.userPrompt,
           temperature: TEMPERATURE,
           maxTokens: MAX_TOKENS,
-          images: images.map((image, index) => ({
+          images: (submittedImages ?? images).map((image, index) => ({
             mimeType: 'image/jpeg' as const,
             imageBase64: image.buffer.toString('base64'),
-            label: labels[index],
+            label: submittedImages?.[index].label ?? labels[index],
           })),
           signal: input.signal,
           preserveImageBytes: true,
@@ -772,10 +958,13 @@ export async function resolveLunaBoundaryStages(providerId: string,
     loadStage?: LunaBoundaryStageRuntime['loadStage'];
   } = {}): Promise<LunaBoundaryStages> {
   const { completeJson, getProviderMeta } = await import('../../script-providers/index.ts');
-  const { listVideoContentModels } = await import('../adapters/video-analysis.ts');
+  const { listVideoContentModels, VIDEO_ACTION_MAX_FRAMES } = await import('../adapters/video-analysis.ts');
   const selected = (await listVideoContentModels()).find(item => item.id === providerId);
   if (!selected) throw new Error('请选择已配置并支持画面理解的模型');
   const executionScope = getProviderMeta(providerId)?.executionScope ?? 'unknown';
+  // This company model reports a 50-image limit through the same gateway used for action analysis.
+  const companyLuna = selected.id === 'gpt' && executionScope === 'company'
+    && selected.model.trim().toLowerCase() === 'gpt-5-6-luna-standard';
   const assertSameProvider = async () => {
     const current = (await listVideoContentModels()).find(item => item.id === providerId);
     if (!current || current.model !== selected.model
@@ -790,6 +979,7 @@ export async function resolveLunaBoundaryStages(providerId: string,
       model: selected.model,
       executionScope,
       supportsImageInput: true,
+      imageLimit: companyLuna ? VIDEO_ACTION_MAX_FRAMES : null,
     },
     maxImages: options.maxImages,
     maxEncodedBytes: options.maxEncodedBytes,

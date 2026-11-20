@@ -6,6 +6,13 @@ Worktree：`luna-08-final-5`（`spec/luna-08-final-5`，基于 `1b595b3`）\
 实际方法：`luna-edge-prompt/3` / `luna-boundary-parser/5` / `formula-luna-binding-final/5`\
 证据：`real-run/authorized-luna08-20261117-11/`
 
+> **2026-11-18 更新：** 入点问题已修复并重跑两次。run 12 发现「模型定位准确后又被固定
+> 加回 1 秒」，run 13 改为条件式入点内缩后，入点 MAE 降到 **0.103s**（六条有人工范围的
+> 样本）。见 [`human-vs-model-run12.md`](human-vs-model-run12.md)、
+> [`human-vs-model-run13.md`](human-vs-model-run13.md) 与
+> `real-run/authorized-luna08-20261118-12/`、`real-run/authorized-luna08-20261118-13/`。
+> 出点 MAE 仍为 0.304s（5/7 超出容差），默认启用判断仍未通过。以下 run 11 内容保留为历史记录。
+
 ## 结论
 
 **最终代码后处理（parser/final `/6`）**：对 run 11 已保存的真实模型阶段事实做确定性重放后，七条自动边界均得到连贯范围：S01 `1.000–6.700s`（render `1.000–6.680s`）、S02 `1.000–6.403s`、S03 `2.500–7.803s`（render `2.520–7.800s`）、S04 `1.000–4.802s`、S05 `2.510–6.310s`、S06 `2.080–5.120s`、S07 `1.640–5.400s`。这仍基于 run 11 的真实 provider 响应，不是新一次模型调用；下面的 run 11 原始 `/5` 结论保留用于区分“模型原始输出”与“最终确定性解释”。人工标签与听看缺口不变，不能据此宣称人工验收通过。

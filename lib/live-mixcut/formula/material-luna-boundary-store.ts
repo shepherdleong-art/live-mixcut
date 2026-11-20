@@ -47,6 +47,7 @@ function sameContentIdentity(left: LunaStageCacheIdentity, right: LunaStageCache
     || leftInputs.asrEvidenceSha256 !== rightInputs.asrEvidenceSha256
     || JSON.stringify(leftInputs.intervalsUs) !== JSON.stringify(rightInputs.intervalsUs)
     || JSON.stringify(leftInputs.frameTimesUs) !== JSON.stringify(rightInputs.frameTimesUs)
+    || JSON.stringify(leftInputs.imageGroupSizes ?? []) !== JSON.stringify(rightInputs.imageGroupSizes ?? [])
     || leftInputs.candidateUs !== rightInputs.candidateUs) return false;
   return leftInputs.frameSourcePtsUs === undefined || rightInputs.frameSourcePtsUs === undefined
     || JSON.stringify(leftInputs.frameSourcePtsUs) === JSON.stringify(rightInputs.frameSourcePtsUs);

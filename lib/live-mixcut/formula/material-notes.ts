@@ -1532,8 +1532,8 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
                 }
               },
             });
-            const key = fact.cacheIdentity?.stage === 'coarse' ? 'coarse'
-              : fact.cacheIdentity?.stage === 'start_review' ? 'startReview' : 'endReview';
+            const key = fact.stage === 'coarse' ? 'coarse'
+              : fact.stage === 'head_review' ? 'startReview' : 'endReview';
             const counter = started.progress.boundary[key];
             counter.total += 1;
             if (cacheable) {

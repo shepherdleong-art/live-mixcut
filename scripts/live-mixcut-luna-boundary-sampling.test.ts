@@ -22,19 +22,16 @@ function frames(fromUs: number, toUs: number, fps: number, offsetUs = 0): LunaPr
   return output;
 }
 
-const coarse = lunaCoarseSamples(frames(0, 12_500_000, 25), 12_500_000, 50);
-assert.equal(coarse.status, 'complete');
-assert.equal(coarse.frames.length, 50, '4 fps must fit the documented 50-image boundary');
-assert.equal(coarse.frames[0].timeUs, 0, 'coarse sampling must include the first real frame');
-assert.equal(coarse.frames.at(-1)!.timeUs, 12_480_000, 'coarse sampling must end on the real final frame');
-assert(coarse.frames.every((frame, index) => index === 0 || frame.timeUs > coarse.frames[index - 1].timeUs),
+const coarse = lunaCoarseSamples(frames(0, 12_500_000, 25), 12_500_000);
+assert.equal(coarse.length, 50, '4 fps must fit the documented 50-image request size at 12.5s');
+assert.equal(coarse[0].timeUs, 0, 'coarse sampling must include the first real frame');
+assert.equal(coarse.at(-1)!.timeUs, 12_480_000, 'coarse sampling must end on the real final frame');
+assert(coarse.every((frame, index) => index === 0 || frame.timeUs > coarse[index - 1].timeUs),
   'coarse sampling must never duplicate a frame to fill the cadence');
 
-const tooLong = lunaCoarseSamples(frames(0, 12_600_000, 25), 12_600_000, 50);
-assert.equal(tooLong.status, 'capacity_exceeded', '13 seconds at 4 fps must fail instead of truncating the tail');
-assert.equal(tooLong.frames.length, 0);
-assert.equal(tooLong.requiredSamples, 51, 'the 50-image boundary must expose the exact required sample count');
-assert.match(tooLong.message ?? '', /50/);
+const overOneRequest = lunaCoarseSamples(frames(0, 12_600_000, 25), 12_600_000);
+assert.equal(overOneRequest.length, 51, 'sampling covers the full clip beyond one request');
+assert.equal(overOneRequest.at(-1)?.timeUs, 12_560_000);
 
 const head = lunaBoundaryReviewIntervals(12 * US, 6 * US, 'head');
 assert.deepEqual(head, [
@@ -76,15 +73,45 @@ assert.deepEqual(review.frames.map(frame => frame.timeUs),
   [...new Set(review.frames.map(frame => frame.timeUs))].sort((left, right) => left - right),
   'review images must be time-ordered and de-duplicated');
 
+const longSourceDuration = 11_171_667;
+const longSourceFrames = frames(0, longSourceDuration, 60);
+const paddedReview = lunaReviewFrameSelection({
+  denseFrames: longSourceFrames,
+  coarseFrames: frames(0, longSourceDuration, 4),
+  durationUs: longSourceDuration,
+  intervals: lunaBoundaryReviewIntervals(longSourceDuration, 5_250_000, 'tail'),
+});
+assert(paddedReview.frames.length > 60, 'the default windows reproduce the real image budget failure');
+const preciseIntervals = lunaBoundaryReviewIntervals(longSourceDuration, 5_250_000, 'tail', false);
+assert.deepEqual(preciseIntervals, [
+  { startUs: 3_750_000, endUs: 6_750_000 },
+  { startUs: 8_171_667, endUs: longSourceDuration },
+]);
+const preciseReview = lunaReviewFrameSelection({
+  denseFrames: longSourceFrames, coarseFrames: frames(0, longSourceDuration, 4),
+  durationUs: longSourceDuration, intervals: preciseIntervals, exactWindows: true,
+});
+assert.equal(preciseReview.frames.length, 60);
+assert.equal(preciseReview.anchors.length, 0);
+for (const window of preciseIntervals) {
+  const inWindow = (frame: LunaPreparedFrame) => frame.timeUs >= window.startUs && frame.timeUs < window.endUs;
+  const samples = preciseReview.frames.filter(inWindow);
+  const source = longSourceFrames.filter(inWindow);
+  assert.equal(samples.length, 30);
+  assert.equal(samples[0].frameId, source[0].frameId);
+  assert.equal(samples.at(-1)?.frameId, source.at(-1)?.frameId);
+  assert(samples.every((frame, index) => index === 0 || frame.timeUs - samples[index - 1].timeUs <= 120_000));
+}
+
 const vfrFrames: LunaPreparedFrame[] = [
   { sourceIndex: 10, frameId: 'V10', timeUs: 0, sourcePtsUs: 4_000_000 },
   { sourceIndex: 11, frameId: 'V11', timeUs: 70_000, sourcePtsUs: 4_070_000 },
   { sourceIndex: 12, frameId: 'V12', timeUs: 190_000, sourcePtsUs: 4_190_000 },
   { sourceIndex: 13, frameId: 'V13', timeUs: 400_000, sourcePtsUs: 4_400_000 },
 ];
-const vfrSamples = lunaCoarseSamples(vfrFrames, 650_000, 50);
-assert.deepEqual(vfrSamples.frames.map(frame => frame.timeUs), [0, 190_000, 400_000],
+const vfrSamples = lunaCoarseSamples(vfrFrames, 650_000);
+assert.deepEqual(vfrSamples.map(frame => frame.timeUs), [0, 190_000, 400_000],
   'VFR sampling must preserve real source PTS and collapse duplicate grid picks');
-assert.deepEqual(vfrSamples.frames.map(frame => frame.sourcePtsUs), [4_000_000, 4_190_000, 4_400_000]);
+assert.deepEqual(vfrSamples.map(frame => frame.sourcePtsUs), [4_000_000, 4_190_000, 4_400_000]);
 
 console.log('luna boundary sampling: cadence, windows, context, VFR and capacity passed');
