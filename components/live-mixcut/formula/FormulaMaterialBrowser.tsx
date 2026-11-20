@@ -1267,7 +1267,7 @@ export default function FormulaMaterialBrowser({
             data-testid={viewMode === 'list' ? 'material-list' : 'material-grid'}>
               {pageItems.map(item => {
                 const itemSourceName = item.sources[0]?.sourceName ?? item.assetId;
-                const itemTitle = item.description || item.codes[0]?.logicalCode || itemSourceName;
+                const itemTitle = item.description || itemSourceName;
                 const sourceIssue = item.sources.find(source => source.health !== 'healthy');
                 const active = item.assetId === selectedAssetId;
                 const entry = snapshot.entries[item.assetId];

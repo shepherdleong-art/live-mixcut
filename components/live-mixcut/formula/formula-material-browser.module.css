@@ -443,7 +443,7 @@
   min-height: 0;
   flex: 1;
   overflow: auto;
-  padding: 12px 14px 16px;
+  padding: 8px 14px 16px;
   overscroll-behavior: contain;
 }
 
