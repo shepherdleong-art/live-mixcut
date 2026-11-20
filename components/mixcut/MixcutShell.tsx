@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import styles from './mixcut-shell.module.css';
 
@@ -102,21 +102,27 @@ export default function MixcutShell({
     try { localStorage.setItem(layoutStorageKey, JSON.stringify({ navOff, colOffA, repOff, rgtOff, repW, rgtW })); } catch { /* 隐私模式等场景忽略 */ }
   }, [navOff, colOffA, repOff, rgtOff, repW, rgtW, layoutStorageKey]);
 
-  // 同屏工作台步骤(如批量统一审片)进入时自动收起左辅栏让出全宽;
-  // 不写入布局记忆,离开步骤后恢复;用户在该步点 › 可临时展开。
+  // 准备素材与检查成片进入时收起批次概览，给工作区留出全宽。
+  const fillMaterialWorkspace = dataAttributes?.['data-material-workspace'] === '1';
   const [autoExpandOverride, setAutoExpandOverride] = useState(false);
   // 渲染期随步骤切换重置覆盖标记(避免 effect 级联渲染)。
   const [prevStep, setPrevStep] = useState(activeStep);
   if (activeStep !== prevStep) {
     setPrevStep(activeStep);
-    if (activeStep !== collapseSidebarOnStep) setAutoExpandOverride(false);
+    setAutoExpandOverride(false);
   }
-  const effectiveColOffA = colOffA || (collapseSidebarOnStep !== undefined && activeStep === collapseSidebarOnStep && !autoExpandOverride);
+  const effectiveColOffA = fillMaterialWorkspace
+    ? !autoExpandOverride
+    : colOffA || (activeStep === collapseSidebarOnStep && !autoExpandOverride);
+  const sidebarId = useId();
+  function setSidebarExpanded(expanded: boolean) {
+    setAutoExpandOverride(expanded);
+    if (!fillMaterialWorkspace) setColOffA(!expanded);
+  }
 
   // 顶部导航模式的四个步骤使用同一工作区高度与滚动锚点。
   const pageScroll = activeStep === pageScrollOnStep;
   const fitViewport = !pageScroll && (stepsInTopbar || (fitViewportOnStep !== undefined && activeStep === fitViewportOnStep));
-  const fillMaterialWorkspace = dataAttributes?.['data-material-workspace'] === '1';
   const shellRef = useRef<HTMLDivElement | null>(null);
   const [viewportFitH, setViewportFitH] = useState<number | null>(null);
   useEffect(() => {
@@ -224,10 +230,8 @@ export default function MixcutShell({
             type="button"
             className={styles.overviewToggle}
             aria-expanded={!effectiveColOffA}
-            onClick={() => {
-              setColOffA(!effectiveColOffA);
-              setAutoExpandOverride(effectiveColOffA);
-            }}
+            aria-controls={sidebarId}
+            onClick={() => setSidebarExpanded(effectiveColOffA)}
           >批次概览</button>
         )}
         {topbarRight && <div className={styles.topbarRight}>{topbarRight}</div>}
@@ -239,9 +243,9 @@ export default function MixcutShell({
       >
         {!topSteps && stepNavigation}
 
-        <div className={styles.sideCol}>
-          <button type="button" className={styles.collapseBtn} title="隐藏辅栏" onClick={() => setColOffA(true)}>‹</button>
-          <button type="button" className={styles.expandBtn} title="展开辅栏" onClick={() => { setColOffA(false); setAutoExpandOverride(true); }}>›</button>
+        <div className={styles.sideCol} id={sidebarId}>
+          <button type="button" className={styles.collapseBtn} title="隐藏辅栏" onClick={() => setSidebarExpanded(false)}>‹</button>
+          <button type="button" className={styles.expandBtn} title="展开辅栏" onClick={() => setSidebarExpanded(true)}>›</button>
           {sidebar}
         </div>
 

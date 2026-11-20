@@ -8,6 +8,7 @@
 /data/
 /storage/
 /outputs/
+/output/
 /packaging/node_modules/
 /packaging/runtime/
 .DS_Store
