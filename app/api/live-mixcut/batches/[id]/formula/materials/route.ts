@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
 import { assertFormulaApiReady } from '@/lib/live-mixcut/formula/runtime-readiness';
-import { getFormulaMaterialIndex, mapFormulaAssetBinding, refreshFormulaMaterialIndex } from '@/lib/live-mixcut/formula/material-bindings';
+import { getFormulaMaterialIndex, mapFormulaAssetBinding, refreshFormulaMaterialIndex, setFormulaMaterialDisabled } from '@/lib/live-mixcut/formula/material-bindings';
 import { BatchDomainError } from '@/lib/live-mixcut/errors';
 import { BATCH_NO_STORE_HEADERS, batchRouteErrorResponse } from '../../../response';
 
@@ -25,8 +25,15 @@ export async function PATCH(request: NextRequest, route: { params: Promise<{ id:
     if (!projectId) throw new BatchDomainError('invalid_input', '缺少项目');
     await assertFormulaApiReady();
     const body = await request.json();
+    if (body?.action === 'set-usage') {
+      if (typeof body.assetId !== 'string' || !body.assetId || typeof body.disabled !== 'boolean') {
+        throw new BatchDomainError('invalid_input', '请选择要停用或恢复的素材');
+      }
+      setFormulaMaterialDisabled(getDb(), projectId, id, body.assetId, body.disabled);
+      return NextResponse.json({ disabled: body.disabled }, { headers: BATCH_NO_STORE_HEADERS });
+    }
     if (!body || typeof body.bindingId !== 'string' || typeof body.logicalCode !== 'string' || !Number.isSafeInteger(body.expectedRevision)) throw new BatchDomainError('invalid_input', '请填写素材编号');
     mapFormulaAssetBinding(getDb(), projectId, id, body.bindingId, body);
     return NextResponse.json(getFormulaMaterialIndex(getDb(), projectId, id), { headers: BATCH_NO_STORE_HEADERS });
-  } catch (error) { return batchRouteErrorResponse(error, 'formula_mapping_failed', '编号保存失败'); }
+  } catch (error) { return batchRouteErrorResponse(error, 'formula_material_update_failed', '素材保存失败'); }
 }

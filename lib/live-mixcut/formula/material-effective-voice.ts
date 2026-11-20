@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3';
 import { getFormulaCollection } from './collection-store.ts';
-import { getFormulaMaterialIndex } from './material-bindings.ts';
+import { getFormulaMaterialIndex, type FormulaAssetBinding } from './material-bindings.ts';
 import { readFormulaInputs } from './import-store.ts';
 import { readFormulaMaterialDetailAssignments } from './material-detail-store.ts';
 import {
@@ -18,7 +18,7 @@ export interface FormulaEffectiveMaterialVoice {
   contentFingerprint: string;
   logicalCode: string | null;
   available: boolean;
-  excludedReason: 'preview' | null;
+  excludedReason: FormulaAssetBinding['excludedReason'];
   plannedLine: string | null;
   status: FormulaMaterialVoiceType;
   source: FormulaMaterialVoiceTypeSource;

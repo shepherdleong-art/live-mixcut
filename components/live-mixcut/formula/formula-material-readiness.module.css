@@ -1,0 +1,477 @@
+.menu {
+  display: flex;
+  min-width: 0;
+  min-height: 40px;
+  flex: none;
+  align-items: stretch;
+  gap: 18px;
+  padding-inline: 18px;
+  border-bottom: 1px solid var(--color-hairline);
+  background: var(--color-surface);
+}
+
+/* 常驻的代理入口靠右，不与「素材库 / 素材状态」的分组样式混在一起。 */
+.proxyEntry {
+  margin-left: auto;
+  align-self: center;
+  padding: 5px 10px;
+  border: 1px solid var(--color-hairline);
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.menu button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 2px 4px 0;
+  border-bottom: 2px solid transparent;
+  color: var(--color-ink-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.menu button[aria-pressed='true'] {
+  border-color: var(--color-accent);
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
+.menu button:hover {
+  color: var(--color-ink);
+}
+
+.pending {
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--color-warn-tint);
+  color: var(--color-warn);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.page {
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  padding: clamp(12px, 2.25vw, 30px);
+  background: var(--color-surface-subtle);
+  color: var(--color-ink-secondary);
+  font-size: 13px;
+}
+
+.pageInner {
+  display: flex;
+  max-width: 1320px;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  gap: 14px;
+  margin-inline: auto;
+}
+
+.pageHeader {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.pageHeader h2 {
+  color: var(--color-ink);
+  font-size: 21px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.analysisActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  font-size: 12px;
+}
+
+.analysisActions button {
+  min-height: 36px;
+  white-space: nowrap;
+}
+
+.counts {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--color-hairline);
+  border-radius: 9px;
+  background: var(--color-surface);
+}
+
+.count,
+.openAsset {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.count strong {
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.count[data-tone='pending'] strong,
+.diagnosis [data-tone='pending'],
+.runStats [data-tone='pending'] {
+  color: var(--color-warn);
+}
+
+.count[data-tone='ready'] strong,
+.diagnosis [data-tone='ready'] {
+  color: var(--color-ok);
+}
+
+.count[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--color-accent) 9%, var(--color-surface));
+  color: var(--color-ink);
+}
+
+.count[aria-pressed='false']:hover,
+.openAsset:hover:not(:disabled) {
+  background: var(--color-surface-subtle);
+  color: var(--color-ink);
+}
+
+.openAsset:disabled {
+  cursor: not-allowed;
+  opacity: .45;
+}
+
+.menu button:focus-visible,
+.page :is(button, summary):focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -1px;
+}
+
+.results {
+  display: grid;
+  min-height: 0;
+  flex: 1;
+  grid-template-areas: "list run";
+  grid-template-columns: minmax(0, 1fr) clamp(220px, 24%, 285px);
+  gap: 14px;
+  align-items: start;
+}
+
+.run,
+.list {
+  min-width: 0;
+  border: 1px solid var(--color-hairline);
+  border-radius: 9px;
+  background: var(--color-surface);
+}
+
+.list[data-empty] {
+  align-self: start;
+}
+
+.run {
+  grid-area: run;
+  max-height: 100%;
+  overflow: auto;
+  padding: 14px;
+  overflow-wrap: anywhere;
+}
+
+.run[data-active] {
+  border-color: color-mix(in srgb, var(--color-accent) 32%, var(--color-hairline));
+}
+
+.runHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.runHeader h3 {
+  color: var(--color-ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.liveState {
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--color-accent) 10%, var(--color-surface));
+  color: var(--color-accent);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.liveProgress {
+  display: grid;
+  gap: 7px;
+  font-size: 12px;
+}
+
+.liveProgress progress {
+  display: block;
+  width: 100%;
+  height: 8px;
+  appearance: none;
+  overflow: hidden;
+  border: 0;
+  border-radius: 5px;
+  background: var(--color-surface-subtle);
+}
+
+.liveProgress progress::-webkit-progress-bar {
+  background: var(--color-surface-subtle);
+}
+
+.liveProgress progress::-webkit-progress-value {
+  border-radius: 5px;
+  background: var(--color-accent);
+}
+
+.liveProgress progress::-moz-progress-bar {
+  border-radius: 5px;
+  background: var(--color-accent);
+}
+
+.liveProgress progress:indeterminate::-webkit-progress-bar {
+  background: color-mix(in srgb, var(--color-accent) 15%, var(--color-surface));
+}
+
+.progressLabel {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.liveProgress .runDetails {
+  margin-block-start: 2px;
+}
+
+.runState,
+.runScope,
+.runMessage,
+.runDetails {
+  font-size: 12px;
+}
+
+.runScope,
+.runMessage {
+  margin-block-start: 6px;
+}
+
+.runStats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-block-start: 12px;
+  color: var(--color-ink-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.runStats dd {
+  color: var(--color-ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.runDetails {
+  margin-block-start: 12px;
+  border-top: 1px solid var(--color-hairline);
+  padding-block-start: 8px;
+}
+
+.runDetails summary {
+  cursor: pointer;
+}
+
+.runDetails p {
+  margin-block-start: 5px;
+  line-height: 1.5;
+}
+
+.list {
+  --columns: minmax(125px, 1fr) minmax(0, 1.75fr) minmax(50px, .48fr) 120px;
+  display: flex;
+  min-height: 0;
+  grid-area: list;
+  flex-direction: column;
+  align-self: stretch;
+  overflow: hidden;
+}
+
+.columnLabels,
+.row {
+  display: grid;
+  grid-template-columns: var(--columns);
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  font-size: 12px;
+}
+
+.columnLabels {
+  flex: none;
+  border-bottom: 1px solid var(--color-hairline);
+  background: var(--color-surface-hover);
+  font-weight: 500;
+}
+
+.columnLabels > :last-child,
+.openAsset {
+  justify-self: end;
+}
+
+.rows {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.row {
+  min-height: 58px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.row + .row {
+  border-top: 1px solid var(--color-hairline);
+}
+
+.identity strong,
+.diagnosis strong {
+  display: block;
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
+.identity strong {
+  font-size: 13px;
+}
+
+.diagnosis p {
+  margin-block-start: 3px;
+}
+
+.impactLabel {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+.openAsset {
+  color: var(--color-accent);
+}
+
+.empty {
+  padding: 24px 14px;
+  color: var(--color-ink-secondary);
+  text-align: center;
+}
+
+@media (max-width: 860px) {
+  .results {
+    grid-template-areas: "run" "list";
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(120px, 1fr);
+  }
+
+  .run {
+    max-height: min(220px, 32dvh);
+    padding: 10px 12px;
+  }
+
+  .runHeader {
+    justify-content: flex-start;
+    gap: 4px 10px;
+  }
+
+  .runStats {
+    gap: 5px 14px;
+    margin-block-start: 6px;
+  }
+
+  .runStats > div {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+  }
+}
+
+@media (max-width: 600px) {
+  .menu {
+    gap: 14px;
+    padding-inline: 10px;
+  }
+
+  .pageInner {
+    gap: 8px;
+  }
+
+  .pageHeader h2 {
+    font-size: 18px;
+  }
+
+  .counts {
+    gap: 2px;
+  }
+
+  .count {
+    gap: 4px;
+    padding-inline: 6px;
+  }
+
+  .columnLabels {
+    display: none;
+  }
+
+  .row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "identity action" "diagnosis diagnosis" "impact impact";
+    gap: 3px 6px;
+    padding: 8px 10px;
+  }
+
+  .identity { grid-area: identity; }
+  .diagnosis { grid-area: diagnosis; }
+  .impact { grid-area: impact; }
+  .openAsset { grid-area: action; }
+  .impactLabel {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    clip: auto;
+    white-space: normal;
+  }
+}

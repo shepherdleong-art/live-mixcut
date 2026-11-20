@@ -95,6 +95,8 @@ function cloneFormulaInputs(db: Database.Database, projectId: string, sourceBatc
     insertBinding.run(id, collectionId, binding.assetId, binding.contentFingerprint, binding.sourceName, binding.sourcePath,
       binding.detectedCode, binding.logicalCode, binding.excludedReason, binding.createdAt, binding.updatedAt);
   }
+  db.prepare(`INSERT INTO live_mixcut_formula_disabled_materials (collectionId,assetId)
+    SELECT ?,assetId FROM live_mixcut_formula_disabled_materials WHERE collectionId=?`).run(collectionId, source.id);
   const currentProfiles = new Map<string, Record<string, unknown> & { bindingId: string }>();
   const profiles = db.prepare('SELECT * FROM live_mixcut_formula_material_profiles WHERE collectionId=? ORDER BY revision DESC,id')
     .all(source.id) as Array<Record<string, unknown> & { bindingId: string }>;
