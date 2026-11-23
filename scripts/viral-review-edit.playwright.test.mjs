@@ -10,6 +10,7 @@ import net from 'node:net';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { chromium, expect } from '@playwright/test';
+import { packagedChromium, stopTestServer } from './live-mixcut-playwright-runtime.mjs';
 
 const buildRoot = path.resolve(process.env.LIVE_MIXCUT_TEST_BUILD_ROOT || '.');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'viral-review-edit-ui-'));
@@ -119,17 +120,11 @@ async function start() {
     try { if ((await fetch(origin)).ok) return; } catch { /* startup */ }
     await new Promise(resolve => setTimeout(resolve, 150));
   }
-  throw new Error('production server startup timed out');
+  throw new Error(`production server startup timed out: ${logs}`);
 }
 async function stop() {
-  if (!server || server.exitCode !== null) return;
-  const owned = server;
-  owned.kill('SIGTERM');
-  await new Promise(resolve => {
-    const timer = setTimeout(() => { owned.kill('SIGKILL'); resolve(); }, 15_000);
-    owned.once('exit', () => { clearTimeout(timer); resolve(); });
-  });
-  assert.equal(owned.exitCode, 0);
+  await stopTestServer(server, origin);
+  server = null;
 }
 async function json(url, body, method = 'POST') {
   const response = await fetch(`${origin}${url}`, body === undefined ? undefined : {
@@ -268,6 +263,7 @@ async function seed(projectId, batchId) {
     add('ui-s1', 1, 'vo');
     add('ui-s2', 2, 'selling');
   } finally {
+    (await import('../lib/db.ts')).closeDb();
     db.close();
   }
 }
@@ -279,8 +275,7 @@ try {
     // 工单 13：整个实拍混剪只用一个「AI 模型」，列表只放支持视觉理解的模型。
     supportsVision: true,
   });
-  browser = await chromium.launch({ headless: true,
-    executablePath: path.resolve('packaging/runtime/chrome-headless-shell/chrome-headless-shell') });
+  browser = await chromium.launch({ headless: true, executablePath: packagedChromium });
   page = await browser.newPage({ viewport: { width: 1680, height: 1300 } });
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
@@ -435,7 +430,7 @@ try {
   fs.writeFileSync(path.join(evidence, 'report.json'), JSON.stringify({
     projectId, batchId, calls: calls.map(call => call.kind), pageErrors, fixtureErrors,
   }, null, 2));
-  console.log('production viral review edit UI passed: filter, edit line, rerank one line, swap shot, delete, supplement, confirm, revise');
+  console.log('production viral review edit UI passed: filter, edit line, rerank, swap, delete, platform supplement limits, confirm, revise');
 } catch (error) {
   if (page) {
     await page.screenshot({ path: path.join(evidence, 'failure.png'), fullPage: true }).catch(() => {});
