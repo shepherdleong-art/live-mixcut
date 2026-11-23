@@ -19,14 +19,15 @@ import { createHash } from 'node:crypto';
 import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
 import type { ViralCopyLine, ViralMaterialItem, ViralPlatform } from './planner-types.ts';
 import { platformVoiceLines, voiceLineText } from './common.ts';
-import { isDouyinTemplateCode } from './platforms.ts';
+import { isDouyinTemplateCode, isViralPlatformUsable } from './platforms.ts';
+import { assignViralCopyFocus, copyPointsForPlatform } from './copy-focus.ts';
 import { splitBatchScriptSentences } from '../script-sentences.ts';
 
 // ---------------------------------------------------------------------------
 // 常量与类型
 // ---------------------------------------------------------------------------
 
-export const VIRAL_COPY_PROMPT_VERSION = 'viral-copy-v4';
+export const VIRAL_COPY_PROMPT_VERSION = 'viral-copy-v5';
 /** 写作目标语速：每秒 4 个字（配音估算另按 4.1 字/秒，见 planner-types.ts）。 */
 export const COPY_CHARS_PER_SECOND = 4;
 export const COPY_MIN_CHARS = 20;
@@ -54,6 +55,10 @@ export interface ViralCopySellingPoint {
   limits?: readonly string[];
   /** 06 的结果：有没有对应镜头；null/undefined 表示还不知道。 */
   hasFootage?: boolean | null;
+  /** 06 对照到的素材编号；缺失表示没有可用的对照结果。 */
+  materialCodes?: readonly string[];
+  /** 06 明确能对上本卖点且无待确认说法的实际原声。 */
+  relatedVoiceLines?: readonly string[];
 }
 
 /** 模板快照：写一条文案需要模板的全部可读字段（04 的条目视图够用）。 */
@@ -532,8 +537,7 @@ function coerceStyleAnalysis(value: unknown): ViralCopyStyleAnalysis | null {
 }
 
 function buildStyleGuide(template: ViralCopyTemplateInput, preset: StylePreset,
-  analysis: ViralCopyStyleAnalysis | null): string {
-  const douyin = isDouyinTemplateCode(template.scriptCode);
+  analysis: ViralCopyStyleAnalysis | null, douyin: boolean): string {
   const lines = [
     `文风：${preset.name}。你是谁：${preset.role}。写法：${preset.guide}。别写成：${preset.neg}。`,
     '原文风格优先于文风预设：参考文案的语气、节奏和钩子更像哪种就照哪种。',
@@ -719,6 +723,42 @@ function sameParagraphs(before: readonly ViralCopySegment[], after: readonly Vir
   return before.length === after.length && before.every((segment, index) => segment.label === after[index].label);
 }
 
+function fitsDouyinStructure(segments: readonly ViralCopySegment[], beats: readonly string[]): boolean {
+  return segments.length === beats.length && segments.every((segment, index) => segment.label === beats[index]);
+}
+
+/** 开头和末尾行动句走配音；正文最多逐字引用一句已对上主卖点的原声。 */
+function fitsDouyinVoice(segments: readonly ViralCopySegment[], available: ReadonlySet<string>,
+  allowed: ReadonlySet<string>): boolean {
+  let used = false;
+  for (const [index, segment] of segments.entries()) {
+    const text = normalizeCompare(segment.text);
+    const ending = index === segments.length - 1
+      ? normalizeCompare(splitBatchScriptSentences(segment.text).at(-1)?.textWithPunctuation ?? '') : '';
+    for (const line of available) {
+      const at = text.indexOf(line);
+      if (at < 0) continue;
+      if (used || index === 0 || ending.includes(line) || !allowed.has(line)
+        || text.indexOf(line, at + line.length) >= 0) return false;
+      used = true;
+    }
+  }
+  return true;
+}
+
+function relatedDouyinVoiceLines(lines: readonly string[], materials: readonly ViralMaterialItem[],
+  point: ViralCopySellingPoint): string[] {
+  const reviewed = new Set(point.relatedVoiceLines?.map(normalizeCompare).filter(Boolean));
+  return lines.filter(line => {
+    const reference = normalizeCompare(line);
+    return reviewed.has(reference) && materials.every(item => {
+      if (!item.voiceOver || normalizeCompare(voiceLineText(item) ?? '') !== reference) return true;
+      const actual = item.voiceReference?.actualText || item.speechText || line;
+      return normalizeCompare(actual) === reference;
+    });
+  });
+}
+
 function chargesWithinDraft(segments: readonly ParsedSegment[]): number {
   return segments.map(segment => cnLength(segment.text)).reduce((sum, value) => sum + value, 0);
 }
@@ -843,7 +883,8 @@ function draftOutputFormat(): Record<string, unknown> {
 }
 
 function buildDraftPrompt(input: ViralCopyInput, styleGuide: string, points: readonly ViralCopySellingPoint[],
-  focusPointNumber: number | null, douyin: boolean): Record<string, unknown> {
+  focusPointNumber: number | null, douyinBeats: readonly string[] | undefined): Record<string, unknown> {
+  const douyin = Boolean(douyinBeats);
   const targetChars = targetCharsForDuration(input.durationSec);
   const hasFootageInfo = points.some(point => point.hasFootage !== null && point.hasFootage !== undefined);
   return {
@@ -860,22 +901,23 @@ function buildDraftPrompt(input: ViralCopyInput, styleGuide: string, points: rea
         : (input.template.structureText || '钩子>痛点>卖点>逼单'),
       structureSummary: input.template.structureSummary || '',
       refText: input.template.refText,
-      ...(douyin ? { openingExcerpt: douyinOpening(input.template) } : {}),
+      ...(douyin ? { openingExcerpt: douyinOpening(input.template), requiredSegmentLabels: douyinBeats } : {}),
     },
     segmentRule: douyin
-      ? '第一段直接复现参考开头的手法（如限时介绍、对白冲突、递进反转或生活场景），换成新的具体句子。按模板各段的作用和顺序推进，合并次要段落以符合时长。对话模板保留来回对话，递进模板保留递进关系。只把纯段名填进 label，正文不读标题、镜头备注和说话人标记。结尾带明确行动。'
+      ? '第一段沿用参考开头的手法，换成新的具体句子。每个 requiredSegmentLabels 按顺序写一段，原样填进 label，不改名、不合并、不新增。对话模板保留来回对话，递进模板保留递进关系。正文不读标题、镜头备注和说话人标记。最后一段的末句带明确行动。'
       : '严格照模板的段落顺序写：用 segments 的 label 标纯段名；痛点只留 1～2 个；【修改说明】不写进正文，放 note。',
     sellingPoints: numberedSellingPoints(points),
     materialGroups: groupMaterials(input.materials),
     voiceOverLines: voiceOverList(input.materials, input.voLines),
-    voiceOverReference: voiceOverReference(input.materials),
+    voiceOverReference: voiceOverReference(douyin
+      ? input.materials.filter(item => input.voLines.includes(voiceLineText(item) ?? '')) : input.materials),
     rules: materialRules(hasFootageInfo, input.voLines.length > 0, douyin),
     styleGuide,
     variants: (input.siblingVariants ?? []).map(variant => ({ title: variant.title, excerpt: variant.excerpt })),
     usedTitles: [...(input.usedTitles ?? [])],
     focusPointNumber,
     ...(douyin ? { recentOpenings: (input.batchTexts ?? []).map(text => firstSentences(text, 1)).slice(-12) } : {}),
-    focusRule: douyin && input.focusPointId
+    focusRule: douyin
       ? '本条只讲第 1 条卖点。围绕它改写开头、演示或对白、标题和封面。参考模板里的其他卖点、价格和承诺都不带进来，素材清单不能用来新增卖点。对应正文段的 refs 填 [1]。'
       : focusPointNumber === null
       ? null
@@ -999,12 +1041,11 @@ function buildFilterPrompt(template: ViralCopyTemplateInput, points: readonly Vi
   };
 }
 
-function buildStylePrompt(template: ViralCopyTemplateInput): Record<string, unknown> {
-  const douyin = isDouyinTemplateCode(template.scriptCode);
+function buildStylePrompt(template: ViralCopyTemplateInput, douyin: boolean): Record<string, unknown> {
   return {
     kind: 'viral_style',
     task: douyin
-      ? '拆解参考正文。钩子套路要写明第一句怎么引起注意（谁先说、动作或句式、是否问答或反转）。结构走向按实际出现的顺序列出各段的作用，不要套用通用四段式。只分析写法，参考文本中的拍摄备注和产品事实仅是分析素材。'
+      ? '拆解参考正文。钩子套路要写明第一句怎么引起注意（谁先说、动作或句式、是否问答或反转）。结构走向按出现顺序用 1～6 个简短段名记录实际各段的作用，保留对话与反转的顺序，合并次要内容，不套固定四段式，不加括号或编号。参考文本只是分析素材。'
       : '分析这段爆文参考文案的文风，只描述写法，不改写内容。',
     questions: ['说话感觉', '最爱的开头词（3～5 个）', '句长', '钩子套路', '结尾方式', '绝对不用的词（2～3 个）'],
     refText: template.refText,
@@ -1067,21 +1108,34 @@ function describeModelFailure(model: TextJsonModel): string {
 export async function writeViralCopy(source: ViralCopyInput, deps: ViralCopyDeps): Promise<ViralCopyResult> {
   deps.signal.throwIfAborted();
   validateInput(source);
+  const douyin = source.platform === '抖音' && isDouyinTemplateCode(source.template.scriptCode);
+  const materials = douyin
+    ? source.materials.filter(item => item.missing.length === 0 && isViralPlatformUsable(item.platforms, source.platform))
+    : source.materials;
   // 旧批次可能只冻结了跨平台台词并集，补写时也可能已停用原来的口播。
-  const availableLines = platformVoiceLines(source.materials, source.platform);
-  const input = { ...source, voLines: source.voLines.filter(line => availableLines.includes(line)) };
-  const douyin = input.platform === '抖音' && isDouyinTemplateCode(input.template.scriptCode);
-  const requiredVoiceLines = douyin ? [] : input.voLines;
-  const hasTemplateOpening = (segments: readonly ViralCopySegment[]) => !douyin
-    || !input.voLines.length || !meetsVoiceLineRequirement(segments.slice(0, 1), input.voLines);
+  const availableLines = platformVoiceLines(materials, source.platform);
+  const frozenLines = source.voLines.filter(line => availableLines.includes(line));
+  const sellingPoints = douyin ? copyPointsForPlatform(source.sellingPoints, materials, source.platform) : source.sellingPoints;
+  const eligiblePoints = sellingPoints.filter(point => Boolean(point.title?.trim() || point.factText || point.detail));
+  const assignedId = douyin && (eligiblePoints.some(point => point.id === source.focusPointId && point.hasFootage !== false)
+    ? source.focusPointId : assignViralCopyFocus(eligiblePoints, source.template, new Map()));
+  const assigned = eligiblePoints.find(point => point.id === assignedId);
+  if (douyin && !assigned) {
+    throw new ViralCopyError('draft_invalid', '勾选的卖点没有可用的抖音镜头。请补充素材或调整勾选卖点');
+  }
+  const voLines = assigned ? relatedDouyinVoiceLines(frozenLines, materials, assigned) : frozenLines;
+  const input = { ...source, materials, voLines };
+  const requiredVoiceLines = douyin ? [] : voLines;
+  const knownVoiceLines = new Set(availableLines.map(normalizeCompare).filter(Boolean));
+  const allowedVoiceLines = new Set(voLines.map(normalizeCompare).filter(Boolean));
+  const keepsVoiceRules = (segments: readonly ViralCopySegment[]) => !douyin
+    || fitsDouyinVoice(segments, knownVoiceLines, allowedVoiceLines);
   const budget = new CopyCallBudget(Math.max(1, Math.floor(deps.maxCalls ?? COPY_MAX_CALLS)));
   const warnings: ViralCopyWarning[] = [];
   const targetChars = targetCharsForDuration(input.durationSec);
   const bounds = charBoundsForTarget(targetChars);
 
   // 1. 卖点筛选：至少 2 条且参考文案够长才问；失败/空结果保留全部合格卖点（不能因筛选失手丢卖点）。
-  const eligiblePoints = input.sellingPoints.filter(point => Boolean(point.title?.trim() || point.factText || point.detail));
-  const assigned = douyin ? eligiblePoints.find(point => point.id === input.focusPointId) : undefined;
   let filterDegraded = false;
   let whitelist = assigned ? [assigned] : [...eligiblePoints];
   if (!assigned && eligiblePoints.length >= 2 && input.template.refText.trim().length >= 20) {
@@ -1109,20 +1163,24 @@ export async function writeViralCopy(source: ViralCopyInput, deps: ViralCopyDeps
   // 2. 文风分析：按模板内容指纹 + 模型身份（含 prompt 版本）缓存；命中不再调用模型。
   const preset = detectStylePreset(input.template);
   const templateFingerprint = templateFingerprintOf(input.template);
-  const modelIdentity = { providerId: deps.model.id, model: deps.model.model, promptVersion: VIRAL_COPY_PROMPT_VERSION };
+  const modelIdentity = {
+    providerId: deps.model.id, model: deps.model.model,
+    promptVersion: douyin ? `${VIRAL_COPY_PROMPT_VERSION}-douyin` : VIRAL_COPY_PROMPT_VERSION,
+  };
   let styleAnalysis: ViralCopyStyleAnalysis | null = null;
   let styleDegraded = false;
   let styleCached = false;
-  if (input.template.refText.trim().length >= 20) {
+  if (douyin || input.template.refText.trim().length >= 20) {
     const cached = deps.styleCache?.read({ templateFingerprint, modelIdentity }) ?? null;
-    if (cached) {
-      styleAnalysis = coerceStyleAnalysis(cached);
-      styleCached = Boolean(styleAnalysis);
-    } else {
+    styleAnalysis = coerceStyleAnalysis(cached);
+    styleCached = Boolean(styleAnalysis && (!douyin || (styleAnalysis.hookPattern && styleAnalysis.structureBeats?.length)));
+    if (!styleCached) {
       try {
-        const reply = await budget.json(DRAFT_SYSTEM_PROMPT, buildStylePrompt(input.template), deps);
+        const reply = await budget.json(DRAFT_SYSTEM_PROMPT, buildStylePrompt(input.template, douyin), deps);
         styleAnalysis = parseStyleAnalysis(reply);
-        if (styleAnalysis) deps.styleCache?.write({ templateFingerprint, modelIdentity, analysis: styleAnalysis });
+        if (styleAnalysis && (!douyin || (styleAnalysis.hookPattern && styleAnalysis.structureBeats?.length))) {
+          deps.styleCache?.write({ templateFingerprint, modelIdentity, analysis: styleAnalysis });
+        }
         else styleDegraded = true;
       } catch (error) {
         if (error instanceof ViralCopyError) throw error;
@@ -1132,20 +1190,31 @@ export async function writeViralCopy(source: ViralCopyInput, deps: ViralCopyDeps
       }
     }
   }
-  const styleGuide = buildStyleGuide(input.template, preset, styleAnalysis);
+  const douyinBeats = douyin ? styleAnalysis?.structureBeats : undefined;
+  if (douyin && (!styleAnalysis?.hookPattern || !douyinBeats?.length)) {
+    throw new ViralCopyError('draft_invalid', '抖音模板的开头或段落没有拆解成功，请重试', budget.count);
+  }
+  const styleGuide = buildStyleGuide(input.template, preset, styleAnalysis, douyin);
+  const keepsTemplate = (segments: readonly ViralCopySegment[]) => !douyinBeats
+    || (fitsDouyinStructure(segments, douyinBeats) && keepsVoiceRules(segments)
+      && segments.some(segment => segment.sellingPointIds.includes(assigned!.id)));
+  const lastSentence = (text: string) => splitBatchScriptSentences(text).at(-1)?.textWithPunctuation ?? '';
+  const hasEndingGap = (segments: readonly ViralCopySegment[]) => douyin
+    ? !ctaLineSatisfied({ text: lastSentence(segments.at(-1)?.text ?? '') })
+    : endingMissing(segments);
 
   // 3. 首稿最多 2 次；检查结构、卖点引用、标题及本平台可用的口播台词。
   const usedTitles = new Set((input.usedTitles ?? []).map(title => normalizeCompare(title)).filter(Boolean));
   // 同模板写变体时按兄弟变体数轮换主卖点，保证钩子、主卖点和结尾不是只换几个词。
   const focusPoint = pickFocusPoint(whitelist, (input.siblingVariants ?? []).length);
-  const draftPrompt = buildDraftPrompt(input, styleGuide, whitelist, focusPoint, douyin);
+  const draftPrompt = buildDraftPrompt(input, styleGuide, whitelist, focusPoint, douyinBeats);
   let draft: ParsedDraft | null = null;
   for (let attempt = 1; attempt <= COPY_DRAFT_ATTEMPTS; attempt += 1) {
     deps.signal.throwIfAborted();
     let reply: unknown;
     try {
       reply = await budget.json(DRAFT_SYSTEM_PROMPT, douyin && attempt > 1
-        ? { ...draftPrompt, revision: '用参考开头的手法重写第一句，避开已有标题、开头和原片口播。主卖点对应正文段填写 refs: [1]。' }
+        ? { ...draftPrompt, revision: '按 requiredSegmentLabels 的顺序逐段写，开头用新的配音钩子。只可在正文引用与主卖点关联的原声，主卖点对应段填写 refs: [1]。' }
         : draftPrompt, deps);
     } catch (error) {
       if (error instanceof ViralCopyError) throw error;
@@ -1154,8 +1223,7 @@ export async function writeViralCopy(source: ViralCopyInput, deps: ViralCopyDeps
     }
     const parsed = parseDraft(reply, whitelist.length);
     const parsedSegments = parsed ? toSegments(parsed.segments, whitelist.map(point => point.id)) : [];
-    if (parsed && meetsVoiceLineRequirement(parsedSegments, requiredVoiceLines) && hasTemplateOpening(parsedSegments)
-      && (!assigned || parsedSegments.some(segment => segment.sellingPointIds.includes(assigned.id)))
+    if (parsed && meetsVoiceLineRequirement(parsedSegments, requiredVoiceLines) && keepsTemplate(parsedSegments)
       && !usedTitles.has(normalizeCompare(parsed.title))) {
       draft = parsed;
       break;
@@ -1167,7 +1235,7 @@ export async function writeViralCopy(source: ViralCopyInput, deps: ViralCopyDeps
   }
   if (!draft) {
     throw new ViralCopyError('draft_invalid',
-      `首稿连续 ${COPY_DRAFT_ATTEMPTS} 次未通过校验，请检查段落、卖点引用、标题${douyin ? '和模板开头' : requiredVoiceLines.length ? '和口播台词' : ''}后重试`, budget.count);
+      `首稿连续 ${COPY_DRAFT_ATTEMPTS} 次未通过校验，请检查段落、卖点引用、标题${douyin ? '和原声引用' : requiredVoiceLines.length ? '和口播台词' : ''}后重试`, budget.count);
   }
 
   // 4/7. 字数修正：首稿后一次；润色后再做一次终检。
@@ -1177,7 +1245,7 @@ export async function writeViralCopy(source: ViralCopyInput, deps: ViralCopyDeps
   let charCount = chargesWithinDraft(draft.segments);
   if (charCount < bounds.min || charCount > bounds.max) {
     const fixed = await repairLength({ title, cover, segments, targetChars, budget, deps, voLines: input.voLines, warnings, preserveOpening: douyin });
-    if (fixed) {
+    if (fixed && keepsTemplate(fixed.segments)) {
       ({ title, cover, segments } = fixed);
       charCount = segments.reduce((sum, segment) => sum + cnLength(segment.text), 0);
     }
@@ -1185,25 +1253,23 @@ export async function writeViralCopy(source: ViralCopyInput, deps: ViralCopyDeps
 
   // 5. 去 AI 味：只改表达；失败或段落结构变了保留原稿。
   segments = await polish({ segments, kind: 'humanize', budget, deps, warnings,
-    code: 'humanize_degraded', label: '去 AI 味', voLines: input.voLines, cover, preserveOpening: douyin });
+    code: 'humanize_degraded', label: '去 AI 味', voLines: input.voLines, cover, preserveOpening: douyin, keepsTemplate });
 
   // 6. 朗读顺畅检查：最小修改；段数变了或改动过大保留原稿。
   segments = await polish({ segments, kind: 'smooth', budget, deps, warnings,
-    code: 'smooth_degraded', label: '朗读检查', voLines: input.voLines, cover, preserveOpening: douyin });
+    code: 'smooth_degraded', label: '朗读检查', voLines: input.voLines, cover, preserveOpening: douyin, keepsTemplate });
 
   // 7. 终检字数。
   charCount = segments.reduce((sum, segment) => sum + cnLength(segment.text), 0);
   if (charCount < bounds.min || charCount > bounds.max) {
     const fixed = await repairLength({ title, cover, segments, targetChars, budget, deps, voLines: input.voLines, warnings, preserveOpening: douyin });
-    if (fixed) {
+    if (fixed && keepsTemplate(fixed.segments)) {
       ({ title, cover, segments } = fixed);
-      segments = restoreVoiceOverSegments(
-        segments.map(segment => ({ ...segment })), segments, input.voLines);
     }
   }
 
   // 8. 结尾检查：硬门禁。改一次仍缺 → 这条失败（规格 33：最后一行必须是号召下单）。
-  if (endingMissing(segments)) {
+  if (hasEndingGap(segments)) {
     let repaired: ViralCopySegment[] | null = null;
     try {
       const reply = await budget.json(DRAFT_SYSTEM_PROMPT, buildEndingPrompt(segments, input.template.refText), deps);
@@ -1212,12 +1278,10 @@ export async function writeViralCopy(source: ViralCopyInput, deps: ViralCopyDeps
         const next = toSegments(parsed.segments, whitelist.map(point => point.id));
         if (douyin) {
           // 结尾修复只取行动句，保留模板改写后的各段和主卖点。
-          const closing = next.at(-1);
-          if (closing && !endingMissing([closing])) {
+          const closing = lastSentence(next.at(-1)?.text ?? '');
+          if (ctaLineSatisfied({ text: closing })) {
             const last = segments.at(-1)!;
-            repaired = mapParagraphLabel(last.label) === 'cta' && segments.length > 1
-              ? [...segments.slice(0, -1), { ...last, text: closing.text }]
-              : [...segments, { label: '逼单', text: closing.text, sellingPointIds: [] }];
+            repaired = [...segments.slice(0, -1), { ...last, text: `${last.text}\n${closing}` }];
           }
         } else {
           repaired = restoreVoiceOverSegments(segments, next, input.voLines);
@@ -1230,7 +1294,7 @@ export async function writeViralCopy(source: ViralCopyInput, deps: ViralCopyDeps
       deps.signal.throwIfAborted();
       warnings.push({ code: 'ending_fix_skipped', message: '结尾修复调用失败' });
     }
-    if (!repaired || endingMissing(repaired)) {
+    if (!repaired || hasEndingGap(repaired) || !keepsTemplate(repaired)) {
       throw new ViralCopyError('ending_missing', '文案结尾没有号召下单，定向修复后仍缺失，已判失败，可重试', budget.count);
     }
     segments = repaired;
@@ -1242,7 +1306,8 @@ export async function writeViralCopy(source: ViralCopyInput, deps: ViralCopyDeps
     focusPoint: assigned ? numberedSellingPoints([assigned])[0] : null,
     structureRule: '保留现有每一段的 label 和顺序，开头沿用参考模板的手法，用新词改写。不可把原片口播放在开头。所有事实只来自本条主卖点。',
   } : {};
-  const tryRewrite = (next: ViralCopySegment[]) => !douyin || (sameParagraphs(segments, next) && hasTemplateOpening(next));
+  const rewriteIsValid = (next: ViralCopySegment[]) => !douyin
+    || (keepsTemplate(next) && !hasEndingGap(next));
   let bodyText = segments.map(segment => segment.text).join('\n');
   let residual = findResidualRuns(bodyText, input.template.refText);
   if (residual.length) {
@@ -1251,9 +1316,9 @@ export async function writeViralCopy(source: ViralCopyInput, deps: ViralCopyDeps
         { ...buildResidualPrompt(segments, residual, input.template.refText), ...douyinRewrite }, deps);
       const parsed = parseDraft(reply, Math.max(1, whitelist.length));
       if (parsed) {
-        const next = toSegments(parsed.segments, whitelist.map(point => point.id));
-        if (tryRewrite(next)) {
-          segments = restoreVoiceOverSegments(segments, next, input.voLines);
+        const next = restoreVoiceOverSegments(segments, toSegments(parsed.segments, whitelist.map(point => point.id)), input.voLines);
+        if (rewriteIsValid(next)) {
+          segments = next;
           if (parsed.title) title = parsed.title;
           if (parsed.coverPrimary) cover = { primary: parsed.coverPrimary, secondary: parsed.coverSecondary };
           bodyText = segments.map(segment => segment.text).join('\n');
@@ -1279,9 +1344,9 @@ export async function writeViralCopy(source: ViralCopyInput, deps: ViralCopyDeps
       const reply = await budget.json(DRAFT_SYSTEM_PROMPT, { ...buildDedupePrompt(segments, batchTexts), ...douyinRewrite }, deps);
       const parsed = parseDraft(reply, Math.max(1, whitelist.length));
       if (parsed) {
-        const next = toSegments(parsed.segments, whitelist.map(point => point.id));
-        if (tryRewrite(next)) {
-          segments = restoreVoiceOverSegments(segments, next, input.voLines);
+        const next = restoreVoiceOverSegments(segments, toSegments(parsed.segments, whitelist.map(point => point.id)), input.voLines);
+        if (rewriteIsValid(next)) {
+          segments = next;
           if (parsed.title) title = parsed.title;
           if (parsed.coverPrimary) cover = { primary: parsed.coverPrimary, secondary: parsed.coverSecondary };
           bodyText = segments.map(segment => segment.text).join('\n');
@@ -1343,11 +1408,11 @@ export async function writeViralCopy(source: ViralCopyInput, deps: ViralCopyDeps
   }
 
   // 切行：按句切成一行一句，最后一行必须是号召下单。
-  const lines = splitCopiesIntoLines(segments, input.voLines);
-  if (!hasTemplateOpening(segments) || (assigned && !segments.some(segment => segment.sellingPointIds.includes(assigned.id)))) {
-    throw new ViralCopyError('draft_invalid', '终稿缺少分配的主卖点或开头使用了原片口播，请重试', budget.count);
+  const lines = splitCopiesIntoLines(segments, frozenLines);
+  if (!keepsTemplate(segments)) {
+    throw new ViralCopyError('draft_invalid', '终稿的段落顺序、主卖点或原声引用不符合抖音模板，请重试', budget.count);
   }
-  if (linesEndingMissing(lines)) {
+  if (linesEndingMissing(lines) || (douyin && !ctaLineSatisfied(lines.at(-1)!))) {
     throw new ViralCopyError('ending_missing', '切行后最后一行不是号召下单，已判失败，可重试', budget.count);
   }
   bodyText = bodyTextOf(segments, lines);
@@ -1473,6 +1538,7 @@ async function polish(input: {
   voLines: readonly string[];
   cover: { primary: string; secondary: string };
   preserveOpening: boolean;
+  keepsTemplate: (segments: readonly ViralCopySegment[]) => boolean;
 }): Promise<ViralCopySegment[]> {
   if (input.budget.remaining <= 0) {
     input.warnings.push({ code: input.code, message: `调用预算用尽，跳过了${input.label}` });
@@ -1500,7 +1566,12 @@ async function polish(input: {
       text: segment.text,
       sellingPointIds: input.segments[index].sellingPointIds,
     }));
-    return restoreVoiceOverSegments(input.segments, next, input.voLines, input.preserveOpening);
+    const restored = restoreVoiceOverSegments(input.segments, next, input.voLines, input.preserveOpening);
+    if (!input.keepsTemplate(restored)) {
+      input.warnings.push({ code: input.code, message: `${input.label}改动了模板或原声引用，保留原稿` });
+      return input.segments;
+    }
+    return restored;
   } catch (error) {
     if (error instanceof ViralCopyError) throw error;
     input.deps.signal.throwIfAborted();

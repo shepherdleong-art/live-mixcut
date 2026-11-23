@@ -215,6 +215,9 @@ async function seed(projectId, batchId) {
     insertTemplate.run('tpl-used', 1, 'tpl-1', '云朵真皮沙发', '客厅不大也能放的真皮沙发', REF_TEXT, now);
     insertTemplate.run('tpl-unused', 2, 'tpl-3', '意式极简沙发', '小客厅也能摆的意式沙发',
       '先聊客厅大小，再说皮面怎么挑，最后给一个下单理由。', now);
+    insertTemplate.run('tpl-douyin', 3, 'tpl-dj381', '抖音沙发模板', '从侧面看靠背',
+      '先看沙发侧面，再坐下感受靠背。', now);
+    db.prepare("UPDATE live_mixcut_viral_template_entries SET scriptCode='DJ381' WHERE id='tpl-douyin'").run();
 
     const libraryId = 'ui-lib';
     db.prepare(`INSERT INTO live_mixcut_viral_selling_point_libraries
@@ -232,7 +235,8 @@ async function seed(projectId, batchId) {
         { id: 'sp2', title: '高靠背', factText: '靠背高 97 厘米', detail: '靠背 97 厘米', limits: [], checked: true },
       ],
       sellingPointLibraryId: libraryId, sellingPointRevision: 1, materialRevision: 1,
-      durations: { 淘宝信息流: 15 }, platformCounts: { 淘宝信息流: 2 },
+      templateCategory: '沙发',
+      durations: { 淘宝信息流: 15, 抖音: 15 }, platformCounts: { 淘宝信息流: 2, 抖音: 1 },
       model: { providerId: 'ui-review-edit', providerName: '验收模型', model: 'fixture-review-edit' },
       promptVersion: 'viral-copy-v1', templateSnapshots: {},
     };
@@ -401,6 +405,12 @@ try {
   assert.equal(state.readyCopyCount, 2);
   assert.equal(state.films.find(film => film.copyIndex === 3).status, 'planned');
   assert.equal(state.report.filmCount, 2);
+  const supplement = page.getByRole('button', { name: '补写并自动配镜', exact: true });
+  await expect(page.getByText('淘宝信息流还有 0 个未用模板。', { exact: true })).toBeVisible();
+  await expect(supplement).toBeDisabled();
+  await page.getByLabel('补写平台', { exact: true }).selectOption('抖音');
+  await expect(page.getByText('抖音还有 1 个未用模板。', { exact: true })).toBeVisible();
+  await expect(supplement).toBeEnabled();
 
   // G. 确认：只进确认的行变成本步脚本；确认后审表只读。
   await page.getByRole('button', { name: '确认这批 AI 脚本', exact: true }).click();

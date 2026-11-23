@@ -19,7 +19,7 @@ import { BatchDomainError } from '../errors.ts';
 import { readFormulaInputs, reviseFormulaScriptImport } from '../formula/import-store.ts';
 import { estimateSeconds, modelIdentityOf, naturalCompare, parseJson, platformVoiceLines, round1 } from './common.ts';
 import { readViralComparisonsView } from './comparisons.ts';
-import { assignViralCopyFocus } from './copy-focus.ts';
+import { assignViralCopyFocus, copyPointsForPlatform } from './copy-focus.ts';
 import { checkViralCopyLine } from './copy-check.ts';
 import {
   COPY_MAX_CALLS, ViralCopyError, copiesTooSimilar, writeViralCopy,
@@ -43,7 +43,7 @@ import {
 import { rankViralScript } from './schedule.ts';
 import { readSellingPointsView } from './selling-points.ts';
 import {
-  readUnusedViralTemplateEntries, readViralTemplateStyleCache, writeViralTemplateStyleCache,
+  readUnusedViralTemplateEntries, readViralTemplateStyleCache, supplementTemplateCategory, writeViralTemplateStyleCache,
   type ViralTemplateEntryView,
 } from './templates.ts';
 
@@ -72,6 +72,7 @@ interface FrozenWriteRun {
   copies?: number;
   platformCounts?: Record<string, number>;
   templateSnapshots?: Record<string, ViralCopyTemplateInput>;
+  templateCategory?: string;
   model?: { providerId?: string; providerName?: string; model?: string };
 }
 
@@ -592,14 +593,15 @@ export async function supplementViralCopies(db: Database.Database, projectId: st
   }
   const context = readRunContext(db, projectId, batchId);
   const used = usedViralTemplateIds(db, context.runId);
-  const category = Object.values(context.frozen.templateSnapshots ?? {})[0]?.category;
-  const candidates = readUnusedViralTemplateEntries(db, used, [input.platform], category);
+  const candidates = readUnusedViralTemplateEntries(db, used, input.platform, supplementTemplateCategory(context.frozen));
   if (candidates.length < count) {
     throw new BatchDomainError('invalid_input',
       `这次运行还有 ${candidates.length} 个没用过的可用模板，不够补写 ${count} 条；请先在设置里导入模板`);
   }
   const chosen = candidates.slice(0, count);
   const materials = readViralMaterialCatalog(db, projectId, batchId, { platform: input.platform }).items;
+  const points = context.frozen.points ?? [];
+  const platformPoints = input.platform === '抖音' ? copyPointsForPlatform(points, materials, input.platform) : points;
   const batchTexts = context.rows.filter(row => row.ordinal === 0 && row.bodyText.trim()).map(row => row.bodyText);
   const usedTitles = context.rows.filter(row => row.ordinal === 0 && row.title.trim()).map(row => row.title);
   const styleCache = {
@@ -620,12 +622,12 @@ export async function supplementViralCopies(db: Database.Database, projectId: st
     input.signal?.throwIfAborted();
     const template = templateInputOf(entry);
     const focusPointId = entry.platform === '抖音'
-      ? assignViralCopyFocus(context.frozen.points ?? [], template, focusUses) : undefined;
+      ? assignViralCopyFocus(platformPoints, template, focusUses) : undefined;
     const result = await writeViralCopy({
       template,
       platform: input.platform,
       durationSec: Number(context.frozen.durations?.[input.platform] ?? VIRAL_DEFAULT_DURATIONS[input.platform]),
-      sellingPoints: context.frozen.points ?? [],
+      sellingPoints: points,
       focusPointId,
       materials,
       voLines: context.frozen.voLinesByPlatform?.[input.platform] ?? context.voLines,

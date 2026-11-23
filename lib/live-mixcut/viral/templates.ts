@@ -584,18 +584,23 @@ export function recommendViralTemplates(
   };
 }
 
-/** 补写可以从当前库取用未用过的模板，按所选平台优先。 */
+export function supplementTemplateCategory(frozen: {
+  templateCategory?: string;
+  templateSnapshots?: Record<string, { category?: string }>;
+}): string | undefined {
+  return frozen.templateCategory ?? Object.values(frozen.templateSnapshots ?? {})[0]?.category;
+}
+
+/** 补写优先用同类目的平台专用模板，剩余名额用同类目普通模板。 */
 export function readUnusedViralTemplateEntries(db: Database.Database, usedIds: ReadonlySet<string>,
-  platforms: readonly ViralPlatform[], category?: string): ViralTemplateEntryView[] {
+  platform: ViralPlatform, category?: string): ViralTemplateEntryView[] {
   const library = getCurrentViralTemplateLibraryRow(db);
   if (!library) return [];
   const rows = readUsableTemplateRows(db, library.id).filter(row =>
-    !usedIds.has(row.id) && platforms.some(platform => appliesToPlatform(row, platform)));
-  return rows.map(toEntryView).sort((left, right) => {
-    const categoryOrder = category
-      ? Number(textIncludesEither(category, right.category)) - Number(textIncludesEither(category, left.category)) : 0;
-    return categoryOrder || Number(right.platform !== null) - Number(left.platform !== null);
-  });
+    !usedIds.has(row.id) && appliesToPlatform(row, platform)
+    && (!category || textIncludesEither(category, row.category)));
+  return rows.map(toEntryView).sort((left, right) =>
+    Number(right.platform === platform) - Number(left.platform === platform));
 }
 
 // ---------------------------------------------------------------------------

@@ -1,5 +1,22 @@
 import type { ViralCopySellingPoint, ViralCopyTemplateInput } from './copywriter.ts';
+import type { ViralMaterialItem } from './material-catalog.ts';
+import { isViralPlatformUsable, type ViralPlatform } from './platforms.ts';
 import { tokenizeViralTemplateMatch } from './templates.ts';
+
+/** 将卖点的对照结果限定到写作使用的平台和素材版本。 */
+export function copyPointsForPlatform(points: readonly ViralCopySellingPoint[],
+  materials: readonly ViralMaterialItem[], platform: ViralPlatform): ViralCopySellingPoint[] {
+  const usableCodes = new Set(materials.filter(item =>
+    !item.voiceOver && item.missing.length === 0 && isViralPlatformUsable(item.platforms, platform))
+    .map(item => item.logicalCode));
+  return points.map(point => ({
+    ...point,
+    // 旧快照只有全平台的布尔值。它能证明缺镜头，不能证明当前平台有镜头。
+    hasFootage: point.materialCodes
+      ? point.materialCodes.some(code => usableCodes.has(code))
+      : point.hasFootage === false ? false : null,
+  }));
+}
 
 /** 同批先覆盖不同卖点，同样少用时按模板内容与卖点的相关度挑选。 */
 export function assignViralCopyFocus(points: readonly ViralCopySellingPoint[],

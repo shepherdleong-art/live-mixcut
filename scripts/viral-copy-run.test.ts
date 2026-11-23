@@ -65,11 +65,22 @@ function makeRunModel(handlers: {
         if (kind === 'filter') { counters.filter += 1; return { keep: [1, 2] }; }
         if (kind === 'style') {
           counters.style += 1;
-          return { 说话感觉: '像朋友聊天', 开头词: ['你家'], 句长: '短句', 钩子套路: '先问一句', 结尾方式: '给理由', 禁用词: ['绝了'] };
+          return { 说话感觉: '像朋友聊天', 开头词: ['你家'], 句长: '短句', 钩子套路: '先问一句', 结尾方式: '给理由',
+            禁用词: ['绝了'], 结构走向: ['侧面开场', '坐下验证', '结尾行动'] };
         }
         if (kind === 'draft') {
           counters.draft += 1;
           handlers.onDraft?.(counters.draft);
+          if ((payload.template as { requiredSegmentLabels?: string[] }).requiredSegmentLabels) {
+            return {
+              title: '沙发靠背从侧面看', coverTitleParts: { primary: '靠背有多高', secondary: '坐给你看' }, note: '保持由外形到实坐。',
+              segments: [
+                { label: '侧面开场', text: '先绕到沙发侧边，这样一眼就能看清靠背的高度。', refs: [] },
+                { label: '坐下验证', text: '靠背高九十七厘米，坐下以后肩背能靠住，抬头时也能顺势靠一靠。', refs: [1] },
+                { label: '结尾行动', text: '在详情里看看靠背尺寸。', refs: [] },
+              ],
+            };
+          }
           return handlers.draft?.(counters.draft, counters.draft) ?? draftVariant(counters.draft);
         }
         if (kind === 'humanize') { counters.humanize += 1; return echo(payload); }
@@ -333,7 +344,7 @@ try {
     [['半青皮', true], ['高靠背', false]], '06 有结果时，卖点带上有没有镜头');
   assert(draftPayload.rules?.some(rule => rule.includes('无镜头')), '提示词写进「没镜头的卖点最多带一句」');
   assert.equal(firstRun.run?.frozen?.pointCount, 2, '卖点勾选冻结进运行');
-  assert.equal(firstRun.run?.frozen?.promptVersion, 'viral-copy-v4');
+  assert.equal(firstRun.run?.frozen?.promptVersion, 'viral-copy-v5');
   assert.equal(firstRun.scripts[0]!.template.name, '云朵真皮沙发', '同子类目优先：先挑真皮沙发模板');
   // P5：每个平台只拿它能用的口播台词（只认文件名 voLine）。
   assert.deepEqual(firstRun.run?.frozen?.voLinesByPlatform?.['淘宝信息流'], [VO_LINE, '随便说一句']);
@@ -407,17 +418,30 @@ try {
   assert.equal(retried.scripts[0].status, 'ready');
   assert.equal(retried.run?.state, 'completed');
 
+  const douyinShot = registerFormulaAssetBinding(db, 'p', batch, { assetId: await shotAsset(),
+    sourcePath: '素材/G4_钩子镜头_高靠背_抖音_单人出镜_演示靠背.mp4' });
+  await organizeFormulaMaterialNotes(db, 'p', batch, {
+    expectedRevision: readFormulaMaterialNotes(db, 'p', batch).revision, bindingIds: [douyinShot.id],
+  }, vision);
+  await compareSellingPointsWithMaterials(db, 'p', batch, { libraryId, model: {
+    ...comparisonModel,
+    complete: async () => ({ matches: [
+      { pointId: 'SP1', materialCodes: ['G1'] }, { pointId: 'SP2', materialCodes: ['G4'] },
+    ] }),
+  } });
+  sheet.getRow(4).getCell(6).value = '测试文本';
   sheet.addRow(['DJ381', '沙发', '实木沙发', '抖音沙发模板', '抖音沙发模板',
     '正文：先看沙发侧面，再坐下感受靠背。', '', '', 'xm1a-dj381']);
   await importViralTemplateLibrary(db, { bytes: Buffer.from(await book.xlsx.writeBuffer()), filename: '合并抖音模板.xlsx' });
   const mixedRun = await startViralWriteRun(db, 'p', batch,
     { platformCounts: { 淘宝信息流: 1, 抖音: 2 }, providerId: 'fake-run-text' }, makeRunModel({}).model);
   assert.deepEqual(mixedRun.scripts.map(script => [script.platform, script.template.name]),
-    [['淘宝信息流', '云朵真皮沙发'], ['抖音', '抖音沙发模板'], ['抖音', '云朵功能沙发']],
-    '同批里抖音先用专用模板，不足时补普通模板，淘宝使用原候选');
-  assert.deepEqual(mixedRun.scripts.map(script => script.template.scriptCode), ['J1', 'DJ381', 'J3']);
-  assert(mixedRun.run?.plan[1].focusPointId, 'DJ 的主卖点冻结到写脚本计划');
+    [['淘宝信息流', '云朵真皮沙发'], ['抖音', '抖音沙发模板'], ['抖音', '云朵真皮沙发']],
+    '同批抖音专用模板不足时用普通模板补位，即使淘宝已经使用过');
+  assert.deepEqual(mixedRun.scripts.map(script => script.template.scriptCode), ['J1', 'DJ381', 'J1']);
+  assert.equal(mixedRun.run?.plan[1].focusPointId, 'sp2', 'DJ 主卖点采用有抖音镜头的卖点');
   assert.equal(mixedRun.run?.plan[2].focusPointId, undefined, '普通模板沿用原有卖点筛选');
+  assert.equal(mixedRun.scripts[1].status, 'ready', mixedRun.scripts[1].errorMessage ?? 'DJ 脚本写完');
 
   // 7. 上次运行没正常结束：租约过期后读一次，标为已停止、写到一半的回到排队。
   const staleId = 'stale-run';

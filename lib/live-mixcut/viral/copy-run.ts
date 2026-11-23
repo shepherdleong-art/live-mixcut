@@ -31,7 +31,7 @@ import {
   type ViralTemplateEntryView, type ViralTemplateRecommendResult,
 } from './templates.ts';
 import { inferViralSubCategory } from './template-match.ts';
-import { assignViralCopyFocus } from './copy-focus.ts';
+import { assignViralCopyFocus, copyPointsForPlatform } from './copy-focus.ts';
 import {
   COPY_MAX_CALLS, VIRAL_COPY_PROMPT_VERSION, ViralCopyError, copiesTooSimilar, writeViralCopy,
   type ViralCopySellingPoint, type ViralCopyStyleAnalysis, type ViralCopyTemplateInput,
@@ -112,6 +112,7 @@ interface ViralWriteFrozen {
   model: { providerId: string; providerName: string; model: string };
   promptVersion: string;
   templateSnapshots: Record<string, ViralCopyTemplateInput>;
+  templateCategory?: string;
 }
 
 export interface ViralWriteCounts {
@@ -321,6 +322,7 @@ interface SetupContext {
   materialRevision: number;
   pointsView: ReturnType<typeof readSellingPointsView>;
   checkedPoints: ViralCopySellingPoint[];
+  templateCategory: string;
   recommendationsByPlatform: ReadonlyMap<ViralPlatform, ViralTemplateRecommendResult>;
   usableTemplates: number;
   templateMessage: string | null;
@@ -335,12 +337,22 @@ function collectSetup(db: Database.Database, projectId: string, batchId: string,
   const catalog = readViralMaterialCatalog(db, projectId, batchId);
   const pointsView = readSellingPointsView(db, projectId);
   // 06 的卖点↔镜头对照结果（按卖点库和素材内容缓存）：有结果时告诉提示词哪些卖点没镜头。
-  const footageByPoint = new Map<string, boolean>();
+  let footageByPoint: Map<string, string[]> | undefined;
+  const relatedVoiceLines = new Map<string, string[]>();
   if (modelIdentity) {
     try {
       const comparisons = readViralComparisonsView(db, projectId, batchId, { model: modelIdentity });
       if (comparisons.sellingPointMaterials.result && !comparisons.sellingPointMaterials.stale) {
-        for (const point of comparisons.points) footageByPoint.set(point.pointId, point.count > 0);
+        footageByPoint = new Map(comparisons.sellingPointMaterials.result.matches.map(match =>
+          [match.pointId, match.materialCodes]));
+      }
+      if (comparisons.voiceLineReview.result && !comparisons.voiceLineReview.stale) {
+        for (const { line, pointId, requiresDecision } of comparisons.voiceLineReview.result.lines) {
+          if (!pointId || requiresDecision) continue;
+          const lines = relatedVoiceLines.get(pointId) ?? [];
+          lines.push(line);
+          relatedVoiceLines.set(pointId, lines);
+        }
       }
     } catch {
       // 对照结果只是提示词的加分项；读不到就按「不知道有没有镜头」继续，不阻断写文案。
@@ -353,7 +365,9 @@ function collectSetup(db: Database.Database, projectId: string, batchId: string,
       factText: point.factText,
       detail: point.detail,
       limits: point.limits.map(limit => limit.text),
-      hasFootage: footageByPoint.get(point.id) ?? null,
+      hasFootage: footageByPoint ? Boolean(footageByPoint.get(point.id)?.length) : null,
+      materialCodes: footageByPoint ? footageByPoint.get(point.id) ?? [] : undefined,
+      relatedVoiceLines: relatedVoiceLines.get(point.id),
     }));
   const reportPages = pointsView.library?.report?.pages ?? [];
   const category = reportPages[0]?.category ?? '';
@@ -385,6 +399,7 @@ function collectSetup(db: Database.Database, projectId: string, batchId: string,
     materialRevision: catalog.revision,
     pointsView,
     checkedPoints,
+    templateCategory: category,
     recommendationsByPlatform,
     usableTemplates: recommendations.usableCount,
     templateMessage: recommendations.message,
@@ -488,8 +503,7 @@ function normalizeCopies(input: number | undefined): number {
 }
 
 function buildPlan(platformCounts: Record<ViralPlatform, number>,
-  recommendationsByPlatform: SetupContext['recommendationsByPlatform'],
-  checkedPoints: readonly ViralCopySellingPoint[]): {
+  setup: SetupContext): {
     plan: ViralWritePlanItem[];
     templateSnapshots: Record<string, ViralCopyTemplateInput>;
   } {
@@ -497,12 +511,18 @@ function buildPlan(platformCounts: Record<ViralPlatform, number>,
   const templateSnapshots: Record<string, ViralCopyTemplateInput> = {};
   const usesByTemplate = new Map<string, number>();
   const focusUses = new Map<string, number>();
-  for (const [platform, { recommendations }] of recommendationsByPlatform) {
+  for (const [platform, { recommendations }] of setup.recommendationsByPlatform) {
+    const platformUses = new Map<string, number>();
+    const checkedPoints = platform === '抖音' ? copyPointsForPlatform(setup.checkedPoints, setup.materials, platform) : [];
     for (let index = 0; index < platformCounts[platform]; index += 1) {
-      // 同一批先用没用过的模板。候选全用过才重复，优先重复本批用得少的。
-      const useCount = (item: (typeof recommendations)[number]) => usesByTemplate.get(item.entry.id) ?? 0;
-      const { entry } = recommendations.reduce((best, item) => useCount(item) < useCount(best) ? item : best);
-      usesByTemplate.set(entry.id, (usesByTemplate.get(entry.id) ?? 0) + 1);
+      // 先用完本平台的候选，再重复；同平台用量相同的普通模板优先挑全批用得少的。
+      const { entry } = recommendations.reduce((best, item) => {
+        const platformOrder = (platformUses.get(item.entry.id) ?? 0) - (platformUses.get(best.entry.id) ?? 0);
+        const kindOrder = Number(best.entry.platform === platform) - Number(item.entry.platform === platform);
+        const batchOrder = (usesByTemplate.get(item.entry.id) ?? 0) - (usesByTemplate.get(best.entry.id) ?? 0);
+        return (platformOrder || kindOrder || batchOrder) < 0 ? item : best;
+      });
+      for (const uses of [platformUses, usesByTemplate]) uses.set(entry.id, (uses.get(entry.id) ?? 0) + 1);
       const template = templateSnapshots[entry.id] ??= templateSnapshotOf(entry);
       const focusPointId = platform === '抖音' && isDouyinTemplateCode(entry.scriptCode)
         ? assignViralCopyFocus(checkedPoints, template, focusUses) : undefined;
@@ -650,6 +670,7 @@ function insertRun(db: Database.Database, projectId: string, batchId: string, in
     model: { providerId: input.model.id, providerName: input.model.name, model: input.model.model },
     promptVersion: VIRAL_COPY_PROMPT_VERSION,
     templateSnapshots,
+    templateCategory: input.setup.templateCategory,
   };
   const counts: ViralWriteCounts = {
     total: input.plan.length, ready: 0, failed: 0, queued: input.plan.length, writing: 0,
@@ -691,7 +712,7 @@ export async function startViralWriteRun(db: Database.Database, projectId: strin
     const messages = [...readinessOf(setup).messages, ...platformMessages(setup, platformCounts)];
     if (messages.length) throw new BatchDomainError('invalid_input', messages.join('；'));
     assertNoRunningRun(db, projectId, batchId);
-    const { plan, templateSnapshots } = buildPlan(platformCounts, setup.recommendationsByPlatform, setup.checkedPoints);
+    const { plan, templateSnapshots } = buildPlan(platformCounts, setup);
     return insertRun(db, projectId, batchId, { setup, platformCounts, durations, copies, model,
       providerId: input.providerId, plan, templateSnapshots });
   }).immediate();

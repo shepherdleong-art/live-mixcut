@@ -13,7 +13,7 @@ import type Database from 'better-sqlite3';
 import { readFormulaInputs } from '../formula/import-store.ts';
 import type { FormulaScriptRow } from '../formula/workbook.ts';
 import { VIRAL_PLATFORMS, type ViralPlatform } from './platforms.ts';
-import { readUnusedViralTemplateEntries } from './templates.ts';
+import { readUnusedViralTemplateEntries, supplementTemplateCategory } from './templates.ts';
 import { naturalCompare, parseJson } from './common.ts';
 import { pairOverlap } from './overlap.ts';
 import type {
@@ -198,8 +198,8 @@ export interface ViralReviewEditOptions {
   platforms: ViralPlatform[];
   /** 每条文案出几份（补写沿用）。 */
   copies: number;
-  /** 这次运行还没用过的可用模板数。 */
-  unusedTemplates: number;
+  /** 这次运行还没用过、符合各平台和品类的模板数。 */
+  unusedTemplatesByPlatform: Partial<Record<ViralPlatform, number>>;
 }
 
 export interface ViralReviewConfirmationView {
@@ -488,10 +488,10 @@ function editOptionsOf(db: Database.Database, projectId: string, batchId: string
   confirmation: ViralReviewConfirmationView | null, anchor: ViralArrangementBatch | null): ViralReviewEditOptions | null {
   if (state !== 'scheduled' && state !== 'confirmed') return null;
   const runId = anchor?.runId ?? null;
-  let frozen: Record<string, unknown> = {};
+  let frozen: Record<string, unknown> & Parameters<typeof supplementTemplateCategory>[0] = {};
   if (runId) {
     const row = db.prepare('SELECT frozenJson FROM live_mixcut_viral_write_runs WHERE id=?').get(runId) as { frozenJson: string } | undefined;
-    frozen = parseJson<Record<string, unknown>>(row?.frozenJson, {});
+    frozen = parseJson(row?.frozenJson, {});
   }
   const counts = frozen.platformCounts && typeof frozen.platformCounts === 'object'
     ? frozen.platformCounts as Record<string, unknown> : {};
@@ -500,13 +500,21 @@ function editOptionsOf(db: Database.Database, projectId: string, batchId: string
   const allowedPlatforms = platforms.length ? platforms : fallbackPlatforms;
   const copiesSetting = Number(frozen.copies ?? 0);
   const maxOrdinal = rows.reduce((max, row) => Math.max(max, row.ordinal + 1), 1);
+  const unusedTemplatesByPlatform: ViralReviewEditOptions['unusedTemplatesByPlatform'] = {};
+  if (runId) {
+    const used = usedViralTemplateIds(db, runId);
+    const category = supplementTemplateCategory(frozen);
+    for (const platform of allowedPlatforms) {
+      unusedTemplatesByPlatform[platform] = readUnusedViralTemplateEntries(db, used, platform, category).length;
+    }
+  }
   return {
     canEdit: state === 'scheduled',
     canRevise: state === 'confirmed' && Boolean(confirmation),
     rerankCopyIndexes: [...new Set(rows.filter(row => row.needsRerank).map(row => row.copyIndex))].sort((a, b) => a - b),
     platforms: allowedPlatforms,
     copies: Number.isSafeInteger(copiesSetting) && copiesSetting > 0 ? copiesSetting : maxOrdinal,
-    unusedTemplates: runId ? readUnusedViralTemplateEntries(db, usedViralTemplateIds(db, runId), allowedPlatforms).length : 0,
+    unusedTemplatesByPlatform,
   };
 }
 

@@ -431,7 +431,7 @@ try {
   deleteViralCopy(db, 'p', batchB, { copyIndex: 2 });
   const beforeSupplement = readViralReviewView(db, 'p', batchB);
   assert.equal(beforeSupplement.films.filter(film => film.status === 'planned').length, 1);
-  assert.equal(beforeSupplement.edit?.unusedTemplates, 2, '这次运行还有两个没用过的可用模板');
+  assert.equal(beforeSupplement.edit?.unusedTemplatesByPlatform[PLATFORM], 2, '这次运行还有两个没用过的可用模板');
   assert.deepEqual(beforeSupplement.edit?.platforms, [PLATFORM]);
   const combined = makeCombinedModel(() => ({
     title: '补写的新沙发文案', coverTitleParts: { primary: '补写主标题', secondary: '沙发怎么挑' }, note: '',
@@ -450,7 +450,7 @@ try {
   const afterSupplement = supplemented.view;
   assert.equal(afterSupplement.state, 'scheduled');
   assert.equal(afterSupplement.readyCopyCount, beforeSupplement.readyCopyCount + 1);
-  assert.equal(afterSupplement.edit?.unusedTemplates, 1, '补写用掉一个没用过的模板');
+  assert.equal(afterSupplement.edit?.unusedTemplatesByPlatform[PLATFORM], 1, '补写用掉一个没用过的模板');
   const newFilm = afterSupplement.films.find(film => film.copyIndex === 3)!;
   assert.equal(newFilm.templateName, j3Name);
   assert.equal(newFilm.status, 'planned', '补写自动配好镜头');
@@ -475,6 +475,21 @@ try {
   }), /太像|重复/);
   assert.equal(readViralReviewView(db, 'p', batchB).readyCopyCount, afterSupplement.readyCopyCount,
     '失败的补写不留半条');
+
+  const currentLibrary = db.prepare('SELECT libraryId FROM live_mixcut_viral_template_entries WHERE id=?')
+    .get(j1Id) as { libraryId: string };
+  db.prepare("UPDATE live_mixcut_viral_template_entries SET scriptCode='DJ381' WHERE libraryId=? AND scriptCode='J4'")
+    .run(currentLibrary.libraryId);
+  db.prepare("UPDATE live_mixcut_viral_template_entries SET status='usable', scriptCode='DJ382', category='床' WHERE libraryId=? AND scriptCode='J2'")
+    .run(currentLibrary.libraryId);
+  db.prepare('UPDATE live_mixcut_viral_write_runs SET frozenJson=? WHERE id=?')
+    .run(JSON.stringify({ ...frozen, templateCategory: '沙发', platformCounts: { [PLATFORM]: 1, 抖音: 1 } }), 'run-supp');
+  const mixedSupplement = readViralReviewView(db, 'p', batchB);
+  assert.deepEqual(mixedSupplement.edit?.unusedTemplatesByPlatform, { [PLATFORM]: 0, 抖音: 1 },
+    '补写数量按所选平台和类目，床类 DJ 不计入沙发补写');
+  await assert.rejects(() => supplementViralCopies(db, 'p', batchB, {
+    platform: '抖音', count: 2, model: combined.model as never,
+  }), /还有 1 个/);
 
   console.log('viral-review-edit: 改文案只重配一行、几份一起改、换镜头、删除、补写、确认后开新修订通过');
 } finally {
