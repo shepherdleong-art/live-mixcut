@@ -13,7 +13,7 @@ import type Database from 'better-sqlite3';
 import { readFormulaInputs } from '../formula/import-store.ts';
 import type { FormulaScriptRow } from '../formula/workbook.ts';
 import { VIRAL_PLATFORMS, type ViralPlatform } from './platforms.ts';
-import { getCurrentViralTemplateLibraryRow } from './templates.ts';
+import { readUnusedViralTemplateEntries } from './templates.ts';
 import { naturalCompare, parseJson } from './common.ts';
 import { pairOverlap } from './overlap.ts';
 import type {
@@ -482,17 +482,6 @@ export function usedViralTemplateIds(db: Database.Database, runId: string): Set<
   return new Set(rows.map(row => row.templateEntryId));
 }
 
-/** 这次运行还没用过的可用模板数。 */
-function countUnusedTemplates(db: Database.Database, runId: string): number {
-  const library = getCurrentViralTemplateLibraryRow(db);
-  if (!library) return 0;
-  const used = [...usedViralTemplateIds(db, runId)];
-  const exclude = used.length ? `AND id NOT IN (${used.map(() => '?').join(',')})` : '';
-  const row = db.prepare(`SELECT count(*) AS count FROM live_mixcut_viral_template_entries
-    WHERE libraryId=? AND status='usable' AND disabled=0 ${exclude}`).get(library.id, ...used) as { count: number };
-  return Number(row.count);
-}
-
 /** 审表上的编辑能力：哪些能改、补写能用哪些平台、有没有没用过的模板。 */
 function editOptionsOf(db: Database.Database, projectId: string, batchId: string,
   state: ViralReviewView['state'], rows: readonly ViralReadyScriptRow[],
@@ -508,15 +497,16 @@ function editOptionsOf(db: Database.Database, projectId: string, batchId: string
     ? frozen.platformCounts as Record<string, unknown> : {};
   const platforms = VIRAL_PLATFORMS.filter(platform => Number(counts[platform] ?? 0) > 0);
   const fallbackPlatforms = [...new Set(rows.map(row => row.platform).filter(isViralPlatformValue))];
+  const allowedPlatforms = platforms.length ? platforms : fallbackPlatforms;
   const copiesSetting = Number(frozen.copies ?? 0);
   const maxOrdinal = rows.reduce((max, row) => Math.max(max, row.ordinal + 1), 1);
   return {
     canEdit: state === 'scheduled',
     canRevise: state === 'confirmed' && Boolean(confirmation),
     rerankCopyIndexes: [...new Set(rows.filter(row => row.needsRerank).map(row => row.copyIndex))].sort((a, b) => a - b),
-    platforms: platforms.length ? platforms : fallbackPlatforms,
+    platforms: allowedPlatforms,
     copies: Number.isSafeInteger(copiesSetting) && copiesSetting > 0 ? copiesSetting : maxOrdinal,
-    unusedTemplates: runId ? countUnusedTemplates(db, runId) : 0,
+    unusedTemplates: runId ? readUnusedViralTemplateEntries(db, usedViralTemplateIds(db, runId), allowedPlatforms).length : 0,
   };
 }
 

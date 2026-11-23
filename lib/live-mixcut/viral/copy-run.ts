@@ -17,7 +17,7 @@ import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
 import { BatchDomainError } from '../errors.ts';
 import { processLifecycle } from '../../process-lifecycle.ts';
 import {
-  VIRAL_PLATFORMS, VIRAL_DEFAULT_DURATIONS, isViralPlatform, isViralPlatformUsable, type ViralPlatform,
+  VIRAL_PLATFORMS, VIRAL_DEFAULT_DURATIONS, isDouyinTemplateCode, isViralPlatform, isViralPlatformUsable, type ViralPlatform,
 } from './platforms.ts';
 import { parseJson, platformVoiceLines } from './common.ts';
 import {
@@ -28,9 +28,10 @@ import { readSellingPointsView } from './selling-points.ts';
 import { readViralComparisonsView, type ViralComparisonModelIdentity } from './comparisons.ts';
 import {
   readViralTemplateStyleCache, readViralTemplateSubCategories, recommendViralTemplates, writeViralTemplateStyleCache,
-  type ViralTemplateEntryView, type ViralTemplateRecommendation,
+  type ViralTemplateEntryView, type ViralTemplateRecommendResult,
 } from './templates.ts';
 import { inferViralSubCategory } from './template-match.ts';
+import { assignViralCopyFocus } from './copy-focus.ts';
 import {
   COPY_MAX_CALLS, VIRAL_COPY_PROMPT_VERSION, ViralCopyError, copiesTooSimilar, writeViralCopy,
   type ViralCopySellingPoint, type ViralCopyStyleAnalysis, type ViralCopyTemplateInput,
@@ -70,6 +71,7 @@ export interface ViralWritePlanItem {
   templateEntryId: string;
   templateName: string;
   templateFingerprint: string;
+  focusPointId?: string;
 }
 
 interface FrozenPoint extends ViralCopySellingPoint {
@@ -156,7 +158,7 @@ export interface ViralWriteScriptView {
   warnings: Array<{ code: string; message: string }>;
   callCount: number;
   errorMessage: string | null;
-  template: { entryId: string | null; name: string; title: string };
+  template: { entryId: string | null; scriptCode: string; name: string; title: string };
   createdAt: string;
   updatedAt: string;
 }
@@ -272,6 +274,7 @@ function scriptFromRow(row: ScriptRow): ViralWriteScriptView {
     errorMessage: row.errorMessage,
     template: {
       entryId: row.templateEntryId,
+      scriptCode: snapshot.scriptCode ?? '',
       name: String(snapshot.name ?? ''),
       title: String(snapshot.title ?? ''),
     },
@@ -318,7 +321,7 @@ interface SetupContext {
   materialRevision: number;
   pointsView: ReturnType<typeof readSellingPointsView>;
   checkedPoints: ViralCopySellingPoint[];
-  recommendations: ViralTemplateRecommendation[];
+  recommendationsByPlatform: ReadonlyMap<ViralPlatform, ViralTemplateRecommendResult>;
   usableTemplates: number;
   templateMessage: string | null;
   /** 全部正式口播引用（跨平台并集），用于整批判重和界面显示。 */
@@ -328,7 +331,7 @@ interface SetupContext {
 }
 
 function collectSetup(db: Database.Database, projectId: string, batchId: string,
-  modelIdentity: ViralComparisonModelIdentity | null = null): SetupContext {
+  modelIdentity: ViralComparisonModelIdentity | null = null, platforms: readonly ViralPlatform[] = []): SetupContext {
   const catalog = readViralMaterialCatalog(db, projectId, batchId);
   const pointsView = readSellingPointsView(db, projectId);
   // 06 的卖点↔镜头对照结果（按卖点库和素材内容缓存）：有结果时告诉提示词哪些卖点没镜头。
@@ -357,21 +360,17 @@ function collectSetup(db: Database.Database, projectId: string, batchId: string,
   const productName = reportPages.map(page => page.productName).find(Boolean) ?? '';
   const reportedSubCategory = reportPages.map(page => page.subCategory).find(Boolean) ?? '';
   const templateTexts = checkedPoints.map(point => `${point.title} ${point.factText ?? ''} ${point.detail ?? ''}`);
-  // 同子类目优先：先用报告里的子类目；没有就用产品名/卖点事实匹配模板库的子类目。
-  const templateSubCategories = category ? readViralTemplateSubCategories(db, { category }) : [];
-  const subCategory = inferViralSubCategory({
-    category,
-    reportedSubCategory,
-    productName,
-    sellingPointTexts: templateTexts,
-    templateSubCategories,
-  }) ?? '';
-  const recommendations = recommendViralTemplates(db, {
-    category,
-    subCategory,
-    sellingPointTexts: templateTexts,
-    limit: VIRAL_WRITE_MAX_SCRIPTS,
-  });
+  const recommend = (platform?: ViralPlatform) => {
+    const templateSubCategories = category ? readViralTemplateSubCategories(db, { category, platform }) : [];
+    const subCategory = inferViralSubCategory({
+      category, reportedSubCategory, productName, sellingPointTexts: templateTexts, templateSubCategories,
+    }) ?? '';
+    return recommendViralTemplates(db, {
+      category, subCategory, platform, sellingPointTexts: templateTexts, limit: VIRAL_WRITE_MAX_SCRIPTS,
+    });
+  };
+  const recommendations = recommend();
+  const recommendationsByPlatform = new Map(platforms.map(platform => [platform, recommend(platform)]));
   // 口播引用按平台分：只标了别的平台的口播不能拿来要求这个平台逐字写。
   // 有计划台词时引用计划台词，没有时引用清洗后的实际原声（票 06 同一份引用）。
   const voLines: string[] = [];
@@ -386,7 +385,7 @@ function collectSetup(db: Database.Database, projectId: string, batchId: string,
     materialRevision: catalog.revision,
     pointsView,
     checkedPoints,
-    recommendations: recommendations.recommendations,
+    recommendationsByPlatform,
     usableTemplates: recommendations.usableCount,
     templateMessage: recommendations.message,
     voLines,
@@ -439,6 +438,10 @@ function platformMessages(setup: SetupContext,
     if (!setup.materials.some(item => isViralPlatformUsable(item.platforms, platform))) {
       messages.push(`「${platform}」没有可用素材，请先在「准备素材」导入并分析，或检查素材的平台限制`);
     }
+    const templates = setup.recommendationsByPlatform.get(platform);
+    if (setup.usableTemplates > 0 && !templates?.recommendations.length) {
+      messages.push(`「${platform}」${templates?.message ?? '没有可用的爆文模板'}`);
+    }
   }
   return messages;
 }
@@ -485,26 +488,35 @@ function normalizeCopies(input: number | undefined): number {
 }
 
 function buildPlan(platformCounts: Record<ViralPlatform, number>,
-  recommendations: readonly ViralTemplateRecommendation[]): ViralWritePlanItem[] {
-  if (!recommendations.length) throw new BatchDomainError('invalid_input', '模板库没有可用模板，无法开始写');
+  recommendationsByPlatform: SetupContext['recommendationsByPlatform'],
+  checkedPoints: readonly ViralCopySellingPoint[]): {
+    plan: ViralWritePlanItem[];
+    templateSnapshots: Record<string, ViralCopyTemplateInput>;
+  } {
   const plan: ViralWritePlanItem[] = [];
-  let copyIndex = 1;
-  let cursor = 0;
-  for (const platform of VIRAL_PLATFORMS) {
-    for (let index = 0; index < (platformCounts[platform] ?? 0); index += 1) {
-      const recommendation = recommendations[cursor % recommendations.length];
-      cursor += 1;
+  const templateSnapshots: Record<string, ViralCopyTemplateInput> = {};
+  const usesByTemplate = new Map<string, number>();
+  const focusUses = new Map<string, number>();
+  for (const [platform, { recommendations }] of recommendationsByPlatform) {
+    for (let index = 0; index < platformCounts[platform]; index += 1) {
+      // 同一批先用没用过的模板。候选全用过才重复，优先重复本批用得少的。
+      const useCount = (item: (typeof recommendations)[number]) => usesByTemplate.get(item.entry.id) ?? 0;
+      const { entry } = recommendations.reduce((best, item) => useCount(item) < useCount(best) ? item : best);
+      usesByTemplate.set(entry.id, (usesByTemplate.get(entry.id) ?? 0) + 1);
+      const template = templateSnapshots[entry.id] ??= templateSnapshotOf(entry);
+      const focusPointId = platform === '抖音' && isDouyinTemplateCode(entry.scriptCode)
+        ? assignViralCopyFocus(checkedPoints, template, focusUses) : undefined;
       plan.push({
-        copyIndex,
+        copyIndex: plan.length + 1,
         platform,
-        templateEntryId: recommendation.entry.id,
-        templateName: recommendation.entry.name,
-        templateFingerprint: recommendation.entry.contentFingerprint,
+        templateEntryId: entry.id,
+        templateName: entry.name,
+        templateFingerprint: entry.contentFingerprint,
+        focusPointId,
       });
-      copyIndex += 1;
     }
   }
-  return plan;
+  return { plan, templateSnapshots };
 }
 
 function templateSnapshotOf(entry: ViralTemplateEntryView): ViralCopyTemplateInput {
@@ -606,6 +618,7 @@ function assertNoRunningRun(db: Database.Database, projectId: string, batchId: s
 function insertRun(db: Database.Database, projectId: string, batchId: string, input: {
   setup: SetupContext; platformCounts: Record<ViralPlatform, number>; durations: Record<ViralPlatform, number>;
   copies: number; model: TextJsonModel; providerId: string; plan: ViralWritePlanItem[];
+  templateSnapshots: Record<string, ViralCopyTemplateInput>;
 }): string {
   const runId = randomUUID();
   const now = new Date().toISOString();
@@ -617,10 +630,7 @@ function insertRun(db: Database.Database, projectId: string, batchId: string, in
     model: { providerId: input.model.id, providerName: input.model.name, model: input.model.model },
     totalScripts: input.plan.length,
   };
-  const templateSnapshots: Record<string, ViralCopyTemplateInput> = {};
-  for (const recommendation of input.setup.recommendations) {
-    templateSnapshots[recommendation.entry.id] = templateSnapshotOf(recommendation.entry);
-  }
+  const { templateSnapshots } = input;
   const frozen: ViralWriteFrozen = {
     structureVersion: 'viral-write-frozen/2',
     sellingPointLibraryId: input.setup.pointsView.library?.id ?? null,
@@ -674,15 +684,16 @@ export async function startViralWriteRun(db: Database.Database, projectId: strin
   const platformCounts = normalizePlatformCounts(input.platformCounts);
   const copies = normalizeCopies(input.copies);
   const durations = normalizeDurations(input.durations, platformCounts);
+  const platforms = VIRAL_PLATFORMS.filter(platform => platformCounts[platform] > 0);
   const runId = db.transaction(() => {
     const setup = collectSetup(db, projectId, batchId,
-      { id: model.id, name: model.name, model: model.model });
+      { id: model.id, name: model.name, model: model.model }, platforms);
     const messages = [...readinessOf(setup).messages, ...platformMessages(setup, platformCounts)];
     if (messages.length) throw new BatchDomainError('invalid_input', messages.join('；'));
     assertNoRunningRun(db, projectId, batchId);
-    const plan = buildPlan(platformCounts, setup.recommendations);
+    const { plan, templateSnapshots } = buildPlan(platformCounts, setup.recommendationsByPlatform, setup.checkedPoints);
     return insertRun(db, projectId, batchId, { setup, platformCounts, durations, copies, model,
-      providerId: input.providerId, plan });
+      providerId: input.providerId, plan, templateSnapshots });
   }).immediate();
 
   await executeRun(db, projectId, batchId, runId, model, signal);
@@ -876,6 +887,7 @@ async function executeRun(db: Database.Database, projectId: string, batchId: str
             platform,
             durationSec: Number(frozen.durations?.[platform] ?? VIRAL_DEFAULT_DURATIONS[platform]),
             sellingPoints: frozen.points ?? [],
+            focusPointId: planItem.focusPointId,
             materials: materialsFor(platform),
             voLines: frozen.voLinesByPlatform?.[platform] ?? frozen.voLines ?? [],
             batchTexts: [...batchTexts],
@@ -902,6 +914,7 @@ async function executeRun(db: Database.Database, projectId: string, batchId: str
             style: result.style,
             charCount: result.charCount,
             targetChars: result.targetChars,
+            focusPointId: planItem.focusPointId,
           });
           db.prepare(`UPDATE live_mixcut_viral_scripts SET status='ready',title=?,coverTitleJson=?,bodyText=?,
             linesJson=?,notesJson=?,callCount=?,errorMessage=NULL,updatedAt=?
@@ -916,6 +929,7 @@ async function executeRun(db: Database.Database, projectId: string, batchId: str
             .run(result.callCount, runId);
           batchTexts.push(result.bodyText);
           usedTitles.push(result.title);
+          readyRows.push({ copyIndex, bodyText: result.bodyText, title: result.title, templateEntryId: planItem.templateEntryId });
           const errors = parseJson<ViralWriteRunError[]>(
             (db.prepare('SELECT errorsJson FROM live_mixcut_viral_write_runs WHERE id=?').get(runId) as { errorsJson: string }).errorsJson, [])
             .filter(error => error.copyIndex !== copyIndex);

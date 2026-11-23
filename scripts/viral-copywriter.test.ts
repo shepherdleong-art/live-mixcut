@@ -394,6 +394,36 @@ assert.equal(endingMissing([{ label: '总结', text: '喜欢就点下方链接�
 }
 
 // ---------------------------------------------------------------------------
+// DJ 模板首稿避开原片开头，同批分配的卖点不被模板筛选挤掉，润色保留开头。
+{
+  const opening = '把沙发转个方向，底下这一眼才是重点。';
+  const segments = [
+    { label: '动作开场', text: opening, refs: [] },
+    { label: '翻底展示', text: '翻过来能看实木框架，框架质保二十年，挑沙发这地方可以多看一眼。', refs: [1] },
+    { label: '逼单', text: '对比框架，点下方看看。', refs: [] },
+  ];
+  const { model, calls } = makeModel(happyHandlers({
+    draft: (_payload, attempt) => ({ ...GOOD_DRAFT, segments: attempt === 1
+      ? [{ ...segments[0], text: VO_LINE_1 }, ...segments.slice(1)] : segments }),
+    humanize: () => structuredReply([{ ...segments[0], text: VO_LINE_1 }, ...segments.slice(1)]),
+    smooth: () => structuredReply(segments),
+  }));
+  const result = await writeViralCopy(baseInput({
+    platform: '抖音',
+    template: { ...TEMPLATE, scriptCode: 'DJ381', structureSummary: '', refText: '标题：看看框架 正文：仔细观察沙发背后的框架，再把产品翻转，大家靠近看看结构。' },
+    focusPointId: 'sp3',
+  }), makeDeps(model));
+  assert.deepEqual(result.whitelistPointIds, ['sp3']);
+  assert.equal(result.segments[0].text, opening);
+  assert.deepEqual(result.segments.map(segment => segment.label), segments.map(segment => segment.label));
+  assert(!calls.some(call => call.kind === 'filter'));
+  assert.equal(calls.filter(call => call.kind === 'draft').length, 2);
+  const draft = JSON.parse(calls.find(call => call.kind === 'draft')!.userPrompt);
+  assert.match(draft.template.openingExcerpt, /^仔细观察/);
+  assert.equal(draft.focusPointNumber, 1);
+  assert.deepEqual(draft.sellingPoints.map((point: { title: string }) => point.title), ['框架质保']);
+}
+
 // 8. 口播台词保护：去 AI 味和朗读检查改动了台词时，恢复原句。
 // ---------------------------------------------------------------------------
 

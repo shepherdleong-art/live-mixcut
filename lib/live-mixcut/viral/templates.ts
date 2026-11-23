@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { BatchDomainError } from '../errors.ts';
+import { isDouyinTemplateCode, type ViralPlatform } from './platforms.ts';
 import {
   parseViralTemplateWorkbook,
   viralTemplateContentFingerprint,
@@ -84,6 +85,7 @@ export interface ViralTemplateEntryRow {
 export interface ViralTemplateEntryView extends Omit<ViralTemplateEntryRow, 'disabled'> {
   disabled: boolean;
   contentFingerprint: string;
+  platform: ViralPlatform | null;
 }
 
 export interface ViralTemplateLibraryOverview {
@@ -143,7 +145,13 @@ function toEntryView(row: ViralTemplateEntryRow): ViralTemplateEntryView {
     ...row,
     disabled: row.disabled === 1,
     contentFingerprint: viralTemplateContentFingerprint(row),
+    platform: templatePlatform(row.scriptCode),
   };
+}
+
+/** DJ 加数字表示抖音专用模板，旧编号和空编号仍可用于各平台。 */
+function templatePlatform(scriptCode: string): ViralPlatform | null {
+  return isDouyinTemplateCode(scriptCode) ? '抖音' : null;
 }
 
 /** 当前版本：revision 最大的那一份库。 */
@@ -371,6 +379,7 @@ export function setViralTemplateEntryDisabled(
 
 export interface ViralTemplateRecommendInput {
   libraryId?: string;
+  platform?: ViralPlatform;
   /** 产品类目（如「沙发」）。 */
   category?: string;
   /** 产品子类目（如「真皮沙发」）。 */
@@ -393,7 +402,7 @@ export interface ViralTemplateRecommendation {
 
 export interface ViralTemplateRecommendResult {
   recommendations: ViralTemplateRecommendation[];
-  /** 当前库里可用且未停用的模板总数（可用供给，用来判断「模板不够」。 */
+  /** 当前库里符合平台、可用且未停用的模板数。 */
   usableCount: number;
   matchedCategory: string | null;
   message: string | null;
@@ -486,31 +495,33 @@ function scoreEntry(
   };
 }
 
-/**
- * 按品类挑模板：
- * 1. 先在同子类目的可用未停用模板里按分数选；
- * 2. 不够时扩到同类目的其它子类目；
- * 3. 默认不再扩到其它类目（传 expandBeyondCategory=true 才放宽）。
- * 停用（disabled）与不可用（unusable/needs_check）的模板一律不入选。
- */
+function readUsableTemplateRows(db: Database.Database, libraryId: string): ViralTemplateEntryRow[] {
+  return db.prepare(`
+    SELECT * FROM live_mixcut_viral_template_entries
+    WHERE libraryId = ? AND status = 'usable' AND disabled = 0
+    ORDER BY category, subCategory, sourceRow
+  `).all(libraryId) as ViralTemplateEntryRow[];
+}
+
+function appliesToPlatform(row: ViralTemplateEntryRow, platform?: ViralPlatform): boolean {
+  const marked = templatePlatform(row.scriptCode);
+  return !platform || !marked || marked === platform;
+}
+
 /** 模板库里某个类目下（不传类目就全部）可用模板的子类目；去重、稳定排序。 */
 export function readViralTemplateSubCategories(
   db: Database.Database,
-  input: { category?: string; libraryId?: string } = {},
+  input: { category?: string; libraryId?: string; platform?: ViralPlatform } = {},
 ): string[] {
   const libraryId = input.libraryId?.trim() || getCurrentViralTemplateLibraryRow(db)?.id || null;
   if (!libraryId) return [];
   const category = (input.category ?? '').trim();
-  const rows = (category
-    ? db.prepare(`SELECT DISTINCT subCategory FROM live_mixcut_viral_template_entries
-        WHERE libraryId=? AND status='usable' AND disabled=0 AND category=? AND subCategory<>''
-        ORDER BY subCategory`).all(libraryId, category)
-    : db.prepare(`SELECT DISTINCT subCategory FROM live_mixcut_viral_template_entries
-        WHERE libraryId=? AND status='usable' AND disabled=0 AND subCategory<>''
-        ORDER BY subCategory`).all(libraryId)) as Array<{ subCategory: string }>;
-  return rows.map(row => row.subCategory).filter(Boolean);
+  const rows = readUsableTemplateRows(db, libraryId).filter(row =>
+    row.subCategory && (!category || textIncludesEither(category, row.category)) && appliesToPlatform(row, input.platform));
+  return [...new Set(rows.map(row => row.subCategory))].sort();
 }
 
+/** 同类目先挑平台专用模板，每组内再按子类目和卖点排序。 */
 export function recommendViralTemplates(
   db: Database.Database,
   input: ViralTemplateRecommendInput,
@@ -524,12 +535,8 @@ export function recommendViralTemplates(
   if (!libraryId) {
     return { recommendations: [], usableCount: 0, matchedCategory: null, message: '模板库还没有导入模板' };
   }
-  const rows = db.prepare(`
-    SELECT * FROM live_mixcut_viral_template_entries
-    WHERE libraryId = ? AND status = 'usable' AND disabled = 0
-    ORDER BY category, subCategory, sourceRow
-  `).all(libraryId) as ViralTemplateEntryRow[];
-  const usable = rows.map(toEntryView);
+  const usable = readUsableTemplateRows(db, libraryId)
+    .filter(row => appliesToPlatform(row, input.platform)).map(toEntryView);
   const usableCount = usable.length;
   if (usable.length === 0) {
     return { recommendations: [], usableCount, matchedCategory: null, message: '模板库没有可用且未停用的模板' };
@@ -563,16 +570,32 @@ export function recommendViralTemplates(
   }
   if (!category) matchedCategory = null;
 
-  const ranked = [...pool].sort(compareRanked);
-  const ordered = subCategory
-    ? [...ranked.filter((item) => item.tier === 'sub_category'), ...ranked.filter((item) => item.tier !== 'sub_category')]
-    : ranked;
+  const ordered = pool.sort((left, right) => {
+    const platformOrder = input.platform
+      ? Number(right.entry.platform === input.platform) - Number(left.entry.platform === input.platform) : 0;
+    const subCategoryOrder = Number(right.tier === 'sub_category') - Number(left.tier === 'sub_category');
+    return platformOrder || subCategoryOrder || compareRanked(left, right);
+  });
   return {
     recommendations: ordered.slice(0, limit),
     usableCount,
     matchedCategory,
     message: null,
   };
+}
+
+/** 补写可以从当前库取用未用过的模板，按所选平台优先。 */
+export function readUnusedViralTemplateEntries(db: Database.Database, usedIds: ReadonlySet<string>,
+  platforms: readonly ViralPlatform[], category?: string): ViralTemplateEntryView[] {
+  const library = getCurrentViralTemplateLibraryRow(db);
+  if (!library) return [];
+  const rows = readUsableTemplateRows(db, library.id).filter(row =>
+    !usedIds.has(row.id) && platforms.some(platform => appliesToPlatform(row, platform)));
+  return rows.map(toEntryView).sort((left, right) => {
+    const categoryOrder = category
+      ? Number(textIncludesEither(category, right.category)) - Number(textIncludesEither(category, left.category)) : 0;
+    return categoryOrder || Number(right.platform !== null) - Number(left.platform !== null);
+  });
 }
 
 // ---------------------------------------------------------------------------

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import type { ViralTemplateEntryView } from '@/lib/live-mixcut/viral/templates';
 
 /**
  * 设置页「爆文模板库」：导入爆文模板表（xlsx）、看导入报告与版本、按类目筛选/搜索、
@@ -48,24 +49,7 @@ interface Overview {
   versions: VersionSummary[];
 }
 
-interface TemplateEntry {
-  id: string;
-  libraryId: string;
-  sourceRow: number;
-  sourceTemplateId: string;
-  scriptCode: string;
-  category: string;
-  subCategory: string;
-  name: string;
-  title: string;
-  refText: string;
-  structureText: string;
-  structureSummary: string;
-  status: 'usable' | 'unusable' | 'needs_check';
-  statusReason: string;
-  disabled: boolean;
-  contentFingerprint: string;
-}
+type TemplateEntry = ViralTemplateEntryView;
 
 interface EntryList {
   libraryId: string | null;
@@ -239,6 +223,7 @@ export default function ViralTemplateSettings() {
             <p className="font-semibold">导入模板表</p>
             <p className="mt-1 text-xs text-ink-tertiary">
               识别列：脚本编号、类目、子类目、模板名称、标题、参考文案、结构拆解、结构摘要（支持「子类」「名称」「文案」等别名）。
+              DJ 加数字的模板专用于抖音，写同类目脚本时优先使用。
               每次导入生成新版本，旧版本与已写好的脚本不受影响。
             </p>
           </div>
@@ -403,6 +388,7 @@ export default function ViralTemplateSettings() {
                       >
                         <td className="py-3 pr-3 text-xs text-ink-secondary">
                           {entry.scriptCode || entry.sourceTemplateId || '—'}
+                          {entry.platform && <span className="mt-1 block text-ink-tertiary">{entry.platform}专用</span>}
                         </td>
                         <td className="py-3 pr-3 text-xs text-ink-secondary">
                           <span className="block">{entry.category || '未分类'}</span>

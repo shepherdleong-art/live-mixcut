@@ -19,6 +19,7 @@ import { BatchDomainError } from '../errors.ts';
 import { readFormulaInputs, reviseFormulaScriptImport } from '../formula/import-store.ts';
 import { estimateSeconds, modelIdentityOf, naturalCompare, parseJson, platformVoiceLines, round1 } from './common.ts';
 import { readViralComparisonsView } from './comparisons.ts';
+import { assignViralCopyFocus } from './copy-focus.ts';
 import { checkViralCopyLine } from './copy-check.ts';
 import {
   COPY_MAX_CALLS, ViralCopyError, copiesTooSimilar, writeViralCopy,
@@ -42,7 +43,7 @@ import {
 import { rankViralScript } from './schedule.ts';
 import { readSellingPointsView } from './selling-points.ts';
 import {
-  listViralTemplateEntries, readViralTemplateStyleCache, writeViralTemplateStyleCache,
+  readUnusedViralTemplateEntries, readViralTemplateStyleCache, writeViralTemplateStyleCache,
   type ViralTemplateEntryView,
 } from './templates.ts';
 
@@ -70,6 +71,7 @@ interface FrozenWriteRun {
   durations?: Record<string, number>;
   copies?: number;
   platformCounts?: Record<string, number>;
+  templateSnapshots?: Record<string, ViralCopyTemplateInput>;
   model?: { providerId?: string; providerName?: string; model?: string };
 }
 
@@ -590,8 +592,8 @@ export async function supplementViralCopies(db: Database.Database, projectId: st
   }
   const context = readRunContext(db, projectId, batchId);
   const used = usedViralTemplateIds(db, context.runId);
-  const candidates = listViralTemplateEntries(db, { status: 'usable', disabled: 'enabled', pageSize: 200 })
-    .entries.filter(entry => !used.has(entry.id));
+  const category = Object.values(context.frozen.templateSnapshots ?? {})[0]?.category;
+  const candidates = readUnusedViralTemplateEntries(db, used, [input.platform], category);
   if (candidates.length < count) {
     throw new BatchDomainError('invalid_input',
       `这次运行还有 ${candidates.length} 个没用过的可用模板，不够补写 ${count} 条；请先在设置里导入模板`);
@@ -608,14 +610,23 @@ export async function supplementViralCopies(db: Database.Database, projectId: st
       writeViralTemplateStyleCache(db, cacheInput);
     },
   };
-  const results: Array<{ entry: ViralTemplateEntryView; result: ViralCopyResult }> = [];
+  const focusUses = new Map<string, number>();
+  const focusCounts = db.prepare(`SELECT json_extract(notesJson, '$.focusPointId') AS id, count(*) AS used
+    FROM live_mixcut_viral_scripts WHERE runId=? AND ordinal=0 AND status='ready'
+    GROUP BY 1`).all(context.runId) as Array<{ id: string | null; used: number }>;
+  for (const { id, used: count } of focusCounts) if (id) focusUses.set(id, count);
+  const results: Array<{ entry: ViralTemplateEntryView; result: ViralCopyResult; focusPointId?: string }> = [];
   for (const entry of chosen) {
     input.signal?.throwIfAborted();
+    const template = templateInputOf(entry);
+    const focusPointId = entry.platform === '抖音'
+      ? assignViralCopyFocus(context.frozen.points ?? [], template, focusUses) : undefined;
     const result = await writeViralCopy({
-      template: templateInputOf(entry),
+      template,
       platform: input.platform,
       durationSec: Number(context.frozen.durations?.[input.platform] ?? VIRAL_DEFAULT_DURATIONS[input.platform]),
       sellingPoints: context.frozen.points ?? [],
+      focusPointId,
       materials,
       voLines: context.frozen.voLinesByPlatform?.[input.platform] ?? context.voLines,
       batchTexts: [...batchTexts],
@@ -633,7 +644,7 @@ export async function supplementViralCopies(db: Database.Database, projectId: st
     }
     batchTexts.push(result.bodyText);
     usedTitles.push(result.title);
-    results.push({ entry, result });
+    results.push({ entry, result, focusPointId });
   }
   const copies = copiesOf(context.frozen, context.rows);
   // 删掉的份次还占着 (runId, ordinal, copyIndex) 唯一键，编号要按整个运行取，不能只看还没删的行。
@@ -650,6 +661,7 @@ export async function supplementViralCopies(db: Database.Database, projectId: st
       const notesJson = JSON.stringify({
         note: item.result.note, warnings: item.result.warnings, noteMissing: item.result.noteMissing,
         style: item.result.style, charCount: item.result.charCount, targetChars: item.result.targetChars,
+        focusPointId: item.focusPointId,
       });
       for (let ordinal = 0; ordinal < copies; ordinal += 1) {
         db.prepare(`INSERT INTO live_mixcut_viral_scripts
