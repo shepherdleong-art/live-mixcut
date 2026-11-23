@@ -40,7 +40,7 @@ interface BaselineView {
 interface ConfirmationView { id: string; sessionId: string; revision: number; confirmedAt: string }
 interface EditOptionsView {
   canEdit: boolean; canRevise: boolean; rerankCopyIndexes: number[]; platforms: string[];
-  copies: number; unusedTemplates: number;
+  copies: number; unusedTemplatesByPlatform: Partial<Record<string, number>>;
 }
 interface ReviewView {
   runId: string | null;
@@ -307,7 +307,7 @@ export default function ScriptReviewTable({ projectId, batchId, readOnly, onInpu
 
   const apply = useCallback((next: ReviewResponse) => {
     setView(next);
-    setSupplementPlatform(current => current || next.edit?.platforms[0] || '');
+    setSupplementPlatform(current => next.edit?.platforms.includes(current) ? current : (next.edit?.platforms[0] ?? ''));
   }, []);
 
   // 配镜、重配、补写进行中时锁住「AI 模型」；卸载时放开。
@@ -386,8 +386,9 @@ export default function ScriptReviewTable({ projectId, batchId, readOnly, onInpu
   const editable = Boolean(view && view.state === 'scheduled' && view.edit?.canEdit && !readOnly);
   const hasModel = Boolean(providerId);
   const supplementNumber = Math.max(1, Math.min(5, Math.floor(Number(supplementCount) || 1)));
+  const unusedTemplates = view?.edit?.unusedTemplatesByPlatform[supplementPlatform] ?? 0;
   const canSupplement = editable && hasModel && Boolean(view?.edit)
-    && supplementNumber <= (view?.edit?.unusedTemplates ?? 0) && Boolean(supplementPlatform);
+    && supplementNumber <= unusedTemplates && Boolean(supplementPlatform);
 
   return <div className="card space-y-3 p-4" data-testid="viral-review-panel">
     <div className="flex flex-wrap items-end justify-between gap-2">
@@ -443,7 +444,7 @@ export default function ScriptReviewTable({ projectId, batchId, readOnly, onInpu
           补写并自动配镜
         </button>
         <span className="text-xs text-ink-tertiary">
-          用这次运行还没用过的模板，按冻结的卖点、素材和口播写；还有 {view?.edit?.unusedTemplates ?? 0} 个没用过的模板。
+          {supplementPlatform || '所选平台'}还有 {unusedTemplates} 个未用模板。
         </span>
       </div>
     </div>}

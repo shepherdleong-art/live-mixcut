@@ -5,7 +5,7 @@ import { VIRAL_PLATFORMS, VIRAL_DEFAULT_DURATIONS, type ViralPlatform } from '@/
 import { estimateViralWriteRun, VIRAL_WRITE_MAX_COPIES_PER_SCRIPT } from '@/lib/live-mixcut/viral/write-estimate';
 import { getFormulaMaterialFolderSaveManager } from '@/components/live-mixcut/formula/material-folder-save';
 import { useFormulaMaterialUsage } from '@/components/live-mixcut/formula/use-material-usage';
-import type { ViralWriteReadiness } from '@/lib/live-mixcut/viral/copy-run';
+import type { ViralWriteReadiness, ViralWriteScriptView } from '@/lib/live-mixcut/viral/copy-run';
 
 /** 和 copy-run.ts / write-estimate.ts 对齐的最小视图；界面只读这里用到的字段。 */
 interface WritePointView { id: string; title: string; checked: boolean; hasFootage: boolean | null }
@@ -29,7 +29,7 @@ interface ScriptView {
   bodyText: string;
   callCount: number;
   errorMessage: string | null;
-  template: { entryId: string | null; name: string; title: string };
+  template: ViralWriteScriptView['template'];
 }
 interface Overview {
   readiness: ViralWriteReadiness;
@@ -429,7 +429,7 @@ export default function WriteScriptPanel({ projectId, batchId, readOnly, materia
             <div className="flex flex-wrap items-center gap-2 text-xs text-ink-tertiary">
               <span className="font-medium text-ink">第 {copyIndex} 条</span>
               <span>{first.platform}</span>
-              <span>{first.template.name}</span>
+              <span>{[first.template.scriptCode, first.template.name].filter(Boolean).join(' · ')}</span>
               <span>调用 {first.callCount} 次</span>
               <span className={failed ? 'text-fail' : first.status === 'ready' ? 'text-ok' : 'text-ink-secondary'}>{statusText(first.status)}</span>
               {rows.length > 1 && <span>{rows.length} 份</span>}

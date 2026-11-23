@@ -100,6 +100,8 @@ const PLACEHOLDER_EXACT = new Set(['测试文本', '测试', 'test', '无', '暂
 
 /** 疑似歌词/背景音的叠音拟声词；只进待检查，不直接判不可用。 */
 const REPEATED_VOCAL = /[呜喔哈嘿哼呐]{2,}/u;
+/** 后面紧接完整口播的两字笑声属于口语停顿，例如「嘿嘿，我没告诉他」。 */
+const SPOKEN_LAUGH = /(^|[\s。！？!?])(?:嘿嘿|哈哈)[，,]\s*(?=\p{Script=Han}{4})/gu;
 
 /** 单元格转文本：兼容 exceljs 的富文本、公式结果、超链接文本与空对象。 */
 export function viralTemplateCellText(value: unknown): string {
@@ -155,7 +157,7 @@ export function classifyViralTemplate(refText: string): { status: ViralTemplateS
   if (normalizedBody.length <= 8 && new Set(Array.from(normalizedBody)).size <= 2) {
     return { status: 'unusable', reason: '参考文案正文为语气词占位（无有效信息）' };
   }
-  if (REPEATED_VOCAL.test(body)) {
+  if (REPEATED_VOCAL.test(body.replace(SPOKEN_LAUGH, '$1'))) {
     return { status: 'needs_check', reason: '正文疑似歌词/背景音内容，待人工检查' };
   }
   return { status: 'usable', reason: '' };

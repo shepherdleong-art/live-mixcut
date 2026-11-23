@@ -123,6 +123,7 @@ try {
   assert.deepEqual(classifyViralTemplate('哎耶耶耶'), { status: 'unusable', reason: '参考文案正文为语气词占位（无有效信息）' });
   assert.deepEqual(classifyViralTemplate('正文：当我家太陌生，呜呜呜，当我家太陌生，呜呜呜'), { status: 'needs_check', reason: '正文疑似歌词/背景音内容，待人工检查' });
   assert.equal(classifyViralTemplate('正文：客厅放一张真皮沙发，猫抓也不怕。').status, 'usable');
+  assert.equal(classifyViralTemplate('正文：我爸觉得这张沙发很贵。嘿嘿，我没告诉他还有活动。').status, 'usable');
   console.log('PASS 可用/不可用/待检查判定');
 
   // 3. 导入第一版：报告数字、状态、当前版本。

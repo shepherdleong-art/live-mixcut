@@ -11,6 +11,10 @@ export type ViralPlatform = '淘宝信息流' | '抖音' | '小红书' | '详情
 /** 固定顺序：界面上按这个顺序显示，不随文件名里的写法变。 */
 export const VIRAL_PLATFORMS: readonly ViralPlatform[] = ['淘宝信息流', '抖音', '小红书', '详情页'];
 
+export function isDouyinTemplateCode(code: string | undefined): boolean {
+  return /^DJ\d+$/i.test((code ?? '').normalize('NFKC').trim());
+}
+
 /**
  * 写文案时每个平台的默认目标时长（秒）：淘宝信息流、抖音约 15 秒，
  * 小红书、详情页约 30 秒；用户可以在写脚本设置里改。

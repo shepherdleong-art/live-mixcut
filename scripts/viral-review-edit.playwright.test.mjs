@@ -10,6 +10,7 @@ import net from 'node:net';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { chromium, expect } from '@playwright/test';
+import { packagedChromium, stopTestServer } from './live-mixcut-playwright-runtime.mjs';
 
 const buildRoot = path.resolve(process.env.LIVE_MIXCUT_TEST_BUILD_ROOT || '.');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'viral-review-edit-ui-'));
@@ -119,17 +120,11 @@ async function start() {
     try { if ((await fetch(origin)).ok) return; } catch { /* startup */ }
     await new Promise(resolve => setTimeout(resolve, 150));
   }
-  throw new Error('production server startup timed out');
+  throw new Error(`production server startup timed out: ${logs}`);
 }
 async function stop() {
-  if (!server || server.exitCode !== null) return;
-  const owned = server;
-  owned.kill('SIGTERM');
-  await new Promise(resolve => {
-    const timer = setTimeout(() => { owned.kill('SIGKILL'); resolve(); }, 15_000);
-    owned.once('exit', () => { clearTimeout(timer); resolve(); });
-  });
-  assert.equal(owned.exitCode, 0);
+  await stopTestServer(server, origin);
+  server = null;
 }
 async function json(url, body, method = 'POST') {
   const response = await fetch(`${origin}${url}`, body === undefined ? undefined : {
@@ -215,6 +210,9 @@ async function seed(projectId, batchId) {
     insertTemplate.run('tpl-used', 1, 'tpl-1', '云朵真皮沙发', '客厅不大也能放的真皮沙发', REF_TEXT, now);
     insertTemplate.run('tpl-unused', 2, 'tpl-3', '意式极简沙发', '小客厅也能摆的意式沙发',
       '先聊客厅大小，再说皮面怎么挑，最后给一个下单理由。', now);
+    insertTemplate.run('tpl-douyin', 3, 'tpl-dj381', '抖音沙发模板', '从侧面看靠背',
+      '先看沙发侧面，再坐下感受靠背。', now);
+    db.prepare("UPDATE live_mixcut_viral_template_entries SET scriptCode='DJ381' WHERE id='tpl-douyin'").run();
 
     const libraryId = 'ui-lib';
     db.prepare(`INSERT INTO live_mixcut_viral_selling_point_libraries
@@ -232,7 +230,8 @@ async function seed(projectId, batchId) {
         { id: 'sp2', title: '高靠背', factText: '靠背高 97 厘米', detail: '靠背 97 厘米', limits: [], checked: true },
       ],
       sellingPointLibraryId: libraryId, sellingPointRevision: 1, materialRevision: 1,
-      durations: { 淘宝信息流: 15 }, platformCounts: { 淘宝信息流: 2 },
+      templateCategory: '沙发',
+      durations: { 淘宝信息流: 15, 抖音: 15 }, platformCounts: { 淘宝信息流: 2, 抖音: 1 },
       model: { providerId: 'ui-review-edit', providerName: '验收模型', model: 'fixture-review-edit' },
       promptVersion: 'viral-copy-v1', templateSnapshots: {},
     };
@@ -264,6 +263,7 @@ async function seed(projectId, batchId) {
     add('ui-s1', 1, 'vo');
     add('ui-s2', 2, 'selling');
   } finally {
+    (await import('../lib/db.ts')).closeDb();
     db.close();
   }
 }
@@ -275,8 +275,7 @@ try {
     // 工单 13：整个实拍混剪只用一个「AI 模型」，列表只放支持视觉理解的模型。
     supportsVision: true,
   });
-  browser = await chromium.launch({ headless: true,
-    executablePath: path.resolve('packaging/runtime/chrome-headless-shell/chrome-headless-shell') });
+  browser = await chromium.launch({ headless: true, executablePath: packagedChromium });
   page = await browser.newPage({ viewport: { width: 1680, height: 1300 } });
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
@@ -401,6 +400,12 @@ try {
   assert.equal(state.readyCopyCount, 2);
   assert.equal(state.films.find(film => film.copyIndex === 3).status, 'planned');
   assert.equal(state.report.filmCount, 2);
+  const supplement = page.getByRole('button', { name: '补写并自动配镜', exact: true });
+  await expect(page.getByText('淘宝信息流还有 0 个未用模板。', { exact: true })).toBeVisible();
+  await expect(supplement).toBeDisabled();
+  await page.getByLabel('补写平台', { exact: true }).selectOption('抖音');
+  await expect(page.getByText('抖音还有 1 个未用模板。', { exact: true })).toBeVisible();
+  await expect(supplement).toBeEnabled();
 
   // G. 确认：只进确认的行变成本步脚本；确认后审表只读。
   await page.getByRole('button', { name: '确认这批 AI 脚本', exact: true }).click();
@@ -425,7 +430,7 @@ try {
   fs.writeFileSync(path.join(evidence, 'report.json'), JSON.stringify({
     projectId, batchId, calls: calls.map(call => call.kind), pageErrors, fixtureErrors,
   }, null, 2));
-  console.log('production viral review edit UI passed: filter, edit line, rerank one line, swap shot, delete, supplement, confirm, revise');
+  console.log('production viral review edit UI passed: filter, edit line, rerank, swap, delete, platform supplement limits, confirm, revise');
 } catch (error) {
   if (page) {
     await page.screenshot({ path: path.join(evidence, 'failure.png'), fullPage: true }).catch(() => {});

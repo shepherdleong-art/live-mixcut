@@ -3,7 +3,7 @@ import {
   COPY_MAX_CALLS, COPY_CHARS_PER_SECOND, targetCharsForDuration, charBoundsForTarget, cnLength,
   splitCopiesIntoLines, findResidualRuns, copiesTooSimilar, endingMissing, ctaLineSatisfied, linesEndingMissing,
   writeViralCopy, ViralCopyError, mapParagraphLabel, VIRAL_COPY_PROMPT_VERSION,
-  type ViralCopyInput, type ViralCopyDeps, type ViralCopyTemplateInput,
+  type ViralCopyInput, type ViralCopyDeps, type ViralCopyStyleAnalysis, type ViralCopyTemplateInput,
 } from '../lib/live-mixcut/viral/copywriter.ts';
 
 /**
@@ -394,6 +394,93 @@ assert.equal(endingMissing([{ label: '总结', text: '喜欢就点下方链接�
 }
 
 // ---------------------------------------------------------------------------
+// DJ 模板首稿避开原片开头，同批分配的卖点不被模板筛选挤掉，润色保留开头。
+{
+  const opening = '把沙发转个方向，底下这一眼才是重点。';
+  const segments = [
+    { label: '动作开场', text: opening, refs: [] },
+    { label: '翻底展示', text: '翻过来能看实木框架，框架质保二十年，挑沙发这地方可以多看一眼。', refs: [1] },
+    { label: '逼单', text: '对比框架，点下方看看。', refs: [] },
+  ];
+  const { model, calls } = makeModel(happyHandlers({
+    style: () => ({ 钩子套路: '转动沙发制造悬念', 结构走向: segments.map(segment => segment.label) }),
+    draft: (_payload, attempt) => ({ ...GOOD_DRAFT, segments: attempt === 1
+      ? [{ ...segments[0], text: VO_LINE_1 }, ...segments.slice(1)] : segments }),
+    humanize: () => structuredReply([{ ...segments[0], text: VO_LINE_1 }, ...segments.slice(1)]),
+    smooth: () => structuredReply([segments[0], { ...segments[1], text: VO_LINE_1 }, segments[2]]),
+  }));
+  const input = baseInput({
+    platform: '抖音',
+    template: { ...TEMPLATE, scriptCode: 'DJ381', structureSummary: '', refText: '标题：看看框架 正文：仔细观察沙发背后的框架，再把产品翻转，大家靠近看看结构。' },
+    focusPointId: 'sp3',
+  });
+  const result = await writeViralCopy(input, makeDeps(model));
+  assert.deepEqual(result.whitelistPointIds, ['sp3']);
+  assert.equal(result.segments[0].text, opening);
+  assert.deepEqual(result.segments.map(segment => segment.label), segments.map(segment => segment.label));
+  assert(!calls.some(call => call.kind === 'filter'));
+  assert.equal(calls.filter(call => call.kind === 'draft').length, 2);
+  const draft = JSON.parse(calls.find(call => call.kind === 'draft')!.userPrompt);
+  assert.match(draft.template.openingExcerpt, /^仔细观察/);
+  assert.equal(draft.focusPointNumber, 1);
+  assert.deepEqual(draft.sellingPoints.map((point: { title: string }) => point.title), ['框架质保']);
+  assert.deepEqual(draft.voiceOverLines, [], '无关联证据的台词不交给 DJ 写作模型');
+  assert(!result.lines.some(line => line.isVoiceOver), '润色插入无关原声时保留原文');
+  assert.equal(result.segments[1].text, segments[1].text);
+
+  for (const incorrect of [
+    [segments[1], segments[0], segments[2]],
+    [segments[0], { ...segments[1], text: VO_LINE_1 }, segments[2]],
+  ]) {
+    const invalid = makeModel(happyHandlers({
+      style: () => ({ 钩子套路: '转动沙发制造悬念', 结构走向: segments.map(segment => segment.label) }),
+      draft: () => ({ ...GOOD_DRAFT, segments: incorrect }),
+    }));
+    await expectCopyError(writeViralCopy(input, makeDeps(invalid.model)), 'draft_invalid', 'DJ 拒绝段落错位或无关原声');
+  }
+
+  const sharedCache = new Map<string, ViralCopyStyleAnalysis>();
+  const styleCache: NonNullable<ViralCopyDeps['styleCache']> = {
+    read: ({ templateFingerprint, modelIdentity }) => sharedCache.get(JSON.stringify([templateFingerprint, modelIdentity])) ?? null,
+    write: ({ templateFingerprint, modelIdentity, analysis }) => {
+      sharedCache.set(JSON.stringify([templateFingerprint, modelIdentity]), analysis);
+    },
+  };
+  const ordinary = makeModel(happyHandlers());
+  await writeViralCopy(baseInput(), makeDeps(ordinary.model, { styleCache }));
+  const dj = makeModel(happyHandlers({
+    style: () => ({ 钩子套路: '转动沙发制造悬念', 结构走向: segments.map(segment => segment.label) }),
+    draft: () => ({ ...GOOD_DRAFT, segments }),
+  }));
+  const djResult = await writeViralCopy(input, makeDeps(dj.model, { styleCache }));
+  assert.equal(djResult.style.cached, false, '同一内容指纹的普通文风缓存不能替代 DJ 的结构拆解');
+  assert.equal(dj.calls.filter(call => call.kind === 'style').length, 1);
+
+  const relatedLine = '框架质保二十年，这个可以看质保卡。';
+  const withOriginal = [segments[0], { ...segments[1], text: relatedLine }, segments[2]];
+  const verified = makeModel(happyHandlers({
+    style: () => ({ 钩子套路: '转动沙发制造悬念', 结构走向: segments.map(segment => segment.label) }),
+    draft: () => ({ ...GOOD_DRAFT, segments: withOriginal }),
+    humanize: () => structuredReply(withOriginal),
+    smooth: () => structuredReply(withOriginal),
+  }));
+  const quoted = await writeViralCopy({
+    ...input, durationSec: 12,
+    sellingPoints: [{ ...POINTS[2], relatedVoiceLines: ['框架质保二十年这个可以看质保卡'] }],
+    materials: [...MATERIALS, { ...MATERIALS[1], assetId: 'asset-vo3', logicalCode: 'VO3',
+      voLine: relatedLine, speechText: relatedLine }],
+    voLines: [VO_LINE_1, relatedLine],
+  }, makeDeps(verified.model));
+  assert.deepEqual(quoted.lines.filter(line => line.isVoiceOver).map(line => [line.text, line.voIndex]),
+    [[relatedLine, 1]], '正文保留有对照证据的原声和原始台词序号');
+
+  const noFootage = makeModel(happyHandlers());
+  await expectCopyError(writeViralCopy({
+    ...input, sellingPoints: POINTS.map(point => ({ ...point, materialCodes: ['G1'] })),
+  }, makeDeps(noFootage.model)), 'draft_invalid', '有对照结果的卖点均无抖音镜头时停止写稿');
+  assert.equal(noFootage.calls.length, 0);
+}
+
 // 8. 口播台词保护：去 AI 味和朗读检查改动了台词时，恢复原句。
 // ---------------------------------------------------------------------------
 
