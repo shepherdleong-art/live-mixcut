@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: pending
+Execution: resolved
 
 # 让实拍素材更早拿到有效片段
 
@@ -61,3 +61,11 @@ Execution: pending
 本次沿用当前模型、方法版本、缓存键、数据库结构和进度接口。历史分析和已冻结的成片快照按原版本读取。桌面打包继续使用现有依赖。范围限于「分析素材」，排时间、预览代理和渲染导出另行处理。
 
 业务依据见 [人工有效片段优先](../../docs/adr/0007-人工有效片段优先于分析建议.md)、[有效片段规则](../../docs/adr/0009-有效片段按人工-口播-口令与Luna复核事实.md) 和[素材文件夹定义](../../docs/adr/0006-实拍混剪用途八类正片边界与桌面原路径导入.md)。
+
+## 实施记录
+
+改前、第一步、第二步的实拍测量分别使用 `68546d7`、`34a1402` 和 `df92de6`。同一机器、八条原片、服务配置及冷数据副本的核对和分项耗时见 [01 基线](issues/01-measure-baseline.md)、[04 调度复测](issues/04-compare-and-decide.md) 和 [05 粗定位复测](issues/05-overlap-long-coarse-windows.md)。实拍数字以进入服务端分析处理器为起点，从素材资料读回首条最终有效片段，以处理器返回为整批终点。最终生产构建通过了两项使用本机模拟服务的 Playwright 回归，验证点击「分析素材」后可在慢素材等待期间回读快素材的最终有效片段，以及状态反馈、停止与恢复。 [批量分析](../../scripts/independent-material-analysis.playwright.test.mjs) · [分析反馈](../../scripts/material-analysis-feedback.playwright.test.mjs)
+
+不同编号分别保存计划台词、自动有效片段和 Luna 依据。同一资料集合内，同一素材身份的人工修改按现有规则共享。人工范围隔离用两个资料集合并发分析同一原片验收。 [ADR-0005](../../docs/adr/0005-实拍混剪原文件名导入与统一素材资料.md) · [02 验收](issues/02-stream-ready-materials.md)
+
+规范与规格审查后的 `e63f0e8` 补齐了同源转写协调、已保存范围的原声状态刷新、429 降速的发放顺序，以及完整粗定位窗口发现内部缺口时的证据回读。审查修复通过隔离回归、类型检查和目标文件 ESLint。复测数字对应上面列出的版本。
