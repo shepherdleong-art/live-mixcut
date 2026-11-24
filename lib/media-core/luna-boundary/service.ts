@@ -11,7 +11,7 @@ import {
   type LunaCoarseStageFact, type LunaEndpointStageFact, type LunaMotionEvidence,
   type LunaParsedCoarseResponse, type LunaProviderSnapshot, type LunaRequestImage, type LunaResponseMetadata,
   type LunaSpeechReference, type LunaStageBudgetEvidence, type LunaStageCacheIdentity,
-  type LunaStageFailure, type LunaStageRequestEvidence,
+  type LunaStageFailure, type LunaStageRequestEvidence, type LunaStageResponseEvidence,
 } from './contracts.ts';
 import { estimateLunaMotionFromJpeg, LUNA_MOTION_METHOD, type LunaMotionMeasurement } from './motion.ts';
 import { parseLunaCoarseResponse, parseLunaEndpointResponse } from './parsing.ts';
@@ -582,6 +582,32 @@ async function motionEvidence(frames: readonly LunaSelectedFrame[], fileByFrame:
   return output;
 }
 
+export function failedLunaEndpointStageFact(
+  input: LunaEndpointStageInput, provider: LunaProviderSnapshot, error: unknown,
+  request: LunaStageRequestEvidence | null = null, cacheIdentity: LunaStageCacheIdentity | null = null,
+  response: LunaStageResponseEvidence | null = null,
+): LunaEndpointStageFact {
+  return {
+    stage: input.edge === 'head' ? 'head_review' : 'end_review',
+    edge: input.edge,
+    method: LUNA_ENDPOINT_METHOD,
+    status: 'failed',
+    timing: input.prepared.timing,
+    provider,
+    candidateUs: input.candidateUs,
+    inspectedIntervalsUs: [],
+    windowUs: null,
+    evidence: null,
+    motion: [],
+    request,
+    response,
+    warnings: [],
+    corrections: [],
+    failure: stageFailure(error, 'provider_failed'),
+    cacheIdentity,
+  };
+}
+
 export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): LunaBoundaryStages {
   const provider = normalizedProvider(runtime.provider, runtime);
 
@@ -594,28 +620,6 @@ export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): Lun
     timing: prepared.timing,
     provider,
     evidence: null,
-    request,
-    response,
-    warnings: [],
-    corrections: [],
-    failure: stageFailure(error, 'provider_failed'),
-    cacheIdentity,
-  });
-
-  const failedEndpoint = (input: LunaEndpointStageInput, error: unknown,
-    request: LunaStageRequestEvidence | null, cacheIdentity: LunaStageCacheIdentity | null,
-    response: { raw: unknown; metadata: LunaResponseMetadata } | null = null): LunaEndpointStageFact => ({
-    stage: input.edge === 'head' ? 'head_review' : 'end_review',
-    edge: input.edge,
-    method: LUNA_ENDPOINT_METHOD,
-    status: 'failed',
-    timing: input.prepared.timing,
-    provider,
-    candidateUs: input.candidateUs,
-    inspectedIntervalsUs: [],
-    windowUs: null,
-    evidence: null,
-    motion: [],
     request,
     response,
     warnings: [],
@@ -939,7 +943,7 @@ export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): Lun
           fs.rmSync(directory, { recursive: true, force: true });
           throw error;
         }
-        const failed = failedEndpoint(input, error, request, identity, response);
+        const failed = failedLunaEndpointStageFact(input, provider, error, request, identity, response);
         failed.inspectedIntervalsUs = intervals;
         failed.windowUs = intervals.length ? {
           startUs: intervals[0].startUs, endUs: intervals.at(-1)!.endUs,
