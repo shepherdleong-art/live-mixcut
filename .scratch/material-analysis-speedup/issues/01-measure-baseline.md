@@ -60,4 +60,3 @@ node '.scratch/material-analysis-speedup/benchmark/run.mjs' '<待测分支的工
 正式基线原始记录保存在主工作区 `benchmark/baseline-ready-68546d7/` 的 `preflight.json`、`summary.json`、`events.json`，具体目录为 `I:/实拍混剪工作台-PUIKIN/.scratch/material-analysis-speedup/benchmark`。含凭据的种子及运行库留在已忽略的 `benchmark/private/`，审阅时使用脱敏汇总和事件计时。
 
 首轮因隔离目录缺少公司配置而在视觉请求前失败，6 次火山原声请求成功，视觉模型和 COS 请求均为零。补齐隔离配置、通过只访问本机代理的预检后，按追加授权从同一种子重跑。首轮证据单独保存在 `benchmark/baseline-68546d7/`，排除在正式比较之外。
-

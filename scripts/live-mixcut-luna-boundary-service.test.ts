@@ -476,8 +476,10 @@ try {
   const requestStarts: number[] = [];
   let siblingAborted = false;
   let failFirstWindow = true;
+  let cachedWithGap: LunaCoarseStageFact | null = null;
   const threeWindowStages = createLunaBoundaryStages({
     provider: { ...provider, imageLimit: 30 },
+    loadStage: async identity => cachedWithGap?.cacheIdentity?.key === identity.key ? cachedWithGap : null,
     complete: async request => {
       const { time } = readLabel(request.images[0].label);
       requestStarts.push(time);
@@ -522,6 +524,26 @@ try {
   assert.deepEqual(withGap.evidence?.inBoundary.evidenceFrames, ['F000000']);
   assert.deepEqual(withGap.evidence?.outBoundary.evidenceFrames, ['F000196']);
   assert(withGap.warnings.some(warning => warning.includes('正式画面中间有不可用区段')));
+  const gapFact = lunaCoarseLocationFact(withGap);
+  assert.equal(gapFact.status, 'pending');
+  assert.equal(gapFact.rangeUs, null);
+  assert(withGap.cacheIdentity);
+  assert.equal(gapFact.reference?.cacheKey, withGap.cacheIdentity.key,
+    'an explicit middle gap preserves the three successful windows for inspection');
+  cachedWithGap = withGap;
+  const reusedGap = await threeWindowStages.locateCoarse(threeWindowInput);
+  assert.deepEqual(reusedGap.windows, withGap.windows);
+  assert.deepEqual(requestStarts, [0, 6.7, 13.5], 'the gap is reusable without sending the same requests again');
+
+  const blockedCacheDir = path.join(root, 'blocked-coarse-cache');
+  fs.writeFileSync(blockedCacheDir, 'not a directory');
+  const extractionFailure = await threeWindowStages.locateCoarse({
+    ...threeWindowInput, cacheDir: blockedCacheDir, contentFingerprint: 'cannot-extract-window',
+  });
+  assert.equal(extractionFailure.status, 'failed');
+  assert.match(extractionFailure.failure?.message ?? '', /Luna 粗定位 0–6\.7 秒/);
+  assert.equal(lunaStageFactReusable(extractionFailure), false);
+  assert.deepEqual(requestStarts, [0, 6.7, 13.5], 'a failed extraction sends no window request');
 
   let byteCalls = 0;
   const noBytes = createLunaBoundaryStages({

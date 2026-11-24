@@ -383,6 +383,7 @@ function mergeCoarseWindows(windows: readonly LunaParsedCoarseResponse[]): LunaP
       cameraSegments: observations.flatMap(window => window.cameraSegments),
       rangeUs,
       rangeStatus,
+      ...(hasGap ? { continuity: 'internal_gap' } : {}),
       inBoundary: head.inBoundary,
       outBoundary: tail.outBoundary,
       limitations: [...new Set(observations.flatMap(window => window.limitations))],
@@ -698,15 +699,25 @@ export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): Lun
           if (pending.size >= MAX_PENDING_COARSE_WINDOWS) await Promise.race(pending);
           windowSignal.throwIfAborted();
           const group = frames.slice(offset, offset + groupSize);
-          const files = await extractFrames({
-            filePath: input.prepared.source.path,
-            frames: group,
-            directory: frames.length > groupSize ? path.join(directory, String(offset)) : directory,
-            signal: windowSignal,
-          });
-          const batches = splitCoarseImages(group.map((frame, index) => ({
-            frame, file: files[index], encodedBytes: fs.statSync(files[index]).size,
-          })), encodedByteLimit);
+          let batches: Array<Array<{ frame: LunaSelectedFrame; file: string; encodedBytes: number }>>;
+          try {
+            const files = await extractFrames({
+              filePath: input.prepared.source.path,
+              frames: group,
+              directory: frames.length > groupSize ? path.join(directory, String(offset)) : directory,
+              signal: windowSignal,
+            });
+            batches = splitCoarseImages(group.map((frame, index) => ({
+              frame, file: files[index], encodedBytes: fs.statSync(files[index]).size,
+            })), encodedByteLimit);
+          } catch (error) {
+            windowSignal.throwIfAborted();
+            const startUs = offset === 0 ? 0 : frames[offset].timeUs;
+            const endUs = frames[offset + group.length]?.timeUs ?? durationUs;
+            const failure = stageFailure(error, 'frame_extraction_failed');
+            throw new StageFailure(failure.code,
+              `Luna 粗定位 ${startUs / 1_000_000}–${endUs / 1_000_000} 秒：${failure.message}`);
+          }
           if (!windowed && batches.length > 1) {
             windowed = true;
             identity = makeIdentity(true);

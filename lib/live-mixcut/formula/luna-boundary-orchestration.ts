@@ -36,6 +36,7 @@ import type {
 } from './material-luna-boundary-store.ts';
 import {
   decideLunaMaterialBoundary,
+  refreshVisualBoundaryAudio,
   type EffectiveBoundaryManualRange,
   type EffectiveBoundarySpeech,
   type EffectiveBoundaryVoice,
@@ -454,26 +455,17 @@ export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): P
   if (existing && facts && (facts.status === 'complete' || facts.status === 'needs_manual')
     && (!audioChanged || refreshLocalAudio)
     && sameBindingInputs(input, existing, streamTiming.durationUs, visualRequired)) {
-    const decision: LunaMaterialBoundaryDecision = audioChanged ? decideLunaMaterialBoundary({
-      voice: input.voice,
-      plannedLine: input.plannedLine,
-      manualRangeRevision: input.manualRangeRevision,
-      speech,
-      videoStream: facts.cacheIdentity.videoStream,
-      cacheIdentity: facts.cacheIdentity,
-      coarseLocation: facts.coarseLocation,
-      startReview: facts.startReview,
-      endReview: facts.endReview,
-    }) : {
+    const currentFacts = audioChanged ? refreshVisualBoundaryAudio(facts, speech) : facts;
+    const decision: LunaMaterialBoundaryDecision = {
       kind: 'automatic',
       status: facts.status,
       route: facts.route,
       reviewedRangeUs: facts.reviewedRangeUs,
       finalRangeUs: facts.finalRangeUs,
       renderRangeUs: facts.renderRangeUs,
-      facts,
-      pendingReasons: [...facts.pendingReasons],
-      warnings: [...facts.warnings],
+      facts: currentFacts,
+      pendingReasons: [...currentFacts.pendingReasons],
+      warnings: [...currentFacts.warnings],
     };
     return {
       decision,

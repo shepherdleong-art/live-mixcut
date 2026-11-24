@@ -29,6 +29,9 @@ const { readFormulaMaterialReadiness } = await import('../lib/live-mixcut/formul
 const { saveFormulaMaterialDetails } = await import('../lib/live-mixcut/formula/material-details.ts');
 const { saveFormulaAssetRanges } = await import('../lib/live-mixcut/formula/asset-ranges.ts');
 const { readFormulaMaterialView } = await import('../lib/live-mixcut/formula/material-view.ts');
+const { getFormulaCollection } = await import('../lib/live-mixcut/formula/collection-store.ts');
+const { readFormulaLunaBindingDecision, saveFormulaLunaBindingDecision } =
+  await import('../lib/live-mixcut/formula/material-luna-boundary-store.ts');
 const { VIDEO_BOUNDARY_ANALYSIS_METHOD } = await import('../lib/media-core/adapters/video-analysis.ts');
 
 const newBatch = (name: string) => createBatchProduction(db, 'p', name, undefined, { planningMode: 'formula' });
@@ -92,21 +95,24 @@ function fixedLunaReply(request: LunaStageCompletionRequest) {
   };
 }
 
-async function checkCoarseWindowsShareRunCapacity() {
-  const batchId = newBatch('长素材粗定位共享模型名额');
-  const short = await importVideo(batchId, 'P31_short.mp4', 'olive');
-  const long = await importVideo(batchId, 'P32_long.mp4', 'navy', false, 20);
-  const slow = await importVideo(batchId, 'P33_slow.mp4', 'teal');
+async function checkCoarseWindowsShareRunCapacity(rateLimited = false) {
+  const batchId = newBatch(rateLimited ? '限流时排队窗口等待降速' : '长素材粗定位共享模型名额');
+  const short = await importVideo(batchId, 'P31_short.mp4', rateLimited ? 'tomato' : 'olive');
+  const long = await importVideo(batchId, 'P32_long.mp4', rateLimited ? 'plum' : 'navy', false, 20);
+  const slow = await importVideo(batchId, 'P33_slow.mp4', rateLimited ? 'gold' : 'teal');
   const headStarted = Promise.withResolvers<void>();
   const tailQueued = Promise.withResolvers<void>();
   const releaseShortTail = Promise.withResolvers<void>();
   const bothWindowsStarted = Promise.withResolvers<void>();
   const releaseSlow = Promise.withResolvers<void>();
+  const releaseShortHead = Promise.withResolvers<void>();
+  const releaseLimitedHead = Promise.withResolvers<void>();
   const active = new Set<string>();
   let peak = 0;
   let mixed: string[] = [];
   const longFrameCounts: number[] = [];
   const responseOrder: string[] = [];
+  let limitedHeadAttempts = 0;
   const measured = async <T>(name: string, operation: () => Promise<T>) => {
     active.add(name);
     peak = Math.max(peak, active.size);
@@ -122,7 +128,14 @@ async function checkCoarseWindowsShareRunCapacity() {
         return measured(name, async () => {
           longFrameCounts.push(request.images.length);
           if (firstWindow) {
-            await bothWindowsStarted.promise;
+            if (rateLimited) {
+              if (++limitedHeadAttempts === 1) {
+                await releaseLimitedHead.promise;
+                throw new Error('HTTP 429 rate limit exceeded');
+              }
+            } else {
+              await bothWindowsStarted.promise;
+            }
           } else {
             mixed = [...active].sort();
             bothWindowsStarted.resolve();
@@ -135,7 +148,7 @@ async function checkCoarseWindowsShareRunCapacity() {
       return measured(`${source.sourceName} ${request.stage}`, async () => {
         if (source.id === short.id && request.stage === 'head_review') {
           headStarted.resolve();
-          await bothWindowsStarted.promise;
+          await (rateLimited ? releaseShortHead.promise : bothWindowsStarted.promise);
         }
         if (source.id === short.id && request.stage === 'end_review') await releaseShortTail.promise;
         return fixedLunaReply(request);
@@ -158,10 +171,13 @@ async function checkCoarseWindowsShareRunCapacity() {
     releaseShortTail.resolve();
     bothWindowsStarted.resolve();
     releaseSlow.resolve();
+    releaseShortHead.resolve();
+    releaseLimitedHead.resolve();
   }, 15_000);
   const running = organizeFormulaMaterialNotes(db, 'p', batchId, {
     expectedRevision: readNotes(batchId).revision, bindingIds: [short.id, long.id, slow.id],
     lunaBoundary: { stages },
+    rateLimitDelaysMs: [0],
   }, {
     ...model,
     analyze: input => measured(input.sourceName ?? input.assetId, async () => {
@@ -175,14 +191,28 @@ async function checkCoarseWindowsShareRunCapacity() {
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual([...active].sort(), ['P31_short.mp4 end_review', 'P31_short.mp4 head_review', 'P33_slow.mp4',
       'long head coarse'], 'a fifth request waits until a shared permit is released');
+    if (rateLimited) {
+      releaseLimitedHead.resolve();
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(active.has('long head coarse'), false, 'the first coarse window has returned 429');
+      assert.deepEqual(mixed, [], 'a queued window may not start after 429 while other calls are still active');
+      releaseShortHead.resolve();
+      releaseSlow.resolve();
+    }
     releaseShortTail.resolve();
     const notes = await running;
     assert.equal(notes.run?.state, 'completed', JSON.stringify(notes.run?.errors));
     assert.equal(notes.run?.succeeded, 3);
     assert.equal(peak, 4, 'coarse windows, endpoint reviews and picture requests share the run cap');
-    assert.deepEqual(mixed, ['P31_short.mp4 head_review', 'P33_slow.mp4', 'long head coarse', 'long tail coarse']);
-    assert.deepEqual(longFrameCounts, [40, 40]);
-    assert.deepEqual(responseOrder, ['long tail coarse', 'long head coarse']);
+    if (rateLimited) {
+      assert.deepEqual(mixed, ['long tail coarse'], 'the queued window starts after the gate drops to one active call');
+      assert.equal(limitedHeadAttempts, 2, 'only the window that returned 429 is retried');
+      assert.deepEqual(longFrameCounts, [40, 40, 40]);
+    } else {
+      assert.deepEqual(mixed, ['P31_short.mp4 head_review', 'P33_slow.mp4', 'long head coarse', 'long tail coarse']);
+      assert.deepEqual(longFrameCounts, [40, 40]);
+      assert.deepEqual(responseOrder, ['long tail coarse', 'long head coarse']);
+    }
     const facts = notes.items.find(item => item.bindingId === long.id)?.analysis?.boundary?.automaticFacts;
     assert.deepEqual(facts?.coarseLocation.rangeUs, { startUs: 0, endUs: 19_960_000 });
     assert.deepEqual(facts?.finalRangeUs, { startUs: US, endUs: 18_960_000 });
@@ -193,6 +223,8 @@ async function checkCoarseWindowsShareRunCapacity() {
     releaseShortTail.resolve();
     bothWindowsStarted.resolve();
     releaseSlow.resolve();
+    releaseShortHead.resolve();
+    releaseLimitedHead.resolve();
     await running;
   }
 }
@@ -396,13 +428,39 @@ async function checkSpeechTimeoutRoutes() {
     delete process.env.FINAL_EDIT_ALIGNMENT_API_KEY;
   }
 
+  const collection = getFormulaCollection(db, 'p', batchId)!;
+  const previous = readFormulaLunaBindingDecision(db, collection.id, demonstration.id)!;
+  const visualWarning = '已保存的出点取证提示';
+  // Seed an accepted final decision whose resolved edge differs from the raw review endpoint.
+  const savedFacts = {
+    ...previous.facts,
+    reviewedRangeUs: { startUs: 0, endUs: 3_910_000 },
+    finalRangeUs: { startUs: US, endUs: 2_910_000 },
+    renderRangeUs: { startUs: US, endUs: 2_880_000 },
+    edges: {
+      ...previous.facts.edges,
+      end: { ...previous.facts.edges.end, basisUs: 3_910_000, finalUs: 2_910_000, reason: visualWarning },
+    },
+    warnings: [...previous.facts.warnings, visualWarning],
+  };
+  saveFormulaLunaBindingDecision(db, {
+    ...previous, projectId: 'p', batchId, decisionKey: `${previous.decisionKey}-saved-exact`, facts: savedFacts,
+    assertActive: () => {}, assertCurrent: () => {},
+  });
+  const savedView = readFormulaMaterialView(db, 'p', batchId).items.find(item => item.assetId === demonstration.assetId);
+  assert.deepEqual([savedView?.usableInUs, savedView?.usableOutUs], [US, 2_880_000]);
   const notes = await organizeFormulaMaterialNotes(db, 'p', batchId, {
     expectedRevision: readNotes(batchId).revision, bindingIds: [demonstration.id], lunaBoundary: { stages: null },
   }, null);
   const facts = notes.items.find(item => item.bindingId === demonstration.id)?.analysis?.boundary?.automaticFacts;
   assert.equal(facts?.audio.status, 'unconfigured');
   assert.equal(facts?.audio.checked, false);
-  assert.deepEqual(facts?.renderRangeUs, { startUs: US, endUs: 3 * US });
+  assert.equal(facts?.asr.status, 'unconfigured');
+  assert.deepEqual(facts?.reviewedRangeUs, savedFacts.reviewedRangeUs);
+  assert.deepEqual(facts?.finalRangeUs, savedFacts.finalRangeUs);
+  assert.deepEqual(facts?.renderRangeUs, savedFacts.renderRangeUs);
+  assert.deepEqual(facts?.edges, savedFacts.edges);
+  assert.deepEqual(facts?.warnings, ['声音未确认：ASR 未配置', visualWarning]);
   assert.deepEqual(calls, { prepare: 2, coarse: 2, head: 2, tail: 2 }, '声音未配置时从已完成的画面依据更新本地结果');
 }
 
@@ -465,6 +523,71 @@ async function checkSameSourceBindings() {
   assert.deepEqual(unchanged.run?.progress.boundary.final, { total: 2, done: 2, failed: 0, reused: 2 });
   assert.deepEqual(unchanged.run?.progress.boundary.coarse, { total: 2, done: 2, failed: 0, reused: 2 });
   return first;
+}
+
+async function checkSameSourceReadiness() {
+  const batchId = newBatch('同源编号共用已核验的画面和原声');
+  const first = await importVideo(batchId, 'P24_first.mp4', 'chocolate', true);
+  const second = registerFormulaAssetBinding(db, 'p', batchId, {
+    assetId: first.assetId, sourcePath: 'P25_slow.mp4',
+  });
+  const slowVisionStarted = Promise.withResolvers<void>();
+  const releaseVision = Promise.withResolvers<void>();
+  const releaseSpeech = Promise.withResolvers<void>();
+  let transcriptions = 0;
+  const originalFetch = globalThis.fetch;
+  process.env.FINAL_EDIT_ALIGNMENT_BASE_URL = 'https://alias-asr-fixture.invalid';
+  process.env.FINAL_EDIT_ALIGNMENT_API_KEY = 'fixture-key';
+  globalThis.fetch = async url => {
+    assert.equal(String(url), 'https://alias-asr-fixture.invalid/v1/audio/transcriptions');
+    if (++transcriptions > 1) return new Response('{}', { status: 500 });
+    await releaseSpeech.promise;
+    return Response.json({ text: '现场人声', words: [{ word: '现场人声', start: 1.1, end: 2.2 }] });
+  };
+  const calls = { prepare: 0, coarse: 0, head: 0, tail: 0 };
+  const stages = fixtureStages(db, calls, new Map([['*', visualPlan]]));
+  const running = organizeFormulaMaterialNotes(db, 'p', batchId, {
+    expectedRevision: readNotes(batchId).revision, bindingIds: [first.id, second.id], lunaBoundary: { stages },
+  }, {
+    ...model,
+    async analyze(input: { sourceName?: string | null }) {
+      if (input.sourceName === second.sourceName) {
+        slowVisionStarted.resolve();
+        await releaseVision.promise;
+        return { ...await model.analyze(), speechObservation: { onCamera: 'yes', reason: '重复请求给出冲突结果' } };
+      }
+      await slowVisionStarted.promise;
+      return model.analyze();
+    },
+  });
+  const boundaries = (notes: ReturnType<typeof readNotes>) => [first, second].map(binding =>
+    notes.items.find(item => item.bindingId === binding.id)?.analysis?.boundary?.automaticFacts);
+  try {
+    const deadline = Date.now() + 8_000;
+    while ((!transcriptions || readNotes(batchId).run?.progress.video.done !== 1) && Date.now() < deadline) await delay(25);
+    assert.equal(readNotes(batchId).run?.progress.video.done, 1, '已有一份可复用观察，另一次画面请求仍在飞');
+    releaseSpeech.resolve();
+    while (!boundaries(readNotes(batchId)).every(facts => facts?.status === 'complete') && Date.now() < deadline) await delay(25);
+    const ready = readNotes(batchId);
+    assert.equal(transcriptions, 1, '同内容的编号共用一次原声服务请求');
+    assert.equal(ready.run?.state, 'running');
+    assert.deepEqual(boundaries(ready).map(facts => facts?.audio.status), ['transcribed', 'transcribed'],
+      '两个编号都应在重复画面请求结束前保存自己的有效片段');
+    assert.deepEqual(ready.run?.progress.boundary.final, { total: 2, done: 2, failed: 0, reused: 0 });
+    const readyFacts = boundaries(ready);
+    releaseVision.resolve();
+    const final = await running;
+    assert.equal(final.run?.state, 'completed');
+    assert.deepEqual(boundaries(final), readyFacts, '迟到的重复画面观察不能使已保存的绑定事实失效');
+  } finally {
+    slowVisionStarted.resolve();
+    releaseVision.resolve();
+    releaseSpeech.resolve();
+    await running;
+    globalThis.fetch = originalFetch;
+    delete process.env.FINAL_EDIT_ALIGNMENT_BASE_URL;
+    delete process.env.FINAL_EDIT_ALIGNMENT_API_KEY;
+  }
 }
 
 async function checkLateBoundaryAfterManualEdit(source: Awaited<ReturnType<typeof importVideo>>) {
@@ -530,12 +653,14 @@ try {
   assert.equal((await checkBatchProductionReadiness(options)).available, true);
   seedLiveMixcutProjects(options, ['p']);
   await checkCoarseWindowsShareRunCapacity();
+  await checkCoarseWindowsShareRunCapacity(true);
   await checkCoarseWindowLateResults('failed', 'indigo');
   await checkCoarseWindowLateResults('stopped', 'maroon');
   await checkCoarseWindowLateResults('mutated', 'aqua');
   await checkReadyBeforeSlowVideo();
   await checkSpeechTimeoutRoutes();
   const sameSource = await checkSameSourceBindings();
+  await checkSameSourceReadiness();
   await checkLateBoundaryAfterManualEdit(sameSource);
   console.log('素材分析就绪派发通过');
 } finally {

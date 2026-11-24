@@ -611,6 +611,17 @@ function audioWarning(speech: EffectiveBoundarySpeech | null | undefined): strin
   return [messages[speech.status]];
 }
 
+export function refreshVisualBoundaryAudio(facts: VideoAutomaticBoundaryFacts,
+  speech: EffectiveBoundarySpeech): VideoAutomaticBoundaryFacts {
+  const previousWarnings = audioWarning({ status: facts.audio.status });
+  return {
+    ...facts,
+    asr: asrFact(speech),
+    audio: audioFact(speech),
+    warnings: [...audioWarning(speech), ...facts.warnings.filter(warning => !previousWarnings.includes(warning))],
+  };
+}
+
 function commandReference(speech: EffectiveBoundarySpeech | null | undefined): VideoAutomaticBoundaryReference | null {
   if (speech?.commandReference) return speech.commandReference;
   if (!speech?.reference) return null;

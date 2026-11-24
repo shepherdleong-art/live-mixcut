@@ -381,9 +381,9 @@ try {
   const stoppedName = 'G20_停止迟到.mp4';
   const completedName = 'G21_先完成.mp4';
   const lateFiles = [];
-  for (const [filename, color] of [[stoppedName, 'purple'], [completedName, 'navy']]) {
+  for (const [filename, color, duration] of [[stoppedName, 'purple', 1.2], [completedName, 'navy', 3.2]]) {
     const file = path.join(root, filename);
-    const generated = spawnSync(ffmpeg, ['-y', '-f', 'lavfi', '-i', `color=${color}:s=96x128:r=24:d=1.2`,
+    const generated = spawnSync(ffmpeg, ['-y', '-f', 'lavfi', '-i', `color=${color}:s=96x128:r=24:d=${duration}`,
       '-c:v', 'libx264', '-pix_fmt', 'yuv420p', file], { encoding: 'utf8', timeout: 20_000 });
     assert.equal(generated.status, 0, generated.stderr);
     lateFiles.push(file);
@@ -401,8 +401,12 @@ try {
   hold = 'vision';
   holdVisionSource = stoppedName;
   await page.getByRole('button', { name: '分析素材', exact: true }).click();
-  await expect.poll(async () => (await noteNamed(completedName))?.analysis?.id ?? null,
-    { timeout: 20_000 }).not.toBeNull();
+  await expect.poll(async () => {
+    const material = await viewNamed(completedName);
+    return [material?.automaticBoundary?.automaticFacts?.status, material?.usableRangeOrigin];
+  }, { timeout: 20_000 }).toEqual(['complete', 'automatic']);
+  const completedBeforeStop = await viewNamed(completedName);
+  assert(completedBeforeStop.usableOutUs > completedBeforeStop.usableInUs, '停止前有效片段已可读');
   await expect(page.getByRole('button', { name: '停止本次分析', exact: true })).toBeVisible();
   await expect(aiModel).toBeDisabled();
   await selectAsset(stoppedName);
@@ -410,8 +414,14 @@ try {
   await expect(page.getByTestId('material-folder-save-status')).toHaveText('已保存');
   await expect.poll(async () => (await noteNamed('G20_')).foldersOrigin).toBe('manual');
   await openImportTools();
+  const stopRunRequests = calls.slice(beforeStopRun);
+  assert.deepEqual(stopRunRequests.filter(call => call.sourceName === stoppedName).map(call => call.kind), ['vision'],
+    '停止项还在等待画面观察');
+  assert.deepEqual(stopRunRequests.filter(call => call.sourceName === completedName).map(call => call.kind).sort(),
+    ['coarse', 'head_review', 'tail_review', 'vision'], '另一条素材已经完成全部自动边界阶段');
   await page.getByRole('button', { name: '停止本次分析', exact: true }).click();
   await expect.poll(async () => (await notes()).run.state, { timeout: 20_000 }).toBe('cancelled');
+  const callsAtStop = calls.length;
   hold = ''; holdVisionSource = ''; release();
   await page.waitForTimeout(1_800);
   saved = await notes();
@@ -419,13 +429,13 @@ try {
   assert.equal(saved.items.find(item => item.sourceName === stoppedName).analysis, null, '停止后的迟到响应丢弃');
   assert.deepEqual(saved.items.find(item => item.sourceName === stoppedName).folders, ['atmosphere_ending']);
   assert.equal(saved.items.find(item => item.sourceName === stoppedName).foldersOrigin, 'manual');
-  assert.equal(calls.length, beforeStopRun + 2, '停止运行只发出这一轮两条画面请求');
+  assert.equal(calls.length, callsAtStop, '停止后迟到的画面观察不会启动边界请求');
   await page.screenshot({ path: path.join(evidence, 'stopped-preserved.png'), fullPage: true });
 
   // 刷新保留已完成、取消与人工用途，且不续跑。
   await page.reload({ waitUntil: 'networkidle' });
   await expect.poll(async () => (await notes()).items.length).toBe(5);
-  assert.equal(calls.length, beforeStopRun + 2, 'refresh retains cancellation without starting analysis');
+  assert.equal(calls.length, callsAtStop, 'refresh retains cancellation without starting analysis');
   saved = await notes();
   assert(saved.items.find(item => item.sourceName === completedName).analysis);
   assert.equal(saved.items.find(item => item.sourceName === stoppedName).analysis, null);
