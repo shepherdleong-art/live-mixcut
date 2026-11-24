@@ -47,6 +47,14 @@ type StageCalls = {
   tail: number;
 };
 
+async function waitFor(check: () => boolean, message: string): Promise<void> {
+  const deadline = Date.now() + 5_000;
+  while (!check()) {
+    assert.ok(Date.now() < deadline, message);
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+}
+
 function providerSnapshot(model = 'GPT-5-6-Luna-Standard'): LunaProviderSnapshot {
   return {
     id: 'luna-fixture',
@@ -146,7 +154,7 @@ function stageIdentity(input: LunaCoarseStageInput | LunaEndpointStageInput, edg
 }
 
 type FakeStageOptions = {
-  tailFailures?: number;
+  endpointFailure?: LunaEndpointStageInput['edge'];
   coarseFailures?: number;
   rateLimitCoarseAttempts?: number;
   providerModel?: string;
@@ -158,7 +166,7 @@ type FakeStageOptions = {
 
 function fakeStages(calls: StageCalls, options: FakeStageOptions = {}): LunaBoundaryStages {
   const provider = providerSnapshot(options.providerModel);
-  let tailFailures = options.tailFailures ?? 0;
+  let endpointFailure = options.endpointFailure;
   let coarseFailures = options.coarseFailures ?? 0;
   let rateLimitCoarseAttempts = options.rateLimitCoarseAttempts ?? 0;
   return {
@@ -245,11 +253,11 @@ function fakeStages(calls: StageCalls, options: FakeStageOptions = {}): LunaBoun
       if (input.edge === 'head') calls.head += 1;
       else calls.tail += 1;
       const endpoint = input.edge === 'head' ? 0 : 3 * US;
-      if (input.edge === 'tail' && tailFailures > 0) {
-        tailFailures -= 1;
+      if (input.edge === endpointFailure) {
+        endpointFailure = undefined;
         return {
-          stage: 'end_review',
-          edge: 'tail',
+          stage: input.edge === 'head' ? 'head_review' : 'end_review',
+          edge: input.edge,
           method: LUNA_ENDPOINT_METHOD,
           status: 'failed',
           timing: input.prepared.timing,
@@ -263,7 +271,7 @@ function fakeStages(calls: StageCalls, options: FakeStageOptions = {}): LunaBoun
           response: null,
           warnings: [],
           corrections: [],
-          failure: { code: 'invalid_response', message: 'fixture 出点复核暂时失败' },
+          failure: { code: 'invalid_response', message: 'fixture 端点复核暂时失败' },
           cacheIdentity: identity,
         };
       }
@@ -391,12 +399,37 @@ try {
     },
   };
   const stages = fakeStages(calls);
+  const reviewsEntered = new Set<LunaEndpointStageInput['edge']>();
+  const firstReviewEntered = Promise.withResolvers<void>();
+  const bothReviewsEntered = Promise.withResolvers<void>();
+  const releaseReviews = Promise.withResolvers<void>();
   let notes = readFormulaMaterialNotes(db, 'p', fixture.batchId);
-  notes = await organizeFormulaMaterialNotes(db, 'p', fixture.batchId, {
+  const firstRun = organizeFormulaMaterialNotes(db, 'p', fixture.batchId, {
     expectedRevision: notes.revision,
-    lunaBoundary: { stages },
+    lunaBoundary: {
+      stages: {
+        ...stages,
+        async reviewEndpoint(input) {
+          reviewsEntered.add(input.edge);
+          firstReviewEntered.resolve();
+          if (reviewsEntered.size === 2) bothReviewsEntered.resolve();
+          await releaseReviews.promise;
+          return stages.reviewEndpoint(input);
+        },
+      },
+    },
   }, model);
+  await firstReviewEntered.promise;
+  let reviewTimer: ReturnType<typeof setTimeout> | undefined;
+  const overlapped = await Promise.race([
+    bothReviewsEntered.promise.then(() => true),
+    new Promise<boolean>(resolve => { reviewTimer = setTimeout(() => resolve(false), 1_000); }),
+  ]);
+  clearTimeout(reviewTimer);
+  releaseReviews.resolve();
+  notes = await firstRun;
 
+  assert.equal(overlapped, true, 'the head and tail are both in flight before either answer returns');
   assert.equal(notes.run?.state, 'completed');
   assert.equal(calls.analyze, 1, 'identity observation still runs in the same explicit analysis');
   assert.equal(calls.coarse, 1, 'one full-frame coarse pass');
@@ -408,6 +441,9 @@ try {
   assert.equal(item.analysis?.boundary?.automaticFacts?.method, 'luna-boundary-facts/1');
   assert.equal(item.analysis?.boundary?.automaticFacts?.route, 'non_speech_visual_inset');
   assert.equal(item.analysis?.boundary?.automaticFacts?.cacheIdentity.provider.model, 'GPT-5-6-Luna-Standard');
+  assert.deepEqual(item.analysis?.boundary?.automaticFacts?.reviewedRangeUs, { startUs: 0, endUs: 3 * US });
+  assert.deepEqual(item.analysis?.boundary?.automaticFacts?.finalRangeUs, { startUs: 1 * US, endUs: 2 * US });
+  assert.deepEqual(item.analysis?.boundary?.automaticFacts?.renderRangeUs, { startUs: 1 * US, endUs: 2 * US });
   assert.equal(item.needsModel, false, 'complete Luna facts remove the model requirement on refresh');
   const { formulaMaterialAnalysisGap } = await import('../lib/live-mixcut/formula/material-analysis.ts');
   assert.equal(formulaMaterialAnalysisGap(db, 'p', fixture.batchId, ['G1']).missingSources, 0,
@@ -664,39 +700,116 @@ try {
     'GPT-5-6-Luna-Changed',
   );
 
-  // One failed endpoint is not cached and retry calls only that endpoint.
-  const retryBatch = fixture.createBatch('Luna 端点重试');
-  const retryAsset = await fixture.addVideo(retryBatch, 'G7_重试.mp4', 'navy');
-  const retryCalls: StageCalls = { analyze: 0, prepare: 0, coarse: 0, head: 0, tail: 0 };
-  const retryStages = fakeStages(retryCalls, { tailFailures: 1 });
-  let retryNotes = readFormulaMaterialNotes(db, 'p', retryBatch);
-  retryNotes = await organizeFormulaMaterialNotes(db, 'p', retryBatch, {
-    expectedRevision: retryNotes.revision,
-    bindingIds: [retryAsset.binding.id],
-    lunaBoundary: { stages: retryStages },
+  // One endpoint reports failure before the other succeeds. A retry needs only the failed endpoint.
+  for (const { edge, throws, name, color } of [
+    { edge: 'tail', throws: false, name: 'G7_出点失败.mp4', color: 'navy' },
+    { edge: 'head', throws: false, name: 'G15_入点失败.mp4', color: 'plum' },
+    { edge: 'head', throws: true, name: 'G16_端点抛错.mp4', color: 'salmon' },
+  ] as const) {
+    const retryBatch = fixture.createBatch(name);
+    const retryAsset = await fixture.addVideo(retryBatch, name, color);
+    const retryCalls: StageCalls = { analyze: 0, prepare: 0, coarse: 0, head: 0, tail: 0 };
+    const retryBase = fakeStages(retryCalls, { endpointFailure: throws ? undefined : edge });
+    const failedReview = edge === 'head' ? 'startReview' : 'endReview';
+    const goodReview = edge === 'head' ? 'endReview' : 'startReview';
+    const returnedIdentities = new Map<LunaEndpointStageInput['edge'], LunaStageCacheIdentity>();
+    const failedMessage = throws ? 'fixture 端点请求抛错' : 'fixture 端点复核暂时失败';
+    let retryNotes = await organizeFormulaMaterialNotes(db, 'p', retryBatch, {
+      expectedRevision: readFormulaMaterialNotes(db, 'p', retryBatch).revision,
+      bindingIds: [retryAsset.binding.id],
+      lunaBoundary: {
+        stages: {
+          ...retryBase,
+          async reviewEndpoint(input) {
+            if (input.edge === edge && throws) {
+              retryCalls[input.edge] += 1;
+              throw new Error(failedMessage);
+            }
+            if (input.edge !== edge) {
+              await waitFor(() => Boolean(readFormulaMaterialNotes(db, 'p', retryBatch)
+                .run?.progress.boundary[failedReview].failed), 'the failed endpoint should finish first');
+            }
+            const fact = await retryBase.reviewEndpoint(input);
+            assert.ok(fact.cacheIdentity);
+            returnedIdentities.set(input.edge, fact.cacheIdentity);
+            return fact;
+          },
+        },
+      },
+    }, model);
+    const retryFacts = retryNotes.items[0].analysis?.boundary?.automaticFacts;
+    assert.equal(retryFacts?.status, 'needs_evidence');
+    assert.equal(retryFacts[failedReview].message, failedMessage);
+    assert.equal(retryFacts[failedReview].reference, null);
+    const goodIdentity = returnedIdentities.get(edge === 'head' ? 'tail' : 'head');
+    assert.ok(goodIdentity);
+    assert.equal(retryFacts[goodReview].reference?.cacheKey, goodIdentity.key);
+    assert.equal(loadFormulaLunaStageCache(db, 'p', goodIdentity)?.status, 'complete');
+    assert.deepEqual(retryNotes.run?.progress.boundary, {
+      coarse: { total: 1, done: 1, failed: 0, reused: 0 },
+      [goodReview]: { total: 1, done: 1, failed: 0, reused: 0 },
+      [failedReview]: { total: 1, done: 0, failed: 1, reused: 0 },
+      final: { total: 1, done: 1, failed: 0, reused: 0 },
+    });
+    assert.equal(retryCalls.coarse, 1);
+    const callsBeforeRetry = { ...retryCalls };
+    retryNotes = await organizeFormulaMaterialNotes(db, 'p', retryBatch, {
+      expectedRevision: retryNotes.revision,
+      bindingIds: [retryAsset.binding.id],
+      lunaBoundary: { stages: retryBase },
+    }, model);
+    assert.deepEqual(retryCalls, {
+      ...callsBeforeRetry,
+      prepare: callsBeforeRetry.prepare + 1,
+      [edge]: callsBeforeRetry[edge] + 1,
+    }, 'retry reuses coarse and the successful endpoint and calls only the missing endpoint');
+    assert.equal(retryNotes.items[0].analysis?.boundary?.automaticFacts?.status, 'complete');
+    assert.deepEqual([retryNotes.items[0].analysis?.usableInUs, retryNotes.items[0].analysis?.usableOutUs],
+      [1 * US, 2 * US]);
+  }
+
+  const timeoutBatch = fixture.createBatch('Luna 端点超时');
+  await fixture.addVideo(timeoutBatch, 'G37_端点超时.mp4', 'cyan');
+  const timeoutCalls: StageCalls = { analyze: 0, prepare: 0, coarse: 0, head: 0, tail: 0 };
+  const timeoutBase = fakeStages(timeoutCalls);
+  const releaseTimedOutHead = Promise.withResolvers<void>();
+  const lateHead = Promise.withResolvers<LunaEndpointStageFact>();
+  let headTimedOut = false;
+  const timeoutNotes = await organizeFormulaMaterialNotes(db, 'p', timeoutBatch, {
+    expectedRevision: readFormulaMaterialNotes(db, 'p', timeoutBatch).revision,
+    boundaryTimeoutMs: 2_000,
+    lunaBoundary: {
+      stages: {
+        ...timeoutBase,
+        async reviewEndpoint(input) {
+          if (input.edge !== 'head') return timeoutBase.reviewEndpoint(input);
+          input.signal!.addEventListener('abort', () => { headTimedOut = true; }, { once: true });
+          await releaseTimedOutHead.promise;
+          const fact = await timeoutBase.reviewEndpoint(input);
+          lateHead.resolve(fact);
+          return fact;
+        },
+      },
+    },
   }, model);
-  assert.deepEqual([retryCalls.coarse, retryCalls.head, retryCalls.tail], [1, 1, 1]);
-  assert.equal(retryNotes.items[0].analysis?.boundary?.automaticFacts?.status, 'needs_evidence');
-  assert.deepEqual(retryNotes.run?.progress.boundary, {
-    coarse: { total: 1, done: 1, failed: 0, reused: 0 },
-    startReview: { total: 1, done: 1, failed: 0, reused: 0 },
-    endReview: { total: 1, done: 0, failed: 1, reused: 0 },
-    final: { total: 1, done: 1, failed: 0, reused: 0 },
-  });
-  const callsBeforeRetry = { ...retryCalls };
-  retryNotes = await organizeFormulaMaterialNotes(db, 'p', retryBatch, {
-    expectedRevision: retryNotes.revision,
-    bindingIds: [retryAsset.binding.id],
-    lunaBoundary: { stages: retryStages },
+  releaseTimedOutHead.resolve();
+  assert.equal(headTimedOut, true);
+  const lateHeadFact = await lateHead.promise;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(lateHeadFact.cacheIdentity);
+  assert.equal(loadFormulaLunaStageCache(db, 'p', lateHeadFact.cacheIdentity), null);
+  const timeoutFacts = timeoutNotes.items[0].analysis?.boundary?.automaticFacts;
+  assert.equal(timeoutFacts?.status, 'needs_evidence', 'the timed-out endpoint leaves a persisted partial decision');
+  assert.match(timeoutFacts.startReview.message ?? '', /timeout|超时/i);
+  assert.equal(timeoutFacts.endReview.status, 'complete');
+  assert.ok(timeoutFacts.endReview.reference);
+  const recoveredTimeout = await organizeFormulaMaterialNotes(db, 'p', timeoutBatch, {
+    expectedRevision: timeoutNotes.revision,
+    lunaBoundary: { stages: timeoutBase },
   }, model);
-  assert.deepEqual(retryCalls, {
-    ...callsBeforeRetry,
-    prepare: callsBeforeRetry.prepare + 1,
-    tail: callsBeforeRetry.tail + 1,
-  }, 'retry reuses coarse and head and calls only the missing endpoint');
-  assert.equal(retryNotes.items[0].analysis?.boundary?.automaticFacts?.status, 'complete');
-  assert.deepEqual([retryNotes.items[0].analysis?.usableInUs, retryNotes.items[0].analysis?.usableOutUs],
-    [1 * US, 2 * US]);
+  assert.deepEqual([timeoutCalls.coarse, timeoutCalls.head, timeoutCalls.tail], [1, 2, 1]);
+  assert.deepEqual(recoveredTimeout.items[0].analysis?.boundary?.automaticFacts?.finalRangeUs,
+    { startUs: 1 * US, endUs: 2 * US });
 
   // A provider 429 becomes a thrown stage failure so the existing shared gate
   // retries it and reduces concurrency; it must never persist as a failed fact.
@@ -722,21 +835,39 @@ try {
   }
   const poolCalls: StageCalls = { analyze: 0, prepare: 0, coarse: 0, head: 0, tail: 0 };
   const poolBase = fakeStages(poolCalls);
-  const fourEntered = Promise.withResolvers<void>();
-  const poolTimeout = setTimeout(() => fourEntered.reject(new Error('四个粗定位请求未同时进入并发池')), 30_000);
+  const fourCoarseEntered = Promise.withResolvers<void>();
+  const fourEndpointsEntered = Promise.withResolvers<void>();
+  const poolTimeout = setTimeout(() => {
+    fourCoarseEntered.resolve();
+    fourEndpointsEntered.resolve();
+  }, 30_000);
   let activeCoarse = 0;
   let maxActiveCoarse = 0;
+  let activeEndpoints = 0;
+  let maxActiveEndpoints = 0;
+  let peakConcurrentRequests = 0;
   const poolStages: LunaBoundaryStages = {
     ...poolBase,
     async locateCoarse(input) {
       activeCoarse += 1;
       maxActiveCoarse = Math.max(maxActiveCoarse, activeCoarse);
-      if (activeCoarse === 4) fourEntered.resolve();
+      peakConcurrentRequests = Math.max(peakConcurrentRequests, activeCoarse + activeEndpoints);
+      if (activeCoarse === 4) fourCoarseEntered.resolve();
       try {
-        await fourEntered.promise;
+        await fourCoarseEntered.promise;
         return await poolBase.locateCoarse(input);
       }
       finally { activeCoarse -= 1; }
+    },
+    async reviewEndpoint(input) {
+      activeEndpoints += 1;
+      maxActiveEndpoints = Math.max(maxActiveEndpoints, activeEndpoints);
+      peakConcurrentRequests = Math.max(peakConcurrentRequests, activeCoarse + activeEndpoints);
+      if (activeEndpoints === 4) fourEndpointsEntered.resolve();
+      try {
+        await fourEndpointsEntered.promise;
+        return await poolBase.reviewEndpoint(input);
+      } finally { activeEndpoints -= 1; }
     },
   };
   let poolNotes = readFormulaMaterialNotes(db, 'p', poolBatch);
@@ -747,7 +878,9 @@ try {
   }, model);
   clearTimeout(poolTimeout);
   assert.equal(poolNotes.run?.state, 'completed');
-  assert.equal(maxActiveCoarse, 4, 'five materials never exceed the shared four-call ceiling');
+  assert.equal(maxActiveCoarse, 4);
+  assert.equal(maxActiveEndpoints, 4);
+  assert.equal(peakConcurrentRequests, 4, 'coarse and endpoint requests share a four-call ceiling across materials');
   assert.equal(poolCalls.coarse, 5);
   assert.equal(poolCalls.head, 5);
   assert.equal(poolCalls.tail, 5);
@@ -773,61 +906,65 @@ try {
   assert(limitedPoolNotes.items.every(item =>
     item.analysis?.boundary?.automaticFacts?.status === 'complete'));
 
-  // Stop while one stage ignores abort. The late result must not be cached or
-  // committed, while another material's completed boundary remains available.
+  // Stop after the head was saved while the tail ignores abort.
   const cancelBatch = fixture.createBatch('Luna 取消');
   const heldAsset = await fixture.addVideo(cancelBatch, 'G9_HOLD_取消.mp4', 'maroon');
   const fastAsset = await fixture.addVideo(cancelBatch, 'G10_完成.mp4', 'teal');
   const cancelCalls: StageCalls = { analyze: 0, prepare: 0, coarse: 0, head: 0, tail: 0 };
-  let enteredHeld!: () => void;
-  let releaseHeld!: () => void;
-  const heldEntered = new Promise<void>(resolve => { enteredHeld = resolve; });
-  const heldReleased = new Promise<void>(resolve => { releaseHeld = resolve; });
+  const heldEntered = Promise.withResolvers<void>();
+  const heldReleased = Promise.withResolvers<void>();
+  const heldHeadIdentity = Promise.withResolvers<LunaStageCacheIdentity>();
+  const lateTail = Promise.withResolvers<LunaEndpointStageFact>();
   const cancelBase = fakeStages(cancelCalls);
   const cancelStages: LunaBoundaryStages = {
     ...cancelBase,
-    async locateCoarse(input) {
-      if (input.sourceName?.includes('HOLD')) {
-        for (let attempt = 0; attempt < 500; attempt += 1) {
-          const collection = db.prepare('SELECT id FROM live_mixcut_formula_collections WHERE batchId=?')
-            .get(cancelBatch) as { id: string };
-          if (db.prepare(`SELECT 1 FROM live_mixcut_formula_luna_binding_decisions
-            WHERE collectionId=? AND bindingId=?`).get(collection.id, fastAsset.binding.id)) break;
-          await new Promise(resolve => setTimeout(resolve, 10));
-        }
-        enteredHeld();
-        await heldReleased;
+    async reviewEndpoint(input) {
+      if (!input.sourceName?.includes('HOLD')) return cancelBase.reviewEndpoint(input);
+      if (input.edge === 'tail') {
+        heldEntered.resolve();
+        await heldReleased.promise;
       }
-      return cancelBase.locateCoarse(input);
+      const fact = await cancelBase.reviewEndpoint(input);
+      assert.ok(fact.cacheIdentity);
+      if (input.edge === 'head') heldHeadIdentity.resolve(fact.cacheIdentity);
+      else lateTail.resolve(fact);
+      return fact;
     },
   };
   let cancelNotes = readFormulaMaterialNotes(db, 'p', cancelBatch);
-  const cancelController = new AbortController();
   const cancellingRun = organizeFormulaMaterialNotes(db, 'p', cancelBatch, {
     expectedRevision: cancelNotes.revision,
     bindingIds: [heldAsset.binding.id, fastAsset.binding.id],
     lunaBoundary: { stages: cancelStages },
-    signal: cancelController.signal,
   }, model);
-  await heldEntered;
+  await heldEntered.promise;
+  const headIdentity = await heldHeadIdentity.promise;
+  await waitFor(() => Boolean(
+    loadFormulaLunaStageCache(db, 'p', headIdentity)
+    && readFormulaMaterialNotes(db, 'p', cancelBatch).items.find(item => item.bindingId === fastAsset.binding.id)
+      ?.analysis?.boundary?.automaticFacts?.status === 'complete',
+  ), 'the held material head and the other material must be readable before cancellation');
   const running = readFormulaMaterialNotes(db, 'p', cancelBatch).run;
   assert.equal(running?.state, 'running');
-  cancelController.abort();
   const { cancelFormulaMaterialAnalysis } = await import('../lib/live-mixcut/formula/material-notes.ts');
   cancelFormulaMaterialAnalysis(db, 'p', cancelBatch, {
     expectedRevision: readFormulaMaterialNotes(db, 'p', cancelBatch).revision,
     runId: running!.id,
   });
-  releaseHeld();
   cancelNotes = await cancellingRun;
+  heldReleased.resolve();
+  const lateTailFact = await lateTail.promise;
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(cancelNotes.run?.state, 'cancelled');
   const { readFormulaLunaBindingDecision } = await import('../lib/live-mixcut/formula/material-luna-boundary-store.ts');
   const collection = db.prepare('SELECT id FROM live_mixcut_formula_collections WHERE batchId=?')
     .get(cancelBatch) as { id: string };
   assert.equal(readFormulaLunaBindingDecision(db, collection.id, heldAsset.binding.id), null,
     'late held response cannot write a binding decision');
-  assert.equal((db.prepare('SELECT count(*) AS count FROM live_mixcut_formula_luna_stage_cache WHERE contentFingerprint=?')
-    .get(heldAsset.binding.contentFingerprint) as { count: number }).count, 0);
+  assert.ok(lateTailFact.cacheIdentity);
+  assert.equal(loadFormulaLunaStageCache(db, 'p', lateTailFact.cacheIdentity), null);
+  assert.equal(loadFormulaLunaStageCache(db, 'p', headIdentity)?.status, 'complete',
+    'the held material retains the head evidence saved before cancellation');
   const completedFast = readFormulaLunaBindingDecision(db, collection.id, fastAsset.binding.id);
   assert.equal(completedFast?.facts.status, 'complete', 'other completed material survives cancellation');
 

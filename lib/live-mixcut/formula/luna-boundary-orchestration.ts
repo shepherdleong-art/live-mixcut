@@ -12,7 +12,7 @@ import {
   isCurrentLunaFinalMethod,
 } from '../../media-core/luna-boundary/final-method.ts';
 import {
-  lunaReviewEdgesNeeded,
+  failedLunaEndpointStageFact, lunaReviewEdgesNeeded,
   type LunaBoundaryStages,
 } from '../../media-core/luna-boundary/service.ts';
 import type { LunaPreparedVideo } from '../../media-core/luna-boundary/probe.ts';
@@ -599,27 +599,41 @@ export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): P
     input.signal.throwIfAborted();
     input.assertActive();
     input.assertCurrent();
+    assertSourceUnchanged();
     reusedStages.coarse = input.cachedStageExists(coarseFact);
     input.onStage?.(coarseFact, reusedStages.coarse);
 
     if (coarseFact.evidence?.rangeUs) {
       const coarseRange = coarseFact.evidence.rangeUs;
-      for (const edge of edgesNeeded) {
-        const candidateUs = edge === 'head' ? coarseRange.startUs : coarseRange.endUs;
-        const fact = await invokeStage(stageSignal => input.stages!.reviewEndpoint({
+      // The caller can clean up the binding's frame directory once both workers settle.
+      const reviews = await Promise.allSettled(edgesNeeded.map(async edge => {
+        const reviewInput = {
           ...stageInput,
           edge,
-          candidateUs,
-          signal: stageSignal,
-        }));
+          candidateUs: edge === 'head' ? coarseRange.startUs : coarseRange.endUs,
+        };
+        let fact: LunaEndpointStageFact;
+        try {
+          fact = await invokeStage(stageSignal => stages.reviewEndpoint({ ...reviewInput, signal: stageSignal }));
+        } catch (error) {
+          const failure = error instanceof Error && error.name === 'TimeoutError'
+            ? new Error('Luna 端点复核超时，可重试', { cause: error }) : error;
+          fact = failedLunaEndpointStageFact(reviewInput, stages.provider, failure);
+        }
         input.signal.throwIfAborted();
         input.assertActive();
         input.assertCurrent();
+        assertSourceUnchanged();
         const reused = input.cachedStageExists(fact);
+        input.onStage?.(fact, reused);
+        return { edge, fact, reused };
+      }));
+      for (const review of reviews) {
+        if (review.status === 'rejected') throw review.reason;
+        const { edge, fact, reused } = review.value;
         if (edge === 'head') startFact = fact;
         else endFact = fact;
         reusedStages[edge === 'head' ? 'start' : 'end'] = reused;
-        input.onStage?.(fact, reused);
       }
     }
   }

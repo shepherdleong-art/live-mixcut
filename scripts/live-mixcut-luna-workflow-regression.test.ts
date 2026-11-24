@@ -1081,10 +1081,14 @@ try {
   clearTimeout(watchdog);
   heldHead.resolve();
   assert.equal(timeoutCalls.head, 1);
-  assert.equal(timeoutCalls.tail, 0, 'a timed-out head review must not continue to the tail stage');
+  assert.equal(timeoutCalls.tail, 1, 'the independent tail review still completes');
   assert.equal(timeoutNotes.run?.state, 'failed');
-  assert.equal(timeoutNotes.items[0].analysis?.boundary?.automaticFacts?.status === 'complete', false);
-  assert(timeoutNotes.run?.errors.some(error => error.stage === 'review' && error.phase === 'finalize'));
+  const timeoutFacts = timeoutNotes.items[0].analysis?.boundary?.automaticFacts;
+  assert.equal(timeoutFacts?.status, 'needs_evidence');
+  assert.equal(timeoutFacts.startReview.reference, null);
+  assert.equal(timeoutFacts.endReview.status, 'complete');
+  assert.ok(timeoutFacts.endReview.reference);
+  assert(timeoutNotes.run?.errors.some(error => error.stage === 'review' && error.phase === 'start_review'));
 
   // T10: a source change after probe must not let stale stage facts land.
   const mutatedBatch = await fixture.batch('T10 source changed');
