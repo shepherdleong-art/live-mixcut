@@ -289,6 +289,20 @@ async function checkCoarseWindowLateResults(mode: 'failed' | 'stopped' | 'mutate
     assert.notEqual(facts?.status, 'complete');
     assert.equal(facts?.coarseLocation.reference ?? null, null);
     assert.equal(facts?.finalRangeUs ?? null, null);
+    if (mode === 'failed') {
+      const retryStages = createLunaBoundaryStages({
+        provider: coarseProvider,
+        complete: async request => request.images[0].label.startsWith('F000000 ')
+          ? fixedLunaReply(request) : { ...fixedLunaReply(request), raw: null },
+      });
+      const retry = await organizeFormulaMaterialNotes(db, 'p', batchId, {
+        expectedRevision: readNotes(batchId).revision, bindingIds: [long.id], lunaBoundary: { stages: retryStages },
+      }, null);
+      const reason = retry.run?.errors.find(error => error.phase === 'coarse')?.message;
+      assert.match(reason ?? '', /10–20 秒/);
+      const persisted = readNotes(batchId).items[0].analysis?.boundary?.automaticFacts;
+      assert.equal(persisted?.coarseLocation.message, reason, '素材资料显示第二次失败的窗口');
+    }
   } finally {
     headReply.resolve();
     tailReply.resolve();
@@ -516,9 +530,18 @@ async function checkSameSourceBindings() {
   assert.deepEqual(notes.run?.progress.review, { total: 2, done: 2, failed: 0 });
   assert.deepEqual(calls, { prepare: 2, coarse: 2, head: 2, tail: 2 });
 
-  const unchanged = await organizeFormulaMaterialNotes(db, 'p', batchId, {
+  const retryNames: string[] = [];
+  const repaired = await organizeFormulaMaterialNotes(db, 'p', batchId, {
     expectedRevision: notes.revision, bindingIds: [first.id, second.id], lunaBoundary: { stages },
+  }, { ...model, async analyze(input) {
+    retryNames.push(input.sourceName!);
+    return { ...await model.analyze(), sellingPoints: ['甲的卖点'] };
+  } });
+  assert.deepEqual(retryNames, [first.sourceName], '只补缺少自己画面回答的编号');
+  const unchanged = await organizeFormulaMaterialNotes(db, 'p', batchId, {
+    expectedRevision: repaired.revision, bindingIds: [first.id, second.id], lunaBoundary: { stages },
   }, null);
+  assert.deepEqual(unchanged.items.find(item => item.bindingId === first.id)?.profile?.content.sellingPoints, ['甲的卖点']);
   assert.deepEqual(calls, { prepare: 2, coarse: 2, head: 2, tail: 2 }, '重复分析已经完成的编号没有模型调用');
   assert.deepEqual(unchanged.run?.progress.boundary.final, { total: 2, done: 2, failed: 0, reused: 2 });
   assert.deepEqual(unchanged.run?.progress.boundary.coarse, { total: 2, done: 2, failed: 0, reused: 2 });
@@ -554,10 +577,10 @@ async function checkSameSourceReadiness() {
       if (input.sourceName === second.sourceName) {
         slowVisionStarted.resolve();
         await releaseVision.promise;
-        return { ...await model.analyze(), speechObservation: { onCamera: 'yes', reason: '重复请求给出冲突结果' } };
+        return { ...await model.analyze(), sellingPoints: ['细节展示'], speechObservation: { onCamera: 'yes', reason: '重复请求给出冲突结果' } };
       }
       await slowVisionStarted.promise;
-      return model.analyze();
+      return { ...await model.analyze(), sellingPoints: ['前后对比'] };
     },
   });
   const boundaries = (notes: ReturnType<typeof readNotes>) => [first, second].map(binding =>
@@ -579,6 +602,26 @@ async function checkSameSourceReadiness() {
     const final = await running;
     assert.equal(final.run?.state, 'completed');
     assert.deepEqual(boundaries(final), readyFacts, '迟到的重复画面观察不能使已保存的绑定事实失效');
+    for (const notes of [final, await organizeFormulaMaterialNotes(db, 'p', batchId, {
+      expectedRevision: final.revision, bindingIds: [first.id, second.id], lunaBoundary: { stages },
+    }, null)]) {
+      assert.deepEqual([first, second].map(binding => notes.items.find(item => item.bindingId === binding.id)?.profile?.content.sellingPoints),
+        [['前后对比'], ['细节展示']], '同源不同提示词的卖点分别保存，重读缓存时也保留');
+    }
+    const sources = readFormulaMaterialView(db, 'p', batchId).items[0].sources;
+    assert.deepEqual([first, second].map(binding => sources.find(source => source.bindingId === binding.id)?.observation?.sellingPoints),
+      [['前后对比'], ['细节展示']], '素材详情按所选编号读取自己的画面卖点');
+    // 升级前的画面缓存只认识原片。同一份旧回答不能填到两个编号。
+    db.prepare(`UPDATE live_mixcut_formula_material_analysis SET analysisJson=json_remove(
+      analysisJson, '$.profilePromptKey', '$.profileVariants') WHERE projectId=? AND contentFingerprint=?`)
+      .run('p', first.contentFingerprint);
+    const legacy = readNotes(batchId);
+    assert(legacy.items.every(item => item.needsVideoObservation));
+    const repaired = await organizeFormulaMaterialNotes(db, 'p', batchId, {
+      expectedRevision: legacy.revision, bindingIds: [second.id], lunaBoundary: { stages },
+    }, { ...model, async analyze() { return { ...await model.analyze(), sellingPoints: ['补录细节'] }; } });
+    assert.equal(repaired.items.find(item => item.bindingId === first.id)?.needsVideoObservation, true);
+    assert.deepEqual(repaired.items.find(item => item.bindingId === second.id)?.profile?.content.sellingPoints, ['补录细节']);
   } finally {
     slowVisionStarted.resolve();
     releaseVision.resolve();
@@ -587,6 +630,55 @@ async function checkSameSourceReadiness() {
     globalThis.fetch = originalFetch;
     delete process.env.FINAL_EDIT_ALIGNMENT_BASE_URL;
     delete process.env.FINAL_EDIT_ALIGNMENT_API_KEY;
+  }
+}
+
+async function checkSharedSpeechDispatchesAllReadyBindings() {
+  const batchId = newBatch('同一份转写完成后并发复核四个编号');
+  const first = await importVideo(batchId, 'P41_first.mp4', 'salmon', true);
+  const bindings = [first, ...['P42', 'P43', 'P44'].map(code =>
+    registerFormulaAssetBinding(db, 'p', batchId, { assetId: first.assetId, sourcePath: `${code}_detail.mp4` }))];
+  const bindingIds = bindings.map(binding => binding.id);
+  const prepared = await organizeFormulaMaterialNotes(db, 'p', batchId, {
+    expectedRevision: readNotes(batchId).revision, bindingIds,
+  }, model);
+  assert.equal(prepared.run?.state, 'completed');
+
+  const originalFetch = globalThis.fetch;
+  let speechRequests = 0;
+  process.env.FINAL_EDIT_ALIGNMENT_BASE_URL = 'https://fanout-fixture.invalid';
+  process.env.FINAL_EDIT_ALIGNMENT_API_KEY = 'fixture';
+  globalThis.fetch = async url => {
+    assert.equal(String(url), 'https://fanout-fixture.invalid/v1/audio/transcriptions');
+    speechRequests++;
+    return Response.json({ text: '现场人声', words: [{ word: '现场人声', start: 1, end: 2 }] });
+  };
+  const fixture = fixtureStages(db, { prepare: 0, coarse: 0, head: 0, tail: 0 }, new Map([['*', visualPlan]]));
+  const entered = new Set<string>();
+  const allStarted = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const run = organizeFormulaMaterialNotes(db, 'p', batchId, {
+    expectedRevision: prepared.revision, bindingIds, lunaBoundary: { stages: {
+      ...fixture, async locateCoarse(input) {
+        entered.add(input.sourceName!);
+        if (entered.size === bindings.length) allStarted.resolve();
+        await release.promise;
+        return fixture.locateCoarse(input);
+      },
+    } },
+  }, null);
+  try {
+    await Promise.race([allStarted.promise, run.then(() => assert.fail('粗定位未全部开始')),
+      delay(10_000, undefined, { ref: false }).then(() => assert.fail('粗定位仍在等待另一编号结束'))]);
+    release.resolve();
+    assert.equal((await run).run?.state, 'completed');
+    assert.equal(speechRequests, 1);
+  } finally {
+    release.resolve();
+    globalThis.fetch = originalFetch;
+    delete process.env.FINAL_EDIT_ALIGNMENT_BASE_URL;
+    delete process.env.FINAL_EDIT_ALIGNMENT_API_KEY;
+    await run;
   }
 }
 
@@ -661,6 +753,7 @@ try {
   await checkSpeechTimeoutRoutes();
   const sameSource = await checkSameSourceBindings();
   await checkSameSourceReadiness();
+  await checkSharedSpeechDispatchesAllReadyBindings();
   await checkLateBoundaryAfterManualEdit(sameSource);
   console.log('素材分析就绪派发通过');
 } finally {

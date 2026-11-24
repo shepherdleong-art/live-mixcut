@@ -82,7 +82,8 @@ const fixture = http.createServer(async (request, response) => {
           : sourceName.startsWith('VO2_') ? ['speech_opening']
             : sourceName.startsWith('G20_') ? ['atmosphere_ending']
               : sourceName.startsWith('G21_') ? ['experience_process'] : [];
-      answer = { summary: `${payload.model} 实际画面`, sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrames: [],
+      const sellingPoints = sourceName.startsWith('G1_') ? ['抗造展示'] : sourceName.startsWith('P71_') ? ['受力细节'] : [];
+      answer = { summary: `${payload.model} 实际画面`, sellingPoints, semanticTags: [], qualityIssues: [], coverFrames: [],
         effectiveRange: { kind: 'entire', startFrame: 1, endFrame: total, startEvidence: ['整段正式内容'], endEvidence: ['整段正式内容'], reason: '测试素材整段可用' },
         action: { description: '合成色块展示', kind: 'continuous', startFrame: 1, endFrame: total },
         speech: { onCamera: sourceName.startsWith('VO2_') ? 'yes' : 'no', reason: '按夹具镜头身份标注' },
@@ -594,6 +595,26 @@ try {
   await expectFolderCount('uncategorized', '未分类', 8);
   const finalFolderCounts = (await folders()).counts;
   await page.screenshot({ path: path.join(evidence, 'restart-readback.png'), fullPage: true });
+  // 已有缓存时再导入同一原片的另一个编号，通过界面分别查看两份模型回答。
+  const aliasName = 'P71_受力细节.mp4';
+  await openImportTools();
+  await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles({
+    name: aliasName, mimeType: 'video/mp4', buffer: fs.readFileSync(videos[0]),
+  });
+  await expect.poll(async () => (await viewNamed(aliasName))?.sources.length).toBe(2);
+  await aiModel.selectOption(providerA.id);
+  await runAnalysisToCompletion();
+  await closeImportTools();
+  await page.getByTestId(`material-card-${g1Item.source.assetId}`).click();
+  await page.getByTestId('material-details-open').click();
+  const aliasSource = await noteNamed(aliasName);
+  const sourceSelect = page.getByLabel('编号对应来源', { exact: true });
+  await sourceSelect.selectOption(aliasSource.bindingId);
+  await expect(page.getByText('识别到的卖点：受力细节', { exact: true })).toBeVisible();
+  await sourceSelect.selectOption(g1Item.bindingId);
+  await expect(page.getByText('识别到的卖点：抗造展示', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('素材内容说明', { exact: true })).toHaveValue('人工说明始终保留。');
+  await page.getByRole('button', { name: '关闭片段说明', exact: true }).click();
   assert.deepEqual(errors, []);
   assert.deepEqual(fixtureErrors, []);
   fs.writeFileSync(path.join(evidence, 'report.json'), JSON.stringify({ projectId, batchId: project.batchId,

@@ -654,7 +654,7 @@ export default function FormulaMaterialDetailsDialog({
           <h3 id="material-identity-title" className="text-sm font-semibold text-ink">编号与平台限制</h3>
           <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_160px]">
             <label className="text-xs text-ink-secondary">编号对应来源
-              <select aria-label="编号对应来源" value={bindingId} disabled={readOnly || busy}
+              <select aria-label="编号对应来源" value={bindingId} disabled={busy}
                 onChange={event => chooseBinding(event.target.value)}
                 className="mt-1 w-full rounded border border-hairline bg-surface px-2 py-2 text-sm text-ink">
                 {currentItem.sources.map(source => <option key={source.bindingId} value={source.bindingId}>
@@ -668,6 +668,13 @@ export default function FormulaMaterialDetailsDialog({
                 className="mt-1 w-full rounded border border-hairline bg-surface px-2 py-2 text-sm text-ink" />
             </label>
           </div>
+          {currentItem.sources.length > 1 && <div className="rounded bg-surface-subtle p-2 text-xs leading-5 text-ink-secondary">
+            <p className="font-medium text-ink">{selectedSource?.logicalCode ?? '当前来源'} 的画面分析</p>
+            {selectedSource?.observation ? <>
+              <p>{selectedSource.observation.description}</p>
+              <p>识别到的卖点：{selectedSource.observation.sellingPoints.join('、') || '无'}</p>
+            </> : <p>这个编号还没有画面分析结果。</p>}
+          </div>}
           <fieldset>
             <legend className="text-xs text-ink-secondary">平台限制（全不选表示不限）</legend>
             <div className="mt-2 flex flex-wrap gap-3">

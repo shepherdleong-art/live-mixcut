@@ -1056,7 +1056,8 @@ try {
 
   // Classification and boundary commits fail independently in both directions.
   const classifyFailureBatch = fixture.createBatch('Luna 归类失败');
-  fixture.bind(classifyFailureBatch, '素材/G13_归类失败.mp4');
+  // 使用已有画面观察的同一提示词，测试旧用途词表的补归类路径。
+  fixture.bind(classifyFailureBatch, '素材/G1_展示.mp4');
   let classifyFailureNotes = readFormulaMaterialNotes(db, 'p', classifyFailureBatch);
   classifyFailureNotes = await organizeFormulaMaterialNotes(db, 'p', classifyFailureBatch, {
     expectedRevision: classifyFailureNotes.revision,

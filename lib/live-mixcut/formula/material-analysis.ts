@@ -38,6 +38,8 @@ export interface FormulaMaterialAnalysis {
   model: string;
   analyzedAt: string;
   analysis: VideoContentAnalysis;
+  profilePromptKey?: string;
+  profileVariants?: Record<string, { observation: VideoContentAnalysis; providerId: string; providerName: string; model: string }>;
   /** Version of the persisted boundary that produced the effective range. */
   boundaryVersion: StoredVideoEffectiveBoundaryVersion | null;
   /** Fail-closed validation issues for a malformed or incomplete Luna fact set. */
@@ -74,7 +76,8 @@ interface AnalysisRow {
 }
 
 function toAnalysis(row: AnalysisRow): FormulaMaterialAnalysis {
-  const parsed = JSON.parse(row.analysisJson) as VideoContentAnalysis;
+  const { profilePromptKey, profileVariants, ...parsed } = JSON.parse(row.analysisJson) as VideoContentAnalysis
+    & Pick<FormulaMaterialAnalysis, 'profilePromptKey' | 'profileVariants'>;
   const boundaryVersion = parsed.boundary ? readStoredVideoBoundaryVersion(parsed.boundary) : null;
   const boundaryFacts = parsed.boundary ? readAutomaticVideoBoundaryFacts(parsed.boundary) : null;
   const boundary = parsed.boundary ? readStoredVideoEffectiveBoundary(parsed.boundary) : parsed.boundary;
@@ -89,7 +92,7 @@ function toAnalysis(row: AnalysisRow): FormulaMaterialAnalysis {
     usableInUs: boundary ? range?.startUs ?? 0 : row.usableInUs,
     usableOutUs: boundary ? range?.endUs ?? 0 : row.usableOutUs, description: row.description,
     providerId: row.providerId, providerName: row.providerName, model: row.model, analyzedAt: row.analyzedAt,
-    analysis, boundaryVersion, boundaryIssues: boundaryFacts?.version === 'luna_boundary_facts'
+    analysis, profilePromptKey, profileVariants, boundaryVersion, boundaryIssues: boundaryFacts?.version === 'luna_boundary_facts'
       ? [...(finalMethodIssue ? [finalMethodIssue] : []), ...boundaryFacts.issues] : [],
   };
 }
@@ -156,6 +159,7 @@ export function readFormulaMaterialAnalysis(db: Database.Database, projectId: st
 export function saveFormulaMaterialAnalysis(db: Database.Database, projectId: string, input: {
   contentFingerprint: string; analysis: VideoContentAnalysis;
   provider: { id: string; name: string; model: string };
+  profilePromptKey?: string;
 }): FormulaMaterialAnalysis {
   const boundary = input.analysis.boundary
     ? readStoredVideoEffectiveBoundary(input.analysis.boundary) : input.analysis.boundary;
@@ -179,12 +183,32 @@ export function saveFormulaMaterialAnalysis(db: Database.Database, projectId: st
       description=excluded.description, providerId=excluded.providerId, providerName=excluded.providerName,
       model=excluded.model, analysisJson=excluded.analysisJson, analyzedAt=excluded.analyzedAt
     WHERE json_extract(live_mixcut_formula_material_analysis.analysisJson, '$.method') IS NOT ?
-      OR (json_extract(live_mixcut_formula_material_analysis.analysisJson, '$.boundary.status') = 'incomplete'
+      OR (? IS NULL AND json_extract(live_mixcut_formula_material_analysis.analysisJson, '$.boundary.status') = 'incomplete'
         AND json_extract(live_mixcut_formula_material_analysis.analysisJson, '$.boundary.policy.method') IS NULL)`)
     .run(randomUUID(), projectId, input.contentFingerprint, Math.round(durationUs), range.inUs, range.outUs,
       formulaAnalysisDescription(analysis), input.provider.id, input.provider.name, input.provider.model,
-      JSON.stringify(storedAnalysis), new Date().toISOString(), VIDEO_BOUNDARY_ANALYSIS_METHOD);
+      JSON.stringify({ ...storedAnalysis, profilePromptKey: input.profilePromptKey }), new Date().toISOString(),
+      VIDEO_BOUNDARY_ANALYSIS_METHOD, input.profilePromptKey ?? null);
+  if (input.profilePromptKey) {
+    // 同一原片保留第一份公共观察。其他提示词的回答独立追加，重试不能覆盖已保存的回答。
+    db.prepare(`UPDATE live_mixcut_formula_material_analysis
+      SET analysisJson=json_insert(analysisJson, ?, json(?))
+      WHERE projectId=? AND contentFingerprint=? AND json_extract(analysisJson, '$.profilePromptKey') IS NOT ?`)
+      .run(`$.profileVariants."${input.profilePromptKey}"`, JSON.stringify({ observation: storedAnalysis,
+        providerId: input.provider.id, providerName: input.provider.name, model: input.provider.model }),
+      projectId, input.contentFingerprint, input.profilePromptKey);
+  }
   return readFormulaMaterialAnalysis(db, projectId, input.contentFingerprint)!;
+}
+
+export function materialProfileObservation(shared: FormulaMaterialAnalysis | undefined, promptKey: string,
+  allowLegacy = false): FormulaMaterialAnalysis | undefined {
+  if (!shared) return undefined;
+  if (shared.profilePromptKey === promptKey) return shared;
+  const variant = shared.profileVariants?.[promptKey];
+  if (!variant) return !shared.profilePromptKey && !shared.profileVariants && allowLegacy ? shared : undefined;
+  return { ...shared, providerId: variant.providerId, providerName: variant.providerName, model: variant.model,
+    description: formulaAnalysisDescription(variant.observation), analysis: variant.observation };
 }
 
 /**
@@ -201,12 +225,12 @@ export function saveFormulaMaterialAnalysisBoundary(db: Database.Database, proje
   const ranges = videoEffectiveUsableRanges(boundary);
   const range = ranges[0] ?? { startUs: 0, endUs: 0 };
   const durationUs = input.durationUs ?? existing.analysis.durationUs ?? existing.durationUs;
-  const analysis: VideoContentAnalysis = { ...existing.analysis, durationUs, usableRanges: ranges, boundary };
   db.prepare(`UPDATE live_mixcut_formula_material_analysis
-    SET durationUs=?,usableInUs=?,usableOutUs=?,analysisJson=?,analyzedAt=?
+    SET durationUs=?,usableInUs=?,usableOutUs=?,
+      analysisJson=json_set(analysisJson, '$.durationUs', ?, '$.usableRanges', json(?), '$.boundary', json(?)),analyzedAt=?
     WHERE projectId=? AND contentFingerprint=?`)
     .run(Math.round(durationUs), range.startUs, range.endUs,
-      JSON.stringify(analysis), new Date().toISOString(), projectId, input.contentFingerprint);
+      durationUs, JSON.stringify(ranges), JSON.stringify(boundary), new Date().toISOString(), projectId, input.contentFingerprint);
   return readFormulaMaterialAnalysis(db, projectId, input.contentFingerprint)!;
 }
 
