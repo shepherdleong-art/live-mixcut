@@ -1,0 +1,324 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import Database from 'better-sqlite3';
+import { seedLiveMixcutProjects } from './live-mixcut-test-helpers.ts';
+import { fixtureStages, type StagePlan } from './luna-workflow-stage-fixture.ts';
+
+const US = 1_000_000;
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'formula-analysis-ready-'));
+process.env.CREATIVE_STUDIO_DATA_ROOT = root;
+process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
+delete process.env.CREATIVE_STUDIO_VOLC_ASR_API_KEY;
+delete process.env.FINAL_EDIT_ALIGNMENT_BASE_URL;
+delete process.env.FINAL_EDIT_ALIGNMENT_API_KEY;
+
+const db = new Database(path.join(root, 'workbench.db'));
+const { runFfmpeg } = await import('../lib/ffmpeg.ts');
+const { checkBatchProductionReadiness } = await import('../lib/live-mixcut/readiness.ts');
+const { schemaUpgradeRuntimePaths } = await import('../lib/schema-upgrade/runtime.ts');
+const { createBatchProduction } = await import('../lib/live-mixcut/versions.ts');
+const { registerManagedCopy } = await import('../lib/live-mixcut/media-catalog.ts');
+const { registerFormulaAssetBinding } = await import('../lib/live-mixcut/formula/material-bindings.ts');
+const { readFormulaMaterialNotes, readFormulaMaterialProgress, organizeFormulaMaterialNotes } =
+  await import('../lib/live-mixcut/formula/material-notes.ts');
+const { readFormulaMaterialReadiness } = await import('../lib/live-mixcut/formula/material-readiness.ts');
+const { saveFormulaMaterialDetails } = await import('../lib/live-mixcut/formula/material-details.ts');
+const { saveFormulaAssetRanges } = await import('../lib/live-mixcut/formula/asset-ranges.ts');
+const { readFormulaMaterialView } = await import('../lib/live-mixcut/formula/material-view.ts');
+const { VIDEO_BOUNDARY_ANALYSIS_METHOD } = await import('../lib/media-core/adapters/video-analysis.ts');
+
+const newBatch = (name: string) => createBatchProduction(db, 'p', name, undefined, { planningMode: 'formula' });
+const readNotes = (batchId: string) => readFormulaMaterialNotes(db, 'p', batchId);
+async function importVideo(batchId: string, filename: string, color: string, audio = false) {
+  const file = path.join(root, filename);
+  await runFfmpeg(['-f', 'lavfi', '-i', `color=${color}:s=64x64:r=25:d=5`,
+    ...(audio ? ['-f', 'lavfi', '-i', 'sine=frequency=440:duration=5', '-c:a', 'aac', '-shortest'] : []),
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', file]);
+  const assetId = await registerManagedCopy(db, 'p', { sourcePath: file });
+  return registerFormulaAssetBinding(db, 'p', batchId, { assetId, sourcePath: filename });
+}
+const model = {
+  id: 'ready-vision', name: 'Ready fixture', model: 'ready/1',
+  async analyze() {
+    return {
+      method: VIDEO_BOUNDARY_ANALYSIS_METHOD, durationUs: 5 * US, summary: '产品展示',
+      sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrameTimesUs: [], usableRanges: [],
+      scenes: [{ startUs: 0, endUs: 5 * US, description: '产品展示', labels: [], qualityScore: 1 }],
+      folders: [], foldersMethod: 'material-folders/1',
+      speechObservation: { onCamera: 'no' as const, reason: '画面没有对镜说话' },
+    };
+  },
+};
+const visualPlan: StagePlan = {
+  coarse: { startUs: 0, endUs: 4 * US }, head: { endpointUs: 0 }, tail: { endpointUs: 4 * US },
+};
+
+async function checkReadyBeforeSlowVideo() {
+  const batchId = newBatch('先就绪先出结果');
+  const slow = await importVideo(batchId, 'P1_slow.mp4', 'blue');
+  const fast = await importVideo(batchId, 'P2_fast.mp4', 'red');
+  const calls = { prepare: 0, coarse: 0, head: 0, tail: 0 };
+  const stages = fixtureStages(db, calls, new Map([['*', visualPlan]]));
+  const slowStarted = Promise.withResolvers<void>();
+  const releaseSlow = Promise.withResolvers<void>();
+  const running = organizeFormulaMaterialNotes(db, 'p', batchId, {
+    expectedRevision: readNotes(batchId).revision,
+    bindingIds: [slow.id, fast.id],
+    lunaBoundary: { stages },
+  }, {
+    ...model,
+    async analyze(input: { assetId: string }) {
+      if (input.assetId === slow.assetId) {
+        slowStarted.resolve();
+        await releaseSlow.promise;
+      }
+      return model.analyze();
+    },
+  });
+  try {
+    await Promise.race([slowStarted.promise, running.then(() => assert.fail('慢素材未开始分析'))]);
+    const deadline = Date.now() + 5_000;
+    const readFastFacts = () => readNotes(batchId).items.find(item => item.bindingId === fast.id)
+      ?.analysis?.boundary?.automaticFacts;
+    while (readFastFacts()?.status !== 'complete' && Date.now() < deadline) await delay(25);
+    assert.deepEqual(readFastFacts()?.renderRangeUs, { startUs: US, endUs: 3 * US },
+      '慢素材仍在等待画面时，快素材已保存本轮有效片段');
+    const progress = readFormulaMaterialProgress(db, 'p', batchId).run;
+    assert.equal(progress?.state, 'running');
+    assert.deepEqual(progress?.progress.video, { total: 2, done: 1, failed: 0 });
+    assert.deepEqual(progress?.progress.review, { total: 1, done: 1, failed: 0 });
+  } finally {
+    releaseSlow.resolve();
+    await running;
+  }
+  const notes = await running;
+  assert.equal(notes.run?.state, 'completed');
+  assert.equal(notes.run?.succeeded, 2);
+  assert.deepEqual(notes.run?.progress.review, { total: 2, done: 2, failed: 0 });
+  assert.deepEqual(notes.run?.progress.boundary.final, { total: 2, done: 2, failed: 0, reused: 0 });
+  assert.deepEqual(calls, { prepare: 2, coarse: 2, head: 2, tail: 2 });
+  assert(notes.items.every(item => item.analysis?.boundary?.automaticFacts?.status === 'complete'));
+  assert(notes.items.every(item => item.analysis?.boundary?.automaticFacts?.audio.status === 'no_audio_stream'),
+    '本机已核验没有音轨，和未配置原声服务区分开');
+}
+
+async function checkSpeechTimeoutRoutes() {
+  const batchId = newBatch('原声超时只阻塞口播的有效片段');
+  const speech = await importVideo(batchId, 'VO1_speech.mp4', 'orange', true);
+  const demonstration = await importVideo(batchId, 'P1_demonstration.mp4', 'purple', true);
+  const silent = await importVideo(batchId, 'P2_silent.mp4', 'green');
+  const unknown = await importVideo(batchId, '待确认镜头.mp4', 'brown');
+  await saveFormulaMaterialDetails(db, 'p', batchId, { assetId: speech.assetId, voiceOver: { expectedRevision: 0, value: true } });
+  const calls = { prepare: 0, coarse: 0, head: 0, tail: 0 };
+  const stages = fixtureStages(db, calls, new Map([['*', visualPlan]]));
+  const originalFetch = globalThis.fetch;
+  process.env.FINAL_EDIT_ALIGNMENT_BASE_URL = 'https://analysis-fixture.invalid';
+  process.env.FINAL_EDIT_ALIGNMENT_API_KEY = 'fixture-key';
+  let active = 0;
+  let peak = 0;
+  let timeouts = 0;
+  globalThis.fetch = async (url, init) => {
+    assert.equal(String(url), 'https://analysis-fixture.invalid/v1/audio/transcriptions');
+    const signal = init?.signal;
+    assert(signal && !signal.aborted);
+    active += 1;
+    peak = Math.max(active, peak);
+    try {
+      return await new Promise<never>((_resolve, reject) => {
+        signal.addEventListener('abort', () => {
+          assert.equal(signal.reason.name, 'TimeoutError');
+          timeouts += 1;
+          reject(signal.reason);
+        }, { once: true });
+      });
+    } finally {
+      active -= 1;
+    }
+  };
+  try {
+    const notes = await organizeFormulaMaterialNotes(db, 'p', batchId, {
+      expectedRevision: readNotes(batchId).revision,
+      bindingIds: [speech.id, demonstration.id, silent.id, unknown.id],
+      speechTimeoutMs: 3_000,
+      lunaBoundary: { stages },
+    }, {
+      ...model,
+      async analyze(input: { assetId: string }) {
+        const result = await model.analyze();
+        return input.assetId === unknown.assetId ? {
+          ...result, speechObservation: { onCamera: 'unknown', reason: '画面不能确认是否对镜说话' },
+        } : result;
+      },
+    });
+    assert.equal(peak, 2, '两个有声原片同时遇到同一类原声服务超时');
+    assert.equal(timeouts, 2);
+    const factsFor = (bindingId: string) => notes.items.find(item => item.bindingId === bindingId)
+      ?.analysis?.boundary?.automaticFacts;
+    const demonstrationFacts = factsFor(demonstration.id);
+    assert.deepEqual(demonstrationFacts?.renderRangeUs, { startUs: US, endUs: 3 * US });
+    assert.equal(demonstrationFacts?.audio.status, 'failed');
+    assert.match(demonstrationFacts?.audio.message ?? '', /原声检查失败.*可重试/);
+    assert.equal(factsFor(speech.id)?.status, 'needs_evidence');
+    assert.equal(factsFor(speech.id)?.audio.status, 'failed');
+    assert.equal(factsFor(speech.id)?.renderRangeUs, null);
+    assert.equal(factsFor(silent.id)?.audio.status, 'no_audio_stream');
+    assert.equal(factsFor(silent.id)?.status, 'complete');
+    assert.equal(factsFor(unknown.id)?.route, 'unknown');
+    assert.deepEqual(notes.run?.progress.speech, { total: 4, done: 2, failed: 2, noSpeech: 0, noAudio: 2, unconfigured: 0 });
+    assert.equal(notes.run?.errors.filter(error => error.stage === 'speech').length, 2);
+    assert.equal(notes.run?.succeeded, 2);
+    const readiness = readFormulaMaterialReadiness(db, 'p', batchId);
+    assert.equal(readiness.assets.find(asset => asset.assetId === speech.assetId)?.kind, 'speech_pending');
+    assert.equal(readiness.assets.find(asset => asset.assetId === unknown.assetId)?.label, '口播身份待确认');
+  } finally {
+    globalThis.fetch = originalFetch;
+    delete process.env.FINAL_EDIT_ALIGNMENT_BASE_URL;
+    delete process.env.FINAL_EDIT_ALIGNMENT_API_KEY;
+  }
+
+  const notes = await organizeFormulaMaterialNotes(db, 'p', batchId, {
+    expectedRevision: readNotes(batchId).revision, bindingIds: [demonstration.id], lunaBoundary: { stages: null },
+  }, null);
+  const facts = notes.items.find(item => item.bindingId === demonstration.id)?.analysis?.boundary?.automaticFacts;
+  assert.equal(facts?.audio.status, 'unconfigured');
+  assert.equal(facts?.audio.checked, false);
+  assert.deepEqual(facts?.renderRangeUs, { startUs: US, endUs: 3 * US });
+  assert.deepEqual(calls, { prepare: 2, coarse: 2, head: 2, tail: 2 }, '声音未配置时从已完成的画面依据更新本地结果');
+}
+
+async function checkSameSourceBindings() {
+  const batchId = newBatch('同一原片的两个编号');
+  const first = await importVideo(batchId, 'P21_“计划甲”.mp4', 'pink');
+  const second = registerFormulaAssetBinding(db, 'p', batchId, {
+    assetId: first.assetId, sourcePath: 'P22_“计划乙”.mp4',
+  });
+  assert.equal(first.contentFingerprint, second.contentFingerprint);
+  await saveFormulaMaterialDetails(db, 'p', batchId, {
+    assetId: first.assetId, voiceOver: { expectedRevision: 0, value: false },
+  });
+  const calls = { prepare: 0, coarse: 0, head: 0, tail: 0 };
+  const separatePlan: StagePlan = { ...visualPlan, head: { endpointUs: 1_400_000 } };
+  const stages = fixtureStages(db, calls, new Map([
+    [first.sourceName, visualPlan], [second.sourceName, separatePlan],
+  ]));
+  const releaseSecond = Promise.withResolvers<void>();
+  const running = organizeFormulaMaterialNotes(db, 'p', batchId, {
+    expectedRevision: readNotes(batchId).revision, bindingIds: [first.id, second.id], lunaBoundary: { stages },
+  }, {
+    ...model,
+    async analyze(input: { sourceName?: string | null }) {
+      if (input.sourceName === first.sourceName) throw new Error('first binding vision failed');
+      await releaseSecond.promise;
+      return model.analyze();
+    },
+  });
+  try {
+    const deadline = Date.now() + 10_000;
+    const firstFailed = () => readFormulaMaterialProgress(db, 'p', batchId).run?.progress.video.failed === 1;
+    while (!firstFailed() && Date.now() < deadline) await delay(25);
+    assert(firstFailed(), '第一条画面失败后，仍可等待另一绑定同内容的观察');
+  } finally {
+    releaseSecond.resolve();
+    await running;
+  }
+  const notes = await running;
+  const firstItem = notes.items.find(item => item.bindingId === first.id);
+  const secondItem = notes.items.find(item => item.bindingId === second.id);
+  const firstFacts = firstItem?.analysis?.boundary?.automaticFacts;
+  const secondFacts = secondItem?.analysis?.boundary?.automaticFacts;
+  assert.deepEqual([firstItem?.logicalCode, secondItem?.logicalCode], ['P21', 'P22']);
+  assert.deepEqual([firstItem?.plannedLine, secondItem?.plannedLine], ['计划甲', '计划乙']);
+  assert.deepEqual([firstFacts?.bindingInputs.plannedLine, secondFacts?.bindingInputs.plannedLine], ['计划甲', '计划乙']);
+  assert.deepEqual(firstFacts?.renderRangeUs, { startUs: US, endUs: 3 * US });
+  assert.deepEqual(secondFacts?.renderRangeUs, { startUs: 1_400_000, endUs: 3 * US });
+  assert(firstFacts?.coarseLocation.reference && secondFacts?.coarseLocation.reference);
+  assert.notEqual(firstFacts.coarseLocation.reference.cacheKey, secondFacts.coarseLocation.reference.cacheKey);
+  assert(firstFacts.startReview.reference && secondFacts.startReview.reference);
+  assert.notEqual(firstFacts.startReview.reference.cacheKey, secondFacts.startReview.reference.cacheKey);
+  assert.deepEqual(notes.run?.progress.review, { total: 2, done: 2, failed: 0 });
+  assert.deepEqual(calls, { prepare: 2, coarse: 2, head: 2, tail: 2 });
+
+  const unchanged = await organizeFormulaMaterialNotes(db, 'p', batchId, {
+    expectedRevision: notes.revision, bindingIds: [first.id, second.id], lunaBoundary: { stages },
+  }, null);
+  assert.deepEqual(calls, { prepare: 2, coarse: 2, head: 2, tail: 2 }, '重复分析已经完成的编号没有模型调用');
+  assert.deepEqual(unchanged.run?.progress.boundary.final, { total: 2, done: 2, failed: 0, reused: 2 });
+  assert.deepEqual(unchanged.run?.progress.boundary.coarse, { total: 2, done: 2, failed: 0, reused: 2 });
+  return first;
+}
+
+async function checkLateBoundaryAfterManualEdit(source: Awaited<ReturnType<typeof importVideo>>) {
+  const editedBatch = newBatch('保存人工有效片段的资料集合');
+  const otherBatch = newBatch('同一原片的另一个资料集合');
+  const edited = registerFormulaAssetBinding(db, 'p', editedBatch, {
+    assetId: source.assetId, sourcePath: 'P31_“计划丙”.mp4',
+  });
+  const other = registerFormulaAssetBinding(db, 'p', otherBatch, {
+    assetId: source.assetId, sourcePath: 'P32_“计划丁”.mp4',
+  });
+  for (const batchId of [editedBatch, otherBatch]) {
+    await saveFormulaMaterialDetails(db, 'p', batchId, {
+      assetId: source.assetId, voiceOver: { expectedRevision: 0, value: false },
+    });
+  }
+  const calls = { prepare: 0, coarse: 0, head: 0, tail: 0 };
+  const fixture = fixtureStages(db, calls, new Map([['*', visualPlan]]));
+  const reviewStarted = Promise.withResolvers<void>();
+  const releaseReview = Promise.withResolvers<void>();
+  const stages = {
+    ...fixture,
+    async reviewEndpoint(input: Parameters<typeof fixture.reviewEndpoint>[0]) {
+      if (input.sourceName === edited.sourceName && input.edge === 'head') {
+        reviewStarted.resolve();
+        await releaseReview.promise;
+      }
+      return fixture.reviewEndpoint(input);
+    },
+  };
+  const classificationModel = { ...model, async classify() { return { folders: [] }; } };
+  const analyze = (batchId: string, bindingId: string) => organizeFormulaMaterialNotes(db, 'p', batchId, {
+    expectedRevision: readNotes(batchId).revision, bindingIds: [bindingId], lunaBoundary: { stages },
+  }, classificationModel);
+  const editedRun = analyze(editedBatch, edited.id);
+  const otherRun = analyze(otherBatch, other.id);
+  try {
+    await Promise.race([reviewStarted.promise, editedRun.then(() => assert.fail('人工修改前端点复核未开始'))]);
+    await saveFormulaAssetRanges(db, 'p', editedBatch, {
+      assetId: source.assetId, contentFingerprint: source.contentFingerprint,
+      expectedInputRevision: readNotes(editedBatch).revision, expectedRangeRevision: 0,
+      confirmed: true, ranges: [{ label: '人工范围', inUs: 2 * US, outUs: 4 * US }],
+    });
+  } finally {
+    releaseReview.resolve();
+    await Promise.all([editedRun, otherRun]);
+  }
+  const editedView = readFormulaMaterialView(db, 'p', editedBatch).items[0];
+  assert.deepEqual([editedView.usableInUs, editedView.usableOutUs], [2 * US, 4 * US]);
+  const editedNotes = await editedRun;
+  assert.equal(editedNotes.items[0].analysis?.boundary?.automaticFacts, undefined, '迟到的自动范围没有落库');
+  const otherNotes = await otherRun;
+  const otherFacts = otherNotes.items[0].analysis?.boundary?.automaticFacts;
+  assert.equal(otherNotes.run?.state, 'completed');
+  assert.equal(otherFacts?.bindingInputs.plannedLine, '计划丁');
+  assert.deepEqual(otherFacts?.renderRangeUs, { startUs: US, endUs: 3 * US });
+}
+
+try {
+  db.pragma('foreign_keys = ON');
+  db.exec("CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL); INSERT INTO projects VALUES ('p','素材分析');");
+  const options = { db, ...schemaUpgradeRuntimePaths(root) };
+  assert.equal((await checkBatchProductionReadiness(options)).available, true);
+  seedLiveMixcutProjects(options, ['p']);
+  await checkReadyBeforeSlowVideo();
+  await checkSpeechTimeoutRoutes();
+  const sameSource = await checkSameSourceBindings();
+  await checkLateBoundaryAfterManualEdit(sameSource);
+  console.log('素材分析就绪派发通过');
+} finally {
+  db.close();
+  assert(path.resolve(root).startsWith(path.resolve(os.tmpdir()) + path.sep));
+  fs.rmSync(root, { recursive: true, force: true });
+}

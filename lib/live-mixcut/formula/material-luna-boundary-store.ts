@@ -220,7 +220,11 @@ export function saveFormulaLunaBindingDecision(db: Database.Database,
     if (latest?.decisionKey === input.decisionKey
       && latest.contentFingerprint === input.contentFingerprint
       && latest.inputFingerprint === input.inputFingerprint) {
-      return toDecision(latest);
+      const previous = toDecision(latest);
+      // 原声失败、未配置和本机确认无音轨都可能没有 ASR 缓存引用。
+      // 画面阶段身份允许复用，绑定仍须记录本轮原声状态。
+      if (previous?.facts.status === input.facts.status
+        && previous.facts.audio.status === input.facts.audio.status) return previous;
     }
     const revision = (latest?.revision ?? 0) + 1;
     const id = randomUUID();

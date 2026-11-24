@@ -539,7 +539,8 @@ try {
   ]);
   const asrUnconfigured = await fixture.video(soundBatch, 'P11_未配置.mp4', [
     '-f', 'lavfi', '-i', 'color=cyan:s=96x96:r=25:d=9',
-    '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+    '-f', 'lavfi', '-i', 'sine=frequency=640:duration=9',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest',
   ]);
   const invalidSpeech = await fixture.video(soundBatch, 'P12_非法词时.mp4', [
     '-f', 'lavfi', '-i', 'color=magenta:s=96x96:r=25:d=10',

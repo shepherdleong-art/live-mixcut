@@ -76,7 +76,7 @@ function hash(value: unknown): string {
 }
 
 export function formulaLunaSpeech(entry: FormulaSourceSpeechCache | null | undefined,
-  options: { configured: boolean; failed: boolean }): EffectiveBoundarySpeech {
+  options: { configured: boolean; failed: boolean; hasAudio?: boolean }): EffectiveBoundarySpeech {
   if (entry?.status === 'transcribed') {
     return {
       status: 'transcribed',
@@ -90,7 +90,7 @@ export function formulaLunaSpeech(entry: FormulaSourceSpeechCache | null | undef
   if (entry?.status === 'no_speech') {
     return { status: 'no_speech', reference: null, message: '已检查声音，未检测到人声' };
   }
-  if (entry?.status === 'no_audio_stream') {
+  if (entry?.status === 'no_audio_stream' || options.hasAudio === false) {
     return { status: 'no_audio_stream', reference: null, message: '没有音轨，不调用原声识别' };
   }
   if (options.failed) return { status: 'failed', reference: null, message: '原声检查失败，可重试该步骤' };
@@ -299,6 +299,7 @@ function failureDecision(input: FormulaLunaBoundaryInput, message: string,
   const speech = formulaLunaSpeech(input.speechEntry, {
     configured: input.speechConfigured,
     failed: input.speechFailed,
+    hasAudio: input.candidate.media.hasAudio,
   });
   const provider = factsProvider();
   const videoStream = streamTiming ? {
@@ -378,6 +379,7 @@ export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): P
   const speech = formulaLunaSpeech(input.speechEntry, {
     configured: input.speechConfigured,
     failed: input.speechFailed,
+    hasAudio: input.candidate.media.hasAudio,
   });
   let streamTiming: LunaVideoStreamTiming;
   try {
@@ -458,35 +460,52 @@ export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): P
     : [];
   const visualRequired = input.voice.status === 'no'
     && (!strictCommands.valid || (!strictCommands.start || !strictCommands.end));
-  if (input.existingDecision
-    && (input.existingDecision.facts.status === 'complete' || input.existingDecision.facts.status === 'needs_manual')
-    && sameBindingInputs(input, input.existingDecision, streamTiming.durationUs, visualRequired)) {
+  const existing = input.existingDecision;
+  const facts = existing?.facts;
+  const audioChanged = Boolean(facts && speech.status !== 'transcribed' && facts.audio.status !== speech.status);
+  // 旧结果没有原声缓存（失败、待处理或未配置）时，状态变化不改变已完成的视觉请求输入。
+  const refreshLocalAudio = !input.speechEntry && facts?.route === 'non_speech_visual_inset'
+    && ['failed', 'pending', 'unconfigured'].includes(facts.audio.status);
+  if (existing && facts && (facts.status === 'complete' || facts.status === 'needs_manual')
+    && (!audioChanged || refreshLocalAudio)
+    && sameBindingInputs(input, existing, streamTiming.durationUs, visualRequired)) {
+    const decision: LunaMaterialBoundaryDecision = audioChanged ? decideLunaMaterialBoundary({
+      voice: input.voice,
+      plannedLine: input.plannedLine,
+      manualRangeRevision: input.manualRangeRevision,
+      speech,
+      videoStream: facts.cacheIdentity.videoStream,
+      cacheIdentity: facts.cacheIdentity,
+      coarseLocation: facts.coarseLocation,
+      startReview: facts.startReview,
+      endReview: facts.endReview,
+    }) : {
+      kind: 'automatic',
+      status: facts.status,
+      route: facts.route,
+      reviewedRangeUs: facts.reviewedRangeUs,
+      finalRangeUs: facts.finalRangeUs,
+      renderRangeUs: facts.renderRangeUs,
+      facts,
+      pendingReasons: [...facts.pendingReasons],
+      warnings: [...facts.warnings],
+    };
     return {
-      decision: {
-        kind: 'automatic',
-        status: input.existingDecision.facts.status,
-        route: input.existingDecision.facts.route,
-        reviewedRangeUs: input.existingDecision.facts.reviewedRangeUs,
-        finalRangeUs: input.existingDecision.facts.finalRangeUs,
-        renderRangeUs: input.existingDecision.facts.renderRangeUs,
-        facts: input.existingDecision.facts,
-        pendingReasons: [...input.existingDecision.facts.pendingReasons],
-        warnings: [...input.existingDecision.facts.warnings],
-      },
-      decisionKey: input.existingDecision.decisionKey,
-      reused: true,
+      decision,
+      decisionKey: existing.decisionKey,
+      reused: !audioChanged,
       prepared: null,
       coarse: null,
       start: null,
       end: null,
       visualRequired,
       reusedStages: {
-        coarse: input.existingDecision.facts.coarseLocation.status === 'complete'
-          || input.existingDecision.facts.coarseLocation.status === 'pending'
-            && input.existingDecision.facts.coarseLocation.rangeStatus === 'uncertain'
-            && Boolean(input.existingDecision.facts.coarseLocation.rangeUs),
-        start: input.existingDecision.facts.startReview.status === 'complete',
-        end: input.existingDecision.facts.endReview.status === 'complete',
+        coarse: facts.coarseLocation.status === 'complete'
+          || facts.coarseLocation.status === 'pending'
+            && facts.coarseLocation.rangeStatus === 'uncertain'
+            && Boolean(facts.coarseLocation.rangeUs),
+        start: facts.startReview.status === 'complete',
+        end: facts.endReview.status === 'complete',
       },
     };
   }
