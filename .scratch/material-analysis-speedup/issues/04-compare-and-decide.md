@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: pending
+Execution: claimed
 Blocked by: 02, 03
 
 # 04　用同一批素材复测，决定是否继续
