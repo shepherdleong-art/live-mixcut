@@ -447,10 +447,10 @@ function visualDecision(input: DecideLunaMaterialBoundaryInput): LunaMaterialBou
 
 function speechGapDecision(
   input: DecideLunaMaterialBoundaryInput,
-  status: 'needs_evidence' | 'needs_manual' | 'failed',
+  status: 'needs_evidence' | 'needs_manual',
   reason: string,
 ): LunaMaterialBoundaryDecision {
-  const failed = status === 'failed';
+  const failed = input.speech?.status === 'failed';
   const asr: VideoAutomaticBoundaryFacts['asr'] = {
     ...asrFact(input.speech),
     status: input.speech?.status === 'invalid_timestamps' ? 'invalid_timestamps'
@@ -467,7 +467,7 @@ function speechGapDecision(
     reviewedRangeUs: null,
     finalRangeUs: null,
     renderRangeUs: null,
-    pendingReasons: failed ? [] : [reason],
+    pendingReasons: [reason],
     warnings: [],
   }, {
     coarseLocation: input.coarseLocation,
@@ -488,7 +488,7 @@ function plainSpeech(text: string): string {
 function speechDecision(input: DecideLunaMaterialBoundaryInput): LunaMaterialBoundaryDecision {
   const speech = input.speech;
   if (!speech) return speechGapDecision(input, 'needs_evidence', '口播缺少 ASR 结果');
-  if (speech.status === 'failed') return speechGapDecision(input, 'failed', 'ASR 执行失败，不能猜测口播范围');
+  if (speech.status === 'failed') return speechGapDecision(input, 'needs_evidence', '原声识别失败，需补实际台词时间，可重试');
   if (speech.status === 'invalid_timestamps') {
     return speechGapDecision(input, 'needs_evidence', 'ASR 时间戳非法，不能推断口播范围');
   }
@@ -609,6 +609,17 @@ function audioWarning(speech: EffectiveBoundarySpeech | null | undefined): strin
     invalid_timestamps: '声音未确认：ASR 时间戳非法',
   };
   return [messages[speech.status]];
+}
+
+export function refreshVisualBoundaryAudio(facts: VideoAutomaticBoundaryFacts,
+  speech: EffectiveBoundarySpeech): VideoAutomaticBoundaryFacts {
+  const previousWarnings = audioWarning({ status: facts.audio.status });
+  return {
+    ...facts,
+    asr: asrFact(speech),
+    audio: audioFact(speech),
+    warnings: [...audioWarning(speech), ...facts.warnings.filter(warning => !previousWarnings.includes(warning))],
+  };
 }
 
 function commandReference(speech: EffectiveBoundarySpeech | null | undefined): VideoAutomaticBoundaryReference | null {

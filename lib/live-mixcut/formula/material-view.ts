@@ -96,6 +96,7 @@ export interface FormulaMaterialViewSource {
   filename: FormulaMaterialViewFilenameFacts;
   /** 素材表来源（旧表格资料）。 */
   table: FormulaMaterialNoteItem['source']['table'];
+  observation?: { description: string; sellingPoints: string[] };
   stale: boolean;
 }
 
@@ -392,6 +393,9 @@ export function readFormulaMaterialView(db: Database.Database, projectId: string
       speech: note.speech,
       filename,
       table: definition ? note.source.table : null,
+      observation: note.analysis?.sellingPoints ? {
+        description: note.analysis.description, sellingPoints: note.analysis.sellingPoints,
+      } : undefined,
       stale: note.stale,
     };
     skeleton.set(binding.id, source);

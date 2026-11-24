@@ -1,0 +1,232 @@
+{
+  "preflight": {
+    "commit": "df92de6dbf8c0d24409b4165ca0c4b9274894afb",
+    "mode": "live",
+    "materialCount": 8,
+    "machine": {
+      "os": "10.0.19045",
+      "cpu": "12th Gen Intel(R) Core(TM) i7-12700KF",
+      "logicalCpus": 20,
+      "ramBytes": 68545122304,
+      "node": "v22.22.3"
+    },
+    "resolvedModel": "GPT-5-6-Luna-Standard",
+    "visualCapacity": {
+      "source": "provider_declared",
+      "imageLimit": 50,
+      "encodedByteLimit": 20971520,
+      "providerDeclaredImageLimit": 50,
+      "providerDeclaredEncodedByteLimit": null
+    },
+    "seedSha256": "cff34ba1bc3b0c5a22b147bcf82d3efdb0d6fc255e53fd5f317ddaf1992bcbfa"
+  },
+  "summary": {
+    "startedAt": "2026-11-24T07:45:28.983Z",
+    "finishedAt": "2026-11-24T07:50:23.102Z",
+    "postHttpStatus": 200,
+    "firstAutomatic": {
+      "sampleId": "S04",
+      "atMs": 114335.692,
+      "origin": "automatic",
+      "inUs": 1200000,
+      "outUs": 5280000
+    },
+    "batchCompletedMs": 294004.096,
+    "state": "failed",
+    "outcomes": {
+      "usable": 7,
+      "pending": 1,
+      "failed": 0
+    },
+    "requests": {
+      "visionAttempts": 22,
+      "asrAttempts": 6,
+      "retries": {
+        "transient": 1
+      }
+    }
+  },
+  "events": [
+    {
+      "kind": "asr",
+      "startMs": 1026.383,
+      "durationMs": 2084.996,
+      "httpStatus": 200
+    },
+    {
+      "kind": "asr",
+      "startMs": 4382.698,
+      "durationMs": 1864.183,
+      "httpStatus": 200
+    },
+    {
+      "kind": "retry",
+      "startMs": 22407.305,
+      "durationMs": 0.001
+    },
+    {
+      "kind": "vision",
+      "startMs": 21831.598,
+      "durationMs": 19207.652,
+      "httpStatus": 200
+    },
+    {
+      "kind": "vision",
+      "startMs": 22953.265,
+      "durationMs": 22849.463,
+      "httpStatus": 200
+    },
+    {
+      "kind": "vision",
+      "startMs": 22702.273,
+      "durationMs": 24952.581,
+      "httpStatus": 200
+    },
+    {
+      "kind": "vision",
+      "startMs": 30705.571,
+      "durationMs": 19049.44,
+      "httpStatus": 200
+    },
+    {
+      "kind": "vision",
+      "startMs": 60013.053,
+      "durationMs": 15959.66,
+      "httpStatus": 200
+    },
+    {
+      "kind": "vision",
+      "startMs": 72162.023,
+      "durationMs": 23557.657,
+      "httpStatus": 200
+    },
+    {
+      "kind": "vision",
+      "startMs": 86721.722,
+      "durationMs": 21969.082,
+      "httpStatus": 200
+    },
+    {
+      "kind": "vision",
+      "startMs": 88430.093,
+      "durationMs": 23607.202,
+      "httpStatus": 200
+    },
+    {
+      "kind": "vision",
+      "startMs": 89350.394,
+      "durationMs": 24081.296,
+      "httpStatus": 200
+    },
+    {
+      "kind": "vision",
+      "startMs": 95900.84,
+      "durationMs": 27997.352,
+      "httpStatus": 200
+    },
+    {
+      "kind": "vision",
+      "startMs": 123156.667,
+      "durationMs": 22412.799,
+      "httpStatus": 200
+    },
+    {
+      "kind": "vision",
+      "startMs": 120254.947,
+      "durationMs": 26798.452,
+      "httpStatus": 200
+    },
+    {
+      "kind": "vision",
+      "startMs": 123414.923,
+      "durationMs": 27144.798,
+      "httpStatus": 200
+    },
+    {
+      "kind": "vision",
+      "startMs": 130765.365,
+      "durationMs": 21251.324,
+      "httpStatus": 200
+    },
+    {
+      "kind": "asr",
+      "startMs": 152047.386,
+      "durationMs": 2130.211,
+      "httpStatus": 200
+    },
+    {
+      "kind": "vision",
+      "startMs": 149085.927,
+      "durationMs": 20226.33,
+      "httpStatus": 200
+    },
+    {
+      "kind": "asr",
+      "startMs": 169364.381,
+      "durationMs": 1483.588,
+      "httpStatus": 200
+    },
+    {
+      "kind": "vision",
+      "startMs": 158304.405,
+      "durationMs": 19555.518,
+      "httpStatus": 200
+    },
+    {
+      "kind": "vision",
+      "startMs": 158230.049,
+      "durationMs": 19831.466,
+      "httpStatus": 200
+    },
+    {
+      "kind": "vision",
+      "startMs": 156543.941,
+      "durationMs": 21704.642,
+      "httpStatus": 200
+    },
+    {
+      "kind": "asr",
+      "startMs": 177869.748,
+      "durationMs": 1575.521,
+      "httpStatus": 200
+    },
+    {
+      "kind": "asr",
+      "startMs": 178859.663,
+      "durationMs": 2127.682,
+      "httpStatus": 200
+    },
+    {
+      "kind": "vision",
+      "startMs": 173896.189,
+      "durationMs": 19137.109,
+      "httpStatus": 200
+    },
+    {
+      "kind": "vision",
+      "startMs": 190056.27,
+      "durationMs": 29083.974,
+      "httpStatus": 200
+    },
+    {
+      "kind": "vision",
+      "startMs": 264715.901,
+      "durationMs": 29221.906,
+      "httpStatus": 200,
+      "coarseWindowUs": {
+        "startUs": 0,
+        "endUs": 10255000
+      }
+    },
+    {
+      "kind": "vision",
+      "startMs": 273725.327,
+      "durationMs": 20217.679,
+      "coarseWindowUs": {
+        "startUs": 10255000,
+        "endUs": 20325000
+      },
+      "errorType": "LunaStageFailure"
+    }
+  ]
+}

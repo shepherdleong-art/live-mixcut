@@ -132,8 +132,15 @@ function classify(note: FormulaMaterialNoteItem, state: FormulaFrozenBoundary | 
   if (state.version === 'luna_boundary_facts' && state.status === 'complete' && !speechReady(note, state, caches)) {
     return { kind: 'speech_pending', reasons: ['口播按实际原声取段，但当前原声引用不可用或已变化'] };
   }
+  if (note.voiceType === 'unknown') {
+    return { kind: 'voice_unconfirmed', reasons: unique([...(facts?.pendingReasons ?? []), '还不确定是不是对镜口播；确认后按对应规则重算有效片段']) };
+  }
   if (facts) {
-    if (facts.coarseLocation.status !== 'complete') {
+    if (note.voiceType === 'yes' && facts.route === 'speech_asr'
+      && (facts.status === 'needs_evidence' || facts.asr.status === 'failed')) {
+      return { kind: 'speech_pending', reasons: unique([...facts.pendingReasons, '需补实际台词时间后才能按原声取段']) };
+    }
+    if (facts.coarseLocation.status === 'pending' || facts.coarseLocation.status === 'failed') {
       return { kind: 'coarse_pending', reasons: unique([...facts.pendingReasons, '粗定位证据不足，入点和出点都还没法复核']) };
     }
     const startPending = facts.startReview.status === 'pending';
@@ -143,13 +150,6 @@ function classify(note: FormulaMaterialNoteItem, state: FormulaFrozenBoundary | 
     }
     if (startPending) return { kind: 'start_pending', reasons: unique([...facts.pendingReasons, '入点复核还没完成']) };
     if (endPending) return { kind: 'end_pending', reasons: unique([...facts.pendingReasons, '出点复核还没完成']) };
-    // 边界结果因为口播身份不明而停住时，先让剪辑师确认身份，再谈端点。
-    if (facts.bindingInputs.speechType === 'unknown') {
-      return { kind: 'voice_unconfirmed', reasons: unique([...facts.pendingReasons, '还不确定是不是对镜口播；确认后按对应规则重算有效片段']) };
-    }
-  }
-  if (note.voiceType === 'unknown') {
-    return { kind: 'voice_unconfirmed', reasons: ['还不确定是不是对镜口播；确认后按对应规则重算有效片段'] };
   }
   if (state.status === 'needs_manual') {
     return { kind: 'needs_manual', reasons: unique([...state.pendingReasons, '需要人工设定有效片段']) };

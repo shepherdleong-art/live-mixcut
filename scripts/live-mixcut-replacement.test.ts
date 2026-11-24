@@ -95,7 +95,7 @@ try {
     voiceOver: false, voiceType: 'unknown', voiceTypeSource: 'legacy_code', voiceTypeReason: '测试冻结资料',
     plannedLine: binding.voLine, automaticCode: false,
     inScope: true, analysis: null, speech: null, inputFingerprint: 'frozen', stale: false,
-    folders: [], foldersRevision: 0, foldersOrigin: null, classification: null, needsModel: false,
+    folders: [], foldersRevision: 0, foldersOrigin: null, classification: null, needsModel: false, needsVideoObservation: false,
     source: { bindingId: binding.id, assetId: binding.assetId, contentFingerprint: binding.contentFingerprint, filename: binding.sourceName, logicalCode: binding.logicalCode,
       filenameCode: binding.detectedCode, voLine: binding.voLine, wide: binding.wide, wideExperience: binding.wideExperience, table: null },
     profile: { id: `profile-${binding.id}`, revision: 1, inputFingerprint: 'frozen', origin: 'ai', provenance: { basis: 'filename_and_table', visualObservation: false },

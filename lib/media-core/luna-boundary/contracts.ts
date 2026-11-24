@@ -180,6 +180,8 @@ export interface LunaCoarseEvidence {
   cameraSegments: LunaBoundaryObservation[];
   rangeUs: LunaRangeUs | null;
   rangeStatus: 'confident' | 'uncertain' | 'no_usable';
+  /** A validated no-usable window separates the first and last candidates. */
+  continuity?: 'internal_gap';
   inBoundary: LunaBoundaryEdgeObservation;
   outBoundary: LunaBoundaryEdgeObservation;
   limitations: string[];
@@ -280,10 +282,13 @@ export function lunaStageFactReusable(fact: LunaCoarseStageFact | LunaEndpointSt
   if (fact.status === 'complete') return true;
   if (fact.stage === 'coarse') {
     const range = fact.evidence?.rangeUs;
-    return fact.status === 'uncertain'
-      && fact.evidence?.rangeStatus === 'uncertain'
-      && Boolean(range && Number.isSafeInteger(range.startUs) && Number.isSafeInteger(range.endUs)
-        && range.startUs >= 0 && range.endUs > range.startUs && range.endUs <= fact.timing.durationUs);
+    if (fact.status !== 'uncertain' || fact.evidence?.rangeStatus !== 'uncertain') return false;
+    if (fact.evidence.continuity === 'internal_gap' && range === null) {
+      return !fact.failure && Array.isArray(fact.windows) && fact.windows.length >= 3
+        && fact.windows.every(window => window?.response?.raw !== null && window?.response?.raw !== undefined);
+    }
+    return Boolean(range && Number.isSafeInteger(range.startUs) && Number.isSafeInteger(range.endUs)
+      && range.startUs >= 0 && range.endUs > range.startUs && range.endUs <= fact.timing.durationUs);
   }
   return fact.status === 'uncertain'
     && Boolean(fact.evidence && fact.response?.raw !== null && fact.response?.raw !== undefined);

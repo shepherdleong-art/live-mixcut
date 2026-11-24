@@ -8,6 +8,7 @@ import {
   LUNA_ENDPOINT_METHOD, LUNA_ENDPOINT_PROMPT_METHOD, LUNA_PARSER_METHOD,
   lunaCoarseLocationFact,
   lunaReviewStageFact,
+  lunaStageFactReusable,
   type LunaCoarseStageFact,
   type LunaSpeechReference,
 } from '../lib/media-core/luna-boundary/contracts.ts';
@@ -389,6 +390,29 @@ try {
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', longFile,
   ]);
   const longRequests: LunaStageCompletionRequest[] = [];
+  const longResponseOrder: number[] = [];
+  let releaseHead!: () => void;
+  const tailResponded = new Promise<void>(resolve => { releaseHead = resolve; });
+  const readLabel = (value: string) => {
+    const [, id, seconds] = value.match(/^(F\d+) \| 判断用素材相对时间 ([\d.]+)s/) ?? [];
+    assert(id && seconds, value);
+    return { id, time: Number(seconds) };
+  };
+  function coarseReply(request: LunaStageCompletionRequest, usable = true) {
+    const start = readLabel(request.images[0].label);
+    const end = readLabel(request.images.at(-1)!.label);
+    return {
+      raw: {
+        summary: '分段正式展示',
+        cameraSegments: [{ startSec: start.time, endSec: end.time, state: usable ? 'formal' : 'setup',
+          motion: '稳定', evidenceFrames: [start.id, end.id] }],
+        range: { inSec: start.time, outSec: end.time, status: usable ? 'confident' : 'no_usable' },
+        inBoundary: { uncertaintySec: [start.time, start.time], reason: '开头构图成立', evidenceFrames: [start.id] },
+        outBoundary: { uncertaintySec: [end.time, end.time], reason: '末尾构图成立', evidenceFrames: [end.id] },
+      },
+      metadata: { responseModel: provider.model },
+    };
+  }
   let cachedLong: LunaCoarseStageFact | null = null;
   const longStages = createLunaBoundaryStages({
     provider: { ...provider, imageLimit: 50 },
@@ -396,24 +420,20 @@ try {
     complete: async request => {
       longRequests.push(request);
       assert(request.images.length <= 50);
-      const label = (value: string) => {
-        const [, id, seconds] = value.match(/^(F\d+) \| 判断用素材相对时间 ([\d.]+)s/) ?? [];
-        assert(id && seconds, value);
-        return { id, time: Number(seconds) };
-      };
-      const start = label(request.images[0].label);
-      const end = label(request.images.at(-1)!.label);
-      return {
-        raw: {
-          summary: '分段正式展示',
-          cameraSegments: [{ startSec: start.time, endSec: end.time, state: 'formal',
-            motion: '稳定', evidenceFrames: [start.id, end.id] }],
-          range: { inSec: start.time, outSec: end.time, status: 'confident' },
-          inBoundary: { uncertaintySec: [start.time, start.time], reason: '开头构图成立', evidenceFrames: [start.id] },
-          outBoundary: { uncertaintySec: [end.time, end.time], reason: '末尾构图成立', evidenceFrames: [end.id] },
-        },
-        metadata: { responseModel: provider.model },
-      };
+      const start = readLabel(request.images[0].label);
+      if (start.time === 0) {
+        let deadline: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await Promise.race([tailResponded, new Promise<never>((_, reject) => {
+            deadline = setTimeout(() => reject(new Error('the tail window must run while the head window is active')), 5_000);
+          })]);
+        } finally {
+          clearTimeout(deadline);
+        }
+      }
+      longResponseOrder.push(start.time);
+      releaseHead();
+      return coarseReply(request);
     },
   });
   const longPrepared = await longStages.prepareVideo({ filePath: longFile });
@@ -440,11 +460,90 @@ try {
   assert.match(longLabels[0], /0\.000s/);
   assert.match(longLabels.at(-1)!, /19\.600s/);
   assert.deepEqual(longCoarse.evidence?.rangeUs, { startUs: 0, endUs: 19_600_000 });
+  assert.deepEqual(longResponseOrder, [10, 0]);
+  assert.deepEqual(longCoarse.evidence?.cameraSegments.map(segment => segment.startUs), [0, 10_000_000]);
+  assert.deepEqual(longCoarse.evidence?.inBoundary.evidenceFrames, ['F000000']);
+  assert.deepEqual(longCoarse.evidence?.outBoundary.evidenceFrames, ['F000196']);
+  assert.deepEqual(longCoarse.windows?.map(window => window.request.intervalsUs[0].startUs), [0, 10_000_000]);
   assert.equal(longCoarse.windows?.length, 2, 'every request retains its evidence separately');
   assert.equal(longCoarse.provider.capacity.source, 'provider_declared');
   cachedLong = longCoarse;
   assert.equal((await longStages.locateCoarse(longInput)).status, 'complete');
   assert.equal(longRequests.length, 2, 'a completed long clip is reusable as a whole');
+
+  const middleStarted = Promise.withResolvers<void>();
+  const releaseLateWindow = Promise.withResolvers<void>();
+  const requestStarts: number[] = [];
+  let siblingAborted = false;
+  let failFirstWindow = true;
+  let cachedWithGap: LunaCoarseStageFact | null = null;
+  const threeWindowStages = createLunaBoundaryStages({
+    provider: { ...provider, imageLimit: 30 },
+    loadStage: async identity => cachedWithGap?.cacheIdentity?.key === identity.key ? cachedWithGap : null,
+    complete: async request => {
+      const { time } = readLabel(request.images[0].label);
+      requestStarts.push(time);
+      assert(request.images.length <= 30);
+      if (failFirstWindow && time === 0) {
+        await middleStarted.promise;
+        throw new Error('first window fixture HTTP failure');
+      }
+      if (failFirstWindow && time === 6.7) {
+        request.signal?.addEventListener('abort', () => { siblingAborted = true; }, { once: true });
+        middleStarted.resolve();
+        await releaseLateWindow.promise; // Simulate a provider that returns a reply after cancellation.
+      }
+      return coarseReply(request, time !== 6.7);
+    },
+  });
+  const threeWindowInput = { ...longInput, cacheDir: path.join(root, 'cache-three-windows') };
+  const failureWatchdog = setTimeout(() => middleStarted.reject(new Error('middle window never started')), 10_000);
+  try {
+    const failed = await threeWindowStages.locateCoarse(threeWindowInput);
+    assert.equal(failed.status, 'failed');
+    assert.equal(failed.failure?.code, 'provider_failed');
+    assert.match(failed.failure?.message ?? '', /0–6\.7 秒：first window fixture HTTP failure/);
+    assert.deepEqual(requestStarts, [0, 6.7], 'failure prevents later windows from starting');
+    assert.equal(siblingAborted, true);
+    assert.equal(failed.evidence, null);
+    assert.equal(lunaStageFactReusable(failed), false);
+    releaseLateWindow.resolve();
+    await new Promise(resolve => setImmediate(resolve));
+    assert(failed.windows?.every(window => window.response === null), 'late reply may not mutate failure evidence');
+  } finally {
+    clearTimeout(failureWatchdog);
+    releaseLateWindow.resolve();
+  }
+  failFirstWindow = false;
+  requestStarts.length = 0;
+  const withGap = await threeWindowStages.locateCoarse(threeWindowInput);
+  assert.deepEqual(requestStarts, [0, 6.7, 13.5]);
+  assert.equal(withGap.status, 'uncertain');
+  assert.equal(withGap.evidence?.rangeUs, null);
+  assert.deepEqual(withGap.evidence?.cameraSegments.map(segment => segment.state), ['formal', 'setup', 'formal']);
+  assert.deepEqual(withGap.evidence?.inBoundary.evidenceFrames, ['F000000']);
+  assert.deepEqual(withGap.evidence?.outBoundary.evidenceFrames, ['F000196']);
+  assert(withGap.warnings.some(warning => warning.includes('正式画面中间有不可用区段')));
+  const gapFact = lunaCoarseLocationFact(withGap);
+  assert.equal(gapFact.status, 'pending');
+  assert.equal(gapFact.rangeUs, null);
+  assert(withGap.cacheIdentity);
+  assert.equal(gapFact.reference?.cacheKey, withGap.cacheIdentity.key,
+    'an explicit middle gap preserves the three successful windows for inspection');
+  cachedWithGap = withGap;
+  const reusedGap = await threeWindowStages.locateCoarse(threeWindowInput);
+  assert.deepEqual(reusedGap.windows, withGap.windows);
+  assert.deepEqual(requestStarts, [0, 6.7, 13.5], 'the gap is reusable without sending the same requests again');
+
+  const blockedCacheDir = path.join(root, 'blocked-coarse-cache');
+  fs.writeFileSync(blockedCacheDir, 'not a directory');
+  const extractionFailure = await threeWindowStages.locateCoarse({
+    ...threeWindowInput, cacheDir: blockedCacheDir, contentFingerprint: 'cannot-extract-window',
+  });
+  assert.equal(extractionFailure.status, 'failed');
+  assert.match(extractionFailure.failure?.message ?? '', /Luna 粗定位 0–6\.7 秒/);
+  assert.equal(lunaStageFactReusable(extractionFailure), false);
+  assert.deepEqual(requestStarts, [0, 6.7, 13.5], 'a failed extraction sends no window request');
 
   let byteCalls = 0;
   const noBytes = createLunaBoundaryStages({

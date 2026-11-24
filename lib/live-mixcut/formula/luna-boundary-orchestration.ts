@@ -12,7 +12,7 @@ import {
   isCurrentLunaFinalMethod,
 } from '../../media-core/luna-boundary/final-method.ts';
 import {
-  lunaReviewEdgesNeeded,
+  failedLunaEndpointStageFact, lunaReviewEdgesNeeded, waitForLunaStage,
   type LunaBoundaryStages,
 } from '../../media-core/luna-boundary/service.ts';
 import type { LunaPreparedVideo } from '../../media-core/luna-boundary/probe.ts';
@@ -36,6 +36,7 @@ import type {
 } from './material-luna-boundary-store.ts';
 import {
   decideLunaMaterialBoundary,
+  refreshVisualBoundaryAudio,
   type EffectiveBoundaryManualRange,
   type EffectiveBoundarySpeech,
   type EffectiveBoundaryVoice,
@@ -51,22 +52,6 @@ export { formulaLunaAsrEvidenceIdentity, formulaLunaAsrReference, formulaLunaSpe
 export const FORMULA_LUNA_PROJECT_SCOPE_PREFIX = 'project:';
 export const FORMULA_LUNA_FINAL_METHOD = CURRENT_LUNA_FINAL_METHOD;
 
-function waitForStage<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) return Promise.reject(signal.reason);
-  return new Promise<T>((resolve, reject) => {
-    const cleanup = () => signal.removeEventListener('abort', onAbort);
-    const onAbort = () => {
-      cleanup();
-      reject(signal.reason);
-    };
-    signal.addEventListener('abort', onAbort, { once: true });
-    operation.then(
-      value => { cleanup(); resolve(value); },
-      error => { cleanup(); reject(error); },
-    );
-  });
-}
-
 export function formulaLunaProjectTaskScope(projectId: string): string {
   return `${FORMULA_LUNA_PROJECT_SCOPE_PREFIX}${projectId}`;
 }
@@ -76,7 +61,7 @@ function hash(value: unknown): string {
 }
 
 export function formulaLunaSpeech(entry: FormulaSourceSpeechCache | null | undefined,
-  options: { configured: boolean; failed: boolean }): EffectiveBoundarySpeech {
+  options: { configured: boolean; failed: boolean; hasAudio?: boolean }): EffectiveBoundarySpeech {
   if (entry?.status === 'transcribed') {
     return {
       status: 'transcribed',
@@ -90,7 +75,7 @@ export function formulaLunaSpeech(entry: FormulaSourceSpeechCache | null | undef
   if (entry?.status === 'no_speech') {
     return { status: 'no_speech', reference: null, message: '已检查声音，未检测到人声' };
   }
-  if (entry?.status === 'no_audio_stream') {
+  if (entry?.status === 'no_audio_stream' || options.hasAudio === false) {
     return { status: 'no_audio_stream', reference: null, message: '没有音轨，不调用原声识别' };
   }
   if (options.failed) return { status: 'failed', reference: null, message: '原声检查失败，可重试该步骤' };
@@ -274,7 +259,8 @@ export interface FormulaLunaBoundaryInput {
   existingDecision: FormulaLunaBindingDecisionRecord | null;
   cacheDir: string;
   signal: AbortSignal;
-  callStage: <T>(operation: (stageSignal: AbortSignal) => Promise<T>) => Promise<T>;
+  callStage: <T>(operation: (stageSignal: AbortSignal) => Promise<T>,
+    windowSignal?: AbortSignal, onTerminalFailure?: (error: unknown) => void) => Promise<T>;
   assertActive: () => void;
   assertCurrent: () => void;
   cachedStageExists: (fact: FormulaLunaStageFact) => boolean;
@@ -299,6 +285,7 @@ function failureDecision(input: FormulaLunaBoundaryInput, message: string,
   const speech = formulaLunaSpeech(input.speechEntry, {
     configured: input.speechConfigured,
     failed: input.speechFailed,
+    hasAudio: input.candidate.media.hasAudio,
   });
   const provider = factsProvider();
   const videoStream = streamTiming ? {
@@ -378,10 +365,11 @@ export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): P
   const speech = formulaLunaSpeech(input.speechEntry, {
     configured: input.speechConfigured,
     failed: input.speechFailed,
+    hasAudio: input.candidate.media.hasAudio,
   });
   let streamTiming: LunaVideoStreamTiming;
   try {
-    streamTiming = await input.callStage(stageSignal => waitForStage(
+    streamTiming = await input.callStage(stageSignal => waitForLunaStage(
       probeLunaVideoStreamTiming({ filePath: input.filePath, signal: stageSignal }), stageSignal,
     ));
   } catch (error) {
@@ -458,35 +446,43 @@ export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): P
     : [];
   const visualRequired = input.voice.status === 'no'
     && (!strictCommands.valid || (!strictCommands.start || !strictCommands.end));
-  if (input.existingDecision
-    && (input.existingDecision.facts.status === 'complete' || input.existingDecision.facts.status === 'needs_manual')
-    && sameBindingInputs(input, input.existingDecision, streamTiming.durationUs, visualRequired)) {
+  const existing = input.existingDecision;
+  const facts = existing?.facts;
+  const audioChanged = Boolean(facts && speech.status !== 'transcribed' && facts.audio.status !== speech.status);
+  // 旧结果没有原声缓存（失败、待处理或未配置）时，状态变化不改变已完成的视觉请求输入。
+  const refreshLocalAudio = !input.speechEntry && facts?.route === 'non_speech_visual_inset'
+    && ['failed', 'pending', 'unconfigured'].includes(facts.audio.status);
+  if (existing && facts && (facts.status === 'complete' || facts.status === 'needs_manual')
+    && (!audioChanged || refreshLocalAudio)
+    && sameBindingInputs(input, existing, streamTiming.durationUs, visualRequired)) {
+    const currentFacts = audioChanged ? refreshVisualBoundaryAudio(facts, speech) : facts;
+    const decision: LunaMaterialBoundaryDecision = {
+      kind: 'automatic',
+      status: facts.status,
+      route: facts.route,
+      reviewedRangeUs: facts.reviewedRangeUs,
+      finalRangeUs: facts.finalRangeUs,
+      renderRangeUs: facts.renderRangeUs,
+      facts: currentFacts,
+      pendingReasons: [...currentFacts.pendingReasons],
+      warnings: [...currentFacts.warnings],
+    };
     return {
-      decision: {
-        kind: 'automatic',
-        status: input.existingDecision.facts.status,
-        route: input.existingDecision.facts.route,
-        reviewedRangeUs: input.existingDecision.facts.reviewedRangeUs,
-        finalRangeUs: input.existingDecision.facts.finalRangeUs,
-        renderRangeUs: input.existingDecision.facts.renderRangeUs,
-        facts: input.existingDecision.facts,
-        pendingReasons: [...input.existingDecision.facts.pendingReasons],
-        warnings: [...input.existingDecision.facts.warnings],
-      },
-      decisionKey: input.existingDecision.decisionKey,
-      reused: true,
+      decision,
+      decisionKey: existing.decisionKey,
+      reused: !audioChanged,
       prepared: null,
       coarse: null,
       start: null,
       end: null,
       visualRequired,
       reusedStages: {
-        coarse: input.existingDecision.facts.coarseLocation.status === 'complete'
-          || input.existingDecision.facts.coarseLocation.status === 'pending'
-            && input.existingDecision.facts.coarseLocation.rangeStatus === 'uncertain'
-            && Boolean(input.existingDecision.facts.coarseLocation.rangeUs),
-        start: input.existingDecision.facts.startReview.status === 'complete',
-        end: input.existingDecision.facts.endReview.status === 'complete',
+        coarse: facts.coarseLocation.status === 'complete'
+          || facts.coarseLocation.status === 'pending'
+            && facts.coarseLocation.rangeStatus === 'uncertain'
+            && Boolean(facts.coarseLocation.rangeUs),
+        start: facts.startReview.status === 'complete',
+        end: facts.endReview.status === 'complete',
       },
     };
   }
@@ -511,7 +507,7 @@ export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): P
         streamTiming);
     }
     try {
-      prepared = await input.callStage(stageSignal => waitForStage(
+      prepared = await input.callStage(stageSignal => waitForLunaStage(
         input.stages!.prepareVideo({ filePath: input.filePath, signal: stageSignal }), stageSignal,
       ));
       input.signal.throwIfAborted();
@@ -540,7 +536,7 @@ export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): P
     let last: T | null = null;
     try {
       return await input.callStage(async stageSignal => {
-        const fact = await waitForStage(operation(stageSignal), stageSignal);
+        const fact = await waitForLunaStage(operation(stageSignal), stageSignal);
         assertSourceUnchanged();
         last = fact;
         if (retryableRateLimit(fact)) {
@@ -569,10 +565,12 @@ export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): P
     };
     const stages = input.stages;
     const coarse = stages.schedulesCoarseRequests
-      ? await waitForStage(stages.locateCoarse({
+      ? await waitForLunaStage(stages.locateCoarse({
         ...stageInput,
         signal: input.signal,
-        callRequest: operation => input.callStage(stageSignal => waitForStage(operation(stageSignal), stageSignal)),
+        callRequest: (operation, windowSignal, onTerminalFailure) => input.callStage(
+          stageSignal => waitForLunaStage(operation(stageSignal), stageSignal), windowSignal, onTerminalFailure,
+        ),
       }), input.signal)
       : await invokeStage(stageSignal => stages.locateCoarse({ ...stageInput, signal: stageSignal }));
     if (coarse.stage !== 'coarse') throw new Error('Luna 粗定位返回了错误的阶段类型');
@@ -580,27 +578,41 @@ export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): P
     input.signal.throwIfAborted();
     input.assertActive();
     input.assertCurrent();
+    assertSourceUnchanged();
     reusedStages.coarse = input.cachedStageExists(coarseFact);
     input.onStage?.(coarseFact, reusedStages.coarse);
 
     if (coarseFact.evidence?.rangeUs) {
       const coarseRange = coarseFact.evidence.rangeUs;
-      for (const edge of edgesNeeded) {
-        const candidateUs = edge === 'head' ? coarseRange.startUs : coarseRange.endUs;
-        const fact = await invokeStage(stageSignal => input.stages!.reviewEndpoint({
+      // The caller can clean up the binding's frame directory once both workers settle.
+      const reviews = await Promise.allSettled(edgesNeeded.map(async edge => {
+        const reviewInput = {
           ...stageInput,
           edge,
-          candidateUs,
-          signal: stageSignal,
-        }));
+          candidateUs: edge === 'head' ? coarseRange.startUs : coarseRange.endUs,
+        };
+        let fact: LunaEndpointStageFact;
+        try {
+          fact = await invokeStage(stageSignal => stages.reviewEndpoint({ ...reviewInput, signal: stageSignal }));
+        } catch (error) {
+          const failure = error instanceof Error && error.name === 'TimeoutError'
+            ? new Error('Luna 端点复核超时，可重试', { cause: error }) : error;
+          fact = failedLunaEndpointStageFact(reviewInput, stages.provider, failure);
+        }
         input.signal.throwIfAborted();
         input.assertActive();
         input.assertCurrent();
+        assertSourceUnchanged();
         const reused = input.cachedStageExists(fact);
+        input.onStage?.(fact, reused);
+        return { edge, fact, reused };
+      }));
+      for (const review of reviews) {
+        if (review.status === 'rejected') throw review.reason;
+        const { edge, fact, reused } = review.value;
         if (edge === 'head') startFact = fact;
         else endFact = fact;
         reusedStages[edge === 'head' ? 'start' : 'end'] = reused;
-        input.onStage?.(fact, reused);
       }
     }
   }

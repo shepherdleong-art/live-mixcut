@@ -595,7 +595,7 @@ const voiceFailure = decideLunaMaterialBoundary({
   voice: { status: 'yes', source: 'manual' },
   speech: { status: 'failed', message: 'ASR 超时' },
 });
-assert.equal(voiceFailure.status, 'failed');
+assert.equal(voiceFailure.status, 'needs_evidence');
 assert.equal(voiceFailure.facts?.failure?.stage, 'asr');
 assert.equal(voiceFailure.finalRangeUs, null);
 assert.deepEqual(readAutomaticVideoBoundaryFacts({ automaticFacts: voiceFailure.facts }).issues, []);

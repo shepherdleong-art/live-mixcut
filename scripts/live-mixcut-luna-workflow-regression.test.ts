@@ -539,7 +539,8 @@ try {
   ]);
   const asrUnconfigured = await fixture.video(soundBatch, 'P11_未配置.mp4', [
     '-f', 'lavfi', '-i', 'color=cyan:s=96x96:r=25:d=9',
-    '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+    '-f', 'lavfi', '-i', 'sine=frequency=640:duration=9',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest',
   ]);
   const invalidSpeech = await fixture.video(soundBatch, 'P12_非法词时.mp4', [
     '-f', 'lavfi', '-i', 'color=magenta:s=96x96:r=25:d=10',
@@ -1080,10 +1081,14 @@ try {
   clearTimeout(watchdog);
   heldHead.resolve();
   assert.equal(timeoutCalls.head, 1);
-  assert.equal(timeoutCalls.tail, 0, 'a timed-out head review must not continue to the tail stage');
+  assert.equal(timeoutCalls.tail, 1, 'the independent tail review still completes');
   assert.equal(timeoutNotes.run?.state, 'failed');
-  assert.equal(timeoutNotes.items[0].analysis?.boundary?.automaticFacts?.status === 'complete', false);
-  assert(timeoutNotes.run?.errors.some(error => error.stage === 'review' && error.phase === 'finalize'));
+  const timeoutFacts = timeoutNotes.items[0].analysis?.boundary?.automaticFacts;
+  assert.equal(timeoutFacts?.status, 'needs_evidence');
+  assert.equal(timeoutFacts.startReview.reference, null);
+  assert.equal(timeoutFacts.endReview.status, 'complete');
+  assert.ok(timeoutFacts.endReview.reference);
+  assert(timeoutNotes.run?.errors.some(error => error.stage === 'review' && error.phase === 'start_review'));
 
   // T10: a source change after probe must not let stale stage facts land.
   const mutatedBatch = await fixture.batch('T10 source changed');

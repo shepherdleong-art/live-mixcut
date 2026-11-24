@@ -11,7 +11,7 @@ import {
   type LunaCoarseStageFact, type LunaEndpointStageFact, type LunaMotionEvidence,
   type LunaParsedCoarseResponse, type LunaProviderSnapshot, type LunaRequestImage, type LunaResponseMetadata,
   type LunaSpeechReference, type LunaStageBudgetEvidence, type LunaStageCacheIdentity,
-  type LunaStageFailure, type LunaStageRequestEvidence,
+  type LunaStageFailure, type LunaStageRequestEvidence, type LunaStageResponseEvidence,
 } from './contracts.ts';
 import { estimateLunaMotionFromJpeg, LUNA_MOTION_METHOD, type LunaMotionMeasurement } from './motion.ts';
 import { parseLunaCoarseResponse, parseLunaEndpointResponse } from './parsing.ts';
@@ -27,6 +27,8 @@ import { prepareLunaVideo, type LunaPreparedVideo } from './probe.ts';
 const TEMPERATURE = 1;
 const MAX_TOKENS = 8192;
 const MOTION_MAX_GAP_US = 250_000;
+// Bound read-ahead per original. Every request still takes a run-level permit when scheduled.
+const MAX_PENDING_COARSE_WINDOWS = 2;
 
 export interface LunaBoundaryStageProviderInput {
   id: string;
@@ -86,8 +88,8 @@ export interface LunaPreparedStageInput {
 
 export interface LunaCoarseStageInput extends LunaPreparedStageInput {
   /** Apply the caller's timeout and rate-limit handling to each model request. */
-  callRequest?: (operation: (signal: AbortSignal) => Promise<LunaStageCompletionResult>) =>
-    Promise<LunaStageCompletionResult>;
+  callRequest?: <T>(operation: (signal: AbortSignal) => Promise<T>, signal: AbortSignal,
+    onTerminalFailure: (error: unknown) => void) => Promise<T>;
 }
 
 export interface LunaEndpointStageInput extends LunaPreparedStageInput {
@@ -331,10 +333,10 @@ function enforceBudget(budget: LunaStageBudgetEvidence): void {
   }
 }
 
-function splitCoarseImages(images: readonly PackagedImage[], maxBytes: number): PackagedImage[][] {
-  const batches: PackagedImage[][] = [];
+function splitCoarseImages<T extends { encodedBytes: number }>(images: readonly T[], maxBytes: number): T[][] {
+  const batches: T[][] = [];
   let bytes = 0;
-  let batch: PackagedImage[] = [];
+  let batch: T[] = [];
   for (const image of images) {
     if (batch.length && bytes + image.encodedBytes > maxBytes) {
       batches.push(batch);
@@ -346,6 +348,17 @@ function splitCoarseImages(images: readonly PackagedImage[], maxBytes: number): 
   }
   if (batch.length) batches.push(batch);
   return batches;
+}
+
+/** Keep observing late rejections even after the caller leaves on cancellation or expiry. */
+export function waitForLunaStage<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const cleanup = () => signal.removeEventListener('abort', onAbort);
+    const onAbort = () => { cleanup(); reject(signal.reason); };
+    signal.addEventListener('abort', onAbort, { once: true });
+    operation.then(value => { cleanup(); resolve(value); }, error => { cleanup(); reject(error); });
+    if (signal.aborted) onAbort();
+  });
 }
 
 function mergeCoarseWindows(windows: readonly LunaParsedCoarseResponse[]): LunaParsedCoarseResponse {
@@ -370,6 +383,7 @@ function mergeCoarseWindows(windows: readonly LunaParsedCoarseResponse[]): LunaP
       cameraSegments: observations.flatMap(window => window.cameraSegments),
       rangeUs,
       rangeStatus,
+      ...(hasGap ? { continuity: 'internal_gap' } : {}),
       inBoundary: head.inBoundary,
       outBoundary: tail.outBoundary,
       limitations: [...new Set(observations.flatMap(window => window.limitations))],
@@ -582,6 +596,32 @@ async function motionEvidence(frames: readonly LunaSelectedFrame[], fileByFrame:
   return output;
 }
 
+export function failedLunaEndpointStageFact(
+  input: LunaEndpointStageInput, provider: LunaProviderSnapshot, error: unknown,
+  request: LunaStageRequestEvidence | null = null, cacheIdentity: LunaStageCacheIdentity | null = null,
+  response: LunaStageResponseEvidence | null = null,
+): LunaEndpointStageFact {
+  return {
+    stage: input.edge === 'head' ? 'head_review' : 'end_review',
+    edge: input.edge,
+    method: LUNA_ENDPOINT_METHOD,
+    status: 'failed',
+    timing: input.prepared.timing,
+    provider,
+    candidateUs: input.candidateUs,
+    inspectedIntervalsUs: [],
+    windowUs: null,
+    evidence: null,
+    motion: [],
+    request,
+    response,
+    warnings: [],
+    corrections: [],
+    failure: stageFailure(error, 'provider_failed'),
+    cacheIdentity,
+  };
+}
+
 export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): LunaBoundaryStages {
   const provider = normalizedProvider(runtime.provider, runtime);
 
@@ -602,28 +642,6 @@ export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): Lun
     cacheIdentity,
   });
 
-  const failedEndpoint = (input: LunaEndpointStageInput, error: unknown,
-    request: LunaStageRequestEvidence | null, cacheIdentity: LunaStageCacheIdentity | null,
-    response: { raw: unknown; metadata: LunaResponseMetadata } | null = null): LunaEndpointStageFact => ({
-    stage: input.edge === 'head' ? 'head_review' : 'end_review',
-    edge: input.edge,
-    method: LUNA_ENDPOINT_METHOD,
-    status: 'failed',
-    timing: input.prepared.timing,
-    provider,
-    candidateUs: input.candidateUs,
-    inspectedIntervalsUs: [],
-    windowUs: null,
-    evidence: null,
-    motion: [],
-    request,
-    response,
-    warnings: [],
-    corrections: [],
-    failure: stageFailure(error, 'provider_failed'),
-    cacheIdentity,
-  });
-
   return {
     provider,
     maxImages: provider.capacity.imageLimit,
@@ -632,13 +650,18 @@ export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): Lun
     prepareVideo: async input => prepareLunaVideo(input),
 
     locateCoarse: async input => {
-      let request: LunaStageRequestEvidence | null = null;
       let identity: LunaStageCacheIdentity | null = null;
-      let response: { raw: unknown; metadata: LunaResponseMetadata } | null = null;
-      const windows: NonNullable<LunaCoarseStageFact['windows']> = [];
+      type WindowTrace = NonNullable<LunaCoarseStageFact['windows']>[number];
+      const windows: WindowTrace[] = [];
+      const pending = new Set<Promise<void>>();
+      const cancelWindows = new AbortController();
+      const windowSignal = input.signal
+        ? AbortSignal.any([input.signal, cancelWindows.signal]) : cancelWindows.signal;
+      const failed: { window?: WindowTrace } = {};
+      let windowed = false;
       const directory = path.join(input.cacheDir, 'luna-coarse');
       try {
-        input.signal?.throwIfAborted();
+        windowSignal.throwIfAborted();
         await assertProvider(runtime);
         assertSourceUnchanged(input.prepared);
         const durationUs = input.prepared.timing.durationUs;
@@ -661,25 +684,40 @@ export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): Lun
           const cached = await runtime.loadStage?.(key);
           if (cached?.stage !== 'coarse' || !lunaStageFactReusable(cached)
             || cached.cacheIdentity?.key !== key.key || cached.cacheIdentity.method !== key.method) return null;
-          input.signal?.throwIfAborted();
+          windowSignal.throwIfAborted();
           assertSourceUnchanged(input.prepared);
           return { ...cached, cacheIdentity: key };
         };
-        let windowed = frames.length > groupSize;
+        windowed = frames.length > groupSize;
         identity = makeIdentity(windowed);
         const cached = await readCache(identity);
         if (cached) return cached;
 
         const observations: LunaParsedCoarseResponse[] = [];
+        let nextWindow = 0;
         for (let offset = 0; offset < frames.length; offset += groupSize) {
+          if (pending.size >= MAX_PENDING_COARSE_WINDOWS) await Promise.race(pending);
+          windowSignal.throwIfAborted();
           const group = frames.slice(offset, offset + groupSize);
-          const files = await extractFrames({
-            filePath: input.prepared.source.path,
-            frames: group,
-            directory: frames.length > groupSize ? path.join(directory, String(offset)) : directory,
-            signal: input.signal,
-          });
-          const batches = splitCoarseImages(packageImages(group, files, input.signal), encodedByteLimit);
+          let batches: Array<Array<{ frame: LunaSelectedFrame; file: string; encodedBytes: number }>>;
+          try {
+            const files = await extractFrames({
+              filePath: input.prepared.source.path,
+              frames: group,
+              directory: frames.length > groupSize ? path.join(directory, String(offset)) : directory,
+              signal: windowSignal,
+            });
+            batches = splitCoarseImages(group.map((frame, index) => ({
+              frame, file: files[index], encodedBytes: fs.statSync(files[index]).size,
+            })), encodedByteLimit);
+          } catch (error) {
+            windowSignal.throwIfAborted();
+            const startUs = offset === 0 ? 0 : frames[offset].timeUs;
+            const endUs = frames[offset + group.length]?.timeUs ?? durationUs;
+            const failure = stageFailure(error, 'frame_extraction_failed');
+            throw new StageFailure(failure.code,
+              `Luna 粗定位 ${startUs / 1_000_000}–${endUs / 1_000_000} 秒：${failure.message}`);
+          }
           if (!windowed && batches.length > 1) {
             windowed = true;
             identity = makeIdentity(true);
@@ -687,13 +725,16 @@ export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): Lun
             if (cachedWindowed) return cachedWindowed;
           }
           let batchOffset = offset;
-          for (const images of batches) {
+          for (const batch of batches) {
+            if (pending.size >= MAX_PENDING_COARSE_WINDOWS) await Promise.race(pending);
+            windowSignal.throwIfAborted();
+            const windowIndex = nextWindow++;
             const span = {
               startUs: batchOffset === 0 ? 0 : frames[batchOffset].timeUs,
-              endUs: frames[batchOffset + images.length]?.timeUs ?? durationUs,
+              endUs: frames[batchOffset + batch.length]?.timeUs ?? durationUs,
             };
-            batchOffset += images.length;
-            const promptFrames = images.map(image => image.frame);
+            batchOffset += batch.length;
+            const promptFrames = batch.map(image => image.frame);
             const userPrompt = buildLunaCoarsePrompt({
               durationUs,
               frames: promptFrames,
@@ -702,26 +743,39 @@ export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): Lun
               sourceName: input.sourceName,
               logicalCode: input.logicalCode,
             });
-            const trace: NonNullable<LunaCoarseStageFact['windows']>[number] = {
-              request: requestEvidence({
-                method: identity.methods.prompt,
-                systemPrompt: LUNA_BOUNDARY_SYSTEM_PROMPT,
-                userPrompt,
-                images,
-                intervalsUs: [span],
-                provider,
-              }),
-              response: null,
+            const promptMethod = identity.methods.prompt;
+            const failWindow = (error: unknown) => {
+              if (windowSignal.aborted) return;
+              failed.window = windows[windowIndex];
+              const failure = stageFailure(error, 'provider_failed');
+              cancelWindows.abort(windowed ? new StageFailure(failure.code,
+                `Luna 粗定位 ${span.startUs / 1_000_000}–${span.endUs / 1_000_000} 秒：${failure.message}`) : error);
             };
-            request = trace.request;
-            response = null;
-            if (windowed) windows.push(trace);
-            enforceBudget(trace.request.budget);
-            const complete = async (signal?: AbortSignal) => {
-              signal?.throwIfAborted();
-              await assertProvider(runtime);
-              assertSourceUnchanged(input.prepared);
-              return runtime.complete({
+            const complete = async (requestSignal: AbortSignal) => {
+              const signal = requestSignal === windowSignal ? windowSignal
+                : AbortSignal.any([requestSignal, windowSignal]);
+              signal.throwIfAborted();
+              let images: PackagedImage[];
+              let trace: WindowTrace;
+              try {
+                // Queued windows keep file paths and sizes only. Read each batch after its permit.
+                images = packageImages(promptFrames, batch.map(image => image.file), signal);
+                trace = windows[windowIndex] ??= {
+                  request: requestEvidence({
+                    method: promptMethod, systemPrompt: LUNA_BOUNDARY_SYSTEM_PROMPT, userPrompt,
+                    images, intervalsUs: [span], provider,
+                  }),
+                  response: null,
+                };
+                enforceBudget(trace.request.budget);
+                await assertProvider(runtime);
+                signal.throwIfAborted();
+                assertSourceUnchanged(input.prepared);
+              } catch (error) {
+                if (!signal.aborted) failWindow(error);
+                throw error;
+              }
+              const completion = await runtime.complete({
                 stage: 'coarse',
                 systemPrompt: trace.request.systemPrompt,
                 userPrompt,
@@ -735,24 +789,39 @@ export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): Lun
                 signal,
                 preserveImageBytes: true,
               });
+              signal.throwIfAborted();
+              try {
+                trace.response = { raw: completion.raw, metadata: responseMetadata(completion.metadata, provider) };
+                assertResponseIdentity(trace.response.metadata, provider);
+                assertSourceUnchanged(input.prepared);
+                const parsed = parseLunaCoarseResponse(completion.raw, {
+                  durationUs, frames: promptFrames, windowUs: windowed ? span : undefined,
+                });
+                if (parsed.failure) throw new StageFailure(parsed.failure.code, parsed.failure.message);
+                return parsed;
+              } catch (error) {
+                failWindow(error);
+                throw error;
+              }
             };
-            const completion = await (input.callRequest ? input.callRequest(complete) : complete(input.signal));
-            input.signal?.throwIfAborted();
-            response = { raw: completion.raw, metadata: responseMetadata(completion.metadata, provider) };
-            trace.response = response;
-            assertResponseIdentity(response.metadata, provider);
-            assertSourceUnchanged(input.prepared);
-            const parsed = parseLunaCoarseResponse(completion.raw, {
-              durationUs, frames: promptFrames, windowUs: windowed ? span : undefined,
-            });
-            if (parsed.failure) {
-              throw new StageFailure(parsed.failure.code, windowed
-                ? `Luna 粗定位 ${span.startUs / 1_000_000}–${span.endUs / 1_000_000} 秒：${parsed.failure.message}`
-                : parsed.failure.message);
-            }
-            observations.push(parsed);
+            const runWindow = async () => {
+              try {
+                const parsed = await waitForLunaStage(input.callRequest
+                  ? input.callRequest(complete, windowSignal, failWindow)
+                  : complete(windowSignal), windowSignal);
+                windowSignal.throwIfAborted();
+                observations[windowIndex] = parsed;
+              } catch (error) {
+                failWindow(error);
+              }
+            };
+            const running = runWindow().finally(() => pending.delete(running));
+            pending.add(running);
           }
         }
+        await Promise.all(pending);
+        windowSignal.throwIfAborted();
+        assertSourceUnchanged(input.prepared);
         const parsed = windowed ? mergeCoarseWindows(observations) : observations[0];
         return {
           stage: 'coarse',
@@ -761,8 +830,8 @@ export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): Lun
           timing: input.prepared.timing,
           provider,
           evidence: parsed.evidence,
-          request: windowed ? null : request,
-          response: windowed ? null : response,
+          request: windowed ? null : windows[0].request,
+          response: windowed ? null : windows[0].response,
           ...(windowed ? { windows } : {}),
           warnings: parsed.warnings,
           corrections: parsed.corrections,
@@ -770,13 +839,17 @@ export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): Lun
           cacheIdentity: identity,
         };
       } catch (error) {
-        if (isAbort(error)) {
+        cancelWindows.abort(error);
+        await Promise.all(pending);
+        const cause = windowSignal.reason;
+        if (isAbort(cause) || (input.signal?.aborted && cause === input.signal.reason)) {
           fs.rmSync(directory, { recursive: true, force: true });
-          throw error;
+          throw cause;
         }
+        const trace = failed.window;
         return {
-          ...failedCoarse(input.prepared, error, request, identity, response),
-          ...(windows.length ? { windows } : {}),
+          ...failedCoarse(input.prepared, cause, trace?.request ?? null, identity, trace?.response ?? null),
+          ...(windowed && windows.length ? { windows: windows.filter(Boolean) } : {}),
         };
       }
     },
@@ -939,7 +1012,7 @@ export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): Lun
           fs.rmSync(directory, { recursive: true, force: true });
           throw error;
         }
-        const failed = failedEndpoint(input, error, request, identity, response);
+        const failed = failedLunaEndpointStageFact(input, provider, error, request, identity, response);
         failed.inspectedIntervalsUs = intervals;
         failed.windowUs = intervals.length ? {
           startUs: intervals[0].startUs, endUs: intervals.at(-1)!.endUs,

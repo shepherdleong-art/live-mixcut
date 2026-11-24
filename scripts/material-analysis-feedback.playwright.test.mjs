@@ -189,8 +189,10 @@ try {
   await expect.poll(async () => (await notes()).items.find(item => item.sourceName === successName)?.analysis?.id ?? null,
     { timeout: 20_000 }).not.toBeNull();
   await expect.poll(() => failureStarted, { timeout: 20_000 }).toBe(true);
-  await expect(statusProgress).toContainText('1 / 2');
-  await expect(statusProgress.getByRole('progressbar', { name: '素材资料' })).toHaveJSProperty('value', 1);
+  const reviewProgress = statusProgress.getByRole('progressbar', { name: '有效片段复核' });
+  await expect(statusProgress).toContainText('本次范围 2 段');
+  await expect(reviewProgress).toHaveJSProperty('value', 1);
+  await expect(reviewProgress).toHaveJSProperty('max', 1);
   await statusProgress.getByText('各阶段进度').click();
   await expect(statusProgress.getByText('画面分析', { exact: true })).toBeVisible();
   await page.screenshot({ path: path.join(evidence, 'status-analysis-running.png') });
@@ -211,7 +213,8 @@ try {
     .toHaveText('画面分析未完成');
 
   await statusMenu.click();
-  await expect(statusProgress).toContainText('1 / 2');
+  await expect(statusProgress).toContainText('本次范围 2 段');
+  await expect(reviewProgress).toHaveJSProperty('value', 1);
 
   // 资料可能已从缓存全部回填，进度仍应显示有效片段复核的实际处理量。
   const progressUrl = url => url.pathname.endsWith('/formula/material-notes') && url.searchParams.get('progress') === '1';
@@ -224,7 +227,6 @@ try {
     }
     await route.fulfill({ response, json: snapshot });
   });
-  const reviewProgress = statusProgress.getByRole('progressbar', { name: '有效片段复核' });
   await expect(reviewProgress).toHaveJSProperty('value', 1);
   await expect(reviewProgress).toHaveJSProperty('max', 2);
   await page.unroute(progressUrl);

@@ -217,9 +217,10 @@ export function saveFormulaLunaBindingDecision(db: Database.Database,
     const latest = db.prepare(`SELECT * FROM live_mixcut_formula_luna_binding_decisions
       WHERE collectionId=? AND bindingId=? ORDER BY revision DESC LIMIT 1`)
       .get(input.collectionId, input.bindingId) as DecisionRow | undefined;
+    const factsJson = JSON.stringify(input.facts);
     if (latest?.decisionKey === input.decisionKey
       && latest.contentFingerprint === input.contentFingerprint
-      && latest.inputFingerprint === input.inputFingerprint) {
+      && latest.inputFingerprint === input.inputFingerprint && latest.factsJson === factsJson) {
       return toDecision(latest);
     }
     const revision = (latest?.revision ?? 0) + 1;
@@ -228,11 +229,11 @@ export function saveFormulaLunaBindingDecision(db: Database.Database,
     db.prepare(`INSERT INTO live_mixcut_formula_luna_binding_decisions
       (id,collectionId,bindingId,contentFingerprint,inputFingerprint,revision,decisionKey,factsJson,analysisId,createdAt)
       VALUES (?,?,?,?,?,?,?,?,?,?)`).run(id, input.collectionId, input.bindingId, input.contentFingerprint,
-      input.inputFingerprint, revision, input.decisionKey, JSON.stringify(input.facts), input.analysisId, createdAt);
+      input.inputFingerprint, revision, input.decisionKey, factsJson, input.analysisId, createdAt);
     bumpFormulaCollectionRevision(db, input.collectionId, new Date(createdAt));
     return toDecision({ id, collectionId: input.collectionId, bindingId: input.bindingId,
       contentFingerprint: input.contentFingerprint, inputFingerprint: input.inputFingerprint,
-      revision, decisionKey: input.decisionKey, factsJson: JSON.stringify(input.facts),
+      revision, decisionKey: input.decisionKey, factsJson,
       analysisId: input.analysisId, createdAt });
   }).immediate();
 }
