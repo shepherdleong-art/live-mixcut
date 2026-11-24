@@ -173,6 +173,15 @@ async function checkSpeechTimeoutRoutes() {
     const readiness = readFormulaMaterialReadiness(db, 'p', batchId);
     assert.equal(readiness.assets.find(asset => asset.assetId === speech.assetId)?.kind, 'speech_pending');
     assert.equal(readiness.assets.find(asset => asset.assetId === unknown.assetId)?.label, '口播身份待确认');
+    await saveFormulaMaterialDetails(db, 'p', batchId, {
+      assetId: unknown.assetId, voiceOver: { expectedRevision: 0, value: false },
+    });
+    await saveFormulaMaterialDetails(db, 'p', batchId, {
+      assetId: speech.assetId, voiceOver: { expectedRevision: 1, value: false },
+    });
+    const corrected = readFormulaMaterialReadiness(db, 'p', batchId);
+    assert.notEqual(corrected.assets.find(asset => asset.assetId === unknown.assetId)?.kind, 'voice_unconfirmed');
+    assert.notEqual(corrected.assets.find(asset => asset.assetId === speech.assetId)?.kind, 'speech_pending');
   } finally {
     globalThis.fetch = originalFetch;
     delete process.env.FINAL_EDIT_ALIGNMENT_BASE_URL;
