@@ -6,10 +6,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 import Database from 'better-sqlite3';
 import { seedLiveMixcutProjects } from './live-mixcut-test-helpers.ts';
 import { fixtureStages, type StagePlan } from './luna-workflow-stage-fixture.ts';
+import { createLunaBoundaryStages, type LunaStageCompletionRequest } from '../lib/media-core/luna-boundary/service.ts';
 
 const US = 1_000_000;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'formula-analysis-ready-'));
-process.env.CREATIVE_STUDIO_DATA_ROOT = root;
+process.env.LIVE_MIXCUT_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
 delete process.env.CREATIVE_STUDIO_VOLC_ASR_API_KEY;
 delete process.env.FINAL_EDIT_ALIGNMENT_BASE_URL;
@@ -20,9 +21,9 @@ const { runFfmpeg } = await import('../lib/ffmpeg.ts');
 const { checkBatchProductionReadiness } = await import('../lib/live-mixcut/readiness.ts');
 const { schemaUpgradeRuntimePaths } = await import('../lib/schema-upgrade/runtime.ts');
 const { createBatchProduction } = await import('../lib/live-mixcut/versions.ts');
-const { registerManagedCopy } = await import('../lib/live-mixcut/media-catalog.ts');
+const { listAssetSources, registerManagedCopy, resolveSourceFilePath } = await import('../lib/live-mixcut/media-catalog.ts');
 const { registerFormulaAssetBinding } = await import('../lib/live-mixcut/formula/material-bindings.ts');
-const { readFormulaMaterialNotes, readFormulaMaterialProgress, organizeFormulaMaterialNotes } =
+const { cancelFormulaMaterialAnalysis, readFormulaMaterialNotes, readFormulaMaterialProgress, organizeFormulaMaterialNotes } =
   await import('../lib/live-mixcut/formula/material-notes.ts');
 const { readFormulaMaterialReadiness } = await import('../lib/live-mixcut/formula/material-readiness.ts');
 const { saveFormulaMaterialDetails } = await import('../lib/live-mixcut/formula/material-details.ts');
@@ -32,9 +33,9 @@ const { VIDEO_BOUNDARY_ANALYSIS_METHOD } = await import('../lib/media-core/adapt
 
 const newBatch = (name: string) => createBatchProduction(db, 'p', name, undefined, { planningMode: 'formula' });
 const readNotes = (batchId: string) => readFormulaMaterialNotes(db, 'p', batchId);
-async function importVideo(batchId: string, filename: string, color: string, audio = false) {
+async function importVideo(batchId: string, filename: string, color: string, audio = false, duration = 5) {
   const file = path.join(root, filename);
-  await runFfmpeg(['-f', 'lavfi', '-i', `color=${color}:s=64x64:r=25:d=5`,
+  await runFfmpeg(['-f', 'lavfi', '-i', `color=${color}:s=64x64:r=25:d=${duration}`,
     ...(audio ? ['-f', 'lavfi', '-i', 'sine=frequency=440:duration=5', '-c:a', 'aac', '-shortest'] : []),
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', file]);
   const assetId = await registerManagedCopy(db, 'p', { sourcePath: file });
@@ -55,6 +56,213 @@ const model = {
 const visualPlan: StagePlan = {
   coarse: { startUs: 0, endUs: 4 * US }, head: { endpointUs: 0 }, tail: { endpointUs: 4 * US },
 };
+
+const coarseProvider = {
+  id: 'mixed-luna', name: 'Mixed Luna fixture', model: 'mixed-luna/1', executionScope: 'fixture', imageLimit: 50,
+};
+
+function fixedLunaReply(request: LunaStageCompletionRequest) {
+  const label = (value: string) => {
+    const [, id, seconds] = value.match(/^(F\d+) \| 判断用素材相对时间 ([\d.]+)s/) ?? [];
+    assert(id && seconds, value);
+    return { id, seconds: Number(seconds) };
+  };
+  const first = label(request.images[0].label);
+  const last = label(request.images.at(-1)!.label);
+  const head = request.stage === 'head_review';
+  const edge = head ? first : last;
+  return {
+    raw: request.stage === 'coarse' ? {
+      summary: '固定粗定位',
+      cameraSegments: [{ startSec: first.seconds, endSec: last.seconds, state: 'formal',
+        motion: '平稳', evidenceFrames: [first.id, last.id] }],
+      range: { inSec: first.seconds, outSec: last.seconds, status: 'confident' },
+      inBoundary: { uncertaintySec: [first.seconds, first.seconds], reason: '正式起幅', evidenceFrames: [first.id] },
+      outBoundary: { uncertaintySec: [last.seconds, last.seconds], reason: '正式落幅', evidenceFrames: [last.id] },
+      limitations: [],
+    } : {
+      summary: '固定端点复核', observations: [], limitations: [],
+      boundary: {
+        timeSec: edge.seconds, uncertaintySec: [edge.seconds, edge.seconds], decision: head ? 'keep_edge' : 'trim',
+        reason: '可核对正式画面边界', beforeEvidence: '画面稳定', afterEvidence: '可见该端画面',
+        evidenceFrames: [edge.id], riskOfDiscardingFormal: '保留构图',
+      },
+    },
+    metadata: { responseModel: coarseProvider.model },
+  };
+}
+
+async function checkCoarseWindowsShareRunCapacity() {
+  const batchId = newBatch('长素材粗定位共享模型名额');
+  const short = await importVideo(batchId, 'P31_short.mp4', 'olive');
+  const long = await importVideo(batchId, 'P32_long.mp4', 'navy', false, 20);
+  const slow = await importVideo(batchId, 'P33_slow.mp4', 'teal');
+  const headStarted = Promise.withResolvers<void>();
+  const tailQueued = Promise.withResolvers<void>();
+  const releaseShortTail = Promise.withResolvers<void>();
+  const bothWindowsStarted = Promise.withResolvers<void>();
+  const releaseSlow = Promise.withResolvers<void>();
+  const active = new Set<string>();
+  let peak = 0;
+  let mixed: string[] = [];
+  const longFrameCounts: number[] = [];
+  const responseOrder: string[] = [];
+  const measured = async <T>(name: string, operation: () => Promise<T>) => {
+    active.add(name);
+    peak = Math.max(peak, active.size);
+    try { return await operation(); } finally { active.delete(name); }
+  };
+  const service = createLunaBoundaryStages({
+    provider: coarseProvider,
+    complete: request => {
+      const source = [short, long, slow].find(row => request.userPrompt.includes(row.sourceName))!;
+      if (source.id === long.id && request.stage === 'coarse') {
+        const firstWindow = request.images[0].label.startsWith('F000000 ');
+        const name = firstWindow ? 'long head coarse' : 'long tail coarse';
+        return measured(name, async () => {
+          longFrameCounts.push(request.images.length);
+          if (firstWindow) {
+            await bothWindowsStarted.promise;
+          } else {
+            mixed = [...active].sort();
+            bothWindowsStarted.resolve();
+            releaseSlow.resolve();
+          }
+          responseOrder.push(name);
+          return fixedLunaReply(request);
+        });
+      }
+      return measured(`${source.sourceName} ${request.stage}`, async () => {
+        if (source.id === short.id && request.stage === 'head_review') {
+          headStarted.resolve();
+          await bothWindowsStarted.promise;
+        }
+        if (source.id === short.id && request.stage === 'end_review') await releaseShortTail.promise;
+        return fixedLunaReply(request);
+      });
+    },
+  });
+  let scheduledLongWindows = 0;
+  const stages = {
+    ...service,
+    locateCoarse: (input: Parameters<typeof service.locateCoarse>[0]) => service.locateCoarse({
+      ...input,
+      callRequest: (operation, signal, onTerminalFailure) => {
+        if (input.sourceName === long.sourceName && ++scheduledLongWindows === 2) tailQueued.resolve();
+        return input.callRequest!(operation, signal, onTerminalFailure);
+      },
+    }),
+  };
+  const timeout = setTimeout(() => {
+    headStarted.resolve();
+    releaseShortTail.resolve();
+    bothWindowsStarted.resolve();
+    releaseSlow.resolve();
+  }, 15_000);
+  const running = organizeFormulaMaterialNotes(db, 'p', batchId, {
+    expectedRevision: readNotes(batchId).revision, bindingIds: [short.id, long.id, slow.id],
+    lunaBoundary: { stages },
+  }, {
+    ...model,
+    analyze: input => measured(input.sourceName ?? input.assetId, async () => {
+      if (input.assetId === slow.assetId) await releaseSlow.promise;
+      if (input.assetId === long.assetId) await headStarted.promise;
+      return model.analyze();
+    }),
+  });
+  try {
+    await Promise.race([tailQueued.promise, running.then(() => assert.fail('second coarse window must be scheduled'))]);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual([...active].sort(), ['P31_short.mp4 end_review', 'P31_short.mp4 head_review', 'P33_slow.mp4',
+      'long head coarse'], 'a fifth request waits until a shared permit is released');
+    releaseShortTail.resolve();
+    const notes = await running;
+    assert.equal(notes.run?.state, 'completed', JSON.stringify(notes.run?.errors));
+    assert.equal(notes.run?.succeeded, 3);
+    assert.equal(peak, 4, 'coarse windows, endpoint reviews and picture requests share the run cap');
+    assert.deepEqual(mixed, ['P31_short.mp4 head_review', 'P33_slow.mp4', 'long head coarse', 'long tail coarse']);
+    assert.deepEqual(longFrameCounts, [40, 40]);
+    assert.deepEqual(responseOrder, ['long tail coarse', 'long head coarse']);
+    const facts = notes.items.find(item => item.bindingId === long.id)?.analysis?.boundary?.automaticFacts;
+    assert.deepEqual(facts?.coarseLocation.rangeUs, { startUs: 0, endUs: 19_960_000 });
+    assert.deepEqual(facts?.finalRangeUs, { startUs: US, endUs: 18_960_000 });
+    const material = readFormulaMaterialView(db, 'p', batchId).items.find(item => item.assetId === long.assetId);
+    assert.deepEqual([material?.usableInUs, material?.usableOutUs], [US, 18_960_000]);
+  } finally {
+    clearTimeout(timeout);
+    releaseShortTail.resolve();
+    bothWindowsStarted.resolve();
+    releaseSlow.resolve();
+    await running;
+  }
+}
+
+async function checkCoarseWindowLateResults(mode: 'failed' | 'stopped' | 'mutated', color: string) {
+  const batchId = newBatch(`长素材窗口迟到结果-${mode}`);
+  const long = await importVideo(batchId, `P34_long_${mode}.mp4`, color, false, 20);
+  const bothStarted = Promise.withResolvers<void>();
+  const headReply = Promise.withResolvers<void>();
+  const tailReply = Promise.withResolvers<void>();
+  const lateReply = Promise.withResolvers<void>();
+  let requests = 0;
+  let tailAborted = false;
+  const stages = createLunaBoundaryStages({
+    provider: coarseProvider,
+    complete: async request => {
+      assert.equal(request.stage, 'coarse');
+      const head = request.images[0].label.startsWith('F000000 ');
+      requests += 1;
+      if (requests === 2) bothStarted.resolve();
+      if (head) {
+        await headReply.promise;
+        if (mode === 'failed') return { ...fixedLunaReply(request), raw: null };
+      } else {
+        request.signal?.addEventListener('abort', () => { tailAborted = true; }, { once: true });
+        await tailReply.promise;
+        lateReply.resolve();
+      }
+      return fixedLunaReply(request);
+    },
+  });
+  const running = organizeFormulaMaterialNotes(db, 'p', batchId, {
+    expectedRevision: readNotes(batchId).revision, bindingIds: [long.id],
+    lunaBoundary: { stages },
+  }, model);
+  try {
+    await Promise.race([bothStarted.promise, running.then(() => assert.fail('both coarse requests must start')),
+      delay(15_000, undefined, { ref: false }).then(() => assert.fail('timed out waiting for both coarse requests'))]);
+    if (mode === 'stopped') {
+      const notes = readNotes(batchId);
+      cancelFormulaMaterialAnalysis(db, 'p', batchId, { expectedRevision: notes.revision, runId: notes.run!.id });
+    } else if (mode === 'mutated') {
+      const [original] = listAssetSources(db, long.assetId);
+      fs.appendFileSync(resolveSourceFilePath(original.locationJson), Buffer.from('mutated fixture'));
+    }
+    headReply.resolve();
+    const result = await Promise.race([running,
+      delay(10_000, undefined, { ref: false }).then(() => assert.fail('the late sibling must not block the batch'))]);
+    assert.equal(result.run?.state, mode === 'stopped' ? 'cancelled' : 'failed');
+    assert(tailAborted);
+    if (mode === 'failed') {
+      assert(result.run?.errors.some(error => error.phase === 'coarse'
+        && /0–10 秒：粗定位没有返回 JSON 对象/.test(error.message)));
+    }
+    tailReply.resolve();
+    await lateReply.promise;
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(requests, 2, 'a failed window does not allow either endpoint review');
+    assert.equal((db.prepare(`SELECT count(*) AS count FROM live_mixcut_formula_luna_stage_cache
+      WHERE contentFingerprint=?`).get(long.contentFingerprint) as { count: number }).count, 0);
+    const facts = readNotes(batchId).items.find(item => item.bindingId === long.id)?.analysis?.boundary?.automaticFacts;
+    assert.notEqual(facts?.status, 'complete');
+    assert.equal(facts?.coarseLocation.reference ?? null, null);
+    assert.equal(facts?.finalRangeUs ?? null, null);
+  } finally {
+    headReply.resolve();
+    tailReply.resolve();
+    await running;
+  }
+}
 
 async function checkReadyBeforeSlowVideo() {
   const batchId = newBatch('先就绪先出结果');
@@ -321,6 +529,10 @@ try {
   const options = { db, ...schemaUpgradeRuntimePaths(root) };
   assert.equal((await checkBatchProductionReadiness(options)).available, true);
   seedLiveMixcutProjects(options, ['p']);
+  await checkCoarseWindowsShareRunCapacity();
+  await checkCoarseWindowLateResults('failed', 'indigo');
+  await checkCoarseWindowLateResults('stopped', 'maroon');
+  await checkCoarseWindowLateResults('mutated', 'aqua');
   await checkReadyBeforeSlowVideo();
   await checkSpeechTimeoutRoutes();
   const sameSource = await checkSameSourceBindings();

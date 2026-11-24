@@ -1182,30 +1182,41 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
       gate.setLimit(1);
       callGate.setLimit(1);
     };
-    async function callWithRateLimit<T>(itemSignal: AbortSignal, operation: () => Promise<T>, retryTransient: boolean): Promise<T> {
+    async function callWithRateLimit<T>(itemSignal: AbortSignal, operation: () => Promise<T>,
+      retryTransient: boolean, onTerminalFailure?: (error: unknown) => void): Promise<T> {
       let rateLimitAttempt = 0;
       let transientRetried = false;
       for (;;) {
+        // 画面和口播的每次真实上游调用都过同一闸门；429 后重试也保持单路。
+        if (!await callGate.acquire(itemSignal)) { itemSignal.throwIfAborted(); throw new Error('aborted'); }
+        let delay: number;
+        let limited = false;
         try {
-          // 画面和口播的每次真实上游调用都过同一闸门；429 后重试也保持单路。
-          if (!await callGate.acquire(itemSignal)) { itemSignal.throwIfAborted(); throw new Error('aborted'); }
-          try { return await operation(); } finally { callGate.release(); }
-        } catch (error) {
           itemSignal.throwIfAborted();
-          if (isRateLimitError(error) && rateLimitAttempt < rateLimitDelays.length) {
-            noteRateLimit();
-            await sleepUnlessAborted(rateLimitDelays[rateLimitAttempt++], itemSignal);
-            itemSignal.throwIfAborted();
-            continue;
+          return await operation();
+        } catch (error) {
+          if (itemSignal.aborted) {
+            onTerminalFailure?.(itemSignal.reason);
+            throw itemSignal.reason;
           }
-          if (retryTransient && !isRateLimitError(error) && !transientRetried) {
+          const rateLimited = isRateLimitError(error);
+          if (rateLimited && rateLimitAttempt < rateLimitDelays.length) {
+            limited = true;
+            delay = rateLimitDelays[rateLimitAttempt++];
+          } else if (retryTransient && !rateLimited && !transientRetried) {
             transientRetried = true;
-            await sleepUnlessAborted(1_500, itemSignal);
-            itemSignal.throwIfAborted();
-            continue;
+            delay = 1_500;
+          } else {
+            // Cancel sibling waiters before releasing the failed window's permit.
+            onTerminalFailure?.(error);
+            throw error;
           }
-          throw error;
+        } finally {
+          callGate.release();
         }
+        if (limited) noteRateLimit();
+        await sleepUnlessAborted(delay, itemSignal);
+        itemSignal.throwIfAborted();
       }
     }
     const analyzeVideo = async (item: FormulaMaterialNoteItem) => {
@@ -1506,10 +1517,10 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
           cacheDir: path.join(dataRoot(), 'storage', 'live-mixcut', 'analysis', started.id,
             'luna', item.bindingId),
           signal,
-          callStage: operation => {
-            const stageSignal = AbortSignal.any([signal, AbortSignal.timeout(
+          callStage: (operation, windowSignal, onTerminalFailure) => {
+            const stageSignal = AbortSignal.any([windowSignal ?? signal, AbortSignal.timeout(
               input.boundaryTimeoutMs ?? VISION_TIMEOUT_MS)]);
-            return callWithRateLimit(stageSignal, () => operation(stageSignal), true);
+            return callWithRateLimit(stageSignal, () => operation(stageSignal), true, onTerminalFailure);
           },
           assertActive: assertRunActive,
           assertCurrent: () => {

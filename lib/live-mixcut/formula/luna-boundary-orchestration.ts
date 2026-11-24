@@ -12,7 +12,7 @@ import {
   isCurrentLunaFinalMethod,
 } from '../../media-core/luna-boundary/final-method.ts';
 import {
-  failedLunaEndpointStageFact, lunaReviewEdgesNeeded,
+  failedLunaEndpointStageFact, lunaReviewEdgesNeeded, waitForLunaStage,
   type LunaBoundaryStages,
 } from '../../media-core/luna-boundary/service.ts';
 import type { LunaPreparedVideo } from '../../media-core/luna-boundary/probe.ts';
@@ -50,22 +50,6 @@ export { formulaLunaAsrEvidenceIdentity, formulaLunaAsrReference, formulaLunaSpe
 
 export const FORMULA_LUNA_PROJECT_SCOPE_PREFIX = 'project:';
 export const FORMULA_LUNA_FINAL_METHOD = CURRENT_LUNA_FINAL_METHOD;
-
-function waitForStage<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) return Promise.reject(signal.reason);
-  return new Promise<T>((resolve, reject) => {
-    const cleanup = () => signal.removeEventListener('abort', onAbort);
-    const onAbort = () => {
-      cleanup();
-      reject(signal.reason);
-    };
-    signal.addEventListener('abort', onAbort, { once: true });
-    operation.then(
-      value => { cleanup(); resolve(value); },
-      error => { cleanup(); reject(error); },
-    );
-  });
-}
 
 export function formulaLunaProjectTaskScope(projectId: string): string {
   return `${FORMULA_LUNA_PROJECT_SCOPE_PREFIX}${projectId}`;
@@ -274,7 +258,8 @@ export interface FormulaLunaBoundaryInput {
   existingDecision: FormulaLunaBindingDecisionRecord | null;
   cacheDir: string;
   signal: AbortSignal;
-  callStage: <T>(operation: (stageSignal: AbortSignal) => Promise<T>) => Promise<T>;
+  callStage: <T>(operation: (stageSignal: AbortSignal) => Promise<T>,
+    windowSignal?: AbortSignal, onTerminalFailure?: (error: unknown) => void) => Promise<T>;
   assertActive: () => void;
   assertCurrent: () => void;
   cachedStageExists: (fact: FormulaLunaStageFact) => boolean;
@@ -383,7 +368,7 @@ export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): P
   });
   let streamTiming: LunaVideoStreamTiming;
   try {
-    streamTiming = await input.callStage(stageSignal => waitForStage(
+    streamTiming = await input.callStage(stageSignal => waitForLunaStage(
       probeLunaVideoStreamTiming({ filePath: input.filePath, signal: stageSignal }), stageSignal,
     ));
   } catch (error) {
@@ -530,7 +515,7 @@ export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): P
         streamTiming);
     }
     try {
-      prepared = await input.callStage(stageSignal => waitForStage(
+      prepared = await input.callStage(stageSignal => waitForLunaStage(
         input.stages!.prepareVideo({ filePath: input.filePath, signal: stageSignal }), stageSignal,
       ));
       input.signal.throwIfAborted();
@@ -559,7 +544,7 @@ export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): P
     let last: T | null = null;
     try {
       return await input.callStage(async stageSignal => {
-        const fact = await waitForStage(operation(stageSignal), stageSignal);
+        const fact = await waitForLunaStage(operation(stageSignal), stageSignal);
         assertSourceUnchanged();
         last = fact;
         if (retryableRateLimit(fact)) {
@@ -588,10 +573,12 @@ export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): P
     };
     const stages = input.stages;
     const coarse = stages.schedulesCoarseRequests
-      ? await waitForStage(stages.locateCoarse({
+      ? await waitForLunaStage(stages.locateCoarse({
         ...stageInput,
         signal: input.signal,
-        callRequest: operation => input.callStage(stageSignal => waitForStage(operation(stageSignal), stageSignal)),
+        callRequest: (operation, windowSignal, onTerminalFailure) => input.callStage(
+          stageSignal => waitForLunaStage(operation(stageSignal), stageSignal), windowSignal, onTerminalFailure,
+        ),
       }), input.signal)
       : await invokeStage(stageSignal => stages.locateCoarse({ ...stageInput, signal: stageSignal }));
     if (coarse.stage !== 'coarse') throw new Error('Luna 粗定位返回了错误的阶段类型');
