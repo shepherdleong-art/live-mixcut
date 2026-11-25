@@ -373,13 +373,14 @@ try {
   assert.equal(invertedRow.status, 'ready', invertedRow.failureReason ?? '');
   const invertedProbe = await probeVideoMedia(invertedRow.proxyPath);
   assert.deepEqual([invertedProbe.width, invertedProbe.height, invertedProbe.rotation], [320, 180, 0]);
-  const quadrants = path.join(mediaRoot, 'quadrants.rgb');
-  await runFfmpeg(['-i', invertedRow.proxyPath, '-vf', 'scale=2:2:flags=area', '-frames:v', '1',
-    '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-y', quadrants]);
-  const colors = fs.readFileSync(quadrants);
-  assert.equal(colors.length, 12);
-  assert.ok(colors[1] > colors[0] + 50, '左上应为绿色');
-  assert.ok(colors[9] > colors[10] + 100, '右下应为红色');
+  const raster = path.join(mediaRoot, 'rotation-180.rgb');
+  await runFfmpeg(['-i', invertedRow.proxyPath, '-frames:v', '1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-y', raster]);
+  const colors = fs.readFileSync(raster);
+  assert.equal(colors.length, 320 * 180 * 3);
+  const topLeft = (45 * 320 + 80) * 3;
+  const bottomRight = (135 * 320 + 240) * 3;
+  assert.ok(colors[topLeft + 1] > colors[topLeft] + 50, '左上应为绿色');
+  assert.ok(colors[bottomRight] > colors[bottomRight + 1] + 100, '右下应为红色');
   assert.equal(createHash('sha256').update(fs.readFileSync(inverted)).digest('hex'), invertedDigest);
   assert.equal(fs.statSync(inverted).mtimeMs, invertedMtime);
 
