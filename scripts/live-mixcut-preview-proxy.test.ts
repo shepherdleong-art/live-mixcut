@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { register } from 'node:module';
+import Database from 'better-sqlite3';
+import { setTimeout as delay } from 'node:timers/promises';
 
 register('./typescript-extension-loader.mjs', import.meta.url);
 
@@ -24,6 +27,7 @@ const proxyRoutes = await import('../app/api/live-mixcut/batches/[id]/formula/pr
 const filmstripRoutes = await import('../app/api/live-mixcut/assets/[assetId]/filmstrip/route.ts');
 const { runFfmpeg, probeVideoMedia } = await import('../lib/ffmpeg.ts');
 const { closeDb, getDb } = await import('../lib/db.ts');
+const { gracefulShutdown } = await import('../lib/shutdown.ts');
 const { createBatchProduction } = await import('../lib/live-mixcut/versions.ts');
 const { registerLinkedSource, listAssetSources } = await import('../lib/live-mixcut/media-catalog.ts');
 const { registerFormulaAssetBinding } = await import('../lib/live-mixcut/formula/material-bindings.ts');
@@ -32,7 +36,7 @@ const { saveFormulaMaterialDetails } = await import('../lib/live-mixcut/formula/
 const { readFormulaMaterialView } = await import('../lib/live-mixcut/formula/material-view.ts');
 const {
   isDirectlyPlayable, previewProxyFileName, isPreviewProxyArtifact, previewProxyScaleFilter,
-  getPreviewProxyRow, upsertPreviewProxyRow, isProxyReadable, readPreviewProxyView, filmstripAbsolutePath,
+  getPreviewProxyRow, upsertPreviewProxyRow, updatePreviewProxyRow, isProxyReadable, readPreviewProxyView, filmstripAbsolutePath,
   readAssetFilmstrip,
 } = await import('../lib/live-mixcut/preview-proxy/store.ts');
 const { prepareAssetPreviewProxy } = await import('../lib/live-mixcut/preview-proxy/generate.ts');
@@ -64,6 +68,7 @@ function proxyRequest(batchId: string, body: Json) {
 let projectId = '';
 let batchA = '';
 let batchB = '';
+const db = getDb();
 
 try {
   const project = (await readJson(await projectRoutes.POST(new NextRequest('http://localhost/api/live-mixcut/projects', {
@@ -116,6 +121,8 @@ try {
   assert.equal(row.proxyPath, path.join(path.dirname(hevc4k), 'proxy', '4k-hevc_proxy.mp4'), '代理必须在原片旁 proxy 子目录');
   assert.ok(fs.existsSync(row.proxyPath), '代理文件必须存在');
   const proxyProbe = await probeVideoMedia(row.proxyPath);
+  const sourceProbe = await probeVideoMedia(hevc4k);
+  assert.deepEqual([sourceProbe.codedWidth, sourceProbe.codedHeight, sourceProbe.rotation], [3840, 2160, 0]);
   assert.equal(proxyProbe.width, 1280, `横屏代理宽度应为 1280，实际 ${proxyProbe.width}`);
   assert.equal(proxyProbe.height, 720, `横屏代理高度应为 720，实际 ${proxyProbe.height}`);
   assert.equal(proxyProbe.videoCodec, 'h264', '代理必须是 H.264');
@@ -333,8 +340,11 @@ try {
   // 旋转素材：显示尺寸按方向归一，代理保留原有方向；时间轴按原片时长映射。
   const rotated = path.join(mediaRoot, 'rotated.mp4');
   // 竖屏显示：旋转 90°，ffprobe 读到显示尺寸为 1080×1920，代理应放入 720×1280。
-  await runFfmpeg(['-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=25', '-t', '1',
-    '-vf', 'transpose=1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', rotated]);
+  await runFfmpeg(['-f', 'lavfi', '-display_rotation', '90', '-noautorotate', '-i', 'testsrc2=size=1920x1080:rate=25', '-t', '1',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', rotated]);
+  const rotatedSource = await probeVideoMedia(rotated);
+  assert.deepEqual([rotatedSource.codedWidth, rotatedSource.codedHeight, rotatedSource.rotation], [1920, 1080, 90]);
+  assert.deepEqual([rotatedSource.width, rotatedSource.height], [1080, 1920]);
   const rotatedAsset = await registerLinkedSource(getDb(), projectId, { filePath: rotated, displayName: 'rotated.mp4' });
   registerFormulaAssetBinding(getDb(), projectId, batchB, { assetId: rotatedAsset, sourcePath: 'rotated.mp4', assignDefaultCode: true });
   await proxyRoutes.PATCH(proxyRequest(batchB, { action: 'generate', assetId: rotatedAsset }), { params: Promise.resolve({ id: batchB }) });
@@ -344,6 +354,34 @@ try {
   const rotatedProxy = await probeVideoMedia(rotatedRow.proxyPath);
   assert.equal(rotatedProxy.width, 720, `旋转后的竖屏代理宽度应为 720，实际 ${rotatedProxy.width}`);
   assert.equal(rotatedProxy.height, 1280, `旋转后的竖屏代理高度应为 1280，实际 ${rotatedProxy.height}`);
+  assert.equal(rotatedProxy.rotation, 0);
+
+  // 180° 的显示尺寸不变，解码产物确认红色标记由左上移至右下。
+  const inverted = path.join(mediaRoot, 'rotation-180.mov');
+  await runFfmpeg(['-f', 'lavfi', '-display_rotation', '180', '-noautorotate', '-i',
+    'color=green:size=320x180:rate=25,drawbox=x=0:y=0:w=iw/2:h=ih/2:color=red:t=fill',
+    '-t', '0.64', '-c:v', 'libx264', '-y', inverted]);
+  const invertedSource = await probeVideoMedia(inverted);
+  assert.deepEqual([invertedSource.codedWidth, invertedSource.codedHeight, invertedSource.rotation], [320, 180, 180]);
+  const invertedDigest = createHash('sha256').update(fs.readFileSync(inverted)).digest('hex');
+  const invertedMtime = fs.statSync(inverted).mtimeMs;
+  const invertedAsset = await registerLinkedSource(getDb(), projectId, { filePath: inverted });
+  registerFormulaAssetBinding(getDb(), projectId, batchB, { assetId: invertedAsset, sourcePath: path.basename(inverted), assignDefaultCode: true });
+  await proxyRoutes.PATCH(proxyRequest(batchB, { action: 'generate', assetId: invertedAsset }), { params: Promise.resolve({ id: batchB }) });
+  await waitForPreviewProxyQueue(getDb());
+  const invertedRow = getPreviewProxyRow(getDb(), projectId, invertedAsset)!;
+  assert.equal(invertedRow.status, 'ready', invertedRow.failureReason ?? '');
+  const invertedProbe = await probeVideoMedia(invertedRow.proxyPath);
+  assert.deepEqual([invertedProbe.width, invertedProbe.height, invertedProbe.rotation], [320, 180, 0]);
+  const quadrants = path.join(mediaRoot, 'quadrants.rgb');
+  await runFfmpeg(['-i', invertedRow.proxyPath, '-vf', 'scale=2:2:flags=area', '-frames:v', '1',
+    '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-y', quadrants]);
+  const colors = fs.readFileSync(quadrants);
+  assert.equal(colors.length, 12);
+  assert.ok(colors[1] > colors[0] + 50, '左上应为绿色');
+  assert.ok(colors[9] > colors[10] + 100, '右下应为红色');
+  assert.equal(createHash('sha256').update(fs.readFileSync(inverted)).digest('hex'), invertedDigest);
+  assert.equal(fs.statSync(inverted).mtimeMs, invertedMtime);
 
   // 可变帧率：代理容器时长可能舍入，人工边界仍用原片时长校验。
   const vfr = path.join(mediaRoot, 'vfr.mp4');
@@ -554,10 +592,12 @@ try {
 
   // 通过实际浏览器上传入口追加素材，开启过的批次直接排队。
   const uploadRoute = await import('../app/api/live-mixcut/assets/import/route.ts');
-  const more = await video(path.join(mediaRoot, 'new-upload.mov'), { size: '96x64', seconds: 0.64 });
+  const more = path.join(mediaRoot, 'odd-upload.mov');
+  await runFfmpeg(['-f', 'lavfi', '-i', 'testsrc=size=1281x721:rate=25', '-t', '0.64',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv444p', '-y', more]);
   const upload = new FormData();
-  upload.append('files', new File([fs.readFileSync(more)], 'new-upload.mov', { type: 'video/quicktime' }));
-  upload.append('sourcePaths', JSON.stringify(['new-upload.mov']));
+  upload.append('files', new File([fs.readFileSync(more)], 'odd-upload.mov', { type: 'video/quicktime' }));
+  upload.append('sourcePaths', JSON.stringify(['odd-upload.mov']));
   const imported = await uploadRoute.POST(new NextRequest(
     `http://localhost/api/live-mixcut/assets/import?projectId=${projectId}&formulaBatchId=${priorityBatch}`,
     { method: 'POST', body: upload },
@@ -566,7 +606,76 @@ try {
   assert.equal(imported.status, 200);
   assert.deepEqual(receipt.errors, []);
   await waitForPreviewProxyQueue(getDb());
-  assert.ok(isProxyReadable(getPreviewProxyRow(getDb(), projectId, receipt.assetIds[0])));
+  const oddRow = getPreviewProxyRow(getDb(), projectId, receipt.assetIds[0]);
+  assert.ok(oddRow && isProxyReadable(oddRow), oddRow?.failureReason ?? '应生成奇数尺寸素材的代理');
+  assert.equal(path.dirname(oddRow.proxyPath), path.join(oddRow.sourceDirectory, 'proxy'));
+  const oddProxy = await probeVideoMedia(oddRow.proxyPath);
+  assert.deepEqual([oddProxy.width, oddProxy.height, oddProxy.videoCodec, oddProxy.pixelFormat, oddProxy.hasAudio],
+    [1280, 720, 'h264', 'yuv420p', false]);
+  assert.ok(fs.readdirSync(path.dirname(oddRow.proxyPath)).every(name => !name.endsWith('.part.mp4')));
+
+  // 编码中途已写出半成品时，I/O 错误按各自原因失败一次，队列继续生成后续素材。
+  const incidentBatch = createBatchProduction(getDb(), projectId, '代理转码故障', undefined, { planningMode: 'formula' });
+  const incidents = [
+    { name: '01-full-disk', seconds: 0.64, diagnostic: 'Error writing trailer: No space left on device', reason: /目标磁盘空间不足/ },
+    { name: '02-read-only', seconds: 0.68, diagnostic: 'Error muxing a packet: Permission denied', reason: /目标目录只读或没有写入权限/ },
+    { name: '03-input-unreadable', seconds: 0.72, diagnostic: 'Error during demuxing: Input/output error', reason: /原片不可读或已离线/ },
+    { name: '04-healthy', seconds: 0.76, diagnostic: undefined, reason: undefined },
+  ];
+  const attempts = new Map<string, number>();
+  const incidentAssets: Array<(typeof incidents)[number] & { sourcePath: string; assetId: string }> = [];
+  for (const incident of incidents) {
+    const directory = path.join(mediaRoot, incident.name);
+    fs.mkdirSync(directory);
+    const sourcePath = await video(path.join(directory, `${incident.name}.mov`), { size: '320x180', seconds: incident.seconds });
+    const assetId = await registerLinkedSource(getDb(), projectId, { filePath: sourcePath });
+    registerFormulaAssetBinding(getDb(), projectId, incidentBatch,
+      { assetId, sourcePath: path.basename(sourcePath), assignDefaultCode: true });
+    incidentAssets.push({ ...incident, sourcePath, assetId });
+  }
+  enqueuePreviewProxy(getDb(), projectId, incidentAssets[0].assetId, { batchId: incidentBatch, generate: {
+    async encode(args, options) {
+      if (args.includes('lavfi')) return; // 模拟探测通过，验证 I/O 错误不会触发硬件回退。
+      const temporary = args.at(-1)!;
+      if (!temporary.endsWith('.part.mp4')) return runFfmpeg(args, options);
+      const sourcePath = args[args.indexOf('-i') + 1];
+      const incident = incidentAssets.find(item => item.sourcePath === sourcePath)!;
+      attempts.set(sourcePath, (attempts.get(sourcePath) ?? 0) + 1);
+      if (incident.diagnostic) {
+        fs.writeFileSync(temporary, 'incomplete mp4');
+        const error = `\n${incident.diagnostic}\n[libx264 @ 000] Error initializing output stream\n`;
+        options?.onStderrChunk?.(error);
+        throw new Error(error);
+      }
+      // 成功素材走实际编码，模拟设备会话不可用时也可继续。
+      if (args.includes('h264_nvenc')) throw new Error('OpenEncodeSessionEx failed: no encode device');
+      await runFfmpeg(args, options);
+    },
+  } });
+  for (const incident of incidentAssets.slice(1)) {
+    enqueuePreviewProxy(getDb(), projectId, incident.assetId, { batchId: incidentBatch });
+  }
+  await proxyRoutes.PATCH(proxyRequest(incidentBatch, { action: 'set-mode', mode: 'enabled' }),
+    { params: Promise.resolve({ id: incidentBatch }) });
+  await waitForPreviewProxyQueue(getDb());
+  assert.deepEqual(previewProxyStartedOrder(getDb()).slice(-incidentAssets.length), incidentAssets.map(item => item.assetId));
+  const incidentState = await proxyRoutes.GET(new NextRequest(
+    `http://localhost/api/live-mixcut/batches/${incidentBatch}/formula/preview-proxies?projectId=${projectId}`,
+  ), { params: Promise.resolve({ id: incidentBatch }) });
+  const { items: incidentItems } = await incidentState.json() as {
+    items: Array<{ assetId: string; status: string; failureReason: string }>;
+  };
+  for (const incident of incidentAssets) {
+    const item = incidentItems.find(candidate => candidate.assetId === incident.assetId)!;
+    if (incident.reason) {
+      assert.equal(item.status, 'failed');
+      assert.match(item.failureReason, incident.reason);
+      assert.equal(attempts.get(incident.sourcePath), 1, '磁盘、权限和原片读取错误应只尝试一次');
+      assert.deepEqual(fs.readdirSync(path.join(path.dirname(incident.sourcePath), 'proxy')), []);
+    } else {
+      assert.equal(item.status, 'ready', item.failureReason);
+    }
+  }
 
   // 共享预览路由也服务仅有 module4 来源的旧素材。
   const modulePath = path.join(root, 'storage', 'module4-preview.mp4');
@@ -581,9 +690,43 @@ try {
   assert.equal(modulePreview.headers.get('x-preview-source'), 'original');
   assert.equal((await modulePreview.arrayBuffer()).byteLength, 10);
 
-  console.log('preview proxy: sizing/orientation, reuse, exclusion, offline, probe-free save, retry, filmstrip, queue passed');
+  // 关停服务时等待编码进程退出并清理半成品，保留当前条目与尚未领取条目的待处理状态。
+  resetPreviewProxyQueueForTests(db);
+  const [interrupted, waiting] = incidentAssets;
+  const transcodeStarted = Promise.withResolvers<string>();
+  enqueuePreviewProxy(db, projectId, interrupted.assetId, { generate: {
+    async encode(args, options) {
+      if (args.includes('lavfi')) return;
+      const temporary = args.at(-1)!;
+      if (!temporary.endsWith('.part.mp4')) return runFfmpeg(args, options);
+      const work = runFfmpeg(['-re', '-stream_loop', '-1', '-i', interrupted.sourcePath, '-an', '-f', 'null', '-'], options);
+      fs.writeFileSync(temporary, 'incomplete mp4');
+      transcodeStarted.resolve(temporary);
+      await work;
+    },
+  } });
+  updatePreviewProxyRow(db, getPreviewProxyRow(db, projectId, waiting.assetId)!.id, { status: 'pending', failureReason: null });
+  enqueuePreviewProxy(db, projectId, waiting.assetId);
+  kickPreviewProxyQueue(db);
+  const temporary = await Promise.race([
+    transcodeStarted.promise,
+    delay(10_000, undefined, { ref: false }).then(() => { throw new Error('等待关停测试编码超时'); }),
+  ]);
+  assert.ok(fs.existsSync(temporary));
+  assert.deepEqual(await gracefulShutdown({ timeoutMs: 5_000 }), { stopped: true, pendingTasks: 0 });
+  assert.deepEqual(previewProxyStartedOrder(db), [interrupted.assetId], '服务关停后不能领取下一条');
+  assert.ok(!fs.existsSync(temporary), '服务关停必须先清理半成品');
+  const reopened = new Database(path.join(root, 'data', 'workbench.db'), { readonly: true });
+  try {
+    assert.equal(getPreviewProxyRow(reopened, projectId, interrupted.assetId)?.status, 'pending');
+    assert.equal(getPreviewProxyRow(reopened, projectId, waiting.assetId)?.status, 'pending');
+  } finally {
+    reopened.close();
+  }
+
+  console.log('preview proxy: sizing/orientation, reuse, exclusion, offline, probe-free save, retry, filmstrip, queue, I/O isolation and shutdown passed');
 } finally {
-  resetPreviewProxyQueueForTests(getDb());
+  resetPreviewProxyQueueForTests(db);
   closeDb();
   fs.rmSync(mediaRoot, { recursive: true, force: true });
   fs.rmSync(root, { recursive: true, force: true });
