@@ -157,7 +157,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ ass
       // 区分标记，衍生物就绪后浏览器自动重拉）；代理分支不受影响。
       const originalMime = projectAssetMimeType(source.sourcePath);
       const served = originalMime.startsWith('video/')
-        ? await ensureBrowserPreview(source.sourcePath)
+        ? await ensureBrowserPreview(source.sourcePath, { signal: request.signal })
         : source.sourcePath;
       const stat = fs.statSync(served);
       const etagParts = [
