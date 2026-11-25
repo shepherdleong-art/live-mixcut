@@ -299,6 +299,11 @@ export interface VideoMediaProbe {
   width: number;
   /** 显示高（同上） */
   height: number;
+  /** 视频流旋转前的画面尺寸，不含解码缓冲的对齐填充。 */
+  codedWidth?: number;
+  codedHeight?: number;
+  /** 可确认的直角旋转。缺失时调用方只能使用显示尺寸。 */
+  rotation?: 0 | 90 | 180 | 270;
   fps: number;
   /** Whether metadata contains at least one audio stream. */
   hasAudio?: boolean;
@@ -334,7 +339,7 @@ export function probeVideoMedia(filePath: string, options: { signal?: AbortSigna
   return new Promise((resolve) => {
     try {
       const owned = spawnMediaProcess(resolveFfprobeCandidatePath(),
-        ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,pix_fmt,sample_rate,channels,width,height,r_frame_rate:stream_tags=rotate:stream_side_data=rotation:format=duration,format_name', '-of', 'json', filePath], signal);
+        ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,pix_fmt,sample_rate,channels,width,height,r_frame_rate:stream_tags=rotate:stream_side_data=side_data_type,rotation:format=duration,format_name', '-of', 'json', filePath], signal);
       const child = owned.child;
       signal = owned.signal;
       let out = '';
@@ -378,7 +383,7 @@ export function probeVideoMedia(filePath: string, options: { signal?: AbortSigna
         if (signal?.aborted) { finish(aborted()); return; }
         if (code !== 0) { fallbackToFfmpeg(); return; }
         try {
-          const parsed = JSON.parse(out) as { streams?: Array<{ codec_type?: string; codec_name?: string; pix_fmt?: string; sample_rate?: string; channels?: number; width?: number; height?: number; r_frame_rate?: string; tags?: { rotate?: string }; side_data_list?: Array<{ rotation?: number | string }> }>; format?: { duration?: string; format_name?: string } };
+          const parsed = JSON.parse(out) as { streams?: Array<{ codec_type?: string; codec_name?: string; pix_fmt?: string; sample_rate?: string; channels?: number; width?: number; height?: number; r_frame_rate?: string; tags?: { rotate?: string }; side_data_list?: Array<{ side_data_type?: string; rotation?: number | string }> }>; format?: { duration?: string; format_name?: string } };
           const stream = parsed.streams?.find(({ codec_type }) => codec_type === 'video')
             ?? parsed.streams?.find(({ width, height }) => Number(width) > 0 && Number(height) > 0);
           const audioStream = parsed.streams?.find(({ codec_type }) => codec_type === 'audio');
@@ -386,12 +391,11 @@ export function probeVideoMedia(filePath: string, options: { signal?: AbortSigna
           if (!stream || !Number.isFinite(durationSec) || !Number(stream.width) || !Number(stream.height)) { fallbackToFfmpeg(); return; }
           // §7.3 要求读取旋转信息：displaymatrix side data（如 -90）优先，legacy rotate tag 兜底。
           // 下游（分析/预览/缩略图）统一消费显示尺寸，±90/270° 时交换宽高。
-          const rotation = normalizeRotationDegrees(stream.side_data_list?.find((item) => Number.isFinite(Number(item?.rotation)))?.rotation ?? stream.tags?.rotate);
-          const swap = rotation % 180 === 90;
+          const matrix = stream.side_data_list?.find(item => item.side_data_type === 'Display Matrix' || item.rotation !== undefined);
+          const rotation = matrix?.rotation ?? stream.tags?.rotate ?? (matrix ? null : 0);
           finish({
             durationUs: Math.round(durationSec * 1_000_000),
-            width: Number(swap ? stream.height : stream.width) || 0,
-            height: Number(swap ? stream.width : stream.height) || 0,
+            ...videoDimensions(Number(stream.width), Number(stream.height), rotation),
             fps: parseFrameRateFraction(stream.r_frame_rate),
             hasAudio: Boolean(audioStream),
             audioChannels: audioStream && Number.isSafeInteger(audioStream.channels) ? Number(audioStream.channels) : undefined,
@@ -448,8 +452,10 @@ function probeVideoMediaWithFfmpeg(filePath: string, ffprobeError: string, signa
       if (signal?.aborted) { failed('media probe aborted'); return; }
       const durationMatch = stderrTail.match(/Duration:\s*(\d+):(\d+):([\d.]+)/);
       const formatMatch = stderrTail.match(/Input #0,\s*(.+?),\s+from /);
-      const videoLine = stderrTail.split(/\r?\n/).find((line) => /Stream .*Video:/.test(line)) || '';
-      const audioLine = stderrTail.split(/\r?\n/).find((line) => /Stream .*Audio:/.test(line)) || '';
+      const lines = stderrTail.split(/\r?\n/);
+      const videoIndex = lines.findIndex(line => /Stream .*Video:/.test(line));
+      const videoLine = lines[videoIndex] || '';
+      const audioLine = lines.find(line => /Stream .*Audio:/.test(line)) || '';
       const channelToken = audioLine.match(/,\s*(mono|stereo|[\d.]+(?:\.\d+)?(?:s| channels?))\b/i)?.[1]?.toLowerCase();
       const audioChannels = channelToken === 'mono' ? 1 : channelToken?.startsWith('stereo') ? 2
         : channelToken ? Number.parseInt(channelToken, 10) || undefined : undefined;
@@ -459,12 +465,14 @@ function probeVideoMediaWithFfmpeg(filePath: string, ffprobeError: string, signa
       const fpsMatch = videoLine.match(/(?:,|\s)(\d+(?:\.\d+)?)\s*fps(?:,|\s)/);
       if (!Number.isFinite(durationSec) || durationSec <= 0) { failed('ffmpeg returned an invalid video duration'); return; }
       // ffmpeg -i 的旋转线索：`rotate : 90`（流元数据）或 `displaymatrix: rotation of -90.00 degrees`。
-      const rotateTag = stderrTail.match(/rotate\s*:\s*(-?\d+)/) || stderrTail.match(/rotation of\s+(-?[\d.]+)\s+degrees/);
-      const swap = normalizeRotationDegrees(rotateTag?.[1]) % 180 === 90;
+      const nextStream = lines.findIndex((line, index) => index > videoIndex && /^\s*Stream #/.test(line));
+      const videoDetails = lines.slice(videoIndex + 1, nextStream < 0 ? undefined : nextStream).join('\n');
+      const rotation = videoDetails.match(/rotation of\s+(-?[\d.]+)\s+degrees/)?.[1]
+        ?? videoDetails.match(/rotate\s*:\s*(-?[\d.]+)/)?.[1]
+        ?? (/displaymatrix|\brotate\s*:/i.test(videoDetails) ? null : 0);
       finish({
         durationUs: Math.round(durationSec * 1_000_000),
-        width: Number(dimensionsMatch[swap ? 2 : 1]) || 0,
-        height: Number(dimensionsMatch[swap ? 1 : 2]) || 0,
+        ...videoDimensions(Number(dimensionsMatch[1]), Number(dimensionsMatch[2]), rotation),
         fps: fpsMatch ? Number(fpsMatch[1]) || 0 : 0,
         hasAudio: Boolean(audioLine),
         audioChannels,
@@ -494,11 +502,18 @@ function parseFrameRateFraction(value: string | undefined): number {
   return numerator / denominator;
 }
 
-/** 把 ffprobe/ffmpeg 各种来源的旋转角归一到 [0,360)；非法输入按 0 处理 */
-function normalizeRotationDegrees(value: unknown): number {
-  const degrees = Number(value);
-  if (!Number.isFinite(degrees)) return 0;
-  return ((Math.round(degrees) % 360) + 360) % 360;
+function videoDimensions(codedWidth: number, codedHeight: number, rotationValue: number | string | null) {
+  const degrees = rotationValue === null || rotationValue === '' ? NaN : Number(rotationValue);
+  const normalized = ((Math.round(degrees) % 360) + 360) % 360;
+  const swap = normalized === 90 || normalized === 270;
+  const rotation = normalized === 0 || normalized === 90 || normalized === 180 || normalized === 270 ? normalized : undefined;
+  return {
+    width: swap ? codedHeight : codedWidth,
+    height: swap ? codedWidth : codedHeight,
+    codedWidth,
+    codedHeight,
+    rotation,
+  } as const;
 }
 
 const filterCache = new Map<string, boolean>();
