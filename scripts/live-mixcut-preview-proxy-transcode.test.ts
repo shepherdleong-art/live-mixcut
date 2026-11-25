@@ -10,7 +10,8 @@ import type { PreviewProxyTranscodeRequest } from '../lib/live-mixcut/preview-pr
 register('./typescript-extension-loader.mjs', import.meta.url);
 
 const { createPreviewProxyTranscodeRunner } = await import('../lib/live-mixcut/preview-proxy/transcode.ts');
-const { abortRunningFfmpegProcesses, waitForFfmpegIdle } = await import('../lib/ffmpeg.ts');
+const { abortRunningFfmpegProcesses, waitForFfmpegIdle, probeVideoMedia, resolveFfmpegPath, runFfmpeg } = await import('../lib/ffmpeg.ts');
+const { previewProxyScaleFilter } = await import('../lib/live-mixcut/preview-proxy/store.ts');
 
 async function batchRequest(t: TestContext): Promise<PreviewProxyTranscodeRequest> {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'preview-proxy-transcode-'));
@@ -170,6 +171,43 @@ test('a real NVENC test command unlocks and caches CUDA scaling, with explicit r
   assert.ok(!cpuFrames.args.includes('-hwaccel'));
   assert.ok(cpuFrames.args.includes(request.profile.cpuFilter));
   assert.ok(cpuFrames.args.includes('h264_nvenc'));
+});
+
+test('a mirrored quarter-turn MOV preserves the marked corner in the batch proxy', async (t) => {
+  withCpuOverride(t);
+  const request = await batchRequest(t);
+  const directory = path.dirname(request.temporaryPath);
+  request.sourcePath = path.join(directory, 'mirrored.mov');
+  request.profile.cpuFilter = previewProxyScaleFilter();
+  await runFfmpeg(['-f', 'lavfi', '-display_rotation', '90', '-display_hflip', '-noautorotate', '-i',
+    'color=black:size=320x180:rate=25,drawbox=x=0:y=0:w=160:h=90:color=white:t=fill',
+    '-frames:v', '3', '-c:v', 'libx264', '-y', request.sourcePath]);
+  request.media = await probeVideoMedia(request.sourcePath);
+  assert.deepEqual([request.media.width, request.media.height, request.media.rotation], [180, 320, undefined]);
+
+  // FFmpeg's metadata-only fallback reports the same angle for mirrored and ordinary rotation.
+  const previousProbe = process.env.CREATIVE_STUDIO_FFPROBE;
+  try {
+    process.env.CREATIVE_STUDIO_FFPROBE = resolveFfmpegPath();
+    const fallback = await probeVideoMedia(request.sourcePath);
+    assert.deepEqual([fallback.width, fallback.height, fallback.rotation], [180, 320, undefined]);
+  } finally {
+    if (previousProbe === undefined) delete process.env.CREATIVE_STUDIO_FFPROBE;
+    else process.env.CREATIVE_STUDIO_FFPROBE = previousProbe;
+  }
+
+  const result = await createPreviewProxyTranscodeRunner()(request, { timeoutMs: 30_000 });
+  assert.equal(result.requestedDecode, 'CPU');
+  const proxy = await probeVideoMedia(request.temporaryPath);
+  assert.deepEqual([proxy.width, proxy.height, proxy.rotation], [180, 320, 0]);
+  for (const video of [request.sourcePath, request.temporaryPath]) {
+    const raster = path.join(directory, 'frame.gray');
+    await runFfmpeg(['-i', video, '-frames:v', '1', '-pix_fmt', 'gray', '-f', 'rawvideo', '-y', raster]);
+    const pixels = await fs.readFile(raster);
+    assert.equal(pixels.length, 180 * 320);
+    const corners = [[45, 80], [135, 80], [45, 240], [135, 240]];
+    assert.deepEqual(corners.map(([x, y]) => pixels[y * 180 + x] > 128), [false, false, false, true]);
+  }
 });
 
 test('input-specific CUDA failure clears the part, retries CPU decoding within the budget, and keeps the hardware cache', async (t) => {
@@ -550,5 +588,8 @@ test('a requested CUDA decode is confirmed only by runtime decoder evidence and 
   assert.equal(confirmed.actualDecode, 'CUDA');
   assert.equal(confirmed.requestedDecode, 'CUDA');
   assert.equal(confirmed.assetId, request.assetId);
-  assert.deepEqual(logs, [unconfirmed, confirmed]);
+  message = '[graph -1 input from stream 0:0 @ 00000246e0f93c80] w:320 h:180 pixfmt:yuv420p tb:1/12800 fr:25/1';
+  const software = await run(request, { timeoutMs: 20_000 });
+  assert.equal(software.actualDecode, 'CPU');
+  assert.deepEqual(logs, [unconfirmed, confirmed, software]);
 });

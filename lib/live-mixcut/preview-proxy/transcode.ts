@@ -60,7 +60,7 @@ function observeAttempt(mode: Mode, request: PreviewProxyTranscodeRequest) {
     // FFmpeg formats container metadata as indented keys and blank-key continuation lines.
     if (/^\s*(?:Input #|Output #|Metadata:)|^ {4,}[^:\r\n]*: /.test(raw)) return;
     const line = withoutPaths(raw);
-    const graphFormat = /^\[(?:graph \d+ input from stream \d+:\d+|graph_\d+_in_\d+_\d+) @ (?:0x)?[\da-f]+\][^\r\n]*?\bpixfmt:\s*(\w+)/i.exec(line)?.[1];
+    const graphFormat = /^\[(?:graph -?\d+ input from stream \d+:\d+|graph_-?\d+_in_\d+_\d+) @ (?:0x)?[\da-f]+\][^\r\n]*?\bpixfmt:\s*(\w+)/i.exec(line)?.[1];
     if (graphFormat) {
       graphFormatSeen = true;
       actualDecode = graphFormat.toLowerCase() === 'cuda' ? 'CUDA' : 'CPU';
@@ -229,7 +229,7 @@ export function createPreviewProxyTranscodeRunner(deps: {
         }
         if (capability.available) {
           mode = cuda ? 'cuda' : 'nvenc';
-          if (!cuda) diagnostic.fallbackReasons.push('原始视频尺寸或旋转角度不明，使用 CPU 解码');
+          if (!cuda) diagnostic.fallbackReasons.push('原片尺寸或显示方向需要 FFmpeg 自动处理，使用 CPU 解码');
         } else if (capability.reason) diagnostic.fallbackReasons.push(capability.reason);
       }
 

@@ -328,7 +328,7 @@ export interface VideoMediaProbe {
   /** 视频流旋转前的画面尺寸，不含解码缓冲的对齐填充。 */
   codedWidth?: number;
   codedHeight?: number;
-  /** 可确认的直角旋转。缺失时调用方只能使用显示尺寸。 */
+  /** 能独立还原显示方向的直角旋转。镜像或无法确认完整变换时缺失。 */
   rotation?: 0 | 90 | 180 | 270;
   fps: number;
   /** Whether metadata contains at least one audio stream. */
@@ -365,7 +365,7 @@ export function probeVideoMedia(filePath: string, options: { signal?: AbortSigna
   return new Promise((resolve) => {
     try {
       const owned = spawnMediaProcess(resolveFfprobeCandidatePath(),
-        ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,pix_fmt,sample_rate,channels,width,height,r_frame_rate:stream_tags=rotate:stream_side_data=side_data_type,rotation:format=duration,format_name', '-of', 'json', filePath], signal);
+        ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,pix_fmt,sample_rate,channels,width,height,r_frame_rate:stream_tags=rotate:stream_side_data=side_data_type,rotation,displaymatrix:format=duration,format_name', '-of', 'json', filePath], signal);
       const child = owned.child;
       signal = owned.signal;
       let out = '';
@@ -409,7 +409,7 @@ export function probeVideoMedia(filePath: string, options: { signal?: AbortSigna
         if (signal?.aborted) { finish(aborted()); return; }
         if (code !== 0) { fallbackToFfmpeg(); return; }
         try {
-          const parsed = JSON.parse(out) as { streams?: Array<{ codec_type?: string; codec_name?: string; pix_fmt?: string; sample_rate?: string; channels?: number; width?: number; height?: number; r_frame_rate?: string; tags?: { rotate?: string }; side_data_list?: Array<{ side_data_type?: string; rotation?: number | string }> }>; format?: { duration?: string; format_name?: string } };
+          const parsed = JSON.parse(out) as { streams?: Array<{ codec_type?: string; codec_name?: string; pix_fmt?: string; sample_rate?: string; channels?: number; width?: number; height?: number; r_frame_rate?: string; tags?: { rotate?: string }; side_data_list?: Array<{ side_data_type?: string; rotation?: number | string; displaymatrix?: string }> }>; format?: { duration?: string; format_name?: string } };
           const stream = parsed.streams?.find(({ codec_type }) => codec_type === 'video')
             ?? parsed.streams?.find(({ width, height }) => Number(width) > 0 && Number(height) > 0);
           const audioStream = parsed.streams?.find(({ codec_type }) => codec_type === 'audio');
@@ -421,7 +421,7 @@ export function probeVideoMedia(filePath: string, options: { signal?: AbortSigna
           const rotation = matrix?.rotation ?? stream.tags?.rotate ?? (matrix ? null : 0);
           finish({
             durationUs: Math.round(durationSec * 1_000_000),
-            ...videoDimensions(Number(stream.width), Number(stream.height), rotation),
+            ...videoDimensions(Number(stream.width), Number(stream.height), rotation, !matrix || isQuarterTurnMatrix(matrix.displaymatrix)),
             fps: parseFrameRateFraction(stream.r_frame_rate),
             hasAudio: Boolean(audioStream),
             audioChannels: audioStream && Number.isSafeInteger(audioStream.channels) ? Number(audioStream.channels) : undefined,
@@ -498,7 +498,8 @@ function probeVideoMediaWithFfmpeg(filePath: string, ffprobeError: string, signa
         ?? (/displaymatrix|\brotate\s*:/i.test(videoDetails) ? null : 0);
       finish({
         durationUs: Math.round(durationSec * 1_000_000),
-        ...videoDimensions(Number(dimensionsMatch[1]), Number(dimensionsMatch[2]), rotation),
+        // 此路径只看得到矩阵的角度，保留显示尺寸，让 FFmpeg 自行处理可能的镜像。
+        ...videoDimensions(Number(dimensionsMatch[1]), Number(dimensionsMatch[2]), rotation, !/displaymatrix|rotation of/i.test(videoDetails)),
         fps: fpsMatch ? Number(fpsMatch[1]) || 0 : 0,
         hasAudio: Boolean(audioLine),
         audioChannels,
@@ -528,11 +529,23 @@ function parseFrameRateFraction(value: string | undefined): number {
   return numerator / denominator;
 }
 
-function videoDimensions(codedWidth: number, codedHeight: number, rotationValue: number | string | null) {
+/** FFprobe 的定点矩阵里，只有单位旋转块可用单个角度重建；镜像也能报同一角度。 */
+function isQuarterTurnMatrix(matrix?: string): boolean {
+  if (!matrix) return false;
+  const values = matrix.trim().replace(/^[ \t]*[\da-f]+:[ \t]*/gmi, '').split(/\s+/).map(Number);
+  const [a, b, u, c, d, v, , , w] = values;
+  const unit = 1 << 16;
+  return values.length === 9 && u === 0 && v === 0 && w === (1 << 30)
+    && a === d && b === -c
+    && ((Math.abs(a) === unit && b === 0) || (a === 0 && Math.abs(b) === unit));
+}
+
+function videoDimensions(codedWidth: number, codedHeight: number, rotationValue: number | string | null, rotationOnly: boolean) {
   const degrees = rotationValue === null || rotationValue === '' ? NaN : Number(rotationValue);
   const normalized = ((Math.round(degrees) % 360) + 360) % 360;
   const swap = normalized === 90 || normalized === 270;
-  const rotation = normalized === 0 || normalized === 90 || normalized === 180 || normalized === 270 ? normalized : undefined;
+  const rotation = rotationOnly && Number.isInteger(degrees)
+    && (normalized === 0 || normalized === 90 || normalized === 180 || normalized === 270) ? normalized : undefined;
   return {
     width: swap ? codedHeight : codedWidth,
     height: swap ? codedWidth : codedHeight,
