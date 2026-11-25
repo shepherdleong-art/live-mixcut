@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
-import { resolveFfmpegPath, runFfmpeg } from '../../ffmpeg.ts';
+import { resolveFfmpegPathAsync, runFfmpeg } from '../../ffmpeg.ts';
 import { processLifecycle } from '../../process-lifecycle.ts';
+import { BATCH_PROXY_LONG_EDGE, BATCH_PROXY_SHORT_EDGE } from './batch-size.ts';
 
 export interface PreviewProxyTranscodeRequest {
   assetId: string;
@@ -46,25 +47,28 @@ const FAULTS = [
 
 type Fault = (typeof FAULTS)[number][0] | 'unknown';
 
-function observeAttempt(mode: Mode) {
+function observeAttempt(mode: Mode, request: PreviewProxyTranscodeRequest) {
   let trailing = '';
   let actualDecode: PreviewProxyTranscodeDiagnostic['actualDecode'] = '未确认';
   let graphFormatSeen = false;
   let firstDiagnostic: string | undefined;
   let fault: { kind: Fault; detail: string; priority: number } | undefined;
 
-  const observeLine = (line: string) => {
-    const graphFormat = /\[(?:graph[^\]]* input from stream|graph_\d+_in_\d+_\d+)\b[^\]]*\][^\r\n]*?\bpixfmt:\s*(\w+)/i.exec(line)?.[1];
+  const paths = [request.sourcePath, request.temporaryPath].filter(Boolean).sort((a, b) => b.length - a.length);
+  const withoutPaths = (text: string) => paths.reduce((line, file) => line.replaceAll(file, '<file>'), text);
+  const observeLine = (raw: string) => {
+    // FFmpeg formats container metadata as indented keys and blank-key continuation lines.
+    if (/^\s*(?:Input #|Output #|Metadata:)|^ {4,}[^:\r\n]*: /.test(raw)) return;
+    const line = withoutPaths(raw);
+    const graphFormat = /^\[(?:graph \d+ input from stream \d+:\d+|graph_\d+_in_\d+_\d+) @ (?:0x)?[\da-f]+\][^\r\n]*?\bpixfmt:\s*(\w+)/i.exec(line)?.[1];
     if (graphFormat) {
       graphFormatSeen = true;
       actualDecode = graphFormat.toLowerCase() === 'cuda' ? 'CUDA' : 'CPU';
-    } else if (!graphFormatSeen && /\bformat cuda chosen by get_format\b|\busing hardware decoding \(cuda\)/i.test(line)) {
+    } else if (!graphFormatSeen && /^\[[\w-]+ @ (?:0x)?[\da-f]+\]\s+(?:format cuda chosen by get_format\b|using hardware decoding \(cuda\))/i.test(line)) {
       actualDecode = 'CUDA';
     }
-    // The verbose stream also prints source paths and arbitrary container metadata.
-    if (/^\s*(?:Input #|Output #|Metadata:|(?:\S+\s+)+: )/.test(line)) return;
-    const detail = line.trim().slice(0, 360);
-    if (!firstDiagnostic && /error|failed|could not|invalid|missing|not found|refused|unsupported/i.test(detail)) firstDiagnostic = detail;
+    const detail = raw.trim().slice(0, 360);
+    if (!firstDiagnostic && /error|failed|could not|invalid|missing|not found|refused|unsupported/i.test(line)) firstDiagnostic = detail;
     for (const [priority, [kind, pattern]] of FAULTS.entries()) {
       if ((kind === 'cuda-input' && mode !== 'cuda') || (kind.startsWith('nvenc-') && mode === 'cpu')) continue;
       if ((fault === undefined || priority < fault.priority) && pattern.test(line)) fault = { kind, detail, priority };
@@ -80,12 +84,15 @@ function observeAttempt(mode: Mode) {
     finish(error?: unknown) {
       if (trailing) observeLine(trailing);
       if (error !== undefined) {
-        for (const line of errorText(error).split(/[\r\n]+/)) observeLine(line);
+        const stderr = errorText(error).replace(/^ffmpeg exited with code \S+: /, '');
+        for (const line of stderr.split(/[\r\n]+/)) observeLine(line);
       }
+      const detail = fault?.detail ?? firstDiagnostic ?? (error === undefined ? '' : errorText(error).slice(0, 360));
       return {
         actualDecode,
         kind: fault?.kind ?? ('unknown' as const),
-        detail: fault?.detail ?? firstDiagnostic ?? (error === undefined ? '' : errorText(error).slice(0, 360)),
+        detail,
+        publicDetail: withoutPaths(detail),
       };
     },
   };
@@ -111,7 +118,9 @@ function cudaFilter(media: PreviewProxyTranscodeRequest['media']): { filter: str
   if (width !== (swap ? codedHeight : codedWidth) || height !== (swap ? codedWidth : codedHeight)) return;
 
   const landscape = width > height;
-  const factor = Math.min(1, (landscape ? 1280 : 720) / width, (landscape ? 720 : 1280) / height);
+  const maxWidth = landscape ? BATCH_PROXY_LONG_EDGE : BATCH_PROXY_SHORT_EDGE;
+  const maxHeight = landscape ? BATCH_PROXY_SHORT_EDGE : BATCH_PROXY_LONG_EDGE;
+  const factor = Math.min(1, maxWidth / width, maxHeight / height);
   // Match scale's force_original_aspect_ratio=decrease:force_divisible_by=2.
   const even = (size: number) => Math.max(2, Math.min(size - size % 2, Math.round(size * factor / 2) * 2));
   const scaledWidth = even(width);
@@ -150,13 +159,13 @@ export interface PreviewProxyTranscodeDiagnostic {
 
 export function createPreviewProxyTranscodeRunner(deps: {
   run?: typeof runFfmpeg;
-  resolvePath?: () => string;
+  resolvePath?: (options: Parameters<typeof resolveFfmpegPathAsync>[0]) => string | Promise<string>;
   now?: () => number;
   isShuttingDown?: () => boolean;
   log?: (diagnostic: PreviewProxyTranscodeDiagnostic) => void;
 } = {}) {
   const run = deps.run ?? runFfmpeg;
-  const resolvePath = deps.resolvePath ?? resolveFfmpegPath;
+  const resolvePath = deps.resolvePath ?? resolveFfmpegPathAsync;
   const now = deps.now ?? Date.now;
   const isShuttingDown = deps.isShuttingDown ?? (() => processLifecycle.shuttingDown);
   const log = deps.log ?? ((diagnostic) => console.info('[preview-proxy]', diagnostic));
@@ -187,7 +196,13 @@ export function createPreviewProxyTranscodeRunner(deps: {
     let attemptDetail = '';
     try {
       remaining();
-      binaryPath = resolvePath();
+      try {
+        binaryPath = await resolvePath({ signal: options.signal, remainingMs: remaining });
+      } catch (error) {
+        if (error instanceof Error && error.name === 'TimeoutError') throw timedOut(options.timeoutMs, error);
+        throw error;
+      }
+      remaining();
       const { profile } = request;
       let mode: Mode = 'cpu';
       const cuda = cudaFilter(request.media);
@@ -235,7 +250,7 @@ export function createPreviewProxyTranscodeRunner(deps: {
           '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', '-f', 'mp4', request.temporaryPath,
         ];
         const timeoutMs = remaining();
-        const feedback = observeAttempt(mode);
+        const feedback = observeAttempt(mode, request);
         if (diagnostic.attempts++ === 0) diagnostic.requestedDecode = useCuda ? 'CUDA' : 'CPU';
         diagnostic.encoder = encoder;
         try {
@@ -258,7 +273,7 @@ export function createPreviewProxyTranscodeRunner(deps: {
               pendingCapability = capabilityResult(false, `NVENC 设备或会话不可用：${result.detail}`);
             }
           } else {
-            throw encodingFailure(result.kind, result.detail, error);
+            throw encodingFailure(result.kind, result.publicDetail, error);
           }
           diagnostic.fallbackReasons.push(result.detail);
           await fs.rm(request.temporaryPath, { force: true });
@@ -272,7 +287,7 @@ export function createPreviewProxyTranscodeRunner(deps: {
         remaining();
         if (result.kind === 'disk' || result.kind === 'source' || result.kind === 'permissions' || result.kind === 'output') {
           attemptDetail = result.detail;
-          throw encodingFailure(result.kind, result.detail, undefined);
+          throw encodingFailure(result.kind, result.publicDetail, undefined);
         }
         return diagnostic;
       }

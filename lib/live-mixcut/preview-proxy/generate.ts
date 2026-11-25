@@ -121,10 +121,12 @@ function fileIdentity(filePath: string): fs.Stats {
 
 async function verifyPreviewSource(
   sourcePath: string, lastVerifiedIdentityJson: string | null, fingerprint: string,
+  signal?: AbortSignal,
 ): Promise<fs.Stats> {
   const before = fileIdentity(sourcePath);
   if (!statMatchesIdentityJson(before, lastVerifiedIdentityJson)) {
-    const digest = await computeFileSha256(sourcePath).catch((error: unknown) => {
+    const digest = await computeFileSha256(sourcePath, signal).catch((error: unknown) => {
+      if (error instanceof Error && error.name === 'AbortError') throw error;
       throw new Error('原片不可读或已离线', { cause: error });
     });
     if (digest !== fingerprint.replace(/^sha256:/, '') || !sameFileIdentity(before, fileIdentity(sourcePath))) {
@@ -238,7 +240,7 @@ export async function prepareAssetPreviewProxy(
   let temporaryPath = '';
   try {
     options.signal?.throwIfAborted();
-    const before = await verifyPreviewSource(sourcePath, source.lastVerifiedIdentityJson, row.contentFingerprint);
+    const before = await verifyPreviewSource(sourcePath, source.lastVerifiedIdentityJson, row.contentFingerprint, options.signal);
     const media = await probe(sourcePath);
     options.signal?.throwIfAborted();
     if (media.errorMessage || media.durationUs <= 0 || media.width <= 0 || media.height <= 0) {
@@ -369,7 +371,7 @@ export async function prepareAssetFilmstrip(
       const source = choosePreviewSource(listAssetSources(db, assetId));
       if (!source) return { ok: false, reason: '原片离线，暂时不能准备时间轴缩略图' };
       mediaPath = resolveSourceFilePath(source.locationJson);
-      before = await verifyPreviewSource(mediaPath, source.lastVerifiedIdentityJson, asset.contentFingerprint);
+      before = await verifyPreviewSource(mediaPath, source.lastVerifiedIdentityJson, asset.contentFingerprint, options.signal);
       const media = await (options.probe ?? probeVideoMedia)(mediaPath);
       if (media.errorMessage || media.durationUs <= 0) return { ok: false, reason: '无法读取原片媒体信息' };
       durationUs = media.durationUs;

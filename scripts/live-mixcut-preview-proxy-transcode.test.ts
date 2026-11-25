@@ -10,6 +10,7 @@ import type { PreviewProxyTranscodeRequest } from '../lib/live-mixcut/preview-pr
 register('./typescript-extension-loader.mjs', import.meta.url);
 
 const { createPreviewProxyTranscodeRunner } = await import('../lib/live-mixcut/preview-proxy/transcode.ts');
+const { abortRunningFfmpegProcesses, waitForFfmpegIdle } = await import('../lib/ffmpeg.ts');
 
 async function batchRequest(t: TestContext): Promise<PreviewProxyTranscodeRequest> {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'preview-proxy-transcode-'));
@@ -31,6 +32,58 @@ function withCpuOverride(t: TestContext, value?: 'cpu'): void {
     else process.env[variable] = original;
   });
 }
+
+async function useStalledVersionCommand(t: TestContext, temporaryPath: string): Promise<void> {
+  const original = process.env.CREATIVE_STUDIO_FFMPEG;
+  if (process.platform === 'win32') {
+    // cmd.exe waits for input on the still-open stdin pipe.
+    process.env.CREATIVE_STUDIO_FFMPEG = process.env.ComSpec;
+  } else {
+    const executable = path.join(path.dirname(temporaryPath), 'ffmpeg');
+    await fs.writeFile(executable, '#!/bin/sh\nread line\n', { mode: 0o755 });
+    process.env.CREATIVE_STUDIO_FFMPEG = executable;
+  }
+  assert.ok(process.env.CREATIVE_STUDIO_FFMPEG);
+  t.after(() => {
+    if (original === undefined) delete process.env.CREATIVE_STUDIO_FFMPEG;
+    else process.env.CREATIVE_STUDIO_FFMPEG = original;
+  });
+}
+
+test('the default resolver stops a stalled version check within the transcode budget', async (t) => {
+  const request = await batchRequest(t);
+  await useStalledVersionCommand(t, request.temporaryPath);
+  const run = createPreviewProxyTranscodeRunner({
+    async run() { assert.fail('budget exhaustion must not launch a probe or encode'); },
+    log: () => {},
+  });
+  const startedAt = performance.now();
+  await assert.rejects(run(request, { timeoutMs: 100 }), { name: 'TimeoutError' });
+  assert.ok(performance.now() - startedAt < 4_000, 'the version check must use the remaining budget');
+  assert.equal(await waitForFfmpegIdle(0), 0, 'the timed-out child must close before returning');
+});
+
+test('cancellation and shutdown drain a stalled version check before returning', async (t) => {
+  const request = await batchRequest(t);
+  await useStalledVersionCommand(t, request.temporaryPath);
+  const run = createPreviewProxyTranscodeRunner({
+    async run() { assert.fail('cancellation must not launch a probe or encode'); },
+    log: () => {},
+  });
+  const controller = new AbortController();
+  const requested = assert.rejects(run(request, { signal: controller.signal, timeoutMs: 20_000 }), { name: 'AbortError' });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(await waitForFfmpegIdle(0), 1);
+  controller.abort();
+  await requested;
+  assert.equal(await waitForFfmpegIdle(0), 0);
+
+  const shutdown = assert.rejects(run(request, { timeoutMs: 20_000 }), { name: 'AbortError' });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(abortRunningFfmpegProcesses(), 1);
+  await shutdown;
+  assert.equal(await waitForFfmpegIdle(0), 0);
+});
 
 test('the controlled cache profile encodes the first video and all optional audio on CPU', async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'preview-proxy-transcode-'));
@@ -312,6 +365,31 @@ test('I/O faults and unknown encoder failures leave no part and preserve the exi
   assert.deepEqual(codecs, ['probe', ...Array.from({ length: cases.length + 2 }, () => 'h264_nvenc')]);
 });
 
+test('input and output file names do not override the FFmpeg failure reason', async (t) => {
+  const request = await batchRequest(t);
+  request.sourcePath = path.join(path.dirname(request.temporaryPath), 'no space.mov');
+  request.temporaryPath = path.join(path.dirname(request.temporaryPath), 'no space.part.mp4');
+  const cases = [
+    [`[in#0 @ 000] Error opening input file ${request.sourcePath}.`, /原片不可读或已离线/],
+    [`[out#0 @ 000] Error opening output file ${request.temporaryPath}: Permission denied.`, /目标目录只读或没有写入权限/],
+  ] as const;
+  let line = '';
+  const failures: Array<string | undefined> = [];
+  const run = createPreviewProxyTranscodeRunner({
+    resolvePath: () => 'test-ffmpeg',
+    async run(_args, options) {
+      options?.onStderrChunk?.(`${line}\n`);
+      throw new Error(line);
+    },
+    log: (item) => { failures.push(item.failure); },
+  });
+  for (const [stderr, reason] of cases) {
+    line = stderr;
+    await assert.rejects(run({ ...request, profile: { ...request.profile, hardware: undefined } }, { timeoutMs: 20_000 }), reason);
+  }
+  assert.ok(failures.every((message, index) => message?.includes(cases[index][0])), 'diagnostics retain the original file names');
+});
+
 test('abort during capability probe does not launch encode or cache the probe', async (t) => {
   withCpuOverride(t);
   const request = await batchRequest(t);
@@ -447,7 +525,15 @@ test('timeout or source change during encoding clears the part without retrying 
 test('a requested CUDA decode is confirmed only by runtime decoder evidence and is written to the diagnostic log', async (t) => {
   withCpuOverride(t);
   const request = await batchRequest(t);
-  let message = 'Selected hardware acceleration method: -hwaccel cuda\n';
+  let message = [
+    "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'source.mov':",
+    '  Metadata:',
+    '    comment         : format cuda chosen by get_format',
+    '    longer_metadata_key: Disk full',
+    "                    : Warning on yesterday's camera: Permission denied.",
+    '                    : [graph 0 input from stream 0:0 @ 000] w:3840 h:2160 pixfmt:cuda tb:1/60000',
+    'Selected hardware acceleration method: -hwaccel cuda\n',
+  ].join('\n');
   const logs: unknown[] = [];
   const run = createPreviewProxyTranscodeRunner({
     resolvePath: () => 'test-ffmpeg',

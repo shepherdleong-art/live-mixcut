@@ -18,24 +18,52 @@ function bundledFfprobePath(): string | undefined {
   }
 }
 
+const BINARY_VERSION_TIMEOUT_MS = 5_000;
+
 function canRunBinary(binPath: string): boolean {
   try {
-    const r = spawnSync(binPath, ['-version'], { timeout: 5000, windowsHide: true });
+    const r = spawnSync(binPath, ['-version'], { timeout: BINARY_VERSION_TIMEOUT_MS, windowsHide: true });
     return r.status === 0;
   } catch {
     return false;
   }
 }
 
-export function resolveFfmpegPath(): string {
+function ffmpegPaths() {
   const env = process.env.CREATIVE_STUDIO_FFMPEG;
-  if (env && fs.existsSync(env) && canRunBinary(env)) return env;
-  if (typeof ffmpegStatic === 'string' && fs.existsSync(ffmpegStatic) && canRunBinary(ffmpegStatic)) return ffmpegStatic;
-  if (canRunBinary('ffmpeg')) return 'ffmpeg';
+  const configured = env && fs.existsSync(env) ? env : undefined;
+  const bundled = typeof ffmpegStatic === 'string' && fs.existsSync(ffmpegStatic) ? ffmpegStatic : undefined;
+  return { configured, bundled };
+}
+
+export function resolveFfmpegPath(): string {
+  const { configured, bundled } = ffmpegPaths();
+  for (const binary of [configured, bundled, 'ffmpeg']) {
+    if (binary && canRunBinary(binary)) return binary;
+  }
   // Last resort: return the static path even if it can't run — better to fail
   // with a clear spawn error than "ffmpeg not found".
-  if (typeof ffmpegStatic === 'string' && fs.existsSync(ffmpegStatic)) return ffmpegStatic;
-  return 'ffmpeg';
+  return bundled ?? 'ffmpeg';
+}
+
+/** Check each candidate as an owned child under the caller's current budget. */
+export async function resolveFfmpegPathAsync(options: { signal?: AbortSignal; remainingMs: () => number }): Promise<string> {
+  const { configured, bundled } = ffmpegPaths();
+  for (const binaryPath of [configured, bundled, 'ffmpeg']) {
+    if (!binaryPath) continue;
+    const budgetMs = options.remainingMs();
+    try {
+      await runFfmpeg(['-version'], {
+        binaryPath, signal: options.signal, timeoutMs: Math.min(budgetMs, BINARY_VERSION_TIMEOUT_MS),
+      });
+      return binaryPath;
+    } catch (error) {
+      if (error instanceof Error && (error.name === 'AbortError'
+        || (error.name === 'TimeoutError' && budgetMs <= BINARY_VERSION_TIMEOUT_MS))) throw error;
+    }
+  }
+  options.remainingMs();
+  return bundled ?? 'ffmpeg';
 }
 
 export function resolveFfprobePath(): string {
@@ -63,10 +91,8 @@ function resolveFfprobeCandidatePath(): string {
 }
 
 function resolveFfmpegCandidatePath(): string {
-  const env = process.env.CREATIVE_STUDIO_FFMPEG;
-  if (env && fs.existsSync(env)) return env;
-  if (typeof ffmpegStatic === 'string' && fs.existsSync(ffmpegStatic)) return ffmpegStatic;
-  return 'ffmpeg';
+  const { configured, bundled } = ffmpegPaths();
+  return configured ?? bundled ?? 'ffmpeg';
 }
 
 export interface RunFfmpegOptions {

@@ -482,6 +482,15 @@ try {
   const record = upsertPreviewProxyRow(getDb(), { projectId, assetId: changedAsset, source, fingerprint, contentFingerprint: fingerprint });
   const originalBytes = fs.readFileSync(changedPath);
   fs.copyFileSync(small, changedPath);
+  const sourceCheck = new AbortController();
+  const verifying = prepareAssetPreviewProxy(getDb(), projectId, changedAsset, {
+    signal: sourceCheck.signal,
+    probe: async () => assert.fail('a cancelled source rehash must not start media probing'),
+  });
+  sourceCheck.abort();
+  const interruptedSource = await verifying;
+  assert.equal(interruptedSource.ok, false);
+  assert.match(interruptedSource.reason ?? '', /预览代理生成已取消/);
   const wrong = await prepareAssetPreviewProxy(getDb(), projectId, changedAsset);
   assert.equal(wrong.ok, false);
   assert.match(wrong.reason ?? '', /原片内容与登记时不同/);

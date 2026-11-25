@@ -357,6 +357,37 @@ try {
   assert.equal(sourceOf(proxyAssetId)!.health, 'healthy', '代理失败不能把健康原片标成离线');
   assert.equal(await computeFileSha256(proxyPath), proxyHashBefore);
 
+  for (const [code, reason] of [['ENOSPC', /目标磁盘空间不足/], ['EACCES', /目标目录只读或没有写入权限/]] as const) {
+    const result = await ensureAssetPreviewProxy(proxyRequest, {
+      freeBytes: async () => { throw Object.assign(new Error(`${code}: cache volume unavailable`), { code }); },
+      encode: async () => assert.fail('cache preflight failure must stop encoding'),
+    });
+    assert.equal(result.status, 'failed');
+    assert.match(result.message ?? '', reason);
+  }
+  const offline = await ensureAssetPreviewProxy({ ...proxyRequest, sourceFilePath: path.join(mediaRoot, 'missing.mov') }, {
+    encode: async () => assert.fail('an offline source must stop encoding'),
+  });
+  assert.equal(offline.status, 'failed');
+  assert.match(offline.message ?? '', /原片不可读或已离线/);
+
+  // The bytes probed must belong to the same file that will be published.
+  let inspectedPart = '';
+  const replaced = await ensureAssetPreviewProxy(proxyRequest, {
+    freeBytes: async () => Number.MAX_SAFE_INTEGER,
+    encode: async (args) => { fs.writeFileSync(args.at(-1)!, 'original part'); },
+    probe: async (filePath) => {
+      inspectedPart = filePath;
+      fs.appendFileSync(filePath, ' changed during probe');
+      return proxyProbe;
+    },
+  });
+  assert.equal(replaced.status, 'failed');
+  assert.match(replaced.message ?? '', /预览代理产物在校验期间发生变化/);
+  assert.ok(inspectedPart.endsWith('.part.mp4'));
+  assert.equal(fs.existsSync(inspectedPart), false);
+  assert.equal(fs.existsSync(previewProxyAbsolutePath(proxyAssetId, proxyRequest.fingerprint)), false);
+
   // 取消可区分：已中止的请求不启动编码、不留下代理文件。
   fs.rmSync(previewProxyAbsolutePath(proxyAssetId, proxyRequest.fingerprint), { force: true });
   const abortController = new AbortController();

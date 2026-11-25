@@ -6,6 +6,7 @@ import { dataRoot } from '../data-root.ts';
 import { probeVideoMedia, type RunFfmpegOptions, type VideoMediaProbe } from '../ffmpeg.ts';
 import { assertNoStorageSymlink } from '../media-core/storage-path.ts';
 import { processLifecycle } from '../process-lifecycle.ts';
+import { sameFileIdentity } from './media-catalog.ts';
 import { createPreviewProxyTranscodeRunner, runPreviewProxyTranscode } from './preview-proxy/transcode.ts';
 import {
   assertProjectAssetFileIdentity,
@@ -104,7 +105,8 @@ async function defaultFreeBytes(): Promise<number> {
   try {
     const stat = await fsPromises.statfs(dataRoot());
     return stat.bavail * stat.bsize;
-  } catch {
+  } catch (error) {
+    if (cacheFilesystemFailure(error)) throw error;
     // 某些平台/文件系统不支持 statfs：不因检查器不可用阻断预览。
     return Number.MAX_SAFE_INTEGER;
   }
@@ -119,6 +121,22 @@ function reserveBytes(sourceSize: number): number {
 
 function failure(message: string): PreviewProxyResult {
   return { status: 'failed', absolutePath: null, relativePath: null, message };
+}
+
+function filesystemErrorCode(error: unknown): string | undefined {
+  return error instanceof Error ? (error as NodeJS.ErrnoException).code : undefined;
+}
+
+function cacheFilesystemFailure(error: unknown): string | undefined {
+  switch (filesystemErrorCode(error)) {
+    case 'ENOSPC':
+    case 'EDQUOT':
+      return '目标磁盘空间不足，预览代理未生成；清理空间后可单条重试';
+    case 'EACCES':
+    case 'EPERM':
+    case 'EROFS':
+      return '目标目录只读或没有写入权限，预览代理未生成；恢复权限后可单条重试';
+  }
 }
 
 interface ProxyGeneration {
@@ -485,7 +503,14 @@ export async function ensureAssetPreviewProxy(
   const cancelled = () => processLifecycle.shuttingDown || options.signal?.aborted;
   if (cancelled()) return failure(CANCELLED_MESSAGE);
 
-  const absolutePath = previewProxyAbsolutePath(request.assetId, request.fingerprint);
+  let absolutePath: string;
+  try {
+    absolutePath = previewProxyAbsolutePath(request.assetId, request.fingerprint);
+  } catch (error) {
+    const message = cacheFilesystemFailure(error);
+    if (message) return failure(message);
+    throw error;
+  }
   let generation = inflight.get(absolutePath);
   // 上一个任务已中止时，等它清理临时文件和租约后才重试。
   while (generation?.controller.signal.aborted) {
@@ -560,7 +585,6 @@ async function generateProxy(
 
     maybeCleanupOpportunistically();
     clearProxyFailure(absolutePath);
-    const validateSource = () => assertProjectAssetFileIdentity(request.sourceFilePath, request.fileIdentity);
     if (fs.existsSync(absolutePath)) {
       try {
         const stat = fs.lstatSync(absolutePath);
@@ -573,6 +597,17 @@ async function generateProxy(
       }
     }
 
+    const validateSource = () => {
+      try {
+        assertProjectAssetFileIdentity(request.sourceFilePath, request.fileIdentity);
+      } catch (error) {
+        const code = filesystemErrorCode(error);
+        if (code && /^E[A-Z0-9]+$/.test(code)) throw new Error('原片不可读或已离线，无法生成预览代理', { cause: error });
+        throw error;
+      }
+    };
+    validateSource();
+
     // 从磁盘空间检查开始就持有租约：清理函数不会删除本 key 的代理或
     // `.part`；心跳在 FFmpeg 编码期间持续续租。失败/取消也会在 finally 释放。
     lease = acquirePreviewProxyLease(absolutePath, {
@@ -580,17 +615,14 @@ async function generateProxy(
       fingerprint: request.fingerprint,
     });
 
-    const sourceStat = fs.lstatSync(request.sourceFilePath);
     const freeBytes = await (options.freeBytes ?? defaultFreeBytes)();
     signal.throwIfAborted();
-    if (freeBytes < reserveBytes(sourceStat.size)) {
+    if (freeBytes < reserveBytes(request.fileIdentity.size)) {
       const message = `磁盘剩余空间不足，预览代理未生成（剩余 ${Math.floor(freeBytes / (1024 * 1024))}MB）`;
       lastFailures.set(absolutePath, message);
       return failure(message);
     }
 
-    const directory = path.dirname(absolutePath);
-    fs.mkdirSync(directory, { recursive: true });
     temporaryPath = `${absolutePath}.${randomUUID()}.part.mp4`;
     await transcode({
       assetId: request.assetId,
@@ -601,14 +633,17 @@ async function generateProxy(
     }, { signal, timeoutMs });
 
     signal.throwIfAborted();
+    const publishedStat = fs.lstatSync(temporaryPath);
+    if (!publishedStat.isFile() || publishedStat.isSymbolicLink() || publishedStat.size <= 0) {
+      throw new Error('预览代理产物不是有效的普通文件');
+    }
     const proxyProbe = await probe(temporaryPath, { signal });
     signal.throwIfAborted();
     if (proxyProbe.errorMessage || proxyProbe.durationUs <= 0 || proxyProbe.width <= 0 || proxyProbe.height <= 0) {
       throw new Error('预览代理产物无法解码');
     }
-    const publishedStat = fs.lstatSync(temporaryPath);
-    if (!publishedStat.isFile() || publishedStat.isSymbolicLink() || publishedStat.size <= 0) {
-      throw new Error('预览代理产物不是有效的普通文件');
+    if (!sameFileIdentity(publishedStat, fs.lstatSync(temporaryPath))) {
+      throw new Error('预览代理产物在校验期间发生变化');
     }
     validateSource();
     try {
@@ -622,10 +657,10 @@ async function generateProxy(
     clearProxyFailure(absolutePath);
     return { status: 'ready', absolutePath, relativePath };
   } catch (error) {
-    const cancelled = signal.aborted || (error instanceof Error && (error.name === 'AbortError' || /取消|abort/i.test(error.message)));
+    const cancelled = signal.aborted || (error instanceof Error && error.name === 'AbortError');
     const message = cancelled
       ? CANCELLED_MESSAGE
-      : error instanceof Error ? error.message : '预览代理生成失败';
+      : cacheFilesystemFailure(error) ?? (error instanceof Error ? error.message : '预览代理生成失败');
     lastFailures.set(absolutePath, message);
     return failure(message);
   } finally {
