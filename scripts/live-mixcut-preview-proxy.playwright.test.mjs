@@ -43,6 +43,31 @@ function makeVideo(filePath, { size, seconds, codec = ['-c:v', 'libx264'] }) {
   assert.equal(made.status, 0, made.stderr);
 }
 
+function makeMarkedVfr(filePath) {
+  // 25 distinct grayscale markers. After frame 9 the source timeline skips three 25 fps ticks.
+  const source = "nullsrc=size=320x180:rate=25,geq=lum='20+7*N':cb=128:cr=128,setpts='N+3*gte(N,10)'";
+  const made = spawnSync(ffmpeg, ['-y', '-f', 'lavfi', '-i', source, '-frames:v', '25', '-fps_mode', 'vfr',
+    '-c:v', 'libx265', '-tag:v', 'hvc1', '-x265-params', 'log-level=error', filePath], { encoding: 'utf8', timeout: 120_000 });
+  assert.equal(made.status, 0, made.stderr);
+}
+
+async function expectMarkedFrame(video, seconds, sourceFrame) {
+  await expect.poll(() => video.evaluate(element => element.currentTime)).toBeCloseTo(seconds, 3);
+  await expect.poll(async () => {
+    const gray = await video.evaluate(element => {
+      if (element.seeking || element.readyState < 2) return null;
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 1;
+      const context = canvas.getContext('2d');
+      context.drawImage(element, 0, 0, 1, 1);
+      return context.getImageData(0, 0, 1, 1).data[0];
+    });
+    if (gray === null) return Infinity;
+    const frame = Math.round((gray * 219 / 255 + 16 - 20) / 7);
+    return Math.abs(frame - sourceFrame);
+  }).toBeLessThanOrEqual(1);
+}
+
 try {
   server = spawn(process.execPath, ['server.js'], {
     cwd: path.resolve('.next/standalone'),
@@ -60,13 +85,11 @@ try {
     await new Promise(resolve => setTimeout(resolve, 200));
   }
 
-  // 三种素材：需要代理的 1080p、可直接播放的 720p、竖屏。
+  // 三种素材：需要代理的可变帧率 HEVC、可直接播放的 720p、竖屏。
   const largePath = path.join(mediaRoot, 'M71_展示_整体外观_抖音_无人出镜.mp4');
   const smallPath = path.join(mediaRoot, 'M72_展示_整体外观_抖音_无人出镜.mp4');
   const portraitPath = path.join(mediaRoot, 'M73_展示_整体外观_抖音_无人出镜.mp4');
-  // HEVC 原片浏览器不能直放，必定走代理；尺寸不大，便于在无头浏览器里稳定解码。
-  makeVideo(largePath, { size: '960x540', seconds: 1.2,
-    codec: ['-c:v', 'libx265', '-tag:v', 'hvc1', '-x265-params', 'log-level=error'] });
+  makeMarkedVfr(largePath);
   makeVideo(smallPath, { size: '1280x720', seconds: 1.2 });
   makeVideo(portraitPath, { size: '720x1280', seconds: 1.2 });
 
@@ -145,7 +168,7 @@ try {
   const directItems = state.items.filter(item => item.status === 'not_needed');
   assert(directItems.length >= 1, `720p H.264 应显示可直接使用原片：${JSON.stringify(state.items)}`);
   const readyItems = state.items.filter(item => item.status === 'ready');
-  assert(readyItems.length >= 1, `1080p 素材应生成代理：${JSON.stringify(state.items)}`);
+  assert(readyItems.length >= 1, `HEVC 素材应生成代理：${JSON.stringify(state.items)}`);
   // 浏览器上传的素材托管在 dataRoot 下，代理必须写在该托管副本旁的 proxy 子目录。
   for (const item of readyItems) {
     const proxies = [];
@@ -176,9 +199,21 @@ try {
   await expect(page.getByTestId('material-range-filmstrip').locator('img')).toHaveCount(8);
   await expect.poll(async () => page.getByTestId('material-range-filmstrip').locator('img')
     .evaluateAll(images => images.filter(image => image.naturalWidth > 0).length), { timeout: 30_000 }).toBe(8);
-  // 预览来源与解码播放由 route/媒体测试覆盖；这里只看用户可见的编辑入口已就绪。
-  await expect.poll(() => page.getByTestId('material-range-preview').evaluate(video => video.readyState),
+  const rangeVideo = details.getByTestId('material-range-preview');
+  await expect.poll(() => rangeVideo.evaluate(video => video.readyState),
     { timeout: 20_000 }).toBeGreaterThanOrEqual(2);
+  const playhead = details.getByRole('slider', { name: '预览播放头', exact: true });
+  const inHandle = details.getByRole('slider', { name: '拖动有效片段入点', exact: true });
+  const outHandle = details.getByRole('slider', { name: '拖动有效片段出点', exact: true });
+  await playhead.press('Home');
+  await expectMarkedFrame(rangeVideo, 0, 0);
+  await playhead.press('Shift+ArrowRight');
+  for (let step = 0; step < 4; step++) await playhead.press('ArrowRight');
+  await expectMarkedFrame(rangeVideo, 0.56, 11);
+  await outHandle.press('End');
+  await expectMarkedFrame(rangeVideo, 1.08, 24);
+  await inHandle.press('Home');
+  await expectMarkedFrame(rangeVideo, 0, 0);
   await expect(page.getByTestId('material-range-filmstrip')).toBeVisible();
   const track = page.getByTestId('material-range-track');
   await track.scrollIntoViewIfNeeded();
@@ -244,7 +279,7 @@ try {
     savedRange: saved.ranges[0],
     screenshots: fs.readdirSync(evidence).filter(name => name.endsWith('.png')).sort(),
   }, null, 2));
-  console.log('preview proxy browser: first-run prompt, skip/enable, per-item status, filmstrip reuse, offline proxy save passed');
+  console.log('preview proxy browser: first-run prompt, skip/enable, per-item status, VFR frame alignment, filmstrip reuse, offline proxy save passed');
 } catch (error) {
   if (page) {
     fs.writeFileSync(path.join(evidence, 'failure.txt'), `${error?.stack ?? error}\n\n--- server ---\n${logs}`);

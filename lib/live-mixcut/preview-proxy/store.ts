@@ -17,6 +17,7 @@ import {
 } from '../media-catalog.ts';
 import { getFormulaCollection } from '../formula/collection-store.ts';
 import { getFormulaMaterialIndex } from '../formula/material-bindings.ts';
+import { BATCH_PROXY_LONG_EDGE, BATCH_PROXY_SHORT_EDGE } from './batch-size.ts';
 
 /**
  * 批次预览代理（人工有效片段快速保存规格）。
@@ -127,7 +128,7 @@ export function isDirectlyPlayable(media: VideoMediaProbe, filePath: string): bo
   const longEdge = Math.max(media.width, media.height);
   const shortEdge = Math.min(media.width, media.height);
   return codec === 'h264' && pixelFormat === 'yuv420p' && audioSafe && containerSafe
-    && longEdge <= 1280 && shortEdge <= 720;
+    && longEdge <= BATCH_PROXY_LONG_EDGE && shortEdge <= BATCH_PROXY_SHORT_EDGE;
 }
 
 /**
@@ -135,8 +136,8 @@ export function isDirectlyPlayable(media: VideoMediaProbe, filePath: string): bo
  * 用 ffmpeg 表达式实现，force_divisible_by=2 保证 yuv420p 合法。
  */
 export function previewProxyScaleFilter(): string {
-  return "scale=w='if(gt(iw,ih),min(iw,1280),min(iw,720))'"
-    + ":h='if(gt(iw,ih),min(ih,720),min(ih,1280))'"
+  return `scale=w='if(gt(iw,ih),min(iw,${BATCH_PROXY_LONG_EDGE}),min(iw,${BATCH_PROXY_SHORT_EDGE}))'`
+    + `:h='if(gt(iw,ih),min(ih,${BATCH_PROXY_SHORT_EDGE}),min(ih,${BATCH_PROXY_LONG_EDGE}))'`
     + ':force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p';
 }
 
@@ -657,6 +658,7 @@ export function readPreviewProxyView(
 
 /** 生成失败时给用户看的可照做原因。 */
 export function describeProxyFailure(error: unknown): string {
+  if (error instanceof Error && error.name === 'AbortError') return '预览代理生成已取消';
   const message = error instanceof Error ? error.message : String(error);
   if (error instanceof BatchDomainError) return error.message;
   if (/ENOSPC|no space|空间不足/i.test(message)) return '目标磁盘空间不足，预览代理未生成；清理空间后可单条重试';

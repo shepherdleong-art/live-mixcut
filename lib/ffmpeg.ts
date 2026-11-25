@@ -18,24 +18,52 @@ function bundledFfprobePath(): string | undefined {
   }
 }
 
+const BINARY_VERSION_TIMEOUT_MS = 5_000;
+
 function canRunBinary(binPath: string): boolean {
   try {
-    const r = spawnSync(binPath, ['-version'], { timeout: 5000, windowsHide: true });
+    const r = spawnSync(binPath, ['-version'], { timeout: BINARY_VERSION_TIMEOUT_MS, windowsHide: true });
     return r.status === 0;
   } catch {
     return false;
   }
 }
 
-export function resolveFfmpegPath(): string {
+function ffmpegPaths() {
   const env = process.env.CREATIVE_STUDIO_FFMPEG;
-  if (env && fs.existsSync(env) && canRunBinary(env)) return env;
-  if (typeof ffmpegStatic === 'string' && fs.existsSync(ffmpegStatic) && canRunBinary(ffmpegStatic)) return ffmpegStatic;
-  if (canRunBinary('ffmpeg')) return 'ffmpeg';
+  const configured = env && fs.existsSync(env) ? env : undefined;
+  const bundled = typeof ffmpegStatic === 'string' && fs.existsSync(ffmpegStatic) ? ffmpegStatic : undefined;
+  return { configured, bundled };
+}
+
+export function resolveFfmpegPath(): string {
+  const { configured, bundled } = ffmpegPaths();
+  for (const binary of [configured, bundled, 'ffmpeg']) {
+    if (binary && canRunBinary(binary)) return binary;
+  }
   // Last resort: return the static path even if it can't run — better to fail
   // with a clear spawn error than "ffmpeg not found".
-  if (typeof ffmpegStatic === 'string' && fs.existsSync(ffmpegStatic)) return ffmpegStatic;
-  return 'ffmpeg';
+  return bundled ?? 'ffmpeg';
+}
+
+/** Check each candidate as an owned child under the caller's current budget. */
+export async function resolveFfmpegPathAsync(options: { signal?: AbortSignal; remainingMs: () => number }): Promise<string> {
+  const { configured, bundled } = ffmpegPaths();
+  for (const binaryPath of [configured, bundled, 'ffmpeg']) {
+    if (!binaryPath) continue;
+    const budgetMs = options.remainingMs();
+    try {
+      await runFfmpeg(['-version'], {
+        binaryPath, signal: options.signal, timeoutMs: Math.min(budgetMs, BINARY_VERSION_TIMEOUT_MS),
+      });
+      return binaryPath;
+    } catch (error) {
+      if (error instanceof Error && (error.name === 'AbortError'
+        || (error.name === 'TimeoutError' && budgetMs <= BINARY_VERSION_TIMEOUT_MS))) throw error;
+    }
+  }
+  options.remainingMs();
+  return bundled ?? 'ffmpeg';
 }
 
 export function resolveFfprobePath(): string {
@@ -63,13 +91,13 @@ function resolveFfprobeCandidatePath(): string {
 }
 
 function resolveFfmpegCandidatePath(): string {
-  const env = process.env.CREATIVE_STUDIO_FFMPEG;
-  if (env && fs.existsSync(env)) return env;
-  if (typeof ffmpegStatic === 'string' && fs.existsSync(ffmpegStatic)) return ffmpegStatic;
-  return 'ffmpeg';
+  const { configured, bundled } = ffmpegPaths();
+  return configured ?? bundled ?? 'ffmpeg';
 }
 
 export interface RunFfmpegOptions {
+  /** 使用已解析的二进制，保证探测与编码运行的是同一个 FFmpeg。 */
+  binaryPath?: string;
   /** 每次解析到 -progress 输出时回调（已换算为秒） */
   onProgressSec?: (outTimeSec: number) => void;
   /** 逐块收到 stderr 文本；用于读取 showinfo 等诊断输出，不改变错误处理。 */
@@ -157,11 +185,12 @@ export function runFfmpeg(args: string[], opts: RunFfmpegOptions = {}): Promise<
       reject(makeAbortError('ffmpeg aborted before start'));
       return;
     }
-    const { child, signal } = spawnMediaProcess(resolveFfmpegPath(), args, opts.signal);
+    const { child, signal } = spawnMediaProcess(opts.binaryPath ?? resolveFfmpegPath(), args, opts.signal);
     let stderrTail = '';
     let settled = false;
     let aborted = false;
     let timedOut = false;
+    let processError: Error | undefined;
     let timer: ReturnType<typeof setTimeout> | null = null;
 
     const cleanup = () => {
@@ -206,18 +235,17 @@ export function runFfmpeg(args: string[], opts: RunFfmpegOptions = {}): Promise<
       stderrTail = (stderrTail + text).slice(-4000);
       opts.onStderrChunk?.(text);
     });
-    child.on('error', (err) => {
-      if (aborted) done(makeAbortError(`ffmpeg aborted: ${err.message}`));
-      else if (timedOut) done(new Error(`ffmpeg timeout after ${opts.timeoutMs}ms: ${stderrTail.slice(-500)}`));
-      else done(err);
-    });
+    child.on('error', (err) => { processError = err; });
     child.on('close', (code) => {
       if (aborted) { done(makeAbortError('ffmpeg aborted')); return; }
       if (timedOut) {
-        done(new Error(`ffmpeg timeout after ${opts.timeoutMs}ms: ${stderrTail.slice(-500)}`));
+        const error = new Error(`ffmpeg timeout after ${opts.timeoutMs}ms: ${stderrTail.slice(-500)}`);
+        error.name = 'TimeoutError';
+        done(error);
         return;
       }
-      if (code === 0) done();
+      if (processError) done(processError);
+      else if (code === 0) done();
       else done(new Error(`ffmpeg exited with code ${code}: ${stderrTail.slice(-1500)}`));
     });
   });
@@ -297,6 +325,11 @@ export interface VideoMediaProbe {
   width: number;
   /** 显示高（同上） */
   height: number;
+  /** 视频流旋转前的画面尺寸，不含解码缓冲的对齐填充。 */
+  codedWidth?: number;
+  codedHeight?: number;
+  /** 能独立还原显示方向的直角旋转。镜像或无法确认完整变换时缺失。 */
+  rotation?: 0 | 90 | 180 | 270;
   fps: number;
   /** Whether metadata contains at least one audio stream. */
   hasAudio?: boolean;
@@ -332,7 +365,7 @@ export function probeVideoMedia(filePath: string, options: { signal?: AbortSigna
   return new Promise((resolve) => {
     try {
       const owned = spawnMediaProcess(resolveFfprobeCandidatePath(),
-        ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,pix_fmt,sample_rate,channels,width,height,r_frame_rate:stream_tags=rotate:stream_side_data=rotation:format=duration,format_name', '-of', 'json', filePath], signal);
+        ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,pix_fmt,sample_rate,channels,width,height,r_frame_rate:stream_tags=rotate:stream_side_data=side_data_type,rotation,displaymatrix:format=duration,format_name', '-of', 'json', filePath], signal);
       const child = owned.child;
       signal = owned.signal;
       let out = '';
@@ -376,7 +409,7 @@ export function probeVideoMedia(filePath: string, options: { signal?: AbortSigna
         if (signal?.aborted) { finish(aborted()); return; }
         if (code !== 0) { fallbackToFfmpeg(); return; }
         try {
-          const parsed = JSON.parse(out) as { streams?: Array<{ codec_type?: string; codec_name?: string; pix_fmt?: string; sample_rate?: string; channels?: number; width?: number; height?: number; r_frame_rate?: string; tags?: { rotate?: string }; side_data_list?: Array<{ rotation?: number | string }> }>; format?: { duration?: string; format_name?: string } };
+          const parsed = JSON.parse(out) as { streams?: Array<{ codec_type?: string; codec_name?: string; pix_fmt?: string; sample_rate?: string; channels?: number; width?: number; height?: number; r_frame_rate?: string; tags?: { rotate?: string }; side_data_list?: Array<{ side_data_type?: string; rotation?: number | string; displaymatrix?: string }> }>; format?: { duration?: string; format_name?: string } };
           const stream = parsed.streams?.find(({ codec_type }) => codec_type === 'video')
             ?? parsed.streams?.find(({ width, height }) => Number(width) > 0 && Number(height) > 0);
           const audioStream = parsed.streams?.find(({ codec_type }) => codec_type === 'audio');
@@ -384,12 +417,11 @@ export function probeVideoMedia(filePath: string, options: { signal?: AbortSigna
           if (!stream || !Number.isFinite(durationSec) || !Number(stream.width) || !Number(stream.height)) { fallbackToFfmpeg(); return; }
           // §7.3 要求读取旋转信息：displaymatrix side data（如 -90）优先，legacy rotate tag 兜底。
           // 下游（分析/预览/缩略图）统一消费显示尺寸，±90/270° 时交换宽高。
-          const rotation = normalizeRotationDegrees(stream.side_data_list?.find((item) => Number.isFinite(Number(item?.rotation)))?.rotation ?? stream.tags?.rotate);
-          const swap = rotation % 180 === 90;
+          const matrix = stream.side_data_list?.find(item => item.side_data_type === 'Display Matrix' || item.rotation !== undefined);
+          const rotation = matrix?.rotation ?? stream.tags?.rotate ?? (matrix ? null : 0);
           finish({
             durationUs: Math.round(durationSec * 1_000_000),
-            width: Number(swap ? stream.height : stream.width) || 0,
-            height: Number(swap ? stream.width : stream.height) || 0,
+            ...videoDimensions(Number(stream.width), Number(stream.height), rotation, !matrix || isQuarterTurnMatrix(matrix.displaymatrix)),
             fps: parseFrameRateFraction(stream.r_frame_rate),
             hasAudio: Boolean(audioStream),
             audioChannels: audioStream && Number.isSafeInteger(audioStream.channels) ? Number(audioStream.channels) : undefined,
@@ -446,8 +478,10 @@ function probeVideoMediaWithFfmpeg(filePath: string, ffprobeError: string, signa
       if (signal?.aborted) { failed('media probe aborted'); return; }
       const durationMatch = stderrTail.match(/Duration:\s*(\d+):(\d+):([\d.]+)/);
       const formatMatch = stderrTail.match(/Input #0,\s*(.+?),\s+from /);
-      const videoLine = stderrTail.split(/\r?\n/).find((line) => /Stream .*Video:/.test(line)) || '';
-      const audioLine = stderrTail.split(/\r?\n/).find((line) => /Stream .*Audio:/.test(line)) || '';
+      const lines = stderrTail.split(/\r?\n/);
+      const videoIndex = lines.findIndex(line => /Stream .*Video:/.test(line));
+      const videoLine = lines[videoIndex] || '';
+      const audioLine = lines.find(line => /Stream .*Audio:/.test(line)) || '';
       const channelToken = audioLine.match(/,\s*(mono|stereo|[\d.]+(?:\.\d+)?(?:s| channels?))\b/i)?.[1]?.toLowerCase();
       const audioChannels = channelToken === 'mono' ? 1 : channelToken?.startsWith('stereo') ? 2
         : channelToken ? Number.parseInt(channelToken, 10) || undefined : undefined;
@@ -457,12 +491,15 @@ function probeVideoMediaWithFfmpeg(filePath: string, ffprobeError: string, signa
       const fpsMatch = videoLine.match(/(?:,|\s)(\d+(?:\.\d+)?)\s*fps(?:,|\s)/);
       if (!Number.isFinite(durationSec) || durationSec <= 0) { failed('ffmpeg returned an invalid video duration'); return; }
       // ffmpeg -i 的旋转线索：`rotate : 90`（流元数据）或 `displaymatrix: rotation of -90.00 degrees`。
-      const rotateTag = stderrTail.match(/rotate\s*:\s*(-?\d+)/) || stderrTail.match(/rotation of\s+(-?[\d.]+)\s+degrees/);
-      const swap = normalizeRotationDegrees(rotateTag?.[1]) % 180 === 90;
+      const nextStream = lines.findIndex((line, index) => index > videoIndex && /^\s*Stream #/.test(line));
+      const videoDetails = lines.slice(videoIndex + 1, nextStream < 0 ? undefined : nextStream).join('\n');
+      const rotation = videoDetails.match(/rotation of\s+(-?[\d.]+)\s+degrees/)?.[1]
+        ?? videoDetails.match(/rotate\s*:\s*(-?[\d.]+)/)?.[1]
+        ?? (/displaymatrix|\brotate\s*:/i.test(videoDetails) ? null : 0);
       finish({
         durationUs: Math.round(durationSec * 1_000_000),
-        width: Number(dimensionsMatch[swap ? 2 : 1]) || 0,
-        height: Number(dimensionsMatch[swap ? 1 : 2]) || 0,
+        // 此路径只看得到矩阵的角度，保留显示尺寸，让 FFmpeg 自行处理可能的镜像。
+        ...videoDimensions(Number(dimensionsMatch[1]), Number(dimensionsMatch[2]), rotation, !/displaymatrix|rotation of/i.test(videoDetails)),
         fps: fpsMatch ? Number(fpsMatch[1]) || 0 : 0,
         hasAudio: Boolean(audioLine),
         audioChannels,
@@ -492,11 +529,30 @@ function parseFrameRateFraction(value: string | undefined): number {
   return numerator / denominator;
 }
 
-/** 把 ffprobe/ffmpeg 各种来源的旋转角归一到 [0,360)；非法输入按 0 处理 */
-function normalizeRotationDegrees(value: unknown): number {
-  const degrees = Number(value);
-  if (!Number.isFinite(degrees)) return 0;
-  return ((Math.round(degrees) % 360) + 360) % 360;
+/** FFprobe 的定点矩阵里，只有单位旋转块可用单个角度重建；镜像也能报同一角度。 */
+function isQuarterTurnMatrix(matrix?: string): boolean {
+  if (!matrix) return false;
+  const values = matrix.trim().replace(/^[ \t]*[\da-f]+:[ \t]*/gmi, '').split(/\s+/).map(Number);
+  const [a, b, u, c, d, v, , , w] = values;
+  const unit = 1 << 16;
+  return values.length === 9 && u === 0 && v === 0 && w === (1 << 30)
+    && a === d && b === -c
+    && ((Math.abs(a) === unit && b === 0) || (a === 0 && Math.abs(b) === unit));
+}
+
+function videoDimensions(codedWidth: number, codedHeight: number, rotationValue: number | string | null, rotationOnly: boolean) {
+  const degrees = rotationValue === null || rotationValue === '' ? NaN : Number(rotationValue);
+  const normalized = ((Math.round(degrees) % 360) + 360) % 360;
+  const swap = normalized === 90 || normalized === 270;
+  const rotation = rotationOnly && Number.isInteger(degrees)
+    && (normalized === 0 || normalized === 90 || normalized === 180 || normalized === 270) ? normalized : undefined;
+  return {
+    width: swap ? codedHeight : codedWidth,
+    height: swap ? codedWidth : codedHeight,
+    codedWidth,
+    codedHeight,
+    rotation,
+  } as const;
 }
 
 const filterCache = new Map<string, boolean>();

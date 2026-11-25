@@ -133,10 +133,10 @@ function managedRelativeDirectory(projectId: string): string {
 }
 
 /** 完整内容核验:顺序读取整个文件计算 SHA-256(V1 的正确性基准)。 */
-export async function computeFileSha256(filePath: string): Promise<string> {
+export async function computeFileSha256(filePath: string, signal?: AbortSignal): Promise<string> {
   const hash = createHash('sha256');
   await new Promise<void>((resolve, reject) => {
-    const stream = createReadStream(filePath);
+    const stream = createReadStream(filePath, { signal });
     stream.on('data', (chunk) => hash.update(chunk as Buffer));
     stream.on('end', () => resolve());
     stream.on('error', reject);

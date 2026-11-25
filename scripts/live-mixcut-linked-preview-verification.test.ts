@@ -357,6 +357,37 @@ try {
   assert.equal(sourceOf(proxyAssetId)!.health, 'healthy', '代理失败不能把健康原片标成离线');
   assert.equal(await computeFileSha256(proxyPath), proxyHashBefore);
 
+  for (const [code, reason] of [['ENOSPC', /目标磁盘空间不足/], ['EACCES', /目标目录只读或没有写入权限/]] as const) {
+    const result = await ensureAssetPreviewProxy(proxyRequest, {
+      freeBytes: async () => { throw Object.assign(new Error(`${code}: cache volume unavailable`), { code }); },
+      encode: async () => assert.fail('cache preflight failure must stop encoding'),
+    });
+    assert.equal(result.status, 'failed');
+    assert.match(result.message ?? '', reason);
+  }
+  const offline = await ensureAssetPreviewProxy({ ...proxyRequest, sourceFilePath: path.join(mediaRoot, 'missing.mov') }, {
+    encode: async () => assert.fail('an offline source must stop encoding'),
+  });
+  assert.equal(offline.status, 'failed');
+  assert.match(offline.message ?? '', /原片不可读或已离线/);
+
+  // The bytes probed must belong to the same file that will be published.
+  let inspectedPart = '';
+  const replaced = await ensureAssetPreviewProxy(proxyRequest, {
+    freeBytes: async () => Number.MAX_SAFE_INTEGER,
+    encode: async (args) => { fs.writeFileSync(args.at(-1)!, 'original part'); },
+    probe: async (filePath) => {
+      inspectedPart = filePath;
+      fs.appendFileSync(filePath, ' changed during probe');
+      return proxyProbe;
+    },
+  });
+  assert.equal(replaced.status, 'failed');
+  assert.match(replaced.message ?? '', /预览代理产物在校验期间发生变化/);
+  assert.ok(inspectedPart.endsWith('.part.mp4'));
+  assert.equal(fs.existsSync(inspectedPart), false);
+  assert.equal(fs.existsSync(previewProxyAbsolutePath(proxyAssetId, proxyRequest.fingerprint)), false);
+
   // 取消可区分：已中止的请求不启动编码、不留下代理文件。
   fs.rmSync(previewProxyAbsolutePath(proxyAssetId, proxyRequest.fingerprint), { force: true });
   const abortController = new AbortController();
@@ -700,7 +731,9 @@ try {
   const encodeGate = new Promise<void>(resolve => { releaseEncode = resolve; });
   let encodeStartedResolve!: () => void;
   const encodeStarted = new Promise<void>(resolve => { encodeStartedResolve = resolve; });
+  const cancelledWaiter = new AbortController();
   const gatedGeneration = ensureAssetPreviewProxy(proxyRequest, {
+    signal: cancelledWaiter.signal,
     encode: async (args, opts) => {
       // 模拟 FFmpeg 已创建临时文件但尚未完成编码，便于观察租约保护 `.part`。
       fs.writeFileSync(args[args.length - 1], Buffer.from('partial-preview'));
@@ -724,8 +757,19 @@ try {
     '租约内 .part 不能被清理',
   );
   assert.ok(duringCleanup.preservedLeased >= 1);
-  releaseEncode();
-  const generated = await gatedGeneration;
+  const otherWaiter = ensureAssetPreviewProxy(proxyRequest);
+  let cancelledResult: Awaited<typeof gatedGeneration> | undefined;
+  void gatedGeneration.then(result => { cancelledResult = result; });
+  cancelledWaiter.abort();
+  try {
+    await waitFor(() => cancelledResult !== undefined, '取消的请求不应等待其他请求的转码', 500);
+    assert.match(cancelledResult?.message ?? '', /取消/);
+    assert.equal(fs.existsSync(previewProxyLeasePath(readyProxyPath)), true, '其他请求仍持有生成租约');
+  } finally {
+    releaseEncode();
+    await otherWaiter;
+  }
+  const generated = await otherWaiter;
   assert.equal(generated.status, 'ready', `受租约保护的生成失败：${generated.message ?? ''}`);
   assert.equal(fs.existsSync(previewProxyLeasePath(readyProxyPath)), false, '生成完成必须释放租约');
 
@@ -745,7 +789,128 @@ try {
   assert.ok(candidateAfterCleanup, '清理后正式候选仍必须读取原片');
   assert.equal(candidateAfterCleanup!.location.kind, 'linked');
 
-  console.log('linked-preview-verification: 身份变化、受控代理、并发去重、租约清理、正式来源排除、离线与重新定位通过');
+  // The legacy HTTP route and batch generator preserve their own portrait profiles and cache locations.
+  const legacyPreview = await import('../app/api/live-mixcut/preview/[assetId]/route.ts');
+  const portrait = path.join(mediaRoot, 'portrait.mov');
+  await runFfmpeg(['-f', 'lavfi', '-i', 'testsrc2=size=1080x1920:rate=24:duration=0.5',
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-y', portrait]);
+  const portraitHash = await computeFileSha256(portrait);
+  const portraitMtime = fs.statSync(portrait).mtimeMs;
+  const portraitId = await registerLinkedSource(getDb(), project.id, { filePath: portrait, displayName: 'portrait.mov' });
+  const legacyRequest = (signal?: AbortSignal) => new NextRequest(
+    `http://localhost/api/live-mixcut/preview/${portraitId}?projectId=${project.id}`, { signal },
+  );
+  const legacyParams = { params: Promise.resolve({ assetId: portraitId }) };
+  const beforeLegacy = new Set(snapshotDirectory(previewCacheRoot).map(row => row.relative));
+  const diagnostics: unknown[] = [];
+  const info = console.info;
+  const previousEncoder = process.env.CREATIVE_STUDIO_PREVIEW_PROXY_ENCODER;
+  try {
+    console.info = (message: unknown, ...args: unknown[]) => {
+      if (message === '[preview-proxy]') diagnostics.push(args[0]);
+      else info(message, ...args);
+    };
+    delete process.env.CREATIVE_STUDIO_PREVIEW_PROXY_ENCODER;
+    const cancelledLegacy = await legacyPreview.GET(legacyRequest(AbortSignal.abort()), legacyParams);
+    await cancelledLegacy.body?.cancel();
+    assert.equal(cancelledLegacy.headers.get('x-preview-transcoded'), null, '中止的旧预览请求不启动受控转码');
+    assert.equal(diagnostics.length, 0);
+
+    const legacy = await legacyPreview.GET(legacyRequest(), legacyParams);
+    assert.equal(legacy.status, 200);
+    assert.equal(legacy.headers.get('x-preview-transcoded'), 'h264');
+    const legacyBytes = Buffer.from(await legacy.arrayBuffer());
+    const newCacheFiles = snapshotDirectory(previewCacheRoot).filter(row => !beforeLegacy.has(row.relative));
+    assert.equal(newCacheFiles.length, 1, '受控缓存只发布成品');
+    assert.match(newCacheFiles[0].relative, /-asset-preview-h264-720p-v1\.mp4$/);
+    const legacyFile = path.join(previewCacheRoot, newCacheFiles[0].relative);
+    const legacyMedia = await probeVideoMedia(legacyFile);
+    assert.deepEqual([legacyMedia.width, legacyMedia.height], [406, 720]);
+    assert.ok(legacyBytes.includes('crf=19.0'), '旧预览保留 CRF 19');
+    assert.equal(diagnostics.length, 1, '旧预览使用共享执行器的诊断日志');
+    assert.match(JSON.stringify(diagnostics[0]), /"encoder":"libx264"/);
+
+    process.env.CREATIVE_STUDIO_PREVIEW_PROXY_ENCODER = 'cpu';
+    const batchProxy = upsertPreviewProxyRow(getDb(), { projectId: project.id, assetId: portraitId,
+      source: sourceOf(portraitId)!, contentFingerprint: `sha256:${portraitHash}`, fingerprint: portraitHash });
+    const batchReady = await prepareAssetPreviewProxy(getDb(), project.id, portraitId);
+    assert.ok(batchReady.ok, batchReady.reason);
+    assert.equal(path.dirname(batchProxy.proxyPath), path.join(mediaRoot, 'proxy'));
+    const batchMedia = await probeVideoMedia(batchProxy.proxyPath);
+    assert.deepEqual([batchMedia.width, batchMedia.height], [720, 1280]);
+    assert.ok(fs.readFileSync(batchProxy.proxyPath).includes('crf=23.0'), '批次预览保留 CRF 23');
+
+    const legacyMtime = fs.statSync(legacyFile).mtimeMs;
+    const batchMtime = fs.statSync(batchProxy.proxyPath).mtimeMs;
+    diagnostics.length = 0;
+    const legacyRepeat = await legacyPreview.GET(legacyRequest(), legacyParams);
+    assert.deepEqual(Buffer.from(await legacyRepeat.arrayBuffer()), legacyBytes);
+    assert.ok((await prepareAssetPreviewProxy(getDb(), project.id, portraitId)).ok);
+    assert.equal(diagnostics.length, 0, '两个入口各自复用已就绪的 CPU 代理');
+    assert.equal(fs.statSync(legacyFile).mtimeMs, legacyMtime);
+    assert.equal(fs.statSync(batchProxy.proxyPath).mtimeMs, batchMtime);
+    assert.equal(await computeFileSha256(portrait), portraitHash);
+    assert.equal(fs.statSync(portrait).mtimeMs, portraitMtime);
+  } finally {
+    console.info = info;
+    if (previousEncoder === undefined) delete process.env.CREATIVE_STUDIO_PREVIEW_PROXY_ENCODER;
+    else process.env.CREATIVE_STUDIO_PREVIEW_PROXY_ENCODER = previousEncoder;
+  }
+
+  // Pace real FFmpeg so each interruption occurs after a temporary output is opened.
+  const interruptedRequest = { ...proxyRequest, assetId: 'controlled-cache-interruption' };
+  const interruptedFile = previewProxyAbsolutePath(interruptedRequest.assetId, interruptedRequest.fingerprint);
+  const encodeSlowly: NonNullable<import('../lib/live-mixcut/asset-preview-proxy.ts').PreviewProxyOptions['encode']> = (args, options) => {
+    const input = args.indexOf('-i');
+    return runFfmpeg([...args.slice(0, input), '-stream_loop', '-1', '-re', ...args.slice(input)], options);
+  };
+  const interruptedArtifacts = () => fs.existsSync(path.dirname(interruptedFile))
+    ? fs.readdirSync(path.dirname(interruptedFile))
+    : [];
+  const waitForPartialOutput = () => waitFor(() =>
+    fs.existsSync(previewProxyLeasePath(interruptedFile)) && interruptedArtifacts().some(name => name.endsWith('.part.mp4')),
+  '真实 FFmpeg 转码没有打开半成品');
+  const { gracefulShutdown } = await import('../lib/shutdown.ts');
+  const { waitForFfmpegIdle } = await import('../lib/ffmpeg.ts');
+  diagnostics.length = 0;
+  try {
+    console.info = (message: unknown, ...args: unknown[]) => {
+      if (message === '[preview-proxy]') diagnostics.push(args[0]);
+      else info(message, ...args);
+    };
+    process.env.CREATIVE_STUDIO_PREVIEW_PROXY_ENCODER = 'cpu';
+    const controller = new AbortController();
+    const aborting = ensureAssetPreviewProxy(interruptedRequest, { encode: encodeSlowly, signal: controller.signal });
+    await waitForPartialOutput();
+    controller.abort();
+    assert.match((await aborting).message ?? '', /取消/);
+    assert.deepEqual(interruptedArtifacts(), [], '最后一个请求中止后释放租约和半成品');
+    assert.equal(await waitForFfmpegIdle(0), 0);
+
+    const timingOut = ensureAssetPreviewProxy(interruptedRequest, { encode: encodeSlowly, timeoutMs: 2_000 });
+    await waitForPartialOutput();
+    assert.match((await timingOut).message ?? '', /转码超时/);
+    assert.deepEqual(interruptedArtifacts(), [], '超时后释放租约和半成品');
+    assert.equal(await waitForFfmpegIdle(0), 0);
+
+    const shuttingDown = ensureAssetPreviewProxy(interruptedRequest, { encode: encodeSlowly });
+    await waitForPartialOutput();
+    assert.deepEqual(await gracefulShutdown({ timeoutMs: 5_000 }), { stopped: true, pendingTasks: 0 });
+    assert.deepEqual(interruptedArtifacts(), [], '服务停止前已清理租约和半成品');
+    assert.match((await shuttingDown).message ?? '', /取消/);
+    assert.equal(await waitForFfmpegIdle(0), 0);
+
+    assert.equal(diagnostics.length, 3);
+    for (const diagnostic of diagnostics) {
+      assert.match(JSON.stringify(diagnostic), /"requestedDecode":"CPU".*"encoder":"libx264","attempts":1/);
+    }
+  } finally {
+    console.info = info;
+    if (previousEncoder === undefined) delete process.env.CREATIVE_STUDIO_PREVIEW_PROXY_ENCODER;
+    else process.env.CREATIVE_STUDIO_PREVIEW_PROXY_ENCODER = previousEncoder;
+  }
+
+  console.log('linked-preview-verification: 身份核验、双入口预览规格与复用、并发去重、取消/超时/关闭清理、正式来源排除、离线与重新定位通过');
 } finally {
   closeDb();
   if (previousRoot === undefined) delete process.env.CREATIVE_STUDIO_DATA_ROOT;

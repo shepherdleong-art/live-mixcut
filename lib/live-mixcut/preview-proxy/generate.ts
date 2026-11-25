@@ -7,7 +7,9 @@ import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { probeVideoMedia, runFfmpeg, type VideoMediaProbe } from '../../ffmpeg.ts';
 import { assertNoStorageSymlink } from '../../media-core/storage-path.ts';
+import { processLifecycle } from '../../process-lifecycle.ts';
 import { computeFileSha256, listAssetSources, sameFileIdentity, statIdentityJson, statMatchesIdentityJson, resolveSourceFilePath } from '../media-catalog.ts';
+import { createPreviewProxyTranscodeRunner, runPreviewProxyTranscode } from './transcode.ts';
 import {
   FILMSTRIP_FRAME_COUNT,
   PREVIEW_PROXY_PROFILE,
@@ -43,7 +45,7 @@ export interface GenerateProxyResult {
 export interface GenerateProxyOptions {
   signal?: AbortSignal;
   /** 测试注入：覆盖编码命令。 */
-  encode?: (args: string[], options: { signal?: AbortSignal; timeoutMs: number }) => Promise<void>;
+  encode?: typeof runFfmpeg;
   /** 测试注入：覆盖磁盘剩余空间检查。 */
   freeBytes?: (directory: string) => Promise<number>;
   linkFile?: typeof fsPromises.link;
@@ -107,17 +109,26 @@ async function defaultFreeBytes(directory: string): Promise<number> {
 }
 
 function fileIdentity(filePath: string): fs.Stats {
-  const stat = fs.lstatSync(filePath);
+  let stat: fs.Stats;
+  try {
+    stat = fs.lstatSync(filePath);
+  } catch (error) {
+    throw new Error('原片不可读或已离线', { cause: error });
+  }
   if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('原片不是安全的普通文件');
   return stat;
 }
 
 async function verifyPreviewSource(
   sourcePath: string, lastVerifiedIdentityJson: string | null, fingerprint: string,
+  signal?: AbortSignal,
 ): Promise<fs.Stats> {
   const before = fileIdentity(sourcePath);
   if (!statMatchesIdentityJson(before, lastVerifiedIdentityJson)) {
-    const digest = await computeFileSha256(sourcePath);
+    const digest = await computeFileSha256(sourcePath, signal).catch((error: unknown) => {
+      if (error instanceof Error && error.name === 'AbortError') throw error;
+      throw new Error('原片不可读或已离线', { cause: error });
+    });
     if (digest !== fingerprint.replace(/^sha256:/, '') || !sameFileIdentity(before, fileIdentity(sourcePath))) {
       throw new Error('原片内容与登记时不同，请重新链接或登记正确的原片');
     }
@@ -198,7 +209,7 @@ export async function prepareAssetPreviewProxy(
   assetId: string,
   options: GenerateProxyOptions = {},
 ): Promise<GenerateProxyResult> {
-  const probe = options.probe ?? ((filePath: string) => probeVideoMedia(filePath));
+  const probe = options.probe ?? ((filePath: string) => probeVideoMedia(filePath, { signal: options.signal }));
   const row = getPreviewProxyRow(db, projectId, assetId);
   if (!row) return { ok: false, reason: '没有登记这条素材的预览代理任务' };
   if (isProxyReadable(row)) {
@@ -229,8 +240,9 @@ export async function prepareAssetPreviewProxy(
   let temporaryPath = '';
   try {
     options.signal?.throwIfAborted();
-    const before = await verifyPreviewSource(sourcePath, source.lastVerifiedIdentityJson, row.contentFingerprint);
+    const before = await verifyPreviewSource(sourcePath, source.lastVerifiedIdentityJson, row.contentFingerprint, options.signal);
     const media = await probe(sourcePath);
+    options.signal?.throwIfAborted();
     if (media.errorMessage || media.durationUs <= 0 || media.width <= 0 || media.height <= 0) {
       throw new Error('原片不可读或媒体信息不完整');
     }
@@ -264,32 +276,25 @@ export async function prepareAssetPreviewProxy(
       return { ok: true };
     }
 
-    const encode = options.encode ?? ((args, opts) => runFfmpeg(args, opts));
+    const transcode = options.encode ? createPreviewProxyTranscodeRunner({ run: options.encode }) : runPreviewProxyTranscode;
+    const validateSource = () => {
+      if (!sameFileIdentity(before, fileIdentity(sourcePath))) throw new Error('原片在生成代理期间发生变化');
+    };
     temporaryPath = `${row.proxyPath}.${randomUUID()}.part.mp4`;
-    await encode([
-      '-y',
-      '-i', sourcePath,
-      '-map', '0:v:0',
-      '-map', '0:a?',
-      '-vf', previewProxyScaleFilter(),
-      '-c:v', 'libx264',
-      '-preset', 'veryfast',
-      '-crf', '23',
-      '-pix_fmt', 'yuv420p',
-      '-c:a', 'aac',
-      '-b:a', '128k',
-      '-movflags', '+faststart',
-      '-f', 'mp4',
-      temporaryPath,
-    ], { signal: options.signal, timeoutMs: PROXY_TIMEOUT_MS });
+    await transcode({
+      assetId, sourcePath, temporaryPath, media, validateSource,
+      profile: { cpuFilter: previewProxyScaleFilter(), cpuCrf: 23, hardware: 'cuda' },
+    }, { signal: options.signal, timeoutMs: PROXY_TIMEOUT_MS });
     options.signal?.throwIfAborted();
-    if (!sameFileIdentity(before, fileIdentity(sourcePath))) throw new Error('原片在生成代理期间发生变化');
+    const published = fs.lstatSync(temporaryPath);
+    if (!published.isFile() || published.size <= 0) throw new Error('预览代理产物不是有效文件');
     const proxyProbe = await probe(temporaryPath);
     if (proxyProbe.errorMessage || proxyProbe.durationUs <= 0 || proxyProbe.width <= 0 || proxyProbe.height <= 0) {
       throw new Error('预览代理产物无法解码');
     }
-    const published = fs.lstatSync(temporaryPath);
-    if (!published.isFile() || published.size <= 0) throw new Error('预览代理产物不是有效文件');
+    options.signal?.throwIfAborted();
+    validateSource();
+    if (!sameFileIdentity(published, fs.lstatSync(temporaryPath))) throw new Error('预览代理产物在校验期间发生变化');
     assertNoStorageSymlink(row.sourceDirectory, path.dirname(row.proxyPath), { allowAbsolute: true });
     await publishProxyFile(temporaryPath, row.proxyPath, options);
     updatePreviewProxyRow(db, row.id, {
@@ -309,6 +314,10 @@ export async function prepareAssetPreviewProxy(
     }, options.now);
     return { ok: true };
   } catch (error) {
+    if (processLifecycle.shuttingDown) {
+      updatePreviewProxyRow(db, row.id, { status: 'pending', failureReason: null }, options.now);
+      return { ok: false };
+    }
     const reason = describeProxyFailure(error);
     updatePreviewProxyRow(db, row.id, {
       status: 'failed',
@@ -362,7 +371,7 @@ export async function prepareAssetFilmstrip(
       const source = choosePreviewSource(listAssetSources(db, assetId));
       if (!source) return { ok: false, reason: '原片离线，暂时不能准备时间轴缩略图' };
       mediaPath = resolveSourceFilePath(source.locationJson);
-      before = await verifyPreviewSource(mediaPath, source.lastVerifiedIdentityJson, asset.contentFingerprint);
+      before = await verifyPreviewSource(mediaPath, source.lastVerifiedIdentityJson, asset.contentFingerprint, options.signal);
       const media = await (options.probe ?? probeVideoMedia)(mediaPath);
       if (media.errorMessage || media.durationUs <= 0) return { ok: false, reason: '无法读取原片媒体信息' };
       durationUs = media.durationUs;

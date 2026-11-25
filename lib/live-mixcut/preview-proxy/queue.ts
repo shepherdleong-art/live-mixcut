@@ -12,6 +12,7 @@ import {
 import { prepareAssetPreviewProxy, type GenerateProxyOptions } from './generate.ts';
 import { listAssetSources } from '../media-catalog.ts';
 import { writeLog } from '../../logger.ts';
+import { processLifecycle } from '../../process-lifecycle.ts';
 
 /**
  * 预览代理后台队列。
@@ -174,21 +175,24 @@ export function enqueueBatchPreviewProxies(
 }
 
 async function drain(state: QueueState): Promise<void> {
-  if (state.running) return;
+  if (state.running || processLifecycle.shuttingDown) return;
   state.running = true;
   try {
-    while (state.pending.length > 0) {
+    while (state.pending.length > 0 && !processLifecycle.shuttingDown) {
       if (state.gate) {
         const gate = state.gate;
         state.gate = null;
         await gate;
       }
+      if (processLifecycle.shuttingDown) break;
       const next = state.pending.shift();
       if (!next) continue;
       state.current = next;
       const order = startedOrder.get(state.db) ?? [];
       order.push(next.assetId);
       startedOrder.set(state.db, order);
+      const controller = new AbortController();
+      processLifecycle.requestControllers.add(controller);
       try {
         const row = getPreviewProxyRow(state.db, next.projectId, next.assetId);
         if (!row || isProxyReadable(row) || row.status === 'not_needed') continue;
@@ -196,7 +200,9 @@ async function drain(state: QueueState): Promise<void> {
         if (row.status === 'ready' && !isProxyReadable(row)) {
           updatePreviewProxyRow(state.db, row.id, { status: 'pending', failureReason: null });
         }
-        const result = await prepareAssetPreviewProxy(state.db, next.projectId, next.assetId, state.options);
+        const signal = state.options.signal
+          ? AbortSignal.any([state.options.signal, controller.signal]) : controller.signal;
+        const result = await prepareAssetPreviewProxy(state.db, next.projectId, next.assetId, { ...state.options, signal });
         if (!result.ok && result.reason) {
           writeLog({
             projectId: next.projectId,
@@ -212,6 +218,7 @@ async function drain(state: QueueState): Promise<void> {
           message: `预览代理队列处理失败：${error instanceof Error ? error.message : String(error)}`,
         });
       } finally {
+        processLifecycle.requestControllers.delete(controller);
         state.current = null;
       }
     }
