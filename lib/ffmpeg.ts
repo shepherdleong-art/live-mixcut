@@ -70,6 +70,8 @@ function resolveFfmpegCandidatePath(): string {
 }
 
 export interface RunFfmpegOptions {
+  /** 使用已解析的二进制，保证探测与编码运行的是同一个 FFmpeg。 */
+  binaryPath?: string;
   /** 每次解析到 -progress 输出时回调（已换算为秒） */
   onProgressSec?: (outTimeSec: number) => void;
   /** 逐块收到 stderr 文本；用于读取 showinfo 等诊断输出，不改变错误处理。 */
@@ -157,11 +159,12 @@ export function runFfmpeg(args: string[], opts: RunFfmpegOptions = {}): Promise<
       reject(makeAbortError('ffmpeg aborted before start'));
       return;
     }
-    const { child, signal } = spawnMediaProcess(resolveFfmpegPath(), args, opts.signal);
+    const { child, signal } = spawnMediaProcess(opts.binaryPath ?? resolveFfmpegPath(), args, opts.signal);
     let stderrTail = '';
     let settled = false;
     let aborted = false;
     let timedOut = false;
+    let processError: Error | undefined;
     let timer: ReturnType<typeof setTimeout> | null = null;
 
     const cleanup = () => {
@@ -206,18 +209,17 @@ export function runFfmpeg(args: string[], opts: RunFfmpegOptions = {}): Promise<
       stderrTail = (stderrTail + text).slice(-4000);
       opts.onStderrChunk?.(text);
     });
-    child.on('error', (err) => {
-      if (aborted) done(makeAbortError(`ffmpeg aborted: ${err.message}`));
-      else if (timedOut) done(new Error(`ffmpeg timeout after ${opts.timeoutMs}ms: ${stderrTail.slice(-500)}`));
-      else done(err);
-    });
+    child.on('error', (err) => { processError = err; });
     child.on('close', (code) => {
       if (aborted) { done(makeAbortError('ffmpeg aborted')); return; }
       if (timedOut) {
-        done(new Error(`ffmpeg timeout after ${opts.timeoutMs}ms: ${stderrTail.slice(-500)}`));
+        const error = new Error(`ffmpeg timeout after ${opts.timeoutMs}ms: ${stderrTail.slice(-500)}`);
+        error.name = 'TimeoutError';
+        done(error);
         return;
       }
-      if (code === 0) done();
+      if (processError) done(processError);
+      else if (code === 0) done();
       else done(new Error(`ffmpeg exited with code ${code}: ${stderrTail.slice(-1500)}`));
     });
   });
