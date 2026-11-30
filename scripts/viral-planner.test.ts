@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { planViralBatch } from '../lib/live-mixcut/viral/planner.ts';
+import { parseMaterialFilename } from '../lib/live-mixcut/formula/parse.ts';
 import type {
   ViralCopyLine,
   ViralMaterialItem,
@@ -103,6 +104,23 @@ const filmOf = (films: readonly ViralPlannedFilm[], id: string): ViralPlannedFil
 };
 const codes = (film: ViralPlannedFilm) => film.slots.map(slot => slot.code);
 const flags = (film: ViralPlannedFilm): ViralPlannerFlag[] => film.slots.flatMap(slot => slot.flags);
+
+// XM1A 的特写也能被分进氛围开头。景别字段独立于用途，用老快照重新配镜也能识别。
+{
+  const close = material('M35', { fileName: '116_产品展示_特写_床头木纹.MP4',
+    folders: ['atmosphere_opening', 'atmosphere_ending'] });
+  const wideA = material('M48', { fileName: '3_空间展示_全_卧室.MP4' });
+  const wideB = material('M182', { fileName: '8_空间体验_全景_整床.MP4' });
+  assert.equal(parseMaterialFilename(wideA.fileName).wide, true);
+  assert.equal(parseMaterialFilename('116_产品展示_特写_全实木.MP4').wide, false);
+  const scripts = [script('床', '淘宝信息流', [line(0, '开头'), line(1, '木纹'), line(2, '结尾')])];
+  const rankings = [ranking('床', [[0, [['M35', 10]]], [1, [['M35', 9]]], [2, [['M35', 10]]]])];
+  const result = planned({ materials: [close, wideA, wideB], scripts, rankings });
+  assert.deepEqual(codes(result.films[0]), ['M48', 'M35', 'M182']);
+  const missing = planned({ materials: [close], scripts, rankings });
+  assert.equal(missing.films.length, 0);
+  assert.match(missing.skipped[0].reason, /缺少.*全景/);
+}
 
 // ---------- 1. 一批各出 1 份：全部满足，没有标记 ----------
 

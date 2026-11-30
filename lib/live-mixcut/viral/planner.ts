@@ -21,6 +21,8 @@ import {
 } from './common.ts';
 import { pairOverlap, VIRAL_OVERLAP_WARN_PCT } from './overlap.ts';
 import { type FormulaMaterialFolder } from '../formula/material-folders.ts';
+import { filenameShotScale, isWideMaterial } from '../formula/parse.ts';
+import { PREFERRED_MIN_SHOT_US } from '../scheduling/types.ts';
 import {
   formulaPlacementTier, hasFormulaPlacement, type FormulaMaterialPlacement,
 } from '../formula/material-placement.ts';
@@ -53,7 +55,7 @@ import type {
   ViralShotUsage,
 } from './planner-types.ts';
 
-export const VIRAL_PLANNER_VERSION = 'viral-planner/2' as const;
+export const VIRAL_PLANNER_VERSION = 'viral-planner/3' as const;
 
 /** 口播台词比对：去掉空白、标点和符号，只比实际说了什么。 */
 const normalizeVoiceOverText = (value: string): string =>
@@ -325,6 +327,16 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
     const lines = scriptItem.lines;
     if (!lines.length) return null;
     const platformPhrases = platformVoiceLines(input.materials, scriptItem.platform);
+    // 有景别栏的拍摄清单，自动首尾只用全景或匹配台词的口播。同号多文件必须都符合，
+    // 因为确认后的公式按编号轮换文件。旧素材库没有景别栏时保留原有用途偏好。
+    const platformItems = input.materials.filter(item => itemPlatformOk(item, scriptItem.platform));
+    const hasShotScale = platformItems.some(item => filenameShotScale(item.fileName) !== null);
+    const wideCodes = new Set(groupList.filter(group => {
+      const files = group.items.filter(item => itemPlatformOk(item, scriptItem.platform));
+      return files.length > 0 && files.every(item => isWideMaterial(item.fileName, item.wide, item.wideExperience));
+    }).map(group => group.code));
+    const shortCodes = new Set(platformItems.filter(item => item.usableInUs !== null && item.usableOutUs !== null
+      && item.usableOutUs - item.usableInUs < PREFERRED_MIN_SHOT_US).map(item => item.logicalCode));
     const lineVoPhrases = lines.map(line => resolveVoiceOverLine(line, platformPhrases));
     const nonVoCount = lineVoPhrases.filter(phrase => phrase === null).length;
     // 同一文案的几份最多共用一半非口播镜头；1 行的文案就是 0，两份不能共用。
@@ -421,8 +433,15 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
       let pool = groupList.filter(
         group => !group.isVo && groupPlatformOk(group, scriptItem.platform) && !draftCodes.has(group.code),
       );
+      if (hasShotScale && (isFirstLine || isLastLine)) pool = pool.filter(group => wideCodes.has(group.code));
       if (isFirstLine) {
         pool = pool.filter(group => !openings.has(group.code));
+      }
+      const withinLimit = pool.filter(group => overlapOk(group.code));
+      if (withinLimit.length) pool = withinLimit;
+      const sustained = pool.filter(group => !shortCodes.has(group.code));
+      if (sustained.length) pool = sustained;
+      if (isFirstLine) {
         const opening = pool.filter(group => hasFormulaPlacement(group.folders, 'opening'));
         if (opening.length) pool = opening;
       }
@@ -572,11 +591,13 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
 
       // 非口播行：先看 AI 排序里平台能用的候选。
       const ranked = rankedByLine.get(`${scriptItem.id}#${line.index}`) ?? [];
-      const eligibleRanked = ranked.filter(item => groupPlatformOk(item.group, scriptItem.platform));
+      const wideRequired = hasShotScale && (isFirstLine || isLastLine);
+      const eligibleRanked = ranked.filter(item => groupPlatformOk(item.group, scriptItem.platform)
+        && (!wideRequired || wideCodes.has(item.group.code)));
       const blockedRanked = ranked.filter(item => !groupPlatformOk(item.group, scriptItem.platform));
 
       // 这一行讲的题材拍了、但都只标了别的平台：标黄写明。
-      if (blockedRanked.length && eligibleRanked.length === 0) {
+      if (blockedRanked.length && !ranked.some(item => groupPlatformOk(item.group, scriptItem.platform))) {
         const platforms = Array.from(
           new Set(blockedRanked.flatMap(item => item.group.items.flatMap(source => source.platforms))),
         );
@@ -651,7 +672,10 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
 
       if (!chosen) {
         if (eligibleRanked.length) {
-          const picked = selectShot(eligibleRanked, isFirstLine, isLastLine);
+          const floor = eligibleRanked[0].score * options.minFitPct / 100;
+          const sustained = eligibleRanked.filter(item => !shortCodes.has(item.group.code));
+          const canUseLonger = sustained.some(item => item.score >= floor && hardOk(item.group.code, isFirstLine));
+          const picked = selectShot(canUseLonger ? sustained : eligibleRanked, isFirstLine, isLastLine);
           if (picked) {
             chosen = picked.shot;
             pickReason = picked.how;
@@ -687,7 +711,7 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
           if (!fallback) {
             skip = {
               lineIndex: index,
-              reason: isFirstLine
+              reason: wideRequired ? `第 ${index + 1} 行缺少本平台可用且未占用的全景，也没有匹配台词的口播镜头` : isFirstLine
                 ? `第 ${index + 1} 行是开场，这个平台能用的开场镜头都用过了，没法保证开场镜头全批不重复`
                 : `第 ${index + 1} 行没有能用的镜头（相关候选都在同一条成片里用过，别的镜头也不够）`,
             };
@@ -695,6 +719,7 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
           }
           chosen = { group: fallback, score: 0, rank: 0 };
           pickReason = 'fallback';
+          if (!overlapOk(fallback.code)) placementFlags.push({ level: 'red', kind: 'dup', text: '可用镜头都超过共用上限，放宽查重' });
         }
       }
 
@@ -706,7 +731,7 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
         flags.push({
           level: 'gray',
           kind: 'filler',
-          text: `配音约 ${estimatedSeconds} 秒，比有效片段（${usableSeconds} 秒）长 ${round1(estimatedSeconds - usableSeconds)} 秒，会插补镜`,
+          text: `配音约 ${estimatedSeconds} 秒，比有效片段（${usableSeconds} 秒）长 ${round1(estimatedSeconds - usableSeconds)} 秒，排时间时优先让后镜提前，画面仍不足时会插补镜`,
         });
       }
       slots.push({

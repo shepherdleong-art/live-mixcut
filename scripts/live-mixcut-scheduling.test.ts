@@ -104,6 +104,36 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
   assert.equal(timeline.totalDurationUs, 169 * 40_000, '成片时长以读完为准，最后多放 0.76 秒收尾');
 }
 
+// 前一句缺不到一秒的画面，后一个公式镜头可以提前进入；配音仍在原句读完后交接。
+{
+  const materials = [material('S1', [file('S1', { in: 1, out: 4.92 })]),
+    material('S2', [file('S2', { in: 1, out: 9, duration: 10 })])];
+  const input = baseInput({ script: { scriptNumber: '3', copyIndex: 1,
+    lines: ['第一句。', '第二句。'], codes: ['S1', 'S2'] }, materials });
+  const { timeline } = build(input, i => i === 0 ? 4.656 : 3);
+  assert.deepEqual(timeline.clips.map(c => c.logicalCode), ['S1', 'S2']);
+  assert.equal(timeline.clips[1].timelineStartUs, 3.92 * US);
+  assert.equal(timeline.sounds[1].timelineStartFrame, 117);
+  assert.deepEqual(timeline.clips[1].lineIndexes, [0, 1]);
+  assert.ok(!timeline.marks.some(mark => mark.type === 'filler'));
+}
+
+// 连续短句共用相邻画面的余量，不改变它们的配音起点或后续口播同步。
+{
+  const materials = ['S1', 'S2', 'S3', 'S4'].map(code => material(code, [file(code)]));
+  materials.push(material('VO1', [file('VO1', { speech: speech('现场原话', 1, 3) })], { voLine: '现场原话' }));
+  const input = baseInput({ script: { scriptNumber: '14', copyIndex: 1,
+    lines: ['床！', '床！', '实木床。', '比较长的一句。', '现场原话'],
+    codes: materials.map(m => m.logicalCode) }, materials });
+  const { timeline } = build(input, i => [1.08, 1.6, 1.52, 3][i]);
+  assert.ok(timeline.clips.every(c => c.timelineEndFrame - c.timelineStartFrame >= 38));
+  assert.deepEqual(timeline.sounds.slice(0, 4).map(s => s.timelineStartFrame), [0, 27, 67, 105]);
+  const vo = timeline.clips.find(c => c.kind === 'vo')!;
+  const source = timeline.sounds.find(s => s.kind === 'source')!;
+  assert.equal(vo.timelineStartFrame, source.timelineStartFrame);
+  assert.equal(vo.sourceInUs, source.sourceInUs);
+}
+
 // ①.1 落在动作做完：G3 的配音 3.84 秒、做完 5.00 秒，镜头取 1.20～5.04 秒。
 {
   const materials = [material('G3', [file('G3', { in: 0, out: 5.04, duration: 6,
@@ -328,7 +358,7 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
     const input = baseInput({ script: { scriptNumber: '9', copyIndex: 1, lines: ['这一行要读两秒四。'], codes: ['P1'] }, materials });
     const { timeline } = build(input, 2.4);
     const shot = timeline.clips.find(clip => clip.logicalCode === 'P1')!;
-    assert.equal(shot.sourceOutUs, 3 * US, '多用原片也不能越过有效片段结尾');
+    assert.ok(shot.sourceOutUs <= 3 * US, '平衡切点不能越过有效片段结尾');
     assert.equal(timeline.clips.filter(clip => clip.kind === 'filler').length, 1, '差 0.4 秒改用补镜，不越界');
   }
   // 配音 3.6 秒：P1 放满有效片段，后面插补镜。
@@ -664,17 +694,13 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
   assert.equal(timeline.totalFrames, 69);
 }
 
-// ㉔ 原片没有余量：接一段短结尾画面补上收尾；结尾画面同样不短于 1 秒。
+// ㉔ 原片没有余量：在声音结束处收尾，不再重复切回同一份素材。
 {
   const materials = [material('S1', [file('S1', { in: 1, out: 3, duration: 3 })])];
   const input = baseInput({ script: { scriptNumber: '24', copyIndex: 1, lines: ['只有一句。'], codes: ['S1'] }, materials });
   const { timeline } = build(input, 2);
-  assert.equal(timeline.clips.length, 2, '原片放到头之后接一段结尾画面');
-  const tail = timeline.clips.at(-1)!;
-  assert.equal(tail.kind, 'filler');
-  assert.equal(tail.fillerCause, 'ending');
-  assert.equal(tail.timelineEndFrame - tail.timelineStartFrame, 25, '结尾画面至少 1 秒，收尾比 0.76 秒略长');
-  assert.equal(timeline.totalFrames, 50 + 25, '总长是声音 + 至少 1 秒结尾画面');
+  assert.equal(timeline.clips.length, 1);
+  assert.equal(timeline.totalFrames, 50);
   for (const clip of timeline.clips) {
     assert.equal(microsecondsToFrames(clip.sourceOutUs) - microsecondsToFrames(clip.sourceInUs),
       clip.timelineEndFrame - clip.timelineStartFrame, `画面 ${clip.logicalCode} 不许变速`);

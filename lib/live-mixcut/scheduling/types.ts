@@ -12,7 +12,7 @@
 import { FINAL_EDIT_FPS } from '../../media-core/render-contract.ts';
 import type { FormulaMaterialFolder } from '../formula/material-folders.ts';
 
-export const SCHEDULING_VERSION = 'formula-scheduling/7' as const;
+export const SCHEDULING_VERSION = 'formula-scheduling/8' as const;
 
 /** 收尾：最后一句声音之后，最后一个画面多放 0.75 秒。 */
 export const TAIL_US = 750_000;
@@ -20,6 +20,8 @@ export const TAIL_US = 750_000;
 export const BORROW_MAX_US = 500_000;
 /** 插入的补镜最短 1 秒，不会一闪而过。 */
 export const MIN_FILLER_US = 1_000_000;
+/** 自动配镜和相邻切点调整共用的理想下限，受实际有效片段约束。 */
+export const PREFERRED_MIN_SHOT_US = 1_500_000;
 /** 口播说话起止前后各留的固定余量。 */
 export const SPEECH_MARGIN_US = 200_000;
 /** 成片帧率；时间边界统一落到这一档。 */

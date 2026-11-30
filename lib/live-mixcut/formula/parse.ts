@@ -14,7 +14,7 @@ export interface FormulaMaterialFilename {
   excludedReason: 'preview' | null;
   /** 口播台词：文件名里 “ ” 中间的字；不是口播时也只是原文，由调用方按编号判断。 */
   voLine: string | null;
-  /** 全景展示：文件名同时含「整体外观」和「无人出镜」。 */
+  /** 全景展示由景别栏或旧文件名中的「整体外观」和「无人出镜」确定。 */
   wide: boolean;
   /** 全景体验：P 镜头，并且文件名含「全景」。 */
   wideExperience: boolean;
@@ -36,6 +36,21 @@ function filenameSegments(filename: string): string[] {
   return stem.normalize('NFKC').split('_').map(segment => segment.trim());
 }
 
+/** 拍摄清单的独立景别栏。只认完整字段，文案里的「全实木」「特写细节」不算标注。 */
+export function filenameShotScale(filename: string): 'wide' | 'other' | null {
+  const fields = filenameSegments(filename).slice(1);
+  for (const field of fields) {
+    if (/^(全|全景|大全景)$/.test(field)) return 'wide';
+    if (/^(中|中景|中近|中近景|近|近景|特|特写|大特写)$/.test(field)) return 'other';
+  }
+  return null;
+}
+
+export function isWideMaterial(filename: string, wide?: boolean, wideExperience?: boolean): boolean {
+  const scale = filenameShotScale(filename);
+  return scale === null ? Boolean(wide || wideExperience) : scale === 'wide';
+}
+
 /** 从素材文件名直接读出编号、口播台词和两种全景标记；不依赖表格，也不调模型。 */
 export function parseMaterialFilename(filename: string): FormulaMaterialFilename {
   const original = filename.trim();
@@ -47,12 +62,13 @@ export function parseMaterialFilename(filename: string): FormulaMaterialFilename
   const voLine = quoted ? (quoted[1] ?? quoted[2] ?? '').trim() || null : null;
   // 分镜总表格式以素材编号开头；没有编号的文件名按「不是这个格式」处理。
   const segments = filenameSegments(original);
+  const shotScale = filenameShotScale(original);
   return {
     logicalCode,
     excludedReason: /(?:^|[\s_.\-])(?:PREVIEW|PROXY|预览|代理)(?=[\s_.\-]|$)/.test(name) ? 'preview' : null,
     voLine,
-    wide: name.includes('整体外观') && name.includes('无人出镜'),
-    wideExperience: Boolean(logicalCode?.startsWith('P')) && name.includes('全景'),
+    wide: shotScale === 'wide' || (shotScale === null && name.includes('整体外观') && name.includes('无人出镜')),
+    wideExperience: shotScale !== 'other' && Boolean(logicalCode?.startsWith('P')) && name.includes('全景'),
     group: logicalCode && segments.length > 2 ? segments[2] : '',
     platforms: logicalCode && segments.length > 3 ? normalizeViralPlatforms(segments[3]) : [],
   };
