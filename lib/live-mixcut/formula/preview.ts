@@ -13,6 +13,8 @@ import { readFormulaSelectionHistory } from './reselection.ts';
 import { getBatchOutputArrangementView } from '../output-arrangement.ts';
 import { resolveFormulaPreviewMusic, type FormulaMusicPreviewIdentity } from './preview-music.ts';
 import { readFormulaManualMedia } from './manual-media.ts';
+import { readFrozenAssetPreviewProxy } from '../preview-proxy/store.ts';
+import { previewSourceAudio } from './preview-source-audio.ts';
 import { readFormulaScheduleOutputOwner, resolveFormulaScheduleMedia } from './schedule.ts';
 
 export interface FormulaPreview {
@@ -89,7 +91,7 @@ export function readFormulaPreview(db: Database.Database, projectId: string, bat
   const assetsById: FormulaPreview['assetsById'] = {};
   const clips = timeline.duration.clips.map(clip => {
     const mediaUrl = url('video', clip.slotId);
-    assetsById[clip.assetId] ??= { previewUrl: mediaUrl, originalUrl: mediaUrl };
+    assetsById[clip.assetId] ??= { previewUrl: `${mediaUrl}&preferProxy=1`, originalUrl: mediaUrl };
     return { clipId: clip.slotId, assetId: clip.assetId, sourceStartUs: clip.sourceInUs, sourceEndUs: clip.sourceOutUs,
       timelineStartUs: clip.timelineStartUs, timelineEndUs: clip.timelineEndUs, playbackRate: 1 as const };
   });
@@ -106,7 +108,8 @@ export function readFormulaPreview(db: Database.Database, projectId: string, bat
 
 /** URL 只包含已保存的身份；每次读取重验实际文件，不接受客户端路径或任意素材 ID。 */
 export async function resolveFormulaPreviewMedia(db: Database.Database, projectId: string, batchId: string, planId: string,
-  selectionStageId: string, timelineStageId: string, kind: string, mediaId: string, signal: AbortSignal, musicIdentity?: FormulaMusicPreviewIdentity) {
+  selectionStageId: string, timelineStageId: string, kind: string, mediaId: string, signal: AbortSignal,
+  musicIdentity?: FormulaMusicPreviewIdentity, preferProxy = false) {
   if (!selectionStageId || !timelineStageId || !mediaId || !['video', 'audio', 'music'].includes(kind)) throw new BatchDomainError('invalid_input', '缺少有效的预览来源');
   if (kind === 'music') return resolveFormulaPreviewMusic(db, projectId, batchId, planId, selectionStageId, timelineStageId, mediaId, musicIdentity, signal);
   // 新规矩的成片没有旧时间轴：画面和声音从排时间结果里认，旧批次照旧读旧表。
@@ -135,17 +138,23 @@ export async function resolveFormulaPreviewMedia(db: Database.Database, projectI
     const proof = readFormulaManualMedia(db, projectId, view.outputVersionId!, mediaId);
     if (kind === 'audio' && proof.sound !== 'source') throw new BatchDomainError('conflict', '这份人工素材未确认保留原声');
     const candidate = proof.candidate;
+    if (preferProxy && kind === 'video') {
+      const proxy = readFrozenAssetPreviewProxy(db, projectId, candidate.assetId, candidate.contentFingerprint);
+      if (proxy) return proxy;
+    }
     const verified = await verifyFormulaCandidate(db, projectId, candidate.assetId, candidate.contentFingerprint,
-      [{ id: candidate.sourceId, location: candidate.location }], signal);
+      [{ id: candidate.sourceId, location: candidate.location }], signal, { fast: true });
     if (!verified || (kind === 'audio' && !verified.media.hasAudio)) throw new BatchDomainError('conflict', '人工素材已变化，请重新核验');
+    const audio = kind === 'audio' ? await previewSourceAudio(projectId, verified, signal) : null;
     recheckFormulaCandidate(db, projectId, verified);
     current();
+    if (audio) return audio;
     const absolutePath = resolveSourceFilePath(verified.location);
     return { absolutePath, identity: verified.fileIdentity, mimeType: projectAssetMimeType(absolutePath) };
   }
   if (scheduled) {
     const media = await resolveFormulaScheduleMedia(db, projectId, batchId, planId, selectionStageId, timelineStageId,
-      outputVersionId, kind, mediaId, signal);
+      outputVersionId, kind, mediaId, signal, preferProxy);
     // 读取期间身份没变，才把文件交出去。
     if (!readFormulaScheduleOutputOwner(db, outputVersionId, timelineStageId, selectionStageId)) {
       throw new BatchDomainError('conflict', '排片预览已变化，请刷新');
@@ -162,10 +171,16 @@ export async function resolveFormulaPreviewMedia(db: Database.Database, projectI
   const slotId = sound?.linkGroupId ?? mediaId;
   if (!saved!.timeline.duration.clips.some(clip => clip.slotId === slotId)) throw new BatchDomainError('not_found', '这段画面不属于当前排片');
   const candidate = saved!.selection.slots.find(slot => slot.slotId === slotId)!.candidate!;
+  if (preferProxy && kind === 'video') {
+    const proxy = readFrozenAssetPreviewProxy(db, projectId, candidate.assetId, candidate.contentFingerprint);
+    if (proxy) return proxy;
+  }
   const verified = await verifyFormulaCandidate(db, projectId, candidate.assetId, candidate.contentFingerprint,
-    [{ id: candidate.sourceId, location: candidate.location }], signal);
+    [{ id: candidate.sourceId, location: candidate.location }], signal, { fast: true });
   if (!verified || (sound && !verified.media.hasAudio)) throw new BatchDomainError('conflict', '原片或声音已变化，请重新核验');
+  const audio = sound ? await previewSourceAudio(projectId, verified, signal) : null;
   recheckFormulaCandidate(db, projectId, verified);
+  if (audio) return audio;
   const absolutePath = resolveSourceFilePath(verified.location);
   return { absolutePath, identity: verified.fileIdentity, mimeType: projectAssetMimeType(absolutePath) };
 }

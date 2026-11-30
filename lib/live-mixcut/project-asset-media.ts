@@ -13,13 +13,16 @@ import { BatchDomainError } from './errors.ts';
 import {
   computeFileSha256,
   listAssetSources,
+  matchesLinkedFileIdentity,
   resolveSourceFilePath,
+  saveLinkedFileMedia,
   statIdentityJson,
   statMatchesIdentityJson,
   type BatchAssetSourceView,
 } from './media-catalog.ts';
 import { getAsset, syncAssetStatusFromSources, type BatchAssetRow } from './assets.ts';
 import { assertNoStorageSymlink } from '../media-core/storage-path.ts';
+import { assetFingerprintDigest, isLinkedFileFingerprint } from './fingerprint-format.ts';
 
 export interface VerifiedProjectAssetMedia {
   asset: BatchAssetRow;
@@ -35,6 +38,7 @@ export interface ProjectAssetFileIdentity {
   ino: number;
   size: number;
   mtimeMs: number;
+  ctimeMs?: number;
 }
 
 export interface MaterializedAssetThumbnail {
@@ -106,8 +110,9 @@ function assertRegularFile(filePath: string): fs.Stats {
   return stat;
 }
 
-export function projectAssetFileIdentity(stat: fs.Stats): ProjectAssetFileIdentity {
-  return { dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs };
+export function projectAssetFileIdentity(stat: fs.Stats, includeChangeTime = false): ProjectAssetFileIdentity {
+  return { dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs,
+    ...(includeChangeTime ? { ctimeMs: stat.ctimeMs } : {}) };
 }
 
 export function matchesProjectAssetFileIdentity(
@@ -118,7 +123,8 @@ export function matchesProjectAssetFileIdentity(
   return actual.dev === expected.dev
     && actual.ino === expected.ino
     && actual.size === expected.size
-    && actual.mtimeMs === expected.mtimeMs;
+    && actual.mtimeMs === expected.mtimeMs
+    && (expected.ctimeMs === undefined || stat.ctimeMs === expected.ctimeMs);
 }
 
 export function assertProjectAssetFileIdentity(
@@ -166,6 +172,10 @@ function mediaFromAsset(asset: BatchAssetRow & { mediaJson: unknown }): VideoMed
     height,
     fps: typeof media?.fps === 'number' ? media.fps : 0,
     format: typeof media?.format === 'string' ? media.format : '',
+    videoCodec: typeof media?.videoCodec === 'string' ? media.videoCodec : undefined,
+    pixelFormat: typeof media?.pixelFormat === 'string' ? media.pixelFormat : undefined,
+    hasAudio: typeof media?.hasAudio === 'boolean' ? media.hasAudio : undefined,
+    audioCodec: typeof media?.audioCodec === 'string' ? media.audioCodec : undefined,
   };
 }
 
@@ -181,14 +191,15 @@ function persistVerifiedIdentity(
 
 /**
  * 从项目素材库解析并重新核验一个来源。调用方不能传入路径；这里只读
- * projectId + assetId，重新检查来源健康、普通文件、完整内容指纹与容器。
+ * projectId + assetId，检查来源健康、文件身份与容器。
  *
  * 快速路径（fast=true，仅限预览/缩略图/Range/代理）：来源 healthy 且
  * dev/ino/size/mtimeMs 与 lastVerifiedIdentityJson 完全一致时直接复用上次
  * 完整核验结论，不再重复整文件哈希。身份缺失、不一致或来源非 healthy 时
  * 退回下面的完整核验，不会把同名同大小当成同内容。
  *
- * 默认严格路径供正式生成、人工区间保存等关键动作使用：完整 SHA-256（两次）
+ * 原路径轻量登记的素材按文件身份核验，并按需读取媒体信息。
+ * 旧素材的严格路径供正式生成、人工区间保存等关键动作使用：完整 SHA-256（两次）
  * + FFprobe + 最终普通文件身份复核；成功后持久化本次身份供快速路径复用。
  */
 export async function resolveVerifiedProjectAssetMedia(
@@ -208,8 +219,10 @@ export async function resolveVerifiedProjectAssetMedia(
   }
 
   const sources = listAssetSources(db, assetId);
+  const linkedFile = isLinkedFileFingerprint(asset.contentFingerprint);
   let sawChanged = false;
   let sawOffline = false;
+  let sawUnreadableMedia = false;
   for (const source of sources) {
     let filePath: string;
     let currentStat: fs.Stats;
@@ -225,12 +238,36 @@ export async function resolveVerifiedProjectAssetMedia(
       continue;
     }
 
+    if (linkedFile) {
+      if (!matchesLinkedFileIdentity(currentStat, source)) {
+        sawChanged = true;
+        markSourceHealth(db, source, 'changed');
+        continue;
+      }
+      const fileIdentity = projectAssetFileIdentity(currentStat, true);
+      const media = mediaFromAsset(asset) ?? await probeVideoMedia(filePath);
+      try {
+        assertVideoContainer(filePath, media);
+      } catch {
+        sawUnreadableMedia = true;
+        continue;
+      }
+      try {
+        assertProjectAssetFileIdentity(filePath, fileIdentity);
+      } catch {
+        sawChanged = true;
+        markSourceHealth(db, source, 'changed');
+        continue;
+      }
+      saveLinkedFileMedia(db, assetId, media);
+      markSourceHealth(db, source, 'healthy');
+      return { asset, source, filePath, fingerprint: assetFingerprintDigest(asset.contentFingerprint), fileIdentity, media };
+    }
+
     // 快速路径：身份完整一致时跳过整文件哈希；媒体信息优先取登记时保存的
     // 轻量结果，缺少时才做一次只读元数据的 FFprobe（仍不读完整文件）。
     if (options.fast && source.health === 'healthy' && statMatchesIdentityJson(currentStat, source.lastVerifiedIdentityJson)) {
-      const fingerprint = asset.contentFingerprint.startsWith('sha256:')
-        ? asset.contentFingerprint.slice('sha256:'.length)
-        : asset.contentFingerprint;
+      const fingerprint = assetFingerprintDigest(asset.contentFingerprint);
       let media = mediaFromAsset(asset);
       if (!media) {
         try {
@@ -322,6 +359,7 @@ export async function resolveVerifiedProjectAssetMedia(
   if (sawChanged) {
     throw new BatchDomainError('conflict', '素材内容已变化,请重新登记素材');
   }
+  if (sawUnreadableMedia) throw new BatchDomainError('conflict', '无法读取原片媒体信息，请检查视频格式或文件是否损坏');
   if (sawOffline || sources.length === 0) {
     throw new BatchDomainError('conflict', '素材来源离线或不可读,请重新定位原片');
   }
@@ -329,6 +367,7 @@ export async function resolveVerifiedProjectAssetMedia(
 }
 
 async function materializeThumbnail(
+  db: Database.Database,
   source: VerifiedProjectAssetMedia,
   absolutePath: string,
   relativePath: string,
@@ -343,10 +382,14 @@ async function materializeThumbnail(
   const temporaryPath = `${absolutePath}.${randomUUID()}.tmp.jpg`;
   try {
     assertProjectAssetFileIdentity(source.filePath, source.fileIdentity);
+    const { readFrozenAssetPreviewProxy } = await import('./preview-proxy/store.ts');
+    const proxy = readFrozenAssetPreviewProxy(db, source.asset.projectId, source.asset.id, source.asset.contentFingerprint);
+    const inputPath = proxy?.absolutePath ?? source.filePath;
+    if (proxy) assertProjectAssetFileIdentity(inputPath, proxy.identity);
     const frameUs = Math.max(0, Math.min(1_000_000, Math.floor(source.media.durationUs * 0.1)));
     await runFfmpeg([
       '-ss', (frameUs / 1_000_000).toFixed(6),
-      '-i', source.filePath,
+      '-i', inputPath,
       '-frames:v', '1',
       '-vf', fit === 'source'
         ? 'scale=960:960:force_original_aspect_ratio=decrease'
@@ -357,7 +400,9 @@ async function materializeThumbnail(
 
     // Do not publish a frame derived from a file that changed while FFmpeg read it.
     const beforeAfterHash = assertRegularFile(source.filePath);
-    const afterFingerprint = await hashFile(source.filePath);
+    if (proxy) assertProjectAssetFileIdentity(inputPath, proxy.identity);
+    const afterFingerprint = proxy || isLinkedFileFingerprint(source.asset.contentFingerprint)
+      ? source.fingerprint : await hashFile(source.filePath);
     const afterAfterHash = assertRegularFile(source.filePath);
     if (
       afterFingerprint !== source.fingerprint
@@ -405,7 +450,7 @@ export async function materializeProjectAssetThumbnail(
   const key = absolutePath;
   let job = thumbnailJobs.get(key);
   if (!job) {
-    job = materializeThumbnail(source, absolutePath, relativePath, fit, hashFile);
+    job = materializeThumbnail(db, source, absolutePath, relativePath, fit, hashFile);
     thumbnailJobs.set(key, job);
     void job.finally(() => {
       if (thumbnailJobs.get(key) === job) thumbnailJobs.delete(key);
@@ -475,7 +520,8 @@ export async function materializeProjectAssetFrame(
       '-q:v', '5',
       '-y', temporaryPath,
     ], { timeoutMs: 30_000 });
-    const afterFingerprint = await hashFile(source.filePath);
+    const afterFingerprint = isLinkedFileFingerprint(source.asset.contentFingerprint)
+      ? source.fingerprint : await hashFile(source.filePath);
     const afterHash = assertRegularFile(source.filePath);
     if (afterFingerprint !== source.fingerprint || !matchesProjectAssetFileIdentity(afterHash, source.fileIdentity)) {
       throw new BatchDomainError('conflict', '素材在取帧期间发生变化');

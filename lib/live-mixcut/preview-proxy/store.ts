@@ -6,6 +6,9 @@ import { dataRoot } from '../../data-root.ts';
 import { probeVideoMedia, type VideoMediaProbe } from '../../ffmpeg.ts';
 import { assertNoStorageSymlink } from '../../media-core/storage-path.ts';
 import { BatchDomainError } from '../errors.ts';
+import { assetFingerprintDigest } from '../fingerprint-format.ts';
+import { previewProxyAbsolutePath } from '../asset-preview-proxy.ts';
+import { projectAssetFileIdentity } from '../project-asset-media.ts';
 import {
   listAssetSources,
   listAssetSourcesForAssets,
@@ -77,6 +80,7 @@ export interface PreviewProxyItemView {
   assetName: string;
   logicalCodes: string[];
   status: PreviewProxyStatus;
+  progressPercent: number | null;
   /** 失败时的具体原因（目录只读、空间不足、原片不可读等）。 */
   failureReason: string | null;
   /** 原片当前是否可读；false 时状态区要标「原片离线」。 */
@@ -148,7 +152,7 @@ export function previewProxyFileName(
   disambiguate = false,
 ): string {
   const base = path.parse(sourceFileName).name;
-  const raw = fingerprint.replace(/^sha256:/, '').replace(/[^0-9a-f]/gi, '').toLowerCase();
+  const raw = assetFingerprintDigest(fingerprint).replace(/[^0-9a-f]/gi, '').toLowerCase();
   const suffix = disambiguate ? `-${(raw || hash(sourceFileName, 16)).slice(0, 8)}` : '';
   return `${base}${PREVIEW_PROXY_SUFFIX}${suffix}.mp4`;
 }
@@ -416,12 +420,31 @@ export function isProxyReadable(row: PreviewProxyRow | null): boolean {
   return readableProxyIdentity(row) !== null;
 }
 
+/** 只返回与成片保存的原片身份匹配的代理。 */
+export function readFrozenAssetPreviewProxy(db: Database.Database, projectId: string, assetId: string, fingerprint: string) {
+  const row = getPreviewProxyRow(db, projectId, assetId);
+  if (row?.contentFingerprint !== fingerprint) return null;
+  const identity = readableProxyIdentity(row);
+  return identity ? { absolutePath: row.proxyPath, identity, mimeType: 'video/mp4', previewSource: 'proxy' as const } : null;
+}
+
+/** 用已核对的素材身份查旧缓存，只读取已发布的文件。 */
+export function readLegacyPreviewProxy(assetId: string, fingerprint: string) {
+  try {
+    const file = previewProxyAbsolutePath(assetId, fingerprint);
+    const stat = fs.lstatSync(file);
+    return stat.isFile() && stat.size > 0 ? { path: file, identity: projectAssetFileIdentity(stat) } : null;
+  } catch {
+    return null;
+  }
+}
+
 export function filmstripCacheRelativePath(
   assetId: string,
   fingerprint: string,
   index: number,
 ): string {
-  const raw = fingerprint.replace(/^sha256:/, '').replace(/[^0-9a-f]/gi, '').toLowerCase();
+  const raw = assetFingerprintDigest(fingerprint).replace(/[^0-9a-f]/gi, '').toLowerCase();
   return path.join(
     'storage',
     'live-mixcut',
@@ -575,15 +598,17 @@ function rowOriginalOnline(source: BatchAssetSourceView | null): boolean {
 /** 片段编辑器轮询当前素材；不构建整批索引和缩略图列表。 */
 export function readBatchAssetPreviewState(db: Database.Database, projectId: string, batchId: string, assetId: string) {
   const collection = getFormulaCollection(db, projectId, batchId);
-  if (!collection || !db.prepare('SELECT 1 FROM live_mixcut_formula_asset_bindings WHERE collectionId = ? AND assetId = ?')
-    .get(collection.id, assetId)) throw new BatchDomainError('not_found', '素材不在当前批次');
+  const binding = collection && db.prepare('SELECT contentFingerprint FROM live_mixcut_formula_asset_bindings WHERE collectionId = ? AND assetId = ?')
+    .get(collection.id, assetId) as { contentFingerprint: string } | undefined;
+  if (!binding) throw new BatchDomainError('not_found', '素材不在当前批次');
   const row = getPreviewProxyRow(db, projectId, assetId);
   const sources = listAssetSources(db, assetId);
-  const proxyReadable = isProxyReadable(row);
+  const originalOnline = sources.some(source => (source.sourceKind === 'linked' || source.sourceKind === 'managed') && rowOriginalOnline(source));
+  const proxyReadable = isProxyReadable(row) || (originalOnline && Boolean(readLegacyPreviewProxy(assetId, binding.contentFingerprint)));
   return {
-    status: row?.status === 'ready' && !proxyReadable ? 'pending' : row?.status ?? 'pending',
-    failureReason: row?.failureReason ?? null,
-    originalOnline: sources.some(source => (source.sourceKind === 'linked' || source.sourceKind === 'managed') && rowOriginalOnline(source)),
+    status: proxyReadable ? 'ready' : row?.status === 'ready' ? 'pending' : row?.status ?? 'pending',
+    failureReason: proxyReadable ? null : row?.failureReason ?? null,
+    originalOnline,
     proxyReadable,
   };
 }
@@ -592,6 +617,7 @@ export function readPreviewProxyView(
   db: Database.Database,
   projectId: string,
   batchId: string,
+  progressForAsset?: (assetId: string) => number | null,
 ): PreviewProxyView {
   const assets = listBatchPreviewAssets(db, projectId, batchId);
   const setting = getBatchPreviewMode(db, projectId, batchId);
@@ -619,6 +645,7 @@ export function readPreviewProxyView(
       assetName: asset.names[0] ?? asset.assetId,
       logicalCodes: asset.logicalCodes,
       status,
+      progressPercent: status === 'generating' ? progressForAsset?.(asset.assetId) ?? null : null,
       failureReason: row?.failureReason ?? null,
       originalOnline: rowOriginalOnline(source),
       proxyReadable,

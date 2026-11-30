@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import { Readable } from 'node:stream';
 import {
   matchesProjectAssetFileIdentity,
   type ProjectAssetFileIdentity,
@@ -68,31 +67,27 @@ export function projectAssetMediaResponse(
     'Content-Type': contentType,
     ...extraHeaders,
   };
-  // 流结束(成功读完或出错)时释放调用方资源,恰好一次。
-  const attachOnClose = (stream: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> => {
-    if (!options.onClose) return stream;
-    let closed = false;
-    const closeOnce = () => {
-      if (closed) return;
-      closed = true;
-      options.onClose?.();
-    };
-    // Readable.toWeb 产出的流:读取器 cancel 会冒泡到底层 Node 流的 close/error。
+  // Chromium cancels open-ended ranges when seeking in a large source video.
+  // Read one chunk per pull and discard an in-flight read if its consumer leaves.
+  const fileBody = (start?: number, end?: number) => {
+    const file = fs.createReadStream(absolutePath, { fd, autoClose: true, start, end });
+    if (options.onClose) file.once('close', options.onClose);
+    const chunks = file[Symbol.asyncIterator]();
+    let cancelled = false;
     return new ReadableStream<Uint8Array>({
-      start(controller) {
-        const pipe = stream.pipeTo(new WritableStream<Uint8Array>({
-          write(chunk) { controller.enqueue(chunk); },
-          close() { closeOnce(); controller.close(); },
-          abort(reason) { closeOnce(); controller.error(reason); },
-        }));
-        pipe.catch(() => {
-          closeOnce();
-          controller.error(new Error('媒体流中断'));
-        });
+      async pull(controller) {
+        try {
+          const chunk = await chunks.next();
+          if (cancelled) return;
+          if (chunk.done) controller.close();
+          else controller.enqueue(chunk.value as Buffer);
+        } catch (error) {
+          if (!cancelled) controller.error(error);
+        }
       },
-      cancel(reason) {
-        closeOnce();
-        return stream.cancel(reason);
+      cancel() {
+        cancelled = true;
+        file.destroy();
       },
     });
   };
@@ -111,8 +106,7 @@ export function projectAssetMediaResponse(
   const ifRange = etag ? request.headers.get('if-range') : null;
   const rangeEffective = range !== null && (ifRange === null || ifRange.trim() === etag);
   if (!rangeEffective) {
-    const stream = Readable.toWeb(fs.createReadStream(absolutePath, { fd, autoClose: true })) as ReadableStream<Uint8Array>;
-    return new Response(attachOnClose(stream), { headers: { ...baseHeaders, 'Content-Length': String(size) } });
+    return new Response(fileBody(), { headers: { ...baseHeaders, 'Content-Length': String(size) } });
   }
 
   const rangeError = (): Response => {
@@ -150,8 +144,7 @@ export function projectAssetMediaResponse(
     return rangeError();
   }
   const length = end - start + 1;
-  const stream = Readable.toWeb(fs.createReadStream(absolutePath, { fd, autoClose: true, start, end })) as ReadableStream<Uint8Array>;
-  return new Response(attachOnClose(stream), {
+  return new Response(fileBody(start, end), {
     status: 206,
     headers: {
       ...baseHeaders,

@@ -23,6 +23,7 @@ import {
   isPreviewProxyGenerating,
   prioritizePreviewProxy,
   pendingPreviewProxyItems,
+  readPreviewProxyProgress,
   enqueueBatchPreviewProxies,
   enqueuePreviewProxy,
   kickPreviewProxyQueue,
@@ -37,12 +38,16 @@ export const dynamic = 'force-dynamic';
  * 批次预览代理窗口的数据入口。
  *
  * GET 读取逐条状态；PATCH 处理批次开关、单条生成、点开优先和失败重试。
- * 所有写操作只登记队列状态，真正的编码由后台队列串行完成，关闭窗口后继续。
+ * 写操作登记队列状态，后台队列处理编码，关闭窗口后继续。
  */
 
 function context(request: NextRequest) {
   const projectId = materialFolderProjectId(request);
   return { projectId, db: getDb() };
+}
+
+function batchView(db: ReturnType<typeof getDb>, projectId: string, batchId: string) {
+  return readPreviewProxyView(db, projectId, batchId, assetId => readPreviewProxyProgress(db, projectId, assetId));
 }
 
 export async function GET(request: NextRequest, route: { params: Promise<{ id: string }> }) {
@@ -58,7 +63,7 @@ export async function GET(request: NextRequest, route: { params: Promise<{ id: s
       const queued = pendingPreviewProxyItems(db).some(item => item.projectId === projectId && item.assetId === assetId);
       return NextResponse.json({ ...state, queued }, { headers: BATCH_NO_STORE_HEADERS });
     }
-    return NextResponse.json(readPreviewProxyView(db, projectId, id), { headers: BATCH_NO_STORE_HEADERS });
+    return NextResponse.json(batchView(db, projectId, id), { headers: BATCH_NO_STORE_HEADERS });
   } catch (error) {
     return batchRouteErrorResponse(error, 'preview_proxies_read_failed', '无法读取预览代理状态');
   }
@@ -86,7 +91,7 @@ export async function PATCH(request: NextRequest, route: { params: Promise<{ id:
       } else {
         cancelBatchPreviewProxies(db, projectId, id);
       }
-      return NextResponse.json(readPreviewProxyView(db, projectId, id), { headers: BATCH_NO_STORE_HEADERS });
+      return NextResponse.json(batchView(db, projectId, id), { headers: BATCH_NO_STORE_HEADERS });
     }
 
     if (action === 'generate' || action === 'retry') {
@@ -107,7 +112,7 @@ export async function PATCH(request: NextRequest, route: { params: Promise<{ id:
       // 已有可用成品（或在另一批次已生成）时直接复用，不重复编码。
       const existing = getPreviewProxyRow(db, projectId, body.assetId);
       if (existing && (isProxyReadable(existing) || existing.status === 'not_needed' || isPreviewProxyGenerating(db, projectId, body.assetId))) {
-        return NextResponse.json(readPreviewProxyView(db, projectId, id), { headers: BATCH_NO_STORE_HEADERS });
+        return NextResponse.json(batchView(db, projectId, id), { headers: BATCH_NO_STORE_HEADERS });
       }
       const row = upsertPreviewProxyRow(db, {
         projectId,
@@ -121,7 +126,7 @@ export async function PATCH(request: NextRequest, route: { params: Promise<{ id:
       updatePreviewProxyRow(db, row.id, { status: 'pending', failureReason: null, priorityAt: new Date().toISOString() });
       enqueuePreviewProxy(db, projectId, body.assetId, { front: true });
       kickPreviewProxyQueue(db);
-      return NextResponse.json(readPreviewProxyView(db, projectId, id), { headers: BATCH_NO_STORE_HEADERS });
+      return NextResponse.json(batchView(db, projectId, id), { headers: BATCH_NO_STORE_HEADERS });
     }
 
     if (action === 'prioritize') {
@@ -136,7 +141,7 @@ export async function PATCH(request: NextRequest, route: { params: Promise<{ id:
         updatePreviewProxyRow(db, row.id, { priorityAt: new Date().toISOString() });
         kickPreviewProxyQueue(db);
       }
-      return NextResponse.json(readPreviewProxyView(db, projectId, id), { headers: BATCH_NO_STORE_HEADERS });
+      return NextResponse.json(batchView(db, projectId, id), { headers: BATCH_NO_STORE_HEADERS });
     }
 
     throw new BatchDomainError('invalid_input', '不支持的预览代理操作');

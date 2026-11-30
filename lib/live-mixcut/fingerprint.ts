@@ -6,8 +6,8 @@ export { normalizeFingerprint, fingerprintHex, fingerprintsEqual, isNormalizedFi
 /**
  * 统一内容指纹格式、解析和比较接口。
  *
- * 本项目中所有内容身份(素材、LUT、代理键中间产物)统一使用 `sha256:<64 lowercase hex>` 格式。
- * 禁止各模块自行拼接/拆分前缀——一律通过本模块提供的函数操作。
+ * 完整内容指纹使用 `sha256:<64 lowercase hex>`。桌面原路径登记的素材也可以
+ * 保存文件身份，比较时使用 fingerprint-format.ts 中的规则。
  *
  * 格式规则:
  * - 有效指纹: `sha256:<64小写十六进制字符>`

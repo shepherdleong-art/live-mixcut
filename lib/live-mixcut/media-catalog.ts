@@ -17,6 +17,7 @@ import {
   type BatchAssetSourceKind,
 } from './assets.ts';
 import { BatchDomainError } from './errors.ts';
+import { fingerprintsEqual, isLinkedFileFingerprint, LINKED_FILE_FINGERPRINT_PREFIX } from './fingerprint-format.ts';
 
 export type BatchAssetSourceHealth = 'healthy' | 'offline' | 'changed';
 
@@ -72,7 +73,7 @@ export interface BatchAssetSourceView {
   sourceKind: BatchAssetSourceKind;
   locationJson: BatchAssetSourceLocation;
   health: BatchAssetSourceHealth;
-  /** 最近一次完整核验时的文件身份 JSON(dev/ino/size/mtimeMs);未核验过为 null */
+  /** 原路径登记或最近一次内容核验时的文件身份，未记录时为 null。 */
   lastVerifiedIdentityJson: string | null;
   createdAt: string;
 }
@@ -82,15 +83,17 @@ export interface FileStatIdentity {
   ino: number;
   size: number;
   mtimeMs: number;
+  ctimeMs?: number;
 }
 
 /** 把文件身份序列化为可持久化的 JSON 字符串。 */
-export function statIdentityJson(stat: Stats): string {
+export function statIdentityJson(stat: Stats, includeChangeTime = false): string {
   return JSON.stringify({
     dev: stat.dev,
     ino: stat.ino,
     size: stat.size,
     mtimeMs: stat.mtimeMs,
+    ...(includeChangeTime ? { ctimeMs: stat.ctimeMs } : {}),
   });
 }
 
@@ -104,7 +107,8 @@ export function parseStatIdentityJson(value: string | null): FileStatIdentity | 
       typeof record.dev !== 'number' || typeof record.ino !== 'number'
       || typeof record.size !== 'number' || typeof record.mtimeMs !== 'number'
     ) return null;
-    return { dev: record.dev, ino: record.ino, size: record.size, mtimeMs: record.mtimeMs };
+    return { dev: record.dev, ino: record.ino, size: record.size, mtimeMs: record.mtimeMs,
+      ...(typeof record.ctimeMs === 'number' ? { ctimeMs: record.ctimeMs } : {}) };
   } catch {
     return null;
   }
@@ -117,7 +121,24 @@ export function statMatchesIdentityJson(stat: Stats, identityJson: string | null
   return stat.dev === expected.dev
     && stat.ino === expected.ino
     && stat.size === expected.size
-    && stat.mtimeMs === expected.mtimeMs;
+    && stat.mtimeMs === expected.mtimeMs
+    && (expected.ctimeMs === undefined || stat.ctimeMs === expected.ctimeMs);
+}
+
+export function matchesLinkedFileIdentity(stat: Stats, source: Pick<BatchAssetSourceView, 'sourceKind' | 'lastVerifiedIdentityJson'>): boolean {
+  return source.sourceKind === 'linked' && stat.isFile() && !stat.isSymbolicLink() && stat.size > 0
+    && statMatchesIdentityJson(stat, source.lastVerifiedIdentityJson);
+}
+
+/** Resolve the identity according to the way the asset was first registered. */
+export async function matchesAssetSourceFingerprint(
+  filePath: string,
+  fingerprint: string,
+  source: Pick<BatchAssetSourceView, 'sourceKind' | 'lastVerifiedIdentityJson'>,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  if (isLinkedFileFingerprint(fingerprint)) return matchesLinkedFileIdentity(lstatSync(filePath), source);
+  return fingerprintsEqual(await computeFileSha256(filePath, signal), fingerprint);
 }
 
 function nowIso(now?: () => Date): string {
@@ -144,12 +165,13 @@ export async function computeFileSha256(filePath: string, signal?: AbortSignal):
   return hash.digest('hex');
 }
 
-/** 同一文件身份：设备、文件标识、大小与修改时间全部一致才算没变。 */
+/** 检查两次读取之间的文件身份是否一致。 */
 export function sameFileIdentity(left: Stats, right: Stats): boolean {
   return left.dev === right.dev
     && left.ino === right.ino
     && left.size === right.size
-    && left.mtimeMs === right.mtimeMs;
+    && left.mtimeMs === right.mtimeMs
+    && left.ctimeMs === right.ctimeMs;
 }
 
 /**
@@ -157,20 +179,29 @@ export function sameFileIdentity(left: Stats, right: Stats): boolean {
  *
  * 身份用于调用方在完整核验后确认「探测 + 哈希期间没有被替换/改写」。
  */
-async function inspectVideoFileWithIdentity(filePath: string): Promise<{ media: VideoMediaProbe; stat: Stats }> {
+function readVideoFileStat(filePath: string): Stats {
   if (!SUPPORTED_VIDEO_MIME_BY_EXTENSION[path.extname(filePath).toLowerCase()]) {
     throw new Error('仅支持 MP4、MOV、AVI、WebM 视频文件');
   }
-  if (!existsSync(filePath)) {
-    throw new Error('文件不存在');
+  let stat: Stats;
+  try {
+    stat = lstatSync(filePath);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') throw new Error('文件不存在');
+    throw error;
   }
-  const stat = lstatSync(filePath);
   if (stat.isSymbolicLink() || !stat.isFile()) {
     throw new Error('文件不是安全的普通文件');
   }
   if (stat.size <= 0) {
     throw new Error('文件为空');
   }
+  return stat;
+}
+
+async function inspectVideoFileWithIdentity(filePath: string): Promise<{ media: VideoMediaProbe; stat: Stats }> {
+  const stat = readVideoFileStat(filePath);
   const media = await probeVideoMedia(filePath);
   if (media.errorMessage || media.durationUs <= 0 || media.width <= 0 || media.height <= 0) {
     throw new Error('无法读取视频容器或媒体信息');
@@ -501,6 +532,60 @@ export async function registerLinkedSource(
   return assetId;
 }
 
+/** Native desktop import records a file version without reading any video data. */
+export function registerLinkedFile(
+  db: Database.Database,
+  projectId: string,
+  filePath: string,
+  displayName: string,
+): string {
+  const absolutePath = path.resolve(filePath);
+  const stat = readVideoFileStat(absolutePath);
+  const location: LinkedSourceLocation = { kind: 'linked', absolutePath };
+  const locationJson = JSON.stringify(location);
+  const identityJson = statIdentityJson(stat, true);
+  const createdAt = nowIso();
+
+  return db.transaction(() => {
+    const previous = db.prepare(`
+      SELECT s.id, s.assetId, s.health, s.lastVerifiedIdentityJson
+      FROM live_mixcut_asset_sources s
+      JOIN live_mixcut_assets a ON a.id = s.assetId
+      WHERE a.projectId = ? AND a.status <> 'archived' AND s.sourceKind = 'linked' AND s.locationJson = ?
+      ORDER BY s.createdAt DESC, s.id
+    `).all(projectId, locationJson) as Array<Pick<BatchAssetSourceRow, 'id' | 'assetId' | 'health' | 'lastVerifiedIdentityJson'>>;
+    const existing = previous.find(source => source.health !== 'changed' && statMatchesIdentityJson(stat, source.lastVerifiedIdentityJson));
+    const assetId = existing?.assetId ?? createAsset(db, {
+      projectId,
+      sourceKind: 'linked',
+      locationJson: location,
+      contentFingerprint: `${LINKED_FILE_FINGERPRINT_PREFIX}${createHash('sha256').update(locationJson).update(identityJson).digest('hex')}`,
+      mediaKind: 'video',
+      mediaJson: { displayName },
+    });
+    if (!existing) insertSource(db, assetId, 'linked', location, createdAt);
+    if (!existing || existing.health !== 'healthy') {
+      db.prepare(`UPDATE live_mixcut_asset_sources SET health = 'healthy', lastVerifiedIdentityJson = ?
+        WHERE assetId = ? AND sourceKind = 'linked' AND locationJson = ?`)
+        .run(existing?.lastVerifiedIdentityJson ?? identityJson, assetId, locationJson);
+      syncAssetStatusFromSources(db, assetId);
+    }
+    for (const source of previous) {
+      if (source.assetId === assetId || source.health === 'changed') continue;
+      db.prepare("UPDATE live_mixcut_asset_sources SET health = 'changed' WHERE id = ?").run(source.id);
+      syncAssetStatusFromSources(db, source.assetId);
+    }
+    return assetId;
+  }).immediate();
+}
+
+export function saveLinkedFileMedia(db: Database.Database, assetId: string, media: VideoMediaProbe): void {
+  const { durationUs, width, height, fps, format, videoCodec, pixelFormat, hasAudio, audioCodec } = media;
+  db.prepare(`UPDATE live_mixcut_assets SET mediaJson = json_patch(mediaJson, ?)
+    WHERE id = ? AND json_extract(mediaJson, '$.width') IS NULL`)
+    .run(JSON.stringify({ durationSec: durationUs / 1_000_000, width, height, fps, format, videoCodec, pixelFormat, hasAudio, audioCodec }), assetId);
+}
+
 /**
  * 把用户选择的文件安全复制进项目数据根作为托管副本(托管 Adapter)。
  * 托管目录由 dataRoot() 推导,数据库保存相对 dataRoot() 的受控路径;
@@ -735,7 +820,9 @@ export async function verifyAssetSources(db: Database.Database, assetId: string)
       if (filePath && existsSync(filePath)) {
         const stat = lstatSync(filePath);
         if (stat.isFile() && !stat.isSymbolicLink()) {
-          if (statMatchesIdentityJson(stat, row.lastVerifiedIdentityJson)) {
+          if (assetFingerprint && isLinkedFileFingerprint(assetFingerprint)) {
+            health = matchesLinkedFileIdentity(stat, row) ? 'healthy' : 'changed';
+          } else if (row.health !== 'changed' && statMatchesIdentityJson(stat, row.lastVerifiedIdentityJson)) {
             // 身份未变：信任上次完整核验。之前若因文件暂时缺失/不可读被标成
             // offline，现在同一身份已回来必须恢复 healthy，否则界面会一直
             // 显示离线，直到用户重新导入。
@@ -743,10 +830,11 @@ export async function verifyAssetSources(db: Database.Database, assetId: string)
               db.prepare(`UPDATE live_mixcut_asset_sources SET health = 'healthy' WHERE id = ?`).run(row.id);
             }
             continue;
+          } else {
+            const fingerprint = await computeFileSha256(filePath);
+            health = assetFingerprint === `sha256:${fingerprint}` && sameFileIdentity(stat, lstatSync(filePath)) ? 'healthy' : 'changed';
+            if (health === 'healthy') persistSourceIdentity(db, row.id, stat);
           }
-          const fingerprint = await computeFileSha256(filePath);
-          health = assetFingerprint === `sha256:${fingerprint}` ? 'healthy' : 'changed';
-          persistSourceIdentity(db, row.id, stat);
         }
       }
     } catch {
@@ -760,9 +848,8 @@ export async function verifyAssetSources(db: Database.Database, assetId: string)
 }
 
 /**
- * 重新定位用户原文件(链接 Adapter)。
- * 必须用完整 SHA-256 核验新文件:内容相同才更新来源位置并恢复 healthy;
- * 内容不同拒绝替换(只能作为新素材登记)。
+ * 重新定位用户原文件。文件身份登记支持同一文件移动；原位置仍在线时也可核对副本。
+ * 旧素材继续按登记时的完整内容指纹确认新位置。
  */
 export async function relocateLinkedSource(
   db: Database.Database,
@@ -781,18 +868,33 @@ export async function relocateLinkedSource(
     throw new Error('素材不存在');
   }
   const source = db.prepare(`
-    SELECT s.id
+    SELECT s.id, s.locationJson, s.lastVerifiedIdentityJson
     FROM live_mixcut_asset_sources s
     JOIN live_mixcut_assets a ON a.id = s.assetId
     WHERE s.id = ? AND s.assetId = ? AND s.sourceKind = 'linked' AND a.projectId = ?
-  `).get(input.sourceId, assetId, projectId) as { id: string } | undefined;
+  `).get(input.sourceId, assetId, projectId) as Pick<BatchAssetSourceRow, 'id' | 'locationJson' | 'lastVerifiedIdentityJson'> | undefined;
   if (!source) {
     throw new Error('链接来源不存在或不属于该素材');
   }
-  // 完整核验：探测 + 整文件 SHA-256 前后必须是同一普通文件身份，防止读取
-  // 期间被替换。内容不同只允许登记为新素材，不能静默替换旧原片。
-  const { stat: before } = await inspectVideoFileWithIdentity(input.newFilePath);
-  const fingerprint = await computeFileSha256(input.newFilePath);
+  const linkedFile = isLinkedFileFingerprint(asset.contentFingerprint);
+  const before = linkedFile ? readVideoFileStat(input.newFilePath) : (await inspectVideoFileWithIdentity(input.newFilePath)).stat;
+  let matches: boolean;
+  if (linkedFile) {
+    const registered = parseStatIdentityJson(source.lastVerifiedIdentityJson);
+    matches = registered !== null && registered.ino !== 0 && registered.ino === before.ino
+      && registered.dev === before.dev && registered.size === before.size && registered.mtimeMs === before.mtimeMs;
+    if (!matches && registered?.size === before.size) {
+      const original = resolveSourceFilePath(parseSourceLocation('linked', source.locationJson));
+      if (!existsSync(original) || !statMatchesIdentityJson(readVideoFileStat(original), source.lastVerifiedIdentityJson)) {
+        throw new BatchDomainError('conflict', '无法确认所选副本与离线原片一致。请选择移动后的同一文件，或把副本作为新素材登记。');
+      }
+      const originalHash = await computeFileSha256(original);
+      matches = originalHash === await computeFileSha256(input.newFilePath)
+        && statMatchesIdentityJson(readVideoFileStat(original), source.lastVerifiedIdentityJson);
+    }
+  } else {
+    matches = asset.contentFingerprint === `sha256:${await computeFileSha256(input.newFilePath)}`;
+  }
   let after: Stats;
   try {
     after = lstatSync(input.newFilePath);
@@ -802,7 +904,7 @@ export async function relocateLinkedSource(
   if (after.isSymbolicLink() || !after.isFile() || !sameFileIdentity(before, after)) {
     throw new BatchDomainError('conflict', '新位置文件在核验期间发生变化，未重新定位');
   }
-  if (asset.contentFingerprint !== `sha256:${fingerprint}`) {
+  if (!matches) {
     throw new BatchDomainError(
       'conflict',
       '新位置文件内容与素材不一致，不能静默替换；如需使用新内容请登记为新素材',
@@ -813,7 +915,7 @@ export async function relocateLinkedSource(
     absolutePath: path.resolve(input.newFilePath),
   };
   const locationJson = JSON.stringify(location);
-  const identityJson = statIdentityJson(after);
+  const identityJson = statIdentityJson(after, linkedFile);
   db.transaction(() => {
     const duplicate = db.prepare(`
       SELECT id FROM live_mixcut_asset_sources

@@ -43,7 +43,9 @@ try {
   seedLiveMixcutProjects(options, ['p']);
   assert.equal(formulaReady.available, true, JSON.stringify(formulaReady));
   const source = path.join(root, 'VO1.mp4');
-  await runFfmpeg(['-f', 'lavfi', '-i', 'color=green:s=64x64:r=24:d=1', '-f', 'lavfi', '-i', 'sine=frequency=660:duration=1',
+  // The speech case splits this clip into two frame-aligned pieces of at least half a second.
+  const voiceDuration = manualSpeechMedia ? 1.04 : 1;
+  await runFfmpeg(['-f', 'lavfi', '-i', `color=green:s=64x64:r=${manualSpeechMedia ? 25 : 24}:d=${voiceDuration}`, '-f', 'lavfi', '-i', `sine=frequency=660:duration=${voiceDuration}`,
     '-c:a', 'aac', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-shortest', '-y', source]);
   const batchId = createBatchProduction(db, 'p', '乱序导出', undefined, { planningMode: 'formula' });
   const assetId = await registerManagedCopy(db, 'p', { sourcePath: source });
@@ -92,9 +94,9 @@ try {
     const voiceAsset = getFormulaMaterialIndex(db, 'p', batchId).bindings.find(asset => asset.assetId === voiceReplacementId)!;
     const insertion = { type: 'insert' as const, afterClipId: initial.clips.at(-1)!.clipId, assetId: voiceAsset.assetId,
       requestKey: 'insert-spoken', expectedOutputVersionId: initial.outputVersionId!, expectedEditRevision: initial.editRevision,
-      media: { contentFingerprint: voiceAsset.contentFingerprint, inUs: 250_000, outUs: 1_250_000, protected: null,
+      media: { contentFingerprint: voiceAsset.contentFingerprint, inUs: 240_000, outUs: 1_280_000, protected: null,
         sound: 'source' as const, confirmed: true, speechConfirmed: true,
-        segments: [{ text: '坐得稳。', startUs: 375_000, endUs: 1_125_000 }] } };
+        segments: [{ text: '坐得稳。', startUs: 365_000, endUs: 1_115_000 }] } };
     await assert.rejects(() => applyFormulaManualClipEdit(db, 'p', batchId, planId,
       { ...insertion, media: { ...insertion.media, speechConfirmed: false } }), /试听|确认/);
     await assert.rejects(() => applyFormulaManualClipEdit(db, 'p', batchId, planId,
@@ -112,7 +114,7 @@ try {
     const insertedClip = inserted.clips.at(-1)!;
     assert.equal(inserted.audioPlan!.clips.length, 2);
     const insertedSound = inserted.audioPlan!.clips.find(clip => clip.linkedVideoClipId === insertedClip.clipId)!;
-    assert.equal(insertedSound.sourceInUs, 250_000);
+    assert.equal(insertedSound.sourceInUs, 240_000);
     assert.equal(insertedSound.timelineStartUs, insertedClip.timelineStartUs);
     assert.equal(inserted.subtitleCues.at(-1)!.text, '坐得稳。');
     assert.equal(inserted.subtitleCues.at(-1)!.timingSource, 'manual', '人工核对的台词时间不能标成自动对齐');
@@ -121,12 +123,12 @@ try {
     assert.equal(view().audioPlan!.issues.length, 0);
     const target = inserted.clips[0];
     const replacement = { ...insertion, type: 'replace' as const, clipId: target.clipId, requestKey: 'replace-spoken',
-      expectedEditRevision: inserted.editRevision, media: { ...insertion.media, segments: [{ text: '好擦洗。', startUs: 375_000, endUs: 1_125_000 }] } };
+      expectedEditRevision: inserted.editRevision, media: { ...insertion.media, segments: [{ text: '好擦洗。', startUs: 365_000, endUs: 1_115_000 }] } };
     await applyFormulaManualClipEdit(db, 'p', batchId, planId, replacement);
     const replaced = view();
     assert(replaced.reviewContext!.issues.some(issue => issue.message.includes('人工核对原声') && issue.details?.some(detail => detail.includes('好擦洗'))));
     assert.equal(replaced.clips[0].assetId, voiceAsset.assetId);
-    assert.equal(replaced.audioPlan!.clips[0].sourceInUs, 250_000);
+    assert.equal(replaced.audioPlan!.clips[0].sourceInUs, 240_000);
     assert.notEqual(replaced.audioPlan!.clips[0].mediaId, initial.audioPlan!.clips[0].mediaId);
     assert.deepEqual(replaced.subtitleCues.map(cue => [cue.text, cue.startUs, cue.endUs]).slice(0, 1), [['好擦洗。', 125_000, 875_000]]);
     const { applyBatchOutputClipEdit } = await import('../lib/live-mixcut/output-arrangement.ts');
@@ -143,13 +145,13 @@ try {
     assert.equal(view().editRevision, revisionBeforeReplay);
     const edit = (command: Parameters<typeof applyBatchOutputClipEdit>[4]) => applyBatchOutputClipEdit(db, 'p', batchId, planId,
       { ...command, expectedOutputVersionId: view().outputVersionId!, expectedEditRevision: view().editRevision });
-    edit({ type: 'split', clipId: replaced.clips[0].clipId, offsetUs: 500_000 });
+    edit({ type: 'split', clipId: replaced.clips[0].clipId, offsetUs: 520_000 });
     assert.equal(view().audioPlan!.issues.length, 0, '连续分割原声仍是一句完整话语');
     assert.equal(view().subtitleCues[0].text, '好擦洗。');
     const splitView = view();
     await assert.rejects(() => applyFormulaManualClipEdit(db, 'p', batchId, planId, { ...replacement,
       requestKey: 'half-sentence', expectedEditRevision: splitView.editRevision,
-      media: { ...replacement.media, outUs: 750_000, segments: [{ text: '半句', startUs: 375_000, endUs: 625_000 }] } }), /半句话/);
+      media: { ...replacement.media, outUs: 760_000, segments: [{ text: '半句', startUs: 375_000, endUs: 625_000 }] } }), /半句话/);
     edit({ type: 'delete', clipId: splitView.clips[1].clipId });
     assert(view().audioPlan!.issues.some(issue => issue.code === 'speech_incomplete'));
     assert.equal(setBatchPlanReviews(db, 'p', batchId, { decision: 'approved', items: [{ planId, ...view().reviewContext! }] }).results[0].status, 'not_ready');
@@ -158,7 +160,7 @@ try {
     edit({ type: 'set_subtitle_cue_text', cueId: view().subtitleCues.at(-1)!.id, text: '坐得稳！' });
     await applyFormulaManualClipEdit(db, 'p', batchId, planId, { ...replacement,
       requestKey: 'replace-again', expectedEditRevision: view().editRevision,
-      media: { ...replacement.media, inUs: 500_000, outUs: 1_500_000,
+      media: { ...replacement.media, inUs: 480_000, outUs: 1_520_000,
         segments: [{ text: '方便清洁。', startUs: 625_000, endUs: 1_375_000 }] } });
     assert.deepEqual(view().subtitleCues.map(cue => cue.text), ['方便清洁。', '坐得稳！'], '新原声换掉旧字幕，并保留无关人工字幕');
     assert.equal(view().audioPlan!.issues.length, 0, '再次换片仍保留对原始必需话语的人工覆盖依据');
@@ -170,8 +172,12 @@ try {
     const { resolveFormulaPreviewMedia } = await import('../lib/live-mixcut/formula/preview.ts');
     const soundUrl = new URL(view().formulaPreview!.audioTimeline.clips[0].url, 'http://localhost');
     const q = soundUrl.searchParams;
-    assert(fs.existsSync((await resolveFormulaPreviewMedia(db, 'p', batchId, planId, q.get('selectionStageId')!, q.get('timelineStageId')!,
-      'audio', q.get('mediaId')!, new AbortController().signal, { outputVersionId: q.get('outputVersionId')!, sourceFingerprint: '' })).absolutePath));
+    const recording = await resolveFormulaPreviewMedia(db, 'p', batchId, planId, q.get('selectionStageId')!, q.get('timelineStageId')!,
+      'audio', q.get('mediaId')!, new AbortController().signal, { outputVersionId: q.get('outputVersionId')!, sourceFingerprint: '' });
+    assert.equal(recording.mimeType, 'audio/flac');
+    assert.equal(fs.readFileSync(recording.absolutePath).toString('ascii', 0, 4), 'fLaC');
+    const duration = await (await import('../lib/ffmpeg.ts')).probeDurationSec(recording.absolutePath);
+    assert.ok(Math.abs(duration - 2) < 0.05, '原声音轨保留完整素材时间轴');
     const beforeRestart = view(); db.close(); db = new Database(path.join(root, 'test.db')); db.pragma('foreign_keys=ON');
     assert.deepEqual(view().audioPlan, beforeRestart.audioPlan);
     assert.equal(setBatchPlanReviews(db, 'p', batchId, { decision: 'approved', items: [{ planId, ...view().reviewContext! }] }).results[0].status, 'saved');
@@ -230,11 +236,15 @@ try {
   restore(after);
   assert.ok(view().clips.find(clip => clip.clipId === target.clipId)!.formulaSourceId);
   const { resolveFormulaPreviewMedia } = await import('../lib/live-mixcut/formula/preview.ts');
-  const previewUrl = new URL(view().formulaPreview!.assetsById[addedAssets[1]].originalUrl, 'http://localhost');
-  const q = previewUrl.searchParams;
-  const preview = () => resolveFormulaPreviewMedia(db, 'p', batchId, planId, q.get('selectionStageId')!, q.get('timelineStageId')!,
-    'video', q.get('mediaId')!, new AbortController().signal, { outputVersionId: q.get('outputVersionId')!, sourceFingerprint: '' });
-  assert.ok(fs.existsSync((await preview()).absolutePath));
+  const mediaUrls = view().formulaPreview!.assetsById[addedAssets[1]];
+  const q = new URL(mediaUrls.originalUrl, 'http://localhost').searchParams;
+  assert.equal(q.has('preferProxy'), false);
+  assert.equal(new URL(mediaUrls.previewUrl, 'http://localhost').searchParams.get('preferProxy'), '1');
+  const preview = (preferProxy = false) => resolveFormulaPreviewMedia(db, 'p', batchId, planId, q.get('selectionStageId')!, q.get('timelineStageId')!,
+    'video', q.get('mediaId')!, new AbortController().signal, { outputVersionId: q.get('outputVersionId')!, sourceFingerprint: '' }, preferProxy);
+  const original = await preview();
+  assert.ok(fs.existsSync(original.absolutePath));
+  assert.equal((await preview(true)).absolutePath, original.absolutePath, '缺少代理时仍能预览已核验的原片');
   await assert.rejects(() => applyFormulaManualClipEdit(db, 'p', batchId, planId, { ...replacement, media: { ...replacement.media, confirmed: false } }), /确认|检查/);
   await assert.rejects(() => applyFormulaManualClipEdit(db, 'p', batchId, planId, { ...replacement, media: { ...replacement.media, inUs: 0 } }), /同一次/);
   await assert.rejects(() => applyFormulaManualClipEdit(db, 'p', batchId, planId, { ...replacement, requestKey: 'stale' }), /已被修改/);

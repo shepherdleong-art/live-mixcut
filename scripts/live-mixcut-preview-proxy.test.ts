@@ -143,7 +143,7 @@ try {
   assert.equal(portraitProbe.width, 720, `竖屏代理宽度应为 720，实际 ${portraitProbe.width}`);
   assert.equal(portraitProbe.height, 1280, `竖屏代理高度应为 1280，实际 ${portraitProbe.height}`);
 
-  // 小画面 H.264 720p 及以下：直接使用原片，不生成代理文件，但仍准备缩略图。
+  // 小画面 H.264 720p 及以下直接使用原片。
   const small = path.join(mediaRoot, 'small.mp4');
   await video(small, { size: '960x540', seconds: 1.2 });
   const smallAsset = await registerLinkedSource(getDb(), projectId, { filePath: small, displayName: 'small.mp4' });
@@ -155,6 +155,7 @@ try {
   row = getPreviewProxyRow(getDb(), projectId, smallAsset)!;
   assert.equal(row.status, 'not_needed', `720p H.264 应免转码：${row.failureReason}`);
   assert.equal(fs.existsSync(row.proxyPath), false, '免转码素材不能生成代理文件');
+  assert.equal(readAssetFilmstrip(getDb(), projectId, smallAsset).row, null, '检查直放时无需准备时间轴缩略图');
 
   // 原片目录只有 proxy 子目录里的代理，原片内容不被改写。
   const before = fs.statSync(hevc4k);
@@ -323,18 +324,23 @@ try {
   assert.equal(fs.existsSync(path.join(failureDir, 'blocked.mp4')), true, '重试不能动原片');
 
   // ---------------------------------------------------------------------------
-  // 7. 时间轴缩略图：准备时一次性生成，按序号读取，不按时间点取帧。
+  // 7. 首次请求时才从可用代理生成缩略图，原片离线时也能完成。
   // ---------------------------------------------------------------------------
   const stripRow = getPreviewProxyRow(getDb(), projectId, hevcAsset)!;
   assert.ok(stripRow, '代理登记必须存在');
-  const stripEntries = readAssetFilmstrip(getDb(), projectId, hevcAsset).entries;
-  assert.equal(stripEntries.length, 8, '必须准备 8 张时间轴缩略图');
-  assert.ok(stripEntries.every(entry => fs.existsSync(filmstripAbsolutePath(entry.relativePath))));
+  assert.equal(stripRow.status, 'ready');
+  assert.equal(readAssetFilmstrip(getDb(), projectId, hevcAsset).row, null, '代理就绪时还没有时间轴缩略图');
+  assert.equal(fs.existsSync(hevc4k), false);
   const stripResponse = await filmstripRoutes.GET(
     new NextRequest(`http://localhost/api/live-mixcut/assets/${hevcAsset}/filmstrip?projectId=${projectId}&index=3`),
     { params: Promise.resolve({ assetId: hevcAsset }) },
   );
-  assert.equal(stripResponse.status, 200, '已准备的缩略图必须可直接读取');
+  assert.equal(stripResponse.status, 200, '原片离线时首次请求也能从代理取图');
+  await stripResponse.arrayBuffer();
+  const { row: stripSource, entries: stripEntries } = readAssetFilmstrip(getDb(), projectId, hevcAsset);
+  assert.equal(stripSource?.mediaPath, stripRow.proxyPath);
+  assert.equal(stripEntries.length, 8, '首次打开时间轴准备一组缩略图');
+  assert.ok(stripEntries.every(entry => fs.existsSync(filmstripAbsolutePath(entry.relativePath))));
   assert.equal(stripResponse.headers.get('x-frame-time-us'), String(stripEntries[3].us));
 
   // 旋转素材：显示尺寸按方向归一，代理保留原有方向；时间轴按原片时长映射。
@@ -539,47 +545,53 @@ try {
   assert.deepEqual(grouped.batches.flat().map(file => file.name), ['IMG_9959.MP4'], '重新导入只保留原片');
   assert.equal(grouped.rejected.length, 0, '代理与未完成文件静默跳过，不报错');
 
-  // 用全新批次和全新素材，确保三条都在排队（前面的批次早已把素材处理完）。
+  // 用全新批次和素材，覆盖四个并发位置和一条待处理素材。
   const priorityBatch = createBatchProduction(getDb(), projectId, '代理优先批次', undefined, { planningMode: 'formula' });
+  const sharedPriorityBatch = createBatchProduction(getDb(), projectId, '代理优先共享批次', undefined, { planningMode: 'formula' });
   resetPreviewProxyQueueForTests(getDb());
   const queued: string[] = [];
-  for (const index of [0, 1, 2]) {
+  for (const index of [0, 1, 2, 3, 4]) {
     const filePath = path.join(mediaRoot, `queued-${index}.mp4`);
-    // 每条时长不同，确保内容指纹不同、不会被当成同一份素材。
-    await video(filePath, { size: '1920x1080', seconds: 1 + index * 0.2 });
+    // 尺寸和时长使内容指纹区别于本测试的其余素材。
+    await video(filePath, { size: '1440x810', seconds: 1 + index * 0.2 });
     const assetId = await registerLinkedSource(getDb(), projectId, { filePath, displayName: `queued-${index}.mp4` });
     registerFormulaAssetBinding(getDb(), projectId, priorityBatch, { assetId, sourcePath: `queued-${index}.mp4`, assignDefaultCode: true });
     queued.push(assetId);
   }
-  // 先用闸门拦住队列，把三条都排进去，再模拟「点开队尾项」。
+  const priorityAssetId = queued[4];
+  // 先用闸门拦住队列，再模拟「点开队尾项」。
   const releaseGate = holdPreviewProxyQueueForTests(getDb());
   response = await proxyRoutes.PATCH(proxyRequest(priorityBatch, { action: 'set-mode', mode: 'enabled' }), {
     params: Promise.resolve({ id: priorityBatch }),
   });
   assert.equal(response.status, 200);
-  // 队列串行执行；点开队尾项应被提到待处理首位（当前正在生成的一条不被中断）。
-  await proxyRoutes.PATCH(proxyRequest(priorityBatch, { action: 'prioritize', assetId: queued[2] }), {
+  // 点开队尾项后排到待处理首位。
+  await proxyRoutes.PATCH(proxyRequest(priorityBatch, { action: 'prioritize', assetId: priorityAssetId }), {
     params: Promise.resolve({ id: priorityBatch }),
   });
   // 两个批次共享已排队的素材，关闭其中一个只释放它自己的请求。
-  registerFormulaAssetBinding(getDb(), projectId, batchB, { assetId: queued[2], sourcePath: 'shared.mp4', assignDefaultCode: true });
-  await proxyRoutes.PATCH(proxyRequest(batchB, { action: 'set-mode', mode: 'enabled' }), { params: Promise.resolve({ id: batchB }) });
-  await proxyRoutes.PATCH(proxyRequest(batchB, { action: 'set-mode', mode: 'skipped' }), { params: Promise.resolve({ id: batchB }) });
+  registerFormulaAssetBinding(getDb(), projectId, sharedPriorityBatch, { assetId: priorityAssetId, sourcePath: 'shared.mp4', assignDefaultCode: true });
+  await proxyRoutes.PATCH(proxyRequest(sharedPriorityBatch, { action: 'set-mode', mode: 'enabled' }), { params: Promise.resolve({ id: sharedPriorityBatch }) });
+  await proxyRoutes.PATCH(proxyRequest(sharedPriorityBatch, { action: 'set-mode', mode: 'skipped' }), { params: Promise.resolve({ id: sharedPriorityBatch }) });
   const activeAssetState = async () => (await proxyRoutes.GET(new NextRequest(
-    `http://localhost/api/live-mixcut/batches/${priorityBatch}/formula/preview-proxies?projectId=${projectId}&assetId=${queued[2]}`,
+    `http://localhost/api/live-mixcut/batches/${priorityBatch}/formula/preview-proxies?projectId=${projectId}&assetId=${priorityAssetId}`,
   ), { params: Promise.resolve({ id: priorityBatch }) })).json();
   const waitingPreview = await activeAssetState();
   assert.equal(waitingPreview.queued, true);
   assert.equal(waitingPreview.status, 'pending');
   assert.equal(waitingPreview.items, undefined, '编辑器轮询只返回当前素材');
   const queuedOrder = pendingPreviewProxyItems(getDb()).map(item => item.assetId);
-  assert(queuedOrder[0] === queued[2], `点开的素材必须排到待处理首位：${JSON.stringify(queuedOrder)}`);
-  assert(queuedOrder.length >= 2, `其余素材仍需排队：${JSON.stringify(queuedOrder)}`);
+  assert.equal(queuedOrder[0], priorityAssetId, '点开的素材必须排到待处理首位');
+  assert.equal(queuedOrder.length, 5, '五条素材各排队一次');
   releaseGate();
+  await Promise.resolve();
+  const firstWave = previewProxyStartedOrder(getDb());
+  assert.deepEqual(firstWave, queuedOrder.slice(0, 4), '同时领取四条，优先项占用第一个位置');
+  assert.deepEqual(pendingPreviewProxyItems(getDb()).map(item => item.assetId), queuedOrder.slice(4), '第五条等待空位');
   await waitForPreviewProxyQueue(getDb());
   const started = previewProxyStartedOrder(getDb());
-  assert.equal(started[0], queued[2], `被点开的素材必须最先开始生成：${JSON.stringify(started)}`);
-  const priorityRow = getPreviewProxyRow(getDb(), projectId, queued[2])!;
+  assert.deepEqual(started, queuedOrder, '有空位后继续生成第五条');
+  const priorityRow = getPreviewProxyRow(getDb(), projectId, priorityAssetId)!;
   assert.equal(priorityRow.status, 'ready', '被优先的素材必须完成');
   const readyPreview = await activeAssetState();
   assert.equal(readyPreview.queued, false);
@@ -633,6 +645,8 @@ try {
     { name: '04-healthy', seconds: 0.76, diagnostic: undefined, reason: undefined },
   ];
   const attempts = new Map<string, number>();
+  const progressReported = Promise.withResolvers<void>();
+  const releaseEncode = Promise.withResolvers<void>();
   const incidentAssets: Array<(typeof incidents)[number] & { sourcePath: string; assetId: string }> = [];
   for (const incident of incidents) {
     const directory = path.join(mediaRoot, incident.name);
@@ -659,6 +673,10 @@ try {
       }
       // 成功素材走实际编码，模拟设备会话不可用时也可继续。
       if (args.includes('h264_nvenc')) throw new Error('OpenEncodeSessionEx failed: no encode device');
+      assert.equal(args[args.indexOf('-progress') + 1], 'pipe:1');
+      options?.onProgressSec?.(0.38);
+      progressReported.resolve();
+      await releaseEncode.promise;
       await runFfmpeg(args, options);
     },
   } });
@@ -667,6 +685,20 @@ try {
   }
   await proxyRoutes.PATCH(proxyRequest(incidentBatch, { action: 'set-mode', mode: 'enabled' }),
     { params: Promise.resolve({ id: incidentBatch }) });
+  try {
+    await Promise.race([progressReported.promise,
+      delay(10_000, undefined, { ref: false }).then(() => { throw new Error('代理未上报编码进度'); })]);
+    const progressResponse = await proxyRoutes.GET(new NextRequest(
+      `http://localhost/api/live-mixcut/batches/${incidentBatch}/formula/preview-proxies?projectId=${projectId}`,
+    ), { params: Promise.resolve({ id: incidentBatch }) });
+    const current = (await progressResponse.json()).items.find(
+      (item: { assetId: string }) => item.assetId === incidentAssets[3].assetId,
+    );
+    assert.equal(current.status, 'generating');
+    assert.equal(current.progressPercent, 50, '把真实的编码时间换算成百分比');
+  } finally {
+    releaseEncode.resolve();
+  }
   await waitForPreviewProxyQueue(getDb());
   assert.deepEqual(previewProxyStartedOrder(getDb()).slice(-incidentAssets.length), incidentAssets.map(item => item.assetId));
   const incidentState = await proxyRoutes.GET(new NextRequest(
@@ -700,36 +732,43 @@ try {
   assert.equal(modulePreview.headers.get('x-preview-source'), 'original');
   assert.equal((await modulePreview.arrayBuffer()).byteLength, 10);
 
-  // 关停服务时等待编码进程退出并清理半成品，保留当前条目与尚未领取条目的待处理状态。
+  // 关停服务时清理四条在途任务的半成品，尚未领取的任务保持待处理。
   resetPreviewProxyQueueForTests(db);
-  const [interrupted, waiting] = incidentAssets;
-  const transcodeStarted = Promise.withResolvers<string>();
-  enqueuePreviewProxy(db, projectId, interrupted.assetId, { generate: {
+  const activeAtShutdown = incidentAssets.map(item => item.assetId);
+  const queuedAtShutdown = queued[0];
+  const transcodeStarted = Promise.withResolvers<string[]>();
+  const temporaries: string[] = [];
+  enqueuePreviewProxy(db, projectId, activeAtShutdown[0], { generate: {
     async encode(args, options) {
       if (args.includes('lavfi')) return;
       const temporary = args.at(-1)!;
       if (!temporary.endsWith('.part.mp4')) return runFfmpeg(args, options);
-      const work = runFfmpeg(['-re', '-stream_loop', '-1', '-i', interrupted.sourcePath, '-an', '-f', 'null', '-'], options);
+      const sourcePath = args[args.indexOf('-i') + 1];
+      const work = runFfmpeg(['-re', '-stream_loop', '-1', '-i', sourcePath, '-an', '-f', 'null', '-'], options);
       fs.writeFileSync(temporary, 'incomplete mp4');
-      transcodeStarted.resolve(temporary);
+      temporaries.push(temporary);
+      if (temporaries.length === activeAtShutdown.length) transcodeStarted.resolve(temporaries);
       await work;
     },
   } });
-  updatePreviewProxyRow(db, getPreviewProxyRow(db, projectId, waiting.assetId)!.id, { status: 'pending', failureReason: null });
-  enqueuePreviewProxy(db, projectId, waiting.assetId);
+  for (const assetId of [...activeAtShutdown, queuedAtShutdown]) {
+    updatePreviewProxyRow(db, getPreviewProxyRow(db, projectId, assetId)!.id, { status: 'pending', failureReason: null });
+    enqueuePreviewProxy(db, projectId, assetId);
+  }
   kickPreviewProxyQueue(db);
-  const temporary = await Promise.race([
+  const activeFiles = await Promise.race([
     transcodeStarted.promise,
     delay(10_000, undefined, { ref: false }).then(() => { throw new Error('等待关停测试编码超时'); }),
   ]);
-  assert.ok(fs.existsSync(temporary));
+  assert.ok(activeFiles.every(file => fs.existsSync(file)));
   assert.deepEqual(await gracefulShutdown({ timeoutMs: 5_000 }), { stopped: true, pendingTasks: 0 });
-  assert.deepEqual(previewProxyStartedOrder(db), [interrupted.assetId], '服务关停后不能领取下一条');
-  assert.ok(!fs.existsSync(temporary), '服务关停必须先清理半成品');
+  assert.deepEqual(previewProxyStartedOrder(db), activeAtShutdown, '服务关停后不能领取第五条');
+  assert.ok(activeFiles.every(file => !fs.existsSync(file)), '服务关停必须清理半成品');
   const reopened = new Database(path.join(root, 'data', 'workbench.db'), { readonly: true });
   try {
-    assert.equal(getPreviewProxyRow(reopened, projectId, interrupted.assetId)?.status, 'pending');
-    assert.equal(getPreviewProxyRow(reopened, projectId, waiting.assetId)?.status, 'pending');
+    for (const assetId of [...activeAtShutdown, queuedAtShutdown]) {
+      assert.equal(getPreviewProxyRow(reopened, projectId, assetId)?.status, 'pending');
+    }
   } finally {
     reopened.close();
   }

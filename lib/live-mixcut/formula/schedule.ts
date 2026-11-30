@@ -7,9 +7,10 @@
 import fs from 'node:fs';
 import type Database from 'better-sqlite3';
 import { BatchDomainError } from '../errors.ts';
-import { readFormulaGenerationRequest } from './generation.ts';
 import { assertFormulaNarrationAudio } from './narration.ts';
-import { verifyFormulaCandidate } from './candidate-media.ts';
+import { verifyFormulaCandidate, type FormulaCandidateSource } from './candidate-media.ts';
+import { readFrozenAssetPreviewProxy } from '../preview-proxy/store.ts';
+import { previewSourceAudio } from './preview-source-audio.ts';
 import { projectAssetFileIdentity, projectAssetMimeType } from '../project-asset-media.ts';
 import { resolveSourceFilePath } from '../media-catalog.ts';
 import { arrangeFormulaTime, framesToMicroseconds, SCHEDULING_FPS, validateFormulaShortFilm, type NarrationTake, type TimelinePlan, type VoicePlan } from '../scheduling/index.ts';
@@ -224,22 +225,32 @@ export function readFormulaScheduleOutputOwner(db: Database.Database, outputVers
 
 /** 排时间结果的画面和声音来自哪里：只认这份结果里登记过的片段，重新核验原片。 */
 export async function resolveFormulaScheduleMedia(db: Database.Database, projectId: string, batchId: string, planId: string,
-  selectionStageId: string, scheduleStageId: string, outputVersionId: string, kind: string, mediaId: string, signal: AbortSignal) {
+  selectionStageId: string, scheduleStageId: string, outputVersionId: string, kind: string, mediaId: string, signal: AbortSignal,
+  preferProxy = false) {
   signal.throwIfAborted();
   const owner = readFormulaScheduleOutputOwner(db, outputVersionId, scheduleStageId, selectionStageId);
   if (!owner || owner.planId !== planId) throw new BatchDomainError('not_found', '排片预览不存在，请刷新');
   const result = readFormulaScheduleStageResult(db, scheduleStageId);
   if (!result || result.status !== 'planned') throw new BatchDomainError('not_found', '排片预览尚未就绪');
-  const request = readFormulaGenerationRequest(db, projectId, batchId, owner.requestId);
+  if (!db.prepare('SELECT 1 FROM live_mixcut_formula_generation_requests WHERE id=? AND projectId=? AND batchId=?')
+    .get(owner.requestId, projectId, batchId)) throw new BatchDomainError('not_found', '这次公式生成请求不存在');
   const verify = async (assetId: string, contentFingerprint: string, needAudio: boolean) => {
-    const sources = request.input.mediaSources.find(item => item.assetId === assetId)?.sources ?? [];
-    const verified = await verifyFormulaCandidate(db, projectId, assetId, contentFingerprint, sources, signal);
+    const row = db.prepare(`SELECT json_extract(m.value, '$.sources') AS sourcesJson
+      FROM live_mixcut_formula_generation_requests r, json_each(r.inputJson, '$.mediaSources') m
+      WHERE r.id=? AND r.projectId=? AND r.batchId=? AND json_extract(m.value, '$.assetId')=? LIMIT 1`)
+      .get(owner.requestId, projectId, batchId, assetId) as { sourcesJson: string } | undefined;
+    const sources: FormulaCandidateSource[] = row ? JSON.parse(row.sourcesJson) : [];
+    const verified = await verifyFormulaCandidate(db, projectId, assetId, contentFingerprint, sources, signal, { fast: true });
     if (!verified || (needAudio && !verified.media.hasAudio)) throw new BatchDomainError('conflict', '原片已变化，请重新核验');
     return verified;
   };
   if (kind === 'video') {
     const clip = result.timeline.clips.find(item => item.id === mediaId);
     if (!clip) throw new BatchDomainError('not_found', '这段画面不属于当前排片');
+    if (preferProxy) {
+      const proxy = readFrozenAssetPreviewProxy(db, projectId, clip.assetId, clip.contentFingerprint);
+      if (proxy) return proxy;
+    }
     const verified = await verify(clip.assetId, clip.contentFingerprint, false);
     const absolutePath = resolveSourceFilePath(verified.location);
     signal.throwIfAborted();
@@ -256,7 +267,5 @@ export async function resolveFormulaScheduleMedia(db: Database.Database, project
   }
   if (!sound.assetId) throw new BatchDomainError('conflict', '这段原声缺少关联画面');
   const verified = await verify(sound.assetId, sound.contentFingerprint, true);
-  const absolutePath = resolveSourceFilePath(verified.location);
-  signal.throwIfAborted();
-  return { absolutePath, identity: verified.fileIdentity, mimeType: projectAssetMimeType(absolutePath) };
+  return previewSourceAudio(projectId, verified, signal);
 }

@@ -19,7 +19,7 @@ import { runExportVideo } from '../media-core/export-video-encoder.ts';
 import { buildColorFilterFragments, upgradeColorSnapshot, type ColorSnapshotV1 } from './color-pipeline.ts';
 import { applyFrozenCoverTitleToFile, loadFrozenCoverTitleConfig, type FrozenBatchCoverTitleConfig } from './cover-title.ts';
 import { computeFingerprintFromFile, fingerprintsEqual } from './fingerprint.ts';
-import { listAssetSources, resolveSourceFilePath } from './media-catalog.ts';
+import { listAssetSources, matchesAssetSourceFingerprint, resolveSourceFilePath, sameFileIdentity } from './media-catalog.ts';
 import { resolveManagedLutPath } from './lut-catalog.ts';
 import { buildBatchNarrationSubtitleCues } from './subtitle-cues.ts';
 import { loadFrozenSubtitleStyle, resolveBatchSubtitleStyle, resolveBatchSubtitleStyleOverride } from './subtitle-style.ts';
@@ -497,21 +497,21 @@ async function resolveOriginalSource(
   // `listAssetSources` normalizes v10 rows whose location JSON predates the
   // explicit `kind` discriminator; the renderer must not silently lose those
   // frozen sources merely because it revalidates them in a later phase.
-  const parsedLocations = new Map(listAssetSources(db, assetId).map((source) => [source.id, source.locationJson] as const));
+  const parsedSources = new Map(listAssetSources(db, assetId).map((source) => [source.id, source] as const));
   let foundOnline = false;
   for (const source of sources) {
     try {
-      const location = parsedLocations.get(source.id);
-      if (!location) continue;
-      const filePath = resolveSourceFilePath(location);
+      const parsed = parsedSources.get(source.id);
+      if (!parsed) continue;
+      const filePath = resolveSourceFilePath(parsed.locationJson);
       const stat = fs.lstatSync(filePath);
       if (stat.isSymbolicLink() || !stat.isFile() || stat.size <= 0) continue;
       foundOnline = true;
-      const fingerprint = await computeFingerprintFromFile(filePath);
-      if (!fingerprintsEqual(fingerprint, frozenFingerprint)) continue;
+      if (!await matchesAssetSourceFingerprint(filePath, frozenFingerprint, parsed)) continue;
       const probe = await probeVideoMedia(filePath);
       if (probe.errorMessage || probe.durationUs <= 0 || probe.width <= 0 || probe.height <= 0) continue;
-      return { sourcePath: filePath, fingerprint, probe };
+      if (!sameFileIdentity(stat, fs.lstatSync(filePath))) continue;
+      return { sourcePath: filePath, fingerprint: frozenFingerprint, probe };
     } catch {
       continue;
     }

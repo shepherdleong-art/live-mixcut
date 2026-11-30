@@ -13,7 +13,7 @@ export const dynamic = 'force-dynamic';
 const preparing = new WeakMap<ReturnType<typeof getDb>, Map<string, ReturnType<typeof prepareAssetFilmstrip>>>();
 
 /**
- * 时间轴预生成缩略图：`?index=0..7`。
+ * 读取时间轴缩略图 `?index=0..7`。
  *
  * 首次缺少缩略图时，同一素材的并发请求共享一次整组准备。之后按格读取缓存。
  */
@@ -36,8 +36,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ ass
     const db = getDb();
     let { entries } = readAssetFilmstrip(db, projectId, assetId);
     if (entries.length === 0) {
-      // 跳过批量代理或素材可直放时，第一次打开片段编辑器按需准备一次缩略图；
-      // 之后拖动只读缓存，不再逐点取帧。
+      // 第一次打开片段编辑器时共享一组缩略图，之后拖动读取缓存。
       const jobs = preparing.get(db) ?? new Map<string, ReturnType<typeof prepareAssetFilmstrip>>();
       preparing.set(db, jobs);
       const key = JSON.stringify([projectId, assetId]);

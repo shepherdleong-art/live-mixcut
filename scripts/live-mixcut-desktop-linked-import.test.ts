@@ -13,8 +13,7 @@ register('./typescript-extension-loader.mjs', import.meta.url);
  * 使用真实临时数据根、真实 SQLite、真实 FFmpeg 视频和真实回环路由；
  * 外部服务与收费模型都不参与。
  *
- * 大文件只生成一次，先断言“登记前后原片完全不变”，再用同一份文件制造
- * “哈希期间变化”的失败回执；后一步会故意改动该临时夹具，不再复用其内容。
+ * 大文件只生成一次，先断言登记前后原片完全不变，再修改夹具检查旧版本失效。
  */
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-linked-import-'));
 const mediaRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-linked-media-'));
@@ -35,7 +34,9 @@ const { closeDb, getDb } = await import('../lib/db.ts');
 const { createBatchProduction } = await import('../lib/live-mixcut/versions.ts');
 const { getFormulaMaterialIndex } = await import('../lib/live-mixcut/formula/material-bindings.ts');
 const { groupFormulaVideoUploads, FORMULA_VIDEO_UPLOAD_LIMITS } = await import('../lib/live-mixcut/formula/video-upload.ts');
-const { listAssetSources, resolveSourceFilePath } = await import('../lib/live-mixcut/media-catalog.ts');
+const { listAssetSources, registerLinkedSource, relocateLinkedSource, resolveSourceFilePath } = await import('../lib/live-mixcut/media-catalog.ts');
+const { resolveVerifiedProjectAssetMedia } = await import('../lib/live-mixcut/project-asset-media.ts');
+const { verifyFormulaCandidate } = await import('../lib/live-mixcut/formula/candidate-media.ts');
 const contract = await import('../desktop/import-contract.ts');
 
 type Json = Record<string, unknown>;
@@ -200,10 +201,12 @@ try {
   assert.equal(importedSource.locationJson.kind, 'linked');
   assert.equal(resolveSourceFilePath(importedSource.locationJson), path.resolve(smallA));
   assert.equal(importedSource.health, 'healthy');
-  assert.ok(importedSource.lastVerifiedIdentityJson, '登记时要持久化完整核验身份');
+  assert.ok(importedSource.lastVerifiedIdentityJson, '登记时要持久化文件身份');
   const identity = JSON.parse(importedSource.lastVerifiedIdentityJson!) as { dev: number; ino: number; size: number; mtimeMs: number };
   const liveStat = fs.lstatSync(smallA);
-  assert.deepEqual(identity, { dev: liveStat.dev, ino: liveStat.ino, size: liveStat.size, mtimeMs: liveStat.mtimeMs });
+  assert.deepEqual(identity, { dev: liveStat.dev, ino: liveStat.ino, size: liveStat.size, mtimeMs: liveStat.mtimeMs, ctimeMs: liveStat.ctimeMs });
+  const readMedia = () => JSON.parse((getDb().prepare('SELECT mediaJson FROM live_mixcut_assets WHERE id = ?').get(importedAssetId) as { mediaJson: string }).mediaJson);
+  assert.equal(readMedia().durationSec, undefined, '登记不探测媒体信息');
 
   // 重试：不重复绑定，回执明确为 skipped。
   const retried = await readJson(await importLinked(smallA));
@@ -220,7 +223,7 @@ try {
   assert.equal(linkedSources(importedAssetId).length, 1);
 
   // ---------------------------------------------------------------------------
-  // 4. 同内容不同路径复用素材身份并追加来源；同名不同内容分别保留。
+  // 4. 不按内容扫描合并文件，原路径重试复用，其他文件各自登记。
   // ---------------------------------------------------------------------------
   const alternateDirectory = path.join(mediaRoot, 'backup');
   fs.mkdirSync(alternateDirectory, { recursive: true });
@@ -228,12 +231,20 @@ try {
   fs.copyFileSync(smallA, alternate);
   const alternateReceipt = await readJson(await importLinked(alternate));
   assert.equal((alternateReceipt.receipts as Json[])[0].status, 'imported');
-  assert.equal((alternateReceipt.assetIds as string[])[0], importedAssetId, '同内容不同路径复用同一素材身份');
-  assert.equal(linkedSources(importedAssetId).length, 2, '新增路径要留下可追溯来源');
-  const aliasBindings = bindings(importedAssetId);
-  assert.equal(aliasBindings.length, 2);
-  assert.deepEqual([...new Set(aliasBindings.map(item => item.logicalCode))], ['M1'], '新来源共享软件编号');
-  assert.deepEqual([...new Set(aliasBindings.map(item => item.sourcePath))].sort(), ['raw-one-alias.mp4', 'raw-one.mp4']);
+  const alternateAssetId = (alternateReceipt.assetIds as string[])[0];
+  assert.notEqual(alternateAssetId, importedAssetId, '单独选择的副本有自己的素材身份');
+  assert.equal(linkedSources(importedAssetId).length, 1);
+  assert.equal(bindings(alternateAssetId)[0].sourcePath, 'raw-one-alias.mp4');
+  const moved = path.join(alternateDirectory, 'moved.mp4');
+  const alternateSourceId = linkedSources(alternateAssetId)[0].id;
+  fs.renameSync(alternate, moved);
+  await relocateLinkedSource(getDb(), project.id, alternateAssetId, { sourceId: alternateSourceId, newFilePath: moved });
+  assert.equal(resolveSourceFilePath(linkedSources(alternateAssetId)[0].locationJson), moved);
+
+  const legacyPath = await video(path.join(mediaRoot, 'legacy.mp4'), 'yellow');
+  const legacyAssetId = await registerLinkedSource(getDb(), project.id, { filePath: legacyPath });
+  const legacyReceipt = await readJson(await importLinked(legacyPath));
+  assert.equal((legacyReceipt.assetIds as string[])[0], legacyAssetId, '同一旧原片沿用已登记的素材身份');
 
   const sameNameA = await video(path.join(mediaRoot, 'same-name.mp4'), 'blue');
   const secondDirectory = path.join(mediaRoot, 'second');
@@ -258,7 +269,13 @@ try {
   assert.equal(linkedItem.available, true);
   assert.equal(linkedItem.sources.some(source => source.available), true);
 
-  // 原路径素材能完成人工区间保存：正式来源解析从 linked 原片核验，不要求托管副本。
+  // 打开预览后，原路径素材可以用已读到的时长保存人工区间。
+  const hashFile = async () => assert.fail('读取原路径素材不需要整文件哈希');
+  await resolveVerifiedProjectAssetMedia(getDb(), project.id, importedAssetId, { hashFile });
+  const candidate = await verifyFormulaCandidate(getDb(), project.id, importedAssetId,
+    afterRestart.contentFingerprint, [{ id: importedSource.id, location: importedSource.locationJson }],
+    new AbortController().signal, { hashFile });
+  assert.ok(candidate, '轻量登记的原片能作为正式候选');
   const { readFormulaAssetRanges, saveFormulaAssetRanges } = await import('../lib/live-mixcut/formula/asset-ranges.ts');
   const rangesBefore = readFormulaAssetRanges(getDb(), project.id, project.batchId);
   const rangeItem = rangesBefore.items.find(item => item.assetId === importedAssetId)!;
@@ -273,9 +290,10 @@ try {
   });
   assert.equal(rangesAfterSave.items.find(item => item.assetId === importedAssetId)?.saved?.ranges[0]?.outUs, 600_000,
     'linked 原片必须可用于人工有效区间');
+  assert.ok(readMedia().durationSec > 0, '实际读取媒体后保存时长');
 
   // ---------------------------------------------------------------------------
-  // 5. 单条失败有明确回执：空文件、损坏、伪装扩展名、目录、符号链接。
+  // 5. 路径问题在登记时返回，容器问题在读取媒体时返回。
   // ---------------------------------------------------------------------------
   const empty = path.join(mediaRoot, 'empty.mp4');
   fs.writeFileSync(empty, '');
@@ -286,14 +304,14 @@ try {
   const corrupt = path.join(mediaRoot, 'corrupt.mp4');
   fs.writeFileSync(corrupt, Buffer.from('this is not a video container'));
   const corruptReceipt = await readJson(await importLinked(corrupt));
-  assert.equal((corruptReceipt.receipts as Json[])[0].status, 'failed');
-  assert.ok(String((corruptReceipt.errors as Json[])[0].message).length > 0);
+  assert.equal((corruptReceipt.receipts as Json[])[0].status, 'imported');
+  await assert.rejects(resolveVerifiedProjectAssetMedia(getDb(), project.id, (corruptReceipt.assetIds as string[])[0]), /媒体信息/);
 
   const disguised = path.join(mediaRoot, 'disguised.webm');
   fs.copyFileSync(smallA, disguised);
   const disguisedReceipt = await readJson(await importLinked(disguised));
-  assert.equal((disguisedReceipt.receipts as Json[])[0].status, 'failed');
-  assert.match(String((disguisedReceipt.errors as Json[])[0].message), /扩展名|容器/);
+  assert.equal((disguisedReceipt.receipts as Json[])[0].status, 'imported');
+  await assert.rejects(resolveVerifiedProjectAssetMedia(getDb(), project.id, (disguisedReceipt.assetIds as string[])[0]), /媒体信息/);
 
   const directoryWithVideoExtension = path.join(mediaRoot, 'folder.mp4');
   fs.mkdirSync(directoryWithVideoExtension, { recursive: true });
@@ -359,24 +377,21 @@ try {
   assert.equal(largeBinding.available, true);
 
   // ---------------------------------------------------------------------------
-  // 7. 哈希期间文件变化：明确失败且不新增来源/绑定。
+  // 7. 文件变化后保留旧绑定，但只能将新版本登记为新素材。
   // ---------------------------------------------------------------------------
   const beforeRaceSourceCount = linkedSources(largeAssetId).length;
   const beforeRaceBindingCount = bindings(largeAssetId).length;
   const beforeRaceTotalSources = linkedSourceCount();
   const beforeRaceIdentity = linkedSources(largeAssetId)[0].lastVerifiedIdentityJson;
-  const racePending = importLinked(largePath);
-  const changer = setInterval(() => {
-    try { fs.appendFileSync(largePath, Buffer.alloc(4096)); } catch { /* 文件被占用时下一拍再试 */ }
-  }, 10);
-  const raceResponse = await racePending;
-  clearInterval(changer);
-  const race = await readJson(raceResponse);
-  assert.equal((race.receipts as Json[])[0].status, 'failed', '核验期间变化必须明确失败');
-  assert.equal(linkedSourceCount(), beforeRaceTotalSources, '失败请求不能落库');
+  fs.appendFileSync(largePath, Buffer.alloc(4096));
+  const changed = await readJson(await importLinked(largePath));
+  assert.equal((changed.receipts as Json[])[0].status, 'imported');
+  assert.notEqual((changed.assetIds as string[])[0], largeAssetId);
+  assert.equal(linkedSourceCount(), beforeRaceTotalSources + 1);
   assert.equal(linkedSources(largeAssetId).length, beforeRaceSourceCount);
   assert.equal(bindings(largeAssetId).length, beforeRaceBindingCount);
-  assert.equal(linkedSources(largeAssetId)[0].lastVerifiedIdentityJson, beforeRaceIdentity, '失败不能改写已持久化的核验身份');
+  assert.equal(linkedSources(largeAssetId)[0].health, 'changed');
+  assert.equal(linkedSources(largeAssetId)[0].lastVerifiedIdentityJson, beforeRaceIdentity, '旧素材的文件身份不能被覆盖');
 
   // ---------------------------------------------------------------------------
   // 8. 浏览器上传限额保持 256 MiB；桌面原路径登记不受此限制。

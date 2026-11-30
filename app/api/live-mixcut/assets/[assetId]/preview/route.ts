@@ -5,7 +5,7 @@ import { assertBatchApiReady } from '@/lib/live-mixcut/runtime-readiness';
 import { resolveVerifiedProjectAssetMedia, projectAssetMimeType } from '@/lib/live-mixcut/project-asset-media';
 import { projectAssetMediaResponse } from '@/lib/live-mixcut/project-asset-media-response';
 import { isBrowserPlayableMedia } from '@/lib/live-mixcut/asset-preview-proxy';
-import { getPreviewProxyRow, readableProxyIdentity } from '@/lib/live-mixcut/preview-proxy/store';
+import { getPreviewProxyRow, readableProxyIdentity, readLegacyPreviewProxy } from '@/lib/live-mixcut/preview-proxy/store';
 import { listAssetSources, resolveSourceFilePath } from '@/lib/live-mixcut/media-catalog';
 import { probeVideoMedia } from '@/lib/ffmpeg';
 import { BATCH_NO_STORE_HEADERS, batchRouteErrorResponse } from '../../../batches/response';
@@ -39,7 +39,8 @@ export async function GET(
     // 批次预览代理优先：已登记的代理即使原片离线也能播放。
     // 这里只读登记与文件本身，不探测原片、不算指纹。
     const registered = getPreviewProxyRow(getDb(), projectId, assetId);
-    const identity = readableProxyIdentity(registered);
+    const originalRequested = request.nextUrl.searchParams.get('original') === '1';
+    const identity = originalRequested ? null : readableProxyIdentity(registered);
     if (registered && identity) {
       return projectAssetMediaResponse(
         request,
@@ -61,12 +62,21 @@ export async function GET(
     });
     if (!online) {
       return NextResponse.json(
-        { error: 'asset_offline', code: 'conflict', message: '原片离线，且没有可用的预览代理' },
+        { error: 'asset_offline', code: 'conflict', message: originalRequested ? '原片离线' : '原片离线，且没有可用的预览代理' },
         { status: 503, headers: BATCH_NO_STORE_HEADERS },
       );
     }
 
     const media = await resolveVerifiedProjectAssetMedia(getDb(), projectId, assetId, { fast: true });
+    if (originalRequested) {
+      return projectAssetMediaResponse(request, media.filePath, projectAssetMimeType(media.filePath),
+        { 'X-Preview-Source': 'original' }, media.fileIdentity);
+    }
+    const legacy = readLegacyPreviewProxy(assetId, media.fingerprint);
+    if (legacy) {
+      return projectAssetMediaResponse(request, legacy.path, 'video/mp4',
+        { 'X-Preview-Source': 'proxy', 'X-Preview-Proxy-Status': 'ready' }, legacy.identity);
+    }
     const mimeType = projectAssetMimeType(media.filePath);
     // 代理判定需要编码/像素格式；严格核验已返回探测结果，快速路径可能只从
     // 素材记录还原了时长和尺寸，此时补一次只读元数据探测（不读完整文件）。

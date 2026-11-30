@@ -2,7 +2,7 @@ import type Database from 'better-sqlite3';
 import { existsSync } from 'node:fs';
 import { supportsFilter } from '../ffmpeg.ts';
 import { computeFingerprintFromFile, fingerprintsEqual } from './fingerprint.ts';
-import { listAssetSources, resolveSourceFilePath } from './media-catalog.ts';
+import { listAssetSources, matchesAssetSourceFingerprint, resolveSourceFilePath } from './media-catalog.ts';
 import { resolveManagedLutPath } from './lut-catalog.ts';
 import { upgradeColorSnapshot } from './color-pipeline.ts';
 
@@ -35,13 +35,12 @@ async function verifyOriginalSource(
   // 恢复为 dataRoot()/storage/live-mixcut/media 下的安全路径。
   const sources = listAssetSources(db, item.assetId);
   let anyFileExists = false;
-  for (const { locationJson } of sources) {
+  for (const source of sources) {
     try {
-      const filePath = resolveSourceFilePath(locationJson);
+      const filePath = resolveSourceFilePath(source.locationJson);
       if (!existsSync(filePath)) continue;
       anyFileExists = true;
-      const fingerprint = await computeFingerprintFromFile(filePath);
-      if (fingerprintsEqual(fingerprint, item.contentFingerprint)) {
+      if (await matchesAssetSourceFingerprint(filePath, item.contentFingerprint, source)) {
         return null; // 至少一个来源在线且重新核验的内容指纹匹配
       }
     } catch {

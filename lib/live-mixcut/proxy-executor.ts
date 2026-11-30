@@ -4,8 +4,8 @@ import fsPromises from 'node:fs/promises';
 import path from 'node:path';
 import { dataRoot } from '../data-root.ts';
 import { probeVideoMedia, runFfmpeg } from '../ffmpeg.ts';
-import { computeFingerprintFromFile, fingerprintsEqual } from './fingerprint.ts';
-import { resolveSourceFilePath } from './media-catalog.ts';
+import { computeFingerprintFromFile } from './fingerprint.ts';
+import { listAssetSources, matchesAssetSourceFingerprint, resolveSourceFilePath } from './media-catalog.ts';
 import {
   acquireProxyWriteLease,
   resolveControlledProxyPath,
@@ -189,18 +189,14 @@ export const proxyGenerateExecutor: BatchTaskExecutor = {
 
     // §3: 遍历允许来源,重新计算完整 SHA-256,选择与请求冻结指纹一致的来源。
     // 路径存在但内容被替换时必须失败。
-    const sources = db.prepare(`
-      SELECT id, locationJson FROM live_mixcut_asset_sources WHERE assetId = ?
-      ORDER BY createdAt, id
-    `).all(cacheItem.assetId) as Array<{ id: string; locationJson: string }>;
+    const sources = listAssetSources(db, cacheItem.assetId);
 
     let verifiedSourcePath: string | null = null;
     for (const source of sources) {
       try {
-        const filePath = resolveSourceFilePath(JSON.parse(source.locationJson));
+        const filePath = resolveSourceFilePath(source.locationJson);
         if (!fs.existsSync(filePath)) continue;
-        const actualFingerprint = await computeFingerprintFromFile(filePath);
-        if (fingerprintsEqual(actualFingerprint, request.contentFingerprint)) {
+        if (await matchesAssetSourceFingerprint(filePath, request.contentFingerprint, source, signal)) {
           verifiedSourcePath = filePath;
           break;
         }

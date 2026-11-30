@@ -223,6 +223,18 @@ try {
   assert.equal(tailResponse.headers.get('content-range'), `bytes ${tailStart}-${directSize - 1}/${directSize}`);
   assert.equal((await tailResponse.arrayBuffer()).byteLength, 100);
 
+  // Chromium abandons an open-ended read when it locates the next audio packet.
+  const { projectAssetMediaResponse } = await import('../lib/live-mixcut/project-asset-media-response.ts');
+  const largeFile = path.join(root, 'seek-range.bin');
+  fs.writeFileSync(largeFile, Buffer.alloc(512 * 1024));
+  const released = Promise.withResolvers<void>();
+  const rangeReader = projectAssetMediaResponse(new Request('http://localhost/media', { headers: { range: 'bytes=0-' } }),
+    largeFile, 'application/octet-stream', {}, undefined, { onClose: released.resolve }).body!.getReader();
+  assert.equal((await rangeReader.read()).done, false);
+  await rangeReader.cancel();
+  await released.promise;
+  assert.equal((await rangeReader.read()).done, true);
+
   // ---------------------------------------------------------------------------
   // 2. 身份变化：mtime 变化会重新完整核验并刷新身份；内容变化明确失败。
   // ---------------------------------------------------------------------------
@@ -303,6 +315,12 @@ try {
   const proxyBytes = Buffer.from(await proxyResponse.arrayBuffer());
   assert.ok(proxyBytes.length > 0);
 
+  const originalRequest = previewRequest(proxyAssetId, { range: 'bytes=0-99' });
+  originalRequest.nextUrl.searchParams.set('original', '1');
+  const originalResponse = await previewRoutes.GET(originalRequest, { params: Promise.resolve({ assetId: proxyAssetId }) });
+  assert.equal(originalResponse.headers.get('x-preview-source'), 'original');
+  assert.deepEqual(Buffer.from(await originalResponse.arrayBuffer()), fs.readFileSync(proxyPath).subarray(0, 100));
+
   const previewCacheRoot = path.join(root, 'storage', 'live-mixcut', 'cache', 'previews');
   assert.equal(fs.existsSync(previewProxyAbsolutePath(proxyAssetId, proxyHashBefore)), false);
   const cachedProxyAbsolute = sidecar.proxyPath;
@@ -343,6 +361,13 @@ try {
   assert.equal(proxyA.status, 'ready');
   assert.equal(proxyB.status, 'ready');
   assert.equal(getPreviewProxyStatus(proxyAssetId, proxyRequest.fingerprint, true), 'ready');
+  const legacyRange = await previewRoutes.GET(previewRequest(proxyAssetId, { range: 'bytes=0-99' }), {
+    params: Promise.resolve({ assetId: proxyAssetId }),
+  });
+  assert.equal(legacyRange.status, 206, 'an existing legacy preview remains playable when the sidecar is missing');
+  assert.equal(legacyRange.headers.get('x-preview-source'), 'proxy');
+  assert.deepEqual(Buffer.from(await legacyRange.arrayBuffer()),
+    fs.readFileSync(previewProxyAbsolutePath(proxyAssetId, proxyRequest.fingerprint)).subarray(0, 100));
 
   // 代理失败可区分：空间不足时不产生文件、不把健康原片标成离线。
   fs.rmSync(previewProxyAbsolutePath(proxyAssetId, proxyRequest.fingerprint), { force: true });

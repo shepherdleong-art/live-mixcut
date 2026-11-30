@@ -1,4 +1,3 @@
-import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
@@ -11,7 +10,7 @@ import {
 import { isSameOriginRequest } from '@/lib/same-origin-request';
 import { BatchDomainError } from '@/lib/live-mixcut/errors';
 import { assertBatchApiReady } from '@/lib/live-mixcut/runtime-readiness';
-import { registerLinkedSource } from '@/lib/live-mixcut/media-catalog';
+import { registerLinkedFile } from '@/lib/live-mixcut/media-catalog';
 import { assertFormulaApiReady } from '@/lib/live-mixcut/formula/runtime-readiness';
 import { assertFormulaBatch, getFormulaCollection } from '@/lib/live-mixcut/formula/collection-store';
 import { readFormulaInputEditing } from '@/lib/live-mixcut/formula/input-editing';
@@ -77,25 +76,6 @@ function publicLinkedImportError(error: unknown): string {
 }
 
 /** 找到当前项目内指向同一绝对路径的健康 linked 来源（用于判断重试是否跳过）。 */
-function findExistingLinkedAssetId(db: Database.Database, projectId: string, absolutePath: string): string | undefined {
-  const rows = db.prepare(`
-    SELECT s.assetId, s.locationJson
-    FROM live_mixcut_asset_sources s
-    JOIN live_mixcut_assets a ON a.id = s.assetId
-    WHERE a.projectId = ? AND s.sourceKind = 'linked' AND s.health = 'healthy'
-  `).all(projectId) as Array<{ assetId: string; locationJson: string }>;
-  for (const row of rows) {
-    try {
-      const location = JSON.parse(row.locationJson) as { kind?: unknown; absolutePath?: unknown };
-      if (location?.kind !== 'linked' || typeof location.absolutePath !== 'string') continue;
-      if (path.resolve(location.absolutePath) === absolutePath) return row.assetId;
-    } catch {
-      // 损坏的来源位置不命中，交给完整登记修复。
-    }
-  }
-  return undefined;
-}
-
 function existingBindingId(db: Database.Database, projectId: string, batchId: string, assetId: string, sourcePath: string): string | null {
   const collection = getFormulaCollection(db, projectId, batchId);
   if (!collection) return null;
@@ -159,16 +139,16 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         continue;
       }
       const sourcePath = normalizeFormulaSourcePath(name);
-      const existingAssetId = findExistingLinkedAssetId(db, input.projectId, absolutePath);
-      const wasBound = existingAssetId
-        ? existingBindingId(db, input.projectId, input.batchId, existingAssetId, sourcePath)
-        : null;
-      const assetId = await registerLinkedSource(db, input.projectId, { filePath: absolutePath, displayName: name });
-      const binding = registerFormulaAssetBinding(db, input.projectId, input.batchId, {
-        assetId,
-        sourcePath,
-        assignDefaultCode: true,
-      });
+      const { assetId, wasBound, binding } = db.transaction(() => {
+        const assetId = registerLinkedFile(db, input.projectId, absolutePath, name);
+        const wasBound = existingBindingId(db, input.projectId, input.batchId, assetId, sourcePath);
+        const binding = registerFormulaAssetBinding(db, input.projectId, input.batchId, {
+          assetId,
+          sourcePath,
+          assignDefaultCode: true,
+        });
+        return { assetId, wasBound, binding };
+      }).immediate();
       const status: LinkedImportReceipt['status'] = wasBound ? 'skipped' : 'imported';
       receipts.push({
         index,

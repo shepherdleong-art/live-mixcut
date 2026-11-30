@@ -29,12 +29,12 @@ export function formulaOutputPreviewMedia(projectId: string, batchId: string, pl
   const assetsById: FormulaOutputPreviewMedia['assetsById'] = {};
   for (const video of basis.videoSources ?? []) {
     const mediaUrl = url('video', video.mediaId);
-    assetsById[video.assetId] ??= { previewUrl: mediaUrl, originalUrl: mediaUrl };
+    assetsById[video.assetId] ??= { previewUrl: `${mediaUrl}&preferProxy=1`, originalUrl: mediaUrl };
   }
   for (const clip of (arrangement.clips ?? []) as Array<Record<string, unknown>>) {
     if (typeof clip.formulaSourceId !== 'string' || typeof clip.assetId !== 'string') continue;
     const mediaUrl = url('video', clip.formulaSourceId);
-    assetsById[clip.assetId] = { previewUrl: mediaUrl, originalUrl: mediaUrl };
+    assetsById[clip.assetId] = { previewUrl: `${mediaUrl}&preferProxy=1`, originalUrl: mediaUrl };
   }
   let music: FormulaOutputPreviewMedia['music'] = null;
   let musicError: string | undefined;

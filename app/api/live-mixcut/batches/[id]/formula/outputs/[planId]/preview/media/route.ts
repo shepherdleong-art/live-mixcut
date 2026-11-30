@@ -17,7 +17,10 @@ export async function GET(request: NextRequest, route: { params: Promise<{ id: s
     await assertFormulaApiReady();
     const media = await resolveFormulaPreviewMedia(getDb(), projectId, id, planId, query.get('selectionStageId') ?? '',
       query.get('timelineStageId') ?? '', query.get('kind') ?? '', query.get('mediaId') ?? '', request.signal,
-      { outputVersionId: query.get('outputVersionId') ?? '', sourceFingerprint: query.get('sourceFingerprint') ?? '' });
-    return projectAssetMediaResponse(request, media.absolutePath, media.mimeType, {}, media.identity);
+      { outputVersionId: query.get('outputVersionId') ?? '', sourceFingerprint: query.get('sourceFingerprint') ?? '' },
+      query.get('preferProxy') === '1');
+    const headers: Record<string, string> = {};
+    if (query.get('kind') === 'video') headers['X-Preview-Source'] = 'previewSource' in media ? 'proxy' : 'original';
+    return projectAssetMediaResponse(request, media.absolutePath, media.mimeType, headers, media.identity);
   } catch (error) { return batchRouteErrorResponse(error, 'formula_preview_media_failed', '预览文件无法读取，请检查素材'); }
 }

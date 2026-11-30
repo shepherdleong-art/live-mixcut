@@ -153,8 +153,32 @@ try {
   await expect(proxyDialog).toHaveCount(0);
 
   // 从素材页重新打开代理窗口，开启批量准备。
-  await page.getByTestId('preview-proxy-open').click();
-  await expect(proxyDialog).toBeVisible();
+  const blockedMaterialsUrl = origin + base + '/material-view?' + q;
+  const releaseMaterials = Promise.withResolvers();
+  const releaseProxyRead = Promise.withResolvers();
+  const proxyReadRequested = Promise.withResolvers();
+  const delayMaterials = async route => { await releaseMaterials.promise; await route.continue(); };
+  const delayProxyRead = async route => {
+    proxyReadRequested.resolve();
+    await releaseProxyRead.promise;
+    await route.continue();
+  };
+  await page.route(blockedMaterialsUrl, delayMaterials);
+  await page.route(settingsUrl, delayProxyRead);
+  try {
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    const open = page.getByTestId('preview-proxy-open');
+    await expect(open).toBeEnabled({ timeout: 10_000 });
+    await open.click();
+    await expect(proxyDialog).toBeVisible();
+    await proxyReadRequested.promise;
+    await expect(proxyDialog.getByText('正在读取预览代理状态…')).toBeVisible();
+  } finally {
+    releaseMaterials.resolve();
+    releaseProxyRead.resolve();
+    await page.unroute(blockedMaterialsUrl, delayMaterials);
+    await page.unroute(settingsUrl, delayProxyRead);
+  }
   await expect(proxyDialog).toContainText('本批次已跳过批量代理');
   await proxyDialog.getByTestId('preview-proxy-enable').click();
   await expect.poll(async () => (await api(`${base}/preview-proxies?${q}`, undefined, 'GET')).mode)
@@ -165,6 +189,9 @@ try {
     return state.items.every(item => item.status === 'ready' || item.status === 'not_needed');
   }, { timeout: 180_000 }).toBe(true);
   const state = await api(`${base}/preview-proxies?${q}`, undefined, 'GET');
+  const batchProgress = proxyDialog.getByRole('progressbar', { name: '批次预览代理进度' });
+  await expect(batchProgress).toHaveAttribute('max', '3');
+  await expect(batchProgress).toHaveAttribute('value', '3');
   const directItems = state.items.filter(item => item.status === 'not_needed');
   assert(directItems.length >= 1, `720p H.264 应显示可直接使用原片：${JSON.stringify(state.items)}`);
   const readyItems = state.items.filter(item => item.status === 'ready');

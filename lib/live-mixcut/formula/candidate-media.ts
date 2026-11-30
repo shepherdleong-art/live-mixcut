@@ -2,8 +2,10 @@ import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { probeVideoMedia, type VideoMediaProbe } from '../../ffmpeg.ts';
+import { isDetectedVideoContainerCompatible } from '../../video-file-format.ts';
+import { isLinkedFileFingerprint } from '../fingerprint-format.ts';
 import {
-  listAssetSources, resolveSourceFilePath, statIdentityJson, statMatchesIdentityJson,
+  listAssetSources, matchesLinkedFileIdentity, resolveSourceFilePath, saveLinkedFileMedia, statIdentityJson, statMatchesIdentityJson,
   type BatchAssetSourceView, type LinkedSourceLocation, type ManagedSourceLocation,
 } from '../media-catalog.ts';
 import { assertProjectAssetFileIdentity, projectAssetFileIdentity, type ProjectAssetFileIdentity } from '../project-asset-media.ts';
@@ -52,6 +54,7 @@ export async function verifyFormulaCandidate(db: Database.Database, projectId: s
   } | undefined;
   if (!current || current.status !== 'online' || current.mediaKind !== 'video' || current.contentFingerprint !== fingerprint) return null;
   const sources = listAssetSources(db, assetId);
+  const linkedFile = isLinkedFileFingerprint(fingerprint);
   for (const frozen of frozenSources) {
     signal.throwIfAborted();
     // 托管副本做一次哈希 + 文件身份复核；外部链接原片保持两遍哈希。
@@ -63,7 +66,18 @@ export async function verifyFormulaCandidate(db: Database.Database, projectId: s
       const filePath = resolveSourceFilePath(frozen.location);
       const stat = fs.lstatSync(filePath);
       if (!stat.isFile() || stat.isSymbolicLink() || stat.size <= 0) continue;
-      const fileIdentity = projectAssetFileIdentity(stat);
+      const fileIdentity = projectAssetFileIdentity(stat, linkedFile);
+      if (linkedFile) {
+        if (!matchesLinkedFileIdentity(stat, actual)) continue;
+        const media = await probeVideoMedia(filePath, { signal });
+        signal.throwIfAborted();
+        if (media.errorMessage || !Number.isSafeInteger(media.durationUs) || media.durationUs <= 0
+          || media.width <= 0 || media.height <= 0 || !Number.isFinite(media.fps) || media.fps <= 0
+          || !isDetectedVideoContainerCompatible(filePath, media.format)) continue;
+        assertProjectAssetFileIdentity(filePath, fileIdentity);
+        saveLinkedFileMedia(db, assetId, media);
+        return { assetId, sourceId: frozen.id, contentFingerprint: fingerprint, location: frozen.location, fileIdentity, media };
+      }
       // 分析/原声快速路径：身份完整一致时只探测媒体并复核最终身份，不重复整文件哈希。
       if (options.fast && actual.health === 'healthy'
         && statMatchesIdentityJson(stat, actual.lastVerifiedIdentityJson)) {

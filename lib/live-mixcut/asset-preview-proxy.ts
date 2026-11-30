@@ -7,6 +7,7 @@ import { probeVideoMedia, type RunFfmpegOptions, type VideoMediaProbe } from '..
 import { assertNoStorageSymlink } from '../media-core/storage-path.ts';
 import { processLifecycle } from '../process-lifecycle.ts';
 import { sameFileIdentity } from './media-catalog.ts';
+import { assetFingerprintDigest } from './fingerprint-format.ts';
 import { createPreviewProxyTranscodeRunner, runPreviewProxyTranscode } from './preview-proxy/transcode.ts';
 import {
   assertProjectAssetFileIdentity,
@@ -40,7 +41,7 @@ const CANCELLED_MESSAGE = '预览代理生成已取消';
 
 export interface PreviewProxyRequest {
   assetId: string;
-  /** 素材内容指纹，可带或不带 `sha256:` 前缀。 */
+  /** 素材指纹，支持文件身份或 SHA-256。 */
   fingerprint: string;
   sourceFilePath: string;
   /** 快速核验返回的原片身份；生成前后必须仍一致。 */
@@ -80,7 +81,7 @@ export function isBrowserPlayableMedia(probe: VideoMediaProbe, filePath: string)
 }
 
 function rawFingerprint(fingerprint: string): string {
-  const value = fingerprint.replace(/^sha256:/, '').replace(/[^0-9a-f]/gi, '').toLowerCase();
+  const value = assetFingerprintDigest(fingerprint).replace(/[^0-9a-f]/gi, '').toLowerCase();
   if (!value) throw new Error('预览代理缺少素材内容指纹');
   return value;
 }

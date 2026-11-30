@@ -16,6 +16,7 @@ export interface PreviewProxyTranscodeRequest {
 interface PreviewProxyTranscodeOptions {
   signal?: AbortSignal;
   timeoutMs: number;
+  onProgressSec?: (outTimeSec: number) => void;
 }
 
 type Encoder = 'h264_nvenc' | 'libx264';
@@ -240,6 +241,7 @@ export function createPreviewProxyTranscodeRunner(deps: {
         const encoder = mode === 'cpu' ? 'libx264' : 'h264_nvenc';
         const args = [
           '-hide_banner', '-nostdin', '-loglevel', 'verbose', '-y',
+          ...(options.onProgressSec ? ['-progress', 'pipe:1', '-nostats'] : []),
           ...(useCuda ? ['-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda'] : []),
           ...(useCuda && useCuda.rotate ? ['-display_rotation', '0'] : []),
           '-i', request.sourcePath, '-map', '0:v:0', '-map', '0:a?',
@@ -254,7 +256,9 @@ export function createPreviewProxyTranscodeRunner(deps: {
         if (diagnostic.attempts++ === 0) diagnostic.requestedDecode = useCuda ? 'CUDA' : 'CPU';
         diagnostic.encoder = encoder;
         try {
-          await run(args, { binaryPath, timeoutMs, signal: options.signal, onStderrChunk: feedback.onStderrChunk });
+          options.onProgressSec?.(0);
+          await run(args, { binaryPath, timeoutMs, signal: options.signal, onStderrChunk: feedback.onStderrChunk,
+            onProgressSec: options.onProgressSec });
         } catch (error) {
           const result = feedback.finish(error);
           diagnostic.actualDecode = result.actualDecode;

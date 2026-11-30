@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
 import { assertFormulaApiReady } from '@/lib/live-mixcut/formula/runtime-readiness';
 import { readFormulaMaterialView } from '@/lib/live-mixcut/formula/material-view';
+import { assertFormulaBatch } from '@/lib/live-mixcut/formula/collection-store';
 import { verifyAssetSources } from '@/lib/live-mixcut/media-catalog';
 import { BatchDomainError } from '@/lib/live-mixcut/errors';
 import { sanitizeMessage } from '@/lib/log-sanitize';
@@ -25,9 +26,13 @@ export async function GET(request: NextRequest, route: { params: Promise<{ id: s
     if (!projectId) throw new BatchDomainError('invalid_input', '缺少项目');
     await assertFormulaApiReady();
     const db = getDb();
-    const preliminary = readFormulaMaterialView(db, projectId, id);
-    await Promise.all([...new Set(preliminary.items.map(item => item.assetId))]
-      .map(assetId => verifyAssetSources(db, assetId).catch(error => {
+    assertFormulaBatch(db, projectId, id);
+    const bindings = db.prepare(`SELECT DISTINCT b.assetId FROM live_mixcut_formula_asset_bindings b
+      JOIN live_mixcut_formula_collections c ON c.id=b.collectionId
+      JOIN live_mixcut_assets a ON a.id=b.assetId AND a.projectId=c.projectId
+      WHERE c.projectId=? AND c.batchId=?`)
+      .all(projectId, id) as Array<{ assetId: string }>;
+    await Promise.all(bindings.map(({ assetId }) => verifyAssetSources(db, assetId).catch(error => {
         // 明确降级：单个来源核验失败只影响健康提示，不阻断整页资料读取。
         // 日志只留脱敏原因和素材身份，不记录原片路径。
         const reason = sanitizeMessage(error instanceof Error ? error.message : String(error))
