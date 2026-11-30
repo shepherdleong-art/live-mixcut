@@ -35,6 +35,7 @@ export default function ViralVoiceLinesPanel({ projectId, groups, readOnly, load
   loadError: string;
   onCorrect: (take: ViralVoiceTakeView) => Promise<void>;
 }) {
+  const [expanded, setExpanded] = useState(false);
   const [previewAssetId, setPreviewAssetId] = useState<string | null>(null);
   const [savingAssetId, setSavingAssetId] = useState<string | null>(null);
   const [message, setMessage] = useState('');
@@ -59,13 +60,17 @@ export default function ViralVoiceLinesPanel({ projectId, groups, readOnly, load
   }
 
   return <section className="card space-y-3 p-4" aria-label="口播台词">
-    <div className="flex flex-wrap items-baseline justify-between gap-2">
-      <h2 className="text-base font-semibold text-ink">口播台词</h2>
-      {groups && groups.length > 0 && <p className="text-sm text-ink-secondary">
+    <button type="button" aria-expanded={expanded} aria-controls="viral-voice-content"
+      className="flex w-full flex-wrap items-center gap-2 text-left"
+      onClick={() => { setExpanded(!expanded); setPreviewAssetId(null); }}>
+      <Icon name={expanded ? 'chevron-down' : 'chevron-right'} size={16} />
+      <span className="text-sm font-medium text-ink">口播台词</span>
+      {groups && groups.length > 0 && <span className="ml-auto text-xs text-ink-secondary">
         {groups.length} 句 · 原声 {takeCount} 条
         {decideCount > 0 && <span className="text-warn"> · {decideCount} 句要你定</span>}
-      </p>}
-    </div>
+      </span>}
+    </button>
+    {expanded && <div id="viral-voice-content" className="space-y-3">
     {message && <p role="status" className="text-sm text-ok">{message}</p>}
     {error && <p role="alert" className="text-sm text-fail">{error}</p>}
     {loadError && <p role="alert" className="text-sm text-fail">{loadError}</p>}
@@ -109,5 +114,6 @@ export default function ViralVoiceLinesPanel({ projectId, groups, readOnly, load
         </ul>
       </li>)}
     </ul>}
+    </div>}
   </section>;
 }

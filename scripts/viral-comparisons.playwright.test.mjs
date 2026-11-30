@@ -1,3 +1,4 @@
+import { packagedChromium, stopTestServer } from './live-mixcut-playwright-runtime.mjs';
 // 生产界面 + 公共 API + 本机回环假模型；SQLite、文件、素材分析结果都是真的。
 // 先 npm run build，再 node scripts/viral-comparisons.playwright.test.mjs。
 // 覆盖：卖点清单显示「有镜头 N 段」和镜头例子、补拍参考、口播原片预览与修正、
@@ -231,16 +232,7 @@ async function start() {
   }
   throw new Error('production server startup timed out');
 }
-async function stop() {
-  if (!server || server.exitCode !== null) return;
-  const owned = server;
-  owned.kill('SIGTERM');
-  await new Promise(resolve => {
-    const timer = setTimeout(() => { owned.kill('SIGKILL'); resolve(); }, 15_000);
-    owned.once('exit', () => { clearTimeout(timer); resolve(); });
-  });
-  assert(owned.exitCode === 0 || (process.platform === 'win32' && owned.signalCode === 'SIGTERM'));
-}
+async function stop() { await stopTestServer(server, origin); }
 async function json(url, body, method = 'POST') {
   const response = await fetch(`${origin}${url}`, body === undefined ? undefined : {
     method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -278,6 +270,10 @@ try {
   assert.equal(calls.length, 0, '打开界面只读缓存，不调用模型');
   await expect(page.getByLabel('补拍参考和口播台词')).toHaveCount(0);
   const voicePanel = page.getByLabel('口播台词', { exact: true });
+  const voiceToggle = voicePanel.getByRole('button', { name: /^口播台词/ });
+  await expect(voiceToggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(voicePanel.getByText('养猫三年，我终于敢买真皮沙发了。', { exact: true })).toHaveCount(0);
+  await voiceToggle.click();
   await expect(voicePanel.getByText('养猫三年，我终于敢买真皮沙发了。', { exact: true })).toBeVisible();
   await expect(voicePanel.getByText('买皮沙发踩过坑的，先别划走。', { exact: true })).toBeVisible();
   await expect(voicePanel.getByText('原声：养猫三年我终于敢买真皮沙发了', { exact: true })).toBeVisible();
@@ -429,11 +425,12 @@ try {
   const viewUrl = `/api/live-mixcut/batches/${batchId}/formula/material-view?${projectQuery}`;
   const beforeCorrection = await json(viewUrl, undefined, 'GET');
   const callsBeforeCorrection = calls.length;
+  await voiceToggle.click();
   await firstPreview.click();
   await Promise.all([
     page.waitForResponse(async response => response.request().method() === 'GET'
       && new URL(response.url()).pathname === '/api/live-mixcut/viral/write-runs'
-      && response.ok() && (await response.json()).readiness.voiceLineCount === 1),
+      && response.ok() && (await response.json()).readiness?.voiceLineCount === 1),
     voicePanel.getByRole('button', { name: `将 ${vo1.sourceName} 改为画面镜头`, exact: true }).click(),
   ]);
   await expect(voicePanel.getByRole('status')).toHaveText('已将 VO1 改为画面镜头。');
@@ -451,6 +448,7 @@ try {
   await page.reload({ waitUntil: 'networkidle' });
   await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
   await page.getByRole('radio', { name: 'AI 写脚本', exact: true }).check();
+  await voiceToggle.click();
   await expect(secondPreview).toBeVisible();
   await expect(firstPreview).toHaveCount(0);
 

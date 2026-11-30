@@ -44,7 +44,8 @@ export async function POST(request: NextRequest) {
     await assertBatchApiReady();
     const body = await readViralBody(request, 16 * 1024);
     const model = await resolveModel(body.providerId, projectId, batchId);
-    const view = await scheduleViralReview(getDb(), projectId, batchId, { model, signal: request.signal });
+    const view = await scheduleViralReview(getDb(), projectId, batchId, { model, signal: request.signal,
+      expectedRunId: typeof body.runId === 'string' ? body.runId : undefined });
     return NextResponse.json(view, { headers: BATCH_NO_STORE_HEADERS });
   } catch (error) {
     return batchRouteErrorResponse(error, 'viral_review_schedule_failed', '配镜失败，请重试');

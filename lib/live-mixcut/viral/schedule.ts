@@ -385,10 +385,14 @@ function mergeBlockedRankings(rankings: ViralScriptRanking[], drafts: DraftGroup
  */
 export async function scheduleViralReview(db: Database.Database, projectId: string, batchId: string, input: {
   model: TextJsonModel;
+  expectedRunId?: string;
   signal?: AbortSignal;
 }): Promise<ViralScheduleResult> {
   input.signal?.throwIfAborted();
   const { runId, rows } = readViralReadyScripts(db, projectId, batchId);
+  if (input.expectedRunId && runId !== input.expectedRunId) {
+    throw new BatchDomainError('conflict', '写作批次已更新，请重新打开审脚本表。');
+  }
   if (!runId || !rows.length) {
     throw new BatchDomainError('invalid_input', '还没有写好的脚本，请先在「写脚本」里写一批再配镜');
   }
@@ -517,6 +521,10 @@ export async function scheduleViralReview(db: Database.Database, projectId: stri
   };
 
   db.transaction(() => {
+    const current = readViralReadyScripts(db, projectId, batchId);
+    if (current.runId !== runId || viralScriptFingerprint(current.rows) !== fingerprint) {
+      throw new BatchDomainError('conflict', '配镜期间脚本已更新，请重新审稿。');
+    }
     for (let draftIndex = 0; draftIndex < drafts.length; draftIndex += 1) {
       const group = drafts[draftIndex]!;
       for (let rowIndex = 0; rowIndex < group.rows.length; rowIndex += 1) {

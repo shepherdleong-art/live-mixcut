@@ -5,6 +5,7 @@ import {
   cancelViralWriteRun,
   continueViralWriteRun,
   readViralWriteOverview,
+  readViralDraftReview,
   readViralWriteProgress,
   retryViralCopy,
   startViralWriteRun,
@@ -75,6 +76,9 @@ export async function GET(request: NextRequest) {
     const batchId = viralBatchId(request);
     await assertBatchApiReady();
     const db = getDb();
+    if (request.nextUrl.searchParams.get('drafts') === '1') {
+      return NextResponse.json(readViralDraftReview(db, projectId, batchId), { headers: BATCH_NO_STORE_HEADERS });
+    }
     // 运行中轮询用轻量进度：不重算素材、卖点、模板和预估。
     if (request.nextUrl.searchParams.get('progress') === '1') {
       return NextResponse.json({ run: readViralWriteProgress(db, projectId, batchId) },

@@ -413,6 +413,26 @@ try {
   assert.equal(conflictView.libraries.length, 0);
   assert.equal(conflictCalls.includes('organize'), false, '疑似不同商品不再花钱整理');
 
+  // 同组分页的第二页只展示部件时，仍应保留两页的卖点。
+  const numberedProject = 'numbered-detail-pages';
+  seedLiveMixcutProjects({ db }, [numberedProject]);
+  await importDetailPageImage(db, numberedProject, { sourceName: 'XM1A-A组合-商品详情1200-十二件套-1.jpg', bytes: pageA });
+  await importDetailPageImage(db, numberedProject, { sourceName: 'XM1A-A组合-商品详情1200-十二件套-2.jpg', bytes: pageB });
+  const numberedModel = makeModel({
+    id: 'numbered-detail-pages',
+    extract: async ({ pageIndex }) => pageIndex === 0
+      ? { productName: '序楸系列胡桃楸中古奶油风床', category: '床', brand: '林氏家居', points: [
+        { ...goodLowPoint, title: '波浪造型', fact: '床头采用波浪造型', evidenceQuote: '床头采用波浪造型' },
+      ] }
+      : { productName: '榉木加密组框排骨架', category: '床', brand: 'ANSY', points: [
+        { ...goodLowPoint, title: '中梁支撑', fact: '床底设有中梁支撑', evidenceQuote: '床底设有中梁支撑' },
+      ] },
+    organize: facts => [{ title: '床头与床底设计', detail: facts.map(fact => fact.fact).join('。'), factIds: facts.map(fact => fact.id) }],
+  });
+  const numberedView = await sp.organizeSellingPointExtraction(db, numberedProject, { expectedRevision: 0 }, numberedModel);
+  assert.equal(numberedView.run?.state, 'completed', numberedView.run?.message ?? '同组分页应完成提取');
+  assert.deepEqual(numberedView.library?.report.pointMeta?.[numberedView.points[0]!.id]?.pageIndexes, [0, 1]);
+
   // 7. 提取不到可用卖点要写明原因。
   seedLiveMixcutProjects({ db }, ['n']);
   await importDetailPageImage(db, 'n', { sourceName: 'N-1.jpg', bytes: pageA });

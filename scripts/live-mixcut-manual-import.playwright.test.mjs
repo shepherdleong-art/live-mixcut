@@ -136,6 +136,7 @@ try {
   checks.push('人工素材说明保存；坏媒体错误可见且无成功记录');
 
   await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
+  await page.getByRole('radio', { name: '导入脚本表', exact: true }).check();
   await expect(page.getByLabel('选择脚本表', { exact: true })).toBeEnabled();
   await page.getByLabel('选择脚本表', { exact: true }).setInputFiles({ name: '手动映射.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: bookBytes });
   await expect(page.getByText(/待确认：手动映射.xlsx/)).toBeVisible();

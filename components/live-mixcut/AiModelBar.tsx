@@ -77,7 +77,7 @@ export function useAiModelChoice(): AiModelChoice {
 }
 
 /** 「准备素材」和「脚本与口播」两步最上面的一栏：选一次，所有要调 AI 的步骤都用它。 */
-export default function AiModelBar({ choice, locked }: { choice: AiModelChoice; locked: boolean }) {
+export default function AiModelBar({ choice, locked, compact }: { choice: AiModelChoice; locked: boolean; compact?: boolean }) {
   const { models, modelId, saving, error } = choice;
   const selected = models?.find(model => model.id === modelId) ?? null;
   return <div className="card flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3" aria-label="AI 模型设置">
@@ -89,7 +89,7 @@ export default function AiModelBar({ choice, locked }: { choice: AiModelChoice; 
         {models?.map(model => <option key={model.id} value={model.id}>{aiModelLabel(model)}</option>)}
       </select>
     </label>
-    <span className="text-xs text-ink-secondary">分析素材、识别表头、提卖点、对照、写文案、配镜、改文案都用这一个。只列支持看图的模型。</span>
+    {!compact && <span className="text-xs text-ink-secondary">分析素材、识别表头、提卖点、对照、写文案、配镜、改文案都用这一个。只列支持看图的模型。</span>}
     {locked && <span className="text-xs text-warn">正在运行，停了才能换模型。</span>}
     {models && models.length === 0 && !error && <span className="text-xs text-warn">没有能用的模型：先到「辅助 AI 设置」里启用一个支持视觉理解的模型。</span>}
     {models && models.length > 0 && !selected && <span className="text-xs text-warn">还没选模型，要调用 AI 的按钮先不能点。</span>}

@@ -194,7 +194,7 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
       await responseBody(await fetch(url.replace('/settings?', '/generation?'), { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ settingsId: saved.saved.id, expectedInputRevision: saved.inputRevision,
           requestKey: `generate:${saved.saved.id}:${saved.inputRevision}` }) }));
-      setView({ ...saved, editable: false }); setMessage('已开始制作，可在本页顶部查看逐条进度。');
+      setView({ ...saved, editable: false }); setMessage('已开始制作，正在打开检查成片。');
       await onGenerated();
     } catch (err) { setError(err instanceof Error ? err.message : '制作未能开始，请重试。'); }
     finally { setBusy(false); submitting.current = false; }
@@ -296,7 +296,9 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
         {(invalidCopies || total > FORMULA_MAX_OUTPUTS || !selected.size) && <p className="text-sm text-fail">
           {!selected.size ? '请至少选择一条脚本。' : invalidCopies ? '份数须为正整数，请检查已选脚本。' : '已超过每批 1,000 份，请减少份数或拆批。'}
         </p>}
-        <div className="overflow-x-auto rounded-lg border border-hairline">
+        <details className="rounded-lg border border-hairline p-3">
+          <summary className="cursor-pointer text-sm text-ink-secondary">查看所选脚本与份数</summary>
+          <div className="mt-2 overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead><tr className="border-b border-hairline text-ink-secondary"><th className="p-2">序号</th><th className="p-2">平台</th><th className="p-2">份数</th><th className="p-2">操作</th></tr></thead>
             <tbody>{view.scripts.filter(row => selected.has(row.key)).map(row => <tr key={row.key} className="border-b border-hairline align-top text-ink">
@@ -309,8 +311,12 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
             {!selected.size && <tr><td colSpan={4} className="p-3 text-sm text-ink-secondary">还没有勾选脚本。点「调整选择」回审脚本表。</td></tr>}
             </tbody>
           </table>
-        </div>
+          </div>
+        </details>
       </>}
+      <FormulaProductionSettingsPanel value={effectiveProduction} options={view.productionOptions} disabled={locked || !view.scripts.length} groupId={batchId}
+        forceNarration={hasExternalNarration}
+        onChange={next => { setProduction(next); setDirty(true); setMessage(''); }} />
       <fieldset disabled={locked || !view.scripts.length} className="space-y-2">
         <legend className="mb-2 text-sm font-medium text-ink">背景音乐</legend>
         <div className="flex flex-wrap gap-4">{([['none', '不加音乐'], ['auto', '自动分配'], ['manual', '手动选音乐']] as const).map(([mode, label]) => <label key={mode} className="flex items-center gap-2 text-sm text-ink">
@@ -366,9 +372,6 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
       <FormulaExternalNarrationPanel projectId={projectId} batchId={batchId}
         selectedScriptKeys={[...selected]} scriptsSessionId={view.scriptsSessionId} disabled={locked || !view.scripts.length}
         onInputChanged={onInputChanged} onHasExternalAudioChange={handleExternalAudioChange} />
-      <FormulaProductionSettingsPanel value={effectiveProduction} options={view.productionOptions} disabled={locked || !view.scripts.length} groupId={batchId}
-        forceNarration={hasExternalNarration}
-        onChange={next => { setProduction(next); setDirty(true); setMessage(''); }} />
       {productionError && <p className="text-sm text-fail">{productionError}</p>}
       {externalNarrationError && <p className="text-sm text-fail">{externalNarrationError}</p>}
       {readinessError && <p role="alert" className="text-sm text-fail">{readinessError}</p>}

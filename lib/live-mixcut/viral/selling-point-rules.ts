@@ -218,9 +218,14 @@ function specificName(name: string): string {
   return name.replace(CATEGORY_WORDS, '').replace(GENERIC_WORDS, '');
 }
 
+function numberedDetailPageFilename(filename?: string): { stem: string; page: number } | null {
+  const match = filename?.normalize('NFKC').trim().toLowerCase().match(/^(.*\S)[\s_-]+(\d+)\.(?:jpe?g|png|webp)$/);
+  return match ? { stem: match[1]!, page: Number(match[2]) } : null;
+}
+
 /**
  * 比较两页是不是同一件商品：先看明确型号/品类冲突，再看具体名称是否兼容。
- * 名称缺失时返回 unknown，不能据此拦下。
+ * 名称缺失，或同组分页仅识别出不同标题时，返回 unknown。
  */
 export function compareViralPageIdentities(a: ViralPageIdentity, b: ViralPageIdentity): ViralPageIdentityComparison {
   const result = (verdict: ViralPageIdentityComparison['verdict'], reason: string): ViralPageIdentityComparison =>
@@ -241,6 +246,12 @@ export function compareViralPageIdentities(a: ViralPageIdentity, b: ViralPageIde
   const specificB = specificName(nameB);
   if (!specificA || !specificB) return result('unknown', 'generic_or_incomplete_name');
   if (isSameProductName(specificA, specificB)) return result('same', 'compatible_specific_names');
+  // 同组分页可能只显示部件或局部标题，图中文字的名称差异不足以判定冲突。
+  const numberedA = numberedDetailPageFilename(a.filename);
+  const numberedB = numberedDetailPageFilename(b.filename);
+  if (numberedA && numberedB && numberedA.stem === numberedB.stem && numberedA.page !== numberedB.page) {
+    return result('unknown', 'shared_numbered_filename');
+  }
   return result('conflict', 'different_specific_names');
 }
 

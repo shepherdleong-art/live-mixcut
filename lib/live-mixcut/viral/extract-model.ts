@@ -52,7 +52,7 @@ export async function resolveSellingPointModel(providerId: string): Promise<Vira
         },
         tileRange: { start: input.startIndex, end: input.startIndex + input.tiles.length - 1 },
         requirements: [
-          '先识别本页商品名称、品类和品牌；无法确定时留空。同一任务的多张详情页应指向同一件商品',
+          '识别整件商品的名称、品类和品牌。部件名、局部标题和部件上的品牌标识不能当成整件商品的身份；当前切片无法确认的字段留空',
           '每条卖点给出 title、factText、evidenceQuote、tileRefs、limits、confidence',
           'factText 用中性事实句描述（是什么、有什么、参数多少），完整保留数字、单位、适用部位、型号、颜色等限定条件；不要写成营销口号',
           'evidenceQuote 必须是图片里能逐字找到的原文，不得改写；找不到原文依据的卖点不要输出',

@@ -568,7 +568,7 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
         pageResults.set(pageIndex, merged ?? { productName: '', category: '', brand: '', points: [] });
       }
       const page = pageResults.get(pageIndex)!;
-      pageIdentities.push({ pageIndex, productName: page.productName, category: page.category, brand: page.brand });
+      pageIdentities.push({ pageIndex, filename: info.filename, productName: page.productName, category: page.category, brand: page.brand });
       progress.pages.completed += 1;
       progress.pageResults = Object.fromEntries(pageResults);
       updateRun();

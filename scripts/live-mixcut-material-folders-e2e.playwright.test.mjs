@@ -259,8 +259,9 @@ const fixture = https.createServer({ cert: fs.readFileSync(cert), key: fs.readFi
           semanticTags: ['实拍合成', behavior.key],
           qualityIssues: [],
           coverFrames: [1],
-          effectiveRange: { kind: 'partial', startFrame: 2, endFrame: images.length,
-            startEvidence: ['第二帧开始正式展示'], endEvidence: ['展示结束'], reason: '第一帧是铺垫' },
+          effectiveRange: { continuous: true,
+            start: { frame: 2, certainty: 'clear', reason: '第二帧开始正式展示' },
+            end: { frame: images.length, certainty: 'clear', reason: '最后一帧仍在展示' } },
           action: {
             description: behavior.summary, seen: true, kind: 'continuous',
             startFrame: 2, doneFrame: null, endFrame: images.length,
@@ -404,7 +405,7 @@ async function stop() {
 }
 
 async function api(url, body, method = body === undefined ? 'GET' : 'POST') {
-  const response = await fetch(`${origin}${url}`, body === undefined ? undefined : {
+  const response = await fetch(`${origin}${url}`, body === undefined ? { headers: { Connection: 'close' } } : {
     method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
   const value = await response.json().catch(() => ({}));
@@ -940,7 +941,7 @@ try {
   await page.getByLabel('抖音 写几条', { exact: true }).fill('1');
   await expect(page.getByTestId('write-folder-save-blocked')).toBeVisible();
   const postsBeforeBlocked = writePosts.length;
-  await page.getByRole('button', { name: '写脚本', exact: true }).click();
+  await page.getByRole('button', { name: '生成脚本', exact: true }).click();
   await expect(page.getByTestId('write-folder-save-blocked')).toContainText('没有保存成功');
   assert.equal(writePosts.length, postsBeforeBlocked, '保存失败时没有发出写脚本 POST');
   await page.screenshot({ path: path.join(evidence, '06-save-failure-blocked.png'), fullPage: true });
@@ -952,12 +953,13 @@ try {
   await expect(page.getByRole('combobox', { name: 'AI 模型', exact: true })).toHaveValue(provider.id);
   await chooseDouyin();
   await page.getByLabel('抖音 写几条', { exact: true }).fill('1');
-  await page.getByRole('button', { name: '写脚本', exact: true }).click();
+  await page.getByRole('button', { name: '生成脚本', exact: true }).click();
   await expect(page.getByText('第 1 条', { exact: true })).toBeVisible({ timeout: 60_000 });
   await expect(page.getByRole('heading', { name: '审脚本表', exact: true })).toBeVisible({ timeout: 20_000 });
-  const reviewPanel = page.getByTestId('viral-review-panel');
-  await reviewPanel.getByRole('button', { name: '刷新', exact: true }).click();
-  await expect(reviewPanel.getByRole('button', { name: '开始配镜', exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('script-tab-review')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('draft-fulltext')).not.toBeEmpty({ timeout: 60_000 });
+  await expect(page.getByRole('button', { name: '开始配镜', exact: true })).toHaveCount(0);
+  await page.screenshot({ path: path.join(evidence, 'draft-review.png') });
   assert.equal(writePosts.length, postsBeforeBlocked + 1, '保存成功后只发出一次写脚本 POST');
   const draftCall = calls.find(call => call.kind === 'draft' && call.prompt.platform === '抖音');
   assert(draftCall, '写文案调用可控文本模型');
@@ -972,20 +974,15 @@ try {
   assert(voiceLines.some(item => item.logicalCode === speechCode && item.lineSource === 'source_speech' && item.line === SPEECH_TEXT));
   assert(voiceLines.some(item => item.logicalCode === plannedCode && item.lineSource === 'planned_line' && item.line === PLANNED_LINE));
   await page.getByRole('combobox', { name: 'AI 模型', exact: true }).selectOption(provider.id);
-  await page.getByRole('button', { name: '开始配镜', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '整批重合度报告', exact: true })).toBeVisible({ timeout: 60_000 });
+  await page.getByRole('button', { name: '去生成设置', exact: true }).click();
+  await expect(page.getByTestId('script-tab-settings')).toHaveAttribute('aria-pressed', 'true', { timeout: 60_000 });
   const reviewUrl = `/api/live-mixcut/viral/review${q}&batchId=${batchId}`;
   const review = await api(reviewUrl);
-  assert.equal(review.state, 'scheduled');
+  assert.equal(review.state, 'confirmed');
   const film = review.films.find(item => item.status === 'planned');
   assert(film, '配镜产生真实待审成片');
   assert.equal(film.formula.split(' ')[0], speechCode, '编号公式从真实原声口播开始');
   assert.deepEqual(film.slots.map(slot => slot.code), film.formula.split(' '));
-  await expect(page.getByText(new RegExp(`公式：${film.formula}`)).first()).toBeVisible();
-  await page.screenshot({ path: path.join(evidence, '07-review-numbered-formula.png'), fullPage: true });
-  await page.getByRole('button', { name: '确认这批 AI 脚本', exact: true }).click();
-  await expect(page.getByText(/已确认/).first()).toBeVisible({ timeout: 30_000 });
-  await page.getByTestId('script-tab-settings').click();
   await expect(page.getByRole('heading', { name: '选择脚本与生成设置', exact: true })).toBeVisible({ timeout: 20_000 });
   const confirmedReview = await api(reviewUrl);
   assert.equal(confirmedReview.state, 'confirmed');
@@ -1021,6 +1018,7 @@ try {
   ]);
   assert(generatedResponse.ok(), await generatedResponse.text());
   const generation = await generatedResponse.json();
+  await expect(page.getByRole('button', { name: '检查成片', exact: true })).toHaveAttribute('aria-current', 'step');
   assert.equal(generation.outputCount, 1);
   const requestRow = await readDb(generation.requestId);
   assert(requestRow);

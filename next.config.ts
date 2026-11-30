@@ -25,6 +25,9 @@ const nextStandaloneExcludes = [
 
 const nextConfig: NextConfig = {
   output: 'standalone',
+  // The detail-page route accepts 128 MiB of images plus 1 MiB of multipart framing.
+  // The same-origin proxy must forward the full request before the route can parse it.
+  experimental: { proxyClientMaxBodySize: 129 * 1024 * 1024 },
   // A staged build has its own lockfile; never infer a parent workspace root.
   turbopack: { root: process.cwd() },
   outputFileTracingRoot: process.cwd(),

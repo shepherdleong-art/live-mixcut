@@ -135,7 +135,7 @@ async function stop() {
     const timer = setTimeout(() => { owned.kill('SIGKILL'); resolve(); }, 15_000);
     owned.once('exit', () => { clearTimeout(timer); resolve(); });
   });
-  assert.equal(owned.exitCode, 0);
+  assert(owned.exitCode === 0 || (process.platform === 'win32' && owned.signalCode === 'SIGTERM'));
 }
 async function json(url, body, method = 'POST') {
   const response = await fetch(`${origin}${url}`, body === undefined ? undefined : {
@@ -227,6 +227,7 @@ async function seed(projectId, batchId) {
     for (const row of TEMPLATE_ROWS) sheet.addRow(row);
     await importViralTemplateLibrary(db, { bytes: Buffer.from(await book.xlsx.writeBuffer()), filename: '模板.xlsx' });
   } finally {
+    (await import('../lib/db.ts')).closeDb();
     db.close();
   }
 }
@@ -239,7 +240,7 @@ try {
     supportsVision: true,
   });
   browser = await chromium.launch({ headless: true,
-    executablePath: path.resolve('packaging/runtime/chrome-headless-shell/chrome-headless-shell') });
+    executablePath: path.resolve(`packaging/runtime/chrome-headless-shell/chrome-headless-shell${process.platform === 'win32' ? '.exe' : ''}`) });
   page = await browser.newPage({ viewport: { width: 1440, height: 1200 } });
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
@@ -267,7 +268,10 @@ try {
   await page.goto(taskUrl, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
   await page.getByRole('radio', { name: 'AI 写脚本', exact: true }).check();
-  await expect(page.getByRole('heading', { name: '写脚本', exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('checkbox', { name: /^勾选卖点/ }).first()).toBeInViewport({ ratio: 1 });
+  const generate = page.getByRole('button', { name: '生成脚本', exact: true });
+  await expect(generate).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('heading', { name: '写脚本', exact: true })).toBeInViewport();
   await expect(page.getByText(/还不能写脚本/)).toHaveCount(0);
 
   // 1. 设置和预估：选平台、条数、时长、份数，开始前看到预计调用次数和时间。
@@ -276,13 +280,31 @@ try {
   await expect(page.getByText(/预计 2 条文案 · 产出 2 行 · 约 22 次文本调用/)).toBeVisible();
   await expect(page.getByText(/大概 3 分 40 秒/)).toBeVisible();
   await page.getByRole('combobox', { name: 'AI 模型', exact: true }).selectOption(provider.id);
+  const checkedPoints = page.getByRole('region', { name: '卖点库', exact: true }).getByRole('checkbox', { checked: true });
+  const checkedNames = await checkedPoints.evaluateAll(items => items.map(item => item.getAttribute('aria-label')));
+  assert(checkedNames.length > 0);
+  for (const name of checkedNames) {
+    const checkbox = page.getByRole('checkbox', { name, exact: true });
+    await checkbox.click();
+    await expect(checkbox).not.toBeChecked();
+  }
+  await expect(generate).toBeDisabled();
+  for (const name of checkedNames) {
+    const checkbox = page.getByRole('checkbox', { name, exact: true });
+    await checkbox.click();
+    await expect(checkbox).toBeChecked();
+  }
+  await expect(generate).toBeEnabled();
+  await expect(page.getByLabel('淘宝信息流 写几条', { exact: true })).toHaveValue('2');
   assert.equal(calls.length, 0, '选模型和看预估不调用模型');
   await page.screenshot({ path: path.join(evidence, '01-settings-estimate.png'), fullPage: true });
 
   // 2. 写脚本：等列表出现两条，正文逐字保留口播台词、最后一行号召下单。
-  await page.getByRole('button', { name: '写脚本', exact: true }).click();
+  await generate.click();
   await expect(page.getByText('第 1 条', { exact: true })).toBeVisible({ timeout: 60_000 });
   await expect(page.getByText('第 2 条', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('script-tab-review')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: '去生成设置', exact: true })).toBeEnabled({ timeout: 60_000 });
   let view = await overview();
   assert.equal(view.run.state, 'completed');
   assert.equal(view.run.counts.ready, 2);
@@ -295,10 +317,11 @@ try {
   assert(calls.some(call => call.kind === 'draft'));
   assert(calls.some(call => call.kind === 'humanize'));
   assert(calls.some(call => call.kind === 'smooth'));
-  await expect(page.getByText(VO_LINE, { exact: false }).first()).toBeVisible();
+  await expect(page.getByTestId('draft-fulltext')).toContainText(VO_LINE);
   await page.screenshot({ path: path.join(evidence, '02-written-list.png'), fullPage: true });
 
   // 3. 停止和继续：慢模型写的时候点停止，已写好的保留；继续只补没写完的。
+  await page.getByTestId('script-tab-prepare').click();
   await page.getByRole('checkbox', { name: '写 淘宝信息流 的脚本', exact: true }).uncheck();
   await page.getByRole('checkbox', { name: '写 抖音 的脚本', exact: true }).check();
   await page.getByLabel('抖音 写几条', { exact: true }).fill('2');

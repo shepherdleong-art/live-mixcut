@@ -302,11 +302,12 @@ try {
   await page.goto(taskUrl, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
   await page.getByRole('radio', { name: 'AI 写脚本', exact: true }).check();
+  await page.getByTestId('script-tab-review').click();
   await expect(page.getByRole('heading', { name: '审脚本表', exact: true })).toBeVisible({ timeout: 15_000 });
 
   // 配镜：两条文案各出一份。
   await page.getByRole('combobox', { name: 'AI 模型', exact: true }).selectOption(provider.id);
-  await page.getByRole('button', { name: '开始配镜', exact: true }).click();
+  await page.getByRole('button', { name: '编辑脚本', exact: true }).click();
   await expect(page.getByRole('heading', { name: '整批重合度报告', exact: true })).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId('review-filter-count')).toHaveText(/共 2 条成片，显示 2 条/);
 
@@ -349,7 +350,6 @@ try {
   assert.deepEqual(state.edit.rerankCopyIndexes, [2]);
   assert.equal(state.films.find(film => film.copyIndex === 2).slots[1].text, '框架是落叶松实木的。');
   assert.equal(state.canConfirm, true, '需要重新配镜不阻止确认');
-  await expect(page.getByTestId('review-rerank-confirm-hint')).toBeVisible();
 
   // 改完文案后新标记马上出现在筛选结果里。
   const flaggedAfterEdit = flaggedOf(await review());
@@ -408,16 +408,15 @@ try {
   await expect(supplement).toBeEnabled();
 
   // G. 确认：只进确认的行变成本步脚本；确认后审表只读。
-  await page.getByRole('button', { name: '确认这批 AI 脚本', exact: true }).click();
-  await expect(page.getByText(/已确认/).first()).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: '返回审稿', exact: true }).click();
+  await expect(page.getByText('第 3 条', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '去生成设置', exact: true }).click();
+  await expect(page.getByTestId('script-tab-settings')).toHaveAttribute('aria-pressed', 'true', { timeout: 60_000 });
   state = await review();
   assert.equal(state.state, 'confirmed');
-  assert.equal(await page.getByRole('button', { name: /^改第/ }).count(), 0, '确认后不再能改文案');
-  await expect(page.getByRole('button', { name: '开新修订再改', exact: true })).toBeVisible();
-
-  // H. 确认后再改：开新修订（草稿），旧确认版本仍然生效。
-  await page.getByRole('button', { name: '开新修订再改', exact: true }).click();
-  await expect(page.getByText(/已开新修订（草稿）/).first()).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('script-tab-review').click();
+  await page.getByRole('button', { name: '按行修改', exact: true }).click();
+  await expect(page.getByRole('button', { name: '确认导入 2 条', exact: true })).toBeVisible();
   const inputs = await json(importsUrl, undefined, 'GET');
   assert.equal(inputs.drafts.length, 1, '新修订是一份草稿');
   state = await review();

@@ -27,17 +27,21 @@ export default function FormulaScriptReviewPanel({
   revisionKey,
   readOnly,
   aiModelId,
+  onPrepareScripts,
   onOpenSettings,
+  settingsFormId,
   onSelectionSaved,
   onEditFullText,
 }: {
   projectId: string;
   batchId: string;
   revisionKey: string;
+  onPrepareScripts: () => void;
   readOnly: boolean;
   /** 页面最上面选的「AI 模型」；新句配镜用它。 */
   aiModelId?: string;
   onOpenSettings: () => void;
+  settingsFormId: string;
   /** 勾选保存后通知生成设置重新读取。 */
   onSelectionSaved?: () => void;
   /** 打开整表修订编辑器；没有可编辑原表时返回 null。 */
@@ -140,8 +144,17 @@ export default function FormulaScriptReviewPanel({
       apply(next);
       setMessage(`已保存 ${next.selection.items.length} 条选择，共 ${next.totalCopies} 份；还没有开始制作。`);
       onSelectionSaved?.();
+      return true;
     } catch (err) { setError(err instanceof Error ? err.message : '选择未保存'); }
     finally { setBusy(false); }
+  }
+
+  async function continueToSettings() {
+    if (!view || busy || savingText || assigning || editing || !selected.size) return;
+    const changed = view.selection.items.length !== selected.size || view.selection.items.some(item =>
+      !selected.has(item.key) || item.copies !== (copies[item.key] ?? 1));
+    if (changed && !locked && !await saveSelection()) return;
+    onOpenSettings();
   }
 
   function goNext() {
@@ -241,9 +254,10 @@ export default function FormulaScriptReviewPanel({
     {view.stale && <p className="mx-3 mt-2 rounded-lg border border-warn/30 bg-warn/5 p-2 text-xs text-warn">
       脚本修订已变化，当前选择是临时全选；核对后点「保存选择」。
     </p>}
-    {!scripts.length && <p className="p-4 text-sm text-ink-secondary">
-      还没有确认的脚本表。先在「准备脚本」写好或导入脚本，并确认整表。
-    </p>}
+    {!scripts.length && <div className="space-y-2 p-4 text-sm text-ink-secondary">
+      <p>还没有确认的脚本表。可以在「准备脚本」查看卖点、生成脚本或导入已有脚本表。</p>
+      <button type="button" className="btn-secondary" onClick={onPrepareScripts}>返回准备脚本</button>
+    </div>}
     {scripts.length > 0 && <div className="flex flex-col gap-0 md:min-h-0 md:flex-1 md:flex-row md:overflow-hidden"
       data-testid="script-review-body">
       <div className="flex shrink-0 flex-col border-b border-hairline md:min-h-0 md:w-72 md:border-b-0 md:border-r">
@@ -339,7 +353,8 @@ export default function FormulaScriptReviewPanel({
             </>}
           </> : <p className="text-sm text-ink-secondary">左边选一条脚本开始读。</p>}
         </div>
-        <div className="flex flex-wrap items-center gap-2 border-t border-hairline bg-surface p-3 md:sticky md:bottom-0 md:z-10">
+        <form id={settingsFormId} onSubmit={event => { event.preventDefault(); void continueToSettings(); }}
+          className="flex flex-wrap items-center gap-2 border-t border-hairline bg-surface p-3 md:sticky md:bottom-0 md:z-10">
           <span className="text-sm text-ink" data-testid="script-review-selected-count">
             已选 {selected.size} 条 · 共 {selectedCopies} 份
           </span>
@@ -349,10 +364,10 @@ export default function FormulaScriptReviewPanel({
           <button type="button" className="btn-secondary" disabled={!nextScript || nextScript.key === current?.key}
             data-testid="script-review-next"
             onClick={goNext}>下一条</button>
-          <button type="button" className="btn-primary" disabled={!selected.size}
+          <button type="submit" className="btn-primary" disabled={!selected.size || busy || savingText || assigning || !!editing}
             data-testid="script-review-to-settings"
-            onClick={onOpenSettings}>去生成设置</button>
-        </div>
+            >去生成设置</button>
+        </form>
       </div>
     </div>}
   </section>;

@@ -10,6 +10,7 @@ import type { FormulaScriptInput, FormulaScriptFields } from '@/lib/live-mixcut/
 import FormulaScriptRowEditor from './FormulaScriptRowEditor';
 import FormulaGenerationSettings from './FormulaGenerationSettings';
 import FormulaScriptReviewPanel from './FormulaScriptReviewPanel';
+import ViralDraftReview, { type WritingRequest } from '../viral/ViralDraftReview';
 import ViralScriptPanel, { type ViralScriptSource } from '@/components/live-mixcut/viral/ViralScriptPanel';
 import AiModelBar, { useAiModelChoice } from '@/components/live-mixcut/AiModelBar';
 
@@ -22,7 +23,7 @@ async function read<T>(response: Response): Promise<T> {
 export interface FormulaInputSummary { batchId: string; videoSources: number; scripts: number }
 
 export default function FormulaImportPanel({ projectId, batchId, step, onSummary, onGenerated, onInputRevised, onEnterScripts, onOpenMaterials, progress, readOnly: outerReadOnly }: {
-  projectId: string; batchId: string; step: 0 | 1; onSummary: (summary: FormulaInputSummary) => void;
+  projectId: string; batchId: string; step: 0 | 1 | 2; onSummary: (summary: FormulaInputSummary) => void;
   onGenerated: () => Promise<void>; onInputRevised: () => Promise<void>;
   /** 「进入脚本」只是导航，不检查播放、浏览或人工修改。 */
   onEnterScripts: () => void;
@@ -50,11 +51,16 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
   }), []);
   const [aiRequested, setAiRequested] = useState(false);
   const [stoppingAi, setStoppingAi] = useState(false);
-  // 脚本来源二选一：默认导入脚本表，现有流程和以前完全一样。
-  const [scriptSource, setScriptSource] = useState<ViralScriptSource>('import');
+  const [chosenSource, setScriptSource] = useState<ViralScriptSource | null>(null);
+  const scriptSource = chosenSource ?? (session || inputs?.scripts ? 'import' : 'viral');
+  const [writing, setWriting] = useState<WritingRequest | null>(null);
+  const [draftActive, setDraftActive] = useState(false);
+  const draftFormId = 'draft-settings-' + batchId;
   // 「脚本与口播」内部三个页签：准备脚本 / 审脚本表 / 生成设置。
   const [scriptTab, setScriptTab] = useState<'prepare' | 'review' | 'settings'>('prepare');
   // 切回生成设置时重新读取共享勾选：页签保持挂载，不能沿用上次进入时的旧选择。
+  const [scriptsVisited, setScriptsVisited] = useState(false);
+  if (step === 1 && !scriptsVisited) setScriptsVisited(true);
   const [settingsNonce, setSettingsNonce] = useState(0);
   const openSettings = useCallback(() => {
     setSettingsNonce(value => value + 1);
@@ -82,7 +88,6 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
   const aiController = useRef<AbortController | null>(null);
   useEffect(() => () => aiController.current?.abort(), []);
   const [editing, setEditing] = useState<{ session: FormulaImportSessionView; row: FormulaScriptInput } | null>(null);
-  const progressElement = useRef<HTMLDivElement>(null);
   const openingInput = useRef(false);
   const readOnly = inputs ? !inputs.editing.editable : outerReadOnly;
   const controlsBusy = busy || stoppingAi || !!editing || readOnly;
@@ -107,13 +112,14 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
     return () => controller.abort();
   }, [url, kind, batchId, onSummary]);
   // 面板跨两步保持挂载：进入第二步时重新读取资料，刚导入或确认的脚本能立刻出现。
-  const lastStep = useRef<0 | 1 | null>(null);
+  const lastStep = useRef<0 | 1 | 2 | null>(null);
   useEffect(() => {
     const previous = lastStep.current;
     lastStep.current = step;
-    if (previous === null || previous === step || step !== 1) return;
-    const timer = window.setTimeout(() => { void load().catch(() => {}); }, 0);
-    return () => window.clearTimeout(timer);
+    if (previous === null || previous === step || step === 2 || (previous !== 2 && step !== 1)) return;
+    const controller = new AbortController();
+    void load(controller.signal).catch(() => {});
+    return () => controller.abort();
   }, [step, load]);
   const aiRunning = session?.extraction?.state === 'running';
   useEffect(() => {
@@ -261,6 +267,14 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
   const headersRead = Boolean(session?.preview.sheets.length && session.preview.mapping.length === session.preview.sheets.length);
   const needsMapping = Boolean(session && !headersRead);
   const aiLocked = modelLocks.size > 0 || aiRunning || aiRequested || stoppingAi;
+  const confirmedReview = <FormulaScriptReviewPanel settingsFormId={draftFormId} projectId={projectId} batchId={batchId}
+        revisionKey={`${inputs?.revision ?? 0}:${inputs?.scripts?.sessionId ?? ''}:${reviewNonce}`} readOnly={readOnly}
+        aiModelId={aiModelId}
+        onOpenSettings={openSettings} onPrepareScripts={() => setScriptTab('prepare')}
+        onEditFullText={script => {
+          const key = inputs?.scripts?.rows.find(row => 'scriptNumber' in row && row.scriptNumber === script.scriptNumber)?.key;
+          if (key) { setScriptSource('import'); setScriptTab('prepare'); void openScript(key); }
+        }} />;
   const workspaceNotice = <>
     {readOnly && <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-hairline bg-surface-subtle p-2">
       <p className="text-xs text-ink-secondary">这次制作的输入已锁定。点「修改输入」可调整素材、脚本、音色和包装；旧成片与导出包会保留。</p>
@@ -275,9 +289,9 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
     {message && <p role="status" className="mb-2 text-xs text-ok">{message}</p>}
   </>;
   return (
-    <section className={step === 0 ? 'flex min-h-0 flex-1 flex-col overflow-hidden'
+    <section hidden={step === 2} className={step === 2 ? 'hidden' : step === 0 ? 'flex min-h-0 flex-1 flex-col overflow-hidden'
       : 'flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-4 md:overflow-hidden'} aria-label="实拍公式混剪输入">
-      {step === 1 && <div ref={progressElement}>{progress}</div>}
+      {step === 1 && progress}
       {step === 1 && readOnly && <div className="card flex flex-wrap items-center justify-between gap-3 p-4">
         <p className="text-sm text-ink-secondary">这次制作的输入已锁定。点「修改输入」可调整素材、脚本、音色和包装；旧成片与导出包会保留。</p>
         {inputs?.editing.canRevise && <button type="button" className="btn-secondary" disabled={busy} onClick={() => void beginInputRevision()}>
@@ -290,7 +304,8 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
       {step === 1 && busy && <p role="status" className="text-sm text-ink-secondary">正在处理…</p>}
       {step === 1 && error && <p role="alert" className="text-sm text-fail">{error}</p>}
       {step === 1 && message && <p role="status" className="text-sm text-ok">{message}</p>}
-      {step === 1 && <AiModelBar choice={aiModel} locked={aiLocked} />}
+
+      {step === 1 && scriptTab !== 'settings' && <AiModelBar choice={aiModel} locked={aiLocked} compact />}
       {/* 两步都保持挂载：从生成设置跳到素材处理再回来，未保存的勾选和设置仍在。 */}
       <div hidden={step !== 0}
         className={step === 0 ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
@@ -303,24 +318,38 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
         ) : <div className="m-4 text-sm text-ink-secondary">正在读取素材资料…</div>}
       </div>
       <nav hidden={step !== 1} aria-label="脚本与口播页签" className={step === 1
-        ? 'flex flex-wrap items-center gap-1 rounded-xl border border-hairline bg-surface-subtle p-1' : 'hidden'}
+        ? 'grid shrink-0 grid-cols-3 gap-1 rounded-xl border border-hairline bg-surface p-1' : 'hidden'}
         data-testid="script-tabs">
         {([
-          ['prepare', '准备脚本', '写稿或导入脚本表'],
+          ['prepare', '准备脚本', '卖点、平台与条数'],
           ['review', '审脚本表', '通读、改稿、勾选'],
           ['settings', '生成设置', '声音、包装、生成'],
         ] as const).map(([value, label, hint]) => <button key={value} type="button"
           data-testid={`script-tab-${value}`} aria-pressed={scriptTab === value}
-          onClick={() => value === 'settings' ? openSettings() : value === 'review' ? openReview() : setScriptTab(value)}
-          className={`flex min-w-28 flex-1 flex-col items-start rounded-lg px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${scriptTab === value
-            ? 'bg-surface text-ink shadow-sm' : 'text-ink-secondary hover:bg-surface/60'}`}>
+          onClick={() => {
+            if (value === 'settings') {
+              const form = document.getElementById(draftFormId);
+              if (scriptTab === 'review' && form instanceof HTMLFormElement) form.requestSubmit();
+              else if (scriptSource === 'viral' && (draftActive || writing?.pending)) openReview();
+              else openSettings();
+            }
+            else if (value === 'review') openReview();
+            else setScriptTab(value);
+          }}
+          className={`flex min-w-0 flex-col items-start rounded-lg px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${scriptTab === value
+            ? 'bg-accent/10 text-accent ring-1 ring-inset ring-accent/30' : 'text-ink-secondary hover:bg-surface-subtle'}`}>
           <span className="text-sm font-medium">{label}</span>
-          <span className="text-[11px] text-ink-tertiary">{hint}</span>
+          <span className="hidden text-xs text-ink-secondary sm:block">{hint}</span>
         </button>)}
       </nav>
-      <div hidden={step !== 1 || scriptTab !== 'prepare'} className={step === 1 && scriptTab === 'prepare' ? 'space-y-4' : 'hidden'}>
-      <ViralScriptPanel projectId={projectId} batchId={batchId} source={scriptSource} onSourceChange={setScriptSource} readOnly={readOnly}
-        materialRevision={inputs?.revision ?? 0} onInputChanged={load} aiModelId={aiModelId} onModelLock={setModelLock}
+      <div hidden={step !== 1 || scriptTab !== 'prepare'} className={step === 1 && scriptTab === 'prepare' ? 'min-h-0 flex-1 overflow-y-auto px-1 pb-4' : 'hidden'}>
+      <div className="mx-auto w-full max-w-[90rem]">
+      {scriptsVisited && <ViralScriptPanel navigation={{
+        onOpenReview: openReview, reviewRevision: scriptTab === 'prepare' ? reviewNonce : 0,
+        onWriteStart: previousId => { setWriting({ previousId, pending: true }); setScriptSource('viral'); openReview(); },
+        onWriteEnd: error => setWriting(current => current && { ...current, pending: false, error }),
+      }} projectId={projectId} batchId={batchId} source={scriptSource} onSourceChange={setScriptSource} readOnly={readOnly}
+        materialRevision={inputs?.revision ?? 0} onInputChanged={load} aiModelId={aiModelId} onModelLock={setModelLock} onOpenMaterials={onOpenMaterials}
         importView={<>
         <div className="card space-y-3 p-4">
         <h2 className="text-base font-semibold text-ink">导入脚本与公式</h2>
@@ -391,17 +420,13 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
         </table>
         {rows.length > 20 && <button type="button" className="btn-secondary mt-3" onClick={() => setShowAll(value => !value)}>{showAll ? '收起' : `查看全部 ${rows.length} 条`}</button>}
       </div>}
-        </>} />
-      </div>
+        </>} />}
+      </div></div>
       <div hidden={step !== 1 || scriptTab !== 'review'} className={step === 1 && scriptTab === 'review' ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'hidden'}>
-      <FormulaScriptReviewPanel projectId={projectId} batchId={batchId}
-        revisionKey={`${inputs?.revision ?? 0}:${inputs?.scripts?.sessionId ?? ''}:${reviewNonce}`} readOnly={readOnly}
-        aiModelId={aiModelId}
-        onOpenSettings={openSettings}
-        onEditFullText={script => {
-          const key = inputs?.scripts?.rows.find(row => 'scriptNumber' in row && row.scriptNumber === script.scriptNumber)?.key;
-          if (key) void openScript(key);
-        }} />
+      {scriptsVisited && (scriptSource === 'viral' ? <ViralDraftReview projectId={projectId} batchId={batchId}
+        readOnly={readOnly} aiModelId={aiModelId} writing={writing} active={step === 1 && scriptTab === 'review'}
+        formId={draftFormId} onDraftState={setDraftActive} onOpenSettings={openSettings} onModelLock={setModelLock}
+        onPrepare={() => setScriptTab('prepare')} onInputChanged={load} confirmedReview={confirmedReview} /> : confirmedReview)}
       </div>
       {step === 1 && pendingReturn && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-accent/30 bg-accent/5 p-3"
         data-testid="pending-material-return">
@@ -423,8 +448,8 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
           </button>
         </div>
       </div>}
-      <div hidden={step !== 1 || scriptTab !== 'settings'} className={step === 1 && scriptTab === 'settings' ? 'space-y-4' : 'hidden'}>
-      {inputs && <FormulaGenerationSettings projectId={projectId} batchId={batchId} inputRevision={inputs.revision}
+      <div hidden={step !== 1 || scriptTab !== 'settings'} className={step === 1 && scriptTab === 'settings' ? 'min-h-0 flex-1 space-y-4 overflow-y-auto pb-4' : 'hidden'}>
+      {settingsNonce > 0 && inputs && <FormulaGenerationSettings projectId={projectId} batchId={batchId} inputRevision={inputs.revision}
         selectionRevision={settingsNonce}
         onAdjustSelection={openReview}
         onOpenMaterial={(assetId, code) => {
@@ -432,13 +457,8 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
           setReturnToSettings(true);
           onOpenMaterials();
         }}
-        pendingImport={scriptSource === 'import' && !!session} disabled={controlsBusy} onEdit={key => void openScript(key)} onInputChanged={load} onGenerated={async () => {
-          await onGenerated();
-          await load();
-          window.requestAnimationFrame(() => progressElement.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
-        }} />}
+        pendingImport={scriptSource === 'import' && !!session} disabled={controlsBusy} onEdit={key => { setScriptSource('import'); setScriptTab('prepare'); void openScript(key); }} onInputChanged={load} onGenerated={onGenerated} />}
       </div>
-      {step === 1 && <p className="text-sm text-ink-secondary">制作中可以离开页面，已就绪的成片可先进入第三步检查。</p>}
     </section>
   );
 }

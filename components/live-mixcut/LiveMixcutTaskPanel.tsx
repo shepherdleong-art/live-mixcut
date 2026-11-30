@@ -894,21 +894,22 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
                 </section>
               );
             })()}
-            {content}
-          </main>
-        );
-        if (activeStep < 2) {
-          if (!selectedBatchId) return commonMain(<div className={shellStyles.emptyState}><strong>请选择批次</strong><span>打开「批次概览」选择或新建批次。</span></div>);
-          return commonMain(
-            // 同一个面板跨两步保持挂载：从生成设置跳到素材处理再回来，未保存的勾选和设置仍在。
-            <FormulaImportPanel key={selectedBatchId} projectId={projectId} batchId={selectedBatchId} step={activeStep === 1 ? 1 : 0} onSummary={setFormulaSummary}
+            {selectedBatchId && (
+            <FormulaImportPanel key={selectedBatchId} projectId={projectId} batchId={selectedBatchId} step={activeStep === 0 || activeStep === 1 ? activeStep : 2} onSummary={setFormulaSummary}
               onEnterScripts={() => setActiveStep(1)}
               onOpenMaterials={() => setActiveStep(0)}
               progress={formulaProgress} readOnly={frozen || !!formulaGeneration} onInputRevised={() => loadWorkspace(selectedBatchId)} onGenerated={async () => {
                 setBatchStatus('running');
                 await Promise.all([loadBatchDetail(selectedBatchId), loadTasks(selectedBatchId), loadWorkspace(selectedBatchId)]);
-              }} />,
-          );
+                setActiveStep(2);
+              }} />
+            )}
+            {content}
+          </main>
+        );
+        if (activeStep < 2) {
+          if (!selectedBatchId) return commonMain(<div className={shellStyles.emptyState}><strong>请选择批次</strong><span>打开「批次概览」选择或新建批次。</span></div>);
+          return commonMain(null);
         }
         if (activeStep === 2) {
           if (!workspace && outputPlans.length === 0) {

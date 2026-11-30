@@ -10,6 +10,7 @@ import net from 'node:net';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { chromium, expect } from '@playwright/test';
+import { packagedChromium, stopTestServer } from './live-mixcut-playwright-runtime.mjs';
 import ExcelJS from 'exceljs';
 
 const buildRoot = path.resolve(process.env.LIVE_MIXCUT_TEST_BUILD_ROOT || '.');
@@ -144,14 +145,8 @@ async function start() {
   throw new Error('production server startup timed out');
 }
 async function stop() {
-  if (!server || server.exitCode !== null) return;
-  const owned = server;
-  owned.kill('SIGTERM');
-  await new Promise(resolve => {
-    const timer = setTimeout(() => { owned.kill('SIGKILL'); resolve(); }, 15_000);
-    owned.once('exit', () => { clearTimeout(timer); resolve(); });
-  });
-  assert.equal(owned.exitCode, 0);
+  await stopTestServer(server, origin);
+  server = null;
 }
 async function json(url, body, method = 'POST') {
   const response = await fetch(`${origin}${url}`, body === undefined ? undefined : {
@@ -319,6 +314,7 @@ async function seed(projectId, batchId) {
 
     return { m1AssetId: m1.assetId };
   } finally {
+    (await import('../lib/db.ts')).closeDb();
     db.close();
   }
 }
@@ -329,8 +325,7 @@ try {
     name: '交接验收模型', baseUrl: fixtureOrigin, apiKey: 'fake-key', model: 'fixture-handoff',
     supportsVision: true,
   });
-  browser = await chromium.launch({ headless: true,
-    executablePath: path.resolve('packaging/runtime/chrome-headless-shell/chrome-headless-shell') });
+  browser = await chromium.launch({ headless: true, executablePath: packagedChromium });
   page = await browser.newPage({ viewport: { width: 1600, height: 1200 } });
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
@@ -419,7 +414,7 @@ try {
   await page.getByRole('checkbox', { name: '写 淘宝信息流 的脚本', exact: true }).check();
   await page.getByLabel('淘宝信息流 写几条', { exact: true }).fill('1');
   await expect(page.getByTestId('write-folder-save-blocked')).toBeVisible();
-  await page.getByRole('button', { name: '写脚本', exact: true }).click();
+  await page.getByRole('button', { name: '生成脚本', exact: true }).click();
   await expect(page.getByTestId('write-folder-save-blocked')).toContainText('没有保存成功');
   assert.equal(writePosts.length, 0, '保存失败时没有发出写脚本 POST');
   await page.getByRole('button', { name: '撤销未保存改动', exact: true }).click();
@@ -445,12 +440,13 @@ try {
   await page.getByRole('combobox', { name: 'AI 模型', exact: true }).selectOption(provider.id);
   await page.getByRole('checkbox', { name: '写 淘宝信息流 的脚本', exact: true }).check();
   await page.getByLabel('淘宝信息流 写几条', { exact: true }).fill('1');
-  await page.getByRole('button', { name: '写脚本', exact: true }).click();
+  await page.getByRole('button', { name: '生成脚本', exact: true }).click();
   await expect(page.getByText('第 1 条', { exact: true })).toBeVisible({ timeout: 60_000 });
   await expect(page.getByRole('heading', { name: '审脚本表', exact: true })).toBeVisible({ timeout: 15_000 });
-  const reviewPanel = page.getByTestId('viral-review-panel');
-  await reviewPanel.getByRole('button', { name: '刷新', exact: true }).click();
-  await expect(reviewPanel.getByRole('button', { name: '开始配镜', exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('script-tab-review')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('draft-fulltext')).not.toBeEmpty({ timeout: 60_000 });
+  await expect(page.getByRole('button', { name: '开始配镜', exact: true })).toHaveCount(0);
+  await page.screenshot({ path: path.join(evidence, 'draft-review.png') });
   assert.equal(writePosts.length, 1, '保存成功后真正发出一次写脚本 POST');
 
   const draftCall = calls.find(call => call.kind === 'draft');
@@ -469,8 +465,8 @@ try {
 
   // 4. 配镜：真实 AI 排序 + 纪律计算，公式使用软件编号 M1 开头。
   await page.getByRole('combobox', { name: 'AI 模型', exact: true }).selectOption(provider.id);
-  await page.getByRole('button', { name: '开始配镜', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '整批重合度报告', exact: true })).toBeVisible({ timeout: 60_000 });
+  await page.getByRole('button', { name: '去生成设置', exact: true }).click();
+  await expect(page.getByTestId('script-tab-settings')).toHaveAttribute('aria-pressed', 'true', { timeout: 60_000 });
   const rankingCall = calls.find(call => call.kind === 'ranking');
   assert(rankingCall, '配镜模型被真实调用');
   const rankingCodes = rankingCall.prompt.materials.map(item => item.code);
@@ -479,19 +475,12 @@ try {
   assert(rankingCall.prompt.voiceLines.some(item => item.text === M1_SPEECH));
 
   const review = await json(reviewUrl, undefined, 'GET');
-  assert.equal(review.state, 'scheduled');
+  assert.equal(review.state, 'confirmed');
   const film = review.films.find(item => item.status === 'planned');
   assert(film, '审脚本表有真实成片');
   assert.equal(film.formula.split(' ')[0], 'M1', '编号公式从 M1 开始');
   assert.deepEqual(film.slots.map(slot => slot.code), film.formula.split(' '), '公式与镜头编号一致');
-  await expect(page.getByText(new RegExp(`公式：${film.formula}`)).first()).toBeVisible();
-  await page.screenshot({ path: path.join(evidence, '02-review-formula.png'), fullPage: true });
-
-  // 5. 确认进入第二步脚本列表；已确认行保留 M 编号公式。
-  await page.getByRole('button', { name: '确认这批 AI 脚本', exact: true }).click();
-  await expect(page.getByText(/已确认/).first()).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('heading', { name: '选择脚本与生成设置', exact: true })).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole('checkbox', { name: '选择脚本 1', exact: true })).toBeVisible();
   const confirmed = await json(reviewUrl, undefined, 'GET');
   assert.equal(confirmed.state, 'confirmed');
   const imports = await json(`/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/imports?projectId=${encodeURIComponent(projectId)}`,
@@ -506,7 +495,7 @@ try {
   await page.reload({ waitUntil: 'networkidle' });
   await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
   await page.getByRole('radio', { name: 'AI 写脚本', exact: true }).check();
-  await expect(page.getByTestId('write-empty-materials')).toContainText('不会用演示素材或旧存档补齐', { timeout: 15_000 });
+  await expect(page.getByTestId('write-empty-materials')).toContainText('当前素材池还没有可用素材', { timeout: 15_000 });
   const emptyOverview = await json(`/api/live-mixcut/viral/write-runs?projectId=${encodeURIComponent(projectId)}`
     + `&batchId=${encodeURIComponent(empty.batch.id)}`, undefined, 'GET');
   assert.equal(emptyOverview.readiness.materialCount, 0);
@@ -522,7 +511,7 @@ try {
     calls: calls.map(call => call.kind),
     draftCodes, rankingCodes, formula: film.formula,
     emptyMaterialCount: emptyOverview.readiness.materialCount,
-    reviewStates: { scheduled: review.state, confirmed: confirmed.state },
+    reviewStates: { automaticHandoff: review.state, confirmed: confirmed.state },
     pageErrors, fixtureErrors,
   }, null, 2));
   console.log('production script handoff UI passed: direct navigation, save status, blocked start, whole-pool write, M-code formula, review and confirm');

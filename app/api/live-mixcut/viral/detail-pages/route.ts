@@ -40,10 +40,15 @@ export async function POST(request: NextRequest) {
     if (Number.isFinite(declared) && declared > DETAIL_PAGE_LIMITS.requestBytes + 1024 * 1024) {
       throw new BatchDomainError('invalid_input', '单次导入总大小不能超过 128 MiB，请分批上传');
     }
-    const form = await request.formData();
+    const form = await request.formData().catch(() => {
+      throw new BatchDomainError('invalid_input', '无法读取上传的图片，请重新选择文件或分批导入');
+    });
     const files = form.getAll('files').filter((value): value is File => value instanceof File);
     if (!files.length) throw new BatchDomainError('invalid_input', '请选择详情页图片');
     if (files.length > DETAIL_PAGE_LIMITS.fileCount) throw new BatchDomainError('invalid_input', `单次最多导入 ${DETAIL_PAGE_LIMITS.fileCount} 张图片`);
+    if (files.reduce((total, file) => total + file.size, 0) > DETAIL_PAGE_LIMITS.requestBytes) {
+      throw new BatchDomainError('invalid_input', '单次导入总大小不能超过 128 MiB，请分批上传');
+    }
     const db = getDb();
     const receipts: Array<{ index: number; imageId?: string; reused?: boolean }> = [];
     const errors: Array<{ index: number; message: string }> = [];

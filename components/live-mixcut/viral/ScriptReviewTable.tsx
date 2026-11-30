@@ -65,6 +65,7 @@ interface EditResponse {
 }
 
 interface Props {
+  embeddedEditor?: boolean;
   projectId: string;
   batchId: string;
   readOnly: boolean;
@@ -289,7 +290,7 @@ function FilmCard({ film, editable, busy, hasModel, onSaveLine, onRerank, onSwap
   </section>;
 }
 
-export default function ScriptReviewTable({ projectId, batchId, readOnly, onInputChanged, aiModelId, onModelLock }: Props) {
+export default function ScriptReviewTable({ projectId, batchId, readOnly, onInputChanged, aiModelId, onModelLock, embeddedEditor }: Props) {
   const [view, setView] = useState<ReviewResponse | null>(null);
   const providerId = aiModelId;
   const [busy, setBusy] = useState(false);
@@ -393,7 +394,7 @@ export default function ScriptReviewTable({ projectId, batchId, readOnly, onInpu
   return <div className="card space-y-3 p-4" data-testid="viral-review-panel">
     <div className="flex flex-wrap items-end justify-between gap-2">
       <div>
-        <h2 className="text-base font-semibold text-ink">审脚本表</h2>
+        <h2 className="text-base font-semibold text-ink">{embeddedEditor ? '编辑脚本' : '审脚本表'}</h2>
         <p className="mt-1 text-sm text-ink-secondary">
           确认前先在这里看每条成片的文案、配的镜头、贴合分、卖点依据和查重情况；可以直接改文案、换镜头、删掉不满意的那一份，缺的补写几条。
         </p>
@@ -486,7 +487,7 @@ export default function ScriptReviewTable({ projectId, batchId, readOnly, onInpu
       </div>}
     </div>}
 
-    {view && (view.state === 'scheduled' || view.state === 'confirmed') && <div className="flex flex-wrap items-center gap-2">
+    {!embeddedEditor && view && (view.state === 'scheduled' || view.state === 'confirmed') && <div className="flex flex-wrap items-center gap-2">
       <button type="button" className="btn-primary" disabled={!view.canConfirm || readOnly || confirming} onClick={() => void confirm()}>
         {confirming ? '正在确认…' : view.state === 'confirmed' ? '已确认' : '确认这批 AI 脚本'}
       </button>

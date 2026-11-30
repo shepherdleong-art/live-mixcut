@@ -610,6 +610,16 @@ export function readViralWriteProgress(db: Database.Database, projectId: string,
   return row ? runFromRow(row) : null;
 }
 
+/** 审稿时只读本次运行的文字和状态，轮询无需重算素材或加载镜头候选。 */
+export function readViralDraftReview(db: Database.Database, projectId: string, batchId: string) {
+  const run = readViralWriteProgress(db, projectId, batchId);
+  const scripts = run ? db.prepare(`SELECT id,copyIndex,ordinal,platform,status,title,bodyText,errorMessage
+    FROM live_mixcut_viral_scripts WHERE runId=? AND deleted=0 ORDER BY copyIndex,ordinal`).all(run.id) as
+    Array<Pick<ViralWriteScriptView, 'id' | 'copyIndex' | 'ordinal' | 'platform' | 'status' | 'title' | 'bodyText' | 'errorMessage'>> : [];
+  const confirmed = Boolean(run && db.prepare('SELECT 1 FROM live_mixcut_viral_confirmations WHERE runId=?').get(run.id));
+  return { run: run && { id: run.id, state: run.state, counts: run.counts, message: run.message }, scripts, confirmed };
+}
+
 // ---------------------------------------------------------------------------
 // 开始 / 停止 / 继续 / 重试
 // ---------------------------------------------------------------------------

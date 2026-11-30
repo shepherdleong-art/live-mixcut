@@ -74,8 +74,11 @@ async function buildScriptsWorkbook(planned: Array<{ row: ViralReadyScriptRow; f
  * 确认这批 AI 脚本。要求已经配镜（审脚本表存在）；未确认前第二步没有脚本输入，
  * 确认后 `readFormulaInputs().scripts` 就是这份六列脚本表。
  */
-export async function confirmViralScripts(db: Database.Database, projectId: string, batchId: string): Promise<ViralConfirmResult> {
+export async function confirmViralScripts(db: Database.Database, projectId: string, batchId: string, expectedRunId?: string): Promise<ViralConfirmResult> {
   const { runId, rows } = readViralReadyScripts(db, projectId, batchId);
+  if (expectedRunId && runId !== expectedRunId) {
+    throw new BatchDomainError('conflict', '写作批次已更新，请重新打开审脚本表。');
+  }
   if (!runId || !rows.length) {
     throw new BatchDomainError('invalid_input', '还没有写好的 AI 脚本，不能确认');
   }

@@ -101,6 +101,7 @@ try {
     ['序号', '平台', '镜头数', '预估时长(s)', '画面分镜(逻辑镜号组合)', '脚本文案'],
     [1, '抖音', 1, 10, 'G1', '测试原文'],
   ]);
+  await page.getByRole('radio', { name: '导入脚本表', exact: true }).check();
   await page.getByLabel('选择脚本表', { exact: true }).setInputFiles({ name: 'fixture.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(await workbook.xlsx.writeBuffer()) });
   await page.getByText(/待确认：fixture.xlsx/).waitFor();
   assert.equal(aiCalls.length, 0, '导入不能偷偷调用默认模型');

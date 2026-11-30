@@ -1,3 +1,4 @@
+import { packagedChromium, stopTestServer } from './live-mixcut-playwright-runtime.mjs';
 // 生产界面 + 公共 API + 本机回环假模型；SQLite、视频、迁移都是真的。
 // 先 npm run build，再 node scripts/viral-review-confirm.playwright.test.mjs。
 // 覆盖：已写好的脚本 → 审脚本表 → 配镜 → 确认 → 第二步列出脚本；不调用任何真实收费模型。
@@ -94,16 +95,7 @@ async function start() {
   }
   throw new Error('production server startup timed out');
 }
-async function stop() {
-  if (!server || server.exitCode !== null) return;
-  const owned = server;
-  owned.kill('SIGTERM');
-  await new Promise(resolve => {
-    const timer = setTimeout(() => { owned.kill('SIGKILL'); resolve(); }, 15_000);
-    owned.once('exit', () => { clearTimeout(timer); resolve(); });
-  });
-  assert.equal(owned.exitCode, 0);
-}
+async function stop() { await stopTestServer(server, origin); }
 async function json(url, body, method = 'POST') {
   const response = await fetch(`${origin}${url}`, body === undefined ? undefined : {
     method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -201,6 +193,7 @@ async function seed(projectId, batchId) {
     add('ui-s1', 1, 'vo');
     add('ui-s2', 2, 'selling');
   } finally {
+    (await import('../lib/db.ts')).closeDb();
     db.close();
   }
 }
@@ -213,7 +206,7 @@ try {
     supportsVision: true,
   });
   browser = await chromium.launch({ headless: true,
-    executablePath: path.resolve('packaging/runtime/chrome-headless-shell/chrome-headless-shell') });
+    executablePath: packagedChromium });
   page = await browser.newPage({ viewport: { width: 1600, height: 1200 } });
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
@@ -237,45 +230,36 @@ try {
   await page.goto(taskUrl, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
   await page.getByRole('radio', { name: 'AI 写脚本', exact: true }).check();
-  await expect(page.getByRole('heading', { name: '审脚本表', exact: true })).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText(/已写好 2 条文案（2 行），还没有配镜/)).toBeVisible();
-
+  await page.getByTestId('script-tab-review').click();
+  await expect(page.getByTestId('draft-fulltext')).not.toBeEmpty();
   // 未配镜前：审表状态是 needs_schedule。
   let review = await json(reviewUrl, undefined, 'GET');
   assert.equal(review.state, 'needs_schedule');
   assert.equal(review.films.length, 0);
 
-  // 配镜：选模型、开始配镜，出现整批报告和成片。
+  // 在已有未确认稿中只勾选第二条，通过顶栏进入设置。
   await page.getByRole('combobox', { name: 'AI 模型', exact: true }).selectOption(provider.id);
-  await page.getByRole('button', { name: '开始配镜', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '整批重合度报告', exact: true })).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByText('第 1 条 · 第 1 份', { exact: true })).toBeVisible();
-  await expect(page.getByText('卖点依据：无', { exact: true }).first()).toBeVisible();
-  await expect(page.getByText('第 2 条 · 第 1 份', { exact: true })).toBeVisible();
-  await expect(page.getByText(/重合度不等于平台查重结果/).first()).toBeVisible();
-  await expect(page.getByText(/VO1/).first()).toBeVisible();
-  assert(calls.some(call => call.kind === 'viral_ranking' && call.platform === '淘宝信息流'));
-  review = await json(reviewUrl, undefined, 'GET');
-  assert.equal(review.state, 'scheduled');
-  assert.equal(review.films.filter(film => film.status === 'planned').length, 2);
-  assert(review.report.filmCount === 2);
-  await page.screenshot({ path: path.join(evidence, '01-review-table.png'), fullPage: true });
-
-  // 确认：写进现有脚本导入，第二步的脚本列表刷新出来。
-  await page.getByRole('button', { name: '确认这批 AI 脚本', exact: true }).click();
-  await expect(page.getByText(/已确认/).first()).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('checkbox', { name: '选择第 1 条第 1 份' }).uncheck();
+  await page.route('**/viral/review?**', async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '测试配镜服务暂时不可用' }) });
+  });
+  await page.getByTestId('script-tab-settings').click();
+  await expect(page.getByTestId('draft-review').getByRole('alert')).toHaveText('测试配镜服务暂时不可用');
+  await expect(page.getByTestId('draft-fulltext')).not.toBeEmpty();
+  assert.equal((await json(reviewUrl, undefined, 'GET')).state, 'needs_schedule');
+  await page.unroute('**/viral/review?**');
+  await page.getByTestId('script-tab-settings').click();
+  await expect(page.getByTestId('script-tab-settings')).toHaveAttribute('aria-pressed', 'true', { timeout: 60_000 });
+  await expect(page.getByTestId('settings-selection-summary')).toContainText('已选 1 条脚本');
   review = await json(reviewUrl, undefined, 'GET');
   assert.equal(review.state, 'confirmed');
-  assert(review.confirmation);
-  await expect(page.getByRole('heading', { name: '选择脚本与生成设置', exact: true })).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole('checkbox', { name: '选择脚本 1', exact: true })).toBeVisible();
-  await expect(page.getByRole('checkbox', { name: '选择脚本 2', exact: true })).toBeVisible();
+  assert.equal(review.films.filter(film => film.status === 'planned').length, 2);
+  assert(calls.some(call => call.kind === 'viral_ranking' && call.platform === '淘宝信息流'));
+  await page.getByTestId('script-tab-review').click();
+  await expect(page.getByRole('checkbox', { name: '选择脚本 1', exact: true })).not.toBeChecked();
+  await expect(page.getByRole('checkbox', { name: '选择脚本 2', exact: true })).toBeChecked();
   await page.screenshot({ path: path.join(evidence, '02-confirmed-step2.png'), fullPage: true });
-
-  // 第二步保存生成设置：证明这批脚本可以被下游正常读取。
-  await page.getByRole('button', { name: '保存生成设置', exact: true }).click();
-  await expect(page.getByText('设置已保存', { exact: true })).toBeVisible({ timeout: 30_000 });
-  await page.screenshot({ path: path.join(evidence, '03-step2-settings-saved.png'), fullPage: true });
 
   assert.deepEqual(pageErrors, []);
   assert.deepEqual(fixtureErrors, []);

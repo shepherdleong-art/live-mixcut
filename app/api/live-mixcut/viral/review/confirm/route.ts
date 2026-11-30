@@ -13,7 +13,7 @@ export async function POST(request: NextRequest) {
     const projectId = viralProjectId(request);
     const batchId = viralBatchId(request);
     await assertBatchApiReady();
-    const result = await confirmViralScripts(getDb(), projectId, batchId);
+    const result = await confirmViralScripts(getDb(), projectId, batchId, request.nextUrl.searchParams.get('runId') ?? undefined);
     return NextResponse.json(result, { headers: BATCH_NO_STORE_HEADERS });
   } catch (error) {
     return batchRouteErrorResponse(error, 'viral_review_confirm_failed', '确认 AI 脚本失败，请重试');
