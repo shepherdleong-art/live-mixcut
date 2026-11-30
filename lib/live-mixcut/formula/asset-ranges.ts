@@ -78,3 +78,88 @@ export async function saveFormulaAssetRanges(db: Database.Database, projectId: s
     return readFormulaAssetRanges(db, projectId, batchId);
   }).immediate();
 }
+
+export interface FormulaFullClipSaveResult {
+  updatedAssetIds: string[];
+  skipped: Array<{ assetId: string; reason: string }>;
+  view: FormulaAssetRangesView;
+}
+
+/**
+ * 批量或单条把素材设为「使用全片」（人工有效片段 0..durationUs）。
+ * 只依赖已登记的原片时长，不启动 ffprobe/ffmpeg。
+ */
+export async function saveFormulaFullClipRanges(db: Database.Database, projectId: string, batchId: string, input: {
+  assetIds: unknown; signal?: AbortSignal;
+}): Promise<FormulaFullClipSaveResult> {
+  if (!Array.isArray(input.assetIds) || input.assetIds.length === 0 || input.assetIds.length > 500
+    || input.assetIds.some(id => typeof id !== 'string' || !id.trim())) {
+    throw new BatchDomainError('invalid_input', '请选择要设为使用全片的素材');
+  }
+  const uniqueIds = [...new Set(input.assetIds.map(id => id.trim()))];
+  const signal = input.signal ?? new AbortController().signal;
+  signal.throwIfAborted();
+  assertFormulaBatch(db, projectId, batchId, true);
+
+  return db.transaction(() => {
+    signal.throwIfAborted();
+    assertFormulaBatch(db, projectId, batchId, true);
+    const collection = getFormulaCollection(db, projectId, batchId);
+    if (!collection) throw new BatchDomainError('not_found', '当前批次的资料集合不存在');
+    const view = readFormulaAssetRanges(db, projectId, batchId);
+    const byAsset = new Map(view.items.map(item => [item.assetId, item] as const));
+    const now = new Date().toISOString();
+    const updatedAssetIds: string[] = [];
+    const skipped: Array<{ assetId: string; reason: string }> = [];
+
+    for (const assetId of uniqueIds) {
+      const item = byAsset.get(assetId);
+      if (!item) {
+        skipped.push({ assetId, reason: '素材不属于当前批次' });
+        continue;
+      }
+      const durationUs = registeredAssetDurationUs(db, projectId, assetId) ?? 0;
+      if (durationUs <= 0) {
+        skipped.push({ assetId, reason: '缺少原片时长，请先让原片在线读取' });
+        continue;
+      }
+      let ranges;
+      try {
+        ranges = parseFormulaAvailableRanges([{ label: '使用全片', inUs: 0, outUs: durationUs, protected: null }], durationUs);
+      } catch (error) {
+        skipped.push({ assetId, reason: error instanceof Error ? error.message : '原片时长不足以作为有效片段' });
+        continue;
+      }
+      const previous = item.saved?.ranges.map(({ label, inUs, outUs, protected: protection }) =>
+        ({ inUs, outUs, label, protected: protection }));
+      const nextComparable = ranges.map(({ label, inUs, outUs, protected: protection }) =>
+        ({ inUs, outUs, label, protected: protection }));
+      if (item.saved && item.saved.contentFingerprint === item.contentFingerprint
+        && JSON.stringify(previous) === JSON.stringify(nextComparable)) {
+        updatedAssetIds.push(assetId);
+        continue;
+      }
+      const content = {
+        origin: 'manual',
+        audioStatus: 'pending',
+        mediaDurationUs: durationUs,
+        ranges: ranges.map(range => ({ ...range, id: randomUUID() })),
+      };
+      db.prepare(`INSERT INTO live_mixcut_formula_asset_ranges (id,collectionId,assetId,contentFingerprint,revision,contentJson,createdAt)
+        VALUES (?,?,?,?,?,?,?)`).run(
+        randomUUID(), collection.id, assetId, item.contentFingerprint,
+        (item.saved?.revision ?? 0) + 1, JSON.stringify(content), now,
+      );
+      updatedAssetIds.push(assetId);
+    }
+
+    if (updatedAssetIds.length > 0) {
+      db.prepare('UPDATE live_mixcut_formula_collections SET revision=revision+1,updatedAt=? WHERE id=?').run(now, collection.id);
+    }
+    return {
+      updatedAssetIds,
+      skipped,
+      view: readFormulaAssetRanges(db, projectId, batchId),
+    };
+  }).immediate();
+}

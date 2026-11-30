@@ -455,8 +455,8 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
       {notice}
       <h2 className="sr-only">素材文件夹与画面分析</h2>
       <p className="text-xs leading-5 text-ink-secondary">导入原始视频后按八类用途浏览；分类勾选即保存，不移动或重命名原文件。没有编号的素材自动获得软件编号，全部可用原片默认参与画面分析和自动归类，口播取段仍按实际原声。</p>
-      {aiControls}
-      <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-hairline bg-surface px-2 py-1.5">
+      <fieldset disabled={readOnly} className="contents">{aiControls}</fieldset>
+      <fieldset disabled={readOnly} className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-hairline bg-surface px-2 py-1.5">
         <p className="text-xs font-medium text-ink">导入素材</p>
         <div className="flex flex-wrap gap-2">
           {desktopBridge ? <>
@@ -473,10 +473,12 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
             </label>
           </>}
         </div>
-        {desktopBridge && <p className="w-full text-xs leading-5 text-ink-secondary">桌面端默认登记原片、不复制：原文件名、位置和内容保持不变，不在原片旁生成转码或缓存文件。</p>}
+        <p className="w-full text-xs leading-5 text-ink-secondary">{desktopBridge
+          ? '默认登记原片路径。开启预览代理后，代理保存在原片文件夹的 proxy 子目录。'
+          : '网页导入会将视频复制到工作台数据目录。开启预览代理后，代理保存在托管副本旁的 proxy 子目录。'}</p>
         {desktopBridge && linkedProgress && <p role="status" className="text-xs text-ink-secondary">
           {linkedProgress.status === 'processing'
-            ? `正在核验 ${linkedProgress.name}（第 ${linkedProgress.completed + 1} / ${linkedProgress.total} 条）`
+            ? `正在登记 ${linkedProgress.name}（第 ${linkedProgress.completed + 1} / ${linkedProgress.total} 条）`
             : linkedProgress.status === 'imported'
               ? `已登记原片 ${linkedProgress.completed} / ${linkedProgress.total}：${linkedProgress.name}`
               : linkedProgress.status === 'skipped'
@@ -509,13 +511,13 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
           <ul className="max-h-28 w-full overflow-auto text-xs text-fail">{failures.map((item, i) => <li key={i}>{item.file.webkitRelativePath || item.file.name}：{item.message}</li>)}</ul>
           <button type="button" className="btn-secondary" disabled={importBusy} onClick={() => void upload(failures.map(item => item.file))}>重试未完成文件</button>
         </div>}
-      </div>
+      </fieldset>
       {error && <p role="alert" className="mt-2 text-sm text-fail">{error}</p>}
       {analysisError && <p role="alert" className="mt-2 text-sm text-fail">{analysisError}</p>}
       <div className="mt-2 space-y-2 rounded-lg border border-hairline bg-surface px-2 py-1.5">
         <div className="flex flex-wrap items-center gap-2">
           {running || organizing
-            ? <button type="button" className="btn-secondary" disabled={stopping} onClick={() => void stopOrganize()}>{stopping ? '正在停止…' : '停止本次分析'}</button>
+            ? <button type="button" className="btn-secondary" disabled={readOnly || stopping} onClick={() => void stopOrganize()}>{stopping ? '正在停止…' : '停止本次分析'}</button>
             : <button type="button" className="btn-primary" disabled={analyzeDisabled}
               onClick={startAnalysis}>分析素材</button>}
           <span className="text-xs text-ink-secondary">{analysisBindingIds.length} 段{runText ? ` · ${runText}` : ''}</span>
@@ -582,13 +584,13 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
   </details>;
 
   return <section className="flex h-full min-h-0 flex-col overflow-hidden" aria-label="实拍视频导入与分析素材">
-    {stepActive && proxyDialog.open && <PreviewProxyDialog projectId={projectId} batchId={batchId} firstRun={proxyDialog.firstRun}
+    {stepActive && proxyDialog.open && <PreviewProxyDialog projectId={projectId} batchId={batchId} firstRun={proxyDialog.firstRun} readOnly={readOnly}
       onClose={() => setProxyDialog({ open: false, firstRun: false })} />}
     <FormulaMaterialReadinessPanel key={batchId} projectId={projectId} batchId={batchId}
       revisionKey={`${view?.revision ?? 0}:${notes?.revision ?? 0}:${notes?.run?.state ?? ''}:${notes?.run?.succeeded ?? 0}:${errors.length}`}
       disabled={readOnly || !view?.editable}
+      onRangesUpdated={reloadDetails}
       onOpenPreviewProxies={() => setProxyDialog({ open: true, firstRun: false })}
-      previewProxyAvailable={!readOnly && Boolean(view?.editable)}
       analysis={{
         run: notes?.run ?? null,
         active: running || organizing || stopping,

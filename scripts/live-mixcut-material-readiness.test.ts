@@ -34,7 +34,7 @@ try {
   const { getFormulaCollection } = await import('../lib/live-mixcut/formula/collection-store.ts');
   const { saveFormulaMaterialAnalysis } = await import('../lib/live-mixcut/formula/material-analysis.ts');
   const { readFormulaMaterialNotes } = await import('../lib/live-mixcut/formula/material-notes.ts');
-  const { readFormulaAssetRanges, saveFormulaAssetRanges } = await import('../lib/live-mixcut/formula/asset-ranges.ts');
+  const { readFormulaAssetRanges, saveFormulaAssetRanges, saveFormulaFullClipRanges } = await import('../lib/live-mixcut/formula/asset-ranges.ts');
   const { saveFormulaLunaBindingDecision } = await import('../lib/live-mixcut/formula/material-luna-boundary-store.ts');
   const { decideLunaMaterialBoundary } = await import('../lib/live-mixcut/formula/effective-boundary-decision.ts');
   const { VIDEO_BOUNDARY_ANALYSIS_METHOD } = await import('../lib/media-core/adapters/video-analysis.ts');
@@ -247,7 +247,25 @@ try {
   assert.equal(withRun.lastRun?.codes.join(','), 'M1');
   assert.equal(withRun.counts.total, view.counts.total, '运行记录不改整批总数');
   assert.equal(withRun.counts.pending, view.counts.pending, '运行记录不改整批待处理数');
-  console.log('material readiness: batch counts, per-binding classification, scope and disabled passed');
+
+  // 文案检查：不再裸露「粗定位证据不足」「有效片段证据不足」等底层术语。
+  const m4Asset = withRun.assets.find(asset => asset.codes[0] === 'M4')!;
+  assert.equal(m4Asset.label, '画面扫描未完成');
+  assert.equal(m4Asset.reasons.some(text => /粗定位证据|Luna/.test(text)), false,
+    `面向用户的原因不应暴露底层术语: ${m4Asset.reasons.join('；')}`);
+  assert.equal(m4Asset.canUseFullClip, true);
+
+  // 一键/批量「使用全片」：无需打开弹窗即可直接将待处理素材设为全片就绪。
+  const fullClipResult = await saveFormulaFullClipRanges(db, 'p', batch, {
+    assetIds: [startAsset, coarseAsset],
+  });
+  assert.deepEqual(fullClipResult.updatedAssetIds.sort(), [startAsset, coarseAsset].sort());
+  assert.equal(fullClipResult.skipped.length, 0);
+  const afterFullClip = readFormulaMaterialReadiness(db, 'p', batch);
+  assert.equal(afterFullClip.assets.find(asset => asset.assetId === startAsset)?.ready, true);
+  assert.equal(afterFullClip.assets.find(asset => asset.assetId === coarseAsset)?.ready, true);
+  assert.equal(afterFullClip.counts.pending, view.counts.pending - 2);
+  console.log('material readiness: batch counts, per-binding classification, scope, plain labels and full-clip passed');
 } finally {
   db.close();
   fs.rmSync(root, { recursive: true, force: true });

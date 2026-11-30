@@ -32,12 +32,12 @@ export interface CleanedSourceSpeech extends SchedulingSpeech {
   removedAll: boolean;
 }
 
-const COUNTDOWN = /^(三二一|一二三|321|123|二一|21)(开始|走|开|来|zou|go|start)?/i;
-const CLAPPER = /^(OK|好|好的|可以|行|停|来|看|开始|准备|预备|走|zou|go|start)$/i;
+const COUNTDOWN = /^(?:好|好的)?(三二一|一二三|321|123|二一|21)(开始|走|开|来|zou|go|start)?/i;
+const CLAPPER = /^(OK|好|好的|可以|行|停|停机|来|看|开始|准备|预备|走|zou|go|start|cut|卡|卡了|咔|咔了|哦)$/i;
 /** 倒数后单独成句的「开」也是口令。 */
 const POST_COUNTDOWN_CLAPPER = /^开$/;
 /** 结尾口令可以由多个词连写成一句；不把「看」算进去，避免误剪「好看」。 */
-const CLAPPER_PHRASE_PARTS = ['start', 'OK', '好的', '可以', '开始', '准备', '预备', '停', '来', '好', '行', '走', 'zou', 'go']
+const CLAPPER_PHRASE_PARTS = ['start', 'cut', 'OK', '好的', '可以', '开始', '准备', '预备', '停机', '卡了', '咔了', '停', '来', '好', '行', '走', 'zou', 'go', '卡', '咔', '哦']
   .sort((left, right) => right.length - left.length);
 const PUNCTUATION = /[\p{P}\p{S}\s]/u;
 const WORD_CHAR = /[\p{L}\p{N}]/u;

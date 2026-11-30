@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
 import { assertFormulaApiReady } from '@/lib/live-mixcut/formula/runtime-readiness';
-import { readFormulaAssetRanges, saveFormulaAssetRanges } from '@/lib/live-mixcut/formula/asset-ranges';
+import { readFormulaAssetRanges, saveFormulaAssetRanges, saveFormulaFullClipRanges } from '@/lib/live-mixcut/formula/asset-ranges';
 import { BatchDomainError } from '@/lib/live-mixcut/errors';
 import { BATCH_NO_STORE_HEADERS, batchRouteErrorResponse } from '../../../response';
 
@@ -50,4 +50,21 @@ export async function PUT(request: NextRequest, route: { params: Promise<{ id: s
     const view = await saveFormulaAssetRanges(db, projectId, id, { ...body, signal: request.signal });
     return NextResponse.json(view, { headers: BATCH_NO_STORE_HEADERS });
   } catch (error) { return batchRouteErrorResponse(error, 'formula_ranges_save_failed', '可用区间未保存，请重试'); }
+}
+
+export async function POST(request: NextRequest, route: { params: Promise<{ id: string }> }) {
+  try {
+    const { db, id, projectId } = await context(request, route.params);
+    let body: { action?: unknown; assetIds?: unknown };
+    try { body = await request.json() as { action?: unknown; assetIds?: unknown }; }
+    catch { throw new BatchDomainError('invalid_input', '请求格式不正确'); }
+    if (!body || typeof body !== 'object' || Array.isArray(body) || body.action !== 'use_full_clip') {
+      throw new BatchDomainError('invalid_input', '不支持的片段操作');
+    }
+    const result = await saveFormulaFullClipRanges(db, projectId, id, {
+      assetIds: body.assetIds,
+      signal: request.signal,
+    });
+    return NextResponse.json(result, { headers: BATCH_NO_STORE_HEADERS });
+  } catch (error) { return batchRouteErrorResponse(error, 'formula_full_clip_save_failed', '设为使用全片失败，请重试'); }
 }

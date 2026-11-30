@@ -5,10 +5,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormulaMaterialNoteItem } from '@/lib/live-mixcut/formula/material-notes';
 import type { FormulaMaterialViewItem } from '@/lib/live-mixcut/formula/material-view';
 import {
+  formatBoundaryRange,
+  formatBoundarySeconds,
   formulaBoundaryEdgeLabel,
   formulaBoundaryGapMessages,
   formulaBoundaryHeadline,
+  formulaBoundaryUserSummary,
   formulaBoundaryVersionLabel,
+  humanizeBoundaryDetail,
+  humanizeBoundaryDetails,
 } from '@/lib/live-mixcut/formula/material-boundary-presentation';
 import type {
   FormulaMaterialDetailsInput,
@@ -43,7 +48,7 @@ function joinList(values: readonly string[]): string {
 }
 
 function rangeText(range: { startUs: number; endUs: number } | null | undefined): string {
-  return range ? `${seconds(range.startUs)} – ${seconds(range.endUs)} 秒` : '未完成';
+  return formatBoundaryRange(range, ' – ');
 }
 
 function samePlatforms(left: readonly ViralPlatform[], right: readonly ViralPlatform[]): boolean {
@@ -192,7 +197,7 @@ export default function FormulaMaterialDetailsDialog({
 
   const selectedSource = currentItem.sources.find(source => source.bindingId === bindingId) ?? currentItem.sources[0];
   const boundary = currentItem.automaticBoundary ?? currentItem.analysis?.boundary ?? null;
-  const boundaryVersion = currentItem.analysis?.boundaryVersion ?? null;
+  const boundaryVersion = currentItem.analysis?.boundaryVersion ?? (boundary?.automaticFacts ? 'luna_boundary_facts' : null);
   const boundaryIssues = currentItem.analysis?.boundaryIssues ?? [];
   const automaticFacts = boundary?.automaticFacts ?? null;
   const manualCurrent = currentItem.rangeStatus === 'current';
@@ -222,6 +227,30 @@ export default function FormulaMaterialDetailsDialog({
     manualStatus: currentItem.rangeStatus,
     manualIssue: currentItem.manualRangeIssue,
   });
+  const manualRange = manualCurrent && currentItem.range?.ranges[0]
+    ? { startUs: currentItem.range.ranges[0].inUs, endUs: currentItem.range.ranges[0].outUs }
+    : null;
+  const usableRange = currentItem.usableInUs !== null && currentItem.usableOutUs !== null
+    ? { startUs: currentItem.usableInUs, endUs: currentItem.usableOutUs }
+    : null;
+  const boundarySummary = formulaBoundaryUserSummary({
+    boundary,
+    version: boundaryVersion,
+    issues: boundaryIssues,
+    analysisPresent: Boolean(currentItem.analysis),
+    analysisLegacy: Boolean(currentItem.analysis?.legacy),
+    manualStatus: currentItem.rangeStatus,
+    manualRange,
+    usableRange,
+  });
+  const boundaryNotes = humanizeBoundaryDetails(boundary?.corrections ?? [])
+    .filter(noteText => !boundaryGaps.includes(noteText));
+  const startReasonText = boundary?.evidence.startReason
+    ? humanizeBoundaryDetail(boundary.evidence.startReason)
+    : null;
+  const endReasonText = boundary?.evidence.endReason
+    ? humanizeBoundaryDetail(boundary.evidence.endReason)
+    : null;
   const actionRange = action && (action.doneUs ?? action.endUs) > action.startUs
     ? { inUs: action.startUs, outUs: action.doneUs ?? action.endUs } : null;
   const speechRange = noteRange(note);
@@ -257,7 +286,7 @@ export default function FormulaMaterialDetailsDialog({
     cuts(speechRange) ? '所选片段可能截掉已识别的原声，请试听确认。' : '',
   ].filter(Boolean);
 
-  const analysisGap = [...boundaryGaps];
+  const analysisGap = humanizeBoundaryDetails([...boundaryGaps]);
   if (currentItem.voiceType !== 'no' && !note.speech) {
     analysisGap.push('这段素材还没有原声检查结果；保存类型不会启动转写，关闭后可用「分析素材」补齐');
   } else if (currentItem.voiceType !== 'no' && note.speech?.status !== 'transcribed') {
@@ -265,6 +294,58 @@ export default function FormulaMaterialDetailsDialog({
   }
   if (!speechReference && currentItem.folders.includes('speech_opening')) {
     analysisGap.push('放进「口播开头」只表示用途，不会制造原声；没有清洗后的实际人声时不会生成原声引用');
+  }
+
+  const canUseFullClip = !readOnly && durationUs !== null && durationUs > 0
+    && Math.floor(durationUs * FINAL_EDIT_FPS / 1_000_000) >= Math.ceil(0.5 * FINAL_EDIT_FPS);
+  const alreadyFullClipManual = manualCurrent && manualRange !== null && durationUs !== null
+    && manualRange.startUs === 0 && manualRange.endUs === durationUs;
+
+  async function saveFullClip() {
+    if (busy || !canUseFullClip || durationUs === null) return;
+    setBusy(true);
+    setError('');
+    setPhase('saving');
+    try {
+      const response = await fetch(
+        `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/material-details?projectId=${encodeURIComponent(projectId)}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            assetId: currentItem.assetId,
+            range: {
+              expectedRevision: currentItem.range?.revision ?? 0,
+              inUs: 0,
+              outUs: durationUs,
+            },
+          } satisfies FormulaMaterialDetailsInput),
+        },
+      );
+      const body = await response.json() as PreparedSave & { code?: string; message?: string };
+      if (!response.ok) {
+        const conflict = response.status === 409 && body.code === 'conflict'
+          && !body.message?.includes('冻结');
+        setPhase(conflict ? 'conflict' : 'error');
+        setError(body.message || '未能设为使用全片，请重试');
+        return;
+      }
+      const nextItem = body.view.items.find(candidate => candidate.assetId === currentItem.assetId);
+      if (!nextItem) throw new Error('已保存，但刷新素材资料时没有找到这条素材');
+      onSaved(body.change, nextItem);
+      setStart(seconds(0));
+      setEnd(seconds(durationUs));
+      setSavedItem(nextItem);
+      setPhase('idle');
+      setError('');
+      setSavedNotice('已设为使用全片，预览和成片都会保留整段画面');
+      void refreshProxyState();
+    } catch (saveError) {
+      setPhase('error');
+      setError(saveError instanceof Error ? saveError.message : '未能设为使用全片，请重试');
+    } finally {
+      setBusy(false);
+    }
   }
 
   function chooseBinding(next: string) {
@@ -425,8 +506,8 @@ export default function FormulaMaterialDetailsDialog({
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 id="material-range-title" className="text-sm font-semibold text-ink">有效片段</h3>
             <p className="text-xs text-ink-secondary">
-              {manualCurrent ? `人工片段版本 ${currentItem.range?.revision}` : `当前：${boundaryLabel}`}
-              {durationUs !== null ? ` · 原片 ${seconds(durationUs)} 秒` : ''}
+              {manualCurrent ? `人工设定 · 第 ${currentItem.range?.revision} 版` : `当前：${boundaryLabel}`}
+              {durationUs !== null ? ` · 原片 ${formatBoundarySeconds(durationUs)} 秒` : ''}
             </p>
           </div>
           {currentItem.manualRangeIssue && <p role="note" data-testid="material-manual-range-issue"
@@ -446,10 +527,18 @@ export default function FormulaMaterialDetailsDialog({
             className="rounded-lg border border-fail/30 bg-fail/5 p-3 text-xs leading-5 text-fail">
             原片和代理都不可读，素材盘可能已拔出。已保存的范围仍保留，可提交拔盘前调好的草稿；正式生成需等原片恢复。
           </p>}
-          <button type="button" className="btn-secondary text-xs" data-testid="material-proxy-refresh"
-            disabled={busy} onClick={() => { void refreshProxyState(); }}>
-            重新检查预览来源
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className="btn-secondary text-xs" data-testid="material-proxy-refresh"
+              disabled={busy} onClick={() => { void refreshProxyState(); }}>
+              重新检查预览来源
+            </button>
+            {canUseFullClip && !alreadyFullClipManual && (
+              <button type="button" className="btn-secondary text-xs" data-testid="material-details-use-full-clip"
+                disabled={busy} onClick={() => void saveFullClip()}>
+                使用全片（0 – {formatBoundarySeconds(durationUs)} 秒）
+              </button>
+            )}
+          </div>
           {proxyStateLoaded
             ? <MaterialRangeEditor projectId={projectId} assetId={currentItem.assetId} start={start} end={end}
               sourceLabel={proxyState?.proxyReadable && !proxyState.originalOnline ? '代理预览 · 原片离线'
@@ -466,72 +555,111 @@ export default function FormulaMaterialDetailsDialog({
             className="rounded-lg border border-warn/30 bg-warn/5 p-3 text-xs leading-5 text-warn">
             {rangeWarnings.join(' ')} 人工设置优先，可以直接保存。
           </p>}
-          <div className="grid gap-2 rounded-lg bg-surface-subtle p-2 text-xs leading-5 text-ink-secondary sm:grid-cols-2">
-            <p className="sm:col-span-2" data-testid="material-details-boundary-status">{boundaryLabel}</p>
-            <p data-testid="material-details-boundary-version">
-              来源版本：{manualCurrent ? '人工范围（当前生效）' : formulaBoundaryVersionLabel(boundaryVersion)}
+          <div
+            data-testid="material-details-boundary-summary"
+            className={`rounded-lg border p-3 text-xs leading-5 ${
+              boundarySummary.tone === 'ok'
+                ? 'border-ok/30 bg-ok/5 text-ink'
+                : boundarySummary.tone === 'warn'
+                  ? 'border-warn/30 bg-warn/5 text-warn'
+                  : 'border-hairline bg-surface-subtle text-ink'
+            }`}>
+            <p className="font-medium">{boundarySummary.title}</p>
+            <p className={`mt-0.5 ${boundarySummary.tone === 'warn' ? 'text-warn' : 'text-ink-secondary'}`}>
+              {boundarySummary.subtitle}
             </p>
-            <p data-testid="material-details-boundary-audio-status">
-              {boundary ? videoBoundaryAudioLabel(boundary) : '没有持久化声音边界事实'}
-            </p>
-            <p data-testid="material-details-boundary-start-source">
-              起点来源：{manualCurrent ? formulaBoundaryEdgeLabel(null, true)
-                : formulaBoundaryEdgeLabel(automaticFacts?.edges.start)}
-            </p>
-            <p data-testid="material-details-boundary-end-source">
-              终点来源：{manualCurrent ? formulaBoundaryEdgeLabel(null, true)
-                : formulaBoundaryEdgeLabel(automaticFacts?.edges.end)}
-            </p>
-            {manualCurrent && currentItem.range?.ranges[0] && <p className="sm:col-span-2" data-testid="material-manual-range">
-              人工决策：{rangeText({ startUs: currentItem.range.ranges[0].inUs, endUs: currentItem.range.ranges[0].outUs })}
-              {currentItem.usableInUs !== null && currentItem.usableOutUs !== null
-                && <> · 完整帧取用：{rangeText({ startUs: currentItem.usableInUs, endUs: currentItem.usableOutUs })}</>}
-            </p>}
-            {automaticFacts && <>
-              <p data-testid="material-details-boundary-reviewed-range">复核前：{rangeText(automaticFacts.reviewedRangeUs)}</p>
-              <p data-testid="material-details-boundary-final-range">精确决策：{rangeText(automaticFacts.finalRangeUs)}</p>
-              <p className="sm:col-span-2" data-testid="material-details-boundary-render-range">
-                完整帧取用：{rangeText(automaticFacts.renderRangeUs)}
-              </p>
-            </>}
-            {boundaryGaps.length > 0 && <p className="sm:col-span-2" data-testid="material-details-boundary-pending-reasons">
-              {boundaryGaps.join('；')}
-            </p>}
-            {boundary?.evidence.startReason && <p className="sm:col-span-2">起点依据：{boundary.evidence.startReason}</p>}
-            {boundary?.evidence.endReason && <p className="sm:col-span-2">终点依据：{boundary.evidence.endReason}</p>}
-            {item.analysis?.frameCoverage && <p className="sm:col-span-2" data-testid="material-frame-coverage">
-              全片抽帧：{frameCoverageText(item.analysis.frameCoverage)}
-            </p>}
-            <p>动作打点：{actionRange ? `${seconds(actionRange.inUs)} – ${seconds(actionRange.outUs)} 秒` : '没有可用动作打点'}</p>
-            <p>原声清洗：{speechRange ? `${seconds(speechRange.inUs)} – ${seconds(speechRange.outUs)} 秒` : '没有已识别的清洗区间'}</p>
-            {boundary?.corrections.length ? <p className="sm:col-span-2">{boundary.corrections.join("；")}</p> : null}
-            {boundary?.review && <>
-              <p className="sm:col-span-2" data-testid="material-boundary-review">
-                复核：{boundary.review.status === 'reviewed' ? '已复核'
-                  : boundary.review.status === 'uncertain' ? '复核无法确定' : '复核失败'}
-                {' · '}{boundary.review.audio.used
-                  ? `使用声音证据（首尾 ${boundary.review.audio.cueCount} 个词）` : '未使用声音证据'}
-              </p>
-              <p className="sm:col-span-2">复核前：{boundary.review.before.startUs !== null && boundary.review.before.endUs !== null
-                ? `${seconds(boundary.review.before.startUs)} – ${seconds(boundary.review.before.endUs)} 秒` : '未完成'}
-                {' → '}复核后：{boundary.review.after
-                  ? boundary.review.after.startUs !== null && boundary.review.after.endUs !== null
-                    ? `${seconds(boundary.review.after.startUs)} – ${seconds(boundary.review.after.endUs)} 秒`
-                    : '未完成'
-                  : boundary.review.status === 'failed' ? '维持初步边界（未复核）' : '未完成'}</p>
-              {boundary.review.evidence.startReason && <p className="sm:col-span-2">复核起点：{boundary.review.evidence.startReason}</p>}
-              {boundary.review.evidence.endReason && <p className="sm:col-span-2">复核终点：{boundary.review.evidence.endReason}</p>}
-              {boundary.review.reason && <p className="sm:col-span-2">复核依据：{boundary.review.reason}</p>}
-              {boundary.review.request?.coverage && <p className="sm:col-span-2" data-testid="material-review-coverage">
-                复核抽帧：{frameCoverageText(boundary.review.request.coverage)}
-              </p>}
-              {boundary.review.status === 'failed' && boundary.review.message
-                && <p className="sm:col-span-2">复核失败：{boundary.review.message}</p>}
-            </>}
-            {boundary?.status === 'incomplete' && boundary.corrections.length > 0 && <p className="sm:col-span-2 text-warn">
-              未完成原因：{boundary.corrections.join('；')}
-            </p>}
           </div>
+          <details className="rounded-lg border border-hairline bg-surface-subtle text-xs leading-5 text-ink-secondary"
+            data-testid="material-details-boundary-details">
+            <summary className="flex cursor-pointer select-none items-center justify-between gap-2 px-3 py-2 font-medium text-ink-secondary">
+              <span>查看分析详情</span>
+              <span className="font-normal text-ink-tertiary">
+                {manualCurrent ? '含历史自动分析记录' : '边界来源与复核记录'}
+              </span>
+            </summary>
+            <div className="grid gap-2 border-t border-hairline p-3 sm:grid-cols-2">
+              <p className="sm:col-span-2" data-testid="material-details-boundary-status">{boundaryLabel}</p>
+              <p data-testid="material-details-boundary-version">
+                来源版本：{manualCurrent ? '人工范围（当前生效）' : formulaBoundaryVersionLabel(boundaryVersion)}
+              </p>
+              <p data-testid="material-details-boundary-audio-status">
+                {boundary ? videoBoundaryAudioLabel(boundary) : '没有持久化声音边界事实'}
+              </p>
+              <p data-testid="material-details-boundary-start-source">
+                起点来源：{manualCurrent ? formulaBoundaryEdgeLabel(null, true)
+                  : formulaBoundaryEdgeLabel(automaticFacts?.edges.start)}
+              </p>
+              <p data-testid="material-details-boundary-end-source">
+                终点来源：{manualCurrent ? formulaBoundaryEdgeLabel(null, true)
+                  : formulaBoundaryEdgeLabel(automaticFacts?.edges.end)}
+              </p>
+              {manualRange && <p className="sm:col-span-2" data-testid="material-manual-range">
+                人工决策：{rangeText(manualRange)}
+                {usableRange && (formatBoundarySeconds(manualRange.startUs) !== formatBoundarySeconds(usableRange.startUs)
+                  || formatBoundarySeconds(manualRange.endUs) !== formatBoundarySeconds(usableRange.endUs))
+                  && <> · 完整帧取用：{rangeText(usableRange)}</>}
+              </p>}
+              {manualCurrent && (automaticFacts || boundary) && (
+                <p className="mt-1 border-t border-hairline pt-2 font-medium text-ink-tertiary sm:col-span-2">
+                  历史自动分析记录（当前未生效，仅供参考）
+                </p>
+              )}
+              {automaticFacts && <>
+                <p data-testid="material-details-boundary-reviewed-range">复核前：{rangeText(automaticFacts.reviewedRangeUs)}</p>
+                <p data-testid="material-details-boundary-final-range">精确决策：{rangeText(automaticFacts.finalRangeUs)}</p>
+                <p className="sm:col-span-2" data-testid="material-details-boundary-render-range">
+                  {manualCurrent ? '自动完整帧取用' : '完整帧取用'}：{rangeText(automaticFacts.renderRangeUs)}
+                </p>
+              </>}
+              {boundaryGaps.length > 0 && <p className="sm:col-span-2 text-warn" data-testid="material-details-boundary-pending-reasons">
+                {boundaryGaps.join('；')}
+              </p>}
+              {startReasonText && <p className="sm:col-span-2">
+                {manualCurrent ? '自动起点记录' : '起点依据'}：{startReasonText}
+              </p>}
+              {endReasonText && <p className="sm:col-span-2">
+                {manualCurrent ? '自动终点记录' : '终点依据'}：{endReasonText}
+              </p>}
+              {item.analysis?.frameCoverage && <p className="sm:col-span-2" data-testid="material-frame-coverage">
+                全片抽帧：{frameCoverageText(item.analysis.frameCoverage)}
+              </p>}
+              <p>动作打点：{actionRange ? `${formatBoundarySeconds(actionRange.inUs)} – ${formatBoundarySeconds(actionRange.outUs)} 秒` : '没有可用动作打点'}</p>
+              <p>原声清洗：{speechRange ? `${formatBoundarySeconds(speechRange.inUs)} – ${formatBoundarySeconds(speechRange.outUs)} 秒` : '没有已识别的清洗区间'}</p>
+              {boundary?.review && <>
+                <p className="sm:col-span-2" data-testid="material-boundary-review">
+                  复核：{boundary.review.status === 'reviewed' ? '已复核'
+                    : boundary.review.status === 'uncertain' ? '复核无法确定' : '复核失败'}
+                  {' · '}{boundary.review.audio.used
+                    ? `使用声音证据（首尾 ${boundary.review.audio.cueCount} 个词）` : '未使用声音证据'}
+                </p>
+                <p className="sm:col-span-2">复核前：{boundary.review.before.startUs !== null && boundary.review.before.endUs !== null
+                  ? `${formatBoundarySeconds(boundary.review.before.startUs)} – ${formatBoundarySeconds(boundary.review.before.endUs)} 秒` : '未完成'}
+                  {' → '}复核后：{boundary.review.after
+                    ? boundary.review.after.startUs !== null && boundary.review.after.endUs !== null
+                      ? `${formatBoundarySeconds(boundary.review.after.startUs)} – ${formatBoundarySeconds(boundary.review.after.endUs)} 秒`
+                      : '未完成'
+                    : boundary.review.status === 'failed' ? '维持初步边界（未复核）' : '未完成'}</p>
+                {boundary.review.evidence.startReason && <p className="sm:col-span-2">复核起点：{humanizeBoundaryDetail(boundary.review.evidence.startReason)}</p>}
+                {boundary.review.evidence.endReason && <p className="sm:col-span-2">复核终点：{humanizeBoundaryDetail(boundary.review.evidence.endReason)}</p>}
+                {boundary.review.reason && <p className="sm:col-span-2">复核依据：{humanizeBoundaryDetail(boundary.review.reason)}</p>}
+                {boundary.review.request?.coverage && <p className="sm:col-span-2" data-testid="material-review-coverage">
+                  复核抽帧：{frameCoverageText(boundary.review.request.coverage)}
+                </p>}
+                {boundary.review.status === 'failed' && boundary.review.message
+                  && <p className="sm:col-span-2">复核失败：{boundary.review.message}</p>}
+              </>}
+              {boundaryNotes.length > 0 && (
+                <div className={`sm:col-span-2 ${!manualCurrent && boundary?.status === 'incomplete' ? 'text-warn' : 'text-ink-tertiary'}`}>
+                  <p className="font-medium">
+                    {manualCurrent ? '历史自动记录说明：' : boundary?.status === 'incomplete' ? '未完成原因：' : '分析补充说明：'}
+                  </p>
+                  <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                    {boundaryNotes.map((entry, index) => <li key={index}>{entry}</li>)}
+                  </ul>
+                </div>
+              )}
+            </div>
+          </details>
           <p className="text-xs leading-5 text-ink-tertiary">
             人工设置优先于自动裁剪、动作和原声建议。片段须在原片时长内，并至少保留约 0.52 秒。
           </p>
@@ -600,7 +728,7 @@ export default function FormulaMaterialDetailsDialog({
             <div>
               <p className="font-medium text-ink">可用原声范围</p>
               <p data-testid="material-speech-range">
-                {speechReference ? `${seconds(speechReference.inUs)} – ${seconds(speechReference.outUs)} 秒` : '没有可用范围'}
+                {speechReference ? `${formatBoundarySeconds(speechReference.inUs)} – ${formatBoundarySeconds(speechReference.outUs)} 秒` : '没有可用范围'}
               </p>
               <p className="text-ink-tertiary">沿用开头倒数、结尾口令清洗后的实际说话边界。</p>
             </div>

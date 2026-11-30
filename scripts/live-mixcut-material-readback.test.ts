@@ -39,7 +39,9 @@ try {
   const { BatchDomainError } = await import('../lib/live-mixcut/errors.ts');
   const { saveFormulaLunaBindingDecision } = await import('../lib/live-mixcut/formula/material-luna-boundary-store.ts');
   const {
+    formatBoundarySeconds,
     formulaBoundaryEdgeLabel, formulaBoundaryGapMessages, formulaBoundaryHeadline,
+    formulaBoundaryUserSummary, humanizeBoundaryDetails,
   } = await import('../lib/live-mixcut/formula/material-boundary-presentation.ts');
   const { VIDEO_BOUNDARY_ANALYSIS_METHOD } = await import('../lib/media-core/adapters/video-analysis.ts');
   const {
@@ -301,9 +303,9 @@ try {
     { startUs: 1_000_000, endUs: 6_520_000 });
   assert.equal(s02View.analysis?.boundaryVersion, 'luna_boundary_facts');
   assert.equal(formulaBoundaryEdgeLabel(s02View.automaticBoundary?.automaticFacts?.edges.start),
-    'Luna 复核后内缩 · 已确定');
+    'AI 画面判断 · 已确定');
   assert.equal(formulaBoundaryEdgeLabel(s02View.automaticBoundary?.automaticFacts?.edges.end),
-    'Luna 复核后内缩 · 已确定');
+    'AI 画面判断 · 已确定');
   assert.equal(formulaBoundaryHeadline({
     boundary: s02View.automaticBoundary ?? null,
     version: s02View.analysis?.boundaryVersion ?? null,
@@ -465,6 +467,43 @@ try {
     '人工范围修订后，旧的自动建议明确失效而非冒充当前结果');
   assert.deepEqual([metadataView.usableInUs, metadataView.usableOutUs], [1_200_000, 6_400_000],
     '人工范围仍优先于已失效的自动建议');
+  assert.equal(formulaBoundaryHeadline({
+    boundary: metadataView.automaticBoundary ?? null,
+    version: metadataView.analysis?.boundaryVersion ?? null,
+    issues: metadataView.analysis?.boundaryIssues ?? [],
+    analysisPresent: true,
+    analysisLegacy: false,
+    manualStatus: metadataView.rangeStatus,
+  }), '人工有效片段已生效', '人工已生效时标题不再附带“自动建议：边界待补证据”');
+  const manualSummary = formulaBoundaryUserSummary({
+    boundary: metadataView.automaticBoundary ?? null,
+    version: metadataView.analysis?.boundaryVersion ?? null,
+    issues: metadataView.analysis?.boundaryIssues ?? [],
+    analysisPresent: true,
+    analysisLegacy: false,
+    manualStatus: metadataView.rangeStatus,
+    manualRange: { startUs: 1_200_000, endUs: 6_400_000 },
+    usableRange: { startUs: 1_200_000, endUs: 6_400_000 },
+  });
+  assert.equal(manualSummary.tone, 'ok');
+  assert.equal(manualSummary.title, '当前按人工设定生效：1.2 – 6.4 秒');
+  assert.equal(formatBoundarySeconds(8_553_333), '8.55');
+  assert.equal(formatBoundarySeconds(1_940_000), '1.94');
+  const humanized = humanizeBoundaryDetails([
+    '模型端点未给出可精确到帧的数值；已按明确观察到的 formal 状态终点保守取 8.303s，原始响应保留',
+    '模型粗定位状态为 uncertain，范围仅作为临时候选；必须由入点/出点复核决定最终边界',
+    '自动边界事实状态为 needs_evidence',
+    '入点复核未完成',
+    '口播身份已变化，需要重新计算 Luna 边界',
+    '人工有效片段修订已变化，需要重新计算',
+    '入点复核未完成',
+  ]);
+  assert.equal(humanized.some(line => /\b(formal|uncertain|needs_evidence)\b/.test(line)), false,
+    '面向用户的边界说明不应裸露英文内部状态名');
+  assert.equal(humanized.includes('开头还没定好'), true);
+  assert.equal(humanized.includes('自动识别没能定出完整开头和结尾'), false,
+    '已有更具体原因时省略笼统的兜底状态提示');
+  assert.equal(new Set(humanized).size, humanized.length, '说明列表去重');
 
   const changesBeforeReads = (db.prepare('SELECT total_changes() AS changes').get() as { changes: number }).changes;
   const actualFetch = globalThis.fetch;

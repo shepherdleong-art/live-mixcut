@@ -19,6 +19,9 @@ import {
   type LunaStageCacheIdentity,
 } from '../lib/media-core/luna-boundary/contracts.ts';
 import { LUNA_MOTION_METHOD } from '../lib/media-core/luna-boundary/motion.ts';
+import { COMBINED_VISUAL_BOUNDARY_METHOD } from '../lib/media-core/effective-boundary-policy.ts';
+import type { VideoContentModel } from '../lib/media-core/adapters/video-analysis.ts';
+import { FORMULA_MATERIAL_FOLDER_METHOD } from '../lib/live-mixcut/formula/material-folders.ts';
 import type {
   LunaBoundaryStages,
   LunaCoarseStageInput,
@@ -373,32 +376,101 @@ try {
   const { readFormulaMaterialNotes, organizeFormulaMaterialNotes } = await import('../lib/live-mixcut/formula/material-notes.ts');
   const { VIDEO_BOUNDARY_ANALYSIS_METHOD } = await import('../lib/media-core/adapters/video-analysis.ts');
   const calls: StageCalls = { analyze: 0, prepare: 0, coarse: 0, head: 0, tail: 0 };
+  const visualObservation = () => ({
+    method: VIDEO_BOUNDARY_ANALYSIS_METHOD,
+    durationUs: 3 * US,
+    summary: '绿色产品展示',
+    sellingPoints: [],
+    semanticTags: [],
+    usableRanges: [],
+    qualityIssues: [],
+    coverFrameTimesUs: [],
+    scenes: [{ startUs: 0, endUs: 3 * US, description: '绿色产品展示', labels: [], qualityScore: 1 }],
+    speechObservation: { onCamera: 'no' as const, reason: '没有对镜说话' },
+    folders: [],
+    foldersMethod: 'material-folders/1',
+  });
   const model = {
     id: 'luna-fixture',
     name: 'Luna fixture',
     model: 'GPT-5-6-Luna-Standard',
     async analyze() {
       calls.analyze += 1;
-      return {
-        method: VIDEO_BOUNDARY_ANALYSIS_METHOD,
-        durationUs: 3 * US,
-        summary: '绿色产品展示',
-        sellingPoints: [],
-        semanticTags: [],
-        usableRanges: [],
-        qualityIssues: [],
-        coverFrameTimesUs: [],
-        scenes: [{ startUs: 0, endUs: 3 * US, description: '绿色产品展示', labels: [], qualityScore: 1 }],
-        speechObservation: { onCamera: 'no' as const, reason: '没有对镜说话' },
-        folders: [],
-        foldersMethod: 'material-folders/1',
-      };
+      return visualObservation();
     },
     async classify() {
       return { folders: [], reason: 'fixture 沿用已有画面观察' };
     },
   };
   const stages = fakeStages(calls);
+  const combinedCases = [
+    { name: '两端清楚', color: 'gold', head: 0, tail: 0, continuous: true, status: 'complete' },
+    { name: '仅入点待核', color: 'lavender', head: 1, tail: 0, continuous: true, status: 'complete' },
+    { name: '仅出点待核', color: 'orchid', head: 0, tail: 1, continuous: true, status: 'complete' },
+    { name: '中间有废片', color: 'plum', head: 0, tail: 0, continuous: false, status: 'needs_manual' },
+    { name: '连续性未知', color: 'tan', head: 0, tail: 0, continuous: null, status: 'needs_evidence' },
+  ] as const;
+  for (const [index, test] of combinedCases.entries()) {
+    const batchId = fixture.createBatch(test.name);
+    await fixture.addVideo(batchId, `P${90 + index}_${test.name}.mp4`, test.color);
+    const combinedCalls: StageCalls = { analyze: 0, prepare: 0, coarse: 0, head: 0, tail: 0 };
+    const combinedModel: VideoContentModel = {
+      ...model,
+      async analyze(input) {
+        assert.equal(input.combinedBoundary, true);
+        combinedCalls.analyze += 1;
+        return {
+          ...visualObservation(),
+          folders: ['hook_opening'],
+          foldersMethod: FORMULA_MATERIAL_FOLDER_METHOD,
+          combinedBoundary: {
+            method: COMBINED_VISUAL_BOUNDARY_METHOD,
+            continuous: test.continuous,
+            start: { timeUs: 0, certainty: test.head ? 'uncertain' : 'clear', reason: '第一帧已开始展示' },
+            end: { timeUs: test.head ? 2_800_000 : 3 * US, certainty: test.tail ? 'uncertain' : 'clear', reason: '展示结束' },
+          },
+        };
+      },
+      async classify() { assert.fail('the first visual reply already includes folders'); },
+    };
+    const combinedStages = fakeStages(combinedCalls);
+    const analyzeCombined = (selectedStages = combinedStages) => organizeFormulaMaterialNotes(db, 'p', batchId, {
+      expectedRevision: readFormulaMaterialNotes(db, 'p', batchId).revision,
+      lunaBoundary: { stages: selectedStages },
+    }, combinedModel);
+    if (test.head) {
+      const partial = await analyzeCombined({
+        ...combinedStages,
+        async prepareVideo() { throw new Error('fixture 复核准备失败'); },
+      });
+      const partialFacts = partial.items[0].analysis?.boundary?.automaticFacts;
+      assert.equal(partialFacts?.status, 'needs_evidence');
+      assert.match(partialFacts.startReview.message ?? '', /复核准备失败/);
+      assert.equal(partialFacts.endReview.reference?.kind, 'visual_analysis');
+    }
+    const result = await analyzeCombined();
+    const item = result.items[0];
+    const facts = item.analysis?.boundary?.automaticFacts;
+    assert.equal(facts?.status, test.status, JSON.stringify(facts ?? result.run?.errors));
+    assert.equal(facts.coarseLocation.reference?.kind, 'visual_analysis');
+    if (test.status === 'complete') {
+      const out = test.head ? 1_800_000 : 2 * US;
+      assert.deepEqual([item.analysis?.usableInUs, item.analysis?.usableOutUs], [US, out]);
+      assert.equal(facts.startReview.reference?.kind, test.head ? 'start_review' : 'visual_analysis');
+      assert.equal(facts.endReview.reference?.kind, test.tail ? 'end_review' : 'visual_analysis');
+    } else {
+      assert.equal(facts.renderRangeUs, null);
+      assert.ok(facts.pendingReasons.length);
+    }
+    assert.deepEqual(item.folders, ['hook_opening']);
+    assert.equal(result.run?.progress.boundary.coarse.total, 0);
+    assert.deepEqual(combinedCalls, { analyze: 1, coarse: 0, prepare: test.head + test.tail,
+      head: test.head, tail: test.tail });
+    const repeated = await analyzeCombined();
+    assert.equal(repeated.items[0].analysis?.boundary?.automaticFacts?.status, test.status);
+    assert.deepEqual(combinedCalls, { analyze: 1, coarse: 0, prepare: test.head + test.tail,
+      head: test.head, tail: test.tail });
+  }
   const reviewsEntered = new Set<LunaEndpointStageInput['edge']>();
   const firstReviewEntered = Promise.withResolvers<void>();
   const bothReviewsEntered = Promise.withResolvers<void>();

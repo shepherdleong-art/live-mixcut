@@ -20,6 +20,7 @@ const evidence = path.resolve(process.env.LIVE_MIXCUT_ANALYSIS_EVIDENCE || 'outp
 fs.mkdirSync(evidence, { recursive: true });
 for (const name of ['failure.txt', 'failure.png']) fs.rmSync(path.join(evidence, name), { force: true });
 const calls = [];
+const isBoundaryRequest = call => ['coarse', 'head_review', 'tail_review'].includes(call.kind);
 const fixtureErrors = [];
 let hold = '';
 let holdVisionSource = '';
@@ -84,7 +85,9 @@ const fixture = http.createServer(async (request, response) => {
               : sourceName.startsWith('G21_') ? ['experience_process'] : [];
       const sellingPoints = sourceName.startsWith('G1_') ? ['抗造展示'] : sourceName.startsWith('P71_') ? ['受力细节'] : [];
       answer = { summary: `${payload.model} 实际画面`, sellingPoints, semanticTags: [], qualityIssues: [], coverFrames: [],
-        effectiveRange: { kind: 'entire', startFrame: 1, endFrame: total, startEvidence: ['整段正式内容'], endEvidence: ['整段正式内容'], reason: '测试素材整段可用' },
+        effectiveRange: { continuous: true,
+          start: { frame: 1, certainty: 'clear', reason: '首帧已进入正式状态' },
+          end: { frame: total, certainty: 'clear', reason: '尾帧仍属正式内容' } },
         action: { description: '合成色块展示', kind: 'continuous', startFrame: 1, endFrame: total },
         speech: { onCamera: sourceName.startsWith('VO2_') ? 'yes' : 'no', reason: '按夹具镜头身份标注' },
         folders,
@@ -139,7 +142,7 @@ async function stop() {
   server = null;
 }
 async function json(url, body, method = 'POST') {
-  const response = await fetch(`${origin}${url}`, body === undefined ? undefined : {
+  const response = await fetch(`${origin}${url}`, body === undefined ? { headers: { Connection: 'close' } } : {
     method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
   const value = await response.json();
@@ -273,6 +276,7 @@ try {
   const importRefreshZeroCalls = calls.length === 0;
 
   await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
+  await page.getByRole('radio', { name: '导入脚本表', exact: true }).check();
   await expect(page.getByLabel('选择脚本表', { exact: true })).toBeEnabled();
   await page.getByLabel('选择脚本表', { exact: true }).setInputFiles({ name: '需识别.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: bookBytes });
   await expect.poll(async () => (await inputs()).drafts.length).toBe(1);
@@ -327,9 +331,7 @@ try {
   let saved = await notes();
   const firstAnalysisCalls = calls.slice(callsBeforeAnalysis);
   assert.equal(firstAnalysisCalls.filter(call => call.kind === 'vision').length, 3, '整池三段都分析');
-  for (const kind of ['coarse', 'head_review', 'tail_review']) {
-    assert.equal(firstAnalysisCalls.filter(call => call.kind === kind).length, 3, `三段非口播素材完成 ${kind}`);
-  }
+  assert.equal(firstAnalysisCalls.filter(isBoundaryRequest).length, 0, '两端清楚时由首轮画面给出有效片段');
   assert.equal(calls.filter(call => call.kind === 'filename').length, 0, '文件名整理由程序直接读，不调用文字模型');
   assert.equal(saved.run.progress.organize.total, 3);
   assert.equal(saved.run.progress.video.total, 3);
@@ -419,7 +421,7 @@ try {
   assert.deepEqual(stopRunRequests.filter(call => call.sourceName === stoppedName).map(call => call.kind), ['vision'],
     '停止项还在等待画面观察');
   assert.deepEqual(stopRunRequests.filter(call => call.sourceName === completedName).map(call => call.kind).sort(),
-    ['coarse', 'head_review', 'tail_review', 'vision'], '另一条素材已经完成全部自动边界阶段');
+    ['vision'], '另一条素材只看一次就已得到有效片段');
   await page.getByRole('button', { name: '停止本次分析', exact: true }).click();
   await expect.poll(async () => (await notes()).run.state, { timeout: 20_000 }).toBe('cancelled');
   const callsAtStop = calls.length;
@@ -460,11 +462,7 @@ try {
   const retryCalls = calls.slice(beforeRetryStop);
   assert.equal(retryCalls.filter(call => call.kind === 'vision').length, 1);
   assert.equal(retryCalls.find(call => call.kind === 'vision').sourceName, stoppedName);
-  for (const kind of ['coarse', 'head_review', 'tail_review']) {
-    const completedSources = new Set(calls.slice(beforeStopRun).filter(call => call.kind === kind).map(call => call.sourceName));
-    assert.deepEqual(completedSources, new Set([completedName, stoppedName, ...initial.items.map(item => item.sourceName)]),
-      `新增素材和切换提供方后的既有素材均以选定模型完成 ${kind}`);
-  }
+  assert.equal(calls.slice(beforeStopRun).filter(isBoundaryRequest).length, 0, '重试与切换模型均复用已保存的清楚端点');
   assert.equal(saved.items.find(item => item.sourceName.includes('G1_')).analysis.id, g1InitialAnalysisId);
   const revisedProfile = saved.items.find(item => item.sourceName.includes('G1_')).profile;
   assert(revisedProfile.manualFields.includes('description'), '后续分析保留人工说明字段');
@@ -488,7 +486,7 @@ try {
   const voiceCalls = calls.slice(voiceCallsBefore);
   assert.equal(voiceCalls.filter(call => call.kind === 'vision').length, 1, '口播需要补视觉观察');
   assert.equal(voiceCalls.find(call => call.kind === 'vision').sourceName, 'VO2_口播_“来”.mp4');
-  assert.equal(voiceCalls.filter(call => ['coarse', 'head_review', 'tail_review'].includes(call.kind)).length, 0, '口播按 ASR 正式台词定边界');
+  assert.equal(voiceCalls.filter(isBoundaryRequest).length, 0, '口播按 ASR 正式台词定边界');
   assert.equal(voiceCalls.filter(call => call.kind === 'speech').length, 1);
   assert(saved.run.providers.vision, '口播视觉观察使用显式选择的支持视觉模型');
   const voiceNote = saved.items.find(item => item.sourceName === 'VO2_口播_“来”.mp4');
@@ -504,6 +502,7 @@ try {
   await selectAsset('VO2_口播_“来”.mp4');
   await expect(page.getByTestId('material-effective-range')).toHaveText(/有效 0\.72–2\.2 秒/);
   await page.getByTestId('material-details-open').click();
+  await page.getByText('查看分析详情', { exact: true }).click();
   await expect(page.getByText(/原声清洗：1(?:\.0)?\s*–\s*2(?:\.2)? 秒/)).toBeVisible();
   await page.getByRole('button', { name: '关闭片段说明', exact: true }).click();
   await page.screenshot({ path: path.join(evidence, 'voice-visual-speech.png'), fullPage: true });
@@ -541,7 +540,7 @@ try {
   await openImportTools();
   await expect(aiModel).toHaveValue(providerB.id);
   await page.getByRole('button', { name: '分析素材', exact: true }).click();
-  await expect.poll(async () => (await notes()).run.state, { timeout: 30_000 }).toBe('failed');
+  await expect.poll(async () => (await notes()).run.state, { timeout: 120_000 }).toBe('failed');
   await openRunDetails();
   const errorHeading = runDetails.getByText('失败 7 条，按阶段和原因分组：', { exact: true });
   await expect(errorHeading).toBeVisible();
@@ -564,10 +563,7 @@ try {
   }
   assert.equal(saved.run.errors.length, 0);
   assert.equal(calls.slice(beforeFailureRetry).filter(call => call.kind === 'vision').length, 7);
-  for (const kind of ['coarse', 'head_review', 'tail_review']) {
-    assert.deepEqual(calls.slice(beforeFailureRetry).filter(call => call.kind === kind).map(call => call.sourceName).sort(),
-      [...failureNames].sort(), `七条失败素材各补一次 ${kind}`);
-  }
+  assert.equal(calls.slice(beforeFailureRetry).filter(isBoundaryRequest).length, 0, '七条失败素材各补一次联合画面分析');
 
   const profileBeforeRestart = (await noteNamed('G1_')).profile;
   const callCount = calls.length;

@@ -49,6 +49,9 @@ const fixture = http.createServer(async (request, response) => {
       summary: '合成产品展示', sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrames: [], folders: [],
       action: { description: '产品展示', kind: 'continuous', startFrame: 1, endFrame: total },
       speech: { onCamera: 'no', reason: '无人出镜' },
+      effectiveRange: { continuous: true,
+        start: { frame: 1, certainty: 'clear', reason: '首帧已开始展示' },
+        end: { frame: total, certainty: 'clear', reason: '末帧仍在展示' } },
     };
     response.writeHead(200, { 'Content-Type': 'application/json' })
       .end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(answer) } }] }));
@@ -273,8 +276,8 @@ try {
     await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
     await page.getByRole('radio', { name: 'AI 写脚本', exact: true }).check();
   };
-  const writeButton = page.getByRole('button', { name: '写脚本', exact: true });
-  const writeBlocked = page.getByRole('alert').filter({ hasText: '还不能写脚本' });
+  const writeButton = page.getByRole('button', { name: '生成脚本', exact: true });
+  const writeBlocked = page.getByRole('status').filter({ hasText: '还不能写脚本' });
 
   const failedResult = overall.getByRole('listitem').filter({ hasText: failedName });
   await expect(failedResult).toContainText('HTTP 451');

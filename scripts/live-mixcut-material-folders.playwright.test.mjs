@@ -9,6 +9,8 @@ import path from 'node:path';
 import net from 'node:net';
 import { spawn, spawnSync } from 'node:child_process';
 import { chromium, expect } from '@playwright/test';
+import Database from 'better-sqlite3';
+import { createBatchProductionVersion, updateBatchProductionStatus } from '../lib/live-mixcut/versions.ts';
 
 const buildRoot = path.resolve(process.env.CREATIVE_STUDIO_TEST_BUILD_ROOT || '.');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'material-folders-ui-'));
@@ -318,6 +320,33 @@ try {
   assert.equal(restartResult.items.length, 1);
   assert.deepEqual(pageErrors, []);
   await page.screenshot({ path: path.join(evidence, '09-restart-readback.png'), fullPage: true });
+
+  // 将临时批次置于「部分就绪／已锁定」，从任务页面验证真实媒体播放。
+  const db = new Database(path.join(root, 'data', 'workbench.db'), { fileMustExist: true });
+  try {
+    createBatchProductionVersion(db, project.batchId, { copyCount: 1 });
+    updateBatchProductionStatus(db, projectId, project.batchId, 'partially_completed');
+  } finally {
+    db.close();
+  }
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(page.getByText('已锁定', { exact: true })).toBeVisible();
+  await expect(p2Card).toBeEnabled();
+  await p2Card.click();
+  await expect(preview).toHaveAttribute('aria-label', `播放素材 ${filenames[1]}`);
+  await expect.poll(() => preview.evaluate(video => video.currentTime)).toBeGreaterThan(0);
+  await page.getByTestId('material-expand').click();
+  await expect(page.getByTestId('material-preview-large')).toBeVisible();
+  await expect(page.getByTestId('material-large-dialog').getByRole('checkbox').first()).toBeDisabled();
+  await page.getByTestId('material-close-large').click();
+  await page.getByTestId('material-folder-uncategorized').click();
+  await page.getByLabel('搜索当前文件夹').fill(filenames[2]);
+  await expect(page.getByTestId('material-result-count')).toContainText('1 个匹配');
+  await expect(page.getByRole('button', { name: '开启多选' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: '停用此素材' })).toBeDisabled();
+  await expect(page.getByTestId('material-details-open')).toBeDisabled();
+  await expect(page.getByLabel('选择实拍视频', { exact: true })).toBeDisabled();
+  assert.deepEqual(pageErrors, []);
   fs.writeFileSync(path.join(evidence, 'result.json'), JSON.stringify({
     passedAt: new Date().toISOString(),
     projectId,

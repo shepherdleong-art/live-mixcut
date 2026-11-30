@@ -364,7 +364,7 @@ async function checkSpeechTimeoutRoutes() {
   const speech = await importVideo(batchId, 'VO1_speech.mp4', 'orange', true);
   const demonstration = await importVideo(batchId, 'P1_demonstration.mp4', 'purple', true);
   const silent = await importVideo(batchId, 'P2_silent.mp4', 'green');
-  const unknown = await importVideo(batchId, '待确认镜头.mp4', 'brown');
+  const unknown = await importVideo(batchId, '待确认镜头.mp4', 'brown', true);
   await saveFormulaMaterialDetails(db, 'p', batchId, { assetId: speech.assetId, voiceOver: { expectedRevision: 0, value: true } });
   const calls = { prepare: 0, coarse: 0, head: 0, tail: 0 };
   const stages = fixtureStages(db, calls, new Map([['*', visualPlan]]));
@@ -407,8 +407,8 @@ async function checkSpeechTimeoutRoutes() {
         } : result;
       },
     });
-    assert.equal(peak, 2, '两个有声原片同时遇到同一类原声服务超时');
-    assert.equal(timeouts, 2);
+    assert.equal(peak, 3, '三个有声原片同时遇到同一类原声服务超时');
+    assert.equal(timeouts, 3);
     const factsFor = (bindingId: string) => notes.items.find(item => item.bindingId === bindingId)
       ?.analysis?.boundary?.automaticFacts;
     const demonstrationFacts = factsFor(demonstration.id);
@@ -421,12 +421,12 @@ async function checkSpeechTimeoutRoutes() {
     assert.equal(factsFor(silent.id)?.audio.status, 'no_audio_stream');
     assert.equal(factsFor(silent.id)?.status, 'complete');
     assert.equal(factsFor(unknown.id)?.route, 'unknown');
-    assert.deepEqual(notes.run?.progress.speech, { total: 4, done: 2, failed: 2, noSpeech: 0, noAudio: 2, unconfigured: 0 });
-    assert.equal(notes.run?.errors.filter(error => error.stage === 'speech').length, 2);
-    assert.equal(notes.run?.succeeded, 2);
+    assert.deepEqual(notes.run?.progress.speech, { total: 4, done: 1, failed: 3, noSpeech: 0, noAudio: 1, unconfigured: 0 });
+    assert.equal(notes.run?.errors.filter(error => error.stage === 'speech').length, 3);
+    assert.equal(notes.run?.succeeded, 1);
     const readiness = readFormulaMaterialReadiness(db, 'p', batchId);
     assert.equal(readiness.assets.find(asset => asset.assetId === speech.assetId)?.kind, 'speech_pending');
-    assert.equal(readiness.assets.find(asset => asset.assetId === unknown.assetId)?.label, '口播身份待确认');
+    assert.equal(readiness.assets.find(asset => asset.assetId === unknown.assetId)?.label, '未确认是否口播');
     await saveFormulaMaterialDetails(db, 'p', batchId, {
       assetId: unknown.assetId, voiceOver: { expectedRevision: 0, value: false },
     });

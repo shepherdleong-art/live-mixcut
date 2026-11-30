@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  readAutomaticVideoBoundaryFacts, resolveAutomaticVideoBoundary,
+  COMBINED_VISUAL_BOUNDARY_METHOD, readAutomaticVideoBoundaryFacts, resolveAutomaticVideoBoundary,
   type AutomaticVideoBoundaryPolicy, type VideoAutomaticBoundaryFacts,
 } from '../effective-boundary-policy.ts';
 import { isCurrentLunaFinalMethod } from '../luna-boundary/final-method.ts';
@@ -126,6 +126,7 @@ interface RawAnalysis {
   action?: unknown;
   folders?: unknown;
   speech?: unknown;
+  effectiveRange?: unknown;
 }
 
 /** 模型给的动作打点，已从帧编号换成素材里的时间。 */
@@ -224,6 +225,19 @@ export interface VideoBoundaryReviewRecord {
   corrections?: string[];
 }
 
+interface VideoCombinedBoundaryEdge {
+  timeUs: number | null;
+  certainty: 'clear' | 'uncertain';
+  reason: string;
+}
+
+export interface VideoCombinedBoundaryObservation {
+  method: typeof COMBINED_VISUAL_BOUNDARY_METHOD;
+  continuous: boolean | null;
+  start: VideoCombinedBoundaryEdge;
+  end: VideoCombinedBoundaryEdge;
+}
+
 export interface VideoContentAnalysis {
   /** 旧分析没有这些项：method、durationUs、frameStepUs、action、speechObservation、boundary。 */
   method?: string;
@@ -234,6 +248,7 @@ export interface VideoContentAnalysis {
   videoStartUs?: number;
   /** 全片观察实际抽出的图片时间、数量与端点覆盖；整段结论必须有它。 */
   frameCoverage?: VideoFrameCoverage;
+  combinedBoundary?: VideoCombinedBoundaryObservation;
   summary: string;
   sellingPoints: string[];
   semanticTags: string[];
@@ -251,6 +266,39 @@ export interface VideoContentAnalysis {
   folders?: unknown;
   /** 产生 folders 时使用的用途词表版本；旧分析没有该字段，视为旧词表。 */
   foldersMethod?: string;
+}
+
+export function readVideoCombinedBoundary(raw: unknown, frames: readonly VideoActionFrame[],
+  durationUs: number, coverage: VideoFrameCoverage): VideoCombinedBoundaryObservation {
+  const value = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+  const mapped = videoFrameCoverageProblems(coverage, frames, durationUs).length === 0;
+  const readEdge = (edge: 'start' | 'end'): VideoCombinedBoundaryEdge => {
+    const input = value[edge];
+    const result = input && typeof input === 'object' ? input as Record<string, unknown> : {};
+    const reason = typeof result.reason === 'string' ? result.reason.trim().slice(0, 300) : '';
+    const index = typeof result.frame === 'number' && Number.isSafeInteger(result.frame) ? result.frame - 1 : -1;
+    const frame = mapped && index >= 0 ? frames[index] : undefined;
+    if (!frame) return { timeUs: null, certainty: 'uncertain', reason };
+    const atFileEdge = edge === 'start' ? index === 0 && coverage.coversFirst
+      : index === frames.length - 1 && coverage.coversLast;
+    const neighbor = frames[index + (edge === 'start' ? -1 : 1)];
+    // Sparse samples can guide the denser review, but cannot establish a transition by themselves.
+    const supported = atFileEdge || Boolean(neighbor && Math.abs(neighbor.timeUs - frame.timeUs) <= 500_000);
+    return {
+      timeUs: atFileEdge ? (edge === 'start' ? 0 : durationUs) : frame.timeUs,
+      certainty: result.certainty === 'clear' && supported && reason ? 'clear' : 'uncertain',
+      reason,
+    };
+  };
+  const start = readEdge('start');
+  const end = readEdge('end');
+  if (start.certainty === 'clear' && end.certainty === 'clear'
+    && start.timeUs !== null && end.timeUs !== null && start.timeUs >= end.timeUs) {
+    return { method: COMBINED_VISUAL_BOUNDARY_METHOD, continuous: null,
+      start: { ...start, certainty: 'uncertain' }, end: { ...end, certainty: 'uncertain' } };
+  }
+  return { method: COMBINED_VISUAL_BOUNDARY_METHOD,
+    continuous: mapped && typeof value.continuous === 'boolean' ? value.continuous : null, start, end };
 }
 
 export interface VideoSpeechObservation {
@@ -1049,6 +1097,7 @@ export async function analyzeVideoWithVision(input: {
   sourceName?: string | null;
   logicalCode?: string | null;
   materialFields?: Record<string, string>;
+  combinedBoundary?: boolean;
 }): Promise<VideoContentAnalysis> {
   input.signal?.throwIfAborted();
   const timing = await probeVideoStreamTiming(input.filePath, { signal: input.signal });
@@ -1065,13 +1114,13 @@ export async function analyzeVideoWithVision(input: {
     ...(input.model ? { model: input.model } : {}),
     systemPrompt: VIDEO_ANALYSIS_SYSTEM_PROMPT,
     userPrompt: buildVideoAnalysisPrompt({ sourceName: input.sourceName ?? null, logicalCode: input.logicalCode,
-      materialFields: input.materialFields, durationUs, frames, stepUs }),
+      materialFields: input.materialFields, durationUs, frames, stepUs, combinedBoundary: input.combinedBoundary }),
     temperature: 0.2,
     images,
     signal: input.signal,
   });
   const action = readVideoActionMarks(raw.action, frames, durationUs, stepUs);
-  // 边界由 Luna 事实决定；抽帧覆盖（extracted.coverage）只作取证，不再直接产出边界。
+  // 联合判断单独保存为证据，由绑定级决策合并现场口令、原声和人工设定。
   const boundary = resolveAutomaticVideoBoundary({ durationUs });
   const summary = typeof raw.summary === 'string' ? raw.summary.trim() : '';
   const semanticTags = strings(raw.semanticTags);
@@ -1084,6 +1133,9 @@ export async function analyzeVideoWithVision(input: {
     frameStepUs: stepUs,
     videoStartUs: startUs,
     frameCoverage: extracted.coverage,
+    ...(input.combinedBoundary ? {
+      combinedBoundary: readVideoCombinedBoundary(raw.effectiveRange, frames, durationUs, extracted.coverage),
+    } : {}),
     summary,
     sellingPoints: strings(raw.sellingPoints),
     semanticTags,
@@ -1134,7 +1186,8 @@ export async function classifyVideoMaterialFolders(input: {
 export interface VideoContentModel {
   id: string; name: string; model: string;
   analyze(input: { filePath: string; assetId: string; cacheDir: string; signal: AbortSignal;
-    sourceName?: string | null; logicalCode?: string | null; materialFields?: Record<string, string> }): Promise<VideoContentAnalysis>;
+    sourceName?: string | null; logicalCode?: string | null; materialFields?: Record<string, string>;
+    combinedBoundary?: boolean }): Promise<VideoContentAnalysis>;
   /** 已有观察缓存补归类；不需要重新抽帧或上传媒体。 */
   classify?(input: { signal: AbortSignal; sourceName?: string | null; logicalCode?: string | null;
     materialFields?: Record<string, string>; summary: string; scenes: readonly string[];

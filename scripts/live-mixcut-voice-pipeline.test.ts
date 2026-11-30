@@ -9,6 +9,7 @@ import ExcelJS from 'exceljs';
 // 任务 08：新规矩的生产链（选片 → 识别原声 → AI 判断 → 定声音 → 配音）。
 // 识别、AI、配音都是假服务；选片和媒体核验走真实文件。
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'formula-voice-pipeline-'));
+process.env.LIVE_MIXCUT_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
 process.env.FINAL_EDIT_ALIGNMENT_BASE_URL = 'https://alignment.example';
@@ -668,6 +669,8 @@ try {
   console.log('formula voice pipeline tests passed (fake ASR/AI/TTS, real files)');
 } finally {
   globalThis.fetch = originalFetch;
+  const { closeDb } = await import('../lib/db.ts');
+  closeDb();
   db.close();
   const resolved = fs.realpathSync(root);
   assert(resolved.startsWith(fs.realpathSync(os.tmpdir()) + path.sep) && path.basename(resolved).startsWith('formula-voice-pipeline-'));

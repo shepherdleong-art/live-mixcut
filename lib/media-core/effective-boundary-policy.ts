@@ -64,8 +64,10 @@ export type VideoAutomaticBoundaryStageStatus = 'complete' | 'pending' | 'failed
 export type VideoAutomaticBoundaryAsrStatus =
   | 'complete' | 'not_applicable' | 'pending' | 'unconfigured' | 'invalid_timestamps' | 'failed';
 
+export const COMBINED_VISUAL_BOUNDARY_METHOD = 'material-visual-boundary/1';
+
 export type VideoAutomaticBoundaryReferenceKind =
-  | 'coarse_location' | 'start_review' | 'end_review' | 'asr' | 'filming_command';
+  | 'coarse_location' | 'start_review' | 'end_review' | 'visual_analysis' | 'asr' | 'filming_command';
 
 export interface VideoAutomaticBoundaryReference {
   kind: VideoAutomaticBoundaryReferenceKind;
@@ -247,12 +249,14 @@ function plain(text: string): string {
  * 这些在孤立成句时视为完整口令；普通「好」「可以」仍不裁切。
  */
 function commandKind(text: string): 'start' | 'end' | null {
-  // 「三秒走」是「三二一走」的常见 ASR 误听；「嚟」是粤语「来」的字形。
-  // 都只在完整孤立成句时接受。
-  if (/^(?:(?:321|三二一|三秒|3|三)(?:action|开始|开拍|开始拍摄|start|go|走|开|来|嚟|跑)|action|开拍|开始拍摄)$/.test(text)) {
+  // 「三秒走」是「三二一走」的常见 ASR 误听；「21走 / 二一走」常见于开头漏录「3」；
+  // 「zou」是 ASR 把「走」拼成字母；「嚟」是粤语「来」的字形。都只在完整孤立成句时接受。
+  if (/^(?:(?:好|好的)?(?:321|三二一|21|二一|三秒|3|三)(?:action|开始|开拍|开始拍摄|start|go|走|zou|开|来|嚟|跑)|action|开拍|开始拍摄)$/.test(text)) {
     return 'start';
   }
-  if (/^(?:(?:ok|好)?cut(?:ok)?|停止拍摄|结束拍摄|停机|咔|咔了|卡|卡了|ok|好的ok)$/.test(text)) return 'end';
+  if (/^(?:(?:ok|好|好的)?(?:cut|咔|咔了|卡|卡了)(?:ok|哦)?|(?:好|好的)?(?:停止拍摄|结束拍摄|停机|ok))$/.test(text)) {
+    return 'end';
+  }
   return null;
 }
 
@@ -408,7 +412,7 @@ function referenceIssue(value: unknown, label: string): string | null {
   const reference = record(value);
   if (!reference) return `${label}不是对象`;
   const kinds: VideoAutomaticBoundaryReferenceKind[] = [
-    'coarse_location', 'start_review', 'end_review', 'asr', 'filming_command',
+    'coarse_location', 'start_review', 'end_review', 'visual_analysis', 'asr', 'filming_command',
   ];
   if (!kinds.includes(reference.kind as VideoAutomaticBoundaryReferenceKind)) return `${label}.kind 非法`;
   if (!nonEmptyText(reference.method)) return `${label}.method 缺失`;
@@ -852,11 +856,13 @@ function automaticFactsEvidence(facts: VideoAutomaticBoundaryFacts): VideoEffect
   return {
     startReason: facts.edges.start.reason,
     endReason: facts.edges.end.reason,
-    startEvidence: facts.coarseLocation.rangeUs ? ['Luna 粗定位'] : [],
+    startEvidence: facts.coarseLocation.rangeUs ? [facts.coarseLocation.method === COMBINED_VISUAL_BOUNDARY_METHOD
+      ? '画面分析' : 'Luna 粗定位'] : [],
     endEvidence: facts.asr.wordRangeUs ? ['ASR 词级时间'] : [],
     usedAudioEvidence: Boolean(facts.commands.start || facts.commands.end || facts.asr.status === 'complete'),
     reviewed: coarseUsable
-      && facts.startReview.status === 'complete' && facts.endReview.status === 'complete',
+      && facts.startReview.status === 'complete' && facts.endReview.status === 'complete'
+      && facts.startReview.method !== COMBINED_VISUAL_BOUNDARY_METHOD && facts.endReview.method !== COMBINED_VISUAL_BOUNDARY_METHOD,
   };
 }
 
@@ -952,9 +958,10 @@ export function videoBoundaryLabel(boundary: VideoEffectiveBoundary): string {
     if (facts.status === 'needs_manual') return '需手动设置有效片段';
     if (facts.status === 'failed') return '边界分析失败';
     if (facts.route === 'speech_asr') return '按实际 ASR 台词取段';
-    if (facts.route === 'non_speech_visual_inset') return '按 Luna 复核内缩一秒';
+    const combined = facts.coarseLocation.method === COMBINED_VISUAL_BOUNDARY_METHOD;
+    if (facts.route === 'non_speech_visual_inset') return combined ? '按画面判断取段' : '按 Luna 复核内缩一秒';
     if (facts.route === 'non_speech_commands') return '按现场口令取段';
-    if (facts.route === 'non_speech_mixed_commands') return '按现场口令与 Luna 复核取段';
+    if (facts.route === 'non_speech_mixed_commands') return combined ? '按现场口令与画面取段' : '按现场口令与 Luna 复核取段';
     return '口播身份待确认';
   }
   if (boundary.policy) return boundary.status === 'incomplete' ? '需手动设置有效片段'

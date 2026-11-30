@@ -18,6 +18,11 @@ import { captureFormulaSpeechService } from './speech-provider.ts';
 import { readFormulaInputs } from './import-store.ts';
 import { readFormulaMaterialNotes, type FormulaMaterialNoteItem } from './material-notes.ts';
 import { captureFormulaGenerationMaterialSnapshot } from './generation-materials.ts';
+import {
+  humanizeBoundaryDetails,
+  summarizeIncompleteBoundaryFacts,
+} from './material-boundary-presentation.ts';
+import { alignRangeInwardToFrames } from '../../media-core/render-contract.ts';
 
 export type FormulaMaterialGapKind =
   | 'ready'
@@ -51,6 +56,14 @@ export interface FormulaMaterialReadinessAsset {
   ready: boolean;
   disabled: boolean;
   available: boolean;
+  /** 已知原片时长（微秒）；可用于一键「使用全片」。 */
+  durationUs: number | null;
+  /** 可用且时长满足最短成片帧数时，允许一键设为使用全片。 */
+  canUseFullClip: boolean;
+  /** 原片所在的直接目录名（如「AI」「实拍」），便于区分来源。 */
+  sourceFolder: string | null;
+  /** 已有的简短画面说明，便于在卡片上快速识别内容。 */
+  description: string;
   kind: FormulaMaterialGapKind;
   label: string;
   reasons: string[];
@@ -83,17 +96,17 @@ export interface FormulaMaterialReadinessView {
 const LABELS: Record<FormulaMaterialGapKind, string> = {
   ready: '片段就绪',
   disabled: '本批已停用',
-  unavailable: '原片不可用',
-  no_analysis: '缺画面分析',
-  coarse_pending: '粗定位证据不足',
-  start_pending: '入点待复核',
-  end_pending: '出点待复核',
-  both_pending: '起止点待复核',
-  needs_manual: '需人工设置片段',
-  needs_evidence: '有效片段证据不足',
-  invalid_boundary: '有效片段未通过检查',
-  voice_unconfirmed: '口播身份待确认',
-  speech_pending: '所需原声区间待确认',
+  unavailable: '原片找不到或已变动',
+  no_analysis: '还没分析画面',
+  coarse_pending: '画面扫描未完成',
+  start_pending: '开头看不准',
+  end_pending: '结尾看不准',
+  both_pending: '开头和结尾看不准',
+  needs_manual: '需手动选片段',
+  needs_evidence: '未能自动定好片段',
+  invalid_boundary: '片段范围异常',
+  voice_unconfirmed: '未确认是否口播',
+  speech_pending: '没识别到口播原声',
 };
 
 export function formulaMaterialGapLabel(kind: FormulaMaterialGapKind): string {
@@ -102,6 +115,36 @@ export function formulaMaterialGapLabel(kind: FormulaMaterialGapKind): string {
 
 function unique<T>(values: Iterable<T>): T[] {
   return [...new Set(values)];
+}
+
+function parentFolderName(sourcePaths: readonly string[]): string | null {
+  for (const raw of sourcePaths) {
+    const parts = raw.split(/[\\/]+/).map(part => part.trim()).filter(Boolean);
+    if (parts.length >= 2) {
+      const parent = parts[parts.length - 2];
+      if (parent && !/^[a-zA-Z]:$/.test(parent)) return parent;
+    }
+  }
+  return null;
+}
+
+function readAssetLinkedFolders(db: Database.Database, projectId: string): Map<string, string> {
+  const rows = db.prepare('SELECT id, locationJson FROM live_mixcut_assets WHERE projectId = ?')
+    .all(projectId) as Array<{ id: string; locationJson: string }>;
+  const folders = new Map<string, string>();
+  for (const row of rows) {
+    try {
+      const location = JSON.parse(row.locationJson) as { absolutePath?: unknown; sourcePath?: unknown };
+      const candidate = typeof location.absolutePath === 'string'
+        ? location.absolutePath
+        : typeof location.sourcePath === 'string' ? location.sourcePath : null;
+      const folder = candidate ? parentFolderName([candidate]) : null;
+      if (folder) folders.set(row.id, folder);
+    } catch {
+      // Ignore malformed locationJson rows.
+    }
+  }
+  return folders;
 }
 
 function speechReady(note: FormulaMaterialNoteItem, state: FormulaFrozenBoundary,
@@ -119,51 +162,66 @@ function speechReady(note: FormulaMaterialNoteItem, state: FormulaFrozenBoundary
 function classify(note: FormulaMaterialNoteItem, state: FormulaFrozenBoundary | null,
   caches: FormulaSourceSpeechCache[]): { kind: FormulaMaterialGapKind; reasons: string[] } {
   if (note.excluded) return { kind: 'disabled', reasons: ['本批次已停用，原片仍保留'] };
-  if (!note.available) return { kind: 'unavailable', reasons: ['原片离线或内容已变化，需要重新定位或重新导入'] };
-  if (!state) return { kind: 'no_analysis', reasons: ['没有可读取的有效片段依据'] };
+  if (!note.available) return { kind: 'unavailable', reasons: ['原片找不到或文件已改动，请重新定位或重新导入'] };
+  if (!state) return { kind: 'no_analysis', reasons: ['还没有分析画面，请先点「补分析待处理」或直接使用全片'] };
   const facts = note.analysis?.boundary?.automaticFacts ?? note.automaticBoundary?.automaticFacts ?? null;
   const hasManual = state.version === 'manual' && state.status === 'complete';
   if (frozenBoundaryIsGenerationReady(state) && speechReady(note, state, caches)) {
     return { kind: 'ready', reasons: [] };
   }
   if (!note.analysis && !hasManual) {
-    return { kind: 'no_analysis', reasons: ['还没有画面分析；保存说明或人工片段不会代替分析'] };
+    return { kind: 'no_analysis', reasons: ['还没有完成画面分析，请重新分析，或先手动选片段'] };
   }
   if (state.version === 'luna_boundary_facts' && state.status === 'complete' && !speechReady(note, state, caches)) {
-    return { kind: 'speech_pending', reasons: ['口播按实际原声取段，但当前原声引用不可用或已变化'] };
+    return { kind: 'speech_pending', reasons: ['口播镜头需要按原声裁切，但当前原声记录不可用或已变化'] };
   }
   if (note.voiceType === 'unknown') {
-    return { kind: 'voice_unconfirmed', reasons: unique([...(facts?.pendingReasons ?? []), '还不确定是不是对镜口播；确认后按对应规则重算有效片段']) };
+    return {
+      kind: 'voice_unconfirmed',
+      reasons: ['画面没看清是不是口播镜头；可打开改为「画面镜头」，或直接点「使用全片」'],
+    };
   }
   if (facts) {
+    const summary = summarizeIncompleteBoundaryFacts(facts);
     if (note.voiceType === 'yes' && facts.route === 'speech_asr'
       && (facts.status === 'needs_evidence' || facts.asr.status === 'failed')) {
-      return { kind: 'speech_pending', reasons: unique([...facts.pendingReasons, '需补实际台词时间后才能按原声取段']) };
+      return { kind: 'speech_pending', reasons: summary.length ? summary : ['没识别到口播原声，可重试或手动选片段'] };
     }
+    const startResolved = facts.edges.start.status === 'resolved';
+    const endResolved = facts.edges.end.status === 'resolved';
     if (facts.coarseLocation.status === 'pending' || facts.coarseLocation.status === 'failed') {
-      return { kind: 'coarse_pending', reasons: unique([...facts.pendingReasons, '粗定位证据不足，入点和出点都还没法复核']) };
+      if (startResolved && !endResolved) {
+        return { kind: 'end_pending', reasons: summary };
+      }
+      if (!startResolved && endResolved) {
+        return { kind: 'start_pending', reasons: summary };
+      }
+      return { kind: 'coarse_pending', reasons: summary };
     }
-    const startPending = facts.startReview.status === 'pending';
-    const endPending = facts.endReview.status === 'pending';
+    const startPending = !startResolved && facts.startReview.status !== 'complete' && facts.startReview.status !== 'not_required';
+    const endPending = !endResolved && facts.endReview.status !== 'complete' && facts.endReview.status !== 'not_required';
     if (startPending && endPending) {
-      return { kind: 'both_pending', reasons: unique([...facts.pendingReasons, '入点和出点复核都还没完成']) };
+      return { kind: 'both_pending', reasons: summary };
     }
-    if (startPending) return { kind: 'start_pending', reasons: unique([...facts.pendingReasons, '入点复核还没完成']) };
-    if (endPending) return { kind: 'end_pending', reasons: unique([...facts.pendingReasons, '出点复核还没完成']) };
+    if (startPending) return { kind: 'start_pending', reasons: summary };
+    if (endPending) return { kind: 'end_pending', reasons: summary };
   }
+  const fallbackReasons = humanizeBoundaryDetails(state.pendingReasons);
   if (state.status === 'needs_manual') {
-    return { kind: 'needs_manual', reasons: unique([...state.pendingReasons, '需要人工设定有效片段']) };
+    return { kind: 'needs_manual', reasons: fallbackReasons.length ? fallbackReasons : ['自动裁剪后留下的画面太短，需要手动选片段或使用全片'] };
   }
   if (state.status === 'needs_evidence') {
-    return { kind: 'needs_evidence', reasons: unique([...state.pendingReasons, '缺少有效片段依据']) };
+    return { kind: 'needs_evidence', reasons: fallbackReasons.length ? fallbackReasons : ['没能自动定出开头和结尾，可重新分析或直接使用全片'] };
   }
-  if (state.status === 'failed') return { kind: 'invalid_boundary', reasons: unique([...state.pendingReasons, '边界分析失败']) };
+  if (state.status === 'failed') {
+    return { kind: 'invalid_boundary', reasons: fallbackReasons.length ? fallbackReasons : ['自动识别失败，可重新分析、手动选片段或使用全片'] };
+  }
   if (state.version === 'legacy_visual' || state.version === 'legacy_filming_commands') {
-    return { kind: 'needs_evidence', reasons: ['旧版自动边界只能浏览，不能用于新规则成片；请补分析或人工设置片段'] };
+    return { kind: 'needs_evidence', reasons: ['这是旧版分析结果，需要重新分析或手动选片段（也可直接使用全片）'] };
   }
   // 状态没通过但事实没有留下原因时，不能假装就绪，也不能给空原因。
-  return { kind: 'invalid_boundary', reasons: state.pendingReasons.length
-    ? unique(state.pendingReasons) : ['有效片段未通过正式生成检查；请重新分析或人工设置片段'] };
+  return { kind: 'invalid_boundary', reasons: fallbackReasons.length
+    ? fallbackReasons : ['片段范围没通过检查，请重新分析或手动选片段'] };
 }
 
 function runCodes(notes: FormulaMaterialNoteItem[], bindingIds: readonly string[]): string[] {
@@ -195,6 +253,7 @@ export function readFormulaMaterialReadiness(db: Database.Database, projectId: s
     }
   }
   const notesByBinding = new Map(notesView.items.map(note => [note.bindingId, note] as const));
+  const linkedFolders = readAssetLinkedFolders(db, projectId);
   const assets = new Map<string, FormulaMaterialReadinessAsset>();
   for (const item of view.items) {
     const bindings: FormulaMaterialReadinessBinding[] = [];
@@ -221,11 +280,21 @@ export function readFormulaMaterialReadiness(db: Database.Database, projectId: s
     const readyBinding = bindings.find(binding => !binding.disabled && binding.kind === 'ready');
     const chosen = readyBinding ?? bindings.find(binding => !binding.disabled) ?? bindings[0]!;
     const ready = Boolean(readyBinding);
+    const available = bindings.some(binding => binding.available);
+    const durationUs = item.mediaDurationUs ?? item.analysis?.durationUs ?? null;
+    const canUseFullClip = !disabled && available && durationUs !== null && durationUs > 0
+      && Boolean(alignRangeInwardToFrames({ startUs: 0, endUs: durationUs }, durationUs));
+    const sourceFolder = parentFolderName(item.sources.map(source => source.sourcePath))
+      ?? linkedFolders.get(item.assetId) ?? null;
     assets.set(item.assetId, {
       assetId: item.assetId,
       ready,
       disabled,
-      available: bindings.some(binding => binding.available),
+      available,
+      durationUs,
+      canUseFullClip,
+      sourceFolder,
+      description: item.description?.trim() ?? '',
       kind: ready ? 'ready' : chosen.kind,
       label: ready ? LABELS.ready : chosen.label,
       reasons: ready ? [] : unique(bindings.flatMap(binding => binding.kind === 'ready' ? [] : binding.reasons)),

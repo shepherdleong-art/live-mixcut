@@ -28,13 +28,25 @@ function formatRunState(run: NonNullable<FormulaMaterialReadinessView['lastRun']
   return run.succeeded > 0 ? '部分完成' : '未完成';
 }
 
+function formatDurationBadge(durationUs: number | null): string | null {
+  if (durationUs === null || !Number.isFinite(durationUs) || durationUs <= 0) return null;
+  const totalSeconds = Math.max(1, Math.round(durationUs / 1_000_000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${minutes}:${String(seconds).padStart(2, '0')}`;
+}
+
+function assetThumbnailUrl(projectId: string, assetId: string): string {
+  return `/api/live-mixcut/assets/${encodeURIComponent(assetId)}/thumbnail?projectId=${encodeURIComponent(projectId)}&fit=source`;
+}
+
 export default function FormulaMaterialReadinessPanel({
   projectId,
   batchId,
   revisionKey,
   onOpenAsset,
+  onRangesUpdated,
   onOpenPreviewProxies,
-  previewProxyAvailable = false,
   disabled,
   analysis,
   children,
@@ -44,9 +56,10 @@ export default function FormulaMaterialReadinessPanel({
   /** 素材、分析或片段版本；变化时重新读取。 */
   revisionKey: string;
   onOpenAsset: (assetId: string) => void;
+  /** 一键设为使用全片后刷新整批资料与就绪状态。 */
+  onRangesUpdated?: () => Promise<void> | void;
   /** 打开批次预览代理窗口（素材页常驻入口）。 */
   onOpenPreviewProxies?: () => void;
-  previewProxyAvailable?: boolean;
   disabled: boolean;
   analysis: {
     run: FormulaMaterialOrganizeRun | null;
@@ -65,7 +78,11 @@ export default function FormulaMaterialReadinessPanel({
   const [statusOpen, setStatusOpen] = useState(false);
   const [filter, setFilter] = useState<ReadinessFilter>('pending');
   const [error, setError] = useState('');
+  const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>([]);
+  const [fullClipBusy, setFullClipBusy] = useState(false);
+  const [fullClipNotice, setFullClipNotice] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null);
   const url = `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/material-readiness?projectId=${encodeURIComponent(projectId)}`;
+  const rangesUrl = `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/ranges?projectId=${encodeURIComponent(projectId)}`;
 
   const load = useCallback(async (signal?: AbortSignal) => {
     const next = await readJson<FormulaMaterialReadinessView>(await fetch(url, { cache: 'no-store', signal }));
@@ -93,6 +110,64 @@ export default function FormulaMaterialReadinessPanel({
     if (filter === 'disabled') return view.assets.filter(asset => asset.disabled);
     return view.assets;
   }, [statusOpen, view, filter, pendingAssets]);
+
+  const selectablePendingIds = useMemo(
+    () => (filter === 'pending' ? pendingAssets.filter(asset => asset.canUseFullClip).map(asset => asset.assetId) : []),
+    [filter, pendingAssets],
+  );
+  const activeSelectedIds = useMemo(
+    () => selectedAssetIds.filter(id => selectablePendingIds.includes(id)),
+    [selectedAssetIds, selectablePendingIds],
+  );
+  const allPendingSelected = selectablePendingIds.length > 0 && activeSelectedIds.length === selectablePendingIds.length;
+
+  const toggleAssetSelect = useCallback((assetId: string, checked: boolean) => {
+    setSelectedAssetIds(current => checked
+      ? (current.includes(assetId) ? current : [...current, assetId])
+      : current.filter(id => id !== assetId));
+  }, []);
+
+  const toggleSelectAllPending = useCallback((checked: boolean) => {
+    setSelectedAssetIds(checked ? selectablePendingIds : []);
+  }, [selectablePendingIds]);
+
+  const applyFullClip = useCallback(async (assetIds: string[]) => {
+    if (!assetIds.length || fullClipBusy || disabled) return;
+    setFullClipBusy(true);
+    setFullClipNotice(null);
+    try {
+      const response = await fetch(rangesUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'use_full_clip', assetIds }),
+      });
+      const body = await readJson<{
+        updatedAssetIds: string[];
+        skipped: Array<{ assetId: string; reason: string }>;
+      }>(response);
+      setSelectedAssetIds(current => current.filter(id => !body.updatedAssetIds.includes(id)));
+      await Promise.all([load(), Promise.resolve(onRangesUpdated?.())]);
+      if (body.skipped.length > 0 && body.updatedAssetIds.length === 0) {
+        setFullClipNotice({ tone: 'warn', text: body.skipped[0]?.reason || '未能设为使用全片' });
+      } else if (body.skipped.length > 0) {
+        setFullClipNotice({
+          tone: 'warn',
+          text: `已将 ${body.updatedAssetIds.length} 段设为使用全片，另有 ${body.skipped.length} 段未能设置（${body.skipped[0]?.reason ?? ''}）`,
+        });
+      } else {
+        setFullClipNotice({
+          tone: 'ok',
+          text: body.updatedAssetIds.length === 1
+            ? '已将这段素材设为使用全片，现已就绪'
+            : `已将 ${body.updatedAssetIds.length} 段素材设为使用全片，现已就绪`,
+        });
+      }
+    } catch (err) {
+      setFullClipNotice({ tone: 'warn', text: err instanceof Error ? err.message : '设为使用全片失败，请重试' });
+    } finally {
+      setFullClipBusy(false);
+    }
+  }, [disabled, fullClipBusy, load, onRangesUpdated, rangesUrl]);
 
   const retryGroups = pendingAssets.map(asset => asset.bindings
     .filter(binding => binding.available && !binding.disabled && binding.kind !== 'needs_manual')
@@ -127,6 +202,13 @@ export default function FormulaMaterialReadinessPanel({
         <div className={styles.analysisActions}>
           {!analysis.active && (blockedReason || manualCount > 0) &&
             <span>{blockedReason || `另有 ${manualCount} 段需手动处理`}</span>}
+          {activeSelectedIds.length > 0 && (
+            <button type="button" className="btn-secondary" disabled={disabled || fullClipBusy}
+              data-testid="material-readiness-batch-full-clip"
+              onClick={() => void applyFullClip(activeSelectedIds)}>
+              {fullClipBusy ? '正在设置…' : `已选使用全片（${activeSelectedIds.length} 段）`}
+            </button>
+          )}
           {analysis.active
             ? <button type="button" className="btn-secondary" disabled={analysis.stopping || !analysis.onStop}
                 onClick={() => void analysis.onStop?.()}>
@@ -138,6 +220,12 @@ export default function FormulaMaterialReadinessPanel({
               </button>}
         </div>
       </header>
+      {fullClipNotice && (
+        <p role="status" data-testid="material-readiness-full-clip-notice"
+          className={fullClipNotice.tone === 'ok' ? styles.noticeOk : styles.noticeWarn}>
+          {fullClipNotice.text}
+        </p>
+      )}
       {view && !error && (
         <div className={styles.counts} role="group" aria-label="素材状态清单">
           {FILTERS.map(option => <button key={option.key} type="button" className={styles.count}
@@ -201,27 +289,96 @@ export default function FormulaMaterialReadinessPanel({
               <button type="button" className="btn-secondary mt-2" onClick={() => void load().catch(() => {})}>重新读取</button>
             </div> : !view ? <p className={styles.empty} role="status">正在读取素材状态…</p>
               : shown.length === 0 ? <p className={styles.empty}>{activeFilter.empty}</p> : <>
-              <div className={styles.columnLabels} aria-hidden="true">
-                <span>素材</span><span>状态与原因</span><span>影响脚本</span><span>操作</span>
+              <div className={styles.gridToolbar}>
+                {filter === 'pending' && selectablePendingIds.length > 0 ? (
+                  <label className={styles.selectAllLabel}>
+                    <input type="checkbox" className={styles.selectBox}
+                      aria-label="全选当前待处理素材"
+                      checked={allPendingSelected}
+                      disabled={disabled || fullClipBusy}
+                      onChange={event => toggleSelectAllPending(event.target.checked)} />
+                    <span>全选待处理（{selectablePendingIds.length} 段）</span>
+                    <span className={styles.toolbarHint}>看封面挑出可直接整段使用的素材，勾选后点右上角「已选使用全片」</span>
+                  </label>
+                ) : (
+                  <span className={styles.toolbarTitle}>{activeFilter.heading}（{shown.length} 段）</span>
+                )}
               </div>
-              <ul key={filter} className={styles.rows}>
-                {shown.map(asset => <li key={asset.assetId} className={styles.row} data-testid="material-readiness-item"
-                  data-kind={asset.kind} data-code={asset.codes[0] ?? ''}>
-                  <div className={styles.identity}>
-                    <strong>{asset.codes.join('、') || '无编号'}</strong>
-                    <span>{asset.sourceNames.join('、')}</span>
-                  </div>
-                  <div className={styles.diagnosis}>
-                    <strong data-tone={asset.disabled ? undefined : asset.ready ? 'ready' : 'pending'}>{asset.label}</strong>
-                    {asset.reasons.length > 0 && <p>{asset.reasons.join('；')}</p>}
-                  </div>
-                  <p className={styles.impact}>{asset.referencedScripts.length
-                    ? <><span className={styles.impactLabel}>影响脚本 </span>{asset.referencedScripts.join('、')}</>
-                    : '暂无引用'}</p>
-                  <button type="button" className={styles.openAsset} disabled={disabled} onClick={() => onOpenAsset(asset.assetId)}>
-                    打开素材处理 <Icon name="chevron-right" size={14} />
-                  </button>
-                </li>)}
+              <ul key={filter} className={styles.cards}>
+                {shown.map(asset => {
+                  const checked = activeSelectedIds.includes(asset.assetId);
+                  const durationLabel = formatDurationBadge(asset.durationUs);
+                  const codeLabel = asset.codes.join('、') || '无编号';
+                  const fileLabel = asset.sourceNames.join('、');
+                  const tone = asset.disabled ? 'disabled' : asset.ready ? 'ready' : 'pending';
+                  return <li key={asset.assetId} className={styles.card}
+                    data-testid="material-readiness-item"
+                    data-kind={asset.kind}
+                    data-code={asset.codes[0] ?? ''}
+                    data-selected={checked || undefined}>
+                    <div className={styles.cardMedia}>
+                      <button type="button" className={styles.thumbButton} disabled={disabled}
+                        aria-label={`预览并处理 ${codeLabel}`}
+                        onClick={() => onOpenAsset(asset.assetId)}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={assetThumbnailUrl(projectId, asset.assetId)}
+                          alt={asset.description || fileLabel}
+                          loading="lazy"
+                          className={styles.thumbImg} />
+                      </button>
+                      {filter === 'pending' && asset.canUseFullClip && (
+                        <label className={styles.cardCheckbox}
+                          title="勾选后可批量设为使用全片">
+                          <input type="checkbox" className={styles.selectBox}
+                            aria-label={`选择 ${codeLabel || fileLabel}`}
+                            checked={checked}
+                            disabled={disabled || fullClipBusy}
+                            onChange={event => toggleAssetSelect(asset.assetId, event.target.checked)} />
+                        </label>
+                      )}
+                      <span className={styles.statusBadge} data-tone={tone}>{asset.label}</span>
+                      {asset.sourceFolder && (
+                        <span className={styles.folderBadge}
+                          data-ai={/^ai$/i.test(asset.sourceFolder) || undefined}
+                          title={`原文件夹：${asset.sourceFolder}`}>
+                          {asset.sourceFolder}
+                        </span>
+                      )}
+                      {durationLabel && <span className={styles.durationBadge}>{durationLabel}</span>}
+                    </div>
+                    <div className={styles.cardBody}>
+                      <div className={styles.cardHead}>
+                        <strong className={styles.cardCode}>{codeLabel}</strong>
+                        <span className={styles.cardImpact}>
+                          {asset.referencedScripts.length
+                            ? `影响脚本 ${asset.referencedScripts.join('、')}`
+                            : '暂无引用'}
+                        </span>
+                      </div>
+                      <p className={styles.cardFile} title={fileLabel}>{fileLabel}</p>
+                      {asset.description && (
+                        <p className={styles.cardDesc} title={asset.description}>{asset.description}</p>
+                      )}
+                      {asset.reasons.length > 0 && (
+                        <p className={styles.cardReason}>{asset.reasons.join('；')}</p>
+                      )}
+                    </div>
+                    <div className={styles.cardFooter}>
+                      {!asset.ready && asset.canUseFullClip && (
+                        <button type="button" className={styles.fullClipBtn}
+                          data-testid="material-readiness-use-full-clip"
+                          disabled={disabled || fullClipBusy}
+                          onClick={() => void applyFullClip([asset.assetId])}>
+                          使用全片
+                        </button>
+                      )}
+                      <button type="button" className={styles.openAsset} disabled={disabled}
+                        onClick={() => onOpenAsset(asset.assetId)}>
+                        打开素材处理 <Icon name="chevron-right" size={14} />
+                      </button>
+                    </div>
+                  </li>;
+                })}
               </ul>
             </>}
         </section>
@@ -239,7 +396,7 @@ export default function FormulaMaterialReadinessPanel({
         {pending > 0 && <span className={styles.pending}>{pending} 待处理</span>}
       </button>
       {onOpenPreviewProxies && <button type="button" className={styles.proxyEntry}
-        data-testid="preview-proxy-open" disabled={!previewProxyAvailable}
+        data-testid="preview-proxy-open"
         onClick={onOpenPreviewProxies}>预览代理</button>}
     </nav>
     {children(statusPanel)}

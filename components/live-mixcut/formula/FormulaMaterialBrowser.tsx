@@ -2,10 +2,14 @@
 
 import { videoBoundaryAudioLabel } from '@/lib/media-core/effective-boundary-policy';
 import {
+  formatBoundarySeconds,
   formulaBoundaryEdgeLabel,
   formulaBoundaryGapMessages,
   formulaBoundaryHeadline,
+  formulaBoundaryUserSummary,
   formulaBoundaryVersionLabel,
+  humanizeBoundaryDetail,
+  humanizeBoundaryDetails,
 } from '@/lib/live-mixcut/formula/material-boundary-presentation';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import Image from 'next/image';
@@ -402,10 +406,12 @@ export default function FormulaMaterialBrowser({
   const [folder, setFolder] = useState<FormulaMaterialFolderQuery>('all');
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
-  const [result, setResult] = useState<FormulaMaterialFolderQueryResult<FormulaMaterialViewItem> | null>(null);
+  const [result, setResult] = useState<Pick<FormulaMaterialFolderQueryResult<FormulaMaterialViewItem>, 'folder' | 'query' | 'items'> | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
-  const [multiSelect, setMultiSelect] = useState(false);
+  const [multiSelectEnabled, setMultiSelect] = useState(false);
+  const canEdit = !readOnly && view.editable;
+  const multiSelect = canEdit && multiSelectEnabled;
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [batchDialogOpen, setBatchDialogOpen] = useState(false);
   const [tileSize, setTileSize] = useState<TileSize>('medium');
@@ -559,8 +565,10 @@ export default function FormulaMaterialBrowser({
       setLoading(true);
       setLoadError('');
       try {
-        const value = await responseJson<FormulaMaterialFolderQueryResult<FormulaMaterialViewItem>>(
-          await fetch(`${base}/material-folders?${params}`, { cache: 'no-store', signal: controller.signal }));
+        // 首屏已经持有完整素材视图，无筛选时直接复用。
+        const value = folder === 'all' && !query ? { folder, query, items: view.items }
+          : await responseJson<FormulaMaterialFolderQueryResult<FormulaMaterialViewItem>>(
+            await fetch(`${base}/material-folders?${params}`, { cache: 'no-store', signal: controller.signal }));
         if (controller.signal.aborted) return;
         setResult(value);
         const pending = pendingFolderPositionRef.current;
@@ -663,7 +671,7 @@ export default function FormulaMaterialBrowser({
   const effectiveRange = effectiveInUs !== null && effectiveOutUs !== null && effectiveOutUs > effectiveInUs
     ? { inUs: effectiveInUs, outUs: effectiveOutUs } : null;
   const boundary = selected?.automaticBoundary ?? selected?.analysis?.boundary ?? null;
-  const boundaryVersion = selected?.analysis?.boundaryVersion ?? null;
+  const boundaryVersion = selected?.analysis?.boundaryVersion ?? (boundary?.automaticFacts ? 'luna_boundary_facts' : null);
   const boundaryIssues = selected?.analysis?.boundaryIssues ?? [];
   const boundaryStatusLabel = selected ? formulaBoundaryHeadline({
     boundary,
@@ -691,6 +699,27 @@ export default function FormulaMaterialBrowser({
   const frameCoverage = selected?.analysis?.frameCoverage ?? null;
   const reviewCoverage = boundary?.review?.request?.coverage ?? null;
   const manualCurrent = selected?.rangeStatus === 'current';
+  const manualRange = manualCurrent && selected?.range?.ranges[0]
+    ? { startUs: selected.range.ranges[0].inUs, endUs: selected.range.ranges[0].outUs }
+    : null;
+  const boundarySummary = selected ? formulaBoundaryUserSummary({
+    boundary,
+    version: boundaryVersion,
+    issues: boundaryIssues,
+    analysisPresent: Boolean(selected.analysis),
+    analysisLegacy: Boolean(selected.analysis?.legacy),
+    manualStatus: selected.rangeStatus,
+    manualRange,
+    usableRange: effectiveRange ? { startUs: effectiveRange.inUs, endUs: effectiveRange.outUs } : null,
+  }) : null;
+  const boundaryNotes = humanizeBoundaryDetails(boundary?.corrections ?? [])
+    .filter(noteText => !boundaryGapMessages.includes(noteText));
+  const boundaryStartReason = boundary?.evidence.startReason
+    ? humanizeBoundaryDetail(boundary.evidence.startReason)
+    : null;
+  const boundaryEndReason = boundary?.evidence.endReason
+    ? humanizeBoundaryDetail(boundary.evidence.endReason)
+    : null;
   const previewUsesEffective = Boolean(effectiveRange && rangeEndUs === effectiveOutUs);
   const selectedEntry = selected ? snapshot.entries[selected.assetId] : undefined;
   const selectedVisibleIndex = visibleItems.findIndex(item => item.assetId === selectedAssetId);
@@ -736,7 +765,7 @@ export default function FormulaMaterialBrowser({
   const handledOpenNonceRef = useRef(0);
   useEffect(() => {
     const target = openDetailsRequest?.assetId;
-    if (!target || readOnly) return;
+    if (!target || !canEdit) return;
     // 只处理一次新的请求；素材刷新（保存后重新读取）不能让编辑器再次弹开。
     if (handledOpenNonceRef.current === openDetailsNonce) return;
     if (!view.items.some(item => item.assetId === target)) return;
@@ -747,7 +776,7 @@ export default function FormulaMaterialBrowser({
       setDetailsOpen(true);
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [openDetailsNonce, openDetailsRequest?.assetId, onSelectAsset, readOnly, view.items]);
+  }, [openDetailsNonce, openDetailsRequest?.assetId, onSelectAsset, canEdit, view.items]);
 
   useEffect(() => {
     if (!resultReady || !pendingScrollRestoreRef.current) return;
@@ -792,7 +821,7 @@ export default function FormulaMaterialBrowser({
   }
 
   function toggle(folderId: FormulaMaterialFolder, checked: boolean): void {
-    if (!selected || readOnly || !view.editable) return;
+    if (!selected || !canEdit) return;
     const visibleIndex = visibleItems.findIndex(item => item.assetId === selected.assetId);
     if (visibleIndex >= 0) setNavigationAnchor({ assetId: selected.assetId, index: visibleIndex });
     manager.toggle(selected.assetId, folderId, checked);
@@ -824,7 +853,7 @@ export default function FormulaMaterialBrowser({
   }
 
   async function saveBatch(folders: FormulaMaterialFolder[]): Promise<boolean> {
-    if (readOnly || !selectedForBatch.length) return false;
+    if (!canEdit || !selectedForBatch.length) return false;
     const completed = await manager.commitBatch(selectedForBatch.map(item => item.assetId), folders);
     if (completed.ok) {
       setSelectedIds(new Set());
@@ -1102,7 +1131,7 @@ export default function FormulaMaterialBrowser({
     {relocatableIssues.length > 0 && (desktopBridgeAvailable
       ? <div className={styles.sourceHealthActions}>
         {relocatableIssues.map(source => <button key={source.sourceId} type="button"
-          disabled={relocatingSourceId !== null}
+          disabled={!canEdit || relocatingSourceId !== null}
           onClick={() => void relocateSource(source)}>
           {relocatingSourceId === source.sourceId
             ? '正在核验新位置…'
@@ -1130,7 +1159,7 @@ export default function FormulaMaterialBrowser({
       {FORMULA_MATERIAL_FOLDERS.map(item => <label key={item.id}
         className={styles.categoryOption}>
         <input type="checkbox" checked={selected.folders.includes(item.id)}
-          disabled={readOnly || !view.editable}
+          disabled={!canEdit}
           data-folder-id={item.id}
           onChange={event => toggleFromCategoryInput(item.id, event.currentTarget)} />
         <span>{item.label}</span>
@@ -1140,7 +1169,7 @@ export default function FormulaMaterialBrowser({
     {selectedEntry?.phase === 'error' && <div className={styles.saveError}>
       <p role="alert">{selectedEntry.error}</p>
       <div className={styles.saveErrorActions}>
-        <button type="button" onClick={() => manager.retry(selected.assetId)}>重试保存</button>
+        <button type="button" disabled={!canEdit} onClick={() => manager.retry(selected.assetId)}>重试保存</button>
         <button type="button" onClick={() => manager.discard(selected.assetId)}>撤销未保存改动</button>
       </div>
     </div>}
@@ -1148,8 +1177,7 @@ export default function FormulaMaterialBrowser({
 
   return <section ref={rootRef} className={styles.workspace} aria-label="素材文件夹浏览"
     data-testid="material-browser" data-material-browser="1">
-    <fieldset className={styles.libraryFields} hidden={showingStatus} disabled={readOnly}>
-    <div className={styles.layout}>
+    <div className={styles.layout} hidden={showingStatus}>
       <aside className={styles.folders} aria-label="素材用途">
         <p className={styles.sideLabel}>素材文件夹</p>
         <div className={styles.foldersScroll}>
@@ -1214,7 +1242,7 @@ export default function FormulaMaterialBrowser({
             </button>
           </div>
           <button type="button" className={`${styles.multiSelectButton} ${multiSelect ? styles.multiSelectButtonActive : ''}`}
-            aria-pressed={multiSelect} aria-label={multiSelect ? '退出多选' : '开启多选'}
+            disabled={!canEdit} aria-pressed={multiSelect} aria-label={multiSelect ? '退出多选' : '开启多选'}
             onClick={() => {
               setSelectedIds(new Set());
               setMultiSelect(value => !value);
@@ -1276,7 +1304,7 @@ export default function FormulaMaterialBrowser({
                 const sourceIssue = item.sources.find(source => source.health !== 'healthy');
                 const active = item.assetId === selectedAssetId;
                 const entry = snapshot.entries[item.assetId];
-                const checked = selectedIds.has(item.assetId);
+                const checked = multiSelect && selectedIds.has(item.assetId);
                 const analysisStatus = analysisStatusByAsset[item.assetId] ?? (item.analysis ? 'completed' : 'pending');
                 return <div key={item.assetId} className={styles.cardShell}>
                   {multiSelect && <label className={styles.cardSelect}>
@@ -1347,7 +1375,7 @@ export default function FormulaMaterialBrowser({
           <span aria-live="polite">{snapshot.state === 'saving' ? '正在保存分类改动'
             : snapshot.state === 'error' ? '有分类未保存' : '分类修改会自动保存'}</span>
           <button type="button" data-testid="material-undo" className={styles.undoButton}
-            disabled={undo?.phase !== 'ready'} onClick={() => void undoLast()}>
+            disabled={!canEdit || undo?.phase !== 'ready'} onClick={() => void undoLast()}>
             {undo?.phase === 'undoing' ? '正在撤销最近一次修改…'
               : undo?.kind === 'material' ? '撤销最近一次资料修改'
                 : `撤销最近一次${undo?.kind === 'batch' ? `批量（${undo.assetIds.length} 条）` : ''}修改`}
@@ -1361,7 +1389,7 @@ export default function FormulaMaterialBrowser({
               未覆盖其他窗口的新修改。
             </p>
             <div className={styles.undoErrorActions}>
-              {!undo.conflict && <button type="button"
+              {!undo.conflict && <button type="button" disabled={!canEdit}
                 onClick={() => void manager.undo()}>重试撤销</button>}
               <button type="button" onClick={() => manager.dismissUndo()}>
                 {undo.conflict ? '关闭冲突提示' : '放弃撤销'}
@@ -1435,7 +1463,7 @@ export default function FormulaMaterialBrowser({
           </div>
           <div className={styles.inspectorActions}>
             <button type="button" className="btn-secondary text-xs" data-testid="material-details-open"
-              disabled={readOnly || !view.editable || !detailNote} onClick={() => {
+              disabled={!canEdit || !detailNote} onClick={() => {
                 videoRef.current?.pause();
                 setPlaying(false);
                 setDetailsOpen(true);
@@ -1455,12 +1483,19 @@ export default function FormulaMaterialBrowser({
               <Icon name="chevron-down" size={14} />
             </summary>
             <div className={styles.detailBody}>
+              {boundarySummary && <>
+                <p className="font-medium text-ink">{boundarySummary.title}</p>
+                <p>{boundarySummary.subtitle}</p>
+              </>}
               <p data-testid="material-boundary-version">
                 {manualCurrent ? '人工范围（当前生效）' : formulaBoundaryVersionLabel(boundaryVersion)}
               </p>
-              {manualCurrent && selected.range?.ranges[0] && <p data-testid="material-manual-range">
-                人工决策 {usRangeText(selected.range.ranges[0].inUs, selected.range.ranges[0].outUs)}
-                {effectiveRange && <>{' · '}对齐后 {usRangeText(effectiveRange.inUs, effectiveRange.outUs)}</>}
+              {manualRange && <p data-testid="material-manual-range">
+                人工决策 {usRangeText(manualRange.startUs, manualRange.endUs)}
+                {effectiveRange
+                  && (formatBoundarySeconds(manualRange.startUs) !== formatBoundarySeconds(effectiveRange.inUs)
+                    || formatBoundarySeconds(manualRange.endUs) !== formatBoundarySeconds(effectiveRange.outUs))
+                  && <>{' · '}对齐后 {usRangeText(effectiveRange.inUs, effectiveRange.outUs)}</>}
               </p>}
               <p data-testid="material-boundary-start-source">
                 起点来源：{manualCurrent ? formulaBoundaryEdgeLabel(null, true)
@@ -1470,6 +1505,11 @@ export default function FormulaMaterialBrowser({
                 终点来源：{manualCurrent ? formulaBoundaryEdgeLabel(null, true)
                   : formulaBoundaryEdgeLabel(automaticFacts?.edges.end)}
               </p>
+              {manualCurrent && (automaticFacts || boundary) && (
+                <p className="mt-1 border-t border-hairline pt-1 font-medium text-ink-tertiary">
+                  历史自动分析记录（当前未生效，仅供参考）
+                </p>
+              )}
               {automaticFacts && <>
                 <p data-testid="material-boundary-reviewed-range">
                   复核前：{usRangeText(resolvedReviewedRange?.startUs ?? null, resolvedReviewedRange?.endUs ?? null)}
@@ -1478,19 +1518,22 @@ export default function FormulaMaterialBrowser({
                   精确决策：{usRangeText(resolvedFinalRange?.startUs ?? null, resolvedFinalRange?.endUs ?? null)}
                 </p>
                 <p data-testid="material-boundary-render-range">
-                  完整帧取用：{usRangeText(resolvedRenderRange?.startUs ?? null, resolvedRenderRange?.endUs ?? null)}
+                  {manualCurrent ? '自动完整帧取用' : '完整帧取用'}：{usRangeText(
+                    manualCurrent ? automaticFacts.renderRangeUs?.startUs ?? null : resolvedRenderRange?.startUs ?? null,
+                    manualCurrent ? automaticFacts.renderRangeUs?.endUs ?? null : resolvedRenderRange?.endUs ?? null,
+                  )}
                 </p>
                 <p data-testid="material-boundary-audio-status">{videoBoundaryAudioLabel(boundary!)}</p>
               </>}
               {!automaticFacts && boundary && <p data-testid="material-boundary-audio-status">{videoBoundaryAudioLabel(boundary)}</p>}
-              {boundary?.evidence.startReason && <p>起点依据：{boundary.evidence.startReason}</p>}
-              {boundary?.evidence.endReason && <p>终点依据：{boundary.evidence.endReason}</p>}
+              {boundaryStartReason && <p>{manualCurrent ? '自动起点记录' : '起点依据'}：{boundaryStartReason}</p>}
+              {boundaryEndReason && <p>{manualCurrent ? '自动终点记录' : '终点依据'}：{boundaryEndReason}</p>}
               {boundary?.evidence.startEvidence.length ? <p>开头证据：{boundary.evidence.startEvidence.join('、')}</p> : null}
               {boundary?.evidence.endEvidence.length ? <p>结尾证据：{boundary.evidence.endEvidence.join('、')}</p> : null}
               {boundaryGapMessages.length > 0 && <p data-testid="material-boundary-pending-reasons">
                 {boundaryGapMessages.join('；')}
               </p>}
-              {boundary?.corrections.length ? <p>{boundary.corrections.join('；')}</p> : null}
+              {boundaryNotes.length > 0 && <p>{boundaryNotes.join('；')}</p>}
               {frameCoverage && <p data-testid="material-frame-coverage">
                 全片抽帧：{frameCoverage.frameCount} 张 · {usSecondsText(frameCoverage.firstFrameUs)}–{usSecondsText(frameCoverage.lastFrameUs)}
                 {' · '}首帧{frameCoverage.coversFirst ? '已覆盖' : '未覆盖'}、末帧{frameCoverage.coversLast ? '已覆盖' : '未覆盖'}
@@ -1504,9 +1547,9 @@ export default function FormulaMaterialBrowser({
                   {' → '}复核后：{boundary.review.after
                     ? usRangeText(boundary.review.after.startUs, boundary.review.after.endUs)
                     : boundary.review.status === 'failed' ? '维持初步边界（未复核）' : '未完成'}</p>
-                {boundary.review.evidence.startReason && <p>复核起点：{boundary.review.evidence.startReason}</p>}
-                {boundary.review.evidence.endReason && <p>复核终点：{boundary.review.evidence.endReason}</p>}
-                {boundary.review.reason && <p>复核依据：{boundary.review.reason}</p>}
+                {boundary.review.evidence.startReason && <p>复核起点：{humanizeBoundaryDetail(boundary.review.evidence.startReason)}</p>}
+                {boundary.review.evidence.endReason && <p>复核终点：{humanizeBoundaryDetail(boundary.review.evidence.endReason)}</p>}
+                {boundary.review.reason && <p>复核依据：{humanizeBoundaryDetail(boundary.review.reason)}</p>}
                 {reviewCoverage && <p data-testid="material-review-coverage">
                   复核抽帧：{boundary.review.request?.images ?? reviewCoverage.frameCount} 张
                   {' · '}{usSecondsText(reviewCoverage.firstFrameUs)}–{usSecondsText(reviewCoverage.lastFrameUs)}
@@ -1525,16 +1568,15 @@ export default function FormulaMaterialBrowser({
                 <button type="button" onClick={() => selectAsset(entry.assetId, false)}>
                   {item?.sources[0]?.sourceName ?? entry.assetId}
                 </button>
-                <button type="button" onClick={() => manager.retry(entry.assetId)}>重试</button>
+                <button type="button" disabled={!canEdit} onClick={() => manager.retry(entry.assetId)}>重试</button>
               </div>;
             })}
           </div>}
         </> : <div className={styles.noSelection}>选择素材查看完整画面、连续播放和所属文件夹</div>}
       </aside>
     </div>
-    </fieldset>
     {statusPanel}
-    {!showingStatus && !readOnly && batchDialogOpen && selectedForBatch.length > 0 && <BatchFolderDialog
+    {!showingStatus && canEdit && batchDialogOpen && selectedForBatch.length > 0 && <BatchFolderDialog
       key={selectedForBatch.map(item => item.assetId).join(':')}
       items={selectedForBatch}
       saving={batch?.phase === 'saving'}
@@ -1613,7 +1655,7 @@ export default function FormulaMaterialBrowser({
       batchId={batchId}
       item={selected}
       note={detailNote}
-      readOnly={readOnly || !view.editable}
+      readOnly={!canEdit}
       onSaved={(change, savedItem) => void detailsSaved(change, savedItem)}
       onClose={() => setDetailsOpen(false)}
     />}

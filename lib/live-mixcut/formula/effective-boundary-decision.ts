@@ -14,7 +14,7 @@ import type {
   VideoAutomaticBoundaryRoute,
   VideoAutomaticBoundarySpeechTypeSource,
 } from '../../media-core/effective-boundary-policy.ts';
-import { readBoundaryFilmingCommands } from '../../media-core/effective-boundary-policy.ts';
+import { COMBINED_VISUAL_BOUNDARY_METHOD, readBoundaryFilmingCommands } from '../../media-core/effective-boundary-policy.ts';
 import {
   BOUNDARY_SPEECH_HEAD_MARGIN_US,
   SOURCE_SPEECH_CLEAN_METHOD,
@@ -276,7 +276,9 @@ function coarseLocationIssue(
     || !Number.isSafeInteger(range.startUs) || !Number.isSafeInteger(range.endUs)
     || range.startUs < 0 || range.endUs <= range.startUs || range.endUs > durationUs
     || !coarse.method?.trim() || !coarse.reference) {
-    return '缺少完整 Luna 粗定位证据';
+    if (coarse.message?.trim()) return coarse.message.trim();
+    return coarse.method === COMBINED_VISUAL_BOUNDARY_METHOD
+      ? '缺少连续有效片段的画面证据' : '缺少完整 Luna 粗定位证据';
   }
   return null;
 }
@@ -284,7 +286,7 @@ function coarseLocationIssue(
 function coarseLocationWarning(
   coarse: DecideLunaMaterialBoundaryInput['coarseLocation'],
 ): string | null {
-  return coarse.status === 'pending' && coarse.rangeStatus === 'uncertain'
+  return coarse.status === 'pending' && coarse.rangeStatus === 'uncertain' && coarse.rangeUs
     ? coarse.message ?? 'Luna 粗定位状态不确定；范围仅用于定位端点复核，不直接作为最终边界'
     : null;
 }
@@ -325,6 +327,11 @@ function reviewEdgeReason(
       ? `入点复核未给稳定数值，按观察到的 formal 状态起点保守取段${insetUs ? `，再向内保留 ${insetUs / 1_000_000} 秒` : '，作为正式起点'}`
       : '出点复核未给稳定数值，按观察到的 formal 状态终点保守取段，再向内保留 1 秒';
   }
+  if (review.method === COMBINED_VISUAL_BOUNDARY_METHOD) {
+    return field === 'start'
+      ? (insetUs ? '按画面分析入点向内保留 1 秒' : '按画面分析确定正式起幅')
+      : '按画面分析出点向内保留 1 秒';
+  }
   return field === 'start'
     ? (insetUs ? `按 Luna 复核入点向内保留 ${insetUs / 1_000_000} 秒` : '按 Luna 复核入点直接取正式起幅，不再叠加内缩')
     : '按 Luna 复核出点向内保留 1 秒';
@@ -360,8 +367,10 @@ function visualDecision(input: DecideLunaMaterialBoundaryInput): LunaMaterialBou
   const reasons = [coarseIssue, startIssue, endIssue].filter((item): item is string => Boolean(item));
   if (!finalRangeUs) {
     const evidenceComplete = !coarseIssue && !startIssue && !endIssue;
+    const hasInteriorGap = input.coarseLocation.method === COMBINED_VISUAL_BOUNDARY_METHOD
+      && input.coarseLocation.rangeStatus === 'no_usable';
     return automaticDecision(input, {
-      status: evidenceComplete ? 'needs_manual' : 'needs_evidence',
+      status: evidenceComplete || hasInteriorGap ? 'needs_manual' : 'needs_evidence',
       route: 'non_speech_visual_inset',
       reviewedRangeUs,
       finalRangeUs: null,
@@ -695,7 +704,7 @@ function nonSpeechDecision(input: DecideLunaMaterialBoundaryInput): LunaMaterial
   const renderRangeUs = boundedFinal ? alignEffectiveBoundaryRange(boundedFinal, durationUs) : null;
   const route: VideoAutomaticBoundaryRoute = startCommand && endCommand ? 'non_speech_commands'
     : startCommand || endCommand ? 'non_speech_mixed_commands' : 'non_speech_visual_inset';
-  const reasons = [startIssue, endIssue].filter((item): item is string => Boolean(item));
+  const reasons = [...new Set([startIssue, endIssue].filter((item): item is string => Boolean(item)))];
 
   const startEdge: VideoAutomaticBoundaryFacts['edges']['start'] = startCommand ? {
     source: 'filming_command', status: 'resolved', basisUs: startCommand.endUs, offsetUs: 0,
@@ -738,8 +747,10 @@ function nonSpeechDecision(input: DecideLunaMaterialBoundaryInput): LunaMaterial
 
   if (!reviewedRangeUs) {
     const evidenceComplete = !startIssue && !endIssue;
+    const hasInteriorGap = input.coarseLocation.method === COMBINED_VISUAL_BOUNDARY_METHOD
+      && input.coarseLocation.rangeStatus === 'no_usable';
     return automaticDecision(input, {
-      status: evidenceComplete ? 'needs_manual' : 'needs_evidence',
+      status: evidenceComplete || hasInteriorGap ? 'needs_manual' : 'needs_evidence',
       route,
       reviewedRangeUs: null,
       finalRangeUs: null,

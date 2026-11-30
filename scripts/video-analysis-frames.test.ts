@@ -26,7 +26,7 @@ const hook = registerHooks({ resolve(specifier, context, next) {
   };
   return next(specifier, context);
 } });
-const { analyzeVideoWithVision, readVideoActionMarks, VIDEO_ACTION_ANALYSIS_METHOD } = await import('../lib/media-core/adapters/video-analysis.ts');
+const { analyzeVideoWithVision, readVideoActionMarks, readVideoCombinedBoundary, VIDEO_ACTION_ANALYSIS_METHOD } = await import('../lib/media-core/adapters/video-analysis.ts');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'video-analysis-frames-'));
 
 async function check(filePath: string, name: string, sourceName = `${name}.mp4`,
@@ -104,6 +104,31 @@ try {
   assert.deepEqual(normal.result.coverFrameTimesUs, [250_000], '不存在的帧编号不认');
   assert.equal(normal.result.scenes[0].description, '开始坐下');
   assert.equal(normal.result.summary, '模特坐到沙发上');
+
+  const reply = {
+    continuous: true,
+    start: { frame: 3, certainty: 'clear', reason: '开始落座' },
+    end: { frame: 9, certainty: 'uncertain', reason: '结尾状态不清' },
+  };
+  shared.videoAnalysisReply = { summary: '模特坐到沙发上', folders: ['experience_process'], effectiveRange: reply };
+  const requestsBeforeCombined = shared.videoAnalysisRequests.length;
+  const combined = await analyzeVideoWithVision({ filePath: normalPath, videoJobId: 'combined', providerId: 'offline-fixture',
+    cacheDir: path.join(root, 'combined'), combinedBoundary: true });
+  assert.equal(shared.videoAnalysisRequests.length, requestsBeforeCombined + 1);
+  assert.match(shared.videoAnalysisRequests.at(-1)!.userPrompt, /effectiveRange\.start\.frame/);
+  assert.match(shared.videoAnalysisRequests.at(-1)!.userPrompt, /"folders"/);
+  assert.deepEqual(combined.folders, ['experience_process']);
+  assert.equal(combined.combinedBoundary?.continuous, true);
+  const coverage = combined.frameCoverage!;
+  assert.deepEqual(combined.combinedBoundary?.start, { timeUs: coverage.frameTimesUs[2], certainty: 'clear', reason: '开始落座' });
+  assert.deepEqual(combined.combinedBoundary?.end, { timeUs: 2_000_000, certainty: 'uncertain', reason: '结尾状态不清' });
+  const combinedFrames = coverage.frameTimesUs.map((timeUs, index) => ({ timeUs, index: index + 1 }));
+  const badEdge = readVideoCombinedBoundary({ ...reply, end: { frame: 99, certainty: 'clear', reason: '未知帧' } },
+    combinedFrames, 2_000_000, coverage);
+  assert.equal(badEdge.start.certainty, 'clear');
+  assert.equal(badEdge.end.timeUs, null);
+  assert.equal(badEdge.end.certainty, 'uncertain');
+  assert.equal(readVideoCombinedBoundary(undefined, combinedFrames, 2_000_000, coverage).continuous, null);
 
   // 音轨比画面长 1 秒：素材时长按视频流算，不能按容器时长把结尾撑到没有画面的位置。
   shared.videoAnalysisReply = { summary: '蓝色画面', action: {},

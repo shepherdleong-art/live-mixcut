@@ -26,6 +26,7 @@ import {
   type FormulaMaterialAnalysis,
 } from './material-analysis.ts';
 import { isVoiceOver } from '../scheduling/text.ts';
+import { cleanSourceSpeech } from '../source-speech-clean.ts';
 import { parseMaterialFilename } from './parse.ts';
 import {
   buildFormulaMaterialDraft, formulaMaterialDraftProvenance, mergeFormulaMaterialContent, sameMaterialContent,
@@ -502,13 +503,16 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
     const legacyInput = firstRecordedInput.get(binding.id);
     const profileObservation = materialProfileObservation(storedAnalysis ?? undefined, materialProfilePromptKey(source),
       !legacyAliases.has(binding.assetId) && (!legacyInput || legacyInput === inputFingerprint));
-    const legacyAnalysis = storedAnalysis ? null : allAnalyses.get(binding.contentFingerprint) ?? null;
+    const observation = storedAnalysis ?? allAnalyses.get(binding.contentFingerprint);
     const folderAssignment = folderAssignments.get(binding.assetId);
     const folderClassification = folderClassifications.get(binding.assetId);
     const plannedLine = formulaMaterialPlannedLine(binding.voLine, fields);
     const boundaryCache = boundaryCaches.get(binding.contentFingerprint);
-    const durationUs = durations.get(binding.assetId) ?? storedAnalysis?.durationUs ?? boundaryCache?.mediaDurationUs ?? 0;
-    let analysis = storedAnalysis ? { ...storedAnalysis, durationUs } : null;
+    const durationUs = durations.get(binding.assetId) ?? observation?.durationUs ?? boundaryCache?.mediaDurationUs ?? 0;
+    // Only current observations supply their own range. Binding decisions have an independent version.
+    let automaticBoundary = storedAnalysis?.analysis.boundary ?? null;
+    let boundaryVersion = observation?.boundaryVersion ?? null;
+    let boundaryIssues = observation?.boundaryIssues ?? [];
     const legacyVoice = legacyFormulaMaterialVoice({
       detectedCode: binding.detectedCode,
       plannedLine,
@@ -525,7 +529,7 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
       && manualRange.contentFingerprint === binding.contentFingerprint
       && manualRange.ranges.length === 1);
     const bindingDecision = bindingDecisions.get(binding.id);
-    if (analysis && bindingDecision
+    if (bindingDecision
       && bindingDecision.contentFingerprint === binding.contentFingerprint
       && bindingDecision.inputFingerprint === inputFingerprint) {
       const facts = bindingDecision.facts;
@@ -550,30 +554,17 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
         renderRangeUs: null,
         pendingReasons: [...facts.pendingReasons, ...staleReasons],
       } : facts;
-      const boundary = formulaBoundaryFromFacts(effectiveFacts);
-      analysis = {
-        ...analysis,
-        usableInUs: boundary.startUs ?? 0,
-        usableOutUs: boundary.endUs ?? 0,
-        boundaryVersion: 'luna_boundary_facts',
-        boundaryIssues: [
-          ...(methodIssue ? [methodIssue] : []),
-          ...readAutomaticVideoBoundaryFacts({ automaticFacts: facts }).issues,
-        ],
-        analysis: {
-          ...analysis.analysis,
-          boundary,
-          usableRanges: boundary.startUs !== null && boundary.endUs !== null
-            ? [{ startUs: boundary.startUs, endUs: boundary.endUs, qualityScore: 1 }]
-            : [],
-        },
-      };
+      automaticBoundary = formulaBoundaryFromFacts(effectiveFacts);
+      boundaryVersion = 'luna_boundary_facts';
+      boundaryIssues = [
+        ...(methodIssue ? [methodIssue] : []),
+        ...readAutomaticVideoBoundaryFacts({ automaticFacts: facts }).issues,
+      ];
     }
-    const automaticBoundary = analysis?.analysis.boundary ?? null;
-    const lunaFacts = analysis?.analysis.boundary?.automaticFacts;
+    const lunaFacts = automaticBoundary?.automaticFacts;
     // 只有当前用途词表产生的 folders 才能在本地直接归类；旧词表要重新判断。
-    const analysisHasFolders = Boolean(analysis && analysis.analysis.foldersMethod === FORMULA_MATERIAL_FOLDER_METHOD
-      && Object.prototype.hasOwnProperty.call(analysis.analysis, 'folders'));
+    const analysisHasFolders = Boolean(storedAnalysis && storedAnalysis.analysis.foldersMethod === FORMULA_MATERIAL_FOLDER_METHOD
+      && Object.prototype.hasOwnProperty.call(storedAnalysis.analysis, 'folders'));
     const classificationTerminal = folderClassification
       && ['assigned', 'empty', 'unknown'].includes(folderClassification.status)
       && folderClassification.method === FORMULA_MATERIAL_FOLDER_METHOD;
@@ -597,7 +588,7 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
         reason: '人工用途优先，AI 不再覆盖',
         method: folderClassification?.method ?? FORMULA_MATERIAL_FOLDER_METHOD,
         source: folderClassification?.source ?? 'vision',
-        analysisId: folderClassification?.analysisId ?? analysis?.id ?? null,
+        analysisId: folderClassification?.analysisId ?? storedAnalysis?.id ?? null,
         provider: folderClassification?.provider ?? null,
         updatedAt: folderAssignment.updatedAt ?? folderClassification?.updatedAt ?? '',
       }
@@ -608,22 +599,15 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
       inScope: inFormulaAnalysisScope(), automaticBoundary,
       inputFingerprint, source, profile,
       stale: Boolean(profile && profile.inputFingerprint !== inputFingerprint),
-      analysis: analysis ? { id: analysis.id, durationUs: analysis.durationUs, usableInUs: analysis.usableInUs,
-        usableOutUs: analysis.usableOutUs, description: profileObservation?.description ?? '',
+      analysis: observation ? { id: observation.id, durationUs,
+        usableInUs: automaticBoundary ? automaticBoundary.startUs ?? 0 : storedAnalysis?.usableInUs ?? 0,
+        usableOutUs: automaticBoundary ? automaticBoundary.endUs ?? 0 : storedAnalysis?.usableOutUs ?? 0,
+        description: storedAnalysis ? profileObservation?.description ?? '' : observation.description,
         sellingPoints: profileObservation?.analysis.sellingPoints,
-        action: profileObservation?.analysis.action ?? null,
-        boundary: analysis.analysis.boundary ?? null,
-        boundaryVersion: analysis.boundaryVersion,
-        boundaryIssues: analysis.boundaryIssues,
-        frameCoverage: analysis.analysis.frameCoverage ?? null,
-        legacy: false,
-        coverFrameTimesUs: analysis.analysis.coverFrameTimesUs ?? [] }
-        : legacyAnalysis ? { id: legacyAnalysis.id, durationUs: legacyAnalysis.durationUs, usableInUs: 0, usableOutUs: 0,
-          description: legacyAnalysis.description, action: legacyAnalysis.analysis.action ?? null, boundary: null,
-          boundaryVersion: legacyAnalysis.boundaryVersion,
-          boundaryIssues: legacyAnalysis.boundaryIssues,
-          frameCoverage: null,
-          legacy: true, coverFrameTimesUs: legacyAnalysis.analysis.coverFrameTimesUs ?? [] } : null,
+        action: (storedAnalysis ? profileObservation?.analysis.action : observation.analysis.action) ?? null,
+        boundary: automaticBoundary, boundaryVersion, boundaryIssues,
+        frameCoverage: storedAnalysis?.analysis.frameCoverage ?? null,
+        legacy: !storedAnalysis, coverFrameTimesUs: observation.analysis.coverFrameTimesUs ?? [] } : null,
       folders: folderAssignment?.folders ?? [],
       foldersRevision: folderAssignment?.revision ?? 0,
       foldersOrigin: folderAssignment?.origin ?? null,
@@ -946,16 +930,31 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
       status = 'no';
       source = cache ? 'vision_audio' : 'vision';
       reason = visual?.reason || '画面没有对镜说话；背景人声不视为口播';
+    } else if (cache?.status === 'no_audio_stream') {
+      status = 'no';
+      source = analysis ? 'vision_audio' : 'audio';
+      reason = '原片没有音轨且画面未见对镜说话，按非口播镜头处理';
+    } else if (cache?.status === 'no_speech') {
+      status = 'no';
+      source = analysis ? 'vision_audio' : 'audio';
+      reason = '原片未检测到人声且画面未见对镜说话，按非口播镜头处理';
     } else if (cache?.status === 'transcribed') {
-      status = 'unknown';
-      source = 'audio';
-      reason = '检测到实际人声，但画面不能确认是否对镜说话';
+      const cleaned = cache.words.length > 0
+        ? cleanSourceSpeech({ text: cache.text, words: cache.words, plannedLine })
+        : null;
+      if (cleaned?.removedAll) {
+        status = 'no';
+        source = analysis ? 'vision_audio' : 'audio';
+        reason = '音轨只有拍摄现场口令、没有口播台词，按非口播镜头处理';
+      } else {
+        status = 'unknown';
+        source = 'audio';
+        reason = '检测到实际人声，但画面不能确认是否对镜说话';
+      }
     } else {
       status = 'unknown';
       source = analysis ? 'vision' : 'audio';
-      reason = visual?.reason || (cache?.status === 'no_audio_stream'
-        ? '素材没有音轨，口播类型仍需人工确认'
-        : '没有足够的画面或原声证据判断口播类型');
+      reason = visual?.reason || '没有足够的画面或原声证据判断口播类型';
     }
     const hasAudio = cache ? cache.status !== 'no_audio_stream' : null;
     const manual = readFormulaMaterialDetailAssignments(
@@ -1288,6 +1287,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
           const observed = await callWithRateLimit(itemSignal, () => visionModel.analyze({
             filePath, assetId: item.source.assetId, cacheDir, signal: itemSignal,
             sourceName: item.source.filename, logicalCode: item.source.logicalCode, materialFields: item.source.table?.fields ?? {},
+            combinedBoundary: Boolean(input.lunaBoundary),
           }), true);
           assertVideoContentAnalysis(observed);
           const boundary = resolveAutomaticVideoBoundary({ durationUs: candidate.media.durationUs,
@@ -1530,6 +1530,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
         recheckFormulaCandidateCached(db, projectId, candidate);
         const speechEntry = boundarySpeechCaches.get(item.source.contentFingerprint) ?? null;
         const speechFailed = errors.some(error => error.bindingId === item.bindingId && error.stage === 'speech');
+        const observation = materialProfileObservation(entry, materialProfilePromptKey(item.source), true);
         const result = await runFormulaLunaBoundary({
           projectId,
           contentFingerprint: item.source.contentFingerprint,
@@ -1547,6 +1548,12 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
           speechEntry,
           speechConfigured: started.speechService.configured,
           speechFailed,
+          combinedObservation: observation?.analysis.combinedBoundary
+            ? {
+              analysisId: observation.id,
+              boundary: observation.analysis.combinedBoundary,
+              provider: { id: observation.providerId, model: observation.model, executionScope: 'material_analysis' },
+            } : undefined,
           stages: input.lunaBoundary?.stages ?? null,
           existingDecision: decisionStart,
           cacheDir: path.join(dataRoot(), 'storage', 'live-mixcut', 'analysis', started.id,

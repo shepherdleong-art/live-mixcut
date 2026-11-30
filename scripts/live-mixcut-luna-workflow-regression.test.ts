@@ -5,16 +5,20 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { seedLiveMixcutProjects } from './live-mixcut-test-helpers.ts';
 import type { LunaBoundaryStages } from '../lib/media-core/luna-boundary/service.ts';
-import { fixtureStages, type StagePlan, type StageCalls } from './luna-workflow-stage-fixture.ts';
+import { COMBINED_VISUAL_BOUNDARY_METHOD } from '../lib/media-core/effective-boundary-policy.ts';
+import type { VideoContentModel } from '../lib/media-core/adapters/video-analysis.ts';
+import type { StagePlan, StageCalls } from './luna-workflow-stage-fixture.ts';
 
 const US = 1_000_000;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'luna-workflow-regression-'));
+process.env.LIVE_MIXCUT_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
 delete process.env.CREATIVE_STUDIO_VOLC_ASR_API_KEY;
 delete process.env.FINAL_EDIT_ALIGNMENT_BASE_URL;
 delete process.env.FINAL_EDIT_ALIGNMENT_API_KEY;
 const db = new Database(path.join(root, 'workbench.db'));
+const { fixtureStages } = await import('./luna-workflow-stage-fixture.ts');
 
 const baseModel = {
   id: 'workflow-vision-fixture',
@@ -374,11 +378,25 @@ try {
       { text: '3000', startUs: 4_720_000, endUs: 5_200_000 },
     ]);
   const speechCalls: StageCalls = { prepare: 0, coarse: 0, head: 0, tail: 0 };
+  const speechVisualModel: VideoContentModel = {
+    ...workflowModel,
+    async analyze(input) {
+      return {
+        ...(await workflowModel.analyze(input)),
+        combinedBoundary: {
+          method: COMBINED_VISUAL_BOUNDARY_METHOD,
+          continuous: true,
+          start: { timeUs: 0, certainty: 'clear', reason: '首帧画面成立' },
+          end: { timeUs: 3 * US, certainty: 'clear', reason: '仍属正式画面' },
+        },
+      };
+    },
+  };
   let speechNotes = readFormulaMaterialNotes(db, 'p', speechBatch);
   speechNotes = await organizeFormulaMaterialNotes(db, 'p', speechBatch, {
     expectedRevision: speechNotes.revision,
     lunaBoundary: { stages: fixtureStages(db, speechCalls, new Map()) },
-  }, workflowModel);
+  }, speechVisualModel);
   assert.deepEqual(speechCalls, { prepare: 0, coarse: 0, head: 0, tail: 0 },
     'confirmed speech uses cached ASR and does not call Luna');
   const s05Facts = speechNotes.items.find(item => item.logicalCode === 'S05')
@@ -398,7 +416,7 @@ try {
   speechNotes = await organizeFormulaMaterialNotes(db, 'p', speechBatch, {
     expectedRevision: speechNotes.revision,
     lunaBoundary: { stages: fixtureStages(db, speechCalls, new Map()) },
-  }, workflowModel);
+  }, speechVisualModel);
   assert.deepEqual(speechCalls, { prepare: 0, coarse: 0, head: 0, tail: 0 });
   assert.equal(speechNotes.run?.progress.boundary.final.reused, 3,
     'all three ASR-only decisions reuse without visual-stage or provider calls');
@@ -549,7 +567,8 @@ try {
   ]);
   const unknownVoice = await fixture.video(soundBatch, '身份未知镜头.mp4', [
     '-f', 'lavfi', '-i', 'color=khaki:s=96x96:r=25:d=9',
-    '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+    '-f', 'lavfi', '-i', 'sine=frequency=500:duration=9',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest',
   ]);
   await fixture.voice(soundBatch, noAudio.assetId, false);
   await fixture.voice(soundBatch, asrUnconfigured.assetId, false);
@@ -920,6 +939,17 @@ try {
   assert.match(itemFor(unknownFuture.binding.id).analysis?.boundary?.corrections.join('\n') ?? '',
     /不匹配|无法识别/);
 
+  // Older batches can have a legacy content observation and a separate, current binding decision.
+  db.prepare(`UPDATE live_mixcut_formula_material_analysis
+    SET analysisJson=json_set(analysisJson, '$.method', 'boundary-frames/2')
+    WHERE projectId='p' AND contentFingerprint=?`).run(newFacts.binding.contentFingerprint);
+  const reopened = readFormulaMaterialView(db, 'p', mixedBatch).items.find(item => item.assetId === newFacts.assetId)!;
+  assert.deepEqual([reopened.usableInUs, reopened.usableOutUs], [1 * US, 8 * US],
+    'opening an old batch must recover the saved binding range for playback');
+  assert.equal(reopened.analysis?.legacy, true);
+  assert.equal(reopened.analysis?.boundaryVersion, 'luna_boundary_facts');
+  assert.equal(reopened.usableRangeOrigin, 'automatic');
+
   const preManualGap = formulaMaterialAnalysisGap(db, 'p', mixedBatch, ['L1', 'L2', 'L3', 'L4']);
   assert.equal(preManualGap.missingByCode.L3 ?? 0, 0);
   assert.equal(preManualGap.missingByCode.L1, 1);
@@ -1123,6 +1153,7 @@ try {
   console.log('luna workflow regression: T01-T15 workflow, isolation and fail-closed evidence passed');
 } finally {
   db.close();
+  (await import('../lib/db.ts')).closeDb();
   const resolved = fs.realpathSync(root);
   assert.equal(path.dirname(resolved), fs.realpathSync(os.tmpdir()));
   assert.ok(path.basename(resolved).startsWith('luna-workflow-regression-'));
