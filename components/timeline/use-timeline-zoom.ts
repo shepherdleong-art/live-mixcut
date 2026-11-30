@@ -5,7 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObje
 /** Keep the visible playhead (or viewport center) stationary while changing scale. */
 export function useTimelineZoom({ scrollRef, playheadSec, leadingWidth = 0, minimum, maximum, step, shortcutsEnabled = true }: {
   scrollRef: RefObject<HTMLDivElement | null>;
-  playheadSec: number;
+  playheadSec: number | (() => number);
   leadingWidth?: number;
   minimum: number;
   maximum: number;
@@ -21,7 +21,8 @@ export function useTimelineZoom({ scrollRef, playheadSec, leadingWidth = 0, mini
     const scroll = scrollRef.current;
     if (scroll) {
       const visibleWidth = Math.max(0, scroll.clientWidth - leadingWidth);
-      const playheadOffset = playheadSec * zoom - scroll.scrollLeft;
+      const position = typeof playheadSec === 'function' ? playheadSec() : playheadSec;
+      const playheadOffset = position * zoom - scroll.scrollLeft;
       const anchorOffset = playheadOffset >= 0 && playheadOffset <= visibleWidth
         ? playheadOffset : visibleWidth / 2;
       const anchorSec = (scroll.scrollLeft + anchorOffset) / zoom;

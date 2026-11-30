@@ -1,7 +1,10 @@
 'use client';
 
+import ReviewThumbnail from './ReviewThumbnail';
+
+import type { ReviewPlayhead } from './review-playhead';
 import BatchPackagingTrack from './BatchPackagingTrack';
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { useTimelineZoom } from '@/components/timeline/use-timeline-zoom';
 import { TimelineShortcutsDialog } from '@/components/timeline/TimelineShortcutsDialog';
 import { Icon } from '@/components/ui/Icon';
@@ -45,8 +48,7 @@ export interface BatchReviewTimelineDockProps {
   onSelectTarget: (target: SelectionTarget | null) => void;
   focusedAssetId: string | null;
   onSelectFocusedAsset: (assetId: string | null) => void;
-  playheadSec: number;
-  onSeek: (sec: number) => void;
+  playhead: ReviewPlayhead;
   tool: TimelineTool;
   onToolChange: (tool: TimelineTool) => void;
   snapEnabled: boolean;
@@ -104,8 +106,7 @@ export default function BatchReviewTimelineDock({
   onSelectTarget,
   focusedAssetId,
   onSelectFocusedAsset,
-  playheadSec,
-  onSeek,
+  playhead,
   tool,
   onToolChange,
   snapEnabled,
@@ -133,6 +134,7 @@ export default function BatchReviewTimelineDock({
   onOpenCoverEditor,
   onOpenSource,
 }: BatchReviewTimelineDockProps) {
+  const onSeek = playhead.seek;
   const scrollRef = useRef<HTMLDivElement>(null);
   const [snapLinePx, setSnapLinePx] = useState<number | null>(null);
   const [snapLineLabel, setSnapLineLabel] = useState<string>('');
@@ -184,7 +186,7 @@ export default function BatchReviewTimelineDock({
   // Keyboard shortcut dialog modal state
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const { zoom, changeZoom, inputRef: zoomInputRef } = useTimelineZoom({
-    scrollRef, playheadSec, leadingWidth: 284, minimum: 30, maximum: 180, step: 10,
+    scrollRef, playheadSec: playhead.read, leadingWidth: 284, minimum: 30, maximum: 180, step: 10,
     shortcutsEnabled: !shortcutsOpen,
   });
 
@@ -283,7 +285,7 @@ export default function BatchReviewTimelineDock({
 
   // 磁吸候选:0、共同播放头、所有可见成片的视频/字幕/音频边界(T-06)
   const snapCandidates = useMemo(() => {
-    const secs: { sec: number; owner?: string }[] = [{ sec: 0 }, { sec: playheadSec }];
+    const secs: { sec: number; owner?: string }[] = [{ sec: 0 }];
     for (const film of films) {
       if (!film.visible) continue;
       const arrangement = film.arrangement;
@@ -302,15 +304,17 @@ export default function BatchReviewTimelineDock({
       }
     }
     return secs;
-  }, [films, playheadSec]);
+  }, [films]);
 
   /** 邻近磁吸:返回吸附后的时间与标签;Alt 按下时临时关闭(T-06)。 */
   const findSnap = useCallback(
     (targetSec: number, altKey = false): { sec: number; label: string } | null => {
       if (!snapEnabled || altKey) return null;
       const threshold = SNAP_THRESHOLD_PX / zoom;
-      let best: number | null = null;
-      let bestDiff = threshold;
+      const head = playhead.read();
+      const headDiff = Math.abs(head - targetSec);
+      let best: number | null = headDiff < threshold ? head : null;
+      let bestDiff = Math.min(headDiff, threshold);
       for (const { sec: s } of snapCandidates) {
         const diff = Math.abs(s - targetSec);
         if (diff < bestDiff) {
@@ -320,7 +324,7 @@ export default function BatchReviewTimelineDock({
       }
       return best == null ? null : { sec: best, label: `${best.toFixed(2)}s` };
     },
-    [snapCandidates, snapEnabled, zoom]
+    [snapCandidates, snapEnabled, zoom, playhead]
   );
 
   // Playhead dragging
@@ -465,7 +469,7 @@ export default function BatchReviewTimelineDock({
       const result = snapMovingClip({
         startSec: Math.max(0, originStartSec + (clientX - startX) / zoom),
         durationSec: (clip.timelineEndUs - clip.timelineStartUs) / 1e6,
-        candidates: snapCandidates.filter(candidate => candidate.owner !== `${film.planId}:${clipId}`).map(candidate => candidate.sec),
+        candidates: [playhead.read(), ...snapCandidates.filter(candidate => candidate.owner !== `${film.planId}:${clipId}`).map(candidate => candidate.sec)],
         preferredCandidates: film.arrangement!.clips.filter(item => item.clipId !== clipId)
           .flatMap(item => [item.timelineStartUs / 1e6, item.timelineEndUs / 1e6]),
         pxPerSecond: zoom, enabled: snapEnabled && !altKey, fps: FINAL_EDIT_FPS,
@@ -745,7 +749,7 @@ export default function BatchReviewTimelineDock({
     if (!selectedPlanId || !selection) return;
     const film = films.find((f) => f.planId === selectedPlanId);
     if (!film?.arrangement) return;
-    const playheadUs = Math.round(playheadSec * 1e6);
+    const playheadUs = Math.round(playhead.read() * 1e6);
 
     if (selection.kind === 'clip' && selection.clipId) {
       const clip = film.arrangement.clips.find((c) => c.clipId === selection.clipId);
@@ -768,7 +772,7 @@ export default function BatchReviewTimelineDock({
         );
       }
     }
-  }, [films, onMediaEdit, onRefreshFilm, playheadSec, selectedPlanId, selection]);
+  }, [films, onMediaEdit, onRefreshFilm, playhead, selectedPlanId, selection]);
 
   // 「删除」:删除选中视频/字幕/音频片段,保留空位(Delete 同效)
   const deleteSelection = useCallback(() => {
@@ -785,11 +789,11 @@ export default function BatchReviewTimelineDock({
     }
   }, [onMediaEdit, onSelectTarget, selectedPlanId, selection]);
 
-  const canSplitSelection = useMemo(() => {
+  const canSplitAtPlayhead = useCallback(() => {
     if (!selection || !selectedPlanId) return false;
     const film = films.find((f) => f.planId === selectedPlanId);
     if (!film?.arrangement) return false;
-    const playheadUs = Math.round(playheadSec * 1e6);
+    const playheadUs = Math.round(playhead.read() * 1e6);
     if (selection.kind === 'clip' && selection.clipId) {
       const clip = film.arrangement.clips.find((c) => c.clipId === selection.clipId);
       if (!clip) return false;
@@ -807,7 +811,8 @@ export default function BatchReviewTimelineDock({
       return playheadUs - clip.timelineStartUs >= MIN_CLIP_US && clip.timelineEndUs - playheadUs >= MIN_CLIP_US;
     }
     return false;
-  }, [films, playheadSec, selectedPlanId, selection]);
+  }, [films, playhead, selectedPlanId, selection]);
+  const canSplitSelection = useSyncExternalStore(playhead.subscribe, canSplitAtPlayhead, canSplitAtPlayhead);
 
   const canDeleteSelection = Boolean(
     selection && (selection.kind === 'clip' || selection.kind === 'subtitle' || selection.kind === 'audio')
@@ -1005,6 +1010,7 @@ export default function BatchReviewTimelineDock({
             const formulaAudio = track === 'narration' ? arrangement.audioPlan?.clips.find(clip => clip.id === ac.id) : undefined;
             const linkedVideoClipId = formulaAudio?.linkedVideoClipId;
             const sound = track === 'narration' ? arrangement.formulaPreview?.audioTimeline.clips.find(clip => clip.id === ac.id) : undefined;
+            const waveformUrl = sound?.url ?? audioUrl;
             const isDraft = moveDraft?.kind === 'audio' && moveDraft.planId === film.planId && moveDraft.clipId === ac.id;
             const startSec = isDraft ? moveDraft.startSec : ac.timelineStartUs / 1e6;
             const durSec = (ac.timelineEndUs - ac.timelineStartUs) / 1e6;
@@ -1040,7 +1046,7 @@ export default function BatchReviewTimelineDock({
                   onPointerDown={(e) => beginAudioTrimDrag(e, film, track, ac.id, 'start')}
                   title="拖动修剪入点"
                 />}
-                <AudioWaveform url={sound?.url ?? audioUrl} sourceKey={sound?.url ?? sourceKey} sourceStartUs={ac.sourceStartUs} sourceEndUs={ac.sourceEndUs} widthPx={Math.max(24, durSec * zoom)} loop={track === 'bgm'} />
+                <AudioWaveform url={waveformUrl} sourceKey={waveformUrl ?? sourceKey} sourceStartUs={ac.sourceStartUs} sourceEndUs={ac.sourceEndUs} widthPx={Math.max(24, durSec * zoom)} loop={track === 'bgm'} />
                 <span className={styles.audioLabel}>
                   {track === 'narration'
                     ? `◖ ${linkedVideoClipId ? '原声 · 随画面' : '配音'} ${(ac.sourceStartUs / 1e6).toFixed(1)}s–${(ac.sourceEndUs / 1e6).toFixed(1)}s`
@@ -1261,8 +1267,8 @@ export default function BatchReviewTimelineDock({
         )}
         {videoUsage.repeatedClipCount > 0 && (
           <p role="status" className="text-xs text-warn">
-            重复检查：{videoUsage.repeatedAssetCount} 个素材被用于 {videoUsage.repeatedClipCount} 个片段
-            {videoUsage.overlapClipCount > 0 ? `，其中 ${videoUsage.overlapClipCount} 个片段存在源区间重叠（斜纹）` : '，源区间未重叠'}。
+            {videoUsage.repeatedAssetCount} 份素材共用在 {videoUsage.repeatedClipCount} 段画面里，扣除首次使用后复用 {videoUsage.repeatedClipCount - videoUsage.repeatedAssetCount} 次。
+            {videoUsage.overlapClipCount > 0 ? `其中 ${videoUsage.overlapClipCount} 段与其他片段取用了重叠的原片画面（斜纹）。` : '各次取用的原片区间均未重叠。'}
           </p>
         )}
         {videoUsage.sourceConflictClipCount > 0 && (
@@ -1582,8 +1588,7 @@ export default function BatchReviewTimelineDock({
                 >
                   <div className={styles.filmCoverThumb}>
                     {film.coverAttemptId ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
+                      <ReviewThumbnail
                         src={`/api/live-mixcut/batches/${encodeURIComponent(batchId)}/outputs/${encodeURIComponent(
                           film.planId
                         )}/media?projectId=${encodeURIComponent(projectId)}&kind=cover&source=candidate&renderAttemptId=${encodeURIComponent(
@@ -1633,7 +1638,7 @@ export default function BatchReviewTimelineDock({
 
                   {arrangement?.packaging?.enabled && <BatchPackagingTrack
                     key={`${arrangement.outputVersionId}:${arrangement.editRevision}`}
-                    view={arrangement} zoom={zoom} playheadSec={playheadSec}
+                    view={arrangement} zoom={zoom} getPlayheadSec={playhead.read}
                     onSelect={() => { onSelectFilm(film.planId); onSelectTarget(null); }}
                     onSeek={onSeek} onEdit={edit => onMediaEdit(film.planId, edit)} />}
 
@@ -1720,8 +1725,7 @@ export default function BatchReviewTimelineDock({
 
                             {/* Thumbnail */}
                             {asset?.thumbnailUrl && (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img
+                              <ReviewThumbnail
                                 src={asset.thumbnailUrl}
                                 alt=""
                                 draggable={false}
@@ -1816,19 +1820,7 @@ export default function BatchReviewTimelineDock({
           )}
 
           {/* 4. Global Playhead Line across all rows */}
-          <div
-            className={styles.globalPlayhead}
-            style={{ left: 284 + Math.max(0, playheadSec) * zoom }}
-          >
-            <div
-              className={styles.globalPlayheadHandle}
-              onPointerDown={beginPlayheadDrag}
-            >
-              <span className={styles.playheadTimeTag}>
-                {Math.floor(Math.max(0, playheadSec) / 60)}:{(Math.max(0, playheadSec) % 60).toFixed(1).padStart(4, '0')}
-              </span>
-            </div>
-          </div>
+          <TimelinePlayhead playhead={playhead} zoom={zoom} onPointerDown={beginPlayheadDrag} />
 
           {/* 5. Snap Guide Line */}
           {snapLinePx !== null && (
@@ -1856,5 +1848,21 @@ export default function BatchReviewTimelineDock({
 
       {shortcutsOpen && <TimelineShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
     </section>
+  );
+}
+
+
+function TimelinePlayhead({ playhead, zoom, onPointerDown }: {
+  playhead: ReviewPlayhead; zoom: number; onPointerDown: React.PointerEventHandler;
+}) {
+  const position = Math.max(0, useSyncExternalStore(playhead.subscribe, playhead.read, playhead.read));
+  return (
+    <div className={styles.globalPlayhead} style={{ left: 284 + position * zoom }}>
+      <div className={styles.globalPlayheadHandle} onPointerDown={onPointerDown}>
+        <span className={styles.playheadTimeTag}>
+          {Math.floor(position / 60)}:{(position % 60).toFixed(1).padStart(4, '0')}
+        </span>
+      </div>
+    </div>
   );
 }

@@ -1,8 +1,9 @@
 'use client';
 
+import type { ReviewPlayhead } from './review-playhead';
 import BatchSourceMonitor, { type SourceMonitorSession } from './BatchSourceMonitor';
 import BatchPackagingOverlay from '../BatchPackagingOverlay';
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
 import type { OutputPresetId } from '@/lib/final-edit/types';
 import type { BatchOutputClipEditView, BatchOutputPoolAssetView } from '@/lib/live-mixcut/output-arrangement';
 import { FINAL_EDIT_FPS, FINAL_EDIT_INTRO_FRAMES } from '@/lib/media-core/render-contract';
@@ -26,8 +27,7 @@ export interface BatchReviewPreviewDockProps {
   previewFilm: UnifiedFilmState | null;
   previewAsset: BatchOutputPoolAssetView | null;
   onClearPreviewAsset: () => void;
-  playheadSec: number;
-  onSeek: (sec: number) => void;
+  playhead: ReviewPlayhead;
   onToggleReview?: (planId: string, currentApproved: boolean) => void;
   reviewBusy?: boolean;
   reviewError?: string | null;
@@ -45,18 +45,18 @@ export default function BatchReviewPreviewDock({
   previewFilm,
   previewAsset,
   onClearPreviewAsset,
-  playheadSec,
-  onSeek,
+  playhead,
   onToggleReview,
   reviewBusy = false,
   reviewError,
   poolAssets,
 }: BatchReviewPreviewDockProps) {
+  const playheadSec = useSyncExternalStore(playhead.subscribe, playhead.read, playhead.read);
   const { proxyPlayback } = useProxyPlaybackPreference();
   const materialVideoRef = useRef<HTMLVideoElement | null>(null);
   // 主时间轴使用正文秒，复用播放器使用含封面的成片秒；只在这个边界换算。
   // 封面播放期间正文播放头停在 0，负值只用来保存封面内的播放位置。
-  const handlePreviewSeek = useCallback((sec: number) => onSeek(sec - INTRO_SEC), [onSeek]);
+  const handlePreviewSeek = useCallback((sec: number) => playhead.seek(sec - INTRO_SEC), [playhead]);
 
   const poolAssetsById = useMemo(
     () => new Map(poolAssets.map((asset) => [asset.assetId, asset])),
@@ -71,7 +71,7 @@ export default function BatchReviewPreviewDock({
         previewUrl: asset.previewUrl
           ? asset.previewUrl
           : `/api/live-mixcut/assets/${encodeURIComponent(asset.assetId)}/preview?projectId=${encodeURIComponent(projectId)}`,
-        originalUrl: `/api/live-mixcut/assets/${encodeURIComponent(asset.assetId)}/preview?projectId=${encodeURIComponent(projectId)}`,
+        originalUrl: `/api/live-mixcut/assets/${encodeURIComponent(asset.assetId)}/preview?projectId=${encodeURIComponent(projectId)}&original=1`,
         lutId: asset.lutId ?? null,
         lutUrl: asset.lutId
           ? `/api/live-mixcut/luts/${encodeURIComponent(asset.lutId)}/file?projectId=${encodeURIComponent(projectId)}`
@@ -82,18 +82,12 @@ export default function BatchReviewPreviewDock({
   }, [poolAssets, projectId]);
 
   const arrangement = previewFilm?.arrangement;
-  const clips: BatchTimelinePreviewClip[] = arrangement?.clips
-    ? arrangement.clips.map((clip) => ({
-        clipId: clip.clipId,
-        assetId: clip.assetId,
-        sourceStartUs: clip.sourceStartUs,
-        sourceEndUs: clip.sourceEndUs,
-        timelineStartUs: clip.timelineStartUs,
-        timelineEndUs: clip.timelineEndUs,
-        playbackRate: clip.playbackRate ?? 1,
-        framing: clip.framing,
-      }))
-    : [];
+  const clips = useMemo<BatchTimelinePreviewClip[]>(() => (arrangement?.clips ?? []).map(clip => ({
+    ...clip, playbackRate: clip.playbackRate ?? 1,
+  })), [arrangement?.clips]);
+  const formulaAssets = arrangement?.formulaPreview?.assetsById;
+  const playbackAssets = useMemo(() => formulaAssets
+    ? { ...previewAssetsMap, ...formulaAssets } : previewAssetsMap, [previewAssetsMap, formulaAssets]);
 
   const coverUrl = (() => {
     if (!previewFilm?.coverAttemptId) return null;
@@ -112,7 +106,7 @@ export default function BatchReviewPreviewDock({
     ? `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/outputs/${encodeURIComponent(previewFilm.planId)}/media?projectId=${encodeURIComponent(projectId)}&kind=narration&source=candidate`
     : null;
 
-  const previewBgm = (() => {
+  const previewBgm = useMemo(() => {
     if (!arrangement?.music?.trackId) return null;
     if (arrangement.formulaPreview) {
       const music = arrangement.formulaPreview.music;
@@ -127,7 +121,7 @@ export default function BatchReviewPreviewDock({
       fadeInSec: arrangement.music.fadeInSec,
       fadeOutSec: arrangement.music.fadeOutSec,
     };
-  })();
+  }, [arrangement]);
 
   const durationSec = previewFilm?.durationSec ?? 0;
   const isPastDuration = !previewAsset && previewFilm && playheadSec > durationSec;
@@ -206,7 +200,7 @@ export default function BatchReviewPreviewDock({
                 src={
                   proxyPlayback
                     ? previewAsset.previewUrl
-                    : `/api/live-mixcut/assets/${encodeURIComponent(previewAsset.assetId)}/preview?projectId=${encodeURIComponent(projectId)}`
+                    : `/api/live-mixcut/assets/${encodeURIComponent(previewAsset.assetId)}/preview?projectId=${encodeURIComponent(projectId)}&original=1`
                 }
                 poster={previewAsset.thumbnailUrl}
                 ariaLabel={`素材预览：${previewAsset.displayName}`}
@@ -268,7 +262,7 @@ export default function BatchReviewPreviewDock({
               preserveGaps={arrangement.preserveGaps}
               audio={arrangement.audio}
               audioTimeline={arrangement.formulaPreview?.audioTimeline}
-              assetsById={arrangement.formulaPreview ? { ...previewAssetsMap, ...arrangement.formulaPreview.assetsById } : previewAssetsMap}
+              assetsById={playbackAssets}
               coverUrl={coverUrl}
               coverDraft={{
                 asset: coverAsset,

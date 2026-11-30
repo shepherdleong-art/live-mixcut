@@ -20,6 +20,7 @@ import { cleanFraming } from '../media-core/cover-title-presets.ts';
 import { queueFormulaOutputCheck } from './formula/schedule-output.ts';
 import type { CoverFraming, OutputPresetId, TextStyle } from '../media-core/cover-types.ts';
 import { resolveModule4AssetDisplayNames } from './media-catalog.ts';
+import { assetFingerprintDigest } from './fingerprint-format.ts';
 import { batchSourceReview, batchSourceWarnings, type BatchSourceConflictGroup } from './source-conflicts.ts';
 import { editFormulaOutputNarration, readFormulaOutputAudioPlan, readFormulaOutputBasis, reconcileFormulaOutputAudio, type FormulaOutputAudioPlan } from './formula/output-audio.ts';
 import { formulaOutputPreviewMedia, type FormulaOutputPreviewMedia } from './formula/output-preview.ts';
@@ -31,6 +32,9 @@ import { readFormulaPresentationLocks, reassignFormulaPresentation, type Formula
 import { batchOutputReviewContext, type BatchReviewContext } from './review-context.ts';
 import { manualMediaForClip, readFormulaManualMedia } from './formula/manual-media.ts';
 import { FINAL_EDIT_FPS } from '../media-core/render-contract.ts';
+import { getFormulaCollection } from './formula/collection-store.ts';
+import { readFormulaMaterialFolderAssignments } from './formula/material-folder-store.ts';
+import type { FormulaMaterialFolder } from './formula/material-folders.ts';
 import { outputFrameRateReadOnlyReason } from './output-frame-rate.ts';
 import { effectiveMusicGainDb, readBgmLoudness, readBgmLoudnessForTrack } from '../media-core/bgm-loudness.ts';
 
@@ -90,7 +94,7 @@ export interface BatchOutputPoolAssetView {
   useCountByPlanId: Record<string, number>;
   /** 本批次版本中，当前候选封面用到该素材的全部成片计划。 */
   coverUsedByPlanIds: string[];
-  role: 'opening' | 'body';
+  folders: FormulaMaterialFolder[];
 }
 
 export interface BatchOutputSubtitleCueView {
@@ -366,7 +370,7 @@ function poolAssetDurationUs(row: FrozenPoolAssetRow): number | null {
 }
 
 function fingerprintVersion(fingerprint: string): string {
-  return (fingerprint.startsWith('sha256:') ? fingerprint.slice('sha256:'.length) : fingerprint).slice(0, 16);
+  return assetFingerprintDigest(fingerprint).slice(0, 16);
 }
 
 function readEditRevision(arrangement: Record<string, unknown> | null): number {
@@ -713,6 +717,8 @@ export function getBatchOutputArrangementView(
   // 友好展示名（D5）：module4 来源素材的 mediaJson 可能只有物理文件名
   // （video-<jobId>-<时间戳>.mp4），旧登记行读取时派生友好名，不改写数据库。
   const module4DisplayNames = resolveModule4AssetDisplayNames(db, poolRows.map((row) => row.assetId));
+  const collection = getFormulaCollection(db, projectId, batchId);
+  const folderAssignments = collection && readFormulaMaterialFolderAssignments(db, collection.id, poolRows.map(row => row.assetId));
   const poolAssets = poolRows.map((row): BatchOutputPoolAssetView => {
     const media = asRecord(parseJson(row.mediaJson));
     const durationUs = poolAssetDurationUs(row);
@@ -724,8 +730,10 @@ export function getBatchOutputArrangementView(
       displayName: nonEmptyString(media?.displayName) ?? module4DisplayNames.get(row.assetId) ?? nonEmptyString(media?.filename) ?? `素材 ${row.assetId.slice(0, 8)}`,
       durationSec: durationUs !== null ? durationUs / 1_000_000 : mediaDurationSec,
       contentFingerprint: row.contentFingerprint,
-      thumbnailUrl: `/api/live-mixcut/assets/${encodedAssetId}/thumbnail?projectId=${encodedProjectId}&v=${encodeURIComponent(fingerprintVersion(row.contentFingerprint))}`,
-      previewUrl: `/api/live-mixcut/preview/${encodedAssetId}?projectId=${encodedProjectId}&batchId=${encodedBatchId}&batchVersionId=${encodedBatchVersionId}`,
+      thumbnailUrl: collection ? `/api/live-mixcut/assets/${encodedAssetId}/thumbnail?projectId=${encodedProjectId}&fit=source`
+        : `/api/live-mixcut/assets/${encodedAssetId}/thumbnail?projectId=${encodedProjectId}&v=${encodeURIComponent(fingerprintVersion(row.contentFingerprint))}`,
+      previewUrl: collection || extraAssetIds.has(row.assetId) ? `/api/live-mixcut/assets/${encodedAssetId}/preview?projectId=${encodedProjectId}`
+        : `/api/live-mixcut/preview/${encodedAssetId}?projectId=${encodedProjectId}&batchId=${encodedBatchId}&batchVersionId=${encodedBatchVersionId}`,
       lutId: (() => {
         const color = asRecord(parseJson(row.colorJson));
         return typeof color?.lutId === 'string' && color.lutId.length > 0 ? color.lutId : null;
@@ -734,22 +742,7 @@ export function getBatchOutputArrangementView(
       usedByPlanIds: [...(usageCounts?.keys() ?? [])].sort(),
       useCountByPlanId: Object.fromEntries(usageCounts ?? []),
       coverUsedByPlanIds: [...(coverUsageByAsset.get(row.assetId) ?? [])].sort(),
-      role: (() => {
-        if (media?.role === 'opening' || media?.role === 'body') return media.role;
-        try {
-          const shot = db.prepare(`
-            SELECT shots.indexNum
-            FROM live_mixcut_asset_sources s
-            JOIN video_jobs vj ON vj.id = json_extract(s.locationJson, '$.videoJobId')
-            JOIN shots ON shots.id = vj.shotId
-            WHERE s.assetId = ? AND s.sourceKind = 'module4'
-            LIMIT 1
-          `).get(row.assetId) as { indexNum: number } | undefined;
-          return shot?.indexNum === 1 ? 'opening' : 'body';
-        } catch {
-          return 'body';
-        }
-      })(),
+      folders: folderAssignments?.get(row.assetId)?.folders ?? [],
     };
   });
 

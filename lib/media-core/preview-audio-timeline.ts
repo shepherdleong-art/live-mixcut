@@ -107,7 +107,14 @@ export class PreviewAudioTimelinePlayer {
     for (const clip of upcoming) this.ensure(clip);
     for (const [id, entry] of this.entries) {
       if (id !== active?.id) this.silence(entry);
-      if (!upcoming.some(clip => clip.id === id)) {
+      const keep = upcoming.some(clip => clip.id === id);
+      if (id !== active?.id && keep) {
+        // Prime an upcoming source's actual in-point while the previous sound plays.
+        const startSec = entry.clip.sourceInUs / 1_000_000;
+        if (entry.media.readyState >= 1 && !entry.media.seeking && startSec <= entry.media.duration
+          && Math.abs(entry.media.currentTime - startSec) > 0.001) entry.media.currentTime = startSec;
+      }
+      if (!keep) {
         this.entries.delete(id); entry.removeListeners(); entry.media.dispose();
       }
     }

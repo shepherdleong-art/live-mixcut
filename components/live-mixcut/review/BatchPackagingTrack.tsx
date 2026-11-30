@@ -10,8 +10,8 @@ const COVER = FINAL_EDIT_INTRO_DURATION_US / 1e6;
 const FRAME = 1 / FINAL_EDIT_FPS;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
-export default function BatchPackagingTrack({ view, zoom, playheadSec, onSelect, onEdit, onSeek }: {
-  view: BatchOutputClipEditView; zoom: number; playheadSec: number;
+export default function BatchPackagingTrack({ view, zoom, getPlayheadSec, onSelect, onEdit, onSeek }: {
+  view: BatchOutputClipEditView; zoom: number; getPlayheadSec: () => number;
   onSelect: () => void; onSeek: (time: number) => void;
   onEdit: (edit: Record<string, unknown>) => Promise<boolean>;
 }) {
@@ -75,7 +75,7 @@ export default function BatchPackagingTrack({ view, zoom, playheadSec, onSelect,
   };
   return <div className={styles.trackPackaging} aria-label="卖点包装轨道" data-track="point" aria-busy={busy} onClick={event => event.stopPropagation()}>
     <button type="button" className={styles.addPoint} style={{ left: Math.max(0, ...cues.map(cue => cue.endSec - COVER)) * zoom + 8 }} disabled={busy || !view.editable || cues.length >= 24 || total - COVER < FRAME} onPointerDown={event => event.stopPropagation()} onClick={() => {
-      onSelect(); const startSec = clamp(playheadSec + COVER, COVER, total - FRAME);
+      onSelect(); const startSec = clamp(getPlayheadSec() + COVER, COVER, total - FRAME);
       const cue = { id: `p_${crypto.randomUUID().slice(0, 8)}`, text: '新卖点', startSec, endSec: Math.min(total, startSec + 2) };
       setSelected(cue.id); void save([...cues, cue]);
     }}>＋卖点</button>

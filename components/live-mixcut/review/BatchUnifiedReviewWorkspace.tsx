@@ -9,6 +9,7 @@ import type { OutputPresetId } from '@/lib/media-core/cover-types';
 import type { BatchOutputClipEditView, BatchOutputPoolAssetView } from '@/lib/live-mixcut/output-arrangement';
 import type { SourceMonitorSession } from './BatchSourceMonitor';
 import BatchReviewPoolDock from './BatchReviewPoolDock';
+import { createReviewPlayhead } from './review-playhead';
 import BatchReviewPreviewDock from './BatchReviewPreviewDock';
 import BatchReviewInspectorDock from './BatchReviewInspectorDock';
 import BatchReviewTimelineDock, { type ReviewRowFilter } from './BatchReviewTimelineDock';
@@ -129,7 +130,7 @@ export default function BatchUnifiedReviewWorkspace({
   const upperHeight = clamp(rowsHeight * upperHeightPct / 100, MIN_UPPER, rowsHeight - MIN_TIMELINE);
 
   // Playhead and playback
-  const [playheadSec, setPlayheadSec] = useState(0);
+  const [playhead] = useState(createReviewPlayhead);
 
   // Tools & modes
   const [tool, setTool] = useState<TimelineTool>('select');
@@ -308,6 +309,11 @@ export default function BatchUnifiedReviewWorkspace({
     [arrangements, batchId, projectId, refreshFilmArrangement]
   );
 
+  const previewPoolAsset = useCallback((asset: BatchOutputPoolAssetView | null) => {
+    setSourceSession(null);
+    setPreviewAsset(asset);
+  }, []);
+
   // Pool assets: aggregate from all loaded arrangements
   const poolAssets = useMemo(() => {
     const assetMap = new Map<string, BatchOutputPoolAssetView>();
@@ -450,7 +456,7 @@ export default function BatchUnifiedReviewWorkspace({
       setSelectedPlanId(nextFilm?.planId ?? planId);
       setSelection(null);
       setPreviewAsset(null);
-      setPlayheadSec(0);
+      playhead.seek(0);
     } catch {
       setReviewError('审核未保存，请重试。');
     } finally {
@@ -559,7 +565,7 @@ export default function BatchUnifiedReviewWorkspace({
             if (selection?.kind === 'clip' && selection.clipId) {
               const clip = film?.arrangement?.clips.find((c) => c.clipId === selection.clipId);
               if (clip) {
-                const offsetUs = Math.round((playheadSec - clip.timelineStartUs / 1e6) * 1e6);
+                const offsetUs = Math.round((playhead.read() - clip.timelineStartUs / 1e6) * 1e6);
                 if (offsetUs >= 500_000 && clip.sourceEndUs - clip.sourceStartUs - offsetUs >= 500_000) {
                   void handleMediaEdit(selectedPlanId, {
                     type: 'split',
@@ -570,7 +576,7 @@ export default function BatchUnifiedReviewWorkspace({
               }
             } else if (selection?.kind === 'subtitle' && selection.cueId && film?.arrangement?.editable) {
               const cue = film.arrangement.subtitleCues.find(c => c.id === selection.cueId);
-              const edit = cue ? subtitleSplitEdit(cue, Math.round(playheadSec * 1e6)) : null;
+              const edit = cue ? subtitleSplitEdit(cue, Math.round(playhead.read() * 1e6)) : null;
               if (edit) void handleMediaEdit(selectedPlanId, edit);
             } else if (selection?.kind === 'audio' && selection.track && selection.clipId && film?.arrangement) {
               const trackClips = reviewAudioClips(
@@ -579,7 +585,7 @@ export default function BatchUnifiedReviewWorkspace({
                 film.arrangement.narration?.durationUs ?? film.durationSec * 1e6
               );
               const audioClip = trackClips.find((c) => c.id === selection.clipId);
-              const atUs = Math.round(playheadSec * 1e6);
+              const atUs = Math.round(playhead.read() * 1e6);
               if (audioClip && atUs - audioClip.timelineStartUs >= 500_000 && audioClip.timelineEndUs - atUs >= 500_000) {
                 void handleMediaEdit(selectedPlanId, {
                   type: 'split_audio_clip',
@@ -625,11 +631,11 @@ export default function BatchUnifiedReviewWorkspace({
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
         const step = e.shiftKey ? 10 / FPS : 1 / FPS;
-        setPlayheadSec((t) => Math.max(0, t - step));
+        playhead.seek(Math.max(0, playhead.read() - step));
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
         const step = e.shiftKey ? 10 / FPS : 1 / FPS;
-        setPlayheadSec((t) => t + step);
+        playhead.seek(playhead.read() + step);
       } else if (e.key === 'Escape') {
         setPreviewAsset(null);
         setFocusedAssetId(null);
@@ -638,7 +644,7 @@ export default function BatchUnifiedReviewWorkspace({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [coverEditorOpen, sourceSession, selection, selectedPlanId, films, playheadSec, handleMediaEdit, handleUndo, handleRedo]);
+  }, [coverEditorOpen, sourceSession, selection, selectedPlanId, films, playhead, handleMediaEdit, handleUndo, handleRedo]);
 
   const approvedCount = films.filter((f) => f.approved).length;
 
@@ -697,7 +703,7 @@ export default function BatchUnifiedReviewWorkspace({
             poolAssets={poolAssets}
             focusedAssetId={focusedAssetId}
             onSelectFocusedAsset={setFocusedAssetId}
-            onPreviewAsset={(asset) => { setSourceSession(null); setPreviewAsset(asset); }}
+            onPreviewAsset={previewPoolAsset}
             onAssetImported={loadAllArrangements}
           />
         </div>
@@ -715,8 +721,7 @@ export default function BatchUnifiedReviewWorkspace({
             packagingEditable={inspectorTab === 'packaging'}
             coverPreviewRequest={coverPreviewRequest}
             onClearPreviewAsset={() => { setPreviewAsset(null); setSourceSession(null); }}
-            playheadSec={playheadSec}
-            onSeek={setPlayheadSec}
+            playhead={playhead}
             poolAssets={poolAssets}
             onToggleReview={handleToggleReview}
             reviewBusy={reviewPending || phaseEBusy !== null}
@@ -729,7 +734,7 @@ export default function BatchUnifiedReviewWorkspace({
           <BatchReviewInspectorDock
             onRetryTask={onRetryRender}
             retryBusy={phaseEBusy !== null}
-            onJumpToCover={planId => { setSelectedPlanId(planId); setPreviewAsset(null); setSourceSession(null); setPlayheadSec(-10 / FPS); setCoverPreviewRequest(value => value + 1); }}
+            onJumpToCover={planId => { setSelectedPlanId(planId); setPreviewAsset(null); setSourceSession(null); playhead.seek(-10 / FPS); setCoverPreviewRequest(value => value + 1); }}
             projectId={projectId}
             batchId={batchId}
             outputPreset={activeFilm?.arrangement?.outputPreset ?? outputPreset}
@@ -738,7 +743,7 @@ export default function BatchUnifiedReviewWorkspace({
             inspectorTab={inspectorTab}
             coverEditorOpen={coverEditorOpen}
             onOpenCoverEditor={() => {
-              setPreviewAsset(null); setSourceSession(null); setPlayheadSec(-10 / FPS);
+              setPreviewAsset(null); setSourceSession(null); playhead.seek(-10 / FPS);
               setCoverPreviewRequest(value => value + 1); setCoverEditorOpen(true);
             }}
             onCloseCoverEditor={() => setCoverEditorOpen(false)}
@@ -763,8 +768,7 @@ export default function BatchUnifiedReviewWorkspace({
             onSelectTarget={setSelection}
             focusedAssetId={focusedAssetId}
             onSelectFocusedAsset={setFocusedAssetId}
-            playheadSec={playheadSec}
-            onSeek={setPlayheadSec}
+            playhead={playhead}
             tool={tool}
             onToolChange={setTool}
             snapEnabled={snapEnabled}
@@ -800,7 +804,7 @@ export default function BatchUnifiedReviewWorkspace({
             onOpenCoverEditor={(planId) => {
               setSelectedPlanId(planId);
               setInspectorTab('cover');
-              setPreviewAsset(null); setSourceSession(null); setPlayheadSec(-10 / FPS);
+              setPreviewAsset(null); setSourceSession(null); playhead.seek(-10 / FPS);
               setCoverPreviewRequest(value => value + 1);
               setCoverEditorOpen(true);
             }}

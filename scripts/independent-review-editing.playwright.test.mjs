@@ -64,6 +64,11 @@ try {
   const receipt = await uploaded.json();
   assert.equal(receipt.receipts.length, 1);
   const replacementAssetId = receipt.receipts[0].assetId;
+  const materialView = await fixture.request(`${context.base}/formula/material-view${context.q}`);
+  await fixture.request(`${context.base}/formula/material-folders${context.q}`, {
+    assetId: replacementAssetId, folders: ['hook_opening', 'experience_process'],
+    expectedRevision: materialView.items.find(item => item.assetId === replacementAssetId).foldersRevision,
+  }, 'PATCH');
   let settings = await fixture.request(`${context.base}/formula/settings${context.q}`);
   await fixture.request(`${context.base}/formula/settings${context.q}`, { expectedInputRevision: settings.inputRevision,
     expectedSettingsRevision: settings.saved.revision, scriptsSessionId: settings.scriptsSessionId,
@@ -91,6 +96,7 @@ try {
   });
   await page.goto(context.taskUrl, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
+  await page.getByTestId('script-tab-settings').click();
   await page.getByRole('button', { name: '生成', exact: true }).click();
   let workspace;
   await poll(async () => {
@@ -134,7 +140,14 @@ try {
   const inspector = page.locator('aside[aria-label="成片属性"]');
   await expect(preview).toBeVisible();
   const pool = page.locator('section[aria-label="素材池"]');
-  await pool.getByRole('button', { name: /正文素材库/ }).click();
+  const folderNav = pool.getByRole('navigation', { name: '素材文件夹' });
+  await expect(folderNav.getByRole('button', { name: /全部素材/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(folderNav.getByRole('button')).toHaveCount(10);
+  for (const folder of ['钩子开头', '体验过程验证']) {
+    await folderNav.getByRole('button', { name: new RegExp(folder) }).click();
+    await expect(pool.locator('article').filter({ hasText: 'G2_替换画面.mp4' })).toBeVisible();
+  }
+  await expect(pool.locator('video')).toHaveCount(0);
   const originalBlock = timeline.locator('div[class*="clipBlock"]').filter({ hasText: 'G1_展示.mp4' }).first();
   await originalBlock.dblclick();
   const sourceMonitor = page.locator('[data-source-monitor]');

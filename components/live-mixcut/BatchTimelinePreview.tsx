@@ -169,7 +169,7 @@ export default function BatchTimelinePreview({
   const sortedClips = useMemo(() => [...clips].sort((a, b) => a.timelineStartUs - b.timelineStartUs), [clips]);
   const bodyDurationSec = (audioTimeline?.bodyDurationUs ?? narrationDurationUs ?? sortedClips.at(-1)?.timelineEndUs ?? 0) / 1_000_000;
   const narrationUrl = audioTimeline ? null : legacyNarrationUrl;
-  const audioTimelineJson = JSON.stringify(audioTimeline ?? null);
+  const audioTimelineJson = useMemo(() => JSON.stringify(audioTimeline ?? null), [audioTimeline]);
   const totalSec = INTRO_SEC + bodyDurationSec;
   const size = OUTPUT_PRESETS[outputPreset];
 
@@ -188,6 +188,7 @@ export default function BatchTimelinePreview({
   const multiAudioPlayerRef = useRef<PreviewAudioTimelinePlayer | null>(null);
   const multiAudioBufferingRef = useRef(false);
   const [multiAudioState, setMultiAudioState] = useState<PreviewAudioState>({ status: 'ready' });
+  const [preparingAudioOutput, setPreparingAudioOutput] = useState(false);
   const [formulaVideoError, setFormulaVideoError] = useState('');
   const [formulaMusicErrorUrl, setFormulaMusicErrorUrl] = useState<string | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
@@ -380,15 +381,19 @@ export default function BatchTimelinePreview({
         : sourceInFrame / FPS;
       const synchronize = () => {
         video.playbackRate = clip.playbackRate ?? (clip.sourceEndUs - clip.sourceStartUs) / (clip.timelineEndUs - clip.timelineStartUs);
-        seekTargetRef.current[slot] = expected;
         if (slot !== activeSlot || frozenVideoTail || !playingRef.current || multiAudioBufferingRef.current) {
+          seekTargetRef.current[slot] = expected;
           video.pause();
           if (shouldIssueSeek(video, expected, 1 / FPS)) video.currentTime = expected;
           if (!playingRef.current || multiAudioBufferingRef.current) lastStartedClipRef.current = '';
           return;
         }
-        if (lastStartedClipRef.current === clip.clipId) return;
-        if (Math.abs(video.currentTime - expected) > 0.35) video.currentTime = expected;
+        // Only a paused scrub needs to chase its latest target after seeked.
+        // During playback the decoder advances on its own clock.
+        seekTargetRef.current[slot] = null;
+        const externalSeek = Math.abs(playheadSec - lastDrivenSecRef.current) > 1 / FPS;
+        if (!externalSeek && lastStartedClipRef.current === clip.clipId) return;
+        if (Math.abs(video.currentTime - expected) > 1 / FPS) video.currentTime = expected;
         lastStartedClipRef.current = clip.clipId;
         void video.play().catch(() => undefined);
       };
@@ -404,7 +409,7 @@ export default function BatchTimelinePreview({
       videoBRef.current?.pause();
     }
     return () => cleanups.forEach((cleanup) => cleanup());
-  }, [activeClip, activeSlot, bodyFrame, frozenVideoTail, playing, slotClips, videoASrc, videoBSrc]);
+  }, [activeClip, activeSlot, bodyFrame, frozenVideoTail, playheadSec, playing, slotClips, videoASrc, videoBSrc]);
 
   // C3:按 slot 当前 clip 的素材 LUT 加载/换纹理;无 LUT 的 slot 保持直通(不建 GL)。
   useEffect(() => {
@@ -524,28 +529,42 @@ export default function BatchTimelinePreview({
       }
     };
     const loop = () => { paint(); frame = requestAnimationFrame(loop); };
+    const resize = () => {
+      if (!canvas.clientWidth) return;
+      const ratio = proxyPlayback ? Math.min(1, canvas.clientWidth * window.devicePixelRatio / size.width) : 1;
+      const width = Math.max(1, Math.round(size.width * ratio));
+      const height = Math.max(1, Math.round(size.height * ratio));
+      if (canvas.width === width && canvas.height === height) return;
+      canvas.width = width;
+      canvas.height = height;
+      paint();
+    };
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(canvas);
     const video = activeSlot === 0 ? videoARef.current : activeSlot === 1 ? videoBRef.current : null;
     if (video && typeof video.requestVideoFrameCallback === 'function') {
       videoFrameActive = true;
       const scheduleVideoFrame = () => {
         videoFrameHandle = video.requestVideoFrameCallback(() => {
           paint();
-          // 播放中持续排下一帧;暂停/seek 态画完即止,新帧提交时自然再触发。
-          if (playing) scheduleVideoFrame();
+          // 暂停时回调会等待下一张解码帧，拖动播放头也能及时上屏。
+          scheduleVideoFrame();
         });
       };
       scheduleVideoFrame();
     }
     video?.addEventListener('loadeddata', paint);
     video?.addEventListener('seeked', paint);
-    if (playing) loop(); else paint();
+    if (playing && !videoFrameActive) loop(); else paint();
     return () => {
+      observer.disconnect();
       cancelAnimationFrame(frame);
       if (videoFrameActive) video?.cancelVideoFrameCallback(videoFrameHandle);
       video?.removeEventListener('loadeddata', paint);
       video?.removeEventListener('seeked', paint);
     };
-  }, [activeClip, activeSlot, bodyFrame, outputPreset, playing]);
+  }, [activeClip, activeSlot, outputPreset, playing, proxyPlayback, size, slotLuts]);
 
   // 播放时钟:performance.now() 推进播放头,同时驱动口播/BGM 音量包络。
   const duckingEnvelope = useMemo(() => audioTimeline && bgm?.ducking
@@ -640,6 +659,7 @@ export default function BatchTimelinePreview({
       // skip the first five milliseconds of a newly started sound.
       const next = soundBoundaries.find(time => time > lastDrivenSecRef.current + 1e-6 && time < clockNext) ?? clockNext;
       if (next >= totalSec) {
+        multiAudio?.sync(Math.round(bodyDurationSec * 1e6), false);
         drivePlayhead(totalSec);
         stopPlayback();
         return;
@@ -674,7 +694,10 @@ export default function BatchTimelinePreview({
         animationRef.current = requestAnimationFrame(tick);
         return;
       }
-      drivePlayhead(next);
+      // 声音逐 tick 同步，整条审片时间轴只在换帧或到达声音边界时更新。
+      if (Math.floor(next * FPS) !== Math.floor(lastDrivenSecRef.current * FPS) || soundBoundaries.includes(next)) {
+        drivePlayhead(next);
+      }
       animationRef.current = requestAnimationFrame(tick);
     };
     animationRef.current = requestAnimationFrame(tick);
@@ -918,7 +941,7 @@ export default function BatchTimelinePreview({
       audioContextRef.current = context;
       const output = createPreviewAudioOutput(context);
       formulaOutputRef.current = output;
-      setMultiAudioState({ status: 'loading' });
+      setPreparingAudioOutput(true);
       void output.ready.then(() => {
         if (formulaOutputRef.current !== output) return;
         if (bgmRef.current) {
@@ -928,8 +951,10 @@ export default function BatchTimelinePreview({
           formulaMusicSourceRef.current.connect(formulaMusicStartRef.current.node).connect(formulaMusicEdgeRef.current).connect(output.input);
         }
         formulaOutputReadyRef.current = true;
+        setPreparingAudioOutput(false);
       }).catch(() => {
         if (formulaOutputRef.current !== output) return;
+        setPreparingAudioOutput(false);
         setMultiAudioState({ status: 'error', message: '声音播放组件加载失败，请重新打开成片后再试。' });
         stopPlayback();
       });
@@ -1097,7 +1122,7 @@ export default function BatchTimelinePreview({
       {audioTimeline && bgm?.fileUrl && formulaMusicErrorUrl === bgm.fileUrl && <p role="alert" className="text-xs text-fail">
         背景音乐加载失败，请检查音乐后点击播放重试。
       </p>}
-      {audioTimeline && multiAudioState.status !== 'ready' && <p role={multiAudioState.status === 'error' ? 'alert' : 'status'}
+      {audioTimeline && (preparingAudioOutput || multiAudioState.status !== 'ready') && <p role={multiAudioState.status === 'error' ? 'alert' : 'status'}
         className={`text-xs ${multiAudioState.status === 'error' ? 'text-fail' : 'text-ink-secondary'}`}>
         {multiAudioState.message || '正在准备声音，播放位置暂时保持…'}
       </p>}
