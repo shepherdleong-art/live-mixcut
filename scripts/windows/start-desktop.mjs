@@ -19,6 +19,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { hasWebPreview } from './start-web-preview.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 process.chdir(root);
@@ -134,6 +135,14 @@ function resolveBuildPlan() {
 
 checkNodeVersion();
 
+// 与 mac 入口一致：LIVE_MIXCUT_DATA_ROOT → CREATIVE_STUDIO_DATA_ROOT → 平台默认。
+const dataRoot = process.env.LIVE_MIXCUT_DATA_ROOT
+  || process.env.CREATIVE_STUDIO_DATA_ROOT
+  || windowsDataRoot();
+if (await hasWebPreview(dataRoot)) {
+  fail('网页预览正在使用这个数据目录。请先在网页右上角点击「停止服务」，再启动桌面端。');
+}
+
 if (!existsSync(join(root, 'node_modules'))) {
   console.log('首次运行：正在安装依赖（npm ci）…');
   runNpm(['ci', '--no-audit', '--no-fund'], '安装依赖');
@@ -160,10 +169,9 @@ if (plan.build) {
 
 runNpm(['run', 'build:desktop'], '编译桌面壳');
 
-// 与 mac 入口一致：LIVE_MIXCUT_DATA_ROOT → CREATIVE_STUDIO_DATA_ROOT → 平台默认。
-const dataRoot = process.env.LIVE_MIXCUT_DATA_ROOT
-  || process.env.CREATIVE_STUDIO_DATA_ROOT
-  || windowsDataRoot();
+if (await hasWebPreview(dataRoot)) {
+  fail('网页预览正在使用这个数据目录。请先在网页右上角点击「停止服务」，再启动桌面端。');
+}
 
 const childEnv = {
   ...process.env,
