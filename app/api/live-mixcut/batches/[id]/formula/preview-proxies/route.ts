@@ -27,6 +27,7 @@ import {
   enqueueBatchPreviewProxies,
   enqueuePreviewProxy,
   kickPreviewProxyQueue,
+  prioritizeOutputPreviewProxies,
 } from '@/lib/live-mixcut/preview-proxy/queue';
 import { BATCH_NO_STORE_HEADERS, batchRouteErrorResponse } from '../../../response';
 import { materialFolderProjectId, readMaterialFolderBody } from '../material-folders/body';
@@ -142,6 +143,15 @@ export async function PATCH(request: NextRequest, route: { params: Promise<{ id:
         kickPreviewProxyQueue(db);
       }
       return NextResponse.json(batchView(db, projectId, id), { headers: BATCH_NO_STORE_HEADERS });
+    }
+
+    if (action === 'prioritize-output') {
+      if (typeof body.planId !== 'string' || !body.planId) {
+        throw new BatchDomainError('invalid_input', '请选择要播放的成片');
+      }
+      assertFormulaBatch(db, projectId, id, false);
+      return NextResponse.json(prioritizeOutputPreviewProxies(db, projectId, id, body.planId),
+        { headers: BATCH_NO_STORE_HEADERS });
     }
 
     throw new BatchDomainError('invalid_input', '不支持的预览代理操作');

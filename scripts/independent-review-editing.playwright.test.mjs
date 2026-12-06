@@ -87,7 +87,8 @@ try {
   const musicMedia = await fetch(`${fixture.origin}/api/final-edit-bgm/${trackId}/file`);
   assert(musicMedia.ok && (await musicMedia.arrayBuffer()).byteLength > 44);
 
-  browser = await chromium.launch({ headless: true, executablePath: path.resolve('packaging/runtime/chrome-headless-shell/chrome-headless-shell') });
+  browser = await chromium.launch({ headless: true,
+    executablePath: path.resolve(`packaging/runtime/chrome-headless-shell/chrome-headless-shell${process.platform === 'win32' ? '.exe' : ''}`) });
   page = await browser.newPage({ viewport: { width: 1800, height: 1200 } });
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));

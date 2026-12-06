@@ -5,7 +5,19 @@ export interface PreviewAudioClip {
   id: string; kind: 'source' | 'narration'; url: string; sourceDurationUs: number;
   sourceInUs: number; sourceOutUs: number; timelineStartUs: number; timelineEndUs: number; gainDb: number;
 }
-export interface PreviewAudioTimeline { revisionId: string; bodyDurationUs: number; clips: PreviewAudioClip[] }
+export interface PreviewVoiceTrack {
+  /** 排时间/人声编辑后预混好的连续人声轨；单个媒体流，不再逐切片同步。 */
+  url: string;
+  contentHash: string;
+  bodyDurationUs: number;
+}
+export interface PreviewAudioTimeline {
+  revisionId: string;
+  bodyDurationUs: number;
+  clips: PreviewAudioClip[];
+  /** 有值时播放器只消费这一条连续人声轨；每句配音/原声仍独立保存在 clips 里。 */
+  voiceTrack?: PreviewVoiceTrack;
+}
 export interface PreviewAudioMedia {
   readyState: number; duration: number; currentTime: number; paused: boolean; seeking: boolean;
   play(): Promise<void>; pause(): void; setGain(gain: number, automation?: AudioGainPoint[]): void; dispose(): void;
@@ -13,6 +25,27 @@ export interface PreviewAudioMedia {
   removeEventListener(type: string, listener: EventListener): void;
 }
 export type PreviewAudioState = { status: 'ready' | 'loading' | 'error'; message?: string };
+
+/** 双轨预览的人声侧：把服务端预混人声轨收敛成唯一的连续媒体。 */
+export function continuousPreviewAudioTimeline(timeline: PreviewAudioTimeline | null | undefined): PreviewAudioTimeline | null {
+  if (!timeline) return null;
+  if (!timeline.voiceTrack) return timeline;
+  const durationUs = timeline.voiceTrack.bodyDurationUs;
+  return {
+    ...timeline,
+    clips: [{
+      id: 'preview-voice-track',
+      kind: 'narration',
+      url: timeline.voiceTrack.url,
+      sourceDurationUs: durationUs,
+      sourceInUs: 0,
+      sourceOutUs: durationUs,
+      timelineStartUs: 0,
+      timelineEndUs: durationUs,
+      gainDb: 0,
+    }],
+  };
+}
 interface Entry {
   clip: PreviewAudioClip; media: PreviewAudioMedia; removeListeners: () => void;
   pending: boolean; generation: number; error: string | null;

@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3';
+import fs from 'node:fs';
 import {
   choosePreviewSource,
   getBatchPreviewMode,
@@ -10,7 +11,7 @@ import {
   type PreviewProxyRow,
 } from './store.ts';
 import { prepareAssetPreviewProxy, type GenerateProxyOptions } from './generate.ts';
-import { listAssetSources } from '../media-catalog.ts';
+import { listAssetSources, resolveSourceFilePath } from '../media-catalog.ts';
 import { assetFingerprintDigest } from '../fingerprint-format.ts';
 import { writeLog } from '../../logger.ts';
 import { processLifecycle } from '../../process-lifecycle.ts';
@@ -119,6 +120,114 @@ export function prioritizePreviewProxy(db: Database.Database, projectId: string,
   const [item] = pending.splice(index, 1);
   pending.unshift(item);
   return true;
+}
+
+export interface OutputPreviewProxyStatus {
+  assetId: string;
+  status: 'ready' | 'direct' | 'pending' | 'generating' | 'failed' | 'skipped' | 'offline';
+  progressPercent: number | null;
+  reason: string | null;
+}
+
+function sourceOnline(db: Database.Database, assetId: string): boolean {
+  for (const source of listAssetSources(db, assetId)) {
+    try {
+      const stat = fs.lstatSync(resolveSourceFilePath(source.locationJson));
+      if (stat.isFile() && !stat.isSymbolicLink()) return true;
+    } catch {
+      // try the next registered source
+    }
+  }
+  return false;
+}
+
+/**
+ * 点开当前成片时，把本片实际用到的素材插到代理队列前面。
+ * 已能播放、免转码、正在进行和明确失败的条目都复用现状，不重复排队或自动重试。
+ */
+export function prioritizeOutputPreviewProxies(
+  db: Database.Database,
+  projectId: string,
+  batchId: string,
+  planId: string,
+): { mode: 'enabled' | 'skipped' | null; items: OutputPreviewProxyStatus[] } {
+  const setting = getBatchPreviewMode(db, projectId, batchId);
+  if (setting?.mode !== 'enabled') return { mode: setting?.mode ?? null, items: [] };
+  const row = db.prepare(`SELECT p.currentVersionId,o.arrangementJson
+    FROM live_mixcut_output_plans p
+    JOIN live_mixcut_output_versions o ON o.id=p.currentVersionId
+    JOIN live_mixcut_production_versions v ON v.id=p.batchVersionId
+    JOIN live_mixcut_productions b ON b.id=v.batchId
+    WHERE p.id=? AND b.id=? AND b.projectId=? AND b.deletedAt IS NULL`).get(planId, batchId, projectId) as
+    { arrangementJson: string } | undefined;
+  if (!row) return { mode: 'enabled', items: [] };
+  let clips: Array<Record<string, unknown>> = [];
+  try {
+    const arrangement = JSON.parse(row.arrangementJson) as { clips?: unknown };
+    if (Array.isArray(arrangement.clips)) clips = arrangement.clips as Array<Record<string, unknown>>;
+  } catch {
+    return { mode: 'enabled', items: [] };
+  }
+  const assets = new Map<string, { assetId: string; contentFingerprint: string }>();
+  for (const clip of clips) {
+    if (typeof clip.assetId !== 'string' || typeof clip.contentFingerprint !== 'string') continue;
+    assets.set(clip.assetId, { assetId: clip.assetId, contentFingerprint: clip.contentFingerprint });
+  }
+  const ordered = [...assets.values()].reverse();
+  const items = new Map<string, OutputPreviewProxyStatus>();
+  for (const asset of ordered) {
+    const existing = getPreviewProxyRow(db, projectId, asset.assetId);
+    if (existing && isProxyReadable(existing)) {
+      items.set(asset.assetId, { assetId: asset.assetId, status: 'ready', progressPercent: null, reason: null });
+      continue;
+    }
+    if (existing?.status === 'not_needed') {
+      items.set(asset.assetId, { assetId: asset.assetId, status: 'direct', progressPercent: null, reason: null });
+      continue;
+    }
+    if (existing?.status === 'failed') {
+      items.set(asset.assetId, { assetId: asset.assetId, status: 'failed', progressPercent: null,
+        reason: existing.failureReason ?? '预览代理生成失败，可在素材预览里单条重试' });
+      continue;
+    }
+    if (isPreviewProxyGenerating(db, projectId, asset.assetId)) {
+      items.set(asset.assetId, { assetId: asset.assetId, status: 'generating',
+        progressPercent: readPreviewProxyProgress(db, projectId, asset.assetId), reason: null });
+      continue;
+    }
+    if (!sourceOnline(db, asset.assetId)) {
+      items.set(asset.assetId, { assetId: asset.assetId, status: 'offline', progressPercent: null,
+        reason: '原片离线，且没有可读的预览代理；请重新链接原片' });
+      continue;
+    }
+    const source = choosePreviewSource(listAssetSources(db, asset.assetId));
+    if (!source) {
+      items.set(asset.assetId, { assetId: asset.assetId, status: 'offline', progressPercent: null,
+        reason: '素材没有可用的正式来源' });
+      continue;
+    }
+    if (!existing) {
+      upsertPreviewProxyRow(db, {
+        projectId,
+        assetId: asset.assetId,
+        contentFingerprint: asset.contentFingerprint,
+        source,
+        fingerprint: assetFingerprintDigest(asset.contentFingerprint),
+        prioritize: true,
+      });
+    } else {
+      if (existing.status === 'ready') updatePreviewProxyRow(db, existing.id, { status: 'pending' });
+      updatePreviewProxyRow(db, existing.id, { priorityAt: new Date().toISOString() });
+      prioritizePreviewProxy(db, projectId, asset.assetId);
+    }
+    enqueuePreviewProxy(db, projectId, asset.assetId, { front: true, batchId });
+    items.set(asset.assetId, { assetId: asset.assetId, status: 'pending', progressPercent: null, reason: null });
+  }
+  kickPreviewProxyQueue(db);
+  return {
+    mode: 'enabled',
+    items: [...assets.keys()].map(assetId => items.get(assetId)!).filter(Boolean),
+  };
 }
 
 /** 批次跳过时释放本批次的请求；其他批次和明确的单条生成继续排队。 */

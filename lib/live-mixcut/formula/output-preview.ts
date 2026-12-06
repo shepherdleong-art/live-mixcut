@@ -5,6 +5,7 @@ import { readFormulaMusicSource } from './output-music.ts';
 import { buildMusicTimeline } from '../../media-core/music-timeline.ts';
 import { parseAudioEdits } from '../../media-core/audio-edit.ts';
 import { combinedSpeechGainDb } from '../audio-loudness.ts';
+import { previewVoiceTrackHash, type PreviewVoiceTrackClip, type PreviewVoiceTrackSource } from '../../media-core/preview-voice-track-format.ts';
 
 export interface FormulaOutputPreviewMedia {
   audioTimeline: PreviewAudioTimeline;
@@ -48,13 +49,28 @@ export function formulaOutputPreviewMedia(projectId: string, batchId: string, pl
         sourceFingerprint: source.fileFingerprint, filename: source.relativePath.split(/[\\/]/).at(-1)!, durationUs: source.durationUs };
     }
   } catch (error) { musicError = error instanceof Error ? error.message : '音乐来源无法读取'; }
-  return { assetsById, music, musicError, message: '可编辑画面、声音、字幕和包装；修改后会重新检查，请检查通过后再确认。',
-    audioTimeline: { revisionId: `${outputVersionId}:${arrangement.editRevision ?? 0}:${plan.revision}`, bodyDurationUs: plan.bodyDurationUs,
-      clips: plan.clips.map(clip => {
+  const voiceClips: PreviewVoiceTrackClip[] = plan.clips.map(clip => {
         const source = basis.audioSources.find(source => source.mediaId === clip.mediaId);
         if (!source || source.kind !== clip.kind || clip.sourceOutUs > source.sourceDurationUs) throw new BatchDomainError('conflict', '预览声音来源与当前计划不一致');
-        return { id: clip.id, kind: clip.kind, url: url('audio', clip.mediaId), sourceDurationUs: source.sourceDurationUs,
+        return { id: clip.id, mediaId: clip.mediaId, kind: clip.kind,
           sourceInUs: clip.sourceInUs, sourceOutUs: clip.sourceOutUs, timelineStartUs: clip.timelineStartUs, timelineEndUs: clip.timelineEndUs,
           gainDb: combinedSpeechGainDb(clip.autoGainDb ?? 0, clip.gainDb, clip.kind === 'narration' ? gainDb : 0) };
+      });
+  const voiceSources: PreviewVoiceTrackSource[] = basis.audioSources.map(source => ({
+    mediaId: source.mediaId, kind: source.kind, contentFingerprint: source.contentFingerprint,
+  }));
+  const voiceHash = previewVoiceTrackHash({ bodyDurationUs: plan.bodyDurationUs, clips: voiceClips, sources: voiceSources });
+  const voiceQuery = new URLSearchParams({ projectId, selectionStageId: basis.selectionStageId,
+    timelineStageId: basis.timelineStageId, kind: 'voice', mediaId: 'voice', outputVersionId, voiceHash });
+  return { assetsById, music, musicError, message: '可编辑画面、声音、字幕和包装；修改后会重新检查，请检查通过后再确认。',
+    audioTimeline: { revisionId: `${outputVersionId}:${arrangement.editRevision ?? 0}:${plan.revision}`, bodyDurationUs: plan.bodyDurationUs,
+      voiceTrack: { url: `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/outputs/${encodeURIComponent(planId)}/preview/media?${voiceQuery}`,
+        contentHash: voiceHash, bodyDurationUs: plan.bodyDurationUs },
+      clips: plan.clips.map((clip, index) => {
+        const source = basis.audioSources.find(source => source.mediaId === clip.mediaId)!;
+        const track = voiceClips[index]!;
+        return { id: clip.id, kind: clip.kind, url: url('audio', clip.mediaId), sourceDurationUs: source.sourceDurationUs,
+          sourceInUs: clip.sourceInUs, sourceOutUs: clip.sourceOutUs, timelineStartUs: clip.timelineStartUs, timelineEndUs: clip.timelineEndUs,
+          gainDb: track.gainDb };
       }) } };
 }

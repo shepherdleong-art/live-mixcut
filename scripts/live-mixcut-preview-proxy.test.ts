@@ -3,8 +3,10 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { register } from 'node:module';
 import Database from 'better-sqlite3';
+import ffprobe from '@ffprobe-installer/ffprobe';
 import { setTimeout as delay } from 'node:timers/promises';
 
 register('./typescript-extension-loader.mjs', import.meta.url);
@@ -126,6 +128,14 @@ try {
   assert.equal(proxyProbe.width, 1280, `横屏代理宽度应为 1280，实际 ${proxyProbe.width}`);
   assert.equal(proxyProbe.height, 720, `横屏代理高度应为 720，实际 ${proxyProbe.height}`);
   assert.equal(proxyProbe.videoCodec, 'h264', '代理必须是 H.264');
+  const frameProbe = spawnSync(ffprobe.path, ['-v', 'error', '-select_streams', 'v:0', '-show_frames',
+    '-show_entries', 'frame=key_frame,pts_time', '-of', 'json', row.proxyPath], { encoding: 'utf8', timeout: 20_000 });
+  assert.equal(frameProbe.status, 0, frameProbe.stderr);
+  const keyTimes = (JSON.parse(frameProbe.stdout).frames as Array<{ key_frame: number; pts_time: string }>)
+    .filter(frame => frame.key_frame === 1).map(frame => Number(frame.pts_time)).sort((a, b) => a - b);
+  assert(keyTimes.length >= 3, `代理关键帧过少：${keyTimes.join(',')}`);
+  assert(keyTimes.slice(1).every((time, index) => time - keyTimes[index]! <= 0.6),
+    `代理关键帧间隔应约 0.5 秒：${keyTimes.join(',')}`);
 
   // 竖屏
   const portrait = path.join(mediaRoot, 'portrait.mov');

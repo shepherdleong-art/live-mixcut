@@ -109,7 +109,8 @@ test('the controlled cache profile encodes the first video and all optional audi
   assert.deepEqual(args.slice(args.indexOf('-i')), [
     '-i', 'source.mov', '-map', '0:v:0', '-map', '0:a?',
     '-vf', 'scale=-2:min(720\\,ih),format=yuv420p',
-    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19', '-pix_fmt', 'yuv420p',
+    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19',
+    '-force_key_frames', 'expr:gte(t,n_forced*0.5)', '-pix_fmt', 'yuv420p',
     '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', '-f', 'mp4', temporaryPath,
   ]);
   assert.equal(result.encoder, 'libx264');

@@ -68,8 +68,13 @@ try {
   const view = () => getBatchOutputArrangementView(db, 'p', batchId, planId);
   const edit = (command: Parameters<typeof applyBatchOutputClipEdit>[4]) => applyBatchOutputClipEdit(db, 'p', batchId, planId,
     { expectedEditRevision: view().editRevision, expectedOutputVersionId: view().outputVersionId!, ...command });
+  const initialVoiceHash = view().formulaPreview!.audioTimeline.voiceTrack!.contentHash;
+  assert.match(view().formulaPreview!.audioTimeline.voiceTrack!.url, /kind=voice/,
+    '审片声音预览提供一条连续人声轨');
   const result = edit({ type: 'move_clip', clipId: 'slot-a', startUs: 2_000_000 });
   assert.equal(result.editRevision, 1);
+  assert.notEqual(view().formulaPreview!.audioTimeline.voiceTrack!.contentHash, initialVoiceHash,
+    '原声挪位会换人声轨内容哈希');
   assert.deepEqual(view().audioPlan?.clips[0], { ...sound, timelineStartUs: 2_000_000, timelineEndUs: 4_000_000 });
   assert.deepEqual(view().subtitleCues.map(cue => [cue.text, cue.startUs, cue.endUs]), [['好擦洗', 2_250_000, 3_750_000], ['坐得稳', 4_000_000, 5_000_000]]);
   const split = edit({ type: 'split', clipId: 'slot-a', offsetUs: 1_000_000 });
@@ -178,8 +183,11 @@ try {
   createOutputVersion(db, planId, { arrangementJson: arrangement });
   assert.equal(view().music.ducking?.enabled, false, '旧草稿缺少压低设置时保持原音量，不自动改变听感');
   const ducking = { version: 1 as const, enabled: true, reductionDb: 8, attackMs: 100, releaseMs: 250 };
+  const voiceHashBeforeMusic = view().formulaPreview!.audioTimeline.voiceTrack!.contentHash;
   edit({ type: 'set_music', trackId: null, gainDb: -18, fadeInSec: 0, fadeOutSec: 0, ducking });
   assert.deepEqual(view().music.ducking, ducking);
+  assert.equal(view().formulaPreview!.audioTimeline.voiceTrack!.contentHash, voiceHashBeforeMusic,
+    '换配乐/调音量不改变人声轨身份');
   assert.equal(edit({ type: 'set_music', trackId: null, gainDb: -18, fadeInSec: 0, fadeOutSec: 0, ducking }).changed, false,
     '相同压低设置重复保存不制造新修订');
   const beforeInvalidMusic = view();

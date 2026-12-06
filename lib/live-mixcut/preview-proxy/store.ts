@@ -33,7 +33,7 @@ import { BATCH_PROXY_LONG_EDGE, BATCH_PROXY_SHORT_EDGE } from './batch-size.ts';
  * 永远不被改写；重新扫描素材目录时按这份登记和文件名规则排除代理。
  */
 
-export const PREVIEW_PROXY_PROFILE = 'preview-proxy-720p-h264-v1';
+export const PREVIEW_PROXY_PROFILE = 'preview-proxy-720p-h264-v2';
 
 /** 代理目录名，同时也是重新扫描素材目录时要跳过的目录名。 */
 export const PREVIEW_PROXY_DIRECTORY = 'proxy';

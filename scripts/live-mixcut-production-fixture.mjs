@@ -34,7 +34,10 @@ export async function createProductionFixture(options = {}) {
   fs.mkdirSync(inputsDir, { recursive: true });
   const cert = path.join(root, 'fixture-cert.pem');
   const key = path.join(root, 'fixture-key.pem');
-  const generated = spawnSync('/usr/bin/openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2',
+  const openssl = process.platform === 'win32'
+    ? path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Git', 'usr', 'bin', 'openssl.exe')
+    : '/usr/bin/openssl';
+  const generated = spawnSync(openssl, ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2',
     '-keyout', key, '-out', cert, '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1'],
   { encoding: 'utf8', timeout: 20_000 });
   assert.equal(generated.status, 0, generated.stderr);

@@ -726,6 +726,7 @@ export default function BatchUnifiedReviewWorkspace({
             onToggleReview={handleToggleReview}
             reviewBusy={reviewPending || phaseEBusy !== null}
             reviewError={reviewError}
+            onRefreshPreview={async () => { if (previewFilm?.planId) await refreshFilmArrangement(previewFilm.planId); }}
           />
         </div>
 

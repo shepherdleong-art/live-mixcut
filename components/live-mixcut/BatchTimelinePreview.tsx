@@ -28,7 +28,7 @@ import { createLutRenderer, loadCubeLutFromEndpoint, type LutRenderer, type Pars
 import { ProxyPlaybackToggle } from './ProxyPlaybackToggle';
 import { useProxyPlaybackPreference } from './proxy-playback-preference';
 import styles from './batch-preview.module.css';
-import { PreviewAudioTimelinePlayer, type PreviewAudioTimeline, type PreviewAudioState } from '@/lib/media-core/preview-audio-timeline';
+import { continuousPreviewAudioTimeline, PreviewAudioTimelinePlayer, type PreviewAudioTimeline, type PreviewAudioState } from '@/lib/media-core/preview-audio-timeline';
 import { createPreviewAudioMedia } from './preview-audio-media';
 import { createPreviewAudioOutput, schedulePreviewAudioGain } from './preview-audio-output';
 import { createPreviewAudioStart } from './preview-audio-start';
@@ -112,6 +112,8 @@ export interface BatchTimelinePreviewProps {
   onSeek: (sec: number) => void;
   /** false 时暂停一切播放（预留防御；当前调用方未传，弹窗关闭靠卸载兜底） */
   active?: boolean;
+  /** 画面/声音暂不可用时通知外层；代理就绪后外层可恢复用户这次播放意图。 */
+  onPlaybackBlocked?: (reason: string) => void;
   /** 嵌入编辑器时让预览区与时间轴共享固定高度，避免预览把时间轴推到视口外。 */
   compact?: boolean;
 }
@@ -164,12 +166,14 @@ export default function BatchTimelinePreview({
   playheadSec,
   onSeek,
   active = true,
+  onPlaybackBlocked,
   compact = false,
 }: BatchTimelinePreviewProps) {
   const sortedClips = useMemo(() => [...clips].sort((a, b) => a.timelineStartUs - b.timelineStartUs), [clips]);
   const bodyDurationSec = (audioTimeline?.bodyDurationUs ?? narrationDurationUs ?? sortedClips.at(-1)?.timelineEndUs ?? 0) / 1_000_000;
   const narrationUrl = audioTimeline ? null : legacyNarrationUrl;
-  const audioTimelineJson = useMemo(() => JSON.stringify(audioTimeline ?? null), [audioTimeline]);
+  const playbackAudioTimeline = useMemo(() => continuousPreviewAudioTimeline(audioTimeline), [audioTimeline]);
+  const audioTimelineJson = useMemo(() => JSON.stringify(playbackAudioTimeline ?? null), [playbackAudioTimeline]);
   const totalSec = INTRO_SEC + bodyDurationSec;
   const size = OUTPUT_PRESETS[outputPreset];
 
@@ -251,6 +255,7 @@ export default function BatchTimelinePreview({
   const slotRendererBRef = useRef<LutRenderer | null>(null);
   const slotGlCanvasARef = useRef<HTMLCanvasElement | null>(null);
   const slotGlCanvasBRef = useRef<HTMLCanvasElement | null>(null);
+  const appliedSlotLutsRef = useRef<[ParsedCubeLut | null, ParsedCubeLut | null]>([null, null]);
   const [slotLuts, setSlotLuts] = useState<[SlotLutState, SlotLutState]>([
     { lutId: null, parsed: null },
     { lutId: null, parsed: null },
@@ -327,7 +332,12 @@ export default function BatchTimelinePreview({
     const otherMediaStarted = (event: Event) => {
       if (event.target instanceof HTMLMediaElement && !event.target.paused && !playerRootRef.current?.contains(event.target)) stopPlayback();
     };
-    const failed = () => { setFormulaVideoError('画面文件加载失败，请检查素材后点击播放重试。'); stopPlayback(); };
+    const failed = () => {
+      const reason = '画面文件加载失败，请检查素材后点击播放重试。';
+      setFormulaVideoError(reason);
+      onPlaybackBlocked?.(reason);
+      stopPlayback();
+    };
     const videos = [videoARef.current, videoBRef.current];
     document.addEventListener('play', otherMediaStarted, true);
     videos.forEach(video => video?.addEventListener('error', failed));
@@ -335,7 +345,7 @@ export default function BatchTimelinePreview({
       document.removeEventListener('play', otherMediaStarted, true);
       videos.forEach(video => video?.removeEventListener('error', failed));
     };
-  }, [audioTimelineJson, stopPlayback]);
+  }, [audioTimelineJson, onPlaybackBlocked, stopPlayback]);
 
   // 常驻 seeked 监听:seek 在途期间被跳过的最新目标,在 seeked 后补一次赋值,实现「最新目标获胜」。
   useEffect(() => {
@@ -446,21 +456,14 @@ export default function BatchTimelinePreview({
     return () => { cancelled = true; };
   }, [slotClips, assetsById]);
 
-  // C3:slot 渲染器生命周期——有解析好的 LUT 时创建(离屏 canvas,零挂载),否则 dispose。
+  // C3:slot 渲染器常驻复用——切镜头只换 3D LUT 纹理，不销毁 WebGL 上下文。
   useEffect(() => {
     for (const slot of [0, 1] as const) {
       const rendererRef = slot === 0 ? slotRendererARef : slotRendererBRef;
       const canvasRef = slot === 0 ? slotGlCanvasARef : slotGlCanvasBRef;
-      const clip = slotClips[slot];
-      const lutId = clip ? (assetsById[clip.assetId]?.lutId ?? null) : null;
       const lutState = slotLuts[slot];
-      const ready = Boolean(webgl2Available && lutId && lutState.lutId === lutId && lutState.parsed);
-      if (!ready) {
-        rendererRef.current?.dispose();
-        rendererRef.current = null;
-        canvasRef.current = null;
-        continue;
-      }
+      const ready = Boolean(webgl2Available && lutState.lutId && lutState.parsed);
+      if (!ready) continue;
       if (!rendererRef.current) {
         const canvas = document.createElement('canvas');
         // createLutRenderer 在 shader 编译/链接失败时会 throw;
@@ -478,17 +481,22 @@ export default function BatchTimelinePreview({
         canvasRef.current = canvas;
         rendererRef.current = renderer;
       }
-      rendererRef.current.setLut(lutState.parsed!);
+      if (appliedSlotLutsRef.current[slot] !== lutState.parsed) {
+        rendererRef.current.setLut(lutState.parsed!);
+        appliedSlotLutsRef.current[slot] = lutState.parsed;
+      }
     }
-    return () => {
-      slotRendererARef.current?.dispose();
-      slotRendererARef.current = null;
-      slotGlCanvasARef.current = null;
-      slotRendererBRef.current?.dispose();
-      slotRendererBRef.current = null;
-      slotGlCanvasBRef.current = null;
-    };
-  }, [slotClips, slotLuts, assetsById, webgl2Available]);
+  }, [slotLuts, webgl2Available]);
+
+  useEffect(() => () => {
+    slotRendererARef.current?.dispose();
+    slotRendererARef.current = null;
+    slotGlCanvasARef.current = null;
+    slotRendererBRef.current?.dispose();
+    slotRendererBRef.current = null;
+    slotGlCanvasBRef.current = null;
+    appliedSlotLutsRef.current = [null, null];
+  }, []);
 
   // 帧上屏:优先 requestVideoFrameCallback——只在解码器提交新帧时画，避免按屏幕刷新率重复绘制,
   // 且暂停态 seek 完成时也会触发,拖动进度条画面能持续跟随。回退到 rAF 循环 + seeked/loadeddata 补帧。
@@ -516,7 +524,9 @@ export default function BatchTimelinePreview({
       const slotRenderer = activeSlot === 0 ? slotRendererARef.current : activeSlot === 1 ? slotRendererBRef.current : null;
       const slotGlCanvas = activeSlot === 0 ? slotGlCanvasARef.current : activeSlot === 1 ? slotGlCanvasBRef.current : null;
       let source = slotVideo;
-      if (slotVideo && slotRenderer && slotGlCanvas) {
+      const activeSlotHasLut = activeSlot !== null && Boolean(slotLuts[activeSlot]?.parsed
+        && slotLuts[activeSlot].lutId);
+      if (slotVideo && activeSlotHasLut && slotRenderer && slotGlCanvas) {
         // 当前 slot 启用 LUT:先把当前帧画进离屏 GL canvas,2D 合成管线以 canvas 为帧源
         slotRenderer.drawFrame(slotVideo);
         source = toPaintableSource(slotGlCanvas);

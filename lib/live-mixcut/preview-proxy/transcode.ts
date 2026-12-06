@@ -23,8 +23,10 @@ type Encoder = 'h264_nvenc' | 'libx264';
 type Decode = 'CUDA' | 'CPU';
 type Mode = 'cuda' | 'nvenc' | 'cpu';
 
-const NVENC_ARGS = ['-c:v', 'h264_nvenc', '-preset', 'p4', '-profile:v', 'high', '-rc', 'vbr', '-cq', '36', '-b:v', '0'];
+const NVENC_ARGS = ['-c:v', 'h264_nvenc', '-preset', 'p4', '-profile:v', 'high', '-rc', 'vbr', '-cq', '36', '-b:v', '0', '-forced-idr', '1'];
 const NVENC_TIMING_ARGS = ['-enc_time_base:v', 'demux', '-fps_mode', 'passthrough'];
+export const PREVIEW_PROXY_KEYFRAME_INTERVAL_SEC = 0.5;
+const PREVIEW_PROXY_KEYFRAME_ARGS = ['-force_key_frames', `expr:gte(t,n_forced*${PREVIEW_PROXY_KEYFRAME_INTERVAL_SEC})`];
 const PROBE_LIMIT_MS = 10_000;
 const PROBE_SUCCESS_MS = 5 * 60_000;
 const PROBE_FAILURE_MS = 60_000;
@@ -247,6 +249,7 @@ export function createPreviewProxyTranscodeRunner(deps: {
           '-i', request.sourcePath, '-map', '0:v:0', '-map', '0:a?',
           '-vf', useCuda ? useCuda.filter : profile.cpuFilter,
           ...(encoder === 'libx264' ? ['-c:v', encoder, '-preset', 'veryfast', '-crf', String(profile.cpuCrf)] : NVENC_ARGS),
+          ...PREVIEW_PROXY_KEYFRAME_ARGS,
           ...(encoder === 'h264_nvenc' ? NVENC_TIMING_ARGS : []),
           ...(!useCuda || useCuda.rotate ? ['-pix_fmt', 'yuv420p'] : []),
           '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', '-f', 'mp4', request.temporaryPath,

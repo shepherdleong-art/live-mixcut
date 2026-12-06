@@ -37,6 +37,7 @@ import { readFormulaMaterialFolderAssignments } from './formula/material-folder-
 import type { FormulaMaterialFolder } from './formula/material-folders.ts';
 import { outputFrameRateReadOnlyReason } from './output-frame-rate.ts';
 import { effectiveMusicGainDb, readBgmLoudness, readBgmLoudnessForTrack } from '../media-core/bgm-loudness.ts';
+import type { OutputPreviewProxyStatus } from './preview-proxy/queue.ts';
 
 /**
  * 检查成片的片段级编辑（等长 trim / replace、变长修剪、删除、插入、分割）
@@ -136,6 +137,7 @@ export interface BatchOutputClipEditView {
   sourceSpeechByClipId?: Record<string, Array<{ text: string; startUs: number; endUs: number }>>;
   narrationSpeechByClipId?: Record<string, Array<{ text: string; startUs: number; endUs: number }>>;
   formulaPreview?: FormulaOutputPreviewMedia;
+  previewProxies?: { mode: 'enabled' | 'skipped' | null; items: OutputPreviewProxyStatus[] };
   clips: BatchOutputClipView[];
   narration: { audioRelativePath: string | null; durationUs: number | null; gainDb: number };
   subtitleCues: BatchOutputSubtitleCueView[];
