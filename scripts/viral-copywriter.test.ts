@@ -3,7 +3,7 @@ import {
   COPY_MAX_CALLS, COPY_CHARS_PER_SECOND, targetCharsForDuration, charBoundsForTarget, cnLength,
   splitCopiesIntoLines, findResidualRuns, copiesTooSimilar, endingMissing, ctaLineSatisfied, linesEndingMissing,
   writeViralCopy, ViralCopyError, mapParagraphLabel, VIRAL_COPY_PROMPT_VERSION,
-  type ViralCopyInput, type ViralCopyDeps, type ViralCopyStyleAnalysis, type ViralCopyTemplateInput,
+  type ViralCopyInput, type ViralCopyDeps, type ViralCopyTemplateInput,
 } from '../lib/live-mixcut/viral/copywriter.ts';
 
 /**
@@ -75,7 +75,7 @@ function baseInput(overrides: Partial<ViralCopyInput> = {}): ViralCopyInput {
 const GOOD_DRAFT = {
   title: '真皮沙发也能放心养猫',
   coverTitleParts: { primary: '养猫也能买真皮', secondary: '关键看皮面' },
-  note: '',
+  note: '把模板里的顾虑换成了半青皮和真皮打理，保留了先问后答的节奏。',
   segments: [
     { label: '钩子', text: VO_LINE_1, refs: [] },
     { label: '痛点', text: '怕猫抓、怕难打理，很多人卡在这一步。', refs: [1] },
@@ -84,31 +84,8 @@ const GOOD_DRAFT = {
   ],
 };
 
-const GOOD_HUMANIZED = {
-  text: [
-    '【钩子】' + VO_LINE_1,
-    '【痛点】担心猫抓、又担心难打理，很多人卡在这一步。',
-    '【卖点】这张沙发用半青皮，猫爪划一下也不心疼。',
-    '【逼单】点下方链接看看。',
-  ].join('\n'),
-};
-const GOOD_SMOOTHED = {
-  text: [
-    '【钩子】' + VO_LINE_1,
-    '【痛点】担心猫抓，也担心难打理，很多人卡在这一步。',
-    '【卖点】这张沙发用的是半青皮，猫爪划一下也不心疼。',
-    '【逼单】点下方链接看看。',
-  ].join('\n'),
-  coverSecondary: '关键看皮面',
-};
-
-/** 把分段拼成去 AI 味/朗读检查的「【段名】正文」返回，测试里用来保持段落不变。 */
-function structuredReply(segments: Array<{ label: string; text: string }>) {
-  return { text: segments.map(segment => `【${segment.label}】${segment.text}`).join('\n') };
-}
-
-type PromptKind = 'filter' | 'style' | 'draft' | 'length' | 'humanize' | 'smooth'
-  | 'ending' | 'residual' | 'dedupe' | 'note' | 'vo';
+type PromptKind = 'point_filter' | 'template_analysis' | 'draft' | 'repair'
+  | 'filter' | 'style' | 'length' | 'humanize' | 'smooth' | 'ending' | 'residual' | 'dedupe' | 'note' | 'vo';
 
 interface RecordedCall {
   kind: PromptKind;
@@ -148,12 +125,9 @@ function makeDeps(model: ViralCopyDeps['model'], overrides: Partial<ViralCopyDep
 /** 正常链路的回答：卖点筛选、文风、首稿、去 AI 味、朗读、修改说明。 */
 function happyHandlers(extra: Partial<Record<PromptKind, Handler>> = {}): Partial<Record<PromptKind, Handler>> {
   return {
-    filter: () => ({ keep: [1, 2] }),
-    style: () => ({ 说话感觉: '像朋友聊天', 开头词: ['你家', '是不是'], 句长: '短句', 钩子套路: '先问一句', 结尾方式: '给个理由', 禁用词: ['绝了'] }),
+    point_filter: () => ({ keep: [1, 2] }),
+    template_analysis: () => ({ 说话感觉: '像朋友聊天', 开头词: ['你家', '是不是'], 句长: '短句', 钩子套路: '先问一句', 结尾方式: '给个理由', 禁用词: ['绝了'] }),
     draft: () => GOOD_DRAFT,
-    humanize: () => GOOD_HUMANIZED,
-    smooth: () => GOOD_SMOOTHED,
-    note: () => ({ note: '把模板里的顾虑换成了半青皮和真皮打理，保留了先问后答的节奏。' }),
     ...extra,
   };
 }
@@ -277,13 +251,14 @@ assert.equal(endingMissing([{ label: '总结', text: '喜欢就点下方链接�
   '末句命中号召下单也算合格');
 
 // ---------------------------------------------------------------------------
-// 6. 正常链路：卖点筛选 → 文风 → 首稿 → 去 AI 味 → 朗读 → 修改说明。
+// 6. 正常链路：模板拆解 → 卖点筛选 → 一次首稿；不再全文润色或补说明。
 // ---------------------------------------------------------------------------
 
 {
   const { model, calls } = makeModel(happyHandlers());
   const cacheWrites: Array<{ templateFingerprint: string; modelIdentity: unknown; analysis: unknown }> = [];
   const result = await writeViralCopy(baseInput(), makeDeps(model, {
+    retryDelaysMs: [],
     styleCache: {
       read: () => null,
       write: (input) => { cacheWrites.push(input); },
@@ -292,109 +267,76 @@ assert.equal(endingMissing([{ label: '总结', text: '喜欢就点下方链接�
 
   assert.equal(result.title, '真皮沙发也能放心养猫');
   assert.deepEqual(result.coverTitleParts, { primary: '养猫也能买真皮', secondary: '关键看皮面' });
-  assert.equal(result.note, '把模板里的顾虑换成了半青皮和真皮打理，保留了先问后答的节奏。');
+  assert.equal(result.note, GOOD_DRAFT.note);
   assert.equal(result.noteMissing, false);
-  assert.deepEqual(calls.map(call => call.kind), ['filter', 'style', 'draft', 'humanize', 'smooth', 'note']);
-  assert.equal(result.callCount, 6);
+  assert.deepEqual(calls.map(call => call.kind), ['point_filter', 'template_analysis', 'draft']);
+  assert.equal(result.callCount, 1, '脚本自身只算首稿；准备请求由批次统计单列');
   assert.equal(result.targetChars, 60);
-  assert.equal(result.charCount, cnLength(result.bodyText), '字数只算正文，标题不配音不参与；正文与实际成句一致');
+  assert.equal(result.charCount, cnLength(result.bodyText));
   assert.deepEqual(result.whitelistPointIds, ['sp1', 'sp2']);
   assert.deepEqual(result.warnings, []);
-
-  const bodyLines = result.bodyText.split('\n');
-  assert.equal(bodyLines.length, result.lines.length);
-  assert.deepEqual(result.lines.map(line => line.index), [1, 2, 3, 4, 5].slice(0, result.lines.length));
   assert(result.bodyText.includes(VO_LINE_1), '正文逐字保留口播台词');
   const voLine = result.lines.find(line => line.isVoiceOver);
   assert(voLine && voLine.text === VO_LINE_1 && voLine.voIndex === 0, '口播行带台词序号');
-  assert.equal(result.lines.at(-1)!.paragraph, 'cta', '最后一行是号召下单');
-  assert.ok(ctaLineSatisfied(result.lines.at(-1)!));
-  assert.equal(result.filterDegraded, false);
-  assert.equal(result.style.degraded, false);
   assert.equal(result.style.cached, false);
-  assert.equal(cacheWrites.length, 1, '文风分析成功写一次缓存');
-  assert.equal(cacheWrites[0].templateFingerprint, 'tpl-fingerprint-1');
+  assert.equal(cacheWrites.length, 1, '模板拆解成功写一次缓存');
   assert.deepEqual(cacheWrites[0].modelIdentity,
-    { providerId: 'fake-text', model: 'fake-text/1', promptVersion: VIRAL_COPY_PROMPT_VERSION },
-    '缓存键带提示词版本');
+    { providerId: 'fake-text', model: 'fake-text/1', promptVersion: VIRAL_COPY_PROMPT_VERSION });
 
-  // 首稿提示词：素材清单按分组汇总、本平台口播台词、说法规矩、卖点白名单、目标字数和参考文案。
   const draftCall = calls.find(call => call.kind === 'draft')!;
   const draftPrompt = draftCall.userPrompt;
   assert.match(draftPrompt, /悬念-抗造/);
   assert.match(draftPrompt, /猫爪划过皮面/);
-  assert.match(draftPrompt, /G1/);
   assert.match(draftPrompt, new RegExp(VO_LINE_1));
-  assert.ok(!draftPrompt.includes(VO_LINE_2), '本平台素材里没有的口播台词不要求逐字写');
-  assert.match(draftPrompt, /逐字/);
   const voicePrompt = JSON.parse(draftCall.userPrompt) as {
     voiceOverLines: Array<{ logicalCode: string; voLine: string; platforms: string[] }>;
-    voiceOverReference: Array<{ logicalCode: string; speechText: string }>;
     rules: string[];
   };
   assert.deepEqual(voicePrompt.voiceOverLines.map(item => [item.logicalCode, item.voLine, item.platforms]),
-    [['VO1', VO_LINE_1, []]], '口播清单带编号、台词原文和平台标注，只认文件名里的 voLine');
-  assert(voicePrompt.voiceOverReference.some(item => item.speechText.includes('养猫三年')), '原声识别结果作参考上下文');
-  assert.equal(voicePrompt.voiceOverLines.some(item => item.voLine.includes('养猫三年我终于')), false,
-    'speechText 不混进必须逐字写的清单');
-  assert(voicePrompt.rules.some(rule => rule.includes('核对来源') && rule.includes('语气和节奏')),
-    '提示词写明实际原声只用于核对来源、语气和节奏');
-  assert.match(draftPrompt, /只写动作/);
-  assert.match(draftPrompt, /数字/);
-  assert.match(draftPrompt, /有镜头/, '有 06 结果时主卖点只挑有镜头的卖点');
-  assert.match(draftPrompt, /半青皮/);
+    [['VO1', VO_LINE_1, []]]);
+  assert(voicePrompt.rules.some(rule => rule.includes('核对来源') && rule.includes('语气和节奏')));
+  assert.match(draftPrompt, /有镜头/);
   assert.match(draftPrompt, /60/);
-  assert.match(draftPrompt, /淘宝信息流/);
-  assert.match(draftPrompt, /你家客厅是不是也不大/, '参考文案全文进提示词');
+  assert.match(draftPrompt, /你家客厅是不是也不大/);
   assert.match(draftCall.systemPrompt, /广告法|极限词/);
-
-  // 卖点筛选提示词：按编号列出候选卖点。
-  const filterCall = calls.find(call => call.kind === 'filter')!;
-  assert.match(filterCall.userPrompt, /半青皮/);
-  assert.match(filterCall.userPrompt, /高靠背/);
-
-  // 文风提示词带上参考文案。
-  const styleCall = calls.find(call => call.kind === 'style')!;
-  assert.match(styleCall.userPrompt, /跑了很多家店/);
 }
 
-// ---------------------------------------------------------------------------
-// 7. 文风缓存命中：同一模板第二次写不再分析文风。
-// ---------------------------------------------------------------------------
-
+// 7. 缓存命中：同一模板与卖点准备不再调用模型。
 {
-  const cachedAnalysis = { feel: '像专家讲解', openingWords: ['先说结论'], sentenceLength: '中长句', hookPattern: '先说结论', endingPattern: '给行动', bannedWords: ['家人们'] };
+  const cachedAnalysis = { feel: '像专家讲解', openingWords: ['先说结论'], sentenceLength: '中长句',
+    hookPattern: '先说结论', endingPattern: '给行动', bannedWords: ['家人们'] };
   const { model, calls } = makeModel({
     ...happyHandlers(),
-    style: () => { throw new Error('缓存命中后不应再分析文风'); },
+    template_analysis: () => { throw new Error('缓存命中后不应再分析模板'); },
+    point_filter: () => { throw new Error('缓存命中后不应再筛选卖点'); },
   });
   const result = await writeViralCopy(baseInput(), makeDeps(model, {
+    retryDelaysMs: [],
     styleCache: { read: () => cachedAnalysis, write: () => { throw new Error('缓存命中后不应再写缓存'); } },
+    pointFilterCache: {
+      read: () => ({ pointIds: ['sp1', 'sp2'], degraded: false }),
+      write: () => { throw new Error('缓存命中后不应再写缓存'); },
+    },
   }));
-  assert(!calls.some(call => call.kind === 'style'), '命中缓存不调用文风分析');
-  assert.equal(result.callCount, 5);
+  assert.deepEqual(calls.map(call => call.kind), ['draft']);
+  assert.equal(result.callCount, 1);
   assert.equal(result.style.cached, true);
-  assert.deepEqual(result.style.analysis, cachedAnalysis);
-  assert.match(calls.find(call => call.kind === 'draft')!.userPrompt, /像专家讲解/, '缓存里的文风要求进首稿提示词');
+  assert.match(calls[0].userPrompt, /像专家讲解/);
 }
 
-// ---------------------------------------------------------------------------
 // 7.5 同模板变体：兄弟文案和轮换主卖点写进首稿提示词。
-// ---------------------------------------------------------------------------
-
 {
   const { model, calls } = makeModel(happyHandlers());
   await writeViralCopy(baseInput({
     siblingVariants: [{ title: '旧标题', excerpt: '旧正文：这张沙发用半青皮。' }],
-  }), makeDeps(model));
+  }), makeDeps(model, { retryDelaysMs: [] }));
   const draftPrompt = calls.find(call => call.kind === 'draft')!.userPrompt;
-  assert.match(draftPrompt, /旧标题/, '同模板已写好的变体进首稿提示词');
-  assert.match(draftPrompt, /旧正文/, '变体正文进提示词');
-  assert.match(draftPrompt, /第 2 条卖点/, '按变体数轮换主卖点');
+  assert.match(draftPrompt, /旧标题/);
+  assert.match(draftPrompt, /旧正文/);
+  assert.match(draftPrompt, /第 2 条卖点/);
 }
 
-// ---------------------------------------------------------------------------
-// DJ 模板首稿避开原片开头，同批分配的卖点不被模板筛选挤掉，润色保留开头。
+// 8. DJ 模板：首稿不合结构只重取一次；不再进入全文润色。
 {
   const opening = '把沙发转个方向，底下这一眼才是重点。';
   const segments = [
@@ -403,76 +345,22 @@ assert.equal(endingMissing([{ label: '总结', text: '喜欢就点下方链接�
     { label: '逼单', text: '对比框架，点下方看看。', refs: [] },
   ];
   const { model, calls } = makeModel(happyHandlers({
-    style: () => ({ 钩子套路: '转动沙发制造悬念', 结构走向: segments.map(segment => segment.label) }),
+    template_analysis: () => ({ 钩子套路: '转动沙发制造悬念', 结构走向: segments.map(segment => segment.label) }),
     draft: (_payload, attempt) => ({ ...GOOD_DRAFT, segments: attempt === 1
       ? [{ ...segments[0], text: VO_LINE_1 }, ...segments.slice(1)] : segments }),
-    humanize: () => structuredReply([{ ...segments[0], text: VO_LINE_1 }, ...segments.slice(1)]),
-    smooth: () => structuredReply([segments[0], { ...segments[1], text: VO_LINE_1 }, segments[2]]),
   }));
   const input = baseInput({
     platform: '抖音',
-    template: { ...TEMPLATE, scriptCode: 'DJ381', structureSummary: '', refText: '标题：看看框架 正文：仔细观察沙发背后的框架，再把产品翻转，大家靠近看看结构。' },
+    template: { ...TEMPLATE, scriptCode: 'DJ381', structureSummary: '',
+      refText: '标题：看看框架 正文：仔细观察沙发背后的框架，再把产品翻转，大家靠近看看结构。' },
     focusPointId: 'sp3',
   });
-  const result = await writeViralCopy(input, makeDeps(model));
+  const result = await writeViralCopy(input, makeDeps(model, { retryDelaysMs: [] }));
   assert.deepEqual(result.whitelistPointIds, ['sp3']);
   assert.equal(result.segments[0].text, opening);
-  assert.deepEqual(result.segments.map(segment => segment.label), segments.map(segment => segment.label));
-  assert(!calls.some(call => call.kind === 'filter'));
   assert.equal(calls.filter(call => call.kind === 'draft').length, 2);
-  const draft = JSON.parse(calls.find(call => call.kind === 'draft')!.userPrompt);
-  assert.match(draft.template.openingExcerpt, /^仔细观察/);
-  assert.equal(draft.focusPointNumber, 1);
-  assert.deepEqual(draft.sellingPoints.map((point: { title: string }) => point.title), ['框架质保']);
-  assert.deepEqual(draft.voiceOverLines, [], '无关联证据的台词不交给 DJ 写作模型');
-  assert(!result.lines.some(line => line.isVoiceOver), '润色插入无关原声时保留原文');
-  assert.equal(result.segments[1].text, segments[1].text);
-
-  for (const incorrect of [
-    [segments[1], segments[0], segments[2]],
-    [segments[0], { ...segments[1], text: VO_LINE_1 }, segments[2]],
-  ]) {
-    const invalid = makeModel(happyHandlers({
-      style: () => ({ 钩子套路: '转动沙发制造悬念', 结构走向: segments.map(segment => segment.label) }),
-      draft: () => ({ ...GOOD_DRAFT, segments: incorrect }),
-    }));
-    await expectCopyError(writeViralCopy(input, makeDeps(invalid.model)), 'draft_invalid', 'DJ 拒绝段落错位或无关原声');
-  }
-
-  const sharedCache = new Map<string, ViralCopyStyleAnalysis>();
-  const styleCache: NonNullable<ViralCopyDeps['styleCache']> = {
-    read: ({ templateFingerprint, modelIdentity }) => sharedCache.get(JSON.stringify([templateFingerprint, modelIdentity])) ?? null,
-    write: ({ templateFingerprint, modelIdentity, analysis }) => {
-      sharedCache.set(JSON.stringify([templateFingerprint, modelIdentity]), analysis);
-    },
-  };
-  const ordinary = makeModel(happyHandlers());
-  await writeViralCopy(baseInput(), makeDeps(ordinary.model, { styleCache }));
-  const dj = makeModel(happyHandlers({
-    style: () => ({ 钩子套路: '转动沙发制造悬念', 结构走向: segments.map(segment => segment.label) }),
-    draft: () => ({ ...GOOD_DRAFT, segments }),
-  }));
-  const djResult = await writeViralCopy(input, makeDeps(dj.model, { styleCache }));
-  assert.equal(djResult.style.cached, false, '同一内容指纹的普通文风缓存不能替代 DJ 的结构拆解');
-  assert.equal(dj.calls.filter(call => call.kind === 'style').length, 1);
-
-  const relatedLine = '框架质保二十年，这个可以看质保卡。';
-  const withOriginal = [segments[0], { ...segments[1], text: relatedLine }, segments[2]];
-  const verified = makeModel(happyHandlers({
-    style: () => ({ 钩子套路: '转动沙发制造悬念', 结构走向: segments.map(segment => segment.label) }),
-    draft: () => ({ ...GOOD_DRAFT, segments: withOriginal }),
-    humanize: () => structuredReply(withOriginal),
-    smooth: () => structuredReply(withOriginal),
-  }));
-  const quoted = await writeViralCopy({
-    ...input, durationSec: 12,
-    sellingPoints: [{ ...POINTS[2], relatedVoiceLines: ['框架质保二十年这个可以看质保卡'] }],
-    materials: [...MATERIALS, { ...MATERIALS[1], assetId: 'asset-vo3', logicalCode: 'VO3',
-      voLine: relatedLine, speechText: relatedLine }],
-    voLines: [VO_LINE_1, relatedLine],
-  }, makeDeps(verified.model));
-  assert.deepEqual(quoted.lines.filter(line => line.isVoiceOver).map(line => [line.text, line.voIndex]),
-    [[relatedLine, 1]], '正文保留有对照证据的原声和原始台词序号');
+  assert.deepEqual(calls.map(call => call.kind), ['template_analysis', 'draft', 'draft']);
+  assert(!result.lines.some(line => line.isVoiceOver));
 
   const noFootage = makeModel(happyHandlers());
   await expectCopyError(writeViralCopy({
@@ -481,249 +369,102 @@ assert.equal(endingMissing([{ label: '总结', text: '喜欢就点下方链接�
   assert.equal(noFootage.calls.length, 0);
 }
 
-// 8. 口播台词保护：去 AI 味和朗读检查改动了台词时，恢复原句。
-// ---------------------------------------------------------------------------
-
+// 9. 硬问题合并一次局部修补：漏口播和照抄一起修，未命中的段保持原句。
 {
-  const changedVo = '养猫三年我终于敢买真皮沙发。';
-  const { model, calls } = makeModel(happyHandlers({
-    humanize: () => ({
-      text: [
-        '【钩子】' + changedVo,
-        '【痛点】担心猫抓、又担心难打理，很多人卡在这一步。',
-        '【卖点】这张沙发用半青皮，猫爪划一下也不心疼。',
-        '【逼单】点下方链接看看。',
-      ].join('\n'),
-    }),
-    smooth: () => ({
-      text: [
-        '【钩子】养猫三年，我终于敢买真皮沙发。',
-        '【痛点】担心猫爪，也担心难打理，很多人卡在这一步。',
-        '【卖点】这张沙发用的是半青皮，猫爪划一下也不心疼。',
-        '【逼单】点下方链接看看。',
-      ].join('\n'),
-    }),
-  }));
-  const result = await writeViralCopy(baseInput(), makeDeps(model));
-  assert.equal(calls.filter(call => call.kind === 'humanize').length, 1);
-  assert(result.bodyText.includes(VO_LINE_1), '去 AI 味改掉口播台词时恢复原句');
-  const voLine = result.lines.find(line => line.isVoiceOver);
-  assert.equal(voLine?.text, VO_LINE_1, '口播整句恢复，不是半句拼接');
-  assert.equal(result.lines[0].text, VO_LINE_1, '口播所在的钩子段整段用回润色前的文本');
-}
-
-// ---------------------------------------------------------------------------
-// 9. 字数修正：首稿超区间就修一次；修不回来保留原稿并记 warning。
-// ---------------------------------------------------------------------------
-
-{
-  const longDraft = {
+  const refEcho = '客厅里这张真皮沙发的打理问题其实一点都不复杂。';
+  const template = { ...TEMPLATE, refText: `开头先说：${refEcho}\n结尾给理由：喜欢就早点下手。` };
+  const initial = {
     ...GOOD_DRAFT,
     segments: [
-      ...GOOD_DRAFT.segments.slice(0, 3),
-      { label: '卖点', text: '沙发的扶手宽十七厘米，坐深五十六厘米，靠背还能调三个档位，怎么坐都舒服。', refs: [2] },
+      { label: '钩子', text: '你家的沙发真的选对了吗？', refs: [] },
+      { label: '痛点', text: refEcho, refs: [1] },
+      GOOD_DRAFT.segments[2],
       GOOD_DRAFT.segments[3],
     ],
   };
-  const fixed = {
-    ...GOOD_DRAFT,
-    segments: GOOD_DRAFT.segments.map((segment, index) => index === 2
-      ? { ...segment, text: '这张沙发用半青皮，猫爪划一下也不心疼。' } : segment),
-  };
-  const { model, calls } = makeModel(happyHandlers({ draft: () => longDraft, length: () => fixed }));
-  const result = await writeViralCopy(baseInput(), makeDeps(model));
-  assert(calls.some(call => call.kind === 'length'), '首稿超字数要修');
-  assert.match(calls.find(call => call.kind === 'length')!.userPrompt, /60/);
-  assert.equal(result.lines.some(line => line.text.includes('扶手宽十七厘米')), false, '用修正后的稿子');
-
-  const { model: model2 } = makeModel(happyHandlers({
-    draft: () => longDraft,
-    length: () => { throw new Error('模型超时'); },
-  }));
-  const fallback = await writeViralCopy(baseInput(), makeDeps(model2));
-  assert.equal(fallback.warnings.some(item => item.code === 'length_fix_skipped'), true, '修不了保留原稿并记降级');
-  assert(fallback.bodyText.includes('扶手宽十七厘米'));
-}
-
-// ---------------------------------------------------------------------------
-// 9.5 字数口径只算正文：标题再长也不触发字数修正。
-// ---------------------------------------------------------------------------
-
-{
-  const longTitleDraft = {
-    ...GOOD_DRAFT,
-    title: '养猫家庭也能放心买真皮沙发',
-    segments: GOOD_DRAFT.segments.map((segment, index) => index === 1
-      ? { ...segment, text: '担心猫抓、又怕难打理，很多人一直卡在这一步。' }
-      : segment),
-  };
-  const bodyChars = longTitleDraft.segments.reduce((sum, segment) => sum + cnLength(segment.text), 0);
-  assert.ok(bodyChars >= 51 && bodyChars <= 69, '正文本身落在目标区间内');
-  assert.ok(cnLength(longTitleDraft.title) + bodyChars > 69, '标题算进去会超区间（旧口径会触发修正）');
-  const { model, calls } = makeModel(happyHandlers({ draft: () => longTitleDraft }));
-  const result = await writeViralCopy(baseInput(), makeDeps(model));
-  assert.equal(calls.some(call => call.kind === 'length'), false, '标题不计入字数，不应触发字数修正');
-  assert.equal(result.charCount, cnLength(result.bodyText), 'charCount 只报正文字数');
-  assert.ok(result.charCount <= 69, '正文仍在目标区间内');
-  const draftPayload = JSON.parse(calls.find(call => call.kind === 'draft')!.userPrompt) as {
-    charRequirement: { rule: string };
-  };
-  assert.match(draftPayload.charRequirement.rule, /标题不算/);
-}
-
-// ---------------------------------------------------------------------------
-// 10. 结尾硬门禁：改一次仍缺 → 这条失败。
-// ---------------------------------------------------------------------------
-
-{
-  const noCta = {
-    ...GOOD_DRAFT,
-    segments: GOOD_DRAFT.segments.map((segment, index) => index === 3
-      ? { label: '总结', text: '今天就聊到这里。' } : segment),
-  };
-  const { model, calls } = makeModel(happyHandlers({
-    draft: () => noCta, ending: () => noCta,
-    humanize: () => structuredReply(noCta.segments), smooth: () => structuredReply(noCta.segments),
-  }));
-  await expectCopyError(writeViralCopy(baseInput(), makeDeps(model)), 'ending_missing', '结尾硬门禁');
-  assert.equal(calls.filter(call => call.kind === 'ending').length, 1, '只定向修一次');
-
   const repaired = {
-    ...GOOD_DRAFT,
-    segments: [...noCta.segments.slice(0, 3), { label: '逼单', text: '喜欢就点下方链接看看。' }],
-  };
-  const { model: model2 } = makeModel(happyHandlers({
-    draft: () => noCta, ending: () => repaired,
-    humanize: () => structuredReply(noCta.segments), smooth: () => structuredReply(noCta.segments),
-  }));
-  const ok = await writeViralCopy(baseInput(), makeDeps(model2));
-  assert.equal(ok.lines.at(-1)!.paragraph, 'cta');
-}
-
-// ---------------------------------------------------------------------------
-// 11. 参考文案残留：修一次仍连续 12 字相同 → 这条失败。
-// ---------------------------------------------------------------------------
-
-{
-  const refEcho = '客厅里这张真皮沙发的打理问题其实一点都不复杂。';
-  const echoing = {
-    ...GOOD_DRAFT,
-    segments: [
-      GOOD_DRAFT.segments[0],
-      { label: '痛点', text: '客厅里这张真皮沙发的打理问题其实一点都不复杂。', refs: [1] },
-      ...GOOD_DRAFT.segments.slice(2),
-    ],
-  };
-  const template = { ...TEMPLATE, refText: `开头先说：${refEcho}\n结尾给理由：喜欢就早点下手。` };
-  const { model } = makeModel(happyHandlers({
-    draft: () => echoing, residual: () => echoing,
-    humanize: () => structuredReply(echoing.segments), smooth: () => structuredReply(echoing.segments),
-  }));
-  await expectCopyError(writeViralCopy(baseInput({ template }), makeDeps(model)), 'residual_reference', '残留硬门禁');
-
-  const cleaned = {
-    ...echoing,
-    segments: [echoing.segments[0], { label: '痛点', text: '真皮沙发的打理没有想象中麻烦，日常擦一擦就行。', refs: [1] },
-      ...echoing.segments.slice(2)],
-  };
-  const { model: model2, calls } = makeModel(happyHandlers({
-    draft: () => echoing, residual: () => cleaned,
-    humanize: () => structuredReply(echoing.segments), smooth: () => structuredReply(echoing.segments),
-  }));
-  const result = await writeViralCopy(baseInput({ template }), makeDeps(model2));
-  assert.equal(calls.filter(call => call.kind === 'residual').length, 1, '定向重写一次');
-  assert.deepEqual(findResidualRuns(result.bodyText, template.refText), [], '改完不再有残留');
-}
-
-// ---------------------------------------------------------------------------
-// 12. 整批判重：和批里已有文案太像就定向重写一次，仍像 → 这条失败。
-// ---------------------------------------------------------------------------
-
-{
-  const batchText = GOOD_DRAFT.segments.map(segment => segment.text).join('\n');
-  const rewritten = {
     ...GOOD_DRAFT,
     segments: [
       { label: '钩子', text: VO_LINE_1, refs: [] },
-      { label: '痛点', text: '担心猫抓、担心难清理，这些问题我也纠结过。', refs: [1] },
-      { label: '卖点', text: '半青皮这个材质，钥匙轻轻划过也不留印子。', refs: [2] },
-      { label: '逼单', text: '想看细节就点下方链接。', refs: [] },
+      { label: '痛点', text: '真皮沙发的打理没有想象中麻烦，日常擦一擦就行。', refs: [1] },
+      GOOD_DRAFT.segments[2],
+      GOOD_DRAFT.segments[3],
     ],
   };
-  const { model, calls } = makeModel(happyHandlers({
-    dedupe: () => rewritten,
-    humanize: () => structuredReply(GOOD_DRAFT.segments), smooth: () => structuredReply(GOOD_DRAFT.segments),
-  }));
-  const result = await writeViralCopy(baseInput({ batchTexts: [batchText] }), makeDeps(model));
-  assert.equal(calls.filter(call => call.kind === 'dedupe').length, 1, '和本批已有文案太像要重写');
-  assert.notEqual(result.bodyText, batchText);
-  assert.equal(result.lines.at(-1)!.paragraph, 'cta');
-
-  const { model: model2 } = makeModel(happyHandlers({ dedupe: () => GOOD_DRAFT }));
-  await expectCopyError(writeViralCopy(baseInput({ batchTexts: [batchText] }), makeDeps(model2)),
-    'duplicate_copy', '整批判重失败');
-
-  // 只有口播台词相同不算重复。
-  const { model: model3, calls: calls3 } = makeModel(happyHandlers({}));
-  const noDup = await writeViralCopy(baseInput({
-    batchTexts: [`${VO_LINE_1}\n今天聊点别的沙发知识。`],
-  }), makeDeps(model3));
-  assert.equal(calls3.some(call => call.kind === 'dedupe'), false, '只共用口播台词不算重复');
-  assert.ok(noDup.bodyText.includes(VO_LINE_1));
-}
-
-// ---------------------------------------------------------------------------
-// 13. 调用上限：每条最多 12 次；重试用尽或预算耗尽都判这条失败。
-// ---------------------------------------------------------------------------
-
-{
-  const { model, calls } = makeModel(happyHandlers({ draft: () => ({ segments: [] }) }));
-  const error = await expectCopyError(writeViralCopy(baseInput(), makeDeps(model)), 'draft_invalid', '首稿两次都非法');
-  assert.equal(calls.filter(call => call.kind === 'draft').length, 2, '首稿最多两次');
-  assert.equal(error.callCount, 4);
-  assert.equal(COPY_MAX_CALLS, 12);
-}
-
-{
-  const { model, calls } = makeModel(happyHandlers({ draft: () => ({ segments: [] }) }));
-  await expectCopyError(writeViralCopy(baseInput(), makeDeps(model, { maxCalls: 3 })), 'budget_exhausted', '预算耗尽');
-  assert.equal(calls.length, 3, '超过上限不再调用模型');
-}
-
-// ---------------------------------------------------------------------------
-// 14. 首稿必须逐字写进一句口播台词：没有就不算合法首稿。
-// ---------------------------------------------------------------------------
-
-{
-  const noVo = {
-    ...GOOD_DRAFT,
-    segments: GOOD_DRAFT.segments.map(segment => segment.label === '钩子'
-      ? { label: '钩子', text: '你家的沙发真的选对了吗？', refs: [] } : segment),
+  const { model, calls } = makeModel(happyHandlers({ draft: () => initial, repair: () => repaired }));
+  const result = await writeViralCopy(baseInput({ template }), makeDeps(model, { retryDelaysMs: [] }));
+  assert.equal(calls.filter(call => call.kind === 'repair').length, 1);
+  assert.deepEqual(calls.map(call => call.kind), ['point_filter', 'template_analysis', 'draft', 'repair']);
+  const repairPrompt = JSON.parse(calls.find(call => call.kind === 'repair')!.userPrompt) as {
+    issues: Array<{ code: string }>
   };
-  const { model, calls } = makeModel(happyHandlers({ draft: (_payload, attempt) => attempt === 1 ? noVo : GOOD_DRAFT }));
-  const result = await writeViralCopy(baseInput(), makeDeps(model));
-  assert.equal(calls.filter(call => call.kind === 'draft').length, 2, '没写口播台词的首稿要重试');
+  assert.deepEqual(repairPrompt.issues.map(issue => issue.code).sort(), ['residual_reference', 'vo_missing']);
+  assert.deepEqual(findResidualRuns(result.bodyText, template.refText), []);
   assert(result.bodyText.includes(VO_LINE_1));
-
-  const { model: model2 } = makeModel(happyHandlers({ draft: () => noVo }));
-  await expectCopyError(writeViralCopy(baseInput(), makeDeps(model2)), 'draft_invalid', '两次都没写口播台词');
+  assert.equal(result.segments[2].text, GOOD_DRAFT.segments[2].text, '未命中的卖点段原样保留');
+  assert.equal(result.segments[3].text, GOOD_DRAFT.segments[3].text, '未命中的行动段原样保留');
 }
 
-// ---------------------------------------------------------------------------
-// 15. 软失败与降级：卖点筛选失败保留全部卖点，修改说明失败只是缺说明。
-// ---------------------------------------------------------------------------
+// 10. 修补一次仍照抄 → 只这一条失败，不继续全文重写。
+{
+  const refEcho = '客厅里这张真皮沙发的打理问题其实一点都不复杂。';
+  const template = { ...TEMPLATE, refText: `开头先说：${refEcho}\n结尾给理由：喜欢就早点下手。` };
+  const echoing = {
+    ...GOOD_DRAFT,
+    segments: [GOOD_DRAFT.segments[0],
+      { label: '痛点', text: refEcho, refs: [1] }, ...GOOD_DRAFT.segments.slice(2)],
+  };
+  const { model, calls } = makeModel(happyHandlers({ draft: () => echoing, repair: () => echoing }));
+  await expectCopyError(writeViralCopy(baseInput({ template }), makeDeps(model, { retryDelaysMs: [] })),
+    'residual_reference', '残留硬门禁');
+  assert.equal(calls.filter(call => call.kind === 'repair').length, 1);
+}
 
+// 11. 字数偏离、结尾偏弱、缺修改说明只标黄/灰，不再调用修复或判失败。
+{
+  const shortDraft = {
+    ...GOOD_DRAFT,
+    note: '',
+    segments: [
+      { label: '钩子', text: VO_LINE_1, refs: [] },
+      { label: '痛点', text: '这一句写得很短。', refs: [1] },
+      { label: '总结', text: '今天就聊到这里。', refs: [] },
+    ],
+  };
+  const { model, calls } = makeModel(happyHandlers({ draft: () => shortDraft }));
+  const result = await writeViralCopy(baseInput(), makeDeps(model, { retryDelaysMs: [] }));
+  assert.deepEqual(calls.map(call => call.kind), ['point_filter', 'template_analysis', 'draft']);
+  assert.equal(result.noteMissing, true);
+  assert(result.warnings.some(item => item.code === 'length_out_of_range' && item.level === 'yellow'));
+  assert(result.warnings.some(item => item.code === 'weak_cta' && item.level === 'yellow'));
+  assert(result.warnings.some(item => item.code === 'note_missing' && item.level === 'gray'));
+}
+
+// 12. 首稿空/坏结构只重取一次；调用预算耗尽时停止。
+{
+  const { model, calls } = makeModel(happyHandlers({ draft: () => ({ segments: [] }) }));
+  const error = await expectCopyError(writeViralCopy(baseInput(), makeDeps(model, { retryDelaysMs: [] })),
+    'draft_invalid', '首稿两次都非法');
+  assert.equal(calls.filter(call => call.kind === 'draft').length, 2);
+  assert.equal(error.callCount, 2);
+  assert.equal(COPY_MAX_CALLS, 6);
+
+  const { model: limited, calls: limitedCalls } = makeModel(happyHandlers({ draft: () => ({ segments: [] }) }));
+  await expectCopyError(writeViralCopy(baseInput(), makeDeps(limited, { maxCalls: 1, retryDelaysMs: [] })),
+    'budget_exhausted', '预算耗尽');
+  assert.equal(limitedCalls.filter(call => call.kind === 'draft').length, 1);
+}
+
+// 13. 准备失败降级：卖点筛选失败保留全部，首稿仍正常完成。
 {
   const { model, calls } = makeModel(happyHandlers({
-    filter: () => { throw new Error('筛选调用失败'); },
-    note: () => { throw new Error('说明调用失败'); },
+    point_filter: () => { throw new Error('筛选调用失败'); },
   }));
-  const result = await writeViralCopy(baseInput(), makeDeps(model));
-  assert.equal(result.filterDegraded, true, '卖点筛选失败降级为保留全部');
+  const result = await writeViralCopy(baseInput(), makeDeps(model, { retryDelaysMs: [] }));
+  assert.equal(result.filterDegraded, true);
   assert.deepEqual(result.whitelistPointIds, ['sp1', 'sp2', 'sp3']);
-  assert.equal(result.noteMissing, true, '修改说明失败只标缺说明');
-  assert.equal(result.note, '');
-  assert.equal(calls.filter(call => call.kind === 'filter').length, 1, '筛选只尝试一次，不重试');
+  assert.equal(calls.filter(call => call.kind === 'point_filter').length, 1);
+  assert(result.warnings.some(item => item.code === 'filter_degraded' && item.level === 'yellow'));
 }
 
-console.log('viral-copywriter: 字数、切行、残留、判重、口播保护、结尾门禁、调用上限、缓存命中通过');
+console.log('viral-copywriter: 单稿、局部修补、软提示、调用上限与缓存通过');

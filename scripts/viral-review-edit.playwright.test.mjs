@@ -56,9 +56,9 @@ const fixture = http.createServer(async (request, response) => {
           };
         }),
       };
-    } else if (prompt.kind === 'viral_filter') {
+    } else if (prompt.kind === 'viral_point_filter') {
       answer = { keep: [1, 2] };
-    } else if (prompt.kind === 'viral_style') {
+    } else if (prompt.kind === 'viral_template_analysis') {
       answer = { 说话感觉: '像朋友聊天', 开头词: ['你家'], 句长: '短句', 钩子套路: '先问一句', 结尾方式: '给理由', 禁用词: ['绝了'] };
     } else if (prompt.kind === 'viral_draft') {
       answer = {
@@ -70,11 +70,7 @@ const fixture = http.createServer(async (request, response) => {
           { label: '逼单', text: '想换沙发的点下方链接。', refs: [] },
         ],
       };
-    } else if (prompt.kind === 'viral_humanize' || prompt.kind === 'viral_smooth') {
-      answer = { text: prompt.segments.map(segment => `${segment.label}${segment.text}`).join('\n') };
-    } else if (prompt.kind === 'viral_note') {
-      answer = { note: '补写保留模板节奏。' };
-    } else if (prompt.kind === 'viral_length') {
+    } else if (prompt.kind === 'viral_repair') {
       answer = prompt.currentDraft;
     } else {
       throw new Error(`未知任务：${prompt.kind}`);

@@ -283,15 +283,11 @@ const fixture = https.createServer({ cert: fs.readFileSync(cert), key: fs.readFi
       call.kind = kind || 'unknown';
       call.prompt = prompt;
       calls.push(call);
-      if (kind === 'filter') answer = { keep: [1, 2] };
-      else if (kind === 'style') {
+      if (kind === 'point_filter') answer = { keep: [1, 2] };
+      else if (kind === 'template_analysis') {
         answer = { 说话感觉: '像朋友聊天', 开头词: ['你家'], 句长: '短句', 钩子套路: '先问一句', 结尾方式: '给理由', 禁用词: ['绝了'] };
       } else if (kind === 'draft') answer = draftAnswer();
-      else if (kind === 'humanize' || kind === 'smooth') {
-        answer = { text: prompt.segments.map(segment => `${segment.label}${segment.text}`).join('\n') };
-      } else if (kind === 'note') answer = { note: '保留先问后答，再讲皮面和坐感。' };
-      else if (kind === 'length') answer = prompt.currentDraft;
-      else if (kind === 'ending' || kind === 'residual' || kind === 'dedupe' || kind === 'vo') {
+      else if (kind === 'repair') {
         answer = prompt.currentDraft ?? {
           title: '坐得舒服也省心的沙发',
           coverTitleParts: { primary: '挑沙发先坐一坐', secondary: '看皮面' },

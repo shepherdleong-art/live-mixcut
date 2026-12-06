@@ -82,17 +82,14 @@ function makeRankingModel() {
 function makeCopywriterModel(draftText?: () => string) {
   const calls: string[] = [];
   const counter = { draft: 0 };
-  const echo = (payload: Record<string, unknown>) => ({
-    text: (payload.segments as Array<{ label: string; text: string }>).map(segment => `${segment.label}${segment.text}`).join('\n'),
-  });
   const model = {
     id: 'fake-copywriter', name: '假写文案模型', model: 'fake-copywriter/1',
     async complete(input: { userPrompt: string }) {
       const payload = JSON.parse(input.userPrompt) as Record<string, unknown>;
       const kind = String(payload.kind ?? payload.task ?? '').replace(/^viral_/, '');
       calls.push(kind);
-      if (kind === 'filter') return { keep: [1, 2] };
-      if (kind === 'style') {
+      if (kind === 'point_filter') return { keep: [1, 2] };
+      if (kind === 'template_analysis') {
         return { 说话感觉: '像朋友聊天', 开头词: ['你家'], 句长: '短句', 钩子套路: '先问一句', 结尾方式: '给理由', 禁用词: ['绝了'] };
       }
       if (kind === 'draft') {
@@ -111,9 +108,7 @@ function makeCopywriterModel(draftText?: () => string) {
           ],
         };
       }
-      if (kind === 'humanize' || kind === 'smooth') return echo(payload);
-      if (kind === 'note') return { note: '补写保持原模板的节奏。' };
-      if (kind === 'length') return payload.currentDraft;
+      if (kind === 'repair') return payload.currentDraft;
       throw new Error(`测试没有为 ${kind} 准备回答`);
     },
   };

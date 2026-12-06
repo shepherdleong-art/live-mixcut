@@ -74,14 +74,11 @@ const fixture = http.createServer(async (request, response) => {
     const kind = String(prompt.kind ?? '').replace(/^viral_/, '');
     calls.push({ kind, prompt });
     let answer;
-    if (kind === 'filter') answer = { keep: [1, 2] };
-    else if (kind === 'style') {
+    if (kind === 'point_filter') answer = { keep: [1, 2] };
+    else if (kind === 'template_analysis') {
       answer = { 说话感觉: '像朋友聊天', 开头词: ['你家'], 句长: '短句', 钩子套路: '先问一句', 结尾方式: '给理由', 禁用词: ['绝了'] };
     } else if (kind === 'draft') answer = draftAnswer();
-    else if (kind === 'humanize' || kind === 'smooth') {
-      answer = { text: prompt.segments.map(segment => `${segment.label}${segment.text}`).join('\n') };
-    } else if (kind === 'note') answer = { note: '保留先问后答，再讲皮面和坐感。' };
-    else if (kind === 'length') answer = prompt.currentDraft;
+    else if (kind === 'repair') answer = prompt.currentDraft;
     else if (kind === 'ranking') {
       answer = {
         lines: prompt.lines.map(line => {

@@ -23,6 +23,8 @@ const eslintConfig = defineConfig([
     ".cache/**",
     // 阶段性规格、测试清单、交付记录、冻结基线等产物目录，不参与 lint：
     "outputs/**",
+    // 本地 issue/spec 与一次性原型不是生产源码；随手头任务增删，不纳入仓库 lint 闸口：
+    ".scratch/**",
     // 本仓库约定 git worktree 放在 .worktrees/ 下（各自带 .next 构建缓存），不参与 lint：
     ".worktrees/**",
   ]),

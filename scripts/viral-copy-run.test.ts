@@ -1,5 +1,6 @@
 import { seedLiveMixcutProjects } from './live-mixcut-test-helpers.ts';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -36,17 +37,14 @@ const TEMPLATE_ROWS = [
 /** 和 copywriter 测试同款：按提示词里的 kind 回答的假模型，并记录并发峰值。 */
 function makeRunModel(handlers: {
   draft?: (attempt: number, callIndex: number) => unknown;
+  repair?: (payload: Record<string, unknown>, attempt: number) => unknown;
   delayMs?: number;
   onDraft?: (attempt: number) => void;
 }) {
   const calls: string[] = [];
-  const counters = { draft: 0, style: 0, filter: 0, humanize: 0, smooth: 0, note: 0, length: 0 };
+  const counters = { draft: 0, template_analysis: 0, point_filter: 0, repair: 0 };
   let inFlight = 0;
   let maxInFlight = 0;
-  const echo = (payload: Record<string, unknown>) => ({
-    text: (payload.segments as Array<{ label: string; text: string }>)
-      .map(segment => `${segment.label}${segment.text}`).join('\n'),
-  });
   const model = {
     id: 'fake-run-text', name: '假运行模型', model: 'fake-run/1',
     async complete(input: { systemPrompt: string; userPrompt: string }) {
@@ -62,9 +60,9 @@ function makeRunModel(handlers: {
       maxInFlight = Math.max(maxInFlight, inFlight);
       try {
         if (handlers.delayMs) await new Promise(resolve => setTimeout(resolve, handlers.delayMs));
-        if (kind === 'filter') { counters.filter += 1; return { keep: [1, 2] }; }
-        if (kind === 'style') {
-          counters.style += 1;
+        if (kind === 'point_filter') { counters.point_filter += 1; return { keep: [1, 2] }; }
+        if (kind === 'template_analysis') {
+          counters.template_analysis += 1;
           return { 说话感觉: '像朋友聊天', 开头词: ['你家'], 句长: '短句', 钩子套路: '先问一句', 结尾方式: '给理由',
             禁用词: ['绝了'], 结构走向: ['侧面开场', '坐下验证', '结尾行动'] };
         }
@@ -83,10 +81,12 @@ function makeRunModel(handlers: {
           }
           return handlers.draft?.(counters.draft, counters.draft) ?? draftVariant(counters.draft);
         }
-        if (kind === 'humanize') { counters.humanize += 1; return echo(payload); }
-        if (kind === 'smooth') { counters.smooth += 1; return echo(payload); }
-        if (kind === 'note') { counters.note += 1; return { note: '把模板里的顾虑换成了真皮打理，保留了先问后答的节奏。' }; }
-        if (kind === 'length') { counters.length += 1; return payload.currentDraft; }
+        if (kind === 'repair') {
+          counters.repair += 1;
+          const fallback = (payload.currentDraft as { segments?: unknown })?.segments
+            ? payload.currentDraft : draftVariant(1);
+          return handlers.repair?.(payload, counters.repair) ?? fallback;
+        }
         throw new Error(`测试没有为 ${kind} 准备回答`);
       } finally {
         inFlight -= 1;
@@ -139,6 +139,7 @@ try {
   const {
     startViralWriteRun, cancelViralWriteRun, continueViralWriteRun, retryViralCopy,
     readViralWriteProgress, readViralWriteOverview, estimateViralWriteSettings,
+    currentViralWriteConcurrency,
   } = await import('../lib/live-mixcut/viral/copy-run.ts');
   const { compareSellingPointsWithMaterials } = await import('../lib/live-mixcut/viral/comparisons.ts');
   const options = { db, ...schemaUpgradeRuntimePaths(root) };
@@ -252,8 +253,10 @@ try {
   assert.deepEqual(overview.sellingPoints.points.map(point => [point.id, point.checked]), [['sp1', true], ['sp2', true]]);
 
   const estimate = estimateViralWriteSettings({ platformCounts: { 淘宝信息流: 2 }, copies: 2 });
-  assert.deepEqual(estimate, { scriptCount: 2, outputCount: 4, estimatedCalls: 22, estimatedSeconds: 220, overLimit: false },
-    '每条约 11 次调用，并发 2、每次按 20 秒估');
+  assert.deepEqual(estimate, {
+    scriptCount: 2, outputCount: 4, estimatedCalls: 2, draftCalls: 2, preparationCalls: 0,
+    maximumRepairCalls: 2, maximumCalls: 4, estimatedSeconds: 10, concurrency: 4, overLimit: false,
+  }, '缓存全命中时每条 1 次首稿，默认 4 路并发，每条最多再加 1 次修补');
 
   // 2. 开始前检查：缺画面分析 / 缺原声 / 没勾卖点 / 没模板，都要写清缺什么。
   db.prepare('DELETE FROM live_mixcut_formula_material_analysis WHERE contentFingerprint=?').run(g1.contentFingerprint);
@@ -338,13 +341,14 @@ try {
   assert(firstRun.scripts[0].bodyText.includes(VO_LINE), '口播台词逐字保留');
   assert.equal(firstRun.scripts[0].lines.at(-1)?.paragraph, 'cta');
   assert(firstRun.scripts[0].callCount > 0);
-  assert.equal(firstModel.counters.style, 1, '第一次写要分析文风');
+  assert.equal(firstModel.counters.template_analysis, 1, '第一次写要拆解模板结构');
+  assert.equal(firstModel.counters.point_filter, 1, '第一次写要筛选卖点');
   const draftPayload = capturedDrafts[0] as { sellingPoints?: Array<{ title: string; hasFootage: boolean | null }>; rules?: string[] };
   assert.deepEqual(draftPayload.sellingPoints?.map(point => [point.title, point.hasFootage]),
     [['半青皮', true], ['高靠背', false]], '06 有结果时，卖点带上有没有镜头');
   assert(draftPayload.rules?.some(rule => rule.includes('无镜头')), '提示词写进「没镜头的卖点最多带一句」');
   assert.equal(firstRun.run?.frozen?.pointCount, 2, '卖点勾选冻结进运行');
-  assert.equal(firstRun.run?.frozen?.promptVersion, 'viral-copy-v5');
+  assert.equal(firstRun.run?.frozen?.promptVersion, 'viral-copy-v6');
   assert.equal(firstRun.scripts[0]!.template.name, '云朵真皮沙发', '同子类目优先：先挑真皮沙发模板');
   // P5：每个平台只拿它能用的口播台词（只认文件名 voLine）。
   assert.deepEqual(firstRun.run?.frozen?.voLinesByPlatform?.['淘宝信息流'], [VO_LINE, '随便说一句']);
@@ -357,7 +361,12 @@ try {
   assert.equal(firstRun.run?.settings?.copies, 1);
   assert.equal(firstRun.scripts[0].template.name, '云朵真皮沙发');
   assert.equal(firstRun.scripts[0].platform, '淘宝信息流');
-  assert.equal(firstRun.run?.callCount, firstRun.scripts.reduce((sum, script) => sum + script.callCount, 0));
+  assert.deepEqual(firstRun.run?.stats, {
+    templateAnalyses: 1, pointFilters: 1, drafts: 1, draftRefetches: 0, repairs: 0,
+    networkRetries: 0, total: 3, templateCacheHits: 0, pointFilterCacheHits: 0,
+  }, '准备请求与脚本首稿分项统计，合计等于实际请求数');
+  assert.equal(firstRun.run?.callCount, firstRun.run?.stats.total);
+  assert.equal(firstRun.scripts[0].callCount, 1, '脚本自身调用数不含共享准备请求');
 
   const secondModel = makeRunModel({ delayMs: 5 });
   const secondRun = await startViralWriteRun(db, 'p', batch,
@@ -367,8 +376,79 @@ try {
   assert.equal(secondRun.scripts.length, 2, '两条文案两行');
   assert.equal(secondRun.scripts[0].bodyText === secondRun.scripts[1].bodyText, false, '整批两条文案不重复');
   // 现在模板库有 2 条可用模板，第二条会用另一条真皮沙发模板；第一条必须命中缓存。
-  assert(secondModel.counters.style <= 1, '同一模板第二次写不再分析文风（缓存命中）');
-  assert(secondModel.stats().maxInFlight <= 2, '并发不超过 2');
+  assert(secondModel.counters.template_analysis <= 1, '同一模板第二次写不再拆解结构（缓存命中）');
+  assert(secondModel.stats().maxInFlight <= 4, '默认从 4 路并发起步');
+  assert.equal(secondRun.run?.callCount, secondRun.run?.stats.total);
+  assert.equal(secondRun.run?.stats.drafts, 2);
+  assert((secondRun.run?.stats.templateCacheHits ?? 0) + (secondRun.run?.stats.pointFilterCacheHits ?? 0) > 0,
+    '同批已有缓存的准备请求命中后不再实发');
+
+  // 4.1 一条漏口播：首稿 1 次 + 局部修补 1 次，只增加修补计数。
+  const noVoiceDraft = draftVariant(1);
+  noVoiceDraft.segments[0] = { ...noVoiceDraft.segments[0], text: '你家的沙发真的选对了吗？' };
+  const repairRun = await startViralWriteRun(db, 'p', batch,
+    { platformCounts: { 淘宝信息流: 1 }, copies: 1, providerId: 'repair-fixture' },
+    makeRunModel({ draft: () => noVoiceDraft, repair: () => draftVariant(1) }).model);
+  assert.equal(repairRun.scripts[0].status, 'ready');
+  assert.equal(repairRun.run?.stats.drafts, 1);
+  assert.equal(repairRun.run?.stats.repairs, 1);
+  assert.equal(repairRun.run?.stats.total,
+    repairRun.run.stats.templateAnalyses + repairRun.run.stats.pointFilters + 2,
+    '一条需修补时，首稿与修补分项相加等于实际请求');
+
+  // 4.2 首稿遇 429：同一逻辑调用自动重试，计入网络重试并立即降低该供应商并发。
+  const rateBase = makeRunModel({ delayMs: 1 });
+  const rateProviderId = 'fake-rate-limited-provider';
+  let threw429 = false;
+  const rateModel = {
+    ...rateBase.model,
+    id: rateProviderId,
+    async complete(input: { systemPrompt: string; userPrompt: string; signal: AbortSignal }) {
+      const payload = JSON.parse(input.userPrompt) as { kind?: string };
+      if (payload.kind === 'viral_draft' && !threw429) {
+        threw429 = true;
+        throw new Error('HTTP 429 Too Many Requests');
+      }
+      return rateBase.model.complete(input);
+    },
+  };
+  assert.equal(currentViralWriteConcurrency(rateProviderId), 4);
+  const rateRun = await startViralWriteRun(db, 'p', batch,
+    { platformCounts: { 淘宝信息流: 1 }, copies: 1, providerId: rateProviderId }, rateModel);
+  assert.equal(rateRun.scripts[0].status, 'ready');
+  assert.equal(rateRun.run?.stats.networkRetries, 1);
+  assert.equal(rateRun.run?.stats.drafts, 1);
+  assert.equal(currentViralWriteConcurrency(rateProviderId), 2, '429 后并发立即减半');
+
+  // 4.3 50 条全命中且一次合格：首稿恰 50 次，准备缓存只记命中、不增加实发。
+  const fiftyModel = makeRunModel({
+    draft: attempt => {
+      const tag = createHash('sha256').update(`fifty-${attempt}`).digest('hex').slice(0, 20);
+      const base = draftVariant(attempt);
+      return {
+        ...base,
+        title: `第${attempt}种客厅方案`,
+        coverTitleParts: { primary: `方案${attempt}`, secondary: '沙发怎么挑' },
+        note: `第 ${attempt} 条独立改稿说明。`,
+        segments: [
+          base.segments[0],
+          { ...base.segments[1], text: `${tag}${tag} 客厅预算和养猫顾虑都要照顾。` },
+          { ...base.segments[2], text: `${tag}${tag} 半青皮细节按卖点原文来讲。` },
+          { ...base.segments[3], text: `${tag} 想看第 ${attempt} 种细节就点下方链接。` },
+        ],
+      };
+    },
+  });
+  const fifty = await startViralWriteRun(db, 'p', batch,
+    { platformCounts: { 淘宝信息流: 50 }, copies: 1, providerId: 'fifty-fixture' }, fiftyModel.model);
+  assert.equal(fifty.run?.state, 'completed');
+  assert.equal(fifty.run?.counts.ready, 50);
+  assert.equal(fifty.run?.stats.drafts, 50);
+  assert.equal(fifty.run?.stats.repairs, 0);
+  assert.equal(fifty.run?.stats.networkRetries, 0);
+  assert.equal(fifty.run?.stats.total,
+    fifty.run.stats.drafts + fifty.run.stats.templateAnalyses + fifty.run.stats.pointFilters);
+  assert.equal(fifty.run?.callCount, fifty.run?.stats.total);
 
   // 4. 份数：一条文案两行，文案相同、只有第一份记调用次数。
   const copiesRun = await startViralWriteRun(db, 'p', batch,
@@ -412,7 +492,7 @@ try {
   assert.match(failedRun.scripts[0].errorMessage!, /首稿/);
   assert.equal(failedRun.run?.errors.length, 1);
   assert.equal(failedRun.run?.errors[0].copyIndex, 1);
-  assert(failedRun.scripts[0].callCount <= 12, '单条调用有上限');
+  assert(failedRun.scripts[0].callCount <= 6, '单条调用有上限');
   const retried = await retryViralCopy(db, 'p', batch,
     { runId: failedRun.run!.id, copyIndex: 1 }, makeRunModel({}).model);
   assert.equal(retried.scripts[0].status, 'ready');

@@ -173,6 +173,13 @@ export default function ViralDraftReview({ projectId, batchId, aiModelId, readOn
         {current ? <div className="max-w-[46rem]">
           <p className="text-xs text-ink-secondary">{current.platform} · 第 {current.copyIndex} 条 · {labels[current.status]}</p>
           {current.title && <h3 className="mt-3 text-xl font-semibold text-ink">{current.title}</h3>}
+          {current.status === 'ready' && current.warnings.length > 0 && <ul className="mt-3 space-y-1 text-xs"
+            aria-label="审脚本提醒" data-testid="draft-warnings">
+            {current.warnings.map((warning, index) => <li key={`${warning.code}-${index}`}
+              className={warning.level === 'gray' ? 'text-ink-tertiary' : 'text-warn'}>
+              {warning.level === 'gray' ? '灰' : '黄'}：{warning.message}
+            </li>)}
+          </ul>}
           <p className="mt-4 whitespace-pre-wrap break-words text-base leading-8 text-ink" data-testid="draft-fulltext">{current.bodyText}</p>
           {current.status === 'failed' && <><p className="text-sm text-fail">{current.errorMessage}</p>
             <button type="button" className="btn-secondary mt-3" disabled={running || !!action || readOnly || !aiModelId} onClick={() => void writeAction('retry', current.copyIndex)}>重试这一条</button></>}

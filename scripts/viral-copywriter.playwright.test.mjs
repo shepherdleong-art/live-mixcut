@@ -67,19 +67,15 @@ const fixture = http.createServer(async (request, response) => {
     const kind = String(prompt.kind ?? '').replace(/^viral_/, '');
     calls.push({ kind });
     let answer;
-    if (kind === 'filter') answer = { keep: [1, 2] };
-    else if (kind === 'style') {
+    if (kind === 'point_filter') answer = { keep: [1, 2] };
+    else if (kind === 'template_analysis') {
       answer = { 说话感觉: '像朋友聊天', 开头词: ['你家'], 句长: '短句', 钩子套路: '先问一句', 结尾方式: '给理由', 禁用词: ['绝了'] };
     } else if (kind === 'draft') {
       state.draftCount += 1;
       if (state.draftDelayMs) await new Promise(resolve => setTimeout(resolve, state.draftDelayMs));
       if (response.destroyed || response.writableEnded) return;
       answer = draftVariant(state.draftCount);
-    } else if (kind === 'humanize' || kind === 'smooth') {
-      answer = { text: prompt.segments.map(segment => `${segment.label}${segment.text}`).join('\n') };
-    } else if (kind === 'note') {
-      answer = { note: '把模板里的顾虑换成了半皮打理和养猫场景，保留了先问后答的节奏。' };
-    } else if (kind === 'length') {
+    } else if (kind === 'repair') {
       answer = prompt.currentDraft;
     } else {
       throw new Error(`未知任务：${prompt.kind}`);
@@ -277,8 +273,9 @@ try {
   // 1. 设置和预估：选平台、条数、时长、份数，开始前看到预计调用次数和时间。
   await page.getByRole('checkbox', { name: '写 淘宝信息流 的脚本', exact: true }).check();
   await page.getByLabel('淘宝信息流 写几条', { exact: true }).fill('2');
-  await expect(page.getByText(/预计 2 条文案 · 产出 2 行 · 约 22 次文本调用/)).toBeVisible();
-  await expect(page.getByText(/大概 3 分 40 秒/)).toBeVisible();
+  await expect(page.getByText(/预计 2 条文案 · 产出 2 行 · 缓存命中时首稿 2 次/)).toBeVisible();
+  await expect(page.getByText(/每条最多再修补一次（上限共 4 次）/)).toBeVisible();
+  await expect(page.getByText(/按当前 4 路并发约 10 秒/)).toBeVisible();
   await page.getByRole('combobox', { name: 'AI 模型', exact: true }).selectOption(provider.id);
   const checkedPoints = page.getByRole('region', { name: '卖点库', exact: true }).getByRole('checkbox', { checked: true });
   const checkedNames = await checkedPoints.evaluateAll(items => items.map(item => item.getAttribute('aria-label')));
@@ -312,12 +309,17 @@ try {
   assert(view.scripts.every(script => script.bodyText.includes(VO_LINE)), '正文逐字保留口播台词');
   assert(view.scripts.every(script => script.lines.at(-1).paragraph === 'cta'));
   assert.equal(view.scripts[0].bodyText === view.scripts[1].bodyText, false, '两条文案不重复');
-  assert(calls.some(call => call.kind === 'filter'));
-  assert(calls.some(call => call.kind === 'style'));
-  assert(calls.some(call => call.kind === 'draft'));
-  assert(calls.some(call => call.kind === 'humanize'));
-  assert(calls.some(call => call.kind === 'smooth'));
+  assert.equal(calls.filter(call => call.kind === 'point_filter').length, 1, '同模板同候选并发只筛选一次');
+  assert.equal(calls.filter(call => call.kind === 'template_analysis').length, 1, '同模板只拆解一次');
+  assert.equal(calls.filter(call => call.kind === 'draft').length, 2, '两条各一次首稿');
+  assert.equal(calls.some(call => call.kind === 'humanize' || call.kind === 'smooth'), false);
+  assert.equal(view.run.stats.drafts, 2);
+  assert.equal(view.run.stats.pointFilters, 1);
+  assert.equal(view.run.stats.templateAnalyses, 1);
+  assert.equal(view.run.callCount, view.run.stats.total);
   await expect(page.getByTestId('draft-fulltext')).toContainText(VO_LINE);
+  await expect(page.getByTestId('draft-warnings')).toContainText('灰');
+  await expect(page.getByTestId('write-request-stats')).toContainText('上次实发 4 次');
   await page.screenshot({ path: path.join(evidence, '02-written-list.png'), fullPage: true });
 
   // 3. 停止和继续：慢模型写的时候点停止，已写好的保留；继续只补没写完的。

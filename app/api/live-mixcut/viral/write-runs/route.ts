@@ -9,6 +9,7 @@ import {
   readViralWriteProgress,
   retryViralCopy,
   startViralWriteRun,
+  currentViralWriteConcurrency,
 } from '@/lib/live-mixcut/viral/copy-run';
 import { listTextJsonModels, resolveTextJsonModel } from '@/lib/media-core/adapters/text-json';
 import { BatchDomainError } from '@/lib/live-mixcut/errors';
@@ -86,7 +87,10 @@ export async function GET(request: NextRequest) {
     }
     const view = readViralWriteOverview(db, projectId, batchId);
     const models = await listTextJsonModels().catch(() => []);
-    return NextResponse.json({ ...view, models }, { headers: BATCH_NO_STORE_HEADERS });
+    const concurrencyByProvider = Object.fromEntries(models.map(model => [
+      model.id, currentViralWriteConcurrency(model.id),
+    ]));
+    return NextResponse.json({ ...view, models, concurrencyByProvider }, { headers: BATCH_NO_STORE_HEADERS });
   } catch (error) {
     return batchRouteErrorResponse(error, 'viral_write_read_failed', '无法读取写脚本运行');
   }

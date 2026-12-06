@@ -9,7 +9,16 @@ import type { ViralWriteReadiness } from '@/lib/live-mixcut/viral/copy-run';
 
 /** 和 copy-run.ts / write-estimate.ts 对齐的最小视图；界面只读这里用到的字段。 */
 interface WritePointView { id: string; title: string; checked: boolean; hasFootage: boolean | null }
-interface WriteEstimate { scriptCount: number; outputCount: number; estimatedCalls: number; estimatedSeconds: number; overLimit: boolean }
+interface WriteStats {
+  templateAnalyses: number; pointFilters: number; drafts: number; draftRefetches: number;
+  repairs: number; networkRetries: number; total: number;
+  templateCacheHits: number; pointFilterCacheHits: number;
+}
+interface WriteEstimate {
+  scriptCount: number; outputCount: number; estimatedCalls: number; draftCalls: number;
+  preparationCalls: number; maximumRepairCalls: number; maximumCalls: number;
+  estimatedSeconds: number; concurrency: number; overLimit: boolean;
+}
 interface RunError { copyIndex: number; platform: string; code: string; message: string }
 interface RunView {
   id: string;
@@ -17,6 +26,7 @@ interface RunView {
   counts: { total: number; ready: number; failed: number; queued: number; writing: number };
   errors: RunError[];
   callCount: number;
+  stats: WriteStats;
   message: string | null;
 }
 interface Overview {
@@ -26,6 +36,7 @@ interface Overview {
   defaults: { platformCounts: Record<string, number>; durations: Record<string, number>; copies: number };
   run: RunView | null;
   models: Array<{ id: string; name: string; model: string }>;
+  concurrencyByProvider?: Record<string, number>;
 }
 
 async function readJson<T>(response: Response): Promise<T> {
@@ -124,8 +135,12 @@ export default function WriteScriptPanel({ projectId, batchId, readOnly, materia
   }, [load, materialRevision, sellingPointSelection, reviewRevision]);
 
   const estimate = useMemo<WriteEstimate>(
-    () => estimateViralWriteRun({ platformCounts: counts as Partial<Record<ViralPlatform, number>>, copies }),
-    [counts, copies],
+    () => estimateViralWriteRun({
+      platformCounts: counts as Partial<Record<ViralPlatform, number>>,
+      copies,
+      providerConcurrency: providerId ? overview?.concurrencyByProvider?.[providerId] : undefined,
+    }),
+    [counts, copies, overview?.concurrencyByProvider, providerId],
   );
 
   const run = overview?.run ?? null;
@@ -306,7 +321,17 @@ export default function WriteScriptPanel({ projectId, batchId, readOnly, materia
       {!providerId && <p className="text-sm text-warn">请先选择 AI 模型。</p>}
       {estimate.overLimit && <p role="alert" className="text-sm text-fail">一次最多写 50 条，请减少条数。</p>}
       <div className="space-y-3 border-t border-hairline pt-4">
-        <p className="text-xs leading-relaxed text-ink-secondary">预计 {estimate.scriptCount} 条文案 · 产出 {estimate.outputCount} 行 · 约 {estimate.estimatedCalls} 次文本调用 · 大概 {formatSeconds(estimate.estimatedSeconds)}</p>
+        <p className="text-xs leading-relaxed text-ink-secondary">
+          预计 {estimate.scriptCount} 条文案 · 产出 {estimate.outputCount} 行 · 缓存命中时首稿 {estimate.draftCalls} 次
+          {estimate.preparationCalls > 0 ? ` + 冷缓存准备 ${estimate.preparationCalls} 次` : '，模板与卖点准备复用缓存'}
+          {' · '}每条最多再修补一次（上限共 {estimate.maximumCalls} 次）
+          {' · '}按当前 {estimate.concurrency} 路并发约 {formatSeconds(estimate.estimatedSeconds)}
+        </p>
+        {run && <p className="text-xs leading-relaxed text-ink-secondary" data-testid="write-request-stats">
+          上次实发 {run.stats.total} 次：首稿 {run.stats.drafts}、空稿重取 {run.stats.draftRefetches}、
+          修补 {run.stats.repairs}、模板拆解 {run.stats.templateAnalyses}、卖点筛选 {run.stats.pointFilters}、
+          网络重试 {run.stats.networkRetries}；准备缓存命中 {run.stats.templateCacheHits + run.stats.pointFilterCacheHits} 次。
+        </p>}
         <div className="flex flex-wrap items-center gap-3">
           <button type="button" className="btn-primary" disabled={!canWrite || !providerId || estimate.overLimit || !estimate.scriptCount}
             onClick={() => void start()}>{busy || running ? '正在生成…' : run ? '再写一批' : '生成脚本'}</button>

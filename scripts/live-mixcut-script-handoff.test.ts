@@ -253,8 +253,8 @@ try {
           return { matches: [{ pointId: 'SP1', materialCodes: ['M1'] }] };
         }
         capture.push({ ...payload, kind });
-        if (kind === 'filter') return { keep: [1, 2] };
-        if (kind === 'style') {
+        if (kind === 'point_filter') return { keep: [1, 2] };
+        if (kind === 'template_analysis') {
           return { 说话感觉: '像朋友聊天', 开头词: ['你家'], 句长: '短句', 钩子套路: '先问一句', 结尾方式: '给理由', 禁用词: ['绝了'] };
         }
         if (kind === 'draft') {
@@ -291,12 +291,7 @@ try {
             segments: body,
           };
         }
-        if (kind === 'humanize' || kind === 'smooth') {
-          return { text: (payload.segments as Array<{ label: string; text: string }>)
-            .map(segment => `${segment.label}${segment.text}`).join('\n') };
-        }
-        if (kind === 'note') return { note: '保留先问后答，再讲皮面。' };
-        if (kind === 'length') return payload.currentDraft;
+        if (kind === 'repair') return payload.currentDraft;
         throw new Error(`没有准备 ${kind} 的假回答`);
       },
     };
