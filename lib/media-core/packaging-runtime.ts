@@ -47,8 +47,12 @@ export function resolvePackagingDir(): string {
 }
 
 export function resolvePackagingTemplateDir(packagingDir: string, template?: string): string {
-  const name = (template || 'overlay-basic').trim();
-  if (!['overlay-basic', 'overlay-poster', 'overlay-journal', 'overlay-minimal', 'overlay-variety'].includes(name)) throw new PackagingError('packaging_template_invalid', '包装模板标识无效');
+  const requested = (template || 'overlay-poster').trim();
+  // overlay-basic 是已废弃的早期演示模板；历史脏字段安全回退到现行默认模板。
+  const name = requested === 'overlay-basic' ? 'overlay-poster' : requested;
+  if (!['overlay-poster', 'overlay-journal', 'overlay-minimal', 'overlay-variety'].includes(name)) {
+    throw new PackagingError('packaging_template_invalid', '包装模板标识无效');
+  }
   const dir = path.join(packagingDir, 'templates', name);
   if (!fs.existsSync(path.join(dir, 'index.html'))) throw new PackagingError('packaging_template_missing', `包装模板 ${name} 不存在，请检查 packaging/templates 目录`, 409);
   return dir;

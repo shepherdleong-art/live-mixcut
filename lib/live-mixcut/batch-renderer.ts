@@ -35,7 +35,7 @@ import { NARRATION_GAIN_DB_DEFAULT, normalizeNarrationGainDb } from '../media-co
 import { resolveCoverContractHash, resolveCoverContract, resolveFullRenderContract, computeFullRenderContractHash, type FullRenderContractInput } from './cover-contract.ts';
 import { BATCH_OUTPUT_PRESETS, type BatchOutputPreset } from './output-presets.ts';
 import { parsePackagingConfig } from '../media-core/packaging-vars.ts';
-import { renderVideoPackaging } from '../media-core/packaging-render.ts';
+import { renderStaticCoverPackaging, renderVideoPackaging } from '../media-core/packaging-render.ts';
 import { resolveFormulaRenderAudio } from './formula/render-audio.ts';
 import { combinedSpeechGainDb } from './audio-loudness.ts';
 import { readFormulaMusicSource } from './formula/output-music.ts';
@@ -1396,21 +1396,8 @@ export async function renderBatchOutputCover(input: BatchCoverRenderInput): Prom
       signal,
     });
     if (packaging.enabled) {
-      // 单独导出封面也必须走与成片片头相同的包装管线；20 帧静帧视频只用于生成包装层。
-      const coverVideoTemp = path.join(jobDir, `.cover-packaging-${crypto.randomUUID()}.mp4`);
-      const introDurationSec = FINAL_EDIT_INTRO_DURATION_US / 1_000_000;
-      try {
-        await runFfmpeg([
-          '-loop', '1', '-framerate', String(FINAL_EDIT_FPS), '-i', coverTemp,
-          '-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000',
-          '-t', introDurationSec.toFixed(6), '-r', String(FINAL_EDIT_FPS), '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
-          '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-shortest', '-y', coverVideoTemp,
-        ], { signal });
-        await renderVideoPackaging({ videoPath: coverVideoTemp, coverPath: coverTemp, config: packaging,
-          totalSec: introDurationSec, staticCover: true, signal });
-      } finally {
-        await fsp.rm(coverVideoTemp, { force: true });
-      }
+      await renderStaticCoverPackaging({ coverPath: coverTemp, config: packaging,
+        width: outputSize.width, height: outputSize.height, fps: FINAL_EDIT_FPS, signal });
     }
 
     report({ phase: 'verifying', completed: null, total: null, percent: null, description: '校验封面产物' });

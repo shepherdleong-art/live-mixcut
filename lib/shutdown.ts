@@ -6,6 +6,7 @@ import { dataRoot } from './data-root.ts';
 import { closeDb } from './db.ts';
 import { abortRunningFfmpegProcesses, waitForFfmpegIdle } from './ffmpeg.ts';
 import { abortRunningBatchTasks, getBatchSchedulerController, waitForBatchTasksIdle } from './live-mixcut/runner.ts';
+import { disposePackagingStaticRenderer } from './media-core/packaging-static-render.ts';
 export interface GracefulShutdownResult { stopped: boolean; pendingTasks: number }
 export function stopControlledSidecar(): void {
   const stackFile = path.join(dataRoot(), 'storage', 'run', 'stack.json');
@@ -62,6 +63,7 @@ export function gracefulShutdown(opts: { timeoutMs: number }): Promise<GracefulS
   if (stopped) await Promise.race([stopped,new Promise<void>(resolve => {
    const timer = setTimeout(resolve,remaining()); timer.unref();
   })]);
+  await disposePackagingStaticRenderer();
   closeDb();
   stopControlledSidecar();
   return { stopped: pendingTasks === 0, pendingTasks };
