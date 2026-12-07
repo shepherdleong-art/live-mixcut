@@ -45,11 +45,31 @@ export function discoverEngineNames() {
     return mapping;
   }
   for (const name of entries) {
+    // `_logs`、`.` 开头之类不是引擎目录；再要求目录里至少有一份 <编号>.json，
+    // 避免把日志目录误认成引擎、覆盖掉真正的引擎名。
+    if (name.startsWith('_') || name.startsWith('.')) continue;
+    let hasSample = false;
+    try {
+      hasSample = fs.readdirSync(path.join(SHARED_OFFLINE_DIR, name))
+        .some(file => /^(?:G|P|V)\d{2}\.json$/u.test(file));
+    } catch {
+      hasSample = false;
+    }
+    if (!hasSample) continue;
     const lower = name.toLowerCase();
     if (lower.includes('firered')) mapping.fireredasr2 = name;
     else mapping['engine-a'] = name;
   }
   return mapping;
+}
+
+/** 引擎级汇总（并行子代理写的 `_summary.json`）；缺失时返回 null。 */
+export function readEngineSummary(engineKey, engineNames = discoverEngineNames()) {
+  const name = engineNames[engineKey];
+  if (!name) return null;
+  const file = path.join(SHARED_OFFLINE_DIR, name, '_summary.json');
+  if (!fs.existsSync(file)) return null;
+  return readJson(file);
 }
 
 export function localOfflinePath(engineKey, sampleId) {

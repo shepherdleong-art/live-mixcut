@@ -47,7 +47,7 @@
       "status": "pending",
       "requiresOnlineComparison": true,
       "requiresAiBaseline": false,
-      "note": "相对门槛；在线缺测时只能判定绝对门槛，必须维持 07 为 needs-info。"
+      "note": "相对门槛；按「最差单条字错率 + 离线最优引擎」计算（选型视角：回答「换成能选到的最好离线方案，比在线好多少」）。报告同时列出平均字错率口径与各引擎最差口径，选型时必须分开看。在线缺测时只能判定绝对门槛，必须维持 07 为 needs-info。"
     },
     {
       "id": "asr_sentence_headtail_mae",
