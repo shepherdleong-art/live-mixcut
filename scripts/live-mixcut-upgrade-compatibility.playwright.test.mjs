@@ -12,6 +12,7 @@ import { chromium, expect } from '@playwright/test';
 import ffmpeg from 'ffmpeg-static';
 import { LIVE_MIXCUT_MIGRATIONS } from '../lib/live-mixcut/schema.ts';
 import { parseMaterialFilename } from '../lib/live-mixcut/formula/parse.ts';
+import { packagedChromium } from './live-mixcut-playwright-runtime.mjs';
 
 assert.ok(fs.existsSync(path.resolve('.next/standalone/server.js')), '请先完成 npm run build，再运行升级兼容浏览器验收');
 
@@ -302,7 +303,7 @@ try {
   try {
     await start();
     browser = await chromium.launch({ headless: true,
-      executablePath: path.resolve('packaging/runtime/chrome-headless-shell/chrome-headless-shell') });
+      executablePath: packagedChromium });
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -326,12 +327,14 @@ try {
     assert.equal(red.group, '材质-头层牛皮', '素材分组可回读');
     assert.deepEqual(red.platforms.sort(), ['抖音', '淘宝信息流'].sort(), '多平台可回读');
     assert.equal(red.plannedLine, '老计划台词', '计划口播台词可回读');
-    assert.deepEqual([red.usableInUs, red.usableOutUs], [100_000, 1_100_000], '人工有效片段可回读');
+    // 人工有效片段按 25fps 输出帧向内对齐：100000→120000，1100000→1080000。
+    assert.deepEqual([red.usableInUs, red.usableOutUs], [120_000, 1_080_000], '人工有效片段按输出帧向内对齐后可回读');
     assert.equal(red.analysis?.description, '旧画面分析', '旧画面缓存可回读');
     const viewYellow = materialView.items.find(item => item.assetId === 'asset-yellow');
     assert.equal(viewYellow?.plannedLine, '这款坐着真舒服。', '旧 VO 文件名台词进入统一资料');
     assert.equal(materialView.items.find(item => item.assetId === 'asset-green')?.wideExperience, true, '旧 P 全景体验保留');
-    assert.equal(materialView.items.find(item => item.assetId === 'asset-green')?.wide, false);
+    assert.equal(materialView.items.find(item => item.assetId === 'asset-green')?.wide, true,
+      '景别栏写「全景」的旧素材同时是全景展示');
     const g1 = materialView.codes.find(code => code.logicalCode === 'G1');
     assert.equal(g1?.candidateAssetIds.length, 2, '同号多文件仍保留');
     console.log('PASS 旧编号、别名、分组、平台、台词、有效片段与缓存经公开接口回读');
@@ -346,8 +349,10 @@ try {
     await page.getByTestId('material-details-open').click();
     await expect(page.getByTestId('material-planned-line')).toContainText('老计划台词');
     await expect(page.getByLabel('素材内容说明')).toHaveValue('最近人工修订（G10）');
-    await expect(page.getByLabel('有效片段起点（秒）')).toHaveValue('0.1');
-    await expect(page.getByLabel('有效片段终点（秒）')).toHaveValue('1.1');
+    // 有效片段改用时间轴编辑器回读：人工入点 0.1s / 出点 1.1s（25fps 时间码）。
+    await expect(page.getByTestId('material-range-editor')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('material-range-start-timecode')).toHaveText('00:00.10');
+    await expect(page.getByTestId('material-range-end-timecode')).toHaveText('00:01.10');
     await expect(page.getByRole('checkbox', { name: '平台限制 淘宝信息流' })).toBeChecked();
     await expect(page.getByRole('checkbox', { name: '平台限制 抖音' })).toBeChecked();
     await page.screenshot({ path: path.join(evidence, '01-old-material-details.png'), fullPage: true });
