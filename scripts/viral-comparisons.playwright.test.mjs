@@ -254,7 +254,7 @@ try {
     supportsVision: true,
   });
   browser = await chromium.launch({ headless: true,
-    executablePath: path.resolve(`packaging/runtime/chrome-headless-shell/chrome-headless-shell${process.platform === 'win32' ? '.exe' : ''}`) });
+    executablePath: packagedChromium });
   page = await browser.newPage({ viewport: { width: 1440, height: 1200 } });
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
