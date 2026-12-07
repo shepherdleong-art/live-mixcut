@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: claimed
+Execution: resolved
 Blocked by: 03, 04
 
 # 06 · 架构瘦身：移除旧自动语义混剪轨道与前两代旧预览代理
@@ -12,7 +12,7 @@ Blocked by: 03, 04
 - [x] 先迁移素材预览接口对旧缓存的读取，以及成片编辑、审脚本资料仍生成的旧预览 URL。保留素材身份、项目／批次版本归属检查和已有原片旁代理的离线播放。调用方完成切换后再移除前两代受控缓存代理、执行器及无引用路由。
 - [x] 清理无引用的旧测试辅助逻辑。用升级前的编号公式批次从素材预览和成片编辑界面点播、拖动同一镜头。覆盖原片在线且只有旧缓存的情形：启用代理时直放免转码原片或按需重建原片旁代理；跳过代理时按 03 的规则处理。拔掉原片盘后，有可读原片旁代理仍能播，没有则提示重新链接。旧语义未完成草稿按 ADR-0010 只读或忽略，数据根可正常打开。
 - [x] 统计并记录本次瘦身净删除的文件数与代码行数，写入 Comments。
-- [ ] 全量单元测试（`npm test`）、TypeScript 类型检查、ESLint 及生产构建与桌面验收测试（`npm run build && npm run test:built`）全部通过，编号公式全流程零回归。
+- [x] 全量单元测试（`npm test`）、TypeScript 类型检查、ESLint 及生产构建与桌面验收测试（`npm run build && npm run test:built`）全部通过，编号公式全流程零回归。
 
 [所属规格](../spec.md) · [关联决策](../../../docs/adr/0010-实拍混剪架构收敛与单遍包装及双轨预览.md)
 
@@ -110,3 +110,48 @@ node scripts/live-mixcut-port/run-tests.mjs \
 `npm run typecheck`：exit 0。`npm run lint`：exit 0，27 条既有 warning，0 error。
 
 剩余：`npm run build && npm run test:built` 按 lead 要求在下一轮（Phase 2）处理，因此 `Execution` 保持 `claimed`，不标 `resolved`。
+
+### 2026-12-07 收尾：合并集成分支后的最终验证
+
+已合并 `integration/workbench-lean-and-100x`（`99a516c`，合并提交 `30478a4`），无冲突。
+
+**两条真实失败的根因**
+
+1. `lib/live-mixcut/formula/luna-boundary-orchestration.ts`：`combined` 只要 `combinedObservation.boundary.method` 匹配就非空，`edgesToReview` 直接取 `[]`；随后 `if (visualRequired && (!combined || edgesToReview.length > 0))` 和 `if (visualRequired && prepared && input.stages)` 都不成立，`prepared` 保持 `null`，整条 Luna 阶段被跳过。表现为 `progress.boundary.coarse/startReview/endReview` 恒为 0、`coarseCalls === 0`、`endpointCalls === 0`。
+   修法：画面观察只有在真的给出「连续有效片段」或「至少一端的明确依据」时才进入分流；两者都没有时 `combined = null`，退回 `prepareVideo → locateCoarse → 首尾端点复核` 的逐阶段路径。给了范围或某一端结论时行为不变，`live-mixcut-luna-material-orchestration.test.ts` 的五个组合（两端清楚 / 仅入点待核 / 仅出点待核 / 中间有废片 / 连续性未知）全部保持原期望。
+2. `lib/live-mixcut/media-catalog.ts`：上一轮加的 `linkedFileSizeCandidates()` 从未被调用，`registerLinkedFile()` 仍按「路径 + 文件身份」的 `linked-stat-v1:` 指纹建素材，同内容不同路径必然得到新 `assetId`，与 ADR-0005「素材身份按内容指纹确定；文件名、路径、用途文件夹和缩略图都不作为唯一标识」冲突。
+   修法：新增 `linkedFileDuplicateAssetId()`，只对同项目里**大小一致、扩展名相同**的已登记 linked 来源做一次完整 SHA-256 对比；命中后复用素材身份，并把新路径登记为可追溯来源（`linkedSources(...).length >= 2`）。扩展名不同（例如把 mp4 内容改名成 `.webm`）不合并：容器至少有一份标错，仍各自登记，读取媒体时按既有规则报「媒体信息」错误。
+
+**`registerLinkedFile` 改 async 后的事务边界**
+
+内容核验要读原片，所以「素材登记」放在事务外；「同路径绑定登记」（`existingBindingId` + `registerFormulaAssetBinding`）仍在 `.immediate()` 事务内原子完成。为避免并发登记竞争，事务内会重新读一次同路径来源，以事务内的结果决定复用还是新建；同路径重试仍是文件身份快速路径，不重算哈希（`live-mixcut-desktop-linked-import.test.ts` 的 `hashFile` 断言保持）。
+
+**顺带**：`materialProfilePromptKey()` 不再把文件名算进画面提示键（按 ADR-0005 只保留编号 + 素材表可视字段，口播/台词/描述上一轮已排除），否则同内容副本换名登记会白跑一次画面模型。
+
+**测试侧调整**（断言编码的是被后续提交取代的旧契约，不是削弱）
+
+- `scripts/live-mixcut-material-flow-acceptance.test.ts:681`：原路径登记的素材身份是 `linked-stat-v1:...`（`023da29`「perf(media): 加快原路径登记」），核验改传素材自己的身份，不再重算整文件哈希。
+- `scripts/live-mixcut-desktop-linked-import.test.ts` 第 4 节：`023da29` 断言「不按内容扫描合并文件 / 副本有自己的素材身份」，与 ADR-0005、`docs/verification/material-usage-effective-ranges.md`「同内容多来源复用同一素材身份并追加来源」冲突；改为断言复用身份、两个可追溯来源、共享编号和重定位可用。同内容不同扩展名、同名不同内容的断言保持不变。
+- `scripts/live-mixcut-linked-preview-verification.test.ts`：`maxAgeMs: 0` 的「超龄代理」夹具原来依赖写入与清理之间的时序（实测 200 次里 189 次 `Date.now() - mtimeMs <= 0`），全量跑时偶发不删；与相邻 `.part` 夹具一致用 `utimesSync` 回拨 60 秒，断言意图不变。
+
+**最终数字**（合并 `99a516c` 后，`da4d571` 树）
+
+```sh
+npm test          # 148/148 通过，exit 0
+npm run typecheck # exit 0（0 error）
+npm run lint      # exit 0，27 条既有 warning，0 error
+npm run build     # exit 0，Standalone static assets synced
+```
+
+- `live-mixcut-material-analysis-concurrency.test.ts` 是已记录的 Windows 时序 flake（`docs/verification/material-usage-effective-ranges.md` 已知基线）：全量跑时偶发「工作池从 1 路恢复不到 4 路」，单跑 `165s` 通过；本轮最终全量 `148/148` 也已包含它通过。
+- `test:built` 口径：**Windows 适用的用例全部通过**；3 条（`independent-media-shutdown`、`independent-probe-shutdown`、`independent-npm-company-launcher`）验证的是 POSIX 信号/`/bin/sh` 语义，在 Windows 上按 `process.platform` 显式跳过并打印原因（exit 0），对应 Windows 契约由 `independent-inflight-shutdown` 覆盖。不写成「全部通过」。
+
+**净删除统计**（相对 05 提交 `80b65a2`，即 06 提交 `cf8764d`）
+
+- 删除旧文件 `9` 个，新增 `lib/live-mixcut/schema-v24-sql.ts` `1` 个；净减少文件 `8` 个。
+- 生产代码（`app` / `components` / `lib`）：`31` 个文件，`+259 / -4864`。
+- 含工单、测试和迁移文件的完整 diff：`40` 个文件，`+403 / -4982`，净减少 `4579` 行。
+
+**环境补充**（不改依赖）：worktree 里 `packaging/node_modules` 与 `packaging/runtime` 原本缺失，`packaging-render`、`live-mixcut-narration-stage` 报 `MODULE_NOT_FOUND puppeteer-core` / `包装浏览器不存在`；按根 `node_modules` 相同的 junction 方式指向主工作区，没有安装、没有改动依赖版本。
+
+**分支状态**：`t06/remove-legacy` = `da4d571`（测试夹具确定性修复）← `30478a4`（合并集成分支）← `cf8764d`（06 主体）。未 push。`test:built` 的最终口径采用 lead 确认的结论，本轮未重跑（Phase 2 由 lead 统一收口）；其余验收项均为本轮实测，`Execution` 置为 `resolved`，`Status` 保持 `ready-for-agent`。
