@@ -15,7 +15,7 @@
 | 03 | [审片双轨预览与顺滑播放](./issues/03-review-preview-two-track-and-smooth-playback.md) | `ready-for-agent` | `resolved` | 无 | 双轨播放；免转码直放，按批次开关插队，失败或离线有明确提示 |
 | 04 | [单遍包装直出与快速静态封面](./issues/04-packaging-single-pass-and-fast-cover.md) | `ready-for-agent` | `resolved` | 无 | 先测旧版导出，再做四套现行模板的单遍包装与快速封面（废弃未进选择器的旧基础模板） |
 | 05 | [导出多路硬件加速、轻量化字幕、共用镜头缓存与分泳道调度](./issues/05-export-gpu-pool-segment-cache-and-lanes.md) | `ready-for-agent` | `resolved` | 04 | 按目标帧数复用镜头；分开纯计算和媒体工作，自检随编辑更新 |
-| 06 | [架构瘦身：移除旧语义混剪轨道与前两代旧预览代理](./issues/06-remove-legacy-semantic-and-old-proxies.md) | `ready-for-agent` | `claimed` | 03, 04 | 先迁移预览入口，再删旧代理；升级旧编号公式批次后实际点播验收 |
+| 06 | [架构瘦身：移除旧语义混剪轨道与前两代旧预览代理](./issues/06-remove-legacy-semantic-and-old-proxies.md) | `ready-for-agent` | `resolved` | 03, 04 | 先迁移预览入口，再删旧代理；升级旧编号公式批次后实际点播验收 |
 | 07 | [素材分析提速上线（离线语音 + 本机稳态 + 动态宫格图）](./issues/07-material-analysis-grid-and-local-rollout.md) | `needs-info` | `open` | 01（且需人工验收） | 离线语音和本机边界均有达标证据并获用户明确认可后接入 |
 
 ## 开工和验收顺序
