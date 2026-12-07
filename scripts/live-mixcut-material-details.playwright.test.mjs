@@ -503,9 +503,11 @@ try {
   await page.getByRole('button', { name: `查看素材 ${filename}`, exact: true }).click();
   await expect(page.getByTestId('material-effective-range')).toContainText('有效 1–1.92 秒');
   await expect(page.getByTestId('material-boundary-status')).toContainText('按 Luna 复核内缩一秒');
-  await expect(page.getByTestId('material-boundary-version')).toContainText('Luna 复核边界');
-  await expect(page.getByTestId('material-boundary-start-source')).toContainText('Luna 复核后内缩 · 已确定');
-  await expect(page.getByTestId('material-boundary-end-source')).toContainText('Luna 复核后内缩 · 已确定');
+  // 版本与来源口径见 8f8570c：边界事实随首轮画面分析产出，界面统一叫「自动识别（新版）」，
+  // 端点来源统一叫「AI 画面判断」；Luna 两阶段复核只在片段依据里作为具体依据出现。
+  await expect(page.getByTestId('material-boundary-version')).toContainText('自动识别（新版）');
+  await expect(page.getByTestId('material-boundary-start-source')).toContainText('AI 画面判断 · 已确定');
+  await expect(page.getByTestId('material-boundary-end-source')).toContainText('AI 画面判断 · 已确定');
   await expect(page.getByTestId('material-boundary-reviewed-range')).toContainText('0–2.94 秒');
   await expect(page.getByTestId('material-boundary-final-range')).toContainText('1–1.94 秒');
   await expect(page.getByTestId('material-boundary-render-range')).toContainText('1–1.92 秒');

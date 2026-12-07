@@ -273,8 +273,8 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
   const allSelectedReady = Boolean(readiness) && readiness!.counts.selected > 0 && blockedCount === 0;
   const globalBlocked = Boolean(readiness?.globalIssues.length);
   const canOnlyReady = Boolean(readiness) && readyCount > 0 && blockedCount > 0 && !globalBlocked;
-  const generateBlocked = analysisBlocked || speechBlocked || globalBlocked
-    || (Boolean(readiness) && !allSelectedReady);
+  // 就绪结果还没回来时不能放行「生成」：generate() 会静默返回，点了像没反应。
+  const generateBlocked = !readiness || analysisBlocked || speechBlocked || globalBlocked || !allSelectedReady;
 
   return <section className="card space-y-4 p-4" aria-label="生成设置">
     <div><h2 className="text-base font-semibold text-ink">选择脚本与生成设置</h2>

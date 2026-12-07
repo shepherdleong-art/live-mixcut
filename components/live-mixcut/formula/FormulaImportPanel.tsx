@@ -422,7 +422,7 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
       </div>}
         </>} />}
       </div></div>
-      <div hidden={step !== 1 || scriptTab !== 'review'} className={step === 1 && scriptTab === 'review' ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'hidden'}>
+      <div hidden={step !== 1 || scriptTab !== 'review'} className={step === 1 && scriptTab === 'review' ? 'flex flex-col md:min-h-0 md:flex-1 md:overflow-hidden' : 'hidden'}>
       {scriptsVisited && (scriptSource === 'viral' ? <ViralDraftReview projectId={projectId} batchId={batchId}
         readOnly={readOnly} aiModelId={aiModelId} writing={writing} active={step === 1 && scriptTab === 'review'}
         formId={draftFormId} onDraftState={setDraftActive} onOpenSettings={openSettings} onModelLock={setModelLock}

@@ -7,6 +7,8 @@ import { runFfmpeg } from '../../ffmpeg.ts';
 import { assertNoStorageSymlink } from '../../media-core/storage-path.ts';
 import { projectAssetFileIdentity } from '../project-asset-media.ts';
 import { BatchDomainError } from '../errors.ts';
+import { combinedSpeechGainDb } from '../audio-loudness.ts';
+import { normalizeNarrationGainDb } from '../../media-core/audio-gain.ts';
 import { readFormulaOutputAudioPlan, readFormulaOutputBasis } from './output-audio.ts';
 import {
   buildPreviewVoiceTrackArgs, previewVoiceTrackHash,
@@ -45,6 +47,11 @@ function previewTrackIdentity(arrangement: Record<string, unknown>) {
   const basis = readFormulaOutputBasis(arrangement.formula);
   const plan = readFormulaOutputAudioPlan(arrangement.audioPlan);
   if (!basis || !plan) throw new BatchDomainError('conflict', '成片缺少声音依据');
+  // 预览人声轨必须和成片用同一套响度：每段自动调平 + 人工音量 + 整条配音增益。
+  // output-preview 用同一组值算 voiceHash，两边不一致会让预览音频 409「人声预览轨已变化」。
+  const narration = arrangement.narration && typeof arrangement.narration === 'object' && !Array.isArray(arrangement.narration)
+    ? arrangement.narration as Record<string, unknown> : {};
+  const narrationGainDb = normalizeNarrationGainDb(narration.gainDb);
   const clips: PreviewVoiceTrackClip[] = plan.clips.map(clip => ({
     id: clip.id,
     mediaId: clip.mediaId,
@@ -53,7 +60,7 @@ function previewTrackIdentity(arrangement: Record<string, unknown>) {
     sourceOutUs: clip.sourceOutUs,
     timelineStartUs: clip.timelineStartUs,
     timelineEndUs: clip.timelineEndUs,
-    gainDb: clip.gainDb,
+    gainDb: combinedSpeechGainDb(clip.autoGainDb ?? 0, clip.gainDb, clip.kind === 'narration' ? narrationGainDb : 0),
   }));
   const sources: PreviewVoiceTrackSource[] = basis.audioSources.map(source => ({
     mediaId: source.mediaId,
