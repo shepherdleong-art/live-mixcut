@@ -703,7 +703,11 @@ try {
   fs.mkdirSync(previewCacheRoot, { recursive: true });
   const expiredProxy = path.join(previewCacheRoot, `expired-${PREVIEW_PROXY_PROFILE_VERSION}.mp4`);
   fs.writeFileSync(expiredProxy, Buffer.alloc(64, 1));
-  const oldTime = new Date(Date.now() - 60_000).toISOString();
+  const expiredAt = new Date(Date.now() - 60_000);
+  const oldTime = expiredAt.toISOString();
+  // 刚写完的文件 mtime 可能晚于 Date.now()（亚毫秒精度），显式回拨，
+  // 让「超龄」判定不依赖写入与清理之间的时序。
+  fs.utimesSync(expiredProxy, expiredAt, expiredAt);
   fs.writeFileSync(previewProxyLeasePath(expiredProxy), JSON.stringify({
     assetId: 'expired',
     fingerprint: 'expired',
