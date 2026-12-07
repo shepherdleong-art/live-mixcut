@@ -151,6 +151,44 @@ try {
   assert.equal(alternate.counts.ready, 0);
   assert.equal(alternate.missingSources, 2, '同一 M1 缺口只计一次，另有 M3');
   assert.deepEqual(alternate.scripts[0]!.gaps[0]!.assetIds, [alias.assetId]);
+
+  // 整篇外部配音覆盖：本批勾选的脚本都有保存且未过期的外部配音时，不再要求 TTS 音色；
+  // 只覆盖一部分时仍要说明还差几条，空选择也不能当成全部覆盖。
+  const { saveFormulaSettings } = await import('../lib/live-mixcut/formula/settings-store.ts');
+  const { defaultFormulaProductionSettings } = await import('../lib/live-mixcut/formula/production-settings.ts');
+  const { readFormulaExternalNarrations, saveFormulaExternalNarration } = await import('../lib/live-mixcut/formula/external-narration.ts');
+  const coverageReview = readFormulaScriptReview(db, 'p', batch);
+  const production = defaultFormulaProductionSettings();
+  production.audio = { mode: 'mixed', tts: null };
+  await saveFormulaSettings(db, 'p', batch, {
+    expectedInputRevision: coverageReview.inputRevision, expectedSettingsRevision: coverageReview.settingsRevision,
+    scriptsSessionId: coverageReview.scriptsSessionId!,
+    settings: { selections: [byNumber('1').key, byNumber('4').key].map(key => ({ key, copies: 1 })),
+      bgm: { mode: 'none', trackIds: [] }, production },
+  });
+  const noVoice = readFormulaScriptReadiness(db, 'p', batch, [byNumber('1').key, byNumber('4').key]);
+  assert(noVoice.globalIssues.includes('配音音色未选择，暂时不能生成'), JSON.stringify(noVoice.globalIssues));
+  const emptySelection = readFormulaScriptReadiness(db, 'p', batch, []);
+  assert(emptySelection.globalIssues.includes('配音音色未选择，暂时不能生成'), '空选择不能当成全部覆盖');
+
+  const externalVoice = path.join(root, '外部配音.wav');
+  await runFfmpeg(['-f', 'lavfi', '-i', 'sine=frequency=880:duration=4', '-ar', '48000', '-ac', '2',
+    '-c:a', 'pcm_s16le', '-y', externalVoice]);
+  const cover = async (key: string, text: string) => {
+    const current = readFormulaExternalNarrations(db, 'p', batch);
+    await saveFormulaExternalNarration(db, 'p', batch, { scriptKey: key, scriptsSessionId: current.scriptsSessionId!,
+      expectedInputRevision: current.inputRevision, expectedNarrationRevision: 0, confirmed: true,
+      filename: '外部配音.wav', bytes: fs.readFileSync(externalVoice),
+      srt: `1\n00:00:00,125 --> 00:00:03,875\n${text}\n` });
+  };
+  await cover(byNumber('1').key, '第一条：全部就绪。');
+  await cover(byNumber('4').key, '第四条：全部就绪。');
+  const fullyCovered = readFormulaScriptReadiness(db, 'p', batch, [byNumber('1').key, byNumber('4').key]);
+  assert(!fullyCovered.globalIssues.some(issue => issue.includes('配音音色')), JSON.stringify(fullyCovered.globalIssues));
+  const partlyCovered = readFormulaScriptReadiness(db, 'p', batch, [byNumber('1').key, byNumber('2').key]);
+  assert(partlyCovered.globalIssues.includes('还有 1 条脚本没有外部配音，请先确认或选择配音音色'),
+    JSON.stringify(partlyCovered.globalIssues));
+  console.log('script readiness: full external narration coverage lifts the TTS requirement, partial coverage still blocks');
   console.log('script readiness: per-script gaps, deduped sources, only-ready keeps copies, no request created');
 } finally {
   db.close();
