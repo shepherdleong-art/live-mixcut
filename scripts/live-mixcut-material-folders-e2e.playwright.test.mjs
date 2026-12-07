@@ -17,6 +17,7 @@ import ffprobe from '@ffprobe-installer/ffprobe';
 import ExcelJS from 'exceljs';
 import sharp from 'sharp';
 import { chromium, expect } from '@playwright/test';
+import { FINAL_EDIT_INTRO_DURATION_US } from '../lib/media-core/render-contract.ts';
 
 const buildRoot = path.resolve(process.env.CREATIVE_STUDIO_TEST_BUILD_ROOT || '.');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'live-mixcut-material-folders-e2e-'));
@@ -1081,8 +1082,15 @@ try {
   await expect(preview.getByRole('button', { name: '播放', exact: true })).toBeEnabled();
   await preview.getByRole('button', { name: '播放', exact: true }).click();
   const firstCue = arrangement.subtitleCues[0];
-  await expect.poll(async () => Number(await preview.getByLabel('播放位置', { exact: true }).inputValue()),
-    { timeout: 20_000 }).toBeGreaterThan(Math.max(0.6, firstCue.startUs / 1e6 + 0.2));
+  // 播放头先走 0.8 秒封面（FINAL_EDIT_INTRO_DURATION_US），字幕时间戳是正片时间；
+  // 只有播放头进入这一句的正片区间时，预览才应该显示同一条字幕。
+  const introSec = FINAL_EDIT_INTRO_DURATION_US / 1_000_000;
+  await expect.poll(async () => {
+    const playheadSec = Number(await preview.getByLabel('播放位置', { exact: true }).inputValue());
+    const label = await preview.locator('svg[role="img"]').getAttribute('aria-label');
+    const bodyUs = Math.round((playheadSec - introSec) * 1_000_000);
+    return bodyUs >= firstCue.startUs && bodyUs < firstCue.endUs && label === `字幕：${firstCue.text}`;
+  }, { timeout: 20_000 }).toBe(true);
   await expect(preview.getByLabel(`字幕：${firstCue.text}`, { exact: true })).toBeVisible();
   await page.screenshot({ path: path.join(evidence, '08-local-playable-preview.png'), fullPage: true });
   await preview.getByRole('button', { name: '暂停', exact: true }).click();

@@ -187,8 +187,11 @@ try {
   fs.writeFileSync(path.join(evidence, 'narrow-layout.json'), JSON.stringify(narrowBoxes, null, 2));
   assert(narrowBoxes.reading && narrowBoxes.reading.height > 80, `窄窗口阅读区应有可用高度：${JSON.stringify(narrowBoxes)}`);
   // 窄窗口按列排布、整页滚动；滚到阅读区后，底部操作要能直接点到。
+  // 窄窗口按列排布、整页滚动（工单 05）：阅读区先滚到，底部操作再滚一下就要能直接点到，
+  // 不能被 overflow-hidden 裁在视口外。
   await page.getByTestId('script-review-reading').scrollIntoViewIfNeeded();
   await expect(page.getByTestId('script-review-fulltext')).toBeVisible();
+  await page.getByTestId('script-review-selected-count').scrollIntoViewIfNeeded();
   await expect(page.getByTestId('script-review-to-settings')).toBeInViewport();
   await expect(page.getByTestId('script-review-selected-count')).toBeInViewport();
   await page.screenshot({ path: path.join(evidence, '04-review-narrow.png'), fullPage: true });

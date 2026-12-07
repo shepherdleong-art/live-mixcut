@@ -153,11 +153,18 @@ try {
   await page.getByRole('button', { name: '确认导入 2 条', exact: true }).click();
   await expect(page.getByText('已保存 2 条脚本表资料，刷新或重新打开批次后仍可查看。', { exact: true }).filter({visible:true})).toBeVisible();
   await page.getByTestId('script-tab-review').click();
+  // 切到审稿页签会重新读取共享勾选；等这次读取落地再改份数，
+  // 否则读回来的旧值会把刚填的份数覆盖掉。
+  const reviewCount = page.getByTestId('script-review-selected-count');
+  await expect(reviewCount).toHaveText('已选 2 条 · 共 2 份');
   const secondScript = page.getByRole('checkbox', { name: '选择脚本 2', exact: true });
   await expect(secondScript).toBeChecked();
-  await page.getByRole('spinbutton', { name: '脚本 1 份数', exact: true }).fill('3');
+  const copiesInput = page.getByRole('spinbutton', { name: '脚本 1 份数', exact: true });
+  await copiesInput.fill('3');
+  await expect(reviewCount).toHaveText('已选 2 条 · 共 4 份');
   await secondScript.uncheck();
   await expect(secondScript).not.toBeChecked();
+  await expect(reviewCount).toHaveText('已选 1 条 · 共 3 份');
   await page.getByTestId('script-review-save-selection').click();
   await expect(page.getByText(/已保存 1 条选择/)).toBeVisible();
   await page.getByTestId('script-review-to-settings').click();
