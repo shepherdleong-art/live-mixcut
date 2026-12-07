@@ -1,4 +1,5 @@
 // Public import/analysis -> actual metadata/duration children -> supported shutdown.
+// POSIX-only: /bin/ps 观察真实子进程树、#!/bin/sh 包装器、可捕获 SIGTERM。
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -7,6 +8,13 @@ import { spawnSync } from 'node:child_process';
 import ffmpeg from 'ffmpeg-static';
 import ffprobe from 'ffprobe-static';
 import { createProductionFixture, mediaCommand, poll } from './live-mixcut-production-fixture.mjs';
+
+// Windows 的 SIGTERM 等价于 TerminateProcess，应用没有机会在退出前回收探测子进程；
+// 该平台对应的「服务退出前先落账」契约由 independent-inflight-shutdown 用 /api/shutdown 覆盖。
+if (process.platform === 'win32') {
+  console.log('SKIP independent-probe-shutdown.test.mjs: 该用例验证 POSIX 信号语义（/bin/ps + #!/bin/sh + SIGTERM），Windows 走 /api/shutdown（见 independent-inflight-shutdown）');
+  process.exit(0);
+}
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'live-mixcut-probe-shutdown-'));
 const evidence = path.resolve(process.env.LIVE_MIXCUT_PROBE_EVIDENCE || 'outputs/verification/pre-review-probes');

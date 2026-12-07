@@ -17,6 +17,37 @@ import {
 } from '../experiments/offline-benchmark/lib/report.mjs';
 import { detectEffectiveRange, toSegments } from '../experiments/offline-benchmark/local-boundary/detect.mjs';
 
+// `experiments/offline-benchmark` 是纯 JS 模块，只有部分 JSDoc 类型；这里给测试用到的最小形状
+// 起名字，避免把「JS 推断成 {}」和「隐式 any」当成测试逻辑错误。
+type AnnotationDoc = NonNullable<Parameters<typeof validateAnnotations>[0]>;
+type AnnotationSample = NonNullable<AnnotationDoc['samples']>[string];
+type ThresholdItem = Parameters<typeof evaluateThreshold>[0];
+interface DetectResult {
+  status: string;
+  branch: string;
+  rawRangeUs: { inUs: number; outUs: number };
+  finalRangeUs: { inUs: number; outUs: number };
+  offsetsUs: { inUs: number; outUs: number };
+  confidence: string;
+  outputFrames: number;
+  reasons: string[];
+  limitations: string[];
+  evidence: {
+    uniformMotion: boolean;
+    middleGapUs: number;
+    segments: Array<{ reasons: string[] }>;
+  };
+}
+type ClipOptions = {
+  durationUs?: number;
+  mean?: number;
+  blackRatio?: number;
+  sharpness?: number;
+  commands?: unknown;
+  speech?: unknown;
+};
+const detect = detectEffectiveRange as unknown as (input: unknown) => DetectResult;
+
 // ── 误差分布 ────────────────────────────────────────────────────────────
 const stats = errorStats([100_000, -250_000, 0, 1_500_000, -50_000]);
 assert.equal(stats.count, 5);
@@ -79,7 +110,7 @@ assert.equal(formatTimecode(3_723_456), '0:03.723');
 assert.equal(formatTimecode(63_500_000), '1:03.500');
 
 // ── 门槛判定 ────────────────────────────────────────────────────────────
-const threshold = (overrides) => ({
+const threshold = (overrides: Partial<ThresholdItem> = {}): ThresholdItem => ({
   id: 't1', label: '字错率上限', metric: 'asr.cer.offlineMax', comparator: 'lte', unit: 'ratio',
   preset: 0.15, value: 0.15, status: 'frozen', requiresOnlineComparison: false, requiresAiBaseline: false, note: '',
   ...overrides,
@@ -116,7 +147,7 @@ assert.equal(failed.blockedReasons.length, 1);
 assert.equal(summarize([]).status, 'all_absolute_thresholds_passed');
 
 // ── 标注冻结校验 ────────────────────────────────────────────────────────
-function validAnnotation(id) {
+function validAnnotation(id: string): AnnotationSample {
   const isSpeech = id.startsWith('V');
   return {
     source: 'human',
@@ -134,7 +165,7 @@ function validAnnotation(id) {
   };
 }
 
-function validDoc() {
+function validDoc(): AnnotationDoc {
   return {
     version: ANNOTATION_VERSION,
     source: 'human',
@@ -153,17 +184,17 @@ const frozenThresholds = {
 assert.equal(validateAnnotations(validDoc(), frozenThresholds).ok, true, '完整的人工标注 + 冻结门槛应通过');
 
 const draft = validDoc();
-for (const id of SAMPLE_IDS) draft.samples[id].source = 'draft';
+for (const id of SAMPLE_IDS) draft.samples![id]!.source = 'draft';
 const draftResult = validateAnnotations(draft, frozenThresholds);
 assert.equal(draftResult.ok, false);
 assert.match(draftResult.problems.join('\n'), /草案标注不能冻结/u);
 
 const missingSample = validDoc();
-delete missingSample.samples.G07;
+delete missingSample.samples!.G07;
 assert.match(validateAnnotations(missingSample, frozenThresholds).problems.join('\n'), /缺少样本标注：G07/u);
 
 const missingTail = validDoc();
-missingTail.samples.V01.sentenceEndUs = null;
+missingTail.samples!.V01!.sentenceEndUs = null;
 assert.match(validateAnnotations(missingTail, frozenThresholds).problems.join('\n'), /整句正式开口与说完/u);
 
 const pendingThreshold = validateAnnotations(validDoc(), { status: 'pending', items: [{ id: 't1', label: '字错率上限', status: 'pending', value: null }] });
@@ -171,7 +202,8 @@ assert.equal(pendingThreshold.ok, false);
 assert.match(pendingThreshold.problems.join('\n'), /尚未冻结/u);
 
 const undeterminedRange = validDoc();
-undeterminedRange.samples.P02.effectiveRange = { inUs: null, outUs: null, undetermined: true, reason: '' };
+undeterminedRange.samples!.P02!.effectiveRange = { inUs: null, outUs: null, undetermined: true, reason: '' } as unknown as AnnotationSample['effectiveRange'];
+
 assert.match(validateAnnotations(undeterminedRange, frozenThresholds).problems.join('\n'), /必须写清原因/u);
 
 // ── 报告渲染 ────────────────────────────────────────────────────────────
@@ -200,7 +232,7 @@ assert.equal(checklist.split('\n').length, 2 + SAMPLE_IDS.length * 2, '24 条 ×
 assert.deepEqual(toSegments([true, true, false, true, true], 1), [{ fromFrame: 0, toFrame: 4 }], '间隔 ≤ 合并阈值就合并');
 assert.deepEqual(toSegments([true, true, false, true, true], 0), [{ fromFrame: 0, toFrame: 1 }, { fromFrame: 3, toFrame: 4 }]);
 
-function buildClip(blockMotion, options = {}) {
+function buildClip(blockMotion: number[], options: ClipOptions = {}) {
   const frameCount = blockMotion.length;
   return {
     durationUs: options.durationUs ?? Math.round((frameCount * 1_000_000) / 10),
@@ -220,7 +252,7 @@ const bothEnds = buildClip([
   ...Array.from({ length: 60 }, () => 0.05),
   ...Array.from({ length: 20 }, () => 0.8),
 ]);
-const bothEndsResult = detectEffectiveRange(bothEnds);
+const bothEndsResult = detect(bothEnds);
 assert.equal(bothEndsResult.branch, 'non_speech_visual_inset');
 assert.equal(bothEndsResult.status, 'complete');
 assert.equal(bothEndsResult.rawRangeUs.inUs, 2_000_000);
@@ -233,7 +265,7 @@ assert.equal(bothEndsResult.confidence, 'high', '扰动与背景分离明显时�
 assert.equal(bothEndsResult.outputFrames, 125);
 
 // 整段静止：没有证据支持裁切 → 整段可用 + 低置信度（不假装已经确认起幅）。
-const staticClip = detectEffectiveRange(buildClip(Array.from({ length: 100 }, () => 0.02)));
+const staticClip = detect(buildClip(Array.from({ length: 100 }, () => 0.02)));
 assert.equal(staticClip.evidence.uniformMotion, true);
 assert.equal(staticClip.finalRangeUs.inUs, 1_000_000, '落在 0 秒边沿时加一秒预卷');
 assert.equal(staticClip.finalRangeUs.outUs, 9_000_000);
@@ -241,12 +273,12 @@ assert.equal(staticClip.confidence, 'review');
 assert.match(staticClip.limitations.join('\n'), /没有证据支持裁切/u);
 
 // 整段均匀横移（P07 那类正常运镜）：不能因为画面在动就裁切。
-const panClip = detectEffectiveRange(buildClip(Array.from({ length: 100 }, () => 0.7)));
+const panClip = detect(buildClip(Array.from({ length: 100 }, () => 0.7)));
 assert.equal(panClip.evidence.uniformMotion, true);
 assert.equal(panClip.evidence.segments.length, 0, '均匀运镜不产生扰动段');
 
 // 现场口令优先，且口令端偏移为零。
-const commanded = detectEffectiveRange(buildClip(Array.from({ length: 100 }, () => 0.02), {
+const commanded = detect(buildClip(Array.from({ length: 100 }, () => 0.02), {
   commands: { start: { text: '三二一走', startUs: 100_000, endUs: 600_000 }, end: { text: '停', startUs: 9_000_000, endUs: 9_200_000 } },
 }));
 assert.equal(commanded.branch, 'non_speech_commands');
@@ -256,7 +288,7 @@ assert.equal(commanded.offsetsUs.inUs, 0);
 assert.equal(commanded.offsetsUs.outUs, 0);
 
 // 只有一端有口令 → mixed 分支，另一端走视觉内缩。
-const mixed = detectEffectiveRange(buildClip(Array.from({ length: 100 }, () => 0.02), {
+const mixed = detect(buildClip(Array.from({ length: 100 }, () => 0.02), {
   commands: { start: { text: '开', startUs: 100_000, endUs: 200_000 }, end: null },
 }));
 assert.equal(mixed.branch, 'non_speech_mixed_commands');
@@ -264,7 +296,7 @@ assert.equal(mixed.finalRangeUs.inUs, 200_000);
 assert.equal(mixed.offsetsUs.outUs, -1_000_000);
 
 // 口播分支：首词前 0.5 秒、末词后 0.2 秒。
-const spoken = detectEffectiveRange(buildClip(Array.from({ length: 100 }, () => 0.02), {
+const spoken = detect(buildClip(Array.from({ length: 100 }, () => 0.02), {
   speech: { status: 'transcribed', words: [
     { text: '先', startUs: 2_000_000, endUs: 2_200_000 },
     { text: '木材', startUs: 5_000_000, endUs: 5_400_000 },
@@ -277,7 +309,7 @@ assert.equal(spoken.offsetsUs.inUs, 0);
 assert.equal(spoken.offsetsUs.outUs, 0);
 
 // 中间有明确废片 → 待手动设置连续范围（ADR-0009 第 6 条）。
-const middleGap = detectEffectiveRange(buildClip([
+const middleGap = detect(buildClip([
   ...Array.from({ length: 30 }, () => 0.02),
   ...Array.from({ length: 15 }, () => 0.9),
   ...Array.from({ length: 55 }, () => 0.02),
@@ -287,13 +319,13 @@ assert.equal(middleGap.evidence.middleGapUs, 1_500_000);
 assert.match(middleGap.reasons.join('\n'), /待确认连续的有效片段/u);
 
 // 不足 13 个完整 25fps 输出帧 → 需手动设置，不伪造范围。
-const tooShort = detectEffectiveRange(buildClip(Array.from({ length: 6 }, () => 0.02), { durationUs: 600_000 }));
+const tooShort = detect(buildClip(Array.from({ length: 6 }, () => 0.02), { durationUs: 600_000 }));
 assert.equal(tooShort.status, 'needs_manual');
 assert.match(tooShort.reasons.join('\n'), /13 个完整 25fps 输出帧/u);
 assert.ok(tooShort.finalRangeUs.outUs >= tooShort.finalRangeUs.inUs, '不能给出反向范围');
 
 // 黑场/遮挡帧被判为扰动。
-const blackout = detectEffectiveRange(buildClip([
+const blackout = detect(buildClip([
   ...Array.from({ length: 50 }, () => 0.02),
   ...Array.from({ length: 10 }, () => 0.02),
   ...Array.from({ length: 40 }, () => 0.02),
@@ -301,11 +333,11 @@ const blackout = detectEffectiveRange(buildClip([
 assert.equal(blackout.status, 'complete');
 const blackFrames = buildClip(Array.from({ length: 100 }, () => 0.02));
 for (let index = 90; index < 100; index += 1) blackFrames.frameStats[index] = { mean: 2, blackRatio: 0.98, laplacianVar: 100 };
-const blackResult = detectEffectiveRange(blackFrames);
+const blackResult = detect(blackFrames);
 assert.equal(blackResult.evidence.segments.length, 1);
 assert.match(blackResult.evidence.segments[0].reasons.join('/'), /黑场/u);
 
 // 缺少真实时长 → 直接失败，不猜。
-assert.equal(detectEffectiveRange({ durationUs: 0, fps: 10, frameStats: [], pairStats: [] }).status, 'failed');
+assert.equal(detect({ durationUs: 0, fps: 10, frameStats: [], pairStats: [] }).status, 'failed');
 
 console.log('离线实验纯逻辑：边界误差分布、直出/复核分类、门槛判定、标注冻结校验、报告渲染、本机有效片段检测全部通过');
