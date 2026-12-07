@@ -48,7 +48,8 @@ export function filenameShotScale(filename: string): 'wide' | 'other' | null {
 
 export function isWideMaterial(filename: string, wide?: boolean, wideExperience?: boolean): boolean {
   const scale = filenameShotScale(filename);
-  return scale === null ? Boolean(wide || wideExperience) : scale === 'wide';
+  const parsed = parseMaterialFilename(filename);
+  return scale === null ? Boolean(wide || wideExperience) : parsed.wide || parsed.wideExperience;
 }
 
 /** 从素材文件名直接读出编号、口播台词和两种全景标记；不依赖表格，也不调模型。 */
@@ -63,12 +64,17 @@ export function parseMaterialFilename(filename: string): FormulaMaterialFilename
   // 分镜总表格式以素材编号开头；没有编号的文件名按「不是这个格式」处理。
   const segments = filenameSegments(original);
   const shotScale = filenameShotScale(original);
+  const hasPerson = /单人出镜|人物使用|有人出镜/.test(name);
+  const isPanoramaExperience = Boolean(logicalCode?.startsWith('P'));
   return {
     logicalCode,
     excludedReason: /(?:^|[\s_.\-])(?:PREVIEW|PROXY|预览|代理)(?=[\s_.\-]|$)/.test(name) ? 'preview' : null,
     voLine,
-    wide: shotScale === 'wide' || (shotScale === null && name.includes('整体外观') && name.includes('无人出镜')),
-    wideExperience: shotScale !== 'other' && Boolean(logicalCode?.startsWith('P')) && name.includes('全景'),
+    wide: !hasPerson && (
+      (name.includes('整体外观') && name.includes('无人出镜'))
+      || (!isPanoramaExperience && shotScale === 'wide')
+    ),
+    wideExperience: shotScale !== 'other' && isPanoramaExperience && name.includes('全景'),
     group: logicalCode && segments.length > 2 ? segments[2] : '',
     platforms: logicalCode && segments.length > 3 ? normalizeViralPlatforms(segments[3]) : [],
   };

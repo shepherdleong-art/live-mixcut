@@ -119,7 +119,6 @@ try {
   await Promise.race([waiting, new Promise((_, reject) => setTimeout(() => reject(new Error('调度唤醒超时')), 1_000))]);
   assert.equal(schedulerLaneForTask({ workType: 'render', targetKind: 'output_version' }), 'media-export');
   assert.equal(schedulerLaneForTask({ workType: 'render', targetKind: 'output_version_cover' }), 'interactive');
-  assert.equal(schedulerLaneForTask({ workType: 'proxy_generate', targetKind: 'proxy_request' }), 'media-proxy');
   assert.equal(schedulerLaneForTask({ workType: 'formula_stage', targetKind: 'formula_stage' }), 'ai');
   console.log('live-mixcut throughput cache, subtitle, encoder and wake tests passed');
 } finally {

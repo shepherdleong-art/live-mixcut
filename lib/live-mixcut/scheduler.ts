@@ -64,11 +64,9 @@ export function claimNextTask(
     ? "AND t.workType = 'render' AND t.targetKind = 'output_version_cover'"
     : options.lane === 'media-export'
       ? "AND t.workType = 'render' AND t.targetKind = 'output_version'"
-      : options.lane === 'media-proxy'
-        ? "AND t.workType = 'proxy_generate'"
-        : options.lane === 'ai'
-          ? "AND t.workType IN ('asset_prepare','narration','semantic_score','formula_stage')"
-          : '';
+      : options.lane === 'ai'
+        ? "AND t.workType IN ('asset_prepare','narration','formula_stage')"
+        : '';
   return db.transaction(() => {
     const formulaReady = formulaExecutionAvailable(db);
     // 同一原片/识别输入只允许一个进行中的检查，完成后其他份复用结果；不同来源仍可并行。
@@ -93,8 +91,6 @@ export function claimNextTask(
           SELECT 1 FROM json_each(source.inputJson,'$.reuseKeys') wanted
           JOIN json_each(active.inputJson,'$.reuseKeys') producing ON producing.value=wanted.value))`
       : `AND t.workType<>'formula_stage' ${hasBatchPlanningModeColumn(db, 'live_mixcut_productions') ? "AND COALESCE(p.planningMode,'semantic')<>'formula'" : ''}`;
-    // 素材级 proxy_generate 任务没有所属批次(batchId 为 NULL),不受批次
-    // 控制态约束,只要期望运行即可领取;其余任务仍必须挂到运行中的批次。
     const candidate = db.prepare(`
       SELECT t.id, t.batchId, t.projectId, t.workType, t.targetKind, t.targetId, t.attemptCount
       FROM live_mixcut_tasks t
@@ -128,8 +124,7 @@ export function claimNextTask(
         )
       ORDER BY CASE
         WHEN t.workType = 'render' AND t.targetKind = 'output_version_cover' THEN 0
-        WHEN t.workType = 'proxy_generate' THEN 1
-        ELSE 2
+        ELSE 1
       END, t.createdAt, t.id
       LIMIT 1
     `).get() as {
@@ -497,17 +492,6 @@ export function retryTask(
     db.prepare(`
       UPDATE live_mixcut_tasks SET status = 'queued', expectedState = 'running', updatedAt = ? WHERE id = ?
     `).run(updatedAt, taskId);
-    if (task.targetKind === 'proxy_request') {
-      db.prepare(`
-        UPDATE live_mixcut_proxy_requests SET status = 'requested', updatedAt = ? WHERE id = ?
-      `).run(updatedAt, task.targetId);
-      db.prepare(`
-        UPDATE live_mixcut_proxy_cache_items
-        SET status = 'pending', updatedAt = ?
-        WHERE id = (SELECT currentCacheItemId FROM live_mixcut_proxy_requests WHERE id = ?)
-          AND status = 'failed'
-      `).run(updatedAt, task.targetId);
-    }
   })();
   notifyBatchScheduler();
 }
@@ -685,11 +669,6 @@ export function cancelTask(
           expectedState = 'stopped', updatedAt = ?
       WHERE id = ?
     `).run(updatedAt, taskId);
-    if (task.targetKind === 'proxy_request') {
-      db.prepare(`
-        UPDATE live_mixcut_proxy_requests SET status = 'cancelled', updatedAt = ? WHERE id = ?
-      `).run(updatedAt, task.targetId);
-    }
     refreshBatchProgress(db, taskId, now);
   })();
 }
@@ -708,15 +687,6 @@ export function stopBatch(
     assertBatchOwnership(db, projectId, batchId);
     db.prepare(`
       UPDATE live_mixcut_productions SET controlState = 'stopped', updatedAt = ? WHERE id = ?
-    `).run(nowIso(now), batchId);
-    db.prepare(`
-      UPDATE live_mixcut_proxy_requests
-      SET status = 'cancelled', updatedAt = ?
-      WHERE id IN (
-        SELECT targetId FROM live_mixcut_tasks
-        WHERE batchId = ? AND workType = 'proxy_generate' AND targetKind = 'proxy_request'
-          AND status IN ('queued', 'running', 'failed')
-      )
     `).run(nowIso(now), batchId);
     db.prepare(`
       UPDATE live_mixcut_tasks

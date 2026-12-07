@@ -139,15 +139,16 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         continue;
       }
       const sourcePath = normalizeFormulaSourcePath(name);
-      const { assetId, wasBound, binding } = db.transaction(() => {
-        const assetId = registerLinkedFile(db, input.projectId, absolutePath, name);
+      // 原片内容核验需要读文件，放在事务外；绑定登记仍保持原子。
+      const assetId = await registerLinkedFile(db, input.projectId, absolutePath, name);
+      const { wasBound, binding } = db.transaction(() => {
         const wasBound = existingBindingId(db, input.projectId, input.batchId, assetId, sourcePath);
         const binding = registerFormulaAssetBinding(db, input.projectId, input.batchId, {
           assetId,
           sourcePath,
           assignDefaultCode: true,
         });
-        return { assetId, wasBound, binding };
+        return { wasBound, binding };
       }).immediate();
       const status: LinkedImportReceipt['status'] = wasBound ? 'skipped' : 'imported';
       receipts.push({

@@ -121,6 +121,12 @@ export function voiceFrames(file: SchedulingFile): PictureRange {
 /** 在相邻切点之间调配时长。口播隔开两组画面，配音和字幕始终按原时刻播放。 */
 function balanceShortShots(clips: TimelineClip[], files: readonly SchedulingFile[]): void {
   const lengths = clips.map(clip => clip.timelineEndFrame - clip.timelineStartFrame);
+  const protectedMinimum = clips.map((clip, index) => {
+    const file = files[index];
+    if (!file.hardRange) return 1;
+    return Math.max(1, timeUsToFrameFloor(file.hardRange.outUs, SCHEDULING_FPS)
+      - microsecondsToFrames(clip.sourceInUs));
+  });
   for (const [index, clip] of clips.entries()) {
     const file = files[index];
     if (lengths[index] >= SHORT_SHOT_FRAMES || clip.kind === 'vo') continue;
@@ -135,7 +141,14 @@ function balanceShortShots(clips: TimelineClip[], files: readonly SchedulingFile
       let between = 0;
       for (let i = index + step; clips[i] && between <= 2 * COMFORTABLE_SHOT_FRAMES; i += step) {
         if (clips[i].kind === 'vo') break;
-        const extra = Math.min(target - proposed, lengths[i] - SHORT_SHOT_FRAMES);
+        // A frozen/manual range is a hard ceiling, not a donation pool: never
+        // shorten a shot below the range the user explicitly confirmed.
+        if (files[i].hardRange) {
+          between += lengths[i];
+          continue;
+        }
+        const min = Math.max(SHORT_SHOT_FRAMES, protectedMinimum[i]);
+        const extra = Math.min(SHORT_SHOT_FRAMES - proposed, lengths[i] - min);
         if (extra > 0) {
           donors.push({ index: i, frames: extra });
           proposed += extra;
@@ -223,6 +236,13 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
   const endingPool = rotate(usable(materials
     .filter(material => !material.isVo && hasFormulaPlacement(material.folders, 'ending'))
     .flatMap(material => material.files)), seed);
+  // An explicitly opening-only material is not a neutral spare ending: the
+  // frozen material view says it belongs at the front, so it must not be
+  // selected for the tail merely because it is outside the formula.
+  const openingOnlyIds = new Set(materials
+    .filter(material => !material.isVo && hasFormulaPlacement(material.folders, 'opening')
+      && !hasFormulaPlacement(material.folders, 'ending'))
+    .flatMap(material => material.files.map(file => file.assetId)));
   const used = new Set<string>();
   const activeItems = plan.items.filter(item => item.kind !== 'shot' || !item.dropped);
   for (const item of activeItems) {
@@ -327,9 +347,11 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
     // 同一文件可能同时属于多个池子；按第一次出现的优先级去重，避免重复项抬高被抽中概率。
     const wideFiles = new Set([...widePool, ...wideExperiencePool].map(file => file.assetId));
     const endingEligible = (file: SchedulingFile) => !labelled || isWideMaterial(file.fileName, wideFiles.has(file.assetId));
-    const preferred = [...new Map([...endingPool, ...spare, ...widePool, ...wideExperiencePool].filter(endingEligible)
+    const preferred = [...new Map([...endingPool, ...spare, ...widePool, ...wideExperiencePool]
+      .filter(file => !openingOnlyIds.has(file.assetId) || endingPool.some(candidate => candidate.assetId === file.assetId))
+      .filter(endingEligible)
       .map(file => [file.assetId, file] as const)).values()];
-    const fallback = nonVoPool.filter(endingEligible);
+    const fallback = nonVoPool.filter(file => !openingOnlyIds.has(file.assetId) && endingEligible(file));
     let index = 0;
     return (excluded) => {
       for (const pool of [preferred, fallback]) {
@@ -348,6 +370,15 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
       }
       return null;
     };
+  }
+
+  /** Final tail may use another unused ending/panorama shot, but never repeat the last shot. */
+  function tailChooser(): (excluded: ReadonlySet<string>) => SchedulingFile | null {
+    const preferred = [...endingPool, ...spare, ...widePool, ...wideExperiencePool]
+      .filter(file => !used.has(file.assetId) && !openingOnlyIds.has(file.assetId));
+    const fallback = nonVoPool.filter(file => !used.has(file.assetId) && !openingOnlyIds.has(file.assetId));
+    return excluded => preferred.find(file => !excluded.has(file.assetId))
+      ?? fallback.find(file => !excluded.has(file.assetId)) ?? null;
   }
 
   /** 补画面：只补「声音比画面长的这一段」，不重复算整句；每段补镜至少 1 秒。 */
@@ -396,7 +427,9 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
       }
       const remaining = need - length;
       const next = activeItems[index + 1];
-      if (remaining > 0 && remaining < SHORT_SHOT_FRAMES && next?.kind === 'shot') {
+      // 只有不足一秒的尾差才让下一镜提前；超过一秒必须插真实补镜，
+      // 否则长配音的尾部会被下一镜偷走时长。
+      if (remaining > 0 && remaining < MIN_FILLER_FRAMES && next?.kind === 'shot') {
         const range = usableFrames(next.file);
         if (range.outFrame - range.inFrame >= remaining + lineDurationFrames(next.lineIndexes)) {
           pictureLead = remaining;
@@ -428,29 +461,41 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
   }
 
   if (clips.length) {
-    // 收尾：最后一句声音之后画面总共留约 0.75 秒。补镜若已经越过声音结尾，
-    // 它多出的画面就计入收尾，不能在这段画面结束后再重复追加 0.75 秒。
-    // 留白只用末镜自己的余量，声音已读完时无需为凑收尾另切一镜。
-    const last = clips[clips.length - 1];
+    // 收尾：最后一句声音之后画面总共留约 0.75 秒。末镜放不下这部分时，
+    // 先用真实结尾镜头补足，绝不为凑收尾把画面停在末帧。
     const lastSpeechEndFrame = sounds.reduce((max, sound) => Math.max(max, sound.timelineEndFrame), 0);
-    const remain = Math.max(0, lastSpeechEndFrame + TAIL_FRAMES - last.timelineEndFrame);
+    const tailNeeded = Math.max(0, lastSpeechEndFrame + TAIL_FRAMES - cursor);
+    const last = clips[clips.length - 1];
     const lastFile = filesByClip.at(-1);
-    if (lastFile) {
-      // 口播镜头最多放到被剪掉的倒数和口令之前；其余素材只认有效片段结尾，
-      // 收尾也不能把画面伸进正片结束后的口令、松懈或撤镜。
+    if (tailNeeded > 0 && lastFile) {
+      // 口播镜头最多放到被剪掉的倒数和口令之前；其余素材只认有效片段结尾。
       const limitUs = last.kind === 'vo'
         ? Math.min(effectiveBounds(lastFile).outUs,
           lastFile.speech?.tailCutStartUs ?? lastFile.durationUs)
         : effectiveBounds(lastFile).outUs;
       const available = timeUsToFrameFloor(limitUs, SCHEDULING_FPS) - microsecondsToFrames(last.sourceOutUs);
-      const take = Math.max(0, Math.min(remain, available));
+      const take = Math.max(0, Math.min(tailNeeded, available));
       if (take > 0) {
         last.sourceOutUs = framesToMicroseconds(microsecondsToFrames(last.sourceOutUs) + take);
         last.timelineEndFrame += take;
         last.timelineEndUs = framesToMicroseconds(last.timelineEndFrame);
+        cursor = last.timelineEndFrame;
       }
     }
-    cursor = last.timelineEndFrame;
+    const remain = Math.max(0, lastSpeechEndFrame + TAIL_FRAMES - cursor);
+    const lastScheduled = clips.at(-1);
+    const scheduledLast = activeItems.at(-1);
+    const lastIsExtraEnding = scheduledLast?.kind === 'ending'
+      && lastScheduled?.fillerCause === 'ending';
+    // An explicitly bounded shot is already the complete last picture; if it
+    // needs a tail, prefer an unused ending shot, never a repeat of that shot.
+    if (remain > 0 && lastFile && !lastIsExtraEnding && activeItems.length > 0 && lastScheduled?.lineIndexes.length) {
+      try {
+        fill(remain, [], 'ending', tailChooser());
+      } catch {
+        // 收尾是软要求：没有额外合法结尾画面时保留现有画面，绝不能静帧。
+      }
+    }
   }
 
   balanceShortShots(clips, filesByClip);

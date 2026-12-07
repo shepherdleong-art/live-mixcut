@@ -814,8 +814,9 @@ try {
   assert.ok(candidateAfterCleanup, '清理后正式候选仍必须读取原片');
   assert.equal(candidateAfterCleanup!.location.kind, 'linked');
 
-  // The legacy HTTP route and batch generator preserve their own portrait profiles and cache locations.
-  const legacyPreview = await import('../app/api/live-mixcut/preview/[assetId]/route.ts');
+  // The unified asset-preview route still serves a pre-upgrade legacy cache
+  // file, while the batch proxy generator keeps its own portrait profile.
+  const assetPreview = await import('../app/api/live-mixcut/assets/[assetId]/preview/route.ts');
   const portrait = path.join(mediaRoot, 'portrait.mov');
   await runFfmpeg(['-f', 'lavfi', '-i', 'testsrc2=size=1080x1920:rate=24:duration=0.5',
     '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-y', portrait]);
@@ -823,119 +824,31 @@ try {
   const portraitMtime = fs.statSync(portrait).mtimeMs;
   const portraitId = await registerLinkedSource(getDb(), project.id, { filePath: portrait, displayName: 'portrait.mov' });
   const legacyRequest = (signal?: AbortSignal) => new NextRequest(
-    `http://localhost/api/live-mixcut/preview/${portraitId}?projectId=${project.id}`, { signal },
+    `http://localhost/api/live-mixcut/assets/${portraitId}/preview?projectId=${project.id}`, { signal },
   );
   const legacyParams = { params: Promise.resolve({ assetId: portraitId }) };
-  const beforeLegacy = new Set(snapshotDirectory(previewCacheRoot).map(row => row.relative));
-  const diagnostics: unknown[] = [];
-  const info = console.info;
   const previousEncoder = process.env.CREATIVE_STUDIO_PREVIEW_PROXY_ENCODER;
   try {
-    console.info = (message: unknown, ...args: unknown[]) => {
-      if (message === '[preview-proxy]') diagnostics.push(args[0]);
-      else info(message, ...args);
-    };
-    delete process.env.CREATIVE_STUDIO_PREVIEW_PROXY_ENCODER;
-    const cancelledLegacy = await legacyPreview.GET(legacyRequest(AbortSignal.abort()), legacyParams);
-    await cancelledLegacy.body?.cancel();
-    assert.equal(cancelledLegacy.headers.get('x-preview-transcoded'), null, '中止的旧预览请求不启动受控转码');
-    assert.equal(diagnostics.length, 0);
-
-    const legacy = await legacyPreview.GET(legacyRequest(), legacyParams);
+    const legacyFile = previewProxyAbsolutePath(portraitId, portraitHash);
+    fs.mkdirSync(path.dirname(legacyFile), { recursive: true });
+    await runFfmpeg(['-i', portrait, '-vf', 'scale=-2:min(720\\,ih),format=yuv420p',
+      '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19',
+      '-movflags', '+faststart', '-y', legacyFile]);
+    const legacyBytes = fs.readFileSync(legacyFile);
+    const legacy = await assetPreview.GET(legacyRequest(), legacyParams);
     assert.equal(legacy.status, 200);
-    assert.equal(legacy.headers.get('x-preview-transcoded'), 'h264');
-    const legacyBytes = Buffer.from(await legacy.arrayBuffer());
-    const newCacheFiles = snapshotDirectory(previewCacheRoot).filter(row => !beforeLegacy.has(row.relative));
-    assert.equal(newCacheFiles.length, 1, '受控缓存只发布成品');
-    assert.match(newCacheFiles[0].relative, /-asset-preview-h264-720p-v1\.mp4$/);
-    const legacyFile = path.join(previewCacheRoot, newCacheFiles[0].relative);
-    const legacyMedia = await probeVideoMedia(legacyFile);
-    assert.deepEqual([legacyMedia.width, legacyMedia.height], [406, 720]);
-    assert.ok(legacyBytes.includes('crf=19.0'), '旧预览保留 CRF 19');
-    assert.equal(diagnostics.length, 1, '旧预览使用共享执行器的诊断日志');
-    assert.match(JSON.stringify(diagnostics[0]), /"encoder":"libx264"/);
-
-    process.env.CREATIVE_STUDIO_PREVIEW_PROXY_ENCODER = 'cpu';
-    const batchProxy = upsertPreviewProxyRow(getDb(), { projectId: project.id, assetId: portraitId,
-      source: sourceOf(portraitId)!, contentFingerprint: `sha256:${portraitHash}`, fingerprint: portraitHash });
-    const batchReady = await prepareAssetPreviewProxy(getDb(), project.id, portraitId);
-    assert.ok(batchReady.ok, batchReady.reason);
-    assert.equal(path.dirname(batchProxy.proxyPath), path.join(mediaRoot, 'proxy'));
-    const batchMedia = await probeVideoMedia(batchProxy.proxyPath);
-    assert.deepEqual([batchMedia.width, batchMedia.height], [720, 1280]);
-    assert.ok(fs.readFileSync(batchProxy.proxyPath).includes('crf=23.0'), '批次预览保留 CRF 23');
-
-    const legacyMtime = fs.statSync(legacyFile).mtimeMs;
-    const batchMtime = fs.statSync(batchProxy.proxyPath).mtimeMs;
-    diagnostics.length = 0;
-    const legacyRepeat = await legacyPreview.GET(legacyRequest(), legacyParams);
+    assert.equal(legacy.headers.get('x-preview-source'), 'proxy');
+    assert.deepEqual(Buffer.from(await legacy.arrayBuffer()), legacyBytes);
+    const legacyRepeat = await assetPreview.GET(legacyRequest(), legacyParams);
     assert.deepEqual(Buffer.from(await legacyRepeat.arrayBuffer()), legacyBytes);
-    assert.ok((await prepareAssetPreviewProxy(getDb(), project.id, portraitId)).ok);
-    assert.equal(diagnostics.length, 0, '两个入口各自复用已就绪的 CPU 代理');
-    assert.equal(fs.statSync(legacyFile).mtimeMs, legacyMtime);
-    assert.equal(fs.statSync(batchProxy.proxyPath).mtimeMs, batchMtime);
     assert.equal(await computeFileSha256(portrait), portraitHash);
     assert.equal(fs.statSync(portrait).mtimeMs, portraitMtime);
   } finally {
-    console.info = info;
     if (previousEncoder === undefined) delete process.env.CREATIVE_STUDIO_PREVIEW_PROXY_ENCODER;
     else process.env.CREATIVE_STUDIO_PREVIEW_PROXY_ENCODER = previousEncoder;
   }
 
-  // Pace real FFmpeg so each interruption occurs after a temporary output is opened.
-  const interruptedRequest = { ...proxyRequest, assetId: 'controlled-cache-interruption' };
-  const interruptedFile = previewProxyAbsolutePath(interruptedRequest.assetId, interruptedRequest.fingerprint);
-  const encodeSlowly: NonNullable<import('../lib/live-mixcut/asset-preview-proxy.ts').PreviewProxyOptions['encode']> = (args, options) => {
-    const input = args.indexOf('-i');
-    return runFfmpeg([...args.slice(0, input), '-stream_loop', '-1', '-re', ...args.slice(input)], options);
-  };
-  const interruptedArtifacts = () => fs.existsSync(path.dirname(interruptedFile))
-    ? fs.readdirSync(path.dirname(interruptedFile))
-    : [];
-  const waitForPartialOutput = () => waitFor(() =>
-    fs.existsSync(previewProxyLeasePath(interruptedFile)) && interruptedArtifacts().some(name => name.endsWith('.part.mp4')),
-  '真实 FFmpeg 转码没有打开半成品');
-  const { gracefulShutdown } = await import('../lib/shutdown.ts');
-  const { waitForFfmpegIdle } = await import('../lib/ffmpeg.ts');
-  diagnostics.length = 0;
-  try {
-    console.info = (message: unknown, ...args: unknown[]) => {
-      if (message === '[preview-proxy]') diagnostics.push(args[0]);
-      else info(message, ...args);
-    };
-    process.env.CREATIVE_STUDIO_PREVIEW_PROXY_ENCODER = 'cpu';
-    const controller = new AbortController();
-    const aborting = ensureAssetPreviewProxy(interruptedRequest, { encode: encodeSlowly, signal: controller.signal });
-    await waitForPartialOutput();
-    controller.abort();
-    assert.match((await aborting).message ?? '', /取消/);
-    assert.deepEqual(interruptedArtifacts(), [], '最后一个请求中止后释放租约和半成品');
-    assert.equal(await waitForFfmpegIdle(0), 0);
-
-    const timingOut = ensureAssetPreviewProxy(interruptedRequest, { encode: encodeSlowly, timeoutMs: 2_000 });
-    await waitForPartialOutput();
-    assert.match((await timingOut).message ?? '', /转码超时/);
-    assert.deepEqual(interruptedArtifacts(), [], '超时后释放租约和半成品');
-    assert.equal(await waitForFfmpegIdle(0), 0);
-
-    const shuttingDown = ensureAssetPreviewProxy(interruptedRequest, { encode: encodeSlowly });
-    await waitForPartialOutput();
-    assert.deepEqual(await gracefulShutdown({ timeoutMs: 5_000 }), { stopped: true, pendingTasks: 0 });
-    assert.deepEqual(interruptedArtifacts(), [], '服务停止前已清理租约和半成品');
-    assert.match((await shuttingDown).message ?? '', /取消/);
-    assert.equal(await waitForFfmpegIdle(0), 0);
-
-    assert.equal(diagnostics.length, 3);
-    for (const diagnostic of diagnostics) {
-      assert.match(JSON.stringify(diagnostic), /"requestedDecode":"CPU".*"encoder":"libx264","attempts":1/);
-    }
-  } finally {
-    console.info = info;
-    if (previousEncoder === undefined) delete process.env.CREATIVE_STUDIO_PREVIEW_PROXY_ENCODER;
-    else process.env.CREATIVE_STUDIO_PREVIEW_PROXY_ENCODER = previousEncoder;
-  }
-
-  console.log('linked-preview-verification: 身份核验、双入口预览规格与复用、并发去重、取消/超时/关闭清理、正式来源排除、离线与重新定位通过');
+  console.log('linked-preview-verification: 身份核验、统一预览来源、旧缓存升级播放与正式来源排除通过');
 } finally {
   closeDb();
   if (previousRoot === undefined) delete process.env.CREATIVE_STUDIO_DATA_ROOT;

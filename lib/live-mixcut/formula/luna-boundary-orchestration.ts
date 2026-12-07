@@ -504,10 +504,15 @@ export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): P
     : [];
   const visualRequired = input.voice.status === 'no'
     && (!strictCommands.valid || (!strictCommands.start || !strictCommands.end));
-  const combined = visualRequired && input.combinedObservation?.boundary.method === COMBINED_VISUAL_BOUNDARY_METHOD
+  const combinedVisual = visualRequired && input.combinedObservation?.boundary.method === COMBINED_VISUAL_BOUNDARY_METHOD
     ? combinedVisualStages(input.combinedObservation, streamTiming.durationUs) : null;
-  const edgesToReview = !combined ? edgesNeeded : combined.coarse.rangeUs
-    ? edgesNeeded.filter(edge => edge === 'head' ? !combined.start : !combined.end) : [];
+  // 画面观察既没有连续有效片段、也没有任何一端的明确依据时，它不能替代
+  // Luna 逐阶段复核；否则这一条素材会既没有粗定位、也没有端点复核。
+  // 只要它给出了范围或某一端的明确结论，就按它的证据分流（含 needs_manual）。
+  const combined = combinedVisual
+    && (combinedVisual.coarse.rangeUs || combinedVisual.start || combinedVisual.end) ? combinedVisual : null;
+  const edgesToReview = !combined ? edgesNeeded
+    : edgesNeeded.filter(edge => edge === 'head' ? !combined.start : !combined.end);
   const combinedOnlyProvider = combined && edgesToReview.length === 0 ? input.combinedObservation?.provider : undefined;
   const existing = input.existingDecision;
   const facts = existing?.facts;

@@ -390,7 +390,7 @@ try {
   assert.equal(upgraded.available, true, JSON.stringify(upgraded));
   assert.equal(upgraded.schemaState, 'ready');
   assert.equal(upgraded.targetVersion, latestSchemaVersion);
-  assert.deepEqual(upgraded.appliedVersions, [14, 15, 16, 17, 18, 19, 20, 21, 22, 23]);
+  assert.deepEqual(upgraded.appliedVersions, [14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]);
   assert.equal(modelCalls, 0, '升级不调用任何模型或网络');
 
   assert.deepEqual(db.prepare(`SELECT id,status,currentVersionId,progressJson,controlState,archivedAt,planningMode
@@ -412,6 +412,10 @@ try {
     .get() as { count: number }).count, 0, 'v20 不自动停用旧素材');
   assert.equal((db.prepare('SELECT count(*) AS count FROM live_mixcut_viral_point_filter_cache')
     .get() as { count: number }).count, 0, 'v23 卖点筛选缓存从空开始');
+  for (const retired of ['live_mixcut_proxy_requests', 'live_mixcut_proxy_cache_items', 'live_mixcut_semantic_matrices']) {
+    assert.equal(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(retired), undefined,
+      `v24 必须删除旧表 ${retired}`);
+  }
   assert.equal((db.prepare(`PRAGMA table_info(live_mixcut_viral_write_runs)`).all() as Array<{ name: string }>)
     .some(column => column.name === 'statsJson'), true, 'v23 写运行增加分项请求统计列');
   assert.equal(fileHash(oldExportVideo), exportHashes.video, '旧成片文件不变');

@@ -269,7 +269,7 @@ try {
   assert(first.slots.length > 0);
   const slot = first.slots[0]!;
   assert(slot.thumbnailUrl.includes('/api/live-mixcut/assets/'));
-  assert(slot.previewUrl.includes('/api/live-mixcut/preview/'));
+  assert(slot.previewUrl.includes('/api/live-mixcut/assets/'));
   assert(slot.description !== undefined);
   assert(slot.group !== undefined);
 

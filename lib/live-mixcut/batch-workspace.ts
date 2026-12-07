@@ -871,8 +871,8 @@ export function getBatchWorkspace(
 }
 
 /** Refresh the persisted aggregate from the same facts returned by the workspace.
- * No task is queued, no control/input/review state changes, and semantic batches keep
- * their existing lifecycle. Also repairs completed batches from before this fix.
+ * No task is queued and no control/input/review state changes; legacy semantic
+ * batches are left untouched and readable. Also repairs completed batches.
  */
 export function refreshFormulaBatchStatus(db: Database.Database, projectId: string, batchId: string): void {
   if (getBatchPlanningMode(db, projectId, batchId) === 'formula') getBatchWorkspace(db, projectId, batchId);

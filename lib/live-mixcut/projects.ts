@@ -98,16 +98,6 @@ export function deleteLiveMixcutProject(db: Database.Database, projectId: string
       WHERE projectId = ? AND deletedAt IS NULL
     `).run(timestamp, projectId);
     db.prepare(`
-      UPDATE live_mixcut_proxy_requests
-      SET status = 'cancelled', updatedAt = ?
-      WHERE id IN (
-        SELECT targetId FROM live_mixcut_tasks
-        WHERE projectId = ? AND workType = 'proxy_generate'
-          AND targetKind = 'proxy_request'
-          AND status IN ('queued', 'running', 'failed')
-      )
-    `).run(timestamp, projectId);
-    db.prepare(`
       UPDATE live_mixcut_tasks
       SET status = CASE WHEN status IN ('queued', 'failed') THEN 'cancelled' ELSE status END,
           expectedState = 'stopped', updatedAt = ?

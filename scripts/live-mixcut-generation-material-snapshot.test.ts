@@ -373,6 +373,14 @@ try {
   assert.equal(newVoice.plan.lines[0].fate, null, '新平台和新类型使 M1 不再承担原声');
   assert.equal(newVoice.mode, 'mixed');
   const newSchedule = readFormulaScheduleResult(db, newSelectStage)!;
+  if (process.env.DEBUG_SNAPSHOT_SCHEDULE === '1') {
+    console.error('new snapshot materials', snapshot2.view.items.map(item => ({
+      assetId: item.assetId, folders: item.folders, wide: item.wide,
+    })));
+    console.error('new schedule clips', newSchedule.timeline.clips.map(clip => ({
+      kind: clip.kind, code: clip.logicalCode, assetId: clip.assetId, cause: clip.fillerCause,
+    })));
+  }
   assert.equal(newSchedule.timeline.sounds.some(sound => sound.kind === 'source'), false,
     '新请求没有把已改平台的口播强行塞回画面');
   assert.equal(newSchedule.timeline.clips.some(clip => clip.kind === 'filler' && clip.fillerCause === 'ending'

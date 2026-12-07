@@ -223,7 +223,11 @@ try {
   assert.equal(linkedSources(importedAssetId).length, 1);
 
   // ---------------------------------------------------------------------------
-  // 4. 不按内容扫描合并文件，原路径重试复用，其他文件各自登记。
+  // 4. 同内容不同路径复用素材身份并追加可追溯来源；原路径重试复用。
+  //
+  // 素材身份是内容（ADR-0005）：备份目录里的同内容副本不是新素材，只追加
+  // 一个可追溯来源；同名但内容不同仍是两份素材。内容核验只对同样大小的
+  // 已登记来源做整文件哈希，不影响「登记不探测媒体信息」。
   // ---------------------------------------------------------------------------
   const alternateDirectory = path.join(mediaRoot, 'backup');
   fs.mkdirSync(alternateDirectory, { recursive: true });
@@ -232,14 +236,18 @@ try {
   const alternateReceipt = await readJson(await importLinked(alternate));
   assert.equal((alternateReceipt.receipts as Json[])[0].status, 'imported');
   const alternateAssetId = (alternateReceipt.assetIds as string[])[0];
-  assert.notEqual(alternateAssetId, importedAssetId, '单独选择的副本有自己的素材身份');
-  assert.equal(linkedSources(importedAssetId).length, 1);
-  assert.equal(bindings(alternateAssetId)[0].sourcePath, 'raw-one-alias.mp4');
+  assert.equal(alternateAssetId, importedAssetId, '同内容不同路径复用素材身份');
+  assert.deepEqual(linkedSources(importedAssetId).map(source => path.resolve(resolveSourceFilePath(source.locationJson))).sort(),
+    [path.resolve(smallA), path.resolve(alternate)].sort(), '新增路径登记为可追溯来源');
+  assert.equal(bindings(alternateAssetId).find(item => item.sourcePath === 'raw-one-alias.mp4')?.logicalCode, 'M1',
+    '同内容副本共享既有软件编号');
   const moved = path.join(alternateDirectory, 'moved.mp4');
-  const alternateSourceId = linkedSources(alternateAssetId)[0].id;
+  const alternateSourceId = linkedSources(alternateAssetId)
+    .find(source => path.resolve(resolveSourceFilePath(source.locationJson)) === path.resolve(alternate))!.id;
   fs.renameSync(alternate, moved);
   await relocateLinkedSource(getDb(), project.id, alternateAssetId, { sourceId: alternateSourceId, newFilePath: moved });
-  assert.equal(resolveSourceFilePath(linkedSources(alternateAssetId)[0].locationJson), moved);
+  assert.equal(path.resolve(resolveSourceFilePath(
+    linkedSources(alternateAssetId).find(source => source.id === alternateSourceId)!.locationJson)), moved);
 
   const legacyPath = await video(path.join(mediaRoot, 'legacy.mp4'), 'yellow');
   const legacyAssetId = await registerLinkedSource(getDb(), project.id, { filePath: legacyPath });
