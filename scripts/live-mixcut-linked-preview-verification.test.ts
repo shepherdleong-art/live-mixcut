@@ -279,7 +279,7 @@ try {
     previewProxyLeasePath,
     PREVIEW_PROXY_PROFILE_VERSION,
   } = await import('../lib/live-mixcut/asset-preview-proxy.ts');
-  const { probeVideoMedia } = await import('../lib/ffmpeg.ts');
+  const { probeVideoMedia, waitForFfmpegIdle } = await import('../lib/ffmpeg.ts');
   const proxyPath = path.join(mediaRoot, 'needs-proxy.mov');
   // .mov 即使内部是 H.264 也不按浏览器可直放处理（与旧预览衍生物规则一致）。
   await video(proxyPath, 'cyan');
@@ -801,6 +801,36 @@ try {
   const generated = await otherWaiter;
   assert.equal(generated.status, 'ready', `受租约保护的生成失败：${generated.message ?? ''}`);
   assert.equal(fs.existsSync(previewProxyLeasePath(readyProxyPath)), false, '生成完成必须释放租约');
+
+  // 超时可区分：受控挂起编码器，超时后必须清理半成品、释放租约且不遗留 FFmpeg 子进程。
+  // 注入器只写出 `.part.mp4` 后等待测试放行，避免真实编码时长在 Windows 上抖动。
+  const interruptedRequest = { ...proxyRequest, assetId: 'controlled-cache-timeout' };
+  const interruptedFile = previewProxyAbsolutePath(interruptedRequest.assetId, interruptedRequest.fingerprint);
+  const interruptedArtifacts = () => fs.existsSync(path.dirname(interruptedFile))
+    ? fs.readdirSync(path.dirname(interruptedFile)).filter(name =>
+      name.startsWith(`${path.basename(interruptedFile)}.`) && name.endsWith('.part.mp4'))
+    : [];
+  let releaseTimeout!: () => void;
+  const timeoutGate = new Promise<never>((_, reject) => {
+    releaseTimeout = () => reject(Object.assign(new Error('ffmpeg timed out'), { name: 'TimeoutError' }));
+  });
+  const encodeUntilTimeout = async (args: readonly string[]) => {
+    fs.writeFileSync(args[args.length - 1], Buffer.from('partial-preview'));
+    await timeoutGate;
+  };
+  const timingOut = ensureAssetPreviewProxy(interruptedRequest, {
+    encode: encodeUntilTimeout,
+    timeoutMs: 2_000,
+  });
+  await waitFor(() => fs.existsSync(previewProxyLeasePath(interruptedFile))
+    && interruptedArtifacts().some(name => name.endsWith('.part.mp4')), '转码超时前没有打开半成品');
+  releaseTimeout();
+  const timedOut = await timingOut;
+  assert.equal(timedOut.status, 'failed');
+  assert.match(timedOut.message ?? '', /转码超时/);
+  assert.equal(fs.existsSync(previewProxyLeasePath(interruptedFile)), false, '超时后租约必须清空');
+  assert.deepEqual(interruptedArtifacts(), [], '超时后释放租约和半成品');
+  assert.equal(await waitForFfmpegIdle(0), 0);
 
   // 清理没有碰原片、正式来源和正式候选。
   assert.equal(await computeFileSha256(proxyPath), proxyHashBefore, '清理不能修改原片');

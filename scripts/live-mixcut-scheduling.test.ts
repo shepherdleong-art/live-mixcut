@@ -721,6 +721,22 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
     '声音后实际留 0.8 秒画面，而不是 0.8 + 0.76 秒');
 }
 
+// ㉖ 没有可用结尾画面：收尾降级为停在最后一句声音后，产生 warning 且不静帧/黑场。
+{
+  const materials = [material('S1', [file('S1', { in: 1, out: 3, duration: 3 })])];
+  const input = baseInput({ script: { scriptNumber: '26', copyIndex: 1, lines: ['只有一句。'], codes: ['S1'] }, materials });
+  const { timeline } = build(input, 2);
+  assert.ok(timeline.warnings.some(message => message.includes('没有可用的结尾画面')),
+    '缺少结尾画面时必须留下降级 warning，不能静默吞掉');
+  assert.equal(timeline.totalFrames, 50, '没有真实结尾画面时不追加静帧凑收尾');
+  const last = timeline.clips.at(-1)!;
+  assert.ok(last.timelineEndFrame > last.timelineStartFrame, '最后一镜仍有真实画面，不是静帧');
+  assert.equal(timeline.clips.some(clip => clip.timelineEndFrame <= clip.timelineStartFrame), false,
+    '任何一段画面都不能是零长度静帧');
+  assert.ok(timeline.sounds.every(sound => sound.timelineEndFrame <= last.timelineEndFrame),
+    '声音不超过最后一幅画面，避免黑场');
+}
+
 // 估算时长只作参考：字数为 0 时也给一个最短时长。
 assert.ok(estimatedSpeechUs('') >= 600_000);
 

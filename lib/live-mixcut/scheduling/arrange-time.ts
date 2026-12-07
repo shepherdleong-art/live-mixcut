@@ -141,8 +141,8 @@ function balanceShortShots(clips: TimelineClip[], files: readonly SchedulingFile
       let between = 0;
       for (let i = index + step; clips[i] && between <= 2 * COMFORTABLE_SHOT_FRAMES; i += step) {
         if (clips[i].kind === 'vo') break;
-        // A frozen/manual range is a hard ceiling, not a donation pool: never
-        // shorten a shot below the range the user explicitly confirmed.
+        // 冻结/手动区间是硬上限，不是可供借时长的池子：绝不能把镜头
+        // 缩短到用户明确确认的区间以下。
         if (files[i].hardRange) {
           between += lengths[i];
           continue;
@@ -236,9 +236,8 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
   const endingPool = rotate(usable(materials
     .filter(material => !material.isVo && hasFormulaPlacement(material.folders, 'ending'))
     .flatMap(material => material.files)), seed);
-  // An explicitly opening-only material is not a neutral spare ending: the
-  // frozen material view says it belongs at the front, so it must not be
-  // selected for the tail merely because it is outside the formula.
+  // 明确只用于开头的素材不是中立的备用结尾：冻结的素材视图说明它属于
+  // 片头，不能仅仅因为它没进公式就被选去当片尾。
   const openingOnlyIds = new Set(materials
     .filter(material => !material.isVo && hasFormulaPlacement(material.folders, 'opening')
       && !hasFormulaPlacement(material.folders, 'ending'))
@@ -372,7 +371,7 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
     };
   }
 
-  /** Final tail may use another unused ending/panorama shot, but never repeat the last shot. */
+  /** 片尾可以用另一个没用过的结尾/全景镜头，但绝不重复最后一镜。 */
   function tailChooser(): (excluded: ReadonlySet<string>) => SchedulingFile | null {
     const preferred = [...endingPool, ...spare, ...widePool, ...wideExperiencePool]
       .filter(file => !used.has(file.assetId) && !openingOnlyIds.has(file.assetId));
@@ -487,13 +486,15 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
     const scheduledLast = activeItems.at(-1);
     const lastIsExtraEnding = scheduledLast?.kind === 'ending'
       && lastScheduled?.fillerCause === 'ending';
-    // An explicitly bounded shot is already the complete last picture; if it
-    // needs a tail, prefer an unused ending shot, never a repeat of that shot.
+    // 有明确边界的镜头本身就是完整的最后一幅画面；还需要收尾时，
+    // 优先用没用过的结尾镜头，绝不重复这一镜。
     if (remain > 0 && lastFile && !lastIsExtraEnding && activeItems.length > 0 && lastScheduled?.lineIndexes.length) {
       try {
         fill(remain, [], 'ending', tailChooser());
-      } catch {
-        // 收尾是软要求：没有额外合法结尾画面时保留现有画面，绝不能静帧。
+      } catch (error) {
+        // 收尾是软要求：只吞「可用画面不足」这类已知软失败，其余错误必须继续抛出。
+        if (!(error instanceof Error) || !error.message.includes('可用画面不足')) throw error;
+        warnings.push('没有可用的结尾画面，收尾停在最后一句声音结束处，不追加静帧或黑场');
       }
     }
   }
