@@ -6,11 +6,15 @@ import net from 'node:net';
 import { spawnSync } from 'node:child_process';
 import { register } from 'node:module';
 
-// POSIX-only: 用 /bin/bash 跑 start/stop-litellm.sh，并依赖可执行位与 SIGTERM 语义。
-// Windows 对应的公司侧边车契约由独立的 Windows 启动入口（scripts/windows/start-desktop.mjs）覆盖，
-// 这里在非 POSIX 平台显式跳过，而不是假装通过。
+// POSIX-only：用 /bin/bash 执行真实的 scripts/start-litellm.sh 与 scripts/stop-litellm.sh，
+// 依赖 POSIX 可执行位、`.venv-litellm/bin/litellm` 布局和可捕获 SIGTERM。
+// Windows 没有 /bin/bash，也没有这套 POSIX 启动布局（Windows 侧车是
+// `.venv-litellm/Scripts/litellm.exe` + scripts/windows/litellm.mjs），所以本用例
+// 在 Windows 未覆盖，不能算通过。仓库里的 4 条独立验收中，媒体/探测两条已在
+// Windows 真跑，公司侧边车这两条仍只覆盖 POSIX；缺口见
+// docs/verification/company-sidecar-windows-gap.md。
 if (process.platform === 'win32') {
-  console.log('SKIP independent-company-startup.test.mjs: 该用例验证 POSIX 下的 litellm 侧边车启停脚本（/bin/bash + 可执行位 + SIGTERM），Windows 不适用');
+  console.log('SKIP independent-company-startup.test.mjs: 依赖 POSIX 的 /bin/bash + .venv-litellm/bin/litellm + 可捕获 SIGTERM；Windows 未覆盖（缺口见 docs/verification/company-sidecar-windows-gap.md）');
   process.exit(0);
 }
 
