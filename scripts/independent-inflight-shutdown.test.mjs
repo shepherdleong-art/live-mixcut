@@ -21,7 +21,15 @@ try {
   assert(activeAttempt);
   const server = fixture.serverProcess;
   const exited = once(server, 'exit');
-  server.kill('SIGTERM');
+  // Windows 的 SIGTERM 等价于 TerminateProcess，应用没有机会落账；改走公开的优雅退出接口，
+  // 仍然验证「服务退出前先把在途尝试结束为 interrupted」。POSIX 继续验证真实信号。
+  if (process.platform === 'win32') {
+    const shutdown = await fetch(`${fixture.origin}/api/shutdown`, { method: 'POST' });
+    assert(shutdown.ok, await shutdown.clone().text());
+    assert.equal((await shutdown.json()).stopped, true);
+  } else {
+    server.kill('SIGTERM');
+  }
   const [code, signal] = await exited;
   const exitAt = Date.now();
   await new Promise(resolve => setTimeout(resolve, 300));

@@ -41,8 +41,18 @@ try {
   assert.equal(fixture.calls.length, callsAtStop, 'restart does not automatically start explicitly controlled analysis');
   assert.deepEqual(restartedInputs.scripts.rows, inputs.scripts.rows, 'confirmed manual/source input is preserved');
   fixture.controls.holdColumns = false; fixture.controls.holdVision = false; fixture.controls.release();
-  const retried = await fixture.request(`${context.base}/formula/imports${context.q}`, { action: 'ai', sessionId: draft.id,
-    expectedRevision: restartedInputs.revision, expectedDraftRevision: restartedDraft.draftRevision, providerId: context.provider.id }, 'PATCH');
+  // 素材分析把资料写回集合时会推进集合 revision，旧草稿预览按契约已经过期。
+  const stale = await fetch(`${fixture.origin}${context.base}/formula/imports${context.q}`, { method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'ai', sessionId: draft.id,
+      expectedRevision: restartedDraft.baseRevision, expectedDraftRevision: restartedDraft.draftRevision, providerId: context.provider.id }) });
+  assert.equal(stale.status, 409, '资料版本推进后，旧预览必须被拒绝而不是串写');
+  const reuploaded = await fetch(`${fixture.origin}${context.base}/formula/imports${context.q}&kind=scripts&revision=${restartedInputs.revision}&filename=recheck.xlsx`, {
+    method: 'POST', headers: { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }, body: bytes,
+  });
+  assert.equal(reuploaded.status, 201);
+  const retryDraft = await reuploaded.json();
+  const retried = await fixture.request(`${context.base}/formula/imports${context.q}`, { action: 'ai', sessionId: retryDraft.id,
+    expectedRevision: retryDraft.baseRevision, expectedDraftRevision: retryDraft.draftRevision, providerId: context.provider.id }, 'PATCH');
   assert.equal(retried.extraction.state, 'completed');
   const analyzed = await fixture.request(`${context.base}/formula/material-notes${context.q}`, {
     expectedRevision: restartedNotes.revision, visionProviderId: context.provider.id });
