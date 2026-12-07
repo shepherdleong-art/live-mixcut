@@ -77,9 +77,21 @@ const domainClean = domainTermMismatches('买实木床最怕一句话这是实�
 assert.equal(domainClean.mismatchCount, 0);
 assert.equal(domainClean.expectedCount, 2, '同一专词出现两次都要计');
 
-const digits = digitMismatches('1米5还是1米8', '1米五还是1米8');
+// 「计划写 1米5、识别输出 一米五」在语义上是同一个数，不能算数字差错：
+// 纯单字中文数字逐字映射成阿拉伯数字，含量词单位的串仍保留字面。
+const digitsSameBySpelling = digitMismatches('1米5还是1米8', '一米五还是一米八');
+assert.equal(digitsSameBySpelling.expectedCount, 4);
+assert.equal(digitsSameBySpelling.mismatchCount, 0, '阿拉伯/中文书写形式差异不算数字差错');
+
+// 真正换了数字才算差错。
+const digits = digitMismatches('1米5还是1米8', '1米6还是1米8');
 assert.equal(digits.expectedCount, 4);
-assert.equal(digits.mismatchCount, 1, '「5」被识别成「五」算 1 处数字差错');
+assert.equal(digits.mismatchCount, 1, '「5」被识别成「6」算 1 处数字差错');
+
+// 概数不做数值化，「七八千」写对了就是对的。
+assert.equal(digitMismatches('要七八千', '要七八千').mismatchCount, 0);
+assert.equal(digitSpans('千万别无脑贪大').length, 0, '「千万」在这里是副词，不是数字片段');
+assert.deepEqual(digitSpans('要七八千').map(span => span.canonical), ['七八千'], '概数保留字面，不猜成 78000');
 
 const digitsClean = digitMismatches('1米5还是1米8', '1米5还是1米8');
 assert.equal(digitsClean.mismatchCount, 0);

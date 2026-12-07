@@ -23,7 +23,7 @@ import { assertWritable } from './lib/guard.mjs';
 import { SAMPLES, samplePath, DOMAIN_TERMS } from './lib/samples.mjs';
 import { buildManifest, writeManifest } from './manifest.mjs';
 import { loadVolcEnv, transcribeOnline, ensureAsrWav } from './lib/online-asr.mjs';
-import { discoverEngineNames, runOfflineAsr } from './lib/offline-asr.mjs';
+import { discoverEngineNames, readEngineSummary, runOfflineAsr } from './lib/offline-asr.mjs';
 import { analyzeLocalBoundary } from './local-boundary/index.mjs';
 import { detectFilmingCommands, scoreCommands, aggregateCommandScores } from './lib/commands.mjs';
 import { aggregateBoundary, compareBoundary, errorStats, formatSeconds, formatTimecode } from './lib/boundary.mjs';
@@ -142,6 +142,16 @@ if (volc.keyPresent) {
 log('阶段 3/8 · 离线语音识别（契约调用）');
 const engineNames = discoverEngineNames();
 log(`  引擎目录映射：${JSON.stringify(engineNames)}`);
+
+/** 报告里用的引擎显示名：逻辑键 + 真实目录名 + 实际模型变体。 */
+function engineLabel(engine) {
+  if (engine === 'online-volc') return '现行在线识别（火山 SeedASR）';
+  const name = engineNames[engine] ?? '未发现';
+  const summary = readEngineSummary(engine, engineNames);
+  const variant = summary?.modelLabel ? ` · ${summary.modelLabel}` : '';
+  return `离线${engine === 'engine-a' ? 'A' : 'B'} ${name}${variant}`;
+}
+
 const OFFLINE_ENGINES = Object.keys(engineNames);
 /** @type {Record<string, Record<string, any>>} */
 const offline = Object.fromEntries(OFFLINE_ENGINES.map(engine => [engine, {}]));
@@ -176,6 +186,27 @@ if (!skipOffline) {
     }
   }
 }
+// 范围性缺测与实现限制：这些不是「跑失败」，而是本轮**没有覆盖**，必须点名写进报告。
+recordMissing('离线模型变体', 'qwen3-asr 1.7B',
+  '本轮只实测 0.6B 变体；1.7B 未下载、未运行。选型若要比较「更大变体的准确率/显存代价」，需要另跑一轮',
+  'I:\\asr-bench-venv\\Scripts\\python.exe experiments/offline-benchmark/offline/run_batch.py --engine qwen3-asr-1.7b（该变体尚未接入契约）');
+recordMissing('离线识别实现限制', 'fireredasr2 全部 24 条',
+  'FireRedASR2-AED 不做标点恢复，输出无句读；生产口令判定要求「孤立成句且有词级时间」，无标点时几乎无法成立，口令命中率会被系统性压低',
+  null);
+{
+  const noWordIds = SAMPLES.filter(sample => {
+    const entry = offline.fireredasr2?.[sample.id];
+    return entry?.ok && !entry.result.wordTimestampsAvailable;
+  }).map(sample => sample.id);
+  if (noWordIds.length) {
+    recordMissing('字级时间', `fireredasr2 ${noWordIds.join('、')}`,
+      '模型未识别出任何文本（无语音 / 纯环境音），没有字级时间可给，因此这 3 条不能生成挂片字幕，也不参与整句头尾与口令判定',
+      null);
+  }
+}
+recordMissing('人工标注冻结', '全部 24 条 + 18 项门槛',
+  '当前是 draft.json（source=draft、needsHumanReview=true），门槛全部 status=pending；所有「相对人工答案」的门槛（字错率绝对值、头尾偏差、口令命中、边界误差）只能判「证据不足」或「待定」，不能判上线通过',
+  'node experiments/offline-benchmark/freeze.mjs --confirm-human --reviewer "<姓名>"');
 
 // ── 4. 本机有效片段检测 ────────────────────────────────────────────────
 log('阶段 4/8 · 本机有效片段检测');
@@ -413,8 +444,32 @@ for (const engine of engines) {
   const applicable = speechSamples.filter(item => item.cer.applicable && item.status === 'transcribed');
   const headErrors = speechSamples.map(item => item.sentenceHeadError).filter(Number.isFinite);
   const tailErrors = speechSamples.map(item => item.sentenceTailError).filter(Number.isFinite);
+  const maxOf = (values) => {
+    const finite = values.filter(value => Number.isFinite(value));
+    return finite.length ? Math.max(...finite) : null;
+  };
+  const summary = engine === 'online-volc' ? null : readEngineSummary(engine, engineNames);
+  const engineSummary = summary
+    ? {
+        modelLabel: summary.modelLabel ?? null,
+        alignerLabel: summary.alignerLabel ?? null,
+        coldStartMs: Number.isFinite(Number(summary.coldStartMs)) ? Number(summary.coldStartMs) : null,
+        coldStartDefinition: summary.coldStartDefinition ?? null,
+        totalWallMs: Number.isFinite(Number(summary.totalWallMs)) ? Number(summary.totalWallMs) : null,
+        engineProcessWallMs: Number.isFinite(Number(summary.engineProcessWallMs)) ? Number(summary.engineProcessWallMs) : null,
+        totalFfmpegExtractSeconds: Number.isFinite(Number(summary.totalFfmpegExtractSeconds)) ? Number(summary.totalFfmpegExtractSeconds) : null,
+        rtf: Number.isFinite(Number(summary.rtf)) ? Number(summary.rtf) : null,
+        maxPeakVramMb: Number.isFinite(Number(summary.maxPeakVramMb)) ? Number(summary.maxPeakVramMb) : null,
+        modelDiskMb: Number.isFinite(Number(summary.modelDiskMb)) ? Number(summary.modelDiskMb) : null,
+        engineVersion: summary.engineVersion ?? null,
+        warmupNote: summary.warmupNote ?? null,
+        wordTimestampSamples: Number.isFinite(Number(summary.wordTimestampSamples)) ? Number(summary.wordTimestampSamples) : null,
+      }
+    : null;
   engineReports[engine] = {
     engine,
+    label: engineLabel(engine),
+    engineSummary,
     available: perSample.some(item => item.status === 'transcribed'),
     perSample,
     cer: applicable.length ? {
@@ -425,20 +480,35 @@ for (const engine of engines) {
       sampleCount: applicable.length,
     } : { mean: null, max: null, totalErrors: null, totalReference: null, sampleCount: 0 },
     spurious: perSample.filter(item => !item.cer.applicable).reduce((sum, item) => sum + item.cer.spuriousRecognizedLength, 0),
+    spuriousSamples: perSample.filter(item => !item.cer.applicable && item.cer.spuriousRecognizedLength > 0)
+      .map(item => ({ sampleId: item.sampleId, chars: item.cer.spuriousRecognizedLength, text: item.hypothesisText })),
+    hallucinatedOnNoSpeech: perSample.filter(item => item.group !== 'C' && item.status === 'transcribed' && item.cer.spuriousRecognizedLength > 0)
+      .map(item => ({ sampleId: item.sampleId, chars: item.cer.spuriousRecognizedLength, text: item.hypothesisText })),
+    silentOnNoSpeech: perSample.filter(item => item.group !== 'C' && (item.status !== 'transcribed' || item.cer.spuriousRecognizedLength === 0))
+      .map(item => item.sampleId),
     domainMismatch: speechSamples.reduce((sum, item) => sum + item.domain.mismatchCount, 0),
     domainExpected: speechSamples.reduce((sum, item) => sum + item.domain.expectedCount, 0),
     digitMismatch: speechSamples.reduce((sum, item) => sum + item.digits.mismatchCount, 0),
     digitExpected: speechSamples.reduce((sum, item) => sum + item.digits.expectedCount, 0),
+    domainDetail: speechSamples.filter(item => item.domain.mismatchCount > 0)
+      .map(item => ({ sampleId: item.sampleId, missing: item.domain.expectedTerms.filter(term => !item.domain.matchedTerms.includes(term)) })),
+    digitDetail: speechSamples.filter(item => item.digits.mismatchCount > 0)
+      .map(item => ({ sampleId: item.sampleId, expected: item.digits.expectedDigits, recognized: item.digits.recognizedDigits })),
     sentenceHeadMaeUs: headErrors.length ? Math.round(headErrors.reduce((sum, value) => sum + Math.abs(value), 0) / headErrors.length) : null,
     sentenceTailMaeUs: tailErrors.length ? Math.round(tailErrors.reduce((sum, value) => sum + Math.abs(value), 0) / tailErrors.length) : null,
+    sentenceHeadSignedUs: headErrors.length ? Math.round(headErrors.reduce((sum, value) => sum + value, 0) / headErrors.length) : null,
+    sentenceTailSignedUs: tailErrors.length ? Math.round(tailErrors.reduce((sum, value) => sum + value, 0) / tailErrors.length) : null,
     sentenceHeadCount: headErrors.length,
     sentenceTailCount: tailErrors.length,
     command: aggregateCommandScores(perSample.map(item => item.commandScore)),
-    coldStartMsMax: Math.max(...perSample.map(item => item.coldStartMs).filter(Number.isFinite), Number.NaN),
-    perClipWallMsMax: Math.max(...perSample.map(item => item.wallMs).filter(Number.isFinite), Number.NaN),
+    coldStartMsMax: maxOf(perSample.map(item => item.coldStartMs)),
+    perClipWallMsMax: maxOf(perSample.map(item => item.wallMs)),
+    perClipWallMsMin: perSample.map(item => item.wallMs).filter(Number.isFinite).length
+      ? Math.min(...perSample.map(item => item.wallMs).filter(Number.isFinite)) : null,
     batchWallMs: perSample.reduce((sum, item) => sum + (Number.isFinite(item.wallMs) ? item.wallMs : 0), 0),
-    peakVramMbMax: Math.max(...perSample.map(item => item.peakVramMb).filter(Number.isFinite), Number.NaN),
-    modelDiskMbMax: Math.max(...perSample.map(item => item.modelDiskMb).filter(Number.isFinite), Number.NaN),
+    totalAudioSeconds: perSample.reduce((sum, item) => sum + (item.audioSeconds ?? 0), 0),
+    peakVramMbMax: maxOf(perSample.map(item => item.peakVramMb)),
+    modelDiskMbMax: maxOf(perSample.map(item => item.modelDiskMb)),
     wordTimestampSamples: perSample.filter(item => item.wordTimestampsAvailable).length,
     transcribedCount: perSample.filter(item => item.status === 'transcribed').length,
   };
@@ -497,14 +567,31 @@ const localAggregate = aggregateBoundary(localComparisons);
 const aiAggregate = aggregateBoundary(aiComparisons);
 
 // ── 9. 门槛 ────────────────────────────────────────────────────────────
+/** 只对有限值取极值；全缺时返回 null（绝不把 NaN 塞进 Math.max 把整批结果毒掉）。 */
+const maxOf = (values) => {
+  const finite = values.filter(value => Number.isFinite(value));
+  return finite.length ? Math.max(...finite) : null;
+};
+const minOf = (values) => {
+  const finite = values.filter(value => Number.isFinite(value));
+  return finite.length ? Math.min(...finite) : null;
+};
+
 const offlineReports = OFFLINE_ENGINES.map(engine => engineReports[engine]).filter(report => report?.available);
-const worstOfflineCer = offlineReports.length
-  ? Math.max(...offlineReports.map(report => (Number.isFinite(report.cer.max) ? report.cer.max : Number.NaN)))
-  : null;
+const worstOfflineCer = maxOf(offlineReports.map(report => report.cer.max));
 const onlineReport = engineReports['online-volc'];
 const onlineCer = Number.isFinite(onlineReport?.cer.max) ? onlineReport.cer.max : null;
-const relativeGain = Number.isFinite(onlineCer) && onlineCer > 0 && Number.isFinite(worstOfflineCer)
-  ? (onlineCer - worstOfflineCer) / onlineCer : null;
+/** 选型视角：离线里**最好**的那个引擎，才是会被真正采用、拿来和在线比的方案。 */
+const bestOfflineReport = offlineReports.length
+  ? offlineReports.reduce((best, report) => (Number.isFinite(report.cer.mean) && (!Number.isFinite(best.cer.mean) || report.cer.mean < best.cer.mean) ? report : best))
+  : null;
+const onlineCerMean = Number.isFinite(onlineReport?.cer.mean) ? onlineReport.cer.mean : null;
+// 门槛取「最优离线引擎」的相对改善：这回答的是「换成能选到的最好离线方案，比在线好多少」。
+const relativeGain = Number.isFinite(onlineCer) && onlineCer > 0 && Number.isFinite(bestOfflineReport?.cer.max)
+  ? (onlineCer - bestOfflineReport.cer.max) / onlineCer : null;
+// 同时留一份「最优引擎按平均字错率」的相对改善，供报告交叉核对。
+const relativeGainByMean = Number.isFinite(onlineCerMean) && onlineCerMean > 0 && Number.isFinite(bestOfflineReport?.cer.mean)
+  ? (onlineCerMean - bestOfflineReport.cer.mean) / onlineCerMean : null;
 const measuredEdgeErrors = [...localComparisons.filter(item => item.status === 'measured').flatMap(item => [item.inEdge.errorUs, item.outEdge.errorUs])].filter(Number.isFinite);
 const edgeStats = errorStats(measuredEdgeErrors);
 const aiEdgeErrors = [...aiComparisons.filter(item => item.status === 'measured').flatMap(item => [item.inEdge.errorUs, item.outEdge.errorUs])].filter(Number.isFinite);
@@ -512,19 +599,18 @@ const aiEdgeStats = errorStats(aiEdgeErrors);
 const reviewRate = localComparisons.length ? localComparisons.filter(item => item.confidence === 'review').length / localComparisons.length : null;
 
 const actuals = {
-  'asr.cer.offlineMax': Number.isFinite(worstOfflineCer) ? worstOfflineCer : null,
+  'asr.cer.offlineMax': worstOfflineCer,
   'asr.cer.online': onlineCer,
   'asr.cer.relativeGainOverOnline': relativeGain,
-  'asr.sentenceHeadTailMaeUs': Math.max(
-    ...offlineReports.map(report => Math.max(report.sentenceHeadMaeUs ?? 0, report.sentenceTailMaeUs ?? 0)), Number.NaN),
-  'asr.command.startHitRate': offlineReports.length ? Math.min(...offlineReports.map(report => report.command.startHitRate ?? Number.NaN)) : null,
-  'asr.command.endHitRate': offlineReports.length ? Math.min(...offlineReports.map(report => report.command.endHitRate ?? Number.NaN)) : null,
-  'asr.command.falsePositiveRate': offlineReports.length ? Math.max(...offlineReports.map(report => report.command.falsePositiveRate ?? Number.NaN)) : null,
-  'asr.coldStartMsMax': offlineReports.length ? Math.max(...offlineReports.map(report => report.coldStartMsMax), Number.NaN) : null,
-  'asr.perClipWallMsMax': offlineReports.length ? Math.max(...offlineReports.map(report => report.perClipWallMsMax), Number.NaN) : null,
-  'asr.batchWallMsMax': offlineReports.length ? Math.max(...offlineReports.map(report => report.batchWallMs), Number.NaN) : null,
-  'asr.peakVramMbMax': offlineReports.length ? Math.max(...offlineReports.map(report => report.peakVramMbMax), Number.NaN) : null,
-  'asr.modelDiskMbMax': offlineReports.length ? Math.max(...offlineReports.map(report => report.modelDiskMbMax), Number.NaN) : null,
+  'asr.sentenceHeadTailMaeUs': maxOf(offlineReports.map(report => maxOf([report.sentenceHeadMaeUs, report.sentenceTailMaeUs]))),
+  'asr.command.startHitRate': minOf(offlineReports.map(report => report.command.startHitRate)),
+  'asr.command.endHitRate': minOf(offlineReports.map(report => report.command.endHitRate)),
+  'asr.command.falsePositiveRate': maxOf(offlineReports.map(report => report.command.falsePositiveRate)),
+  'asr.coldStartMsMax': maxOf(offlineReports.map(report => report.coldStartMsMax)),
+  'asr.perClipWallMsMax': maxOf(offlineReports.map(report => report.perClipWallMsMax)),
+  'asr.batchWallMsMax': maxOf(offlineReports.map(report => report.batchWallMs)),
+  'asr.peakVramMbMax': maxOf(offlineReports.map(report => report.peakVramMbMax)),
+  'asr.modelDiskMbMax': maxOf(offlineReports.map(report => report.modelDiskMbMax)),
   'localBoundary.edgeMaeUs': edgeStats.maeUs,
   'localBoundary.edgeP90Us': edgeStats.p90AbsUs,
   'localBoundary.wrongDirectCount': localAggregate.wrongDirectCount,
@@ -544,19 +630,21 @@ log('阶段 8/8 · SRT 与报告');
 ensureDir(SRT_DIR);
 const srtIndex = [];
 for (const engine of engines) {
+  // 文件名用真实引擎目录名（qwen3-asr / fireredasr2 / online-volc），肉眼一看就知道是哪个方案。
+  const fileLabel = engine === 'online-volc' ? 'online-volc' : (engineNames[engine] ?? engine);
   for (const id of C_GROUP) {
     const view = hypothesisFor(engine)[id];
     const srt = srtForSample({
-      sampleId: id, engine,
+      sampleId: id, engine: fileLabel,
       words: view.words, text: view.text,
       wordTimestampsAvailable: view.wordTimestampsAvailable,
       reason: view.reason,
     });
     if (srt.content) {
-      const target = assertWritable(path.join(SRT_DIR, `${engine}-${id}.srt`));
+      const target = assertWritable(path.join(SRT_DIR, `${fileLabel}-${id}.srt`));
       fs.writeFileSync(target, srt.content, 'utf8');
     }
-    srtIndex.push(srt);
+    srtIndex.push({ ...srt, engineLabel: engineLabel(engine) });
   }
 }
 
@@ -570,10 +658,17 @@ const environmentSection = [
   `- ffprobe：${manifest.environment.ffprobe}`,
   `- 离线解释器：\`${offlinePython}\``,
   `- 离线引擎目录映射：${Object.entries(engineNames).map(([key, value]) => `\`${key}\` → \`${value ?? '未发现'}\``).join('、')}`,
+  ...engines.filter(engine => engine !== 'online-volc').map(engine => {
+    const summary = engineReports[engine].engineSummary;
+    return `- \`${engineNames[engine] ?? engine}\` 模型：${summary?.engineVersion ?? '未记录'}${summary?.alignerLabel ? `；对齐器 \`${summary.alignerLabel}\`` : ''}`;
+  }),
+  '- 离线结果来源：优先 `outputs/verification/01-offline-benchmark/raw/offline/<engine>/<编号>.json`，缺失时读共享目录 `I:\\offline-benchmark-results\\raw\\offline\\<engine>/`',
+  '- 离线约束：本轮只跑 0.6B 变体（1.7B 未测）；FireRedASR2 仅 AED 解码、不做标点恢复',
   `- 视觉模型（现行 AI 基线）：${aiModels.ok && aiModels.models?.length ? aiModels.models.map(model => `\`${model.id}\`/\`${model.model}\``).join('、') : `未配置（${aiModels.reason ?? '—'}）`}`,
   '- 隔离数据根：`CREATIVE_STUDIO_DATA_ROOT` 指向 `outputs/verification/01-offline-benchmark/work/ai-baseline-root`（生产 SQLite 的只读副本）',
   '- 原片目录：全程只读；本实验未复制、移动、改名或写入任何原片',
   '- 计分口径：字错率 =（插入 + 删除 + 替换）÷ 参考字数；token = 汉字逐字、拉丁字母串与数字串各 1 个；归一化复用生产 `speechContent`',
+  '- 数字口径：阿拉伯数字规范化数值；纯单字中文数字逐字映射（`一米五` = `1`+`5`），含量词单位的概数（`七八千`）保留字面；`千万别` 这类副词不算数字片段',
   '- 边界口径：有方向偏差 = 预测 − 人工；出点一律减 1 秒，入点仅在素材 0 秒边沿时加 1 秒（ADR-0009 第 4 条）',
 ].join('\n');
 
@@ -599,9 +694,119 @@ const manifestSection = [
   '> ADR-0009 的「真实视频流结束」用视频流时长，字错率与 ASR 词级时间校验用容器时长。',
 ].join('\n');
 
+function ms(value) {
+  return Number.isFinite(value) ? `${(value / 1000).toFixed(0)} ms` : '缺测';
+}
+
+function signedMs(value) {
+  return Number.isFinite(value) ? `${value >= 0 ? '+' : ''}${(value / 1000).toFixed(0)} ms` : '缺测';
+}
+
+/** 三方案总表：一眼能横向比的都是这里。 */
+function overviewTable() {
+  const rows = [
+    ['平均字错率（6 条正式口播）', ...engines.map(engine => (engineReports[engine].cer.mean == null ? '不适用' : formatRatio(engineReports[engine].cer.mean)))],
+    ['最差单条字错率', ...engines.map(engine => (engineReports[engine].cer.max == null ? '不适用' : formatRatio(engineReports[engine].cer.max)))],
+    ['总错误数 / 总参考字数', ...engines.map(engine => (engineReports[engine].cer.totalErrors == null ? '不适用' : `${engineReports[engine].cer.totalErrors} / ${engineReports[engine].cer.totalReference}`))],
+    ['专词差错 / 应出现', ...engines.map(engine => `${engineReports[engine].domainMismatch} / ${engineReports[engine].domainExpected}`)],
+    ['数字差错 / 应出现', ...engines.map(engine => `${engineReports[engine].digitMismatch} / ${engineReports[engine].digitExpected}`)],
+    ['无正式口播样本误识别字数', ...engines.map(engine => `${engineReports[engine].spurious}`)],
+    ['整句开口偏差 MAE', ...engines.map(engine => ms(engineReports[engine].sentenceHeadMaeUs))],
+    ['整句说完偏差 MAE', ...engines.map(engine => ms(engineReports[engine].sentenceTailMaeUs))],
+    ['开拍口令命中', ...engines.map(engine => `${engineReports[engine].command.startHitCount} / ${engineReports[engine].command.startCommandTruthCount}`)],
+    ['停拍口令命中', ...engines.map(engine => `${engineReports[engine].command.endHitCount} / ${engineReports[engine].command.endCommandTruthCount}`)],
+    ['无口令端误报', ...engines.map(engine => `${engineReports[engine].command.falsePositiveCount} / ${engineReports[engine].command.noCommandSideCount}`)],
+    ['字级时间可用样本', ...engines.map(engine => `${engineReports[engine].wordTimestampSamples} / 24`)],
+    ['冷启动（引擎级）', ...engines.map(engine => (engineReports[engine].engineSummary?.coldStartMs != null ? formatMs(engineReports[engine].engineSummary.coldStartMs) : ms(engineReports[engine].coldStartMsMax)))],
+    ['单条最慢 / 最快', ...engines.map(engine => (Number.isFinite(engineReports[engine].perClipWallMsMax)
+      ? `${formatMs(engineReports[engine].perClipWallMsMax)} / ${formatMs(engineReports[engine].perClipWallMsMin)}` : '缺测'))],
+    ['全批耗时（24 条）', ...engines.map(engine => formatMs(engineReports[engine].batchWallMs))],
+    ['RTF（实时率，越低越快）', ...engines.map(engine => (engineReports[engine].engineSummary?.rtf != null ? engineReports[engine].engineSummary.rtf.toFixed(3) : '未记录'))],
+    ['显存峰值', ...engines.map(engine => (Number.isFinite(engineReports[engine].peakVramMbMax) ? formatMiB(engineReports[engine].peakVramMbMax) : '缺测（云端不自报）'))],
+    ['模型硬盘占用', ...engines.map(engine => (Number.isFinite(engineReports[engine].modelDiskMbMax) ? formatMiB(engineReports[engine].modelDiskMbMax) : '不适用（云端）'))],
+  ];
+  return table(['指标', ...engines.map(engine => engineReports[engine].label)], rows);
+}
+
+/** 无正式口播素材上的自由转写：区分「确实有人声」与「几乎可以确定是凭空生成」。 */
+function hallucinationTable() {
+  const rows = [];
+  const enginesByKey = Object.fromEntries(engines.map(engine => [engine, engineReports[engine]]));
+  for (const engine of engines) {
+    const report = engineReports[engine];
+    const noisy = report.hallucinatedOnNoSpeech;
+    rows.push([
+      report.label,
+      `${noisy.length} / 18`,
+      noisy.length ? noisy.map(item => item.sampleId).join('、') : '无',
+      `${report.spurious}`,
+      noisy.slice(0, 3).map(item => `${item.sampleId}：「${item.text.slice(0, 24)}${item.text.length > 24 ? '…' : ''}」`).join('；') || '—',
+      `${report.command.falsePositiveCount} / ${report.command.noCommandSideCount}`,
+    ]);
+  }
+  // 只有某一家给出成句文本、其余两家都判无人声 → 幻觉嫌疑最高。
+  const suspect = [];
+  for (const engine of engines) {
+    const others = engines.filter(item => item !== engine);
+    const ids = enginesByKey[engine].hallucinatedOnNoSpeech
+      .map(item => item.sampleId)
+      .filter(id => others.every(other => !enginesByKey[other].hallucinatedOnNoSpeech.some(item => item.sampleId === id)));
+    if (ids.length) suspect.push([engineReports[engine].label, ids.join('、')]);
+  }
+  return {
+    table: table(['方案', '无正式口播样本中给出文本的条数', '涉及样本', '多出的总字数', '前 3 条转写片段', '无口令端误报'], rows),
+    suspect: suspect.length
+      ? table(['方案', '只有该方案给出成句文本的样本（其余方案判无人声）'], suspect)
+      : '（没有「只有一家给出文本」的样本）',
+  };
+}
+
+/** 插入字最多的样本：凭什么多出这些字，一眼能看见。 */
+function insertionTable() {
+  const rows = [];
+  for (const engine of engines) {
+    for (const item of engineReports[engine].perSample.filter(entry => entry.group === 'C' && entry.cer.insertions > 0)) {
+      rows.push([engineReports[engine].label, item.sampleId, item.cer.insertions, `「${item.hypothesisText.slice(0, 40)}${item.hypothesisText.length > 40 ? '…' : ''}」`]);
+    }
+  }
+  if (!rows.length) return '（三方案在 6 条口播上都几乎没有多出来的字）';
+  return table(['方案', '编号', '插入字数', '识别原文'], rows.sort((left, right) => right[2] - left[2]));
+}
+
+/** 口令逐条：只列「有真值口令」或「出现误报」的样本。 */
+function commandDetailTable() {
+  const rows = [];
+  for (const engine of engines) {
+    const report = engineReports[engine];
+    for (const item of report.perSample) {
+      const start = item.commandScore.details[0];
+      const end = item.commandScore.details[1];
+      const interesting = start.outcome === 'hit' || start.outcome === 'miss' || start.outcome === 'false_positive'
+        || end.outcome === 'hit' || end.outcome === 'miss' || end.outcome === 'false_positive';
+      if (!interesting) continue;
+      rows.push([
+        report.label, item.sampleId,
+        start.truthPointUs == null ? '无' : `${(start.truthPointUs / 1e6).toFixed(2)}s`,
+        start.detectedPointUs == null ? '—' : `${(start.detectedPointUs / 1e6).toFixed(2)}s`,
+        start.outcome,
+        end.truthPointUs == null ? '无' : `${(end.truthPointUs / 1e6).toFixed(2)}s`,
+        end.detectedPointUs == null ? '—' : `${(end.detectedPointUs / 1e6).toFixed(2)}s`,
+        end.outcome,
+      ]);
+    }
+  }
+  if (!rows.length) return '（本次没有任何口令命中或误报）';
+  return table(['方案', '编号', '开拍真值', '检出', '开拍结果', '停拍真值', '检出', '停拍结果'], rows);
+}
+
 function engineTableHtml(report) {
+  const summary = report.engineSummary;
   return [
-    `### ${report.engine}`,
+    `### ${report.label}`,
+    '',
+    summary
+      ? `引擎版本：\`${summary.engineVersion ?? '未记录'}\`${summary.alignerLabel ? `；对齐器：\`${summary.alignerLabel}\`` : ''}\n冷启动口径：${summary.coldStartDefinition ?? '未记录'}`
+      : '云端服务：不占用本机显存与磁盘，冷启动由服务端承担（本实验无法测量）。',
     '',
     table(
       ['指标', '实测值'],
@@ -613,24 +818,25 @@ function engineTableHtml(report) {
         ['无正式口播样本的误识别字数', `${report.spurious}`],
         ['专词差错 / 应出现专词', `${report.domainMismatch} / ${report.domainExpected}`],
         ['数字差错 / 应出现数字片段', `${report.digitMismatch} / ${report.digitExpected}`],
-        ['整句开口偏差 MAE', report.sentenceHeadMaeUs == null ? '缺测' : `${(report.sentenceHeadMaeUs / 1000).toFixed(0)} ms（${report.sentenceHeadCount} 条）`],
-        ['整句说完偏差 MAE', report.sentenceTailMaeUs == null ? '缺测' : `${(report.sentenceTailMaeUs / 1000).toFixed(0)} ms（${report.sentenceTailCount} 条）`],
+        ['整句开口偏差（有方向 / MAE）', report.sentenceHeadMaeUs == null ? '缺测' : `${signedMs(report.sentenceHeadSignedUs)} / ${ms(report.sentenceHeadMaeUs)}（${report.sentenceHeadCount} 条）`],
+        ['整句说完偏差（有方向 / MAE）', report.sentenceTailMaeUs == null ? '缺测' : `${signedMs(report.sentenceTailSignedUs)} / ${ms(report.sentenceTailMaeUs)}（${report.sentenceTailCount} 条）`],
         ['开拍口令命中', `${report.command.startHitCount} / ${report.command.startCommandTruthCount}`],
         ['停拍口令命中', `${report.command.endHitCount} / ${report.command.endCommandTruthCount}`],
         ['无口令端误报', `${report.command.falsePositiveCount} / ${report.command.noCommandSideCount}`],
         ['字级时间可用样本数', `${report.wordTimestampSamples} / 24`],
-        ['冷启动', Number.isFinite(report.coldStartMsMax) ? formatMs(report.coldStartMsMax) : '缺测'],
-        ['单条最慢', Number.isFinite(report.perClipWallMsMax) ? formatMs(report.perClipWallMsMax) : '缺测'],
+        ['冷启动', Number.isFinite(report.engineSummary?.coldStartMs) ? formatMs(report.engineSummary.coldStartMs) : (Number.isFinite(report.coldStartMsMax) ? formatMs(report.coldStartMsMax) : '缺测')],
+        ['单条最慢 / 最快', Number.isFinite(report.perClipWallMsMax) ? `${formatMs(report.perClipWallMsMax)} / ${formatMs(report.perClipWallMsMin)}` : '缺测'],
         ['全批合计', formatMs(report.batchWallMs)],
-        ['显存峰值', Number.isFinite(report.peakVramMbMax) ? formatMiB(report.peakVramMbMax) : '缺测'],
-        ['模型硬盘占用', Number.isFinite(report.modelDiskMbMax) ? formatMiB(report.modelDiskMbMax) : '缺测'],
+        ['RTF', Number.isFinite(report.engineSummary?.rtf) ? report.engineSummary.rtf.toFixed(3) : '未记录'],
+        ['显存峰值', Number.isFinite(report.peakVramMbMax) ? formatMiB(report.peakVramMbMax) : '不适用（云端）'],
+        ['模型硬盘占用', Number.isFinite(report.modelDiskMbMax) ? formatMiB(report.modelDiskMbMax) : '不适用（云端）'],
       ],
     ),
     '',
-    '**逐条字错率**',
+    '**逐条字错率（V01–V06）**',
     '',
     table(
-      ['编号', '状态', '参考字数', '错/插/删/替', '字错率', '专词差错', '数字差错', '开拍', '停拍', '耗时'],
+      ['编号', '状态', '参考字数', '错/插/删/替', '字错率', '专词差错', '数字差错', '开拍', '停拍', '耗时', '字级时间'],
       report.perSample.filter(item => item.group === 'C').map(item => [
         item.sampleId, item.status, item.cer.referenceLength,
         item.cer.unavailable ? '—' : `${item.cer.errors}/${item.cer.insertions}/${item.cer.deletions}/${item.cer.substitutions}`,
@@ -638,21 +844,102 @@ function engineTableHtml(report) {
         item.domain.mismatchCount, item.digits.mismatchCount,
         item.commandScore.details[0].outcome, item.commandScore.details[1].outcome,
         Number.isFinite(item.wallMs) ? formatMs(item.wallMs) : '—',
+        item.wordTimestampsAvailable ? '有' : '无',
       ]),
     ),
+    report.cer.mean == null ? '' : `转写对照（参考 = 计划台词）：${report.perSample.filter(item => item.group === 'C')
+      .map(item => `\n- **${item.sampleId}**：${item.hypothesisText ? `「${item.hypothesisText}」` : '（空）'}`).join('')}`,
   ].join('\n');
 }
 
+/** 专词 / 数字差错明细：逐条列出到底错在哪个词、哪个数字。 */
+function errorDetailTable() {
+  const rows = [];
+  for (const engine of engines) {
+    const report = engineReports[engine];
+    for (const item of report.digitDetail) {
+      rows.push([report.label, item.sampleId, '数字', item.expected.join('、'), item.recognized.join('、') || '（无）']);
+    }
+    for (const item of report.domainDetail) {
+      rows.push([report.label, item.sampleId, '专词', item.missing.join('、'), '（漏识别）']);
+    }
+  }
+  if (!rows.length) return '（三方案在 6 条口播上都没有专词或数字差错）';
+  return table(['方案', '编号', '类型', '应出现', '实际识别'], rows);
+}
+
+const hallucinationByEngine = hallucinationTable();
+
 const asrSection = [
-  '> 参考文本：草案模式下优先使用工单表列**计划口播台词**（拍摄资料），不是剪辑师听写的实际原声。',
-  '> 因此下面的字错率是「相对计划台词」的偏差，包含了「实际拍摄改了词」的可能，只能作为量级参考。',
+  '> 参考文本：草案模式下用**工单表列计划口播台词**（拍摄资料），不是剪辑师听写的实际原声。',
+  '> 因此下面的字错率是「相对计划台词」的偏差，包含「实际拍摄改了词」与「计划台词本身不是逐字稿」两种噪声，只能看量级与相对排序。',
   '',
-  '> **整句头尾偏差在草案模式下是构造性的 0**：草案的 `sentenceStartUs` / `sentenceEndUs` 直接取自在线 ASR 词级时间，',
-  '> 所以「在线方案整句开口/说完偏差 = 0 ms」证明的是标注来源，不是准确度。必须由剪辑师手工标头尾后重跑才有意义。',
+  '> **口令真值同样是构造性的**：草案的 `startCommand` / `endCommand` 直接取自**在线 ASR** 的检出结果，',
+  '> 所以「在线开拍命中 10/10、停拍 7/7」证明的是标注来源，不是识别准确度。离线的 4/10、0/10 才是真实对照关系。',
+  '> **整句头尾偏差对在线方案是构造性 0**：草案的整句头尾时间也取自在线 ASR 词级时间。',
   '',
   '> 方案不可用（缺测 / 引擎未跑 / 无人声）时，字错率记「不适用」而**不是 100%** —— 没有输出不等于全错。',
   '',
+  '**三方案横向对照**',
+  '',
+  overviewTable(),
+  '',
+  '> RTF = 识别总耗时 ÷ 音频总秒数（并行子代理在 `_summary.json` 里给出，口径为「进程内首次加载只量一次，其后全部复用」）。',
+  '> 在线方案的 RTF 未单独记录；它的 `wallMs` 含 16 kHz wav 抽取，不能直接与离线 RTF 比较。',
+  '',
+  '**离线 vs 在线的相对改善（两种口径，别只看一个数）**',
+  '',
+  table(
+    ['口径', '在线', '离线最优', '相对改善'],
+    [
+      ['最差单条字错率', onlineCer == null ? '缺测' : formatRatio(onlineCer),
+        bestOfflineReport?.cer.max == null ? '缺测' : `${formatRatio(bestOfflineReport.cer.max)}（${bestOfflineReport.label}）`,
+        relativeGain == null ? '无法计算' : formatRatio(relativeGain)],
+      ['平均字错率', onlineCerMean == null ? '缺测' : formatRatio(onlineCerMean),
+        bestOfflineReport?.cer.mean == null ? '缺测' : `${formatRatio(bestOfflineReport.cer.mean)}（${bestOfflineReport.label}）`,
+        relativeGainByMean == null ? '无法计算' : formatRatio(relativeGainByMean)],
+      ['各离线引擎最差平均字错率', onlineCerMean == null ? '缺测' : formatRatio(onlineCerMean),
+        worstOfflineCer == null ? '缺测' : formatRatio(worstOfflineCer),
+        (Number.isFinite(onlineCerMean) && onlineCerMean > 0 && Number.isFinite(worstOfflineCer))
+          ? formatRatio((onlineCerMean - worstOfflineCer) / onlineCerMean) : '无法计算'],
+    ],
+  ),
+  '',
+  `> 门槛 \`asr.cer.relativeGainOverOnline\` 用的是「最差单条字错率 + 离线最优引擎」这一行：${relativeGain == null ? '本次无法计算' : formatRatio(relativeGain)}。`,
+  `> 注意「离线最优」是 **${bestOfflineReport?.label ?? '缺测'}**；换成另一个引擎结论会完全不同，选型时必须分开看。`,
+  '',
+  '**专词与数字差错明细**',
+  '',
+  errorDetailTable(),
+  '',
   ...engines.map(engine => engineTableHtml(engineReports[engine])),
+  '',
+  '### 无正式口播素材上的自由转写与口令误报（本工单验收重点）',
+  '',
+  '18 条 A/B 组素材**没有对着镜头念的正式口播**，但不等于完全没有人声（现场对话、动作口气、环境音都在）。',
+  '所以「给出文本」本身不必然错，但会带来两个真实风险：',
+  '',
+  '1. 若口播身份被误判，这些词级时间会被拿去定有效片段边界；',
+  '2. 若文本恰好命中口令词表，就变成「无口令端误报」，直接破坏 ADR-0009 第 3 条的取段。',
+  '',
+  '下表把两件事分开看：给文本的条数 / 多出的字数，以及真正会伤到边界的误报数。',
+  '',
+  hallucinationByEngine.table,
+  '',
+  '**幻觉嫌疑最高的样本**（只有这一家给出成句文本，另两家都判无人声）',
+  '',
+  hallucinationByEngine.suspect,
+  '',
+  '**口令逐条对照（只列有真值或有误报的样本）**',
+  '',
+  commandDetailTable(),
+  '',
+  '> 读法：FireRed 的转写没有标点（AED-only，不做标点恢复），而生产口令判定要求「孤立成句且有词级时间」，',
+  '> 因此即使它把「三二一走」听对了，也几乎无法被判成一条完整口令 —— 这是系统性漏检，不是随机误差。',
+  '',
+  '**口播样本上的插入字（凭空多出来的词）**',
+  '',
+  insertionTable(),
   '',
   '**字幕文件（V01–V06，可直接挂片核对嘴型）**',
   '',
@@ -660,6 +947,10 @@ const asrSection = [
     ['方案', '样本', '状态', '行数', '说明'],
     srtIndex.map(item => [item.engine, item.sampleId, item.status, item.cueCount, item.reason ?? '已生成']),
   ),
+  '',
+  '> 字幕一律用各方案**自己的字级时间**，不伪造均分时间轴。没有字级时间的方案或样本记',
+  '> `missing_word_timestamps` 并写明原因；FireRedASR2 的 G01/G02/P08 因模型无文本输出而没有',
+  '> 字级时间（这 3 条不在 V01–V06 范围，已在第 4 节缺测清单点名）。',
 ].join('\n');
 
 const localSection = [
@@ -784,12 +1075,14 @@ const report = renderTemplate(loadTemplate(), {
   FINAL_VERDICT: `> **最终结论：待人工验收。** 本报告不替剪辑师签字${frozen ? '' : '；本次为草案标注运行，结论不可用于上线判定'}。`,
   SUMMARY: [
     `- 样本覆盖：${manifest.totals.presentCount}/${manifest.totals.sampleCount} 条（缺 ${manifest.totals.missing.length} 条）。`,
-    `- 在线识别：${onlineReport?.available ? `可用，平均字错率 ${formatRatio(onlineReport.cer.mean)}` : '缺测'}。`,
-    `- 离线识别：${offlineReports.length ? offlineReports.map(report => `\`${report.engine}\` 平均字错率 ${formatRatio(report.cer.mean)}、最慢 ${formatMs(report.perClipWallMsMax)}`).join('；') : '全部缺测'}。`,
+    `- 三方案平均字错率（6 条正式口播，参考 = 计划台词）：${engines.map(engine => `${engineReports[engine].label} **${engineReports[engine].cer.mean == null ? '不适用' : formatRatio(engineReports[engine].cer.mean)}**`).join(' · ')}。`,
+    `- 相对在线改善：${relativeGain == null ? '无法计算（缺测）' : `${formatRatio(relativeGain)}（离线最优相对在线）`}。`,
+    `- 口令（草案真值来自在线 ASR，在线的 100% 是构造性）：${engines.map(engine => `${engineReports[engine].label} 开拍 ${engineReports[engine].command.startHitCount}/${engineReports[engine].command.startCommandTruthCount}、停拍 ${engineReports[engine].command.endHitCount}/${engineReports[engine].command.endCommandTruthCount}、误报 ${engineReports[engine].command.falsePositiveCount}/${engineReports[engine].command.noCommandSideCount}`).join('；')}。`,
+    `- 无正式口播素材上给出文本（自由转写）：${engines.map(engine => `${engineReports[engine].label} ${engineReports[engine].hallucinatedOnNoSpeech.length}/18 条、共 ${engineReports[engine].spurious} 字、口令误报 ${engineReports[engine].command.falsePositiveCount}`).join('；')}。`,
     `- 本机边界：${localAggregate.measuredCount === 0 ? '24 条全部给出绝对时间码，但人工端点未定，误差无法计算（不等于零误差）' : `平均绝对误差 ${formatSeconds(edgeStats.maeUs)}、P90 ${formatSeconds(edgeStats.p90AbsUs)}、错误直出 ${localAggregate.wrongDirectCount} 条、转交复核 ${localAggregate.reviewRequiredCount} 条`}。`,
     `- 本机置信度分级：高置信度直出 ${localComparisons.filter(item => item.confidence === 'high').length} 条、疑难需复核 ${localComparisons.filter(item => item.confidence === 'review').length} 条。`,
-    `- 现行 AI 边界基线：${aiComparisons.length ? `${aiComparisons.length} 条有结果` : '缺测'}。`,
-    `- 门槛：通过 ${evaluated.counts[VERDICT.PASS] ?? 0}、未通过 ${evaluated.counts[VERDICT.FAIL] ?? 0}、证据不足 ${evaluated.counts[VERDICT.INSUFFICIENT] ?? 0}、待定 ${evaluated.counts[VERDICT.PENDING] ?? 0}；机械状态 \`${evaluated.status}\`。`,
+    `- 现行 AI 边界基线：${aiComparisons.length ? `${aiComparisons.length} 条有结果` : '缺测'}（人工端点未定，同样只能并排时间码）。`,
+    `- 门槛：通过 ${evaluated.counts[VERDICT.PASS] ?? 0}、未通过 ${evaluated.counts[VERDICT.FAIL] ?? 0}、证据不足 ${evaluated.counts[VERDICT.INSUFFICIENT] ?? 0}、待定 ${evaluated.counts[VERDICT.PENDING] ?? 0}；机械状态 \`${evaluated.status}\`；解锁 07 = **${evaluated.unlock07 ? '是' : '否'}**。`,
     `- 缺测项：${missing.length} 条（详见第 4 节）。`,
   ].join('\n'),
   ENVIRONMENT: environmentSection,
@@ -798,7 +1091,32 @@ const report = renderTemplate(loadTemplate(), {
   ASR: asrSection,
   LOCAL_BOUNDARY: localSection,
   AI_BASELINE: aiSection,
-  THRESHOLDS: renderThresholdTable(evaluated),
+  THRESHOLDS: [
+    '**本轮离线引擎接入后，门槛的证据状态**',
+    '',
+    table(
+      ['状态', '门槛数', '门槛'],
+      [
+        ['已取到实测值（只差冻结）', evaluated.results.filter(item => item.actual != null).length,
+          evaluated.results.filter(item => item.actual != null).map(item => item.label).join('、') || '—'],
+        ['仍然缺测（无法判定）', evaluated.results.filter(item => item.actual == null).length,
+          evaluated.results.filter(item => item.actual == null).map(item => item.label).join('、') || '—'],
+      ],
+    ),
+    '',
+    '> 注意：「已取到实测值」**不等于**「通过」。18 项门槛的 `status` 全是 `pending`，',
+    '> 所以机械判定一律是「待定」；表中的「参考判定」只是按预设值算给人看的，不构成上线依据。',
+    '',
+    '> **仍然只能判「证据不足」的三项**都与人工边界有关（逐端 MAE、P90、本机相对 AI 的 MAE 差）：',
+    '> 草案标注没有逐端人工有效片段，`measuredCount = 0`，本机与现行 AI 的误差都无法计算。',
+    '> 这三项必须等剪辑师看片标注并 `freeze.mjs --confirm-human` 冻结后才会变成可判定。',
+    '',
+    '> **所有「相对人工答案」的门槛**（字错率绝对值、整句头尾偏差、口令命中率、边界误差）在草案模式下',
+    '> 即使有实测值也不能判通过：参考文本是计划台词、口令真值取自在线 ASR、整句头尾取自在线 ASR，',
+    '> 都还不是人工冻结的答案。',
+    '',
+    renderThresholdTable(evaluated),
+  ].join('\n'),
   BADCASES: badcaseSection,
   CHECKLIST: renderChecklistTable(SAMPLE_IDS),
   REPRODUCE: [

@@ -34,20 +34,30 @@ export function tokensOf(text) {
 
 const CHINESE_DIGITS = new Set([...'零〇一二两三四五六七八九十百千万亿']);
 
-/** 中文数字串（含概数）与阿拉伯数字串。概数（「七八千」）不做数值化，只做字面比较。 */
+/**
+ * 数字片段（中文数字串 + 阿拉伯数字串）。
+ *
+ * 口径（写进报告，必须与「数字差错」同源）：
+ * - 阿拉伯数字去千分位并规范化数值（`1,234` → `1234`）；
+ * - 纯单字中文数字逐字映射成阿拉伯数字（`一米五` → `1`、`5`），
+ *   这样「计划写 1米5、识别输出 一米五」不会被当成数字差错；
+ * - 含量词单位的串（`七八千`、`一百零五`）保留字面，不做数值化 —— 概数猜成 78000 只会制造假差错；
+ * - 紧跟「别 / 不」的量词串（`千万别`）是副词，不算数字片段。
+ */
 export function digitSpans(text) {
   const normalized = normalizeText(text);
   const spans = [];
   const pattern = /[\p{N}]+(?:[.,][\p{N}]+)*%?|[零〇一二两三四五六七八九十百千万亿]+/gu;
   for (const match of normalized.matchAll(pattern)) {
     const raw = match[0];
+    const index = match.index ?? 0;
     const arabic = /^[\p{N}]/u.test(raw);
+    if (!arabic && ADVERB_UNIT.test(raw) && /[别不]/u.test(normalized.charAt(index + raw.length))) continue;
     spans.push({
       text: raw,
-      index: match.index ?? 0,
+      index,
       kind: arabic ? 'arabic' : 'chinese',
-      /** 阿拉伯数字去千分位和多余前导零后的规范字面；中文概数保留原字面。 */
-      canonical: arabic ? canonicalArabic(raw) : raw,
+      canonical: arabic ? canonicalArabic(raw) : canonicalChinese(raw),
     });
   }
   return spans;
@@ -60,6 +70,28 @@ function canonicalArabic(raw) {
   const value = Number(plain);
   const text = Number.isFinite(value) ? String(value) : plain;
   return percent ? `${text}%` : text;
+}
+
+/** 单个中文数字字符 → 阿拉伯数字（用于消除「一米五 / 1米5」这种书写形式差异）。 */
+const SINGLE_CHINESE_DIGIT = Object.freeze({
+  零: '0', 〇: '0', 一: '1', 二: '2', 两: '2', 三: '3', 四: '4',
+  五: '5', 六: '6', 七: '7', 八: '8', 九: '9',
+});
+/** 数量单位；含这些字符的串按「量词串」保留字面，不做逐字映射。 */
+const CHINESE_UNIT = /[十百千万亿]/u;
+/** 「千万别 / 万不要」这类是副词，不是数量，不能算数字片段。 */
+const ADVERB_UNIT = /^[十百千万亿]+$/u;
+
+/**
+ * 中文数字串的规范字面：
+ * - 纯单字数字串（「一五八」）逐字映射成阿拉伯数字，消除「1米5 vs 一米五」；
+ * - 含量词单位的串（「七八千」「一百零五」）保留原字面 —— 概数不做数值化，避免把「七八千」猜成 78000。
+ */
+function canonicalChinese(raw) {
+  if (CHINESE_UNIT.test(raw)) return raw;
+  let out = '';
+  for (const char of raw) out += SINGLE_CHINESE_DIGIT[char] ?? char;
+  return out;
 }
 
 /** 中文数字字符集里的字符（用于判断一个 token 是否属于数字）。 */
