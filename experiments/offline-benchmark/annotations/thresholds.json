@@ -234,7 +234,7 @@
     {
       "id": "local_boundary_batch_wall_ms",
       "label": "本机边界全批耗时（24 条）",
-      "metric": "localBoundary.batchWallMsMax",
+      "metric": "localBoundary.batchWallMsTotal",
       "comparator": "lte",
       "unit": "ms",
       "preset": 300000,

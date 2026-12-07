@@ -13,7 +13,7 @@
 | Python | `C:\Users\12089\AppData\Local\Programs\Python\Python312\python.exe`（3.12.10，无预装 torch） |
 | venv | `I:\asr-bench-venv`（仓库外） |
 | 模型权重 | `I:\asr-bench-models\`（仓库外，不提交） |
-| 结果目录 | `I:\offline-benchmark-results\raw\offline\<engine>\`（仓库外，共享给上层实验台） |
+| 结果目录 | `I:\offline-benchmark-results\raw\offline\<engine>\`（仓库外，共享给上层实验台；可用 `ASR_BENCH_RESULT_ROOT` 覆盖） |
 | ffmpeg | `I:\实拍混剪工作台-PUIKIN\node_modules\ffmpeg-static\ffmpeg.exe` |
 | 实测带宽 | 约 1.0–1.2 MB/s（多线程聚合；pypi / HF / pytorch 官方源 / 阿里云镜像都一样），`files.pythonhosted.org` 只有 ~0.7 KB/s，HF 直连不通，必须走 `hf-mirror.com` 或本地代理 |
 
@@ -140,6 +140,10 @@ I:\offline-benchmark-results\raw\offline\fireredasr2\<G01..V06>.json
 I:\offline-benchmark-results\raw\offline\fireredasr2\_summary.json
 I:\offline-benchmark-results\raw\offline\_logs\<engine>.log     # 每个引擎一次进程的完整 stdout/stderr
 ```
+
+> 结果根默认 `I:\offline-benchmark-results`，可用环境变量 `ASR_BENCH_RESULT_ROOT` 覆盖；
+> 上层实验台读取共享结果用 `OFFLINE_BENCHMARK_SHARED_DIR`、找解释器用 `OFFLINE_BENCHMARK_PYTHON`。
+> 三者都是「环境变量优先，默认值不变」。
 
 单条失败不会中断整批：写 `<编号>.error.json`（含 stage 与错误原文），并在 `_summary.json.failures` 留档。
 

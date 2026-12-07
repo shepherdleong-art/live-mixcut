@@ -26,8 +26,11 @@ export const BADCASE_DIR = path.join(OUTPUT_DIR, 'badcases');
 /**
  * 并行子代理（离线模型实现方）写入的共享结果目录。
  * 编排脚本按「自己的 outputs 优先，缺失则读共享目录」复用，避免重复跑模型。
+ * 可用 `OFFLINE_BENCHMARK_SHARED_DIR` 覆盖；默认值与历史约定保持一致。
  */
-export const SHARED_OFFLINE_DIR = path.join('I:\\', 'offline-benchmark-results', 'raw', 'offline');
+export const SHARED_OFFLINE_DIR = process.env.OFFLINE_BENCHMARK_SHARED_DIR
+  ? path.resolve(process.env.OFFLINE_BENCHMARK_SHARED_DIR)
+  : path.join('I:\\', 'offline-benchmark-results', 'raw', 'offline');
 
 /** 只读素材根目录。任何写入都必须被 `assertWritable` 拒绝。 */
 export const READ_ONLY_SOURCE_ROOTS = Object.freeze([
@@ -38,8 +41,10 @@ export const READ_ONLY_SOURCE_ROOTS = Object.freeze([
 export const FFMPEG = ffmpegStatic;
 export const FFPROBE = ffprobeStatic.path;
 
-/** 离线 ASR 默认解释器；可用 `--offline-python` 覆盖。 */
-export const DEFAULT_OFFLINE_PYTHON = 'I:\\asr-bench-venv\\Scripts\\python.exe';
+/** 离线 ASR 默认解释器；可用 `--offline-python` 或 `OFFLINE_BENCHMARK_PYTHON` 覆盖。 */
+export const DEFAULT_OFFLINE_PYTHON = process.env.OFFLINE_BENCHMARK_PYTHON
+  ? path.resolve(process.env.OFFLINE_BENCHMARK_PYTHON)
+  : 'I:\\asr-bench-venv\\Scripts\\python.exe';
 
 /** 生产配置（只读）。密钥只从环境变量读，绝不写进任何提交物或日志。 */
 export const PRODUCTION_ENV_LOCAL = path.join(

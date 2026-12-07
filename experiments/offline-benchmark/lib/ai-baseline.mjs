@@ -5,9 +5,14 @@
  * `material-visual-boundary/1`）在按 provider 配置访问公司供应商时，会经过
  * `@/lib/db`（SQLite）与无扩展名相对导入，并且要求「受控媒体传输」（COS）已配置。
  * 因此这里：
- *   1. 复制生产 SQLite 到**隔离数据根**（源只读），并注入 `.env.local` 的键名白名单；
+ *   1. 对生产 SQLite 执行 `VACUUM INTO`，在**隔离数据根**生成一致快照（源只读，不复制
+ *      `-wal`/`-shm`），并注入 `.env.local` 的键名白名单；
  *   2. 用 `alias-hook.mjs` 补上 `@/` 与无扩展名解析；
  *   3. 每条样本起一个子进程，带时间盒；失败只记缺测，绝不中断整批。
+ *
+ * 数据根隔离纪律：子进程的 `LIVE_MIXCUT_DATA_ROOT` 与 `CREATIVE_STUDIO_DATA_ROOT` **同时**
+ * 指向隔离目录。生产 `lib/data-root.ts` 的优先级是 `LIVE_MIXCUT_DATA_ROOT` 在前，只设后者时
+ * 父环境一旦带有前者，生产代码会解析回真实数据根，实验就可能写生产库。
  *
  * 从首轮联合边界到「可交付范围」的确定性偏移与 ADR-0009 一致：
  * 出点一律减 1 秒；入点落在素材 0 秒边沿时加 1 秒，否则直接采用。
@@ -16,6 +21,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import Database from 'better-sqlite3';
 import {
   EXPERIMENT_DIR, PRODUCTION_CONFIG_YAML, WORK_DIR, RAW_AI_BOUNDARY_DIR,
 } from './paths.mjs';
@@ -33,18 +39,42 @@ export const PRODUCTION_DATA_DIR = path.join(
   process.env.APPDATA ?? '', 'LiveMixcut', 'data',
 );
 
-/** 隔离数据根：复制生产 SQLite，绝不写生产。 */
+/**
+ * 隔离数据根：用 SQLite 官方一致快照，绝不写生产。
+ *
+ * 直接 `copyFileSync` 主库 + `-wal` + `-shm` 得到的是不一致快照（`-shm` 是共享内存索引，
+ * 复制它没有意义；`-wal` 与主库页可能来自不同时刻）。`VACUUM INTO` 会读一份一致读事务内的
+ * 全部已提交页（含 WAL 内容）并写成新的独立数据库，产物本身不带 `-wal`/`-shm`。
+ *
+ * @returns {{ root: string, dataDir: string, sourceDb: string, snapshotMethod: 'vacuum_into' | 'missing_source', snapshotBytes: number | null }}
+ */
 export function isolatedDataRoot() {
   const root = path.join(WORK_DIR, 'ai-baseline-root');
   const dataDir = path.join(root, 'data');
   fs.mkdirSync(dataDir, { recursive: true });
-  for (const name of ['workbench.db', 'workbench.db-shm', 'workbench.db-wal']) {
-    const source = path.join(PRODUCTION_DATA_DIR, name);
-    const target = path.join(dataDir, name);
-    if (!fs.existsSync(source)) continue;
-    fs.copyFileSync(source, target);
+  const sourceDb = path.join(PRODUCTION_DATA_DIR, 'workbench.db');
+  const target = path.join(dataDir, 'workbench.db');
+  // 旧版产物可能带着复制来的 -wal/-shm；先全部清掉，避免旧快照被误当成本轮快照。
+  for (const name of ['workbench.db', 'workbench.db-wal', 'workbench.db-shm']) {
+    fs.rmSync(path.join(dataDir, name), { force: true });
   }
-  return root;
+  if (!fs.existsSync(sourceDb)) {
+    return { root, dataDir, sourceDb, snapshotMethod: 'missing_source', snapshotBytes: null };
+  }
+  const db = new Database(sourceDb, { readonly: true, fileMustExist: true });
+  try {
+    // 参数绑定而不是拼 SQL：目录里出现单引号也不会破坏语句。
+    db.prepare('VACUUM INTO ?').run(target);
+  } finally {
+    db.close();
+  }
+  return {
+    root,
+    dataDir,
+    sourceDb,
+    snapshotMethod: 'vacuum_into',
+    snapshotBytes: fs.statSync(target).size,
+  };
 }
 
 export function aiBaselinePath(sampleId) {
@@ -130,6 +160,8 @@ export async function runAiBaselineSample(input) {
     windowsHide: true,
     env: {
       ...process.env,
+      // 生产代码优先读 LIVE_MIXCUT_DATA_ROOT；两个都设，父环境带了哪个都指向隔离目录。
+      LIVE_MIXCUT_DATA_ROOT: input.dataRoot,
       CREATIVE_STUDIO_DATA_ROOT: input.dataRoot,
       OFFLINE_BENCHMARK_AI_TIMEBOX_MS: String(timeboxMs),
     },
@@ -197,19 +229,26 @@ export async function runAiBaselineSample(input) {
   return { ok: Boolean(payload.ok), status: payload.status ?? 'unknown', payload: enriched };
 }
 
-/** 探测是否有已配置且支持画面理解的模型（只读）。 */
+/** 探测是否有已配置且支持画面理解的模型（只读），并回报生产代码实际解析到的数据根。 */
 export function probeVisionModels(dataRoot) {
+  const dataRootModule = pathToFileURL(path.join(EXPERIMENT_DIR, '..', '..', 'lib', 'data-root.ts')).href;
   const script = `
+import { dataRoot } from ${JSON.stringify(dataRootModule)};
 import { listVideoContentModels } from ${JSON.stringify(pathToFileURL(path.join(EXPERIMENT_DIR, '..', '..', 'lib', 'media-core', 'adapters', 'video-analysis.ts')).href)};
-try { console.log(JSON.stringify({ ok: true, models: await listVideoContentModels() })); }
-catch (error) { console.log(JSON.stringify({ ok: false, reason: error?.message ?? String(error) })); }
+const resolvedDataRoot = dataRoot();
+try { console.log(JSON.stringify({ ok: true, models: await listVideoContentModels(), resolvedDataRoot })); }
+catch (error) { console.log(JSON.stringify({ ok: false, reason: error?.message ?? String(error), resolvedDataRoot })); }
 `;
   const run = spawnSync(process.execPath, ['--import', pathToFileURL(ALIAS_HOOK).href, '--input-type=module', '-e', script], {
     encoding: 'utf8',
     maxBuffer: 8 * 1024 * 1024,
     windowsHide: true,
     timeout: 120_000,
-    env: { ...process.env, CREATIVE_STUDIO_DATA_ROOT: dataRoot },
+    env: {
+      ...process.env,
+      LIVE_MIXCUT_DATA_ROOT: dataRoot,
+      CREATIVE_STUDIO_DATA_ROOT: dataRoot,
+    },
   });
   const line = `${run.stdout ?? ''}`.split('\n').reverse().find(item => item.trim().startsWith('{'));
   if (!line) return { ok: false, reason: `模型探测未返回 JSON（退出码 ${run.status}）` };

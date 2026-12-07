@@ -8,6 +8,8 @@
     I:\\offline-benchmark-results\\raw\\offline\\<engine>\\<样本编号>.json
     I:\\offline-benchmark-results\\raw\\offline\\<engine>\\_summary.json
 
+结果根可用环境变量 `ASR_BENCH_RESULT_ROOT` 覆盖（默认 `I:\\offline-benchmark-results`）。
+
 单条失败不中断整批：写 <样本编号>.error.json + 失败原因，继续下一条。
 
 用法（venv python）：
@@ -29,7 +31,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_SAMPLES = HERE / "samples.json"
-RESULT_ROOT = Path(os.environ.get("ASR_BENCH_RESULT_ROOT", r"I:\offline-benchmark-results"))
+DEFAULT_RESULT_ROOT = r"I:\offline-benchmark-results"
+# 环境变量优先，默认值保持不变；上层实验台可用同一个变量把结果指到别的盘。
+RESULT_ROOT = Path(os.environ.get("ASR_BENCH_RESULT_ROOT", DEFAULT_RESULT_ROOT))
 RUN_ASR = HERE / "run_asr.py"
 
 DEFAULT_FFMPEG = r"I:\实拍混剪工作台-PUIKIN\node_modules\ffmpeg-static\ffmpeg.exe"

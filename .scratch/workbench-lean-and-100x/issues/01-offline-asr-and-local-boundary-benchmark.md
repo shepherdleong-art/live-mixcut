@@ -74,99 +74,36 @@ Blocked by: 无（可立即开始；独立实验，不改动现行生产主流�
 
 ## Comments
 
-### 2026-12-07 实施记录
+### 2026-12-07 实施记录（修订版：离线引擎接入后）
 
-实施提交：`1a36c9f`（分支 `t01/offline-benchmark`，基线 `80b65a2`，未 push）。
+> 本节替代此前停在第一轮的记录。第一轮写的「离线两引擎 24 条全部缺测」「`offline/run_asr.py` 不存在」「门槛 18 项」已被后续实测推翻；以下按仓库文件与重跑报告的事实重写，不再保留旧的缺测结论。
+
+实施分支：`t06-fix/rev-r4`（基线 `integration/workbench-lean-and-100x` tip，未 push）。
 产物目录：`outputs/verification/01-offline-benchmark/`（gitignore，不进版本库）。
 代码：`experiments/offline-benchmark/`（README 有完整口径与复现命令）。
 
-#### 跑了什么
+#### 1. 跑了什么
 
 | 阶段 | 状态 | 真实数字 |
 | --- | --- | --- |
 | 24 条清单（ffprobe 实测） | 24/24 存在 | 表列 204.25 秒，实测 **204.251 秒**，最大单条偏差 0.003 秒 |
-| 现行在线识别（火山 SeedASR） | 17/24 有字级时间 | 见下 |
-| 离线识别 A（含字级对齐） | **24 条全部缺测** | 契约脚本 `offline/run_asr.py` 尚未落地 |
-| FireRedASR2 | **24 条全部缺测** | 同上 |
-| 本机有效片段检测 | 24/24 出范围 | 见下 |
-| 现行辅助 AI 边界基线 | 23/24 有结果 | 整批 778.52 秒；V03 上游 HTTP 400 |
-| 门槛判定 | 18 项全部「待定」 | 机械状态 `pending_threshold_freeze`，解锁 07 = **否** |
+| 现行在线识别（火山 SeedASR） | 17/24 有字级时间 | 7 条 `no_speech` |
+| 离线 qwen3-asr-0.6B + Qwen3-ForcedAligner-0.6B | **24/24 跑通** | 字级时间 24/24；冷启动 **13 695 ms**；显存 **3 439 MB**；磁盘 **3 548 MB** |
+| 离线 FireRedASR2-AED | **24/24 进程成功** | 字级时间 21/24（G01/G02/P08 无文本）；冷启动 **19 787 ms**；显存 **4 826 MB**；磁盘 **4 513 MB** |
+| 本机有效片段检测 | 24/24 出范围 | 高置信度直出 15 条、疑难需复核 9 条；本机边界计算 56 ms |
+| 现行辅助 AI 边界基线 | 23/24 有结果 | 成功 23 条累计 **751.71 秒**（含 V03 失败尝试共 778.52 秒）；V03 上游 HTTP 400 |
+| 门槛判定 | **18 项全部 `pending`** | 机械状态 `pending_threshold_freeze`，解锁 07 = **否** |
 
-#### 在线识别（火山 SeedASR，6 条正式口播）
+> 门槛项数按仓库实际文件 `annotations/thresholds.json` 的 `items.length` 记为 **18**。本轮复核没有发现第 19 项（复核命令见第 6 节），门槛内容也未增删。
 
-- 平均字错率 **26.61%**，最差单条 **68.42%**（V05），总错误 32 / 参考 120 字。
-- 专词差错 **0 / 20**；数字差错 **4 / 11**（V05「1米5 / 1米8」最集中）。
-- 无正式口播样本的误识别 **114 字**（G/P 组的环境音与现场口令被转写）。
-- 开拍口令命中 **10 / 10**；停拍口令命中 **7 / 7**；无口令端误报 **0 / 31**。
-- 全批 24 条 **55.81 秒**（含抽 16 kHz wav）。
-- 7 条判定 `no_speech`（G01、G02、G05、G07、G08、G09、P08）。
+#### 2. 隔离修法（验收 #1）
 
-#### 本机有效片段检测（`local-steady-visual/1`）
+- 生产 SQLite 不再 `copyFileSync` 主库 + `-wal` + `-shm`。那是不一致快照：`-shm` 只是共享内存索引，复制没有意义；主库与 WAL 页也可能来自不同时刻。现在改用只读 `better-sqlite3` 连接对生产库执行 `VACUUM INTO '<隔离目录>/workbench.db'`，由 SQLite 生成一致快照，产物本身不带 `-wal`/`-shm`。
+- AI 基线子进程**同时**设置 `LIVE_MIXCUT_DATA_ROOT` 与 `CREATIVE_STUDIO_DATA_ROOT` 为隔离目录。生产 `lib/data-root.ts` 的优先级是前者在前；只设后者时，父环境一旦带有前者，生产代码会解析回真实数据根。
+- 报告第 2 节「运行环境」打印生产代码实际解析到的数据根。本轮实测解析为 `outputs/verification/01-offline-benchmark/work/ai-baseline-root`，与隔离目录一致。
+- 全程未改 `lib/`、`app/` 等生产代码，未写生产数据库；原片目录只读。
 
-- 分支分布：稳态视觉 10 条、双端口令 6 条、单端口令 2 条、口播 6 条。
-- 置信度分级：高置信度直出 **15 条**、疑难需复核 **9 条**。
-- 边界计算耗时 **56 ms**（64×64 / 10 fps 帧统计缓存；首次 4K 解码 24 条约 3.5 分钟）。
-- **误差无法计算**：人工端点全部未定（`measuredCount = 0`），这不是零误差。
-- 具体表现：G01–G09 入点 0 秒边沿 +1 秒预卷、出点减 1 秒；G10 中间 5.30 秒不可用画面
-  转人工；P01–P05/P07 用「三二一走 / 好卡」口令定端点、偏移为零；P06 单端口令；
-  P08 22 秒长镜头判「整段运动均匀」不给端点；V01–V06 走口播分支（首词前 0.5 秒、
-  末词后 0.2 秒）。
-- 已知盲区写进报告：64×64 灰度无法区分主体大幅动作与机位运动；「整段运动均匀」只表示
-  **没有证据支持裁切**，不表示已确认整段可用。
-
-#### 缺测清单（56 条）
-
-1. **离线识别两引擎 × 24 条**：`experiments/offline-benchmark/offline/run_asr.py` 不存在。
-   该脚本由并行子代理实现，本工单只按契约调用，未自行建 venv 或装模型。
-2. **在线识别 7 条 `no_speech`**：G/P 组本身没有正式口播，服务返回「未检测到人声」，
-   属真实结果而非失败。
-3. **AI 边界基线 V03**：`GPT / OpenAI (openai-compatible) 请求失败（HTTP 400）`，
-   上游未提供可安全识别的原因。
-
-**后果**：离线方案的选型结论、离线 vs 在线的相对改善、本机 vs 现行 AI 的相对表现
-全部无法判定；对应门槛只能判「证据不足」。
-
-#### 复现命令
-
-```powershell
-node experiments/offline-benchmark/manifest.mjs
-node experiments/offline-benchmark/local-boundary/warm.mjs
-node experiments/offline-benchmark/run-benchmark.mjs --provisional
-node scripts/live-mixcut-port/run-tests.mjs scripts/offline-benchmark-text.test.ts scripts/offline-benchmark-boundary.test.ts
-```
-
-#### 测试
-
-`scripts/offline-benchmark-text.test.ts`、`scripts/offline-benchmark-boundary.test.ts`
-**2/2 通过**；`npx eslint experiments/offline-benchmark` 0 error 0 warning。
-未改动任何既有测试。
-
-#### 待人工确认
-
-1. 剪辑师听写 C 组 6 条**实际原声**（含专词与数字），并标出**整句正式开口 / 说完**两个头尾时间。
-2. 看片标出 24 条的**逐端人工有效片段**（入点 / 排他出点），看不准的显式标 `undetermined` 并写原因。
-3. 确认 `annotations/thresholds.json` 里 18 项门槛的数值，把 `status` 改成 `frozen` 并填 `value`。
-4. 执行 `freeze.mjs --confirm-human --reviewer "<姓名>"` 冻结后再重跑。
-5. 明确是否接受上述缺测范围；在缺测未补齐前，本工单保持 `Execution: claimed`，
-   **不解锁工单 07**。
-
-**本报告的最终结论：待人工验收。脚本不替剪辑师签字。**
-
-### 2026-12-07 第二轮：离线引擎接入
-
-离线 runner（`experiments/offline-benchmark/offline/`，来自 `t01/asr-models`）与两引擎 24 条实测结果已合并进本分支。
-本轮的改动只在实验侧：引擎自动发现、三方对照、口令/幻觉明细、数字归一修正、离线 SRT。**未改任何生产代码**。
-
-#### 接入方式
-
-- 逻辑键 `engine-a` → 真实目录 `qwen3-asr`（`qwen3-asr-0.6B` + `qwen3-forcedaligner-0.6B`，bf16）；
-  `fireredasr2` → `FireRedASR2-AED`（fp32，CTC `forced_align`）。
-- 目录名从 `I:\offline-benchmark-results\raw\offline\` 自动发现（跳过 `_logs`），换模型不用改代码。
-- 复用顺序：自己的 `outputs/.../raw/offline/<engine>/<编号>.json` 优先，缺失才读共享目录；
-  本轮 24×2 全部复用，**没有重跑模型**。在线 / 本机边界 / AI 边界全部走原缓存。
-- 引擎级事实（模型变体、冷启动口径、RTF、显存、体积）读共享目录的 `_summary.json`。
-
-#### 三方案真实数字（6 条正式口播，参考 = 计划台词）
+#### 3. 真实数字（6 条正式口播，参考 = 计划台词而非人工听写）
 
 | 指标 | 在线 SeedASR | qwen3-asr-0.6B | FireRedASR2-AED |
 | --- | ---: | ---: | ---: |
@@ -188,10 +125,11 @@ node scripts/live-mixcut-port/run-tests.mjs scripts/offline-benchmark-text.test.
 | 显存峰值 | 不适用（云端） | 3439 MiB | 4826 MiB |
 | 模型体积 | 不适用 | 3548 MiB | 4513 MiB |
 
-相对在线改善（口径见报告第 5 节）：最优离线（FireRed）最差单条口径 **53.85%**、平均口径 **31.21%**；
-若选 qwen3-asr-0.6B 则**差于在线**（最差平均口径 −121.04%）。选型结论必须按引擎分开说。
+- 在线口令的 10/10、7/7 是**构造性**结果：口令标注来源就是在线 ASR，不能当独立准确率。
+- 字错率参考是工单表列**计划台词**，不是剪辑师听写；「实际拍摄改了词」会被算成识别错误。
+- 相对在线改善（口径见报告第 5 节）：最优离线（FireRed）最差单条口径 **53.85%**、平均口径 **31.21%**；若选 qwen3-asr-0.6B 则差于在线（最差平均口径 −121.04%）。选型结论必须按引擎分开说。
 
-#### 无正式口播素材上的自由转写与口令误报
+#### 4. 无正式口播素材上的自由转写与口令误报
 
 | 方案 | 给出文本条数（18 条 A/B 组） | 多出字数 | 无口令端误报 |
 | --- | ---: | ---: | ---: |
@@ -201,51 +139,74 @@ node scripts/live-mixcut-port/run-tests.mjs scripts/offline-benchmark-text.test.
 
 幻觉嫌疑最高（只有该方案给出成句文本、另两家判无人声）：**qwen3-asr 在 G01、G02、P08**。
 
-口令系统性漏检的根因：FireRedASR2-AED 不做标点恢复，输出无句读（如「三二一走咔」），
-而生产口令判定要求「孤立成句且有词级时间」→ 即使听对也无法判成完整口令。P07 唯一检出的
-「三二一走」也在 4.11s，比真值 1.85s 晚 2.26s，仍判未命中。
+口令系统性漏检的根因：FireRedASR2-AED 不做标点恢复，输出无句读（如「三二一走咔」），而生产口令判定要求「孤立成句且有词级时间」→ 即使听对也无法判成完整口令。P07 唯一检出的「三二一走」在 4.11s，比真值 1.85s 晚 2.26s，仍判未命中。
 
-#### 口径修正（本轮）
+#### 5. 门槛判定与解锁结论
 
-- **数字差错**：原先「计划写 `1米5`、识别输出 `一米五`」被算成 4 处错。现在纯单字中文数字逐字
-  映射成阿拉伯数字，含量词单位的概数（`七八千`）保留字面，`千万别` 这类副词不算数字片段。
-  三方案数字差错因此都是 **0 / 10** —— 这是修正后的真值，不是掩盖。
-- **引擎不可用不再算 100% 字错率**：改记「不适用（方案缺测）」。
-- **极值统计**不再被 `Math.max(…, NaN)` 毒掉（此前「单条最慢」被误报为缺测）。
-- 修复非口播样本误走口播分支的问题：口播身份以 `transcriptStatus` 为准，非口播镜头的
-  ASR 词级时间只用于识别现场口令。
+- 18 项门槛：**15 项已取到实测值、3 项仍缺测**（逐端 MAE、P90、本机相对 AI 的 MAE 差 —— 都依赖人工边界）。
+- 18 项的 `status` 全是 `pending`，机械判定仍是 **全部「待定」**；参考判定（按预设值，不是上线依据）为**通过 9 项**、**未通过 6 项**、**证据不足 3 项**。
+- 机械状态 `pending_threshold_freeze`，**解锁 07 = 否**。原因：人工标注未冻结 → 所有「相对人工答案」的门槛都不能判通过。
 
-#### 缺测清单更新（12 条）
+#### 6. 缺测清单（12 条）
 
-1. **qwen3-asr 1.7B 未测**：本轮只跑 0.6B，选型若要比较更大变体的准确率/显存代价需另跑一轮。
-2. **FireRedASR2 仅 AED-only**：无标点恢复，口令命中率被系统性压低（见上）。
-3. **FireRed 的 G01/G02/P08 无字级时间**：模型未识别出文本（无语音/纯环境音），
-   这 3 条不能生成挂片字幕，也不参与整句头尾与口令判定。
-4. **人工标注仍未冻结**：`draft.json`（source=draft、needsHumanReview=true），门槛全部 `pending`。
-5. 在线 7 条 `no_speech`（G01/G02/G05/G07/G08/G09/P08）：本身无正式口播，属真实结果。
-6. AI 边界基线 V03：上游 HTTP 400。
+1. 在线 ASR · G01：`no_speech`（A 组本身无正式口播，属真实结果）。
+2. 在线 ASR · G02：`no_speech`。
+3. 在线 ASR · G05：`no_speech`。
+4. 在线 ASR · G07：`no_speech`。
+5. 在线 ASR · G08：`no_speech`。
+6. 在线 ASR · G09：`no_speech`。
+7. 在线 ASR · P08：`no_speech`。
+8. 离线模型变体 · qwen3-asr 1.7B：本轮只跑 0.6B，1.7B 未下载、未运行。
+9. 离线识别实现限制 · FireRedASR2 仅 AED-only：未接 Punc/VAD/LID，无标点会系统性压低口令命中率。
+10. 字级时间 · FireRedASR2 的 G01、G02、P08：模型未识别出文本，3 条都不能生成挂片字幕。
+11. 人工标注冻结 · 全部 24 条 + 18 项门槛：当前是 `draft.json`（`source=draft`、`needsHumanReview=true`），门槛全部 `pending`。
+12. AI 边界基线 · V03：`GPT / OpenAI (openai-compatible) 请求失败（HTTP 400）`，上游未提供可安全识别的原因。
 
-#### 门槛判定与解锁结论
+**后果**：离线选型、离线 vs 在线的相对改善、本机 vs 现行 AI 的相对表现，凡依赖人工答案或上述缺测的部分只能判「证据不足」，不能判上线通过。
 
-- 18 项门槛：**15 项已取到实测值、3 项仍缺测**（逐端 MAE、P90、本机相对 AI 的 MAE 差 ——
-  都依赖人工边界）。
-- 但 18 项的 `status` 全是 `pending`，机械判定仍是 **全部「待定」**；参考判定（按预设值）为
-  **通过 9 项**（相对改善、无口令端误报、冷启动、单条、全批、显存、模型体积、错误直出、本机边界耗时）、
-  **未通过 6 项**（离线字错率、在线字错率、整句头尾、开拍命中、停拍命中、转交复核比例）、
-  **证据不足 3 项**（逐端 MAE、P90、本机相对 AI 的 MAE 差）。
-- 机械状态 `pending_threshold_freeze`，**解锁 07 = 否**。原因：人工标注未冻结 →
-  所有「相对人工答案」的门槛都不能判通过。与你预期一致。
+#### 7. 顺序偏差说明（必须显式记录）
 
-#### 复现
+规格要求「跑模型前冻结样本、标注与门槛」。**实际执行顺序相反**：先跑在线/离线模型，再补报告；截至本记录，人工听写、逐端有效片段和 `annotations/thresholds.json` 仍未冻结，18 项门槛全部 `status: pending`。
+
+这不会造成「假通过」，因为评分链路有三道机械约束：
+
+1. 门槛未冻结 → 一律判「待定」，不会因为是预设值而判通过；
+2. 实测值缺失 → 判「证据不足」；
+3. `unlock07` 只在机械状态为 `all_absolute_thresholds_passed`（全部冻结且全部通过）时才为真。
+
+但**结论不可追溯**：如果看完实测再回头改门槛，等于用答案改题，本轮数字就不再是「事前门槛」下的独立验证。需要用户明确决定是否接受这种事后冻结：接受则按第 8 节流程补听写、标注并冻结后重跑；不接受则本轮只能作为探索性数据，不能解锁 07。在用户明确表态前，本工单保持 `Execution: claimed`，**不解锁工单 07**。
+
+#### 8. 复现命令
 
 ```powershell
-git merge integration/workbench-lean-and-100x
-node experiments/offline-benchmark/run-benchmark.mjs --provisional
+# 纯逻辑测试（不需要素材）
 node scripts/live-mixcut-port/run-tests.mjs scripts/offline-benchmark-text.test.ts scripts/offline-benchmark-boundary.test.ts
+
+# 清单 + 帧统计缓存 + 端到端（复用已有缓存时不要加 --force-*）
+node experiments/offline-benchmark/manifest.mjs
+node experiments/offline-benchmark/local-boundary/warm.mjs
+node experiments/offline-benchmark/run-benchmark.mjs --provisional
+
+# 离线模型重跑（仓库外路径可用环境变量覆盖，默认值不变）
+$env:ASR_BENCH_RESULT_ROOT = 'I:\offline-benchmark-results'
+& 'I:\asr-bench-venv\Scripts\python.exe' experiments/offline-benchmark/offline/run_batch.py
+
+# 复核门槛项数
+node -e "console.log(require('./experiments/offline-benchmark/annotations/thresholds.json').items.length)"
+
+# ESLint
+npx eslint experiments/offline-benchmark
 ```
 
-测试 2/2 通过；`eslint experiments/offline-benchmark` 0 error 0 warning。
-离线挂片字幕已补：`outputs/verification/01-offline-benchmark/srt/{online-volc,qwen3-asr,fireredasr2}-V0*.srt`
-（FireRed 的 3 条无字级时间样本已在报告里注明，未生成、未伪造时间轴）。
+环境变量：`OFFLINE_BENCHMARK_SHARED_DIR`（共享结果目录）、`OFFLINE_BENCHMARK_PYTHON`（离线解释器）、`ASR_BENCH_RESULT_ROOT`（`run_batch.py` 结果根），都是「环境变量优先，默认值保持不变」，详见 `experiments/offline-benchmark/README.md`。
 
-**最终结论仍为：待人工验收。**
+#### 9. 待人工确认
+
+1. 剪辑师听写 C 组 6 条**实际原声**（含专词与数字），标出整句正式开口 / 说完两个头尾时间。
+2. 看片标出 24 条的**逐端人工有效片段**（入点 / 排他出点），看不准的显式标 `undetermined` 并写原因。
+3. 逐项确认 18 项门槛的数值，把 `status` 改成 `frozen` 并填 `value`，再由人执行：
+   `node experiments/offline-benchmark/freeze.mjs --confirm-human --reviewer "<姓名>"`。
+4. 明确是否接受第 7 节记录的「模型先跑、门槛后定」；接受则冻结后重跑，不接受则本轮只作探索数据。
+5. 明确是否接受第 6 节的 12 条缺测范围；在缺测补齐或用户明确签字前，本工单保持 `Execution: claimed`，**不解锁工单 07**。
+
+**最终结论：待人工验收；解锁 07 = 否。脚本不替剪辑师签字。**

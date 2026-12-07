@@ -21,7 +21,18 @@
 | 文本归一 | 生产实现 `lib/media-core/adapters/alignment.ts` 的 `speechContent` |
 | 现行 AI 边界基线 | 生产适配器 `lib/media-core/adapters/video-analysis.ts`（只读复用） |
 | 离线 ASR | `experiments/offline-benchmark/offline/run_asr.py`（由并行子代理实现，本目录**不写不改**） |
-| 离线解释器 | 默认 `I:\asr-bench-venv\Scripts\python.exe`，可用 `--offline-python` 覆盖 |
+| 离线解释器 | 默认 `I:\asr-bench-venv\Scripts\python.exe`，可用 `--offline-python` 或 `OFFLINE_BENCHMARK_PYTHON` 覆盖 |
+
+仓库外路径都遵循「环境变量优先，默认值不变」：
+
+| 环境变量 | 作用 | 默认值 |
+| --- | --- | --- |
+| `OFFLINE_BENCHMARK_SHARED_DIR` | 离线模型实现方写入的共享结果目录（自动发现引擎） | `I:\offline-benchmark-results\raw\offline` |
+| `OFFLINE_BENCHMARK_PYTHON` | 离线 ASR 解释器 | `I:\asr-bench-venv\Scripts\python.exe` |
+| `ASR_BENCH_RESULT_ROOT` | `offline/run_batch.py` 的结果根 | `I:\offline-benchmark-results` |
+| `FFMPEG_BIN` | `offline/run_batch.py` 抽音频用的 ffmpeg | 仓库内 `ffmpeg-static` |
+
+> 优先级：命令行 `--offline-python` > 环境变量 > 默认值。换盘或换机时只设环境变量即可，不用改代码。
 
 密钥只从 `%APPDATA%\LiveMixcut\.env.local` **只读**加载，绝不写进任何提交物、日志或报告。
 
@@ -212,10 +223,11 @@ outputs/verification/01-offline-benchmark/      ← 被 .gitignore 忽略，不�
 `material-visual-boundary/1`）访问公司供应商时经过 `@/lib/db`（SQLite）与无扩展名相对导入，
 并要求「受控媒体传输」（COS）已配置。因此：
 
-1. 把生产 SQLite 复制到**隔离数据根** `outputs/.../work/ai-baseline-root/data/`（源只读）；
+1. 用 SQLite 官方一致的 `VACUUM INTO` 把生产库快照到**隔离数据根** `outputs/.../work/ai-baseline-root/data/workbench.db`（源只读；**不复制** `-wal`/`-shm`）；
 2. 用 `lib/alias-hook.mjs`（`module.registerHooks`）补上 `@/` 与无扩展名解析；
 3. 注入 `.env.local` 的键名白名单（不打印任何值）；
 4. 每条样本起一个子进程，带时间盒；失败只记缺测，不中断整批。
+5. AI 基线的所有子进程都**同时**设置 `LIVE_MIXCUT_DATA_ROOT` 与 `CREATIVE_STUDIO_DATA_ROOT` 指向隔离数据根：生产 `lib/data-root.ts` 优先读前者，只设后者时父环境一旦带有前者就会解析回真实数据根。报告「运行环境」小节会打印生产代码实际解析到的目录，供复核。
 
 **不改生产代码。** 跑不通时的后果写进报告：无法判断本机方法与现行 AI 的相对表现，
 `localBoundary.relativeMaeVsAiUs` 判「证据不足」，即便绝对门槛全部通过也**不得**解锁工单 07。

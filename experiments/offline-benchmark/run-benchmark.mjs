@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   ANNOTATION_DIR, BADCASE_DIR, EXPERIMENT_DIR, OUTPUT_DIR, RAW_AI_BOUNDARY_DIR,
-  RAW_LOCAL_BOUNDARY_DIR, RAW_ONLINE_DIR, SRT_DIR, DEFAULT_OFFLINE_PYTHON,
+  RAW_LOCAL_BOUNDARY_DIR, RAW_ONLINE_DIR, SRT_DIR, DEFAULT_OFFLINE_PYTHON, SHARED_OFFLINE_DIR,
 } from './lib/paths.mjs';
 import { assertWritable } from './lib/guard.mjs';
 import { SAMPLES, samplePath, DOMAIN_TERMS } from './lib/samples.mjs';
@@ -93,6 +93,9 @@ function ensureDir(target) {
 }
 
 // ── 1. 清单 ────────────────────────────────────────────────────────────
+// 门槛文档先读：缺测清单和报告都要引用「当前文件里到底有多少项」，不能写死数字。
+const thresholdsDoc = JSON.parse(fs.readFileSync(path.join(EXPERIMENT_DIR, 'annotations', 'thresholds.json'), 'utf8'));
+const THRESHOLD_COUNT = thresholdsDoc.items.length;
 const stageStarted = Date.now();
 log('阶段 1/8 · 生成样本清单（ffprobe 实测）');
 const manifest = buildManifest();
@@ -204,7 +207,7 @@ recordMissing('离线识别实现限制', 'fireredasr2 全部 24 条',
       null);
   }
 }
-recordMissing('人工标注冻结', '全部 24 条 + 18 项门槛',
+recordMissing('人工标注冻结', `全部 24 条 + ${THRESHOLD_COUNT} 项门槛`,
   '当前是 draft.json（source=draft、needsHumanReview=true），门槛全部 status=pending；所有「相对人工答案」的门槛（字错率绝对值、头尾偏差、口令命中、边界误差）只能判「证据不足」或「待定」，不能判上线通过',
   'node experiments/offline-benchmark/freeze.mjs --confirm-human --reviewer "<姓名>"');
 
@@ -265,12 +268,20 @@ log('阶段 5/8 · 现行辅助 AI 边界基线');
 /** @type {Record<string, any>} */
 const ai = {};
 let aiModels = { ok: false, reason: '本次运行跳过' };
+/** @type {ReturnType<typeof import('./lib/ai-baseline.mjs').isolatedDataRoot> | null} */
+let aiDataRootInfo = null;
+/** 生产 `lib/data-root.ts` 在隔离 env 下实际解析到的目录；null 表示探测没返回。 */
+let aiDataRootResolved = null;
 if (!skipAi) {
   ensureDir(RAW_AI_BOUNDARY_DIR);
   const { isolatedDataRoot, probeVisionModels, runAiBaselineSample } = await import('./lib/ai-baseline.mjs');
   try {
-    const root = isolatedDataRoot();
+    const snapshot = isolatedDataRoot();
+    aiDataRootInfo = snapshot;
+    const root = snapshot.root;
+    log(`  隔离数据根：${root}（快照方式 ${snapshot.snapshotMethod}，${snapshot.snapshotBytes ?? '—'} 字节）`);
     aiModels = probeVisionModels(root);
+    aiDataRootResolved = aiModels.resolvedDataRoot ?? null;
     log(`  视觉模型探测：${JSON.stringify(aiModels)}`);
     if (aiModels.ok && aiModels.models?.length) {
       const chosen = aiModels.models[0];
@@ -300,7 +311,6 @@ if (!skipAi) {
 // ── 6. 标注（草案 / 冻结） ─────────────────────────────────────────────
 log('阶段 6/8 · 标注与冻结状态');
 ensureDir(ANNOTATION_DIR);
-const thresholdsDoc = JSON.parse(fs.readFileSync(path.join(EXPERIMENT_DIR, 'annotations', 'thresholds.json'), 'utf8'));
 const frozen = readJson(frozenPath);
 const annotation = frozen ?? readJson(draftPath) ?? buildDraftAnnotation();
 const annotationSource = frozen ? 'frozen' : 'draft';
@@ -597,6 +607,12 @@ const edgeStats = errorStats(measuredEdgeErrors);
 const aiEdgeErrors = [...aiComparisons.filter(item => item.status === 'measured').flatMap(item => [item.inEdge.errorUs, item.outEdge.errorUs])].filter(Number.isFinite);
 const aiEdgeStats = errorStats(aiEdgeErrors);
 const reviewRate = localComparisons.length ? localComparisons.filter(item => item.confidence === 'review').length / localComparisons.length : null;
+// 本机边界全批耗时是「逐条 wallMs 求和」，不是取最大值；名字必须与口径一致。
+// 缺任何一条就整项判缺测，不能把缺值静默当 0 求和——那会把耗时报小，看起来像更快。
+const localWallMissing = localComparisons.filter(item => !Number.isFinite(item.wallMs)).map(item => item.sampleId ?? item.id);
+const localWallTotal = localWallMissing.length
+  ? null
+  : localComparisons.reduce((sum, item) => sum + item.wallMs, 0);
 
 const actuals = {
   'asr.cer.offlineMax': worstOfflineCer,
@@ -616,7 +632,7 @@ const actuals = {
   'localBoundary.wrongDirectCount': localAggregate.wrongDirectCount,
   'localBoundary.reviewRate': reviewRate,
   'localBoundary.relativeMaeVsAiUs': Number.isFinite(edgeStats.maeUs) && Number.isFinite(aiEdgeStats.maeUs) ? edgeStats.maeUs - aiEdgeStats.maeUs : null,
-  'localBoundary.batchWallMsMax': localComparisons.reduce((sum, item) => sum + (Number.isFinite(item.wallMs) ? item.wallMs : 0), 0) || null,
+  'localBoundary.batchWallMsTotal': localWallTotal,
 };
 for (const key of Object.keys(actuals)) if (!Number.isFinite(actuals[key])) actuals[key] = null;
 
@@ -651,6 +667,25 @@ for (const engine of engines) {
 // ── 11. 报告 ───────────────────────────────────────────────────────────
 const runLogLines = (generatedAt) => [`# 运行日志 · 工单 01 离线对照实验`, '', `生成时间：${generatedAt}`, '', '```', ...runLog, '```', ''].join('\n');
 
+/** 比较两个 Windows 路径是否指向同一目录（大小写、分隔符、结尾斜杠都不影响）。 */
+function sameDirectory(a, b) {
+  if (!a || !b) return false;
+  return path.resolve(a).replace(/[\\/]+$/u, '').toLowerCase()
+    === path.resolve(b).replace(/[\\/]+$/u, '').toLowerCase();
+}
+
+const aiDataRootLines = aiDataRootInfo
+  ? [
+    `- 隔离数据根：\`${aiDataRootInfo.root}\`；AI 基线的每个子进程都**同时**设置 \`LIVE_MIXCUT_DATA_ROOT\` 与 \`CREATIVE_STUDIO_DATA_ROOT\` 指向这里，避免父环境变量把生产代码引回真实数据根`,
+    `- 生产库快照：${aiDataRootInfo.snapshotMethod === 'vacuum_into'
+      ? `对 \`${aiDataRootInfo.sourceDb}\` 执行 \`VACUUM INTO\` 得到一致快照（${formatMiB((aiDataRootInfo.snapshotBytes ?? 0) / (1024 * 1024))}），**未复制 \`-wal\`/\`-shm\`**`
+      : `生产库不存在（\`${aiDataRootInfo.sourceDb}\`），未生成快照`}`,
+    `- 数据根实际解析：${aiDataRootResolved
+      ? `\`${aiDataRootResolved}\`（由生产 \`lib/data-root.ts\` 在隔离 env 下解析，${sameDirectory(aiDataRootResolved, aiDataRootInfo.root) ? '与隔离数据根一致' : '**与隔离数据根不一致，需要复核**'}）`
+      : '未取到（视觉模型探测未返回 `resolvedDataRoot`）'}`,
+  ]
+  : ['- 隔离数据根：本次运行 `--skip-ai`，未创建隔离数据根'];
+
 const environmentSection = [
   `- 平台：${manifest.environment.platform} / ${manifest.environment.arch}，CPU ${manifest.environment.cpuModel ?? '—'}（${manifest.environment.cpus} 线程），内存 ${manifest.environment.totalMemoryMiB} MiB`,
   `- Node：${manifest.environment.node}`,
@@ -662,10 +697,10 @@ const environmentSection = [
     const summary = engineReports[engine].engineSummary;
     return `- \`${engineNames[engine] ?? engine}\` 模型：${summary?.engineVersion ?? '未记录'}${summary?.alignerLabel ? `；对齐器 \`${summary.alignerLabel}\`` : ''}`;
   }),
-  '- 离线结果来源：优先 `outputs/verification/01-offline-benchmark/raw/offline/<engine>/<编号>.json`，缺失时读共享目录 `I:\\offline-benchmark-results\\raw\\offline\\<engine>/`',
+  `- 离线结果来源：优先 \`outputs/verification/01-offline-benchmark/raw/offline/<engine>/<编号>.json\`，缺失时读共享目录 \`${SHARED_OFFLINE_DIR}/<engine>/\`（\`OFFLINE_BENCHMARK_SHARED_DIR\` 可覆盖）`,
   '- 离线约束：本轮只跑 0.6B 变体（1.7B 未测）；FireRedASR2 仅 AED 解码、不做标点恢复',
   `- 视觉模型（现行 AI 基线）：${aiModels.ok && aiModels.models?.length ? aiModels.models.map(model => `\`${model.id}\`/\`${model.model}\``).join('、') : `未配置（${aiModels.reason ?? '—'}）`}`,
-  '- 隔离数据根：`CREATIVE_STUDIO_DATA_ROOT` 指向 `outputs/verification/01-offline-benchmark/work/ai-baseline-root`（生产 SQLite 的只读副本）',
+  ...aiDataRootLines,
   '- 原片目录：全程只读；本实验未复制、移动、改名或写入任何原片',
   '- 计分口径：字错率 =（插入 + 删除 + 替换）÷ 参考字数；token = 汉字逐字、拉丁字母串与数字串各 1 个；归一化复用生产 `speechContent`',
   '- 数字口径：阿拉伯数字规范化数值；纯单字中文数字逐字映射（`一米五` = `1`+`5`），含量词单位的概数（`七八千`）保留字面；`千万别` 这类副词不算数字片段',
@@ -992,7 +1027,7 @@ const localSection = [
     : renderDistributionTable('本机', edgeStats),
   '',
   `直出 / 转交复核 / 错误直出：**${localAggregate.correctDirectCount} / ${localAggregate.reviewRequiredCount} / ${localAggregate.wrongDirectCount}** 条；` +
-    `人工端点未定单列 **${localAggregate.undeterminedCount}** 条；本机边界计算耗时 **${formatMs(actuals['localBoundary.batchWallMsMax'])}**（ffmpeg 抽帧统计已缓存，首次解码约 3.5 分钟）。`,
+    `人工端点未定单列 **${localAggregate.undeterminedCount}** 条；本机边界计算耗时 **${localWallMissing.length ? `缺测（${localWallMissing.length} 条无 wallMs：${localWallMissing.join('、')}）` : formatMs(actuals['localBoundary.batchWallMsTotal'])}**（逐条 wallMs 求和；ffmpeg 抽帧统计已缓存，首次解码约 3.5 分钟）。`,
   '',
   '**已知盲区（本机算法的诚实边界）**',
   '',
@@ -1104,7 +1139,7 @@ const report = renderTemplate(loadTemplate(), {
       ],
     ),
     '',
-    '> 注意：「已取到实测值」**不等于**「通过」。18 项门槛的 `status` 全是 `pending`，',
+    `> 注意：「已取到实测值」**不等于**「通过」。${evaluated.results.length} 项门槛的 \`status\` 全是 \`pending\`，`,
     '> 所以机械判定一律是「待定」；表中的「参考判定」只是按预设值算给人看的，不构成上线依据。',
     '',
     '> **仍然只能判「证据不足」的三项**都与人工边界有关（逐端 MAE、P90、本机相对 AI 的 MAE 差）：',
