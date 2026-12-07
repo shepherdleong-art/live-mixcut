@@ -10,6 +10,7 @@ import ffmpeg from 'ffmpeg-static';
 import ffprobe from '@ffprobe-installer/ffprobe';
 import { chromium, expect } from '@playwright/test';
 import { createProductionFixture, poll } from './live-mixcut-production-fixture.mjs';
+import { packagedChromium } from './live-mixcut-playwright-runtime.mjs';
 
 const fixture = await createProductionFixture({ launcher: 'runtime-entry', evidence: 'outputs/verification/09-export' });
 for (const name of ['failure.txt', 'failure.png']) fs.rmSync(path.join(fixture.evidence, name), { force: true });
@@ -223,7 +224,7 @@ try {
   assert.equal(fs.existsSync(path.join(fixture.root, 'storage/live-mixcut/exports', first.project.exportDirName, '成片')), false);
   check('ready but unapproved latest edits cannot publish', { result: unapproved });
 
-  browser = await chromium.launch({ headless: true, executablePath: path.resolve('packaging/runtime/chrome-headless-shell/chrome-headless-shell') });
+  browser = await chromium.launch({ headless: true, executablePath: packagedChromium });
   page = await browser.newPage({ viewport: { width: 1760, height: 1150 } });
   page.on('pageerror', error => pageErrors.push(error.message));
   page.on('response', async response => { if (response.url().includes('/exports?') && response.request().method() === 'POST')

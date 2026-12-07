@@ -5,6 +5,15 @@ import path from 'node:path';
 import net from 'node:net';
 import { spawnSync } from 'node:child_process';
 import { register } from 'node:module';
+
+// POSIX-only: 用 /bin/bash 跑 start/stop-litellm.sh，并依赖可执行位与 SIGTERM 语义。
+// Windows 对应的公司侧边车契约由独立的 Windows 启动入口（scripts/windows/start-desktop.mjs）覆盖，
+// 这里在非 POSIX 平台显式跳过，而不是假装通过。
+if (process.platform === 'win32') {
+  console.log('SKIP independent-company-startup.test.mjs: 该用例验证 POSIX 下的 litellm 侧边车启停脚本（/bin/bash + 可执行位 + SIGTERM），Windows 不适用');
+  process.exit(0);
+}
+
 register('./typescript-extension-loader.mjs', import.meta.url);
 const { inspectCompanyProviderRuntime } = await import('../lib/company-provider-runtime.ts');
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'independent-company-startup-')));
