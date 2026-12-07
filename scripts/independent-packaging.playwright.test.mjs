@@ -155,11 +155,17 @@ try {
       import fs from 'node:fs';
       import { getDb, closeDb } from './lib/db.ts';
       import { renderBatchOutputVersion } from './lib/live-mixcut/batch-renderer.ts';
+      import { disposePackagingStaticRenderer } from './lib/media-core/packaging-static-render.ts';
       const input = JSON.parse(process.env.PACK08_RENDER_INPUT);
       try {
         const result = await renderBatchOutputVersion({ db: getDb(), ...input });
         fs.writeFileSync(process.env.PACK08_RENDER_REPORT, JSON.stringify(result));
-      } finally { closeDb(); }
+      } finally {
+        // 生产应用是长驻进程，包装用的常驻浏览器要在进程退出前主动释放；
+        // 否则这个一次性渲染子进程渲染完成后仍会挂住不退出（spawnSync 超时）。
+        await disposePackagingStaticRenderer();
+        closeDb();
+      }
     `;
     const renderReport = path.join(evidence, `${template}-render.json`);
     const rendered = spawnSync(process.execPath, ['--input-type=module', '-e', childScript], { cwd: path.resolve('.'),
@@ -183,7 +189,13 @@ try {
     const audioStream = streams.find(stream => stream.codec_type === 'audio');
     assert.equal(videoStream.width, 1080); assert.equal(videoStream.height, 1440);
     assert.equal(videoStream.r_frame_rate, '25/1');
-    assert.equal(Number(videoStream.nb_read_frames), 162, '5.68s current V2 body plus 20-frame cover at 25fps');
+    // 帧数按当前编排时长推导：片头 20 帧封面 + 正片时长 × 25fps。
+    // 不再写死 162——编排规则（ADR-0009 取段与补镜）一变，正片时长就会变，写死会让断言变成假红。
+    const expectedFrames = Math.round(result.durationUs / 1e6 * 25);
+    assert.equal(Number(videoStream.nb_read_frames), expectedFrames,
+      `${result.durationUs / 1e6}s timeline at 25fps (20-frame cover + body)`);
+    assert(Math.abs(Number(videoStream.duration) - result.durationUs / 1e6) < 0.05,
+      `container duration matches the arrangement (${videoStream.duration}s vs ${result.durationUs / 1e6}s)`);
     assert.equal(audioStream.sample_rate, '48000');
     media(['-ss', '0.4', '-i', video, '-frames:v', '1', path.join(evidence, `${template}-cover-frame.png`)]);
     media(['-ss', '1.5', '-i', video, '-frames:v', '1', path.join(evidence, `${template}-body.png`)]);
@@ -195,7 +207,7 @@ try {
       frames: Number(videoStream.nb_read_frames), durationUs: result.durationUs,
       packaging: arrangement.packaging, coverTimeUs: arrangement.coverTimeUs, coverFraming: arrangement.coverFraming,
       videoChecksum: result.videoChecksum, coverChecksum: result.coverChecksum, audio: { codec: audioStream.codec_name, sampleRate: audioStream.sample_rate } });
-    console.log(`PASS current V2 ${template}: 1080x1440 / 25fps / 162 frames with real cover, font and body packaging`);
+    console.log(`PASS current V2 ${template}: 1080x1440 / 25fps / ${expectedFrames} frames with real cover, font and body packaging`);
   }
   assert.deepEqual(fixture.errors, []);
   assert.deepEqual(pageErrors, []);
