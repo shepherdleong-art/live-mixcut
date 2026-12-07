@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { probeVideoMedia } from '../ffmpeg.ts';
 import { FINAL_EDIT_INTRO_DURATION_US } from './render-contract.ts';
@@ -11,11 +12,20 @@ import { runExportVideo, type ExportEncoder } from './export-video-encoder.ts';
 
 const COVER_SEC = FINAL_EDIT_INTRO_DURATION_US / 1e6;
 
+/**
+ * 包装封面的临时文件必须和正式封面同目录（rename 不能跨卷），但名字必须够短：
+ * 渲染目录本身已经很长，若在封面文件名后面再叠 pid/时间戳/后缀，Windows 上
+ * MAX_PATH 会被 sharp 自己写的 `.tmp.<pid>.<rand>` 中间文件顶破，报 ENOENT。
+ */
+function packagedCoverTempPath(coverPath: string): string {
+  return path.join(path.dirname(coverPath), `.pack-${randomUUID().slice(0, 8)}.jpg`);
+}
+
 async function composePackagedCover(coverPath: string, coverOverlayPath: string, signal?: AbortSignal): Promise<void> {
   signal?.throwIfAborted();
   const metadata = await sharp(coverPath).metadata();
   if (!metadata.width || !metadata.height) throw new Error('封面底图尺寸无效');
-  const packagedCover = `${coverPath}.${process.pid}.${Date.now()}.packaging.jpg`;
+  const packagedCover = packagedCoverTempPath(coverPath);
   try {
     await composeCoverJpg({
       coverSourcePath: coverPath,
@@ -39,7 +49,7 @@ export async function composePackagingCoverFromLayer(input: {
   signal?: AbortSignal;
 }): Promise<void> {
   input.signal?.throwIfAborted();
-  const packagedCover = `${input.coverPath}.${process.pid}.${Date.now()}.packaging.jpg`;
+  const packagedCover = packagedCoverTempPath(input.coverPath);
   try {
     await composeCoverJpg({
       coverSourcePath: input.coverPath,

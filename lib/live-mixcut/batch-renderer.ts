@@ -1215,7 +1215,9 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
       args.push('-loop', '1', '-framerate', String(FINAL_EDIT_FPS), '-t', totalDurationSec.toFixed(6), '-i', packagingAssets.coverPngPath);
       packagingAssets.cues.forEach((cue, index) => {
         const inputIndex = packagingCoverInput + 1 + index;
-        packagingCueInputStart ||= inputIndex;
+        // 初值 -1 是「还没有便签输入位」的哨兵，-1 本身是真值，
+        // 用 ||= 会永远不赋值，滤镜图里就出现 [-1:v]。必须显式比较。
+        if (packagingCueInputStart === -1) packagingCueInputStart = inputIndex;
         args.push('-loop', '1', '-framerate', String(FINAL_EDIT_FPS), '-t', cue.fadeEndSec.toFixed(6), '-i', cue.pngPath);
       });
     }

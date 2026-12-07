@@ -98,6 +98,8 @@ try {
   await page.goto(context.taskUrl, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
   await page.getByTestId('script-tab-settings').click();
+  // 生成按钮在可生成状态读取完成前是可点的，但点击会被忽略；先等即时可生成汇总出现。
+  await expect(page.getByTestId('settings-readiness-summary')).toContainText('可生成 1 条');
   await page.getByRole('button', { name: '生成', exact: true }).click();
   let workspace;
   await poll(async () => {
@@ -156,15 +158,16 @@ try {
   const trimSelection = sourceMonitor.getByRole('slider', { name: '移动截取选框', exact: true });
   await setRangeWithKeys(trimSelection, 'Shift+ArrowRight', 2);
   await setRangeWithKeys(trimSelection, 'ArrowRight', 4);
-  await expect(trimSelection).toHaveAttribute('aria-valuenow', '0.96');
+  // ADR-0009：非口播且没有现场口令的素材首尾各内缩一秒，6 秒夹具的有效片段从 1 秒开始。
+  await expect(trimSelection).toHaveAttribute('aria-valuenow', '1.96');
   const [trimResponse] = await Promise.all([
     page.waitForResponse(response => response.url().endsWith(clipsUrl) && response.request().method() === 'POST'),
     sourceMonitor.getByRole('button', { name: '完成', exact: true }).click(),
   ]);
   assert(trimResponse.ok(), await trimResponse.text());
-  await poll(async () => (await fixture.request(arrangementUrl)).clips[1]?.sourceStartUs === 960_000, 'equal-length source trim saved');
+  await poll(async () => (await fixture.request(arrangementUrl)).clips[1]?.sourceStartUs === 1_960_000, 'equal-length source trim saved');
   const trimmedView = await fixture.request(arrangementUrl);
-  assert.equal(trimmedView.clips[1].sourceEndUs, 3_720_000);
+  assert.equal(trimmedView.clips[1].sourceEndUs, 4_720_000);
   const trimmed = await render('after-trim');
   await sampleFrame(trimmed, 'after-trim-frame');
   assert.notDeepEqual(fs.readFileSync(path.join(fixture.evidence, 'after-trim-frame.png')),
@@ -213,7 +216,8 @@ try {
   await poll(async () => (await fixture.request(arrangementUrl)).music.trackId === trackId, 'music edit saved');
   const edited = await fixture.request(arrangementUrl);
   assert.equal(edited.clips[1].sourceStartUs, 0);
-  assert.equal(edited.clips[1].sourceEndUs, before.clips[1].sourceEndUs);
+  // 替换画面从新素材开头取，保留原片段时长；ADR-0009 的一秒内缩让「原出点」不再是绝对终点。
+  assert.equal(edited.clips[1].sourceEndUs, before.clips[1].sourceEndUs - before.clips[1].sourceStartUs);
   assert.equal(edited.clips[1].timelineStartUs, before.clips[1].timelineStartUs);
   assert.equal(edited.clips[1].timelineEndUs, before.clips[1].timelineEndUs);
   assert(edited.audioPlan.clips.filter(clip => clip.kind === 'source').every(clip => clip.gainDb === -12),
