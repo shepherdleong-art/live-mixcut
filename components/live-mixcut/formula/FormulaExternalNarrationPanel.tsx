@@ -49,7 +49,9 @@ export default function FormulaExternalNarrationPanel({
     ? selectedKey
     : visibleItems[0]?.scriptKey ?? '';
   const current = visibleItems.find(item => item.scriptKey === effectiveSelectedKey) ?? null;
-  const hasExternalAudio = visibleItems.some(item => Boolean(item.saved));
+  // 与服务端就绪判断同一口径：只有真正保存过音频、且文案没变的配音才算「已导入」；
+  // 移除后的记录（audio 为空）和过期配音不能强制使用统一配音。
+  const hasExternalAudio = visibleItems.some(item => item.saved?.durationUs != null && !item.stale);
   const canEdit = Boolean(scriptsSessionId && view?.editable && !disabled);
 
   const load = useCallback(async (signal?: AbortSignal) => {

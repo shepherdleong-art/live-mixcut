@@ -9,6 +9,7 @@ import type Database from 'better-sqlite3';
 import { BatchDomainError } from '../errors.ts';
 import { formulaVoiceoverSpeechGap } from './speech-cache.ts';
 import { readFormulaSettings } from './settings-store.ts';
+import { formulaExternalNarrationCoverage, readFormulaExternalNarrations } from './external-narration.ts';
 import { formulaMaterialGapLabel, readFormulaMaterialReadiness, type FormulaMaterialReadinessBinding, type FormulaMaterialGapKind } from './material-readiness.ts';
 import { readFormulaScriptReview, saveFormulaScriptSelection, type FormulaScriptReviewView } from './script-review.ts';
 import { readSavedFormulaScriptLineMap } from './script-rewrite.ts';
@@ -59,7 +60,7 @@ export interface FormulaScriptReadinessView {
 }
 
 function globalIssues(db: Database.Database, projectId: string, batchId: string,
-  view: FormulaScriptReviewView, voiceSelected?: boolean): string[] {
+  view: FormulaScriptReviewView, selectedKeys: readonly string[], voiceSelected?: boolean): string[] {
   const issues: string[] = [];
   if (!view.editable) issues.push('当前批次已锁定；要调整输入请走「修改输入」');
   if (!view.scriptsSessionId) issues.push('还没有确认的脚本表');
@@ -68,9 +69,16 @@ function globalIssues(db: Database.Database, projectId: string, batchId: string,
   // 配音设置缺失属于全局问题，单独提示；供应商临时失效由提交时的正式校验再拦。
   // 界面已经选了音色但还没保存时，按界面上的当前选择判断，不能因为「已存设置」里
   // 还没有音色就把「生成」挡住（生成会先保存本次输入再制作）。
+  // 整篇外部配音本身就是成片声音：本批勾选的脚本都有保存且未过期的外部配音时，
+  // 不再要求 TTS 音色；只覆盖一部分时说明还差几条，空选择也不能当成全部覆盖。
   const audio = readFormulaSettings(db, projectId, batchId).saved?.settings.production.audio;
   const hasVoice = voiceSelected ?? Boolean(audio?.tts);
-  if (audio && audio.mode !== 'original' && !hasVoice) issues.push('配音音色未选择，暂时不能生成');
+  if (audio && audio.mode !== 'original' && !hasVoice) {
+    const coverage = formulaExternalNarrationCoverage(
+      readFormulaExternalNarrations(db, projectId, batchId), selectedKeys);
+    if (!coverage.selected || !coverage.covered) issues.push('配音音色未选择，暂时不能生成');
+    else if (coverage.missing) issues.push(`还有 ${coverage.missing} 条脚本没有外部配音，请先确认或选择配音音色`);
+  }
   return issues;
 }
 
@@ -165,7 +173,8 @@ export function readFormulaScriptReadiness(db: Database.Database, projectId: str
     },
     missingSources,
     affectedScripts,
-    globalIssues: globalIssues(db, projectId, batchId, review, options.voiceSelected),
+    globalIssues: globalIssues(db, projectId, batchId, review,
+      selectedScripts.map(script => script.key), options.voiceSelected),
   };
 }
 

@@ -27,6 +27,21 @@ export type FormulaExternalNarrationPublicView = Omit<FormulaExternalNarrationVi
     durationUs: number | null; channels: number | null;
   } }>;
 };
+/**
+ * 勾选脚本被「整篇外部配音」覆盖的条数。
+ *
+ * 只有保存过音频、且脚本文案没变（未过期）才算覆盖；移除后的记录（audio 为空）
+ * 和文案已变化的旧配音都不算。没有任何勾选时 `selected` 为 0，不能当成全部覆盖。
+ */
+export function formulaExternalNarrationCoverage(view: FormulaExternalNarrationView, selected: Iterable<string>): {
+  selected: number; covered: number; missing: number;
+} {
+  const chosen = new Set(selected);
+  const keys = view.items.filter(item => chosen.has(item.scriptKey)).map(item => item.scriptKey);
+  const covered = new Set(view.items.filter(item => item.saved?.audio && !item.stale).map(item => item.scriptKey));
+  const coveredCount = keys.filter(key => covered.has(key)).length;
+  return { selected: keys.length, covered: coveredCount, missing: keys.length - coveredCount };
+}
 export function publicFormulaExternalNarrations(view: FormulaExternalNarrationView): FormulaExternalNarrationPublicView {
   return { ...view, items: view.items.map(item => ({ ...item, saved: item.saved ? {
     id: item.saved.id, revision: item.saved.revision, filename: item.saved.filename, text: item.saved.text, srt: item.saved.srt,
