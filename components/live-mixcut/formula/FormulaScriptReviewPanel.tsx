@@ -68,8 +68,25 @@ export default function FormulaScriptReviewPanel({
   const rewriteUrl = `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/script-rewrite?projectId=${encodeURIComponent(projectId)}`;
   const lineShotsUrl = `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/script-line-shots?projectId=${encodeURIComponent(projectId)}`;
 
-  const apply = useCallback((next: FormulaScriptReviewView) => {
+  // 后台重新读取可能晚于用户的编辑落地（例如刚保存整篇改稿后客户端紧接着读一次）；
+  // 未保存的勾选和份数是用户当次操作，不能被同一条脚本的读取悄悄改回去。
+  // 脚本集合本身变了（重新导入/确认新稿）时仍以服务端选择为准。
+  const unsavedEditsRef = useRef(false);
+  const scriptKeysRef = useRef('');
+
+  const apply = useCallback((next: FormulaScriptReviewView, keepLocalEdits = false) => {
     setView(next);
+    const keys = new Set(next.scripts.map(script => script.key));
+    const keySnapshot = [...keys].sort().join('\n');
+    const sameScripts = keySnapshot === scriptKeysRef.current;
+    scriptKeysRef.current = keySnapshot;
+    if (keepLocalEdits && sameScripts) {
+      setSelected(previous => new Set([...previous].filter(key => keys.has(key))));
+      setCopies(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => keys.has(key))));
+      setCurrentKey(current => current && keys.has(current) ? current : next.scripts[0]?.key ?? null);
+      return;
+    }
+    unsavedEditsRef.current = false;
     setSelected(new Set(next.selection.items.map(item => item.key)));
     setCopies(Object.fromEntries(next.selection.items.map(item => [item.key, item.copies])));
     setCurrentKey(current => current && next.scripts.some(script => script.key === current)
@@ -79,7 +96,7 @@ export default function FormulaScriptReviewPanel({
   const load = useCallback(async (signal?: AbortSignal) => {
     const next = await readJson<FormulaScriptReviewView>(await fetch(url, { cache: 'no-store', signal }));
     if (!signal?.aborted) {
-      apply(next);
+      apply(next, unsavedEditsRef.current);
       // 待配镜行按脚本读一次；失败不挡审稿，只在对应脚本上提示。
       void Promise.all(next.scripts.map(async script => {
         try {
@@ -119,6 +136,7 @@ export default function FormulaScriptReviewPanel({
   const selectedCopies = [...selected].reduce((sum, key) => sum + (copies[key] ?? 1), 0);
 
   function toggle(key: string, checked: boolean) {
+    unsavedEditsRef.current = true;
     setSelected(previous => {
       const next = new Set(previous);
       if (checked) next.add(key); else next.delete(key);
@@ -141,6 +159,7 @@ export default function FormulaScriptReviewPanel({
           items: scripts.filter(script => selected.has(script.key)).map(script => ({ key: script.key, copies: copies[script.key] ?? 1 })),
         }),
       }));
+      unsavedEditsRef.current = false;
       apply(next);
       setMessage(`已保存 ${next.selection.items.length} 条选择，共 ${next.totalCopies} 份；还没有开始制作。`);
       onSelectionSaved?.();
@@ -228,7 +247,9 @@ export default function FormulaScriptReviewPanel({
   </div>;
   if (!view) return <div className="card p-4 text-sm text-ink-secondary" data-testid="script-review-panel">正在读取脚本…</div>;
 
-  return <section className="card flex min-h-0 flex-1 flex-col overflow-hidden"
+  // 窄窗口按列排布并整页滚动（工单 05）：只有 md+ 才锁高、内部滚动，
+  // 否则底部「下一条／去生成设置」会被 overflow-hidden 裁在视口外。
+  return <section className="card flex flex-col md:min-h-0 md:flex-1 md:overflow-hidden"
     aria-label="审脚本表"
     data-testid="script-review-panel">
     <header className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline p-3">
@@ -298,7 +319,10 @@ export default function FormulaScriptReviewPanel({
                   value={copies[script.key] ?? 1}
                   onChange={event => {
                     const count = event.target.valueAsNumber;
-                    if (Number.isSafeInteger(count) && count > 0) setCopies(previous => ({ ...previous, [script.key]: count }));
+                    if (Number.isSafeInteger(count) && count > 0) {
+                      unsavedEditsRef.current = true;
+                      setCopies(previous => ({ ...previous, [script.key]: count }));
+                    }
                   }} />
               </label>}
             </div>

@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: open
+Execution: claimed
 Blocked by: 无（可立即开始；独立实验，不改动现行生产主流程）
 
 # 01 · 真实素材双样本对照实验（Qwen3-ASR vs FireRedASR2 + 本机稳态有效片段）
@@ -73,3 +73,81 @@ Blocked by: 无（可立即开始；独立实验，不改动现行生产主流�
 [所属规格](../spec.md)
 
 ## Comments
+
+### 2026-12-07 实施记录
+
+实施提交：`1a36c9f`（分支 `t01/offline-benchmark`，基线 `80b65a2`，未 push）。
+产物目录：`outputs/verification/01-offline-benchmark/`（gitignore，不进版本库）。
+代码：`experiments/offline-benchmark/`（README 有完整口径与复现命令）。
+
+#### 跑了什么
+
+| 阶段 | 状态 | 真实数字 |
+| --- | --- | --- |
+| 24 条清单（ffprobe 实测） | 24/24 存在 | 表列 204.25 秒，实测 **204.251 秒**，最大单条偏差 0.003 秒 |
+| 现行在线识别（火山 SeedASR） | 17/24 有字级时间 | 见下 |
+| 离线识别 A（含字级对齐） | **24 条全部缺测** | 契约脚本 `offline/run_asr.py` 尚未落地 |
+| FireRedASR2 | **24 条全部缺测** | 同上 |
+| 本机有效片段检测 | 24/24 出范围 | 见下 |
+| 现行辅助 AI 边界基线 | 23/24 有结果 | 整批 778.52 秒；V03 上游 HTTP 400 |
+| 门槛判定 | 18 项全部「待定」 | 机械状态 `pending_threshold_freeze`，解锁 07 = **否** |
+
+#### 在线识别（火山 SeedASR，6 条正式口播）
+
+- 平均字错率 **26.61%**，最差单条 **68.42%**（V05），总错误 32 / 参考 120 字。
+- 专词差错 **0 / 20**；数字差错 **4 / 11**（V05「1米5 / 1米8」最集中）。
+- 无正式口播样本的误识别 **114 字**（G/P 组的环境音与现场口令被转写）。
+- 开拍口令命中 **10 / 10**；停拍口令命中 **7 / 7**；无口令端误报 **0 / 31**。
+- 全批 24 条 **55.81 秒**（含抽 16 kHz wav）。
+- 7 条判定 `no_speech`（G01、G02、G05、G07、G08、G09、P08）。
+
+#### 本机有效片段检测（`local-steady-visual/1`）
+
+- 分支分布：稳态视觉 10 条、双端口令 6 条、单端口令 2 条、口播 6 条。
+- 置信度分级：高置信度直出 **15 条**、疑难需复核 **9 条**。
+- 边界计算耗时 **56 ms**（64×64 / 10 fps 帧统计缓存；首次 4K 解码 24 条约 3.5 分钟）。
+- **误差无法计算**：人工端点全部未定（`measuredCount = 0`），这不是零误差。
+- 具体表现：G01–G09 入点 0 秒边沿 +1 秒预卷、出点减 1 秒；G10 中间 5.30 秒不可用画面
+  转人工；P01–P05/P07 用「三二一走 / 好卡」口令定端点、偏移为零；P06 单端口令；
+  P08 22 秒长镜头判「整段运动均匀」不给端点；V01–V06 走口播分支（首词前 0.5 秒、
+  末词后 0.2 秒）。
+- 已知盲区写进报告：64×64 灰度无法区分主体大幅动作与机位运动；「整段运动均匀」只表示
+  **没有证据支持裁切**，不表示已确认整段可用。
+
+#### 缺测清单（56 条）
+
+1. **离线识别两引擎 × 24 条**：`experiments/offline-benchmark/offline/run_asr.py` 不存在。
+   该脚本由并行子代理实现，本工单只按契约调用，未自行建 venv 或装模型。
+2. **在线识别 7 条 `no_speech`**：G/P 组本身没有正式口播，服务返回「未检测到人声」，
+   属真实结果而非失败。
+3. **AI 边界基线 V03**：`GPT / OpenAI (openai-compatible) 请求失败（HTTP 400）`，
+   上游未提供可安全识别的原因。
+
+**后果**：离线方案的选型结论、离线 vs 在线的相对改善、本机 vs 现行 AI 的相对表现
+全部无法判定；对应门槛只能判「证据不足」。
+
+#### 复现命令
+
+```powershell
+node experiments/offline-benchmark/manifest.mjs
+node experiments/offline-benchmark/local-boundary/warm.mjs
+node experiments/offline-benchmark/run-benchmark.mjs --provisional
+node scripts/live-mixcut-port/run-tests.mjs scripts/offline-benchmark-text.test.ts scripts/offline-benchmark-boundary.test.ts
+```
+
+#### 测试
+
+`scripts/offline-benchmark-text.test.ts`、`scripts/offline-benchmark-boundary.test.ts`
+**2/2 通过**；`npx eslint experiments/offline-benchmark` 0 error 0 warning。
+未改动任何既有测试。
+
+#### 待人工确认
+
+1. 剪辑师听写 C 组 6 条**实际原声**（含专词与数字），并标出**整句正式开口 / 说完**两个头尾时间。
+2. 看片标出 24 条的**逐端人工有效片段**（入点 / 排他出点），看不准的显式标 `undetermined` 并写原因。
+3. 确认 `annotations/thresholds.json` 里 18 项门槛的数值，把 `status` 改成 `frozen` 并填 `value`。
+4. 执行 `freeze.mjs --confirm-human --reviewer "<姓名>"` 冻结后再重跑。
+5. 明确是否接受上述缺测范围；在缺测未补齐前，本工单保持 `Execution: claimed`，
+   **不解锁工单 07**。
+
+**本报告的最终结论：待人工验收。脚本不替剪辑师签字。**
