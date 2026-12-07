@@ -341,7 +341,7 @@ function slotView(slot: ViralPlannedFilm['slots'][number], projectId: string, li
     flags: slot.flags,
     candidates: slot.candidates,
     thumbnailUrl: `/api/live-mixcut/assets/${encodeURIComponent(assetId)}/thumbnail?projectId=${encodeURIComponent(projectId)}`,
-    previewUrl: `/api/live-mixcut/preview/${encodeURIComponent(assetId)}?projectId=${encodeURIComponent(projectId)}`,
+    previewUrl: `/api/live-mixcut/assets/${encodeURIComponent(assetId)}/preview?projectId=${encodeURIComponent(projectId)}`,
   };
 }
 

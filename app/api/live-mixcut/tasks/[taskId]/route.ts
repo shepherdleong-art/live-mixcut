@@ -13,9 +13,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 /**
- * 单任务视图(只读)。素材级代理请求(无批次,共识 2)对应的 proxy_generate
- * 任务不在任何批次的 /tasks 列表里,前端引导按钮轮询任务状态走这里;
- * 返回形状与 GET /batches/[id]/tasks 的 tasks[] 一致。
+ * 单任务视图(只读)，返回形状与 GET /batches/[id]/tasks 的 tasks[] 一致。
  */
 export async function GET(request: NextRequest, context: { params: Promise<{ taskId: string }> }) {
   const { taskId } = await context.params;

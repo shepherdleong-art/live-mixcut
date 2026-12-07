@@ -671,8 +671,9 @@ try {
   const candidateSources = listAssetSources(getDb(), voiceAsset.assetId);
   assert.equal(candidateSources.every(source => source.locationJson.kind === 'linked'), true, '代理不能进入来源表');
   assert.equal(candidateSources.some(source => JSON.stringify(source.locationJson).includes('cache/previews')), false);
+  // 原路径登记按文件身份确定素材身份（不重算整文件哈希），核验要传素材自己的身份。
   const candidate = await verifyFormulaCandidate(
-    getDb(), project.id, voiceAsset.assetId, `sha256:${await computeFileSha256(voicePath)}`,
+    getDb(), project.id, voiceAsset.assetId, voiceAsset.contentFingerprint,
     candidateSources.map(source => ({ id: source.id, location: source.locationJson })), new AbortController().signal,
   );
   assert.ok(candidate, '正式候选必须从健康 linked 原片核验');

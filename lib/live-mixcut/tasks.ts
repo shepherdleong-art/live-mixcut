@@ -9,20 +9,18 @@ import { notifyBatchScheduler } from './scheduler-wake.ts';
  * scheduler.ts / runner.ts / batch-flow.ts 一律从这里导入,不得重新定义
  * 漂移的裸 string 状态。
  */
-export type BatchTaskWorkType = 'asset_prepare' | 'render' | 'proxy_generate' | 'narration' | 'semantic_score' | 'formula_stage';
-export type SchedulerLane = 'ai' | 'media-export' | 'media-proxy' | 'interactive';
+export type BatchTaskWorkType = 'asset_prepare' | 'render' | 'narration' | 'formula_stage';
+export type SchedulerLane = 'ai' | 'media-export' | 'interactive';
 
 export function schedulerLaneForTask(task: { workType: BatchTaskWorkType; targetKind: BatchTaskTargetKind }): SchedulerLane {
-  if (task.workType === 'proxy_generate') return 'media-proxy';
   if (task.workType === 'render') return task.targetKind === 'output_version_cover' ? 'interactive' : 'media-export';
   // Formula stages include local media work, but their long tail is network
   // model/ASR work. Keeping them in the AI lane prevents them from blocking
   // the short interactive cover lane.
   return 'ai';
 }
-// legacy_proxy_cache 只可能由 v15 把无法回溯谱系的 v14 异常任务隔离成 cancelled
-// 历史记录；createBatchTask 的判别联合不接受它，运行时不能创建或调度这种目标。
-export type BatchTaskTargetKind = 'asset' | 'output_version' | 'output_version_cover' | 'proxy_request' | 'script_snapshot' | 'legacy_proxy_cache' | 'formula_stage';
+// 历史任务行仍可能带有已退出运行的目标名；新任务只能使用下列现行目标。
+export type BatchTaskTargetKind = 'asset' | 'output_version' | 'output_version_cover' | 'script_snapshot' | 'formula_stage';
 export type BatchTaskStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 export type BatchTaskAttemptStatus = 'running' | 'succeeded' | 'failed' | 'cancelled' | 'interrupted';
 export type BatchTaskExpectedState = 'running' | 'paused' | 'stopped';
@@ -95,7 +93,7 @@ function nowIso(now?: () => Date): string {
 
 /**
  * 创建一个生产任务,服务于素材准备(asset_prepare)、口播合成(narration)、
- * 代理生成(proxy_generate)或某个成片版本(render)。
+ * 公式阶段(formula_stage)或某个成片版本(render)。
  * 批次必须属于该项目;render 任务的目标必须是存在的成片版本,
  * asset_prepare 任务的目标必须是存在的项目素材,
  * narration 任务的目标必须是该批次当前版本内的脚本快照。
@@ -136,30 +134,10 @@ export function createBatchTask(
     requestKey?: string;
     now?: () => Date;
   } | {
-    /**
-     * 批次绑定请求必须传真实批次 id;素材级请求(批次参数传 null,请求行
-     * batchId/batchVersionId 为 NULL)不要求批次存在或已确认。
-     */
-    batchId?: string | null;
-    workType: 'proxy_generate';
-    targetKind: 'proxy_request';
-    /** 必须是一个真实存在的 live_mixcut_proxy_requests.id(稳定请求身份,cache 可删除但请求不悬空) */
-    targetId: string;
-    requestKey?: string;
-    now?: () => Date;
-  } | {
     batchId: string;
     workType: 'narration';
     targetKind: 'script_snapshot';
     /** 必须是该批次当前版本内的 live_mixcut_script_snapshots.id(配音按脚本快照复用) */
-    targetId: string;
-    requestKey?: string;
-    now?: () => Date;
-  } | {
-    batchId: string;
-    workType: 'semantic_score';
-    targetKind: 'script_snapshot';
-    /** 必须是该批次当前版本内的 live_mixcut_script_snapshots.id(语义矩阵按内容指纹复用) */
     targetId: string;
     requestKey?: string;
     now?: () => Date;
@@ -168,29 +146,19 @@ export function createBatchTask(
   const createdAt = nowIso(input.now);
   const batchId = input.batchId ?? null;
   const taskId = db.transaction(() => {
-    // 素材级 proxy_generate 任务没有所属批次,不校验批次存在;
-    // 其余任务类型必须有真实批次,校验归属后往下走。
-    if (input.workType === 'proxy_generate' && batchId === null) {
-      // 素材级:批次存在性校验在 proxy_generate 分支内完成
-    } else {
-      const batch = db.prepare(`
-        SELECT projectId FROM live_mixcut_productions WHERE id = ? AND deletedAt IS NULL
-      `).get(batchId) as { projectId: string } | undefined;
-      if (!batch) {
-        throw new Error('批次不存在');
-      }
-      if (batch.projectId !== projectId) {
-        throw new Error('批次不属于该项目');
-      }
+    const batch = db.prepare(`
+      SELECT projectId FROM live_mixcut_productions WHERE id = ? AND deletedAt IS NULL
+    `).get(batchId) as { projectId: string } | undefined;
+    if (!batch) {
+      throw new Error('批次不存在');
+    }
+    if (batch.projectId !== projectId) {
+      throw new Error('批次不属于该项目');
     }
     // requestKey 幂等:同一业务动作重复提交返回既有任务。
     // 但已取消的任务是死路(没有自动重试路径),不能让它永久占住 requestKey——
     // 用户明确重新启用时,先释放旧任务持有的 requestKey(历史记录本身保留),
     // 再往下走创建流程,在同一业务身份上形成一个全新的任务与 attempt 链。
-    // proxy_generate 额外约定:即使任务未取消,只要它指向的持久化请求的 cache
-    // 已被清理(currentCacheItemId 为空或 cache 行已删除),这个任务就是死路,
-    // 必须释放 requestKey 让同一业务身份形成新任务——不能被旧 succeeded/failed
-    // 任务的历史记录永久卡死(见 ProxyMediaCache.requestProxy)。
     if (input.requestKey) {
       const existing = db.prepare(`
         SELECT id, batchId, status, targetId, targetKind FROM live_mixcut_tasks WHERE requestKey = ? AND projectId = ?
@@ -203,34 +171,14 @@ export function createBatchTask(
       } | undefined;
       if (existing) {
         if (existing.status !== 'cancelled') {
-          const proxyTarget = existing.targetKind === 'proxy_request' ? db.prepare(`
-            SELECT c.status AS cacheStatus, c.pendingDeleteAt AS pendingDeleteAt
-            FROM live_mixcut_proxy_requests r
-            JOIN live_mixcut_proxy_cache_items c ON c.id = r.currentCacheItemId
-            WHERE r.id = ?
-          `).get(existing.targetId) as {
-            cacheStatus: 'pending' | 'ready' | 'failed';
-            pendingDeleteAt: string | null;
-          } | undefined : undefined;
-          const targetStillValid = existing.targetKind !== 'proxy_request' || Boolean(
-            proxyTarget
-            && !proxyTarget.pendingDeleteAt
-            && (
-              existing.status === 'queued'
-              || existing.status === 'running'
-              || (existing.status === 'succeeded' && proxyTarget.cacheStatus === 'ready')
-            )
-          );
-          if (targetStillValid) {
-            if (
-              existing.batchId !== batchId
-              || existing.targetKind !== input.targetKind
-              || existing.targetId !== input.targetId
-            ) {
-              throw new Error('requestKey 已属于其他批次或业务目标');
-            }
-            return existing.id;
+          if (
+            existing.batchId !== batchId
+            || existing.targetKind !== input.targetKind
+            || existing.targetId !== input.targetId
+          ) {
+            throw new Error('requestKey 已属于其他批次或业务目标');
           }
+          return existing.id;
         }
         db.prepare(`UPDATE live_mixcut_tasks SET requestKey = NULL WHERE id = ?`).run(existing.id);
       }
@@ -273,58 +221,6 @@ export function createBatchTask(
       if (asset.projectId !== projectId) {
         throw new Error('asset_prepare 任务的目标素材不属于该项目');
       }
-    } else if (input.workType === 'proxy_generate') {
-      if (input.targetKind !== 'proxy_request') {
-        throw new Error('proxy_generate 任务的目标类型必须是 proxy_request');
-      }
-      // 谱系校验分两支:
-      // - 批次绑定请求维持完整 batch → version → request 校验;
-      // - 素材级请求(batchId/batchVersionId 为 NULL)只校验 projectId + assetId 归属
-      //   (素材属于该项目),不要求批次存在或已确认。
-      if (input.batchId == null) {
-        const materialRequest = db.prepare(`
-          SELECT r.projectId, r.assetId, a.projectId AS assetProjectId
-          FROM live_mixcut_proxy_requests r
-          JOIN live_mixcut_assets a ON a.id = r.assetId
-          WHERE r.id = ? AND r.batchId IS NULL AND r.batchVersionId IS NULL
-        `).get(input.targetId) as {
-          projectId: string;
-          assetId: string;
-          assetProjectId: string;
-        } | undefined;
-        if (!materialRequest) {
-          throw new Error('proxy_generate 任务的目标代理请求不存在');
-        }
-        if (materialRequest.projectId !== projectId) {
-          throw new Error('proxy_generate 任务的目标代理请求不属于该项目');
-        }
-        if (materialRequest.assetProjectId !== projectId) {
-          throw new Error('proxy_generate 任务的目标素材不属于该项目');
-        }
-      } else {
-        // targetId 必须指向一个真实存在的持久化代理请求(不是可删除的 cache 行);
-        // 请求身份稳定,cache 可删除但请求不悬空,任务不会因此失去目标。
-        const request = db.prepare(`
-          SELECT r.projectId, r.batchId, r.batchVersionId, v.batchId AS versionBatchId
-          FROM live_mixcut_proxy_requests r
-          JOIN live_mixcut_production_versions v ON v.id = r.batchVersionId
-          WHERE r.id = ?
-        `).get(input.targetId) as {
-          projectId: string;
-          batchId: string;
-          batchVersionId: string;
-          versionBatchId: string;
-        } | undefined;
-        if (!request) {
-          throw new Error('proxy_generate 任务的目标代理请求不存在');
-        }
-        if (request.projectId !== projectId) {
-          throw new Error('proxy_generate 任务的目标代理请求不属于该项目');
-        }
-        if (request.batchId !== input.batchId || request.versionBatchId !== input.batchId) {
-          throw new Error('proxy_generate 任务的目标代理请求不属于该批次谱系');
-        }
-      }
     } else if (input.workType === 'narration') {
       if (input.targetKind !== 'script_snapshot') {
         throw new Error('narration 任务的目标类型必须是 script_snapshot');
@@ -342,23 +238,6 @@ export function createBatchTask(
       }
       if (snapshot.batchId !== input.batchId) {
         throw new Error('narration 任务的目标脚本快照不属于该批次谱系');
-      }
-    } else if (input.workType === 'semantic_score') {
-      if (input.targetKind !== 'script_snapshot') {
-        throw new Error('semantic_score 任务的目标类型必须是 script_snapshot');
-      }
-      // 与 narration 同一谱系校验:快照必须经 batchVersionId 属于该批次。
-      const snapshot = db.prepare(`
-        SELECT s.batchVersionId, v.batchId
-        FROM live_mixcut_script_snapshots s
-        JOIN live_mixcut_production_versions v ON v.id = s.batchVersionId
-        WHERE s.id = ?
-      `).get(input.targetId) as { batchVersionId: string; batchId: string } | undefined;
-      if (!snapshot) {
-        throw new Error('semantic_score 任务的目标脚本快照不存在');
-      }
-      if (snapshot.batchId !== input.batchId) {
-        throw new Error('semantic_score 任务的目标脚本快照不属于该批次谱系');
       }
     }
     const id = randomUUID();

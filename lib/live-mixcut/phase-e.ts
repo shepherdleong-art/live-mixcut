@@ -12,12 +12,6 @@ import { normalizePackagingCode } from '../media-core/production-codes.ts';
 import { parsePackagingConfig } from '../media-core/packaging-vars.ts';
 import { readFormulaExportIdentity } from './formula/export-identity.ts';
 import {
-  clearBatchAssetExclusion,
-  persistBatchAllocation,
-  setBatchAssetExclusion,
-  type PersistedAllocationRun,
-} from './allocation-store.ts';
-import {
   publishBatchExportTarget,
   releaseBatchExportReservation,
   reserveBatchExportTarget,
@@ -92,26 +86,6 @@ export function scheduleRenderAfterCoverChange(
   return scheduleCoverForCurrentOutputVersion(db, projectId, batchId, planId, now);
 }
 
-export interface BatchAllocationSchedulingResult {
-  status: 'running';
-  batchId: string;
-  batchVersionId: string;
-  allocationRunId: string;
-  allocationCreated: boolean;
-  allocationStatus: PersistedAllocationRun['result']['status'];
-  outputVersionIds: Record<string, string>;
-  taskIds: Record<string, string>;
-}
-
-export interface BatchNarrationPendingResult {
-  status: 'narration_pending';
-  batchId: string;
-  batchVersionId: string;
-  narrationPending: number;
-}
-
-export type BatchPhaseEStartResult = BatchNarrationPendingResult | BatchAllocationSchedulingResult;
-
 interface BatchLineageRow {
   currentVersionId: string | null;
   inputState: 'draft' | 'frozen' | null;
@@ -134,104 +108,6 @@ function getBatchLineage(
     throw new BatchDomainError('conflict', '批次还没有任何输入快照,不能启动');
   }
   return row;
-}
-
-function scheduleAllocationRenderTasks(
-  db: Database.Database,
-  projectId: string,
-  batchId: string,
-  allocation: PersistedAllocationRun,
-  now?: () => Date,
-): Record<string, string> {
-  // 候选指针切换后，旧版本尚未完成的封面/整片渲染任务不再有提交资格。排队/失败
-  // 任务立即取消；运行任务标为 stopped，由 runner 心跳中止并清理迟到结果。
-  db.prepare(`
-    UPDATE live_mixcut_tasks
-    SET status = CASE WHEN status IN ('queued', 'failed') THEN 'cancelled' ELSE status END,
-        expectedState = 'stopped', updatedAt = ?
-    WHERE projectId = ? AND batchId = ? AND workType = 'render'
-      AND targetKind IN ('output_version', 'output_version_cover')
-      AND status IN ('queued', 'running', 'failed')
-      AND targetId IN (
-        SELECT o.id FROM live_mixcut_output_versions o
-        JOIN live_mixcut_output_plans p ON p.id = o.planId
-        WHERE p.batchVersionId = ?
-          AND (p.currentVersionId IS NULL OR p.currentVersionId <> o.id)
-      )
-  `).run((now ?? (() => new Date()))().toISOString(), projectId, batchId, allocation.batchVersionId);
-  for (const output of allocation.result.outputs.filter(({ status }) => status === 'blocked')) {
-    db.prepare(`
-      UPDATE live_mixcut_tasks
-      SET status = CASE WHEN status IN ('queued', 'failed') THEN 'cancelled' ELSE status END,
-          expectedState = 'stopped', updatedAt = ?
-      WHERE projectId = ? AND batchId = ? AND workType = 'render'
-        AND targetKind IN ('output_version', 'output_version_cover') AND status IN ('queued', 'running', 'failed')
-        AND targetId IN (SELECT id FROM live_mixcut_output_versions WHERE planId = ?)
-    `).run((now ?? (() => new Date()))().toISOString(), projectId, batchId, output.planId);
-  }
-  const taskIds: Record<string, string> = {};
-  // 口播任务已在冻结后建立(先于分配)。编辑器优先模型下这里只建封面任务,
-  // 整片 mp4 推迟到导出阶段按完整渲染契约排任务。
-  for (const [planId, outputVersionId] of Object.entries(allocation.outputVersionIds)) {
-    taskIds[planId] = createBatchTask(db, projectId, {
-      batchId,
-      workType: 'render',
-      targetKind: 'output_version_cover',
-      targetId: outputVersionId,
-      requestKey: coverTaskRequestKey(db, outputVersionId),
-      now,
-    });
-  }
-  return taskIds;
-}
-
-/**
- * Update one frozen-version exclusion and immediately recompute the whole
- * batch. Existing formal artifacts remain selected until a new candidate is
- * explicitly published.
- */
-export function updateBatchAssetExclusionAndSchedule(
-  db: Database.Database,
-  projectId: string,
-  batchId: string,
-  assetId: string,
-  excluded: boolean,
-  reason = '用户从冻结素材池手工排除',
-  now?: () => Date,
-): BatchAllocationSchedulingResult {
-  const lineage = getBatchLineage(db, projectId, batchId);
-  if (lineage.inputState !== 'frozen') {
-    throw new BatchDomainError('conflict', '批次尚未冻结,不能设置联合分配排除');
-  }
-  if (lineage.controlState === 'stopped') {
-    throw new BatchDomainError('conflict', '批次已停止,不能更改联合分配排除');
-  }
-  const batchVersionId = lineage.currentVersionId!;
-  const allocation = db.transaction(() => {
-    if (excluded) setBatchAssetExclusion(db, projectId, batchVersionId, assetId, reason, now);
-    else clearBatchAssetExclusion(db, projectId, batchVersionId, assetId);
-    return persistBatchAllocation(db, projectId, batchVersionId, {
-      now,
-      restoreExistingRunPointers: true,
-    });
-  })();
-  const taskIds = db.transaction(() => scheduleAllocationRenderTasks(
-    db,
-    projectId,
-    batchId,
-    allocation,
-    now,
-  ))();
-  return {
-    status: 'running' as const,
-    batchId,
-    batchVersionId,
-    allocationRunId: allocation.runId,
-    allocationCreated: allocation.created,
-    allocationStatus: allocation.result.status,
-    outputVersionIds: allocation.outputVersionIds,
-    taskIds,
-  };
 }
 
 interface RenderAttemptResult extends BatchExportRenderContract {
@@ -433,7 +309,9 @@ export async function publishSelectedBatchOutputs(
     throw new BatchDomainError('invalid_input', '请至少选择一条成片进行正式导出');
   }
   const lineage = getBatchLineage(db, projectId, batchId);
-  const isFormula = getBatchPlanningMode(db, projectId, batchId) === 'formula';
+  if (getBatchPlanningMode(db, projectId, batchId) !== 'formula') {
+    throw new BatchDomainError('conflict', '旧版智能混剪批次已停止维护；请新建编号公式批次完成导出');
+  }
   if (lineage.inputState !== 'frozen') {
     throw new BatchDomainError('conflict', '批次输入尚未冻结,不能正式导出');
   }
@@ -452,26 +330,6 @@ export async function publishSelectedBatchOutputs(
       archived: BatchExportArchivedFile[];
     } | null = null;
     try {
-      const latestAllocation = db.prepare(`
-        SELECT r.resultJson
-        FROM live_mixcut_production_versions v
-        LEFT JOIN live_mixcut_allocation_runs r ON r.id = v.currentAllocationRunId
-        WHERE v.id = ?
-      `).get(lineage.currentVersionId) as { resultJson: string } | undefined;
-      const latestResult = latestAllocation ? JSON.parse(latestAllocation.resultJson) as { outputs?: unknown[] } : null;
-      const latestOutput = latestResult?.outputs?.find((entry) => (
-        entry && typeof entry === 'object' && !Array.isArray(entry)
-        && (entry as Record<string, unknown>).planId === planId
-      )) as { status?: unknown; blockers?: unknown } | undefined;
-      if (!isFormula && (!latestOutput || latestOutput.status !== 'available')) {
-        const blockers = Array.isArray(latestOutput?.blockers)
-          ? latestOutput.blockers.filter((value): value is string => typeof value === 'string' && value.length > 0)
-          : [];
-        throw new BatchDomainError(
-          'conflict',
-          blockers.length ? `最新联合分配已阻塞：${blockers.join('；')}` : '最新联合分配已阻塞或缺少该成片计划',
-        );
-      }
       const row = db.prepare(`
         SELECT p.id AS planId, p.seq, p.currentVersionId, p.scriptSnapshotId,
                o.versionNumber, o.arrangementJson,
@@ -509,7 +367,7 @@ export async function publishSelectedBatchOutputs(
         || render.planSeq !== row.seq
         || render.outputVersionNumber !== row.versionNumber
       ) throw new BatchDomainError('conflict', '渲染候选谱系与当前成片版本不一致');
-      if (!render.productionReady || render.audioMode === 'silent_placeholder' || (!isFormula && render.audioMode !== 'narration')) {
+      if (!render.productionReady || render.audioMode === 'silent_placeholder') {
         throw new BatchDomainError('conflict', '当前只是静音视觉候选,需准备并核验口播后才能正式导出');
       }
       const pendingRender = db.prepare(`
@@ -532,14 +390,12 @@ export async function publishSelectedBatchOutputs(
       // 修订号/封面时间点/审核结论 CAS——发布前先跑一遍;复制文件完成后、
       // 替换当前指针前的最终事务里还会再跑一遍(见下方 db.transaction)。
       assertArrangementStateMatchesRender(db, row.currentVersionId, render);
-      const checkedFormula = isFormula ? await checkBatchFormulaExecution({ db, projectId, batchId,
-        batchVersionId: lineage.currentVersionId!, planId, outputVersionId: row.currentVersionId }) : null;
-      if (checkedFormula) {
-        const taskContract = parseRenderTaskRequestKey(row.requestKey);
-        if (!taskContract || taskContract.kind !== 'full' || taskContract.outputVersionId !== row.currentVersionId
-          || taskContract.contractHash !== render.fullRenderContractHash || checkedFormula.audioMode !== render.audioMode) {
-          throw new BatchDomainError('conflict', '公式渲染任务、实际声音和当前制作记录不一致');
-        }
+      const checkedFormula = await checkBatchFormulaExecution({ db, projectId, batchId,
+        batchVersionId: lineage.currentVersionId!, planId, outputVersionId: row.currentVersionId });
+      const taskContract = parseRenderTaskRequestKey(row.requestKey);
+      if (!taskContract || taskContract.kind !== 'full' || taskContract.outputVersionId !== row.currentVersionId
+        || taskContract.contractHash !== render.fullRenderContractHash || checkedFormula.audioMode !== render.audioMode) {
+        throw new BatchDomainError('conflict', '公式渲染任务、实际声音和当前制作记录不一致');
       }
       // 渲染契约 CAS:导出编排开启时,成功任务必须对应当前完整渲染契约。
       if (options.requireRenderContract) {
@@ -564,8 +420,8 @@ export async function publishSelectedBatchOutputs(
         planSeq: row.seq,
         productionCodes: render.productionCodes,
         // 旧公式候选已有完整渲染/制作证明时，从不可变原号/份次和已核对的实际包装补齐；不更名已有正式文件。
-        formulaIdentity: isFormula ? render.formulaIdentity ?? readFormulaExportIdentity(db, { projectId, batchId, planId,
-          outputVersionId: row.currentVersionId, packaging: parsePackagingConfig((arrangement as Record<string, unknown>).packaging) }) : undefined,
+        formulaIdentity: render.formulaIdentity ?? readFormulaExportIdentity(db, { projectId, batchId, planId,
+          outputVersionId: row.currentVersionId, packaging: parsePackagingConfig((arrangement as Record<string, unknown>).packaging) }),
         outputVersion: row.versionNumber,
         exportDirName,
         baseName: taskBaseName,
@@ -609,7 +465,7 @@ export async function publishSelectedBatchOutputs(
         // (修订号/封面时间点/审核结论)与渲染契约 CAS 全部重跑一遍;撤销审核
         // 不递增 editRevision,只比对修订号拦不住它,必须在事务内复核审核态。
         assertArrangementStateMatchesRender(db, row.currentVersionId, render);
-        checkedFormula?.recheck();
+        checkedFormula.recheck();
         if (options.requireRenderContract) {
           assertRenderContractCurrent(db, row.requestKey, row.currentVersionId);
         }

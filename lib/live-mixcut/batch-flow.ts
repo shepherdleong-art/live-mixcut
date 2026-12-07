@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3';
 import { BatchDomainError } from './errors.ts';
-import { assertSemanticBatch, getBatchPlanningMode, type BatchPlanningMode } from './planning-mode.ts';
+import { getBatchPlanningMode, type BatchPlanningMode } from './planning-mode.ts';
 import { createOutputPlansForSnapshot, listOutputPlans } from './plans.ts';
 import { resolveColorSnapshot, type ColorSnapshotInput } from './lut-catalog.ts';
 import { syncProjectScripts } from './script-catalog.ts';
@@ -152,6 +152,12 @@ export interface BatchSnapshotResult {
 
 function nowIso(now?: () => Date): string {
   return (now ?? (() => new Date()))().toISOString();
+}
+
+function assertFormulaBatch(db: Database.Database, projectId: string, batchId: string): void {
+  if (getBatchPlanningMode(db, projectId, batchId) !== 'formula') {
+    throw new BatchDomainError('conflict', '旧版智能混剪阶段已停止维护；请从编号公式入口新建批次');
+  }
 }
 
 function assertPositiveCopyCount(copyCount: number): void {
@@ -398,7 +404,7 @@ export function createBatchSnapshot(
   batchId: string,
   input: BatchSnapshotInput,
 ): BatchSnapshotResult {
-  assertSemanticBatch(db, projectId, batchId);
+  assertFormulaBatch(db, projectId, batchId);
   const createdAt = nowIso(input.now);
   if (!input.scriptSelections || input.scriptSelections.length === 0) {
     throw new BatchDomainError('invalid_input', '至少选择一份脚本');
@@ -519,7 +525,7 @@ export function startBatchProduction(
   now?: () => Date,
   options: { allowUnavailableAssets?: boolean } = {},
 ): void {
-  assertSemanticBatch(db, projectId, batchId);
+  assertFormulaBatch(db, projectId, batchId);
   db.transaction(() => {
     const batch = db.prepare(`
       SELECT currentVersionId FROM live_mixcut_productions

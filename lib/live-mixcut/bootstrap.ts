@@ -1,9 +1,7 @@
 import { getDb } from '../db.ts';
-import { proxyGenerateExecutor } from './proxy-executor.ts';
 import { batchRenderExecutor } from './batch-render-executor.ts';
 import { formulaStageExecutor } from './formula/stage-executor.ts';
 import { liveMixcutFeatureEnabled } from './config.ts';
-import { completePendingProxyDeletions } from './proxy-cache.ts';
 import { assertBatchApiReady } from './runtime-readiness.ts';
 import { startBatchScheduler, type SchedulerController } from './runner.ts';
 
@@ -15,14 +13,10 @@ import { startBatchScheduler, type SchedulerController } from './runner.ts';
  */
 export function ensureBatchSchedulerStarted(): SchedulerController {
   const db = getDb();
-  // pending-delete 是持久状态，而进程内读写租约不会跨重启存活；启动调度器前
-  // 先安全重试上次因占用而延后的文件删除，失败记录继续保留供后续重试。
-  completePendingProxyDeletions(db);
   return startBatchScheduler({
     db,
     workerId: 'live-mixcut-scheduler',
-    executors: [proxyGenerateExecutor, batchRenderExecutor, formulaStageExecutor],
-    intervalMs: 2_000,
+    executors: [batchRenderExecutor, formulaStageExecutor],
   });
 }
 

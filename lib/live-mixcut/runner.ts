@@ -6,7 +6,6 @@ import { writeLog } from '../logger.ts';
 import { formulaTaskPermission } from './formula/execution-gate.ts';
 import { getBatchPlanningMode } from './planning-mode.ts';
 import { repairFormulaContinuations } from './formula/selection-store.ts';
-import { semanticFallbackMessage } from './semantic-score-policy.ts';
 import { findExecutor, type BatchTaskExecutor, type BatchTaskProgress } from './executors.ts';
 import {
   claimNextTask,
@@ -194,8 +193,7 @@ async function executeOne(
   const executor = findExecutor(executors, claim.task.workType);
   let lastProgressWrite = 0;
   let lastLoggedPhase = '';
-  const analysisLabel = claim.task.workType === 'asset_prepare' ? '素材分析'
-    : claim.task.workType === 'semantic_score' ? 'AI 语义匹配' : null;
+  const analysisLabel = claim.task.workType === 'asset_prepare' ? '素材分析' : null;
   const lastProgress: BatchTaskProgress = { phase: 'starting' };
   let interruptionReason: InterruptionReason | null = null;
   let discardUnacceptedResult: (() => Promise<void> | void) | undefined;
@@ -424,7 +422,7 @@ async function executeOne(
       // 批次暂停/停止(内部控制检查):按批次期望落成可继续或终态
       settleInterruptedTask(db, claim.attempt.id, now, 'live_mixcut_control');
     } else {
-      // 执行器抛出的带 code 错误(如 semantic_fallback)保留机器可读错误码,
+      // 执行器抛出的带 code 错误保留机器可读错误码,
       // 供重试入口与界面区分失败原因;其余维持 executor_error。
       const executorErrorCode = (error as { code?: unknown } | null)?.code;
       const failureMessage = error instanceof Error ? error.message : String(error);
@@ -441,10 +439,8 @@ async function executeOne(
       log({
         jobId: claim.task.id,
         projectId: claim.task.projectId,
-        level: claim.task.workType === 'semantic_score' && executorErrorCode === 'semantic_fallback' ? 'warn' : 'error',
-        message: claim.task.workType === 'semantic_score' && executorErrorCode === 'semantic_fallback'
-          ? `[批量生产] ${semanticFallbackMessage(claim.attempt.attemptNumber)}（第 ${claim.attempt.attemptNumber} 次）原因：${failureMessage}`
-          : `[批量生产] ${claim.task.workType} 任务失败（第 ${claim.attempt.attemptNumber} 次）: ${failureMessage}`,
+        level: 'error',
+        message: `[批量生产] ${claim.task.workType} 任务失败（第 ${claim.attempt.attemptNumber} 次）: ${failureMessage}`,
         attempt: claim.attempt.attemptNumber,
       });
     }
@@ -484,7 +480,6 @@ export function startBatchScheduler(
   const laneConcurrency = options.laneConcurrency ?? {
     ai: Math.max(1, Number(process.env.CREATIVE_STUDIO_AI_CONCURRENCY ?? 2) || 2),
     'media-export': Math.max(1, Number(process.env.CREATIVE_STUDIO_EXPORT_CONCURRENCY ?? 1) || 1),
-    'media-proxy': Math.max(1, Number(process.env.CREATIVE_STUDIO_PROXY_CONCURRENCY ?? 1) || 1),
     interactive: Math.max(1, Number(process.env.CREATIVE_STUDIO_INTERACTIVE_CONCURRENCY ?? 1) || 1),
   };
   recoverInterruptedWork(db, { now: options.now });

@@ -94,7 +94,12 @@ export interface FormulaMaterialProfile {
   manualFields: FormulaMaterialContentField[];
 }
 function materialProfilePromptKey(source: FormulaMaterialSource): string {
-  return createHash('sha256').update(JSON.stringify([source.filename, source.logicalCode, source.table?.fields ?? {}])).digest('hex');
+  // 口播台词和人工画面描述只影响声音/资料，不应让已有画面观察失效。
+  const visualFields = Object.fromEntries(Object.entries(source.table?.fields ?? {})
+    .filter(([key]) => !/口播|台词|描述/.test(key)));
+  // 文件名和路径不是素材身份（ADR-0005）：同一内容换名或换目录登记时，
+  // 编号和素材表字段都没变，已有画面观察必须继续可复用。
+  return createHash('sha256').update(JSON.stringify([source.logicalCode, visualFields])).digest('hex');
 }
 
 export interface FormulaMaterialNoteItem {
@@ -781,10 +786,10 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
     const speechCandidates = candidates;
     const pendingSpeech = speechService.configured
       ? speechCandidates.filter(item => !speechCaches.has(item.source.contentFingerprint)) : [];
-    if (!model && (pendingVideo.length || needsClassifier)) {
+    if (!model && pendingVideo.length) {
       throw new BatchDomainError('invalid_input', '请先选「AI 模型」');
     }
-    if (needsClassifier && !model?.classify) {
+    if (model && needsClassifier && !model.classify) {
       throw new BatchDomainError('invalid_input', '所选模型不支持按已有观察补归类，请换一个支持画面理解的模型');
     }
     const visionModel = (pendingVideo.length || needsClassifier) ? model : null;
@@ -1298,14 +1303,14 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
               ? [{ startUs: boundary.startUs, endUs: boundary.endUs, qualityScore: 1 }] : [] };
           itemSignal.throwIfAborted();
           assertRunActive();
-          if (!inputIsCurrent(item)) { markSuperseded(item); return; }
-          recheckFormulaCandidateCached(db, projectId, candidate);
           // 先按内容存下分析结果：说明写入失败也不用来回重花模型费。
           const saved = saveFormulaMaterialAnalysis(db, projectId, {
             contentFingerprint: fingerprint, analysis, profilePromptKey: promptKey,
             provider: { id: visionModel.id, name: visionModel.name, model: visionModel.model },
           });
           evidenceAnalyses.set(fingerprint, saved);
+          if (!inputIsCurrent(item)) { markSuperseded(item); return; }
+          recheckFormulaCandidateCached(db, projectId, candidate);
           applyVideoObservation(item, materialProfileObservation(saved, promptKey)!, timeoutMs);
         } finally { fs.rmSync(cacheDir, { recursive: true, force: true }); }
       } catch (error) {
@@ -1694,7 +1699,8 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
       | { kind: 'speech'; items: FormulaMaterialNoteItem[] };
     const pendingVideoIds = new Set(started.pendingVideo.map(item => item.bindingId));
     const cachedClassificationIds = new Set(started.pendingClassification
-      .filter(item => !item.needsVideoObservation && !classificationCounted.has(item.bindingId))
+      .filter(item => Boolean(started.visionModel?.classify)
+        && !item.needsVideoObservation && !classificationCounted.has(item.bindingId))
       .map(item => item.bindingId));
     const work: AnalysisWork[] = [];
     const boundaryWork: AnalysisWork[] = [];

@@ -50,7 +50,7 @@ try {
   const { liveMixcutFeatureEnabled } = await import('../lib/live-mixcut/config.ts');
   assert.equal(liveMixcutFeatureEnabled(), true, '独立应用不再受原宿主的可选功能开关影响');
   process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
-  const ordinary = createBatchProduction(db, 'p', '普通批次');
+  const ordinary = createBatchProduction(db, 'p', '旧版普通批次', undefined, { planningMode: 'semantic' });
   assert.throws(() => beginFormulaInputRevision(db, 'p', ordinary, openInput), /实拍公式/);
   // Simulate storage failure after the revision increment: neither half may survive.
   db.exec("CREATE TRIGGER fail_input_open BEFORE INSERT ON live_mixcut_formula_input_revisions BEGIN SELECT RAISE(ABORT,'fixture storage failure'); END");

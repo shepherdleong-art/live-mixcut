@@ -532,30 +532,109 @@ export async function registerLinkedSource(
   return assetId;
 }
 
-/** Native desktop import records a file version without reading any video data. */
-export function registerLinkedFile(
+interface LinkedSourceCandidate {
+  assetId: string;
+  sourceId: string;
+  health: BatchAssetSourceHealth;
+  locationJson: string;
+  lastVerifiedIdentityJson: string | null;
+}
+
+type LinkedSourceRow = Pick<BatchAssetSourceRow, 'id' | 'assetId' | 'health' | 'lastVerifiedIdentityJson'>;
+
+/** 同内容核验的候选：只有大小一致的原片才值得完整读取比对。 */
+function linkedFileSizeCandidates(
+  db: Database.Database,
+  projectId: string,
+  stat: Stats,
+): LinkedSourceCandidate[] {
+  const rows = db.prepare(`
+    SELECT a.id AS assetId, s.id AS sourceId, s.health, s.locationJson, s.lastVerifiedIdentityJson
+    FROM live_mixcut_assets a
+    JOIN live_mixcut_asset_sources s ON s.assetId = a.id
+    WHERE a.projectId = ? AND a.status <> 'archived' AND s.sourceKind = 'linked'
+  `).all(projectId) as LinkedSourceCandidate[];
+  return rows.filter(row => parseStatIdentityJson(row.lastVerifiedIdentityJson)?.size === stat.size);
+}
+
+/** 从已保存的来源位置取出链接原片的绝对路径；损坏或非链接位置返回空串。 */
+function linkedSourceAbsolutePath(locationJson: string): string {
+  const location = parseSourceLocation('linked', locationJson);
+  return location.kind === 'linked' ? location.absolutePath : '';
+}
+
+/**
+ * 同内容不同路径：只对大小一致、扩展名相同的候选原片做完整内容核验。
+ *
+ * 返回已有素材身份；大小一致但内容不同的原片仍各自保留身份。
+ * 扩展名不同说明至少有一份标错了容器，不能合并成同一素材。
+ * 候选不可读时不能据此判定内容相同，继续检查下一条。
+ */
+async function linkedFileDuplicateAssetId(
+  db: Database.Database,
+  projectId: string,
+  absolutePath: string,
+  stat: Stats,
+): Promise<string | null> {
+  const extension = path.extname(absolutePath).toLowerCase();
+  const candidates = linkedFileSizeCandidates(db, projectId, stat)
+    .filter(candidate => candidate.health !== 'changed')
+    .filter(candidate => {
+      const candidatePath = linkedSourceAbsolutePath(candidate.locationJson);
+      return Boolean(candidatePath) && candidatePath !== absolutePath
+        && path.extname(candidatePath).toLowerCase() === extension;
+    });
+  if (!candidates.length) return null;
+  const digest = await computeFileSha256(absolutePath);
+  for (const candidate of candidates) {
+    const candidatePath = linkedSourceAbsolutePath(candidate.locationJson);
+    if (!candidatePath || !existsSync(candidatePath)) continue;
+    try {
+      if (await computeFileSha256(candidatePath) === digest) return candidate.assetId;
+    } catch {
+      // 候选原片此刻不可读，不能据此判定同内容。
+    }
+  }
+  return null;
+}
+
+/**
+ * 登记桌面原路径原片。
+ *
+ * 同路径重复登记只比较文件身份，不重读原片；同内容不同路径时，只对
+ * 大小一致的候选做完整内容核验，命中后复用素材身份并把新路径登记为
+ * 可追溯来源，素材数仍为一。
+ */
+export async function registerLinkedFile(
   db: Database.Database,
   projectId: string,
   filePath: string,
   displayName: string,
-): string {
+): Promise<string> {
   const absolutePath = path.resolve(filePath);
   const stat = readVideoFileStat(absolutePath);
   const location: LinkedSourceLocation = { kind: 'linked', absolutePath };
   const locationJson = JSON.stringify(location);
   const identityJson = statIdentityJson(stat, true);
   const createdAt = nowIso();
+  // 同一路径的已登记来源：文件身份（设备、文件标识、大小、修改时间）未变时
+  // 直接复用素材身份，不重读原片。
+  const sameLocation = (): LinkedSourceRow[] => db.prepare(`
+    SELECT s.id, s.assetId, s.health, s.lastVerifiedIdentityJson
+    FROM live_mixcut_asset_sources s
+    JOIN live_mixcut_assets a ON a.id = s.assetId
+    WHERE a.projectId = ? AND a.status <> 'archived' AND s.sourceKind = 'linked' AND s.locationJson = ?
+    ORDER BY s.createdAt DESC, s.id
+  `).all(projectId, locationJson) as LinkedSourceRow[];
+  const unchanged = (rows: LinkedSourceRow[]) => rows.find(source => source.health !== 'changed'
+    && statMatchesIdentityJson(stat, source.lastVerifiedIdentityJson));
+  // 内容核验要读原片，放在事务外；事务内再确认一次同路径来源，避免并发登记竞争。
+  const duplicate = unchanged(sameLocation()) ? null : await linkedFileDuplicateAssetId(db, projectId, absolutePath, stat);
 
   return db.transaction(() => {
-    const previous = db.prepare(`
-      SELECT s.id, s.assetId, s.health, s.lastVerifiedIdentityJson
-      FROM live_mixcut_asset_sources s
-      JOIN live_mixcut_assets a ON a.id = s.assetId
-      WHERE a.projectId = ? AND a.status <> 'archived' AND s.sourceKind = 'linked' AND s.locationJson = ?
-      ORDER BY s.createdAt DESC, s.id
-    `).all(projectId, locationJson) as Array<Pick<BatchAssetSourceRow, 'id' | 'assetId' | 'health' | 'lastVerifiedIdentityJson'>>;
-    const existing = previous.find(source => source.health !== 'changed' && statMatchesIdentityJson(stat, source.lastVerifiedIdentityJson));
-    const assetId = existing?.assetId ?? createAsset(db, {
+    const previous = sameLocation();
+    const existing = unchanged(previous);
+    const assetId = existing?.assetId ?? duplicate ?? createAsset(db, {
       projectId,
       sourceKind: 'linked',
       locationJson: location,

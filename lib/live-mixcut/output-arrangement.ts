@@ -714,8 +714,6 @@ export function getBatchOutputArrangementView(
   }
 
   const encodedProjectId = encodeURIComponent(projectId);
-  const encodedBatchId = encodeURIComponent(batchId);
-  const encodedBatchVersionId = encodeURIComponent(lineage.batchVersionId);
   // 友好展示名（D5）：module4 来源素材的 mediaJson 可能只有物理文件名
   // （video-<jobId>-<时间戳>.mp4），旧登记行读取时派生友好名，不改写数据库。
   const module4DisplayNames = resolveModule4AssetDisplayNames(db, poolRows.map((row) => row.assetId));
@@ -734,8 +732,7 @@ export function getBatchOutputArrangementView(
       contentFingerprint: row.contentFingerprint,
       thumbnailUrl: collection ? `/api/live-mixcut/assets/${encodedAssetId}/thumbnail?projectId=${encodedProjectId}&fit=source`
         : `/api/live-mixcut/assets/${encodedAssetId}/thumbnail?projectId=${encodedProjectId}&v=${encodeURIComponent(fingerprintVersion(row.contentFingerprint))}`,
-      previewUrl: collection || extraAssetIds.has(row.assetId) ? `/api/live-mixcut/assets/${encodedAssetId}/preview?projectId=${encodedProjectId}`
-        : `/api/live-mixcut/preview/${encodedAssetId}?projectId=${encodedProjectId}&batchId=${encodedBatchId}&batchVersionId=${encodedBatchVersionId}`,
+      previewUrl: `/api/live-mixcut/assets/${encodedAssetId}/preview?projectId=${encodedProjectId}`,
       lutId: (() => {
         const color = asRecord(parseJson(row.colorJson));
         return typeof color?.lutId === 'string' && color.lutId.length > 0 ? color.lutId : null;
