@@ -1,5 +1,9 @@
 // Launcher/process and public health seam. Only the external LiteLLM executable is a health-only fixture.
-// POSIX-only: 通过 /bin/bash 执行 *-litellm.sh 启动/停止受控旁路进程，并依赖可捕获 SIGTERM。
+// POSIX-only：通过 /bin/bash 执行真实的 scripts/*-litellm.sh 启停受控旁路进程，依赖
+// `.venv-litellm/bin/litellm` 布局和可捕获 SIGTERM。Windows 没有 /bin/bash，也不会
+// 走这套 POSIX 启动脚本/可执行位语义，所以本用例在 Windows 未覆盖，不能算通过。
+// 仓库里的 4 条独立验收中，媒体/探测两条已在 Windows 真跑；公司侧边车这两条仍只
+// 覆盖 POSIX；缺口见 docs/verification/company-sidecar-windows-gap.md。
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -7,10 +11,8 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { freePort, poll } from './live-mixcut-production-fixture.mjs';
 
-// Windows 没有 /bin/bash 与可捕获 SIGTERM；该平台对应的「服务退出前先落账」契约
-// 由 independent-inflight-shutdown 用 /api/shutdown 覆盖。
 if (process.platform === 'win32') {
-  console.log('SKIP independent-npm-company-launcher.test.mjs: 该用例验证 POSIX 启动器语义（/bin/bash + *-litellm.sh + SIGTERM），Windows 走 /api/shutdown（见 independent-inflight-shutdown）');
+  console.log('SKIP independent-npm-company-launcher.test.mjs: 依赖 POSIX 的 /bin/bash + *-litellm.sh + 可捕获 SIGTERM；Windows 未覆盖（缺口见 docs/verification/company-sidecar-windows-gap.md）');
   process.exit(0);
 }
 
