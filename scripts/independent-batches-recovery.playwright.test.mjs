@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chromium, expect } from '@playwright/test';
 import { createProductionFixture, poll } from './live-mixcut-production-fixture.mjs';
+import { packagedChromium } from './live-mixcut-playwright-runtime.mjs';
 const fixture = await createProductionFixture({ launcher: 'runtime-entry', evidence: 'outputs/verification/06-recovery/batches' });
 fs.rmSync(path.join(fixture.evidence, 'failure.png'), { force: true });
 let browser, page;
@@ -44,6 +45,13 @@ async function reviseBatchText(context, suffix) {
   await fixture.request(`${context.base}/formula/imports${context.q}`, {
     sessionId: draft.id, expectedRevision: inputs.revision, expectedDraftRevision: draft.draftRevision, excludedKeys: [],
   }, 'PUT');
+  // 新规矩把有效片段结论绑定到这条脚本实际要念的台词；改稿后必须按新台词重跑
+  // 一次素材分析，生成才会读到当前输入确认的边界。
+  const notes = await fixture.request(`${context.base}/formula/material-notes${context.q}`);
+  const analyzed = await fixture.request(`${context.base}/formula/material-notes${context.q}`, {
+    expectedRevision: notes.revision, visionProviderId: context.provider.id,
+  }, 'POST');
+  assert.equal(analyzed.run.state, 'completed', JSON.stringify(analyzed.run));
   const settings = await fixture.request(`${context.base}/formula/settings${context.q}`);
   await fixture.request(`${context.base}/formula/settings${context.q}`, {
     expectedInputRevision: settings.inputRevision, expectedSettingsRevision: settings.saved.revision,
@@ -52,7 +60,7 @@ async function reviseBatchText(context, suffix) {
 }
 try {
   await fixture.start();
-  browser = await chromium.launch({ headless: true, executablePath: path.resolve('packaging/runtime/chrome-headless-shell/chrome-headless-shell') });
+  browser = await chromium.launch({ headless: true, executablePath: packagedChromium });
   page = await browser.newPage({ viewport: { width: 1600, height: 1100 } });
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
@@ -90,6 +98,8 @@ try {
   check('copy and blank batches isolate confirmed inputs from production history', { cloneBatchId: cloned.batchId, blankBatchId: blank.batchId });
 
   await page.goto(`${fixture.origin}/live-mixcut/${context.project.id}`, { waitUntil: 'networkidle' });
+  // 准备素材步骤默认收起批次概览；先展开才能操作批次卡片。
+  await page.getByRole('button', { name: '批次概览', exact: true }).click();
   const batchItem = page.getByTestId(`live-mixcut-batch-${cloned.batchId}`);
   await expect(batchItem).toBeVisible();
   page.once('dialog', dialog => dialog.accept());
@@ -121,6 +131,7 @@ try {
   assert.equal(paused.batch.controlState, 'paused');
   assert(paused.cards.every(card => !card.productionReady), 'late judgment replies cannot publish paused attempts');
   await page.reload({ waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: '批次概览', exact: true }).click();
   await batchItem.getByRole('button', { name: /复制输入验证/ }).first().click();
   await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
   await expect(page.getByText('已暂停', { exact: true }).first()).toBeVisible();
@@ -147,17 +158,18 @@ try {
   const stoppedAttempts = (await tasks(stopped)).tasks.map(task => [task.id, task.attemptCount, task.status]);
   check('stop invalidates held replies and publishes no fake timeline', { batchId: stopped.batchId });
 
-  fixture.controls.failAsr = true;
+  // 新规矩在生成前就拦缺原声，改用真实配音上游失败来构造可重试的任务级失败。
+  fixture.controls.failTtsMatch = '轻松擦洗';
   const failed = await fixture.prepareMixed({ productCode: 'RETRY06' });
   await generate(failed, 'failure-retry');
   const failure = await poll(async () => {
     const view = await workspace(failed);
     return view.formulaGeneration?.needsAttention === 1 ? view : null;
-  }, 'actual ASR error is visible');
+  }, 'actual narration error is visible');
   const item = failure.formulaGeneration.items[0];
-  assert.match(item.detail, /45000001/); assert(item.retryTaskId);
+  assert.match(item.detail, /TTS|配音|500/i); assert(item.retryTaskId);
   assert.equal(failure.cards[0].productionReady, false);
-  fixture.controls.failAsr = false;
+  fixture.controls.failTtsMatch = null;
   await fixture.request(`/api/live-mixcut/tasks/${item.retryTaskId}/retry${failed.q}`, {});
   const recovered = await ready(failed, 1);
   assert.equal(recovered.cards[0].planId, item.planId);

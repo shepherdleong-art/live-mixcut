@@ -4,9 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chromium, expect } from '@playwright/test';
 import { createProductionFixture, poll } from './live-mixcut-production-fixture.mjs';
+import { packagedChromium } from './live-mixcut-playwright-runtime.mjs';
 const fixture = await createProductionFixture({ launcher: 'runtime-entry',
   evidence: process.env.LIVE_MIXCUT_STATUS_EVIDENCE || 'outputs/verification/final-review/batch-status' });
-let browser, page, blockedRenderDirectory;
+let browser, page, blockedRenderDirectory, blockedRenderParked;
 const report = { checks: [], root: fixture.root, buildId: fs.readFileSync(path.join(fixture.buildRoot, '.next/BUILD_ID'), 'utf8').trim() };
 const workspace = c => fixture.request(`${c.base}/workspace${c.q}`);
 const batches = c => fixture.request(`/api/live-mixcut/batches${c.q}&includeArchived=1`);
@@ -18,7 +19,42 @@ async function generate(c, key) {
 async function copy(c, name, copyInputs = true) {
   const { batch } = await fixture.request('/api/live-mixcut/batches', { projectId: c.project.id,
     sourceBatchId: c.batchId || c.project.batchId, name, copyInputs });
-  return { ...c, batchId: batch.id, base: `/api/live-mixcut/batches/${batch.id}` };
+  const next = { ...c, batchId: batch.id, base: `/api/live-mixcut/batches/${batch.id}` };
+  if (copyInputs) {
+    // 复制输入不会复制按绑定冻结的有效片段结论；新批次要先按新绑定重跑素材分析，
+    // 生成才会拿到「新规则确认的有效片段」。
+    const notes = await fixture.request(`${next.base}/formula/material-notes${next.q}`);
+    const analyzed = await fixture.request(`${next.base}/formula/material-notes${next.q}`,
+      { expectedRevision: notes.revision, visionProviderId: c.provider.id }, 'POST');
+    assert.equal(analyzed.run.state, 'completed', JSON.stringify(analyzed.run));
+  }
+  return next;
+}
+// 复制输入会继承同样的文案与素材，AI 判断会命中旧缓存；要验证「暂停/停止后迟到结果
+// 不发布」必须让判断真的再跑一次，所以先改稿并按新台词重跑素材分析。
+async function reviseBatchText(context, suffix) {
+  const inputs = await fixture.request(`${context.base}/formula/imports${context.q}`);
+  let draft = await fixture.request(`${context.base}/formula/imports${context.q}`, {
+    action: 'revise_scripts', sessionId: inputs.scripts.sessionId, expectedRevision: inputs.revision,
+  }, 'PATCH');
+  for (const [index, row] of draft.preview.scriptInputs.entries()) {
+    draft = await fixture.request(`${context.base}/formula/imports${context.q}`, {
+      action: 'edit_script', sessionId: draft.id, expectedRevision: inputs.revision, expectedDraftRevision: draft.draftRevision,
+      key: row.key, values: { ...row.values, '脚本文案': `${row.values['脚本文案']}\n${suffix}${index + 1}。` },
+    }, 'PATCH');
+  }
+  await fixture.request(`${context.base}/formula/imports${context.q}`, {
+    sessionId: draft.id, expectedRevision: inputs.revision, expectedDraftRevision: draft.draftRevision, excludedKeys: [],
+  }, 'PUT');
+  const notes = await fixture.request(`${context.base}/formula/material-notes${context.q}`);
+  const analyzed = await fixture.request(`${context.base}/formula/material-notes${context.q}`,
+    { expectedRevision: notes.revision, visionProviderId: context.provider.id }, 'POST');
+  assert.equal(analyzed.run.state, 'completed', JSON.stringify(analyzed.run));
+  const settings = await fixture.request(`${context.base}/formula/settings${context.q}`);
+  await fixture.request(`${context.base}/formula/settings${context.q}`, {
+    expectedInputRevision: settings.inputRevision, expectedSettingsRevision: settings.saved.revision,
+    scriptsSessionId: settings.scriptsSessionId, settings: settings.saved.settings,
+  }, 'PUT');
 }
 async function consistent(c, expected) {
   const id = c.batchId || c.project.batchId;
@@ -34,13 +70,17 @@ try {
   await fixture.start();
   const c = await fixture.prepareMixed({ productCode: 'STATUS' });
   const { batch: blank } = await fixture.request('/api/live-mixcut/batches', { projectId: c.project.id, name: '空白批次', copyInputs: false });
-  browser = await chromium.launch({ headless: true, executablePath: path.resolve('packaging/runtime/chrome-headless-shell/chrome-headless-shell') });
+  browser = await chromium.launch({ headless: true, executablePath: packagedChromium });
   page = await browser.newPage({ viewport: { width: 1600, height: 1100 } });
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   await page.goto(c.taskUrl, { waitUntil: 'networkidle' });
   const item = page.getByTestId(`live-mixcut-batch-${c.project.batchId}`);
   await expect(item).toContainText('待生成');
   await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
+  await page.getByTestId('script-tab-settings').click();
+  // 生成按钮在可生成清单读完前就可见；必须等清单确认后再点，否则点击会被
+  // 尚未就绪的上游检查直接忽略（不发起 generation）。
+  await expect(page.getByTestId('settings-readiness')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('button', { name: '生成', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: '生成', exact: true }).click();
   const completed = await poll(async () => { const v = await workspace(c);
@@ -101,8 +141,12 @@ try {
   await poll(async () => (await workspace(c)).cards[0]?.approved, 'new edit approved');
   await page.getByRole('button', { name: '导出成片', exact: true }).click();
   await page.getByRole('checkbox', { name: '选择成片 1', exact: true }).check();
+  // Windows 上 chmod 不能阻止在目录里新建文件。把 renders 占成同名文件，让真实
+  // 渲染在创建候选目录时得到跨平台一致的文件系统错误，而不是伪造渲染失败。
   blockedRenderDirectory = path.join(fixture.root, 'storage/live-mixcut/renders');
-  fs.chmodSync(blockedRenderDirectory, 0o555);
+  blockedRenderParked = `${blockedRenderDirectory}-blocked-parked`;
+  fs.renameSync(blockedRenderDirectory, blockedRenderParked);
+  fs.writeFileSync(blockedRenderDirectory, 'renders path is occupied by a file');
   await page.getByRole('button', { name: '正式导出选中项（1）', exact: true }).click();
   const formalFailure = await poll(async () => {
     const card = (await workspace(c)).cards[0]; return card.fullRenderTask?.status === 'failed' ? card : null;
@@ -110,7 +154,9 @@ try {
   await expect(page.getByText(/渲染失败，已停止自动导出/)).toBeVisible({ timeout: 10_000 });
   assert.equal(formalFailure.currentFormalArtifact.video.id, published.currentFormalArtifact.video.id);
   assert.deepEqual(fs.readFileSync(priorVideoPath), priorVideoBytes, 'failed candidate cannot replace published media');
-  fs.chmodSync(blockedRenderDirectory, 0o755); blockedRenderDirectory = null;
+  fs.rmSync(blockedRenderDirectory, { force: true });
+  fs.renameSync(blockedRenderParked, blockedRenderDirectory);
+  blockedRenderDirectory = null; blockedRenderParked = null;
   await page.getByRole('button', { name: '重试导出', exact: true }).click();
   const retriedPublication = await poll(async () => {
     const card = (await workspace(c)).cards[0];
@@ -123,8 +169,9 @@ try {
   report.checks.push('formal failure is visible, preserves publication, and UI retry automatically exports the new current render');
 
 
-  // A failed original-speech output and an independently completed narration output.
-  fixture.controls.failAsr = true;
+  // A failed narration output and an independently completed output. 新规矩在生成前
+  // 就拦缺原声，不能再用 ASR 失败构造任务级失败；改让其中一条文案的真实配音上游失败。
+  fixture.controls.failTtsMatch = '轻松擦洗';
   const partial = await fixture.prepareMixed({ productCode: 'STATUS-PARTIAL', scriptRows: [
     [1, '本地验收', 2, 6, 'VO1 G1', '坐得稳。\n轻松擦洗。'],
     [2, '本地验收', 1, 3, 'G1', '收纳更方便。'],
@@ -134,7 +181,7 @@ try {
   const partialView = await poll(async () => { const v = await workspace(partial);
     return v.formulaGeneration?.ready === 1 && v.formulaGeneration.needsAttention === 1
       && v.formulaGeneration.pending === 0 ? v : null;
-  }, 'one completed and one real ASR failure', 90_000);
+  }, 'one completed and one real narration failure', 90_000);
   await consistent(partial, 'partially_completed');
   await page.goto(partial.taskUrl, { waitUntil: 'networkidle' });
   const partialItem = page.getByTestId(`live-mixcut-batch-${partial.project.batchId}`);
@@ -159,8 +206,9 @@ try {
   await consistent(c, 'completed');
   report.checks.push('partial and total failure agree across APIs; independent blank/completed siblings are unchanged');
 
-  fixture.controls.failAsr = false; fixture.controls.holdJudgment = true;
+  fixture.controls.failTtsMatch = null; fixture.controls.holdJudgment = true;
   const held = await copy(failed, '控制态保持');
+  await reviseBatchText(held, '暂停后继续');
   const beforeJudgment = fixture.calls.filter(call => call.kind === 'judgment').length;
   await generate(held, 'held-for-control');
   await poll(() => fixture.calls.filter(call => call.kind === 'judgment').length > beforeJudgment, 'real judgment held');
@@ -223,7 +271,10 @@ try {
   console.log('PASS current V2 batch status, live/reloaded sidebar, partial/failure/control/retry/current-input isolation and restart');
 } catch (e) { report.failure = e.stack; throw e; }
 finally {
-  if (blockedRenderDirectory) fs.chmodSync(blockedRenderDirectory, 0o755);
+  if (blockedRenderDirectory) {
+    fs.rmSync(blockedRenderDirectory, { force: true });
+    if (blockedRenderParked && fs.existsSync(blockedRenderParked)) fs.renameSync(blockedRenderParked, blockedRenderDirectory);
+  }
   fs.writeFileSync(path.join(fixture.evidence, 'report.json'), JSON.stringify(report, null, 2));
   if (page) await page.screenshot({ path: path.join(fixture.evidence, 'sidebar.png'), fullPage: true }).catch(() => {});
   if (browser) await browser.close();
