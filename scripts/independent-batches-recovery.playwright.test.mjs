@@ -167,7 +167,13 @@ try {
     return view.formulaGeneration?.needsAttention === 1 ? view : null;
   }, 'actual narration error is visible');
   const item = failure.formulaGeneration.items[0];
-  assert.match(item.detail, /TTS|配音|500/i); assert(item.retryTaskId);
+  // 断言夹具真实注入的上游失败，而不是任何含 500 的字数/耗时。
+  // 详情按设计只显示可恢复的通用提示，不泄漏上游私有诊断（见 narration.test）。
+  assert(fixture.calls.some(call => call.kind === 'tts_failed' && call.text.includes('轻松擦洗')),
+    `失败任务必须来自目标文案的真实配音失败：${JSON.stringify(fixture.calls.filter(call => call.kind === 'tts_failed'))}`);
+  assert.equal(item.detail, '配音处理失败，请检查服务后重试',
+    `任务详情必须是配音失败的可恢复提示：${item.detail}`);
+  assert(item.retryTaskId);
   assert.equal(failure.cards[0].productionReady, false);
   fixture.controls.failTtsMatch = null;
   await fixture.request(`/api/live-mixcut/tasks/${item.retryTaskId}/retry${failed.q}`, {});

@@ -189,13 +189,18 @@ try {
     const audioStream = streams.find(stream => stream.codec_type === 'audio');
     assert.equal(videoStream.width, 1080); assert.equal(videoStream.height, 1440);
     assert.equal(videoStream.r_frame_rate, '25/1');
-    // 帧数按当前编排时长推导：片头 20 帧封面 + 正片时长 × 25fps。
-    // 不再写死 162——编排规则（ADR-0009 取段与补镜）一变，正片时长就会变，写死会让断言变成假红。
-    const expectedFrames = Math.round(result.durationUs / 1e6 * 25);
+    // 帧数来自编排侧独立来源：/arrangement 的正片画面时长 + 固定 20 帧片头。
+    // 不能拿 result.durationUs 反推——被测结果不能自证帧数。
+    const introFrames = 20;
+    const fps = 25;
+    const bodyFrames = Math.round(arrangement.visualDurationUs * fps / 1e6);
+    const expectedFrames = introFrames + bodyFrames;
     assert.equal(Number(videoStream.nb_read_frames), expectedFrames,
-      `${result.durationUs / 1e6}s timeline at 25fps (20-frame cover + body)`);
-    assert(Math.abs(Number(videoStream.duration) - result.durationUs / 1e6) < 0.05,
-      `container duration matches the arrangement (${videoStream.duration}s vs ${result.durationUs / 1e6}s)`);
+      `编排目标 ${expectedFrames} 帧（${introFrames} 帧片头 + ${bodyFrames} 帧正片）与容器帧数不一致`);
+    assert.equal(Math.round(result.durationUs), Math.round(expectedFrames * 1e6 / fps),
+      `渲染结果时长必须与编排目标一致（${result.durationUs}us）`);
+    assert(Math.abs(Number(videoStream.duration) - expectedFrames / fps) < 0.05,
+      `容器时长必须与编排目标一致（${videoStream.duration}s vs ${expectedFrames / fps}s）`);
     assert.equal(audioStream.sample_rate, '48000');
     media(['-ss', '0.4', '-i', video, '-frames:v', '1', path.join(evidence, `${template}-cover-frame.png`)]);
     media(['-ss', '1.5', '-i', video, '-frames:v', '1', path.join(evidence, `${template}-body.png`)]);
