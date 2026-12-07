@@ -155,3 +155,18 @@ npm run build     # exit 0，Standalone static assets synced
 **环境补充**（不改依赖）：worktree 里 `packaging/node_modules` 与 `packaging/runtime` 原本缺失，`packaging-render`、`live-mixcut-narration-stage` 报 `MODULE_NOT_FOUND puppeteer-core` / `包装浏览器不存在`；按根 `node_modules` 相同的 junction 方式指向主工作区，没有安装、没有改动依赖版本。
 
 **分支状态**：`t06/remove-legacy` = `da4d571`（测试夹具确定性修复）← `30478a4`（合并集成分支）← `cf8764d`（06 主体）。未 push。`test:built` 的最终口径采用 lead 确认的结论，本轮未重跑（Phase 2 由 lead 统一收口）；其余验收项均为本轮实测，`Execution` 置为 `resolved`，`Status` 保持 `ready-for-agent`。
+
+### 2026-12-07 补验收：升级前批次的浏览器级点播与拖动（代码评审阻塞项 #3）
+
+验收 #3 后半段此前只有 API 级证据（`live-mixcut-linked-preview-verification.test.ts`），本轮补上**浏览器级**验收：
+
+- 新增 `scripts/live-mixcut-upgrade-playback.playwright.test.mjs`：用真实 v13 SQLite + 真实 FFmpeg 媒体造「升级前」的编号公式批次数据根（含统一预览入口读取的旧缓存文件），启动生产 standalone 服务时升级到 v24，再从真实界面驱动。
+- 覆盖场景（同一用例 `1/1` 通过）：
+  1. **素材预览界面**：点播只有旧缓存的镜头 → `X-Preview-Source: proxy`；时间轴 Home / Shift+←→ / 鼠标拖动后都能从像素反推出目标源帧，证明拖动后真的出帧。
+  2. **成片编辑（统一审片）界面**：从素材池点播同一镜头，预览地址仍是 `/api/live-mixcut/assets/:id/preview`；拖动播放位置后由 `readyState` 与暂停状态确认出帧而非一直加载。
+  3. **只有旧缓存 + 原片在线**：启用代理 → 免转码 720p 原片 `not_needed` 直放，HEVC 原片按需在原片旁 `proxy/` 目录重建代理；跳过代理 → 能直放的原片直放，需要转码的镜头返回 `asset_preview_proxy_unavailable` 并提示「原片无法直接播放，请先生成预览代理」。
+  4. **拔盘**：把原片改名模拟离线。有可读原片旁代理 → `X-Preview-Source: proxy` 仍能播，素材预览提示「正在使用代理 · 原片离线」；没有代理 → 预览 503，界面提示「原片离线或已被移动」并给出重新定位／重新导入入口，无未捕获异常。
+- 证据：`outputs/verification/06-upgrade-playback/`（6 张截图 + `result.json` 记录每次预览响应的状态与来源标记）。
+- 手工说明：「拔盘」用改名原片文件模拟（inode/mtime 不变，与真实拔盘后的离线判定一致）；真实物理拔盘未接入自动化。成片编辑里的「拖动」用设置 `video.currentTime` 模拟拖动播放头。
+- 运行：`node scripts/live-mixcut-port/run-tests.mjs scripts/live-mixcut-upgrade-playback.playwright.test.mjs` → `1/1 通过`（21s）。
+
