@@ -7,7 +7,6 @@ import ffmpeg from 'ffmpeg-static';
 import ffprobe from '@ffprobe-installer/ffprobe';
 import { chromium, expect } from '@playwright/test';
 import { createProductionFixture, poll } from './live-mixcut-production-fixture.mjs';
-import { packagedChromium } from './live-mixcut-playwright-runtime.mjs';
 
 const fixture = await createProductionFixture();
 for (const name of ['failure.txt', 'failure.png']) fs.rmSync(path.join(fixture.evidence, name), { force: true });
@@ -15,7 +14,7 @@ let browser;
 let page;
 try {
   await fixture.start();
-  browser = await chromium.launch({ headless: true, executablePath: packagedChromium });
+  browser = await chromium.launch({ headless: true, executablePath: path.resolve('packaging/runtime/chrome-headless-shell/chrome-headless-shell') });
   page = await browser.newPage({ viewport: { width: 1600, height: 1100 } });
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
@@ -26,19 +25,16 @@ try {
   await page.getByTestId('create-live-mixcut-button').click();
   await page.waitForURL(/\/live-mixcut\/[^/]+$/);
   await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
-  await page.getByTestId('script-tab-settings').click();
   await expect(page.getByRole('radio', { name: '原声优先，其余配音', exact: true })).toBeVisible();
   await expect(page.getByRole('radio', { name: '只用真人原声', exact: true })).toHaveCount(0);
   await expect(page.getByRole('radio', { name: '统一配音', exact: true })).toBeVisible();
   const context = await fixture.prepareMixed();
   await page.goto(context.taskUrl, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
-  await page.getByTestId('script-tab-settings').click();
   await expect(page.getByRole('radio', { name: '原声优先，其余配音', exact: true })).toBeChecked();
   assert.deepEqual([...fixture.calls.map(call => call.kind)].sort(), ['asr', 'columns', 'vision', 'vision'],
     'only explicitly started analysis has run; VO also gets visual observation');
   fixture.controls.holdJudgment = true;
-  await expect(page.getByTestId('settings-readiness')).toBeVisible({ timeout: 30_000 });
   const [generated] = await Promise.all([
     page.waitForResponse(response => response.url().includes('/formula/generation?') && response.request().method() === 'POST'),
     page.getByRole('button', { name: '生成', exact: true }).click(),
@@ -54,9 +50,7 @@ try {
       expectedSettingsRevision: context.settings.saved.revision, scriptsSessionId: context.settings.scriptsSessionId,
       settings: context.settings.saved.settings }) });
   assert.equal(frozenEdit.status, 409, 'frozen production inputs cannot be changed');
-  // 生成开始后界面会自动跳到「检查成片」；进度（含 AI 判断阶段）在「脚本与口播」里。
-  await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
-  await expect(page.getByText(/AI 判断/).first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/AI 判断/).first()).toBeVisible();
   await page.screenshot({ path: path.join(fixture.evidence, 'production-progress.png'), fullPage: true });
   fixture.controls.holdJudgment = false;
   fixture.controls.release();
@@ -78,7 +72,7 @@ try {
   const voAsset = context.assets.find(item => item.filename.startsWith('VO1')).assetId;
   const stillAsset = context.assets.find(item => item.filename.startsWith('G1')).assetId;
   assert.deepEqual(arrangement.clips.map(clip => clip.assetId), [voAsset, stillAsset], 'formula order is retained');
-  // 仍片按画面分析结论入点向内保留 1 秒（25fps 对齐），从 1.0s 起取满足时间轴所需的 2.76s。
+  // 非口播无现场口令的素材按 ADR-0009 首尾各内缩一秒：G1 的有效片段是 1.000–5.000 秒。
   assert.deepEqual(arrangement.clips.map(clip => [clip.sourceStartUs, clip.sourceEndUs, clip.timelineStartUs, clip.timelineEndUs]),
     [[80_000, 2_920_000, 0, 2_840_000], [1_000_000, 3_760_000, 2_840_000, 5_600_000]], 'known source and timing example stays frame-aligned without slowing or freezing');
   assert(arrangement.clips[0].sourceStartUs >= 0 && arrangement.clips[0].sourceEndUs <= 4_000_000);
@@ -143,10 +137,7 @@ try {
   const failedContext = await fixture.prepareMixed({ productCode: 'FAIL05' });
   await page.goto(failedContext.taskUrl, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
-  await page.getByTestId('script-tab-settings').click();
   // 必要原声缺口在点击生成前就明确拦住，并指出去第一步补分析；不会再起一条注定失败的成片。
-  // 可生成清单读完前按钮状态不可信，先等清单显示再断言被拦。
-  await expect(page.getByTestId('settings-readiness')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('button', { name: '生成', exact: true })).toBeDisabled();
   await expect(page.getByText(/没有有效原声区间/).first()).toBeVisible();
   const failedWorkspace = await fixture.request(`${failedContext.base}/workspace${failedContext.q}`);

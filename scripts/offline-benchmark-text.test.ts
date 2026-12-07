@@ -149,6 +149,6 @@ assert.equal(missingTimestamps.content, null, '没有字级时间就不生成字
 const generated = srtForSample({ sampleId: 'V01', engine: 'engine-a', words });
 assert.equal(generated.status, 'generated');
 assert.equal(generated.cueCount, 2);
-assert.match(generated.content, /^1\n00:00:00,000 --> /u);
+assert.match(generated.content!, /^1\n00:00:00,000 --> /u);
 
 console.log('离线实验纯逻辑：归一化、字错率、专词/数字差错、口令命中、SRT 全部通过');

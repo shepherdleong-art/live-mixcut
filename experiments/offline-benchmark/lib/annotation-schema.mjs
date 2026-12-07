@@ -17,6 +17,8 @@ const GROUP_OF = Object.freeze(Object.fromEntries(SAMPLE_IDS.map(id => [id, id.s
 
 /**
  * @typedef {{
+ *   source?: string,
+ *   needsHumanReview?: boolean,
  *   referenceTranscript: string,
  *   transcriptStatus: 'formal_speech' | 'no_formal_speech' | 'undetermined',
  *   sentenceStartUs: number | null,
@@ -113,7 +115,7 @@ export function validateSample(id, annotation, options) {
  *   frozenAt?: string | null,
  *   reviewer?: string | null,
  * }} doc
- * @param {{ items: Array<{ id: string, label: string, status: string, value: number | null }> } | null} [thresholds]
+ * @param {{ status?: string, items: Array<{ id: string, label: string, status: string, value: number | null }> } | null} [thresholds]
  * @param {{ requireHumanSource?: boolean }} [options]
  */
 export function validateAnnotations(doc, thresholds = null, options = {}) {

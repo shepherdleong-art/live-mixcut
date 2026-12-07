@@ -1,10 +1,18 @@
 // Launcher/process and public health seam. Only the external LiteLLM executable is a health-only fixture.
+// POSIX-only: 通过 /bin/bash 执行 *-litellm.sh 启动/停止受控旁路进程，并依赖可捕获 SIGTERM。
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { freePort, poll } from './live-mixcut-production-fixture.mjs';
+
+// Windows 没有 /bin/bash 与可捕获 SIGTERM；该平台对应的「服务退出前先落账」契约
+// 由 independent-inflight-shutdown 用 /api/shutdown 覆盖。
+if (process.platform === 'win32') {
+  console.log('SKIP independent-npm-company-launcher.test.mjs: 该用例验证 POSIX 启动器语义（/bin/bash + *-litellm.sh + SIGTERM），Windows 走 /api/shutdown（见 independent-inflight-shutdown）');
+  process.exit(0);
+}
 
 const application = process.cwd();
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'live-mixcut-npm-company-'));

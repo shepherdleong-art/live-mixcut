@@ -1,4 +1,5 @@
 // Observe a real FFmpeg worker at the OS process boundary, then signal the supported service.
+// POSIX-only: /bin/ps 观察真实媒体子进程树、#!/bin/sh 包装器拖慢解码、可捕获 SIGTERM。
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -7,6 +8,14 @@ import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import ffmpeg from 'ffmpeg-static';
 import { createProductionFixture, poll } from './live-mixcut-production-fixture.mjs';
+
+// Windows 的 SIGTERM 等价于 TerminateProcess，应用没有机会在退出前回收媒体子进程；
+// 该平台对应的「服务退出前先落账」契约由 independent-inflight-shutdown 用 /api/shutdown 覆盖。
+if (process.platform === 'win32') {
+  console.log('SKIP independent-media-shutdown.test.mjs: 该用例验证 POSIX 信号语义（/bin/ps + #!/bin/sh + SIGTERM），Windows 走 /api/shutdown（见 independent-inflight-shutdown）');
+  process.exit(0);
+}
+
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mixcut-media-signal-'));
 const wrapper = path.join(directory, 'realtime-ffmpeg');
 const quote = text => `'${text.replaceAll("'", "'\"'\"'")}'`;

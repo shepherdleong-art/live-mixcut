@@ -10,6 +10,10 @@ import {
   type PreviewVoiceTrackClip,
 } from '../lib/media-core/preview-voice-track-format.ts';
 import { continuousPreviewAudioTimeline } from '../lib/media-core/preview-audio-timeline.ts';
+import { combinedSpeechGainDb } from '../lib/live-mixcut/audio-loudness.ts';
+import { previewTrackIdentity } from '../lib/live-mixcut/formula/preview-voice-track.ts';
+import { formulaOutputPreviewMedia } from '../lib/live-mixcut/formula/output-preview.ts';
+import type { FormulaOutputAudioPlan, FormulaOutputBasis } from '../lib/live-mixcut/formula/output-audio.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'preview-two-track-'));
 function run(args: string[]): Buffer {
@@ -72,6 +76,64 @@ try {
     index ? { ...clip, timelineStartUs: 1_500_000, timelineEndUs: 2_500_000 } : clip) }), '人声挪位必须重混');
   assert.notEqual(hash, previewVoiceTrackHash({ ...base, sources: [{ ...base.sources[0]!, contentFingerprint: 'sha256:changed' },
     base.sources[1]!], clips }), '单句重配后内容身份变化必须重混');
+
+  // 读侧（生成 voiceTrack URL 的内容哈希）与生成侧（实际编码 FLAC 的输入）必须共用同一份
+  // 组合增益：自动音量 + 手动音量 + 配音总音量（只有配音段加配音总音量）。
+  const basis: FormulaOutputBasis = {
+    version: 1, selectionStageId: 'selection-1', timelineStageId: 'timeline-1',
+    audioSources: [
+      { mediaId: 'm1', kind: 'narration', contentFingerprint: 'sha256:a', sourceDurationUs: 1_000_000,
+        verifiedInUs: 0, verifiedOutUs: 1_000_000, words: [] },
+      { mediaId: 'm2', kind: 'source', contentFingerprint: 'sha256:b', sourceDurationUs: 1_000_000,
+        verifiedInUs: 0, verifiedOutUs: 1_000_000, words: [], slotId: 'slot-2', assetId: 'asset-2' },
+    ],
+  };
+  const loudPlan: FormulaOutputAudioPlan = {
+    version: 1, revision: 3, bodyDurationUs: 4_000_000,
+    clips: [
+      { id: 'voice-1', mediaId: 'm1', kind: 'narration', sourceInUs: 0, sourceOutUs: 1_000_000,
+        timelineStartUs: 0, timelineEndUs: 1_000_000, gainDb: -6, autoGainDb: 2, status: 'measured' },
+      { id: 'source-2', mediaId: 'm2', kind: 'source', sourceInUs: 0, sourceOutUs: 1_000_000,
+        timelineStartUs: 2_000_000, timelineEndUs: 3_000_000, gainDb: -6, autoGainDb: 1, status: 'measured',
+        linkedVideoClipId: 'video-2' },
+    ],
+    issues: [],
+  };
+  const narrationGainDb = -6;
+  // 生成侧：真正编码进 FLAC 的身份。读侧（voiceTrack URL 的内容哈希）必须与它完全一致。
+  const identity = previewTrackIdentity({ formula: basis, audioPlan: loudPlan, narration: { gainDb: narrationGainDb } });
+  assert.equal(identity.clips[0]!.gainDb, combinedSpeechGainDb(2, -6, -6), '配音段 = 自动 + 手动 + 配音总音量');
+  assert.equal(identity.clips[1]!.gainDb, combinedSpeechGainDb(1, -6, 0), '原声段不加配音总音量');
+  const readSide = formulaOutputPreviewMedia('project-1', 'batch-1', 'plan-1', 'version-1',
+    { audioPlan: loudPlan }, narrationGainDb, basis);
+  assert(readSide, '读侧应能生成预览声音时间线');
+  assert.equal(readSide!.audioTimeline.voiceTrack!.contentHash, identity.contentHash,
+    '读侧 voiceTrack 内容哈希必须等于生成侧 identity 哈希');
+  assert.deepEqual(readSide!.audioTimeline.clips.map(clip => clip.gainDb), identity.clips.map(clip => clip.gainDb),
+    '播放器切片增益与混音输入一致');
+
+  // 编码进 FLAC 的必须就是这份组合增益（否则只是哈希对上了、内容还是错的）。
+  const loudOutput = path.join(root, 'voice-track-combined-gain.flac');
+  run(buildPreviewVoiceTrackArgs({
+    bodyDurationUs: 4_000_000,
+    clips: identity.clips,
+    clipPaths: new Map([['m1', first], ['m2', second]]),
+    outputPath: loudOutput,
+  }));
+  const loudBytes = run(['-v', 'error', '-i', loudOutput, '-ac', '1', '-ar', '48000', '-f', 'f32le', 'pipe:1']);
+  const loudSamples = new Float32Array(loudBytes.length / 4);
+  for (let index = 0; index < loudSamples.length; index += 1) loudSamples[index] = loudBytes.readFloatLE(index * 4);
+  // ffmpeg sine 源幅度固定为 0.125；组合增益必须真实体现在解码幅度上。
+  const expectedAmplitude = (db: number) => 0.125 * 10 ** (db / 20);
+  for (const [label, atSec, frequency, gainDb] of [
+    ['配音段', 0.5, 440, identity.clips[0]!.gainDb],
+    ['原声段', 2.5, 880, identity.clips[1]!.gainDb],
+  ] as const) {
+    const amplitude = toneAmplitude(loudSamples, atSec, frequency);
+    const expected = expectedAmplitude(gainDb);
+    assert(Math.abs(amplitude - expected) < expected * 0.15,
+      `${label}实际编码组合增益 ${gainDb}dB：${amplitude} vs ${expected}`);
+  }
 
   const compact = continuousPreviewAudioTimeline({
     revisionId: 'r1', bodyDurationUs: 4_000_000, clips: [],

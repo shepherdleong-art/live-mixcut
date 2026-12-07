@@ -43,7 +43,8 @@ function arrangementForOutput(db: Database.Database, projectId: string, batchId:
   }
 }
 
-function previewTrackIdentity(arrangement: Record<string, unknown>) {
+/** 导出给测试：读侧 voiceTrack 哈希与生成侧编码输入必须来自同一份身份。 */
+export function previewTrackIdentity(arrangement: Record<string, unknown>) {
   const basis = readFormulaOutputBasis(arrangement.formula);
   const plan = readFormulaOutputAudioPlan(arrangement.audioPlan);
   if (!basis || !plan) throw new BatchDomainError('conflict', '成片缺少声音依据');

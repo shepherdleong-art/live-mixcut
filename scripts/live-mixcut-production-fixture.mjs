@@ -10,6 +10,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import ExcelJS from 'exceljs';
 import sharp from 'sharp';
 import ffmpeg from 'ffmpeg-static';
+import { lunaBoundaryFixture } from './live-mixcut-playwright-runtime.mjs';
 
 export async function freePort() {
   const socket = net.createServer();
@@ -61,21 +62,30 @@ export async function createProductionFixture(options = {}) {
         let answer;
         if (Array.isArray(content)) {
           const text = content.find(part => part.type === 'text').text;
-          const total = Number(text.match(/给出 (\d+) 张图/)[1]);
-          const images = content.filter(part => part.type === 'image_url');
-          assert(images.length > 0);
-          assert.equal(images.length, total);
-          for (const image of images) {
-            assert(image.image_url.url.startsWith('data:image/jpeg;base64,'));
-            assert.equal((await sharp(Buffer.from(image.image_url.url.split(',')[1], 'base64')).metadata()).format, 'jpeg');
+          // ADR-0009：首轮画面分析要按 material-visual-boundary/1 回答一个连续有效片段；
+          // 任一端含糊时同一模型还会被要求做 Luna 粗定位或首尾独立复核。两类请求都必须
+          // 回答，否则素材拿不到「新规则确认的有效片段」，后续生成直接 409。
+          const boundary = lunaBoundaryFixture(text, content);
+          if (boundary) {
+            calls.push({ kind: boundary.kind, model: payload.model });
+            answer = boundary.answer;
+          } else {
+            const total = Number(text.match(/给出 (\d+) 张图/)[1]);
+            const images = content.filter(part => part.type === 'image_url');
+            assert(images.length > 0);
+            assert.equal(images.length, total);
+            for (const image of images) {
+              assert(image.image_url.url.startsWith('data:image/jpeg;base64,'));
+              assert.equal((await sharp(Buffer.from(image.image_url.url.split(',')[1], 'base64')).metadata()).format, 'jpeg');
+            }
+            calls.push({ kind: 'vision', model: payload.model, images: images.length });
+            if (controls.holdVision) await new Promise(resolve => pendingVision.push(resolve));
+            answer = { summary: '合成测试画面展示', sellingPoints: [], semanticTags: ['展示'], qualityIssues: [], coverFrames: [], folders: [],
+              effectiveRange: { continuous: true,
+                start: { frame: 1, certainty: 'clear', reason: '首帧已进入正式拍摄状态' },
+                end: { frame: total, certainty: 'clear', reason: '尾帧仍在正式拍摄状态' } },
+              action: { description: '合成测试画面展示', kind: 'continuous', startFrame: 1, endFrame: total } };
           }
-          calls.push({ kind: 'vision', model: payload.model, images: images.length });
-          if (controls.holdVision) await new Promise(resolve => pendingVision.push(resolve));
-          answer = { summary: '合成测试画面展示', sellingPoints: [], semanticTags: ['展示'], qualityIssues: [], coverFrames: [], folders: [],
-            effectiveRange: { continuous: true,
-              start: { frame: 1, certainty: 'clear', reason: '首帧已进入正式拍摄状态' },
-              end: { frame: total, certainty: 'clear', reason: '尾帧仍在正式拍摄状态' } },
-            action: { description: '合成测试画面展示', kind: 'continuous', startFrame: 1, endFrame: total } };
         } else if (typeof content === 'string' && content.includes('可选的固定用途文件夹')) {
           // 补归类只发文字资料；返回空用途即可，真实素材没有固定用途也合法。
           calls.push({ kind: 'classify', model: payload.model });
@@ -227,8 +237,12 @@ export async function createProductionFixture(options = {}) {
     notes = await request(`${base}/formula/material-notes${q}`, { expectedRevision: notes.revision, visionProviderId: provider.id });
     assert.equal(notes.run.state, controls.failAsr ? 'failed' : 'completed', JSON.stringify(notes.run));
     if (controls.failAsr) assert(notes.run.progress.speech.failed > 0, JSON.stringify(notes.run.progress));
-    // 画面分析的整段结论按新规矩两端各向内保留 1 秒（25fps 对齐后正是 1000000us）。
-    assert.equal(notes.items.find(item => item.logicalCode === 'G1').analysis.usableInUs, 1_000_000);
+    // ADR-0009：非口播且没有现场口令的素材走画面判断，首尾各向内保留一秒；
+    // 6 秒夹具因此是 1.000–5.000 秒，不再是旧契约的「没有可用片段」。
+    const g1Notes = notes.items.find(item => item.logicalCode === 'G1');
+    assert.equal(g1Notes.automaticBoundary?.status, 'automatic', JSON.stringify(g1Notes.automaticBoundary));
+    assert.deepEqual([g1Notes.analysis.usableInUs, g1Notes.analysis.usableOutUs], [1_000_000, 5_000_000],
+      JSON.stringify(g1Notes.analysis));
     assert(notes.items.find(item => item.logicalCode === 'VO1').analysis, 'VO also gets visual observation for usage classification');
     }
     const settings = await request(`${base}/formula/settings${q}`);
