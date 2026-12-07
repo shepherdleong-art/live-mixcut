@@ -9,6 +9,7 @@ import ffmpeg from 'ffmpeg-static';
 import ffprobe from '@ffprobe-installer/ffprobe';
 import { chromium, expect } from '@playwright/test';
 import { createProductionFixture, poll } from './live-mixcut-production-fixture.mjs';
+import { packagedChromium } from './live-mixcut-playwright-runtime.mjs';
 
 const evidence = path.resolve('outputs/verification/08-packaging');
 const fixture = await createProductionFixture({ evidence });
@@ -29,11 +30,12 @@ try {
   await fixture.start();
   const context = await fixture.prepareMixed({ productCode: 'PACK08' });
   const callsAfterPreparation = fixture.calls.length;
-  browser = await chromium.launch({ headless: true, executablePath: path.resolve('packaging/runtime/chrome-headless-shell/chrome-headless-shell') });
+  browser = await chromium.launch({ headless: true, executablePath: packagedChromium });
   page = await browser.newPage({ viewport: { width: 1720, height: 1150 } });
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.goto(context.taskUrl, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
+  await page.getByTestId('script-tab-settings').click();
   const random = page.getByRole('radio', { name: '随机分配包装', exact: true });
   const save = page.getByRole('button', { name: '保存生成设置', exact: true });
   const savedCandidates = [];
@@ -47,6 +49,7 @@ try {
     savedCandidates.push(settings.saved.settings.production.packaging);
     await page.reload({ waitUntil: 'networkidle' });
     await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
+    await page.getByTestId('script-tab-settings').click();
   }
   await random.check();
   for (const [, name] of templates) await expect(page.getByRole('checkbox', { name, exact: true })).toBeChecked();
@@ -65,6 +68,7 @@ try {
   await saveSettings(['overlay-minimal']);
   assert.equal(fixture.calls.length, callsAfterPreparation,
     `saving/reloading packaging does not start model calls: ${JSON.stringify(fixture.calls)}`);
+  await expect(page.getByTestId('settings-readiness')).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: '生成', exact: true }).click();
   let workspace;
   await poll(async () => {

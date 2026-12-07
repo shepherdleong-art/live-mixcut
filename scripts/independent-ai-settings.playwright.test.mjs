@@ -6,6 +6,7 @@ import path from 'node:path';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { chromium, expect } from '@playwright/test';
+import { packagedChromium } from './live-mixcut-playwright-runtime.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'independent-ai-settings-browser-'));
 const evidence = path.resolve('outputs/verification/02-settings');
@@ -44,7 +45,7 @@ async function stop() {
 try {
   assert(fs.existsSync(path.resolve('.next/standalone/server.js')), 'build production service first');
   await start();
-  browser = await chromium.launch({ headless: true, executablePath: path.resolve('packaging/runtime/chrome-headless-shell/chrome-headless-shell') });
+  browser = await chromium.launch({ headless: true, executablePath: packagedChromium });
   let page = await browser.newPage({ viewport: { width: 1365, height: 1000 } });
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(`${origin}/settings`, { waitUntil: 'networkidle' });

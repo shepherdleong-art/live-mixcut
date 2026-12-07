@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import ffmpeg from 'ffmpeg-static';
 import { chromium, expect } from '@playwright/test';
 import { createProductionFixture, mediaCommand, poll } from './live-mixcut-production-fixture.mjs';
+import { packagedChromium } from './live-mixcut-playwright-runtime.mjs';
 
 const fixture = await createProductionFixture({ launcher: 'runtime-entry', evidence: 'outputs/verification/pre-review-external-v2' });
 const report = { dataRoot: fixture.root, cases: [], checks: [] };
@@ -41,7 +42,7 @@ const callsOutsideAnalysis = () => fixture.calls.filter(
   (_call, index) => !analysisCallRanges.some(([start, end]) => index >= start && index < end));
 try {
   await fixture.start();
-  browser = await chromium.launch({ headless: true, executablePath: path.resolve('packaging/runtime/chrome-headless-shell/chrome-headless-shell') });
+  browser = await chromium.launch({ headless: true, executablePath: packagedChromium });
   page = await browser.newPage({ viewport: { width: 1600, height: 1100 } });
   page.on('pageerror', error => pageErrors.push(error.message));
   for (const [caseIndex, test] of [{ label: 'lines', duration: 4 }, { label: 'cross-line-cue', duration: 4, cross: true }, { label: 'long-filler', duration: 20 }].entries()) {
@@ -88,6 +89,7 @@ try {
     if (!caseIndex) {
       await page.goto(c.taskUrl, { waitUntil: 'networkidle' });
       await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
+      await page.getByTestId('script-tab-settings').click();
       await expect(page.getByRole('radio', { name: '统一配音', exact: true })).toBeChecked();
       await expect(page.getByRole('button', { name: '生成', exact: true })).toBeEnabled();
       const externalPanel = page.getByRole('region', { name: '外部配音' });
@@ -111,7 +113,8 @@ try {
       report.checks.push('external narration can be replaced from the production settings UI');
       await page.screenshot({ path: path.join(fixture.evidence, 'external-ready-without-providers.png'), fullPage: true });
       const [response] = await Promise.all([page.waitForResponse(value => value.url().includes('/formula/generation?') && value.request().method() === 'POST'),
-        page.getByRole('button', { name: '生成', exact: true }).click()]);
+        (await expect(page.getByTestId('settings-readiness')).toBeVisible({ timeout: 30_000 }),
+          page.getByRole('button', { name: '生成', exact: true }).click())]);
       assert(response.ok(), await response.text()); generation = await response.json(); generationInput = response.request().postDataJSON();
     } else {
       generationInput = { requestKey: `external-current-v2-${test.label}`, settingsId: saved.saved.id, expectedInputRevision: saved.inputRevision };

@@ -48,7 +48,7 @@ export async function createProductionFixture(options = {}) {
   const calls = [];
   const errors = [];
   const pendingJudgments = [], pendingVision = [], pendingColumns = [];
-  const controls = { failAsr: false, holdJudgment: false, holdVision: false, holdColumns: false, pendingJudgments,
+  const controls = { failAsr: false, failTtsMatch: null, holdJudgment: false, holdVision: false, holdColumns: false, pendingJudgments,
     release() { for (const list of [pendingJudgments, pendingVision, pendingColumns]) for (const resolve of list.splice(0)) resolve(); } };
   const fixture = https.createServer({ cert: fs.readFileSync(cert), key: fs.readFileSync(key) }, async (request, response) => {
     try {
@@ -72,8 +72,14 @@ export async function createProductionFixture(options = {}) {
           calls.push({ kind: 'vision', model: payload.model, images: images.length });
           if (controls.holdVision) await new Promise(resolve => pendingVision.push(resolve));
           answer = { summary: '合成测试画面展示', sellingPoints: [], semanticTags: ['展示'], qualityIssues: [], coverFrames: [], folders: [],
-            effectiveRange: { kind: 'entire', startFrame: 1, endFrame: total, startEvidence: ['整段正式内容'], endEvidence: ['整段正式内容'], reason: '测试素材整段可用' },
+            effectiveRange: { continuous: true,
+              start: { frame: 1, certainty: 'clear', reason: '首帧已进入正式拍摄状态' },
+              end: { frame: total, certainty: 'clear', reason: '尾帧仍在正式拍摄状态' } },
             action: { description: '合成测试画面展示', kind: 'continuous', startFrame: 1, endFrame: total } };
+        } else if (typeof content === 'string' && content.includes('可选的固定用途文件夹')) {
+          // 补归类只发文字资料；返回空用途即可，真实素材没有固定用途也合法。
+          calls.push({ kind: 'classify', model: payload.model });
+          answer = { folders: [], reason: '合成测试素材不归入固定用途' };
         } else {
           const prompt = JSON.parse(content);
           if (prompt.kind === 'scripts') {
@@ -109,6 +115,14 @@ export async function createProductionFixture(options = {}) {
         assert.equal(payload.model, 'qwen3-tts-flash');
         assert.equal(payload.voice, 'Cherry');
         assert.equal(typeof payload.input, 'string');
+        // 有声方式的失败注入：只让匹配的文案配音失败，其余文案照常合成，
+        // 用来构造「一条成片失败、另一条独立成功」的真实上游失败。
+        if (controls.failTtsMatch && payload.input.includes(controls.failTtsMatch)) {
+          calls.push({ kind: 'tts_failed', text: payload.input });
+          response.writeHead(500, { 'Content-Type': 'application/json' })
+            .end(JSON.stringify({ error: 'fixture_tts_unavailable', message: '合成测试配音服务不可用' }));
+          return;
+        }
         calls.push({ kind: 'tts', text: payload.input, voice: payload.voice });
         response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ output: { audio: { data: fs.readFileSync(voiceWav).toString('base64') } } }));
       } else if (request.url === '/v1/audio/transcriptions') {
@@ -213,7 +227,8 @@ export async function createProductionFixture(options = {}) {
     notes = await request(`${base}/formula/material-notes${q}`, { expectedRevision: notes.revision, visionProviderId: provider.id });
     assert.equal(notes.run.state, controls.failAsr ? 'failed' : 'completed', JSON.stringify(notes.run));
     if (controls.failAsr) assert(notes.run.progress.speech.failed > 0, JSON.stringify(notes.run.progress));
-    assert.equal(notes.items.find(item => item.logicalCode === 'G1').analysis.usableInUs, 0);
+    // 画面分析的整段结论按新规矩两端各向内保留 1 秒（25fps 对齐后正是 1000000us）。
+    assert.equal(notes.items.find(item => item.logicalCode === 'G1').analysis.usableInUs, 1_000_000);
     assert(notes.items.find(item => item.logicalCode === 'VO1').analysis, 'VO also gets visual observation for usage classification');
     }
     const settings = await request(`${base}/formula/settings${q}`);
