@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: resolved
+Execution: claimed
 Blocked by: 03, 04
 
 # 06 · 架构瘦身：移除旧自动语义混剪轨道与前两代旧预览代理
@@ -12,7 +12,7 @@ Blocked by: 03, 04
 - [x] 先迁移素材预览接口对旧缓存的读取，以及成片编辑、审脚本资料仍生成的旧预览 URL。保留素材身份、项目／批次版本归属检查和已有原片旁代理的离线播放。调用方完成切换后再移除前两代受控缓存代理、执行器及无引用路由。
 - [x] 清理无引用的旧测试辅助逻辑。用升级前的编号公式批次从素材预览和成片编辑界面点播、拖动同一镜头。覆盖原片在线且只有旧缓存的情形：启用代理时直放免转码原片或按需重建原片旁代理；跳过代理时按 03 的规则处理。拔掉原片盘后，有可读原片旁代理仍能播，没有则提示重新链接。旧语义未完成草稿按 ADR-0010 只读或忽略，数据根可正常打开。
 - [x] 统计并记录本次瘦身净删除的文件数与代码行数，写入 Comments。
-- [x] 全量单元测试（`npm test`）、TypeScript 类型检查、ESLint 及生产构建与桌面验收测试（`npm run build && npm run test:built`）全部通过，编号公式全流程零回归。
+- [ ] 全量单元测试（`npm test`）、TypeScript 类型检查、ESLint 及生产构建与桌面验收测试（`npm run build && npm run test:built`）全部通过，编号公式全流程零回归。
 
 [所属规格](../spec.md) · [关联决策](../../../docs/adr/0010-实拍混剪架构收敛与单遍包装及双轨预览.md)
 
@@ -213,3 +213,20 @@ ADR-0010 的旧语义兼容只要求旧批次数据可读（数据根可打开�
 - 证据：`outputs/verification/06-upgrade-playback/`（6 张截图 + `result.json` 记录每次预览响应的状态与来源标记）。
 - 手工说明：「拔盘」用改名原片文件模拟（inode/mtime 不变，与真实拔盘后的离线判定一致）；真实物理拔盘未接入自动化。成片编辑里的「拖动」用设置 `video.currentTime` 模拟拖动播放头。
 - 运行：`node scripts/live-mixcut-port/run-tests.mjs scripts/live-mixcut-upgrade-playback.playwright.test.mjs` → `1/1 通过`（21s）。
+
+### 2026-12-07 最终全量复跑现场（未通过，Execution 回退为 claimed）
+
+在集成分支 `18dd8c6` 上按规范重跑最后一条验收：
+
+- `npm test`：**148/148 通过**（exit 0）。
+- `npm run typecheck`：exit 0（需先删掉陈旧的 `.next/types`，否则它会引用已删除的旧预览路由）。
+- `npm run lint`：exit 0，26 条既有 warning，0 error。
+- `npm run build`：exit 0。
+- `npm run test:built`：**42/47 通过，5 条失败**（`outputs/verification/baseline-built/final-built.log`）：
+  1. `independent-batch-status.playwright.test.mjs`（85s）— `Timed out: UI automatically publishes completed formal render; last=null`；
+  2. `independent-export-versioning.playwright.test.mjs`（182s）— 帧数断言 `actual 160 / expected 162`（与 `independent-packaging` 同一类过期期望，那个文件已改为按编排时长推导，这个文件仍是写死 162）；
+  3. `independent-external-narration-v2.test.mjs`（300s）— 用例自身已打印两条 PASS，最后卡在子进程 `spawnSync ... ETIMEDOUT`（疑似与 `independent-packaging` 同一类「常驻包装浏览器不释放导致子进程不退出」，需在子进程里补 `disposePackagingStaticRenderer()`）；
+  4. `live-mixcut-large-preview.playwright.test.mjs`（17s）— `expect(received).toBe(expected) Expected: "solid" Received: "none"`；
+  5. `live-mixcut-upgrade-compatibility.playwright.test.mjs`（11s）— 第 336 行 `assert.equal(...)` actual false / expected true。
+
+这 5 条在之前基于 `0225d70` 的全量里是绿的，因此至少部分是这一轮合并（工单 06 删除 + 评审修复 R1/R2/R3）带出来的回归，需要逐条定位后重跑，不能把「跳过」或「既往 flake」当作通过。在它们真绿之前，本工单保持 `Execution: claimed`，验收最后一条不勾。
