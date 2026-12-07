@@ -35,7 +35,9 @@ import { NARRATION_GAIN_DB_DEFAULT, normalizeNarrationGainDb } from '../media-co
 import { resolveCoverContractHash, resolveCoverContract, resolveFullRenderContract, computeFullRenderContractHash, type FullRenderContractInput } from './cover-contract.ts';
 import { BATCH_OUTPUT_PRESETS, type BatchOutputPreset } from './output-presets.ts';
 import { parsePackagingConfig } from '../media-core/packaging-vars.ts';
-import { renderStaticCoverPackaging, renderVideoPackaging } from '../media-core/packaging-render.ts';
+import { composePackagingCoverFromLayer, renderStaticCoverPackaging } from '../media-core/packaging-render.ts';
+import { materializePackagingStaticAssets } from '../media-core/packaging-static-render.ts';
+import { buildPackagingOverlayFilters } from '../media-core/packaging-overlay-filter.ts';
 import { resolveFormulaRenderAudio } from './formula/render-audio.ts';
 import { combinedSpeechGainDb } from './audio-loudness.ts';
 import { readFormulaMusicSource } from './formula/output-music.ts';
@@ -49,6 +51,8 @@ import { assertProjectAssetFileIdentity, projectAssetFileIdentity } from './proj
 import { formulaOutputExecutionReady } from './formula/execution-store.ts';
 import { resolvePackagingDir, resolvePackagingTemplateDir } from '../media-core/packaging-runtime.ts';
 import { safeFontFilename, userFontDir } from '../media-core/packaging-font.ts';
+import { cleanupSegmentCache, getOrCreateSegmentCache, type SegmentCacheEntry } from './segment-cache.ts';
+import { segmentCacheEnabled } from './segment-cache.ts';
 
 export { BATCH_OUTPUT_PRESETS, type BatchOutputPreset } from './output-presets.ts';
 export type BatchRenderAudioMode = 'narration' | 'source' | 'mixed' | 'silent_placeholder';
@@ -257,6 +261,8 @@ export interface BatchRenderResult {
   clips: Array<{ clipId: string; assetId: string; sourceStartUs: number; sourceEndUs: number; timelineStartUs: number; timelineEndUs: number }>;
   /** 正式 MP4 渲染完成后的整体响度；测不出不阻断渲染。 */
   renderedLoudness: RenderedLoudnessFact;
+  /** Actual shared-clip-cache behaviour for this render. */
+  segmentCache?: { hits: number; misses: number; disabled: boolean };
 }
 
 /** Delete a completed candidate when the scheduler rejects its late result. */
@@ -754,7 +760,7 @@ export async function resolveBatchBgm(
   return { trackId, absolutePath: filePath, autoGainDb: loudness?.autoGainDb ?? 0 };
 }
 
-function clipFilter(inputIndex: number, clip: ResolvedClip, width: number, height: number, timelineDurationSec: number): string {
+function clipVisualFilters(clip: ResolvedClip, width: number, height: number, timelineDurationSec: number): string[] {
   const sourceDurationSec = (clip.sourceEndUs - clip.sourceStartUs) / 1_000_000;
   // FFmpeg PTS are multiplied by timeline/source: a 1s source stretched to a
   // 2s timeline must use PTS*2 (and a 2s source compressed to 1s uses *0.5).
@@ -779,7 +785,52 @@ function clipFilter(inputIndex: number, clip: ResolvedClip, width: number, heigh
     `trim=end_frame=${Math.round(timelineDurationSec * FINAL_EDIT_FPS)}`,
     'setpts=PTS-STARTPTS',
   ].filter(Boolean);
-  return `[${inputIndex}:v]${filters.join(',')}[clip${inputIndex}]`;
+  return filters;
+}
+
+function clipFilter(inputIndex: number, clip: ResolvedClip, width: number, height: number, timelineDurationSec: number): string {
+  return `[${inputIndex}:v]${clipVisualFilters(clip, width, height, timelineDurationSec).join(',')}[clip${inputIndex}]`;
+}
+
+function cachedClipFilter(inputIndex: number, frames: number): string {
+  return `[${inputIndex}:v]fps=${FINAL_EDIT_FPS},trim=end_frame=${frames},setpts=PTS-STARTPTS,setsar=1,format=yuv420p[clip${inputIndex}]`;
+}
+
+async function materializeCachedClip(input: {
+  clip: ResolvedClip;
+  width: number;
+  height: number;
+  dataRootPath: string;
+  signal: AbortSignal;
+  onCacheMiss?: () => void;
+}): Promise<{ entry: SegmentCacheEntry; frames: number }> {
+  const timelineDurationSec = (input.clip.timelineEndUs - input.clip.timelineStartUs) / 1_000_000;
+  const frames = Math.max(1, Math.round(timelineDurationSec * FINAL_EDIT_FPS));
+  const entry = await getOrCreateSegmentCache({
+    dataRootPath: input.dataRootPath,
+    assetFingerprint: input.clip.assetFingerprint,
+    sourceStartUs: input.clip.sourceStartUs,
+    sourceEndUs: input.clip.sourceEndUs,
+    targetFrames: frames,
+    width: input.width,
+    height: input.height,
+    fps: FINAL_EDIT_FPS,
+    framing: input.clip.framing ?? { scale: 1, offsetX: 0, offsetY: 0 },
+    colorSnapshot: input.clip.colorSnapshot,
+    lutFingerprint: input.clip.colorSnapshot.lutFingerprint,
+  }, async (temporaryPath, signal) => {
+    input.onCacheMiss?.();
+    await runFfmpeg([
+      '-ss', (input.clip.sourceStartUs / 1_000_000).toFixed(6),
+      '-t', ((input.clip.sourceEndUs - input.clip.sourceStartUs) / 1_000_000).toFixed(6),
+      '-i', input.clip.sourcePath,
+      '-frames:v', String(frames),
+      '-vf', clipVisualFilters(input.clip, input.width, input.height, timelineDurationSec).join(','),
+      '-an', '-c:v', 'ffv1', '-level', '3', '-pix_fmt', 'yuv420p',
+      '-y', temporaryPath,
+    ], { signal, timeoutMs: 10 * 60_000 });
+  }, { signal: input.signal });
+  return { entry, frames };
 }
 
 /** Shared color-chain seam used by formal rendering and color-preview tests. */
@@ -813,26 +864,56 @@ function audioFilter(audioInput: number, durationSec: number, mode: BatchRenderA
   return `${source},anullsrc=channel_layout=stereo:sample_rate=48000`; // replaced by caller for silent lavfi input
 }
 
-async function materializeSubtitleOverlays(input: {
+export interface SubtitleOverlayAsset {
+  path: string;
+  cueIndex: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Keep the existing SVG subtitle renderer (font/stroke/shadow contract), but
+ * crop away transparent canvas before handing the layer to FFmpeg. A 1080p
+ * subtitle used to allocate and decode a full-frame PNG for every cue; the
+ * trim offset restores the exact original position.
+ */
+export async function materializeSubtitleOverlays(input: {
   directory: string;
   cues: BatchRenderNarrationSegment[];
   width: number;
   height: number;
   style: TextStyle;
   formula: boolean;
-}): Promise<string[]> {
+}): Promise<SubtitleOverlayAsset[]> {
   if (input.cues.length === 0) return [];
   await fsp.mkdir(input.directory, { recursive: true });
-  return Promise.all(input.cues.map(async (cue, index) => {
+  const assets: Array<SubtitleOverlayAsset | null> = await Promise.all(input.cues.map(async (cue, index) => {
+    if (!cue.text.trim()) return null;
     const target = path.join(input.directory, `cue-${String(index + 1).padStart(3, '0')}.png`);
     const text = (input.formula ? subtitleStyleToSvgElements : textStyleToSvgElements)(input.style, cue.text, { width: input.width, height: input.height });
     const svg = `
       <svg width="${input.width}" height="${input.height}" viewBox="0 0 ${input.width} ${input.height}" xmlns="http://www.w3.org/2000/svg">
         ${text}
       </svg>`;
-    await sharp(Buffer.from(svg)).png().toFile(target);
-    return target;
+    const trimmed = await sharp(Buffer.from(svg))
+      .trim({ background: { r: 0, g: 0, b: 0, alpha: 0 }, threshold: 1 })
+      .png()
+      .toBuffer({ resolveWithObject: true });
+    if (!trimmed.info.width || !trimmed.info.height) return null;
+    await fsp.writeFile(target, trimmed.data);
+    const info = trimmed.info as typeof trimmed.info & { trimOffsetLeft?: number; trimOffsetTop?: number };
+    return {
+      path: target,
+      cueIndex: index,
+      x: Math.max(0, Math.round(-Number(info.trimOffsetLeft ?? 0))),
+      y: Math.max(0, Math.round(-Number(info.trimOffsetTop ?? 0))),
+      width: trimmed.info.width,
+      height: trimmed.info.height,
+    };
   }));
+  return assets.filter((asset): asset is SubtitleOverlayAsset => asset !== null);
 }
 
 function outputDirectory(input: BatchRenderInput): { storageRoot: string; renderRoot: string; jobDir: string } {
@@ -964,6 +1045,7 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
   const normalizedPreset = snapshot.clips[0].preset;
   const presetSize = BATCH_OUTPUT_PRESETS[normalizedPreset];
   const outputSize = input.outputSize ?? presetSize;
+  const packaging = parsePackagingConfig(snapshot.arrangement.packaging);
   if (!Number.isInteger(outputSize.width) || !Number.isInteger(outputSize.height) || outputSize.width <= 0 || outputSize.height <= 0) throw error('输出尺寸无效');
   const visualDurationUs = snapshot.clips.at(-1)!.timelineEndUs;
   const resolvedStorageRoot = path.resolve(input.storageRoot ?? path.join(dataRoot(), 'storage'));
@@ -1014,8 +1096,44 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
   const videoTemp = path.join(jobDir, `.video-${crypto.randomUUID()}.mp4.tmp`);
   const videoFinal = path.join(jobDir, 'video.mp4');
   const coverTemp = path.join(jobDir, `.cover-${crypto.randomUUID()}.jpg.tmp`);
+  const coverPackagedTemp = path.join(jobDir, `.cover-packaged-${crypto.randomUUID()}.jpg.tmp`);
   const coverFinal = path.join(jobDir, 'cover.jpg');
   const subtitleDir = path.join(jobDir, '.subtitle-overlays');
+  const dataRootPath = path.resolve(input.dataRootPath ?? dataRoot());
+  let segmentCacheHits = 0;
+  let segmentCacheMisses = 0;
+  const visualSources: Array<{ path: string; frames: number } | null> = [];
+  if (segmentCacheEnabled()) {
+    try {
+      await cleanupSegmentCache({ rootPath: dataRootPath, signal });
+      for (const clip of snapshot.clips) {
+        assertSignal(signal);
+        try {
+          const cached = await materializeCachedClip({
+            clip,
+            width: outputSize.width,
+            height: outputSize.height,
+            dataRootPath,
+            signal,
+            onCacheMiss: () => { segmentCacheMisses += 1; },
+          });
+          if (cached.entry.hit) segmentCacheHits += 1;
+          visualSources.push({ path: cached.entry.path, frames: cached.frames });
+        } catch (caught) {
+          if (signal.aborted || (caught instanceof Error && caught.name === 'AbortError')) throw caught;
+          writeLog({ projectId: input.projectId, level: 'warn',
+            message: `镜头缓存不可用，回退原片直读：${caught instanceof Error ? caught.message : String(caught)}` });
+          visualSources.push(null);
+        }
+      }
+    } catch (caught) {
+      if (signal.aborted || (caught instanceof Error && caught.name === 'AbortError')) throw caught;
+      writeLog({ projectId: input.projectId, level: 'warn',
+        message: `镜头缓存清理失败，继续无缓存导出：${caught instanceof Error ? caught.message : String(caught)}` });
+      visualSources.length = 0;
+      segmentCacheHits = 0;
+    }
+  }
   try {
     // 封面必须先于视频生成:带标题的封面就是片头那 20 帧静帧的输入源。
     report({ phase: 'cover', completed: null, total: null, percent: null, description: '生成第一镜头冻结时间点封面' });
@@ -1030,7 +1148,7 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
       coverClip: first,
       coverTimeUs: coverFrameTimeUs,
       arrangementCover: cover,
-      suppressTitle: parsePackagingConfig(snapshot.arrangement.packaging).enabled,
+      suppressTitle: packaging.enabled,
       frozenCoverConfig: snapshot.frozenCoverConfig,
       outputSize,
       outputPath: coverTemp,
@@ -1041,8 +1159,10 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
     // Same channel split as the speech clips: keep background music's upmix level-faithful.
     const bgmChannels = bgm ? await probeAudioChannels(bgm.absolutePath, { signal }) : 0;
     const args: string[] = [];
-    snapshot.clips.forEach((clip) => {
-      args.push('-ss', (clip.sourceStartUs / 1_000_000).toFixed(6), '-t', ((clip.sourceEndUs - clip.sourceStartUs) / 1_000_000).toFixed(6), '-i', clip.sourcePath);
+    snapshot.clips.forEach((clip, index) => {
+      const cached = visualSources[index];
+      if (cached) args.push('-i', cached.path);
+      else args.push('-ss', (clip.sourceStartUs / 1_000_000).toFixed(6), '-t', ((clip.sourceEndUs - clip.sourceStartUs) / 1_000_000).toFixed(6), '-i', clip.sourcePath);
     });
     const formulaInputs = new Map<string, number>();
     // Probing the source channel count lets each clip use an explicit pan
@@ -1062,7 +1182,7 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
     const bgmInput = bgm ? audioInput + audioInputCount : null;
     if (bgm) args.push('-stream_loop', '-1', '-i', bgm.absolutePath);
     const subtitleStartInput = audioInput + audioInputCount + (bgm ? 1 : 0);
-    const subtitlePaths = await materializeSubtitleOverlays({
+    const subtitleOverlays = await materializeSubtitleOverlays({
       directory: subtitleDir,
       cues: subtitleCues,
       width: outputSize.width,
@@ -1073,11 +1193,38 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
     // 字幕是静态 PNG，单帧输入即可：overlay 用 eof_action=repeat 重复最后一帧，
     // 可见性由 enable 时间窗控制。-loop 1 会让每条 cue 全程持续解码，
     // 几十条 cue 时内存/CPU 随 cue 数线性膨胀，16GB 机器上实测会 OOM。
-    subtitlePaths.forEach((subtitlePath) => args.push('-i', subtitlePath));
+    subtitleOverlays.forEach((subtitle) => args.push('-i', subtitle.path));
     // 片头封面挂在最后一个输入位:这样 clip / 音频 / BGM / 字幕的既有下标全部不变。
-    const coverInput = subtitleStartInput + subtitlePaths.length;
+    const coverInput = subtitleStartInput + subtitleOverlays.length;
     args.push('-loop', '1', '-framerate', String(FINAL_EDIT_FPS), '-i', coverTemp);
-    const filters = snapshot.clips.map((clip, index) => clipFilter(index, clip, outputSize.width, outputSize.height, (clip.timelineEndUs - clip.timelineStartUs) / 1_000_000));
+    let packagingAssets: Awaited<ReturnType<typeof materializePackagingStaticAssets>> | null = null;
+    let packagingCoverInput = -1;
+    let packagingCueInputStart = -1;
+    if (packaging.enabled) {
+      packagingAssets = await materializePackagingStaticAssets({
+        config: packaging,
+        coverPath: coverTemp,
+        totalSec: totalDurationSec,
+        coverSec: introDurationSec,
+        width: outputSize.width,
+        height: outputSize.height,
+        fps: FINAL_EDIT_FPS,
+        signal,
+      });
+      packagingCoverInput = coverInput + 1;
+      args.push('-loop', '1', '-framerate', String(FINAL_EDIT_FPS), '-t', totalDurationSec.toFixed(6), '-i', packagingAssets.coverPngPath);
+      packagingAssets.cues.forEach((cue, index) => {
+        const inputIndex = packagingCoverInput + 1 + index;
+        packagingCueInputStart ||= inputIndex;
+        args.push('-loop', '1', '-framerate', String(FINAL_EDIT_FPS), '-t', cue.fadeEndSec.toFixed(6), '-i', cue.pngPath);
+      });
+    }
+    const filters = snapshot.clips.map((clip, index) => {
+      const cached = visualSources[index];
+      return cached
+        ? cachedClipFilter(index, cached.frames)
+        : clipFilter(index, clip, outputSize.width, outputSize.height, (clip.timelineEndUs - clip.timelineStartUs) / 1_000_000);
+    });
     const parts: string[] = [];
     let cursorUs = 0;
     snapshot.clips.forEach((clip, index) => {
@@ -1117,13 +1264,27 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
     filters.push(`[intro][vbody]concat=n=2:v=1:a=0[vbase]`);
     let currentVideoLabel = 'vbase';
     // 字幕时间是正文内的时间,叠加时整体后移一个片头。
-    subtitleCues.forEach((cue, index) => {
-      const nextVideoLabel = `vsubtitle${index}`;
+    subtitleOverlays.forEach((overlay, inputIndex) => {
+      const cue = subtitleCues[overlay.cueIndex];
+      const nextVideoLabel = `vsubtitle${inputIndex}`;
       const startSec = introDurationSec + cue.startUs / 1_000_000;
       const endSec = introDurationSec + cue.endUs / 1_000_000;
-      filters.push(`[${currentVideoLabel}][${subtitleStartInput + index}:v]overlay=0:0:eof_action=repeat:enable='gte(t,${startSec.toFixed(6)})*lt(t,${endSec.toFixed(6)})'[${nextVideoLabel}]`);
+      filters.push(`[${currentVideoLabel}][${subtitleStartInput + inputIndex}:v]overlay=${overlay.x}:${overlay.y}:eof_action=repeat:enable='gte(t,${startSec.toFixed(6)})*lt(t,${endSec.toFixed(6)})'[${nextVideoLabel}]`);
       currentVideoLabel = nextVideoLabel;
     });
+    if (packagingAssets) {
+      const graph = buildPackagingOverlayFilters({
+        baseLabel: currentVideoLabel,
+        coverInput: packagingCoverInput,
+        cueInputStart: packagingCueInputStart,
+        coverSec: introDurationSec,
+        fps: FINAL_EDIT_FPS,
+        cues: packagingAssets.cues,
+        labelPrefix: 'packaging_',
+      });
+      filters.push(...graph.filters);
+      currentVideoLabel = graph.lastLabel;
+    }
     filters.push(`[${currentVideoLabel}]null[vout]`);
     const voiceLabel = formulaAudio ? 'formulaVoice' : narrationPath ? 'narration' : 'silence';
     if (formulaAudio) {
@@ -1248,10 +1409,15 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
     });
     if (formulaFilterPath) await fsp.rm(formulaFilterPath);
     await fsp.rm(subtitleDir, { recursive: true, force: true });
-    const packaging = parsePackagingConfig(snapshot.arrangement.packaging);
-    if (packaging.enabled) {
-      report({ phase: 'rendering', completed: null, total: null, percent: null, description: '渲染视频包装与封面' });
-      await renderVideoPackaging({ videoPath: videoTemp, coverPath: coverTemp, config: packaging, totalSec: totalDurationSec, signal });
+    if (packagingAssets) {
+      await fsp.copyFile(coverTemp, coverPackagedTemp);
+      await composePackagingCoverFromLayer({
+        coverPath: coverPackagedTemp,
+        coverPngPath: packagingAssets.coverPngPath,
+        width: outputSize.width,
+        height: outputSize.height,
+        signal,
+      });
     }
     report({ phase: 'verifying', completed: null, total: null, percent: null, description: '校验正式渲染产物' });
     assertSignal(signal);
@@ -1288,17 +1454,25 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
       if (signal.aborted || (caught instanceof Error && caught.name === 'AbortError')) throw caught;
       renderedLoudness = { integratedLufs: null, status: 'unmeasured', targetLufs: AUDIO_TARGET_LUFS, measuredAt: new Date().toISOString() };
     }
-    const coverStat = fs.lstatSync(coverTemp);
+    const finalCoverTemp = packagingAssets ? coverPackagedTemp : coverTemp;
+    const coverStat = fs.lstatSync(finalCoverTemp);
     if (coverStat.isSymbolicLink() || !coverStat.isFile() || coverStat.size <= 0) throw error('封面产物为空');
-    const coverChecksum = await computeFingerprintFromFile(coverTemp);
+    const coverChecksum = await computeFingerprintFromFile(finalCoverTemp);
     assertSignal(signal);
     // Music is also a frozen source: a file replaced while FFmpeg runs cannot
     // produce an accepted candidate, even if the output itself decodes well.
     if (formulaAudio && bgm) await resolveBatchBgm(snapshot.arrangement, snapshot.versionDefaultsJson, resolvedStorageRoot, input.db);
     assertSignal(signal);
     formulaAudio?.recheck();
+    // A cache hit must never hide a source replaced during a long export.
+    // Re-resolve every frozen clip against its content identity immediately
+    // before publishing the formal candidate.
+    for (const clip of snapshot.clips) {
+      assertSignal(signal);
+      await resolveOriginalSource(input.db, input.projectId, clip.assetId, clip.assetFingerprint);
+    }
     await atomicRenameNoReplace(videoTemp, videoFinal);
-    await atomicRenameNoReplace(coverTemp, coverFinal);
+    await atomicRenameNoReplace(packagingAssets ? coverPackagedTemp : coverTemp, coverFinal);
     report({ phase: 'ready', completed: totalDurationSec, total: totalDurationSec, percent: 1, description: '正式渲染完成' });
     return {
       ...(snapshot.formulaRenderContract ? { fullRenderContractHash: computeFullRenderContractHash({
@@ -1319,10 +1493,11 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
       videoRelativePath: toStorageRelativePath(storageRoot, videoFinal), coverRelativePath: toStorageRelativePath(storageRoot, coverFinal),
       videoChecksum, coverChecksum,
       renderedLoudness,
+      segmentCache: { hits: segmentCacheHits, misses: segmentCacheMisses, disabled: !segmentCacheEnabled() },
       clips: snapshot.clips.map(({ clipId, assetId, sourceStartUs, sourceEndUs, timelineStartUs, timelineEndUs }) => ({ clipId, assetId, sourceStartUs, sourceEndUs, timelineStartUs, timelineEndUs })),
     };
   } catch (caught) {
-    await Promise.allSettled([fsp.unlink(videoTemp), fsp.unlink(coverTemp), fsp.unlink(videoFinal), fsp.unlink(coverFinal)]);
+    await Promise.allSettled([fsp.unlink(videoTemp), fsp.unlink(coverTemp), fsp.unlink(coverPackagedTemp), fsp.unlink(videoFinal), fsp.unlink(coverFinal)]);
     // The job directory is unique to this attempt. Remove it as a unit after
     // cleaning the known files so an aborted/failed render cannot leave an
     // orphan candidate directory behind. Refuse to recurse through a path

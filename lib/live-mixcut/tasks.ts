@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { BatchDomainError } from './errors.ts';
 import type { BatchProductionStatus } from './versions.ts';
+import { notifyBatchScheduler } from './scheduler-wake.ts';
 
 /**
  * 任务与尝试的领域类型唯一权威定义。
@@ -9,6 +10,16 @@ import type { BatchProductionStatus } from './versions.ts';
  * 漂移的裸 string 状态。
  */
 export type BatchTaskWorkType = 'asset_prepare' | 'render' | 'proxy_generate' | 'narration' | 'semantic_score' | 'formula_stage';
+export type SchedulerLane = 'ai' | 'media-export' | 'media-proxy' | 'interactive';
+
+export function schedulerLaneForTask(task: { workType: BatchTaskWorkType; targetKind: BatchTaskTargetKind }): SchedulerLane {
+  if (task.workType === 'proxy_generate') return 'media-proxy';
+  if (task.workType === 'render') return task.targetKind === 'output_version_cover' ? 'interactive' : 'media-export';
+  // Formula stages include local media work, but their long tail is network
+  // model/ASR work. Keeping them in the AI lane prevents them from blocking
+  // the short interactive cover lane.
+  return 'ai';
+}
 // legacy_proxy_cache 只可能由 v15 把无法回溯谱系的 v14 异常任务隔离成 cancelled
 // 历史记录；createBatchTask 的判别联合不接受它，运行时不能创建或调度这种目标。
 export type BatchTaskTargetKind = 'asset' | 'output_version' | 'output_version_cover' | 'proxy_request' | 'script_snapshot' | 'legacy_proxy_cache' | 'formula_stage';
@@ -156,7 +167,7 @@ export function createBatchTask(
 ): string {
   const createdAt = nowIso(input.now);
   const batchId = input.batchId ?? null;
-  return db.transaction(() => {
+  const taskId = db.transaction(() => {
     // 素材级 proxy_generate 任务没有所属批次,不校验批次存在;
     // 其余任务类型必须有真实批次,校验归属后往下走。
     if (input.workType === 'proxy_generate' && batchId === null) {
@@ -367,6 +378,8 @@ export function createBatchTask(
     );
     return id;
   })();
+  notifyBatchScheduler();
+  return taskId;
 }
 
 export function getBatchTask(

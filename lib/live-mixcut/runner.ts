@@ -18,6 +18,8 @@ import {
   setBatchSchedulerDraining,
   settleInterruptedTask,
 } from './scheduler.ts';
+import { waitForBatchSchedulerWake } from './scheduler-wake.ts';
+import type { SchedulerLane } from './tasks.ts';
 import { resolveCoverContractHash, resolveFullRenderContractHash } from './cover-contract.ts';
 import {
   buildCoverRenderTaskRequestKey,
@@ -68,6 +70,8 @@ export interface SchedulerRunOptions {
   log?: typeof writeLog;
   /** 全局同时运行的任务数上限(资源保护) */
   concurrency?: number;
+  /** 生产调度按泳道分别限并发；不传时保持旧的单队列行为。 */
+  laneConcurrency?: Partial<Record<SchedulerLane, number>>;
   leaseDurationMs?: number;
   /** 执行期间独立心跳与批次控制检查间隔 */
   heartbeatMs?: number;
@@ -102,19 +106,6 @@ export async function waitForBatchTasksIdle(timeoutMs: number): Promise<number> 
   return activeBatchTaskControllers.size;
 }
 
-async function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  if (signal?.aborted) return;
-  await new Promise<void>((resolve) => {
-    const finish = (): void => {
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', finish);
-      resolve();
-    };
-    const timer = setTimeout(finish, ms);
-    signal?.addEventListener('abort', finish, { once: true });
-  });
-}
-
 type ExecuteOneOutcome = 'completed' | 'lease_lost';
 type InterruptionReason = 'live_mixcut_control' | 'lease_lost' | 'superseded' | 'capability_unavailable';
 
@@ -142,9 +133,9 @@ export async function runPendingOnce(options: SchedulerRunOptions): Promise<numb
   let handled = 0;
 
   // 一个并发槽:循环领取执行,直到没有可领取任务
-  const slot = async (): Promise<void> => {
+  const slot = async (lane?: SchedulerLane): Promise<void> => {
     while (!options.signal?.aborted && !options.shutdownSignal?.aborted) {
-      const claim = claimNextTask(db, { workerId, now, leaseDurationMs });
+      const claim = claimNextTask(db, { workerId, now, leaseDurationMs, ...(lane ? { lane } : {}) });
       if (!claim) {
         return;
       }
@@ -170,7 +161,12 @@ export async function runPendingOnce(options: SchedulerRunOptions): Promise<numb
     }
   };
 
-  await Promise.all(Array.from({ length: concurrency }, () => slot()));
+  if (options.laneConcurrency) {
+    const lanes = Object.entries(options.laneConcurrency) as Array<[SchedulerLane, number]>;
+    await Promise.all(lanes.flatMap(([lane, count]) => Array.from({ length: Math.max(0, Math.floor(count)) }, () => slot(lane))));
+  } else {
+    await Promise.all(Array.from({ length: concurrency }, () => slot()));
+  }
   return handled;
 }
 
@@ -484,7 +480,13 @@ export function startBatchScheduler(
     return processLifecycle.schedulerController;
   }
   setBatchSchedulerDraining(false);
-  const { db, intervalMs = 2_000 } = options;
+  const { db, intervalMs = 30_000 } = options;
+  const laneConcurrency = options.laneConcurrency ?? {
+    ai: Math.max(1, Number(process.env.CREATIVE_STUDIO_AI_CONCURRENCY ?? 2) || 2),
+    'media-export': Math.max(1, Number(process.env.CREATIVE_STUDIO_EXPORT_CONCURRENCY ?? 1) || 1),
+    'media-proxy': Math.max(1, Number(process.env.CREATIVE_STUDIO_PROXY_CONCURRENCY ?? 1) || 1),
+    interactive: Math.max(1, Number(process.env.CREATIVE_STUDIO_INTERACTIVE_CONCURRENCY ?? 1) || 1),
+  };
   recoverInterruptedWork(db, { now: options.now });
   const state = {
     stopped: false,
@@ -497,12 +499,12 @@ export function startBatchScheduler(
       // 每轮先处理过期租约,再执行受控的一轮
       try {
         expireStaleLeases(db, { now: options.now });
-        await runPendingOnce({ ...options, shutdownSignal: state.stopController.signal });
+        await runPendingOnce({ ...options, laneConcurrency, shutdownSignal: state.stopController.signal });
       } catch (error) {
         // 单轮调度失败不影响循环;错误已由任务落账或在下轮重试
         console.error('批量调度单轮失败:', error instanceof Error ? error.message : String(error));
       }
-      await sleep(intervalMs, state.stopController.signal);
+      await waitForBatchSchedulerWake(intervalMs, state.stopController.signal);
     }
   };
 

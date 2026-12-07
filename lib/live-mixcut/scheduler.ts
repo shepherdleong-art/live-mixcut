@@ -3,6 +3,7 @@ import type Database from 'better-sqlite3';
 import { BatchDomainError } from './errors.ts';
 import { hasBatchPlanningModeColumn } from './planning-mode.ts';
 import { formulaExecutionAvailable } from './formula/execution-gate.ts';
+import { notifyBatchScheduler } from './scheduler-wake.ts';
 import {
   type BatchControlState,
   type BatchTaskCompletionStatus,
@@ -10,6 +11,7 @@ import {
   type BatchTaskStatus,
   type BatchTaskTargetKind,
   type BatchTaskWorkType,
+  type SchedulerLane,
   type ClaimedBatchTask,
 } from './tasks.ts';
 
@@ -20,6 +22,8 @@ export interface ClaimTaskOptions {
   workerId: string;
   now?: () => Date;
   leaseDurationMs?: number;
+  /** Optional scheduler lane filter; omitted keeps the legacy global queue. */
+  lane?: SchedulerLane;
 }
 
 export interface CompleteTaskAttemptInput {
@@ -56,6 +60,15 @@ export function claimNextTask(
   if (schedulerDraining) return null;
   const { workerId, leaseDurationMs = 5 * 60_000 } = options;
   const startedAt = nowIso(options.now);
+  const laneCondition = options.lane === 'interactive'
+    ? "AND t.workType = 'render' AND t.targetKind = 'output_version_cover'"
+    : options.lane === 'media-export'
+      ? "AND t.workType = 'render' AND t.targetKind = 'output_version'"
+      : options.lane === 'media-proxy'
+        ? "AND t.workType = 'proxy_generate'"
+        : options.lane === 'ai'
+          ? "AND t.workType IN ('asset_prepare','narration','semantic_score','formula_stage')"
+          : '';
   return db.transaction(() => {
     const formulaReady = formulaExecutionAvailable(db);
     // 同一原片/识别输入只允许一个进行中的检查，完成后其他份复用结果；不同来源仍可并行。
@@ -89,6 +102,7 @@ export function claimNextTask(
       LEFT JOIN live_mixcut_projects project ON project.id = t.projectId
       WHERE t.status = 'queued'
         ${formulaFilter}
+        ${laneCondition}
         AND t.expectedState = 'running'
         AND (
           (t.batchId IS NULL AND project.deletedAt IS NULL)
@@ -112,7 +126,11 @@ export function claimNextTask(
             AND ov.id = t.targetId
             AND nt.status IN ('queued', 'running', 'failed')
         )
-      ORDER BY t.createdAt, t.id
+      ORDER BY CASE
+        WHEN t.workType = 'render' AND t.targetKind = 'output_version_cover' THEN 0
+        WHEN t.workType = 'proxy_generate' THEN 1
+        ELSE 2
+      END, t.createdAt, t.id
       LIMIT 1
     `).get() as {
       id: string;
@@ -491,6 +509,7 @@ export function retryTask(
       `).run(updatedAt, task.targetId);
     }
   })();
+  notifyBatchScheduler();
 }
 
 function assertBatchOwnership(
@@ -549,6 +568,7 @@ export function resumeBatch(
       WHERE batchId = ? AND status = 'queued' AND expectedState = 'paused'
     `).run(nowIso(now), batchId);
   })();
+  notifyBatchScheduler();
 }
 
 /**
@@ -571,6 +591,7 @@ export function reactivateBatchForStart(
       WHERE id = ? AND controlState IN ('paused', 'stopped')
     `).run(nowIso(now), batchId);
   })();
+  notifyBatchScheduler();
 }
 
 function assertTaskOwnership(
@@ -637,6 +658,7 @@ export function resumeTask(
       UPDATE live_mixcut_tasks SET expectedState = 'running', updatedAt = ? WHERE id = ?
     `).run(nowIso(now), taskId);
   })();
+  notifyBatchScheduler();
 }
 
 /**

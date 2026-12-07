@@ -14,7 +14,7 @@ import { PACKAGING_TEMPLATE_IDS } from '../lib/media-core/packaging-vars.ts';
  * 计时口径：首帧提交前开始，最后一帧/封面通过视频与 JPG 校验后结束。
  */
 
-const label = process.argv[2] === 'after' ? 'after' : 'baseline';
+const label = process.argv[2] === 'after' || process.argv[2] === '05' ? (process.argv[2] as 'after' | '05') : 'baseline';
 const root = path.resolve(process.env.PACKAGING_BASELINE_ROOT || 'outputs/verification/04-packaging-baseline');
 const frozenRoot = path.join(root, 'frozen');
 const runRoot = path.join(root, 'runs', label);
@@ -28,6 +28,7 @@ const { runFfmpeg, probeVideoMedia } = await import('../lib/ffmpeg.ts');
 const { renderVideoPackaging } = await import('../lib/media-core/packaging-render.ts');
 const { userFontDir } = await import('../lib/media-core/packaging-font.ts');
 const { disposePackagingStaticRenderer } = await import('../lib/media-core/packaging-static-render.ts');
+const { getOrCreateSegmentCache, getSegmentCacheStats, clearSegmentCache } = await import('../lib/live-mixcut/segment-cache.ts');
 
 const FPS = 24;
 const FRAME_COUNT = 68;
@@ -174,7 +175,7 @@ async function renderFilm(template: string, phase: 'first' | 'repeat') {
   fs.copyFileSync(path.join(frozenRoot, template, 'cover.jpg'), cover);
   const beforeCover = sha256(cover);
   const started = performance.now();
-  await renderVideoPackaging({ videoPath: video, coverPath: cover, totalSec: DURATION_SEC, config: frozenConfig(template) });
+  const packagingResult = await renderVideoPackaging({ videoPath: video, coverPath: cover, totalSec: DURATION_SEC, config: frozenConfig(template) });
   const elapsedMs = performance.now() - started;
   const media = await probeVideoMedia(video);
   assert.equal(media.width, 360);
@@ -185,7 +186,8 @@ async function renderFilm(template: string, phase: 'first' | 'repeat') {
   assert.notEqual(sha256(cover), beforeCover, `${template}: cover must contain packaging`);
   await extractFrames(template, video, runRoot);
   return { template, phase, elapsedMs, durationUs: media.durationUs, videoSha256: sha256(video),
-    coverSha256: sha256(cover), encoder: 'libx264', decoder: 'libvpx-vp9' };
+    coverSha256: sha256(cover), encoder: packagingResult.encoder ?? 'libx264', decoder: 'single-pass',
+    packagingCacheHit: packagingResult.cacheHit };
 }
 
 async function renderCover(template: string) {
@@ -216,11 +218,37 @@ for (const template of PACKAGING_TEMPLATE_IDS) firstFilms.push(await renderFilm(
 for (const template of PACKAGING_TEMPLATE_IDS) repeatFilms.push(await renderFilm(template, 'repeat'));
 const covers = [];
 for (const template of PACKAGING_TEMPLATE_IDS) covers.push(await renderCover(template));
+let segmentCacheProbe: Record<string, unknown> | null = null;
+if (label === '05') {
+  const probe = [];
+  for (const template of PACKAGING_TEMPLATE_IDS) {
+    const source = path.join(frozenRoot, template, 'rough.mp4');
+    const fingerprint = sha256(source);
+    const base = { assetFingerprint: fingerprint, sourceStartUs: 0, width: 360, height: 480, fps: FPS,
+      framing: { scale: 1, offsetX: 0, offsetY: 0 },
+      colorSnapshot: { lutId: null, lutFingerprint: '', colorPipelineVersion: '1', interpolation: 'trilinear', outputContract: 'sdr-v1' },
+      lutFingerprint: null };
+    for (const [targetFrames, endUs] of [[25, 1_000_000], [50, 2_000_000]] as const) {
+      const key = { ...base, sourceEndUs: endUs, targetFrames };
+      const first = await getOrCreateSegmentCache({ ...key, dataRootPath: dataRoot }, async (target, signal) => {
+        await runFfmpeg(['-ss', '0', '-t', String(endUs / 1e6), '-i', source, '-frames:v', String(targetFrames),
+          '-vf', `fps=${FPS},scale=360:480:force_original_aspect_ratio=increase,crop=360:480,setsar=1,format=yuv420p`,
+          '-an', '-c:v', 'ffv1', '-level', '3', '-pix_fmt', 'yuv420p', '-f', 'matroska', '-y', target], { signal });
+      });
+      const repeat = await getOrCreateSegmentCache({ ...key, dataRootPath: dataRoot }, async () => { throw new Error('cache should hit'); });
+      probe.push({ template, targetFrames, firstHit: first.hit, repeatHit: repeat.hit, samePath: first.path === repeat.path });
+    }
+  }
+  segmentCacheProbe = { entries: probe, stats: getSegmentCacheStats(dataRoot) };
+  await clearSegmentCache({ rootPath: dataRoot });
+}
 const sum = (items: Array<{ elapsedMs: number }>) => Math.round(items.reduce((total, item) => total + item.elapsedMs, 0));
 const result = {
   label, measuredAt: new Date().toISOString(), frozen,
-  schemaVersion: 'packaging-baseline/1', cacheState: label === 'baseline' ? 'not_applicable' : null,
+  schemaVersion: 'packaging-baseline/1',
+  cacheState: label === 'baseline' ? 'not_applicable' : label === '05' ? 'segment-cache-miss-then-hit' : 'packaging-static-warm',
   firstFilms, repeatFilms, covers,
+  ...(segmentCacheProbe ? { segmentCache: segmentCacheProbe } : {}),
   totals: {
     firstSeconds: sum(firstFilms) / 1000,
     repeatSeconds: sum(repeatFilms) / 1000,
@@ -230,9 +258,9 @@ const result = {
   },
 };
 let visualComparison: Array<Record<string, unknown>> | null = null;
-if (label === 'after') {
+if (label === 'after' || label === '05') {
   visualComparison = [];
-  const comparisonRoot = path.join(root, 'comparison');
+  const comparisonRoot = path.join(root, label === '05' ? 'comparison-05' : 'comparison');
   for (const template of PACKAGING_TEMPLATE_IDS) {
     for (const frame of ['cover-early', 'cover-fade-before', 'cover-fade-mid', 'cover-after',
       'point-in', 'point-hold', 'point-out-before', 'point-after', 'body']) {
@@ -249,6 +277,11 @@ if (label === 'after') {
     )) });
   }
   (result as unknown as Record<string, unknown>).visualComparison = visualComparison;
+  fs.writeFileSync(path.join(comparisonRoot, 'README.md'),
+    label === '05'
+      ? '# 05 packaging comparison\n\nEach PNG is old-baseline on the left and post-05 on the right; `-diff.png` magnifies the per-channel difference.\n'
+      : '# 04 packaging comparison\n\nEach PNG is old-baseline on the left and post-04 on the right; `-diff.png` magnifies the per-channel difference.\n',
+    'utf8');
 }
 fs.writeFileSync(path.join(root, `results-${label}.json`), JSON.stringify(result, null, 2));
 fs.writeFileSync(path.join(root, `manifest-${label}.md`),

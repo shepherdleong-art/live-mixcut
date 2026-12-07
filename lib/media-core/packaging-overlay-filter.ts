@@ -18,6 +18,18 @@ export interface PackagingOverlayCompositeInput {
   totalSec: number;
   fps: number;
   cues: readonly PackagingOverlayCueAsset[];
+  /** The shared export runner can insert the platform-selected encoder. */
+  includeEncoder?: boolean;
+}
+
+export interface PackagingOverlayGraphInput {
+  baseLabel: string;
+  coverInput: number;
+  cueInputStart: number;
+  coverSec: number;
+  fps: number;
+  cues: readonly PackagingOverlayCueAsset[];
+  labelPrefix?: string;
 }
 
 const COVER_FADE_SEC = 0.18;
@@ -73,31 +85,13 @@ export function buildPackagingOverlayCompositeArgs(input: PackagingOverlayCompos
   if (!Number.isFinite(input.coverSec) || input.coverSec <= 0) throw new Error('封面时长无效');
   if (!Number.isFinite(input.totalSec) || input.totalSec < input.coverSec) throw new Error('成片时长无效');
   if (!Number.isSafeInteger(input.fps) || input.fps <= 0) throw new Error('成片帧率无效');
-  const cover = coverOverlayExpressions(input.coverSec);
-  const filters = [
-    '[0:v]format=rgba[base0]',
-    `[1:v]format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*${cover.alpha}'[cover]`,
-    `[base0][cover]overlay=x=0:y='${cover.y}':enable='lte(t,${f(input.coverSec)})':eof_action=pass:repeatlast=0[v0]`,
-  ];
-  let last = 'v0';
-  input.cues.forEach((cue, index) => {
-    const scale = cueScaleExpression(cue);
-    const alpha = cueAlphaExpression(cue);
-    const centerX = cue.x + cue.width / 2;
-    const centerY = cue.y + cue.height / 2;
-    const canvasWidth = Math.ceil(cue.width * 3 / 2) * 2;
-    const canvasHeight = Math.ceil(cue.height * 3 / 2) * 2;
-    const label = `cue${index}`;
-    const next = `v${index + 1}`;
-    filters.push(
-      `[${index + 2}:v]format=rgba,pad=iw*3:ih*3:(ow-iw)/2:(oh-ih)/2:color=black@0,`
-        + `zoompan=z='${scale}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:`
-        + `s=${canvasWidth}x${canvasHeight}:fps=${input.fps},`
-        + `format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*${alpha}'[${label}]`,
-      `[${last}][${label}]overlay=x='${f(centerX - canvasWidth / 2)}':y='${f(centerY - canvasHeight / 2)}':`
-        + `enable='between(t,${f(cue.startSec)},${f(cue.fadeEndSec)})':eof_action=pass:repeatlast=0[${next}]`,
-    );
-    last = next;
+  const graph = buildPackagingOverlayFilters({
+    baseLabel: '0:v',
+    coverInput: 1,
+    cueInputStart: 2,
+    coverSec: input.coverSec,
+    fps: input.fps,
+    cues: input.cues,
   });
   return [
     '-hide_banner', '-nostdin', '-loglevel', 'error', '-y',
@@ -106,11 +100,53 @@ export function buildPackagingOverlayCompositeArgs(input: PackagingOverlayCompos
     ...input.cues.flatMap(cue => [
       '-loop', '1', '-framerate', String(input.fps), '-t', f(cue.fadeEndSec), '-i', cue.pngPath,
     ]),
-    '-filter_complex', filters.join(';'),
-    '-map', `[${last}]`, '-map', '0:a?',
-    '-c:v', 'libx264', '-crf', '18', '-preset', 'veryfast', '-pix_fmt', 'yuv420p',
+    '-filter_complex', graph.filters.join(';'),
+    '-map', `[${graph.lastLabel}]`, '-map', '0:a?',
+    ...(input.includeEncoder === false ? [] : ['-c:v', 'libx264', '-crf', '18', '-preset', 'veryfast']),
+    '-pix_fmt', 'yuv420p',
     '-c:a', 'copy', '-movflags', '+faststart',
     '-t', f(input.totalSec),
     input.outputPath,
   ];
+}
+
+/**
+ * Build only the packaging overlay chain. The caller owns the inputs and may
+ * append this graph to a larger single-pass render.
+ */
+export function buildPackagingOverlayFilters(input: PackagingOverlayGraphInput): {
+  filters: string[];
+  lastLabel: string;
+} {
+  if (!Number.isFinite(input.coverSec) || input.coverSec <= 0) throw new Error('封面时长无效');
+  if (!Number.isSafeInteger(input.fps) || input.fps <= 0) throw new Error('成片帧率无效');
+  const prefix = input.labelPrefix ?? '';
+  const label = (name: string): string => `${prefix}${name}`;
+  const cover = coverOverlayExpressions(input.coverSec);
+  const filters = [
+    `[${input.baseLabel}]format=rgba[${label('base0')}]`,
+    `[${input.coverInput}:v]format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*${cover.alpha}'[${label('cover')}]`,
+    `[${label('base0')}][${label('cover')}]overlay=x=0:y='${cover.y}':enable='lte(t,${f(input.coverSec)})':eof_action=pass:repeatlast=0[${label('v0')}]`,
+  ];
+  let last = label('v0');
+  input.cues.forEach((cue, index) => {
+    const scale = cueScaleExpression(cue);
+    const alpha = cueAlphaExpression(cue);
+    const centerX = cue.x + cue.width / 2;
+    const centerY = cue.y + cue.height / 2;
+    const canvasWidth = Math.ceil(cue.width * 3 / 2) * 2;
+    const canvasHeight = Math.ceil(cue.height * 3 / 2) * 2;
+    const cueLabel = label(`cue${index}`);
+    const next = label(`v${index + 1}`);
+    filters.push(
+      `[${input.cueInputStart + index}:v]format=rgba,pad=iw*3:ih*3:(ow-iw)/2:(oh-ih)/2:color=black@0,`
+        + `zoompan=z='${scale}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:`
+        + `s=${canvasWidth}x${canvasHeight}:fps=${input.fps},`
+        + `format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*${alpha}'[${cueLabel}]`,
+      `[${last}][${cueLabel}]overlay=x='${f(centerX - canvasWidth / 2)}':y='${f(centerY - canvasHeight / 2)}':`
+        + `enable='between(t,${f(cue.startSec)},${f(cue.fadeEndSec)})':eof_action=pass:repeatlast=0[${next}]`,
+    );
+    last = next;
+  });
+  return { filters, lastLabel: last };
 }

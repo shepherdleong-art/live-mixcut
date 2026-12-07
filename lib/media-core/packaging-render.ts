@@ -1,12 +1,13 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
-import { probeVideoMedia, runFfmpeg } from '../ffmpeg.ts';
+import { probeVideoMedia } from '../ffmpeg.ts';
 import { FINAL_EDIT_INTRO_DURATION_US } from './render-contract.ts';
 import type { FinalEditPackagingConfig } from './packaging-vars.ts';
 import { composeCoverJpg } from './cover-compose.ts';
 import { materializePackagingStaticAssets } from './packaging-static-render.ts';
 import { buildPackagingOverlayCompositeArgs } from './packaging-overlay-filter.ts';
+import { runExportVideo, type ExportEncoder } from './export-video-encoder.ts';
 
 const COVER_SEC = FINAL_EDIT_INTRO_DURATION_US / 1e6;
 
@@ -24,6 +25,30 @@ async function composePackagedCover(coverPath: string, coverOverlayPath: string,
     });
     signal?.throwIfAborted();
     await fs.rename(packagedCover, coverPath);
+  } finally {
+    await fs.unlink(packagedCover).catch(() => undefined);
+  }
+}
+
+/** Compose a prepared transparent cover layer onto an existing JPG. */
+export async function composePackagingCoverFromLayer(input: {
+  coverPath: string;
+  coverPngPath: string;
+  width: number;
+  height: number;
+  signal?: AbortSignal;
+}): Promise<void> {
+  input.signal?.throwIfAborted();
+  const packagedCover = `${input.coverPath}.${process.pid}.${Date.now()}.packaging.jpg`;
+  try {
+    await composeCoverJpg({
+      coverSourcePath: input.coverPath,
+      output: { width: input.width, height: input.height },
+      overlays: [input.coverPngPath],
+      jpgPath: packagedCover,
+    });
+    input.signal?.throwIfAborted();
+    await fs.rename(packagedCover, input.coverPath);
   } finally {
     await fs.unlink(packagedCover).catch(() => undefined);
   }
@@ -52,8 +77,8 @@ export async function renderVideoPackaging(input: {
   videoPath: string; coverPath: string; config: FinalEditPackagingConfig; totalSec: number;
   staticCover?: boolean;
   signal?: AbortSignal; onProgress?: (value: number) => void;
-}): Promise<void> {
-  if (!input.config.enabled) return;
+}): Promise<{ encoder: ExportEncoder | null; cacheHit: boolean | null }> {
+  if (!input.config.enabled) return { encoder: null, cacheHit: null };
   const signal = input.signal ?? new AbortController().signal;
   signal.throwIfAborted();
   const media = await probeVideoMedia(input.videoPath, { signal });
@@ -65,7 +90,7 @@ export async function renderVideoPackaging(input: {
       coverPath: input.coverPath, config: input.config, width: media.width, height: media.height,
       fps: Math.max(1, Math.round(media.fps)), signal,
     });
-    return;
+    return { encoder: null, cacheHit: null };
   }
   const assets = await materializePackagingStaticAssets({
     config: input.config, coverPath: input.coverPath, totalSec: input.totalSec, coverSec: COVER_SEC,
@@ -74,7 +99,7 @@ export async function renderVideoPackaging(input: {
   const jobDir = path.dirname(input.videoPath);
   const output = path.join(jobDir, `.packaged-${process.pid}-${Date.now()}.mp4`);
   try {
-    await runFfmpeg(buildPackagingOverlayCompositeArgs({
+    const args = buildPackagingOverlayCompositeArgs({
       videoPath: input.videoPath,
       outputPath: output,
       coverPngPath: assets.coverPngPath,
@@ -82,12 +107,15 @@ export async function renderVideoPackaging(input: {
       totalSec: input.totalSec,
       fps: Math.max(1, Math.round(media.fps)),
       cues: assets.cues,
-    }), { signal, timeoutMs: 10 * 60_000, onProgressSec: input.onProgress && ((seconds) => {
+      includeEncoder: false,
+    });
+    const encoder = await runExportVideo(args, { signal, timeoutMs: 10 * 60_000, onProgressSec: input.onProgress && ((seconds) => {
       input.onProgress?.(Math.min(1, Math.max(0, seconds / Math.max(0.001, input.totalSec))));
     }) });
     signal.throwIfAborted();
     await fs.rename(output, input.videoPath);
     await composePackagedCover(input.coverPath, assets.coverPngPath, signal);
+    return { encoder, cacheHit: assets.cacheHit };
   } finally {
     await fs.unlink(output).catch(() => undefined);
   }

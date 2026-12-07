@@ -15,6 +15,7 @@ import { listAssetSources, resolveSourceFilePath } from '../media-catalog.ts';
 import { assetFingerprintDigest } from '../fingerprint-format.ts';
 import { writeLog } from '../../logger.ts';
 import { processLifecycle } from '../../process-lifecycle.ts';
+import { withMediaLane } from '../../media-core/media-work-pool.ts';
 
 /**
  * 预览代理后台队列。
@@ -302,11 +303,11 @@ async function generateQueuedProxy(state: QueueState, next: ActiveItem, row: Pre
       updatePreviewProxyRow(state.db, row.id, { status: 'pending', failureReason: null });
     }
     const signal = state.options.signal ? AbortSignal.any([state.options.signal, controller.signal]) : controller.signal;
-    const result = await prepareAssetPreviewProxy(state.db, next.projectId, next.assetId, {
+    const result = await withMediaLane('proxy', () => prepareAssetPreviewProxy(state.db, next.projectId, next.assetId, {
       ...state.options,
       signal,
       onProgressPercent: percent => { next.progressPercent = percent; },
-    });
+    }), signal);
     if (!result.ok && result.reason) {
       writeLog({ projectId: next.projectId, level: 'warn', message: `预览代理未生成：${result.reason}` });
     }
