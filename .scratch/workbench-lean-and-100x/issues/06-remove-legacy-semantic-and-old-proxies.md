@@ -146,7 +146,7 @@ npm run build     # exit 0，Standalone static assets synced
 - `live-mixcut-material-analysis-concurrency.test.ts` 是已记录的 Windows 时序 flake（`docs/verification/material-usage-effective-ranges.md` 已知基线）：全量跑时偶发「工作池从 1 路恢复不到 4 路」，单跑 `165s` 通过；本轮最终全量 `148/148` 也已包含它通过。
 - `test:built` 口径：**Windows 适用的用例全部通过**；3 条（`independent-media-shutdown`、`independent-probe-shutdown`、`independent-npm-company-launcher`）验证的是 POSIX 信号/`/bin/sh` 语义，在 Windows 上按 `process.platform` 显式跳过并打印原因（exit 0），对应 Windows 契约由 `independent-inflight-shutdown` 覆盖。不写成「全部通过」。
 
-**净删除统计**（相对 05 提交 `80b65a2`，即 06 提交 `cf8764d`）
+**净删除统计**（相对 05 提交 `80b65a2`，即 06 主体提交 `cf8764d` 当时的 06-only 口径；合入集成后的当前实际值见文末「评审修复」一节）
 
 - 删除旧文件 `9` 个，新增 `lib/live-mixcut/schema-v24-sql.ts` `1` 个；净减少文件 `8` 个。
 - 生产代码（`app` / `components` / `lib`）：`31` 个文件，`+259 / -4864`。
@@ -155,3 +155,47 @@ npm run build     # exit 0，Standalone static assets synced
 **环境补充**（不改依赖）：worktree 里 `packaging/node_modules` 与 `packaging/runtime` 原本缺失，`packaging-render`、`live-mixcut-narration-stage` 报 `MODULE_NOT_FOUND puppeteer-core` / `包装浏览器不存在`；按根 `node_modules` 相同的 junction 方式指向主工作区，没有安装、没有改动依赖版本。
 
 **分支状态**：`t06/remove-legacy` = `da4d571`（测试夹具确定性修复）← `30478a4`（合并集成分支）← `cf8764d`（06 主体）。未 push。`test:built` 的最终口径采用 lead 确认的结论，本轮未重跑（Phase 2 由 lead 统一收口）；其余验收项均为本轮实测，`Execution` 置为 `resolved`，`Status` 保持 `ready-for-agent`。
+
+### 2026-12-07 评审修复：删除旧语义写入口
+
+评审指出验收 #1「移除旧语义混剪专属模块（…旧阶段调度入口…）」并未真正落实：`lib/live-mixcut/batch-flow.ts` 仍留着旧语义轨道的**创建 / 启动**入口。本轮复核后删除，分支 `t06-fix/rev-r2`（基线 `integration/workbench-lean-and-100x` tip `ddc8c85`）。
+
+**复核（先查引用再动手）**
+
+`git grep -n "createBatchSnapshot\|startBatchProduction\|freezeBatchExportIdentity\|readFrozenBatchExportIdentity"`（含 `app/`、`components/`、`lib/`、`scripts/`、`desktop/`）只命中 `lib/live-mixcut/batch-flow.ts` 的定义处、`startBatchProduction` 内对 `freezeBatchExportIdentity` 的一次调用，以及注释里对 `createBatchSnapshot` 的一句提及。`app` / `components` / `lib` / `scripts` / `desktop` 无任何调用方，也没有测试直接调用。因此确认是死代码，可以删除；读路径入口 `getBatchSnapshotDetail` 仍被 `app/api/live-mixcut/batches/[id]/route.ts` 使用，保留。
+
+**删除内容**（`lib/live-mixcut/batch-flow.ts`，`1` 个文件 `+20 / -652`，净减 `632` 行）
+
+- `createBatchSnapshot`：建 draft 版本、写脚本快照 / 素材池 / 成片计划；
+- `startBatchProduction`：校验后冻结输入、把批次置为 running；
+- 仅被这两个入口使用的 `freezeBatchExportIdentity`、`readFrozenBatchExportIdentity`，以及它们专用的 `BATCH_EXPORT_IDENTITY_KEY`、`FrozenBatchExportIdentity`（冻结身份的写/读整条链路）；
+- 同样只服务这两个入口的输入类型与校验/身份比对辅助：`BatchSnapshotInput`、`BatchScriptSelection`、`BatchAssetSelection`、`BatchSnapshotResult`、`validateSelections`、`matchesCurrentInput`、`makeInputDefaultsForIdentity`、`subtitleOutputWidth`、`canonicalJson`、`recordOrNull`、`nowIso`、`assertPositiveCopyCount`，以及 `batch-flow.ts` 内那份私有 `assertFormulaBatch`；
+- 随之移除只被上述代码使用的导入（`resolveColorSnapshot` / `ColorSnapshotInput`、`syncProjectScripts`、`snapshotScriptIntoBatch`、`createOutputPlansForSnapshot`、`addAssetToPool`、`createBatchProductionVersion`、`getBatchVersionOwner`、`updateBatchProductionStatus`、`isBatchAssetEligible`、`getCurrentExportIdentity`、`resolveProspectiveExportName`、`deriveProjectNamingDate`、`readProductionIdentityFields`、`resolveProjectExportDirName`、`colorSnapshotIdentity`、`defaultTextStyle`、`normalizeTextStyle`）。
+
+评审给的「约 270 行」只是两个入口函数本身；算上它们的独占辅助与导入，实际删除 `652` 行、新增 `20` 行（新的只读兼容说明注释）。
+
+**为什么它不是「只读兼容」**
+
+ADR-0010 的旧语义兼容只要求旧批次数据可读（数据根可打开、历史输入可查）。`createBatchSnapshot` 会新建批次版本、写脚本快照 / 素材池 / 成片计划，`startBatchProduction` 会把批次置为 running 并冻结导出身份 —— 两者都写库，且全仓无人调用。留着它们等于保留一条「仍可创建、仍可启动旧语义批次」的死路径，正是验收 #1 要移除的旧阶段调度入口。
+
+**守门逻辑保留说明**
+
+旧语义批次被明确拒绝的守门逻辑在其真正的写入入口：`lib/live-mixcut/formula/collection-store.ts` 的 `assertFormulaBatch`，非 formula 批次抛 `BatchDomainError('conflict', '旧版智能混剪阶段已停止维护；请从编号公式入口新建批次')`，被 `formula/*` 与 `app/api/**` 的 30 余处调用，本轮未改动。`batch-flow.ts` 里同名的那份是只服务上述两个写入口的私有副本，随入口一起删除。只读的 `getBatchSnapshotDetail` **不做**这道守门（否则旧批次历史输入打不开）；旧版本 `defaultsJson` 中已写入的 `batchExportIdentity` 仍经 `getBatchSnapshotDetail` 原样透传给前端。
+
+`BatchSnapshotDetail` 等仍被读取路径使用的类型定义保留（`components/live-mixcut/LiveMixcutTaskPanel.tsx` 仍按该类型消费详情）。
+
+**本轮验证**
+
+- `npm run typecheck`：exit 0。
+- `node scripts/live-mixcut-port/run-tests.mjs scripts/live-mixcut-migration-compatibility.test.ts scripts/live-mixcut-batches.test.ts scripts/live-mixcut-output-two-versions.test.ts scripts/live-mixcut-output-versions.test.ts scripts/live-mixcut-generation-material-snapshot.test.ts scripts/viral-schedule.test.ts`：`6/6` 通过。（工单点名的 `scripts/live-mixcut-batch-snapshot.test.ts` 在本仓库不存在；相邻批次用例为 `live-mixcut-batches.test.ts`，替换执行。）
+- 相邻回归 `scripts/live-mixcut-export-identity.test.ts`、`scripts/live-mixcut-projects.test.ts`：`2/2` 通过（合计 `8/8`）。
+- `npm run lint`：exit 0，`27` 条既有 warning，`0` error（与基线同）。
+
+**净删除统计（相对 `80b65a2`，本 worktree 当前实际值）**
+
+- 生产代码（`app` / `components` / `lib`）：`40` 个文件，`+357 / -5524`，净减少 `5167` 行。
+- 全量 diff：`114` 个文件，`+8566 / -5758`，净增加 `2808` 行。
+- 说明：本 worktree 基于集成 tip，全量口径包含集成分支上其他工作流（100x / 基准报告等）的改动，不能当作 06 单独的删除量。06-only 口径仍为：主体提交 `cf8764d` 生产代码 `31` 文件 `+259 / -4864`、含工单与测试 `40` 文件 `+403 / -4982`；叠加本轮 `batch-flow.ts` 的 `+20 / -652` 后，06-only 生产代码为 `+279 / -5516`（推导值）。
+- 本轮只动了 `lib/live-mixcut/batch-flow.ts` 一个源文件，未改测试、未改依赖、未动 `node_modules` junction。
+
+**分支状态**：`t06-fix/rev-r2`，worktree `I:\实拍混剪工作台-PUIKIN\.worktrees\rev-r2`，未 push。`Execution` 保持 `resolved`，`Status` 保持 `ready-for-agent`。
