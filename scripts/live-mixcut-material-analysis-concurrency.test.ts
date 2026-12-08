@@ -79,6 +79,31 @@ try {
   deduped.throttle();
   assert.equal(deduped.limit, 1, '过了降速窗口才允许再减半');
 
+  // 持续 429：每次到达间隔都小于去重窗口，但总时长跨过窗口后仍必须再次减半。
+  const slidingClock = { now: 10_000 };
+  const sliding = new AdaptiveAnalysisLimiter({ initial: 4, max: 4, throttleDedupeMs: 1_000,
+    now: () => slidingClock.now });
+  for (let at = 10_000; at <= 11_200; at += 100) {
+    slidingClock.now = at;
+    sliding.throttle();
+  }
+  assert.equal(sliding.limit, 1, '去重窗口不能被每次 429 重新计时，否则永远不再减半');
+
+  // 显式覆盖：同一供应商复用同一个实例，不分裂额度；覆盖只重置该实例的配置与自适应状态。
+  const overrideClock = { now: 1_000 };
+  const overrideConfig = { initial: 4, max: 12, throttleDedupeMs: 10_000, recoveryMs: 600_000,
+    now: () => overrideClock.now };
+  const firstShared = analysisLimiterFor('override-shared', overrideConfig);
+  firstShared.throttle();
+  assert.equal(firstShared.limit, 2);
+  const secondShared = analysisLimiterFor('override-shared', overrideConfig);
+  assert.equal(secondShared, firstShared, '传覆盖时不能重建 limiter');
+  assert.equal(secondShared.limit, 4, '覆盖会在同一个实例上重新初始化自适应状态');
+  assert.equal(currentAnalysisConcurrency('override-shared'), 4);
+  // 不传覆盖：只复用现有实例，保留降速后的额度。
+  analysisLimiterFor('keep-state', { ...overrideConfig, throttleDedupeMs: 0 }).throttle();
+  assert.equal(analysisLimiterFor('keep-state').limit, 2, '不传覆盖不得重置共享额度');
+
   // 抖动退避：base × jitter，抖动夹在 [0.1, 2]，且不小于 50ms。
   const jittered = new AdaptiveAnalysisLimiter({ rateLimitDelaysMs: [2_000, 10_000], jitter: () => 1.5 });
   assert.equal(jittered.backoffMs(0), 3_000);

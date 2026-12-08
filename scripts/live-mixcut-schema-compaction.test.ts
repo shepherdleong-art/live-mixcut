@@ -32,7 +32,9 @@ import {
   MERGED_RESULT_TABLES,
   PRESERVED_LIVE_MIXCUT_TABLES,
   SUPERSEDED_LEGACY_TABLES,
+  applyLegacyCompaction,
 } from '../lib/live-mixcut/legacy-compaction.ts';
+import { LIVE_MIXCUT_SCHEMA_V1_SQL } from '../lib/live-mixcut/schema-v1-sql.ts';
 
 const roots: string[] = [];
 const BACKUP_NAME_PATTERN = /^workbench\.db\.pre-v2-lean\.\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z(-\d+)?\.bak$/;
@@ -418,6 +420,34 @@ assert.deepEqual(
   ['live_mixcut_asr_providers', 'live_mixcut_viral_template_libraries', 'live_mixcut_viral_template_entries'],
   '除这三张表外，实拍混剪的旧数据都只留在 .bak 里；LUT 单独迁入应用级资产表',
 );
+
+// ---------- 资产回填 fail closed：旧列在精简结构里不存在时不得静默丢数据 ----------
+{
+  const db = new Database(':memory:');
+  try {
+    db.exec(`CREATE TABLE live_mixcut_asr_providers (
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, legacyRenamedColumn TEXT)`);
+    db.prepare('INSERT INTO live_mixcut_asr_providers (id, name, legacyRenamedColumn) VALUES (?, ?, ?)')
+      .run('asr-old', '旧原声', '旧列值');
+    assert.throws(
+      () => applyLegacyCompaction(db, {
+        existingTables: ['live_mixcut_asr_providers'],
+        tablesToDrop: ['live_mixcut_asr_providers'],
+        preserved: [{
+          table: 'live_mixcut_asr_providers',
+          // 旧列在新结构里被改名/删除：行数仍能对上，但数据会丢，必须报错。
+          columns: ['id', 'name', 'legacyRenamedColumn'],
+          rows: [{ id: 'asr-old', name: '旧原声', legacyRenamedColumn: '旧列值' }],
+        }],
+        lutRows: [],
+      }, LIVE_MIXCUT_SCHEMA_V1_SQL),
+      /资产表 live_mixcut_asr_providers 缺少旧列：legacyRenamedColumn/,
+      '旧列没有目标列时必须 fail closed，不能过滤掉列后继续',
+    );
+  } finally {
+    db.close();
+  }
+}
 
 for (const root of roots) fs.rmSync(root, { recursive: true, force: true });
 console.log(`schema 收敛: v1–v${LEGACY_SCHEMA_MAX_VERSION} 来源、备份恢复、失败回滚、重复启动与全新安装通过`);

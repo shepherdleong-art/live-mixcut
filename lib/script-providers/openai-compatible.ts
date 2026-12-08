@@ -14,7 +14,7 @@ import {
   type LlmUsageContext,
 } from '../usage-llm.ts';
 import { readSseStream } from './sse.ts';
-import { safeProviderErrorHint } from './error-diagnostics.ts';
+import { safeProviderErrorHint, safeRawExcerpt } from './error-diagnostics.ts';
 
 const DEFAULT_CHAT_TIMEOUT_MS = 120_000;
 
@@ -501,15 +501,19 @@ export function parseJsonResponse<T>(rawText: string, providerName: string, cont
     if (repaired !== jsonText) {
       try { return JSON.parse(repaired) as T; } catch { /* 继续走下面的错误 */ }
     }
+    // 原始输出可能复述提示词、预签名 URL 或凭证，进持久化错误前必须脱敏；
+    // 完整原文由用量账本保存，这里只留定位线索。
+    const excerpt = safeRawExcerpt(jsonText);
+    const excerptSuffix = excerpt ? ` 原始回复片段（已脱敏）: ${excerpt}` : '';
     // 命中 max_tokens 截断时，含糊的「无效 JSON」会让现场无法定位；给出可操作诊断。
     // 解析成功的 length 不报错：有些模型给完完整 JSON 才置 length。
     if (typeof context?.finishReason === 'string' && context.finishReason.toLowerCase() === 'length') {
       const limit = typeof context.maxTokens === 'number' && Number.isFinite(context.maxTokens) && context.maxTokens > 0
         ? `（max_tokens=${context.maxTokens}）` : '';
-      throw new Error(`${providerName} 模型输出达到最大 Token 上限被截断${limit}，请提高最大输出 Token。原始回复: ${jsonText.slice(0, 200)}`);
+      throw new Error(`${providerName} 模型输出达到最大 Token 上限被截断${limit}，请提高最大输出 Token。${excerptSuffix}`);
     }
-    // 带上原始回复片段，否则线上失败只剩一句「无效 JSON」无法定位。
-    throw new Error(`${providerName} 返回了无效 JSON。原始回复: ${jsonText.slice(0, 200)}`);
+    // 带上脱敏后的原始回复片段，否则线上失败只剩一句「无效 JSON」无法定位。
+    throw new Error(`${providerName} 返回了无效 JSON，请让模型只输出一个完整 JSON 对象后重试。${excerptSuffix}`);
   }
 }
 

@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import fsPromises from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
@@ -151,6 +152,59 @@ const fixedNow = new Date('2026-12-08T19:20:30.123Z');
     fileBackup: { fileNamePrefix: 'workbench.db.pre-v2-lean' },
   });
   assert.equal(fs.existsSync(stale), false, '中断遗留的 .tmp 必须被清理');
+
+  // ---------- 3b. 清理模式必须由 fileNamePrefix 派生 ----------
+  const otherPrefix = 'other.db.pre-lean';
+  const staleOther = path.join(root, 'data', `.${otherPrefix}.2000-01-01T00-00-00-000Z.bak.tmp`);
+  fs.writeFileSync(staleOther, 'interrupted-other-prefix');
+  await createValidatedSchemaUpgradeBackup({
+    db,
+    backupRoot: paths.backupRoot,
+    scope: 'live-mixcut',
+    sourceVersions: [1],
+    targetVersion: 1,
+    now: new Date('2026-12-08T19:21:30.000Z'),
+    diskSpaceProbe: async () => 4 * 1024 * 1024 * 1024,
+    fileBackup: { fileNamePrefix: otherPrefix },
+  });
+  assert.equal(fs.existsSync(staleOther), false, '其它前缀中断遗留的 .tmp 也必须按其前缀清理');
+
+  // ---------- 3c. 清单必须在单文件成功发布之后才可见 ----------
+  const publishedBefore = fs.readdirSync(paths.backupRoot).filter((name) => name.startsWith('pre-live-mixcut-')).length;
+  const baksBeforeFault = fs.readdirSync(path.join(root, 'data')).filter((name) => name.endsWith('.bak')).length;
+  const originalRename = fsPromises.rename;
+  try {
+    (fsPromises as unknown as { rename: typeof fsPromises.rename }).rename = (async (from: fs.PathLike, to: fs.PathLike) => {
+      if (String(to).endsWith('.bak')) throw new Error('injected .bak rename failure');
+      return originalRename(from, to);
+    }) as typeof fsPromises.rename;
+    await assert.rejects(
+      () => createValidatedSchemaUpgradeBackup({
+        db,
+        backupRoot: paths.backupRoot,
+        scope: 'live-mixcut',
+        sourceVersions: [1],
+        targetVersion: 1,
+        now: new Date('2026-12-08T19:21:45.000Z'),
+        diskSpaceProbe: async () => 4 * 1024 * 1024 * 1024,
+        fileBackup: { fileNamePrefix: 'workbench.db.pre-v2-lean' },
+      }),
+      (error: unknown) => error instanceof SchemaUpgradeBackupError && error.code === 'backup_failed',
+    );
+  } finally {
+    (fsPromises as unknown as { rename: typeof fsPromises.rename }).rename = originalRename;
+  }
+  assert.equal(
+    fs.readdirSync(paths.backupRoot).filter((name) => name.startsWith('pre-live-mixcut-')).length,
+    publishedBefore,
+    '单文件 rename 失败时不得留下带悬空 path 的已发布清单目录',
+  );
+  assert.equal(
+    fs.readdirSync(path.join(root, 'data')).filter((name) => name.endsWith('.bak')).length,
+    baksBeforeFault,
+    '发布失败不得留下单文件半成品',
+  );
+  assert.deepEqual(fs.readdirSync(path.join(root, 'data')).filter((name) => name.endsWith('.tmp')), []);
 
   // ---------- 4. 空间不足：不得留下任何单文件 ----------
   const before = fs.readdirSync(path.join(root, 'data')).filter((name) => name.endsWith('.bak')).length;

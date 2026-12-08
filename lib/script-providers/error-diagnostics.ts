@@ -60,3 +60,24 @@ export function safeProviderErrorHint(body: string): string {
   if (/timeout|timed out/i.test(message)) return '上游请求超时';
   return '上游未提供可安全识别的原因';
 }
+
+/**
+ * 模型原始回复的安全片段：允许进入持久化错误，但必须先脱敏。
+ *
+ * - 整段 URL 换成固定标签：公司网关的 COS 预签名 URL 带 `q-signature` 等凭证，
+ *   模型复述提示词时会把它们原样带回；相对路径上的签名参数同样要抹掉。
+ * - 折叠空白并截断，避免把整段上游正文塞进错误或日志。
+ * - 完整原始输出仍由用量账本保存，错误里只留定位线索。
+ */
+const URL_LIKE_PATTERN = /\b(?:https?|ftp|data):[^\s"'<>]+/gi;
+const SIGNED_QUERY_PATTERN = /([?&](?:[\w.-]*[-_.])?(?:signature|sig|token|secret|credential|expires)(?:[-_.][\w.-]*)?=)[^&\s"'<>]+/gi;
+
+export function safeRawExcerpt(text: string, maxLength = 200): string {
+  const redacted = text
+    .replace(URL_LIKE_PATTERN, '[已隐去链接]')
+    .replace(SIGNED_QUERY_PATTERN, '$1[已隐去]')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (redacted.length <= maxLength) return redacted;
+  return `${redacted.slice(0, Math.max(0, maxLength - 1))}…`;
+}

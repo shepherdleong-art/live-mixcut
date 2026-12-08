@@ -138,10 +138,18 @@ async function publishBackupDirectory(stagingDirectory: string, publishedDirecto
   }
 }
 
-/** 单文件 `.bak` 的暂存名；中断重启后由下一次升级清理。 */
-const FILE_BACKUP_TEMP_PATTERN = /^\.workbench\.db\.pre-.*\.bak\.tmp$/;
+/**
+ * 单文件 `.bak` 的暂存名形如 `.${fileNamePrefix}.<timestamp>.bak.tmp`。
+ * 前缀是调用方参数（不同 scope 可能不同），清理模式必须由它派生，
+ * 不能写死 `workbench.db`，否则其它前缀的中断残留永远清不掉。
+ */
+function fileBackupTempPattern(fileNamePrefix: string): RegExp {
+  const escaped = path.basename(fileNamePrefix).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`^\\.${escaped}\\..*\\.bak\\.tmp$`);
+}
 
-async function removeInterruptedFileBackupTemps(directory: string): Promise<void> {
+async function removeInterruptedFileBackupTemps(directory: string, fileNamePrefix: string): Promise<void> {
+  const pattern = fileBackupTempPattern(fileNamePrefix);
   let entries;
   try {
     entries = await fsPromises.readdir(directory, { withFileTypes: true });
@@ -150,7 +158,7 @@ async function removeInterruptedFileBackupTemps(directory: string): Promise<void
     throw error;
   }
   for (const entry of entries) {
-    if (entry.isFile() && FILE_BACKUP_TEMP_PATTERN.test(entry.name)) {
+    if (entry.isFile() && pattern.test(entry.name)) {
       await fsPromises.rm(path.join(directory, entry.name), { force: true });
     }
   }
@@ -181,7 +189,7 @@ async function prepareSingleFileBackup(params: {
 }): Promise<{ tempPath: string; fileBackup: SchemaUpgradeFileBackup }> {
   const { db, sourcePath, fileNamePrefix, now, diskSpaceProbe } = params;
   const directory = path.dirname(sourcePath);
-  await removeInterruptedFileBackupTemps(directory);
+  await removeInterruptedFileBackupTemps(directory, fileNamePrefix);
   const availableBytes = await diskSpaceProbe(directory);
   if (availableBytes < requiredBackupBytes(db)) {
     throw new SchemaUpgradeBackupError('insufficient_disk_space', '项目盘空间不足，无法生成旧库单文件备份');
@@ -278,12 +286,20 @@ export async function createValidatedSchemaUpgradeBackup(params: {
   }
 
   await fsPromises.mkdir(stagingDirectory, { recursive: false });
+  let publishedFileBackupPath: string | null = null;
   try {
     await db.backup(backupPath);
     validateBackupDatabase(backupPath);
     const stat = await fsPromises.stat(backupPath);
     if (!stat.isFile() || stat.size <= 0) {
       throw new BackupValidationError('数据库备份文件为空');
+    }
+
+    // 先原子发布单文件本体，再写清单：清单记录的是最终 `.bak` 路径，
+    // 不能在文件还没落位时就让清单「先存在」。发布失败按升级失败处理并清理。
+    if (preparedFileBackup) {
+      await fsPromises.rename(preparedFileBackup.tempPath, preparedFileBackup.fileBackup.path);
+      publishedFileBackupPath = preparedFileBackup.fileBackup.path;
     }
 
     const manifest: SchemaUpgradeBackupManifest = {
@@ -307,14 +323,13 @@ export async function createValidatedSchemaUpgradeBackup(params: {
       { encoding: 'utf8', flag: 'wx' },
     );
     await publishBackupDirectory(stagingDirectory, publishedDirectory);
-    if (preparedFileBackup) {
-      // 两份工件都校验通过后才发布单文件本体。发布失败仍然算升级失败，旧库保持一致。
-      await fsPromises.rename(preparedFileBackup.tempPath, preparedFileBackup.fileBackup.path);
-    }
     return { directory: publishedDirectory, manifest };
   } catch (error) {
     await fsPromises.rm(stagingDirectory, { recursive: true, force: true });
-    if (preparedFileBackup) await fsPromises.rm(preparedFileBackup.tempPath, { force: true });
+    if (preparedFileBackup) {
+      await fsPromises.rm(preparedFileBackup.tempPath, { force: true });
+      if (publishedFileBackupPath) await fsPromises.rm(publishedFileBackupPath, { force: true });
+    }
     if (error instanceof SchemaUpgradeBackupError) throw error;
     throw new SchemaUpgradeBackupError(
       error instanceof BackupValidationError ? 'backup_validation_failed' : 'backup_failed',

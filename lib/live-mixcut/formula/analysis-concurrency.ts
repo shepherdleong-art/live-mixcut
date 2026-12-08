@@ -12,6 +12,7 @@
  * 进程内按 provider 共享：同一供应商的多个批次共用一个额度，重启不保留降速状态
  * （冷启动回到初始 4 路）。
  */
+import { positiveInt } from '../../positive-int.ts';
 
 export const ANALYSIS_CONCURRENCY_DEFAULT_INITIAL = 4;
 export const ANALYSIS_CONCURRENCY_DEFAULT_MAX = 12;
@@ -38,12 +39,6 @@ export interface AnalysisConcurrencyConfig {
   /** 抖动系数，默认 0.5–1.5；夹在 [0.1, 2]。 */
   jitter?: () => number;
   now?: () => number;
-}
-
-function positiveInt(value: unknown, fallback: number, cap: number): number {
-  const parsed = Number(value);
-  if (!Number.isSafeInteger(parsed) || parsed <= 0) return fallback;
-  return Math.min(cap, parsed);
 }
 
 export function analysisConcurrencyConfigFromEnv(
@@ -77,14 +72,14 @@ function abortError(signal: AbortSignal): Error {
 }
 
 export class AdaptiveAnalysisLimiter {
-  readonly initial: number;
-  readonly max: number;
-  readonly successStreak: number;
-  readonly rateLimitDelaysMs: readonly number[];
-  readonly recoveryMs: number;
-  readonly throttleDedupeMs: number;
-  private readonly jitter: () => number;
-  private readonly now: () => number;
+  initial: number;
+  max: number;
+  successStreak: number;
+  rateLimitDelaysMs: readonly number[];
+  recoveryMs: number;
+  throttleDedupeMs: number;
+  private jitter: () => number;
+  private now: () => number;
   private currentLimit: number;
   private active = 0;
   private streak = 0;
@@ -109,12 +104,42 @@ export class AdaptiveAnalysisLimiter {
 
   get activeCount(): number { return this.active; }
 
+  /**
+   * 显式配置（测试或运营覆盖）：只改配置并重新从 initial 起步，**不换实例**。
+   * 同一供应商的在飞/排队请求仍共用同一个额度，不会被替换成第二份 limiter。
+   */
+  reconfigure(overrides: Partial<AnalysisConcurrencyConfig>): void {
+    if (overrides.initial !== undefined) this.initial = positiveInt(overrides.initial, this.initial, 64);
+    this.max = Math.max(this.initial, positiveInt(
+      overrides.max ?? this.max, ANALYSIS_CONCURRENCY_DEFAULT_MAX, 64,
+    ));
+    if (overrides.successStreak !== undefined) {
+      this.successStreak = positiveInt(overrides.successStreak, this.successStreak, 64);
+    }
+    if (overrides.rateLimitDelaysMs !== undefined) this.rateLimitDelaysMs = overrides.rateLimitDelaysMs;
+    if (overrides.recoveryMs !== undefined) {
+      this.recoveryMs = positiveInt(overrides.recoveryMs, this.recoveryMs, 600_000);
+    }
+    if (overrides.throttleDedupeMs !== undefined) {
+      this.throttleDedupeMs = Number.isSafeInteger(overrides.throttleDedupeMs) && Number(overrides.throttleDedupeMs) >= 0
+        ? Number(overrides.throttleDedupeMs) : this.throttleDedupeMs;
+    }
+    if (overrides.jitter !== undefined) this.jitter = overrides.jitter;
+    if (overrides.now !== undefined) this.now = overrides.now;
+    this.currentLimit = this.initial;
+    this.streak = 0;
+    this.throttledAt = 0;
+    this.pump();
+  }
+
   /** 限流或超时：减半（下限 1），清零成功计数，等待恢复窗口。 */
   throttle(): void {
     this.streak = 0;
     const at = this.now();
     // 一波并发请求会同时收到 429：同一个降速窗口内只减半一次。
-    if (this.throttledAt && at - this.throttledAt < this.throttleDedupeMs) { this.throttledAt = at; return; }
+    // 这里**不能**重写 throttledAt：否则持续 <1 秒一次的 429 会把窗口一直往后推，
+    // 永远等不到下一次减半。
+    if (this.throttledAt && at - this.throttledAt < this.throttleDedupeMs) return;
     this.throttledAt = at;
     this.currentLimit = Math.max(1, Math.floor(this.currentLimit / 2));
   }
@@ -190,13 +215,17 @@ export class AdaptiveAnalysisLimiter {
 const providerLimiters = new Map<string, AdaptiveAnalysisLimiter>();
 
 /**
- * 按供应商取共享 limiter。`overrides` 只用于测试和显式配置：给了就按新的重建，
- * 否则复用进程内已有实例（跨任务、跨批次共享额度）。
+ * 按供应商取共享 limiter。同一供应商永远是同一个实例，跨任务、跨批次共享额度；
+ * 显式 `overrides`（测试或运营配置）只重置这个实例的配置与自适应状态，绝不重建第二份，
+ * 否则同一供应商会各自持有一份额度，进度里读到的也不是实际在用的那一份。
  */
 export function analysisLimiterFor(providerId: string, overrides?: Partial<AnalysisConcurrencyConfig>): AdaptiveAnalysisLimiter {
   const key = providerId || 'default';
   const existing = providerLimiters.get(key);
-  if (existing && !overrides) return existing;
+  if (existing) {
+    if (overrides) existing.reconfigure(overrides);
+    return existing;
+  }
   const limiter = new AdaptiveAnalysisLimiter({ ...analysisConcurrencyConfigFromEnv(), ...(overrides ?? {}) });
   providerLimiters.set(key, limiter);
   return limiter;

@@ -21,7 +21,8 @@ export interface BatchLutRow {
   contentFingerprint: string;
   displayName: string;
   relativePath: string;
-  fileSizeBytes: number;
+  /** 导入时实测的 `.cube` 字节数；文案库迁移找不到文件时为 null。 */
+  fileSizeBytes: number | null;
   verifiedAt: string | null;
   status: BatchLutStatus;
   createdAt: string;

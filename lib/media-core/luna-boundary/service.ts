@@ -23,6 +23,10 @@ import {
   type LunaPreparedFrame, type LunaRangeUs, type LunaReviewEdge, type LunaSelectedFrame,
 } from './sampling.ts';
 import { prepareLunaVideo, type LunaPreparedVideo } from './probe.ts';
+import {
+  canonicalProviderModel,
+  declaredVisionActionImageLimit,
+} from '../vision-image-capacity.ts';
 
 const TEMPERATURE = 1;
 const MAX_TOKENS = 8192;
@@ -481,22 +485,6 @@ function responseMetadata(value: Partial<LunaResponseMetadata> | null | undefine
     requestId: typeof value?.requestId === 'string' ? value.requestId : null,
   };
 }
-
-/** 模型名归一：NFKC + 小写 + 分隔符折叠，用于身份与容量查表（不改变配置值本身）。 */
-function canonicalProviderModel(value: string): string {
-  return value.normalize('NFKC').trim().toLowerCase()
-    .replace(/[\s._:/]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
-}
-
-/**
- * 已声明动作分析图片容量的公司网关视觉模型（归一后的小写名）。
- * 不再只认 `id === 'gpt'` + Luna 的单一模型：DeepSeek 走同一个本机网关，
- * 同样按动作分析的 50 张上限声明；未列出的模型保持 `imageLimit = null` 走保守兜底。
- */
-const DECLARED_ACTION_IMAGE_LIMIT_MODELS: ReadonlySet<string> = new Set([
-  'gpt-5-6-luna-standard',
-  'deepseek-v4-1-flash-openai',
-]);
 
 function assertResponseIdentity(metadata: LunaResponseMetadata, provider: LunaProviderSnapshot): void {
   if (!metadata.responseModel) {
@@ -1086,13 +1074,12 @@ export async function resolveLunaBoundaryStages(providerId: string,
     loadStage?: LunaBoundaryStageRuntime['loadStage'];
   } = {}): Promise<LunaBoundaryStages> {
   const { completeJson, getProviderMeta } = await import('../../script-providers/index.ts');
-  const { listVideoContentModels, VIDEO_ACTION_MAX_FRAMES } = await import('../adapters/video-analysis.ts');
+  const { listVideoContentModels } = await import('../adapters/video-analysis.ts');
   const selected = (await listVideoContentModels()).find(item => item.id === providerId);
   if (!selected) throw new Error('请选择已配置并支持画面理解的模型');
   const executionScope = getProviderMeta(providerId)?.executionScope ?? 'unknown';
   // 公司网关视觉模型按模型名查表声明动作分析图片容量；未声明时交回保守兜底。
-  const companyActionImageLimit = executionScope === 'company'
-    && DECLARED_ACTION_IMAGE_LIMIT_MODELS.has(canonicalProviderModel(selected.model));
+  const companyActionImageLimit = declaredVisionActionImageLimit({ model: selected.model, executionScope });
   const assertSameProvider = async () => {
     const current = (await listVideoContentModels()).find(item => item.id === providerId);
     if (!current || current.model !== selected.model
@@ -1107,7 +1094,7 @@ export async function resolveLunaBoundaryStages(providerId: string,
       model: selected.model,
       executionScope,
       supportsImageInput: true,
-      imageLimit: companyActionImageLimit ? VIDEO_ACTION_MAX_FRAMES : null,
+      imageLimit: companyActionImageLimit,
     },
     maxImages: options.maxImages,
     maxEncodedBytes: options.maxEncodedBytes,

@@ -6,6 +6,10 @@ import type { LunaVideoTiming } from './probe.ts';
 import type { LunaPreparedFrame, LunaRangeUs, LunaReviewEdge } from './sampling.ts';
 import type { LunaMotionMeasurement } from './motion.ts';
 import { FORMAL_TAIL_EVIDENCE_GAP_US, hasVerifiedFormalTail } from './formal-tail.ts';
+import {
+  VISION_CONSERVATIVE_MAX_ENCODED_BYTES,
+  VISION_CONSERVATIVE_MAX_IMAGES,
+} from '../vision-image-capacity.ts';
 
 export const LUNA_COARSE_METHOD = 'luna-coarse/1';
 export const LUNA_ENDPOINT_METHOD = 'luna-edge-review/1';
@@ -20,9 +24,9 @@ export const LUNA_ENDPOINT_CACHE_PROMPT_METHODS: readonly string[] = [
 export const LUNA_PARSER_METHOD = 'luna-boundary-parser/6';
 export const LUNA_STAGE_CACHE_METHOD = 'luna-stage-cache/1';
 
-/** 未声明容量的模型使用保守的单次请求图片上限。 */
-export const LUNA_CONSERVATIVE_MAX_IMAGES = 60;
-export const LUNA_CONSERVATIVE_MAX_ENCODED_BYTES = 20 * 1024 * 1024;
+/** 未声明容量的模型使用保守的单次请求图片上限（与宫格分析共用同一份容量常量）。 */
+export const LUNA_CONSERVATIVE_MAX_IMAGES = VISION_CONSERVATIVE_MAX_IMAGES;
+export const LUNA_CONSERVATIVE_MAX_ENCODED_BYTES = VISION_CONSERVATIVE_MAX_ENCODED_BYTES;
 
 export interface LunaSpeechReference {
   status: string;

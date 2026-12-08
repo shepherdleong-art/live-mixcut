@@ -15,6 +15,7 @@ import {
 } from './material-vision-grid.ts';
 import type { MaterialSteadyEdges } from './material-steady-edges.ts';
 import { prepareLunaVideo } from '../luna-boundary/probe.ts';
+import { resolveVisionImageCapacity } from '../vision-image-capacity.ts';
 import {
   buildVideoAnalysisPrompt, buildVideoBoundaryReviewPrompt, buildVideoFolderClassificationPrompt,
   videoActionFrameLabel, videoActionFrameStepUs, videoBoundaryReviewFrameLabel,
@@ -1273,6 +1274,8 @@ export async function classifyVideoMaterialFolders(input: {
 
 export interface VideoContentModel {
   id: string; name: string; model: string;
+  /** 该模型本次可用的宫格图片容量；由供应商声明或保守兜底决定。 */
+  imageCapacity?: MaterialGridCapacity;
   analyze(input: { filePath: string; assetId: string; cacheDir: string; signal: AbortSignal;
     sourceName?: string | null; logicalCode?: string | null; materialFields?: Record<string, string>;
     combinedBoundary?: boolean; dynamicGrid?: boolean }): Promise<VideoContentAnalysis>;
@@ -1300,16 +1303,19 @@ export async function resolveVideoContentModel(providerId: string): Promise<Vide
   if (!selected) throw new Error('请选择已配置并支持画面理解的模型');
   const { getProviderMeta } = await import('../../script-providers/index.ts');
   const executionScope = getProviderMeta(providerId)?.executionScope;
+  // 把所选模型的真实图片容量一路带到宫格分析：此前调用点只传 dynamicGrid，
+  // enforceGridCapacity 永远回落到 4 张 / 8 MiB 的保守默认。
+  const imageCapacity = resolveVisionImageCapacity({ model: selected.model, executionScope: executionScope ?? 'unknown' });
   const assertSameModel = async () => {
     const current = (await listVideoContentModels()).find(item => item.id === selected.id);
     if (!current || current.model !== selected.model || getProviderMeta(providerId)?.executionScope !== executionScope) {
       throw new Error('画面分析模型或运行方式已变化，请重新选择');
     }
   };
-  return { ...selected,
+  return { ...selected, imageCapacity,
     analyze: async input => {
       await assertSameModel();
-      return analyzeVideoWithVision({ ...input, videoJobId: input.assetId, providerId: selected.id, model: selected.model },
+      return analyzeVideoWithVision({ ...input, imageCapacity, videoJobId: input.assetId, providerId: selected.id, model: selected.model },
         { assertCurrent: assertSameModel });
     },
     classify: async input => {

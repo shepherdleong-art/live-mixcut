@@ -52,7 +52,7 @@ export default function BatchSourceMonitor({ session, projectId, onApply, onClos
     <div className="min-h-0 flex-1">
       <LutVideoPlayer src={`/api/live-mixcut/assets/${encodeURIComponent(asset.assetId)}/preview?projectId=${encodeURIComponent(projectId)}`}
         videoRef={videoRef} ariaLabel={`完整素材：${asset.displayName}`} className="h-full w-full" poster={asset.thumbnailUrl}
-        lut={asset.lutId ? { lutId: asset.lutId, url: `/api/live-mixcut/luts/${encodeURIComponent(asset.lutId)}/file?projectId=${encodeURIComponent(projectId)}` } : null}
+        lut={asset.lutId ? { lutId: asset.lutId, url: `/api/live-mixcut/luts/${encodeURIComponent(asset.lutId)}/file` } : null}
         onLoadedMetadata={event => { setDuration(event.currentTarget.duration); flushSeek(); }}
         onError={() => setError('源视频加载失败，请检查素材是否可用')} />
     </div>

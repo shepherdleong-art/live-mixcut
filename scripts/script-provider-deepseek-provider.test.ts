@@ -20,7 +20,7 @@ const providerItem = await import('../app/api/providers/script/[id]/route.ts');
 const { closeDb, getDb } = await import('../lib/db.ts');
 const { companyGatewayBaseUrl, defaultScriptProviderConfigs } = await import('../lib/script-providers/config.ts');
 const { listScriptProviderMeta } = await import('../lib/script-providers/store.ts');
-const { listVideoContentModels, VIDEO_ACTION_MAX_FRAMES } = await import('../lib/media-core/adapters/video-analysis.ts');
+const { listVideoContentModels, resolveVideoContentModel, VIDEO_ACTION_MAX_FRAMES } = await import('../lib/media-core/adapters/video-analysis.ts');
 const { resolveLunaBoundaryStages } = await import('../lib/media-core/luna-boundary/service.ts');
 const { createCoreUsageSnapshot, resolveCoreUsagePlan } = await import('../lib/usage-pricing.ts');
 const { parseUsageSnapshot } = await import('../lib/usage-snapshot.ts');
@@ -85,6 +85,14 @@ try {
     assert.equal(stages.provider.executionScope, 'company');
     assert.equal(stages.provider.capacity.source, 'provider_declared');
     assert.equal(stages.provider.capacity.imageLimit, VIDEO_ACTION_MAX_FRAMES);
+
+    // 宫格分析走同一个「分析素材」模型对象：容量必须一路带到调用点，
+    // 不能只传 dynamicGrid 而永远回落到 4 张 / 8 MiB。
+    const resolved = await resolveVideoContentModel(id);
+    assert.deepEqual(resolved.imageCapacity, {
+      maxImages: VIDEO_ACTION_MAX_FRAMES,
+      maxEncodedBytes: 20 * 1024 * 1024,
+    }, `${id} 的宫格容量必须来自同一份供应商容量表`);
   }
 
   // 5. 用量账本：新模型命中 llm_text / request 计价计划，不再静默丢失。

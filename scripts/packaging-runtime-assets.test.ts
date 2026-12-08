@@ -6,7 +6,9 @@
 // 并回归删除后不得再出现的引用。
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import {
   packagingBrowserExecutable, packagingRenderAssetFiles, resolvePackagingDir, resolvePackagingTemplateDir,
 } from '../lib/media-core/packaging-runtime.ts';
@@ -139,8 +141,30 @@ assert.equal(syncSource.includes('win-hide-spawn.cjs'), false, 'sync-packaging-a
 
 // 安装脚本：版本校验对象必须是 puppeteer-core。
 const setupSource = fs.readFileSync(path.join(repoRoot, 'scripts/setup-packaging-runtime.mjs'), 'utf8');
-assert.equal(setupSource.includes('hyperframes'), false, 'setup-packaging-runtime 仍引用 hyperframes');
+assert.equal(setupSource.includes('hyperframesVersion'), false, 'setup-packaging-runtime 仍引用旧版契约字段');
 assert.ok(setupSource.includes('puppeteerCoreVersion'), 'setup-packaging-runtime 必须校验 puppeteerCoreVersion');
+assert.ok(setupSource.includes('SUPPORTED_RUNTIME_SCHEMA_VERSION'), 'setup-packaging-runtime 必须校验运行时契约版本');
+
+// 安装边界：旧安装（schemaVersion 1 / HyperFrames）必须快速失败并给出可操作提示。
+{
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'packaging-runtime-schema-'));
+  try {
+    fs.mkdirSync(path.join(tempRoot, 'packaging'), { recursive: true });
+    fs.writeFileSync(path.join(tempRoot, 'packaging', 'film-runtime.json'), JSON.stringify({
+      schemaVersion: 1, hyperframesVersion: '0.8.134', chromeVersion: '152.0.7977.30',
+    }, null, 2));
+    const result = spawnSync(process.execPath, [path.join(repoRoot, 'scripts/setup-packaging-runtime.mjs')], {
+      cwd: tempRoot, encoding: 'utf8',
+      env: { ...process.env, npm_execpath: '' },
+    });
+    assert.notEqual(result.status, 0, '旧契约必须让安装脚本失败');
+    assert.match(result.stderr, /schemaVersion=1/, '错误必须指出实际的旧契约版本');
+    assert.match(result.stderr, /只支持 2/, '错误必须说明受支持的版本');
+    assert.match(result.stderr, /HyperFrames|旧安装/, '错误必须说明旧安装来源与恢复动作');
+  } finally {
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  }
+}
 
 // 执行检查必须走统一的资源清单，而不是旧的文件存在性检查。
 const rendererSource = fs.readFileSync(path.join(repoRoot, 'lib/live-mixcut/batch-renderer.ts'), 'utf8');

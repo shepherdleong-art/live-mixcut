@@ -9,11 +9,13 @@
  * 1. 裸加 `-hwaccel cuda` 会变慢 2.5–2.9 倍：`select`/`fps`/`scale` 都是 CPU
  *    滤镜，不指定 `-hwaccel_output_format` 时每一帧都要下载回内存。
  * 2. 必须 `-hwaccel_output_format cuda|d3d11` 且把 `hwdownload,format=nv12`
- *    放在 `select`（以及稳态分支的 `fps`）**之后**；否则只下载被选中的帧。
+ *    放在 `select`（以及稳态分支的 `fps`）**之后**：这样只有被选中的帧才下载回内存；
+ *    放到 `select` 之前会把每一帧都下载一遍，硬件解码的收益就没了。
  *    多分支滤镜图里漏写 `hwdownload` 会静默产出 0 字节灰度文件。
  */
 
 import { resolveFfmpegPath, runFfmpeg } from '../ffmpeg.ts';
+import { positiveInt } from '../positive-int.ts';
 
 export type MaterialDecoder = 'cuda' | 'd3d11va' | 'videotoolbox' | 'cpu';
 
@@ -313,6 +315,5 @@ export const materialDecodeAccelerator = createMaterialDecodeAccelerator();
 
 /** 本机解码独立车道大小；与在线调用并发分开配置（media-work-pool 的同名环境变量）。 */
 export function materialDecodeConcurrency(env: Record<string, string | undefined> = process.env): number {
-  const value = Number(env.CREATIVE_STUDIO_MATERIAL_DECODE_CONCURRENCY ?? 4);
-  return Number.isSafeInteger(value) && value > 0 ? Math.min(16, value) : 4;
+  return positiveInt(env.CREATIVE_STUDIO_MATERIAL_DECODE_CONCURRENCY, 4, 16);
 }

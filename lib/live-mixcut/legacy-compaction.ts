@@ -11,7 +11,10 @@
  * - **单事务**：调用方把「DROP + 建 v1 + 倒资产 + 重置版本」放进一个事务，失败整体回滚。
  */
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
 import Database from 'better-sqlite3';
+import { dataRoot } from '../data-root.ts';
+import { assertNoStorageSymlink, resolveStoragePath } from '../media-core/storage-path.ts';
 
 /** 合并后的阶段结果表：stageId 是全局唯一 UUID，所以 11 张同形表可以安全合一。 */
 export const MERGED_RESULT_TABLE = 'live_mixcut_stage_results';
@@ -66,7 +69,7 @@ export interface LegacyLutRow {
   contentFingerprint: string;
   displayName: string;
   relativePath: string;
-  fileSizeBytes: number;
+  fileSizeBytes: number | null;
   verifiedAt: string | null;
   status: string;
   createdAt: string;
@@ -126,7 +129,7 @@ export function readLegacyLutRows(db: Database.Database): LegacyLutRow[] {
   const select = (column: string, fallback: string): string => (columns.includes(column) ? column : `${fallback} AS ${column}`);
   return db.prepare(`SELECT
       ${select('id', 'NULL')}, ${select('projectId', 'NULL')}, ${select('contentFingerprint', 'NULL')},
-      ${select('displayName', "''")}, ${select('relativePath', "''")}, ${select('fileSizeBytes', '0')},
+      ${select('displayName', "''")}, ${select('relativePath', "''")}, ${select('fileSizeBytes', 'NULL')},
       ${select('verifiedAt', 'NULL')}, ${select('status', "'active'")}, ${select('createdAt', "''")}, ${select('updatedAt', "''")}
     FROM ${LEGACY_LUT_TABLE} ORDER BY createdAt, id`).all() as LegacyLutRow[];
 }
@@ -151,10 +154,18 @@ export function planLegacyCompaction(db: Database.Database): LegacyCompactionPla
   };
 }
 
-/** 把旧行写回新结构：只写新旧共有的列，新版本新增列走默认值。 */
+/**
+ * 资产表回填：旧列必须全部落到新结构里。
+ * 旧版本表可能比精简结构少列（后加的列走默认值），但**不允许**出现新结构没有的旧列：
+ * 过滤掉未知列再插入会让数据静默丢失，而行数校验仍然通过。
+ */
 function restoreSnapshot(db: Database.Database, snapshot: PreservedSnapshot): number {
   const target = new Set(tableColumnsOf(db, snapshot.table));
-  const columns = snapshot.columns.filter((column) => target.has(column));
+  const missing = snapshot.columns.filter((column) => !target.has(column));
+  if (missing.length) {
+    throw new Error(`收敛后资产表 ${snapshot.table} 缺少旧列：${missing.join('、')}（拒绝静默丢列）`);
+  }
+  const columns = snapshot.columns;
   if (!columns.length) return 0;
   const insert = db.prepare(`INSERT INTO ${JSON.stringify(snapshot.table)}
     (${columns.map((column) => JSON.stringify(column)).join(',')})
@@ -168,8 +179,32 @@ function restoreSnapshot(db: Database.Database, snapshot: PreservedSnapshot): nu
 }
 
 /**
+ * 受管 `.cube` 的真实字节数。文件缺失或路径不可解析时返回 null，绝不编造占位值；
+ * 旧记录里的 `fileSizeBytes` 只是导入当时的快照，磁盘才是当前事实。
+ */
+function managedLutFileSizeBytes(relativePath: string): number | null {
+  try {
+    const root = dataRoot();
+    assertNoStorageSymlink(root, relativePath);
+    const stat = fs.statSync(resolveStoragePath(root, relativePath));
+    return stat.isFile() && stat.size > 0 ? stat.size : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 旧 LUT 状态原样保留；出现精简结构不认识的状态时 fail closed，而不是当成 active。 */
+function legacyLutStatus(row: LegacyLutRow): 'active' | 'archived' {
+  if (row.status === 'active' || row.status === 'archived') return row.status;
+  throw new Error(`旧 LUT 状态无法迁移：${row.id || row.contentFingerprint}（status=${String(row.status)}）`);
+}
+
+/**
  * 把旧库 LUT 搬进应用级资产表：按内容指纹去重，保留显示名、指纹、受管相对路径与状态。
  * 只动数据库行，不碰磁盘上的 `.cube`。
+ *
+ * 数据一律来自旧行或磁盘事实：文件大小按 `.cube` 实测（缺失记 null），
+ * 状态原样保留，显示名不再用「自定义 LUT」之类占位符顶替。
  */
 export function importLegacyLuts(db: Database.Database, rows: LegacyLutRow[]): { imported: number; reused: number } {
   if (!legacyTableExists(db, LUT_CATALOG_TABLE)) throw new Error('应用级 LUT 资产表不存在');
@@ -191,11 +226,11 @@ export function importLegacyLuts(db: Database.Database, rows: LegacyLutRow[]): {
     insert.run(
       row.id || randomUUID(),
       row.contentFingerprint,
-      row.displayName || '自定义 LUT',
+      row.displayName,
       row.relativePath,
-      row.fileSizeBytes > 0 ? row.fileSizeBytes : 1,
+      managedLutFileSizeBytes(row.relativePath),
       row.verifiedAt,
-      row.status === 'archived' ? 'archived' : 'active',
+      legacyLutStatus(row),
       row.createdAt || now,
       row.updatedAt || row.createdAt || now,
     );

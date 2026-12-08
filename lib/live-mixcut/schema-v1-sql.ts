@@ -996,7 +996,7 @@ CREATE TABLE IF NOT EXISTS live_mixcut_lut_catalog (
   contentFingerprint TEXT NOT NULL UNIQUE,
   displayName TEXT NOT NULL,
   relativePath TEXT NOT NULL UNIQUE,
-  fileSizeBytes INTEGER NOT NULL CHECK(fileSizeBytes > 0),
+  fileSizeBytes INTEGER CHECK(fileSizeBytes IS NULL OR fileSizeBytes > 0),
   verifiedAt TEXT,
   status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','archived')),
   createdAt TEXT NOT NULL,

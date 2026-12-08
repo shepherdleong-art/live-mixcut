@@ -7,6 +7,8 @@ import { runFfmpeg } from '../lib/ffmpeg.ts';
 import { analyzeVideoWithVision } from '../lib/media-core/adapters/video-analysis.ts';
 import { MATERIAL_VISION_GRID_METHOD, materialActionWindow, materialGridCellSize } from '../lib/media-core/adapters/material-vision-grid.ts';
 import { readMaterialSteadyEdges } from '../lib/media-core/adapters/material-steady-edges.ts';
+import { resolveVisionImageCapacity } from '../lib/media-core/vision-image-capacity.ts';
+import { VIDEO_ACTION_MAX_FRAMES } from '../lib/media-core/adapters/video-analysis-prompt.ts';
 
 type CompletionArgs = Parameters<typeof import('../lib/script-providers/index.ts').completeJson>[0];
 const plane = 64 ** 2;
@@ -32,12 +34,40 @@ assert(longWindow.every((item, i) => i === 0 || item.timeUs - longWindow[i - 1].
 assert(longWindow.at(-1)!.timeUs >= longCoarse[5].timeUs);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'material-vision-grid-'));
 try {
+  // 供应商容量表：公司网关两个视觉模型声明 50 张；未声明/外部模型走保守兜底。
+  assert.deepEqual(
+    resolveVisionImageCapacity({ model: 'GPT-5-6-Luna-Standard', executionScope: 'company' }),
+    { maxImages: VIDEO_ACTION_MAX_FRAMES, maxEncodedBytes: 20 * 1024 * 1024 },
+  );
+  assert.deepEqual(
+    resolveVisionImageCapacity({ model: 'DeepSeek-V4-1-Flash-OpenAi', executionScope: 'company' }),
+    { maxImages: VIDEO_ACTION_MAX_FRAMES, maxEncodedBytes: 20 * 1024 * 1024 },
+  );
+  assert.deepEqual(
+    resolveVisionImageCapacity({ model: 'Local-Vision', executionScope: 'external' }),
+    { maxImages: 60, maxEncodedBytes: 20 * 1024 * 1024 },
+    '未声明容量的模型不能当成无限容量',
+  );
+
   const video = path.join(dir, 'action.mp4');
   await runFfmpeg(['-f', 'lavfi', '-i', 'testsrc2=s=240x160:r=25:d=9.12', '-c:v', 'libx264', '-preset', 'ultrafast', '-y', video]);
   const input = {
     filePath: video, videoJobId: 'action', providerId: 'fixture', cacheDir: dir,
     dynamicGrid: true, combinedBoundary: true,
   };
+  // 调用点传入的模型容量必须真正生效：超过上限时拒绝，而不是回落到固定默认。
+  await assert.rejects(
+    () => analyzeVideoWithVision({ ...input, imageCapacity: { maxImages: 1 } }, {
+      complete: async <T>(): Promise<T> => { throw new Error('容量不足时不应调用模型'); },
+    }),
+    /超过所选模型 1 张容量/,
+  );
+  await assert.rejects(
+    () => analyzeVideoWithVision({ ...input, imageCapacity: { maxEncodedBytes: 1 } }, {
+      complete: async <T>(): Promise<T> => { throw new Error('容量不足时不应调用模型'); },
+    }),
+    /字节容量/,
+  );
   const scenarios = [
     { name: 'continuous', precise: false },
     { name: 'fast', precise: true },
