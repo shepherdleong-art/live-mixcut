@@ -321,7 +321,7 @@ try {
   notesL = await organizeFormulaMaterialNotes(db, 'p', batchL,
     { expectedRevision: notesL.revision, rateLimitDelaysMs: [1, 1, 1],
       // 固定 4 路起步、关闭升速与恢复：这里验"429 减半后的排队"，不验升速。
-      analysisConcurrency: { initial: 4, max: 4, throttleDedupeMs: 10_000, recoveryMs: 600_000 } },
+      analysisConcurrency: { initial: 4, max: 4, successStreak: 64, throttleDedupeMs: 10_000, recoveryMs: 600_000 } },
     vision({ current: 0, max: 0 }));
   globalThis.fetch = baseFetchL;
   assert.equal(asrCalls, callsBeforeL + 8, '四段口播每段恰好两次请求');
