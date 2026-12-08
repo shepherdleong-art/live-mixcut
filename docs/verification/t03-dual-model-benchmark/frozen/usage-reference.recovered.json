@@ -1,0 +1,66 @@
+{
+  "schema": "t03-usage-reference-recovered/1",
+  "note": "G01–G09 的允许用途参考在第二阶段重建：07 报告引用的 experiments/offline-benchmark/workbench-content-reference.json 在磁盘与 git 历史中都不存在，references.frozen.json 只冻结了 14 条 folder（P01–P08、V01–V06）。因此 G 组 9 条由执行者逐条回看原片画面后按 lib/live-mixcut/formula/material-folders.ts 的词表重标，帧证据保存在 I:\\t03-runs\\evidence\\frames\\。",
+  "reviewMethod": "每条在人工有效片段内取中点帧（tools/sheet.mjs），按词表定义判定该镜头能承担的开场/过程/结尾用途；一个镜头可以有多个可用用途。",
+  "evidence": {
+    "contactSheet": "I:\\t03-runs\\evidence\\G-sheet.jpg",
+    "frames": [
+      "I:\\t03-runs\\evidence\\frames\\G01-4.7s.jpg",
+      "I:\\t03-runs\\evidence\\frames\\G02-4.15s.jpg",
+      "I:\\t03-runs\\evidence\\frames\\G03-4.14s.jpg",
+      "I:\\t03-runs\\evidence\\frames\\G04-3.7s.jpg",
+      "I:\\t03-runs\\evidence\\frames\\G05-3s.jpg",
+      "I:\\t03-runs\\evidence\\frames\\G06-4.6s.jpg",
+      "I:\\t03-runs\\evidence\\frames\\G07-3.3s.jpg",
+      "I:\\t03-runs\\evidence\\frames\\G08-4.2s.jpg",
+      "I:\\t03-runs\\evidence\\frames\\G09-3.8s.jpg"
+    ]
+  },
+  "items": {
+    "G01": {
+      "folders": ["atmosphere_opening", "atmosphere_ending"],
+      "source": "中点帧：客厅整体空间 + 书柜与单人沙发、落地灯就位；属于整体外观/空间氛围",
+      "observable": "深色玻璃门书柜、黑色皮沙发、球形落地灯、人字拼/黑白格地砖"
+    },
+    "G02": {
+      "folders": ["atmosphere_opening", "atmosphere_ending"],
+      "source": "中点帧：书柜与沙发的中景，产品占画面主体，无人物动作",
+      "observable": "书柜侧面+正面、玻璃门、层板陈设"
+    },
+    "G03": {
+      "folders": ["selling_process"],
+      "source": "中点帧：书柜上半部近景（玻璃门格栅、圆孔翻板、层板与书），可核验结构与材质细节",
+      "observable": "玻璃门、三处圆孔翻板、实木层板、书与摆件"
+    },
+    "G04": {
+      "folders": ["atmosphere_opening", "atmosphere_ending"],
+      "source": "中点帧：书柜正面全景，产品完整就位",
+      "observable": "整柜正面、玻璃门、下半部开放层板与陈设"
+    },
+    "G05": {
+      "folders": ["selling_process"],
+      "source": "中点帧：书柜上半部中近景（地球仪、音箱、书、圆孔翻板），可核验内部结构",
+      "observable": "圆孔翻板内部、层板、玻璃门内陈设"
+    },
+    "G06": {
+      "folders": ["experience_process", "selling_process"],
+      "source": "中点帧：人物伸手取放柜内物品，是实际使用/体验过程，同时展示内部结构",
+      "observable": "人物（毛衣）右手伸入柜内、层板上的瓶子与摆件"
+    },
+    "G07": {
+      "folders": ["selling_process"],
+      "source": "中点帧：手持《WOODEN SPOON》书插入层板，展示使用与结构",
+      "observable": "手部、书、圆孔翻板内侧、实木层板"
+    },
+    "G08": {
+      "folders": ["atmosphere_opening", "atmosphere_ending"],
+      "source": "中点帧：书柜正面中景，光斑在玻璃门上，无人物",
+      "observable": "书柜正面、玻璃门反光、层板陈设"
+    },
+    "G09": {
+      "folders": ["atmosphere_opening", "atmosphere_ending"],
+      "source": "中点帧：人物坐在沙发上看书，书柜在背景，属于空间氛围/人物状态",
+      "observable": "人物坐姿阅读、黑色皮沙发、背景书柜、落地灯"
+    }
+  }
+}

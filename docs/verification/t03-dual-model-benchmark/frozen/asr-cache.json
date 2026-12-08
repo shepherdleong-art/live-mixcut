@@ -1,0 +1,262 @@
+{
+  "schema": "t03-frozen-asr-cache/1",
+  "table": "live_mixcut_formula_source_speech_cache",
+  "identities": [
+    {
+      "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+      "rows": 818
+    }
+  ],
+  "missing": [],
+  "rows": [
+    {
+      "id": "G01",
+      "sourceProjectId": "286b8c82-b4b2-4261-ab16-789b8c9e4c1f",
+      "contentFingerprint": "sha256:c52bc4f7e5cd866e5edd66504ea7ff84d7cf09ba7ecc56d37c33cd2002577f94",
+      "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+      "mediaDurationUs": 9201519,
+      "status": "no_speech",
+      "transcriptJson": "{\"text\":\"\",\"words\":[],\"noSpeech\":{\"provider\":\"volc\",\"statusCode\":\"20000003\",\"transcriptionIdentity\":{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}},\"transcriptionIdentity\":{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}}",
+      "createdAt": "2026-11-25T10:51:50.765Z"
+    },
+    {
+      "id": "G02",
+      "sourceProjectId": "286b8c82-b4b2-4261-ab16-789b8c9e4c1f",
+      "contentFingerprint": "sha256:3e373b07bcde36f4e01cf2c1ba57d752bbbacfc410f5a79bc92d83dd84b0c3b8",
+      "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+      "mediaDurationUs": 8618118,
+      "status": "no_speech",
+      "transcriptJson": "{\"text\":\"\",\"words\":[],\"noSpeech\":{\"provider\":\"volc\",\"statusCode\":\"20000003\",\"transcriptionIdentity\":{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}},\"transcriptionIdentity\":{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}}",
+      "createdAt": "2026-11-25T10:58:29.161Z"
+    },
+    {
+      "id": "G03",
+      "sourceProjectId": "286b8c82-b4b2-4261-ab16-789b8c9e4c1f",
+      "contentFingerprint": "sha256:b4c1b3ebc6d0e63ef9112a1ff133b9fa7849d2235afdaaef4144169b76190d29",
+      "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+      "mediaDurationUs": 7659955,
+      "status": "transcribed",
+      "transcriptJson": "{\"text\":\"眼睛嘴巴一起来，哈哈哈。\",\"words\":[{\"text\":\"眼\",\"startUs\":4610000,\"endUs\":4730000},{\"text\":\"睛\",\"startUs\":4730000,\"endUs\":4970000},{\"text\":\"嘴\",\"startUs\":5170000,\"endUs\":5330000},{\"text\":\"巴\",\"startUs\":5410000,\"endUs\":5490000},{\"text\":\"一\",\"startUs\":5690000,\"endUs\":5850000},{\"text\":\"起\",\"startUs\":5850000,\"endUs\":6010000},{\"text\":\"来\",\"startUs\":6010000,\"endUs\":6250000},{\"text\":\"哈\",\"startUs\":6610000,\"endUs\":7010000},{\"text\":\"哈\",\"startUs\":7050000,\"endUs\":7130000},{\"text\":\"哈\",\"startUs\":7170000,\"endUs\":7210000}],\"transcriptionIdentity\":{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}}",
+      "createdAt": "2026-11-25T11:06:12.883Z"
+    },
+    {
+      "id": "G04",
+      "sourceProjectId": "286b8c82-b4b2-4261-ab16-789b8c9e4c1f",
+      "contentFingerprint": "sha256:fa4090849995b757ffb2ec7ade6d70f3d5017d6975a535c280a578965cf4f1ec",
+      "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+      "mediaDurationUs": 7101020,
+      "status": "transcribed",
+      "transcriptJson": "{\"text\":\"啊。嗯。你跟我说要的人要多还是少？\",\"words\":[{\"text\":\"啊\",\"startUs\":2950000,\"endUs\":3070000},{\"text\":\"嗯\",\"startUs\":3430000,\"endUs\":3630000},{\"text\":\"你\",\"startUs\":4150000,\"endUs\":4390000},{\"text\":\"跟\",\"startUs\":4630000,\"endUs\":4670000},{\"text\":\"我\",\"startUs\":4750000,\"endUs\":4830000},{\"text\":\"说\",\"startUs\":4910000,\"endUs\":4990000},{\"text\":\"要\",\"startUs\":5150000,\"endUs\":5230000},{\"text\":\"的\",\"startUs\":5350000,\"endUs\":5470000},{\"text\":\"人\",\"startUs\":5470000,\"endUs\":5630000},{\"text\":\"要\",\"startUs\":5670000,\"endUs\":5750000},{\"text\":\"多\",\"startUs\":5830000,\"endUs\":5950000},{\"text\":\"还\",\"startUs\":6030000,\"endUs\":6070000},{\"text\":\"是\",\"startUs\":6190000,\"endUs\":6230000},{\"text\":\"少\",\"startUs\":6350000,\"endUs\":6390000}],\"transcriptionIdentity\":{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}}",
+      "createdAt": "2026-11-25T11:13:38.880Z"
+    },
+    {
+      "id": "P01",
+      "sourceProjectId": "09267867-c0e6-4e0a-86bc-9b34301126c5",
+      "contentFingerprint": "sha256:8d23214241bad19fcfc14d2402612627984c4f8e8af9f8f12ecb1ff0b9de1ff6",
+      "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+      "mediaDurationUs": 6720000,
+      "status": "transcribed",
+      "transcriptJson": "{\"text\":\"321，走！好\",\"words\":[{\"text\":\"321\",\"startUs\":80000,\"endUs\":840000},{\"text\":\"走\",\"startUs\":840000,\"endUs\":1240000},{\"text\":\"好\",\"startUs\":5420000,\"endUs\":5460000}],\"transcriptionIdentity\":{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}}",
+      "createdAt": "2026-11-30T03:10:19.106Z"
+    },
+    {
+      "id": "P02",
+      "sourceProjectId": "09267867-c0e6-4e0a-86bc-9b34301126c5",
+      "contentFingerprint": "sha256:fc9ae2743f4202eeaf677e3532eaf2d7d160c1622dbd616b1d07f29ef2843083",
+      "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+      "mediaDurationUs": 6720000,
+      "status": "transcribed",
+      "transcriptJson": "{\"text\":\"321ZOU. 好卡。\",\"words\":[{\"text\":\"321ZOU\",\"startUs\":180000,\"endUs\":1420000},{\"text\":\"好\",\"startUs\":5230000,\"endUs\":5430000},{\"text\":\"卡\",\"startUs\":5630000,\"endUs\":5670000}],\"transcriptionIdentity\":{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}}",
+      "createdAt": "2026-11-30T03:11:22.880Z"
+    },
+    {
+      "id": "P03",
+      "sourceProjectId": "09267867-c0e6-4e0a-86bc-9b34301126c5",
+      "contentFingerprint": "sha256:ddad303896fd47913193882ae80195709e4a8d029bf63bb2b4ddc1946c4dee30",
+      "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+      "mediaDurationUs": 9120000,
+      "status": "transcribed",
+      "transcriptJson": "{\"text\":\"321，走！好，慢一点。好，卡！\",\"words\":[{\"text\":\"321\",\"startUs\":590000,\"endUs\":1630000},{\"text\":\"走\",\"startUs\":1630000,\"endUs\":2070000},{\"text\":\"好\",\"startUs\":4200000,\"endUs\":4480000},{\"text\":\"慢\",\"startUs\":4520000,\"endUs\":4720000},{\"text\":\"一\",\"startUs\":4720000,\"endUs\":4880000},{\"text\":\"点\",\"startUs\":4880000,\"endUs\":5120000},{\"text\":\"好\",\"startUs\":7350000,\"endUs\":7670000},{\"text\":\"卡\",\"startUs\":7910000,\"endUs\":7950000}],\"transcriptionIdentity\":{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}}",
+      "createdAt": "2026-11-30T03:13:59.484Z"
+    },
+    {
+      "id": "P04",
+      "sourceProjectId": "09267867-c0e6-4e0a-86bc-9b34301126c5",
+      "contentFingerprint": "sha256:de317066d21ab1f48706f75ea8006aab8145b5380487f587c7e89dbd056e33a5",
+      "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+      "mediaDurationUs": 6240000,
+      "status": "transcribed",
+      "transcriptJson": "{\"text\":\"321，走！好卡。\",\"words\":[{\"text\":\"321\",\"startUs\":460000,\"endUs\":1500000},{\"text\":\"走\",\"startUs\":1500000,\"endUs\":1940000},{\"text\":\"好\",\"startUs\":4650000,\"endUs\":4890000},{\"text\":\"卡\",\"startUs\":5090000,\"endUs\":5130000}],\"transcriptionIdentity\":{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}}",
+      "createdAt": "2026-11-30T03:14:38.716Z"
+    },
+    {
+      "id": "P05",
+      "sourceProjectId": "09267867-c0e6-4e0a-86bc-9b34301126c5",
+      "contentFingerprint": "sha256:51ce733ec7aaaa03fdcf7a9db9a9796cc7c36c0d22a0d5bada93bcf2a112da28",
+      "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+      "mediaDurationUs": 6720000,
+      "status": "transcribed",
+      "transcriptJson": "{\"text\":\"321，走！好卡。\",\"words\":[{\"text\":\"321\",\"startUs\":200000,\"endUs\":1520000},{\"text\":\"走\",\"startUs\":1560000,\"endUs\":2120000},{\"text\":\"好\",\"startUs\":5750000,\"endUs\":5950000},{\"text\":\"卡\",\"startUs\":6110000,\"endUs\":6150000}],\"transcriptionIdentity\":{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}}",
+      "createdAt": "2026-11-30T03:15:20.617Z"
+    },
+    {
+      "id": "P06",
+      "sourceProjectId": "09267867-c0e6-4e0a-86bc-9b34301126c5",
+      "contentFingerprint": "sha256:e0f528d4c23df45eccb9b7b95b8a56562ba145ff533b7e66e5fb610d0f34aaca",
+      "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+      "mediaDurationUs": 7680000,
+      "status": "transcribed",
+      "transcriptJson": "{\"text\":\"321ZOU. 好看。\",\"words\":[{\"text\":\"321ZOU\",\"startUs\":120000,\"endUs\":1600000},{\"text\":\"好\",\"startUs\":6460000,\"endUs\":6540000},{\"text\":\"看\",\"startUs\":6780000,\"endUs\":6820000}],\"transcriptionIdentity\":{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}}",
+      "createdAt": "2026-11-30T03:16:27.544Z"
+    },
+    {
+      "id": "P07",
+      "sourceProjectId": "09267867-c0e6-4e0a-86bc-9b34301126c5",
+      "contentFingerprint": "sha256:e6ce6f8f882cee4ad470d75b1dc6c3b4e7715fa62b763e0f3ef448592df7eae8",
+      "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+      "mediaDurationUs": 7680000,
+      "status": "transcribed",
+      "transcriptJson": "{\"text\":\"321ZOU. 好卡。\",\"words\":[{\"text\":\"321ZOU\",\"startUs\":130000,\"endUs\":1850000},{\"text\":\"好\",\"startUs\":7060000,\"endUs\":7100000},{\"text\":\"卡\",\"startUs\":7380000,\"endUs\":7420000}],\"transcriptionIdentity\":{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}}",
+      "createdAt": "2026-11-30T03:18:08.842Z"
+    },
+    {
+      "id": "P08",
+      "sourceProjectId": "09267867-c0e6-4e0a-86bc-9b34301126c5",
+      "contentFingerprint": "sha256:86257be6390d8cec68bae430b0ca7a6089d758b1aa573fbc87ed561c592fab2a",
+      "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+      "mediaDurationUs": 22080000,
+      "status": "no_speech",
+      "transcriptJson": "{\"text\":\"\",\"words\":[],\"noSpeech\":{\"provider\":\"volc\",\"statusCode\":\"20000003\",\"transcriptionIdentity\":{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}},\"transcriptionIdentity\":{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}}",
+      "createdAt": "2026-11-30T03:20:22.849Z"
+    },
+    {
+      "id": "V01",
+      "sourceProjectId": "09267867-c0e6-4e0a-86bc-9b34301126c5",
+      "contentFingerprint": "sha256:5045d21e67a2f8cdddb45d5feda0b5ea6541fc0e0f47d455737af6cdb9bae7a1",
+      "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+      "mediaDurationUs": 6720000,
+      "status": "transcribed",
+      "transcriptJson": "{\"text\":\"先别着急看款式，买新床第一件事先看木材。\",\"words\":[{\"text\":\"先\",\"startUs\":1210000,\"endUs\":1410000},{\"text\":\"别\",\"startUs\":1410000,\"endUs\":1650000},{\"text\":\"着\",\"startUs\":1650000,\"endUs\":1810000},{\"text\":\"急\",\"startUs\":1810000,\"endUs\":1930000},{\"text\":\"看\",\"startUs\":1930000,\"endUs\":2210000},{\"text\":\"款\",\"startUs\":2210000,\"endUs\":2410000},{\"text\":\"式\",\"startUs\":2410000,\"endUs\":2610000},{\"text\":\"买\",\"startUs\":2730000,\"endUs\":2970000},{\"text\":\"新\",\"startUs\":2970000,\"endUs\":3210000},{\"text\":\"床\",\"startUs\":3210000,\"endUs\":3450000},{\"text\":\"第\",\"startUs\":3490000,\"endUs\":3610000},{\"text\":\"一\",\"startUs\":3610000,\"endUs\":3730000},{\"text\":\"件\",\"startUs\":3730000,\"endUs\":3850000},{\"text\":\"事\",\"startUs\":3850000,\"endUs\":4090000},{\"text\":\"先\",\"startUs\":4210000,\"endUs\":4450000},{\"text\":\"看\",\"startUs\":4450000,\"endUs\":4690000},{\"text\":\"木\",\"startUs\":4730000,\"endUs\":4970000},{\"text\":\"材\",\"startUs\":4970000,\"endUs\":5290000}],\"transcriptionIdentity\":{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}}",
+      "createdAt": "2026-11-30T03:42:32.957Z"
+    },
+    {
+      "id": "V02",
+      "sourceProjectId": "09267867-c0e6-4e0a-86bc-9b34301126c5",
+      "contentFingerprint": "sha256:64cd48ece87c917694fa1947f1eb89e94c7eec795fc713fdfdcc3c8b1b521b42",
+      "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+      "mediaDurationUs": 6720000,
+      "status": "transcribed",
+      "transcriptJson": "{\"text\":\"都叫黑胡桃，价差还挺大，先别着急下单。\",\"words\":[{\"text\":\"都\",\"startUs\":1560000,\"endUs\":1800000},{\"text\":\"叫\",\"startUs\":1800000,\"endUs\":2040000},{\"text\":\"黑\",\"startUs\":2040000,\"endUs\":2280000},{\"text\":\"胡\",\"startUs\":2280000,\"endUs\":2480000},{\"text\":\"桃\",\"startUs\":2480000,\"endUs\":2680000},{\"text\":\"价\",\"startUs\":2840000,\"endUs\":3080000},{\"text\":\"差\",\"startUs\":3080000,\"endUs\":3320000},{\"text\":\"还\",\"startUs\":3320000,\"endUs\":3520000},{\"text\":\"挺\",\"startUs\":3520000,\"endUs\":3680000},{\"text\":\"大\",\"startUs\":3680000,\"endUs\":3920000},{\"text\":\"先\",\"startUs\":4000000,\"endUs\":4200000},{\"text\":\"别\",\"startUs\":4200000,\"endUs\":4400000},{\"text\":\"着\",\"startUs\":4400000,\"endUs\":4520000},{\"text\":\"急\",\"startUs\":4520000,\"endUs\":4640000},{\"text\":\"下\",\"startUs\":4640000,\"endUs\":4840000},{\"text\":\"单\",\"startUs\":4840000,\"endUs\":5040000}],\"transcriptionIdentity\":{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}}",
+      "createdAt": "2026-11-30T03:43:07.944Z"
+    },
+    {
+      "id": "V03",
+      "sourceProjectId": "09267867-c0e6-4e0a-86bc-9b34301126c5",
+      "contentFingerprint": "sha256:771081b487b5c5a95e98e7b9941c720478814d130882238d8c2bb6758659288a",
+      "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+      "mediaDurationUs": 6720000,
+      "status": "transcribed",
+      "transcriptJson": "{\"text\":\"胡桃楸和黑胡桃木到底差在哪？我拿两块木样给你看。\",\"words\":[{\"text\":\"胡\",\"startUs\":1320000,\"endUs\":1440000},{\"text\":\"桃\",\"startUs\":1480000,\"endUs\":1600000},{\"text\":\"楸\",\"startUs\":1760000,\"endUs\":1800000},{\"text\":\"和\",\"startUs\":1920000,\"endUs\":2120000},{\"text\":\"黑\",\"startUs\":2120000,\"endUs\":2360000},{\"text\":\"胡\",\"startUs\":2360000,\"endUs\":2520000},{\"text\":\"桃\",\"startUs\":2560000,\"endUs\":2680000},{\"text\":\"木\",\"startUs\":2720000,\"endUs\":2920000},{\"text\":\"到\",\"startUs\":3040000,\"endUs\":3200000},{\"text\":\"底\",\"startUs\":3200000,\"endUs\":3360000},{\"text\":\"差\",\"startUs\":3400000,\"endUs\":3600000},{\"text\":\"在\",\"startUs\":3600000,\"endUs\":3800000},{\"text\":\"哪\",\"startUs\":3800000,\"endUs\":3960000},{\"text\":\"我\",\"startUs\":4040000,\"endUs\":4280000},{\"text\":\"拿\",\"startUs\":4280000,\"endUs\":4440000},{\"text\":\"两\",\"startUs\":4440000,\"endUs\":4600000},{\"text\":\"块\",\"startUs\":4600000,\"endUs\":4760000},{\"text\":\"木\",\"startUs\":4800000,\"endUs\":4920000},{\"text\":\"样\",\"startUs\":4960000,\"endUs\":5160000},{\"text\":\"给\",\"startUs\":5160000,\"endUs\":5280000},{\"text\":\"你\",\"startUs\":5280000,\"endUs\":5400000},{\"text\":\"看\",\"startUs\":5400000,\"endUs\":5640000}],\"transcriptionIdentity\":{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}}",
+      "createdAt": "2026-11-30T03:43:12.629Z"
+    },
+    {
+      "id": "V04",
+      "sourceProjectId": "09267867-c0e6-4e0a-86bc-9b34301126c5",
+      "contentFingerprint": "sha256:575808cee0b7f2dc6b3c016349911403f45bc29e98646a48541675f07cd5e9a2",
+      "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+      "mediaDurationUs": 8160000,
+      "status": "transcribed",
+      "transcriptJson": "{\"text\":\"三二一开始。买实木床最怕一句话，这是实木，还得追问一句是不是贴皮。\",\"words\":[{\"text\":\"三\",\"startUs\":80000,\"endUs\":280000},{\"text\":\"二\",\"startUs\":360000,\"endUs\":600000},{\"text\":\"一\",\"startUs\":600000,\"endUs\":760000},{\"text\":\"开\",\"startUs\":760000,\"endUs\":880000},{\"text\":\"始\",\"startUs\":880000,\"endUs\":1000000},{\"text\":\"买\",\"startUs\":1240000,\"endUs\":1480000},{\"text\":\"实\",\"startUs\":1520000,\"endUs\":1680000},{\"text\":\"木\",\"startUs\":1680000,\"endUs\":1880000},{\"text\":\"床\",\"startUs\":1880000,\"endUs\":2160000},{\"text\":\"最\",\"startUs\":2200000,\"endUs\":2400000},{\"text\":\"怕\",\"startUs\":2400000,\"endUs\":2560000},{\"text\":\"一\",\"startUs\":2560000,\"endUs\":2720000},{\"text\":\"句\",\"startUs\":2720000,\"endUs\":2840000},{\"text\":\"话\",\"startUs\":2840000,\"endUs\":3040000},{\"text\":\"这\",\"startUs\":3200000,\"endUs\":3440000},{\"text\":\"是\",\"startUs\":3440000,\"endUs\":3720000},{\"text\":\"实\",\"startUs\":3720000,\"endUs\":3880000},{\"text\":\"木\",\"startUs\":3920000,\"endUs\":4080000},{\"text\":\"还\",\"startUs\":4280000,\"endUs\":4480000},{\"text\":\"得\",\"startUs\":4480000,\"endUs\":4640000},{\"text\":\"追\",\"startUs\":4640000,\"endUs\":4840000},{\"text\":\"问\",\"startUs\":4840000,\"endUs\":5040000},{\"text\":\"一\",\"startUs\":5040000,\"endUs\":5160000},{\"text\":\"句\",\"startUs\":5160000,\"endUs\":5360000},{\"text\":\"是\",\"startUs\":5480000,\"endUs\":5720000},{\"text\":\"不\",\"startUs\":5720000,\"endUs\":5840000},{\"text\":\"是\",\"startUs\":5840000,\"endUs\":6000000},{\"text\":\"贴\",\"startUs\":6000000,\"endUs\":6280000},{\"text\":\"皮\",\"startUs\":6280000,\"endUs\":6600000}],\"transcriptionIdentity\":{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}}",
+      "createdAt": "2026-11-30T03:43:19.446Z"
+    },
+    {
+      "id": "V05",
+      "sourceProjectId": "09267867-c0e6-4e0a-86bc-9b34301126c5",
+      "contentFingerprint": "sha256:1e46cd5aa5eb8bea9f541b454f3bfecde40b2ffa761d9ada174fb6172c533cf3",
+      "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+      "mediaDurationUs": 6240000,
+      "status": "transcribed",
+      "transcriptJson": "{\"text\":\"三二一开始。一米五还是一米八？买实木床千万不要无脑贪大。ok，下。\",\"words\":[{\"text\":\"三\",\"startUs\":120000,\"endUs\":320000},{\"text\":\"二\",\"startUs\":360000,\"endUs\":600000},{\"text\":\"一\",\"startUs\":600000,\"endUs\":760000},{\"text\":\"开\",\"startUs\":760000,\"endUs\":880000},{\"text\":\"始\",\"startUs\":880000,\"endUs\":1000000},{\"text\":\"一\",\"startUs\":1280000,\"endUs\":1480000},{\"text\":\"米\",\"startUs\":1480000,\"endUs\":1640000},{\"text\":\"五\",\"startUs\":1640000,\"endUs\":1880000},{\"text\":\"还\",\"startUs\":1880000,\"endUs\":2120000},{\"text\":\"是\",\"startUs\":2120000,\"endUs\":2280000},{\"text\":\"一\",\"startUs\":2280000,\"endUs\":2440000},{\"text\":\"米\",\"startUs\":2440000,\"endUs\":2600000},{\"text\":\"八\",\"startUs\":2600000,\"endUs\":2800000},{\"text\":\"买\",\"startUs\":2840000,\"endUs\":3080000},{\"text\":\"实\",\"startUs\":3120000,\"endUs\":3280000},{\"text\":\"木\",\"startUs\":3280000,\"endUs\":3440000},{\"text\":\"床\",\"startUs\":3480000,\"endUs\":3720000},{\"text\":\"千\",\"startUs\":3800000,\"endUs\":3960000},{\"text\":\"万\",\"startUs\":3960000,\"endUs\":4080000},{\"text\":\"不\",\"startUs\":4080000,\"endUs\":4200000},{\"text\":\"要\",\"startUs\":4200000,\"endUs\":4320000},{\"text\":\"无\",\"startUs\":4400000,\"endUs\":4560000},{\"text\":\"脑\",\"startUs\":4560000,\"endUs\":4720000},{\"text\":\"贪\",\"startUs\":4800000,\"endUs\":4920000},{\"text\":\"大\",\"startUs\":4960000,\"endUs\":5240000},{\"text\":\"ok\",\"startUs\":5760000,\"endUs\":5880000},{\"text\":\"下\",\"startUs\":6000000,\"endUs\":6160000}],\"transcriptionIdentity\":{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}}",
+      "createdAt": "2026-11-30T03:44:03.404Z"
+    },
+    {
+      "id": "V06",
+      "sourceProjectId": "09267867-c0e6-4e0a-86bc-9b34301126c5",
+      "contentFingerprint": "sha256:66a94aeff3fdc33f133ef87a2760c3bbfd72b7e67fc1c9d6cd17e4857fb86799",
+      "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+      "mediaDurationUs": 6720000,
+      "status": "transcribed",
+      "transcriptJson": "{\"text\":\"三二一开始。像这样一款真皮加实木的床，线下是不是都得七八千？卡。\",\"words\":[{\"text\":\"三\",\"startUs\":120000,\"endUs\":320000},{\"text\":\"二\",\"startUs\":360000,\"endUs\":600000},{\"text\":\"一\",\"startUs\":600000,\"endUs\":720000},{\"text\":\"开\",\"startUs\":720000,\"endUs\":880000},{\"text\":\"始\",\"startUs\":880000,\"endUs\":960000},{\"text\":\"像\",\"startUs\":1240000,\"endUs\":1440000},{\"text\":\"这\",\"startUs\":1440000,\"endUs\":1600000},{\"text\":\"样\",\"startUs\":1600000,\"endUs\":1720000},{\"text\":\"一\",\"startUs\":1720000,\"endUs\":1920000},{\"text\":\"款\",\"startUs\":1920000,\"endUs\":2080000},{\"text\":\"真\",\"startUs\":2160000,\"endUs\":2400000},{\"text\":\"皮\",\"startUs\":2400000,\"endUs\":2640000},{\"text\":\"加\",\"startUs\":2680000,\"endUs\":2920000},{\"text\":\"实\",\"startUs\":2920000,\"endUs\":3120000},{\"text\":\"木\",\"startUs\":3120000,\"endUs\":3240000},{\"text\":\"的\",\"startUs\":3240000,\"endUs\":3440000},{\"text\":\"床\",\"startUs\":3440000,\"endUs\":3640000},{\"text\":\"线\",\"startUs\":3720000,\"endUs\":3920000},{\"text\":\"下\",\"startUs\":3920000,\"endUs\":4120000},{\"text\":\"是\",\"startUs\":4120000,\"endUs\":4200000},{\"text\":\"不\",\"startUs\":4200000,\"endUs\":4320000},{\"text\":\"是\",\"startUs\":4320000,\"endUs\":4440000},{\"text\":\"都\",\"startUs\":4440000,\"endUs\":4600000},{\"text\":\"得\",\"startUs\":4600000,\"endUs\":4760000},{\"text\":\"七\",\"startUs\":4800000,\"endUs\":4960000},{\"text\":\"八\",\"startUs\":4960000,\"endUs\":5160000},{\"text\":\"千\",\"startUs\":5160000,\"endUs\":5400000},{\"text\":\"卡\",\"startUs\":6200000,\"endUs\":6320000}],\"transcriptionIdentity\":{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}}",
+      "createdAt": "2026-11-30T03:44:45.966Z"
+    },
+    {
+      "id": "G05",
+      "sourceProjectId": "f65ac133-c34d-4eae-ac07-ad580301dac0",
+      "contentFingerprint": "linked-stat-v1:a0661da1061345904a14edced407e76e2d172b9f3d3611f4a2809f0839e5d3c8",
+      "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+      "mediaDurationUs": 7156871,
+      "status": "no_speech",
+      "transcriptJson": "{\"text\":\"\",\"words\":[],\"noSpeech\":{\"provider\":\"volc\",\"statusCode\":\"20000003\",\"transcriptionIdentity\":{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}},\"transcriptionIdentity\":{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}}",
+      "createdAt": "2026-12-08T12:16:30.883Z",
+      "origin": "t03_asr_warmup"
+    },
+    {
+      "id": "G06",
+      "sourceProjectId": "f65ac133-c34d-4eae-ac07-ad580301dac0",
+      "contentFingerprint": "linked-stat-v1:29bb784059f1b32df6d394184c903f287f1bf7c1e1c77737c6349295c044e4cc",
+      "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+      "mediaDurationUs": 9750295,
+      "status": "transcribed",
+      "transcriptJson": "{\"text\":\"系啦。OK, come.\",\"words\":[{\"text\":\"系\",\"startUs\":790000,\"endUs\":910000},{\"text\":\"啦\",\"startUs\":1030000,\"endUs\":1110000},{\"text\":\"OK\",\"startUs\":8590000,\"endUs\":9070000},{\"text\":\"come\",\"startUs\":9150000,\"endUs\":9270000}],\"transcriptionIdentity\":{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}}",
+      "createdAt": "2026-12-08T12:16:31.853Z",
+      "origin": "t03_asr_warmup"
+    },
+    {
+      "id": "G07",
+      "sourceProjectId": "f65ac133-c34d-4eae-ac07-ad580301dac0",
+      "contentFingerprint": "linked-stat-v1:8831e405a49163d81e411a8043d405e758299fc8a66e9cd839c8f81960b3b118",
+      "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+      "mediaDurationUs": 5980317,
+      "status": "no_speech",
+      "transcriptJson": "{\"text\":\"\",\"words\":[],\"noSpeech\":{\"provider\":\"volc\",\"statusCode\":\"20000003\",\"transcriptionIdentity\":{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}},\"transcriptionIdentity\":{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}}",
+      "createdAt": "2026-12-08T12:16:32.577Z",
+      "origin": "t03_asr_warmup"
+    },
+    {
+      "id": "G08",
+      "sourceProjectId": "f65ac133-c34d-4eae-ac07-ad580301dac0",
+      "contentFingerprint": "linked-stat-v1:5ce1762651360903a519f66d274a5be250c388bdd2d0eee9f1ca5fc33bef3f16",
+      "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+      "mediaDurationUs": 8297937,
+      "status": "no_speech",
+      "transcriptJson": "{\"text\":\"\",\"words\":[],\"noSpeech\":{\"provider\":\"volc\",\"statusCode\":\"20000003\",\"transcriptionIdentity\":{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}},\"transcriptionIdentity\":{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}}",
+      "createdAt": "2026-12-08T12:16:33.579Z",
+      "origin": "t03_asr_warmup"
+    },
+    {
+      "id": "G09",
+      "sourceProjectId": "f65ac133-c34d-4eae-ac07-ad580301dac0",
+      "contentFingerprint": "linked-stat-v1:3a815ebe9791e0e6acf9b2310314ae68858c9435295174b700984c523b488221",
+      "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+      "mediaDurationUs": 7063084,
+      "status": "no_speech",
+      "transcriptJson": "{\"text\":\"\",\"words\":[],\"noSpeech\":{\"provider\":\"volc\",\"statusCode\":\"20000003\",\"transcriptionIdentity\":{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}},\"transcriptionIdentity\":{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}}",
+      "createdAt": "2026-12-08T12:16:34.404Z",
+      "origin": "t03_asr_warmup"
+    },
+    {
+      "id": "G10",
+      "sourceProjectId": "f65ac133-c34d-4eae-ac07-ad580301dac0",
+      "contentFingerprint": "linked-stat-v1:07a0a14c5dd7dbd4ca2e28a4821228c853181b75e6a21de0ded12567530c9898",
+      "serviceIdentityJson": "{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}",
+      "mediaDurationUs": 19181565,
+      "status": "transcribed",
+      "transcriptJson": "{\"text\":\"二一来。小户型选书柜，记住这三点，轻松避坑。一看尺寸，27.7厘米开阔进深，大开书，大开书本书。嗯？大本书籍都能放，还能多拼。嗯，全部重新来。\",\"words\":[{\"text\":\"二\",\"startUs\":900000,\"endUs\":1220000},{\"text\":\"一\",\"startUs\":1260000,\"endUs\":1460000},{\"text\":\"来\",\"startUs\":1580000,\"endUs\":1900000},{\"text\":\"小\",\"startUs\":2540000,\"endUs\":2820000},{\"text\":\"户\",\"startUs\":2820000,\"endUs\":3020000},{\"text\":\"型\",\"startUs\":3020000,\"endUs\":3180000},{\"text\":\"选\",\"startUs\":3180000,\"endUs\":3420000},{\"text\":\"书\",\"startUs\":3420000,\"endUs\":3580000},{\"text\":\"柜\",\"startUs\":3580000,\"endUs\":3780000},{\"text\":\"记\",\"startUs\":3900000,\"endUs\":4020000},{\"text\":\"住\",\"startUs\":4020000,\"endUs\":4180000},{\"text\":\"这\",\"startUs\":4180000,\"endUs\":4380000},{\"text\":\"三\",\"startUs\":4380000,\"endUs\":4540000},{\"text\":\"点\",\"startUs\":4540000,\"endUs\":4740000},{\"text\":\"轻\",\"startUs\":4860000,\"endUs\":5060000},{\"text\":\"松\",\"startUs\":5060000,\"endUs\":5180000},{\"text\":\"避\",\"startUs\":5220000,\"endUs\":5420000},{\"text\":\"坑\",\"startUs\":5420000,\"endUs\":5660000},{\"text\":\"一\",\"startUs\":5860000,\"endUs\":6140000},{\"text\":\"看\",\"startUs\":6180000,\"endUs\":6460000},{\"text\":\"尺\",\"startUs\":6460000,\"endUs\":6660000},{\"text\":\"寸\",\"startUs\":6660000,\"endUs\":6860000},{\"text\":\"27.7\",\"startUs\":7140000,\"endUs\":8060000},{\"text\":\"厘\",\"startUs\":8060000,\"endUs\":8260000},{\"text\":\"米\",\"startUs\":8260000,\"endUs\":8380000},{\"text\":\"开\",\"startUs\":8420000,\"endUs\":8620000},{\"text\":\"阔\",\"startUs\":8620000,\"endUs\":8780000},{\"text\":\"进\",\"startUs\":8900000,\"endUs\":8940000},{\"text\":\"深\",\"startUs\":9100000,\"endUs\":9140000},{\"text\":\"大\",\"startUs\":9420000,\"endUs\":9620000},{\"text\":\"开\",\"startUs\":9660000,\"endUs\":9860000},{\"text\":\"书\",\"startUs\":10020000,\"endUs\":10060000},{\"text\":\"大\",\"startUs\":10460000,\"endUs\":10700000},{\"text\":\"开\",\"startUs\":10700000,\"endUs\":10940000},{\"text\":\"书\",\"startUs\":10940000,\"endUs\":11140000},{\"text\":\"本\",\"startUs\":11140000,\"endUs\":11340000},{\"text\":\"书\",\"startUs\":11420000,\"endUs\":11540000},{\"text\":\"嗯\",\"startUs\":12340000,\"endUs\":12420000},{\"text\":\"大\",\"startUs\":13140000,\"endUs\":13420000},{\"text\":\"本\",\"startUs\":13420000,\"endUs\":13700000},{\"text\":\"书\",\"startUs\":13700000,\"endUs\":13900000},{\"text\":\"籍\",\"startUs\":13900000,\"endUs\":14060000},{\"text\":\"都\",\"startUs\":14100000,\"endUs\":14300000},{\"text\":\"能\",\"startUs\":14300000,\"endUs\":14460000},{\"text\":\"放\",\"startUs\":14460000,\"endUs\":14740000},{\"text\":\"还\",\"startUs\":14900000,\"endUs\":15100000},{\"text\":\"能\",\"startUs\":15100000,\"endUs\":15300000},{\"text\":\"多\",\"startUs\":15300000,\"endUs\":15540000},{\"text\":\"拼\",\"startUs\":15660000,\"endUs\":15700000},{\"text\":\"嗯\",\"startUs\":17140000,\"endUs\":17260000},{\"text\":\"全\",\"startUs\":18180000,\"endUs\":18460000},{\"text\":\"部\",\"startUs\":18460000,\"endUs\":18620000},{\"text\":\"重\",\"startUs\":18660000,\"endUs\":18820000},{\"text\":\"新\",\"startUs\":18820000,\"endUs\":18940000},{\"text\":\"来\",\"startUs\":18980000,\"endUs\":19140000}],\"transcriptionIdentity\":{\"adapterVersion\":\"volc-flash-asr/1\",\"model\":\"volc.seedasr.auc\",\"endpointHash\":\"372fe5ac04e3326e1667e58249fa7930bd00a67658c3cb8adfbc32b0af7ed444\"}}",
+      "createdAt": "2026-12-08T12:16:36.272Z",
+      "origin": "t03_asr_warmup"
+    }
+  ],
+  "provenance": {
+    "warmup": "G05–G10 在生产库没有缓存行，由 warmup-speech.mjs 在一次在线识别后写入并冻结（6 次 ASR 调用，四组共用）"
+  }
+}

@@ -1,0 +1,362 @@
+{
+  "schema": "t03-frozen-references/1",
+  "provenance": {
+    "phase1": "outputs/verification/07-vision-grid/references.frozen.json（grid-content-reference/1：speech 24/24、folder 14/24）",
+    "missing": "07 报告引用的 experiments/offline-benchmark/workbench-content-reference.json 在磁盘与 git 历史中都不存在",
+    "recovery": "G01–G09 的允许用途由执行者按原片画面证据重标，逐条记录 source"
+  },
+  "items": [
+    {
+      "id": "G01",
+      "speechExpected": "no",
+      "visibleExpected": null,
+      "folderExpectedFrozen": null,
+      "folderExpectedRecovered": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "folderRecoveredSource": "中点帧：客厅整体空间 + 书柜与单人沙发、落地灯就位；属于整体外观/空间氛围",
+      "folderScored": true,
+      "folderExcludedReason": null
+    },
+    {
+      "id": "G02",
+      "speechExpected": "no",
+      "visibleExpected": null,
+      "folderExpectedFrozen": null,
+      "folderExpectedRecovered": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "folderRecoveredSource": "中点帧：书柜与沙发的中景，产品占画面主体，无人物动作",
+      "folderScored": true,
+      "folderExcludedReason": null
+    },
+    {
+      "id": "G03",
+      "speechExpected": "no",
+      "visibleExpected": null,
+      "folderExpectedFrozen": null,
+      "folderExpectedRecovered": [
+        "selling_process"
+      ],
+      "folderRecoveredSource": "中点帧：书柜上半部近景（玻璃门格栅、圆孔翻板、层板与书），可核验结构与材质细节",
+      "folderScored": true,
+      "folderExcludedReason": null
+    },
+    {
+      "id": "G04",
+      "speechExpected": "no",
+      "visibleExpected": null,
+      "folderExpectedFrozen": null,
+      "folderExpectedRecovered": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "folderRecoveredSource": "中点帧：书柜正面全景，产品完整就位",
+      "folderScored": true,
+      "folderExcludedReason": null
+    },
+    {
+      "id": "G05",
+      "speechExpected": "no",
+      "visibleExpected": null,
+      "folderExpectedFrozen": null,
+      "folderExpectedRecovered": [
+        "selling_process"
+      ],
+      "folderRecoveredSource": "中点帧：书柜上半部中近景（地球仪、音箱、书、圆孔翻板），可核验内部结构",
+      "folderScored": true,
+      "folderExcludedReason": null
+    },
+    {
+      "id": "G06",
+      "speechExpected": "no",
+      "visibleExpected": null,
+      "folderExpectedFrozen": null,
+      "folderExpectedRecovered": [
+        "experience_process",
+        "selling_process"
+      ],
+      "folderRecoveredSource": "中点帧：人物伸手取放柜内物品，是实际使用/体验过程，同时展示内部结构",
+      "folderScored": true,
+      "folderExcludedReason": null
+    },
+    {
+      "id": "G07",
+      "speechExpected": "no",
+      "visibleExpected": null,
+      "folderExpectedFrozen": null,
+      "folderExpectedRecovered": [
+        "selling_process"
+      ],
+      "folderRecoveredSource": "中点帧：手持《WOODEN SPOON》书插入层板，展示使用与结构",
+      "folderScored": true,
+      "folderExcludedReason": null
+    },
+    {
+      "id": "G08",
+      "speechExpected": "no",
+      "visibleExpected": null,
+      "folderExpectedFrozen": null,
+      "folderExpectedRecovered": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "folderRecoveredSource": "中点帧：书柜正面中景，光斑在玻璃门上，无人物",
+      "folderScored": true,
+      "folderExcludedReason": null
+    },
+    {
+      "id": "G09",
+      "speechExpected": "no",
+      "visibleExpected": null,
+      "folderExpectedFrozen": null,
+      "folderExpectedRecovered": [
+        "atmosphere_opening",
+        "atmosphere_ending"
+      ],
+      "folderRecoveredSource": "中点帧：人物坐在沙发上看书，书柜在背景，属于空间氛围/人物状态",
+      "folderScored": true,
+      "folderExcludedReason": null
+    },
+    {
+      "id": "G10",
+      "speechExpected": "no",
+      "visibleExpected": null,
+      "folderExpectedFrozen": null,
+      "folderExpectedRecovered": null,
+      "folderRecoveredSource": null,
+      "folderScored": false,
+      "folderExcludedReason": "人工标为废片，用途不计分"
+    },
+    {
+      "id": "P01",
+      "speechExpected": "no",
+      "visibleExpected": [
+        [
+          "跳",
+          "弹"
+        ]
+      ],
+      "folderExpectedFrozen": "experience_process",
+      "folderExpectedRecovered": null,
+      "folderRecoveredSource": null,
+      "folderScored": true,
+      "folderExcludedReason": null
+    },
+    {
+      "id": "P02",
+      "speechExpected": "no",
+      "visibleExpected": [
+        [
+          "刮",
+          "划",
+          "擦"
+        ],
+        [
+          "刀",
+          "叉",
+          "金属"
+        ]
+      ],
+      "folderExpectedFrozen": "selling_process",
+      "folderExpectedRecovered": null,
+      "folderRecoveredSource": null,
+      "folderScored": true,
+      "folderExcludedReason": null
+    },
+    {
+      "id": "P03",
+      "speechExpected": "no",
+      "visibleExpected": [
+        [
+          "压",
+          "捶",
+          "锤",
+          "拳",
+          "按"
+        ],
+        [
+          "回弹",
+          "恢复",
+          "复原",
+          "凹陷"
+        ]
+      ],
+      "folderExpectedFrozen": "selling_process",
+      "folderExpectedRecovered": null,
+      "folderRecoveredSource": null,
+      "folderScored": true,
+      "folderExcludedReason": null
+    },
+    {
+      "id": "P04",
+      "speechExpected": "no",
+      "visibleExpected": [
+        [
+          "擦",
+          "抹"
+        ],
+        [
+          "污",
+          "痕",
+          "脏",
+          "清洁"
+        ]
+      ],
+      "folderExpectedFrozen": "selling_process",
+      "folderExpectedRecovered": null,
+      "folderRecoveredSource": null,
+      "folderScored": true,
+      "folderExcludedReason": null
+    },
+    {
+      "id": "P05",
+      "speechExpected": "no",
+      "visibleExpected": [
+        [
+          "靠",
+          "倚"
+        ],
+        [
+          "软包",
+          "靠垫",
+          "靠背",
+          "床头"
+        ]
+      ],
+      "folderExpectedFrozen": "experience_process",
+      "folderExpectedRecovered": null,
+      "folderRecoveredSource": null,
+      "folderScored": true,
+      "folderExcludedReason": null
+    },
+    {
+      "id": "P06",
+      "speechExpected": "no",
+      "visibleExpected": [
+        [
+          "书"
+        ],
+        [
+          "躺",
+          "卧"
+        ]
+      ],
+      "folderExpectedFrozen": "atmosphere_opening",
+      "folderExpectedRecovered": null,
+      "folderRecoveredSource": null,
+      "folderScored": true,
+      "folderExcludedReason": null
+    },
+    {
+      "id": "P07",
+      "speechExpected": "no",
+      "visibleExpected": [
+        [
+          "木样",
+          "木板",
+          "木料",
+          "木块",
+          "木材",
+          "样板"
+        ]
+      ],
+      "folderExpectedFrozen": "pain_opening",
+      "folderExpectedRecovered": null,
+      "folderRecoveredSource": null,
+      "folderScored": true,
+      "folderExcludedReason": "拍摄意图「痛点开头」与实际画面（木样平稳横移）冲突，用途不计分（工单 03 :14 单列）"
+    },
+    {
+      "id": "P08",
+      "speechExpected": "no",
+      "visibleExpected": [
+        [
+          "水"
+        ],
+        [
+          "滚",
+          "滴",
+          "珠"
+        ]
+      ],
+      "folderExpectedFrozen": "selling_process",
+      "folderExpectedRecovered": null,
+      "folderRecoveredSource": null,
+      "folderScored": true,
+      "folderExcludedReason": null
+    },
+    {
+      "id": "V01",
+      "speechExpected": "yes",
+      "visibleExpected": null,
+      "folderExpectedFrozen": "speech_opening",
+      "folderExpectedRecovered": null,
+      "folderRecoveredSource": null,
+      "folderScored": true,
+      "folderExcludedReason": null
+    },
+    {
+      "id": "V02",
+      "speechExpected": "yes",
+      "visibleExpected": null,
+      "folderExpectedFrozen": "speech_opening",
+      "folderExpectedRecovered": null,
+      "folderRecoveredSource": null,
+      "folderScored": true,
+      "folderExcludedReason": null
+    },
+    {
+      "id": "V03",
+      "speechExpected": "yes",
+      "visibleExpected": [
+        [
+          "人",
+          "模特",
+          "女生",
+          "演员"
+        ],
+        [
+          "床"
+        ]
+      ],
+      "folderExpectedFrozen": "speech_opening",
+      "folderExpectedRecovered": null,
+      "folderRecoveredSource": null,
+      "folderScored": true,
+      "folderExcludedReason": null
+    },
+    {
+      "id": "V04",
+      "speechExpected": "yes",
+      "visibleExpected": null,
+      "folderExpectedFrozen": "speech_opening",
+      "folderExpectedRecovered": null,
+      "folderRecoveredSource": null,
+      "folderScored": true,
+      "folderExcludedReason": null
+    },
+    {
+      "id": "V05",
+      "speechExpected": "yes",
+      "visibleExpected": null,
+      "folderExpectedFrozen": "speech_opening",
+      "folderExpectedRecovered": null,
+      "folderRecoveredSource": null,
+      "folderScored": true,
+      "folderExcludedReason": null
+    },
+    {
+      "id": "V06",
+      "speechExpected": "yes",
+      "visibleExpected": null,
+      "folderExpectedFrozen": "speech_opening",
+      "folderExpectedRecovered": null,
+      "folderRecoveredSource": null,
+      "folderScored": true,
+      "folderExcludedReason": null
+    }
+  ]
+}

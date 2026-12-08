@@ -1,0 +1,198 @@
+{
+  "schema": "t03-selling-point-acceptance/1",
+  "note": "按商品预先列出「卖点 → 可接受的素材编号」。参考依据只取人工事实：experiments/offline-benchmark/lib/samples.mjs 的拍摄意图（focus）、07 阶段 references.frozen.json 的 visible 词组，以及执行者对 P/V 两组中点帧的复核（I:\\t03-runs\\evidence\\P-sheet.jpg、V-sheet.jpg）。**不使用任何被模型的输出作为参考答案**，避免自证。",
+  "basis": {
+    "samplesFocus": "experiments/offline-benchmark/lib/samples.mjs:32-188",
+    "visibleReference": "I:\\实拍混剪工作台-PUIKIN\\outputs\\verification\\07-vision-grid\\references.frozen.json（P01–P08、V03 的 visible 词组）",
+    "frameReview": [
+      "I:\\t03-runs\\evidence\\P-sheet.jpg（P01 床上跳跃 / P02 刀叉刮划软包 / P03 手掌拍击软包 / P04 湿巾擦拭软包 / P05 靠坐床头 / P06 躺卧阅读 / P07 木样静置 / P08 木面水珠滚落）",
+      "I:\\t03-runs\\evidence\\V-sheet.jpg（V01–V06 均为同一机位口播，手持胡桃楸/黑胡桃木样或手势，背景为波浪软包床头与实木床架）"
+    ]
+  },
+  "rule": "acceptableSampleIds 为空 = 现成素材里没有可用镜头，必须补拍；模型若仍然给出匹配，即记为该卖点的「误报有镜头」。",
+  "items": [
+    {
+      "ordinal": 0,
+      "title": "全实木框架与东北胡桃楸材质，呈现自然木质质感",
+      "acceptableSampleIds": [
+        "V01",
+        "V02",
+        "V03",
+        "P07",
+        "P08"
+      ],
+      "reshootNeeded": false,
+      "note": "木样特写 + 口播讲木材；P07 用途单列但画面仍是木样"
+    },
+    {
+      "ordinal": 1,
+      "title": "东北胡桃楸的温润色泽与天然纹理，保留实木自然特征",
+      "acceptableSampleIds": [
+        "P07",
+        "P08",
+        "V02",
+        "V03"
+      ],
+      "reshootNeeded": false,
+      "note": "木样近景与木面水珠微观"
+    },
+    {
+      "ordinal": 2,
+      "title": "双材质双风格设计，融合中古奶油风与复古波浪床头",
+      "acceptableSampleIds": [
+        "V06",
+        "P01",
+        "P05",
+        "P06"
+      ],
+      "reshootNeeded": false,
+      "note": "波浪软包床头在画面里可辨；V06 有手扶床头动作"
+    },
+    {
+      "ordinal": 3,
+      "title": "不同型号对应不同木材配置，XM1A-B采用北美FAS级黑胡桃木",
+      "acceptableSampleIds": [
+        "V02",
+        "V03"
+      ],
+      "reshootNeeded": false,
+      "note": "V02/V03 口播正是「都叫黑胡桃」「胡桃楸和黑胡桃差在哪」并手持两块木样"
+    },
+    {
+      "ordinal": 4,
+      "title": "进口半青皮软包，兼顾亲肤触感、透气表现与检测信息",
+      "acceptableSampleIds": [
+        "P02",
+        "P03",
+        "P04",
+        "P05",
+        "V06"
+      ],
+      "reshootNeeded": false,
+      "note": "刮划/拍击/擦拭/靠坐软包都是皮质可核验镜头；检测信息只存在于详情页，画面无法证明"
+    },
+    {
+      "ordinal": 5,
+      "title": "A类婴幼儿级皮革，标注未检出甲醛与可萃取重金属",
+      "acceptableSampleIds": [],
+      "reshootNeeded": true,
+      "note": "缺检测报告/认证标识镜头；只有软包特写不足以证明「未检出」"
+    },
+    {
+      "ordinal": 6,
+      "title": "高纯度海绵填充，柔软中保有支撑并通过耐疲劳测试",
+      "acceptableSampleIds": [
+        "P03"
+      ],
+      "reshootNeeded": false,
+      "note": "手掌拍击软包可看回弹与支撑；疲劳测试报告无画面"
+    },
+    {
+      "ordinal": 7,
+      "title": "64.6cm加高床头，覆盖坐姿倚靠高度范围",
+      "acceptableSampleIds": [
+        "P05",
+        "P06"
+      ],
+      "reshootNeeded": true,
+      "note": "有靠坐/躺卧镜头可看倚靠高度，但缺「64.6cm vs 45/50cm」对比测量镜头"
+    },
+    {
+      "ordinal": 8,
+      "title": "床头顶部加高并设置置物平台，床体两侧减少床垫漏缝",
+      "acceptableSampleIds": [],
+      "reshootNeeded": true,
+      "note": "缺「顶板放手机平板」「两侧挡板防漏缝」的镜头"
+    },
+    {
+      "ordinal": 9,
+      "title": "加宽加厚床帮与稳固连接结构，增强床身支撑表现",
+      "acceptableSampleIds": [
+        "P01"
+      ],
+      "reshootNeeded": true,
+      "note": "P01 全景能看到床帮与床腿，但缺 14cm 床帮 / 5.8cm 床腿 / 半月五金特写"
+    },
+    {
+      "ordinal": 10,
+      "title": "扎实床身结构，适配蹦跳、翻腾等使用场景",
+      "acceptableSampleIds": [
+        "P01"
+      ],
+      "reshootNeeded": false,
+      "note": "P01 就是人在床上跳跃"
+    },
+    {
+      "ordinal": 11,
+      "title": "排骨架提供四款可选，全实木结构并采用多重支撑思路",
+      "acceptableSampleIds": [],
+      "reshootNeeded": true,
+      "note": "24 条素材里没有任何排骨架镜头"
+    },
+    {
+      "ordinal": 12,
+      "title": "豪华版采用加宽加厚无结松木排骨架，承重标注≥2200斤",
+      "acceptableSampleIds": [],
+      "reshootNeeded": true,
+      "note": "无排骨架素材"
+    },
+    {
+      "ordinal": 13,
+      "title": "榉木加密组框排骨架，缩小间隙并增加承托结构",
+      "acceptableSampleIds": [],
+      "reshootNeeded": true,
+      "note": "无排骨架素材"
+    },
+    {
+      "ordinal": 14,
+      "title": "无结松木排骨架采用组框密铺与榫卯连接，提供10年质保",
+      "acceptableSampleIds": [],
+      "reshootNeeded": true,
+      "note": "无排骨架素材"
+    },
+    {
+      "ordinal": 15,
+      "title": "榫卯组框与中间穿插榫结构，强化排骨架连接稳定性",
+      "acceptableSampleIds": [],
+      "reshootNeeded": true,
+      "note": "无排骨架/榫卯特写素材"
+    },
+    {
+      "ordinal": 16,
+      "title": "13mm加密间隙与加宽木条设计，适配不同排骨架配置",
+      "acceptableSampleIds": [],
+      "reshootNeeded": true,
+      "note": "无排骨架素材"
+    },
+    {
+      "ordinal": 17,
+      "title": "网布包裹结构",
+      "acceptableSampleIds": [],
+      "reshootNeeded": true,
+      "note": "无床底/网布素材"
+    },
+    {
+      "ordinal": 18,
+      "title": "纵向龙骨加固",
+      "acceptableSampleIds": [
+        "P01"
+      ],
+      "reshootNeeded": true,
+      "note": "P01 全景可看到床底与多脚落地，但缺龙骨/加粗结构特写"
+    },
+    {
+      "ordinal": 19,
+      "title": "整床承重标注2000斤，并以1000kg载荷进行7天检测",
+      "acceptableSampleIds": [],
+      "reshootNeeded": true,
+      "note": "缺整床承重与检测镜头"
+    },
+    {
+      "ordinal": 20,
+      "title": "10年质保",
+      "acceptableSampleIds": [],
+      "reshootNeeded": true,
+      "note": "口播可念，画面无法证明；缺质保卡/服务承诺镜头"
+    }
+  ]
+}

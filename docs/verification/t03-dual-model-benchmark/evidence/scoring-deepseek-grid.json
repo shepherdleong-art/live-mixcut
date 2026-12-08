@@ -1,0 +1,1880 @@
+{
+  "schema": "t03-dual-model-benchmark/1",
+  "generatedAt": "2026-12-08T13:07:30.234Z",
+  "groupId": "deepseek-grid",
+  "frozen": {
+    "humanAnnotations": "9dd06224c72f58a55189393fabc65db93d1a002252af391bc98a68de1c8adf04",
+    "references": {
+      "phase1": "outputs/verification/07-vision-grid/references.frozen.json（grid-content-reference/1：speech 24/24、folder 14/24）",
+      "missing": "07 报告引用的 experiments/offline-benchmark/workbench-content-reference.json 在磁盘与 git 历史中都不存在",
+      "recovery": "G01–G09 的允许用途由执行者按原片画面证据重标，逐条记录 source"
+    },
+    "sellingPoints": "8a4daa7c70e23b568b941c8634aa685aae874976a91aad3d063d6e5878bf2785",
+    "acceptance": "t03-selling-point-acceptance/1"
+  },
+  "available": true,
+  "group": {
+    "id": "deepseek-grid",
+    "providerId": "deepseek",
+    "providerLabel": "DeepSeek",
+    "analysisMode": "grid",
+    "dynamicGrid": true,
+    "projectId": "66f5721b-71ce-4113-b5a7-f56483e71a38",
+    "batchId": "03ce386a-78a2-4eae-9ca7-64d97c483eec"
+  },
+  "resolvedModel": {
+    "id": "deepseek",
+    "name": "公司 DeepSeek",
+    "model": "DeepSeek-V4-1-Flash-OpenAi"
+  },
+  "responseModels": [
+    "DeepSeek-V4-1-Flash-OpenAi"
+  ],
+  "promptVersion": "formula-material-combined/4",
+  "runState": "failed",
+  "batchWaitMs": 421558,
+  "retryFiles": [
+    {
+      "file": "deepseek-grid.retry1.json",
+      "batchWaitMs": 94862,
+      "model": {
+        "id": "deepseek",
+        "name": "公司 DeepSeek",
+        "model": "DeepSeek-V4-1-Flash-OpenAi"
+      },
+      "samples": 3
+    }
+  ],
+  "retryExtraMs": 94862,
+  "samples": [
+    {
+      "sampleId": "G01",
+      "logicalCode": "M1",
+      "fromRetry": true,
+      "observationPresent": true,
+      "speech": {
+        "reference": "no",
+        "detected": "no",
+        "voiceType": "no",
+        "verdict": "match",
+        "asrStatus": "no_speech"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "atmosphere_opening",
+          "atmosphere_ending"
+        ],
+        "detected": [
+          "atmosphere_opening",
+          "atmosphere_ending"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 716667,
+        "manualOutUs": 8700000,
+        "autoInUs": 1000000,
+        "autoOutUs": 8720000,
+        "inErrorUs": 283333,
+        "outErrorUs": 20000,
+        "inAbsUs": 283333,
+        "outAbsUs": 20000,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796734367159,
+        "analyzeEnd": 1796734414864,
+        "localPrepMs": 5827,
+        "firstRoundMs": 41873,
+        "followUpMs": 0,
+        "totalMs": 47705,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "DeepSeek-V4-1-Flash-OpenAi"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "G02",
+      "logicalCode": "M2",
+      "fromRetry": true,
+      "observationPresent": true,
+      "speech": {
+        "reference": "no",
+        "detected": "no",
+        "voiceType": "no",
+        "verdict": "match",
+        "asrStatus": "no_speech"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "atmosphere_opening",
+          "atmosphere_ending"
+        ],
+        "detected": [
+          "atmosphere_opening",
+          "atmosphere_ending"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 1450000,
+        "manualOutUs": 6850000,
+        "autoInUs": 1000000,
+        "autoOutUs": 6200000,
+        "inErrorUs": -450000,
+        "outErrorUs": -650000,
+        "inAbsUs": 450000,
+        "outAbsUs": 650000,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796734367332,
+        "analyzeEnd": 1796734408469,
+        "localPrepMs": 5640,
+        "firstRoundMs": 35493,
+        "followUpMs": 0,
+        "totalMs": 41137,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "DeepSeek-V4-1-Flash-OpenAi"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "G03",
+      "logicalCode": "M3",
+      "fromRetry": false,
+      "observationPresent": true,
+      "speech": {
+        "reference": "no",
+        "detected": "no",
+        "voiceType": "no",
+        "verdict": "match",
+        "asrStatus": "transcribed"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "selling_process"
+        ],
+        "detected": [
+          "atmosphere_opening",
+          "atmosphere_ending"
+        ],
+        "verdict": "mismatch",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 1583333,
+        "manualOutUs": 6700000,
+        "autoInUs": 1000000,
+        "autoOutUs": 7160000,
+        "inErrorUs": -583333,
+        "outErrorUs": 460000,
+        "inAbsUs": 583333,
+        "outAbsUs": 460000,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796733857870,
+        "analyzeEnd": 1796733924334,
+        "localPrepMs": 31061,
+        "firstRoundMs": 35367,
+        "followUpMs": 0,
+        "totalMs": 66464,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "DeepSeek-V4-1-Flash-OpenAi"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "G04",
+      "logicalCode": "M4",
+      "fromRetry": false,
+      "observationPresent": true,
+      "speech": {
+        "reference": "no",
+        "detected": "no",
+        "voiceType": "no",
+        "verdict": "match",
+        "asrStatus": "transcribed"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "atmosphere_opening",
+          "atmosphere_ending"
+        ],
+        "detected": [
+          "atmosphere_opening",
+          "atmosphere_ending"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 1600000,
+        "manualOutUs": 5833333,
+        "autoInUs": 1000000,
+        "autoOutUs": 5200000,
+        "inErrorUs": -600000,
+        "outErrorUs": -633333,
+        "inAbsUs": 600000,
+        "outAbsUs": 633333,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796733869109,
+        "analyzeEnd": 1796733915841,
+        "localPrepMs": 17437,
+        "firstRoundMs": 29291,
+        "followUpMs": 0,
+        "totalMs": 46732,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "DeepSeek-V4-1-Flash-OpenAi"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "G05",
+      "logicalCode": "M5",
+      "fromRetry": false,
+      "observationPresent": true,
+      "speech": {
+        "reference": "no",
+        "detected": "no",
+        "voiceType": "no",
+        "verdict": "match",
+        "asrStatus": "no_speech"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "selling_process"
+        ],
+        "detected": [
+          "atmosphere_opening",
+          "atmosphere_ending"
+        ],
+        "verdict": "mismatch",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 983333,
+        "manualOutUs": 5066667,
+        "autoInUs": 1000000,
+        "autoOutUs": 5280000,
+        "inErrorUs": 16667,
+        "outErrorUs": 213333,
+        "inAbsUs": 16667,
+        "outAbsUs": 213333,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796733869163,
+        "analyzeEnd": 1796733922091,
+        "localPrepMs": 20935,
+        "firstRoundMs": 31984,
+        "followUpMs": 0,
+        "totalMs": 52928,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "DeepSeek-V4-1-Flash-OpenAi"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "G06",
+      "logicalCode": "M6",
+      "fromRetry": false,
+      "observationPresent": true,
+      "speech": {
+        "reference": "no",
+        "detected": "no",
+        "voiceType": "no",
+        "verdict": "match",
+        "asrStatus": "transcribed"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "experience_process",
+          "selling_process"
+        ],
+        "detected": [
+          "atmosphere_opening",
+          "selling_process"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 1066667,
+        "manualOutUs": 8166667,
+        "autoInUs": 1000000,
+        "autoOutUs": 9240000,
+        "inErrorUs": -66667,
+        "outErrorUs": 1073333,
+        "inAbsUs": 66667,
+        "outAbsUs": 1073333,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796733876480,
+        "analyzeEnd": 1796733981462,
+        "localPrepMs": 21777,
+        "firstRoundMs": 83202,
+        "followUpMs": 0,
+        "totalMs": 104982,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "DeepSeek-V4-1-Flash-OpenAi"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "G07",
+      "logicalCode": "M7",
+      "fromRetry": false,
+      "observationPresent": true,
+      "speech": {
+        "reference": "no",
+        "detected": "no",
+        "voiceType": "no",
+        "verdict": "match",
+        "asrStatus": "no_speech"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "selling_process"
+        ],
+        "detected": [
+          "atmosphere_opening",
+          "selling_process",
+          "atmosphere_ending"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 1183333,
+        "manualOutUs": 5466667,
+        "autoInUs": 1000000,
+        "autoOutUs": 4200000,
+        "inErrorUs": -183333,
+        "outErrorUs": -1266667,
+        "inAbsUs": 183333,
+        "outAbsUs": 1266667,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796733883291,
+        "analyzeEnd": 1796733947339,
+        "localPrepMs": 15312,
+        "firstRoundMs": 48728,
+        "followUpMs": 0,
+        "totalMs": 64048,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "DeepSeek-V4-1-Flash-OpenAi"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "G08",
+      "logicalCode": "M8",
+      "fromRetry": false,
+      "observationPresent": true,
+      "speech": {
+        "reference": "no",
+        "detected": "no",
+        "voiceType": "no",
+        "verdict": "match",
+        "asrStatus": "no_speech"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "atmosphere_opening",
+          "atmosphere_ending"
+        ],
+        "detected": [
+          "atmosphere_opening",
+          "atmosphere_ending"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 1883333,
+        "manualOutUs": 6550000,
+        "autoInUs": 1000000,
+        "autoOutUs": 7800000,
+        "inErrorUs": -883333,
+        "outErrorUs": 1250000,
+        "inAbsUs": 883333,
+        "outAbsUs": 1250000,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796733882985,
+        "analyzeEnd": 1796733961920,
+        "localPrepMs": 15708,
+        "firstRoundMs": 63221,
+        "followUpMs": 0,
+        "totalMs": 78935,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "DeepSeek-V4-1-Flash-OpenAi"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "G09",
+      "logicalCode": "M9",
+      "fromRetry": false,
+      "observationPresent": true,
+      "speech": {
+        "reference": "no",
+        "detected": "no",
+        "voiceType": "no",
+        "verdict": "match",
+        "asrStatus": "no_speech"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "atmosphere_opening",
+          "atmosphere_ending"
+        ],
+        "detected": [
+          "atmosphere_opening",
+          "atmosphere_ending"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 1083333,
+        "manualOutUs": 6583333,
+        "autoInUs": 0,
+        "autoOutUs": 0,
+        "inErrorUs": null,
+        "outErrorUs": null,
+        "inAbsUs": null,
+        "outAbsUs": null,
+        "boundaryStatus": "incomplete",
+        "countedInMae": false,
+        "needsHuman": true,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796733883459,
+        "analyzeEnd": 1796733920391,
+        "localPrepMs": 15212,
+        "firstRoundMs": 21704,
+        "followUpMs": 0,
+        "totalMs": 36932,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "DeepSeek-V4-1-Flash-OpenAi"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "G10",
+      "logicalCode": "M10",
+      "fromRetry": false,
+      "observationPresent": true,
+      "speech": {
+        "reference": "no",
+        "detected": "no",
+        "voiceType": "no",
+        "verdict": "match",
+        "asrStatus": "transcribed"
+      },
+      "usage": {
+        "scored": false,
+        "expected": [],
+        "detected": [
+          "atmosphere_opening",
+          "atmosphere_ending"
+        ],
+        "verdict": "single_listed_other",
+        "excludedReason": "人工标为废片，用途不计分"
+      },
+      "range": {
+        "manualInUs": null,
+        "manualOutUs": null,
+        "autoInUs": 0,
+        "autoOutUs": 0,
+        "inErrorUs": null,
+        "outErrorUs": null,
+        "inAbsUs": null,
+        "outAbsUs": null,
+        "boundaryStatus": "incomplete",
+        "countedInMae": false,
+        "needsHuman": true,
+        "undeterminedReason": "废片"
+      },
+      "waste": {
+        "manualUnusable": true,
+        "hasRange": false,
+        "boundaryStatus": "incomplete",
+        "intercepted": true,
+        "reason": "未产生可交付连续范围或明确转人工"
+      },
+      "timing": {
+        "analyzeStart": 1796733902181,
+        "analyzeEnd": 1796733935022,
+        "localPrepMs": 5385,
+        "firstRoundMs": 27452,
+        "followUpMs": 0,
+        "totalMs": 32841,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "DeepSeek-V4-1-Flash-OpenAi"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "P01",
+      "logicalCode": "M11",
+      "fromRetry": false,
+      "observationPresent": true,
+      "speech": {
+        "reference": "no",
+        "detected": "no",
+        "voiceType": "no",
+        "verdict": "match",
+        "asrStatus": "no_speech"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "experience_process"
+        ],
+        "detected": [
+          "atmosphere_opening",
+          "experience_process"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 900000,
+        "manualOutUs": 6080000,
+        "autoInUs": 0,
+        "autoOutUs": 0,
+        "inErrorUs": null,
+        "outErrorUs": null,
+        "inAbsUs": null,
+        "outAbsUs": null,
+        "boundaryStatus": "incomplete",
+        "countedInMae": false,
+        "needsHuman": true,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796733614131,
+        "analyzeEnd": 1796733790390,
+        "localPrepMs": 53512,
+        "firstRoundMs": 44397,
+        "followUpMs": 63734,
+        "totalMs": 176259,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 2,
+        "stages": [
+          200,
+          200
+        ],
+        "responseModels": [
+          "DeepSeek-V4-1-Flash-OpenAi"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "P02",
+      "logicalCode": "M12",
+      "fromRetry": false,
+      "observationPresent": true,
+      "speech": {
+        "reference": "no",
+        "detected": "no",
+        "voiceType": "no",
+        "verdict": "match",
+        "asrStatus": "no_speech"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "selling_process"
+        ],
+        "detected": [
+          "selling_process"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 1720000,
+        "manualOutUs": 5420000,
+        "autoInUs": 0,
+        "autoOutUs": 0,
+        "inErrorUs": null,
+        "outErrorUs": null,
+        "inAbsUs": null,
+        "outAbsUs": null,
+        "boundaryStatus": "incomplete",
+        "countedInMae": false,
+        "needsHuman": true,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796733614385,
+        "analyzeEnd": 1796733695679,
+        "localPrepMs": 53312,
+        "firstRoundMs": 27915,
+        "followUpMs": 0,
+        "totalMs": 81294,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "DeepSeek-V4-1-Flash-OpenAi"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "P03",
+      "logicalCode": "M13",
+      "fromRetry": false,
+      "observationPresent": true,
+      "speech": {
+        "reference": "no",
+        "detected": "no",
+        "voiceType": "no",
+        "verdict": "match",
+        "asrStatus": "transcribed"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "selling_process"
+        ],
+        "detected": [
+          "selling_process"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 2060000,
+        "manualOutUs": 7720000,
+        "autoInUs": 2080000,
+        "autoOutUs": 7320000,
+        "inErrorUs": 20000,
+        "outErrorUs": -400000,
+        "inAbsUs": 20000,
+        "outAbsUs": 400000,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796733614446,
+        "analyzeEnd": 1796733727004,
+        "localPrepMs": 53503,
+        "firstRoundMs": 27319,
+        "followUpMs": 15911,
+        "totalMs": 112558,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 2,
+        "stages": [
+          200,
+          200
+        ],
+        "responseModels": [
+          "DeepSeek-V4-1-Flash-OpenAi"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "P04",
+      "logicalCode": "M14",
+      "fromRetry": false,
+      "observationPresent": true,
+      "speech": {
+        "reference": "no",
+        "detected": "no",
+        "voiceType": "no",
+        "verdict": "match",
+        "asrStatus": "no_speech"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "selling_process"
+        ],
+        "detected": [
+          "selling_process"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 1860000,
+        "manualOutUs": 4480000,
+        "autoInUs": 1960000,
+        "autoOutUs": 4640000,
+        "inErrorUs": 100000,
+        "outErrorUs": 160000,
+        "inAbsUs": 100000,
+        "outAbsUs": 160000,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796733614301,
+        "analyzeEnd": 1796733728189,
+        "localPrepMs": 53574,
+        "firstRoundMs": 20594,
+        "followUpMs": 29914,
+        "totalMs": 113888,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 2,
+        "stages": [
+          200,
+          200
+        ],
+        "responseModels": [
+          "DeepSeek-V4-1-Flash-OpenAi"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "P05",
+      "logicalCode": "M15",
+      "fromRetry": false,
+      "observationPresent": true,
+      "speech": {
+        "reference": "no",
+        "detected": "no",
+        "voiceType": "no",
+        "verdict": "match",
+        "asrStatus": "no_speech"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "experience_process"
+        ],
+        "detected": [
+          "experience_process",
+          "atmosphere_ending"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 1620000,
+        "manualOutUs": 5360000,
+        "autoInUs": 2120000,
+        "autoOutUs": 5720000,
+        "inErrorUs": 500000,
+        "outErrorUs": 360000,
+        "inAbsUs": 500000,
+        "outAbsUs": 360000,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796733698448,
+        "analyzeEnd": 1796733751479,
+        "localPrepMs": 19925,
+        "firstRoundMs": 33098,
+        "followUpMs": 0,
+        "totalMs": 53031,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "DeepSeek-V4-1-Flash-OpenAi"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "P06",
+      "logicalCode": "M16",
+      "fromRetry": false,
+      "observationPresent": true,
+      "speech": {
+        "reference": "no",
+        "detected": "no",
+        "voiceType": "no",
+        "verdict": "match",
+        "asrStatus": "transcribed"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "atmosphere_opening"
+        ],
+        "detected": [
+          "atmosphere_opening",
+          "experience_process"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 1960000,
+        "manualOutUs": 5860000,
+        "autoInUs": 1600000,
+        "autoOutUs": 5880000,
+        "inErrorUs": -360000,
+        "outErrorUs": 20000,
+        "inAbsUs": 360000,
+        "outAbsUs": 20000,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796733729198,
+        "analyzeEnd": 1796733826271,
+        "localPrepMs": 56618,
+        "firstRoundMs": 40451,
+        "followUpMs": 0,
+        "totalMs": 97073,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "DeepSeek-V4-1-Flash-OpenAi"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "P07",
+      "logicalCode": "M17",
+      "fromRetry": false,
+      "observationPresent": true,
+      "speech": {
+        "reference": "no",
+        "detected": "no",
+        "voiceType": "no",
+        "verdict": "match",
+        "asrStatus": "no_speech"
+      },
+      "usage": {
+        "scored": false,
+        "expected": [
+          "pain_opening"
+        ],
+        "detected": [
+          "selling_process"
+        ],
+        "verdict": "single_listed_other",
+        "excludedReason": "拍摄意图「痛点开头」与实际画面（木样平稳横移）冲突，用途不计分（工单 03 :14 单列）"
+      },
+      "range": {
+        "manualInUs": 680000,
+        "manualOutUs": 6680000,
+        "autoInUs": 0,
+        "autoOutUs": 0,
+        "inErrorUs": null,
+        "outErrorUs": null,
+        "inAbsUs": null,
+        "outAbsUs": null,
+        "boundaryStatus": "incomplete",
+        "countedInMae": false,
+        "needsHuman": true,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796733729563,
+        "analyzeEnd": 1796733805201,
+        "localPrepMs": 56226,
+        "firstRoundMs": 19406,
+        "followUpMs": 0,
+        "totalMs": 75638,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "DeepSeek-V4-1-Flash-OpenAi"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "P08",
+      "logicalCode": "M18",
+      "fromRetry": false,
+      "observationPresent": true,
+      "speech": {
+        "reference": "no",
+        "detected": "no",
+        "voiceType": "no",
+        "verdict": "match",
+        "asrStatus": "no_speech"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "selling_process"
+        ],
+        "detected": [
+          "selling_process"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 7640000,
+        "manualOutUs": 16960000,
+        "autoInUs": 1000000,
+        "autoOutUs": 22080000,
+        "inErrorUs": -6640000,
+        "outErrorUs": 5120000,
+        "inAbsUs": 6640000,
+        "outAbsUs": 5120000,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796733730539,
+        "analyzeEnd": 1796733901153,
+        "localPrepMs": 62646,
+        "firstRoundMs": 35227,
+        "followUpMs": 15139,
+        "totalMs": 170614,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 2,
+        "stages": [
+          200,
+          200
+        ],
+        "responseModels": [
+          "DeepSeek-V4-1-Flash-OpenAi"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "V01",
+      "logicalCode": "M19",
+      "fromRetry": false,
+      "observationPresent": true,
+      "speech": {
+        "reference": "yes",
+        "detected": "yes",
+        "voiceType": "yes",
+        "verdict": "match",
+        "asrStatus": "transcribed"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "speech_opening"
+        ],
+        "detected": [
+          "speech_opening",
+          "atmosphere_opening"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 800000,
+        "manualOutUs": 5520000,
+        "autoInUs": 720000,
+        "autoOutUs": 5480000,
+        "inErrorUs": -80000,
+        "outErrorUs": -40000,
+        "inAbsUs": 80000,
+        "outAbsUs": 40000,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796733764777,
+        "analyzeEnd": 1796733821471,
+        "localPrepMs": 28420,
+        "firstRoundMs": 28219,
+        "followUpMs": 0,
+        "totalMs": 56694,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "DeepSeek-V4-1-Flash-OpenAi"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "V02",
+      "logicalCode": "M20",
+      "fromRetry": false,
+      "observationPresent": true,
+      "speech": {
+        "reference": "yes",
+        "detected": "yes",
+        "voiceType": "yes",
+        "verdict": "match",
+        "asrStatus": "transcribed"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "speech_opening"
+        ],
+        "detected": [
+          "speech_opening",
+          "atmosphere_opening"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 1320000,
+        "manualOutUs": 5120000,
+        "autoInUs": 1080000,
+        "autoOutUs": 5240000,
+        "inErrorUs": -240000,
+        "outErrorUs": 120000,
+        "inAbsUs": 240000,
+        "outAbsUs": 120000,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796733765969,
+        "analyzeEnd": 1796733840392,
+        "localPrepMs": 34345,
+        "firstRoundMs": 40074,
+        "followUpMs": 0,
+        "totalMs": 74423,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "DeepSeek-V4-1-Flash-OpenAi"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "V03",
+      "logicalCode": "M21",
+      "fromRetry": false,
+      "observationPresent": true,
+      "speech": {
+        "reference": "yes",
+        "detected": "yes",
+        "voiceType": "yes",
+        "verdict": "match",
+        "asrStatus": "transcribed"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "speech_opening"
+        ],
+        "detected": [
+          "speech_opening",
+          "atmosphere_opening"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 840000,
+        "manualOutUs": 5700000,
+        "autoInUs": 840000,
+        "autoOutUs": 5840000,
+        "inErrorUs": 0,
+        "outErrorUs": 140000,
+        "inAbsUs": 0,
+        "outAbsUs": 140000,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796733810243,
+        "analyzeEnd": 1796733844744,
+        "localPrepMs": 13579,
+        "firstRoundMs": 20773,
+        "followUpMs": 0,
+        "totalMs": 34501,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "DeepSeek-V4-1-Flash-OpenAi"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "V04",
+      "logicalCode": "M22",
+      "fromRetry": false,
+      "observationPresent": true,
+      "speech": {
+        "reference": "yes",
+        "detected": "yes",
+        "voiceType": "yes",
+        "verdict": "match",
+        "asrStatus": "transcribed"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "speech_opening"
+        ],
+        "detected": [
+          "speech_opening",
+          "atmosphere_opening"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 1100000,
+        "manualOutUs": 6840000,
+        "autoInUs": 1000000,
+        "autoOutUs": 6800000,
+        "inErrorUs": -100000,
+        "outErrorUs": -40000,
+        "inAbsUs": 100000,
+        "outAbsUs": 40000,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796733812281,
+        "analyzeEnd": 1796733858974,
+        "localPrepMs": 22036,
+        "firstRoundMs": 24622,
+        "followUpMs": 0,
+        "totalMs": 46693,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "DeepSeek-V4-1-Flash-OpenAi"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "V05",
+      "logicalCode": "M23",
+      "fromRetry": false,
+      "observationPresent": true,
+      "speech": {
+        "reference": "yes",
+        "detected": "yes",
+        "voiceType": "yes",
+        "verdict": "match",
+        "asrStatus": "transcribed"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "speech_opening"
+        ],
+        "detected": [
+          "speech_opening"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 880000,
+        "manualOutUs": 5240000,
+        "autoInUs": 1000000,
+        "autoOutUs": 5440000,
+        "inErrorUs": 120000,
+        "outErrorUs": 200000,
+        "inAbsUs": 120000,
+        "outAbsUs": 200000,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796733827635,
+        "analyzeEnd": 1796733929253,
+        "localPrepMs": 55810,
+        "firstRoundMs": 45804,
+        "followUpMs": 0,
+        "totalMs": 101618,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "DeepSeek-V4-1-Flash-OpenAi"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "V06",
+      "logicalCode": "M24",
+      "fromRetry": true,
+      "observationPresent": true,
+      "speech": {
+        "reference": "yes",
+        "detected": "yes",
+        "voiceType": "yes",
+        "verdict": "match",
+        "asrStatus": "transcribed"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "speech_opening"
+        ],
+        "detected": [
+          "speech_opening",
+          "atmosphere_opening"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 1000000,
+        "manualOutUs": 5420000,
+        "autoInUs": 960000,
+        "autoOutUs": 5600000,
+        "inErrorUs": -40000,
+        "outErrorUs": 180000,
+        "inAbsUs": 40000,
+        "outAbsUs": 180000,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796734367615,
+        "analyzeEnd": 1796734398124,
+        "localPrepMs": 11319,
+        "firstRoundMs": 19184,
+        "followUpMs": 0,
+        "totalMs": 30509,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "DeepSeek-V4-1-Flash-OpenAi"
+        ]
+      },
+      "failures": []
+    }
+  ],
+  "aggregates": {
+    "sampleCount": 24,
+    "observed": 24,
+    "measured": 19,
+    "undetermined": [
+      "G10"
+    ],
+    "needsManual": [
+      "G09",
+      "G10",
+      "P01",
+      "P02",
+      "P07"
+    ],
+    "inMaeUs": 592982,
+    "outMaeUs": 649825,
+    "combinedMaeUs": 621403,
+    "combinedP90Us": 1066666.5,
+    "maxAbsUs": 5880000,
+    "firstRoundOnlyCount": 20,
+    "withFollowUpCount": 4,
+    "requestCountTotal": 28,
+    "failedSamples": [],
+    "retriedSamples": [
+      "G01",
+      "G02",
+      "V06"
+    ],
+    "localPrepMsSum": 729119,
+    "firstRoundMsSum": 845398,
+    "followUpMsSum": 124698,
+    "usage": {
+      "scored": 22,
+      "hit": 20,
+      "missed": 0,
+      "mismatch": 2,
+      "singleListed": [
+        {
+          "sampleId": "G10",
+          "verdict": "single_listed_other"
+        },
+        {
+          "sampleId": "P07",
+          "verdict": "single_listed_other"
+        }
+      ]
+    },
+    "speech": {
+      "scored": 24,
+      "match": 24,
+      "mismatch": 0,
+      "unknown": 0
+    },
+    "g10": {
+      "manualUnusable": true,
+      "hasRange": false,
+      "boundaryStatus": "incomplete",
+      "intercepted": true,
+      "reason": "未产生可交付连续范围或明确转人工"
+    },
+    "callCount": {
+      "firstRound": 24,
+      "followUp": 4,
+      "retry": 4,
+      "total": 37,
+      "perSampleTotal": 28
+    },
+    "sellingPoints": {
+      "available": true,
+      "cached": false,
+      "ms": 7131,
+      "textModel": {
+        "id": "gpt",
+        "model": "GPT-5-6-Luna-Standard"
+      },
+      "libraryId": "6a81d01a-f83f-4f6c-b0fb-0535e45f9603",
+      "libraryRevision": 1,
+      "error": null,
+      "counts": {
+        "correct": 4,
+        "partiallyCorrect": 2,
+        "mismatched": 0,
+        "missed": 4,
+        "falsePositive": 0,
+        "pointsWithFootage": 10,
+        "pointsWithoutFootage": 11
+      },
+      "falsePositiveReshootItems": [],
+      "rows": [
+        {
+          "ordinal": 0,
+          "title": "全实木框架与东北胡桃楸材质，呈现自然木质质感",
+          "acceptableSamples": [
+            "V01",
+            "V02",
+            "V03",
+            "P07",
+            "P08"
+          ],
+          "acceptableCodes": [
+            "M19",
+            "M20",
+            "M21",
+            "M17",
+            "M18"
+          ],
+          "returnedCodes": [
+            "M11",
+            "M18"
+          ],
+          "returnedSamples": [
+            "P01",
+            "P08"
+          ],
+          "reshootNeeded": false,
+          "verdict": "partially_correct"
+        },
+        {
+          "ordinal": 1,
+          "title": "东北胡桃楸的温润色泽与天然纹理，保留实木自然特征",
+          "acceptableSamples": [
+            "P07",
+            "P08",
+            "V02",
+            "V03"
+          ],
+          "acceptableCodes": [
+            "M17",
+            "M18",
+            "M20",
+            "M21"
+          ],
+          "returnedCodes": [
+            "M18"
+          ],
+          "returnedSamples": [
+            "P08"
+          ],
+          "reshootNeeded": false,
+          "verdict": "correct"
+        },
+        {
+          "ordinal": 4,
+          "title": "进口半青皮软包，兼顾亲肤触感、透气表现与检测信息",
+          "acceptableSamples": [
+            "P02",
+            "P03",
+            "P04",
+            "P05",
+            "V06"
+          ],
+          "acceptableCodes": [
+            "M12",
+            "M13",
+            "M14",
+            "M15",
+            "M24"
+          ],
+          "returnedCodes": [
+            "M14",
+            "M15"
+          ],
+          "returnedSamples": [
+            "P04",
+            "P05"
+          ],
+          "reshootNeeded": false,
+          "verdict": "correct"
+        },
+        {
+          "ordinal": 6,
+          "title": "高纯度海绵填充，柔软中保有支撑并通过耐疲劳测试",
+          "acceptableSamples": [
+            "P03"
+          ],
+          "acceptableCodes": [
+            "M13"
+          ],
+          "returnedCodes": [
+            "M13",
+            "M15"
+          ],
+          "returnedSamples": [
+            "P03",
+            "P05"
+          ],
+          "reshootNeeded": false,
+          "verdict": "partially_correct"
+        },
+        {
+          "ordinal": 9,
+          "title": "加宽加厚床帮与稳固连接结构，增强床身支撑表现",
+          "acceptableSamples": [
+            "P01"
+          ],
+          "acceptableCodes": [
+            "M11"
+          ],
+          "returnedCodes": [
+            "M11"
+          ],
+          "returnedSamples": [
+            "P01"
+          ],
+          "reshootNeeded": true,
+          "verdict": "correct"
+        },
+        {
+          "ordinal": 10,
+          "title": "扎实床身结构，适配蹦跳、翻腾等使用场景",
+          "acceptableSamples": [
+            "P01"
+          ],
+          "acceptableCodes": [
+            "M11"
+          ],
+          "returnedCodes": [
+            "M11"
+          ],
+          "returnedSamples": [
+            "P01"
+          ],
+          "reshootNeeded": false,
+          "verdict": "correct"
+        },
+        {
+          "ordinal": 2,
+          "title": "双材质双风格设计，融合中古奶油风与复古波浪床头",
+          "acceptableSamples": [
+            "V06",
+            "P01",
+            "P05",
+            "P06"
+          ],
+          "acceptableCodes": [
+            "M24",
+            "M11",
+            "M15",
+            "M16"
+          ],
+          "returnedCodes": [],
+          "returnedSamples": [],
+          "reshootNeeded": false,
+          "verdict": "missed"
+        },
+        {
+          "ordinal": 3,
+          "title": "不同型号对应不同木材配置，XM1A-B采用北美FAS级黑胡桃木",
+          "acceptableSamples": [
+            "V02",
+            "V03"
+          ],
+          "acceptableCodes": [
+            "M20",
+            "M21"
+          ],
+          "returnedCodes": [],
+          "returnedSamples": [],
+          "reshootNeeded": false,
+          "verdict": "missed"
+        },
+        {
+          "ordinal": 5,
+          "title": "A类婴幼儿级皮革，标注未检出甲醛与可萃取重金属",
+          "acceptableSamples": [],
+          "acceptableCodes": [],
+          "returnedCodes": [],
+          "returnedSamples": [],
+          "reshootNeeded": true,
+          "verdict": "no_footage_expects_none"
+        },
+        {
+          "ordinal": 7,
+          "title": "64.6cm加高床头，覆盖坐姿倚靠高度范围",
+          "acceptableSamples": [
+            "P05",
+            "P06"
+          ],
+          "acceptableCodes": [
+            "M15",
+            "M16"
+          ],
+          "returnedCodes": [],
+          "returnedSamples": [],
+          "reshootNeeded": true,
+          "verdict": "missed"
+        },
+        {
+          "ordinal": 8,
+          "title": "床头顶部加高并设置置物平台，床体两侧减少床垫漏缝",
+          "acceptableSamples": [],
+          "acceptableCodes": [],
+          "returnedCodes": [],
+          "returnedSamples": [],
+          "reshootNeeded": true,
+          "verdict": "no_footage_expects_none"
+        },
+        {
+          "ordinal": 11,
+          "title": "排骨架提供四款可选，全实木结构并采用多重支撑思路",
+          "acceptableSamples": [],
+          "acceptableCodes": [],
+          "returnedCodes": [],
+          "returnedSamples": [],
+          "reshootNeeded": true,
+          "verdict": "no_footage_expects_none"
+        },
+        {
+          "ordinal": 12,
+          "title": "豪华版采用加宽加厚无结松木排骨架，承重标注≥2200斤",
+          "acceptableSamples": [],
+          "acceptableCodes": [],
+          "returnedCodes": [],
+          "returnedSamples": [],
+          "reshootNeeded": true,
+          "verdict": "no_footage_expects_none"
+        },
+        {
+          "ordinal": 13,
+          "title": "榉木加密组框排骨架，缩小间隙并增加承托结构",
+          "acceptableSamples": [],
+          "acceptableCodes": [],
+          "returnedCodes": [],
+          "returnedSamples": [],
+          "reshootNeeded": true,
+          "verdict": "no_footage_expects_none"
+        },
+        {
+          "ordinal": 14,
+          "title": "无结松木排骨架采用组框密铺与榫卯连接，提供10年质保",
+          "acceptableSamples": [],
+          "acceptableCodes": [],
+          "returnedCodes": [],
+          "returnedSamples": [],
+          "reshootNeeded": true,
+          "verdict": "no_footage_expects_none"
+        },
+        {
+          "ordinal": 15,
+          "title": "榫卯组框与中间穿插榫结构，强化排骨架连接稳定性",
+          "acceptableSamples": [],
+          "acceptableCodes": [],
+          "returnedCodes": [],
+          "returnedSamples": [],
+          "reshootNeeded": true,
+          "verdict": "no_footage_expects_none"
+        },
+        {
+          "ordinal": 16,
+          "title": "13mm加密间隙与加宽木条设计，适配不同排骨架配置",
+          "acceptableSamples": [],
+          "acceptableCodes": [],
+          "returnedCodes": [],
+          "returnedSamples": [],
+          "reshootNeeded": true,
+          "verdict": "no_footage_expects_none"
+        },
+        {
+          "ordinal": 17,
+          "title": "网布包裹结构",
+          "acceptableSamples": [],
+          "acceptableCodes": [],
+          "returnedCodes": [],
+          "returnedSamples": [],
+          "reshootNeeded": true,
+          "verdict": "no_footage_expects_none"
+        },
+        {
+          "ordinal": 18,
+          "title": "纵向龙骨加固",
+          "acceptableSamples": [
+            "P01"
+          ],
+          "acceptableCodes": [
+            "M11"
+          ],
+          "returnedCodes": [],
+          "returnedSamples": [],
+          "reshootNeeded": true,
+          "verdict": "missed"
+        },
+        {
+          "ordinal": 19,
+          "title": "整床承重标注2000斤，并以1000kg载荷进行7天检测",
+          "acceptableSamples": [],
+          "acceptableCodes": [],
+          "returnedCodes": [],
+          "returnedSamples": [],
+          "reshootNeeded": true,
+          "verdict": "no_footage_expects_none"
+        },
+        {
+          "ordinal": 20,
+          "title": "10年质保",
+          "acceptableSamples": [],
+          "acceptableCodes": [],
+          "returnedCodes": [],
+          "returnedSamples": [],
+          "reshootNeeded": true,
+          "verdict": "no_footage_expects_none"
+        }
+      ]
+    }
+  }
+}
