@@ -39,15 +39,16 @@ function windowsWrapperEnv({ marker, ownedPids, ffprobeMode, ffmpegMode, sourceP
 }
 const runtimeBuildRoot = path.resolve(process.env.CREATIVE_STUDIO_TEST_BUILD_ROOT || '.');
 async function stableFile(file, timeoutMs = 5_000) {
-  let previous = fs.readFileSync(file, 'utf8');
+  const read = () => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '');
+  let previous = read();
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     await new Promise(resolve => setTimeout(resolve, 300));
-    const current = fs.readFileSync(file, 'utf8');
-    if (current === previous) return current;
+    const current = read();
+    if (current && current === previous) return current;
     previous = current;
   }
-  return previous;
+  return fs.readFileSync(file, 'utf8');
 }
 const report = { platform: process.platform, runtimeBuildRoot, buildId: fs.readFileSync(path.join(runtimeBuildRoot, '.next/standalone/.next/BUILD_ID'), 'utf8').trim(), cases: [] };
 try {

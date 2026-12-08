@@ -145,7 +145,7 @@ export function createBatchTask(
 ): string {
   const createdAt = nowIso(input.now);
   const batchId = input.batchId ?? null;
-  const taskId = db.transaction(() => {
+  const { id: taskId, inserted } = db.transaction(() => {
     const batch = db.prepare(`
       SELECT projectId FROM live_mixcut_productions WHERE id = ? AND deletedAt IS NULL
     `).get(batchId) as { projectId: string } | undefined;
@@ -178,7 +178,7 @@ export function createBatchTask(
           ) {
             throw new Error('requestKey 已属于其他批次或业务目标');
           }
-          return existing.id;
+          return { id: existing.id, inserted: false };
         }
         db.prepare(`UPDATE live_mixcut_tasks SET requestKey = NULL WHERE id = ?`).run(existing.id);
       }
@@ -255,9 +255,9 @@ export function createBatchTask(
       createdAt,
       createdAt,
     );
-    return id;
+    return { id, inserted: true };
   })();
-  notifyBatchScheduler();
+  if (inserted) notifyBatchScheduler();
   return taskId;
 }
 

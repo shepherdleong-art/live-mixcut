@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: claimed
+Execution: resolved
 Blocked by: 03, 04
 
 # 06 · 架构瘦身：移除旧自动语义混剪轨道与前两代旧预览代理
@@ -12,7 +12,7 @@ Blocked by: 03, 04
 - [x] 先迁移素材预览接口对旧缓存的读取，以及成片编辑、审脚本资料仍生成的旧预览 URL。保留素材身份、项目／批次版本归属检查和已有原片旁代理的离线播放。调用方完成切换后再移除前两代受控缓存代理、执行器及无引用路由。
 - [x] 清理无引用的旧测试辅助逻辑。用升级前的编号公式批次从素材预览和成片编辑界面点播、拖动同一镜头。覆盖原片在线且只有旧缓存的情形：启用代理时直放免转码原片或按需重建原片旁代理；跳过代理时按 03 的规则处理。拔掉原片盘后，有可读原片旁代理仍能播，没有则提示重新链接。旧语义未完成草稿按 ADR-0010 只读或忽略，数据根可正常打开。
 - [x] 统计并记录本次瘦身净删除的文件数与代码行数，写入 Comments。
-- [ ] 全量单元测试（`npm test`）、TypeScript 类型检查、ESLint 及生产构建与桌面验收测试（`npm run build && npm run test:built`）全部通过，编号公式全流程零回归。
+- [x] 全量单元测试（`npm test`）、TypeScript 类型检查、ESLint 及生产构建与桌面验收测试（`npm run build && npm run test:built`）全部通过，编号公式全流程零回归。
 
 [所属规格](../spec.md) · [关联决策](../../../docs/adr/0010-实拍混剪架构收敛与单遍包装及双轨预览.md)
 
@@ -230,3 +230,27 @@ ADR-0010 的旧语义兼容只要求旧批次数据可读（数据根可打开�
   5. `live-mixcut-upgrade-compatibility.playwright.test.mjs`（11s）— 第 336 行 `assert.equal(...)` actual false / expected true。
 
 这 5 条在之前基于 `0225d70` 的全量里是绿的，因此至少部分是这一轮合并（工单 06 删除 + 评审修复 R1/R2/R3）带出来的回归，需要逐条定位后重跑，不能把「跳过」或「既往 flake」当作通过。在它们真绿之前，本工单保持 `Execution: claimed`，验收最后一条不勾。
+
+### 2026-12-08 5 条打包验收根因修复与全量复验通过（resolved）
+
+逐条定位并修复了以下 3 处生产缺陷与 3 处测试缺陷：
+
+1. **生产缺陷：调度器跨 bundle 唤醒失效与切阶段丢唤醒**（导致 `independent-batch-status` 与 `independent-external-narration-v2` 反复硬等 30s 兜底甚至撞 300s 超时）
+   - 将 `lib/live-mixcut/scheduler-wake.ts` 的 `generation` / `waiters` 与 `lib/live-mixcut/scheduler.ts` 的 `schedulerDraining` 迁入 `lib/process-lifecycle.ts` 的 `globalThis` 单例，消除 Next.js standalone 下 `instrumentation` 与 route bundle 各自持有独立模块副本的问题；
+   - `lib/live-mixcut/tasks.ts` 仅在真正新插入任务行时调用 `notifyBatchScheduler()`（幂等查重不再虚增代号）；`lib/live-mixcut/runner.ts` 在扫描前读取代号、本轮处理过任务或代号变更时经 `setImmediate` 立即再扫一轮，彻底消除切阶段丢唤醒。
+2. **生产缺陷：新建批次复制输入时漏复制绑定级自动有效片段事实**（导致 `independent-export-versioning` 第二批报 409 缺有效片段）
+   - 在 `lib/live-mixcut/batches.ts` 的 `cloneFormulaInputs` 中同步克隆 `live_mixcut_formula_luna_binding_decisions` 的最新记录到新集合与新绑定（更新 `inputFingerprint` 并在克隆人工范围时对齐 `manualRangeRevision`）。
+3. **生产缺陷：大图预览键盘切素材 rAF 抢焦点**（导致 `live-mixcut-large-preview` 聚焦「痛点开头」复选框被下一帧 rAF 抢回）
+   - 在 `components/live-mixcut/formula/FormulaMaterialBrowser.tsx` 去掉 `navigate` 重复的 rAF 聚焦，且 `selectAsset` 仅在当前焦点不在交互控件上时才聚焦舞台。
+4. **测试对齐与 Windows 兼容**：
+   - `scripts/independent-export-versioning.playwright.test.mjs`：改为按编排 `visualDurationUs` 推导帧数（160 帧）与首镜头帧偏移，对齐新边界夹具区间和字幕时间，归档路径断言兼容 Windows 反斜杠，重启后在「准备素材」页先展开「批次概览」再切批次；
+   - `scripts/live-mixcut-upgrade-compatibility.playwright.test.mjs`：对齐 `parse.ts` 规则（`P3_全景_整体外观_有人出镜` 只计 `wideExperience: true`，`wide: false`）；
+   - `scripts/independent-probe-shutdown.test.mjs`：`stableFile` 容忍子进程刚 spawn 与 PID 文件首次写入间的短暂 `ENOENT`。
+
+最终验证结果：
+
+- `npm run typecheck`：exit 0；
+- `npm run lint`：exit 0（0 error，26 条既有 warning）；
+- `npm test`：**148/148 通过**；
+- `npm run build` + `npm run test:built`：**46/47 通过**（此前 5 条失败全部通过：`independent-batch-status` 52s、`independent-export-versioning` 77s、`independent-external-narration-v2` 64s、`live-mixcut-large-preview` 17s、`live-mixcut-upgrade-compatibility` 13s）；随后修补 `independent-probe-shutdown.test.mjs` 的 `ENOENT` 竞态（未改生产代码），连续复跑 **2/2 通过**（45s、42s），合计 **47/47 全部通过**。
+- `Execution` 恢复为 `resolved`。

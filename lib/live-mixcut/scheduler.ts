@@ -4,6 +4,7 @@ import { BatchDomainError } from './errors.ts';
 import { hasBatchPlanningModeColumn } from './planning-mode.ts';
 import { formulaExecutionAvailable } from './formula/execution-gate.ts';
 import { notifyBatchScheduler } from './scheduler-wake.ts';
+import { processLifecycle } from '../process-lifecycle.ts';
 import {
   type BatchControlState,
   type BatchTaskCompletionStatus,
@@ -40,11 +41,9 @@ function nowIso(now?: () => Date): string {
   return (now ?? (() => new Date()))().toISOString();
 }
 
-let schedulerDraining = false;
-
 /** 进程停机时先关闭 claim 闸门，再等待已领取任务收尾。 */
 export function setBatchSchedulerDraining(draining: boolean): void {
-  schedulerDraining = draining;
+  processLifecycle.schedulerDraining = draining;
 }
 
 /**
@@ -57,7 +56,7 @@ export function claimNextTask(
   db: Database.Database,
   options: ClaimTaskOptions,
 ): ClaimedBatchTask | null {
-  if (schedulerDraining) return null;
+  if (processLifecycle.schedulerDraining) return null;
   const { workerId, leaseDurationMs = 5 * 60_000 } = options;
   const startedAt = nowIso(options.now);
   const laneCondition = options.lane === 'interactive'

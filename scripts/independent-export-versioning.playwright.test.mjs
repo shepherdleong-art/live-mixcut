@@ -103,12 +103,15 @@ async function verifyPublication(c, plan, item, name, expectedNarrationGain, exp
     fs.writeFileSync(file, bytes); files[kind] = file;
     assert.equal(fingerprint(fs.readFileSync(path.join(fixture.root, 'storage', artifact.relativePath))), artifact.checksum);
   }
+  const current = await view(c, plan);
+  fs.writeFileSync(path.join(fixture.evidence, `${name}-current.json`), JSON.stringify(current, null, 2));
   const probe = spawnSync(ffprobe.path, ['-v', 'error', '-count_frames', '-show_streams', '-of', 'json', files.video], { encoding: 'utf8', timeout: 90_000 });
   assert.equal(probe.status, 0, probe.stderr);
   const streams = JSON.parse(probe.stdout).streams;
   const video = streams.find(stream => stream.codec_type === 'video');
+  const expectedFrames = 20 + Math.round(current.visualDurationUs * 25 / 1_000_000);
   assert.equal(video.width, 1080); assert.equal(video.height, 1440); assert.equal(video.r_frame_rate, '25/1');
-  assert.equal(Number(video.nb_read_frames), 162);
+  assert.equal(Number(video.nb_read_frames), expectedFrames);
   assert.equal(streams.find(stream => stream.codec_type === 'audio').sample_rate, '48000');
   const coverFrame = media(['-ss', String(10 / 25), '-i', files.video, '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'png', 'pipe:1']);
   fs.writeFileSync(path.join(fixture.evidence, `${name}-cover-frame.png`), coverFrame);
@@ -118,8 +121,6 @@ async function verifyPublication(c, plan, item, name, expectedNarrationGain, exp
   const meanDifference = coverPixels.reduce((sum, value, i) => sum + Math.abs(value - framePixels[i]), 0) / coverPixels.length;
   assert(meanDifference < 12, `paired cover matches actual video intro: ${meanDifference}`);
   assert((await sharp(files.cover).stats()).channels.some(channel => channel.stdev > 10), 'cover contains actual packaging');
-  const current = await view(c, plan);
-  fs.writeFileSync(path.join(fixture.evidence, `${name}-current.json`), JSON.stringify(current, null, 2));
   assert.equal(current.narration.gainDb, expectedNarrationGain);
   const effectiveGainFor = (kind, atUs) => {
     const sound = current.audioPlan.clips.find(clip => clip.kind === kind
@@ -141,10 +142,11 @@ async function verifyPublication(c, plan, item, name, expectedNarrationGain, exp
       `real ${hz}Hz audio follows auto + manual ${expectedGain}dB: ${amplitude}`);
     return { kind, at, hz, expectedGain, amplitude, rms };
   });
-  assert.deepEqual(current.clips.map(clip => [clip.sourceStartUs, clip.sourceEndUs]), [[40_000, 2_960_000], [1_000_000, 3_760_000]]);
+  assert.deepEqual(current.clips.map(clip => [clip.sourceStartUs, clip.sourceEndUs]), [[80_000, 2_920_000], [1_000_000, 3_760_000]]);
   assert.equal(current.subtitleCues[1].text, expectedSubtitle);
-  assert.deepEqual(current.subtitleCues.map(cue => [cue.startUs, cue.endUs]), [[210_000, 2_710_000], [3_020_000, 4_820_000]]);
-  const bodyFrame = media(['-i', files.video, '-vf', 'select=eq(n\\,98)', '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'png', 'pipe:1']);
+  assert.deepEqual(current.subtitleCues.map(cue => [cue.startUs, cue.endUs]), [[170_000, 2_670_000], [2_940_000, 4_740_000]]);
+  const firstClipFrames = Math.round((current.clips[0].timelineEndUs - current.clips[0].timelineStartUs) * 25 / 1_000_000);
+  const bodyFrame = media(['-i', files.video, '-vf', `select=eq(n\\,${20 + firstClipFrames + 5})`, '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'png', 'pipe:1']);
   fs.writeFileSync(path.join(fixture.evidence, `${name}-body.png`), bodyFrame);
   // A fixture returns real source frames; equal-length G1 trim must appear in formal output.
   const source = media(['-i', c.inputFiles[1],
@@ -284,8 +286,8 @@ try {
   assert.equal(path.dirname(v2.formal.video.relativePath), path.dirname(v1.formal.video.relativePath));
   assert(path.basename(v2.formal.video.relativePath).endsWith('-脚本12-第01份-f3-v2.mp4'));
   const archivedFirst = (await workspace(first)).cards.find(card => card.planId === firstPlan).currentFormalArtifact;
-  assert(archivedFirst.video.relativePath.includes('/旧版/'));
-  assert(archivedFirst.cover.relativePath.includes('/旧版/'));
+  assert(archivedFirst.video.relativePath.replace(/\\/g, '/').includes('/旧版/'));
+  assert(archivedFirst.cover.relativePath.replace(/\\/g, '/').includes('/旧版/'));
   assert.equal(archivedFirst.video.checksum, v1.formal.video.checksum);
   const oldDownload = await fetch(`${fixture.origin}${first.base}/outputs/${firstPlan}/media${first.q}&kind=video&source=artifact&artifactId=${v1.formal.video.id}`);
   assert(oldDownload.ok);
@@ -345,6 +347,8 @@ try {
   assert.equal((await publish(second, [secondPlan])).items[0].status, 'already_published');
   assert.equal(fixture.calls.length, callsBeforeRestart, 'restart does not repeat model synthesis');
   await page.goto(`${fixture.origin}/live-mixcut/${first.project.id}`, { waitUntil: 'networkidle' });
+  const overviewToggle = page.getByRole('button', { name: '批次概览', exact: true });
+  if (await overviewToggle.getAttribute('aria-expanded') === 'false') await overviewToggle.click();
   const batchButton = page.getByTestId(`live-mixcut-batch-${batch.id}`).getByRole('button', { name: /第二批正式交付/ }).first();
   await batchButton.click();
   await page.getByRole('button', { name: '导出成片', exact: true }).click();

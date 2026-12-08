@@ -929,7 +929,10 @@ export default function FormulaMaterialBrowser({
     onSelectAsset(assetId);
     if (compact || openPreview) setMobilePreviewOpen(true);
     window.requestAnimationFrame(() => {
-      if (compact || expanded) playbackStageRef.current?.focus();
+      if (!compact && !expanded) return;
+      const active = document.activeElement;
+      if (active && active !== document.body && active !== playbackStageRef.current && isInteractiveTarget(active)) return;
+      playbackStageRef.current?.focus();
     });
   }
 
@@ -1040,7 +1043,6 @@ export default function FormulaMaterialBrowser({
     const target = visibleItems[targetIndex];
     if (!target) return;
     selectAsset(target.assetId, true);
-    window.requestAnimationFrame(() => playbackStageRef.current?.focus());
   }
 
   useEffect(() => {

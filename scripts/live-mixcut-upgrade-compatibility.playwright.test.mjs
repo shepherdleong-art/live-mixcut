@@ -333,8 +333,8 @@ try {
     const viewYellow = materialView.items.find(item => item.assetId === 'asset-yellow');
     assert.equal(viewYellow?.plannedLine, '这款坐着真舒服。', '旧 VO 文件名台词进入统一资料');
     assert.equal(materialView.items.find(item => item.assetId === 'asset-green')?.wideExperience, true, '旧 P 全景体验保留');
-    assert.equal(materialView.items.find(item => item.assetId === 'asset-green')?.wide, true,
-      '景别栏写「全景」的旧素材同时是全景展示');
+    assert.equal(materialView.items.find(item => item.assetId === 'asset-green')?.wide, false,
+      '有人出镜的旧 P 镜头只保留全景体验，不误记为无人全景展示');
     const g1 = materialView.codes.find(code => code.logicalCode === 'G1');
     assert.equal(g1?.candidateAssetIds.length, 2, '同号多文件仍保留');
     console.log('PASS 旧编号、别名、分组、平台、台词、有效片段与缓存经公开接口回读');

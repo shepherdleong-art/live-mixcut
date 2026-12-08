@@ -16,6 +16,8 @@ interface ProcessLifecycle {
   ffmpegProcesses: Set<{ abort(): void }>;
   schedulerInstance: SchedulerInstance | null;
   schedulerController: SchedulerController | null;
+  schedulerWake: { generation: number; waiters: Set<() => void> };
+  schedulerDraining: boolean;
   shutdownPromise: Promise<{ stopped: boolean; pendingTasks: number }> | null;
   shuttingDown: boolean;
   signalHandlersRegistered: boolean;
@@ -26,6 +28,8 @@ interface ProcessLifecycle {
 const host = globalThis as typeof globalThis & { __liveMixcutProcessLifecycle?: ProcessLifecycle };
 export const processLifecycle: ProcessLifecycle = host.__liveMixcutProcessLifecycle ??= {
   databases: new Map(), taskControllers: new Set(), requestControllers: new Set(), ffmpegProcesses: new Set(),
-  schedulerInstance: null, schedulerController: null, shutdownPromise: null,
+  schedulerInstance: null, schedulerController: null,
+  schedulerWake: { generation: 0, waiters: new Set() }, schedulerDraining: false,
+  shutdownPromise: null,
   shuttingDown: false, signalHandlersRegistered: false,
 };

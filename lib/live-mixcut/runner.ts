@@ -17,7 +17,7 @@ import {
   setBatchSchedulerDraining,
   settleInterruptedTask,
 } from './scheduler.ts';
-import { waitForBatchSchedulerWake } from './scheduler-wake.ts';
+import { readBatchSchedulerWakeGeneration, waitForBatchSchedulerWake } from './scheduler-wake.ts';
 import type { SchedulerLane } from './tasks.ts';
 import { resolveCoverContractHash, resolveFullRenderContractHash } from './cover-contract.ts';
 import {
@@ -491,15 +491,22 @@ export function startBatchScheduler(
 
   const loop = async (): Promise<void> => {
     while (!state.stopped) {
+      // 在扫描队列前读取唤醒代号；若本轮执行期间有新任务入队或解锁了后续阶段，不进入 30s 兜底等待。
+      const generationBefore = readBatchSchedulerWakeGeneration();
+      let handled = 0;
       // 每轮先处理过期租约,再执行受控的一轮
       try {
         expireStaleLeases(db, { now: options.now });
-        await runPendingOnce({ ...options, laneConcurrency, shutdownSignal: state.stopController.signal });
+        handled = await runPendingOnce({ ...options, laneConcurrency, shutdownSignal: state.stopController.signal });
       } catch (error) {
         // 单轮调度失败不影响循环;错误已由任务落账或在下轮重试
         console.error('批量调度单轮失败:', error instanceof Error ? error.message : String(error));
       }
-      await waitForBatchSchedulerWake(intervalMs, state.stopController.signal);
+      if (handled > 0 && !state.stopped) {
+        await new Promise<void>((resolve) => { setImmediate(resolve); });
+        continue;
+      }
+      await waitForBatchSchedulerWake(intervalMs, state.stopController.signal, generationBefore);
     }
   };
 

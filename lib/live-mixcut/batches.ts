@@ -102,6 +102,7 @@ function cloneFormulaInputs(db: Database.Database, projectId: string, sourceBatc
     .all(source.id) as Array<Record<string, unknown> & { bindingId: string }>;
   for (const profile of profiles) if (!currentProfiles.has(profile.bindingId)) currentProfiles.set(profile.bindingId, profile);
   const currentDefinitions = currentMaterialDefinitions(source, sessions, sessionIds);
+  const clonedInputFingerprints = new Map<string, string>();
   for (const [sourceBindingId, bindingId] of bindingIds) {
     const binding = bindings.find(item => item.id === sourceBindingId)!;
     const previous = currentProfiles.get(sourceBindingId);
@@ -117,6 +118,7 @@ function cloneFormulaInputs(db: Database.Database, projectId: string, sourceBatc
       key, key === 'bindingId' ? bindingId : key === 'table' ? table : value,
     ]));
     const inputFingerprint = createHash('sha256').update(JSON.stringify(sourceRecord)).digest('hex');
+    clonedInputFingerprints.set(sourceBindingId, inputFingerprint);
     const sourceJson = JSON.stringify(sourceRecord);
     const contentJson = JSON.stringify(JSON.parse(String(previous.contentJson)));
     const provenanceJson = JSON.stringify({ ...JSON.parse(String(previous.provenanceJson)), copiedFromProfileId: previous.id });
@@ -220,18 +222,48 @@ function cloneFormulaInputs(db: Database.Database, projectId: string, sourceBatc
     insertSpeech.run(randomUUID(), collectionId, assetId, speech.contentFingerprint, 1,
       source.revision, speech.contentJson, speech.createdAt);
   }
+  const clonedRangeAssets = new Set<string>();
   for (const assetId of new Set(bindings.map(binding => String(binding.assetId)))) {
     const range = db.prepare(`SELECT r.* FROM live_mixcut_formula_asset_ranges r WHERE r.collectionId=? AND r.assetId=?
       AND NOT EXISTS (SELECT 1 FROM live_mixcut_formula_asset_ranges newer
         WHERE newer.collectionId=r.collectionId AND newer.assetId=r.assetId AND newer.revision>r.revision)`)
       .get(source.id, assetId) as { contentJson: string } | undefined;
     if (!range) continue;
+    clonedRangeAssets.add(assetId);
     const content = JSON.parse(range.contentJson) as { ranges: Array<Record<string, unknown>> };
     const clonedContent = { ...content, ranges: content.ranges.map(item => ({ ...item, id: randomUUID() })) };
     db.prepare(`INSERT INTO live_mixcut_formula_asset_ranges
       (id,collectionId,assetId,contentFingerprint,revision,contentJson,createdAt) VALUES (?,?,?,?,?,?,?)`)
       .run(randomUUID(), collectionId, assetId, bindings.find(item => item.assetId === assetId)!.contentFingerprint,
         1, JSON.stringify(clonedContent), now);
+  }
+  // 绑定级 Luna 自动有效片段事实同样归属当前集合与绑定；新建批次复制输入时一并保留，
+  // 避免已分析通过的素材在新批次被迫重新分析。
+  const insertBoundaryDecision = db.prepare(`INSERT INTO live_mixcut_formula_luna_binding_decisions
+    (id,collectionId,bindingId,contentFingerprint,inputFingerprint,revision,decisionKey,factsJson,analysisId,createdAt)
+    VALUES (?,?,?,?,?,?,?,?,?,?)`);
+  for (const [sourceBindingId, bindingId] of bindingIds) {
+    const decision = db.prepare(`SELECT d.* FROM live_mixcut_formula_luna_binding_decisions d
+      WHERE d.collectionId=? AND d.bindingId=? ORDER BY d.revision DESC LIMIT 1`)
+      .get(source.id, sourceBindingId) as {
+        contentFingerprint: string; inputFingerprint: string; decisionKey: string;
+        factsJson: string; analysisId: string | null; createdAt: string;
+      } | undefined;
+    if (!decision) continue;
+    const binding = bindings.find(item => item.id === sourceBindingId)!;
+    let factsJson = decision.factsJson;
+    if (clonedRangeAssets.has(String(binding.assetId))) {
+      try {
+        const parsed = JSON.parse(factsJson) as { bindingInputs?: { manualRangeRevision?: number | null } };
+        if (parsed.bindingInputs && parsed.bindingInputs.manualRangeRevision !== null) {
+          parsed.bindingInputs.manualRangeRevision = 1;
+          factsJson = JSON.stringify(parsed);
+        }
+      } catch { /* 保留原 factsJson 供读取层 fail-closed */ }
+    }
+    insertBoundaryDecision.run(randomUUID(), collectionId, bindingId, decision.contentFingerprint,
+      clonedInputFingerprints.get(sourceBindingId) ?? decision.inputFingerprint,
+      1, decision.decisionKey, factsJson, decision.analysisId, decision.createdAt);
   }
   const hint = db.prepare('SELECT * FROM live_mixcut_formula_replacement_hints WHERE collectionId=? ORDER BY baseInputRevision DESC LIMIT 1')
     .get(source.id) as Record<string, unknown> | undefined;
