@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { resolveAutomaticVideoBoundary, AUTOMATIC_VIDEO_BOUNDARY_METHOD,
+import { readBoundaryFilmingCommands, resolveAutomaticVideoBoundary, AUTOMATIC_VIDEO_BOUNDARY_METHOD,
   type FilmingCommand } from '../lib/media-core/effective-boundary-policy.ts';
 const US = 1_000_000;
 const word = (text: string, start: number, end: number): FilmingCommand => ({ text, startUs: Math.round(start * US), endUs: Math.round(end * US) });
@@ -23,6 +23,13 @@ assert.deepEqual(bounds(range([word('三', 0.2, 0.4), word('二', 0.6, 0.8), wor
   word('停机', 8.4, 8.8)])), [1_800_000, 8_400_000]);
 assert.deepEqual(bounds(range([word('好舒服', 0.1, 0.8), word('OK', 9.2, 9.6)])), [US, 9_200_000],
   '孤立成句的 OK 现在作为停拍口令');
+const joinedOkay = [word('系', 0.79, 0.91), word('啦', 1.03, 1.11), word('OK', 8.59, 9.07), word('come', 9.15, 9.27)];
+assert.deepEqual(readBoundaryFilmingCommands({ status: 'transcribed', text: '系啦。OK, come.', words: joinedOkay }, 9_270_000, ''),
+  { valid: true, start: null, end: null }, 'G06 的 ASR 逗号不能把连读的 OK 变成停拍口令');
+assert.deepEqual(bounds(range([word('good', 8.3, 8.5), word('OK', 8.58, 8.7)], 'good, OK.')), [US, 9 * US],
+  '前面紧接一句话的 OK 仍属于普通应答');
+assert.deepEqual(bounds(range([word('产品展示', 3, 7), word('OK', 8.4, 8.5), word('cut', 8.6, 8.8)], '产品展示。OK, cut.')),
+  [US, 8_400_000], '连续的完整 OK cut 按停拍处理');
 assert.deepEqual(bounds(range([word('好', 0.1, 0.4), word('可以', 0.6, 0.9)])), [US, 9 * US],
   '普通「好」「可以」仍不能单独成为口令');
 assert.deepEqual(bounds(range([word('三', 0.2, 0.4), word('二', 0.6, 0.8), word('一', 1, 1.2), word('开', 1.4, 1.8)])),

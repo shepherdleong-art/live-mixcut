@@ -68,9 +68,16 @@ export async function POST(request: NextRequest, route: { params: Promise<{ id: 
     if (body.visionProviderId !== undefined && body.visionProviderId !== null && typeof body.visionProviderId !== 'string') {
       throw new BatchDomainError('invalid_input', '画面分析模型格式无效');
     }
+    if (body.dynamicGrid !== undefined && typeof body.dynamicGrid !== 'boolean') {
+      throw new BatchDomainError('invalid_input', '宫格分析设置格式无效');
+    }
+    if (body.reviewBoundaryOnly !== undefined && (typeof body.reviewBoundaryOnly !== 'boolean'
+      || (body.reviewBoundaryOnly && body.bindingIds?.length !== 1))) {
+      throw new BatchDomainError('invalid_input', '请选择一条素材复核有效片段');
+    }
     const requested = new Set<string>(body.bindingIds ?? notes.defaultSelection);
     // 缺画面、或只有旧观察缓存需要补归类时都要模型；纯本地归类不需要。
-    const requiresModel = notes.items.some(item => requested.has(item.bindingId) && item.needsModel);
+    const requiresModel = body.reviewBoundaryOnly || notes.items.some(item => requested.has(item.bindingId) && item.needsModel);
     let model: VideoContentModel | null = null;
     let lunaStages: LunaBoundaryStages | null = null;
     if (requiresModel) {
@@ -84,7 +91,8 @@ export async function POST(request: NextRequest, route: { params: Promise<{ id: 
       catch { throw new BatchDomainError('invalid_input', '所选画面分析模型未配置或不可用，可先手动填写素材说明'); }
     }
     const result = await organizeFormulaMaterialNotes(db, projectId, id,
-      { expectedRevision: body.expectedRevision, signal: request.signal, bindingIds: body.bindingIds,
+      { expectedRevision: body.expectedRevision, signal: request.signal, bindingIds: body.bindingIds, dynamicGrid: body.dynamicGrid,
+        reviewBoundaryOnly: body.reviewBoundaryOnly,
         lunaBoundary: { stages: lunaStages } }, model);
     return NextResponse.json(result, { headers: BATCH_NO_STORE_HEADERS });
   } catch (error) { return batchRouteErrorResponse(error, 'formula_material_organize_failed', '素材分析失败，请重试'); }

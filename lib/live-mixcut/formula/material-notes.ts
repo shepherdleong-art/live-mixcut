@@ -11,8 +11,10 @@ import {
   assertVideoContentAnalysis,
   type VideoContentAnalysis, type VideoContentModel, type VideoEffectiveBoundary,
 } from '../../media-core/adapters/video-analysis.ts';
+import { MATERIAL_VISION_GRID_METHOD } from '../../media-core/adapters/material-vision-grid.ts';
+import { factsUseFormalTailPolicy } from '../../media-core/luna-boundary/formal-tail.ts';
 import {
-  readAutomaticVideoBoundaryFacts, resolveAutomaticVideoBoundary,
+  factsUseMergedOpeningPolicy, readAutomaticVideoBoundaryFacts, resolveAutomaticVideoBoundary,
 } from '../../media-core/effective-boundary-policy.ts';
 import { dataRoot } from '../../data-root.ts';
 import { sanitizeMessage } from '../../log-sanitize.ts';
@@ -729,6 +731,8 @@ interface CommitEntry {
 export async function organizeFormulaMaterialNotes(db: Database.Database, projectId: string, batchId: string,
   input: { expectedRevision: number; signal?: AbortSignal; bindingIds?: string[]; rateLimitDelaysMs?: number[];
     visionTimeoutMs?: number; speechTimeoutMs?: number; boundaryTimeoutMs?: number;
+    dynamicGrid?: boolean;
+    reviewBoundaryOnly?: boolean;
     /** Route opts into the Luna two-stage decision inside this same explicit run. */
     lunaBoundary?: { stages: LunaBoundaryStages | null } },
   model: VideoContentModel | null,
@@ -753,6 +757,9 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
       if (!selectable.has(bindingId)) throw new BatchDomainError('invalid_input', '选中的素材已不可用或不存在，请刷新后重新选择');
     }
     const candidates = requested.map(bindingId => selectable.get(bindingId)!);
+    if (input.reviewBoundaryOnly && (!input.lunaBoundary?.stages || candidates.length !== 1 || candidates[0].needsVideoObservation)) {
+      throw new BatchDomainError('invalid_input', '只可复核一条已有画面分析的素材，请先确认模型和素材');
+    }
     if (!collection) throw new BatchDomainError('invalid_input', '请先导入可用的正式视频');
     const analyses = listFormulaMaterialAnalyses(db, projectId);
     const bindingDecisions = readFormulaLunaBindingDecisions(db, collection.id,
@@ -764,7 +771,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
     // 只补缺失的画面观察；旧边界可以本地应用新规则。
     const pendingVideo = candidates.filter(item => item.needsVideoObservation);
     // 归类缺口：没有人工用途、也没有当前词表版本的完成归类；旧版本要按已有观察重判。
-    const pendingClassification = candidates.filter(item => {
+    const pendingClassification = input.reviewBoundaryOnly ? [] : candidates.filter(item => {
       const assignment = folderAssignments.get(item.source.assetId);
       if (assignment?.origin === 'manual') return false;
       const record = folderClassifications.get(item.source.assetId);
@@ -783,7 +790,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
     const speechIdentityJson = JSON.stringify(speechService.identity);
     const speechCaches = speechService.configured
       ? listFormulaSourceSpeechCaches(db, projectId, speechIdentityJson) : new Map<string, FormulaSourceSpeechCache>();
-    const speechCandidates = candidates;
+    const speechCandidates = input.reviewBoundaryOnly ? [] : candidates;
     const pendingSpeech = speechService.configured
       ? speechCandidates.filter(item => !speechCaches.has(item.source.contentFingerprint)) : [];
     if (!model && pendingVideo.length) {
@@ -799,9 +806,9 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
       if (active.count >= 2) throw new BatchDomainError('conflict', '此模型已有两批素材在分析，请稍后重试');
     }
     const progress = emptyProgress();
-    progress.organize.total = candidates.length;
+    progress.organize.total = input.reviewBoundaryOnly ? 0 : candidates.length;
     progress.video.total = pendingVideo.length;
-    progress.classify.total = candidates.length;
+    progress.classify.total = input.reviewBoundaryOnly ? 0 : candidates.length;
     progress.speech.total = pendingSpeech.length;
     progress.speech.unconfigured = speechService.configured ? 0 : speechCandidates.length;
     const providers = {
@@ -826,7 +833,8 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
       (id,collectionId,providerId,providerName,model,promptVersion,inputJson,state,total,skipped,progressJson,providersJson,startedAt,updatedAt)
       VALUES (?,?,?,?,?,?,?,'running',?,?,?,?,?,?)`).run(id, collection.id, visionModel?.id ?? '', visionModel?.name ?? '', visionModel?.model ?? '', promptVersion,
       JSON.stringify({ inputRevision: collection.revision, bindingIds: frozenInputs.map(item => item.bindingId),
-        inputs: frozenInputs, vision: providers.vision, speech: providers.speech }),
+        inputs: frozenInputs, vision: providers.vision, speech: providers.speech,
+        ...(input.dynamicGrid ? { dynamicGrid: true } : {}), ...(input.reviewBoundaryOnly ? { reviewBoundaryOnly: true } : {}) }),
       candidates.length, candidates.length - pendingVideo.length, JSON.stringify(progress), JSON.stringify(providers), now, now);
     return { id, collectionId: collection.id, collectionRevision: collection.revision,
       candidates, pendingVideo, pendingClassification, pendingSpeech,
@@ -1119,7 +1127,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
     const drafts = new Map<string, FormulaMaterialContent>();
     const localEntries: CommitEntry[] = [];
     const pendingSpeechIds = new Set(started.pendingSpeech.map(item => item.bindingId));
-    for (const item of started.candidates) {
+    for (const item of input.reviewBoundaryOnly ? [] : started.candidates) {
       const draft = buildFormulaMaterialDraft({
         filename: item.source.filename, filenameCode: item.source.filenameCode, logicalCode: item.source.logicalCode,
         voiceOver: item.voiceOver, voiceType: item.voiceType,
@@ -1166,7 +1174,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
     }
     if (localEntries.length) commit(localEntries);
     // 已在缓存里的画面和原声也要能在本轮暂停/停止后作为独立事实读取。
-    for (const assetId of canonicalCandidateByAsset.keys()) finalizeAssetEvidence(assetId);
+    if (!input.reviewBoundaryOnly) for (const assetId of canonicalCandidateByAsset.keys()) finalizeAssetEvidence(assetId);
     writeProgress();
     // 第一步刚写过底稿；第二步入账要以底稿的新版本为准，否则会被当成旧结果跳过。
     const profileAfterDraft = new Map<string, string | null>();
@@ -1293,6 +1301,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
             filePath, assetId: item.source.assetId, cacheDir, signal: itemSignal,
             sourceName: item.source.filename, logicalCode: item.source.logicalCode, materialFields: item.source.table?.fields ?? {},
             combinedBoundary: Boolean(input.lunaBoundary),
+            dynamicGrid: input.dynamicGrid,
           }), true);
           assertVideoContentAnalysis(observed);
           const boundary = resolveAutomaticVideoBoundary({ durationUs: candidate.media.durationUs,
@@ -1536,6 +1545,10 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
         const speechEntry = boundarySpeechCaches.get(item.source.contentFingerprint) ?? null;
         const speechFailed = errors.some(error => error.bindingId === item.bindingId && error.stage === 'speech');
         const observation = materialProfileObservation(entry, materialProfilePromptKey(item.source), true);
+        const isGridTrial = observation?.analysis.imageLayout === MATERIAL_VISION_GRID_METHOD
+          || factsUseMergedOpeningPolicy(decisionStart?.facts);
+        const allowFormalTail = Boolean(input.reviewBoundaryOnly || isGridTrial
+          || factsUseFormalTailPolicy(decisionStart?.facts));
         const result = await runFormulaLunaBoundary({
           projectId,
           contentFingerprint: item.source.contentFingerprint,
@@ -1553,10 +1566,15 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
           speechEntry,
           speechConfigured: started.speechService.configured,
           speechFailed,
+          allowFormalTail,
+          detectMergedOpeningConflict: isGridTrial,
+          reviewRequestId: input.reviewBoundaryOnly ? started.id : undefined,
           combinedObservation: observation?.analysis.combinedBoundary
             ? {
               analysisId: observation.id,
               boundary: observation.analysis.combinedBoundary,
+              steadyEdges: observation.analysis.steadyEdges,
+              inlineFormalTail: observation.analysis.inlineFormalTail,
               provider: { id: observation.providerId, model: observation.model, executionScope: 'material_analysis' },
             } : undefined,
           stages: input.lunaBoundary?.stages ?? null,
@@ -1649,7 +1667,9 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
         if (result.decision.status === 'failed') final.failed += 1;
         else final.done += 1;
         if (result.reused) final.reused = (final.reused ?? 0) + 1;
-        if (result.decision.facts) {
+        const keepPrior = Boolean(input.reviewBoundaryOnly && result.decision.status !== 'complete'
+          && decisionStart?.facts.status === 'complete');
+        if (result.decision.facts && !keepPrior) {
           const saved = saveFormulaLunaBindingDecision(db, {
             projectId, batchId, collectionId: started.collectionId,
             bindingId: item.bindingId, contentFingerprint: item.source.contentFingerprint,
@@ -1671,6 +1691,11 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
           });
           if (saved) started.bindingDecisions.set(item.bindingId, saved);
         }
+        if (input.reviewBoundaryOnly && result.decision.status !== 'complete' && result.decision.status !== 'failed') {
+          errors.push({ bindingId: item.bindingId, stage: 'review', phase: 'finalize',
+            message: result.decision.pendingReasons.join('；') || '本次复核没有确认新的有效片段' });
+        }
+        if (input.reviewBoundaryOnly && result.decision.status === 'complete') markPreparationDone(item.bindingId);
         if (result.decision.status === 'failed') {
           errors.push({ bindingId: item.bindingId, stage: 'review', phase: 'finalize',
             message: result.decision.facts?.failure?.message ?? '有效片段最终计算失败，请重试' });

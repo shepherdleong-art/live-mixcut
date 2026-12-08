@@ -27,6 +27,8 @@ import { prepareLunaVideo, type LunaPreparedVideo } from './probe.ts';
 const TEMPERATURE = 1;
 const MAX_TOKENS = 8192;
 const MOTION_MAX_GAP_US = 250_000;
+const TAIL_SEEK_MIN_START_US = 5_000_000;
+const TAIL_SEEK_PREROLL_US = 250_000;
 // Bound read-ahead per original. Every request still takes a run-level permit when scheduled.
 const MAX_PENDING_COARSE_WINDOWS = 2;
 
@@ -95,6 +97,7 @@ export interface LunaCoarseStageInput extends LunaPreparedStageInput {
 export interface LunaEndpointStageInput extends LunaPreparedStageInput {
   edge: LunaReviewEdge;
   candidateUs: number;
+  reviewRequestId?: string;
 }
 
 export interface LunaBoundaryStages {
@@ -196,34 +199,68 @@ async function extractFrames(input: {
   filePath: string;
   frames: readonly LunaSelectedFrame[];
   directory: string;
+  tailSeekTimeBase?: string | null;
   signal?: AbortSignal;
 }): Promise<string[]> {
   input.signal?.throwIfAborted();
-  fs.rmSync(input.directory, { recursive: true, force: true });
-  fs.mkdirSync(input.directory, { recursive: true });
   const indexes = [...new Set(input.frames.map(frame => frame.sourceIndex))];
   if (!indexes.length) throw new StageFailure('frame_extraction_failed', 'Luna 阶段没有可抽取的画面');
-  const selection = indexes.map(index => `eq(n,${index})`).join('+');
-  try {
+  const capture = async (selection: string, seek?: { startUs: number; pts: number[]; timeBase: string }) => {
+    fs.rmSync(input.directory, { recursive: true, force: true });
+    fs.mkdirSync(input.directory, { recursive: true });
+    let log = '';
     await runFfmpeg([
+      ...(seek ? ['-xerror', '-copyts', '-seek_timestamp', '1', '-ss', (seek.startUs / 1_000_000).toFixed(6)] : []),
       '-i', input.filePath, '-an',
-      '-vf', `select='${selection}',scale=960:960:force_original_aspect_ratio=decrease`,
+      '-vf', `select='${selection}',scale=960:960:force_original_aspect_ratio=decrease${seek ? ',showinfo' : ''}`,
       '-fps_mode', 'passthrough', '-frames:v', String(indexes.length),
       '-q:v', '4', '-y', path.join(input.directory, 'f%04d.jpg'),
-    ], { timeoutMs: 180_000, signal: input.signal });
+    ], { timeoutMs: 180_000, signal: input.signal,
+      onStderrChunk: seek ? chunk => { log = (log + chunk).slice(-120_000); } : undefined });
+    input.signal?.throwIfAborted();
+    if (seek) {
+      const timeBase = /config in time_base:\s*(\d+\/\d+)/u.exec(log)?.[1];
+      const pts = [...log.matchAll(/\bn:\s*\d+\s+pts:\s*(-?\d+)/gu)].map(match => Number(match[1]));
+      if (timeBase !== seek.timeBase || pts.length !== seek.pts.length
+        || pts.some((value, index) => value !== seek.pts[index])) {
+        throw new Error('Luna 跳转抽帧的时间戳与取证帧不一致');
+      }
+    }
+    const files = fs.readdirSync(input.directory).filter(name => /^f\d{4}\.jpg$/.test(name)).sort()
+      .map(name => path.join(input.directory, name));
+    if (files.length !== indexes.length || files.some(file => fs.statSync(file).size <= 0)) {
+      throw new Error(`Luna 抽帧数量不一致：期望 ${indexes.length}，实际 ${files.length}`);
+    }
+    return files;
+  };
+  const timeBase = input.tailSeekTimeBase;
+  const first = input.frames[0];
+  // Only seek when every selected source timestamp can be recovered from an exact stream tick.
+  if (timeBase && first.timeUs >= TAIL_SEEK_MIN_START_US && first.sourcePtsUs > TAIL_SEEK_PREROLL_US
+    && indexes.length === input.frames.length && /^\d+\/\d+$/u.test(timeBase)) {
+    const [num, den] = timeBase.split('/').map(Number);
+    const usPerTick = num * 1_000_000 / den;
+    const pts = input.frames.map(frame => Math.round(frame.sourcePtsUs / usPerTick));
+    if (Number.isFinite(usPerTick) && usPerTick >= 1 && pts.every((value, index) => Number.isSafeInteger(value)
+      && Math.round(value * usPerTick) === input.frames[index].sourcePtsUs
+      && (index === 0 || value > pts[index - 1]))) {
+      try {
+        return await capture(pts.map(value => `eq(pts,${value})`).join('+'), {
+          startUs: first.sourcePtsUs - TAIL_SEEK_PREROLL_US, pts, timeBase,
+        });
+      } catch (error) {
+        if (isAbort(error)) throw error;
+        input.signal?.throwIfAborted();
+      }
+    }
+  }
+  try {
+    return await capture(indexes.map(index => `eq(n,${index})`).join('+'));
   } catch (error) {
     if (isAbort(error)) throw error;
     throw new StageFailure('frame_extraction_failed',
       `Luna 抽帧失败：${error instanceof Error ? error.message : String(error)}`);
   }
-  input.signal?.throwIfAborted();
-  const files = fs.readdirSync(input.directory).filter(name => /^f\d{4}\.jpg$/.test(name)).sort()
-    .map(name => path.join(input.directory, name));
-  if (files.length !== indexes.length || files.some(file => fs.statSync(file).size <= 0)) {
-    throw new StageFailure('frame_extraction_failed',
-      `Luna 抽帧数量不一致：期望 ${indexes.length}，实际 ${files.length}`);
-  }
-  return files;
 }
 
 function packageImages(frames: readonly LunaSelectedFrame[], files: readonly string[],
@@ -480,11 +517,13 @@ function cacheIdentity(input: {
   logicalCode?: string | null;
   asrEvidenceIdentityJson?: string | null;
   asrCleaningMethod?: string | null;
+  reviewRequestId?: string;
 }): LunaStageCacheIdentity {
   const speechSha256 = input.speechReference ? hash(JSON.stringify(input.speechReference)) : null;
   const promptInputsSha256 = hash(JSON.stringify({
     sourceName: input.sourceName?.trim() || null,
     logicalCode: input.logicalCode?.trim() || null,
+    ...(input.reviewRequestId ? { reviewRequestId: input.reviewRequestId } : {}),
   }));
   const asrEvidenceSha256 = input.speechReference || input.asrEvidenceIdentityJson || input.asrCleaningMethod
     ? hash(JSON.stringify({
@@ -904,6 +943,7 @@ export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): Lun
           imageGroupSizes: imageGroups?.map(group => group.length),
           intervalsUs: intervals,
           candidateUs: input.candidateUs,
+          reviewRequestId: input.reviewRequestId,
           speechReference: input.speechReference,
           sourceName: input.sourceName,
           logicalCode: input.logicalCode,
@@ -927,6 +967,7 @@ export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): Lun
         }
         const files = await extractFrames({
           filePath: input.prepared.source.path, frames: selection.frames, directory, signal: input.signal,
+          tailSeekTimeBase: input.edge === 'tail' ? input.prepared.timing.timeBase : null,
         });
         const images = packageImages(selection.frames, files, input.signal);
         const fileByFrame = new Map(images.map(image => [image.frame.frameId, image.file]));
