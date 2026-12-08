@@ -83,10 +83,10 @@ LUT 转应用级 + 移除 24 个逐版本迁移文件」，剩余的大簇（阶
 
 ### 测试
 
-- `npm test`（全量 `.test.ts`，合并 integration 前）：**153/154 通过**，唯一失败
-  `live-mixcut-material-analysis-ready.test.ts` 单独重跑两次均通过（46s/57s），判定为既有的时序型不稳定用例；
-  全量耗时约 20 分钟。合并 integration 后在分支上复跑了 7 个相关用例（收敛、备份、资产、hw-decode、
-  voice-pipeline、batches、analysis-concurrency）全部通过。
+- `npm test`（全量 `.test.ts`）：**155/155 通过**。
+  第一轮 153/154，唯一失败 `live-mixcut-material-analysis-ready.test.ts` 单独重跑两次均通过（46s/57s），
+  判定为既有的时序型不稳定用例；复跑全量后通过。每轮约 20 分钟。
+  最终再合并 integration（含 t03 实验台）后复跑了收敛、备份、资产、voice-pipeline、batches 五个用例，5/5 通过。
 - `npm run typecheck`：通过（合并后再次通过）。
 - `npm run lint`：0 error，26 warning（均为既有 `no-unused-vars`，本次新增代码已清零）。
 - `npm run build`：成功（Next standalone 产物已生成）。
