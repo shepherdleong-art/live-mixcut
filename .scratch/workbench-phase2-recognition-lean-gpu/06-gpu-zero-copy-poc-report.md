@@ -46,7 +46,7 @@ node experiments/gpu-zero-copy/compare.mjs --current <current.mp4> --gpu <gpu.mp
 
 ## 2. 样本：30.00 s / 750 帧 / 1080×1920 / 25 fps
 
-**工单 04 的冻结基准（1080×1920、30 s、多 4K 段、变速、LUT）目前不存在**（04 仍 `ready-for-agent`，`outputs/verification/` 下没有产物），因此本样本按工单口径**自建**，并在报告里显式标注：
+**工单 04 的冻结基准（1080×1920、30 s、多 4K 段、变速、LUT）在本次开工时不存在**（04 当时仍 `ready-for-agent`，`outputs/verification/` 下没有产物），因此本样本按工单口径**自建**。开工后 04 落地并随 `integration/phase2-recognition-lean-gpu` 合入，其 `baseline/contract.json` 的输出口径与本样本完全一致（1080×1920 / 25 fps / 0.8 s 片头 / 29.2 s 正文 / 750 帧），但只用了 **4 段原片 + 3 个便签 cue**；本样本更重（**10 段、6 段 4K、9 个 cue**），用于压 4K 解码与多路叠加。两者都以 `manifest.json` 驱动，换样本只需换清单。
 
 - 真实来源**取自工单 04 的冻结编排** `outputVersion 6460b2fe-6048-4e4a-bd31-5af8b444463b` 的 4 段原片（`h-40`/`h-180`/`h-181`/`h-124`，H 盘 `XM1A_高清\后期`，1080×1920 与 1440×2560，无旋转），外加 `G:\2026\20260207-PS289-强尼\素材` 的 6 段 **4K HEVC 3840×2160 59.97 fps**（该目录 128 条真实实拍，是笔记实测用的同一批）。
 - 包装/字幕/封面语义**取自同一份冻结编排**：模板 `overlay-minimal`、`varsOverrides`、9 个便签 cue 文案（重排到 30 s 时间轴），字幕 16 句由编排原有 12 句拆句得到（不改字）。
