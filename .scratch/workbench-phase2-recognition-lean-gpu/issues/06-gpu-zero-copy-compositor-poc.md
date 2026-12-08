@@ -52,3 +52,17 @@ Blocked by: 03, 05
 - [ ] 质量「与现行等价」：**未通过**（PSNR 30.7 dB / 最差帧 17.3，scaler 实现差异未收敛）
 
 **结论：暂缓接入。** 适用硬件 = 有 NVENC 的 NVIDIA 卡 + 生产 `ffmpeg-static` 6.1.1（自带 `scale_cuda`/`overlay_cuda`/`hwupload_cuda`/`hwdownload`，**不必换系统 FFmpeg**）；显存需求 12 GB 是本样本的下限，2 路并发大概率 OOM。回退路径三级：`NVDEC+GPU 合成` → `CPU 解码+GPU 合成` → `CPU 全链`。只有用户看过报告并同意、且速度判据改判（例如热路径 ≤30 s）与 scaler 差异收敛后，才建议解锁 07；07 的范围建议缩为「预烘动效 + GPU 叠加，4K 段 CPU 解码」。
+
+### 2026-12-08 · 用户决定与副产物跟进
+
+用户看完报告后决定：**07 不解锁、GPU 不接入**；只做「预烘动效」这一项纯 CPU 改动；同时要求把上面提到的 0.8 秒音画偏移查清并修掉。
+
+**0.8 秒音画偏移：已核实为真实缺陷并修复（提交 `d157900`）。**
+
+- 根因：`adelay` 插入的片头静音帧 PTS 为 NOPTS，而旧的非公式链把 `asetpts=PTS-STARTPTS` 放在 `atrim` 之后；该滤镜对 NOPTS 帧无法做「本帧 PTS − 首帧 PTS」，整段片头静音被丢弃。
+- 触发条件（本机实测定位）：**非公式路径**（`formulaAudio` 为空，即统一配音／静音占位）**且上游带非零起始 PTS**。最现实场景是配乐为 MP3——encoder delay 让 `start_time≈0.023 s`。WAV 配乐不触发；有 MP3 配乐时非公式链音轨只剩正文长度（30 s 成片只剩 29.2 s），全片音画不同步。公式路径（原声＋配音）一直正确，不受影响。
+- 影响面：**声音方式为「统一配音」或有配乐的静音占位成片**，命中概率取决于配乐文件格式。
+- 修复：两条路径统一为 `adelay → asetpts=N/SR/TB → apad → atrim`，抽成纯函数 `buildBatchIntroDelayFilter`（`lib/live-mixcut/batch-renderer.ts`）。非公式路径不引入混音软限幅，响度行为不变。
+- 证据：新增 `scripts/live-mixcut-audio-intro-sync.test.ts`，用真实 FFmpeg 跑 MP3 配乐断言片头保留 1.800 s，并在同用例内置修复前反例（必须复现丢 0.8 s，否则报错提示触发条件已变）。音频相关 4 个既有用例全部通过。
+
+**预烘动效**：另在 `fix/packaging-fade-prebake` 分支实施与实测，结果见该分支提交说明。
