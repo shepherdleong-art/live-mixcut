@@ -101,6 +101,7 @@ export async function chatCompletion(
         responseModel: streamed.responseModel,
         httpStatus: response.status,
         requestId: response.headers.get('x-request-id') ?? streamed.responseId,
+        finishReason: null,
       });
       if (!streamed.text.trim()) throw new Error(`${config.name} (anthropic-messages) 返回了空响应`);
       return streamed.text;
@@ -116,6 +117,7 @@ export async function chatCompletion(
       responseModel: typeof data.model === 'string' ? data.model : null,
       httpStatus: response.status,
       requestId: response.headers.get('x-request-id') ?? data.id ?? null,
+      finishReason: null,
     });
     const rawText = typeof data.content === 'string'
       ? data.content

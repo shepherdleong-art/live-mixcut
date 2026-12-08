@@ -32,8 +32,13 @@ export function resolvePackagingNode(): string {
 }
 
 /**
- * 包装管线目录（含 package-video.mjs / templates / runtime / node_modules）。
+ * 包装管线目录（含 package.json / templates / runtime / node_modules / fonts）。
  * 免安装版在应用根目录（standalone 进程 cwd 是 .next/standalone，不能直接用 cwd）。
+ *
+ * 锚点必须是「任何合法安装都一定存在且不会随渲染实现变化」的文件：`package.json`。
+ * 历史实现用 `package-video.mjs`（HyperFrames 全片 CLI），该脚本已随废弃包装管线删除；
+ * 继续用它会让本函数在删除后静默落到 `candidates[0]`（不报错，只是指向错误目录），
+ * 随后才由 `resolvePackagingTemplateDir` 抛出难定位的 packaging_template_missing。
  */
 export function resolvePackagingDir(): string {
   if (process.env.CREATIVE_STUDIO_PACKAGING_DIR) return process.env.CREATIVE_STUDIO_PACKAGING_DIR;
@@ -42,8 +47,58 @@ export function resolvePackagingDir(): string {
     path.join(process.cwd(), 'packaging'),
     path.join(process.cwd(), '..', '..', 'packaging'),
   ];
-  for (const candidate of candidates) if (fs.existsSync(path.join(candidate, 'package-video.mjs'))) return candidate;
+  for (const candidate of candidates) if (fs.existsSync(path.join(candidate, 'package.json'))) return candidate;
   return candidates[0];
+}
+
+/**
+ * 常驻截图浏览器（chrome-headless-shell）可执行文件。
+ * `HYPERFRAMES_BROWSER_PATH` 是历史遗留变量名（HyperFrames 依赖删除后仍然有效），
+ * 保留是为了不打断既有部署脚本；新配置请优先用 `CREATIVE_STUDIO_PACKAGING_DIR`。
+ */
+export function packagingBrowserExecutable(packagingDir: string = resolvePackagingDir()): string {
+  if (process.env.HYPERFRAMES_BROWSER_PATH) return process.env.HYPERFRAMES_BROWSER_PATH;
+  const name = process.platform === 'win32' ? 'chrome-headless-shell.exe' : 'chrome-headless-shell';
+  return path.join(packagingDir, 'runtime', 'chrome-headless-shell', name);
+}
+
+function listFilesRecursively(directory: string): string[] {
+  if (!fs.existsSync(directory)) return [];
+  const files: string[] = [];
+  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    const target = path.join(directory, entry.name);
+    if (entry.isDirectory()) files.push(...listFilesRecursively(target));
+    else if (entry.isFile()) files.push(target);
+  }
+  return files.sort();
+}
+
+/**
+ * 一套模板真正参与截图渲染的静态资源清单。
+ *
+ * 这是「执行检查」与「正式导出」共用的唯一清单：检查的就是要用的，多一个文件会让
+ * `recheck()` 在无关文件被 mtime 触碰时误报「检查期间制作输入已改变」。
+ * 覆盖：模板 `index.html`（会被 prepareWorkDir 重写，但语义是内容指纹不变）、
+ * 模板本地 `gsap.min.js`（时间线依赖）、可选 `palette.json`（poster 吸色）、
+ * `assets/**`（贴图/纸胶带/便签）、以及常驻浏览器可执行文件。
+ */
+export function packagingRenderAssetFiles(packagingDir: string, template?: string): string[] {
+  const dir = resolvePackagingTemplateDir(packagingDir, template);
+  const files = [
+    path.join(dir, 'index.html'),
+    path.join(dir, 'gsap.min.js'),
+    ...(fs.existsSync(path.join(dir, 'palette.json')) ? [path.join(dir, 'palette.json')] : []),
+    ...listFilesRecursively(path.join(dir, 'assets')),
+    packagingBrowserExecutable(packagingDir),
+  ];
+  // 缺资源必须以可操作的原因暴露在「执行检查」，而不是滑到渲染期才 ENOENT。
+  for (const file of files) {
+    if (!fs.existsSync(file)) {
+      throw new PackagingError('packaging_runtime_missing',
+        `包装运行资源缺失：${path.relative(packagingDir, file)}，请重新运行 npm run setup:packaging`, 409);
+    }
+  }
+  return files;
 }
 
 export function resolvePackagingTemplateDir(packagingDir: string, template?: string): string {
@@ -120,7 +175,7 @@ export function runPackagingPipeline(input: {
       cwd: input.packagingDir,
       env: { ...process.env,
         // The packaging script otherwise falls back to its own old ffprobe-static.
-        // Pass the selected tools so nested HyperFrames probes match app diagnostics.
+        // 把选定的媒体工具透传给包装子进程，保证嵌套探针与应用诊断同源。
         CREATIVE_STUDIO_FFMPEG: resolveFfmpegPath(), CREATIVE_STUDIO_FFPROBE: resolveFfprobePath(),
         CREATIVE_STUDIO_PACKAGING_WORK_ROOT: path.join(dataRoot(), 'storage', 'packaging', 'renders'), CREATIVE_STUDIO_PACKAGING_USER_FONTS: path.join(dataRoot(), 'storage', 'packaging', 'fonts') },
       windowsHide: true,

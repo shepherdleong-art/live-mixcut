@@ -48,9 +48,13 @@ for (const name of forbidden) assert(!fs.existsSync(path.join(payload, name)), `
 for (const name of ['app', 'components', 'lib', 'packaging', 'node_modules']) {
   assert(!fs.existsSync(path.join(relocation, name)), `No source/package sibling fallback may be added: ${name}`);
 }
-const required = ['server.js', 'runtime/server-entry.js', '.next/BUILD_ID', 'packaging/package-video.mjs',
-  'packaging/fonts/FZLTKHJW.TTF', 'packaging/templates/overlay-minimal/index.html',
-  'packaging/runtime/chrome-headless-shell/chrome-headless-shell', 'packaging/node_modules/hyperframes/package.json'];
+// 工单 04 之后：废弃包装管线（package-video.mjs / HyperFrames）已删除，
+// 便携负载改由「puppeteer-core + 四套现行模板 + 常驻浏览器」组成。
+const required = ['server.js', 'runtime/server-entry.js', '.next/BUILD_ID',
+  'packaging/film-runtime.json', 'packaging/fonts/FZLTKHJW.TTF',
+  'packaging/templates/overlay-minimal/index.html',
+  'packaging/runtime/chrome-headless-shell/chrome-headless-shell',
+  'packaging/node_modules/puppeteer-core/package.json'];
 for (const relative of required) assert(fs.statSync(path.join(payload, relative)).isFile(), relative);
 const sha = relative => createHash('sha256').update(fs.readFileSync(path.join(payload, relative))).digest('hex');
 const head = spawnSync('git', ['-C', sourceBuildRoot, 'rev-parse', 'HEAD'], { encoding: 'utf8' });
@@ -61,7 +65,7 @@ const audit = {
   fileCount: files.length, links, externalLinks, credentialPaths, forbiddenRootsAbsent: forbidden,
   buildId: fs.readFileSync(path.join(payload, '.next/BUILD_ID'), 'utf8').trim(),
   buildStamp: JSON.parse(fs.readFileSync(path.join(payload, '.build-stamp'), 'utf8')),
-  fingerprints: Object.fromEntries(['server.js', 'runtime/server-entry.js', 'packaging/package-video.mjs', 'packaging/film-runtime.json'].map(relative => [relative, sha(relative)])),
+  fingerprints: Object.fromEntries(['server.js', 'runtime/server-entry.js', 'packaging/film-runtime.json'].map(relative => [relative, sha(relative)])),
   tracedSourceDirectories: ['app', 'components', 'lib'].filter(name => fs.existsSync(path.join(payload, name))),
   tracedSourceNote: 'These directories were already present in the built Next payload; no checkout source folders were added.',
   machine: { platform: os.platform(), arch: os.arch(), node: process.version },

@@ -1,0 +1,324 @@
+{
+  "schema": "packaging-export-baseline/2",
+  "label": "baseline",
+  "createdAt": "2026-12-08T11:04:13.925Z",
+  "host": {
+    "platform": "win32 x64",
+    "node": "v22.22.3",
+    "cpu": "12th Gen Intel(R) Core(TM) i7-12700KF",
+    "logicalCpus": 20,
+    "memoryGiB": 63.8,
+    "gpu": "unrecorded"
+  },
+  "output": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 25,
+    "preset": "9x16",
+    "introDurationUs": 800000,
+    "bodyDurationUs": 29200000,
+    "totalDurationUs": 30000000,
+    "expectedFrames": 750
+  },
+  "encoding": {
+    "videoCodec": "h264",
+    "pixelFormat": "yuv420p",
+    "audioCodec": "aac",
+    "audioSampleRate": 48000,
+    "audioChannels": 2,
+    "encoderPolicy": "lib/media-core/export-video-encoder.ts（NVENC→QSV→AMF→libx264 回退）",
+    "softwareEncoder": "libx264 single-pass；无透明 WebM/VP9、无二次 H.264 编码"
+  },
+  "audio": {
+    "targetLufs": -16,
+    "toleranceLufs": 2,
+    "mode": "原片原声（多段 atempo 变速）→ 固定 volume 增益 + afade 首尾；渲染期不做 loudnorm"
+  },
+  "lut": {
+    "runtimePath": "C:\\Users\\12089\\AppData\\Local\\Temp\\pui-kin-t04-baseline\\baseline-warm.cube",
+    "archivePath": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t04\\outputs\\verification\\04-packaging-export-baseline\\frozen\\lut\\baseline-warm.cube",
+    "sha256": "5e0686f3bc41d305f14c54deef5ff44b3ed39df6e67ca160098735ccd53d298b",
+    "filter": "lut3d"
+  },
+  "sources": [
+    {
+      "slot": "clip-1",
+      "absolutePath": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\286b8c82-b4b2-4261-ab16-789b8c9e4c1f\\3d8ef2d665477fd6da3867de058fb94d4ea77855fd9ac14d68109c6e1c4144e2.mp4",
+      "relativeToMediaRoot": "286b8c82-b4b2-4261-ab16-789b8c9e4c1f/3d8ef2d665477fd6da3867de058fb94d4ea77855fd9ac14d68109c6e1c4144e2.mp4",
+      "sizeBytes": 69636044,
+      "mtimeMs": 1795590872084,
+      "sha256": "3d8ef2d665477fd6da3867de058fb94d4ea77855fd9ac14d68109c6e1c4144e2",
+      "probe": {
+        "width": 2160,
+        "height": 3840,
+        "codedWidth": 3840,
+        "codedHeight": 2160,
+        "rotation": 90,
+        "fps": 60,
+        "videoCodec": "hevc",
+        "pixelFormat": "yuvj420p",
+        "hasAudio": true,
+        "audioSampleRate": 44100,
+        "durationUs": 16879796
+      }
+    },
+    {
+      "slot": "clip-2",
+      "absolutePath": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6a7a29bb-3e1f-47fc-96c3-5543e474f7d4\\046e8892360be531915ec4be9811f57a48bb38832178ccc8aca2bf667b6bb0d1.mp4",
+      "relativeToMediaRoot": "6a7a29bb-3e1f-47fc-96c3-5543e474f7d4/046e8892360be531915ec4be9811f57a48bb38832178ccc8aca2bf667b6bb0d1.mp4",
+      "sizeBytes": 7663823,
+      "mtimeMs": 1794622187876,
+      "sha256": "046e8892360be531915ec4be9811f57a48bb38832178ccc8aca2bf667b6bb0d1",
+      "probe": {
+        "width": 2160,
+        "height": 3840,
+        "codedWidth": 2160,
+        "codedHeight": 3840,
+        "rotation": 0,
+        "fps": 50,
+        "videoCodec": "h264",
+        "pixelFormat": "yuv420p",
+        "hasAudio": true,
+        "audioSampleRate": 48000,
+        "durationUs": 12000000
+      }
+    },
+    {
+      "slot": "clip-3",
+      "absolutePath": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6a7a29bb-3e1f-47fc-96c3-5543e474f7d4\\069552b3a02a4cb18b0a0a67350c97f0028eef4e18d578504cbda92d93f4b7c9.mp4",
+      "relativeToMediaRoot": "6a7a29bb-3e1f-47fc-96c3-5543e474f7d4/069552b3a02a4cb18b0a0a67350c97f0028eef4e18d578504cbda92d93f4b7c9.mp4",
+      "sizeBytes": 8305968,
+      "mtimeMs": 1794622198057,
+      "sha256": "069552b3a02a4cb18b0a0a67350c97f0028eef4e18d578504cbda92d93f4b7c9",
+      "probe": {
+        "width": 2160,
+        "height": 3840,
+        "codedWidth": 2160,
+        "codedHeight": 3840,
+        "rotation": 0,
+        "fps": 50,
+        "videoCodec": "h264",
+        "pixelFormat": "yuv420p",
+        "hasAudio": true,
+        "audioSampleRate": 48000,
+        "durationUs": 12960000
+      }
+    },
+    {
+      "slot": "clip-4",
+      "absolutePath": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6a7a29bb-3e1f-47fc-96c3-5543e474f7d4\\07b7a4522feb776fbb66ba6bcb7352d8487c7af4874083bbdad1e54b8f4d9854.mp4",
+      "relativeToMediaRoot": "6a7a29bb-3e1f-47fc-96c3-5543e474f7d4/07b7a4522feb776fbb66ba6bcb7352d8487c7af4874083bbdad1e54b8f4d9854.mp4",
+      "sizeBytes": 20405556,
+      "mtimeMs": 1794622185125,
+      "sha256": "07b7a4522feb776fbb66ba6bcb7352d8487c7af4874083bbdad1e54b8f4d9854",
+      "probe": {
+        "width": 2160,
+        "height": 3840,
+        "codedWidth": 2160,
+        "codedHeight": 3840,
+        "rotation": 0,
+        "fps": 50,
+        "videoCodec": "h264",
+        "pixelFormat": "yuv420p",
+        "hasAudio": true,
+        "audioSampleRate": 48000,
+        "durationUs": 32160000
+      }
+    }
+  ],
+  "clips": [
+    {
+      "slot": "clip-1",
+      "sourcePath": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\286b8c82-b4b2-4261-ab16-789b8c9e4c1f\\3d8ef2d665477fd6da3867de058fb94d4ea77855fd9ac14d68109c6e1c4144e2.mp4",
+      "sourceStartUs": 3000000,
+      "sourceEndUs": 10500000,
+      "playbackRate": 1,
+      "timelineStartUs": 0,
+      "timelineEndUs": 7500000
+    },
+    {
+      "slot": "clip-2",
+      "sourcePath": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6a7a29bb-3e1f-47fc-96c3-5543e474f7d4\\046e8892360be531915ec4be9811f57a48bb38832178ccc8aca2bf667b6bb0d1.mp4",
+      "sourceStartUs": 2000000,
+      "sourceEndUs": 6500000,
+      "playbackRate": 1.25,
+      "timelineStartUs": 7500000,
+      "timelineEndUs": 11100000
+    },
+    {
+      "slot": "clip-3",
+      "sourcePath": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6a7a29bb-3e1f-47fc-96c3-5543e474f7d4\\069552b3a02a4cb18b0a0a67350c97f0028eef4e18d578504cbda92d93f4b7c9.mp4",
+      "sourceStartUs": 1000000,
+      "sourceEndUs": 8000000,
+      "playbackRate": 0.8,
+      "timelineStartUs": 11100000,
+      "timelineEndUs": 19850000
+    },
+    {
+      "slot": "clip-4",
+      "sourcePath": "I:\\LiveMixcutData\\storage\\live-mixcut\\media\\6a7a29bb-3e1f-47fc-96c3-5543e474f7d4\\07b7a4522feb776fbb66ba6bcb7352d8487c7af4874083bbdad1e54b8f4d9854.mp4",
+      "sourceStartUs": 1000000,
+      "sourceEndUs": 10350000,
+      "playbackRate": 1,
+      "timelineStartUs": 19850000,
+      "timelineEndUs": 29200000
+    }
+  ],
+  "subtitles": [
+    {
+      "id": "subtitle:baseline:1",
+      "sourceSegmentId": "subtitle:baseline:1",
+      "text": "实木餐边柜 客厅收纳新选择",
+      "startUs": 0,
+      "endUs": 1600000
+    },
+    {
+      "id": "subtitle:baseline:2",
+      "sourceSegmentId": "subtitle:baseline:2",
+      "text": "加厚板材 承重更稳",
+      "startUs": 1780000,
+      "endUs": 3380000
+    },
+    {
+      "id": "subtitle:baseline:3",
+      "sourceSegmentId": "subtitle:baseline:3",
+      "text": "大容量分区 收纳更省心",
+      "startUs": 3560000,
+      "endUs": 5160000
+    },
+    {
+      "id": "subtitle:baseline:4",
+      "sourceSegmentId": "subtitle:baseline:4",
+      "text": "静音滑轨 一推到底",
+      "startUs": 5340000,
+      "endUs": 6940000
+    },
+    {
+      "id": "subtitle:baseline:5",
+      "sourceSegmentId": "subtitle:baseline:5",
+      "text": "圆角打磨 家有孩童更安心",
+      "startUs": 7120000,
+      "endUs": 8720000
+    },
+    {
+      "id": "subtitle:baseline:6",
+      "sourceSegmentId": "subtitle:baseline:6",
+      "text": "环保饰面 无异味",
+      "startUs": 8900000,
+      "endUs": 10500000
+    },
+    {
+      "id": "subtitle:baseline:7",
+      "sourceSegmentId": "subtitle:baseline:7",
+      "text": "五金的每一个细节都经得起推敲",
+      "startUs": 10680000,
+      "endUs": 12280000
+    },
+    {
+      "id": "subtitle:baseline:8",
+      "sourceSegmentId": "subtitle:baseline:8",
+      "text": "抽屉可完全拉出",
+      "startUs": 12460000,
+      "endUs": 14060000
+    },
+    {
+      "id": "subtitle:baseline:9",
+      "sourceSegmentId": "subtitle:baseline:9",
+      "text": "层板高度自由调节",
+      "startUs": 14240000,
+      "endUs": 15840000
+    },
+    {
+      "id": "subtitle:baseline:10",
+      "sourceSegmentId": "subtitle:baseline:10",
+      "text": "背板走线孔 路由器藏得住",
+      "startUs": 16020000,
+      "endUs": 17620000
+    },
+    {
+      "id": "subtitle:baseline:11",
+      "sourceSegmentId": "subtitle:baseline:11",
+      "text": "柜脚可调 地面不平也稳",
+      "startUs": 17800000,
+      "endUs": 19400000
+    },
+    {
+      "id": "subtitle:baseline:12",
+      "sourceSegmentId": "subtitle:baseline:12",
+      "text": "原木纹理 每一块都不同",
+      "startUs": 19580000,
+      "endUs": 21180000
+    },
+    {
+      "id": "subtitle:baseline:13",
+      "sourceSegmentId": "subtitle:baseline:13",
+      "text": "上门安装 当天可用",
+      "startUs": 21360000,
+      "endUs": 22960000
+    },
+    {
+      "id": "subtitle:baseline:14",
+      "sourceSegmentId": "subtitle:baseline:14",
+      "text": "三种尺寸 适配不同户型",
+      "startUs": 23140000,
+      "endUs": 24740000
+    },
+    {
+      "id": "subtitle:baseline:15",
+      "sourceSegmentId": "subtitle:baseline:15",
+      "text": "浅胡桃与奶白双色可选",
+      "startUs": 24920000,
+      "endUs": 26520000
+    },
+    {
+      "id": "subtitle:baseline:16",
+      "sourceSegmentId": "subtitle:baseline:16",
+      "text": "点击下方链接查看详情",
+      "startUs": 26700000,
+      "endUs": 28300000
+    }
+  ],
+  "packaging": {
+    "enabled": true,
+    "template": "overlay-poster",
+    "coverFadeSec": 0.18,
+    "cueFadeSec": 0.3,
+    "pointCues": [
+      {
+        "id": "p_baseline_1",
+        "text": "环保实木",
+        "startSec": 4.2,
+        "endSec": 6.2
+      },
+      {
+        "id": "p_baseline_2",
+        "text": "大容量收纳",
+        "startSec": 12.4,
+        "endSec": 14.4
+      },
+      {
+        "id": "p_baseline_3",
+        "text": "灵活分区",
+        "startSec": 22.6,
+        "endSec": 24.6
+      }
+    ],
+    "fonts": {
+      "point": "baseline-point.ttf",
+      "subtitle": "baseline-subtitle.ttf",
+      "title": "baseline-title.ttf"
+    },
+    "varsOverrides": {
+      "title": "实木餐边柜",
+      "subtitle": "客厅收纳新选择",
+      "point1": "环保实木",
+      "point2": "大容量收纳",
+      "point3": "灵活分区"
+    }
+  },
+  "templates": [
+    "overlay-poster"
+  ],
+  "mediaRoot": "I:\\LiveMixcutData\\storage\\live-mixcut\\media",
+  "isolatedDataRoot": "C:\\Users\\12089\\AppData\\Local\\Temp\\pui-kin-t04-baseline\\data-root"
+}

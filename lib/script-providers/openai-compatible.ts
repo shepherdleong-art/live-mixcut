@@ -19,16 +19,35 @@ import { safeProviderErrorHint } from './error-diagnostics.ts';
 const DEFAULT_CHAT_TIMEOUT_MS = 120_000;
 
 /**
- * 只接受默认 temperature 的模型：公司网关推理模型 GPT-5-6-Luna-Standard 显式传其他值
+ * 只接受默认 temperature 的模型：公司网关推理模型（如 GPT-5-6-Luna-Standard）显式传其他值
  * 会被上游 400 拒绝，固定 temperature=1 功能才正常。已知模型名直接强制；
  * 其他模型首次命中 400 特征错误后记入进程内名单（`${baseUrl}|${model}`），
  * 之后调用同样固定 temperature=1，避免每次都先挨一次 400。
  */
 const defaultTemperatureOnlyModels = new Set<string>();
 
+/**
+ * 上游明确拒绝 `response_format` 的模型：首次 400 后移除该字段重试一次，
+ * 并按 `${baseUrl}|${model}` 记入进程内名单，后续调用首请求就不再发送，
+ * 避免每次业务请求都先挨一次 400。与 temperature 降级可级联，各自最多重试一次。
+ */
+const responseFormatRejectedModels = new Set<string>();
+
 /** 已知只接受默认 temperature 的模型名（前缀匹配，覆盖 GPT-5-6-Luna 各变体）。 */
 function isDefaultTemperatureOnlyModel(model: string): boolean {
   return /^GPT-5-6-Luna/i.test(model);
+}
+
+/** 400 文本是否在说「temperature 不支持的取值」——只匹配参数名 + 拒绝措辞，避免误重试。 */
+function isTemperatureRejection(errText: string): boolean {
+  return /temperature/i.test(errText)
+    && /does not support|unsupported(?: value| parameter)?|not supported|invalid value/i.test(errText);
+}
+
+/** 400 文本是否在说「response_format 不被支持」——同样要求参数名 + 拒绝措辞同时命中。 */
+function isResponseFormatRejection(errText: string): boolean {
+  return /response[\s_-]?format|json_object|json mode/i.test(errText)
+    && /does not support|unsupported|not supported|invalid|unrecognized|unknown|not permitted|not allowed/i.test(errText);
 }
 
 // ── Low-level chat completion ──
@@ -82,6 +101,8 @@ export interface ChatResponseMetadata {
   responseModel: string | null;
   httpStatus: number | null;
   requestId: string | null;
+  /** OpenAI 兼容响应的 choices[0].finish_reason；`length` 表示输出被 max_tokens 截断。 */
+  finishReason: string | null;
 }
 
 /** Normalizes a (trailing-slash-stripped) base URL to the /chat/completions endpoint. */
@@ -133,7 +154,8 @@ export async function chatCompletion(
     body.temperature = options.temperature ?? 0.7;
   }
 
-  if (options.responseFormat === 'json_object') {
+  // 记忆命中时首请求就不发送 response_format，避免每次业务调用都先挨一次 400。
+  if (options.responseFormat === 'json_object' && !responseFormatRejectedModels.has(modelKey)) {
     body.response_format = { type: 'json_object' };
   }
   const streaming = Boolean(options.stream || options.onTextDelta || options.onReasoningDelta);
@@ -149,9 +171,10 @@ export async function chatCompletion(
     timeoutMessage: (timeoutMs) => `${config.name} (openai-compatible) 请求超时（${timeoutMs}ms）`,
   });
   try {
-    // 部分公司网关模型（如推理型 GPT-5-6-Luna-Standard）只接受默认 temperature=1，
-    // 显式传其他值会被上游 400 拒绝。命中该特征错误时改传 temperature=1 重试一次，
-    // 并记入进程内名单，后续调用直接固定 temperature=1。
+    // 部分公司网关推理模型（如推理型 GPT-5-6-Luna-Standard）只接受默认 temperature=1，
+    // 显式传其他值会被上游 400 拒绝；另一些网关会 400 拒绝 response_format。
+    // 两者各按「移除/固定该参数后重试一次」降级，并按 `${baseUrl}|${model}` 记忆，
+    // 后续调用首请求直接使用兼容参数。两项可连续命中，但每项最多重试一次。
     const serializedPrompt = JSON.stringify(body.messages);
     const send = async (requestBody: Record<string, unknown>) => {
       const usageAttempt = runtime
@@ -169,28 +192,43 @@ export async function chatCompletion(
       return { response, usageAttempt };
     };
 
-    const firstResponse = await send(body);
-    let res = firstResponse.response;
-    let usageAttempt = firstResponse.usageAttempt;
-    if (!res.ok) {
-      let errText = await res.text();
-      const temperatureRejected = res.status === 400
-        && 'temperature' in body
-        && /temperature/i.test(errText)
-        && /does not support|unsupported value|not supported/i.test(errText);
-      if (temperatureRejected) {
+    let requestBody: Record<string, unknown> = { ...body };
+    let { response: res, usageAttempt } = await send(requestBody);
+    // 响应体只能消费一次：拿到非 2xx 立刻读成文本，后续所有判定都复用这一份。
+    let errText = '';
+    let temperatureRetried = false;
+    let responseFormatRetried = false;
+
+    while (!res.ok) {
+      errText = await res.text();
+      const rejection = res.status === 400
+        ? (!temperatureRetried && 'temperature' in requestBody && isTemperatureRejection(errText)
+          ? 'temperature'
+          : !responseFormatRetried && 'response_format' in requestBody && isResponseFormatRejection(errText)
+            ? 'response_format'
+            : null)
+        : null;
+      if (!rejection) break;
+      if (rejection === 'temperature') {
+        temperatureRetried = true;
         defaultTemperatureOnlyModels.add(modelKey);
-        const fallbackBody = { ...body, temperature: 1 };
-        const fallbackResponse = await send(fallbackBody);
-        res = fallbackResponse.response;
-        usageAttempt = fallbackResponse.usageAttempt;
+        requestBody = { ...requestBody, temperature: 1 };
+      } else {
+        responseFormatRetried = true;
+        responseFormatRejectedModels.add(modelKey);
+        requestBody = Object.fromEntries(
+          Object.entries(requestBody).filter(([key]) => key !== 'response_format'),
+        );
       }
-      if (!res.ok) {
-        if (temperatureRejected) errText = await res.text();
-        // Only local diagnostic labels may enter persisted errors, never the
-        // upstream body (which can echo prompts, credentials or signed URLs).
-        throw new Error(`${config.name} (openai-compatible) 请求失败（HTTP ${res.status}）：${safeProviderErrorHint(errText)}`);
-      }
+      ({ response: res, usageAttempt } = await send(requestBody));
+      errText = '';
+    }
+
+    if (!res.ok) {
+      if (!errText) errText = await res.text();
+      // Only local diagnostic labels may enter persisted errors, never the
+      // upstream body (which can echo prompts, credentials or signed URLs).
+      throw new Error(`${config.name} (openai-compatible) 请求失败（HTTP ${res.status}）：${safeProviderErrorHint(errText)}`);
     }
 
     if (streaming) {
@@ -204,6 +242,7 @@ export async function chatCompletion(
         responseModel: streamed.responseModel,
         httpStatus: res.status,
         requestId: res.headers.get('x-request-id') ?? streamed.responseId,
+        finishReason: streamed.finishReason,
       });
       finishLlmUsageCall(usageAttempt, {
         usage: streamed.usage,
@@ -211,13 +250,18 @@ export async function chatCompletion(
         rawOutput: streamed.text,
         hasImages: Boolean(options.images?.length),
       });
-      if (!streamed.text.trim()) throw new Error(`${config.name} 返回了空响应`);
+      if (!streamed.text.trim()) {
+        throw new Error(reasoningOnlyMessage(config.name, streamed.reasoning) ?? `${config.name} 返回了空响应`);
+      }
       return streamed.text;
     }
 
     const rawResponse = await res.text();
     let data: {
-      choices?: Array<{ message?: { content?: string } }>;
+      choices?: Array<{
+        message?: { content?: string; reasoning_content?: string };
+        finish_reason?: string | null;
+      }>;
       usage?: unknown;
       model?: unknown;
       id?: unknown;
@@ -235,9 +279,12 @@ export async function chatCompletion(
       });
       throw new Error(`${config.name} 返回了无效响应 JSON`);
     }
-    const rawText = typeof data.choices?.[0]?.message?.content === 'string'
-      ? data.choices[0].message.content
-      : '';
+    const message = data.choices?.[0]?.message;
+    // 正文优先取 message.content；reasoning_content 只用于诊断，绝不顶替正文解析。
+    const rawText = typeof message?.content === 'string' ? message.content : '';
+    const reasoningText = typeof message?.reasoning_content === 'string' ? message.reasoning_content : '';
+    const finishReason = typeof data.choices?.[0]?.finish_reason === 'string'
+      ? data.choices[0].finish_reason : null;
     finishLlmUsageCall(usageAttempt, {
       usage: data.usage,
       serializedPrompt,
@@ -250,14 +297,24 @@ export async function chatCompletion(
       httpStatus: res.status,
       requestId: res.headers.get('x-request-id')
         ?? (typeof data.id === 'string' ? data.id : null),
+      finishReason,
     });
-    if (!rawText.trim()) throw new Error(`${config.name} 返回了空响应`);
+    if (!rawText.trim()) {
+      throw new Error(reasoningOnlyMessage(config.name, reasoningText) ?? `${config.name} 返回了空响应`);
+    }
     return rawText;
   } catch (error) {
     return requestControl.rethrow(error);
   } finally {
     requestControl.dispose();
   }
+}
+
+/** 只有推理内容、没有正文时的明确诊断；正文非空时返回 null。 */
+function reasoningOnlyMessage(providerName: string, reasoning: string): string | null {
+  if (!reasoning.trim()) return null;
+  return `${providerName} 只返回了推理内容（reasoning_content，${reasoning.length} 字），正文为空。`
+    + '该模型可能需要关闭推理或提高最大输出 Token；请不要把它当空包盲目重试。';
 }
 
 async function readStreamingChatResponse(
@@ -267,12 +324,20 @@ async function readStreamingChatResponse(
     onTextDelta?: (accumulated: string) => void;
     onReasoningDelta?: (accumulated: string) => void;
   },
-): Promise<{ text: string; usage: unknown; responseModel: string | null; responseId: string | null }> {
+): Promise<{
+  text: string;
+  reasoning: string;
+  usage: unknown;
+  responseModel: string | null;
+  responseId: string | null;
+  finishReason: string | null;
+}> {
   let text = '';
   let reasoning = '';
   let usage: unknown;
   let responseModel: string | null = null;
   let responseId: string | null = null;
+  let finishReason: string | null = null;
   await readSseStream(body, signal, {
     onLine(payload) {
       let event: Record<string, unknown>;
@@ -284,9 +349,12 @@ async function readStreamingChatResponse(
       const choices = Array.isArray(event.choices) ? event.choices : [];
       if (typeof event.model === 'string') responseModel = event.model;
       if (typeof event.id === 'string') responseId = event.id;
-      const delta = choices[0] && typeof choices[0] === 'object'
-        ? (choices[0] as { delta?: Record<string, unknown> }).delta
+      const choice = choices[0] && typeof choices[0] === 'object'
+        ? (choices[0] as { delta?: Record<string, unknown>; finish_reason?: unknown })
         : undefined;
+      // 兼容网关通常在 delta 为空的最后一条事件里给 finish_reason，必须单独捕获。
+      if (typeof choice?.finish_reason === 'string') finishReason = choice.finish_reason;
+      const delta = choice?.delta;
       const content = typeof delta?.content === 'string' ? delta.content : '';
       const reasoningContent = typeof delta?.reasoning_content === 'string' ? delta.reasoning_content : '';
       if (content) {
@@ -300,18 +368,85 @@ async function readStreamingChatResponse(
       if (event.usage && typeof event.usage === 'object') usage = event.usage;
     },
   });
-  return { text, usage, responseModel, responseId };
+  return { text, reasoning, usage, responseModel, responseId, finishReason };
 }
 
 // ── JSON extraction ──
 
-export function extractJson(rawText: string): string {
-  let text = rawText.trim();
-  // Strip markdown code fences
-  if (text.startsWith('```')) {
-    text = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+/** 完整的 `...` 思考块（大小写不敏感，`think` / `thinking` 都算）。 */
+const THINK_BLOCK_PATTERN = /<think(?:ing)?\b[^>]*>[\s\S]*?<\/think(?:ing)?\s*>/gi;
+/**
+ * 未闭合的尾部思考块：只有开标签没有闭标签。只能从开标签剥到结尾——
+ * 若写成把 JSON 一起吞掉的贪婪匹配，会把正文本体吃掉。JSON 在标签之前时不受影响。
+ */
+const UNCLOSED_THINK_PATTERN = /<think(?:ing)?\b[^>]*>[\s\S]*$/i;
+/** 代码围栏开标记（可带语言名，如 ```json）与游离的闭标记。 */
+const CODE_FENCE_OPEN_PATTERN = /```[ \t]*(?:[A-Za-z0-9_+-]+)?[ \t]*\r?\n?/g;
+const CODE_FENCE_CLOSE_PATTERN = /```/g;
+
+/** 剥离完整与未闭合的思考块；未闭合标签一律剥到文本结尾。 */
+function stripThinkBlocks(text: string): string {
+  return text.replace(THINK_BLOCK_PATTERN, '').replace(UNCLOSED_THINK_PATTERN, '');
+}
+
+/** 剥离 Markdown 围栏标记，保留围栏内内容（前后说明文字交给括号平衡扫描）。 */
+function stripCodeFences(text: string): string {
+  return text.replace(CODE_FENCE_OPEN_PATTERN, '').replace(CODE_FENCE_CLOSE_PATTERN, '');
+}
+
+/**
+ * 从 `start` 处的 `{` / `[` 起按括号平衡截取首个完整顶层值。
+ * 字符串内的括号与 `\"` / `\\` 转义由状态机跳过；未闭合时返回 null。
+ */
+function sliceBalancedValue(text: string, start: number): string | null {
+  const opener = text[start];
+  const closer = opener === '{' ? '}' : ']';
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let index = start; index < text.length; index += 1) {
+    const character = text[index];
+    if (inString) {
+      if (escaped) { escaped = false; continue; }
+      if (character === '\\') { escaped = true; continue; }
+      if (character === '"') inString = false;
+      continue;
+    }
+    if (character === '"') { inString = true; continue; }
+    if (character === opener) {
+      depth += 1;
+    } else if (character === closer) {
+      depth -= 1;
+      if (depth === 0) return text.slice(start, index + 1);
+    }
   }
-  return text;
+  return null;
+}
+
+/** 候选文本是否（在修复裸控制字符后）能被 JSON 解析。 */
+function parsesAsJson(text: string): boolean {
+  try { JSON.parse(text); return true; } catch { /* 尝试修复裸控制字符 */ }
+  const repaired = escapeRawControlChars(text);
+  if (repaired === text) return false;
+  try { JSON.parse(repaired); return true; } catch { return false; }
+}
+
+/** 返回首个能解析成 JSON 的顶层对象/数组；都没有时返回 null。 */
+function findFirstJsonValue(text: string): string | null {
+  for (let start = 0; start < text.length; start += 1) {
+    const opener = text[start];
+    if (opener !== '{' && opener !== '[') continue;
+    const candidate = sliceBalancedValue(text, start);
+    if (candidate && parsesAsJson(candidate)) return candidate;
+  }
+  return null;
+}
+
+export function extractJson(rawText: string): string {
+  // 顺序即优先级：思考块 → 代码围栏 → 首个顶层 JSON（容忍前后说明文字）。
+  const withoutThink = stripThinkBlocks(rawText);
+  const withoutFences = stripCodeFences(withoutThink);
+  return findFirstJsonValue(withoutFences) ?? withoutFences.trim();
 }
 
 /** 把字符串内部的裸换行/制表符转成合法转义；模型偶尔会在 JSON 字符串里直接换行。 */
@@ -349,7 +484,14 @@ function escapeRawControlChars(jsonText: string): string {
   return result;
 }
 
-export function parseJsonResponse<T>(rawText: string, providerName: string): T {
+export interface JsonResponseContext {
+  /** 上游 `finish_reason`；`length` 表示输出被 max_tokens 截断。 */
+  finishReason?: string | null;
+  /** 本次请求的 max_tokens 实值，仅用于截断诊断文案。 */
+  maxTokens?: number | null;
+}
+
+export function parseJsonResponse<T>(rawText: string, providerName: string, context?: JsonResponseContext): T {
   const jsonText = extractJson(rawText);
   try {
     return JSON.parse(jsonText) as T;
@@ -358,6 +500,13 @@ export function parseJsonResponse<T>(rawText: string, providerName: string): T {
     const repaired = escapeRawControlChars(jsonText);
     if (repaired !== jsonText) {
       try { return JSON.parse(repaired) as T; } catch { /* 继续走下面的错误 */ }
+    }
+    // 命中 max_tokens 截断时，含糊的「无效 JSON」会让现场无法定位；给出可操作诊断。
+    // 解析成功的 length 不报错：有些模型给完完整 JSON 才置 length。
+    if (typeof context?.finishReason === 'string' && context.finishReason.toLowerCase() === 'length') {
+      const limit = typeof context.maxTokens === 'number' && Number.isFinite(context.maxTokens) && context.maxTokens > 0
+        ? `（max_tokens=${context.maxTokens}）` : '';
+      throw new Error(`${providerName} 模型输出达到最大 Token 上限被截断${limit}，请提高最大输出 Token。原始回复: ${jsonText.slice(0, 200)}`);
     }
     // 带上原始回复片段，否则线上失败只剩一句「无效 JSON」无法定位。
     throw new Error(`${providerName} 返回了无效 JSON。原始回复: ${jsonText.slice(0, 200)}`);
@@ -369,16 +518,25 @@ export async function completeOpenAiCompatibleJson<T>(
   options: Omit<ChatOptions, 'responseFormat'>,
   runtime?: ScriptProviderRuntimeConfig
 ): Promise<T> {
+  let finishReason: string | null = null;
   const rawText = await chatCompletion(
     config,
     {
       ...options,
       responseFormat: 'json_object',
       stream: Boolean(options.stream || options.onTextDelta || options.onReasoningDelta),
+      // 只旁路捕获 finish_reason，不改变调用方已提供的 metadata 回调语义。
+      onResponseMetadata: (metadata) => {
+        finishReason = metadata.finishReason;
+        options.onResponseMetadata?.(metadata);
+      },
     },
     runtime,
   );
-  return parseJsonResponse<T>(rawText, config.name);
+  return parseJsonResponse<T>(rawText, config.name, {
+    finishReason,
+    maxTokens: options.maxTokens ?? runtime?.maxTokens ?? config.maxTokens,
+  });
 }
 
 // ── Prompt builders (shared across all providers) ──

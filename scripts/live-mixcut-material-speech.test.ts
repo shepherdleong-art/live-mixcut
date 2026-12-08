@@ -29,6 +29,7 @@ try {
   const { registerManagedCopy } = await import('../lib/live-mixcut/media-catalog.ts');
   const { registerFormulaAssetBinding } = await import('../lib/live-mixcut/formula/material-bindings.ts');
   const { readFormulaMaterialNotes, organizeFormulaMaterialNotes } = await import('../lib/live-mixcut/formula/material-notes.ts');
+  const { currentAnalysisConcurrency } = await import('../lib/live-mixcut/formula/analysis-concurrency.ts');
   const { readFormulaMaterialView } = await import('../lib/live-mixcut/formula/material-view.ts');
   const { createFormulaImportSession, confirmFormulaImportSession } = await import('../lib/live-mixcut/formula/import-store.ts');
   const { saveFormulaSettings } = await import('../lib/live-mixcut/formula/settings-store.ts');
@@ -299,10 +300,12 @@ try {
   asr429BeforeSuccess = 1;
   asrAttempts.clear();
   const retryActiveL = { current: 0, max: 0 };
+  const retryConcurrencyL: number[] = [];
   const baseFetchL = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
     const attempt = (asrAttempts.get(asrKey(init)) ?? 0) + 1;
     if (attempt > 1) {
+      retryConcurrencyL.push(currentAnalysisConcurrency('speech-pool-vision'));
       retryActiveL.current += 1;
       retryActiveL.max = Math.max(retryActiveL.max, retryActiveL.current);
       try {
@@ -316,11 +319,17 @@ try {
   const callsBeforeL = asrCalls;
   let notesL = readFormulaMaterialNotes(db, 'p', batchL);
   notesL = await organizeFormulaMaterialNotes(db, 'p', batchL,
-    { expectedRevision: notesL.revision, rateLimitDelaysMs: [1, 1, 1] }, vision({ current: 0, max: 0 }));
+    { expectedRevision: notesL.revision, rateLimitDelaysMs: [1, 1, 1],
+      // 固定 4 路起步、关闭升速与恢复：这里验"429 减半后的排队"，不验升速。
+      analysisConcurrency: { initial: 4, max: 4, successStreak: 64, throttleDedupeMs: 10_000, recoveryMs: 600_000 } },
+    vision({ current: 0, max: 0 }));
   globalThis.fetch = baseFetchL;
   assert.equal(asrCalls, callsBeforeL + 8, '四段口播每段恰好两次请求');
   assert([...asrAttempts.values()].every(value => value === 2));
-  assert.equal(retryActiveL.max, 1, '429 后口播重试最多一路在飞');
+  // 4 条一起 429 只减半一次：4→2，不再像旧实现那样直接压到 1 路。
+  assert.equal(retryConcurrencyL.length, 4);
+  assert(retryConcurrencyL.every(value => value === 2), `429 后重试额度应为 2，实际 ${retryConcurrencyL.join(',')}`);
+  assert(retryActiveL.max <= 2, '重试不超过减半后的 2 路');
   assert.equal(notesL.run?.state, 'completed');
   const callsBeforeCachedL = asrCalls;
   notesL = await organizeFormulaMaterialNotes(db, 'p', batchL,

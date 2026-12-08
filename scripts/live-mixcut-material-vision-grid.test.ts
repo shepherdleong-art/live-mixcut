@@ -5,7 +5,7 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { runFfmpeg } from '../lib/ffmpeg.ts';
 import { analyzeVideoWithVision } from '../lib/media-core/adapters/video-analysis.ts';
-import { MATERIAL_VISION_GRID_METHOD, materialActionWindow } from '../lib/media-core/adapters/material-vision-grid.ts';
+import { MATERIAL_VISION_GRID_METHOD, materialActionWindow, materialGridCellSize } from '../lib/media-core/adapters/material-vision-grid.ts';
 import { readMaterialSteadyEdges } from '../lib/media-core/adapters/material-steady-edges.ts';
 
 type CompletionArgs = Parameters<typeof import('../lib/script-providers/index.ts').completeJson>[0];
@@ -46,6 +46,7 @@ try {
   ];
   for (const { name, precise, sameWindow, badReply } of scenarios) {
     let calls = 0;
+    let overviewBase64 = '';
     const analysis = await analyzeVideoWithVision(input, { complete: async <T>(request: CompletionArgs) => {
       calls += 1;
       if (calls === 2) {
@@ -60,13 +61,26 @@ try {
       assert.match(request.systemPrompt, /具体人物动作、物品和使用方式/);
       assert.match(request.systemPrompt, /既有空间氛围，也展示实际使用/);
       assert.match(request.systemPrompt, /不自动成为产品卖点/);
+      // 客观取证四段式与空泛词禁令：这是工单 02「细节识别增强」的验收点。
+      assert.match(request.systemPrompt, /物体与结构/);
+      assert.match(request.systemPrompt, /材质与部件/);
+      assert.match(request.systemPrompt, /手或工具的动作/);
+      assert.match(request.systemPrompt, /物理结果/);
+      assert.match(request.systemPrompt, /禁止用「使用物品」「轻触」/);
+      assert.match(request.systemPrompt, /格号/);
+      assert.match(request.systemPrompt, /卖点库，它只是可选参考/);
+      assert.match(request.userPrompt, /逐格取证/);
+      assert.match(request.userPrompt, /从哪一格到哪一格发生了什么变化/);
       assert.match(request.userPrompt, /F1=0\.000 秒/);
       assert.match(request.userPrompt, /F9=9\.080 秒/);
-      const dimensions = await sharp(Buffer.from(request.images![0].imageBase64, 'base64')).metadata();
-      assert.deepEqual([dimensions.width, dimensions.height], [1080, 1356]);
+      const overviewImage = Buffer.from(request.images![0].imageBase64, 'base64');
+      overviewBase64 = request.images![0].imageBase64;
+      const dimensions = await sharp(overviewImage).metadata();
+      // 9 格单格 460×540、3 列 3 行：格数越少单格越大。
+      assert.deepEqual([dimensions.width, dimensions.height], [1380, 1716]);
       return {
-        summary: '本机生成的测试画面', sellingPoints: [], coverFrames: [1], speech: { onCamera: 'no' },
-        action: { seen: true, kind: precise ? 'discrete' : 'continuous', description: '测试动作',
+        summary: '本机生成的测试画面（F1、F2）', sellingPoints: [], coverFrames: [1], speech: { onCamera: 'no' },
+        action: { seen: true, kind: precise ? 'discrete' : 'continuous', description: '测试动作（F3、F4）',
           startFrame: 3, doneFrame: sameWindow ? 3 : precise ? 5 : null, endFrame: 9, needsPreciseTiming: precise },
         effectiveRange: { continuous: true, start: { frame: 1, certainty: 'clear', reason: '第一张正式' },
           end: { frame: 9, certainty: 'clear', reason: '末张正式' } },
@@ -74,6 +88,24 @@ try {
     } });
     assert.equal(calls, precise ? 2 : 1, `${name}: ${JSON.stringify(analysis.action?.localRefinement)}`);
     assert.equal(analysis.imageLayout, MATERIAL_VISION_GRID_METHOD);
+    // 每张宫格的像素与字节都要能落到分析结果里（验收要求记录）。
+    const reports = analysis.imageReports!;
+    assert.equal(reports.length, 2);
+    assert.deepEqual(reports.map(report => report.kind), ['overview', 'denseTail']);
+    assert.deepEqual(reports.map(report => report.label), ['全片画面宫格', '末秒密集取证宫格']);
+    const overviewReport = reports[0];
+    assert.deepEqual([overviewReport.cellWidth, overviewReport.cellHeight], [460, 540]);
+    assert.deepEqual([overviewReport.cells, overviewReport.width, overviewReport.height], [9, 1380, 1716]);
+    assert.equal(overviewReport.pixels, overviewReport.width * overviewReport.height);
+    assert.equal(overviewReport.bytes, Buffer.from(overviewBase64, 'base64').length);
+    assert.equal(overviewReport.quality, 83);
+    assert.equal(overviewReport.cellPixels, 460 * 540);
+    assert(overviewReport.pixels > 0 && overviewReport.bytes > 0);
+    // 末秒验证镜头单格比旧的固定 360×420 更清晰（12 格全片宫格的档位）。
+    assert.equal(materialGridCellSize({ cells: 12, kind: 'overview' }).width, 360);
+    assert(reports[1].cellPixels > 360 * 420, '末秒密集宫格单格比旧固定档位更清晰');
+    assert.equal(reports[1].pixels, reports[1].width * reports[1].height);
+    assert(reports[1].pixels <= 2_700_000, '末秒密集宫格整张像素仍在预算内');
     assert.equal(analysis.frameCoverage?.lastFrameUs, 9_080_000);
     assert.equal(analysis.combinedBoundary?.end.timeUs, 9_120_000);
     assert.equal(analysis.inlineFormalTail, undefined);
