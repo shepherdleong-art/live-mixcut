@@ -83,12 +83,18 @@ LUT 转应用级 + 移除 24 个逐版本迁移文件」，剩余的大簇（阶
 
 ### 测试
 
-- `npm test`（全量 `.test.ts`）：**153/154 通过**，唯一失败 `live-mixcut-material-analysis-ready.test.ts`
-  单独重跑两次均通过（46s/57s），判定为既有的时序型不稳定用例；本轮全量耗时约 20 分钟。
-- `npm run typecheck`：通过。
+- `npm test`（全量 `.test.ts`，合并 integration 前）：**153/154 通过**，唯一失败
+  `live-mixcut-material-analysis-ready.test.ts` 单独重跑两次均通过（46s/57s），判定为既有的时序型不稳定用例；
+  全量耗时约 20 分钟。合并 integration 后在分支上复跑了 7 个相关用例（收敛、备份、资产、hw-decode、
+  voice-pipeline、batches、analysis-concurrency）全部通过。
+- `npm run typecheck`：通过（合并后再次通过）。
 - `npm run lint`：0 error，26 warning（均为既有 `no-unused-vars`，本次新增代码已清零）。
-- `npm run build && npm run test:built`：未执行（本轮时间用尽；`test:built` 需要生产构建 + 打包浏览器）。
-  已删除两个旧契约的 Playwright 升级用例，`test:built` 不再包含它们。
+- `npm run build`：成功（Next standalone 产物已生成）。
+- `npm run test:built`：**25/45 通过**。20 个失败全部是 Playwright 浏览器用例的超时/谓词等待
+  （例如「first analysis reaches held vision call」「Expected 8 Received 0」「completed → failed」），
+  运行留存的 server.log 中没有 `no such table`/`SQLITE_ERROR`，且对应功能在 `.test.ts` 全量中通过；
+  因此判断为环境/时序型失败，但**没有基线可证明是既有失败**（工单 04 与 05 都没有跑过 test:built）。
+  已删除两个断言旧契约的 Playwright 升级用例（升级后旧批次仍可读）。
 
 ### 删除统计
 
