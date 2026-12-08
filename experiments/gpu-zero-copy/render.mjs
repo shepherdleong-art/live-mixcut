@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  EXP_DIR, REPO_ROOT, evidenceRoot, probeMedia, countFrames, resolveFfmpegPath, ffmpeg,
+  evidenceRoot, probeMedia, countFrames, resolveFfmpegPath,
 } from './lib/util.mjs';
 import {
   buildCurrentPipeline, buildGpuPipeline, loadProductionOverlayFilter, sampleDir,
@@ -91,7 +91,9 @@ export async function renderOnce(options) {
   const modules = await pipelineModulesPromise;
 
   const submittedAt = performance.now();
-  const graph = pipeline === 'gpu' ? buildGpuPipeline(manifest) : buildCurrentPipeline(manifest);
+  const graph = pipeline === 'gpu'
+    ? buildGpuPipeline(manifest, options.graphOptions ?? {})
+    : buildCurrentPipeline(manifest, options.graphOptions ?? {});
   const filterGraph = graph.filters.join(';');
   // 生产同款：滤镜图落盘，避免 Windows 命令行长度上限（batch-renderer.ts:1393-1399）
   const scriptPath = path.join(path.dirname(outputPath), `.${path.basename(outputPath, '.mp4')}.filters.txt`);

@@ -8,7 +8,6 @@
  *   - 出现 hwdownload 的位置与代价单独列表。
  */
 import fs from 'node:fs';
-import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { evidenceRoot } from './lib/util.mjs';
 import { renderOnce, loadManifest } from './render.mjs';

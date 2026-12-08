@@ -197,7 +197,7 @@ export function buildGpuPipeline(manifest, options = {}) {
     chain.push(`fps=${FPS}`);
     // 非硬解段落：CPU 解出来是普通帧，先转 4:2:0 再上载（1080p/1440p 段 CPU 解码很便宜）
     if (!decodeFlags.get(clip)) chain.push('format=yuv420p', 'hwupload_cuda=0');
-    if (geometry.rotated) {
+    if (geometry.rotated && !options.skipRotationReadback) {
       chain.push(`scale_cuda=w=${geometry.storedWidth}:h=${geometry.storedHeight}:format=yuv420p`);
       chain.push('hwdownload', 'format=yuv420p', `transpose=${geometry.transpose}`, 'hwupload_cuda=0');
       readbacks.push({
@@ -326,9 +326,12 @@ function buildAudioFilters(manifest) {
   filters.push(`${manifest.clips.map((clip) => `[a${clip.index}]`).join('')}`
     + `amix=inputs=${manifest.clips.length}:normalize=0:duration=longest:dropout_transition=0,`
     + `atrim=duration=${body},asetpts=N/SR/TB[amix]`);
-  filters.push(`[amix]volume=${manifest.audio.gainDb.toFixed(1)}dB,`
-    + `adelay=${Math.round(manifest.output.introSec * 1000)}:all=1,apad,atrim=duration=${manifest.output.totalSec.toFixed(6)},`
-    + `asetpts=N/SR/TB[aout]`);
+  // 片头静音：照 batch-renderer.ts:1377-1382 的公式路径顺序（先按样本数 adelay，
+  // 再 asetpts=N/SR/TB 给静音补时间戳，最后 apad+atrim）。实测 `adelay=800|800,apad,atrim,
+  // asetpts=PTS-STARTPTS` 那种顺序会把 0.8s 片头静音当成 NOPTS 丢掉，音轨只剩 29.2s。
+  const introSamples = Math.round(manifest.output.introSec * 48_000);
+  filters.push(`[amix]volume=${manifest.audio.gainDb.toFixed(1)}dB,adelay=${introSamples}S:all=1,`
+    + `asetpts=N/SR/TB,apad,atrim=duration=${manifest.output.totalSec.toFixed(6)}[aout]`);
   return filters;
 }
 

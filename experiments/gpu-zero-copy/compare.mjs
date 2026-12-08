@@ -9,14 +9,16 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { evidenceRoot, ffprobeJson, probeMedia, countFrames, resolveFfmpegPath, resolveFfprobePath, sha256File, statIdentity, round } from './lib/util.mjs';
-import { loadManifest, } from './render.mjs';
+import { evidenceRoot, probeMedia, countFrames, resolveFfmpegPath, sha256File, statIdentity, round } from './lib/util.mjs';
+import { loadManifest } from './render.mjs';
 
 const manifest = loadManifest();
 const WIDTH = manifest.output.width;
 const HEIGHT = manifest.output.height;
 const FPS = manifest.output.fps;
 const FRAME_BYTES = WIDTH * HEIGHT * 3;
+/** 秒 → 帧序号（必须取整，select=eq(n,..) 不接受小数）。 */
+const frameOf = (timeSec) => Math.round(timeSec * FPS);
 
 function parseCli(argv) {
   const options = { current: null, gpu: null, label: 'main' };
@@ -93,12 +95,14 @@ async function psnrSsim(current, gpu) {
 
 async function extractFrame(filePath, frameIndex, targetPath) {
   await fsp.mkdir(path.dirname(targetPath), { recursive: true });
+  await fsp.rm(targetPath, { force: true });
   await new Promise((resolve, reject) => {
     const child = spawn(resolveFfmpegPath(), ['-hide_banner', '-v', 'error', '-i', filePath,
-      '-vf', `select='eq(n,${frameIndex})'`, '-vsync', '0', '-frames:v', '1', '-y', targetPath], { windowsHide: true });
+      '-vf', `select='eq(n,${Math.round(frameIndex)})'`, '-vsync', '0', '-frames:v', '1', '-y', targetPath], { windowsHide: true });
     child.stderr.on('data', () => {});
     child.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`抽帧失败 ${frameIndex}`))));
   });
+  if (!fs.existsSync(targetPath)) throw new Error(`抽帧没有写出文件：frame=${frameIndex} ${targetPath}`);
 }
 
 async function buildComparisonPair(sharp, current, gpu, frameIndex, name, outDir) {
@@ -218,20 +222,20 @@ const lutClipStartSec = manifest.output.introSec + lutClip.timelineStartSec;
 const firstCue = manifest.bakedCues[0];
 const firstSubtitle = manifest.subtitles[0];
 const evidence = [
-  ['cover-early', round(0.10 * FPS), '封面 0→0.62s 静态段'],
-  ['cover-fade-before', round(0.60 * FPS), '淡出前最后一帧'],
+  ['cover-early', frameOf(0.10), '封面 0→0.62s 静态段'],
+  ['cover-fade-before', frameOf(0.60), '淡出前最后一帧'],
   ['cover-fade-p1', manifest.cover.fade.frames[0].frameIndex, '淡出第 1 帧（alpha 起降）'],
   ['cover-fade-p3', manifest.cover.fade.frames[2].frameIndex, '淡出第 3 帧'],
-  ['cover-after', round(0.90 * FPS), '封面结束、正文第 1 帧'],
-  ['cue-in', round((firstCue.startSec + 0.16) * FPS), '便签入场 0.3s 中段'],
-  ['cue-hold', round((firstCue.startSec + 0.6) * FPS), '便签保持'],
-  ['cue-out', round((firstCue.fadeStartSec + 0.16) * FPS), '便签出场 0.3s 中段'],
-  ['cue-after', round((firstCue.fadeEndSec + 0.2) * FPS), '便签结束之后'],
-  ['subtitle-in', round((firstSubtitle.startSec + 0.08) * FPS), '字幕出现'],
-  ['subtitle-hold', round((firstSubtitle.startSec + 0.6) * FPS), '字幕保持'],
-  ['subtitle-after', round((firstSubtitle.endSec + 0.2) * FPS), '字幕消失之后'],
-  ['lut-before', round((lutClipStartSec - 0.08) * FPS), 'LUT 段之前一帧（无 LUT）'],
-  ['lut-inside', round((lutClipStartSec + 0.4) * FPS), 'LUT 段内（有 LUT）'],
+  ['cover-after', frameOf(0.90), '封面结束、正文第 1 帧'],
+  ['cue-in', frameOf(firstCue.startSec + 0.16), '便签入场 0.3s 中段'],
+  ['cue-hold', frameOf(firstCue.startSec + 0.6), '便签保持'],
+  ['cue-out', frameOf(firstCue.fadeStartSec + 0.16), '便签出场 0.3s 中段'],
+  ['cue-after', frameOf(firstCue.fadeEndSec + 0.2), '便签结束之后'],
+  ['subtitle-in', frameOf(firstSubtitle.startSec + 0.08), '字幕出现'],
+  ['subtitle-hold', frameOf(firstSubtitle.startSec + 0.6), '字幕保持'],
+  ['subtitle-after', frameOf(firstSubtitle.endSec + 0.2), '字幕消失之后'],
+  ['lut-before', frameOf(lutClipStartSec - 0.08), 'LUT 段之前一帧（无 LUT）'],
+  ['lut-inside', frameOf(lutClipStartSec + 0.4), 'LUT 段内（有 LUT）'],
 ];
 const comparisons = [];
 for (const [name, frameIndex, description] of evidence) {
@@ -245,12 +249,15 @@ let audioMaxDiff = 0;
 let audioRmsDiff = 0;
 if (sameLength) {
   let sumSquares = 0;
-  for (let i = 0; i < currentPcm.length; i += 1) {
-    const delta = Math.abs(currentPcm.readInt16LE(i) - gpuPcm.readInt16LE(i));
-    audioMaxDiff = Math.max(audioMaxDiff, delta);
-    sumSquares += delta * delta;
+  let samples = 0;
+  for (let i = 0; i + 3 < currentPcm.length; i += 4) {
+    const deltaLeft = Math.abs(currentPcm.readInt16LE(i) - gpuPcm.readInt16LE(i));
+    const deltaRight = Math.abs(currentPcm.readInt16LE(i + 2) - gpuPcm.readInt16LE(i + 2));
+    audioMaxDiff = Math.max(audioMaxDiff, deltaLeft, deltaRight);
+    sumSquares += deltaLeft * deltaLeft + deltaRight * deltaRight;
+    samples += 2;
   }
-  audioRmsDiff = round(Math.sqrt(sumSquares / currentPcm.length), 3);
+  audioRmsDiff = round(Math.sqrt(sumSquares / Math.max(1, samples)), 3);
 }
 const [currentLoudness, gpuLoudness] = await Promise.all([loudness(currentPath), loudness(gpuPath)]);
 const [currentPsnr, sourceReadOnly] = await Promise.all([psnrSsim(currentPath, gpuPath), verifySourceReadOnly()]);
