@@ -19,6 +19,8 @@ function bundledFfprobePath(): string | undefined {
 }
 
 const BINARY_VERSION_TIMEOUT_MS = 5_000;
+/** 二进制可用性结论的复用窗口。每条素材一次 `-version` 同步探测约 78–104ms，24 条约 4.3 秒。 */
+const BINARY_CACHE_MS = 300_000;
 
 function canRunBinary(binPath: string): boolean {
   try {
@@ -36,14 +38,36 @@ function ffmpegPaths() {
   return { configured, bundled };
 }
 
+interface BinaryResolution { key: string; path: string; expiresAt: number }
+
+const binaryCache = new Map<'ffmpeg' | 'ffprobe', BinaryResolution>();
+
+function cachedResolution(kind: 'ffmpeg' | 'ffprobe', key: string): string | undefined {
+  const cached = binaryCache.get(kind);
+  return cached && cached.key === key && cached.expiresAt > Date.now() ? cached.path : undefined;
+}
+
+function rememberResolution(kind: 'ffmpeg' | 'ffprobe', key: string, path: string): string {
+  binaryCache.set(kind, { key, path, expiresAt: Date.now() + BINARY_CACHE_MS });
+  return path;
+}
+
+/** 测试/排障：丢掉缓存的二进制结论，下一次调用重新探测。 */
+export function resetBinaryPathCache(): void {
+  binaryCache.clear();
+}
+
 export function resolveFfmpegPath(): string {
   const { configured, bundled } = ffmpegPaths();
+  const key = `ffmpeg|${configured ?? ''}|${bundled ?? ''}`;
+  const cached = cachedResolution('ffmpeg', key);
+  if (cached) return cached;
   for (const binary of [configured, bundled, 'ffmpeg']) {
-    if (binary && canRunBinary(binary)) return binary;
+    if (binary && canRunBinary(binary)) return rememberResolution('ffmpeg', key, binary);
   }
   // Last resort: return the static path even if it can't run — better to fail
   // with a clear spawn error than "ffmpeg not found".
-  return bundled ?? 'ffmpeg';
+  return rememberResolution('ffmpeg', key, bundled ?? 'ffmpeg');
 }
 
 /** Check each candidate as an owned child under the caller's current budget. */
@@ -68,14 +92,19 @@ export async function resolveFfmpegPathAsync(options: { signal?: AbortSignal; re
 
 export function resolveFfprobePath(): string {
   const env = process.env.CREATIVE_STUDIO_FFPROBE;
-  if (env && fs.existsSync(env) && canRunBinary(env)) return env;
-  const p = bundledFfprobePath();
-  if (p && fs.existsSync(p) && canRunBinary(p)) return p;
-  if (canRunBinary('ffprobe')) return 'ffprobe';
+  const resolvedBundled = bundledFfprobePath();
+  const cacheKey = `ffprobe|${env ?? ''}|${resolvedBundled ?? ''}`;
+  const cachedPath = cachedResolution('ffprobe', cacheKey);
+  if (cachedPath) return cachedPath;
+  if (env && fs.existsSync(env) && canRunBinary(env)) return rememberResolution('ffprobe', cacheKey, env);
+  if (resolvedBundled && fs.existsSync(resolvedBundled) && canRunBinary(resolvedBundled)) {
+    return rememberResolution('ffprobe', cacheKey, resolvedBundled);
+  }
+  if (canRunBinary('ffprobe')) return rememberResolution('ffprobe', cacheKey, 'ffprobe');
   // Return the static path even if it can't run — probeDurationSec has a
   // ffmpeg-based fallback for this case.
-  if (p && fs.existsSync(p)) return p;
-  return 'ffprobe';
+  if (resolvedBundled && fs.existsSync(resolvedBundled)) return rememberResolution('ffprobe', cacheKey, resolvedBundled);
+  return rememberResolution('ffprobe', cacheKey, 'ffprobe');
 }
 
 // Metadata probing is used directly by HTTP handlers. Candidate selection on
@@ -421,7 +450,7 @@ export function probeVideoMedia(filePath: string, options: { signal?: AbortSigna
           const rotation = matrix?.rotation ?? stream.tags?.rotate ?? (matrix ? null : 0);
           finish({
             durationUs: Math.round(durationSec * 1_000_000),
-            ...videoDimensions(Number(stream.width), Number(stream.height), rotation, !matrix || isQuarterTurnMatrix(matrix.displaymatrix)),
+            ...videoDimensions(Number(stream.width), Number(stream.height), rotation, !matrix || isQuarterTurnDisplayMatrix(matrix.displaymatrix)),
             fps: parseFrameRateFraction(stream.r_frame_rate),
             hasAudio: Boolean(audioStream),
             audioChannels: audioStream && Number.isSafeInteger(audioStream.channels) ? Number(audioStream.channels) : undefined,
@@ -530,7 +559,7 @@ function parseFrameRateFraction(value: string | undefined): number {
 }
 
 /** FFprobe 的定点矩阵里，只有单位旋转块可用单个角度重建；镜像也能报同一角度。 */
-function isQuarterTurnMatrix(matrix?: string): boolean {
+export function isQuarterTurnDisplayMatrix(matrix?: string): boolean {
   if (!matrix) return false;
   const values = matrix.trim().replace(/^[ \t]*[\da-f]+:[ \t]*/gmi, '').split(/\s+/).map(Number);
   const [a, b, u, c, d, v, , , w] = values;

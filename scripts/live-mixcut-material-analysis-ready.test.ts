@@ -178,6 +178,8 @@ async function checkCoarseWindowsShareRunCapacity(rateLimited = false) {
     expectedRevision: readNotes(batchId).revision, bindingIds: [short.id, long.id, slow.id],
     lunaBoundary: { stages },
     rateLimitDelaysMs: [0],
+    // 这个用例要固定"4 个共享名额"的时序；自适应升速交给并发用例覆盖。
+    analysisConcurrency: { initial: 4, max: 4, recoveryMs: 600_000 },
   }, {
     ...model,
     analyze: input => measured(input.sourceName ?? input.assetId, async () => {

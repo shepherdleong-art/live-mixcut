@@ -11,7 +11,11 @@ import {
   assertVideoContentAnalysis,
   type VideoContentAnalysis, type VideoContentModel, type VideoEffectiveBoundary,
 } from '../../media-core/adapters/video-analysis.ts';
-import { MATERIAL_VISION_GRID_METHOD } from '../../media-core/adapters/material-vision-grid.ts';
+import { isMaterialVisionGridLayout } from '../../media-core/adapters/material-vision-grid.ts';
+import {
+  analysisLimiterFor, currentAnalysisConcurrency, isAnalysisThrottleError, isAnalysisTransientError,
+  type AnalysisConcurrencyConfig,
+} from './analysis-concurrency.ts';
 import { factsUseFormalTailPolicy } from '../../media-core/luna-boundary/formal-tail.ts';
 import {
   factsUseMergedOpeningPolicy, readAutomaticVideoBoundaryFacts, resolveAutomaticVideoBoundary,
@@ -211,66 +215,9 @@ export interface FormulaMaterialNotesView {
   speechService: { configured: boolean; name: string };
 }
 const RUN_LEASE_MS = 90_000;
-/** 一次运行共用一个工作池：画面和口播合计最多 4 条在飞。 */
-const MAX_ANALYSIS_CONCURRENCY = 4;
 const VISION_TIMEOUT_MS = 3 * 60_000;
 const SPEECH_TIMEOUT_MS = 10 * 60_000;
-const DEFAULT_RATE_LIMIT_DELAYS_MS = [2_000, 10_000, 30_000] as const;
-const RATE_LIMIT_RECOVERY_MS = 60_000;
 const activeAnalyses = new WeakMap<Database.Database, Map<string, AbortController>>();
-
-/** 可动态降速的工作池闸门；429 时降到 1，之后每 10 秒逐步恢复。 */
-export class WorkGate {
-  private active = 0;
-  private limit: number;
-  private readonly max: number;
-  private readonly waiters: Array<{
-    signal: AbortSignal; state: 'waiting' | 'granted' | 'cancelled';
-    resolve: (granted: boolean) => void; onAbort: () => void;
-  }> = [];
-  constructor(max: number) { this.max = max; this.limit = max; }
-  get currentLimit(): number { return this.limit; }
-  setLimit(value: number): void {
-    this.limit = Math.max(1, Math.min(this.max, value));
-    this.pump();
-  }
-  async acquire(signal: AbortSignal): Promise<boolean> {
-    if (signal.aborted) return false;
-    if (this.active < this.limit) { this.active += 1; return true; }
-    return new Promise<boolean>(resolve => {
-      const waiter: { signal: AbortSignal; state: 'waiting' | 'granted' | 'cancelled';
-        resolve: (granted: boolean) => void; onAbort: () => void } = { signal, state: 'waiting', resolve, onAbort: () => {} };
-      waiter.onAbort = () => {
-        if (waiter.state !== 'waiting') return;
-        waiter.state = 'cancelled';
-        const index = this.waiters.indexOf(waiter);
-        if (index >= 0) this.waiters.splice(index, 1);
-        signal.removeEventListener('abort', waiter.onAbort);
-        resolve(false);
-      };
-      this.waiters.push(waiter);
-      signal.addEventListener('abort', waiter.onAbort, { once: true });
-      if (signal.aborted) waiter.onAbort();
-    });
-  }
-  release(): void { this.active = Math.max(0, this.active - 1); this.pump(); }
-  private pump(): void {
-    while (this.waiters.length && this.active < this.limit) {
-      const waiter = this.waiters.shift()!;
-      if (waiter.state !== 'waiting') continue;
-      if (waiter.signal.aborted) { waiter.onAbort(); continue; }
-      this.active += 1;
-      waiter.state = 'granted';
-      waiter.signal.removeEventListener('abort', waiter.onAbort);
-      waiter.resolve(true);
-    }
-  }
-}
-
-function isRateLimitError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
-  return /(^|\D)429(\D|$)|rate.?limit|too many requests|限流/i.test(message);
-}
 
 /** 退避等待也要能被停止按钮打断。 */
 function sleepUnlessAborted(ms: number, signal: AbortSignal): Promise<void> {
@@ -389,7 +336,7 @@ interface ProfileRow {
   id: string; bindingId: string; revision: number; inputFingerprint: string; origin: 'ai' | 'manual'; contentJson: string; provenanceJson: string;
 }
 interface RunRow {
-  id: string; state: FormulaMaterialOrganizeRun['state']; providerName: string; model: string; promptVersion: string;
+  id: string; state: FormulaMaterialOrganizeRun['state']; providerId: string; providerName: string; model: string; promptVersion: string;
   inputJson: string; total: number; succeeded: number; skipped: number; errorsJson: string; message: string | null;
   progressJson: string; providersJson: string; updatedAt: string;
 }
@@ -700,6 +647,8 @@ export interface FormulaMaterialProgressView {
     id: string; state: FormulaMaterialOrganizeRun['state']; total: number; succeeded: number; skipped: number;
     progress: FormulaMaterialRunProgress; errors: FormulaMaterialOrganizeRun['errors'];
     message: string | null; updatedAt: string;
+    /** 当前这个供应商的在线调用并发额度（自适应结果）；验收和列表展示用。 */
+    concurrency: number;
   } | null;
 }
 
@@ -715,7 +664,8 @@ export function readFormulaMaterialProgress(db: Database.Database, projectId: st
     run.state = 'failed'; run.message = '上次分析已超时或中断，可继续分析未完成项';
   }
   return { revision: collection.revision, run: { id: run.id, state: run.state, total: run.total, succeeded: run.succeeded,
-    skipped: run.skipped, progress: run.progress, errors: run.errors, message: run.message, updatedAt: row.updatedAt } };
+    skipped: run.skipped, progress: run.progress, errors: run.errors, message: run.message, updatedAt: row.updatedAt,
+    concurrency: currentAnalysisConcurrency(row.providerId ?? '') } };
 }
 
 interface CommitEntry {
@@ -730,6 +680,8 @@ interface CommitEntry {
  */
 export async function organizeFormulaMaterialNotes(db: Database.Database, projectId: string, batchId: string,
   input: { expectedRevision: number; signal?: AbortSignal; bindingIds?: string[]; rateLimitDelaysMs?: number[];
+    /** 只给测试和显式配置用：覆盖自适应并发的起始/上限/恢复窗口。 */
+    analysisConcurrency?: Partial<AnalysisConcurrencyConfig>;
     visionTimeoutMs?: number; speechTimeoutMs?: number; boundaryTimeoutMs?: number;
     dynamicGrid?: boolean;
     reviewBoundaryOnly?: boolean;
@@ -743,7 +695,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
     || input.bindingIds.some(id => typeof id !== 'string') || new Set(input.bindingIds).size !== input.bindingIds.length)) {
     throw new BatchDomainError('invalid_input', '素材选择格式无效');
   }
-  const promptVersion = 'formula-material-combined/3';
+  const promptVersion = 'formula-material-combined/4';
   const started = db.transaction(() => {
     assertFormulaBatch(db, projectId, batchId, true);
     const view = readFormulaMaterialNotes(db, projectId, batchId);
@@ -1191,58 +1143,55 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
           analysisId: analysis.id, draftVersion: 'formula-material-draft/1' } : formulaMaterialDraftProvenance() });
     }
 
-    // 第二步：非口播素材看画面。画面和口播共用一个 4 路工作池；
-    // 单条失败只记这一条，其他条照常完成。
-    const gate = new WorkGate(MAX_ANALYSIS_CONCURRENCY);
-    const callGate = new WorkGate(MAX_ANALYSIS_CONCURRENCY);
-    const rateLimitDelays = input.rateLimitDelaysMs ?? DEFAULT_RATE_LIMIT_DELAYS_MS;
-    let lastRateLimitAt = 0;
-    const recovery = setInterval(() => {
-      if (lastRateLimitAt && Date.now() - lastRateLimitAt >= RATE_LIMIT_RECOVERY_MS) {
-        if (gate.currentLimit < MAX_ANALYSIS_CONCURRENCY) gate.setLimit(gate.currentLimit + 1);
-        if (callGate.currentLimit < MAX_ANALYSIS_CONCURRENCY) callGate.setLimit(callGate.currentLimit + 1);
-      }
-    }, 10_000);
+    // 第二步：非口播素材看画面。在线调用按实际供应商自适应：起步 4 路，连续成功升到
+    // 配置上限（默认 12），遇限流/超时减半并带抖动退避。本机解码的并发上限在
+    // material-vision-grid 的 analysis 媒体车道里单独控制。
+    const limiterOverrides = input.analysisConcurrency || input.rateLimitDelaysMs
+      ? { ...(input.analysisConcurrency ?? {}),
+        ...(input.rateLimitDelaysMs ? { rateLimitDelaysMs: input.rateLimitDelaysMs } : {}) }
+      : undefined;
+    const limiter = analysisLimiterFor(started.visionModel?.id ?? '', limiterOverrides);
     const commitQueue: CommitEntry[] = [];
     const flushCommits = () => {
       if (!commitQueue.length) return;
       commit(commitQueue.splice(0));
-    };
-    const noteRateLimit = () => {
-      lastRateLimitAt = Date.now();
-      gate.setLimit(1);
-      callGate.setLimit(1);
     };
     async function callWithRateLimit<T>(itemSignal: AbortSignal, operation: () => Promise<T>,
       retryTransient: boolean, onTerminalFailure?: (error: unknown) => void): Promise<T> {
       let rateLimitAttempt = 0;
       let transientRetried = false;
       for (;;) {
-        // 画面和口播的每次真实上游调用都过同一闸门；429 后重试也保持单路。
-        if (!await callGate.acquire(itemSignal)) { itemSignal.throwIfAborted(); throw new Error('aborted'); }
-        let delay: number;
+        itemSignal.throwIfAborted();
+        // 画面、补归类和边界复核的每次真实上游调用都过同一个按供应商共享的额度。
+        await limiter.acquire(itemSignal);
+        let delay: number | null = null;
         try {
           itemSignal.throwIfAborted();
-          return await operation();
+          const value = await operation();
+          limiter.success();
+          return value;
         } catch (error) {
           if (itemSignal.aborted) {
             onTerminalFailure?.(itemSignal.reason);
             throw itemSignal.reason;
           }
-          const rateLimited = isRateLimitError(error);
-          if (rateLimited) noteRateLimit();
-          if (rateLimited && rateLimitAttempt < rateLimitDelays.length) {
-            delay = rateLimitDelays[rateLimitAttempt++];
-          } else if (retryTransient && !rateLimited && !transientRetried) {
+          const throttled = isAnalysisThrottleError(error);
+          if (throttled) {
+            limiter.throttle();
+            if (rateLimitAttempt < limiter.rateLimitDelaysMs.length) delay = limiter.backoffMs(rateLimitAttempt++);
+          }
+          // 5xx/网络中断这类瞬时错误只补试一次，不降速（否则一条 500 会让整批减半）。
+          if (delay === null && retryTransient && !throttled && !transientRetried && isAnalysisTransientError(error)) {
             transientRetried = true;
             delay = 1_500;
-          } else {
+          }
+          if (delay === null) {
             // Cancel sibling waiters before releasing the failed window's permit.
             onTerminalFailure?.(error);
             throw error;
           }
         } finally {
-          callGate.release();
+          limiter.release();
         }
         await sleepUnlessAborted(delay, itemSignal);
         itemSignal.throwIfAborted();
@@ -1545,7 +1494,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
         const speechEntry = boundarySpeechCaches.get(item.source.contentFingerprint) ?? null;
         const speechFailed = errors.some(error => error.bindingId === item.bindingId && error.stage === 'speech');
         const observation = materialProfileObservation(entry, materialProfilePromptKey(item.source), true);
-        const isGridTrial = observation?.analysis.imageLayout === MATERIAL_VISION_GRID_METHOD
+        const isGridTrial = isMaterialVisionGridLayout(observation?.analysis.imageLayout)
           || factsUseMergedOpeningPolicy(decisionStart?.facts);
         const allowFormalTail = Boolean(input.reviewBoundaryOnly || isGridTrial
           || factsUseFormalTailPolicy(decisionStart?.facts));
@@ -1764,31 +1713,29 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
     let cursor = 0;
     let boundaryCursor = 0;
     async function runWork(next: AnalysisWork) {
-      if (!await gate.acquire(signal)) return;
-      try {
-        if (next.kind === 'boundary') return await applyAutomaticBoundary(next.item);
-        if (next.kind === 'classify') return await analyzeCachedClassification(next.item);
-        if (next.kind === 'video') {
-          await analyzeVideo(next.item);
-          pendingVideoIds.delete(next.item.bindingId);
-          for (const binding of bindingsByContent.get(next.item.source.contentFingerprint) ?? []) {
-            queueBoundary(binding);
-          }
-        } else if (next.kind === 'speech') {
-          await analyzeSpeech(next.items);
-          for (const binding of next.items) {
-            pendingSpeechIds.delete(binding.bindingId);
-            queueBoundary(binding);
-          }
+      if (next.kind === 'boundary') return await applyAutomaticBoundary(next.item);
+      if (next.kind === 'classify') return await analyzeCachedClassification(next.item);
+      if (next.kind === 'video') {
+        await analyzeVideo(next.item);
+        pendingVideoIds.delete(next.item.bindingId);
+        for (const binding of bindingsByContent.get(next.item.source.contentFingerprint) ?? []) {
+          queueBoundary(binding);
         }
-        writeProgress();
-      } finally { gate.release(); }
+      } else if (next.kind === 'speech') {
+        await analyzeSpeech(next.items);
+        for (const binding of next.items) {
+          pendingSpeechIds.delete(binding.bindingId);
+          queueBoundary(binding);
+        }
+      }
+      writeProgress();
     }
     const active = new Set<Promise<void>>();
     try {
       // 每项结束后重新取就绪任务，一份共享转写也可以同时唤起多个编号。
+      // 任务在飞数量跟当前自适应额度走：额度降到 2 就不再起新任务，升回 12 会继续铺开。
       while (!signal.aborted) {
-        while (active.size < MAX_ANALYSIS_CONCURRENCY && (boundaryCursor < boundaryWork.length || cursor < work.length)) {
+        while (active.size < limiter.limit && (boundaryCursor < boundaryWork.length || cursor < work.length)) {
           const next = boundaryCursor < boundaryWork.length ? boundaryWork[boundaryCursor++] : work[cursor++];
           const task = runWork(next).finally(() => active.delete(task));
           active.add(task);
@@ -1799,7 +1746,6 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
       signal.throwIfAborted();
     } finally {
       await Promise.allSettled(active);
-      clearInterval(recovery);
     }
     flushCommits();
     update(errors.length ? 'failed' : 'completed', errors.length ? '部分素材尚未分析完成，可继续未完成项' : null);

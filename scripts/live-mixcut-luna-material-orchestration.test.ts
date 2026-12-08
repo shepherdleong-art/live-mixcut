@@ -1111,6 +1111,8 @@ try {
     expectedRevision: poolNotes.revision,
     bindingIds: poolAssets.map(item => item.binding.id),
     lunaBoundary: { stages: poolStages },
+    // 这个用例验"在线调用共享 4 个名额"的时序；自适应升速由并发用例覆盖。
+    analysisConcurrency: { initial: 4, max: 4, recoveryMs: 600_000 },
   }, model);
   clearTimeout(poolTimeout);
   assert.equal(poolNotes.run?.state, 'completed');
