@@ -1,7 +1,7 @@
 {
   "schemaVersion": "gpu-zero-copy-sample/1",
   "note": "工单 06 GPU 零拷贝合成器 PoC 的冻结样本：真实 4K/9:16 原片取段 + 变速 + LUT + 16 句字幕 + overlay-minimal 的 0.18s 封面淡出与 0.3s 便签动效 + 原声 EBU R128 混音。由 `node experiments/gpu-zero-copy/build-sample.mjs` 一条命令重建。",
-  "createdAt": "2026-12-08T11:08:21.780Z",
+  "createdAt": "2026-12-08T15:39:16.483Z",
   "generator": "experiments/gpu-zero-copy/build-sample.mjs",
   "machine": {
     "model": "12th Gen Intel(R) Core(TM) i7-12700KF",
@@ -61,7 +61,7 @@
   },
   "lut": {
     "id": "06-poc-mild-warm",
-    "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\luts\\06-poc-mild-warm.cube",
+    "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\bake\\experiments\\gpu-zero-copy\\sample\\assets\\luts\\06-poc-mild-warm.cube",
     "sha256": "sha256:0c785fdeb05db40124c76eae00daef678c9901e8989ffe03b0ac7cb6ea13c5f5",
     "interpolation": "trilinear",
     "colorSnapshot": {
@@ -77,12 +77,12 @@
       "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv"
     ],
     "on": [
-      "lut3d='I\\:\\\\实拍混剪工作台-PUIKIN\\\\.worktrees\\\\t06\\\\experiments\\\\gpu-zero-copy\\\\sample\\\\assets\\\\luts\\\\06-poc-mild-warm.cube':interp=trilinear",
+      "lut3d='I\\:\\\\实拍混剪工作台-PUIKIN\\\\.worktrees\\\\bake\\\\experiments\\\\gpu-zero-copy\\\\sample\\\\assets\\\\luts\\\\06-poc-mild-warm.cube':interp=trilinear",
       "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv"
     ]
   },
   "cover": {
-    "jpgPath": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\cover.jpg",
+    "jpgPath": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\bake\\experiments\\gpu-zero-copy\\sample\\assets\\cover.jpg",
     "timeSec": 4.25,
     "sha256": "sha256:4fa5dff4f2174d2f915320486ac2bc61fb602a7e3763a88fdf86572f72e726eb",
     "layerPng": "I:\\LiveMixcutData\\storage\\live-mixcut\\cache\\packaging-static-v1\\0547ac3f58a9b1218e4f4d4582eacff0f733a94ea6d3c4069c601530778d0a3c\\assets\\cover.png",
@@ -1150,12 +1150,12 @@
       }
     ],
     "lut": {
-      "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\luts\\06-poc-mild-warm.cube",
+      "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\bake\\experiments\\gpu-zero-copy\\sample\\assets\\luts\\06-poc-mild-warm.cube",
       "sha256": "sha256:0c785fdeb05db40124c76eae00daef678c9901e8989ffe03b0ac7cb6ea13c5f5",
       "bytes": 970399
     },
     "coverJpg": {
-      "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\cover.jpg",
+      "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\bake\\experiments\\gpu-zero-copy\\sample\\assets\\cover.jpg",
       "sha256": "sha256:4fa5dff4f2174d2f915320486ac2bc61fb602a7e3763a88fdf86572f72e726eb",
       "bytes": 205523
     },
@@ -1213,144 +1213,144 @@
     ],
     "subtitles": [
       {
-        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-001.png",
+        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\bake\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-001.png",
         "sha256": "sha256:8c290bfd7a5f06688d18736481879b3974349fbbedbfb69fb9aa8aed5f24d95b",
         "bytes": 16868
       },
       {
-        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-002.png",
+        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\bake\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-002.png",
         "sha256": "sha256:aeba0134cc437da5fb529d6a641347efafa1598fa776faea969021d404fb504f",
         "bytes": 15797
       },
       {
-        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-003.png",
+        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\bake\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-003.png",
         "sha256": "sha256:564c0ae73baf1779472bb7ba06a2e935367ea1b8411fff70c7dabca4e617e31d",
         "bytes": 15473
       },
       {
-        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-004.png",
+        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\bake\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-004.png",
         "sha256": "sha256:668fb31ca7a383abc8fe80bd65b1ed52f98a95b366eefd9e6a11a8064c1afc64",
         "bytes": 14915
       },
       {
-        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-005.png",
+        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\bake\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-005.png",
         "sha256": "sha256:da820677aecd7b677d4ee92e83695e684a8c0a2c0d4a5891d17a9a9c2bcca391",
         "bytes": 12910
       },
       {
-        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-006.png",
+        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\bake\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-006.png",
         "sha256": "sha256:0041482220d9dbe08be329bf6f08568c6ca6a5945c9d109ec8e08816693a22ad",
         "bytes": 12250
       },
       {
-        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-007.png",
+        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\bake\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-007.png",
         "sha256": "sha256:c29e67e9c181f850c646205604288ab75144ac841feff254f1091b8360cdd725",
         "bytes": 11719
       },
       {
-        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-008.png",
+        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\bake\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-008.png",
         "sha256": "sha256:758a0b84202d9d9b1e7d72609a19c649f1aa90c9dbd1d2a19dfdcd9749d1db1d",
         "bytes": 9605
       },
       {
-        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-009.png",
+        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\bake\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-009.png",
         "sha256": "sha256:de49305a641764c5a13d9c7c4b782c81631775b9222728439669a200fbf83785",
         "bytes": 10395
       },
       {
-        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-010.png",
+        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\bake\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-010.png",
         "sha256": "sha256:800443e31b43f9fc9c1fdfcc3716e7ba69f3f37f373d2b36ee66110519d80bf5",
         "bytes": 14874
       },
       {
-        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-011.png",
+        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\bake\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-011.png",
         "sha256": "sha256:1e3160cef4c0f499c89a21fe629fc7f956fd9522167b513d7212ecbf3617a0e6",
         "bytes": 10014
       },
       {
-        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-012.png",
+        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\bake\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-012.png",
         "sha256": "sha256:6a30cb40916fabdd8fa5798fa960398f1fff91cb35ea2a91196278cce5f4c26f",
         "bytes": 10165
       },
       {
-        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-013.png",
+        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\bake\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-013.png",
         "sha256": "sha256:92a2281b8e89ba52e15a296da0f28a4bcdc50a7de1e516ed73aa2da64ed2492c",
         "bytes": 8936
       },
       {
-        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-014.png",
+        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\bake\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-014.png",
         "sha256": "sha256:e5eaf10685dc87321606fca495ecd802c40efa7b9b51625a3ca0d815265dac82",
         "bytes": 12077
       },
       {
-        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-015.png",
+        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\bake\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-015.png",
         "sha256": "sha256:5760ca850f2e7a31faa70dd2cc5664462c0279979ceab1ae780d34b925c95f2a",
         "bytes": 8951
       },
       {
-        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-016.png",
+        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\bake\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-016.png",
         "sha256": "sha256:c39cbc1aafe7757f6f75b105515723f39a8903da1b2f1820348e5d41e43f3f55",
         "bytes": 10142
       }
     ],
     "bakedCues": [
       {
-        "pattern": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\bake\\cue-1\\f_%03d.png",
+        "pattern": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\bake\\experiments\\gpu-zero-copy\\sample\\assets\\bake\\cue-1\\f_%03d.png",
         "frames": 38,
         "firstFrameSha256": "sha256:28cd1fd4ada46a1b71d8fa5a7c81de672d5a1853515af015a12bfa5b11c893f5",
         "totalBytes": 303245
       },
       {
-        "pattern": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\bake\\cue-2\\f_%03d.png",
+        "pattern": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\bake\\experiments\\gpu-zero-copy\\sample\\assets\\bake\\cue-2\\f_%03d.png",
         "frames": 38,
         "firstFrameSha256": "sha256:bc077cc4090244f16edfd8b05c5ab92a44473ebe2b0234d5d2fa1e0d0343bff2",
         "totalBytes": 358843
       },
       {
-        "pattern": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\bake\\cue-3\\f_%03d.png",
+        "pattern": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\bake\\experiments\\gpu-zero-copy\\sample\\assets\\bake\\cue-3\\f_%03d.png",
         "frames": 38,
         "firstFrameSha256": "sha256:71b13ae1948839f764296b60d65cbf063d52c616613e13f699bd3a5920c7cc39",
         "totalBytes": 391785
       },
       {
-        "pattern": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\bake\\cue-4\\f_%03d.png",
+        "pattern": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\bake\\experiments\\gpu-zero-copy\\sample\\assets\\bake\\cue-4\\f_%03d.png",
         "frames": 38,
         "firstFrameSha256": "sha256:fa36b9ee7cc7c20e2b43cdf6ca9e6f7553e489c48aa4e4948c9daddb243ee1fa",
         "totalBytes": 340951
       },
       {
-        "pattern": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\bake\\cue-5\\f_%03d.png",
+        "pattern": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\bake\\experiments\\gpu-zero-copy\\sample\\assets\\bake\\cue-5\\f_%03d.png",
         "frames": 38,
         "firstFrameSha256": "sha256:8fcdb2ca9bd17773275aaa406cd741e078509e3a5cf0efbe87a0c5698a13e941",
         "totalBytes": 613068
       },
       {
-        "pattern": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\bake\\cue-6\\f_%03d.png",
+        "pattern": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\bake\\experiments\\gpu-zero-copy\\sample\\assets\\bake\\cue-6\\f_%03d.png",
         "frames": 38,
         "firstFrameSha256": "sha256:b80a85306d12d20038098f7d6272f834ce08ce2496838f4cc76499e4a32e05b5",
         "totalBytes": 336612
       },
       {
-        "pattern": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\bake\\cue-7\\f_%03d.png",
+        "pattern": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\bake\\experiments\\gpu-zero-copy\\sample\\assets\\bake\\cue-7\\f_%03d.png",
         "frames": 38,
         "firstFrameSha256": "sha256:eb5c70de629a0c596a821a5734da0099e8ce6edf265e5e7c74aeae3d14b5c06f",
         "totalBytes": 468515
       },
       {
-        "pattern": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\bake\\cue-8\\f_%03d.png",
+        "pattern": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\bake\\experiments\\gpu-zero-copy\\sample\\assets\\bake\\cue-8\\f_%03d.png",
         "frames": 38,
         "firstFrameSha256": "sha256:607c293f47fe4fce1b03cfc42a108999349e94f42bd60fff2052b54f8beeb653",
         "totalBytes": 455868
       },
       {
-        "pattern": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\bake\\cue-9\\f_%03d.png",
+        "pattern": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\bake\\experiments\\gpu-zero-copy\\sample\\assets\\bake\\cue-9\\f_%03d.png",
         "frames": 38,
         "firstFrameSha256": "sha256:bc53e1b954074309c3b929aa69cd2da40bf4b5fa837c3e0c69dcb3edccb6a64b",
         "totalBytes": 433615
       }
     ],
     "bakedCoverFade": {
-      "pattern": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\bake\\cover-fade\\f_%03d.png",
+      "pattern": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\bake\\experiments\\gpu-zero-copy\\sample\\assets\\bake\\cover-fade\\f_%03d.png",
       "frames": 4,
       "firstFrameSha256": "sha256:fb59e68c2fbe92fa05fecc5d0fce092da622872cef1ba480e5d8021cd19927e8",
       "totalBytes": 212899

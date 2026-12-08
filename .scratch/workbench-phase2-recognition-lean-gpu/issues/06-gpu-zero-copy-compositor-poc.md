@@ -52,3 +52,41 @@ Blocked by: 03, 05
 - [ ] 质量「与现行等价」：**未通过**（PSNR 30.7 dB / 最差帧 17.3，scaler 实现差异未收敛）
 
 **结论：暂缓接入。** 适用硬件 = 有 NVENC 的 NVIDIA 卡 + 生产 `ffmpeg-static` 6.1.1（自带 `scale_cuda`/`overlay_cuda`/`hwupload_cuda`/`hwdownload`，**不必换系统 FFmpeg**）；显存需求 12 GB 是本样本的下限，2 路并发大概率 OOM。回退路径三级：`NVDEC+GPU 合成` → `CPU 解码+GPU 合成` → `CPU 全链`。只有用户看过报告并同意、且速度判据改判（例如热路径 ≤30 s）与 scaler 差异收敛后，才建议解锁 07；07 的范围建议缩为「预烘动效 + GPU 叠加，4K 段 CPU 解码」。
+
+### 2026-12-09 · 包装逐像素滤镜按时间窗生效（纯 CPU 优化，成片 sha256 不变）
+
+分支 `fix/packaging-fade-prebake`（基于 `integration/phase2-recognition-lean-gpu`）。只改生产包装滤镜图，**不动 `batch-renderer.ts`**（另一 agent 同时在改它的音频链），架构仍是单遍。
+
+**改了什么**（`lib/media-core/packaging-overlay-filter.ts`）
+
+1. **封面**：`[cover:v]` 先 `trim=duration=<coverSec>` 再进 `format=rgba,geq`。原来封面 PNG 被 `-t totalSec` 循环成整条时间轴（750 帧）全帧逐像素求值，`overlay` 的 `enable='lte(t,coverSec)'` 只拦得住叠加那一步、拦不住上游；现在只有 `[0, 0.8s)` 的 20 帧进入 `geq`，之后靠既有的 `eof_action=pass:repeatlast=0` 透传。`buildPackagingOverlayCompositeArgs` 里封面输入时长同步改成 `coverSec`。
+2. **便签**：每个 cue 先 `trim=start_frame=<ceil(startSec*fps)>:end_frame=<ceil(fadeEndSec*fps)>`，只让 `[startSec, fadeEndSec)` 的帧进 `pad`+`zoompan`+`geq`。**关键坑**：`zoompan` 会把输出 PTS 从 0 重新编号，所以必须在 `geq` 之前 `setpts=PTS+<startFrame>/<fps>/TB` 把 PTS 推回绝对时间轴——否则 `geq` 的 `T` 丢掉偏移、`back.out/back.in` 表达式全部错位（已用独立探针确认 `zoompan` 的 `in_time` 仍跟随绝对输入 PTS，只有输出 PTS 被重编号）。
+3. 所有淡出/回弹表达式、`overlay` 的 `enable` 时间窗、位置、帧率、单遍结构**一字未改**。新增 `cueFrameWindow()`，`ceil(x*fps - 1e-9)` 防止 `1.8*25` 这类整值被浮点误差多丢一帧。
+
+**真实计时（同一台机器、同一份 30.00 s / 750 帧 / 1080×1920 / 25 fps 样本、同一个 `ffmpeg-static` 6.1.1、同一个 `runExportVideo` 编码器选择器 nvenc p5）**
+
+| 变体 | 单条耗时 | 说明 |
+| --- | ---: | --- |
+| 改造前（HEAD，`current` 管线） | **89 218 ms** / **91 133 ms**（均值 **90 176**） | 两次独立冷进程 |
+| 改造后 | **38 211 ms** / **32 349 ms** / **32 525 ms**（均值 **34 362**，中位 **32 525**） | 三次独立冷进程 |
+| 改造后「去掉包装叠加」地板 | 25 146 ms / 25 476 ms | 复现了报告 §5 的 25 340 ms，说明机器条件可比 |
+
+- **提速 2.6～2.8×**（均值比 2.62×，中位比 2.77×），单条 30 s 成片省 **≈56 s**。
+- 机器当时有 ≈29～31% 的其它负载（同机还有别的 agent 在跑），首次「改造后」38.2 s 明显偏高，故取了 3 次；两次地板值与报告 §5 一致，可判定不是负载漂移。
+- **成片逐字节一致**：`baseline-88s.mp4` / `baseline-2.mp4` / `after-1.mp4` 三个文件 **sha256 全部 = `8F2CB8875254439C225EC4ACCE78C9B450E362825ABABFC20615FE8F26CA3213`**，大小同为 35 278 873 B、750 帧、30.000 s。另有独立探针在 320×240 上用「半透明封面 + 带 alpha 渐变便签」逐帧对比改造前后滤镜图，**50/50 帧零字节差**（帧对齐 0.4 s 与非对齐 0.43 s 两种窗口都验过）。
+- 改造后与地板的差（≈7～13 s）是包装的固有成本：10 层 RGBA 叠加（1 封面 + 9 便签）+ 270 帧 1620×2880 画布上的 `pad/zoompan/geq` + 342 帧便签 PNG 解码。再往下压只能走「便签动效预烘成 PNG 序列」（GPU 原型那条路），本轮按最小改动原则未做。
+
+**测试**
+
+- 新增 `scripts/packaging-overlay-window.test.ts`：断言封面链 `trim=duration=<coverSec>`、便签链 `trim=start_frame/end_frame` + `setpts=PTS+<frame>/<fps>/TB`、`back.out(1.5)`/`back.in(1.2)`/封面 `1-p²` 表达式与两个 `enable` 时间窗原样保留、命令行封面输入时长 = 封面窗口（不是成片时长）；并用真实 ffmpeg 实测「封面链只产出 20 帧」「便签链只产出 15 帧（窗口长）」「成片 50 帧不变、窗口外逐字节一致、窗口内除入场首帧（p=0 无可见像素）外每帧都真的改变画面」。
+- 通过：`packaging-overlay-window` / `live-mixcut-render-contract` / `live-mixcut-output-packaging` / `packaging-render` / `live-mixcut-renderer` / `live-mixcut-throughput`（6/6）。
+- `npm run typecheck` 通过；`npm run lint` **0 error / 26 warning**（与基线一致）。
+
+**残留风险 / 需要 integrator 知道**
+
+1. `batch-renderer.ts` 未改，但它调用的就是同一个 `buildPackagingOverlayFilters`，所以生产主路径自动生效；它的封面输入仍是 `-t totalDurationSec`，由滤镜图里的 `trim` 兜住（benchmark 的 `current` 管线形状与此完全一致，测的就是这条）。
+2. `enable='between(t,startSec,fadeEndSec)'` 现在与 `trim` 窗口冗余，但**故意保留**：它是 overlay 的语义护栏，也避免 framesync 在窗口边界上多配一帧。
+3. 便签窗口用 `ceil(startSec*fps - 1e-9)` 对齐帧网格；`startSec` 不是帧整数倍时（如 0.43 s）已实测仍逐字节一致，但依赖 `fps` 是正整数（`buildPackagingOverlayFilters` 本来就有这条校验）。
+4. 极短 cue（窗口 < 1 帧）会 trim 成空流、整条不可见——与改造前 `enable` 空窗口的观感一致，不是回归。
+5. `experiments/gpu-zero-copy/build-sample.mjs` 需要从生产链里剥掉新的 `trim`+`setpts` 两段才能从 t=0 烘焙便签序列，已加「结构不符就报错」的断言；`sample/manifest.json` 重新生成，**全部 sha256 与上次一致**，diff 只有绝对路径前缀（`.worktrees\t06` → `.worktrees\bake`）与 `createdAt`。
+6. 未做：便签动效预烘进生产（可再省几秒，但要改静态资源物化与缓存，属于新工单）、多路并发、真正的磁盘冷启动（无管理员权限清 standby list）。
