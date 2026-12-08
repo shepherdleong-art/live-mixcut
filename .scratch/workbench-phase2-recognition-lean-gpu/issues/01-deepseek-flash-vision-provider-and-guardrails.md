@@ -69,3 +69,9 @@ Blocked by: 无（可立即开始）
 - **重试会放大 started 用量行**：级联降级最多 3 次 attempt，被 400 拒掉的 attempt 仍不会收尾（既有问题，本工单未改）。
 - 未在真实网关验证 `response_format` 被拒的降级路径（本机上游接受该参数），该路径只有模拟网关覆盖。
 
+### 评审修复（fix/phase2-review）
+
+- **发现（标准 A1）**：`parseJsonResponse` 的无效 JSON / 截断错误仍把 `原始回复: ${jsonText.slice(0, 200)}` 写进持久化错误，可能回显提示词、凭证或 COS 预签名 URL，违反本文件「只允许本地诊断标签，绝不带上游正文」的不变量。
+- **修复**：`lib/script-providers/error-diagnostics.ts` 新增 `safeRawExcerpt()`：整段 URL 与相对路径签名参数替换为「已隐去」，折叠空白，按 200 字截断；`openai-compatible.ts` 的截断与无效 JSON 错误改为「失败原因 + 可操作建议 + 已脱敏片段」，完整原文仍由用量账本保存。
+- **测试**：`scripts/script-provider-json-repair.test.ts` 扩展断言：URL / `q-signature` / token / data URL 正文不进入错误，空白折叠、长度上限与截断标记生效。
+

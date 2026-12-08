@@ -103,6 +103,20 @@ LUT 转应用级 + 移除 24 个逐版本迁移文件」，剩余的大簇（阶
 删除 9 个文件（3 个死模块、2 个旧 Playwright 用例、1 个旧兼容用例、2 个脚本副本、1 个备份封装）。
 表数、文件数、净删行数均来自 `git diff --stat` 与真实副本盘点。
 
+#### 净删除补记（评审 C11）
+
+上面「3 个死模块」的明细此前只写在括号里，与工单 04 的删除表无法对上。按 `git diff 32ebd90...HEAD --stat` 补全：
+
+| 文件 | 删除行 |
+| --- | --- |
+| `lib/live-mixcut/script-catalog.ts` | 119 |
+| `lib/media-core/project-script-reader.ts` | 119 |
+| `lib/project-export-identity.ts` | 234 |
+| **合计** | **472** |
+
+工单 04 负责包装脚本/模板（820 行），本单负责上述 3 个死模块（472 行）；跨单口径已同步到 04 §4。
+
+
 ### 剩余风险
 
 1. 15～20 张业务表目标未达成（77 张），需要第二批：阶段输入 9→1、素材资料 9→2、分析缓存 7→1、
@@ -112,3 +126,19 @@ LUT 转应用级 + 移除 24 个逐版本迁移文件」，剩余的大簇（阶
 3. 列/表存在性探测（`planning-mode.ts`、`bgm-loudness.ts`、`production-options.ts`）未统一清理。
 4. 真实库未升级；切换需要先完全退出工作台，让下次启动执行收敛并生成 `.bak`。
 5. 浏览器级升级走查目前无自动化覆盖。
+
+### 评审修复（fix/phase2-review）
+
+- **发现 A2（部分成立）**：`lib/live-mixcut/lut-catalog.ts` 的 `projectId` 参数在工单 05 里已经随项目级 LUT 一起删掉；仍残留的是 `GET /api/live-mixcut/luts/[id]/file` 强制要求 `projectId` 却完全不使用。
+  - **修复**：路由删除 `batchProjectIdFromRequest` 与 400 分支，只按 `lutId` 读取应用级资产；两个预览调用方（`BatchReviewPreviewDock`、`BatchSourceMonitor`）不再拼接该查询参数。
+  - **测试**：该路由无独立 HTTP 用例；调用方行为由现有审片预览用例覆盖，路由改动是删除死参数、不改变返回内容。
+- **发现 A3（成立）**：`restoreSnapshot` 过滤掉目标表没有的旧列，验证只比行数；列改名/删除时数据静默丢失而计数仍相等。
+  - **修复**：回填前要求旧列集合是目标列集合的子集，出现任何目标表没有的旧列立即抛「缺少旧列」；新增列仍走默认值。
+  - **测试**：`live-mixcut-schema-compaction.test.ts` 新增「旧列 `legacyRenamedColumn` 在精简结构不存在」用例，断言 fail closed。
+- **发现 B7（成立）**：LUT 迁移用 `fileSizeBytes: 1`、`displayName || '自定义 LUT'`、未知状态一律 `active` 编造数据。
+  - **修复**：文件大小改为按磁盘 `.cube` 实测，缺失记 null（`live_mixcut_lut_catalog.fileSizeBytes` 改为可空 `NULL` 或 `>0`）；显示名原样保留；状态只接受 `active/archived`，未知状态 fail closed。生成器与 `schema-v1-sql.ts` 同步重生成。
+  - **测试**：新增 `scripts/live-mixcut-lut-migration.test.ts` 覆盖真实大小、缺失文件 null、archived 保留、空显示名不顶替、未知状态报错；`live-mixcut-lean-assets.test.ts` 继续验证真实 `.cube` 迁移与磁盘文件不变。
+- **发现 B8（成立）**：备份清单在 `.bak` 重命名之前就以最终路径写出；`FILE_BACKUP_TEMP_PATTERN` 写死 `workbench.db`，其它前缀的中断 `.tmp` 永远清不掉。
+  - **修复**：先原子 rename 单文件本体、再写 manifest、最后发布目录；失败路径同时清理临时文件与已发布 `.bak`。清理模式改为按 `fileNamePrefix` 派生。
+  - **测试**：`live-mixcut-schema-backup.test.ts` 新增「其它前缀 `.tmp` 也清理」与「注入 `.bak` rename 失败时不得留下已发布清单目录/半成品」两个用例。
+

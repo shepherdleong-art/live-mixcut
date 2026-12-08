@@ -90,6 +90,7 @@ Blocked by: 无（可立即开始）
 | **合计** | **820** | **114,600** |
 
 - 磁盘侧：`packaging/node_modules`（gitignored，junction）未动；锁文件已不含 hyperframes 及其约 50 个闭包，干净 `npm ci` 后会自然消失（本次无权限执行）。
+- **跨单补记（评审 C11）**：本表只统计工单 04 删除的包装文件。工单 05 另删 3 个死模块——`lib/live-mixcut/script-catalog.ts` 119 行、`lib/media-core/project-script-reader.ts` 119 行、`lib/project-export-identity.ts` 234 行，合计 **472 行 / 19,034 B**；两单的净删除以 05 Comments「净删除补记」为准。
 - 保留：`overlay-basic` 的历史字段回退（`parsePackagingConfig` → `overlay-poster`、`resolvePackagingTemplateDir` 同名改写）与 `scripts/packaging-render.test.ts:70-71` 的回退断言。
 
 #### 5. 测试与命令
@@ -119,4 +120,13 @@ Blocked by: 无（可立即开始）
 4. **`HYPERFRAMES_BROWSER_PATH` 名不副实**：HyperFrames 依赖已删，变量名保留以免打断部署脚本；后续可改名 `CREATIVE_STUDIO_PACKAGING_BROWSER`，但要同步部署文档。
 5. **`packaging/node_modules` 的 junction 陷阱**：任何在本工作树执行 `npm ci` / `npm install`（非 `--package-lock-only`）都会改写主检出安装，后续 agent 需注意。
 6. **响度未进容差**（-20.6 vs -16 ±2），见 §1 口径说明。
+
+### 评审修复（fix/phase2-review）
+
+- **发现 C11（成立）**：工单 04 的净删除表只覆盖包装文件，工单 05 删掉的 3 个死模块没有出现在任何一张删除表里，合计净删除不完整。
+  - **修复**：本单 §4 增加「跨单补记」；05 Comments 增加「净删除补记」，逐文件列出 472 行并给出两单合计口径。
+- **发现 C12（成立）**：`packaging/film-runtime.json` 的 `schemaVersion` 1→2 没有在安装边界被检查；旧 checkout 带着 v1 契约运行 `npm run setup:packaging` 时只会在缺 HyperFrames 的地方报难定位的错。
+  - **修复**：`scripts/setup-packaging-runtime.mjs` 在任何安装动作之前校验 `SUPPORTED_RUNTIME_SCHEMA_VERSION = 2`，旧契约直接抛出「schemaVersion=1 的旧安装使用 HyperFrames，请重新获取工作台代码后再执行」的可操作错误。
+  - **测试**：`scripts/packaging-runtime-assets.test.ts` 用临时目录放一份 v1 契约，子进程运行 setup 脚本，断言非零退出且错误包含实际版本、支持版本与恢复动作。
+
 

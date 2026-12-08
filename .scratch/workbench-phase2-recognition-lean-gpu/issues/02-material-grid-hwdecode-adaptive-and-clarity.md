@@ -101,3 +101,19 @@ Blocked by: 无（可立即开始）
 - 行为变化（需要同步口径）：429 **减半**而不是压到 1；在线额度会从 4 逐步升到 12；超时也算限流；本机解码独立车道；宫格单张图更大（12 格不变、9 格与 6 格变大）；宫格报告新增 `imageReports`。
 - 没有转正宫格默认开关（`FormulaVideoImportPanel.tsx` 仍是默认关），按规格等工单 03 / 04 结论。
 
+### 评审修复（fix/phase2-review）
+
+- **发现 B4（部分成立）**：显式传 `analysisConcurrency` 覆盖时 `analysisLimiterFor()` 会重建 limiter，同一供应商的额度被拆成两份，进度里读到的也不是实际在用的实例。
+  - **修复**：改为同一供应商永远复用同一实例；覆盖只通过 `reconfigure()` 重置该实例的配置与自适应状态，不换对象。
+  - **关于「模型 id / 供应商 id 不一致」**：核对后不成立——`VideoContentModel.id` 本来就是供应商配置 id（`listVideoContentModels()` 直接映射 `getAvailableProviders().id`，`organizeFormulaMaterialNotes` 写库的 `providerId` 与进度读取用的是同一个值）。因此没有改 key；新增的用例锁住「覆盖不重建实例、不重置共享额度」，避免以后再拆额度。
+- **发现 B5（成立）**：`throttle()` 在去重分支里把 `throttledAt` 重新赋值，持续 <1 秒一次的 429 会把窗口一直往后推，永远等不到下一次减半。
+  - **修复**：去重命中时直接返回，只有真正减半时才更新 `throttledAt`。
+  - **测试**：`live-mixcut-material-analysis-concurrency.test.ts` 新增「每 100ms 一次 429、总时长跨过 1s 去重窗口」的回归，断言仍会再次减半。
+- **发现 B6（成立）**：`MaterialGridCapacity` 已声明但没有生产调用点传值，`enforceGridCapacity` 永远回落到 4 张 / 8 MiB。
+  - **修复**：抽 `lib/media-core/vision-image-capacity.ts` 作为 Luna 阶段与宫格分析共用的按模型容量表；`resolveVideoContentModel()` 计算所选模型的容量，随 `analyze()` 一路传到 `prepareMaterialVisionGrid`。公司网关 Luna / DeepSeek 声明 50 张 + 20 MiB，未声明模型保持保守上限。
+  - **测试**：`live-mixcut-material-vision-grid.test.ts` 断言容量表、以及调用点传 `maxImages=1` / `maxEncodedBytes=1` 时会拒绝；`script-provider-deepseek-provider.test.ts` 断言 `resolveVideoContentModel()` 返回的 `imageCapacity` 与 Luna 容量表一致。
+- **发现 B9（成立）**：`hw-decode.ts` 注释把因果写反了。
+  - **修复**：改为「`hwdownload` 放在 `select` 之后只下载被选中的帧；放到前面会把每一帧都下载一遍」。
+- **发现 B10（成立）**：`positiveInt` 重复实现。
+  - **修复**：抽 `lib/positive-int.ts`，`analysis-concurrency.ts` 与 `hw-decode.ts` 共用同一份。
+
