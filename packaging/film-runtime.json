@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
-  "hyperframesVersion": "0.8.134",
+  "schemaVersion": 2,
+  "puppeteerCoreVersion": "25.14.0",
   "chromeVersion": "152.0.7977.30"
 }

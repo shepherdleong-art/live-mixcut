@@ -1,7 +1,7 @@
 import { userFontDir } from '@/lib/media-core/packaging-font';
 // 包装模板静态资源（包装界面 iframe 预览用）：gsap / 字体 / 模板页等。
 // GET /api/packaging/templates/<template>/<相对路径>
-// 字体找不到时回退共享字体目录（packaging/fonts），与 package-video.mjs 打包行为同源。
+// 字体找不到时回退共享字体目录（packaging/fonts），与常驻浏览器截图管线的字体解析同源。
 
 import fs from 'node:fs';
 import path from 'node:path';

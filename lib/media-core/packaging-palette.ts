@@ -1,4 +1,4 @@
-// 包装吸色 v2（与 package-video.mjs §11 同算法同常量）：封面帧场景主色跟随 + 同色系深浅派生。
+// 包装吸色 v2（与历史 HyperFrames 包装管线 §11 同算法同常量）：封面帧场景主色跟随 + 同色系深浅派生。
 // 用途：预览路由注入 window.__palette，让 iframe 预览与正式包装管线吸色结果一致。
 // 失败/无彩色场景返回兜底 #6B4A3A/#F5EDE0（与管线相同），不阻塞预览。
 
@@ -70,7 +70,7 @@ export function resolveTemplateHueMode(templateDir: string): 'any' | 'warm' {
   }
 }
 
-/** 从封面帧图片提取深浅色对。算法与 package-video.mjs §11 逐行对齐，改动必须双侧同步并回归四条对照。 */
+/** 从封面帧图片提取深浅色对。吸色的唯一实现；改动必须回归四条对照（poster/journal/minimal/variety）。 */
 export async function extractPackagingPalette(imageAbsolutePath: string, hueMode: 'any' | 'warm'): Promise<PackagingPalette> {
   try {
     const { data, info } = await sharp(imageAbsolutePath)

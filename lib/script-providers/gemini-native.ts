@@ -65,6 +65,7 @@ export async function geminiNativeCall(
       responseModel: typeof data.modelVersion === 'string' ? data.modelVersion : null,
       httpStatus: res.status,
       requestId: res.headers.get('x-request-id'),
+      finishReason: null,
     });
     const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
     if (!rawText.trim()) throw new Error('Gemini 返回了空响应');

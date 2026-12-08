@@ -271,6 +271,170 @@ try {
   assert.deepEqual(responsesBody.reasoning, { summary: 'auto' });
   assert.equal(responsesTextDeltas[responsesTextDeltas.length - 1], '{"ok":true}');
   assert.equal(responsesReasoningDeltas[responsesReasoningDeltas.length - 1], 'think');
+
+  // ── 护栏 2/3/4：OpenAI-compatible 的 400 降级、截断诊断与推理/正文分离 ──
+  // 每个用例用独立模型名，避免模块级进程内记忆互相污染。
+  const guardRuntime = (model: string) => ({ ...runtime, model, baseUrl: 'https://guard.example/v1' });
+  const isTruncationError = (error: unknown) => error instanceof Error
+    && /截断/.test(error.message) && !/无效 JSON/.test(error.message);
+  const isReasoningOnlyError = (error: unknown) => error instanceof Error
+    && /reasoning_content/.test(error.message) && !/空响应/.test(error.message);
+
+  // response_format 被 400 拒绝 → 移除该字段重试一次，并记住该模型。
+  {
+    const guard = guardRuntime('guard-response-format-model');
+    let guardRequests = 0;
+    const guardBodies: Array<Record<string, unknown>> = [];
+    globalThis.fetch = async (_input, init) => {
+      guardRequests += 1;
+      const requestBody = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
+      guardBodies.push(requestBody);
+      if ('response_format' in requestBody) {
+        return new Response("Invalid parameter: 'response_format' is not supported by this model", { status: 400 });
+      }
+      return Response.json({ choices: [{ message: { content: '{"ok":true}' } }] });
+    };
+    assert.deepEqual(
+      await completeOpenAiCompatibleJson(config, { systemPrompt: 'system', userPrompt: 'user' }, guard),
+      { ok: true },
+    );
+    assert.equal(guardRequests, 2, 'response_format 被拒只重试一次');
+    assert.deepEqual(guardBodies[0].response_format, { type: 'json_object' });
+    assert.equal('response_format' in guardBodies[1], false, '重试请求必须移除 response_format');
+
+    // 记忆：后续调用首请求就不再发送 response_format。
+    guardRequests = 0;
+    guardBodies.length = 0;
+    await completeOpenAiCompatibleJson(config, { systemPrompt: 'system', userPrompt: 'user' }, guard);
+    assert.equal(guardRequests, 1);
+    assert.equal('response_format' in guardBodies[0], false, '命中记忆后首请求即不带 response_format');
+  }
+
+  // temperature 先被拒、response_format 再被拒：两项各重试一次，最终成功。
+  {
+    const guard = guardRuntime('guard-cascade-model');
+    const cascadeBodies: Array<Record<string, unknown>> = [];
+    globalThis.fetch = async (_input, init) => {
+      const requestBody = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
+      cascadeBodies.push(requestBody);
+      if (requestBody.temperature !== 1) {
+        return new Response('temperature 0.5 is not supported by this model', { status: 400 });
+      }
+      if ('response_format' in requestBody) {
+        return new Response('response_format: json_object is unsupported by this model', { status: 400 });
+      }
+      return Response.json({ choices: [{ message: { content: '{"ok":true}' } }] });
+    };
+    assert.deepEqual(
+      await completeOpenAiCompatibleJson(config, {
+        systemPrompt: 'system', userPrompt: 'user', temperature: 0.5,
+      }, guard),
+      { ok: true },
+    );
+    assert.equal(cascadeBodies.length, 3, '两项连续被拒各重试一次');
+    assert.deepEqual(
+      cascadeBodies.map((requestBody) => [requestBody.temperature, 'response_format' in requestBody]),
+      [[0.5, true], [1, true], [1, false]],
+    );
+  }
+
+  // 无关 400 不重试。
+  {
+    const guard = guardRuntime('guard-unrelated-400-model');
+    let guardRequests = 0;
+    globalThis.fetch = async () => {
+      guardRequests += 1;
+      return new Response('invalid_api_key', { status: 400 });
+    };
+    await assert.rejects(
+      completeOpenAiCompatibleJson(config, { systemPrompt: 'system', userPrompt: 'user' }, guard),
+      /请求失败（HTTP 400）/,
+    );
+    assert.equal(guardRequests, 1, '无关 400 不得重试');
+  }
+
+  // 用户取消：外部 signal 已 abort 时翻译成「脚本生成已取消」。
+  {
+    const guard = guardRuntime('guard-abort-model');
+    const controller = new AbortController();
+    controller.abort();
+    globalThis.fetch = async () => {
+      throw new DOMException('aborted', 'AbortError');
+    };
+    await assert.rejects(
+      completeOpenAiCompatibleJson(config, {
+        systemPrompt: 'system', userPrompt: 'user', signal: controller.signal,
+      }, guard),
+      /脚本生成已取消/,
+    );
+  }
+
+  // 非流式 finish_reason=length 且正文半截 → 截断诊断，而不是「无效 JSON」。
+  {
+    const guard = guardRuntime('guard-length-model');
+    globalThis.fetch = async () => Response.json({
+      choices: [{ message: { content: '{"summary":"半截' }, finish_reason: 'length' }],
+    });
+    await assert.rejects(
+      completeOpenAiCompatibleJson(config, { systemPrompt: 'system', userPrompt: 'user' }, guard),
+      isTruncationError,
+    );
+  }
+
+  // 流式 finish_reason=length 且正文半截 → 同样给截断诊断。
+  {
+    const guard = guardRuntime('guard-stream-length-model');
+    globalThis.fetch = async () => streamResponse([
+      'data: {"choices":[{"delta":{"content":"{\\"summary\\":\\"半截"}}]}\n\n',
+      'data: {"choices":[{"delta":{},"finish_reason":"length"}]}\n\n',
+      'data: [DONE]\n\n',
+    ]);
+    await assert.rejects(
+      completeOpenAiCompatibleJson(config, {
+        systemPrompt: 'system', userPrompt: 'user', stream: true,
+      }, guard),
+      isTruncationError,
+    );
+  }
+
+  // 非流式只有 reasoning_content、正文为空 → 明确诊断，不当空响应盲目重试。
+  {
+    const guard = guardRuntime('guard-reasoning-only-model');
+    globalThis.fetch = async () => Response.json({
+      choices: [{ message: { content: '', reasoning_content: '想了很久但没有给出正文' } }],
+    });
+    await assert.rejects(
+      completeOpenAiCompatibleJson(config, { systemPrompt: 'system', userPrompt: 'user' }, guard),
+      isReasoningOnlyError,
+    );
+  }
+
+  // 流式只有推理增量、没有正文 → 同样给明确诊断。
+  {
+    const guard = guardRuntime('guard-stream-reasoning-only-model');
+    globalThis.fetch = async () => streamResponse([
+      'data: {"choices":[{"delta":{"reasoning_content":"只有思考"}}]}\n\n',
+      'data: [DONE]\n\n',
+    ]);
+    await assert.rejects(
+      completeOpenAiCompatibleJson(config, {
+        systemPrompt: 'system', userPrompt: 'user', stream: true,
+      }, guard),
+      isReasoningOnlyError,
+    );
+  }
+
+  // 同时有正文和推理时，正文优先，推理内容绝不能顶替正文解析。
+  {
+    const guard = guardRuntime('guard-content-priority-model');
+    globalThis.fetch = async () => Response.json({
+      choices: [{ message: { content: '{"ok":true}', reasoning_content: '{"ok":false}' }, finish_reason: 'stop' }],
+    });
+    assert.deepEqual(
+      await completeOpenAiCompatibleJson(config, { systemPrompt: 'system', userPrompt: 'user' }, guard),
+      { ok: true },
+    );
+  }
 } finally {
   globalThis.fetch = originalFetch;
 }

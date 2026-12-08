@@ -19,6 +19,6 @@ const browser = await install({ browser: Browser.CHROMEHEADLESSSHELL, buildId: c
 const target = path.join(packaging, 'runtime', 'chrome-headless-shell');
 fs.mkdirSync(target, { recursive: true });
 copyTree(path.dirname(browser.executablePath), target);
-const hyperframesVersion = JSON.parse(fs.readFileSync(path.join(packaging, 'node_modules/hyperframes/package.json'), 'utf8')).version;
-if (hyperframesVersion !== contract.hyperframesVersion) throw new Error('包装依赖版本与运行时契约不一致');
-console.log(`包装运行时已安装（HyperFrames ${hyperframesVersion} / Chrome ${contract.chromeVersion}）`);
+const puppeteerCoreVersion = JSON.parse(fs.readFileSync(path.join(packaging, 'node_modules/puppeteer-core/package.json'), 'utf8')).version;
+if (puppeteerCoreVersion !== contract.puppeteerCoreVersion) throw new Error('包装依赖版本与运行时契约不一致');
+console.log(`包装运行时已安装（puppeteer-core ${puppeteerCoreVersion} / Chrome ${contract.chromeVersion}）`);

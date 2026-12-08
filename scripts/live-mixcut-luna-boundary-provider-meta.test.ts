@@ -56,10 +56,13 @@ try {
     responseModel: 'GPT-5-6-Luna-Standard',
     httpStatus: 200,
     requestId: 'header-123',
+    finishReason: null,
   });
 
   globalThis.fetch = async () => new Response([
     'data: {"id":"stream-123","model":"gpt-5-6-luna-stream","choices":[{"delta":{"content":"{\\"ok\\":true}"}}]}',
+    '',
+    'data: {"id":"stream-123","model":"gpt-5-6-luna-stream","choices":[{"delta":{},"finish_reason":"stop"}]}',
     '',
   ].join('\n'), { status: 200, headers: { 'content-type': 'text/event-stream' } });
   metadata = null;
@@ -74,7 +77,8 @@ try {
     responseModel: 'gpt-5-6-luna-stream',
     httpStatus: 200,
     requestId: 'stream-123',
-  }, 'OpenAI-compatible streaming metadata must expose event model and id');
+    finishReason: 'stop',
+  }, 'OpenAI-compatible streaming metadata must expose event model, id and finish_reason');
 
   globalThis.fetch = async () => new Response(JSON.stringify({
     id: 'msg-123',
@@ -94,6 +98,7 @@ try {
     responseModel: 'claude-returned-model',
     httpStatus: 200,
     requestId: 'anthropic-header',
+    finishReason: null,
   }, 'Anthropic non-streaming metadata must expose the response model');
 
   globalThis.fetch = async () => new Response([
@@ -114,6 +119,7 @@ try {
     responseModel: 'claude-stream-model',
     httpStatus: 200,
     requestId: 'anthropic-stream',
+    finishReason: null,
   }, 'Anthropic streaming metadata must expose the message_start model');
 
   globalThis.fetch = async () => new Response([
@@ -137,6 +143,7 @@ try {
     responseModel: 'gpt-5-6-luna-canonical',
     httpStatus: 200,
     requestId: 'resp-123',
+    finishReason: null,
   }, 'Responses streaming metadata must expose the response model and id');
 
   globalThis.fetch = async () => new Response(JSON.stringify({
@@ -158,6 +165,7 @@ try {
     responseModel: 'gemini-returned-001',
     httpStatus: 200,
     requestId: 'gemini-header',
+    finishReason: null,
   }, 'Gemini native metadata must expose modelVersion');
 
   console.log('luna boundary provider metadata: all protocol adapters expose response identity');
