@@ -55,9 +55,19 @@ export function scriptProviderProtocolFields(apiStyle: ApiStyle): {
 /** 公司网关内置视觉模型的规范模型名；LiteLLM 的 `model_name` 必须与之完全一致。 */
 export const COMPANY_LUNA_MODEL = 'GPT-5-6-Luna-Standard';
 export const COMPANY_DEEPSEEK_FLASH_MODEL = 'DeepSeek-V4-1-Flash-OpenAi';
-/** 公司网关默认本机代理地址；端口取启动器写入的环境变量，缺省 4000。 */
-export function companyGatewayBaseUrl(): string {
-  return `http://127.0.0.1:${process.env.CREATIVE_STUDIO_LITELLM_PORT || '4000'}`;
+/**
+ * 公司网关默认本机代理地址。
+ *
+ * 端口必须与启动器实际监听的端口一致，否则播种出来的供应商行指向空端口：
+ * 显式设置 `CREATIVE_STUDIO_LITELLM_PORT` 时以它为准；未设置时按平台取启动器默认值
+ * （Windows `scripts/windows/litellm.mjs` 用 4001，macOS `scripts/start-litellm.sh`
+ * 用 4000）。早期版本无条件回退 4000，Windows 新装因此把两个公司视觉模型都播种到
+ * 本机 4000 —— 那里的代理不归本应用管，模型名对不上。
+ */
+export function companyGatewayBaseUrl(platform: NodeJS.Platform = process.platform): string {
+  const override = (process.env.CREATIVE_STUDIO_LITELLM_PORT || '').trim();
+  if (override) return `http://127.0.0.1:${override}`;
+  return `http://127.0.0.1:${platform === 'win32' ? '4001' : '4000'}`;
 }
 
 /**

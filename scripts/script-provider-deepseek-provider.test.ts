@@ -41,6 +41,20 @@ try {
   assert.equal(preset.maxTokens, 16384);
   assert.ok(defaultScriptProviderConfigs.some((config) => config.id === 'gpt'), 'Luna 条目保持原样');
 
+  // 1b. 本机网关端口必须与启动器实际监听的端口一致，否则两个公司视觉模型都指向空端口：
+  //     Windows 启动器默认 4001（macOS 默认 4000），显式环境变量优先。
+  const savedPort = process.env.CREATIVE_STUDIO_LITELLM_PORT;
+  delete process.env.CREATIVE_STUDIO_LITELLM_PORT;
+  try {
+    assert.equal(companyGatewayBaseUrl('win32'), 'http://127.0.0.1:4001', 'Windows 回退到启动器默认的 4001');
+    assert.equal(companyGatewayBaseUrl('darwin'), 'http://127.0.0.1:4000', 'macOS 回退到启动器默认的 4000');
+    process.env.CREATIVE_STUDIO_LITELLM_PORT = '4101';
+    assert.equal(companyGatewayBaseUrl('win32'), 'http://127.0.0.1:4101', '显式端口优先于平台默认值');
+  } finally {
+    if (savedPort === undefined) delete process.env.CREATIVE_STUDIO_LITELLM_PORT;
+    else process.env.CREATIVE_STUDIO_LITELLM_PORT = savedPort;
+  }
+
   // 2. 播种：老库/新库都补行，且公司运行方式与视觉能力不再写死 gpt。
   const db = getDb();
   type Row = {
