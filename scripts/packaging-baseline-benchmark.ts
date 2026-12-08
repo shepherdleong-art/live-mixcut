@@ -103,7 +103,8 @@ async function freezeInputs() {
     cpu: os.cpus()[0]?.model ?? 'unknown', logicalCpus: os.cpus().length,
     memoryGiB: Math.round(os.totalmem() / 1024 ** 3 * 10) / 10, gpu: gpuFacts(),
     films: manifest, outputPreset: '3:4 360x480', coverage: '4 films × 68 frames = 11.33s',
-    softwareEncoder: 'libx264 CPU + HyperFrames transparent WebM/VP9 + second H.264 encode',
+    // 现行管线是单遍合成：常驻 Chrome 截图 + 一次 libx264 编码，没有透明 WebM/VP9 与二次编码。
+    softwareEncoder: 'libx264 CPU 单遍包装合成（常驻 Chrome 截图 + 一次 H.264 编码）',
   };
   fs.writeFileSync(path.join(frozenRoot, 'index.json'), JSON.stringify(index, null, 2));
   return index;

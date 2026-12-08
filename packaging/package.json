@@ -1,15 +1,10 @@
 {
   "name": "packaging",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
-  "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
-  },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "private": true,
+  "description": "包装运行时：常驻 Chrome（puppeteer-core）+ 四套现行模板 + 共享字体",
   "dependencies": {
-    "hyperframes": "0.8.134"
+    "@puppeteer/browsers": "3.2.5",
+    "puppeteer-core": "25.14.0"
   }
 }

@@ -13,7 +13,7 @@ const helper = path.join(root, 'report-tools.cjs');
 const report = path.join(root, 'tools.json');
 fs.writeFileSync(helper, `const fs = require('node:fs');
 const { createRequire } = require('node:module');
-const localRequire = createRequire(${JSON.stringify(path.join(packagingDir, 'package-video.mjs'))});
+const localRequire = createRequire(${JSON.stringify(path.join(packagingDir, 'package.json'))});
 fs.writeFileSync(${JSON.stringify(report)}, JSON.stringify({
   ffmpeg: process.env.CREATIVE_STUDIO_FFMPEG || localRequire('ffmpeg-static'),
   ffprobe: process.env.CREATIVE_STUDIO_FFPROBE || localRequire('ffprobe-static').path,

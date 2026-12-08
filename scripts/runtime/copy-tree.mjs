@@ -5,8 +5,8 @@
 // 2026-11-11 在本机复现；纯 ASCII 路径正常，手写递归复制正常）。崩溃发生在原生层，
 // try/catch 兜不住，所以只能先判定路径再决定走哪条实现。
 //
-// packaging/package-video.mjs 里已有同样动机的手写 copyDir（2026-09-01 实测），
-// 这里把它抽成共享工具，供构建、包装资源同步等脚本复用。
+// 包装管线时代（已删除的 HyperFrames 全片 CLI）里早有同样动机的手写 copyDir
+// （2026-09-01 实测），这里把它抽成共享工具，供构建、包装资源同步等脚本复用。
 import fs from 'node:fs';
 import path from 'node:path';
 

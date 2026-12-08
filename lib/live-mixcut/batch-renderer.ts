@@ -49,7 +49,7 @@ import { formulaStereoFilter } from '../media-core/audio-stereo.ts';
 import { probeAudioChannels } from '../media-core/audio-channels.ts';
 import { assertProjectAssetFileIdentity, projectAssetFileIdentity } from './project-asset-media.ts';
 import { formulaOutputExecutionReady } from './formula/execution-store.ts';
-import { resolvePackagingDir, resolvePackagingTemplateDir } from '../media-core/packaging-runtime.ts';
+import { packagingRenderAssetFiles, resolvePackagingDir } from '../media-core/packaging-runtime.ts';
 import { safeFontFilename, userFontDir } from '../media-core/packaging-font.ts';
 import { cleanupSegmentCache, getOrCreateSegmentCache, type SegmentCacheEntry } from './segment-cache.ts';
 import { segmentCacheEnabled } from './segment-cache.ts';
@@ -986,9 +986,10 @@ export async function checkBatchFormulaExecution(input: BatchRenderInput) {
   if (music) files.add(music.absolutePath);
   if (packaging.enabled) {
     const directory = resolvePackagingDir();
-    const template = resolvePackagingTemplateDir(directory, packaging.template);
-    files.add(path.join(directory, 'package-video.mjs'));
-    files.add(path.join(template, 'index.html'));
+    // 执行检查与正式导出必须使用同一份「参与渲染的资源」清单：模板 HTML、
+    // 模板本地 gsap、可选 palette、assets/**、常驻浏览器。缺任何一项都在这里
+    // 以可操作错误暴露，而不是滑到渲染期才炸。
+    for (const file of packagingRenderAssetFiles(directory, packaging.template)) files.add(file);
     for (const slot of ['title', 'subtitle', 'point'] as const) {
       const font = packaging[`${slot}Font`];
       if (!font) continue;

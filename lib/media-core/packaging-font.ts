@@ -1,6 +1,6 @@
 // §8 ⑤ / §10 ② 用户字体（三槽：主标题/副标题/卖点）共享逻辑
 // 存储：<packagingDir>/fonts/user/user-<slot>-<sha256前12>.<ext>（内容寻址，杜绝渲染竞态）
-// 渲染：package-video.mjs / 预览端点按配置注入别名 "UserTitle"/"UserSubtitle"/"UserPoint" 的 @font-face。
+// 渲染：常驻浏览器截图管线（packaging-static-render）与预览端点按配置注入别名 "UserTitle"/"UserSubtitle"/"UserPoint" 的 @font-face。
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -88,7 +88,7 @@ export function readUserFontFilename(): string | null {
   return newest?.name ?? null;
 }
 
-/** 与 package-video.mjs 同款的 @font-face 注入块（按槽注入对应别名）。 */
+/** 模板端消费的 @font-face 注入块（按槽注入对应别名）。 */
 export function buildUserFontFaceCss(slot: FontSlot, fontFile: string): string {
   const ext = path.extname(fontFile).toLowerCase();
   const format = USER_FONT_FORMATS[ext] ?? 'truetype';
