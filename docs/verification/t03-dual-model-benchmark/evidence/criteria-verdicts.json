@@ -1,6 +1,6 @@
 {
   "schema": "t03-criteria-verdicts/1",
-  "generatedAt": "2026-12-08T13:02:55.000Z",
+  "generatedAt": "2026-12-08T13:07:30.235Z",
   "criteria": [
     {
       "id": "usage_not_worse",

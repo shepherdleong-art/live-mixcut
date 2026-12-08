@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import Database from 'better-sqlite3';
-import { DATA_ROOT, LIVE_DATA_ROOT, LIVE_DB } from './paths.mjs';
+import { DATA_ROOT, LIVE_DB } from './paths.mjs';
 
 export const LITELLM_PORT = '4011';
 

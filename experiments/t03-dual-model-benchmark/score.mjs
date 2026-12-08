@@ -74,7 +74,7 @@ function folderList(value) {
   return Array.isArray(value) ? value : [value];
 }
 
-function scoreSample(sample, group) {
+function scoreSample(sample) {
   const reference = referenceById.get(sample.sampleId) ?? {};
   const manual = humanById.get(sample.sampleId) ?? { inUs: null, outUs: null, undetermined: true, reason: 'missing' };
   const observation = sample.observation;
@@ -222,7 +222,7 @@ for (const group of GROUPS) {
   }
   const { main, samples, retryFiles } = loadGroupSamples(group.id);
   const codeToSample = new Map(main.samples.map(sample => [sample.logicalCode, sample.sampleId]));
-  const scored = samples.map(sample => scoreSample(sample, group));
+  const scored = samples.map(sample => scoreSample(sample));
   const measured = scored.filter(sample => sample.range.countedInMae);
   const inAbs = measured.map(sample => sample.range.inAbsUs);
   const outAbs = measured.map(sample => sample.range.outAbsUs);
@@ -310,17 +310,6 @@ function delta(candidate, reference) {
     combinedMaeUs: a.combinedMaeUs !== null && b.combinedMaeUs !== null ? a.combinedMaeUs - b.combinedMaeUs : null,
     batchWaitMs: a.batchWaitMs !== undefined ? null : null,
   };
-}
-
-function evaluateCriterion(criterion) {
-  const candidate = criterion.appliesTo?.[0];
-  const results = {};
-  for (const groupId of criterion.appliesTo ?? []) {
-    const aggregates = groupResults[groupId]?.aggregates;
-    if (!aggregates) { results[groupId] = { verdict: 'not_run' }; continue; }
-    results[groupId] = { aggregates };
-  }
-  return results;
 }
 
 const criteriaVerdicts = preRegistration.criteria.map(criterion => {

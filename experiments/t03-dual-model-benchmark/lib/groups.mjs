@@ -12,7 +12,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import Database from 'better-sqlite3';
 import { DATA_ROOT, LIVE_DATA_ROOT } from './paths.mjs';
 import { SAMPLES, samplePath } from '../../../experiments/offline-benchmark/lib/samples.mjs';
 

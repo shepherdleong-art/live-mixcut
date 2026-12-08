@@ -15,7 +15,7 @@ import {
   ensureDirs, openLiveDb, freezeSamples, freezeHumanAnnotations, freezeReferences, freezeAsrCache,
   freezeDetailAndPoints, freezeMethodVersions, publishFrozen, sha256Json, readJson,
 } from './lib/freeze.mjs';
-import { DOCS_DIR, DOCS_FROZEN_DIR, FROZEN_DIR } from './lib/paths.mjs';
+import { DOCS_FROZEN_DIR, FROZEN_DIR } from './lib/paths.mjs';
 
 const log = message => console.log(`[freeze] ${message}`);
 

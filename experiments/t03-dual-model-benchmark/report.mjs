@@ -20,9 +20,7 @@ const freezeSummary = read(path.join(FROZEN_DIR, 'freeze-summary.json'));
 const human = read(path.join(FROZEN_DIR, 'human-annotations.json'));
 const acceptance = read(path.join(FROZEN_DIR, 'selling-point-acceptance.json'));
 
-const fmtMs = value => (value === null || value === undefined ? '—' : `${value} ms`);
 const fmtSec = value => (value === null || value === undefined ? '—' : `${(value / 1000).toFixed(1)} s`);
-const fmtUs = value => (value === null || value === undefined ? '—' : `${value} µs`);
 const fmtUsAsMs = value => (value === null || value === undefined ? '—' : `${(value / 1000).toFixed(1)} ms`);
 const pct = (hit, total) => (total ? `${hit}/${total}（${Math.round((hit / total) * 100)}%）` : '—');
 

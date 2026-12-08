@@ -13,7 +13,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import Database from 'better-sqlite3';
 import { applyEnv } from './lib/env.mjs';
 import { DOCS_FROZEN_DIR, FROZEN_DIR, OUTPUT_DIR } from './lib/paths.mjs';
 import { SAMPLES, samplePath } from '../../experiments/offline-benchmark/lib/samples.mjs';

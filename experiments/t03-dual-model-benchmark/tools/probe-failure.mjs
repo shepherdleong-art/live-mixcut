@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { applyEnv } from '../lib/env.mjs';
-import { OUTPUT_DIR, FROZEN_DIR } from '../lib/paths.mjs';
+import { OUTPUT_DIR } from '../lib/paths.mjs';
 import { SAMPLES, samplePath } from '../../../experiments/offline-benchmark/lib/samples.mjs';
 
 applyEnv();
