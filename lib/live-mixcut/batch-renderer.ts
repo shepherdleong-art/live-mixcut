@@ -833,6 +833,36 @@ async function materializeCachedClip(input: {
   return { entry, frames };
 }
 
+/**
+ * 片头静音收尾链：把正文音轨整体后移一个片头，片头期间静音，并裁到总时长。
+ *
+ * 两条路径都必须在 `adelay` 之后立刻用 `asetpts=N/SR/TB` 重编时间戳。
+ * `adelay` 插入的片头静音帧 PTS 是 NOPTS，末尾再用 `asetpts=PTS-STARTPTS`
+ * 需要做「本帧 PTS − 首帧 PTS」的减法，对 NOPTS 帧无解，这些静音帧会被
+ * FFmpeg 直接丢弃。上游只要带非零起始 PTS（最现实的情况是配乐为 MP3，
+ * 其 encoder delay 让 start_time ≈ 0.023 s），非公式路径（统一配音／静音占位）
+ * 就会整段丢掉 0.8 秒片头静音：音轨比画面短 0.8 秒，全片音画不同步。
+ * 公式路径一直按此顺序执行，本次把非公式路径补齐，并抽成可测试的纯函数。
+ */
+export function buildBatchIntroDelayFilter(input: {
+  /** 公式路径额外加混音软限幅；非公式路径不加，保持原有响度行为。 */
+  formula: boolean;
+  /** 片头时长（毫秒字符串），非公式路径按每声道毫秒传入 `adelay`。 */
+  introDelayMs: string;
+  /** 片头时长换算成的 48 kHz 样本数，公式路径按样本数传入 `adelay`。 */
+  introSamples: number;
+  totalDurationSec: number;
+}): string {
+  const tail = `asetpts=N/SR/TB,apad,atrim=duration=${input.totalDurationSec.toFixed(6)}[aout]`;
+  if (input.formula) {
+    // amix may first request delay silence before receiving a timestamped
+    // source frame. Give those samples timestamps before atrim, otherwise
+    // the leading silence can be discarded as NOPTS by FFmpeg.
+    return `[abody]${audioProtectionFilter()},adelay=${input.introSamples}S:all=1,${tail}`;
+  }
+  return `[abody]adelay=${input.introDelayMs}|${input.introDelayMs},${tail}`;
+}
+
 /** Shared color-chain seam used by formal rendering and color-preview tests. */
 export function buildBatchRenderColorFilterFragments(input: { colorSnapshot: ColorSnapshotV1; lutPath: string | null }): string[] {
   return buildColorFilterFragments({
@@ -1375,13 +1405,13 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
     }
     // 音轨整体后移一个片头,片头期间静音(与单条 renderer 的 adelay 一致)。
     const introDelayMs = (FINAL_EDIT_INTRO_DURATION_US / 1000).toFixed(3);
-    if (formulaAudio) {
-      // amix may first request delay silence before receiving a timestamped
-      // source frame. Give those samples timestamps before atrim, otherwise
-      // the leading silence can be discarded as NOPTS by FFmpeg.
-      const introSamples = Math.round(FINAL_EDIT_INTRO_DURATION_US * 48_000 / 1e6);
-      filters.push(`[abody]${audioProtectionFilter()},adelay=${introSamples}S:all=1,asetpts=N/SR/TB,apad,atrim=duration=${totalDurationSec.toFixed(6)}[aout]`);
-    } else filters.push(`[abody]adelay=${introDelayMs}|${introDelayMs},apad,atrim=duration=${totalDurationSec.toFixed(6)},asetpts=PTS-STARTPTS[aout]`);
+    const introSamples = Math.round(FINAL_EDIT_INTRO_DURATION_US * 48_000 / 1e6);
+    filters.push(buildBatchIntroDelayFilter({
+      formula: Boolean(formulaAudio),
+      introDelayMs,
+      introSamples,
+      totalDurationSec,
+    }));
     report({
       phase: 'rendering', completed: 0, total: totalDurationSec, percent: 0,
       description: formulaAudio
