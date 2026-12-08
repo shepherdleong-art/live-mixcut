@@ -15,7 +15,8 @@ export const dynamic = 'force-dynamic';
 
 /**
  * LUT .cube 文件内容(只读)。供批量实时预览的 WebGL 3D 纹理加载:
- * 按 lutId + projectId 解析受管路径(拒绝越界/符号链接),返回纯文本内容。
+ * 按 lutId 解析**应用级**受管资产路径(拒绝越界/符号链接),返回纯文本内容。
+ * LUT 不再从属于任务,`projectId` 仍作为调用方身份参数保留,但不再参与归属校验。
  * 导入侧已验证过 8MB 上限与真实 lut3d 解码,这里不再重复校验。
  */
 export async function GET(request: NextRequest, context: { params: Promise<{ id: string }> }) {
@@ -30,7 +31,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
   try {
     await assertBatchApiReady();
     const db = getDb();
-    const lut = getLut(db, projectId, lutId);
+    const lut = getLut(db, lutId);
     if (!lut) {
       throw new BatchDomainError('not_found', 'LUT 不存在');
     }

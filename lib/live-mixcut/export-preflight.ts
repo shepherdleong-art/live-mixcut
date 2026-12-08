@@ -70,7 +70,7 @@ async function verifyFrozenLut(
     };
   }
   const lut = db.prepare(`
-    SELECT relativePath, contentFingerprint FROM live_mixcut_luts WHERE id = ?
+    SELECT relativePath, contentFingerprint FROM live_mixcut_lut_catalog WHERE id = ?
   `).get(snapshot.lutId) as { relativePath: string; contentFingerprint: string } | undefined;
   if (!lut) {
     return { assetId: item.assetId, code: 'lut_missing', message: '冻结引用的 LUT 记录不存在' };

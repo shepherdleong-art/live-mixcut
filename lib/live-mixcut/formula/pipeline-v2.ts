@@ -84,7 +84,7 @@ export function formulaScriptLines(bodyText: string): string[] {
 }
 
 function selectionResult(db: Database.Database, selectStageId: string): FormulaSelection | null {
-  const row = db.prepare('SELECT resultJson FROM live_mixcut_formula_selection_results WHERE stageId=?')
+  const row = db.prepare('SELECT resultJson FROM live_mixcut_stage_results WHERE stageId=?')
     .get(selectStageId) as { resultJson: string } | undefined;
   return row ? JSON.parse(row.resultJson) as FormulaSelection : null;
 }
@@ -93,7 +93,7 @@ interface SpeechEntry { stageId: string; result: FormulaSourceSpeech }
 /** 本条成片各段原声的最新识别结果；没有对应选片阶段的旧记录不混进来。 */
 export function readFormulaV2Speech(db: Database.Database, selectStageId: string): Map<string, SpeechEntry> {
   const rows = db.prepare(`SELECT s.id,s.assetId,x.resultJson FROM live_mixcut_formula_speech_stages s
-    JOIN live_mixcut_formula_speech_results x ON x.stageId=s.id
+    JOIN live_mixcut_stage_results x ON x.stageId=s.id
     WHERE s.selectionStageId=? ORDER BY s.assetId,s.revision`).all(selectStageId) as
     Array<{ id: string; assetId: string; resultJson: string }>;
   const latest = new Map<string, SpeechEntry>();
@@ -135,14 +135,14 @@ export function readFormulaVoiceNarrationInput(db: Database.Database, stageId: s
 
 export function readFormulaJudgmentResult(db: Database.Database, selectStageId: string): FormulaJudgmentStageResult | null {
   const row = db.prepare(`SELECT x.resultJson FROM live_mixcut_formula_judgment_stages j
-    JOIN live_mixcut_formula_judgment_results x ON x.stageId=j.id
+    JOIN live_mixcut_stage_results x ON x.stageId=j.id
     WHERE j.selectionStageId=? ORDER BY j.revision DESC LIMIT 1`).get(selectStageId) as { resultJson: string } | undefined;
   return row ? JSON.parse(row.resultJson) as FormulaJudgmentStageResult : null;
 }
 
 /** 某一次定声音的结果；阶段还没有结果时是 null。 */
 export function readFormulaVoiceResultOfStage(db: Database.Database, stageId: string): FormulaVoiceStageResult | null {
-  const row = db.prepare('SELECT resultJson FROM live_mixcut_formula_voice_results WHERE stageId=?').get(stageId) as
+  const row = db.prepare('SELECT resultJson FROM live_mixcut_stage_results WHERE stageId=?').get(stageId) as
     { resultJson: string } | undefined;
   return row ? JSON.parse(row.resultJson) as FormulaVoiceStageResult : null;
 }
@@ -154,7 +154,7 @@ export function readFormulaVoiceResult(db: Database.Database, selectStageId: str
 
 /** 某一次配音的结果；阶段还没有结果时是 null。 */
 export function readFormulaVoiceNarrationResultOfStage(db: Database.Database, stageId: string): FormulaVoiceNarrationStageResult | null {
-  const row = db.prepare('SELECT resultJson FROM live_mixcut_formula_voice_narration_results WHERE stageId=?').get(stageId) as
+  const row = db.prepare('SELECT resultJson FROM live_mixcut_stage_results WHERE stageId=?').get(stageId) as
     { resultJson: string } | undefined;
   return row ? JSON.parse(row.resultJson) as FormulaVoiceNarrationStageResult : null;
 }

@@ -96,7 +96,7 @@ export function readFormulaScheduleStage(db: Database.Database, stageId: string)
 }
 
 export function readFormulaScheduleStageResult(db: Database.Database, stageId: string): FormulaScheduleStageResult | null {
-  const row = db.prepare('SELECT resultJson FROM live_mixcut_formula_schedule_results WHERE stageId=?').get(stageId) as
+  const row = db.prepare('SELECT resultJson FROM live_mixcut_stage_results WHERE stageId=?').get(stageId) as
     { resultJson: string } | undefined;
   return row ? JSON.parse(row.resultJson) as FormulaScheduleStageResult : null;
 }
@@ -104,7 +104,7 @@ export function readFormulaScheduleStageResult(db: Database.Database, stageId: s
 /** 这条成片最新一次排时间的结果；没有就是还没排。 */
 export function readFormulaScheduleResult(db: Database.Database, selectStageId: string): FormulaScheduleStageResult | null {
   const row = db.prepare(`SELECT x.resultJson FROM live_mixcut_formula_schedule_stages s
-    JOIN live_mixcut_formula_schedule_results x ON x.stageId=s.id
+    JOIN live_mixcut_stage_results x ON x.stageId=s.id
     WHERE s.selectionStageId=? ORDER BY s.revision DESC LIMIT 1`).get(selectStageId) as { resultJson: string } | undefined;
   return row ? JSON.parse(row.resultJson) as FormulaScheduleStageResult : null;
 }
@@ -167,14 +167,14 @@ export function readFormulaScheduleInput(db: Database.Database, stage: FormulaSc
   const narration = stage.narrationStageId ? readFormulaVoiceNarrationResultOfStage(db, stage.narrationStageId) : null;
   if (stage.narrationStageId && !narration) throw new BatchDomainError('conflict', '排时间缺少配音结果');
   if (plan.narrationLines.length && !narration) throw new BatchDomainError('conflict', '排时间缺少这部成片的配音');
-  const selection = db.prepare('SELECT resultJson FROM live_mixcut_formula_selection_results WHERE stageId=?')
+  const selection = db.prepare('SELECT resultJson FROM live_mixcut_stage_results WHERE stageId=?')
     .get(stage.selectionStageId) as { resultJson: string } | undefined;
   if (!selection) throw new BatchDomainError('conflict', '排时间缺少选片结果');
   return { voiceStage, plan, narration, selection: JSON.parse(selection.resultJson) as FormulaSelection };
 }
 
 export function readFormulaScheduleSelection(db: Database.Database, selectStageId: string): FormulaSelection {
-  const row = db.prepare('SELECT resultJson FROM live_mixcut_formula_selection_results WHERE stageId=?').get(selectStageId) as
+  const row = db.prepare('SELECT resultJson FROM live_mixcut_stage_results WHERE stageId=?').get(selectStageId) as
     { resultJson: string } | undefined;
   if (!row) throw new BatchDomainError('conflict', '排时间缺少选片结果');
   return JSON.parse(row.resultJson) as FormulaSelection;

@@ -29,7 +29,7 @@ export function formulaExecutionInputKey(db: Database.Database, outputVersionId:
 
 function executionResultTable(sourceKind: 'timeline' | 'schedule'): string {
   return sourceKind === 'schedule'
-    ? 'live_mixcut_formula_schedule_execution_results' : 'live_mixcut_formula_execution_results';
+    ? 'live_mixcut_stage_results' : 'live_mixcut_stage_results';
 }
 
 export interface FormulaExecutionProof { stageId: string; result: FormulaExecutionResult }

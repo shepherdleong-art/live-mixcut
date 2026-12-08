@@ -36,7 +36,7 @@ function context(db: Database.Database, projectId: string, batchId: string, plan
   if (timelineStageId && view.stageId !== timelineStageId) throw new BatchDomainError('not_found', '这份排片预览不存在');
   if (!view.stageId || view.result?.status !== 'planned') return { view, saved: null };
   const row = db.prepare(`SELECT s.resultJson AS selectionJson,n.resultJson AS narrationJson
-    FROM live_mixcut_formula_selection_results s LEFT JOIN live_mixcut_formula_narration_results n ON n.stageId=? WHERE s.stageId=?`)
+    FROM live_mixcut_stage_results s LEFT JOIN live_mixcut_stage_results n ON n.stageId=? WHERE s.stageId=?`)
     .get(view.result.narrationStageId, view.selectionStageId) as { selectionJson: string; narrationJson: string | null } | undefined;
   if (!row) throw new BatchDomainError('conflict', '排片缺少选片依据');
   const selection: FormulaSelection = JSON.parse(row.selectionJson);

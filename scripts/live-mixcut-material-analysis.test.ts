@@ -38,7 +38,7 @@ try {
   seedLiveMixcutProjects(options, ['p']);
   assert.equal((await checkBatchProductionReadiness(options)).available, true);
   seedLiveMixcutProjects(options, []);
-  assert(readLiveMixcutAppliedVersions(db).includes(3), '画面分析表走追加迁移');
+  assert.deepEqual(readLiveMixcutAppliedVersions(db), [1], '画面分析表在唯一精简 v1 里');
 
   async function video(name: string, color: string, seconds = 3) {
     const file = path.join(root, name);

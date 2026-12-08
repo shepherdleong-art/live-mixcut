@@ -33,26 +33,26 @@ export function formulaSelectionSummaries(db: Database.Database, batchVersionId:
   const available = formulaExecutionAvailable(db);
   const timelines = new Map<string, FormulaTimelineResult>();
   const schedules = new Map<string, import('./schedule.ts').FormulaScheduleStageResult>();
-  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='live_mixcut_formula_schedule_results'").get()) {
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='live_mixcut_stage_results'").get()) {
     const scheduled = db.prepare(`SELECT s.selectionStageId,x.resultJson FROM live_mixcut_formula_schedule_stages s
       JOIN live_mixcut_formula_stages sel ON sel.id=s.selectionStageId
       JOIN live_mixcut_formula_generation_requests r ON r.id=sel.requestId
-      JOIN live_mixcut_formula_schedule_results x ON x.stageId=s.id
+      JOIN live_mixcut_stage_results x ON x.stageId=s.id
       WHERE r.batchVersionId=? AND s.revision=(SELECT MAX(revision) FROM live_mixcut_formula_schedule_stages WHERE selectionStageId=s.selectionStageId)`)
       .all(batchVersionId) as Array<{ selectionStageId: string; resultJson: string }>;
     for (const row of scheduled) schedules.set(row.selectionStageId, JSON.parse(row.resultJson));
   }
-  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='live_mixcut_formula_timeline_results'").get()) {
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='live_mixcut_stage_results'").get()) {
     const timed = db.prepare(`SELECT m.selectionStageId,x.resultJson FROM live_mixcut_formula_audio_mapping_stages m
       JOIN live_mixcut_formula_stages s ON s.id=m.selectionStageId JOIN live_mixcut_formula_generation_requests r ON r.id=s.requestId
-      LEFT JOIN live_mixcut_formula_timeline_stages t ON t.audioMappingStageId=m.id LEFT JOIN live_mixcut_formula_timeline_results x ON x.stageId=t.id
+      LEFT JOIN live_mixcut_formula_timeline_stages t ON t.audioMappingStageId=m.id LEFT JOIN live_mixcut_stage_results x ON x.stageId=t.id
       WHERE r.batchVersionId=? AND m.revision=(SELECT MAX(revision) FROM live_mixcut_formula_audio_mapping_stages WHERE selectionStageId=m.selectionStageId)`)
       .all(batchVersionId) as Array<{ selectionStageId: string; resultJson: string | null }>;
     for (const row of timed) if (row.resultJson) timelines.set(row.selectionStageId, JSON.parse(row.resultJson));
   }
   const rows = db.prepare(`SELECT s.planId,s.id,s.revision,x.resultJson,t.status,a.errorMessage FROM live_mixcut_formula_stages s
     JOIN live_mixcut_formula_generation_requests r ON r.id=s.requestId
-    LEFT JOIN live_mixcut_formula_selection_results x ON x.stageId=s.id
+    LEFT JOIN live_mixcut_stage_results x ON x.stageId=s.id
     LEFT JOIN live_mixcut_tasks t ON t.id=(SELECT latest.id FROM live_mixcut_tasks latest WHERE latest.targetId=s.id
       AND latest.workType='formula_stage' ORDER BY latest.createdAt DESC,latest.rowid DESC LIMIT 1)
     LEFT JOIN live_mixcut_task_attempts a ON a.taskId=t.id AND a.attemptNumber=t.attemptCount

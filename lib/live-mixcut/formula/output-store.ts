@@ -18,7 +18,7 @@ export function materializeFormulaOutput(db: Database.Database, projectId: strin
   if (!formulaExecutionAvailable(db)) throw new BatchApiUnavailableError('formula_unavailable', '实拍公式制作暂不可用');
   return db.transaction(() => {
     const row = db.prepare(`SELECT s.planId,s.selectionStageId,r.resultJson,p.currentVersionId
-      FROM live_mixcut_formula_execution_stages s JOIN live_mixcut_formula_timeline_results r ON r.stageId=s.id
+      FROM live_mixcut_formula_execution_stages s JOIN live_mixcut_stage_results r ON r.stageId=s.id
       JOIN live_mixcut_formula_generation_requests g ON g.id=s.requestId JOIN live_mixcut_productions b ON b.id=g.batchId
       JOIN live_mixcut_output_plans p ON p.id=s.planId
       WHERE s.id=? AND s.kind='timeline' AND g.id=? AND g.projectId=? AND g.batchId=?

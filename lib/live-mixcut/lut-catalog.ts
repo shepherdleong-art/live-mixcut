@@ -18,7 +18,6 @@ export type BatchLutStatus = 'active' | 'archived';
 
 export interface BatchLutRow {
   id: string;
-  projectId: string;
   contentFingerprint: string;
   displayName: string;
   relativePath: string;
@@ -33,18 +32,18 @@ export interface BatchLutRow {
 export type ColorSnapshotInput = ColorSnapshotV1 | { lutId: string | null };
 
 /**
- * 服务端按项目内受管 LUT 构建完整 ColorSnapshotV1(客户端只允许提交 lutId)。
+ * 服务端按**应用级 LUT 资产**构建完整 ColorSnapshotV1(客户端只允许提交 lutId)。
  *
  * - lutId 为 null/空 → 完整关闭快照。
- * - lutId 非空 → 必须能解析出项目内受管 LUT(存在、属于该项目、active),
- *   指纹一律以 live_mixcut_luts.contentFingerprint 为准;调用方如果提供了指纹,
+ * - lutId 非空 → 必须能解析出受管 LUT 资产(存在、active)。LUT 不再从属于任何任务，
+ *   旧任务留档在 `.bak` 里，新任务与旧任务共用同一份资产表；
+ *   指纹一律以 live_mixcut_lut_catalog.contentFingerprint 为准;调用方如果提供了指纹,
  *   必须与受管内容一致,否则拒绝。lutFingerprint 永远不可能为空字符串——
  *   空字符串绕过在这里被彻底禁止。
  * - 'unresolved:' 标记视为无效输入,直接拒绝(不允许把迁移期脏数据当新输入)。
  */
 export function resolveColorSnapshot(
   db: Database.Database,
-  projectId: string,
   input: ColorSnapshotInput | undefined | null,
 ): ColorSnapshotV1 {
   const raw = input ?? { lutId: null };
@@ -59,13 +58,10 @@ export function resolveColorSnapshot(
     throw new BatchDomainError('invalid_input', '色彩快照携带了无法解析的 LUT 指纹标记');
   }
   const lut = db.prepare(`
-    SELECT id, projectId, status, contentFingerprint FROM live_mixcut_luts WHERE id = ?
-  `).get(lutId) as { id: string; projectId: string; status: BatchLutStatus; contentFingerprint: string } | undefined;
+    SELECT id, status, contentFingerprint FROM live_mixcut_lut_catalog WHERE id = ?
+  `).get(lutId) as { id: string; status: BatchLutStatus; contentFingerprint: string } | undefined;
   if (!lut) {
     throw new BatchDomainError('not_found', 'LUT 不存在');
-  }
-  if (lut.projectId !== projectId) {
-    throw new BatchDomainError('invalid_input', 'LUT 不属于该批次所在项目');
   }
   if (lut.status !== 'active') {
     throw new BatchDomainError('conflict', '归档的 LUT 不能进入新的批次选择');
@@ -83,12 +79,11 @@ function nowIso(now?: () => Date): string {
 /**
  * 登记一份已经核验并复制到受管目录的 LUT 内容(纯领域接口,不做文件 IO/FFmpeg 验证——
  * 那些属于 D3 LutCatalog Module 的导入 Adapter)。
- * 同项目同完整内容指纹只保留一份身份,重复导入复用同一 id;
+ * 同内容指纹只保留一份身份,重复导入复用同一 id;
  * 同名不同内容永远建立新身份,不覆盖旧内容,已冻结批次版本的引用不受影响。
  */
 export function createManagedLut(
   db: Database.Database,
-  projectId: string,
   input: {
     contentFingerprint: string;
     displayName: string;
@@ -102,19 +97,18 @@ export function createManagedLut(
   const createdAt = nowIso(input.now);
   return db.transaction(() => {
     const existing = db.prepare(`
-      SELECT id FROM live_mixcut_luts WHERE projectId = ? AND contentFingerprint = ?
-    `).get(projectId, fingerprint) as { id: string } | undefined;
+      SELECT id FROM live_mixcut_lut_catalog WHERE contentFingerprint = ?
+    `).get(fingerprint) as { id: string } | undefined;
     if (existing) {
       return existing.id;
     }
     const id = randomUUID();
     db.prepare(`
-      INSERT INTO live_mixcut_luts
-        (id, projectId, contentFingerprint, displayName, relativePath, fileSizeBytes, verifiedAt, status, createdAt, updatedAt)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)
+      INSERT INTO live_mixcut_lut_catalog
+        (id, contentFingerprint, displayName, relativePath, fileSizeBytes, verifiedAt, status, createdAt, updatedAt)
+      VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?)
     `).run(
       id,
-      projectId,
       fingerprint,
       input.displayName,
       input.relativePath,
@@ -127,26 +121,25 @@ export function createManagedLut(
   })();
 }
 
-export function getLut(db: Database.Database, projectId: string, lutId: string): BatchLutRow | undefined {
+export function getLut(db: Database.Database, lutId: string): BatchLutRow | undefined {
   return db.prepare(`
-    SELECT * FROM live_mixcut_luts WHERE id = ? AND projectId = ?
-  `).get(lutId, projectId) as BatchLutRow | undefined;
+    SELECT * FROM live_mixcut_lut_catalog WHERE id = ?
+  `).get(lutId) as BatchLutRow | undefined;
 }
 
-/** 项目可选 LUT 列表;默认只列出 active,供批次选择器使用。 */
-export function listProjectLuts(
+/** 应用级 LUT 资产列表;默认只列出 active,供任意新任务的批次选择器使用。 */
+export function listLutAssets(
   db: Database.Database,
-  projectId: string,
   options: { includeArchived?: boolean } = {},
 ): BatchLutRow[] {
   if (options.includeArchived) {
     return db.prepare(`
-      SELECT * FROM live_mixcut_luts WHERE projectId = ? ORDER BY createdAt, id
-    `).all(projectId) as BatchLutRow[];
+      SELECT * FROM live_mixcut_lut_catalog ORDER BY createdAt, id
+    `).all() as BatchLutRow[];
   }
   return db.prepare(`
-    SELECT * FROM live_mixcut_luts WHERE projectId = ? AND status = 'active' ORDER BY createdAt, id
-  `).all(projectId) as BatchLutRow[];
+    SELECT * FROM live_mixcut_lut_catalog WHERE status = 'active' ORDER BY createdAt, id
+  `).all() as BatchLutRow[];
 }
 
 /** LUT 是否仍被任何草稿或已冻结的批次版本引用(素材池色彩快照)。 */
@@ -163,20 +156,20 @@ function isLutReferenced(db: Database.Database, lutId: string): boolean {
  * 归档 LUT:从新选择列表隐藏,但文件与历史引用关系继续保留,可以恢复。
  * 归档本身不检查引用——它总是允许的,是安全的"软删除"。
  */
-export function archiveLut(db: Database.Database, projectId: string, lutId: string, now?: () => Date): void {
+export function archiveLut(db: Database.Database, lutId: string, now?: () => Date): void {
   const result = db.prepare(`
-    UPDATE live_mixcut_luts SET status = 'archived', updatedAt = ? WHERE id = ? AND projectId = ?
-  `).run(nowIso(now), lutId, projectId);
+    UPDATE live_mixcut_lut_catalog SET status = 'archived', updatedAt = ? WHERE id = ?
+  `).run(nowIso(now), lutId);
   if (result.changes === 0) {
     throw new BatchDomainError('not_found', 'LUT 不存在');
   }
 }
 
 /** 恢复一份已归档 LUT,重新出现在新批次选择列表中。 */
-export function restoreLut(db: Database.Database, projectId: string, lutId: string, now?: () => Date): void {
+export function restoreLut(db: Database.Database, lutId: string, now?: () => Date): void {
   const result = db.prepare(`
-    UPDATE live_mixcut_luts SET status = 'active', updatedAt = ? WHERE id = ? AND projectId = ?
-  `).run(nowIso(now), lutId, projectId);
+    UPDATE live_mixcut_lut_catalog SET status = 'active', updatedAt = ? WHERE id = ?
+  `).run(nowIso(now), lutId);
   if (result.changes === 0) {
     throw new BatchDomainError('not_found', 'LUT 不存在');
   }
@@ -187,18 +180,18 @@ export function restoreLut(db: Database.Database, projectId: string, lutId: stri
  * 仍被引用时只能归档;调用方应该先 archiveLut,再定期用这个函数找出真正可以清理的记录。
  * 数据库行删除和受管文件删除在同一次调用内一起完成,不留下孤儿文件或悬空记录。
  */
-export function deleteLutIfUnreferenced(db: Database.Database, projectId: string, lutId: string): boolean {
+export function deleteLutIfUnreferenced(db: Database.Database, lutId: string): boolean {
   const relativePath = db.transaction(() => {
     const lut = db.prepare(`
-      SELECT relativePath FROM live_mixcut_luts WHERE id = ? AND projectId = ?
-    `).get(lutId, projectId) as { relativePath: string } | undefined;
+      SELECT relativePath FROM live_mixcut_lut_catalog WHERE id = ?
+    `).get(lutId) as { relativePath: string } | undefined;
     if (!lut) {
       throw new BatchDomainError('not_found', 'LUT 不存在');
     }
     if (isLutReferenced(db, lutId)) {
       return null;
     }
-    db.prepare(`DELETE FROM live_mixcut_luts WHERE id = ?`).run(lutId);
+    db.prepare(`DELETE FROM live_mixcut_lut_catalog WHERE id = ?`).run(lutId);
     return lut.relativePath;
   })();
   if (relativePath === null) {
@@ -286,7 +279,6 @@ async function verifyLutWithFfmpeg(lutAbsolutePath: string): Promise<void> {
  */
 export async function importLut(
   db: Database.Database,
-  projectId: string,
   upload: LutUpload,
   now?: () => Date,
 ): Promise<{ id: string; reused: boolean }> {
@@ -294,14 +286,14 @@ export async function importLut(
   const fingerprint = computeFingerprintFromBuffer(upload.data);
 
   const existing = db.prepare(`
-    SELECT id FROM live_mixcut_luts WHERE projectId = ? AND contentFingerprint = ?
-  `).get(projectId, fingerprint) as { id: string } | undefined;
+    SELECT id FROM live_mixcut_lut_catalog WHERE contentFingerprint = ?
+  `).get(fingerprint) as { id: string } | undefined;
   if (existing) {
     return { id: existing.id, reused: true };
   }
 
   const fingerprintHex = fingerprint.slice('sha256:'.length);
-  const relativePath = path.join('storage', 'luts', projectId, `${fingerprintHex}.cube`);
+  const relativePath = path.join('storage', 'luts', `${fingerprintHex}.cube`);
   const absolutePath = resolveManagedLutPath(relativePath);
   fs.mkdirSync(path.dirname(absolutePath), { recursive: true });
 
@@ -322,7 +314,7 @@ export async function importLut(
     fs.renameSync(tempPath, absolutePath);
   }
 
-  const id = createManagedLut(db, projectId, {
+  const id = createManagedLut(db, {
     contentFingerprint: fingerprint,
     displayName: originalFilename,
     relativePath,

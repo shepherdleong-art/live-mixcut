@@ -47,7 +47,7 @@ export function queueFormulaNarration(db: Database.Database, projectId: string, 
   selectionStageId: string, request: FormulaGenerationRequest): void {
   const mapping = db.prepare(`SELECT a.id,x.resultJson,s.planId FROM live_mixcut_formula_audio_mapping_stages a
     JOIN live_mixcut_formula_stages s ON s.id=a.selectionStageId
-    JOIN live_mixcut_formula_audio_mapping_results x ON x.stageId=a.id WHERE a.selectionStageId=? ORDER BY a.revision DESC LIMIT 1`)
+    JOIN live_mixcut_stage_results x ON x.stageId=a.id WHERE a.selectionStageId=? ORDER BY a.revision DESC LIMIT 1`)
     .get(selectionStageId) as { id: string; resultJson: string; planId: string } | undefined;
   if (!mapping) return;
   const input = frozenInput(JSON.parse(mapping.resultJson), request, mapping.planId);
@@ -66,7 +66,7 @@ export function readFormulaNarrationInput(db: Database.Database, stageId: string
   planId: string): FormulaNarrationStageInput {
   const row = db.prepare(`SELECT n.inputJson,x.resultJson,s.planId,s.requestId FROM live_mixcut_formula_narration_stages n
     JOIN live_mixcut_formula_audio_mapping_stages a ON a.id=n.audioMappingStageId
-    JOIN live_mixcut_formula_audio_mapping_results x ON x.stageId=a.id JOIN live_mixcut_formula_stages s ON s.id=a.selectionStageId
+    JOIN live_mixcut_stage_results x ON x.stageId=a.id JOIN live_mixcut_formula_stages s ON s.id=a.selectionStageId
     WHERE n.id=?`).get(stageId) as { inputJson: string; resultJson: string; planId: string; requestId: string } | undefined;
   if (!row || row.planId !== planId || row.requestId !== request.id) throw new BatchDomainError('conflict', '配音目标与制作请求不一致');
   const expected = frozenInput(JSON.parse(row.resultJson), request, planId);
@@ -83,9 +83,9 @@ export function readFormulaNarration(db: Database.Database, projectId: string, b
       { id: string; inputJson: string } | undefined;
   if (!selection) throw new BatchDomainError('not_found', '这条成片的配音记录不存在');
   const row = db.prepare(`SELECT n.id,m.resultJson AS mappingJson,x.resultJson,t.status,a.errorMessage FROM live_mixcut_formula_audio_mapping_stages s
-    LEFT JOIN live_mixcut_formula_audio_mapping_results m ON m.stageId=s.id
+    LEFT JOIN live_mixcut_stage_results m ON m.stageId=s.id
     LEFT JOIN live_mixcut_formula_narration_stages n ON n.audioMappingStageId=s.id
-    LEFT JOIN live_mixcut_formula_narration_results x ON x.stageId=n.id
+    LEFT JOIN live_mixcut_stage_results x ON x.stageId=n.id
     LEFT JOIN live_mixcut_tasks t ON t.id=(SELECT id FROM live_mixcut_tasks WHERE workType='formula_stage' AND targetId=n.id ORDER BY createdAt DESC,rowid DESC LIMIT 1)
     LEFT JOIN live_mixcut_task_attempts a ON a.taskId=t.id AND a.attemptNumber=t.attemptCount
     WHERE s.selectionStageId=? ORDER BY s.revision DESC LIMIT 1`).get(selection.id) as

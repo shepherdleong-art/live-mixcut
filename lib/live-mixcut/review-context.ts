@@ -67,7 +67,7 @@ export function batchOutputReviewContext(db: Database.Database, outputVersionId:
   }
   const basis = record(arrangement.formula);
   if (arrangement.formula) {
-    const exists = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='live_mixcut_formula_selection_results'").get();
+    const exists = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='live_mixcut_stage_results'").get();
     // 新规矩的成片：排时间结果就是「生成时的样子」，人工改动相对它比较。
     const lineage = exists ? db.prepare(`SELECT sourceKind FROM live_mixcut_formula_output_lineage WHERE outputVersionId=?`)
       .get(outputVersionId) as { sourceKind: 'timeline' | 'schedule' } | undefined : undefined;
@@ -75,16 +75,16 @@ export function batchOutputReviewContext(db: Database.Database, outputVersionId:
       ? readFormulaScheduleStageResult(db, basis.timelineStageId) : null;
     const row = exists && typeof basis.selectionStageId === 'string'
       ? (schedule
-        ? db.prepare(`SELECT s.resultJson,g.projectId,g.inputJson FROM live_mixcut_formula_selection_results s
+        ? db.prepare(`SELECT s.resultJson,g.projectId,g.inputJson FROM live_mixcut_stage_results s
             LEFT JOIN live_mixcut_formula_stages stage ON stage.id=s.stageId
             LEFT JOIN live_mixcut_formula_generation_requests g ON g.id=stage.requestId
             WHERE s.stageId=?`).get(basis.selectionStageId) as
             { resultJson: string; projectId: string; inputJson: string | null } | undefined
-        : db.prepare(`SELECT s.resultJson,g.projectId,g.inputJson,t.resultJson AS timelineJson FROM live_mixcut_formula_selection_results s
+        : db.prepare(`SELECT s.resultJson,g.projectId,g.inputJson,t.resultJson AS timelineJson FROM live_mixcut_stage_results s
             LEFT JOIN live_mixcut_formula_stages stage ON stage.id=s.stageId
             LEFT JOIN live_mixcut_formula_generation_requests g ON g.id=stage.requestId
-            LEFT JOIN live_mixcut_formula_execution_stages e ON e.id=? AND e.selectionStageId=stage.id AND e.planId=stage.planId
-            LEFT JOIN live_mixcut_formula_timeline_results t ON t.stageId=e.id WHERE s.stageId=?`).get(String(basis.timelineStageId ?? ''), basis.selectionStageId) as
+            LEFT JOIN live_mixcut_formula_execution_stages e ON e.id=? AND e.kind='timeline' AND e.selectionStageId=stage.id AND e.planId=stage.planId
+            LEFT JOIN live_mixcut_stage_results t ON t.stageId=e.id WHERE s.stageId=?`).get(String(basis.timelineStageId ?? ''), basis.selectionStageId) as
             { resultJson: string; projectId: string; inputJson: string | null; timelineJson: string | null } | undefined)
       : undefined;
     const selection: FormulaSelection | null = row ? JSON.parse(row.resultJson) : null;

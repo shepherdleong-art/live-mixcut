@@ -533,8 +533,8 @@ async function resolveFrozenLut(
 ): Promise<string | null> {
   if (colorSnapshot.lutId === null) return null;
   if (!colorSnapshot.lutFingerprint || colorSnapshot.lutFingerprint.startsWith('unresolved:')) throw error('冻结 LUT 缺少完整内容指纹');
-  const row = db.prepare(`SELECT projectId, relativePath, contentFingerprint FROM live_mixcut_luts WHERE id = ?`).get(colorSnapshot.lutId) as { projectId: string; relativePath: string; contentFingerprint: string } | undefined;
-  if (!row || row.projectId !== projectId) throw error('冻结 LUT 不属于当前项目或记录不存在');
+  const row = db.prepare(`SELECT relativePath, contentFingerprint FROM live_mixcut_lut_catalog WHERE id = ?`).get(colorSnapshot.lutId) as { relativePath: string; contentFingerprint: string } | undefined;
+  if (!row) throw error('冻结 LUT 记录不存在');
   let filePath: string;
   try {
     filePath = dataRootPath === dataRoot()

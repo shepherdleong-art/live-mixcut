@@ -83,7 +83,7 @@ try {
   assert.deepEqual(readFormulaSelectionHistory(db, 'p', batchId, request.outputs[0].planId).current.audioMapping, views[0]);
   // 迁移夹具：v14 只保存选片和原声，尚无 v15 映射阶段；通过公开 worker 恢复续接。
   db.prepare("DELETE FROM live_mixcut_tasks WHERE workType='formula_stage' AND targetId=?").run(views[0].stageId);
-  db.prepare('DELETE FROM live_mixcut_formula_audio_mapping_results WHERE stageId=?').run(views[0].stageId);
+  db.prepare('DELETE FROM live_mixcut_stage_results WHERE stageId=?').run(views[0].stageId);
   db.prepare('DELETE FROM live_mixcut_formula_audio_mapping_stages WHERE id=?').run(views[0].stageId);
   assert.equal(readFormulaAudioMapping(db, 'p', batchId, request.outputs[0].planId).stageId, null);
   db.exec("CREATE TRIGGER fail_audio_recovery BEFORE INSERT ON live_mixcut_formula_audio_mapping_stages BEGIN SELECT RAISE(ABORT,'fixture unavailable'); END;");

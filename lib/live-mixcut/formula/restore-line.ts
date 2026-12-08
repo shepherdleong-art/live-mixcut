@@ -72,7 +72,7 @@ export function restoreFormulaScheduleLine(db: Database.Database, projectId: str
       throw new BatchDomainError('conflict', '「文案逐字写着这句」的行不用恢复，那段口播本来就在说它');
     }
 
-    const result = db.prepare('SELECT 1 FROM live_mixcut_formula_voice_results WHERE stageId=?').get(voice.id);
+    const result = db.prepare('SELECT 1 FROM live_mixcut_stage_results WHERE stageId=?').get(voice.id);
     if (!result) throw new BatchDomainError('conflict', '上一次恢复还没有定完声音，请稍候再试');
 
     const nextInput: FormulaVoiceStageInput = { ...latestInput,

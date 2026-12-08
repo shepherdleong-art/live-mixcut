@@ -47,7 +47,7 @@ function readStageFacts(cache: OutputSelfCheckFactsCache, selectionStageId: stri
     // 旧阶段输入坏掉时仍按没有台词保护读取；不能因此让审片页打不开。
   }
   const rows = cache.db.prepare(`SELECT s.assetId,x.resultJson FROM live_mixcut_formula_speech_stages s
-    JOIN live_mixcut_formula_speech_results x ON x.stageId=s.id
+    JOIN live_mixcut_stage_results x ON x.stageId=s.id
     WHERE s.selectionStageId=? AND NOT EXISTS (
       SELECT 1 FROM live_mixcut_formula_speech_stages newer
       WHERE newer.selectionStageId=s.selectionStageId AND newer.assetId=s.assetId AND newer.revision>s.revision

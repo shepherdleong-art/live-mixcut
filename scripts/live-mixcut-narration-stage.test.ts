@@ -154,7 +154,7 @@ try {
     if (!output) return;
     db.prepare(`DELETE FROM live_mixcut_tasks WHERE targetId IN (SELECT id FROM live_mixcut_formula_execution_checks WHERE outputVersionId=?)
       OR targetId=?`).run(output.outputVersionId, output.outputVersionId);
-    db.prepare('DELETE FROM live_mixcut_formula_execution_results WHERE stageId IN (SELECT id FROM live_mixcut_formula_execution_checks WHERE outputVersionId=?)').run(output.outputVersionId);
+    db.prepare('DELETE FROM live_mixcut_stage_results WHERE stageId IN (SELECT id FROM live_mixcut_formula_execution_checks WHERE outputVersionId=?)').run(output.outputVersionId);
     db.prepare('DELETE FROM live_mixcut_formula_execution_checks WHERE outputVersionId=?').run(output.outputVersionId);
     db.prepare('DELETE FROM live_mixcut_formula_output_versions WHERE timelineStageId=?').run(stageId);
     db.prepare('UPDATE live_mixcut_output_plans SET currentVersionId=NULL WHERE currentVersionId=?').run(output.outputVersionId);
@@ -166,10 +166,10 @@ try {
   // 恢复夹具：完整配音输入已冻结、映射已完成，但配音阶段尚未入队。
   db.prepare("DELETE FROM live_mixcut_tasks WHERE workType='formula_stage' AND targetId=?").run(timelines[0].stageId);
   removeOutputFixture(timelines[0].stageId);
-  db.prepare('DELETE FROM live_mixcut_formula_timeline_results WHERE stageId=?').run(timelines[0].stageId);
+  db.prepare('DELETE FROM live_mixcut_stage_results WHERE stageId=?').run(timelines[0].stageId);
   db.prepare('DELETE FROM live_mixcut_formula_timeline_stages WHERE id=?').run(timelines[0].stageId);
   db.prepare("DELETE FROM live_mixcut_tasks WHERE workType='formula_stage' AND targetId=?").run(views[0].stageId);
-  db.prepare('DELETE FROM live_mixcut_formula_narration_results WHERE stageId=?').run(views[0].stageId);
+  db.prepare('DELETE FROM live_mixcut_stage_results WHERE stageId=?').run(views[0].stageId);
   db.prepare('DELETE FROM live_mixcut_formula_narration_stages WHERE id=?').run(views[0].stageId);
   await runPendingOnce({ db, workerId: 'resume-mapping', executors, log: () => {} });
   assert.equal(readFormulaNarration(db, 'p', batchId, request.outputs[0].planId).status, 'ready', '后台应补齐旧映射之后的配音阶段');
@@ -179,7 +179,7 @@ try {
   const toRepair = readFormulaTimeline(db, 'p', batchId, request.outputs[0].planId);
   db.prepare("DELETE FROM live_mixcut_tasks WHERE workType='formula_stage' AND targetId=?").run(toRepair.stageId);
   removeOutputFixture(toRepair.stageId);
-  db.prepare('DELETE FROM live_mixcut_formula_timeline_results WHERE stageId=?').run(toRepair.stageId);
+  db.prepare('DELETE FROM live_mixcut_stage_results WHERE stageId=?').run(toRepair.stageId);
   db.prepare('DELETE FROM live_mixcut_formula_timeline_stages WHERE id=?').run(toRepair.stageId);
   await runPendingOnce({ db, workerId: 'resume-timeline', executors, log: () => {} });
   assert.equal(readFormulaTimeline(db, 'p', batchId, request.outputs[0].planId).result?.status, 'planned');

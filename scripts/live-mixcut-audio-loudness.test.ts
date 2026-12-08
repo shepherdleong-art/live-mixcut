@@ -22,7 +22,7 @@ try {
   db.exec("CREATE TABLE projects (id TEXT PRIMARY KEY,name TEXT NOT NULL); INSERT INTO projects VALUES ('p','响度');");
   const options = { db, ...schemaUpgradeRuntimePaths(root) };
   assert.equal((await checkBatchProductionReadiness(options)).available, true);
-  assert(readLiveMixcutAppliedVersions(db).includes(13));
+  assert.deepEqual(readLiveMixcutAppliedVersions(db), [1]);
 
   assert.deepEqual(audioLoudnessFact(-26), { measuredLufs: -26, autoGainDb: 10, autoGainLimited: false, status: 'measured' });
   assert.deepEqual(audioLoudnessFact(-50), { measuredLufs: -50, autoGainDb: 20, autoGainLimited: true, status: 'measured' });
