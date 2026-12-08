@@ -139,7 +139,17 @@ async function bakeCueSequences({ cues, coverSec }) {
     const chain = cueChains[index];
     if (!chain) throw new Error(`便签 ${cue.id} 缺少生产滤镜链`);
     // 去掉输入/输出标签，得到可直接用于 -vf 的链
-    const vf = chain.replace(/^\[[^\]]+\]/, '').replace(/\[[^\]]+\]$/, '');
+    const unwrapped = chain.replace(/^\[[^\]]+\]/, '').replace(/\[[^\]]+\]$/, '');
+    // 生产链现在先用 trim 把输入收到 [startSec, fadeEndSec) 的帧窗口（见
+    // lib/media-core/packaging-overlay-filter.ts 的 cueFrameWindow），再把 PTS 推回
+    // 绝对时间轴。烘焙要的正是「从 t=0 跑完整条时间轴」，窗口由下面的 -t 与
+    // firstIndex 自己处理，所以把这两段与窗口有关的片段去掉。
+    const trimPrefix = /^trim=start_frame=\d+:end_frame=\d+,/;
+    const setptsShift = /,setpts=PTS\+\d+\/\d+\/TB,/;
+    if (!trimPrefix.test(unwrapped) || !setptsShift.test(unwrapped)) {
+      throw new Error(`便签 ${cue.id} 的生产链结构与烘焙假设不一致：${unwrapped.slice(0, 160)}`);
+    }
+    const vf = unwrapped.replace(trimPrefix, '').replace(setptsShift, ',');
     const dir = path.join(bakeRoot, `cue-${index + 1}`);
     await fsp.rm(dir, { recursive: true, force: true });
     await fsp.mkdir(dir, { recursive: true });
