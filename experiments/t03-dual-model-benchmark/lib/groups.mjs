@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import Database from 'better-sqlite3';
-import { DATA_ROOT } from './paths.mjs';
+import { DATA_ROOT, LIVE_DATA_ROOT } from './paths.mjs';
 import { SAMPLES, samplePath } from '../../../experiments/offline-benchmark/lib/samples.mjs';
 
 function sha256Json(value) {
@@ -102,20 +102,28 @@ export async function attachFrozenViral(db, projectId, frozen) {
   const { detailPage } = await loadLibs();
   const imported = [];
   for (const image of frozen.detailPages.images) {
-    const bytes = fs.readFileSync(path.join(DATA_ROOT, 'storage', image.storagePath.split('/').join(path.sep)));
-    const result = await detailPage.importDetailPageImage(db, projectId, { sourceName: image.sourceName, bytes });
-    imported.push({ sourceName: image.sourceName, contentFingerprint: result.image.contentFingerprint, reused: result.reused });
+    // 快照只拷了数据库，详情页原图仍在生产数据根的 storage/live-mixcut 下（只读读取，再经生产导入函数复制进隔离根）。
+    const relative = image.storagePath.split('/').join(path.sep);
+    const candidates = [
+      path.join(LIVE_DATA_ROOT, 'storage', 'live-mixcut', relative),
+      path.join(DATA_ROOT, 'storage', 'live-mixcut', relative),
+      path.join(LIVE_DATA_ROOT, 'storage', relative),
+    ].filter(candidate => fs.existsSync(candidate));
+    const file = candidates[0];
+    if (!file) throw new Error(`冻结详情页原图缺失：${image.storagePath}`);
+    const result = await detailPage.importDetailPageImage(db, projectId, { sourceName: image.sourceName, bytes: fs.readFileSync(file) });
+    imported.push({ sourceName: image.sourceName, contentFingerprint: result.image.contentFingerprint, reused: result.reused, source: file });
   }
   const sourceFingerprint = detailPage.detailPageSourceFingerprint(db, projectId);
   const libraryId = crypto.randomUUID();
   const createdAt = new Date().toISOString();
-  const points = frozen.detailPages.sellingPoints.points;
+  const points = frozen.sellingPoints.points;
   db.transaction(() => {
     db.prepare(`INSERT INTO live_mixcut_viral_selling_point_libraries
       (id,projectId,revision,sourceFingerprint,modelJson,status,reportJson,createdAt)
       VALUES (?,?,1,?,?, 'ready', ?, ?)`).run(libraryId, projectId, sourceFingerprint,
-      JSON.stringify(frozen.detailPages.sellingPoints.modelJson),
-      JSON.stringify(frozen.detailPages.sellingPoints.reportJson), createdAt);
+      JSON.stringify(frozen.sellingPoints.modelJson),
+      JSON.stringify(frozen.sellingPoints.reportJson), createdAt);
     const insertPoint = db.prepare(`INSERT INTO live_mixcut_viral_selling_points
       (id,libraryId,ordinal,title,detail,evidence,limitsJson,checked,createdAt,factText)
       VALUES (?,?,?,?,?,?,?,?,?,?)`);
@@ -127,5 +135,5 @@ export async function attachFrozenViral(db, projectId, frozen) {
   const rows = db.prepare('SELECT ordinal,title,factText,detail,evidence,limitsJson,checked FROM live_mixcut_viral_selling_points WHERE libraryId=? ORDER BY ordinal').all(libraryId);
   const canonical = sha256Json(rows.map(row => [row.ordinal, row.title, row.factText, row.detail, row.evidence, row.limitsJson, row.checked]));
   return { libraryId, sourceFingerprint, imported, canonicalSha256: canonical,
-    matchesFrozen: canonical === frozen.detailPages.sellingPoints.canonicalSha256 };
+    matchesFrozen: canonical === frozen.sellingPoints.canonicalSha256 };
 }

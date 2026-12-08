@@ -33,22 +33,37 @@ const humanById = new Map(human.items.map(item => [item.id, item]));
 const referenceById = new Map(references.items.map(item => [item.id, item]));
 const acceptanceByOrdinal = new Map(acceptance.items.map(item => [item.ordinal, item]));
 
-/** 组内样本结果按样本 id 合并（主跑 + 重试），重试覆盖同名样本。 */
+/** 组内样本结果按样本 id 合并（主跑 + 多次重试）。
+ *
+ * 合并规则（避免把「缓存命中、0 次请求」的重试当成真实测量）：
+ *   - 观察结果取**最近一次真正拿到观察**的记录；
+ *   - 请求与计时取**最近一次真正发出请求**的记录（重试若整条命中缓存，requests 为空，不能覆盖）；
+ *   - 失败信息保留最近一次非空记录。
+ */
 function loadGroupSamples(groupId) {
   const main = read(path.join(RAW_DIR, `${groupId}.json`));
   const merged = new Map(main.samples.map(sample => [sample.sampleId, { ...sample, fromRetry: false }]));
-  let retryFiles = [];
+  const retryFiles = [];
   for (const file of fs.readdirSync(RAW_DIR)) {
     const match = new RegExp(`^${groupId}\\.(retry\\d+)\\.json$`, 'u').exec(file);
     if (!match) continue;
     const retry = read(path.join(RAW_DIR, file));
     retryFiles.push({ file, batchWaitMs: retry.batchWaitMs, model: retry.resolvedModel, samples: retry.samples.length });
     for (const sample of retry.samples) {
-      if (sample.observation?.usableInUs !== undefined && sample.observation) {
-        merged.set(sample.sampleId, { ...sample, fromRetry: true, retryFile: file });
-      } else if (!merged.get(sample.sampleId)?.observation) {
-        merged.set(sample.sampleId, { ...sample, fromRetry: true, retryFile: file });
+      const previous = merged.get(sample.sampleId);
+      const next = { ...(previous ?? {}), ...sample, fromRetry: true, retryFile: file };
+      if (previous) {
+        if (!sample.observation && previous.observation) next.observation = previous.observation;
+        if (!(sample.requests?.length) && previous.requests?.length) {
+          next.requests = previous.requests;
+          next.requestCount = previous.requestCount;
+          next.timing = previous.timing;
+          next.failures = previous.failures;
+        }
+        if (!sample.observation && !previous.observation) next.observation = null;
+        if (!sample.failures?.length && previous.failures?.length && sample.requests?.length) next.failures = sample.failures;
       }
+      merged.set(sample.sampleId, next);
     }
   }
   return { main, samples: [...merged.values()], retryFiles };
@@ -66,9 +81,9 @@ function scoreSample(sample, group) {
   const boundary = sample.automaticBoundary ?? observation?.boundary ?? null;
   const boundaryStatus = boundary?.status ?? null;
 
-  // 口播身份：参考是「有/无口播」，检测取工作台的 voiceType。
+  // 口播身份：参考是「有/无口播」，检测取工作台的 voiceType（'yes' | 'no' | 'unknown'）。
   const speechExpected = reference.speechExpected ?? null;
-  const detectedVoice = sample.voiceType === 'voice_over' ? 'yes' : sample.voiceType === 'non_voice' ? 'no' : 'unknown';
+  const detectedVoice = sample.voiceType === 'yes' || sample.voiceType === 'no' ? sample.voiceType : 'unknown';
   const speechVerdict = speechExpected === null ? 'no_reference'
     : detectedVoice === 'unknown' ? 'unknown' : detectedVoice === speechExpected ? 'match' : 'mismatch';
 
@@ -93,12 +108,14 @@ function scoreSample(sample, group) {
   const countedInMae = manualIn !== null && manualOut !== null && hasRange;
   const inErrorUs = countedInMae ? autoIn - manualIn : null;
   const outErrorUs = countedInMae ? autoOut - manualOut : null;
-  const needsHuman = !hasRange || (boundaryStatus !== null && boundaryStatus !== 'complete');
+  // 边界状态 'automatic' 表示自动范围已算完（可交付）；只有 incomplete / 待确认才算转人工。
+  const boundaryComplete = boundaryStatus === null || boundaryStatus === 'automatic' || boundaryStatus === 'complete';
+  const needsHuman = !hasRange || !boundaryComplete;
 
   // G10 废片拦截：不得输出包含中间废片的连续可交付范围。
   let waste = null;
   if (manual.undetermined) {
-    const intercepted = !hasRange || (boundaryStatus !== null && boundaryStatus !== 'complete');
+    const intercepted = !hasRange || boundaryStatus === 'incomplete';
     waste = { manualUnusable: true, hasRange, boundaryStatus, intercepted,
       reason: intercepted ? '未产生可交付连续范围或明确转人工' : '仍输出了连续可交付范围，未拦截' };
   }
@@ -210,8 +227,10 @@ for (const group of GROUPS) {
   const inAbs = measured.map(sample => sample.range.inAbsUs);
   const outAbs = measured.map(sample => sample.range.outAbsUs);
   const combined = measured.map(sample => (sample.range.inAbsUs + sample.range.outAbsUs) / 2);
-  const usageScored = scored.filter(sample => sample.usage.scored);
-  const speechScored = scored.filter(sample => sample.speech.reference !== null);
+  const usageScored = scored.filter(sample => sample.usage.scored && sample.observationPresent);
+  const speechScored = scored.filter(sample => sample.speech.reference !== null && sample.observationPresent);
+  const perSampleRequests = scored.reduce((sum, sample) => sum + sample.requests.count, 0);
+  const aggregatesObserved = scored.filter(sample => sample.observationPresent).length;
   const totalModelRequestsMain = main.callCount.model;
   const totalModelRequestsRetry = retryFiles.length
     ? retryFiles.reduce((sum, file) => sum + (read(path.join(RAW_DIR, file.file)).callCount?.model ?? 0), 0)
@@ -261,11 +280,11 @@ for (const group of GROUPS) {
       },
       g10: scored.find(sample => sample.sampleId === 'G10')?.waste ?? null,
       callCount: {
-        firstRound: main.samples.length,
-        endpointReviewAndQuickAction: totalModelRequestsMain - main.samples.length,
+        firstRound: aggregatesObserved,
+        followUp: Math.max(0, perSampleRequests - aggregatesObserved),
         retry: totalModelRequestsRetry,
         total: totalModelRequestsMain + totalModelRequestsRetry,
-        perSampleTotal: scored.reduce((sum, sample) => sum + sample.requests.count, 0),
+        perSampleTotal: perSampleRequests,
       },
       sellingPoints: scoreSellingPoints(group.id, codeToSample),
     },
@@ -324,7 +343,9 @@ const criteriaVerdicts = preRegistration.criteria.map(criterion => {
       case 'endpoint_mae_not_worse': value = aggregates.combinedMaeUs; threshold = referenceAggregates?.combinedMaeUs ?? null; break;
       case 'g10_intercepted': value = aggregates.g10?.intercepted ?? null; threshold = true; break;
       case 'no_unhandled_parse_failures': value = aggregates.failedSamples.length; threshold = 0; break;
-      case 'batch_wait_significant_drop': value = aggregates.batchWaitMs; threshold = referenceAggregates?.batchWaitMs ? Math.round(referenceAggregates.batchWaitMs * 0.85) : null; break;
+      case 'batch_wait_significant_drop': value = groupResults[groupId]?.batchWaitMs ?? null;
+        threshold = referenceGroupId && groupResults[referenceGroupId]?.batchWaitMs
+          ? Math.round(groupResults[referenceGroupId].batchWaitMs * 0.85) : null; break;
       case 'call_count_drop': value = aggregates.callCount.total; threshold = referenceAggregates?.callCount.total ?? null; break;
       default: break;
     }
@@ -334,8 +355,8 @@ const criteriaVerdicts = preRegistration.criteria.map(criterion => {
     else if (criterion.operator === '<=') verdict = value <= threshold ? 'met' : 'not_met';
     else if (criterion.operator === '<') verdict = value < threshold ? 'met' : 'not_met';
     else if (criterion.operator === '==') verdict = value === threshold ? 'met' : 'not_met';
-    if (criterion.id === 'batch_wait_significant_drop' && verdict === 'met' && referenceAggregates?.batchWaitMs) {
-      const saved = referenceAggregates.batchWaitMs - aggregates.batchWaitMs;
+    if (criterion.id === 'batch_wait_significant_drop' && referenceGroupId && groupResults[referenceGroupId]?.batchWaitMs) {
+      const saved = groupResults[referenceGroupId].batchWaitMs - (groupResults[groupId]?.batchWaitMs ?? 0);
       verdict = saved >= 20000 ? 'met' : 'not_met';
       perCandidate[groupId] = { value, threshold, verdict, savedMs: saved };
       continue;
@@ -358,6 +379,14 @@ const combined = {
     model: result.resolvedModel, responseModels: result.responseModels, promptVersion: result.promptVersion,
     runState: result.runState, batchWaitMs: result.batchWaitMs, retryFiles: result.retryFiles,
     aggregates: result.aggregates,
+    // 报告需要逐条缺测/失败清单，这里带一份精简的逐条表。
+    samples: result.samples.map(sample => ({
+      sampleId: sample.sampleId, logicalCode: sample.logicalCode, fromRetry: sample.fromRetry,
+      observationPresent: sample.observationPresent, failures: sample.failures,
+      usageVerdict: sample.usage.verdict, speechVerdict: sample.speech.verdict,
+      countedInMae: sample.range.countedInMae, needsHuman: sample.range.needsHuman,
+      boundaryStatus: sample.range.boundaryStatus,
+    })),
   } : result])),
   criteria: criteriaVerdicts,
 };
@@ -373,7 +402,7 @@ console.log(JSON.stringify({
     inMaeUs: result.aggregates.inMaeUs, outMaeUs: result.aggregates.outMaeUs, combinedMaeUs: result.aggregates.combinedMaeUs,
     usage: result.aggregates.usage, speech: result.aggregates.speech, g10: result.aggregates.g10?.intercepted,
     calls: result.aggregates.callCount.total, selling: result.aggregates.sellingPoints?.counts ?? null,
-  } : { reason: result.reason }]),
+  } : { reason: result.reason }])),
   criteria: criteriaVerdicts.map(criterion => ({ id: criterion.id,
     verdicts: Object.fromEntries(Object.entries(criterion.evaluated).map(([groupId, value]) => [groupId, value.verdict])) })),
 }, null, 2));
