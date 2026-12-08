@@ -10,8 +10,11 @@ export type SchemaUpgradeAuditEvent =
   | 'interrupted_recovered'
   | 'corrupt_records_recovered'
   | 'backup_completed'
+  | 'backup_file_published'
+  | 'assets_imported'
   | 'migration_completed'
   | 'validation_completed'
+  | 'restore_verified'
   | 'compatibility_entered'
   | 'staging_backups_cleaned';
 
@@ -22,6 +25,15 @@ export interface SchemaUpgradeAuditDetails {
     sha256: string;
     validated: true;
   };
+  /** 与库同目录的单文件旧库（`workbench.db.pre-v2-lean.<timestamp>.bak`）。 */
+  fileBackup?: {
+    fileName: string;
+    bytes: number;
+    sha256: string;
+    validated: true;
+  };
+  /** 迁入新结构的资产行数（按表名计数，不含密钥明文）。 */
+  assets?: Record<string, number>;
   migration?: {
     appliedVersions: number[];
     targetVersion: number;
@@ -44,6 +56,7 @@ export interface SchemaUpgradeAuditResult {
   appliedVersions?: number[];
   targetVersion?: number;
   backupCreated?: boolean;
+  fileBackupPath?: string;
 }
 
 export interface SchemaUpgradeAuditRecord {
@@ -211,6 +224,7 @@ export async function appendSchemaUpgradeResultAudits(options: {
     directory: string;
     databaseBytes: number;
     sha256: string;
+    fileBackup?: { path: string; bytes: number; sha256: string };
   };
 }): Promise<void> {
   const base = {
@@ -233,8 +247,22 @@ export async function appendSchemaUpgradeResultAudits(options: {
       },
     });
   }
-  if ((options.result.appliedVersions?.length ?? 0) > 0) {
+  if (options.backup?.fileBackup) {
     await appendSchemaUpgradeAudit(options.auditFilePath, {
+      ...base,
+      event: 'backup_file_published',
+      at: options.at(),
+      details: {
+        fileBackup: {
+          fileName: path.basename(options.backup.fileBackup.path),
+          bytes: options.backup.fileBackup.bytes,
+          sha256: options.backup.fileBackup.sha256,
+          validated: true,
+        },
+      },
+    });
+  }
+  if ((options.result.appliedVersions?.length ?? 0) > 0) {    await appendSchemaUpgradeAudit(options.auditFilePath, {
       ...base,
       event: 'migration_completed',
       at: options.at(),

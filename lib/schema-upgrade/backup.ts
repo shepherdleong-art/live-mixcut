@@ -17,6 +17,13 @@ export const SCOPE_SLUGS: Record<SchemaUpgradeScope, string> = {
   'live-mixcut': 'live-mixcut',
 };
 
+/** 与数据库同目录的单文件旧库备份；数据库被替换后这就是可恢复的本体。 */
+export interface SchemaUpgradeFileBackup {
+  path: string;
+  bytes: number;
+  sha256: string;
+}
+
 export interface SchemaUpgradeBackupManifest {
   kind: 'schema-upgrade';
   scope: SchemaUpgradeScope;
@@ -30,6 +37,8 @@ export interface SchemaUpgradeBackupManifest {
   sha256: string;
   integrityCheck: 'ok';
   foreignKeyViolations: 0;
+  /** 仅当调用方要求单文件备份时存在（实拍混剪收敛升级必需）。 */
+  fileBackup?: SchemaUpgradeFileBackup;
 }
 
 export type SchemaUpgradeBackupFailureCode =
@@ -68,6 +77,10 @@ async function availableDiskBytes(directory: string): Promise<number> {
   return stat.bavail * stat.bsize;
 }
 
+/**
+ * 单份工件需要的空余空间：整库大小 + max(16MB, 10%)。
+ * 目录备份与同目录单文件 `.bak` 各按一份预检（两者可能落在不同卷上）。
+ */
 function requiredBackupBytes(db: Database.Database): number {
   const pageCount = db.pragma('page_count', { simple: true }) as number;
   const pageSize = db.pragma('page_size', { simple: true }) as number;
@@ -97,6 +110,13 @@ function validateBackupDatabase(backupPath: string): void {
     if (foreignKeyViolations.length > 0) {
       throw new BackupValidationError('数据库外键检查未通过');
     }
+    // 备份必须能独立打开并读到结构：只看文件大小无法发现「只拷贝了 WAL 之外的空壳」。
+    const tableCount = (backupDb.prepare(
+      "SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+    ).get() as { n: number }).n;
+    if (tableCount === 0) {
+      throw new BackupValidationError('数据库备份不含任何业务表');
+    }
   } finally {
     backupDb.close();
   }
@@ -118,6 +138,77 @@ async function publishBackupDirectory(stagingDirectory: string, publishedDirecto
   }
 }
 
+/** 单文件 `.bak` 的暂存名；中断重启后由下一次升级清理。 */
+const FILE_BACKUP_TEMP_PATTERN = /^\.workbench\.db\.pre-.*\.bak\.tmp$/;
+
+async function removeInterruptedFileBackupTemps(directory: string): Promise<void> {
+  let entries;
+  try {
+    entries = await fsPromises.readdir(directory, { withFileTypes: true });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw error;
+  }
+  for (const entry of entries) {
+    if (entry.isFile() && FILE_BACKUP_TEMP_PATTERN.test(entry.name)) {
+      await fsPromises.rm(path.join(directory, entry.name), { force: true });
+    }
+  }
+}
+
+function uniqueFileBackupTarget(directory: string, fileNamePrefix: string, now: Date): string {
+  const stamp = now.toISOString().replace(/[:.]/g, '-');
+  const stem = path.join(directory, `${fileNamePrefix}.${stamp}`);
+  const conflict = (target: string): boolean => (
+    fs.existsSync(target) || fs.existsSync(path.join(directory, `.${path.basename(target)}.tmp`))
+  );
+  let target = `${stem}.bak`;
+  for (let index = 1; conflict(target); index++) target = `${stem}-${index}.bak`;
+  return target;
+}
+
+/**
+ * 用 SQLite 在线备份 API（`db.backup()`）写一份与库同目录的单文件旧库。
+ * 不能用 fs.copyFile：WAL 模式下已提交但未 checkpoint 的帧会丢。
+ * 先写 `.tmp` 并独立打开校验，最后重命名成 `workbench.db.pre-v2-lean.<timestamp>.bak`。
+ */
+async function prepareSingleFileBackup(params: {
+  db: Database.Database;
+  sourcePath: string;
+  fileNamePrefix: string;
+  now: Date;
+  diskSpaceProbe: SchemaUpgradeDiskSpaceProbe;
+}): Promise<{ tempPath: string; fileBackup: SchemaUpgradeFileBackup }> {
+  const { db, sourcePath, fileNamePrefix, now, diskSpaceProbe } = params;
+  const directory = path.dirname(sourcePath);
+  await removeInterruptedFileBackupTemps(directory);
+  const availableBytes = await diskSpaceProbe(directory);
+  if (availableBytes < requiredBackupBytes(db)) {
+    throw new SchemaUpgradeBackupError('insufficient_disk_space', '项目盘空间不足，无法生成旧库单文件备份');
+  }
+  const target = uniqueFileBackupTarget(directory, fileNamePrefix, now);
+  const tempPath = path.join(directory, `.${path.basename(target)}.tmp`);
+  await fsPromises.rm(tempPath, { force: true });
+  try {
+    await db.backup(tempPath);
+    validateBackupDatabase(tempPath);
+    const stat = await fsPromises.stat(tempPath);
+    if (!stat.isFile() || stat.size <= 0) throw new BackupValidationError('数据库单文件备份为空');
+    return {
+      tempPath,
+      fileBackup: { path: target, bytes: stat.size, sha256: await sha256File(tempPath) },
+    };
+  } catch (error) {
+    await fsPromises.rm(tempPath, { force: true });
+    throw error;
+  }
+}
+
+export interface SchemaUpgradeFileBackupOption {
+  /** 目标文件名前缀，例如 `workbench.db.pre-v2-lean`；生成 `<prefix>.<timestamp>.bak`。 */
+  fileNamePrefix: string;
+}
+
 export async function createValidatedSchemaUpgradeBackup(params: {
   db: Database.Database;
   backupRoot: string;
@@ -126,6 +217,8 @@ export async function createValidatedSchemaUpgradeBackup(params: {
   targetVersion: number;
   now: Date;
   diskSpaceProbe?: SchemaUpgradeDiskSpaceProbe;
+  /** 需要与库同目录的单文件 `.bak` 时传入（实拍混剪收敛升级必需）。 */
+  fileBackup?: SchemaUpgradeFileBackupOption;
 }): Promise<{ directory: string; manifest: SchemaUpgradeBackupManifest }> {
   const {
     db,
@@ -135,8 +228,14 @@ export async function createValidatedSchemaUpgradeBackup(params: {
     targetVersion,
     now,
     diskSpaceProbe = availableDiskBytes,
+    fileBackup: fileBackupOption,
   } = params;
-  const sourcePath = mainDatabasePath(db);
+  let sourcePath: string;
+  try {
+    sourcePath = mainDatabasePath(db);
+  } catch {
+    throw new SchemaUpgradeBackupError('backup_failed', 'schema 升级只支持文件数据库');
+  }
   const timestamp = now.toISOString().replace(/[:.]/g, '-');
   const uniqueSuffix = randomUUID().slice(0, 8);
   const scopeSlug = SCOPE_SLUGS[scope];
@@ -157,6 +256,25 @@ export async function createValidatedSchemaUpgradeBackup(params: {
   } catch (error) {
     if (error instanceof SchemaUpgradeBackupError) throw error;
     throw new SchemaUpgradeBackupError('backup_failed', '无法检查数据库备份所需空间');
+  }
+
+  let preparedFileBackup: { tempPath: string; fileBackup: SchemaUpgradeFileBackup } | null = null;
+  try {
+    if (fileBackupOption) {
+      preparedFileBackup = await prepareSingleFileBackup({
+        db,
+        sourcePath,
+        fileNamePrefix: fileBackupOption.fileNamePrefix,
+        now,
+        diskSpaceProbe,
+      });
+    }
+  } catch (error) {
+    if (error instanceof SchemaUpgradeBackupError) throw error;
+    throw new SchemaUpgradeBackupError(
+      error instanceof BackupValidationError ? 'backup_validation_failed' : 'backup_failed',
+      error instanceof BackupValidationError ? '数据库单文件备份未通过完整性检查' : '无法生成数据库单文件备份',
+    );
   }
 
   await fsPromises.mkdir(stagingDirectory, { recursive: false });
@@ -181,6 +299,7 @@ export async function createValidatedSchemaUpgradeBackup(params: {
       sha256: await sha256File(backupPath),
       integrityCheck: 'ok',
       foreignKeyViolations: 0,
+      ...(preparedFileBackup ? { fileBackup: preparedFileBackup.fileBackup } : {}),
     };
     await fsPromises.writeFile(
       path.join(stagingDirectory, 'manifest.json'),
@@ -188,9 +307,14 @@ export async function createValidatedSchemaUpgradeBackup(params: {
       { encoding: 'utf8', flag: 'wx' },
     );
     await publishBackupDirectory(stagingDirectory, publishedDirectory);
+    if (preparedFileBackup) {
+      // 两份工件都校验通过后才发布单文件本体。发布失败仍然算升级失败，旧库保持一致。
+      await fsPromises.rename(preparedFileBackup.tempPath, preparedFileBackup.fileBackup.path);
+    }
     return { directory: publishedDirectory, manifest };
   } catch (error) {
     await fsPromises.rm(stagingDirectory, { recursive: true, force: true });
+    if (preparedFileBackup) await fsPromises.rm(preparedFileBackup.tempPath, { force: true });
     if (error instanceof SchemaUpgradeBackupError) throw error;
     throw new SchemaUpgradeBackupError(
       error instanceof BackupValidationError ? 'backup_validation_failed' : 'backup_failed',
