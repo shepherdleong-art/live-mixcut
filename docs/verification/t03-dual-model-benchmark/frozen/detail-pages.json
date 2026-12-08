@@ -1,0 +1,741 @@
+{
+  "schema": "t03-frozen-detail-pages/1",
+  "detailPages": {
+    "originProjectId": "09267867-c0e6-4e0a-86bc-9b34301126c5",
+    "images": [
+      {
+        "sourceName": "XM1A-A组合-商品详情1200-十二件套-1.jpg",
+        "storagePath": "viral/09267867-c0e6-4e0a-86bc-9b34301126c5/detail/90079ef1d018553cfbd5956e196c4cf6454fba3b149cf3d358c2257dc9862e13.jpg",
+        "contentFingerprint": "90079ef1d018553cfbd5956e196c4cf6454fba3b149cf3d358c2257dc9862e13",
+        "width": 1200,
+        "height": 40977,
+        "sortOrder": 0
+      },
+      {
+        "sourceName": "XM1A-A组合-商品详情1200-十二件套-2.jpg",
+        "storagePath": "viral/09267867-c0e6-4e0a-86bc-9b34301126c5/detail/e13b892099e18b3785d7536275c893a6bef14ac68d4c279bb4236c0eea27f670.jpg",
+        "contentFingerprint": "e13b892099e18b3785d7536275c893a6bef14ac68d4c279bb4236c0eea27f670",
+        "width": 1200,
+        "height": 47977,
+        "sortOrder": 1
+      }
+    ],
+    "sourceFingerprint": "a267822982c74f258badb813b4da6d9faccff506fc1229c1d665f66d83249160"
+  },
+  "sellingPoints": {
+    "originLibraryId": "fdc03bad-949c-4891-8cb8-76672b06674b",
+    "originProjectId": "09267867-c0e6-4e0a-86bc-9b34301126c5",
+    "revision": 1,
+    "status": "ready",
+    "sourceFingerprint": "a267822982c74f258badb813b4da6d9faccff506fc1229c1d665f66d83249160",
+    "modelJson": {
+      "id": "gpt",
+      "name": "GPT / OpenAI",
+      "model": "GPT-5-6-Luna-Standard"
+    },
+    "reportJson": {
+      "sourceFingerprint": "a267822982c74f258badb813b4da6d9faccff506fc1229c1d665f66d83249160",
+      "pages": [
+        {
+          "pageIndex": 0,
+          "filename": "XM1A-A组合-商品详情1200-十二件套-1.jpg",
+          "width": 1200,
+          "height": 40977,
+          "tileCount": 39,
+          "productName": "序楸系列胡桃楸中古奶油风床",
+          "category": "床",
+          "brand": "林氏家居"
+        },
+        {
+          "pageIndex": 1,
+          "filename": "XM1A-A组合-商品详情1200-十二件套-2.jpg",
+          "width": 1200,
+          "height": 47977,
+          "tileCount": 46,
+          "productName": "榉木加密组框排骨架",
+          "category": "床",
+          "brand": "ANSY"
+        }
+      ],
+      "counts": {
+        "pages": 2,
+        "tiles": 85,
+        "modelCalls": 59,
+        "rawPoints": 78,
+        "dedupedPoints": 78,
+        "suspiciousPoints": 56,
+        "verifiedPoints": 50,
+        "excludedPoints": 6,
+        "usablePoints": 72,
+        "organizedPoints": 21
+      },
+      "pointMeta": {
+        "d29e5bbb-660c-4b98-9f63-e861c9420475": {
+          "pageIndexes": [
+            0
+          ],
+          "evidenceRefs": [
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_3"
+            },
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_10"
+            },
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_16"
+            },
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_17"
+            },
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_18"
+            },
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_20"
+            },
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_21"
+            }
+          ],
+          "riskLevel": "high",
+          "evidenceGate": "passed"
+        },
+        "74dd6017-b9ab-4e35-9e39-55e8a3bc6823": {
+          "pageIndexes": [
+            0
+          ],
+          "evidenceRefs": [
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_2"
+            },
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_16"
+            },
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_18"
+            },
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_19"
+            },
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_21"
+            }
+          ],
+          "riskLevel": "low",
+          "evidenceGate": "skipped"
+        },
+        "ac0d922f-858b-4824-93d0-6c532bc8932b": {
+          "pageIndexes": [
+            0
+          ],
+          "evidenceRefs": [
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_1"
+            },
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_2"
+            },
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_3"
+            },
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_10"
+            },
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_12"
+            }
+          ],
+          "riskLevel": "low",
+          "evidenceGate": "skipped"
+        },
+        "bae11067-80bf-40d6-8096-6de514056557": {
+          "pageIndexes": [
+            0
+          ],
+          "evidenceRefs": [
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_12"
+            },
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_14"
+            }
+          ],
+          "riskLevel": "high",
+          "evidenceGate": "passed"
+        },
+        "b09468e6-2994-4b48-9b59-4f58e3177358": {
+          "pageIndexes": [
+            0
+          ],
+          "evidenceRefs": [
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_6"
+            },
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_7"
+            },
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_29"
+            },
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_30"
+            },
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_31"
+            },
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_32"
+            },
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_33"
+            },
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_34"
+            }
+          ],
+          "riskLevel": "high",
+          "evidenceGate": "passed"
+        },
+        "4e360874-8398-4a98-b55b-61d1d551fbcc": {
+          "pageIndexes": [
+            0
+          ],
+          "evidenceRefs": [
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_7"
+            },
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_8"
+            },
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_32"
+            },
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_34"
+            }
+          ],
+          "riskLevel": "high",
+          "evidenceGate": "passed"
+        },
+        "73d8370b-28cd-4a16-b54c-b37047ade155": {
+          "pageIndexes": [
+            0
+          ],
+          "evidenceRefs": [
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_28"
+            },
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_29"
+            }
+          ],
+          "riskLevel": "high",
+          "evidenceGate": "passed"
+        },
+        "c2877344-63f3-47e4-a0ee-087e14d83bc6": {
+          "pageIndexes": [
+            0
+          ],
+          "evidenceRefs": [
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_22"
+            },
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_24"
+            }
+          ],
+          "riskLevel": "high",
+          "evidenceGate": "passed"
+        },
+        "be3c4cb6-c862-46ee-be07-e588364d2c99": {
+          "pageIndexes": [
+            0
+          ],
+          "evidenceRefs": [
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_34"
+            },
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_35"
+            },
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_36"
+            },
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_38"
+            },
+            {
+              "pageIndex": 0,
+              "tileRef": "tile_37"
+            }
+          ],
+          "riskLevel": "high",
+          "evidenceGate": "passed"
+        },
+        "7050dd4b-c7a8-46fb-89c7-4e1cb19ce419": {
+          "pageIndexes": [
+            1
+          ],
+          "evidenceRefs": [
+            {
+              "pageIndex": 1,
+              "tileRef": "tile_2"
+            },
+            {
+              "pageIndex": 1,
+              "tileRef": "tile_4"
+            },
+            {
+              "pageIndex": 1,
+              "tileRef": "tile_5"
+            }
+          ],
+          "riskLevel": "high",
+          "evidenceGate": "skipped"
+        },
+        "97a351c2-3da1-46a2-8086-ea05b1581081": {
+          "pageIndexes": [
+            1
+          ],
+          "evidenceRefs": [
+            {
+              "pageIndex": 1,
+              "tileRef": "tile_1"
+            }
+          ],
+          "riskLevel": "low",
+          "evidenceGate": "skipped"
+        },
+        "22703fb8-dc7e-4ff9-867d-86bd045ee35e": {
+          "pageIndexes": [
+            1
+          ],
+          "evidenceRefs": [
+            {
+              "pageIndex": 1,
+              "tileRef": "tile_6"
+            },
+            {
+              "pageIndex": 1,
+              "tileRef": "tile_8"
+            }
+          ],
+          "riskLevel": "high",
+          "evidenceGate": "passed"
+        },
+        "bb1fcf00-71e5-4096-829f-ed492494f96d": {
+          "pageIndexes": [
+            1
+          ],
+          "evidenceRefs": [
+            {
+              "pageIndex": 1,
+              "tileRef": "tile_8"
+            },
+            {
+              "pageIndex": 1,
+              "tileRef": "tile_9"
+            },
+            {
+              "pageIndex": 1,
+              "tileRef": "tile_11"
+            },
+            {
+              "pageIndex": 1,
+              "tileRef": "tile_12"
+            }
+          ],
+          "riskLevel": "high",
+          "evidenceGate": "passed"
+        },
+        "c1c0d67f-6adf-4d58-a103-9e3781dfe4f9": {
+          "pageIndexes": [
+            1
+          ],
+          "evidenceRefs": [
+            {
+              "pageIndex": 1,
+              "tileRef": "tile_15"
+            },
+            {
+              "pageIndex": 1,
+              "tileRef": "tile_17"
+            },
+            {
+              "pageIndex": 1,
+              "tileRef": "tile_16"
+            },
+            {
+              "pageIndex": 1,
+              "tileRef": "tile_18"
+            },
+            {
+              "pageIndex": 1,
+              "tileRef": "tile_13"
+            }
+          ],
+          "riskLevel": "high",
+          "evidenceGate": "passed"
+        },
+        "1bdb0124-2892-4203-87c8-861fc164201f": {
+          "pageIndexes": [
+            1
+          ],
+          "evidenceRefs": [
+            {
+              "pageIndex": 1,
+              "tileRef": "tile_20"
+            },
+            {
+              "pageIndex": 1,
+              "tileRef": "tile_21"
+            }
+          ],
+          "riskLevel": "high",
+          "evidenceGate": "passed"
+        },
+        "b6561bdc-9f31-4478-bcb8-dc8bc10a7431": {
+          "pageIndexes": [
+            1
+          ],
+          "evidenceRefs": [
+            {
+              "pageIndex": 1,
+              "tileRef": "tile_22"
+            },
+            {
+              "pageIndex": 1,
+              "tileRef": "tile_23"
+            }
+          ],
+          "riskLevel": "high",
+          "evidenceGate": "passed"
+        },
+        "e173fc17-3ea9-4642-8314-73695da8de43": {
+          "pageIndexes": [
+            1
+          ],
+          "evidenceRefs": [
+            {
+              "pageIndex": 1,
+              "tileRef": "tile_23"
+            },
+            {
+              "pageIndex": 1,
+              "tileRef": "tile_24"
+            },
+            {
+              "pageIndex": 1,
+              "tileRef": "tile_25"
+            }
+          ],
+          "riskLevel": "high",
+          "evidenceGate": "passed"
+        },
+        "8151aa0f-c36e-413b-924f-f21187874d6b": {
+          "pageIndexes": [
+            1
+          ],
+          "evidenceRefs": [
+            {
+              "pageIndex": 1,
+              "tileRef": "tile_26"
+            },
+            {
+              "pageIndex": 1,
+              "tileRef": "tile_27"
+            }
+          ],
+          "riskLevel": "high",
+          "evidenceGate": "passed"
+        },
+        "f681ffc4-60ef-40b5-b012-f2def44bd731": {
+          "pageIndexes": [
+            1
+          ],
+          "evidenceRefs": [
+            {
+              "pageIndex": 1,
+              "tileRef": "tile_8"
+            },
+            {
+              "pageIndex": 1,
+              "tileRef": "tile_27"
+            },
+            {
+              "pageIndex": 1,
+              "tileRef": "tile_29"
+            },
+            {
+              "pageIndex": 1,
+              "tileRef": "tile_30"
+            }
+          ],
+          "riskLevel": "high",
+          "evidenceGate": "passed"
+        },
+        "5f353973-fa8a-49a2-919a-bee6a1249214": {
+          "pageIndexes": [
+            1
+          ],
+          "evidenceRefs": [
+            {
+              "pageIndex": 1,
+              "tileRef": "tile_30"
+            }
+          ],
+          "riskLevel": "high",
+          "evidenceGate": "passed"
+        },
+        "081bc9af-75d2-4b6b-aa58-88556b13d835": {
+          "pageIndexes": [
+            1
+          ],
+          "evidenceRefs": [
+            {
+              "pageIndex": 1,
+              "tileRef": "tile_8"
+            },
+            {
+              "pageIndex": 1,
+              "tileRef": "tile_9"
+            }
+          ],
+          "riskLevel": "high",
+          "evidenceGate": "passed"
+        }
+      }
+    },
+    "canonicalSha256": "8a4daa7c70e23b568b941c8634aa685aae874976a91aad3d063d6e5878bf2785",
+    "points": [
+      {
+        "ordinal": 0,
+        "title": "全实木框架与东北胡桃楸材质，呈现自然木质质感",
+        "factText": "产品为全实木框架波浪软包床。\n产品采用东北硬阔木种，页面描述其结构致密、坚韧耐用。\n产品采用东北胡桃楸硬木材质。\n产品标注0贴皮、0碎料；其中产品实木部分没有使用有缺陷的木材边角料、碎屑、锯末等。\n页面标注木材含水率为11.3%，抗弯强度为78.9MPa。",
+        "detail": "产品采用全实木框架，木质部分以东北硬阔木种、东北胡桃楸硬木为主要材质；“全实木框架”指除软包覆盖基材外，其余木质零部件基材均为实木类材料。页面标注0贴皮、0碎料，其中“0碎料”指产品实木部分没有使用有缺陷的木材边角料、碎屑、锯末等。木材含水率为11.3%，抗弯强度为78.9MPa，相关数据来源于广州质量检验研究院报告。",
+        "evidence": "全实木框架\n波浪软包床\n东北硬阔木种\n结构致密 坚韧耐用\n硬木新贵胡桃楸\n0贴皮 0碎料\n*0碎料指在产品的实木部分\n没有使用有缺陷的木材边角料、碎屑、锯末等\n含水率11.3%\n抗弯强度78.9MPa",
+        "limitsJson": "[{\"kind\":\"footnote\",\"text\":\"全实木框架指除软包覆盖基材外，其余木质零部件基材均为实木类材料。\"},{\"kind\":\"footnote\",\"text\":\"“0碎料”指在产品的实木部分没有使用有缺陷的木材边角料、碎屑、锯末等。\"},{\"kind\":\"source\",\"text\":\"含水率、抗弯强度等检测数据来源于广州质量检验研究院，报告编号：JCWT20260046402b。\"},{\"kind\":\"source\",\"text\":\"如需完整清晰证书或最新报告，请咨询店铺客服。\"}]",
+        "checked": 1
+      },
+      {
+        "ordinal": 1,
+        "title": "东北胡桃楸的温润色泽与天然纹理，保留实木自然特征",
+        "factText": "设计以东北胡桃楸为序，并描述其色泽温润、自带中古韵味。\n东北胡桃楸的色泽温润，纹理雅致天成。\n东北胡桃楸被标注为我国珍贵树种之一。\n床头采用东北胡桃木，页面标注其为东北硬阔木种和国家二级珍贵树种。\n木材原生色差、矿物线、活节、节影、矿斑和闪色等自然生长痕迹可能存在，页面说明这些情况不属于瑕疵。",
+        "detail": "东北胡桃楸被标注为我国珍贵树种之一，具有色泽温润、纹理雅致天成的特点；床头采用东北胡桃木，页面标注其为东北硬阔木种和国家二级珍贵树种。木材原生色差、矿物线、活节、节影、矿斑和闪色等自然生长痕迹可能存在，页面说明这些情况不属于瑕疵，介意慎拍。",
+        "evidence": "以东北胡桃楸为序\n开启全实木×中古奶油家新篇章\n甄选我国珍贵树种之一的东北胡桃楸，色泽温润，自带中古韵味。\n东北胡桃楸 色泽温润 纹理雅致天成\n「我国珍贵树种之一」\n东北胡桃木\n东北木材三宝之一｜东北硬阔木种｜国家二级珍贵树种\n我们经过严苛选材，已规避大部分明显瑕疵，但木材原生色差、矿物线等自然生长痕迹无法避免，以下情况不属于瑕疵，介意慎拍。\n直拼色差\n矿物线\n活节\n节影\n矿斑\n闪色",
+        "limitsJson": "[{\"kind\":\"footnote\",\"text\":\"胡桃楸的学名为核桃楸，归属于核桃木。\"},{\"kind\":\"footnote\",\"text\":\"木材自然生长痕迹无法完全避免。\"}]",
+        "checked": 1
+      },
+      {
+        "ordinal": 2,
+        "title": "双材质双风格设计，融合中古奶油风与复古波浪床头",
+        "factText": "产品属于序楸系列，采用胡桃楸中古奶油风设计。\n产品采用圆润线条、罗马柱等设计元素。\n床头采用复古波浪造型。\n页面标注产品具有双材质、双风格。",
+        "detail": "产品属于序楸系列，采用胡桃楸中古奶油风设计，并以圆润线条、罗马柱等元素勾勒中古奶油风格。页面标注“双材质双风格”，床头采用复古波浪造型，为整体设计增加层次感。",
+        "evidence": "序楸系列\n胡桃楸中古奶油风\n缀以圆润线条、罗马柱等浪漫设计，勾勒出中古奶油风的迷人风骨。\n复古波浪床头\n双材质双风格\n选你偏爱",
+        "limitsJson": "[]",
+        "checked": 1
+      },
+      {
+        "ordinal": 3,
+        "title": "不同型号对应不同木材配置，XM1A-B采用北美FAS级黑胡桃木",
+        "factText": "XM1A-B型号标注采用北美FAS级黑胡桃木。\n产品型号为XM1A-A。",
+        "detail": "XM1A-B型号标注采用北美FAS级黑胡桃木；该材质信息仅适用于页面标注的XM1A-B型号。页面另标注产品型号为XM1A-A，该型号信息仅适用于XM1A-A。",
+        "evidence": "北美FAS级黑胡桃木\nXM1A-B\nXM1A-A",
+        "limitsJson": "[{\"kind\":\"model\",\"text\":\"仅页面标注的XM1A-B型号\"},{\"kind\":\"model\",\"text\":\"仅适用于XM1A-A型号。\"}]",
+        "checked": 1
+      },
+      {
+        "ordinal": 4,
+        "title": "进口半青皮软包，兼顾亲肤触感、透气表现与检测信息",
+        "factText": "产品软包部分标注为进口半青皮，并进行轻打磨处理。\n产品使用进口半青皮，表面采用轻打磨工艺。\n床垫表面采用进口半青皮材质。\n页面标示黄金厚度区间为1.1mm至1.3mm。\n产品使用半青皮，半青皮为美国进口；皮革厚度的黄金区间为1.1mm至1.3mm。\n产品标注柔软指数约为4.6，并强调修饰层更薄。\n产品标注皮面气孔更多，透气性达到76mL/(cm²·h)。",
+        "detail": "产品软包部分标注为进口半青皮，并进行轻打磨处理。；产品使用进口半青皮，表面采用轻打磨工艺。；床垫表面采用进口半青皮材质。；页面标示黄金厚度区间为1.1mm至1.3mm。；产品使用半青皮，半青皮为美国进口；皮革厚度的黄金区间为1.1mm至1.3mm。；产品标注柔软指数约为4.6，并强调修饰层更薄。；产品标注皮面气孔更多，透气性达到76mL/(cm²·h)。",
+        "evidence": "进口半青皮 轻打磨\n进口半青皮\n天生丰盈肉感 更亲肤\n1.1mm\n黄金厚度区间\n1.3mm\n本品所使用半青皮为美国进口\n更软糯；修饰层更薄；≈4.6 柔软指数\n更透气；皮面气孔更多；透气性高达76mL/(cm²·h)",
+        "limitsJson": "[{\"kind\":\"footnote\",\"text\":\"生产过程中海绵颜色随机，不影响使用。\"},{\"kind\":\"footnote\",\"text\":\"进口报关单编号以当批产品用料报关材料批次为准；如需完整清晰证书或最新报告，请咨询店铺客服。\"},{\"kind\":\"source\",\"text\":\"柔软度指数数据来源于中轻检验认证有限公司，报告编号：WT2504187，因部位差异会有约0.5偏差值。\"},{\"kind\":\"source\",\"text\":\"透气率数据来源于天纺标检测试认证股份有限公司，报告编号：TTTS-WT25714203。\"}]",
+        "checked": 1
+      },
+      {
+        "ordinal": 5,
+        "title": "A类婴幼儿级皮革，标注未检出甲醛与可萃取重金属",
+        "factText": "皮革标注为A类婴幼儿级。\n页面标注未检出甲醛，未检出可萃取重金属。\n检测结果标注未检出甲醛和可萃取重金属。\n产品页面标注为真头层牛皮，并展示林氏牛皮全系认证。",
+        "detail": "皮革标注为A类婴幼儿级。；页面标注未检出甲醛，未检出可萃取重金属。；检测结果标注未检出甲醛和可萃取重金属。；产品页面标注为真头层牛皮，并展示林氏牛皮全系认证。",
+        "evidence": "A类「婴幼儿级」\n未检出甲醛\n未检出可萃取重金属\n未检出甲醛；未检出可萃取重金属\n林氏牛皮·全系认证；真头层牛皮",
+        "limitsJson": "[{\"kind\":\"source\",\"text\":\"婴幼儿LA类、甲醛、可萃取重金属（铅、镉）检测结果来源于天纺标检测试认证股份有限公司，报告编号：TTTS-WT25598719。\"},{\"kind\":\"source\",\"text\":\"半青皮头层牛皮检测项来自中联品检（佛山）检验技术有限公司，报告编号：ZLPJ24815119。\"}]",
+        "checked": 1
+      },
+      {
+        "ordinal": 6,
+        "title": "高纯度海绵填充，柔软中保有支撑并通过耐疲劳测试",
+        "factText": "床垫采用高纯度海绵填充，灰分含量小于0.2%。\n海绵回弹率为59%，页面描述为柔软且有支撑。\n海绵经过80000次疲劳测试，页面描述为不易塌陷变形。",
+        "detail": "床垫采用高纯度海绵填充，灰分含量小于0.2%。；海绵回弹率为59%，页面描述为柔软且有支撑。；海绵经过80000次疲劳测试，页面描述为不易塌陷变形。",
+        "evidence": "高纯度海绵填充\n灰分含量＜0.2%\n59%回弹率\n柔软且有支撑\n80000次疲劳测试\n不易塌陷变形",
+        "limitsJson": "[{\"kind\":\"source\",\"text\":\"灰分报告来源于标准佳技术服务有限公司顺德分公司报告，报告编号：SDHLZ210020943FT。\"},{\"kind\":\"source\",\"text\":\"回弹率数据来源于广东产品质量监督检验研究院报告，报告编号：SQ2405204。\"}]",
+        "checked": 1
+      },
+      {
+        "ordinal": 7,
+        "title": "64.6cm加高床头，覆盖坐姿倚靠高度范围",
+        "factText": "床头高度为64.6cm，页面将其与常见款45cm、加高款50cm进行对比。\n页面标注国人上半身均值为56-72cm，并将64.6cm列为本产品床头高度。",
+        "detail": "床头高度为64.6cm，页面将其与常见款45cm、加高款50cm进行对比。页面标注国人上半身均值在56-72cm，并将64.6cm列为本产品床头高度；其中上半身均值指坐姿颈椎点高，页面据此描述可覆盖大多数人的倚靠需求。",
+        "evidence": "64.6cm加高床头\n常见款\n45cm\n加高款\n50cm\n本产品\n64.6cm\n国人上半身均值在56-72cm\n足够覆盖大多数人的倚靠需求\n上半身均值指坐姿颈椎点高。",
+        "limitsJson": "[{\"kind\":\"other\",\"text\":\"页面脚注说明：上半身均值指坐姿颈椎点高。\"}]",
+        "checked": 1
+      },
+      {
+        "ordinal": 8,
+        "title": "床头顶部加高并设置置物平台，床体两侧减少床垫漏缝",
+        "factText": "床头顶板增加3cm，用于避开踢脚线。\n床头顶部设置小平台，可用于放置手机和平板。\n床体两侧增设挡板，放置床垫不易漏缝。\n图片中标示有“3cm”尺寸。",
+        "detail": "床头顶板增加3cm，用于避开踢脚线；床头顶部设置小平台，可用于放置手机和平板。床体两侧增设挡板，页面描述放置床垫不易漏缝。图片中另标示“3cm”，但未明确说明该尺寸对应的具体部位。",
+        "evidence": "顶板做多3cm；避开踢脚线\n床头顶部小平台；手机平板反手就放\n两侧增设挡板 放置床垫不易漏缝\n3cm",
+        "limitsJson": "[{\"kind\":\"model\",\"text\":\"图片未明确说明该尺寸对应的具体部位\"}]",
+        "checked": 1
+      },
+      {
+        "ordinal": 9,
+        "title": "加宽加厚床帮与稳固连接结构，增强床身支撑表现",
+        "factText": "床身结构用于协同受力，并宣称可减少长期使用后的松动。\n床帮加宽约3cm，并标注为14cm加厚实木床帮。\n床腿为5.8cm实心粗腿，用于支撑床体。\n床体连接结构采用半月五金与榫卯。",
+        "detail": "床帮加宽约3cm，并采用14cm加厚实木床帮，页面描述其更耐冲击、不易变形；床腿为5.8cm实心粗腿，用于支撑床体。床体连接结构采用半月五金与榫卯，床身结构用于协同受力，页面描述可减少长期使用后的松动。",
+        "evidence": "全方位稳固床身\n协同受力 无惧久用松动\n床帮加宽约3cm\n更耐冲击不易变形\n14cm加厚\n实木床帮\n5.8cm实心粗腿\n敦实支撑\n半月五金+榫卯\n锁牢床身",
+        "limitsJson": "[]",
+        "checked": 1
+      },
+      {
+        "ordinal": 10,
+        "title": "扎实床身结构，适配蹦跳、翻腾等使用场景",
+        "factText": "页面宣称床身采用扎实用料，适用于蹦跳、翻腾等使用场景。",
+        "detail": "页面描述床身采用扎实用料，适用于蹦跳、翻腾等使用场景，并以“全方位稳固床身”说明其结构受力表现。该信息为页面对床身稳固性的描述，具体使用时仍需结合实际承载情况。",
+        "evidence": "处处扎实用料\n无惧蹦跳翻腾的稳",
+        "limitsJson": "[]",
+        "checked": 1
+      },
+      {
+        "ordinal": 11,
+        "title": "排骨架提供四款可选，全实木结构并采用多重支撑思路",
+        "factText": "页面标注排骨架有四款可选，并宣称采用三重稳固、层层支撑的结构。\n排骨架为全实木材质，五金件、软包、配件及其他非木质部位除外。",
+        "detail": "页面标注排骨架有四款可选，并描述采用三重稳固、层层支撑的结构；“全实木排骨架”指除五金件、软包、配件以及其他非木质部位外，所有木质零部件基材均为实木类材料。不同排骨架款式的材质、尺寸与承重信息以各自页面标注为准。",
+        "evidence": "升级排骨架\n四款可选\n3重稳固\n层层支撑 全面承重\n全实木排骨架",
+        "limitsJson": "[{\"kind\":\"footnote\",\"text\":\"全实木指除五金件、软包、配件以及其他非木质部位外，所有木质零部件基材均为实木类材料。\"}]",
+        "checked": 1
+      },
+      {
+        "ordinal": 12,
+        "title": "豪华版采用加宽加厚无结松木排骨架，承重标注≥2200斤",
+        "factText": "豪华版采用加宽加厚无结松木排骨架，材质为新西兰松，条宽147mm、条厚15mm、间隙38mm。\n排骨架使用进口新西兰松木，页面标注其含水率为9.9%、结疤为0、抗弯强度为138Mpa。\n豪华版排骨架标注承重≥2200斤。\n加宽木条宽度为147mm，页面标注其承托面大。\n排骨架配置11根新西兰松木条。\n排骨条间隙为38mm，页面标注可用于收窄间隙以呵护床垫。\n页面标注新西兰松木结疤为0，含水率为9.9%，抗弯强度为138Mpa。",
+        "detail": "豪华版采用加宽加厚无结松木排骨架，材质为新西兰松，条宽147mm、条厚15mm、间隙38mm；排骨架尺寸包含网布，且数据因手工测量存在1-2mm误差值。该版本标注0结疤、含水率9.9%、抗弯强度138Mpa，配置11根新西兰松木条，并标注承重≥2200斤。以上豪华版配置与承重信息仅适用于豪华版，材料数据以店铺提供的当批材料凭证为准。",
+        "evidence": "豪华版\n加宽加厚\n无结松木排骨架\n新西兰松\n147mm\n15mm\n38mm\n甄选进口新西兰松木\n0结疤\n9.9%含水率\n138Mpa\n承重≥2200斤\n147mm\n加宽木条 承托面大\n11根\n新西兰松 坚硬抗压\n38mm\n收窄间隙 呵护床垫\n0结疤\n不易开裂\n9.9%含水率\n不易受潮\n138Mpa\n抗弯强度",
+        "limitsJson": "[{\"kind\":\"footnote\",\"text\":\"排骨架尺寸包含网布；排骨架数据因手工测量，存在1-2mm误差值。\"},{\"kind\":\"model\",\"text\":\"仅适用于豪华版。\"},{\"kind\":\"model\",\"text\":\"本品所使用的新西兰松木即辐射松。\"},{\"kind\":\"model\",\"text\":\"仅适用于页面展示的加宽加厚无结松木排骨架。\"},{\"kind\":\"source\",\"text\":\"进口报单编号以当批产品用料报关材料批次号为准，如需完整清晰凭证书或最新报告的，请咨询店铺客服。\"},{\"kind\":\"source\",\"text\":\"加宽加厚无结松木排骨架承重数据来源于林氏内部检测，报告编号：JCBC20251203003。\"},{\"kind\":\"source\",\"text\":\"上述数据以店铺提供的材料批次报告为准；如需完整清晰凭证书或最新报告，请咨询店铺客服。\"}]",
+        "checked": 1
+      },
+      {
+        "ordinal": 13,
+        "title": "榉木加密组框排骨架，缩小间隙并增加承托结构",
+        "factText": "排骨架采用榉木加密组框结构，标注承重超过2200斤。\n排骨架标注有78根榉木条，排骨条间隙为13mm，单根厚度为17mm。\n排骨架采用纵横网格结构，标注为榫卯锁定。\n页面标注排骨架使用欧洲进口榉木，并强调其高抗压和高硬度特性。\n页面对比标注“林氏选择”排骨条尺寸为147mm、15mm，普通实木条尺寸为90mm、11mm。\n排骨架标注承重为2200斤。",
+        "detail": "排骨架采用榉木加密组框结构，标注承重超过2200斤。；排骨架标注有78根榉木条，排骨条间隙为13mm，单根厚度为17mm。；排骨架采用纵横网格结构，标注为榫卯锁定。；页面标注排骨架使用欧洲进口榉木，并强调其高抗压和高硬度特性。；页面对比标注“林氏选择”排骨条尺寸为147mm、15mm，普通实木条尺寸为90mm、11mm。；排骨架标注承重为2200斤。",
+        "evidence": "榉木加密组框排骨架\n承重超2200斤\n78根\n榉木条\n13mm\n加密间隙\n17mm\n单根加厚\n纵横网格 承压面大\n榫卯锁定 无摩擦异响\n欧洲进口榉木\n高抗压+高硬度\n硬核性能\n林氏选择\n147mm\n15mm\n普通实木条\n90mm\n11mm\n2200斤\n排骨架承重",
+        "limitsJson": "[{\"kind\":\"footnote\",\"text\":\"图片为1.8m规格床展示，1.5m规格床的排骨架条数为66根\"},{\"kind\":\"footnote\",\"text\":\"图片为1.8m规格床展示，具体规格以实际商品为准\"}]",
+        "checked": 1
+      },
+      {
+        "ordinal": 14,
+        "title": "无结松木排骨架采用组框密铺与榫卯连接，提供10年质保",
+        "factText": "排骨架采用无结松木结构，75根组框密铺；1.8m规格展示时为75根，1.5m规格床排骨架条数为63根。\n排骨架标注为根根独木、0碎料无指接，且无油漆、无刺激性异味。\n产品标注提供10年质保。",
+        "detail": "排骨架采用无结松木结构，75根组框密铺；1.8m规格展示时为75根，1.5m规格床排骨架条数为63根。；排骨架标注为根根独木、0碎料无指接，且无油漆、无刺激性异味。；产品标注提供10年质保。",
+        "evidence": "加密无结松木排骨架 75根组框密铺 强悍承重；*图片为1.8m规格床展示，1.5m规格床排骨架条数为63根。\n根根独木 0碎料无指接；无油漆 无刺激性异味\n10年质保 安心底气",
+        "limitsJson": "[{\"kind\":\"spec\",\"text\":\"75根对应1.8m规格展示；1.5m规格床排骨架条数为63根\"}]",
+        "checked": 1
+      },
+      {
+        "ordinal": 15,
+        "title": "榫卯组框与中间穿插榫结构，强化排骨架连接稳定性",
+        "factText": "排骨架采用榫卯组框结构，标注为榫卯连接加厚料实木双BUFF加倍承重。\n本品中间穿插榫，榫头进深超1/3，标注咬合面积大、更紧密，不易起翘且无摩擦异响。\n图示本品榫头尺寸为25mm长、8mm高；常规穿插榫图示尺寸为10mm长、8mm高。",
+        "detail": "排骨架采用榫卯组框结构，页面标注榫卯连接加厚料实木，并描述为双BUFF加倍承重。中间穿插榫的榫头进深超1/3，图示本品榫头尺寸为25mm长、8mm高，常规穿插榫图示尺寸为10mm长、8mm高；页面描述其咬合面积大、更紧密，不易起翘且无摩擦异响。",
+        "evidence": "榫卯组框结构；榫卯连接+厚料实木 双BUFF加倍承重\n本品中间穿插榫；榫头进深超1/3；咬合面积大 更紧密；不易起翘 无摩擦异响\n25mm；8mm；10mm；8mm；本品中间穿插榫；常规穿插榫",
+        "limitsJson": "[]",
+        "checked": 1
+      },
+      {
+        "ordinal": 16,
+        "title": "13mm加密间隙与加宽木条设计，适配不同排骨架配置",
+        "factText": "排骨架标注排骨间隙为13mm，可匹配市场95%的床垫弹簧。\n床排骨架采用100mm加宽木条，共15根，床条间距为36mm。",
+        "detail": "页面标注部分排骨架采用13mm加密间隙，并描述可匹配市场95%的床垫弹簧。另一配置采用100mm加宽木条，共15根，床条间距为36mm，页面描述可护床垫；该配置的木条标注为芬兰松、长料无拼接。",
+        "evidence": "13mm加密间隙；轻松匹配市场95%的床垫弹簧；13mm\n100mm 加宽木条 厚料支撑；15根 芬兰松 长料无拼接；36mm 加密间隙 可护床垫",
+        "limitsJson": "[]",
+        "checked": 1
+      },
+      {
+        "ordinal": 17,
+        "title": "网布包裹结构",
+        "factText": "排骨架外层采用蜂窝状3D网布包裹，内材层为进口优质实木。\n图示测试中，本品轻声为48.9分贝；对照数据包括耳语音量30分贝、冰箱嗡嗡声50分贝和正常交谈60分贝。",
+        "detail": "排骨架外层采用蜂窝状3D网布包裹，内材层为进口优质实木，页面描述其可减震降噪、翻身不易响。测试数据中，本品轻声为48.9分贝，页面同时列出耳语音量30分贝、冰箱嗡嗡声50分贝和正常交谈60分贝作为对照，静音报告来自页面所列检测中心。",
+        "evidence": "静音网布包裹 减震降噪翻身不易响；包裹层 蜂窝状3D网布；内材层 进口优质实木\n30分贝 耳语音量；48.9分贝 本品轻声；50分贝 冰箱嗡嗡声；60分贝 正常交谈",
+        "limitsJson": "[{\"kind\":\"source\",\"text\":\"静音报告来自广东东林氏家居股份有限公司质量检测中心，报告编号：JCBG20260103025。\"}]",
+        "checked": 1
+      },
+      {
+        "ordinal": 18,
+        "title": "纵向龙骨加固",
+        "factText": "床架配置2根加粗龙骨，并进行纵向加固。\n全床配置8脚。\n龙骨单根承重超过350斤。\n图示床底空间约为60cm，采用多中脚多点落地承托。",
+        "detail": "床架配置2根加粗龙骨，并进行纵向加固。；全床配置8脚。；龙骨单根承重超过350斤。；图示床底空间约为60cm，采用多中脚多点落地承托。",
+        "evidence": "2根加粗龙骨\n纵向加固\n全床8脚\n避免内陷\n龙骨单根承重＞350斤\n约60cm；多中脚；多点落地承托更稳 扫地机器人轻松吸尘",
+        "limitsJson": "[{\"kind\":\"footnote\",\"text\":\"图示为真人实测，不同人群的体重会有所偏差，仅供参考\"},{\"kind\":\"spec\",\"text\":\"图示数据均以1.8m规格为例\"}]",
+        "checked": 1
+      },
+      {
+        "ordinal": 19,
+        "title": "整床承重标注2000斤，并以1000kg载荷进行7天检测",
+        "factText": "整床承重为2000斤，宣传称无变形、无松动；说明文字描述整床0形变是指铺面均布放置1000kg载荷，加载7天后框架及铺面排骨架等结构无变形、无松动。",
+        "detail": "整床承重为2000斤，宣传称无变形、无松动；说明文字描述整床0形变是指铺面均布放置1000kg载荷，加载7天后框架及铺面排骨架等结构无变形、无松动。",
+        "evidence": "整床承重 2000斤 无变形 无松动；整床0形变是指，铺面均布放置1000kg载荷，加载7天床框架及铺面排骨架等结构无变形，无松动",
+        "limitsJson": "[{\"kind\":\"source\",\"text\":\"数据来源于公司内部检测，报告编号：JCBG20251008025。\"},{\"kind\":\"source\",\"text\":\"以上检测数据，如需完整清晰证书或者最新报告，请咨询店铺客服。\"}]",
+        "checked": 1
+      },
+      {
+        "ordinal": 20,
+        "title": "10年质保",
+        "factText": "实木排骨架提供10年质保。",
+        "detail": "实木排骨架提供10年质保。",
+        "evidence": "10年质保",
+        "limitsJson": "[{\"kind\":\"footnote\",\"text\":\"10年质保期是指：实木排骨架保修期为10年（如出现结构性或者损坏），排骨条出现轻微弯曲不影响使用，具体质保方式请咨询客服。\"}]",
+        "checked": 1
+      }
+    ]
+  }
+}
