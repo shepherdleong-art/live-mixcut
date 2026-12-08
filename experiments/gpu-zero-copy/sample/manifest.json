@@ -1,0 +1,1359 @@
+{
+  "schemaVersion": "gpu-zero-copy-sample/1",
+  "note": "工单 06 GPU 零拷贝合成器 PoC 的冻结样本：真实 4K/9:16 原片取段 + 变速 + LUT + 16 句字幕 + overlay-minimal 的 0.18s 封面淡出与 0.3s 便签动效 + 原声 EBU R128 混音。由 `node experiments/gpu-zero-copy/build-sample.mjs` 一条命令重建。",
+  "createdAt": "2026-12-08T11:08:21.780Z",
+  "generator": "experiments/gpu-zero-copy/build-sample.mjs",
+  "machine": {
+    "model": "12th Gen Intel(R) Core(TM) i7-12700KF",
+    "logicalCpus": 20,
+    "memoryGiB": 63.8,
+    "platform": "win32 x64",
+    "node": "v22.22.3"
+  },
+  "gpu": null,
+  "output": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 25,
+    "introSec": 0.8,
+    "bodySec": 29.2,
+    "totalSec": 30,
+    "totalFrames": 750,
+    "contract": "final-edit: 20 帧片头 + 正文，25fps",
+    "videoCodec": "h264",
+    "pixelFormat": "yuv420p",
+    "audioCodec": "aac",
+    "audioSampleRate": 48000,
+    "audioChannels": 2
+  },
+  "frozenBaseline": {
+    "note": "工单 04 的 1080x1920/30s 冻结基准尚未产出（04 仍 ready-for-agent），本样本按工单口径自建；包装/字幕/封面语义取自 04 的冻结编排。",
+    "outputVersionId": "6460b2fe-6048-4e4a-bd31-5af8b444463b",
+    "planId": null,
+    "arrangementTargetDurationUs": 24520000,
+    "packagingTemplate": "overlay-minimal",
+    "packagingStaticKey": "0547ac3f58a9b1218e4f4d4582eacff0f733a94ea6d3c4069c601530778d0a3c",
+    "subtitleStyle": {
+      "fontFamily": "Microsoft YaHei",
+      "fontSizePx": 56,
+      "italic": false,
+      "x": 0.5,
+      "y": 0.82,
+      "scale": 1,
+      "color": "#ffffff",
+      "align": "center",
+      "boxWidthPx": 864,
+      "lineHeight": 1.2,
+      "stroke": {
+        "enabled": true,
+        "color": "#101010",
+        "widthPx": 4
+      },
+      "shadow": {
+        "enabled": true,
+        "color": "#000000",
+        "opacity": 0.7,
+        "blurPx": 2,
+        "distancePx": 5,
+        "angleDeg": 45
+      }
+    }
+  },
+  "lut": {
+    "id": "06-poc-mild-warm",
+    "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\luts\\06-poc-mild-warm.cube",
+    "sha256": "sha256:0c785fdeb05db40124c76eae00daef678c9901e8989ffe03b0ac7cb6ea13c5f5",
+    "interpolation": "trilinear",
+    "colorSnapshot": {
+      "lutId": "06-poc-mild-warm",
+      "lutFingerprint": "sha256:0c785fdeb05db40124c76eae00daef678c9901e8989ffe03b0ac7cb6ea13c5f5",
+      "colorPipelineVersion": "color-v1",
+      "interpolation": "trilinear",
+      "outputContract": "sdr-v1"
+    }
+  },
+  "colorFragments": {
+    "off": [
+      "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv"
+    ],
+    "on": [
+      "lut3d='I\\:\\\\实拍混剪工作台-PUIKIN\\\\.worktrees\\\\t06\\\\experiments\\\\gpu-zero-copy\\\\sample\\\\assets\\\\luts\\\\06-poc-mild-warm.cube':interp=trilinear",
+      "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv"
+    ]
+  },
+  "cover": {
+    "jpgPath": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\cover.jpg",
+    "timeSec": 4.25,
+    "sha256": "sha256:4fa5dff4f2174d2f915320486ac2bc61fb602a7e3763a88fdf86572f72e726eb",
+    "layerPng": "I:\\LiveMixcutData\\storage\\live-mixcut\\cache\\packaging-static-v1\\0547ac3f58a9b1218e4f4d4582eacff0f733a94ea6d3c4069c601530778d0a3c\\assets\\cover.png",
+    "layerSha256": "sha256:3feb5371c26e350def8d8cd08eadbb9d3ea1fd122421d292175ea2a420bf945c",
+    "layerBytes": 72073,
+    "fade": {
+      "coverSec": 0.8,
+      "fadeStartSec": 0.6200000000000001,
+      "pattern": "assets\\bake\\cover-fade\\f_%03d.png",
+      "frames": [
+        {
+          "index": 0,
+          "frameIndex": 16,
+          "timeSec": 0.64,
+          "progress": 0.1111,
+          "driftPx": 0
+        },
+        {
+          "index": 1,
+          "frameIndex": 17,
+          "timeSec": 0.68,
+          "progress": 0.3333,
+          "driftPx": 2
+        },
+        {
+          "index": 2,
+          "frameIndex": 18,
+          "timeSec": 0.72,
+          "progress": 0.5556,
+          "driftPx": 6
+        },
+        {
+          "index": 3,
+          "frameIndex": 19,
+          "timeSec": 0.76,
+          "progress": 0.7778,
+          "driftPx": 11
+        }
+      ],
+      "frameCount": 4,
+      "firstFrameBytes": 46967
+    }
+  },
+  "packaging": {
+    "template": "overlay-minimal",
+    "varsOverrides": {
+      "title": "皮面标注看什么",
+      "subtitle": "看检测标注",
+      "point1": "全实木框架",
+      "point2": "东北胡桃楸的温润色泽",
+      "point3": "双材质双风格设计",
+      "accent1": "",
+      "accent2": "",
+      "accent3": ""
+    },
+    "pointCues": [
+      {
+        "id": "p_da2b1f5297f51e0afa5b8d",
+        "text": "全实木框架",
+        "startSec": 1.8,
+        "endSec": 3
+      },
+      {
+        "id": "p_7e7918a7a86cfcdd3a5330",
+        "text": "扎实床身结构",
+        "startSec": 4.8,
+        "endSec": 6
+      },
+      {
+        "id": "p_3de973c5030a38ad062788",
+        "text": "不同型号对应不同木材配置",
+        "startSec": 7.8,
+        "endSec": 9
+      },
+      {
+        "id": "p_c03c5ec632760b4ee04a08",
+        "text": "6cm加高床头",
+        "startSec": 10.8,
+        "endSec": 12
+      },
+      {
+        "id": "p_d0048f7b437ae11bff4519",
+        "text": "床头顶部加高并设置置物平",
+        "startSec": 13.8,
+        "endSec": 15
+      },
+      {
+        "id": "p_fff9fa21b21746d8f5fab5",
+        "text": "加宽加厚床帮",
+        "startSec": 16.8,
+        "endSec": 18
+      },
+      {
+        "id": "p_a3268e66ec2ebe7c6c0186",
+        "text": "进口半青皮软包",
+        "startSec": 19.8,
+        "endSec": 21
+      },
+      {
+        "id": "p_fcf72ebcaed2ed60c90b02",
+        "text": "A类婴幼儿级皮革",
+        "startSec": 22.8,
+        "endSec": 24
+      },
+      {
+        "id": "p_8c144de96ed8f4c51ef55b",
+        "text": "排骨架提供四款可选",
+        "startSec": 25.8,
+        "endSec": 27
+      }
+    ],
+    "cues": [
+      {
+        "id": "p_da2b1f5297f51e0afa5b8d",
+        "pngPath": "..\\..\\..\\..\\..\\..\\LiveMixcutData\\storage\\live-mixcut\\cache\\packaging-static-v1\\0547ac3f58a9b1218e4f4d4582eacff0f733a94ea6d3c4069c601530778d0a3c\\assets\\cue-1.png",
+        "x": 129.42137145996094,
+        "y": 619.3202514648438,
+        "width": 306,
+        "height": 72,
+        "startSec": 1.8,
+        "fadeStartSec": 3,
+        "fadeEndSec": 3.3,
+        "text": "全实木框架"
+      },
+      {
+        "id": "p_7e7918a7a86cfcdd3a5330",
+        "pngPath": "..\\..\\..\\..\\..\\..\\LiveMixcutData\\storage\\live-mixcut\\cache\\packaging-static-v1\\0547ac3f58a9b1218e4f4d4582eacff0f733a94ea6d3c4069c601530778d0a3c\\assets\\cue-2.png",
+        "x": 584.812255859375,
+        "y": 733.5233764648438,
+        "width": 344,
+        "height": 72,
+        "startSec": 4.8,
+        "fadeStartSec": 6,
+        "fadeEndSec": 6.3,
+        "text": "扎实床身结构"
+      },
+      {
+        "id": "p_3de973c5030a38ad062788",
+        "pngPath": "..\\..\\..\\..\\..\\..\\LiveMixcutData\\storage\\live-mixcut\\cache\\packaging-static-v1\\0547ac3f58a9b1218e4f4d4582eacff0f733a94ea6d3c4069c601530778d0a3c\\assets\\cue-3.png",
+        "x": 87.23419189453125,
+        "y": 888.1171264648438,
+        "width": 476,
+        "height": 72,
+        "startSec": 7.8,
+        "fadeStartSec": 9,
+        "fadeEndSec": 9.3,
+        "text": "不同型号对应不同木材配置"
+      },
+      {
+        "id": "p_c03c5ec632760b4ee04a08",
+        "pngPath": "..\\..\\..\\..\\..\\..\\LiveMixcutData\\storage\\live-mixcut\\cache\\packaging-static-v1\\0547ac3f58a9b1218e4f4d4582eacff0f733a94ea6d3c4069c601530778d0a3c\\assets\\cue-4.png",
+        "x": 540.1799926757812,
+        "y": 1003.3202514648438,
+        "width": 348,
+        "height": 72,
+        "startSec": 10.8,
+        "fadeStartSec": 12,
+        "fadeEndSec": 12.3,
+        "text": "6cm加高床头"
+      },
+      {
+        "id": "p_d0048f7b437ae11bff4519",
+        "pngPath": "..\\..\\..\\..\\..\\..\\LiveMixcutData\\storage\\live-mixcut\\cache\\packaging-static-v1\\0547ac3f58a9b1218e4f4d4582eacff0f733a94ea6d3c4069c601530778d0a3c\\assets\\cue-5.png",
+        "x": 172.62481689453125,
+        "y": 504.1171569824219,
+        "width": 477,
+        "height": 72,
+        "startSec": 13.8,
+        "fadeStartSec": 15,
+        "fadeEndSec": 15.3,
+        "text": "床头顶部加高并设置置物平"
+      },
+      {
+        "id": "p_fff9fa21b21746d8f5fab5",
+        "pngPath": "..\\..\\..\\..\\..\\..\\LiveMixcutData\\storage\\live-mixcut\\cache\\packaging-static-v1\\0547ac3f58a9b1218e4f4d4582eacff0f733a94ea6d3c4069c601530778d0a3c\\assets\\cue-6.png",
+        "x": 499.406005859375,
+        "y": 1155.9140625,
+        "width": 344,
+        "height": 72,
+        "startSec": 16.8,
+        "fadeStartSec": 18,
+        "fadeEndSec": 18.3,
+        "text": "加宽加厚床帮"
+      },
+      {
+        "id": "p_a3268e66ec2ebe7c6c0186",
+        "pngPath": "..\\..\\..\\..\\..\\..\\LiveMixcutData\\storage\\live-mixcut\\cache\\packaging-static-v1\\0547ac3f58a9b1218e4f4d4582eacff0f733a94ea6d3c4069c601530778d0a3c\\assets\\cue-7.png",
+        "x": 91.81268310546875,
+        "y": 619.3202514648438,
+        "width": 381,
+        "height": 72,
+        "startSec": 19.8,
+        "fadeStartSec": 21,
+        "fadeEndSec": 21.3,
+        "text": "进口半青皮软包"
+      },
+      {
+        "id": "p_fcf72ebcaed2ed60c90b02",
+        "pngPath": "..\\..\\..\\..\\..\\..\\LiveMixcutData\\storage\\live-mixcut\\cache\\packaging-static-v1\\0547ac3f58a9b1218e4f4d4582eacff0f733a94ea6d3c4069c601530778d0a3c\\assets\\cue-8.png",
+        "x": 551.8827514648438,
+        "y": 733.5233764648438,
+        "width": 410,
+        "height": 72,
+        "startSec": 22.8,
+        "fadeStartSec": 24,
+        "fadeEndSec": 24.3,
+        "text": "A类婴幼儿级皮革"
+      },
+      {
+        "id": "p_8c144de96ed8f4c51ef55b",
+        "pngPath": "..\\..\\..\\..\\..\\..\\LiveMixcutData\\storage\\live-mixcut\\cache\\packaging-static-v1\\0547ac3f58a9b1218e4f4d4582eacff0f733a94ea6d3c4069c601530778d0a3c\\assets\\cue-9.png",
+        "x": 97.42193603515625,
+        "y": 888.1171264648438,
+        "width": 458,
+        "height": 72,
+        "startSec": 25.8,
+        "fadeStartSec": 27,
+        "fadeEndSec": 27.3,
+        "text": "排骨架提供四款可选"
+      }
+    ]
+  },
+  "bakedCues": [
+    {
+      "index": 0,
+      "id": "p_da2b1f5297f51e0afa5b8d",
+      "text": "全实木框架",
+      "pngPath": "..\\..\\..\\..\\..\\..\\LiveMixcutData\\storage\\live-mixcut\\cache\\packaging-static-v1\\0547ac3f58a9b1218e4f4d4582eacff0f733a94ea6d3c4069c601530778d0a3c\\assets\\cue-1.png",
+      "x": 129.42137145996094,
+      "y": 619.3202514648438,
+      "width": 306,
+      "height": 72,
+      "startSec": 1.8,
+      "fadeStartSec": 3,
+      "fadeEndSec": 3.3,
+      "pattern": "assets\\bake\\cue-1\\f_%03d.png",
+      "frameCount": 38,
+      "firstFrameBytes": 5828,
+      "canvas": null
+    },
+    {
+      "index": 1,
+      "id": "p_7e7918a7a86cfcdd3a5330",
+      "text": "扎实床身结构",
+      "pngPath": "..\\..\\..\\..\\..\\..\\LiveMixcutData\\storage\\live-mixcut\\cache\\packaging-static-v1\\0547ac3f58a9b1218e4f4d4582eacff0f733a94ea6d3c4069c601530778d0a3c\\assets\\cue-2.png",
+      "x": 584.812255859375,
+      "y": 733.5233764648438,
+      "width": 344,
+      "height": 72,
+      "startSec": 4.8,
+      "fadeStartSec": 6,
+      "fadeEndSec": 6.3,
+      "pattern": "assets\\bake\\cue-2\\f_%03d.png",
+      "frameCount": 38,
+      "firstFrameBytes": 6925,
+      "canvas": null
+    },
+    {
+      "index": 2,
+      "id": "p_3de973c5030a38ad062788",
+      "text": "不同型号对应不同木材配置",
+      "pngPath": "..\\..\\..\\..\\..\\..\\LiveMixcutData\\storage\\live-mixcut\\cache\\packaging-static-v1\\0547ac3f58a9b1218e4f4d4582eacff0f733a94ea6d3c4069c601530778d0a3c\\assets\\cue-3.png",
+      "x": 87.23419189453125,
+      "y": 888.1171264648438,
+      "width": 476,
+      "height": 72,
+      "startSec": 7.8,
+      "fadeStartSec": 9,
+      "fadeEndSec": 9.3,
+      "pattern": "assets\\bake\\cue-3\\f_%03d.png",
+      "frameCount": 38,
+      "firstFrameBytes": 7233,
+      "canvas": null
+    },
+    {
+      "index": 3,
+      "id": "p_c03c5ec632760b4ee04a08",
+      "text": "6cm加高床头",
+      "pngPath": "..\\..\\..\\..\\..\\..\\LiveMixcutData\\storage\\live-mixcut\\cache\\packaging-static-v1\\0547ac3f58a9b1218e4f4d4582eacff0f733a94ea6d3c4069c601530778d0a3c\\assets\\cue-4.png",
+      "x": 540.1799926757812,
+      "y": 1003.3202514648438,
+      "width": 348,
+      "height": 72,
+      "startSec": 10.8,
+      "fadeStartSec": 12,
+      "fadeEndSec": 12.3,
+      "pattern": "assets\\bake\\cue-4\\f_%03d.png",
+      "frameCount": 38,
+      "firstFrameBytes": 6652,
+      "canvas": null
+    },
+    {
+      "index": 4,
+      "id": "p_d0048f7b437ae11bff4519",
+      "text": "床头顶部加高并设置置物平",
+      "pngPath": "..\\..\\..\\..\\..\\..\\LiveMixcutData\\storage\\live-mixcut\\cache\\packaging-static-v1\\0547ac3f58a9b1218e4f4d4582eacff0f733a94ea6d3c4069c601530778d0a3c\\assets\\cue-5.png",
+      "x": 172.62481689453125,
+      "y": 504.1171569824219,
+      "width": 477,
+      "height": 72,
+      "startSec": 13.8,
+      "fadeStartSec": 15,
+      "fadeEndSec": 15.3,
+      "pattern": "assets\\bake\\cue-5\\f_%03d.png",
+      "frameCount": 38,
+      "firstFrameBytes": 13629,
+      "canvas": null
+    },
+    {
+      "index": 5,
+      "id": "p_fff9fa21b21746d8f5fab5",
+      "text": "加宽加厚床帮",
+      "pngPath": "..\\..\\..\\..\\..\\..\\LiveMixcutData\\storage\\live-mixcut\\cache\\packaging-static-v1\\0547ac3f58a9b1218e4f4d4582eacff0f733a94ea6d3c4069c601530778d0a3c\\assets\\cue-6.png",
+      "x": 499.406005859375,
+      "y": 1155.9140625,
+      "width": 344,
+      "height": 72,
+      "startSec": 16.8,
+      "fadeStartSec": 18,
+      "fadeEndSec": 18.3,
+      "pattern": "assets\\bake\\cue-6\\f_%03d.png",
+      "frameCount": 38,
+      "firstFrameBytes": 6291,
+      "canvas": null
+    },
+    {
+      "index": 6,
+      "id": "p_a3268e66ec2ebe7c6c0186",
+      "text": "进口半青皮软包",
+      "pngPath": "..\\..\\..\\..\\..\\..\\LiveMixcutData\\storage\\live-mixcut\\cache\\packaging-static-v1\\0547ac3f58a9b1218e4f4d4582eacff0f733a94ea6d3c4069c601530778d0a3c\\assets\\cue-7.png",
+      "x": 91.81268310546875,
+      "y": 619.3202514648438,
+      "width": 381,
+      "height": 72,
+      "startSec": 19.8,
+      "fadeStartSec": 21,
+      "fadeEndSec": 21.3,
+      "pattern": "assets\\bake\\cue-7\\f_%03d.png",
+      "frameCount": 38,
+      "firstFrameBytes": 10258,
+      "canvas": null
+    },
+    {
+      "index": 7,
+      "id": "p_fcf72ebcaed2ed60c90b02",
+      "text": "A类婴幼儿级皮革",
+      "pngPath": "..\\..\\..\\..\\..\\..\\LiveMixcutData\\storage\\live-mixcut\\cache\\packaging-static-v1\\0547ac3f58a9b1218e4f4d4582eacff0f733a94ea6d3c4069c601530778d0a3c\\assets\\cue-8.png",
+      "x": 551.8827514648438,
+      "y": 733.5233764648438,
+      "width": 410,
+      "height": 72,
+      "startSec": 22.8,
+      "fadeStartSec": 24,
+      "fadeEndSec": 24.3,
+      "pattern": "assets\\bake\\cue-8\\f_%03d.png",
+      "frameCount": 38,
+      "firstFrameBytes": 8799,
+      "canvas": null
+    },
+    {
+      "index": 8,
+      "id": "p_8c144de96ed8f4c51ef55b",
+      "text": "排骨架提供四款可选",
+      "pngPath": "..\\..\\..\\..\\..\\..\\LiveMixcutData\\storage\\live-mixcut\\cache\\packaging-static-v1\\0547ac3f58a9b1218e4f4d4582eacff0f733a94ea6d3c4069c601530778d0a3c\\assets\\cue-9.png",
+      "x": 97.42193603515625,
+      "y": 888.1171264648438,
+      "width": 458,
+      "height": 72,
+      "startSec": 25.8,
+      "fadeStartSec": 27,
+      "fadeEndSec": 27.3,
+      "pattern": "assets\\bake\\cue-9\\f_%03d.png",
+      "frameCount": 38,
+      "firstFrameBytes": 7988,
+      "canvas": null
+    }
+  ],
+  "subtitles": [
+    {
+      "index": 0,
+      "text": "点进这款下单了解吧",
+      "startSec": 1.2,
+      "endSec": 2.7,
+      "pngPath": "assets\\subtitles\\cue-001.png",
+      "x": 286,
+      "y": 1525,
+      "width": 512,
+      "height": 63,
+      "bytes": 16868
+    },
+    {
+      "index": 1,
+      "text": "先把皮面标注看清",
+      "startSec": 2.9,
+      "endSec": 4.4,
+      "pngPath": "assets\\subtitles\\cue-002.png",
+      "x": 314,
+      "y": 1525,
+      "width": 456,
+      "height": 63,
+      "bytes": 15797
+    },
+    {
+      "index": 2,
+      "text": "可萃取重金属检测",
+      "startSec": 4.6,
+      "endSec": 6.1,
+      "pngPath": "assets\\subtitles\\cue-003.png",
+      "x": 315,
+      "y": 1525,
+      "width": 452,
+      "height": 63,
+      "bytes": 15473
+    },
+    {
+      "index": 3,
+      "text": "页面也标注未检出",
+      "startSec": 6.3,
+      "endSec": 7.8,
+      "pngPath": "assets\\subtitles\\cue-004.png",
+      "x": 314,
+      "y": 1525,
+      "width": 451,
+      "height": 63,
+      "bytes": 14915
+    },
+    {
+      "index": 4,
+      "text": "页面标注未检出",
+      "startSec": 8,
+      "endSec": 9.5,
+      "pngPath": "assets\\subtitles\\cue-005.png",
+      "x": 342,
+      "y": 1525,
+      "width": 395,
+      "height": 63,
+      "bytes": 12910
+    },
+    {
+      "index": 5,
+      "text": "甲醛检测结果",
+      "startSec": 9.7,
+      "endSec": 11.2,
+      "pngPath": "assets\\subtitles\\cue-006.png",
+      "x": 376,
+      "y": 1525,
+      "width": 338,
+      "height": 63,
+      "bytes": 12250
+    },
+    {
+      "index": 6,
+      "text": "在意皮面标注",
+      "startSec": 11.4,
+      "endSec": 12.9,
+      "pngPath": "assets\\subtitles\\cue-007.png",
+      "x": 370,
+      "y": 1524,
+      "width": 343,
+      "height": 64,
+      "bytes": 11719
+    },
+    {
+      "index": 7,
+      "text": "这款皮革",
+      "startSec": 13.1,
+      "endSec": 14.6,
+      "pngPath": "assets\\subtitles\\cue-008.png",
+      "x": 426,
+      "y": 1525,
+      "width": 231,
+      "height": 63,
+      "bytes": 9605
+    },
+    {
+      "index": 8,
+      "text": "页面标注为",
+      "startSec": 14.8,
+      "endSec": 16.3,
+      "pngPath": "assets\\subtitles\\cue-009.png",
+      "x": 398,
+      "y": 1525,
+      "width": 284,
+      "height": 63,
+      "bytes": 10395
+    },
+    {
+      "index": 9,
+      "text": "A类婴幼儿级",
+      "startSec": 16.5,
+      "endSec": 18,
+      "pngPath": "assets\\subtitles\\cue-010.png",
+      "x": 378,
+      "y": 1525,
+      "width": 327,
+      "height": 63,
+      "bytes": 14874
+    },
+    {
+      "index": 10,
+      "text": "页面还标注",
+      "startSec": 18.2,
+      "endSec": 19.7,
+      "pngPath": "assets\\subtitles\\cue-011.png",
+      "x": 398,
+      "y": 1525,
+      "width": 287,
+      "height": 63,
+      "bytes": 10014
+    },
+    {
+      "index": 11,
+      "text": "真头层牛皮",
+      "startSec": 19.9,
+      "endSec": 21.4,
+      "pngPath": "assets\\subtitles\\cue-012.png",
+      "x": 399,
+      "y": 1525,
+      "width": 287,
+      "height": 63,
+      "bytes": 10165
+    },
+    {
+      "index": 12,
+      "text": "并展示了牛",
+      "startSec": 21.6,
+      "endSec": 23.1,
+      "pngPath": "assets\\subtitles\\cue-013.png",
+      "x": 399,
+      "y": 1525,
+      "width": 286,
+      "height": 63,
+      "bytes": 8936
+    },
+    {
+      "index": 13,
+      "text": "皮全系认证",
+      "startSec": 23.3,
+      "endSec": 24.8,
+      "pngPath": "assets\\subtitles\\cue-014.png",
+      "x": 398,
+      "y": 1525,
+      "width": 288,
+      "height": 63,
+      "bytes": 12077
+    },
+    {
+      "index": 14,
+      "text": "你只知道",
+      "startSec": 25,
+      "endSec": 26.5,
+      "pngPath": "assets\\subtitles\\cue-015.png",
+      "x": 426,
+      "y": 1525,
+      "width": 232,
+      "height": 63,
+      "bytes": 8951
+    },
+    {
+      "index": 15,
+      "text": "它是实木床",
+      "startSec": 26.7,
+      "endSec": 28.2,
+      "pngPath": "assets\\subtitles\\cue-016.png",
+      "x": 401,
+      "y": 1524,
+      "width": 285,
+      "height": 64,
+      "bytes": 10142
+    }
+  ],
+  "audio": {
+    "mode": "source-mix (原声混音)",
+    "targetLufs": -16,
+    "autoGainLimitDb": 20,
+    "measuredLufs": -37.9,
+    "gainDb": 20,
+    "autoGainLimited": true,
+    "premix": {
+      "path": "assets\\audio-premix.wav",
+      "durationUs": 29200000
+    },
+    "clips": [
+      {
+        "index": 0,
+        "path": "H:\\2026\\十一月AI\\XM1A_高清\\后期\\40.mp4",
+        "sourceStartSec": 1,
+        "sourceEndSec": 2.88,
+        "timelineStartSec": 0,
+        "rate": 1
+      },
+      {
+        "index": 1,
+        "path": "H:\\2026\\十一月AI\\XM1A_高清\\后期\\180.mp4",
+        "sourceStartSec": 0.52,
+        "sourceEndSec": 2.4,
+        "timelineStartSec": 1.88,
+        "rate": 1
+      },
+      {
+        "index": 2,
+        "path": "G:\\2026\\20260207-PS289-强尼\\素材\\2026_02_07_11_28_IMG_9913.MP4",
+        "sourceStartSec": 1,
+        "sourceEndSec": 5,
+        "timelineStartSec": 3.76,
+        "rate": 1
+      },
+      {
+        "index": 3,
+        "path": "G:\\2026\\20260207-PS289-强尼\\素材\\2026_02_07_11_29_IMG_9914.MP4",
+        "sourceStartSec": 1,
+        "sourceEndSec": 5,
+        "timelineStartSec": 7.76,
+        "rate": 1.25
+      },
+      {
+        "index": 4,
+        "path": "H:\\2026\\十一月AI\\XM1A_高清\\后期\\181.mp4",
+        "sourceStartSec": 0.52,
+        "sourceEndSec": 3.76,
+        "timelineStartSec": 10.96,
+        "rate": 1
+      },
+      {
+        "index": 5,
+        "path": "H:\\2026\\十一月AI\\XM1A_高清\\后期\\124.mp4",
+        "sourceStartSec": 1,
+        "sourceEndSec": 4,
+        "timelineStartSec": 14.2,
+        "rate": 1
+      },
+      {
+        "index": 6,
+        "path": "G:\\2026\\20260207-PS289-强尼\\素材\\2026_02_07_11_29_IMG_9915.MP4",
+        "sourceStartSec": 1,
+        "sourceEndSec": 4.15,
+        "timelineStartSec": 17.2,
+        "rate": 0.75
+      },
+      {
+        "index": 7,
+        "path": "G:\\2026\\20260207-PS289-强尼\\素材\\2026_02_07_11_29_IMG_9916.MP4",
+        "sourceStartSec": 1,
+        "sourceEndSec": 4,
+        "timelineStartSec": 21.4,
+        "rate": 1
+      },
+      {
+        "index": 8,
+        "path": "G:\\2026\\20260207-PS289-强尼\\素材\\2026_02_07_11_29_IMG_9917.MP4",
+        "sourceStartSec": 2,
+        "sourceEndSec": 4.8,
+        "timelineStartSec": 24.4,
+        "rate": 1
+      },
+      {
+        "index": 9,
+        "path": "G:\\2026\\20260207-PS289-强尼\\素材\\2026_02_07_11_30_IMG_9918.MP4",
+        "sourceStartSec": 1,
+        "sourceEndSec": 3,
+        "timelineStartSec": 27.2,
+        "rate": 1
+      }
+    ]
+  },
+  "clips": [
+    {
+      "index": 0,
+      "key": "h-40",
+      "path": "H:\\2026\\十一月AI\\XM1A_高清\\后期\\40.mp4",
+      "sha256": "sha256:54619084b12b6584d425ddbf91e975996558f2d33d950c63e8f58c52f4a5c195",
+      "identity": {
+        "size": 12271890,
+        "mtimeMs": 1795750295001.6208,
+        "dev": 3596692887,
+        "ino": 2533274791032557
+      },
+      "width": 1080,
+      "height": 1920,
+      "rotation": null,
+      "sourceCodec": "h264",
+      "sourcePixFmt": "yuv420p",
+      "sourceFps": 24,
+      "sourceDurationSec": 5.041992,
+      "sourceStartSec": 1,
+      "sourceEndSec": 2.88,
+      "timelineStartSec": 0,
+      "timelineEndSec": 1.88,
+      "timelineSec": 1.88,
+      "rate": 1,
+      "frames": 47,
+      "lut": false,
+      "frozenClipRef": {
+        "clipId": "clip:0",
+        "assetId": "f1950777-e218-420b-b051-7ee104c4c8e2",
+        "frozenFingerprint": "sha256:54619084b12b6584d425ddbf91e975996558f2d33d950c63e8f58c52f4a5c195"
+      },
+      "framing": {
+        "scale": 1,
+        "offsetX": 0,
+        "offsetY": 0
+      }
+    },
+    {
+      "index": 1,
+      "key": "h-180",
+      "path": "H:\\2026\\十一月AI\\XM1A_高清\\后期\\180.mp4",
+      "sha256": "sha256:26b6cf76e12516d6acb1e6ba67b4a9cf62daf2ec89c2966832b8aa6fdef5d319",
+      "identity": {
+        "size": 4739926,
+        "mtimeMs": 1795751321815.3665,
+        "dev": 3596692887,
+        "ino": 14636698789590762
+      },
+      "width": 1440,
+      "height": 2560,
+      "rotation": null,
+      "sourceCodec": "h264",
+      "sourcePixFmt": "yuv420p",
+      "sourceFps": 30,
+      "sourceDurationSec": 4.266667,
+      "sourceStartSec": 0.52,
+      "sourceEndSec": 2.4,
+      "timelineStartSec": 1.88,
+      "timelineEndSec": 3.76,
+      "timelineSec": 1.88,
+      "rate": 1,
+      "frames": 47,
+      "lut": false,
+      "frozenClipRef": {
+        "clipId": "clip:1",
+        "assetId": "1e3198bd-aac4-4725-bad1-e0840f5e35bf",
+        "frozenFingerprint": "sha256:26b6cf76e12516d6acb1e6ba67b4a9cf62daf2ec89c2966832b8aa6fdef5d319"
+      },
+      "framing": {
+        "scale": 1,
+        "offsetX": 0,
+        "offsetY": 0
+      }
+    },
+    {
+      "index": 2,
+      "key": "g-9913",
+      "path": "G:\\2026\\20260207-PS289-强尼\\素材\\2026_02_07_11_28_IMG_9913.MP4",
+      "sha256": "sha256:7f2268bc42994e690c53865e7d0785673b85058be292d975ffaebec4e75609aa",
+      "identity": {
+        "size": 51830586,
+        "mtimeMs": 1770434935495,
+        "dev": 1478190579,
+        "ino": 1407374883555356
+      },
+      "width": 3840,
+      "height": 2160,
+      "rotation": -90,
+      "sourceCodec": "hevc",
+      "sourcePixFmt": "yuvj420p",
+      "sourceFps": 59.972362966374945,
+      "sourceDurationSec": 7.236667,
+      "sourceStartSec": 1,
+      "sourceEndSec": 5,
+      "timelineStartSec": 3.76,
+      "timelineEndSec": 7.76,
+      "timelineSec": 4,
+      "rate": 1,
+      "frames": 100,
+      "lut": true,
+      "frozenClipRef": null,
+      "framing": {
+        "scale": 1,
+        "offsetX": 0,
+        "offsetY": 0
+      }
+    },
+    {
+      "index": 3,
+      "key": "g-9914",
+      "path": "G:\\2026\\20260207-PS289-强尼\\素材\\2026_02_07_11_29_IMG_9914.MP4",
+      "sha256": "sha256:e1a136509913a9e0c9bac89a3ba28245a9f8e03eba13bbf9aca1a8ae9103d940",
+      "identity": {
+        "size": 68578375,
+        "mtimeMs": 1770434949071,
+        "dev": 1478190579,
+        "ino": 1407374883555357
+      },
+      "width": 3840,
+      "height": 2160,
+      "rotation": -90,
+      "sourceCodec": "hevc",
+      "sourcePixFmt": "yuvj420p",
+      "sourceFps": 59.97938852627963,
+      "sourceDurationSec": 9.703333,
+      "sourceStartSec": 1,
+      "sourceEndSec": 5,
+      "timelineStartSec": 7.76,
+      "timelineEndSec": 10.96,
+      "timelineSec": 3.2,
+      "rate": 1.25,
+      "frames": 80,
+      "lut": false,
+      "frozenClipRef": null,
+      "framing": {
+        "scale": 1,
+        "offsetX": 0,
+        "offsetY": 0
+      }
+    },
+    {
+      "index": 4,
+      "key": "h-181",
+      "path": "H:\\2026\\十一月AI\\XM1A_高清\\后期\\181.mp4",
+      "sha256": "sha256:221aaedcdf00627374b8fb2e2fa394de6cf5ff4d34372536cb0c80bd5bd26a5e",
+      "identity": {
+        "size": 13824248,
+        "mtimeMs": 1795751399309.639,
+        "dev": 3596692887,
+        "ino": 1688849860900595
+      },
+      "width": 1440,
+      "height": 2560,
+      "rotation": null,
+      "sourceCodec": "h264",
+      "sourcePixFmt": "yuv420p",
+      "sourceFps": 30,
+      "sourceDurationSec": 5,
+      "sourceStartSec": 0.52,
+      "sourceEndSec": 3.76,
+      "timelineStartSec": 10.96,
+      "timelineEndSec": 14.2,
+      "timelineSec": 3.24,
+      "rate": 1,
+      "frames": 81,
+      "lut": false,
+      "frozenClipRef": {
+        "clipId": "clip:4",
+        "assetId": "a1c988fa-c6de-41b7-8457-d1f2f4345130",
+        "frozenFingerprint": "sha256:221aaedcdf00627374b8fb2e2fa394de6cf5ff4d34372536cb0c80bd5bd26a5e"
+      },
+      "framing": {
+        "scale": 1,
+        "offsetX": 0,
+        "offsetY": 0
+      }
+    },
+    {
+      "index": 5,
+      "key": "h-124",
+      "path": "H:\\2026\\十一月AI\\XM1A_高清\\后期\\124.mp4",
+      "sha256": "sha256:259fd9243f0810f4002a891827b1eccd87607ae88ee728e97997324fe7afb15e",
+      "identity": {
+        "size": 13598969,
+        "mtimeMs": 1795751376874.6152,
+        "dev": 3596692887,
+        "ino": 9570149208798956
+      },
+      "width": 1440,
+      "height": 2560,
+      "rotation": null,
+      "sourceCodec": "h264",
+      "sourcePixFmt": "yuv420p",
+      "sourceFps": 30,
+      "sourceDurationSec": 5,
+      "sourceStartSec": 1,
+      "sourceEndSec": 4,
+      "timelineStartSec": 14.2,
+      "timelineEndSec": 17.2,
+      "timelineSec": 3,
+      "rate": 1,
+      "frames": 75,
+      "lut": false,
+      "frozenClipRef": {
+        "clipId": "clip:5",
+        "assetId": "e3f7147e-3837-43ad-b0a9-22d5c78a3a6e",
+        "frozenFingerprint": "sha256:259fd9243f0810f4002a891827b1eccd87607ae88ee728e97997324fe7afb15e"
+      },
+      "framing": {
+        "scale": 1,
+        "offsetX": 0,
+        "offsetY": 0
+      }
+    },
+    {
+      "index": 6,
+      "key": "g-9915",
+      "path": "G:\\2026\\20260207-PS289-强尼\\素材\\2026_02_07_11_29_IMG_9915.MP4",
+      "sha256": "sha256:88bbbbeaff75cda4343534b3affee780ca0af8c739dc9dc814424f2bd6487f95",
+      "identity": {
+        "size": 63610006,
+        "mtimeMs": 1770434960176,
+        "dev": 1478190579,
+        "ino": 1407374883555358
+      },
+      "width": 3840,
+      "height": 2160,
+      "rotation": -90,
+      "sourceCodec": "hevc",
+      "sourcePixFmt": "yuvj420p",
+      "sourceFps": 59.97774480712166,
+      "sourceDurationSec": 8.986667,
+      "sourceStartSec": 1,
+      "sourceEndSec": 4.15,
+      "timelineStartSec": 17.2,
+      "timelineEndSec": 21.4,
+      "timelineSec": 4.2,
+      "rate": 0.75,
+      "frames": 105,
+      "lut": false,
+      "frozenClipRef": null,
+      "framing": {
+        "scale": 1,
+        "offsetX": 0,
+        "offsetY": 0
+      }
+    },
+    {
+      "index": 7,
+      "key": "g-9916",
+      "path": "G:\\2026\\20260207-PS289-强尼\\素材\\2026_02_07_11_29_IMG_9916.MP4",
+      "sha256": "sha256:4b207de6efed0b702eced4825a549033972e0a337636547f0df6ef62eb0ad715",
+      "identity": {
+        "size": 43571579,
+        "mtimeMs": 1770434971409,
+        "dev": 1478190579,
+        "ino": 1407374883555359
+      },
+      "width": 3840,
+      "height": 2160,
+      "rotation": -90,
+      "sourceCodec": "hevc",
+      "sourcePixFmt": "yuvj420p",
+      "sourceFps": 59.967845659163984,
+      "sourceDurationSec": 6.22,
+      "sourceStartSec": 1,
+      "sourceEndSec": 4,
+      "timelineStartSec": 21.4,
+      "timelineEndSec": 24.4,
+      "timelineSec": 3,
+      "rate": 1,
+      "frames": 75,
+      "lut": false,
+      "frozenClipRef": null,
+      "framing": {
+        "scale": 1,
+        "offsetX": 0,
+        "offsetY": 0
+      }
+    },
+    {
+      "index": 8,
+      "key": "g-9917",
+      "path": "G:\\2026\\20260207-PS289-强尼\\素材\\2026_02_07_11_29_IMG_9917.MP4",
+      "sha256": "sha256:2c8551559d581043acb9d7d686f5706bc72f5a45592859c3bb16741ebb304b1f",
+      "identity": {
+        "size": 61841995,
+        "mtimeMs": 1770434990207,
+        "dev": 1478190579,
+        "ino": 1407374883555360
+      },
+      "width": 3840,
+      "height": 2160,
+      "rotation": -90,
+      "sourceCodec": "hevc",
+      "sourcePixFmt": "yuvj420p",
+      "sourceFps": 59.9768875192604,
+      "sourceDurationSec": 8.653333,
+      "sourceStartSec": 2,
+      "sourceEndSec": 4.8,
+      "timelineStartSec": 24.4,
+      "timelineEndSec": 27.2,
+      "timelineSec": 2.8,
+      "rate": 1,
+      "frames": 70,
+      "lut": true,
+      "frozenClipRef": null,
+      "framing": {
+        "scale": 1,
+        "offsetX": 0,
+        "offsetY": 0
+      }
+    },
+    {
+      "index": 9,
+      "key": "g-9918",
+      "path": "G:\\2026\\20260207-PS289-强尼\\素材\\2026_02_07_11_30_IMG_9918.MP4",
+      "sha256": "sha256:58f1b2cb6bd872939ea460bc1a4792e531a3293c0c670632ab4013351a42f855",
+      "identity": {
+        "size": 64604132,
+        "mtimeMs": 1770435003496,
+        "dev": 1478190579,
+        "ino": 1407374883555361
+      },
+      "width": 3840,
+      "height": 2160,
+      "rotation": -90,
+      "sourceCodec": "hevc",
+      "sourcePixFmt": "yuvj420p",
+      "sourceFps": 59.977867945407596,
+      "sourceDurationSec": 9.036667,
+      "sourceStartSec": 1,
+      "sourceEndSec": 3,
+      "timelineStartSec": 27.2,
+      "timelineEndSec": 29.2,
+      "timelineSec": 2,
+      "rate": 1,
+      "frames": 50,
+      "lut": false,
+      "frozenClipRef": null,
+      "framing": {
+        "scale": 1,
+        "offsetX": 0,
+        "offsetY": 0
+      }
+    }
+  ],
+  "fingerprints": {
+    "sources": [
+      {
+        "path": "H:\\2026\\十一月AI\\XM1A_高清\\后期\\40.mp4",
+        "sha256": "sha256:54619084b12b6584d425ddbf91e975996558f2d33d950c63e8f58c52f4a5c195",
+        "bytes": 12271890
+      },
+      {
+        "path": "H:\\2026\\十一月AI\\XM1A_高清\\后期\\180.mp4",
+        "sha256": "sha256:26b6cf76e12516d6acb1e6ba67b4a9cf62daf2ec89c2966832b8aa6fdef5d319",
+        "bytes": 4739926
+      },
+      {
+        "path": "G:\\2026\\20260207-PS289-强尼\\素材\\2026_02_07_11_28_IMG_9913.MP4",
+        "sha256": "sha256:7f2268bc42994e690c53865e7d0785673b85058be292d975ffaebec4e75609aa",
+        "bytes": 51830586
+      },
+      {
+        "path": "G:\\2026\\20260207-PS289-强尼\\素材\\2026_02_07_11_29_IMG_9914.MP4",
+        "sha256": "sha256:e1a136509913a9e0c9bac89a3ba28245a9f8e03eba13bbf9aca1a8ae9103d940",
+        "bytes": 68578375
+      },
+      {
+        "path": "H:\\2026\\十一月AI\\XM1A_高清\\后期\\181.mp4",
+        "sha256": "sha256:221aaedcdf00627374b8fb2e2fa394de6cf5ff4d34372536cb0c80bd5bd26a5e",
+        "bytes": 13824248
+      },
+      {
+        "path": "H:\\2026\\十一月AI\\XM1A_高清\\后期\\124.mp4",
+        "sha256": "sha256:259fd9243f0810f4002a891827b1eccd87607ae88ee728e97997324fe7afb15e",
+        "bytes": 13598969
+      },
+      {
+        "path": "G:\\2026\\20260207-PS289-强尼\\素材\\2026_02_07_11_29_IMG_9915.MP4",
+        "sha256": "sha256:88bbbbeaff75cda4343534b3affee780ca0af8c739dc9dc814424f2bd6487f95",
+        "bytes": 63610006
+      },
+      {
+        "path": "G:\\2026\\20260207-PS289-强尼\\素材\\2026_02_07_11_29_IMG_9916.MP4",
+        "sha256": "sha256:4b207de6efed0b702eced4825a549033972e0a337636547f0df6ef62eb0ad715",
+        "bytes": 43571579
+      },
+      {
+        "path": "G:\\2026\\20260207-PS289-强尼\\素材\\2026_02_07_11_29_IMG_9917.MP4",
+        "sha256": "sha256:2c8551559d581043acb9d7d686f5706bc72f5a45592859c3bb16741ebb304b1f",
+        "bytes": 61841995
+      },
+      {
+        "path": "G:\\2026\\20260207-PS289-强尼\\素材\\2026_02_07_11_30_IMG_9918.MP4",
+        "sha256": "sha256:58f1b2cb6bd872939ea460bc1a4792e531a3293c0c670632ab4013351a42f855",
+        "bytes": 64604132
+      }
+    ],
+    "lut": {
+      "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\luts\\06-poc-mild-warm.cube",
+      "sha256": "sha256:0c785fdeb05db40124c76eae00daef678c9901e8989ffe03b0ac7cb6ea13c5f5",
+      "bytes": 970399
+    },
+    "coverJpg": {
+      "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\cover.jpg",
+      "sha256": "sha256:4fa5dff4f2174d2f915320486ac2bc61fb602a7e3763a88fdf86572f72e726eb",
+      "bytes": 205523
+    },
+    "packagingCover": {
+      "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\cache\\packaging-static-v1\\0547ac3f58a9b1218e4f4d4582eacff0f733a94ea6d3c4069c601530778d0a3c\\assets\\cover.png",
+      "sha256": "sha256:3feb5371c26e350def8d8cd08eadbb9d3ea1fd122421d292175ea2a420bf945c",
+      "bytes": 72073
+    },
+    "packagingCues": [
+      {
+        "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\cache\\packaging-static-v1\\0547ac3f58a9b1218e4f4d4582eacff0f733a94ea6d3c4069c601530778d0a3c\\assets\\cue-1.png",
+        "sha256": "sha256:94e33b54c1a0ce8238357f259b0023b4bcfe34550a4922043a22e3626205ad5e",
+        "bytes": 4800
+      },
+      {
+        "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\cache\\packaging-static-v1\\0547ac3f58a9b1218e4f4d4582eacff0f733a94ea6d3c4069c601530778d0a3c\\assets\\cue-2.png",
+        "sha256": "sha256:83a6ba737f5ffa14168530a43316abe25f60548c829e804868a117e983bc0040",
+        "bytes": 5625
+      },
+      {
+        "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\cache\\packaging-static-v1\\0547ac3f58a9b1218e4f4d4582eacff0f733a94ea6d3c4069c601530778d0a3c\\assets\\cue-3.png",
+        "sha256": "sha256:3b50ad100f9a2d9e9fc3463427a3cd0788a56a5fa19d48963bd13075dae6af84",
+        "bytes": 5904
+      },
+      {
+        "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\cache\\packaging-static-v1\\0547ac3f58a9b1218e4f4d4582eacff0f733a94ea6d3c4069c601530778d0a3c\\assets\\cue-4.png",
+        "sha256": "sha256:56416a0061e0d88e31cb792f34549eb7b74b1403f40b2540612581880c7ae94c",
+        "bytes": 5307
+      },
+      {
+        "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\cache\\packaging-static-v1\\0547ac3f58a9b1218e4f4d4582eacff0f733a94ea6d3c4069c601530778d0a3c\\assets\\cue-5.png",
+        "sha256": "sha256:0f3d44e91cd5d5625ab55fb604f28e62c982f388538d69b02f29174b02fb9f66",
+        "bytes": 6788
+      },
+      {
+        "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\cache\\packaging-static-v1\\0547ac3f58a9b1218e4f4d4582eacff0f733a94ea6d3c4069c601530778d0a3c\\assets\\cue-6.png",
+        "sha256": "sha256:bff0267e11ce0f2d1b0c5b8c2ff975600e5f93e8b339d42f0eeeb14044d57aa7",
+        "bytes": 5027
+      },
+      {
+        "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\cache\\packaging-static-v1\\0547ac3f58a9b1218e4f4d4582eacff0f733a94ea6d3c4069c601530778d0a3c\\assets\\cue-7.png",
+        "sha256": "sha256:c85be0583edd4cfeae616283b5b7a559e37fa9c1a1c5c0a0d09a992a4bd19d19",
+        "bytes": 5443
+      },
+      {
+        "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\cache\\packaging-static-v1\\0547ac3f58a9b1218e4f4d4582eacff0f733a94ea6d3c4069c601530778d0a3c\\assets\\cue-8.png",
+        "sha256": "sha256:d0424e19cf4810f7dd9d56248777528ec571042f495b8ae0e66a2e73ba4652a7",
+        "bytes": 7102
+      },
+      {
+        "path": "I:\\LiveMixcutData\\storage\\live-mixcut\\cache\\packaging-static-v1\\0547ac3f58a9b1218e4f4d4582eacff0f733a94ea6d3c4069c601530778d0a3c\\assets\\cue-9.png",
+        "sha256": "sha256:9fd9c341d489b8fcca20037b2ad59d87aec02c6b5c26769f511d4e59b2d167bf",
+        "bytes": 6387
+      }
+    ],
+    "subtitles": [
+      {
+        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-001.png",
+        "sha256": "sha256:8c290bfd7a5f06688d18736481879b3974349fbbedbfb69fb9aa8aed5f24d95b",
+        "bytes": 16868
+      },
+      {
+        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-002.png",
+        "sha256": "sha256:aeba0134cc437da5fb529d6a641347efafa1598fa776faea969021d404fb504f",
+        "bytes": 15797
+      },
+      {
+        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-003.png",
+        "sha256": "sha256:564c0ae73baf1779472bb7ba06a2e935367ea1b8411fff70c7dabca4e617e31d",
+        "bytes": 15473
+      },
+      {
+        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-004.png",
+        "sha256": "sha256:668fb31ca7a383abc8fe80bd65b1ed52f98a95b366eefd9e6a11a8064c1afc64",
+        "bytes": 14915
+      },
+      {
+        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-005.png",
+        "sha256": "sha256:da820677aecd7b677d4ee92e83695e684a8c0a2c0d4a5891d17a9a9c2bcca391",
+        "bytes": 12910
+      },
+      {
+        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-006.png",
+        "sha256": "sha256:0041482220d9dbe08be329bf6f08568c6ca6a5945c9d109ec8e08816693a22ad",
+        "bytes": 12250
+      },
+      {
+        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-007.png",
+        "sha256": "sha256:c29e67e9c181f850c646205604288ab75144ac841feff254f1091b8360cdd725",
+        "bytes": 11719
+      },
+      {
+        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-008.png",
+        "sha256": "sha256:758a0b84202d9d9b1e7d72609a19c649f1aa90c9dbd1d2a19dfdcd9749d1db1d",
+        "bytes": 9605
+      },
+      {
+        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-009.png",
+        "sha256": "sha256:de49305a641764c5a13d9c7c4b782c81631775b9222728439669a200fbf83785",
+        "bytes": 10395
+      },
+      {
+        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-010.png",
+        "sha256": "sha256:800443e31b43f9fc9c1fdfcc3716e7ba69f3f37f373d2b36ee66110519d80bf5",
+        "bytes": 14874
+      },
+      {
+        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-011.png",
+        "sha256": "sha256:1e3160cef4c0f499c89a21fe629fc7f956fd9522167b513d7212ecbf3617a0e6",
+        "bytes": 10014
+      },
+      {
+        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-012.png",
+        "sha256": "sha256:6a30cb40916fabdd8fa5798fa960398f1fff91cb35ea2a91196278cce5f4c26f",
+        "bytes": 10165
+      },
+      {
+        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-013.png",
+        "sha256": "sha256:92a2281b8e89ba52e15a296da0f28a4bcdc50a7de1e516ed73aa2da64ed2492c",
+        "bytes": 8936
+      },
+      {
+        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-014.png",
+        "sha256": "sha256:e5eaf10685dc87321606fca495ecd802c40efa7b9b51625a3ca0d815265dac82",
+        "bytes": 12077
+      },
+      {
+        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-015.png",
+        "sha256": "sha256:5760ca850f2e7a31faa70dd2cc5664462c0279979ceab1ae780d34b925c95f2a",
+        "bytes": 8951
+      },
+      {
+        "path": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\subtitles\\cue-016.png",
+        "sha256": "sha256:c39cbc1aafe7757f6f75b105515723f39a8903da1b2f1820348e5d41e43f3f55",
+        "bytes": 10142
+      }
+    ],
+    "bakedCues": [
+      {
+        "pattern": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\bake\\cue-1\\f_%03d.png",
+        "frames": 38,
+        "firstFrameSha256": "sha256:28cd1fd4ada46a1b71d8fa5a7c81de672d5a1853515af015a12bfa5b11c893f5",
+        "totalBytes": 303245
+      },
+      {
+        "pattern": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\bake\\cue-2\\f_%03d.png",
+        "frames": 38,
+        "firstFrameSha256": "sha256:bc077cc4090244f16edfd8b05c5ab92a44473ebe2b0234d5d2fa1e0d0343bff2",
+        "totalBytes": 358843
+      },
+      {
+        "pattern": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\bake\\cue-3\\f_%03d.png",
+        "frames": 38,
+        "firstFrameSha256": "sha256:71b13ae1948839f764296b60d65cbf063d52c616613e13f699bd3a5920c7cc39",
+        "totalBytes": 391785
+      },
+      {
+        "pattern": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\bake\\cue-4\\f_%03d.png",
+        "frames": 38,
+        "firstFrameSha256": "sha256:fa36b9ee7cc7c20e2b43cdf6ca9e6f7553e489c48aa4e4948c9daddb243ee1fa",
+        "totalBytes": 340951
+      },
+      {
+        "pattern": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\bake\\cue-5\\f_%03d.png",
+        "frames": 38,
+        "firstFrameSha256": "sha256:8fcdb2ca9bd17773275aaa406cd741e078509e3a5cf0efbe87a0c5698a13e941",
+        "totalBytes": 613068
+      },
+      {
+        "pattern": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\bake\\cue-6\\f_%03d.png",
+        "frames": 38,
+        "firstFrameSha256": "sha256:b80a85306d12d20038098f7d6272f834ce08ce2496838f4cc76499e4a32e05b5",
+        "totalBytes": 336612
+      },
+      {
+        "pattern": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\bake\\cue-7\\f_%03d.png",
+        "frames": 38,
+        "firstFrameSha256": "sha256:eb5c70de629a0c596a821a5734da0099e8ce6edf265e5e7c74aeae3d14b5c06f",
+        "totalBytes": 468515
+      },
+      {
+        "pattern": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\bake\\cue-8\\f_%03d.png",
+        "frames": 38,
+        "firstFrameSha256": "sha256:607c293f47fe4fce1b03cfc42a108999349e94f42bd60fff2052b54f8beeb653",
+        "totalBytes": 455868
+      },
+      {
+        "pattern": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\bake\\cue-9\\f_%03d.png",
+        "frames": 38,
+        "firstFrameSha256": "sha256:bc53e1b954074309c3b929aa69cd2da40bf4b5fa837c3e0c69dcb3edccb6a64b",
+        "totalBytes": 433615
+      }
+    ],
+    "bakedCoverFade": {
+      "pattern": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t06\\experiments\\gpu-zero-copy\\sample\\assets\\bake\\cover-fade\\f_%03d.png",
+      "frames": 4,
+      "firstFrameSha256": "sha256:fb59e68c2fbe92fa05fecc5d0fce092da622872cef1ba480e5d8021cd19927e8",
+      "totalBytes": 212899
+    }
+  }
+}
