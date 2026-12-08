@@ -52,6 +52,32 @@ export function scriptProviderProtocolFields(apiStyle: ApiStyle): {
   return { type: apiStyle, apiStyle };
 }
 
+/** 公司网关内置视觉模型的规范模型名；LiteLLM 的 `model_name` 必须与之完全一致。 */
+export const COMPANY_LUNA_MODEL = 'GPT-5-6-Luna-Standard';
+export const COMPANY_DEEPSEEK_FLASH_MODEL = 'DeepSeek-V4-1-Flash-OpenAi';
+/** 公司网关默认本机代理地址；端口取启动器写入的环境变量，缺省 4000。 */
+export function companyGatewayBaseUrl(): string {
+  return `http://127.0.0.1:${process.env.CREATIVE_STUDIO_LITELLM_PORT || '4000'}`;
+}
+
+/**
+ * 内置条目 id → 公司网关模型名。出现在这里的条目播种为
+ * `executionScope='company'`、`supportsVision=1` 并指向本机网关；
+ * 其余内置条目保持外部直连预设。
+ */
+export const companyProviderModelPresets: Readonly<Record<string, string>> = {
+  gpt: COMPANY_LUNA_MODEL,
+  deepseek: COMPANY_DEEPSEEK_FLASH_MODEL,
+};
+
+/**
+ * 按账单口径计价的受控模型（规范名小写）。这些条目的视觉单次成本由
+ * `lib/usage-pricing.ts` 的账本口径决定，设置页不允许用 UI 值覆盖。
+ */
+export const billingFixedVisionModels: ReadonlySet<string> = new Set(
+  Object.values(companyProviderModelPresets).map((model) => model.toLowerCase()),
+);
+
 export const defaultScriptProviderConfigs: ProviderConfig[] = [
   {
     id: 'gemini',
@@ -95,6 +121,19 @@ export const defaultScriptProviderConfigs: ProviderConfig[] = [
     modelEnv: 'GPT_MODEL',
     defaultModel: 'gpt-4o',
     defaultBaseUrl: 'https://api.openai.com',
+    maxTokens: 16384,
+  },
+  {
+    // 公司网关的第二个视觉模型：与 GPT-5-6-Luna-Standard 并存，供「分析素材」
+    // 与「辅助 AI 设置」自由切换。种子行指向本机 LiteLLM，模型名必须与路由一致。
+    id: 'deepseek',
+    name: '公司 DeepSeek',
+    apiStyle: 'openai-compatible',
+    keyEnv: 'DEEPSEEK_API_KEY',
+    baseUrlEnv: 'DEEPSEEK_BASE_URL',
+    modelEnv: 'DEEPSEEK_MODEL',
+    defaultModel: COMPANY_DEEPSEEK_FLASH_MODEL,
+    defaultBaseUrl: companyGatewayBaseUrl(),
     maxTokens: 16384,
   },
 ];

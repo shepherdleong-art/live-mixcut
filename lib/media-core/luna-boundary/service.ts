@@ -482,6 +482,22 @@ function responseMetadata(value: Partial<LunaResponseMetadata> | null | undefine
   };
 }
 
+/** 模型名归一：NFKC + 小写 + 分隔符折叠，用于身份与容量查表（不改变配置值本身）。 */
+function canonicalProviderModel(value: string): string {
+  return value.normalize('NFKC').trim().toLowerCase()
+    .replace(/[\s._:/]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
+}
+
+/**
+ * 已声明动作分析图片容量的公司网关视觉模型（归一后的小写名）。
+ * 不再只认 `id === 'gpt'` + Luna 的单一模型：DeepSeek 走同一个本机网关，
+ * 同样按动作分析的 50 张上限声明；未列出的模型保持 `imageLimit = null` 走保守兜底。
+ */
+const DECLARED_ACTION_IMAGE_LIMIT_MODELS: ReadonlySet<string> = new Set([
+  'gpt-5-6-luna-standard',
+  'deepseek-v4-1-flash-openai',
+]);
+
 function assertResponseIdentity(metadata: LunaResponseMetadata, provider: LunaProviderSnapshot): void {
   if (!metadata.responseModel) {
     throw new StageFailure('provider_identity_mismatch',
@@ -491,10 +507,8 @@ function assertResponseIdentity(metadata: LunaResponseMetadata, provider: LunaPr
     throw new StageFailure('provider_identity_mismatch',
       `请求模型 ${metadata.requestedModel} 与固定配置 ${provider.model} 不一致`);
   }
-  const canonicalModel = (value: string): string => value.normalize('NFKC').trim().toLowerCase()
-    .replace(/[\s._:/]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
-  const acceptedModels = new Set([provider.model, ...(provider.modelAliases ?? [])].map(canonicalModel));
-  if (metadata.responseModel && !acceptedModels.has(canonicalModel(metadata.responseModel))) {
+  const acceptedModels = new Set([provider.model, ...(provider.modelAliases ?? [])].map(canonicalProviderModel));
+  if (metadata.responseModel && !acceptedModels.has(canonicalProviderModel(metadata.responseModel))) {
     throw new StageFailure('provider_identity_mismatch',
       `响应模型 ${metadata.responseModel} 与固定配置 ${provider.model} 及其声明别名不一致，不自动换模型`);
   }
@@ -1076,9 +1090,9 @@ export async function resolveLunaBoundaryStages(providerId: string,
   const selected = (await listVideoContentModels()).find(item => item.id === providerId);
   if (!selected) throw new Error('请选择已配置并支持画面理解的模型');
   const executionScope = getProviderMeta(providerId)?.executionScope ?? 'unknown';
-  // This company model reports a 50-image limit through the same gateway used for action analysis.
-  const companyLuna = selected.id === 'gpt' && executionScope === 'company'
-    && selected.model.trim().toLowerCase() === 'gpt-5-6-luna-standard';
+  // 公司网关视觉模型按模型名查表声明动作分析图片容量；未声明时交回保守兜底。
+  const companyActionImageLimit = executionScope === 'company'
+    && DECLARED_ACTION_IMAGE_LIMIT_MODELS.has(canonicalProviderModel(selected.model));
   const assertSameProvider = async () => {
     const current = (await listVideoContentModels()).find(item => item.id === providerId);
     if (!current || current.model !== selected.model
@@ -1093,7 +1107,7 @@ export async function resolveLunaBoundaryStages(providerId: string,
       model: selected.model,
       executionScope,
       supportsImageInput: true,
-      imageLimit: companyLuna ? VIDEO_ACTION_MAX_FRAMES : null,
+      imageLimit: companyActionImageLimit ? VIDEO_ACTION_MAX_FRAMES : null,
     },
     maxImages: options.maxImages,
     maxEncodedBytes: options.maxEncodedBytes,
