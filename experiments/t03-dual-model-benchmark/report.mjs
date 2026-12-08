@@ -70,7 +70,10 @@ const cell = fn => groupOrder.map(groupId => {
   return aggregates ? fn(aggregates, groupId) : '未运行';
 }).join(' | ');
 push(`| 有画面观察 | ${cell(aggregates => aggregates.observed)} |`);
-push(`| 失败/缺测 | ${cell(aggregates => aggregates.failedSamples.length)} |`);
+lines.pop();
+push(`| 有画面观察 | ${groupOrder.map(groupId => `${summary.groups[groupId]?.aggregates?.observed ?? '—'}/24`).join(' | ')} |`);
+push(`| 缺测（无画面观察） | ${groupOrder.map(groupId => summary.groups[groupId]?.samples?.filter(sample => !sample.observationPresent).length ?? '—').join(' | ')} |`);
+push(`| 首轮失败需重试的样本 | ${cell(aggregates => aggregates.retriedSamples.length)} |`);
 push(`| 参与 MAE 条数 | ${cell(aggregates => aggregates.measured)} |`);
 push(`| 入点 MAE | ${cell(aggregates => fmtUsAsMs(aggregates.inMaeUs))} |`);
 push(`| 出点 MAE | ${cell(aggregates => fmtUsAsMs(aggregates.outMaeUs))} |`);
