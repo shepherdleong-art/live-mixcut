@@ -218,6 +218,7 @@ export async function analyzeSellingPoints(
   const defaultCompletionOptions = {
     usageContext: { enabled: true } satisfies LlmUsageContext,
   };
+  let lastFinishReason: string | null = null;
   const completionOptions = {
     ...defaultCompletionOptions,
     systemPrompt,
@@ -225,6 +226,7 @@ export async function analyzeSellingPoints(
     temperature: 0.7,
     maxTokens: runtime.maxTokens,
     responseFormat: 'json_object',
+    onResponseMetadata: (metadata: ChatResponseMetadata) => { lastFinishReason = metadata.finishReason; },
     usageContext: {
       ...defaultCompletionOptions.usageContext,
       ...(usageContext ?? {}),
@@ -235,5 +237,8 @@ export async function analyzeSellingPoints(
     ? await chatCompletion(config, completionOptions, runtime)
     : await completion(config, completionOptions, runtime);
 
-  return parseJsonResponse<AnalysisResult>(rawText, config.name);
+  return parseJsonResponse<AnalysisResult>(rawText, config.name, {
+    finishReason: lastFinishReason,
+    maxTokens: runtime.maxTokens,
+  });
 }
