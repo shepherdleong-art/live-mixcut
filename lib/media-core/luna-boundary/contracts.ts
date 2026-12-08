@@ -5,6 +5,7 @@ import type {
 import type { LunaVideoTiming } from './probe.ts';
 import type { LunaPreparedFrame, LunaRangeUs, LunaReviewEdge } from './sampling.ts';
 import type { LunaMotionMeasurement } from './motion.ts';
+import { FORMAL_TAIL_EVIDENCE_GAP_US, hasVerifiedFormalTail } from './formal-tail.ts';
 
 export const LUNA_COARSE_METHOD = 'luna-coarse/1';
 export const LUNA_ENDPOINT_METHOD = 'luna-edge-review/1';
@@ -316,14 +317,26 @@ export function lunaCoarseLocationFact(fact: LunaCoarseStageFact): VideoAutomati
 }
 
 /** Convert one endpoint result into ticket 01's versioned review-stage fact. */
-export function lunaReviewStageFact(fact: LunaEndpointStageFact): VideoAutomaticBoundaryReviewStage {
+export function lunaReviewStageFact(fact: LunaEndpointStageFact, preserveFormalTail = false): VideoAutomaticBoundaryReviewStage {
+  const endpointUs = fact.status === 'complete' ? fact.evidence?.endpointUs ?? null : null;
+  const aboutLastFrames = preserveFormalTail && fact.edge === 'tail' && endpointUs !== null
+    && fact.timing.durationUs - endpointUs <= FORMAL_TAIL_EVIDENCE_GAP_US;
+  const keepFormalTail = aboutLastFrames && hasVerifiedFormalTail(fact);
+  const observesRelease = aboutLastFrames && endpointUs < fact.timing.durationUs && fact.evidence?.decision === 'trim'
+    && fact.evidence.observations.some(item => item.state === 'release'
+      && Math.abs(item.startUs - endpointUs) <= FORMAL_TAIL_EVIDENCE_GAP_US);
+  if (aboutLastFrames && !keepFormalTail && !observesRelease) {
+    return { status: 'uncertain', method: fact.method, windowUs: fact.windowUs, endpointUs: null,
+      reference: null, message: '片尾仍缺少可核查的连续展示或动作证据，请确认有效片段' };
+  }
   const status = fact.status === 'complete' ? 'complete'
     : fact.status === 'uncertain' ? 'uncertain' : 'failed';
   return {
     status,
     method: fact.method,
     windowUs: fact.windowUs,
-    endpointUs: fact.status === 'complete' ? fact.evidence?.endpointUs ?? null : null,
+    endpointUs,
+    ...(keepFormalTail ? { keepFormalTail: true as const } : {}),
     uncertaintyUs: fact.evidence?.observedUncertaintyUs ?? fact.evidence?.uncertaintyUs ?? null,
     resolution: fact.evidence?.resolution === 'bounded_uncertainty'
       ? 'bounded_uncertainty'

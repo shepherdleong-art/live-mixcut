@@ -5,15 +5,21 @@ import {
   type AutomaticVideoBoundaryPolicy, type VideoAutomaticBoundaryFacts,
 } from '../effective-boundary-policy.ts';
 import { isCurrentLunaFinalMethod } from '../luna-boundary/final-method.ts';
+import { INLINE_FORMAL_TAIL_METHOD, readInlineFormalTail, type InlineFormalTailObservation } from '../luna-boundary/formal-tail.ts';
 import { runFfmpeg, probeVideoStreamTiming } from '../../ffmpeg.ts';
 import { processLifecycle } from '../../process-lifecycle.ts';
 import { FORMULA_MATERIAL_FOLDER_METHOD } from '../../live-mixcut/formula/material-folders.ts';
+import {
+  MATERIAL_VISION_GRID_METHOD, materialActionWindow, prepareMaterialActionGrids, prepareMaterialVisionGrid,
+} from './material-vision-grid.ts';
+import type { MaterialSteadyEdges } from './material-steady-edges.ts';
+import { prepareLunaVideo } from '../luna-boundary/probe.ts';
 import {
   buildVideoAnalysisPrompt, buildVideoBoundaryReviewPrompt, buildVideoFolderClassificationPrompt,
   videoActionFrameLabel, videoActionFrameStepUs, videoBoundaryReviewFrameLabel,
   VIDEO_ACTION_MAX_FRAMES, VIDEO_ANALYSIS_SYSTEM_PROMPT, VIDEO_BOUNDARY_REVIEW_EDGE_WINDOW_US,
   VIDEO_BOUNDARY_REVIEW_FRAMES_PER_EDGE, VIDEO_BOUNDARY_REVIEW_MAX_FRAMES, VIDEO_BOUNDARY_REVIEW_SYSTEM_PROMPT,
-  VIDEO_FOLDER_CLASSIFICATION_SYSTEM_PROMPT,
+  VIDEO_FOLDER_CLASSIFICATION_SYSTEM_PROMPT, VIDEO_GRID_ANALYSIS_SYSTEM_PROMPT,
   type VideoActionFrame, type VideoBoundaryReviewFrame,
 } from './video-analysis-prompt.ts';
 
@@ -127,6 +133,7 @@ interface RawAnalysis {
   folders?: unknown;
   speech?: unknown;
   effectiveRange?: unknown;
+  finalSecond?: unknown;
 }
 
 /** 模型给的动作打点，已从帧编号换成素材里的时间。 */
@@ -143,6 +150,7 @@ export interface VideoActionMarks {
   prepUs: [number, number] | null;
   reason: string;
   stepUs: number;
+  localRefinement?: { status: 'complete' | 'needs_evidence'; startFramesUs: number[]; doneFramesUs: number[] };
 }
 
 export type VideoEffectiveBoundaryStatus =
@@ -229,6 +237,7 @@ interface VideoCombinedBoundaryEdge {
   timeUs: number | null;
   certainty: 'clear' | 'uncertain';
   reason: string;
+  sparseClaim?: true;
 }
 
 export interface VideoCombinedBoundaryObservation {
@@ -241,6 +250,8 @@ export interface VideoCombinedBoundaryObservation {
 export interface VideoContentAnalysis {
   /** 旧分析没有这些项：method、durationUs、frameStepUs、action、speechObservation、boundary。 */
   method?: string;
+  imageLayout?: typeof MATERIAL_VISION_GRID_METHOD;
+  steadyEdges?: MaterialSteadyEdges;
   durationUs?: number;
   /** 全片观察时的抽帧间隔；用于判断长素材是否需要局部复核。 */
   frameStepUs?: number;
@@ -249,6 +260,7 @@ export interface VideoContentAnalysis {
   /** 全片观察实际抽出的图片时间、数量与端点覆盖；整段结论必须有它。 */
   frameCoverage?: VideoFrameCoverage;
   combinedBoundary?: VideoCombinedBoundaryObservation;
+  inlineFormalTail?: InlineFormalTailObservation;
   summary: string;
   sellingPoints: string[];
   semanticTags: string[];
@@ -288,6 +300,7 @@ export function readVideoCombinedBoundary(raw: unknown, frames: readonly VideoAc
       timeUs: atFileEdge ? (edge === 'start' ? 0 : durationUs) : frame.timeUs,
       certainty: result.certainty === 'clear' && supported && reason ? 'clear' : 'uncertain',
       reason,
+      ...(result.certainty === 'clear' && !supported && reason ? { sparseClaim: true } : {}),
     };
   };
   const start = readEdge('start');
@@ -320,7 +333,8 @@ export function readVideoSpeechObservation(raw: unknown): VideoSpeechObservation
 }
 
 /** 模型回的帧编号换成时间；编号不在这次抽出的帧里就不认。 */
-export function readVideoActionMarks(raw: unknown, frames: readonly VideoActionFrame[], durationUs: number, stepUs: number): VideoActionMarks {
+export function readVideoActionMarks(raw: unknown, frames: readonly VideoActionFrame[], durationUs: number, stepUs: number,
+  actualSpacing = false): VideoActionMarks {
   const value = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
   const at = (index: unknown): number | null => {
     const number = Number(index);
@@ -334,8 +348,12 @@ export function readVideoActionMarks(raw: unknown, frames: readonly VideoActionF
   const startUs = at(value.startFrame) ?? afterPrep ?? 0;
   // 能用的最后一帧和下一帧之间取中点；最后一帧都能用，就用到素材结尾。
   const endFrame = Number(value.endFrame);
-  let endUs = Number.isInteger(endFrame) && endFrame >= 1 && endFrame < frames.length
-    ? Math.min(durationUs, frames[endFrame - 1].timeUs + Math.round(stepUs / 2)) : durationUs;
+  let endUs = durationUs;
+  if (Number.isInteger(endFrame) && endFrame >= 1 && endFrame < frames.length) {
+    const endFrameUs = frames[endFrame - 1].timeUs;
+    const nextGap = actualSpacing ? frames[endFrame].timeUs - endFrameUs : stepUs;
+    endUs = Math.min(durationUs, endFrameUs + Math.round(nextGap / 2));
+  }
   if (endUs <= startUs) endUs = durationUs;
   const doneUs = at(value.doneFrame);
   return {
@@ -1086,6 +1104,8 @@ Promise<{ frames: Array<VideoActionFrame & { file: string }>; coverage: VideoFra
   return { frames, coverage };
 }
 
+type CompleteVisualJson = typeof import('../../script-providers/index.ts').completeJson;
+
 export async function analyzeVideoWithVision(input: {
   filePath: string;
   videoJobId: string;
@@ -1098,28 +1118,78 @@ export async function analyzeVideoWithVision(input: {
   logicalCode?: string | null;
   materialFields?: Record<string, string>;
   combinedBoundary?: boolean;
-}): Promise<VideoContentAnalysis> {
+  dynamicGrid?: boolean;
+}, runtime: { complete?: CompleteVisualJson; assertCurrent?: () => Promise<void> } = {}): Promise<VideoContentAnalysis> {
   input.signal?.throwIfAborted();
-  const timing = await probeVideoStreamTiming(input.filePath, { signal: input.signal });
+  const grid = input.dynamicGrid ? await prepareMaterialVisionGrid(input, { includeDenseTail: input.combinedBoundary }) : null;
+  const denseTail = grid?.denseTail;
+  const timing = grid ? { durationUs: grid.timing.durationUs, startUs: grid.timing.sourceStartUs }
+    : await probeVideoStreamTiming(input.filePath, { signal: input.signal });
   const durationUs = timing.durationUs;
   const startUs = timing.startUs;
-  const stepUs = videoActionFrameStepUs(durationUs);
-  const extracted = await extractActionFrames(input.filePath, durationUs, stepUs, startUs, input.cacheDir, input.signal);
-  const frames: VideoActionFrame[] = extracted.frames.map(({ index, timeUs }) => ({ index, timeUs }));
-  const images = extracted.frames.map(frame => ({ mimeType: 'image/jpeg', imageBase64: fs.readFileSync(frame.file).toString('base64'),
-    label: videoActionFrameLabel(frame) }));
-  const { completeJson } = await import('../../script-providers/index.ts');
-  const raw = await completeJson<RawAnalysis>({
-    providerId: input.providerId,
-    ...(input.model ? { model: input.model } : {}),
-    systemPrompt: VIDEO_ANALYSIS_SYSTEM_PROMPT,
+  const stepUs = grid ? grid.frames.reduce((max, frame, index) => index
+    ? Math.max(max, frame.timeUs - grid.frames[index - 1].timeUs) : max, 1) : videoActionFrameStepUs(durationUs);
+  const extracted = grid ? null : await extractActionFrames(input.filePath, durationUs, stepUs, startUs, input.cacheDir, input.signal);
+  const frames: VideoActionFrame[] = grid?.frames ?? extracted!.frames.map(({ index, timeUs }) => ({ index, timeUs }));
+  const coverage = grid ? buildFrameCoverage(frames, stepUs, 0, grid.timing.lastFrameSourcePtsUs - startUs, []) : extracted!.coverage;
+  const images = grid ? [
+    { mimeType: 'image/jpeg', imageBase64: grid.jpeg.toString('base64'), label: '全片画面宫格' },
+    ...(denseTail ? [{ mimeType: 'image/jpeg', imageBase64: denseTail.jpeg.toString('base64'), label: '末秒密集取证宫格' }] : []),
+  ]
+    : extracted!.frames.map(frame => ({ mimeType: 'image/jpeg', imageBase64: fs.readFileSync(frame.file).toString('base64'),
+      label: videoActionFrameLabel(frame) }));
+  const complete = runtime.complete ?? (await import('../../script-providers/index.ts')).completeJson;
+  const provider = { providerId: input.providerId, ...(input.model ? { model: input.model } : {}), signal: input.signal };
+  const raw = await complete<RawAnalysis>({
+    ...provider,
+    systemPrompt: grid ? VIDEO_GRID_ANALYSIS_SYSTEM_PROMPT : VIDEO_ANALYSIS_SYSTEM_PROMPT,
     userPrompt: buildVideoAnalysisPrompt({ sourceName: input.sourceName ?? null, logicalCode: input.logicalCode,
-      materialFields: input.materialFields, durationUs, frames, stepUs, combinedBoundary: input.combinedBoundary }),
+      materialFields: input.materialFields, durationUs, frames, stepUs, combinedBoundary: input.combinedBoundary,
+      gridColumns: grid?.columns, denseTail: denseTail ?? undefined }),
     temperature: 0.2,
     images,
-    signal: input.signal,
+    ...(grid ? { preserveImageBytes: true } : {}),
   });
-  const action = readVideoActionMarks(raw.action, frames, durationUs, stepUs);
+  let action = readVideoActionMarks(raw.action, frames, durationUs, stepUs, Boolean(grid));
+  const observation = raw.action as Record<string, unknown> | undefined;
+  if (grid && observation?.needsPreciseTiming === true && observation.seen === true && observation.kind === 'discrete') {
+    action = { ...action, doneUs: null, localRefinement: { startFramesUs: [], doneFramesUs: [], status: 'needs_evidence' } };
+    const startFrame = frames.find(frame => frame.index === observation.startFrame);
+    const doneFrame = frames.find(frame => frame.index === observation.doneFrame);
+    if (startFrame && doneFrame && startFrame.index <= doneFrame.index) {
+      try {
+        const source = await prepareLunaVideo(input);
+        const start = materialActionWindow(source.frames, frames, startFrame.index);
+        const done = materialActionWindow(source.frames, frames, doneFrame.index);
+        const evidence = { startFramesUs: start.map(frame => frame.timeUs), doneFramesUs: done.map(frame => frame.timeUs) };
+        action.localRefinement = { ...evidence, status: 'needs_evidence' };
+        if (!start.length || !done.length || source.source.size !== grid.identity.size
+          || source.source.mtimeMs !== grid.identity.mtimeMs || source.timing.sourceStartUs !== startUs) {
+          throw new Error('动作窗口缺少和首次抽帧一致的原片时间');
+        }
+        const [first, second] = await prepareMaterialActionGrids(input, source, [start, done]);
+        await runtime.assertCurrent?.();
+        const marks = await complete<{ startFrame?: number; doneFrame?: number }>({ ...provider,
+          systemPrompt: '根据实拍画面定位动作，资料文字仅作参考。严格返回 JSON。',
+          userPrompt: '两张局部宫格都从左到右逐行读，F 编号分别从 1 开始。动作参考：'
+            + JSON.stringify(action.description.slice(0, 280)) + '。第一张找动作刚开始的一格，第二张找动作刚完成的一格。'
+            + '看不清填 null，只返回 {"startFrame":null,"doneFrame":null}，不用给有效片段入点或出点。',
+          temperature: 0.2, preserveImageBytes: true,
+          images: [{ mimeType: 'image/jpeg', label: '动作开始', imageBase64: first.jpeg.toString('base64') },
+            { mimeType: 'image/jpeg', label: '动作完成', imageBase64: second.jpeg.toString('base64') }],
+        });
+        const refinedStartUs = first.frames.find(frame => frame.index === marks?.startFrame)?.timeUs;
+        const refinedDoneUs = second.frames.find(frame => frame.index === marks?.doneFrame)?.timeUs;
+        if (refinedStartUs !== undefined && refinedDoneUs !== undefined
+          && refinedStartUs <= refinedDoneUs && refinedDoneUs < action.endUs) {
+          const gaps = (times: number[]) => times.slice(1).map((timeUs, index) => timeUs - times[index]);
+          action = { ...action, startUs: refinedStartUs, doneUs: refinedDoneUs,
+            stepUs: Math.max(...gaps(evidence.startFramesUs), ...gaps(evidence.doneFramesUs)),
+            localRefinement: { ...evidence, status: 'complete' } };
+        }
+      } catch { input.signal?.throwIfAborted(); }
+    }
+  }
   // 联合判断单独保存为证据，由绑定级决策合并现场口令、原声和人工设定。
   const boundary = resolveAutomaticVideoBoundary({ durationUs });
   const summary = typeof raw.summary === 'string' ? raw.summary.trim() : '';
@@ -1127,15 +1197,22 @@ export async function analyzeVideoWithVision(input: {
   const coverFrameTimesUs = (Array.isArray(raw.coverFrames) ? raw.coverFrames : []).map(Number)
     .filter(index => Number.isInteger(index) && index >= 1 && index <= frames.length).map(index => frames[index - 1].timeUs);
   const speechObservation = readVideoSpeechObservation(raw.speech);
+  const combinedBoundary = input.combinedBoundary ? readVideoCombinedBoundary(raw.effectiveRange, frames, durationUs, coverage) : undefined;
+  const tailObservation: InlineFormalTailObservation | undefined = denseTail && combinedBoundary?.continuous === true
+    && combinedBoundary.end.certainty === 'clear' && combinedBoundary.end.timeUs === durationUs ? {
+      method: INLINE_FORMAL_TAIL_METHOD, videoStartUs: startUs, durationUs,
+      frames: denseTail.frames.map(({ frameId, timeUs }) => ({ frameId, timeUs })), response: raw.finalSecond,
+    } : undefined;
   return {
     method: VIDEO_BOUNDARY_ANALYSIS_METHOD,
+    ...(grid ? { imageLayout: MATERIAL_VISION_GRID_METHOD } : {}),
+    ...(grid?.steady ? { steadyEdges: grid.steady } : {}),
     durationUs,
     frameStepUs: stepUs,
     videoStartUs: startUs,
-    frameCoverage: extracted.coverage,
-    ...(input.combinedBoundary ? {
-      combinedBoundary: readVideoCombinedBoundary(raw.effectiveRange, frames, durationUs, extracted.coverage),
-    } : {}),
+    frameCoverage: coverage,
+    ...(combinedBoundary ? { combinedBoundary } : {}),
+    ...(readInlineFormalTail(tailObservation, startUs, durationUs) ? { inlineFormalTail: tailObservation } : {}),
     summary,
     sellingPoints: strings(raw.sellingPoints),
     semanticTags,
@@ -1187,7 +1264,7 @@ export interface VideoContentModel {
   id: string; name: string; model: string;
   analyze(input: { filePath: string; assetId: string; cacheDir: string; signal: AbortSignal;
     sourceName?: string | null; logicalCode?: string | null; materialFields?: Record<string, string>;
-    combinedBoundary?: boolean }): Promise<VideoContentAnalysis>;
+    combinedBoundary?: boolean; dynamicGrid?: boolean }): Promise<VideoContentAnalysis>;
   /** 已有观察缓存补归类；不需要重新抽帧或上传媒体。 */
   classify?(input: { signal: AbortSignal; sourceName?: string | null; logicalCode?: string | null;
     materialFields?: Record<string, string>; summary: string; scenes: readonly string[];
@@ -1221,7 +1298,8 @@ export async function resolveVideoContentModel(providerId: string): Promise<Vide
   return { ...selected,
     analyze: async input => {
       await assertSameModel();
-      return analyzeVideoWithVision({ ...input, videoJobId: input.assetId, providerId: selected.id, model: selected.model });
+      return analyzeVideoWithVision({ ...input, videoJobId: input.assetId, providerId: selected.id, model: selected.model },
+        { assertCurrent: assertSameModel });
     },
     classify: async input => {
       await assertSameModel();

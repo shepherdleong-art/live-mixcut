@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { decideLunaMaterialBoundary } from '../lib/live-mixcut/formula/effective-boundary-decision.ts';
+import { decideLunaMaterialBoundary, MERGED_OPENING_REVIEW_REASON } from '../lib/live-mixcut/formula/effective-boundary-decision.ts';
 import { formulaLunaVoice } from '../lib/live-mixcut/formula/luna-boundary-orchestration.ts';
-import { readAutomaticVideoBoundaryFacts } from '../lib/media-core/effective-boundary-policy.ts';
+import { MERGED_OPENING_POLICY, mergedCountdownConflictsWithVisualStart, readAutomaticVideoBoundaryFacts } from '../lib/media-core/effective-boundary-policy.ts';
 import { videoEffectiveUsableRanges } from '../lib/media-core/adapters/video-analysis.ts';
 import { CURRENT_LUNA_FINAL_METHOD } from '../lib/media-core/luna-boundary/final-method.ts';
 
@@ -388,6 +388,22 @@ assert.deepEqual([
   bothCommands.facts?.edges.start.offsetUs,
   bothCommands.facts?.edges.end.offsetUs,
 ], [0, 0]);
+
+const fused = { text: '321ZOU', startUs: 130_000, endUs: 1_850_000 };
+const stop = { text: '卡', startUs: 7_060_000, endUs: 7_420_000 };
+assert.equal(mergedCountdownConflictsWithVisualStart(fused, [fused, stop], 0), true);
+assert.equal(mergedCountdownConflictsWithVisualStart(fused, [fused, stop], 1_450_000), false);
+assert.equal(mergedCountdownConflictsWithVisualStart(fused, [
+  { text: '321', startUs: 130_000, endUs: 1_450_000 }, { text: '走', startUs: 1_450_000, endUs: 1_850_000 }, stop,
+], 0), false);
+const heldOpening = decideLunaMaterialBoundary({ ...commandSpeech('321ZOU. 卡。', [fused, stop]),
+  cacheIdentity: { ...evidence.cacheIdentity, methods: { ...evidence.cacheIdentity.methods, opening: MERGED_OPENING_POLICY } } });
+assert.equal(heldOpening.status, 'needs_manual');
+assert.equal(heldOpening.facts?.commands.start?.endUs, 1_850_000);
+assert.equal(heldOpening.facts?.edges.start.status, 'pending');
+assert.equal(heldOpening.renderRangeUs, null);
+assert.deepEqual(heldOpening.pendingReasons, [MERGED_OPENING_REVIEW_REASON]);
+assert.deepEqual(readAutomaticVideoBoundaryFacts({ automaticFacts: heldOpening.facts }).issues, []);
 
 const startOnly = decideLunaMaterialBoundary({
   ...commandSpeech('action. 产品展示.', [

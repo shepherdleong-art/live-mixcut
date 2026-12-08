@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { runFfmpeg } from '../lib/ffmpeg.ts';
 import { prepareLunaVideo, probeLunaVideoStreamTiming } from '../lib/media-core/luna-boundary/probe.ts';
+import { createLunaBoundaryStages, type LunaStageCompletionRequest } from '../lib/media-core/luna-boundary/service.ts';
 
 const US = 1_000_000;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'luna-boundary-media-'));
@@ -29,9 +30,9 @@ try {
 
   const vfrOffset = path.join(root, 'vfr-offset.mkv');
   await runFfmpeg([
-    '-f', 'lavfi', '-i', 'testsrc2=s=160x90:r=25:d=4',
+    '-f', 'lavfi', '-i', 'testsrc2=s=160x90:r=25:d=16',
     '-af', 'anull', '-vf', "select='lt(n,20)+not(mod(n,4))'", '-fps_mode', 'vfr',
-    '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+    '-c:v', 'libx264', '-g', '12', '-pix_fmt', 'yuv420p',
     '-muxpreload', '0', '-muxdelay', '0', '-output_ts_offset', '5', '-y', vfrOffset,
   ]);
   const vfr = await prepareLunaVideo({ filePath: vfrOffset });
@@ -42,6 +43,31 @@ try {
   assert(vfr.frames.some((frame, index) => index > 0
     && frame.sourcePtsUs - vfr.frames[index - 1].sourcePtsUs > 120_000),
   'VFR evidence must come from decoded PTS, not an inferred 0.1 second grid');
+
+  const submitted: LunaStageCompletionRequest['images'][] = [];
+  const stages = createLunaBoundaryStages({
+    provider: { id: 'media-fixture', name: 'Media fixture', model: 'fixture', executionScope: 'local', imageLimit: 50 },
+    complete: async request => {
+      submitted.push(request.images);
+      return { raw: {} };
+    },
+  });
+  const reviewTail = (timeBase: string | null, cache: string) => stages.reviewEndpoint({
+    prepared: { ...vfr, timing: { ...vfr.timing, timeBase } },
+    edge: 'tail', candidateUs: vfr.timing.durationUs,
+    cacheDir: path.join(root, cache), projectTaskScope: 'media:seek', contentFingerprint: 'vfr-offset',
+  });
+  const sought = await reviewTail(vfr.timing.timeBase, 'vfr-seek');
+  const sequential = await reviewTail(null, 'vfr-sequential');
+  const fallback = await reviewTail('1/2000', 'vfr-fallback');
+  assert.equal(submitted.length, 3, 'seek and fallback must both produce a request');
+  const firstSelected = sequential.request?.images[0];
+  assert(firstSelected && firstSelected.timeUs >= 5 * US, 'the fixture must select a seekable tail window');
+  assert.deepEqual(sought.request?.images, sequential.request?.images, 'seek must preserve VFR frame identities and timestamps');
+  assert.deepEqual(fallback.request?.images, sequential.request?.images, 'timestamp mismatch must restore the sequential image evidence');
+  assert.deepEqual(sought.cacheIdentity, sequential.cacheIdentity, 'seeking preserves the stage cache identity');
+  assert.deepEqual(submitted[0], submitted[1], 'seek must preserve the exact JPEG bytes and labels');
+  assert.deepEqual(submitted[2], submitted[1], 'failed seek must discard provisional images');
 
   const lastMarker = path.join(root, 'last-marker.mp4');
   await runFfmpeg([

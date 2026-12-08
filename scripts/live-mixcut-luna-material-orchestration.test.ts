@@ -19,8 +19,11 @@ import {
   type LunaStageCacheIdentity,
 } from '../lib/media-core/luna-boundary/contracts.ts';
 import { LUNA_MOTION_METHOD } from '../lib/media-core/luna-boundary/motion.ts';
-import { COMBINED_VISUAL_BOUNDARY_METHOD } from '../lib/media-core/effective-boundary-policy.ts';
+import { COMBINED_VISUAL_BOUNDARY_METHOD, readAutomaticVideoBoundaryFacts } from '../lib/media-core/effective-boundary-policy.ts';
 import type { VideoContentModel } from '../lib/media-core/adapters/video-analysis.ts';
+import { INLINE_FORMAL_TAIL_METHOD } from '../lib/media-core/luna-boundary/formal-tail.ts';
+import { MATERIAL_VISION_GRID_METHOD } from '../lib/media-core/adapters/material-vision-grid.ts';
+import { MATERIAL_STEADY_EDGE_METHOD } from '../lib/media-core/adapters/material-steady-edges.ts';
 import { FORMULA_MATERIAL_FOLDER_METHOD } from '../lib/live-mixcut/formula/material-folders.ts';
 import type {
   LunaBoundaryStages,
@@ -108,6 +111,7 @@ function stageIdentity(input: LunaCoarseStageInput | LunaEndpointStageInput, edg
   const promptInputsSha256 = createHash('sha256').update(JSON.stringify({
     sourceName: input.sourceName?.trim() || null,
     logicalCode: input.logicalCode?.trim() || null,
+    ...('reviewRequestId' in input && input.reviewRequestId ? { reviewRequestId: input.reviewRequestId } : {}),
   })).digest('hex');
   const asrEvidenceSha256 = input.asrEvidenceIdentityJson || input.speechReference
     ? createHash('sha256').update(JSON.stringify({
@@ -119,7 +123,8 @@ function stageIdentity(input: LunaCoarseStageInput | LunaEndpointStageInput, edg
   return {
     method: LUNA_STAGE_CACHE_METHOD as typeof LUNA_STAGE_CACHE_METHOD,
     stage: edge === 'head' ? 'start_review' as const : edge === 'tail' ? 'end_review' as const : 'coarse' as const,
-    key: `fixture-${edge ?? 'coarse'}-${input.contentFingerprint}`,
+    key: `fixture-${edge ?? 'coarse'}-${input.contentFingerprint}`
+      + ('reviewRequestId' in input && input.reviewRequestId ? `-${input.reviewRequestId}` : ''),
     projectTaskScope: input.projectTaskScope,
     contentFingerprint: input.contentFingerprint,
     source: { ...input.prepared.source },
@@ -374,7 +379,7 @@ async function setup() {
 try {
   const fixture = await setup();
   const { readFormulaMaterialNotes, organizeFormulaMaterialNotes } = await import('../lib/live-mixcut/formula/material-notes.ts');
-  const { VIDEO_BOUNDARY_ANALYSIS_METHOD } = await import('../lib/media-core/adapters/video-analysis.ts');
+  const { VIDEO_BOUNDARY_ANALYSIS_METHOD, analyzeVideoWithVision } = await import('../lib/media-core/adapters/video-analysis.ts');
   const calls: StageCalls = { analyze: 0, prepare: 0, coarse: 0, head: 0, tail: 0 };
   const visualObservation = () => ({
     method: VIDEO_BOUNDARY_ANALYSIS_METHOD,
@@ -470,6 +475,165 @@ try {
     assert.equal(repeated.items[0].analysis?.boundary?.automaticFacts?.status, test.status);
     assert.deepEqual(combinedCalls, { analyze: 1, coarse: 0, prepare: test.head + test.tail,
       head: test.head, tail: test.tail });
+  }
+  {
+    const batchId = fixture.createBatch('宫格片尾保护与手动复核');
+    await fixture.addVideo(batchId, 'P106_宫格片尾.mp4', 'maroon');
+    const localCalls = { analyze: 0, prepare: 0, coarse: 0, head: 0, tail: 0 };
+    const localModel: VideoContentModel = { ...model, async analyze(input) {
+      assert.equal(input.dynamicGrid, true);
+      localCalls.analyze++;
+      return { ...visualObservation(), imageLayout: MATERIAL_VISION_GRID_METHOD, folders: [],
+        steadyEdges: { method: MATERIAL_STEADY_EDGE_METHOD, head: { timeUs: 300_000, reason: 'occlusion', samples: 3 },
+          tail: { timeUs: 2_200_000, reason: 'motion', samples: 8 } },
+        foldersMethod: FORMULA_MATERIAL_FOLDER_METHOD, combinedBoundary: { method: COMBINED_VISUAL_BOUNDARY_METHOD,
+          continuous: true, start: { timeUs: 340_000, certainty: 'uncertain', sparseClaim: true, reason: '黑场后开始展示' },
+          end: { timeUs: 3 * US, certainty: 'clear', reason: '最后一帧仍在展示' } } };
+    } };
+    const base = fakeStages(localCalls);
+    let provideProof = true;
+    const reviewIds: string[] = [];
+    const localStages: LunaBoundaryStages = { ...base, async reviewEndpoint(input) {
+      if (input.edge === 'tail') assert.equal(input.candidateUs, 2_200_000, '运动起点仅用于选取出点取证窗口');
+      if (input.edge === 'tail' && input.reviewRequestId) reviewIds.push(input.reviewRequestId);
+      const fact = await base.reviewEndpoint(input);
+      if (input.edge !== 'tail' || !provideProof || !fact.evidence) return fact;
+      const images = Array.from({ length: 10 }, (_, index) => ({
+        index: index + 1, frameId: `F${100 + index}`, label: `F${100 + index}`, timeUs: 2 * US + index * 100_000,
+        sourcePtsUs: 2 * US + index * 100_000, contextOnly: false, sha256: 'a'.repeat(64),
+        encodedBytes: 10, cacheName: `f${index}.jpg`,
+      }));
+      return { ...fact, evidence: { ...fact.evidence, decision: 'keep_edge', observations: [
+        { state: 'formal', startUs: 2 * US, endUs: 3 * US, motion: '持续展示', evidenceFrames: ['F100', 'F109'] },
+      ] }, request: { method: LUNA_ENDPOINT_PROMPT_METHOD, systemPrompt: 'fixture', userPrompt: 'fixture', promptSha256: 'a'.repeat(64),
+        images, intervalsUs: [{ startUs: 2 * US, endUs: 3 * US }], budget: { maxImages: 40, maxEncodedBytes: 1000,
+          imageCount: 10, encodedBytes: 100, base64Bytes: 140, estimatedJsonBytes: 500, source: 'provider_declared' } } };
+    } };
+    const first = await organizeFormulaMaterialNotes(db, 'p', batchId, {
+      expectedRevision: readFormulaMaterialNotes(db, 'p', batchId).revision, dynamicGrid: true, lunaBoundary: { stages: localStages },
+    }, localModel);
+    assert.deepEqual(localCalls, { analyze: 1, prepare: 1, coarse: 0, head: 0, tail: 1 });
+    const firstFacts = first.items[0].analysis?.boundary?.automaticFacts;
+    assert.equal(firstFacts?.status, 'complete', JSON.stringify(first.run?.errors));
+    assert.equal(firstFacts.startReview.endpointUs, 300_000);
+    assert.equal(firstFacts.finalRangeUs?.startUs, 300_000);
+    assert.equal(firstFacts.endReview.keepFormalTail, true);
+    assert.equal(firstFacts.finalRangeUs?.endUs, 3 * US);
+    assert.equal(firstFacts.edges.end.offsetUs, 0);
+    const review = () => organizeFormulaMaterialNotes(db, 'p', batchId, {
+      expectedRevision: readFormulaMaterialNotes(db, 'p', batchId).revision, bindingIds: [first.items[0].bindingId],
+      reviewBoundaryOnly: true, lunaBoundary: { stages: localStages },
+    }, localModel);
+    const refreshed = await review();
+    assert.equal(refreshed.items[0].analysis?.boundary?.automaticFacts?.finalRangeUs?.endUs, 3 * US);
+    assert.equal(localCalls.analyze, 1);
+    assert.equal(localCalls.head, 1);
+    assert.equal(localCalls.tail, 2);
+    provideProof = false;
+    const failed = await review();
+    assert.equal(failed.run?.state, 'failed');
+    assert.equal(failed.items[0].analysis?.boundary?.automaticFacts?.finalRangeUs?.endUs, 3 * US,
+      '一次证据不足的手动复核保留此前可用的自动范围');
+    assert.equal(new Set(reviewIds).size, 2);
+    assert.equal(localCalls.analyze, 1);
+  }
+  for (const valid of [true, false]) {
+    const scene = valid ? '首轮保尾' : '首轮片尾帧引用不合法';
+    const batchId = fixture.createBatch(scene);
+    await fixture.addVideo(batchId, valid ? 'P107_首轮保尾.mp4' : 'P108_片尾证据无效.mp4', valid ? '0x71933B' : '0x326981');
+    const firstRoundCalls = { analyze: 0, prepare: 0, coarse: 0, head: 0, tail: 0 };
+    const firstRoundModel: VideoContentModel = { ...model, async analyze(input) {
+      firstRoundCalls.analyze++;
+      assert.equal(input.dynamicGrid, true);
+      return analyzeVideoWithVision({ ...input, videoJobId: input.assetId, providerId: model.id }, {
+        complete: async <T>(request: Parameters<typeof import('../lib/script-providers/index.ts').completeJson>[0]) => {
+          assert.equal(request.images?.length, 2);
+          const tailIds = [...request.userPrompt.matchAll(/(F1\d{5})=/gu)].map(match => match[1]);
+          assert.ok(tailIds.length >= 10);
+          const cited = [tailIds[0], valid ? tailIds.at(-1) : 'F6'];
+          return {
+            summary: '静止的产品展示持续至末尾', folders: [], speech: { onCamera: 'no', reason: '没有人物' },
+            effectiveRange: { continuous: true, start: { frame: 1, certainty: 'clear', reason: '第一帧是正式构图' },
+              end: { frame: 6, certainty: 'clear', reason: '末帧仍在展示' } },
+            finalSecond: { summary: '末秒保持展示', observations: [
+              { startSec: 2, endSec: 3, state: 'formal', motion: '构图稳定', evidenceFrames: cited },
+            ], boundary: { timeSec: 3, uncertaintySec: [3, 3], decision: 'keep_edge', reason: '末帧仍在展示',
+              beforeEvidence: '全段构图稳定', afterEvidence: '视频流结束', evidenceFrames: cited } },
+          } as T;
+        },
+      });
+    } };
+    const firstRoundBase = fakeStages(firstRoundCalls);
+    const firstRoundStages: LunaBoundaryStages = { ...firstRoundBase, async reviewEndpoint(input) {
+      const fact = await firstRoundBase.reviewEndpoint(input);
+      if (input.edge !== 'tail' || !input.reviewRequestId || !fact.evidence) return fact;
+      const endpointUs = 2_700_000;
+      return { ...fact, evidence: { ...fact.evidence, endpointUs, uncertaintyUs: { startUs: endpointUs, endUs: endpointUs } } };
+    } };
+    const analyze = (reviewBoundaryOnly = false, bindingId?: string) => organizeFormulaMaterialNotes(db, 'p', batchId, {
+      expectedRevision: readFormulaMaterialNotes(db, 'p', batchId).revision, dynamicGrid: true, reviewBoundaryOnly,
+      bindingIds: bindingId ? [bindingId] : undefined, lunaBoundary: { stages: firstRoundStages },
+    }, firstRoundModel);
+    const result = await analyze();
+    const facts = result.items[0].analysis?.boundary?.automaticFacts;
+    assert.equal(firstRoundCalls.analyze, 1, JSON.stringify(result.run?.errors));
+    assert.equal(firstRoundCalls.tail, valid ? 0 : 1);
+    assert.ok(facts, JSON.stringify(result.run?.errors));
+    assert.deepEqual(readAutomaticVideoBoundaryFacts({ automaticFacts: facts }).issues, []);
+    if (valid) {
+      assert.equal(facts.endReview.method, INLINE_FORMAL_TAIL_METHOD);
+      assert.equal(facts.endReview.keepFormalTail, true);
+      assert.equal(facts.endReview.reference?.cacheKey, facts.coarseLocation.reference?.cacheKey);
+      assert.equal(facts.edges.end.offsetUs, 0);
+      assert.equal(facts.finalRangeUs?.endUs, 3 * US);
+      const stored = readFormulaMaterialNotes(db, 'p', batchId).items[0].analysis?.boundary?.automaticFacts;
+      assert.equal(stored?.finalRangeUs?.endUs, 3 * US);
+      const changed = structuredClone(facts);
+      changed.endReview.reference!.cacheKey = 'another-analysis';
+      assert.match(readAutomaticVideoBoundaryFacts({ automaticFacts: changed }).issues.join(' '), /keepFormalTail/);
+      const cached = await analyze();
+      assert.equal(cached.run?.progress.boundary.final.reused, 1, '同一份首轮保尾结论可直接复用');
+      const manual = await analyze(true, result.items[0].bindingId);
+      assert.equal(manual.items[0].analysis?.boundary?.automaticFacts?.finalRangeUs?.endUs, 1_700_000);
+      assert.equal(firstRoundCalls.tail, 1, '手动复核重新请求出点');
+      assert.equal(firstRoundCalls.analyze, 1, '手动复核复用首轮画面观察');
+      const afterReview = await analyze();
+      assert.equal(afterReview.items[0].analysis?.boundary?.automaticFacts?.finalRangeUs?.endUs, 1_700_000,
+        '后续分析继续使用更晚的独立复核结论');
+      assert.equal(firstRoundCalls.tail, 1);
+    } else {
+      assert.notEqual(facts.endReview.method, INLINE_FORMAL_TAIL_METHOD);
+      assert.notEqual(facts.endReview.keepFormalTail, true);
+    }
+  }
+  {
+    // 明确内部废片（continuous === false）且首尾均 uncertain 时，必须直接进入 needs_manual，
+    // 绝不能丢弃 no_usable 判定并回退到全量 Luna 复核（默认分图与宫格模式均适用）。
+    const gapBatch = fixture.createBatch('中间有废片不回退');
+    await fixture.addVideo(gapBatch, 'G99_内部废片.mp4', 'gray');
+    const gapCalls: StageCalls = { analyze: 0, prepare: 0, coarse: 0, head: 0, tail: 0 };
+    const gapModel: VideoContentModel = { ...model, async analyze() {
+      gapCalls.analyze += 1;
+      return {
+        ...visualObservation(),
+        combinedBoundary: {
+          method: COMBINED_VISUAL_BOUNDARY_METHOD,
+          continuous: false,
+          start: { timeUs: null, certainty: 'uncertain', reason: '开头不确定' },
+          end: { timeUs: null, certainty: 'uncertain', reason: '结尾不确定' },
+          note: '中间有明显遮挡废片',
+        },
+      };
+    } };
+    const gapNotes = await organizeFormulaMaterialNotes(db, 'p', gapBatch, {
+      expectedRevision: readFormulaMaterialNotes(db, 'p', gapBatch).revision,
+      lunaBoundary: { stages: fakeStages(gapCalls) },
+    }, gapModel);
+    const gapFacts = gapNotes.items[0].analysis?.boundary?.automaticFacts;
+    assert.equal(gapFacts?.status, 'needs_manual');
+    assert.equal(gapFacts?.coarseLocation.rangeStatus, 'no_usable');
+    assert.deepEqual(gapCalls, { analyze: 1, prepare: 0, coarse: 0, head: 0, tail: 0 },
+      '明确内部废片不得丢弃 no_usable 或回退到全量 Luna 复核');
   }
   const reviewsEntered = new Set<LunaEndpointStageInput['edge']>();
   const firstReviewEntered = Promise.withResolvers<void>();

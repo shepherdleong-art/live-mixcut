@@ -377,6 +377,7 @@ export default function FormulaMaterialBrowser({
   sidebarFooter,
   statusPanel,
   usageControl,
+  boundaryReviewControl,
   detailNote,
   onReloadDetails,
   openDetailsRequest,
@@ -395,6 +396,7 @@ export default function FormulaMaterialBrowser({
   sidebarFooter?: ReactNode;
   statusPanel?: ReactNode;
   usageControl?: ReactNode;
+  boundaryReviewControl?: ReactNode;
   detailNote?: FormulaMaterialNoteItem | null;
   onReloadDetails: () => Promise<void>;
   /**
@@ -1472,6 +1474,7 @@ export default function FormulaMaterialBrowser({
               }}>
               片段／说明
             </button>
+            {boundaryReviewControl}
             {usageControl}
             {detailsNotice && <p role="status" data-testid="material-details-status" className="basis-full text-xs text-ok">
               {detailsNotice}

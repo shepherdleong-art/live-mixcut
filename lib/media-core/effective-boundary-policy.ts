@@ -1,4 +1,5 @@
 import type { VideoEffectiveBoundary } from './adapters/video-analysis.ts';
+import { FORMAL_TAIL_POLICY, INLINE_FORMAL_TAIL_METHOD } from './luna-boundary/formal-tail.ts';
 import {
   CURRENT_LUNA_FINAL_METHOD,
   isCurrentLunaFinalMethod,
@@ -65,6 +66,13 @@ export type VideoAutomaticBoundaryAsrStatus =
   | 'complete' | 'not_applicable' | 'pending' | 'unconfigured' | 'invalid_timestamps' | 'failed';
 
 export const COMBINED_VISUAL_BOUNDARY_METHOD = 'material-visual-boundary/1';
+export const MERGED_OPENING_POLICY = 'merged-opening-command/1';
+
+export function factsUseMergedOpeningPolicy(
+  facts: { cacheIdentity?: { methods?: { opening?: string } } } | null | undefined,
+): boolean {
+  return facts?.cacheIdentity?.methods?.opening === MERGED_OPENING_POLICY;
+}
 
 export type VideoAutomaticBoundaryReferenceKind =
   | 'coarse_location' | 'start_review' | 'end_review' | 'visual_analysis' | 'asr' | 'filming_command';
@@ -95,6 +103,7 @@ export interface VideoAutomaticBoundaryReviewStage {
   uncertaintyUs?: VideoAutomaticBoundaryRange | null;
   /** 未由模型直接给点，而是由观察到的状态边缘或不确定区间保守合成。 */
   resolution?: 'bounded_uncertainty' | 'observed_formal_edge' | null;
+  keepFormalTail?: true;
   reference: VideoAutomaticBoundaryReference | null;
   message: string | null;
 }
@@ -172,6 +181,8 @@ export interface VideoAutomaticBoundaryCacheIdentity {
     motion: string | null;
     parser: string | null;
     asr: string | null;
+    formalTail?: typeof FORMAL_TAIL_POLICY;
+    opening?: typeof MERGED_OPENING_POLICY;
   };
 }
 
@@ -244,6 +255,8 @@ function plain(text: string): string {
   return text.normalize('NFKC').toLowerCase().replace(/[\p{P}\p{S}\s]/gu, '');
 }
 
+const COUNTDOWN_START = /^(?:好|好的)?(?:321|三二一|21|二一|三秒|3|三)(?:action|开始|开拍|开始拍摄|start|go|走|zou|开|来|嚟|跑)$/;
+
 /**
  * 现场口令词表。真实拍摄常说「三二一开」「三二一来」「卡」「OK」，
  * 这些在孤立成句时视为完整口令；普通「好」「可以」仍不裁切。
@@ -251,13 +264,23 @@ function plain(text: string): string {
 function commandKind(text: string): 'start' | 'end' | null {
   // 「三秒走」是「三二一走」的常见 ASR 误听；「21走 / 二一走」常见于开头漏录「3」；
   // 「zou」是 ASR 把「走」拼成字母；「嚟」是粤语「来」的字形。都只在完整孤立成句时接受。
-  if (/^(?:(?:好|好的)?(?:321|三二一|21|二一|三秒|3|三)(?:action|开始|开拍|开始拍摄|start|go|走|zou|开|来|嚟|跑)|action|开拍|开始拍摄)$/.test(text)) {
+  if (COUNTDOWN_START.test(text) || /^(?:action|开拍|开始拍摄)$/.test(text)) {
     return 'start';
   }
   if (/^(?:(?:ok|好|好的)?(?:cut|咔|咔了|卡|卡了)(?:ok|哦)?|(?:好|好的)?(?:停止拍摄|结束拍摄|停机|ok))$/.test(text)) {
     return 'end';
   }
   return null;
+}
+
+/** A fused countdown provides an interval but no separate timestamp for the start cue. */
+export function mergedCountdownConflictsWithVisualStart(command: FilmingCommand | null,
+  words: readonly FilmingCommand[], visualStartUs: number | null): boolean {
+  return Boolean(command && visualStartUs !== null && Number.isSafeInteger(visualStartUs) && visualStartUs >= 0
+    && command.endUs - Math.max(visualStartUs, command.startUs) >= TRIM_US
+    && COUNTDOWN_START.test(plain(command.text))
+    && words.some(word => word.startUs === command.startUs && word.endUs === command.endUs
+      && plain(word.text) === plain(command.text)));
 }
 
 export interface ReadBoundaryFilmingCommandsResult {
@@ -291,10 +314,11 @@ export function readBoundaryFilmingCommands(
   if (plain(speech.text) !== normalized.join('')) breaks.clear();
   const offsets = [0];
   for (const text of normalized) offsets.push(offsets.at(-1)! + text.length);
-  const isolatedBefore = (index: number) => index === 0 || breaks.has(offsets[index])
+  const pauseBefore = (index: number) => index === 0
     || words[index].startUs - words[index - 1].endUs >= UTTERANCE_GAP_US;
-  const isolatedAfter = (index: number) => index === words.length - 1 || breaks.has(offsets[index + 1])
-    || words[index + 1].startUs - words[index].endUs >= UTTERANCE_GAP_US;
+  const pauseAfter = (index: number) => index === words.length - 1 || pauseBefore(index + 1);
+  const isolatedBefore = (index: number) => pauseBefore(index) || breaks.has(offsets[index]);
+  const isolatedAfter = (index: number) => pauseAfter(index) || breaks.has(offsets[index + 1]);
   const found: Array<FilmingCommand & { kind: 'start' | 'end' }> = [];
   for (let from = 0; from < words.length; from += 1) {
     if (!isolatedBefore(from)) continue;
@@ -305,6 +329,8 @@ export function readBoundaryFilmingCommands(
       if (joined.length > 30) break;
       const kind = commandKind(joined);
       if (!kind || !isolatedAfter(to) || (planned && planned.includes(joined))) continue;
+      // A bare OK can be a spoken preface such as "OK, come". Punctuation alone is insufficient.
+      if (/^(?:好|好的)?ok$/.test(joined) && !(pauseBefore(from) && pauseAfter(to))) continue;
       found.push({ kind, text: words.slice(from, to + 1).map(word => word.text).join(' '),
         startUs: words[from].startUs, endUs: words[to].endUs });
     }
@@ -360,6 +386,17 @@ export function resolveAutomaticVideoBoundary(input: {
 
 function record(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
+export function hasFormalTailReviewReference(value: unknown, coarseReference: unknown): boolean {
+  const review = record(value);
+  const reference = record(review?.reference);
+  if (reference?.kind === 'end_review') return true;
+  const coarse = record(coarseReference);
+  return reference?.kind === 'visual_analysis' && reference.method === INLINE_FORMAL_TAIL_METHOD
+    && review?.method === INLINE_FORMAL_TAIL_METHOD && coarse?.kind === 'visual_analysis'
+    && coarse.method === COMBINED_VISUAL_BOUNDARY_METHOD && nonEmptyText(reference.cacheKey)
+    && reference.cacheKey === coarse.cacheKey;
 }
 
 function nonEmptyText(value: unknown): value is string {
@@ -424,18 +461,18 @@ function readStringList(value: unknown): string[] | null {
   return Array.isArray(value) && value.every(item => typeof item === 'string') ? value : null;
 }
 
-function expectedEdgeOffset(field: 'start' | 'end', source: unknown, basisUs: unknown): number | null {
+function expectedEdgeOffset(field: 'start' | 'end', source: unknown, basisUs: unknown, keepFormalTail: boolean): number | null {
   if (source === 'filming_command') return 0;
   // 入点只在复核落到素材 0 秒边沿时才固定内缩；模型给出明确正式起幅时偏移为 0。
   if (source === 'visual_review_inset') {
-    if (field === 'end') return -TRIM_US;
+    if (field === 'end') return keepFormalTail ? 0 : -TRIM_US;
     return safeInteger(basisUs) && basisUs > 0 ? 0 : TRIM_US;
   }
   if (source === 'asr_cleaned') return field === 'start' ? BOUNDARY_SPEECH_HEAD_MARGIN_US : -ASR_PADDING_US;
   return null;
 }
 
-function edgeIssues(value: unknown, field: 'start' | 'end', label: string, durationUs: number): string[] {
+function edgeIssues(value: unknown, field: 'start' | 'end', label: string, durationUs: number, keepFormalTail = false): string[] {
   const edge = record(value);
   if (!edge) return [`${label}不是对象`];
   const issues: string[] = [];
@@ -452,7 +489,7 @@ function edgeIssues(value: unknown, field: 'start' | 'end', label: string, durat
       if (issue) issues.push(issue);
     }
   }
-  const expectedOffset = expectedEdgeOffset(field, edge.source, edge.basisUs);
+  const expectedOffset = expectedEdgeOffset(field, edge.source, edge.basisUs, keepFormalTail && edge.status === 'resolved');
   if (expectedOffset !== null && edge.offsetUs !== expectedOffset) {
     issues.push(`${label}.offsetUs 与该端点来源的确定性偏移不一致`);
   }
@@ -569,6 +606,12 @@ function automaticFactsIssues(value: unknown): string[] {
       && review.resolution !== 'observed_formal_edge') {
       issues.push(`${field}.resolution 非法`);
     }
+    if (review.keepFormalTail !== undefined && (review.keepFormalTail !== true || field !== 'endReview'
+      || review.status !== 'complete' || review.endpointUs !== durationUs || review.resolution != null
+      || !hasFormalTailReviewReference(review, coarse?.reference)
+      || record(record(facts.cacheIdentity)?.methods)?.formalTail !== FORMAL_TAIL_POLICY)) {
+      issues.push(`${field}.keepFormalTail 缺少正式片尾复核证据`);
+    }
     const reference = referenceIssue(review.reference, `${field}.reference`);
     if (reference) issues.push(reference);
     if (review.message !== null && typeof review.message !== 'string') issues.push(`${field}.message 非法`);
@@ -627,7 +670,7 @@ function automaticFactsIssues(value: unknown): string[] {
     issues.push('edges 不是对象');
   } else {
     issues.push(...edgeIssues(edges.start, 'start', 'edges.start', durationUs));
-    issues.push(...edgeIssues(edges.end, 'end', 'edges.end', durationUs));
+    issues.push(...edgeIssues(edges.end, 'end', 'edges.end', durationUs, record(facts.endReview)?.keepFormalTail === true));
   }
 
   const audio = record(facts.audio);
@@ -684,6 +727,13 @@ function automaticFactsIssues(value: unknown): string[] {
         if (methods[field] !== null && !nonEmptyText(methods[field])) {
           issues.push(`cacheIdentity.methods.${field} 非法`);
         }
+      }
+      if (methods.formalTail !== undefined && methods.formalTail !== FORMAL_TAIL_POLICY) {
+        issues.push('cacheIdentity.methods.formalTail 非法');
+      }
+      if (methods.opening !== undefined && (methods.opening !== MERGED_OPENING_POLICY || facts.status !== 'needs_manual'
+        || record(edges?.start)?.source !== 'filming_command' || record(edges?.start)?.status !== 'pending')) {
+        issues.push('cacheIdentity.methods.opening 缺少待确认的开拍口令证据');
       }
     }
   }

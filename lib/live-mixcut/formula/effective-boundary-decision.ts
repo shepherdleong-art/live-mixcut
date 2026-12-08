@@ -14,7 +14,9 @@ import type {
   VideoAutomaticBoundaryRoute,
   VideoAutomaticBoundarySpeechTypeSource,
 } from '../../media-core/effective-boundary-policy.ts';
-import { COMBINED_VISUAL_BOUNDARY_METHOD, readBoundaryFilmingCommands } from '../../media-core/effective-boundary-policy.ts';
+import { COMBINED_VISUAL_BOUNDARY_METHOD, MERGED_OPENING_POLICY, hasFormalTailReviewReference,
+  readBoundaryFilmingCommands } from '../../media-core/effective-boundary-policy.ts';
+import { FORMAL_TAIL_POLICY, INLINE_FORMAL_TAIL_METHOD } from '../../media-core/luna-boundary/formal-tail.ts';
 import {
   BOUNDARY_SPEECH_HEAD_MARGIN_US,
   SOURCE_SPEECH_CLEAN_METHOD,
@@ -25,11 +27,11 @@ import { SPEECH_MARGIN_US } from '../scheduling/types.ts';
 import { AUTOMATIC_BOUNDARY_INPUTS_METHOD } from './boundary-inputs.ts';
 
 const MANDATORY_VISUAL_INSET_US = 1_000_000;
+export const MERGED_OPENING_REVIEW_REASON = '在线识别把倒数和开拍词合在一个时间块内，画面较早已进入展示，请确认人工入点';
 
 /**
  * 入点是否再加固定一秒。
  *
- * 出点始终内缩：模型倾向于把收机起始画面判成正式结尾，内缩能稳定收敛。
  * 入点不同：模型给出明确正式起幅（`trim` 到某个正时间点，或保守合成到某个正端点）时，
  * 该点本身就是裁切答案，再加一秒会切掉正式内容。只有复核落到素材 0 秒边沿
  * （`keep_edge`，含不可再细化的极小值）时，才需要固定内缩补足开头预卷。
@@ -317,6 +319,9 @@ function reviewEdgeReason(
   field: 'start' | 'end',
   insetUs = MANDATORY_VISUAL_INSET_US,
 ): string {
+  if (field === 'end' && insetUs === 0) return review.method === INLINE_FORMAL_TAIL_METHOD
+    ? '首轮密集画面确认正式拍摄持续至视频流末尾，保留片尾'
+    : '密集复核确认正式拍摄持续至视频流末尾，保留片尾';
   if (review.resolution === 'bounded_uncertainty') {
     return field === 'start'
       ? `入点复核不确定，按不确定区间后侧的正式状态起点保守取段${insetUs ? `，再向内保留 ${insetUs / 1_000_000} 秒` : '，作为正式起点'}`
@@ -335,6 +340,13 @@ function reviewEdgeReason(
   return field === 'start'
     ? (insetUs ? `按 Luna 复核入点向内保留 ${insetUs / 1_000_000} 秒` : '按 Luna 复核入点直接取正式起幅，不再叠加内缩')
     : '按 Luna 复核出点向内保留 1 秒';
+}
+
+function visualTailOffsetUs(input: DecideLunaMaterialBoundaryInput): number {
+  return input.cacheIdentity.methods.formalTail === FORMAL_TAIL_POLICY && input.endReview.keepFormalTail
+    && input.endReview.endpointUs === input.videoStream.durationUs
+    && hasFormalTailReviewReference(input.endReview, input.coarseLocation.reference)
+    ? 0 : -MANDATORY_VISUAL_INSET_US;
 }
 
 function visualDecision(input: DecideLunaMaterialBoundaryInput): LunaMaterialBoundaryDecision {
@@ -356,9 +368,10 @@ function visualDecision(input: DecideLunaMaterialBoundaryInput): LunaMaterialBou
   const reviewedRangeUs = reviewedEvidence && reviewedEvidence.endUs > reviewedEvidence.startUs
     ? reviewedEvidence : null;
   const startInset = startInsetUs(input.startReview, reviewedRangeUs?.startUs ?? null);
+  const tailOffsetUs = visualTailOffsetUs(input);
   const finalCandidateUs = reviewedRangeUs ? {
     startUs: reviewedRangeUs.startUs + startInset,
-    endUs: reviewedRangeUs.endUs - 1_000_000,
+    endUs: reviewedRangeUs.endUs + tailOffsetUs,
   } : null;
   const finalRangeUs = finalCandidateUs && finalCandidateUs.startUs >= 0
     && finalCandidateUs.endUs <= durationUs && finalCandidateUs.endUs > finalCandidateUs.startUs
@@ -415,8 +428,8 @@ function visualDecision(input: DecideLunaMaterialBoundaryInput): LunaMaterialBou
         },
         end: {
           source: 'visual_review_inset', status: 'resolved', basisUs: reviewedRangeUs!.endUs,
-          offsetUs: -1_000_000, finalUs: finalRangeUs.endUs, reference: input.endReview.reference,
-          reason: reviewEdgeReason(input.endReview, 'end', MANDATORY_VISUAL_INSET_US),
+          offsetUs: tailOffsetUs, finalUs: finalRangeUs.endUs, reference: input.endReview.reference,
+          reason: reviewEdgeReason(input.endReview, 'end', Math.abs(tailOffsetUs)),
         },
       },
       audio: audioFact(input.speech),
@@ -445,8 +458,8 @@ function visualDecision(input: DecideLunaMaterialBoundaryInput): LunaMaterialBou
       },
       end: {
         source: 'visual_review_inset', status: 'resolved', basisUs: reviewedRangeUs!.endUs,
-        offsetUs: -1_000_000, finalUs: finalRangeUs.endUs, reference: input.endReview.reference,
-        reason: reviewEdgeReason(input.endReview, 'end', MANDATORY_VISUAL_INSET_US),
+        offsetUs: tailOffsetUs, finalUs: finalRangeUs.endUs, reference: input.endReview.reference,
+        reason: reviewEdgeReason(input.endReview, 'end', Math.abs(tailOffsetUs)),
       },
     },
     audio: audioFact(input.speech),
@@ -694,9 +707,10 @@ function nonSpeechDecision(input: DecideLunaMaterialBoundaryInput): LunaMaterial
   const startInset = startCommand
     ? 0
     : startInsetUs(input.startReview, startVisual?.basisUs ?? input.startReview.endpointUs ?? null);
+  const tailOffsetUs = visualTailOffsetUs(input);
   const finalRangeUs = reviewedRangeUs ? {
     startUs: startCommand ? startBasisUs! : startBasisUs! + startInset,
-    endUs: endCommand ? endBasisUs! : endBasisUs! - 1_000_000,
+    endUs: endCommand ? endBasisUs! : endBasisUs! + tailOffsetUs,
   } : null;
   const ordered = finalRangeUs && finalRangeUs.startUs >= 0 && finalRangeUs.endUs <= durationUs
     && finalRangeUs.endUs > finalRangeUs.startUs;
@@ -727,10 +741,10 @@ function nonSpeechDecision(input: DecideLunaMaterialBoundaryInput): LunaMaterial
     source: 'visual_review_inset',
     status: endIssue ? 'pending' : 'resolved',
     basisUs: input.endReview.endpointUs,
-    offsetUs: -1_000_000,
+    offsetUs: endIssue ? -MANDATORY_VISUAL_INSET_US : tailOffsetUs,
     finalUs: endIssue ? null : finalRangeUs?.endUs ?? null,
     reference: input.endReview.reference,
-    reason: endIssue ?? reviewEdgeReason(input.endReview, 'end', MANDATORY_VISUAL_INSET_US),
+    reason: endIssue ?? reviewEdgeReason(input.endReview, 'end', Math.abs(tailOffsetUs)),
   };
   const factsBase = {
     coarseLocation: needStartVisual || needEndVisual ? input.coarseLocation : {
@@ -744,6 +758,16 @@ function nonSpeechDecision(input: DecideLunaMaterialBoundaryInput): LunaMaterial
     audio: audioFact(input.speech),
     failure: null,
   };
+
+  if (input.cacheIdentity.methods.opening === MERGED_OPENING_POLICY && startCommand) {
+    return automaticDecision(input, {
+      status: 'needs_manual', route, reviewedRangeUs: null, finalRangeUs: null, renderRangeUs: null,
+      pendingReasons: [MERGED_OPENING_REVIEW_REASON], warnings,
+    }, { ...factsBase, edges: {
+      start: { ...startEdge, status: 'pending', finalUs: null, reason: MERGED_OPENING_REVIEW_REASON },
+      end: { ...endEdge, finalUs: null },
+    } });
+  }
 
   if (!reviewedRangeUs) {
     const evidenceComplete = !startIssue && !endIssue;

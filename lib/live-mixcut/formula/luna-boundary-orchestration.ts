@@ -7,6 +7,8 @@ import {
   type LunaCoarseStageFact, type LunaEndpointStageFact,
 } from '../../media-core/luna-boundary/contracts.ts';
 import { LUNA_MOTION_METHOD } from '../../media-core/luna-boundary/motion.ts';
+import { FORMAL_TAIL_POLICY, INLINE_FORMAL_TAIL_METHOD, factsUseFormalTailPolicy, readInlineFormalTail,
+  type InlineFormalTailObservation } from '../../media-core/luna-boundary/formal-tail.ts';
 import {
   CURRENT_LUNA_FINAL_METHOD,
   isCurrentLunaFinalMethod,
@@ -18,8 +20,11 @@ import {
 import type { LunaPreparedVideo } from '../../media-core/luna-boundary/probe.ts';
 import { probeLunaVideoStreamTiming, type LunaVideoStreamTiming } from '../../media-core/luna-boundary/probe.ts';
 import type { VideoCombinedBoundaryObservation, VideoEffectiveBoundary } from '../../media-core/adapters/video-analysis.ts';
+import { MATERIAL_STEADY_EDGE_METHOD, type MaterialSteadyEdges } from '../../media-core/adapters/material-steady-edges.ts';
 import {
   COMBINED_VISUAL_BOUNDARY_METHOD,
+  MERGED_OPENING_POLICY,
+  mergedCountdownConflictsWithVisualStart,
   readBoundaryFilmingCommands,
   readStoredVideoEffectiveBoundary,
   type VideoAutomaticBoundaryCacheIdentity,
@@ -154,6 +159,8 @@ export function formulaLunaDecisionKey(input: {
   provider: VideoAutomaticBoundaryCacheIdentity['provider'];
   videoStream: VideoAutomaticBoundaryCacheIdentity['videoStream'];
   combinedObservationKey?: string;
+  preserveFormalTail?: boolean;
+  mergedOpeningConflict?: boolean;
   coarse?: FormulaLunaStageFact | null;
   start?: FormulaLunaStageFact | null;
   end?: FormulaLunaStageFact | null;
@@ -170,6 +177,8 @@ export function formulaLunaDecisionKey(input: {
     provider: input.provider,
     videoStream: input.videoStream,
     ...(input.combinedObservationKey ? { combinedObservationKey: input.combinedObservationKey } : {}),
+    ...(input.preserveFormalTail ? { formalTail: FORMAL_TAIL_POLICY } : {}),
+    ...(input.mergedOpeningConflict ? { opening: MERGED_OPENING_POLICY } : {}),
     stages: [input.coarse, input.start, input.end].map(fact => fact?.cacheIdentity
       ? { stage: fact.cacheIdentity.stage, key: fact.cacheIdentity.key, status: fact.status }
       : null),
@@ -189,8 +198,7 @@ export function formulaBoundaryFromFacts(facts: VideoAutomaticBoundaryFacts): Vi
 
 function sameBindingInputs(input: FormulaLunaBoundaryInput,
   existing: FormulaLunaBindingDecisionRecord, durationUs: number, visualRequired: boolean,
-  combinedOnlyProvider?: VideoAutomaticBoundaryCacheIdentity['provider'],
-  combinedObservationKey?: string): boolean {
+  combinedObservationKey?: string, preserveFormalTail = false): boolean {
   const facts = existing.facts;
   if (!isCurrentLunaFinalMethod(facts.cacheIdentity.method)) return false;
   if (existing.contentFingerprint !== input.contentFingerprint) return false;
@@ -206,21 +214,18 @@ function sameBindingInputs(input: FormulaLunaBoundaryInput,
     asrReference,
     manualRangeRevision: input.manualRangeRevision,
   }).length) return false;
-  if (!visualRequired || input.stages || combinedOnlyProvider) {
-    const expectedProvider = visualRequired ? combinedOnlyProvider ?? input.stages!.provider
-      : input.speechEntry?.status === 'transcribed' && input.speechEntry.transcriptionIdentity
-        ? {
-          id: `asr:${input.speechEntry.transcriptionIdentity.adapterVersion}`,
-          model: input.speechEntry.transcriptionIdentity.model,
-          executionScope: 'local',
-        }
-        : { id: 'none', model: 'none', executionScope: 'local' };
-    if (facts.cacheIdentity.provider.id !== expectedProvider.id
-      || facts.cacheIdentity.provider.model !== expectedProvider.model
-      || facts.cacheIdentity.provider.executionScope !== expectedProvider.executionScope) return false;
-  }
-  if (facts.cacheIdentity.videoStream.durationUs !== durationUs) return false;
   const methods = facts.cacheIdentity.methods;
+  const expectedProvider = visualRequired
+    ? methods.prompt === COMBINED_VISUAL_BOUNDARY_METHOD ? input.combinedObservation?.provider : input.stages?.provider
+    : input.speechEntry?.status === 'transcribed' && input.speechEntry.transcriptionIdentity
+      ? { id: `asr:${input.speechEntry.transcriptionIdentity.adapterVersion}`, model: input.speechEntry.transcriptionIdentity.model,
+        executionScope: 'local' }
+      : { id: 'none', model: 'none', executionScope: 'local' };
+  if (expectedProvider && (facts.cacheIdentity.provider.id !== expectedProvider.id
+    || facts.cacheIdentity.provider.model !== expectedProvider.model
+    || facts.cacheIdentity.provider.executionScope !== expectedProvider.executionScope)) return false;
+  if (facts.cacheIdentity.videoStream.durationUs !== durationUs) return false;
+  if (factsUseFormalTailPolicy(facts) !== preserveFormalTail) return false;
   if (visualRequired) {
     const combined = facts.coarseLocation.method === COMBINED_VISUAL_BOUNDARY_METHOD;
     if (combined && (!combinedObservationKey
@@ -234,8 +239,10 @@ function sameBindingInputs(input: FormulaLunaBoundaryInput,
       : combined ? COMBINED_VISUAL_BOUNDARY_METHOD : LUNA_COARSE_METHOD;
     if (methods.coarse !== expectedCoarse) return false;
     for (const [review, method] of [[facts.startReview, methods.startReview], [facts.endReview, methods.endReview]] as const) {
+      const combinedReview = review.method === COMBINED_VISUAL_BOUNDARY_METHOD
+        || (review === facts.endReview && review.method === INLINE_FORMAL_TAIL_METHOD && review.keepFormalTail === true);
       const expected = review.status === 'not_required' ? null
-        : combined && review.method === COMBINED_VISUAL_BOUNDARY_METHOD ? COMBINED_VISUAL_BOUNDARY_METHOD : LUNA_ENDPOINT_METHOD;
+        : combined && combinedReview ? review.method : LUNA_ENDPOINT_METHOD;
       if (method !== expected) return false;
     }
     if (methods.motion !== null && methods.motion !== LUNA_MOTION_METHOD) return false;
@@ -271,7 +278,12 @@ export interface FormulaLunaBoundaryInput {
     analysisId: string;
     boundary: VideoCombinedBoundaryObservation;
     provider: VideoAutomaticBoundaryCacheIdentity['provider'];
+    steadyEdges?: MaterialSteadyEdges;
+    inlineFormalTail?: InlineFormalTailObservation;
   };
+  allowFormalTail?: boolean;
+  detectMergedOpeningConflict?: boolean;
+  reviewRequestId?: string;
   stages: LunaBoundaryStages | null;
   existingDecision: FormulaLunaBindingDecisionRecord | null;
   cacheDir: string;
@@ -371,21 +383,42 @@ function retryableRateLimit(fact: FormulaLunaStageFact): boolean {
   return /(^|\D)429(\D|$)|rate.?limit|too many requests|限流/i.test(message);
 }
 
-function combinedVisualStages(observation: NonNullable<FormulaLunaBoundaryInput['combinedObservation']>, durationUs: number): {
+function combinedVisualStages(observation: NonNullable<FormulaLunaBoundaryInput['combinedObservation']>,
+  timing: LunaVideoStreamTiming, preserveFormalTail: boolean, explicitReview: boolean): {
   coarse: VideoAutomaticBoundaryCoarseLocation;
   start: VideoAutomaticBoundaryReviewStage | null;
   end: VideoAutomaticBoundaryReviewStage | null;
 } {
   const { boundary, analysisId } = observation;
+  const { durationUs } = timing;
+  const steady = observation.steadyEdges?.method === MATERIAL_STEADY_EDGE_METHOD ? observation.steadyEdges : null;
+  const firstRoundTail = preserveFormalTail && boundary.continuous === true
+    && boundary.end.certainty === 'clear' && boundary.end.timeUs === durationUs && boundary.end.reason.trim()
+    ? readInlineFormalTail(observation.inlineFormalTail, timing.sourceStartUs, durationUs) : null;
   const method = COMBINED_VISUAL_BOUNDARY_METHOD;
-  const reference = { kind: 'visual_analysis' as const, method, cacheKey: hash([analysisId, observation.provider, boundary]) };
+  const reference = { kind: 'visual_analysis' as const, method,
+    cacheKey: hash([analysisId, observation.provider, boundary, ...(steady ? [steady] : []),
+      ...(firstRoundTail ? [observation.inlineFormalTail] : [])]) };
   const point = (timeUs: number | null | undefined) => typeof timeUs === 'number' && Number.isSafeInteger(timeUs)
     && timeUs >= 0 && timeUs <= durationUs ? timeUs : null;
   const startUs = point(boundary.start?.timeUs);
   const endUs = point(boundary.end?.timeUs);
   const resolved = (side: 'start' | 'end', endpointUs: number | null): VideoAutomaticBoundaryReviewStage | null => {
     const edge = boundary[side];
-    if (endpointUs === null || edge?.certainty !== 'clear' || !edge.reason?.trim()) return null;
+    if (endpointUs === null || !edge?.reason?.trim()) return null;
+    if (side === 'end' && preserveFormalTail && endpointUs === durationUs) {
+      return firstRoundTail && !explicitReview ? { status: 'complete', method: INLINE_FORMAL_TAIL_METHOD, endpointUs,
+        keepFormalTail: true, reference: { ...reference, method: INLINE_FORMAL_TAIL_METHOD },
+        windowUs: firstRoundTail.windowUs, message: firstRoundTail.reason } : null;
+    }
+    const local = side === 'start' ? steady?.head : steady?.tail;
+    const localUs = point(local?.timeUs);
+    const agrees = boundary.continuous === true && (edge.certainty === 'clear' || edge.sparseClaim === true)
+      && local?.reason === 'occlusion' && local.samples >= 3 && localUs !== null && localUs > 0 && localUs < durationUs
+      && endpointUs > 0 && endpointUs < durationUs && Math.abs(endpointUs - localUs) <= 350_000;
+    if (agrees) return { status: 'complete', method, endpointUs: localUs, reference,
+      windowUs: { startUs: 0, endUs: durationUs }, message: '本机连续黑场边缘与宫格观察一致。' + edge.reason };
+    if (edge.certainty !== 'clear') return null;
     return { status: 'complete', method, endpointUs, reference,
       windowUs: { startUs: 0, endUs: durationUs }, message: edge.reason };
   };
@@ -393,8 +426,9 @@ function combinedVisualStages(observation: NonNullable<FormulaLunaBoundaryInput[
   const end = resolved('end', endUs);
   const reversed = (startUs ?? 0) >= (endUs ?? durationUs);
   const rangeUs = {
-    startUs: reversed && !start ? 0 : startUs ?? 0,
-    endUs: reversed && !end ? durationUs : endUs ?? durationUs,
+    startUs: start?.endpointUs ?? (reversed ? 0 : startUs ?? 0),
+    endUs: end?.endpointUs ?? (steady?.tail?.reason === 'motion' && point(steady.tail.timeUs) !== null
+      ? steady.tail.timeUs : reversed ? durationUs : endUs ?? durationUs),
   };
   if (boundary.continuous !== true || rangeUs.endUs <= rangeUs.startUs) {
     return {
@@ -496,6 +530,11 @@ export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): P
 
   const commandRead = commands(speech, streamTiming.durationUs, input.plannedLine);
   const strictCommands = commandRead.valid ? commandRead : { valid: false, start: null, end: null };
+  const firstVisual = input.combinedObservation?.boundary;
+  const mergedOpeningConflict = Boolean(input.detectMergedOpeningConflict && input.voice.status === 'no'
+    && firstVisual?.method === COMBINED_VISUAL_BOUNDARY_METHOD && firstVisual.continuous === true
+    && firstVisual.start.certainty === 'clear' && firstVisual.start.reason.trim()
+    && mergedCountdownConflictsWithVisualStart(strictCommands.start, speech.words ?? [], firstVisual.start.timeUs));
   const edgesNeeded = input.voice.status === 'no'
     ? lunaReviewEdgesNeeded({
       startCommandControlled: Boolean(strictCommands.start),
@@ -504,14 +543,19 @@ export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): P
     : [];
   const visualRequired = input.voice.status === 'no'
     && (!strictCommands.valid || (!strictCommands.start || !strictCommands.end));
+  const tailKeepEnabled = Boolean(input.allowFormalTail && edgesNeeded.includes('tail'));
   const combinedVisual = visualRequired && input.combinedObservation?.boundary.method === COMBINED_VISUAL_BOUNDARY_METHOD
-    ? combinedVisualStages(input.combinedObservation, streamTiming.durationUs) : null;
-  // 画面观察既没有连续有效片段、也没有任何一端的明确依据时，它不能替代
-  // Luna 逐阶段复核；否则这一条素材会既没有粗定位、也没有端点复核。
-  // 只要它给出了范围或某一端的明确结论，就按它的证据分流（含 needs_manual）。
+    ? combinedVisualStages(input.combinedObservation, streamTiming, tailKeepEnabled, Boolean(input.reviewRequestId)) : null;
+  // 画面观察既没有连续有效片段、也没有明确内部废片、也没有任何一端的明确依据时，
+  // 它不能替代 Luna 逐阶段复核；否则这一条素材会既没有粗定位、也没有端点复核。
+  // 只要它给出了范围、明确内部废片（no_usable）或某一端的明确结论，就按它的证据分流（含 needs_manual）。
   const combined = combinedVisual
-    && (combinedVisual.coarse.rangeUs || combinedVisual.start || combinedVisual.end) ? combinedVisual : null;
+    && (combinedVisual.coarse.rangeUs || combinedVisual.coarse.rangeStatus === 'no_usable'
+      || combinedVisual.start || combinedVisual.end)
+    ? combinedVisual : null;
   const edgesToReview = !combined ? edgesNeeded
+    : combined.coarse.rangeStatus === 'no_usable' ? []
+    : input.reviewRequestId ? edgesNeeded
     : edgesNeeded.filter(edge => edge === 'head' ? !combined.start : !combined.end);
   const combinedOnlyProvider = combined && edgesToReview.length === 0 ? input.combinedObservation?.provider : undefined;
   const existing = input.existingDecision;
@@ -520,10 +564,11 @@ export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): P
   // 旧结果没有原声缓存（失败、待处理或未配置）时，状态变化不改变已完成的视觉请求输入。
   const refreshLocalAudio = !input.speechEntry && facts?.route === 'non_speech_visual_inset'
     && ['failed', 'pending', 'unconfigured'].includes(facts.audio.status);
-  if (existing && facts && (facts.status === 'complete' || facts.status === 'needs_manual')
+  if (!input.reviewRequestId && existing && facts && (facts.status === 'complete' || facts.status === 'needs_manual')
+    && (facts.cacheIdentity.methods.opening === MERGED_OPENING_POLICY) === mergedOpeningConflict
     && (!audioChanged || refreshLocalAudio)
     && sameBindingInputs(input, existing, streamTiming.durationUs, visualRequired,
-      combinedOnlyProvider, combined?.coarse.reference?.cacheKey)) {
+      combined?.coarse.reference?.cacheKey, tailKeepEnabled)) {
     const currentFacts = audioChanged ? refreshVisualBoundaryAudio(facts, speech) : facts;
     const decision: LunaMaterialBoundaryDecision = {
       kind: 'automatic',
@@ -668,6 +713,7 @@ export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): P
           ...stageInput,
           edge,
           candidateUs: edge === 'head' ? coarseRange.startUs : coarseRange.endUs,
+          reviewRequestId: input.reviewRequestId,
         };
         let fact: LunaEndpointStageFact;
         try {
@@ -728,16 +774,16 @@ export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): P
       message: combined.coarse.message }
     : failedReview(preparationIssue ?? message);
   const startReview = edgesNeeded.includes('head')
-    ? combined?.start ?? (startFact ? lunaReviewStageFact(startFact) : missingReview('入点复核未返回结果'))
+    ? (input.reviewRequestId ? null : combined?.start) ?? (startFact ? lunaReviewStageFact(startFact) : missingReview('入点复核未返回结果'))
     : notRequiredReview(strictCommands.start
       ? '开拍口令已确定入点'
       : '当前分流不需要入点视觉复核');
   const endReview = edgesNeeded.includes('tail')
-    ? combined?.end ?? (endFact ? lunaReviewStageFact(endFact) : missingReview('出点复核未返回结果'))
+    ? (input.reviewRequestId ? null : combined?.end) ?? (endFact ? lunaReviewStageFact(endFact, tailKeepEnabled) : missingReview('出点复核未返回结果'))
     : notRequiredReview(strictCommands.end
       ? '停拍口令已确定出点'
       : '当前分流不需要出点视觉复核');
-  const cacheIdentity = {
+  const cacheIdentity: VideoAutomaticBoundaryCacheIdentity = {
     method: FORMULA_LUNA_FINAL_METHOD,
     projectTaskScope: formulaLunaProjectTaskScope(input.projectId),
     contentFingerprint: input.contentFingerprint,
@@ -753,6 +799,8 @@ export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): P
       motion: startFact || endFact ? LUNA_MOTION_METHOD : null,
       parser: visualRequired ? LUNA_PARSER_METHOD : null,
       asr: speech.status === 'transcribed' ? `${SOURCE_SPEECH_CLEAN_METHOD}+${input.speechEntry?.transcriptionIdentity?.adapterVersion ?? 'manual'}` : null,
+      ...(tailKeepEnabled ? { formalTail: FORMAL_TAIL_POLICY } : {}),
+      ...(mergedOpeningConflict ? { opening: MERGED_OPENING_POLICY } : {}),
     },
   };
   const decision = decideLunaMaterialBoundary({
@@ -778,6 +826,8 @@ export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): P
     provider,
     videoStream,
     combinedObservationKey: combined?.coarse.reference?.cacheKey,
+    preserveFormalTail: tailKeepEnabled,
+    mergedOpeningConflict,
     coarse: coarseFact,
     start: startFact,
     end: endFact,

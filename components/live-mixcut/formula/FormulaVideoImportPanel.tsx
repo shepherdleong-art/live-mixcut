@@ -67,9 +67,11 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
   const [linkedResult, setLinkedResult] = useState<{ imported: number; skipped: number; failed: Array<{ name: string; message: string }> } | null>(null);
   const [error, setError] = useState('');
   const [analysisError, setAnalysisError] = useState('');
+  const [reviewError, setReviewError] = useState<{ bindingId: string; message: string } | null>(null);
   const [progress, setProgress] = useState('');
   const [failures, setFailures] = useState<Array<{ file: File; message: string }>>([]);
   const [showAllErrors, setShowAllErrors] = useState(false);
+  const [dynamicGrid, setDynamicGrid] = useState(false);
   const [detailAssetId, setDetailAssetId] = useState<string | null>(null);
   const [proxyDialog, setProxyDialog] = useState<{ open: boolean; firstRun: boolean }>({ open: false, firstRun: false });
   const [openDetailsRequest, setOpenDetailsRequest] = useState<{ assetId: string; nonce: number } | null>(null);
@@ -186,33 +188,40 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
   useEffect(() => { onModelLock?.('material-analysis', modelLocked); }, [modelLocked, onModelLock]);
   useEffect(() => () => onModelLock?.('material-analysis', false), [onModelLock]);
 
-  const organize = useCallback(async (modelId: string, requestedBindingIds?: string[]) => {
+  const organize = useCallback(async (modelId: string, requestedBindingIds?: string[], reviewBoundaryOnly = false) => {
     if (organizeRef.current || readOnly) return;
     const controller = new AbortController();
     organizeRef.current = controller;
     sawRunning.current = false;
     setOrganizing(true); setError(''); setAnalysisError('');
+    const reviewBindingId = reviewBoundaryOnly ? requestedBindingIds?.[0] : undefined;
+    if (reviewBindingId) setReviewError(null);
     try {
       const current = await loadNotes(controller.signal);
       controller.signal.throwIfAborted();
       if (current.run?.state === 'running') return;
       const bindingIds = requestedBindingIds ?? current.defaultSelection;
       if (!bindingIds.length) return;
-      const requiresVision = needsVision(current.items, bindingIds);
+      const requiresVision = reviewBoundaryOnly || needsVision(current.items, bindingIds);
       if (requiresVision && !current.videoProviders?.some(model => model.id === modelId)) {
         throw new Error('请选择可用的画面分析模型');
       }
       const next = await read<NotesView>(await fetch(notesUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
-        body: JSON.stringify({ expectedRevision: current.revision, bindingIds, visionProviderId: requiresVision ? modelId : null }) }));
+        body: JSON.stringify({ expectedRevision: current.revision, bindingIds, visionProviderId: requiresVision ? modelId : null,
+          dynamicGrid, reviewBoundaryOnly }) }));
       controller.signal.throwIfAborted();
       setNotes({ ...next, videoProviders: current.videoProviders });
       await loadView();
       await onChanged();
     } catch (err) {
-      if (!controller.signal.aborted) setAnalysisError(err instanceof Error ? err.message : '分析失败');
+      if (!controller.signal.aborted) {
+        const message = err instanceof Error ? err.message : '分析失败';
+        if (reviewBindingId) setReviewError({ bindingId: reviewBindingId, message });
+        else setAnalysisError(message);
+      }
       await loadNotes().catch(() => {});
     } finally { if (organizeRef.current === controller) { organizeRef.current = null; setOrganizing(false); } }
-  }, [notesUrl, readOnly, onChanged, loadNotes, loadView]);
+  }, [notesUrl, readOnly, onChanged, loadNotes, loadView, dynamicGrid]);
 
   async function stopOrganize(): Promise<boolean> {
     if (stopping) return false;
@@ -448,6 +457,16 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
     : requiresModel && !selectedModelId ? '请在「导入与分析」选择 AI 模型'
     : '');
   const analyzeDisabled = Boolean(analyzeBlockedReason) || modelLocked || stopping;
+  const reviewEligible = detail?.available && !detail.excluded && !detail.needsVideoObservation
+    && !detailViewItem?.voiceOver && detailViewItem?.rangeStatus !== 'current' && !detailViewItem?.manualRangeIssue;
+  const reviewFailure = detail && (reviewError?.bindingId === detail.bindingId ? reviewError.message
+    : errors.find(item => item.bindingId === detail.bindingId && item.stage === 'review')?.message);
+  const boundaryReviewControl = reviewEligible && <>
+    <button type="button" className="btn-secondary text-xs" disabled={readOnly || modelLocked || stopping || !selectedModelId}
+      title={selectedModelId ? undefined : '请在「导入与分析」选择 AI 模型'}
+      onClick={() => void organize(selectedModelId, [detail.bindingId], true)}>复核此素材有效片段</button>
+    {reviewFailure && <p role="alert" className="basis-full text-xs text-fail">{reviewFailure}</p>}
+  </>;
   const startAnalysis = () => { if (notes) void organize(selectedModelId); };
   const toolsPanel = <details open={items.length === 0} className={browserStyles.toolsDetails}>
     <summary>导入与分析 · {items.length} 个来源{modelLocked ? ` · ${overallCompleted}/${overallTotal}` : ''}</summary>
@@ -520,6 +539,11 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
             ? <button type="button" className="btn-secondary" disabled={readOnly || stopping} onClick={() => void stopOrganize()}>{stopping ? '正在停止…' : '停止本次分析'}</button>
             : <button type="button" className="btn-primary" disabled={analyzeDisabled}
               onClick={startAnalysis}>分析素材</button>}
+          <label className="inline-flex items-center gap-1.5 text-xs text-ink-secondary" title="对本次新分析的素材发送全片宫格图（可核验片尾时附末秒密集宫格）">
+            <input type="checkbox" checked={dynamicGrid} disabled={readOnly || running || organizing}
+              onChange={event => setDynamicGrid(event.target.checked)} />
+            宫格分析（试用）
+          </label>
           <span className="text-xs text-ink-secondary">{analysisBindingIds.length} 段{runText ? ` · ${runText}` : ''}</span>
           {notes?.speechService && <span className={`text-xs ${notes.speechService.configured ? 'text-ink-tertiary' : 'text-warn'}`}>
             原声：{notes.speechService.name} · {notes.speechService.configured ? '已配置' : '未配置'}
@@ -612,6 +636,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
         selectedAssetId={detailAssetId} onSelectAsset={setDetailAssetId}
         sidebarFooter={toolsPanel} statusPanel={statusPanel}
         usageControl={detailViewItem ? usageControl(detailViewItem.assetId) : null}
+        boundaryReviewControl={boundaryReviewControl}
         detailNote={detail}
         onReloadDetails={reloadDetails}
         openDetailsRequest={openDetailsRequest}
