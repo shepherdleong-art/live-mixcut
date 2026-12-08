@@ -140,6 +140,14 @@ export const VIDEO_GRID_ANALYSIS_SYSTEM_PROMPT = [
   '用画面中能辨认的具体人物动作、物品和使用方式填写 summary 和 action。',
   '同一段画面可以既有空间氛围，也展示实际使用。分别核对适用的用途；证据须满足对应词表定义。',
   '只记录被拍产品的可见卖点。画面道具和人物手里的物品不自动成为产品卖点。',
+  '画面描述只写看得见的证据，按四段写：①物体与结构（形状、孔位、层数、连接与开合方式）；'
+    + '②具体材质与部件（面料纹理、五金件、刃口、接缝、透明/反光/湿润等可观察属性）；'
+    + '③手或工具的动作（哪只手、什么工具、接触点、运动方向与幅度）；'
+    + '④动作后的物理结果（形变、回弹、位移、水珠形态与走向、划痕/刮擦痕迹、残留物、灰尘被带走的位置）。',
+  '禁止用「使用物品」「轻触」「操作」「展示」「体验」这类空泛概括代替可见事实；'
+    + '一个结论至少要写出一个具体部件、材质或变化。看不清就写「哪一格看不清」，不要猜。'
+    + '每个结论后面用括号引用支持它的格号，例如「（F3、F4）」。',
+  '如果这次请求附带卖点库，它只是可选参考，不能当成画面证据；没有卖点库时你必须独立给出同等质量的描述。',
 ].join('\n');
 
 export const VIDEO_FOLDER_CLASSIFICATION_SYSTEM_PROMPT = '你是短视频剪辑助理，只根据已有素材观察和口播文本判断这段素材适合放入哪些用途文件夹。'
@@ -152,6 +160,8 @@ export function buildVideoAnalysisPrompt(input: {
   combinedBoundary?: boolean;
   gridColumns?: number;
   denseTail?: { frames: ReadonlyArray<{ frameId: string; timeUs: number }>; interval: { startUs: number; endUs: number } };
+  /** 可选参考：本次任务若已存在卖点库，只作参考，不作为画面证据。 */
+  sellingPointLibrary?: readonly string[];
 }): string {
   const materialRows = Object.entries(input.materialFields ?? {})
     .map(([key, value]) => `素材表 ${key}：${value.trim()}`).filter(row => !row.endsWith('：'));
@@ -172,7 +182,15 @@ export function buildVideoAnalysisPrompt(input: {
     ...(input.gridColumns ? [
       `${denseTail ? '第一张' : '一张'}宫格图包含 ${input.frames.length} 张画面，每行最多 ${input.gridColumns} 格。按行从左到右读，只用有 F 编号的格子。F1 对应图1，格子下时间是原片相对时间。`,
       '时间对应：' + input.frames.map(frame => `F${frame.index}=${(frame.timeUs / 1_000_000).toFixed(3)} 秒`).join('、'),
+      '逐格取证：先单独写每格看得见的物体结构、材质部件、手或工具动作、动作后的物理结果，再写相邻格的差异。'
+        + '特写与验证镜头（水珠、刮擦、圆孔翻板、开合结构、五金件）要写清「从哪一格到哪一格发生了什么变化」，不要只给结论。'
+        + '禁止用「使用物品」「轻触」「操作」「展示」「体验」代替可见事实，至少写出一个具体部件、材质或变化，并在结论后用括号引用格号。',
     ] : [`下面按时间顺序给出 ${input.frames.length} 张图，每 ${(input.stepUs / 1_000_000).toFixed(2)} 秒一张；每张图前面写了编号和时间。`]),
+    ...(input.sellingPointLibrary?.length ? [
+      '',
+      '可选参考：本次任务已有的卖点库（只作参考，不是画面证据；画面里看不到就不能照抄）：',
+      ...input.sellingPointLibrary.map(point => `- ${point}`),
+    ] : []),
     '',
     ...(input.combinedBoundary ? [
       '同时判断非口播画面的有效片段。按时间顺序看全片，找连续的正式拍摄状态，排除调机位、等待、遮挡、笑场和收机。画面已经稳定、构图成立的有意运镜或静止展示可以保留。有效片段与动作打点分开判断。',

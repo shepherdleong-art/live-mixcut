@@ -11,6 +11,7 @@ import { processLifecycle } from '../../process-lifecycle.ts';
 import { FORMULA_MATERIAL_FOLDER_METHOD } from '../../live-mixcut/formula/material-folders.ts';
 import {
   MATERIAL_VISION_GRID_METHOD, materialActionWindow, prepareMaterialActionGrids, prepareMaterialVisionGrid,
+  type MaterialGridCapacity, type MaterialGridImageReport,
 } from './material-vision-grid.ts';
 import type { MaterialSteadyEdges } from './material-steady-edges.ts';
 import { prepareLunaVideo } from '../luna-boundary/probe.ts';
@@ -251,6 +252,8 @@ export interface VideoContentAnalysis {
   /** 旧分析没有这些项：method、durationUs、frameStepUs、action、speechObservation、boundary。 */
   method?: string;
   imageLayout?: typeof MATERIAL_VISION_GRID_METHOD;
+  /** 每张宫格的实际像素与字节：验收与容量报告用，旧分析没有。 */
+  imageReports?: MaterialGridImageReport[];
   steadyEdges?: MaterialSteadyEdges;
   durationUs?: number;
   /** 全片观察时的抽帧间隔；用于判断长素材是否需要局部复核。 */
@@ -1119,9 +1122,15 @@ export async function analyzeVideoWithVision(input: {
   materialFields?: Record<string, string>;
   combinedBoundary?: boolean;
   dynamicGrid?: boolean;
+  /** 所选模型的图片容量；不给就按宫格路径的保守默认校验。 */
+  imageCapacity?: Partial<MaterialGridCapacity>;
+  /** 卖点库只是可选参考：素材分析发生在导入详情页之前，默认不传。 */
+  sellingPointLibrary?: readonly string[];
 }, runtime: { complete?: CompleteVisualJson; assertCurrent?: () => Promise<void> } = {}): Promise<VideoContentAnalysis> {
   input.signal?.throwIfAborted();
-  const grid = input.dynamicGrid ? await prepareMaterialVisionGrid(input, { includeDenseTail: input.combinedBoundary }) : null;
+  const grid = input.dynamicGrid
+    ? await prepareMaterialVisionGrid(input, { includeDenseTail: input.combinedBoundary, capacity: input.imageCapacity })
+    : null;
   const denseTail = grid?.denseTail;
   const timing = grid ? { durationUs: grid.timing.durationUs, startUs: grid.timing.sourceStartUs }
     : await probeVideoStreamTiming(input.filePath, { signal: input.signal });
@@ -1145,7 +1154,8 @@ export async function analyzeVideoWithVision(input: {
     systemPrompt: grid ? VIDEO_GRID_ANALYSIS_SYSTEM_PROMPT : VIDEO_ANALYSIS_SYSTEM_PROMPT,
     userPrompt: buildVideoAnalysisPrompt({ sourceName: input.sourceName ?? null, logicalCode: input.logicalCode,
       materialFields: input.materialFields, durationUs, frames, stepUs, combinedBoundary: input.combinedBoundary,
-      gridColumns: grid?.columns, denseTail: denseTail ?? undefined }),
+      gridColumns: grid?.columns, denseTail: denseTail ?? undefined,
+      sellingPointLibrary: input.sellingPointLibrary }),
     temperature: 0.2,
     images,
     ...(grid ? { preserveImageBytes: true } : {}),
@@ -1206,6 +1216,7 @@ export async function analyzeVideoWithVision(input: {
   return {
     method: VIDEO_BOUNDARY_ANALYSIS_METHOD,
     ...(grid ? { imageLayout: MATERIAL_VISION_GRID_METHOD } : {}),
+    ...(grid ? { imageReports: grid.images } : {}),
     ...(grid?.steady ? { steadyEdges: grid.steady } : {}),
     durationUs,
     frameStepUs: stepUs,
