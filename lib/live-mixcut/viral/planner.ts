@@ -410,7 +410,10 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
         return shared + 1 <= limit;
       });
 
-    /** 一条成片里同一个镜头不出现两次；口播行还要求这个文件全批没用过。 */
+    /**
+     * 一条成片里同一个镜头不出现两次；开场还不能和本批已用过的非口播开场重复。
+     * 口播开场按「平台 × 素材编号」在口播选镜里校验，不进这个集合。
+     */
     const hardOk = (code: string, isFirstLine: boolean): boolean =>
       !draftCodes.has(code) && (!isFirstLine || !openings.has(code));
 
