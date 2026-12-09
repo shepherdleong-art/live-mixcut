@@ -219,20 +219,118 @@ export function mapFormulaAssetBinding(db: Database.Database, projectId: string,
   }).immediate();
 }
 
+/**
+ * 停用（界面上叫「废片」）按原片生效：同一素材的全部分来源绑定共享这一条记录。
+ * 单条与批量共用这里，避免两条路径对「什么素材能标」判断不一致。
+ */
+function assertUsageTarget(db: Database.Database, collectionId: string, assetId: string): void {
+  if (!db.prepare(`SELECT 1 FROM live_mixcut_formula_asset_bindings
+    WHERE collectionId=? AND assetId=? AND excludedReason IS NULL LIMIT 1`).get(collectionId, assetId)) {
+    throw new BatchDomainError('not_found', '此素材不在当前批次');
+  }
+}
+
+/** 返回这次是否真的写了库；已经处于目标状态时保持原样，方便批量回报「跳过」。 */
+function writeUsage(db: Database.Database, collectionId: string, assetId: string, disabled: boolean): boolean {
+  const result = disabled
+    ? db.prepare(`INSERT INTO live_mixcut_formula_disabled_materials (collectionId,assetId) VALUES (?,?)
+      ON CONFLICT(collectionId,assetId) DO NOTHING`).run(collectionId, assetId)
+    : db.prepare('DELETE FROM live_mixcut_formula_disabled_materials WHERE collectionId=? AND assetId=?')
+      .run(collectionId, assetId);
+  return result.changes > 0;
+}
+
 export function setFormulaMaterialDisabled(db: Database.Database, projectId: string, batchId: string,
   assetId: string, disabled: boolean): void {
   db.transaction(() => {
     assertFormulaBatch(db, projectId, batchId, true);
     const collection = getFormulaCollection(db, projectId, batchId);
-    if (!collection || !db.prepare(`SELECT 1 FROM live_mixcut_formula_asset_bindings
-      WHERE collectionId=? AND assetId=? AND excludedReason IS NULL LIMIT 1`).get(collection.id, assetId)) {
-      throw new BatchDomainError('not_found', '此素材不在当前批次');
+    if (!collection) throw new BatchDomainError('not_found', '此素材不在当前批次');
+    assertUsageTarget(db, collection.id, assetId);
+    if (writeUsage(db, collection.id, assetId, disabled)) bumpFormulaCollectionRevision(db, collection.id);
+  }).immediate();
+}
+
+export interface FormulaMaterialUsageChange {
+  assetId: string;
+  /** true 表示这次真的改了状态；false 表示本来就是这个状态，界面按「跳过」回报。 */
+  changed: boolean;
+}
+
+export interface FormulaMaterialUsageBatchResult {
+  disabled: boolean;
+  /** 逐项回报，界面据此说明成功范围而不是笼统说「已保存」。 */
+  changed: FormulaMaterialUsageChange[];
+  changedAssetIds: string[];
+  unchangedAssetIds: string[];
+  /** 保存后的资料集合版本；界面拿它继续做并发校验。 */
+  revision: number;
+}
+
+function normalizeUsageAssetIds(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 500
+    || value.some(id => typeof id !== 'string' || !id.trim())) {
+    throw new BatchDomainError('invalid_input', '请选择要标为废片或恢复使用的素材');
+  }
+  return [...new Set(value.map(id => (id as string).trim()))];
+}
+
+/**
+ * 批量标为废片 / 恢复使用。
+ *
+ * 和素材文件夹批量一样共用一份 `expectedRevision`、一次事务全成或全败：只要有一条
+ * 素材不在本批次（例如只有预览代理），这一次请求整批不写，并把涉及的原片列出来，
+ * 避免界面显示「部分成功」却说不清哪几条。真正写入时只推进一次集合版本。
+ * 恢复仍然只是删掉停用行，不碰画面分析、人工有效片段、素材文件夹和平台标注。
+ */
+export function setFormulaMaterialDisabledBatch(db: Database.Database, projectId: string, batchId: string, input: {
+  assetIds: unknown; disabled: unknown; expectedRevision: unknown;
+}): FormulaMaterialUsageBatchResult {
+  const assetIds = normalizeUsageAssetIds(input.assetIds);
+  if (typeof input.disabled !== 'boolean') {
+    throw new BatchDomainError('invalid_input', '请说明是标为废片还是恢复使用');
+  }
+  if (!Number.isSafeInteger(input.expectedRevision)) {
+    throw new BatchDomainError('invalid_input', '缺少素材资料版本，请刷新后重试');
+  }
+  const disabled = input.disabled;
+  const expectedRevision = input.expectedRevision as number;
+  return db.transaction(() => {
+    assertFormulaBatch(db, projectId, batchId, true);
+    const collection = getFormulaCollection(db, projectId, batchId);
+    if (!collection) throw new BatchDomainError('not_found', '此批次还没有素材资料');
+    if (collection.revision !== expectedRevision) {
+      throw new BatchDomainError('conflict', '素材资料已更新，请刷新后重试');
     }
-    const result = disabled
-      ? db.prepare(`INSERT INTO live_mixcut_formula_disabled_materials (collectionId,assetId) VALUES (?,?)
-        ON CONFLICT(collectionId,assetId) DO NOTHING`).run(collection.id, assetId)
-      : db.prepare('DELETE FROM live_mixcut_formula_disabled_materials WHERE collectionId=? AND assetId=?')
-        .run(collection.id, assetId);
-    if (result.changes) bumpFormulaCollectionRevision(db, collection.id);
+    // 先整体校验：全成或全败，不能出现「这批里有的改了、有的没改」。
+    const blockedNames: string[] = [];
+    for (const assetId of assetIds) {
+      try { assertUsageTarget(db, collection.id, assetId); }
+      catch {
+        const row = db.prepare(`SELECT sourceName FROM live_mixcut_formula_asset_bindings
+          WHERE collectionId=? AND assetId=? ORDER BY sourcePath LIMIT 1`).get(collection.id, assetId) as
+          { sourceName: string } | undefined;
+        blockedNames.push(row?.sourceName ?? assetId);
+      }
+    }
+    if (blockedNames.length) {
+      throw new BatchDomainError('invalid_input',
+        `有 ${blockedNames.length} 段素材不在本批次或只有预览代理，整批没有保存：${blockedNames.slice(0, 6).join('、')}`);
+    }
+    const changed: FormulaMaterialUsageChange[] = [];
+    let writes = 0;
+    for (const assetId of assetIds) {
+      const didChange = writeUsage(db, collection.id, assetId, disabled);
+      if (didChange) writes += 1;
+      changed.push({ assetId, changed: didChange });
+    }
+    if (writes) bumpFormulaCollectionRevision(db, collection.id);
+    return {
+      disabled,
+      changed,
+      changedAssetIds: changed.filter(item => item.changed).map(item => item.assetId),
+      unchangedAssetIds: changed.filter(item => !item.changed).map(item => item.assetId),
+      revision: collection.revision + (writes ? 1 : 0),
+    };
   }).immediate();
 }

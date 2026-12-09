@@ -3,14 +3,16 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import type { FormulaMaterialOrganizeRun } from '@/lib/live-mixcut/formula/material-notes';
-import type { FormulaMaterialReadinessView } from '@/lib/live-mixcut/formula/material-readiness';
+import type { FormulaMaterialReadinessAsset, FormulaMaterialReadinessView } from '@/lib/live-mixcut/formula/material-readiness';
+import { useFormulaMaterialUsage } from './use-material-usage';
 import styles from './formula-material-readiness.module.css';
 
+/** 四个区都按「废片 / 恢复使用」说话；「本批次已停用」只作素材库卡片上的副标题。 */
 const FILTERS = [
-  { key: 'pending', count: 'pending', label: '待处理', heading: '待处理素材', empty: '没有待处理素材。' },
-  { key: 'ready', count: 'ready', label: '片段就绪', heading: '片段就绪', empty: '暂无就绪素材。' },
-  { key: 'all', count: 'total', label: '全部', heading: '全部素材', empty: '尚未导入素材。' },
-  { key: 'disabled', count: 'disabled', label: '已停用', heading: '已停用素材', empty: '没有被停用的素材。' },
+  { key: 'pending', count: 'pending', label: '待处理', heading: '待处理素材', empty: '没有待处理素材。', selectAll: '全选待处理' },
+  { key: 'ready', count: 'ready', label: '片段就绪', heading: '片段就绪', empty: '暂无就绪素材。', selectAll: '全选就绪' },
+  { key: 'all', count: 'total', label: '全部', heading: '全部素材', empty: '尚未导入素材。', selectAll: '全选全部' },
+  { key: 'disabled', count: 'disabled', label: '废片', heading: '废片清单', empty: '还没有标为废片的素材。', selectAll: '全选废片' },
 ] as const;
 
 type ReadinessFilter = (typeof FILTERS)[number]['key'];
@@ -45,10 +47,13 @@ export default function FormulaMaterialReadinessPanel({
   batchId,
   revisionKey,
   onOpenAsset,
-  onRangesUpdated,
+  onMaterialsChanged,
   onOpenPreviewProxies,
   disabled,
   analysis,
+  inputEditing,
+  onReviseInput,
+  revising,
   children,
 }: {
   projectId: string;
@@ -56,11 +61,15 @@ export default function FormulaMaterialReadinessPanel({
   /** 素材、分析或片段版本；变化时重新读取。 */
   revisionKey: string;
   onOpenAsset: (assetId: string) => void;
-  /** 一键设为使用全片后刷新整批资料与就绪状态。 */
-  onRangesUpdated?: () => Promise<void> | void;
+  /** 一键设为使用全片或批量标废片后刷新整批资料与就绪状态。 */
+  onMaterialsChanged?: () => Promise<void> | void;
   /** 打开批次预览代理窗口（素材页常驻入口）。 */
   onOpenPreviewProxies?: () => void;
   disabled: boolean;
+  /** 这次制作的输入是否已锁定；锁定后素材页也要能直接打开下一轮输入。 */
+  inputEditing?: { editable: boolean; canRevise: boolean; revisionId: string | null };
+  onReviseInput?: () => Promise<void> | void;
+  revising?: boolean;
   analysis: {
     run: FormulaMaterialOrganizeRun | null;
     active: boolean;
@@ -81,6 +90,7 @@ export default function FormulaMaterialReadinessPanel({
   const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>([]);
   const [fullClipBusy, setFullClipBusy] = useState(false);
   const [fullClipNotice, setFullClipNotice] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null);
+  const [usageNotice, setUsageNotice] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null);
   const url = `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/material-readiness?projectId=${encodeURIComponent(projectId)}`;
   const rangesUrl = `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/ranges?projectId=${encodeURIComponent(projectId)}`;
 
@@ -101,6 +111,12 @@ export default function FormulaMaterialReadinessPanel({
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [load, revisionKey]);
 
+  // 片段或废片状态保存后，除了自己的清单，还要让素材库、写稿和生成设置一起重读。
+  const refreshMaterials = useCallback(async () => {
+    await Promise.all([load(), Promise.resolve(onMaterialsChanged?.())]);
+  }, [load, onMaterialsChanged]);
+  const materialUsage = useFormulaMaterialUsage(projectId, batchId, refreshMaterials);
+
   const activeFilter = FILTERS.find(option => option.key === filter)!;
   const pendingAssets = useMemo(() => view?.assets.filter(asset => !asset.disabled && !asset.ready) ?? [], [view]);
   const shown = useMemo(() => {
@@ -111,15 +127,23 @@ export default function FormulaMaterialReadinessPanel({
     return view.assets;
   }, [statusOpen, view, filter, pendingAssets]);
 
-  const selectablePendingIds = useMemo(
-    () => (filter === 'pending' ? pendingAssets.filter(asset => asset.canUseFullClip).map(asset => asset.assetId) : []),
-    [filter, pendingAssets],
-  );
+  // 「废片」清单里勾选是为了恢复使用，其它清单里勾选是为了标为废片。
+  // 只有预览代理的素材不参与：服务端会整批拒绝，界面不该让人白点一次。
+  const selectableAssets = useMemo<FormulaMaterialReadinessAsset[]>(() => shown
+    .filter(asset => asset.canMarkDiscarded && (filter === 'disabled' ? asset.disabled : !asset.disabled)),
+  [shown, filter]);
+  const selectableIds = useMemo(() => selectableAssets.map(asset => asset.assetId), [selectableAssets]);
+  const selectableIdSet = useMemo(() => new Set(selectableIds), [selectableIds]);
   const activeSelectedIds = useMemo(
-    () => selectedAssetIds.filter(id => selectablePendingIds.includes(id)),
-    [selectedAssetIds, selectablePendingIds],
+    () => selectedAssetIds.filter(id => selectableIds.includes(id)),
+    [selectedAssetIds, selectableIds],
   );
-  const allPendingSelected = selectablePendingIds.length > 0 && activeSelectedIds.length === selectablePendingIds.length;
+  const allSelectableSelected = selectableIds.length > 0 && activeSelectedIds.length === selectableIds.length;
+  // 「使用全片」只对待处理里能整段使用的素材生效；废片批量要能带上暂时无法分析、
+  // 无法整段使用的素材，所以两者分开算，不共用一个可用性门槛。
+  const fullClipSelectedIds = useMemo(() => filter === 'pending'
+    ? activeSelectedIds.filter(id => pendingAssets.some(asset => asset.assetId === id && asset.canUseFullClip))
+    : [], [filter, activeSelectedIds, pendingAssets]);
 
   const toggleAssetSelect = useCallback((assetId: string, checked: boolean) => {
     setSelectedAssetIds(current => checked
@@ -127,9 +151,9 @@ export default function FormulaMaterialReadinessPanel({
       : current.filter(id => id !== assetId));
   }, []);
 
-  const toggleSelectAllPending = useCallback((checked: boolean) => {
-    setSelectedAssetIds(checked ? selectablePendingIds : []);
-  }, [selectablePendingIds]);
+  const toggleSelectAll = useCallback((checked: boolean) => {
+    setSelectedAssetIds(checked ? selectableIds : []);
+  }, [selectableIds]);
 
   const applyFullClip = useCallback(async (assetIds: string[]) => {
     if (!assetIds.length || fullClipBusy || disabled) return;
@@ -146,7 +170,7 @@ export default function FormulaMaterialReadinessPanel({
         skipped: Array<{ assetId: string; reason: string }>;
       }>(response);
       setSelectedAssetIds(current => current.filter(id => !body.updatedAssetIds.includes(id)));
-      await Promise.all([load(), Promise.resolve(onRangesUpdated?.())]);
+      await Promise.all([load(), Promise.resolve(onMaterialsChanged?.())]);
       if (body.skipped.length > 0 && body.updatedAssetIds.length === 0) {
         setFullClipNotice({ tone: 'warn', text: body.skipped[0]?.reason || '未能设为使用全片' });
       } else if (body.skipped.length > 0) {
@@ -167,7 +191,42 @@ export default function FormulaMaterialReadinessPanel({
     } finally {
       setFullClipBusy(false);
     }
-  }, [disabled, fullClipBusy, load, onRangesUpdated, rangesUrl]);
+  }, [disabled, fullClipBusy, load, onMaterialsChanged, rangesUrl]);
+
+  /**
+   * 批量标为废片 / 恢复使用。单张卡片也走同一条批量路径：一次事务全成或全败，
+   * 界面上「成功 N 条、跳过几条」和失败原因都来自同一个结果。
+   */
+  const applyUsageBatch = useCallback(async (assetIds: string[], makeDiscarded: boolean) => {
+    if (!assetIds.length || disabled || materialUsage.batchSaving) return;
+    setUsageNotice(null);
+    try {
+      const result = await materialUsage.setDisabledBatch(assetIds, makeDiscarded, view?.collectionRevision ?? 0);
+      setSelectedAssetIds(current => current.filter(id => !assetIds.includes(id)));
+      const done = result.changedAssetIds.length;
+      const skipped = result.unchangedAssetIds.length;
+      const action = makeDiscarded ? '标为废片' : '恢复使用';
+      const sameState = makeDiscarded ? '废片' : '可用状态';
+      // 跳过的是哪几条要说得出来，不能只报一个总数。
+      const nameOf = (assetId: string) => {
+        const asset = view?.assets.find(item => item.assetId === assetId);
+        return asset ? asset.codes.join('、') || asset.sourceNames[0] || assetId : assetId;
+      };
+      const skippedNames = `${result.unchangedAssetIds.slice(0, 4).map(nameOf).join('、')}${skipped > 4 ? ' 等' : ''}`;
+      if (!done) {
+        setUsageNotice({ tone: 'ok', text: `这 ${skipped} 条素材已经是${sameState}，没有重复保存：${skippedNames}。` });
+        return;
+      }
+      setUsageNotice({
+        tone: 'ok',
+        text: `已将 ${done} 条素材${action}${skipped ? `；另有 ${skipped} 条已经是${sameState}，已跳过：${skippedNames}` : ''}。${makeDiscarded
+          ? '原片保留，可在「废片」清单恢复使用。'
+          : '原有的画面分析与人工有效片段都还在。'}`,
+      });
+    } catch (err) {
+      setUsageNotice({ tone: 'warn', text: err instanceof Error ? err.message : '未能保存素材状态，请重试' });
+    }
+  }, [disabled, materialUsage, view]);
 
   const retryGroups = pendingAssets.map(asset => asset.bindings
     .filter(binding => binding.available && !binding.disabled && binding.kind !== 'needs_manual')
@@ -202,11 +261,27 @@ export default function FormulaMaterialReadinessPanel({
         <div className={styles.analysisActions}>
           {!analysis.active && (blockedReason || manualCount > 0) &&
             <span>{blockedReason || `另有 ${manualCount} 段需手动处理`}</span>}
-          {activeSelectedIds.length > 0 && (
+          {filter !== 'disabled' && activeSelectedIds.length > 0 && (
+            <button type="button" className="btn-secondary"
+              disabled={disabled || materialUsage.batchSaving}
+              data-testid="material-readiness-batch-discard"
+              onClick={() => void applyUsageBatch(activeSelectedIds, true)}>
+              {materialUsage.batchSaving ? '正在保存…' : `已选标为废片（${activeSelectedIds.length} 条）`}
+            </button>
+          )}
+          {filter === 'disabled' && activeSelectedIds.length > 0 && (
+            <button type="button" className="btn-secondary"
+              disabled={disabled || materialUsage.batchSaving}
+              data-testid="material-readiness-batch-restore"
+              onClick={() => void applyUsageBatch(activeSelectedIds, false)}>
+              {materialUsage.batchSaving ? '正在保存…' : `已选恢复使用（${activeSelectedIds.length} 条）`}
+            </button>
+          )}
+          {fullClipSelectedIds.length > 0 && (
             <button type="button" className="btn-secondary" disabled={disabled || fullClipBusy}
               data-testid="material-readiness-batch-full-clip"
-              onClick={() => void applyFullClip(activeSelectedIds)}>
-              {fullClipBusy ? '正在设置…' : `已选使用全片（${activeSelectedIds.length} 段）`}
+              onClick={() => void applyFullClip(fullClipSelectedIds)}>
+              {fullClipBusy ? '正在设置…' : `已选使用全片（${fullClipSelectedIds.length} 段）`}
             </button>
           )}
           {analysis.active
@@ -220,10 +295,33 @@ export default function FormulaMaterialReadinessPanel({
               </button>}
         </div>
       </header>
+      {inputEditing && !inputEditing.editable && (
+        <div className={styles.locked} data-testid="material-status-locked">
+          <p>这次制作的输入已锁定，标为废片或恢复使用都要从「修改下一轮输入」开始。旧成片和导出包仍留在「检查成片」里，可随时查看。</p>
+          {inputEditing.canRevise && onReviseInput && (
+            <button type="button" className="btn-secondary" disabled={revising}
+              data-testid="material-status-revise-input"
+              onClick={() => void onReviseInput()}>
+              {revising ? '正在打开…' : '修改下一轮输入'}
+            </button>
+          )}
+        </div>
+      )}
+      {inputEditing?.revisionId && (
+        <p role="status" className={styles.noticeOk} data-testid="material-status-revising">
+          正在修改下一轮制作的输入。第二步点「生成」后才用新输入重新制作，旧成片仍可在「检查成片」查看。
+        </p>
+      )}
       {fullClipNotice && (
         <p role="status" data-testid="material-readiness-full-clip-notice"
           className={fullClipNotice.tone === 'ok' ? styles.noticeOk : styles.noticeWarn}>
           {fullClipNotice.text}
+        </p>
+      )}
+      {usageNotice && (
+        <p role="status" data-testid="material-readiness-usage-notice"
+          className={usageNotice.tone === 'ok' ? styles.noticeOk : styles.noticeWarn}>
+          {usageNotice.text}
         </p>
       )}
       {view && !error && (
@@ -290,15 +388,17 @@ export default function FormulaMaterialReadinessPanel({
             </div> : !view ? <p className={styles.empty} role="status">正在读取素材状态…</p>
               : shown.length === 0 ? <p className={styles.empty}>{activeFilter.empty}</p> : <>
               <div className={styles.gridToolbar}>
-                {filter === 'pending' && selectablePendingIds.length > 0 ? (
+                {selectableIds.length > 0 ? (
                   <label className={styles.selectAllLabel}>
                     <input type="checkbox" className={styles.selectBox}
-                      aria-label="全选当前待处理素材"
-                      checked={allPendingSelected}
-                      disabled={disabled || fullClipBusy}
-                      onChange={event => toggleSelectAllPending(event.target.checked)} />
-                    <span>全选待处理（{selectablePendingIds.length} 段）</span>
-                    <span className={styles.toolbarHint}>看封面挑出可直接整段使用的素材，勾选后点右上角「已选使用全片」</span>
+                      aria-label={filter === 'disabled' ? '全选废片' : `全选${activeFilter.label}素材`}
+                      checked={allSelectableSelected}
+                      disabled={disabled || materialUsage.batchSaving}
+                      onChange={event => toggleSelectAll(event.target.checked)} />
+                    <span>{activeFilter.selectAll}（{selectableIds.length} 条）</span>
+                    <span className={styles.toolbarHint}>{filter === 'disabled'
+                      ? '勾选后在右上角批量恢复使用，原来的分析和人工片段都保留'
+                      : '勾选后在右上角批量标为废片；待处理里能整段使用的素材还能设为使用全片'}</span>
                   </label>
                 ) : (
                   <span className={styles.toolbarTitle}>{activeFilter.heading}（{shown.length} 段）</span>
@@ -326,13 +426,13 @@ export default function FormulaMaterialReadinessPanel({
                           loading="lazy"
                           className={styles.thumbImg} />
                       </button>
-                      {filter === 'pending' && asset.canUseFullClip && (
+                      {selectableIdSet.has(asset.assetId) && (
                         <label className={styles.cardCheckbox}
-                          title="勾选后可批量设为使用全片">
+                          title={filter === 'disabled' ? '勾选后可批量恢复使用' : '勾选后可批量标为废片'}>
                           <input type="checkbox" className={styles.selectBox}
                             aria-label={`选择 ${codeLabel || fileLabel}`}
                             checked={checked}
-                            disabled={disabled || fullClipBusy}
+                            disabled={disabled || materialUsage.batchSaving}
                             onChange={event => toggleAssetSelect(asset.assetId, event.target.checked)} />
                         </label>
                       )}
@@ -370,6 +470,24 @@ export default function FormulaMaterialReadinessPanel({
                           disabled={disabled || fullClipBusy}
                           onClick={() => void applyFullClip([asset.assetId])}>
                           使用全片
+                        </button>
+                      )}
+                      {!asset.disabled && asset.canMarkDiscarded && (
+                        <button type="button" className={styles.discardBtn}
+                          data-testid="material-readiness-discard"
+                          title="本批次不再取用这段原片；原片、分析和人工片段都保留"
+                          disabled={disabled || materialUsage.batchSaving}
+                          onClick={() => void applyUsageBatch([asset.assetId], true)}>
+                          标为废片
+                        </button>
+                      )}
+                      {asset.disabled && asset.canMarkDiscarded && (
+                        <button type="button" className={styles.fullClipBtn}
+                          data-testid="material-readiness-restore"
+                          title="让这段原片重新参与本批次；原有的分析与人工片段都保留"
+                          disabled={disabled || materialUsage.batchSaving}
+                          onClick={() => void applyUsageBatch([asset.assetId], false)}>
+                          恢复使用
                         </button>
                       )}
                       <button type="button" className={styles.openAsset} disabled={disabled}
