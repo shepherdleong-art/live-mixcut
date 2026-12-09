@@ -75,6 +75,11 @@ export interface MediaAssetLabel {
   logicalCode?: string | null;
   /** 原片文件名；和编号一起标明是哪份素材。 */
   fileName?: string | null;
+  /**
+   * 脚本里写的预估时长：只在提示里说明这条成片本来打算做多长，
+   * 不参与原片越界判断——原片够不够长只看视频流和音轨。
+   */
+  estimatedDurationUs?: number | null;
 }
 
 export interface MediaRangeContext extends MediaAssetLabel {
@@ -95,12 +100,19 @@ function lengthText(bases: MediaDurationBases): string {
   return bases.audioUs > 0 ? `音轨 ${seconds(bases.audioUs)} 秒` : '没有音轨';
 }
 
+/** 脚本预估时长档：脚本登记了才写出来，只作说明，不参与越界判断。 */
+function estimatedText(context: MediaAssetLabel): string {
+  const estimated = context.estimatedDurationUs;
+  return typeof estimated === 'number' && Number.isFinite(estimated) && estimated > 0
+    ? `，脚本预估 ${seconds(estimated)} 秒` : '';
+}
+
 /** 画面取段越出视频流时返回可定位的中文提示；合法返回 null。 */
 export function pictureRangeViolation(bases: MediaDurationBases, context: MediaRangeContext): string | null {
   const { inUs, outUs } = context.range;
   if (Number.isSafeInteger(inUs) && Number.isSafeInteger(outUs) && inUs >= 0 && outUs <= bases.pictureUs) return null;
   return `素材 ${assetLabel(context)} 画面越界：所选 ${seconds(inUs)}–${seconds(outUs)} 秒，`
-    + `画面只有 ${seconds(bases.pictureUs)} 秒（${lengthText(bases)}）；`
+    + `画面只有 ${seconds(bases.pictureUs)} 秒（${lengthText(bases)}${estimatedText(context)}）；`
     + '请重试核验、换镜或恢复原声。';
 }
 
@@ -108,19 +120,20 @@ export function pictureRangeViolation(bases: MediaDurationBases, context: MediaR
 export function sourceAudioRangeViolation(bases: MediaDurationBases, context: MediaRangeContext): string | null {
   const { inUs, outUs } = context.range;
   if (bases.audioUs <= 0) {
-    return `素材 ${assetLabel(context)} 没有音轨，不能使用原声：所选 ${seconds(inUs)}–${seconds(outUs)} 秒；`
+    return `素材 ${assetLabel(context)} 没有音轨，不能使用原声：所选 ${seconds(inUs)}–${seconds(outUs)} 秒`
+      + `（画面 ${seconds(bases.pictureUs)} 秒${estimatedText(context)}）；`
       + '请重试核验、换镜或改用配音。';
   }
   if (Number.isSafeInteger(inUs) && Number.isSafeInteger(outUs) && inUs >= 0 && outUs <= bases.audioUs) return null;
   return `素材 ${assetLabel(context)} 原声越界：所选 ${seconds(inUs)}–${seconds(outUs)} 秒，`
-    + `音轨只有 ${seconds(bases.audioUs)} 秒（画面 ${seconds(bases.pictureUs)} 秒）；`
+    + `音轨只有 ${seconds(bases.audioUs)} 秒（画面 ${seconds(bases.pictureUs)} 秒${estimatedText(context)}）；`
     + '请重试核验、换镜或恢复原声。';
 }
 
-/** 冻结时长与原片对不上时的中文提示：把三档长度都写出来，方便判断换个口径还是原片真变了。 */
+/** 冻结时长与原片对不上时的中文提示：把各档长度都写出来，方便判断换个口径还是原片真变了。 */
 export function frozenDurationMismatch(context: MediaAssetLabel, bases: MediaDurationBases,
   frozenUs: number | undefined): string {
   return `素材 ${assetLabel(context)} 的原片时长与排时间不一致：冻结 ${frozenUs === undefined ? '未记录' : `${seconds(frozenUs)} 秒`}，`
-    + `画面 ${seconds(bases.pictureUs)} 秒，${lengthText(bases)}；`
+    + `画面 ${seconds(bases.pictureUs)} 秒，${lengthText(bases)}${estimatedText(context)}；`
     + '请重试核验、换镜或恢复原声。';
 }

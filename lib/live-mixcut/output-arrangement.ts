@@ -828,7 +828,10 @@ export function getBatchOutputArrangementView(
     readOnlyReason,
     ...batchSourceReview(db, arrangement),
     editRevision: readEditRevision(arrangement),
-    visualDurationUs: clips.at(-1)?.timelineEndUs ?? 0,
+    // 缺口草稿的可见时长要包含占位块：缺口在末句时，最后一段画面之后仍要继续占位，
+    // 否则预览/时间线只走到画面结尾，看起来像成片提前结束。
+    visualDurationUs: Math.max(clips.at(-1)?.timelineEndUs ?? 0,
+      ...arrangementShotGaps(arrangement).map(gap => gap.timelineEndUs)),
     clips,
     preserveGaps: arrangement?.preserveGaps === true,
     shotGaps: arrangementShotGaps(arrangement),

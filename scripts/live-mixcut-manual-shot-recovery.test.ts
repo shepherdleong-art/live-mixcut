@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 工单 08：从素材库手动补镜并自动续做。
  *
  * 从「一次生成」的真实入口验收：一条成片有两处句级缺口，剪辑师逐处补镜，
@@ -164,6 +164,7 @@ try {
     '-c:a', 'aac', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-shortest', '-y', audible]);
   const audibleId = await registerManagedCopy(db, 'p', { sourcePath: audible });
   const frameCount = (us: number) => Math.round(us * 25 / 1_000_000);
+  const { formulaShotGapFillRequestKey } = await import('../lib/live-mixcut/formula/shot-gap-keys.ts');
   const fill = (gap: { gapId: string; timelineStartUs: number; timelineEndUs: number }, assetId: string, options: {
     inUs?: number; outUs?: number; sound?: 'mute' | 'source'; segments?: unknown[]; speechConfirmed?: boolean;
     requestKey?: string; assetContentFingerprint?: string; expectedEditRevision?: number; expectedOutputVersionId?: string;
@@ -172,7 +173,9 @@ try {
     const gapLengthUs = options.outUs === undefined ? gap.timelineEndUs - gap.timelineStartUs : options.outUs - (options.inUs ?? 0);
     return applyFormulaShotGapFill(db, 'p', batchId, plan.planId, {
       type: 'apply_shot_gap', gapId: gap.gapId, assetId,
-      requestKey: options.requestKey ?? `shot-gap:${gap.gapId}`,
+      // 请求标识带这次应用的素材与区间：同一缺口换素材/换区间重补不会被当成同一次请求。
+      requestKey: options.requestKey ?? formulaShotGapFillRequestKey({ gapId: gap.gapId, assetId,
+        inUs: options.inUs ?? 0, outUs: options.outUs ?? gapLengthUs, sound: options.sound ?? 'mute' }),
       expectedOutputVersionId: options.expectedOutputVersionId ?? view().outputVersionId!,
       expectedEditRevision: options.expectedEditRevision ?? view().editRevision,
       media: { contentFingerprint: options.assetContentFingerprint ?? asset.contentFingerprint,
@@ -240,6 +243,7 @@ try {
   // 五、补最后一处（用新素材原声替换本句配音），只排一次执行检查，不重复出片。
   const revisionBeforeSecond = view().editRevision;
   const versionBeforeSecond = view().outputVersionId!;
+  const beforeSecondFill = view();
   const secondRequest = { sound: 'source' as const, inUs: 0, outUs: 1_000_000,
     segments: [{ text: '很稳当。', startUs: 100_000, endUs: 800_000 }],
     expectedEditRevision: revisionBeforeSecond, expectedOutputVersionId: versionBeforeSecond };
@@ -296,6 +300,74 @@ try {
   const contractText = JSON.stringify(view().formulaPreview);
   assert.ok(contractText.includes(unrecommended), '人工补镜进入预览/渲染读取的成片契约');
 
+  // 六b 补镜请求标识 = 缺口 id + 这次应用的素材与区间：
+  // 同一处缺口撤销后可以换素材重补；同参重复提交仍是同一个请求。
+  {
+    const { applyBatchOutputClipEdit } = await import('../lib/live-mixcut/output-arrangement.ts');
+    const proofCount = () => (db.prepare(`SELECT COUNT(*) AS n FROM ${proofTable} WHERE outputVersionId=?`)
+      .get(view().outputVersionId) as { n: number }).n;
+    const restore = (snapshot: typeof beforeSecondFill) => applyBatchOutputClipEdit(db, 'p', batchId, plan.planId, {
+      type: 'restore_arrangement', expectedOutputVersionId: view().outputVersionId!,
+      expectedEditRevision: view().editRevision,
+      snapshot: { clips: snapshot.clips, packaging: snapshot.packaging,
+        ...(snapshot.audioPlan !== undefined ? { audioPlan: snapshot.audioPlan, outputVersionId: snapshot.outputVersionId } : {}),
+        preserveGaps: snapshot.preserveGaps, shotGaps: snapshot.shotGaps,
+        subtitleOverride: snapshot.subtitleOverride, subtitleCues: snapshot.subtitleCues,
+        subtitleStyle: snapshot.subtitleStyle, subtitleStyleOverride: snapshot.subtitleStyleOverride,
+        coverAssetId: snapshot.coverAssetId, coverTimeUs: snapshot.coverTimeUs, coverFraming: snapshot.coverFraming,
+        coverTitle: snapshot.coverTitle, coverTitleOverride: snapshot.coverTitleOverride,
+        musicTrackId: snapshot.music.trackId, musicGainDb: snapshot.music.gainDb,
+        musicFadeInSec: snapshot.music.fadeInSec, musicFadeOutSec: snapshot.music.fadeOutSec,
+        narrationGainDb: snapshot.narration.gainDb },
+    });
+    const keyA = formulaShotGapFillRequestKey({ gapId: second.gapId, assetId: unrecommended,
+      inUs: 0, outUs: 1_000_000, sound: 'mute' });
+    const keyB = formulaShotGapFillRequestKey({ gapId: second.gapId, assetId: audibleId,
+      inUs: 520_000, outUs: 1_520_000, sound: 'mute' });
+    assert.notEqual(keyA, keyB, '同一缺口换素材/换区间是不同的补镜请求');
+    assert.equal(keyA, formulaShotGapFillRequestKey({ gapId: second.gapId, assetId: unrecommended,
+      inUs: 0, outUs: 1_000_000, sound: 'mute' }), '同参重复提交还是同一个请求');
+
+    // 旧写法只带缺口 id：撤销后换素材重补会被当成「同一次请求改了素材」而拒绝。
+    const legacyKey = `shot-gap:${second.gapId}`;
+    restore(beforeSecondFill);
+    assert.equal(view().shotGaps[0]!.gapId, second.gapId, '撤销最后一处补镜后缺口回来');
+    await fill(second, unrecommended, { inUs: 0, outUs: 1_000_000, requestKey: legacyKey });
+    restore(beforeSecondFill);
+    await assert.rejects(() => fill(second, audibleId, { inUs: 520_000, outUs: 1_520_000, requestKey: legacyKey }),
+      /素材|区间|请求/, '旧 key 换素材重补会被拒绝（这就是要修的问题）');
+    assert.equal(view().shotGaps[0]!.gapId, second.gapId, '被拒绝的补镜不留半成品');
+
+    // 新写法：同一缺口 A → 撤销 → B 成功，且 B 的素材与入出点读得回来。
+    await fill(second, unrecommended, { inUs: 0, outUs: 1_000_000, requestKey: keyA });
+    assert.equal(view().shotGaps.length, 0);
+    restore(beforeSecondFill);
+    const beforeB = { revision: view().editRevision, versions: versionCount(), proofs: proofCount() };
+    await fill(second, audibleId, { inUs: 520_000, outUs: 1_520_000, requestKey: keyB });
+    const afterB = view();
+    assert.equal(afterB.shotGaps.length, 0, '换素材重补成功，缺口被补齐');
+    const filledB = afterB.clips.find(clip => clip.assetId === audibleId
+      && clip.timelineStartUs === second.timelineStartUs)!;
+    assert.ok(filledB, '新素材落在同一处缺口');
+    assert.deepEqual([filledB.sourceStartUs, filledB.sourceEndUs], [520_000, 1_520_000], '新的入出点原样保存');
+    assert.equal(afterB.editRevision, beforeB.revision + 1, '换素材重补只推进一次修订');
+    assert.equal(versionCount(), beforeB.versions, '换素材重补不产生新成片版本');
+    assert.equal(proofCount(), beforeB.proofs + 1, '换素材重补只写一条核验记录');
+
+    // 同一请求重复提交：replayed，不重复落 proof、不再推进修订、不重复出片。
+    // 参数与修订号和首次提交完全一致（双击时客户端就是这样重发的）。
+    const proofCountAfterB = proofCount();
+    const replay = await fill(second, audibleId, { inUs: 520_000, outUs: 1_520_000, requestKey: keyB,
+      expectedEditRevision: beforeB.revision });
+    assert.equal(replay.replayed, true, '同参重复提交按重放处理');
+    assert.equal(view().editRevision, afterB.editRevision, '重复提交不再推进修订');
+    assert.equal(proofCount(), proofCountAfterB, '重复提交不重复写核验记录');
+    assert.equal(versionCount(), beforeB.versions, '重复提交不产生重复成片');
+    const replayClip = view().clips.find(clip => clip.assetId === audibleId
+      && clip.timelineStartUs === second.timelineStartUs)!;
+    assert.deepEqual([replayClip.sourceStartUs, replayClip.sourceEndUs], [520_000, 1_520_000]);
+  }
+
   // 七、混合模式回归：缺口句与其他句合到同一镜头项时，两种声音方式都能产出缺口草稿。
   const { arrangeFormulaTime, SCHEDULING_VERSION, validateFormulaShortFilm } = await import('../lib/live-mixcut/scheduling/index.ts');
   const schedulingFile = (assetId: string, outUs: number) => ({
@@ -331,6 +403,63 @@ try {
       `${mode}：缺口句与其他句合到同一镜头项时仍要记这一句的缺口`);
     assert.deepEqual(validateFormulaShortFilm({ plan: planValue, timeline, materials }), [],
       `${mode}：缺口草稿不能被误判成「声音超过最后一段画面」`);
+  }
+
+  // 八、按条重试匹配不能清空人工补镜：人工优先（ADR-0007），且只产生一次新链。
+  {
+    const { retryFormulaLineMatching } = await import('../lib/live-mixcut/formula/line-matching-retry.ts');
+    const currentView = view();
+    // 重试后人工画面以「已验证的普通镜头」保留：按素材与取用区间核对它还在。
+    const fillAssets = [unrecommended, audibleId];
+    const manualOf = (target: typeof currentView) => target.clips.filter(clip => fillAssets.includes(clip.assetId))
+      .map(clip => ({ assetId: clip.assetId, timelineStartUs: clip.timelineStartUs, timelineEndUs: clip.timelineEndUs,
+        sourceInUs: clip.sourceStartUs, sourceOutUs: clip.sourceEndUs }))
+      .sort((left, right) => left.timelineStartUs - right.timelineStartUs);
+    const manualBefore = manualOf(currentView);
+    assert.equal(manualBefore.length, 2, '重试前这条有两个人工补镜片段');
+    const selectStages = () => (db.prepare("SELECT COUNT(*) AS n FROM live_mixcut_formula_stages WHERE planId=? AND kind='select'")
+      .get(plan.planId) as { n: number }).n;
+    const stagesBefore = selectStages();
+    const versionsBeforeRetry = versionCount();
+    // 重试这次给所有句子都返回了候选：自动结果本可以顶掉人工补镜，人工决定仍要优先。
+    const retryKeepsManualModel = { id: 'fixture-line-match', name: '重试配镜', model: 'fixture-line-match/1',
+      async complete(input: { userPrompt: string }) {
+        const body = JSON.parse(input.userPrompt) as {
+          script: { lines: Array<{ lineIndex: number; text: string }> };
+          materials: Array<{ code: string }>;
+        };
+        const available = new Set(body.materials.map(item => item.code));
+        const preferred = (text: string): string => text.includes('开场动作') ? 'G1'
+          : text.includes('坐得稳') ? 'G2' : text.includes('很稳当') ? 'G3' : 'G4';
+        return { lines: body.script.lines.map(line => {
+          const code = preferred(line.text);
+          return { lineIndex: line.lineIndex, candidates: available.has(code) ? [{ code, score: 9 }] : [] };
+        }) };
+      },
+    };
+    const retried = await retryFormulaLineMatching(db, 'p', batchId, plan.planId,
+      { requestKey: 'retry-keeps-manual', model: retryKeepsManualModel as never });
+    assert.equal(retried.queued, true, '重试排了新的选片链');
+    const replayed = await retryFormulaLineMatching(db, 'p', batchId, plan.planId,
+      { requestKey: 'retry-keeps-manual', model: retryKeepsManualModel as never });
+    assert.equal(replayed.queued, false, '重复点击重试不产生第二条链');
+    await drain('retry-keeps-manual');
+
+    const afterRetry = view();
+    assert.notEqual(afterRetry.outputVersionId, currentView.outputVersionId, '重试匹配落了一条新成片版本');
+    assert.equal(versionCount(), versionsBeforeRetry + 1, '重试匹配只产生一次新链');
+    assert.equal(selectStages(), stagesBefore + 1, '重试匹配只写一条新的选片链');
+    assert.equal(JSON.stringify(manualOf(afterRetry)), JSON.stringify(manualBefore),
+      `人工片段的素材与入出点跨重试保留：重试把句子从缺口变成有候选也不能覆盖人工决定；`
+      + `actual=${JSON.stringify(manualOf(afterRetry))} expected=${JSON.stringify(manualBefore)}`);
+    for (const assetId of fillAssets) {
+      const arrangement = JSON.parse((db.prepare('SELECT arrangementJson FROM live_mixcut_output_versions WHERE id=?')
+        .get(afterRetry.outputVersionId!) as { arrangementJson: string }).arrangementJson) as {
+        formula: { videoSources: Array<{ assetId: string; contentFingerprint: string }> } };
+      assert.ok(arrangement.formula.videoSources.some(source => source.assetId === assetId),
+        '人工补镜的素材进入新版本的成片依据，预览与导出仍能核验它');
+    }
+    assert.equal(afterRetry.shotGaps.length, 0, '人工补镜已覆盖的句子不再报缺口');
   }
 
   fs.mkdirSync(path.resolve('outputs/live-mixcut-manual-shot-recovery'), { recursive: true });

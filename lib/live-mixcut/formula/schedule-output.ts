@@ -225,8 +225,13 @@ export function materializeFormulaScheduleOutput(db: Database.Database, projectI
         logicalCode: sound.logicalCode, fileName: sound.fileName,
         ...(loudness ? { loudness } : {}) };
     });
+    // 脚本写的预估时长：只随成片依据一起保存，给时长提示说明用，不参与原片越界判断。
+    const scriptKeyRow = db.prepare('SELECT o.scriptKey AS scriptKey FROM live_mixcut_formula_generation_outputs o WHERE o.planId=?')
+      .get(row.planId) as { scriptKey: string } | undefined;
+    const estimatedSec = request.input.scripts.find(script => script.key === scriptKeyRow?.scriptKey)?.targetDurationSec ?? null;
+    const estimatedDurationUs = typeof estimatedSec === 'number' && estimatedSec > 0 ? Math.round(estimatedSec * 1_000_000) : null;
     const basis: FormulaOutputBasis = { version: 1, selectionStageId: stage.selectionStageId, timelineStageId: scheduleStageId,
-      videoSources, audioSources };
+      videoSources, audioSources, ...(estimatedDurationUs ? { estimatedDurationUs } : {}) };
     const clips = pictureClips.map(clip => ({ clipId: clip.id,
       segmentId: clip.slotIndex === undefined ? clip.id : selectionSlotId(selection, clip.slotIndex),
       assetId: clip.assetId, contentFingerprint: clip.contentFingerprint,

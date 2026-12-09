@@ -28,6 +28,7 @@ import { buildFormulaSchedulePlan, readFormulaScheduleInput, readFormulaSchedule
   scheduleScriptOf, verifyFormulaScheduleFiles, withFormulaFrozenActions, withFormulaFrozenTakeActions,
   type FormulaScheduleStageResult } from './schedule.ts';
 import { measureFormulaScheduleAudioLoudness } from './schedule-audio-loudness.ts';
+import { readPriorFormulaManualGapFills, withFormulaManualGapFillDecisions } from './manual-gap-line-takes.ts';
 import { judgeFormulaFilm } from './judgment.ts';
 import { assignFormulaVoice } from '../scheduling/voice.ts';
 import { linesToNarrate } from '../scheduling/voice.ts';
@@ -201,10 +202,18 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
           await ensureBgmTrackLoudness(db, path.join(dataRoot(), 'storage'), track.trackId, signal);
         }
         signal.throwIfAborted();
-        const timeline = buildFormulaSchedulePlan({ script: scheduleScriptOf(request, output, input.voiceStage.input.script.codes),
+        // 人工补镜优先：这条成片此前人工补好的句子，重试重排后仍用人工取段，
+        // 自动结果即使这次找到了候选也不能顶掉人工决定（ADR-0007）。
+        const manualFills = readPriorFormulaManualGapFills(db, claim.task.projectId, output.planId);
+        const scheduleInput = withFormulaManualGapFillDecisions({
           plan: input.plan.plan,
           materials: withFormulaFrozenActions(input.voiceStage.input.materials, request),
-          lineTakes: withFormulaFrozenTakeActions(input.voiceStage.input.lineTakes, request),
+          lineTakes: withFormulaFrozenTakeActions(input.voiceStage.input.lineTakes, request) ?? [],
+        }, manualFills);
+        const timeline = buildFormulaSchedulePlan({ script: scheduleScriptOf(request, output, input.voiceStage.input.script.codes),
+          plan: scheduleInput.plan,
+          materials: scheduleInput.materials,
+          lineTakes: scheduleInput.lineTakes,
           judgment: input.voiceStage.input.judgment, narration: input.narration });
         signal.throwIfAborted();
         const files = await verifyFormulaScheduleFiles(db, claim.task.projectId, request, timeline, signal);
@@ -214,7 +223,7 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
         signal.throwIfAborted();
         const result: FormulaScheduleStageResult = { status: 'planned', algorithmVersion: 'formula-schedule/1',
           executionReady: false, reviewStatus: 'pending', voiceStageId: schedule.voiceStageId,
-          narrationStageId: schedule.narrationStageId, plan: input.plan.plan, timeline,
+          narrationStageId: schedule.narrationStageId, plan: scheduleInput.plan, timeline,
           lineGaps: timeline.lineGaps, audioLoudness, warnings: timeline.warnings };
         return { commit() {
           files.recheck();

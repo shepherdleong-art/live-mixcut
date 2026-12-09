@@ -433,6 +433,10 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
       const gapStart = Math.max(window.startFrame, pictureEndFrame);
       if (gapStart >= window.endFrame) continue;
       const seconds = ((window.endFrame - gapStart) / SCHEDULING_FPS).toFixed(1);
+      // 缺口前已经排上的这一段是本句的有用画面，不是缺口：占位块要写明保留了多少秒，
+      // 否则界面和预览会以为整句都没有画面。
+      const keptSeconds = (gapStart - window.startFrame) / SCHEDULING_FPS;
+      const keptNote = keptSeconds > 0 ? `；占位前 ${keptSeconds.toFixed(1)} 秒是本句已取到的合格画面` : '';
       const missing = missingOf(window.lineIndex);
       const timelineStartUs = framesToMicroseconds(gapStart);
       const timelineEndUs = framesToMicroseconds(window.endFrame);
@@ -448,7 +452,7 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
         status,
         missing,
         reason: `${prefix}第 ${window.lineIndex + 1} 句「${lineTextOf(window.lineIndex)}」还缺 ${seconds} 秒画面`
-          + (missing ? `（${missing}）` : ''),
+          + (missing ? `（${missing}）` : '') + keptNote,
         timelineStartUs,
         timelineEndUs,
       });
@@ -621,6 +625,18 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
     return Math.max(0, remain);
   }
 
+  /**
+   * 补画面并按「这一句是否有逐句匹配记录」决定缺口规矩：
+   * 有匹配记录时只补本句合格候选、补不上就留缺口；历史数据仍按旧规矩直接报错。
+   * 返回还没补上的帧数。
+   */
+  function fillByMatchingRule(frames: number, lineIndexes: readonly number[], cause: 'overflow' | 'gap' | 'ending',
+    fallbackChooser: () => (excluded: ReadonlySet<string>) => SchedulingFile | null): number {
+    return strictLines(lineIndexes)
+      ? fill(frames, lineIndexes, cause, lineCandidateChooser(lineIndexes), { allowGap: true, reuseFreeRanges: true })
+      : fill(frames, lineIndexes, cause, fallbackChooser(), { allowGap: false });
+  }
+
   let pictureLead = 0;
   for (const [index, item] of activeItems.entries()) {
     if (item.kind === 'shot') {
@@ -637,7 +653,7 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
         const soundStart = narrationStart;
         let covered = 0;
         if (strict) {
-          covered = need - fill(need, item.lineIndexes, 'overflow', lineCandidateChooser(item.lineIndexes), { allowGap: true, reuseFreeRanges: true });
+          covered = need - fillByMatchingRule(need, item.lineIndexes, 'overflow', () => lineCandidateChooser(item.lineIndexes));
         }
         const soundEnd = speakLines(item.lineIndexes, soundStart);
         if (strict) {
@@ -678,10 +694,8 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
       }
       const soundEnd = speakLines(item.lineIndexes, narrationStart);
       if (remaining > 0 && !pictureLead) {
-        const uncovered = strict
-          ? fill(remaining, item.lineIndexes, 'overflow', lineCandidateChooser(item.lineIndexes), { allowGap: true, reuseFreeRanges: true })
-          : fill(remaining, item.lineIndexes, 'overflow',
-            !next && labelled ? endingChooser() : chooserFor(item.lineIndexes), { allowGap: false });
+        const uncovered = fillByMatchingRule(remaining, item.lineIndexes, 'overflow',
+          () => (!next && labelled ? endingChooser() : chooserFor(item.lineIndexes)));
         if (uncovered > 0) {
           recordLineGaps(item.lineIndexes, narrationStart, cursor, 'short_take', '本句合格候选也用尽了；');
           // 有缺口时画面停在缺口前，但声音照常读完；后面的画面从声音结束处继续，不能叠在下句声音上。
@@ -691,21 +705,17 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
     } else if (item.kind === 'vo') {
       pushSourceItem(item);
     } else if (item.kind === 'insert') {
-      const strict = strictLines(item.lineIndexes);
       const soundStart = cursor;
       const soundEnd = speakLines(item.lineIndexes, soundStart);
-      const remaining = strict
-        ? fill(lineDurationFrames(item.lineIndexes), item.lineIndexes, 'gap', lineCandidateChooser(item.lineIndexes), { allowGap: true, reuseFreeRanges: true })
-        : fill(lineDurationFrames(item.lineIndexes), item.lineIndexes, 'gap', chooserFor(item.lineIndexes), { allowGap: false });
+      const remaining = fillByMatchingRule(lineDurationFrames(item.lineIndexes), item.lineIndexes, 'gap',
+        () => chooserFor(item.lineIndexes));
       if (remaining > 0) recordLineGaps(item.lineIndexes, soundStart, cursor, 'no_candidate', '本句没有合格画面；');
       cursor = Math.max(cursor, soundEnd);
     } else {
-      const strict = strictLines(item.lineIndexes);
       const soundStart = cursor;
       const soundEnd = speakLines(item.lineIndexes, soundStart);
-      const remaining = strict
-        ? fill(lineDurationFrames(item.lineIndexes), item.lineIndexes, 'ending', lineCandidateChooser(item.lineIndexes), { allowGap: true, reuseFreeRanges: true })
-        : fill(lineDurationFrames(item.lineIndexes), item.lineIndexes, 'ending', endingChooser(), { allowGap: false });
+      const remaining = fillByMatchingRule(lineDurationFrames(item.lineIndexes), item.lineIndexes, 'ending',
+        () => endingChooser());
       if (remaining > 0) recordLineGaps(item.lineIndexes, soundStart, cursor, 'no_candidate', '本句没有合格画面；');
       cursor = Math.max(cursor, soundEnd);
     }

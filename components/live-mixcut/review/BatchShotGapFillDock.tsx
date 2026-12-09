@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { BatchOutputClipEditView } from '@/lib/live-mixcut/output-arrangement';
 import type { FormulaShotGap } from '@/lib/live-mixcut/formula/shot-gaps';
+import { formulaShotGapFillRequestKey } from '@/lib/live-mixcut/formula/shot-gap-keys';
 import { FINAL_EDIT_FPS } from '@/lib/media-core/render-contract';
 import { TrimEditor } from '@/components/mixcut/TrimEditor';
 import { LutVideoPlayer } from '../LutVideoPlayer';
@@ -141,8 +142,10 @@ export default function BatchShotGapFillDock({ projectId, batchId, view, gap, pl
     try {
       const saved = await onApply(view.planId, {
         type: 'apply_shot_gap', gapId: gap.gapId, assetId: asset.assetId,
-        // 稳定 requestKey：同一次补镜的重试不会产生第二段画面；缺口 id 也是这句话的稳定身份。
-        requestKey: `shot-gap:${gap.gapId}`,
+        // 请求标识带上这次应用的素材和区间：同一处缺口换素材/换区间重补是新的请求，
+        // 撤销后可以重新补；同一份素材和区间重复点击仍是同一个请求，不重复落库、不重复出片。
+        requestKey: formulaShotGapFillRequestKey({ gapId: gap.gapId, assetId: asset.assetId,
+          inUs, outUs: inUs + gapLengthUs, sound: 'mute' }),
         formulaMedia: {
           contentFingerprint: asset.contentFingerprint,
           inUs, outUs: inUs + gapLengthUs, protected: null,
