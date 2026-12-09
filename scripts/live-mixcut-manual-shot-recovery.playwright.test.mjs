@@ -1,11 +1,13 @@
-// 工单 08 页面验收：真实生产构建里造一条含两处缺口的草稿，从缺口块「补镜」进素材库、
+// 工单 08/09 页面验收：真实生产构建里造一条含两处缺口的草稿，从缺口块「补镜」进素材库、
 // 调入出点、「应用到本句」，保存后自动聚焦下一处；补齐最后一处后自动续做一次，
-// 刷新后从数据库读回两段人工取段。只替换上游模型服务，SQLite、调度、媒体和前端都是真实产物。
+// 刷新后从数据库读回两段人工取段。第一处缺口先用「导入素材」：坏媒体失败保留草稿，
+// 成功导入的新原片只加入本句，不新建批次绑定、不改冻结输入。
+// 只替换上游模型服务，SQLite、调度、媒体和前端都是真实产物。
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium, expect } from '@playwright/test';
-import { createProductionFixture, poll } from './live-mixcut-production-fixture.mjs';
+import { createProductionFixture, mediaCommand, poll } from './live-mixcut-production-fixture.mjs';
 import { packagedChromium } from './live-mixcut-playwright-runtime.mjs';
 
 const fixture = await createProductionFixture({ launcher: 'runtime-entry',
@@ -16,6 +18,7 @@ try {
   await fixture.start();
   fixture.controls.gapLineMatch = '缺口演示';
   const c = await fixture.prepareMixed({ productCode: 'GAP08', audioMode: 'narration', scriptRows: [
+    // 镜头数必须与画面分镜的编号个数一致，否则脚本表整行会被判错、无法确认导入。
     [81, '本地验收', 1, 6, 'G1', '缺口演示第一句没有画面\n缺口演示第二句也没有画面'],
     [82, '本地验收', 2, 6, 'VO1 G1', '坐得稳。\n轻松擦洗。'],
   ], copyCounts: [1, 1] });
@@ -62,7 +65,32 @@ try {
   const options = await page.getByTestId('shot-gap-asset').locator('option').allTextContents();
   const materialIndex = options.findIndex(text => text.includes('G1'));
   assert.ok(materialIndex >= 0, `素材库要列出可用原片：${options.join(' | ')}`);
-  await page.getByTestId('shot-gap-asset').selectOption({ index: materialIndex });
+
+  // 导入素材（工单 09）：坏媒体只提示可照做的原因，草稿、缺口位置和素材选择都不变。
+  const badMedia = path.join(fixture.root, '坏媒体.mp4');
+  fs.writeFileSync(badMedia, 'this is not a video container');
+  await page.getByTestId('shot-gap-import-input').setInputFiles(badMedia);
+  await expect(page.getByTestId('shot-gap-import-error')).toContainText('无法读取', { timeout: 60_000 });
+  await expect(page.getByTestId('shot-gap-fill-dock')).toContainText('第 1 句');
+  assert.deepEqual(await page.getByTestId('shot-gap-asset').locator('option').allTextContents(), options,
+    '导入失败不改变素材库选项');
+  const stillTwoGaps = await fixture.request(`${c.base}/outputs/${planId}/arrangement${c.q}`);
+  assert.equal(stillTwoGaps.shotGapCount, 2, '导入失败不改变缺口位置');
+  report.checks.push('导入坏媒体失败只提示原因，草稿、缺口与素材选择保持原样');
+
+  // 成功导入一份新原片：进入项目素材池，可预览、可调入出点。
+  const importedFile = path.join(fixture.root, 'X9_导入_靠包.mp4');
+  await mediaCommand(['-f', 'lavfi', '-i', 'testsrc2=s=360x480:r=25:d=4', '-c:v', 'libx264',
+    '-pix_fmt', 'yuv420p', importedFile]);
+  await page.getByTestId('shot-gap-import-input').setInputFiles(importedFile);
+  await expect(page.getByTestId('shot-gap-import-notice')).toContainText('已导入', { timeout: 120_000 });
+  const importedOptions = await page.getByTestId('shot-gap-asset').locator('option').allTextContents();
+  const importedIndex = importedOptions.findIndex(text => text.includes('X9_导入_靠包'));
+  assert.ok(importedIndex >= 0, `新原片要出现在素材库：${importedOptions.join(' | ')}`);
+  assert.equal(importedOptions.length, options.length + 1, '只新增这一份导入的原片');
+  await page.getByTestId('shot-gap-asset').selectOption({ index: importedIndex });
+  report.checks.push('缺口面板「导入素材」成功后新原片进入素材库可选');
+
   const trimSlider = page.getByRole('slider', { name: '移动截取选框' });
   await expect(trimSlider).toBeVisible({ timeout: 10_000 });
   await trimSlider.focus();
@@ -77,14 +105,20 @@ try {
   assert.equal(afterFirst.shotGaps[0].lineIndex, 1, '保存后剩下一处缺口（第 2 句）');
   const firstManual = afterFirst.clips.find(clip => clip.formulaSourceId && clip.timelineStartUs === state.arrangement.shotGaps[0].timelineStartUs);
   assert.ok(firstManual, '第一处补镜写入成片片段');
+  const importedAsset = afterFirst.poolAssets.find(asset => asset.displayName.includes('X9_导入_靠包'));
+  assert.ok(importedAsset, '导入的原片留在素材池里');
+  assert.equal(firstManual.assetId, importedAsset.assetId, '只有显式选中的导入原片加入本句');
   assert.ok(firstManual.sourceStartUs > 0, `调入出点后不能从原片开头取用：${firstManual.sourceStartUs}`);
   assert.equal(firstManual.timelineEndUs - firstManual.timelineStartUs,
     state.arrangement.shotGaps[0].timelineEndUs - state.arrangement.shotGaps[0].timelineStartUs, '等长放进缺口');
   await expect(page.getByTestId('shot-gap-fill-dock')).toContainText('第 2 句', { timeout: 30_000 });
-  report.checks.push('选片、调入出点、应用到本句；保存后自动聚焦下一处，取段等长入缺口');
+  report.checks.push('导入原片调入出点后应用到本句；保存后自动聚焦下一处，取段等长入缺口');
 
   // 补第二处：最后一处清零后返回成片预览，不再有待补镜提示。
-  await page.getByTestId('shot-gap-asset').selectOption({ index: materialIndex });
+  const optionsNow = await page.getByTestId('shot-gap-asset').locator('option').allTextContents();
+  const g1Index = optionsNow.findIndex(text => text.includes('G1'));
+  assert.ok(g1Index >= 0, `第二处仍可从素材库选片：${optionsNow.join(' | ')}`);
+  await page.getByTestId('shot-gap-asset').selectOption({ index: g1Index });
   await page.getByRole('button', { name: '应用到本句', exact: true }).click();
   const afterSecond = await poll(async () => {
     const arrangement = await fixture.request(`${c.base}/outputs/${planId}/arrangement${c.q}`);
