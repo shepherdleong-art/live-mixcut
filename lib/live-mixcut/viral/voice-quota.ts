@@ -1,0 +1,190 @@
+/**
+ * 口播名额与位置：按平台统计可用口播镜头、把素材文件夹换算成位置提示、
+ * 扣减旧稿占用，并按规矩为单条脚本预分配至多 1 个口播镜头。
+ *
+ * 纯计算：不读数据库、不调模型、不碰文件。写脚本计划、审脚本表补写、
+ * 单稿写文案和配镜四处都从这里取同一套口径，避免各自实现台词归一化、
+ * 位置分类或名额扣减。
+ *
+ * 名额口径是「平台 × 素材编号」：同一平台内一个素材编号只用 1 次；
+ * 标注为全平台或不限平台的口播镜头，由调用方按平台分别建池，因此在不同
+ * 平台各可用 1 次。本模块不做跨平台去重。
+ */
+
+import {
+  FORMULA_MATERIAL_FOLDER_IDS,
+  isFormulaMaterialFolder,
+  type FormulaMaterialFolder,
+} from '../formula/material-folders.ts';
+import { hasFormulaPlacement } from '../formula/material-placement.ts';
+import { naturalCompare, voiceLineText } from './common.ts';
+import type { ViralMaterialItem } from './material-catalog.ts';
+import { isViralPlatformUsable, type ViralPlatform } from './platforms.ts';
+
+/** 口播镜头的用途位置：适合开头 / 适合中段 / 适合结尾 / 位置不限。 */
+export type ViralVoicePlacement = 'opening' | 'middle' | 'ending' | 'any';
+
+/** 位置提示的中文标签；写脚本提示词和审脚本表共用。 */
+export function voicePlacementLabel(placement: ViralVoicePlacement): string {
+  switch (placement) {
+    case 'opening': return '适合开头';
+    case 'middle': return '适合中段';
+    case 'ending': return '适合结尾';
+    default: return '位置不限';
+  }
+}
+
+/** 过程验证类素材文件夹：卖点过程验证和体验过程验证都适合放正文中部。 */
+const MIDDLE_FOLDERS: ReadonlySet<FormulaMaterialFolder> = new Set([
+  'selling_process',
+  'experience_process',
+]);
+
+/**
+ * 素材文件夹 → 位置分类。
+ *
+ * 开头用途集合和结尾用途集合直接复用 `material-placement.ts` 的同一套语义；
+ * 过程验证类算中段；空或未分类位置不限。一个编号有多个文件夹时按
+ * 「开头 > 结尾 > 中段 > 不限」取，先命中的优先。
+ */
+export function voiceSlotPlacementOf(
+  folders: readonly FormulaMaterialFolder[] | null | undefined,
+): ViralVoicePlacement {
+  if (!folders?.length) return 'any';
+  if (hasFormulaPlacement(folders, 'opening')) return 'opening';
+  if (hasFormulaPlacement(folders, 'ending')) return 'ending';
+  if (folders.some(folder => MIDDLE_FOLDERS.has(folder))) return 'middle';
+  return 'any';
+}
+
+/** 台词归一化：NFKC + 小写 + 去掉空白、标点和符号，和配镜的口径一致。 */
+export function normalizeVoiceOverLine(text: string): string {
+  return String(text ?? '')
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[\s\p{P}\p{S}]/gu, '');
+}
+
+/** 一个平台名额：同一素材编号算 1 个额度，可以对应几份文件。 */
+export interface ViralVoiceSlot {
+  /** 素材编号。 */
+  code: string;
+  /** 口播台词；原样，不归一化。 */
+  line: string;
+  /** 素材文件夹换算出的位置提示。 */
+  placement: ViralVoicePlacement;
+  /** 同编号多份文件的素材文件夹并集。 */
+  folders: FormulaMaterialFolder[];
+}
+
+/** 同编号多份文件的文件夹并集，按词表顺序去重；认不出的旧值直接丢掉。 */
+function unionFolders(items: readonly ViralMaterialItem[]): FormulaMaterialFolder[] {
+  const selected = new Set<FormulaMaterialFolder>();
+  for (const item of items) {
+    for (const folder of item.folders ?? []) {
+      if (isFormulaMaterialFolder(folder)) selected.add(folder);
+    }
+  }
+  return FORMULA_MATERIAL_FOLDER_IDS.filter(folder => selected.has(folder));
+}
+
+/**
+ * 一个平台可用的口播名额池。
+ *
+ * 只认「确认为口播且能取到台词、平台标注允许当前平台」的素材；按素材编号
+ * 去重（同编号多份文件合并成 1 个名额并取文件夹并集），按编号自然排序，
+ * 同一输入永远得到同一个顺序。
+ */
+export function buildPlatformVoiceSlots(
+  materials: readonly ViralMaterialItem[],
+  platform: ViralPlatform,
+): ViralVoiceSlot[] {
+  const groups = new Map<string, ViralMaterialItem[]>();
+  for (const item of materials) {
+    if (!item.voiceOver || !isViralPlatformUsable(item.platforms, platform)) continue;
+    if (!voiceLineText(item)) continue;
+    const list = groups.get(item.logicalCode) ?? [];
+    list.push(item);
+    groups.set(item.logicalCode, list);
+  }
+  return [...groups.entries()]
+    .sort(([left], [right]) => naturalCompare(left, right))
+    .map(([code, items]) => {
+      // 同编号多份文件的台词应一致；不一致时按输入顺序取第一条，结果可复现。
+      const line = items.map(item => voiceLineText(item) ?? '').find(Boolean) ?? '';
+      const folders = unionFolders(items);
+      return { code, line, placement: voiceSlotPlacementOf(folders), folders };
+    });
+}
+
+/** 已经被占用的名额：优先按素材编号，缺编号时按台词。 */
+export interface ViralVoiceOccupation {
+  code?: string | null;
+  line?: string | null;
+}
+
+/**
+ * 扣减同平台未删除旧稿已占用的名额。
+ *
+ * 有素材编号记录时只按编号精确扣减，不拿台词去猜（手工改稿也可能换了编号）；
+ * 没有编号记录时按归一化台词扣减首个匹配的剩余名额。
+ */
+export function deductVoiceSlots(
+  slots: readonly ViralVoiceSlot[],
+  occupied: readonly ViralVoiceOccupation[],
+): ViralVoiceSlot[] {
+  const remaining = [...slots];
+  for (const item of occupied) {
+    if (item.code) {
+      const index = remaining.findIndex(slot => slot.code === item.code);
+      if (index >= 0) remaining.splice(index, 1);
+      continue;
+    }
+    const target = normalizeVoiceOverLine(item.line ?? '');
+    if (!target) continue;
+    const index = remaining.findIndex(slot => normalizeVoiceOverLine(slot.line) === target);
+    if (index >= 0) remaining.splice(index, 1);
+  }
+  return remaining;
+}
+
+/** 一条待预分配的脚本。 */
+export interface ViralVoiceCandidate {
+  /** 抖音专用模板：走路 3.3 的分配规则。 */
+  douyin: boolean;
+  /** 抖音主卖点；调用方可带上便于追溯，分配规则只看下面这句台词清单。 */
+  focusPointId?: string | null;
+  /**
+   * 卖点对照给出的、与本卖点匹配且实际原声与引用一致的口播台词。
+   * 中段口播只有出现在这里才承认（判断方式同写文案的 relatedDouyinVoiceLines）。
+   */
+  matchedVoiceLines?: readonly string[];
+}
+
+/**
+ * 逐条预分配口播名额：每条最多 1 个，领到就从剩余池移除；没有合适项返回 null。
+ *
+ * 非抖音模板按名额池顺序依次取第一个剩余名额。抖音模板的候选顺序是
+ * ①与本条主卖点匹配的中段口播 → ②开头类 → ③结尾类 → ④位置不限；
+ * 中段口播不硬塞给没对上主卖点的脚本，宁可不配。
+ */
+export function assignVoiceSlots(
+  slots: readonly ViralVoiceSlot[],
+  candidates: readonly ViralVoiceCandidate[],
+): Array<ViralVoiceSlot | null> {
+  const remaining = [...slots];
+  const take = (index: number): ViralVoiceSlot => remaining.splice(index, 1)[0]!;
+  return candidates.map(candidate => {
+    if (!candidate.douyin) return remaining.length ? take(0) : null;
+    const matched = new Set((candidate.matchedVoiceLines ?? [])
+      .map(normalizeVoiceOverLine).filter(Boolean));
+    const middle = remaining.findIndex(slot => slot.placement === 'middle'
+      && matched.has(normalizeVoiceOverLine(slot.line)));
+    if (middle >= 0) return take(middle);
+    const other = (['opening', 'ending', 'any'] as const)
+      .map(placement => remaining.findIndex(slot => slot.placement === placement))
+      .find(index => index >= 0);
+    return other === undefined ? null : take(other);
+  });
+}
+
