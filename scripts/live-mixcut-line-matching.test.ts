@@ -300,6 +300,17 @@ try {
     });
   assert.equal(failedSelection.status, 'needs_attention');
   assert.deepEqual(failedSelection.lineGaps?.map(gap => gap.status), ['match_failed', 'match_failed']);
+  // 进度里要能区分「匹配未完成（可重试）」和普通失败，并带按条重试入口。
+  const { createFormulaStageExecutor } = await import('../lib/live-mixcut/formula/stage-executor.ts');
+  const { runPendingOnce } = await import('../lib/live-mixcut/runner.ts');
+  const { getBatchWorkspace } = await import('../lib/live-mixcut/batch-workspace.ts');
+  await runPendingOnce({ db, workerId: 'matching-timeout-select', concurrency: 1,
+    executors: [createFormulaStageExecutor(async () => null)], log: () => {} });
+  const failedProgress = getBatchWorkspace(db, 'p', failedBatch.batchId).formulaGeneration!;
+  const failedItem = failedProgress.items.find(item => item.planId === failedRequest.outputs[0]!.planId)!;
+  assert.equal(failedItem.status, 'needs_attention');
+  assert.match(failedItem.detail, /匹配未完成（可重试）/);
+  assert.equal(failedItem.retryMatching, true, '进度带按条重试入口');
 
   const healthyModel = createModel(body => candidatesFor(body, [
     { match: '皮面纹理', candidates: [{ code: 'M24', score: 9, detail: '皮面纹理' }] },
