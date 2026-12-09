@@ -63,6 +63,7 @@ import {
 import {
   formulaBoundaryFromFacts, formulaLunaAsrReference, formulaLunaVoice, runFormulaLunaBoundary,
 } from './luna-boundary-orchestration.ts';
+import { formulaLunaSpeechTimestampIssue } from './luna-asr-evidence.ts';
 import {
   cacheableFormulaLunaStageFact,
   hasFormulaLunaStageCache, readFormulaLunaBindingDecisions, saveFormulaLunaBindingDecision,
@@ -111,6 +112,7 @@ function materialProfilePromptKey(source: FormulaMaterialSource): string {
 
 export interface FormulaMaterialNoteItem {
   automaticBoundary?: VideoEffectiveBoundary | null;
+  speechTimestampIssue?: string;
   bindingId: string; sourceName: string; logicalCode: string | null; excluded: boolean; available: boolean;
   /** 兼容字段：只有类型明确为口播时才是 true；unknown 表示仍需按实际观察判断。 */
   voiceOver: boolean;
@@ -552,6 +554,7 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
       excluded: Boolean(binding.excludedReason), available: binding.available,
       voiceOver,
       inScope: inFormulaAnalysisScope(), automaticBoundary,
+      speechTimestampIssue: formulaLunaSpeechTimestampIssue(lunaFacts, boundaryCache) ?? undefined,
       inputFingerprint, source, profile,
       stale: Boolean(profile && profile.inputFingerprint !== inputFingerprint),
       analysis: observation ? { id: observation.id, durationUs,

@@ -42,6 +42,11 @@ const CLAPPER_PHRASE_PARTS = ['start', 'cut', 'OK', '好的', '可以', '开始'
 const PUNCTUATION = /[\p{P}\p{S}\s]/u;
 const WORD_CHAR = /[\p{L}\p{N}]/u;
 
+export function isSourceSpeechCountdown(text: string): boolean {
+  const plain = normalizeSpeechText(text);
+  return COUNTDOWN.exec(plain)?.[0] === plain;
+}
+
 function isWordChar(char: string): boolean {
   return WORD_CHAR.test(char) && !PUNCTUATION.test(char);
 }

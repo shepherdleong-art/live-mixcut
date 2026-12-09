@@ -25,6 +25,7 @@ import {
   lunaFinalMethodIssue,
 } from '../../media-core/luna-boundary/final-method.ts';
 import { boundaryBindingInputMismatches } from './boundary-inputs.ts';
+import { formulaLunaSpeechTimestampIssue } from './luna-asr-evidence.ts';
 
 export interface FormulaMaterialAnalysis {
   id: string;
@@ -47,10 +48,11 @@ export interface FormulaMaterialAnalysis {
 }
 
 export interface FormulaMaterialAnalysisGap {
-  /** 还差分析的素材编号；按编号顺序。 */
+  /** 缺画面分析或有效片段的素材编号；按编号顺序。 */
   missingCodes: string[];
   /** 每个编号还差几段文件。 */
   missingByCode: Record<string, number>;
+  reasonsByCode: Record<string, string[]>;
   /** 还差几段，合计。 */
   missingSources: number;
 }
@@ -238,7 +240,7 @@ export function saveFormulaMaterialAnalysisBoundary(db: Database.Database, proje
 export const saveFormulaMaterialAnalysisReview = saveFormulaMaterialAnalysisBoundary;
 
 /**
- * 生成前检查：本批公式用到、但还没有画面分析的非口播素材。
+ * 生成前检查：本批公式用到、但还没有可用有效片段的素材。
  *
  * 只统计正式、可用的文件：预览/代理文件不算，副本丢失的也算不了。
  * 口径与生成一致——传进来的编号是这次真正要生成的脚本用到的编号。
@@ -276,6 +278,7 @@ export function formulaMaterialAnalysisGap(db: Database.Database, projectId: str
     ? readFormulaLunaBindingDecisions(db, collection.id, index.bindings.map(binding => binding.id))
     : new Map();
   const missingByCode: Record<string, number> = {};
+  const reasonsByCode: Record<string, string[]> = {};
   let missingSources = 0;
   for (const binding of index.bindings) {
     const code = binding.logicalCode;
@@ -284,6 +287,7 @@ export function formulaMaterialAnalysisGap(db: Database.Database, projectId: str
     if (manual.has(binding.assetId)) continue;
     const analysis = analysed.get(binding.contentFingerprint);
     const decision = bindingDecisions.get(binding.id);
+    const boundaryCache = caches.get(binding.contentFingerprint);
     if (decision?.facts.status === 'complete'
       && isCurrentLunaFinalMethod(decision.facts.cacheIdentity.method)
       && decision.contentFingerprint === binding.contentFingerprint) {
@@ -292,7 +296,7 @@ export function formulaMaterialAnalysisGap(db: Database.Database, projectId: str
         : currentVoice?.status === 'no' ? 'non_speech' : 'unknown';
       const expectedSource = formulaLunaVoice(currentVoice?.status ?? 'unknown',
         currentVoice?.source ?? 'unknown').source;
-      const asrReference = formulaLunaAsrReference(caches.get(binding.contentFingerprint));
+      const asrReference = formulaLunaAsrReference(boundaryCache);
       if (boundaryBindingInputMismatches(decision.facts, {
         speechType: expectedSpeechType,
         speechTypeSource: expectedSource,
@@ -303,27 +307,27 @@ export function formulaMaterialAnalysisGap(db: Database.Database, projectId: str
     }
     // A new versioned decision that is not complete must fail closed. Do not
     // replace it with the legacy local rule.
-    if (decision) {
-      missingByCode[code] = (missingByCode[code] ?? 0) + 1;
-      missingSources += 1;
-      continue;
-    }
     const storedBoundary = analysis?.analysis.boundary;
     // Historical visual and filming-command results remain readable for
     // browsing, but only a persisted Luna fact set satisfies the new flow.
     // Missing boundaries and legacy methods stay explicit gaps instead of
     // synthesizing another local one-second suggestion.
-    if (storedBoundary
+    if (!decision && storedBoundary
       && readStoredVideoBoundaryVersion(storedBoundary) === 'luna_boundary_facts'
       && isCurrentLunaFinalMethod(storedBoundary.automaticFacts?.cacheIdentity.method)
       && storedBoundary.automaticFacts?.cacheIdentity.contentFingerprint === binding.contentFingerprint
       && isFormulaAnalysisBoundaryComplete(analysis!.analysis)) continue;
     missingByCode[code] = (missingByCode[code] ?? 0) + 1;
     missingSources += 1;
+    const facts = decision?.facts ?? storedBoundary?.automaticFacts;
+    const reason = formulaLunaSpeechTimestampIssue(facts, boundaryCache)
+      ?? (analysis ? '尚无可用的有效片段' : '尚未分析画面');
+    (reasonsByCode[code] ??= []).push(reason);
   }
   return {
     missingCodes: Object.keys(missingByCode).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })),
     missingByCode,
+    reasonsByCode,
     missingSources,
   };
 }

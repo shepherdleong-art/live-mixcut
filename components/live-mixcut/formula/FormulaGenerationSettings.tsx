@@ -17,10 +17,20 @@ async function responseBody<T>(response: Response): Promise<T> {
   return body;
 }
 
-function summarizeMissingByCode(missingByCode: Record<string, number>, selectedCodes: ReadonlySet<string>) {
+function summarizeMissingByCode(
+  gap: Pick<FormulaSettingsView['materialAnalysis'], 'missingByCode' | 'reasonsByCode'> | undefined,
+  selectedCodes: ReadonlySet<string>,
+  fallback: string,
+) {
+  const missingByCode = gap?.missingByCode ?? {};
   const codes = [...selectedCodes].filter(code => (missingByCode[code] ?? 0) > 0)
     .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
-  return { sources: codes.reduce((count, code) => count + missingByCode[code], 0), codes };
+  const messages = codes.slice(0, 6).map(code => {
+    const reasons = [...new Set(gap?.reasonsByCode?.[code])];
+    return `${code} · ${reasons.length ? reasons.join('；') : fallback}`;
+  });
+  if (codes.length > 6) messages.push(`另有 ${codes.length - 6} 个素材编号待处理`);
+  return { sources: codes.reduce((count, code) => count + missingByCode[code], 0), summary: messages.join('；') };
 }
 
 export default function FormulaGenerationSettings({ projectId, batchId, inputRevision, pendingImport, disabled, onEdit, onGenerated, onInputChanged, onAdjustSelection, onOpenMaterial, selectionRevision = 0, viralDraft, onViralDraftSaved }: {
@@ -285,11 +295,10 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
       : music.mode === 'manual' && missingTracks ? '有已选音乐不在当前曲库，请重新选择或改为不加音乐。' : '';
   const invalidSettings = (!viralDraft && !view?.scriptsSessionId) || !selectedCount || invalidCopies || total > FORMULA_MAX_OUTPUTS || !!musicError || !!productionError || !!externalNarrationError;
   const selectedCodes = new Set(viralDraft ? [] : (view?.scripts ?? []).filter(row => selected.has(row.key)).flatMap(row => row.codes));
-  // 生成前检查：这次选中的脚本用到的素材必须都分析过画面。
-  const analysisMissing = summarizeMissingByCode(view?.materialAnalysis?.missingByCode ?? {}, selectedCodes);
+  const analysisMissing = summarizeMissingByCode(view?.materialAnalysis, selectedCodes, '缺少画面分析或有效片段');
   const analysisBlocked = analysisMissing.sources > 0;
   // 口播区间：声音方式为「原声＋配音」时缺了就拦；统一配音只把口播当画面用，不拦。
-  const speechMissing = summarizeMissingByCode(view?.voiceoverSpeech?.missingByCode ?? {}, selectedCodes);
+  const speechMissing = summarizeMissingByCode(view?.voiceoverSpeech, selectedCodes, '没有可用的口播原声区间');
   const speechBlocked = effectiveProduction.audio.mode === 'mixed' && speechMissing.sources > 0;
   // 逐条状态以即时勾选为准；读取完成前退回原有素材检查，不让按钮提前放行。
   const readyCount = readiness?.counts.ready ?? 0;
@@ -428,7 +437,9 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
               {script.scriptReasons.length ? <span className="ml-1 text-warn">{script.scriptReasons.join('；')}</span> : null}
             </p>
             {script.gaps.map(gap => <p key={`${script.key}:${gap.code}`} className="mt-1 text-ink-secondary">
-              {gap.code} · {gap.label}：{gap.reasons.join('；')}
+              {gap.code} · {gap.kind === 'speech_pending' && gap.reasons.length
+                ? gap.reasons.join('；')
+                : [gap.label, gap.reasons.join('；')].filter(Boolean).join('：')}
               {gap.assetIds.length > 0 && onOpenMaterial && <button type="button" className="ml-2 text-accent underline"
                 disabled={locked} onClick={() => onOpenMaterial(gap.assetIds[0]!, gap.code)}>
                 去处理这段素材
@@ -452,10 +463,8 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
           缺口段数按绑定计；同一段素材被多条脚本引用只算一次（当前 {readiness.missingSources} 段，影响 {readiness.affectedScripts} 条脚本）。
         </p>
       </div>}
-      {analysisBlocked && <p role="status" className="text-sm text-warn">还有 {analysisMissing.sources} 段素材没分析画面
-        （{analysisMissing.codes.slice(0, 6).join('、')}{analysisMissing.codes.length > 6 ? ' 等' : ''}），请先在第一步点「分析素材」，再回来生成。</p>}
-      {speechBlocked && <p role="status" className="text-sm text-warn">声音方式为「原声＋配音」时，还有 {speechMissing.sources} 段口播没有有效原声区间
-        （{speechMissing.codes.slice(0, 6).join('、')}{speechMissing.codes.length > 6 ? ' 等' : ''}），请先在第一步点「分析素材」；声音方式改为「统一配音」则不需要原声区间。</p>}
+      {analysisBlocked && <p role="status" className="text-sm text-warn">{analysisMissing.summary}。</p>}
+      {speechBlocked && <p role="status" className="text-sm text-warn">{speechMissing.summary}。</p>}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className="btn-primary" disabled={locked || invalidSettings || generateBlocked} onClick={() => void generate()}>{busy ? '处理中…' : '生成'}</button>
         {!viralDraft && <button type="button" className="btn-secondary" disabled={locked || invalidSettings} onClick={() => void save()}>保存生成设置</button>}

@@ -106,7 +106,7 @@ const LABELS: Record<FormulaMaterialGapKind, string> = {
   needs_evidence: '未能自动定好片段',
   invalid_boundary: '片段范围异常',
   voice_unconfirmed: '未确认是否口播',
-  speech_pending: '没识别到口播原声',
+  speech_pending: '口播原声待处理',
 };
 
 export function formulaMaterialGapLabel(kind: FormulaMaterialGapKind): string {
@@ -185,6 +185,7 @@ function classify(note: FormulaMaterialNoteItem, state: FormulaFrozenBoundary | 
     const summary = summarizeIncompleteBoundaryFacts(facts);
     if (note.voiceType === 'yes' && facts.route === 'speech_asr'
       && (facts.status === 'needs_evidence' || facts.asr.status === 'failed')) {
+      if (note.speechTimestampIssue) return { kind: 'speech_pending', reasons: [note.speechTimestampIssue] };
       return { kind: 'speech_pending', reasons: summary.length ? summary : ['没识别到口播原声，可重试或手动选片段'] };
     }
     const startResolved = facts.edges.start.status === 'resolved';

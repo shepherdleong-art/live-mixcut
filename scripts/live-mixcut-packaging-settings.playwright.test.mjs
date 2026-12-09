@@ -53,31 +53,36 @@ const templates = ['poster','journal','minimal','variety'].map((name, i) => ({ i
 let saved = null;
 let settingsReads = 0;
 const requests = [];
-// 两条脚本：s1 引用的 G1 缺画面分析和口播原声，s2 引用的 G2 齐备。
+// s1 的两段口播分别缺有效片段和可用台词，s2 的素材齐备。
 // 生成设置只能通过「只选可生成的 N 条」在本地缩小勾选（工单 06），
 // 因此需要一条可生成 + 一条有缺口，才能验证缺口提示随勾选即时更新。
 const scripts = [
-  { key: 's1', scriptNumber: '1', platform: '抖音', codes: ['G1'], bodyText: '测试文案', targetDurationSec: 10, shotCount: 1, source: { sheet: '脚本', row: 2 } },
+  { key: 's1', scriptNumber: '1', platform: '抖音', codes: ['M73', 'M54'], bodyText: '测试文案', targetDurationSec: 10, shotCount: 2, source: { sheet: '脚本', row: 2 } },
   { key: 's2', scriptNumber: '2', platform: '抖音', codes: ['G2'], bodyText: '第二条测试文案', targetDurationSec: 10, shotCount: 1, source: { sheet: '脚本', row: 3 } },
 ];
+const timestampReason = '原声时间戳超出画面时长';
+const countdownReason = '只识别到倒数，没有可用台词';
 const view = () => ({ inputRevision: 1, scriptsSessionId: 'scripts', scripts,
   hasPendingScripts: false, editable: true, stale: false, saved, tracks: [], productionOptions: { voices: [], templates, coverPresets: [] },
-  materialAnalysis: { missingByCode: { G1: 2 } }, voiceoverSpeech: { missingByCode: { G1: 1 } } });
+  materialAnalysis: { missingByCode: { M73: 1 }, reasonsByCode: { M73: [timestampReason] } },
+  voiceoverSpeech: { missingByCode: { M54: 1 }, reasonsByCode: { M54: [countdownReason] } } });
 const readiness = keys => {
   const chosen = keys.length ? keys : scripts.map(item => item.key);
   const entries = chosen.map(key => {
     const base = scripts.find(item => item.key === key);
-    const blocked = base.codes.includes('G1');
+    const blocked = key === 's1';
     return { key, scriptNumber: base.scriptNumber, platform: base.platform, state: blocked ? 'blocked' : 'ready',
-      gaps: blocked ? [{ code: 'G1', kind: 'analysis_pending', label: '缺画面分析', reasons: ['素材画面分析尚未完成'],
-        assetIds: ['asset-g1'], sourceNames: ['G1.mp4'] }] : [],
+      gaps: blocked ? [['M73', timestampReason], ['M54', countdownReason]].map(([code, reason]) => ({
+        code, kind: 'speech_pending', label: '口播原声待处理', reasons: [reason],
+        assetIds: [`asset-${code}`], sourceNames: [`${code}.mp4`],
+      })) : [],
       scriptReasons: [], copies: saved?.settings.selections.find(item => item.key === key)?.copies ?? 1 };
   });
   const ready = entries.filter(entry => entry.state === 'ready');
   return { inputRevision: 1, scriptsSessionId: 'scripts', editable: true, selectionSaved: Boolean(saved), selected: chosen, scripts: entries,
     counts: { selected: entries.length, selectedCopies: entries.reduce((total, entry) => total + entry.copies, 0),
       ready: ready.length, blocked: entries.length - ready.length },
-    missingSources: entries.some(entry => entry.state === 'blocked') ? 1 : 0,
+    missingSources: entries.some(entry => entry.state === 'blocked') ? 2 : 0,
     affectedScripts: entries.filter(entry => entry.state === 'blocked').length, globalIssues: [] };
 };
 const server = http.createServer(async (req, res) => {
@@ -155,10 +160,13 @@ try {
   await save.click();
   await expect(page.getByText('设置已保存，尚未开始制作。', { exact: true })).toBeVisible();
   assert.deepEqual(saved.settings.production.packaging, { mode: 'uniform', templateIds: ['overlay-minimal'] });
-  const analysisGap = page.getByText(/还有 2 段素材没分析画面/);
-  const speechGap = page.getByText(/声音方式为「原声＋配音」时，还有 1 段口播没有有效原声区间/);
+  const analysisGap = page.getByText(`M73 · ${timestampReason}。`, { exact: true });
+  const speechGap = page.getByText(`M54 · ${countdownReason}。`, { exact: true });
   await expect(analysisGap).toBeVisible();
   await expect(speechGap).toBeVisible();
+  const blockedScript = page.getByTestId('settings-blocked-script');
+  await expect(blockedScript.getByText(`M73 · ${timestampReason}`, { exact: true })).toBeVisible();
+  await expect(blockedScript.getByText(`M54 · ${countdownReason}`, { exact: true })).toBeVisible();
   const readsBeforeSelection = settingsReads;
   // 生成设置里没有逐条复选框：勾选只在审脚本表里改，这里的本地入口是
   // 「只选可生成的 N 条」（工单 06），它只缩小勾选、不重读已存设置。

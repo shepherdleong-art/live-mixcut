@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 import type { SpeechTranscription, SpeechTranscriptionAdapter } from '../../media-core/adapters/alignment.ts';
 import type { VideoBoundarySpeechContext } from '../../media-core/adapters/video-analysis.ts';
 import type { SchedulingWord } from '../scheduling/types.ts';
-import { cleanSourceSpeech, cleanedSourceSpeechRange, type CleanedSourceSpeech } from '../source-speech-clean.ts';
+import { cleanSourceSpeech, cleanedSourceSpeechRange, isSourceSpeechCountdown, type CleanedSourceSpeech } from '../source-speech-clean.ts';
 import { readFormulaInputs } from './import-store.ts';
 import { captureFormulaSpeechService } from './speech-provider.ts';
 import { readFormulaManualSpeech } from './manual-speech.ts';
@@ -184,6 +184,8 @@ export interface FormulaVoiceSpeechGap {
   missingByCode: Record<string, number>;
   missingBindingIds: string[];
   missingSources: number;
+  reasonsByBindingId: Record<string, string>;
+  reasonsByCode: Record<string, string[]>;
 }
 
 /**
@@ -207,6 +209,9 @@ export function formulaVoiceoverSpeechGap(db: Database.Database, projectId: stri
     .map(item => item.contentFingerprint));
   const missingByCode: Record<string, number> = {};
   const missingBindingIds: string[] = [];
+  const reasonsByBindingId: Record<string, string> = {};
+  const reasonsByCode: Record<string, string[]> = {};
+  let previousCaches: Map<string, FormulaSourceSpeechCache> | undefined;
   const voices = readFormulaEffectiveMaterialVoices(db, projectId, batchId);
   const collection = getFormulaCollection(db, projectId, batchId);
   const references = collection
@@ -225,13 +230,26 @@ export function formulaVoiceoverSpeechGap(db: Database.Database, projectId: stri
     const hasRange = entry && entry.status === 'transcribed' && entry.words.length > 0
       && formulaSpeechCacheRange(entry, voice.plannedLine) !== null;
     if (hasRange) continue;
+    // 旧识别可解释缺口，是否有可用区间仍以当前识别或已保存的原声引用为准。
+    const evidence = entry ?? (previousCaches ??= listFormulaBoundarySpeechCaches(db, projectId)).get(voice.contentFingerprint);
+    let reason = '没有可用的口播原声区间';
+    if (evidence?.status === 'transcribed' && evidence.words.length
+      && cleanSourceSpeech({ text: evidence.text, words: evidence.words, plannedLine: voice.plannedLine }).removedAll) {
+      reason = isSourceSpeechCountdown(evidence.text)
+        ? '只识别到倒数，没有可用台词'
+        : '只识别到倒数或拍摄口令，没有可用台词';
+    }
     missingByCode[code] = (missingByCode[code] ?? 0) + 1;
     missingBindingIds.push(voice.bindingId);
+    reasonsByBindingId[voice.bindingId] = reason;
+    (reasonsByCode[code] ??= []).push(reason);
   }
   return {
     missingCodes: Object.keys(missingByCode).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })),
     missingByCode,
     missingBindingIds,
     missingSources: missingBindingIds.length,
+    reasonsByBindingId,
+    reasonsByCode,
   };
 }

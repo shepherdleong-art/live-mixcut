@@ -25,7 +25,7 @@ export interface FormulaSettingsView {
   viralConfirmed: boolean;
   saved: FormulaSavedSettings | null; tracks: BatchBgmTrackView[];
   productionOptions: FormulaProductionOptions;
-  /** 还没分析画面的素材（按编号），生成入口据此提示。 */
+  /** 缺画面分析或有效片段的素材（按编号）。 */
   materialAnalysis: FormulaMaterialAnalysisGap;
   /** 原声＋配音模式还缺口播原声区间的素材（按编号）。 */
   voiceoverSpeech: FormulaVoiceSpeechGap;

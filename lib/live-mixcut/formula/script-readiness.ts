@@ -98,8 +98,8 @@ export function readFormulaScriptReadiness(db: Database.Database, projectId: str
   const selectedScripts = review.scripts.filter(script => chosen.has(script.key));
   const codes = [...new Set(selectedScripts.flatMap(script => script.codes))];
   const readiness = readFormulaMaterialReadiness(db, projectId, batchId, codes);
-  const missingSpeech = new Set(mode === 'mixed'
-    ? formulaVoiceoverSpeechGap(db, projectId, batchId, codes).missingBindingIds : []);
+  const missingSpeech = new Map(Object.entries(mode === 'mixed'
+    ? formulaVoiceoverSpeechGap(db, projectId, batchId, codes).reasonsByBindingId : {}));
   const byCode = new Map<string, Array<FormulaMaterialReadinessBinding & { assetId: string }>>();
   for (const asset of readiness.assets) {
     for (const binding of asset.bindings) {
@@ -138,8 +138,9 @@ export function readFormulaScriptReadiness(db: Database.Database, projectId: str
       for (const binding of reported) missingBindings.add(binding.bindingId);
       const kind = reported[0]!.kind === 'ready' ? 'speech_pending' : reported[0]!.kind;
       const reasons = new Set(reported.flatMap(binding => binding.reasons));
-      if (reported.some(binding => missingSpeech.has(binding.bindingId))) {
-        reasons.add('声音方式为「原声＋配音」时，口播需要可用原声区间');
+      for (const binding of reported) {
+        const speechReason = missingSpeech.get(binding.bindingId);
+        if (speechReason) reasons.add(speechReason);
       }
       gaps.push({ code, kind, label: formulaMaterialGapLabel(kind), reasons: [...reasons],
         assetIds: [...new Set(reported.map(binding => binding.assetId))],
