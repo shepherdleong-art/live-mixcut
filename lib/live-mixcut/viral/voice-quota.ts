@@ -1,10 +1,12 @@
 /**
- * 口播名额与位置：按平台统计可用口播镜头、把素材文件夹换算成位置提示、
- * 扣减旧稿占用，并按规矩为单条脚本预分配至多 1 个口播镜头。
+ * 口播名额与位置：把素材文件夹换算成位置提示、按平台建口播名额池、扣减旧稿占用，
+ * 并按规矩为单条脚本预分配至多 1 个口播镜头。
  *
- * 纯计算：不读数据库、不调模型、不碰文件。写脚本计划、审脚本表补写、
- * 单稿写文案和配镜四处都从这里取同一套口径，避免各自实现台词归一化、
- * 位置分类或名额扣减。
+ * 纯计算：不读数据库、不调模型、不碰文件。写脚本计划、审脚本表补写和单稿写文案
+ * 三处都从这里取同一套口径（台词归一化、位置分类、名额扣减、卖点匹配）。
+ * 配镜只借这里的「平台 × 素材编号」键（`voiceQuotaKey`）和台词归一化
+ * （`normalizeVoiceOverLine`）：配镜的占用按已排成片实时扣减，不走本模块的名额池，
+ * 也不做预分配。
  *
  * 名额口径是「平台 × 素材编号」：同一平台内一个素材编号只用 1 次；
  * 标注为全平台或不限平台的口播镜头，由调用方按平台分别建池，因此在不同
@@ -34,6 +36,15 @@ export function voicePlacementLabel(placement: ViralVoicePlacement): string {
   }
 }
 
+/**
+ * 位置分类的优先级：开头 > 结尾 > 中段 > 不限。
+ * 同一个编号有多个素材文件夹、或同一句口播有多份素材时取最靠前的一种；
+ * 单稿写文案的逐句位置映射也复用这张表，不再各写一份顺序。
+ */
+export const VOICE_PLACEMENT_PRIORITY: Readonly<Record<ViralVoicePlacement, number>> = {
+  opening: 0, ending: 1, middle: 2, any: 3,
+};
+
 /** 过程验证类素材文件夹：卖点过程验证和体验过程验证都适合放正文中部。 */
 const MIDDLE_FOLDERS: ReadonlySet<FormulaMaterialFolder> = new Set([
   'selling_process',
@@ -45,16 +56,21 @@ const MIDDLE_FOLDERS: ReadonlySet<FormulaMaterialFolder> = new Set([
  *
  * 开头用途集合和结尾用途集合直接复用 `material-placement.ts` 的同一套语义；
  * 过程验证类算中段；空或未分类位置不限。一个编号有多个文件夹时按
- * 「开头 > 结尾 > 中段 > 不限」取，先命中的优先。
+ * `VOICE_PLACEMENT_PRIORITY` 取最靠前的一种。
  */
 export function voiceSlotPlacementOf(
   folders: readonly FormulaMaterialFolder[] | null | undefined,
 ): ViralVoicePlacement {
   if (!folders?.length) return 'any';
-  if (hasFormulaPlacement(folders, 'opening')) return 'opening';
-  if (hasFormulaPlacement(folders, 'ending')) return 'ending';
-  if (folders.some(folder => MIDDLE_FOLDERS.has(folder))) return 'middle';
-  return 'any';
+  const matched: ViralVoicePlacement[] = [];
+  if (hasFormulaPlacement(folders, 'opening')) matched.push('opening');
+  if (hasFormulaPlacement(folders, 'ending')) matched.push('ending');
+  if (folders.some(folder => MIDDLE_FOLDERS.has(folder))) matched.push('middle');
+  return matched.reduce<ViralVoicePlacement>(
+    (best, placement) => VOICE_PLACEMENT_PRIORITY[placement] < VOICE_PLACEMENT_PRIORITY[best]
+      ? placement : best,
+    'any',
+  );
 }
 
 /** 台词归一化：NFKC + 小写 + 去掉空白、标点和符号，和配镜的口径一致。 */
@@ -65,7 +81,20 @@ export function normalizeVoiceOverLine(text: string): string {
     .replace(/[\s\p{P}\p{S}]/gu, '');
 }
 
-/** 一个平台名额：同一素材编号算 1 个额度，可以对应几份文件。 */
+/**
+ * 口播占用的键：「平台 × 素材编号」。
+ *
+ * 同一平台内一个素材编号算 1 个名额；配镜的实时占用计数和本模块的名额池
+ * 共用这一个键口径，避免两边各写一份拼键方式。
+ */
+export function voiceQuotaKey(platform: ViralPlatform, code: string): string {
+  return `${platform}#${code}`;
+}
+
+/**
+ * 一个平台名额：同一素材编号算 1 个额度，可以对应几份文件。
+ * 注意它是名额池里的一个平台名额，不是配镜输出里按行记录的镜头槽位。
+ */
 export interface ViralVoiceSlot {
   /** 素材编号。 */
   code: string;
@@ -210,7 +239,10 @@ export function relatedDouyinVoiceLines(lines: readonly string[], materials: rea
 
 /** 一条待预分配的脚本。 */
 export interface ViralVoiceCandidate {
-  /** 抖音专用模板：走路 3.3 的分配规则。 */
+  /**
+   * 抖音专用模板：中段类口播只配给与本条主卖点对上的脚本，
+   * 其余按开头类、结尾类、位置不限的口播依次分配。
+   */
   douyin: boolean;
   /** 抖音主卖点；调用方可带上便于追溯，分配规则只看下面这句台词清单。 */
   focusPointId?: string | null;

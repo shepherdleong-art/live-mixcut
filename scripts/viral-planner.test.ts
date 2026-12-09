@@ -948,4 +948,60 @@ const flags = (film: ViralPlannedFilm): ViralPlannerFlag[] => film.slots.flatMap
   assert.equal(result.report.flagCounts.red, 0, '随机数据充足时不应该出现放宽查重等红色标记');
 }
 
+// ---------- 6.7 勾选脚本的全部份次先处理：未勾选旧稿抢不走第 2 份的名额 ----------
+
+{
+  const voText = '勾选的脚本两份都要用这句口播。';
+  // 同一句台词有两个可用素材编号，同平台各算 1 个名额。
+  const materials = [
+    voMaterial('VO1', voText, ['抖音']),
+    voMaterial('VO2', voText, ['抖音']),
+    material('G1'),
+  ];
+  const scripts = [
+    script('old', '抖音', [line(0, voText, { paragraph: 'hook', isVoiceOver: true })]),
+    script('picked', '抖音', [line(0, voText, { paragraph: 'hook', isVoiceOver: true })], 2),
+  ];
+  const rankings = [ranking('old', [[0, [['G1', 10]]]]), ranking('picked', [[0, []]])];
+  const result = planned({ materials, scripts, rankings, priorityScriptIds: ['picked'] });
+  assert.deepEqual(result.films.map(film => film.id), ['old-1', 'picked-1', 'picked-2'],
+    '输出仍按原文案序号与份次稳定排序');
+  const [oldFilm, pickedFirst, pickedSecond] = result.films;
+  assert.deepEqual(codes(pickedFirst!), ['VO1'], '勾选脚本第 1 份拿到口播');
+  assert.deepEqual(codes(pickedSecond!), ['VO2'], '勾选脚本第 2 份在未勾选旧稿之前拿到剩下的口播');
+  assert.equal(pickedSecond!.slots[0]!.kind, 'vo');
+  assert.equal(oldFilm!.slots[0]!.kind, 'shot', '未勾选的旧稿降级成普通镜头');
+  assert.equal(oldFilm!.formula, 'G1', '降级后的编号公式里没有口播编号');
+  assert.ok(oldFilm!.slots[0]!.flags.some(flag => flag.level === 'yellow'
+    && flag.text.includes('口播名额已用完')), '降级要写明口播名额已用完');
+}
+
+// 未勾选旧稿自己出 2 份时，也不能拿到勾选脚本需要的那两个口播编号。
+{
+  const voText = '勾选脚本要独占这句口播。';
+  const materials = [
+    voMaterial('VO1', voText, ['抖音']),
+    voMaterial('VO2', voText, ['抖音']),
+    material('G1'),
+    material('G2'),
+  ];
+  const scripts = [
+    script('old', '抖音', [line(0, voText, { paragraph: 'hook', isVoiceOver: true })], 2),
+    script('picked', '抖音', [line(0, voText, { paragraph: 'hook', isVoiceOver: true })], 2),
+  ];
+  const rankings = [
+    ranking('old', [[0, [['G1', 10], ['G2', 9]]]]),
+    ranking('picked', [[0, []]]),
+  ];
+  const result = planned({ materials, scripts, rankings, priorityScriptIds: ['picked'] });
+  const byId = new Map(result.films.map(film => [film.id, film]));
+  assert.equal(byId.get('picked-1')!.slots[0]!.code, 'VO1', '勾选脚本第 1 份拿 VO1');
+  assert.equal(byId.get('picked-2')!.slots[0]!.code, 'VO2', '勾选脚本第 2 份拿 VO2');
+  for (const id of ['old-1', 'old-2']) {
+    const film = byId.get(id)!;
+    assert.equal(film.slots[0]!.kind, 'shot', `${id} 只能拿到非口播镜头`);
+    assert.ok(!film.formula.includes('VO'), `${id} 不能拿到勾选脚本需要的那两个口播编号`);
+  }
+}
+
 console.log('viral-planner: 一批一份、三份轮转、查重上限、贴合门槛、平台、口播名额、降级、开场、同片不重复、结尾、插补镜、少出、手动换镜头、勾选优先、文案检查、随机硬规矩通过');

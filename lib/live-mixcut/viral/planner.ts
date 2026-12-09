@@ -19,9 +19,10 @@
  * - 首镜在够贴且满足硬条件的候选里优先开头用途，最后一行优先结尾用途；
  *   全景展示、全景体验仍是结尾适配事实，但不能越过结尾用途偏好；
  * - 用途只是软偏好，没有匹配时沿用原 chain、放宽和兜底；
- * - 勾选的脚本（priorityScriptIds）在每份次轮次里先处理，输出再按原文案序号
- *   与份次稳定排序，保证脚本表序号映射不受勾选顺序影响；
- * - 按份次轮转处理，排不满规矩的份少出并写明原因。
+ * - 勾选的脚本（priorityScriptIds）先处理完全部份次，再按份次轮转处理其余脚本，
+ *   未勾选旧稿绝不会抢走勾选脚本的口播名额；输出再按原文案序号与份次稳定排序，
+ *   保证脚本表序号映射不受勾选顺序影响；
+ * - 排不满规矩的份少出并写明原因。
  */
 import {
   estimateSeconds, naturalCompare, platformVoiceLines, round1, usableSecondsOf, voiceLineText,
@@ -34,6 +35,7 @@ import {
   formulaPlacementTier, hasFormulaPlacement, type FormulaMaterialPlacement,
 } from '../formula/material-placement.ts';
 import { checkViralCopyLine } from './copy-check.ts';
+import { normalizeVoiceOverLine, voiceQuotaKey } from './voice-quota.ts';
 import {
   VIRAL_DEFAULT_CAP,
   VIRAL_DEFAULT_MIN_FIT_PCT,
@@ -63,16 +65,6 @@ import type {
 } from './planner-types.ts';
 
 export const VIRAL_PLANNER_VERSION = 'viral-planner/4' as const;
-
-/** 口播名额的键：平台 × 素材编号。同编号多份文件只算 1 个名额。 */
-const voiceQuotaKey = (platform: ViralPlatform, code: string): string => `${platform}#${code}`;
-
-/** 口播台词比对：去掉空白、标点和符号，只比实际说了什么。 */
-const normalizeVoiceOverText = (value: string): string =>
-  String(value ?? '')
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[\s\p{P}\p{S}]/gu, '');
 
 /** 去重后的一组素材（同一编号可能有几份文件）。 */
 interface ShotGroup {
@@ -239,11 +231,11 @@ function buildRankings(
 
 /** 口播原句和统一原声引用（或旧快照台词）按去标点的文本比。 */
 function groupHasVoiceOverLine(group: ShotGroup, phrase: string): boolean {
-  const target = normalizeVoiceOverText(phrase);
+  const target = normalizeVoiceOverLine(phrase);
   if (!target) return false;
   return group.items.some(item => {
     const line = voiceLineText(item);
-    return line !== null && normalizeVoiceOverText(line) === target;
+    return line !== null && normalizeVoiceOverLine(line) === target;
   });
 }
 
@@ -264,26 +256,26 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
   const declaredVoLines = input.voLines ?? [];
   const voNoteByLine = new Map<string, string>();
   for (const note of input.voNotes ?? []) {
-    const key = normalizeVoiceOverText(note.line);
+    const key = normalizeVoiceOverLine(note.line);
     if (key && note.text.trim()) voNoteByLine.set(key, note.text.trim());
   }
 
   /** 这一行是不是逐字写着某句口播台词；是的话返回台词原句。 */
   const resolveVoiceOverLine = (line: ViralCopyLine, voPhrases: readonly string[]): string | null => {
-    const normalizedLine = normalizeVoiceOverText(line.text);
+    const normalizedLine = normalizeVoiceOverLine(line.text);
     if (!normalizedLine) return null;
     const explicit = line.voIndex !== null && line.voIndex !== undefined ? declaredVoLines[line.voIndex] : undefined;
     if (line.isVoiceOver) {
       const contained = voPhrases
-        .filter(phrase => normalizedLine.includes(normalizeVoiceOverText(phrase)))
-        .sort((left, right) => normalizeVoiceOverText(right).length - normalizeVoiceOverText(left).length)[0];
+        .filter(phrase => normalizedLine.includes(normalizeVoiceOverLine(phrase)))
+        .sort((left, right) => normalizeVoiceOverLine(right).length - normalizeVoiceOverLine(left).length)[0];
       return contained ?? explicit ?? line.text;
     }
     // 没标口播但整行和某句台词逐字一样，也按口播处理（文案是逐字写着的）。
-    return voPhrases.find(phrase => normalizeVoiceOverText(phrase) === normalizedLine) ?? null;
+    return voPhrases.find(phrase => normalizeVoiceOverLine(phrase) === normalizedLine) ?? null;
   };
   const noteForLine = (phrase: string | null): string | null =>
-    phrase ? voNoteByLine.get(normalizeVoiceOverText(phrase)) ?? null : null;
+    phrase ? voNoteByLine.get(normalizeVoiceOverLine(phrase)) ?? null : null;
 
   const usage = new Map<string, number>();
   /** 口播名额占用：键是「平台#素材编号」，只在同一平台内扣减，跨平台各自独立。 */
@@ -326,11 +318,14 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
   const scriptCount = input.scripts.length;
   const maxCopies = Math.max(0, ...input.scripts.map(item => Math.max(0, Math.floor(item.copies))));
 
-  // 勾选的脚本排到前面：未勾选旧稿不会先抢走口播名额。每份次轮次内都按这个顺序处理。
+  // 勾选的脚本先处理完全部份次：未勾选旧稿绝不会先抢走勾选脚本的口播名额。
+  // 其余脚本再按份次轮转（每轮按原文案序号），让每一份先消费不同镜头。
   const indexById = new Map<string, number>();
   input.scripts.forEach((item, index) => {
     if (!indexById.has(item.id)) indexById.set(item.id, index);
   });
+  const copiesOf = (scriptIndex: number): number =>
+    Math.max(0, Math.floor(input.scripts[scriptIndex]!.copies));
   const queued = new Set<number>();
   const priorityIndexes: number[] = [];
   for (const id of input.priorityScriptIds ?? []) {
@@ -339,29 +334,32 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
     queued.add(index);
     priorityIndexes.push(index);
   }
-  const processOrder = [
-    ...priorityIndexes,
-    ...input.scripts.map((_, index) => index).filter(index => !queued.has(index)),
-  ];
-
+  const processOrder: Array<{ scriptIndex: number; copy: number }> = [];
+  for (const scriptIndex of priorityIndexes) {
+    for (let copy = 1; copy <= copiesOf(scriptIndex); copy += 1) processOrder.push({ scriptIndex, copy });
+  }
   for (let copy = 1; copy <= maxCopies; copy += 1) {
-    for (const scriptIndex of processOrder) {
-      const scriptItem = input.scripts[scriptIndex]!;
-      if (Math.max(0, Math.floor(scriptItem.copies)) < copy) continue;
-      const plannedFilm = planOneFilm(scriptItem, scriptIndex, copy);
-      if (plannedFilm && 'film' in plannedFilm) {
-        films.push(plannedFilm.film);
-        done.push({ scriptId: plannedFilm.film.scriptId, nonVo: plannedFilm.nonVo });
-        const opening = plannedFilm.film.slots[0]!;
-        for (const slot of plannedFilm.film.slots) {
-          markUsed(slot.code);
-          if (slot.kind === 'vo') markVoUsed(plannedFilm.film.platform, slot.code);
-        }
-        if (opening.kind === 'vo') voOpeningsOf(plannedFilm.film.platform).add(opening.code);
-        else openings.add(opening.code);
-      } else if (plannedFilm) {
-        skippedEntries.push({ scriptIndex, copy, skip: { scriptId: scriptItem.id, copy, ...plannedFilm } });
+    input.scripts.forEach((_, scriptIndex) => {
+      if (queued.has(scriptIndex) || copiesOf(scriptIndex) < copy) return;
+      processOrder.push({ scriptIndex, copy });
+    });
+  }
+
+  for (const { scriptIndex, copy } of processOrder) {
+    const scriptItem = input.scripts[scriptIndex]!;
+    const plannedFilm = planOneFilm(scriptItem, scriptIndex, copy);
+    if (plannedFilm && 'film' in plannedFilm) {
+      films.push(plannedFilm.film);
+      done.push({ scriptId: plannedFilm.film.scriptId, nonVo: plannedFilm.nonVo });
+      const opening = plannedFilm.film.slots[0]!;
+      for (const slot of plannedFilm.film.slots) {
+        markUsed(slot.code);
+        if (slot.kind === 'vo') markVoUsed(plannedFilm.film.platform, slot.code);
       }
+      if (opening.kind === 'vo') voOpeningsOf(plannedFilm.film.platform).add(opening.code);
+      else openings.add(opening.code);
+    } else if (plannedFilm) {
+      skippedEntries.push({ scriptIndex, copy, skip: { scriptId: scriptItem.id, copy, ...plannedFilm } });
     }
   }
 
