@@ -20,11 +20,13 @@ import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
 import type { AnalysisPermitPool } from '../formula/analysis-concurrency.ts';
+import type { FormulaMaterialFolder } from '../formula/material-folders.ts';
 import type { ViralCopyLine, ViralMaterialItem, ViralPlatform } from './planner-types.ts';
 import { platformVoiceLines, voiceLineText } from './common.ts';
 import { isDouyinTemplateCode, isViralPlatformUsable } from './platforms.ts';
 import { assignViralCopyFocus, copyPointsForPlatform } from './copy-focus.ts';
 import {
+  VOICE_PLACEMENT_PRIORITY,
   voicePlacementLabel,
   voiceSlotPlacementOf,
   type ViralVoicePlacement,
@@ -795,11 +797,6 @@ function voicePlacementGuideOf(placement: ViralVoicePlacement): string {
   }
 }
 
-/** 位置分类的优先级：开头 > 结尾 > 中段 > 不限，同一句有多个素材时取最靠前的。 */
-const PLACEMENT_PRIORITY: Readonly<Record<ViralVoicePlacement, number>> = {
-  opening: 0, ending: 1, middle: 2, any: 3,
-};
-
 /**
  * 每句已知口播台词的位置分类，键是判重用的归一化台词。
  * 显式预分配的那一句以分配结果为准。
@@ -813,7 +810,7 @@ function voicePlacementByLine(
     const key = normalizeCompare(line);
     if (!key) return;
     const current = byLine.get(key);
-    if (current === undefined || PLACEMENT_PRIORITY[placement] < PLACEMENT_PRIORITY[current]) {
+    if (current === undefined || VOICE_PLACEMENT_PRIORITY[placement] < VOICE_PLACEMENT_PRIORITY[current]) {
       byLine.set(key, placement);
     }
   };
@@ -923,6 +920,20 @@ function voiceSlotOf(text: string, code: string, assignment: ViralVoiceSlot | nu
   return normalizeCompare(text) === normalizeCompare(assignment.line) ? assignment : null;
 }
 
+/**
+ * 这一句口播的素材文件夹与位置提示：有显式预分配名额时以名额为准，
+ * 没预分配时退回素材自身的文件夹。文件夹只是位置偏好，不是硬位置锁。
+ */
+function voicePlacementOfItem(
+  text: string,
+  item: ViralMaterialItem,
+  assignment: ViralVoiceSlot | null,
+): { folders: FormulaMaterialFolder[]; placement: ViralVoicePlacement } {
+  const slot = voiceSlotOf(text, item.logicalCode, assignment);
+  const folders = slot ? [...slot.folders] : [...(item.folders ?? [])];
+  return { folders, placement: slot ? slot.placement : voiceSlotPlacementOf(folders) };
+}
+
 /** 口播清单：带上素材文件夹和位置提示，让模型知道这句适合放哪一段。 */
 function voiceOverList(materials: readonly ViralMaterialItem[], allowedLines: readonly string[],
   assignment: ViralVoiceSlot | null): Array<Record<string, unknown>> {
@@ -935,9 +946,7 @@ function voiceOverList(materials: readonly ViralMaterialItem[], allowedLines: re
     const key = `${item.assetId}#${item.logicalCode}#${source}#${text}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    const slot = voiceSlotOf(text, item.logicalCode, assignment);
-    const folders = slot ? [...slot.folders] : [...(item.folders ?? [])];
-    const placement = slot ? slot.placement : voiceSlotPlacementOf(folders);
+    const { folders, placement } = voicePlacementOfItem(text, item, assignment);
     lines.push({
       index: lines.length + 1,
       logicalCode: item.logicalCode,

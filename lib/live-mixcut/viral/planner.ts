@@ -35,6 +35,7 @@ import {
   formulaPlacementTier, hasFormulaPlacement, type FormulaMaterialPlacement,
 } from '../formula/material-placement.ts';
 import { checkViralCopyLine } from './copy-check.ts';
+import { normalizeVoiceOverLine, voiceQuotaKey } from './voice-quota.ts';
 import {
   VIRAL_DEFAULT_CAP,
   VIRAL_DEFAULT_MIN_FIT_PCT,
@@ -64,16 +65,6 @@ import type {
 } from './planner-types.ts';
 
 export const VIRAL_PLANNER_VERSION = 'viral-planner/4' as const;
-
-/** 口播名额的键：平台 × 素材编号。同编号多份文件只算 1 个名额。 */
-const voiceQuotaKey = (platform: ViralPlatform, code: string): string => `${platform}#${code}`;
-
-/** 口播台词比对：去掉空白、标点和符号，只比实际说了什么。 */
-const normalizeVoiceOverText = (value: string): string =>
-  String(value ?? '')
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[\s\p{P}\p{S}]/gu, '');
 
 /** 去重后的一组素材（同一编号可能有几份文件）。 */
 interface ShotGroup {
@@ -240,11 +231,11 @@ function buildRankings(
 
 /** 口播原句和统一原声引用（或旧快照台词）按去标点的文本比。 */
 function groupHasVoiceOverLine(group: ShotGroup, phrase: string): boolean {
-  const target = normalizeVoiceOverText(phrase);
+  const target = normalizeVoiceOverLine(phrase);
   if (!target) return false;
   return group.items.some(item => {
     const line = voiceLineText(item);
-    return line !== null && normalizeVoiceOverText(line) === target;
+    return line !== null && normalizeVoiceOverLine(line) === target;
   });
 }
 
@@ -265,26 +256,26 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
   const declaredVoLines = input.voLines ?? [];
   const voNoteByLine = new Map<string, string>();
   for (const note of input.voNotes ?? []) {
-    const key = normalizeVoiceOverText(note.line);
+    const key = normalizeVoiceOverLine(note.line);
     if (key && note.text.trim()) voNoteByLine.set(key, note.text.trim());
   }
 
   /** 这一行是不是逐字写着某句口播台词；是的话返回台词原句。 */
   const resolveVoiceOverLine = (line: ViralCopyLine, voPhrases: readonly string[]): string | null => {
-    const normalizedLine = normalizeVoiceOverText(line.text);
+    const normalizedLine = normalizeVoiceOverLine(line.text);
     if (!normalizedLine) return null;
     const explicit = line.voIndex !== null && line.voIndex !== undefined ? declaredVoLines[line.voIndex] : undefined;
     if (line.isVoiceOver) {
       const contained = voPhrases
-        .filter(phrase => normalizedLine.includes(normalizeVoiceOverText(phrase)))
-        .sort((left, right) => normalizeVoiceOverText(right).length - normalizeVoiceOverText(left).length)[0];
+        .filter(phrase => normalizedLine.includes(normalizeVoiceOverLine(phrase)))
+        .sort((left, right) => normalizeVoiceOverLine(right).length - normalizeVoiceOverLine(left).length)[0];
       return contained ?? explicit ?? line.text;
     }
     // 没标口播但整行和某句台词逐字一样，也按口播处理（文案是逐字写着的）。
-    return voPhrases.find(phrase => normalizeVoiceOverText(phrase) === normalizedLine) ?? null;
+    return voPhrases.find(phrase => normalizeVoiceOverLine(phrase) === normalizedLine) ?? null;
   };
   const noteForLine = (phrase: string | null): string | null =>
-    phrase ? voNoteByLine.get(normalizeVoiceOverText(phrase)) ?? null : null;
+    phrase ? voNoteByLine.get(normalizeVoiceOverLine(phrase)) ?? null : null;
 
   const usage = new Map<string, number>();
   /** 口播名额占用：键是「平台#素材编号」，只在同一平台内扣减，跨平台各自独立。 */
