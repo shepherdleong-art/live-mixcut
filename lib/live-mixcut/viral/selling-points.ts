@@ -19,6 +19,7 @@ import { VIRAL_EXTRACT_TILES_PER_CALL } from './extract-estimate.ts';
 import {
   createViralExtractLimiter,
   mapWithViralExtractRetry,
+  runViralExtractRetry,
   viralExtractErrorInfo,
   type ViralExtractConcurrencyOptions,
   type ViralExtractRetryOptions,
@@ -41,8 +42,10 @@ const TILE_PLAN_VERSION = 'viral-detail-tile-plan/1';
 /** 运行租约：界面轮询靠它发现应用被强杀后遗留的「运行中」。 */
 const RUN_LEASE_MS = 90_000;
 const HEARTBEAT_MS = 15_000;
-/** 卖点整理最多重试一次（参考 creative studio 的做法）。 */
+/** 内容或结构不合格时最多整理三次；可恢复供应商错误由提取重试器另行退避。 */
 const ORGANIZE_MAX_ATTEMPTS = 3;
+const ORGANIZE_BATCH_THRESHOLD = 25;
+const ORGANIZE_BATCH_SIZE = 20;
 
 export interface ViralSellingPointModelIdentity {
   id: string;
@@ -974,7 +977,7 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
     const organized = await organizeFacts(model, facts, signal, (call: number) => {
       counts.modelCalls += call;
       updateRun();
-    }, productContext);
+    }, productContext, limiter, retryOptions);
     for (const [index, point] of eligible.entries()) {
       const factId = facts[index]!.id;
       const groupIndex = organized.findIndex(group => group.factIds.includes(factId));
@@ -1154,16 +1157,91 @@ function repairOrganized(organized: ViralOrganizedPoint[], facts: ViralPointFact
   return validateOrganized(repaired, facts, productContext) ? null : repaired;
 }
 
+function splitFactsIntoBatches(facts: ViralPointFact[], batchCount: number): ViralPointFact[][] {
+  const count = Math.max(1, Math.min(facts.length, Math.floor(batchCount)));
+  const baseSize = Math.floor(facts.length / count);
+  const remainder = facts.length % count;
+  const batches: ViralPointFact[][] = [];
+  let offset = 0;
+  for (let index = 0; index < count; index += 1) {
+    const size = baseSize + (index < remainder ? 1 : 0);
+    batches.push(facts.slice(offset, offset + size));
+    offset += size;
+  }
+  return batches;
+}
+
+function isOrganizeOutputLimited(error: unknown): boolean {
+  const info = viralExtractErrorInfo(error);
+  return info.providerError?.category === 'reasoning_only'
+    || info.providerError?.category === 'output_truncated';
+}
+
+function organizeOutputLimitedFailure(error: unknown): BatchDomainError {
+  const info = viralExtractErrorInfo(error);
+  return new BatchDomainError('invalid_input',
+    `卖点整理分批后仍输出受限：${info.message}。已停止整理，未发布卖点库`);
+}
+
+async function organizeFactsInBatches(model: ViralSellingPointVisionModel, facts: ViralPointFact[],
+  signal: AbortSignal, onCall: (delta: number) => void, productContext: string,
+  limiter: ReturnType<typeof createViralExtractLimiter>, retryOptions: ViralExtractRetryOptions,
+  batchCount = Math.ceil(facts.length / ORGANIZE_BATCH_SIZE)): Promise<ViralOrganizedPoint[]> {
+  const batches = splitFactsIntoBatches(facts, batchCount);
+  const merged: ViralOrganizedPoint[] = [];
+  for (const batch of batches) {
+    signal.throwIfAborted();
+    let organized: ViralOrganizedPoint[];
+    try {
+      organized = await organizeFactSet(model, batch, signal, onCall, productContext, limiter, retryOptions);
+    } catch (error) {
+      if (isOrganizeOutputLimited(error)) {
+        throw organizeOutputLimitedFailure(error);
+      }
+      throw error;
+    }
+    merged.push(...organized);
+  }
+  const problem = validateOrganized(merged, facts, productContext);
+  if (!problem) return merged;
+  const repaired = repairOrganized(merged, facts, productContext);
+  if (repaired) return repaired;
+  throw new BatchDomainError('invalid_input', `分批卖点整理未通过检查：${problem}`);
+}
+
 async function organizeFacts(model: ViralSellingPointVisionModel, facts: ViralPointFact[],
-  signal: AbortSignal, onCall: (delta: number) => void, productContext = ''): Promise<ViralOrganizedPoint[]> {
+  signal: AbortSignal, onCall: (delta: number) => void, productContext: string,
+  limiter: ReturnType<typeof createViralExtractLimiter>, retryOptions: ViralExtractRetryOptions):
+  Promise<ViralOrganizedPoint[]> {
+  if (facts.length > ORGANIZE_BATCH_THRESHOLD) {
+    return organizeFactsInBatches(model, facts, signal, onCall, productContext, limiter, retryOptions);
+  }
+  try {
+    return await organizeFactSet(model, facts, signal, onCall, productContext, limiter, retryOptions);
+  } catch (error) {
+    if (!isOrganizeOutputLimited(error)) throw error;
+    if (facts.length <= 1) throw organizeOutputLimitedFailure(error);
+    return organizeFactsInBatches(model, facts, signal, onCall, productContext, limiter, retryOptions, 2);
+  }
+}
+
+async function organizeFactSet(model: ViralSellingPointVisionModel, facts: ViralPointFact[],
+  signal: AbortSignal, onCall: (delta: number) => void, productContext: string,
+  limiter: ReturnType<typeof createViralExtractLimiter>, retryOptions: ViralExtractRetryOptions):
+  Promise<ViralOrganizedPoint[]> {
   let feedback: string | undefined;
   let lastError = '卖点整理没有通过检查';
   let lastOrganized: ViralOrganizedPoint[] | null = null;
   for (let attempt = 1; attempt <= ORGANIZE_MAX_ATTEMPTS; attempt += 1) {
     signal.throwIfAborted();
     try {
-      const organized = await model.organize({ facts, signal, ...(feedback ? { feedback } : {}) });
-      onCall(1);
+      const organized = await runViralExtractRetry(limiter, retryOptions, signal, async () => {
+        try {
+          return await model.organize({ facts, signal, ...(feedback ? { feedback } : {}) });
+        } finally {
+          onCall(1);
+        }
+      });
       lastOrganized = organized;
       const problem = validateOrganized(organized, facts, productContext);
       if (!problem) return organized;
@@ -1172,12 +1250,8 @@ async function organizeFacts(model: ViralSellingPointVisionModel, facts: ViralPo
         + '不要写图片里看到但事实里没有的参数；请保留已正确归属的事实，只修复问题；返回完整结果，所有事实编号恰好出现一次。';
     } catch (error) {
       if (signal.aborted) throw error;
-      onCall(1);
       const info = viralExtractErrorInfo(error, signal);
-      // 鉴权、额度、审核、模型不存在或未知异常都终止；只有目录/结构类可恢复错误才回喂重试。
-      if (error instanceof BatchDomainError || !info.providerError?.retryable) throw info.error;
-      lastError = info.message;
-      feedback = `上次整理没有返回可用结果（${info.message}）。请按 sellingPoints:[{title,detail,factIds:["F1","F2"]}] 返回完整结果。`;
+      throw info.error;
     }
   }
   // 三次都不合格时保留模型分组、把越界详解换回事实句：宁可详解朴素，也不让 30 次看图调用白跑。
