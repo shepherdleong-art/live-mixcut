@@ -24,6 +24,10 @@ import { platformVoiceLines, voiceLineText } from './common.ts';
 import { isDouyinTemplateCode, isViralPlatformUsable } from './platforms.ts';
 import { assignViralCopyFocus, copyPointsForPlatform } from './copy-focus.ts';
 import { splitBatchScriptSentences } from '../script-sentences.ts';
+import {
+  normalizeProviderError,
+  type ProviderErrorCategory,
+} from '../../script-providers/error-diagnostics.ts';
 
 // ---------------------------------------------------------------------------
 // 常量与类型
@@ -980,8 +984,47 @@ function buildStylePrompt(template: ViralCopyTemplateInput, douyin: boolean): Re
   };
 }
 
-function describeModelFailure(model: TextJsonModel): string {
-  return `AI 写文案调用失败（${model.name} · ${model.model}），请检查模型配置后重试`;
+const MODEL_FAILURE_REASONS: Record<ProviderErrorCategory, string> = {
+  company_gateway_rejected: '上游网关拒绝请求，可能为通道瞬时异常或参数不被接受（400001）',
+  rate_limited: '上游限流或并发超限',
+  quota_exceeded: '上游额度不足',
+  timeout: '上游请求超时',
+  server_error: '上游服务暂时不可用',
+  network_error: '连接上游服务失败',
+  auth_failed: '上游鉴权失败',
+  content_rejected: '上游内容审核拒绝',
+  model_not_found: '模型不存在或上游没有可用通道',
+  context_length_exceeded: '上下文长度超限',
+  image_limit_exceeded: '单次请求图片超过模型上限',
+  image_input_failed: '图片读取失败或图片格式、大小不受支持',
+  unsupported_parameter: '请求参数或参数值不受支持',
+  reasoning_only: '模型只返回了推理内容，正文为空',
+  output_truncated: '模型输出达到最大 Token 上限被截断',
+  empty_response: '上游返回了空响应',
+  invalid_json: '上游返回了无效 JSON',
+  cancelled: '脚本生成已取消',
+  unknown: '上游未提供可安全识别的原因',
+};
+
+const NETWORK_RETRY_CATEGORIES = new Set<ProviderErrorCategory>([
+  'company_gateway_rejected',
+  'rate_limited',
+  'timeout',
+  'server_error',
+  'network_error',
+]);
+
+const DRAFT_REFETCH_CATEGORIES = new Set<ProviderErrorCategory>([
+  'empty_response',
+  'invalid_json',
+]);
+
+export function describeViralModelFailure(
+  model: Pick<TextJsonModel, 'name' | 'model'>,
+  error: unknown,
+): string {
+  const category = normalizeProviderError(error).category;
+  return `AI 写文案调用失败（${model.name} · ${model.model}）：${MODEL_FAILURE_REASONS[category]}`;
 }
 
 const DEFAULT_NETWORK_RETRY_DELAYS_MS = [800, 2_000] as const;
@@ -1011,15 +1054,12 @@ function singleFlightFor(deps: ViralCopyDeps): <T>(key: string, task: () => Prom
   };
 }
 
-function isRetryableModelError(error: unknown): boolean {
-  const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
-  return /HTTP\s*429|error\s*429|Too Many Requests|rate[_ ]?limit|限流|并发.{0,20}(?:上限|超限)|\b5\d\d\b|HTTP\s*5\d\d|服务繁忙|暂时不可用|overloaded|timeout|timed out|超时|ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket hang up/i
-    .test(message);
+function isNetworkRetryableModelError(error: unknown): boolean {
+  return NETWORK_RETRY_CATEGORIES.has(normalizeProviderError(error).category);
 }
 
-function isEmptyDraftReplyError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error);
-  return /空响应|空回复|empty response|no content|无效响应 JSON|无法解析/.test(message);
+function isDraftRefetchableModelError(error: unknown): boolean {
+  return DRAFT_REFETCH_CATEGORIES.has(normalizeProviderError(error).category);
 }
 
 class CopyRequestRunner {
@@ -1059,7 +1099,10 @@ class CopyRequestRunner {
         return value;
       } catch (error) {
         this.deps.signal.throwIfAborted();
-        if (!isRetryableModelError(error) || attempt >= this.retryDelays.length) throw error;
+        const diagnostic = normalizeProviderError(error);
+        if (!isNetworkRetryableModelError(diagnostic) || attempt >= this.retryDelays.length) {
+          throw diagnostic;
+        }
         this.deps.onConcurrencySignal?.('throttle');
         const base = Math.max(0, Math.floor(Number(this.retryDelays[attempt]) || 0));
         const jitter = Math.max(0.1, Math.min(2, Number(this.deps.jitter?.() ?? (0.5 + Math.random())) || 1));
@@ -1378,10 +1421,10 @@ export async function writeViralCopy(source: ViralCopyInput, deps: ViralCopyDeps
     } catch (error) {
       if (error instanceof ViralCopyError) throw error;
       deps.signal.throwIfAborted();
-      if (isEmptyDraftReplyError(error)) {
+      if (isDraftRefetchableModelError(error)) {
         reply = null;
       } else {
-        throw new ViralCopyError('model_failed', describeModelFailure(deps.model), runner.localCount);
+        throw new ViralCopyError('model_failed', describeViralModelFailure(deps.model, error), runner.localCount);
       }
     }
     const parsed = parseDraft(reply, whitelist.length);
@@ -1413,7 +1456,7 @@ export async function writeViralCopy(source: ViralCopyInput, deps: ViralCopyDeps
         if (error instanceof ViralCopyError) throw error;
         deps.signal.throwIfAborted();
         throw new ViralCopyError('model_failed',
-          `${describeModelFailure(deps.model)}；局部修补请求重试后仍失败`, runner.localCount);
+          describeViralModelFailure(deps.model, error), runner.localCount);
       }
       if (repairDraft) {
         const next = toSegments(repairDraft.segments, whitelist.map(point => point.id));

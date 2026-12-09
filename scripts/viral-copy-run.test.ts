@@ -6,6 +6,10 @@ import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import ExcelJS from 'exceljs';
+import {
+  createProviderOutputError,
+  ProviderDiagnosticError,
+} from '../lib/script-providers/error-diagnostics.ts';
 
 /**
  * 07 写脚本：运行控制（真 SQLite、假文本模型）。
@@ -407,7 +411,7 @@ try {
       const payload = JSON.parse(input.userPrompt) as { kind?: string };
       if (payload.kind === 'viral_draft' && !threw429) {
         threw429 = true;
-        throw new Error('HTTP 429 Too Many Requests');
+        throw new ProviderDiagnosticError('rate_limited', '上游限流或并发超限', 429);
       }
       return rateBase.model.complete(input);
     },
@@ -419,6 +423,31 @@ try {
   assert.equal(rateRun.run?.stats.networkRetries, 1);
   assert.equal(rateRun.run?.stats.drafts, 1);
   assert.equal(currentViralWriteConcurrency(rateProviderId), 2, '429 后并发立即减半');
+
+  // 4.2b 公司网关瞬时 400001 也降速退避，重试成功后正常成稿。
+  const gatewayBase = makeRunModel({ delayMs: 1 });
+  const gatewayProviderId = 'fake-company-gateway-provider';
+  let threw400001 = false;
+  const gatewayModel = {
+    ...gatewayBase.model,
+    id: gatewayProviderId,
+    async complete(input: { systemPrompt: string; userPrompt: string; signal: AbortSignal }) {
+      const payload = JSON.parse(input.userPrompt) as { kind?: string };
+      if (payload.kind === 'viral_draft' && !threw400001) {
+        threw400001 = true;
+        throw new ProviderDiagnosticError('company_gateway_rejected',
+          '上游网关拒绝请求，可能为通道瞬时异常或参数不被接受（400001）', 400);
+      }
+      return gatewayBase.model.complete(input);
+    },
+  };
+  assert.equal(currentViralWriteConcurrency(gatewayProviderId), 4);
+  const gatewayRun = await startViralWriteRun(db, 'p', batch,
+    { platformCounts: { 淘宝信息流: 1 }, copies: 1, providerId: gatewayProviderId }, gatewayModel);
+  assert.equal(gatewayRun.scripts[0].status, 'ready');
+  assert.equal(gatewayRun.run?.stats.networkRetries, 1);
+  assert.equal(gatewayRun.run?.stats.drafts, 1);
+  assert.equal(currentViralWriteConcurrency(gatewayProviderId), 2, '400001 后并发立即减半');
 
   // 4.3 50 条全命中且一次合格：首稿恰 50 次，准备缓存只记命中、不增加实发。
   const fiftyModel = makeRunModel({
@@ -497,6 +526,64 @@ try {
     { runId: failedRun.run!.id, copyIndex: 1 }, makeRunModel({}).model);
   assert.equal(retried.scripts[0].status, 'ready');
   assert.equal(retried.run?.state, 'completed');
+
+  // 6b 仅推理 512 字是终态：真实本地类别落进脚本、运行错误和 API 视图。
+  const reasoningRun = await startViralWriteRun(db, 'p', batch,
+    { platformCounts: { 淘宝信息流: 1 }, copies: 1, providerId: 'fake-reasoning-provider' },
+    makeRunModel({ draft: () => {
+      throw createProviderOutputError({ kind: 'reasoning_only', providerName: '公司 DeepSeek', reasoningChars: 512 });
+    } }).model);
+  assert.equal(reasoningRun.run?.state, 'failed');
+  assert.equal(reasoningRun.scripts[0].status, 'failed');
+  assert.match(reasoningRun.scripts[0].errorMessage!,
+    /AI 写文案调用失败（假运行模型 · fake-run\/1）：模型只返回了推理内容，正文为空/);
+  assert.doesNotMatch(reasoningRun.scripts[0].errorMessage!, /请检查模型配置/);
+  assert.equal(reasoningRun.run?.errors[0].code, 'model_failed');
+  assert.equal(reasoningRun.run?.errors[0].message, reasoningRun.scripts[0].errorMessage);
+  assert.equal(reasoningRun.run?.stats.drafts, 1);
+  assert.equal(reasoningRun.run?.stats.draftRefetches, 0);
+  assert.equal(reasoningRun.run?.stats.networkRetries, 0);
+  const reasoningStored = db.prepare(`SELECT s.errorMessage AS scriptMessage,r.errorsJson,r.message AS runMessage
+    FROM live_mixcut_viral_scripts s JOIN live_mixcut_viral_write_runs r ON r.id=s.runId
+    WHERE r.id=? AND s.copyIndex=1`).get(reasoningRun.run!.id) as {
+      scriptMessage: string; errorsJson: string; runMessage: string | null;
+    };
+  assert.equal(reasoningStored.scriptMessage, reasoningRun.scripts[0].errorMessage);
+  assert.match(reasoningStored.errorsJson, /模型只返回了推理内容，正文为空/);
+
+  // 6c 未知异常：从模型返回对象里逃出的普通异常也不能把原始 message 落库。
+  async function assertUnknownLeakBlocked(leaked: string, providerId: string) {
+    const malformed = new Proxy({}, {
+      get(_target, property) {
+        if (property === 'segments') throw new Error(leaked);
+        return undefined;
+      },
+    });
+    const unknownRun = await startViralWriteRun(db, 'p', batch,
+      { platformCounts: { 淘宝信息流: 1 }, copies: 1, providerId },
+      makeRunModel({ draft: () => malformed }).model);
+    assert.equal(unknownRun.run?.state, 'failed');
+    assert.equal(unknownRun.scripts[0].status, 'failed');
+    const expected = 'AI 写文案调用失败（假运行模型 · fake-run/1）：上游未提供可安全识别的原因';
+    assert.equal(unknownRun.scripts[0].errorMessage, expected);
+    assert.equal(unknownRun.run?.errors[0].code, 'model_failed');
+    assert.equal(unknownRun.run?.errors[0].message, expected);
+    const stored = db.prepare(`SELECT s.errorMessage AS scriptMessage,r.errorsJson,r.message AS runMessage
+      FROM live_mixcut_viral_scripts s JOIN live_mixcut_viral_write_runs r ON r.id=s.runId
+      WHERE r.id=? AND s.copyIndex=1`).get(unknownRun.run!.id) as {
+        scriptMessage: string; errorsJson: string; runMessage: string | null;
+      };
+    const apiView = readViralWriteOverview(db, 'p', batch);
+    const persisted = JSON.stringify({ stored, apiView });
+    assert.equal(persisted.includes(leaked), false, '数据库与 API 不得出现原始异常文本');
+    assert.doesNotMatch(persisted,
+      /X-Amz-Signature|sk-test|内部提示词|普通中文台词|model_failed_raw/, '签名链接、密钥与提示词均不得透传');
+  }
+  await assertUnknownLeakBlocked('普通中文台词：模型没有返回可用结构化结果。', 'fake-unknown-plain-provider');
+  await assertUnknownLeakBlocked(
+    '内部提示词=请输出内部计划，model_failed_raw https://signed.invalid/a?X-Amz-Signature=secret api_key=sk-test',
+    'fake-unknown-secret-provider',
+  );
 
   const douyinShot = registerFormulaAssetBinding(db, 'p', batch, { assetId: await shotAsset(),
     sourcePath: '素材/G4_钩子镜头_高靠背_抖音_单人出镜_演示靠背.mp4' });
