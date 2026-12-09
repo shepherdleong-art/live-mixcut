@@ -306,16 +306,16 @@ const flags = (film: ViralPlannedFilm): ViralPlannerFlag[] => film.slots.flatMap
   assert.equal(filmOf(result.films, 'A-3').slots[0].score, null);
   assert.deepEqual(result.films.map(film => film.slots[0].code), ['VO1', 'VO2', 'VO4'], '开场口播文件不重复');
 
-  // 抖音只有两个版本：第 3 份排不满规矩，少出并写明原因。
+  // 抖音只有两个版本：第 3 份降级成普通配音行；连非口播镜头都没有时才少出。
   const limited = planned({
     materials: [voMaterial('VO1', voText, ['抖音']), voMaterial('VO2', voText, ['抖音']), voMaterial('VO3', voText, ['小红书'])],
     scripts,
     rankings,
   });
-  assert.equal(limited.films.length, 2, '口播版本不够就少出');
+  assert.equal(limited.films.length, 2, '口播版本不够且没有非口播镜头可换，仍少出');
   assert.equal(limited.skipped.length, 1);
   assert.equal(limited.skipped[0].copy, 3);
-  assert.ok(limited.skipped[0].reason.includes('口播'), '写明是口播文件不够');
+  assert.ok(!limited.skipped[0].reason.includes('口播'), '降级后真正的缺口是非口播镜头，不能报误导性的口播错误');
 }
 
 {
@@ -326,6 +326,162 @@ const flags = (film: ViralPlannedFilm): ViralPlannerFlag[] => film.slots.flatMap
     rankings: [ranking('A', [[0, [['P1', 10]]]]), ranking('B', [[0, []]])],
   });
   assert.deepEqual(result.films.map(codes), [['P1'], ['VO1']], '配音文案和其他平台台词相同时仍用本平台画面');
+}
+
+// ---------- 6.1 口播名额按「平台 × 素材编号」独立计数：跨平台各用 1 次，不误报开场重复 ----------
+
+{
+  const voText = '这句口播标了全平台，两个平台各能用一次。';
+  const materials = [voMaterial('VO1', voText), material('G1'), material('G2')];
+  const scripts = [
+    script('A', '抖音', [line(0, voText, { paragraph: 'hook', isVoiceOver: true })]),
+    script('B', '小红书', [line(0, voText, { paragraph: 'hook', isVoiceOver: true })]),
+  ];
+  const rankings = [ranking('A', [[0, [['G1', 10]]]]), ranking('B', [[0, [['G2', 10]]]])];
+  const result = planned({ materials, scripts, rankings });
+  assert.deepEqual(result.films.map(codes), [['VO1'], ['VO1']],
+    '同一个全平台口播编号在抖音和小红书各用 1 次，不互相占名额');
+  assert.deepEqual(result.films.map(film => film.platform), ['抖音', '小红书']);
+  assert.ok(result.films.every(film => film.slots[0]!.kind === 'vo'));
+  assert.deepEqual(result.skipped, [], '跨平台复用同一个全平台口播不算超额');
+  for (const film of result.films) assert.deepEqual(flags(film), [], '跨平台同时当首行不报开场重复');
+  assert.deepEqual(result.report.flagCounts, { red: 0, yellow: 0, gray: 0 });
+}
+
+// ---------- 6.1b 手动指定/固定位置的口播占用与开场重复也按平台判断 ----------
+
+{
+  const voText = '手动指定也要按平台判断占用。';
+  const materials = [voMaterial('VO1', voText), material('G1')];
+  const rankings = [ranking('A', [[0, []]]), ranking('B', [[0, []]]), ranking('C', [[0, []]])];
+  const crossPlatform = planned({
+    materials,
+    scripts: [
+      script('A', '抖音', [line(0, voText, { paragraph: 'hook', isVoiceOver: true })]),
+      script('B', '小红书', [line(0, voText, { paragraph: 'hook', isVoiceOver: true })]),
+    ],
+    rankings,
+    fixedPicks: [{ scriptId: 'B', copy: 1, lineIndex: 0, code: 'VO1' }],
+  });
+  assert.deepEqual(codes(filmOf(crossPlatform.films, 'B-1')), ['VO1'], '跨平台固定沿用同一个全平台口播是合法的');
+  assert.deepEqual(flags(filmOf(crossPlatform.films, 'B-1')), [], '跨平台不误报口播占用和开场重复');
+
+  const samePlatform = planned({
+    materials,
+    scripts: [
+      script('A', '抖音', [line(0, voText, { paragraph: 'hook', isVoiceOver: true })]),
+      script('C', '抖音', [line(0, voText, { paragraph: 'hook', isVoiceOver: true })]),
+    ],
+    rankings,
+    fixedPicks: [{ scriptId: 'C', copy: 1, lineIndex: 0, code: 'VO1' }],
+  });
+  const fixedSamePlatform = filmOf(samePlatform.films, 'C-1').slots[0]!;
+  assert.ok(fixedSamePlatform.flags.some(flag => flag.level === 'red' && flag.kind === 'dup'
+    && flag.text.includes('这个平台的别的成片')), '同平台重复占用同一个口播文件要标红');
+  assert.ok(fixedSamePlatform.flags.some(flag => flag.level === 'red' && flag.kind === 'dup'
+    && flag.text.includes('开场镜头和这个平台的别的成片重复')), '同平台口播开场重复要标红');
+}
+
+// ---------- 6.2 同平台名额用完后，后续同台词行降级成普通非口播行，不少出也不报错 ----------
+
+{
+  const voText = '这句口播在同平台只能用一次。';
+  const materials = [voMaterial('VO1', voText, ['抖音']), material('G1'), material('G2')];
+  const scripts = [
+    script('A', '抖音', [line(0, '看这个靠背。'), line(1, voText, { paragraph: 'hook', isVoiceOver: true })]),
+    script('B', '抖音', [line(0, '看这个座包。'), line(1, voText, { paragraph: 'hook', isVoiceOver: true })]),
+  ];
+  const rankings = [
+    ranking('A', [[0, [['G1', 10]]], [1, []]]),
+    ranking('B', [[0, [['G2', 10]]], [1, []]]),
+  ];
+  const result = planned({ materials, scripts, rankings });
+  assert.deepEqual(result.skipped, [], '同平台口播名额用完不再少出，整批照常排出来');
+  const [first, second] = result.films;
+  assert.deepEqual(codes(first!), ['G1', 'VO1'], '第 1 条用掉这个平台的口播名额');
+  assert.deepEqual(codes(second!), ['G2', 'G1'], '第 2 条降级成普通非口播镜头');
+  assert.equal(second!.slots[1]!.kind, 'shot', '降级行的槽位类型是普通镜头');
+  assert.equal(second!.formula, 'G2 G1');
+  assert.ok(!second!.formula.includes('VO1'), '降级的编号公式里不能出现该口播编号');
+  const degrade = second!.slots[1]!.flags.find(flag => flag.level === 'yellow' && flag.text.includes('口播台词'));
+  assert.ok(degrade, '降级要推一条黄标');
+  assert.equal(degrade!.kind, 'rule');
+  assert.equal(degrade!.text,
+    '第 2 行口播台词「这句口播在同平台只能用一次。」：这个平台的口播名额已用完，已改为普通配音与非口播镜头');
+  assert.equal(result.report.flagCounts.red, 0, '降级只标黄，不产生红标');
+}
+
+// ---------- 6.3 同编号多份文件只算 1 个名额 ----------
+
+{
+  const voText = '同编号两份文件也只算一个名额。';
+  const duplicated = voMaterial('VO1', voText, ['抖音']);
+  const materials = [
+    { ...duplicated, assetId: 'asset-VO1-b', contentFingerprint: 'fp-VO1-b' },
+    duplicated,
+    material('G1'),
+  ];
+  const scripts = [
+    script('A', '抖音', [line(0, voText, { paragraph: 'hook', isVoiceOver: true })]),
+    script('B', '抖音', [line(0, voText, { paragraph: 'hook', isVoiceOver: true })]),
+  ];
+  const rankings = [ranking('A', [[0, []]]), ranking('B', [[0, [['G1', 10]]]])];
+  const result = planned({ materials, scripts, rankings });
+  assert.deepEqual(result.films.map(codes), [['VO1'], ['G1']], '同编号两份文件合并成 1 个名额，第 2 条降级');
+  assert.deepEqual(result.skipped, []);
+}
+
+// ---------- 6.4 本平台根本没有这句台词的口播镜头：同样降级，黄标写「没有能用的口播镜头」 ----------
+
+{
+  const voText = '这句口播只有小红书拍过。';
+  const materials = [voMaterial('VO1', voText, ['小红书']), material('G1')];
+  const scripts = [script('A', '抖音', [line(0, voText, { paragraph: 'hook', isVoiceOver: true })])];
+  const rankings = [ranking('A', [[0, [['G1', 10]]]])];
+  const result = planned({ materials, scripts, rankings });
+  assert.deepEqual(result.skipped, [], '没有口播镜头也不阻断');
+  assert.equal(result.films[0]!.slots[0]!.kind, 'shot');
+  assert.equal(result.films[0]!.formula, 'G1');
+  assert.ok(result.films[0]!.slots[0]!.flags.some(flag => flag.level === 'yellow' && flag.kind === 'rule'
+    && flag.text === `第 1 行口播台词「${voText}」：这个平台没有能用的口播镜头，已改为普通配音与非口播镜头`),
+  '黄标要写明本平台没有能用的口播镜头');
+}
+
+// ---------- 6.5 降级后连非口播镜头都没有，才按缺非口播镜头少出 ----------
+
+{
+  const voA = '第一句口播有镜头。';
+  const voB = '第二句口播这个平台没有镜头。';
+  const materials = [voMaterial('VO1', voA, ['抖音'])];
+  const scripts = [script('A', '抖音', [line(0, voA, { isVoiceOver: true }), line(1, voB, { isVoiceOver: true })])];
+  const rankings = [ranking('A', [[0, []], [1, []]])];
+  const result = planned({ materials, scripts, rankings });
+  assert.equal(result.films.length, 0, '降级后没有非口播镜头可用，才少出');
+  assert.equal(result.skipped.length, 1);
+  assert.match(result.skipped[0]!.reason, /第 2 行没有能用的镜头/);
+  assert.ok(!result.skipped[0]!.reason.includes('口播'), '真正缺的是非口播镜头，不能报误导性的口播错误');
+}
+
+// ---------- 6.6 勾选优先：priorityScriptIds 先处理，输出仍按原文案序号稳定排序 ----------
+
+{
+  const voText = '勾选的脚本先拿这句口播。';
+  const materials = [voMaterial('VO1', voText, ['抖音']), material('G1'), material('G2')];
+  const scripts = [
+    script('copy-1', '抖音', [line(0, voText, { paragraph: 'hook', isVoiceOver: true })]),
+    script('copy-2', '抖音', [line(0, voText, { paragraph: 'hook', isVoiceOver: true })]),
+  ];
+  const rankings = [ranking('copy-1', [[0, []]]), ranking('copy-2', [[0, []]])];
+  const result = planned({ materials, scripts, rankings, priorityScriptIds: ['copy-2'] });
+  assert.deepEqual(result.films.map(film => film.id), ['copy-1-1', 'copy-2-1'], '输出仍按原文案序号与份次稳定排序');
+  assert.equal(result.films[1]!.slots[0]!.kind, 'vo');
+  assert.equal(result.films[1]!.slots[0]!.code, 'VO1', '勾选的脚本优先拿到口播名额');
+  assert.equal(result.films[1]!.formula, 'VO1');
+  assert.equal(result.films[0]!.slots[0]!.kind, 'shot', '没勾选的脚本降级成普通镜头');
+  assert.ok(!result.films[0]!.formula.includes('VO1'));
+
+  const noPriority = planned({ materials, scripts, rankings });
+  assert.equal(noPriority.films[0]!.slots[0]!.code, 'VO1', '不传优先级时仍按原文案序号先到先得');
 }
 
 // ---------- 7. 开场镜头全批不重复；开场用完就少出一份 ----------
@@ -792,4 +948,4 @@ const flags = (film: ViralPlannedFilm): ViralPlannerFlag[] => film.slots.flatMap
   assert.equal(result.report.flagCounts.red, 0, '随机数据充足时不应该出现放宽查重等红色标记');
 }
 
-console.log('viral-planner: 一批一份、三份轮转、查重上限、贴合门槛、平台、口播、开场、同片不重复、结尾、插补镜、少出、手动换镜头、文案检查、随机硬规矩通过');
+console.log('viral-planner: 一批一份、三份轮转、查重上限、贴合门槛、平台、口播名额、降级、开场、同片不重复、结尾、插补镜、少出、手动换镜头、勾选优先、文案检查、随机硬规矩通过');

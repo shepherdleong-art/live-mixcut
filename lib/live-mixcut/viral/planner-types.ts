@@ -143,6 +143,12 @@ export interface ViralPlannerInput {
    * 避免重配一行把整批标成「手动指定」。
    */
   fixedPicks?: readonly ViralShotOverride[];
+  /**
+   * 勾选的脚本（draft id，形如 copy-3）：每份次轮次内先按这个顺序处理，
+   * 再按原 scriptIndex 顺序处理其余文案，未勾选旧稿不会先抢走口播名额。
+   * 输出仍然按原文案序号与份次稳定排序。
+   */
+  priorityScriptIds?: readonly string[];
   options?: ViralPlannerOptions;
 }
 
