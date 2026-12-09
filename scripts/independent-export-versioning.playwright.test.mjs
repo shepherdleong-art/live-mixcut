@@ -142,7 +142,8 @@ async function verifyPublication(c, plan, item, name, expectedNarrationGain, exp
       `real ${hz}Hz audio follows auto + manual ${expectedGain}dB: ${amplitude}`);
     return { kind, at, hz, expectedGain, amplitude, rms };
   });
-  assert.deepEqual(current.clips.map(clip => [clip.sourceStartUs, clip.sourceEndUs]), [[80_000, 2_920_000], [1_000_000, 3_760_000]]);
+  // 逐句配镜把这一句的取段定为 2 秒；等长移动后出点 = 1.0s + 2s。
+  assert.deepEqual(current.clips.map(clip => [clip.sourceStartUs, clip.sourceEndUs]), [[80_000, 2_920_000], [1_000_000, 3_000_000]]);
   assert.equal(current.subtitleCues[1].text, expectedSubtitle);
   assert.deepEqual(current.subtitleCues.map(cue => [cue.startUs, cue.endUs]), [[170_000, 2_670_000], [2_940_000, 4_740_000]]);
   const firstClipFrames = Math.round((current.clips[0].timelineEndUs - current.clips[0].timelineStartUs) * 25 / 1_000_000);
@@ -188,7 +189,10 @@ function assertManifest(folder, expectedVideo, expectedCover, publication) {
 }
 async function configureEdited(c, plan, subtitle, gain) {
   const initial = await view(c, plan);
-  await edit(c, plan, { type: 'trim', clipId: initial.clips[1].clipId, sourceStartUs: 1_000_000, sourceEndUs: 3_750_000 });
+  // 等长移动：逐句配镜选出的取段长度可能不同（现在是 2 秒），出点按原时长推。
+  const clip = initial.clips[1];
+  const lengthUs = clip.sourceEndUs - clip.sourceStartUs;
+  await edit(c, plan, { type: 'trim', clipId: clip.clipId, sourceStartUs: 1_000_000, sourceEndUs: 1_000_000 + lengthUs });
   await edit(c, plan, { type: 'set_narration_gain', gainDb: gain });
   await edit(c, plan, { type: 'set_subtitle_cue_text', cueId: initial.subtitleCues[1].id, text: subtitle });
   const current = await view(c, plan);
