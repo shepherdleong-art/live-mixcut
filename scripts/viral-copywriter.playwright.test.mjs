@@ -32,7 +32,7 @@ const TEMPLATE_ROWS = [
 
 const calls = [];
 const fixtureErrors = [];
-const state = { draftDelayMs: 0, draftCount: 0 };
+const state = { draftDelayMs: 0, draftCount: 0, draftMode: 'success', modeDraftCount: 0 };
 
 /** 假文本模型：识别提示词里的 kind，返回固定的结构化 JSON。 */
 function draftVariant(index) {
@@ -72,8 +72,27 @@ const fixture = http.createServer(async (request, response) => {
       answer = { 说话感觉: '像朋友聊天', 开头词: ['你家'], 句长: '短句', 钩子套路: '先问一句', 结尾方式: '给理由', 禁用词: ['绝了'] };
     } else if (kind === 'draft') {
       state.draftCount += 1;
+      state.modeDraftCount += 1;
       if (state.draftDelayMs) await new Promise(resolve => setTimeout(resolve, state.draftDelayMs));
       if (response.destroyed || response.writableEnded) return;
+      if (state.draftMode === 'invalid-json-once' && state.modeDraftCount === 1) {
+        response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+          choices: [{ message: { content: '{这不是合法 JSON' }, finish_reason: 'stop' }],
+        }));
+        return;
+      }
+      if (state.draftMode === 'reasoning-only') {
+        response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+          choices: [{
+            message: {
+              content: '',
+              reasoning_content: `${'推理内容'.repeat(120)}REASONING_BODY_MARKER${'推理内容'.repeat(8)}`,
+            },
+            finish_reason: 'stop',
+          }],
+        }));
+        return;
+      }
       answer = draftVariant(state.draftCount);
     } else if (kind === 'repair') {
       answer = prompt.currentDraft;
@@ -351,15 +370,51 @@ try {
   await expect(page.getByText('已写完', { exact: false }).first()).toBeVisible();
   await page.screenshot({ path: path.join(evidence, '03-stop-continue.png'), fullPage: true });
 
+  // 4. 实际审脚本表：无效 JSON 空稿重取一次后成稿；仅推理 512 字只请求一次并显示真实失败卡片。
+  await page.getByTestId('script-tab-prepare').click();
+  await page.getByLabel('抖音 写几条', { exact: true }).fill('1');
+  state.draftMode = 'invalid-json-once';
+  state.modeDraftCount = 0;
+  await page.getByRole('button', { name: '再写一批', exact: true }).click();
+  await expect.poll(async () => (await progress()).run?.state, { timeout: 60_000 }).toBe('completed');
+  const recovered = await overview();
+  assert.equal(recovered.run.stats.draftRefetches, 1);
+  assert.equal(recovered.run.stats.networkRetries, 0);
+  assert.equal(recovered.scripts[0].status, 'ready');
+  await expect(page.getByTestId('write-request-stats')).toContainText('空稿重取 1');
+  await page.screenshot({ path: path.join(evidence, '04-invalid-json-refetch.png'), fullPage: true });
+
+  await page.getByTestId('script-tab-prepare').click();
+  state.draftMode = 'reasoning-only';
+  state.modeDraftCount = 0;
+  await page.getByRole('button', { name: '再写一批', exact: true }).click();
+  await expect.poll(async () => (await progress()).run?.state, { timeout: 60_000 }).toBe('failed');
+  const reasoningRun = await overview();
+  assert.equal(reasoningRun.scripts[0].status, 'failed');
+  assert.match(reasoningRun.scripts[0].errorMessage,
+    /AI 写文案调用失败（验收文本模型 · fixture-text）：.*只返回了推理内容.*正文为空/);
+  assert.equal(reasoningRun.run.stats.drafts, 1);
+  assert.equal(reasoningRun.run.stats.draftRefetches, 0);
+  assert.equal(reasoningRun.run.stats.networkRetries, 0);
+  await expect(page.getByTestId('draft-review')).toBeVisible();
+  await expect(page.getByTestId('draft-error')).toContainText(
+    /AI 写文案调用失败（验收文本模型 · fixture-text）：.*只返回了推理内容.*正文为空/);
+  assert.equal((await page.locator('body').innerText()).includes('REASONING_BODY_MARKER'), false,
+    '审脚本表不得显示推理正文');
+  await page.screenshot({ path: path.join(evidence, '05-reasoning-failure-card.png'), fullPage: true });
+
   assert.deepEqual(pageErrors, []);
   assert.deepEqual(fixtureErrors, []);
   fs.writeFileSync(path.join(evidence, 'report.json'), JSON.stringify({
     projectId, batchId,
     calls: calls.map(call => call.kind),
-    runStates: { first: view.run.state, stopped: stopped.run.state, resumed: resumed.run.state },
+    runStates: {
+      first: view.run.state, stopped: stopped.run.state, resumed: resumed.run.state,
+      recovered: recovered.run.state, reasoning: reasoningRun.run.state,
+    },
     callsTotal: calls.length, pageErrors, fixtureErrors,
   }, null, 2));
-  console.log('production viral copywriter UI passed: settings, estimate, write, list, stop, continue');
+  console.log('production viral copywriter UI passed: settings, write, retry, failure card, stop, continue');
 } catch (error) {
   if (page) {
     await page.screenshot({ path: path.join(evidence, 'failure.png'), fullPage: true }).catch(() => {});

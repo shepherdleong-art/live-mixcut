@@ -138,6 +138,7 @@ export async function geminiCompleteJson<T>(input: {
   images?: ChatImagePart[];
   onResponseMetadata?: (metadata: ChatResponseMetadata) => void;
 }, runtime?: ScriptProviderRuntimeConfig): Promise<T> {
+  let finishReason: string | null = null;
   const rawText = await geminiCall(
     input.systemPrompt,
     input.userPrompt,
@@ -149,8 +150,14 @@ export async function geminiCompleteJson<T>(input: {
       timeoutMs: input.timeoutMs,
       signal: input.signal,
       images: input.images,
-      onResponseMetadata: input.onResponseMetadata,
+      onResponseMetadata: metadata => {
+        finishReason = metadata.finishReason;
+        input.onResponseMetadata?.(metadata);
+      },
     },
   );
-  return parseJsonResponse<T>(rawText, 'Gemini');
+  return parseJsonResponse<T>(rawText, 'Gemini', {
+    finishReason,
+    maxTokens: input.maxTokens ?? runtime?.maxTokens ?? geminiConfig.maxTokens,
+  });
 }

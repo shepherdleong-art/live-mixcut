@@ -9,14 +9,26 @@
  *
  * 外部模型一律走 `ViralSellingPointVisionModel` 适配器，测试注入假回答，不调用真实收费模型。
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { processLifecycle } from '../../process-lifecycle.ts';
 import { BatchDomainError } from '../errors.ts';
-import { modelIdentityOf, parseJson } from './common.ts';
+import { createProviderOutputError } from '../../script-providers/error-diagnostics.ts';
+import { parseJson } from './common.ts';
 import { detailPageSourceFingerprint, listDetailPageImages, resolveDetailPageFilePath, type ViralDetailImageView } from './detail-page.ts';
-import { VIRAL_EXTRACT_CONCURRENCY, VIRAL_EXTRACT_TILES_PER_CALL } from './extract-estimate.ts';
-import { parseViralTileRef, selectViralEvidenceTiles, sliceDetailImageTiles, tileDetailImage, type ViralDetailTile } from './tiling.ts';
+import { VIRAL_EXTRACT_TILES_PER_CALL } from './extract-estimate.ts';
+import {
+  createViralExtractLimiter,
+  mapWithViralExtractRetry,
+  runViralExtractRetry,
+  viralExtractErrorInfo,
+  type ViralExtractConcurrencyOptions,
+  type ViralExtractRetryOptions,
+} from './extract-retry.ts';
+import {
+  planDetailPageTiles, parseViralTileRef, selectViralEvidenceTiles, sliceDetailImageTiles, tileDetailImage,
+  VIRAL_TILE_LIMITS, type ViralDetailTile, type ViralTilePlan,
+} from './tiling.ts';
 import {
   claimVerifiedByQuote, classifySellingPointRisk, dedupeSellingPointCandidates, findViralCrossProductConflict,
   isPromotionSellingPoint, normalizeSellingPointLimits, sortSellingPointLimits,
@@ -26,36 +38,21 @@ import {
 
 /** 每次看图调用最多带几张切片；和提取预估用同一个常量，失败重试更便宜。 */
 const TILE_BATCH_SIZE = VIRAL_EXTRACT_TILES_PER_CALL;
+export const VIRAL_EXTRACT_CHECKPOINT_VERSION = 1;
+const TILE_PLAN_VERSION = 'viral-detail-tile-plan/1';
 /** 运行租约：界面轮询靠它发现应用被强杀后遗留的「运行中」。 */
 const RUN_LEASE_MS = 90_000;
 const HEARTBEAT_MS = 15_000;
-/** 卖点整理最多重试一次（参考 creative studio 的做法）。 */
+/** 内容或结构不合格时最多整理三次；可恢复供应商错误由提取重试器另行退避。 */
 const ORGANIZE_MAX_ATTEMPTS = 3;
-
-/** 有界并发且保持输入顺序；一项失败后不再领取新工作，并等在飞工作收尾再抛出。 */
-async function mapWithConcurrency<T, R>(items: readonly T[], concurrency: number,
-  worker: (item: T, index: number) => Promise<R>): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let cursor = 0;
-  let failed = false;
-  let firstError: unknown = null;
-  const runners = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
-    while (!failed) {
-      const index = cursor++;
-      if (index >= items.length) return;
-      try { results[index] = await worker(items[index], index); }
-      catch (error) { if (!failed) { failed = true; firstError = error; } }
-    }
-  });
-  await Promise.all(runners);
-  if (failed) throw firstError;
-  return results;
-}
+const ORGANIZE_BATCH_THRESHOLD = 25;
+const ORGANIZE_BATCH_SIZE = 20;
 
 export interface ViralSellingPointModelIdentity {
   id: string;
   name: string;
   model: string;
+  executionScope?: 'external' | 'company';
 }
 
 export interface ViralRawSellingPoint {
@@ -96,6 +93,8 @@ export interface ViralSellingPointVisionModel {
   readonly id: string;
   readonly name: string;
   readonly model: string;
+  /** 当前供应商运行方式；生产适配器会带上，旧测试替身可以省略。 */
+  readonly executionScope?: 'external' | 'company';
   extract(input: {
     pageIndex: number;
     filename: string;
@@ -121,6 +120,27 @@ export interface ViralExtractProgress {
   pages: { completed: number; total: number };
   tiles: { completed: number; total: number };
   reusedPages: number;
+  checkpointVersion?: number;
+  pageResults?: Record<string, ViralRawPageExtraction>;
+  batches?: Record<string, ViralExtractBatchCheckpoint>;
+  reusedBatches?: number;
+}
+
+export interface ViralExtractBatchCheckpoint {
+  pageIndex: number;
+  /** 本批第一张切片在整页里的 1-based 编号。 */
+  startIndex: number;
+  tileCount: number;
+  result: ViralRawPageExtraction;
+}
+
+export interface ViralExtractResumeView {
+  available: boolean;
+  runId: string | null;
+  reason: string | null;
+  sourceMatches: boolean;
+  modelMatches: boolean;
+  checkpointVersion: number | null;
 }
 
 export interface ViralExtractCounts {
@@ -138,6 +158,7 @@ export interface ViralExtractCounts {
 
 export interface ViralExtractRunView {
   id: string;
+  libraryId: string | null;
   state: ViralExtractRunState;
   phase: ViralExtractPhase | '';
   message: string | null;
@@ -199,6 +220,9 @@ export interface ViralSellingPointsView {
   library: ViralSellingPointLibraryView | null;
   points: ViralSellingPointView[];
   run: ViralExtractRunView | null;
+  resume: ViralExtractResumeView;
+  /** Only the library this invocation actually published; null on failure/cancel. */
+  publishedLibraryId?: string | null;
 }
 
 interface LibraryRow {
@@ -220,18 +244,118 @@ const activeRuns = new WeakMap<Database.Database, Map<string, AbortController>>(
 function nowIso(): string { return new Date().toISOString(); }
 
 function emptyProgress(): ViralExtractProgress {
-  return { phase: 'tiling', pages: { completed: 0, total: 0 }, tiles: { completed: 0, total: 0 }, reusedPages: 0 };
+  return { phase: 'tiling', pages: { completed: 0, total: 0 }, tiles: { completed: 0, total: 0 }, reusedPages: 0,
+    checkpointVersion: VIRAL_EXTRACT_CHECKPOINT_VERSION, batches: {}, pageResults: {} };
 }
 function emptyCounts(): ViralExtractCounts {
   return { pages: 0, tiles: 0, modelCalls: 0, rawPoints: 0, dedupedPoints: 0, suspiciousPoints: 0,
     verifiedPoints: 0, excludedPoints: 0, usablePoints: 0, organizedPoints: 0 };
 }
 
+function emptyResume(reason = '还没有可继续的提取'): ViralExtractResumeView {
+  return { available: false, runId: null, reason, sourceMatches: false, modelMatches: false, checkpointVersion: null };
+}
+
+interface PlannedPage {
+  pageIndex: number;
+  contentFingerprint: string;
+  filename: string;
+  width: number;
+  height: number;
+  tileCount: number;
+  tilePlanFingerprint: string;
+}
+
+function pagePlanFingerprint(plan: ViralTilePlan): string {
+  return createHash('sha256').update(JSON.stringify({
+    version: TILE_PLAN_VERSION,
+    sourceWidth: plan.sourceWidth,
+    sourceHeight: plan.sourceHeight,
+    tileWidth: plan.tileWidth,
+    scaledHeight: plan.scaledHeight,
+    tileHeight: plan.tileHeight,
+    overlap: plan.overlap,
+    step: plan.step,
+    degraded: plan.degraded,
+    slices: plan.slices,
+  })).digest('hex');
+}
+
+function plannedPages(images: readonly ViralDetailImageView[]): PlannedPage[] {
+  return images.map((image, pageIndex) => {
+    const plan = planDetailPageTiles(image.width, image.height);
+    return {
+      pageIndex,
+      contentFingerprint: image.contentFingerprint,
+      filename: image.sourceName,
+      width: image.width,
+      height: image.height,
+      tileCount: plan.slices.length,
+      tilePlanFingerprint: pagePlanFingerprint(plan),
+    };
+  });
+}
+
+interface PlannedBatch {
+  startIndex: number;
+  tileCount: number;
+}
+
+function plannedBatches(tileCount: number): PlannedBatch[] {
+  const batches: PlannedBatch[] = [];
+  for (let start = 0; start < tileCount; start += TILE_BATCH_SIZE) {
+    batches.push({ startIndex: start + 1, tileCount: Math.min(TILE_BATCH_SIZE, tileCount - start) });
+  }
+  return batches;
+}
+
+function batchKey(pageIndex: number, startIndex: number): string {
+  return `${pageIndex}:${startIndex}`;
+}
+
+function batchesAsRecord(batches: ReadonlyMap<string, ViralExtractBatchCheckpoint>):
+  Record<string, ViralExtractBatchCheckpoint> {
+  return Object.fromEntries([...batches.entries()].sort((left, right) => {
+    const page = left[1].pageIndex - right[1].pageIndex;
+    return page || left[1].startIndex - right[1].startIndex;
+  }));
+}
+
+function hydrateCheckpointProgress(planned: readonly PlannedPage[],
+  checkpoint: ReusableExtractionCheckpoint | null): ViralExtractProgress {
+  const progress = emptyProgress();
+  progress.pages.total = planned.length;
+  progress.tiles.total = planned.reduce((sum, page) => sum + page.tileCount, 0);
+  const pageResults = checkpoint?.pageResults ?? new Map<number, ViralRawPageExtraction>();
+  const batches = checkpoint?.batches ?? new Map<string, ViralExtractBatchCheckpoint>();
+  for (const [pageIndex, result] of pageResults) progress.pageResults![String(pageIndex)] = result;
+  progress.batches = batchesAsRecord(batches);
+  progress.pages.completed = pageResults.size;
+  progress.reusedPages = pageResults.size;
+  progress.reusedBatches = [...batches.values()]
+    .filter(batch => !pageResults.has(batch.pageIndex)).length;
+  progress.tiles.completed = planned.reduce((sum, page) => {
+    if (pageResults.has(page.pageIndex)) return sum + page.tileCount;
+    return sum + [...batches.values()]
+      .filter(batch => batch.pageIndex === page.pageIndex)
+      .reduce((count, batch) => count + batch.tileCount, 0);
+  }, 0);
+  return progress;
+}
+
 function parseIdentity(value: unknown): ViralSellingPointModelIdentity | null {
   if (!value || typeof value !== 'object') return null;
   const record = value as Record<string, unknown>;
   if (typeof record.id !== 'string' || typeof record.name !== 'string' || typeof record.model !== 'string') return null;
-  return { id: record.id, name: record.name, model: record.model };
+  const executionScope = record.executionScope === 'external' || record.executionScope === 'company'
+    ? record.executionScope : undefined;
+  return { id: record.id, name: record.name, model: record.model, ...(executionScope ? { executionScope } : {}) };
+}
+
+function sellingPointModelIdentityOf(model: Pick<ViralSellingPointVisionModel, 'id' | 'name' | 'model' | 'executionScope'>):
+  ViralSellingPointModelIdentity {
+  return { id: model.id, name: model.name, model: model.model,
+    ...(model.executionScope ? { executionScope: model.executionScope } : {}) };
 }
 
 function runFromRow(row: RunRow): ViralExtractRunView {
@@ -241,6 +365,7 @@ function runFromRow(row: RunRow): ViralExtractRunView {
   const settings = parseJson<Record<string, unknown>>(row.settingsJson, {});
   return {
     id: row.id,
+    libraryId: row.libraryId,
     state: row.state,
     phase: (row.phase || '') as ViralExtractPhase | '',
     message: row.message,
@@ -249,7 +374,9 @@ function runFromRow(row: RunRow): ViralExtractRunView {
     callCount: row.callCount,
     model: parseIdentity(settings.model),
     progress: { phase: progress.phase ?? 'tiling', pages: { completed: 0, total: 0, ...(progress.pages ?? {}) },
-      tiles: { completed: 0, total: 0, ...(progress.tiles ?? {}) }, reusedPages: progress.reusedPages ?? 0 },
+      tiles: { completed: 0, total: 0, ...(progress.tiles ?? {}) }, reusedPages: progress.reusedPages ?? 0,
+      reusedBatches: progress.reusedBatches ?? 0,
+      ...(typeof progress.checkpointVersion === 'number' ? { checkpointVersion: progress.checkpointVersion } : {}) },
     counts: { ...emptyCounts(), ...counts },
     errors: Array.isArray(errors) ? errors.filter((item): item is string => typeof item === 'string') : [],
   };
@@ -298,9 +425,10 @@ function settleInterruptedRuns(db: Database.Database, projectId: string): void {
     WHERE projectId=? AND state='running' AND updatedAt<?`).all(projectId, threshold) as RunRow[];
   for (const row of rows) {
     db.transaction(() => {
-      db.prepare("UPDATE live_mixcut_viral_extract_runs SET state='cancelled',message=?,updatedAt=? WHERE id=? AND state='running'")
-        .run('上次提取没有正常结束（应用可能已关闭），已标为停止；可点「继续提取」只补没完成的页面', nowIso(), row.id);
-      discardDraftLibrary(db, row);
+      const result = db.prepare(
+        "UPDATE live_mixcut_viral_extract_runs SET state='cancelled',message=?,updatedAt=? WHERE id=? AND state='running'",
+      ).run('上次提取没有正常结束（应用可能已关闭），已标为停止；可点「继续提取」只补没完成的批次', nowIso(), row.id);
+      if (result.changes === 1) discardDraftLibrary(db, row);
     }).immediate();
   }
 }
@@ -312,7 +440,8 @@ function discardDraftLibrary(db: Database.Database, run: RunRow): void {
   db.prepare('DELETE FROM live_mixcut_viral_selling_point_libraries WHERE id=?').run(run.libraryId);
 }
 
-export function readSellingPointsView(db: Database.Database, projectId: string, libraryId?: string): ViralSellingPointsView {
+export function readSellingPointsView(db: Database.Database, projectId: string, libraryId?: string,
+  resumeModel?: ViralSellingPointModelIdentity | null): ViralSellingPointsView {
   assertProject(db, projectId);
   settleInterruptedRuns(db, projectId);
   const images = listDetailPageImages(db, projectId);
@@ -332,14 +461,17 @@ export function readSellingPointsView(db: Database.Database, projectId: string, 
   const library = selectedRow ? libraryFromRow(selectedRow, counts.get(selectedRow.id) ?? 0) : null;
   const points = selectedRow ? pointsOf(db, selectedRow.id, library!.report) : [];
   const latestRunRow = readRunRows(db, projectId, 1)[0];
+  const sourceFingerprint = detailPageSourceFingerprint(db, projectId);
+  const resume = inspectResume(db, projectId, images, sourceFingerprint, resumeModel ?? null).resume;
   return {
     revision,
     images,
-    sourceFingerprint: detailPageSourceFingerprint(db, projectId),
+    sourceFingerprint,
     libraries,
     library,
     points,
     run: latestRunRow ? runFromRow(latestRunRow) : null,
+    resume,
   };
 }
 
@@ -361,52 +493,147 @@ export interface StartExtractionResult {
   libraryId: string;
   images: ViralDetailImageView[];
   sourceFingerprint: string;
+  planned: PlannedPage[];
+  checkpoint: ReusableExtractionCheckpoint | null;
 }
 
-interface ReusablePages {
-  pages: Map<number, ViralRawPageExtraction>;
+interface ReusableExtractionCheckpoint {
   runId: string;
+  pageResults: Map<number, ViralRawPageExtraction>;
+  batches: Map<string, ViralExtractBatchCheckpoint>;
+  sourceRun: RunRow;
+}
+
+interface ResumeInspection {
+  resume: ViralExtractResumeView;
+  checkpoint: ReusableExtractionCheckpoint | null;
+}
+
+function modelIdentityMatches(stored: ViralSellingPointModelIdentity,
+  current: ViralSellingPointModelIdentity): boolean {
+  if (stored.id !== current.id || stored.model !== current.model) return false;
+  if (stored.executionScope && current.executionScope
+    && stored.executionScope !== current.executionScope) return false;
+  return true;
+}
+
+function readPageCheckpoints(value: unknown, planned: readonly PlannedPage[]): Map<number, ViralRawPageExtraction> {
+  const result = new Map<number, ViralRawPageExtraction>();
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return result;
+  const raw = value as Record<string, unknown>;
+  for (const page of planned) {
+    const normalized = normalizeRawPageExtraction(raw[String(page.pageIndex)]);
+    if (normalized) result.set(page.pageIndex, normalized);
+  }
+  return result;
+}
+
+function readBatchCheckpoints(value: unknown, planned: readonly PlannedPage[]): Map<string, ViralExtractBatchCheckpoint> {
+  const result = new Map<string, ViralExtractBatchCheckpoint>();
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return result;
+  for (const raw of Object.values(value as Record<string, unknown>)) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    const record = raw as Record<string, unknown>;
+    const pageIndex = Number(record.pageIndex);
+    const startIndex = Number(record.startIndex);
+    const tileCount = Number(record.tileCount);
+    if (!Number.isSafeInteger(pageIndex) || pageIndex < 0 || pageIndex >= planned.length) continue;
+    const expected = plannedBatches(planned[pageIndex]!.tileCount)
+      .find(batch => batch.startIndex === startIndex);
+    if (!expected || expected.tileCount !== tileCount) continue;
+    const normalized = normalizeRawPageExtraction(record.result);
+    if (!normalized) continue;
+    const checkpoint: ViralExtractBatchCheckpoint = {
+      pageIndex, startIndex, tileCount, result: normalized,
+    };
+    result.set(batchKey(pageIndex, startIndex), checkpoint);
+  }
+  return result;
 }
 
 /**
- * 找出可以接着用的上一次提取：来源图、模型、每页内容都没变时，
- * 已经看完的页面直接复用，只补没完成的页面（「继续只补缺口」）。
+ * One compatibility contract for GET metadata and POST resume. Only the latest
+ * run is considered; a later successful run never falls back to older failures.
  */
-function findReusablePages(db: Database.Database, projectId: string, sourceFingerprint: string,
-  model: ViralSellingPointModelIdentity, images: ViralDetailImageView[]): ReusablePages | null {
-  const rows = readRunRows(db, projectId, 20);
-  for (const row of rows) {
-    if (row.state !== 'cancelled' && row.state !== 'failed') continue;
-    const settings = parseJson<Record<string, unknown>>(row.settingsJson, {});
-    if (settings.sourceFingerprint !== sourceFingerprint) continue;
-    const identity = parseIdentity(settings.model);
-    if (!identity || identity.id !== model.id || identity.model !== model.model) continue;
-    const pageSettings = Array.isArray(settings.pages) ? settings.pages as Array<Record<string, unknown>> : [];
-    const currentPages = images.map((image, index) => ({ pageIndex: index, contentFingerprint: image.contentFingerprint }));
-    if (pageSettings.length !== currentPages.length) continue;
-    if (!currentPages.every((page, index) => pageSettings[index]?.contentFingerprint === page.contentFingerprint)) continue;
-    const progress = parseJson<Record<string, unknown>>(row.progressJson, {});
-    const raw = progress.pageResults && typeof progress.pageResults === 'object' ? progress.pageResults as Record<string, unknown> : {};
-    const pages = new Map<number, ViralRawPageExtraction>();
-    for (const page of currentPages) {
-      const value = raw[String(page.pageIndex)];
-      const normalized = normalizeRawPageExtraction(value);
-      if (normalized) pages.set(page.pageIndex, normalized);
-    }
-    if (!pages.size) continue;
-    return { pages, runId: row.id };
+function inspectResume(db: Database.Database, projectId: string, images: readonly ViralDetailImageView[],
+  sourceFingerprint: string, model: ViralSellingPointModelIdentity | null,
+  requestedRunId?: string): ResumeInspection {
+  const latest = readRunRows(db, projectId, 1)[0];
+  if (!latest) return { resume: emptyResume('还没有可继续的提取'), checkpoint: null };
+  const runId = latest.id;
+  if (requestedRunId && requestedRunId !== latest.id) {
+    return {
+      resume: { ...emptyResume('只能在最近一次提取上继续；请刷新或点「重新提取卖点」'),
+        runId, sourceMatches: false, modelMatches: false },
+      checkpoint: null,
+    };
   }
-  return null;
+  if (latest.state !== 'failed' && latest.state !== 'cancelled') {
+    const reason = latest.state === 'running' ? '正在提取卖点'
+      : '最近一次提取已成功；继续会从头生成新版卖点库';
+    return { resume: { ...emptyResume(reason), runId }, checkpoint: null };
+  }
+  if (!model) {
+    return { resume: { ...emptyResume('请先选择「AI 模型」'), runId }, checkpoint: null };
+  }
+
+  const settings = parseJson<Record<string, unknown>>(latest.settingsJson, {});
+  const pageSettings = Array.isArray(settings.pages) ? settings.pages as Array<Record<string, unknown>> : [];
+  const planned = plannedPages(images);
+  const sourceMatches = settings.sourceFingerprint === sourceFingerprint
+    && pageSettings.length === planned.length
+    && planned.every((page, index) => pageSettings[index]?.pageIndex === page.pageIndex
+      && pageSettings[index]?.contentFingerprint === page.contentFingerprint);
+  const storedModel = parseIdentity(settings.model);
+  const modelMatches = Boolean(storedModel && modelIdentityMatches(storedModel, model));
+  const checkpointVersion = typeof settings.checkpointVersion === 'number'
+    && Number.isSafeInteger(settings.checkpointVersion) ? settings.checkpointVersion : null;
+  const resumeBase: ViralExtractResumeView = {
+    available: false, runId, reason: null, sourceMatches, modelMatches, checkpointVersion,
+  };
+  if (!sourceMatches) {
+    return { resume: { ...resumeBase, reason: '详情页已更换、删除或重排，不能用旧断点继续' }, checkpoint: null };
+  }
+  if (!modelMatches) {
+    return { resume: { ...resumeBase, reason: 'AI 模型或运行方式已变化，不能用旧断点继续' }, checkpoint: null };
+  }
+
+  const tiling = settings.tiling && typeof settings.tiling === 'object' && !Array.isArray(settings.tiling)
+    ? settings.tiling as Record<string, unknown> : null;
+  const progress = parseJson<Record<string, unknown>>(latest.progressJson, {});
+  const versioned = checkpointVersion === VIRAL_EXTRACT_CHECKPOINT_VERSION;
+  const legacy = settings.checkpointVersion === undefined && progress.checkpointVersion === undefined;
+  if (!legacy && (!versioned || progress.checkpointVersion !== checkpointVersion)) {
+    return { resume: { ...resumeBase, reason: '断点版本不兼容，请重新提取卖点' }, checkpoint: null };
+  }
+  const planMatches = planned.every((page, index) =>
+    pageSettings[index]?.tilePlanFingerprint === page.tilePlanFingerprint
+    && pageSettings[index]?.tileCount === page.tileCount);
+  if (versioned && (!tiling || tiling.batchSize !== TILE_BATCH_SIZE || !planMatches)) {
+    return { resume: { ...resumeBase, reason: '切片计划或每批张数已变化，不能用旧断点继续' }, checkpoint: null };
+  }
+
+  const pageResults = readPageCheckpoints(progress.pageResults, planned);
+  const batches = versioned ? readBatchCheckpoints(progress.batches, planned) : new Map();
+  if (!pageResults.size && !batches.size) {
+    return { resume: { ...resumeBase, reason: '上次提取还没有完成任何可复用的切片批次' }, checkpoint: null };
+  }
+  return {
+    resume: { ...resumeBase, available: true },
+    checkpoint: { runId: latest.id, pageResults, batches, sourceRun: latest },
+  };
 }
 
 /** 模型回答可能缺字段、混入多余字段；只保留用得上的部分，形状不对的整页算失败。 */
-export function normalizeRawPageExtraction(value: unknown): ViralRawPageExtraction | null {
+export function normalizeRawPageExtraction(value: unknown, maxPoints = Number.MAX_SAFE_INTEGER): ViralRawPageExtraction | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
   const points: ViralRawSellingPoint[] = [];
   const rawPoints = Array.isArray(record.points) ? record.points
-    : Array.isArray(record.sellingPoints) ? record.sellingPoints : [];
-  for (const item of rawPoints.slice(0, 40)) {
+    : Array.isArray(record.sellingPoints) ? record.sellingPoints : null;
+  if (!rawPoints) return null;
+  const limit = Number.isSafeInteger(maxPoints) && maxPoints >= 0 ? maxPoints : rawPoints.length;
+  for (const item of rawPoints.slice(0, limit)) {
     if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
     const point = item as Record<string, unknown>;
     const title = typeof point.title === 'string' ? point.title.trim().slice(0, 120) : '';
@@ -421,6 +648,7 @@ export function normalizeRawPageExtraction(value: unknown): ViralRawPageExtracti
     const confidence = typeof point.confidence === 'string' ? point.confidence.trim().slice(0, 20) : '';
     points.push({ title, fact, evidenceQuote, tileRefs, limits, confidence });
   }
+  if (rawPoints.length && !points.length) return null;
   return {
     productName: typeof record.productName === 'string' ? record.productName.trim().slice(0, 120) : '',
     category: typeof record.category === 'string' ? record.category.trim().slice(0, 60) : '',
@@ -432,6 +660,11 @@ export function normalizeRawPageExtraction(value: unknown): ViralRawPageExtracti
 export interface ExtractionOptions {
   expectedRevision: number;
   signal?: AbortSignal;
+  /** Explicit client intent. Omitted keeps the legacy latest-run auto resume. */
+  intent?: { mode: 'fresh' } | { mode: 'resume'; runId: string };
+  /** Tests can inject deterministic jitter and zero-delay backoff. */
+  retry?: ViralExtractRetryOptions;
+  concurrency?: ViralExtractConcurrencyOptions;
 }
 
 /**
@@ -442,14 +675,34 @@ export async function organizeSellingPointExtraction(db: Database.Database, proj
   input: ExtractionOptions, model: ViralSellingPointVisionModel | null): Promise<ViralSellingPointsView> {
   if (processLifecycle.shuttingDown) throw new BatchDomainError('conflict', '实拍服务正在退出，请重启后继续提取卖点');
   input.signal?.throwIfAborted();
-  const identity = model ? modelIdentityOf(model) : null;
+  const identity = model ? sellingPointModelIdentityOf(model) : null;
   const started = db.transaction((): StartExtractionResult => {
     assertProject(db, projectId);
-    const view = readSellingPointsView(db, projectId);
+    const view = readSellingPointsView(db, projectId, undefined, identity);
     if (view.revision !== input.expectedRevision) throw new BatchDomainError('conflict', '详情页或卖点库已更新，请刷新后重试');
     if (view.run?.state === 'running') throw new BatchDomainError('conflict', '正在提取卖点，请等待完成或先停止');
     if (!view.images.length) throw new BatchDomainError('invalid_input', '请先导入详情页图片');
     if (!model) throw new BatchDomainError('invalid_input', '请先选「AI 模型」');
+    if (input.intent && input.intent.mode !== 'fresh' && input.intent.mode !== 'resume') {
+      throw new BatchDomainError('invalid_input', '提取意图无效');
+    }
+    if (input.intent?.mode === 'resume'
+      && (typeof input.intent.runId !== 'string' || !input.intent.runId)) {
+      throw new BatchDomainError('invalid_input', '继续提取缺少运行编号');
+    }
+    const planned = plannedPages(view.images);
+    let checkpoint: ReusableExtractionCheckpoint | null = null;
+    if (input.intent?.mode === 'resume') {
+      const inspection = inspectResume(db, projectId, view.images, view.sourceFingerprint, identity, input.intent.runId);
+      if (!inspection.checkpoint || !inspection.resume.available || inspection.resume.runId !== input.intent.runId) {
+        throw new BatchDomainError('conflict',
+          `不能继续提取：${inspection.resume.reason ?? '断点已失效'}。请刷新或点「重新提取卖点」`);
+      }
+      checkpoint = inspection.checkpoint;
+    } else if (!input.intent) {
+      const inspection = inspectResume(db, projectId, view.images, view.sourceFingerprint, identity);
+      if (inspection.checkpoint && inspection.resume.available) checkpoint = inspection.checkpoint;
+    }
     const revision = Number((db.prepare('SELECT max(revision) AS value FROM live_mixcut_viral_selling_point_libraries WHERE projectId=?')
       .get(projectId) as { value: number | null }).value ?? 0) + 1;
     const libraryId = randomUUID();
@@ -457,26 +710,41 @@ export async function organizeSellingPointExtraction(db: Database.Database, proj
     db.prepare(`INSERT INTO live_mixcut_viral_selling_point_libraries
       (id,projectId,revision,sourceFingerprint,modelJson,status,reportJson,createdAt) VALUES (?,?,?,?,?,'draft','{}',?)`)
       .run(libraryId, projectId, revision, view.sourceFingerprint, JSON.stringify(identity), createdAt);
-    const reused = findReusablePages(db, projectId, view.sourceFingerprint, identity!, view.images);
-    const progress = emptyProgress();
-    progress.pages.total = view.images.length;
-    progress.reusedPages = reused?.pages.size ?? 0;
+    const progress = hydrateCheckpointProgress(planned, checkpoint);
     const runId = randomUUID();
     db.prepare(`INSERT INTO live_mixcut_viral_extract_runs
       (id,projectId,libraryId,state,phase,settingsJson,progressJson,countsJson,errorsJson,callCount,message,startedAt,updatedAt)
       VALUES (?,?,?,'running','tiling',?,?,?,'[]',0,NULL,?,?)`).run(runId, projectId, libraryId,
-      JSON.stringify({ sourceFingerprint: view.sourceFingerprint, model: identity,
-        pages: view.images.map((image, index) => ({ pageIndex: index, contentFingerprint: image.contentFingerprint, filename: image.sourceName })),
-        ...(reused ? { reuseRunId: reused.runId } : {}) }),
+      JSON.stringify({
+        checkpointVersion: VIRAL_EXTRACT_CHECKPOINT_VERSION,
+        sourceFingerprint: view.sourceFingerprint,
+        model: identity,
+        tiling: {
+          version: TILE_PLAN_VERSION,
+          batchSize: TILE_BATCH_SIZE,
+          maxTilesPerPage: VIRAL_TILE_LIMITS.maxTilesPerPage,
+        },
+        pages: planned.map(page => ({
+          pageIndex: page.pageIndex,
+          contentFingerprint: page.contentFingerprint,
+          filename: page.filename,
+          width: page.width,
+          height: page.height,
+          tileCount: page.tileCount,
+          tilePlanFingerprint: page.tilePlanFingerprint,
+        })),
+        ...(checkpoint ? { reuseRunId: checkpoint.runId } : {}),
+      }),
       JSON.stringify(progress), JSON.stringify(emptyCounts()), createdAt, createdAt);
     return { run: runFromRow(db.prepare('SELECT * FROM live_mixcut_viral_extract_runs WHERE id=?').get(runId) as RunRow),
-      libraryId, images: view.images, sourceFingerprint: view.sourceFingerprint };
+      libraryId, images: view.images, sourceFingerprint: view.sourceFingerprint, planned, checkpoint };
   }).immediate();
-  return runExtraction(db, projectId, started, model!, input.signal);
+  return runExtraction(db, projectId, started, model!, input.signal, input.retry, input.concurrency);
 }
 
 async function runExtraction(db: Database.Database, projectId: string, started: StartExtractionResult,
-  model: ViralSellingPointVisionModel, outerSignal?: AbortSignal): Promise<ViralSellingPointsView> {
+  model: ViralSellingPointVisionModel, outerSignal?: AbortSignal, retryOptions: ViralExtractRetryOptions = {},
+  concurrencyOptions: ViralExtractConcurrencyOptions = {}): Promise<ViralSellingPointsView> {
   const runId = started.run.id;
   const controller = new AbortController();
   const controllers = activeRuns.get(db) ?? new Map<string, AbortController>();
@@ -484,26 +752,25 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
   controllers.set(runId, controller);
   processLifecycle.requestControllers.add(controller);
   const signal = AbortSignal.any([controller.signal, ...(outerSignal ? [outerSignal] : [])]);
-  // pageResults 跟着 progressJson 一起落库：停止后继续时只补没看完的页面。
-  const progress: ViralExtractProgress & { pageResults?: Record<string, ViralRawPageExtraction> } = emptyProgress();
+  // pageResults + 每批检查点一起落库；续提只补缺失批次。
+  const progress = hydrateCheckpointProgress(started.planned, started.checkpoint);
   const counts = emptyCounts();
   const errors: string[] = [];
-  const pageResults = new Map<number, ViralRawPageExtraction>();
+  const pageResults = new Map<number, ViralRawPageExtraction>(started.checkpoint?.pageResults ?? []);
+  const batches = new Map<string, ViralExtractBatchCheckpoint>(started.checkpoint?.batches ?? []);
   const pageIdentities: ViralPageIdentity[] = [];
   const pageInfo = new Map<number, { pageIndex: number; filename: string; width: number; height: number; tileCount: number }>();
-  // 复用上一次停止时已看完的页面；模型调用次数不重复计。
-  const reusable = findReusablePages(db, projectId, started.sourceFingerprint, modelIdentityOf(model), started.images);
-  if (reusable) for (const [pageIndex, raw] of reusable.pages) pageResults.set(pageIndex, raw);
-  progress.pages.total = started.images.length;
-  progress.reusedPages = pageResults.size;
+  const limiter = createViralExtractLimiter(concurrencyOptions);
   let phase: ViralExtractPhase = 'tiling';
 
-  const updateRun = (state?: ViralExtractRunState, message?: string | null) => {
-    const stopped = state !== undefined;
-    db.prepare(`UPDATE live_mixcut_viral_extract_runs SET state=?,phase=?,progressJson=?,countsJson=?,errorsJson=?,
-      callCount=?,message=?,updatedAt=? WHERE id=?`).run(
-      stopped ? state! : 'running', phase, JSON.stringify(progress), JSON.stringify(counts), JSON.stringify(errors),
-      counts.modelCalls, message !== undefined ? message : null, nowIso(), runId);
+  const updateRun = () => {
+    const result = db.prepare(`UPDATE live_mixcut_viral_extract_runs SET phase=?,progressJson=?,countsJson=?,errorsJson=?,
+      callCount=?,message=NULL,updatedAt=? WHERE id=? AND state='running'`).run(
+      phase, JSON.stringify(progress), JSON.stringify(counts), JSON.stringify(errors),
+      counts.modelCalls, nowIso(), runId);
+    if (result.changes !== 1) {
+      throw new BatchDomainError('conflict', '这次提取已停止或失效，请刷新后继续未完成项');
+    }
   };
   const assertRunActive = () => {
     const row = db.prepare('SELECT state,updatedAt FROM live_mixcut_viral_extract_runs WHERE id=?').get(runId) as
@@ -513,8 +780,42 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
     }
   };
   const heartbeat = setInterval(() => {
-    db.prepare("UPDATE live_mixcut_viral_extract_runs SET updatedAt=? WHERE id=? AND state='running'").run(nowIso(), runId);
+    const result = db.prepare("UPDATE live_mixcut_viral_extract_runs SET updatedAt=? WHERE id=? AND state='running'")
+      .run(nowIso(), runId);
+    if (result.changes !== 1) clearInterval(heartbeat);
   }, HEARTBEAT_MS);
+  const refreshCheckpointProgress = () => {
+    progress.batches = batchesAsRecord(batches);
+    progress.pageResults = Object.fromEntries([...pageResults.entries()]
+      .sort((left, right) => left[0] - right[0]));
+    progress.pages.completed = pageResults.size;
+    progress.tiles.completed = started.planned.reduce((sum, page) => {
+      if (pageResults.has(page.pageIndex)) return sum + page.tileCount;
+      return sum + [...batches.values()]
+        .filter(batch => batch.pageIndex === page.pageIndex)
+        .reduce((count, batch) => count + batch.tileCount, 0);
+    }, 0);
+  };
+  const composePageIfReady = (pageIndex: number): ViralRawPageExtraction | null => {
+    if (pageResults.has(pageIndex)) return pageResults.get(pageIndex)!;
+    const planned = started.planned[pageIndex]!;
+    const expected = plannedBatches(planned.tileCount);
+    const pageBatches = expected.map(batch => batches.get(batchKey(pageIndex, batch.startIndex)));
+    if (pageBatches.some(batch => !batch)) return null;
+    const merged = pageBatches.reduce<ViralRawPageExtraction | null>(
+      (current, batch) => mergePageExtraction(current, batch!.result), null,
+    ) ?? { productName: '', category: '', brand: '', points: [] };
+    pageResults.set(pageIndex, merged);
+    return merged;
+  };
+  const recordBatchSuccess = (pageIndex: number, startIndex: number, tileCount: number,
+    result: ViralRawPageExtraction) => {
+    const checkpoint: ViralExtractBatchCheckpoint = { pageIndex, startIndex, tileCount, result };
+    batches.set(batchKey(pageIndex, startIndex), checkpoint);
+    composePageIfReady(pageIndex);
+    refreshCheckpointProgress();
+    updateRun();
+  };
   let finished: ViralExtractRunState = 'failed';
   let finishMessage: string | null = null;
   try {
@@ -526,51 +827,58 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
       assertRunActive();
       const image = started.images[pageIndex]!;
       const tiled = await tileDetailImage(resolveDetailPageFilePath(image.storagePath));
+      const planned = started.planned[pageIndex]!;
+      if (pagePlanFingerprint(tiled.plan) !== planned.tilePlanFingerprint
+        || tiled.tiles.length !== planned.tileCount) {
+        throw new BatchDomainError('conflict', '详情页切片计划已变化，请刷新后重新提取卖点');
+      }
       const tiles = tiled.tiles.map(tile => ({ ...tile, index: tile.index }));
       pageTiles.set(pageIndex, tiles);
       pageInfo.set(pageIndex, { pageIndex, filename: image.sourceName, width: tiled.width, height: tiled.height, tileCount: tiles.length });
       counts.pages += 1;
       counts.tiles += tiles.length;
-      progress.tiles.total += tiles.length;
-      progress.tiles.completed += tiles.length;
-      progress.pages.completed = pageIndex + 1;
       updateRun();
     }
 
     // 第二步：按图片顺序看图提取。已有的页面直接复用，不重复调模型。
     phase = 'extract';
-    progress.pages.completed = 0;
     for (let pageIndex = 0; pageIndex < started.images.length; pageIndex += 1) {
       signal.throwIfAborted();
       assertRunActive();
       const info = pageInfo.get(pageIndex)!;
       const tiles = pageTiles.get(pageIndex)!;
+      composePageIfReady(pageIndex);
       if (!pageResults.has(pageIndex)) {
-        const batches: Array<{ startIndex: number; tiles: ViralDetailTile[] }> = [];
-        for (let startIndex = 0; startIndex < tiles.length; startIndex += TILE_BATCH_SIZE) {
-          batches.push({ startIndex, tiles: tiles.slice(startIndex, startIndex + TILE_BATCH_SIZE) });
-        }
-        // 同一页内的切片批次互不依赖；4 路并发，合并时仍按切片原顺序。
-        const rawBatches = await mapWithConcurrency(batches, VIRAL_EXTRACT_CONCURRENCY, async batch => {
+        const pendingBatches = plannedBatches(tiles.length)
+          .filter(batch => !batches.has(batchKey(pageIndex, batch.startIndex)))
+          .map(batch => ({
+            startIndex: batch.startIndex,
+            tileCount: batch.tileCount,
+            tiles: tiles.slice(batch.startIndex - 1, batch.startIndex - 1 + batch.tileCount),
+          }));
+        // 同一页内的切片批次互不依赖；动态并发，合并时仍按切片原顺序。
+        await mapWithViralExtractRetry(pendingBatches, limiter, retryOptions, signal, async batch => {
           signal.throwIfAborted();
           assertRunActive();
-          const raw = await model.extract({
-            pageIndex, filename: info.filename, pageWidth: info.width, pageHeight: info.height,
-            tileCount: tiles.length, startIndex: batch.startIndex + 1, tiles: batch.tiles, signal,
-          });
-          counts.modelCalls += 1;
-          updateRun();
-          return normalizeRawPageExtraction(raw) ?? { productName: '', category: '', brand: '', points: [] };
+          try {
+            const raw = await model.extract({
+              pageIndex, filename: info.filename, pageWidth: info.width, pageHeight: info.height,
+              tileCount: tiles.length, startIndex: batch.startIndex, tiles: batch.tiles, signal,
+            });
+            const normalized = normalizeRawPageExtraction(raw);
+            if (!normalized) throw createProviderOutputError({ kind: 'invalid_json', providerName: model.name });
+            recordBatchSuccess(pageIndex, batch.startIndex, batch.tileCount, normalized);
+            return normalized;
+          } finally {
+            counts.modelCalls += 1;
+            updateRun();
+          }
         });
-        const merged = rawBatches.reduce<ViralRawPageExtraction | null>(
-          (current, raw) => mergePageExtraction(current, raw), null,
-        );
-        pageResults.set(pageIndex, merged ?? { productName: '', category: '', brand: '', points: [] });
       }
-      const page = pageResults.get(pageIndex)!;
+      const page = composePageIfReady(pageIndex);
+      if (!page) throw new BatchDomainError('conflict', '详情页批次进度不完整，请刷新后重新提取卖点');
       pageIdentities.push({ pageIndex, filename: info.filename, productName: page.productName, category: page.category, brand: page.brand });
-      progress.pages.completed += 1;
-      progress.pageResults = Object.fromEntries(pageResults);
+      refreshCheckpointProgress();
       updateRun();
     }
     counts.rawPoints = [...pageResults.values()].reduce((sum, page) => sum + page.points.length, 0);
@@ -583,7 +891,6 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
         + `${conflict.second.pageIndex + 1} 张详情页（${conflict.second.productName}）疑似不同商品，已停止提取；`
         + '请只保留同一件商品的详情页后重试';
       errors.push(finishMessage);
-      updateRun('failed', finishMessage);
       throw new BatchDomainError('invalid_input', finishMessage);
     }
 
@@ -610,47 +917,46 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
       error: string | null;
     };
     // 可疑卖点各自只复看自己的证据，互不依赖；并发执行，入选与错误仍按原候选顺序入账。
-    const verificationResults = await mapWithConcurrency<ViralSellingPointCandidate, VerificationResult>(
-      deduped.points, VIRAL_EXTRACT_CONCURRENCY, async point => {
-        signal.throwIfAborted();
-        assertRunActive();
-        const structural = checkSellingPointStructure({ ...point, tileRefs: point.tileRefs },
-          { pageCount: started.images.length, pageTileCounts });
-        if (!structural.ok) {
-          counts.excludedPoints += 1;
-          return { point: null, error: `「${point.title}」证据不足，已排除：${structural.issues.join('；')}` };
-        }
-        if (isPromotionSellingPoint(point)) {
-          counts.excludedPoints += 1;
-          return { point: null, error: `「${point.title}」是价格或促销信息，已排除` };
-        }
-        if (point.riskLevel !== 'high') return { point: { ...point, evidenceGate: 'skipped' }, error: null };
-
-        counts.suspiciousPoints += 1;
-        const tiles = selectViralEvidenceTiles(pageTiles.get(point.pageIndex) ?? [], point.tileRefs);
-        const claim = point.evidenceQuote || point.fact;
-        let verdict: { quote: string | null } | null = null;
-        try {
-          verdict = await model.recheck({ claim, tiles, signal });
-        } catch (error) {
-          if (signal.aborted) throw error;
-          // 单条复看失败只跳过这一条，不把整轮已完成的提取拖垮。
-          counts.excludedPoints += 1;
-          const detail = error instanceof Error ? error.message.replace(/\s+/g, ' ').trim().slice(0, 160) : '';
-          return { point: null,
-            error: `「${point.title}」证据复看失败，已跳过${detail ? `：${detail}` : ''}` };
-        } finally {
-          counts.modelCalls += 1;
-          updateRun();
-        }
+    const verificationResults: VerificationResult[] = deduped.points.map((point): VerificationResult => {
+      const structural = checkSellingPointStructure({ ...point, tileRefs: point.tileRefs },
+        { pageCount: started.images.length, pageTileCounts });
+      if (!structural.ok) {
+        counts.excludedPoints += 1;
+        return { point: null, error: `「${point.title}」证据不足，已排除：${structural.issues.join('；')}` };
+      }
+      if (isPromotionSellingPoint(point)) {
+        counts.excludedPoints += 1;
+        return { point: null, error: `「${point.title}」是价格或促销信息，已排除` };
+      }
+      if (point.riskLevel !== 'high') return { point: { ...point, evidenceGate: 'skipped' }, error: null };
+      counts.suspiciousPoints += 1;
+      return { point: null, error: null };
+    });
+    const suspiciousIndexes = deduped.points
+      .map((point, index) => point.riskLevel === 'high' && !verificationResults[index]!.error ? index : -1)
+      .filter(index => index >= 0);
+    await mapWithViralExtractRetry(suspiciousIndexes, limiter, retryOptions, signal, async index => {
+      signal.throwIfAborted();
+      assertRunActive();
+      const point = deduped.points[index]!;
+      const tiles = selectViralEvidenceTiles(pageTiles.get(point.pageIndex) ?? [], point.tileRefs);
+      const claim = point.evidenceQuote || point.fact;
+      try {
+        const verdict = await model.recheck({ claim, tiles, signal });
         if (claimVerifiedByQuote(claim, verdict?.quote)) {
           counts.verifiedPoints += 1;
-          return { point: { ...point, evidenceGate: 'passed' }, error: null };
+          verificationResults[index] = { point: { ...point, evidenceGate: 'passed' }, error: null };
+        } else {
+          counts.excludedPoints += 1;
+          verificationResults[index] = { point: null,
+            error: `「${point.title}」复看后没有在详情页找到原文依据，已排除` };
         }
-        counts.excludedPoints += 1;
-        return { point: null, error: `「${point.title}」复看后没有在详情页找到原文依据，已排除` };
-      },
-    );
+      } finally {
+        counts.modelCalls += 1;
+        updateRun();
+      }
+      return true;
+    });
     for (const result of verificationResults) {
       if (result.point) eligible.push(result.point);
       else if (result.error) errors.push(result.error);
@@ -663,7 +969,6 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
         ? '没有从详情页提取到可用卖点：' + summarizeExclusions(errors, counts)
         : '没有从详情页提取到卖点：模型没有识别出任何卖点，请换图或换模型重试';
       errors.push(finishMessage);
-      updateRun('failed', finishMessage);
       throw new BatchDomainError('invalid_input', finishMessage);
     }
 
@@ -677,7 +982,7 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
     const organized = await organizeFacts(model, facts, signal, (call: number) => {
       counts.modelCalls += call;
       updateRun();
-    }, productContext);
+    }, productContext, limiter, retryOptions);
     for (const [index, point] of eligible.entries()) {
       const factId = facts[index]!.id;
       const groupIndex = organized.findIndex(group => group.factIds.includes(factId));
@@ -697,7 +1002,7 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
     phase = 'save';
     const libraryId = started.libraryId;
     const savedPoints = savePoints(db, projectId, libraryId, organized, eligible, pageIdentities, pageTiles, pageInfo,
-      started.sourceFingerprint, modelIdentityOf(model), counts, pointMeta);
+      started.sourceFingerprint, sellingPointModelIdentityOf(model), counts, pointMeta);
     counts.organizedPoints = savedPoints.length;
     counts.usablePoints = eligible.length;
     const report: ViralLibraryReport = {
@@ -711,30 +1016,60 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
       pointMeta,
     };
     db.transaction(() => {
-      db.prepare("UPDATE live_mixcut_viral_selling_point_libraries SET status='ready',reportJson=? WHERE id=? AND status='draft'")
-        .run(JSON.stringify(report), libraryId);
+      const libraryUpdate = db.prepare(
+        "UPDATE live_mixcut_viral_selling_point_libraries SET status='ready',reportJson=? WHERE id=? AND status='draft'",
+      ).run(JSON.stringify(report), libraryId);
+      if (libraryUpdate.changes !== 1) {
+        throw new BatchDomainError('conflict', '这次提取已停止或失效，未发布卖点库');
+      }
       progress.phase = 'done';
-      updateRun();
-      db.prepare(`UPDATE live_mixcut_viral_extract_runs SET state='completed',phase='done',message=?,updatedAt=? WHERE id=? AND state='running'`)
+      const progressUpdate = db.prepare(`UPDATE live_mixcut_viral_extract_runs
+        SET phase='done',progressJson=?,countsJson=?,errorsJson=?,callCount=?,updatedAt=?
+        WHERE id=? AND state='running'`).run(
+        JSON.stringify(progress), JSON.stringify(counts), JSON.stringify(errors), counts.modelCalls, nowIso(), runId,
+      );
+      if (progressUpdate.changes !== 1) {
+        throw new BatchDomainError('conflict', '这次提取已停止或失效，未完成发布');
+      }
+      const runUpdate = db.prepare(`UPDATE live_mixcut_viral_extract_runs
+        SET state='completed',phase='done',message=?,updatedAt=? WHERE id=? AND state='running'`)
         .run(savedPoints.length ? `已提取 ${savedPoints.length} 条卖点` : null, nowIso(), runId);
+      if (runUpdate.changes !== 1) {
+        throw new BatchDomainError('conflict', '这次提取已停止或失效，未完成发布');
+      }
     }).immediate();
     finished = 'completed';
-    return readSellingPointsView(db, projectId, libraryId);
+    return { ...readSellingPointsView(db, projectId, libraryId, sellingPointModelIdentityOf(model)),
+      publishedLibraryId: libraryId };
   } catch (error) {
     if (finished === 'completed') throw error;
-    const aborted = signal.aborted || (error instanceof Error && error.name === 'AbortError');
+    const currentRow = db.prepare('SELECT * FROM live_mixcut_viral_extract_runs WHERE id=?').get(runId) as RunRow | undefined;
+    if (currentRow && currentRow.state !== 'running') {
+      finished = currentRow.state;
+      finishMessage = currentRow.message;
+      return { ...readSellingPointsView(db, projectId, undefined, sellingPointModelIdentityOf(model)),
+        publishedLibraryId: null };
+    }
+    const info = viralExtractErrorInfo(error, signal);
+    const aborted = signal.aborted || info.providerError?.category === 'cancelled';
     finished = aborted ? 'cancelled' : 'failed';
-    const detail = error instanceof Error ? error.message.replace(/\s+/g, ' ').trim().slice(0, 240) : '';
     finishMessage = aborted
-      ? '本次提取已停止，已看完的页面保留，可点「继续提取」只补没完成的页面'
-      : error instanceof BatchDomainError ? error.message
-        : detail ? `本次提取中断：${detail}` : '本次提取中断，请重试';
+      ? '本次提取已停止，已完成的切片批次保留，可点「继续提取」只补没完成的批次'
+      : info.message;
     if (!errors.includes(finishMessage)) errors.push(finishMessage);
     db.transaction(() => {
-      updateRun(finished, finishMessage);
-      discardDraftLibrary(db, db.prepare('SELECT * FROM live_mixcut_viral_extract_runs WHERE id=?').get(runId) as RunRow);
+      const result = db.prepare(`UPDATE live_mixcut_viral_extract_runs
+        SET state=?,phase=?,progressJson=?,countsJson=?,errorsJson=?,callCount=?,message=?,updatedAt=?
+        WHERE id=? AND state='running'`).run(
+        finished, phase, JSON.stringify(progress), JSON.stringify(counts), JSON.stringify(errors),
+        counts.modelCalls, finishMessage, nowIso(), runId,
+      );
+      if (result.changes === 1) {
+        discardDraftLibrary(db, db.prepare('SELECT * FROM live_mixcut_viral_extract_runs WHERE id=?').get(runId) as RunRow);
+      }
     }).immediate();
-    return readSellingPointsView(db, projectId);
+    return { ...readSellingPointsView(db, projectId, undefined, sellingPointModelIdentityOf(model)),
+      publishedLibraryId: null };
   } finally {
     clearInterval(heartbeat);
     controllers.delete(runId);
@@ -765,15 +1100,19 @@ function summarizeExclusions(errors: string[], counts: ViralExtractCounts): stri
   return parts.join('，') + '。可以换更清晰的详情页图或换模型重试';
 }
 
+function hasOrganizedFields(group: ViralOrganizedPoint): boolean {
+  return Boolean(group && typeof group.title === 'string' && group.title.trim()
+    && typeof group.detail === 'string' && group.detail.trim()
+    && Array.isArray(group.factIds) && group.factIds.length);
+}
+
 /** 整理输出逐条核对：事实必须全部且只归属一次；详解里的数字和高风险说法必须能在事实原文里找到。 */
 function validateOrganized(organized: ViralOrganizedPoint[], facts: ViralPointFact[], productContext = ''): string | null {
-  if (!Array.isArray(organized) || !organized.length) return '卖点整理没有返回结果';
+  if (!Array.isArray(organized) || !organized.length) return '卖点整理缺少非空 sellingPoints 分组数组';
   const factIds = new Set(facts.map(fact => fact.id));
   const used = new Set<string>();
   for (const group of organized) {
-    if (!group || typeof group.title !== 'string' || !group.title.trim()
-      || typeof group.detail !== 'string' || !group.detail.trim()
-      || !Array.isArray(group.factIds) || !group.factIds.length) return '卖点整理缺少标题、详解或支撑事实';
+    if (!hasOrganizedFields(group)) return '卖点整理每组都需要标题 title、详解 detail 和非空支撑事实编号 factIds';
     const members = group.factIds.map(id => facts.find(fact => fact.id === id));
     if (members.some(member => !member)) return '卖点整理引用了未知事实';
     for (const id of group.factIds) {
@@ -827,16 +1166,91 @@ function repairOrganized(organized: ViralOrganizedPoint[], facts: ViralPointFact
   return validateOrganized(repaired, facts, productContext) ? null : repaired;
 }
 
+function splitFactsIntoBatches(facts: ViralPointFact[], batchCount: number): ViralPointFact[][] {
+  const count = Math.max(1, Math.min(facts.length, Math.floor(batchCount)));
+  const baseSize = Math.floor(facts.length / count);
+  const remainder = facts.length % count;
+  const batches: ViralPointFact[][] = [];
+  let offset = 0;
+  for (let index = 0; index < count; index += 1) {
+    const size = baseSize + (index < remainder ? 1 : 0);
+    batches.push(facts.slice(offset, offset + size));
+    offset += size;
+  }
+  return batches;
+}
+
+function isOrganizeOutputLimited(error: unknown): boolean {
+  const info = viralExtractErrorInfo(error);
+  return info.providerError?.category === 'reasoning_only'
+    || info.providerError?.category === 'output_truncated';
+}
+
+function organizeOutputLimitedFailure(error: unknown): BatchDomainError {
+  const info = viralExtractErrorInfo(error);
+  return new BatchDomainError('invalid_input',
+    `卖点整理分批后仍输出受限：${info.message}。已停止整理，未发布卖点库`);
+}
+
+async function organizeFactsInBatches(model: ViralSellingPointVisionModel, facts: ViralPointFact[],
+  signal: AbortSignal, onCall: (delta: number) => void, productContext: string,
+  limiter: ReturnType<typeof createViralExtractLimiter>, retryOptions: ViralExtractRetryOptions,
+  batchCount = Math.ceil(facts.length / ORGANIZE_BATCH_SIZE)): Promise<ViralOrganizedPoint[]> {
+  const batches = splitFactsIntoBatches(facts, batchCount);
+  const merged: ViralOrganizedPoint[] = [];
+  for (const batch of batches) {
+    signal.throwIfAborted();
+    let organized: ViralOrganizedPoint[];
+    try {
+      organized = await organizeFactSet(model, batch, signal, onCall, productContext, limiter, retryOptions);
+    } catch (error) {
+      if (isOrganizeOutputLimited(error)) {
+        throw organizeOutputLimitedFailure(error);
+      }
+      throw error;
+    }
+    merged.push(...organized);
+  }
+  const problem = validateOrganized(merged, facts, productContext);
+  if (!problem) return merged;
+  const repaired = repairOrganized(merged, facts, productContext);
+  if (repaired) return repaired;
+  throw new BatchDomainError('invalid_input', `分批卖点整理未通过检查：${problem}`);
+}
+
 async function organizeFacts(model: ViralSellingPointVisionModel, facts: ViralPointFact[],
-  signal: AbortSignal, onCall: (delta: number) => void, productContext = ''): Promise<ViralOrganizedPoint[]> {
+  signal: AbortSignal, onCall: (delta: number) => void, productContext: string,
+  limiter: ReturnType<typeof createViralExtractLimiter>, retryOptions: ViralExtractRetryOptions):
+  Promise<ViralOrganizedPoint[]> {
+  if (facts.length > ORGANIZE_BATCH_THRESHOLD) {
+    return organizeFactsInBatches(model, facts, signal, onCall, productContext, limiter, retryOptions);
+  }
+  try {
+    return await organizeFactSet(model, facts, signal, onCall, productContext, limiter, retryOptions);
+  } catch (error) {
+    if (!isOrganizeOutputLimited(error)) throw error;
+    if (facts.length <= 1) throw organizeOutputLimitedFailure(error);
+    return organizeFactsInBatches(model, facts, signal, onCall, productContext, limiter, retryOptions, 2);
+  }
+}
+
+async function organizeFactSet(model: ViralSellingPointVisionModel, facts: ViralPointFact[],
+  signal: AbortSignal, onCall: (delta: number) => void, productContext: string,
+  limiter: ReturnType<typeof createViralExtractLimiter>, retryOptions: ViralExtractRetryOptions):
+  Promise<ViralOrganizedPoint[]> {
   let feedback: string | undefined;
   let lastError = '卖点整理没有通过检查';
   let lastOrganized: ViralOrganizedPoint[] | null = null;
   for (let attempt = 1; attempt <= ORGANIZE_MAX_ATTEMPTS; attempt += 1) {
     signal.throwIfAborted();
     try {
-      const organized = await model.organize({ facts, signal, ...(feedback ? { feedback } : {}) });
-      onCall(1);
+      const organized = await runViralExtractRetry(limiter, retryOptions, signal, async () => {
+        try {
+          return await model.organize({ facts, signal, ...(feedback ? { feedback } : {}) });
+        } finally {
+          onCall(1);
+        }
+      });
       lastOrganized = organized;
       const problem = validateOrganized(organized, facts, productContext);
       if (!problem) return organized;
@@ -845,15 +1259,13 @@ async function organizeFacts(model: ViralSellingPointVisionModel, facts: ViralPo
         + '不要写图片里看到但事实里没有的参数；请保留已正确归属的事实，只修复问题；返回完整结果，所有事实编号恰好出现一次。';
     } catch (error) {
       if (signal.aborted) throw error;
-      onCall(1);
-      // 模型偶尔返回空结果或形状不对；把原因回喂后再试一次，不中断整轮长图提取。
-      const detail = error instanceof Error ? error.message.replace(/\s+/g, ' ').trim().slice(0, 160) : '';
-      lastError = detail || lastError;
-      feedback = `上次整理没有返回可用结果${detail ? `（${detail}）` : ''}。请按 sellingPoints:[{title,detail,factIds:["F1","F2"]}] 返回完整结果。`;
+      const info = viralExtractErrorInfo(error, signal);
+      throw info.error;
     }
   }
   // 三次都不合格时保留模型分组、把越界详解换回事实句：宁可详解朴素，也不让 30 次看图调用白跑。
-  const repaired = lastOrganized ? repairOrganized(lastOrganized, facts, productContext) : null;
+  const groups = Array.isArray(lastOrganized) ? lastOrganized.filter(hasOrganizedFields) : [];
+  const repaired = groups.length ? repairOrganized(groups, facts, productContext) : null;
   if (repaired) return repaired;
   throw new BatchDomainError('invalid_input', `卖点整理未通过检查：${lastError}`);
 }
@@ -880,8 +1292,8 @@ function savePoints(db: Database.Database, projectId: string, libraryId: string,
       // 卖点原文是组内事实句并集：数字、部位、型号/颜色限定都保留，供文案检查对照。
       const factText = [...new Set(members.map(member => member.fact).filter(Boolean))].join('\n');
       const id = randomUUID();
-      insert.run(id, libraryId, ordinal, group.title.trim().slice(0, 200), factText.slice(0, 2000),
-        group.detail.trim().slice(0, 2000), evidence.slice(0, 2000), JSON.stringify(limits), createdAt);
+      insert.run(id, libraryId, ordinal, group.title.trim().slice(0, 200), factText,
+        group.detail.trim().slice(0, 2000), evidence, JSON.stringify(limits), createdAt);
       saved.push({ id });
       const pageIndexes = [...new Set(members.map(member => member.pageIndex))].sort((left, right) => left - right);
       if (pointMeta) {
@@ -950,24 +1362,30 @@ export async function readSellingPointEvidenceTiles(db: Database.Database, proje
 
 /** 停止提取：先落库让旧会话失效，再中止在飞请求；已看完的页面留在运行记录里。 */
 export function cancelSellingPointExtraction(db: Database.Database, projectId: string,
-  input: { expectedRevision: number; runId: string }): ViralSellingPointsView {
+  input: {
+    expectedRevision: number; runId: string;
+    modelIdentity?: ViralSellingPointModelIdentity | null;
+  }): ViralSellingPointsView {
   db.transaction(() => {
     assertProject(db, projectId);
     const view = readSellingPointsView(db, projectId);
     if (view.revision !== input.expectedRevision) throw new BatchDomainError('conflict', '卖点库已更新，请刷新后重试');
     const run = db.prepare('SELECT * FROM live_mixcut_viral_extract_runs WHERE id=? AND projectId=?').get(input.runId, projectId) as RunRow | undefined;
     if (!run) throw new BatchDomainError('not_found', '这次提取不存在');
-    db.prepare("UPDATE live_mixcut_viral_extract_runs SET state='cancelled',message=?,updatedAt=? WHERE id=? AND state='running'")
-      .run('本次提取已停止，已看完的页面保留，可点「继续提取」只补没完成的页面', nowIso(), input.runId);
+    const result = db.prepare(
+      "UPDATE live_mixcut_viral_extract_runs SET state='cancelled',message=?,updatedAt=? WHERE id=? AND state='running'",
+    ).run('本次提取已停止，已完成的切片批次保留，可点「继续提取」只补没完成的批次', nowIso(), input.runId);
+    if (result.changes !== 1) throw new BatchDomainError('conflict', '这次提取已经结束，请刷新查看');
     discardDraftLibrary(db, run);
   }).immediate();
   activeRuns.get(db)?.get(input.runId)?.abort();
-  return readSellingPointsView(db, projectId);
+  return readSellingPointsView(db, projectId, undefined, input.modelIdentity ?? null);
 }
 
 /** 勾选保存到卖点库。写脚本时冻结勾选由 07 做，这里只负责保存。 */
 export function updateSellingPointChecks(db: Database.Database, projectId: string, input: {
   libraryId: string; expectedRevision: number; checks: Array<{ pointId: string; checked: boolean }>;
+  modelIdentity?: ViralSellingPointModelIdentity | null;
 }): ViralSellingPointsView {
   if (!Array.isArray(input.checks) || !input.checks.length) throw new BatchDomainError('invalid_input', '请选择要修改的卖点');
   db.transaction(() => {
@@ -987,5 +1405,5 @@ export function updateSellingPointChecks(db: Database.Database, projectId: strin
       if (!result.changes) throw new BatchDomainError('not_found', '卖点不存在或不属于这个版本');
     }
   }).immediate();
-  return readSellingPointsView(db, projectId, input.libraryId);
+  return readSellingPointsView(db, projectId, input.libraryId, input.modelIdentity ?? null);
 }

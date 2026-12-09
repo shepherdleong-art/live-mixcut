@@ -1,9 +1,28 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { register } from 'node:module';
 import { completeAnthropicMessagesJson } from '../lib/script-providers/anthropic-messages.ts';
+import {
+  ProviderDiagnosticError,
+  createProviderEmptyOutputError,
+  createProviderHttpError,
+  normalizeProviderError,
+} from '../lib/script-providers/error-diagnostics.ts';
+import { geminiNativeCall } from '../lib/script-providers/gemini-native.ts';
 import { completeOpenAiCompatibleJson } from '../lib/script-providers/openai-compatible.ts';
 import { completeOpenAiResponsesJson } from '../lib/script-providers/openai-responses.ts';
 import type { ProviderConfig } from '../lib/script-providers/types.ts';
 import type { ScriptProviderRuntimeConfig } from '../lib/script-providers/config.ts';
+
+register('./typescript-extension-loader.mjs', import.meta.url);
+const budgetRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'script-provider-budgets-'));
+process.env.LIVE_MIXCUT_DATA_ROOT = budgetRoot;
+const { closeDb, getDb } = await import('../lib/db.ts');
+const { resolveTextJsonModel } = await import('../lib/media-core/adapters/text-json.ts');
+const { resolveSellingPointModel } = await import('../lib/live-mixcut/viral/extract-model.ts');
+const { geminiCompleteJson } = await import('../lib/script-providers/gemini.ts');
 
 const encoder = new TextEncoder();
 
@@ -94,6 +113,38 @@ const responsesRuntime: ScriptProviderRuntimeConfig = {
   executionScope: 'external',
 };
 
+const geminiConfig: ProviderConfig = {
+  id: 'gemini',
+  name: 'Gemini',
+  apiStyle: 'native-gemini',
+  keyEnv: 'GEMINI_API_KEY',
+  baseUrlEnv: 'GEMINI_BASE_URL',
+  modelEnv: 'GEMINI_MODEL',
+  defaultModel: 'gemini-3.5-flash',
+  defaultBaseUrl: 'https://gemini.example',
+  maxTokens: 8192,
+};
+
+const geminiRuntime: ScriptProviderRuntimeConfig = {
+  ...responsesRuntime,
+  id: 'gemini',
+  name: 'Gemini',
+  apiStyle: 'native-gemini',
+  baseUrl: 'https://gemini.example',
+  model: 'gemini-3.5-flash',
+  maxTokens: 8192,
+};
+
+async function caughtError(promise: Promise<unknown>): Promise<ProviderDiagnosticError> {
+  try {
+    await promise;
+  } catch (error) {
+    assert.ok(error instanceof ProviderDiagnosticError, `expected ProviderDiagnosticError, got ${String(error)}`);
+    return error;
+  }
+  assert.fail('expected provider call to reject');
+}
+
 function streamResponse(chunks: string[]): Response {
   return new Response(new ReadableStream<Uint8Array>({
     start(controller) {
@@ -121,6 +172,522 @@ const anthropicChunks = [
 ];
 
 try {
+  // 供应商错误必须先形成可判定的本地类别；上游正文只用于本地识别，不能回显。
+  {
+    const upstreamSecret = 'prompt=原声台词 key=private-key url=https://signed.example/private';
+    for (const body of [
+      JSON.stringify({ error: { code: 400001, message: upstreamSecret } }),
+      JSON.stringify({ error: { code: '400001', message: upstreamSecret } }),
+      JSON.stringify({ error: { message: 'request parameters are malformed', detail: upstreamSecret } }),
+    ]) {
+      const error = createProviderHttpError({
+        status: 400,
+        body,
+        executionScope: 'company',
+        providerName: 'Qwen',
+      });
+      assert.equal(error.category, 'company_gateway_rejected');
+      assert.equal(error.httpStatus, 400);
+      assert.match(error.message, /400001/);
+      assert.match(error.message, /上游网关拒绝请求/);
+      assert.equal(error.message.includes(upstreamSecret), false);
+      assert.equal(JSON.stringify(error).includes('原声台词'), false);
+    }
+
+    const external = createProviderHttpError({
+      status: 400,
+      body: JSON.stringify({ error: { code: '400001', message: 'request parameters are malformed' } }),
+      executionScope: 'external',
+      providerName: 'Qwen',
+    });
+    assert.notEqual(external.category, 'company_gateway_rejected', '外部直连不得误判为公司网关');
+
+    const quota = createProviderHttpError({
+      status: 429,
+      body: JSON.stringify({ error: { code: 'insufficient_quota', message: upstreamSecret } }),
+      executionScope: 'company',
+      providerName: 'DeepSeek',
+    });
+    assert.equal(quota.category, 'quota_exceeded');
+    assert.equal(quota.message.includes(upstreamSecret), false);
+
+    const rateLimit = createProviderHttpError({
+      status: 429,
+      body: JSON.stringify({ error: { message: upstreamSecret } }),
+      executionScope: 'company',
+      providerName: 'DeepSeek',
+    });
+    assert.equal(rateLimit.category, 'rate_limited');
+    assert.equal(rateLimit.message.includes(upstreamSecret), false);
+    assert.equal(createProviderHttpError({
+      status: 429, body: JSON.stringify({ error: { code: 'rate_limit_exceeded', message: 'Too many tokens per minute' } }),
+    }).category, 'rate_limited');
+    assert.equal(createProviderHttpError({
+      status: 400, executionScope: 'company', body: JSON.stringify({ request_id: '400001', error: { message: 'Bad input' } }),
+    }).category, 'unsupported_parameter');
+
+    const specificParameter = createProviderHttpError({
+      status: 400,
+      body: JSON.stringify({ error: { code: 400001, message: 'temperature is not supported' } }),
+      executionScope: 'company',
+      providerName: 'Qwen',
+    });
+    assert.equal(specificParameter.category, 'unsupported_parameter', '更具体的参数原因优先于 400001');
+
+    const embeddedStatus = createProviderHttpError({
+      status: 400,
+      body: JSON.stringify({ error: { status: 429, code: 400001 } }),
+      executionScope: 'company',
+      providerName: 'Qwen',
+    });
+    assert.equal(embeddedStatus.category, 'company_gateway_rejected', '正文数字不能冒充真实 HTTP 状态');
+    assert.equal(embeddedStatus.httpStatus, 400);
+
+    const genericCompanyBody = JSON.stringify({
+      error: { code: 400001, type: 'invalid_request_error', message: 'request parameters are malformed' },
+    });
+    const genericCompany = createProviderHttpError({
+      status: 400,
+      body: genericCompanyBody,
+      executionScope: 'company',
+      providerName: 'Qwen',
+    });
+    assert.equal(genericCompany.category, 'company_gateway_rejected',
+      '通用 invalid_request_error 不能把公司 400001 提前判成参数错误');
+
+    const statusMatrix: Array<[number, string]> = [
+      [401, 'auth_failed'],
+      [403, 'auth_failed'],
+      [404, 'model_not_found'],
+      [402, 'quota_exceeded'],
+      [429, 'rate_limited'],
+      [408, 'timeout'],
+      [504, 'timeout'],
+      [500, 'server_error'],
+      [503, 'server_error'],
+      [451, 'content_rejected'],
+    ];
+    for (const [status, expected] of statusMatrix) {
+      const error = createProviderHttpError({
+        status,
+        body: genericCompanyBody,
+        executionScope: 'company',
+        providerName: 'Qwen',
+      });
+      assert.equal(error.category, expected, `HTTP ${status} 的具体状态优先于公司 400001`);
+    }
+
+    const externalGeneric = createProviderHttpError({
+      status: 400,
+      body: genericCompanyBody,
+      executionScope: 'external',
+      providerName: 'Qwen',
+    });
+    assert.notEqual(externalGeneric.category, 'company_gateway_rejected',
+      '外部直连的同一 400001 文案不得误判为公司网关');
+
+    const parameterWithGenericType = createProviderHttpError({
+      status: 400,
+      body: JSON.stringify({
+        error: { code: 400001, type: 'invalid_request_error', param: 'temperature', message: 'invalid value' },
+      }),
+      executionScope: 'company',
+      providerName: 'Qwen',
+    });
+    assert.equal(parameterWithGenericType.category, 'unsupported_parameter',
+      '明确 param 仍优先于公司 400001 和通用错误类型');
+  }
+
+  // 四类适配器的 HTTP / 流式错误路径都必须抛本地类别，正文与任意异常不得外泄。
+  {
+    const secret = 'prompt=原声台词 key=private-key url=https://signed.example/private';
+    const companyRuntime = { ...runtime, executionScope: 'company' as const };
+
+    globalThis.fetch = async () => new Response(JSON.stringify({
+      error: { code: 400001, message: `request parameters are malformed ${secret}` },
+    }), { status: 400 });
+    const compatibleHttp = await caughtError(completeOpenAiCompatibleJson(config, {
+      systemPrompt: 'system', userPrompt: 'user',
+    }, companyRuntime));
+    assert.equal(compatibleHttp.category, 'company_gateway_rejected');
+    assert.equal(compatibleHttp.message.includes(secret), false);
+
+    globalThis.fetch = async () => streamResponse([
+      `data: ${JSON.stringify({ error: { code: '400001', message: secret } })}\n\n`,
+    ]);
+    const compatibleStream = await caughtError(completeOpenAiCompatibleJson(config, {
+      systemPrompt: 'system', userPrompt: 'user', stream: true,
+    }, companyRuntime));
+    assert.equal(compatibleStream.category, 'company_gateway_rejected');
+    assert.equal(compatibleStream.message.includes(secret), false);
+
+    globalThis.fetch = async () => new Response(JSON.stringify({
+      error: { code: 'insufficient_quota', message: secret },
+    }), { status: 429 });
+    const responsesHttp = await caughtError(completeOpenAiResponsesJson(responsesConfig, {
+      systemPrompt: 'system', userPrompt: 'user',
+    }, responsesRuntime));
+    assert.equal(responsesHttp.category, 'quota_exceeded');
+    assert.equal(responsesHttp.message.includes(secret), false);
+
+    globalThis.fetch = async () => streamResponse([
+      `data: ${JSON.stringify({ type: 'error', error: { code: 'rate_limit_exceeded', message: secret } })}\n\n`,
+    ]);
+    const responsesStream = await caughtError(completeOpenAiResponsesJson(responsesConfig, {
+      systemPrompt: 'system', userPrompt: 'user', stream: true,
+    }, responsesRuntime));
+    assert.equal(responsesStream.category, 'rate_limited');
+    assert.equal(responsesStream.message.includes(secret), false);
+    globalThis.fetch = async () => streamResponse(['data: {"type":"error","error":"Too Many Requests"}\n\n']);
+    assert.equal((await caughtError(completeOpenAiResponsesJson(responsesConfig, {
+      systemPrompt: 'system', userPrompt: 'user', stream: true,
+    }, responsesRuntime))).category, 'rate_limited');
+
+    globalThis.fetch = async () => new Response(JSON.stringify({
+      type: 'error', error: { type: 'authentication_error', message: secret },
+    }), { status: 401 });
+    const anthropicHttp = await caughtError(completeAnthropicMessagesJson(anthropicConfig, {
+      systemPrompt: 'system', userPrompt: 'user',
+    }, anthropicRuntime));
+    assert.equal(anthropicHttp.category, 'auth_failed');
+    assert.equal(anthropicHttp.message.includes(secret), false);
+
+    globalThis.fetch = async () => streamResponse([
+      `data: ${JSON.stringify({ type: 'error', error: { type: 'rate_limit_error', message: secret } })}\n\n`,
+    ]);
+    const anthropicStream = await caughtError(completeAnthropicMessagesJson(anthropicConfig, {
+      systemPrompt: 'system', userPrompt: 'user', stream: true,
+    }, anthropicRuntime));
+    assert.equal(anthropicStream.category, 'rate_limited');
+    assert.equal(anthropicStream.message.includes(secret), false);
+
+    globalThis.fetch = async () => new Response(JSON.stringify({
+      error: { code: 451, status: 'PERMISSION_DENIED', message: secret },
+    }), { status: 451 });
+    const geminiHttp = await caughtError(geminiNativeCall(geminiConfig, 'prompt', geminiRuntime, {}));
+    assert.equal(geminiHttp.category, 'content_rejected');
+    assert.equal(geminiHttp.message.includes(secret), false);
+
+    globalThis.fetch = async () => {
+      throw new Error(`普通中文台词 ${secret}`);
+    };
+    const unknown = await caughtError(completeOpenAiResponsesJson(responsesConfig, {
+      systemPrompt: 'system', userPrompt: 'user',
+    }, responsesRuntime));
+    assert.equal(unknown.category, 'unknown');
+    assert.equal(unknown.message, '上游未提供可安全识别的原因');
+    assert.equal(unknown.message.includes('普通中文台词'), false);
+    assert.equal(normalizeProviderError(new TypeError('普通中文台词')).category, 'unknown');
+  }
+
+  // 输出侧失败也必须给 02/03/04 可复用的稳定类别，并保持 SSE 载荷不外泄。
+  {
+    const outputRuntime = { ...runtime, model: 'output-category-model', baseUrl: 'https://output.example/v1' };
+    assert.equal(createProviderEmptyOutputError({
+      providerName: 'Qwen', finishReason: 'content_filter',
+    }).category, 'content_rejected');
+    assert.equal(createProviderEmptyOutputError({
+      providerName: 'Qwen', finishReason: 'max_tokens', maxTokens: 2048,
+    }).category, 'output_truncated');
+    assert.equal(createProviderEmptyOutputError({
+      providerName: 'Qwen', reasoning: '只有思考',
+    }).category, 'reasoning_only');
+    assert.equal(createProviderEmptyOutputError({
+      providerName: 'Qwen',
+    }).category, 'empty_response');
+
+    globalThis.fetch = async () => Response.json({ choices: [{ message: { content: '' } }] });
+    assert.equal((await caughtError(completeOpenAiCompatibleJson(config, {
+      systemPrompt: 'system', userPrompt: 'user',
+    }, outputRuntime))).category, 'empty_response');
+
+    globalThis.fetch = async () => Response.json({
+      choices: [{ message: { content: '{"half":' }, finish_reason: 'content_filter' }],
+    });
+    const compatibleContentFilter = await caughtError(completeOpenAiCompatibleJson(config, {
+      systemPrompt: 'system', userPrompt: 'user',
+    }, outputRuntime));
+    assert.equal(compatibleContentFilter.category, 'content_rejected',
+      '非流式 content_filter 必须终止为内容审核拒绝');
+    assert.doesNotMatch(compatibleContentFilter.message, /无效 JSON/);
+
+    const refusal = '上游拒绝原文';
+    globalThis.fetch = async () => Response.json({ choices: [{ finish_reason: 'stop', message: { content: null, refusal } }] });
+    const refused = await caughtError(completeOpenAiCompatibleJson(config, {
+      systemPrompt: 'system', userPrompt: 'user',
+    }, outputRuntime));
+    assert.equal(refused.category, 'content_rejected');
+    assert.ok(!refused.message.includes(refusal));
+    globalThis.fetch = async () => streamResponse(['data: {"type":"response.refusal.delta","delta":"refused"}\n\n']);
+    assert.equal((await caughtError(completeOpenAiResponsesJson(responsesConfig, {
+      systemPrompt: 'system', userPrompt: 'user',
+    }, responsesRuntime))).category, 'content_rejected');
+    globalThis.fetch = async () => Response.json({ content: [{ type: 'text', text: '{"partial":true}' }], stop_reason: 'refusal' });
+    assert.equal((await caughtError(completeAnthropicMessagesJson(anthropicConfig, {
+      systemPrompt: 'system', userPrompt: 'user',
+    }, anthropicRuntime))).category, 'content_rejected');
+    globalThis.fetch = async () => Response.json({ content: [{ type: 'thinking', thinking: '原始推理' }], stop_reason: 'end_turn' });
+    assert.equal((await caughtError(completeAnthropicMessagesJson(anthropicConfig, {
+      systemPrompt: 'system', userPrompt: 'user',
+    }, anthropicRuntime))).category, 'reasoning_only');
+
+    globalThis.fetch = async () => streamResponse([
+      'data: {"choices":[{"delta":{"content":"{\\"half\\":"}}]}\n\n',
+      'data: {"choices":[{"delta":{},"finish_reason":"content_filter"}]}\n\n',
+      'data: [DONE]\n\n',
+    ]);
+    const compatibleContentFilterStream = await caughtError(completeOpenAiCompatibleJson(config, {
+      systemPrompt: 'system', userPrompt: 'user', stream: true,
+    }, outputRuntime));
+    assert.equal(compatibleContentFilterStream.category, 'content_rejected',
+      '流式 content_filter 必须终止为内容审核拒绝');
+    assert.doesNotMatch(compatibleContentFilterStream.message, /无效 JSON/);
+
+    globalThis.fetch = async () => Response.json({
+      choices: [{ message: { content: '', reasoning_content: '只有思考' } }],
+    });
+    assert.equal((await caughtError(completeOpenAiCompatibleJson(config, {
+      systemPrompt: 'system', userPrompt: 'user',
+    }, outputRuntime))).category, 'reasoning_only');
+
+    globalThis.fetch = async () => Response.json({ choices: [{ message: { content: 'not-json' } }] });
+    assert.equal((await caughtError(completeOpenAiCompatibleJson(config, {
+      systemPrompt: 'system', userPrompt: 'user',
+    }, outputRuntime))).category, 'invalid_json');
+
+    globalThis.fetch = async () => Response.json({
+      choices: [{ message: { content: '{"half":' }, finish_reason: 'length' }],
+    });
+    assert.equal((await caughtError(completeOpenAiCompatibleJson(config, {
+      systemPrompt: 'system', userPrompt: 'user',
+    }, outputRuntime))).category, 'output_truncated');
+
+    const streamSecret = 'prompt=原声台词 key=private-key url=https://signed.example/private';
+    globalThis.fetch = async () => streamResponse([`data: {not-json ${streamSecret}}\n\n`]);
+    const compatibleInvalidStream = await caughtError(completeOpenAiCompatibleJson(config, {
+      systemPrompt: 'system', userPrompt: 'user', stream: true,
+    }, outputRuntime));
+    assert.equal(compatibleInvalidStream.category, 'invalid_json');
+    assert.equal(compatibleInvalidStream.message.includes(streamSecret), false);
+
+    globalThis.fetch = async () => streamResponse([`data: {not-json ${streamSecret}}\n\n`]);
+    const responsesInvalidStream = await caughtError(completeOpenAiResponsesJson(responsesConfig, {
+      systemPrompt: 'system', userPrompt: 'user', stream: true,
+    }, { ...responsesRuntime, model: 'responses-invalid-stream' }));
+    assert.equal(responsesInvalidStream.category, 'invalid_json');
+    assert.equal(responsesInvalidStream.message.includes(streamSecret), false);
+
+    globalThis.fetch = async () => streamResponse([`data: {not-json ${streamSecret}}\n\n`]);
+    const anthropicInvalidStream = await caughtError(completeAnthropicMessagesJson(anthropicConfig, {
+      systemPrompt: 'system', userPrompt: 'user', stream: true,
+    }, { ...anthropicRuntime, model: 'anthropic-invalid-stream' }));
+    assert.equal(anthropicInvalidStream.category, 'invalid_json');
+    assert.equal(anthropicInvalidStream.message.includes(streamSecret), false);
+
+    globalThis.fetch = async () => streamResponse([
+      'data: {"type":"response.output_text.delta","delta":"{\\"half\\":"}\n\n',
+      'data: {"type":"response.completed","response":{"id":"fixture","status":"incomplete",' +
+        '"incomplete_details":{"reason":"max_output_tokens"}}}\n\n',
+    ]);
+    assert.equal((await caughtError(completeOpenAiResponsesJson(responsesConfig, {
+      systemPrompt: 'system', userPrompt: 'user', stream: true,
+    }, { ...responsesRuntime, model: 'responses-truncated' }))).category, 'output_truncated');
+
+    globalThis.fetch = async () => streamResponse([
+      'data: {"type":"response.output_text.delta","delta":"{\\"half\\":"}\n\n',
+      'data: {"type":"response.incomplete","response":{"id":"fixture","status":"incomplete",' +
+        '"incomplete_details":{"reason":"content_filter"}}}\n\n',
+    ]);
+    assert.equal((await caughtError(completeOpenAiResponsesJson(responsesConfig, {
+      systemPrompt: 'system', userPrompt: 'user', stream: true,
+    }, { ...responsesRuntime, model: 'responses-content-filter' }))).category, 'content_rejected');
+
+    globalThis.fetch = async () => streamResponse([
+      'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"{\\"half\\":"}}\n\n',
+      'data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"}}\n\n',
+    ]);
+    assert.equal((await caughtError(completeAnthropicMessagesJson(anthropicConfig, {
+      systemPrompt: 'system', userPrompt: 'user', stream: true,
+    }, { ...anthropicRuntime, model: 'anthropic-truncated' }))).category, 'output_truncated');
+
+    globalThis.fetch = async () => Response.json({
+      candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [{ text: '{"half":' }] } }],
+    });
+    assert.equal((await caughtError(geminiCompleteJson({
+      systemPrompt: 'system', userPrompt: 'user',
+    }, { ...geminiRuntime, model: 'gemini-truncated' }))).category, 'output_truncated');
+
+    const geminiJson = () => geminiCompleteJson({ systemPrompt: 'system', userPrompt: 'user' }, geminiRuntime);
+    for (const [response, expected] of [
+      [{ candidates: [{ finishReason: 'MAX_TOKENS' }] }, 'output_truncated'],
+      [{ candidates: [{ finishReason: 'SAFETY', content: { parts: [{ text: '{"partial":true}' }] } }] }, 'content_rejected'],
+      [{ promptFeedback: { blockReason: 'BLOCKLIST' } }, 'content_rejected'],
+      [{ candidates: [{ content: { parts: [{ thought: true, text: '原始推理' }] } }] }, 'reasoning_only'],
+    ] as const) {
+      globalThis.fetch = async () => Response.json(response);
+      const failure = await caughtError(geminiJson());
+      assert.equal(failure.category, expected);
+      assert.doesNotMatch(failure.message, /原始推理/);
+    }
+    globalThis.fetch = async () => Response.json({
+      candidates: [{ content: { parts: [{ thought: true, text: '原始推理' }, { text: '{"ok":' }, { text: 'true}' }] } }],
+    });
+    assert.deepEqual(await geminiJson(), { ok: true });
+
+    globalThis.fetch = async () => new Response(
+      '{not-json prompt=原声台词 key=private-key url=https://signed.example/private',
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
+    const anthropicBadBody = await caughtError(completeAnthropicMessagesJson(anthropicConfig, {
+      systemPrompt: 'system', userPrompt: 'user',
+    }, { ...anthropicRuntime, model: 'anthropic-invalid-response-body' }));
+    assert.equal(anthropicBadBody.category, 'invalid_json',
+      'Anthropic 非流式响应体坏 JSON 必须分类为 invalid_json');
+    assert.doesNotMatch(anthropicBadBody.message, /原声台词|private-key|signed\.example/);
+
+    const geminiBadBody = await caughtError(geminiNativeCall(geminiConfig, 'prompt', {
+      ...geminiRuntime, model: 'gemini-invalid-response-body',
+    }, {}));
+    assert.equal(geminiBadBody.category, 'invalid_json',
+      'Gemini native 响应体坏 JSON 必须分类为 invalid_json');
+  }
+
+  // 共享文本入口与卖点三类调用都发送运行时有效上限；显式参数和默认超时优先。
+  {
+    const db = getDb();
+    const updateBudget = (maxTokens: number) => {
+      db.prepare(`UPDATE script_providers
+        SET baseUrl=?, apiKey=?, model=?, maxTokens=?, enabled=1, supportsVision=1, executionScope='external'
+        WHERE id='qwen'`).run('https://budget.example/v1', 'fixture-key', 'fixture-model', maxTokens);
+    };
+    const usage = { refType: 'provider-budget-test', refId: 'fixture' };
+    const requestedBudgets: number[] = [];
+    const requestedDelays: number[] = [];
+    const originalSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = ((handler: Parameters<typeof setTimeout>[0], timeout?: number,
+      ...args: unknown[]) => {
+      if (typeof timeout === 'number') requestedDelays.push(timeout);
+      return originalSetTimeout(handler, timeout, ...args);
+    }) as typeof setTimeout;
+    try {
+      globalThis.fetch = async (_input, init) => {
+        const body = JSON.parse(String(init?.body || '{}')) as { max_tokens?: number };
+        requestedBudgets.push(Number(body.max_tokens));
+        return Response.json({ choices: [{ message: { content: '{"ok":true}' } }] });
+      };
+
+      updateBudget(2048);
+      let textModel = await resolveTextJsonModel('qwen', usage);
+      assert.deepEqual(await textModel.complete({ systemPrompt: 'system', userPrompt: 'user', signal: new AbortController().signal }),
+        { ok: true });
+      assert.equal(requestedBudgets.at(-1), 2048);
+      assert.ok(requestedDelays.some(delay => delay >= 120_000), '共享文本默认超时至少 120000ms');
+
+      updateBudget(16384);
+      textModel = await resolveTextJsonModel('qwen', usage);
+      await textModel.complete({ systemPrompt: 'system', userPrompt: 'user', signal: new AbortController().signal });
+      assert.equal(requestedBudgets.at(-1), 16384);
+
+      textModel = await resolveTextJsonModel('qwen', usage, { maxTokens: 777, timeoutMs: 12_345 });
+      await textModel.complete({ systemPrompt: 'system', userPrompt: 'user', signal: new AbortController().signal });
+      assert.equal(requestedBudgets.at(-1), 777);
+      assert.ok(requestedDelays.includes(12_345), '显式超时必须覆盖默认值');
+    } finally {
+      globalThis.setTimeout = originalSetTimeout;
+    }
+
+    const sellingPointBudgets: number[] = [];
+    const sellingPointDelays: number[] = [];
+    const originalSellingPointSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = ((handler: Parameters<typeof setTimeout>[0], timeout?: number,
+      ...args: unknown[]) => {
+      if (typeof timeout === 'number') sellingPointDelays.push(timeout);
+      return originalSetTimeout(handler, timeout, ...args);
+    }) as typeof setTimeout;
+    try {
+      globalThis.fetch = async (_input, init) => {
+        const body = JSON.parse(String(init?.body || '{}')) as {
+          max_tokens?: number;
+          messages?: Array<{ content?: string | Array<{ type?: string; text?: string }> }>;
+        };
+        sellingPointBudgets.push(Number(body.max_tokens));
+        const content = body.messages?.[1]?.content;
+        const prompt = typeof content === 'string'
+          ? content
+          : content?.find(part => part.type === 'text')?.text ?? '';
+        const task = (JSON.parse(prompt) as { task?: string }).task;
+        const jsonCompletion = (value: unknown) => Response.json({
+          choices: [{ message: { content: JSON.stringify(value) } }],
+        });
+        if (task === 'extract_detail_page_selling_points') {
+          return jsonCompletion({
+            productName: '测试产品', category: '测试品类', brand: '测试品牌',
+            sellingPoints: [{
+              title: '测试卖点', factText: '测试事实', evidenceQuote: '测试事实',
+              tileRefs: ['tile_1'], limits: [], confidence: 'high',
+            }],
+          });
+        }
+        if (task === 'visual_evidence_closed_question') return jsonCompletion({ quote: '测试事实' });
+        if (task === 'organize_product_selling_points') {
+          return jsonCompletion({ sellingPoints: [{ title: '整理卖点', detail: '整理详解', factIds: ['F1'] }] });
+        }
+        throw new Error(`unexpected task ${String(task)}`);
+      };
+
+      const signal = new AbortController().signal;
+      const tiles = [{ index: 1, mimeType: 'image/jpeg' as const, imageBase64: 'ZmFrZQ==', width: 10, height: 10, top: 0 }];
+      updateBudget(2048);
+      let sellingPointModel = await resolveSellingPointModel('qwen');
+      await sellingPointModel.extract({
+        pageIndex: 0, filename: 'page.jpg', pageWidth: 10, pageHeight: 10, tileCount: 1,
+        startIndex: 1, tiles, signal,
+      });
+      await sellingPointModel.recheck({ claim: '测试事实', tiles, signal });
+      await sellingPointModel.organize({
+        facts: [{ id: 'F1', title: '测试卖点', fact: '测试事实', evidenceQuote: '测试事实', limits: [] }],
+        signal,
+      });
+      assert.deepEqual(sellingPointBudgets.slice(-3), [2048, 2048, 2048]);
+
+      updateBudget(16384);
+      sellingPointModel = await resolveSellingPointModel('qwen');
+      await sellingPointModel.extract({
+        pageIndex: 0, filename: 'page.jpg', pageWidth: 10, pageHeight: 10, tileCount: 1,
+        startIndex: 1, tiles, signal,
+      });
+      await sellingPointModel.recheck({ claim: '测试事实', tiles, signal });
+      await sellingPointModel.organize({
+        facts: [{ id: 'F1', title: '测试卖点', fact: '测试事实', evidenceQuote: '测试事实', limits: [] }],
+        signal,
+      });
+      assert.deepEqual(sellingPointBudgets.slice(-3), [16384, 16384, 16384]);
+
+      db.prepare(`INSERT OR REPLACE INTO script_providers
+        (id,name,type,apiStyle,baseUrl,apiKey,model,maxTokens,enabled,isBuiltin,supportsVision,executionScope)
+        VALUES ('fixture-zero-token','零上限测试模型','openai-compatible','openai-compatible',
+          'https://budget.example/v1','fixture-key','fixture-model',0,1,0,1,'external')`).run();
+      sellingPointModel = await resolveSellingPointModel('fixture-zero-token');
+      await sellingPointModel.extract({
+        pageIndex: 0, filename: 'page.jpg', pageWidth: 10, pageHeight: 10, tileCount: 1,
+        startIndex: 1, tiles, signal,
+      });
+      await sellingPointModel.recheck({ claim: '测试事实', tiles, signal });
+      await sellingPointModel.organize({
+        facts: [{ id: 'F1', title: '测试卖点', fact: '测试事实', evidenceQuote: '测试事实', limits: [] }],
+        signal,
+      });
+      assert.deepEqual(sellingPointBudgets.slice(-3), [8000, 4096, 8000]);
+      assert.deepEqual(sellingPointDelays.slice(-3), [240_000, 240_000, 240_000]);
+      globalThis.fetch = async () => Response.json({ choices: [{ message: { content: '{}' } }] });
+      assert.equal((await caughtError(sellingPointModel.recheck({ claim: '测试事实', tiles, signal }))).category, 'invalid_json');
+      globalThis.fetch = async () => Response.json({ choices: [{ message: { content: '{"quote":null}' } }] });
+      assert.deepEqual(await sellingPointModel.recheck({ claim: '测试事实', tiles, signal }), { quote: null });
+    } finally {
+      globalThis.setTimeout = originalSellingPointSetTimeout;
+    }
+  }
+
   let requests = 0;
   const bodies: Array<Record<string, unknown>> = [];
   const textDeltas: string[] = [];
@@ -453,6 +1020,8 @@ try {
   }
 } finally {
   globalThis.fetch = originalFetch;
+  closeDb();
+  fs.rmSync(budgetRoot, { recursive: true, force: true });
 }
 
 console.log('script provider stream adapters tests passed');

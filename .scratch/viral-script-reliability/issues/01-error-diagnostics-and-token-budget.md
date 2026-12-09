@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: open
+Execution: resolved
 Blocked by: 无（可立即开始）
 
 # 01 · 上游 400001 诊断标签与全链路输出上限 / 超时继承
@@ -22,10 +22,29 @@ Blocked by: 无（可立即开始）
 
 ## 验收条件
 
-- [ ] 模拟公司网关（`executionScope === 'company'`）分别只返回数字码、字符串码、上述英文消息，均得到含 `400001` 的本地诊断；非公司直连（`executionScope === 'external'`）返回相同英文消息时不得误判为公司网关 `400001`。同时命中具体参数、内容审核或额度规则时保留具体原因。普通 HTTP 429 与携带 `insufficient_quota` 的 HTTP 429 得到不同类别。
-- [ ] 在各适配器原先可能抛出原始错误体或流事件的路径注入普通中文台词，以及含提示词、密钥、签名 URL 的错误。检查公开诊断及向调用方抛出的异常只含预期本地文案；附加文本未进入可展示字段。非上游来源的未知异常也只能得到固定提示。
-- [ ] 在模拟传输层检查实际输出上限。配置分别为 `2048` 和 `16384` 时，文本默认、切片看图、复看、整理每一路都发送对应数值。设置项缺省但供应商默认有效时发送供应商默认值；运行时无有效值时，卖点三类请求依次发送 8000、4096、8000。
-- [ ] 共享文本默认超时至少 120 秒；显式给出有效 `limits.maxTokens`、`limits.timeoutMs` 时检查实际发送的上限和采用的超时均等于显式值。
-- [ ] 补齐自动化单元测试（优先扩展 `scripts/script-provider-stream-adapters.test.ts` 或新增紧邻测试，不调用真实收费模型），跑通既有脚本供应商测试、类型检查（`npm run typecheck`）和改动文件 lint（`npm run lint`），并把结果写入 `## Comments`。
+- [x] 模拟公司网关（`executionScope === 'company'`）分别只返回数字码、字符串码、上述英文消息，均得到含 `400001` 的本地诊断；非公司直连（`executionScope === 'external'`）返回相同英文消息时不得误判为公司网关 `400001`。同时命中具体参数、内容审核或额度规则时保留具体原因。普通 HTTP 429 与携带 `insufficient_quota` 的 HTTP 429 得到不同类别。
+- [x] 在各适配器原先可能抛出原始错误体或流事件的路径注入普通中文台词，以及含提示词、密钥、签名 URL 的错误。检查公开诊断及向调用方抛出的异常只含预期本地文案；附加文本未进入可展示字段。非上游来源的未知异常也只能得到固定提示。
+- [x] 在模拟传输层检查实际输出上限。配置分别为 `2048` 和 `16384` 时，文本默认、切片看图、复看、整理每一路都发送对应数值。设置项缺省但供应商默认有效时发送供应商默认值；运行时无有效值时，卖点三类请求依次发送 8000、4096、8000。
+- [x] 共享文本默认超时至少 120 秒；显式给出有效 `limits.maxTokens`、`limits.timeoutMs` 时检查实际发送的上限和采用的超时均等于显式值。
+- [x] 补齐自动化单元测试（优先扩展 `scripts/script-provider-stream-adapters.test.ts` 或新增紧邻测试，不调用真实收费模型），跑通既有脚本供应商测试、类型检查（`npm run typecheck`）和改动文件 lint（`npm run lint`），并把结果写入 `## Comments`。
 
 ## Comments
+
+- 2026-12-09 实施与本地验收（全部使用模拟 `fetch`、临时 SQLite 和测试数据；未调用真实收费模型，未读取或修改正式任务数据）：
+  - `node scripts/live-mixcut-port/run-tests.mjs scripts/script-provider-stream-adapters.test.ts`：PASS，1/1。
+  - `node scripts/live-mixcut-port/run-tests.mjs scripts/script-provider-json-repair.test.ts scripts/script-provider-sse.test.ts scripts/script-provider-deepseek-provider.test.ts scripts/video-analysis-frames.test.ts scripts/viral-selling-points.test.ts`：PASS，5/5。
+  - `npm run typecheck`：PASS。
+  - `npx eslint lib/live-mixcut/viral/extract-model.ts lib/media-core/adapters/text-json.ts lib/script-providers/anthropic-messages.ts lib/script-providers/error-diagnostics.ts lib/script-providers/gemini-native.ts lib/script-providers/gemini.ts lib/script-providers/index.ts lib/script-providers/openai-compatible.ts lib/script-providers/openai-responses.ts lib/script-providers/request-control.ts scripts/script-provider-stream-adapters.test.ts`：PASS，0 error。
+
+### 2026-12-09 双轴审查修复补验
+
+- **分类优先级**：移除 `invalid_request_error` 作为 `unsupported_parameter` 的唯一依据；明确 `param`/参数文本仍优先。真实 HTTP 401/403/404/402/429/408/504/5xx/451 优先于公司 `400001`，公司 `400001` 只在无更具体 code/message/param/status 原因时使用；external 同一文案不误判。
+- **输出类别**：新增共享 `createProviderEmptyOutputError`，统一 `content_filter → content_rejected`、`length/max_tokens → output_truncated`、仅推理 → `reasoning_only`、其余 → `empty_response`。OpenAI-compatible 流式/非流式 `content_filter` 均为终止类；OpenAI-compatible/Responses/Anthropic 不再各自维护空稿构造器。Anthropic 非流式坏响应体明确归 `invalid_json`；Gemini native 同类回归通过。
+- **红绿证据**：分类矩阵修复前公司 `400001 + invalid_request_error` 实际为 `unsupported_parameter`；输出回归先因缺少共享构造器失败；修复后对应测试通过。
+- **验证**：`node scripts/live-mixcut-port/run-tests.mjs scripts/script-provider-stream-adapters.test.ts scripts/viral-copy-single-pass.test.ts scripts/viral-copy-run.test.ts scripts/viral-copywriter.test.ts scripts/viral-selling-points.test.ts scripts/viral-comparisons.test.ts` → `6/6 通过`。
+- `npm run typecheck` → 通过。
+- `npm run lint` → 通过，**0 error / 26 warning（均为既有 warning，0 新增 error）**。
+
+### PR #13 合并前复验
+
+`script-provider-stream-adapters.test.ts` 已覆盖字符串 SSE 错误、限流码与消息冲突、请求编号恰为 400001，以及 Gemini、Anthropic 和 OpenAI 接口的输出拒绝。Gemini 单独覆盖了正文为空且达到上限、仅有推理、推理和正文分段返回。素材分析并发测试确认网络中断仍可补试，429 额度耗尽会停止。
