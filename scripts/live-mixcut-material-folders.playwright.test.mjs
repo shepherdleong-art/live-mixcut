@@ -343,7 +343,7 @@ try {
   await page.getByLabel('搜索当前文件夹').fill(filenames[2]);
   await expect(page.getByTestId('material-result-count')).toContainText('1 个匹配');
   await expect(page.getByRole('button', { name: '开启多选' })).toBeDisabled();
-  await expect(page.getByRole('button', { name: '停用此素材' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: '标为废片' })).toBeDisabled();
   await expect(page.getByTestId('material-details-open')).toBeDisabled();
   await expect(page.getByLabel('选择实拍视频', { exact: true })).toBeDisabled();
   assert.deepEqual(pageErrors, []);

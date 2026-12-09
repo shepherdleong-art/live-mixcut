@@ -18,14 +18,39 @@ export interface FormulaSelectionSlot {
   replacement?: FormulaReplacement;
   manualReplacement?: FormulaManualReplacement;
   replacementCheck?: Omit<FormulaReplacementSearch, 'proposals'>;
-  reason: 'exact_code' | 'same_code_stable_choice' | 'same_code_content_choice' | 'manual_primary' | 'manual_slot' | 'manual_unusable' | 'approved_rotation' | 'rotation_unusable' | 'missing_file' | 'undefined' | 'unusable' | 'automatic_replacement' | 'manual_replacement' | 'manual_replacement_unusable';
+  /** 新规矩：这句的逐句配镜结论，包含建议取段和候选来源；缺口时也带原因。 */
+  lineMatch?: {
+    lineIndex: number;
+    code: string | null;
+    score: number | null;
+    takeInUs: number | null;
+    takeOutUs: number | null;
+    source: 'auto' | 'manual';
+  };
+  /** 新规矩：这句没有可用画面时的缺口说明。 */
+  gap?: {
+    lineIndex: number;
+    status: 'no_candidate' | 'match_failed';
+    missing: string | null;
+    reason: string;
+  };
+  reason: 'exact_code' | 'same_code_stable_choice' | 'same_code_content_choice' | 'manual_primary' | 'manual_slot' | 'manual_unusable' | 'approved_rotation' | 'rotation_unusable' | 'missing_file' | 'undefined' | 'unusable' | 'automatic_replacement' | 'manual_replacement' | 'manual_replacement_unusable' | 'line_match' | 'line_gap' | 'match_failed';
+}
+export interface FormulaSelectionLineGap {
+  lineIndex: number;
+  text: string;
+  status: 'no_candidate' | 'match_failed';
+  missing: string | null;
+  reason: string;
 }
 export interface FormulaSelection {
-  algorithmVersion: 'formula-selection/1' | 'formula-selection/2' | 'formula-selection/3' | 'formula-selection/4' | 'formula-selection/5' | 'formula-selection/6';
+  algorithmVersion: 'formula-selection/1' | 'formula-selection/2' | 'formula-selection/3' | 'formula-selection/4' | 'formula-selection/5' | 'formula-selection/6' | 'formula-selection/7';
   status: 'selected' | 'needs_attention';
   executionReady: false; slots: FormulaSelectionSlot[];
   /** 新规矩（/6）：公式里没有可用文件的编号；缺号不停，交给定声音替代。 */
   missingCodes?: string[];
+  /** 新规矩（/7）：句级缺口。有它时状态是 needs_attention，绝不谎称已配齐。 */
+  lineGaps?: FormulaSelectionLineGap[];
 }
 
 /** 先核验原编号，确实不可用才按冻结资料寻找直接替代；替换始终待审。 */

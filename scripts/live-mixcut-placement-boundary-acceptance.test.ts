@@ -661,6 +661,15 @@ try {
     requestKey: 'placement-boundary-combination', settingsId: settings.saved!.id,
     expectedInputRevision: readFormulaMaterialView(db, 'p', batchId).revision,
     rulesVersion: 'formula-generation/2',
+    // 新规矩按稿逐句配镜：这里注入假模型，把三行依次配到导入公式里的三个编号，
+    // 冻结结构断言仍专注在有效片段、用途与边界上。
+    matchModel: { id: 'fixture', name: '测试文本模型', model: 'fixture-line-match',
+      async complete(input: { userPrompt: string }) {
+        const body = JSON.parse(input.userPrompt) as { script: { lines: Array<{ lineIndex: number }> } };
+        const codes = ['M56', 'M52', 'M16'];
+        return { lines: body.script.lines.map(line => ({ lineIndex: line.lineIndex,
+          candidates: codes[line.lineIndex] ? [{ code: codes[line.lineIndex], score: 9 }] : [] })) };
+      } },
   });
   assert.deepEqual(request.outputs[0]!.slots.map(slot => slot.logicalCode), ['M56', 'M52', 'M16'],
     '冻结请求的编号公式顺序不变');

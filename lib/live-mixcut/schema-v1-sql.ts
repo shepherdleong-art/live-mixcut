@@ -8,6 +8,37 @@
  * - 删除零引用死表 live_mixcut_viral_script_edits、live_mixcut_asset_analysis_requests；
  * - 项目级 live_mixcut_luts 改为应用级 live_mixcut_lut_catalog（自定义 LUT 不再从属于任务）。
  */
+
+/**
+ * 逐句配镜结果的表结构。
+ *
+ * 一次生成在写库之前先按稿逐句找画面，结果按「请求 + 成片」存一份 JSON：
+ * 每句的候选、核验结论、选中的素材与原片时段都留在这里，选片、进度、预览和
+ * 人工补镜共用同一份真相。新装库由 v1 建表；已有库用同一份 DDL 非破坏性补建。
+ */
+export const LIVE_MIXCUT_FORMULA_LINE_MATCHES_TABLE_SQL = `
+CREATE TABLE IF NOT EXISTS live_mixcut_formula_line_matches (
+  planId TEXT PRIMARY KEY REFERENCES live_mixcut_formula_generation_outputs(planId) ON DELETE RESTRICT,
+  id TEXT NOT NULL UNIQUE,
+  projectId TEXT NOT NULL REFERENCES live_mixcut_projects(id) ON DELETE RESTRICT,
+  batchId TEXT NOT NULL REFERENCES live_mixcut_productions(id) ON DELETE RESTRICT,
+  requestId TEXT NOT NULL REFERENCES live_mixcut_formula_generation_requests(id) ON DELETE RESTRICT,
+  scriptKey TEXT NOT NULL,
+  inputFingerprint TEXT NOT NULL,
+  modelIdentityJson TEXT,
+  revision INTEGER NOT NULL CHECK(revision > 0),
+  retryKey TEXT,
+  createdAt TEXT NOT NULL,
+  matchesJson TEXT NOT NULL CHECK(json_valid(matchesJson))
+);
+
+CREATE INDEX IF NOT EXISTS live_mixcut_formula_line_matches_fingerprint
+  ON live_mixcut_formula_line_matches(projectId, inputFingerprint);
+
+CREATE INDEX IF NOT EXISTS live_mixcut_formula_line_matches_request
+  ON live_mixcut_formula_line_matches(requestId);
+`;
+
 export const LIVE_MIXCUT_SCHEMA_V1_SQL = `
 CREATE TABLE IF NOT EXISTS live_mixcut_projects (
   id TEXT PRIMARY KEY,
@@ -301,6 +332,8 @@ CREATE TABLE IF NOT EXISTS live_mixcut_formula_generation_outputs (
         slotsJson TEXT NOT NULL CHECK(json_valid(slotsJson)),
         UNIQUE(requestId, scriptKey, copyIndex)
       );
+
+${LIVE_MIXCUT_FORMULA_LINE_MATCHES_TABLE_SQL}
 
 CREATE TABLE IF NOT EXISTS "live_mixcut_tasks" (
         id TEXT PRIMARY KEY,

@@ -80,7 +80,9 @@ try {
   const { scheduleViralReview } = await import('../lib/live-mixcut/viral/schedule.ts');
   const { readViralReviewView } = await import('../lib/live-mixcut/viral/review.ts');
   const { confirmViralScripts, prepareViralDraftGeneration } = await import('../lib/live-mixcut/viral/confirm.ts');
-  const { createFormulaImportSession, confirmFormulaImportSession, readFormulaInputs } = await import('../lib/live-mixcut/formula/import-store.ts');
+  const { createFormulaImportSession, confirmFormulaImportSession, readFormulaInputs, editFormulaScriptRow } =
+    await import('../lib/live-mixcut/formula/import-store.ts');
+  const { reviseConfirmedViralScripts } = await import('../lib/live-mixcut/viral/review-edit.ts');
   const { readFormulaSettings, saveFormulaSettings } = await import('../lib/live-mixcut/formula/settings-store.ts');
   const { defaultFormulaProductionSettings } = await import('../lib/live-mixcut/formula/production-settings.ts');
   const { createFormulaGenerationRequest } = await import('../lib/live-mixcut/formula/generation.ts');
@@ -356,6 +358,106 @@ try {
   assert.equal(generated.outputs.length, plannedCount, '确认后第二步能生成这批 AI 脚本');
   assert.deepEqual(generated.outputs.map(item => item.copyIndex), Array.from({ length: plannedCount }, () => 1),
     '每行固定 1 份');
+
+  // ---------- C. 确认 A → 开新修订确认 B → 生成用 B；A 的成片和确认记录不被改写 ----------
+  const batchR = createBatchProduction(db, 'p', '修订版本隔离', undefined, { planningMode: 'formula' });
+  await seedBatch(batchR);
+  addScripts(batchR, 'run-r');
+  await scheduleViralReview(db, 'p', batchR, { model: makeRankingModel() as never });
+  const confirmedA = await confirmViralScripts(db, 'p', batchR);
+  assert.equal(confirmedA.created, true);
+  const sessionA = confirmedA.confirmation.sessionId;
+  const aRow = readFormulaInputs(db, 'p', batchR).scripts!.rows[0] as { bodyText: string };
+  const aText = aRow.bodyText;
+  const previewOf = (sessionId: string) => (db.prepare(
+    'SELECT previewJson,state FROM live_mixcut_formula_import_sessions WHERE id=?',
+  ).get(sessionId) as { previewJson: string; state: string });
+  const aPreviewBefore = previewOf(sessionA);
+
+  const revisedB = await reviseConfirmedViralScripts(db, 'p', batchR);
+  const draftSessionId = revisedB.revisionSessionId!;
+  const draftInputs = readFormulaInputs(db, 'p', batchR);
+  const draftSession = draftInputs.drafts.find(draft => draft.id === draftSessionId)!;
+  const draftRow = draftSession.preview.rows.find(row => 'scriptNumber' in row) as {
+    key: string; scriptNumber: string; platform: string; codes: readonly string[];
+    targetDurationSec: number; formula: string;
+  };
+  const bText = `${aText}\n（B 版修订）`;
+  await editFormulaScriptRow(db, 'p', batchR, draftSessionId, {
+    expectedRevision: draftInputs.revision,
+    expectedDraftRevision: draftSession.draftRevision,
+    key: draftRow.key,
+    values: {
+      序号: draftRow.scriptNumber,
+      平台: draftRow.platform,
+      镜头数: String(draftRow.codes.length),
+      '预估时长(s)': String(Math.max(1, Math.round(draftRow.targetDurationSec))),
+      '画面分镜(逻辑镜号组合)': draftRow.formula,
+      脚本文案: bText,
+    },
+  });
+  const beforeConfirmB = readFormulaInputs(db, 'p', batchR);
+  const editedDraft = beforeConfirmB.drafts.find(draft => draft.id === draftSessionId)!;
+  confirmFormulaImportSession(db, 'p', batchR, draftSessionId, {
+    expectedRevision: beforeConfirmB.revision, expectedDraftRevision: editedDraft.draftRevision, excludedKeys: [],
+  });
+
+  const viewR = readViralReviewView(db, 'p', batchR);
+  assert.equal(viewR.state, 'confirmed', '修订确认后审表仍是已确认');
+  assert.equal(viewR.confirmation?.sessionId, draftSessionId, '确认视图指向当前下游的 B，不再是旧的 A');
+  const confirmRows = db.prepare('SELECT scriptsSessionId FROM live_mixcut_viral_confirmations WHERE batchId=?')
+    .all(batchR) as Array<{ scriptsSessionId: string }>;
+  assert.deepEqual(confirmRows.map(row => row.scriptsSessionId), [sessionA], 'A 的确认记录原样保留，不被改写');
+  assert.equal(previewOf(sessionA).previewJson, aPreviewBefore.previewJson, 'A 的确认稿不被回写');
+  assert.equal(previewOf(sessionA).state, 'confirmed', 'A 仍是已确认版本，可继续查看');
+  assert.equal(readFormulaSettings(db, 'p', batchR).viralConfirmed, true, 'B 仍被认作 AI 脚本确认来的');
+  assert.equal(viewR.importedBaseline, null, 'B 是 A 的修订，不当外部基线');
+  assert.equal(viewR.warnings.length, 0);
+
+  const confirmedAgain = await confirmViralScripts(db, 'p', batchR);
+  assert.equal(confirmedAgain.created, false);
+  assert.equal(confirmedAgain.confirmation.sessionId, draftSessionId, '幂等确认也返回当前下游的 B');
+
+  // 生成快照读当前已确认的 B，不读 A 的旧稿。
+  const settingsR = readFormulaSettings(db, 'p', batchR);
+  const baseSettingsR = { bgm: { mode: 'none' as const, trackIds: [] }, production: defaultFormulaProductionSettings() };
+  const savedR = await saveFormulaSettings(db, 'p', batchR, {
+    expectedInputRevision: settingsR.inputRevision, expectedSettingsRevision: 0,
+    scriptsSessionId: settingsR.scriptsSessionId!,
+    settings: { ...baseSettingsR, selections: settingsR.scripts.map(script => ({ key: script.key, copies: 1 })) },
+  });
+  const generatedR = await createFormulaGenerationRequest(db, 'p', batchR, {
+    requestKey: 'revision-b-generation', expectedInputRevision: savedR.inputRevision, settingsId: savedR.saved!.id,
+  });
+  const generatedText = JSON.stringify(generatedR.input);
+  assert.equal(generatedR.outputs.length, settingsR.scripts.length);
+  assert(generatedText.includes('（B 版修订）'), '生成用当前已确认的 B 版本');
+  const frozenScripts = (generatedR.input as { scripts?: Array<{ bodyText: string }> }).scripts ?? [];
+  assert.equal(frozenScripts[0]?.bodyText, bText, '生成快照里的第一条脚本文案就是 B 这一版');
+  assert(!frozenScripts.some(script => script.bodyText === aText), '生成快照里没有 A 的旧稿');
+  assert.equal(previewOf(sessionA).previewJson, aPreviewBefore.previewJson, '生成后 A 的旧确认稿仍不被回写');
+
+  // 另一个批次：B 已确认后不再生成（生成会冻结输入），只验证第二次开修订从 B 继续。
+  const batchR2 = createBatchProduction(db, 'p', '修订链再开', undefined, { planningMode: 'formula' });
+  await seedBatch(batchR2);
+  addScripts(batchR2, 'run-r2');
+  await scheduleViralReview(db, 'p', batchR2, { model: makeRankingModel() as never });
+  const confirmedR2 = await confirmViralScripts(db, 'p', batchR2);
+  const revisedR2 = await reviseConfirmedViralScripts(db, 'p', batchR2);
+  const r2DraftInputs = readFormulaInputs(db, 'p', batchR2);
+  const r2Draft = r2DraftInputs.drafts.find(draft => draft.id === revisedR2.revisionSessionId)!;
+  confirmFormulaImportSession(db, 'p', batchR2, r2Draft.id, {
+    expectedRevision: r2DraftInputs.revision, expectedDraftRevision: r2Draft.draftRevision, excludedKeys: [],
+  });
+  assert.equal(readViralReviewView(db, 'p', batchR2).confirmation?.sessionId, r2Draft.id,
+    '确认 B 后显示当前下游版本');
+  const second = await reviseConfirmedViralScripts(db, 'p', batchR2);
+  assert.ok(second.revisionSessionId, '第二次开修订不再报冲突');
+  const secondDraft = previewOf(second.revisionSessionId!);
+  assert.equal((JSON.parse(secondDraft.previewJson) as { revisionOf?: string }).revisionOf, r2Draft.id,
+    '第二次修订从 B 继续，不从旧的 A 开');
+  assert.notEqual(second.revisionSessionId, revisedR2.revisionSessionId);
+  assert.equal(confirmedR2.created, true, '第二批次第一次确认也正常生成导入');
 
   console.log('viral-review-confirm: 审表字段、基线并列、未确认拦截、六列一致、幂等、AI 脚本固定 1 份、确认后生成通过');
 } finally {

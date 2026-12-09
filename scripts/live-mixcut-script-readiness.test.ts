@@ -188,6 +188,39 @@ try {
   const partlyCovered = readFormulaScriptReadiness(db, 'p', batch, [byNumber('1').key, byNumber('2').key]);
   assert(partlyCovered.globalIssues.includes('还有 1 条脚本没有外部配音，请先确认或选择配音音色'),
     JSON.stringify(partlyCovered.globalIssues));
+
+  // 工单 01：已标为废片的指定编号要指出受影响脚本和编号；同编号还有合格原片时继续可用。
+  const { setFormulaMaterialDisabledBatch } = await import('../lib/live-mixcut/formula/material-bindings.ts');
+  const { getFormulaCollection } = await import('../lib/live-mixcut/formula/collection-store.ts');
+  const m2Asset = (db.prepare(`SELECT assetId FROM live_mixcut_formula_asset_bindings
+    WHERE logicalCode='M2' ORDER BY sourcePath LIMIT 1`).get() as { assetId: string }).assetId;
+  setFormulaMaterialDisabledBatch(db, 'p', batch, {
+    assetIds: [m2Asset], disabled: true,
+    expectedRevision: getFormulaCollection(db, 'p', batch)!.revision });
+  const discarded = readFormulaScriptReadiness(db, 'p', batch, [byNumber('4').key]);
+  assert.equal(discarded.counts.ready, 0, JSON.stringify(discarded.scripts));
+  assert.equal(discarded.affectedScripts, 1);
+  assert.equal(discarded.missingSources, 1);
+  const discardedGap = discarded.scripts[0]!.gaps[0]!;
+  assert.equal(discardedGap.code, 'M2', '缺口要指出具体编号');
+  assert.equal(discardedGap.kind, 'disabled', '缺口说明这是废片，不是没素材');
+  assert.equal(discardedGap.label, '废片');
+  assert.deepEqual(discardedGap.assetIds, [m2Asset], '缺口指向被标废片的原片，保留人工换片入口');
+
+  // 同一编号补上一份合格原片后，这个编号继续可用，不再报缺口。
+  const m2AlternateAsset = await video();
+  const m2Alternate = registerFormulaAssetBinding(db, 'p', batch, {
+    assetId: m2AlternateAsset, sourcePath: '另一机位/M2_展示_整体外观_抖音_无人出镜.mp4' });
+  db.prepare(`INSERT INTO live_mixcut_formula_asset_ranges (id,collectionId,assetId,contentFingerprint,revision,contentJson,createdAt)
+    VALUES ('range-m2-alt',(SELECT collectionId FROM live_mixcut_formula_asset_bindings WHERE id=?),?,?,1,?,?)`)
+    .run(m2Alternate.id, m2AlternateAsset, m2Alternate.contentFingerprint,
+      JSON.stringify({ origin: 'manual', audioStatus: 'pending', mediaDurationUs: 4_000_000,
+        ranges: [{ id: 'r-alt', label: '另一机位', inUs: 0, outUs: 2_000_000, protected: null }] }),
+      new Date().toISOString());
+  const usableAgain = readFormulaScriptReadiness(db, 'p', batch, [byNumber('4').key]);
+  assert.equal(usableAgain.counts.ready, 1, JSON.stringify(usableAgain.scripts));
+  assert.deepEqual(usableAgain.scripts[0]!.gaps, [], '同编号还有合格原片时不报缺口');
+  console.log('script readiness: discarded code names the affected script, and a usable source keeps the code');
   console.log('script readiness: full external narration coverage lifts the TTS requirement, partial coverage still blocks');
   console.log('script readiness: per-script gaps, deduped sources, only-ready keeps copies, no request created');
 } finally {

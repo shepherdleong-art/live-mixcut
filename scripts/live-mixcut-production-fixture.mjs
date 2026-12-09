@@ -98,6 +98,17 @@ export async function createProductionFixture(options = {}) {
             answer = { mapping: [{ sheetId: prompt.sheet.id, headerRow: 1, columns: {
               序号: 1, 平台: 2, 镜头数: 3, '预估时长(s)': 4, '画面分镜(逻辑镜号组合)': 5, 脚本文案: 6,
             } }] };
+          } else if (prompt.kind === 'formula_line_matching') {
+            // 生产生成入口先逐句配镜再定编号公式（工单 05）。夹具把本平台全部可用素材
+            // 都当作合格候选交给解析与纯计算选择；真实语义由 line-matching 单元测试覆盖。
+            const materials = Array.isArray(prompt.materials) ? prompt.materials : [];
+            calls.push({ kind: 'line_matching', model: payload.model, lines: prompt.script.lines,
+              materials: materials.map(item => item.code) });
+            answer = { lines: prompt.script.lines.map(line => ({
+              lineIndex: line.lineIndex,
+              candidates: materials.map(item => ({ code: item.code, score: 8, subject: null, detail: null,
+                action: null, moment: null })),
+            })) };
           } else if (prompt.kind === 'formula_judgment') {
             calls.push({ kind: 'judgment', model: payload.model, lines: prompt.script.lines,
               voiceOvers: prompt.voiceOvers, materials: prompt.materials.map(item => item.assetId) });
