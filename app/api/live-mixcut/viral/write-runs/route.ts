@@ -3,7 +3,10 @@ import { getDb } from '@/lib/db';
 import { assertBatchApiReady } from '@/lib/live-mixcut/runtime-readiness';
 import {
   cancelViralWriteRun,
+  clearViralDrafts,
   continueViralWriteRun,
+  deleteViralDraft,
+  editViralDraft,
   readViralWriteOverview,
   readViralDraftReview,
   readViralWriteProgress,
@@ -103,11 +106,14 @@ export async function POST(request: NextRequest) {
     await assertBatchApiReady();
     const body = await readViralBody(request, 64 * 1024);
     const model = await resolveModel(body.providerId, projectId, batchId);
+    const mode = body.mode === undefined ? 'append' : body.mode === 'append' || body.mode === 'replace' ? body.mode : null;
+    if (!mode) throw new BatchDomainError('invalid_input', '不支持的写作模式');
     const view = await startViralWriteRun(getDb(), projectId, batchId, {
       platformCounts: requirePlatformCounts(body),
       durations: requireDurations(body),
       copies: body.copies === undefined ? undefined : Number(body.copies),
       providerId: String(body.providerId),
+      mode,
     }, model, request.signal);
     return NextResponse.json(view, { headers: BATCH_NO_STORE_HEADERS });
   } catch (error) {
@@ -120,9 +126,30 @@ export async function PATCH(request: NextRequest) {
     const projectId = viralProjectId(request);
     const batchId = viralBatchId(request);
     await assertBatchApiReady();
-    const body = await readViralBody(request, 64 * 1024);
+    const body = await readViralBody(request, 256 * 1024);
     const db = getDb();
     if (typeof body.runId !== 'string' || !body.runId) throw new BatchDomainError('invalid_input', '缺少写脚本运行');
+    if (body.action === 'edit_draft') {
+      if (typeof body.scriptId !== 'string' || !body.scriptId || typeof body.expectedUpdatedAt !== 'string' ||
+          !body.expectedUpdatedAt || typeof body.text !== 'string') {
+        throw new BatchDomainError('invalid_input', '缺少要修改的稿件、版本或文案');
+      }
+      return NextResponse.json(editViralDraft(db, projectId, batchId, {
+        runId: body.runId, scriptId: body.scriptId, expectedUpdatedAt: body.expectedUpdatedAt, text: body.text,
+      }), { headers: BATCH_NO_STORE_HEADERS });
+    }
+    if (body.action === 'delete_draft') {
+      if (typeof body.scriptId !== 'string' || !body.scriptId) {
+        throw new BatchDomainError('invalid_input', '缺少要删除的稿件');
+      }
+      return NextResponse.json(deleteViralDraft(db, projectId, batchId, {
+        runId: body.runId, scriptId: body.scriptId,
+      }), { headers: BATCH_NO_STORE_HEADERS });
+    }
+    if (body.action === 'clear_drafts') {
+      return NextResponse.json(clearViralDrafts(db, projectId, batchId, { runId: body.runId }),
+        { headers: BATCH_NO_STORE_HEADERS });
+    }
     if (body.action === 'cancel') {
       return NextResponse.json(cancelViralWriteRun(db, projectId, batchId, { runId: body.runId }),
         { headers: BATCH_NO_STORE_HEADERS });

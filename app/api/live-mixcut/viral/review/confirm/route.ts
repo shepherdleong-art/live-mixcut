@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
 import { assertBatchApiReady } from '@/lib/live-mixcut/runtime-readiness';
-import { confirmViralScripts } from '@/lib/live-mixcut/viral/confirm';
+import { confirmViralScripts, prepareViralDraftGeneration } from '@/lib/live-mixcut/viral/confirm';
+import { BatchDomainError } from '@/lib/live-mixcut/errors';
 import { BATCH_NO_STORE_HEADERS, batchRouteErrorResponse } from '../../../batches/response';
-import { viralBatchId, viralProjectId } from '../../http';
+import { readViralBody, viralBatchId, viralProjectId } from '../../http';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -13,6 +14,15 @@ export async function POST(request: NextRequest) {
     const projectId = viralProjectId(request);
     const batchId = viralBatchId(request);
     await assertBatchApiReady();
+    if (request.nextUrl.searchParams.get('prepare') === '1') {
+      const { runId, scriptIds } = await readViralBody(request, 64 * 1024);
+      if (typeof runId !== 'string' || !runId || !Array.isArray(scriptIds) || !scriptIds.length ||
+          scriptIds.some(id => typeof id !== 'string' || !id)) {
+        throw new BatchDomainError('invalid_input', '缺少写作批次或已勾选脚本');
+      }
+      const prepared = await prepareViralDraftGeneration(getDb(), projectId, batchId, { runId, scriptIds, signal: request.signal });
+      return NextResponse.json(prepared, { headers: BATCH_NO_STORE_HEADERS });
+    }
     const result = await confirmViralScripts(getDb(), projectId, batchId, request.nextUrl.searchParams.get('runId') ?? undefined);
     return NextResponse.json(result, { headers: BATCH_NO_STORE_HEADERS });
   } catch (error) {

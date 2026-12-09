@@ -974,40 +974,16 @@ try {
   await page.getByRole('button', { name: '去生成设置', exact: true }).click();
   await expect(page.getByTestId('script-tab-settings')).toHaveAttribute('aria-pressed', 'true', { timeout: 60_000 });
   const reviewUrl = `/api/live-mixcut/viral/review${q}&batchId=${batchId}`;
-  const review = await api(reviewUrl);
-  assert.equal(review.state, 'confirmed');
-  const film = review.films.find(item => item.status === 'planned');
-  assert(film, '配镜产生真实待审成片');
-  assert.equal(film.formula.split(' ')[0], speechCode, '编号公式从真实原声口播开始');
-  assert.deepEqual(film.slots.map(slot => slot.code), film.formula.split(' '));
+  assert.equal((await api(reviewUrl)).state, 'needs_schedule');
   await expect(page.getByRole('heading', { name: '选择脚本与生成设置', exact: true })).toBeVisible({ timeout: 20_000 });
-  const confirmedReview = await api(reviewUrl);
-  assert.equal(confirmedReview.state, 'confirmed');
-  const imports = await api(`${formulaBase}/imports${q}`);
-  assert(imports.scripts.rows.some(row => String(row.originalFormula).split(' ')[0] === speechCode));
 
-  // 通过公开设置接口保存这一轮生产参数，再用真实界面点「生成」。
-  const settingsView = await api(`${formulaBase}/settings${q}`);
-  const scriptKey = imports.scripts.rows[0].key;
-  const savedSettings = await api(`${formulaBase}/settings${q}`, {
-    expectedInputRevision: imports.revision,
-    expectedSettingsRevision: settingsView.saved?.revision ?? 0,
-    scriptsSessionId: settingsView.scriptsSessionId,
-    settings: {
-      selections: [{ key: scriptKey, copies: 1 }],
-      bgm: { mode: 'none', trackIds: [] },
-      production: {
-        outputPreset: '3x4',
-        audio: { mode: 'mixed', tts: { providerId: 'vapi-qwen3-tts', voice: 'Cherry', speed: 1 } },
-        packaging: { mode: 'none', templateIds: [] },
-        cover: { mode: 'default', presetIds: [] },
-      },
-      timing: { mode: 'reference', scope: 'total', overrideDurationSec: null, speechMarginMs: 120 },
-    },
-  }, 'PUT');
-  await page.reload({ waitUntil: 'networkidle' });
-  await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
-  await page.getByTestId('script-tab-settings').click();
+  // 在生成设置配置声音和包装，点击生成时才准备编号公式。
+  await page.getByRole('radio', { name: '原声优先，其余配音' }).check();
+  await page.getByLabel('公式配音供应商').selectOption('vapi-qwen3-tts');
+  await page.getByLabel('公式配音音色').selectOption('Cherry');
+  await page.getByLabel('输出画幅').selectOption('3x4');
+  await page.getByRole('radio', { name: '不加包装', exact: true }).check();
+  await page.getByRole('radio', { name: '不加音乐', exact: true }).check();
   await expect(page.getByRole('button', { name: '生成', exact: true })).toBeEnabled({ timeout: 20_000 });
   const [generatedResponse] = await Promise.all([
     page.waitForResponse(response => response.url().includes('/formula/generation?') && response.request().method() === 'POST'),
@@ -1017,6 +993,17 @@ try {
   const generation = await generatedResponse.json();
   await expect(page.getByRole('button', { name: '检查成片', exact: true })).toHaveAttribute('aria-current', 'step');
   assert.equal(generation.outputCount, 1);
+  const review = await api(reviewUrl);
+  assert.equal(review.state, 'confirmed');
+  assert.equal(review.model, null);
+  assert(!calls.some(call => call.kind === 'ranking'));
+  const film = review.films.find(item => item.status === 'planned');
+  assert(film, '生成请求已保存初始镜头');
+  assert.equal(film.formula.split(' ')[0], speechCode, '编号公式从真实原声口播开始');
+  assert.deepEqual(film.slots.map(slot => slot.code), film.formula.split(' '));
+  const imports = await api(`${formulaBase}/imports${q}`);
+  assert(imports.scripts.rows.some(row => String(row.originalFormula).split(' ')[0] === speechCode));
+  const savedSettings = await api(`${formulaBase}/settings${q}`);
   const requestRow = await readDb(generation.requestId);
   assert(requestRow);
   const frozenRequest = JSON.parse(requestRow.inputJson);

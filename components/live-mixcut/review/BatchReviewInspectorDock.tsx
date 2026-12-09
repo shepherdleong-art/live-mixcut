@@ -18,6 +18,7 @@ import BatchCoverEditorDrawer, { type BatchCoverEditorDraft } from '../BatchCove
 import type { InspectorTab, SelectionTarget, UnifiedFilmState } from './types';
 import type { FormulaReviewMark } from '@/lib/live-mixcut/formula/selection-summary';
 import type { FormulaGenerationHistoryEntry, FormulaOutputVersionSummary } from '@/lib/live-mixcut/formula/output-versions';
+import { BGM_ACCEPT_EXTENSIONS, rescanBgmLibraryTracks, uploadBgmLibraryFiles } from '@/lib/live-mixcut/bgm-library-client';
 import styles from './batch-unified-review.module.css';
 
 export interface BatchReviewInspectorDockProps {
@@ -32,6 +33,7 @@ export interface BatchReviewInspectorDockProps {
   onMediaEdit: (planId: string, edit: Record<string, unknown>) => Promise<boolean>;
   onJumpToCover: (planId: string) => void;
   onRefreshFilm: (planId: string) => Promise<void>;
+  onMusicLibraryChanged?: () => Promise<void>;
   onRetryTask: (taskId: string) => void;
   retryBusy: boolean;
   coverEditorOpen: boolean;
@@ -50,6 +52,7 @@ export default function BatchReviewInspectorDock({
   poolAssets,
   onMediaEdit,
   onRefreshFilm,
+  onMusicLibraryChanged,
   onRetryTask,
   retryBusy,
   onJumpToCover,
@@ -197,6 +200,11 @@ export default function BatchReviewInspectorDock({
 
   // BGM draft
   const [musicSaving, setMusicSaving] = useState(false);
+  const [musicLibraryBusy, setMusicLibraryBusy] = useState(false);
+  const [musicLibraryMessage, setMusicLibraryMessage] = useState('');
+  const [musicLibraryError, setMusicLibraryError] = useState('');
+  const [musicFilter, setMusicFilter] = useState('');
+  const musicFileInputRef = useRef<HTMLInputElement | null>(null);
   const [prevMusicKey, setPrevMusicKey] = useState<string | null>(null);
   const musicKey = JSON.stringify([planId ?? null, arrangement?.outputVersionId, arrangement?.music]);
   const [musicDraft, setMusicDraft] = useState<{ trackId: string | null; gainDb: number; fadeInSec: number; fadeOutSec: number; ducking?: MusicDuckingConfig }>({
@@ -235,6 +243,51 @@ export default function BatchReviewInspectorDock({
   const [auditioning, setAuditioning] = useState(false);
   const [auditionError, setAuditionError] = useState('');
   const auditionAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  const refreshMusicLibrary = async () => {
+    if (onMusicLibraryChanged) await onMusicLibraryChanged();
+    else if (planId) await onRefreshFilm(planId);
+  };
+
+  const handleImportMusic = async (files: File[]) => {
+    if (!files.length || musicLibraryBusy) return;
+    setMusicLibraryBusy(true);
+    setMusicLibraryMessage('');
+    setMusicLibraryError('');
+    try {
+      const result = await uploadBgmLibraryFiles(files);
+      await refreshMusicLibrary();
+      if (!musicDraft.trackId && result.firstSuccessfulTrackId) {
+        setMusicDraft((current) => ({ ...current, trackId: result.firstSuccessfulTrackId }));
+      }
+      setMusicLibraryMessage(
+        `已导入 ${result.imported.length} 首，复用 ${result.reused.length} 首（曲库共 ${result.tracks.length} 首）。`,
+      );
+      if (result.errors.length) {
+        setMusicLibraryError(result.errors.map((item) => `${item.filename}：${item.message}`).join('\n'));
+      }
+    } catch (error) {
+      setMusicLibraryError(error instanceof Error ? error.message : '音乐导入未完成，请重试。');
+    } finally {
+      setMusicLibraryBusy(false);
+    }
+  };
+
+  const handleRescanMusic = async () => {
+    if (musicLibraryBusy) return;
+    setMusicLibraryBusy(true);
+    setMusicLibraryMessage('');
+    setMusicLibraryError('');
+    try {
+      const nextTracks = await rescanBgmLibraryTracks();
+      await refreshMusicLibrary();
+      setMusicLibraryMessage(`曲库已刷新，共 ${nextTracks.length} 首。`);
+    } catch (error) {
+      setMusicLibraryError(error instanceof Error ? error.message : '曲库扫描失败，请重试。');
+    } finally {
+      setMusicLibraryBusy(false);
+    }
+  };
 
   const toggleAudition = (trackId: string) => {
     if (auditioning) {
@@ -703,11 +756,22 @@ export default function BatchReviewInspectorDock({
             </div>
 
             {/* 成片背景音乐 */}
-            <fieldset disabled={musicSaving} aria-busy={musicSaving} className="min-w-0 rounded-xl bg-surface-subtle p-3 space-y-3 border border-hairline">
+            <fieldset disabled={musicSaving || musicLibraryBusy} aria-busy={musicSaving || musicLibraryBusy} className="min-w-0 rounded-xl bg-surface-subtle p-3 space-y-3 border border-hairline">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-ink">成片背景音乐</span>
-                <span className="text-[10px] text-ink-tertiary">每条成片可单独覆盖</span>
+                <span className="text-[10px] text-ink-tertiary">曲库 {arrangement.musicLibrary?.length ?? 0} 首 · 单条可覆盖</span>
               </div>
+
+              {(arrangement.musicLibrary?.length ?? 0) > 15 && (
+                <input
+                  type="search"
+                  aria-label="筛选背景音乐"
+                  value={musicFilter}
+                  onChange={(e) => setMusicFilter(e.target.value)}
+                  placeholder="搜索曲名或风格…"
+                  className="h-7 w-full rounded-lg border border-hairline bg-surface px-2 text-xs text-ink focus:outline-none"
+                />
+              )}
 
               <div className="flex items-center gap-2">
                 <select
@@ -720,7 +784,12 @@ export default function BatchReviewInspectorDock({
                   }}
                 >
                   <option value="">关闭 BGM</option>
-                  {arrangement.musicLibrary?.map((t) => (
+                  {arrangement.musicLibrary
+                    ?.filter((t) => {
+                      const kw = musicFilter.trim().toLowerCase();
+                      return !kw || t.id === musicDraft.trackId || t.filename.toLowerCase().includes(kw);
+                    })
+                    .map((t) => (
                     <option key={t.id} value={t.id}>
                       {t.filename} · {(t.durationUs / 1e6).toFixed(1)}s
                     </option>
@@ -737,6 +806,41 @@ export default function BatchReviewInspectorDock({
                   </button>
                 )}
               </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={musicFileInputRef}
+                  type="file"
+                  multiple
+                  accept={BGM_ACCEPT_EXTENSIONS}
+                  aria-label="导入成片背景音乐文件"
+                  className="hidden"
+                  onChange={(e) => {
+                    const files = Array.from(e.currentTarget.files ?? []);
+                    e.currentTarget.value = '';
+                    void handleImportMusic(files);
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn-secondary h-7 px-2 text-xs"
+                  onClick={() => musicFileInputRef.current?.click()}
+                >
+                  {musicLibraryBusy ? '处理中…' : '导入音乐'}
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary h-7 px-2 text-xs"
+                  onClick={() => void handleRescanMusic()}
+                >
+                  刷新曲库
+                </button>
+                {!arrangement.musicLibrary?.length && (
+                  <span className="text-[10px] text-ink-tertiary">曲库为空，请先导入音频文件</span>
+                )}
+              </div>
+              {musicLibraryMessage && <p role="status" className="text-[11px] text-ok">{musicLibraryMessage}</p>}
+              {musicLibraryError && <p role="alert" className="whitespace-pre-wrap text-[11px] text-fail">{musicLibraryError}</p>}
 
               {auditionError && <p role="alert" className="text-xs text-fail">{auditionError}</p>}
               {musicDraft.trackId && (

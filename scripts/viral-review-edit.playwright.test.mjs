@@ -1,7 +1,6 @@
 // 生产界面 + 公共 API + 本机回环假模型；SQLite、视频、迁移都是真的。
 // 先 npm run build，再 node scripts/viral-review-edit.playwright.test.mjs。
-// 覆盖：只看有标记、改文案并重检查、只重配一行、从候选换镜头（违规标红）、删除、
-// 补写（没用过的模板 + 自动配镜）、确认、确认后开新修订；不调用任何真实收费模型。
+// 覆盖审稿中打开、取消、保存、刷新回读和进入生成设置，不触发配镜或真实模型。
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -292,7 +291,6 @@ try {
   await start();
 
   const reviewUrl = `/api/live-mixcut/viral/review?projectId=${encodeURIComponent(projectId)}&batchId=${encodeURIComponent(batchId)}`;
-  const importsUrl = `/api/live-mixcut/batches/${batchId}/formula/imports?projectId=${encodeURIComponent(projectId)}`;
   const review = () => json(reviewUrl, undefined, 'GET');
 
   await page.goto(taskUrl, { waitUntil: 'networkidle' });
@@ -301,131 +299,58 @@ try {
   await page.getByTestId('script-tab-review').click();
   await expect(page.getByRole('heading', { name: '审脚本表', exact: true })).toBeVisible({ timeout: 15_000 });
 
-  // 配镜：两条文案各出一份。
-  await page.getByRole('combobox', { name: 'AI 模型', exact: true }).selectOption(provider.id);
+  // 在审脚本表直接打开和保存全文，配镜仍等到显式操作。
+  const scheduleRequests = [];
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/live-mixcut/viral/review') {
+      scheduleRequests.push(request.url());
+    }
+  });
+  const model = page.getByRole('combobox', { name: 'AI 模型', exact: true });
+  await model.selectOption(provider.id);
   await page.getByRole('button', { name: '编辑脚本', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '整批重合度报告', exact: true })).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByTestId('review-filter-count')).toHaveText(/共 2 条成片，显示 2 条/);
-
-  // A. 只看有标记：勾上后只显示有标记的成片，并写明一共几条、显示了几条。
-  const flaggedOf = (value) => value.films.filter(film => film.status === 'planned'
-    && (film.flags.length > 0 || film.slots.some(slot => slot.flags.length > 0))).length;
-  let state = await review();
-  const flaggedBefore = flaggedOf(state);
-  await page.getByLabel('只看有标记的', { exact: true }).check();
-  await expect(page.getByTestId('review-filter-count'))
-    .toHaveText(new RegExp(`共 2 条成片，显示 ${flaggedBefore} 条（有标记的 ${flaggedBefore} 条）`));
-  if (flaggedBefore === 0) await expect(page.getByText('没有带标记的成片。', { exact: true })).toBeVisible();
-  await page.getByLabel('只看有标记的', { exact: true }).uncheck();
-
-  // A1. 卖点依据（P1）：每行显示引用的卖点标题，没有就显示「无」。
-  await expect(page.getByText(/卖点依据：半青皮/).first()).toBeVisible();
-  await expect(page.getByText('卖点依据：无', { exact: true }).first()).toBeVisible();
-
-  // A2. 口播行允许改文案（P7b）：改完黄标提醒、需要重新配镜，重配后按普通行配。
-  await page.getByRole('button', { name: '改第 1 条第 1 份第 1 行文案', exact: true }).click();
-  await page.getByLabel('第 1 条文案第 1 行', { exact: true }).fill('挑沙发先看皮面。');
+  const editor = page.getByRole('textbox', { name: '脚本文案', exact: true });
+  await expect(editor).toBeVisible({ timeout: 3000 });
+  await expect(page.getByText('正在自动配镜…', { exact: true })).toHaveCount(0);
+  await expect(model).toBeEnabled();
+  const original = await editor.inputValue();
+  const edited = original.replace('喜欢就点下方链接。', '\n喜欢的话就点下方链接。');
+  assert.notEqual(edited, original);
+  await editor.fill(edited);
+  await page.getByRole('button', { name: '取消', exact: true }).click();
+  assert.equal(await page.getByTestId('draft-fulltext').textContent(), original);
+  await page.getByRole('button', { name: '编辑脚本', exact: true }).click();
+  await editor.fill(edited);
   await page.getByRole('button', { name: '保存文案', exact: true }).click();
-  await expect(page.getByText(/口播台词被改动/).first()).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText(/改动了逐字口播台词/).first()).toBeVisible();
-  await expect(page.getByRole('button', { name: '重新配镜第 1 条第 1 份', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '重新配镜第 1 条第 1 份', exact: true }).click();
-  await expect(page.getByText('需要重新配镜', { exact: true })).toHaveCount(0, { timeout: 30_000 });
-  await expect(page.getByText(/改动了逐字口播台词/)).toHaveCount(0);
-  await expect(page.getByText('手动指定', { exact: true })).toHaveCount(0);
+  await expect(editor).toHaveCount(0);
+  assert.equal(await page.getByTestId('draft-fulltext').textContent(), edited);
+  assert.deepEqual(scheduleRequests, [], '打开草稿编辑时不配镜');
+  assert.deepEqual(calls, [], '打开、取消或保存草稿均不调用模型');
+  assert.equal((await review()).state, 'needs_schedule');
 
-  // B. 改文案：保存后马上重检查、标需要重新配镜，同一条文案的几份一起改。
-  await page.getByRole('button', { name: '改第 2 条第 1 份第 2 行文案', exact: true }).click();
-  await page.getByLabel('第 2 条文案第 2 行', { exact: true }).fill('框架是落叶松实木的。');
-  await page.getByRole('button', { name: '保存文案', exact: true }).click();
-  await expect(page.getByText('文案已保存并重新检查；这一行需要重新配镜。', { exact: true })).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText('需要重新配镜', { exact: true }).first()).toBeVisible();
-  await expect(page.getByText(/详情页没写「实木/)).toBeVisible();
-  state = await review();
-  assert.equal(state.state, 'scheduled');
-  assert.deepEqual(state.edit.rerankCopyIndexes, [2]);
-  assert.equal(state.films.find(film => film.copyIndex === 2).slots[1].text, '框架是落叶松实木的。');
-  assert.equal(state.canConfirm, true, '需要重新配镜不阻止确认');
-
-  // 改完文案后新标记马上出现在筛选结果里。
-  const flaggedAfterEdit = flaggedOf(await review());
-  assert(flaggedAfterEdit >= flaggedBefore, '改文案后标记数不会变少');
-  await page.getByLabel('只看有标记的', { exact: true }).check();
-  await expect(page.getByTestId('review-filter-count'))
-    .toHaveText(new RegExp(`共 2 条成片，显示 ${flaggedAfterEdit} 条（有标记的 ${flaggedAfterEdit} 条）`));
-  await page.getByLabel('只看有标记的', { exact: true }).uncheck();
-
-  // C. 只重配这一行：调一次排序，其他行不动。
-  const beforeRerank = await review();
-  const callsBeforeRerank = calls.filter(call => call.kind === 'viral_ranking').length;
-  await page.getByRole('button', { name: '重新配镜第 2 条第 1 份', exact: true }).click();
-  await expect(page.getByText('需要重新配镜', { exact: true })).toHaveCount(0, { timeout: 30_000 });
-  assert.equal(calls.filter(call => call.kind === 'viral_ranking').length, callsBeforeRerank + 1, '只重配一行只调一次排序');
-  state = await review();
-  assert.deepEqual(state.edit.rerankCopyIndexes, []);
-  assert.deepEqual(state.films.filter(film => film.copyIndex === 1).map(film => film.codes),
-    beforeRerank.films.filter(film => film.copyIndex === 1).map(film => film.codes), '其他文案的镜头不动');
-  assert.equal(state.films.find(film => film.copyIndex === 2).slots[1].code, 'P3', '改过的那一行按新排序重选');
-  await expect(page.getByText('手动指定', { exact: true })).toHaveCount(0, '重配一行不污染「手动指定」标记');
-
-  // D. 从候选换镜头：违规标红，但不拦审片人。
-  await page.getByLabel('第 1 条第 1 份第 3 行的候选镜头', { exact: true }).selectOption('G1');
-  await page.getByRole('button', { name: '换第 1 条第 1 份第 3 行的镜头', exact: true }).click();
-  await expect(page.getByText(/违反规矩/).first()).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText(/已经用过/).first()).toBeVisible();
-  state = await review();
-  assert.equal(state.films.find(film => film.copyIndex === 1).slots[2].code, 'G1');
-  assert.equal(state.films.flatMap(film => film.slots)
-    .filter(slot => slot.flags.some(flag => flag.text.includes('手动指定'))).length, 1,
-  '整批只有换的那一行是手动标记');
-
-  // E. 删除某一份：不进确认，报告重算。
-  await page.getByRole('button', { name: '删除第 2 条第 1 份', exact: true }).click();
-  await expect(page.getByTestId('review-filter-count')).toHaveText(/共 1 条成片，显示 1 条/, { timeout: 15_000 });
-  state = await review();
-  assert.equal(state.films.some(film => film.copyIndex === 2), false);
-  assert.equal(state.report.filmCount, 1);
-
-  // F. 补写：用这次运行没用过的模板，写完自动配镜。
-  await page.getByLabel('补写条数', { exact: true }).fill('1');
-  await page.getByRole('button', { name: '补写并自动配镜', exact: true }).click();
-  await expect(page.getByText(/已补写 1 条/).first()).toBeVisible({ timeout: 120_000 });
-  await expect(page.getByText('第 3 条 · 第 1 份', { exact: true })).toBeVisible();
-  await expect(page.getByText(/模板：意式极简沙发/)).toBeVisible();
-  state = await review();
-  assert.equal(state.readyCopyCount, 2);
-  assert.equal(state.films.find(film => film.copyIndex === 3).status, 'planned');
-  assert.equal(state.report.filmCount, 2);
-  const supplement = page.getByRole('button', { name: '补写并自动配镜', exact: true });
-  await expect(page.getByText('淘宝信息流还有 0 个未用模板。', { exact: true })).toBeVisible();
-  await expect(supplement).toBeDisabled();
-  await page.getByLabel('补写平台', { exact: true }).selectOption('抖音');
-  await expect(page.getByText('抖音还有 1 个未用模板。', { exact: true })).toBeVisible();
-  await expect(supplement).toBeEnabled();
-
-  // G. 确认：只进确认的行变成本步脚本；确认后审表只读。
-  await page.getByRole('button', { name: '返回审稿', exact: true }).click();
-  await expect(page.getByText('第 3 条', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '去生成设置', exact: true }).click();
-  await expect(page.getByTestId('script-tab-settings')).toHaveAttribute('aria-pressed', 'true', { timeout: 60_000 });
-  state = await review();
-  assert.equal(state.state, 'confirmed');
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
+  await page.getByRole('radio', { name: 'AI 写脚本', exact: true }).check();
   await page.getByTestId('script-tab-review').click();
-  await page.getByRole('button', { name: '按行修改', exact: true }).click();
-  await expect(page.getByRole('button', { name: '确认导入 2 条', exact: true })).toBeVisible();
-  const inputs = await json(importsUrl, undefined, 'GET');
-  assert.equal(inputs.drafts.length, 1, '新修订是一份草稿');
-  state = await review();
-  assert.equal(state.state, 'confirmed');
-  assert.equal(inputs.scripts.rows.length, 2, '旧确认版本的脚本仍然生效');
+  assert.equal(await page.getByTestId('draft-fulltext').textContent(), edited, '刷新后仍保留全文和空行');
+  await expect(page.getByRole('button', { name: '配镜并检查镜头', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: '去生成设置', exact: true }).click();
+  await expect(page.getByTestId('script-tab-settings')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('settings-selection-summary')).toContainText('已选 2 条脚本');
+  assert.equal((await review()).state, 'needs_schedule', '打开生成设置仍保留未确认的文字草稿');
+  assert.deepEqual(scheduleRequests, []);
+  assert.deepEqual(calls, []);
 
+  await page.getByTestId('script-tab-review').click();
+  await expect(page.getByRole('button', { name: '编辑脚本', exact: true })).toBeEnabled();
+  assert.equal(await page.getByTestId('draft-fulltext').textContent(), edited);
   await page.screenshot({ path: path.join(evidence, 'review-edit.png'), fullPage: true });
   assert.deepEqual(pageErrors, []);
   assert.deepEqual(fixtureErrors, []);
   fs.writeFileSync(path.join(evidence, 'report.json'), JSON.stringify({
     projectId, batchId, calls: calls.map(call => call.kind), pageErrors, fixtureErrors,
   }, null, 2));
-  console.log('production viral review edit UI passed: filter, edit line, rerank, swap, delete, platform supplement limits, confirm, revise');
+  console.log('production viral draft review passed: edit, cancel, save, reload, settings without ranking');
 } catch (error) {
   if (page) {
     await page.screenshot({ path: path.join(evidence, 'failure.png'), fullPage: true }).catch(() => {});

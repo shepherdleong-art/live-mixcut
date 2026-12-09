@@ -18,6 +18,8 @@ export interface DesktopBridge {
    */
   chooseMediaFiles(context?: LinkedImportContext): Promise<LinkedImportResult>;
   chooseFolder(context?: LinkedImportContext): Promise<LinkedImportResult | null>;
+  /** 原生选择配乐曲库文件夹，仅返回所选目录路径（不做文件上传）。 */
+  chooseBgmFolder?: () => Promise<string | null>;
   /** 停止本次逐条登记；已成功的条目保留。requestId 来自进度事件。 */
   cancelLinkedImport(requestId: string): Promise<boolean>;
   getAppVersion(): Promise<string>;

@@ -27,7 +27,10 @@ export function selectFormulaMusicPool(db: Database.Database, selection: Formula
 export async function checkFormulaMusicSelection(db: Database.Database, selection: FormulaSettings['bgm'], signal?: AbortSignal): Promise<BatchBgmPoolEntry[]> {
   const pool = selectFormulaMusicPool(db, selection);
   const storageRoot = path.join(dataRoot(), 'storage');
-  for (const entry of pool) {
+  const concurrency = Math.min(8, Math.max(1, pool.length));
+  let cursor = 0;
+
+  const verifyEntry = async (entry: BatchBgmPoolEntry) => {
     signal?.throwIfAborted();
     if (!Number.isSafeInteger(entry.durationUs) || entry.durationUs <= 0) throw new BatchDomainError('invalid_input', '已选音乐时长无效，请重新扫描曲库');
     let filePath: string;
@@ -45,7 +48,18 @@ export async function checkFormulaMusicSelection(db: Database.Database, selectio
     signal?.throwIfAborted();
     if (!fingerprintsEqual(fingerprint, entry.fileFingerprint)) throw new BatchDomainError('invalid_input', '已选音乐文件内容已变化，请重新扫描曲库后选择');
     await ensureBgmLoudnessForTrack(db, entry.trackId, filePath, entry.durationUs, signal);
-  }
+  };
+
+  await Promise.all(Array.from({ length: concurrency }, async () => {
+    for (;;) {
+      signal?.throwIfAborted();
+      const index = cursor;
+      cursor += 1;
+      if (index >= pool.length) return;
+      await verifyEntry(pool[index]);
+    }
+  }));
+
   // 响度补测只能补充事实，不能刷新核验时已经冻结的路径、时长或指纹；
   // 否则等待期间曲库变了会被误认为“核验后的新状态”。
   return pool.map(entry => ({

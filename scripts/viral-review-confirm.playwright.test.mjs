@@ -240,22 +240,21 @@ try {
   // 在已有未确认稿中只勾选第二条，通过顶栏进入设置。
   await page.getByRole('combobox', { name: 'AI 模型', exact: true }).selectOption(provider.id);
   await page.getByRole('checkbox', { name: '选择第 1 条第 1 份' }).uncheck();
-  await page.route('**/viral/review?**', async route => {
-    if (route.request().method() !== 'POST') return route.continue();
-    await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '测试配镜服务暂时不可用' }) });
-  });
-  await page.getByTestId('script-tab-settings').click();
-  await expect(page.getByTestId('draft-review').getByRole('alert')).toHaveText('测试配镜服务暂时不可用');
-  await expect(page.getByTestId('draft-fulltext')).not.toBeEmpty();
-  assert.equal((await json(reviewUrl, undefined, 'GET')).state, 'needs_schedule');
-  await page.unroute('**/viral/review?**');
   await page.getByTestId('script-tab-settings').click();
   await expect(page.getByTestId('script-tab-settings')).toHaveAttribute('aria-pressed', 'true', { timeout: 60_000 });
   await expect(page.getByTestId('settings-selection-summary')).toContainText('已选 1 条脚本');
+  assert.equal((await json(reviewUrl, undefined, 'GET')).state, 'needs_schedule');
+
+  // 生成入口先确认新版脚本并保存审稿勾选。这里截住最后的制作请求，只验收交接。
+  await page.route('**/formula/generation?**', route => route.fulfill({ status: 409,
+    json: { message: '测试已捕获制作请求' } }));
+  await page.getByRole('button', { name: '生成', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: '测试已捕获制作请求' })).toBeVisible({ timeout: 15_000 });
   review = await json(reviewUrl, undefined, 'GET');
   assert.equal(review.state, 'confirmed');
   assert.equal(review.films.filter(film => film.status === 'planned').length, 2);
-  assert(calls.some(call => call.kind === 'viral_ranking' && call.platform === '淘宝信息流'));
+  assert.equal(review.model, null);
+  assert(!calls.some(call => call.kind === 'viral_ranking'));
   await page.getByTestId('script-tab-review').click();
   await expect(page.getByRole('checkbox', { name: '选择脚本 1', exact: true })).not.toBeChecked();
   await expect(page.getByRole('checkbox', { name: '选择脚本 2', exact: true })).toBeChecked();
@@ -269,7 +268,7 @@ try {
     reviewStates: { scheduled: 'scheduled', confirmed: review.state },
     pageErrors, fixtureErrors,
   }, null, 2));
-  console.log('production viral review UI passed: review, schedule, confirm, step2 scripts');
+  console.log('production viral review UI passed: text-only review, selections, generation handoff without ranking');
 } catch (error) {
   if (page) {
     await page.screenshot({ path: path.join(evidence, 'failure.png'), fullPage: true }).catch(() => {});

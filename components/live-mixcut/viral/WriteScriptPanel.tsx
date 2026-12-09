@@ -332,10 +332,13 @@ export default function WriteScriptPanel({ projectId, batchId, readOnly, materia
           修补 {run.stats.repairs}、模板拆解 {run.stats.templateAnalyses}、卖点筛选 {run.stats.pointFilters}、
           网络重试 {run.stats.networkRetries}；准备缓存命中 {run.stats.templateCacheHits + run.stats.pointFilterCacheHits} 次。
         </p>}
+        {run && run.counts.ready > 0 && <p className="text-xs leading-relaxed text-ink-secondary" data-testid="write-append-hint">
+          当前已有 {run.counts.ready} 条脚本；本次新生成的会追加在后面，除非在审脚本表里手动删除，不会覆盖原有脚本。
+        </p>}
         <div className="flex flex-wrap items-center gap-3">
           <button type="button" className="btn-primary" disabled={!canWrite || !providerId || estimate.overLimit || !estimate.scriptCount}
-            onClick={() => void start()}>{busy || running ? '正在生成…' : run ? '再写一批' : '生成脚本'}</button>
-          {run && <button type="button" className="btn-secondary" onClick={onOpenReview}>查看本批脚本</button>}
+            onClick={() => void start()}>{busy || running ? '正在生成…' : run && run.counts.ready > 0 ? '追加生成脚本' : '生成脚本'}</button>
+          {run && run.counts.total > 0 && <button type="button" className="btn-secondary" onClick={onOpenReview}>查看本批脚本</button>}
         </div>
       </div>
       {message && <p role="status" className="text-sm text-ok">{message}</p>}

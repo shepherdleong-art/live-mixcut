@@ -337,17 +337,18 @@ try {
   assert.equal(view.run.stats.templateAnalyses, 1);
   assert.equal(view.run.callCount, view.run.stats.total);
   await expect(page.getByTestId('draft-fulltext')).toContainText(VO_LINE);
-  await expect(page.getByTestId('draft-warnings')).toContainText('灰');
+  await expect(page.getByTestId('draft-warnings')).toHaveCount(0);
   await expect(page.getByTestId('write-request-stats')).toContainText('上次实发 4 次');
   await page.screenshot({ path: path.join(evidence, '02-written-list.png'), fullPage: true });
 
-  // 3. 停止和继续：慢模型写的时候点停止，已写好的保留；继续只补没写完的。
+  // 3. 追加保留 + 停止和继续：已有 2 条脚本回准备脚本再生成 2 条，原有 2 条保留；慢模型点停止后继续只补没写完的。
   await page.getByTestId('script-tab-prepare').click();
+  await expect(page.getByTestId('write-append-hint')).toContainText('当前已有 2 条脚本');
   await page.getByRole('checkbox', { name: '写 淘宝信息流 的脚本', exact: true }).uncheck();
   await page.getByRole('checkbox', { name: '写 抖音 的脚本', exact: true }).check();
   await page.getByLabel('抖音 写几条', { exact: true }).fill('2');
   state.draftDelayMs = 2_500;
-  await page.getByRole('button', { name: '再写一批', exact: true }).click();
+  await page.getByRole('button', { name: '追加生成脚本', exact: true }).click();
   await expect(page.getByRole('button', { name: '停止', exact: true })).toBeEnabled({ timeout: 20_000 });
   // 等服务端真的进入写作阶段再停，避免还没建好运行就取消。
   await expect.poll(async () => {
@@ -358,24 +359,31 @@ try {
   await expect(page.getByText(/已停止/).first()).toBeVisible({ timeout: 30_000 });
   await expect.poll(async () => (await progress()).run?.state, { timeout: 20_000 }).toBe('cancelled');
   const stopped = await overview();
-  assert(stopped.run.counts.queued + stopped.run.counts.ready >= 1, '停止后没写完的回到排队');
+  assert(stopped.run.counts.queued + stopped.run.counts.ready >= 3, '原有 2 条保留，没写完的回到排队');
 
   state.draftDelayMs = 0;
   await page.getByRole('button', { name: '继续写', exact: true }).click();
   await expect.poll(async () => (await progress()).run?.state, { timeout: 60_000 }).toBe('completed');
   const resumed = await overview();
   assert.equal(resumed.run.counts.queued, 0);
-  assert.equal(resumed.run.counts.ready, 2, '继续只补没写完的');
-  assert.equal(resumed.scripts.length, 2);
+  assert.equal(resumed.run.counts.ready, 4, '原有 2 条加上新写的 2 条共 4 条');
+  assert.equal(resumed.scripts.length, 4);
   await expect(page.getByText('已写完', { exact: false }).first()).toBeVisible();
   await page.screenshot({ path: path.join(evidence, '03-stop-continue.png'), fullPage: true });
+
+  // 手动删除一条，再手动清空全部，确认只有手动删除才会移除旧脚本。
+  await page.getByTestId('draft-delete').click();
+  await expect.poll(async () => (await overview()).scripts.length, { timeout: 20_000 }).toBe(3);
+  await page.getByTestId('draft-clear-all').click();
+  await page.getByTestId('draft-clear-confirm').click();
+  await expect.poll(async () => (await overview()).scripts.length, { timeout: 20_000 }).toBe(0);
 
   // 4. 实际审脚本表：无效 JSON 空稿重取一次后成稿；仅推理 512 字只请求一次并显示真实失败卡片。
   await page.getByTestId('script-tab-prepare').click();
   await page.getByLabel('抖音 写几条', { exact: true }).fill('1');
   state.draftMode = 'invalid-json-once';
   state.modeDraftCount = 0;
-  await page.getByRole('button', { name: '再写一批', exact: true }).click();
+  await page.getByRole('button', { name: '生成脚本', exact: true }).click();
   await expect.poll(async () => (await progress()).run?.state, { timeout: 60_000 }).toBe('completed');
   const recovered = await overview();
   assert.equal(recovered.run.stats.draftRefetches, 1);
@@ -387,16 +395,19 @@ try {
   await page.getByTestId('script-tab-prepare').click();
   state.draftMode = 'reasoning-only';
   state.modeDraftCount = 0;
-  await page.getByRole('button', { name: '再写一批', exact: true }).click();
-  await expect.poll(async () => (await progress()).run?.state, { timeout: 60_000 }).toBe('failed');
+  await page.getByRole('button', { name: '追加生成脚本', exact: true }).click();
+  await expect.poll(async () => (await progress()).run?.state, { timeout: 60_000 }).toBe('completed');
   const reasoningRun = await overview();
-  assert.equal(reasoningRun.scripts[0].status, 'failed');
-  assert.match(reasoningRun.scripts[0].errorMessage,
+  assert.equal(reasoningRun.scripts.length, 2, '新条失败时保留上一条已写好的脚本');
+  assert.equal(reasoningRun.scripts[0].status, 'ready');
+  assert.equal(reasoningRun.scripts[1].status, 'failed');
+  assert.match(reasoningRun.scripts[1].errorMessage,
     /AI 写文案调用失败（验收文本模型 · fixture-text）：.*只返回了推理内容.*正文为空/);
   assert.equal(reasoningRun.run.stats.drafts, 1);
   assert.equal(reasoningRun.run.stats.draftRefetches, 0);
   assert.equal(reasoningRun.run.stats.networkRetries, 0);
   await expect(page.getByTestId('draft-review')).toBeVisible();
+  await page.getByRole('button', { name: /第 2 条/ }).click();
   await expect(page.getByTestId('draft-error')).toContainText(
     /AI 写文案调用失败（验收文本模型 · fixture-text）：.*只返回了推理内容.*正文为空/);
   assert.equal((await page.locator('body').innerText()).includes('REASONING_BODY_MARKER'), false,

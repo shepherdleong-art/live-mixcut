@@ -248,6 +248,16 @@ function createDesktopIpcHandlers(
       }
       return postLinkedFiles(window, host.service, host.desktopSecret, filePaths, context);
     },
+    chooseBgmFolder: async () => {
+      const selection = await dialog.showOpenDialog(window, {
+        title: '选择配乐曲库文件夹',
+        properties: ['openDirectory'],
+      });
+      if (selection.canceled || selection.filePaths.length === 0) {
+        return null;
+      }
+      return selection.filePaths[0] ?? null;
+    },
     cancelLinkedImport: (requestId) => cancelLinkedImport(requestId),
     relocateLinkedSource: async (assetId, sourceId) => {
       const selection = await dialog.showOpenDialog(window, {

@@ -7,6 +7,7 @@ export const CHANNELS = {
   platform: 'desktop:platform',
   chooseMediaFiles: 'desktop:choose-media-files',
   chooseFolder: 'desktop:choose-folder',
+  chooseBgmFolder: 'desktop:choose-bgm-folder',
   cancelLinkedImport: 'desktop:cancel-linked-import',
   getAppVersion: 'desktop:get-app-version',
   relocateLinkedSource: 'desktop:relocate-linked-source',
@@ -38,6 +39,7 @@ export interface DesktopIpcHandlers {
   platform(): DesktopPlatform;
   chooseMediaFiles(context?: LinkedImportContext): Promise<MediaSelectionResult>;
   chooseFolder(context?: LinkedImportContext): Promise<FolderSelectionResult>;
+  chooseBgmFolder(): Promise<string | null>;
   /** 停止一次正在进行的逐条原片登记；已成功的条目保留。 */
   cancelLinkedImport(requestId: string): boolean;
   getAppVersion(): string;
@@ -101,6 +103,10 @@ export function registerIpcHandlers(options: RegisterIpcOptions): () => void {
   ipcMain.handle(
     CHANNELS.chooseFolder,
     protectedHandler((context: unknown) => options.handlers.chooseFolder(normalizeLinkedImportContext(context))),
+  );
+  ipcMain.handle(
+    CHANNELS.chooseBgmFolder,
+    protectedHandler(() => options.handlers.chooseBgmFolder()),
   );
   ipcMain.handle(
     CHANNELS.cancelLinkedImport,

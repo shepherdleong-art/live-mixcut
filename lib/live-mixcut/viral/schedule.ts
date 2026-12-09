@@ -384,7 +384,8 @@ function mergeBlockedRankings(rankings: ViralScriptRanking[], drafts: DraftGroup
  * 最后把每行结果和整批报告写回数据库。返回审脚本表视图。
  */
 export async function scheduleViralReview(db: Database.Database, projectId: string, batchId: string, input: {
-  model: TextJsonModel;
+  /** 直接生成成片时用既有本机取镜规则，旧配镜 API 仍可传模型排序。 */
+  model?: TextJsonModel;
   expectedRunId?: string;
   signal?: AbortSignal;
 }): Promise<ViralScheduleResult> {
@@ -445,6 +446,7 @@ export async function scheduleViralReview(db: Database.Database, projectId: stri
   let calls = 0;
   let cachedScripts = 0;
   for (const group of drafts) {
+    if (!input.model) break;
     const rankable = rankableMaterials(materials, group.draft.platform);
     const platformLines = platformVoiceLines(materials, group.draft.platform);
     const ranked = await rankViralScript(db, projectId, {
@@ -499,7 +501,7 @@ export async function scheduleViralReview(db: Database.Database, projectId: stri
   const result = planViralBatch(plannerInput);
   const importedBaseline = readImportedBaseline(db, projectId, batchId);
   const scheduledAt = new Date().toISOString();
-  const model = modelIdentityOf(input.model);
+  const model = input.model ? modelIdentityOf(input.model) : null;
   const fingerprint = viralScriptFingerprint(rows);
 
   const arrangementOf = (film: ViralPlannedFilm | null, skip: ViralPlannerSkip | null,

@@ -15,9 +15,10 @@ import { BatchDomainError } from '../errors.ts';
 import { confirmFormulaImportSession, createFormulaImportSession, readFormulaInputs } from '../formula/import-store.ts';
 import { FORMULA_WORKBOOK_FIELDS } from '../formula/workbook-fields.ts';
 import {
-  readViralReadyScripts, readViralReviewView, type ViralReadyScriptRow, type ViralReviewView,
+  readViralReadyScripts, readViralReviewView, viralScriptFingerprint, type ViralReadyScriptRow, type ViralReviewView,
 } from './review.ts';
 import type { ViralPlannedFilm } from './planner-types.ts';
+import { scheduleViralReview } from './schedule.ts';
 
 export interface ViralConfirmationView {
   id: string;
@@ -108,6 +109,7 @@ export async function confirmViralScripts(db: Database.Database, projectId: stri
     throw new BatchDomainError('conflict', `第 ${emptyText.row.copyIndex} 条第 ${emptyText.row.ordinal + 1} 份的脚本文案为空，不能确认`);
   }
   const inputs = readFormulaInputs(db, projectId, batchId);
+  const fingerprint = viralScriptFingerprint(rows);
   const bytes = await buildScriptsWorkbook(planned);
   const session = await createFormulaImportSession(db, projectId, batchId, {
     kind: 'scripts',
@@ -119,25 +121,56 @@ export async function confirmViralScripts(db: Database.Database, projectId: stri
     const first = session.preview.issues[0]!;
     throw new BatchDomainError('conflict', `AI 脚本表有 ${session.preview.issues.length} 行不合格：${first.message}`);
   }
-  let receipt: { sessionId: string; revision: number };
-  try {
-    receipt = confirmFormulaImportSession(db, projectId, batchId, session.id, {
-      expectedRevision: inputs.revision, excludedKeys: [],
-    });
-  } catch (error) {
-    if (error instanceof BatchDomainError) throw error;
-    throw new BatchDomainError('conflict', error instanceof Error ? error.message : '确认脚本表失败，请重试');
+  return db.transaction(() => {
+    const existing = existingConfirmation(db, projectId, batchId);
+    if (existing?.runId === runId) {
+      return { view: readViralReviewView(db, projectId, batchId), confirmation: confirmationOf(existing), created: false };
+    }
+    const current = readViralReadyScripts(db, projectId, batchId);
+    if (current.runId !== runId || viralScriptFingerprint(current.rows) !== fingerprint) {
+      throw new BatchDomainError('conflict', '确认期间脚本已更新，请重新审稿');
+    }
+    let receipt: { sessionId: string; revision: number };
+    try {
+      receipt = confirmFormulaImportSession(db, projectId, batchId, session.id, {
+        expectedRevision: inputs.revision, excludedKeys: [],
+      });
+    } catch (error) {
+      if (error instanceof BatchDomainError) throw error;
+      throw new BatchDomainError('conflict', error instanceof Error ? error.message : '确认脚本表失败，请重试');
+    }
+    const confirmation: ViralConfirmationView = {
+      id: randomUUID(), runId, sessionId: session.id, revision: receipt.revision, confirmedAt: new Date().toISOString(),
+    };
+    db.prepare(`INSERT INTO live_mixcut_viral_confirmations
+      (id,runId,projectId,batchId,scriptsSessionId,revision,confirmedAt)
+      VALUES (?,?,?,?,?,?,?)`)
+      .run(confirmation.id, runId, projectId, batchId, session.id, confirmation.revision, confirmation.confirmedAt);
+    return { view: readViralReviewView(db, projectId, batchId), confirmation, created: true };
+  }).immediate();
+}
+
+/** 生成开始时，将审稿勾选映射为下游已经使用的编号公式和脚本序号。 */
+export async function prepareViralDraftGeneration(db: Database.Database, projectId: string, batchId: string, input: {
+  runId: string; scriptIds: string[]; signal?: AbortSignal;
+}): Promise<{ confirmation: ViralConfirmationView; scriptNumbers: string[] }> {
+  const { runId, rows } = readViralReadyScripts(db, projectId, batchId);
+  if (!runId || runId !== input.runId) throw new BatchDomainError('conflict', '写作批次已更新，请重新核对脚本');
+  const ids = new Set(input.scriptIds);
+  const selected = rows.filter(row => ids.has(row.id));
+  if (!ids.size || selected.length !== ids.size) throw new BatchDomainError('conflict', '所选脚本已变化，请返回审脚本表重新勾选');
+  let review = readViralReviewView(db, projectId, batchId);
+  if (review.canSchedule) review = await scheduleViralReview(db, projectId, batchId, { expectedRunId: runId, signal: input.signal });
+  const key = (row: { copyIndex: number; ordinal: number }) => `${row.copyIndex}/${row.ordinal}`;
+  const selectedKeys = new Set(selected.map(key));
+  const planned = review.films.filter(film => film.status === 'planned');
+  const scriptNumbers = planned.flatMap((film, index) => selectedKeys.has(key(film)) ? [String(index + 1)] : []);
+  if (scriptNumbers.length !== selected.length) {
+    const missing = review.films.filter(film => film.status === 'skipped' && selectedKeys.has(key(film)));
+    const reasons = missing.map(film => `第 ${film.copyIndex} 条第 ${film.copy} 份：${film.skipReason || '没有足够的可用镜头'}`);
+    throw new BatchDomainError('conflict', ['有脚本缺少可用镜头，请补充素材或返回审脚本表调整勾选。', ...reasons].join('\n'));
   }
-  const confirmation: ViralConfirmationView = {
-    id: randomUUID(),
-    runId,
-    sessionId: session.id,
-    revision: receipt.revision,
-    confirmedAt: new Date().toISOString(),
-  };
-  db.prepare(`INSERT INTO live_mixcut_viral_confirmations
-    (id,runId,projectId,batchId,scriptsSessionId,revision,confirmedAt)
-    VALUES (?,?,?,?,?,?,?)`)
-    .run(confirmation.id, runId, projectId, batchId, session.id, confirmation.revision, confirmation.confirmedAt);
-  return { view: readViralReviewView(db, projectId, batchId), confirmation, created: true };
+  input.signal?.throwIfAborted();
+  const result = await confirmViralScripts(db, projectId, batchId, runId);
+  return { confirmation: result.confirmation, scriptNumbers };
 }

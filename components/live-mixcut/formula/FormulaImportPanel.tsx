@@ -10,7 +10,7 @@ import type { FormulaScriptInput, FormulaScriptFields } from '@/lib/live-mixcut/
 import FormulaScriptRowEditor from './FormulaScriptRowEditor';
 import FormulaGenerationSettings from './FormulaGenerationSettings';
 import FormulaScriptReviewPanel from './FormulaScriptReviewPanel';
-import ViralDraftReview, { type WritingRequest } from '../viral/ViralDraftReview';
+import ViralDraftReview, { type ViralDraftSelection, type WritingRequest } from '../viral/ViralDraftReview';
 import ViralScriptPanel, { type ViralScriptSource } from '@/components/live-mixcut/viral/ViralScriptPanel';
 import AiModelBar, { useAiModelChoice } from '@/components/live-mixcut/AiModelBar';
 
@@ -54,7 +54,7 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
   const [chosenSource, setScriptSource] = useState<ViralScriptSource | null>(null);
   const scriptSource = chosenSource ?? (session || inputs?.scripts ? 'import' : 'viral');
   const [writing, setWriting] = useState<WritingRequest | null>(null);
-  const [draftActive, setDraftActive] = useState(false);
+  const [viralDraft, setViralDraft] = useState<ViralDraftSelection | null>(null);
   const draftFormId = 'draft-settings-' + batchId;
   // 「脚本与口播」内部三个页签：准备脚本 / 审脚本表 / 生成设置。
   const [scriptTab, setScriptTab] = useState<'prepare' | 'review' | 'settings'>('prepare');
@@ -62,15 +62,16 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
   const [scriptsVisited, setScriptsVisited] = useState(false);
   if (step === 1 && !scriptsVisited) setScriptsVisited(true);
   const [settingsNonce, setSettingsNonce] = useState(0);
-  const openSettings = useCallback(() => {
-    setSettingsNonce(value => value + 1);
-    setScriptTab('settings');
-  }, []);
   // 审稿页保持挂载；切回来时重新读取，另一页签刚保存的勾选和修订版本要接上。
   const [reviewNonce, setReviewNonce] = useState(0);
+  const [prepareNonce, setPrepareNonce] = useState(0);
   const openReview = useCallback(() => {
     setReviewNonce(value => value + 1);
     setScriptTab('review');
+  }, []);
+  const openPrepare = useCallback(() => {
+    setPrepareNonce(value => value + 1);
+    setScriptTab('prepare');
   }, []);
   /**
    * 从生成设置跳去处理素材时记住回来要读哪条稿。
@@ -79,12 +80,6 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
   const [pendingReturn, setPendingReturn] = useState<{ assetId: string; code: string; scriptKey: string | null } | null>(null);
   /** 从生成设置跳去素材处理时，回来要落回生成设置页签。 */
   const [returnToSettings, setReturnToSettings] = useState(false);
-  // 从素材处理回来时落回生成设置，而不是回到准备脚本。
-  useEffect(() => {
-    if (step !== 1 || !returnToSettings) return;
-    const timer = window.setTimeout(() => { openSettings(); setReturnToSettings(false); }, 0);
-    return () => window.clearTimeout(timer);
-  }, [step, returnToSettings, openSettings]);
   const aiController = useRef<AbortController | null>(null);
   useEffect(() => () => aiController.current?.abort(), []);
   const [editing, setEditing] = useState<{ session: FormulaImportSessionView; row: FormulaScriptInput } | null>(null);
@@ -101,6 +96,18 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
     setSession(value.drafts.find(item => item.kind === kind && item.baseRevision === value.revision) ?? null);
     onSummary({ batchId, videoSources: value.videoSourceCount, scripts: value.scripts?.rows.length ?? 0 });
   }, [url, kind, batchId, onSummary]);
+  const openSettings = useCallback(() => {
+    setSettingsNonce(value => value + 1);
+    setScriptTab('settings');
+    // 素材用途等设置可能已更新资料版本，进入生成设置时同步当前版本。
+    void load().catch(err => setError(err instanceof Error ? err.message : '读取资料失败'));
+  }, [load]);
+  // 从素材处理回来时落回生成设置。
+  useEffect(() => {
+    if (step !== 1 || !returnToSettings) return;
+    const timer = window.setTimeout(() => { openSettings(); setReturnToSettings(false); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [step, returnToSettings, openSettings]);
   useEffect(() => {
     const controller = new AbortController();
     void fetch(url, { cache: 'no-store', signal: controller.signal }).then(read<FormulaInputsView>).then(value => {
@@ -330,11 +337,11 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
             if (value === 'settings') {
               const form = document.getElementById(draftFormId);
               if (scriptTab === 'review' && form instanceof HTMLFormElement) form.requestSubmit();
-              else if (scriptSource === 'viral' && (draftActive || writing?.pending)) openReview();
+              else if (scriptSource === 'viral' && (viralDraft || writing?.pending)) openReview();
               else openSettings();
             }
             else if (value === 'review') openReview();
-            else setScriptTab(value);
+            else openPrepare();
           }}
           className={`flex min-w-0 flex-col items-start rounded-lg px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${scriptTab === value
             ? 'bg-accent/10 text-accent ring-1 ring-inset ring-accent/30' : 'text-ink-secondary hover:bg-surface-subtle'}`}>
@@ -345,7 +352,7 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
       <div hidden={step !== 1 || scriptTab !== 'prepare'} className={step === 1 && scriptTab === 'prepare' ? 'min-h-0 flex-1 overflow-y-auto px-1 pb-4' : 'hidden'}>
       <div className="mx-auto w-full max-w-[90rem]">
       {scriptsVisited && <ViralScriptPanel navigation={{
-        onOpenReview: openReview, reviewRevision: scriptTab === 'prepare' ? reviewNonce : 0,
+        onOpenReview: openReview, reviewRevision: scriptTab === 'prepare' ? prepareNonce : 0,
         onWriteStart: previousId => { setWriting({ previousId, pending: true }); setScriptSource('viral'); openReview(); },
         onWriteEnd: error => setWriting(current => current && { ...current, pending: false, error }),
       }} projectId={projectId} batchId={batchId} source={scriptSource} onSourceChange={setScriptSource} readOnly={readOnly}
@@ -425,8 +432,8 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
       <div hidden={step !== 1 || scriptTab !== 'review'} className={step === 1 && scriptTab === 'review' ? 'flex flex-col md:min-h-0 md:flex-1 md:overflow-hidden' : 'hidden'}>
       {scriptsVisited && (scriptSource === 'viral' ? <ViralDraftReview projectId={projectId} batchId={batchId}
         readOnly={readOnly} aiModelId={aiModelId} writing={writing} active={step === 1 && scriptTab === 'review'}
-        formId={draftFormId} onDraftState={setDraftActive} onOpenSettings={openSettings} onModelLock={setModelLock}
-        onPrepare={() => setScriptTab('prepare')} onInputChanged={load} confirmedReview={confirmedReview} /> : confirmedReview)}
+        formId={draftFormId} onDraftState={setViralDraft} onOpenSettings={openSettings} onModelLock={setModelLock}
+        onPrepare={openPrepare} confirmedReview={confirmedReview} /> : confirmedReview)}
       </div>
       {step === 1 && pendingReturn && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-accent/30 bg-accent/5 p-3"
         data-testid="pending-material-return">
@@ -451,6 +458,8 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
       <div hidden={step !== 1 || scriptTab !== 'settings'} className={step === 1 && scriptTab === 'settings' ? 'min-h-0 flex-1 space-y-4 overflow-y-auto pb-4' : 'hidden'}>
       {settingsNonce > 0 && inputs && <FormulaGenerationSettings projectId={projectId} batchId={batchId} inputRevision={inputs.revision}
         selectionRevision={settingsNonce}
+        viralDraft={scriptSource === 'viral' ? viralDraft : null}
+        onViralDraftSaved={() => setViralDraft(null)}
         onAdjustSelection={openReview}
         onOpenMaterial={(assetId, code) => {
           setPendingReturn({ assetId, code, scriptKey: null });

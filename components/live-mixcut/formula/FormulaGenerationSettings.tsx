@@ -3,12 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormulaSettingsView } from '@/lib/live-mixcut/formula/settings-store';
 import type { FormulaScriptReadinessView } from '@/lib/live-mixcut/formula/script-readiness';
+import type { ViralDraftSelection } from '../viral/ViralDraftReview';
 import { FORMULA_DEFAULT_BGM, FORMULA_MAX_OUTPUTS, type FormulaBgmMode, type FormulaSettings } from '@/lib/live-mixcut/formula/settings';
 import { defaultFormulaProductionSettings, formulaProductionSettingsError } from '@/lib/live-mixcut/formula/production-settings';
 import FormulaProductionSettingsPanel from './FormulaProductionSettingsPanel';
 import FormulaExternalNarrationPanel from './FormulaExternalNarrationPanel';
-import { defaultFormulaTimingSettings, parseFormulaTimingSettings, type FormulaTimingSettings } from '@/lib/live-mixcut/formula/timing-settings';
-import { FINAL_EDIT_FPS, FINAL_EDIT_INTRO_DURATION_US } from '@/lib/media-core/render-contract';
+import { defaultFormulaTimingSettings } from '@/lib/live-mixcut/formula/timing-settings';
+import { BGM_ACCEPT_EXTENSIONS, bgmTrackCategory, rescanBgmLibraryTracks, uploadBgmLibraryFiles } from '@/lib/live-mixcut/bgm-library-client';
 
 async function responseBody<T>(response: Response): Promise<T> {
   const body = await response.json();
@@ -22,7 +23,7 @@ function summarizeMissingByCode(missingByCode: Record<string, number>, selectedC
   return { sources: codes.reduce((count, code) => count + missingByCode[code], 0), codes };
 }
 
-export default function FormulaGenerationSettings({ projectId, batchId, inputRevision, pendingImport, disabled, onEdit, onGenerated, onInputChanged, onAdjustSelection, onOpenMaterial, selectionRevision = 0 }: {
+export default function FormulaGenerationSettings({ projectId, batchId, inputRevision, pendingImport, disabled, onEdit, onGenerated, onInputChanged, onAdjustSelection, onOpenMaterial, selectionRevision = 0, viralDraft, onViralDraftSaved }: {
   projectId: string; batchId: string; inputRevision: number; pendingImport: boolean; disabled: boolean; onEdit: (key: string) => void;
   onGenerated: () => Promise<void>; onInputChanged: () => Promise<void>;
   /** 回审脚本表调整勾选；文案只在审稿处完整编辑。 */
@@ -31,15 +32,16 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
   onOpenMaterial?: (assetId: string, code: string) => void;
   /** 共享勾选在其他页签被改过；只刷新勾选与份数，保留未保存的声音、包装和时长。 */
   selectionRevision?: number;
+  viralDraft: ViralDraftSelection | null;
+  onViralDraftSaved: () => void;
 }) {
   const [view, setView] = useState<FormulaSettingsView | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [copies, setCopies] = useState<Record<string, string>>({});
   const [music, setMusic] = useState<FormulaSettings['bgm']>({ ...FORMULA_DEFAULT_BGM });
+  const [musicCategory, setMusicCategory] = useState('__all__');
+  const [musicQuery, setMusicQuery] = useState('');
   const [production, setProduction] = useState(defaultFormulaProductionSettings);
-  const [timing, setTiming] = useState(defaultFormulaTimingSettings);
-  const [durationText, setDurationText] = useState('');
-  const [marginText, setMarginText] = useState('200');
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState('');
@@ -51,7 +53,8 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
   const submitting = useRef(false);
   const url = `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/settings?projectId=${encodeURIComponent(projectId)}`;
   const readinessUrl = `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/script-readiness?projectId=${encodeURIComponent(projectId)}`;
-  const effectiveProduction = hasExternalNarration && production.audio.mode !== 'narration'
+  const useExternalNarration = !viralDraft && hasExternalNarration;
+  const effectiveProduction = useExternalNarration && production.audio.mode !== 'narration'
     ? { ...production, audio: { ...production.audio, mode: 'narration' as const } }
     : production;
   const handleExternalAudioChange = useCallback((hasExternalAudio: boolean) => {
@@ -63,7 +66,6 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
     if (preserveLocal) {
       // 往返处理素材会让输入版本变化；正在调整、尚未保存的声音、包装和时长
       // 必须留在界面上，只刷新素材就绪和版本号。
-      setError(''); setMessage('');
       return;
     }
     const previous = next.saved && !next.stale ? next.saved.settings.selections : next.scripts.map(row => ({ key: row.key, copies: 1 }));
@@ -75,10 +77,7 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
     // 包装与封面是一体的：封面跟随包装模板，不再单独保存封面预设。
     const savedProduction = next.saved?.settings.production;
     setProduction(savedProduction ? { ...savedProduction, cover: { mode: 'default', presetIds: [] } } : defaultFormulaProductionSettings());
-    const savedTiming = next.saved?.settings.timing ?? defaultFormulaTimingSettings();
-    setTiming(savedTiming); setDurationText(savedTiming.overrideDurationSec === null ? '' : String(savedTiming.overrideDurationSec));
-    setMarginText(String(savedTiming.speechMarginMs));
-    setDirty(!next.saved || next.stale); setError(''); setMessage('');
+    setDirty(!next.saved || next.stale);
   }, []);
   // 未保存标记放进 ref，输入版本变化时不因为闭包旧值丢掉本地改动。
   const dirtyRef = useRef(dirty);
@@ -121,7 +120,9 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
   const selectedKeyList = [...selected].sort().join(',');
   // 音色也是「界面当前选择」：刚选、还没保存时不能因为已存设置里没有就挡住生成。
   const voiceChosen = Boolean(effectiveProduction.audio.tts?.providerId && effectiveProduction.audio.tts?.voice);
+  const hasViralDraft = Boolean(viralDraft);
   useEffect(() => {
+    if (hasViralDraft) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       const query = [...selected].map(key => `key=${encodeURIComponent(key)}`).join('&');
@@ -133,7 +134,7 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
     }, 120);
     return () => { window.clearTimeout(timer); controller.abort(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 勾选内容由 selectedKeyList 代表，避免每次渲染重取
-  }, [readinessUrl, selectedKeyList, inputRevision, voiceChosen]);
+  }, [readinessUrl, selectedKeyList, inputRevision, voiceChosen, hasViralDraft]);
 
   async function onlyReady() {
     if (!view || !view.scriptsSessionId || busy) return;
@@ -159,36 +160,57 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
   }
 
   async function reload() {
-    setBusy(true); setError('');
+    setBusy(true); setError(''); setMessage('');
     try { apply(await responseBody<FormulaSettingsView>(await fetch(url, { cache: 'no-store' }))); }
     catch (err) { setError(err instanceof Error ? err.message : '读取失败'); }
     finally { setBusy(false); }
   }
-  async function persistSettings(): Promise<FormulaSettingsView> {
-    if (!view?.scriptsSessionId || !validTiming) throw new Error('请先确认脚本和生成设置。');
+  async function persistSettings(base: FormulaSettingsView, selections = base.scripts.filter(row => selected.has(row.key))
+    .map(row => ({ key: row.key, copies: Number(copies[row.key]) }))): Promise<FormulaSettingsView> {
+    if (!base.scriptsSessionId) throw new Error('请先确认脚本和生成设置。');
     return responseBody<FormulaSettingsView>(await fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ expectedInputRevision: view.inputRevision, expectedSettingsRevision: view.saved?.revision ?? 0,
-        scriptsSessionId: view.scriptsSessionId, settings: { selections: view.scripts.filter(row => selected.has(row.key)).map(row => ({ key: row.key, copies: Number(copies[row.key]) })), bgm: music, production: effectiveProduction, timing: validTiming } }) }));
+      body: JSON.stringify({ expectedInputRevision: base.inputRevision, expectedSettingsRevision: base.saved?.revision ?? 0,
+        scriptsSessionId: base.scriptsSessionId, settings: { selections, bgm: music, production: effectiveProduction, timing: defaultFormulaTimingSettings() } }) }));
   }
   async function save() {
-    if (!view || !view.scriptsSessionId || busy || !validTiming || submitting.current) return;
+    if (!view || !view.scriptsSessionId || busy || submitting.current) return;
     submitting.current = true;
     setBusy(true); setError(''); setMessage('');
     try {
-      const next = await persistSettings();
+      const next = await persistSettings(view);
       apply(next); setMessage('设置已保存，尚未开始制作。');
     } catch (err) { setError(err instanceof Error ? err.message : '设置未保存'); }
     finally { setBusy(false); submitting.current = false; }
   }
+
+  async function prepareDraftSettings(draft: ViralDraftSelection): Promise<FormulaSettingsView> {
+    const query = new URLSearchParams({ projectId, batchId, prepare: '1' });
+    const result = await responseBody<{ confirmation: { sessionId: string }; scriptNumbers: string[] }>(await fetch(
+      `/api/live-mixcut/viral/review/confirm?${query}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ runId: draft.runId, scriptIds: draft.scriptIds }),
+      }));
+    const current = await responseBody<FormulaSettingsView>(await fetch(url, { cache: 'no-store' }));
+    const numbers = new Set(result.scriptNumbers);
+    const selections = current.scripts.filter(row => numbers.has(row.scriptNumber)).map(row => ({ key: row.key, copies: 1 }));
+    if (current.scriptsSessionId !== result.confirmation.sessionId || selections.length !== draft.scriptIds.length) {
+      throw new Error('脚本表已更新，请返回审脚本表重新核对选择。');
+    }
+    const saved = await persistSettings(current, selections);
+    onViralDraftSaved();
+    await onInputChanged();
+    return saved;
+  }
+
   async function generate() {
-    if (locked || invalidSettings || analysisBlocked || speechBlocked || globalBlocked || !allSelectedReady
-      || submitting.current || !view) return;
+    if (locked || invalidSettings || generateBlocked || submitting.current || !view) return;
     submitting.current = true; setBusy(true); setError(''); setMessage('');
     try {
       // 旧设置若还保留独立封面预设，按新的“封面跟随包装”规则重新保存。
       const coverFollowsPackaging = view.saved?.settings.production.cover.mode === 'default';
-      const productionNeedsSave = hasExternalNarration && view.saved?.settings.production.audio.mode !== 'narration';
-      const saved = dirty || !view.saved || !coverFollowsPackaging || productionNeedsSave ? await persistSettings() : view;
+      const productionNeedsSave = useExternalNarration && view.saved?.settings.production.audio.mode !== 'narration';
+      const needsSave = dirty || !view.saved || !coverFollowsPackaging || productionNeedsSave;
+      const saved = viralDraft ? await prepareDraftSettings(viralDraft) : needsSave ? await persistSettings(view) : view;
       apply(saved);
       if (!saved.saved) throw new Error('生成设置尚未保存，请重试。');
       await responseBody(await fetch(url.replace('/settings?', '/generation?'), { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -200,67 +222,69 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
     finally { setBusy(false); submitting.current = false; }
   }
   async function scanMusic() {
+    if (busy || disabled) return;
     setBusy(true); setError(''); setMessage('');
     try {
-      const result = await responseBody<{ tracks: FormulaSettingsView['tracks'] }>(await fetch('/api/live-mixcut/bgm', {
-        method: 'POST', headers: { 'x-creative-studio-action': 'rescan' },
-      }));
-      setView(current => current ? { ...current, tracks: result.tracks } : current);
-      setMessage(`曲库已刷新，共 ${result.tracks.length} 首；当前脚本选择和份数保留。`);
+      const nextTracks = await rescanBgmLibraryTracks();
+      setView(current => current ? { ...current, tracks: nextTracks } : current);
+      setMessage(`曲库已刷新，共 ${nextTracks.length} 首；当前脚本选择和份数保留。`);
     } catch (err) { setError(err instanceof Error ? err.message : '曲库扫描失败'); }
     finally { setBusy(false); }
   }
   async function addMusic(files: File[]) {
-    if (!files.length || busy) return;
+    if (!files.length || busy || disabled) return;
     setBusy(true); setError(''); setMessage('');
     try {
-      if (files.length > 100) throw new Error('单次最多添加 100 个音乐文件，请分批添加。');
-      const oversized = files.find(file => file.size > 256 * 1024 * 1024);
-      if (oversized) throw new Error(`“${oversized.name}”超过单文件 256 MB 限制。`);
-      if (files.reduce((size, file) => size + file.size, 0) > 512 * 1024 * 1024) {
-        throw new Error('单次上传总大小不能超过 512 MB，请分批添加。');
-      }
-      const form = new FormData();
-      for (const file of files) form.append('files', file);
-      // 沿用已有的公共曲库上传接口；只更新可选曲目，不替用户修改当前批次的音乐选择。
-      const response = await fetch('/api/final-edit-bgm', { method: 'POST', body: form });
-      const result = await response.json() as {
-        imported?: unknown[]; reused?: unknown[]; errors?: Array<{ filename: string; message: string }>;
-        tracks?: FormulaSettingsView['tracks']; message?: string;
-      };
-      if ((!response.ok && response.status !== 422) || !result.imported || !result.reused || !result.errors || !result.tracks) {
-        throw new Error(result.message || '音乐添加未完成，请重试。');
-      }
-      setView(current => current ? { ...current, tracks: result.tracks! } : current);
-      setMessage(`已添加 ${result.imported.length} 首，已复用 ${result.reused.length} 首，失败 ${result.errors.length} 首。当前脚本、份数和音乐选择保留；手动模式请勾选要使用的曲目。`);
+      const result = await uploadBgmLibraryFiles(files);
+      setView(current => current ? { ...current, tracks: result.tracks } : current);
+      setMessage(`已导入 ${result.imported.length} 首，已复用 ${result.reused.length} 首，失败 ${result.errors.length} 首（曲库共 ${result.tracks.length} 首）。当前脚本、份数和音乐选择保留。`);
       setError(result.errors.map(item => `${item.filename}：${item.message}`).join('\n'));
-    } catch (err) { setError(err instanceof Error ? err.message : '音乐添加未完成，请重试。'); }
+    } catch (err) { setError(err instanceof Error ? err.message : '音乐导入未完成，请重试。'); }
     finally { setBusy(false); }
   }
   function changeMode(mode: FormulaBgmMode) {
     setMusic({ mode, trackIds: [] }); setDirty(true); setMessage('');
   }
 
-  const locked = disabled || busy || !view || !view.editable || view.inputRevision !== inputRevision || pendingImport || view.hasPendingScripts;
-  const invalidCopies = [...selected].some(key => !Number.isSafeInteger(Number(copies[key])) || Number(copies[key]) < 1);
-  const total = [...selected].reduce((sum, key) => sum + (Number(copies[key]) || 0), 0);
+  const pendingScripts = !viralDraft && (pendingImport || view?.hasPendingScripts);
+  const locked = disabled || busy || !view || !view.editable || view.inputRevision !== inputRevision || pendingScripts;
+  const invalidCopies = !viralDraft && [...selected].some(key => !Number.isSafeInteger(Number(copies[key])) || Number(copies[key]) < 1);
+  const selectedCount = viralDraft?.scriptIds.length ?? selected.size;
+  const total = viralDraft?.scriptIds.length ?? [...selected].reduce((sum, key) => sum + (Number(copies[key]) || 0), 0);
+  const hasScripts = viralDraft ? selectedCount > 0 : !!view?.scripts.length;
   const tracks = view?.tracks ?? [];
+  const musicCategories = (() => {
+    const counts = new Map<string, number>();
+    for (const track of tracks) {
+      const cat = bgmTrackCategory(track.relativePath) || '__uncategorized__';
+      counts.set(cat, (counts.get(cat) ?? 0) + 1);
+    }
+    const entries = [...counts.entries()].sort((a, b) => {
+      if (a[0] === '__uncategorized__') return 1;
+      if (b[0] === '__uncategorized__') return -1;
+      return a[0].localeCompare(b[0], 'zh-Hans-CN');
+    });
+    return entries.length > 1 || (entries.length === 1 && entries[0]![0] !== '__uncategorized__') ? entries : [];
+  })();
+  const filteredTracks = tracks.filter(track => {
+    if (musicCategory !== '__all__') {
+      const cat = bgmTrackCategory(track.relativePath) || '__uncategorized__';
+      if (cat !== musicCategory) return false;
+    }
+    const keyword = musicQuery.trim().toLowerCase();
+    if (!keyword) return true;
+    return track.filename.toLowerCase().includes(keyword) || track.relativePath.toLowerCase().includes(keyword);
+  });
   const productionError = view ? formulaProductionSettingsError(effectiveProduction, view.productionOptions) : '';
-  const externalNarrationError = hasExternalNarration && effectiveProduction.audio.mode !== 'narration'
+  const externalNarrationError = useExternalNarration && effectiveProduction.audio.mode !== 'narration'
     ? '这些脚本已有整篇外部配音，请使用“统一配音”后再生成。'
     : '';
-  let validTiming: FormulaTimingSettings | null = null;
-  let timingError = '';
-  try {
-    validTiming = parseFormulaTimingSettings({ ...timing, overrideDurationSec: durationText.trim() ? Number(durationText) : null,
-      speechMarginMs: marginText.trim() ? Number(marginText) : Number.NaN });
-  } catch (error) { timingError = error instanceof Error ? error.message : '请检查时长设置'; }
   const missingTracks = music.trackIds.some(id => !tracks.some(track => track.id === id));
-  const musicError = music.mode === 'auto' && !tracks.length ? '曲库为空，请添加音乐或改为不加音乐。'
+  const musicError = music.mode === 'auto' && !tracks.length ? '曲库为空，请先导入音乐或改为不加音乐。'
     : music.mode === 'manual' && !music.trackIds.length ? '请至少选择一首音乐，或改为不加音乐。'
       : music.mode === 'manual' && missingTracks ? '有已选音乐不在当前曲库，请重新选择或改为不加音乐。' : '';
-  const invalidSettings = !view?.scriptsSessionId || !selected.size || invalidCopies || total > FORMULA_MAX_OUTPUTS || !!musicError || !!productionError || !!externalNarrationError || !!timingError;
-  const selectedCodes = new Set((view?.scripts ?? []).filter(row => selected.has(row.key)).flatMap(row => row.codes));
+  const invalidSettings = (!viralDraft && !view?.scriptsSessionId) || !selectedCount || invalidCopies || total > FORMULA_MAX_OUTPUTS || !!musicError || !!productionError || !!externalNarrationError;
+  const selectedCodes = new Set(viralDraft ? [] : (view?.scripts ?? []).filter(row => selected.has(row.key)).flatMap(row => row.codes));
   // 生成前检查：这次选中的脚本用到的素材必须都分析过画面。
   const analysisMissing = summarizeMissingByCode(view?.materialAnalysis?.missingByCode ?? {}, selectedCodes);
   const analysisBlocked = analysisMissing.sources > 0;
@@ -274,29 +298,29 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
   const globalBlocked = Boolean(readiness?.globalIssues.length);
   const canOnlyReady = Boolean(readiness) && readyCount > 0 && blockedCount > 0 && !globalBlocked;
   // 就绪结果还没回来时不能放行「生成」：generate() 会静默返回，点了像没反应。
-  const generateBlocked = !readiness || analysisBlocked || speechBlocked || globalBlocked || !allSelectedReady;
+  const generateBlocked = viralDraft ? !viralDraft.ready : !readiness || analysisBlocked || speechBlocked || globalBlocked || !allSelectedReady;
 
   return <section className="card space-y-4 p-4" aria-label="生成设置">
     <div><h2 className="text-base font-semibold text-ink">选择脚本与生成设置</h2>
-      <p className="mt-1 text-sm text-ink-secondary">选好后点「生成」，会保存当前设置并开始制作；也可以只保存，稍后再做。每批最多制作 1,000 条成片。</p></div>
+      <p className="mt-1 text-sm text-ink-secondary">点「生成」会保存当前设置并开始制作。每批最多制作 1,000 条成片。</p></div>
     {error && <p role="alert" className="whitespace-pre-wrap text-sm text-fail">{error}</p>}
     {message && <p role="status" className="text-sm text-ok">{message}</p>}
     {!view ? <p className="text-sm text-ink-secondary">正在读取生成设置…</p> : <>
       {!view.editable && <p className="text-sm text-ink-secondary">当前批次已开始制作，设置只读。</p>}
-      {view.stale && <p role="status" className="text-sm text-warn">脚本已更新，请按当前脚本重新选择并保存设置。</p>}
-      {(pendingImport || view.hasPendingScripts) && <p className="text-sm text-ink-secondary">请先确认上方的脚本预览，再设置份数和音乐；此前已保存的设置仍保留。</p>}
-      {!view.scripts.length && <p className="text-sm text-ink-secondary">确认脚本表后，即可选择脚本和份数。</p>}
-      {view.viralConfirmed && <p className="text-sm text-ink-secondary">AI 脚本每行固定 1 份：多出的份数已经是独立的脚本行，不会再按同号轮换。</p>}
-      {!pendingImport && !view.hasPendingScripts && view.scripts.length > 0 && <>
+      {!viralDraft && view.stale && <p role="status" className="text-sm text-warn">脚本已更新，请按当前脚本重新选择并保存设置。</p>}
+      {pendingScripts && <p className="text-sm text-ink-secondary">请先确认上方的脚本预览，再设置份数和音乐；此前已保存的设置仍保留。</p>}
+      {!viralDraft && !view.scripts.length && <p className="text-sm text-ink-secondary">确认脚本表后，即可选择脚本和份数。</p>}
+      {!viralDraft && view.viralConfirmed && <p className="text-sm text-ink-secondary">AI 脚本每行固定 1 份：多出的份数已经是独立的脚本行，不会再按同号轮换。</p>}
+      {!pendingScripts && (viralDraft || hasScripts) && <>
         <div className="flex flex-wrap items-center gap-2">
-          <p className="text-sm font-medium text-ink" data-testid="settings-selection-summary">已选 {selected.size} 条脚本，共 {total} 份</p>
-          {onAdjustSelection && <button type="button" className="btn-secondary" onClick={onAdjustSelection}>调整选择</button>}
+          <p className="text-sm font-medium text-ink" data-testid="settings-selection-summary">已选 {selectedCount} 条脚本，共 {total} 份</p>
+          {onAdjustSelection && <button type="button" className="btn-secondary" disabled={busy} onClick={onAdjustSelection}>调整选择</button>}
           <span className="text-xs text-ink-tertiary">完整文案只在「审脚本表」里编辑。</span>
         </div>
-        {(invalidCopies || total > FORMULA_MAX_OUTPUTS || !selected.size) && <p className="text-sm text-fail">
-          {!selected.size ? '请至少选择一条脚本。' : invalidCopies ? '份数须为正整数，请检查已选脚本。' : '已超过每批 1,000 份，请减少份数或拆批。'}
+        {(invalidCopies || total > FORMULA_MAX_OUTPUTS || !selectedCount) && <p className="text-sm text-fail">
+          {!selectedCount ? '请至少选择一条脚本。' : invalidCopies ? '份数须为正整数，请检查已选脚本。' : '已超过每批 1,000 份，请减少份数或拆批。'}
         </p>}
-        <details className="rounded-lg border border-hairline p-3">
+        {!viralDraft && <details className="rounded-lg border border-hairline p-3">
           <summary className="cursor-pointer text-sm text-ink-secondary">查看所选脚本与份数</summary>
           <div className="mt-2 overflow-x-auto">
           <table className="w-full text-left text-sm">
@@ -312,74 +336,86 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
             </tbody>
           </table>
           </div>
-        </details>
+        </details>}
       </>}
-      <FormulaProductionSettingsPanel value={effectiveProduction} options={view.productionOptions} disabled={locked || !view.scripts.length} groupId={batchId}
-        forceNarration={hasExternalNarration}
+      <FormulaProductionSettingsPanel value={effectiveProduction} options={view.productionOptions} disabled={locked || !hasScripts} groupId={batchId}
+        forceNarration={useExternalNarration}
         onChange={next => { setProduction(next); setDirty(true); setMessage(''); }} />
-      <fieldset disabled={locked || !view.scripts.length} className="space-y-2">
-        <legend className="mb-2 text-sm font-medium text-ink">背景音乐</legend>
-        <div className="flex flex-wrap gap-4">{([['none', '不加音乐'], ['auto', '自动分配'], ['manual', '手动选音乐']] as const).map(([mode, label]) => <label key={mode} className="flex items-center gap-2 text-sm text-ink">
-          <input type="radio" name={`formula-bgm-${batchId}`} checked={music.mode === mode} onChange={() => changeMode(mode)} />{label}
-        </label>)}</div>
-        {music.mode === 'none' ? <p className="text-xs text-ink-secondary">不添加背景音乐。原声和配音由声音设置决定。</p> : <>
-          <p className="text-xs text-ink-secondary">{music.mode === 'auto' ? '从当前可用曲库自动分配；开始制作时会核验并保存候选曲目。' : '从下面勾选的音乐中分配。'}共 {tracks.length} 首可选音乐。</p>
-          <input ref={musicInput} type="file" multiple accept=".mp3,.wav,.m4a,.aac,.flac,.ogg" aria-label="添加背景音乐文件" className="hidden" onChange={event => {
-            const files = Array.from(event.currentTarget.files ?? []);
-            event.currentTarget.value = '';
-            void addMusic(files);
-          }} />
-          <button type="button" className="btn-secondary mr-2" onClick={() => musicInput.current?.click()}>添加音乐</button>
-          <button type="button" className="btn-secondary" onClick={() => void scanMusic()}>重新扫描曲库</button>
-          <p className="text-xs text-ink-tertiary">支持 MP3、WAV、M4A、AAC、FLAC、OGG。每次最多 100 个文件，单文件 256 MB，合计 512 MB。</p>
-          {music.mode === 'manual' && <>
-            <button type="button" className="btn-secondary ml-2" onClick={() => { setMusic({ mode: 'manual', trackIds: [] }); setDirty(true); setMessage(''); }}>清空音乐选择</button>
-            <div className="max-h-48 space-y-2 overflow-auto">{tracks.map(track => <label key={track.id} className="flex items-center gap-2 text-sm text-ink">
-              <input type="checkbox" aria-label={`选择音乐 ${track.filename}`} checked={music.trackIds.includes(track.id)} onChange={event => {
-                setMusic(previous => ({ mode: 'manual', trackIds: event.target.checked ? [...previous.trackIds, track.id] : previous.trackIds.filter(id => id !== track.id) })); setDirty(true); setMessage('');
-              }} />{track.filename} · {Math.round(track.durationUs / 1_000_000)} 秒
-            </label>)}</div>
-          </>}
-        </>}
-        {musicError && <p className="text-sm text-fail">{musicError}</p>}
-      </fieldset>
-      <fieldset aria-label="成片时长" disabled={locked || !view.scripts.length} className="space-y-3">
-        <legend className="mb-2 text-sm font-medium text-ink">成片时长</legend>
-        <label className="block space-y-1 text-sm text-ink"><span>时长规则</span>
-          <select aria-label="时长规则" value={timing.mode} className="w-full rounded-lg border border-hairline bg-surface p-2"
-            onChange={event => { setTiming(previous => ({ ...previous, mode: event.target.value as FormulaTimingSettings['mode'] })); setDirty(true); setMessage(''); }}>
-            <option value="reference">尽量接近目标，保留完整内容</option><option value="strict_max">不能超过目标时长</option><option value="fixed">必须达到指定时长</option>
-          </select>
-        </label>
-        <p className="text-xs text-ink-secondary">{timing.mode === 'reference' ? '素材或台词不适合目标时长时，保留完整内容，并显示实际片长与差距。'
-          : '无法同时保留完整台词和满足时长时，会提示处理；不会加速台词、截断声音或循环画面凑时长。'}</p>
-        <div className="flex flex-wrap gap-3">
-          <label className="flex-1 space-y-1 text-sm text-ink"><span>目标秒数</span><input aria-label="目标秒数" type="number" step="any" min="0.001"
-            placeholder="留空，按每条 Excel 时长" value={durationText} className="w-full rounded-lg border border-hairline bg-surface p-2"
-            onChange={event => { setDurationText(event.target.value); setDirty(true); setMessage(''); }} /></label>
-          <label className="flex-1 space-y-1 text-sm text-ink"><span>计时范围</span><select aria-label="计时范围" value={timing.scope}
-            className="w-full rounded-lg border border-hairline bg-surface p-2" onChange={event => { setTiming(previous => ({ ...previous, scope: event.target.value as FormulaTimingSettings['scope'] })); setDirty(true); setMessage(''); }}>
-            <option value="total">整条成片（含封面）</option><option value="body">正文（不含封面）</option>
-          </select></label>
+      <section aria-label="背景音乐" className="space-y-2 border-t border-hairline pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-medium text-ink">背景音乐（配乐）</h3>
+            <p className="text-xs text-ink-secondary">当前共享曲库共 {tracks.length} 首可用配乐。</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <input ref={musicInput} type="file" multiple accept={BGM_ACCEPT_EXTENSIONS} aria-label="导入背景音乐文件" className="hidden" onChange={event => {
+              const files = Array.from(event.currentTarget.files ?? []);
+              event.currentTarget.value = '';
+              void addMusic(files);
+            }} />
+            <button type="button" className="btn-secondary" disabled={busy || disabled} onClick={() => musicInput.current?.click()}>导入音乐</button>
+            <button type="button" className="btn-secondary" disabled={busy || disabled} onClick={() => void scanMusic()}>重新扫描曲库</button>
+          </div>
         </div>
-        <p className="text-xs text-ink-secondary">目标留空时分别使用脚本表里的时长。封面固定 {(FINAL_EDIT_INTRO_DURATION_US / 1_000_000).toFixed(1)} 秒，成片按 {FINAL_EDIT_FPS} 帧/秒取整。</p>
-        <label className="block space-y-1 text-sm text-ink"><span>原声前后各保留（毫秒）</span><input aria-label="原声前后保留毫秒" type="number" min={0} max={2000} step={1}
-          value={marginText} className="ml-2 w-24 rounded-lg border border-hairline bg-surface p-2"
-          onChange={event => { setMarginText(event.target.value); setDirty(true); setMessage(''); }} /></label>
-        <p className="text-xs text-ink-secondary">默认各留 200 毫秒，可填 0～2000。仅在原片可用范围内保留，不删句子中间的停顿。</p>
-        {timingError && <p role="alert" className="text-sm text-fail">{timingError}</p>}
-      </fieldset>
-      <FormulaExternalNarrationPanel projectId={projectId} batchId={batchId}
+        <p className="text-xs text-ink-tertiary">支持 MP3、WAV、M4A、AAC、FLAC、OGG（导入后全工作台共用）；如需指定本机或共享盘目录自动整库抓取，可在顶部「辅助 AI 设置 → 配乐曲库」配置路径。</p>
+        <fieldset disabled={locked || !hasScripts} className="space-y-2 pt-1">
+          <legend className="sr-only">背景音乐分配方式</legend>
+          <div className="flex flex-wrap gap-4">{([['none', '不加音乐'], ['auto', '自动分配'], ['manual', '手动选音乐']] as const).map(([mode, label]) => <label key={mode} className="flex items-center gap-2 text-sm text-ink">
+            <input type="radio" name={`formula-bgm-${batchId}`} checked={music.mode === mode} onChange={() => changeMode(mode)} />{label}
+          </label>)}</div>
+          {music.mode === 'none' ? <p className="text-xs text-ink-secondary">不添加背景音乐。原声和配音由声音设置决定；需要时可随时切换为自动分配或手动选音乐。</p> : <>
+            <p className="text-xs text-ink-secondary">{music.mode === 'auto' ? '从当前可用曲库自动分配；开始制作时会核验并保存候选曲目。' : '从下面勾选的音乐中分配。'}</p>
+            {music.mode === 'manual' && <>
+              {tracks.length > 0 && <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {tracks.length > 10 && <input type="search" aria-label="筛选可选音乐" value={musicQuery}
+                    onChange={event => setMusicQuery(event.target.value)} placeholder="搜索曲名或风格…"
+                    className="input-field h-8 w-48 text-xs" />}
+                  <button type="button" className="btn-secondary" onClick={() => {
+                    const merged = [...new Set([...music.trackIds, ...filteredTracks.map(track => track.id)])];
+                    setMusic({ mode: 'manual', trackIds: merged }); setDirty(true); setMessage('');
+                  }}>全选当前列表（{filteredTracks.length}）</button>
+                  <button type="button" className="btn-secondary" onClick={() => { setMusic({ mode: 'manual', trackIds: [] }); setDirty(true); setMessage(''); }}>清空音乐选择</button>
+                  <span className="text-xs text-ink-tertiary">已选 {music.trackIds.length} 首</span>
+                </div>
+                {musicCategories.length > 0 && <div className="flex flex-wrap gap-1.5">
+                  <button type="button" onClick={() => setMusicCategory('__all__')}
+                    className={`rounded-full border px-2 py-0.5 text-xs ${musicCategory === '__all__' ? 'border-accent bg-accent-tint/15 font-medium text-ink' : 'border-hairline text-ink-secondary'}`}>
+                    全部 ({tracks.length})
+                  </button>
+                  {musicCategories.map(([cat, count]) => <button key={cat} type="button" onClick={() => setMusicCategory(cat)}
+                    className={`rounded-full border px-2 py-0.5 text-xs ${musicCategory === cat ? 'border-accent bg-accent-tint/15 font-medium text-ink' : 'border-hairline text-ink-secondary'}`}>
+                    {cat === '__uncategorized__' ? '未分类' : cat} ({count})
+                  </button>)}
+                </div>}
+              </div>}
+              <div className="max-h-56 space-y-2 overflow-auto rounded-lg border border-hairline p-2">{filteredTracks.slice(0, 200).map(track => {
+                const cat = bgmTrackCategory(track.relativePath);
+                return <label key={track.id} className="flex items-center gap-2 text-sm text-ink">
+                  <input type="checkbox" aria-label={`选择音乐 ${track.filename}`} checked={music.trackIds.includes(track.id)} onChange={event => {
+                    setMusic(previous => ({ mode: 'manual', trackIds: event.target.checked ? [...previous.trackIds, track.id] : previous.trackIds.filter(id => id !== track.id) })); setDirty(true); setMessage('');
+                  }} /><span className="truncate">{track.filename}</span>
+                  <span className="shrink-0 text-xs text-ink-tertiary">{cat ? `${cat} · ` : ''}{Math.round(track.durationUs / 1_000_000)} 秒</span>
+                </label>;
+              })}
+              {filteredTracks.length > 200 && <p className="text-xs text-ink-tertiary">当前显示前 200 首，请按分类或关键词缩小范围。</p>}
+              </div>
+            </>}
+          </>}
+          {musicError && <p className="text-sm text-fail">{musicError}</p>}
+        </fieldset>
+      </section>
+      {!viralDraft && <FormulaExternalNarrationPanel projectId={projectId} batchId={batchId}
         selectedScriptKeys={[...selected]} scriptsSessionId={view.scriptsSessionId} disabled={locked || !view.scripts.length}
-        onInputChanged={onInputChanged} onHasExternalAudioChange={handleExternalAudioChange} />
+        onInputChanged={onInputChanged} onHasExternalAudioChange={handleExternalAudioChange} />}
       {productionError && <p className="text-sm text-fail">{productionError}</p>}
       {externalNarrationError && <p className="text-sm text-fail">{externalNarrationError}</p>}
-      {readinessError && <p role="alert" className="text-sm text-fail">{readinessError}</p>}
-      {readiness && readiness.globalIssues.length > 0 && <ul role="status" className="space-y-1 text-sm text-warn"
+      {!viralDraft && readinessError && <p role="alert" className="text-sm text-fail">{readinessError}</p>}
+      {!viralDraft && readiness && readiness.globalIssues.length > 0 && <ul role="status" className="space-y-1 text-sm text-warn"
         data-testid="settings-global-issues">
         {readiness.globalIssues.map((issue, index) => <li key={index}>{issue}</li>)}
       </ul>}
-      {readiness && readiness.counts.selected > 0 && <div className="space-y-2 rounded-lg border border-hairline bg-surface-subtle p-3"
+      {!viralDraft && readiness && readiness.counts.selected > 0 && <div className="space-y-2 rounded-lg border border-hairline bg-surface-subtle p-3"
         data-testid="settings-readiness">
         <p className="text-sm text-ink" data-testid="settings-readiness-summary">
           当前勾选 {readiness.counts.selected} 条 · 共 {readiness.counts.selectedCopies} 份 ·
@@ -422,7 +458,7 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
         （{speechMissing.codes.slice(0, 6).join('、')}{speechMissing.codes.length > 6 ? ' 等' : ''}），请先在第一步点「分析素材」；声音方式改为「统一配音」则不需要原声区间。</p>}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className="btn-primary" disabled={locked || invalidSettings || generateBlocked} onClick={() => void generate()}>{busy ? '处理中…' : '生成'}</button>
-        <button type="button" className="btn-secondary" disabled={locked || invalidSettings} onClick={() => void save()}>保存生成设置</button>
+        {!viralDraft && <button type="button" className="btn-secondary" disabled={locked || invalidSettings} onClick={() => void save()}>保存生成设置</button>}
         <button type="button" className="btn-secondary" disabled={busy || disabled} onClick={() => void reload()}>重新读取设置</button>
         <span className="text-xs text-ink-secondary">{dirty ? '当前设置尚未保存' : '设置已保存'}</span>
       </div>

@@ -248,7 +248,7 @@ try {
   assert(stored.rows.every(row => row.arrangement), '每行都写回 arrangementJson');
   assert(stored.anchor, '锚点行上有整批报告');
   assert.deepEqual(stored.anchor!.report.filmCount, result.report.filmCount);
-  assert.equal(stored.anchor!.model.model, 'fake-ranking/1');
+  assert.equal(stored.anchor.model?.model, 'fake-ranking/1');
 
   // ---------- 2. 缓存命中：同样的文案和素材不再调用模型 ----------
   const beforeCacheCount = (db.prepare('SELECT count(*) AS n FROM live_mixcut_viral_rankings').get() as { n: number }).n;

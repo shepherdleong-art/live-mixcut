@@ -754,6 +754,7 @@ export default function BatchUnifiedReviewWorkspace({
             onRefreshFilm={async (planId) => {
               await refreshFilmArrangement(planId);
             }}
+            onMusicLibraryChanged={loadAllArrangements}
           />
         </div>
 

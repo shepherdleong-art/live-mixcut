@@ -16,6 +16,8 @@ import type Database from 'better-sqlite3';
 import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
 import { BatchDomainError } from '../errors.ts';
 import { AnalysisPermitPool } from '../formula/analysis-concurrency.ts';
+import { assertFormulaBatch } from '../formula/collection-store.ts';
+import { alignFormulaScriptLines, lineKey } from '../formula/script-line-align.ts';
 import { processLifecycle } from '../../process-lifecycle.ts';
 import {
   VIRAL_PLATFORMS, VIRAL_DEFAULT_DURATIONS, isDouyinTemplateCode, isViralPlatform, isViralPlatformUsable, type ViralPlatform,
@@ -60,6 +62,8 @@ export interface ViralWriteSettingsInput {
   copies?: number;
   /** 文本模型 id（launch 前由 API 层解析成 TextJsonModel）。 */
   providerId: string;
+  /** 默认 append：保留已有未删除的脚本，把新生成的追加在后面；传 replace 才另起全新一批。 */
+  mode?: 'append' | 'replace';
 }
 
 export interface ViralWriteSettingsSnapshot {
@@ -582,17 +586,64 @@ function recordPreparationCacheHit(
   }).immediate();
 }
 
+interface CarriedCopyGroup {
+  platform: string;
+  templateEntryId: string | null;
+  focusPointId?: string;
+  rows: ScriptRow[];
+}
+
+function readCarriedCopies(db: Database.Database, projectId: string, batchId: string): CarriedCopyGroup[] {
+  const previous = latestRunRow(db, projectId, batchId);
+  if (!previous) return [];
+  const rows = db.prepare(`SELECT * FROM live_mixcut_viral_scripts
+    WHERE runId=? AND projectId=? AND batchId=? AND status='ready' AND deleted=0
+    ORDER BY copyIndex ASC, ordinal ASC, id ASC`).all(previous.id, projectId, batchId) as ScriptRow[];
+  const groups = new Map<number, CarriedCopyGroup>();
+  for (const row of rows) {
+    let group = groups.get(row.copyIndex);
+    if (!group) {
+      const notes = parseJson<{ focusPointId?: unknown }>(row.notesJson, {});
+      group = {
+        platform: row.platform,
+        templateEntryId: row.templateEntryId,
+        focusPointId: typeof notes.focusPointId === 'string' && notes.focusPointId ? notes.focusPointId : undefined,
+        rows: [],
+      };
+      groups.set(row.copyIndex, group);
+    }
+    group.rows.push(row);
+  }
+  return [...groups.values()];
+}
+
 function buildPlan(platformCounts: Record<ViralPlatform, number>,
-  setup: SetupContext): {
+  setup: SetupContext, carried: readonly CarriedCopyGroup[] = []): {
     plan: ViralWritePlanItem[];
     templateSnapshots: Record<string, ViralCopyTemplateInput>;
   } {
   const plan: ViralWritePlanItem[] = [];
   const templateSnapshots: Record<string, ViralCopyTemplateInput> = {};
   const usesByTemplate = new Map<string, number>();
+  const platformUsesByPlatform = new Map<string, Map<string, number>>();
   const focusUses = new Map<string, number>();
+  for (const group of carried) {
+    if (group.templateEntryId) {
+      usesByTemplate.set(group.templateEntryId, (usesByTemplate.get(group.templateEntryId) ?? 0) + 1);
+      let perPlatform = platformUsesByPlatform.get(group.platform);
+      if (!perPlatform) {
+        perPlatform = new Map();
+        platformUsesByPlatform.set(group.platform, perPlatform);
+      }
+      perPlatform.set(group.templateEntryId, (perPlatform.get(group.templateEntryId) ?? 0) + 1);
+    }
+    if (group.platform === '抖音' && group.focusPointId) {
+      focusUses.set(group.focusPointId, (focusUses.get(group.focusPointId) ?? 0) + 1);
+    }
+  }
+  const baseIndex = carried.length;
   for (const [platform, { recommendations }] of setup.recommendationsByPlatform) {
-    const platformUses = new Map<string, number>();
+    const platformUses = platformUsesByPlatform.get(platform) ?? new Map<string, number>();
     const checkedPoints = platform === '抖音' ? copyPointsForPlatform(setup.checkedPoints, setup.materials, platform) : [];
     for (let index = 0; index < platformCounts[platform]; index += 1) {
       // 先用完本平台的候选，再重复；同平台用量相同的普通模板优先挑全批用得少的。
@@ -607,7 +658,7 @@ function buildPlan(platformCounts: Record<ViralPlatform, number>,
       const focusPointId = platform === '抖音' && isDouyinTemplateCode(entry.scriptCode)
         ? assignViralCopyFocus(checkedPoints, template, focusUses) : undefined;
       plan.push({
-        copyIndex: plan.length + 1,
+        copyIndex: baseIndex + plan.length + 1,
         platform,
         templateEntryId: entry.id,
         templateName: entry.name,
@@ -644,7 +695,7 @@ export function readViralWriteOverview(db: Database.Database, projectId: string,
   const runRow = latestRunRow(db, projectId, batchId);
   const run = runRow ? runFromRow(runRow) : null;
   const scripts = runRow
-    ? (db.prepare(`SELECT * FROM live_mixcut_viral_scripts WHERE runId=?
+    ? (db.prepare(`SELECT * FROM live_mixcut_viral_scripts WHERE runId=? AND deleted=0
         ORDER BY copyIndex, ordinal`).all(runRow.id) as ScriptRow[]).map(scriptFromRow)
     : [];
   const groups = new Map<string, number>();
@@ -693,10 +744,10 @@ export function readViralWriteProgress(db: Database.Database, projectId: string,
 /** 审稿时只读本次运行的文字和状态，轮询无需重算素材或加载镜头候选。 */
 export function readViralDraftReview(db: Database.Database, projectId: string, batchId: string) {
   const run = readViralWriteProgress(db, projectId, batchId);
-  const rows = run ? db.prepare(`SELECT id,copyIndex,ordinal,platform,status,title,bodyText,notesJson,errorMessage
+  const rows = run ? db.prepare(`SELECT id,copyIndex,ordinal,platform,status,title,bodyText,notesJson,errorMessage,updatedAt
     FROM live_mixcut_viral_scripts WHERE runId=? AND deleted=0 ORDER BY copyIndex,ordinal`).all(run.id) as
     Array<Pick<ViralWriteScriptView, 'id' | 'copyIndex' | 'ordinal' | 'platform'
-      | 'status' | 'title' | 'bodyText' | 'errorMessage'> & { notesJson: string }> : [];
+      | 'status' | 'title' | 'bodyText' | 'errorMessage' | 'updatedAt'> & { notesJson: string }> : [];
   const scripts = rows.map(({ notesJson, ...row }) => ({
     ...row,
     warnings: parseJson<{ warnings?: ViralWriteScriptView['warnings'] }>(notesJson, {}).warnings ?? [],
@@ -708,6 +759,118 @@ export function readViralDraftReview(db: Database.Database, projectId: string, b
     scripts,
     confirmed,
   };
+}
+
+/** 保存待确认的全文，同一条文案的份次共用正文与配镜输入。 */
+export function editViralDraft(db: Database.Database, projectId: string, batchId: string, input: {
+  runId: string; scriptId: string; expectedUpdatedAt: string; text: string;
+}): ReturnType<typeof readViralDraftReview> {
+  const text = input.text.replace(/\r\n?/g, '\n');
+  if (!text.trim()) throw new BatchDomainError('invalid_input', '脚本文案不能为空');
+  if (text.length > 32_767) throw new BatchDomainError('invalid_input', '脚本文案不能超过 32,767 字');
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(text)) {
+    throw new BatchDomainError('invalid_input', '文案里有不能保存的控制字符');
+  }
+  db.transaction(() => {
+    assertFormulaBatch(db, projectId, batchId, true);
+    const run = latestRunRow(db, projectId, batchId);
+    if (run?.id !== input.runId) throw new BatchDomainError('conflict', '写作批次已更新，请重新打开审脚本表');
+    if (run.state === 'running') throw new BatchDomainError('conflict', '这批脚本还在写，等写完后再修改');
+    if (db.prepare('SELECT 1 FROM live_mixcut_viral_confirmations WHERE runId=?').get(run.id)) {
+      throw new BatchDomainError('conflict', '脚本已确认，请刷新后在审脚本表修改');
+    }
+    const target = db.prepare(`SELECT copyIndex,bodyText,linesJson,updatedAt FROM live_mixcut_viral_scripts
+      WHERE id=? AND runId=? AND status='ready' AND deleted=0`).get(input.scriptId, run.id) as
+      Pick<ScriptRow, 'copyIndex' | 'bodyText' | 'linesJson' | 'updatedAt'> | undefined;
+    if (!target) throw new BatchDomainError('not_found', '这条稿已不在当前审脚本表，请刷新后重试');
+    if (text === target.bodyText) return;
+    if (target.updatedAt !== input.expectedUpdatedAt) {
+      throw new BatchDomainError('conflict', '这条稿已在其他窗口更新，请刷新后重新编辑');
+    }
+
+    const previous = parseJson<ViralCopyLine[]>(target.linesJson, []);
+    const { changes } = alignFormulaScriptLines({ nextText: text,
+      previous: previous.map((line, index) => ({ id: String(index), text: line.text, codes: [] })) });
+    const lines: ViralCopyLine[] = changes.filter(change => change.kind !== 'deleted' && change.text.trim())
+      .map((change, position) => {
+        const prior = change.previous ? previous[Number(change.previous.id)] : undefined;
+        const sameWords = !!prior && lineKey(change.text) === lineKey(prior.text);
+        return {
+          index: position + 1,
+          text: change.text.trim(),
+          paragraph: prior?.paragraph ?? '',
+          sellingPointIds: prior?.sellingPointIds ?? [],
+          isVoiceOver: sameWords && !!prior.isVoiceOver,
+          voIndex: sameWords ? prior.voIndex : null,
+        };
+      });
+    const updatedAt = new Date(Math.max(Date.now(), (Date.parse(target.updatedAt) || 0) + 1)).toISOString();
+    db.prepare(`UPDATE live_mixcut_viral_scripts SET bodyText=?,linesJson=?,updatedAt=?
+      WHERE runId=? AND copyIndex=? AND status='ready' AND deleted=0`)
+      .run(text, JSON.stringify(lines), updatedAt, run.id, target.copyIndex);
+  }).immediate();
+  return readViralDraftReview(db, projectId, batchId);
+}
+
+/** 手动删除审脚本表里的一条脚本；删掉后不再参与后续生成，也不会被自动带入下一轮追加。 */
+export function deleteViralDraft(db: Database.Database, projectId: string, batchId: string, input: {
+  runId: string; scriptId: string;
+}): ReturnType<typeof readViralDraftReview> {
+  db.transaction(() => {
+    assertFormulaBatch(db, projectId, batchId, true);
+    const run = latestRunRow(db, projectId, batchId);
+    if (run?.id !== input.runId) throw new BatchDomainError('conflict', '写作批次已更新，请重新打开审脚本表');
+    if (run.state === 'running') throw new BatchDomainError('conflict', '这批脚本还在写，等写完或停止后再删除');
+    if (db.prepare('SELECT 1 FROM live_mixcut_viral_confirmations WHERE runId=?').get(run.id)) {
+      throw new BatchDomainError('conflict', '脚本已确认，请刷新后查看审脚本表');
+    }
+    const target = db.prepare(`SELECT id,copyIndex,status FROM live_mixcut_viral_scripts
+      WHERE id=? AND runId=? AND deleted=0`).get(input.scriptId, run.id) as
+      Pick<ScriptRow, 'id' | 'copyIndex' | 'status'> | undefined;
+    if (!target) throw new BatchDomainError('not_found', '这条稿已不在当前审脚本表，请刷新后重试');
+    if (target.status === 'writing') throw new BatchDomainError('conflict', '这条脚本正在写，请先停止再删除');
+
+    const now = new Date().toISOString();
+    db.prepare(`UPDATE live_mixcut_viral_scripts SET deleted=1,status='deleted',updatedAt=?
+      WHERE id=? AND runId=?`).run(now, target.id, run.id);
+    const remainingFailed = db.prepare(`SELECT 1 FROM live_mixcut_viral_scripts
+      WHERE runId=? AND copyIndex=? AND deleted=0 AND status='failed' LIMIT 1`).get(run.id, target.copyIndex);
+    const errors = remainingFailed
+      ? parseJson<ViralWriteRunError[]>(run.errorsJson, [])
+      : parseJson<ViralWriteRunError[]>(run.errorsJson, []).filter(error => error.copyIndex !== target.copyIndex);
+    const counts = recomputeCounts(db, run.id);
+    const message = counts.total === 0
+      ? '当前没有脚本，返回准备脚本可以重新生成'
+      : counts.failed > 0
+        ? `已保留 ${counts.ready} 条，${counts.failed} 条失败，可单条重试或删除`
+        : counts.queued > 0
+          ? `已保留 ${counts.ready} 条，还有 ${counts.queued} 条排队未写`
+          : `已保留 ${counts.ready} 条脚本`;
+    db.prepare(`UPDATE live_mixcut_viral_write_runs SET countsJson=?,errorsJson=?,message=?,updatedAt=?
+      WHERE id=?`).run(JSON.stringify(counts), JSON.stringify(errors), message, now, run.id);
+  }).immediate();
+  return readViralDraftReview(db, projectId, batchId);
+}
+
+/** 手动清空当前审脚本表里全部未确认脚本。 */
+export function clearViralDrafts(db: Database.Database, projectId: string, batchId: string, input: {
+  runId: string;
+}): ReturnType<typeof readViralDraftReview> {
+  db.transaction(() => {
+    assertFormulaBatch(db, projectId, batchId, true);
+    const run = latestRunRow(db, projectId, batchId);
+    if (run?.id !== input.runId) throw new BatchDomainError('conflict', '写作批次已更新，请重新打开审脚本表');
+    if (run.state === 'running') throw new BatchDomainError('conflict', '这批脚本还在写，等写完或停止后再清空');
+    if (db.prepare('SELECT 1 FROM live_mixcut_viral_confirmations WHERE runId=?').get(run.id)) {
+      throw new BatchDomainError('conflict', '脚本已确认，不能直接清空');
+    }
+    const now = new Date().toISOString();
+    db.prepare(`UPDATE live_mixcut_viral_scripts SET deleted=1,status='deleted',updatedAt=?
+      WHERE runId=? AND deleted=0`).run(now, run.id);
+    db.prepare(`UPDATE live_mixcut_viral_write_runs SET countsJson=?,errorsJson='[]',message=?,updatedAt=?
+      WHERE id=?`).run(JSON.stringify(emptyCounts()), '已清空本批脚本，返回准备脚本可以重新生成', now, run.id);
+  }).immediate();
+  return readViralDraftReview(db, projectId, batchId);
 }
 
 // ---------------------------------------------------------------------------
@@ -738,7 +901,7 @@ function assertNoRunningRun(db: Database.Database, projectId: string, batchId: s
 function insertRun(db: Database.Database, projectId: string, batchId: string, input: {
   setup: SetupContext; platformCounts: Record<ViralPlatform, number>; durations: Record<ViralPlatform, number>;
   copies: number; model: TextJsonModel; providerId: string; plan: ViralWritePlanItem[];
-  templateSnapshots: Record<string, ViralCopyTemplateInput>;
+  templateSnapshots: Record<string, ViralCopyTemplateInput>; carried: readonly CarriedCopyGroup[];
 }): string {
   const runId = randomUUID();
   const now = new Date().toISOString();
@@ -748,7 +911,7 @@ function insertRun(db: Database.Database, projectId: string, batchId: string, in
     copies: input.copies,
     providerId: input.providerId,
     model: { providerId: input.model.id, providerName: input.model.name, model: input.model.model },
-    totalScripts: input.plan.length,
+    totalScripts: input.carried.length + input.plan.length,
   };
   const { templateSnapshots } = input;
   const frozen: ViralWriteFrozen = {
@@ -773,7 +936,11 @@ function insertRun(db: Database.Database, projectId: string, batchId: string, in
     templateCategory: input.setup.templateCategory,
   };
   const counts: ViralWriteCounts = {
-    total: input.plan.length, ready: 0, failed: 0, queued: input.plan.length, writing: 0,
+    total: input.carried.length + input.plan.length,
+    ready: input.carried.length,
+    failed: 0,
+    queued: input.plan.length,
+    writing: 0,
   };
   db.prepare(`INSERT INTO live_mixcut_viral_write_runs
     (id,projectId,batchId,sellingPointLibraryId,state,phase,settingsJson,frozenJson,templatePlanJson,
@@ -783,6 +950,20 @@ function insertRun(db: Database.Database, projectId: string, batchId: string, in
     JSON.stringify(settings), JSON.stringify(frozen), JSON.stringify(input.plan),
     JSON.stringify(counts), now, now,
   );
+  const insertCarried = db.prepare(`INSERT INTO live_mixcut_viral_scripts
+    (id,runId,projectId,batchId,templateEntryId,templateSnapshotJson,platform,copyIndex,ordinal,status,
+     title,coverTitleJson,bodyText,linesJson,notesJson,callCount,errorMessage,arrangementJson,needsRerank,deleted,createdAt,updatedAt)
+    VALUES (?,?,?,?,?,?,?,?,?,'ready',?,?,?,?,?,?,NULL,'{}',0,0,?,?)`);
+  input.carried.forEach((group, groupIndex) => {
+    const copyIndex = groupIndex + 1;
+    for (const row of group.rows) {
+      insertCarried.run(
+        randomUUID(), runId, projectId, batchId, row.templateEntryId, row.templateSnapshotJson,
+        row.platform, copyIndex, row.ordinal, row.title, row.coverTitleJson, row.bodyText,
+        row.linesJson, row.notesJson, row.callCount, row.createdAt, row.updatedAt,
+      );
+    }
+  });
   const insertScript = db.prepare(`INSERT INTO live_mixcut_viral_scripts
     (id,runId,projectId,batchId,templateEntryId,templateSnapshotJson,platform,copyIndex,ordinal,status,
      title,coverTitleJson,bodyText,linesJson,notesJson,callCount,errorMessage,createdAt,updatedAt)
@@ -797,7 +978,7 @@ function insertRun(db: Database.Database, projectId: string, batchId: string, in
   return runId;
 }
 
-/** 开始一次批次级运行：前置检查 → 冻结 → 建运行和排队行 → 开始写，等全部结束再返回。 */
+/** 开始一次批次级运行：前置检查 → 冻结 → 继承未删除的已有脚本并追加新排队行 → 开始写，等全部结束再返回。 */
 export async function startViralWriteRun(db: Database.Database, projectId: string, batchId: string,
   input: ViralWriteSettingsInput, model: TextJsonModel, signal?: AbortSignal): Promise<ViralWriteOverview> {
   if (processLifecycle.shuttingDown) throw new BatchDomainError('conflict', '实拍服务正在退出，请重启后继续');
@@ -806,15 +987,17 @@ export async function startViralWriteRun(db: Database.Database, projectId: strin
   const copies = normalizeCopies(input.copies);
   const durations = normalizeDurations(input.durations, platformCounts);
   const platforms = VIRAL_PLATFORMS.filter(platform => platformCounts[platform] > 0);
+  const mode = input.mode === 'replace' ? 'replace' : 'append';
   const runId = db.transaction(() => {
     const setup = collectSetup(db, projectId, batchId,
       { id: model.id, name: model.name, model: model.model }, platforms);
     const messages = [...readinessOf(setup).messages, ...platformMessages(setup, platformCounts)];
     if (messages.length) throw new BatchDomainError('invalid_input', messages.join('；'));
     assertNoRunningRun(db, projectId, batchId);
-    const { plan, templateSnapshots } = buildPlan(platformCounts, setup);
+    const carried = mode === 'append' ? readCarriedCopies(db, projectId, batchId) : [];
+    const { plan, templateSnapshots } = buildPlan(platformCounts, setup, carried);
     return insertRun(db, projectId, batchId, { setup, platformCounts, durations, copies, model,
-      providerId: input.providerId, plan, templateSnapshots });
+      providerId: input.providerId, plan, templateSnapshots, carried });
   }).immediate();
 
   await executeRun(db, projectId, batchId, runId, model, signal);
@@ -831,7 +1014,7 @@ export function cancelViralWriteRun(db: Database.Database, projectId: string, ba
       WHERE id=? AND state='running'`)
       .run('已停止，已写好的保留；点「继续写」只补没写完的', now, run.id);
     db.prepare(`UPDATE live_mixcut_viral_scripts SET status='queued',updatedAt=?
-      WHERE runId=? AND status='writing'`).run(now, run.id);
+      WHERE runId=? AND status='writing' AND deleted=0`).run(now, run.id);
     db.prepare('UPDATE live_mixcut_viral_write_runs SET countsJson=? WHERE id=?')
       .run(JSON.stringify(recomputeCounts(db, run.id)), run.id);
   }).immediate();
@@ -845,7 +1028,7 @@ export async function continueViralWriteRun(db: Database.Database, projectId: st
   if (processLifecycle.shuttingDown) throw new BatchDomainError('conflict', '实拍服务正在退出，请重启后继续');
   runRowById(db, projectId, batchId, input.runId);
   const queued = db.prepare(`SELECT DISTINCT copyIndex FROM live_mixcut_viral_scripts
-    WHERE runId=? AND status='queued' ORDER BY copyIndex`).all(input.runId) as Array<{ copyIndex: number }>;
+    WHERE runId=? AND status='queued' AND deleted=0 ORDER BY copyIndex`).all(input.runId) as Array<{ copyIndex: number }>;
   if (!queued.length) throw new BatchDomainError('invalid_input', '没有没写完的文案；失败的请用「重试」');
   db.transaction(() => {
     const now = new Date().toISOString();
@@ -862,14 +1045,14 @@ export async function retryViralCopy(db: Database.Database, projectId: string, b
   input: { runId: string; copyIndex: number }, model: TextJsonModel, signal?: AbortSignal): Promise<ViralWriteOverview> {
   if (processLifecycle.shuttingDown) throw new BatchDomainError('conflict', '实拍服务正在退出，请重启后继续');
   const run = runRowById(db, projectId, batchId, input.runId);
-  const rows = db.prepare(`SELECT id,status FROM live_mixcut_viral_scripts WHERE runId=? AND copyIndex=?`)
+  const rows = db.prepare(`SELECT id,status FROM live_mixcut_viral_scripts WHERE runId=? AND copyIndex=? AND deleted=0`)
     .all(run.id, input.copyIndex) as Array<{ id: string; status: string }>;
   if (!rows.length) throw new BatchDomainError('not_found', '这条文案不存在');
   if (rows.some(row => row.status === 'writing')) throw new BatchDomainError('conflict', '这条文案正在写，请稍等');
   db.transaction(() => {
     const now = new Date().toISOString();
     db.prepare(`UPDATE live_mixcut_viral_scripts SET status='queued',errorMessage=NULL,updatedAt=?
-      WHERE runId=? AND copyIndex=?`).run(now, run.id, input.copyIndex);
+      WHERE runId=? AND copyIndex=? AND deleted=0`).run(now, run.id, input.copyIndex);
     // 重试也把运行状态拉回 running，界面才有进度可看。
     db.prepare(`UPDATE live_mixcut_viral_write_runs SET state='running',phase='writing',message=NULL,updatedAt=?
       WHERE id=?`).run(now, run.id);
@@ -962,7 +1145,7 @@ function isAbortError(error: unknown): boolean {
 }
 
 function recomputeCounts(db: Database.Database, runId: string): ViralWriteCounts {
-  const rows = db.prepare(`SELECT copyIndex,status FROM live_mixcut_viral_scripts WHERE runId=?`)
+  const rows = db.prepare(`SELECT copyIndex,status FROM live_mixcut_viral_scripts WHERE runId=? AND deleted=0`)
     .all(runId) as Array<{ copyIndex: number; status: string }>;
   const byCopy = new Map<number, string[]>();
   for (const row of rows) {
@@ -1014,7 +1197,7 @@ async function executeRun(db: Database.Database, projectId: string, batchId: str
       const allowed = onlyCopyIndexes ? new Set(onlyCopyIndexes) : null;
       // 只写排队中的文案；已写好的、失败的不动。
       const queuedRows = db.prepare(`SELECT copyIndex FROM live_mixcut_viral_scripts
-        WHERE runId=? AND status='queued' GROUP BY copyIndex ORDER BY copyIndex`)
+        WHERE runId=? AND status='queued' AND deleted=0 GROUP BY copyIndex ORDER BY copyIndex`)
         .all(runId) as Array<{ copyIndex: number }>;
       const queued = new Set(queuedRows.map(row => row.copyIndex));
       const tasks = plan.filter(item => queued.has(item.copyIndex)
@@ -1065,7 +1248,7 @@ async function executeRun(db: Database.Database, projectId: string, batchId: str
       const limiter = limiterForProvider(model.id);
       // 整批判重：本批已成功文案的正文；并发时提交前还会再查一次，避免两条同时写出去。
       const readyRows = db.prepare(`SELECT copyIndex,bodyText,title,templateEntryId FROM live_mixcut_viral_scripts
-        WHERE runId=? AND status='ready' AND ordinal=0`).all(runId) as Array<{ copyIndex: number; bodyText: string; title: string; templateEntryId: string | null }>;
+        WHERE runId=? AND status='ready' AND ordinal=0 AND deleted=0`).all(runId) as Array<{ copyIndex: number; bodyText: string; title: string; templateEntryId: string | null }>;
       const batchTexts = readyRows.map(row => row.bodyText).filter(Boolean);
       const usedTitles = readyRows.map(row => row.title).filter(Boolean);
 
@@ -1075,7 +1258,7 @@ async function executeRun(db: Database.Database, projectId: string, batchId: str
         const platform = planItem.platform;
         const now = new Date().toISOString();
         db.prepare(`UPDATE live_mixcut_viral_scripts SET status='writing',updatedAt=?
-          WHERE runId=? AND copyIndex=?`).run(now, runId, copyIndex);
+          WHERE runId=? AND copyIndex=? AND deleted=0`).run(now, runId, copyIndex);
         db.prepare('UPDATE live_mixcut_viral_write_runs SET countsJson=? WHERE id=?')
           .run(JSON.stringify(recomputeCounts(db, runId)), runId);
         try {
@@ -1126,12 +1309,12 @@ async function executeRun(db: Database.Database, projectId: string, batchId: str
           });
           db.prepare(`UPDATE live_mixcut_viral_scripts SET status='ready',title=?,coverTitleJson=?,bodyText=?,
             linesJson=?,notesJson=?,callCount=?,errorMessage=NULL,updatedAt=?
-            WHERE runId=? AND copyIndex=?`).run(
+            WHERE runId=? AND copyIndex=? AND deleted=0`).run(
             result.title, JSON.stringify(result.coverTitleParts), result.bodyText, JSON.stringify(result.lines),
             noteJson, 0, updatedAt, runId, copyIndex,
           );
           // 调用次数记在第一份上，其他份次是同一文案、不额外调用。
-          db.prepare(`UPDATE live_mixcut_viral_scripts SET callCount=? WHERE runId=? AND copyIndex=? AND ordinal=0`)
+          db.prepare(`UPDATE live_mixcut_viral_scripts SET callCount=? WHERE runId=? AND copyIndex=? AND ordinal=0 AND deleted=0`)
             .run(result.callCount, runId, copyIndex);
           batchTexts.push(result.bodyText);
           usedTitles.push(result.title);
@@ -1146,21 +1329,21 @@ async function executeRun(db: Database.Database, projectId: string, batchId: str
           if (signal.aborted || isAbortError(error)) {
             // 停止：写到一半的放回排队，继续时重写这一条。
             db.prepare(`UPDATE live_mixcut_viral_scripts SET status='queued',updatedAt=?
-              WHERE runId=? AND copyIndex=? AND status='writing'`).run(new Date().toISOString(), runId, copyIndex);
+              WHERE runId=? AND copyIndex=? AND status='writing' AND deleted=0`).run(new Date().toISOString(), runId, copyIndex);
             throw error;
           }
           if (error instanceof ViralCopyError) {
             db.prepare(`UPDATE live_mixcut_viral_scripts SET status='failed',errorMessage=?,callCount=?,updatedAt=?
-              WHERE runId=? AND copyIndex=?`).run(error.message, error.callCount, new Date().toISOString(), runId, copyIndex);
+              WHERE runId=? AND copyIndex=? AND deleted=0`).run(error.message, error.callCount, new Date().toISOString(), runId, copyIndex);
             recordError(db, runId, copyIndex, platform, error.code, error.message);
           } else if (error instanceof BatchDomainError) {
             db.prepare(`UPDATE live_mixcut_viral_scripts SET status='failed',errorMessage=?,updatedAt=?
-              WHERE runId=? AND copyIndex=?`).run(error.message, new Date().toISOString(), runId, copyIndex);
+              WHERE runId=? AND copyIndex=? AND deleted=0`).run(error.message, new Date().toISOString(), runId, copyIndex);
             recordError(db, runId, copyIndex, platform, error.code, error.message);
           } else {
             const message = describeViralModelFailure(model, error);
             db.prepare(`UPDATE live_mixcut_viral_scripts SET status='failed',errorMessage=?,updatedAt=?
-              WHERE runId=? AND copyIndex=?`).run(message, new Date().toISOString(), runId, copyIndex);
+              WHERE runId=? AND copyIndex=? AND deleted=0`).run(message, new Date().toISOString(), runId, copyIndex);
             recordError(db, runId, copyIndex, platform, 'model_failed', message);
           }
         }
@@ -1172,7 +1355,7 @@ async function executeRun(db: Database.Database, projectId: string, batchId: str
       if (signal.aborted || isAbortError(error)) {
         const now = new Date().toISOString();
         db.prepare(`UPDATE live_mixcut_viral_scripts SET status='queued',updatedAt=?
-          WHERE runId=? AND status='writing'`).run(now, runId);
+          WHERE runId=? AND status='writing' AND deleted=0`).run(now, runId);
         db.prepare('UPDATE live_mixcut_viral_write_runs SET countsJson=? WHERE id=?')
           .run(JSON.stringify(recomputeCounts(db, runId)), runId);
         db.prepare(`UPDATE live_mixcut_viral_write_runs SET state='cancelled',updatedAt=?

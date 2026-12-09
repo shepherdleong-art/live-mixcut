@@ -460,23 +460,25 @@ try {
     [['M1', 'source_speech', M1_SPEECH], ['VO2', 'planned_line', VO2_LINE]]);
   assert.equal(voiceLines.find(item => item.logicalCode === 'M1').actualText, M1_SPEECH);
 
-  // 4. 配镜：真实 AI 排序 + 纪律计算，公式使用软件编号 M1 开头。
+  // 4. 离开审脚本表不配镜。点生成才用本机规则准备公式，保留软件编号 M1。
   await page.getByRole('combobox', { name: 'AI 模型', exact: true }).selectOption(provider.id);
   await page.getByRole('button', { name: '去生成设置', exact: true }).click();
   await expect(page.getByTestId('script-tab-settings')).toHaveAttribute('aria-pressed', 'true', { timeout: 60_000 });
-  const rankingCall = calls.find(call => call.kind === 'ranking');
-  assert(rankingCall, '配镜模型被真实调用');
-  const rankingCodes = rankingCall.prompt.materials.map(item => item.code);
-  assert.deepEqual([...rankingCodes].sort(), ['P1', 'P3', 'P4', 'P5'], '配镜只给这个平台的画面素材');
-  assert.equal(rankingCall.prompt.materials.find(item => item.code === 'P1').folders.includes('selling_process'), true);
-  assert(rankingCall.prompt.voiceLines.some(item => item.text === M1_SPEECH));
+  assert.equal((await json(reviewUrl, undefined, 'GET')).state, 'needs_schedule');
+  await page.route('**/formula/generation?**', route => route.fulfill({ status: 409,
+    json: { message: '测试已捕获制作请求' } }));
+  await page.getByRole('button', { name: '生成', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: '测试已捕获制作请求' })).toBeVisible({ timeout: 15_000 });
+  assert(!calls.some(call => call.kind === 'ranking'), '生成开始前不请求排序模型');
 
   const review = await json(reviewUrl, undefined, 'GET');
   assert.equal(review.state, 'confirmed');
+  assert.equal(review.model, null);
   const film = review.films.find(item => item.status === 'planned');
   assert(film, '审脚本表有真实成片');
   assert.equal(film.formula.split(' ')[0], 'M1', '编号公式从 M1 开始');
   assert.deepEqual(film.slots.map(slot => slot.code), film.formula.split(' '), '公式与镜头编号一致');
+  assert(film.slots.every(slot => ['M1', 'VO2', ...draftCodes].includes(slot.code)), '初始镜头须符合平台标注');
   await expect(page.getByRole('heading', { name: '选择脚本与生成设置', exact: true })).toBeVisible({ timeout: 15_000 });
   const confirmed = await json(reviewUrl, undefined, 'GET');
   assert.equal(confirmed.state, 'confirmed');
@@ -506,7 +508,7 @@ try {
     emptyBatchId: empty.batch.id,
     m1AssetId: seeded.m1AssetId,
     calls: calls.map(call => call.kind),
-    draftCodes, rankingCodes, formula: film.formula,
+    draftCodes, formula: film.formula,
     emptyMaterialCount: emptyOverview.readiness.materialCount,
     reviewStates: { automaticHandoff: review.state, confirmed: confirmed.state },
     pageErrors, fixtureErrors,

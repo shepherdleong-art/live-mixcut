@@ -55,7 +55,7 @@ export interface ViralImportBaseline {
 /** 一批配镜的公共信息，只写在一行锚点（copyIndex 最小、ordinal 最小）上。 */
 export interface ViralArrangementBatch {
   runId: string;
-  model: ViralArrangementModelIdentity;
+  model: ViralArrangementModelIdentity | null;
   scheduledAt: string;
   /** 配镜时这批脚本的身份；文案或份次变了就对不上，要重新配镜。 */
   scriptFingerprint: string;

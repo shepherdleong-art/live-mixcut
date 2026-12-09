@@ -162,8 +162,8 @@ try {
   await expect(page.getByTestId('settings-selection-summary')).toContainText('已选 2 条', { timeout: 20_000 });
   await expect(page.getByTestId('settings-readiness-summary')).toContainText('有缺口 1 条', { timeout: 20_000 });
 
-  // 未保存设置：先把目标秒数改掉，往返后应仍保留。
-  await page.getByLabel('目标秒数', { exact: true }).fill('7');
+  // 未保存设置：先把输出画幅改掉，往返后应仍保留。
+  await page.getByLabel('输出画幅', { exact: true }).selectOption('9x16');
 
   // 点缺口跳到那一段实际绑定的原片。
   await page.getByTestId('settings-blocked-script').getByRole('button', { name: '去处理这段素材', exact: true }).click();
@@ -192,10 +192,10 @@ try {
   await closeSavedMaterialDetails(page);
   await expect(dialog).toHaveCount(0, { timeout: 20_000 });
 
-  // 回到生成设置：勾选、份数和未保存的目标秒数都还在；脚本 02 已就绪。
+  // 回到生成设置：勾选、份数和未保存的输出画幅都还在；脚本 02 已就绪。
   await page.getByTestId('return-to-settings').click();
   await expect(page.getByTestId('settings-selection-summary')).toContainText('已选 2 条', { timeout: 20_000 });
-  await expect(page.getByLabel('目标秒数', { exact: true })).toHaveValue('7');
+  await expect(page.getByLabel('输出画幅', { exact: true })).toHaveValue('9x16');
   await expect(page.getByTestId('settings-readiness-summary')).toContainText('可生成 2 条', { timeout: 20_000 });
   await page.getByTestId('settings-readiness').scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(evidence, '03-back-to-settings.png'), fullPage: true });
