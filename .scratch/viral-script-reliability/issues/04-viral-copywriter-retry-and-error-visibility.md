@@ -62,3 +62,13 @@ Blocked by: 01
 - 改动文件 ESLint：0 error。
 
 全部模型调用均走本机模拟适配器/回环假网关，未调用真实收费模型，未使用正式任务数据。
+
+### 2026-12-09 双轴审查修复补验
+
+- 可重试网络类别现在先发送 `onConcurrencySignal('throttle')`，再判断重试预算是否耗尽；429、超时、公司 `400001` 在最后一次失败时也会先降速再抛出，已有重试成功路径不变。
+- 删除 `MODEL_FAILURE_REASONS` 重复文案表；`describeViralModelFailure` 直接使用可信 `ProviderDiagnosticError` / `normalizeProviderError` 的本地 `message`。未知异常仍固定为「上游未提供可安全识别的原因」。
+- `content_filter` 经共享输出构造器归 `content_rejected`，写稿只发 `[draft]`，不进入 `draft_refetch`；测试同时覆盖内容审核、仅推理、截断和额度不足的终止路径。
+- **红绿证据**：重试预算为零时，旧实现最后一个 429/超时/`400001` 的并发信号为 `[]`；修复后均为 `['throttle']`，请求序列仍为 `[draft]`。
+- **验证**：指定六套回归 → `6/6 通过`；`scripts/viral-copywriter.playwright.test.mjs` → 通过。
+- `npm run typecheck` → 通过。
+- `npm run lint` → 通过，**0 error / 26 warning（均为既有 warning，0 新增 error）**。

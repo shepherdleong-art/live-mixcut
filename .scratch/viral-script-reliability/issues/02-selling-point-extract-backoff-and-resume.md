@@ -65,3 +65,11 @@ Blocked by: 01
 - `node scripts/viral-selling-points.playwright.test.mjs` → 通过；最终版本 4、页面错误 0、fixture 错误 0、重启回读通过。证据：`outputs/verification/05-viral-selling-points/report.json`、`01-source-choice.png`、`02-selling-points.png`、`03-version.png`、`04-continue.png`。
 - `npm run typecheck` → 通过。
 - 改动文件 ESLint → `0 error`；保留 1 条既有 `@next/next/no-img-element` warning（`SellingPointPanel.tsx:61`）。
+
+### 2026-12-09 双轴审查修复补验
+
+- `cancelSellingPointExtraction` 与 `updateSellingPointChecks` 新增可选 `modelIdentity`，返回视图时带入当前模型身份；旧调用省略该参数仍兼容。
+- `PATCH /api/live-mixcut/viral/selling-points` 接收 `providerId` 并复用 GET 的身份解析 helper；`SellingPointPanel` 的停止与勾选请求均显式提交 `providerId`。
+- 新增回归覆盖失败提取后勾选、手动停止后读取，`resume.available` 均按当前模型保持 `true`。Playwright 还断言 `checks/cancel` PATCH 请求带当前 `providerId`，且失败后勾选不会让「继续提取」消失。
+- `node scripts/viral-selling-points.playwright.test.mjs` → 通过（失败 451 注入在第二页，确保第一页已有可复用批次）。
+- `npm run typecheck`、`npm run lint` 与六套指定回归均通过；全量 lint 为 **0 error / 26 warning（0 新增 error）**。

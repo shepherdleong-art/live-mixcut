@@ -11,9 +11,10 @@ import { readSseStream } from './sse.ts';
 import type { ApiStyle, ProviderConfig } from './types.ts';
 import {
   createProviderErrorFromBody,
+  createProviderEmptyOutputError,
   createProviderHttpError,
   createProviderOutputError,
-  type ProviderDiagnosticError,
+  isContentFilterFinishReason,
 } from './error-diagnostics.ts';
 
 const DEFAULT_RESPONSES_TIMEOUT_MS = 120_000;
@@ -71,7 +72,10 @@ function consumeResponsesEvent(
       id: typeof response.id === 'string' ? response.id : null,
       model: typeof response.model === 'string' ? response.model : null,
     });
-    if (response.status === 'incomplete' || response.incomplete_details?.reason === 'max_output_tokens') {
+    const incompleteReason = response.incomplete_details?.reason;
+    if (incompleteReason === 'content_filter') {
+      onFinishReason('content_filter');
+    } else if (response.status === 'incomplete' || incompleteReason === 'max_output_tokens') {
       onFinishReason('length');
     }
   }
@@ -202,7 +206,14 @@ export async function chatCompletion(
       requestId: response.headers.get('x-request-id') ?? streamed.responseId,
       finishReason: streamed.finishReason,
     });
-    if (!streamed.text.trim()) throw emptyOrReasoningError(config.name, streamed.reasoning);
+    if (!streamed.text.trim() || isContentFilterFinishReason(streamed.finishReason)) {
+      throw createProviderEmptyOutputError({
+        providerName: config.name,
+        finishReason: streamed.finishReason,
+        reasoning: streamed.reasoning,
+        maxTokens: options.maxTokens ?? runtime?.maxTokens ?? config.maxTokens,
+      });
+    }
     return streamed.text;
   } catch (error) {
     return requestControl.rethrow(error);
@@ -229,10 +240,4 @@ export async function completeOpenAiResponsesJson<T>(
     finishReason,
     maxTokens: options.maxTokens ?? runtime?.maxTokens ?? config.maxTokens,
   });
-}
-
-function emptyOrReasoningError(providerName: string, reasoning: string): ProviderDiagnosticError {
-  return reasoning.trim()
-    ? createProviderOutputError({ kind: 'reasoning_only', providerName, reasoningChars: reasoning.length })
-    : createProviderOutputError({ kind: 'empty_response', providerName });
 }

@@ -16,9 +16,10 @@ import {
 import { readSseStream } from './sse.ts';
 import {
   createProviderErrorFromBody,
+  createProviderEmptyOutputError,
   createProviderHttpError,
   createProviderOutputError,
-  type ProviderDiagnosticError,
+  isContentFilterFinishReason,
 } from './error-diagnostics.ts';
 
 const DEFAULT_CHAT_TIMEOUT_MS = 120_000;
@@ -263,8 +264,13 @@ export async function chatCompletion(
         rawOutput: streamed.text,
         hasImages: Boolean(options.images?.length),
       });
-      if (!streamed.text.trim()) {
-        throw emptyOrReasoningError(config.name, streamed.reasoning);
+      if (!streamed.text.trim() || isContentFilterFinishReason(streamed.finishReason)) {
+        throw createProviderEmptyOutputError({
+          providerName: config.name,
+          finishReason: streamed.finishReason,
+          reasoning: streamed.reasoning,
+          maxTokens: options.maxTokens ?? runtime?.maxTokens ?? config.maxTokens,
+        });
       }
       return streamed.text;
     }
@@ -316,8 +322,13 @@ export async function chatCompletion(
         ?? (typeof data.id === 'string' ? data.id : null),
       finishReason,
     });
-    if (!rawText.trim()) {
-      throw emptyOrReasoningError(config.name, reasoningText);
+    if (!rawText.trim() || isContentFilterFinishReason(finishReason)) {
+      throw createProviderEmptyOutputError({
+        providerName: config.name,
+        finishReason,
+        reasoning: reasoningText,
+        maxTokens: options.maxTokens ?? runtime?.maxTokens ?? config.maxTokens,
+      });
     }
     return rawText;
   } catch (error) {
@@ -325,12 +336,6 @@ export async function chatCompletion(
   } finally {
     requestControl.dispose();
   }
-}
-
-function emptyOrReasoningError(providerName: string, reasoning: string): ProviderDiagnosticError {
-  return reasoning.trim()
-    ? createProviderOutputError({ kind: 'reasoning_only', providerName, reasoningChars: reasoning.length })
-    : createProviderOutputError({ kind: 'empty_response', providerName });
 }
 
 async function readStreamingChatResponse(
@@ -545,7 +550,8 @@ export function parseJsonResponse<T>(rawText: string, providerName: string, cont
     // 持久化错误只记录本地诊断，避免回显原声台词、提示词与签名链接。
     // 命中 max_tokens 截断时，含糊的「无效 JSON」会让现场无法定位；给出可操作诊断。
     // 解析成功的 length 不报错：有些模型给完完整 JSON 才置 length。
-    if (typeof context?.finishReason === 'string' && context.finishReason.toLowerCase() === 'length') {
+    if (typeof context?.finishReason === 'string'
+      && ['length', 'max_tokens'].includes(context.finishReason.toLowerCase())) {
       throw createProviderOutputError({
         kind: 'output_truncated',
         providerName,

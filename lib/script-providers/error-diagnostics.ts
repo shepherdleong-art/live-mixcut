@@ -138,9 +138,9 @@ function classifyErrorSignals(signals: ErrorSignals, status: number | null,
     || /model.{0,60}(?:does not exist|not found)|no available (?:channel|deployment)/i.test(message)) {
     return 'model_not_found';
   }
-  if (['unsupported_parameter', 'unsupported_value', 'invalid_parameter', 'invalid_request_error'].includes(code)
-    || type === 'invalid_request_error'
-    || /unsupported (?:parameter|value)|does not support|not supported|invalid parameter|invalid request/i.test(message)) {
+  if (['unsupported_parameter', 'unsupported_value', 'invalid_parameter', 'invalid_value'].includes(code)
+    || Boolean(signals.param)
+    || /unsupported (?:parameter|value)|does not support|not supported|invalid (?:parameter|value)|unknown (?:parameter|field)|unrecognized (?:parameter|field)/i.test(message)) {
     return 'unsupported_parameter';
   }
   if (['invalid_api_key', 'authentication_error', 'permission_error', 'unauthenticated', 'permission_denied'].includes(code)
@@ -150,13 +150,13 @@ function classifyErrorSignals(signals: ErrorSignals, status: number | null,
     return 'auth_failed';
   }
   if (/timeout|timed out/i.test(message)) return 'timeout';
-  if (executionScope === 'company' && hasCompanyGatewaySignal(signals)) return 'company_gateway_rejected';
   if (status === 402) return 'quota_exceeded';
   if (status === 429) return 'rate_limited';
   if (status === 401 || status === 403) return 'auth_failed';
   if (status === 404) return 'model_not_found';
   if (status === 408 || status === 504) return 'timeout';
   if (status !== null && status >= 500) return 'server_error';
+  if (executionScope === 'company' && hasCompanyGatewaySignal(signals)) return 'company_gateway_rejected';
   if (status === 400 || status === 413 || status === 422) return 'unsupported_parameter';
   return 'unknown';
 }
@@ -265,6 +265,45 @@ export function createProviderOutputError(input: ProviderOutputErrorInput): Prov
           ? `${prefix}返回了无效响应 JSON`
           : `${prefix}返回了无效 JSON，请让模型只输出一个完整 JSON 对象后重试。`);
   }
+}
+
+export interface ProviderEmptyOutputErrorInput {
+  providerName?: string;
+  finishReason?: string | null;
+  reasoning?: string;
+  maxTokens?: number | null;
+}
+
+export function isContentFilterFinishReason(finishReason: string | null | undefined): boolean {
+  return finishReason?.trim().toLowerCase() === 'content_filter';
+}
+
+/**
+ * Shared output-stop classifier for adapters that receive an empty body or a
+ * terminal finish reason. Finish reasons take priority over a reasoning-only
+ * diagnostic so truncated/filtered output keeps its actionable category.
+ */
+export function createProviderEmptyOutputError(input: ProviderEmptyOutputErrorInput): ProviderDiagnosticError {
+  const finishReason = input.finishReason?.trim().toLowerCase() ?? '';
+  if (finishReason === 'content_filter') {
+    return new ProviderDiagnosticError('content_rejected',
+      `${messagePrefix(input.providerName)}上游内容审核拒绝`);
+  }
+  if (finishReason === 'length' || finishReason === 'max_tokens') {
+    return createProviderOutputError({
+      kind: 'output_truncated',
+      providerName: input.providerName,
+      maxTokens: input.maxTokens,
+    });
+  }
+  if (input.reasoning?.trim()) {
+    return createProviderOutputError({
+      kind: 'reasoning_only',
+      providerName: input.providerName,
+      reasoningChars: input.reasoning.length,
+    });
+  }
+  return createProviderOutputError({ kind: 'empty_response', providerName: input.providerName });
 }
 
 export interface ProviderErrorNormalizationInput {

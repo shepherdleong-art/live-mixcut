@@ -6,6 +6,7 @@ import { register } from 'node:module';
 import { completeAnthropicMessagesJson } from '../lib/script-providers/anthropic-messages.ts';
 import {
   ProviderDiagnosticError,
+  createProviderEmptyOutputError,
   createProviderHttpError,
 } from '../lib/script-providers/error-diagnostics.ts';
 import { geminiNativeCall } from '../lib/script-providers/gemini-native.ts';
@@ -234,6 +235,60 @@ try {
     });
     assert.equal(embeddedStatus.category, 'company_gateway_rejected', '正文数字不能冒充真实 HTTP 状态');
     assert.equal(embeddedStatus.httpStatus, 400);
+
+    const genericCompanyBody = JSON.stringify({
+      error: { code: 400001, type: 'invalid_request_error', message: 'request parameters are malformed' },
+    });
+    const genericCompany = createProviderHttpError({
+      status: 400,
+      body: genericCompanyBody,
+      executionScope: 'company',
+      providerName: 'Qwen',
+    });
+    assert.equal(genericCompany.category, 'company_gateway_rejected',
+      '通用 invalid_request_error 不能把公司 400001 提前判成参数错误');
+
+    const statusMatrix: Array<[number, string]> = [
+      [401, 'auth_failed'],
+      [403, 'auth_failed'],
+      [404, 'model_not_found'],
+      [402, 'quota_exceeded'],
+      [429, 'rate_limited'],
+      [408, 'timeout'],
+      [504, 'timeout'],
+      [500, 'server_error'],
+      [503, 'server_error'],
+      [451, 'content_rejected'],
+    ];
+    for (const [status, expected] of statusMatrix) {
+      const error = createProviderHttpError({
+        status,
+        body: genericCompanyBody,
+        executionScope: 'company',
+        providerName: 'Qwen',
+      });
+      assert.equal(error.category, expected, `HTTP ${status} 的具体状态优先于公司 400001`);
+    }
+
+    const externalGeneric = createProviderHttpError({
+      status: 400,
+      body: genericCompanyBody,
+      executionScope: 'external',
+      providerName: 'Qwen',
+    });
+    assert.notEqual(externalGeneric.category, 'company_gateway_rejected',
+      '外部直连的同一 400001 文案不得误判为公司网关');
+
+    const parameterWithGenericType = createProviderHttpError({
+      status: 400,
+      body: JSON.stringify({
+        error: { code: 400001, type: 'invalid_request_error', param: 'temperature', message: 'invalid value' },
+      }),
+      executionScope: 'company',
+      providerName: 'Qwen',
+    });
+    assert.equal(parameterWithGenericType.category, 'unsupported_parameter',
+      '明确 param 仍优先于公司 400001 和通用错误类型');
   }
 
   // 四类适配器的 HTTP / 流式错误路径都必须抛本地类别，正文与任意异常不得外泄。
@@ -316,10 +371,45 @@ try {
   // 输出侧失败也必须给 02/03/04 可复用的稳定类别，并保持 SSE 载荷不外泄。
   {
     const outputRuntime = { ...runtime, model: 'output-category-model', baseUrl: 'https://output.example/v1' };
+    assert.equal(createProviderEmptyOutputError({
+      providerName: 'Qwen', finishReason: 'content_filter',
+    }).category, 'content_rejected');
+    assert.equal(createProviderEmptyOutputError({
+      providerName: 'Qwen', finishReason: 'max_tokens', maxTokens: 2048,
+    }).category, 'output_truncated');
+    assert.equal(createProviderEmptyOutputError({
+      providerName: 'Qwen', reasoning: '只有思考',
+    }).category, 'reasoning_only');
+    assert.equal(createProviderEmptyOutputError({
+      providerName: 'Qwen',
+    }).category, 'empty_response');
+
     globalThis.fetch = async () => Response.json({ choices: [{ message: { content: '' } }] });
     assert.equal((await caughtError(completeOpenAiCompatibleJson(config, {
       systemPrompt: 'system', userPrompt: 'user',
     }, outputRuntime))).category, 'empty_response');
+
+    globalThis.fetch = async () => Response.json({
+      choices: [{ message: { content: '{"half":' }, finish_reason: 'content_filter' }],
+    });
+    const compatibleContentFilter = await caughtError(completeOpenAiCompatibleJson(config, {
+      systemPrompt: 'system', userPrompt: 'user',
+    }, outputRuntime));
+    assert.equal(compatibleContentFilter.category, 'content_rejected',
+      '非流式 content_filter 必须终止为内容审核拒绝');
+    assert.doesNotMatch(compatibleContentFilter.message, /无效 JSON/);
+
+    globalThis.fetch = async () => streamResponse([
+      'data: {"choices":[{"delta":{"content":"{\\"half\\":"}}]}\n\n',
+      'data: {"choices":[{"delta":{},"finish_reason":"content_filter"}]}\n\n',
+      'data: [DONE]\n\n',
+    ]);
+    const compatibleContentFilterStream = await caughtError(completeOpenAiCompatibleJson(config, {
+      systemPrompt: 'system', userPrompt: 'user', stream: true,
+    }, outputRuntime));
+    assert.equal(compatibleContentFilterStream.category, 'content_rejected',
+      '流式 content_filter 必须终止为内容审核拒绝');
+    assert.doesNotMatch(compatibleContentFilterStream.message, /无效 JSON/);
 
     globalThis.fetch = async () => Response.json({
       choices: [{ message: { content: '', reasoning_content: '只有思考' } }],
@@ -372,6 +462,15 @@ try {
     }, { ...responsesRuntime, model: 'responses-truncated' }))).category, 'output_truncated');
 
     globalThis.fetch = async () => streamResponse([
+      'data: {"type":"response.output_text.delta","delta":"{\\"half\\":"}\n\n',
+      'data: {"type":"response.incomplete","response":{"id":"fixture","status":"incomplete",' +
+        '"incomplete_details":{"reason":"content_filter"}}}\n\n',
+    ]);
+    assert.equal((await caughtError(completeOpenAiResponsesJson(responsesConfig, {
+      systemPrompt: 'system', userPrompt: 'user', stream: true,
+    }, { ...responsesRuntime, model: 'responses-content-filter' }))).category, 'content_rejected');
+
+    globalThis.fetch = async () => streamResponse([
       'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"{\\"half\\":"}}\n\n',
       'data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"}}\n\n',
     ]);
@@ -385,6 +484,23 @@ try {
     assert.equal((await caughtError(geminiCompleteJson({
       systemPrompt: 'system', userPrompt: 'user',
     }, { ...geminiRuntime, model: 'gemini-truncated' }))).category, 'output_truncated');
+
+    globalThis.fetch = async () => new Response(
+      '{not-json prompt=原声台词 key=private-key url=https://signed.example/private',
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
+    const anthropicBadBody = await caughtError(completeAnthropicMessagesJson(anthropicConfig, {
+      systemPrompt: 'system', userPrompt: 'user',
+    }, { ...anthropicRuntime, model: 'anthropic-invalid-response-body' }));
+    assert.equal(anthropicBadBody.category, 'invalid_json',
+      'Anthropic 非流式响应体坏 JSON 必须分类为 invalid_json');
+    assert.doesNotMatch(anthropicBadBody.message, /原声台词|private-key|signed\.example/);
+
+    const geminiBadBody = await caughtError(geminiNativeCall(geminiConfig, 'prompt', {
+      ...geminiRuntime, model: 'gemini-invalid-response-body',
+    }, {}));
+    assert.equal(geminiBadBody.category, 'invalid_json',
+      'Gemini native 响应体坏 JSON 必须分类为 invalid_json');
   }
 
   // 共享文本入口与卖点三类调用都发送运行时有效上限；显式参数和默认超时优先。

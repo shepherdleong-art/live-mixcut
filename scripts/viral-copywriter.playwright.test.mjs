@@ -392,13 +392,13 @@ try {
   const reasoningRun = await overview();
   assert.equal(reasoningRun.scripts[0].status, 'failed');
   assert.match(reasoningRun.scripts[0].errorMessage,
-    /AI 写文案调用失败（验收文本模型 · fixture-text）：模型只返回了推理内容，正文为空/);
+    /AI 写文案调用失败（验收文本模型 · fixture-text）：.*只返回了推理内容.*正文为空/);
   assert.equal(reasoningRun.run.stats.drafts, 1);
   assert.equal(reasoningRun.run.stats.draftRefetches, 0);
   assert.equal(reasoningRun.run.stats.networkRetries, 0);
   await expect(page.getByTestId('draft-review')).toBeVisible();
   await expect(page.getByTestId('draft-error')).toContainText(
-    'AI 写文案调用失败（验收文本模型 · fixture-text）：模型只返回了推理内容，正文为空');
+    /AI 写文案调用失败（验收文本模型 · fixture-text）：.*只返回了推理内容.*正文为空/);
   assert.equal((await page.locator('body').innerText()).includes('REASONING_BODY_MARKER'), false,
     '审脚本表不得显示推理正文');
   await page.screenshot({ path: path.join(evidence, '05-reasoning-failure-card.png'), fullPage: true });

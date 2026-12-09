@@ -536,7 +536,7 @@ try {
   assert.equal(reasoningRun.run?.state, 'failed');
   assert.equal(reasoningRun.scripts[0].status, 'failed');
   assert.match(reasoningRun.scripts[0].errorMessage!,
-    /AI 写文案调用失败（假运行模型 · fake-run\/1）：模型只返回了推理内容，正文为空/);
+    /AI 写文案调用失败（假运行模型 · fake-run\/1）：公司 DeepSeek 只返回了推理内容.*正文为空/);
   assert.doesNotMatch(reasoningRun.scripts[0].errorMessage!, /请检查模型配置/);
   assert.equal(reasoningRun.run?.errors[0].code, 'model_failed');
   assert.equal(reasoningRun.run?.errors[0].message, reasoningRun.scripts[0].errorMessage);
@@ -549,7 +549,7 @@ try {
       scriptMessage: string; errorsJson: string; runMessage: string | null;
     };
   assert.equal(reasoningStored.scriptMessage, reasoningRun.scripts[0].errorMessage);
-  assert.match(reasoningStored.errorsJson, /模型只返回了推理内容，正文为空/);
+  assert.match(reasoningStored.errorsJson, /只返回了推理内容.*正文为空/);
 
   // 6c 未知异常：从模型返回对象里逃出的普通异常也不能把原始 message 落库。
   async function assertUnknownLeakBlocked(leaked: string, providerId: string) {

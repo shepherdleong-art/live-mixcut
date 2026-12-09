@@ -377,8 +377,15 @@ try {
   assert.equal(runningView.run?.state, 'running');
   assert.equal(runningView.run?.phase, 'extract');
   assert.equal(runningView.revision, 0, '提取中还没有可用的版本');
-  const stoppedView = sp.cancelSellingPointExtraction(db, 'c', { runId: runningView.run!.id, expectedRevision: runningView.revision });
+  const slowIdentity = { id: 'slow-selling', name: '假卖点视觉', model: 'fake-selling/1' };
+  const stoppedView = sp.cancelSellingPointExtraction(db, 'c', {
+    runId: runningView.run!.id,
+    expectedRevision: runningView.revision,
+    modelIdentity: slowIdentity,
+  });
   assert.equal(stoppedView.run?.state, 'cancelled');
+  assert.equal(stoppedView.resume.available, true,
+    '停止后返回视图仍应按当前模型给出可继续断点');
   const cancelledResult = await cancelledPromise;
   assert.equal(cancelledResult.run?.state, 'cancelled');
   assert.match(cancelledResult.run!.message ?? '', /继续提取/);
@@ -717,6 +724,14 @@ try {
     assert.equal(failed.library?.id, initial.library?.id, '上一版卖点库仍可读');
     assert.equal(failed.points.length, 1);
     assert.equal(failed.publishedLibraryId ?? null, null);
+    const checkedAfterFailure = sp.updateSellingPointChecks(db, 'organize-batch-limited', {
+      libraryId: failed.library!.id,
+      expectedRevision: failed.revision,
+      checks: [{ pointId: failed.points[0]!.id, checked: false }],
+      modelIdentity: { id: 'organize-batch-limited-selling', name: '假卖点视觉', model: 'fake-selling/1' },
+    });
+    assert.equal(checkedAfterFailure.resume.available, true,
+      '失败提取后勾选卖点仍应按当前模型保留可继续断点');
   }
 
   // 11.4 分批中间批遇到鉴权、额度或 451：失败请求只发一次，停止后续批，不修补也不发布。

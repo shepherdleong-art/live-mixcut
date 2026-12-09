@@ -169,9 +169,13 @@ try {
     } finally { local.close(); }
   };
   const extractionPosts = [];
+  const pointPatches = [];
   page.on('request', request => {
-    if (request.method() !== 'POST' || !request.url().startsWith(`${origin}${pointsUrl}`)) return;
-    try { extractionPosts.push(request.postDataJSON()); } catch { /* ignore non-JSON request */ }
+    if (!request.url().startsWith(`${origin}${pointsUrl}`)) return;
+    try {
+      if (request.method() === 'POST') extractionPosts.push(request.postDataJSON());
+      if (request.method() === 'PATCH') pointPatches.push(request.postDataJSON());
+    } catch { /* ignore non-JSON request */ }
   });
 
   await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
@@ -274,6 +278,8 @@ try {
   // 勾选保存：取消勾选后刷新页面，回读仍是未勾选。
   await checkbox.click();
   await expect.poll(async () => (await points()).points[0].checked).toBe(false);
+  await expect.poll(() => pointPatches.filter(patch => patch.action === 'checks').at(-1)?.providerId)
+    .toBe(provider.id);
   await expect(generate).toBeDisabled();
   await expect(missingChecks).toBeVisible();
   await expect(page.getByLabel('淘宝信息流 写几条', { exact: true })).toHaveValue('3');
@@ -332,6 +338,8 @@ try {
   await expect.poll(() => calls.filter(call => call.kind === 'extract').length, { timeout: 30_000 }).toBe(beforeExtract + 2);
   await expect(page.getByRole('button', { name: '停止提取', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '停止提取', exact: true }).click();
+  await expect.poll(() => pointPatches.filter(patch => patch.action === 'cancel').at(-1)?.providerId)
+    .toBe(provider.id);
   await expect.poll(async () => (await points()).run?.state, { timeout: 20_000 }).toBe('cancelled');
   assert.equal((await points()).revision, 2, '停止不留空版本');
   await expect(page.getByText(/已完成的切片批次保留/).first()).toBeVisible();
@@ -386,7 +394,7 @@ try {
 
   // 终止类 451：整轮失败、旧 ready 版本保持可读，面板只显示 01 的本地安全文案。
   const comparisonRowsBeforeFailure = comparisonRowCount();
-  terminalExtractPage = 0;
+  terminalExtractPage = 1;
   await reextract.click();
   const failure = page.getByRole('region', { name: '卖点与脚本' }).getByRole('alert').filter({ hasText: '上游内容审核拒绝' });
   await expect(failure).toContainText('仍可使用第 4 版的 1 条卖点', { timeout: 40_000 });
@@ -395,7 +403,16 @@ try {
   assert.doesNotMatch(await failure.innerText(), /sk-test-secret|signed\.example|提示词/);
   assert.equal((await points()).revision, 4, '终止错误不发布半成品');
   assert.equal(comparisonRowCount(), comparisonRowsBeforeFailure, '失败运行不得拿旧卖点库触发自动对照');
-  await expect(page.getByRole('checkbox', { name: '勾选卖点 加厚坐垫与小 Q 簧内芯' })).toBeInViewport({ ratio: 1 });
+  const failedRunCheckbox = page.getByRole('checkbox', { name: '勾选卖点 加厚坐垫与小 Q 簧内芯' });
+  await expect(failedRunCheckbox).toBeInViewport({ ratio: 1 });
+  await expect(continueButton).toBeVisible();
+  await failedRunCheckbox.click();
+  await expect.poll(() => pointPatches.filter(patch => patch.action === 'checks').at(-1)?.providerId)
+    .toBe(provider.id);
+  await expect(continueButton).toBeVisible();
+  await failedRunCheckbox.click();
+  await expect.poll(async () => (await points()).points[0].checked).toBe(true);
+  await expect(continueButton).toBeVisible();
   await expect(generate).toBeInViewport({ ratio: 1 });
   terminalExtractPage = null;
   await page.getByRole('button', { name: '去准备素材' }).click();

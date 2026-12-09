@@ -8,6 +8,7 @@ import {
 } from '../lib/live-mixcut/viral/copywriter.ts';
 import type { ViralMaterialItem } from '../lib/live-mixcut/viral/planner-types.ts';
 import {
+  createProviderEmptyOutputError,
   createProviderOutputError,
   ProviderDiagnosticError,
 } from '../lib/script-providers/error-diagnostics.ts';
@@ -148,6 +149,29 @@ function deps(model: ViralCopyDeps['model'], overrides: Partial<ViralCopyDeps> =
   assert.deepEqual(result.warnings, []);
 }
 
+// 重试预算已经用完时，最后一次网络可重试错误仍必须先发降速信号。
+{
+  const cases: Array<{ label: string; error: ProviderDiagnosticError }> = [
+    { label: '429', error: new ProviderDiagnosticError('rate_limited', '上游限流或并发超限', 429) },
+    { label: 'timeout', error: new ProviderDiagnosticError('timeout', '上游请求超时', 504) },
+    { label: '400001', error: new ProviderDiagnosticError('company_gateway_rejected',
+      '上游网关拒绝请求，可能为通道瞬时异常或参数不被接受（400001）', 400) },
+  ];
+  for (const item of cases) {
+    const { model, calls } = modelWith({ draft: () => item.error });
+    const requestKinds: string[] = [];
+    const signals: string[] = [];
+    await assert.rejects(writeViralCopy(input(), deps(model, {
+      retryDelaysMs: [],
+      onRequest: kind => requestKinds.push(kind),
+      onConcurrencySignal: signal => signals.push(signal),
+    })), (error: unknown) => error instanceof ViralCopyError && error.code === 'model_failed');
+    assert.deepEqual(calls.map(call => call.kind), ['draft'], item.label);
+    assert.deepEqual(requestKinds, ['draft'], item.label);
+    assert.deepEqual(signals, ['throttle'], `${item.label} 最后一次失败也必须先降速`);
+  }
+}
+
 // 公司网关瞬时 400001 复用同一请求内的降速与抖动退避，不算空稿重取。
 {
   const { model, calls } = modelWith({
@@ -176,17 +200,22 @@ function deps(model: ViralCopyDeps['model'], overrides: Partial<ViralCopyDeps> =
     {
       label: '仅推理 512 字',
       error: createProviderOutputError({ kind: 'reasoning_only', providerName: '模拟网关', reasoningChars: 512 }),
-      reason: /模型只返回了推理内容，正文为空/,
+      reason: /只返回了推理内容.*正文为空/,
     },
     {
       label: '截断优先于无效 JSON',
-      error: new ProviderDiagnosticError('output_truncated', '返回了无效 JSON：输出达到上限被截断'),
+      error: new ProviderDiagnosticError('output_truncated', '模型输出达到最大 Token 上限被截断（max_tokens=4096）'),
       reason: /模型输出达到最大 Token 上限被截断/,
     },
     {
       label: 'HTTP 429 额度不足',
-      error: new ProviderDiagnosticError('quota_exceeded', 'HTTP 429 insufficient_quota', 429),
+      error: new ProviderDiagnosticError('quota_exceeded', '上游额度不足', 429),
       reason: /上游额度不足/,
+    },
+    {
+      label: '内容审核拒绝',
+      error: createProviderEmptyOutputError({ providerName: '模拟网关', finishReason: 'content_filter' }),
+      reason: /上游内容审核拒绝/,
     },
   ];
   for (const item of cases) {
@@ -220,6 +249,19 @@ function deps(model: ViralCopyDeps['model'], overrides: Partial<ViralCopyDeps> =
     error instanceof ViralCopyError && error.code === 'draft_invalid' && error.callCount === 2);
   assert.deepEqual(calls.map(call => call.kind), ['draft', 'draft']);
   assert.deepEqual(requestKinds, ['draft', 'draft_refetch']);
+}
+
+// 已可信分类的诊断沿用供应商边界生成的本地 message，不再维护第二份文案表。
+{
+  const trustedMessage = '不支持的参数：max_tokens，或该参数的值无效';
+  const { model } = modelWith({
+    draft: () => new ProviderDiagnosticError('unsupported_parameter', trustedMessage, 400),
+  });
+  await assert.rejects(writeViralCopy(input(), deps(model)), (error: unknown) => {
+    assert(error instanceof ViralCopyError);
+    assert.match(error.message, new RegExp(trustedMessage));
+    return true;
+  });
 }
 
 // 适配器把空响应抛成异常时也算空稿，重新取一次而不是直接判死。
@@ -326,7 +368,7 @@ function deps(model: ViralCopyDeps['model'], overrides: Partial<ViralCopyDeps> =
     assert(error instanceof ViralCopyError);
     assert.equal(error.code, 'model_failed');
     assert.match(error.message, /AI 写文案调用失败（假单稿模型 · fake-single\/1）/);
-    assert.match(error.message, /上游返回了空响应/);
+    assert.match(error.message, /返回了空响应/);
     return true;
   });
   assert.deepEqual(requestKinds, ['draft', 'repair']);

@@ -263,7 +263,6 @@ interface PlannedPage {
   height: number;
   tileCount: number;
   tilePlanFingerprint: string;
-  plan: ViralTilePlan;
 }
 
 function pagePlanFingerprint(plan: ViralTilePlan): string {
@@ -292,7 +291,6 @@ function plannedPages(images: readonly ViralDetailImageView[]): PlannedPage[] {
       height: image.height,
       tileCount: plan.slices.length,
       tilePlanFingerprint: pagePlanFingerprint(plan),
-      plan,
     };
   });
 }
@@ -1352,7 +1350,10 @@ export async function readSellingPointEvidenceTiles(db: Database.Database, proje
 
 /** 停止提取：先落库让旧会话失效，再中止在飞请求；已看完的页面留在运行记录里。 */
 export function cancelSellingPointExtraction(db: Database.Database, projectId: string,
-  input: { expectedRevision: number; runId: string }): ViralSellingPointsView {
+  input: {
+    expectedRevision: number; runId: string;
+    modelIdentity?: ViralSellingPointModelIdentity | null;
+  }): ViralSellingPointsView {
   db.transaction(() => {
     assertProject(db, projectId);
     const view = readSellingPointsView(db, projectId);
@@ -1366,12 +1367,13 @@ export function cancelSellingPointExtraction(db: Database.Database, projectId: s
     discardDraftLibrary(db, run);
   }).immediate();
   activeRuns.get(db)?.get(input.runId)?.abort();
-  return readSellingPointsView(db, projectId);
+  return readSellingPointsView(db, projectId, undefined, input.modelIdentity ?? null);
 }
 
 /** 勾选保存到卖点库。写脚本时冻结勾选由 07 做，这里只负责保存。 */
 export function updateSellingPointChecks(db: Database.Database, projectId: string, input: {
   libraryId: string; expectedRevision: number; checks: Array<{ pointId: string; checked: boolean }>;
+  modelIdentity?: ViralSellingPointModelIdentity | null;
 }): ViralSellingPointsView {
   if (!Array.isArray(input.checks) || !input.checks.length) throw new BatchDomainError('invalid_input', '请选择要修改的卖点');
   db.transaction(() => {
@@ -1391,5 +1393,5 @@ export function updateSellingPointChecks(db: Database.Database, projectId: strin
       if (!result.changes) throw new BatchDomainError('not_found', '卖点不存在或不属于这个版本');
     }
   }).immediate();
-  return readSellingPointsView(db, projectId, input.libraryId);
+  return readSellingPointsView(db, projectId, input.libraryId, input.modelIdentity ?? null);
 }

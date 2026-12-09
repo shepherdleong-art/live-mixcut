@@ -984,28 +984,6 @@ function buildStylePrompt(template: ViralCopyTemplateInput, douyin: boolean): Re
   };
 }
 
-const MODEL_FAILURE_REASONS: Record<ProviderErrorCategory, string> = {
-  company_gateway_rejected: '上游网关拒绝请求，可能为通道瞬时异常或参数不被接受（400001）',
-  rate_limited: '上游限流或并发超限',
-  quota_exceeded: '上游额度不足',
-  timeout: '上游请求超时',
-  server_error: '上游服务暂时不可用',
-  network_error: '连接上游服务失败',
-  auth_failed: '上游鉴权失败',
-  content_rejected: '上游内容审核拒绝',
-  model_not_found: '模型不存在或上游没有可用通道',
-  context_length_exceeded: '上下文长度超限',
-  image_limit_exceeded: '单次请求图片超过模型上限',
-  image_input_failed: '图片读取失败或图片格式、大小不受支持',
-  unsupported_parameter: '请求参数或参数值不受支持',
-  reasoning_only: '模型只返回了推理内容，正文为空',
-  output_truncated: '模型输出达到最大 Token 上限被截断',
-  empty_response: '上游返回了空响应',
-  invalid_json: '上游返回了无效 JSON',
-  cancelled: '脚本生成已取消',
-  unknown: '上游未提供可安全识别的原因',
-};
-
 const NETWORK_RETRY_CATEGORIES = new Set<ProviderErrorCategory>([
   'company_gateway_rejected',
   'rate_limited',
@@ -1023,8 +1001,8 @@ export function describeViralModelFailure(
   model: Pick<TextJsonModel, 'name' | 'model'>,
   error: unknown,
 ): string {
-  const category = normalizeProviderError(error).category;
-  return `AI 写文案调用失败（${model.name} · ${model.model}）：${MODEL_FAILURE_REASONS[category]}`;
+  const diagnostic = normalizeProviderError(error);
+  return `AI 写文案调用失败（${model.name} · ${model.model}）：${diagnostic.message}`;
 }
 
 const DEFAULT_NETWORK_RETRY_DELAYS_MS = [800, 2_000] as const;
@@ -1100,10 +1078,9 @@ class CopyRequestRunner {
       } catch (error) {
         this.deps.signal.throwIfAborted();
         const diagnostic = normalizeProviderError(error);
-        if (!isNetworkRetryableModelError(diagnostic) || attempt >= this.retryDelays.length) {
-          throw diagnostic;
-        }
+        if (!isNetworkRetryableModelError(diagnostic)) throw diagnostic;
         this.deps.onConcurrencySignal?.('throttle');
+        if (attempt >= this.retryDelays.length) throw diagnostic;
         const base = Math.max(0, Math.floor(Number(this.retryDelays[attempt]) || 0));
         const jitter = Math.max(0.1, Math.min(2, Number(this.deps.jitter?.() ?? (0.5 + Math.random())) || 1));
         await delay(Math.round(base * jitter), undefined, { signal: this.deps.signal });
