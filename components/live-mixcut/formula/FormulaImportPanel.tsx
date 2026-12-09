@@ -320,6 +320,7 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
         <FormulaVideoImportPanel stepActive={step === 0} projectId={projectId} batchId={batchId} inputRevision={inputs.revision} readOnly={readOnly} onChanged={load}
           onEnterScripts={onEnterScripts}
           aiModelId={aiModelId} onModelLock={setModelLock} notice={workspaceNotice}
+          inputEditing={inputs.editing} onReviseInput={beginInputRevision} revising={busy}
           openAssetRequest={pendingReturn ? { assetId: pendingReturn.assetId, nonce: 1 } : null}
           aiControls={<AiModelBar choice={aiModel} locked={aiLocked} />} />
         ) : <div className="m-4 text-sm text-ink-secondary">正在读取素材资料…</div>}
