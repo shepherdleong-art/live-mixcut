@@ -1,0 +1,634 @@
+{
+  "schema": "t03-criteria-verdicts/1",
+  "generatedAt": "2026-12-09T00:46:23.468Z",
+  "criteria": [
+    {
+      "id": "usage_not_worse",
+      "appliesTo": [
+        "luna-grid",
+        "deepseek-grid"
+      ],
+      "references": [
+        "sameModelIndividual",
+        "currentDefault"
+      ],
+      "metric": "usageHit",
+      "operator": ">=",
+      "threshold": "reference.usageHit",
+      "measure": "22 条可计分样本（24 − G10 废片 − P07 用途冲突）里，检测用途与冻结参考有交集即算命中",
+      "verdict": "pending",
+      "evaluated": {
+        "luna-grid": {
+          "value": 16,
+          "threshold": 19,
+          "verdict": "not_met",
+          "reference": "luna-individual",
+          "delta": {
+            "usageHit": -3,
+            "speechMatch": -3,
+            "sellingCorrect": null,
+            "sellingWrong": null,
+            "needsManual": 5,
+            "combinedMaeUs": 149804,
+            "batchWaitMs": 105262
+          }
+        },
+        "deepseek-grid": {
+          "value": 20,
+          "threshold": 19,
+          "verdict": "met",
+          "reference": "deepseek-individual",
+          "delta": {
+            "usageHit": 1,
+            "speechMatch": 0,
+            "sellingCorrect": 1,
+            "sellingWrong": -1,
+            "needsManual": 5,
+            "combinedMaeUs": 47894,
+            "batchWaitMs": 63254
+          },
+          "comparisons": [
+            {
+              "value": 20,
+              "threshold": 19,
+              "verdict": "met",
+              "reference": "deepseek-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 1,
+                "sellingWrong": -1,
+                "needsManual": 5,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 63254
+              }
+            },
+            {
+              "value": 20,
+              "threshold": 19,
+              "verdict": "met",
+              "reference": "luna-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 2,
+                "sellingWrong": -4,
+                "needsManual": 4,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 196958
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "speech_not_worse",
+      "appliesTo": [
+        "luna-grid",
+        "deepseek-grid"
+      ],
+      "references": [
+        "sameModelIndividual",
+        "currentDefault"
+      ],
+      "metric": "speechIdentityMatch",
+      "operator": ">=",
+      "threshold": "reference.speechIdentityMatch",
+      "measure": "24 条口播身份（有/无口播）与冻结参考一致数",
+      "verdict": "pending",
+      "evaluated": {
+        "luna-grid": {
+          "value": 21,
+          "threshold": 24,
+          "verdict": "not_met",
+          "reference": "luna-individual",
+          "delta": {
+            "usageHit": -3,
+            "speechMatch": -3,
+            "sellingCorrect": null,
+            "sellingWrong": null,
+            "needsManual": 5,
+            "combinedMaeUs": 149804,
+            "batchWaitMs": 105262
+          }
+        },
+        "deepseek-grid": {
+          "value": 24,
+          "threshold": 24,
+          "verdict": "met",
+          "reference": "deepseek-individual",
+          "delta": {
+            "usageHit": 1,
+            "speechMatch": 0,
+            "sellingCorrect": 1,
+            "sellingWrong": -1,
+            "needsManual": 5,
+            "combinedMaeUs": 47894,
+            "batchWaitMs": 63254
+          },
+          "comparisons": [
+            {
+              "value": 24,
+              "threshold": 24,
+              "verdict": "met",
+              "reference": "deepseek-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 1,
+                "sellingWrong": -1,
+                "needsManual": 5,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 63254
+              }
+            },
+            {
+              "value": 24,
+              "threshold": 24,
+              "verdict": "met",
+              "reference": "luna-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 2,
+                "sellingWrong": -4,
+                "needsManual": 4,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 196958
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "selling_correct_not_worse",
+      "appliesTo": [
+        "luna-grid",
+        "deepseek-grid"
+      ],
+      "references": [
+        "sameModelIndividual",
+        "currentDefault"
+      ],
+      "metric": "sellingPointCorrect",
+      "operator": ">=",
+      "threshold": "reference.sellingPointCorrect",
+      "measure": "按冻结「卖点→可接受素材编号」逐对判定：模型给出的编号落在可接受集内 = 正确",
+      "verdict": "pending",
+      "evaluated": {
+        "luna-grid": {
+          "value": null,
+          "threshold": 2,
+          "verdict": "not_measurable",
+          "reference": "luna-individual",
+          "delta": {
+            "usageHit": -3,
+            "speechMatch": -3,
+            "sellingCorrect": null,
+            "sellingWrong": null,
+            "needsManual": 5,
+            "combinedMaeUs": 149804,
+            "batchWaitMs": 105262
+          }
+        },
+        "deepseek-grid": {
+          "value": 4,
+          "threshold": 3,
+          "verdict": "met",
+          "reference": "deepseek-individual",
+          "delta": {
+            "usageHit": 1,
+            "speechMatch": 0,
+            "sellingCorrect": 1,
+            "sellingWrong": -1,
+            "needsManual": 5,
+            "combinedMaeUs": 47894,
+            "batchWaitMs": 63254
+          },
+          "comparisons": [
+            {
+              "value": 4,
+              "threshold": 3,
+              "verdict": "met",
+              "reference": "deepseek-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 1,
+                "sellingWrong": -1,
+                "needsManual": 5,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 63254
+              }
+            },
+            {
+              "value": 4,
+              "threshold": 2,
+              "verdict": "met",
+              "reference": "luna-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 2,
+                "sellingWrong": -4,
+                "needsManual": 4,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 196958
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "selling_wrong_not_worse",
+      "appliesTo": [
+        "luna-grid",
+        "deepseek-grid"
+      ],
+      "references": [
+        "sameModelIndividual",
+        "currentDefault"
+      ],
+      "metric": "sellingPointMismatched + sellingPointMissed",
+      "operator": "<=",
+      "threshold": "reference.sellingPointMismatched + reference.sellingPointMissed",
+      "measure": "错配 = 给出编号但不在可接受集内；漏配 = 可接受集非空而模型未给出任何编号",
+      "verdict": "pending",
+      "evaluated": {
+        "luna-grid": {
+          "value": null,
+          "threshold": 8,
+          "verdict": "not_measurable",
+          "reference": "luna-individual",
+          "delta": {
+            "usageHit": -3,
+            "speechMatch": -3,
+            "sellingCorrect": null,
+            "sellingWrong": null,
+            "needsManual": 5,
+            "combinedMaeUs": 149804,
+            "batchWaitMs": 105262
+          }
+        },
+        "deepseek-grid": {
+          "value": 4,
+          "threshold": 5,
+          "verdict": "met",
+          "reference": "deepseek-individual",
+          "delta": {
+            "usageHit": 1,
+            "speechMatch": 0,
+            "sellingCorrect": 1,
+            "sellingWrong": -1,
+            "needsManual": 5,
+            "combinedMaeUs": 47894,
+            "batchWaitMs": 63254
+          },
+          "comparisons": [
+            {
+              "value": 4,
+              "threshold": 5,
+              "verdict": "met",
+              "reference": "deepseek-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 1,
+                "sellingWrong": -1,
+                "needsManual": 5,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 63254
+              }
+            },
+            {
+              "value": 4,
+              "threshold": 8,
+              "verdict": "met",
+              "reference": "luna-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 2,
+                "sellingWrong": -4,
+                "needsManual": 4,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 196958
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "needs_manual_not_worse",
+      "appliesTo": [
+        "luna-grid",
+        "deepseek-grid"
+      ],
+      "references": [
+        "sameModelIndividual",
+        "currentDefault"
+      ],
+      "metric": "needsManualCount",
+      "operator": "<=",
+      "threshold": "reference.needsManualCount",
+      "measure": "有效片段待人工（needs_manual / 待确认 / 边界 incomplete）条数",
+      "verdict": "pending",
+      "evaluated": {
+        "luna-grid": {
+          "value": 6,
+          "threshold": 1,
+          "verdict": "not_met",
+          "reference": "luna-individual",
+          "delta": {
+            "usageHit": -3,
+            "speechMatch": -3,
+            "sellingCorrect": null,
+            "sellingWrong": null,
+            "needsManual": 5,
+            "combinedMaeUs": 149804,
+            "batchWaitMs": 105262
+          }
+        },
+        "deepseek-grid": {
+          "value": 5,
+          "threshold": 0,
+          "verdict": "not_met",
+          "reference": "deepseek-individual",
+          "delta": {
+            "usageHit": 1,
+            "speechMatch": 0,
+            "sellingCorrect": 1,
+            "sellingWrong": -1,
+            "needsManual": 5,
+            "combinedMaeUs": 47894,
+            "batchWaitMs": 63254
+          },
+          "comparisons": [
+            {
+              "value": 5,
+              "threshold": 0,
+              "verdict": "not_met",
+              "reference": "deepseek-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 1,
+                "sellingWrong": -1,
+                "needsManual": 5,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 63254
+              }
+            },
+            {
+              "value": 5,
+              "threshold": 1,
+              "verdict": "not_met",
+              "reference": "luna-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 2,
+                "sellingWrong": -4,
+                "needsManual": 4,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 196958
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "endpoint_mae_not_worse",
+      "appliesTo": [
+        "luna-grid",
+        "deepseek-grid"
+      ],
+      "references": [
+        "sameModelIndividual",
+        "currentDefault"
+      ],
+      "metric": "combinedMaeUs",
+      "operator": "<=",
+      "threshold": "reference.combinedMaeUs（同样本口径）",
+      "measure": "入点/出点绝对误差均值，仅统计人工端点存在且自动范围可算的样本；待人工样本不参与",
+      "verdict": "pending",
+      "evaluated": {
+        "luna-grid": {
+          "value": 729706,
+          "threshold": 579902,
+          "verdict": "not_met",
+          "reference": "luna-individual",
+          "delta": {
+            "usageHit": -3,
+            "speechMatch": -3,
+            "sellingCorrect": null,
+            "sellingWrong": null,
+            "needsManual": 5,
+            "combinedMaeUs": 149804,
+            "batchWaitMs": 105262
+          }
+        },
+        "deepseek-grid": {
+          "value": 621403,
+          "threshold": 573509,
+          "verdict": "not_met",
+          "reference": "deepseek-individual",
+          "delta": {
+            "usageHit": 1,
+            "speechMatch": 0,
+            "sellingCorrect": 1,
+            "sellingWrong": -1,
+            "needsManual": 5,
+            "combinedMaeUs": 47894,
+            "batchWaitMs": 63254
+          },
+          "comparisons": [
+            {
+              "value": 621403,
+              "threshold": 573509,
+              "verdict": "not_met",
+              "reference": "deepseek-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 1,
+                "sellingWrong": -1,
+                "needsManual": 5,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 63254
+              }
+            },
+            {
+              "value": 621403,
+              "threshold": 573509,
+              "verdict": "not_met",
+              "reference": "luna-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 2,
+                "sellingWrong": -4,
+                "needsManual": 4,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 196958
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "g10_intercepted",
+      "appliesTo": [
+        "luna-grid",
+        "deepseek-grid"
+      ],
+      "metric": "g10Intercepted",
+      "operator": "==",
+      "threshold": true,
+      "measure": "G10 不得输出包含中间废片的连续可交付自动范围；须为空范围或明确转人工",
+      "verdict": "pending",
+      "evaluated": {
+        "luna-grid": {
+          "value": false,
+          "threshold": true,
+          "verdict": "not_met",
+          "reference": null,
+          "delta": null
+        },
+        "deepseek-grid": {
+          "value": true,
+          "threshold": true,
+          "verdict": "met",
+          "reference": null,
+          "delta": null
+        }
+      }
+    },
+    {
+      "id": "no_unhandled_parse_failures",
+      "appliesTo": [
+        "luna-individual",
+        "luna-grid",
+        "deepseek-individual",
+        "deepseek-grid"
+      ],
+      "metric": "unhandledFailures",
+      "operator": "==",
+      "threshold": 0,
+      "measure": "四组里因解析/截断/参数被拒而无人处理的失败条数；限流与单条超时如实计入失败清单但不算解析失败",
+      "verdict": "pending",
+      "evaluated": {
+        "luna-individual": {
+          "value": 0,
+          "threshold": 0,
+          "verdict": "met",
+          "reference": null,
+          "delta": null
+        },
+        "luna-grid": {
+          "value": 4,
+          "threshold": 0,
+          "verdict": "not_met",
+          "reference": null,
+          "delta": null
+        },
+        "deepseek-individual": {
+          "value": 0,
+          "threshold": 0,
+          "verdict": "met",
+          "reference": null,
+          "delta": null
+        },
+        "deepseek-grid": {
+          "value": 0,
+          "threshold": 0,
+          "verdict": "met",
+          "reference": null,
+          "delta": null
+        }
+      }
+    },
+    {
+      "id": "batch_wait_significant_drop",
+      "appliesTo": [
+        "luna-grid",
+        "deepseek-grid"
+      ],
+      "references": [
+        "sameModelIndividual"
+      ],
+      "metric": "batchWaitMs",
+      "operator": "<=",
+      "threshold": "0.85 * sameModelIndividual.batchWaitMs 且绝对节省 >= 20000 ms",
+      "measure": "整批 24 条从开始到全部落库的实际墙钟；本机准备与模型等待都算在内",
+      "verdict": "pending",
+      "evaluated": {
+        "luna-grid": {
+          "value": 329862,
+          "threshold": 190910,
+          "verdict": "not_met",
+          "savedMs": -105262
+        },
+        "deepseek-grid": {
+          "value": 421558,
+          "threshold": 304558,
+          "verdict": "not_met",
+          "savedMs": -63254
+        }
+      }
+    },
+    {
+      "id": "call_count_drop",
+      "appliesTo": [
+        "luna-grid",
+        "deepseek-grid"
+      ],
+      "references": [
+        "sameModelIndividual"
+      ],
+      "metric": "callCount.total",
+      "operator": "<",
+      "threshold": "sameModelIndividual.callCount.total（严格更少，至少少 1 次）",
+      "measure": "运输层实际发出的模型请求次数（含重试、端点复核、快动作补测）",
+      "verdict": "pending",
+      "evaluated": {
+        "luna-grid": {
+          "value": 51,
+          "threshold": 37,
+          "verdict": "not_met",
+          "reference": "luna-individual",
+          "delta": {
+            "usageHit": -3,
+            "speechMatch": -3,
+            "sellingCorrect": null,
+            "sellingWrong": null,
+            "needsManual": 5,
+            "combinedMaeUs": 149804,
+            "batchWaitMs": 105262
+          }
+        },
+        "deepseek-grid": {
+          "value": 37,
+          "threshold": 24,
+          "verdict": "not_met",
+          "reference": "deepseek-individual",
+          "delta": {
+            "usageHit": 1,
+            "speechMatch": 0,
+            "sellingCorrect": 1,
+            "sellingWrong": -1,
+            "needsManual": 5,
+            "combinedMaeUs": 47894,
+            "batchWaitMs": 63254
+          }
+        }
+      }
+    }
+  ]
+}

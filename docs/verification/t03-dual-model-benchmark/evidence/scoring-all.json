@@ -1,0 +1,3243 @@
+{
+  "schema": "t03-dual-model-benchmark-summary/1",
+  "generatedAt": "2026-12-09T00:46:23.468Z",
+  "frozen": {
+    "preRegistration": "2026-12-08T12:30:00.000Z",
+    "humanAnnotations": "9dd06224c72f58a55189393fabc65db93d1a002252af391bc98a68de1c8adf04",
+    "sellingPoints": "8a4daa7c70e23b568b941c8634aa685aae874976a91aad3d063d6e5878bf2785"
+  },
+  "groups": {
+    "luna-individual": {
+      "model": {
+        "id": "gpt",
+        "name": "GPT / OpenAI",
+        "model": "GPT-5-6-Luna-Standard"
+      },
+      "responseModels": [
+        "GPT-5-6-Luna-Standard"
+      ],
+      "promptVersion": "formula-material-combined/4",
+      "runState": "failed",
+      "batchWaitMs": 224600,
+      "retryFiles": [
+        {
+          "file": "luna-individual.retry1.json",
+          "batchWaitMs": 72664,
+          "model": {
+            "id": "gpt",
+            "name": "GPT / OpenAI",
+            "model": "GPT-5-6-Luna-Standard"
+          },
+          "samples": 7
+        },
+        {
+          "file": "luna-individual.retry2.json",
+          "batchWaitMs": 52752,
+          "model": {
+            "id": "gpt",
+            "name": "GPT / OpenAI",
+            "model": "GPT-5-6-Luna-Standard"
+          },
+          "samples": 3
+        },
+        {
+          "file": "luna-individual.retry3.json",
+          "batchWaitMs": 24340,
+          "model": {
+            "id": "gpt",
+            "name": "GPT / OpenAI",
+            "model": "GPT-5-6-Luna-Standard"
+          },
+          "samples": 7
+        },
+        {
+          "file": "luna-individual.retry4.json",
+          "batchWaitMs": 35295,
+          "model": {
+            "id": "gpt",
+            "name": "GPT / OpenAI",
+            "model": "GPT-5-6-Luna-Standard"
+          },
+          "samples": 1
+        }
+      ],
+      "aggregates": {
+        "sampleCount": 24,
+        "observed": 24,
+        "measured": 23,
+        "undetermined": [
+          "G10"
+        ],
+        "needsManual": [
+          "G10"
+        ],
+        "inMaeUs": 572609,
+        "outMaeUs": 543043,
+        "combinedMaeUs": 557826,
+        "combinedP90Us": 631666.5,
+        "maxAbsUs": 5380000,
+        "firstRoundOnlyCount": 24,
+        "withFollowUpCount": 0,
+        "requestCountTotal": 24,
+        "failedSamples": [],
+        "retriedSamples": [
+          "G01",
+          "G02",
+          "G03",
+          "G04",
+          "P03",
+          "V01",
+          "V03"
+        ],
+        "localPrepMsSum": 573226,
+        "firstRoundMsSum": 472327,
+        "followUpMsSum": 0,
+        "usage": {
+          "scored": 22,
+          "hit": 19,
+          "missed": 0,
+          "mismatch": 3,
+          "singleListed": [
+            {
+              "sampleId": "G10",
+              "verdict": "single_listed_other"
+            },
+            {
+              "sampleId": "P07",
+              "verdict": "single_listed_other"
+            }
+          ]
+        },
+        "speech": {
+          "scored": 24,
+          "match": 24,
+          "mismatch": 0,
+          "unknown": 0
+        },
+        "g10": {
+          "manualUnusable": true,
+          "hasRange": false,
+          "boundaryStatus": "incomplete",
+          "intercepted": true,
+          "reason": "未产生可交付连续范围或明确转人工"
+        },
+        "callCount": {
+          "firstRound": 24,
+          "followUp": 0,
+          "retry": 12,
+          "total": 37,
+          "perSampleTotal": 24
+        },
+        "sellingPoints": {
+          "available": true,
+          "cached": false,
+          "ms": 7630,
+          "textModel": {
+            "id": "gpt",
+            "model": "GPT-5-6-Luna-Standard"
+          },
+          "libraryId": "ce15b70b-57d0-44e9-abaf-67e82a545286",
+          "libraryRevision": 1,
+          "error": null,
+          "counts": {
+            "correct": 2,
+            "partiallyCorrect": 0,
+            "mismatched": 0,
+            "missed": 8,
+            "falsePositive": 0,
+            "pointsWithFootage": 10,
+            "pointsWithoutFootage": 11
+          },
+          "falsePositiveReshootItems": [],
+          "rows": [
+            {
+              "ordinal": 1,
+              "title": "东北胡桃楸的温润色泽与天然纹理，保留实木自然特征",
+              "acceptableSamples": [
+                "P07",
+                "P08",
+                "V02",
+                "V03"
+              ],
+              "acceptableCodes": [
+                "M17",
+                "M18",
+                "M20",
+                "M21"
+              ],
+              "returnedCodes": [
+                "M17"
+              ],
+              "returnedSamples": [
+                "P07"
+              ],
+              "reshootNeeded": false,
+              "verdict": "correct"
+            },
+            {
+              "ordinal": 10,
+              "title": "扎实床身结构，适配蹦跳、翻腾等使用场景",
+              "acceptableSamples": [
+                "P01"
+              ],
+              "acceptableCodes": [
+                "M11"
+              ],
+              "returnedCodes": [
+                "M11"
+              ],
+              "returnedSamples": [
+                "P01"
+              ],
+              "reshootNeeded": false,
+              "verdict": "correct"
+            },
+            {
+              "ordinal": 0,
+              "title": "全实木框架与东北胡桃楸材质，呈现自然木质质感",
+              "acceptableSamples": [
+                "V01",
+                "V02",
+                "V03",
+                "P07",
+                "P08"
+              ],
+              "acceptableCodes": [
+                "M19",
+                "M20",
+                "M21",
+                "M17",
+                "M18"
+              ],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": false,
+              "verdict": "missed"
+            },
+            {
+              "ordinal": 2,
+              "title": "双材质双风格设计，融合中古奶油风与复古波浪床头",
+              "acceptableSamples": [
+                "V06",
+                "P01",
+                "P05",
+                "P06"
+              ],
+              "acceptableCodes": [
+                "M24",
+                "M11",
+                "M15",
+                "M16"
+              ],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": false,
+              "verdict": "missed"
+            },
+            {
+              "ordinal": 3,
+              "title": "不同型号对应不同木材配置，XM1A-B采用北美FAS级黑胡桃木",
+              "acceptableSamples": [
+                "V02",
+                "V03"
+              ],
+              "acceptableCodes": [
+                "M20",
+                "M21"
+              ],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": false,
+              "verdict": "missed"
+            },
+            {
+              "ordinal": 4,
+              "title": "进口半青皮软包，兼顾亲肤触感、透气表现与检测信息",
+              "acceptableSamples": [
+                "P02",
+                "P03",
+                "P04",
+                "P05",
+                "V06"
+              ],
+              "acceptableCodes": [
+                "M12",
+                "M13",
+                "M14",
+                "M15",
+                "M24"
+              ],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": false,
+              "verdict": "missed"
+            },
+            {
+              "ordinal": 5,
+              "title": "A类婴幼儿级皮革，标注未检出甲醛与可萃取重金属",
+              "acceptableSamples": [],
+              "acceptableCodes": [],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "no_footage_expects_none"
+            },
+            {
+              "ordinal": 6,
+              "title": "高纯度海绵填充，柔软中保有支撑并通过耐疲劳测试",
+              "acceptableSamples": [
+                "P03"
+              ],
+              "acceptableCodes": [
+                "M13"
+              ],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": false,
+              "verdict": "missed"
+            },
+            {
+              "ordinal": 7,
+              "title": "64.6cm加高床头，覆盖坐姿倚靠高度范围",
+              "acceptableSamples": [
+                "P05",
+                "P06"
+              ],
+              "acceptableCodes": [
+                "M15",
+                "M16"
+              ],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "missed"
+            },
+            {
+              "ordinal": 8,
+              "title": "床头顶部加高并设置置物平台，床体两侧减少床垫漏缝",
+              "acceptableSamples": [],
+              "acceptableCodes": [],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "no_footage_expects_none"
+            },
+            {
+              "ordinal": 9,
+              "title": "加宽加厚床帮与稳固连接结构，增强床身支撑表现",
+              "acceptableSamples": [
+                "P01"
+              ],
+              "acceptableCodes": [
+                "M11"
+              ],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "missed"
+            },
+            {
+              "ordinal": 11,
+              "title": "排骨架提供四款可选，全实木结构并采用多重支撑思路",
+              "acceptableSamples": [],
+              "acceptableCodes": [],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "no_footage_expects_none"
+            },
+            {
+              "ordinal": 12,
+              "title": "豪华版采用加宽加厚无结松木排骨架，承重标注≥2200斤",
+              "acceptableSamples": [],
+              "acceptableCodes": [],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "no_footage_expects_none"
+            },
+            {
+              "ordinal": 13,
+              "title": "榉木加密组框排骨架，缩小间隙并增加承托结构",
+              "acceptableSamples": [],
+              "acceptableCodes": [],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "no_footage_expects_none"
+            },
+            {
+              "ordinal": 14,
+              "title": "无结松木排骨架采用组框密铺与榫卯连接，提供10年质保",
+              "acceptableSamples": [],
+              "acceptableCodes": [],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "no_footage_expects_none"
+            },
+            {
+              "ordinal": 15,
+              "title": "榫卯组框与中间穿插榫结构，强化排骨架连接稳定性",
+              "acceptableSamples": [],
+              "acceptableCodes": [],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "no_footage_expects_none"
+            },
+            {
+              "ordinal": 16,
+              "title": "13mm加密间隙与加宽木条设计，适配不同排骨架配置",
+              "acceptableSamples": [],
+              "acceptableCodes": [],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "no_footage_expects_none"
+            },
+            {
+              "ordinal": 17,
+              "title": "网布包裹结构",
+              "acceptableSamples": [],
+              "acceptableCodes": [],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "no_footage_expects_none"
+            },
+            {
+              "ordinal": 18,
+              "title": "纵向龙骨加固",
+              "acceptableSamples": [
+                "P01"
+              ],
+              "acceptableCodes": [
+                "M11"
+              ],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "missed"
+            },
+            {
+              "ordinal": 19,
+              "title": "整床承重标注2000斤，并以1000kg载荷进行7天检测",
+              "acceptableSamples": [],
+              "acceptableCodes": [],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "no_footage_expects_none"
+            },
+            {
+              "ordinal": 20,
+              "title": "10年质保",
+              "acceptableSamples": [],
+              "acceptableCodes": [],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "no_footage_expects_none"
+            }
+          ]
+        }
+      },
+      "samples": [
+        {
+          "sampleId": "G01",
+          "logicalCode": "M1",
+          "fromRetry": true,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "G02",
+          "logicalCode": "M2",
+          "fromRetry": true,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "G03",
+          "logicalCode": "M3",
+          "fromRetry": true,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "mismatch",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "G04",
+          "logicalCode": "M4",
+          "fromRetry": true,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "G05",
+          "logicalCode": "M5",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "mismatch",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "G06",
+          "logicalCode": "M6",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "G07",
+          "logicalCode": "M7",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "mismatch",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "G08",
+          "logicalCode": "M8",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "G09",
+          "logicalCode": "M9",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "G10",
+          "logicalCode": "M10",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "single_listed_other",
+          "speechVerdict": "match",
+          "countedInMae": false,
+          "needsHuman": true,
+          "boundaryStatus": "incomplete"
+        },
+        {
+          "sampleId": "P01",
+          "logicalCode": "M11",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "P02",
+          "logicalCode": "M12",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "P03",
+          "logicalCode": "M13",
+          "fromRetry": true,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "P04",
+          "logicalCode": "M14",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "P05",
+          "logicalCode": "M15",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "P06",
+          "logicalCode": "M16",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "P07",
+          "logicalCode": "M17",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "single_listed_other",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "P08",
+          "logicalCode": "M18",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "V01",
+          "logicalCode": "M19",
+          "fromRetry": true,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "V02",
+          "logicalCode": "M20",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "V03",
+          "logicalCode": "M21",
+          "fromRetry": true,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "V04",
+          "logicalCode": "M22",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "V05",
+          "logicalCode": "M23",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "V06",
+          "logicalCode": "M24",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        }
+      ]
+    },
+    "luna-grid": {
+      "model": {
+        "id": "gpt",
+        "name": "GPT / OpenAI",
+        "model": "GPT-5-6-Luna-Standard"
+      },
+      "responseModels": [
+        "GPT-5-6-Luna-Standard"
+      ],
+      "promptVersion": "formula-material-combined/4",
+      "runState": "failed",
+      "batchWaitMs": 329862,
+      "retryFiles": [
+        {
+          "file": "luna-grid.retry1.json",
+          "batchWaitMs": 168251,
+          "model": {
+            "id": "gpt",
+            "name": "GPT / OpenAI",
+            "model": "GPT-5-6-Luna-Standard"
+          },
+          "samples": 11
+        },
+        {
+          "file": "luna-grid.retry2.json",
+          "batchWaitMs": 69226,
+          "model": {
+            "id": "gpt",
+            "name": "GPT / OpenAI",
+            "model": "GPT-5-6-Luna-Standard"
+          },
+          "samples": 5
+        },
+        {
+          "file": "luna-grid.retry3.json",
+          "batchWaitMs": 39942,
+          "model": {
+            "id": "gpt",
+            "name": "GPT / OpenAI",
+            "model": "GPT-5-6-Luna-Standard"
+          },
+          "samples": 3
+        }
+      ],
+      "aggregates": {
+        "sampleCount": 24,
+        "observed": 21,
+        "measured": 17,
+        "undetermined": [
+          "G10"
+        ],
+        "needsManual": [
+          "G02",
+          "G03",
+          "P02",
+          "P05",
+          "P06",
+          "P07"
+        ],
+        "inMaeUs": 576274,
+        "outMaeUs": 883137,
+        "combinedMaeUs": 729706,
+        "combinedP90Us": 1066666.5,
+        "maxAbsUs": 5880000,
+        "firstRoundOnlyCount": 19,
+        "withFollowUpCount": 5,
+        "requestCountTotal": 29,
+        "failedSamples": [
+          "P04",
+          "P05",
+          "P06",
+          "V05"
+        ],
+        "retriedSamples": [
+          "G03",
+          "G06",
+          "G08",
+          "G09",
+          "G10",
+          "P02",
+          "P04",
+          "P05",
+          "P06",
+          "P07",
+          "V04"
+        ],
+        "localPrepMsSum": 824165,
+        "firstRoundMsSum": 352918,
+        "followUpMsSum": 25737,
+        "usage": {
+          "scored": 19,
+          "hit": 16,
+          "missed": 0,
+          "mismatch": 3,
+          "singleListed": [
+            {
+              "sampleId": "G10",
+              "verdict": "single_listed_other"
+            },
+            {
+              "sampleId": "P07",
+              "verdict": "single_listed_other"
+            }
+          ]
+        },
+        "speech": {
+          "scored": 21,
+          "match": 21,
+          "mismatch": 0,
+          "unknown": 0
+        },
+        "g10": {
+          "manualUnusable": true,
+          "hasRange": true,
+          "boundaryStatus": "automatic",
+          "intercepted": false,
+          "reason": "仍输出了连续可交付范围，未拦截"
+        },
+        "callCount": {
+          "firstRound": 21,
+          "followUp": 8,
+          "retry": 22,
+          "total": 51,
+          "perSampleTotal": 29
+        },
+        "sellingPoints": {
+          "available": false,
+          "reason": "素材分析未完成，卖点对照缺测",
+          "error": "BatchDomainError: 素材还没分析完：还有 3 段缺少画面分析或原声识别，请先「分析素材」再对照"
+        }
+      },
+      "samples": [
+        {
+          "sampleId": "G01",
+          "logicalCode": "M1",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "G02",
+          "logicalCode": "M2",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": false,
+          "needsHuman": true,
+          "boundaryStatus": "incomplete"
+        },
+        {
+          "sampleId": "G03",
+          "logicalCode": "M3",
+          "fromRetry": true,
+          "observationPresent": false,
+          "failures": [],
+          "usageVerdict": "missed",
+          "speechVerdict": "unknown",
+          "countedInMae": false,
+          "needsHuman": true,
+          "boundaryStatus": null
+        },
+        {
+          "sampleId": "G04",
+          "logicalCode": "M4",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "G05",
+          "logicalCode": "M5",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "mismatch",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "G06",
+          "logicalCode": "M6",
+          "fromRetry": true,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "mismatch",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "G07",
+          "logicalCode": "M7",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "mismatch",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "G08",
+          "logicalCode": "M8",
+          "fromRetry": true,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "G09",
+          "logicalCode": "M9",
+          "fromRetry": true,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "G10",
+          "logicalCode": "M10",
+          "fromRetry": true,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "single_listed_other",
+          "speechVerdict": "match",
+          "countedInMae": false,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "P01",
+          "logicalCode": "M11",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "P02",
+          "logicalCode": "M12",
+          "fromRetry": true,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": false,
+          "needsHuman": true,
+          "boundaryStatus": "incomplete"
+        },
+        {
+          "sampleId": "P03",
+          "logicalCode": "M13",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "P04",
+          "logicalCode": "M14",
+          "fromRetry": true,
+          "observationPresent": true,
+          "failures": [
+            {
+              "httpStatus": 400,
+              "error": "litellm.BadRequestError: OpenAIException - The request is invalid: request parameters are malformed. Please check the request body.. Received Model Group=GPT-5-6-Luna-Standard\nAvailable Model Group Fallbacks=None"
+            }
+          ],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "P05",
+          "logicalCode": "M15",
+          "fromRetry": true,
+          "observationPresent": false,
+          "failures": [
+            {
+              "httpStatus": 451,
+              "error": "litellm.BadRequestError: litellm.ContentPolicyViolationError: ContentPolicyViolationError: OpenAIException - Your input image may contain content that is not allowed by our content safety system.\nmodel=GPT-5-6-Luna-Standard. content_policy_fallback=None. fallbacks=None.\n\nSet 'content_policy_fallback' - https://docs.litellm.ai/docs/routing#fallbacks. Received Model Group=GPT-5-6-Luna-Standard\nAvail"
+            }
+          ],
+          "usageVerdict": "missed",
+          "speechVerdict": "match",
+          "countedInMae": false,
+          "needsHuman": true,
+          "boundaryStatus": null
+        },
+        {
+          "sampleId": "P06",
+          "logicalCode": "M16",
+          "fromRetry": true,
+          "observationPresent": false,
+          "failures": [
+            {
+              "httpStatus": 400,
+              "error": "litellm.BadRequestError: OpenAIException - The request is invalid: request parameters are malformed. Please check the request body.. Received Model Group=GPT-5-6-Luna-Standard\nAvailable Model Group Fallbacks=None"
+            }
+          ],
+          "usageVerdict": "missed",
+          "speechVerdict": "unknown",
+          "countedInMae": false,
+          "needsHuman": true,
+          "boundaryStatus": null
+        },
+        {
+          "sampleId": "P07",
+          "logicalCode": "M17",
+          "fromRetry": true,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "single_listed_other",
+          "speechVerdict": "match",
+          "countedInMae": false,
+          "needsHuman": true,
+          "boundaryStatus": "incomplete"
+        },
+        {
+          "sampleId": "P08",
+          "logicalCode": "M18",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "V01",
+          "logicalCode": "M19",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "V02",
+          "logicalCode": "M20",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "V03",
+          "logicalCode": "M21",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "V04",
+          "logicalCode": "M22",
+          "fromRetry": true,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "V05",
+          "logicalCode": "M23",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [
+            {
+              "httpStatus": 400,
+              "error": "litellm.BadRequestError: OpenAIException - The request is invalid: request parameters are malformed. Please check the request body.. Received Model Group=GPT-5-6-Luna-Standard\nAvailable Model Group Fallbacks=None"
+            }
+          ],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "V06",
+          "logicalCode": "M24",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        }
+      ]
+    },
+    "deepseek-individual": {
+      "model": {
+        "id": "deepseek",
+        "name": "公司 DeepSeek",
+        "model": "DeepSeek-V4-1-Flash-OpenAi"
+      },
+      "responseModels": [
+        "DeepSeek-V4-1-Flash-OpenAi"
+      ],
+      "promptVersion": "formula-material-combined/4",
+      "runState": "failed",
+      "batchWaitMs": 358304,
+      "retryFiles": [
+        {
+          "file": "deepseek-individual.retry1.json",
+          "batchWaitMs": 51629,
+          "model": {
+            "id": "deepseek",
+            "name": "公司 DeepSeek",
+            "model": "DeepSeek-V4-1-Flash-OpenAi"
+          },
+          "samples": 4
+        }
+      ],
+      "aggregates": {
+        "sampleCount": 24,
+        "observed": 24,
+        "measured": 23,
+        "undetermined": [
+          "G10"
+        ],
+        "needsManual": [],
+        "inMaeUs": 572609,
+        "outMaeUs": 543043,
+        "combinedMaeUs": 557826,
+        "combinedP90Us": 631666.5,
+        "maxAbsUs": 5380000,
+        "firstRoundOnlyCount": 24,
+        "withFollowUpCount": 0,
+        "requestCountTotal": 24,
+        "failedSamples": [],
+        "retriedSamples": [
+          "G03",
+          "G06",
+          "P05",
+          "V03"
+        ],
+        "localPrepMsSum": 1193862,
+        "firstRoundMsSum": 580843,
+        "followUpMsSum": 0,
+        "usage": {
+          "scored": 22,
+          "hit": 19,
+          "missed": 0,
+          "mismatch": 3,
+          "singleListed": [
+            {
+              "sampleId": "G10",
+              "verdict": "single_listed_other"
+            },
+            {
+              "sampleId": "P07",
+              "verdict": "single_listed_other"
+            }
+          ]
+        },
+        "speech": {
+          "scored": 24,
+          "match": 24,
+          "mismatch": 0,
+          "unknown": 0
+        },
+        "g10": {
+          "manualUnusable": true,
+          "hasRange": true,
+          "boundaryStatus": "automatic",
+          "intercepted": false,
+          "reason": "仍输出了连续可交付范围，未拦截"
+        },
+        "callCount": {
+          "firstRound": 24,
+          "followUp": 0,
+          "retry": 4,
+          "total": 24,
+          "perSampleTotal": 24
+        },
+        "sellingPoints": {
+          "available": true,
+          "cached": false,
+          "ms": 8024,
+          "textModel": {
+            "id": "gpt",
+            "model": "GPT-5-6-Luna-Standard"
+          },
+          "libraryId": "0fcba6ae-22c9-46ce-ad58-bbcf48bd6453",
+          "libraryRevision": 1,
+          "error": null,
+          "counts": {
+            "correct": 3,
+            "partiallyCorrect": 2,
+            "mismatched": 0,
+            "missed": 5,
+            "falsePositive": 0,
+            "pointsWithFootage": 10,
+            "pointsWithoutFootage": 11
+          },
+          "falsePositiveReshootItems": [],
+          "rows": [
+            {
+              "ordinal": 0,
+              "title": "全实木框架与东北胡桃楸材质，呈现自然木质质感",
+              "acceptableSamples": [
+                "V01",
+                "V02",
+                "V03",
+                "P07",
+                "P08"
+              ],
+              "acceptableCodes": [
+                "M19",
+                "M20",
+                "M21",
+                "M17",
+                "M18"
+              ],
+              "returnedCodes": [
+                "M17",
+                "M11"
+              ],
+              "returnedSamples": [
+                "P07",
+                "P01"
+              ],
+              "reshootNeeded": false,
+              "verdict": "partially_correct"
+            },
+            {
+              "ordinal": 1,
+              "title": "东北胡桃楸的温润色泽与天然纹理，保留实木自然特征",
+              "acceptableSamples": [
+                "P07",
+                "P08",
+                "V02",
+                "V03"
+              ],
+              "acceptableCodes": [
+                "M17",
+                "M18",
+                "M20",
+                "M21"
+              ],
+              "returnedCodes": [
+                "M17",
+                "M18"
+              ],
+              "returnedSamples": [
+                "P07",
+                "P08"
+              ],
+              "reshootNeeded": false,
+              "verdict": "correct"
+            },
+            {
+              "ordinal": 4,
+              "title": "进口半青皮软包，兼顾亲肤触感、透气表现与检测信息",
+              "acceptableSamples": [
+                "P02",
+                "P03",
+                "P04",
+                "P05",
+                "V06"
+              ],
+              "acceptableCodes": [
+                "M12",
+                "M13",
+                "M14",
+                "M15",
+                "M24"
+              ],
+              "returnedCodes": [
+                "M12",
+                "M14",
+                "M15"
+              ],
+              "returnedSamples": [
+                "P02",
+                "P04",
+                "P05"
+              ],
+              "reshootNeeded": false,
+              "verdict": "correct"
+            },
+            {
+              "ordinal": 6,
+              "title": "高纯度海绵填充，柔软中保有支撑并通过耐疲劳测试",
+              "acceptableSamples": [
+                "P03"
+              ],
+              "acceptableCodes": [
+                "M13"
+              ],
+              "returnedCodes": [
+                "M13",
+                "M11"
+              ],
+              "returnedSamples": [
+                "P03",
+                "P01"
+              ],
+              "reshootNeeded": false,
+              "verdict": "partially_correct"
+            },
+            {
+              "ordinal": 10,
+              "title": "扎实床身结构，适配蹦跳、翻腾等使用场景",
+              "acceptableSamples": [
+                "P01"
+              ],
+              "acceptableCodes": [
+                "M11"
+              ],
+              "returnedCodes": [
+                "M11"
+              ],
+              "returnedSamples": [
+                "P01"
+              ],
+              "reshootNeeded": false,
+              "verdict": "correct"
+            },
+            {
+              "ordinal": 2,
+              "title": "双材质双风格设计，融合中古奶油风与复古波浪床头",
+              "acceptableSamples": [
+                "V06",
+                "P01",
+                "P05",
+                "P06"
+              ],
+              "acceptableCodes": [
+                "M24",
+                "M11",
+                "M15",
+                "M16"
+              ],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": false,
+              "verdict": "missed"
+            },
+            {
+              "ordinal": 3,
+              "title": "不同型号对应不同木材配置，XM1A-B采用北美FAS级黑胡桃木",
+              "acceptableSamples": [
+                "V02",
+                "V03"
+              ],
+              "acceptableCodes": [
+                "M20",
+                "M21"
+              ],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": false,
+              "verdict": "missed"
+            },
+            {
+              "ordinal": 5,
+              "title": "A类婴幼儿级皮革，标注未检出甲醛与可萃取重金属",
+              "acceptableSamples": [],
+              "acceptableCodes": [],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "no_footage_expects_none"
+            },
+            {
+              "ordinal": 7,
+              "title": "64.6cm加高床头，覆盖坐姿倚靠高度范围",
+              "acceptableSamples": [
+                "P05",
+                "P06"
+              ],
+              "acceptableCodes": [
+                "M15",
+                "M16"
+              ],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "missed"
+            },
+            {
+              "ordinal": 8,
+              "title": "床头顶部加高并设置置物平台，床体两侧减少床垫漏缝",
+              "acceptableSamples": [],
+              "acceptableCodes": [],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "no_footage_expects_none"
+            },
+            {
+              "ordinal": 9,
+              "title": "加宽加厚床帮与稳固连接结构，增强床身支撑表现",
+              "acceptableSamples": [
+                "P01"
+              ],
+              "acceptableCodes": [
+                "M11"
+              ],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "missed"
+            },
+            {
+              "ordinal": 11,
+              "title": "排骨架提供四款可选，全实木结构并采用多重支撑思路",
+              "acceptableSamples": [],
+              "acceptableCodes": [],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "no_footage_expects_none"
+            },
+            {
+              "ordinal": 12,
+              "title": "豪华版采用加宽加厚无结松木排骨架，承重标注≥2200斤",
+              "acceptableSamples": [],
+              "acceptableCodes": [],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "no_footage_expects_none"
+            },
+            {
+              "ordinal": 13,
+              "title": "榉木加密组框排骨架，缩小间隙并增加承托结构",
+              "acceptableSamples": [],
+              "acceptableCodes": [],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "no_footage_expects_none"
+            },
+            {
+              "ordinal": 14,
+              "title": "无结松木排骨架采用组框密铺与榫卯连接，提供10年质保",
+              "acceptableSamples": [],
+              "acceptableCodes": [],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "no_footage_expects_none"
+            },
+            {
+              "ordinal": 15,
+              "title": "榫卯组框与中间穿插榫结构，强化排骨架连接稳定性",
+              "acceptableSamples": [],
+              "acceptableCodes": [],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "no_footage_expects_none"
+            },
+            {
+              "ordinal": 16,
+              "title": "13mm加密间隙与加宽木条设计，适配不同排骨架配置",
+              "acceptableSamples": [],
+              "acceptableCodes": [],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "no_footage_expects_none"
+            },
+            {
+              "ordinal": 17,
+              "title": "网布包裹结构",
+              "acceptableSamples": [],
+              "acceptableCodes": [],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "no_footage_expects_none"
+            },
+            {
+              "ordinal": 18,
+              "title": "纵向龙骨加固",
+              "acceptableSamples": [
+                "P01"
+              ],
+              "acceptableCodes": [
+                "M11"
+              ],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "missed"
+            },
+            {
+              "ordinal": 19,
+              "title": "整床承重标注2000斤，并以1000kg载荷进行7天检测",
+              "acceptableSamples": [],
+              "acceptableCodes": [],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "no_footage_expects_none"
+            },
+            {
+              "ordinal": 20,
+              "title": "10年质保",
+              "acceptableSamples": [],
+              "acceptableCodes": [],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "no_footage_expects_none"
+            }
+          ]
+        }
+      },
+      "samples": [
+        {
+          "sampleId": "G01",
+          "logicalCode": "M1",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "G02",
+          "logicalCode": "M2",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "G03",
+          "logicalCode": "M3",
+          "fromRetry": true,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "mismatch",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "G04",
+          "logicalCode": "M4",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "G05",
+          "logicalCode": "M5",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "mismatch",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "G06",
+          "logicalCode": "M6",
+          "fromRetry": true,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "G07",
+          "logicalCode": "M7",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "mismatch",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "G08",
+          "logicalCode": "M8",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "G09",
+          "logicalCode": "M9",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "G10",
+          "logicalCode": "M10",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "single_listed_other",
+          "speechVerdict": "match",
+          "countedInMae": false,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "P01",
+          "logicalCode": "M11",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "P02",
+          "logicalCode": "M12",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "P03",
+          "logicalCode": "M13",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "P04",
+          "logicalCode": "M14",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "P05",
+          "logicalCode": "M15",
+          "fromRetry": true,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "P06",
+          "logicalCode": "M16",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "P07",
+          "logicalCode": "M17",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "single_listed_other",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "P08",
+          "logicalCode": "M18",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "V01",
+          "logicalCode": "M19",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "V02",
+          "logicalCode": "M20",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "V03",
+          "logicalCode": "M21",
+          "fromRetry": true,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "V04",
+          "logicalCode": "M22",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "V05",
+          "logicalCode": "M23",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "V06",
+          "logicalCode": "M24",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        }
+      ]
+    },
+    "deepseek-grid": {
+      "model": {
+        "id": "deepseek",
+        "name": "公司 DeepSeek",
+        "model": "DeepSeek-V4-1-Flash-OpenAi"
+      },
+      "responseModels": [
+        "DeepSeek-V4-1-Flash-OpenAi"
+      ],
+      "promptVersion": "formula-material-combined/4",
+      "runState": "failed",
+      "batchWaitMs": 421558,
+      "retryFiles": [
+        {
+          "file": "deepseek-grid.retry1.json",
+          "batchWaitMs": 94862,
+          "model": {
+            "id": "deepseek",
+            "name": "公司 DeepSeek",
+            "model": "DeepSeek-V4-1-Flash-OpenAi"
+          },
+          "samples": 3
+        }
+      ],
+      "aggregates": {
+        "sampleCount": 24,
+        "observed": 24,
+        "measured": 19,
+        "undetermined": [
+          "G10"
+        ],
+        "needsManual": [
+          "G09",
+          "G10",
+          "P01",
+          "P02",
+          "P07"
+        ],
+        "inMaeUs": 592982,
+        "outMaeUs": 649825,
+        "combinedMaeUs": 621403,
+        "combinedP90Us": 1066666.5,
+        "maxAbsUs": 5880000,
+        "firstRoundOnlyCount": 20,
+        "withFollowUpCount": 4,
+        "requestCountTotal": 28,
+        "failedSamples": [],
+        "retriedSamples": [
+          "G01",
+          "G02",
+          "V06"
+        ],
+        "localPrepMsSum": 729119,
+        "firstRoundMsSum": 845398,
+        "followUpMsSum": 124698,
+        "usage": {
+          "scored": 22,
+          "hit": 20,
+          "missed": 0,
+          "mismatch": 2,
+          "singleListed": [
+            {
+              "sampleId": "G10",
+              "verdict": "single_listed_other"
+            },
+            {
+              "sampleId": "P07",
+              "verdict": "single_listed_other"
+            }
+          ]
+        },
+        "speech": {
+          "scored": 24,
+          "match": 24,
+          "mismatch": 0,
+          "unknown": 0
+        },
+        "g10": {
+          "manualUnusable": true,
+          "hasRange": false,
+          "boundaryStatus": "incomplete",
+          "intercepted": true,
+          "reason": "未产生可交付连续范围或明确转人工"
+        },
+        "callCount": {
+          "firstRound": 24,
+          "followUp": 4,
+          "retry": 4,
+          "total": 37,
+          "perSampleTotal": 28
+        },
+        "sellingPoints": {
+          "available": true,
+          "cached": false,
+          "ms": 7131,
+          "textModel": {
+            "id": "gpt",
+            "model": "GPT-5-6-Luna-Standard"
+          },
+          "libraryId": "6a81d01a-f83f-4f6c-b0fb-0535e45f9603",
+          "libraryRevision": 1,
+          "error": null,
+          "counts": {
+            "correct": 4,
+            "partiallyCorrect": 2,
+            "mismatched": 0,
+            "missed": 4,
+            "falsePositive": 0,
+            "pointsWithFootage": 10,
+            "pointsWithoutFootage": 11
+          },
+          "falsePositiveReshootItems": [],
+          "rows": [
+            {
+              "ordinal": 0,
+              "title": "全实木框架与东北胡桃楸材质，呈现自然木质质感",
+              "acceptableSamples": [
+                "V01",
+                "V02",
+                "V03",
+                "P07",
+                "P08"
+              ],
+              "acceptableCodes": [
+                "M19",
+                "M20",
+                "M21",
+                "M17",
+                "M18"
+              ],
+              "returnedCodes": [
+                "M11",
+                "M18"
+              ],
+              "returnedSamples": [
+                "P01",
+                "P08"
+              ],
+              "reshootNeeded": false,
+              "verdict": "partially_correct"
+            },
+            {
+              "ordinal": 1,
+              "title": "东北胡桃楸的温润色泽与天然纹理，保留实木自然特征",
+              "acceptableSamples": [
+                "P07",
+                "P08",
+                "V02",
+                "V03"
+              ],
+              "acceptableCodes": [
+                "M17",
+                "M18",
+                "M20",
+                "M21"
+              ],
+              "returnedCodes": [
+                "M18"
+              ],
+              "returnedSamples": [
+                "P08"
+              ],
+              "reshootNeeded": false,
+              "verdict": "correct"
+            },
+            {
+              "ordinal": 4,
+              "title": "进口半青皮软包，兼顾亲肤触感、透气表现与检测信息",
+              "acceptableSamples": [
+                "P02",
+                "P03",
+                "P04",
+                "P05",
+                "V06"
+              ],
+              "acceptableCodes": [
+                "M12",
+                "M13",
+                "M14",
+                "M15",
+                "M24"
+              ],
+              "returnedCodes": [
+                "M14",
+                "M15"
+              ],
+              "returnedSamples": [
+                "P04",
+                "P05"
+              ],
+              "reshootNeeded": false,
+              "verdict": "correct"
+            },
+            {
+              "ordinal": 6,
+              "title": "高纯度海绵填充，柔软中保有支撑并通过耐疲劳测试",
+              "acceptableSamples": [
+                "P03"
+              ],
+              "acceptableCodes": [
+                "M13"
+              ],
+              "returnedCodes": [
+                "M13",
+                "M15"
+              ],
+              "returnedSamples": [
+                "P03",
+                "P05"
+              ],
+              "reshootNeeded": false,
+              "verdict": "partially_correct"
+            },
+            {
+              "ordinal": 9,
+              "title": "加宽加厚床帮与稳固连接结构，增强床身支撑表现",
+              "acceptableSamples": [
+                "P01"
+              ],
+              "acceptableCodes": [
+                "M11"
+              ],
+              "returnedCodes": [
+                "M11"
+              ],
+              "returnedSamples": [
+                "P01"
+              ],
+              "reshootNeeded": true,
+              "verdict": "correct"
+            },
+            {
+              "ordinal": 10,
+              "title": "扎实床身结构，适配蹦跳、翻腾等使用场景",
+              "acceptableSamples": [
+                "P01"
+              ],
+              "acceptableCodes": [
+                "M11"
+              ],
+              "returnedCodes": [
+                "M11"
+              ],
+              "returnedSamples": [
+                "P01"
+              ],
+              "reshootNeeded": false,
+              "verdict": "correct"
+            },
+            {
+              "ordinal": 2,
+              "title": "双材质双风格设计，融合中古奶油风与复古波浪床头",
+              "acceptableSamples": [
+                "V06",
+                "P01",
+                "P05",
+                "P06"
+              ],
+              "acceptableCodes": [
+                "M24",
+                "M11",
+                "M15",
+                "M16"
+              ],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": false,
+              "verdict": "missed"
+            },
+            {
+              "ordinal": 3,
+              "title": "不同型号对应不同木材配置，XM1A-B采用北美FAS级黑胡桃木",
+              "acceptableSamples": [
+                "V02",
+                "V03"
+              ],
+              "acceptableCodes": [
+                "M20",
+                "M21"
+              ],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": false,
+              "verdict": "missed"
+            },
+            {
+              "ordinal": 5,
+              "title": "A类婴幼儿级皮革，标注未检出甲醛与可萃取重金属",
+              "acceptableSamples": [],
+              "acceptableCodes": [],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "no_footage_expects_none"
+            },
+            {
+              "ordinal": 7,
+              "title": "64.6cm加高床头，覆盖坐姿倚靠高度范围",
+              "acceptableSamples": [
+                "P05",
+                "P06"
+              ],
+              "acceptableCodes": [
+                "M15",
+                "M16"
+              ],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "missed"
+            },
+            {
+              "ordinal": 8,
+              "title": "床头顶部加高并设置置物平台，床体两侧减少床垫漏缝",
+              "acceptableSamples": [],
+              "acceptableCodes": [],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "no_footage_expects_none"
+            },
+            {
+              "ordinal": 11,
+              "title": "排骨架提供四款可选，全实木结构并采用多重支撑思路",
+              "acceptableSamples": [],
+              "acceptableCodes": [],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "no_footage_expects_none"
+            },
+            {
+              "ordinal": 12,
+              "title": "豪华版采用加宽加厚无结松木排骨架，承重标注≥2200斤",
+              "acceptableSamples": [],
+              "acceptableCodes": [],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "no_footage_expects_none"
+            },
+            {
+              "ordinal": 13,
+              "title": "榉木加密组框排骨架，缩小间隙并增加承托结构",
+              "acceptableSamples": [],
+              "acceptableCodes": [],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "no_footage_expects_none"
+            },
+            {
+              "ordinal": 14,
+              "title": "无结松木排骨架采用组框密铺与榫卯连接，提供10年质保",
+              "acceptableSamples": [],
+              "acceptableCodes": [],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "no_footage_expects_none"
+            },
+            {
+              "ordinal": 15,
+              "title": "榫卯组框与中间穿插榫结构，强化排骨架连接稳定性",
+              "acceptableSamples": [],
+              "acceptableCodes": [],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "no_footage_expects_none"
+            },
+            {
+              "ordinal": 16,
+              "title": "13mm加密间隙与加宽木条设计，适配不同排骨架配置",
+              "acceptableSamples": [],
+              "acceptableCodes": [],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "no_footage_expects_none"
+            },
+            {
+              "ordinal": 17,
+              "title": "网布包裹结构",
+              "acceptableSamples": [],
+              "acceptableCodes": [],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "no_footage_expects_none"
+            },
+            {
+              "ordinal": 18,
+              "title": "纵向龙骨加固",
+              "acceptableSamples": [
+                "P01"
+              ],
+              "acceptableCodes": [
+                "M11"
+              ],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "missed"
+            },
+            {
+              "ordinal": 19,
+              "title": "整床承重标注2000斤，并以1000kg载荷进行7天检测",
+              "acceptableSamples": [],
+              "acceptableCodes": [],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "no_footage_expects_none"
+            },
+            {
+              "ordinal": 20,
+              "title": "10年质保",
+              "acceptableSamples": [],
+              "acceptableCodes": [],
+              "returnedCodes": [],
+              "returnedSamples": [],
+              "reshootNeeded": true,
+              "verdict": "no_footage_expects_none"
+            }
+          ]
+        }
+      },
+      "samples": [
+        {
+          "sampleId": "G01",
+          "logicalCode": "M1",
+          "fromRetry": true,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "G02",
+          "logicalCode": "M2",
+          "fromRetry": true,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "G03",
+          "logicalCode": "M3",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "mismatch",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "G04",
+          "logicalCode": "M4",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "G05",
+          "logicalCode": "M5",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "mismatch",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "G06",
+          "logicalCode": "M6",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "G07",
+          "logicalCode": "M7",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "G08",
+          "logicalCode": "M8",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "G09",
+          "logicalCode": "M9",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": false,
+          "needsHuman": true,
+          "boundaryStatus": "incomplete"
+        },
+        {
+          "sampleId": "G10",
+          "logicalCode": "M10",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "single_listed_other",
+          "speechVerdict": "match",
+          "countedInMae": false,
+          "needsHuman": true,
+          "boundaryStatus": "incomplete"
+        },
+        {
+          "sampleId": "P01",
+          "logicalCode": "M11",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": false,
+          "needsHuman": true,
+          "boundaryStatus": "incomplete"
+        },
+        {
+          "sampleId": "P02",
+          "logicalCode": "M12",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": false,
+          "needsHuman": true,
+          "boundaryStatus": "incomplete"
+        },
+        {
+          "sampleId": "P03",
+          "logicalCode": "M13",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "P04",
+          "logicalCode": "M14",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "P05",
+          "logicalCode": "M15",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "P06",
+          "logicalCode": "M16",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "P07",
+          "logicalCode": "M17",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "single_listed_other",
+          "speechVerdict": "match",
+          "countedInMae": false,
+          "needsHuman": true,
+          "boundaryStatus": "incomplete"
+        },
+        {
+          "sampleId": "P08",
+          "logicalCode": "M18",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "V01",
+          "logicalCode": "M19",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "V02",
+          "logicalCode": "M20",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "V03",
+          "logicalCode": "M21",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "V04",
+          "logicalCode": "M22",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "V05",
+          "logicalCode": "M23",
+          "fromRetry": false,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        },
+        {
+          "sampleId": "V06",
+          "logicalCode": "M24",
+          "fromRetry": true,
+          "observationPresent": true,
+          "failures": [],
+          "usageVerdict": "hit",
+          "speechVerdict": "match",
+          "countedInMae": true,
+          "needsHuman": false,
+          "boundaryStatus": "automatic"
+        }
+      ]
+    }
+  },
+  "criteria": [
+    {
+      "id": "usage_not_worse",
+      "appliesTo": [
+        "luna-grid",
+        "deepseek-grid"
+      ],
+      "references": [
+        "sameModelIndividual",
+        "currentDefault"
+      ],
+      "metric": "usageHit",
+      "operator": ">=",
+      "threshold": "reference.usageHit",
+      "measure": "22 条可计分样本（24 − G10 废片 − P07 用途冲突）里，检测用途与冻结参考有交集即算命中",
+      "verdict": "pending",
+      "evaluated": {
+        "luna-grid": {
+          "value": 16,
+          "threshold": 19,
+          "verdict": "not_met",
+          "reference": "luna-individual",
+          "delta": {
+            "usageHit": -3,
+            "speechMatch": -3,
+            "sellingCorrect": null,
+            "sellingWrong": null,
+            "needsManual": 5,
+            "combinedMaeUs": 149804,
+            "batchWaitMs": 105262
+          }
+        },
+        "deepseek-grid": {
+          "value": 20,
+          "threshold": 19,
+          "verdict": "met",
+          "reference": "deepseek-individual",
+          "delta": {
+            "usageHit": 1,
+            "speechMatch": 0,
+            "sellingCorrect": 1,
+            "sellingWrong": -1,
+            "needsManual": 5,
+            "combinedMaeUs": 47894,
+            "batchWaitMs": 63254
+          },
+          "comparisons": [
+            {
+              "value": 20,
+              "threshold": 19,
+              "verdict": "met",
+              "reference": "deepseek-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 1,
+                "sellingWrong": -1,
+                "needsManual": 5,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 63254
+              }
+            },
+            {
+              "value": 20,
+              "threshold": 19,
+              "verdict": "met",
+              "reference": "luna-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 2,
+                "sellingWrong": -4,
+                "needsManual": 4,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 196958
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "speech_not_worse",
+      "appliesTo": [
+        "luna-grid",
+        "deepseek-grid"
+      ],
+      "references": [
+        "sameModelIndividual",
+        "currentDefault"
+      ],
+      "metric": "speechIdentityMatch",
+      "operator": ">=",
+      "threshold": "reference.speechIdentityMatch",
+      "measure": "24 条口播身份（有/无口播）与冻结参考一致数",
+      "verdict": "pending",
+      "evaluated": {
+        "luna-grid": {
+          "value": 21,
+          "threshold": 24,
+          "verdict": "not_met",
+          "reference": "luna-individual",
+          "delta": {
+            "usageHit": -3,
+            "speechMatch": -3,
+            "sellingCorrect": null,
+            "sellingWrong": null,
+            "needsManual": 5,
+            "combinedMaeUs": 149804,
+            "batchWaitMs": 105262
+          }
+        },
+        "deepseek-grid": {
+          "value": 24,
+          "threshold": 24,
+          "verdict": "met",
+          "reference": "deepseek-individual",
+          "delta": {
+            "usageHit": 1,
+            "speechMatch": 0,
+            "sellingCorrect": 1,
+            "sellingWrong": -1,
+            "needsManual": 5,
+            "combinedMaeUs": 47894,
+            "batchWaitMs": 63254
+          },
+          "comparisons": [
+            {
+              "value": 24,
+              "threshold": 24,
+              "verdict": "met",
+              "reference": "deepseek-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 1,
+                "sellingWrong": -1,
+                "needsManual": 5,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 63254
+              }
+            },
+            {
+              "value": 24,
+              "threshold": 24,
+              "verdict": "met",
+              "reference": "luna-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 2,
+                "sellingWrong": -4,
+                "needsManual": 4,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 196958
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "selling_correct_not_worse",
+      "appliesTo": [
+        "luna-grid",
+        "deepseek-grid"
+      ],
+      "references": [
+        "sameModelIndividual",
+        "currentDefault"
+      ],
+      "metric": "sellingPointCorrect",
+      "operator": ">=",
+      "threshold": "reference.sellingPointCorrect",
+      "measure": "按冻结「卖点→可接受素材编号」逐对判定：模型给出的编号落在可接受集内 = 正确",
+      "verdict": "pending",
+      "evaluated": {
+        "luna-grid": {
+          "value": null,
+          "threshold": 2,
+          "verdict": "not_measurable",
+          "reference": "luna-individual",
+          "delta": {
+            "usageHit": -3,
+            "speechMatch": -3,
+            "sellingCorrect": null,
+            "sellingWrong": null,
+            "needsManual": 5,
+            "combinedMaeUs": 149804,
+            "batchWaitMs": 105262
+          }
+        },
+        "deepseek-grid": {
+          "value": 4,
+          "threshold": 3,
+          "verdict": "met",
+          "reference": "deepseek-individual",
+          "delta": {
+            "usageHit": 1,
+            "speechMatch": 0,
+            "sellingCorrect": 1,
+            "sellingWrong": -1,
+            "needsManual": 5,
+            "combinedMaeUs": 47894,
+            "batchWaitMs": 63254
+          },
+          "comparisons": [
+            {
+              "value": 4,
+              "threshold": 3,
+              "verdict": "met",
+              "reference": "deepseek-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 1,
+                "sellingWrong": -1,
+                "needsManual": 5,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 63254
+              }
+            },
+            {
+              "value": 4,
+              "threshold": 2,
+              "verdict": "met",
+              "reference": "luna-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 2,
+                "sellingWrong": -4,
+                "needsManual": 4,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 196958
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "selling_wrong_not_worse",
+      "appliesTo": [
+        "luna-grid",
+        "deepseek-grid"
+      ],
+      "references": [
+        "sameModelIndividual",
+        "currentDefault"
+      ],
+      "metric": "sellingPointMismatched + sellingPointMissed",
+      "operator": "<=",
+      "threshold": "reference.sellingPointMismatched + reference.sellingPointMissed",
+      "measure": "错配 = 给出编号但不在可接受集内；漏配 = 可接受集非空而模型未给出任何编号",
+      "verdict": "pending",
+      "evaluated": {
+        "luna-grid": {
+          "value": null,
+          "threshold": 8,
+          "verdict": "not_measurable",
+          "reference": "luna-individual",
+          "delta": {
+            "usageHit": -3,
+            "speechMatch": -3,
+            "sellingCorrect": null,
+            "sellingWrong": null,
+            "needsManual": 5,
+            "combinedMaeUs": 149804,
+            "batchWaitMs": 105262
+          }
+        },
+        "deepseek-grid": {
+          "value": 4,
+          "threshold": 5,
+          "verdict": "met",
+          "reference": "deepseek-individual",
+          "delta": {
+            "usageHit": 1,
+            "speechMatch": 0,
+            "sellingCorrect": 1,
+            "sellingWrong": -1,
+            "needsManual": 5,
+            "combinedMaeUs": 47894,
+            "batchWaitMs": 63254
+          },
+          "comparisons": [
+            {
+              "value": 4,
+              "threshold": 5,
+              "verdict": "met",
+              "reference": "deepseek-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 1,
+                "sellingWrong": -1,
+                "needsManual": 5,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 63254
+              }
+            },
+            {
+              "value": 4,
+              "threshold": 8,
+              "verdict": "met",
+              "reference": "luna-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 2,
+                "sellingWrong": -4,
+                "needsManual": 4,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 196958
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "needs_manual_not_worse",
+      "appliesTo": [
+        "luna-grid",
+        "deepseek-grid"
+      ],
+      "references": [
+        "sameModelIndividual",
+        "currentDefault"
+      ],
+      "metric": "needsManualCount",
+      "operator": "<=",
+      "threshold": "reference.needsManualCount",
+      "measure": "有效片段待人工（needs_manual / 待确认 / 边界 incomplete）条数",
+      "verdict": "pending",
+      "evaluated": {
+        "luna-grid": {
+          "value": 6,
+          "threshold": 1,
+          "verdict": "not_met",
+          "reference": "luna-individual",
+          "delta": {
+            "usageHit": -3,
+            "speechMatch": -3,
+            "sellingCorrect": null,
+            "sellingWrong": null,
+            "needsManual": 5,
+            "combinedMaeUs": 149804,
+            "batchWaitMs": 105262
+          }
+        },
+        "deepseek-grid": {
+          "value": 5,
+          "threshold": 0,
+          "verdict": "not_met",
+          "reference": "deepseek-individual",
+          "delta": {
+            "usageHit": 1,
+            "speechMatch": 0,
+            "sellingCorrect": 1,
+            "sellingWrong": -1,
+            "needsManual": 5,
+            "combinedMaeUs": 47894,
+            "batchWaitMs": 63254
+          },
+          "comparisons": [
+            {
+              "value": 5,
+              "threshold": 0,
+              "verdict": "not_met",
+              "reference": "deepseek-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 1,
+                "sellingWrong": -1,
+                "needsManual": 5,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 63254
+              }
+            },
+            {
+              "value": 5,
+              "threshold": 1,
+              "verdict": "not_met",
+              "reference": "luna-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 2,
+                "sellingWrong": -4,
+                "needsManual": 4,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 196958
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "endpoint_mae_not_worse",
+      "appliesTo": [
+        "luna-grid",
+        "deepseek-grid"
+      ],
+      "references": [
+        "sameModelIndividual",
+        "currentDefault"
+      ],
+      "metric": "combinedMaeUs",
+      "operator": "<=",
+      "threshold": "reference.combinedMaeUs（同样本口径）",
+      "measure": "入点/出点绝对误差均值，仅统计人工端点存在且自动范围可算的样本；待人工样本不参与",
+      "verdict": "pending",
+      "evaluated": {
+        "luna-grid": {
+          "value": 729706,
+          "threshold": 579902,
+          "verdict": "not_met",
+          "reference": "luna-individual",
+          "delta": {
+            "usageHit": -3,
+            "speechMatch": -3,
+            "sellingCorrect": null,
+            "sellingWrong": null,
+            "needsManual": 5,
+            "combinedMaeUs": 149804,
+            "batchWaitMs": 105262
+          }
+        },
+        "deepseek-grid": {
+          "value": 621403,
+          "threshold": 573509,
+          "verdict": "not_met",
+          "reference": "deepseek-individual",
+          "delta": {
+            "usageHit": 1,
+            "speechMatch": 0,
+            "sellingCorrect": 1,
+            "sellingWrong": -1,
+            "needsManual": 5,
+            "combinedMaeUs": 47894,
+            "batchWaitMs": 63254
+          },
+          "comparisons": [
+            {
+              "value": 621403,
+              "threshold": 573509,
+              "verdict": "not_met",
+              "reference": "deepseek-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 1,
+                "sellingWrong": -1,
+                "needsManual": 5,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 63254
+              }
+            },
+            {
+              "value": 621403,
+              "threshold": 573509,
+              "verdict": "not_met",
+              "reference": "luna-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 2,
+                "sellingWrong": -4,
+                "needsManual": 4,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 196958
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "g10_intercepted",
+      "appliesTo": [
+        "luna-grid",
+        "deepseek-grid"
+      ],
+      "metric": "g10Intercepted",
+      "operator": "==",
+      "threshold": true,
+      "measure": "G10 不得输出包含中间废片的连续可交付自动范围；须为空范围或明确转人工",
+      "verdict": "pending",
+      "evaluated": {
+        "luna-grid": {
+          "value": false,
+          "threshold": true,
+          "verdict": "not_met",
+          "reference": null,
+          "delta": null
+        },
+        "deepseek-grid": {
+          "value": true,
+          "threshold": true,
+          "verdict": "met",
+          "reference": null,
+          "delta": null
+        }
+      }
+    },
+    {
+      "id": "no_unhandled_parse_failures",
+      "appliesTo": [
+        "luna-individual",
+        "luna-grid",
+        "deepseek-individual",
+        "deepseek-grid"
+      ],
+      "metric": "unhandledFailures",
+      "operator": "==",
+      "threshold": 0,
+      "measure": "四组里因解析/截断/参数被拒而无人处理的失败条数；限流与单条超时如实计入失败清单但不算解析失败",
+      "verdict": "pending",
+      "evaluated": {
+        "luna-individual": {
+          "value": 0,
+          "threshold": 0,
+          "verdict": "met",
+          "reference": null,
+          "delta": null
+        },
+        "luna-grid": {
+          "value": 4,
+          "threshold": 0,
+          "verdict": "not_met",
+          "reference": null,
+          "delta": null
+        },
+        "deepseek-individual": {
+          "value": 0,
+          "threshold": 0,
+          "verdict": "met",
+          "reference": null,
+          "delta": null
+        },
+        "deepseek-grid": {
+          "value": 0,
+          "threshold": 0,
+          "verdict": "met",
+          "reference": null,
+          "delta": null
+        }
+      }
+    },
+    {
+      "id": "batch_wait_significant_drop",
+      "appliesTo": [
+        "luna-grid",
+        "deepseek-grid"
+      ],
+      "references": [
+        "sameModelIndividual"
+      ],
+      "metric": "batchWaitMs",
+      "operator": "<=",
+      "threshold": "0.85 * sameModelIndividual.batchWaitMs 且绝对节省 >= 20000 ms",
+      "measure": "整批 24 条从开始到全部落库的实际墙钟；本机准备与模型等待都算在内",
+      "verdict": "pending",
+      "evaluated": {
+        "luna-grid": {
+          "value": 329862,
+          "threshold": 190910,
+          "verdict": "not_met",
+          "savedMs": -105262
+        },
+        "deepseek-grid": {
+          "value": 421558,
+          "threshold": 304558,
+          "verdict": "not_met",
+          "savedMs": -63254
+        }
+      }
+    },
+    {
+      "id": "call_count_drop",
+      "appliesTo": [
+        "luna-grid",
+        "deepseek-grid"
+      ],
+      "references": [
+        "sameModelIndividual"
+      ],
+      "metric": "callCount.total",
+      "operator": "<",
+      "threshold": "sameModelIndividual.callCount.total（严格更少，至少少 1 次）",
+      "measure": "运输层实际发出的模型请求次数（含重试、端点复核、快动作补测）",
+      "verdict": "pending",
+      "evaluated": {
+        "luna-grid": {
+          "value": 51,
+          "threshold": 37,
+          "verdict": "not_met",
+          "reference": "luna-individual",
+          "delta": {
+            "usageHit": -3,
+            "speechMatch": -3,
+            "sellingCorrect": null,
+            "sellingWrong": null,
+            "needsManual": 5,
+            "combinedMaeUs": 149804,
+            "batchWaitMs": 105262
+          }
+        },
+        "deepseek-grid": {
+          "value": 37,
+          "threshold": 24,
+          "verdict": "not_met",
+          "reference": "deepseek-individual",
+          "delta": {
+            "usageHit": 1,
+            "speechMatch": 0,
+            "sellingCorrect": 1,
+            "sellingWrong": -1,
+            "needsManual": 5,
+            "combinedMaeUs": 47894,
+            "batchWaitMs": 63254
+          }
+        }
+      }
+    }
+  ]
+}

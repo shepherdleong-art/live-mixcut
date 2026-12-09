@@ -1,0 +1,12 @@
+# 样本与本地临时产物（可一条命令重建，不入库）
+sample/assets/
+sample/renders/
+_tmp/
+_probe.mjs
+_scan.mjs
+_rot.mjs
+_prim.mjs
+_dbg*.mjs
+_diag*.mjs
+_threshold.mjs
+_scan.json

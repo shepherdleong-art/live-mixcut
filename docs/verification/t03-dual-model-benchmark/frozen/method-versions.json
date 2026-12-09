@@ -1,0 +1,40 @@
+{
+  "schema": "t03-frozen-method-versions/1",
+  "boundary": "boundary-frames/5",
+  "boundaryReview": "boundary-review/3",
+  "analysisPromptVersion": "formula-material-combined/4",
+  "folders": "folders/2",
+  "grid": "material-vision-grid/1",
+  "scheduling": {
+    "maxAnalysisConcurrency": 4,
+    "visionTimeoutMs": 180000,
+    "speechTimeoutMs": 600000,
+    "rateLimitDelaysMs": [
+      2000,
+      10000,
+      30000
+    ],
+    "maxRunningRunsPerModel": 2
+  },
+  "providers": {
+    "gpt": {
+      "providerId": "gpt",
+      "model": "GPT-5-6-Luna-Standard",
+      "executionScope": "company",
+      "apiStyle": "openai-compatible",
+      "maxTokens": 16384
+    },
+    "deepseek": {
+      "providerId": "deepseek",
+      "model": "DeepSeek-V4-1-Flash-OpenAi",
+      "executionScope": "company",
+      "apiStyle": "openai-compatible",
+      "maxTokens": 16384
+    }
+  },
+  "litellm": {
+    "isolatedInstancePort": 4011,
+    "productionInstancePort": 4001,
+    "deepSeekRoute": "DeepSeek-V4-1-Flash-OpenAi → openai/DeepSeek-V4-1-Flash-OpenAi @ 公司网关"
+  }
+}

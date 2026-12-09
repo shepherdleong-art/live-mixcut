@@ -7,6 +7,7 @@ import {
   type LunaCoarseStageFact, type LunaEndpointStageFact,
 } from '../../media-core/luna-boundary/contracts.ts';
 import { LUNA_MOTION_METHOD } from '../../media-core/luna-boundary/motion.ts';
+import { withMediaLane } from '../../media-core/media-work-pool.ts';
 import { FORMAL_TAIL_POLICY, INLINE_FORMAL_TAIL_METHOD, factsUseFormalTailPolicy, readInlineFormalTail,
   type InlineFormalTailObservation } from '../../media-core/luna-boundary/formal-tail.ts';
 import {
@@ -290,6 +291,7 @@ export interface FormulaLunaBoundaryInput {
   signal: AbortSignal;
   callStage: <T>(operation: (stageSignal: AbortSignal) => Promise<T>,
     windowSignal?: AbortSignal, onTerminalFailure?: (error: unknown) => void) => Promise<T>;
+  prepareTimeoutMs?: number;
   assertActive: () => void;
   assertCurrent: () => void;
   cachedStageExists: (fact: FormulaLunaStageFact) => boolean;
@@ -459,11 +461,14 @@ export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): P
     failed: input.speechFailed,
     hasAudio: input.candidate.media.hasAudio,
   });
+  function prepareLocally<T>(operation: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const signal = input.prepareTimeoutMs === undefined ? input.signal
+      : AbortSignal.any([input.signal, AbortSignal.timeout(input.prepareTimeoutMs)]);
+    return withMediaLane('analysis', () => waitForLunaStage(operation(signal), signal), signal);
+  }
   let streamTiming: LunaVideoStreamTiming;
   try {
-    streamTiming = await input.callStage(stageSignal => waitForLunaStage(
-      probeLunaVideoStreamTiming({ filePath: input.filePath, signal: stageSignal }), stageSignal,
-    ));
+    streamTiming = await prepareLocally(signal => probeLunaVideoStreamTiming({ filePath: input.filePath, signal }));
   } catch (error) {
     input.signal.throwIfAborted();
     const message = error instanceof Error ? error.message : String(error);
@@ -624,9 +629,7 @@ export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): P
     const stages = input.stages;
     if (stages) {
       try {
-        prepared = await input.callStage(stageSignal => waitForLunaStage(
-          stages.prepareVideo({ filePath: input.filePath, signal: stageSignal }), stageSignal,
-        ));
+        prepared = await prepareLocally(signal => stages.prepareVideo({ filePath: input.filePath, signal }));
       } catch (error) {
         input.signal.throwIfAborted();
         const message = error instanceof Error ? error.message : String(error);

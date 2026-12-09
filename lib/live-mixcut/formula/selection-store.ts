@@ -27,7 +27,7 @@ export function repairFormulaContinuations(db: Database.Database, onError: (proj
   const requests = db.prepare(`SELECT DISTINCT r.id,r.projectId,r.batchId FROM live_mixcut_formula_generation_requests r
     JOIN live_mixcut_productions b ON b.id=r.batchId AND b.currentVersionId=r.batchVersionId
     JOIN live_mixcut_formula_stages s ON s.requestId=r.id AND s.kind='select'
-    JOIN live_mixcut_formula_selection_results x ON x.stageId=s.id
+    JOIN live_mixcut_stage_results x ON x.stageId=s.id
     WHERE b.deletedAt IS NULL AND b.controlState='running' AND json_extract(x.resultJson,'$.status')='selected'
       AND s.revision=(SELECT MAX(revision) FROM live_mixcut_formula_stages WHERE planId=s.planId AND kind='select')
       AND r.rulesVersion<>'formula-generation/2'
@@ -36,17 +36,17 @@ export function repairFormulaContinuations(db: Database.Database, onError: (proj
           SELECT 1 FROM json_each(r.inputJson,'$.externalNarrations') ext
           JOIN live_mixcut_formula_generation_outputs o ON o.requestId=r.id AND o.planId=s.planId
           WHERE json_extract(ext.value,'$.scriptKey')=o.scriptKey)) AND EXISTS (
-          SELECT 1 FROM live_mixcut_formula_audio_mapping_stages a JOIN live_mixcut_formula_audio_mapping_results m ON m.stageId=a.id
+          SELECT 1 FROM live_mixcut_formula_audio_mapping_stages a JOIN live_mixcut_stage_results m ON m.stageId=a.id
           WHERE a.selectionStageId=s.id AND json_extract(m.resultJson,'$.status')='mapped'
             AND json_array_length(m.resultJson,'$.narrations')>0
             AND NOT EXISTS (SELECT 1 FROM live_mixcut_formula_narration_stages n WHERE n.audioMappingStageId=a.id)))
-        OR EXISTS (SELECT 1 FROM live_mixcut_formula_audio_mapping_stages a JOIN live_mixcut_formula_audio_mapping_results m ON m.stageId=a.id
+        OR EXISTS (SELECT 1 FROM live_mixcut_formula_audio_mapping_stages a JOIN live_mixcut_stage_results m ON m.stageId=a.id
           WHERE a.selectionStageId=s.id AND json_extract(m.resultJson,'$.status')='mapped'
             AND NOT EXISTS (SELECT 1 FROM live_mixcut_formula_timeline_stages t WHERE t.audioMappingStageId=a.id)
             AND (json_array_length(m.resultJson,'$.narrations')=0 OR EXISTS (
-              SELECT 1 FROM live_mixcut_formula_narration_stages n JOIN live_mixcut_formula_narration_results v ON v.stageId=n.id
+              SELECT 1 FROM live_mixcut_formula_narration_stages n JOIN live_mixcut_stage_results v ON v.stageId=n.id
               WHERE n.audioMappingStageId=a.id AND json_extract(v.resultJson,'$.status')='ready')))
-        OR EXISTS (SELECT 1 FROM live_mixcut_formula_execution_stages t JOIN live_mixcut_formula_timeline_results v ON v.stageId=t.id
+        OR EXISTS (SELECT 1 FROM live_mixcut_formula_execution_stages t JOIN live_mixcut_stage_results v ON v.stageId=t.id
           WHERE t.kind='timeline' AND t.selectionStageId=s.id AND json_extract(v.resultJson,'$.status')='planned'
             AND NOT EXISTS (SELECT 1 FROM live_mixcut_formula_output_versions o WHERE o.timelineStageId=t.id)))`)
     .all() as Array<{ id: string; projectId: string; batchId: string }>;
@@ -54,7 +54,7 @@ export function repairFormulaContinuations(db: Database.Database, onError: (proj
   const v2Requests = db.prepare(`SELECT DISTINCT r.id,r.projectId,r.batchId FROM live_mixcut_formula_generation_requests r
     JOIN live_mixcut_productions b ON b.id=r.batchId AND b.currentVersionId=r.batchVersionId
     JOIN live_mixcut_formula_stages s ON s.requestId=r.id AND s.kind='select'
-    JOIN live_mixcut_formula_selection_results x ON x.stageId=s.id
+    JOIN live_mixcut_stage_results x ON x.stageId=s.id
     WHERE b.deletedAt IS NULL AND b.controlState='running' AND r.rulesVersion='formula-generation/2'
       AND json_extract(x.resultJson,'$.status')='selected'
       AND s.revision=(SELECT MAX(revision) FROM live_mixcut_formula_stages WHERE planId=s.planId AND kind='select')`)
@@ -92,7 +92,7 @@ export function queueFormulaSelection(db: Database.Database, projectId: string, 
       }
       const taskId = createBatchTask(db, projectId, { batchId, workType: 'formula_stage', targetKind: 'formula_stage', targetId: stage.id,
         requestKey: `formula:select:${stage.id}` });
-      const existing = db.prepare('SELECT resultJson FROM live_mixcut_formula_selection_results WHERE stageId=?').get(stage.id) as { resultJson: string } | undefined;
+      const existing = db.prepare('SELECT resultJson FROM live_mixcut_stage_results WHERE stageId=?').get(stage.id) as { resultJson: string } | undefined;
       if (existing) {
         if (isFormulaRulesV2(request.rulesVersion)) {
           queueFormulaV2Plan(db, projectId, batchId, stage, request, output);
@@ -103,7 +103,7 @@ export function queueFormulaSelection(db: Database.Database, projectId: string, 
         queueFormulaNarration(db, projectId, batchId, stage.id, request);
         queueFormulaTimeline(db, projectId, batchId, stage.id, request);
         const timeline = db.prepare(`SELECT t.id FROM live_mixcut_formula_execution_stages t
-          JOIN live_mixcut_formula_timeline_results v ON v.stageId=t.id
+          JOIN live_mixcut_stage_results v ON v.stageId=t.id
           WHERE t.kind='timeline' AND t.selectionStageId=? AND json_extract(v.resultJson,'$.status')='planned'`)
           .get(stage.id) as { id: string } | undefined;
         if (timeline) materializeFormulaOutput(db, projectId, batchId, timeline.id, request);
@@ -119,7 +119,7 @@ export function readFormulaSelection(db: Database.Database, projectId: string, b
     JOIN live_mixcut_formula_generation_requests r ON r.id=o.requestId WHERE o.planId=? AND r.projectId=? AND r.batchId=?`)
     .get(planId, projectId, batchId);
   if (!output) throw new BatchDomainError('not_found', '公式输出不存在');
-  const row = db.prepare(`SELECT x.resultJson FROM live_mixcut_formula_stages s LEFT JOIN live_mixcut_formula_selection_results x ON x.stageId=s.id
+  const row = db.prepare(`SELECT x.resultJson FROM live_mixcut_formula_stages s LEFT JOIN live_mixcut_stage_results x ON x.stageId=s.id
     WHERE s.planId=? AND s.kind='select' ORDER BY s.revision DESC LIMIT 1`).get(planId) as { resultJson: string | null } | undefined;
   return row?.resultJson ? JSON.parse(row.resultJson) as FormulaSelection : null;
 }

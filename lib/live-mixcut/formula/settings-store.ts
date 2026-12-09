@@ -86,7 +86,7 @@ export async function saveFormulaSettings(db: Database.Database, projectId: stri
     const incoming = input.settings && typeof input.settings === 'object' && !Array.isArray(input.settings)
       ? { ...input.settings, production: 'production' in input.settings ? input.settings.production : before.saved?.settings.production,
         timing: 'timing' in input.settings ? input.settings.timing : before.saved?.settings.timing } : input.settings;
-    settings = parseFormulaSettings(incoming, before.scripts.map(script => script.key));
+    settings = parseFormulaSettings(incoming, before.scripts.map(script => script.key), before.saved?.settings.production.lutId);
   }
   catch (error) { throw new BatchDomainError('invalid_input', error instanceof Error ? error.message : '生成设置无效'); }
   if (before.viralConfirmed && settings.selections.some(item => item.copies !== 1)) {
@@ -99,7 +99,7 @@ export async function saveFormulaSettings(db: Database.Database, projectId: stri
   return db.transaction(() => {
     const current = readExpected();
     if (JSON.stringify(resolveFormulaProductionResources(db, settings.production)) !== JSON.stringify(checkedProduction)) {
-      throw new BatchDomainError('conflict', '核验期间声音或封面预设已变化，请重新核对并保存');
+      throw new BatchDomainError('conflict', '核验期间调色 LUT、声音或封面预设已变化，请重新核对并保存');
     }
     if (JSON.stringify(selectFormulaMusicPool(db, settings.bgm)) !== JSON.stringify(checkedMusic)) throw new BatchDomainError('conflict', '核验期间曲库已变化，请重新保存设置');
     const revision = current.saved?.revision ?? 0;

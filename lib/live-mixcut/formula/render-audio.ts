@@ -44,8 +44,8 @@ export async function resolveFormulaRenderAudio(target: RenderTarget, arrangemen
       FROM live_mixcut_formula_output_versions f JOIN live_mixcut_output_versions o ON o.id=f.outputVersionId
       JOIN live_mixcut_output_plans p ON p.id=o.planId JOIN live_mixcut_formula_execution_stages e ON e.id=f.timelineStageId
       JOIN live_mixcut_formula_generation_requests g ON g.id=e.requestId JOIN live_mixcut_productions b ON b.id=g.batchId
-      JOIN live_mixcut_formula_timeline_results t ON t.stageId=e.id JOIN live_mixcut_formula_selection_results s ON s.stageId=e.selectionStageId
-      JOIN live_mixcut_formula_timeline_stages ts ON ts.id=e.id LEFT JOIN live_mixcut_formula_narration_results n ON n.stageId=ts.narrationStageId
+      JOIN live_mixcut_stage_results t ON t.stageId=e.id JOIN live_mixcut_stage_results s ON s.stageId=e.selectionStageId
+      JOIN live_mixcut_formula_timeline_stages ts ON ts.id=e.id LEFT JOIN live_mixcut_stage_results n ON n.stageId=ts.narrationStageId
       WHERE f.outputVersionId=? AND f.timelineStageId=? AND e.selectionStageId=? AND e.planId=? AND p.id=e.planId
         AND g.projectId=? AND b.projectId=g.projectId AND g.batchId=? AND g.batchVersionId=? AND p.batchVersionId=g.batchVersionId
         AND b.currentVersionId=g.batchVersionId AND b.deletedAt IS NULL AND b.controlState<>'stopped'

@@ -1,5 +1,7 @@
 import { seedLiveMixcutProjects, seedFormulaMaterialAnalysis } from './live-mixcut-test-helpers.ts';
+import { buildLegacyLiveMixcutDatabase } from './fixtures/legacy-live-mixcut-schema.ts';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -26,7 +28,11 @@ try {
   const { saveFormulaSourceSpeechCache } = await import('../lib/live-mixcut/formula/speech-cache.ts');
   const { captureFormulaSpeechService } = await import('../lib/live-mixcut/formula/speech-provider.ts');
   const { createFormulaImportSession, confirmFormulaImportSession } = await import('../lib/live-mixcut/formula/import-store.ts');
-  const { saveFormulaSettings } = await import('../lib/live-mixcut/formula/settings-store.ts');
+  const { readFormulaSettings, saveFormulaSettings } = await import('../lib/live-mixcut/formula/settings-store.ts');
+  const { beginFormulaInputRevision } = await import('../lib/live-mixcut/formula/input-revision.ts');
+  const { archiveLut, deleteLutIfUnreferenced } = await import('../lib/live-mixcut/lut-catalog.ts');
+  const { checkFormalExportPreflight } = await import('../lib/live-mixcut/export-preflight.ts');
+  const { resolveCoverContract, resolveFullRenderContract } = await import('../lib/live-mixcut/cover-contract.ts');
   const { defaultFormulaProductionSettings } = await import('../lib/live-mixcut/formula/production-settings.ts');
   const { createFormulaGenerationRequest } = await import('../lib/live-mixcut/formula/generation.ts');
   const { createFormulaStageExecutor } = await import('../lib/live-mixcut/formula/stage-executor.ts');
@@ -45,13 +51,40 @@ try {
   const { restoreFormulaScheduleLine } = await import('../lib/live-mixcut/formula/restore-line.ts');
   const { runFfmpeg } = await import('../lib/ffmpeg.ts');
   db.pragma('foreign_keys=ON');
+  // 从 v24 旧库起步：收敛后新任务仍然能用旧配音供应商等资产，旧任务只留在 .bak 里。
+  const legacyVersion = '2026-12-08T08:00:00.000Z';
+  assert.equal(buildLegacyLiveMixcutDatabase(db, 24).at(-1), 24);
+  db.prepare(`INSERT INTO live_mixcut_projects (id,name,productName,exportDirName,createdAt,updatedAt)
+    VALUES ('legacy-task','旧任务','旧产品','旧导出',?,?)`).run(legacyVersion, legacyVersion);
+  const cube = 'LUT_3D_SIZE 2\n' + '1 0 1\n'.repeat(8); // All inputs become magenta.
+  const lutFingerprint = 'sha256:' + createHash('sha256').update(cube).digest('hex');
+  const lutPath = 'storage/luts/legacy.cube';
+  fs.mkdirSync(path.dirname(path.join(root, lutPath)), { recursive: true });
+  fs.writeFileSync(path.join(root, lutPath), cube);
+  db.prepare(`INSERT INTO live_mixcut_luts
+    (id,projectId,contentFingerprint,displayName,relativePath,fileSizeBytes,verifiedAt,status,createdAt,updatedAt)
+    VALUES ('old-lut','legacy-task',?,'旧调色',?,?,?,'active',?,?)`)
+    .run(lutFingerprint, lutPath, Buffer.byteLength(cube), legacyVersion, legacyVersion, legacyVersion);
   db.exec(`CREATE TABLE projects (id TEXT PRIMARY KEY,name TEXT NOT NULL);
     INSERT INTO projects (id,name) VALUES ('p','新规矩声音链');
     CREATE TABLE final_edit_tts_providers (id TEXT PRIMARY KEY,name TEXT,type TEXT,baseUrl TEXT,apiKey TEXT,keyEnv TEXT,model TEXT,enabled INTEGER);
     INSERT INTO final_edit_tts_providers VALUES ('vapi-qwen3-tts','测试音色','vapi-qwen-json-url','https://voice.example','fixture',NULL,'qwen3-tts-flash',1);`);
   const options = { db, ...schemaUpgradeRuntimePaths(root) };
-  assert.equal((await checkBatchProductionReadiness(options)).available, true);
-  assert(readLiveMixcutAppliedVersions(db).includes(6), '排时间的表走追加迁移，旧库打开时补上');
+  const upgraded = await checkBatchProductionReadiness(options);
+  assert.equal(upgraded.available, true, JSON.stringify(upgraded));
+  assert.equal(upgraded.schemaState, 'ready', 'v24 旧库必须收敛成精简结构');
+  assert.deepEqual(readLiveMixcutAppliedVersions(db), [1], '建库走唯一的精简 v1，不再逐版本追加');
+  assert.equal((db.prepare('SELECT count(*) AS n FROM live_mixcut_projects').get() as { n: number }).n, 0,
+    '旧任务只能留在备份里，新库从空任务开始');
+  const legacyBackups = fs.readdirSync(root).filter(name => name.endsWith('.bak'));
+  assert.equal(legacyBackups.length, 1, '收敛必须留下唯一的单文件备份');
+  const legacyBackup = new Database(path.join(root, legacyBackups[0]), { readonly: true });
+  try {
+    assert.equal((legacyBackup.prepare('SELECT count(*) AS n FROM live_mixcut_projects').get() as { n: number }).n, 1,
+      '备份里必须留着旧任务');
+  } finally {
+    legacyBackup.close();
+  }
   seedLiveMixcutProjects(options, ['p']);
   assert.equal((await checkBatchProductionReadiness(options)).available, true);
   seedLiveMixcutProjects(options, ['p']);
@@ -95,12 +128,28 @@ try {
   const production = defaultFormulaProductionSettings();
   production.audio = { mode: 'mixed', tts: { providerId: 'vapi-qwen3-tts', voice: 'Cherry', speed: 1 } };
   production.packaging = { mode: 'none', templateIds: [] };
-  const settings = await saveFormulaSettings(db, 'p', batchId, { expectedInputRevision: 4, expectedSettingsRevision: 0,
+  const { luts } = readFormulaSettings(db, 'p', batchId).productionOptions;
+  assert.deepEqual(luts, [{ id: 'old-lut', displayName: '旧调色' }]);
+  const saveInput = { expectedInputRevision: 4, expectedSettingsRevision: 0,
     scriptsSessionId: imported.id, settings: { selections: [{ key: '1:2', copies: 2 }, { key: '1:3', copies: 1 }],
-      bgm: { mode: 'none', trackIds: [] }, production } });
+      bgm: { mode: 'none', trackIds: [] }, production } };
+  const saveLut = (lutId: string | null, revision: number, inputRevision = saveInput.expectedInputRevision) => saveFormulaSettings(db, 'p', batchId, {
+    ...saveInput, expectedInputRevision: inputRevision, expectedSettingsRevision: revision,
+    settings: { ...saveInput.settings, production: { ...production, lutId } },
+  });
+  await assert.rejects(saveLut('missing', 0), /LUT 不存在/);
+  const selected = await saveLut(luts[0].id, 0);
+  assert.equal(selected.saved!.settings.production.lutId, luts[0].id);
+  assert.equal((await saveFormulaSettings(db, 'p', batchId, saveInput)).saved!.id, selected.saved!.id);
+  await assert.rejects(saveLut(null, 0), /其他页面更新/);
+  const cleared = await saveLut(null, selected.saved!.revision);
+  assert.equal(cleared.saved!.settings.production.lutId ?? null, null);
+  const settings = await saveLut(luts[0].id, cleared.saved!.revision);
   const request = await createFormulaGenerationRequest(db, 'p', batchId, { requestKey: 'voice-chain',
     settingsId: settings.saved!.id, expectedInputRevision: 4, rulesVersion: 'formula-generation/2' });
   assert.equal(request.rulesVersion, 'formula-generation/2');
+  archiveLut(db, luts[0].id);
+  assert.deepEqual(readFormulaSettings(db, 'p', batchId).productionOptions.luts, []);
   assert.deepEqual(request.outputs.map(output => output.scriptNumber), ['12', '12', '34']);
 
   let transcriptions = 0, syntheses = 0, modelCalls = 0;
@@ -223,8 +272,30 @@ try {
   assert(schedule12.audioLoudness!.every(fact => fact.status === 'measured' && fact.measuredLufs !== null
     && Math.abs(fact.autoGainDb - (-16 - fact.measuredLufs)) <= 0.001), '自动音量按实测整体响度计算');
   assert(arrangement12.audioPlan.clips.every(clip => clip.status === 'measured'), '成片声音计划保存自动调平量');
+  beginFormulaInputRevision(db, 'p', batchId, { expectedBatchVersionId: request.batchVersionId, expectedInputRevision: 4 });
+  const nextDraft = await saveLut(null, settings.saved!.revision, 5);
+  assert.equal(nextDraft.saved!.settings.production.lutId ?? null, null);
+  assert.equal(deleteLutIfUnreferenced(db, luts[0].id), false, '草稿已清除 LUT，冻结版本仍须保留重导出所需文件');
+  const coverColor = resolveCoverContract(db, output12.id).colorSnapshot;
+  assert.equal(coverColor.lutId, luts[0].id);
+  assert.equal(coverColor.lutFingerprint, lutFingerprint);
+  const sources = resolveFullRenderContract(db, output12.id).formula!.videoSources;
+  assert.ok(sources.length);
+  for (const source of sources) assert.deepEqual(source.colorSnapshot, coverColor);
+  fs.appendFileSync(path.join(root, lutPath), '# changed\n');
+  const preflight = await checkFormalExportPreflight(db, request.batchVersionId, { assetIds: [voId] });
+  assert.ok(!preflight.ready && preflight.blockers.some(item => item.assetId === voId && item.code === 'lut_content_changed'));
+  fs.writeFileSync(path.join(root, lutPath), cube);
   const facilityRender = await renderBatchOutputVersion({ db, projectId: 'p', batchId, batchVersionId: request.batchVersionId,
     planId: planId(0), outputVersionId: output12.id, outputSize: { width: 64, height: 64 } });
+  // Sample the actual exported cover and a body frame beyond the 0.8s intro.
+  const pixel = path.join(root, 'lut-pixel.rgb');
+  for (const [file, seek] of [[facilityRender.coverAbsolutePath, '0'], [facilityRender.videoAbsolutePath, '1']]) {
+    await runFfmpeg(['-ss', seek, '-i', file, '-vf', 'scale=1:1:flags=area', '-frames:v', '1',
+      '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-y', pixel]);
+    const [red, green, blue] = fs.readFileSync(pixel);
+    assert.ok(red > green + 60 && blue > green + 60, `导出未应用品红 LUT: ${file} RGB(${red},${green},${blue})`);
+  }
   for (const clip of arrangement12.audioPlan.clips) {
     const lufs = await measureIntegratedLoudness({ filePath: facilityRender.videoAbsolutePath,
       sourceInUs: 800_000 + clip.timelineStartUs, sourceOutUs: 800_000 + clip.timelineEndUs });
@@ -234,7 +305,8 @@ try {
   assert.equal(arrangement12.productionReady, true);
   assert.ok(arrangement12.formulaExecution?.stageId, '执行检查已经通过并记在成片上');
   assert.equal((db.prepare('SELECT COUNT(*) AS count FROM live_mixcut_formula_schedule_output_versions').get() as { count: number }).count, 3);
-  assert.equal((db.prepare('SELECT COUNT(*) AS count FROM live_mixcut_formula_schedule_execution_results').get() as { count: number }).count, 3);
+  assert.equal((db.prepare(`SELECT COUNT(*) AS count FROM live_mixcut_stage_results
+    WHERE stageId IN (SELECT id FROM live_mixcut_formula_schedule_execution_checks)`).get() as { count: number }).count, 3);
   const card12 = getBatchWorkspace(db, 'p', batchId).cards.find(card => card.planId === planId(0))!;
   const marks12 = card12.formula!.reviewMarks;
   assert.ok(marks12.length > 0, '工作台的成片摘要带 AI 改过的地方');
@@ -251,7 +323,8 @@ try {
     'AI 自己排出的补镜、替镜和没用上的镜头不算人工改动');
   assert.equal(review12.issues.filter(issue => issue.kind === 'blocker').length, 0, '审片没有拦人的问题');
   assert.equal((db.prepare('SELECT COUNT(*) AS count FROM live_mixcut_formula_timeline_stages').get() as { count: number }).count, 0);
-  assert.equal((db.prepare('SELECT COUNT(*) AS count FROM live_mixcut_formula_timeline_results').get() as { count: number }).count, 0);
+  assert.equal((db.prepare(`SELECT COUNT(*) AS count FROM live_mixcut_stage_results
+    WHERE stageId IN (SELECT id FROM live_mixcut_formula_timeline_stages)`).get() as { count: number }).count, 0);
 
   // 7. 旧批次照旧版本读：不传规矩版本时仍是旧链，不建新规矩阶段。
   const legacyBatch = createBatchProduction(db, 'p', '旧批次照旧', undefined, { planningMode: 'formula' });
@@ -480,6 +553,7 @@ try {
   const { applyFormulaManualClipEdit } = await import('../lib/live-mixcut/formula/manual-clip-edit.ts');
   const { getBatchOutputArrangementView } = await import('../lib/live-mixcut/output-arrangement.ts');
   const editable12 = getBatchOutputArrangementView(db, 'p', batchId, planId(0));
+  assert.equal(editable12.poolAssets.find(asset => asset.assetId === stillId)?.lutId, luts[0].id);
   assert.ok(editable12.editable && editable12.outputVersionId, '成片当前可以编辑');
   const targetClip = editable12.clips.find(clip => clip.assetId === stillId);
   assert.ok(targetClip, '排时间里有静物镜头可以换');
@@ -583,7 +657,7 @@ try {
     const dirtyWords = [...'321开始好擦洗'].map((word, index) => ({
       text: word, startUs: index * 200_000, endUs: (index + 1) * 200_000,
     }));
-    db.prepare('INSERT INTO live_mixcut_formula_speech_results (stageId,resultJson,createdAt) VALUES (?,?,?)')
+    db.prepare('INSERT INTO live_mixcut_stage_results (stageId,resultJson,createdAt) VALUES (?,?,?)')
       .run(dirtyStageId, JSON.stringify({ algorithmVersion: 'formula-source-speech/1', executionReady: false,
         assetId: speechStage.assetId, contentFingerprint: speechStage.contentFingerprint,
         status: 'transcribed', sourceId: speechStage.assetId, mediaDurationUs: 2_000_000,
@@ -619,7 +693,7 @@ try {
       (id,selectionStageId,assetId,contentFingerprint,revision,inputJson,createdAt) VALUES (?,?,?,?,?,?,?)`)
       .run(cleanStageId, dirtySelectId, speechStage.assetId, speechStage.contentFingerprint, speechStage.revision + 2,
         speechStage.inputJson, new Date().toISOString());
-    db.prepare('INSERT INTO live_mixcut_formula_speech_results (stageId,resultJson,createdAt) VALUES (?,?,?)')
+    db.prepare('INSERT INTO live_mixcut_stage_results (stageId,resultJson,createdAt) VALUES (?,?,?)')
       .run(cleanStageId, JSON.stringify({ algorithmVersion: 'formula-source-speech/1', executionReady: false,
         assetId: speechStage.assetId, contentFingerprint: speechStage.contentFingerprint,
         status: 'transcribed', sourceId: speechStage.assetId, mediaDurationUs: 2_000_000,

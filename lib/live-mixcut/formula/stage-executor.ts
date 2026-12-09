@@ -67,7 +67,7 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
           .get(stage.id) as { outputVersionId: string; inputKey: string; sourceKind: 'timeline' | 'schedule' } | undefined;
         if (!check) throw new BatchDomainError('conflict', '执行检查记录不存在');
         const resultTable = check.sourceKind === 'schedule'
-          ? 'live_mixcut_formula_schedule_execution_results' : 'live_mixcut_formula_execution_results';
+          ? 'live_mixcut_stage_results' : 'live_mixcut_stage_results';
         const current = () => {
           const row = db.prepare(`SELECT o.arrangementJson FROM live_mixcut_output_versions o JOIN live_mixcut_output_plans p ON p.currentVersionId=o.id
             WHERE o.id=? AND p.id=? AND p.batchVersionId=?`).get(check.outputVersionId, stage.planId, request.batchVersionId) as { arrangementJson: string } | undefined;
@@ -102,7 +102,7 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
         } };
       }
       if (stage.kind === 'judgment') {
-        const existing = db.prepare('SELECT resultJson FROM live_mixcut_formula_judgment_results WHERE stageId=?').get(stage.id) as
+        const existing = db.prepare('SELECT resultJson FROM live_mixcut_stage_results WHERE stageId=?').get(stage.id) as
           { resultJson: string } | undefined;
         if (existing) return { commit() {
           queueFormulaV2Plan(db, claim.task.projectId, claim.task.batchId!, { id: stage.selectionStageId, planId: stage.planId }, request, output);
@@ -123,14 +123,14 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
         const result: FormulaJudgmentStageResult = { status: 'ready', algorithmVersion: 'formula-judgment-stage/1',
           executionReady: false, judgment: view.judgment, provider: view.provider, cached: view.cached };
         return { commit() {
-          db.prepare('INSERT INTO live_mixcut_formula_judgment_results (stageId,resultJson,createdAt) VALUES (?,?,?)')
+          db.prepare('INSERT INTO live_mixcut_stage_results (stageId,resultJson,createdAt) VALUES (?,?,?)')
             .run(stage.id, JSON.stringify(result), new Date().toISOString());
           queueFormulaV2Plan(db, claim.task.projectId, claim.task.batchId!, { id: stage.selectionStageId, planId: stage.planId }, request, output);
           return { resultJson: result, progress: { phase: 'formula_judgment_done', percent: 1, description: 'AI 判断已保存，等待定声音' } };
         } };
       }
       if (stage.kind === 'voice') {
-        const existing = db.prepare('SELECT resultJson FROM live_mixcut_formula_voice_results WHERE stageId=?').get(stage.id) as
+        const existing = db.prepare('SELECT resultJson FROM live_mixcut_stage_results WHERE stageId=?').get(stage.id) as
           { resultJson: string } | undefined;
         if (existing) return { commit() {
           queueFormulaV2Plan(db, claim.task.projectId, claim.task.batchId!, { id: stage.selectionStageId, planId: stage.planId }, request, output);
@@ -148,7 +148,7 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
           mode: plan.mode, plan, narrationLines: linesToNarrate(plan), missingCodes: plan.missingCodes };
         return { commit() {
           recheckFormulaVoicePlanFiles(db, claim.task.projectId, verified);
-          db.prepare('INSERT INTO live_mixcut_formula_voice_results (stageId,resultJson,createdAt) VALUES (?,?,?)')
+          db.prepare('INSERT INTO live_mixcut_stage_results (stageId,resultJson,createdAt) VALUES (?,?,?)')
             .run(stage.id, JSON.stringify(result), new Date().toISOString());
           queueFormulaV2Plan(db, claim.task.projectId, claim.task.batchId!, { id: stage.selectionStageId, planId: stage.planId }, request, output);
           return { resultJson: result, progress: { phase: 'formula_voice_done', percent: 1,
@@ -156,7 +156,7 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
         } };
       }
       if (stage.kind === 'voice_narration') {
-        const existing = db.prepare('SELECT resultJson FROM live_mixcut_formula_voice_narration_results WHERE stageId=?').get(stage.id) as
+        const existing = db.prepare('SELECT resultJson FROM live_mixcut_stage_results WHERE stageId=?').get(stage.id) as
           { resultJson: string } | undefined;
         if (existing) return { commit() {
           queueFormulaV2Plan(db, claim.task.projectId, claim.task.batchId!, { id: stage.selectionStageId, planId: stage.planId }, request, output);
@@ -178,7 +178,7 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
           executionReady: false, items };
         return { commit() {
           for (const item of items) assertFormulaNarrationAudio(claim.task.projectId, item.text, item.audio);
-          db.prepare('INSERT INTO live_mixcut_formula_voice_narration_results (stageId,resultJson,createdAt) VALUES (?,?,?)')
+          db.prepare('INSERT INTO live_mixcut_stage_results (stageId,resultJson,createdAt) VALUES (?,?,?)')
             .run(stage.id, JSON.stringify(result), new Date().toISOString());
           queueFormulaV2Plan(db, claim.task.projectId, claim.task.batchId!, { id: stage.selectionStageId, planId: stage.planId }, request, output);
           return { resultJson: result, progress: { phase: 'formula_voice_narration_done', percent: 1,
@@ -212,7 +212,7 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
           narrationStageId: schedule.narrationStageId, plan: input.plan.plan, timeline, audioLoudness, warnings: timeline.warnings };
         return { commit() {
           files.recheck();
-          db.prepare('INSERT INTO live_mixcut_formula_schedule_results (stageId,resultJson,createdAt) VALUES (?,?,?)')
+          db.prepare('INSERT INTO live_mixcut_stage_results (stageId,resultJson,createdAt) VALUES (?,?,?)')
             .run(stage.id, JSON.stringify(result), new Date().toISOString());
           queueFormulaV2Plan(db, claim.task.projectId, claim.task.batchId!, { id: stage.selectionStageId, planId: stage.planId }, request, output);
           return { resultJson: result, progress: { phase: 'formula_schedule_done', percent: 1,
@@ -220,7 +220,7 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
         } };
       }
       if (stage.kind === 'timeline') {
-        const existing = db.prepare('SELECT resultJson FROM live_mixcut_formula_timeline_results WHERE stageId=?').get(stage.id) as { resultJson: string } | undefined;
+        const existing = db.prepare('SELECT resultJson FROM live_mixcut_stage_results WHERE stageId=?').get(stage.id) as { resultJson: string } | undefined;
         if (existing) return { commit() {
           materializeFormulaOutput(db, claim.task.projectId, claim.task.batchId!, stage.id, request);
           return { resultJson: JSON.parse(existing.resultJson) };
@@ -246,7 +246,7 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
         return { commit() {
           for (const candidate of verified) recheckFormulaCandidate(db, claim.task.projectId, candidate);
           verifyNarrations();
-          db.prepare('INSERT INTO live_mixcut_formula_timeline_results (stageId,resultJson,createdAt) VALUES (?,?,?)')
+          db.prepare('INSERT INTO live_mixcut_stage_results (stageId,resultJson,createdAt) VALUES (?,?,?)')
             .run(stage.id, JSON.stringify(result), new Date().toISOString());
           materializeFormulaOutput(db, claim.task.projectId, claim.task.batchId!, stage.id, request);
           return { resultJson: result, progress: { phase: 'formula_timeline_done', percent: 1,
@@ -254,7 +254,7 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
         } };
       }
       if (stage.kind === 'narration') {
-        const existing = db.prepare('SELECT resultJson FROM live_mixcut_formula_narration_results WHERE stageId=?').get(stage.id) as { resultJson: string } | undefined;
+        const existing = db.prepare('SELECT resultJson FROM live_mixcut_stage_results WHERE stageId=?').get(stage.id) as { resultJson: string } | undefined;
         if (existing) return { commit() {
           queueFormulaTimeline(db, claim.task.projectId, claim.task.batchId!, stage.selectionStageId, request);
           return { resultJson: JSON.parse(existing.resultJson) };
@@ -273,7 +273,7 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
         const result: FormulaNarrationStageResult = { status: 'ready', executionReady: false, algorithmVersion: 'formula-narration-stage/1', items };
         return { commit() {
           for (const item of items) assertFormulaNarrationAudio(claim.task.projectId, item.text, item.audio);
-          db.prepare('INSERT INTO live_mixcut_formula_narration_results (stageId,resultJson,createdAt) VALUES (?,?,?)')
+          db.prepare('INSERT INTO live_mixcut_stage_results (stageId,resultJson,createdAt) VALUES (?,?,?)')
             .run(stage.id, JSON.stringify(result), new Date().toISOString());
           queueFormulaTimeline(db, claim.task.projectId, claim.task.batchId!, stage.selectionStageId, request);
           return { resultJson: result, progress: { phase: 'formula_narration_done', percent: 1,
@@ -281,7 +281,7 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
         } };
       }
       if (stage.kind === 'audio_mapping') {
-        const existing = db.prepare('SELECT resultJson FROM live_mixcut_formula_audio_mapping_results WHERE stageId=?').get(stage.id) as { resultJson: string } | undefined;
+        const existing = db.prepare('SELECT resultJson FROM live_mixcut_stage_results WHERE stageId=?').get(stage.id) as { resultJson: string } | undefined;
         if (existing) return { commit() {
           queueFormulaNarration(db, claim.task.projectId, claim.task.batchId!, stage.selectionStageId, request);
           queueFormulaTimeline(db, claim.task.projectId, claim.task.batchId!, stage.selectionStageId, request);
@@ -309,7 +309,7 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
         signal.throwIfAborted();
         return { commit() {
           for (const candidate of verified) recheckFormulaCandidate(db, claim.task.projectId, candidate);
-          db.prepare('INSERT INTO live_mixcut_formula_audio_mapping_results (stageId,resultJson,createdAt) VALUES (?,?,?)')
+          db.prepare('INSERT INTO live_mixcut_stage_results (stageId,resultJson,createdAt) VALUES (?,?,?)')
             .run(stage.id, JSON.stringify(result), new Date().toISOString());
           queueFormulaNarration(db, claim.task.projectId, claim.task.batchId!, stage.selectionStageId, request);
           queueFormulaTimeline(db, claim.task.projectId, claim.task.batchId!, stage.selectionStageId, request);
@@ -318,7 +318,7 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
         } };
       }
       if (stage.kind === 'source_speech') {
-        const existing = db.prepare('SELECT resultJson FROM live_mixcut_formula_speech_results WHERE stageId=?').get(stage.id) as { resultJson: string } | undefined;
+        const existing = db.prepare('SELECT resultJson FROM live_mixcut_stage_results WHERE stageId=?').get(stage.id) as { resultJson: string } | undefined;
         if (existing) return { commit() {
           if (isFormulaRulesV2(request.rulesVersion)) {
             queueFormulaV2Plan(db, claim.task.projectId, claim.task.batchId!, { id: stage.selectionStageId, planId: stage.planId }, request, output);
@@ -326,7 +326,7 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
           return { resultJson: JSON.parse(existing.resultJson) };
         } };
         const source = readFormulaSpeechStage(db, stage.id);
-        const row = db.prepare('SELECT resultJson FROM live_mixcut_formula_selection_results WHERE stageId=?').get(source.selectionStageId) as { resultJson: string } | undefined;
+        const row = db.prepare('SELECT resultJson FROM live_mixcut_stage_results WHERE stageId=?').get(source.selectionStageId) as { resultJson: string } | undefined;
         const selection: FormulaSelection | null = row ? JSON.parse(row.resultJson) : null;
         const candidate = selection?.slots.find(slot => slot.assetId === source.assetId)?.candidate;
         if (selection?.status !== 'selected' || !candidate || candidate.contentFingerprint !== source.contentFingerprint) {
@@ -392,7 +392,7 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
         return { commit() {
           if (isFormulaRulesV2(request.rulesVersion)) recheckFormulaCandidateCached(db, claim.task.projectId, verified);
           else recheckFormulaCandidate(db, claim.task.projectId, verified);
-          db.prepare('INSERT INTO live_mixcut_formula_speech_results (stageId,resultJson,createdAt) VALUES (?,?,?)')
+          db.prepare('INSERT INTO live_mixcut_stage_results (stageId,resultJson,createdAt) VALUES (?,?,?)')
             .run(stage.id, JSON.stringify(result), new Date().toISOString());
           if (isFormulaRulesV2(request.rulesVersion)) {
             queueFormulaV2Plan(db, claim.task.projectId, claim.task.batchId!, { id: stage.selectionStageId, planId: stage.planId }, request, output);
@@ -403,7 +403,7 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
                 : result.status === 'no_audio_stream' ? '原片没有音轨，等待配置这条成片的配音' : result.message } };
         } };
       }
-      const existing = db.prepare('SELECT resultJson FROM live_mixcut_formula_selection_results WHERE stageId=?').get(stage.id) as { resultJson: string } | undefined;
+      const existing = db.prepare('SELECT resultJson FROM live_mixcut_stage_results WHERE stageId=?').get(stage.id) as { resultJson: string } | undefined;
       if (existing) return { commit() {
         const result = JSON.parse(existing.resultJson) as FormulaSelection;
         if (isFormulaRulesV2(request.rulesVersion)) {
@@ -425,7 +425,7 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
       signal.throwIfAborted();
       return { commit() {
         for (const slot of result.slots) if (slot.candidate) recheckFormulaCandidateCached(db, claim.task.projectId, slot.candidate);
-        db.prepare('INSERT INTO live_mixcut_formula_selection_results (stageId,resultJson,createdAt) VALUES (?,?,?)')
+        db.prepare('INSERT INTO live_mixcut_stage_results (stageId,resultJson,createdAt) VALUES (?,?,?)')
           .run(stage.id, JSON.stringify(result), new Date().toISOString());
         queueFormulaV2Plan(db, claim.task.projectId, claim.task.batchId!, { id: stage.id, planId: stage.planId }, request, output);
         return { resultJson: result, progress: { phase: 'formula_select_done', percent: 1,
@@ -441,7 +441,7 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
     signal.throwIfAborted();
     return { commit() {
       recheckSelectionFiles(db, claim.task.projectId, result);
-      db.prepare('INSERT INTO live_mixcut_formula_selection_results (stageId,resultJson,createdAt) VALUES (?,?,?)')
+      db.prepare('INSERT INTO live_mixcut_stage_results (stageId,resultJson,createdAt) VALUES (?,?,?)')
         .run(stage.id, JSON.stringify(result), new Date().toISOString());
       queueFormulaSpeech(db, claim.task.projectId, claim.task.batchId!, { ...stage, kind: 'select' }, request, result);
       queueFormulaAudioMapping(db, claim.task.projectId, claim.task.batchId!, stage.id, request);

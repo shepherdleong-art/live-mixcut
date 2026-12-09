@@ -8,7 +8,7 @@ import ExcelJS from 'exceljs';
 
 // 内存里的数据库 + 假的视觉服务：不调用任何真实模型。
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'formula-analysis-'));
-process.env.CREATIVE_STUDIO_DATA_ROOT = root;
+process.env.LIVE_MIXCUT_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
 const db = new Database(path.join(root, 'workbench.db'));
 try {
@@ -38,7 +38,7 @@ try {
   seedLiveMixcutProjects(options, ['p']);
   assert.equal((await checkBatchProductionReadiness(options)).available, true);
   seedLiveMixcutProjects(options, []);
-  assert(readLiveMixcutAppliedVersions(db).includes(3), '画面分析表走追加迁移');
+  assert.deepEqual(readLiveMixcutAppliedVersions(db), [1], '画面分析表在唯一精简 v1 里');
 
   async function video(name: string, color: string, seconds = 3) {
     const file = path.join(root, name);

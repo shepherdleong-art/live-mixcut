@@ -6,10 +6,16 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 
 // 使用与工作台相同的 SQLite 日志模式，视觉服务由本地夹具控制。
+// 恢复窗口压到 50ms：验收要的是"限流后恢复"的行为，不是硬等 60 秒。
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'formula-analysis-pool-'));
-process.env.CREATIVE_STUDIO_DATA_ROOT = root;
+process.env.LIVE_MIXCUT_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
+delete process.env.CREATIVE_STUDIO_VOLC_ASR_API_KEY;
+delete process.env.FINAL_EDIT_ALIGNMENT_BASE_URL;
+delete process.env.FINAL_EDIT_ALIGNMENT_API_KEY;
+process.env.CREATIVE_STUDIO_ANALYSIS_RECOVERY_MS = '50';
 const db = new Database(path.join(root, 'workbench.db'));
+const { closeDb } = await import('../lib/db.ts');
 try {
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys=ON');
@@ -20,7 +26,11 @@ try {
   const { createBatchProduction } = await import('../lib/live-mixcut/versions.ts');
   const { registerManagedCopy } = await import('../lib/live-mixcut/media-catalog.ts');
   const { registerFormulaAssetBinding } = await import('../lib/live-mixcut/formula/material-bindings.ts');
-  const { readFormulaMaterialNotes, readFormulaMaterialProgress, organizeFormulaMaterialNotes, WorkGate } = await import('../lib/live-mixcut/formula/material-notes.ts');
+  const { readFormulaMaterialNotes, readFormulaMaterialProgress, organizeFormulaMaterialNotes } = await import('../lib/live-mixcut/formula/material-notes.ts');
+  const {
+    AdaptiveAnalysisLimiter, analysisLimiterFor, currentAnalysisConcurrency, resetAnalysisConcurrencyForTest,
+    isAnalysisThrottleError, isAnalysisTransientError, ANALYSIS_CONCURRENCY_DEFAULT_MAX,
+  } = await import('../lib/live-mixcut/formula/analysis-concurrency.ts');
   const { listFormulaMaterialAnalyses } = await import('../lib/live-mixcut/formula/material-analysis.ts');
   const { VIDEO_ACTION_ANALYSIS_METHOD: method } = await import('../lib/media-core/adapters/video-analysis.ts');
   const options = { db, ...schemaUpgradeRuntimePaths(root) };
@@ -28,21 +38,118 @@ try {
   seedLiveMixcutProjects(options, ['p']);
   assert.equal((await checkBatchProductionReadiness(options)).available, true);
 
-  // 排队超时必须移除 waiter；授予后再 abort 也要按已取得处理并配对释放。
-  const gate = new WorkGate(1);
-  assert.equal(await gate.acquire(new AbortController().signal), true);
-  const cancelled = new AbortController();
-  const cancelledWait = gate.acquire(cancelled.signal);
-  const granted = new AbortController();
-  const grantedWait = gate.acquire(granted.signal);
-  cancelled.abort();
-  assert.equal(await cancelledWait, false);
-  gate.release();
-  granted.abort();
-  assert.equal(await grantedWait, true, '已经授予的名额不因随后 abort 变成未授予');
-  gate.release();
-  assert.equal(await gate.acquire(new AbortController().signal), true, '取消的 waiter 不虚占后续名额');
-  gate.release();
+  // ---- 自适应限流器：起步/升速/减半/下限/抖动/恢复/中止（纯单元，无等待） ----
+  const clock = { now: 1_000 };
+  const signal = new AbortController().signal;
+  const limiter = new AdaptiveAnalysisLimiter({ initial: 4, max: 12, successStreak: 4, recoveryMs: 60_000,
+    throttleDedupeMs: 0, rateLimitDelaysMs: [1_000, 2_000], jitter: () => 1, now: () => clock.now });
+  assert.equal(limiter.limit, 4, '起步 4 路');
+  for (let index = 0; index < 3; index += 1) limiter.success();
+  assert.equal(limiter.limit, 4, '连续成功不满 4 次不升速');
+  limiter.success();
+  assert.equal(limiter.limit, 5, '连续 4 次成功后升一档');
+  for (let index = 0; index < 40; index += 1) limiter.success();
+  assert.equal(limiter.limit, 12, '升到配置上限为止');
+  limiter.throttle();
+  assert.equal(limiter.limit, 6, '限流减半');
+  limiter.throttle();
+  assert.equal(limiter.limit, 3);
+  limiter.throttle();
+  assert.equal(limiter.limit, 1);
+  limiter.throttle();
+  assert.equal(limiter.limit, 1, '减半下限是 1，不会归零');
+  clock.now += 60_001;
+  await limiter.acquire(signal);
+  assert.equal(limiter.limit, 2, '一个恢复窗口后翻倍');
+  limiter.release();
+  clock.now += 60_001;
+  await limiter.acquire(signal);
+  limiter.release();
+  assert.equal(limiter.limit, 4, '恢复到初始起步值为止');
+  clock.now += 60_001;
+  await limiter.acquire(signal);
+  limiter.release();
+  assert.equal(limiter.limit, 4, '没有新的降速不会越过初始值');
+
+  // 一波并发请求同时 429：同一降速窗口只减半一次，避免 4→2→1 连环压到底。
+  const dedupeClock = { now: 1_000 };
+  const deduped = new AdaptiveAnalysisLimiter({ initial: 4, max: 12, throttleDedupeMs: 5_000, now: () => dedupeClock.now });
+  deduped.throttle();
+  assert.equal(deduped.limit, 2);
+  dedupeClock.now += 30;
+  deduped.throttle();
+  assert.equal(deduped.limit, 2, '同一波 429 只减半一次');
+  dedupeClock.now += 5_001;
+  deduped.throttle();
+  assert.equal(deduped.limit, 1, '过了降速窗口才允许再减半');
+
+  const burst = new AdaptiveAnalysisLimiter({ initial: 4, max: 12, now: () => 0 });
+  for (let index = 0; index < 32; index++) burst.success();
+  burst.throttle();
+  assert.equal(burst.limit, 6);
+  await burst.acquire(signal);
+  burst.success();
+  burst.release();
+  burst.throttle();
+  assert.equal(burst.limit, 6, '高并发降速后夹着一次成功，同一波 429 仍只减半一次');
+
+  // 持续 429：每次到达间隔都小于去重窗口，但总时长跨过窗口后仍必须再次减半。
+  const slidingClock = { now: 10_000 };
+  const sliding = new AdaptiveAnalysisLimiter({ initial: 4, max: 4, throttleDedupeMs: 1_000,
+    now: () => slidingClock.now });
+  for (let at = 10_000; at <= 11_200; at += 100) {
+    slidingClock.now = at;
+    sliding.throttle();
+  }
+  assert.equal(sliding.limit, 1, '去重窗口不能被每次 429 重新计时，否则永远不再减半');
+
+  // 显式覆盖：同一供应商复用同一个实例，不分裂额度；覆盖只重置该实例的配置与自适应状态。
+  const overrideClock = { now: 1_000 };
+  const overrideConfig = { initial: 4, max: 12, throttleDedupeMs: 10_000, recoveryMs: 600_000,
+    now: () => overrideClock.now };
+  const firstShared = analysisLimiterFor('override-shared', overrideConfig);
+  firstShared.throttle();
+  assert.equal(firstShared.limit, 2);
+  const secondShared = analysisLimiterFor('override-shared', overrideConfig);
+  assert.equal(secondShared, firstShared, '传覆盖时不能重建 limiter');
+  assert.equal(secondShared.limit, 4, '覆盖会在同一个实例上重新初始化自适应状态');
+  assert.equal(currentAnalysisConcurrency('override-shared'), 4);
+  // 不传覆盖：只复用现有实例，保留降速后的额度。
+  analysisLimiterFor('keep-state', { ...overrideConfig, throttleDedupeMs: 0 }).throttle();
+  assert.equal(analysisLimiterFor('keep-state').limit, 2, '不传覆盖不得重置共享额度');
+
+  // 抖动退避：base × jitter，抖动夹在 [0.1, 2]，且不小于 50ms。
+  const jittered = new AdaptiveAnalysisLimiter({ rateLimitDelaysMs: [2_000, 10_000], jitter: () => 1.5 });
+  assert.equal(jittered.backoffMs(0), 3_000);
+  assert.equal(jittered.backoffMs(1), 15_000);
+  const slowJitter = new AdaptiveAnalysisLimiter({ rateLimitDelaysMs: [2_000], jitter: () => 0.01 });
+  assert.equal(slowJitter.backoffMs(0), 200, '抖动下限 0.1 × base');
+  const noDelay = new AdaptiveAnalysisLimiter({ rateLimitDelaysMs: [], jitter: () => 1 });
+  assert.equal(noDelay.backoffMs(0), 0, '没有配置退避就不等待');
+
+  // 中止：排队的 waiter 必须立刻清出，且不虚占名额。
+  const blocked = new AdaptiveAnalysisLimiter({ initial: 1, max: 1 });
+  const first = new AbortController();
+  const second = new AbortController();
+  await blocked.acquire(first.signal);
+  const waiting = blocked.acquire(second.signal);
+  second.abort(new Error('已停止'));
+  await assert.rejects(waiting, /已停止/);
+  assert.equal(blocked.activeCount, 1, '取消的 waiter 不占名额');
+  blocked.release();
+  await blocked.acquire(first.signal);
+  assert.equal(blocked.activeCount, 1);
+  blocked.release();
+  assert.equal(blocked.activeCount, 0);
+
+  // 限流判定：429、服务繁忙、超时都降速；5xx/网络中断只算瞬时，不降速。
+  assert.equal(isAnalysisThrottleError(new Error('请求失败（HTTP 429）')), true);
+  assert.equal(isAnalysisThrottleError(new Error('HTTP 429 rate limit exceeded')), true);
+  assert.equal(isAnalysisThrottleError(new Error('请求超时（120000ms）')), true, '超时也计入降速');
+  assert.equal(isAnalysisThrottleError(new Error('服务繁忙，请稍后再试')), true);
+  assert.equal(isAnalysisThrottleError(new Error('upstream 500 service unavailable')), false, '5xx 不降速');
+  assert.equal(isAnalysisTransientError(new Error('upstream 500 service unavailable')), true);
+  assert.equal(isAnalysisTransientError(new Error('socket hang up')), true);
 
   const template = path.join(root, 'template.mp4');
   await runFfmpeg(['-f', 'lavfi', '-i', 'color=blue:s=32x32:r=24:d=0.4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', template]);
@@ -69,7 +176,7 @@ try {
     coverFrameTimesUs: [], usableRanges: [{ startUs: 0, endUs: 400_000, qualityScore: 1 }],
     scenes: [{ startUs: 0, endUs: 400_000, description: summary, labels: [], qualityScore: 1 }], folders: [] });
 
-  // 最多 4 条在飞，且全部完成。
+  // 起步 4 路：8 条素材首轮正好 4 条在飞，之后按成功次数升速但不超过配置上限。
   const batchA = await seedBatch('并发八条', 8);
   const active = { current: 0, max: 0 };
   let releaseFirstWave!: () => void;
@@ -79,14 +186,16 @@ try {
     active.current += 1; active.max = Math.max(active.max, active.current);
     if (active.current === 4) releaseFirstWave();
     await firstWave;
-    await new Promise(resolve => setTimeout(resolve, 200));
+    await new Promise(resolve => setTimeout(resolve, 50));
     active.current -= 1;
     return analysis('并发画面');
   } };
   let notes = readFormulaMaterialNotes(db, 'p', batchA.batchId);
   notes = await organizeFormulaMaterialNotes(db, 'p', batchA.batchId, { expectedRevision: notes.revision }, eight);
   clearTimeout(releaseTimer);
-  assert.equal(active.max, 4, '画面分析最多 4 条在飞');
+  assert(active.max >= 4, '首轮至少 4 条在飞');
+  assert(active.max <= ANALYSIS_CONCURRENCY_DEFAULT_MAX, `在飞条数不超过配置上限，实际 ${active.max}`);
+  assert(currentAnalysisConcurrency('pool-vision') > 4, '连续成功后在线额度升过起步 4 路');
   assert.equal(notes.run?.state, 'completed');
   assert.deepEqual(notes.run?.progress.organize, { total: 8, done: 8, failed: 0 });
   assert.deepEqual(notes.run?.progress.video, { total: 8, done: 8, failed: 0 });
@@ -94,6 +203,7 @@ try {
   const progress = readFormulaMaterialProgress(db, 'p', batchA.batchId);
   assert.equal(progress.run?.state, 'completed');
   assert.deepEqual(progress.run?.progress, notes.run?.progress, '轻量进度和完整列表的计数一致');
+  assert.equal(progress.run?.concurrency, currentAnalysisConcurrency('pool-vision'), '进度里能看到当前自适应额度');
 
   // 一条失败只记这一条，其他条照常完成；继续只补缺口。
   const batchB = await seedBatch('一条失败', 4);
@@ -110,6 +220,7 @@ try {
   assert.equal(notesB.run?.errors.length, 1);
   assert.equal(notesB.run?.errors[0].stage, 'video');
   assert.match(notesB.run!.errors[0].message, /upstream 500/);
+  assert.equal(currentAnalysisConcurrency('broken-pool'), 4, '5xx 不触发降速');
   assert.equal(listFormulaMaterialAnalyses(db, 'p').size, 11, '八条加其余三条都按内容存下了分析');
   let retryCalls = 0;
   notesB = await organizeFormulaMaterialNotes(db, 'p', batchB.batchId, { expectedRevision: notesB.revision }, {
@@ -119,14 +230,21 @@ try {
   assert.equal(notesB.run?.state, 'completed');
   assert.equal(notesB.run?.succeeded, 4);
 
-  // 429 退避后并发降到 1；之后恢复。
-  const batchC = await seedBatch('限流六条', 6);
+  // 429：同一波 4 条一起 429 只减半一次（4→2），退避后重试成功，不再压到 1。
+  const batchC = await seedBatch('限流四条', 4);
   const attempts = new Map<string, number>();
   const retryActive = { current: 0, max: 0 };
+  const firstConcurrency: number[] = [];
+  const retryConcurrency: number[] = [];
   const limited = { id: 'limited-pool', name: '限流视觉', model: 'limited/1', analyze: async (input: { assetId: string }) => {
     const attempt = (attempts.get(input.assetId) ?? 0) + 1;
     attempts.set(input.assetId, attempt);
-    if (attempt > 1) { retryActive.current += 1; retryActive.max = Math.max(retryActive.max, retryActive.current); }
+    if (attempt > 1) {
+      retryConcurrency.push(currentAnalysisConcurrency('limited-pool'));
+      retryActive.current += 1; retryActive.max = Math.max(retryActive.max, retryActive.current);
+    } else {
+      firstConcurrency.push(currentAnalysisConcurrency('limited-pool'));
+    }
     try {
       await new Promise(resolve => setTimeout(resolve, 10));
       if (attempt === 1) throw new Error('HTTP 429 rate limit exceeded');
@@ -135,53 +253,93 @@ try {
   } };
   let notesC = readFormulaMaterialNotes(db, 'p', batchC.batchId);
   notesC = await organizeFormulaMaterialNotes(db, 'p', batchC.batchId,
-    { expectedRevision: notesC.revision, rateLimitDelaysMs: [10, 10, 10] }, limited);
+    { expectedRevision: notesC.revision, rateLimitDelaysMs: [10, 10, 10],
+      analysisConcurrency: { initial: 4, max: 12, throttleDedupeMs: 10_000, recoveryMs: 600_000 } }, limited);
   assert.equal(notesC.run?.state, 'completed', '429 退避后全部完成');
-  assert.equal(notesC.run?.succeeded, 6);
+  assert.equal(notesC.run?.succeeded, 4);
   assert([...attempts.values()].every(value => value === 2), '每条只重试一次');
-  assert.equal(retryActive.max, 1, '连续 429 后并发降到 1');
+  assert.equal(firstConcurrency[0], 4, '首个请求仍然走起步 4 路');
+  assert(retryConcurrency.length === 4 && retryConcurrency.every(value => value === 2),
+    `429 减半后重试按 2 路走，实际 ${retryConcurrency.join(',')}`);
+  assert.equal(retryActive.max, 2, '减半后同时只有 2 条重试在飞');
 
-  // 60 秒后开始恢复：等待第一个恢复窗口，验证并发从 1 回到 2。
-  const batchR = await seedBatch('限流恢复', 8);
-  const attemptsR = new Map<string, number>();
-  const recoveryActive = { current: 0, max: 0 };
-  let notifyLimitedR!: () => void;
-  let releaseRecoveryR!: () => void;
-  const limitedR = new Promise<void>(resolve => { notifyLimitedR = resolve; });
-  const recoveryReleaseR = new Promise<void>(resolve => { releaseRecoveryR = resolve; });
-  let recoveredR = false;
-  try {
-    const modelR = { id: 'recovery-pool', name: '恢复视觉', model: 'recovery/1', analyze: async (input: { assetId: string }) => {
-      const attempt = (attemptsR.get(input.assetId) ?? 0) + 1;
-      attemptsR.set(input.assetId, attempt);
-      if (input.assetId === batchR.assets[0].id && attempt === 1) {
-        notifyLimitedR();
-        throw new Error('HTTP 429 rate limit exceeded');
-      }
-      if (!recoveredR) { await recoveryReleaseR; return analysis('限流期间完成'); }
-      recoveryActive.current += 1;
-      recoveryActive.max = Math.max(recoveryActive.max, recoveryActive.current);
-      try { await new Promise(resolve => setTimeout(resolve, 10)); }
-      finally { recoveryActive.current -= 1; }
-      return analysis('恢复后完成');
-    } };
-    let notesR = readFormulaMaterialNotes(db, 'p', batchR.batchId);
-    const runningR = organizeFormulaMaterialNotes(db, 'p', batchR.batchId,
-      { expectedRevision: notesR.revision, rateLimitDelaysMs: [10, 10, 10] }, modelR);
-    await limitedR;
-    // 恢复定时器每 10 秒检查一次；跨越首个 60 秒窗口即可，不把边界抖动锁死成某一路数。
-    await new Promise(resolve => setTimeout(resolve, 70_500));
-    recoveredR = true;
-    releaseRecoveryR();
-    notesR = await runningR;
-    assert.equal(notesR.run?.state, 'completed');
-    assert.equal(notesR.run?.succeeded, 8);
-    assert(recoveryActive.max >= 2 && recoveryActive.max <= 4,
-      '首个恢复窗口后工作池从 1 路逐步恢复，且始终不超过总并发 4');
-  } finally {
-    recoveredR = true;
-    releaseRecoveryR();
-  }
+  // 恢复：一个恢复窗口后额度翻倍回到初始值。
+  const batchR = await seedBatch('限流恢复', 1);
+  const seenRecovery: number[] = [];
+  const modelR = { id: 'recovery-pool', name: '恢复视觉', model: 'recovery/1', analyze: async () => {
+    seenRecovery.push(currentAnalysisConcurrency('recovery-pool'));
+    if (seenRecovery.length === 1) throw new Error('HTTP 429 rate limit exceeded');
+    return analysis('恢复后完成');
+  } };
+  let notesR = readFormulaMaterialNotes(db, 'p', batchR.batchId);
+  notesR = await organizeFormulaMaterialNotes(db, 'p', batchR.batchId,
+    { expectedRevision: notesR.revision, rateLimitDelaysMs: [200], analysisConcurrency: { initial: 4, max: 12 } }, modelR);
+  assert.equal(notesR.run?.state, 'completed');
+  assert.equal(notesR.run?.succeeded, 1);
+  assert.equal(seenRecovery[0], 4);
+  assert.equal(seenRecovery[1], 4, '退避等待跨过恢复窗口后额度翻倍回到初始值');
+
+  // 跨任务共享额度：同一供应商第二次运行沿用第一次降速后的额度。
+  const batchS1 = await seedBatch('共享额度一', 2);
+  let sharedThrottled = false;
+  const sharedFirst = { id: 'shared-quota', name: '共享视觉', model: 'shared/1', analyze: async (input: { assetId: string }) => {
+    if (input.assetId === batchS1.assets[0].id && !sharedThrottled) {
+      sharedThrottled = true;
+      throw new Error('HTTP 429 rate limit exceeded');
+    }
+    return analysis('共享额度');
+  } };
+  let notesS1 = readFormulaMaterialNotes(db, 'p', batchS1.batchId);
+  // 恢复窗口拉长到 10 分钟：这里要验"跨任务共享降速"，不是"恢复"。
+  notesS1 = await organizeFormulaMaterialNotes(db, 'p', batchS1.batchId,
+    { expectedRevision: notesS1.revision, rateLimitDelaysMs: [5, 5, 5],
+      analysisConcurrency: { initial: 4, max: 12, throttleDedupeMs: 10_000, recoveryMs: 600_000 } }, sharedFirst);
+  assert.equal(notesS1.run?.succeeded, 2);
+  assert.equal(currentAnalysisConcurrency('shared-quota'), 2, '第一次任务被限流后额度减半');
+  const batchS2 = await seedBatch('共享额度二', 1);
+  let sharedSeen = 0;
+  const sharedSecond = { id: 'shared-quota', name: '共享视觉', model: 'shared/1', analyze: async () => {
+    sharedSeen = currentAnalysisConcurrency('shared-quota');
+    return analysis('共享额度');
+  } };
+  let notesS2 = readFormulaMaterialNotes(db, 'p', batchS2.batchId);
+  notesS2 = await organizeFormulaMaterialNotes(db, 'p', batchS2.batchId, { expectedRevision: notesS2.revision }, sharedSecond);
+  assert.equal(notesS2.run?.succeeded, 1);
+  assert.equal(sharedSeen, 2, '同一供应商的第二个任务沿用降速后的额度');
+  assert.equal(analysisLimiterFor('shared-quota').limit, currentAnalysisConcurrency('shared-quota'));
+
+  // 重启恢复：清空进程内状态后回到初始 4 路。
+  resetAnalysisConcurrencyForTest();
+  assert.equal(currentAnalysisConcurrency('shared-quota'), 4, '重启后不保留上一轮降速状态');
+
+  // 停止：abort 后排队 waiter 全部释放，不再发请求，运行标记为 cancelled。
+  const batchE4 = await seedBatch('停止分析', 6);
+  const stopActive = { current: 0, max: 0, calls: 0 };
+  let notifyStarted!: () => void;
+  const startedOnce = new Promise<void>(resolve => { notifyStarted = resolve; });
+  const stopper = { id: 'stop-pool', name: '停止视觉', model: 'stop/1',
+    analyze: async (input: { signal: AbortSignal }): Promise<never> => {
+    stopActive.calls += 1;
+    stopActive.current += 1;
+    stopActive.max = Math.max(stopActive.max, stopActive.current);
+    if (stopActive.current >= 4) notifyStarted();
+    try {
+      await new Promise<never>((_resolve, reject) => {
+        input.signal.addEventListener('abort', () => reject(input.signal.reason), { once: true });
+      });
+    } finally { stopActive.current -= 1; }
+    throw new Error('停止后不应再返回画面分析');
+  } };
+  const stopController = new AbortController();
+  let notesStop = readFormulaMaterialNotes(db, 'p', batchE4.batchId);
+  const stopping = organizeFormulaMaterialNotes(db, 'p', batchE4.batchId,
+    { expectedRevision: notesStop.revision, signal: stopController.signal }, stopper);
+  await startedOnce;
+  stopController.abort(new Error('用户停止'));
+  notesStop = await stopping;
+  assert.equal(notesStop.run?.state, 'cancelled');
+  assert.equal(stopActive.calls, 4, '停止后不再发出新的模型请求');
+  assert.equal(analysisLimiterFor('stop-pool').activeCount, 0, '停止后没有残留占位的上游调用');
 
   // 单条超时只影响这一条，不再有整轮总超时。
   const batchD = await seedBatch('单条超时', 2);
@@ -276,7 +434,7 @@ try {
     (fs as unknown as { createReadStream: typeof fs.createReadStream }).createReadStream = originalCreateReadStream;
   }
 
-  // 300 条：跑得完、计数正确、最多 4 条在飞。
+  // 300 条：跑得完、计数正确、并发不超过配置上限。
   const batchE = await seedBatch('三百条', 300);
   const manyActive = { current: 0, max: 0 };
   const many = { id: 'many-pool', name: '批量视觉', model: 'many/1', analyze: async () => {
@@ -292,10 +450,12 @@ try {
   assert.equal(notesE.run?.state, 'completed');
   assert.equal(notesE.run?.succeeded, 300);
   assert.deepEqual(notesE.run?.progress.video, { total: 300, done: 300, failed: 0 });
-  assert(manyActive.max >= 2 && manyActive.max <= 4, '批量持续并发且最多 4 条在飞；核验耗时不必恰好重叠四条模型调用');
+  assert(manyActive.max >= 4 && manyActive.max <= ANALYSIS_CONCURRENCY_DEFAULT_MAX,
+    `批量持续并发且不超过配置上限，实际 ${manyActive.max}`);
   assert(elapsed < 120_000, `300 条应在合理时间内跑完，实际 ${elapsed}ms`);
-  console.log(`formula-analysis-pool: 4 路并发、失败隔离、429 降速、单条超时与 300 条通过（${elapsed}ms）`);
+  console.log(`formula-analysis-pool: 自适应升降速、限流恢复、停止与 300 条通过（${elapsed}ms，峰值 ${manyActive.max} 路）`);
 } finally {
+  closeDb();
   db.close();
   fs.rmSync(root, { recursive: true, force: true });
 }

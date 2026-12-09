@@ -704,12 +704,12 @@ export function getBatchOutputArrangementView(
              assets.contentFingerprint,
              assets.mediaJson,
              analysis.analysisJson,
-             '{"lutId":null}' AS colorJson,
+             json_extract(?, '$.colorSnapshot') AS colorJson,
              0 AS excluded
       FROM live_mixcut_assets assets
       LEFT JOIN live_mixcut_asset_analysis analysis ON analysis.id = assets.currentAnalysisId
       WHERE assets.projectId = ? AND assets.id IN (${[...extraAssetIds].map(() => '?').join(',')})
-    `).all(projectId, ...extraAssetIds) as FrozenPoolAssetRow[];
+    `).all(lineage.defaultsJson, projectId, ...extraAssetIds) as FrozenPoolAssetRow[];
     poolRows.push(...extraRows);
   }
 

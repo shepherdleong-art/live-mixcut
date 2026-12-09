@@ -340,14 +340,12 @@ export function addAssetToPool(
       outputContract: 'sdr-v1',
     };
     if (colorSnapshot.lutId !== null) {
+      // LUT 是应用级资产（不再从属于任务），新任务可以直接选用旧库迁入的自定义 LUT。
       const lut = db.prepare(`
-        SELECT projectId, status, contentFingerprint FROM live_mixcut_luts WHERE id = ?
-      `).get(colorSnapshot.lutId) as { projectId: string; status: 'active' | 'archived'; contentFingerprint: string } | undefined;
+        SELECT status, contentFingerprint FROM live_mixcut_lut_catalog WHERE id = ?
+      `).get(colorSnapshot.lutId) as { status: 'active' | 'archived'; contentFingerprint: string } | undefined;
       if (!lut) {
         throw new Error('LUT 不存在');
-      }
-      if (lut.projectId !== owner.projectId) {
-        throw new Error('LUT 不属于该批次所在项目');
       }
       if (lut.status !== 'active') {
         throw new Error('归档的 LUT 不能进入新的批次选择');

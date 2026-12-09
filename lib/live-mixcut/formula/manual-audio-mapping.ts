@@ -133,7 +133,7 @@ export async function saveFormulaManualAudio(db: Database.Database, projectId: s
     const next = reselectFormulaOutput(db, projectId, batchId, planId, { ...values, requestKey,
       overrides: selection.slots.map(slot => ({ slotId: slot.slotId, assetId: slot.assetId!, sourceLogicalCode: slot.sourceLogicalCode ?? slot.logicalCode })) });
     const createdAt = new Date().toISOString();
-    db.prepare('INSERT INTO live_mixcut_formula_selection_results (stageId,resultJson,createdAt) VALUES (?,?,?)')
+    db.prepare('INSERT INTO live_mixcut_stage_results (stageId,resultJson,createdAt) VALUES (?,?,?)')
       .run(next.current.id, JSON.stringify(selection), createdAt);
     db.prepare('INSERT INTO live_mixcut_formula_manual_audio_inputs (stageId,baseMappingStageId,inputJson,createdAt) VALUES (?,?,?,?)')
       .run(next.current.id, values.expectedMappingStageId, inputJson, createdAt);

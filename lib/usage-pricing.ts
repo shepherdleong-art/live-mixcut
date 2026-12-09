@@ -30,6 +30,7 @@ export type CoreUsageModelKey =
   | 'company-nano-banana-3-1'
   | 'company-kling-2-5'
   | 'company-seedance-2-0'
+  | 'company-deepseek-v4-flash-openai'
   | 'doubao-seed-tts-2';
 
 export type CoreUsagePriceComponentKey =
@@ -175,6 +176,9 @@ export const BILLING_MODEL_PRICES = [
   { key: 'company-kling-2-5', id: 'company-kling-2-5', model: 'kling-2.5', category: 'video', micros: 1_510_000 },
   { key: 'company-seedance-2-0', id: 'company-seedance-2-0', model: 'doubao-seedance-2-0-260128', category: 'video', micros: 2_520_000 },
   { key: 'company-gpt-5-6-luna', id: 'gpt', model: 'GPT-5-6-Luna-Standard', category: 'llm_text', micros: 20_000 },
+  // 公司网关第二个视觉模型：与 Luna 同为本机网关按次计价（llm_text / request）。
+  // 账单均价确认后按实际值调整；没有该条目时这家模型的调用完全不进用量账本。
+  { key: 'company-deepseek-v4-flash-openai', id: 'deepseek', model: 'DeepSeek-V4-1-Flash-OpenAi', category: 'llm_text', micros: 20_000 },
 ] as const;
 
 function createPlan(

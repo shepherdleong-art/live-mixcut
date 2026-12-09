@@ -15,9 +15,10 @@ delete process.env.FINAL_EDIT_ALIGNMENT_API_KEY;
 delete process.env.FINAL_EDIT_ALIGNMENT_MODEL;
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'formula-material-speech-'));
-process.env.CREATIVE_STUDIO_DATA_ROOT = root;
+process.env.LIVE_MIXCUT_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
 const db = new Database(path.join(root, 'live-mixcut.db'));
+const { closeDb } = await import('../lib/db.ts');
 const originalFetch = globalThis.fetch;
 try {
   db.pragma('foreign_keys=ON');
@@ -29,6 +30,7 @@ try {
   const { registerManagedCopy } = await import('../lib/live-mixcut/media-catalog.ts');
   const { registerFormulaAssetBinding } = await import('../lib/live-mixcut/formula/material-bindings.ts');
   const { readFormulaMaterialNotes, organizeFormulaMaterialNotes } = await import('../lib/live-mixcut/formula/material-notes.ts');
+  const { currentAnalysisConcurrency, speechAnalysisProviderKey } = await import('../lib/live-mixcut/formula/analysis-concurrency.ts');
   const { readFormulaMaterialView } = await import('../lib/live-mixcut/formula/material-view.ts');
   const { createFormulaImportSession, confirmFormulaImportSession } = await import('../lib/live-mixcut/formula/import-store.ts');
   const { saveFormulaSettings } = await import('../lib/live-mixcut/formula/settings-store.ts');
@@ -78,28 +80,33 @@ try {
       : ['-f', 'lavfi', '-i', `color=${color}:s=48x48:r=24:d=${seconds}`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', file]);
     return registerManagedCopy(db, 'p', { sourcePath: file });
   }
-  const vision = (active: { current: number; max: number }) => ({ id: 'speech-pool-vision', name: '画面', model: 'pool/1',
+  const vision = (active: { current: number; max: number }, wait = () => new Promise<void>(resolve => setTimeout(resolve, 500))) => ({
+    id: 'speech-pool-vision', name: '画面', model: 'pool/1',
     analyze: async () => {
       active.current += 1; active.max = Math.max(active.max, active.current);
-      await new Promise(resolve => setTimeout(resolve, 500));
+      await wait();
       active.current -= 1;
       return { method, durationUs: 3_000_000, summary: '画面', sellingPoints: [], semanticTags: [], qualityIssues: [],
         coverFrameTimesUs: [], usableRanges: [{ startUs: 0, endUs: 3_000_000, qualityScore: 1 }],
         scenes: [{ startUs: 0, endUs: 3_000_000, description: '画面', labels: [], qualityScore: 1 }], folders: [] };
     } });
 
-  // 画面与口播共用 4 路工作池，合计不超过 4。
+  // 等首轮四路同时到达，避免用固定 HTTP 延迟跟本机音轨解码速度赛跑。
   const batchA = createBatchProduction(db, 'p', '混合并发', undefined, { planningMode: 'formula' });
   const combo = { current: 0, max: 0 };
-  const asrDelay = 500;
-  const originalFetchStub = globalThis.fetch;
-  globalThis.fetch = async (input) => {
-    combo.current += 1; combo.max = Math.max(combo.max, combo.current);
-    await new Promise(resolve => setTimeout(resolve, asrDelay));
-    combo.current -= 1;
-    return originalFetchStub(input);
+  const firstWave = Promise.withResolvers<void>();
+  const waitForFirstWave = () => {
+    if (combo.current === 4) firstWave.resolve();
+    return firstWave.promise;
   };
-  const visionA = vision(combo);
+  const originalFetchStub = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    combo.current += 1; combo.max = Math.max(combo.max, combo.current);
+    await waitForFirstWave();
+    combo.current -= 1;
+    return originalFetchStub(input, init);
+  };
+  const visionA = vision(combo, waitForFirstWave);
   const voA1 = await video('VO1_口播', true);
   const voA2 = await video('VO3_口播', true);
   const nonA1 = await video('G1_画面', true);
@@ -110,8 +117,13 @@ try {
   registerFormulaAssetBinding(db, 'p', batchA, { assetId: nonA2, sourcePath: '素材/G2_画面.mp4' });
   let notes = readFormulaMaterialNotes(db, 'p', batchA);
   assert.deepEqual(notes.speechService, { configured: true, name: '火山 Flash ASR' });
-  notes = await organizeFormulaMaterialNotes(db, 'p', batchA, { expectedRevision: notes.revision }, visionA);
-  globalThis.fetch = originalFetchStub;
+  const firstWaveTimeout = setTimeout(firstWave.resolve, 15_000);
+  try {
+    notes = await organizeFormulaMaterialNotes(db, 'p', batchA, { expectedRevision: notes.revision }, visionA);
+  } finally {
+    clearTimeout(firstWaveTimeout);
+    globalThis.fetch = originalFetchStub;
+  }
   assert.equal(combo.max, 4, '画面和口播合计最多 4 条在飞');
   assert.equal(asrCalls, 4, '所有素材都检查原声和画外拍摄口令');
   assert.deepEqual(notes.run?.progress.speech, { total: 4, done: 4, failed: 0, noSpeech: 0, noAudio: 0, unconfigured: 0 });
@@ -290,19 +302,23 @@ try {
   assert.equal(notesK.run?.providers.vision?.id, 'speech-pool-vision');
   assert.equal(readFormulaSourceSpeechCache(db, 'p', notesK.items[0].source.contentFingerprint, identityJson)?.status, 'transcribed');
 
-  // 多段口播第一次限流、第二次成功：每段两次，重试阶段最多一路。
+  // 两个视觉模型同时跑各自的批次，原声服务对两个批次共享一次降速。
   const batchL = createBatchProduction(db, 'p', '口播降速', undefined, { planningMode: 'formula' });
+  const batchM = createBatchProduction(db, 'p', '另一画面模型', undefined, { planningMode: 'formula' });
+  const speechKey = speechAnalysisProviderKey(captureFormulaSpeechService().identity.endpointHash);
   for (let index = 0; index < 4; index += 1) {
     const asset = await video(`VO1${index}_降速`, true, 3, 500 + index * 10);
-    registerFormulaAssetBinding(db, 'p', batchL, { assetId: asset, sourcePath: `素材/VO1${index}_降速.mp4` });
+    registerFormulaAssetBinding(db, 'p', index < 2 ? batchL : batchM, { assetId: asset, sourcePath: `素材/VO1${index}_降速.mp4` });
   }
   asr429BeforeSuccess = 1;
   asrAttempts.clear();
   const retryActiveL = { current: 0, max: 0 };
+  const retryConcurrencyL: number[] = [];
   const baseFetchL = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
     const attempt = (asrAttempts.get(asrKey(init)) ?? 0) + 1;
     if (attempt > 1) {
+      retryConcurrencyL.push(currentAnalysisConcurrency(speechKey));
       retryActiveL.current += 1;
       retryActiveL.max = Math.max(retryActiveL.max, retryActiveL.current);
       try {
@@ -314,23 +330,35 @@ try {
     return baseFetchL(input, init);
   };
   const callsBeforeL = asrCalls;
-  let notesL = readFormulaMaterialNotes(db, 'p', batchL);
-  notesL = await organizeFormulaMaterialNotes(db, 'p', batchL,
-    { expectedRevision: notesL.revision, rateLimitDelaysMs: [1, 1, 1] }, vision({ current: 0, max: 0 }));
+  const [notesL, notesM] = await Promise.all([
+    organizeFormulaMaterialNotes(db, 'p', batchL, {
+      expectedRevision: readFormulaMaterialNotes(db, 'p', batchL).revision, rateLimitDelaysMs: [1, 1, 1],
+      analysisConcurrency: { initial: 4, max: 4, successStreak: 64, throttleDedupeMs: 10_000, recoveryMs: 600_000 },
+    }, vision({ current: 0, max: 0 })),
+    organizeFormulaMaterialNotes(db, 'p', batchM, { expectedRevision: readFormulaMaterialNotes(db, 'p', batchM).revision },
+      { ...vision({ current: 0, max: 0 }), id: 'other-vision' }),
+  ]);
   globalThis.fetch = baseFetchL;
   assert.equal(asrCalls, callsBeforeL + 8, '四段口播每段恰好两次请求');
   assert([...asrAttempts.values()].every(value => value === 2));
-  assert.equal(retryActiveL.max, 1, '429 后口播重试最多一路在飞');
+  // 4 条一起 429 只减半一次：4→2，不再像旧实现那样直接压到 1 路。
+  assert.equal(retryConcurrencyL.length, 4);
+  assert(retryConcurrencyL.every(value => value === 2), `429 后重试额度应为 2，实际 ${retryConcurrencyL.join(',')}`);
+  assert(retryActiveL.max <= 2, '重试不超过减半后的 2 路');
   assert.equal(notesL.run?.state, 'completed');
+  assert.equal(notesM.run?.state, 'completed');
+  assert.equal(currentAnalysisConcurrency('speech-pool-vision'), 4);
+  assert.equal(currentAnalysisConcurrency('other-vision'), 4);
   const callsBeforeCachedL = asrCalls;
-  notesL = await organizeFormulaMaterialNotes(db, 'p', batchL,
+  await organizeFormulaMaterialNotes(db, 'p', batchL,
     { expectedRevision: notesL.revision }, vision({ current: 0, max: 0 }));
   assert.equal(asrCalls, callsBeforeCachedL, '已缓存口播不重复识别');
   asr429BeforeSuccess = null;
 
-  console.log('formula-material-speech: 4 路共用池、0.2 秒区间、缓存复用、台词重洗、服务变更、四种状态、生成前检查与 429 降速通过');
+  console.log('formula-material-speech: 跨批次原声额度、0.2 秒区间、缓存复用、台词重洗、服务变更、四种状态、生成前检查与 429 降速通过');
 } finally {
   globalThis.fetch = originalFetch;
+  closeDb();
   db.close();
   fs.rmSync(root, { recursive: true, force: true });
 }

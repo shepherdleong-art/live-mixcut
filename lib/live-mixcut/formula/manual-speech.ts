@@ -54,7 +54,7 @@ export function readFormulaManualSpeech(db: Database.Database, projectId: string
   const output = planId ? db.prepare(`SELECT o.scriptNumber,o.copyIndex FROM live_mixcut_formula_generation_outputs o
     JOIN live_mixcut_formula_generation_requests r ON r.id=o.requestId WHERE o.planId=? AND r.projectId=? AND r.batchId=?`)
     .get(planId, projectId, batchId) as { scriptNumber: string; copyIndex: number } : null;
-  const selected = speech ? db.prepare('SELECT resultJson FROM live_mixcut_formula_selection_results WHERE stageId=?')
+  const selected = speech ? db.prepare('SELECT resultJson FROM live_mixcut_stage_results WHERE stageId=?')
     .get(speech.selectionStageId) as { resultJson: string } | undefined : undefined;
   const selection: FormulaSelection | null = selected ? JSON.parse(selected.resultJson) : null;
   const index = getFormulaMaterialIndex(db, projectId, batchId);
@@ -82,7 +82,7 @@ export function readFormulaManualSpeech(db: Database.Database, projectId: string
         ?? (source?.result?.status === 'transcribed' ? '原声识别已完成，可试听核对。'
           : source?.result?.status === 'no_audio_stream' ? '原片没有音轨。'
             : source?.result?.status === 'no_speech' ? '已记录为没有人声。' : '原声检查尚未完成。');
-      const recognized = db.prepare(`SELECT x.resultJson FROM live_mixcut_formula_speech_results x
+      const recognized = db.prepare(`SELECT x.resultJson FROM live_mixcut_stage_results x
         JOIN live_mixcut_formula_speech_stages s ON s.id=x.stageId JOIN live_mixcut_formula_stages t ON t.id=s.selectionStageId
         JOIN live_mixcut_formula_generation_requests r ON r.id=t.requestId
         JOIN live_mixcut_productions b ON b.id=r.batchId AND b.currentVersionId=r.batchVersionId

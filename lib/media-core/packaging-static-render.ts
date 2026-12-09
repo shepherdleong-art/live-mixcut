@@ -8,7 +8,7 @@ import sharp from 'sharp';
 import { dataRoot } from '../data-root.ts';
 import { processLifecycle } from '../process-lifecycle.ts';
 import {
-  buildTimelineVars, resolvePackagingDir, resolvePackagingTemplateDir,
+  buildTimelineVars, packagingBrowserExecutable, resolvePackagingDir, resolvePackagingTemplateDir,
 } from './packaging-runtime.ts';
 import {
   buildPackagingVars, type FinalEditPackagingConfig,
@@ -101,9 +101,7 @@ function hashFile(file: string): string {
 }
 
 function chromeExecutable(): string {
-  if (process.env.HYPERFRAMES_BROWSER_PATH) return process.env.HYPERFRAMES_BROWSER_PATH;
-  const name = process.platform === 'win32' ? 'chrome-headless-shell.exe' : 'chrome-headless-shell';
-  return path.join(resolvePackagingDir(), 'runtime', 'chrome-headless-shell', name);
+  return packagingBrowserExecutable(resolvePackagingDir());
 }
 
 async function launchBrowser(): Promise<StaticBrowser> {

@@ -1,0 +1,79 @@
+{
+  "schema": "t03-freeze-summary/1",
+  "frozenAt": "2026-12-08T12:11:47.334Z",
+  "directory": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t03\\docs\\verification\\t03-dual-model-benchmark\\frozen",
+  "workingCopy": "I:\\t03-runs\\artifacts\\frozen",
+  "artifacts": [
+    {
+      "file": "asr-cache.json",
+      "sha256": "05ebd9958d3f5feb5010736defd22f3d25be478c3cdcc3598585fbccb63e7e6d",
+      "bytes": 35616
+    },
+    {
+      "file": "detail-pages.json",
+      "sha256": "e50a4fb95433aa947a8d2e0cc2f515f534373e780d38015bf6a36e8a44f12dc3",
+      "bytes": 38437
+    },
+    {
+      "file": "human-annotations.json",
+      "sha256": "bd25566b1e180ddcd36add6ba8e9b9b42acb6ef573fbd1f66fd95a96a36934cf",
+      "bytes": 4844
+    },
+    {
+      "file": "method-versions.json",
+      "sha256": "6c99ad515405b6d09eb9e660ef75252a69d38facfcb9811e8ddb02282f09996a",
+      "bytes": 1065
+    },
+    {
+      "file": "pre-registration.json",
+      "sha256": "750614462f466973e6dc2562cb326d271cd1563b3ca649940c895ab307ec94e1",
+      "bytes": 8395
+    },
+    {
+      "file": "references.frozen.json",
+      "sha256": "7b5295c97885f3ad5be5ee663b72f594f2b0d623ebfa8c434ed8b1591d16a552",
+      "bytes": 9686
+    },
+    {
+      "file": "samples.frozen.json",
+      "sha256": "4cae08d3d2d0fb3277e2e666e3ee766ae3a2e2e35837bb1f34bac8a0e29bbec0",
+      "bytes": 16612
+    },
+    {
+      "file": "selling-point-acceptance.json",
+      "sha256": "98a1391ab805d933ab395114226a84f02a8ce848457f7e282cfad41e4c81e0f3",
+      "bytes": 6965
+    },
+    {
+      "file": "usage-reference.recovered.json",
+      "sha256": "395b2eb375b88132b98bafe9a4b3481d4f3f7f5769357b58025b5b27108a13ba",
+      "bytes": 3661
+    }
+  ],
+  "counts": {
+    "samples": 24,
+    "humanRanges": 23,
+    "undetermined": [
+      "G10"
+    ],
+    "usageScoredSamples": 22,
+    "speechReferences": 24,
+    "asrCacheRows": 24,
+    "asrCacheMissing": [],
+    "detailPages": 2,
+    "sellingPoints": 21,
+    "sellingPointLibraryHash": "8a4daa7c70e23b568b941c8634aa685aae874976a91aad3d063d6e5878bf2785",
+    "reshootPoints": 14,
+    "pointsWithAcceptableFootage": 10,
+    "asrWarmupCalls": 6,
+    "asrWarmupSamples": [
+      "G05",
+      "G06",
+      "G07",
+      "G08",
+      "G09",
+      "G10"
+    ]
+  },
+  "salesPointAcceptanceHash": "04ade0c1aa96eaefceccfce6bb537b6a9112c8fe4751bedc21170bca74acd2da"
+}

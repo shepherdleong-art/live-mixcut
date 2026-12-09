@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import {
-  resolveFfprobePath, spawnMediaProcess,
+  isQuarterTurnDisplayMatrix, resolveFfprobePath, spawnMediaProcess,
 } from '../../ffmpeg.ts';
 import type { LunaPreparedFrame } from './sampling.ts';
 
@@ -51,6 +51,8 @@ interface ProbeStream {
   time_base?: string;
   width?: number;
   height?: number;
+  tags?: { rotate?: string };
+  side_data_list?: Array<{ side_data_type?: string; rotation?: number | string; displaymatrix?: string }>;
 }
 
 interface ProbeFrame {
@@ -193,7 +195,7 @@ async function readStreamProbeJson(filePath: string, signal?: AbortSignal,
     '-show_streams',
     ...(includePackets ? ['-show_packets'] : []),
     '-show_entries',
-    `stream=start_time,duration,nb_frames,avg_frame_rate,r_frame_rate,time_base,width,height:format=duration${includePackets ? ':packet=pts_time,duration_time' : ''}`,
+    `stream=start_time,duration,nb_frames,avg_frame_rate,r_frame_rate,time_base,width,height:stream_side_data=side_data_type,rotation,displaymatrix:stream_tags=rotate:format=duration${includePackets ? ':packet=pts_time,duration_time' : ''}`,
     '-of', 'json',
     filePath,
   ];
@@ -259,6 +261,25 @@ export interface LunaVideoStreamTiming {
   timeBase: string | null;
   width: number;
   height: number;
+  /**
+   * 显示方向：能独立还原的直角旋转。ffmpeg 软解会自动按 display matrix 旋转，
+   * 但把帧留在显存的硬件解码不会；硬件路径要自己补这一下。
+   * 镜像或矩阵无法确认时是 null（此时只能软解，不能猜方向）。
+   */
+  rotation: 0 | 90 | 180 | 270 | null;
+}
+
+/** display matrix 只有纯直角旋转块时才可单用角度还原；镜像也会报同一个角度。 */
+function streamRotation(stream: ProbeStream): 0 | 90 | 180 | 270 | null {
+  const matrix = stream.side_data_list?.find(item =>
+    item.side_data_type === 'Display Matrix' || item.rotation !== undefined);
+  const raw = matrix?.rotation ?? stream.tags?.rotate;
+  const degrees = raw === undefined || raw === null || raw === '' ? NaN : Number(raw);
+  if (!Number.isFinite(degrees)) return 0;
+  const normalized = ((Math.round(degrees) % 360) + 360) % 360;
+  if (normalized !== 0 && normalized !== 90 && normalized !== 180 && normalized !== 270) return null;
+  const quarterTurn = !matrix || isQuarterTurnDisplayMatrix(matrix.displaymatrix);
+  return quarterTurn ? normalized : null;
 }
 
 /** Probe only the first video stream; never let a longer audio track extend the usable end. */
@@ -313,6 +334,7 @@ export async function probeLunaVideoStreamTiming(input: {
     timeBase: stream.time_base?.trim() || null,
     width: Number(stream.width) || 0,
     height: Number(stream.height) || 0,
+    rotation: streamRotation(stream),
   };
 }
 

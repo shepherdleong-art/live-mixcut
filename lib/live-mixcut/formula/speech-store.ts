@@ -64,7 +64,7 @@ export function readFormulaSpeechStage(db: Database.Database, id: string): Formu
 /** 只复用同项目、同内容、同处理/服务输入的成功依据；使用方仍须核验当前原片。 */
 export function findReusableFormulaSpeech(db: Database.Database, projectId: string, source: FormulaSpeechStage): FormulaSourceSpeech | null {
   const saved = db.prepare(`SELECT s.id,x.resultJson FROM live_mixcut_formula_speech_stages s
-    JOIN live_mixcut_formula_speech_results x ON x.stageId=s.id
+    JOIN live_mixcut_stage_results x ON x.stageId=s.id
     JOIN live_mixcut_formula_stages selection ON selection.id=s.selectionStageId
     JOIN live_mixcut_formula_generation_requests r ON r.id=selection.requestId
     WHERE r.projectId=? AND s.assetId=? AND s.contentFingerprint=? AND s.inputJson=? AND s.id<>?
@@ -84,13 +84,13 @@ export function readFormulaSpeech(db: Database.Database, projectId: string, batc
   const owner = db.prepare(`SELECT r.inputJson FROM live_mixcut_formula_generation_outputs o JOIN live_mixcut_formula_generation_requests r ON r.id=o.requestId
     WHERE o.planId=? AND r.projectId=? AND r.batchId=?`).get(planId, projectId, batchId) as { inputJson: string } | undefined;
   if (!owner) throw new BatchDomainError('not_found', '这条公式制作记录不存在');
-  const selected = db.prepare(`SELECT s.id,x.resultJson FROM live_mixcut_formula_stages s LEFT JOIN live_mixcut_formula_selection_results x ON x.stageId=s.id
+  const selected = db.prepare(`SELECT s.id,x.resultJson FROM live_mixcut_formula_stages s LEFT JOIN live_mixcut_stage_results x ON x.stageId=s.id
     WHERE s.planId=? AND s.kind='select' ${selectionStageId ? 'AND s.id=?' : ''} ORDER BY s.revision DESC LIMIT 1`)
     .get(...(selectionStageId ? [planId, selectionStageId] : [planId])) as { id: string; resultJson: string | null } | undefined;
   if (!selected) throw new BatchDomainError('not_found', '这次选片修订不存在');
   const selection: FormulaSelection | null = selected.resultJson ? JSON.parse(selected.resultJson) : null;
   const rows = db.prepare(`SELECT s.id,s.assetId,s.revision,x.resultJson,t.status,a.errorMessage FROM live_mixcut_formula_speech_stages s
-    LEFT JOIN live_mixcut_formula_speech_results x ON x.stageId=s.id
+    LEFT JOIN live_mixcut_stage_results x ON x.stageId=s.id
     LEFT JOIN live_mixcut_tasks t ON t.id=(SELECT latest.id FROM live_mixcut_tasks latest WHERE latest.workType='formula_stage' AND latest.targetId=s.id
       ORDER BY latest.createdAt DESC,latest.rowid DESC LIMIT 1)
     LEFT JOIN live_mixcut_task_attempts a ON a.taskId=t.id AND a.attemptNumber=t.attemptCount

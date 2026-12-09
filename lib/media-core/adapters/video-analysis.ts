@@ -8,12 +8,15 @@ import { isCurrentLunaFinalMethod } from '../luna-boundary/final-method.ts';
 import { INLINE_FORMAL_TAIL_METHOD, readInlineFormalTail, type InlineFormalTailObservation } from '../luna-boundary/formal-tail.ts';
 import { runFfmpeg, probeVideoStreamTiming } from '../../ffmpeg.ts';
 import { processLifecycle } from '../../process-lifecycle.ts';
+import { withMediaLane } from '../media-work-pool.ts';
 import { FORMULA_MATERIAL_FOLDER_METHOD } from '../../live-mixcut/formula/material-folders.ts';
 import {
   MATERIAL_VISION_GRID_METHOD, materialActionWindow, prepareMaterialActionGrids, prepareMaterialVisionGrid,
+  type MaterialGridCapacity, type MaterialGridImageReport,
 } from './material-vision-grid.ts';
 import type { MaterialSteadyEdges } from './material-steady-edges.ts';
 import { prepareLunaVideo } from '../luna-boundary/probe.ts';
+import { resolveVisionImageCapacity } from '../vision-image-capacity.ts';
 import {
   buildVideoAnalysisPrompt, buildVideoBoundaryReviewPrompt, buildVideoFolderClassificationPrompt,
   videoActionFrameLabel, videoActionFrameStepUs, videoBoundaryReviewFrameLabel,
@@ -251,6 +254,8 @@ export interface VideoContentAnalysis {
   /** 旧分析没有这些项：method、durationUs、frameStepUs、action、speechObservation、boundary。 */
   method?: string;
   imageLayout?: typeof MATERIAL_VISION_GRID_METHOD;
+  /** 每张宫格的实际像素与字节：验收与容量报告用，旧分析没有。 */
+  imageReports?: MaterialGridImageReport[];
   steadyEdges?: MaterialSteadyEdges;
   durationUs?: number;
   /** 全片观察时的抽帧间隔；用于判断长素材是否需要局部复核。 */
@@ -928,8 +933,8 @@ export async function reviewVideoBoundaryWithVision(input: {
   const durationUs = Math.round(input.durationUs);
   if (!(durationUs > 0)) throw new Error('边界复核需要有效的素材时长');
   const windows = videoBoundaryReviewWindows(durationUs, input.boundary, input.frameStepUs);
-  const extracted = await extractBoundaryReviewFrames(input.filePath, windows, durationUs,
-    Math.round(input.startUs ?? 0), input.cacheDir, input.signal);
+  const extracted = await withMediaLane('analysis', () => extractBoundaryReviewFrames(input.filePath, windows, durationUs,
+    Math.round(input.startUs ?? 0), input.cacheDir, input.signal), input.signal);
   const frames: VideoBoundaryReviewFrame[] = extracted.frames.map(({ index, timeUs, edge }) => ({ index, timeUs, edge }));
   const images = extracted.frames.map(frame => ({
     mimeType: 'image/jpeg',
@@ -1119,17 +1124,26 @@ export async function analyzeVideoWithVision(input: {
   materialFields?: Record<string, string>;
   combinedBoundary?: boolean;
   dynamicGrid?: boolean;
+  /** 所选模型的图片容量；不给就按宫格路径的保守默认校验。 */
+  imageCapacity?: Partial<MaterialGridCapacity>;
+  /** 卖点库只是可选参考：素材分析发生在导入详情页之前，默认不传。 */
+  sellingPointLibrary?: readonly string[];
 }, runtime: { complete?: CompleteVisualJson; assertCurrent?: () => Promise<void> } = {}): Promise<VideoContentAnalysis> {
   input.signal?.throwIfAborted();
-  const grid = input.dynamicGrid ? await prepareMaterialVisionGrid(input, { includeDenseTail: input.combinedBoundary }) : null;
+  const grid = input.dynamicGrid
+    ? await prepareMaterialVisionGrid(input, { includeDenseTail: input.combinedBoundary, capacity: input.imageCapacity })
+    : null;
   const denseTail = grid?.denseTail;
-  const timing = grid ? { durationUs: grid.timing.durationUs, startUs: grid.timing.sourceStartUs }
-    : await probeVideoStreamTiming(input.filePath, { signal: input.signal });
-  const durationUs = timing.durationUs;
-  const startUs = timing.startUs;
+  const extracted = grid ? null : await withMediaLane('analysis', async () => {
+    const { durationUs, startUs } = await probeVideoStreamTiming(input.filePath, { signal: input.signal });
+    const stepUs = videoActionFrameStepUs(durationUs);
+    const capture = await extractActionFrames(input.filePath, durationUs, stepUs, startUs, input.cacheDir, input.signal);
+    return { ...capture, durationUs, stepUs, startUs };
+  }, input.signal);
+  const durationUs = grid?.timing.durationUs ?? extracted!.durationUs;
+  const startUs = grid?.timing.sourceStartUs ?? extracted!.startUs;
   const stepUs = grid ? grid.frames.reduce((max, frame, index) => index
-    ? Math.max(max, frame.timeUs - grid.frames[index - 1].timeUs) : max, 1) : videoActionFrameStepUs(durationUs);
-  const extracted = grid ? null : await extractActionFrames(input.filePath, durationUs, stepUs, startUs, input.cacheDir, input.signal);
+    ? Math.max(max, frame.timeUs - grid.frames[index - 1].timeUs) : max, 1) : extracted!.stepUs;
   const frames: VideoActionFrame[] = grid?.frames ?? extracted!.frames.map(({ index, timeUs }) => ({ index, timeUs }));
   const coverage = grid ? buildFrameCoverage(frames, stepUs, 0, grid.timing.lastFrameSourcePtsUs - startUs, []) : extracted!.coverage;
   const images = grid ? [
@@ -1145,7 +1159,8 @@ export async function analyzeVideoWithVision(input: {
     systemPrompt: grid ? VIDEO_GRID_ANALYSIS_SYSTEM_PROMPT : VIDEO_ANALYSIS_SYSTEM_PROMPT,
     userPrompt: buildVideoAnalysisPrompt({ sourceName: input.sourceName ?? null, logicalCode: input.logicalCode,
       materialFields: input.materialFields, durationUs, frames, stepUs, combinedBoundary: input.combinedBoundary,
-      gridColumns: grid?.columns, denseTail: denseTail ?? undefined }),
+      gridColumns: grid?.columns, denseTail: denseTail ?? undefined,
+      sellingPointLibrary: input.sellingPointLibrary }),
     temperature: 0.2,
     images,
     ...(grid ? { preserveImageBytes: true } : {}),
@@ -1158,7 +1173,7 @@ export async function analyzeVideoWithVision(input: {
     const doneFrame = frames.find(frame => frame.index === observation.doneFrame);
     if (startFrame && doneFrame && startFrame.index <= doneFrame.index) {
       try {
-        const source = await prepareLunaVideo(input);
+        const source = await withMediaLane('analysis', () => prepareLunaVideo(input), input.signal);
         const start = materialActionWindow(source.frames, frames, startFrame.index);
         const done = materialActionWindow(source.frames, frames, doneFrame.index);
         const evidence = { startFramesUs: start.map(frame => frame.timeUs), doneFramesUs: done.map(frame => frame.timeUs) };
@@ -1167,7 +1182,8 @@ export async function analyzeVideoWithVision(input: {
           || source.source.mtimeMs !== grid.identity.mtimeMs || source.timing.sourceStartUs !== startUs) {
           throw new Error('动作窗口缺少和首次抽帧一致的原片时间');
         }
-        const [first, second] = await prepareMaterialActionGrids(input, source, [start, done]);
+        const [first, second] = await withMediaLane('analysis',
+          () => prepareMaterialActionGrids(input, source, [start, done]), input.signal);
         await runtime.assertCurrent?.();
         const marks = await complete<{ startFrame?: number; doneFrame?: number }>({ ...provider,
           systemPrompt: '根据实拍画面定位动作，资料文字仅作参考。严格返回 JSON。',
@@ -1206,6 +1222,7 @@ export async function analyzeVideoWithVision(input: {
   return {
     method: VIDEO_BOUNDARY_ANALYSIS_METHOD,
     ...(grid ? { imageLayout: MATERIAL_VISION_GRID_METHOD } : {}),
+    ...(grid ? { imageReports: grid.images } : {}),
     ...(grid?.steady ? { steadyEdges: grid.steady } : {}),
     durationUs,
     frameStepUs: stepUs,
@@ -1262,6 +1279,8 @@ export async function classifyVideoMaterialFolders(input: {
 
 export interface VideoContentModel {
   id: string; name: string; model: string;
+  /** 该模型本次可用的宫格图片容量；由供应商声明或保守兜底决定。 */
+  imageCapacity?: MaterialGridCapacity;
   analyze(input: { filePath: string; assetId: string; cacheDir: string; signal: AbortSignal;
     sourceName?: string | null; logicalCode?: string | null; materialFields?: Record<string, string>;
     combinedBoundary?: boolean; dynamicGrid?: boolean }): Promise<VideoContentAnalysis>;
@@ -1289,16 +1308,19 @@ export async function resolveVideoContentModel(providerId: string): Promise<Vide
   if (!selected) throw new Error('请选择已配置并支持画面理解的模型');
   const { getProviderMeta } = await import('../../script-providers/index.ts');
   const executionScope = getProviderMeta(providerId)?.executionScope;
+  // 把所选模型的真实图片容量一路带到宫格分析：此前调用点只传 dynamicGrid，
+  // enforceGridCapacity 永远回落到 4 张 / 8 MiB 的保守默认。
+  const imageCapacity = resolveVisionImageCapacity({ model: selected.model, executionScope: executionScope ?? 'unknown' });
   const assertSameModel = async () => {
     const current = (await listVideoContentModels()).find(item => item.id === selected.id);
     if (!current || current.model !== selected.model || getProviderMeta(providerId)?.executionScope !== executionScope) {
       throw new Error('画面分析模型或运行方式已变化，请重新选择');
     }
   };
-  return { ...selected,
+  return { ...selected, imageCapacity,
     analyze: async input => {
       await assertSameModel();
-      return analyzeVideoWithVision({ ...input, videoJobId: input.assetId, providerId: selected.id, model: selected.model },
+      return analyzeVideoWithVision({ ...input, imageCapacity, videoJobId: input.assetId, providerId: selected.id, model: selected.model },
         { assertCurrent: assertSameModel });
     },
     classify: async input => {

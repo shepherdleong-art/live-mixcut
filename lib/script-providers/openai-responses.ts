@@ -167,6 +167,7 @@ export async function chatCompletion(
       responseModel: streamed.responseModel,
       httpStatus: response.status,
       requestId: response.headers.get('x-request-id') ?? streamed.responseId,
+      finishReason: null,
     });
     if (!streamed.text.trim()) throw new Error(`${config.name} (openai-responses) 返回了空响应`);
     return streamed.text;

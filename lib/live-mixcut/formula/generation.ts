@@ -220,7 +220,7 @@ export async function createFormulaGenerationRequest(db: Database.Database, proj
     const id = randomUUID();
     const now = new Date().toISOString();
     const batchVersionId = createBatchProductionVersion(db, batchId, { copyCount: snapshot.settings.totalCopies,
-      defaultsJson: { planningMode: 'formula', generationRequestId: id } });
+      defaultsJson: { planningMode: 'formula', generationRequestId: id, colorSnapshot: snapshot.productionResources.colorSnapshot } });
     db.prepare(`INSERT INTO live_mixcut_formula_generation_requests
       (id,projectId,batchId,collectionId,batchVersionId,settingsId,inputRevision,requestKey,seed,inputJson,createdAt,rulesVersion)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, projectId, batchId, snapshot.collectionId, batchVersionId, input.settingsId,

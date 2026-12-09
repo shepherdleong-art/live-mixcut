@@ -26,7 +26,7 @@ try {
     assert.equal((await checkBatchProductionReadiness(options)).available, true);
     seedLiveMixcutProjects(options, ['p']);
     const { readLiveMixcutAppliedVersions } = await import('../lib/live-mixcut/schema.ts');
-    assert(readLiveMixcutAppliedVersions(db).includes(12), '05 的 v12 追加迁移已应用');
+    assert.deepEqual(readLiveMixcutAppliedVersions(db), [1], '卖点库原文列在唯一精简 v1 里');
   })();
   const { planDetailPageTiles } = await import('../lib/live-mixcut/viral/tiling.ts');
 

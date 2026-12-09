@@ -3,6 +3,7 @@ import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { dataRoot } from '../../data-root.ts';
 import { runFfmpeg } from '../../ffmpeg.ts';
+import { withMediaLane } from '../../media-core/media-work-pool.ts';
 import { assertNoStorageSymlink } from '../../media-core/storage-path.ts';
 import { SpeechTranscriptionError } from '../../media-core/adapters/speech-errors.ts';
 import type { SpeechTranscription, SpeechTranscriptionAdapter } from '../../media-core/adapters/alignment.ts';
@@ -84,9 +85,9 @@ export async function analyzeFormulaSourceSpeech(db: Database.Database, projectI
   const audioPath = assertNoStorageSymlink(storageRoot, relative);
   try {
     // 保留音轨相对视频起点的延迟。补齐仅用于识别坐标，不是成片的静音占位素材。
-    await runFfmpeg(['-i', resolveSourceFilePath(candidate.location), '-map', '0:a:0', '-vn',
+    await withMediaLane('analysis', () => runFfmpeg(['-i', resolveSourceFilePath(candidate.location), '-map', '0:a:0', '-vn',
       '-af', 'aresample=16000:async=1:first_pts=0,apad', '-t', String(mediaDurationUs / 1_000_000),
-      '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '-y', audioPath], { timeoutMs: 90_000, signal });
+      '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '-y', audioPath], { timeoutMs: 90_000, signal }), signal);
     signal.throwIfAborted();
     recheckFormulaCandidateCached(db, projectId, candidate);
     let transcript: SpeechTranscription;

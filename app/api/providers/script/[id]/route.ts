@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
+import { billingFixedVisionModels } from '@/lib/script-providers/config';
 import { listScriptProviderMeta } from '@/lib/script-providers/store';
 
 export async function PUT(
@@ -23,11 +24,12 @@ export async function PUT(
     const effectiveApiStyle = typeof body.apiStyle === 'string' ? body.apiStyle.trim() : (existing.apiStyle || '').trim();
     const effectiveModel = typeof body.model === 'string' ? body.model.trim() : (existing.model || '').trim();
     const effectiveType = typeof body.type === 'string' ? body.type.trim() : (existing.type || '').trim();
-    const isFixedCompanyLuna = id === 'gpt'
-      && effectiveExecutionScope === 'company'
+    // 公司网关按账单口径计价的受控模型（Luna / DeepSeek 等）不允许用 UI 值覆盖视觉单次成本，
+    // 该成本由 lib/usage-pricing.ts 的账本口径决定；不再只认 id === 'gpt'。
+    const isBillingFixedModel = effectiveExecutionScope === 'company'
       && effectiveApiStyle === 'openai-compatible'
-      && effectiveModel === 'GPT-5-6-Luna-Standard'
-      && effectiveType === 'openai-compatible';
+      && effectiveType === 'openai-compatible'
+      && billingFixedVisionModels.has(effectiveModel.toLowerCase());
 
     const updates: string[] = [];
     const values: unknown[] = [];
@@ -57,7 +59,7 @@ export async function PUT(
       updates.push('maxTokens = ?');
       values.push(Number(body.maxTokens) || 8192);
     }
-    if ((id !== 'gpt' || !isFixedCompanyLuna) && body.visionCostPerRequest !== undefined) {
+    if (!isBillingFixedModel && body.visionCostPerRequest !== undefined) {
       const cost = Number(body.visionCostPerRequest);
       if (!Number.isFinite(cost) || cost < 0) return NextResponse.json({ error: 'Invalid vision cost' }, { status: 400 });
       updates.push('visionCostPerRequest = ?');

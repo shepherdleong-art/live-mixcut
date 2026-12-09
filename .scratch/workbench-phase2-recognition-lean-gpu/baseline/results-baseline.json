@@ -1,0 +1,113 @@
+{
+  "schema": "packaging-export-baseline/2",
+  "label": "baseline",
+  "measuredAt": "2026-12-08T11:04:38.947Z",
+  "contractPath": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t04\\outputs\\verification\\04-packaging-export-baseline\\frozen\\contract.json",
+  "isolatedDataRoot": "C:\\Users\\12089\\AppData\\Local\\Temp\\pui-kin-t04-baseline\\data-root",
+  "roughCut": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t04\\outputs\\verification\\04-packaging-export-baseline\\runs\\baseline\\roughcut.mp4",
+  "expectedFrames": 750,
+  "audio": {
+    "measuredBodyLufs": -40.5,
+    "appliedGainDb": 20,
+    "targetLufs": -16,
+    "toleranceLufs": 2
+  },
+  "timings": {
+    "roughcutVideoMs": 15545,
+    "roughcutAudioMs": 285,
+    "loudnessMeasureMs": 705,
+    "bodyComposeMs": 3927
+  },
+  "templates": [
+    {
+      "template": "overlay-poster",
+      "coverPath": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t04\\outputs\\verification\\04-packaging-export-baseline\\runs\\baseline\\overlay-poster\\cover.jpg",
+      "coverChangedByPackaging": true,
+      "legacy": {
+        "videoPath": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t04\\outputs\\verification\\04-packaging-export-baseline\\runs\\baseline\\overlay-poster\\legacy-single\\video.mp4",
+        "coverPath": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t04\\outputs\\verification\\04-packaging-export-baseline\\runs\\baseline\\overlay-poster\\legacy-single\\cover.jpg",
+        "encoder": "h264_nvenc",
+        "seconds": 61.777,
+        "sha256": "9ce7f512a129669511ca60f4fb9e6812a7a8bfa2b8b95c34db20366becde29fd",
+        "frames": 750,
+        "cacheHit": false,
+        "integratedLufs": -20.6,
+        "withinTolerance": false,
+        "probe": {
+          "width": 1080,
+          "height": 1920,
+          "codedWidth": 1080,
+          "codedHeight": 1920,
+          "rotation": 0,
+          "fps": 25,
+          "videoCodec": "h264",
+          "pixelFormat": "yuv420p",
+          "hasAudio": true,
+          "audioSampleRate": 48000,
+          "durationUs": 30000000
+        }
+      },
+      "current": [
+        {
+          "state": "cold",
+          "videoPath": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t04\\outputs\\verification\\04-packaging-export-baseline\\runs\\baseline\\overlay-poster\\current-cold\\video.mp4",
+          "encoder": "h264_nvenc",
+          "seconds": 53.443,
+          "encodeMs": 57397,
+          "captureMs": 2470,
+          "cacheHit": false,
+          "cues": 3,
+          "sha256": "9ce7f512a129669511ca60f4fb9e6812a7a8bfa2b8b95c34db20366becde29fd",
+          "frames": 750,
+          "integratedLufs": -20.6,
+          "withinTolerance": false,
+          "probe": {
+            "width": 1080,
+            "height": 1920,
+            "codedWidth": 1080,
+            "codedHeight": 1920,
+            "rotation": 0,
+            "fps": 25,
+            "videoCodec": "h264",
+            "pixelFormat": "yuv420p",
+            "hasAudio": true,
+            "audioSampleRate": 48000,
+            "durationUs": 30000000
+          }
+        },
+        {
+          "state": "warm",
+          "videoPath": "I:\\实拍混剪工作台-PUIKIN\\.worktrees\\t04\\outputs\\verification\\04-packaging-export-baseline\\runs\\baseline\\overlay-poster\\current-warm\\video.mp4",
+          "encoder": "h264_nvenc",
+          "seconds": 61.558,
+          "encodeMs": 68326,
+          "captureMs": 31,
+          "cacheHit": true,
+          "cues": 3,
+          "sha256": "9ce7f512a129669511ca60f4fb9e6812a7a8bfa2b8b95c34db20366becde29fd",
+          "frames": 750,
+          "integratedLufs": -20.6,
+          "withinTolerance": false,
+          "probe": {
+            "width": 1080,
+            "height": 1920,
+            "codedWidth": 1080,
+            "codedHeight": 1920,
+            "rotation": 0,
+            "fps": 25,
+            "videoCodec": "h264",
+            "pixelFormat": "yuv420p",
+            "hasAudio": true,
+            "audioSampleRate": 48000,
+            "durationUs": 30000000
+          }
+        }
+      ]
+    }
+  ],
+  "notes": [
+    "粗剪（多段 4K 解码 + 变速 + LUT + 原声 atempo）与正文合成（片头静帧 + 16 条字幕 + 增益）计入 timings；包装对照只比较 legacy/current 的完整落盘耗时。",
+    "current-* 是「字幕与包装在同一次编码内完成」的单遍路径，与生产 renderBatchOutputVersion 的包装段一致；未走 DB 层入口。",
+    "legacy-single 是改造前的单条包装工具（renderVideoPackaging，HyperFrames 之外的另一条历史路径），规格与本基准一致，可直接逐帧对照。"
+  ]
+}

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { runFfmpeg } from '../../ffmpeg.ts';
+import { withMediaLane } from '../media-work-pool.ts';
 import {
   LUNA_COARSE_METHOD, LUNA_COARSE_PROMPT_METHOD, LUNA_COARSE_WINDOW_PROMPT_METHOD, LUNA_CONSERVATIVE_MAX_ENCODED_BYTES,
   LUNA_CONSERVATIVE_MAX_IMAGES, LUNA_ENDPOINT_CACHE_PROMPT_METHODS, LUNA_ENDPOINT_METHOD, LUNA_ENDPOINT_PROMPT_METHOD,
@@ -23,6 +24,10 @@ import {
   type LunaPreparedFrame, type LunaRangeUs, type LunaReviewEdge, type LunaSelectedFrame,
 } from './sampling.ts';
 import { prepareLunaVideo, type LunaPreparedVideo } from './probe.ts';
+import {
+  canonicalProviderModel,
+  declaredVisionActionImageLimit,
+} from '../vision-image-capacity.ts';
 
 const TEMPERATURE = 1;
 const MAX_TOKENS = 8192;
@@ -209,14 +214,14 @@ async function extractFrames(input: {
     fs.rmSync(input.directory, { recursive: true, force: true });
     fs.mkdirSync(input.directory, { recursive: true });
     let log = '';
-    await runFfmpeg([
+    await withMediaLane('analysis', () => runFfmpeg([
       ...(seek ? ['-xerror', '-copyts', '-seek_timestamp', '1', '-ss', (seek.startUs / 1_000_000).toFixed(6)] : []),
       '-i', input.filePath, '-an',
       '-vf', `select='${selection}',scale=960:960:force_original_aspect_ratio=decrease${seek ? ',showinfo' : ''}`,
       '-fps_mode', 'passthrough', '-frames:v', String(indexes.length),
       '-q:v', '4', '-y', path.join(input.directory, 'f%04d.jpg'),
     ], { timeoutMs: 180_000, signal: input.signal,
-      onStderrChunk: seek ? chunk => { log = (log + chunk).slice(-120_000); } : undefined });
+      onStderrChunk: seek ? chunk => { log = (log + chunk).slice(-120_000); } : undefined }), input.signal);
     input.signal?.throwIfAborted();
     if (seek) {
       const timeBase = /config in time_base:\s*(\d+\/\d+)/u.exec(log)?.[1];
@@ -491,10 +496,8 @@ function assertResponseIdentity(metadata: LunaResponseMetadata, provider: LunaPr
     throw new StageFailure('provider_identity_mismatch',
       `请求模型 ${metadata.requestedModel} 与固定配置 ${provider.model} 不一致`);
   }
-  const canonicalModel = (value: string): string => value.normalize('NFKC').trim().toLowerCase()
-    .replace(/[\s._:/]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
-  const acceptedModels = new Set([provider.model, ...(provider.modelAliases ?? [])].map(canonicalModel));
-  if (metadata.responseModel && !acceptedModels.has(canonicalModel(metadata.responseModel))) {
+  const acceptedModels = new Set([provider.model, ...(provider.modelAliases ?? [])].map(canonicalProviderModel));
+  if (metadata.responseModel && !acceptedModels.has(canonicalProviderModel(metadata.responseModel))) {
     throw new StageFailure('provider_identity_mismatch',
       `响应模型 ${metadata.responseModel} 与固定配置 ${provider.model} 及其声明别名不一致，不自动换模型`);
   }
@@ -1072,13 +1075,12 @@ export async function resolveLunaBoundaryStages(providerId: string,
     loadStage?: LunaBoundaryStageRuntime['loadStage'];
   } = {}): Promise<LunaBoundaryStages> {
   const { completeJson, getProviderMeta } = await import('../../script-providers/index.ts');
-  const { listVideoContentModels, VIDEO_ACTION_MAX_FRAMES } = await import('../adapters/video-analysis.ts');
+  const { listVideoContentModels } = await import('../adapters/video-analysis.ts');
   const selected = (await listVideoContentModels()).find(item => item.id === providerId);
   if (!selected) throw new Error('请选择已配置并支持画面理解的模型');
   const executionScope = getProviderMeta(providerId)?.executionScope ?? 'unknown';
-  // This company model reports a 50-image limit through the same gateway used for action analysis.
-  const companyLuna = selected.id === 'gpt' && executionScope === 'company'
-    && selected.model.trim().toLowerCase() === 'gpt-5-6-luna-standard';
+  // 公司网关视觉模型按模型名查表声明动作分析图片容量；未声明时交回保守兜底。
+  const companyActionImageLimit = declaredVisionActionImageLimit({ model: selected.model, executionScope });
   const assertSameProvider = async () => {
     const current = (await listVideoContentModels()).find(item => item.id === providerId);
     if (!current || current.model !== selected.model
@@ -1093,7 +1095,7 @@ export async function resolveLunaBoundaryStages(providerId: string,
       model: selected.model,
       executionScope,
       supportsImageInput: true,
-      imageLimit: companyLuna ? VIDEO_ACTION_MAX_FRAMES : null,
+      imageLimit: companyActionImageLimit,
     },
     maxImages: options.maxImages,
     maxEncodedBytes: options.maxEncodedBytes,

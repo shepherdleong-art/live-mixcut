@@ -6,6 +6,13 @@ model_list:
       model: openai/GPT-5-6-Luna-Standard
       api_base: https://your-company-gateway.invalid/v1
       api_key: your-company-key
+  # 公司网关的第二个视觉模型：model_name 必须与工作台「辅助 AI 设置」里的
+  # 模型名完全一致（工作台把它当 body.model 发给 LiteLLM 路由）。
+  - model_name: DeepSeek-V4-1-Flash-OpenAi
+    litellm_params:
+      model: openai/DeepSeek-V4-1-Flash-OpenAi
+      api_base: https://your-company-gateway.invalid/v1
+      api_key: your-company-key
 
 general_settings:
   master_key: your-local-proxy-key

@@ -76,8 +76,8 @@ try {
   const { schemaUpgradeRuntimePaths } = await import('../lib/schema-upgrade/runtime.ts');
   const readiness = await checkBatchProductionReadiness({ db, ...schemaUpgradeRuntimePaths(root) });
   assert.equal(readiness.available, true);
-  assert.deepEqual(readiness.appliedVersions, Array.from({ length: readiness.targetVersion }, (_, index) => index + 1));
-  assert.ok(readiness.appliedVersions.includes(11), '新库包含本任务追加的 scriptCode 迁移');
+  assert.deepEqual(readiness.appliedVersions, [readiness.targetVersion], '精简结构只有一个版本');
+  assert.deepEqual(readiness.appliedVersions, [1], '新库一次建好 v1，含 scriptCode 列');
 
   // 1. 列名识别与别名：子类/名称/文案 也能认出；缺列时明确报错。
   const aliasBytes = await workbookBytes([{

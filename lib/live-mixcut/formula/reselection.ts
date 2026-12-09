@@ -63,7 +63,7 @@ export function readFormulaSelectionHistory(db: Database.Database, projectId: st
   const { request, output, batch, outputVersion } = context(db, projectId, batchId, planId);
   const rows = db.prepare(`SELECT s.id,s.revision,s.createdAt,x.resultJson,r.inputJson,
     t.id AS taskId,t.status AS taskStatus,a.errorMessage FROM live_mixcut_formula_stages s
-    LEFT JOIN live_mixcut_formula_selection_results x ON x.stageId=s.id LEFT JOIN live_mixcut_formula_reselections r ON r.stageId=s.id
+    LEFT JOIN live_mixcut_stage_results x ON x.stageId=s.id LEFT JOIN live_mixcut_formula_reselections r ON r.stageId=s.id
     LEFT JOIN live_mixcut_tasks t ON t.id=(SELECT latest.id FROM live_mixcut_tasks latest
       WHERE latest.targetId=s.id AND latest.workType='formula_stage' ORDER BY latest.createdAt DESC,latest.rowid DESC LIMIT 1)
     LEFT JOIN live_mixcut_task_attempts a ON a.taskId=t.id AND a.attemptNumber=t.attemptCount

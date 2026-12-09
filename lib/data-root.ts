@@ -9,9 +9,16 @@ import os from 'node:os';
 const defaultDataRoot = process.platform === 'win32'
   ? path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'LiveMixcut')
   : path.join(os.homedir(), 'Library', 'Application Support', 'LiveMixcut');
-const root = path.resolve(process.env.LIVE_MIXCUT_DATA_ROOT || process.env.CREATIVE_STUDIO_DATA_ROOT
- || defaultDataRoot);
-export function dataRoot(): string { return root; }
+let resolvedRoot: string | null = null;
+export function dataRoot(): string {
+  // 延迟到第一次真正读数据时再取环境变量：模块可能被 schema/readiness 的静态 import
+  // 提前加载，而测试/桌面壳会在 import 之后再设置 LIVE_MIXCUT_DATA_ROOT。
+  if (resolvedRoot === null) {
+    resolvedRoot = path.resolve(process.env.LIVE_MIXCUT_DATA_ROOT || process.env.CREATIVE_STUDIO_DATA_ROOT
+      || defaultDataRoot);
+  }
+  return resolvedRoot;
+}
 
 /** 从路径本身往上找到第一个存在的祖先；沿途任何一级是悬空链接都返回它。 */
 function findUnmountedLink(target: string): string | null {
@@ -50,7 +57,7 @@ function findUnmountedLink(target: string): string | null {
  *
  * 数据根不存在时不算不可用：首次使用会按需创建。
  */
-export function dataRootUnavailableReason(target: string = root): string | null {
+export function dataRootUnavailableReason(target: string = dataRoot()): string | null {
   // 悬空链接可能就在数据根本身，也可能是上面某一级（盘符目录）没挂上。
   const unmounted = findUnmountedLink(target);
   if (unmounted) {

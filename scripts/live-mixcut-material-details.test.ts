@@ -1,4 +1,5 @@
 import { seedLiveMixcutProjects } from './live-mixcut-test-helpers.ts';
+import { buildLegacyLiveMixcutDatabase } from './fixtures/legacy-live-mixcut-schema.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -48,14 +49,9 @@ try {
   const { getFormulaCollection } = await import('../lib/live-mixcut/formula/collection-store.ts');
 
   const options = { db, ...schemaUpgradeRuntimePaths(root) };
-  // 先模拟一个 v14 数据库：保留已有批次资料，再由 v15 增量升级；重复检查不得重复迁移。
-  db.exec('CREATE TABLE live_mixcut_schema_migrations (version INTEGER PRIMARY KEY, appliedAt TEXT NOT NULL)');
+  // 先模拟一个 v14 旧库：收敛后资料版本表必须在，旧任务只留在备份里，重复检查不得重复迁移。
   const appliedAt = new Date().toISOString();
-  for (const migration of LIVE_MIXCUT_MIGRATIONS.filter(item => item.version <= 14)) {
-    db.exec(migration.sql);
-    db.prepare('INSERT INTO live_mixcut_schema_migrations (version,appliedAt) VALUES (?,?)')
-      .run(migration.version, appliedAt);
-  }
+  buildLegacyLiveMixcutDatabase(db, 14);
   db.prepare(`INSERT INTO live_mixcut_projects
     (id,name,productName,exportDirName,createdAt,updatedAt) VALUES (?,?,?,?,?,?)`)
     .run('legacy-batch', '旧批次', '旧商品', 'legacy', appliedAt, appliedAt);
@@ -64,10 +60,10 @@ try {
   const migrated = await checkBatchProductionReadiness(options);
   assert.equal(migrated.available, true);
   assert.equal(migrated.targetVersion, latestSchemaVersion);
-  assert.equal(migrated.appliedVersions.includes(15), true);
-  assert.equal(migrated.appliedVersions.includes(16), true);
-  assert.equal((db.prepare("SELECT name FROM live_mixcut_projects WHERE id='legacy-batch'").get() as { name: string } | undefined)?.name, '旧批次',
-    '升级保留已有批次资料');
+  assert.deepEqual(migrated.appliedVersions, [latestSchemaVersion], '旧库收敛成唯一精简版本');
+  assert.equal((db.prepare("SELECT count(*) AS n FROM live_mixcut_projects WHERE id='legacy-batch'").get() as { n: number }).n, 0,
+    '旧任务只留在备份里');
+  assert.equal(fs.readdirSync(root).filter(name => name.endsWith('.bak')).length, 1, '收敛必须留下单文件备份');
   assert.equal(Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE name='live_mixcut_formula_material_detail_versions'").get()),
     true);
   const rerun = await checkBatchProductionReadiness(options);

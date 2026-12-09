@@ -84,7 +84,7 @@ export default function BatchReviewPreviewDock({
         originalUrl: `/api/live-mixcut/assets/${encodeURIComponent(asset.assetId)}/preview?projectId=${encodeURIComponent(projectId)}&original=1`,
         lutId: asset.lutId ?? null,
         lutUrl: asset.lutId
-          ? `/api/live-mixcut/luts/${encodeURIComponent(asset.lutId)}/file?projectId=${encodeURIComponent(projectId)}`
+          ? `/api/live-mixcut/luts/${encodeURIComponent(asset.lutId)}/file`
           : undefined,
       };
     }
@@ -300,7 +300,7 @@ export default function BatchReviewPreviewDock({
                   previewAsset.lutId
                     ? {
                         lutId: previewAsset.lutId,
-                        url: `/api/live-mixcut/luts/${encodeURIComponent(previewAsset.lutId)}/file?projectId=${encodeURIComponent(projectId)}`,
+                        url: `/api/live-mixcut/luts/${encodeURIComponent(previewAsset.lutId)}/file`,
                       }
                     : null
                 }

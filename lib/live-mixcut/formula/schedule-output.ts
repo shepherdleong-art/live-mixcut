@@ -176,7 +176,7 @@ export function materializeFormulaScheduleOutput(db: Database.Database, projectI
     }
     const result = readFormulaScheduleStageResult(db, scheduleStageId);
     if (!result || result.status !== 'planned') return null;
-    const selectionRow = db.prepare('SELECT resultJson FROM live_mixcut_formula_selection_results WHERE stageId=?')
+    const selectionRow = db.prepare('SELECT resultJson FROM live_mixcut_stage_results WHERE stageId=?')
       .get(stage.selectionStageId) as { resultJson: string } | undefined;
     if (!selectionRow) throw new BatchDomainError('conflict', '排时间缺少选片结果');
     const selection = JSON.parse(selectionRow.resultJson) as import('./selection.ts').FormulaSelection;

@@ -6,7 +6,6 @@ import { getLut, resolveManagedLutPath } from '@/lib/live-mixcut/lut-catalog';
 import { BatchDomainError } from '@/lib/live-mixcut/errors';
 import {
   BATCH_NO_STORE_HEADERS,
-  batchProjectIdFromRequest,
   batchRouteErrorResponse,
 } from '../../../batches/response';
 
@@ -15,22 +14,16 @@ export const dynamic = 'force-dynamic';
 
 /**
  * LUT .cube 文件内容(只读)。供批量实时预览的 WebGL 3D 纹理加载:
- * 按 lutId + projectId 解析受管路径(拒绝越界/符号链接),返回纯文本内容。
+ * 按 lutId 解析**应用级**受管资产路径(拒绝越界/符号链接),返回纯文本内容。
+ * LUT 不再从属于任务,也不再有项目归属参数:预览与任务无关,直接按 lutId 取资产。
  * 导入侧已验证过 8MB 上限与真实 lut3d 解码,这里不再重复校验。
  */
-export async function GET(request: NextRequest, context: { params: Promise<{ id: string }> }) {
+export async function GET(_request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { id: lutId } = await context.params;
-  const projectId = batchProjectIdFromRequest(request);
-  if (!projectId) {
-    return NextResponse.json({
-      error: 'missing_project_id',
-      message: '缺少 projectId 参数',
-    }, { status: 400, headers: BATCH_NO_STORE_HEADERS });
-  }
   try {
     await assertBatchApiReady();
     const db = getDb();
-    const lut = getLut(db, projectId, lutId);
+    const lut = getLut(db, lutId);
     if (!lut) {
       throw new BatchDomainError('not_found', 'LUT 不存在');
     }

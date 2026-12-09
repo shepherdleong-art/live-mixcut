@@ -11,7 +11,7 @@ export interface FormulaSettings {
 }
 export const FORMULA_DEFAULT_BGM: FormulaSettings['bgm'] = { mode: 'none', trackIds: [] };
 
-export function parseFormulaSettings(value: unknown, scriptKeys: readonly string[]): FormulaSettings {
+export function parseFormulaSettings(value: unknown, scriptKeys: readonly string[], previousLutId?: string | null): FormulaSettings {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('生成设置格式不正确');
   const settings = value as Record<string, unknown>;
   if (Object.keys(settings).some(key => !['selections', 'bgm', 'production', 'timing'].includes(key))) throw new Error('包含不支持的生成设置');
@@ -37,6 +37,6 @@ export function parseFormulaSettings(value: unknown, scriptKeys: readonly string
   if (music.mode !== 'manual' && trackIds.length) throw new Error('仅手动选音乐时可以指定曲目');
   if (music.mode === 'manual' && !trackIds.length) throw new Error('请至少选择一首音乐，或改为不加音乐');
   return { selections: scriptKeys.filter(key => counts.has(key)).map(key => ({ key, copies: counts.get(key)! })),
-    bgm: { mode: music.mode as FormulaBgmMode, trackIds }, production: parseFormulaProductionSettings(settings.production),
+    bgm: { mode: music.mode as FormulaBgmMode, trackIds }, production: parseFormulaProductionSettings(settings.production, previousLutId),
     timing: parseFormulaTimingSettings(settings.timing) };
 }

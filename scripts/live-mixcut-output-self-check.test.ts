@@ -129,7 +129,7 @@ function findingsOfTone(result: ReturnType<typeof checkOutputSelfCheck>, code: s
       id TEXT PRIMARY KEY, selectionStageId TEXT, judgmentStageId TEXT, revision INTEGER, inputJson TEXT, createdAt TEXT);
     CREATE TABLE live_mixcut_formula_speech_stages (
       id TEXT PRIMARY KEY, selectionStageId TEXT, assetId TEXT, contentFingerprint TEXT, revision INTEGER, inputJson TEXT, createdAt TEXT);
-    CREATE TABLE live_mixcut_formula_speech_results (stageId TEXT PRIMARY KEY, resultJson TEXT, createdAt TEXT);
+    CREATE TABLE live_mixcut_stage_results (stageId TEXT PRIMARY KEY, resultJson TEXT, createdAt TEXT);
     CREATE TABLE final_edit_bgm_tracks (id TEXT PRIMARY KEY, loudnessJson TEXT);`);
   db.prepare('INSERT INTO final_edit_bgm_tracks VALUES (?,?)').run('music:measured', JSON.stringify({
     measuredLufs: -13, autoGainDb: -3, autoGainLimited: false, status: 'measured',
@@ -139,7 +139,7 @@ function findingsOfTone(result: ReturnType<typeof checkOutputSelfCheck>, code: s
     .run('voice', 'selection', 'judgment', 1, JSON.stringify({ materials: [] }), new Date().toISOString());
   db.prepare('INSERT INTO live_mixcut_formula_speech_stages VALUES (?,?,?,?,?,?,?)')
     .run('speech-1', 'selection', 'asset', 'sha256:asset', 1, '{}', new Date().toISOString());
-  db.prepare('INSERT INTO live_mixcut_formula_speech_results VALUES (?,?,?)').run('speech-1', JSON.stringify({
+  db.prepare('INSERT INTO live_mixcut_stage_results VALUES (?,?,?)').run('speech-1', JSON.stringify({
     status: 'transcribed', text: '321开始买沙发', words: words('321开始买沙发', 0, 2_000_000),
   }), new Date().toISOString());
   const arrangement = {
@@ -158,7 +158,7 @@ function findingsOfTone(result: ReturnType<typeof checkOutputSelfCheck>, code: s
   '旧 arrangement 没带响度字段时，从曲库读取已经测好的响度，不能误报');
   db.prepare('INSERT INTO live_mixcut_formula_speech_stages VALUES (?,?,?,?,?,?,?)')
     .run('speech-2', 'selection', 'asset', 'sha256:asset', 2, '{}', new Date().toISOString());
-  db.prepare('INSERT INTO live_mixcut_formula_speech_results VALUES (?,?,?)').run('speech-2', JSON.stringify({
+  db.prepare('INSERT INTO live_mixcut_stage_results VALUES (?,?,?)').run('speech-2', JSON.stringify({
     status: 'transcribed', text: '买沙发', words: words('买沙发', 0, 2_000_000),
   }), new Date().toISOString());
   assert.equal(checkOutputSelfCheck(buildOutputSelfCheckInput(cache, arrangement)!).filter(finding => finding.tone === 'red').length,

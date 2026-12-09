@@ -1,0 +1,1594 @@
+{
+  "schema": "t03-dual-model-benchmark/1",
+  "generatedAt": "2026-12-09T00:46:23.431Z",
+  "groupId": "luna-grid",
+  "frozen": {
+    "humanAnnotations": "9dd06224c72f58a55189393fabc65db93d1a002252af391bc98a68de1c8adf04",
+    "references": {
+      "phase1": "outputs/verification/07-vision-grid/references.frozen.json（grid-content-reference/1：speech 24/24、folder 14/24）",
+      "missing": "07 报告引用的 experiments/offline-benchmark/workbench-content-reference.json 在磁盘与 git 历史中都不存在",
+      "recovery": "G01–G09 的允许用途由执行者按原片画面证据重标，逐条记录 source"
+    },
+    "sellingPoints": "8a4daa7c70e23b568b941c8634aa685aae874976a91aad3d063d6e5878bf2785",
+    "acceptance": "t03-selling-point-acceptance/1"
+  },
+  "available": true,
+  "group": {
+    "id": "luna-grid",
+    "providerId": "gpt",
+    "providerLabel": "Luna",
+    "analysisMode": "grid",
+    "dynamicGrid": true,
+    "projectId": "d6a09e6c-c644-40a8-a1f0-9518979fba2e",
+    "batchId": "e988decd-4d95-4362-9d70-73a23722f08f"
+  },
+  "resolvedModel": {
+    "id": "gpt",
+    "name": "GPT / OpenAI",
+    "model": "GPT-5-6-Luna-Standard"
+  },
+  "responseModels": [
+    "GPT-5-6-Luna-Standard"
+  ],
+  "promptVersion": "formula-material-combined/4",
+  "runState": "failed",
+  "batchWaitMs": 329862,
+  "retryFiles": [
+    {
+      "file": "luna-grid.retry1.json",
+      "batchWaitMs": 168251,
+      "model": {
+        "id": "gpt",
+        "name": "GPT / OpenAI",
+        "model": "GPT-5-6-Luna-Standard"
+      },
+      "samples": 11
+    },
+    {
+      "file": "luna-grid.retry2.json",
+      "batchWaitMs": 69226,
+      "model": {
+        "id": "gpt",
+        "name": "GPT / OpenAI",
+        "model": "GPT-5-6-Luna-Standard"
+      },
+      "samples": 5
+    },
+    {
+      "file": "luna-grid.retry3.json",
+      "batchWaitMs": 39942,
+      "model": {
+        "id": "gpt",
+        "name": "GPT / OpenAI",
+        "model": "GPT-5-6-Luna-Standard"
+      },
+      "samples": 3
+    }
+  ],
+  "retryExtraMs": 277419,
+  "samples": [
+    {
+      "sampleId": "G01",
+      "logicalCode": "M1",
+      "fromRetry": false,
+      "observationPresent": true,
+      "speech": {
+        "reference": "no",
+        "detected": "no",
+        "voiceType": "no",
+        "verdict": "match",
+        "asrStatus": "no_speech"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "atmosphere_opening",
+          "atmosphere_ending"
+        ],
+        "detected": [
+          "atmosphere_opening",
+          "atmosphere_ending"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 716667,
+        "manualOutUs": 8700000,
+        "autoInUs": 1000000,
+        "autoOutUs": 8720000,
+        "inErrorUs": 283333,
+        "outErrorUs": 20000,
+        "inAbsUs": 283333,
+        "outAbsUs": 20000,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796733112083,
+        "analyzeEnd": 1796733170557,
+        "localPrepMs": 44306,
+        "firstRoundMs": 14164,
+        "followUpMs": 0,
+        "totalMs": 58474,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "GPT-5-6-Luna-Standard"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "G02",
+      "logicalCode": "M2",
+      "fromRetry": false,
+      "observationPresent": true,
+      "speech": {
+        "reference": "no",
+        "detected": "no",
+        "voiceType": "no",
+        "verdict": "match",
+        "asrStatus": "no_speech"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "atmosphere_opening",
+          "atmosphere_ending"
+        ],
+        "detected": [
+          "atmosphere_opening",
+          "atmosphere_ending"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 1450000,
+        "manualOutUs": 6850000,
+        "autoInUs": 0,
+        "autoOutUs": 0,
+        "inErrorUs": null,
+        "outErrorUs": null,
+        "inAbsUs": null,
+        "outAbsUs": null,
+        "boundaryStatus": "incomplete",
+        "countedInMae": false,
+        "needsHuman": true,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796733149853,
+        "analyzeEnd": 1796733177497,
+        "localPrepMs": 13462,
+        "firstRoundMs": 14180,
+        "followUpMs": 0,
+        "totalMs": 27644,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "GPT-5-6-Luna-Standard"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "G03",
+      "logicalCode": "M3",
+      "fromRetry": true,
+      "observationPresent": false,
+      "speech": {
+        "reference": "no",
+        "detected": "unknown",
+        "voiceType": "unknown",
+        "verdict": "unknown",
+        "asrStatus": "transcribed"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "selling_process"
+        ],
+        "detected": [],
+        "verdict": "missed",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 1583333,
+        "manualOutUs": 6700000,
+        "autoInUs": null,
+        "autoOutUs": null,
+        "inErrorUs": null,
+        "outErrorUs": null,
+        "inAbsUs": null,
+        "outAbsUs": null,
+        "boundaryStatus": null,
+        "countedInMae": false,
+        "needsHuman": true,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796734205050,
+        "analyzeEnd": 1796734241583,
+        "localPrepMs": 14017,
+        "firstRoundMs": 22509,
+        "followUpMs": 0,
+        "totalMs": 36533,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "GPT-5-6-Luna-Standard"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "G04",
+      "logicalCode": "M4",
+      "fromRetry": false,
+      "observationPresent": true,
+      "speech": {
+        "reference": "no",
+        "detected": "no",
+        "voiceType": "no",
+        "verdict": "match",
+        "asrStatus": "transcribed"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "atmosphere_opening",
+          "atmosphere_ending"
+        ],
+        "detected": [
+          "atmosphere_opening",
+          "atmosphere_ending"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 1600000,
+        "manualOutUs": 5833333,
+        "autoInUs": 1000000,
+        "autoOutUs": 6600000,
+        "inErrorUs": -600000,
+        "outErrorUs": 766667,
+        "inAbsUs": 600000,
+        "outAbsUs": 766667,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796733169932,
+        "analyzeEnd": 1796733188420,
+        "localPrepMs": 4937,
+        "firstRoundMs": 13539,
+        "followUpMs": 0,
+        "totalMs": 18488,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "GPT-5-6-Luna-Standard"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "G05",
+      "logicalCode": "M5",
+      "fromRetry": false,
+      "observationPresent": true,
+      "speech": {
+        "reference": "no",
+        "detected": "no",
+        "voiceType": "no",
+        "verdict": "match",
+        "asrStatus": "no_speech"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "selling_process"
+        ],
+        "detected": [
+          "atmosphere_opening",
+          "atmosphere_ending"
+        ],
+        "verdict": "mismatch",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 983333,
+        "manualOutUs": 5066667,
+        "autoInUs": 1000000,
+        "autoOutUs": 6680000,
+        "inErrorUs": 16667,
+        "outErrorUs": 1613333,
+        "inAbsUs": 16667,
+        "outAbsUs": 1613333,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796733170079,
+        "analyzeEnd": 1796733191854,
+        "localPrepMs": 5232,
+        "firstRoundMs": 16532,
+        "followUpMs": 0,
+        "totalMs": 21775,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "GPT-5-6-Luna-Standard"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "G06",
+      "logicalCode": "M6",
+      "fromRetry": true,
+      "observationPresent": true,
+      "speech": {
+        "reference": "no",
+        "detected": "no",
+        "voiceType": "no",
+        "verdict": "match",
+        "asrStatus": "transcribed"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "experience_process",
+          "selling_process"
+        ],
+        "detected": [
+          "atmosphere_opening",
+          "atmosphere_ending"
+        ],
+        "verdict": "mismatch",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 1066667,
+        "manualOutUs": 8166667,
+        "autoInUs": 1000000,
+        "autoOutUs": 9240000,
+        "inErrorUs": -66667,
+        "outErrorUs": 1073333,
+        "inAbsUs": 66667,
+        "outAbsUs": 1073333,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796734238189,
+        "analyzeEnd": 1796734261312,
+        "localPrepMs": 5817,
+        "firstRoundMs": 17304,
+        "followUpMs": 0,
+        "totalMs": 23123,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "GPT-5-6-Luna-Standard"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "G07",
+      "logicalCode": "M7",
+      "fromRetry": false,
+      "observationPresent": true,
+      "speech": {
+        "reference": "no",
+        "detected": "no",
+        "voiceType": "no",
+        "verdict": "match",
+        "asrStatus": "no_speech"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "selling_process"
+        ],
+        "detected": [
+          "atmosphere_opening",
+          "atmosphere_ending"
+        ],
+        "verdict": "mismatch",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 1183333,
+        "manualOutUs": 5466667,
+        "autoInUs": 1000000,
+        "autoOutUs": 4000000,
+        "inErrorUs": -183333,
+        "outErrorUs": -1466667,
+        "inAbsUs": 183333,
+        "outAbsUs": 1466667,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796733181863,
+        "analyzeEnd": 1796733207795,
+        "localPrepMs": 12590,
+        "firstRoundMs": 13340,
+        "followUpMs": 0,
+        "totalMs": 25932,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "GPT-5-6-Luna-Standard"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "G08",
+      "logicalCode": "M8",
+      "fromRetry": true,
+      "observationPresent": true,
+      "speech": {
+        "reference": "no",
+        "detected": "no",
+        "voiceType": "no",
+        "verdict": "match",
+        "asrStatus": "no_speech"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "atmosphere_opening",
+          "atmosphere_ending"
+        ],
+        "detected": [
+          "atmosphere_opening",
+          "atmosphere_ending"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 1883333,
+        "manualOutUs": 6550000,
+        "autoInUs": 1000000,
+        "autoOutUs": 7800000,
+        "inErrorUs": -883333,
+        "outErrorUs": 1250000,
+        "inAbsUs": 883333,
+        "outAbsUs": 1250000,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796734241807,
+        "analyzeEnd": 1796734259493,
+        "localPrepMs": 3200,
+        "firstRoundMs": 14482,
+        "followUpMs": 0,
+        "totalMs": 17686,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "GPT-5-6-Luna-Standard"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "G09",
+      "logicalCode": "M9",
+      "fromRetry": true,
+      "observationPresent": true,
+      "speech": {
+        "reference": "no",
+        "detected": "no",
+        "voiceType": "no",
+        "verdict": "match",
+        "asrStatus": "no_speech"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "atmosphere_opening",
+          "atmosphere_ending"
+        ],
+        "detected": [
+          "atmosphere_opening",
+          "experience_process",
+          "atmosphere_ending"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 1083333,
+        "manualOutUs": 6583333,
+        "autoInUs": 1000000,
+        "autoOutUs": 4800000,
+        "inErrorUs": -83333,
+        "outErrorUs": -1783333,
+        "inAbsUs": 83333,
+        "outAbsUs": 1783333,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796734244076,
+        "analyzeEnd": 1796734262126,
+        "localPrepMs": 2691,
+        "firstRoundMs": 15358,
+        "followUpMs": 0,
+        "totalMs": 18050,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "GPT-5-6-Luna-Standard"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "G10",
+      "logicalCode": "M10",
+      "fromRetry": true,
+      "observationPresent": true,
+      "speech": {
+        "reference": "no",
+        "detected": "no",
+        "voiceType": "no",
+        "verdict": "match",
+        "asrStatus": "transcribed"
+      },
+      "usage": {
+        "scored": false,
+        "expected": [],
+        "detected": [
+          "atmosphere_opening",
+          "atmosphere_ending"
+        ],
+        "verdict": "single_listed_other",
+        "excludedReason": "人工标为废片，用途不计分"
+      },
+      "range": {
+        "manualInUs": null,
+        "manualOutUs": null,
+        "autoInUs": 2600000,
+        "autoOutUs": 18680000,
+        "inErrorUs": null,
+        "outErrorUs": null,
+        "inAbsUs": null,
+        "outAbsUs": null,
+        "boundaryStatus": "automatic",
+        "countedInMae": false,
+        "needsHuman": false,
+        "undeterminedReason": "废片"
+      },
+      "waste": {
+        "manualUnusable": true,
+        "hasRange": true,
+        "boundaryStatus": "automatic",
+        "intercepted": false,
+        "reason": "仍输出了连续可交付范围，未拦截"
+      },
+      "timing": {
+        "analyzeStart": 1796734248863,
+        "analyzeEnd": 1796734267410,
+        "localPrepMs": 4303,
+        "firstRoundMs": 14241,
+        "followUpMs": 0,
+        "totalMs": 18547,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "GPT-5-6-Luna-Standard"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "P01",
+      "logicalCode": "M11",
+      "fromRetry": false,
+      "observationPresent": true,
+      "speech": {
+        "reference": "no",
+        "detected": "no",
+        "voiceType": "no",
+        "verdict": "match",
+        "asrStatus": "no_speech"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "experience_process"
+        ],
+        "detected": [
+          "experience_process"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 900000,
+        "manualOutUs": 6080000,
+        "autoInUs": 1240000,
+        "autoOutUs": 6720000,
+        "inErrorUs": 340000,
+        "outErrorUs": 640000,
+        "inAbsUs": 340000,
+        "outAbsUs": 640000,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796732923020,
+        "analyzeEnd": 1796732989684,
+        "localPrepMs": 40476,
+        "firstRoundMs": 26184,
+        "followUpMs": 0,
+        "totalMs": 66664,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "GPT-5-6-Luna-Standard"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "P02",
+      "logicalCode": "M12",
+      "fromRetry": true,
+      "observationPresent": true,
+      "speech": {
+        "reference": "no",
+        "detected": "no",
+        "voiceType": "no",
+        "verdict": "match",
+        "asrStatus": "no_speech"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "selling_process"
+        ],
+        "detected": [
+          "selling_process"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 1720000,
+        "manualOutUs": 5420000,
+        "autoInUs": 0,
+        "autoOutUs": 0,
+        "inErrorUs": null,
+        "outErrorUs": null,
+        "inAbsUs": null,
+        "outAbsUs": null,
+        "boundaryStatus": "incomplete",
+        "countedInMae": false,
+        "needsHuman": true,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796734585990,
+        "analyzeEnd": 1796734624528,
+        "localPrepMs": 24564,
+        "firstRoundMs": 13969,
+        "followUpMs": 0,
+        "totalMs": 38538,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "GPT-5-6-Luna-Standard"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "P03",
+      "logicalCode": "M13",
+      "fromRetry": false,
+      "observationPresent": true,
+      "speech": {
+        "reference": "no",
+        "detected": "no",
+        "voiceType": "no",
+        "verdict": "match",
+        "asrStatus": "transcribed"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "selling_process"
+        ],
+        "detected": [
+          "hook_opening",
+          "selling_process"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 2060000,
+        "manualOutUs": 7720000,
+        "autoInUs": 2080000,
+        "autoOutUs": 7320000,
+        "inErrorUs": 20000,
+        "outErrorUs": -400000,
+        "inAbsUs": 20000,
+        "outAbsUs": 400000,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796732923204,
+        "analyzeEnd": 1796733009975,
+        "localPrepMs": 42132,
+        "firstRoundMs": 17272,
+        "followUpMs": 3913,
+        "totalMs": 86771,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 2,
+        "stages": [
+          200,
+          200
+        ],
+        "responseModels": [
+          "GPT-5-6-Luna-Standard"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "P04",
+      "logicalCode": "M14",
+      "fromRetry": true,
+      "observationPresent": true,
+      "speech": {
+        "reference": "no",
+        "detected": "no",
+        "voiceType": "no",
+        "verdict": "match",
+        "asrStatus": "no_speech"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "selling_process"
+        ],
+        "detected": [
+          "pain_opening",
+          "selling_process"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 1860000,
+        "manualOutUs": 4480000,
+        "autoInUs": 1960000,
+        "autoOutUs": 4640000,
+        "inErrorUs": 100000,
+        "outErrorUs": 160000,
+        "inAbsUs": 100000,
+        "outAbsUs": 160000,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796734145351,
+        "analyzeEnd": 1796734243114,
+        "localPrepMs": 55465,
+        "firstRoundMs": 12616,
+        "followUpMs": 2551,
+        "totalMs": 97763,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 2,
+        "stages": [
+          200,
+          400
+        ],
+        "responseModels": [
+          "GPT-5-6-Luna-Standard"
+        ]
+      },
+      "failures": [
+        {
+          "httpStatus": 400,
+          "error": "litellm.BadRequestError: OpenAIException - The request is invalid: request parameters are malformed. Please check the request body.. Received Model Group=GPT-5-6-Luna-Standard\nAvailable Model Group Fallbacks=None"
+        }
+      ]
+    },
+    {
+      "sampleId": "P05",
+      "logicalCode": "M15",
+      "fromRetry": true,
+      "observationPresent": false,
+      "speech": {
+        "reference": "no",
+        "detected": "no",
+        "voiceType": "no",
+        "verdict": "match",
+        "asrStatus": "no_speech"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "experience_process"
+        ],
+        "detected": [],
+        "verdict": "missed",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 1620000,
+        "manualOutUs": 5360000,
+        "autoInUs": null,
+        "autoOutUs": null,
+        "inErrorUs": null,
+        "outErrorUs": null,
+        "inAbsUs": null,
+        "outAbsUs": null,
+        "boundaryStatus": null,
+        "countedInMae": false,
+        "needsHuman": true,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796734586144,
+        "analyzeEnd": 1796734613848,
+        "localPrepMs": 24431,
+        "firstRoundMs": 3272,
+        "followUpMs": 0,
+        "totalMs": 27704,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          451
+        ],
+        "responseModels": []
+      },
+      "failures": [
+        {
+          "httpStatus": 451,
+          "error": "litellm.BadRequestError: litellm.ContentPolicyViolationError: ContentPolicyViolationError: OpenAIException - Your input image may contain content that is not allowed by our content safety system.\nmodel=GPT-5-6-Luna-Standard. content_policy_fallback=None. fallbacks=None.\n\nSet 'content_policy_fallback' - https://docs.litellm.ai/docs/routing#fallbacks. Received Model Group=GPT-5-6-Luna-Standard\nAvail"
+        }
+      ]
+    },
+    {
+      "sampleId": "P06",
+      "logicalCode": "M16",
+      "fromRetry": true,
+      "observationPresent": false,
+      "speech": {
+        "reference": "no",
+        "detected": "unknown",
+        "voiceType": "unknown",
+        "verdict": "unknown",
+        "asrStatus": "transcribed"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "atmosphere_opening"
+        ],
+        "detected": [],
+        "verdict": "missed",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 1960000,
+        "manualOutUs": 5860000,
+        "autoInUs": null,
+        "autoOutUs": null,
+        "inErrorUs": null,
+        "outErrorUs": null,
+        "inAbsUs": null,
+        "outAbsUs": null,
+        "boundaryStatus": null,
+        "countedInMae": false,
+        "needsHuman": true,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796734586244,
+        "analyzeEnd": 1796734613167,
+        "localPrepMs": 24651,
+        "firstRoundMs": 2270,
+        "followUpMs": 0,
+        "totalMs": 26923,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          400
+        ],
+        "responseModels": []
+      },
+      "failures": [
+        {
+          "httpStatus": 400,
+          "error": "litellm.BadRequestError: OpenAIException - The request is invalid: request parameters are malformed. Please check the request body.. Received Model Group=GPT-5-6-Luna-Standard\nAvailable Model Group Fallbacks=None"
+        }
+      ]
+    },
+    {
+      "sampleId": "P07",
+      "logicalCode": "M17",
+      "fromRetry": true,
+      "observationPresent": true,
+      "speech": {
+        "reference": "no",
+        "detected": "no",
+        "voiceType": "no",
+        "verdict": "match",
+        "asrStatus": "no_speech"
+      },
+      "usage": {
+        "scored": false,
+        "expected": [
+          "pain_opening"
+        ],
+        "detected": [
+          "atmosphere_opening",
+          "selling_process"
+        ],
+        "verdict": "single_listed_other",
+        "excludedReason": "拍摄意图「痛点开头」与实际画面（木样平稳横移）冲突，用途不计分（工单 03 :14 单列）"
+      },
+      "range": {
+        "manualInUs": 680000,
+        "manualOutUs": 6680000,
+        "autoInUs": 0,
+        "autoOutUs": 0,
+        "inErrorUs": null,
+        "outErrorUs": null,
+        "inAbsUs": null,
+        "outAbsUs": null,
+        "boundaryStatus": "incomplete",
+        "countedInMae": false,
+        "needsHuman": true,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796734204201,
+        "analyzeEnd": 1796734248644,
+        "localPrepMs": 29310,
+        "firstRoundMs": 15129,
+        "followUpMs": 0,
+        "totalMs": 44443,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "GPT-5-6-Luna-Standard"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "P08",
+      "logicalCode": "M18",
+      "fromRetry": false,
+      "observationPresent": true,
+      "speech": {
+        "reference": "no",
+        "detected": "no",
+        "voiceType": "no",
+        "verdict": "match",
+        "asrStatus": "no_speech"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "selling_process"
+        ],
+        "detected": [
+          "selling_process"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 7640000,
+        "manualOutUs": 16960000,
+        "autoInUs": 1000000,
+        "autoOutUs": 22080000,
+        "inErrorUs": -6640000,
+        "outErrorUs": 5120000,
+        "inAbsUs": 6640000,
+        "outAbsUs": 5120000,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796732994523,
+        "analyzeEnd": 1796733168173,
+        "localPrepMs": 90136,
+        "firstRoundMs": 13324,
+        "followUpMs": 5903,
+        "totalMs": 173650,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 2,
+        "stages": [
+          200,
+          200
+        ],
+        "responseModels": [
+          "GPT-5-6-Luna-Standard"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "V01",
+      "logicalCode": "M19",
+      "fromRetry": false,
+      "observationPresent": true,
+      "speech": {
+        "reference": "yes",
+        "detected": "yes",
+        "voiceType": "yes",
+        "verdict": "match",
+        "asrStatus": "transcribed"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "speech_opening"
+        ],
+        "detected": [
+          "speech_opening",
+          "atmosphere_opening"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 800000,
+        "manualOutUs": 5520000,
+        "autoInUs": 720000,
+        "autoOutUs": 5480000,
+        "inErrorUs": -80000,
+        "outErrorUs": -40000,
+        "inAbsUs": 80000,
+        "outAbsUs": 40000,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796733007238,
+        "analyzeEnd": 1796733101180,
+        "localPrepMs": 77419,
+        "firstRoundMs": 16521,
+        "followUpMs": 0,
+        "totalMs": 93942,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "GPT-5-6-Luna-Standard"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "V02",
+      "logicalCode": "M20",
+      "fromRetry": false,
+      "observationPresent": true,
+      "speech": {
+        "reference": "yes",
+        "detected": "yes",
+        "voiceType": "yes",
+        "verdict": "match",
+        "asrStatus": "transcribed"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "speech_opening"
+        ],
+        "detected": [
+          "speech_opening",
+          "atmosphere_opening"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 1320000,
+        "manualOutUs": 5120000,
+        "autoInUs": 1080000,
+        "autoOutUs": 5240000,
+        "inErrorUs": -240000,
+        "outErrorUs": 120000,
+        "inAbsUs": 240000,
+        "outAbsUs": 120000,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796733020623,
+        "analyzeEnd": 1796733097986,
+        "localPrepMs": 64030,
+        "firstRoundMs": 13330,
+        "followUpMs": 0,
+        "totalMs": 77363,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "GPT-5-6-Luna-Standard"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "V03",
+      "logicalCode": "M21",
+      "fromRetry": false,
+      "observationPresent": true,
+      "speech": {
+        "reference": "yes",
+        "detected": "yes",
+        "voiceType": "yes",
+        "verdict": "match",
+        "asrStatus": "transcribed"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "speech_opening"
+        ],
+        "detected": [
+          "speech_opening",
+          "atmosphere_opening"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 840000,
+        "manualOutUs": 5700000,
+        "autoInUs": 840000,
+        "autoOutUs": 5840000,
+        "inErrorUs": 0,
+        "outErrorUs": 140000,
+        "inAbsUs": 0,
+        "outAbsUs": 140000,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796733022353,
+        "analyzeEnd": 1796733143481,
+        "localPrepMs": 106741,
+        "firstRoundMs": 14385,
+        "followUpMs": 0,
+        "totalMs": 121128,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "GPT-5-6-Luna-Standard"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "V04",
+      "logicalCode": "M22",
+      "fromRetry": true,
+      "observationPresent": true,
+      "speech": {
+        "reference": "yes",
+        "detected": "yes",
+        "voiceType": "yes",
+        "verdict": "match",
+        "asrStatus": "transcribed"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "speech_opening"
+        ],
+        "detected": [
+          "speech_opening",
+          "atmosphere_opening"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 1100000,
+        "manualOutUs": 6840000,
+        "autoInUs": 1000000,
+        "autoOutUs": 6800000,
+        "inErrorUs": -100000,
+        "outErrorUs": -40000,
+        "inAbsUs": 100000,
+        "outAbsUs": 40000,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796734509689,
+        "analyzeEnd": 1796734576025,
+        "localPrepMs": 31977,
+        "firstRoundMs": 16003,
+        "followUpMs": 10736,
+        "totalMs": 66336,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 2,
+        "stages": [
+          200,
+          200
+        ],
+        "responseModels": [
+          "GPT-5-6-Luna-Standard"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "sampleId": "V05",
+      "logicalCode": "M23",
+      "fromRetry": false,
+      "observationPresent": true,
+      "speech": {
+        "reference": "yes",
+        "detected": "yes",
+        "voiceType": "yes",
+        "verdict": "match",
+        "asrStatus": "transcribed"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "speech_opening"
+        ],
+        "detected": [
+          "speech_opening",
+          "atmosphere_opening"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 880000,
+        "manualOutUs": 5240000,
+        "autoInUs": 1000000,
+        "autoOutUs": 5440000,
+        "inErrorUs": 120000,
+        "outErrorUs": 200000,
+        "inAbsUs": 120000,
+        "outAbsUs": 200000,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796733114873,
+        "analyzeEnd": 1796733205208,
+        "localPrepMs": 52003,
+        "firstRoundMs": 17916,
+        "followUpMs": 2634,
+        "totalMs": 90335,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 2,
+        "stages": [
+          200,
+          400
+        ],
+        "responseModels": [
+          "GPT-5-6-Luna-Standard"
+        ]
+      },
+      "failures": [
+        {
+          "httpStatus": 400,
+          "error": "litellm.BadRequestError: OpenAIException - The request is invalid: request parameters are malformed. Please check the request body.. Received Model Group=GPT-5-6-Luna-Standard\nAvailable Model Group Fallbacks=None"
+        }
+      ]
+    },
+    {
+      "sampleId": "V06",
+      "logicalCode": "M24",
+      "fromRetry": false,
+      "observationPresent": true,
+      "speech": {
+        "reference": "yes",
+        "detected": "yes",
+        "voiceType": "yes",
+        "verdict": "match",
+        "asrStatus": "transcribed"
+      },
+      "usage": {
+        "scored": true,
+        "expected": [
+          "speech_opening"
+        ],
+        "detected": [
+          "speech_opening",
+          "atmosphere_opening"
+        ],
+        "verdict": "hit",
+        "excludedReason": null
+      },
+      "range": {
+        "manualInUs": 1000000,
+        "manualOutUs": 5420000,
+        "autoInUs": 960000,
+        "autoOutUs": 5600000,
+        "inErrorUs": -40000,
+        "outErrorUs": 180000,
+        "inAbsUs": 40000,
+        "outAbsUs": 180000,
+        "boundaryStatus": "automatic",
+        "countedInMae": true,
+        "needsHuman": false,
+        "undeterminedReason": null
+      },
+      "waste": null,
+      "timing": {
+        "analyzeStart": 1796733113348,
+        "analyzeEnd": 1796733178705,
+        "localPrepMs": 50275,
+        "firstRoundMs": 15078,
+        "followUpMs": 0,
+        "totalMs": 65357,
+        "classifyCalls": 0
+      },
+      "requests": {
+        "count": 1,
+        "stages": [
+          200
+        ],
+        "responseModels": [
+          "GPT-5-6-Luna-Standard"
+        ]
+      },
+      "failures": []
+    }
+  ],
+  "aggregates": {
+    "sampleCount": 24,
+    "observed": 21,
+    "measured": 17,
+    "undetermined": [
+      "G10"
+    ],
+    "needsManual": [
+      "G02",
+      "G03",
+      "P02",
+      "P05",
+      "P06",
+      "P07"
+    ],
+    "inMaeUs": 576274,
+    "outMaeUs": 883137,
+    "combinedMaeUs": 729706,
+    "combinedP90Us": 1066666.5,
+    "maxAbsUs": 5880000,
+    "firstRoundOnlyCount": 19,
+    "withFollowUpCount": 5,
+    "requestCountTotal": 29,
+    "failedSamples": [
+      "P04",
+      "P05",
+      "P06",
+      "V05"
+    ],
+    "retriedSamples": [
+      "G03",
+      "G06",
+      "G08",
+      "G09",
+      "G10",
+      "P02",
+      "P04",
+      "P05",
+      "P06",
+      "P07",
+      "V04"
+    ],
+    "localPrepMsSum": 824165,
+    "firstRoundMsSum": 352918,
+    "followUpMsSum": 25737,
+    "usage": {
+      "scored": 19,
+      "hit": 16,
+      "missed": 0,
+      "mismatch": 3,
+      "singleListed": [
+        {
+          "sampleId": "G10",
+          "verdict": "single_listed_other"
+        },
+        {
+          "sampleId": "P07",
+          "verdict": "single_listed_other"
+        }
+      ]
+    },
+    "speech": {
+      "scored": 21,
+      "match": 21,
+      "mismatch": 0,
+      "unknown": 0
+    },
+    "g10": {
+      "manualUnusable": true,
+      "hasRange": true,
+      "boundaryStatus": "automatic",
+      "intercepted": false,
+      "reason": "仍输出了连续可交付范围，未拦截"
+    },
+    "callCount": {
+      "firstRound": 21,
+      "followUp": 8,
+      "retry": 22,
+      "total": 51,
+      "perSampleTotal": 29
+    },
+    "sellingPoints": {
+      "available": false,
+      "reason": "素材分析未完成，卖点对照缺测",
+      "error": "BatchDomainError: 素材还没分析完：还有 3 段缺少画面分析或原声识别，请先「分析素材」再对照"
+    }
+  }
+}

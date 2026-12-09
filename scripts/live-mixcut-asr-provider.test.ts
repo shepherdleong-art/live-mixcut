@@ -14,7 +14,7 @@ import {
   resolveAsrConfig,
   type AsrProviderRow,
 } from '../lib/live-mixcut/asr-provider.ts';
-import { LIVE_MIXCUT_SCHEMA_V2_SQL } from '../lib/live-mixcut/schema-v2-sql.ts';
+import { LIVE_MIXCUT_SCHEMA_V2_SQL } from './fixtures/legacy-schema/schema-v2-sql.ts';
 import { createVolcFlashAsrAdapter, VOLC_FLASH_ASR_RESOURCE_ID, VOLC_FLASH_ASR_URL } from '../lib/media-core/adapters/volc-asr.ts';
 
 const row = (patch: Partial<AsrProviderRow> = {}): AsrProviderRow => ({

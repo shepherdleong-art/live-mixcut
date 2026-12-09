@@ -19,6 +19,8 @@ export interface SchemaUpgradeOperationResult {
   message?: string;
   backupDirectory?: string;
   backupManifest?: SchemaUpgradeBackupManifest;
+  /** 与库同目录的单文件旧库，可脱离工作台直接恢复。 */
+  fileBackupPath?: string;
 }
 
 export type SchemaUpgradeGateReadiness =
@@ -191,12 +193,14 @@ export async function runSchemaUpgradeGate(options: {
           appliedVersions: result.appliedVersions,
           targetVersion: result.targetVersion,
           backupCreated: operation.backupDirectory !== undefined,
+          ...(operation.fileBackupPath ? { fileBackupPath: operation.fileBackupPath } : {}),
         },
         ...(operation.backupDirectory && operation.backupManifest ? {
           backup: {
             directory: operation.backupDirectory,
             databaseBytes: operation.backupManifest.databaseBytes,
             sha256: operation.backupManifest.sha256,
+            ...(operation.backupManifest.fileBackup ? { fileBackup: operation.backupManifest.fileBackup } : {}),
           },
         } : {}),
       });

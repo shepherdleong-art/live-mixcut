@@ -18,12 +18,12 @@
 
 | 棒次 | 编号 | 工单 | 分诊状态 | 执行进度 | 依赖 | 解决的核心痛点 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 第一棒 | 01 | [接入 DeepSeek-V4-1-Flash-OpenAi 与防异常返回护栏](./issues/01-deepseek-flash-vision-provider-and-guardrails.md) | `ready-for-agent` | `open` | 无 | 与 Luna 共存走公司网关 + COS；防 `<think>`、前缀闲话、参数 400、截断等奇怪返回 |
-| 第一棒 | 02 | [宫格显卡硬解抽帧、自动挡并发与细节识别增强](./issues/02-material-grid-hwdecode-adaptive-and-clarity.md) | `ready-for-agent` | `open` | 无 | 24 条首轮本机准备累计 133.51 秒，目标约 15 秒；另测整批等待时间、特写与并发 |
-| 第一棒 | 03 | [24 条双模型实拍对照验收与宫格分析转正默认](./issues/03-dual-model-benchmark-and-grid-default-rollout.md) | `ready-for-agent` | `open` | 01, 02 | 两模型 × 两模式实测，再用详情页核对卖点匹配；按报告决定默认方案 |
-| 第二棒 | 04 | [清理废弃包装残余与死代码](./issues/04-remove-legacy-packaging-and-dead-code.md) | `ready-for-agent` | `open` | 无 | 先冻结旧版与现行导出基准，再修预检、清理依赖并用干净安装验证四套模板 |
-| 第二棒 | 05 | [SQLite 百表收敛与核心存储层瘦身](./issues/05-sqlite-schema-consolidation.md) | `ready-for-agent` | `open` | 04 | 精简核心业务表，用旧库副本验证可恢复备份和新任务可用的资产 |
-| 第三棒 | 06 | [GPU 零拷贝合成器单条 1080p 原型验证（PoC）](./issues/06-gpu-zero-copy-compositor-poc.md) | `ready-for-agent` | `open` | 03, 05 | 在 RTX 3060 上验证单条 30 秒 1080p 成片显存内直出（目标 1～2 秒/条）及画质音画对齐 |
+| 第一棒 | 01 | [接入 DeepSeek-V4-1-Flash-OpenAi 与防异常返回护栏](./issues/01-deepseek-flash-vision-provider-and-guardrails.md) | `ready-for-agent` | `resolved` | 无 | 与 Luna 共存走公司网关 + COS；防 `<think>`、前缀闲话、参数 400、截断等奇怪返回 |
+| 第一棒 | 02 | [宫格显卡硬解抽帧、自动挡并发与细节识别增强](./issues/02-material-grid-hwdecode-adaptive-and-clarity.md) | `ready-for-agent` | `resolved` | 无 | 24 条首轮本机准备累计 133.51 秒，目标约 15 秒；另测整批等待时间、特写与并发（实测 CUDA 44.8 秒，15 秒未达成，见 Comments） |
+| 第一棒 | 03 | [24 条双模型实拍对照验收与宫格分析转正默认](./issues/03-dual-model-benchmark-and-grid-default-rollout.md) | `ready-for-agent` | `resolved` | 01, 02 | 两模型 × 两模式实测，再用详情页核对卖点匹配；结论：宫格不转正，默认保持 Luna + 旧分图 |
+| 第二棒 | 04 | [清理废弃包装残余与死代码](./issues/04-remove-legacy-packaging-and-dead-code.md) | `ready-for-agent` | `resolved` | 无 | 先冻结旧版与现行导出基准，再修预检、清理依赖并用干净安装验证四套模板 |
+| 第二棒 | 05 | [SQLite 百表收敛与核心存储层瘦身](./issues/05-sqlite-schema-consolidation.md) | `ready-for-agent` | `claimed` | 04 | 首批已落地（105→93 表、库文件 −85.7%）；15～20 张业务表目标未达成，剩余簇见 ADR-0012 |
+| 第三棒 | 06 | [GPU 零拷贝合成器单条 1080p 原型验证（PoC）](./issues/06-gpu-zero-copy-compositor-poc.md) | `ready-for-agent` | `resolved` | 03, 05 | 在 RTX 3060 上验证单条 30 秒 1080p 成片显存内直出（目标 1～2 秒/条）及画质音画对齐；结论：3.1～3.7× 提速但 1～2 秒不可达，建议暂缓接入 |
 | 第三棒 | 07 | [GPU 零拷贝合成器接入正式导出与 50 条实测](./issues/07-gpu-compositor-production-integration.md) | `needs-info` | `open` | 06 | 06 通过且用户同意后接入；实测 50 条完整导出和中途回退 |
 
 ## 开工和验收顺序
@@ -31,3 +31,24 @@
 1. **01、02 → 03**。执行者完成两模型、两模式各 24 条对照，给出默认方案建议和依据。
 2. **04 → 05**。04 先保存可复跑的导出基准与参考成片，再清理包装。05 用隔离副本做数据库升级和恢复验证。
 3. **03、05 → 06 → 07**。06 复用 04 的基准，测单条和连续 10 条。07 在用户同意接入后做 50 条正式批量验证。
+
+## 最终集成状态（2026-12-08）
+
+集成分支：`integration/phase2-recognition-lean-gpu`（自 `main` 的 `32ebd90` 起）。
+
+| 验证 | 结果 |
+| --- | --- |
+| `npm test` | 156/156 通过（含新增 LUT 迁移、硬解、并发、护栏用例） |
+| `npm run typecheck` | 通过 |
+| `npm run lint` | 0 error / 26 warning（均为既有基线） |
+| `npm run build` | 通过 |
+| `npm run test:built` | 45/45 通过 |
+
+已知未达成项（均记录在对应工单 Comments 与 ADR）：
+
+- 02：24 条最重 4K 原片本机准备 CUDA 44.8 秒，未达 15 秒目标；瓶颈已不在解码。
+- 03：宫格未转正，默认保持 `GPT-5-6-Luna-Standard` + 旧分图；Luna 宫格缺 3 条（上游 400/451）。
+- 04：干净依赖安装未实跑（worktree 用 junction 共享安装），已用锁文件与 `test:built` 的真包装链路替代验证。
+- 05：业务表 90→77，未达 15～20 张目标；首批收敛与剩余簇见 `docs/adr/0012-实拍混剪数据库收敛为精简结构与单文件备份.md`。
+- 06：1～2 秒/条物理不可达（冷 23.8 秒 / 热 27.5 秒），质量等价未收敛，结论为暂缓接入。
+- 07：保持 `needs-info`，未实现，等待用户基于 06 报告拍板。

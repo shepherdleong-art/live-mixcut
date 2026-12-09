@@ -1,0 +1,205 @@
+{
+  "schema": "t03-frozen-human-annotations/1",
+  "annotationsSha256": "9dd06224c72f58a55189393fabc65db93d1a002252af391bc98a68de1c8adf04",
+  "annotationBatch": "747cb60c60a024e48f3204e9d8386ad5d471257ea98bac47c8fc3f8c62175b55",
+  "provenance": {
+    "primary": "outputs/verification/01-offline-benchmark/boundary-replay/results.json → rawRows[].human",
+    "mirror": "outputs/verification/07-vision-grid/routing-replay/results.json → rows[].human（逐条相等即交叉验证通过）",
+    "originalExport": "网页打点导出 JSON 已丢失；annotationsSha256 = 9dd06224… 被三处派生文件一致记录",
+    "discipline": "不从 annotations/draft.json 或 report.md 的「人工入点」列取数（那里是草案，全为 —）"
+  },
+  "items": [
+    {
+      "id": "G01",
+      "inUs": 716667,
+      "outUs": 8700000,
+      "undetermined": false,
+      "reason": "",
+      "crossCheckedInRoutingReplay": true
+    },
+    {
+      "id": "G02",
+      "inUs": 1450000,
+      "outUs": 6850000,
+      "undetermined": false,
+      "reason": "",
+      "crossCheckedInRoutingReplay": true
+    },
+    {
+      "id": "G03",
+      "inUs": 1583333,
+      "outUs": 6700000,
+      "undetermined": false,
+      "reason": "",
+      "crossCheckedInRoutingReplay": true
+    },
+    {
+      "id": "G04",
+      "inUs": 1600000,
+      "outUs": 5833333,
+      "undetermined": false,
+      "reason": "",
+      "crossCheckedInRoutingReplay": true
+    },
+    {
+      "id": "G05",
+      "inUs": 983333,
+      "outUs": 5066667,
+      "undetermined": false,
+      "reason": "",
+      "crossCheckedInRoutingReplay": true
+    },
+    {
+      "id": "G06",
+      "inUs": 1066667,
+      "outUs": 8166667,
+      "undetermined": false,
+      "reason": "",
+      "crossCheckedInRoutingReplay": true
+    },
+    {
+      "id": "G07",
+      "inUs": 1183333,
+      "outUs": 5466667,
+      "undetermined": false,
+      "reason": "",
+      "crossCheckedInRoutingReplay": true
+    },
+    {
+      "id": "G08",
+      "inUs": 1883333,
+      "outUs": 6550000,
+      "undetermined": false,
+      "reason": "",
+      "crossCheckedInRoutingReplay": true
+    },
+    {
+      "id": "G09",
+      "inUs": 1083333,
+      "outUs": 6583333,
+      "undetermined": false,
+      "reason": "",
+      "crossCheckedInRoutingReplay": true
+    },
+    {
+      "id": "G10",
+      "inUs": null,
+      "outUs": null,
+      "undetermined": true,
+      "reason": "废片",
+      "crossCheckedInRoutingReplay": true
+    },
+    {
+      "id": "P01",
+      "inUs": 900000,
+      "outUs": 6080000,
+      "undetermined": false,
+      "reason": "",
+      "crossCheckedInRoutingReplay": true
+    },
+    {
+      "id": "P02",
+      "inUs": 1720000,
+      "outUs": 5420000,
+      "undetermined": false,
+      "reason": "",
+      "crossCheckedInRoutingReplay": true
+    },
+    {
+      "id": "P03",
+      "inUs": 2060000,
+      "outUs": 7720000,
+      "undetermined": false,
+      "reason": "",
+      "crossCheckedInRoutingReplay": true
+    },
+    {
+      "id": "P04",
+      "inUs": 1860000,
+      "outUs": 4480000,
+      "undetermined": false,
+      "reason": "",
+      "crossCheckedInRoutingReplay": true
+    },
+    {
+      "id": "P05",
+      "inUs": 1620000,
+      "outUs": 5360000,
+      "undetermined": false,
+      "reason": "",
+      "crossCheckedInRoutingReplay": true
+    },
+    {
+      "id": "P06",
+      "inUs": 1960000,
+      "outUs": 5860000,
+      "undetermined": false,
+      "reason": "",
+      "crossCheckedInRoutingReplay": true
+    },
+    {
+      "id": "P07",
+      "inUs": 680000,
+      "outUs": 6680000,
+      "undetermined": false,
+      "reason": "",
+      "crossCheckedInRoutingReplay": true
+    },
+    {
+      "id": "P08",
+      "inUs": 7640000,
+      "outUs": 16960000,
+      "undetermined": false,
+      "reason": "",
+      "crossCheckedInRoutingReplay": true
+    },
+    {
+      "id": "V01",
+      "inUs": 800000,
+      "outUs": 5520000,
+      "undetermined": false,
+      "reason": "",
+      "crossCheckedInRoutingReplay": true
+    },
+    {
+      "id": "V02",
+      "inUs": 1320000,
+      "outUs": 5120000,
+      "undetermined": false,
+      "reason": "",
+      "crossCheckedInRoutingReplay": true
+    },
+    {
+      "id": "V03",
+      "inUs": 840000,
+      "outUs": 5700000,
+      "undetermined": false,
+      "reason": "",
+      "crossCheckedInRoutingReplay": true
+    },
+    {
+      "id": "V04",
+      "inUs": 1100000,
+      "outUs": 6840000,
+      "undetermined": false,
+      "reason": "",
+      "crossCheckedInRoutingReplay": true
+    },
+    {
+      "id": "V05",
+      "inUs": 880000,
+      "outUs": 5240000,
+      "undetermined": false,
+      "reason": "",
+      "crossCheckedInRoutingReplay": true
+    },
+    {
+      "id": "V06",
+      "inUs": 1000000,
+      "outUs": 5420000,
+      "undetermined": false,
+      "reason": "",
+      "crossCheckedInRoutingReplay": true
+    }
+  ]
+}

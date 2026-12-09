@@ -85,7 +85,7 @@ export function captureFormulaManifestItem(db: Database.Database, projectId: str
   if (!view.outputVersionId || !view.reviewContext) throw new BatchDomainError('conflict', '成片缺少当前版本或审核依据');
   const row = db.prepare(`SELECT o.arrangementJson,s.requestId,x.resultJson FROM live_mixcut_output_versions o
     JOIN live_mixcut_formula_stages s ON s.id=json_extract(o.arrangementJson,'$.formula.selectionStageId')
-    JOIN live_mixcut_formula_selection_results x ON x.stageId=s.id WHERE o.id=? AND s.planId=?`)
+    JOIN live_mixcut_stage_results x ON x.stageId=s.id WHERE o.id=? AND s.planId=?`)
     .get(view.outputVersionId, planId) as { arrangementJson: string; requestId: string; resultJson: string } | undefined;
   if (!row) throw new BatchDomainError('conflict', '成片缺少公式选片记录');
   let request = requests.get(row.requestId);
@@ -100,13 +100,13 @@ export function captureFormulaManifestItem(db: Database.Database, projectId: str
   const selection = JSON.parse(row.resultJson) as FormulaSelection;
   // 新规矩的成片从「排时间」出来：basis.timelineStageId 指向排时间阶段，没有旧链的音频映射记录。
   const scheduleRow = db.prepare(`SELECT sc.id AS stageId,r.resultJson FROM live_mixcut_formula_schedule_stages sc
-    JOIN live_mixcut_formula_schedule_results r ON r.stageId=sc.id
+    JOIN live_mixcut_stage_results r ON r.stageId=sc.id
     WHERE sc.id=? AND sc.selectionStageId=?`).get(basis.timelineStageId, basis.selectionStageId) as
     { stageId: string; resultJson: string } | undefined;
   const schedule = scheduleRow ? JSON.parse(scheduleRow.resultJson) as FormulaScheduleStageResult : null;
   const mappingRow = schedule ? undefined : db.prepare(`SELECT m.stageId,m.resultJson,r.resultJson AS timelineJson FROM live_mixcut_formula_timeline_stages t
-    JOIN live_mixcut_formula_timeline_results r ON r.stageId=t.id
-    JOIN live_mixcut_formula_audio_mapping_results m ON m.stageId=t.audioMappingStageId
+    JOIN live_mixcut_stage_results r ON r.stageId=t.id
+    JOIN live_mixcut_stage_results m ON m.stageId=t.audioMappingStageId
     JOIN live_mixcut_formula_audio_mapping_stages a ON a.id=m.stageId
     WHERE t.id=? AND a.selectionStageId=?`).get(basis.timelineStageId, basis.selectionStageId) as
     { stageId: string; resultJson: string; timelineJson: string } | undefined;

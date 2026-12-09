@@ -795,11 +795,12 @@ try {
   legacyDb.pragma('foreign_keys=ON');
   legacyDb.exec("CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL); INSERT INTO projects VALUES ('legacy','旧库');");
   const legacyDatabase = legacyDb;
-  const { LIVE_MIXCUT_MIGRATIONS, readLiveMixcutAppliedVersions } = await import('../lib/live-mixcut/schema.ts');
+  const { readLiveMixcutAppliedVersions } = await import('../lib/live-mixcut/schema.ts');
+  const { LEGACY_LIVE_MIXCUT_MIGRATIONS } = await import('./fixtures/legacy-live-mixcut-schema.ts');
   const { seedLiveMixcutProjects } = await import('./live-mixcut-test-helpers.ts');
   legacyDatabase.exec('CREATE TABLE live_mixcut_schema_migrations (version INTEGER PRIMARY KEY, appliedAt TEXT NOT NULL)');
   legacyDatabase.transaction(() => {
-    for (const migration of LIVE_MIXCUT_MIGRATIONS.filter(item => item.version <= 17)) {
+    for (const migration of LEGACY_LIVE_MIXCUT_MIGRATIONS) {
       legacyDatabase.exec(migration.sql);
       legacyDatabase.prepare('INSERT INTO live_mixcut_schema_migrations (version, appliedAt) VALUES (?, ?)')
         .run(migration.version, '2026-11-10T00:00:00.000Z');
@@ -924,21 +925,32 @@ try {
     .run('legacy-request', 'legacy', 'batch-legacy', 'legacy-collection', 'pv-legacy', 'legacy-settings',
       JSON.stringify(legacyFrozenInput), createdAt);
 
-  // 升级到当前版本。
+  // 收敛升级：旧库整域重建，旧身份/绑定/编号/平台/用途/说明/区间/原声/运行记录/冻结快照只留在备份里。
   const upgrade = await checkBatchProductionReadiness(legacyOptions);
   assert.equal(upgrade.available, true, `旧库升级失败：${upgrade.message ?? ''}`);
-  assert.equal(readLiveMixcutAppliedVersions(legacyDb).includes(18), true, 'v18 追加迁移已应用');
-  assert.equal(readLiveMixcutAppliedVersions(legacyDb).includes(19), true, 'v19 Luna 缓存迁移已应用');
+  assert.deepEqual(readLiveMixcutAppliedVersions(legacyDatabase), [1], '旧库收敛成唯一精简版本');
+  assert.equal((legacyDatabase.prepare("SELECT count(*) AS n FROM live_mixcut_projects WHERE id='legacy'").get() as { n: number }).n, 0,
+    '新库从空任务开始');
+  const legacyBackups = fs.readdirSync(root).filter(name => name.endsWith('.bak'));
+  assert.equal(legacyBackups.length, 1, '收敛必须留下唯一单文件备份');
+
+  // 在隔离目录（测试数据根之外）从备份恢复一次，再按旧结构读回整套旧数据。
+  const legacyRestoreRoot = fs.mkdtempSync(path.join(os.tmpdir(), 't05-legacy-restore-'));
+  const legacyRestorePath = path.join(legacyRestoreRoot, 'workbench.db');
+  fs.copyFileSync(path.join(root, legacyBackups[0]), legacyRestorePath);
+  const legacyArchive = new Database(legacyRestorePath);
+  legacyArchive.pragma('foreign_keys=ON');
+  assert.deepEqual(legacyArchive.pragma('integrity_check'), [{ integrity_check: 'ok' }]);
 
   const { readFormulaGenerationRequest } = await import('../lib/live-mixcut/formula/generation.ts');
   const { formulaGenerationMaterialSnapshot } = await import('../lib/live-mixcut/formula/generation-materials.ts');
 
-  const index = getFormulaMaterialIndex(legacyDb, 'legacy', 'batch-legacy');
+  const index = getFormulaMaterialIndex(legacyArchive, 'legacy', 'batch-legacy');
   const binding = index.bindings.find(item => item.assetId === 'legacy-asset')!;
-  assert.equal(binding.logicalCode, 'G7', '旧编号保留');
-  assert.equal(binding.sourcePath, '相机/G7_旧素材.mp4', '旧绑定来源保留');
-  assert.equal(binding.available, true, '旧托管来源升级后仍可用');
-  const legacyViewItem = readFormulaMaterialView(legacyDb, 'legacy', 'batch-legacy').items.find(item => item.assetId === 'legacy-asset')!;
+  assert.equal(binding.logicalCode, 'G7', '备份里旧编号保留');
+  assert.equal(binding.sourcePath, '相机/G7_旧素材.mp4', '备份里旧绑定来源保留');
+  assert.equal(binding.available, true, '备份里旧托管来源仍可用');
+  const legacyViewItem = readFormulaMaterialView(legacyArchive, 'legacy', 'batch-legacy').items.find(item => item.assetId === 'legacy-asset')!;
   assert.equal(legacyViewItem.description, '旧人工说明', '旧人工说明保留');
   assert.deepEqual(legacyViewItem.platforms, ['淘宝信息流'], '旧平台限制保留');
   assert.deepEqual(legacyViewItem.folders, ['atmosphere_ending'], '旧七类用途原样保留，不批量复制成氛围开头');
@@ -946,29 +958,30 @@ try {
     '旧人工决策保留，预览与取用按完整输出帧向内对齐');
   assert.equal(legacyViewItem.speechReference?.text, '旧的原声', '旧原声引用保留');
   assert.equal(legacyViewItem.speechReference?.inUs, 300_000);
-  const legacyNote = readFormulaMaterialNotes(legacyDb, 'legacy', 'batch-legacy').items.find(item => item.bindingId === 'legacy-binding')!;
+  const legacyNote = readFormulaMaterialNotes(legacyArchive, 'legacy', 'batch-legacy').items.find(item => item.bindingId === 'legacy-binding')!;
   assert.equal(legacyNote.analysis?.legacy, true, '旧方法分析明确标记为旧');
   assert.deepEqual([legacyNote.analysis?.usableInUs, legacyNote.analysis?.usableOutUs], [0, 0],
     '旧方法不冒充现行有效片段');
   assert.equal(legacyNote.classification?.method, 'folders/1');
   assert.equal(legacyNote.needsModel, true, '旧方法和旧词表都算缺口');
-  const legacyRun = readFormulaMaterialNotes(legacyDb, 'legacy', 'batch-legacy').run;
+  const legacyRun = readFormulaMaterialNotes(legacyArchive, 'legacy', 'batch-legacy').run;
   assert.equal(legacyRun?.state, 'completed', '旧运行记录可读');
   assert.equal(legacyRun?.providerName, '旧画面模型');
-  const legacyGap = formulaMaterialAnalysisGap(legacyDb, 'legacy', 'batch-legacy');
+  const legacyGap = formulaMaterialAnalysisGap(legacyArchive, 'legacy', 'batch-legacy');
   assert.equal(legacyGap.missingSources, 0, '未引用编号时不统计缺口');
-  assert.equal(formulaMaterialAnalysisGap(legacyDb, 'legacy', 'batch-legacy', ['G7']).missingSources, 0,
+  assert.equal(formulaMaterialAnalysisGap(legacyArchive, 'legacy', 'batch-legacy', ['G7']).missingSources, 0,
     'a valid manual range satisfies the gap without treating the old analysis as current');
-  const frozenRequest = readFormulaGenerationRequest(legacyDb, 'legacy', 'batch-legacy', 'legacy-request');
+  const frozenRequest = readFormulaGenerationRequest(legacyArchive, 'legacy', 'batch-legacy', 'legacy-request');
   assert.deepEqual(frozenRequest.input, legacyFrozenInput, '旧冻结请求逐字回读，不采用今天的新资料');
   assert.equal(formulaGenerationMaterialSnapshot(frozenRequest), null, '旧请求没有结构化快照时继续走兼容读法');
   assert.equal(fs.existsSync(legacySourceFile), true);
   assert.equal(createHash('sha256').update(fs.readFileSync(legacySourceFile)).digest('hex'), legacyHash,
     '升级不能改写旧原片');
 
+  legacyArchive.close();
   legacyDb.close();
   legacyDb = null;
-  console.log('material-flow-acceptance: v17 旧库升级后身份/绑定/编号/平台/用途/说明/区间/原声/运行记录/冻结快照完整可读');
+  console.log('material-flow-acceptance: v17 旧库收敛后可在备份里读回身份/绑定/编号/平台/用途/说明/区间/原声/运行记录/冻结快照');
 } finally {
   if (legacyDb) { try { legacyDb.close(); } catch { /* 已关闭 */ } }
   globalThis.fetch = originalFetch;
