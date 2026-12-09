@@ -16,7 +16,7 @@ try {
   await fixture.start();
   fixture.controls.gapLineMatch = '缺口演示';
   const c = await fixture.prepareMixed({ productCode: 'GAP08', audioMode: 'narration', scriptRows: [
-    [81, '本地验收', 2, 6, 'G1', '缺口演示第一句没有画面\n缺口演示第二句也没有画面'],
+    [81, '本地验收', 1, 6, 'G1', '缺口演示第一句没有画面\n缺口演示第二句也没有画面'],
     [82, '本地验收', 2, 6, 'VO1 G1', '坐得稳。\n轻松擦洗。'],
   ], copyCounts: [1, 1] });
   const workspace = () => fixture.request(`${c.base}/workspace${c.q}`);

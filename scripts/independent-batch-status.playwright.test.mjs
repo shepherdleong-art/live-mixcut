@@ -128,7 +128,7 @@ try {
   await expect(page.getByTestId('review-ready-outputs')).toBeEnabled();
   await page.getByTestId('review-ready-outputs').click();
   await expect(page.getByTestId('batch-unified-review-screen')).toBeVisible();
-  await expect(page.getByLabel('成片实时预览')).toBeVisible();
+  await expect(page.locator('section[aria-label="成片实时预览"]')).toBeVisible();
   await expect(page.getByText('成片尚未就绪，暂无可播放画面。')).toHaveCount(0);
   report.checks.push('就绪后从进度面板进入审片，预览区是有画面的成片');
   await page.reload({ waitUntil: 'networkidle' });
@@ -291,7 +291,7 @@ try {
   await expect(page.getByTestId('review-ready-outputs')).toBeEnabled();
   await page.getByTestId('review-ready-outputs').click();
   await expect(page.getByTestId('batch-unified-review-screen')).toBeVisible();
-  await expect(page.getByLabel('成片实时预览')).toBeVisible();
+  await expect(page.locator('section[aria-label="成片实时预览"]')).toBeVisible();
   report.checks.push('停止批次后已就绪成片仍算就绪，并能从进度面板进入有画面的审片');
   await page.goto(partial.taskUrl, { waitUntil: 'networkidle' });
 
