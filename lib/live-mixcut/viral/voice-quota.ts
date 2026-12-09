@@ -98,8 +98,13 @@ export function voiceQuotaKey(platform: ViralPlatform, code: string): string {
 export interface ViralVoiceSlot {
   /** 素材编号。 */
   code: string;
-  /** 口播台词；原样，不归一化。 */
+  /** 口播台词（计划台词优先）；原样，不归一化。决定采用后要逐字保留的就是这一句。 */
   line: string;
+  /**
+   * 演员实际说出的原声；判断「这段原声适不适合本稿」看这里。
+   * 没有实际原声时退回 line；逐字门禁仍只认 line。
+   */
+  actualText?: string;
   /** 素材文件夹换算出的位置提示。 */
   placement: ViralVoicePlacement;
   /** 同编号多份文件的素材文件夹并集。 */
@@ -141,8 +146,12 @@ export function buildPlatformVoiceSlots(
     .map(([code, items]) => {
       // 同编号多份文件的台词应一致；不一致时按输入顺序取第一条，结果可复现。
       const line = items.map(item => voiceLineText(item) ?? '').find(Boolean) ?? '';
+      // 实际原声只用于适配判断；没有转写时退回计划台词，避免多出另一种「必填」口径。
+      const actualText = items
+        .map(item => item.voiceReference?.actualText ?? item.speechText ?? '')
+        .find(text => Boolean(String(text ?? '').trim())) ?? line;
       const folders = unionFolders(items);
-      return { code, line, placement: voiceSlotPlacementOf(folders), folders };
+      return { code, line, actualText: String(actualText).trim(), placement: voiceSlotPlacementOf(folders), folders };
     });
 }
 

@@ -344,7 +344,7 @@ function deps(model: ViralCopyDeps['model'], overrides: Partial<ViralCopyDeps> =
   assert.deepEqual(requestKinds, ['draft', 'draft_refetch']);
 }
 
-// 照抄、同批雷同、漏口播合并成一次局部修补；修补后不再重写。
+// 照抄、同批雷同合并成一次局部修补；修补后不再重写。
 {
   const refEcho = '客厅不大也能放下一张真皮沙发而且打理起来也省心';
   const batch = '这段话和本批第一条文案非常像，开头的表达几乎一模一样。';
@@ -361,12 +361,13 @@ function deps(model: ViralCopyDeps['model'], overrides: Partial<ViralCopyDeps> =
   }), deps(model));
   assert.deepEqual(calls.map(call => call.kind), ['draft', 'repair']);
   assert.equal(result.callCount, 2);
-  assert.equal(result.bodyText.includes(VO_LINE), true);
-  assert.match(JSON.stringify(calls[1].payload.issues), /照抄|雷同|口播/);
+  assert.equal(result.bodyText.includes(refEcho), false, '照抄片段已被局部改写掉');
+  assert.match(JSON.stringify(calls[1].payload.issues), /residual_reference|duplicate_copy|copy_break/);
 }
 
 // 局部修补只复用网络重试，不进入首稿的空稿重取。
 {
+  const refEcho = '怕猫抓、怕难清理，很多人一直不敢选真皮。';
   const noVoiceDraft = draft(copy => {
     copy.segments[0].text = '你家的沙发真的选对了吗？';
   });
@@ -374,10 +375,12 @@ function deps(model: ViralCopyDeps['model'], overrides: Partial<ViralCopyDeps> =
     draft: () => noVoiceDraft,
     repair: (_payload, attempt) => attempt === 1
       ? new ProviderDiagnosticError('network_error', '连接上游服务失败')
-      : draft(),
+      : draft(copy => { copy.segments[1].text = '真皮打理起来其实没那么麻烦。'; }),
   });
   const requestKinds: string[] = [];
-  const result = await writeViralCopy(input(), deps(model, {
+  const result = await writeViralCopy(input({
+    template: { ...TEMPLATE, refText: `正文：${refEcho}` },
+  }), deps(model, {
     retryDelaysMs: [0],
     onRequest: kind => requestKinds.push(kind),
   }));
@@ -388,6 +391,7 @@ function deps(model: ViralCopyDeps['model'], overrides: Partial<ViralCopyDeps> =
 
 // 修补失败即使适配器报空响应也不触发 draft_refetch，统一转安全类别文案。
 {
+  const refEcho = '怕猫抓、怕难清理，很多人一直不敢选真皮。';
   const noVoiceDraft = draft(copy => {
     copy.segments[0].text = '你家的沙发真的选对了吗？';
   });
@@ -396,7 +400,9 @@ function deps(model: ViralCopyDeps['model'], overrides: Partial<ViralCopyDeps> =
     repair: () => createProviderOutputError({ kind: 'empty_response', providerName: '模拟网关' }),
   });
   const requestKinds: string[] = [];
-  await assert.rejects(writeViralCopy(input(), deps(model, {
+  await assert.rejects(writeViralCopy(input({
+    template: { ...TEMPLATE, refText: `正文：${refEcho}` },
+  }), deps(model, {
     onRequest: kind => requestKinds.push(kind),
   })), (error: unknown) => {
     assert(error instanceof ViralCopyError);

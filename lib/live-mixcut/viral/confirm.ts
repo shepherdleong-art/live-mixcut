@@ -91,7 +91,9 @@ export async function confirmViralScripts(db: Database.Database, projectId: stri
   }
   // 只对「这一次写脚本运行」幂等；后来另写的一批要重新确认。
   if (prior && prior.runId === runId) {
-    return { view: readViralReviewView(db, projectId, batchId), confirmation: confirmationOf(prior), created: false };
+    const view = readViralReviewView(db, projectId, batchId);
+    // 修订确认后下游已经换成新会话；确认视图跟着当前下游，不把旧记录改掉。
+    return { view, confirmation: view.confirmation ?? confirmationOf(prior), created: false };
   }
   const view = readViralReviewView(db, projectId, batchId);
   if (view.state === 'needs_schedule' || view.state === 'stale') {
@@ -133,7 +135,8 @@ export async function confirmViralScripts(db: Database.Database, projectId: stri
       throw new BatchDomainError('conflict', '确认期间勾选的脚本已变化，请重新生成');
     }
     if (existing?.runId === runId) {
-      return { view: readViralReviewView(db, projectId, batchId), confirmation: confirmationOf(existing), created: false };
+      const view = readViralReviewView(db, projectId, batchId);
+      return { view, confirmation: view.confirmation ?? confirmationOf(existing), created: false };
     }
     if (current.runId !== runId || viralScriptFingerprint(current.rows) !== fingerprint) {
       throw new BatchDomainError('conflict', '确认期间脚本已更新，请重新审稿');
