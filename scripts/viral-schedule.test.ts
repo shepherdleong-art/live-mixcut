@@ -124,6 +124,8 @@ try {
   const p2 = await bind('素材/P2_人物使用-体验_场景-客厅_全平台_单人出镜_全景体验.mp4');
   const p3 = await bind('素材/P3_产品卖点展示_细节-扶手_全平台_无人出镜_扶手特写.mp4');
   const p4 = await bind('素材/P4_产品卖点展示_细节-坐感_全平台_无人出镜_坐感特写.mp4');
+  const p5 = await bind('素材/P5_产品卖点展示_细节-靠背_全平台_无人出镜_靠背特写.mp4');
+  const p6 = await bind('素材/P6_产品展示_整体外观_全平台_无人出镜_沙发侧全景.mp4');
   const vo1 = await bind(`素材/VO1_通用口播话术_口播-真人_全平台_单人出镜_“${VO_LINE}”.mp4`);
 
   // 画面分析（不调模型）和口播原声缓存。
@@ -143,7 +145,7 @@ try {
         { text: '我终于敢买真皮沙发了', startUs: 2_000_000, endUs: 3_800_000 }],
       audioStreamIndex: 0, transcriptionIdentity: null } });
   await organizeFormulaMaterialNotes(db, 'p', batch,
-    { expectedRevision: notes.revision, bindingIds: [g1.id, g2.id, p1.id, p2.id, p3.id, p4.id, vo1.id] }, vision);
+    { expectedRevision: notes.revision, bindingIds: [g1.id, g2.id, p1.id, p2.id, p3.id, p4.id, p5.id, p6.id, vo1.id] }, vision);
 
   // 卖点库：sp1 有镜头（G2 只标了小红书），sp2 高靠背。
   const now = new Date().toISOString();
@@ -209,14 +211,11 @@ try {
   const xhsCall = ranking.calls.find(call => call.platform === '小红书')!;
   assert(xhsCall.materials.map(item => item.code).includes('G2'), '小红书提示词里有 G2');
 
-  // 每条成片映射回份次：第 1 条两份，只有第一份能排出口播（口播文件只有一份）。
+  // 每条成片映射回份次：第 1 条两份，只有第一份能排出口播；第二份降级成普通配音行，不再少出。
   const planned = result.films.filter(film => film.status === 'planned');
   assert(planned.length >= 5);
   const skipped = result.films.filter(film => film.status === 'skipped');
-  assert.equal(skipped.length, 1, '第 1 条第 2 份少出');
-  assert.equal(skipped[0]!.copyIndex, 1);
-  assert.equal(skipped[0]!.copy, 2);
-  assert.match(skipped[0]!.skipReason!, /口播文件/);
+  assert.deepEqual(skipped, [], '同平台口播名额用完不再阻断整批生成');
   const platformByCode = new Map(readViralMaterialCatalog(db, 'p', batch).items
     .filter(item => !item.voiceOver).map(item => [item.logicalCode, item.platforms]));
   for (const film of planned) {
@@ -234,6 +233,13 @@ try {
   assert.equal(voFilm.slots[0]!.kind, 'vo');
   assert.equal(voFilm.slots[0]!.code, 'VO1');
   assert.equal(voFilm.formula.split(' ')[0], 'VO1', '编号公式第一段是口播');
+
+  // 同平台的同一个口播编号只能用 1 次：第 1 条第 2 份降级成普通配音与非口播镜头，并带黄标。
+  const degradedVo = planned.find(film => film.copyIndex === 1 && film.copy === 2)!;
+  assert.equal(degradedVo.slots[0]!.kind, 'shot', '降级行的槽位是普通镜头');
+  assert.ok(!degradedVo.formula.includes('VO1'), '降级后编号公式里不再出现该口播编号');
+  assert.ok(degradedVo.slots[0]!.flags.some(flag => flag.level === 'yellow' && flag.kind === 'rule'
+    && flag.text.includes('这个平台的口播名额已用完，已改为普通配音与非口播镜头')), '降级要推黄标写明原因');
 
   // 06 的提示：第 3 条淘宝只有 G2 这个小红书镜头，planner 标黄「只标了别的平台」。
   const blockedFilm = result.films.find(film => film.copyIndex === 3 && film.status === 'planned')!;

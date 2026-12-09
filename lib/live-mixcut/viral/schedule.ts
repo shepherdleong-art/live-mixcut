@@ -387,6 +387,8 @@ export async function scheduleViralReview(db: Database.Database, projectId: stri
   /** 直接生成成片时用既有本机取镜规则，旧配镜 API 仍可传模型排序。 */
   model?: TextJsonModel;
   expectedRunId?: string;
+  /** 勾选的脚本（draft id，形如 copy-3）：先参与配镜，未勾选旧稿不会抢走口播名额。 */
+  priorityScriptIds?: readonly string[];
   signal?: AbortSignal;
 }): Promise<ViralScheduleResult> {
   input.signal?.throwIfAborted();
@@ -497,6 +499,7 @@ export async function scheduleViralReview(db: Database.Database, projectId: stri
     sellingPoints,
     voLines,
     voNotes,
+    priorityScriptIds: input.priorityScriptIds,
   };
   const result = planViralBatch(plannerInput);
   const importedBaseline = readImportedBaseline(db, projectId, batchId);

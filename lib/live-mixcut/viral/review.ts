@@ -29,7 +29,7 @@ import type {
 } from './planner-types.ts';
 
 /** 配镜结果的落库版本；结构变了就换版本号，旧结果按「需要重新配镜」处理。 */
-export const VIRAL_ARRANGEMENT_VERSION = 'viral-arrangement/1';
+export const VIRAL_ARRANGEMENT_VERSION = 'viral-arrangement/2';
 
 export interface ViralArrangementModelIdentity {
   id: string;
