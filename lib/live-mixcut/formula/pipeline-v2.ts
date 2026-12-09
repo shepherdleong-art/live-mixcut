@@ -34,6 +34,7 @@ import { formulaGenerationMaterialSnapshot, formulaGenerationMaterialForAsset,
   formulaGenerationSourceForAsset,
   FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION } from './generation-materials.ts';
 import type { FormulaFrozenBoundary } from './generation-boundaries.ts';
+import type { FormulaMaterialViewItem, FormulaMaterialViewSource } from './material-view.ts';
 import { isViralPlatformUsable, normalizeViralPlatforms, type ViralPlatform } from '../viral/platforms.ts';
 
 export interface FormulaJudgmentStageInput { formatVersion: 1; judgment: FormulaJudgmentInput }
@@ -191,22 +192,31 @@ function voiceMode(request: FormulaGenerationRequest): 'mixed' | 'narration' {
   throw new BatchDomainError('invalid_input', '新规矩不支持「只用原声」，请选择「原声＋配音」或「统一配音」');
 }
 
+/**
+ * 从一段素材的多份来源里挑一份真正还能用的来源。
+ *
+ * 以前平台为空时会回落到 `item.sources[0]`：脚本没写平台或写「全平台」时，
+ * 已经标成废片的来源又会被拿来当画面。这里统一按「可用、没被排除、有编号」挑，
+ * 挑不到就返回 null，由调用方按缺镜处理，绝不回退到被排除的来源。
+ */
+function usableMaterialSource(item: FormulaMaterialViewItem, platform: ViralPlatform | null): FormulaMaterialViewSource | null {
+  const candidates = item.sources.filter(source => source.available && !source.excluded && source.logicalCode);
+  if (!platform) return candidates[0] ?? null;
+  return candidates.find(source => isViralPlatformUsable(source.platforms, platform)) ?? null;
+}
+
 /** AI 判断的素材：全部可用、适合这条脚本平台的资料，描述来自冻结的统一资料。 */
 function judgmentMaterials(request: FormulaGenerationRequest,
   platform: ViralPlatform | null = null): FormulaJudgmentInput['materials'] {
   const snapshot = formulaGenerationMaterialSnapshot(request);
   if (snapshot) {
     return snapshot.view.items
-      .filter(item => item.available && !item.voiceOver)
+      .filter(item => item.available && !item.voiceOver && !item.disabled)
       .sort((left, right) => left.assetId.localeCompare(right.assetId))
       .flatMap(item => {
         // 同一素材的多份来源可能有不同平台限制；判断池必须按脚本平台选中
         // 一份真正可用的来源，不能用素材卡片的平台并集放宽限制。
-        const candidates = item.sources.filter(candidate => candidate.available && !candidate.excluded
-          && candidate.logicalCode);
-        const source = (platform
-          ? candidates.find(candidate => isViralPlatformUsable(candidate.platforms, platform))
-          : candidates[0]) ?? (platform ? undefined : item.sources[0]);
+        const source = usableMaterialSource(item, platform);
         if (!source?.logicalCode) return [];
         return [{ logicalCode: source.logicalCode, assetId: item.assetId, fileName: source.sourceName,
           description: item.analysis?.description ?? item.description ?? null }];
@@ -307,12 +317,11 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
       logicalCode: string) => {
       const matching = item.sources.filter(source => source.logicalCode === logicalCode);
       const available = matching.filter(source => source.available && !source.excluded);
-      if (platform) {
-        // 平台限制属于来源绑定：选了某份来源，就不能拿同素材另一份来源的
-        // 平台标注替它过关。
-        return available.find(source => isViralPlatformUsable(source.platforms, platform)) ?? null;
-      }
-      return available[0] ?? matching[0] ?? item.sources[0] ?? null;
+      // 平台限制属于来源绑定：选了某份来源，就不能拿同素材另一份来源的
+      // 平台标注替它过关。没有可用来源时留空，让这个编号走缺镜，
+      // 不能拿已标为废片的来源补上。
+      if (platform) return available.find(source => isViralPlatformUsable(source.platforms, platform)) ?? null;
+      return available[0] ?? null;
     };
     const frozenBoundaryOf = (_item: NonNullable<ReturnType<typeof formulaGenerationMaterialForAsset>>,
       bindingId: string | null | undefined): FormulaFrozenBoundary | null =>
@@ -397,13 +406,10 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
     }
 
     for (const item of [...snapshot.view.items].sort((left, right) => left.assetId.localeCompare(right.assetId))) {
-      if (!item.available || item.voiceOver) continue;
+      if (!item.available || item.voiceOver || item.disabled) continue;
       if (item.codes.some(code => formulaSet.has(code.logicalCode))) continue;
-      const candidates = item.sources.filter(candidate => candidate.available && !candidate.excluded
-        && candidate.logicalCode);
-      const source = (platform
-        ? candidates.find(candidate => isViralPlatformUsable(candidate.platforms, platform))
-        : candidates[0]) ?? (platform ? undefined : item.sources[0]);
+      // 补镜和替代都从这个池子里挑，同样不能取废片。
+      const source = usableMaterialSource(item, platform);
       if (!source?.logicalCode) continue;
       const durationUs = snapshot.structureVersion === FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION
         ? frozenBoundaryOf(item, source.bindingId)?.durationUs ?? 0

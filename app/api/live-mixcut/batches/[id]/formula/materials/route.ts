@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
 import { assertFormulaApiReady } from '@/lib/live-mixcut/formula/runtime-readiness';
-import { getFormulaMaterialIndex, mapFormulaAssetBinding, refreshFormulaMaterialIndex, setFormulaMaterialDisabled } from '@/lib/live-mixcut/formula/material-bindings';
+import { getFormulaMaterialIndex, mapFormulaAssetBinding, refreshFormulaMaterialIndex, setFormulaMaterialDisabled,
+  setFormulaMaterialDisabledBatch } from '@/lib/live-mixcut/formula/material-bindings';
 import { BatchDomainError } from '@/lib/live-mixcut/errors';
 import { BATCH_NO_STORE_HEADERS, batchRouteErrorResponse } from '../../../response';
 
@@ -31,6 +32,15 @@ export async function PATCH(request: NextRequest, route: { params: Promise<{ id:
       }
       setFormulaMaterialDisabled(getDb(), projectId, id, body.assetId, body.disabled);
       return NextResponse.json({ disabled: body.disabled }, { headers: BATCH_NO_STORE_HEADERS });
+    }
+    // 批量标为废片 / 恢复使用：与素材文件夹批量同一形态，共用 expectedRevision、全成或全败。
+    if (body?.action === 'set-usage-batch') {
+      const result = setFormulaMaterialDisabledBatch(getDb(), projectId, id, {
+        assetIds: body.assetIds,
+        disabled: body.disabled,
+        expectedRevision: body.expectedRevision,
+      });
+      return NextResponse.json(result, { headers: BATCH_NO_STORE_HEADERS });
     }
     if (!body || typeof body.bindingId !== 'string' || typeof body.logicalCode !== 'string' || !Number.isSafeInteger(body.expectedRevision)) throw new BatchDomainError('invalid_input', '请填写素材编号');
     mapFormulaAssetBinding(getDb(), projectId, id, body.bindingId, body);
