@@ -72,6 +72,9 @@ export interface BatchUnifiedReviewWorkspaceProps {
   focusPlanId?: string | null;
   focusInspectorTab?: InspectorTab | null;
   focusNonce?: number;
+  /** 从进度「去补镜」直达某一句：定位缺口块并把播放头放到缺口起点。 */
+  focusGapLineIndex?: number | null;
+  focusGapId?: string | null;
   /** Phase E 单条任务重试/重分配的进行中标记(`narration:<id>` / `render:<id>` / planId)。 */
   phaseEBusy: string | null;
   onOutputChanged?: () => void;
@@ -99,6 +102,8 @@ export default function BatchUnifiedReviewWorkspace({
   focusPlanId,
   focusInspectorTab,
   focusNonce,
+  focusGapLineIndex,
+  focusGapId,
   phaseEBusy,
   onOutputChanged,
 }: BatchUnifiedReviewWorkspaceProps) {
@@ -144,11 +149,14 @@ export default function BatchUnifiedReviewWorkspace({
   ));
   // 渲染期同步外部聚焦请求，避免在 effect 里级联 setState。
   const [prevFocusNonce, setPrevFocusNonce] = useState(focusNonce);
+  const [focusedGap, setFocusedGap] = useState<{ planId: string; lineIndex: number; gapId: string | null; nonce: number } | null>(null);
   if (focusNonce !== prevFocusNonce) {
     setPrevFocusNonce(focusNonce);
     if (focusPlanId) {
       setSelectedPlanId(focusPlanId);
       if (focusInspectorTab) setInspectorTab(focusInspectorTab);
+      setFocusedGap(focusGapLineIndex === null || focusGapLineIndex === undefined ? null
+        : { planId: focusPlanId, lineIndex: focusGapLineIndex, gapId: focusGapId ?? null, nonce: focusNonce ?? 0 });
     }
   }
   const [selection, setSelection] = useState<SelectionTarget | null>(null);
@@ -380,6 +388,22 @@ export default function BatchUnifiedReviewWorkspace({
 
   const latestFilmsRef = useRef(films);
   useEffect(() => { latestFilmsRef.current = films; }, [films]);
+
+  // 「去补镜」聚焦：等这条草稿的编辑视图读回来，再定位缺口块并跳到缺口起点。
+  const appliedGapRef = useRef('');
+  useEffect(() => {
+    if (!focusedGap) return;
+    const view = arrangements[focusedGap.planId];
+    if (!view) return;
+    const gap = view.shotGaps.find(item => (focusedGap.gapId && item.gapId === focusedGap.gapId)
+      || item.lineIndex === focusedGap.lineIndex);
+    if (!gap) return;
+    const key = `${focusedGap.planId}:${gap.gapId}:${focusedGap.nonce}`;
+    if (appliedGapRef.current === key) return;
+    appliedGapRef.current = key;
+    setSelection({ planId: focusedGap.planId, kind: 'gap', gapId: gap.gapId });
+    playhead.seek(gap.timelineStartUs / 1e6);
+  }, [arrangements, focusedGap, playhead]);
 
   const [coverPreviewRequest, setCoverPreviewRequest] = useState(0);
 

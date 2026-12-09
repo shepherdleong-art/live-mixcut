@@ -82,6 +82,8 @@ export function readFormulaExecutionProof(db: Database.Database, outputVersionId
 
 /** A browser-supplied ready flag cannot replace a persisted, verified execution result. */
 export function formulaOutputExecutionReady(db: Database.Database, outputVersionId: string, arrangement: Record<string, unknown>): boolean {
+  // 缺口草稿的占位区间不进正式渲染，检查不能算通过，也不能生成审片封面。
+  if (Array.isArray(arrangement.shotGaps) && arrangement.shotGaps.length) return false;
   if (arrangement.productionReady !== true || !arrangement.formula) return false;
   const proof = arrangement.formulaExecution as { stageId?: unknown; contentContractHash?: unknown } | undefined;
   if (typeof proof?.stageId !== 'string' || typeof proof.contentContractHash !== 'string') return false;

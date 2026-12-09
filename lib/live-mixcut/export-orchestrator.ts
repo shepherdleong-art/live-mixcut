@@ -6,6 +6,7 @@ import { resolveFullRenderContractHash } from './cover-contract.ts';
 import { getBatchPlanningMode } from './planning-mode.ts';
 import { formulaExecutionAvailable } from './formula/execution-gate.ts';
 import { formulaOutputExecutionReady, formulaOutputCoverReady } from './formula/execution-store.ts';
+import { arrangementShotGaps } from './formula/shot-gaps.ts';
 import { BatchDomainError } from './errors.ts';
 import { checkFormalExportPreflight } from './export-preflight.ts';
 import { outputFrameRateReadOnlyReason } from './output-frame-rate.ts';
@@ -357,6 +358,12 @@ async function orchestrateOne(
   const readOnlyReason = outputFrameRateReadOnlyReason(arrangement);
   if (readOnlyReason) {
     return { planId, status: 'skipped', reason: readOnlyReason };
+  }
+  // 缺口只服务工作台草稿：含缺口的版本一律不能正式导出，原因要说清哪几句。
+  const shotGaps = arrangementShotGaps(arrangement);
+  if (shotGaps.length) {
+    return { planId, status: 'skipped',
+      reason: `这条成片还有 ${shotGaps.length} 处待补镜（第 ${shotGaps.map(gap => gap.lineIndex + 1).join('、')} 句），补齐后才能正式导出` };
   }
   if (getBatchPlanningMode(db, projectId, batchId) === 'formula'
     && (!formulaExecutionAvailable(db) || !arrangement || !formulaOutputExecutionReady(db, outputVersionId, arrangement)

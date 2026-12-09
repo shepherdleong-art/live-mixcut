@@ -49,7 +49,9 @@ export async function createProductionFixture(options = {}) {
   const calls = [];
   const errors = [];
   const pendingJudgments = [], pendingVision = [], pendingColumns = [];
-  const controls = { failAsr: false, failTtsMatch: null, holdJudgment: false, holdVision: false, holdColumns: false, pendingJudgments,
+  const controls = { failAsr: false, failTtsMatch: null, holdJudgment: false, holdVision: false, holdColumns: false,
+    // 工单 07：让包含这个标记的文案句拿不到候选，用来在真实生产 UI 里造一句缺口。
+    gapLineMatch: null, pendingJudgments,
     release() { for (const list of [pendingJudgments, pendingVision, pendingColumns]) for (const resolve of list.splice(0)) resolve(); } };
   const fixture = https.createServer({ cert: fs.readFileSync(cert), key: fs.readFileSync(key) }, async (request, response) => {
     try {
@@ -101,13 +103,16 @@ export async function createProductionFixture(options = {}) {
           } else if (prompt.kind === 'formula_line_matching') {
             // 生产生成入口先逐句配镜再定编号公式（工单 05）。夹具把本平台全部可用素材
             // 都当作合格候选交给解析与纯计算选择；真实语义由 line-matching 单元测试覆盖。
+            // controls.gapLineMatch 打开时，含该标记的句子返回空候选，用来在真实生产 UI
+            // 里复现「这句缺镜」；默认关闭，不影响其他用例。
             const materials = Array.isArray(prompt.materials) ? prompt.materials : [];
             calls.push({ kind: 'line_matching', model: payload.model, lines: prompt.script.lines,
               materials: materials.map(item => item.code) });
             answer = { lines: prompt.script.lines.map(line => ({
               lineIndex: line.lineIndex,
-              candidates: materials.map(item => ({ code: item.code, score: 8, subject: null, detail: null,
-                action: null, moment: null })),
+              candidates: controls.gapLineMatch && String(line.text).includes(controls.gapLineMatch) ? []
+                : materials.map(item => ({ code: item.code, score: 8, subject: null, detail: null,
+                  action: null, moment: null })),
             })) };
           } else if (prompt.kind === 'formula_judgment') {
             calls.push({ kind: 'judgment', model: payload.model, lines: prompt.script.lines,
@@ -204,7 +209,7 @@ export async function createProductionFixture(options = {}) {
     assert(response.ok, `${url}: ${response.status}: ${JSON.stringify(value)}`);
     return value;
   }
-  async function prepareMixed({ productCode = 'PREVIEW05', scriptRows = [[1, '本地验收', 2, 6, 'VO1 G1', '坐得稳。\n轻松擦洗。']], copyCounts = [1], analyzeMaterials = true } = {}) {
+  async function prepareMixed({ productCode = 'PREVIEW05', scriptRows = [[1, '本地验收', 2, 6, 'VO1 G1', '坐得稳。\n轻松擦洗。']], copyCounts = [1], analyzeMaterials = true, audioMode = 'mixed' } = {}) {
     const callsBefore = calls.length;
     const { project } = await request('/api/live-mixcut/projects', { storeCode: 'K店', productCode, editorName: '技术验收' });
     const base = `/api/live-mixcut/batches/${project.batchId}`;
@@ -262,7 +267,7 @@ export async function createProductionFixture(options = {}) {
     const saved = await request(`${base}/formula/settings${q}`, { expectedInputRevision: settings.inputRevision,
       expectedSettingsRevision: settings.saved?.revision ?? 0, scriptsSessionId: settings.scriptsSessionId,
       settings: { selections: inputs.scripts.rows.map((row, index) => ({ key: row.key, copies: copyCounts[index] ?? 1 })), bgm: { mode: 'none', trackIds: [] },
-        production: { outputPreset: '3x4', audio: { mode: 'mixed', tts: { providerId: 'vapi-qwen3-tts', voice: 'Cherry', speed: 1 } },
+        production: { outputPreset: '3x4', audio: { mode: audioMode, tts: { providerId: 'vapi-qwen3-tts', voice: 'Cherry', speed: 1 } },
           packaging: { mode: 'none', templateIds: [] }, cover: { mode: 'default', presetIds: [] } },
         timing: { mode: 'reference', scope: 'total', overrideDurationSec: null, speechMarginMs: 120 } } }, 'PUT');
     return { project, provider, base, q, key, settings: saved, assets: receipt.receipts,

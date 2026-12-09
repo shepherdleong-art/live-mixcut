@@ -11,6 +11,9 @@ export interface FormulaOutputPreviewMedia {
   audioTimeline: PreviewAudioTimeline;
   assetsById: Record<string, { previewUrl: string; originalUrl: string }>;
   message: string;
+  /** 这一版成片出现的来源阶段；预览读侧据此拼回排片身份。 */
+  selectionStageId?: string;
+  timelineStageId?: string;
   music?: { fileUrl: string; sourceFingerprint: string; filename: string; durationUs: number } | null;
   musicError?: string;
 }
@@ -63,6 +66,7 @@ export function formulaOutputPreviewMedia(projectId: string, batchId: string, pl
   const voiceQuery = new URLSearchParams({ projectId, selectionStageId: basis.selectionStageId,
     timelineStageId: basis.timelineStageId, kind: 'voice', mediaId: 'voice', outputVersionId, voiceHash });
   return { assetsById, music, musicError, message: '可编辑画面、声音、字幕和包装；修改后会重新检查，请检查通过后再确认。',
+    selectionStageId: basis.selectionStageId, timelineStageId: basis.timelineStageId,
     audioTimeline: { revisionId: `${outputVersionId}:${arrangement.editRevision ?? 0}:${plan.revision}`, bodyDurationUs: plan.bodyDurationUs,
       voiceTrack: { url: `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/outputs/${encodeURIComponent(planId)}/preview/media?${voiceQuery}`,
         contentHash: voiceHash, bodyDurationUs: plan.bodyDurationUs },

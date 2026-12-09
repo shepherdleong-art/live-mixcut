@@ -33,6 +33,9 @@ export interface BatchStepReviewProps {
   focusPlanId?: string | null;
   focusInspectorTab?: InspectorTab | null;
   focusNonce?: number;
+  /** 从进度「去补镜」直达某一句：定位缺口块并把播放头放到缺口起点。 */
+  focusGapLineIndex?: number | null;
+  focusGapId?: string | null;
   busy: 'create' | 'snapshot' | 'start' | null;
   onStartBatch: () => void;
 }
@@ -62,6 +65,8 @@ export default function BatchStepReview(props: BatchStepReviewProps) {
         focusPlanId={props.focusPlanId}
         focusInspectorTab={props.focusInspectorTab}
         focusNonce={props.focusNonce}
+        focusGapLineIndex={props.focusGapLineIndex}
+        focusGapId={props.focusGapId}
       />
     </div>
   );

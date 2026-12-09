@@ -25,6 +25,7 @@ import { batchSourceReview, batchSourceWarnings, type BatchSourceConflictGroup }
 import { editFormulaOutputNarration, readFormulaOutputAudioPlan, readFormulaOutputBasis, reconcileFormulaOutputAudio, type FormulaOutputAudioPlan } from './formula/output-audio.ts';
 import { formulaOutputPreviewMedia, type FormulaOutputPreviewMedia } from './formula/output-preview.ts';
 import { effectiveFormulaOutputBasis } from './formula/manual-audio-basis.ts';
+import { arrangementShotGaps, type FormulaShotGap } from './formula/shot-gaps.ts';
 import { formulaExecutionAvailable } from './formula/execution-gate.ts';
 import { freezeFormulaMusicEdit, readFormulaMusicSource } from './formula/output-music.ts';
 import { DEFAULT_MUSIC_DUCKING, readMusicDucking, type MusicDuckingConfig } from '../media-core/music-ducking.ts';
@@ -131,6 +132,9 @@ export interface BatchOutputClipEditView {
   /** 当前片段的真实画面结尾时间（last clip timelineEndUs）。 */
   visualDurationUs: number;
   preserveGaps?: boolean;
+  /** 工作台草稿里的句级缺口；有缺口仍可预览编辑，但不计入可审片、不能确认或导出。 */
+  shotGaps: FormulaShotGap[];
+  shotGapCount: number;
   audio?: AudioEdits;
   audioPlan?: FormulaOutputAudioPlan;
   /** 当前原声的真实文字，供换片前对照；不读取可能已手改的字幕。 */
@@ -804,6 +808,8 @@ export function getBatchOutputArrangementView(
     visualDurationUs: clips.at(-1)?.timelineEndUs ?? 0,
     clips,
     preserveGaps: arrangement?.preserveGaps === true,
+    shotGaps: arrangementShotGaps(arrangement),
+    shotGapCount: arrangementShotGaps(arrangement).length,
     audio: parseAudioEdits(arrangement?.audio),
     audioPlan,
     ...(formulaBasis ? { sourceSpeechByClipId: Object.fromEntries((audioPlan?.clips ?? []).filter(sound => sound.kind === 'source').map(sound => {
