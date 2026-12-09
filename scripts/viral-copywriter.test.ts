@@ -744,4 +744,21 @@ function DJ_DRAFT_SEGMENTS(texts: readonly string[]) {
   assert.equal(calls.filter(call => call.kind === 'draft').length, 2);
 }
 
+// 24. 抖音：结尾类口播放在最后一段但不是末句，属于软偏好范围内，不判废。
+{
+  const lastSegmentDraft = { ...GOOD_DRAFT, segments: DJ_DRAFT_SEGMENTS([
+    '把沙发翻过来，先看框架。',
+    '翻过来能看实木框架，框架质保二十年，挑沙发这地方可以多看一眼。',
+    `${DJ_ENDING_LINE}对比框架，点下方看看。`,
+  ]) };
+  const { model, calls } = makeModel(djHandlers(lastSegmentDraft));
+  const result = await writeViralCopy(djInput({
+    sellingPoints: [djPoint(DJ_ENDING_LINE)],
+  }), makeDeps(model, { retryDelaysMs: [] }));
+  assert.equal(calls.filter(call => call.kind === 'draft').length, 1,
+    '结尾类口播落在末段倒数第二句也不判废');
+  assert(result.bodyText.includes(DJ_ENDING_LINE));
+  assert(result.segments.at(-1)!.text.startsWith(DJ_ENDING_LINE));
+}
+
 console.log('viral-copywriter: 单稿、局部修补、软提示、调用上限与缓存通过');

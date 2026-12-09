@@ -840,9 +840,9 @@ interface DouyinVoiceRule {
 /**
  * 抖音口播校验：整篇最多逐字引用 1 句已分配给本条的原声，不许重复，也不许偷用别的口播。
  *
- * 位置按素材文件夹放行：开头类可放第 1 段，结尾类可放最后一段末句，中段类和未分类
- * 仍放在中部；显式预分配的那一句首尾都放行。文件夹位置是软偏好，只在整段位置明显
- * 不符时判不合格，段内靠后或与前后句衔接不算违规。
+ * 位置按素材文件夹放行：开头类可放第 1 段，结尾类可放最后一段，中段类和未分类仍放在
+ * 中部；显式预分配的那一句首尾都放行。文件夹位置是软偏好，只在整段位置明显不符时判
+ * 不合格，段内靠后、放在末段倒数第二句或与前后句衔接都不算违规。
  */
 function fitsDouyinVoice(segments: readonly ViralCopySegment[], rule: DouyinVoiceRule): boolean {
   let used = false;
@@ -857,9 +857,11 @@ function fitsDouyinVoice(segments: readonly ViralCopySegment[], rule: DouyinVoic
       if (!rule.assigned) {
         const placement = rule.placements.get(line) ?? 'any';
         const atFirst = index === 0;
-        const atLastSentence = index === segments.length - 1 && ending.includes(line);
+        const atLastSegment = index === segments.length - 1;
+        const atLastSentence = atLastSegment && ending.includes(line);
         if (placement === 'opening' && !atFirst) return false;
-        if (placement === 'ending' && !atLastSentence) return false;
+        // 结尾类只要落在最后一段就算合规：放在末段倒数第二句是软偏好内的正常写法。
+        if (placement === 'ending' && !atLastSegment) return false;
         if ((placement === 'middle' || placement === 'any') && (atFirst || atLastSentence)) return false;
       }
       used = true;
