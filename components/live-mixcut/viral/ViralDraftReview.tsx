@@ -181,7 +181,7 @@ export default function ViralDraftReview({ projectId, batchId, aiModelId, readOn
             </li>)}
           </ul>}
           <p className="mt-4 whitespace-pre-wrap break-words text-base leading-8 text-ink" data-testid="draft-fulltext">{current.bodyText}</p>
-          {current.status === 'failed' && <><p className="text-sm text-fail">{current.errorMessage}</p>
+          {current.status === 'failed' && <><p className="text-sm text-fail" data-testid="draft-error">{current.errorMessage}</p>
             <button type="button" className="btn-secondary mt-3" disabled={running || !!action || readOnly || !aiModelId} onClick={() => void writeAction('retry', current.copyIndex)}>重试这一条</button></>}
           {current.status === 'ready' && <button type="button" disabled={!canProceed} className="btn-secondary mt-5" onClick={() => void proceed(true)}>编辑脚本</button>}
         </div> : <p className="text-sm text-ink-secondary">{writing?.error ? '返回准备脚本后可以重新生成。' : '写好的脚本会在这里逐条出现。'}</p>}

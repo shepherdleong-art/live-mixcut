@@ -33,7 +33,8 @@ import {
 import { inferViralSubCategory } from './template-match.ts';
 import { assignViralCopyFocus, copyPointsForPlatform } from './copy-focus.ts';
 import {
-  COPY_MAX_CALLS, VIRAL_COPY_PROMPT_VERSION, ViralCopyError, copiesTooSimilar, writeViralCopy,
+  COPY_MAX_CALLS, VIRAL_COPY_PROMPT_VERSION, ViralCopyError, copiesTooSimilar,
+  describeViralModelFailure, writeViralCopy,
   type ViralCopyRequestKind, type ViralCopySellingPoint, type ViralCopyStyleAnalysis, type ViralCopyTemplateInput,
 } from './copywriter.ts';
 import {
@@ -1188,11 +1189,15 @@ async function executeRun(db: Database.Database, projectId: string, batchId: str
             db.prepare(`UPDATE live_mixcut_viral_scripts SET status='failed',errorMessage=?,callCount=?,updatedAt=?
               WHERE runId=? AND copyIndex=?`).run(error.message, error.callCount, new Date().toISOString(), runId, copyIndex);
             recordError(db, runId, copyIndex, platform, error.code, error.message);
-          } else {
-            const message = error instanceof Error ? error.message : String(error);
+          } else if (error instanceof BatchDomainError) {
             db.prepare(`UPDATE live_mixcut_viral_scripts SET status='failed',errorMessage=?,updatedAt=?
-              WHERE runId=? AND copyIndex=?`).run(message.slice(0, 500), new Date().toISOString(), runId, copyIndex);
-            recordError(db, runId, copyIndex, platform, 'unknown', message.slice(0, 500));
+              WHERE runId=? AND copyIndex=?`).run(error.message, new Date().toISOString(), runId, copyIndex);
+            recordError(db, runId, copyIndex, platform, error.code, error.message);
+          } else {
+            const message = describeViralModelFailure(model, error);
+            db.prepare(`UPDATE live_mixcut_viral_scripts SET status='failed',errorMessage=?,updatedAt=?
+              WHERE runId=? AND copyIndex=?`).run(message, new Date().toISOString(), runId, copyIndex);
+            recordError(db, runId, copyIndex, platform, 'model_failed', message);
           }
         }
       });
@@ -1211,9 +1216,12 @@ async function executeRun(db: Database.Database, projectId: string, batchId: str
         return;
       }
       if (db.prepare('SELECT 1 FROM live_mixcut_viral_scripts WHERE runId=? LIMIT 1').get(runId)) {
+        const message = error instanceof ViralCopyError || error instanceof BatchDomainError
+          ? `写脚本失败：${error.message}`
+          : `写脚本失败：${describeViralModelFailure(model, error)}`;
         db.prepare(`UPDATE live_mixcut_viral_write_runs SET state='failed',message=?,countsJson=?,updatedAt=?
           WHERE id=? AND state='running'`).run(
-          `写脚本失败：${error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300)}`,
+          message,
           JSON.stringify(recomputeCounts(db, runId)), new Date().toISOString(), runId,
         );
       }
