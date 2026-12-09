@@ -721,6 +721,7 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
     const lastFile = lastSource?.file;
     if (tailNeeded > 0 && lastFile) {
       // 口播镜头最多放到被剪掉的倒数和口令之前；其余素材只认有效片段结尾。
+      // 匹配时段是这一句要的取段，收尾也不能越过它：超出去可能是另一段画面。
       const limitUs = last.kind === 'vo'
         ? Math.min(effectiveBounds(lastFile).outUs,
           lastFile.speech?.tailCutStartUs ?? lastFile.durationUs)
