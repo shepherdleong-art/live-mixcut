@@ -17,6 +17,9 @@ import { readFormulaVoiceNarrationResultOfStage } from './pipeline-v2.ts';
 import { manualMediaForClip, assertManualMediaProtection } from './manual-media.ts';
 import { effectiveFormulaOutputBasis } from './manual-audio-basis.ts';
 import { computeFullRenderContractHash, resolveFullRenderContract } from '../cover-contract.ts';
+import {
+  frozenDurationMismatch, matchesFrozenDuration, mediaDurationBases, pictureRangeViolation, sourceAudioRangeViolation,
+} from '../media-duration-basis.ts';
 
 interface RenderTarget {
   db: Database.Database; projectId: string; batchId: string; batchVersionId: string; planId: string; outputVersionId: string;
@@ -91,15 +94,22 @@ export async function resolveFormulaRenderAudio(target: RenderTarget, arrangemen
       const candidate = manual.candidate;
       const verified = candidates.get(candidate.sourceId) ?? await verifyFormulaCandidate(db, projectId, candidate.assetId, candidate.contentFingerprint,
         [{ id: candidate.sourceId, location: candidate.location }], signal);
-      if (!verified || verified.media.durationUs !== candidate.media.durationUs) fail('人工素材已变化或无法读取，请重新核验');
+      if (!verified || !matchesFrozenDuration(mediaDurationBases(verified.media), candidate.media.durationUs)) fail('人工素材已变化或无法读取，请重新核验');
       candidates.set(candidate.sourceId, verified);
+      const manualBases = mediaDurationBases(verified.media);
+      const manualViolation = pictureRangeViolation(manualBases, { assetId: String(clip.assetId),
+        range: { inUs: Number(clip.sourceStartUs), outUs: Number(clip.sourceEndUs) } });
+      if (manualViolation) fail(manualViolation);
       videoPaths.set(String(clip.clipId), resolveSourceFilePath(verified.location));
       continue;
     }
     const original = timeline.duration.clips.find(item => item.slotId === clip.segmentId);
     if (!original || original.assetId !== clip.assetId || original.contentFingerprint !== clip.contentFingerprint) fail('人工插入或换片尚未完成画面、区间和台词核验；请重新拖入带原声的素材，或回到第二步修改输入后重新生成');
     const verified = await candidateFor(original.slotId);
-    if (Number(clip.sourceEndUs) > verified.media.durationUs) fail('公式画面区间超出原片');
+    const bases = mediaDurationBases(verified.media);
+    const violation = pictureRangeViolation(bases, { assetId: String(clip.assetId), logicalCode: original.logicalCode,
+      range: { inUs: Number(clip.sourceStartUs), outUs: Number(clip.sourceEndUs) } });
+    if (violation) fail(violation);
     videoPaths.set(String(clip.clipId), resolveSourceFilePath(verified.location));
   }
   const audioFiles = new Map<string, string>();
@@ -111,6 +121,9 @@ export async function resolveFormulaRenderAudio(target: RenderTarget, arrangemen
     if (manual?.sound === 'source') {
       const verified = candidates.get(manual.candidate.sourceId);
       if (sound.kind !== 'source' || !verified?.media.hasAudio) fail('人工原声缺少已核验的关联画面或音轨');
+      const manualAudio = sourceAudioRangeViolation(mediaDurationBases(verified.media), { assetId: String(manual.candidate.assetId),
+        range: { inUs: sound.sourceInUs, outUs: sound.sourceOutUs } });
+      if (manualAudio) fail(manualAudio);
       audioFiles.set(sound.mediaId, resolveSourceFilePath(verified.location));
       continue;
     }
@@ -122,8 +135,16 @@ export async function resolveFormulaRenderAudio(target: RenderTarget, arrangemen
     if (sound.kind === 'source') {
       if (original.linkGroupId !== source.slotId || original.assetId !== source.assetId) fail('公式原声缺少关联画面');
       const verified = await candidateFor(source.slotId!);
-      if (!verified.media.hasAudio || verified.contentFingerprint !== source.contentFingerprint
-        || verified.media.durationUs !== source.sourceDurationUs) fail('原片音轨或时长与保存的声音不一致');
+      if (!verified.media.hasAudio || verified.contentFingerprint !== source.contentFingerprint) fail('原片音轨或时长与保存的声音不一致');
+      const bases = mediaDurationBases(verified.media);
+      if (!matchesFrozenDuration(bases, source.sourceDurationUs)) {
+        fail(frozenDurationMismatch({ assetId: String(source.assetId), logicalCode: source.logicalCode, fileName: source.fileName },
+          bases, source.sourceDurationUs));
+      }
+      const audioViolation = sourceAudioRangeViolation(bases, { assetId: String(source.assetId),
+        logicalCode: source.logicalCode, fileName: source.fileName,
+        range: { inUs: sound.sourceInUs, outUs: sound.sourceOutUs } });
+      if (audioViolation) fail(audioViolation);
       audioFiles.set(sound.mediaId, resolveSourceFilePath(verified.location));
     } else {
       const item = narration?.items.find(item => item.id === original.narrationId);
@@ -206,7 +227,10 @@ async function resolveScheduleRenderAudio(target: RenderTarget, arrangement: Rec
       candidates.set(assetId, found);
     }
     if (verified.contentFingerprint !== contentFingerprint) fail('公式原片内容与排时间不一致');
-    if (durationUs !== undefined && verified.media.durationUs !== durationUs) fail('公式原片时长与排时间不一致');
+    // 历史记录的冻结时长可能按容器、画面流或音轨记录；原片身份一致时都算同一份原片。
+    if (durationUs !== undefined && !matchesFrozenDuration(mediaDurationBases(verified.media), durationUs)) {
+      fail(frozenDurationMismatch({ assetId }, mediaDurationBases(verified.media), durationUs));
+    }
     return verified;
   }
   const videoSources = new Map((basis.videoSources ?? []).map(source => [source.mediaId, source]));
@@ -217,8 +241,10 @@ async function resolveScheduleRenderAudio(target: RenderTarget, arrangement: Rec
       assertManualMediaProtection(manual, videoClips);
       const candidate = manual.candidate;
       const verified = candidates.get(candidate.assetId) ?? await candidateFor(candidate.assetId, candidate.contentFingerprint, candidate.media.durationUs);
-      if (verified.media.durationUs !== candidate.media.durationUs) fail('人工素材已变化或无法读取，请重新核验');
-      if (Number(clip.sourceEndUs) > verified.media.durationUs) fail('公式画面区间超出原片');
+      if (!matchesFrozenDuration(mediaDurationBases(verified.media), candidate.media.durationUs)) fail('人工素材已变化或无法读取，请重新核验');
+      const manualViolation = pictureRangeViolation(mediaDurationBases(verified.media), { assetId: String(clip.assetId),
+        range: { inUs: Number(clip.sourceStartUs), outUs: Number(clip.sourceEndUs) } });
+      if (manualViolation) fail(manualViolation);
       videoPaths.set(String(clip.clipId), resolveSourceFilePath(verified.location));
       continue;
     }
@@ -227,7 +253,10 @@ async function resolveScheduleRenderAudio(target: RenderTarget, arrangement: Rec
       fail('人工插入或换片尚未完成画面、区间和台词核验；请重新拖入带原声的素材，或回到第二步修改输入后重新生成');
     }
     const verified = await candidateFor(source.assetId, source.contentFingerprint);
-    if (Number(clip.sourceEndUs) > verified.media.durationUs) fail('公式画面区间超出原片');
+    const violation = pictureRangeViolation(mediaDurationBases(verified.media), { assetId: String(source.assetId),
+      logicalCode: source.logicalCode, fileName: source.fileName,
+      range: { inUs: Number(clip.sourceStartUs), outUs: Number(clip.sourceEndUs) } });
+    if (violation) fail(violation);
     videoPaths.set(String(clip.clipId), resolveSourceFilePath(verified.location));
   }
   const audioFiles = new Map<string, string>();
@@ -239,6 +268,9 @@ async function resolveScheduleRenderAudio(target: RenderTarget, arrangement: Rec
     if (manual?.sound === 'source') {
       const verified = candidates.get(manual.candidate.assetId);
       if (sound.kind !== 'source' || !verified?.media.hasAudio) fail('人工原声缺少已核验的关联画面或音轨');
+      const manualAudio = sourceAudioRangeViolation(mediaDurationBases(verified.media), { assetId: String(manual.candidate.assetId),
+        range: { inUs: sound.sourceInUs, outUs: sound.sourceOutUs } });
+      if (manualAudio) fail(manualAudio);
       audioFiles.set(sound.mediaId, resolveSourceFilePath(verified.location));
       continue;
     }
@@ -249,6 +281,15 @@ async function resolveScheduleRenderAudio(target: RenderTarget, arrangement: Rec
       if (!source.slotId || !source.assetId) fail('公式原声缺少关联画面');
       const verified = await candidateFor(source.assetId, source.contentFingerprint, source.sourceDurationUs);
       if (!verified.media.hasAudio) fail('原片音轨或时长与保存的声音不一致');
+      const bases = mediaDurationBases(verified.media);
+      if (!matchesFrozenDuration(bases, source.sourceDurationUs)) {
+        fail(frozenDurationMismatch({ assetId: String(source.assetId), logicalCode: source.logicalCode, fileName: source.fileName },
+          bases, source.sourceDurationUs));
+      }
+      const audioViolation = sourceAudioRangeViolation(bases, { assetId: String(source.assetId),
+        logicalCode: source.logicalCode, fileName: source.fileName,
+        range: { inUs: sound.sourceInUs, outUs: sound.sourceOutUs } });
+      if (audioViolation) fail(audioViolation);
       audioFiles.set(sound.mediaId, resolveSourceFilePath(verified.location));
     } else {
       const item = narration?.items.find(entry => `narration:${entry.lineIndex}` === sound.mediaId);
