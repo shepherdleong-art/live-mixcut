@@ -806,6 +806,24 @@
   white-space: nowrap;
 }
 
+/* 缺口块上的「补镜」入口：从素材库选片、调入出点、应用到本句。 */
+.gapBlockFill {
+  align-self: flex-start;
+  margin-top: 1px;
+  padding: 0 5px;
+  border: 1px solid var(--color-warn);
+  border-radius: 3px;
+  background: var(--color-surface);
+  color: var(--color-warn);
+  font-size: 9px;
+  line-height: 13px;
+  cursor: pointer;
+}
+
+.gapBlockFill:hover {
+  background: var(--color-warn-tint);
+}
+
 /* Repeat Highlight: PRD T-03 */
 .clipRepeat,
 .clipSourceConflict,

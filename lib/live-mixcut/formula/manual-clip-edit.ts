@@ -8,11 +8,35 @@ import { parseFormulaAvailableRanges, type FormulaRangeBounds } from './range-co
 import { formulaManualMediaTable, readFormulaManualMedia, type FormulaManualMediaProof, type FormulaReplacedSpeechRange } from './manual-media.ts';
 import { parseFormulaManualSpeech } from './manual-speech.ts';
 import { effectiveFormulaOutputBasis } from './manual-audio-basis.ts';
+import { readFormulaMaterialView } from './material-view.ts';
+import type { FormulaShotGap } from './shot-gaps.ts';
 import { FINAL_EDIT_FPS } from '../../media-core/render-contract.ts';
 import { resolveSourceFilePath } from '../media-catalog.ts';
 import { measureAudioLoudnessCached, type AudioLoudnessFact } from '../audio-loudness.ts';
 
-export type FormulaManualClipEdit = ({ type: 'replace'; clipId: string } | { type: 'insert'; afterClipId: string | null; timelineStartUs?: number }) & {
+const FRAME_US = 1_000_000 / FINAL_EDIT_FPS;
+const MIN_GAP_FRAMES = Math.ceil(500_000 * FINAL_EDIT_FPS / 1_000_000);
+const frameToUs = (frame: number): number => Math.round((frame / FINAL_EDIT_FPS) * 1_000_000);
+const seconds = (us: number): string => (Math.max(0, us) / 1_000_000).toFixed(1);
+
+/**
+ * 这份原片当前生效的取用范围：人工有效片段优先，其次自动边界；
+ * 未登记任何边界（如推荐之外的项目素材）时不额外收窄，只受原片时长约束。
+ * 补镜必须落在它里面，否则会把入出点拖进分析判定为废片的区间。
+ */
+function formulaUsableRange(db: Database.Database, projectId: string, batchId: string,
+  assetId: string): { inUs: number; outUs: number } | null {
+  try {
+    const item = readFormulaMaterialView(db, projectId, batchId, { assetId }).items.find(entry => entry.assetId === assetId);
+    if (!item || item.usableInUs === null || item.usableOutUs === null || item.usableOutUs <= item.usableInUs) return null;
+    return { inUs: item.usableInUs, outUs: item.usableOutUs };
+  } catch {
+    return null;
+  }
+}
+
+export type FormulaManualClipEdit = ({ type: 'replace'; clipId: string } | { type: 'insert'; afterClipId: string | null; timelineStartUs?: number }
+  | { type: 'apply_shot_gap'; gapId: string }) & {
   assetId: string; expectedOutputVersionId: string; expectedEditRevision: number; requestKey: string;
   media: { contentFingerprint: string; inUs: number; outUs: number; protected: FormulaRangeBounds | null;
     sound: 'mute' | 'source'; segments: unknown[]; confirmed: boolean; speechConfirmed?: boolean; replaceNarrationClipIds?: string[] };
@@ -21,10 +45,11 @@ export type FormulaManualClipEdit = ({ type: 'replace'; clipId: string } | { typ
 /** Probe outside the write transaction; recheck identity + revision, then atomically save proof and edit. */
 export async function applyFormulaManualClipEdit(db: Database.Database, projectId: string, batchId: string, planId: string,
   input: FormulaManualClipEdit, signal = new AbortController().signal) {
-  if (!input || !['replace', 'insert'].includes(input.type) || typeof input.requestKey !== 'string' || !input.requestKey.trim()
+  if (!input || !['replace', 'insert', 'apply_shot_gap'].includes(input.type) || typeof input.requestKey !== 'string' || !input.requestKey.trim()
     || input.requestKey.length > 200 || !input.media || input.media.confirmed !== true || !['mute', 'source'].includes(input.media.sound)
     || !Array.isArray(input.media.segments) || (input.media.sound === 'mute' ? input.media.segments.length !== 0 : input.media.speechConfirmed !== true)
     || typeof input.assetId !== 'string' || !input.assetId.trim() || typeof input.media.contentFingerprint !== 'string'
+    || (input.type === 'apply_shot_gap' && (typeof input.gapId !== 'string' || !input.gapId.trim()))
     || typeof input.expectedOutputVersionId !== 'string' || !input.expectedOutputVersionId
     || !Number.isSafeInteger(input.expectedEditRevision) || input.expectedEditRevision < 0) {
     throw new BatchDomainError('invalid_input', '请明确原声处理方式；保留原声须试听确认实际台词、区间及替换前的话语');
@@ -35,7 +60,9 @@ export async function applyFormulaManualClipEdit(db: Database.Database, projectI
     throw new BatchDomainError('invalid_input', '请选择要由新原声替代的配音片段');
   }
   const inputJson = JSON.stringify({ type: input.type, assetId: input.assetId,
-    ...(input.type === 'replace' ? { clipId: input.clipId } : { afterClipId: input.afterClipId, timelineStartUs: input.timelineStartUs }),
+    ...(input.type === 'replace' ? { clipId: input.clipId }
+      : input.type === 'insert' ? { afterClipId: input.afterClipId, timelineStartUs: input.timelineStartUs }
+        : { gapId: input.gapId }),
     expectedOutputVersionId: input.expectedOutputVersionId, expectedEditRevision: input.expectedEditRevision,
     media: { contentFingerprint: input.media.contentFingerprint, inUs: input.media.inUs, outUs: input.media.outUs,
       protected: input.media.protected ? { inUs: input.media.protected.inUs, outUs: input.media.protected.outUs } : null, sound: input.media.sound,
@@ -51,7 +78,7 @@ export async function applyFormulaManualClipEdit(db: Database.Database, projectI
       .get(projectId, view.outputVersionId, input.requestKey) as { inputJson: string } | undefined;
     if (prior) {
       if (prior.inputJson !== inputJson) throw new BatchDomainError('conflict', '同一次人工编辑请求不能改用其他素材或区间');
-      return { view, replay: true };
+      return { view, replay: true, gap: undefined as FormulaShotGap | undefined };
     }
     if (view.editRevision !== input.expectedEditRevision) throw new BatchDomainError('conflict', '成片已被修改，请刷新后重试');
     if (input.type === 'replace') {
@@ -64,7 +91,12 @@ export async function applyFormulaManualClipEdit(db: Database.Database, projectI
         throw new BatchDomainError('invalid_input', '替换区间须与原片段取用长度相同');
       }
     }
-    return { view, replay: false };
+    if (input.type === 'apply_shot_gap') {
+      const gap = view.shotGaps.find(item => item.gapId === input.gapId);
+      if (!gap) throw new BatchDomainError('conflict', '这处缺口已补齐或成片已变化，请刷新后重试');
+      return { view, replay: false, gap };
+    }
+    return { view, replay: false, gap: undefined as FormulaShotGap | undefined };
   };
   const previous = check();
   const unchanged = (view: typeof previous.view) => ({ outputVersionId: view.outputVersionId!, editRevision: view.editRevision,
@@ -77,9 +109,57 @@ export async function applyFormulaManualClipEdit(db: Database.Database, projectI
   if ([range.inUs, range.outUs].some(us => Math.round(Math.round(us * FINAL_EDIT_FPS / 1_000_000) * 1_000_000 / FINAL_EDIT_FPS) !== us)) {
     throw new BatchDomainError('invalid_input', `人工素材取用区间须落在 ${FINAL_EDIT_FPS}fps 的帧边界上`);
   }
+  // 补镜：缺口时长就是这一句人声需要的画面长度。所选区间比缺口短，要求剪辑师延长出点并说明还差多少秒；
+  // 比缺口长则按缺口时长裁到合法范围（不能侵占相邻已确认镜头）。
+  let outUs = range.outUs;
+  let timelineStartUs = 0;
+  let narrationIdsForProof = narrationIds;
+  if (input.type === 'apply_shot_gap') {
+    const gap = previous.gap!;
+    const gapStartUs = Math.round(Math.round(gap.timelineStartUs * FINAL_EDIT_FPS / 1e6) * 1e6 / FINAL_EDIT_FPS);
+    const gapEndUs = Math.round(Math.round(gap.timelineEndUs * FINAL_EDIT_FPS / 1e6) * 1e6 / FINAL_EDIT_FPS);
+    const gapFrames = Math.round((gapEndUs - gapStartUs) / FRAME_US);
+    if (gapFrames < MIN_GAP_FRAMES || gapEndUs <= gapStartUs) {
+      throw new BatchDomainError('invalid_input', `这处缺口只有 ${Math.max(0, gapFrames)} 帧，短于补镜最短的 ${MIN_GAP_FRAMES} 帧（0.5 秒），不能放入画面`);
+    }
+    const gapLengthUs = frameToUs(gapFrames);
+    const selectionLengthUs = outUs - range.inUs;
+    if (selectionLengthUs < gapLengthUs) {
+      const shortfallUs = gapLengthUs - selectionLengthUs;
+      throw new BatchDomainError('invalid_input', `所选区间比这处缺口短 ${seconds(shortfallUs)} 秒；请把出点再往后延 ${seconds(shortfallUs)} 秒`
+        + `（这一句需要 ${seconds(gapLengthUs)} 秒画面），不能用静帧或重复帧补足`);
+    }
+    if (selectionLengthUs > gapLengthUs) {
+      if (range.protected && range.protected.outUs > range.inUs + gapLengthUs) {
+        throw new BatchDomainError('invalid_input', '所选区间长于缺口；按缺口裁切会截断已确认的保护动作，请把入点前移或换一段');
+      }
+      outUs = range.inUs + gapLengthUs;
+    }
+    const usable = formulaUsableRange(db, projectId, batchId, input.assetId);
+    if (usable && (range.inUs < usable.inUs || outUs > usable.outUs)) {
+      throw new BatchDomainError('invalid_input', `所选区间 ${seconds(range.inUs)}–${seconds(outUs)} 秒超出这份原片的可用范围 `
+        + `${seconds(usable.inUs)}–${seconds(usable.outUs)} 秒（人工有效片段/自动边界），请重新调整入出点`);
+    }
+    timelineStartUs = gapStartUs;
+    if (input.media.sound === 'source' && !narrationIdsForProof.length) {
+      // 保留原声时，新素材原声替换的是这一句已生成的配音。默认找完整落在缺口里的配音段；
+      // 只覆盖半句的配音不能直接换掉，否则观众会听到半句旧配音接半句新原声。
+      const narrationClips = previous.view.audioPlan?.clips.filter(clip => clip.kind === 'narration') ?? [];
+      const overlapping = narrationClips.filter(clip => clip.timelineStartUs < gapEndUs && clip.timelineEndUs > gapStartUs);
+      const inside = overlapping.filter(clip => clip.timelineStartUs >= timelineStartUs
+        && clip.timelineEndUs <= timelineStartUs + gapLengthUs);
+      if (!inside.length) {
+        throw new BatchDomainError('invalid_input', '这处缺口的已有声音不是配音，不能只替换半句；请选择静音画面沿用原声');
+      }
+      if (inside.length !== overlapping.length) {
+        throw new BatchDomainError('invalid_input', '这处缺口只压住半句配音，不能只替换半句；请先在配音轨道按完整话语分割');
+      }
+      narrationIdsForProof = inside.map(clip => clip.id);
+    }
+  }
   const verifiedState = check();
   if (verifiedState.replay) return unchanged(verifiedState.view);
-  const base = { id: `manual-media:${randomUUID()}`, candidate, inUs: range.inUs, outUs: range.outUs,
+  const base = { id: `manual-media:${randomUUID()}`, candidate, inUs: range.inUs, outUs,
     protected: range.protected, origin: 'manual' as const };
   let proof: FormulaManualMediaProof;
   let loudness: AudioLoudnessFact | undefined;
@@ -87,7 +167,7 @@ export async function applyFormulaManualClipEdit(db: Database.Database, projectI
   else {
     if (!candidate.media.hasAudio) throw new BatchDomainError('invalid_input', '新素材没有音轨，不能保留原声');
     const speech = parseFormulaManualSpeech('speech', input.media.segments, candidate.media.durationUs);
-    if (speech.segments.some(segment => segment.startUs < range.inUs || segment.endUs > range.outUs)) {
+    if (speech.segments.some(segment => segment.startUs < range.inUs || segment.endUs > outUs)) {
       throw new BatchDomainError('invalid_input', '取用区间必须完整包含已核对的台词');
     }
     const replaces: FormulaReplacedSpeechRange[] = [];
@@ -107,7 +187,7 @@ export async function applyFormulaManualClipEdit(db: Database.Database, projectI
         }
         previousText = words.map(word => word.text).join('');
         replaces.push({ mediaId: oldSound.mediaId, inUs: target.sourceStartUs, outUs: target.sourceEndUs,
-          replacementInUs: range.inUs, replacementOutUs: range.outUs });
+          replacementInUs: range.inUs, replacementOutUs: outUs });
         if (oldSource.manualMediaId) {
           const oldProof = readFormulaManualMedia(db, projectId, input.expectedOutputVersionId, oldSource.manualMediaId);
           if (oldProof.sound === 'source') for (const ancestor of oldProof.replaces) {
@@ -122,13 +202,14 @@ export async function applyFormulaManualClipEdit(db: Database.Database, projectI
         }
       }
     }
-    const timelineStartUs = input.type === 'replace' ? previous.view.clips.find(clip => clip.clipId === input.clipId)!.timelineStartUs
-      : input.timelineStartUs === undefined ? previous.view.clips.find(clip => clip.clipId === input.afterClipId)?.timelineEndUs ?? 0
-        : Math.round(Math.round(input.timelineStartUs * FINAL_EDIT_FPS / 1e6) * 1e6 / FINAL_EDIT_FPS);
-    for (const id of narrationIds) {
+    if (input.type === 'replace') timelineStartUs = previous.view.clips.find(clip => clip.clipId === input.clipId)!.timelineStartUs;
+    else if (input.type === 'insert') timelineStartUs = input.timelineStartUs === undefined
+      ? previous.view.clips.find(clip => clip.clipId === input.afterClipId)?.timelineEndUs ?? 0
+      : Math.round(Math.round(input.timelineStartUs * FINAL_EDIT_FPS / 1e6) * 1e6 / FINAL_EDIT_FPS);
+    for (const id of narrationIdsForProof) {
       const sound = previous.view.audioPlan?.clips.find(clip => clip.id === id && clip.kind === 'narration');
       if (!sound) throw new BatchDomainError('conflict', '所选配音已变化，请重新读取后选择');
-      if (sound.timelineStartUs < timelineStartUs || sound.timelineEndUs > timelineStartUs + range.outUs - range.inUs) {
+      if (sound.timelineStartUs < timelineStartUs || sound.timelineEndUs > timelineStartUs + outUs - range.inUs) {
         throw new BatchDomainError('invalid_input', '新画面须完整覆盖所选配音；请先在配音轨道按完整话语分割');
       }
       const source = basis.audioSources.find(source => source.mediaId === sound.mediaId && source.kind === 'narration');
@@ -148,7 +229,7 @@ export async function applyFormulaManualClipEdit(db: Database.Database, projectI
     loudness = await measureAudioLoudnessCached(db, {
       contentFingerprint: candidate.contentFingerprint,
       sourceInUs: range.inUs,
-      sourceOutUs: range.outUs,
+      sourceOutUs: outUs,
       filePath: resolveSourceFilePath(candidate.location),
       channels: candidate.media.audioChannels,
       signal,
@@ -163,6 +244,13 @@ export async function applyFormulaManualClipEdit(db: Database.Database, projectI
     db.prepare(`INSERT INTO ${manualMediaTable} (id,projectId,outputVersionId,assetId,requestKey,inputJson,proofJson,createdAt)
       VALUES (?,?,?,?,?,?,?,?)`).run(proof.id, projectId, input.expectedOutputVersionId, input.assetId,
       input.requestKey, inputJson, JSON.stringify(proof), new Date().toISOString());
+    if (input.type === 'apply_shot_gap') {
+      return applyBatchOutputClipEdit(db, projectId, batchId, planId, {
+        type: 'apply_shot_gap', gapId: input.gapId, assetId: input.assetId,
+        sourceStartUs: range.inUs, sourceEndUs: outUs, formulaSourceId: proof.id,
+        expectedEditRevision: input.expectedEditRevision, expectedOutputVersionId: input.expectedOutputVersionId,
+      });
+    }
     return applyBatchOutputClipEdit(db, projectId, batchId, planId, { ...input, formulaSourceId: proof.id });
   })();
 }

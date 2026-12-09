@@ -8,7 +8,7 @@ import type { FormulaTimelineResult } from './formula/timeline.ts';
 import { describeFormulaDeviations, describeScheduleFormulaDeviations } from './formula/deviations.ts';
 import { manualMediaForClip } from './formula/manual-media.ts';
 import { readFormulaScheduleStageResult } from './formula/schedule.ts';
-import { FORMULA_SHOT_GAP_BLOCKER, arrangementShotGaps } from './formula/shot-gaps.ts';
+import { FORMULA_SHOT_GAP_BLOCKER, arrangementShotGaps, selectionHasOnlyShotGaps } from './formula/shot-gaps.ts';
 import {
   checkOutputSelfCheck, describeOutputSelfCheckLocation, type OutputSelfCheckLocation, type OutputSelfCheckTone,
 } from './output-self-check.ts';
@@ -93,7 +93,10 @@ export function batchOutputReviewContext(db: Database.Database, outputVersionId:
             { resultJson: string; projectId: string; inputJson: string | null; timelineJson: string | null } | undefined)
       : undefined;
     const selection: FormulaSelection | null = row ? JSON.parse(row.resultJson) : null;
-    if (!selection || selection.status !== 'selected') {
+    // 人工补镜补齐最后一处缺口后，选片结果仍可能带着当时的缺口记录（status=needs_attention）。
+    // 这些缺口已经在成片里逐处解决，不能再拦住确认和导出；只有缺口之外的问题才保持拦截。
+    const selectionRecovered = shotGapCount === 0 && selectionHasOnlyShotGaps(selection);
+    if (!selection || (selection.status !== 'selected' && !selectionRecovered)) {
       issues.push({ kind: 'blocker', message: shotGapCount
         ? `这条成片有 ${shotGapCount} 处待补镜，可在时间轴查看缺口句；补齐后才能确认和导出`
         : '选片结果缺失或尚未完成，请重新核对' });

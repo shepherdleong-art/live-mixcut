@@ -57,6 +57,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       requestKey?: unknown;
       formulaMedia?: unknown;
       clipId?: unknown;
+      gapId?: unknown;
       sourceStartUs?: unknown;
       sourceEndUs?: unknown;
       assetId?: unknown;
@@ -188,6 +189,18 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
         }, { status: 400, headers: BATCH_NO_STORE_HEADERS });
       }
       edit = { type: 'delete', clipId };
+    } else if (body.type === 'apply_shot_gap') {
+      const gapId = typeof body.gapId === 'string' ? body.gapId.trim() : '';
+      const assetId = typeof body.assetId === 'string' ? body.assetId.trim() : '';
+      if (!gapId || !assetId) {
+        return NextResponse.json({
+          error: 'invalid_clip_edit',
+          message: '补镜需要缺口 id 与被选中的原片',
+        }, { status: 400, headers: BATCH_NO_STORE_HEADERS });
+      }
+      // 取用区间来自 formulaMedia（人工核验入参）；这里只带缺口身份，服务端在写库事务里
+      // 再按缺口时长裁剪/校验，避免客户端先写半成品。
+      edit = { type: 'apply_shot_gap', gapId, assetId };
     } else if (body.type === 'insert') {
       const assetId = typeof body.assetId === 'string' ? body.assetId.trim() : '';
       const afterClipId = typeof body.afterClipId === 'string'
@@ -412,8 +425,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
         coverContractBefore = null;
       }
     }
-    if (body.formulaMedia !== undefined && edit.type !== 'replace' && edit.type !== 'insert') {
-      throw new BatchDomainError('invalid_input', '人工素材核验只用于换片或插入');
+    if (body.formulaMedia !== undefined && edit.type !== 'replace' && edit.type !== 'insert' && edit.type !== 'apply_shot_gap') {
+      throw new BatchDomainError('invalid_input', '人工素材核验只用于换片、插入或补镜');
     }
     const result = body.formulaMedia !== undefined
       ? await applyFormulaManualClipEdit(db, projectId, id, planId, { ...edit, requestKey: body.requestKey,

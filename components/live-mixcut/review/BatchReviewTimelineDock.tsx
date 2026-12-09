@@ -79,6 +79,8 @@ export interface BatchReviewTimelineDockProps {
   onRefreshFilm: (planId: string) => Promise<BatchOutputClipEditView | null>;
   onOpenCoverEditor: (planId: string) => void;
   onOpenSource?: (planId: string, clipId: string) => void;
+  /** 从缺口块直接打开素材库补镜；保存后由工作台聚焦下一处。 */
+  onFillGap?: (planId: string, gapId: string) => void;
 }
 
 /** 取某成片指定音轨的片段列表与源音频总时长。 */
@@ -133,6 +135,7 @@ export default function BatchReviewTimelineDock({
   onRefreshFilm,
   onOpenCoverEditor,
   onOpenSource,
+  onFillGap,
 }: BatchReviewTimelineDockProps) {
   const onSeek = playhead.seek;
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -1812,6 +1815,14 @@ export default function BatchReviewTimelineDock({
                             {gap.status === 'match_failed' ? ' · 匹配未完成' : gap.status === 'short_take' ? ' · 画面不足' : ''}
                             {gap.prevClipId || gap.nextClipId ? '' : ' · 本条没有其他画面'}
                           </span>
+                          {onFillGap && (
+                            <button type="button" data-testid={`shot-gap-fill-${film.planId}`} className={styles.gapBlockFill}
+                              onClick={event => { event.stopPropagation(); onFillGap(film.planId, gap.gapId); }}
+                              onPointerDown={event => event.stopPropagation()}
+                              onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation(); }}>
+                              补镜
+                            </button>
+                          )}
                         </div>
                       );
                     })}
