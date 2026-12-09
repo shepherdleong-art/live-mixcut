@@ -4,6 +4,14 @@ export interface TextJsonModel {
   complete(input: { systemPrompt: string; userPrompt: string; signal: AbortSignal }): Promise<unknown>;
 }
 
+const DEFAULT_TEXT_JSON_TIMEOUT_MS = 120_000;
+
+function positiveInteger(value: number | undefined): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? Math.floor(value)
+    : undefined;
+}
+
 export async function listTextJsonModels(): Promise<Array<Pick<TextJsonModel, 'id' | 'name' | 'model'>>> {
   const { getAvailableProviders } = await import('../../script-providers/index.ts');
   return getAvailableProviders().filter(item => item.configured && item.enabled !== 0)
@@ -18,6 +26,9 @@ export async function resolveTextJsonModel(providerId: string,
   return { ...selected, complete: async input => {
     const { completeJson } = await import('../../script-providers/index.ts');
     return completeJson<unknown>({ providerId: selected.id, model: selected.model, ...input,
-      temperature: 1, maxTokens: limits?.maxTokens ?? 4096, timeoutMs: limits?.timeoutMs ?? 60_000, usageContext: usage });
+      temperature: 1,
+      maxTokens: positiveInteger(limits?.maxTokens),
+      timeoutMs: positiveInteger(limits?.timeoutMs) ?? DEFAULT_TEXT_JSON_TIMEOUT_MS,
+      usageContext: usage });
   } };
 }

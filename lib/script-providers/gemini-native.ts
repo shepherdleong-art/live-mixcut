@@ -2,6 +2,10 @@ import type { ScriptProviderRuntimeConfig } from './config.ts';
 import type { ChatImagePart, ChatResponseMetadata } from './openai-compatible.ts';
 import { createScriptProviderRequestControl } from './request-control.ts';
 import type { ProviderConfig } from './types.ts';
+import {
+  createProviderHttpError,
+  createProviderOutputError,
+} from './error-diagnostics.ts';
 
 const DEFAULT_GEMINI_TIMEOUT_MS = 120_000;
 
@@ -37,6 +41,7 @@ export async function geminiNativeCall(
     externalSignal: options?.signal,
     timeoutMs: options?.timeoutMs,
     defaultTimeoutMs: DEFAULT_GEMINI_TIMEOUT_MS,
+    providerName: config.name,
     timeoutMessage: timeoutMs => `Gemini (native) 请求超时（${timeoutMs}ms）`,
   });
   try {
@@ -54,21 +59,37 @@ export async function geminiNativeCall(
     });
     if (!res.ok) {
       const errText = await res.text();
-      throw new Error(`Gemini (native) error ${res.status}: ${errText.slice(0, 500)}`);
+      throw createProviderHttpError({
+        status: res.status,
+        body: errText,
+        executionScope: runtime?.executionScope,
+        providerName: config.name,
+      });
     }
-    const data = await res.json() as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    const rawResponse = await res.text();
+    let data: {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> }; finishReason?: string }>;
       modelVersion?: string;
     };
+    try {
+      data = JSON.parse(rawResponse) as typeof data;
+    } catch {
+      throw createProviderOutputError({
+        kind: 'invalid_json',
+        providerName: config.name,
+        invalidJsonContext: 'response',
+      });
+    }
+    const finishReason = data.candidates?.[0]?.finishReason;
     options?.onResponseMetadata?.({
       requestedModel: model,
       responseModel: typeof data.modelVersion === 'string' ? data.modelVersion : null,
       httpStatus: res.status,
       requestId: res.headers.get('x-request-id'),
-      finishReason: null,
+      finishReason: finishReason === 'MAX_TOKENS' ? 'length' : finishReason ?? null,
     });
     const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    if (!rawText.trim()) throw new Error('Gemini 返回了空响应');
+    if (!rawText.trim()) throw createProviderOutputError({ kind: 'empty_response', providerName: config.name });
     return rawText;
   } catch (error) {
     return requestControl.rethrow(error);
