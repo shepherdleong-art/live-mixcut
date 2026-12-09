@@ -8,6 +8,7 @@ import type { FormulaTimelineResult } from './formula/timeline.ts';
 import { describeFormulaDeviations, describeScheduleFormulaDeviations } from './formula/deviations.ts';
 import { manualMediaForClip } from './formula/manual-media.ts';
 import { readFormulaScheduleStageResult } from './formula/schedule.ts';
+import { FORMULA_SHOT_GAP_BLOCKER, arrangementShotGaps } from './formula/shot-gaps.ts';
 import {
   checkOutputSelfCheck, describeOutputSelfCheckLocation, type OutputSelfCheckLocation, type OutputSelfCheckTone,
 } from './output-self-check.ts';
@@ -43,6 +44,7 @@ export function batchOutputReviewContext(db: Database.Database, outputVersionId:
   options?: { selfCheckFacts?: OutputSelfCheckFactsCache }): BatchReviewContext {
   const arrangement = record(value);
   const issues: BatchReviewIssue[] = [];
+  const shotGapCount = arrangementShotGaps(arrangement).length;
   // The workspace also displays diagnostics from the active allocation report.
   const allocation = db.prepare(`SELECT p.id AS planId,r.resultJson FROM live_mixcut_output_versions o
     JOIN live_mixcut_output_plans p ON p.id=o.planId JOIN live_mixcut_production_versions v ON v.id=p.batchVersionId
@@ -55,7 +57,10 @@ export function batchOutputReviewContext(db: Database.Database, outputVersionId:
       for (const item of Array.isArray(diagnostics[field]) ? diagnostics[field] : []) {
         const message = typeof item === 'string' ? item : record(item).message ?? record(item).code;
         if (typeof message === 'string' && message.trim()) issues.push({ kind, message: message === 'formula_execution_pending'
-          ? '公式制作与正式发布检查尚未完成' : message, evidenceHash: hash(item) });
+          ? '公式制作与正式发布检查尚未完成'
+          : message === FORMULA_SHOT_GAP_BLOCKER
+            ? `还有 ${shotGapCount} 处待补镜，补齐后才能确认和导出`
+            : message, evidenceHash: hash(item) });
       }
     }
   }
@@ -88,7 +93,11 @@ export function batchOutputReviewContext(db: Database.Database, outputVersionId:
             { resultJson: string; projectId: string; inputJson: string | null; timelineJson: string | null } | undefined)
       : undefined;
     const selection: FormulaSelection | null = row ? JSON.parse(row.resultJson) : null;
-    if (!selection || selection.status !== 'selected') issues.push({ kind: 'blocker', message: '选片结果缺失或尚未完成，请重新核对' });
+    if (!selection || selection.status !== 'selected') {
+      issues.push({ kind: 'blocker', message: shotGapCount
+        ? `这条成片有 ${shotGapCount} 处待补镜，可在时间轴查看缺口句；补齐后才能确认和导出`
+        : '选片结果缺失或尚未完成，请重新核对' });
+    }
     if (selection?.status === 'selected') {
       const input: FormulaGenerationRequest['input'] | null = row?.inputJson ? JSON.parse(row.inputJson) : null;
       const activeAudio = record(arrangement.audioPlan).clips;

@@ -9,6 +9,7 @@ import { resolveCoverContractHash, resolveFullRenderContractHash } from './cover
 import { formulaOutputExecutionReady, formulaOutputCoverReady, readFormulaExecutionTask } from './formula/execution-store.ts';
 import { formulaExecutionAvailable } from './formula/execution-gate.ts';
 import { readFormulaGenerationProgress, type FormulaGenerationProgress } from './formula/progress.ts';
+import { arrangementShotGaps, type FormulaShotGap } from './formula/shot-gaps.ts';
 import { BatchDomainError } from './errors.ts';
 import type { BatchProductionStatus } from './versions.ts';
 import { getBatchPlanningMode } from './planning-mode.ts';
@@ -98,6 +99,9 @@ export interface BatchOutputCardView {
   nextAction: string;
   /** 有当前候选版本且批次未停止 → 可以进入编辑器。 */
   reviewable: boolean;
+  /** 句级缺口：有它时能打开草稿预览，但不计入可审片、不能批量确认或正式导出。 */
+  shotGaps: FormulaShotGap[];
+  shotGapCount: number;
   /** 非空时只能查看；目前用于旧帧率版本。 */
   readOnlyReason: string | null;
   /** 口播和封面都已就绪 → 允许标记「通过」。 */
@@ -725,12 +729,15 @@ export function getBatchWorkspace(
       ? formulaOutputExecutionReady(db, plan.currentVersionId, formulaArrangement)
       : arrangementProductionReady(arrangement) || (latestFullResult?.productionReady === true);
     const approved = arrangementReviewApproved(db, plan.currentVersionId, arrangement, selfCheckFacts);
+    // 句级缺口：能打开草稿预览、能编辑，但不计入可审片、不参加批量确认和正式导出。
+    const shotGaps = arrangementShotGaps(formulaArrangement);
     const reviewable = Boolean(
       plan.currentVersionId
       && batch.controlState !== 'stopped',
     );
     const reviewReady = Boolean(
       plan.currentVersionId
+      && shotGaps.length === 0
       && productionReady
       && coverStatus === 'succeeded'
       && readOnlyReason === null
@@ -795,6 +802,11 @@ export function getBatchWorkspace(
       state.status = 'completed';
       state.nextAction = readOnlyReason;
     }
+    if (shotGaps.length && batch.controlState === 'running' && state.status !== 'retryable_failed') {
+      // 缺口草稿要能从「检查成片」打开去看缺口句；这条不能因为待补被当成处理中或已就绪。
+      state.status = 'needs_attention';
+      state.nextAction = `还有 ${shotGaps.length} 处待补镜：先到「检查成片」打开这条草稿，补齐后才能确认和导出`;
+    }
     const coverRange = arrangementCoverRange(arrangement, poolAssetDurations);
     return {
       planId: plan.id,
@@ -809,6 +821,9 @@ export function getBatchWorkspace(
       nextAction: formula && !plan.currentVersionId ? formula.message : state.nextAction,
       ...(formula ? { formula } : {}),
       reviewable,
+      /** 有版本就能打开草稿预览；有缺口时它还不是可审片成片。 */
+      shotGaps,
+      shotGapCount: shotGaps.length,
       readOnlyReason,
       approvable,
       reviewReady,
@@ -863,6 +878,8 @@ export function getBatchWorkspace(
   const counts = {
     total: cards.length,
     reviewable: cards.filter(({ reviewable }) => reviewable).length,
+    /** 有缺口、只能打开工作台草稿预览的条数；不计入可审片。 */
+    draftPreviewable: cards.filter(({ reviewable, shotGapCount }) => reviewable && shotGapCount > 0).length,
     approvable: cards.filter(({ approvable }) => approvable).length,
     approved: cards.filter(({ approved }) => approved).length,
     processing: cards.filter(({ status }) => ['processing', 'waiting', 'paused'].includes(status)).length,

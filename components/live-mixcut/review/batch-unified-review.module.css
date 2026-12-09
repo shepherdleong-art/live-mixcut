@@ -750,6 +750,62 @@
   z-index: 5;
 }
 
+/* 工作台草稿的句级缺口：只占位和点选，不是真实片段，不能拖动或修剪。 */
+.gapBlock {
+  position: absolute;
+  top: 0;
+  height: 52px;
+  border-radius: 5px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  padding: 2px 6px;
+  border: 1px dashed var(--color-warn);
+  background: repeating-linear-gradient(135deg, var(--color-warn-tint), var(--color-warn-tint) 6px,
+    transparent 6px, transparent 12px);
+  color: var(--color-warn);
+  cursor: pointer;
+  user-select: none;
+  z-index: 3;
+}
+
+.gapBlock:hover {
+  border-style: solid;
+}
+
+.gapBlockSelected {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+  z-index: 6;
+}
+
+.gapBlockTitle {
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.gapBlockText {
+  font-size: 10px;
+  line-height: 1.2;
+  color: var(--color-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gapBlockMeta {
+  font-size: 8px;
+  line-height: 1.1;
+  color: var(--color-ink-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Repeat Highlight: PRD T-03 */
 .clipRepeat,
 .clipSourceConflict,

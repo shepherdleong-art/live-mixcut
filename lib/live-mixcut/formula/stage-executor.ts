@@ -332,7 +332,8 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
         const row = db.prepare('SELECT resultJson FROM live_mixcut_stage_results WHERE stageId=?').get(source.selectionStageId) as { resultJson: string } | undefined;
         const selection: FormulaSelection | null = row ? JSON.parse(row.resultJson) : null;
         const candidate = selection?.slots.find(slot => slot.assetId === source.assetId)?.candidate;
-        if (selection?.status !== 'selected' || !candidate || candidate.contentFingerprint !== source.contentFingerprint) {
+        // 别处有缺口不影响这条口播：只校验这一段原声与已保存的选片一致。
+        if (!candidate || candidate.contentFingerprint !== source.contentFingerprint) {
           throw new BatchDomainError('conflict', '原声任务与已保存的选片不一致');
         }
         reportProgress({ phase: 'formula_source_speech', description: '核验原片并识别实际台词', percent: null });

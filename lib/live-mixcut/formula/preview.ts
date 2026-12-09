@@ -16,6 +16,7 @@ import { readFormulaManualMedia } from './manual-media.ts';
 import { readFrozenAssetPreviewProxy } from '../preview-proxy/store.ts';
 import { previewSourceAudio } from './preview-source-audio.ts';
 import { readFormulaScheduleOutputOwner, resolveFormulaScheduleMedia } from './schedule.ts';
+import { arrangementShotGaps, type FormulaShotGap } from './shot-gaps.ts';
 
 export interface FormulaPreview {
   selectionStageId: string; timelineStageId: string; readOnly: boolean;
@@ -24,6 +25,8 @@ export interface FormulaPreview {
   assetsById: Record<string, { previewUrl: string; originalUrl: string }>;
   audioTimeline: PreviewAudioTimeline;
   subtitleCues: Array<{ id: string; text: string; startUs: number; endUs: number }>;
+  /** 工作台草稿的句级缺口；有缺口时播放器跨过占位继续播，声音和字幕照常。 */
+  shotGaps: FormulaShotGap[];
 }
 export interface FormulaPreviewView {
   status: 'ready' | 'pending' | 'needs_attention'; message: string; preview: FormulaPreview | null;
@@ -64,26 +67,36 @@ function context(db: Database.Database, projectId: string, batchId: string, plan
 
 export function readFormulaPreview(db: Database.Database, projectId: string, batchId: string, planId: string): FormulaPreviewView {
   const { view, saved } = context(db, projectId, batchId, planId);
-  if (!saved) {
-    const current = readFormulaSelectionHistory(db, projectId, batchId, planId).current;
-    const failed = [view.taskStatus, current.task?.status, current.audioMapping.taskStatus].some(status => status === 'failed' || status === 'cancelled')
-      || view.result?.status === 'needs_attention' || current.result?.status === 'needs_attention' || current.speech.status === 'needs_attention'
-      || current.audioMapping.result?.status === 'needs_attention' || ['unconfigured', 'needs_attention'].includes(current.narration.status);
-    return { status: failed ? 'needs_attention' : 'pending', preview: null,
-      message: failed ? '画面或声音需要处理，请查看右侧的选片、声音和时长记录。' : '正在准备画面和声音，完成后可在这里播放。' };
-  }
-  const { timeline, selection, narration } = saved;
+  // 新规矩的排时间链（包括缺口草稿）没有旧时间轴：只要已经落成成片版本，
+  // 预览就按那条版本读，包括把缺口区间一起交给播放器。
   const current = getBatchOutputArrangementView(db, projectId, batchId, planId);
   if (current.outputVersionId && current.formulaPreview) {
-    return { status: 'ready', message: current.formulaPreview.message, preview: {
-      selectionStageId: view.selectionStageId, timelineStageId: view.stageId!, readOnly: !current.editable,
+    const shotGaps = current.shotGaps;
+    return { status: 'ready', message: shotGaps.length
+      ? `这条是工作台草稿，还有 ${shotGaps.length} 处待补镜（第 ${shotGaps.map(gap => gap.lineIndex + 1).join('、')} 句）；`
+        + '缺口区间可以跨过播放，补齐后才能确认和导出。'
+      : current.formulaPreview.message,
+    preview: {
+      selectionStageId: current.formulaPreview.selectionStageId ?? view.selectionStageId,
+      timelineStageId: current.formulaPreview.timelineStageId ?? view.stageId ?? '',
+      readOnly: !current.editable,
       clips: current.clips.map(clip => ({ ...clip, playbackRate: clip.playbackRate ?? 1 })),
       assetsById: { ...Object.fromEntries(current.poolAssets.map(asset => [asset.assetId, { previewUrl: asset.previewUrl,
         originalUrl: `/api/live-mixcut/assets/${encodeURIComponent(asset.assetId)}/preview?projectId=${encodeURIComponent(projectId)}` }])),
         ...current.formulaPreview.assetsById },
       audioTimeline: current.formulaPreview.audioTimeline, subtitleCues: current.subtitleCues,
+      shotGaps,
     } };
   }
+  if (!saved) {
+    const currentHistory = readFormulaSelectionHistory(db, projectId, batchId, planId).current;
+    const failed = [view.taskStatus, currentHistory.task?.status, currentHistory.audioMapping.taskStatus].some(status => status === 'failed' || status === 'cancelled')
+      || view.result?.status === 'needs_attention' || currentHistory.result?.status === 'needs_attention' || currentHistory.speech.status === 'needs_attention'
+      || currentHistory.audioMapping.result?.status === 'needs_attention' || ['unconfigured', 'needs_attention'].includes(currentHistory.narration.status);
+    return { status: failed ? 'needs_attention' : 'pending', preview: null,
+      message: failed ? '画面或声音需要处理，请查看右侧的选片、声音和时长记录。' : '正在准备画面和声音，完成后可在这里播放。' };
+  }
+  const { timeline, selection, narration } = saved;
   const url = (kind: 'video' | 'audio', mediaId: string) => {
     const query = new URLSearchParams({ projectId, selectionStageId: view.selectionStageId, timelineStageId: view.stageId!, kind, mediaId });
     return `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/outputs/${encodeURIComponent(planId)}/preview/media?${query}`;
@@ -103,6 +116,7 @@ export function readFormulaPreview(db: Database.Database, projectId: string, bat
         : narration!.items.find(item => item.id === clip.narrationId)!.audio.durationUs,
       sourceInUs: clip.sourceInUs, sourceOutUs: clip.sourceOutUs, timelineStartUs: clip.timelineStartUs, timelineEndUs: clip.timelineEndUs, gainDb: 0,
     })) }, subtitleCues: timeline.words.map(word => ({ id: word.id, text: word.text, startUs: word.startUs, endUs: word.endUs })),
+    shotGaps: arrangementShotGaps(null),
   } };
 }
 

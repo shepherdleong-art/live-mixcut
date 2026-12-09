@@ -24,6 +24,8 @@ import { parseFormulaProductionSettings } from './production-settings.ts';
 import { reconcileFormulaOutputAudio, type FormulaOutputAudioSource, type FormulaOutputBasis } from './output-audio.ts';
 import { selectFormulaOutputMusic } from './output-music.ts';
 import { initialFormulaPresentation } from './output-presentation.ts';
+import { FORMULA_SHOT_GAP_BLOCKER, collectFormulaShotGaps, resolveFormulaShotGaps,
+  withoutFormulaShotGapClips } from './shot-gaps.ts';
 
 const FRAME_US = 1_000_000 / FINAL_EDIT_FPS;
 const frames = (us: number): number => Math.max(0, Math.round(us / FRAME_US));
@@ -92,6 +94,8 @@ export function queueFormulaScheduleExecutionCheck(db: Database.Database, projec
       .get(outputVersionId, batchId, projectId) as { arrangementJson: string; planId: string; selectionStageId: string } | undefined;
     if (!row) return null;
     const arrangement = JSON.parse(row.arrangementJson) as Record<string, unknown>;
+    // 缺口草稿只在工作台里预览编辑；排检查/封面要等缺口补齐后重新落版本，不能提前通过。
+    if (Array.isArray(arrangement.shotGaps) && arrangement.shotGaps.length) return null;
     if (formulaOutputExecutionReady(db, outputVersionId, arrangement)) return null;
     // 通过标记可能被别的写入冲掉过：检查结果还在且内容没变，就把标记补回去，不再重排一次检查。
     const proof = readFormulaExecutionProof(db, outputVersionId);
@@ -158,19 +162,25 @@ export function materializeFormulaScheduleOutput(db: Database.Database, projectI
       .get(scheduleStageId, request.id, projectId, batchId) as
         { planId: string; batchVersionId: string; currentVersionId: string | null; planVersionId: string | null } | undefined;
     if (!row || row.batchVersionId !== request.batchVersionId) throw new BatchDomainError('conflict', '这次排时间已不是当前制作输入');
-    const existing = db.prepare('SELECT outputVersionId FROM live_mixcut_formula_schedule_output_versions WHERE scheduleStageId=?')
-      .get(scheduleStageId) as { outputVersionId: string } | undefined;
+    const existing = db.prepare(`SELECT f.outputVersionId,o.arrangementJson FROM live_mixcut_formula_schedule_output_versions f
+      JOIN live_mixcut_output_versions o ON o.id=f.outputVersionId WHERE f.scheduleStageId=?`)
+      .get(scheduleStageId) as { outputVersionId: string; arrangementJson: string } | undefined;
     if (existing) {
-      queueFormulaScheduleExecutionCheck(db, projectId, batchId, existing.outputVersionId);
+      // 已经是缺口草稿的版本不要再排检查；等缺口补齐后落新版本再走检查和封面。
+      const saved = JSON.parse(existing.arrangementJson) as Record<string, unknown>;
+      if (!Array.isArray(saved.shotGaps) || !saved.shotGaps.length) {
+        queueFormulaScheduleExecutionCheck(db, projectId, batchId, existing.outputVersionId);
+      }
       return existing.outputVersionId;
     }
-    // 恢复某一行会重排一次、出这条成片的新版本；只有「当前版本就来自这一次或更晚的排时间」才拒绝。
+    // 恢复某一行或按条重试匹配会重排一次、出这条成片的新版本；只有「当前版本就来自
+    // 这一次或更晚的排时间」才拒绝。换了选片修订时，新排时间本来就是为了替换旧版本。
     if (row.planVersionId) {
       const current = db.prepare(`SELECT sc.selectionStageId,sc.revision FROM live_mixcut_output_plans p
         JOIN live_mixcut_formula_schedule_output_versions f ON f.outputVersionId=p.currentVersionId
         JOIN live_mixcut_formula_schedule_stages sc ON sc.id=f.scheduleStageId WHERE p.id=?`).get(row.planId) as
           { selectionStageId: string; revision: number } | undefined;
-      if (!current || current.selectionStageId !== stage.selectionStageId || current.revision >= stage.revision) {
+      if (current && current.selectionStageId === stage.selectionStageId && current.revision >= stage.revision) {
         throw new BatchDomainError('conflict', '成片已经有其他当前版本，不能覆盖');
       }
     }
@@ -182,8 +192,14 @@ export function materializeFormulaScheduleOutput(db: Database.Database, projectI
     const selection = JSON.parse(selectionRow.resultJson) as import('./selection.ts').FormulaSelection;
     const timeline = result.timeline;
     const loudnessBySound = new Map((result.audioLoudness ?? []).map(fact => [fact.soundId, fact]));
+    // 句级缺口：选片阶段和排时间阶段留下的都从这一个入口汇总。
+    // 有缺口时仍按排时间排出稳定句位和已完成的声音，只是把缺口句的假画面拿掉，
+    // 留出真实空位给工作台占位块，后续 08 在原位补镜。
+    const gapInputs = collectFormulaShotGaps({ selection, schedule: result });
+    const picture = withoutFormulaShotGapClips(timeline.clips, gapInputs);
+    const pictureClips = picture.clips;
 
-    const videoSources = timeline.clips.map(clip => ({ mediaId: clip.id, assetId: clip.assetId,
+    const videoSources = pictureClips.map(clip => ({ mediaId: clip.id, assetId: clip.assetId,
       contentFingerprint: clip.contentFingerprint, logicalCode: clip.logicalCode, fileName: clip.fileName }));
     const voFiles = new Map<number, SchedulingFile>();
     for (const item of result.plan.items) if (item.kind === 'vo') voFiles.set(item.slotIndex, item.file);
@@ -210,7 +226,7 @@ export function materializeFormulaScheduleOutput(db: Database.Database, projectI
     });
     const basis: FormulaOutputBasis = { version: 1, selectionStageId: stage.selectionStageId, timelineStageId: scheduleStageId,
       videoSources, audioSources };
-    const clips = timeline.clips.map(clip => ({ clipId: clip.id,
+    const clips = pictureClips.map(clip => ({ clipId: clip.id,
       segmentId: clip.slotIndex === undefined ? clip.id : selectionSlotId(selection, clip.slotIndex),
       assetId: clip.assetId, contentFingerprint: clip.contentFingerprint,
       sourceStartUs: clip.sourceInUs, sourceEndUs: clip.sourceOutUs,
@@ -236,10 +252,22 @@ export function materializeFormulaScheduleOutput(db: Database.Database, projectI
       music: selectFormulaOutputMusic(request, row.planId, db),
     };
     reconcileFormulaOutputAudio(arrangement, clips);
+    if (gapInputs.length) {
+      const shotGaps = resolveFormulaShotGaps(gapInputs, {
+        clips: timeline.clips.map(clip => ({ clipId: clip.id, timelineStartUs: clip.timelineStartUs,
+          timelineEndUs: clip.timelineEndUs, lineIndexes: clip.lineIndexes })),
+        sounds: timeline.sounds.map(sound => ({ id: sound.id, kind: sound.kind,
+          timelineStartUs: sound.timelineStartUs, timelineEndUs: sound.timelineEndUs, lineIndexes: sound.lineIndexes })),
+      }, new Set(pictureClips.map(clip => clip.id)));
+      arrangement.shotGaps = shotGaps;
+      arrangement.blockers = [...new Set([...(arrangement.blockers as string[]), FORMULA_SHOT_GAP_BLOCKER])];
+      arrangement.productionReady = false;
+    }
     const outputVersionId = createOutputVersion(db, row.planId, { arrangementJson: arrangement });
     db.prepare('INSERT INTO live_mixcut_formula_schedule_output_versions (scheduleStageId,outputVersionId,createdAt) VALUES (?,?,?)')
       .run(scheduleStageId, outputVersionId, new Date().toISOString());
-    queueFormulaScheduleExecutionCheck(db, projectId, batchId, outputVersionId);
+    // 缺口草稿不进入制作检查和封面；补齐后由新版本再走一遍。
+    if (!gapInputs.length) queueFormulaScheduleExecutionCheck(db, projectId, batchId, outputVersionId);
     return outputVersionId;
   })();
 }

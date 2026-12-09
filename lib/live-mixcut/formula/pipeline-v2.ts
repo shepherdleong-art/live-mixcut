@@ -24,6 +24,7 @@ import type { FormulaTtsService } from './narration.ts';
 import type { FormulaExternalNarration } from './external-narration.ts';
 import { formulaNarrationReuseKey } from './narration.ts';
 import { isFormulaRulesV2 } from './rules-version.ts';
+import { selectionHasOnlyShotGaps } from './shot-gaps.ts';
 import { queueFormulaSchedule } from './schedule-store.ts';
 import { speechContent } from '../../media-core/adapters/alignment.ts';
 import { verifyFormulaCandidateCached, recheckFormulaCandidateCached } from './candidate-cache.ts';
@@ -499,7 +500,9 @@ export function queueFormulaV2Plan(db: Database.Database, projectId: string, bat
   selectStage: { id: string; planId: string }, request: FormulaGenerationRequest, output: FormulaGenerationOutput): void {
   if (!isFormulaRulesV2(request.rulesVersion)) return;
   const selection = selectionResult(db, selectStage.id);
-  if (!selection || selection.status !== 'selected') return;
+  // 有句级缺口也继续往下走：缺口句保留稳定句位和台词，其他句子照常定声音、配音、
+  // 排时间，最后落成可在工作台打开的缺口草稿，不阻塞同批其他成片。
+  if (!selection || !selectionHasOnlyShotGaps(selection)) return;
   const mode = voiceMode(request);
   const speech = readFormulaV2Speech(db, selectStage.id);
   if (mode === 'mixed') {

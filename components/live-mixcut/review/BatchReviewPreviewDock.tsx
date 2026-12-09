@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { OutputPresetId } from '@/lib/final-edit/types';
 import type { BatchOutputClipEditView, BatchOutputPoolAssetView } from '@/lib/live-mixcut/output-arrangement';
 import { FINAL_EDIT_FPS, FINAL_EDIT_INTRO_FRAMES } from '@/lib/media-core/render-contract';
-import BatchTimelinePreview, { type BatchTimelinePreviewClip, type BatchTimelinePreviewHandle } from '../BatchTimelinePreview';
+import BatchTimelinePreview, { type BatchTimelinePreviewClip, type BatchTimelinePreviewGap, type BatchTimelinePreviewHandle } from '../BatchTimelinePreview';
 import FormulaOutputPreview from '../formula/FormulaOutputPreview';
 import { LutVideoPlayer } from '../LutVideoPlayer';
 import { useProxyPlaybackPreference } from '../proxy-playback-preference';
@@ -135,9 +135,16 @@ export default function BatchReviewPreviewDock({
 
   const durationSec = previewFilm?.durationSec ?? 0;
   const isPastDuration = !previewAsset && previewFilm && playheadSec > durationSec;
+  const shotGaps = useMemo<BatchTimelinePreviewGap[]>(() => (arrangement?.shotGaps ?? []).map(gap => ({
+    gapId: gap.gapId, lineIndex: gap.lineIndex, text: gap.text, status: gap.status, missing: gap.missing,
+    timelineStartUs: gap.timelineStartUs, timelineEndUs: gap.timelineEndUs, soundStatus: gap.soundStatus,
+  })), [arrangement?.shotGaps]);
+  const playheadBodyUs = playheadSec * 1e6;
+  const insideGap = !previewAsset && shotGaps.some(gap => playheadBodyUs >= gap.timelineStartUs && playheadBodyUs < gap.timelineEndUs);
   const activePreviewAssetId = previewFilm?.arrangement?.clips
     .find(clip => playheadSec * 1e6 >= clip.timelineStartUs && playheadSec * 1e6 < clip.timelineEndUs)?.assetId
-    ?? previewFilm?.arrangement?.clips[0]?.assetId;
+    // 缺口区间不要退回第一条镜头的代理状态：那会把别人的缩略图当成这一句的画面。
+    ?? (insideGap ? undefined : previewFilm?.arrangement?.clips[0]?.assetId);
   const activeProxy = activePreviewAssetId
     ? previewProxies?.items.find(item => item.assetId === activePreviewAssetId) ?? null
     : null;
@@ -215,7 +222,7 @@ export default function BatchReviewPreviewDock({
                   : 'bg-warn/20 text-warn'
               }`}
             >
-              {previewFilm.approved ? '已确认' : previewFilm.approvable ? '待检查' : previewFilm.status === 'paused' ? '已暂停' : previewFilm.status === 'stopped' ? '已停止' : previewFilm.status === 'retryable_failed' || previewFilm.status === 'needs_attention' ? '需处理' : '处理中'}
+              {previewFilm.approved ? '已确认' : shotGaps.length ? `待补镜 ${shotGaps.length} 处` : previewFilm.approvable ? '待检查' : previewFilm.status === 'paused' ? '已暂停' : previewFilm.status === 'stopped' ? '已停止' : previewFilm.status === 'retryable_failed' || previewFilm.status === 'needs_attention' ? '需处理' : '处理中'}
             </span>
           )}
         </div>
@@ -251,6 +258,23 @@ export default function BatchReviewPreviewDock({
       </div>
 
       {reviewError && <p role="alert" className="shrink-0 bg-fail/10 px-3 py-2 text-xs text-fail">{reviewError}</p>}
+      {!previewAsset && shotGaps.length > 0 && (
+        <div role="status" data-testid="shot-gap-summary"
+          className="flex shrink-0 flex-wrap items-center gap-2 bg-warn/10 px-3 py-2 text-xs text-warn">
+          <span>
+            这条是工作台草稿：还有 {shotGaps.length} 处待补镜（
+            {shotGaps.map(gap => `第 ${gap.lineIndex + 1} 句`).join('、')}）。
+            可以跨过占位继续播放，补齐后才能确认和导出。
+          </span>
+          {shotGaps.map(gap => (
+            <button key={gap.gapId} type="button" className="btn-secondary h-6 shrink-0 px-2 text-[11px]"
+              onClick={() => handlePreviewSeek(gap.timelineStartUs / 1e6 + INTRO_SEC)}
+              title={gap.text}>
+              定位第 {gap.lineIndex + 1} 句
+            </button>
+          ))}
+        </div>
+      )}
       {!previewAsset && !!previewFilm?.sourceWarnings?.length && (
         <p role="status" className="shrink-0 bg-warn/10 px-3 py-2 text-xs text-warn">{previewFilm.sourceWarnings.join('；')}</p>
       )}
@@ -349,6 +373,7 @@ export default function BatchReviewPreviewDock({
                 src={`/api/live-mixcut/batches/${encodeURIComponent(batchId)}/outputs/${encodeURIComponent(previewFilm.planId)}/packaging-preview?projectId=${encodeURIComponent(projectId)}&format=html&edit=1&revision=${arrangement.editRevision}`}
                 timeSec={playheadSec + INTRO_SEC} /> : null}
               clips={clips}
+              gapCues={shotGaps}
               narrationDurationUs={arrangement.narration?.durationUs}
               preserveGaps={arrangement.preserveGaps}
               audio={arrangement.audio}

@@ -34,7 +34,7 @@ const clamp = (val: number, min: number, max: number) => Math.max(min, Math.min(
 const MIN_CLIP_US = 500_000;
 const SNAP_THRESHOLD_PX = 9;
 
-export type ReviewRowFilter = 'all' | 'pending' | 'approved' | 'overlap' | 'replacement' | 'marked' | 'red' | 'yellow';
+export type ReviewRowFilter = 'all' | 'pending' | 'approved' | 'overlap' | 'replacement' | 'marked' | 'red' | 'yellow' | 'gaps';
 
 type Arrangement = BatchOutputClipEditView;
 
@@ -214,6 +214,7 @@ export default function BatchReviewTimelineDock({
     if (rowFilter === 'approved') return films.filter((f) => f.approved);
     if (rowFilter === 'replacement') return films.filter(f => (f.formula?.replacementCount ?? 0) > 0);
     if (rowFilter === 'marked') return films.filter(f => (f.formula?.reviewMarks?.length ?? 0) > 0);
+    if (rowFilter === 'gaps') return films.filter(f => (f.arrangement?.shotGaps?.length ?? 0) > 0);
     if (rowFilter === 'red') return films.filter(f => (f.arrangement?.reviewContext?.issues ?? [])
       .some(issue => issue.kind === 'self_check' && issue.tone === 'red'));
     if (rowFilter === 'yellow') return films.filter(f => (f.arrangement?.reviewContext?.issues ?? [])
@@ -223,6 +224,7 @@ export default function BatchReviewTimelineDock({
 
   const pendingCount = useMemo(() => films.filter((f) => !f.approved).length, [films]);
   const approvedCount = useMemo(() => films.filter((f) => f.approved).length, [films]);
+  const shotGapFilmCount = useMemo(() => films.filter(f => (f.arrangement?.shotGaps?.length ?? 0) > 0).length, [films]);
   const approvableCount = useMemo(() => films.filter((f) => f.approvable).length, [films]);
   const selfCheckFilmCounts = useMemo(() => ({
     red: films.filter(film => (film.arrangement?.reviewContext?.issues ?? [])
@@ -1076,6 +1078,7 @@ export default function BatchReviewTimelineDock({
               ['all', `全部 ${films.length}`],
               ['pending', `待检查 ${pendingCount}`],
               ['approved', `已确认 ${approvedCount}`],
+              ...(shotGapFilmCount > 0 ? [['gaps', `待补镜 ${shotGapFilmCount}`] as [ReviewRowFilter, string]] : []),
               ['overlap', '区间重复'],
               ...(films.some(film => film.formula) ? [['replacement', `有替换 ${films.filter(film => (film.formula?.replacementCount ?? 0) > 0).length}`]] : []),
               ...(films.some(film => (film.formula?.reviewMarks?.length ?? 0) > 0)
@@ -1419,6 +1422,13 @@ export default function BatchReviewTimelineDock({
                     >
                       {film.approved ? '已通过' : film.approvable ? '待审核' : film.status === 'paused' ? '已暂停' : film.status === 'stopped' ? '已停止' : film.status === 'retryable_failed' || film.status === 'needs_attention' ? '需处理' : '处理中'}
                     </span>
+                    {!!film.arrangement?.shotGaps?.length && (
+                      <span data-testid={`shot-gap-badge-${film.planId}`}
+                        className="shrink-0 rounded-full bg-warn/20 px-1.5 py-0.2 text-[9px] font-medium text-warn"
+                        title={film.arrangement.shotGaps.map(gap => `第 ${gap.lineIndex + 1} 句：${gap.text}`).join('；')}>
+                        待补 {film.arrangement.shotGaps.length} 处
+                      </span>
+                    )}
                   </div>
 
                   {film.formula && <p className="mt-1 text-[10px] text-warn" role="status">
@@ -1771,6 +1781,41 @@ export default function BatchReviewTimelineDock({
                       );
                     })}
 
+                    {/* 句级缺口：只占位、只点选定位，不是真实片段，不参与拖动重排。 */}
+                    {(arrangement?.shotGaps ?? []).map(gap => {
+                      const isSelected = selection?.kind === 'gap' && selection.planId === film.planId && selection.gapId === gap.gapId;
+                      const selectGap = () => {
+                        onSelectFilm(film.planId);
+                        onSelectTarget({ planId: film.planId, kind: 'gap', gapId: gap.gapId });
+                        onSeek(Math.max(0, gap.timelineStartUs / 1e6));
+                      };
+                      return (
+                        <div
+                          key={`shot-gap:${film.planId}:${gap.gapId}`}
+                          data-testid={`shot-gap-${film.planId}`}
+                          data-gap-line-index={gap.lineIndex}
+                          className={`${styles.gapBlock} ${isSelected ? styles.gapBlockSelected : ''}`}
+                          style={{ left: (gap.timelineStartUs / 1e6) * zoom,
+                            width: Math.max(36, ((gap.timelineEndUs - gap.timelineStartUs) / 1e6) * zoom) }}
+                          role="button"
+                          tabIndex={0}
+                          title={`第 ${gap.lineIndex + 1} 句待补镜：${gap.text}${gap.missing ? `；${gap.missing}` : ''}`}
+                          onClick={(event) => { event.stopPropagation(); selectGap(); }}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectGap(); }
+                          }}
+                        >
+                          <span className={styles.gapBlockTitle}>待补镜 · 第 {gap.lineIndex + 1} 句</span>
+                          <span className={styles.gapBlockText}>{gap.text || '这一句还没有可用画面'}</span>
+                          <span className={styles.gapBlockMeta}>
+                            {gap.soundStatus === 'narration' ? '配音在' : gap.soundStatus === 'source' ? '原声在' : '声音未就绪'}
+                            {gap.status === 'match_failed' ? ' · 匹配未完成' : gap.status === 'insufficient_shot' ? ' · 画面不足' : ''}
+                            {gap.prevClipId || gap.nextClipId ? '' : ' · 本条没有其他画面'}
+                          </span>
+                        </div>
+                      );
+                    })}
+
                     {/* Append zone at the end */}
                     <div
                       className={`${styles.appendZone} ${
@@ -1814,6 +1859,7 @@ export default function BatchReviewTimelineDock({
           {visibleRows.length === 0 && (
             <div className="py-10 text-center text-xs text-ink-tertiary">
               {rowFilter === 'pending' ? '没有待检查的成片' : rowFilter === 'approved' ? '还没有已确认的成片'
+                : rowFilter === 'gaps' ? '没有待补镜的成片'
                 : rowFilter === 'red' ? '没有带红色自检项的成片' : rowFilter === 'yellow' ? '没有带黄色自检项的成片'
                   : '这个筛选下暂时没有成片'}
             </div>

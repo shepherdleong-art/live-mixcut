@@ -125,7 +125,8 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
   const [phaseEBusy, setPhaseEBusy] = useState<'export' | 'control' | string | null>(null);
   const [activeStep, setActiveStep] = useState<0 | 1 | 2 | 3>(0);
   // 从制作进度「去处理」跳转时，聚焦对应成片并打开选片/声音记录。
-  const [reviewFocus, setReviewFocus] = useState<{ planId: string; tab: InspectorTab; nonce: number } | null>(null);
+  const [reviewFocus, setReviewFocus] = useState<{ planId: string; tab: InspectorTab; nonce: number;
+    gapLineIndex?: number; gapId?: string } | null>(null);
   // 原声核对失败时打开人工填写台词与时间的弹层。
   const [manualSpeechPlanId, setManualSpeechPlanId] = useState<string | null>(null);
   const [issuePlanId, setIssuePlanId] = useState<string | null>(null);
@@ -727,17 +728,40 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
   const reviewOutputPreset = '3x4' as const;
   function handleProgressItem(planId: string) {
     const card = workspace?.cards.find(item => item.planId === planId);
+    const progressItem = formulaGeneration?.items.find(item => item.planId === planId);
     if (card?.reviewable) {
-      setReviewFocus(current => ({ planId, tab: 'subtitle', nonce: (current?.nonce ?? 0) + 1 }));
+      const gap = progressItem?.shotGaps?.[0];
+      setReviewFocus(current => ({ planId, tab: 'subtitle',
+        ...(gap ? { gapLineIndex: gap.lineIndex, gapId: gap.gapId } : {}), nonce: (current?.nonce ?? 0) + 1 }));
       setActiveStep(2);
       return;
     }
     setIssuePlanId(planId);
   }
+  /** 匹配未完成：只重跑这一条的逐句配镜，保留句位、其他已配句和同批其他条。 */
+  async function retryFormulaMatching(planId: string) {
+    if (!selectedBatchId) return;
+    setPhaseEBusy(`matching:${planId}`);
+    setFeedback(null);
+    try {
+      await readJson(await fetch(
+        `/api/live-mixcut/batches/${encodeURIComponent(selectedBatchId)}/formula/outputs/${encodeURIComponent(planId)}/matching/retry?projectId=${encodeURIComponent(projectId)}`,
+        { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ requestKey: `matching-retry:${planId}:${Date.now()}` }) },
+      ));
+      await loadWorkspace(selectedBatchId);
+      setFeedback({ kind: 'success', message: '已按条重试匹配，保留其他已配句和未决句的位置。' });
+    } catch (matchingError) {
+      setFeedback({ kind: 'error', message: matchingError instanceof Error ? matchingError.message : '重试匹配失败' });
+    } finally {
+      setPhaseEBusy(null);
+    }
+  }
   const formulaProgress = workspace && formulaGeneration
     ? <FormulaGenerationProgressPanel progress={formulaGeneration} controlState={workspace.batch.controlState}
       busy={phaseEBusy !== null} onControl={action => void controlBatch(action)} onRetry={taskId => void retryRenderTask(taskId)} onReview={() => setActiveStep(2)}
-      onHandleItem={handleProgressItem} onManualSpeech={planId => setManualSpeechPlanId(planId)} /> : null;
+      onHandleItem={handleProgressItem} onManualSpeech={planId => setManualSpeechPlanId(planId)}
+      onRetryMatching={planId => void retryFormulaMatching(planId)} /> : null;
   // 第三步不再用进度条重复时间轴的状态，但暂停/停止批次仍要在顶栏可用。
   const batchControls = activeStep === 2 && workspace && formulaGeneration && !formulaGeneration.finished
     && workspace.batch.controlState !== 'stopped' ? (
@@ -977,6 +1001,8 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
               focusPlanId={reviewFocus?.planId ?? null}
               focusInspectorTab={reviewFocus?.tab ?? null}
               focusNonce={reviewFocus?.nonce}
+              focusGapLineIndex={reviewFocus?.gapLineIndex ?? null}
+              focusGapId={reviewFocus?.gapId ?? null}
             />,
           );
         }
