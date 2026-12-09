@@ -462,7 +462,32 @@ const flags = (film: ViralPlannedFilm): ViralPlannerFlag[] => film.slots.flatMap
   assert.ok(!result.skipped[0]!.reason.includes('口播'), '真正缺的是非口播镜头，不能报误导性的口播错误');
 }
 
-// ---------- 6.6 勾选优先：priorityScriptIds 先处理，输出仍按原文案序号稳定排序 ----------
+// 两份都降级后各有两个非口播镜头，可以共用其中一个。
+{
+  const voText = '这是一句拍好的口播。';
+  const result = planned({
+    materials: [voMaterial('VO1', voText), material('G1'), material('G2'), material('G3')],
+    scripts: [script('first', '抖音', [line(0, voText)]),
+      script('copies', '抖音', [line(0, voText), line(1, '结尾')], 2)],
+    rankings: [ranking('copies', [[0, [['G1', 9], ['G2', 9]]], [1, [['G3', 10]]]])],
+  });
+  assert.equal(result.films.length, 3);
+  assert.deepEqual(codes(result.films[2]!), ['G2', 'G3']);
+  assert.ok(!flags(result.films[2]!).some(flag => flag.kind === 'dup'), '降级行要计入非口播镜头的共用上限');
+}
+
+// 同编号的两个文件分别限平台，只有另一平台的文件说了目标台词。
+{
+  const result = planned({
+    materials: [voMaterial('VO1', '抖音台词', ['抖音']),
+      { ...voMaterial('VO1', '淘宝台词', ['淘宝信息流']), assetId: 'other-file' }, material('G1')],
+    scripts: [script('legacy', '抖音', [line(0, '淘宝台词', { isVoiceOver: true })])], rankings: [],
+  });
+  assert.equal(result.films[0]!.formula, 'G1');
+  assert.match(flags(result.films[0]!).map(flag => flag.text).join(), /这个平台没有能用的口播镜头/);
+}
+
+// ---------- 6.6 勾选优先：priorityFilmIds 先处理，输出仍按原文案序号稳定排序 ----------
 
 {
   const voText = '勾选的脚本先拿这句口播。';
@@ -472,7 +497,7 @@ const flags = (film: ViralPlannedFilm): ViralPlannerFlag[] => film.slots.flatMap
     script('copy-2', '抖音', [line(0, voText, { paragraph: 'hook', isVoiceOver: true })]),
   ];
   const rankings = [ranking('copy-1', [[0, []]]), ranking('copy-2', [[0, []]])];
-  const result = planned({ materials, scripts, rankings, priorityScriptIds: ['copy-2'] });
+  const result = planned({ materials, scripts, rankings, priorityFilmIds: ['copy-2-1'] });
   assert.deepEqual(result.films.map(film => film.id), ['copy-1-1', 'copy-2-1'], '输出仍按原文案序号与份次稳定排序');
   assert.equal(result.films[1]!.slots[0]!.kind, 'vo');
   assert.equal(result.films[1]!.slots[0]!.code, 'VO1', '勾选的脚本优先拿到口播名额');
@@ -963,7 +988,7 @@ const flags = (film: ViralPlannedFilm): ViralPlannerFlag[] => film.slots.flatMap
     script('picked', '抖音', [line(0, voText, { paragraph: 'hook', isVoiceOver: true })], 2),
   ];
   const rankings = [ranking('old', [[0, [['G1', 10]]]]), ranking('picked', [[0, []]])];
-  const result = planned({ materials, scripts, rankings, priorityScriptIds: ['picked'] });
+  const result = planned({ materials, scripts, rankings, priorityFilmIds: ['picked-1', 'picked-2'] });
   assert.deepEqual(result.films.map(film => film.id), ['old-1', 'picked-1', 'picked-2'],
     '输出仍按原文案序号与份次稳定排序');
   const [oldFilm, pickedFirst, pickedSecond] = result.films;
@@ -993,7 +1018,7 @@ const flags = (film: ViralPlannedFilm): ViralPlannerFlag[] => film.slots.flatMap
     ranking('old', [[0, [['G1', 10], ['G2', 9]]]]),
     ranking('picked', [[0, []]]),
   ];
-  const result = planned({ materials, scripts, rankings, priorityScriptIds: ['picked'] });
+  const result = planned({ materials, scripts, rankings, priorityFilmIds: ['picked-1', 'picked-2'] });
   const byId = new Map(result.films.map(film => [film.id, film]));
   assert.equal(byId.get('picked-1')!.slots[0]!.code, 'VO1', '勾选脚本第 1 份拿 VO1');
   assert.equal(byId.get('picked-2')!.slots[0]!.code, 'VO2', '勾选脚本第 2 份拿 VO2');

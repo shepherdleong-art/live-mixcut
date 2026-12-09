@@ -39,6 +39,7 @@ const VOICE_FIXTURES = {
   end: { code: 'VO3', line: L_END, platforms: '全平台' as const, folders: ['promo_ending' as const] },
   any: { code: 'VO4', line: L_ANY, platforms: '全平台' as const, folders: [] as [] },
   xhs: { code: 'VO5', line: L_XHS, platforms: '小红书' as const, folders: ['promo_ending' as const] },
+  twin: { code: 'VO6', line: L_OPEN, platforms: '全平台' as const, folders: ['speech_opening' as const] },
 };
 type VoiceKey = keyof typeof VOICE_FIXTURES;
 
@@ -217,10 +218,11 @@ try {
     await import('../lib/live-mixcut/viral/comparisons.ts');
   const { readViralMaterialCatalog } = await import('../lib/live-mixcut/viral/material-catalog.ts');
   const {
-    startViralWriteRun, cancelViralWriteRun, continueViralWriteRun, retryViralCopy, deleteViralDraft,
+    startViralWriteRun, cancelViralWriteRun, continueViralWriteRun, retryViralCopy, deleteViralDraft, editViralDraft,
     readViralWriteProgress, readViralWriteOverview,
   } = await import('../lib/live-mixcut/viral/copy-run.ts');
   const { scheduleViralReview } = await import('../lib/live-mixcut/viral/schedule.ts');
+  const { confirmViralScripts } = await import('../lib/live-mixcut/viral/confirm.ts');
   const { readViralReviewView } = await import('../lib/live-mixcut/viral/review.ts');
   const { supplementViralCopies, deleteViralCopy } = await import('../lib/live-mixcut/viral/review-edit.ts');
 
@@ -485,6 +487,32 @@ try {
   assert(newScript.bodyText.includes(L_OPEN));
   assert.equal((notesOf(batchE, 4).voiceOver as { code: string }).code, 'VO1');
 
+  const editBatch = createBatchProduction(db, 'p', '改稿后追加', undefined, { planningMode: 'formula' });
+  await seedBatch(editBatch, { shots: ['p1'], voices: ['open', 'end', 'any'] });
+  const beforeEdit = await startViralWriteRun(db, 'p', editBatch,
+    { platformCounts: { 淘宝信息流: 1 }, copies: 2, providerId: 'fake-voice-model' }, makeModel().model);
+  const edited = beforeEdit.scripts[0]!;
+  const saved = editViralDraft(db, 'p', editBatch, {
+    runId: beforeEdit.run!.id, scriptId: edited.id, expectedUpdatedAt: edited.updatedAt,
+    text: edited.bodyText.replace(L_OPEN, L_END),
+  });
+  assert(saved.scripts.every(row => row.bodyText.includes(L_END)));
+  const appended = await startViralWriteRun(db, 'p', editBatch,
+    { platformCounts: { 淘宝信息流: 2 }, copies: 1, providerId: 'fake-voice-model' }, makeModel().model);
+  assert.deepEqual(appended.run!.plan.map(item => item.voiceOver?.code), ['VO1', 'VO4'],
+    '所有份次改稿后，追加可取回 VO1，手改正文的 VO3 已占用');
+
+  const legacyBatch = createBatchProduction(db, 'p', '旧稿多份次同词不同编号', undefined, { planningMode: 'formula' });
+  await seedBatch(legacyBatch, { shots: ['g1', 'p1'], voices: ['open', 'twin'] });
+  const legacyRun = await startViralWriteRun(db, 'p', legacyBatch,
+    { platformCounts: { 淘宝信息流: 1 }, copies: 2, providerId: 'fake-voice-model' }, makeModel().model);
+  db.prepare(`UPDATE live_mixcut_viral_scripts SET notesJson=json_remove(notesJson,'$.voiceOver') WHERE runId=?`)
+    .run(legacyRun.run!.id);
+  const legacyAppend = await startViralWriteRun(db, 'p', legacyBatch,
+    { platformCounts: { 淘宝信息流: 1 }, copies: 1, providerId: 'fake-voice-model' }, makeModel().model);
+  assert.equal(legacyAppend.run!.plan[0]?.voiceOver?.code, 'VO6', '同篇旧稿的两份只扣一个同词编号');
+  assert.equal((notesOf(legacyBatch, 2).voiceOver as { code: string }).code, 'VO6');
+
   // -------------------------------------------------------------------------
   // F. 并发写作：同平台两条脚本不会拿到同一个素材编号
   // -------------------------------------------------------------------------
@@ -598,12 +626,17 @@ try {
   assert.deepEqual(runH.run?.plan.map(item => item.voiceOver?.code ?? null), ['VO1']);
   await scheduleViralReview(db, 'p', batchH, { model: makeRankingModel().model });
   assert.equal(readViralReviewView(db, 'p', batchH).state, 'scheduled');
+  // 冻结后才加入的 VO2 比 VO3 排序靠前，但本次补写仍只使用运行快照。
+  await seedBatch(batchH, { shots: [], voices: ['mid'] });
+  assert(readViralMaterialCatalog(db, 'p', batchH).items.some(item => item.logicalCode === 'VO2'));
 
   const supplementModel1 = makeWriteAndRankModel();
-  const sup1 = await supplementViralCopies(db, 'p', batchH, {
-    platform: '淘宝信息流', count: 1, model: supplementModel1.model,
-  });
-  assert.equal(sup1.written, 1);
+  const race = await Promise.allSettled([supplementModel1, makeWriteAndRankModel()].map(({ model }) =>
+    supplementViralCopies(db, 'p', batchH, { platform: '淘宝信息流', count: 1, model })));
+  assert.equal(race.filter(result => result.status === 'fulfilled' && result.value.written === 1).length, 1);
+  assert(race.some(result => result.status === 'rejected' && result.reason.code === 'conflict'),
+    '并发补写遇到过期占用时返回冲突，不提交重复的模板或名额');
+  assert.equal(readViralReviewView(db, 'p', batchH).readyCopyCount, 2);
   assert.equal((notesOf(batchH, 2).voiceOver as { code: string }).code, 'VO3', '补写先扣掉旧稿占用的 VO1，只分剩下的 VO3');
   const supDrafts1 = supplementModel1.writer.calls.filter(call => call.kind === 'draft').map(call => call.payload);
   assert.deepEqual(supDrafts1.map(prompt => (prompt.voiceOverAssignment as { logicalCode?: string } | undefined)?.logicalCode),
@@ -631,6 +664,34 @@ try {
   const supDrafts3 = supplementModel3.writer.calls.filter(call => call.kind === 'draft').map(call => call.payload);
   assert.deepEqual(supDrafts3.map(prompt => (prompt.voiceOverAssignment as { logicalCode?: string } | undefined)?.logicalCode),
     ['VO1']);
+
+  const retryBatch = createBatchProduction(db, 'p', '补写为失败稿保留名额', undefined, { planningMode: 'formula' });
+  await seedBatch(retryBatch, { shots: ['g1', 'p1', 'p2', 'p3', 'p4'], voices: ['open', 'end'] });
+  const failed = await startViralWriteRun(db, 'p', retryBatch,
+    { platformCounts: { 淘宝信息流: 2 }, copies: 1, providerId: 'fake-voice-model' },
+    makeModel({ failDraft: payload => (payload.voiceOverAssignment as { logicalCode?: string })?.logicalCode === 'VO3' }).model);
+  assert.equal(failed.run!.counts.failed, 1);
+  await scheduleViralReview(db, 'p', retryBatch, { model: makeRankingModel().model });
+  await supplementViralCopies(db, 'p', retryBatch,
+    { platform: '淘宝信息流', count: 1, model: makeWriteAndRankModel().model });
+  assert.equal(notesOf(retryBatch, 3).voiceOver, null);
+  await retryViralCopy(db, 'p', retryBatch, { runId: failed.run!.id, copyIndex: 2 }, makeModel().model);
+  assert.equal((notesOf(retryBatch, 2).voiceOver as { code: string }).code, 'VO3');
+
+  // 补写在等待配镜模型时，另一窗口确认原表。补写应整批撤销，确认的行和公式不动。
+  await scheduleViralReview(db, 'p', retryBatch, { model: makeRankingModel().model });
+  const raceModel = makeWriteAndRankModel().model;
+  await assert.rejects(supplementViralCopies(db, 'p', retryBatch, { platform: '淘宝信息流', count: 1,
+    model: { ...raceModel, async complete(input) {
+      if (JSON.parse(input.userPrompt).kind === 'viral_ranking') {
+        await confirmViralScripts(db, 'p', retryBatch, failed.run!.id);
+      }
+      return raceModel.complete(input);
+    } },
+  }), { code: 'conflict' });
+  const confirmed = readViralReviewView(db, 'p', retryBatch);
+  assert.equal(confirmed.state, 'confirmed');
+  assert.equal(confirmed.readyCopyCount, 3);
 
   console.log('viral-voice-preallocation: 同平台名额预分配、用完转纯配音、追加补写扣减与并发通过');
 } finally {

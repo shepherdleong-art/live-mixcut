@@ -162,13 +162,10 @@ export function deductVoiceSlots(
   slots: readonly ViralVoiceSlot[],
   occupied: readonly ViralVoiceOccupation[],
 ): ViralVoiceSlot[] {
-  const remaining = [...slots];
+  const exactCodes = new Set(occupied.map(item => item.code).filter(Boolean));
+  const remaining = slots.filter(slot => !exactCodes.has(slot.code));
   for (const item of occupied) {
-    if (item.code) {
-      const index = remaining.findIndex(slot => slot.code === item.code);
-      if (index >= 0) remaining.splice(index, 1);
-      continue;
-    }
+    if (item.code) continue;
     const target = normalizeVoiceOverLine(item.line ?? '');
     if (!target) continue;
     const index = remaining.findIndex(slot => normalizeVoiceOverLine(slot.line) === target);
@@ -184,33 +181,42 @@ export interface ViralVoiceLedgerRow {
   bodyText: string;
 }
 
-/**
- * 同平台未删除旧稿已经占用的口播名额。
- *
- * 优先认落库的 `notesJson.voiceOver.code/line`（写成功时记的实际占用）；
- * 明确记为 null 的行是纯配音，不占名额。历史旧稿没有这条记录时，按正文和
- * 逐行台词里逐字出现的那句口播台词归一化匹配（同一行可能含不止一句，逐句都是占用）。
- */
+/** 手改后只保留正文仍引用的原分配。新加的引用由当前正文匹配，不能猜编号。 */
+export function voiceNotesAfterEdit(notesJson: string, bodyText: string): string {
+  const notes = parseJson<{ voiceOver?: ViralVoiceOccupation | null }>(notesJson, {});
+  if (!Object.hasOwn(notes, 'voiceOver')) return notesJson;
+  const line = normalizeVoiceOverLine(notes.voiceOver?.line ?? '');
+  // 只存编号的旧记录仍需用素材池里的原句来验证。
+  if (notes.voiceOver?.code && !line) return notesJson;
+  if (line && normalizeVoiceOverLine(bodyText).includes(line)) return notesJson;
+  delete notes.voiceOver;
+  return JSON.stringify(notes);
+}
+
+/** 每条文案的每句不同台词只扣一次。已保存的编号仅在原句仍出现在稿中时有效。 */
 export function voiceOccupationsOf(rows: readonly ViralVoiceLedgerRow[],
   slots: readonly ViralVoiceSlot[]): ViralVoiceOccupation[] {
   const occupied: ViralVoiceOccupation[] = [];
+  const lines = new Map(slots.map(slot => [normalizeVoiceOverLine(slot.line), slot.line]));
+  const longestFirst = [...lines].sort(([a], [b]) => b.length - a.length);
   for (const row of rows) {
-    const notes = parseJson<{ voiceOver?: unknown }>(row.notesJson, {});
-    if (Object.prototype.hasOwnProperty.call(notes, 'voiceOver')) {
-      const value = notes.voiceOver;
-      if (!value || typeof value !== 'object') continue;
-      const code = typeof (value as { code?: unknown }).code === 'string'
-        ? (value as { code: string }).code : null;
-      const line = typeof (value as { line?: unknown }).line === 'string'
-        ? (value as { line: string }).line : null;
-      if (code || line) occupied.push({ code, line });
-      continue;
+    const { voiceOver } = parseJson<{ voiceOver?: ViralVoiceOccupation | null }>(row.notesJson, {});
+    const lineText = parseJson<Array<{ text?: string }>>(row.linesJson, []).map(line => line.text ?? '').join('\n');
+    // 同一篇稿的正文与逐行文本可能一方只有节选；先拼回完整台词，避免单独扫描节选时再扣短句。
+    const versions = [...new Set([row.bodyText, lineText].map(normalizeVoiceOverLine))].filter(Boolean);
+    let fragments = versions.filter(text => !versions.some(other => other !== text && other.includes(text)));
+    const consume = (phrase: string): boolean => {
+      if (!phrase || !fragments.some(text => text.includes(phrase))) return false;
+      fragments = fragments.flatMap(text => text.split(phrase)).filter(Boolean);
+      return true;
+    };
+    const assignedLine = normalizeVoiceOverLine(voiceOver?.line ??
+      slots.find(slot => slot.code === voiceOver?.code)?.line ?? '');
+    if (voiceOver?.code && consume(assignedLine)) {
+      occupied.push({ code: voiceOver.code });
     }
-    const texts = [row.bodyText, ...parseJson<Array<{ text?: string }>>(row.linesJson, [])
-      .map(line => line.text ?? '')].map(normalizeVoiceOverLine).filter(Boolean);
-    for (const slot of slots) {
-      const target = normalizeVoiceOverLine(slot.line);
-      if (target && texts.some(text => text.includes(target))) occupied.push({ line: slot.line });
+    for (const [target, line] of longestFirst) {
+      if (consume(target)) occupied.push({ line });
     }
   }
   return occupied;
@@ -279,4 +285,3 @@ export function assignVoiceSlots(
     return other === undefined ? null : take(other);
   });
 }
-

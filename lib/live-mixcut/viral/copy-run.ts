@@ -47,7 +47,7 @@ import {
 import type { ViralCopyLine } from './planner-types.ts';
 import { readViralPointFilterCache, writeViralPointFilterCache } from './point-filter-cache.ts';
 import {
-  assignVoiceSlots, buildPlatformVoiceSlots, deductVoiceSlots, relatedDouyinVoiceLines, voiceOccupationsOf,
+  assignVoiceSlots, buildPlatformVoiceSlots, deductVoiceSlots, relatedDouyinVoiceLines, voiceNotesAfterEdit, voiceOccupationsOf,
   type ViralVoiceCandidate, type ViralVoiceSlot,
 } from './voice-quota.ts';
 
@@ -719,7 +719,7 @@ function preallocatePlanVoiceOvers(plan: ViralWritePlanItem[], input: {
     const slots = buildPlatformVoiceSlots(materials, platform);
     const occupied = voiceOccupationsOf(input.carried
       .filter(group => group.platform === platform)
-      .flatMap(group => group.rows), slots);
+      .map(group => group.rows[0]!), slots);
     const remaining = deductVoiceSlots(slots, occupied);
     const items = plan.filter(item => item.platform === platform);
     const candidates: ViralVoiceCandidate[] = items.map(item => {
@@ -859,9 +859,12 @@ export function editViralDraft(db: Database.Database, projectId: string, batchId
         };
       });
     const updatedAt = new Date(Math.max(Date.now(), (Date.parse(target.updatedAt) || 0) + 1)).toISOString();
-    db.prepare(`UPDATE live_mixcut_viral_scripts SET bodyText=?,linesJson=?,updatedAt=?
-      WHERE runId=? AND copyIndex=? AND status='ready' AND deleted=0`)
-      .run(text, JSON.stringify(lines), updatedAt, run.id, target.copyIndex);
+    const copies = db.prepare(`SELECT id,notesJson FROM live_mixcut_viral_scripts
+      WHERE runId=? AND copyIndex=? AND status='ready' AND deleted=0`).all(run.id, target.copyIndex) as
+      Pick<ScriptRow, 'id' | 'notesJson'>[];
+    const update = db.prepare('UPDATE live_mixcut_viral_scripts SET bodyText=?,linesJson=?,notesJson=?,updatedAt=? WHERE id=?');
+    const linesJson = JSON.stringify(lines);
+    for (const row of copies) update.run(text, linesJson, voiceNotesAfterEdit(row.notesJson, text), updatedAt, row.id);
   }).immediate();
   return readViralDraftReview(db, projectId, batchId);
 }

@@ -457,7 +457,7 @@ try {
   assert.deepEqual(draftP1.folders, ['selling_process'], '写文案读保存后的真实用途');
   const voiceLines = draftCall.prompt.voiceOverLines;
   assert.deepEqual(voiceLines.map(item => [item.logicalCode, item.lineSource, item.line]).sort(),
-    [['M1', 'source_speech', M1_SPEECH], ['VO2', 'planned_line', VO2_LINE]]);
+    [['M1', 'source_speech', M1_SPEECH]], '单稿只接收预分配的口播镜头');
   assert.equal(voiceLines.find(item => item.logicalCode === 'M1').actualText, M1_SPEECH);
 
   // 4. 离开审脚本表不配镜。点生成才用本机规则准备公式，保留软件编号 M1。

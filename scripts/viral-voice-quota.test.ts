@@ -4,6 +4,7 @@ import {
   buildPlatformVoiceSlots,
   deductVoiceSlots,
   normalizeVoiceOverLine,
+  voiceOccupationsOf,
   voicePlacementLabel,
   voiceSlotPlacementOf,
   type ViralVoiceCandidate,
@@ -148,6 +149,42 @@ const sameLineSlots: ViralVoiceSlot[] = [
 ];
 assert.deepEqual(deductVoiceSlots(sameLineSlots, [{ line: '同一句台词' }]).map(slot => slot.code),
   ['V4'], '台词相同只扣首个剩余名额');
+
+const ledgerRow = (bodyText: string, notes = {}) => ({
+  bodyText, linesJson: JSON.stringify([{ text: bodyText }]), notesJson: JSON.stringify(notes),
+});
+const ledgerSlots: ViralVoiceSlot[] = [
+  sameLineSlots[0]!, { ...sameLineSlots[1]!, line: '同一 句台词！' },
+  { code: 'V5', line: '另一句', placement: 'any', folders: [] },
+];
+const remainingCodes = (rows: ReturnType<typeof ledgerRow>[]) =>
+  deductVoiceSlots(ledgerSlots, voiceOccupationsOf(rows, ledgerSlots)).map(slot => slot.code);
+const legacy = ledgerRow('同一句台词。');
+const exact = ledgerRow('同一句台词。', { voiceOver: ledgerSlots[0] });
+assert.deepEqual(remainingCodes([legacy]), ['V4', 'V5'], '正文和逐行重复、同台词有两个编号仍只扣一个');
+assert.deepEqual(remainingCodes([legacy, exact]), ['V5'], '先留出有精确编号的稿，再给旧稿扣同词剩余编号');
+assert.deepEqual(remainingCodes([exact, legacy]), ['V5'], '与稿件顺序无关');
+assert.deepEqual(remainingCodes([ledgerRow('另一句', { voiceOver: ledgerSlots[0] })]), ['V3', 'V4'],
+  '历史手改稿的记录已过时，按新正文扣减');
+assert.deepEqual(remainingCodes([ledgerRow('同一句台词。另一句', { voiceOver: ledgerSlots[1] })]), ['V3'],
+  '保留确切编号，同时扣减手工新增的另一句');
+assert.deepEqual(remainingCodes([ledgerRow('另一句', { voiceOver: null })]), ['V3', 'V4'],
+  '原纯配音稿手工加入口播后也计占用');
+
+const shortVoice = { ...ledgerSlots[0]!, code: 'VO2', line: '看看靠背。' };
+const longVoice = { ...shortVoice, code: 'VO1', line: '看看靠背。坐下试试。' };
+const overlappingSlots = [shortVoice, longVoice];
+function remainingAfterQuotation(sentences: string[], assigned?: ViralVoiceSlot, body = sentences.join('\n')) {
+  const row = { bodyText: body, linesJson: JSON.stringify(sentences.map(text => ({ text }))),
+    notesJson: JSON.stringify({ voiceOver: assigned }) };
+  return deductVoiceSlots(overlappingSlots, voiceOccupationsOf([row], overlappingSlots)).map(slot => slot.code);
+}
+const splitQuotation = ['看看靠背！', '坐下试试。'];
+assert.deepEqual(remainingAfterQuotation(splitQuotation, longVoice), ['VO2'], '长口播已占用的文字不再扣短口播');
+assert.deepEqual(remainingAfterQuotation(splitQuotation, undefined, ''), ['VO2'], '只有逐行记录的旧稿也优先匹配完整长句');
+assert.deepEqual(remainingAfterQuotation([...splitQuotation, shortVoice.line], longVoice), [],
+  '长口播之外独立出现的短口播仍扣减');
+assert.deepEqual(remainingAfterQuotation(splitQuotation, shortVoice), ['VO1'], '精确分配的短句优先于重叠的长句');
 
 // ---------------------------------------------------------------------------
 // 6. 预分配：非抖音按池顺序；抖音先中段卖点口播，再开头、结尾、位置不限。

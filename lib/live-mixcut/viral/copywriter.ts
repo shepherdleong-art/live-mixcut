@@ -26,6 +26,8 @@ import { platformVoiceLines, voiceLineText } from './common.ts';
 import { isDouyinTemplateCode, isViralPlatformUsable } from './platforms.ts';
 import { assignViralCopyFocus, copyPointsForPlatform } from './copy-focus.ts';
 import {
+  normalizeVoiceOverLine,
+  relatedDouyinVoiceLines,
   VOICE_PLACEMENT_PRIORITY,
   voicePlacementLabel,
   voiceSlotPlacementOf,
@@ -487,17 +489,58 @@ function pushSentenceLines(lines: ViralCopyLine[], sentence: string, base: {
   }
 }
 
+/** 先抽出逐字引用，再切前后配音；同一段原声含多句话也只占一个口播镜头。 */
+function assignedVoiceParts(text: string, assignedLine: string | null) {
+  const parts: Array<{ text: string; assigned: boolean }> = [];
+  if (assignedLine && text.includes(assignedLine)) {
+    for (const [index, narration] of text.split(assignedLine).entries()) {
+      if (index > 0) parts.push({ text: assignedLine, assigned: true });
+      for (const sentence of splitBatchScriptSentences(narration)) {
+        parts.push({ text: sentence.textWithPunctuation, assigned: false });
+      }
+    }
+    return parts;
+  }
+  // 模型只改了标点时，继续支持按完整句子归一化匹配，并恢复素材原句。
+  const sentences = splitBatchScriptSentences(text);
+  const words = sentences.map(sentence => normalizeVoiceOverLine(sentence.text));
+  const expected = splitBatchScriptSentences(assignedLine ?? '').map(sentence => normalizeVoiceOverLine(sentence.text));
+  for (let index = 0; index < sentences.length;) {
+    if (assignedLine && expected.length && expected.every((word, offset) => word && word === words[index + offset])) {
+      parts.push({ text: assignedLine, assigned: true });
+      index += expected.length;
+    } else {
+      parts.push({ text: sentences[index]!.textWithPunctuation, assigned: false });
+      index += 1;
+    }
+  }
+  return parts;
+}
+
 /** 按句切行：一行约 18 字；段落标签转成配镜用的段落；口播台词整句不切。 */
 export function splitCopiesIntoLines(
   segments: readonly Pick<ViralCopySegment, 'label' | 'text' | 'sellingPointIds'>[],
   voLines: readonly string[],
+  assignment?: ViralVoiceSlot | null,
 ): ViralCopyLine[] {
   const lines: ViralCopyLine[] = [];
   let index = 0;
   const nextIndex = () => { index += 1; return index; };
+  const assignedKey = normalizeVoiceOverLine(assignment?.line ?? '');
+  const assignedIndex = assignedKey ? voLines.findIndex(line => normalizeVoiceOverLine(line) === assignedKey) : -1;
   for (const segment of segments) {
     const paragraph = mapParagraphLabel(segment.label);
-    const base = { paragraph, sellingPointIds: [...segment.sellingPointIds], voLines };
+    const sellingPointIds = [...segment.sellingPointIds];
+    if (assignment !== undefined) {
+      for (const part of assignedVoiceParts(segment.text, assignment?.line ?? null)) {
+        for (const text of part.assigned ? [part.text] : splitLongSentence(part.text)) {
+          lines.push({ index: nextIndex(), text, paragraph, sellingPointIds,
+            isVoiceOver: part.assigned, voIndex: part.assigned && assignedIndex >= 0 ? assignedIndex : null });
+        }
+      }
+      continue;
+    }
+    const base = { paragraph, sellingPointIds, voLines };
     for (const sentence of splitBatchScriptSentences(segment.text)) {
       pushSentenceLines(lines, sentence.textWithPunctuation, base, nextIndex);
     }
@@ -799,15 +842,11 @@ function voicePlacementGuideOf(placement: ViralVoicePlacement): string {
 
 /**
  * 每句已知口播台词的位置分类，键是判重用的归一化台词。
- * 显式预分配的那一句以分配结果为准。
  */
-function voicePlacementByLine(
-  materials: readonly ViralMaterialItem[],
-  assignment: ViralVoiceSlot | null,
-): Map<string, ViralVoicePlacement> {
+function voicePlacementByLine(materials: readonly ViralMaterialItem[]): Map<string, ViralVoicePlacement> {
   const byLine = new Map<string, ViralVoicePlacement>();
   const remember = (line: string, placement: ViralVoicePlacement) => {
-    const key = normalizeCompare(line);
+    const key = normalizeVoiceOverLine(line);
     if (!key) return;
     const current = byLine.get(key);
     if (current === undefined || VOICE_PLACEMENT_PRIORITY[placement] < VOICE_PLACEMENT_PRIORITY[current]) {
@@ -819,7 +858,6 @@ function voicePlacementByLine(
     const line = voiceLineText(item);
     if (line) remember(line, voiceSlotPlacementOf(item.folders));
   }
-  if (assignment) remember(assignment.line, assignment.placement);
   return byLine;
 }
 
@@ -830,8 +868,6 @@ interface DouyinVoiceRule {
   allowed: ReadonlySet<string>;
   /** 每句已知台词的位置分类。 */
   placements: ReadonlyMap<string, ViralVoicePlacement>;
-  /** 显式预分配了本条口播：这一句不再受首尾位置限制。 */
-  assigned: boolean;
 }
 
 /**
@@ -844,37 +880,21 @@ interface DouyinVoiceRule {
 function fitsDouyinVoice(segments: readonly ViralCopySegment[], rule: DouyinVoiceRule): boolean {
   let used = false;
   for (const [index, segment] of segments.entries()) {
-    const text = normalizeCompare(segment.text);
+    const text = normalizeVoiceOverLine(segment.text);
     const ending = index === segments.length - 1
-      ? normalizeCompare(splitBatchScriptSentences(segment.text).at(-1)?.textWithPunctuation ?? '') : '';
+      ? normalizeVoiceOverLine(splitBatchScriptSentences(segment.text).at(-1)?.textWithPunctuation ?? '') : '';
     for (const line of rule.available) {
       const at = text.indexOf(line);
       if (at < 0) continue;
       if (used || !rule.allowed.has(line) || text.indexOf(line, at + line.length) >= 0) return false;
-      if (!rule.assigned) {
-        const placement = rule.placements.get(line) ?? 'any';
-        const atFirst = index === 0;
-        const atLastSentence = index === segments.length - 1 && ending.includes(line);
-        // 只保留中段类与未分类的中段限制；开头类、结尾类放哪一段都合规。
-        if ((placement === 'middle' || placement === 'any') && (atFirst || atLastSentence)) return false;
-      }
+      const placement = rule.placements.get(line) ?? 'any';
+      const atFirst = index === 0;
+      const atLastSentence = index === segments.length - 1 && ending.includes(line);
+      if ((placement === 'middle' || placement === 'any') && (atFirst || atLastSentence)) return false;
       used = true;
     }
   }
   return true;
-}
-
-function relatedDouyinVoiceLines(lines: readonly string[], materials: readonly ViralMaterialItem[],
-  point: ViralCopySellingPoint): string[] {
-  const reviewed = new Set(point.relatedVoiceLines?.map(normalizeCompare).filter(Boolean));
-  return lines.filter(line => {
-    const reference = normalizeCompare(line);
-    return reviewed.has(reference) && materials.every(item => {
-      if (!item.voiceOver || normalizeCompare(voiceLineText(item) ?? '') !== reference) return true;
-      const actual = item.voiceReference?.actualText || item.speechText || line;
-      return normalizeCompare(actual) === reference;
-    });
-  });
 }
 
 // ---------------------------------------------------------------------------
@@ -913,40 +933,31 @@ function groupMaterials(materials: readonly ViralMaterialItem[]): Array<Record<s
   return [...groups.entries()].map(([group, items]) => ({ group, items }));
 }
 
-/** 这句台词对应的预分配名额：编号或台词任一命中都算。 */
-function voiceSlotOf(text: string, code: string, assignment: ViralVoiceSlot | null): ViralVoiceSlot | null {
-  if (!assignment) return null;
-  if (code === assignment.code) return assignment;
-  return normalizeCompare(text) === normalizeCompare(assignment.line) ? assignment : null;
-}
-
 /**
  * 这一句口播的素材文件夹与位置提示：有显式预分配名额时以名额为准，
  * 没预分配时退回素材自身的文件夹。文件夹只是位置偏好，不是硬位置锁。
  */
 function voicePlacementOfItem(
-  text: string,
   item: ViralMaterialItem,
   assignment: ViralVoiceSlot | null,
 ): { folders: FormulaMaterialFolder[]; placement: ViralVoicePlacement } {
-  const slot = voiceSlotOf(text, item.logicalCode, assignment);
-  const folders = slot ? [...slot.folders] : [...(item.folders ?? [])];
-  return { folders, placement: slot ? slot.placement : voiceSlotPlacementOf(folders) };
+  const folders = [...(assignment?.folders ?? item.folders ?? [])];
+  return { folders, placement: assignment?.placement ?? voiceSlotPlacementOf(folders) };
 }
 
 /** 口播清单：带上素材文件夹和位置提示，让模型知道这句适合放哪一段。 */
-function voiceOverList(materials: readonly ViralMaterialItem[], allowedLines: readonly string[],
+function voiceOverList(materials: readonly ViralMaterialItem[],
   assignment: ViralVoiceSlot | null): Array<Record<string, unknown>> {
   const seen = new Set<string>();
   const lines: Array<Record<string, unknown>> = [];
   for (const item of materials) {
-    const text = item.voiceOver ? voiceLineText(item) : null;
-    if (!text || !allowedLines.includes(text)) continue;
+    const text = voiceLineText(item);
+    if (!text) continue;
     const source = item.voiceReference?.source ?? 'planned_line';
     const key = `${item.assetId}#${item.logicalCode}#${source}#${text}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    const { folders, placement } = voicePlacementOfItem(text, item, assignment);
+    const { folders, placement } = voicePlacementOfItem(item, assignment);
     lines.push({
       index: lines.length + 1,
       logicalCode: item.logicalCode,
@@ -973,10 +984,7 @@ function voiceOverReference(materials: readonly ViralMaterialItem[],
   return materials
     .filter(item => item.voiceOver && (item.voiceReference || item.speechText))
     .map(item => {
-      const text = voiceLineText(item) ?? '';
-      const slot = voiceSlotOf(text, item.logicalCode, assignment);
-      const folders = slot ? [...slot.folders] : [...(item.folders ?? [])];
-      const placement = slot ? slot.placement : voiceSlotPlacementOf(folders);
+      const { folders, placement } = voicePlacementOfItem(item, assignment);
       return {
         logicalCode: item.logicalCode,
         lineSource: item.voiceReference?.source ?? 'planned_line',
@@ -1021,13 +1029,11 @@ function materialRules(options: MaterialRuleOptions): string[] {
     voiceRules.push('本条没有分到口播镜头：整篇写成纯配音文案，每句配本平台的实拍画面；不要写本平台任何一句已知口播台词，也不要编造演员原声。');
   } else if (assignment) {
     voiceRules.push(`本条必填口播台词只有这一句：「${assignment.line}」（${voicePlacementLabel(assignment.placement)}）。${voicePlacementGuideOf(assignment.placement)}`);
-    voiceRules.push(douyin
-      ? '这句口播是全篇唯一的口播引用：不要重复引用，其他口播台词一句都不要写。'
-      : '其余句子全部用配音写法；本平台其他口播台词一句都不要写。');
+    voiceRules.push('全篇只逐字引用这句口播一次，可以自然融入段落，前后的配音照常写。本平台其他口播台词一句都不要写。');
   } else if (!hasVoiceLines) {
     voiceRules.push('整篇写成配音文案，每句配本平台的实拍画面，不要编造演员原声。');
   } else if (douyin) {
-    voiceRules.push('引用 voiceOverLines 时按 placement 决定放在哪一段：placement=opening 放在第 1 段起头或自然融进开场，placement=ending 放在最后一段结尾，placement=middle 或 any 放在正文中部卖点展开处；整篇配音也可以。');
+    voiceRules.push('整篇配音也可以。引用 voiceOverLines 时全篇最多一句，只引用一次。开头类可用作开场，结尾类可用作收尾，这两类只需符合段落语义。中段类与未分类只引用和主卖点对上的原声，放在正文展开处，避开首段和最后一段的末句。');
   } else {
     voiceRules.push('每条文案至少逐字写进一句 voiceOverLines 里的引用，按它的 placement 提示放在模板里意思最合适的位置。');
   }
@@ -1076,15 +1082,17 @@ function buildDraftPrompt(input: ViralCopyInput, styleGuide: string, points: rea
   const targetChars = targetCharsForDuration(input.durationSec);
   const hasFootageInfo = points.some(point => point.hasFootage !== null && point.hasFootage !== undefined);
   // 纯配音不把本平台口播原声交给模型，免得它顺手写进正文；旧调用方保持原样。
-  const referenceMaterials = mode === 'compat' && !douyin
-    ? input.materials
-    : input.materials.filter(item => input.voLines.includes(voiceLineText(item) ?? ''));
+  const platformVoiceMaterials = input.materials.filter(item =>
+    item.voiceOver && isViralPlatformUsable(item.platforms, input.platform));
+  const listedVoiceMaterials = platformVoiceMaterials.filter(item =>
+    (!assignment || item.logicalCode === assignment.code) && input.voLines.includes(voiceLineText(item) ?? ''));
+  const referenceMaterials = mode === 'compat' && !douyin ? platformVoiceMaterials : listedVoiceMaterials;
   const hardRules = [
     `正文不能和参考文案连续 ${RESIDUAL_RUN_CHARS} 个中文字相同。`,
     '钩子、开头两句、主卖点展开和结尾不能和本批已有文案重复；整句也按口播豁免规则判重。',
     ...(assignment
       ? [`本条必填口播台词必须逐字出现这一句：${assignment.line}`]
-      : input.voLines.length
+      : !douyin && input.voLines.length
         ? [`本平台必填口播台词必须逐字出现至少一句：${input.voLines.join(' / ')}`]
         : []),
     ...(mode === 'pure'
@@ -1114,7 +1122,7 @@ function buildDraftPrompt(input: ViralCopyInput, styleGuide: string, points: rea
       : '严格照模板的段落顺序写：用 segments 的 label 标纯段名；痛点只留 1～2 个；【修改说明】不写进正文，放 note。',
     sellingPoints: numberedSellingPoints(points),
     materialGroups: groupMaterials(input.materials),
-    voiceOverLines: voiceOverList(input.materials, input.voLines, assignment),
+    voiceOverLines: voiceOverList(listedVoiceMaterials, assignment),
     voiceOverReference: voiceOverReference(referenceMaterials, assignment),
     ...(assignment ? {
       voiceOverAssignment: {
@@ -1133,7 +1141,7 @@ function buildDraftPrompt(input: ViralCopyInput, styleGuide: string, points: rea
     focusPointNumber,
     ...(douyin ? { recentOpenings: (input.batchTexts ?? []).map(text => firstSentences(text, 1)).slice(-12) } : {}),
     focusRule: douyin
-      ? '本条只讲第 1 条卖点。围绕它改写开头、演示或对白、标题和封面。参考模板里的其他卖点、价格和承诺都不带进来，素材清单不能用来新增卖点。对应正文段的 refs 填 [1]。'
+      ? '本条只讲第 1 条卖点。围绕它改写演示或对白、标题和封面；允许引用的开头或结尾口播按段落语义衔接。参考模板里的其他卖点、价格和承诺都不带进来，素材清单不能用来新增卖点。对应正文段的 refs 填 [1]。'
       : focusPointNumber === null
       ? null
       : `本条围绕第 ${focusPointNumber} 条卖点写一个具体的生活事件，其他卖点只作支撑，标题和封面也围绕它换一套写法。`,
@@ -1328,14 +1336,57 @@ interface HardIssue {
   hits?: string[];
   batchText?: string;
   requiredLines?: string[];
+  segmentIndexes?: number[];
 }
 
-/** 口播硬门禁的输入：整批判重豁免台词，以及纯配音模式禁止写进正文的台词。 */
-interface VoiceGateOptions {
-  /** 整批判重豁免用：本平台全部已知口播台词。 */
-  exemptVoiceLines: readonly string[];
-  /** 纯配音模式禁止出现在正文的本平台口播台词；其它模式为 null。 */
-  forbiddenVoiceLines: readonly string[] | null;
+/** 校验与最终切行共用同一段引用。引用内部可以含有另一句较短的已知台词。 */
+function assignedVoiceIssues(segments: readonly ViralCopySegment[], assignment: ViralVoiceSlot | null,
+  knownLines: readonly string[]): HardIssue[] {
+  const assignedLine = assignment?.line ?? null;
+  const known = new Map<string, string>();
+  for (const line of [...knownLines, assignedLine ?? '']) {
+    const key = normalizeVoiceOverLine(line);
+    if (key) known.set(key, line);
+  }
+  const occurrences: number[] = [];
+  const offendingSegments = new Set<number>();
+  const hits = new Set<string>();
+  for (const [index, segment] of segments.entries()) {
+    const parts = assignedVoiceParts(segment.text, assignedLine);
+    let spoken = '';
+    const quotes: Array<{ start: number; end: number }> = [];
+    for (const part of parts) {
+      const start = spoken.length;
+      spoken += normalizeVoiceOverLine(part.text);
+      if (part.assigned) {
+        occurrences.push(index);
+        quotes.push({ start, end: spoken.length });
+      }
+    }
+    for (const [key, line] of known) {
+      // 只豁免完全位于引用内的台词，防止一条较长的未分配台词因内含已分配台词而漏检。
+      for (let at = spoken.indexOf(key); at >= 0; at = spoken.indexOf(key, at + 1)) {
+        if (quotes.some(quote => quote.start <= at && at + key.length <= quote.end)) continue;
+        hits.add(line);
+        offendingSegments.add(index);
+        break;
+      }
+    }
+  }
+  const issues: HardIssue[] = [];
+  if (assignedLine && !occurrences.length) {
+    issues.push({ code: 'vo_missing', message: '漏写预分配的口播台词', requiredLines: [assignedLine] });
+  }
+  if (assignedLine && occurrences.length > 1) {
+    hits.add(assignedLine);
+    for (const index of occurrences) offendingSegments.add(index);
+  }
+  if (hits.size) {
+    const message = assignedLine ? '只保留一次预分配口播，移除其余口播引用'
+      : '纯配音稿中出现了本平台已知口播台词，请改为配音文案';
+    issues.push({ code: 'vo_unauthorized', message, hits: [...hits], segmentIndexes: [...offendingSegments] });
+  }
+  return issues;
 }
 
 function hardIssuesOf(
@@ -1343,7 +1394,7 @@ function hardIssuesOf(
   input: ViralCopyInput,
   batchTexts: readonly string[],
   requiredVoiceLines: readonly string[],
-  voice: VoiceGateOptions,
+  knownVoiceLines: readonly string[],
 ): HardIssue[] {
   const issues: HardIssue[] = [];
   const bodyText = segments.map(segment => segment.text).join('\n');
@@ -1352,23 +1403,14 @@ function hardIssuesOf(
     issues.push({ code: 'residual_reference',
       message: `和参考文案连续 ${RESIDUAL_RUN_CHARS} 个字以上相同`, hits });
   }
-  const duplicate = batchTexts.find(existing => copiesTooSimilar(bodyText, existing, voice.exemptVoiceLines));
+  const duplicate = batchTexts.find(existing => copiesTooSimilar(bodyText, existing, knownVoiceLines));
   if (duplicate) {
     issues.push({ code: 'duplicate_copy', message: '和本批已有文案太像（高度雷同）', batchText: duplicate });
   }
-  if (!meetsVoiceLineRequirement(segments, requiredVoiceLines)) {
+  if (input.voiceOverAssignment !== undefined) {
+    issues.push(...assignedVoiceIssues(segments, input.voiceOverAssignment, knownVoiceLines));
+  } else if (!meetsVoiceLineRequirement(segments, requiredVoiceLines)) {
     issues.push({ code: 'vo_missing', message: '漏写本平台必填口播台词', requiredLines: [...requiredVoiceLines] });
-  }
-  if (voice.forbiddenVoiceLines) {
-    const normalizedBody = segments.map(segment => normalizeCompare(segment.text)).join('\n');
-    const unauthorized = voice.forbiddenVoiceLines.filter(line => {
-      const normalized = normalizeCompare(line);
-      return Boolean(normalized) && normalizedBody.includes(normalized);
-    });
-    if (unauthorized.length) {
-      issues.push({ code: 'vo_unauthorized',
-        message: '纯配音模式没有分到口播镜头，正文擅自写入了本平台已知口播台词', hits: unauthorized });
-    }
   }
   return issues;
 }
@@ -1390,6 +1432,7 @@ function buildCombinedRepairPrompt(
       ...(issue.hits ? { hits: issue.hits.slice(0, 5).map(hit => hit.slice(0, 30)) } : {}),
       ...(issue.batchText ? { similarCopy: issue.batchText.slice(0, 500) } : {}),
       ...(issue.requiredLines ? { requiredVoiceLines: issue.requiredLines } : {}),
+      ...(issue.segmentIndexes ? { segmentNumbers: issue.segmentIndexes.map(index => index + 1) } : {}),
     })),
     currentDraft: {
       title,
@@ -1403,16 +1446,16 @@ function buildCombinedRepairPrompt(
         placement: input.voiceOverAssignment.placement,
         placementLabel: voicePlacementLabel(input.voiceOverAssignment.placement),
       },
-    } : {}),
+    } : voiceAssignmentGiven ? { voiceOverAssignment: null } : {}),
     rules: [
       '输出相同数量、相同 label、相同顺序的 segments。',
       '没有命中问题的段落逐字保留，不改写、不扩写、不删句。',
       '照抄问题只改连续相同的片段；雷同问题只换掉和已有文案重合的钩子/句子。',
       ...(voiceAssignmentGiven
-        ? ['漏口播时把 requiredVoiceLines 里那一句原样放进最合适的段落；已合格段落仍保持原句。',
-          '纯配音模式（voiceOverAssignment 为 null）时正文不能出现本平台任何一句口播台词。']
-        : ['漏口播时把 requiredVoiceLines 中任意一句原样放进最合适的段落；已合格段落仍保持原句。']),
-      '逐字保留已经出现的口播台词，不改字、不加字、不换标点。',
+        ? [input.voiceOverAssignment
+          ? '把分配的口播台词原样融入段落，只保留一次。删去重复引用，其他口播台词改为配音文案。'
+          : '把正文中的所有已知口播台词改为配音文案。']
+        : ['漏口播时把 requiredVoiceLines 中任意一句原样放进最合适的段落；逐字保留已经出现的口播台词。']),
       '保留原 refs；行动引导和卖点依据不能删。',
     ],
     outputFormat: draftOutputFormat(),
@@ -1426,7 +1469,7 @@ function mergeTargetedRepair(
   before: readonly ViralCopySegment[],
   after: readonly ViralCopySegment[],
   issues: readonly HardIssue[],
-  voLines: readonly string[],
+  input: ViralCopyInput,
   exemptVoiceLines: readonly string[],
 ): ViralCopySegment[] | null {
   if (before.length !== after.length
@@ -1450,23 +1493,17 @@ function mergeTargetedRepair(
       const required = (issue.requiredLines ?? []).map(normalizeCompare).filter(Boolean);
       let found = false;
       for (const [index, segment] of after.entries()) {
-        if (required.some(line => normalizeCompare(segment.text).includes(line))) {
+        const suppliesLine = input.voiceOverAssignment
+          ? assignedVoiceParts(segment.text, input.voiceOverAssignment.line).some(part => part.assigned)
+          : required.some(line => normalizeCompare(segment.text).includes(line));
+        if (suppliesLine) {
           targets.add(index);
           found = true;
         }
       }
       if (!found) targets.add(0);
     } else if (issue.code === 'vo_unauthorized') {
-      const forbidden = (issue.hits ?? []).map(normalizeCompare).filter(Boolean);
-      let found = false;
-      for (const [index, segment] of before.entries()) {
-        const text = normalizeCompare(segment.text);
-        if (forbidden.some(line => text.includes(line))) {
-          targets.add(index);
-          found = true;
-        }
-      }
-      if (!found) targets.add(0);
+      for (const index of issue.segmentIndexes ?? []) targets.add(index);
     }
   }
   const merged = before.map((segment, index) => targets.has(index)
@@ -1474,7 +1511,8 @@ function mergeTargetedRepair(
       sellingPointIds: after[index]!.sellingPointIds.length
         ? after[index]!.sellingPointIds : segment.sellingPointIds }
     : segment);
-  return restoreVoiceOverSegments(before, merged, voLines);
+  // 旧稿保留原口播段。显式分配允许修掉重复引用，合并后统一重验整稿。
+  return input.voiceOverAssignment === undefined ? restoreVoiceOverSegments(before, merged, input.voLines) : merged;
 }
 
 // ---------------------------------------------------------------------------
@@ -1504,31 +1542,26 @@ export async function writeViralCopy(source: ViralCopyInput, deps: ViralCopyDeps
   }
   const mode = voiceAssignmentModeOf(source);
   const voiceAssignment = source.voiceOverAssignment ?? null;
-  // 兼容口径：没传预分配字段时抖音仍只认对上本条主卖点的原声。
-  const compatibilityVoLines = assigned ? relatedDouyinVoiceLines(frozenLines, materials, assigned) : frozenLines;
-  // 有预分配时本条必填口播只有这一句；显式无名额时一句都不要；未传才按台词清单处理。
-  const voLines: readonly string[] = mode === 'assigned' ? [voiceAssignment!.line]
-    : mode === 'pure' ? [] : compatibilityVoLines;
+  let voLines: readonly string[] = voiceAssignment ? [voiceAssignment.line] : mode === 'pure' ? [] : frozenLines;
+  let legacyDouyinRule: DouyinVoiceRule | null = null;
+  if (assigned && mode === 'compat') {
+    const placements = voicePlacementByLine(materials);
+    const related = new Set(relatedDouyinVoiceLines(frozenLines, materials, assigned.relatedVoiceLines));
+    voLines = frozenLines.filter(line => {
+      const placement = placements.get(normalizeVoiceOverLine(line));
+      return placement === 'opening' || placement === 'ending' || related.has(line);
+    });
+    legacyDouyinRule = {
+      available: new Set(availableLines.map(normalizeVoiceOverLine).filter(Boolean)),
+      allowed: new Set(voLines.map(normalizeVoiceOverLine).filter(Boolean)),
+      placements,
+    };
+  }
   const input = { ...source, materials, voLines };
-  const requiredVoiceLines = mode === 'assigned' ? [voiceAssignment!.line]
-    : mode === 'pure' ? [] : (douyin ? [] : voLines);
-  const knownVoiceLines = new Set(availableLines.map(normalizeCompare).filter(Boolean));
-  const allowedVoiceLines = new Set(voLines.map(normalizeCompare).filter(Boolean));
+  const requiredVoiceLines = douyin ? [] : voLines;
   // 整批判重豁免：本平台全部已知口播台词（素材清单 + 调用方冻结快照），
   // 不只豁免对上主卖点的那一句，跨平台合法复用同一条全平台口播不会被判雷同。
   const exemptVoiceLines = [...new Set([...availableLines, ...source.voLines].filter(Boolean))];
-  // 纯配音的禁区：素材清单里的口播台词，加上调用方冻结的本平台全部已知口播台词。
-  const forbiddenVoiceLines = mode === 'pure' ? exemptVoiceLines : null;
-  const voiceGate: VoiceGateOptions = { exemptVoiceLines, forbiddenVoiceLines };
-  const voiceRule: DouyinVoiceRule = {
-    available: knownVoiceLines,
-    allowed: allowedVoiceLines,
-    placements: voicePlacementByLine(materials, mode === 'assigned' ? voiceAssignment : null),
-    assigned: mode === 'assigned',
-  };
-  // 纯配音模式统一由硬门禁拦「偷用其他口播台词」，才能给出针对性的修补指令。
-  const keepsVoiceRules = (segments: readonly ViralCopySegment[]) =>
-    mode === 'pure' ? true : !douyin || fitsDouyinVoice(segments, voiceRule);
   const runner = new CopyRequestRunner(deps);
   const flight = singleFlightFor(deps);
   const warnings: ViralCopyWarning[] = [];
@@ -1634,7 +1667,7 @@ export async function writeViralCopy(source: ViralCopyInput, deps: ViralCopyDeps
   }
   const styleGuide = buildStyleGuide(input.template, preset, styleAnalysis, douyin);
   const keepsTemplate = (segments: readonly ViralCopySegment[]) => !douyinBeats
-    || (fitsDouyinStructure(segments, douyinBeats) && keepsVoiceRules(segments)
+    || (fitsDouyinStructure(segments, douyinBeats) && (!legacyDouyinRule || fitsDouyinVoice(segments, legacyDouyinRule))
       && segments.some(segment => segment.sellingPointIds.includes(assigned!.id)));
   const usedTitles = new Set((input.usedTitles ?? []).map(title => normalizeCompare(title)).filter(Boolean));
   const focusPoint = pickFocusPoint(whitelist, (input.siblingVariants ?? []).length);
@@ -1674,7 +1707,7 @@ export async function writeViralCopy(source: ViralCopyInput, deps: ViralCopyDeps
   let title = draft.title;
   let cover = { primary: draft.coverPrimary, secondary: draft.coverSecondary };
   let note = draft.note;
-  let issues = hardIssuesOf(segments, input, input.batchTexts ?? [], requiredVoiceLines, voiceGate);
+  let issues = hardIssuesOf(segments, input, input.batchTexts ?? [], requiredVoiceLines, exemptVoiceLines);
   if (issues.length) {
     let repaired: ViralCopySegment[] | null = null;
     let repairDraft: ParsedDraft | null = null;
@@ -1691,7 +1724,7 @@ export async function writeViralCopy(source: ViralCopyInput, deps: ViralCopyDeps
       }
       if (repairDraft) {
         const next = toSegments(repairDraft.segments, whitelist.map(point => point.id));
-        const merged = mergeTargetedRepair(segments, next, issues, voLines, exemptVoiceLines);
+        const merged = mergeTargetedRepair(segments, next, issues, input, exemptVoiceLines);
         if (merged && keepsTemplate(merged)) repaired = merged;
       }
     }
@@ -1706,7 +1739,7 @@ export async function writeViralCopy(source: ViralCopyInput, deps: ViralCopyDeps
       cover = { primary: repairDraft.coverPrimary, secondary: repairDraft.coverSecondary || cover.secondary };
     }
     if (!note && repairDraft?.note) note = repairDraft.note;
-    issues = hardIssuesOf(segments, input, input.batchTexts ?? [], requiredVoiceLines, voiceGate);
+    issues = hardIssuesOf(segments, input, input.batchTexts ?? [], requiredVoiceLines, exemptVoiceLines);
     if (issues.length) {
       const first = issues[0];
       throw new ViralCopyError(first.code,
@@ -1714,7 +1747,8 @@ export async function writeViralCopy(source: ViralCopyInput, deps: ViralCopyDeps
     }
   }
 
-  const lines = splitCopiesIntoLines(segments, frozenLines);
+  const lines = splitCopiesIntoLines(segments, source.voiceOverAssignment === undefined ? frozenLines : source.voLines,
+    source.voiceOverAssignment);
   const bodyText = bodyTextOf(segments, lines);
   const charCount = segments.reduce((sum, segment) => sum + cnLength(segment.text), 0);
   if (charCount < bounds.min || charCount > bounds.max) {
