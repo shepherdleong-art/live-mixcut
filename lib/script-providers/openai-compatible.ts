@@ -14,7 +14,12 @@ import {
   type LlmUsageContext,
 } from '../usage-llm.ts';
 import { readSseStream } from './sse.ts';
-import { safeProviderErrorHint } from './error-diagnostics.ts';
+import {
+  createProviderErrorFromBody,
+  createProviderHttpError,
+  createProviderOutputError,
+  type ProviderDiagnosticError,
+} from './error-diagnostics.ts';
 
 const DEFAULT_CHAT_TIMEOUT_MS = 120_000;
 
@@ -168,6 +173,7 @@ export async function chatCompletion(
     externalSignal: options.signal,
     timeoutMs: options.timeoutMs,
     defaultTimeoutMs: DEFAULT_CHAT_TIMEOUT_MS,
+    providerName: config.name,
     timeoutMessage: (timeoutMs) => `${config.name} (openai-compatible) 请求超时（${timeoutMs}ms）`,
   });
   try {
@@ -225,16 +231,24 @@ export async function chatCompletion(
     if (!res.ok) {
       // Only local diagnostic labels may enter persisted errors, never the
       // upstream body (which can echo prompts, credentials or signed URLs).
-      throw new Error(`${config.name} (openai-compatible) 请求失败（HTTP ${res.status}）：${safeProviderErrorHint(errText)}`);
+      throw createProviderHttpError({
+        status: res.status,
+        body: errText,
+        executionScope: runtime?.executionScope,
+        providerName: config.name,
+      });
     }
     if (temperatureRetried) defaultTemperatureOnlyModels.add(modelKey);
     if (responseFormatRetried) responseFormatRejectedModels.add(modelKey);
 
     if (streaming) {
-      if (!res.body) throw new Error(`${config.name} 返回了空响应流`);
+      if (!res.body) throw createProviderOutputError({ kind: 'empty_response', providerName: config.name });
       const streamed = await readStreamingChatResponse(res.body, requestControl.signal, {
         onTextDelta: options.onTextDelta,
         onReasoningDelta: options.onReasoningDelta,
+      }, {
+        providerName: config.name,
+        executionScope: runtime?.executionScope,
       });
       options.onResponseMetadata?.({
         requestedModel: model,
@@ -250,7 +264,7 @@ export async function chatCompletion(
         hasImages: Boolean(options.images?.length),
       });
       if (!streamed.text.trim()) {
-        throw new Error(reasoningOnlyMessage(config.name, streamed.reasoning) ?? `${config.name} 返回了空响应`);
+        throw emptyOrReasoningError(config.name, streamed.reasoning);
       }
       return streamed.text;
     }
@@ -276,7 +290,11 @@ export async function chatCompletion(
         rawOutput: rawResponse,
         hasImages: Boolean(options.images?.length),
       });
-      throw new Error(`${config.name} 返回了无效响应 JSON`);
+      throw createProviderOutputError({
+        kind: 'invalid_json',
+        providerName: config.name,
+        invalidJsonContext: 'response',
+      });
     }
     const message = data.choices?.[0]?.message;
     // 正文优先取 message.content；reasoning_content 只用于诊断，绝不顶替正文解析。
@@ -299,7 +317,7 @@ export async function chatCompletion(
       finishReason,
     });
     if (!rawText.trim()) {
-      throw new Error(reasoningOnlyMessage(config.name, reasoningText) ?? `${config.name} 返回了空响应`);
+      throw emptyOrReasoningError(config.name, reasoningText);
     }
     return rawText;
   } catch (error) {
@@ -309,11 +327,10 @@ export async function chatCompletion(
   }
 }
 
-/** 只有推理内容、没有正文时的明确诊断；正文非空时返回 null。 */
-function reasoningOnlyMessage(providerName: string, reasoning: string): string | null {
-  if (!reasoning.trim()) return null;
-  return `${providerName} 只返回了推理内容（reasoning_content，${reasoning.length} 字），正文为空。`
-    + '该模型可能需要关闭推理或提高最大输出 Token；请不要把它当空包盲目重试。';
+function emptyOrReasoningError(providerName: string, reasoning: string): ProviderDiagnosticError {
+  return reasoning.trim()
+    ? createProviderOutputError({ kind: 'reasoning_only', providerName, reasoningChars: reasoning.length })
+    : createProviderOutputError({ kind: 'empty_response', providerName });
 }
 
 async function readStreamingChatResponse(
@@ -322,6 +339,10 @@ async function readStreamingChatResponse(
   callbacks: {
     onTextDelta?: (accumulated: string) => void;
     onReasoningDelta?: (accumulated: string) => void;
+  },
+  errorContext: {
+    providerName: string;
+    executionScope?: ScriptProviderRuntimeConfig['executionScope'];
   },
 ): Promise<{
   text: string;
@@ -343,7 +364,18 @@ async function readStreamingChatResponse(
       try {
         event = JSON.parse(payload) as Record<string, unknown>;
       } catch {
-        throw new Error('OpenAI Compatible 返回了无效 SSE JSON');
+        throw createProviderOutputError({
+          kind: 'invalid_json',
+          providerName: errorContext.providerName,
+          invalidJsonContext: 'stream',
+        });
+      }
+      if (event.error || event.type === 'error') {
+        throw createProviderErrorFromBody({
+          body: JSON.stringify(event.error ?? event),
+          executionScope: errorContext.executionScope,
+          providerName: errorContext.providerName,
+        });
       }
       const choices = Array.isArray(event.choices) ? event.choices : [];
       if (typeof event.model === 'string') responseModel = event.model;
@@ -514,11 +546,13 @@ export function parseJsonResponse<T>(rawText: string, providerName: string, cont
     // 命中 max_tokens 截断时，含糊的「无效 JSON」会让现场无法定位；给出可操作诊断。
     // 解析成功的 length 不报错：有些模型给完完整 JSON 才置 length。
     if (typeof context?.finishReason === 'string' && context.finishReason.toLowerCase() === 'length') {
-      const limit = typeof context.maxTokens === 'number' && Number.isFinite(context.maxTokens) && context.maxTokens > 0
-        ? `（max_tokens=${context.maxTokens}）` : '';
-      throw new Error(`${providerName} 模型输出达到最大 Token 上限被截断${limit}，请提高最大输出 Token。`);
+      throw createProviderOutputError({
+        kind: 'output_truncated',
+        providerName,
+        maxTokens: context.maxTokens,
+      });
     }
-    throw new Error(`${providerName} 返回了无效 JSON，请让模型只输出一个完整 JSON 对象后重试。`);
+    throw createProviderOutputError({ kind: 'invalid_json', providerName });
   }
 }
 

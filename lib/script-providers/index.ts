@@ -10,7 +10,7 @@ import type {
   ProviderMeta,
   AnalysisInput,
   AnalysisResult,
-} from './types';
+} from './types.ts';
 import {
   chatCompletion,
   buildAnalysisPrompt,
@@ -18,31 +18,31 @@ import {
   parseJsonResponse,
   type ChatImagePart,
   type ChatResponseMetadata,
-} from './openai-compatible';
+} from './openai-compatible.ts';
 import {
   chatCompletion as responsesChatCompletion,
   completeOpenAiResponsesJson,
   usesOpenAiResponses,
-} from './openai-responses';
+} from './openai-responses.ts';
 import {
   chatCompletion as anthropicChatCompletion,
   completeAnthropicMessagesJson,
   usesAnthropicMessages,
-} from './anthropic-messages';
-import { geminiAnalyzeSellingPoints, geminiCompleteJson } from './gemini';
-import { toScriptProviderMeta } from './config';
+} from './anthropic-messages.ts';
+import { geminiAnalyzeSellingPoints, geminiCompleteJson } from './gemini.ts';
+import { toScriptProviderMeta } from './config.ts';
 import { isCosMediaConfigured, tryUploadBufferToCosAndSign } from '../cos-media.ts';
 import type { LlmUsageContext, LlmUsageContextInput } from '../usage-llm.ts';
 import {
   ProviderExecutionGateError,
   assertProviderExecutionAvailable,
   evaluateProviderExecutionGate,
-} from '../provider-execution-gate';
+} from '../provider-execution-gate.ts';
 import {
   listScriptProviderMeta,
   resolveStoredScriptProvider,
   getScriptProviderDefaults,
-} from './store';
+} from './store.ts';
 
 export type {
   ProviderConfig,
@@ -59,7 +59,19 @@ export type {
   ScriptOutputV3,
   ScriptSegmentV3,
   StoredScriptOutput,
-} from './types';
+} from './types.ts';
+
+export {
+  ProviderDiagnosticError,
+  isProviderDiagnosticError,
+  isRetryableProviderErrorCategory,
+  normalizeProviderError,
+  providerErrorCategories,
+} from './error-diagnostics.ts';
+export type {
+  ProviderErrorCategory,
+  ProviderOutputFailure,
+} from './error-diagnostics.ts';
 
 export function getAvailableProviders(): ProviderMeta[] {
   return listScriptProviderMeta();

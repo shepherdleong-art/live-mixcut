@@ -23,11 +23,22 @@ const ORGANIZE_SYSTEM_PROMPT = '你是电商产品卖点编辑。把详情页提
 /** 模型回答最多允许的卖点条数，防止一次返回过长内容拖垮运行。 */
 const MAX_POINTS_PER_BATCH = 24;
 
+function positiveInteger(value: number | undefined): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? Math.floor(value)
+    : null;
+}
+
 export async function resolveSellingPointModel(providerId: string): Promise<ViralSellingPointVisionModel> {
   const selected = (await listSellingPointModels()).find(item => item.id === providerId);
   if (!selected) throw new Error('请选择已配置并支持看图的理解模型');
   const { getProviderMeta } = await import('../../script-providers/index.ts');
-  const executionScope = getProviderMeta(providerId)?.executionScope;
+  const providerMeta = getProviderMeta(providerId);
+  const executionScope = providerMeta?.executionScope;
+  const providerMaxTokens = positiveInteger(providerMeta?.maxTokens);
+  const extractMaxTokens = providerMaxTokens ?? 8_000;
+  const recheckMaxTokens = providerMaxTokens ?? 4_096;
+  const organizeMaxTokens = providerMaxTokens ?? 8_000;
   /** 每次调用前复核：模型或运行方式变了就不再发出（排队期间可能被改配置）。 */
   const assertCurrent = async () => {
     const current = (await listSellingPointModels()).find(item => item.id === selected.id);
@@ -73,8 +84,6 @@ export async function resolveSellingPointModel(providerId: string): Promise<Vira
           }],
         },
       });
-      // 6 张密集详情页切片可能返回很多卖点；输出上限按 creative studio 的 8000，
-      // 比 4000 更不容易把 JSON 截断成无效结果。格式错误重试一次，避免整轮长图提取白跑。
       let lastError: Error = new Error(`详情页第 ${input.pageIndex + 1} 页的提取结果格式无效`);
       // 走外部网关时偶发一次请求挂住 3 分钟；给足超时并最多试 3 次，避免整张长图白跑。
       for (let attempt = 1; attempt <= 3; attempt += 1) {
@@ -86,7 +95,7 @@ export async function resolveSellingPointModel(providerId: string): Promise<Vira
             systemPrompt: EXTRACT_SYSTEM_PROMPT,
             userPrompt: prompt,
             temperature: 0.2,
-            maxTokens: 8_000,
+            maxTokens: extractMaxTokens,
             timeoutMs: 4 * 60_000,
             images: input.tiles.map(tile => ({ mimeType: tile.mimeType, imageBase64: tile.imageBase64, label: `第${tile.index}张` })),
             signal: input.signal,
@@ -124,7 +133,7 @@ export async function resolveSellingPointModel(providerId: string): Promise<Vira
             systemPrompt: '你是图片证据核验器。只做封闭问题，不猜测、不补全、不总结。',
             userPrompt: prompt,
             temperature: 0,
-            maxTokens: 1_024,
+            maxTokens: recheckMaxTokens,
             timeoutMs: 4 * 60_000,
             images: input.tiles.map(tile => ({ mimeType: tile.mimeType, imageBase64: tile.imageBase64, label: `第${tile.index}张` })),
             signal: input.signal,
@@ -159,7 +168,7 @@ export async function resolveSellingPointModel(providerId: string): Promise<Vira
           ...(input.feedback ? { feedback: input.feedback } : {}),
         }),
         temperature: 0.4,
-        maxTokens: 8_000,
+        maxTokens: organizeMaxTokens,
         timeoutMs: 4 * 60_000,
         signal: input.signal,
       });

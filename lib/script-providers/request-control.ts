@@ -1,7 +1,10 @@
+import { ProviderDiagnosticError, normalizeProviderError } from './error-diagnostics.ts';
+
 interface ScriptProviderRequestControlOptions {
   externalSignal?: AbortSignal;
   timeoutMs?: number;
   defaultTimeoutMs: number;
+  providerName: string;
   timeoutMessage(timeoutMs: number): string;
 }
 
@@ -30,11 +33,13 @@ export function createScriptProviderRequestControl(
     signal,
     timeoutMs,
     rethrow(error: unknown): never {
-      if (options.externalSignal?.aborted) throw new Error('脚本生成已取消');
-      if (timedOut || (error instanceof Error && error.name === 'AbortError')) {
-        throw new Error(options.timeoutMessage(timeoutMs));
+      if (options.externalSignal?.aborted) {
+        throw new ProviderDiagnosticError('cancelled', '脚本生成已取消');
       }
-      throw error;
+      if (timedOut || (error instanceof Error && error.name === 'AbortError')) {
+        throw new ProviderDiagnosticError('timeout', options.timeoutMessage(timeoutMs));
+      }
+      throw normalizeProviderError(error, { providerName: options.providerName });
     },
     dispose() {
       clearTimeout(timeout);

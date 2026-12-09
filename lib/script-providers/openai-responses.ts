@@ -9,6 +9,12 @@ import { parseJsonResponse, resolveImageUrl, withImageLabels } from './openai-co
 import { createScriptProviderRequestControl } from './request-control.ts';
 import { readSseStream } from './sse.ts';
 import type { ApiStyle, ProviderConfig } from './types.ts';
+import {
+  createProviderErrorFromBody,
+  createProviderHttpError,
+  createProviderOutputError,
+  type ProviderDiagnosticError,
+} from './error-diagnostics.ts';
 
 const DEFAULT_RESPONSES_TIMEOUT_MS = 120_000;
 
@@ -24,20 +30,14 @@ function buildResponsesUrl(baseUrl: string): string {
   return `${baseUrl}/v1/responses`;
 }
 
-function eventErrorMessage(event: Record<string, unknown>): string {
-  const directError = event.error;
-  if (typeof directError === 'string') return directError;
-  if (directError && typeof directError === 'object' && 'message' in directError) {
-    return String((directError as { message?: unknown }).message || 'unknown error');
-  }
+function eventErrorBody(event: Record<string, unknown>): Record<string, unknown> | string {
+  if (event.error) return event.error as Record<string, unknown> | string;
   const response = event.response;
   if (response && typeof response === 'object' && 'error' in response) {
     const responseError = (response as { error?: unknown }).error;
-    if (responseError && typeof responseError === 'object' && 'message' in responseError) {
-      return String((responseError as { message?: unknown }).message || 'unknown error');
-    }
+    if (responseError) return responseError as Record<string, unknown> | string;
   }
-  return 'unknown error';
+  return event;
 }
 
 function consumeResponsesEvent(
@@ -45,21 +45,35 @@ function consumeResponsesEvent(
   onTextDelta: (accumulated: string) => void,
   onReasoningDelta: (accumulated: string) => void,
   onResponseIdentity: (identity: { id: string | null; model: string | null }) => void,
+  onFinishReason: (finishReason: string | null) => void,
+  errorContext: { providerName: string; executionScope?: ScriptProviderRuntimeConfig['executionScope'] },
 ): void {
   let event: Record<string, unknown>;
   try {
     event = JSON.parse(payload) as Record<string, unknown>;
   } catch {
-    throw new Error(`OpenAI Responses 返回了无效 SSE JSON: ${payload.slice(0, 300)}`);
+    throw createProviderOutputError({
+      kind: 'invalid_json',
+      providerName: errorContext.providerName,
+      invalidJsonContext: 'stream',
+    });
   }
 
   const type = String(event.type || '');
   if (event.response && typeof event.response === 'object') {
-    const response = event.response as { id?: unknown; model?: unknown };
+    const response = event.response as {
+      id?: unknown;
+      model?: unknown;
+      status?: unknown;
+      incomplete_details?: { reason?: unknown } | null;
+    };
     onResponseIdentity({
       id: typeof response.id === 'string' ? response.id : null,
       model: typeof response.model === 'string' ? response.model : null,
     });
+    if (response.status === 'incomplete' || response.incomplete_details?.reason === 'max_output_tokens') {
+      onFinishReason('length');
+    }
   }
   if (type === 'response.output_text.delta') {
     onTextDelta(String(event.delta || ''));
@@ -70,7 +84,11 @@ function consumeResponsesEvent(
     return;
   }
   if (type === 'response.failed' || type === 'error') {
-    throw new Error(`OpenAI Responses 流失败: ${eventErrorMessage(event)}`);
+    throw createProviderErrorFromBody({
+      body: JSON.stringify(eventErrorBody(event)),
+      executionScope: errorContext.executionScope,
+      providerName: errorContext.providerName,
+    });
   }
 }
 
@@ -83,11 +101,13 @@ async function readResponsesText(
   body: ReadableStream<Uint8Array>,
   signal: AbortSignal,
   callbacks: ResponsesReadOptions,
-): Promise<{ text: string; responseModel: string | null; responseId: string | null }> {
+  errorContext: { providerName: string; executionScope?: ScriptProviderRuntimeConfig['executionScope'] },
+): Promise<{ text: string; reasoning: string; responseModel: string | null; responseId: string | null; finishReason: string | null }> {
   let text = '';
   let reasoning = '';
   let responseModel: string | null = null;
   let responseId: string | null = null;
+  let finishReason: string | null = null;
   await readSseStream(body, signal, {
     onLine: (payload) => consumeResponsesEvent(
       payload,
@@ -103,9 +123,13 @@ async function readResponsesText(
         if (identity.id) responseId = identity.id;
         if (identity.model) responseModel = identity.model;
       },
+      reason => {
+        finishReason = reason;
+      },
+      errorContext,
     ),
   });
-  return { text, responseModel, responseId };
+  return { text, reasoning, responseModel, responseId, finishReason };
 }
 
 export async function chatCompletion(
@@ -140,6 +164,7 @@ export async function chatCompletion(
     externalSignal: options.signal,
     timeoutMs: options.timeoutMs,
     defaultTimeoutMs: DEFAULT_RESPONSES_TIMEOUT_MS,
+    providerName: config.name,
     timeoutMessage: (timeoutMs) => `${config.name} (openai-responses) 请求超时（${timeoutMs}ms）`,
   });
   try {
@@ -155,21 +180,29 @@ export async function chatCompletion(
     });
     if (!response.ok) {
       const errorText = await response.text();
-      throw new Error(`${config.name} (openai-responses) error ${response.status}: ${errorText.slice(0, 500)}`);
+      throw createProviderHttpError({
+        status: response.status,
+        body: errorText,
+        executionScope: runtime?.executionScope,
+        providerName: config.name,
+      });
     }
-    if (!response.body) throw new Error('OpenAI Responses 返回了空响应流');
+    if (!response.body) throw createProviderOutputError({ kind: 'empty_response', providerName: config.name });
     const streamed = await readResponsesText(response.body, requestControl.signal, {
       onTextDelta: options.onTextDelta,
       onReasoningDelta: options.onReasoningDelta,
+    }, {
+      providerName: config.name,
+      executionScope: runtime?.executionScope,
     });
     options.onResponseMetadata?.({
       requestedModel: model,
       responseModel: streamed.responseModel,
       httpStatus: response.status,
       requestId: response.headers.get('x-request-id') ?? streamed.responseId,
-      finishReason: null,
+      finishReason: streamed.finishReason,
     });
-    if (!streamed.text.trim()) throw new Error(`${config.name} (openai-responses) 返回了空响应`);
+    if (!streamed.text.trim()) throw emptyOrReasoningError(config.name, streamed.reasoning);
     return streamed.text;
   } catch (error) {
     return requestControl.rethrow(error);
@@ -183,6 +216,23 @@ export async function completeOpenAiResponsesJson<T>(
   options: Omit<ChatOptions, 'responseFormat'>,
   runtime?: ScriptProviderRuntimeConfig
 ): Promise<T> {
-  const rawText = await chatCompletion(config, { ...options, responseFormat: 'json_object' }, runtime);
-  return parseJsonResponse<T>(rawText, config.name);
+  let finishReason: string | null = null;
+  const rawText = await chatCompletion(config, {
+    ...options,
+    responseFormat: 'json_object',
+    onResponseMetadata: metadata => {
+      finishReason = metadata.finishReason;
+      options.onResponseMetadata?.(metadata);
+    },
+  }, runtime);
+  return parseJsonResponse<T>(rawText, config.name, {
+    finishReason,
+    maxTokens: options.maxTokens ?? runtime?.maxTokens ?? config.maxTokens,
+  });
+}
+
+function emptyOrReasoningError(providerName: string, reasoning: string): ProviderDiagnosticError {
+  return reasoning.trim()
+    ? createProviderOutputError({ kind: 'reasoning_only', providerName, reasoningChars: reasoning.length })
+    : createProviderOutputError({ kind: 'empty_response', providerName });
 }

@@ -10,6 +10,12 @@ import { parseJsonResponse, withImageLabels } from './openai-compatible.ts';
 import { createScriptProviderRequestControl } from './request-control.ts';
 import { readSseStream } from './sse.ts';
 import type { ApiStyle, ProviderConfig } from './types.ts';
+import {
+  createProviderErrorFromBody,
+  createProviderHttpError,
+  createProviderOutputError,
+  type ProviderDiagnosticError,
+} from './error-diagnostics.ts';
 
 const ANTHROPIC_VERSION = '2023-06-01';
 const DEFAULT_ANTHROPIC_TIMEOUT_MS = 120_000;
@@ -70,6 +76,7 @@ export async function chatCompletion(
     externalSignal: options.signal,
     timeoutMs: options.timeoutMs,
     defaultTimeoutMs: DEFAULT_ANTHROPIC_TIMEOUT_MS,
+    providerName: config.name,
     timeoutMessage: (timeoutMs) => `${config.name} (anthropic-messages) 请求超时（${timeoutMs}ms）`,
   });
   try {
@@ -88,22 +95,30 @@ export async function chatCompletion(
 
     if (!response.ok) {
       const errorText = await response.text();
-      throw new Error(`${config.name} (anthropic-messages) error ${response.status}: ${errorText.slice(0, 500)}`);
+      throw createProviderHttpError({
+        status: response.status,
+        body: errorText,
+        executionScope: runtime?.executionScope,
+        providerName: config.name,
+      });
     }
     if (streaming) {
-      if (!response.body) throw new Error(`${config.name} (anthropic-messages) 返回了空响应流`);
+      if (!response.body) throw createProviderOutputError({ kind: 'empty_response', providerName: config.name });
       const streamed = await readAnthropicStream(response.body, requestControl.signal, {
         onTextDelta: options.onTextDelta,
         onReasoningDelta: options.onReasoningDelta,
+      }, {
+        providerName: config.name,
+        executionScope: runtime?.executionScope,
       });
       options.onResponseMetadata?.({
         requestedModel: model,
         responseModel: streamed.responseModel,
         httpStatus: response.status,
         requestId: response.headers.get('x-request-id') ?? streamed.responseId,
-        finishReason: null,
+        finishReason: streamed.finishReason,
       });
-      if (!streamed.text.trim()) throw new Error(`${config.name} (anthropic-messages) 返回了空响应`);
+      if (!streamed.text.trim()) throw emptyOrReasoningError(config.name, streamed.reasoning);
       return streamed.text;
     }
 
@@ -111,13 +126,14 @@ export async function chatCompletion(
       id?: string;
       model?: string;
       content?: string | Array<{ type?: string; text?: string }>;
+      stop_reason?: string | null;
     };
     options.onResponseMetadata?.({
       requestedModel: model,
       responseModel: typeof data.model === 'string' ? data.model : null,
       httpStatus: response.status,
       requestId: response.headers.get('x-request-id') ?? data.id ?? null,
-      finishReason: null,
+      finishReason: data.stop_reason === 'max_tokens' ? 'length' : data.stop_reason ?? null,
     });
     const rawText = typeof data.content === 'string'
       ? data.content
@@ -126,7 +142,7 @@ export async function chatCompletion(
           .map((block) => block.text)
           .join('');
 
-    if (!rawText.trim()) throw new Error(`${config.name} (anthropic-messages) 返回了空响应`);
+    if (!rawText.trim()) throw emptyOrReasoningError(config.name, '');
     return rawText;
   } catch (error) {
     return requestControl.rethrow(error);
@@ -142,24 +158,34 @@ async function readAnthropicStream(
     onTextDelta?: (accumulated: string) => void;
     onReasoningDelta?: (accumulated: string) => void;
   },
-): Promise<{ text: string; responseModel: string | null; responseId: string | null }> {
+  errorContext: {
+    providerName: string;
+    executionScope?: ScriptProviderRuntimeConfig['executionScope'];
+  },
+): Promise<{ text: string; reasoning: string; responseModel: string | null; responseId: string | null; finishReason: string | null }> {
   let text = '';
   let reasoning = '';
   let responseModel: string | null = null;
   let responseId: string | null = null;
+  let finishReason: string | null = null;
   await readSseStream(body, signal, {
     onLine(payload) {
       let event: Record<string, unknown>;
       try {
         event = JSON.parse(payload) as Record<string, unknown>;
       } catch {
-        throw new Error(`Anthropic Messages 返回了无效 SSE JSON: ${payload.slice(0, 300)}`);
+        throw createProviderOutputError({
+          kind: 'invalid_json',
+          providerName: errorContext.providerName,
+          invalidJsonContext: 'stream',
+        });
       }
       if (event.error) {
-        const message = event.error && typeof event.error === 'object' && 'message' in event.error
-          ? String((event.error as { message?: unknown }).message || 'unknown error')
-          : String(event.error);
-        throw new Error(`Anthropic Messages 流失败: ${message}`);
+        throw createProviderErrorFromBody({
+          body: JSON.stringify(event.error),
+          executionScope: errorContext.executionScope,
+          providerName: errorContext.providerName,
+        });
       }
       if (event.type === 'message_start' && event.message && typeof event.message === 'object') {
         const message = event.message as { id?: unknown; model?: unknown };
@@ -176,9 +202,13 @@ async function readAnthropicStream(
           callbacks.onReasoningDelta?.(reasoning);
         }
       }
+      if (event.type === 'message_delta' && event.delta && typeof event.delta === 'object') {
+        const stopReason = (event.delta as { stop_reason?: unknown }).stop_reason;
+        if (typeof stopReason === 'string') finishReason = stopReason === 'max_tokens' ? 'length' : stopReason;
+      }
     },
   });
-  return { text, responseModel, responseId };
+  return { text, reasoning, responseModel, responseId, finishReason };
 }
 
 export async function completeAnthropicMessagesJson<T>(
@@ -186,14 +216,28 @@ export async function completeAnthropicMessagesJson<T>(
   options: Omit<ChatOptions, 'responseFormat'>,
   runtime?: ScriptProviderRuntimeConfig,
 ): Promise<T> {
+  let finishReason: string | null = null;
   const rawText = await chatCompletion(
     config,
     {
       ...options,
       responseFormat: 'json_object',
       stream: Boolean(options.stream || options.onTextDelta || options.onReasoningDelta),
+      onResponseMetadata: metadata => {
+        finishReason = metadata.finishReason;
+        options.onResponseMetadata?.(metadata);
+      },
     },
     runtime,
   );
-  return parseJsonResponse<T>(rawText, config.name);
+  return parseJsonResponse<T>(rawText, config.name, {
+    finishReason,
+    maxTokens: options.maxTokens ?? runtime?.maxTokens ?? config.maxTokens,
+  });
+}
+
+function emptyOrReasoningError(providerName: string, reasoning: string): ProviderDiagnosticError {
+  return reasoning.trim()
+    ? createProviderOutputError({ kind: 'reasoning_only', providerName, reasoningChars: reasoning.length })
+    : createProviderOutputError({ kind: 'empty_response', providerName });
 }
