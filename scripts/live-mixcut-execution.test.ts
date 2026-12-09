@@ -64,6 +64,7 @@ try {
   const { getBatchOutputArrangementView, applyBatchOutputClipEdit } = await import('../lib/live-mixcut/output-arrangement.ts');
   const { setBatchPlanReviews } = await import('../lib/live-mixcut/review.ts');
   const { runFfmpeg } = await import('../lib/ffmpeg.ts');
+  const { MEDIA_DURATION_BASIS_VERSION } = await import('../lib/live-mixcut/media-duration-basis.ts');
   db.pragma('foreign_keys=ON');
   db.exec(`CREATE TABLE projects (id TEXT PRIMARY KEY,name TEXT NOT NULL,productCode TEXT DEFAULT 'FORMULA',exportDirName TEXT DEFAULT '',createdAt TEXT DEFAULT '2026-10-23T00:00:00Z',storeCode TEXT DEFAULT '',productSubmodel TEXT DEFAULT '',productionType TEXT DEFAULT '',editorName TEXT DEFAULT '',namingDate TEXT DEFAULT '20261023');
     INSERT INTO projects (id,name) VALUES ('p','执行检查');`);
@@ -281,11 +282,28 @@ try {
     fs.renameSync(`${managed.filePath}.missing`, managed.filePath);
   }
   const failedTask = currentCard().executionTask!;
+  // 旧任务重试：只重跑时长核验，不重写脚本、不重新合成配音、不重排时间。
+  const stageResults = () => new Map((db.prepare('SELECT stageId,resultJson FROM live_mixcut_stage_results').all() as
+    Array<{ stageId: string; resultJson: string }>).map(row => [row.stageId, row.resultJson]));
+  const stagesBeforeRetry = stageResults();
+  const executionStageId = (db.prepare('SELECT targetId FROM live_mixcut_tasks WHERE id=?').get(failedTask.id) as
+    { targetId: string }).targetId;
   retryTask(db, 'p', failedTask.id);
   await runChecks();
   assert.equal(currentCard().executionTask?.id, failedTask.id, '恢复同一原片后重试原任务，不重新选片');
   assert.equal(currentCard().executionTask?.attemptCount, 2);
   assert.equal(currentCard().approvable, true);
+  const stagesAfterRetry = stageResults();
+  assert.deepEqual([...stagesAfterRetry.keys()].filter(stageId => !stagesBeforeRetry.has(stageId)), [executionStageId],
+    '重试核验只写执行检查结果，不重写稿、不重新合成配音、不重排时间');
+  for (const [stageId, resultJson] of stagesBeforeRetry) {
+    assert.equal(stagesAfterRetry.get(stageId), resultJson, `重试核验不能改动已有阶段结果：${stageId}`);
+  }
+  // 检查结果记录本次采用的计时口径；旧的容器口径结果作废，按新口径重验一次。
+  const rejectedExecutionResult = JSON.parse(stagesAfterRetry.get(executionStageId)!) as
+    { version: number; durationBasisVersion?: string };
+  assert.equal(rejectedExecutionResult.version, 2, '执行检查结果版本随核验口径升级');
+  assert.equal(rejectedExecutionResult.durationBasisVersion, MEDIA_DURATION_BASIS_VERSION, '执行检查记录本次计时口径');
 
   edit({ type: 'set_narration_gain', gainDb: -3 });
   const interruptedTask = currentCard().executionTask!.id;
