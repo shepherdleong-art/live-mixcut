@@ -183,7 +183,8 @@ export function materializeFormulaScheduleOutput(db: Database.Database, projectI
     const timeline = result.timeline;
     const loudnessBySound = new Map((result.audioLoudness ?? []).map(fact => [fact.soundId, fact]));
 
-    const videoSources = timeline.clips.map(clip => ({ mediaId: clip.id, assetId: clip.assetId, contentFingerprint: clip.contentFingerprint }));
+    const videoSources = timeline.clips.map(clip => ({ mediaId: clip.id, assetId: clip.assetId,
+      contentFingerprint: clip.contentFingerprint, logicalCode: clip.logicalCode, fileName: clip.fileName }));
     const voFiles = new Map<number, SchedulingFile>();
     for (const item of result.plan.items) if (item.kind === 'vo') voFiles.set(item.slotIndex, item.file);
     const audioSources: FormulaOutputAudioSource[] = timeline.sounds.map(sound => {
@@ -195,6 +196,7 @@ export function materializeFormulaScheduleOutput(db: Database.Database, projectI
       }));
       if (sound.kind === 'narration') return { mediaId: sound.id, kind: 'narration', contentFingerprint: sound.contentFingerprint,
         sourceDurationUs: sound.sourceOutUs, verifiedInUs: 0, verifiedOutUs: sound.sourceOutUs, words,
+        logicalCode: sound.logicalCode, fileName: sound.fileName,
         ...(loudness ? { loudness } : {}),
         ...(sound.timingSource ? { timingSource: sound.timingSource } : {}),
         ...(sound.externalNarrationId ? { externalNarrationId: sound.externalNarrationId } : {}) };
@@ -203,6 +205,7 @@ export function materializeFormulaScheduleOutput(db: Database.Database, projectI
       return { mediaId: sound.id, kind: 'source', contentFingerprint: sound.contentFingerprint,
         sourceDurationUs: file.durationUs, verifiedInUs: sound.sourceInUs, verifiedOutUs: sound.sourceOutUs,
         slotId: selectionSlotId(selection, sound.slotIndex), assetId: sound.assetId, words,
+        logicalCode: sound.logicalCode, fileName: sound.fileName,
         ...(loudness ? { loudness } : {}) };
     });
     const basis: FormulaOutputBasis = { version: 1, selectionStageId: stage.selectionStageId, timelineStageId: scheduleStageId,
