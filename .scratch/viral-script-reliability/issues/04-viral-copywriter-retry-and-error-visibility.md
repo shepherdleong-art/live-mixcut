@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: open
+Execution: claimed
 Blocked by: 01
 
 # 04 · AI 写脚本补齐 400001 退避重试与审脚本表真实诊断透传
