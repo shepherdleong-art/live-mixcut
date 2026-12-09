@@ -259,6 +259,18 @@ try {
     recheckQuote: claim => { pipelineCalls.push({ kind: 'recheck', claim }); return claim.includes('12cm') ? '座垫厚 12cm（内部检测）' : null; },
     organize: facts => { pipelineCalls.push({ kind: 'organize' }); return [{ title: '加厚坐垫与小 Q 簧内芯', detail: '座垫厚 12cm，长时间坐也稳；内芯采用小 Q 簧。', factIds: facts.map(fact => fact.id) }]; },
   });
+  const manyPointExtraction = (count: number): ViralRawPageExtraction => ({
+    productName: '云朵沙发 PS838', category: '沙发', brand: '云朵家居',
+    points: Array.from({ length: count }, (_, index) => {
+      const marker = `${String.fromCharCode(65 + (index % 26))}${String.fromCharCode(65 + Math.floor(index / 26))}`;
+      const fact = index === 2 ? '坐垫厚度 12 厘米' : `第${marker}条详情说明`;
+      return {
+        title: `卖点${marker}`, fact, evidenceQuote: fact,
+        tileRefs: ['tile_1'], limits: [{ kind: 'other' as const, text: `限定${marker}` }],
+        confidence: 'medium',
+      };
+    }),
+  });
   let spView = sp.readSellingPointsView(db, 'p');
   assert.equal(spView.revision, 0);
   assert.equal(spView.library, null);
@@ -601,6 +613,231 @@ try {
     assert.equal(terminalView.libraries.length, 0);
   }
 
+  // 11.1 五十多条事实自动分批；合并后每条事实恰好归属一次，数字和限定仍按原文核对。
+  {
+    seedLiveMixcutProjects({ db }, ['organize-batches-56']);
+    await importDetailPageImage(db, 'organize-batches-56', { sourceName: '五十六批.jpg', bytes: pageA });
+    const organizeBatches: string[][] = [];
+    let recheckCalls = 0;
+    const batchModel = makeModel({
+      id: 'organize-batches-56-selling',
+      extract: async () => manyPointExtraction(56),
+      recheckQuote: claim => { recheckCalls += 1; return claim; },
+      organize: facts => {
+        organizeBatches.push(facts.map(fact => fact.id));
+        return facts.map(fact => ({ title: fact.title, detail: fact.fact, factIds: [fact.id] }));
+      },
+    });
+    const batched = await sp.organizeSellingPointExtraction(db, 'organize-batches-56',
+      { expectedRevision: 0 }, batchModel);
+    assert.equal(batched.run?.state, 'completed', batched.run?.message ?? '大批量事实应分批完成');
+    assert.equal(organizeBatches.length, 3, '56 条事实按每批不超过 20 条拆成三批');
+    assert(organizeBatches.every(batch => batch.length >= 15 && batch.length <= 20),
+      `每批应为 15～20 条，实际 ${organizeBatches.map(batch => batch.length).join('/')}`);
+    const assigned = organizeBatches.flat();
+    assert.deepEqual(assigned, Array.from({ length: 56 }, (_, index) => `F${index + 1}`),
+      '全量事实按原顺序恰好交给整理一次');
+    assert.equal(new Set(assigned).size, 56, '全量事实无重复归属');
+    assert.equal(batched.points.length, 56);
+    assert.equal(recheckCalls, 1, '只有带数字的卖点需要复看');
+    const numeric = batched.points.find(point => point.factText.includes('12'));
+    assert(numeric, '数字事实应完整合并进卖点库');
+    assert.match(numeric.detail, /12/);
+    assert(batched.points.every(point => point.limits.length === 1), '限定条件随每条事实保留');
+  }
+
+  // 11.2 整体整理只返回推理内容或被截断时，不再拿同一份事实原样重试，而是立即改成分批。
+  {
+    const { ProviderDiagnosticError } = await import('../lib/script-providers/error-diagnostics.ts');
+    for (const kind of ['reasoning_only', 'output_truncated'] as const) {
+      const project = `organize-${kind}-fallback`;
+      seedLiveMixcutProjects({ db }, [project]);
+      await importDetailPageImage(db, project, { sourceName: `${kind}.jpg`, bytes: pageA });
+      const batchSizes: number[] = [];
+      const model = makeModel({
+        id: `${project}-selling`,
+        extract: async () => manyPointExtraction(24),
+        recheckQuote: claim => claim,
+        organize: facts => {
+          batchSizes.push(facts.length);
+          if (batchSizes.length === 1) {
+            throw new ProviderDiagnosticError(kind, kind === 'reasoning_only'
+              ? '只返回了推理内容，正文为空'
+              : '模型输出达到最大 Token 上限被截断', null);
+          }
+          return facts.map(fact => ({ title: fact.title, detail: fact.fact, factIds: [fact.id] }));
+        },
+      });
+      const view = await sp.organizeSellingPointExtraction(db, project, { expectedRevision: 0 }, model);
+      assert.equal(view.run?.state, 'completed', view.run?.message ?? `${kind} 应降级分批完成`);
+      assert.deepEqual(batchSizes.slice(0, 1), [24], '先尝试整体整理');
+      assert.equal(batchSizes.filter(size => size === 24).length, 1, '受限后不得原样重试同一份完整事实');
+      assert.equal(batchSizes.slice(1).reduce((sum, size) => sum + size, 0), 24,
+        '降级后的批次覆盖全部事实');
+      assert.equal(view.points.length, 24);
+    }
+  }
+
+  // 11.3 分批后仍输出受限：清晰失败，不修补、不发布，上一版继续可读。
+  {
+    const { ProviderDiagnosticError } = await import('../lib/script-providers/error-diagnostics.ts');
+    seedLiveMixcutProjects({ db }, ['organize-batch-limited']);
+    await importDetailPageImage(db, 'organize-batch-limited', { sourceName: '分批受限.jpg', bytes: pageA });
+    const initialModel = makeModel({
+      id: 'organize-batch-limited-selling',
+      extract: async () => manyPointExtraction(1),
+      recheckQuote: claim => claim,
+      organize: facts => facts.map(fact => ({ title: fact.title, detail: fact.fact, factIds: [fact.id] })),
+    });
+    const initial = await sp.organizeSellingPointExtraction(db, 'organize-batch-limited',
+      { expectedRevision: 0 }, initialModel);
+    assert.equal(initial.run?.state, 'completed');
+    assert.equal(initial.revision, 1);
+    const batchSizes: number[] = [];
+    const limitedModel = makeModel({
+      id: 'organize-batch-limited-selling',
+      extract: async () => manyPointExtraction(56),
+      recheckQuote: claim => claim,
+      organize: facts => {
+        batchSizes.push(facts.length);
+        if (batchSizes.length === 2) {
+          throw new ProviderDiagnosticError('reasoning_only', '只返回了推理内容，正文为空', null);
+        }
+        return facts.map(fact => ({ title: fact.title, detail: fact.fact, factIds: [fact.id] }));
+      },
+    });
+    const failed = await sp.organizeSellingPointExtraction(db, 'organize-batch-limited',
+      { expectedRevision: initial.revision }, limitedModel);
+    assert.equal(failed.run?.state, 'failed');
+    assert.deepEqual(batchSizes.slice(0, 2), [19, 19], '第二批复用受限后立即停止，不再发第三批');
+    assert.equal(batchSizes.length, 2);
+    assert.match(failed.run?.message ?? '', /分批后仍输出受限/);
+    assert.match(failed.run?.message ?? '', /未发布卖点库/);
+    assert.equal(failed.revision, initial.revision, '失败运行不新增版本');
+    assert.equal(failed.library?.id, initial.library?.id, '上一版卖点库仍可读');
+    assert.equal(failed.points.length, 1);
+    assert.equal(failed.publishedLibraryId ?? null, null);
+  }
+
+  // 11.4 分批中间批遇到鉴权、额度或 451：失败请求只发一次，停止后续批，不修补也不发布。
+  {
+    const {
+      ProviderDiagnosticError, createProviderErrorFromBody, createProviderHttpError,
+    } = await import('../lib/script-providers/error-diagnostics.ts');
+    const comparisonCount = () => Number((db.prepare(
+      'SELECT count(*) AS value FROM live_mixcut_viral_comparisons',
+    ).get() as { value: number }).value);
+    const terminalCases = [
+      {
+        name: 'auth',
+        error: new ProviderDiagnosticError('auth_failed', '上游鉴权失败', 401),
+        expected: /上游鉴权失败/,
+      },
+      {
+        name: 'quota',
+        error: createProviderErrorFromBody({
+          body: JSON.stringify({ error: { code: 'insufficient_quota', message: 'sk-quota-secret' } }),
+          status: 429,
+        }),
+        expected: /上游额度不足/,
+      },
+      {
+        name: 'content-451',
+        error: createProviderHttpError({
+          body: JSON.stringify({ error: { message: 'https://signed.example/prompt?token=451' } }),
+          status: 451,
+        }),
+        expected: /上游内容审核拒绝/,
+      },
+    ] as const;
+    for (const terminalCase of terminalCases) {
+      const project = `organize-batch-terminal-${terminalCase.name}`;
+      seedLiveMixcutProjects({ db }, [project]);
+      await importDetailPageImage(db, project, { sourceName: `${terminalCase.name}.jpg`, bytes: pageA });
+      const initial = await sp.organizeSellingPointExtraction(db, project, { expectedRevision: 0 }, makeModel({
+        id: `${project}-selling`,
+        extract: async () => manyPointExtraction(1),
+        recheckQuote: claim => claim,
+        organize: facts => facts.map(fact => ({ title: fact.title, detail: fact.fact, factIds: [fact.id] })),
+      }));
+      assert.equal(initial.run?.state, 'completed');
+      const comparisonsBefore = comparisonCount();
+      const batchSizes: number[] = [];
+      let failedRequests = 0;
+      const terminalModel = makeModel({
+        id: `${project}-selling`,
+        extract: async () => manyPointExtraction(56),
+        recheckQuote: claim => claim,
+        organize: facts => {
+          batchSizes.push(facts.length);
+          if (batchSizes.length === 2) {
+            failedRequests += 1;
+            throw terminalCase.error;
+          }
+          return facts.map(fact => ({ title: fact.title, detail: fact.fact, factIds: [fact.id] }));
+        },
+      });
+      const failed = await sp.organizeSellingPointExtraction(db, project,
+        { expectedRevision: initial.revision, retry: { sleep: async () => {} } }, terminalModel);
+      assert.equal(failed.run?.state, 'failed', `${terminalCase.name} 应失败收尾`);
+      assert.match(failed.run?.message ?? '', terminalCase.expected);
+      assert.deepEqual(batchSizes, [19, 19], `${terminalCase.name} 在第二批判定终止后不再发第三批`);
+      assert.equal(failedRequests, 1, `${terminalCase.name} 的终止请求只发生一次`);
+      assert.equal(failed.revision, initial.revision, `${terminalCase.name} 不新增卖点库版本`);
+      assert.equal(failed.library?.id, initial.library?.id, `${terminalCase.name} 保留上一版可读`);
+      assert.equal(failed.points.length, 1);
+      assert.equal(failed.publishedLibraryId ?? null, null, `${terminalCase.name} 不发布半成品`);
+      assert.equal(comparisonCount(), comparisonsBefore, `${terminalCase.name} 不触发新的自动对照`);
+      const serialized = JSON.stringify({ message: failed.run?.message, errors: failed.run?.errors });
+      assert.doesNotMatch(serialized, /sk-quota-secret|signed\.example|token=451/,
+        `${terminalCase.name} 不泄露上游正文或签名链接`);
+    }
+  }
+
+  // 11.5 分批中的瞬时错误沿用 02 的抖动退避；失败的真实整理请求也计入运行调用数。
+  {
+    const { ProviderDiagnosticError } = await import('../lib/script-providers/error-diagnostics.ts');
+    seedLiveMixcutProjects({ db }, ['organize-batch-retry']);
+    await importDetailPageImage(db, 'organize-batch-retry', { sourceName: '分批重试.jpg', bytes: pageA });
+    let extractCalls = 0;
+    let recheckCalls = 0;
+    let organizeCalls = 0;
+    const delays: number[] = [];
+    const retryModel = makeModel({
+      id: 'organize-batch-retry-selling',
+      extract: async () => {
+        extractCalls += 1;
+        return manyPointExtraction(56);
+      },
+      recheckQuote: claim => {
+        recheckCalls += 1;
+        return claim;
+      },
+      organize: facts => {
+        organizeCalls += 1;
+        if (organizeCalls === 3) {
+          throw new ProviderDiagnosticError('invalid_json', '返回了无效 JSON，请让模型只输出一个完整 JSON 对象后重试。');
+        }
+        return facts.map(fact => ({ title: fact.title, detail: fact.fact, factIds: [fact.id] }));
+      },
+    });
+    const retried = await sp.organizeSellingPointExtraction(db, 'organize-batch-retry', {
+      expectedRevision: 0,
+      retry: {
+        transientDelaysMs: [29],
+        maxTransientRetries: 1,
+        jitter: () => 1,
+        sleep: async (ms: number) => { delays.push(ms); },
+      },
+    }, retryModel);
+    assert.equal(retried.run?.state, 'completed', retried.run?.message ?? '分批瞬时错误应退避重试');
+    assert.deepEqual(delays, [29], '按 02 的瞬时错误阶梯带抖动等待');
+    assert.equal(organizeCalls, 4, '第二批失败一次后重试，再处理第三批');
+    assert.equal(retried.run?.counts.modelCalls, extractCalls + recheckCalls + organizeCalls,
+      '每次真实模型调用（含失败请求）都准确计入运行调用数');
+    assert.equal(retried.points.length, 56);
+  }
+
   // 12. 单页批次断点：首批成功、次批终止；显式续提只补缺批并按原切片顺序合并。
   {
     const { ProviderDiagnosticError } = await import('../lib/script-providers/error-diagnostics.ts');
@@ -779,7 +1016,7 @@ try {
     assert.equal(wrongCalls, 0, '模型不兼容时任何模型调用都不发');
 
     let resumedExtractCalls = 0;
-    let resumedFactCount = 0;
+    const resumedFactIds: string[] = [];
     const resumedModel = makeModel({
       id: 'checkpoint-62-selling',
       extract: async () => {
@@ -788,7 +1025,7 @@ try {
       },
       recheckQuote: claim => claim,
       organize: facts => {
-        resumedFactCount = facts.length;
+        resumedFactIds.push(...facts.map(fact => fact.id));
         return [{ title: '事实集', detail: '详情页已列明。', factIds: facts.map(fact => fact.id) }];
       },
     });
@@ -800,7 +1037,8 @@ try {
     }, resumedModel);
     assert.equal(resumed.run?.state, 'completed', resumed.run?.message ?? '62 条续提应完成');
     assert.equal(resumedExtractCalls, 0, '整页已保存时续提不再看图');
-    assert.equal(resumedFactCount, 62, '62 条全部进入同一套证据门禁');
+    assert.deepEqual(resumedFactIds, Array.from({ length: 62 }, (_, index) => `F${index + 1}`),
+      '62 条全部进入同一套证据门禁');
     assert.equal(resumed.run?.counts.rawPoints, 62);
     assert.equal(sp.readSellingPointsView(db, 'checkpoint-62', undefined,
       { id: 'checkpoint-62-selling', name: '假卖点视觉', model: 'fake-selling/1' }).resume.available, false,
@@ -862,7 +1100,7 @@ try {
         reusedPages: 0, pageResults: { 0: legacyPage },
       }), legacyAt, legacyAt);
     let legacyExtractCalls = 0;
-    let legacyFactCount = 0;
+    const legacyFactIds: string[] = [];
     const legacyModel = makeModel({
       id: 'checkpoint-62-selling',
       extract: async () => {
@@ -871,7 +1109,7 @@ try {
       },
       recheckQuote: claim => claim,
       organize: facts => {
-        legacyFactCount = facts.length;
+        legacyFactIds.push(...facts.map(fact => fact.id));
         return [{ title: '事实集', detail: '详情页已列明。', factIds: facts.map(fact => fact.id) }];
       },
     });
@@ -882,7 +1120,8 @@ try {
     }, legacyModel);
     assert.equal(legacyView.run?.state, 'completed', legacyView.run?.message ?? '旧 pageResults 应可续提');
     assert.equal(legacyExtractCalls, 0, '旧整页结果不需要重新看图');
-    assert.equal(legacyFactCount, 62, '旧 pageResults 回读不再被 40 条截断');
+    assert.deepEqual(legacyFactIds, Array.from({ length: 62 }, (_, index) => `F${index + 1}`),
+      '旧 pageResults 回读不再被 40 条截断，分批后仍覆盖全部 62 条');
   }
 
   // 14. 详情页顺序变化后断点失效；显式续提在模型调用前拒绝。
