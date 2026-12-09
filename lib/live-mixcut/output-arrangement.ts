@@ -25,7 +25,7 @@ import { batchSourceReview, batchSourceWarnings, type BatchSourceConflictGroup }
 import { editFormulaOutputNarration, readFormulaOutputAudioPlan, readFormulaOutputBasis, reconcileFormulaOutputAudio, type FormulaOutputAudioPlan } from './formula/output-audio.ts';
 import { formulaOutputPreviewMedia, type FormulaOutputPreviewMedia } from './formula/output-preview.ts';
 import { effectiveFormulaOutputBasis } from './formula/manual-audio-basis.ts';
-import { arrangementShotGaps, type FormulaShotGap } from './formula/shot-gaps.ts';
+import { arrangementShotGaps, FORMULA_SHOT_GAP_BLOCKER, readFormulaShotGaps, type FormulaShotGap } from './formula/shot-gaps.ts';
 import { formulaExecutionAvailable } from './formula/execution-gate.ts';
 import { freezeFormulaMusicEdit, readFormulaMusicSource } from './formula/output-music.ts';
 import { DEFAULT_MUSIC_DUCKING, readMusicDucking, type MusicDuckingConfig } from '../media-core/music-ducking.ts';
@@ -35,6 +35,7 @@ import { manualMediaForClip, readFormulaManualMedia } from './formula/manual-med
 import { FINAL_EDIT_FPS } from '../media-core/render-contract.ts';
 import { getFormulaCollection } from './formula/collection-store.ts';
 import { readFormulaMaterialFolderAssignments } from './formula/material-folder-store.ts';
+import { readFormulaMaterialView } from './formula/material-view.ts';
 import type { FormulaMaterialFolder } from './formula/material-folders.ts';
 import { outputFrameRateReadOnlyReason } from './output-frame-rate.ts';
 import { effectiveMusicGainDb, readBgmLoudness, readBgmLoudnessForTrack } from '../media-core/bgm-loudness.ts';
@@ -97,6 +98,10 @@ export interface BatchOutputPoolAssetView {
   /** 本批次版本中，当前候选封面用到该素材的全部成片计划。 */
   coverUsedByPlanIds: string[];
   folders: FormulaMaterialFolder[];
+  /** 补镜/换片可用的取用范围：人工有效片段优先，其次自动边界；没有登记时为 null（只受原片时长约束）。 */
+  usableInUs: number | null;
+  usableOutUs: number | null;
+  usableRangeOrigin: 'manual' | 'automatic' | 'speech' | 'legacy_analysis' | null;
 }
 
 export interface BatchOutputSubtitleCueView {
@@ -183,6 +188,8 @@ export type BatchOutputClipEdit = (
   | { type: 'trim_audio_clip'; track: AudioTrackKind; clipId: string; sourceStartUs: number; sourceEndUs: number; timelineStartUs?: number; timelineEndUs?: number }
   | { type: 'move_audio_clip'; track: AudioTrackKind; clipId: string; timelineStartUs: number }
   | { type: 'insert'; afterClipId: string | null; assetId: string; durationUs?: number; timelineStartUs?: number; formulaSourceId?: string }
+  /** 句级缺口补镜：把人工核验过的片段等长放进缺口，并在同一事务里消费这处缺口。 */
+  | { type: 'apply_shot_gap'; gapId: string; assetId: string; sourceStartUs?: number; sourceEndUs?: number; formulaSourceId?: string }
   | { type: 'split'; clipId: string; offsetUs: number }
   | { type: 'set_cover'; assetId: string; timeUs: number; framing?: CoverFraming | null; title?: unknown; packaging?: FinalEditPackagingConfig; expectedEditRevision?: number; expectedOutputVersionId?: string }
   | { type: 'set_music_track'; trackId: string | null }
@@ -220,6 +227,8 @@ export interface BatchOutputRestoreSnapshot {
   audio?: unknown;
   audioPlan?: unknown;
   preserveGaps?: unknown;
+  /** 句级缺口快照：撤销一次补镜时要连同缺口一起恢复，不能只留下画面却没有占位。 */
+  shotGaps?: unknown;
   /** 存在人工字幕覆盖时 true;false 表示恢复自动字幕(清除人工 cues)。 */
   subtitleOverride?: unknown;
   subtitleCues?: unknown;
@@ -723,12 +732,23 @@ export function getBatchOutputArrangementView(
   const module4DisplayNames = resolveModule4AssetDisplayNames(db, poolRows.map((row) => row.assetId));
   const collection = getFormulaCollection(db, projectId, batchId);
   const folderAssignments = collection && readFormulaMaterialFolderAssignments(db, collection.id, poolRows.map(row => row.assetId));
+  // 只有缺口草稿需要补镜：这时才读人工有效片段/自动边界，普通审片页不为此多读素材资料。
+  const shotGaps = arrangementShotGaps(arrangement);
+  const materialUsableRanges = shotGaps.length ? (() => {
+    try {
+      const view = readFormulaMaterialView(db, projectId, batchId);
+      return new Map(view.items.map(item => [item.assetId, item] as const));
+    } catch {
+      return new Map();
+    }
+  })() : new Map();
   const poolAssets = poolRows.map((row): BatchOutputPoolAssetView => {
     const media = asRecord(parseJson(row.mediaJson));
     const durationUs = poolAssetDurationUs(row);
     const mediaDurationSec = finiteNumber(media?.durationSec);
     const encodedAssetId = encodeURIComponent(row.assetId);
     const usageCounts = usageByAsset.get(row.assetId);
+    const usable = materialUsableRanges.get(row.assetId);
     return {
       assetId: row.assetId,
       displayName: nonEmptyString(media?.displayName) ?? module4DisplayNames.get(row.assetId) ?? nonEmptyString(media?.filename) ?? `素材 ${row.assetId.slice(0, 8)}`,
@@ -746,6 +766,9 @@ export function getBatchOutputArrangementView(
       useCountByPlanId: Object.fromEntries(usageCounts ?? []),
       coverUsedByPlanIds: [...(coverUsageByAsset.get(row.assetId) ?? [])].sort(),
       folders: folderAssignments?.get(row.assetId)?.folders ?? [],
+      usableInUs: usable?.usableInUs ?? null,
+      usableOutUs: usable?.usableOutUs ?? null,
+      usableRangeOrigin: usable?.usableRangeOrigin ?? null,
     };
   });
 
@@ -941,6 +964,15 @@ export function applyBatchOutputClipEdit(
       }
       if (edit.timelineStartUs !== undefined && (!Number.isSafeInteger(edit.timelineStartUs) || edit.timelineStartUs < 0)) {
         throw new BatchDomainError('invalid_input', '插入时间轴位置必须是非负安全整数(微秒)');
+      }
+      break;
+    case 'apply_shot_gap':
+      if (!nonEmptyString(edit.gapId)) throw new BatchDomainError('invalid_input', '补镜需要明确的缺口身份');
+      if (!nonEmptyString(edit.assetId)) throw new BatchDomainError('invalid_input', '补镜需要选择原片');
+      if (!nonEmptyString(edit.formulaSourceId)) throw new BatchDomainError('invalid_input', '补镜缺少人工核验记录');
+      if (!Number.isSafeInteger(Number(edit.sourceStartUs)) || !Number.isSafeInteger(Number(edit.sourceEndUs))
+        || Number(edit.sourceStartUs) < 0 || Number(edit.sourceEndUs) <= Number(edit.sourceStartUs)) {
+        throw new BatchDomainError('invalid_input', '补镜取用区间无效');
       }
       break;
     case 'split':
@@ -1339,6 +1371,46 @@ export function applyBatchOutputClipEdit(
         ...(proof ? { sourceStartUs: proof.inUs, sourceEndUs: proof.outUs, formulaSourceId: proof.id } : {}),
         timelineStartUs: insertStart, timelineEndUs: insertStart + insertDurationUs });
       if (insertStart > previousEnd) arrangement.preserveGaps = true;
+      visualChanged = true;
+    } else if (edit.type === 'apply_shot_gap') {
+      if (!arrangement.formula) throw new BatchDomainError('invalid_input', '仅实拍公式成片支持句级补镜');
+      const gaps = arrangementShotGaps(arrangement);
+      const gap = gaps.find(item => item.gapId === edit.gapId);
+      if (!gap) throw new BatchDomainError('conflict', '这处缺口已补齐或成片已变化，请刷新后重试');
+      const gapStartUs = frameAlignUs(gap.timelineStartUs);
+      const gapEndUs = frameAlignUs(gap.timelineEndUs);
+      const sourceStartUs = frameAlignUs(Number(edit.sourceStartUs));
+      const sourceEndUs = frameAlignUs(Number(edit.sourceEndUs));
+      if (gapEndUs <= gapStartUs || sourceEndUs - sourceStartUs !== gapEndUs - gapStartUs) {
+        throw new BatchDomainError('invalid_input', '补镜片段须与缺口等长，不能越过相邻已确认镜头');
+      }
+      const targetAssetId = edit.assetId.trim();
+      const target = readAvailableEditingAsset(db, projectId, lineage.batchVersionId, targetAssetId);
+      if (!target) throw new BatchDomainError('invalid_input', '补镜素材不在本批次冻结素材池或项目可用素材中');
+      if (target.excluded === 1) throw new BatchDomainError('conflict', '补镜素材已被排除出本批次分配');
+      const proof = readFormulaManualMedia(db, projectId, outputVersionId, String(edit.formulaSourceId ?? ''));
+      if (proof.candidate.assetId !== targetAssetId || proof.candidate.contentFingerprint !== target.contentFingerprint
+        || proof.inUs !== sourceStartUs || proof.outUs !== sourceEndUs) {
+        throw new BatchDomainError('conflict', '补镜与核验的素材或区间不一致');
+      }
+      if (clips.some(clip => Number(clip.timelineStartUs) < gapEndUs && Number(clip.timelineEndUs) > gapStartUs)) {
+        throw new BatchDomainError('conflict', '这处缺口已经被其他编辑占用，请刷新后重试');
+      }
+      clips.push({ ...manualClipRecord(targetAssetId, target.contentFingerprint, sourceEndUs - sourceStartUs, 'manual_gap_fill'),
+        sourceStartUs, sourceEndUs, formulaSourceId: proof.id, timelineStartUs: gapStartUs, timelineEndUs: gapEndUs });
+      clips.sort((left, right) => Number(left.timelineStartUs) - Number(right.timelineStartUs));
+      // 只消费这一处缺口；另一处和此前的人工选择保持原样，只更新它两侧的相邻镜头标记。
+      const remaining = gaps.filter(item => item.gapId !== edit.gapId).map((item): FormulaShotGap => ({
+        ...item,
+        prevClipId: nonEmptyString(clips.filter(clip => Number(clip.timelineEndUs) <= item.timelineStartUs).at(-1)?.clipId),
+        nextClipId: nonEmptyString(clips.find(clip => Number(clip.timelineStartUs) >= item.timelineEndUs)?.clipId),
+      }));
+      if (remaining.length) arrangement.shotGaps = remaining;
+      else {
+        delete arrangement.shotGaps;
+        arrangement.blockers = (Array.isArray(arrangement.blockers) ? arrangement.blockers as unknown[] : [])
+          .filter(value => value !== FORMULA_SHOT_GAP_BLOCKER);
+      }
       visualChanged = true;
     } else if (edit.type === 'split') {
       const index = clipIndex(edit.clipId);
@@ -1788,6 +1860,10 @@ export function applyBatchOutputClipEdit(
       if (nextNarrationGainDb === NARRATION_GAIN_DB_DEFAULT) delete nextNarration.gainDb;
       else nextNarration.gainDb = nextNarrationGainDb;
       const nextPreserveGaps = snapshot.preserveGaps === true;
+      // 撤销一次补镜：把快照里的缺口快照一起恢复；旧客户端没带这个字段时保持现状。
+      const nextShotGaps = snapshot.shotGaps === undefined ? null : readFormulaShotGaps(snapshot.shotGaps);
+      const shotGapsKey = (gaps: FormulaShotGap[] | null) => JSON.stringify((gaps ?? []).map(gap =>
+        [gap.gapId, gap.lineIndex, gap.timelineStartUs, gap.timelineEndUs]));
 
       // -- 内容等价判定:画面流相同且其余字段相同 → 纯结构恢复(不递增 revision、不清 review) --
       const streamEqual = visualStreamKey(clips) === visualStreamKey(restoredClips);
@@ -1821,6 +1897,7 @@ export function applyBatchOutputClipEdit(
         && currentBgm.fadeInSec === musicFadeInSec
         && currentBgm.fadeOutSec === musicFadeOutSec
         && normalizeNarrationGainDb(currentNarration.gainDb) === nextNarrationGainDb
+        && shotGapsKey(arrangementShotGaps(arrangement)) === (nextShotGaps === null ? shotGapsKey(arrangementShotGaps(arrangement)) : shotGapsKey(nextShotGaps))
         && Boolean(arrangement.preserveGaps) === nextPreserveGaps;
 
       arrangement.packaging = nextPackaging;
@@ -1846,6 +1923,17 @@ export function applyBatchOutputClipEdit(
       arrangement.narration = nextNarration;
       if (nextPreserveGaps) arrangement.preserveGaps = true;
       else delete arrangement.preserveGaps;
+      if (nextShotGaps !== null) {
+        if (nextShotGaps.length) {
+          arrangement.shotGaps = nextShotGaps;
+          arrangement.blockers = [...new Set([...(Array.isArray(arrangement.blockers) ? arrangement.blockers as string[] : []),
+            FORMULA_SHOT_GAP_BLOCKER])];
+        } else {
+          delete arrangement.shotGaps;
+          arrangement.blockers = (Array.isArray(arrangement.blockers) ? arrangement.blockers as unknown[] : [])
+            .filter(value => value !== FORMULA_SHOT_GAP_BLOCKER);
+        }
+      }
 
       if (streamEqual && otherEqual) {
         splitChanged = true;

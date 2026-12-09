@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import type Database from 'better-sqlite3';
 import { BatchApiUnavailableError, BatchDomainError } from '../errors.ts';
 import { getBatchPlanningMode } from '../planning-mode.ts';
-import { resolveSourceFilePath } from '../media-catalog.ts';
+import { listAssetSources, resolveSourceFilePath } from '../media-catalog.ts';
 import { assertProjectAssetFileIdentity, projectAssetFileIdentity } from '../project-asset-media.ts';
 import { formulaExecutionAvailable } from './execution-gate.ts';
 import { verifyFormulaCandidate, recheckFormulaCandidate, type FormulaVerifiedCandidate } from './candidate-media.ts';
@@ -220,7 +220,10 @@ async function resolveScheduleRenderAudio(target: RenderTarget, arrangement: Rec
   async function candidateFor(assetId: string, contentFingerprint: string, durationUs?: number) {
     let verified = candidates.get(assetId);
     if (!verified) {
-      const sources = request.input.mediaSources.find(item => item.assetId === assetId)?.sources ?? [];
+      // 人工补镜可以选推荐之外、甚至生成之后才导入的原片：冻结的生成请求里没有它，
+      // 就以人工核验时同样读到的当前来源登记（受管副本/原路径）为准，仍然整文件核验。
+      const sources = request.input.mediaSources.find(item => item.assetId === assetId)?.sources
+        ?? listAssetSources(db, assetId).map(source => ({ id: source.id, location: source.locationJson }));
       const found = await verifyFormulaCandidate(db, projectId, assetId, contentFingerprint, sources, signal);
       if (!found) fail('公式原片已变化或无法读取，请重新核验');
       verified = found;

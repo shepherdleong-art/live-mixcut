@@ -12,6 +12,7 @@ import BatchReviewPoolDock from './BatchReviewPoolDock';
 import { createReviewPlayhead } from './review-playhead';
 import BatchReviewPreviewDock from './BatchReviewPreviewDock';
 import BatchReviewInspectorDock from './BatchReviewInspectorDock';
+import BatchShotGapFillDock, { type ShotGapFillSession } from './BatchShotGapFillDock';
 import BatchReviewTimelineDock, { type ReviewRowFilter } from './BatchReviewTimelineDock';
 import type { InspectorTab, SelectionTarget, TimelineTool, UnifiedFilmState } from './types';
 import styles from './batch-unified-review.module.css';
@@ -36,6 +37,7 @@ function buildRestoreSnapshot(view: BatchOutputClipEditView): Record<string, unk
     ...(view.audio !== undefined ? { audio: view.audio } : {}),
     ...(view.audioPlan !== undefined ? { audioPlan: view.audioPlan, outputVersionId: view.outputVersionId } : {}),
     preserveGaps: view.preserveGaps === true,
+    shotGaps: view.shotGaps,
     subtitleOverride: view.subtitleOverride,
     subtitleCues: view.subtitleCues,
     subtitleStyle: view.subtitleStyle,
@@ -164,6 +166,8 @@ export default function BatchUnifiedReviewWorkspace({
   const [previewAsset, setPreviewAsset] = useState<BatchOutputPoolAssetView | null>(null);
 
   const [sourceSession, setSourceSession] = useState<SourceMonitorSession | null>(null);
+  // 「补镜」模式：从缺口块进入素材库选片、调入出点、应用到本句；保存后自动聚焦下一处。
+  const [gapFill, setGapFill] = useState<ShotGapFillSession | null>(null);
 
   // Arrangements cache: planId -> BatchOutputClipEditView
   const [arrangements, setArrangements] = useState<Record<string, BatchOutputClipEditView>>({});
@@ -239,6 +243,19 @@ export default function BatchUnifiedReviewWorkspace({
     [batchId, onOutputChanged, projectId]
   );
 
+  /** 某处补镜保存后：当前缺口从成片里消失时，自动聚焦下一处；最后一处补齐则返回成片。 */
+  const advanceAfterGapFill = useCallback((planId: string, view: BatchOutputClipEditView) => {
+    const next = view.shotGaps[0];
+    if (next) {
+      setSelection({ planId, kind: 'gap', gapId: next.gapId });
+      setGapFill({ planId, gapId: next.gapId });
+      playhead.seek(next.timelineStartUs / 1e6);
+      return;
+    }
+    setGapFill(null);
+    setSelection(null);
+  }, [playhead]);
+
   // Submit an edit to a film's arrangement via REST API;成功后记录撤销历史
   const handleMediaEdit = useCallback(
     async (planId: string, edit: Record<string, unknown>, undoBasis?: BatchOutputClipEditView): Promise<boolean> => {
@@ -274,6 +291,8 @@ export default function BatchUnifiedReviewWorkspace({
           ]);
           setRedoStack([]);
         }
+        // 补镜保存后立即把界面推进到下一处缺口（最后一处补齐时回到成片预览）。
+        if (edit.type === 'apply_shot_gap' && afterView) advanceAfterGapFill(planId, afterView);
         return true;
       } catch (err) {
         if (edit.formulaMedia) throw err;
@@ -281,7 +300,7 @@ export default function BatchUnifiedReviewWorkspace({
         return false;
       }
     },
-    [arrangements, batchId, projectId, refreshFilmArrangement]
+    [arrangements, batchId, projectId, refreshFilmArrangement, advanceAfterGapFill]
   );
 
   // Replay a restore snapshot to the backend (undo/redo shared path)
@@ -319,6 +338,7 @@ export default function BatchUnifiedReviewWorkspace({
 
   const previewPoolAsset = useCallback((asset: BatchOutputPoolAssetView | null) => {
     setSourceSession(null);
+    setGapFill(null);
     setPreviewAsset(asset);
   }, []);
 
@@ -407,6 +427,17 @@ export default function BatchUnifiedReviewWorkspace({
 
   const [coverPreviewRequest, setCoverPreviewRequest] = useState(0);
 
+  /** 打开某处缺口的补镜面板：选中缺口块并把播放头放到缺口起点。 */
+  const openGapFill = useCallback((planId: string, gapId: string) => {
+    const gap = arrangements[planId]?.shotGaps.find(item => item.gapId === gapId);
+    setSelectedPlanId(planId);
+    setSelection({ planId, kind: 'gap', gapId });
+    setPreviewAsset(null);
+    setSourceSession(null);
+    setGapFill({ planId, gapId });
+    if (gap) playhead.seek(gap.timelineStartUs / 1e6);
+  }, [arrangements, playhead]);
+
   // Preview film: the FIRST film in `films` where visible === true
   const previewFilm = useMemo(() => {
     if (inspectorTab === 'packaging') return films.find(f => f.planId === selectedPlanId) ?? films.find(f => f.visible) ?? null;
@@ -417,6 +448,10 @@ export default function BatchUnifiedReviewWorkspace({
   const activeFilm = useMemo(() => {
     return films.find((f) => f.planId === selectedPlanId) ?? films[0] ?? null;
   }, [films, selectedPlanId]);
+
+  // 补镜面板读当前成片的缺口快照；保存刷新后这里会自动换成下一处。
+  const gapFillView = gapFill ? arrangements[gapFill.planId] ?? null : null;
+  const gapFillGap = gapFillView?.shotGaps.find(item => item.gapId === gapFill!.gapId) ?? null;
 
   // Toggle eye visibility for a film
   const handleToggleEye = useCallback((planId: string) => {
@@ -734,6 +769,17 @@ export default function BatchUnifiedReviewWorkspace({
 
         {/* Zone 2: Video Preview Dock (Upper Middle) */}
         <div style={{ gridColumn: 2, gridRow: 1 }} className="min-h-0 min-w-0">
+          {gapFillView && gapFillGap ? (
+            <BatchShotGapFillDock
+              key={`${gapFillView.outputVersionId}:${gapFillGap.gapId}`}
+              projectId={projectId}
+              view={gapFillView}
+              gap={gapFillGap}
+              playhead={playhead}
+              onApply={handleMediaEdit}
+              onClose={() => setGapFill(null)}
+            />
+          ) : (
           <BatchReviewPreviewDock
             projectId={projectId}
             batchId={batchId}
@@ -752,6 +798,7 @@ export default function BatchUnifiedReviewWorkspace({
             reviewError={reviewError}
             onRefreshPreview={async () => { if (previewFilm?.planId) await refreshFilmArrangement(previewFilm.planId); }}
           />
+          )}
         </div>
 
         {/* Zone 3: Inspector Dock (Right, spanning rows 1 & 2) */}
@@ -819,12 +866,14 @@ export default function BatchUnifiedReviewWorkspace({
             onRetryRender={onRetryRender}
             onMediaEdit={handleMediaEdit}
             onRefreshFilm={(planId) => refreshFilmArrangement(planId)}
+            onFillGap={openGapFill}
             onOpenSource={(planId, clipId) => {
               const view = arrangements[planId];
               const clip = view?.clips.find(item => item.clipId === clipId);
               const asset = clip && poolAssets.find(item => item.assetId === clip.assetId);
               if (!view || !asset) return;
               setSelectedPlanId(planId); setSelection({ planId, kind: 'clip', clipId });
+              setGapFill(null);
               setPreviewAsset(null); setSourceSession({ view: structuredClone(view), clipId, asset });
             }}
             onOpenCoverEditor={(planId) => {
