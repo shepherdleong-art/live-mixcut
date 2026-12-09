@@ -25,6 +25,7 @@ import { frozenBoundaryIsGenerationReady } from './generation-boundaries.ts';
 import type { FormulaGenerationMaterialSnapshot } from './generation-materials.ts';
 import type { FormulaSavedSelectionRules } from './selection-rules.ts';
 import { findCachedFormulaLineMatch } from './line-match-store.ts';
+import { formulaLineMissingText } from './shot-gaps.ts';
 
 export const FORMULA_LINE_MATCHING_VERSION = 'formula-line-matching/1' as const;
 export const FORMULA_LINE_MATCH_PROMPT_VERSION = 'formula-line-matching/1' as const;
@@ -114,7 +115,7 @@ export interface FormulaLineMatchMaterial {
   contentFingerprint: string;
   sourceName: string;
   bindingId: string;
-  /** 本批次已停用：保留事实用于回读排除原因，不进入提示词。 */
+  /** 本批次废片：保留事实用于回读排除原因，不进入提示词。 */
   disabled: boolean;
   /** 预览/代理或人工排除：同样只用于回读。 */
   excluded: boolean;
@@ -286,7 +287,7 @@ export function evaluateFormulaLineCandidate(material: FormulaLineMatchMaterial,
   platform: ViralPlatform | null, options: { voiceMode: 'mixed' | 'narration'; needsAction: boolean; actionClaim: boolean }):
 FormulaLineCandidateVerdict {
   if (platform && !isViralPlatformUsable(material.platforms, platform)) return reject('平台标注不允许用在这个平台');
-  if (material.disabled) return reject('本批次已停用');
+  if (material.disabled) return reject('本批次已标为废片');
   if (material.excluded) return reject('不是正式素材（预览或已排除）');
   if (!material.available) return reject('原片来源不可用');
   if (material.usableInUs === null || material.usableOutUs === null || material.usableOutUs <= material.usableInUs) {
@@ -335,9 +336,8 @@ function needsActionOf(line: FormulaLineSourceLine, candidates: readonly Formula
 }
 
 function missingTextOf(need: FormulaLineMatchNeed, platform: ViralPlatform | null): string {
-  const what = need.detail || need.subject || need.action;
-  const scope = platform ? `（平台：${platform}）` : '';
-  return what ? `缺少能看清「${what}」的画面${scope}` : `缺少能表达这一句的画面${scope}`;
+  // 和排时间、进度明细用同一处「缺少的画面」文案。
+  return formulaLineMissingText(need, { platform }) ?? '';
 }
 
 export interface FormulaLineEvaluatedLine {

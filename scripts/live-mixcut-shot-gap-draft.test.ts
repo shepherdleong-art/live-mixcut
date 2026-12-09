@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 工单 07：缺口草稿可预览，同批其他成片照常审片和导出。
  *
  * 从「一次生成」的真实入口验收：一条成片在逐句配镜或排时间阶段留下缺口，
@@ -162,13 +162,29 @@ try {
   assert.ok(gapView.shotGapCount === 1);
   const gapArrangement = JSON.parse((db.prepare('SELECT arrangementJson FROM live_mixcut_output_versions WHERE id=?')
     .get(gapView.outputVersionId) as { arrangementJson: string }).arrangementJson) as {
-    productionReady: boolean; blockers: string[]; shotGaps: unknown[]; clips: Array<{ timelineStartUs: number }>;
+    productionReady: boolean; blockers: string[]; shotGaps: unknown[];
+    clips: Array<{ timelineStartUs: number; timelineEndUs: number }>;
   };
   assert.equal(gapArrangement.productionReady, false, '缺口草稿不能标成制作就绪');
   assert.ok(gapArrangement.blockers.includes('formula_shot_gap_pending'), 'blockers 明确登记待补镜');
   assert.equal(gapArrangement.shotGaps.length, 1);
   assert.equal(gapArrangement.clips.some(clip => Math.abs(clip.timelineStartUs - gap.timelineStartUs) < 1), false,
     '缺口句不塞一条假画面，时间轴留出占位区间');
+  // 草稿投影：画面与占位块首尾相接，盖满 [0, visualDurationUs)，不能出现既无画面又无占位的空洞。
+  const coverage = [
+    ...gapArrangement.clips.map(clip => ({ startUs: clip.timelineStartUs, endUs: clip.timelineEndUs })),
+    ...gapView.shotGaps.map(item => ({ startUs: item.timelineStartUs, endUs: item.timelineEndUs })),
+  ].sort((left, right) => left.startUs - right.startUs);
+  assert.equal(coverage[0]!.startUs, 0, '草稿从 0 开始就要有画面或占位');
+  for (const [index, segment] of coverage.entries()) {
+    assert.ok(segment.endUs > segment.startUs, `第 ${index + 1} 段不能是 0 长空档`);
+    if (index > 0) {
+      assert.equal(segment.startUs, coverage[index - 1]!.endUs,
+        `第 ${index} 段与第 ${index + 1} 段必须首尾相接（实际 ${coverage[index - 1]!.endUs} → ${segment.startUs}）`);
+    }
+  }
+  assert.equal(coverage.at(-1)!.endUs, gapView.visualDurationUs,
+    '草稿可见时长要盖住画面与占位块的最后一段');
   // 版本摘要直接写清「还有 N 处缺口」。
   const versions = readFormulaOutputVersions(db, 'p', batch.batchId, gapPlan.planId);
   assert.match(versions[0]!.message, /还有 1 处缺口/);

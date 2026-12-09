@@ -25,7 +25,7 @@ export interface FormulaPreview {
   assetsById: Record<string, { previewUrl: string; originalUrl: string }>;
   audioTimeline: PreviewAudioTimeline;
   subtitleCues: Array<{ id: string; text: string; startUs: number; endUs: number }>;
-  /** 工作台草稿的句级缺口；有缺口时播放器跨过占位继续播，声音和字幕照常。 */
+  /** 待补镜草稿的缺镜句；有缺口时播放器跨过占位继续播，声音和字幕照常。 */
   shotGaps: FormulaShotGap[];
 }
 export interface FormulaPreviewView {
@@ -73,7 +73,7 @@ export function readFormulaPreview(db: Database.Database, projectId: string, bat
   if (current.outputVersionId && current.formulaPreview) {
     const shotGaps = current.shotGaps;
     return { status: 'ready', message: shotGaps.length
-      ? `这条是工作台草稿，还有 ${shotGaps.length} 处待补镜（第 ${shotGaps.map(gap => gap.lineIndex + 1).join('、')} 句）；`
+      ? `这条是待补镜草稿，还有 ${shotGaps.length} 处缺镜句（第 ${shotGaps.map(gap => gap.lineIndex + 1).join('、')} 句）；`
         + '缺口区间可以跨过播放，补齐后才能确认和导出。'
       : current.formulaPreview.message,
     preview: {

@@ -32,6 +32,8 @@ export interface FormulaOutputBasis {
   videoSources?: Array<{ mediaId: string; assetId: string; contentFingerprint: string;
     logicalCode?: string | null; fileName?: string | null }>;
   replacedNarration?: Array<{ clipId: string; mediaId: string; inUs: number; outUs: number }>;
+  /** 脚本里写的预估时长：只在时长提示里说明，不参与原片越界判断。 */
+  estimatedDurationUs?: number;
 }
 
 function fail(message: string): never { throw new BatchDomainError('conflict', message); }
@@ -113,7 +115,10 @@ export function readFormulaOutputBasis(value: unknown): FormulaOutputBasis | und
       ...(typeof video.logicalCode === 'string' ? { logicalCode: video.logicalCode } : {}),
       ...(typeof video.fileName === 'string' ? { fileName: video.fileName } : {}) };
   }) : undefined;
-  return { version: 1, selectionStageId: text(basis.selectionStageId), timelineStageId: text(basis.timelineStageId), audioSources, videoSources };
+  const estimatedDurationUs = Number.isSafeInteger(basis.estimatedDurationUs) && Number(basis.estimatedDurationUs) > 0
+    ? Number(basis.estimatedDurationUs) : undefined;
+  return { version: 1, selectionStageId: text(basis.selectionStageId), timelineStageId: text(basis.timelineStageId),
+    audioSources, videoSources, ...(estimatedDurationUs ? { estimatedDurationUs } : {}) };
 }
 
 export function readFormulaOutputAudioPlan(value: unknown): FormulaOutputAudioPlan | undefined {

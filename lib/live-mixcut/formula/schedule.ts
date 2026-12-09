@@ -12,7 +12,7 @@ import { verifyFormulaCandidate, type FormulaCandidateSource } from './candidate
 import { readFrozenAssetPreviewProxy } from '../preview-proxy/store.ts';
 import { previewSourceAudio } from './preview-source-audio.ts';
 import { projectAssetFileIdentity, projectAssetMimeType } from '../project-asset-media.ts';
-import { resolveSourceFilePath } from '../media-catalog.ts';
+import { listAssetSources, resolveSourceFilePath } from '../media-catalog.ts';
 import { arrangeFormulaTime, framesToMicroseconds, SCHEDULING_FPS, validateFormulaShortFilm, type NarrationTake, type TimelinePlan, type VoicePlan } from '../scheduling/index.ts';
 import type { SchedulingJudgment, SchedulingLineGap, SchedulingLineTake, SchedulingScript, SchedulingSlotMaterial } from '../scheduling/types.ts';
 import type { FormulaGenerationOutput, FormulaGenerationRequest } from './generation.ts';
@@ -221,7 +221,11 @@ export async function verifyFormulaScheduleFiles(db: Database.Database, projectI
   for (const clip of timeline.clips) files.set(clip.assetId, { contentFingerprint: clip.contentFingerprint, fileName: clip.fileName });
   const verified: FormulaVerifiedCandidate[] = [];
   for (const [assetId, file] of files) {
-    const sources = request.input.mediaSources.find(item => item.assetId === assetId)?.sources ?? [];
+    // 人工补镜可能用了冻结输入之外的素材（推荐之外的项目原片、预览里新导入的原片）：
+    // 这类素材没有冻结来源，按它当前登记的来源核验，不能因此让整条排时间失败。
+    const frozenSources = request.input.mediaSources.find(item => item.assetId === assetId)?.sources ?? [];
+    const sources = frozenSources.length ? frozenSources
+      : listAssetSources(db, assetId).map(source => ({ id: source.id, location: source.locationJson }));
     const candidate = await verifyFormulaCandidateCached(db, projectId, assetId, file.contentFingerprint, sources, signal);
     if (!candidate) throw new BatchDomainError('conflict', `排时间要用到的素材无法核验：${file.fileName}。请恢复原片后重试`);
     verified.push(candidate);

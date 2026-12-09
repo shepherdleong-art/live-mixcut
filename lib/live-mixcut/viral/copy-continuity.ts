@@ -13,9 +13,6 @@
  */
 import type { ViralCopyLine } from './planner-types.ts';
 
-/** 连贯验稿的口径版本；判断规则变了就换版本号，旧提示词缓存随之失效。 */
-export const VIRAL_CONTINUITY_VERSION = 'viral-copy-continuity/1';
-
 export type ViralCopyContinuityKind = 'question_unanswered' | 'statement_unexplained';
 
 /** 一处接不上的地方；行号沿用切行后的 ViralCopyLine.index（从 1 数）。 */

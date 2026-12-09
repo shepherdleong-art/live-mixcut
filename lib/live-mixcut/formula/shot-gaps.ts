@@ -1,13 +1,33 @@
 /**
- * 成片里的「句级缺口」：哪一句没有合格画面、缺少什么、落在时间轴哪一段。
+ * 成片里的「缺镜句」：哪一句没有合格画面、缺少什么、落在时间轴哪一段。
  *
- * 只服务工作台草稿：占用时间轴区间、保留台词和已完成的声音，供预览跨过它继续播；
+ * 只服务待补镜草稿：占用时间轴区间、保留台词和已完成的声音，供预览跨过它继续播；
  * 不参与正式渲染，也不冒充画面。选片阶段和排时间阶段都通过
  * `collectFormulaShotGaps` 汇总到同一份模型，后续 06/08 只接这一个入口。
  */
 import type { FormulaSelection } from './selection.ts';
 
 export const FORMULA_SHOT_GAP_BLOCKER = 'formula_shot_gap_pending';
+
+/** 配镜阶段记下的这一句需要看清的主体、细节或动作。 */
+export interface FormulaLineNeedText {
+  subject: string | null;
+  detail: string | null;
+  action: string | null;
+}
+
+/**
+ * 缺镜句「缺少的画面」：优先用匹配阶段写下的 missing，
+ * 其次按这一句要看清的主体/细节/动作生成；平台只作用在说明文字里。
+ * 选片、排时间和进度明细共用这一处文案，避免同一个缺口三种说法。
+ */
+export function formulaLineMissingText(need: FormulaLineNeedText,
+  options: { platform?: string | null; missing?: string | null } = {}): string | null {
+  if (options.missing) return options.missing;
+  const what = need.detail || need.subject || need.action;
+  const scope = options.platform ? `（平台：${options.platform}）` : '';
+  return what ? `缺少能看清「${what}」的画面${scope}` : `缺少能表达这一句的画面${scope}`;
+}
 
 export type FormulaShotGapStatus = 'no_candidate' | 'match_failed' | 'short_take';
 
@@ -119,7 +139,7 @@ function mergeGapInput(previous: FormulaShotGapInput, next: FormulaShotGapInput)
 }
 
 /**
- * 汇总「选片」和「排时间」两个阶段的句级缺口，同一句只留一条。
+ * 汇总「选片」和「排时间」两个阶段的缺镜句，同一句只留一条。
  * 排时间阶段更接近成片，同一句两边都有时以它为准（匹配未完成除外）。
  */
 export function collectFormulaShotGaps(sources: FormulaShotGapSources): FormulaShotGapInput[] {
@@ -262,16 +282,30 @@ export function resolveFormulaShotGaps(gaps: readonly FormulaShotGapInput[],
 }
 
 /**
- * 草稿画面：把只为缺口句安排的假画面/补镜整段拿掉，留出真实空位。
- * 承载其他句子的镜头保持原样，不挪动后面的时间。
+ * 草稿画面：把只在缺口区间里的假画面/补镜拿掉，留出真实空位给占位块。
+ *
+ * 缺口前已经排上的合格片段（例如这一句只有 1.2 秒合格画面、人声 4 秒）是有效画面，
+ * 必须保留：占位块只覆盖缺口区间本身。整段拿掉会留下既无画面又无占位的空洞——
+ * 预览、时间线、字幕和声音就空一段。承载其他句子的镜头保持原样，不挪动后面的时间。
+ *
+ * 选片阶段的缺口还没有算好时间轴区间时，仍按原行为把这一句的画面整段拿掉：
+ * 那时候没有「缺口前有效画面」的位置可参照。
  */
-export function withoutFormulaShotGapClips<T extends { lineIndexes?: number[] }>(clips: readonly T[],
-  gaps: readonly FormulaShotGapInput[]): { clips: T[]; droppedIds: Set<string> } {
-  const gapLines = new Set(gaps.map(gap => gap.lineIndex));
+export function withoutFormulaShotGapClips<T extends { lineIndexes?: number[]; timelineStartUs?: number; timelineEndUs?: number }>(
+  clips: readonly T[], gaps: readonly FormulaShotGapInput[]): { clips: T[]; droppedIds: Set<string> } {
+  const gapByLine = new Map(gaps.map(gap => [gap.lineIndex, gap]));
   const droppedIds = new Set<string>();
   const kept = clips.filter(clip => {
     const lines = clip.lineIndexes ?? [];
-    if (!lines.length || !lines.every(line => gapLines.has(line))) return true;
+    if (!lines.length || !lines.every(line => gapByLine.has(line))) return true;
+    // 缺口句的镜头：结束在缺口开始之前的才算「缺口前的有效画面」。
+    const starts = lines.map(line => gapByLine.get(line)!.timelineStartUs)
+      .filter((value): value is number => typeof value === 'number');
+    const clipStart = clip.timelineStartUs;
+    const clipEnd = clip.timelineEndUs;
+    if (starts.length && typeof clipStart === 'number' && typeof clipEnd === 'number') {
+      if (clipEnd <= Math.min(...starts)) return true;
+    }
     droppedIds.add(String((clip as { id?: string; clipId?: string }).clipId ?? (clip as { id?: string }).id ?? ''));
     return false;
   });

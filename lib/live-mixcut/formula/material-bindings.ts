@@ -139,7 +139,7 @@ function nextDefaultCode(db: Database.Database, collectionId: string): string {
 export function getFormulaMaterialIndex(db: Database.Database, projectId: string, batchId: string): FormulaMaterialIndex {
   const inputs = readFormulaInputs(db, projectId, batchId);
   const collection = getFormulaCollection(db, projectId, batchId);
-  // 旧库在升级前也可读取编号索引，v20 以前没有人工停用状态。
+  // 旧库在升级前也可读取编号索引，v20 以前没有人工废片状态。
   const hasUsageTable = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='live_mixcut_formula_disabled_materials'").get();
   const disabledAssetIds = new Set(collection && hasUsageTable
     ? db.prepare('SELECT assetId FROM live_mixcut_formula_disabled_materials WHERE collectionId=?').pluck().all(collection.id) as string[]
@@ -230,7 +230,7 @@ export function mapFormulaAssetBinding(db: Database.Database, projectId: string,
 }
 
 /**
- * 停用（界面上叫「废片」）按原片生效：同一素材的全部分来源绑定共享这一条记录。
+ * 废片按原片生效：同一素材的全部分来源绑定共享这一条记录。
  * 单条与批量共用这里，避免两条路径对「什么素材能标」判断不一致。
  */
 function assertUsageTarget(db: Database.Database, collectionId: string, assetId: string): void {
@@ -291,7 +291,7 @@ function normalizeUsageAssetIds(value: unknown): string[] {
  * 和素材文件夹批量一样共用一份 `expectedRevision`、一次事务全成或全败：只要有一条
  * 素材不在本批次（例如只有预览代理），这一次请求整批不写，并把涉及的原片列出来，
  * 避免界面显示「部分成功」却说不清哪几条。真正写入时只推进一次集合版本。
- * 恢复仍然只是删掉停用行，不碰画面分析、人工有效片段、素材文件夹和平台标注。
+ * 恢复仍然只是删掉废片记录，不碰画面分析、人工有效片段、素材文件夹和平台标注。
  */
 export function setFormulaMaterialDisabledBatch(db: Database.Database, projectId: string, batchId: string, input: {
   assetIds: unknown; disabled: unknown; expectedRevision: unknown;

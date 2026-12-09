@@ -187,6 +187,72 @@ function check(plan: VoicePlan, timeline: ReturnType<typeof arrangeFormulaTime>,
   check(okPlan, okTimeline, okMaterials);
 }
 
+// ⑤b 缺口只标「确实没有画面」的那一段：已排上的合格片段保留为缺口前的有效画面，
+//     落成草稿后「画面 ∪ 占位块」必须无缝盖满整句，不能出现既无画面又无占位的空洞。
+{
+  const { withoutFormulaShotGapClips, resolveFormulaShotGaps } =
+    await import('../lib/live-mixcut/formula/shot-gaps.ts');
+  // 这句只有 1.2 秒合格片段、人声 4 秒、候选只有 1 个：后半段是真缺口。
+  const first = file('P1', { in: 0, out: 1.2 });
+  const second = file('P2', { in: 0, out: 6 });
+  const materials = [material('P1', [first]), material('P2', [second])];
+  const plan: VoicePlan = {
+    algorithmVersion: SCHEDULING_VERSION, mode: 'mixed',
+    lines: [{ index: 0, text: '第 1 句。', fate: null }, { index: 1, text: '第 2 句。', fate: null }],
+    items: [
+      { kind: 'shot', slotIndex: 0, logicalCode: 'P1', file: first, lineIndexes: [0], dropped: false, substitution: null },
+      { kind: 'shot', slotIndex: 1, logicalCode: 'P2', file: second, lineIndexes: [1], dropped: false, substitution: null },
+    ],
+    voUsage: [], unusedSlots: [], missingCodes: [], movedLast: false, warnings: [],
+  };
+  const timeline = arrange(plan, materials, narrations([4, 2]),
+    [take(0, '第 1 句。', first, { takeIn: 0, takeOut: 1.2, candidates: [first], missing: '缺少能看清「靠入靠包」的画面' }),
+      take(1, '第 2 句。', second, { takeIn: 0, takeOut: 2, candidates: [second] })]);
+  const gap = timeline.lineGaps.find(item => item.lineIndex === 0)!;
+  assert.ok(gap, '候选用尽要报这一句的缺口');
+  // 排时间阶段把缺口开始点卡在「画面真正结束」处：1.2 秒合格片段之后。
+  assert.deepEqual([gap.timelineStartUs, gap.timelineEndUs], [1_200_000, 4_000_000],
+    '缺口区间只覆盖真的没有画面的那一段（1.2–4 秒），不把已排上的片段算进来');
+  assert.match(gap.reason, /第 1 句/, '缺口说明写明缺哪一句');
+  assert.match(gap.reason, /2\.8 秒/, `缺口说明写明还缺多少秒，实际 ${gap.reason}`);
+  assert.match(gap.reason, /1\.2 秒/, '占位块要标明缺口前保留的是本句已取到的合格画面');
+  assert.ok(timeline.clips.every(clip => clip.timelineEndFrame > clip.timelineStartFrame), '任何一段画面都不能是零长度静帧');
+
+  // 落成草稿：缺口句的「缺口前有效画面」不能被整段拿掉。
+  const gapInput = { lineIndex: 0, text: gap.text, status: gap.status, missing: gap.missing, reason: gap.reason,
+    timelineStartUs: gap.timelineStartUs, timelineEndUs: gap.timelineEndUs };
+  const picture = withoutFormulaShotGapClips(timeline.clips, [gapInput]);
+  const keptShot = picture.clips.find(clip => clip.assetId === 'P1');
+  assert.ok(keptShot, '缺口前已排上的合格片段要保留，不能连画面一起丢掉');
+  assert.deepEqual([keptShot!.timelineStartUs, keptShot!.timelineEndUs], [0, 1_200_000]);
+  const shotGaps = resolveFormulaShotGaps([gapInput], {
+    clips: timeline.clips.map(clip => ({ clipId: clip.id, timelineStartUs: clip.timelineStartUs,
+      timelineEndUs: clip.timelineEndUs, lineIndexes: clip.lineIndexes })),
+    sounds: timeline.sounds.map(sound => ({ id: sound.id, kind: sound.kind,
+      timelineStartUs: sound.timelineStartUs, timelineEndUs: sound.timelineEndUs, lineIndexes: sound.lineIndexes })),
+  }, new Set(picture.clips.map(clip => clip.id)));
+  assert.equal(shotGaps.length, 1);
+  assert.deepEqual([shotGaps[0].timelineStartUs, shotGaps[0].timelineEndUs], [1_200_000, 4_000_000]);
+
+  // 「画面 ∪ 占位块」无缝覆盖 [0, visualDurationUs)：先画面后占位，首尾相接，不允许空洞或重叠。
+  const segments = [
+    ...picture.clips.map(clip => ({ startUs: clip.timelineStartUs, endUs: clip.timelineEndUs, kind: 'clip' })),
+    ...shotGaps.map(item => ({ startUs: item.timelineStartUs, endUs: item.timelineEndUs, kind: 'gap' })),
+  ].sort((left, right) => left.startUs - right.startUs);
+  const visualDurationUs = Math.max(...segments.map(segment => segment.endUs));
+  assert.equal(visualDurationUs, 6_000_000, '草稿可见时长要包含最后一段画面');
+  assert.equal(segments[0].startUs, 0, '草稿从 0 开始就要有画面或占位');
+  for (const [index, segment] of segments.entries()) {
+    assert.ok(segment.endUs > segment.startUs, `第 ${index + 1} 段不能是 0 长空档`);
+    if (index > 0) {
+      assert.equal(segment.startUs, segments[index - 1].endUs,
+        `第 ${index} 段与第 ${index + 1} 段必须首尾相接（实际 ${segments[index - 1].endUs} → ${segment.startUs}）`);
+    }
+  }
+  assert.equal(segments.at(-1)!.endUs, visualDurationUs);
+  check(plan, timeline, materials);
+}
+
 // ⑥ 不合格候选不能因为「相邻景别不同」被选中：只在合格候选里挑；合格候选内再考虑动作与构图差别。
 {
   const candidate = (code: string, score: number, shotScale: 'wide' | 'other' | null, eligible: boolean,
