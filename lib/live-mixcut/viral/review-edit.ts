@@ -17,7 +17,7 @@ import type Database from 'better-sqlite3';
 import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
 import { BatchDomainError } from '../errors.ts';
 import { readFormulaInputs, reviseFormulaScriptImport } from '../formula/import-store.ts';
-import { estimateSeconds, modelIdentityOf, naturalCompare, parseJson, platformVoiceLines, round1 } from './common.ts';
+import { estimateSeconds, modelIdentityOf, naturalCompare, parseJson, platformVoiceLines, round1, voiceLineText } from './common.ts';
 import { readViralComparisonsView } from './comparisons.ts';
 import { assignViralCopyFocus, copyPointsForPlatform } from './copy-focus.ts';
 import { checkViralCopyLine } from './copy-check.ts';
@@ -26,7 +26,9 @@ import {
   type ViralCopyResult, type ViralCopySellingPoint, type ViralCopyTemplateInput,
 } from './copywriter.ts';
 import { readViralMaterialCatalog, type ViralMaterialItem } from './material-catalog.ts';
-import { isViralPlatform, isViralPlatformUsable, VIRAL_DEFAULT_DURATIONS, type ViralPlatform } from './platforms.ts';
+import {
+  isDouyinTemplateCode, isViralPlatform, isViralPlatformUsable, VIRAL_DEFAULT_DURATIONS, type ViralPlatform,
+} from './platforms.ts';
 import { planViralBatch } from './planner.ts';
 import {
   VIRAL_TAIL_SEC,
@@ -46,6 +48,10 @@ import {
   readUnusedViralTemplateEntries, readViralTemplateStyleCache, supplementTemplateCategory, writeViralTemplateStyleCache,
   type ViralTemplateEntryView,
 } from './templates.ts';
+import {
+  assignVoiceSlots, buildPlatformVoiceSlots, deductVoiceSlots, normalizeVoiceOverLine,
+  type ViralVoiceCandidate, type ViralVoiceOccupation, type ViralVoiceSlot,
+} from './voice-quota.ts';
 
 /** 一次补写最多写几条，避免在审表上一次操作太大。 */
 export const VIRAL_SUPPLEMENT_MAX_COPIES = 5;
@@ -570,6 +576,58 @@ function runCountsJson(db: Database.Database, runId: string): string {
 }
 
 /**
+ * 当前运行未删除脚本已经占用的口播名额。
+ *
+ * 有落库 `notesJson.voiceOver.code/line` 时按记录精确扣减；明确记为 null 的是纯配音，
+ * 不占名额。历史旧稿没有记录时按正文里逐字出现的那句口播台词归一化匹配
+ * （口径和批量写脚本启动时一致，删稿即释放）。
+ */
+function voiceOccupationsOfRun(db: Database.Database, runId: string, platform: string,
+  slots: readonly ViralVoiceSlot[]): ViralVoiceOccupation[] {
+  const rows = db.prepare(`SELECT notesJson,linesJson,bodyText FROM live_mixcut_viral_scripts
+    WHERE runId=? AND platform=? AND status='ready' AND deleted=0`).all(runId, platform) as
+    Array<{ notesJson: string; linesJson: string; bodyText: string }>;
+  const occupied: ViralVoiceOccupation[] = [];
+  for (const row of rows) {
+    const notes = parseJson<{ voiceOver?: unknown }>(row.notesJson, {});
+    if (Object.prototype.hasOwnProperty.call(notes, 'voiceOver')) {
+      const value = notes.voiceOver;
+      if (!value || typeof value !== 'object') continue;
+      const code = typeof (value as { code?: unknown }).code === 'string'
+        ? (value as { code: string }).code : null;
+      const line = typeof (value as { line?: unknown }).line === 'string'
+        ? (value as { line: string }).line : null;
+      if (code || line) occupied.push({ code, line });
+      continue;
+    }
+    const texts = [row.bodyText, ...parseJson<Array<{ text?: string }>>(row.linesJson, [])
+      .map(line => line.text ?? '')].map(normalizeVoiceOverLine).filter(Boolean);
+    for (const slot of slots) {
+      const target = normalizeVoiceOverLine(slot.line);
+      if (target && texts.some(text => text.includes(target))) occupied.push({ line: slot.line });
+    }
+  }
+  return occupied;
+}
+
+/** 抖音主卖点匹配的口播台词：判断方式同单稿写文案的 relatedDouyinVoiceLines。 */
+function relatedDouyinVoiceLines(lines: readonly string[], materials: readonly ViralMaterialItem[],
+  point: ViralCopySellingPoint | undefined): string[] {
+  if (!point) return [];
+  const reviewed = new Set((point.relatedVoiceLines ?? []).map(normalizeVoiceOverLine).filter(Boolean));
+  if (!reviewed.size) return [];
+  return lines.filter(line => {
+    const reference = normalizeVoiceOverLine(line);
+    if (!reference || !reviewed.has(reference)) return false;
+    return materials.every(item => {
+      if (!item.voiceOver || normalizeVoiceOverLine(voiceLineText(item) ?? '') !== reference) return true;
+      const actual = item.voiceReference?.actualText || item.speechText || line;
+      return normalizeVoiceOverLine(actual) === reference;
+    });
+  });
+}
+
+/**
  * 补写几条：用这次运行没用过的模板，走 07 的写法（冻结的卖点/素材/口播/去重上下文），
  * 写完自动配镜。整批已有的文案会作为判重上下文，写出来太像就判失败。
  */
@@ -617,12 +675,31 @@ export async function supplementViralCopies(db: Database.Database, projectId: st
     FROM live_mixcut_viral_scripts WHERE runId=? AND ordinal=0 AND status='ready'
     GROUP BY 1`).all(context.runId) as Array<{ id: string | null; used: number }>;
   for (const { id, used: count } of focusCounts) if (id) focusUses.set(id, count);
-  const results: Array<{ entry: ViralTemplateEntryView; result: ViralCopyResult; focusPointId?: string }> = [];
+  // 补写先扣掉当前运行未删除脚本已占用的名额；删稿后占用自动消失、名额重新可用。
+  const voiceSlots = buildPlatformVoiceSlots(materials, input.platform);
+  let remainingVoiceSlots = deductVoiceSlots(voiceSlots,
+    voiceOccupationsOfRun(db, context.runId, input.platform, voiceSlots));
+  const results: Array<{
+    entry: ViralTemplateEntryView; result: ViralCopyResult; focusPointId?: string;
+    voiceOver: ViralVoiceSlot | null;
+  }> = [];
   for (const entry of chosen) {
     input.signal?.throwIfAborted();
     const template = templateInputOf(entry);
     const focusPointId = entry.platform === '抖音'
       ? assignViralCopyFocus(platformPoints, template, focusUses) : undefined;
+    const douyin = isDouyinTemplateCode(entry.scriptCode);
+    const point = douyin && focusPointId
+      ? platformPoints.find(candidate => candidate.id === focusPointId) : undefined;
+    const candidate: ViralVoiceCandidate = {
+      douyin,
+      focusPointId,
+      matchedVoiceLines: point
+        ? relatedDouyinVoiceLines(voiceSlots.map(slot => slot.line), materials, point) : undefined,
+    };
+    // 每条补写脚本最多领 1 个名额；用完就按纯配音写，不影响别的脚本。
+    const voiceOver = assignVoiceSlots(remainingVoiceSlots, [candidate])[0] ?? null;
+    if (voiceOver) remainingVoiceSlots = remainingVoiceSlots.filter(slot => slot.code !== voiceOver.code);
     const result = await writeViralCopy({
       template,
       platform: input.platform,
@@ -631,6 +708,7 @@ export async function supplementViralCopies(db: Database.Database, projectId: st
       focusPointId,
       materials,
       voLines: context.frozen.voLinesByPlatform?.[input.platform] ?? context.voLines,
+      voiceOverAssignment: voiceOver,
       batchTexts: [...batchTexts],
       usedTitles: [...usedTitles],
       siblingVariants: [],
@@ -646,7 +724,7 @@ export async function supplementViralCopies(db: Database.Database, projectId: st
     }
     batchTexts.push(result.bodyText);
     usedTitles.push(result.title);
-    results.push({ entry, result, focusPointId });
+    results.push({ entry, result, focusPointId, voiceOver });
   }
   const copies = copiesOf(context.frozen, context.rows);
   // 删掉的份次还占着 (runId, ordinal, copyIndex) 唯一键，编号要按整个运行取，不能只看还没删的行。
@@ -664,6 +742,7 @@ export async function supplementViralCopies(db: Database.Database, projectId: st
         note: item.result.note, warnings: item.result.warnings, noteMissing: item.result.noteMissing,
         style: item.result.style, charCount: item.result.charCount, targetChars: item.result.targetChars,
         focusPointId: item.focusPointId,
+        voiceOver: item.voiceOver,
       });
       for (let ordinal = 0; ordinal < copies; ordinal += 1) {
         db.prepare(`INSERT INTO live_mixcut_viral_scripts
