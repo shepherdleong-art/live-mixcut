@@ -7,6 +7,7 @@ import {
   readSellingPointProgress,
   readSellingPointsView,
   updateSellingPointChecks,
+  type ViralSellingPointModelIdentity,
 } from '@/lib/live-mixcut/viral/selling-points';
 import { listSellingPointModels, resolveSellingPointModel } from '@/lib/live-mixcut/viral/extract-model';
 import { compareAfterSellingPointExtraction } from '@/lib/live-mixcut/viral/comparisons';
@@ -28,8 +29,17 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(readSellingPointProgress(db, projectId), { headers: BATCH_NO_STORE_HEADERS });
     }
     const libraryId = request.nextUrl.searchParams.get('libraryId') ?? undefined;
-    const view = readSellingPointsView(db, projectId, libraryId);
     const models = await listSellingPointModels().catch(() => []);
+    const providerId = request.nextUrl.searchParams.get('providerId') ?? '';
+    let resumeModel: ViralSellingPointModelIdentity | null = null;
+    if (providerId) {
+      try {
+        const model = await resolveSellingPointModel(providerId);
+        resumeModel = { id: model.id, name: model.name, model: model.model,
+          ...(model.executionScope ? { executionScope: model.executionScope } : {}) };
+      } catch { resumeModel = null; }
+    }
+    const view = readSellingPointsView(db, projectId, libraryId, resumeModel);
     return NextResponse.json({ ...view, models }, { headers: BATCH_NO_STORE_HEADERS });
   } catch (error) { return batchRouteErrorResponse(error, 'viral_selling_points_failed', '无法读取卖点库'); }
 }
@@ -41,16 +51,30 @@ export async function POST(request: NextRequest) {
     const body = await readViralBody(request, 64 * 1024);
     if (!Number.isSafeInteger(body.expectedRevision)) throw new BatchDomainError('invalid_input', '缺少有效的卖点库版本');
     if (typeof body.providerId !== 'string' || !body.providerId) throw new BatchDomainError('invalid_input', '请先选「AI 模型」');
+    let intent: { mode: 'fresh' } | { mode: 'resume'; runId: string } | undefined;
+    if (body.intent !== undefined) {
+      if (!body.intent || typeof body.intent !== 'object' || Array.isArray(body.intent)) {
+        throw new BatchDomainError('invalid_input', '提取意图无效');
+      }
+      const value = body.intent as Record<string, unknown>;
+      if (value.mode === 'fresh') intent = { mode: 'fresh' };
+      else if (value.mode === 'resume' && typeof value.runId === 'string' && value.runId) {
+        intent = { mode: 'resume', runId: value.runId };
+      } else {
+        throw new BatchDomainError('invalid_input', '继续提取缺少运行编号');
+      }
+    }
     const model = await resolveSellingPointModel(body.providerId);
     const db = getDb();
     const view = await organizeSellingPointExtraction(db, projectId,
-      { expectedRevision: Number(body.expectedRevision), signal: request.signal }, model);
+      { expectedRevision: Number(body.expectedRevision), signal: request.signal, ...(intent ? { intent } : {}) }, model);
     // 「提取卖点」运行的最后一步：素材分析完了就自动对照一次；没分析完就跳过，
     // 原因记进运行结果，界面在「提取说明」里能看到。对照默认用同一个「AI 模型」（工单 13）。
     const batchId = typeof body.batchId === 'string' ? body.batchId : '';
     const textProviderId = typeof body.textProviderId === 'string' && body.textProviderId ? body.textProviderId : body.providerId;
     let comparison: { state: string; message: string } | null = null;
-    if (batchId && view.library) {
+    if (batchId && view.run?.state === 'completed' && view.publishedLibraryId
+      && view.library?.id === view.publishedLibraryId) {
       let textModel: TextJsonModel | null = null;
       if (textProviderId) {
         try {

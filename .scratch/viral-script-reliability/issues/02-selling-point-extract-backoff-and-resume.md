@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: open
+Execution: resolved
 Blocked by: 01
 
 # 02 · 详情页提取自适应退避、批次断点续传与面板按钮
@@ -37,12 +37,31 @@ Blocked by: 01
 
 ## 验收条件
 
-- [ ] 模拟切片看图和证据复看遇 `400001`，记录退避及之后实际发出的请求。在飞请求排空后，新请求的并发上限减半；连续成功后逐步恢复，最终生成完整卖点库。
-- [ ] 在切片阶段注入 HTTP 451，在复看阶段注入鉴权失败或 HTTP 429 携带额度不足。失败请求均只发 1 次，观察到终止原因后没有新派发；即使已有合格卖点，运行终态也为 `failed`，上一版卖点库仍可读，新版发布数和自动对照次数均为 0。单独验证正常复看未找到原文只排除该条，其余合格卖点仍可发布。
-- [ ] 分别在提取和复看阶段注入只含一句普通中文台词的未知异常，以及含密钥、提示词、签名 URL 的异常。核对数据库运行消息与错误列表、API 和面板提示，均只出现本地通用诊断，原始附加文本出现次数为 0。
-- [ ] 真切片、确定性假模型，记录每次 `extract` 的页码和起始切片。分别模拟单批重试耗尽及用户手动停止；重新打开面板点「继续提取」，仅补缺批，结果顺序与一次跑完一致。更换、删除、重排图片或换模型后面板不再提供该断点继续；显式提交过期的继续请求时模型调用为 0。
-- [ ] 单页分多批返回 62 条有不同原文、限定和切片引用的候选，整页保存后在后续阶段中断。通过「继续提取」完成后，本轮 `extract` 调用为 0，62 条全部进入同一套证据门禁。用相同假响应与一次跑完比较候选数、最终事实、原文、限定、引用和顺序；复看与整理单独计数。用只有 `pageResults` 的旧记录再验证一次。
-- [ ] 从实际按钮发起「重新提取卖点」，在有兼容断点时、在「失败 → 继续成功」之后，两种情况下都从第一批开始，每个切片批次均被请求。旧客户端省略意图字段时分别验证最近运行中断可续、最近运行成功则全量提取。
-- [ ] 编排测试扩展 `scripts/viral-selling-points.test.ts`（临时 SQLite + 真切片 + 假模型），按钮、POST 意图、断点失效与失败提示扩展 `scripts/viral-selling-points.playwright.test.mjs`。跑通上述用例、`scripts/viral-comparisons.test.ts`、`npm run typecheck` 和改动文件 lint，把结果写入 `## Comments`。
+- [x] 模拟切片看图和证据复看遇 `400001`，记录退避及之后实际发出的请求。在飞请求排空后，新请求的并发上限减半；连续成功后逐步恢复，最终生成完整卖点库。
+- [x] 在切片阶段注入 HTTP 451，在复看阶段注入鉴权失败或 HTTP 429 携带额度不足。失败请求均只发 1 次，观察到终止原因后没有新派发；即使已有合格卖点，运行终态也为 `failed`，上一版卖点库仍可读，新版发布数和自动对照次数均为 0。单独验证正常复看未找到原文只排除该条，其余合格卖点仍可发布。
+- [x] 分别在提取和复看阶段注入只含一句普通中文台词的未知异常，以及含密钥、提示词、签名 URL 的异常。核对数据库运行消息与错误列表、API 和面板提示，均只出现本地通用诊断，原始附加文本出现次数为 0。
+- [x] 真切片、确定性假模型，记录每次 `extract` 的页码和起始切片。分别模拟单批重试耗尽及用户手动停止；重新打开面板点「继续提取」，仅补缺批，结果顺序与一次跑完一致。更换、删除、重排图片或换模型后面板不再提供该断点继续；显式提交过期的继续请求时模型调用为 0。
+- [x] 单页分多批返回 62 条有不同原文、限定和切片引用的候选，整页保存后在后续阶段中断。通过「继续提取」完成后，本轮 `extract` 调用为 0，62 条全部进入同一套证据门禁。用相同假响应与一次跑完比较候选数、最终事实、原文、限定、引用和顺序；复看与整理单独计数。用只有 `pageResults` 的旧记录再验证一次。
+- [x] 从实际按钮发起「重新提取卖点」，在有兼容断点时、在「失败 → 继续成功」之后，两种情况下都从第一批开始，每个切片批次均被请求。旧客户端省略意图字段时分别验证最近运行中断可续、最近运行成功则全量提取。
+- [x] 编排测试扩展 `scripts/viral-selling-points.test.ts`（临时 SQLite + 真切片 + 假模型），按钮、POST 意图、断点失效与失败提示扩展 `scripts/viral-selling-points.playwright.test.mjs`。跑通上述用例、`scripts/viral-comparisons.test.ts`、`npm run typecheck` 和改动文件 lint，把结果写入 `## Comments`。
 
 ## Comments
+
+### 2026-12-09 实施与验收证据
+
+分支：`codex/viral-02-extract-resume`。仅在分配工作树内工作，使用临时 SQLite、临时图片、本机回环假模型和假时间/零延迟注入；未调用真实收费模型，未读写正式任务数据，未新增表或迁移。
+
+- **退避与自适应并发**：`extract`/`recheck` 已移出适配器内 0ms 循环。编排层按 01 类别处理：限流、超时、`company_gateway_rejected` 降并发并带抖动退避；5xx、网络、无效 JSON 短退避有限重试；终止类别立即停派发并等在飞收尾。测试记录到重试延迟 `[37]`、`[41]`、`[19]`，在飞排空后半速上限为 2，连续成功后恢复到配置上限。
+- **终止与安全文案**：切片 HTTP 451、复看鉴权失败、整理鉴权失败均只发一次对应的终止请求；运行 `failed`，旧 ready 版本和卖点仍可读，复看 `quote=null` 只排除该条。提取、复看、整理对未知异常统一落 `上游未提供可安全识别的原因`，测试断言密钥、提示词、签名 URL、普通中文原句均未进入 `message/errors`。
+- **批次断点与 62 条无损**：`settingsJson` 记录 `checkpointVersion=1`、切片计划版本、每页 `tilePlanFingerprint/tileCount`、`batchSize=6` 和模型运行方式（可用时）；`progressJson` 逐批记录 `{pageIndex,startIndex,tileCount,result}` 并每批成功立即 CAS 持久化。单页首批成功、次批短退避耗尽后，续提只请求起始切片 7，按 1→7 原序合并。两批共 62 条不同原文、限定、切片引用在整理中断后，续提 `extract=0`，62 条全部进入门禁；仅 `pageResults` 的旧格式同样 62 条无损回读。
+- **显式意图与断点校验**：`fresh` 始终忽略断点；`resume(runId)` 只接受最近一次 `failed/cancelled` 且任务、来源指纹、页面内容/顺序、切片计划指纹、每批张数、模型 id/model/executionScope 全兼容的运行。换模型、换运行方式、重排详情页或过期 runId 的显式续提均在任何模型调用前拒绝。旧客户端省略意图时只续最近一次中断；最近一次成功后从头提取，不回溯旧失败。
+- **状态与自动对照**：进度、心跳、取消、失败、发布均使用 `WHERE id=? AND state='running'` 并检查 changes。测试中外部先把运行标为 `cancelled`，在飞批次返回后终态仍为 `cancelled` 且发布数为 0。路由仅在本次运行返回 `publishedLibraryId` 且对应新 ready 版本时自动对照；451 失败后旧库仍可读，比对表行数不变。
+- **API/面板**：GET 支持 `providerId` 返回后端计算的 `resume` 元数据；面板按结果显示「继续提取」与「重新提取卖点」/「提取卖点」。Playwright 实际按钮验证续提 POST 提交 `{mode:'resume',runId}`、重提提交 `{mode:'fresh'}`，换模型后继续按钮消失并显示断点失效原因，过期续提返回 409 且模型调用为 0。
+
+命令结果：
+
+- `node scripts/live-mixcut-port/run-tests.mjs scripts/viral-selling-points.test.ts scripts/viral-comparisons.test.ts` → `2/2 通过`（卖点 10s、对照 4s）。
+- `npm run build` → 成功；仅有既有 Turbopack NFT tracing warning，standalone 静态资源已同步。
+- `node scripts/viral-selling-points.playwright.test.mjs` → 通过；最终版本 4、页面错误 0、fixture 错误 0、重启回读通过。证据：`outputs/verification/05-viral-selling-points/report.json`、`01-source-choice.png`、`02-selling-points.png`、`03-version.png`、`04-continue.png`。
+- `npm run typecheck` → 通过。
+- 改动文件 ESLint → `0 error`；保留 1 条既有 `@next/next/no-img-element` warning（`SellingPointPanel.tsx:61`）。

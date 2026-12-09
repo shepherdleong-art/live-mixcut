@@ -5,11 +5,18 @@
  * 避免排队期间配置漂移把不同模型的结果混进同一版卖点库。
  */
 import { completeJson } from '../../script-providers/index.ts';
+import { createProviderOutputError, ProviderDiagnosticError } from '../../script-providers/error-diagnostics.ts';
+import type { ProviderExecutionScope } from '../../script-providers/types.ts';
 import { listVideoContentModels } from '../../media-core/adapters/video-analysis.ts';
 import { normalizeRawPageExtraction, type ViralOrganizedPoint, type ViralPointFact, type ViralRawPageExtraction,
   type ViralSellingPointVisionModel } from './selling-points.ts';
 
-export interface ViralSellingPointModelOption { id: string; name: string; model: string }
+export interface ViralSellingPointModelOption {
+  id: string;
+  name: string;
+  model: string;
+  executionScope?: ProviderExecutionScope;
+}
 
 /** 能看图的模型就是卖点提取可用的模型（与「分析素材」共用辅助 AI 设置）。 */
 export async function listSellingPointModels(): Promise<ViralSellingPointModelOption[]> {
@@ -31,7 +38,7 @@ function positiveInteger(value: number | undefined): number | null {
 
 export async function resolveSellingPointModel(providerId: string): Promise<ViralSellingPointVisionModel> {
   const selected = (await listSellingPointModels()).find(item => item.id === providerId);
-  if (!selected) throw new Error('请选择已配置并支持看图的理解模型');
+  if (!selected) throw new ProviderDiagnosticError('model_not_found', '请选择已配置并支持看图的理解模型');
   const { getProviderMeta } = await import('../../script-providers/index.ts');
   const providerMeta = getProviderMeta(providerId);
   const executionScope = providerMeta?.executionScope;
@@ -43,13 +50,14 @@ export async function resolveSellingPointModel(providerId: string): Promise<Vira
   const assertCurrent = async () => {
     const current = (await listSellingPointModels()).find(item => item.id === selected.id);
     if (!current || current.model !== selected.model || getProviderMeta(providerId)?.executionScope !== executionScope) {
-      throw new Error('卖点提取模型或运行方式已变化，请重新选择');
+      throw new ProviderDiagnosticError('model_not_found', '卖点提取模型或运行方式已变化，请重新选择');
     }
   };
   return {
     id: selected.id,
     name: selected.name,
     model: selected.model,
+    ...(executionScope ? { executionScope } : {}),
     async extract(input): Promise<ViralRawPageExtraction> {
       await assertCurrent();
       const prompt = JSON.stringify({
@@ -84,35 +92,23 @@ export async function resolveSellingPointModel(providerId: string): Promise<Vira
           }],
         },
       });
-      let lastError: Error = new Error(`详情页第 ${input.pageIndex + 1} 页的提取结果格式无效`);
-      // 走外部网关时偶发一次请求挂住 3 分钟；给足超时并最多试 3 次，避免整张长图白跑。
-      for (let attempt = 1; attempt <= 3; attempt += 1) {
-        input.signal?.throwIfAborted();
-        try {
-          const raw = await completeJson<Record<string, unknown>>({
-            providerId: selected.id,
-            model: selected.model,
-            systemPrompt: EXTRACT_SYSTEM_PROMPT,
-            userPrompt: prompt,
-            temperature: 0.2,
-            maxTokens: extractMaxTokens,
-            timeoutMs: 4 * 60_000,
-            images: input.tiles.map(tile => ({ mimeType: tile.mimeType, imageBase64: tile.imageBase64, label: `第${tile.index}张` })),
-            signal: input.signal,
-          });
-          const normalized = normalizeRawPageExtraction(raw);
-          if (!normalized) {
-            lastError = new Error(`详情页第 ${input.pageIndex + 1} 页的提取结果格式无效`);
-            continue;
-          }
-          normalized.points = normalized.points.slice(0, MAX_POINTS_PER_BATCH);
-          return normalized;
-        } catch (error) {
-          if (input.signal?.aborted) throw error;
-          lastError = error instanceof Error ? error : new Error(String(error));
-        }
+      input.signal?.throwIfAborted();
+      const raw = await completeJson<Record<string, unknown>>({
+        providerId: selected.id,
+        model: selected.model,
+        systemPrompt: EXTRACT_SYSTEM_PROMPT,
+        userPrompt: prompt,
+        temperature: 0.2,
+        maxTokens: extractMaxTokens,
+        timeoutMs: 4 * 60_000,
+        images: input.tiles.map(tile => ({ mimeType: tile.mimeType, imageBase64: tile.imageBase64, label: `第${tile.index}张` })),
+        signal: input.signal,
+      });
+      const normalized = normalizeRawPageExtraction(raw, MAX_POINTS_PER_BATCH);
+      if (!normalized) {
+        throw createProviderOutputError({ kind: 'invalid_json', providerName: selected.name });
       }
-      throw lastError;
+      return normalized;
     },
     async recheck(input) {
       await assertCurrent();
@@ -122,30 +118,20 @@ export async function resolveSellingPointModel(providerId: string): Promise<Vira
         requirement: '检查随附图片里是否真的出现 claim 所说的原文。若出现，逐字返回包含它的原文行，不得改写；若没有出现或无法确认，quote 返回 null。',
         output: { quote: 'string 或 null' },
       });
-      // 证据复看也是外部请求，网关偶尔挂住；重试 3 次，避免一条复看把整轮提取拖垮。
-      let lastError: Error = new Error('证据复看失败，请重试');
-      for (let attempt = 1; attempt <= 3; attempt += 1) {
-        input.signal?.throwIfAborted();
-        try {
-          const raw = await completeJson<Record<string, unknown>>({
-            providerId: selected.id,
-            model: selected.model,
-            systemPrompt: '你是图片证据核验器。只做封闭问题，不猜测、不补全、不总结。',
-            userPrompt: prompt,
-            temperature: 0,
-            maxTokens: recheckMaxTokens,
-            timeoutMs: 4 * 60_000,
-            images: input.tiles.map(tile => ({ mimeType: tile.mimeType, imageBase64: tile.imageBase64, label: `第${tile.index}张` })),
-            signal: input.signal,
-          });
-          const quote = raw && typeof raw.quote === 'string' ? raw.quote.trim() : '';
-          return { quote: quote || null };
-        } catch (error) {
-          if (input.signal?.aborted) throw error;
-          lastError = error instanceof Error ? error : new Error(String(error));
-        }
-      }
-      throw lastError;
+      input.signal?.throwIfAborted();
+      const raw = await completeJson<Record<string, unknown>>({
+        providerId: selected.id,
+        model: selected.model,
+        systemPrompt: '你是图片证据核验器。只做封闭问题，不猜测、不补全、不总结。',
+        userPrompt: prompt,
+        temperature: 0,
+        maxTokens: recheckMaxTokens,
+        timeoutMs: 4 * 60_000,
+        images: input.tiles.map(tile => ({ mimeType: tile.mimeType, imageBase64: tile.imageBase64, label: `第${tile.index}张` })),
+        signal: input.signal,
+      });
+      const quote = raw && typeof raw.quote === 'string' ? raw.quote.trim() : '';
+      return { quote: quote || null };
     },
     async organize(input) {
       await assertCurrent();
@@ -206,7 +192,9 @@ export async function resolveSellingPointModel(providerId: string): Promise<Vira
         if (!title || !detail || !factIds.length) continue;
         organized.push({ title, detail, factIds });
       }
-      if (!organized.length) throw new Error('卖点整理没有返回结果');
+      if (!organized.length) {
+        throw createProviderOutputError({ kind: 'invalid_json', providerName: selected.name });
+      }
       return organized;
     },
   };

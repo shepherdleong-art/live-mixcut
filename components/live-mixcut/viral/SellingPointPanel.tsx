@@ -111,17 +111,18 @@ export default function SellingPointPanel({ projectId, batchId, materialRevision
   const [correctedAtRevision, setCorrectedAtRevision] = useState<Record<string, number>>({});
   const comparisonMaterialRevision = Math.max(materialRevision, ...Object.values(correctedAtRevision));
   const url = `/api/live-mixcut/viral/selling-points?projectId=${encodeURIComponent(projectId)}`;
+  const viewUrl = aiModelId ? `${url}&providerId=${encodeURIComponent(aiModelId)}` : url;
 
   const load = useCallback(async (libraryId?: string, signal?: AbortSignal) => {
-    const query = libraryId ? `${url}&libraryId=${encodeURIComponent(libraryId)}` : url;
+    const query = libraryId ? `${viewUrl}&libraryId=${encodeURIComponent(libraryId)}` : viewUrl;
     const next = await read<View>(await fetch(query, { cache: 'no-store', signal }));
     if (!signal?.aborted) setView(next);
     return next;
-  }, [url]);
+  }, [viewUrl]);
 
   useEffect(() => {
     const controller = new AbortController();
-    void fetch(url, { cache: 'no-store', signal: controller.signal }).then(read<View>).then(next => {
+    void fetch(viewUrl, { cache: 'no-store', signal: controller.signal }).then(read<View>).then(next => {
       if (!controller.signal.aborted) {
         setSelectedLibraryId('');
         setExtractionError('');
@@ -129,7 +130,7 @@ export default function SellingPointPanel({ projectId, batchId, materialRevision
       }
     }).catch(err => { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '读取卖点库失败'); });
     return () => controller.abort();
-  }, [url, sourceFingerprint]);
+  }, [viewUrl, sourceFingerprint]);
 
   const comparisonLibraryId = view?.library?.id ?? '';
 
@@ -227,13 +228,15 @@ export default function SellingPointPanel({ projectId, batchId, materialRevision
   }, [modelLocked, onModelLock]);
   useEffect(() => () => onModelLock?.('selling-points', false), [onModelLock]);
 
-  async function startExtraction() {
+  async function startExtraction(mode: 'fresh' | 'resume') {
     if (!view || busy || readOnly || running || !aiModelId) return;
+    if (mode === 'resume' && (!view.resume.available || !view.resume.runId)) return;
     setBusy(true); setExtracting(true); setExtractionError(''); setShowNotes(false);
     setComparisonError(''); setComparisonMessage('');
     try {
       const next = await read<View>(await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ expectedRevision: view.revision, providerId: aiModelId, batchId }) }));
+        body: JSON.stringify({ expectedRevision: view.revision, providerId: aiModelId, batchId,
+          intent: mode === 'resume' ? { mode: 'resume', runId: view.resume.runId } : { mode: 'fresh' } }) }));
       setView(next);
       setSelectedLibraryId('');
       setComparisonMessage(next.comparison?.state === 'completed' ? next.comparison.message : '');
@@ -248,6 +251,7 @@ export default function SellingPointPanel({ projectId, batchId, materialRevision
       const next = await read<View>(await fetch(url, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'cancel', runId: view.run.id, expectedRevision: view.revision }) }));
       setView(next);
+      await load().catch(() => {});
     } catch (err) { setError(err instanceof Error ? err.message : '停止失败，请重试'); }
     finally { setStopping(false); }
   }
@@ -295,6 +299,9 @@ export default function SellingPointPanel({ projectId, batchId, materialRevision
   const withFootage = (comparison?.points ?? []).filter(item => item.count > 0).length;
   const needsFootage = comparison?.needsFootage ?? [];
   const allExpanded = points.length > 0 && points.every(point => expandedPoints.has(point.id));
+  const resumeAvailable = Boolean(view?.resume.available && view.resume.runId);
+  const extractionDisabled = busy || extracting || readOnly || !aiModelId || !view?.images.length
+    || !viewingLatest || view.sourceFingerprint !== sourceFingerprint;
   // 保留已保存的修正在当前画面，直到读到包含该修正的资料版本。
   const voiceGroups = comparison?.voiceLineGroups.flatMap(group => {
     const takes = group.takes.filter(take => (correctedAtRevision[take.assetId] ?? 0) <= comparison.materialRevision);
@@ -334,7 +341,8 @@ export default function SellingPointPanel({ projectId, batchId, materialRevision
         正在提取{view.run.phase && view.run.phase !== 'done' ? ` · ${PHASE_LABELS[view.run.phase] ?? view.run.phase}` : ''}
         {progress ? ` · 页 ${progress.pages.completed}/${progress.pages.total} · 切片 ${progress.tiles.completed}/${progress.tiles.total}` : ''}
         {view.run.callCount ? ` · 模型调用 ${view.run.callCount} 次` : ''}
-        {progress?.reusedPages ? ` · 复用已看完的 ${progress.reusedPages} 页` : ''}
+        {progress?.reusedPages ? ` · 复用已完成的 ${progress.reusedPages} 页` : ''}
+        {progress?.reusedBatches ? ` · 复用已完成 ${progress.reusedBatches} 个切片批次` : ''}
       </p>
       {progress && progress.pages.total > 0 && <div className="h-1.5 overflow-hidden rounded bg-surface-subtle">
         <span className="block h-full bg-accent" style={{ width: `${Math.min(100, Math.round(progress.pages.completed / progress.pages.total * 100))}%` }} />
@@ -459,9 +467,15 @@ export default function SellingPointPanel({ projectId, batchId, materialRevision
     <DetailPageSection projectId={projectId} readOnly={readOnly || extracting || running} onChanged={setSourceFingerprint} resultVersion={view?.revision}
       action={running
         ? <button type="button" className="btn-secondary" disabled={stopping} onClick={() => void stopExtraction()}>{stopping ? '正在停止…' : '停止提取'}</button>
-        : <button type="button" className="btn-primary"
-          disabled={busy || extracting || readOnly || !aiModelId || !view?.images.length || !viewingLatest || view.sourceFingerprint !== sourceFingerprint}
-          onClick={() => void startExtraction()}>{extracting ? '提取中…' : currentLibrary ? '重新提取卖点' : '提取卖点'}</button>}>
+        : <>
+          {resumeAvailable && <button type="button" className="btn-primary" disabled={extractionDisabled}
+            onClick={() => void startExtraction('resume')}>{extracting ? '提取中…' : '继续提取'}</button>}
+          <button type="button" className={resumeAvailable || currentLibrary ? 'btn-secondary' : 'btn-primary'}
+            disabled={extractionDisabled}
+            onClick={() => void startExtraction('fresh')}>
+            {extracting ? '提取中…' : currentLibrary || resumeAvailable ? '重新提取卖点' : '提取卖点'}
+          </button>
+        </>}>
       {view?.images.length ? <div className="flex flex-wrap items-center gap-2 text-xs text-ink-secondary">
         <span>{view.images.length} 张详情页</span>
         {running || extracting
@@ -470,6 +484,8 @@ export default function SellingPointPanel({ projectId, batchId, materialRevision
         {!aiModelId && <span className="text-warn">先在页面最上面选「AI 模型」。</span>}
         {!viewingLatest && <span>请先在卖点清单切回当前版本，再重新提取。</span>}
         {viewingLatest && pagesChanged && !extracting && !running && <span className="text-warn">详情页已更新，点「重新提取卖点」可用当前图片生成新版卖点。</span>}
+        {view?.resume.reason && (view.run?.state === 'failed' || view.run?.state === 'cancelled')
+          && !running && !extracting && !resumeAvailable && <span>{view.resume.reason}</span>}
       </div> : null}
     </DetailPageSection>
     <div ref={resultSection} tabIndex={-1} role="region" aria-label="卖点与脚本" className="scroll-mt-3 space-y-2 focus:outline-none">
@@ -477,7 +493,7 @@ export default function SellingPointPanel({ projectId, batchId, materialRevision
         <p className="font-semibold">卖点提取未完成{currentLibrary && viewingLatest ? `，仍可使用第 ${currentLibrary.revision} 版的 ${points.length} 条卖点` : ''}</p>
         <p className="mt-1 break-words">{failure}</p>
       </div>}
-      {view?.run?.state === 'cancelled' && !extracting && <p role="status" className="text-sm text-warn">已停止提取，已看完的页面保留。</p>}
+      {view?.run?.state === 'cancelled' && !extracting && <p role="status" className="text-sm text-warn">已停止提取，已完成的切片批次保留。</p>}
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(20rem,1fr)]">
         {sellingPointList}
         <WriteScriptPanel {...navigation} projectId={projectId} batchId={batchId} readOnly={readOnly} sellingPointSelection={writeSelection}
