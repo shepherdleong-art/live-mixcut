@@ -9,6 +9,7 @@ import { formulaManualMediaTable, readFormulaManualMedia, type FormulaManualMedi
 import { parseFormulaManualSpeech } from './manual-speech.ts';
 import { effectiveFormulaOutputBasis } from './manual-audio-basis.ts';
 import { readFormulaMaterialView } from './material-view.ts';
+import { formulaAssetBoundInBatch } from './material-bindings.ts';
 import type { FormulaShotGap } from './shot-gaps.ts';
 import { FINAL_EDIT_FPS } from '../../media-core/render-contract.ts';
 import { resolveSourceFilePath } from '../media-catalog.ts';
@@ -159,8 +160,19 @@ export async function applyFormulaManualClipEdit(db: Database.Database, projectI
   }
   const verifiedState = check();
   if (verifiedState.replay) return unchanged(verifiedState.view);
+  // 补镜素材不在本批冻结输入里（成片级导入/推荐之外）时，proof 记下「导入补镜」和来源，
+  // 审片与导出据此追溯；素材库、集合版本和生成请求都不因此改变。
+  const importedSource = input.type === 'apply_shot_gap'
+    && !formulaAssetBoundInBatch(db, projectId, batchId, input.assetId)
+    ? (() => {
+      const kinds = listAssetSources(db, input.assetId).map(source => source.sourceKind);
+      const sourceKind = kinds.includes('managed') ? 'managed' as const
+        : kinds.includes('linked') ? 'linked' as const : 'unknown' as const;
+      return { sourceKind };
+    })()
+    : undefined;
   const base = { id: `manual-media:${randomUUID()}`, candidate, inUs: range.inUs, outUs,
-    protected: range.protected, origin: 'manual' as const };
+    protected: range.protected, origin: 'manual' as const, ...(importedSource ? { imported: importedSource } : {}) };
   let proof: FormulaManualMediaProof;
   let loudness: AudioLoudnessFact | undefined;
   if (input.media.sound === 'mute') proof = { ...base, version: 1, sound: 'mute' };

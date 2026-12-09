@@ -158,8 +158,13 @@ export function batchOutputReviewContext(db: Database.Database, outputVersionId:
       try {
         const proof = manualMediaForClip(db, row?.projectId ?? '', outputVersionId, clip)!;
         const seconds = (us: number) => (us / 1e6).toFixed(3);
+        // 从预览导入的补镜不在冻结输入里，审片要能看出这是「导入补镜」及来源。
+        const importedLabel = proof.imported
+          ? `；导入补镜（${proof.imported.sourceKind === 'linked' ? '原路径登记'
+            : proof.imported.sourceKind === 'managed' ? '浏览器上传' : '项目素材'}）`
+          : '';
         issues.push({ kind: 'range', message: `人工选定区间：${seconds(Number(clip.sourceStartUs))}–${seconds(Number(clip.sourceEndUs))} 秒；${proof.sound === 'source'
-          ? '保留人工核对原声，请检查实际台词与字幕' : '新素材原声静音，请检查画面内容'}`,
+          ? '保留人工核对原声，请检查实际台词与字幕' : '新素材原声静音，请检查画面内容'}${importedLabel}`,
           details: [
             ...(proof.protected ? [`保护动作：${seconds(proof.protected.inUs)}–${seconds(proof.protected.outUs)} 秒`] : []),
             ...(proof.sound === 'source' ? [...(proof.previousText ? [`替换前台词：${proof.previousText}`] : []),

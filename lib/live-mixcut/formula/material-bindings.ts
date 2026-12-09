@@ -77,6 +77,16 @@ export function registerFormulaAssetBinding(db: Database.Database, projectId: st
   }).immediate();
 }
 
+/**
+ * 这份原片是否属于本批次的冻结输入（有编号绑定）。没有绑定的项目素材
+ * 就是「推荐之外/成片级导入」的原片，人工补镜在 proof 里标出来源。
+ */
+export function formulaAssetBoundInBatch(db: Database.Database, projectId: string, batchId: string, assetId: string): boolean {
+  return Boolean(db.prepare(`SELECT 1 FROM live_mixcut_formula_asset_bindings b
+    JOIN live_mixcut_formula_collections c ON c.id = b.collectionId
+    WHERE c.projectId = ? AND c.batchId = ? AND b.assetId = ? LIMIT 1`).get(projectId, batchId, assetId));
+}
+
 /** 同一素材的多个原始文件名来源共享软件编号；旧编号/人工编号仍作为别名保留。 */
 function existingDefaultCode(db: Database.Database, collectionId: string, assetId: string): string | null {
   const row = db.prepare(`SELECT logicalCode FROM live_mixcut_formula_asset_bindings

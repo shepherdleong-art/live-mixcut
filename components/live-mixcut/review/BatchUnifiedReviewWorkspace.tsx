@@ -773,10 +773,12 @@ export default function BatchUnifiedReviewWorkspace({
             <BatchShotGapFillDock
               key={`${gapFillView.outputVersionId}:${gapFillGap.gapId}`}
               projectId={projectId}
+              batchId={batchId}
               view={gapFillView}
               gap={gapFillGap}
               playhead={playhead}
               onApply={handleMediaEdit}
+              onAssetImported={async () => { await refreshFilmArrangement(gapFill!.planId); }}
               onClose={() => setGapFill(null)}
             />
           ) : (
