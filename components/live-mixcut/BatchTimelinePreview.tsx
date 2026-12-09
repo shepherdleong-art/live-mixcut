@@ -1091,7 +1091,7 @@ export default function BatchTimelinePreview({
   );
 
   return (
-    <div ref={playerRootRef} data-batch-timeline-player className={compact ? styles.compactPlayer : 'space-y-2'} aria-label="成片实时预览">
+    <div ref={playerRootRef} data-batch-timeline-player className={compact ? styles.compactPlayer : 'space-y-2'} aria-label="成片播放器">
       <div
         ref={fullscreenRef}
         className={`${compact ? styles.compactViewport : 'flex justify-center'} ${styles.fullscreenShell}`}
