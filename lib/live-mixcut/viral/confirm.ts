@@ -160,7 +160,21 @@ export async function prepareViralDraftGeneration(db: Database.Database, project
   const selected = rows.filter(row => ids.has(row.id));
   if (!ids.size || selected.length !== ids.size) throw new BatchDomainError('conflict', '所选脚本已变化，请返回审脚本表重新勾选');
   let review = readViralReviewView(db, projectId, batchId);
-  if (review.canSchedule) review = await scheduleViralReview(db, projectId, batchId, { expectedRunId: runId, signal: input.signal });
+  if (review.canSchedule) {
+    // 配镜按勾选优先：把当前勾选的文案（copy-<序号>）按选择顺序排在前面，
+    // 未勾选旧稿因此不会先抢走同平台的口播名额；同一文案多份次只传一次。
+    const rowById = new Map(rows.map(row => [row.id, row]));
+    const priorityScriptIds: string[] = [];
+    for (const id of input.scriptIds) {
+      const row = rowById.get(id);
+      if (!row) continue;
+      const draftId = `copy-${row.copyIndex}`;
+      if (!priorityScriptIds.includes(draftId)) priorityScriptIds.push(draftId);
+    }
+    review = await scheduleViralReview(db, projectId, batchId, {
+      expectedRunId: runId, priorityScriptIds, signal: input.signal,
+    });
+  }
   const key = (row: { copyIndex: number; ordinal: number }) => `${row.copyIndex}/${row.ordinal}`;
   const selectedKeys = new Set(selected.map(key));
   const planned = review.films.filter(film => film.status === 'planned');
