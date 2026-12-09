@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: open
+Execution: resolved
 Blocked by: 01
 
 # 04 · AI 写脚本补齐 400001 退避重试与审脚本表真实诊断透传
@@ -21,7 +21,7 @@ Blocked by: 01
 
 ## 验收条件
 
-- [ ] 预置卖点筛选和模板结构缓存，启用网络重试预算，用模拟适配器记录每次首稿实际调用，对照运行统计逐项验收：
+- [x] 预置卖点筛选和模板结构缓存，启用网络重试预算，用模拟适配器记录每次首稿实际调用，对照运行统计逐项验收：
 
   | 模拟返回 | 首稿请求序列 | 最终结果 |
   | --- | --- | --- |
@@ -33,9 +33,32 @@ Blocked by: 01
   | 连续两次普通空回复或无效 JSON | `[draft, draft_refetch]` | 该条失败 |
   | 公司网关瞬时 `400001`，随后给出有效稿 | `[draft, network_retry]` | 降速、退避后成稿 |
 
-- [ ] 首稿、局部修补失败和运行的未知模型异常出口均应用安全文案。在隔离库中注入仅含普通中文台词的异常，再注入含签名 URL、密钥或提示词的异常。核对脚本行、运行错误、API 以及审脚本表实际卡片：已知失败展示对应本地原因，未知失败展示固定提示，原始文本出现次数均为 0。
-- [ ] 扩展 `scripts/viral-copy-single-pass.test.ts` 与 `scripts/viral-copy-run.test.ts`，用审脚本表界面用例覆盖实际显示。模拟网关至少覆盖普通无效 JSON 和仅推理返回经适配器分类后进入写稿的路径。跑通上述用例及以下回归并记录到 `## Comments`：
+- [x] 首稿、局部修补失败和运行的未知模型异常出口均应用安全文案。在隔离库中注入仅含普通中文台词的异常，再注入含签名 URL、密钥或提示词的异常。核对脚本行、运行错误、API 以及审脚本表实际卡片：已知失败展示对应本地原因，未知失败展示固定提示，原始文本出现次数均为 0。
+- [x] 扩展 `scripts/viral-copy-single-pass.test.ts` 与 `scripts/viral-copy-run.test.ts`，用审脚本表界面用例覆盖实际显示。模拟网关至少覆盖普通无效 JSON 和仅推理返回经适配器分类后进入写稿的路径。跑通上述用例及以下回归并记录到 `## Comments`：
   - `viral-copy-single-pass.test.ts`、`viral-copy-run.test.ts`、`viral-copywriter.test.ts`、`viral-selling-points.test.ts`、`viral-comparisons.test.ts`、`script-provider-stream-adapters.test.ts`
   - `npm run typecheck`、`npm run lint`（0 新增 error）。
 
 ## Comments
+
+### 实施结果
+
+- `CopyRequestRunner` 改为消费 01 的 `ProviderErrorCategory`：只有 `company_gateway_rejected / rate_limited / timeout / server_error / network_error` 进入网络退避；`empty_response / invalid_json` 首稿可 `draft_refetch` 一次；`reasoning_only / output_truncated / quota_exceeded / content_rejected / auth_failed / model_not_found / unsupported_parameter` 等直接终止。已移除文本正则判定，`HTTP 429`、`HTTP 503`、`512 字` 不再影响类别。
+- 首稿与局部修补的 `model_failed` 统一由本地类别文案生成，包含模型身份与原因；截断类别优先于无效 JSON，局部修补只复用网络重试。
+- `copy-run` 的脚本行 `errorMessage`、`errorsJson`、`run.message` 与 API 视图统一封堵未知异常原文；普通 `ViralCopyError` / `BatchDomainError` 仍保留本地域提示。
+- 审脚本表失败卡片增加稳定定位点 `draft-error`。
+
+### 红绿与证据
+
+- 红：新增 512 字仅推理、截断、429 额度、无效 JSON 重取、400001、局部修补和脱敏断言，旧实现分别在仅推理误重试、无效 JSON 不重取、400001 不重试、原始异常落库处失败。
+- 绿：`viral-copy-single-pass.test.ts` 覆盖验收表 7 种请求序列；`viral-copy-run.test.ts` 覆盖 400001 后并发 4→2、真实仅推理原因落库、普通中文/签名 URL/密钥/提示词异常在所有存储字段和 API 视图中出现次数为 0。
+- 实际审脚本表 Playwright 用例通过：普通无效 JSON 首次后 `draftRefetches=1` 并成稿；仅推理 512 字 `drafts=1 / draftRefetches=0 / networkRetries=0`，卡片显示「模型只返回了推理内容，正文为空」，推理正文标记未出现在页面。证据：`outputs/verification/07-viral-copywriter/04-invalid-json-refetch.png`、`05-reasoning-failure-card.png`、`report.json`。
+
+### 命令结果
+
+- `node scripts/live-mixcut-port/run-tests.mjs scripts/viral-copy-single-pass.test.ts scripts/viral-copy-run.test.ts scripts/viral-copywriter.test.ts scripts/viral-selling-points.test.ts scripts/viral-comparisons.test.ts scripts/script-provider-stream-adapters.test.ts`：6/6 通过。
+- `npm run build`：通过（仅原有 Turbopack NFT 追踪警告）。
+- `node scripts/viral-copywriter.playwright.test.mjs`：通过；`pageErrors=[]`，`fixtureErrors=[]`。
+- `npm run typecheck`：通过。
+- 改动文件 ESLint：0 error。
+
+全部模型调用均走本机模拟适配器/回环假网关，未调用真实收费模型，未使用正式任务数据。

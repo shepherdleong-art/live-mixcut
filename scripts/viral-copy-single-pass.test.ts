@@ -7,6 +7,10 @@ import {
   type ViralCopyStyleAnalysis,
 } from '../lib/live-mixcut/viral/copywriter.ts';
 import type { ViralMaterialItem } from '../lib/live-mixcut/viral/planner-types.ts';
+import {
+  createProviderOutputError,
+  ProviderDiagnosticError,
+} from '../lib/script-providers/error-diagnostics.ts';
 
 const VO_LINE = '养猫三年，我终于敢买真皮沙发了。';
 const TEMPLATE = {
@@ -129,7 +133,9 @@ function deps(model: ViralCopyDeps['model'], overrides: Partial<ViralCopyDeps> =
 // 429/timeout 等网络抖动在同一条请求内自动退避重试，并单独记为额外网络请求。
 {
   const { model, calls } = modelWith({
-    draft: (_payload, attempt) => attempt === 1 ? new Error('HTTP 429 Too Many Requests') : draft(),
+    draft: (_payload, attempt) => attempt === 1
+      ? new ProviderDiagnosticError('rate_limited', '上游限流或并发超限', 429)
+      : draft(),
   });
   const requestKinds: string[] = [];
   const result = await writeViralCopy(input(), deps(model, {
@@ -140,6 +146,68 @@ function deps(model: ViralCopyDeps['model'], overrides: Partial<ViralCopyDeps> =
   assert.deepEqual(requestKinds, ['draft', 'network_retry']);
   assert.equal(result.callCount, 2);
   assert.deepEqual(result.warnings, []);
+}
+
+// 公司网关瞬时 400001 复用同一请求内的降速与抖动退避，不算空稿重取。
+{
+  const { model, calls } = modelWith({
+    draft: (_payload, attempt) => attempt === 1
+      ? new ProviderDiagnosticError('company_gateway_rejected',
+        '上游网关拒绝请求，可能为通道瞬时异常或参数不被接受（400001）', 400)
+      : draft(),
+  });
+  const requestKinds: string[] = [];
+  const signals: string[] = [];
+  const result = await writeViralCopy(input(), deps(model, {
+    retryDelaysMs: [0],
+    jitter: () => 0.5,
+    onRequest: kind => requestKinds.push(kind),
+    onConcurrencySignal: signal => signals.push(signal),
+  }));
+  assert.deepEqual(calls.map(call => call.kind), ['draft', 'draft']);
+  assert.deepEqual(requestKinds, ['draft', 'network_retry']);
+  assert.deepEqual(signals, ['throttle', 'success']);
+  assert.equal(result.callCount, 2);
+}
+
+// 仅推理、截断、额度不足都只发一次首稿并展示对应的本地原因。
+{
+  const cases: Array<{ label: string; error: Error; reason: RegExp }> = [
+    {
+      label: '仅推理 512 字',
+      error: createProviderOutputError({ kind: 'reasoning_only', providerName: '模拟网关', reasoningChars: 512 }),
+      reason: /模型只返回了推理内容，正文为空/,
+    },
+    {
+      label: '截断优先于无效 JSON',
+      error: new ProviderDiagnosticError('output_truncated', '返回了无效 JSON：输出达到上限被截断'),
+      reason: /模型输出达到最大 Token 上限被截断/,
+    },
+    {
+      label: 'HTTP 429 额度不足',
+      error: new ProviderDiagnosticError('quota_exceeded', 'HTTP 429 insufficient_quota', 429),
+      reason: /上游额度不足/,
+    },
+  ];
+  for (const item of cases) {
+    const { model, calls } = modelWith({ draft: () => item.error });
+    const requestKinds: string[] = [];
+    await assert.rejects(writeViralCopy(input(), deps(model, {
+      retryDelaysMs: [0, 0],
+      onRequest: kind => requestKinds.push(kind),
+    })), (error: unknown) => {
+      assert(error instanceof ViralCopyError);
+      assert.equal(error.code, 'model_failed', item.label);
+      assert.equal(error.callCount, 1, item.label);
+      assert.match(error.message, /AI 写文案调用失败（假单稿模型 · fake-single\/1）/, item.label);
+      assert.match(error.message, item.reason, item.label);
+      assert.doesNotMatch(error.message, /请检查模型配置/, item.label);
+      if (item.label === '截断优先于无效 JSON') assert.doesNotMatch(error.message, /返回了无效 JSON/, item.label);
+      return true;
+    });
+    assert.deepEqual(calls.map(call => call.kind), ['draft'], item.label);
+    assert.deepEqual(requestKinds, ['draft'], item.label);
+  }
 }
 
 // 首稿空回复重取一次仍无效，只判这一条失败，调用次数如实保留。
@@ -157,7 +225,9 @@ function deps(model: ViralCopyDeps['model'], overrides: Partial<ViralCopyDeps> =
 // 适配器把空响应抛成异常时也算空稿，重新取一次而不是直接判死。
 {
   const { model } = modelWith({
-    draft: (_payload, attempt) => attempt === 1 ? new Error('模型返回了空响应') : draft(),
+    draft: (_payload, attempt) => attempt === 1
+      ? createProviderOutputError({ kind: 'empty_response', providerName: '模拟网关' })
+      : draft(),
   });
   const requestKinds: string[] = [];
   const result = await writeViralCopy(input(), deps(model, {
@@ -165,6 +235,37 @@ function deps(model: ViralCopyDeps['model'], overrides: Partial<ViralCopyDeps> =
   }));
   assert.deepEqual(requestKinds, ['draft', 'draft_refetch']);
   assert.equal(result.callCount, 2);
+}
+
+// 适配器报「返回了无效 JSON」时按空稿重取，不当作网络重试。
+{
+  const { model, calls } = modelWith({
+    draft: (_payload, attempt) => attempt === 1
+      ? createProviderOutputError({ kind: 'invalid_json', providerName: '模拟网关' })
+      : draft(),
+  });
+  const requestKinds: string[] = [];
+  const result = await writeViralCopy(input(), deps(model, {
+    retryDelaysMs: [0, 0],
+    onRequest: kind => requestKinds.push(kind),
+  }));
+  assert.deepEqual(calls.map(call => call.kind), ['draft', 'draft']);
+  assert.deepEqual(requestKinds, ['draft', 'draft_refetch']);
+  assert.equal(result.callCount, 2);
+}
+
+// 连续两次无效 JSON 只重取一次，随后以本地业务错误结束。
+{
+  const { model, calls } = modelWith({
+    draft: () => createProviderOutputError({ kind: 'invalid_json', providerName: '模拟网关' }),
+  });
+  const requestKinds: string[] = [];
+  await assert.rejects(writeViralCopy(input(), deps(model, {
+    onRequest: kind => requestKinds.push(kind),
+  })), (error: unknown) =>
+    error instanceof ViralCopyError && error.code === 'draft_invalid' && error.callCount === 2);
+  assert.deepEqual(calls.map(call => call.kind), ['draft', 'draft']);
+  assert.deepEqual(requestKinds, ['draft', 'draft_refetch']);
 }
 
 // 照抄、同批雷同、漏口播合并成一次局部修补；修补后不再重写。
@@ -186,6 +287,64 @@ function deps(model: ViralCopyDeps['model'], overrides: Partial<ViralCopyDeps> =
   assert.equal(result.callCount, 2);
   assert.equal(result.bodyText.includes(VO_LINE), true);
   assert.match(JSON.stringify(calls[1].payload.issues), /照抄|雷同|口播/);
+}
+
+// 局部修补只复用网络重试，不进入首稿的空稿重取。
+{
+  const noVoiceDraft = draft(copy => {
+    copy.segments[0].text = '你家的沙发真的选对了吗？';
+  });
+  const { model, calls } = modelWith({
+    draft: () => noVoiceDraft,
+    repair: (_payload, attempt) => attempt === 1
+      ? new ProviderDiagnosticError('network_error', '连接上游服务失败')
+      : draft(),
+  });
+  const requestKinds: string[] = [];
+  const result = await writeViralCopy(input(), deps(model, {
+    retryDelaysMs: [0],
+    onRequest: kind => requestKinds.push(kind),
+  }));
+  assert.deepEqual(calls.map(call => call.kind), ['draft', 'repair', 'repair']);
+  assert.deepEqual(requestKinds, ['draft', 'repair', 'network_retry']);
+  assert.equal(result.callCount, 3);
+}
+
+// 修补失败即使适配器报空响应也不触发 draft_refetch，统一转安全类别文案。
+{
+  const noVoiceDraft = draft(copy => {
+    copy.segments[0].text = '你家的沙发真的选对了吗？';
+  });
+  const { model } = modelWith({
+    draft: () => noVoiceDraft,
+    repair: () => createProviderOutputError({ kind: 'empty_response', providerName: '模拟网关' }),
+  });
+  const requestKinds: string[] = [];
+  await assert.rejects(writeViralCopy(input(), deps(model, {
+    onRequest: kind => requestKinds.push(kind),
+  })), (error: unknown) => {
+    assert(error instanceof ViralCopyError);
+    assert.equal(error.code, 'model_failed');
+    assert.match(error.message, /AI 写文案调用失败（假单稿模型 · fake-single\/1）/);
+    assert.match(error.message, /上游返回了空响应/);
+    return true;
+  });
+  assert.deepEqual(requestKinds, ['draft', 'repair']);
+}
+
+// 未知异常不读原始 message，固定为本地通用原因。
+{
+  const leaked = '普通中文台词 HTTP 429 HTTP 503 512 字 提示词=内部指令 '
+    + 'https://signed.invalid/a?X-Amz-Signature=secret api_key=sk-test';
+  const { model, calls } = modelWith({ draft: () => new Error(leaked) });
+  await assert.rejects(writeViralCopy(input(), deps(model)), (error: unknown) => {
+    assert(error instanceof ViralCopyError);
+    assert.equal(error.code, 'model_failed');
+    assert.match(error.message, /AI 写文案调用失败（假单稿模型 · fake-single\/1）：上游未提供可安全识别的原因/);
+    assert.doesNotMatch(error.message, /普通中文台词|X-Amz-Signature|sk-test/);
+    return true;
+  });
+  assert.deepEqual(calls.map(call => call.kind), ['draft'], '未知文案里的 429/503/512 字不得触发网络重试');
 }
 
 // 字数偏离、结尾偏弱、缺修改说明只标黄/灰，正常出稿。
