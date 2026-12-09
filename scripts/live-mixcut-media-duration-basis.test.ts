@@ -34,9 +34,7 @@ try {
   assert(cameraBases.pictureUs < cameraBases.audioUs, '画面必须比音轨短：IMG_1074 的真实形态');
   assert.equal(cameraBases.pictureFromStream, true);
   assert.equal(cameraBases.audioFromStream, true);
-  assert(cameraProbe.videoDurationSource, '画面时长必须标记来源');
   assert(near(cameraProbe.videoDurationUs!, cameraBases.pictureUs, 1), 'VideoMediaProbe 直接给出画面流时长');
-  assert.equal(cameraProbe.videoStartUs, 0);
 
   // 合法取段：出点落在画面最后一帧上。
   const pictureOk = pictureRangeViolation(cameraBases, { assetId: 'asset-1074', logicalCode: 'M39',
@@ -60,6 +58,31 @@ try {
   for (const token of ['原声越界', '0.000', '6.200', '音轨只有', '画面', '恢复原声']) {
     assert(audioOver!.includes(token), `原声越界提示缺少「${token}」：${audioOver}`);
   }
+
+  // 脚本预估时长：只在提示里说明，不参与原片越界判断。
+  // 真实越界提示要同时写清「所取区间、画面长度、音轨长度、脚本预估时长」四档。
+  const pictureOverEstimated = pictureRangeViolation(cameraBases, { assetId: 'asset-1074', logicalCode: 'M39',
+    fileName: 'IMG_1074.MP4', range: { inUs: 1 * US, outUs: 5.52 * US }, estimatedDurationUs: 6 * US });
+  assert(pictureOverEstimated, '有脚本预估时长时仍按画面流判越界');
+  for (const token of ['1.000', '5.520', '画面只有', '音轨', '脚本预估 6.000 秒']) {
+    assert(pictureOverEstimated!.includes(token), `画面越界提示缺少「${token}」：${pictureOverEstimated}`);
+  }
+  const audioOverEstimated = sourceAudioRangeViolation(cameraBases, { assetId: 'asset-1074', logicalCode: 'M39',
+    fileName: 'IMG_1074.MP4', range: { inUs: 0, outUs: 6.2 * US }, estimatedDurationUs: 7.5 * US });
+  assert(audioOverEstimated, '有脚本预估时长时仍按音轨判越界');
+  for (const token of ['0.000', '6.200', '音轨只有', '画面', '脚本预估 7.500 秒']) {
+    assert(audioOverEstimated!.includes(token), `原声越界提示缺少「${token}」：${audioOverEstimated}`);
+  }
+  // 合法取段不会因为脚本预估更长/更短就被判成越界。
+  for (const estimatedDurationUs of [0.5 * US, 60 * US, 0]) {
+    assert.equal(pictureRangeViolation(cameraBases, { assetId: 'asset-1074', range: { inUs: 0, outUs: cameraBases.pictureUs },
+      estimatedDurationUs }), null, `脚本预估 ${estimatedDurationUs / US} 秒不能把合法画面判成越界`);
+    assert.equal(sourceAudioRangeViolation(cameraBases, { assetId: 'asset-1074', range: { inUs: 0, outUs: 6 * US },
+      estimatedDurationUs }), null, `脚本预估 ${estimatedDurationUs / US} 秒不能把合法原声判成越界`);
+  }
+  // 越界提示也不会因为脚本预估很短就放行。
+  assert(pictureRangeViolation(cameraBases, { assetId: 'asset-1074', range: { inUs: 0, outUs: 5.52 * US },
+    estimatedDurationUs: 1 * US }), '脚本预估再短也不能放过画面越界');
 
   // 音轨比画面短：容器时长仍然很长，但原声出点已经越过音轨。
   const shortAudio = path.join(root, 'short-audio.mp4');

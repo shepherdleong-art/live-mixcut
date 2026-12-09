@@ -55,6 +55,17 @@ interface StageResult {
   /** 新规矩：逐句配镜留下的缺口与匹配未完成。 */
   lineGaps?: Array<{ lineIndex?: number; text?: string; status?: string; missing?: string | null; reason?: string }>;
 }
+/**
+ * 进度明细里的缺镜句：阶段结果里的 lineGaps 换成「去补镜」能用的定位项。
+ * 没有缺口时返回 null，调用方直接展开为空。
+ */
+function shotGapItemsOf(lineGaps: StageResult['lineGaps']): { shotGaps: NonNullable<FormulaGenerationProgress['items'][number]['shotGaps']> } | null {
+  const items = (lineGaps ?? []).flatMap(gap => typeof gap.lineIndex === 'number'
+    ? [{ lineIndex: gap.lineIndex, gapId: `gap:${gap.lineIndex}`, text: gap.text ?? '',
+      status: gap.status ?? 'no_candidate' }] : []);
+  return items.length ? { shotGaps: items } : null;
+}
+
 function lineGapMessage(result: StageResult): string {
   const gaps = (result.lineGaps ?? []).filter(gap => typeof gap.lineIndex === 'number');
   if (!gaps.length) return '';
@@ -132,9 +143,7 @@ export function readFormulaGenerationProgress(db: Database.Database, projectId: 
           detail: stage.errorMessage || resultMessage(result) || `${stageLabel(stage.kind)}需要处理，请查看这条成片的资料和提示。`,
           retryTaskId: stage.status === 'failed' ? stage.taskId : null,
           retryMatching: Boolean(result?.lineGaps?.some(gap => gap.status === 'match_failed')),
-          ...(result?.lineGaps?.length ? { shotGaps: result.lineGaps.flatMap(gap => typeof gap.lineIndex === 'number'
-            ? [{ lineIndex: gap.lineIndex, gapId: `gap:${gap.lineIndex}`, text: gap.text ?? '',
-              status: gap.status ?? 'no_candidate' }] : []) } : {}) };
+          ...(shotGapItemsOf(result?.lineGaps) ?? {}) };
       }
       if (stage.status !== 'succeeded') return { ...base, phase: stageLabel(stage.kind),
         status: stage.status === 'running' ? 'running' : 'pending', detail: stage.status === 'cancelled' ? '任务已中止，请检查批次控制状态。' : '后台会继续处理，刷新或关闭页面不会重新选片。' };
@@ -143,9 +152,7 @@ export function readFormulaGenerationProgress(db: Database.Database, projectId: 
         return { ...base, phase: stageLabel(stage.kind), status: 'needs_attention',
           detail: (result && lineGapMessage(result)) || '排时间发现这一条还有句子缺画面，待补镜后继续', retryTaskId: null,
           retryMatching: Boolean(result?.lineGaps?.some(gap => gap.status === 'match_failed')),
-          ...(result?.lineGaps?.length ? { shotGaps: result.lineGaps.flatMap(gap => typeof gap.lineIndex === 'number'
-            ? [{ lineIndex: gap.lineIndex, gapId: `gap:${gap.lineIndex}`, text: gap.text ?? '',
-              status: gap.status ?? 'no_candidate' }] : []) } : {}) };
+          ...(shotGapItemsOf(result?.lineGaps) ?? {}) };
       }
       if (stage.kind === 'audio_mapping' && result?.status === 'mapped' && result.narrations?.length && !request.hasTtsService
         && !chain.some(item => item.kind === 'narration')) {

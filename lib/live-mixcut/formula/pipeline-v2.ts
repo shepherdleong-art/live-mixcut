@@ -24,7 +24,7 @@ import type { FormulaTtsService } from './narration.ts';
 import type { FormulaExternalNarration } from './external-narration.ts';
 import { formulaNarrationReuseKey } from './narration.ts';
 import { isFormulaRulesV2 } from './rules-version.ts';
-import { selectionHasOnlyShotGaps } from './shot-gaps.ts';
+import { formulaLineMissingText, selectionHasOnlyShotGaps } from './shot-gaps.ts';
 import { queueFormulaSchedule } from './schedule-store.ts';
 import { speechContent } from '../../media-core/adapters/alignment.ts';
 import { verifyFormulaCandidateCached, recheckFormulaCandidateCached } from './candidate-cache.ts';
@@ -500,13 +500,11 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
 
 /**
  * 这句缺少的画面（缺口说明用）：沿用逐句匹配的 missing；这一句配上了但排时间取不到时，
- * 仍要能说清它需要看清什么。
+ * 仍要能说清它需要看清什么。文案与选片、进度明细共用。
  */
 function lineMissingText(need: { subject: string | null; detail: string | null; action: string | null },
   missing: string | null): string | null {
-  if (missing) return missing;
-  const what = need.detail || need.action || need.subject;
-  return what ? `缺少能看清「${what}」的画面` : null;
+  return formulaLineMissingText(need, { missing });
 }
 
 /**

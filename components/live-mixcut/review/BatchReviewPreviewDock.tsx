@@ -262,7 +262,7 @@ export default function BatchReviewPreviewDock({
         <div role="status" data-testid="shot-gap-summary"
           className="flex shrink-0 flex-wrap items-center gap-2 bg-warn/10 px-3 py-2 text-xs text-warn">
           <span>
-            这条是工作台草稿：还有 {shotGaps.length} 处待补镜（
+            这条是待补镜草稿：还有 {shotGaps.length} 处缺镜句（
             {shotGaps.map(gap => `第 ${gap.lineIndex + 1} 句`).join('、')}）。
             可以跨过占位继续播放，补齐后才能确认和导出。
           </span>

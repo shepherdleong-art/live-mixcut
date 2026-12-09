@@ -264,7 +264,7 @@ try {
   const disabledRequest = await generate(disabledBatch, 'texture-disabled', matching.model);
   const disabledMatch = readFormulaLineMatch(db, disabledRequest.outputs[0]!.planId)!;
   assert.equal(disabledMatch.document.lines[0]!.status, 'no_candidate', '停用的纹理素材不能承担皮纹句');
-  assert.match(String(disabledMatch.document.lines[0]!.reason), /停用/);
+  assert.match(String(disabledMatch.document.lines[0]!.reason), /废片/);
   assert.match(String(disabledMatch.document.lines[0]!.missing), /皮面纹理/);
   assert.equal(disabledMatch.document.lines[0]!.assetId, null);
   assert.equal(disabledMatch.document.lines[1]!.status, 'matched', '其他句子照常配镜');
@@ -293,7 +293,7 @@ try {
   const manualMatch = readFormulaLineMatch(db, manualRequest.outputs[0]!.planId)!;
   assert.equal(manualMatch.document.lines[0]!.source, 'manual');
   assert.match(String(manualMatch.document.lines[0]!.reason), /人工指定/);
-  assert.match(String(manualMatch.document.lines[0]!.reason), /停用/);
+  assert.match(String(manualMatch.document.lines[0]!.reason), /废片/);
 
   // 五、模型超时/无效返回：所有受影响句子标「匹配未完成」，可以按条重试，迟到的结果不能覆盖新结果。
   const failedBatch = await createBatch('匹配未完成可重试', [
@@ -403,7 +403,7 @@ try {
   const plain = { voiceMode: 'mixed' as const, needsAction: false, actionClaim: false };
   assert.deepEqual(evaluateFormulaLineCandidate(baseMaterial, need, '抖音', plain).eligible, true);
   assert.match(String(evaluateFormulaLineCandidate({ ...baseMaterial, platforms: ['小红书'] }, need, '抖音', plain).reason), /平台/);
-  assert.match(String(evaluateFormulaLineCandidate({ ...baseMaterial, disabled: true }, need, '抖音', plain).reason), /停用/);
+  assert.match(String(evaluateFormulaLineCandidate({ ...baseMaterial, disabled: true }, need, '抖音', plain).reason), /废片/);
   assert.match(String(evaluateFormulaLineCandidate({ ...baseMaterial, excluded: true }, need, '抖音', plain).reason), /正式素材/);
   assert.match(String(evaluateFormulaLineCandidate({ ...baseMaterial, available: false }, need, '抖音', plain).reason), /来源不可用/);
   assert.match(String(evaluateFormulaLineCandidate({ ...baseMaterial, usableInUs: null, usableOutUs: null }, need, '抖音', plain).reason),

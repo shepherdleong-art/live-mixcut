@@ -98,7 +98,8 @@ export function withFormulaManualGapFillDecisions(input: FormulaManualGapFillSch
     // 这个编号在本条只对应这一镜头：素材与候选都换成人工那份，自动候选不能顶上来。
     const materialIndex = materials.findIndex(material => material.logicalCode === item.logicalCode);
     if (materialIndex >= 0) materials[materialIndex] = { ...materials[materialIndex], files: [file] };
-    else materials.push({ ...input.materials[0], logicalCode: item.logicalCode, files: [file] });
+    else materials.push({ logicalCode: item.logicalCode, kind: item.logicalCode.replace(/\d+$/, ''),
+      files: [file], isVo: false, voLine: null, wide: false, wideExperience: false });
     const takeIndex = lineTakes.findIndex(take => take.lineIndex === decision.lineIndex);
     const take: SchedulingLineTake = {
       lineIndex: decision.lineIndex,
