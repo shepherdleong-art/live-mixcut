@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { BatchDomainError } from '../errors.ts';
+import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
 import { createBatchProductionVersion, updateBatchProductionStatus } from '../versions.ts';
 import { createBatchExternalScript, snapshotScriptIntoBatch } from '../scripts.ts';
 import { createOutputPlan } from '../plans.ts';
@@ -29,6 +30,9 @@ import { readFormulaManualSpeech } from './manual-speech.ts';
 import { readFormulaReplacementHints } from './replacement-hints-store.ts';
 import { LEGACY_FORMULA_RULES_VERSION, FORMULA_RULES_VERSION, isFormulaRulesV2,
   type FormulaGenerationRulesVersion } from './rules-version.ts';
+import { planFormulaGenerationLineMatching, resolveFormulaLineMatchingModel,
+  type FormulaLineMatchDocument } from './line-matching.ts';
+import { insertFormulaLineMatch } from './line-match-store.ts';
 
 export interface FormulaGenerationInput {
   requestKey: string;
@@ -36,6 +40,11 @@ export interface FormulaGenerationInput {
   settingsId: string;
   /** 不传时按旧规矩建立请求；工作台的生成入口显式传新规矩。 */
   rulesVersion?: FormulaGenerationRulesVersion;
+  /**
+   * 逐句配镜用的文本模型。生产不传时按这次冻结的脚本模型解析；
+   * 测试注入假模型，避免任何真实收费调用，也便于复现超时与无效返回。
+   */
+  matchModel?: TextJsonModel | null;
   signal?: AbortSignal;
 }
 export interface FormulaGenerationOutput {
@@ -179,6 +188,29 @@ export function readFormulaGenerationRequest(db: Database.Database, projectId: s
       scriptNumber: output.scriptNumber, copyIndex: output.copyIndex, slots: JSON.parse(output.slotsJson) })) };
 }
 
+/** 沿用这次冻结资料里已经用过的脚本模型；配置变化不在生成里悄悄换模型。 */
+async function captureLineMatchingModel(captured: ReturnType<typeof captureInput>, requestKey: string):
+Promise<TextJsonModel | null> {
+  return resolveFormulaLineMatchingModel({ sessions: captured.sessions, materialNotes: captured.materialNotes,
+    refId: requestKey });
+}
+
+/**
+ * 一次生成前的逐句配镜：只用这次冻结的稿子全文和素材事实，不再读今天的素材库。
+ * 模型没配置、超时或返回无效结果都不拦整批生成：受影响的句子标成匹配未完成，
+ * 保留句位等待重试。
+ */
+async function runLineMatching(db: Database.Database, projectId: string, captured: ReturnType<typeof captureInput>,
+  input: FormulaGenerationInput): Promise<FormulaLineMatchDocument[]> {
+  return planFormulaGenerationLineMatching(db, projectId, {
+    scripts: captured.scripts, settings: captured.settings, selectionRules: captured.selectionRules,
+    materialSnapshot: captured.materialSnapshot,
+  }, {
+    model: input.matchModel !== undefined ? input.matchModel : await captureLineMatchingModel(captured, input.requestKey),
+    signal: input.signal,
+  });
+}
+
 /** 输入冻结，不生成假音频或可审成片；后续阶段必须核验快照中的实际文件、声音和区间。 */
 export async function createFormulaGenerationRequest(db: Database.Database, projectId: string, batchId: string,
   input: FormulaGenerationInput): Promise<FormulaGenerationRequest> {
@@ -210,6 +242,9 @@ export async function createFormulaGenerationRequest(db: Database.Database, proj
   const checkedMusic = await checkFormulaMusicSelection(db, captured.settings.settings.bgm, input.signal);
   const snapshot = { ...captured, musicPool: checkedMusic };
   input.signal?.throwIfAborted();
+  // 逐句配镜发生在写库之前：先有每句的画面依据，才谈得上编号公式和排时间。
+  const lineMatches = isFormulaRulesV2(rulesVersion) ? await runLineMatching(db, projectId, captured, input) : [];
+  input.signal?.throwIfAborted();
   return db.transaction(() => {
     // 并发点击可能已在文件核验期间提交；先恢复它，再检查草稿是否可写。
     const completed = existing();
@@ -226,6 +261,7 @@ export async function createFormulaGenerationRequest(db: Database.Database, proj
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, projectId, batchId, snapshot.collectionId, batchVersionId, input.settingsId,
       snapshot.inputRevision, input.requestKey, randomBytes(32).toString('hex'), JSON.stringify(snapshot), now, rulesVersion);
     let seq = 0;
+    let documentCursor = 0;
     for (const script of snapshot.scripts) {
       const copies = snapshot.settings.settings.selections.find(item => item.key === script.key)!.copies;
       const scriptId = createBatchExternalScript(db, batchVersionId, { sourceId: `formula:${snapshot.settings.scriptsSessionId}:${script.key}`,
@@ -233,11 +269,20 @@ export async function createFormulaGenerationRequest(db: Database.Database, proj
         targetDurationSec: script.targetDurationSec });
       const scriptSnapshotId = snapshotScriptIntoBatch(db, batchVersionId, { scriptId, copyCount: copies });
       for (let copyIndex = 1; copyIndex <= copies; copyIndex++) {
-        const slots = script.codes.map((logicalCode, clipId) => ({ slotId: randomUUID(), clipId, logicalCode }));
+        // 新规矩的编号公式来自逐句匹配：有缺口的句子保留槽位，`logicalCode` 用空串表示未定，
+        // 绝不再按「本批用得最少 / 相邻编号 / 任意全景」补一个无关镜头。
+        const document = lineMatches[documentCursor++];
+        const slots = document
+          ? document.lines.map((line, clipId) => ({ slotId: randomUUID(), clipId, logicalCode: line.code ?? '' }))
+          : script.codes.map((logicalCode, clipId) => ({ slotId: randomUUID(), clipId, logicalCode }));
         const identity = { generationRequestId: id, scriptKey: script.key, scriptNumber: script.scriptNumber, copyIndex, slots };
         const planId = createOutputPlan(db, batchVersionId, { scriptSnapshotId, seq: ++seq, planJson: { planningMode: 'formula', ...identity } });
         db.prepare(`INSERT INTO live_mixcut_formula_generation_outputs (planId,requestId,scriptKey,scriptNumber,copyIndex,slotsJson)
           VALUES (?,?,?,?,?,?)`).run(planId, id, script.key, script.scriptNumber, copyIndex, JSON.stringify(slots));
+        if (document) insertFormulaLineMatch(db, { planId, projectId, batchId, requestId: id, scriptKey: script.key,
+          inputFingerprint: document.inputFingerprint,
+          modelIdentityJson: document.modelIdentity ? JSON.stringify(document.modelIdentity) : null,
+          document });
       }
     }
     db.prepare("UPDATE live_mixcut_production_versions SET inputState='frozen',frozenAt=? WHERE id=?").run(now, batchVersionId);

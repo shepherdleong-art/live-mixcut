@@ -8,7 +8,9 @@ export interface FormulaGenerationProgress {
   requestId: string; batchVersionId: string; total: number; ready: number; needsAttention: number;
   pending: number; finished: boolean; inputRevisionOpen: boolean;
   items: Array<{ planId: string; scriptNumber: string; copyIndex: number; phase: string;
-    status: 'pending' | 'running' | 'needs_attention' | 'ready'; detail: string; retryTaskId: string | null }>;
+    status: 'pending' | 'running' | 'needs_attention' | 'ready'; detail: string; retryTaskId: string | null;
+    /** 这句匹配没拿到结果：可按条重试逐句匹配，而不是整批重来。 */
+    retryMatching?: boolean }>;
 }
 type StageKind = 'select' | 'source_speech' | 'judgment' | 'voice' | 'voice_narration' | 'audio_mapping' | 'narration' | 'timeline' | 'schedule' | 'execution';
 const labels: Record<StageKind, string> = { select: '选片', source_speech: '识别原声', judgment: 'AI 判断', voice: '定声音',
@@ -20,9 +22,23 @@ interface StageResult {
   status?: string; message?: string; issues?: Array<{ message?: string }>; conflicts?: Array<{ message?: string }>;
   narrations?: unknown[];
   slots?: Array<{ logicalCode: string; candidate: unknown; reason: string; replacementCheck?: { message?: string } }>;
+  /** 新规矩：逐句配镜留下的缺口与匹配未完成。 */
+  lineGaps?: Array<{ lineIndex?: number; text?: string; status?: string; missing?: string | null; reason?: string }>;
+}
+function lineGapMessage(result: StageResult): string {
+  const gaps = (result.lineGaps ?? []).filter(gap => typeof gap.lineIndex === 'number');
+  if (!gaps.length) return '';
+  const failed = gaps.filter(gap => gap.status === 'match_failed');
+  if (failed.length) {
+    return `匹配未完成（可重试）：第 ${failed.map(gap => (gap.lineIndex as number) + 1).join('、')} 句等 ${failed.length} 句还没有拿到结果`;
+  }
+  const details = gaps.slice(0, 3).map(gap => `第 ${(gap.lineIndex as number) + 1} 句${gap.missing ? `：${gap.missing}` : ''}`);
+  return `有 ${gaps.length} 句缺镜，${details.join('；')}${gaps.length > 3 ? ' 等' : ''}`;
 }
 function resultMessage(result: StageResult | null): string {
   if (!result) return '';
+  const gaps = lineGapMessage(result);
+  if (gaps) return gaps;
   if (result.message) return result.message;
   const issues = [...(result.issues ?? []), ...(result.conflicts ?? [])].map(issue => issue.message).filter(Boolean);
   if (issues.length) return issues.join('；');
@@ -70,7 +86,8 @@ export function readFormulaGenerationProgress(db: Database.Database, projectId: 
       if (stage.status === 'failed' || result?.status === 'needs_attention' || result?.status === 'blocked') {
         return { ...base, phase: stageLabel(stage.kind), status: 'needs_attention',
           detail: stage.errorMessage || resultMessage(result) || `${stageLabel(stage.kind)}需要处理，请查看这条成片的资料和提示。`,
-          retryTaskId: stage.status === 'failed' ? stage.taskId : null };
+          retryTaskId: stage.status === 'failed' ? stage.taskId : null,
+          retryMatching: Boolean(result?.lineGaps?.some(gap => gap.status === 'match_failed')) };
       }
       if (stage.status !== 'succeeded') return { ...base, phase: stageLabel(stage.kind),
         status: stage.status === 'running' ? 'running' : 'pending', detail: stage.status === 'cancelled' ? '任务已中止，请检查批次控制状态。' : '后台会继续处理，刷新或关闭页面不会重新选片。' };
