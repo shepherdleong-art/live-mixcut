@@ -1,4 +1,4 @@
-/**
+﻿/**
  * 工单 09：从预览导入新原片补当前句。
  *
  * 从「一次生成」的真实入口验收：一条成片还剩一处句级缺口，剪辑师先前已有
@@ -83,7 +83,7 @@ try {
     registerFormulaAssetBinding(db, 'p', batchId, { assetId: assetIds[index]!, sourcePath });
   }
   await seedFormulaMaterialAnalysis({ db }, 'p', batchId);
-  const imported = await createFormulaImportSession(db, 'p', batchId, { kind: 'scripts', filename: '脚本.xlsx',
+  const imported = await createFormulaImportSession(db, 'p', batchId, { kind: 'scripts', filename: 'AI脚本-验收.xlsx',
     bytes: Buffer.from(await book.xlsx.writeBuffer()), expectedRevision: 5 });
   confirmFormulaImportSession(db, 'p', batchId, imported.id, { expectedRevision: 5, excludedKeys: [] });
   const production = defaultFormulaProductionSettings();

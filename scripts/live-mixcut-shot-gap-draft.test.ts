@@ -1,4 +1,4 @@
-/**
+﻿/**
  * 工单 07：缺口草稿可预览，同批其他成片照常审片和导出。
  *
  * 从「一次生成」的真实入口验收：一条成片在逐句配镜或排时间阶段留下缺口，
@@ -79,7 +79,7 @@ try {
       registerFormulaAssetBinding(db, 'p', batchId, { assetId: assetIds[index]!, sourcePath });
     }
     await seedFormulaMaterialAnalysis({ db }, 'p', batchId);
-    const imported = await createFormulaImportSession(db, 'p', batchId, { kind: 'scripts', filename: '脚本.xlsx',
+    const imported = await createFormulaImportSession(db, 'p', batchId, { kind: 'scripts', filename: 'AI脚本-验收.xlsx',
       bytes: Buffer.from(await book.xlsx.writeBuffer()), expectedRevision: 4 });
     confirmFormulaImportSession(db, 'p', batchId, imported.id, { expectedRevision: 4, excludedKeys: [] });
     const production = defaultFormulaProductionSettings();

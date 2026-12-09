@@ -659,10 +659,14 @@ export function queueFormulaV2Plan(db: Database.Database, projectId: string, bat
     const scriptInput: SchedulingScript = { scriptNumber: output.scriptNumber, copyIndex: output.copyIndex, lines,
       codes: selection.slots.map(slot => slot.logicalCode), estimatedDurationSec: script.targetDurationSec ?? null };
     const materials = buildFormulaSchedulingMaterials(db, projectId, request, selection, speech, platform);
+    // 整篇外部配音是一段连续录音，按行均分只是给画面一个时长预算，不是「这一句说了这么久」：
+    // 不能按逐句取段判缺口，仍按公式镜头 + 动态补镜铺满（既有行为）。
+    const wholeTakeAudio = Boolean(request.input.externalNarrations?.some(item =>
+      item.scriptKey === output.scriptKey && item.audio));
     const input: FormulaVoiceStageInput = { formatVersion: 1, script: scriptInput, voiceMode: mode,
       materials,
       // 逐句匹配的取段和合格候选：定声音的缺号替代与排时间的取段/补镜共用这一份。
-      lineTakes: buildFormulaSchedulingLineTakes(db, request, materials, output.planId),
+      lineTakes: wholeTakeAudio ? [] : buildFormulaSchedulingLineTakes(db, request, materials, output.planId),
       judgment: judgment.judgment };
     const id = randomUUID();
     db.prepare(`INSERT INTO live_mixcut_formula_voice_stages

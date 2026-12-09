@@ -16,7 +16,7 @@ try {
   await fixture.start();
   // 夹具只让含这串字的句子拿不到候选；默认关闭，不影响其他用例。
   fixture.controls.gapLineMatch = '缺口演示';
-  const c = await fixture.prepareMixed({ productCode: 'GAP07', audioMode: 'narration', scriptRows: [
+  const c = await fixture.prepareMixed({ productCode: 'GAP07', audioMode: 'narration', aiScripts: true, scriptRows: [
     [71, '本地验收', 1, 4, 'G1', '缺口演示这句话没有画面'],
     [72, '本地验收', 2, 6, 'VO1 G1', '坐得稳。\n轻松擦洗。'],
   ], copyCounts: [1, 1] });

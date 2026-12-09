@@ -96,10 +96,12 @@ const workbookOf = (scripts: Array<{ number: string; platform: string; formula: 
 };
 
 async function createBatch(name: string, scripts: Array<{ number: string; platform: string; formula: string; bodyText: string }>,
-  copies: number) {
+  copies: number, options: { source?: 'viral' | 'imported' } = {}) {
   const batchId = createBatchProduction(db, 'p', name, undefined, { planningMode: 'formula' });
   const book = workbookOf(scripts);
-  const imported = await createFormulaImportSession(db, 'p', batchId, { kind: 'scripts', filename: '脚本.xlsx',
+  // AI 脚本的确认会话以「AI脚本-」开头：这次生成要重新逐句配镜，不被写稿时的旧编号锁死。
+  const filename = options.source === 'imported' ? '脚本.xlsx' : 'AI脚本-test.xlsx';
+  const imported = await createFormulaImportSession(db, 'p', batchId, { kind: 'scripts', filename,
     bytes: Buffer.from(await book.xlsx.writeBuffer()), expectedRevision: 0 });
   confirmFormulaImportSession(db, 'p', batchId, imported.id, { expectedRevision: 0, excludedKeys: [] });
   const saved = await saveFormulaSettings(db, 'p', batchId, {
@@ -207,6 +209,21 @@ try {
   assert.ok((actionLine.takeInUs ?? 0) >= 1_000_000 && (actionLine.takeOutUs ?? 0) <= 2_800_000,
     '动作句的取段落在有效片段里');
   assert.equal(firstMatch.document.lines[0]!.candidates.length, 2, '回读全部候选（含低分与不合格）');
+
+  // 一之二、导入脚本表写明的逐句编号就是画面要跟的公式：保留原顺序，只在同编号的文件里选。
+  const importedBatch = await createBatch('导入公式保留顺序', [
+    { number: '31', platform: '抖音', formula: 'M12 M24', bodyText: '同样的户型更显大\n这个皮面纹理很细' },
+  ], 1, { source: 'imported' });
+  await addMaterial(importedBatch.batchId, { code: 'M24', file: 'M24_近景_材质-牛皮_抖快.mp4',
+    summary: '皮面纹理近景', inUs: 0, outUs: 2_000_000 });
+  await addMaterial(importedBatch.batchId, { code: 'M12', file: 'M12_全景_空间-客厅_抖快.mp4',
+    summary: '空沙发客厅全景', inUs: 0, outUs: 2_000_000 });
+  const importedRequest = await generate(importedBatch, 'imported-formula-order', matching.model);
+  assert.deepEqual(slotCodes(importedRequest), ['M12', 'M24'], '导入公式的顺序保留，不因模型更贴 M24 而换号');
+  const importedMatch = readFormulaLineMatch(db, importedRequest.outputs[0]!.planId)!;
+  assert.deepEqual(importedMatch.document.lines.map(line => line.code), ['M12', 'M24']);
+  assert(importedMatch.document.lines.every(line => line.candidates.every(candidate => candidate.code === line.code)),
+    '每一句只在它指定的编号里选文件');
 
   // 二、模型没有合格候选：该句留缺口，绝不拿本批其他镜头（M12 全景）填空。
   const gapBatch = await createBatch('候选为空不凑公式', [

@@ -142,8 +142,8 @@ async function verifyPublication(c, plan, item, name, expectedNarrationGain, exp
       `real ${hz}Hz audio follows auto + manual ${expectedGain}dB: ${amplitude}`);
     return { kind, at, hz, expectedGain, amplitude, rms };
   });
-  // 逐句配镜把这一句的取段定为 2 秒；等长移动后出点 = 1.0s + 2s。
-  assert.deepEqual(current.clips.map(clip => [clip.sourceStartUs, clip.sourceEndUs]), [[80_000, 2_920_000], [1_000_000, 3_000_000]]);
+  // 导入公式保留原编号顺序；仍片仍按有效片段取 2.76 秒，等长移动后出点 = 1.0s + 2.76s。
+  assert.deepEqual(current.clips.map(clip => [clip.sourceStartUs, clip.sourceEndUs]), [[80_000, 2_920_000], [1_000_000, 3_760_000]]);
   assert.equal(current.subtitleCues[1].text, expectedSubtitle);
   assert.deepEqual(current.subtitleCues.map(cue => [cue.startUs, cue.endUs]), [[170_000, 2_670_000], [2_940_000, 4_740_000]]);
   const firstClipFrames = Math.round((current.clips[0].timelineEndUs - current.clips[0].timelineStartUs) * 25 / 1_000_000);

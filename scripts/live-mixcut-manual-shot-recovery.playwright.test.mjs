@@ -17,7 +17,7 @@ const report = { checks: [], root: fixture.root };
 try {
   await fixture.start();
   fixture.controls.gapLineMatch = '缺口演示';
-  const c = await fixture.prepareMixed({ productCode: 'GAP08', audioMode: 'narration', scriptRows: [
+  const c = await fixture.prepareMixed({ productCode: 'GAP08', aiScripts: true, audioMode: 'narration', scriptRows: [
     // 镜头数必须与画面分镜的编号个数一致，否则脚本表整行会被判错、无法确认导入。
     [81, '本地验收', 1, 6, 'G1', '缺口演示第一句没有画面\n缺口演示第二句也没有画面'],
     [82, '本地验收', 2, 6, 'VO1 G1', '坐得稳。\n轻松擦洗。'],

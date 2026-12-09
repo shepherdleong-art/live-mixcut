@@ -74,15 +74,14 @@ try {
   fs.writeFileSync(path.join(fixture.evidence, 'arrangement.json'), JSON.stringify(arrangement, null, 2));
   assert(arrangement.editable && arrangement.formulaPreview, 'current V2 supplies an editable preview');
   assert.equal(arrangement.clips.length, 2);
-  // 口播按实际原声取段，前后各 200ms 余量并按 25 帧取整：2.84s 原声画面 + 2s 配音。
-  // 逐句配镜给出的取段就是这一句要的表达时段，收尾不越过它，所以成片停在 4.84s。
-  assert.equal(arrangement.visualDurationUs, 4_840_000, '2.84s source + 2s narration');
+  // 口播按实际原声取段，前后各 200ms 余量并按 25 帧取整：2.84s 原声画面 + 2s 配音 + 0.76s 收尾。
+  assert.equal(arrangement.visualDurationUs, 5_600_000, '2.84s source + 2s narration + 0.76s live tail');
   const voAsset = context.assets.find(item => item.filename.startsWith('VO1')).assetId;
   const stillAsset = context.assets.find(item => item.filename.startsWith('G1')).assetId;
   assert.deepEqual(arrangement.clips.map(clip => clip.assetId), [voAsset, stillAsset], 'formula order is retained');
-  // 仍片按这一句的匹配取段从 1.0s 起取 2s；收尾不越过匹配时段。
+  // 导入公式保留原编号顺序；仍片按有效片段从 1.0s 起取，收尾补到 0.76s。
   assert.deepEqual(arrangement.clips.map(clip => [clip.sourceStartUs, clip.sourceEndUs, clip.timelineStartUs, clip.timelineEndUs]),
-    [[80_000, 2_920_000, 0, 2_840_000], [1_000_000, 3_000_000, 2_840_000, 4_840_000]], 'known source and timing example stays frame-aligned without slowing or freezing');
+    [[80_000, 2_920_000, 0, 2_840_000], [1_000_000, 3_760_000, 2_840_000, 5_600_000]], 'known source and timing example stays frame-aligned without slowing or freezing');
   assert(arrangement.clips[0].sourceStartUs >= 0 && arrangement.clips[0].sourceEndUs <= 4_000_000);
   assert(arrangement.clips[1].sourceStartUs >= 0 && arrangement.clips[1].sourceEndUs <= 6_000_000);
   assert(arrangement.subtitleCues.some(cue => cue.text.includes('坐得稳')));

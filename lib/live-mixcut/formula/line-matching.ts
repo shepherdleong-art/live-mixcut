@@ -163,12 +163,17 @@ export interface FormulaLineJudgmentLine {
   candidates: FormulaLineJudgmentCandidate[];
 }
 
-/** 人工指定/固定镜头：按句固定的素材，以及按编号固定的主片。 */
+/** 人工指定/固定镜头：按句固定的素材、按编号固定的主片，以及导入表已写明的逐句编号。 */
 export interface FormulaLineManualChoices {
   /** 这一句只能用这份原片（按句指定）。 */
   fixed: ReadonlyMap<number, { assetId: string; code: string }>;
   /** 这个编号固定用这份原片；选到该编号时不能再换同号的其他文件。 */
   primary: ReadonlyMap<string, string>;
+  /**
+   * 导入脚本表已经写明的逐句编号顺序：画面跟公式走，这一句只能从该编号的文件里选。
+   * AI 脚本的编号公式是配镜产物，不进入这里，由这次生成重新逐句匹配。
+   */
+  lineCodes?: ReadonlyMap<number, string>;
 }
 
 /**
@@ -354,6 +359,8 @@ export function evaluateFormulaLines(lines: readonly FormulaLineSourceLine[], ju
     voiceMode: 'mixed' | 'narration';
     /** 按句人工指定的素材：即使模型没排到，也要按真实事实核验一次。 */
     fixed: ReadonlyMap<number, { assetId: string; code: string }>;
+    /** 导入表已写明的逐句编号：这一句只在那个编号的文件里选。 */
+    lineCodes?: ReadonlyMap<number, string>;
   }): FormulaLineEvaluatedLine[] {
   const byCode = new Map<string, FormulaLineMatchMaterial[]>();
   for (const material of materials) byCode.set(material.code, [...(byCode.get(material.code) ?? []), material]);
@@ -390,7 +397,17 @@ export function evaluateFormulaLines(lines: readonly FormulaLineSourceLine[], ju
         ?? materials.find(item => item.code === fixed.code && item.assetId === fixed.assetId);
       if (material) push(material, 10);
     }
-    const deduped = [...new Map(entries.map(entry => [entry.assetId, entry] as const)).values()]
+    // 导入表写明的逐句编号：模型没排到也要按这个编号的真实文件核验一次；
+    // 同一编号多份文件都留下，让选片按份次轮换。
+    const lineCode = input.lineCodes?.get(line.lineIndex);
+    if (lineCode && lineCode !== fixed?.code) {
+      const score = wanted.find(candidate => candidate.code === lineCode)?.score ?? 8;
+      for (const material of byCode.get(lineCode) ?? []) push(material, score);
+    }
+    const filtered = input.lineCodes?.has(line.lineIndex)
+      ? entries.filter(entry => entry.code === input.lineCodes!.get(line.lineIndex))
+      : entries;
+    const deduped = [...new Map(filtered.map(entry => [entry.assetId, entry] as const)).values()]
       .sort((left, right) => right.score - left.score || left.assetId.localeCompare(right.assetId));
     return { line, need, needsAction, candidates: deduped };
   });
@@ -643,6 +660,8 @@ export function formulaLineMatchingFingerprint(input: {
   materials: readonly FormulaLineMatchMaterial[];
   fixedAssets: ReadonlyArray<{ lineIndex: number; code: string }>;
   primaryAssets: ReadonlyArray<{ code: string; assetId: string }>;
+  /** 导入表写明的逐句编号也进缓存身份：同一句换了指定编号不能复用旧判断。 */
+  lineCodes?: ReadonlyArray<{ lineIndex: number; code: string }>;
   model: Pick<TextJsonModel, 'id' | 'model'> | null;
 }): string {
   return createHash('sha256').update(JSON.stringify({
@@ -654,6 +673,7 @@ export function formulaLineMatchingFingerprint(input: {
     lines: input.script.lines.map(line => ({ lineIndex: line.lineIndex, text: line.text, paragraph: line.paragraph })),
     fixedShots: [...input.fixedAssets].sort((left, right) => left.lineIndex - right.lineIndex),
     primaryShots: [...input.primaryAssets].sort((left, right) => natural(left.code, right.code)),
+    lineCodes: [...(input.lineCodes ?? [])].sort((left, right) => left.lineIndex - right.lineIndex),
     materials: [...input.materials].sort((left, right) => left.assetId.localeCompare(right.assetId)
       || natural(left.code, right.code))
       .map(material => ({
@@ -671,7 +691,9 @@ export function formulaLineMatchingFingerprint(input: {
 }
 
 export interface FormulaLineMatchingSource {
-  scripts: ReadonlyArray<{ key: string; scriptNumber: string; platform: string; bodyText: string }>;
+  scripts: ReadonlyArray<{ key: string; scriptNumber: string; platform: string; bodyText: string;
+    /** 导入脚本表已写明的逐句编号；AI 脚本不传，由这次生成重新配镜。 */
+    codes?: readonly string[] }>;
   settings: { settings: { selections: ReadonlyArray<{ key: string; copies: number }>;
     production: { audio: { mode: string } } } };
   selectionRules?: FormulaSavedSelectionRules | null;
@@ -723,10 +745,16 @@ export async function resolveFormulaLineMatchingModel(input: {
 /** 人工指定与固定镜头：按句指定直接落到该句；按编号固定的主片等选到那个编号时生效。 */
 export function formulaLineManualChoices(scriptKey: string, lineCount: number,
   rules: FormulaSavedSelectionRules | null | undefined,
-  materials: readonly FormulaLineMatchMaterial[]): FormulaLineManualChoices {
+  materials: readonly FormulaLineMatchMaterial[],
+  codes?: readonly string[]): FormulaLineManualChoices {
   const fixed = new Map<number, { assetId: string; code: string }>();
   const primary = new Map<string, string>();
-  if (!rules) return { fixed, primary };
+  const lineCodes = new Map<number, string>();
+  // 导入脚本表一行一个编号时，这就是画面跟公式走的顺序，必须保留。
+  if (codes && codes.length === lineCount) {
+    codes.forEach((code, index) => { if (code) lineCodes.set(index, code); });
+  }
+  if (!rules) return { fixed, primary, lineCodes };
   const byAsset = new Map<string, FormulaLineMatchMaterial>();
   for (const material of materials) if (!byAsset.has(material.assetId)) byAsset.set(material.assetId, material);
   for (const choice of rules.rules.overrides ?? []) {
@@ -737,7 +765,7 @@ export function formulaLineManualChoices(scriptKey: string, lineCount: number,
   for (const choice of rules.rules.primary ?? []) {
     if (byAsset.has(choice.assetId)) primary.set(choice.logicalCode, choice.assetId);
   }
-  return { fixed, primary };
+  return { fixed, primary, lineCodes };
 }
 
 interface JudgedScript {
@@ -763,9 +791,12 @@ async function judgeScript(input: {
 }): Promise<JudgedScript> {
   const fixedAssets = [...input.manual.fixed.entries()].map(([lineIndex, choice]) => ({ lineIndex, code: choice.code }));
   const primaryAssets = [...input.manual.primary.entries()].map(([code, assetId]) => ({ code, assetId }));
+  const lineCodes = [...(input.manual.lineCodes ?? new Map<number, string>()).entries()]
+    .map(([lineIndex, code]) => ({ lineIndex, code }))
+    .sort((left, right) => left.lineIndex - right.lineIndex);
   const fingerprint = formulaLineMatchingFingerprint({
     script: { scriptNumber: input.script.scriptNumber, platform: input.platform, voiceMode: input.voiceMode, lines: input.lines },
-    materials: input.materials, fixedAssets, primaryAssets, model: input.model,
+    materials: input.materials, fixedAssets, primaryAssets, lineCodes, model: input.model,
   });
   if (!input.model) {
     return { judgment: [], fingerprint, modelIdentity: null, reused: false, failed: true,
@@ -828,7 +859,7 @@ export async function planFormulaGenerationLineMatching(db: Database.Database, p
     if (!lines.length) throw new BatchDomainError('invalid_input', `脚本 ${script.scriptNumber} 没有文案，无法逐句配镜`);
     const platform = normalizeViralPlatforms(script.platform)[0] ?? null;
     const materials = buildFormulaLineMatchMaterials(source.materialSnapshot, platform);
-    const manual = formulaLineManualChoices(script.key, lines.length, source.selectionRules, materials);
+    const manual = formulaLineManualChoices(script.key, lines.length, source.selectionRules, materials, script.codes);
     const judged = await judgeScript({ database: db, projectId, script, lines, materials, manual,
       platform, voiceMode, model: options.model, signal: options.signal });
     const wantedCopies = copyIndexes ?? Array.from({ length: copies }, (_, index) => index + 1);
@@ -849,7 +880,8 @@ export async function planFormulaGenerationLineMatching(db: Database.Database, p
       }
       continue;
     }
-    const evaluated = evaluateFormulaLines(lines, judged.judgment, materials, { platform, voiceMode, fixed: manual.fixed });
+    const evaluated = evaluateFormulaLines(lines, judged.judgment, materials, { platform, voiceMode,
+      fixed: manual.fixed, lineCodes: manual.lineCodes });
     for (const copyIndex of wantedCopies) {
       documents.push({
         structureVersion: FORMULA_LINE_MATCHING_VERSION, promptVersion: FORMULA_LINE_MATCH_PROMPT_VERSION,

@@ -209,7 +209,7 @@ export async function createProductionFixture(options = {}) {
     assert(response.ok, `${url}: ${response.status}: ${JSON.stringify(value)}`);
     return value;
   }
-  async function prepareMixed({ productCode = 'PREVIEW05', scriptRows = [[1, '本地验收', 2, 6, 'VO1 G1', '坐得稳。\n轻松擦洗。']], copyCounts = [1], analyzeMaterials = true, audioMode = 'mixed' } = {}) {
+  async function prepareMixed({ productCode = 'PREVIEW05', scriptRows = [[1, '本地验收', 2, 6, 'VO1 G1', '坐得稳。\n轻松擦洗。']], copyCounts = [1], analyzeMaterials = true, audioMode = 'mixed', aiScripts = false } = {}) {
     const callsBefore = calls.length;
     const { project } = await request('/api/live-mixcut/projects', { storeCode: 'K店', productCode, editorName: '技术验收' });
     const base = `/api/live-mixcut/batches/${project.batchId}`;
@@ -237,7 +237,7 @@ export async function createProductionFixture(options = {}) {
     const bookBytes = Buffer.from(await workbook.xlsx.writeBuffer());
     fs.writeFileSync(path.join(inputsDir, '混合声音脚本.xlsx'), bookBytes);
     let inputs = await request(`${base}/formula/imports${q}`);
-    const imported = await fetch(`${origin}${base}/formula/imports${q}&kind=scripts&revision=${inputs.revision}&filename=fixture.xlsx`, {
+    const imported = await fetch(`${origin}${base}/formula/imports${q}&kind=scripts&revision=${inputs.revision}&filename=${encodeURIComponent(aiScripts ? 'AI脚本-fixture.xlsx' : 'fixture.xlsx')}`, {
       method: 'POST', headers: { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }, body: bookBytes,
     });
     let draft = await imported.json();

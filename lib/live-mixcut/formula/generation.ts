@@ -200,10 +200,20 @@ Promise<TextJsonModel | null> {
  * 模型没配置、超时或返回无效结果都不拦整批生成：受影响的句子标成匹配未完成，
  * 保留句位等待重试。
  */
-async function runLineMatching(db: Database.Database, projectId: string, captured: ReturnType<typeof captureInput>,
-  input: FormulaGenerationInput): Promise<FormulaLineMatchDocument[]> {
+async function runLineMatching(db: Database.Database, projectId: string, batchId: string,
+  captured: ReturnType<typeof captureInput>, input: FormulaGenerationInput): Promise<FormulaLineMatchDocument[]> {
+  // 导入脚本表写明的逐句编号就是画面要跟的公式，配镜只在同编号的文件里选；
+  // AI 脚本的编号公式是写稿配镜的产物，交给这次生成重新逐句匹配，不能被旧编号锁死。
+  // AI 脚本的导入会话由审脚本表确认时生成，文件名固定以「AI脚本-」开头。
+  const scriptsSessionId = captured.settings.scriptsSessionId;
+  const scriptsSession = captured.sessions.find(session => session.kind === 'scripts'
+    && session.id === scriptsSessionId);
+  const aiScripts = Boolean(scriptsSession && /^AI脚本-/.test(scriptsSession.filename))
+    || Boolean(scriptsSessionId && db.prepare(`SELECT 1 FROM live_mixcut_viral_confirmations
+      WHERE projectId=? AND batchId=? AND scriptsSessionId=? LIMIT 1`).get(projectId, batchId, scriptsSessionId));
   return planFormulaGenerationLineMatching(db, projectId, {
-    scripts: captured.scripts, settings: captured.settings, selectionRules: captured.selectionRules,
+    scripts: captured.scripts.map(script => aiScripts ? { ...script, codes: undefined } : script),
+    settings: captured.settings, selectionRules: captured.selectionRules,
     materialSnapshot: captured.materialSnapshot,
   }, {
     model: input.matchModel !== undefined ? input.matchModel : await captureLineMatchingModel(captured, input.requestKey),
@@ -243,7 +253,7 @@ export async function createFormulaGenerationRequest(db: Database.Database, proj
   const snapshot = { ...captured, musicPool: checkedMusic };
   input.signal?.throwIfAborted();
   // 逐句配镜发生在写库之前：先有每句的画面依据，才谈得上编号公式和排时间。
-  const lineMatches = isFormulaRulesV2(rulesVersion) ? await runLineMatching(db, projectId, captured, input) : [];
+  const lineMatches = isFormulaRulesV2(rulesVersion) ? await runLineMatching(db, projectId, batchId, captured, input) : [];
   input.signal?.throwIfAborted();
   return db.transaction(() => {
     // 并发点击可能已在文件核验期间提交；先恢复它，再检查草稿是否可写。

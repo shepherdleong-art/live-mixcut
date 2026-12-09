@@ -375,18 +375,21 @@ try {
   const narrationBatch = createBatchProduction(db, 'p', '统一配音走通', undefined, { planningMode: 'formula' });
   registerFormulaAssetBinding(db, 'p', narrationBatch, { assetId: voId, sourcePath: 'VO1_口播_真人_“好擦洗。”.mp4' });
   registerFormulaAssetBinding(db, 'p', narrationBatch, { assetId: stillId, sourcePath: 'G1_静物_正面.mp4' });
-  await seedFormulaMaterialAnalysis({ db }, 'p', narrationBatch);
+  // 公式里 VO1 G1 G2 都有对应原片；统一配音下每一行都要有画面，不能靠无关镜头顶替。
+  registerFormulaAssetBinding(db, 'p', narrationBatch, { assetId: spareId, sourcePath: 'G2_静物_侧面.mp4' });
+  // 每句配音都要有足够长的可取画面：这里用整段有效片段，不让夹具的 1 秒测试区间制造缺口。
+  await seedFormulaMaterialAnalysis({ db }, 'p', narrationBatch, { fullRanges: true });
   const narrationImported = await createFormulaImportSession(db, 'p', narrationBatch, { kind: 'scripts', filename: '脚本.xlsx',
-    bytes: Buffer.from(await book.xlsx.writeBuffer()), expectedRevision: 2 });
-  confirmFormulaImportSession(db, 'p', narrationBatch, narrationImported.id, { expectedRevision: 2, excludedKeys: [] });
+    bytes: Buffer.from(await book.xlsx.writeBuffer()), expectedRevision: 3 });
+  confirmFormulaImportSession(db, 'p', narrationBatch, narrationImported.id, { expectedRevision: 3, excludedKeys: [] });
   const narrationProduction = defaultFormulaProductionSettings();
   narrationProduction.audio = { mode: 'narration', tts: { providerId: 'vapi-qwen3-tts', voice: 'Cherry', speed: 1 } };
   narrationProduction.packaging = { mode: 'none', templateIds: [] };
-  const narrationSettings = await saveFormulaSettings(db, 'p', narrationBatch, { expectedInputRevision: 3, expectedSettingsRevision: 0,
+  const narrationSettings = await saveFormulaSettings(db, 'p', narrationBatch, { expectedInputRevision: 4, expectedSettingsRevision: 0,
     scriptsSessionId: narrationImported.id, settings: { selections: [{ key: '1:2', copies: 1 }], bgm: { mode: 'none', trackIds: [] },
       production: narrationProduction } });
   const narrationRequest = await createFormulaGenerationRequest(db, 'p', narrationBatch, { requestKey: 'narration-mode',
-    settingsId: narrationSettings.saved!.id, expectedInputRevision: 3, rulesVersion: 'formula-generation/2',
+    settingsId: narrationSettings.saved!.id, expectedInputRevision: 4, rulesVersion: 'formula-generation/2',
     matchModel: lineMatchModel({ 3: ['VO1', 'G1', 'G1'] }) });
   await runPendingOnce({ db, workerId: 'narration-mode', concurrency: 1, executors: [executor, renderExecutor], log: () => {} });
   const narrationPlanId = narrationRequest.outputs[0].planId;
