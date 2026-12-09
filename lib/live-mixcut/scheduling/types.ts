@@ -66,6 +66,53 @@ export interface SchedulingFile {
     endUs: number;
     seen: boolean;
   } | null;
+  /**
+   * 逐句配镜给出的建议取段（工单 05 的 takeInUs/takeOutUs）。
+   * 只有补镜候选带它：主镜头的取段由 `SchedulingLineTake` 按句给出。
+   * 有它时取段优先落在这段里，不再从有效片段开头取。
+   */
+  matchRange?: { inUs: number; outUs: number } | null;
+}
+
+/**
+ * 一句文案在排时间时能用的画面：主镜头建议时段 + 本句全部合格候选。
+ *
+ * 来自逐句配镜结果（`FormulaLineMatch`）。补镜只能从 `candidates` 里取，
+ * 不再用整片相关排序、任意全景或「都用过了就重复用」兜底。
+ */
+export interface SchedulingLineTake {
+  lineIndex: number;
+  /** 这一句的台词，缺口说明要说清是哪句。 */
+  text: string;
+  /** 主镜头建议的原片时段；没有时按有效片段取（旧行为）。 */
+  takeInUs: number | null;
+  takeOutUs: number | null;
+  /** 缺少的画面（05 的 missing 文案），缺口沿用同一句话。 */
+  missing: string | null;
+  /** 本句合格候选（含主镜头），按匹配时的优先次序；补镜按这个次序挑。 */
+  candidates: SchedulingFile[];
+}
+
+/** 排时间阶段发现的句级缺口；和 05 选片的 `lineGaps` 同构，补上时段不足这一类。 */
+export type SchedulingLineGapStatus = 'no_candidate' | 'match_failed' | 'short_take';
+
+export interface SchedulingLineGap {
+  lineIndex: number;
+  /** 这一句的台词。 */
+  text: string;
+  /**
+   * no_candidate＝这一句没有可取画面（主镜头被拒、本句候选也不够）；
+   * match_failed＝逐句匹配没有给出结果；
+   * short_take＝画面不足，已排的部分保留，剩下的时间轴留给补镜。
+   */
+  status: SchedulingLineGapStatus;
+  /** 缺少的画面（主体/细节/动作），沿用 05 的 missing 文案。 */
+  missing: string | null;
+  /** 人话原因：哪一句、缺什么、差多少秒。 */
+  reason: string;
+  /** 缺口在成片时间轴上覆盖的区间；补镜页按它定位占位块。 */
+  timelineStartUs: number;
+  timelineEndUs: number;
 }
 
 export interface SchedulingSlotMaterial {
@@ -120,6 +167,8 @@ export interface SchedulingInput {
   voiceMode: 'mixed' | 'narration';
   /** 审片时恢复了文案行；这些行按普通文案重新配音。 */
   restoredLines?: readonly number[];
+  /** 逐句匹配的取段与合格候选；没有时按旧规矩从整片素材池取补镜。 */
+  lineTakes?: ReadonlyArray<SchedulingLineTake>;
 }
 
 export type LineFate =
@@ -134,7 +183,7 @@ export interface VoicePlanLine {
 
 export interface SchedulingSubstitution {
   replacedCode: string;
-  from: 'replacement-table' | 'same-kind' | 'wide' | 'wide-experience' | 'other';
+  from: 'replacement-table' | 'same-kind' | 'wide' | 'wide-experience' | 'other' | 'line-candidate';
   file: SchedulingFile;
 }
 
@@ -245,5 +294,7 @@ export interface TimelinePlan {
   totalDurationUs: number;
   /** 最后一句声音结束的位置；收尾从它开始算。 */
   speechEndUs: number;
+  /** 排时间阶段发现的句级缺口；有缺口时这些句位在时间轴上是空的，由补镜页接手。 */
+  lineGaps: SchedulingLineGap[];
   warnings: string[];
 }

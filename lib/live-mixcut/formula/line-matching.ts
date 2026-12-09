@@ -20,7 +20,7 @@ import type Database from 'better-sqlite3';
 import { BatchDomainError } from '../errors.ts';
 import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
 import { isViralPlatformUsable, normalizeViralPlatforms, type ViralPlatform } from '../viral/platforms.ts';
-import { filenameShotScale } from './parse.ts';
+import { filenameShotScale, parseMaterialFilename } from './parse.ts';
 import { frozenBoundaryIsGenerationReady } from './generation-boundaries.ts';
 import type { FormulaGenerationMaterialSnapshot } from './generation-materials.ts';
 import type { FormulaSavedSelectionRules } from './selection-rules.ts';
@@ -60,6 +60,10 @@ export interface FormulaLineMatchCandidate {
   shotScale: 'wide' | 'other' | null;
   /** 用途文件夹，相邻镜头同样用途时次序靠后。 */
   folders: string[];
+  /** 素材分组（如「材质-牛皮」「空间-客厅」），是构图/机位差别的代理；只用于相邻次序。 */
+  group?: string | null;
+  /** 动作类型：相邻两个都是离散动作时，优先换一种动作，避免连着同一下。 */
+  actionKind?: 'discrete' | 'continuous' | null;
   takeInUs: number | null;
   takeOutUs: number | null;
   /** 核验结论；false 的候选只留原因，不参与选择。 */
@@ -130,6 +134,10 @@ export interface FormulaLineMatchMaterial {
   wide: boolean;
   wideExperience: boolean;
   folders: string[];
+  /** 素材分组；相邻镜头次序用它近似构图/机位差别。 */
+  group?: string | null;
+  /** 动作类型；只用于相邻镜头的动作差别，不是合格线。 */
+  actionKind?: 'discrete' | 'continuous' | null;
 }
 
 export interface FormulaLineSourceLine {
@@ -243,6 +251,8 @@ export function buildFormulaLineMatchMaterials(snapshot: FormulaGenerationMateri
         wide: source.wide,
         wideExperience: source.wideExperience,
         folders: [...item.folders],
+        group: parseMaterialFilename(source.sourceName).group || null,
+        actionKind: item.analysis?.action?.kind ?? null,
       });
     }
   }
@@ -366,6 +376,7 @@ export function evaluateFormulaLines(lines: readonly FormulaLineSourceLine[], ju
         code: material.code, assetId: material.assetId, contentFingerprint: material.contentFingerprint,
         sourceName: material.sourceName, score,
         shotScale: filenameShotScale(material.sourceName), folders: material.folders,
+        group: material.group ?? null, actionKind: material.actionKind ?? null,
         takeInUs: verdict.takeInUs, takeOutUs: verdict.takeOutUs,
         eligible: verdict.eligible, rejectedReason: verdict.reason,
       });
@@ -449,13 +460,21 @@ export function resolveFormulaLineMatches(input: {
   return resolved;
 }
 
-/** 同分次序：与上一镜景别不同、用途不同时更靠前；只是次序，不影响合格线。 */
+/**
+ * 同分次序：与上一镜景别、用途、动作类型或构图分组不同时更靠前。
+ * 只是次序，不影响合格线；不合格的候选在这一步之前已经被筛掉。
+ */
 function adjacentPreference(candidate: FormulaLineMatchCandidate, previous: FormulaLineMatchCandidate | null): number {
   if (!previous) return 0;
   const scaleDiff = candidate.shotScale && previous.shotScale ? Number(candidate.shotScale !== previous.shotScale) : 0;
   const folderDiff = candidate.folders.length && previous.folders.length
     ? Number(!candidate.folders.some(folder => previous.folders.includes(folder))) : 0;
-  return scaleDiff + folderDiff;
+  // 动作类型不同（例如上一个在坐下、这一个在摸皮面）能减少连着同一下；
+  // 构图分组不同（材质近景 / 空间全景）近似机位和构图差别。
+  const actionDiff = candidate.actionKind && previous.actionKind
+    ? Number(candidate.actionKind !== previous.actionKind) : 0;
+  const groupDiff = candidate.group && previous.group ? Number(candidate.group !== previous.group) : 0;
+  return scaleDiff + folderDiff + actionDiff + groupDiff;
 }
 
 function rotateByCopy(assetIds: string[], scriptNumber: string, copyIndex: number): string[] {
@@ -644,6 +663,7 @@ export function formulaLineMatchingFingerprint(input: {
         durationUs: material.durationUs, platforms: material.platforms, voiceOver: material.voiceOver,
         plannedLine: material.plannedLine, speech: material.speech, wide: material.wide,
         wideExperience: material.wideExperience, folders: material.folders,
+        group: material.group ?? null, actionKind: material.actionKind ?? null,
         // 停用、排除和来源可用性也是依据：改了使用状态就不能复用旧判断。
         disabled: material.disabled, excluded: material.excluded, available: material.available,
       })),

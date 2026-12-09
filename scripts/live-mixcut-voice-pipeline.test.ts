@@ -93,8 +93,8 @@ try {
   const voice = path.join(root, 'voice.wav');
   await runFfmpeg(['-f', 'lavfi', '-i', 'color=green:s=64x64:r=24:d=2', '-f', 'lavfi', '-i', 'sine=frequency=660:duration=2',
     '-c:a', 'aac', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-shortest', '-y', vo]);
-  await runFfmpeg(['-f', 'lavfi', '-i', 'color=blue:s=64x64:r=24:d=2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', still]);
-  await runFfmpeg(['-f', 'lavfi', '-i', 'color=red:s=64x64:r=24:d=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', spare]);
+  await runFfmpeg(['-f', 'lavfi', '-i', 'color=blue:s=64x64:r=24:d=4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', still]);
+  await runFfmpeg(['-f', 'lavfi', '-i', 'color=red:s=64x64:r=24:d=4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', spare]);
   await runFfmpeg(['-f', 'lavfi', '-i', 'sine=frequency=440:duration=1', '-ar', '48000', '-ac', '1', '-c:a', 'pcm_s16le', '-y', voice]);
   const voId = await registerManagedCopy(db, 'p', { sourcePath: vo });
   const stillId = await registerManagedCopy(db, 'p', { sourcePath: still });
@@ -104,7 +104,9 @@ try {
   registerFormulaAssetBinding(db, 'p', batchId, { assetId: voId, sourcePath: 'VO1_口播_真人_“好擦洗。”.mp4' });
   registerFormulaAssetBinding(db, 'p', batchId, { assetId: stillId, sourcePath: 'G1_静物_正面.mp4' });
   registerFormulaAssetBinding(db, 'p', batchId, { assetId: spareId, sourcePath: 'G2_静物_侧面.mp4' });
-  await seedFormulaMaterialAnalysis({ db }, 'p', batchId);
+  // 06 起补镜只用本句合格候选，夹具给足非口播素材的有效片段，
+  // 不让「一条画面承载两行」因为人为的 1 秒区间变成缺镜。
+  await seedFormulaMaterialAnalysis({ db }, 'p', batchId, { fullRanges: true });
   // 「分析素材」已经识别过这段口播：生成直接复用同一服务身份下的区间。
   const speechService = captureFormulaSpeechService();
   const voiceBinding = getFormulaMaterialIndex(db, 'p', batchId).bindings.find(binding => binding.logicalCode === 'VO1')!;
@@ -418,7 +420,7 @@ try {
   registerFormulaAssetBinding(db, 'p', restoreBatch, { assetId: voId, sourcePath: 'VO1_口播_真人_“好擦洗。”.mp4' });
   registerFormulaAssetBinding(db, 'p', restoreBatch, { assetId: voId, sourcePath: 'VO2_口播_真人_“完全不同的台词。”.mp4' });
   registerFormulaAssetBinding(db, 'p', restoreBatch, { assetId: stillId, sourcePath: 'G1_静物_正面.mp4' });
-  await seedFormulaMaterialAnalysis({ db }, 'p', restoreBatch);
+  await seedFormulaMaterialAnalysis({ db }, 'p', restoreBatch, { fullRanges: true });
   const restoreImported = await createFormulaImportSession(db, 'p', restoreBatch, { kind: 'scripts', filename: '脚本.xlsx',
     bytes: Buffer.from(await book55.xlsx.writeBuffer()), expectedRevision: 3 });
   confirmFormulaImportSession(db, 'p', restoreBatch, restoreImported.id, { expectedRevision: 3, excludedKeys: [] });

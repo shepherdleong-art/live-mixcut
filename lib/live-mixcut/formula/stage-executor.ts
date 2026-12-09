@@ -25,7 +25,8 @@ import {
   formulaGenerationBoundaryForBinding, FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION,
 } from './generation-materials.ts';
 import { buildFormulaSchedulePlan, readFormulaScheduleInput, readFormulaScheduleStage, readFormulaScheduleStageResult,
-  scheduleScriptOf, verifyFormulaScheduleFiles, withFormulaFrozenActions, type FormulaScheduleStageResult } from './schedule.ts';
+  scheduleScriptOf, verifyFormulaScheduleFiles, withFormulaFrozenActions, withFormulaFrozenTakeActions,
+  type FormulaScheduleStageResult } from './schedule.ts';
 import { measureFormulaScheduleAudioLoudness } from './schedule-audio-loudness.ts';
 import { judgeFormulaFilm } from './judgment.ts';
 import { assignFormulaVoice } from '../scheduling/voice.ts';
@@ -203,6 +204,7 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
         const timeline = buildFormulaSchedulePlan({ script: scheduleScriptOf(request, output, input.voiceStage.input.script.codes),
           plan: input.plan.plan,
           materials: withFormulaFrozenActions(input.voiceStage.input.materials, request),
+          lineTakes: withFormulaFrozenTakeActions(input.voiceStage.input.lineTakes, request),
           judgment: input.voiceStage.input.judgment, narration: input.narration });
         signal.throwIfAborted();
         const files = await verifyFormulaScheduleFiles(db, claim.task.projectId, request, timeline, signal);
@@ -212,7 +214,8 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
         signal.throwIfAborted();
         const result: FormulaScheduleStageResult = { status: 'planned', algorithmVersion: 'formula-schedule/1',
           executionReady: false, reviewStatus: 'pending', voiceStageId: schedule.voiceStageId,
-          narrationStageId: schedule.narrationStageId, plan: input.plan.plan, timeline, audioLoudness, warnings: timeline.warnings };
+          narrationStageId: schedule.narrationStageId, plan: input.plan.plan, timeline,
+          lineGaps: timeline.lineGaps, audioLoudness, warnings: timeline.warnings };
         return { commit() {
           files.recheck();
           db.prepare('INSERT INTO live_mixcut_stage_results (stageId,resultJson,createdAt) VALUES (?,?,?)')

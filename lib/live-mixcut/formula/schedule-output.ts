@@ -186,6 +186,9 @@ export function materializeFormulaScheduleOutput(db: Database.Database, projectI
     }
     const result = readFormulaScheduleStageResult(db, scheduleStageId);
     if (!result || result.status !== 'planned') return null;
+    // 排时间发现了句级缺口（这一句没有可取画面）：先不生成能审的成片版本，
+    // 等补镜页把缺口补齐后自动续做。画面缺口的信息仍在排时间结果和进度里。
+    if ((result.lineGaps ?? []).length) return null;
     const selectionRow = db.prepare('SELECT resultJson FROM live_mixcut_stage_results WHERE stageId=?')
       .get(stage.selectionStageId) as { resultJson: string } | undefined;
     if (!selectionRow) throw new BatchDomainError('conflict', '排时间缺少选片结果');
