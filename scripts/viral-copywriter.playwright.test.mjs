@@ -338,7 +338,14 @@ try {
   assert.equal(view.run.stats.templateAnalyses, 1);
   assert.equal(view.run.callCount, view.run.stats.total);
   await expect(page.getByTestId('draft-fulltext')).toContainText(VO_LINE);
-  await expect(page.getByTestId('draft-warnings')).toHaveCount(0);
+  // 写稿验稿的黄/灰提示现在会显示在审脚本表（工单 04）：这条夹具的文案本身没有
+  // 「口播＋后文」断裂，只允许字数/修改说明这类非致命提示，且不能出现红标。
+  const draftWarnings = view.scripts.flatMap(script => script.warnings);
+  assert.equal(draftWarnings.some(warning => /continuity|vo_withdrawn|vo_not_used/.test(warning.code)),
+    false, `没有口播连贯问题：${JSON.stringify(draftWarnings)}`);
+  assert.equal(view.scripts.every(script => script.status === 'ready'), true);
+  await expect(page.getByTestId('draft-warnings')).toBeVisible();
+  await expect(page.getByTestId('draft-warnings')).not.toContainText('口播＋后文');
   await expect(page.getByTestId('write-request-stats')).toContainText('上次实发 4 次');
   await page.screenshot({ path: path.join(evidence, '02-written-list.png'), fullPage: true });
 
