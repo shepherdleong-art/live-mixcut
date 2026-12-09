@@ -11,6 +11,7 @@ import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { chromium, expect } from '@playwright/test';
 import sharp from 'sharp';
+import Database from 'better-sqlite3';
 
 const buildRoot = path.resolve(process.env.LIVE_MIXCUT_TEST_BUILD_ROOT || '.');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'viral-selling-points-ui-'));
@@ -23,6 +24,7 @@ const fixtureErrors = [];
 let holdPage = null;
 let held = null;
 let differentProduct = false;
+let terminalExtractPage = null;
 const fixture = http.createServer(async (request, response) => {
   try {
     const chunks = [];
@@ -36,6 +38,12 @@ const fixture = http.createServer(async (request, response) => {
     let answer;
     if (prompt.task === 'extract_detail_page_selling_points') {
       calls.push({ kind: 'extract', pageIndex: prompt.page.pageIndex, images: images.length, start: prompt.tileRange.start });
+      if (terminalExtractPage === prompt.page.pageIndex) {
+        response.writeHead(451, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+          error: { message: '内容审核拒绝：提示词 sk-test-secret https://signed.example/raw', code: 'content_policy_violation' },
+        }));
+        return;
+      }
       // 每页只发一批切片；只在本页第一批里给卖点。
       if (prompt.tileRange.start !== 1) answer = { productName: '', category: '', brand: '', sellingPoints: [] };
       else if (prompt.page.pageIndex === 0) {
@@ -133,6 +141,9 @@ try {
   const provider = await json('/api/providers/script', {
     name: '验收看图模型', baseUrl: fixtureOrigin, apiKey: 'fixture-key', model: 'fixture-vision', supportsVision: true,
   });
+  const otherProvider = await json('/api/providers/script', {
+    name: '验收第二看图模型', baseUrl: fixtureOrigin, apiKey: 'fixture-key', model: 'fixture-vision-2', supportsVision: true,
+  });
   browser = await chromium.launch({ headless: true,
     executablePath: path.resolve(`packaging/runtime/chrome-headless-shell/chrome-headless-shell${process.platform === 'win32' ? '.exe' : ''}`) });
   page = await browser.newPage({ viewport: { width: 1894, height: 940 } });
@@ -151,6 +162,17 @@ try {
   const pointsUrl = `/api/live-mixcut/viral/selling-points?projectId=${encodeURIComponent(projectId)}`;
   const detail = () => json(detailUrl, undefined, 'GET');
   const points = () => json(pointsUrl, undefined, 'GET');
+  const comparisonRowCount = () => {
+    const local = new Database(path.join(root, 'data', 'workbench.db'), { readonly: true });
+    try {
+      return local.prepare('SELECT count(*) AS count FROM live_mixcut_viral_comparisons').get().count;
+    } finally { local.close(); }
+  };
+  const extractionPosts = [];
+  page.on('request', request => {
+    if (request.method() !== 'POST' || !request.url().startsWith(`${origin}${pointsUrl}`)) return;
+    try { extractionPosts.push(request.postDataJSON()); } catch { /* ignore non-JSON request */ }
+  });
 
   await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
   await expect(page.getByRole('radio', { name: 'AI 写脚本', exact: true })).toBeChecked();
@@ -312,13 +334,37 @@ try {
   await page.getByRole('button', { name: '停止提取', exact: true }).click();
   await expect.poll(async () => (await points()).run?.state, { timeout: 20_000 }).toBe('cancelled');
   assert.equal((await points()).revision, 2, '停止不留空版本');
-  await expect(page.getByText(/已看完的页面保留/).first()).toBeVisible();
+  await expect(page.getByText(/已完成的切片批次保留/).first()).toBeVisible();
   holdPage = null;
   if (held) { held(); held = null; }
 
+  const continueButton = page.getByRole('button', { name: '继续提取', exact: true });
+  await expect(continueButton).toBeVisible();
+  await expect(reextract).toBeVisible();
+  const interruptedRunId = (await points()).run.id;
+
+  // 换模型后后端计算的断点元数据立即失效；显式过期续提不发起模型调用。
+  await modelSelect.selectOption(otherProvider.id);
+  await expect(continueButton).toHaveCount(0);
+  await expect(page.getByText(/AI 模型或运行方式已变化/)).toBeVisible();
+  const callsBeforeStaleResume = calls.length;
+  const staleResponse = await fetch(`${origin}${pointsUrl}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      expectedRevision: (await points()).revision, providerId: otherProvider.id, batchId: secondBatch.id,
+      intent: { mode: 'resume', runId: interruptedRunId },
+    }),
+  });
+  assert.equal(staleResponse.status, 409);
+  assert.equal(calls.length, callsBeforeStaleResume, '过期续提在模型调用前拒绝');
+  await modelSelect.selectOption(provider.id);
+  await expect(continueButton).toBeVisible();
+
   const pageZeroCalls = calls.filter(call => call.kind === 'extract' && call.pageIndex === 0).length;
   const pageOneCalls = calls.filter(call => call.kind === 'extract' && call.pageIndex === 1).length;
-  await page.getByRole('button', { name: '重新提取卖点', exact: true }).click();
+  await continueButton.click();
+  await expect.poll(() => extractionPosts.at(-1)?.intent?.mode).toBe('resume');
+  assert.equal(extractionPosts.at(-1)?.intent?.runId, interruptedRunId, '继续提取提交上次运行编号');
   await expect.poll(async () => (await points()).revision, { timeout: 40_000 }).toBe(3);
   assert.equal(calls.filter(call => call.kind === 'extract' && call.pageIndex === 0).length, pageZeroCalls, '继续不重看已完成的页');
   assert.equal(calls.filter(call => call.kind === 'extract' && call.pageIndex === 1).length, pageOneCalls + 1, '继续只补没完成的页');
@@ -327,14 +373,31 @@ try {
   await expect(page.getByText('加厚坐垫与小 Q 簧内芯')).toBeVisible();
   await page.screenshot({ path: path.join(evidence, '04-continue.png'), fullPage: true });
 
-  differentProduct = true;
+  // 「重新提取卖点」是显式 fresh：即使刚有兼容断点，也从第一批重看全部切片。
+  const pageZeroBeforeFresh = calls.filter(call => call.kind === 'extract' && call.pageIndex === 0).length;
+  const pageOneBeforeFresh = calls.filter(call => call.kind === 'extract' && call.pageIndex === 1).length;
   await reextract.click();
-  const failure = page.getByRole('region', { name: '卖点与脚本' }).getByRole('alert').filter({ hasText: '疑似不同商品' });
-  await expect(failure).toContainText('仍可使用第 3 版的 1 条卖点', { timeout: 40_000 });
+  await expect.poll(() => extractionPosts.at(-1)?.intent?.mode).toBe('fresh');
+  await expect.poll(async () => (await points()).revision, { timeout: 40_000 }).toBe(4);
+  assert.equal(calls.filter(call => call.kind === 'extract' && call.pageIndex === 0).length, pageZeroBeforeFresh + 1,
+    '重新提取从第一页第一批重看');
+  assert.equal(calls.filter(call => call.kind === 'extract' && call.pageIndex === 1).length, pageOneBeforeFresh + 1,
+    '重新提取从第二页第一批重看');
+
+  // 终止类 451：整轮失败、旧 ready 版本保持可读，面板只显示 01 的本地安全文案。
+  const comparisonRowsBeforeFailure = comparisonRowCount();
+  terminalExtractPage = 0;
+  await reextract.click();
+  const failure = page.getByRole('region', { name: '卖点与脚本' }).getByRole('alert').filter({ hasText: '上游内容审核拒绝' });
+  await expect(failure).toContainText('仍可使用第 4 版的 1 条卖点', { timeout: 40_000 });
   await expect(failure.getByText('卖点提取未完成', { exact: false })).toBeInViewport({ ratio: 1 });
-  await expect(failure.getByText('疑似不同商品', { exact: false })).toBeInViewport({ ratio: 1 });
+  await expect(failure.getByText('上游内容审核拒绝', { exact: false })).toBeInViewport({ ratio: 1 });
+  assert.doesNotMatch(await failure.innerText(), /sk-test-secret|signed\.example|提示词/);
+  assert.equal((await points()).revision, 4, '终止错误不发布半成品');
+  assert.equal(comparisonRowCount(), comparisonRowsBeforeFailure, '失败运行不得拿旧卖点库触发自动对照');
   await expect(page.getByRole('checkbox', { name: '勾选卖点 加厚坐垫与小 Q 簧内芯' })).toBeInViewport({ ratio: 1 });
   await expect(generate).toBeInViewport({ ratio: 1 });
+  terminalExtractPage = null;
   await page.getByRole('button', { name: '去准备素材' }).click();
   await expect(page.getByTestId('material-browser')).toBeVisible();
   await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
@@ -358,7 +421,7 @@ try {
   await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
   await expect(page.getByRole('combobox', { name: 'AI 模型', exact: true })).toHaveValue(provider.id);
   const reopened = await points();
-  assert.equal(reopened.revision, 3);
+  assert.equal(reopened.revision, 4);
   assert.equal(reopened.points.length, 1);
   assert.equal(reopened.points[0].checked, true, '新版本默认勾选');
   const firstRevision = await json(`${pointsUrl}&libraryId=${encodeURIComponent(reopened.libraries.at(-1).id)}`, undefined, 'GET');
@@ -369,6 +432,7 @@ try {
     projectId, batchId: project.batchId, secondBatchId: secondBatch.id,
     revisions: reopened.revision, libraries: reopened.libraries.length,
     calls: calls.map(call => ({ kind: call.kind, pageIndex: call.pageIndex, images: call.images })),
+    extractionIntents: extractionPosts.map(post => post.intent),
     pageErrors, fixtureErrors, restartReadback: true,
   }, null, 2));
   console.log('production viral selling points UI passed: source choice, detail import, extraction, limits, checks, batch reuse, versions, stop/continue, restart');
