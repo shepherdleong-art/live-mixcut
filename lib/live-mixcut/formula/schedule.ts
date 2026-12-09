@@ -203,12 +203,15 @@ export async function verifyFormulaScheduleFiles(db: Database.Database, projectI
 }
 
 /** 生成时的脚本编号和份次，排时间只需要这两个数。 */
-export function scheduleScriptOf(request: FormulaGenerationRequest, output: FormulaGenerationOutput): SchedulingScript {
+export function scheduleScriptOf(request: FormulaGenerationRequest, output: FormulaGenerationOutput,
+  codes?: readonly string[]): SchedulingScript {
   const script = request.input.scripts.find(item => item.key === output.scriptKey);
   if (!script) throw new BatchDomainError('conflict', '这条成片缺少冻结的脚本');
   return { scriptNumber: output.scriptNumber, copyIndex: output.copyIndex,
     lines: script.bodyText.split(/\r?\n/).map(line => line.trim()).filter(Boolean),
-    codes: output.slots.map(slot => slot.logicalCode), estimatedDurationSec: script.targetDurationSec ?? null };
+    // 有定声音时用那一阶段的编号（来自逐句匹配）；没有时才退回归档的槽位编号。
+    codes: codes ? [...codes] : output.slots.map(slot => slot.logicalCode),
+    estimatedDurationSec: script.targetDurationSec ?? null };
 }
 
 export interface FormulaScheduleOutputOwner { planId: string; selectionStageId: string; requestId: string }

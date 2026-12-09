@@ -198,7 +198,8 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
           await ensureBgmTrackLoudness(db, path.join(dataRoot(), 'storage'), track.trackId, signal);
         }
         signal.throwIfAborted();
-        const timeline = buildFormulaSchedulePlan({ script: scheduleScriptOf(request, output), plan: input.plan.plan,
+        const timeline = buildFormulaSchedulePlan({ script: scheduleScriptOf(request, output, input.voiceStage.input.script.codes),
+          plan: input.plan.plan,
           materials: withFormulaFrozenActions(input.voiceStage.input.materials, request),
           judgment: input.voiceStage.input.judgment, narration: input.narration });
         signal.throwIfAborted();

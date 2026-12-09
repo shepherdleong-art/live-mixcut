@@ -546,8 +546,10 @@ export function queueFormulaV2Plan(db: Database.Database, projectId: string, bat
   if (!judgment) return;
 
   if (!voiceStageId(db, selectStage.id)) {
+    // 编号公式来自选片结果（逐句匹配），不读冻结时写下的旧槽位编号，
+    // 否则按条重试匹配后这里仍会按旧的导入公式排画面。
     const scriptInput: SchedulingScript = { scriptNumber: output.scriptNumber, copyIndex: output.copyIndex, lines,
-      codes: output.slots.map(slot => slot.logicalCode), estimatedDurationSec: script.targetDurationSec ?? null };
+      codes: selection.slots.map(slot => slot.logicalCode), estimatedDurationSec: script.targetDurationSec ?? null };
     const input: FormulaVoiceStageInput = { formatVersion: 1, script: scriptInput, voiceMode: mode,
       materials: buildFormulaSchedulingMaterials(db, projectId, request, selection, speech, platform),
       judgment: judgment.judgment };

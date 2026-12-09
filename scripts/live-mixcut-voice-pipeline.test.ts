@@ -103,7 +103,7 @@ try {
   const batchId = createBatchProduction(db, 'p', '缺号不停', undefined, { planningMode: 'formula' });
   registerFormulaAssetBinding(db, 'p', batchId, { assetId: voId, sourcePath: 'VO1_口播_真人_“好擦洗。”.mp4' });
   registerFormulaAssetBinding(db, 'p', batchId, { assetId: stillId, sourcePath: 'G1_静物_正面.mp4' });
-  registerFormulaAssetBinding(db, 'p', batchId, { assetId: spareId, sourcePath: 'G3_静物_侧面.mp4' });
+  registerFormulaAssetBinding(db, 'p', batchId, { assetId: spareId, sourcePath: 'G2_静物_侧面.mp4' });
   await seedFormulaMaterialAnalysis({ db }, 'p', batchId);
   // 「分析素材」已经识别过这段口播：生成直接复用同一服务身份下的区间。
   const speechService = captureFormulaSpeechService();
@@ -145,8 +145,25 @@ try {
   const cleared = await saveLut(null, selected.saved!.revision);
   assert.equal(cleared.saved!.settings.production.lutId ?? null, null);
   const settings = await saveLut(luts[0].id, cleared.saved!.revision);
+  // 新规矩一次生成先逐句配镜：注入假模型，按句首选导入公式里的编号（每一行对一份素材）。
+  const lineMatchModel = (preferredByLineCount: Record<number, string[]>) => ({
+    id: 'fixture-line-match', name: '测试逐句配镜', model: 'fixture-line-match/1',
+    async complete(input: { userPrompt: string }) {
+      const body = JSON.parse(input.userPrompt) as {
+        script: { lines: Array<{ lineIndex: number }> };
+        materials: Array<{ code: string }>;
+      };
+      const available = new Set(body.materials.map(item => item.code));
+      const preferred = preferredByLineCount[body.script.lines.length] ?? [];
+      return { lines: body.script.lines.map(line => {
+        const code = preferred[line.lineIndex];
+        return { lineIndex: line.lineIndex, candidates: code && available.has(code) ? [{ code, score: 9 }] : [] };
+      }) };
+    },
+  });
   const request = await createFormulaGenerationRequest(db, 'p', batchId, { requestKey: 'voice-chain',
-    settingsId: settings.saved!.id, expectedInputRevision: 4, rulesVersion: 'formula-generation/2' });
+    settingsId: settings.saved!.id, expectedInputRevision: 4, rulesVersion: 'formula-generation/2',
+    matchModel: lineMatchModel({ 3: ['VO1', 'G1', 'G2'], 2: ['VO1', 'G1'] }) });
   assert.equal(request.rulesVersion, 'formula-generation/2');
   archiveLut(db, luts[0].id);
   assert.deepEqual(readFormulaSettings(db, 'p', batchId).productionOptions.luts, []);
@@ -188,9 +205,9 @@ try {
   // 1. 缺号不停：G2 没有文件，选片照样通过并记下缺号。
   const selection = readFormulaSelection(db, 'p', batchId, planId(0))!;
   assert.equal(selection.status, 'selected');
-  assert.equal(selection.algorithmVersion, 'formula-selection/6');
-  assert.deepEqual(selection.missingCodes, ['G2']);
-  assert.equal(selection.slots.find(slot => slot.logicalCode === 'G2')?.candidate, null);
+  assert.equal(selection.algorithmVersion, 'formula-selection/7');
+  assert.deepEqual(selection.missingCodes, [], '每句都按匹配结果配到合格画面，没有缺号');
+  assert.ok(selection.slots.find(slot => slot.logicalCode === 'G2')?.candidate, 'G2 由同类的有效原片承担');
   assert.ok(selection.slots.find(slot => slot.logicalCode === 'VO1')?.candidate);
 
   // 2. 文案逐字写着口播台词：那一行由原声说，只给剩下的一行配音，每行一段。
@@ -202,9 +219,9 @@ try {
   assert.equal(voice12.plan.lines[0].fate?.basis, 'planned');
   assert.equal(voice12.plan.lines[1].fate, null);
   assert.equal(voice12.plan.lines[2].fate, null);
-  assert.equal(voice12.missingCodes.includes('G2'), true);
-  assert.equal(voice12.plan.items.some(item => item.kind === 'shot' && item.substitution?.replacedCode === 'G2'), true,
-    '缺号由同类的替代镜头顶上');
+  assert.equal(voice12.missingCodes.includes('G2'), false);
+  assert.equal(voice12.plan.items.some(item => item.kind === 'shot' && item.substitution), false,
+    '没有缺号时不产生替代镜头');
   const narration12 = readFormulaVoiceNarrationResult(db, selectStageId(0))!;
   assert.equal(narration12.algorithmVersion, 'formula-narration-stage/2');
   assert.deepEqual(narration12.items.map(item => item.lineIndex), [1, 2]);
@@ -314,8 +331,7 @@ try {
     '省掉的文案行说清是哪一行、被哪段口播说了');
   assert.equal(marks12.find(mark => mark.kind === 'skipped-line')?.restorable, false,
     '「文案逐字写着」的行没有恢复入口');
-  assert.ok(marks12.some(mark => mark.kind === 'substitute' && mark.message.includes('G2')),
-    '替代镜头说清顶替了哪个缺号');
+  assert.equal(marks12.some(mark => mark.kind === 'substitute'), false, '没有缺号时不出现替代标记');
   assert.ok(marks12.every(mark => mark.message.trim().length > 0));
   assert.equal(card12.formula!.bodyDurationUs, schedule12.timeline.totalDurationUs, '工作台显示的时长就是排出来的长度');
   const review12 = batchOutputReviewContext(db, output12.id, arrangement12);
@@ -368,7 +384,8 @@ try {
     scriptsSessionId: narrationImported.id, settings: { selections: [{ key: '1:2', copies: 1 }], bgm: { mode: 'none', trackIds: [] },
       production: narrationProduction } });
   const narrationRequest = await createFormulaGenerationRequest(db, 'p', narrationBatch, { requestKey: 'narration-mode',
-    settingsId: narrationSettings.saved!.id, expectedInputRevision: 3, rulesVersion: 'formula-generation/2' });
+    settingsId: narrationSettings.saved!.id, expectedInputRevision: 3, rulesVersion: 'formula-generation/2',
+    matchModel: lineMatchModel({ 3: ['VO1', 'G1', 'G1'] }) });
   await runPendingOnce({ db, workerId: 'narration-mode', concurrency: 1, executors: [executor, renderExecutor], log: () => {} });
   const narrationPlanId = narrationRequest.outputs[0].planId;
   const narrationSelect = (db.prepare("SELECT id FROM live_mixcut_formula_stages WHERE planId=? AND kind='select'")
@@ -412,7 +429,8 @@ try {
     scriptsSessionId: restoreImported.id, settings: { selections: [{ key: '1:2', copies: 2 }], bgm: { mode: 'none', trackIds: [] },
       production: restoreProduction } });
   const restoreRequest = await createFormulaGenerationRequest(db, 'p', restoreBatch, { requestKey: 'restore-line',
-    settingsId: restoreSettings.saved!.id, expectedInputRevision: 4, rulesVersion: 'formula-generation/2' });
+    settingsId: restoreSettings.saved!.id, expectedInputRevision: 4, rulesVersion: 'formula-generation/2',
+    matchModel: lineMatchModel({ 3: ['VO1', 'VO2', 'G1'] }) });
   assert.equal(restoreRequest.outputs.length, 2);
   const synthesesBeforeInitial = syntheses;
   await runPendingOnce({ db, workerId: 'restore-line-initial', concurrency: 1, executors: [executor, renderExecutor], log: () => {} });

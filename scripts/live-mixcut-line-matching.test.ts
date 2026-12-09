@@ -1,0 +1,454 @@
+/**
+ * 逐句配镜（工单 05）的验收脚本。
+ *
+ * 从「一次生成」入口验收：先用稿子全文和冻结素材事实逐句找画面，得到有逐句依据的
+ * 编号公式；找不到合格画面就明确报缺口，模型失败则标「匹配未完成」并可重试。
+ * 所有模型都由测试注入假的，不调用任何真实收费服务。
+ */
+import { seedLiveMixcutProjects } from './live-mixcut-test-helpers.ts';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import Database from 'better-sqlite3';
+import ExcelJS from 'exceljs';
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'formula-line-matching-'));
+process.env.CREATIVE_STUDIO_DATA_ROOT = root;
+process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
+
+const { checkBatchProductionReadiness } = await import('../lib/live-mixcut/readiness.ts');
+const { schemaUpgradeRuntimePaths } = await import('../lib/schema-upgrade/runtime.ts');
+const { createBatchProduction } = await import('../lib/live-mixcut/versions.ts');
+const { createFormulaImportSession, confirmFormulaImportSession } = await import('../lib/live-mixcut/formula/import-store.ts');
+const { saveFormulaSettings, readFormulaSettings } = await import('../lib/live-mixcut/formula/settings-store.ts');
+const { createFormulaGenerationRequest } = await import('../lib/live-mixcut/formula/generation.ts');
+const { getFormulaCollection } = await import('../lib/live-mixcut/formula/collection-store.ts');
+const { registerManagedCopy } = await import('../lib/live-mixcut/media-catalog.ts');
+const { registerFormulaAssetBinding, setFormulaMaterialDisabled } = await import('../lib/live-mixcut/formula/material-bindings.ts');
+const { saveFormulaMaterialAnalysis } = await import('../lib/live-mixcut/formula/material-analysis.ts');
+const { VIDEO_BOUNDARY_ANALYSIS_METHOD } = await import('../lib/media-core/adapters/video-analysis.ts');
+const { runFfmpeg } = await import('../lib/ffmpeg.ts');
+const { readFormulaLineMatch } = await import('../lib/live-mixcut/formula/line-match-store.ts');
+const { evaluateFormulaLineCandidate, resolveFormulaLineMatches,
+  formulaScriptMatchLines } = await import('../lib/live-mixcut/formula/line-matching.ts');
+const { selectFormulaOutputV2 } = await import('../lib/live-mixcut/formula/selection-v2.ts');
+const { verifyFormulaCandidate } = await import('../lib/live-mixcut/formula/candidate-media.ts');
+const { retryFormulaLineMatching } = await import('../lib/live-mixcut/formula/line-matching-retry.ts');
+const { saveFormulaSelectionRules } = await import('../lib/live-mixcut/formula/selection-rules.ts');
+
+type TextJsonModel = import('../lib/media-core/adapters/text-json.ts').TextJsonModel;
+type FormulaGenerationRequest = import('../lib/live-mixcut/formula/generation.ts').FormulaGenerationRequest;
+
+const db = new Database(path.join(root, 'workbench.db'));
+let fileCounter = 0;
+
+function createModel(handler: (body: Record<string, unknown>, call: number) => unknown): {
+  model: TextJsonModel; calls: () => number } {
+  let calls = 0;
+  return {
+    calls: () => calls,
+    model: {
+      id: 'fixture', name: '测试文本模型', model: 'fixture-line-match',
+      async complete(input: { userPrompt: string }) {
+        calls += 1;
+        const body = JSON.parse(input.userPrompt) as Record<string, unknown>;
+        const result = handler(body, calls);
+        if (result instanceof Error) throw result;
+        return result;
+      },
+    },
+  };
+}
+
+function lineKeys(body: Record<string, unknown>): string[] {
+  const script = body.script as { lines: Array<{ text: string }> };
+  return script.lines.map(line => line.text);
+}
+
+/** 模型按句返回候选：键是句子的开头几个字，值是该句的候选编号。 */
+function candidatesFor(body: Record<string, unknown>,
+  plan: Array<{ match: string; candidates: unknown[] }>): { lines: unknown[] } {
+  const keys = lineKeys(body);
+  return {
+    lines: plan.map(item => ({ lineIndex: keys.findIndex(text => text.includes(item.match)), candidates: item.candidates })),
+  };
+}
+
+interface MaterialSpec {
+  code: string;
+  file: string;
+  summary: string;
+  inUs: number;
+  outUs: number;
+  action?: { seen: boolean; startUs: number; doneUs: number | null; endUs: number };
+}
+
+const workbookOf = (scripts: Array<{ number: string; platform: string; formula: string; bodyText: string }>) => {
+  const book = new ExcelJS.Workbook();
+  const sheet = book.addWorksheet('脚本');
+  sheet.addRow(['序号', '平台', '镜头数', '预估时长(s)', '画面分镜(逻辑镜号组合)', '脚本文案']);
+  for (const script of scripts) {
+    sheet.addRow([Number(script.number), script.platform, script.formula.split(/\s+/).length, 12, script.formula, script.bodyText]);
+  }
+  return book;
+};
+
+async function createBatch(name: string, scripts: Array<{ number: string; platform: string; formula: string; bodyText: string }>,
+  copies: number) {
+  const batchId = createBatchProduction(db, 'p', name, undefined, { planningMode: 'formula' });
+  const book = workbookOf(scripts);
+  const imported = await createFormulaImportSession(db, 'p', batchId, { kind: 'scripts', filename: '脚本.xlsx',
+    bytes: Buffer.from(await book.xlsx.writeBuffer()), expectedRevision: 0 });
+  confirmFormulaImportSession(db, 'p', batchId, imported.id, { expectedRevision: 0, excludedKeys: [] });
+  const saved = await saveFormulaSettings(db, 'p', batchId, {
+    expectedInputRevision: 1, expectedSettingsRevision: 0, scriptsSessionId: imported.id,
+    settings: { selections: [{ key: '1:2', copies }], bgm: { mode: 'none', trackIds: [] } },
+  });
+  return { batchId, settingsId: saved.saved!.id, scriptsSessionId: imported.id };
+}
+
+async function addMaterial(batchId: string, spec: MaterialSpec) {
+  const source = path.join(root, `fixture-${++fileCounter}.mp4`);
+  // 每个素材一份内容不同的小视频：素材身份按内容指纹去重，不同画面必须是不同文件。
+  const colors = ['red', 'blue', 'green', 'yellow', 'purple', 'orange', 'white', 'gray'];
+  const color = colors[(spec.code.charCodeAt(1) * 7 + spec.code.length) % colors.length];
+  await runFfmpeg(['-f', 'lavfi', '-i', `color=${color}:s=64x64:r=25:d=4`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', source]);
+  const assetId = await registerManagedCopy(db, 'p', { sourcePath: source });
+  const binding = registerFormulaAssetBinding(db, 'p', batchId, { assetId, sourcePath: `实拍/${spec.file}` });
+  const collection = getFormulaCollection(db, 'p', batchId)!;
+  const mediaRow = db.prepare('SELECT mediaJson FROM live_mixcut_assets WHERE id=?').get(assetId) as { mediaJson: string };
+  const media = JSON.parse(mediaRow.mediaJson) as { durationUs?: number };
+  const durationUs = media.durationUs ?? 4_000_000;
+  saveFormulaMaterialAnalysis(db, 'p', {
+    contentFingerprint: binding.contentFingerprint,
+    provider: { id: 'fixture', name: '测试画面模型', model: 'fixture-vision' },
+    analysis: {
+      method: VIDEO_BOUNDARY_ANALYSIS_METHOD, durationUs, summary: spec.summary,
+      sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrameTimesUs: [],
+      usableRanges: [{ startUs: 0, endUs: durationUs, qualityScore: 1 }],
+      scenes: [{ startUs: 0, endUs: durationUs, description: spec.summary, labels: [], qualityScore: 1 }],
+      ...(spec.action ? { action: { description: spec.summary, kind: 'discrete' as const, prepUs: null,
+        reason: '测试动作打点', stepUs: 40_000, ...spec.action } } : {}),
+    },
+  });
+  // 人工有效片段是这一版唯一被生成接受的有效片段依据（ADR-0009）。
+  db.prepare(`INSERT INTO live_mixcut_formula_asset_ranges
+    (id,collectionId,assetId,contentFingerprint,revision,contentJson,createdAt) VALUES (?,?,?,?,1,?,?)`)
+    .run(randomUUID(), collection.id, assetId, binding.contentFingerprint, JSON.stringify({
+      origin: 'manual', audioStatus: 'pending', mediaDurationUs: durationUs,
+      ranges: [{ id: randomUUID(), label: '测试有效片段', inUs: spec.inUs, outUs: spec.outUs, protected: null }],
+    }), new Date().toISOString());
+  return { assetId, binding, durationUs };
+}
+
+async function generate(batch: { batchId: string; settingsId: string }, requestKey: string,
+  model: TextJsonModel | null, options: { rulesVersion?: 'formula-generation/1' | 'formula-generation/2' } = {}): Promise<FormulaGenerationRequest> {
+  const view = readFormulaSettings(db, 'p', batch.batchId);
+  return createFormulaGenerationRequest(db, 'p', batch.batchId, {
+    requestKey, settingsId: batch.settingsId, expectedInputRevision: view.inputRevision,
+    rulesVersion: options.rulesVersion ?? 'formula-generation/2', matchModel: model,
+  });
+}
+
+function slotCodes(request: FormulaGenerationRequest, outputIndex = 0): string[] {
+  return request.outputs[outputIndex]!.slots.map(slot => slot.logicalCode);
+}
+
+try {
+  db.pragma('foreign_keys=ON');
+  db.exec("CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL); INSERT INTO projects VALUES ('p','测试');");
+  const readiness = { db, ...schemaUpgradeRuntimePaths(root) };
+  assert.equal((await checkBatchProductionReadiness(readiness)).available, true);
+  seedLiveMixcutProjects(readiness, ['p']);
+
+  // 一、模型候选决定编号公式：分数高、动作落在有效片段里的素材当选；不合格候选留在结果里说明原因。
+  const first = await createBatch('先配镜再定公式', [
+    { number: '12', platform: '抖音', formula: 'M24 M39 M12', bodyText: '这个皮面纹理很细\n颈和腰都能靠住\n同样的户型更显大' },
+  ], 1);
+  const texture = await addMaterial(first.batchId, { code: 'M24', file: 'M24_近景_材质-牛皮_抖快.mp4',
+    summary: '皮面纹理近景，能看到细腻的皮面纹理和毛孔', inUs: 0, outUs: 2_000_000 });
+  const actionInRange = await addMaterial(first.batchId, { code: 'M39', file: 'M39_中景_人物使用_抖快.mp4',
+    summary: '模特坐下后靠入靠包', inUs: 1_000_000, outUs: 2_800_000,
+    action: { seen: true, startUs: 200_000, doneUs: 1_500_000, endUs: 2_500_000 } });
+  await addMaterial(first.batchId, { code: 'M40', file: 'M40_中景_人物使用_抖快.mp4',
+    summary: '整片里有模特坐下后靠入靠包', inUs: 0, outUs: 1_000_000,
+    action: { seen: true, startUs: 200_000, doneUs: 1_500_000, endUs: 2_500_000 } });
+  await addMaterial(first.batchId, { code: 'M12', file: 'M12_全景_空间-客厅_抖快.mp4',
+    summary: '空沙发客厅全景，没有人物', inUs: 0, outUs: 2_000_000 });
+  const matching = createModel(body => candidatesFor(body, [
+    { match: '皮面纹理', candidates: [{ code: 'M24', score: 9, subject: '皮面', detail: '皮面纹理' },
+      { code: 'M12', score: 1 }] },
+    { match: '颈和腰', candidates: [{ code: 'M40', score: 10, action: '靠入靠包', moment: '坐下靠入靠包' },
+      { code: 'M39', score: 7, action: '靠入靠包', moment: '坐下靠入靠包' }] },
+    { match: '显大', candidates: [{ code: 'M12', score: 8 }] },
+  ]));
+  const matched = await generate(first, 'match-first', matching.model);
+  assert.deepEqual(slotCodes(matched), ['M24', 'M39', 'M12'], '编号公式来自逐句候选，不是导入的公式 M24 M39 M12');
+  assert.deepEqual(matched.outputs[0]!.slots.map(slot => slot.clipId), [0, 1, 2], '槽位仍是句序号');
+  assert.equal(new Set(matched.outputs[0]!.slots.map(slot => slot.slotId)).size, 3, '槽位身份唯一');
+  const firstMatch = readFormulaLineMatch(db, matched.outputs[0]!.planId);
+  assert(firstMatch, '匹配结果必须能回读');
+  assert.equal(firstMatch.document.status, 'complete');
+  assert.equal(firstMatch.document.modelIdentity?.model, 'fixture-line-match');
+  assert.equal(firstMatch.document.lines[0]!.code, 'M24');
+  assert.equal(firstMatch.document.lines[0]!.source, 'auto');
+  assert.equal(firstMatch.document.lines[1]!.code, 'M39', '动作打点不在有效片段里的 M40 不能承担倚靠句');
+  assert.equal(firstMatch.document.lines[1]!.assetId, actionInRange.assetId);
+  const rejected = firstMatch.document.lines[1]!.candidates.find(candidate => candidate.code === 'M40');
+  assert.equal(rejected?.eligible, false, '不合格候选留在结果里');
+  assert.match(String(rejected?.rejectedReason), /动作打点不在当前有效片段/);
+  const textureLine = firstMatch.document.lines[0]!;
+  assert.equal(textureLine.assetId, texture.assetId);
+  assert.equal(textureLine.takeInUs, 0);
+  assert.ok((textureLine.takeOutUs ?? 0) > 0, '匹配结果带建议原片时段');
+  const actionLine = firstMatch.document.lines[1]!;
+  assert.ok((actionLine.takeInUs ?? 0) >= 1_000_000 && (actionLine.takeOutUs ?? 0) <= 2_800_000,
+    '动作句的取段落在有效片段里');
+  assert.equal(firstMatch.document.lines[0]!.candidates.length, 2, '回读全部候选（含低分与不合格）');
+
+  // 二、模型没有合格候选：该句留缺口，绝不拿本批其他镜头（M12 全景）填空。
+  const gapBatch = await createBatch('候选为空不凑公式', [
+    { number: '18', platform: '抖音', formula: 'M24 M12', bodyText: '这个皮面纹理很细\n这里有一个特别的开场动作' },
+  ], 1);
+  await addMaterial(gapBatch.batchId, { code: 'M24', file: 'M24_近景_材质-牛皮_抖快.mp4',
+    summary: '皮面纹理近景', inUs: 0, outUs: 2_000_000 });
+  await addMaterial(gapBatch.batchId, { code: 'M12', file: 'M12_全景_空间-客厅_抖快.mp4',
+    summary: '空沙发客厅全景', inUs: 0, outUs: 2_000_000 });
+  const gapModel = createModel(body => candidatesFor(body, [
+    { match: '皮面纹理', candidates: [{ code: 'M24', score: 9, detail: '皮面纹理' }] },
+    { match: '开场动作', candidates: [] },
+  ]));
+  const gapRequest = await generate(gapBatch, 'gap-no-candidate', gapModel.model);
+  assert.deepEqual(slotCodes(gapRequest), ['M24', ''], '没有合格候选的句子留空位，不填无关镜头');
+  const gapMatch = readFormulaLineMatch(db, gapRequest.outputs[0]!.planId)!;
+  assert.equal(gapMatch.document.lines[1]!.status, 'no_candidate');
+  assert.equal(gapMatch.document.lines[1]!.code, null);
+  assert.match(String(gapMatch.document.lines[1]!.missing), /缺少能表达这一句的画面/);
+  const gapSelection = await selectFormulaOutputV2(db, 'p', gapRequest, gapRequest.outputs[0]!,
+    new AbortController().signal, {
+      verify: (assetId, fingerprint, sources, signal) => verifyFormulaCandidate(db, 'p', assetId, fingerprint, sources, signal),
+    });
+  assert.equal(gapSelection.status, 'needs_attention', '有缺口时不能谎称已选齐');
+  assert.equal(gapSelection.slots[0]!.assetId, gapMatch.document.lines[0]!.assetId, '选片使用匹配结果里的 assetId');
+  assert.deepEqual(gapSelection.lineGaps?.map(gap => [gap.lineIndex, gap.status]), [[1, 'no_candidate']]);
+  assert.match(String(gapSelection.lineGaps?.[0]?.missing), /缺少能表达/);
+
+  // 三、停用纹理素材：讲皮纹的句子变成缺口，并写清缺少的画面。
+  const disabledBatch = await createBatch('皮纹素材停用', [
+    { number: '15', platform: '抖音', formula: 'M24 M12', bodyText: '这个皮面纹理很细\n同样的户型更显大' },
+  ], 1);
+  const disabledTexture = await addMaterial(disabledBatch.batchId, { code: 'M24', file: 'M24_近景_材质-牛皮_抖快.mp4',
+    summary: '皮面纹理近景', inUs: 0, outUs: 2_000_000 });
+  await addMaterial(disabledBatch.batchId, { code: 'M12', file: 'M12_全景_空间-客厅_抖快.mp4',
+    summary: '空沙发客厅全景', inUs: 0, outUs: 2_000_000 });
+  setFormulaMaterialDisabled(db, 'p', disabledBatch.batchId, disabledTexture.assetId, true);
+  const disabledRequest = await generate(disabledBatch, 'texture-disabled', matching.model);
+  const disabledMatch = readFormulaLineMatch(db, disabledRequest.outputs[0]!.planId)!;
+  assert.equal(disabledMatch.document.lines[0]!.status, 'no_candidate', '停用的纹理素材不能承担皮纹句');
+  assert.match(String(disabledMatch.document.lines[0]!.reason), /停用/);
+  assert.match(String(disabledMatch.document.lines[0]!.missing), /皮面纹理/);
+  assert.equal(disabledMatch.document.lines[0]!.assetId, null);
+  assert.equal(disabledMatch.document.lines[1]!.status, 'matched', '其他句子照常配镜');
+
+  // 四、人工按句指定的原片失效：该句缺口，不拿同号或别的候选顶上。
+  const manualBatch = await createBatch('人工指定失效', [
+    { number: '21', platform: '抖音', formula: 'M24 M12', bodyText: '这个皮面纹理很细\n同样的户型更显大' },
+  ], 1);
+  const manualTexture = await addMaterial(manualBatch.batchId, { code: 'M24', file: 'M24_近景_材质-牛皮_抖快.mp4',
+    summary: '皮面纹理近景', inUs: 0, outUs: 2_000_000 });
+  await addMaterial(manualBatch.batchId, { code: 'M12', file: 'M12_全景_空间-客厅_抖快.mp4',
+    summary: '空沙发客厅全景', inUs: 0, outUs: 2_000_000 });
+  const manualRevision = readFormulaSettings(db, 'p', manualBatch.batchId).inputRevision;
+  saveFormulaSelectionRules(db, 'p', manualBatch.batchId, {
+    expectedInputRevision: manualRevision, expectedRulesRevision: 0, scriptsSessionId: manualBatch.scriptsSessionId,
+    rules: { primary: [], overrides: [{ scriptKey: '1:2', slotIndex: 0, logicalCode: 'M24', sourceLogicalCode: 'M24',
+      assetId: manualTexture.assetId }], rotation: [], replacements: [] },
+  });
+  setFormulaMaterialDisabled(db, 'p', manualBatch.batchId, manualTexture.assetId, true);
+  const manualModel = createModel(body => candidatesFor(body, [
+    { match: '皮面纹理', candidates: [{ code: 'M24', score: 9 }, { code: 'M12', score: 8 }] },
+    { match: '显大', candidates: [{ code: 'M12', score: 8 }] },
+  ]));
+  const manualRequest = await generate(manualBatch, 'manual-unusable', manualModel.model);
+  assert.deepEqual(slotCodes(manualRequest), ['', 'M12'], '人工指定的原片失效时该句留缺口，不换同号或别的镜头');
+  const manualMatch = readFormulaLineMatch(db, manualRequest.outputs[0]!.planId)!;
+  assert.equal(manualMatch.document.lines[0]!.source, 'manual');
+  assert.match(String(manualMatch.document.lines[0]!.reason), /人工指定/);
+  assert.match(String(manualMatch.document.lines[0]!.reason), /停用/);
+
+  // 五、模型超时/无效返回：所有受影响句子标「匹配未完成」，可以按条重试，迟到的结果不能覆盖新结果。
+  const failedBatch = await createBatch('匹配未完成可重试', [
+    { number: '26', platform: '抖音', formula: 'M24 M12', bodyText: '这个皮面纹理很细\n同样的户型更显大' },
+  ], 1);
+  const failedTexture = await addMaterial(failedBatch.batchId, { code: 'M24', file: 'M24_近景_材质-牛皮_抖快.mp4',
+    summary: '皮面纹理近景', inUs: 0, outUs: 2_000_000 });
+  await addMaterial(failedBatch.batchId, { code: 'M12', file: 'M12_全景_空间-客厅_抖快.mp4',
+    summary: '空沙发客厅全景', inUs: 0, outUs: 2_000_000 });
+  const brokenModel = createModel(() => new Error('fixture timeout'));
+  const failedRequest = await generate(failedBatch, 'matching-timeout', brokenModel.model);
+  assert.deepEqual(slotCodes(failedRequest), ['', ''], '匹配未完成时保留句位，不沿用导入公式');
+  const failedMatch = readFormulaLineMatch(db, failedRequest.outputs[0]!.planId)!;
+  assert.equal(failedMatch.document.status, 'incomplete');
+  assert.deepEqual(failedMatch.document.lines.map(line => line.status), ['match_failed', 'match_failed']);
+  assert.match(String(failedMatch.document.lines[0]!.reason), /匹配未完成/);
+  assert.equal(brokenModel.calls(), 2, '格式/调用失败重试一次');
+  const failedSelection = await selectFormulaOutputV2(db, 'p', failedRequest, failedRequest.outputs[0]!,
+    new AbortController().signal, {
+      verify: (assetId, fingerprint, sources, signal) => verifyFormulaCandidate(db, 'p', assetId, fingerprint, sources, signal),
+    });
+  assert.equal(failedSelection.status, 'needs_attention');
+  assert.deepEqual(failedSelection.lineGaps?.map(gap => gap.status), ['match_failed', 'match_failed']);
+
+  const healthyModel = createModel(body => candidatesFor(body, [
+    { match: '皮面纹理', candidates: [{ code: 'M24', score: 9, detail: '皮面纹理' }] },
+    { match: '显大', candidates: [{ code: 'M12', score: 8 }] },
+  ]));
+  const retried = await retryFormulaLineMatching(db, 'p', failedBatch.batchId, failedRequest.outputs[0]!.planId, {
+    requestKey: 'retry-once', expectedRevision: 1, model: healthyModel.model,
+  });
+  assert.equal(retried.revision, 2);
+  assert.equal(retried.status, 'complete');
+  assert.equal(retried.queued, true);
+  assert.deepEqual(retried.slots.map(slot => slot.logicalCode), ['M24', 'M12'], '重试后写回新的编号公式');
+  assert.deepEqual(retried.slots.map(slot => slot.slotId), failedRequest.outputs[0]!.slots.map(slot => slot.slotId),
+    '重试保留原有句位身份');
+  const retriedMatch = readFormulaLineMatch(db, retried.planId)!;
+  assert.equal(retriedMatch.document.lines[0]!.assetId, failedTexture.assetId);
+  const again = await retryFormulaLineMatching(db, 'p', failedBatch.batchId, retried.planId, {
+    requestKey: 'retry-once', expectedRevision: 2, model: healthyModel.model,
+  });
+  assert.equal(again.revision, 2, '同一重试请求重复提交回读当前结果，不再推进版本');
+  assert.equal(again.queued, false);
+  // 迟到的重试带着旧版本过来，不能覆盖刚才的新结果。
+  await assert.rejects(() => retryFormulaLineMatching(db, 'p', failedBatch.batchId, retried.planId, {
+    requestKey: 'retry-late', expectedRevision: 1, model: healthyModel.model,
+  }), /更新的结果/);
+
+  // 六、同稿、同素材依据、同模型的判断复用：换一个请求标识也不重复调模型。
+  const basisBatch = await createBatch('可复用依据甲', [
+    { number: '28', platform: '抖音', formula: 'M24 M12', bodyText: '皮面纹理和毛孔都清楚\n客厅整体更显宽敞' },
+  ], 1);
+  await addMaterial(basisBatch.batchId, { code: 'M24', file: 'M24_近景_材质-牛皮_抖快.mp4',
+    summary: '皮面纹理近景', inUs: 0, outUs: 2_000_000 });
+  await addMaterial(basisBatch.batchId, { code: 'M12', file: 'M12_全景_空间-客厅_抖快.mp4',
+    summary: '空沙发客厅全景', inUs: 0, outUs: 2_000_000 });
+  const basisModel = createModel(body => candidatesFor(body, [
+    { match: '纹理和毛孔', candidates: [{ code: 'M24', score: 9, detail: '皮面纹理' }] },
+    { match: '更显宽敞', candidates: [{ code: 'M12', score: 8 }] },
+  ]));
+  const basisRequest = await generate(basisBatch, 'basis-a', basisModel.model);
+  assert.equal(basisModel.calls(), 1);
+  assert.deepEqual(slotCodes(basisRequest), ['M24', 'M12']);
+  const reuseBatch = await createBatch('可复用依据乙', [
+    { number: '28', platform: '抖音', formula: 'M24 M12', bodyText: '皮面纹理和毛孔都清楚\n客厅整体更显宽敞' },
+  ], 1);
+  await addMaterial(reuseBatch.batchId, { code: 'M24', file: 'M24_近景_材质-牛皮_抖快.mp4',
+    summary: '皮面纹理近景', inUs: 0, outUs: 2_000_000 });
+  await addMaterial(reuseBatch.batchId, { code: 'M12', file: 'M12_全景_空间-客厅_抖快.mp4',
+    summary: '空沙发客厅全景', inUs: 0, outUs: 2_000_000 });
+  let reuseCalls = 0;
+  const reuseModel = createModel(() => {
+    reuseCalls += 1;
+    return new Error('相同依据不应再调模型');
+  });
+  const reusedRequest = await generate(reuseBatch, 'basis-b', reuseModel.model);
+  assert.equal(reuseCalls, 0, '相同依据直接复用已保存的判断');
+  const reusedMatch = readFormulaLineMatch(db, reusedRequest.outputs[0]!.planId)!;
+  assert.equal(reusedMatch.document.reused, true);
+  assert.equal(reusedMatch.document.inputFingerprint,
+    readFormulaLineMatch(db, basisRequest.outputs[0]!.planId)!.document.inputFingerprint);
+  assert.deepEqual(slotCodes(reusedRequest), ['M24', 'M12']);
+
+  // 七、候选核验的纯计算：平台、停用、有效片段、动作时段、口播原声保护。
+  const baseMaterial = {
+    code: 'M24', assetId: 'asset-1', contentFingerprint: 'fp', sourceName: 'M24_近景_材质_抖快.mp4', bindingId: 'b1',
+    disabled: false, excluded: false, available: true, description: '', sellingPoints: [], actionLabels: [],
+    action: null as { seen: boolean; startUs: number; doneUs: number | null; endUs: number } | null,
+    usableInUs: 0, usableOutUs: 2_000_000, durationUs: 4_000_000, platforms: ['抖音' as const],
+    voiceOver: false, plannedLine: null as string | null,
+    speech: null as { status: string; text: string | null; inUs: number | null; outUs: number | null } | null,
+    wide: false, wideExperience: false, folders: [] as string[],
+  };
+  const need = { subject: null, detail: '皮面纹理', action: null };
+  const plain = { voiceMode: 'mixed' as const, needsAction: false, actionClaim: false };
+  assert.deepEqual(evaluateFormulaLineCandidate(baseMaterial, need, '抖音', plain).eligible, true);
+  assert.match(String(evaluateFormulaLineCandidate({ ...baseMaterial, platforms: ['小红书'] }, need, '抖音', plain).reason), /平台/);
+  assert.match(String(evaluateFormulaLineCandidate({ ...baseMaterial, disabled: true }, need, '抖音', plain).reason), /停用/);
+  assert.match(String(evaluateFormulaLineCandidate({ ...baseMaterial, excluded: true }, need, '抖音', plain).reason), /正式素材/);
+  assert.match(String(evaluateFormulaLineCandidate({ ...baseMaterial, available: false }, need, '抖音', plain).reason), /来源不可用/);
+  assert.match(String(evaluateFormulaLineCandidate({ ...baseMaterial, usableInUs: null, usableOutUs: null }, need, '抖音', plain).reason),
+    /有效片段/);
+  // 动作打点在有效片段外：不能承担倚靠句。
+  const outside = evaluateFormulaLineCandidate({ ...baseMaterial,
+    action: { seen: true, startUs: 200_000, doneUs: 1_500_000, endUs: 2_500_000 }, usableInUs: 0, usableOutUs: 1_000_000 },
+  { subject: null, detail: null, action: '靠入靠包' }, '抖音', { voiceMode: 'mixed', needsAction: true, actionClaim: true });
+  assert.equal(outside.eligible, false);
+  assert.match(String(outside.reason), /动作打点不在当前有效片段/);
+  const inside = evaluateFormulaLineCandidate({ ...baseMaterial,
+    action: { seen: true, startUs: 200_000, doneUs: 1_500_000, endUs: 2_500_000 }, usableInUs: 1_000_000, usableOutUs: 2_800_000 },
+  { subject: null, detail: null, action: '靠入靠包' }, '抖音', { voiceMode: 'mixed', needsAction: true, actionClaim: true });
+  assert.equal(inside.eligible, true);
+  assert.ok((inside.takeOutUs ?? 0) <= 2_000_000 && (inside.takeInUs ?? 0) >= 1_000_000, '取段覆盖动作做完那一下');
+  // 口播：原声引用不完整、受保护台词越界都不能选。
+  const voice = { ...baseMaterial, voiceOver: true };
+  assert.match(String(evaluateFormulaLineCandidate({ ...voice,
+    speech: { status: 'pending', text: null, inUs: null, outUs: null } }, need, '抖音', plain).reason), /原声引用/);
+  assert.match(String(evaluateFormulaLineCandidate({ ...voice,
+    speech: { status: 'transcribed', text: '坐得稳', inUs: 2_200_000, outUs: 2_800_000 } }, need, '抖音', plain).reason), /受保护台词/);
+  assert.equal(evaluateFormulaLineCandidate({ ...voice,
+    speech: { status: 'transcribed', text: '坐得稳', inUs: 100_000, outUs: 1_200_000 } }, need, '抖音', plain).eligible, true);
+
+  // 八、同分次序：本批已用次数少的先，其次优先与上一镜景别/用途不同；合格线不被越过。
+  const evaluateCandidate = (code: string, score: number, shotScale: 'wide' | 'other' | null, folders: string[] = []) => ({
+    code, assetId: `asset-${code}`, contentFingerprint: 'fp', sourceName: `${code}_${shotScale === 'wide' ? '全景' : '近景'}.mp4`,
+    score, shotScale, folders, takeInUs: 0, takeOutUs: 1_000_000, eligible: true, rejectedReason: null,
+  });
+  const pureLine = (lineIndex: number, text: string, candidates: ReturnType<typeof evaluateCandidate>[]) => ({
+    line: { lineIndex, text, paragraph: 'selling_point' }, need: { subject: null, detail: null, action: null },
+    needsAction: false, candidates,
+  });
+  const ordered = resolveFormulaLineMatches({
+    lines: [
+      pureLine(0, '第一句', [evaluateCandidate('A1', 8, 'wide'), evaluateCandidate('A2', 8, 'other')]),
+      pureLine(1, '第二句', [evaluateCandidate('A1', 8, 'wide'), evaluateCandidate('A2', 8, 'other')]),
+      pureLine(2, '第三句', [evaluateCandidate('A3', 8, 'wide'), evaluateCandidate('A2', 8, 'other'),
+        evaluateCandidate('A4', 8, 'other')]),
+      pureLine(3, '第四句', [evaluateCandidate('A5', 2, 'other')]),
+    ],
+    copyIndex: 1, scriptNumber: '12', platform: '抖音', usage: new Map(),
+    manual: { fixed: new Map(), primary: new Map() },
+  });
+  // 第一句同分同使用次数：按编号自然序取 A1（全景）。
+  assert.equal(ordered[0]!.code, 'A1');
+  // 第二句同分：A2 本批还没用过，先用没用过的。
+  assert.equal(ordered[1]!.code, 'A2');
+  // 第三句：A3 全景与上一镜 A2 近景不同景别，次序靠前。
+  assert.equal(ordered[2]!.code, 'A3');
+  // 第四句只有 2 分的候选：低于合格线，留缺口。
+  assert.equal(ordered[3]!.status, 'no_candidate');
+
+  // 九、解析：不得编造编号；结构错误按重试处理。
+  const strayCode = createModel(body => candidatesFor(body, [
+    { match: '皮面纹理', candidates: [{ code: 'M999', score: 9 }] },
+  ]));
+  const strayBatch = await createBatch('不认识的编号', [
+    { number: '31', platform: '抖音', formula: 'M24', bodyText: '这个皮面纹理很细' },
+  ], 1);
+  await addMaterial(strayBatch.batchId, { code: 'M24', file: 'M24_近景_材质-牛皮_抖快.mp4',
+    summary: '皮面纹理近景', inUs: 0, outUs: 2_000_000 });
+  const strayRequest = await generate(strayBatch, 'unknown-code', strayCode.model);
+  assert.deepEqual(slotCodes(strayRequest), [''], '模型编造的编号被丢掉，不能进公式');
+  assert.equal(readFormulaLineMatch(db, strayRequest.outputs[0]!.planId)!.document.lines[0]!.status, 'no_candidate');
+
+  // 十、逐句行拆分：空行不占句位，段落按句尾标点判断。
+  const lines = formulaScriptMatchLines('第一句\n\n第二句？\n点链接下单');
+  assert.deepEqual(lines.map(line => [line.lineIndex, line.paragraph]),
+    [[0, 'selling_point'], [1, 'hook'], [2, 'cta']]);
+
+  console.log('逐句配镜：先候选后公式、缺口、停用、人工失效、匹配未完成重试与复用通过');
+} finally {
+  db.close();
+  fs.rmSync(root, { recursive: true, force: true });
+}
