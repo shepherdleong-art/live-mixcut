@@ -29,7 +29,7 @@ import type {
 } from './planner-types.ts';
 
 /** 配镜结果的落库版本；结构变了就换版本号，旧结果按「需要重新配镜」处理。 */
-export const VIRAL_ARRANGEMENT_VERSION = 'viral-arrangement/1';
+export const VIRAL_ARRANGEMENT_VERSION = 'viral-arrangement/2';
 
 export interface ViralArrangementModelIdentity {
   id: string;
@@ -54,6 +54,8 @@ export interface ViralImportBaseline {
 
 /** 一批配镜的公共信息，只写在一行锚点（copyIndex 最小、ordinal 最小）上。 */
 export interface ViralArrangementBatch {
+  /** 生成前配镜时按顺序优先处理的审稿行。 */
+  priorityRowIds?: readonly string[];
   runId: string;
   model: ViralArrangementModelIdentity | null;
   scheduledAt: string;
@@ -231,14 +233,14 @@ export interface ViralReviewView {
   message: string;
 }
 
-function parseArrangement(value: string): ViralArrangementRow | null {
+function parseArrangement(value: string, confirmed: boolean): ViralArrangementRow | null {
   const parsed = parseJson<Partial<ViralArrangementRow> | null>(value, null);
   if (!parsed || typeof parsed !== 'object') return null;
-  if (parsed.version !== VIRAL_ARRANGEMENT_VERSION) return null;
+  if (parsed.version !== VIRAL_ARRANGEMENT_VERSION && !(confirmed && parsed.version === 'viral-arrangement/1')) return null;
   if (typeof parsed.copyIndex !== 'number' || typeof parsed.copy !== 'number') return null;
   if (parsed.film !== null && parsed.film !== undefined && typeof parsed.film !== 'object') return null;
   return {
-    version: VIRAL_ARRANGEMENT_VERSION,
+    version: parsed.version,
     scriptId: String(parsed.scriptId ?? ''),
     copyIndex: Number(parsed.copyIndex),
     platform: String(parsed.platform ?? ''),
@@ -283,6 +285,7 @@ function latestRun(db: Database.Database, projectId: string, batchId: string): R
 export function readViralReadyScripts(db: Database.Database, projectId: string, batchId: string): ViralReadyScripts {
   const run = latestRun(db, projectId, batchId);
   if (!run) return { runId: null, rows: [], anchor: null };
+  const confirmed = Boolean(db.prepare('SELECT 1 FROM live_mixcut_viral_confirmations WHERE runId=?').get(run.id));
   const rows = db.prepare(`SELECT id,platform,copyIndex,ordinal,templateSnapshotJson,title,bodyText,linesJson,arrangementJson,needsRerank,updatedAt
     FROM live_mixcut_viral_scripts
     WHERE runId=? AND projectId=? AND batchId=? AND status='ready' AND deleted=0
@@ -290,7 +293,7 @@ export function readViralReadyScripts(db: Database.Database, projectId: string, 
   let anchor: ViralArrangementBatch | null = null;
   const prepared = rows.map(row => {
     const snapshot = parseJson<{ name?: string }>(row.templateSnapshotJson, {});
-    const arrangement = parseArrangement(row.arrangementJson);
+    const arrangement = parseArrangement(row.arrangementJson, confirmed);
     if (!anchor && arrangement?.batch) anchor = arrangement.batch;
     return {
       id: row.id,

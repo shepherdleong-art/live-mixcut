@@ -46,6 +46,8 @@ export interface ViralScriptDraft {
   templateName?: string | null;
   platform: ViralPlatform;
   copies: number;
+  /** 未删除行的原始份次，从 1 数；删除某份后其余份次仍沿用原号。 */
+  copyNumbers?: readonly number[];
   lines: readonly ViralCopyLine[];
 }
 
@@ -143,6 +145,8 @@ export interface ViralPlannerInput {
    * 避免重配一行把整批标成「手动指定」。
    */
   fixedPicks?: readonly ViralShotOverride[];
+  /** 按勾选顺序排列的成片 id（文案 id 加份次），输出仍按原文案序号与份次排序。 */
+  priorityFilmIds?: readonly string[];
   options?: ViralPlannerOptions;
 }
 

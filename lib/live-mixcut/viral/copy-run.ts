@@ -46,6 +46,10 @@ import {
 } from './write-estimate.ts';
 import type { ViralCopyLine } from './planner-types.ts';
 import { readViralPointFilterCache, writeViralPointFilterCache } from './point-filter-cache.ts';
+import {
+  assignVoiceSlots, buildPlatformVoiceSlots, deductVoiceSlots, relatedDouyinVoiceLines, voiceNotesAfterEdit, voiceOccupationsOf,
+  type ViralVoiceCandidate, type ViralVoiceSlot,
+} from './voice-quota.ts';
 
 const RUN_LEASE_MS = 90_000;
 
@@ -82,6 +86,13 @@ export interface ViralWritePlanItem {
   templateName: string;
   templateFingerprint: string;
   focusPointId?: string;
+  /**
+   * 写脚本计划里预分配到的口播镜头，三种语义不能混：
+   * - 有值：本条只写这一句口播，编号和台词都从这里取；
+   * - null：本条没有分到名额（纯配音），不再要求口播；
+   * - 字段缺失：本次改动之前创建的历史运行，回退冻结的平台口播台词清单。
+   */
+  voiceOver?: ViralVoiceSlot | null;
 }
 
 interface FrozenPoint extends ViralCopySellingPoint {
@@ -686,6 +697,49 @@ function templateSnapshotOf(entry: ViralTemplateEntryView): ViralCopyTemplateInp
 }
 
 // ---------------------------------------------------------------------------
+// 口播名额预分配：启动事务里一次算完写进计划，执行时每条只读自己的计划项
+// ---------------------------------------------------------------------------
+
+/**
+ * 按平台建名额池、扣掉旧稿占用，再按计划项顺序给每条脚本至多 1 个名额。
+ *
+ * 在启动事务里一次算完并随计划持久化：并发执行时各条只读自己的计划项，
+ * 不会两条同平台脚本同时抢到同一个编号。没有合适名额的计划项写成 null（纯配音），
+ * 旧运行的计划项则保持字段缺失，继续走冻结口播清单的兼容路径。
+ */
+function preallocatePlanVoiceOvers(plan: ViralWritePlanItem[], input: {
+  materials: readonly ViralMaterialItem[];
+  checkedPoints: readonly ViralCopySellingPoint[];
+  templateSnapshots: Record<string, ViralCopyTemplateInput>;
+  carried: readonly CarriedCopyGroup[];
+}): void {
+  const platforms = [...new Set(plan.map(item => item.platform))];
+  for (const platform of platforms) {
+    const materials = input.materials.filter(item => isViralPlatformUsable(item.platforms, platform));
+    const slots = buildPlatformVoiceSlots(materials, platform);
+    const occupied = voiceOccupationsOf(input.carried
+      .filter(group => group.platform === platform)
+      .map(group => group.rows[0]!), slots);
+    const remaining = deductVoiceSlots(slots, occupied);
+    const items = plan.filter(item => item.platform === platform);
+    const candidates: ViralVoiceCandidate[] = items.map(item => {
+      const template = input.templateSnapshots[item.templateEntryId];
+      const douyin = isDouyinTemplateCode(template?.scriptCode);
+      const point = douyin && item.focusPointId
+        ? input.checkedPoints.find(entry => entry.id === item.focusPointId) : undefined;
+      return {
+        douyin,
+        focusPointId: item.focusPointId,
+        matchedVoiceLines: point
+          ? relatedDouyinVoiceLines(slots.map(slot => slot.line), materials, point.relatedVoiceLines) : undefined,
+      };
+    });
+    const assignments = assignVoiceSlots(remaining, candidates);
+    items.forEach((item, index) => { item.voiceOver = assignments[index] ?? null; });
+  }
+}
+
+// ---------------------------------------------------------------------------
 // 读总览 / 读进度
 // ---------------------------------------------------------------------------
 
@@ -805,9 +859,12 @@ export function editViralDraft(db: Database.Database, projectId: string, batchId
         };
       });
     const updatedAt = new Date(Math.max(Date.now(), (Date.parse(target.updatedAt) || 0) + 1)).toISOString();
-    db.prepare(`UPDATE live_mixcut_viral_scripts SET bodyText=?,linesJson=?,updatedAt=?
-      WHERE runId=? AND copyIndex=? AND status='ready' AND deleted=0`)
-      .run(text, JSON.stringify(lines), updatedAt, run.id, target.copyIndex);
+    const copies = db.prepare(`SELECT id,notesJson FROM live_mixcut_viral_scripts
+      WHERE runId=? AND copyIndex=? AND status='ready' AND deleted=0`).all(run.id, target.copyIndex) as
+      Pick<ScriptRow, 'id' | 'notesJson'>[];
+    const update = db.prepare('UPDATE live_mixcut_viral_scripts SET bodyText=?,linesJson=?,notesJson=?,updatedAt=? WHERE id=?');
+    const linesJson = JSON.stringify(lines);
+    for (const row of copies) update.run(text, linesJson, voiceNotesAfterEdit(row.notesJson, text), updatedAt, row.id);
   }).immediate();
   return readViralDraftReview(db, projectId, batchId);
 }
@@ -996,6 +1053,8 @@ export async function startViralWriteRun(db: Database.Database, projectId: strin
     assertNoRunningRun(db, projectId, batchId);
     const carried = mode === 'append' ? readCarriedCopies(db, projectId, batchId) : [];
     const { plan, templateSnapshots } = buildPlan(platformCounts, setup, carried);
+    preallocatePlanVoiceOvers(plan, { materials: setup.materials, checkedPoints: setup.checkedPoints,
+      templateSnapshots, carried });
     return insertRun(db, projectId, batchId, { setup, platformCounts, durations, copies, model,
       providerId: input.providerId, plan, templateSnapshots, carried });
   }).immediate();
@@ -1270,6 +1329,10 @@ async function executeRun(db: Database.Database, projectId: string, batchId: str
             focusPointId: planItem.focusPointId,
             materials: materialsFor(platform),
             voLines: frozen.voLinesByPlatform?.[platform] ?? frozen.voLines ?? [],
+            // 计划项里存了预分配就只按这一句写（null = 纯配音）；旧运行没有字段则继续按冻结清单。
+            ...(Object.prototype.hasOwnProperty.call(planItem, 'voiceOver')
+              ? { voiceOverAssignment: planItem.voiceOver ?? null }
+              : {}),
             sellingPointRevision: frozen.sellingPointRevision,
             materialRevision: frozen.materialRevision,
             batchTexts: [...batchTexts],
@@ -1306,6 +1369,9 @@ async function executeRun(db: Database.Database, projectId: string, batchId: str
             charCount: result.charCount,
             targetChars: result.targetChars,
             focusPointId: planItem.focusPointId,
+            // 记下这条实际占用的口播编号，后续追加和补写据此精确扣减；纯配音记 null。
+            // 旧运行没有预分配字段，保持不写，让后面的占用按正文逐字匹配。
+            ...(planItem.voiceOver === undefined ? {} : { voiceOver: planItem.voiceOver }),
           });
           db.prepare(`UPDATE live_mixcut_viral_scripts SET status='ready',title=?,coverTitleJson=?,bodyText=?,
             linesJson=?,notesJson=?,callCount=?,errorMessage=NULL,updatedAt=?

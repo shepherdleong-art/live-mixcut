@@ -9,6 +9,7 @@
  * 确认幂等：同一写脚本运行重复确认时直接返回已有的确认记录，不再生成新导入。
  */
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import type Database from 'better-sqlite3';
 import ExcelJS from 'exceljs';
 import { BatchDomainError } from '../errors.ts';
@@ -75,8 +76,9 @@ async function buildScriptsWorkbook(planned: Array<{ row: ViralReadyScriptRow; f
  * 确认这批 AI 脚本。要求已经配镜（审脚本表存在）；未确认前第二步没有脚本输入，
  * 确认后 `readFormulaInputs().scripts` 就是这份六列脚本表。
  */
-export async function confirmViralScripts(db: Database.Database, projectId: string, batchId: string, expectedRunId?: string): Promise<ViralConfirmResult> {
-  const { runId, rows } = readViralReadyScripts(db, projectId, batchId);
+export async function confirmViralScripts(db: Database.Database, projectId: string, batchId: string, expectedRunId?: string,
+  expectedSelection?: readonly string[]): Promise<ViralConfirmResult> {
+  const { runId, rows, anchor } = readViralReadyScripts(db, projectId, batchId);
   if (expectedRunId && runId !== expectedRunId) {
     throw new BatchDomainError('conflict', '写作批次已更新，请重新打开审脚本表。');
   }
@@ -84,6 +86,9 @@ export async function confirmViralScripts(db: Database.Database, projectId: stri
     throw new BatchDomainError('invalid_input', '还没有写好的 AI 脚本，不能确认');
   }
   const prior = existingConfirmation(db, projectId, batchId);
+  if (expectedSelection && !isDeepStrictEqual(anchor?.priorityRowIds, expectedSelection)) {
+    throw new BatchDomainError('conflict', '勾选的脚本已变化，请重新生成');
+  }
   // 只对「这一次写脚本运行」幂等；后来另写的一批要重新确认。
   if (prior && prior.runId === runId) {
     return { view: readViralReviewView(db, projectId, batchId), confirmation: confirmationOf(prior), created: false };
@@ -123,10 +128,13 @@ export async function confirmViralScripts(db: Database.Database, projectId: stri
   }
   return db.transaction(() => {
     const existing = existingConfirmation(db, projectId, batchId);
+    const current = readViralReadyScripts(db, projectId, batchId);
+    if (!isDeepStrictEqual(current.anchor?.priorityRowIds, anchor?.priorityRowIds)) {
+      throw new BatchDomainError('conflict', '确认期间勾选的脚本已变化，请重新生成');
+    }
     if (existing?.runId === runId) {
       return { view: readViralReviewView(db, projectId, batchId), confirmation: confirmationOf(existing), created: false };
     }
-    const current = readViralReadyScripts(db, projectId, batchId);
     if (current.runId !== runId || viralScriptFingerprint(current.rows) !== fingerprint) {
       throw new BatchDomainError('conflict', '确认期间脚本已更新，请重新审稿');
     }
@@ -154,13 +162,19 @@ export async function confirmViralScripts(db: Database.Database, projectId: stri
 export async function prepareViralDraftGeneration(db: Database.Database, projectId: string, batchId: string, input: {
   runId: string; scriptIds: string[]; signal?: AbortSignal;
 }): Promise<{ confirmation: ViralConfirmationView; scriptNumbers: string[] }> {
-  const { runId, rows } = readViralReadyScripts(db, projectId, batchId);
+  const { runId, rows, anchor } = readViralReadyScripts(db, projectId, batchId);
   if (!runId || runId !== input.runId) throw new BatchDomainError('conflict', '写作批次已更新，请重新核对脚本');
   const ids = new Set(input.scriptIds);
   const selected = rows.filter(row => ids.has(row.id));
   if (!ids.size || selected.length !== ids.size) throw new BatchDomainError('conflict', '所选脚本已变化，请返回审脚本表重新勾选');
   let review = readViralReviewView(db, projectId, batchId);
-  if (review.canSchedule) review = await scheduleViralReview(db, projectId, batchId, { expectedRunId: runId, signal: input.signal });
+  const priorityRowIds = [...ids];
+  if (review.canSchedule || (review.state === 'scheduled'
+    && !isDeepStrictEqual(anchor?.priorityRowIds, priorityRowIds))) {
+    review = await scheduleViralReview(db, projectId, batchId, {
+      expectedRunId: runId, priorityRowIds, signal: input.signal,
+    });
+  }
   const key = (row: { copyIndex: number; ordinal: number }) => `${row.copyIndex}/${row.ordinal}`;
   const selectedKeys = new Set(selected.map(key));
   const planned = review.films.filter(film => film.status === 'planned');
@@ -171,6 +185,7 @@ export async function prepareViralDraftGeneration(db: Database.Database, project
     throw new BatchDomainError('conflict', ['有脚本缺少可用镜头，请补充素材或返回审脚本表调整勾选。', ...reasons].join('\n'));
   }
   input.signal?.throwIfAborted();
-  const result = await confirmViralScripts(db, projectId, batchId, runId);
+  const result = await confirmViralScripts(db, projectId, batchId, runId,
+    review.state === 'confirmed' ? undefined : priorityRowIds);
   return { confirmation: result.confirmation, scriptNumbers };
 }

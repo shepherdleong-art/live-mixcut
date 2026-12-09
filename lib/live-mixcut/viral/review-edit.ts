@@ -12,7 +12,7 @@
  *
  * 外部模型只认 TextJsonModel 接口，测试注入假回答，不调用真实收费模型。
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
 import { BatchDomainError } from '../errors.ts';
@@ -25,8 +25,11 @@ import {
   COPY_MAX_CALLS, ViralCopyError, copiesTooSimilar, writeViralCopy,
   type ViralCopyResult, type ViralCopySellingPoint, type ViralCopyTemplateInput,
 } from './copywriter.ts';
-import { readViralMaterialCatalog, type ViralMaterialItem } from './material-catalog.ts';
-import { isViralPlatform, isViralPlatformUsable, VIRAL_DEFAULT_DURATIONS, type ViralPlatform } from './platforms.ts';
+import type { ViralWritePlanItem } from './copy-run.ts';
+import { isViralMaterialSnapshot, readViralMaterialCatalog, type ViralMaterialItem } from './material-catalog.ts';
+import {
+  isDouyinTemplateCode, isViralPlatform, isViralPlatformUsable, VIRAL_DEFAULT_DURATIONS, type ViralPlatform,
+} from './platforms.ts';
 import { planViralBatch } from './planner.ts';
 import {
   VIRAL_TAIL_SEC,
@@ -40,12 +43,16 @@ import {
   type ViralArrangementBatch, type ViralArrangementModelIdentity, type ViralArrangementRow,
   type ViralReadyScriptRow, type ViralReviewView,
 } from './review.ts';
-import { rankViralScript } from './schedule.ts';
+import { buildDraftGroups, rankingsFromArrangements, rankViralScript } from './schedule.ts';
 import { readSellingPointsView } from './selling-points.ts';
 import {
   readUnusedViralTemplateEntries, readViralTemplateStyleCache, supplementTemplateCategory, writeViralTemplateStyleCache,
   type ViralTemplateEntryView,
 } from './templates.ts';
+import {
+  assignVoiceSlots, buildPlatformVoiceSlots, deductVoiceSlots, relatedDouyinVoiceLines, voiceNotesAfterEdit, voiceOccupationsOf,
+  type ViralVoiceCandidate, type ViralVoiceLedgerRow, type ViralVoiceSlot,
+} from './voice-quota.ts';
 
 /** 一次补写最多写几条，避免在审表上一次操作太大。 */
 export const VIRAL_SUPPLEMENT_MAX_COPIES = 5;
@@ -64,6 +71,7 @@ export interface ViralReviewEditResult {
 
 /** 07 冻结进写脚本运行的内容；这里只读，补写沿用同一份。 */
 interface FrozenWriteRun {
+  materialSnapshot?: unknown;
   points?: ViralCopySellingPoint[];
   voLines?: string[];
   /** 每个平台能用的口播台词；老数据没有时退回 voLines。 */
@@ -142,42 +150,6 @@ function voNotesOf(db: Database.Database, projectId: string, batchId: string): A
   return notes;
 }
 
-function buildDrafts(rows: readonly ViralReadyScriptRow[]): ViralScriptDraft[] {
-  const counts = new Map<number, number>();
-  for (const row of rows) counts.set(row.copyIndex, (counts.get(row.copyIndex) ?? 0) + 1);
-  const drafts = new Map<number, ViralScriptDraft>();
-  for (const row of rows) {
-    if (drafts.has(row.copyIndex)) continue;
-    drafts.set(row.copyIndex, {
-      id: `copy-${row.copyIndex}`,
-      templateName: row.templateName || null,
-      platform: row.platform as ViralPlatform,
-      copies: counts.get(row.copyIndex) ?? 1,
-      lines: row.lines,
-    });
-  }
-  return [...drafts.values()].sort((left, right) => naturalCompare(left.id, right.id));
-}
-
-/** 从已配镜的结果里还原每行的 AI 候选，重排整批时其他文案直接沿用。 */
-function rankingsFromArrangements(rows: readonly ViralReadyScriptRow[]): ViralScriptRanking[] {
-  const rankings = new Map<number, ViralScriptRanking>();
-  for (const row of rows) {
-    const film = row.arrangement?.film;
-    if (!film || rankings.has(row.copyIndex)) continue;
-    rankings.set(row.copyIndex, {
-      scriptId: `copy-${row.copyIndex}`,
-      lines: film.slots.map((slot, position) => ({ slot, lineIndex: row.lines[position]?.index ?? position }))
-        .filter(item => item.slot.kind === 'shot')
-        .map(item => ({
-          lineIndex: item.lineIndex,
-          candidates: item.slot.candidates.map(candidate => ({ code: candidate.code, score: candidate.score })),
-        })),
-    });
-  }
-  return [...rankings.values()];
-}
-
 /** 已经配出来的每行镜头写成固定位置（或手动 override）；skip 返回 true 的行留给 planner 重选。 */
 function overridesFrom(rows: readonly ViralReadyScriptRow[],
   skip: (copyIndex: number, copy: number, lineIndex: number) => boolean = () => false): ViralShotOverride[] {
@@ -194,7 +166,8 @@ function overridesFrom(rows: readonly ViralReadyScriptRow[],
   return overrides;
 }
 
-function readRunContext(db: Database.Database, projectId: string, batchId: string): RunContext {
+function readRunContext(db: Database.Database, projectId: string, batchId: string,
+  materialSource: 'current' | 'frozen' = 'current'): RunContext {
   const { runId, rows, anchor } = readViralReadyScripts(db, projectId, batchId);
   if (!runId || !rows.length) throw new BatchDomainError('invalid_input', '还没有写好的 AI 脚本，不能修改');
   const runRow = db.prepare('SELECT state,frozenJson FROM live_mixcut_viral_write_runs WHERE id=?')
@@ -207,10 +180,11 @@ function readRunContext(db: Database.Database, projectId: string, batchId: strin
     frozen,
     rows,
     anchor,
-    materials: readViralMaterialCatalog(db, projectId, batchId).items,
+    materials: materialSource === 'frozen' && isViralMaterialSnapshot(frozen.materialSnapshot)
+      ? frozen.materialSnapshot.items : readViralMaterialCatalog(db, projectId, batchId).items,
     sellingPoints: checkedSellingPointsOf(db, projectId),
     voLines,
-    drafts: buildDrafts(rows),
+    drafts: buildDraftGroups(rows).map(group => group.draft),
     rankings: rankingsFromArrangements(rows),
     voNotes: voNotesOf(db, projectId, batchId),
   };
@@ -364,8 +338,10 @@ export function editViralCopyLine(db: Database.Database, projectId: string, batc
   const now = new Date().toISOString();
   db.transaction(() => {
     for (const row of targetRows) {
-      db.prepare(`UPDATE live_mixcut_viral_scripts SET bodyText=?,linesJson=?,needsRerank=1,updatedAt=? WHERE id=?`)
-        .run(bodyText, JSON.stringify(nextLines), now, row.id);
+      const { notesJson } = db.prepare('SELECT notesJson FROM live_mixcut_viral_scripts WHERE id=?')
+        .get(row.id) as { notesJson: string };
+      db.prepare(`UPDATE live_mixcut_viral_scripts SET bodyText=?,linesJson=?,notesJson=?,needsRerank=1,updatedAt=? WHERE id=?`)
+        .run(bodyText, JSON.stringify(nextLines), voiceNotesAfterEdit(notesJson, bodyText), now, row.id);
       if (!row.arrangement) continue;
       const arrangement = row.arrangement;
       const rerankLines = [...new Set([...arrangement.rerankLines, lineIndex])].sort((left, right) => left - right);
@@ -551,7 +527,7 @@ function copiesOf(frozen: FrozenWriteRun, rows: readonly ViralReadyScriptRow[]):
 }
 
 function runCountsJson(db: Database.Database, runId: string): string {
-  const rows = db.prepare(`SELECT copyIndex,status FROM live_mixcut_viral_scripts WHERE runId=?`)
+  const rows = db.prepare(`SELECT copyIndex,status FROM live_mixcut_viral_scripts WHERE runId=? AND deleted=0`)
     .all(runId) as Array<{ copyIndex: number; status: string }>;
   const byCopy = new Map<number, string[]>();
   for (const row of rows) {
@@ -569,6 +545,19 @@ function runCountsJson(db: Database.Database, runId: string): string {
   return JSON.stringify(counts);
 }
 
+/** 同步快照也用于提交校验：写文案和配镜期间，另一窗口可能补写、重试、改稿、换镜或确认。 */
+function readSupplementState(db: Database.Database, projectId: string, batchId: string) {
+  const run = db.prepare(`SELECT r.id,r.state,r.templatePlanJson,
+    EXISTS(SELECT 1 FROM live_mixcut_viral_confirmations c WHERE c.runId=r.id) AS confirmed
+    FROM live_mixcut_viral_write_runs r WHERE r.projectId=? AND r.batchId=?
+    ORDER BY r.startedAt DESC,r.rowid DESC LIMIT 1`).get(projectId, batchId) as
+    { id: string; state: string; templatePlanJson: string; confirmed: number } | undefined;
+  const rows = db.prepare(`SELECT id,platform,copyIndex,ordinal,status,deleted,title,bodyText,linesJson,notesJson,
+    arrangementJson,updatedAt FROM live_mixcut_viral_scripts WHERE runId=? ORDER BY copyIndex,ordinal`)
+    .all(run?.id ?? '') as Array<ViralVoiceLedgerRow & { copyIndex: number; status: string; deleted: number; platform: string }>;
+  return { run, rows, fingerprint: createHash('sha256').update(JSON.stringify([run, rows])).digest('hex') };
+}
+
 /**
  * 补写几条：用这次运行没用过的模板，走 07 的写法（冻结的卖点/素材/口播/去重上下文），
  * 写完自动配镜。整批已有的文案会作为判重上下文，写出来太像就判失败。
@@ -577,6 +566,7 @@ export async function supplementViralCopies(db: Database.Database, projectId: st
   platform: ViralPlatform; count: number; model: TextJsonModel; signal?: AbortSignal;
 }): Promise<ViralReviewEditResult> {
   input.signal?.throwIfAborted();
+  const initial = readSupplementState(db, projectId, batchId);
   const view = readViralReviewView(db, projectId, batchId);
   assertScheduled(view, '补写');
   if (!view.edit) throw new BatchDomainError('conflict', '现在不能补写');
@@ -591,7 +581,7 @@ export async function supplementViralCopies(db: Database.Database, projectId: st
   if (count > VIRAL_SUPPLEMENT_MAX_COPIES) {
     throw new BatchDomainError('invalid_input', `一次最多补写 ${VIRAL_SUPPLEMENT_MAX_COPIES} 条`);
   }
-  const context = readRunContext(db, projectId, batchId);
+  const context = readRunContext(db, projectId, batchId, 'frozen');
   const used = usedViralTemplateIds(db, context.runId);
   const candidates = readUnusedViralTemplateEntries(db, used, input.platform, supplementTemplateCategory(context.frozen));
   if (candidates.length < count) {
@@ -599,7 +589,7 @@ export async function supplementViralCopies(db: Database.Database, projectId: st
       `这次运行还有 ${candidates.length} 个没用过的可用模板，不够补写 ${count} 条；请先在设置里导入模板`);
   }
   const chosen = candidates.slice(0, count);
-  const materials = readViralMaterialCatalog(db, projectId, batchId, { platform: input.platform }).items;
+  const materials = context.materials.filter(item => isViralPlatformUsable(item.platforms, input.platform));
   const points = context.frozen.points ?? [];
   const platformPoints = input.platform === '抖音' ? copyPointsForPlatform(points, materials, input.platform) : points;
   const batchTexts = context.rows.filter(row => row.ordinal === 0 && row.bodyText.trim()).map(row => row.bodyText);
@@ -617,12 +607,39 @@ export async function supplementViralCopies(db: Database.Database, projectId: st
     FROM live_mixcut_viral_scripts WHERE runId=? AND ordinal=0 AND status='ready'
     GROUP BY 1`).all(context.runId) as Array<{ id: string | null; used: number }>;
   for (const { id, used: count } of focusCounts) if (id) focusUses.set(id, count);
-  const results: Array<{ entry: ViralTemplateEntryView; result: ViralCopyResult; focusPointId?: string }> = [];
+  // 补写先扣掉当前运行未删除脚本已占用的名额；删稿后占用自动消失、名额重新可用。
+  const voiceSlots = buildPlatformVoiceSlots(materials, input.platform);
+  const activeRows = initial.rows.filter(row => !row.deleted && row.platform === input.platform);
+  // 各份次共用一篇文案，只扣一次。失败和排队中的文案仍会按原计划重试。
+  const readyCopies = new Map(activeRows.filter(row => row.status === 'ready').map(row => [row.copyIndex, row]));
+  const pending = new Set(activeRows.filter(row => row.status !== 'ready').map(row => row.copyIndex));
+  const reservations = parseJson<ViralWritePlanItem[]>(initial.run?.templatePlanJson, [])
+    .filter(item => item.platform === input.platform && pending.has(item.copyIndex))
+    .flatMap(item => item.voiceOver ? [{ code: item.voiceOver.code }] : []);
+  let remainingVoiceSlots = deductVoiceSlots(voiceSlots, [
+    ...reservations, ...voiceOccupationsOf([...readyCopies.values()], voiceSlots),
+  ]);
+  const results: Array<{
+    entry: ViralTemplateEntryView; result: ViralCopyResult; focusPointId?: string;
+    voiceOver: ViralVoiceSlot | null;
+  }> = [];
   for (const entry of chosen) {
     input.signal?.throwIfAborted();
     const template = templateInputOf(entry);
     const focusPointId = entry.platform === '抖音'
       ? assignViralCopyFocus(platformPoints, template, focusUses) : undefined;
+    const douyin = isDouyinTemplateCode(entry.scriptCode);
+    const point = douyin && focusPointId
+      ? platformPoints.find(candidate => candidate.id === focusPointId) : undefined;
+    const candidate: ViralVoiceCandidate = {
+      douyin,
+      focusPointId,
+      matchedVoiceLines: point
+        ? relatedDouyinVoiceLines(voiceSlots.map(slot => slot.line), materials, point.relatedVoiceLines) : undefined,
+    };
+    // 每条补写脚本最多领 1 个名额；用完就按纯配音写，不影响别的脚本。
+    const voiceOver = assignVoiceSlots(remainingVoiceSlots, [candidate])[0] ?? null;
+    if (voiceOver) remainingVoiceSlots = remainingVoiceSlots.filter(slot => slot.code !== voiceOver.code);
     const result = await writeViralCopy({
       template,
       platform: input.platform,
@@ -631,6 +648,7 @@ export async function supplementViralCopies(db: Database.Database, projectId: st
       focusPointId,
       materials,
       voLines: context.frozen.voLinesByPlatform?.[input.platform] ?? context.voLines,
+      voiceOverAssignment: voiceOver,
       batchTexts: [...batchTexts],
       usedTitles: [...usedTitles],
       siblingVariants: [],
@@ -646,24 +664,42 @@ export async function supplementViralCopies(db: Database.Database, projectId: st
     }
     batchTexts.push(result.bodyText);
     usedTitles.push(result.title);
-    results.push({ entry, result, focusPointId });
+    results.push({ entry, result, focusPointId, voiceOver });
   }
   const copies = copiesOf(context.frozen, context.rows);
   // 删掉的份次还占着 (runId, ordinal, copyIndex) 唯一键，编号要按整个运行取，不能只看还没删的行。
-  const maxCopyIndex = Number((db.prepare('SELECT max(copyIndex) AS value FROM live_mixcut_viral_scripts WHERE runId=?')
-    .get(context.runId) as { value: number | null }).value ?? 0);
-  const nextCopyIndex = maxCopyIndex + 1;
-  const inserted: number[] = [];
+  const nextCopyIndex = (initial.rows.at(-1)?.copyIndex ?? 0) + 1;
+  const newDrafts: ViralScriptDraft[] = results.map((item, index) => ({
+    id: `copy-${nextCopyIndex + index}`, templateName: item.entry.name, platform: input.platform,
+    copies, lines: item.result.lines,
+  }));
+  const rankings = [...context.rankings];
+  let calls = 0;
+  let cachedScripts = 0;
+  for (const draft of newDrafts) {
+    const ranked = await rankViralScript(db, projectId, {
+      draft, materials: rankableMaterials(materials, draft.platform),
+      voLines: platformVoiceLines(materials, draft.platform), model: input.model, signal: input.signal,
+    });
+    if (ranked.cached) cachedScripts += 1; else calls += 1;
+    rankings.push(ranked.ranking);
+  }
+  const plan = runPlan({ ...context, drafts: [...context.drafts, ...newDrafts] },
+    { rankings, fixedPicks: overridesFrom(context.rows) });
   const now = new Date().toISOString();
   const totalCalls = results.reduce((sum, item) => sum + item.result.callCount, 0);
-  db.transaction(() => {
+  const next = db.transaction(() => {
+    input.signal?.throwIfAborted();
+    if (readSupplementState(db, projectId, batchId).fingerprint !== initial.fingerprint) {
+      throw new BatchDomainError('conflict', '补写期间审脚本表已变化，请刷新后重试');
+    }
     results.forEach((item, index) => {
       const copyIndex = nextCopyIndex + index;
-      inserted.push(copyIndex);
       const notesJson = JSON.stringify({
         note: item.result.note, warnings: item.result.warnings, noteMissing: item.result.noteMissing,
         style: item.result.style, charCount: item.result.charCount, targetChars: item.result.targetChars,
         focusPointId: item.focusPointId,
+        voiceOver: item.voiceOver,
       });
       for (let ordinal = 0; ordinal < copies; ordinal += 1) {
         db.prepare(`INSERT INTO live_mixcut_viral_scripts
@@ -678,31 +714,10 @@ export async function supplementViralCopies(db: Database.Database, projectId: st
     });
     db.prepare('UPDATE live_mixcut_viral_write_runs SET callCount=callCount+?,countsJson=?,updatedAt=? WHERE id=?')
       .run(totalCalls, runCountsJson(db, context.runId), now, context.runId);
-  }).immediate();
-
-  // 写完自动配镜：已有成片全部固定，只给新补的几条排镜头。
-  const after = readRunContext(db, projectId, batchId);
-  const rankings = [...after.rankings];
-  let calls = 0;
-  let cachedScripts = 0;
-  for (const copyIndex of inserted) {
-    const draft = after.drafts.find(group => group.id === `copy-${copyIndex}`);
-    if (!draft) continue;
-    const ranked = await rankViralScript(db, projectId, {
-      draft,
-      materials: rankableMaterials(after.materials, draft.platform),
-      voLines: platformVoiceLines(after.materials, draft.platform),
-      model: input.model,
-      signal: input.signal,
+    return persistPlan(db, projectId, batchId, context, plan, {
+      model: modelIdentityOf(input.model), scheduledAt: now,
     });
-    if (ranked.cached) cachedScripts += 1; else calls += 1;
-    rankings.push(ranked.ranking);
-  }
-  const plan = runPlan(after, { rankings, fixedPicks: overridesFrom(after.rows) });
-  const next = persistPlan(db, projectId, batchId, after, plan, {
-    model: modelIdentityOf(input.model),
-    scheduledAt: new Date().toISOString(),
-  });
+  }).immediate();
   return {
     view: next,
     message: `已补写 ${results.length} 条（${results.map(item => item.entry.name).join('、')}），并自动配好镜头。`,

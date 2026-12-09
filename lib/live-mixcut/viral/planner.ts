@@ -6,15 +6,23 @@
  * 编号公式、每行的选择和标记，以及整批报告。
  *
  * 规矩（见 .scratch/爆文脚本配镜/spec.md 第 5、6 节）：
- * - 口播台词行放对应的口播镜头，同一句台词挑本批用得最少、平台能用的版本；
+ * - 口播台词行放对应的口播镜头；口播名额按「平台 × 素材编号」独立计数：
+ *   同一平台内一个素材编号只能用 1 次，跨平台时同编号可各用 1 次；
+ * - 口播名额用完、或本平台根本没有这句台词的口播镜头时，不再少出，
+ *   改为普通配音行继续走非口播选镜，并推一条黄标说明降级原因；
+ *   只有降级后连本平台可用非口播镜头都排不出来，才按既有非口播缺镜少出；
  * - 其他行先在前 K 个够贴的镜头里挑本批用得最少、不违反查重的；
  *   都违反就往后找（超出前 K 个）→ 用不够贴的 → 最后放宽查重；
  * - 查重只看候选会不会让共用数新超上限；同一文案的份最多共用一半；
- * - 开场镜头全批不重复，每条成片用不同的口播文件，一条成片里同一个镜头不出现两次；
+ * - 非口播开场镜头全批不重复，口播开场镜头只在同一平台内校验重复；
+ *   一条成片里同一个镜头不出现两次；
  * - 首镜在够贴且满足硬条件的候选里优先开头用途，最后一行优先结尾用途；
  *   全景展示、全景体验仍是结尾适配事实，但不能越过结尾用途偏好；
  * - 用途只是软偏好，没有匹配时沿用原 chain、放宽和兜底；
- * - 按份次轮转处理，排不满规矩的份少出并写明原因。
+ * - 按勾选顺序先处理具体份次，再按份次轮转处理其余脚本，
+ *   未勾选旧稿绝不会抢走勾选脚本的口播名额；输出再按原文案序号与份次稳定排序，
+ *   保证脚本表序号映射不受勾选顺序影响；
+ * - 排不满规矩的份少出并写明原因。
  */
 import {
   estimateSeconds, naturalCompare, platformVoiceLines, round1, usableSecondsOf, voiceLineText,
@@ -27,6 +35,7 @@ import {
   formulaPlacementTier, hasFormulaPlacement, type FormulaMaterialPlacement,
 } from '../formula/material-placement.ts';
 import { checkViralCopyLine } from './copy-check.ts';
+import { normalizeVoiceOverLine, voiceQuotaKey } from './voice-quota.ts';
 import {
   VIRAL_DEFAULT_CAP,
   VIRAL_DEFAULT_MIN_FIT_PCT,
@@ -55,14 +64,7 @@ import type {
   ViralShotUsage,
 } from './planner-types.ts';
 
-export const VIRAL_PLANNER_VERSION = 'viral-planner/3' as const;
-
-/** 口播台词比对：去掉空白、标点和符号，只比实际说了什么。 */
-const normalizeVoiceOverText = (value: string): string =>
-  String(value ?? '')
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[\s\p{P}\p{S}]/gu, '');
+export const VIRAL_PLANNER_VERSION = 'viral-planner/4' as const;
 
 /** 去重后的一组素材（同一编号可能有几份文件）。 */
 interface ShotGroup {
@@ -228,13 +230,10 @@ function buildRankings(
 }
 
 /** 口播原句和统一原声引用（或旧快照台词）按去标点的文本比。 */
-function groupHasVoiceOverLine(group: ShotGroup, phrase: string): boolean {
-  const target = normalizeVoiceOverText(phrase);
-  if (!target) return false;
-  return group.items.some(item => {
-    const line = voiceLineText(item);
-    return line !== null && normalizeVoiceOverText(line) === target;
-  });
+function voiceFilesFor(group: ShotGroup, phrase: string): ViralMaterialItem[] {
+  const target = normalizeVoiceOverLine(phrase);
+  return group.items.filter(item => item.voiceOver && target
+    && normalizeVoiceOverLine(voiceLineText(item) ?? '') === target);
 }
 
 export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
@@ -254,36 +253,53 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
   const declaredVoLines = input.voLines ?? [];
   const voNoteByLine = new Map<string, string>();
   for (const note of input.voNotes ?? []) {
-    const key = normalizeVoiceOverText(note.line);
+    const key = normalizeVoiceOverLine(note.line);
     if (key && note.text.trim()) voNoteByLine.set(key, note.text.trim());
   }
 
   /** 这一行是不是逐字写着某句口播台词；是的话返回台词原句。 */
   const resolveVoiceOverLine = (line: ViralCopyLine, voPhrases: readonly string[]): string | null => {
-    const normalizedLine = normalizeVoiceOverText(line.text);
+    const normalizedLine = normalizeVoiceOverLine(line.text);
     if (!normalizedLine) return null;
     const explicit = line.voIndex !== null && line.voIndex !== undefined ? declaredVoLines[line.voIndex] : undefined;
     if (line.isVoiceOver) {
       const contained = voPhrases
-        .filter(phrase => normalizedLine.includes(normalizeVoiceOverText(phrase)))
-        .sort((left, right) => normalizeVoiceOverText(right).length - normalizeVoiceOverText(left).length)[0];
+        .filter(phrase => normalizedLine.includes(normalizeVoiceOverLine(phrase)))
+        .sort((left, right) => normalizeVoiceOverLine(right).length - normalizeVoiceOverLine(left).length)[0];
       return contained ?? explicit ?? line.text;
     }
     // 没标口播但整行和某句台词逐字一样，也按口播处理（文案是逐字写着的）。
-    return voPhrases.find(phrase => normalizeVoiceOverText(phrase) === normalizedLine) ?? null;
+    return voPhrases.find(phrase => normalizeVoiceOverLine(phrase) === normalizedLine) ?? null;
   };
   const noteForLine = (phrase: string | null): string | null =>
-    phrase ? voNoteByLine.get(normalizeVoiceOverText(phrase)) ?? null : null;
+    phrase ? voNoteByLine.get(normalizeVoiceOverLine(phrase)) ?? null : null;
 
   const usage = new Map<string, number>();
+  /** 口播名额占用：键是「平台#素材编号」，只在同一平台内扣减，跨平台各自独立。 */
+  const voUsage = new Map<string, number>();
+  /** 非口播开场镜头全批不重复；口播开场只在同一平台内校验重复。 */
   const openings = new Set<string>();
+  const voOpenings = new Map<ViralPlatform, Set<string>>();
   const done: DoneFilm[] = [];
   const films: ViralPlannedFilm[] = [];
-  const skipped: ViralPlannerSkip[] = [];
+  const skippedEntries: Array<{ scriptIndex: number; copy: number; skip: ViralPlannerSkip }> = [];
 
   const usageOf = (code: string): number => usage.get(code) ?? 0;
   const markUsed = (code: string): void => {
     usage.set(code, usageOf(code) + 1);
+  };
+  const voUsageOf = (platform: ViralPlatform, code: string): number => voUsage.get(voiceQuotaKey(platform, code)) ?? 0;
+  const markVoUsed = (platform: ViralPlatform, code: string): void => {
+    const key = voiceQuotaKey(platform, code);
+    voUsage.set(key, (voUsage.get(key) ?? 0) + 1);
+  };
+  const voOpeningsOf = (platform: ViralPlatform): Set<string> => {
+    let set = voOpenings.get(platform);
+    if (!set) {
+      set = new Set<string>();
+      voOpenings.set(platform, set);
+    }
+    return set;
   };
 
   const copyFlagsFor = (line: ViralCopyLine, voNote: string | null): ViralPlannerFlag[] => {
@@ -299,26 +315,46 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
   const scriptCount = input.scripts.length;
   const maxCopies = Math.max(0, ...input.scripts.map(item => Math.max(0, Math.floor(item.copies))));
 
-  for (let copy = 1; copy <= maxCopies; copy += 1) {
-    for (let scriptIndex = 0; scriptIndex < input.scripts.length; scriptIndex += 1) {
-      const scriptItem = input.scripts[scriptIndex]!;
-      if (Math.max(0, Math.floor(scriptItem.copies)) < copy) continue;
-      const plannedFilm = planOneFilm(scriptItem, scriptIndex, copy);
-      if (plannedFilm && 'film' in plannedFilm) {
-        films.push(plannedFilm.film);
-        done.push({ scriptId: plannedFilm.film.scriptId, nonVo: plannedFilm.nonVo });
-        for (const slot of plannedFilm.film.slots) markUsed(slot.code);
-        openings.add(plannedFilm.film.slots[0]!.code);
-      } else if (plannedFilm) {
-        skipped.push({ scriptId: scriptItem.id, copy, ...plannedFilm });
+  const priority = new Map(input.priorityFilmIds?.map((id, index) => [id, index]));
+  const processOrder: Array<{ scriptIndex: number; copy: number; priority: number }> = [];
+  for (let index = 0; index < maxCopies; index += 1) {
+    input.scripts.forEach((script, scriptIndex) => {
+      if (index >= Math.floor(script.copies)) return;
+      const copy = script.copyNumbers?.[index] ?? index + 1;
+      processOrder.push({
+        scriptIndex, copy, priority: priority.get(`${script.id}-${copy}`) ?? priority.size,
+      });
+    });
+  }
+  // 稳定排序保留未勾选份次原有的轮转顺序。
+  processOrder.sort((left, right) => left.priority - right.priority);
+
+  for (const { scriptIndex, copy } of processOrder) {
+    const scriptItem = input.scripts[scriptIndex]!;
+    const plannedFilm = planOneFilm(scriptItem, scriptIndex, copy);
+    if (plannedFilm && 'film' in plannedFilm) {
+      films.push(plannedFilm.film);
+      done.push({ scriptId: plannedFilm.film.scriptId, nonVo: plannedFilm.nonVo });
+      const opening = plannedFilm.film.slots[0]!;
+      for (const slot of plannedFilm.film.slots) {
+        markUsed(slot.code);
+        if (slot.kind === 'vo') markVoUsed(plannedFilm.film.platform, slot.code);
       }
+      if (opening.kind === 'vo') voOpeningsOf(plannedFilm.film.platform).add(opening.code);
+      else openings.add(opening.code);
+    } else if (plannedFilm) {
+      skippedEntries.push({ scriptIndex, copy, skip: { scriptId: scriptItem.id, copy, ...plannedFilm } });
     }
   }
+
+  // 输出顺序只看原文案序号和份次，和勾选优先级无关。
+  films.sort((left, right) => left.scriptIndex - right.scriptIndex || left.copy - right.copy);
+  skippedEntries.sort((left, right) => left.scriptIndex - right.scriptIndex || left.copy - right.copy);
 
   return {
     options,
     films,
-    skipped,
+    skipped: skippedEntries.map(entry => entry.skip),
     report: buildReport(films, options, usage, groupList.filter(group => !group.isVo), scriptCount),
   };
 
@@ -338,7 +374,27 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
     const shortCodes = new Set(platformItems.filter(item => item.usableInUs !== null && item.usableOutUs !== null
       && item.usableOutUs - item.usableInUs < PREFERRED_MIN_SHOT_US).map(item => item.logicalCode));
     const lineVoPhrases = lines.map(line => resolveVoiceOverLine(line, platformPhrases));
-    const nonVoCount = lineVoPhrases.filter(phrase => phrase === null).length;
+    // 先确定实际能用的口播镜头，降级的行也计入本片非口播共用上限。
+    const reservedVo = new Set<string>();
+    const voicePicks = lineVoPhrases.map((phrase, index) => {
+      if (!phrase) return null;
+      const key = `${scriptItem.id}#${copy}#${lines[index]!.index}`;
+      const override = overridesByKey.get(key);
+      const fixed = fixedPicksByKey.get(key);
+      const versions = groupList.filter(group => group.isVo
+        && voiceFilesFor(group, phrase).some(item => itemPlatformOk(item, scriptItem.platform)));
+      const specified = (pick: ViralShotOverride | undefined) => {
+        const group = pick && groups.get(pick.code);
+        return group && group.isVo && voiceFilesFor(group, phrase).length ? group : undefined;
+      };
+      const manualGroup = specified(override);
+      const fixedGroup = specified(fixed);
+      const group = manualGroup ?? fixedGroup ?? versions.find(candidate =>
+        !reservedVo.has(candidate.code) && !voUsageOf(scriptItem.platform, candidate.code));
+      if (group) reservedVo.add(group.code);
+      return { group, versions, manualGroup, fixedGroup };
+    });
+    const nonVoCount = voicePicks.filter(pick => !pick?.group).length;
     // 同一文案的几份最多共用一半非口播镜头；1 行的文案就是 0，两份不能共用。
     const sameLimit = Math.floor(nonVoCount / 2);
     const draftCodes = new Set<string>();
@@ -356,7 +412,10 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
         return shared + 1 <= limit;
       });
 
-    /** 一条成片里同一个镜头不出现两次；口播行还要求这个文件全批没用过。 */
+    /**
+     * 一条成片里同一个镜头不出现两次；开场还不能和本批已用过的非口播开场重复。
+     * 口播开场按「平台 × 素材编号」在口播选镜里校验，不进这个集合。
+     */
     const hardOk = (code: string, isFirstLine: boolean): boolean =>
       !draftCodes.has(code) && (!isFirstLine || !openings.has(code));
 
@@ -469,124 +528,66 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
       const copyFlags = copyFlagsFor(line, noteForLine(voPhrase));
 
       if (voPhrase) {
-        // 口播台词行：放对应的口播镜头。
-        let group: ShotGroup | null = null;
-        if (override) {
-          const overridden = groups.get(override.code);
-          if (overridden && overridden.isVo && groupHasVoiceOverLine(overridden, voPhrase)) {
-            group = overridden;
-            placementFlags.push({ level: 'gray', kind: 'manual', text: '手动指定' });
-            if (draftCodes.has(overridden.code)) {
-              placementFlags.push({ level: 'red', kind: 'rule', text: '手动指定的口播镜头在这条成片里已经用过' });
-            }
-            if (usageOf(overridden.code) > 0) {
-              placementFlags.push({ level: 'red', kind: 'dup', text: '手动指定的口播文件已经被别的成片用过，没法保证每条成片用不同的口播文件' });
-            }
-            if (!groupPlatformOk(overridden, scriptItem.platform)) {
-              placementFlags.push({
-                level: 'red',
-                kind: 'platform',
-                text: `手动指定的口播镜头只标了「${Array.from(new Set(overridden.items.flatMap(item => item.platforms))).join('、')}」，不能用在${scriptItem.platform}`,
-              });
-            }
-            if (isFirstLine && openings.has(overridden.code)) {
-              placementFlags.push({ level: 'red', kind: 'dup', text: '手动指定的开场镜头和别的成片重复' });
-            }
-          } else {
-            placementFlags.push({ level: 'red', kind: 'rule', text: '手动指定的镜头对不上这句口播台词，改用自动选择' });
-          }
-        }
-        if (!group && fixedPick) {
-          // 固定位置：照用原镜头，不给「手动指定」灰标；真违反规矩时照常标红。
-          const fixedGroup = groups.get(fixedPick.code);
-          if (fixedGroup && fixedGroup.isVo && groupHasVoiceOverLine(fixedGroup, voPhrase)) {
-            group = fixedGroup;
-            if (draftCodes.has(fixedGroup.code)) {
-              placementFlags.push({ level: 'red', kind: 'rule', text: '固定的口播镜头在这条成片里已经用过' });
-            }
-            if (usageOf(fixedGroup.code) > 0) {
-              placementFlags.push({ level: 'red', kind: 'dup', text: '固定的口播文件已经被别的成片用过，没法保证每条成片用不同的口播文件' });
-            }
-            if (!groupPlatformOk(fixedGroup, scriptItem.platform)) {
-              placementFlags.push({
-                level: 'red',
-                kind: 'platform',
-                text: `固定的口播镜头只标了「${Array.from(new Set(fixedGroup.items.flatMap(item => item.platforms))).join('、')}」，不能用在${scriptItem.platform}`,
-              });
-            }
-            if (isFirstLine && openings.has(fixedGroup.code)) {
-              placementFlags.push({ level: 'red', kind: 'dup', text: '固定的开场镜头和别的成片重复' });
-            }
-          }
+        const { group, versions, manualGroup, fixedGroup } = voicePicks[index]!;
+        if (override && !manualGroup && (group || groups.get(override.code)?.isVo)) {
+          placementFlags.push({ level: 'red', kind: 'rule', text: '手动指定的镜头对不上这句口播台词，改用自动选择' });
         }
         if (!group) {
-          const phraseKey = normalizeVoiceOverText(voPhrase);
-          const versions = groupList
-            .filter(
-              candidate =>
-                candidate.isVo &&
-                candidate.items.some(item => {
-                  const line = voiceLineText(item);
-                  return line !== null && normalizeVoiceOverText(line) === phraseKey;
-                }) &&
-                groupPlatformOk(candidate, scriptItem.platform) &&
-                !draftCodes.has(candidate.code) &&
-                usageOf(candidate.code) === 0,
-            )
-            .sort((left, right) => naturalCompare(left.code, right.code));
-          group = versions[0] ?? null;
-          if (!group) {
-            const anySameLine = groupList.some(
-              candidate =>
-                candidate.isVo &&
-                candidate.items.some(item => {
-                  const line = voiceLineText(item);
-                  return line !== null && normalizeVoiceOverText(line) === phraseKey;
-                }) &&
-                groupPlatformOk(candidate, scriptItem.platform),
-            );
-            skip = {
-              lineIndex: index,
-              reason: anySameLine
-                ? `第 ${index + 1} 行是口播台词「${voPhrase}」：这个平台的口播文件都用过了，没法保证每条成片用不同的口播文件`
-                : `第 ${index + 1} 行是口播台词「${voPhrase}」：这个平台没有能用的口播文件`,
-            };
-            break;
+          placementFlags.push({
+            level: 'yellow', kind: 'rule',
+            text: versions.length
+              ? `第 ${index + 1} 行口播台词「${voPhrase}」：这个平台的口播名额已用完，已改为普通配音与非口播镜头`
+              : `第 ${index + 1} 行口播台词「${voPhrase}」：这个平台没有能用的口播镜头，已改为普通配音与非口播镜头`,
+          });
+        } else {
+          const files = voiceFilesFor(group, voPhrase);
+          if (manualGroup || fixedGroup) {
+            const label = manualGroup ? '手动指定的' : '固定的';
+            if (manualGroup) placementFlags.push({ level: 'gray', kind: 'manual', text: '手动指定' });
+            if (draftCodes.has(group.code)) {
+              placementFlags.push({ level: 'red', kind: 'rule', text: `${label}口播镜头在这条成片里已经用过` });
+            }
+            if (voUsageOf(scriptItem.platform, group.code)) {
+              placementFlags.push({ level: 'red', kind: 'dup', text: `${label}口播镜头已经被这个平台的别的成片用过` });
+            }
+            if (!versions.includes(group)) {
+              placementFlags.push({ level: 'red', kind: 'platform',
+                text: `${label}口播镜头只标了「${[...new Set(files.flatMap(item => item.platforms))].join('、')}」，不能用在${scriptItem.platform}` });
+            }
+            if (isFirstLine && voOpeningsOf(scriptItem.platform).has(group.code)) {
+              placementFlags.push({ level: 'red', kind: 'dup', text: `${label}开场镜头和这个平台的别的成片重复` });
+            }
           }
+          const material = representativeOf({ ...group, items: files }, scriptItem.platform);
+          const candidates: ViralCandidate[] = versions
+            .slice(0, 10)
+            .map((candidate, candidateIndex) => ({
+              code: candidate.code,
+              score: 0,
+              rank: candidateIndex + 1,
+              group: candidate.items[0]?.group ?? '',
+              wide: candidate.wide,
+              wideExperience: candidate.wideExperience,
+            }));
+          slots.push({
+            index,
+            text: line.text,
+            paragraph: line.paragraph,
+            sellingPointIds: line.sellingPointIds,
+            kind: 'vo',
+            group,
+            material,
+            score: null,
+            rank: null,
+            pick: manualGroup ? 'manual' : fixedGroup ? 'fixed' : 'vo',
+            estimatedSeconds: estimateSeconds(voPhrase),
+            usableSeconds: usableSecondsOf(material),
+            candidates,
+            flags: [...copyFlags, ...placementFlags],
+          });
+          draftCodes.add(group.code);
+          continue;
         }
-        const material = representativeOf(group, scriptItem.platform);
-        const candidates: ViralCandidate[] = groupList
-          .filter(candidate => candidate.isVo && groupHasVoiceOverLine(candidate, voPhrase) && groupPlatformOk(candidate, scriptItem.platform))
-          .sort((left, right) => naturalCompare(left.code, right.code))
-          .slice(0, 10)
-          .map((candidate, candidateIndex) => ({
-            code: candidate.code,
-            score: 0,
-            rank: candidateIndex + 1,
-            group: candidate.items[0]?.group ?? '',
-            wide: candidate.wide,
-            wideExperience: candidate.wideExperience,
-          }));
-        slots.push({
-          index,
-          text: line.text,
-          paragraph: line.paragraph,
-          sellingPointIds: line.sellingPointIds,
-          kind: 'vo',
-          group,
-          material,
-          score: null,
-          rank: null,
-          pick: override && group === groups.get(override.code)
-            ? 'manual'
-            : fixedPick && group === groups.get(fixedPick.code) ? 'fixed' : 'vo',
-          estimatedSeconds: estimateSeconds(voPhrase),
-          usableSeconds: usableSecondsOf(material),
-          candidates,
-          flags: [...copyFlags, ...placementFlags],
-        });
-        draftCodes.add(group.code);
-        continue;
       }
 
       // 非口播行：先看 AI 排序里平台能用的候选。

@@ -32,6 +32,7 @@ import type {
   ViralScriptDraft,
   ViralScriptRanking,
   ViralSellingPoint,
+  ViralShotOverride,
 } from './planner-types.ts';
 import {
   readImportedBaseline,
@@ -41,6 +42,7 @@ import {
   VIRAL_ARRANGEMENT_VERSION,
   type ViralArrangementBatch,
   type ViralArrangementRow,
+  type ViralReadyScriptRow,
   type ViralReviewView,
 } from './review.ts';
 import { readSellingPointsView } from './selling-points.ts';
@@ -297,7 +299,26 @@ export async function rankViralScript(db: Database.Database, projectId: string, 
 }
 
 /** 把同一文案的几行合一份 draft：文案相同、份次不同。 */
-function buildDraftGroups(rows: ReturnType<typeof readViralReadyScripts>['rows']): DraftGroup[] {
+/** 从已配镜的结果里还原每行的 AI 候选，重排整批时其他文案直接沿用。 */
+export function rankingsFromArrangements(rows: readonly ViralReadyScriptRow[]): ViralScriptRanking[] {
+  const rankings = new Map<number, ViralScriptRanking>();
+  for (const row of rows) {
+    const film = row.arrangement?.film;
+    if (!film || rankings.has(row.copyIndex)) continue;
+    rankings.set(row.copyIndex, {
+      scriptId: `copy-${row.copyIndex}`,
+      lines: film.slots.map((slot, position) => ({ slot, lineIndex: row.lines[position]?.index ?? position }))
+        .filter(item => item.slot.kind === 'shot')
+        .map(item => ({
+          lineIndex: item.lineIndex,
+          candidates: item.slot.candidates.map(candidate => ({ code: candidate.code, score: candidate.score })),
+        })),
+    });
+  }
+  return [...rankings.values()];
+}
+
+export function buildDraftGroups(rows: ViralReadyScriptRow[]): DraftGroup[] {
   const groups = new Map<number, typeof rows>();
   for (const row of rows) {
     const list = groups.get(row.copyIndex) ?? [];
@@ -314,6 +335,7 @@ function buildDraftGroups(rows: ReturnType<typeof readViralReadyScripts>['rows']
           templateName: first.templateName || null,
           platform: first.platform as ViralPlatform,
           copies: groupRows.length,
+          copyNumbers: groupRows.map(row => row.ordinal + 1),
           lines: first.lines,
         },
         rows: groupRows,
@@ -387,10 +409,12 @@ export async function scheduleViralReview(db: Database.Database, projectId: stri
   /** 直接生成成片时用既有本机取镜规则，旧配镜 API 仍可传模型排序。 */
   model?: TextJsonModel;
   expectedRunId?: string;
+  /** 审脚本表里勾选的具体份次，按勾选顺序。 */
+  priorityRowIds?: readonly string[];
   signal?: AbortSignal;
 }): Promise<ViralScheduleResult> {
   input.signal?.throwIfAborted();
-  const { runId, rows } = readViralReadyScripts(db, projectId, batchId);
+  const { runId, rows, anchor } = readViralReadyScripts(db, projectId, batchId);
   if (input.expectedRunId && runId !== input.expectedRunId) {
     throw new BatchDomainError('conflict', '写作批次已更新，请重新打开审脚本表。');
   }
@@ -442,7 +466,9 @@ export async function scheduleViralReview(db: Database.Database, projectId: stri
     }
   }
   const drafts = buildDraftGroups(rows);
-  const rankings: ViralScriptRanking[] = [];
+  const fingerprint = viralScriptFingerprint(rows);
+  const reuseArrangement = !input.model && !!input.priorityRowIds && anchor?.scriptFingerprint === fingerprint;
+  const rankings = reuseArrangement ? rankingsFromArrangements(rows) : [];
   let calls = 0;
   let cachedScripts = 0;
   for (const group of drafts) {
@@ -490,6 +516,20 @@ export async function scheduleViralReview(db: Database.Database, projectId: stri
     }
   } catch { /* 对照只是提示，不阻断配镜 */ }
 
+  const filmIdByRow = new Map<string, string>();
+  const overrides: ViralShotOverride[] = [];
+  for (const { draft, rows: copies } of drafts) {
+    copies.forEach(row => {
+      const copy = row.ordinal + 1;
+      filmIdByRow.set(row.id, `${draft.id}-${copy}`);
+      if (!reuseArrangement) return;
+      row.arrangement?.film?.slots.forEach((slot, position) => {
+        if (slot.pick === 'manual') overrides.push({
+          scriptId: draft.id, copy, lineIndex: row.lines[position]?.index ?? position, code: slot.code,
+        });
+      });
+    });
+  }
   const plannerInput: ViralPlannerInput = {
     scripts: drafts.map(group => group.draft),
     materials,
@@ -497,12 +537,14 @@ export async function scheduleViralReview(db: Database.Database, projectId: stri
     sellingPoints,
     voLines,
     voNotes,
+    priorityFilmIds: input.priorityRowIds?.map(id => filmIdByRow.get(id)!),
+    overrides,
+    options: reuseArrangement ? anchor?.options : undefined,
   };
   const result = planViralBatch(plannerInput);
   const importedBaseline = readImportedBaseline(db, projectId, batchId);
   const scheduledAt = new Date().toISOString();
-  const model = input.model ? modelIdentityOf(input.model) : null;
-  const fingerprint = viralScriptFingerprint(rows);
+  const model = input.model ? modelIdentityOf(input.model) : reuseArrangement ? anchor?.model ?? null : null;
 
   const arrangementOf = (film: ViralPlannedFilm | null, skip: ViralPlannerSkip | null,
     group: DraftGroup, rowIndex: number, batch?: ViralArrangementBatch): string => {
@@ -523,6 +565,9 @@ export async function scheduleViralReview(db: Database.Database, projectId: stri
   };
 
   db.transaction(() => {
+    if (db.prepare('SELECT 1 FROM live_mixcut_viral_confirmations WHERE runId=?').get(runId)) {
+      throw new BatchDomainError('conflict', '这批脚本已确认，请刷新后查看配镜。');
+    }
     const current = readViralReadyScripts(db, projectId, batchId);
     if (current.runId !== runId || viralScriptFingerprint(current.rows) !== fingerprint) {
       throw new BatchDomainError('conflict', '配镜期间脚本已更新，请重新审稿。');
@@ -530,7 +575,7 @@ export async function scheduleViralReview(db: Database.Database, projectId: stri
     for (let draftIndex = 0; draftIndex < drafts.length; draftIndex += 1) {
       const group = drafts[draftIndex]!;
       for (let rowIndex = 0; rowIndex < group.rows.length; rowIndex += 1) {
-        const copy = rowIndex + 1;
+        const copy = group.rows[rowIndex]!.ordinal + 1;
         const film = result.films.find(item => item.scriptId === group.draft.id && item.copy === copy) ?? null;
         const skip = film
           ? null
@@ -539,6 +584,7 @@ export async function scheduleViralReview(db: Database.Database, projectId: stri
         const isAnchor = draftIndex === 0 && rowIndex === 0;
         const batch: ViralArrangementBatch | undefined = isAnchor ? {
           runId,
+          priorityRowIds: input.priorityRowIds,
           model,
           scheduledAt,
           scriptFingerprint: fingerprint,

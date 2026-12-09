@@ -3,8 +3,9 @@ import {
   COPY_MAX_CALLS, COPY_CHARS_PER_SECOND, targetCharsForDuration, charBoundsForTarget, cnLength,
   splitCopiesIntoLines, findResidualRuns, copiesTooSimilar, endingMissing, ctaLineSatisfied, linesEndingMissing,
   writeViralCopy, ViralCopyError, mapParagraphLabel, VIRAL_COPY_PROMPT_VERSION,
-  type ViralCopyInput, type ViralCopyDeps, type ViralCopyTemplateInput,
+  type ViralCopyInput, type ViralCopyDeps, type ViralCopySellingPoint, type ViralCopyTemplateInput,
 } from '../lib/live-mixcut/viral/copywriter.ts';
+import type { ViralMaterialItem } from '../lib/live-mixcut/viral/material-catalog.ts';
 
 /**
  * 07 写文案：按爆文模板改写。
@@ -465,6 +466,505 @@ assert.equal(endingMissing([{ label: '总结', text: '喜欢就点下方链接�
   assert.deepEqual(result.whitelistPointIds, ['sp1', 'sp2', 'sp3']);
   assert.equal(calls.filter(call => call.kind === 'point_filter').length, 1);
   assert(result.warnings.some(item => item.code === 'filter_degraded' && item.level === 'yellow'));
+}
+
+// 14. 显式预分配口播：提示词带素材文件夹与位置提示，只要求逐字保留这一句。
+{
+  const MATERIALS_WITH_SLOTS = [
+    MATERIALS[0],
+    { ...MATERIALS[1], folders: ['speech_opening' as const] },
+    { ...MATERIALS[1], assetId: 'asset-other-code', logicalCode: 'VO3', folders: ['promo_ending' as const] },
+    { ...MATERIALS[1], assetId: 'asset-other-line', voLine: VO_LINE_2 },
+    {
+      ...MATERIALS[1],
+      assetId: 'asset-vo2', contentFingerprint: 'fp-vo2', logicalCode: 'VO2',
+      fileName: 'VO2_通用口播话术_口播-真人_全平台_单人出镜.mp4',
+      voLine: VO_LINE_2, speechText: '预算想买真皮沙发的机会来了', folders: ['promo_ending' as const],
+    },
+  ];
+  const assignment = {
+    code: 'VO1', line: VO_LINE_1, placement: 'opening' as const, folders: ['speech_opening' as const],
+  };
+  const { model, calls } = makeModel(happyHandlers());
+  const result = await writeViralCopy(baseInput({
+    materials: MATERIALS_WITH_SLOTS,
+    voiceOverAssignment: assignment,
+  }), makeDeps(model, { retryDelaysMs: [] }));
+
+  const prompt = JSON.parse(calls.find(call => call.kind === 'draft')!.userPrompt) as {
+    hardRules: string[];
+    voiceOverLines: Array<{ logicalCode: string; folders: string[]; placement: string; placementLabel: string }>;
+    voiceOverReference: Array<{ logicalCode: string; folders: string[]; placementLabel: string }>;
+    voiceOverAssignment?: { line: string; placementLabel: string };
+  };
+  assert.deepEqual(prompt.voiceOverLines.map(item => [item.logicalCode, item.placement, item.placementLabel, item.folders]),
+    [['VO1', 'opening', '适合开头', ['speech_opening']]], '只列这一句，并带素材文件夹与位置提示');
+  assert.deepEqual(prompt.voiceOverReference.map(item => [item.logicalCode, item.placementLabel, item.folders]),
+    [['VO1', '适合开头', ['speech_opening']]], '原声参考按分配的编号和台词筛选');
+  assert.equal(prompt.voiceOverAssignment?.line, VO_LINE_1);
+  assert.equal(prompt.voiceOverAssignment?.placementLabel, '适合开头');
+  const hardRules = prompt.hardRules.join('\n');
+  assert(hardRules.includes(VO_LINE_1), '必填口播就是这一句');
+  assert(!hardRules.includes(VO_LINE_2), '不再把本平台其他口播台词列为必填');
+  assert.equal(result.callCount, 1);
+  assert(result.bodyText.includes(VO_LINE_1));
+}
+
+// 15. 拿到预分配但首稿漏写：把这一句补回来，只用一次局部修补。
+{
+  const assignment = {
+    code: 'VO1', line: VO_LINE_1, placement: 'any' as const, folders: ['speech_opening' as const],
+  };
+  const withoutAssigned = {
+    ...GOOD_DRAFT,
+    segments: [{ label: '钩子', text: VO_LINE_2, refs: [] }, ...GOOD_DRAFT.segments.slice(1)],
+  };
+  const repaired = { ...GOOD_DRAFT, segments: [
+    { ...GOOD_DRAFT.segments[0]!, text: `她说，${VO_LINE_1}` }, ...GOOD_DRAFT.segments.slice(1),
+  ] };
+  const { model, calls } = makeModel(happyHandlers({ draft: () => withoutAssigned, repair: () => repaired }));
+  const result = await writeViralCopy(baseInput({
+    voiceOverAssignment: assignment,
+    materials: [MATERIALS[0], { ...MATERIALS[1], folders: ['speech_opening' as const] }],
+  }), makeDeps(model, { retryDelaysMs: [] }));
+
+  assert.deepEqual(calls.filter(call => call.kind === 'repair').length, 1, '漏写预分配口播走既有的单次修补');
+  const repairPrompt = JSON.parse(calls.find(call => call.kind === 'repair')!.userPrompt) as {
+    issues: Array<{ code: string; requiredVoiceLines?: string[] }>;
+  };
+  assert.deepEqual(repairPrompt.issues.map(issue => issue.code), ['vo_missing', 'vo_unauthorized']);
+  assert.deepEqual(repairPrompt.issues[0].requiredVoiceLines, [VO_LINE_1], '修补只要求补这一句');
+  assert.deepEqual(result.lines.slice(0, 2).map(item => [item.text, item.isVoiceOver]),
+    [['她说，', false], [VO_LINE_1, true]]);
+  assert(!result.bodyText.includes(VO_LINE_2), '首稿里的其他口播台词被换掉了');
+}
+
+// 16. 显式无口播名额（纯配音）：不列必填口播、不触发漏口播、不调用修补。
+{
+  const PURE_DRAFT = {
+    ...GOOD_DRAFT,
+    segments: [
+      { label: '钩子', text: '客厅不大也能放下一张真皮沙发。', refs: [] },
+      GOOD_DRAFT.segments[1],
+      GOOD_DRAFT.segments[2],
+      GOOD_DRAFT.segments[3],
+    ],
+  };
+  const { model, calls } = makeModel(happyHandlers({ draft: () => PURE_DRAFT }));
+  const result = await writeViralCopy(baseInput({
+    voiceOverAssignment: null,
+    materials: [MATERIALS[0], { ...MATERIALS[1], folders: ['speech_opening' as const] }],
+  }), makeDeps(model, { retryDelaysMs: [] }));
+
+  assert.deepEqual(calls.map(call => call.kind), ['point_filter', 'template_analysis', 'draft'],
+    '纯配音模式不会因为漏口播再调用模型');
+  const prompt = JSON.parse(calls.find(call => call.kind === 'draft')!.userPrompt) as {
+    hardRules: string[];
+    rules: string[];
+    voiceOverLines: unknown[];
+    voiceOverReference: unknown[];
+  };
+  assert.deepEqual(prompt.voiceOverLines, [], '纯配音不列必填口播清单');
+  assert.deepEqual(prompt.voiceOverReference, [], '纯配音不列原声参考');
+  assert(!prompt.hardRules.join('\n').includes('必填口播台词'), '纯配音不再有必填口播硬要求');
+  assert(prompt.rules.some(rule => rule.includes('纯配音')), '提示词明确要求整篇配音');
+  assert.equal(result.callCount, 1);
+  assert(!result.bodyText.includes(VO_LINE_1));
+  assert(!result.bodyText.includes(VO_LINE_2));
+}
+
+// 17. 纯配音模式偷用本平台其他口播台词：拦下并给一次修补，仍不改则判这条失败。
+{
+  const PURE_DRAFT = {
+    ...GOOD_DRAFT,
+    segments: [
+      { label: '钩子', text: VO_LINE_2, refs: [] },
+      GOOD_DRAFT.segments[1],
+      GOOD_DRAFT.segments[2],
+      GOOD_DRAFT.segments[3],
+    ],
+  };
+  const { model, calls } = makeModel(happyHandlers({ draft: () => PURE_DRAFT, repair: () => PURE_DRAFT }));
+  const error = await expectCopyError(writeViralCopy(baseInput({
+    voiceOverAssignment: null,
+    materials: [MATERIALS[0], { ...MATERIALS[1], folders: ['speech_opening' as const] }],
+  }), makeDeps(model, { retryDelaysMs: [] })), 'vo_unauthorized', '纯配音不得偷用其他口播台词');
+  assert.equal(calls.filter(call => call.kind === 'repair').length, 1, '先给模型一次修补机会');
+  assert(error.message.includes('口播'));
+}
+
+// 18. 未传预分配字段：保持按传入口播台词清单要求的兼容行为。
+{
+  const noVoiceDraft = {
+    ...GOOD_DRAFT,
+    segments: [
+      { label: '钩子', text: '客厅不大也能放下一张真皮沙发。', refs: [] },
+      GOOD_DRAFT.segments[1],
+      GOOD_DRAFT.segments[2],
+      GOOD_DRAFT.segments[3],
+    ],
+  };
+  const { model, calls } = makeModel(happyHandlers({ draft: () => noVoiceDraft, repair: () => noVoiceDraft }));
+  await expectCopyError(writeViralCopy(baseInput(), makeDeps(model, { retryDelaysMs: [] })),
+    'vo_missing', '旧调用方式仍然要求逐字写进一句本平台口播台词');
+  assert.equal(calls.filter(call => call.kind === 'repair').length, 1);
+}
+
+// ---------------------------------------------------------------------------
+// 抖音专用模板夹具：三段结构，口播镜头按素材文件夹归到开头/结尾。
+// ---------------------------------------------------------------------------
+
+const DJ_BEATS = ['动作开场', '翻底展示', '逼单'];
+const DJ_OPENING_LINE = '开头先说一句，你家客厅到底多大。';
+const DJ_ENDING_LINE = '喜欢就点下方链接，别等涨价。';
+
+function djVoiceMaterial(code: string, line: string,
+  folders: NonNullable<ViralMaterialItem['folders']>): ViralMaterialItem {
+  return {
+    assetId: `asset-${code}`, contentFingerprint: `fp-${code}`, logicalCode: code, category: 'VO',
+    group: '口播-真人', platforms: [], fileName: `${code}.mp4`, description: '',
+    sellingPoints: [], actions: [], usableInUs: 0, usableOutUs: 3_000_000,
+    voiceOver: true, voLine: line, speechText: line.replace(/[，。！？、]/g, ''), folders, missing: [],
+  };
+}
+
+const DJ_MATERIALS: ViralMaterialItem[] = [
+  MATERIALS[0],
+  djVoiceMaterial('VOA', DJ_OPENING_LINE, ['speech_opening']),
+  djVoiceMaterial('VOB', DJ_ENDING_LINE, ['promo_ending']),
+];
+
+function djPoint(relatedLine: string): ViralCopySellingPoint {
+  return {
+    id: 'dj1', title: '实木框架', factText: '框架质保 20 年', detail: '翻过来能看实木框架',
+    limits: [], hasFootage: true, relatedVoiceLines: [relatedLine],
+  };
+}
+
+function djInput(overrides: Partial<ViralCopyInput> = {}): ViralCopyInput {
+  return baseInput({
+    platform: '抖音',
+    template: { ...TEMPLATE, scriptCode: 'DJ381', structureSummary: '',
+      refText: '标题：看看框架 正文：仔细观察沙发背后的框架，再把产品翻转，大家靠近看看结构。' },
+    materials: DJ_MATERIALS,
+    voLines: [DJ_OPENING_LINE, DJ_ENDING_LINE],
+    sellingPoints: [djPoint(DJ_OPENING_LINE)],
+    focusPointId: 'dj1',
+    ...overrides,
+  });
+}
+
+function djHandlers(draft: unknown): Partial<Record<PromptKind, Handler>> {
+  return happyHandlers({
+    template_analysis: () => ({ 钩子套路: '转动沙发制造悬念', 结构走向: DJ_BEATS }),
+    draft: () => draft,
+  });
+}
+
+/** 抖音三段稿：label 按拆解出的结构填，卖点 refs 填在第 2 段。 */
+function DJ_DRAFT_SEGMENTS(texts: readonly string[]) {
+  return texts.map((text, index) => ({ label: DJ_BEATS[index]!, text, refs: index === 1 ? [1] : [] }));
+}
+
+// 19. 抖音：开头类口播直接放第 1 段合格（旧逻辑一律禁止首段口播）。
+{
+  const openingDraft = { ...GOOD_DRAFT, segments: DJ_DRAFT_SEGMENTS([DJ_OPENING_LINE, '翻过来能看实木框架，框架质保二十年，挑沙发这地方可以多看一眼。', '对比框架，点下方看看。']) };
+  const { model, calls } = makeModel(djHandlers(openingDraft));
+  const result = await writeViralCopy(djInput({
+    sellingPoints: [djPoint('框架质保二十年。')],
+  }), makeDeps(model, { retryDelaysMs: [] }));
+  const prompt = calls.find(call => call.kind === 'draft')!.payload;
+  assert.deepEqual((prompt.voiceOverLines as Array<{ logicalCode: string; placement: string }>)
+    .map(item => [item.logicalCode, item.placement]), [['VOA', 'opening'], ['VOB', 'ending']]);
+  assert.deepEqual((prompt.voiceOverReference as Array<{ logicalCode: string }>).map(item => item.logicalCode),
+    ['VOA', 'VOB']);
+  assert.doesNotMatch((prompt.hardRules as string[]).join('\n'), /必填口播/);
+  assert.match((prompt.rules as string[]).join('\n'), /整篇配音/);
+  assert.equal(calls.filter(call => call.kind === 'draft').length, 1, '首段就是开头口播，不再重取');
+  assert.equal(result.segments[0].text, DJ_OPENING_LINE);
+  assert(result.bodyText.includes(DJ_OPENING_LINE));
+  const voLine = result.lines.find(line => line.isVoiceOver);
+  assert(voLine && voLine.text === DJ_OPENING_LINE && voLine.paragraph === 'hook', '第 1 段口播镜头被识别成开场行');
+}
+
+// 20. 抖音：结尾类口播放在最后一段末句合格（旧逻辑一律禁止末句口播）。
+{
+  const endingDraft = { ...GOOD_DRAFT, segments: DJ_DRAFT_SEGMENTS([
+    '把沙发翻过来，先看框架。',
+    '翻过来能看实木框架，框架质保二十年，挑沙发这地方可以多看一眼。',
+    `对比框架，点下方看看。${DJ_ENDING_LINE}`,
+  ]) };
+  const { model, calls } = makeModel(djHandlers(endingDraft));
+  const result = await writeViralCopy(djInput({
+    sellingPoints: [djPoint('框架质保二十年。')],
+  }), makeDeps(model, { retryDelaysMs: [] }));
+  assert.equal(calls.filter(call => call.kind === 'draft').length, 1, '末段结尾口播不再被一刀切判不合格');
+  assert(result.segments.at(-1)!.text.endsWith(DJ_ENDING_LINE));
+}
+
+// 21. 抖音：拿到开头类预分配时，提示词按位置改写，不再要求开头用配音写新钩子。
+{
+  const openingDraft = { ...GOOD_DRAFT, segments: DJ_DRAFT_SEGMENTS([DJ_OPENING_LINE, '翻过来能看实木框架，框架质保二十年，挑沙发这地方可以多看一眼。', '对比框架，点下方看看。']) };
+  const { model, calls } = makeModel(djHandlers(openingDraft));
+  const result = await writeViralCopy(djInput({
+    sellingPoints: [djPoint(DJ_OPENING_LINE)],
+    voiceOverAssignment: {
+      code: 'VOA', line: DJ_OPENING_LINE, placement: 'opening', folders: ['speech_opening'],
+    },
+  }), makeDeps(model, { retryDelaysMs: [] }));
+  assert.equal(calls.filter(call => call.kind === 'draft').length, 1);
+  const prompt = JSON.parse(calls.find(call => call.kind === 'draft')!.userPrompt) as {
+    segmentRule: string;
+    rules: string[];
+    voiceOverLines: Array<{ placementLabel: string; folders: string[] }>;
+  };
+  assert(prompt.segmentRule.includes('直接以'), '首段说明改成按位置指导，不再要求开头用配音写钩子');
+  assert(!prompt.rules.join('\n').includes('开头用配音写新的钩子'), '删掉和开头口播冲突的指令');
+  assert(prompt.rules.some(rule => rule.includes('适合开头')), '规则里带位置提示');
+  assert.deepEqual(prompt.voiceOverLines.map(item => [item.placementLabel, item.folders]),
+    [['适合开头', ['speech_opening']]]);
+  assert(result.bodyText.includes(DJ_OPENING_LINE));
+}
+
+// 22. 抖音：没有分配到某句口播时，把它写进正文仍被拦下重取。
+{
+  const wrongDraft = { ...GOOD_DRAFT, segments: DJ_DRAFT_SEGMENTS([
+    '把沙发翻过来，先看框架。',
+    `翻过来能看实木框架，${DJ_ENDING_LINE}`,
+    '对比框架，点下方看看。',
+  ]) };
+  const { model, calls } = makeModel(djHandlers(wrongDraft));
+  await expectCopyError(writeViralCopy(djInput({
+    voLines: [DJ_OPENING_LINE],
+    sellingPoints: [djPoint(DJ_OPENING_LINE)],
+  }), makeDeps(model, { retryDelaysMs: [] })), 'draft_invalid', '冻结清单外的结尾类口播不得写进正文');
+  assert.equal(calls.filter(call => call.kind === 'draft').length, 2, '先给一次重取机会');
+}
+
+// 23. 抖音显式分配：重复引用走一次局部修补，删除一处时不能把旧句恢复回来。
+{
+  const duplicateDraft = { ...GOOD_DRAFT, segments: DJ_DRAFT_SEGMENTS([
+    DJ_OPENING_LINE,
+    `${DJ_OPENING_LINE}翻过来能看实木框架。`,
+    '对比框架，点下方看看。',
+  ]) };
+  const repaired = { ...duplicateDraft, segments: DJ_DRAFT_SEGMENTS([
+    '今天带你看实木框架。', duplicateDraft.segments[1]!.text, '无关段落也被模型改了。',
+  ]) };
+  const { model, calls } = makeModel({ ...djHandlers(duplicateDraft), repair: () => repaired });
+  const result = await writeViralCopy(djInput({
+    sellingPoints: [djPoint(DJ_OPENING_LINE)],
+    voiceOverAssignment: {
+      code: 'VOA', line: DJ_OPENING_LINE, placement: 'opening', folders: ['speech_opening'],
+    },
+  }), makeDeps(model, { retryDelaysMs: [] }));
+  assert.deepEqual(calls.filter(call => call.kind === 'draft' || call.kind === 'repair').map(call => call.kind),
+    ['draft', 'repair']);
+  assert.deepEqual(result.lines.filter(line => line.isVoiceOver).map(line => line.text), [DJ_OPENING_LINE]);
+  assert.equal(result.segments[0]!.text, repaired.segments[0]!.text);
+  assert.equal(result.segments[2]!.text, duplicateDraft.segments[2]!.text);
+}
+
+// 24. 抖音：结尾类口播放在最后一段但不是末句，属于软偏好范围内，不判废。
+{
+  const lastSegmentDraft = { ...GOOD_DRAFT, segments: DJ_DRAFT_SEGMENTS([
+    '把沙发翻过来，先看框架。',
+    '翻过来能看实木框架，框架质保二十年，挑沙发这地方可以多看一眼。',
+    `${DJ_ENDING_LINE}对比框架，点下方看看。`,
+  ]) };
+  const { model, calls } = makeModel(djHandlers(lastSegmentDraft));
+  const result = await writeViralCopy(djInput({
+    sellingPoints: [djPoint(DJ_ENDING_LINE)],
+  }), makeDeps(model, { retryDelaysMs: [] }));
+  assert.equal(calls.filter(call => call.kind === 'draft').length, 1,
+    '结尾类口播落在末段倒数第二句也不判废');
+  assert(result.bodyText.includes(DJ_ENDING_LINE));
+  assert(result.segments.at(-1)!.text.startsWith(DJ_ENDING_LINE));
+}
+
+// 25. 抖音兼容模式（没有显式预分配）：开头类口播放在第 2 段也合规。
+{
+  const openingAtMiddle = { ...GOOD_DRAFT, segments: DJ_DRAFT_SEGMENTS([
+    '把沙发翻过来，先看框架。',
+    `翻过来能看实木框架，${DJ_OPENING_LINE}`,
+    '对比框架，点下方看看。',
+  ]) };
+  const { model, calls } = makeModel(djHandlers(openingAtMiddle));
+  const result = await writeViralCopy(djInput({
+    sellingPoints: [djPoint(DJ_OPENING_LINE)],
+  }), makeDeps(model, { retryDelaysMs: [] }));
+  assert.equal(calls.filter(call => call.kind === 'draft').length, 1,
+    '兼容模式下开头类口播放在第 2 段不再判废');
+  assert(result.bodyText.includes(DJ_OPENING_LINE));
+}
+
+// 26. 抖音兼容模式：结尾类口播放在第 2 段也合规。
+{
+  const endingAtMiddle = { ...GOOD_DRAFT, segments: DJ_DRAFT_SEGMENTS([
+    '把沙发翻过来，先看框架。',
+    `翻过来能看实木框架，${DJ_ENDING_LINE}`,
+    '对比框架，点下方看看。',
+  ]) };
+  const { model, calls } = makeModel(djHandlers(endingAtMiddle));
+  const result = await writeViralCopy(djInput({
+    sellingPoints: [djPoint(DJ_ENDING_LINE)],
+  }), makeDeps(model, { retryDelaysMs: [] }));
+  assert.equal(calls.filter(call => call.kind === 'draft').length, 1,
+    '兼容模式下结尾类口播放在第 2 段不再判废');
+  assert(result.bodyText.includes(DJ_ENDING_LINE));
+}
+
+// 27. 抖音兼容模式：中段类口播仍不得放在第 1 段。
+{
+  const DJ_MIDDLE_LINE = '中段这句口播讲卖点的过程。';
+  const middleMaterials = [...DJ_MATERIALS, djVoiceMaterial('VOM', DJ_MIDDLE_LINE, ['selling_process'])];
+  const middleAtFirst = { ...GOOD_DRAFT, segments: DJ_DRAFT_SEGMENTS([
+    DJ_MIDDLE_LINE,
+    '翻过来能看实木框架，框架质保二十年。',
+    '对比框架，点下方看看。',
+  ]) };
+  const { model, calls } = makeModel(djHandlers(middleAtFirst));
+  await expectCopyError(writeViralCopy(djInput({
+    materials: middleMaterials,
+    voLines: [DJ_OPENING_LINE, DJ_ENDING_LINE, DJ_MIDDLE_LINE],
+    sellingPoints: [djPoint(DJ_MIDDLE_LINE)],
+  }), makeDeps(model, { retryDelaysMs: [] })), 'draft_invalid', '兼容模式下中段类口播放在第 1 段仍被拦下');
+  assert.equal(calls.filter(call => call.kind === 'draft').length, 2, '先给一次重取机会');
+}
+
+// ---------------------------------------------------------------------------
+// 28. 同批判重豁免：本平台全部已知口播台词都豁免，不只看对上主卖点的那句。
+// 跨平台合法复用同一条全平台口播的两条脚本不能因为这句口播被判雷同。
+// ---------------------------------------------------------------------------
+
+const XHS_SHARED_DRAFT = {
+  ...GOOD_DRAFT,
+  segments: [
+    { label: '钩子', text: `${DJ_OPENING_LINE}预算不高也想换沙发，先看这张。`, refs: [] },
+    { label: '卖点', text: '猫抓不心疼，日常打理也省事。', refs: [1] },
+    { label: '逼单', text: '喜欢就点下方链接看看。', refs: [] },
+  ],
+};
+
+{
+  // 小红书先写一条，正文逐字含同一句全平台口播。
+  const xhsModel = makeModel(happyHandlers({ draft: () => XHS_SHARED_DRAFT }));
+  const xhs = await writeViralCopy(baseInput({
+    platform: '小红书',
+    sellingPoints: [djPoint(DJ_OPENING_LINE)],
+    materials: DJ_MATERIALS,
+    voLines: [DJ_OPENING_LINE, DJ_ENDING_LINE],
+  }), makeDeps(xhsModel.model, { retryDelaysMs: [] }));
+  assert(xhs.bodyText.includes(DJ_OPENING_LINE), '小红书那条也逐字写着这句全平台口播');
+
+  // 抖音这条是预分配的开头类口播；主卖点并没有对上这句口播。
+  const sharedDraft = { ...GOOD_DRAFT, segments: DJ_DRAFT_SEGMENTS([
+    `${DJ_OPENING_LINE}今天把框架翻过来给你看。`,
+    '翻过来能看实木框架，框架质保二十年。',
+    '对比框架，点下方看看。',
+  ]) };
+  const { model, calls } = makeModel(djHandlers(sharedDraft));
+  const douyin = await writeViralCopy(djInput({
+    sellingPoints: [djPoint('框架质保二十年')],
+    voiceOverAssignment: {
+      code: 'VOA', line: DJ_OPENING_LINE, placement: 'opening', folders: ['speech_opening'],
+    },
+    batchTexts: [xhs.bodyText],
+  }), makeDeps(model, { retryDelaysMs: [] }));
+  assert.equal(calls.filter(call => call.kind === 'draft').length, 1,
+    '同一句全平台口播不按整句雷同判重');
+  assert.equal(calls.filter(call => call.kind === 'repair').length, 0, '不该触发判重局部修补');
+  assert(douyin.bodyText.includes(DJ_OPENING_LINE));
+}
+
+// 29. 真整句雷同（非口播句逐字相同）仍然判重，豁免只针对口播台词。
+{
+  const SHARED_NON_VO = '把沙发翻过来先看框架。';
+  const duplicateDraft = { ...GOOD_DRAFT, segments: DJ_DRAFT_SEGMENTS([
+    `${DJ_OPENING_LINE}${SHARED_NON_VO}`,
+    '翻过来能看实木框架，框架质保二十年。',
+    '对比框架，点下方看看。',
+  ]) };
+  const { model, calls } = makeModel({
+    ...djHandlers(duplicateDraft),
+    repair: () => duplicateDraft,
+  });
+  await expectCopyError(writeViralCopy(djInput({
+    sellingPoints: [djPoint('框架质保二十年')],
+    voiceOverAssignment: {
+      code: 'VOA', line: DJ_OPENING_LINE, placement: 'opening', folders: ['speech_opening'],
+    },
+    batchTexts: [`${DJ_OPENING_LINE}${SHARED_NON_VO}`],
+  }), makeDeps(model, { retryDelaysMs: [] })), 'duplicate_copy', '真整句雷同仍要判重');
+  assert.equal(calls.filter(call => call.kind === 'repair').length, 1, '命中判重仍走一次局部修补');
+}
+
+// 普通模板的显式分配同样守名额：冻结清单和当前素材各自独有的台词都不能偷用。
+for (const platform of ['淘宝信息流', '小红书', '详情页'] as const) {
+  const materialOnly = '靠背放平也可以看书。';
+  const badDraft = { ...GOOD_DRAFT, segments: [
+    GOOD_DRAFT.segments[0]!,
+    { ...GOOD_DRAFT.segments[1]!, text: `给你算算，${VO_LINE_2}` },
+    { ...GOOD_DRAFT.segments[2]!, text: materialOnly },
+    GOOD_DRAFT.segments[3]!,
+  ] };
+  const { model, calls } = makeModel(happyHandlers({ draft: () => badDraft, repair: () => GOOD_DRAFT }));
+  const result = await writeViralCopy(baseInput({ platform,
+    materials: [...MATERIALS, djVoiceMaterial('VO3', materialOnly, [])],
+    voiceOverAssignment: { code: 'VO1', line: VO_LINE_1, placement: 'any', folders: [] },
+  }), makeDeps(model));
+  const repairs = calls.filter(call => call.kind === 'repair');
+  assert.equal(repairs.length, 1);
+  const issues = repairs[0]!.payload.issues as Array<{ code: string; hits: string[]; segmentNumbers: number[] }>;
+  assert.deepEqual(issues.map(issue => issue.code), ['vo_unauthorized']);
+  assert.deepEqual(new Set(issues[0]!.hits), new Set([VO_LINE_2, materialOnly]));
+  assert.deepEqual(issues[0]!.segmentNumbers, [2, 3]);
+  assert.deepEqual(result.segments.map(segment => segment.text), GOOD_DRAFT.segments.map(segment => segment.text));
+  assert.deepEqual(result.lines.filter(line => line.isVoiceOver).map(line => [line.text, line.voIndex]), [[VO_LINE_1, 0]]);
+}
+
+// 同段多次引用或把另一条已知口播嵌入配音，修补后仍违规就拒收。
+for (const text of [
+  `她说，${VO_LINE_1}我也跟着说，${VO_LINE_1}`,
+  `她说，${VO_LINE_1}另一句是，${VO_LINE_2}`,
+  `听顾客说，${VO_LINE_1}`,
+]) {
+  const invalid = { ...GOOD_DRAFT, segments: [{ ...GOOD_DRAFT.segments[0]!, text }, ...GOOD_DRAFT.segments.slice(1)] };
+  const { model, calls } = makeModel(happyHandlers({ draft: () => invalid, repair: () => invalid }));
+  await expectCopyError(writeViralCopy(baseInput({
+    voLines: [...VO_LINES, `听顾客说，${VO_LINE_1}`],
+    voiceOverAssignment: { code: 'VO1', line: VO_LINE_1, placement: 'opening', folders: [] },
+  }), makeDeps(model)), 'vo_unauthorized', '局部修补后仍只允许引用分配的口播一次');
+  assert.equal(calls.filter(call => call.kind === 'repair').length, 1);
+}
+
+// 台词自然融进同段时先按原文抽出口播，再切前后配音；一句引用可含多个句子。
+for (const line of [VO_LINE_1, '看看靠背。坐下试试。', '先试试靠背']) {
+  const draft = { ...GOOD_DRAFT, segments: [
+    { ...GOOD_DRAFT.segments[0]!, text: `她说，${line}手放这里。` }, ...GOOD_DRAFT.segments.slice(1),
+  ] };
+  const { model, calls } = makeModel(happyHandlers({ draft: () => draft }));
+  const result = await writeViralCopy(baseInput({
+    materials: [djVoiceMaterial('VO2', line, [])], voLines: ['看看靠背。', line],
+    voiceOverAssignment: { code: 'VO2', line, placement: 'any', folders: [] },
+  }), makeDeps(model));
+  assert.deepEqual(result.lines.filter(item => item.isVoiceOver).map(item => [item.text, item.voIndex]), [[line, 1]]);
+  assert.deepEqual(result.lines.filter(item => item.paragraph === 'hook').map(item => [item.text, item.isVoiceOver]),
+    [['她说，', false], [line, true], ['手放这里。', false]]);
+  assert.equal(calls.filter(call => call.kind === 'repair').length, 0);
+}
+
+// 兼容写稿与预分配按同一套口播归一化匹配主卖点，括号里的实词仍参与比对。
+{
+  const draft = { ...GOOD_DRAFT, segments: DJ_DRAFT_SEGMENTS([
+    '跟我来看看。', '翻过来能看实木框架。', '点下方看看。',
+  ]) };
+  const { model, calls } = makeModel(djHandlers(draft));
+  await writeViralCopy(djInput({
+    materials: [djVoiceMaterial('VOM', DJ_OPENING_LINE, ['selling_process'])],
+    sellingPoints: [djPoint(`【提醒】${DJ_OPENING_LINE}`)],
+  }), makeDeps(model));
+  assert.deepEqual(calls.find(call => call.kind === 'draft')!.payload.voiceOverLines, []);
 }
 
 console.log('viral-copywriter: 单稿、局部修补、软提示、调用上限与缓存通过');

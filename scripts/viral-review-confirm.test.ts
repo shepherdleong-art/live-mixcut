@@ -79,7 +79,7 @@ try {
   const { compareSellingPointsWithMaterials } = await import('../lib/live-mixcut/viral/comparisons.ts');
   const { scheduleViralReview } = await import('../lib/live-mixcut/viral/schedule.ts');
   const { readViralReviewView } = await import('../lib/live-mixcut/viral/review.ts');
-  const { confirmViralScripts } = await import('../lib/live-mixcut/viral/confirm.ts');
+  const { confirmViralScripts, prepareViralDraftGeneration } = await import('../lib/live-mixcut/viral/confirm.ts');
   const { createFormulaImportSession, confirmFormulaImportSession, readFormulaInputs } = await import('../lib/live-mixcut/formula/import-store.ts');
   const { readFormulaSettings, saveFormulaSettings } = await import('../lib/live-mixcut/formula/settings-store.ts');
   const { defaultFormulaProductionSettings } = await import('../lib/live-mixcut/formula/production-settings.ts');
@@ -196,6 +196,50 @@ try {
   assert.equal(viewA.importedBaseline!.sharedNonVoPairCount, 1);
   assert.equal(viewA.importedBaseline!.sharedNonVoDistribution.length, 4);
   assert.equal(viewA.report?.filmCount, viewA.films.filter(film => film.status === 'planned').length);
+  db.prepare(`UPDATE live_mixcut_viral_scripts SET arrangementJson=json_set(arrangementJson,'$.version','viral-arrangement/1')
+    WHERE runId=?`).run('run-a');
+  assert.equal(readViralReviewView(db, 'p', batchA).state, 'needs_schedule', '未确认的旧版配镜需要重排');
+
+  // ---------- A2. 勾选优先：未勾选旧稿不抢勾选脚本的口播名额 ----------
+  const batchD = createBatchProduction(db, 'p', '勾选优先', undefined, { planningMode: 'formula' });
+  await seedBatch(batchD);
+  const priorityRunId = 'run-priority';
+  {
+    const frozen = { voLines: [VO_LINE], copies: 1, points: [], sellingPointLibraryId: libraryId,
+      sellingPointRevision: 1, materialRevision: 1, durations: {}, platformCounts: {},
+      model: { providerId: 'fake-ranking', providerName: '假配镜模型', model: 'fake-ranking/1' },
+      promptVersion: 'viral-copy-v1', templateSnapshots: {} };
+    insertRun.run(priorityRunId, 'p', batchD, libraryId, JSON.stringify(frozen), now, now);
+    for (const [suffix, copyIndex, ordinal] of [['s1', 1, 0], ['s2', 2, 0], ['s3', 2, 2]] as const) {
+      const lines = linesOf('vo');
+      insertScript.run(`${priorityRunId}-${suffix}`, priorityRunId, 'p', batchD, JSON.stringify({ name: '云朵真皮沙发' }),
+        '淘宝信息流', copyIndex, ordinal, lines.map(item => item.text).join('\n'), JSON.stringify(lines), now, now);
+    }
+  }
+  assert.equal(readViralReviewView(db, 'p', batchD).state, 'needs_schedule');
+  // 上一次配镜把 VO1 给了第一条。这次只勾第 2 条的最后一份，中间一份已删除。
+  const previous = await scheduleViralReview(db, 'p', batchD, { expectedRunId: priorityRunId });
+  assert.equal(previous.films[0]!.slots[0]!.code, 'VO1');
+  const prepared = await prepareViralDraftGeneration(db, 'p', batchD, {
+    runId: priorityRunId, scriptIds: [`${priorityRunId}-s3`],
+  });
+  assert.deepEqual(prepared.scriptNumbers, ['3'], '脚本表序号仍按原文案序号与份次稳定映射');
+  const priorityView = readViralReviewView(db, 'p', batchD);
+  const selectedFilm = priorityView.films.find(film => film.copyIndex === 2 && film.ordinal === 2)!;
+  const unselectedFilm = priorityView.films.find(film => film.copyIndex === 1)!;
+  assert.equal(selectedFilm.status, 'planned');
+  assert.equal(selectedFilm.copy, 3, '中间份次被删除后，审脚本表仍显示原始份次');
+  assert.equal(selectedFilm.slots[0]!.kind, 'vo', '勾选的脚本优先拿到口播镜头');
+  assert.equal(selectedFilm.slots[0]!.code, 'VO1');
+  assert.equal(unselectedFilm.status, 'planned', '未勾选旧稿降级成普通镜头，不再少出');
+  assert.equal(unselectedFilm.slots[0]!.kind, 'shot', '未勾选旧稿不抢占勾选脚本的口播名额');
+  assert.ok(!unselectedFilm.formula.includes('VO1'));
+  assert.equal(priorityView.films[1]!.slots[0]!.kind, 'shot', '同一文案未勾选的第一份也要让出口播名额');
+
+  db.prepare(`UPDATE live_mixcut_viral_scripts SET arrangementJson=json_set(arrangementJson,'$.version','viral-arrangement/1')
+    WHERE runId=?`).run(priorityRunId);
+  const legacyReview = readViralReviewView(db, 'p', batchD);
+  assert.deepEqual(legacyReview.films, priorityView.films, '已确认的旧版配镜仍可查看已交付的编号公式');
 
   // ---------- B. 没有导入脚本表的批次：确认前第二步没有脚本输入 ----------
   const batchB = createBatchProduction(db, 'p', '无基线', undefined, { planningMode: 'formula' });

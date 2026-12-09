@@ -32,22 +32,23 @@ const TEMPLATE_ROWS = [
 
 const calls = [];
 const fixtureErrors = [];
-const state = { draftDelayMs: 0, draftCount: 0, draftMode: 'success', modeDraftCount: 0 };
+const state = { draftDelayMs: 0, draftMode: 'success', modeDraftCount: 0 };
 
 /** 假文本模型：识别提示词里的 kind，返回固定的结构化 JSON。 */
-function draftVariant(index) {
+function draftVariant(platform, assignment) {
   const variants = [
     { title: '真皮沙发放心养猫', coverPrimary: '养猫也能买真皮', pain: '怕猫抓、又怕不好打理，很多人卡在这一步。', selling: '这张沙发用半青皮，猫爪划一下也不心疼。', cta: '点下方链接看看。' },
     { title: '养猫家庭选沙发', coverPrimary: '关键看皮面', pain: '担心猫抓，也担心难清理，这些顾虑我都懂。', selling: '半青皮这个材质，钥匙划一下也不留印子。', cta: '喜欢就点下方链接。' },
     { title: '客厅里养猫也能用', coverPrimary: '打理不麻烦', pain: '家里有猫，选沙发怕抓花，我也纠结很久。', selling: '这张沙发的皮面用的是半青皮，摸着扎实。', cta: '想看细节点下方链接。' },
+    { title: '周末在家看皮面', coverPrimary: '摸一摸再挑', pain: '周末总想窝在客厅，坐垫摸着舒服很重要。', selling: '手掌沿着半青皮轻轻推过去，能看到自然的纹路。', cta: '把细节放大看，点这里。' },
   ];
-  const variant = variants[(index - 1) % variants.length];
+  const variant = variants[(platform === '抖音' ? 2 : 0) + (assignment ? 0 : 1)];
   return {
     title: variant.title,
     coverTitleParts: { primary: variant.coverPrimary, secondary: '沙发怎么挑' },
     note: '',
     segments: [
-      { label: '钩子', text: VO_LINE, refs: [] },
+      { label: '钩子', text: assignment?.line ?? variant.coverPrimary + '。', refs: [] },
       { label: '痛点', text: variant.pain, refs: [1] },
       { label: '卖点', text: variant.selling, refs: [2] },
       { label: '逼单', text: variant.cta, refs: [] },
@@ -71,7 +72,6 @@ const fixture = http.createServer(async (request, response) => {
     else if (kind === 'template_analysis') {
       answer = { 说话感觉: '像朋友聊天', 开头词: ['你家'], 句长: '短句', 钩子套路: '先问一句', 结尾方式: '给理由', 禁用词: ['绝了'] };
     } else if (kind === 'draft') {
-      state.draftCount += 1;
       state.modeDraftCount += 1;
       if (state.draftDelayMs) await new Promise(resolve => setTimeout(resolve, state.draftDelayMs));
       if (response.destroyed || response.writableEnded) return;
@@ -93,7 +93,7 @@ const fixture = http.createServer(async (request, response) => {
         }));
         return;
       }
-      answer = draftVariant(state.draftCount);
+      answer = draftVariant(prompt.platform, prompt.voiceOverAssignment);
     } else if (kind === 'repair') {
       answer = prompt.currentDraft;
     } else {
@@ -325,7 +325,8 @@ try {
   assert.equal(view.run.state, 'completed');
   assert.equal(view.run.counts.ready, 2);
   assert.equal(view.scripts.length, 2);
-  assert(view.scripts.every(script => script.bodyText.includes(VO_LINE)), '正文逐字保留口播台词');
+  assert.deepEqual(view.scripts.map(script => script.bodyText.includes(VO_LINE)), [true, false],
+    '同平台一个口播镜头只分配给第一条脚本，第二条使用纯配音');
   assert(view.scripts.every(script => script.lines.at(-1).paragraph === 'cta'));
   assert.equal(view.scripts[0].bodyText === view.scripts[1].bodyText, false, '两条文案不重复');
   assert.equal(calls.filter(call => call.kind === 'point_filter').length, 1, '同模板同候选并发只筛选一次');
@@ -366,7 +367,8 @@ try {
   await expect.poll(async () => (await progress()).run?.state, { timeout: 60_000 }).toBe('completed');
   const resumed = await overview();
   assert.equal(resumed.run.counts.queued, 0);
-  assert.equal(resumed.run.counts.ready, 4, '原有 2 条加上新写的 2 条共 4 条');
+  assert.equal(resumed.run.counts.ready, 4,
+    `原有 2 条加上新写的 2 条共 4 条。${resumed.scripts.flatMap(row => row.errorMessage ?? []).join('；')}`);
   assert.equal(resumed.scripts.length, 4);
   await expect(page.getByText('已写完', { exact: false }).first()).toBeVisible();
   await page.screenshot({ path: path.join(evidence, '03-stop-continue.png'), fullPage: true });
