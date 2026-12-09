@@ -22,7 +22,7 @@ import { processLifecycle } from '../../process-lifecycle.ts';
 import {
   VIRAL_PLATFORMS, VIRAL_DEFAULT_DURATIONS, isDouyinTemplateCode, isViralPlatform, isViralPlatformUsable, type ViralPlatform,
 } from './platforms.ts';
-import { parseJson, platformVoiceLines, voiceLineText } from './common.ts';
+import { parseJson, platformVoiceLines } from './common.ts';
 import {
   createViralMaterialSnapshot, readViralMaterialCatalog,
   isViralMaterialSnapshot, type ViralMaterialItem, type ViralMaterialSnapshot,
@@ -47,8 +47,8 @@ import {
 import type { ViralCopyLine } from './planner-types.ts';
 import { readViralPointFilterCache, writeViralPointFilterCache } from './point-filter-cache.ts';
 import {
-  assignVoiceSlots, buildPlatformVoiceSlots, deductVoiceSlots, normalizeVoiceOverLine,
-  type ViralVoiceCandidate, type ViralVoiceOccupation, type ViralVoiceSlot,
+  assignVoiceSlots, buildPlatformVoiceSlots, deductVoiceSlots, relatedDouyinVoiceLines, voiceOccupationsOf,
+  type ViralVoiceCandidate, type ViralVoiceSlot,
 } from './voice-quota.ts';
 
 const RUN_LEASE_MS = 90_000;
@@ -700,65 +700,6 @@ function templateSnapshotOf(entry: ViralTemplateEntryView): ViralCopyTemplateInp
 // 口播名额预分配：启动事务里一次算完写进计划，执行时每条只读自己的计划项
 // ---------------------------------------------------------------------------
 
-/** 只读落库事实的一行脚本：占用编号、台词和正文。 */
-interface VoiceLedgerRow {
-  notesJson: string;
-  linesJson: string;
-  bodyText: string;
-}
-
-/**
- * 同平台未删除旧稿已经占用的口播名额。
- *
- * 优先认落库的 `notesJson.voiceOver.code/line`（写成功时记的实际占用）；
- * 明确记为 null 的行是纯配音，不占名额。历史旧稿没有这条记录时，按正文里
- * 逐字出现的那句口播台词归一化匹配（同一行可能含不止一句，逐句都是占用）。
- */
-function voiceOccupationsOf(rows: readonly VoiceLedgerRow[],
-  slots: readonly ViralVoiceSlot[]): ViralVoiceOccupation[] {
-  const occupied: ViralVoiceOccupation[] = [];
-  for (const row of rows) {
-    const notes = parseJson<{ voiceOver?: unknown }>(row.notesJson, {});
-    if (Object.prototype.hasOwnProperty.call(notes, 'voiceOver')) {
-      const value = notes.voiceOver;
-      if (!value || typeof value !== 'object') continue;
-      const code = typeof (value as { code?: unknown }).code === 'string'
-        ? (value as { code: string }).code : null;
-      const line = typeof (value as { line?: unknown }).line === 'string'
-        ? (value as { line: string }).line : null;
-      if (code || line) occupied.push({ code, line });
-      continue;
-    }
-    const texts = [row.bodyText, ...parseJson<ViralCopyLine[]>(row.linesJson, []).map(line => line.text)]
-      .map(normalizeVoiceOverLine).filter(Boolean);
-    for (const slot of slots) {
-      const target = normalizeVoiceOverLine(slot.line);
-      if (target && texts.some(text => text.includes(target))) occupied.push({ line: slot.line });
-    }
-  }
-  return occupied;
-}
-
-/**
- * 抖音主卖点对照：只有 06 明确对上本条卖点、且素材实际原声与引用一致的那句口播
- * 才算匹配（判断方式同单稿写文案的 relatedDouyinVoiceLines，口径不另写一套）。
- */
-function relatedDouyinVoiceLines(lines: readonly string[], materials: readonly ViralMaterialItem[],
-  point: ViralCopySellingPoint | undefined): string[] {
-  if (!point) return [];
-  const reviewed = new Set((point.relatedVoiceLines ?? []).map(normalizeVoiceOverLine).filter(Boolean));
-  if (!reviewed.size) return [];
-  return lines.filter(line => {
-    const reference = normalizeVoiceOverLine(line);
-    if (!reference || !reviewed.has(reference)) return false;
-    return materials.every(item => {
-      if (!item.voiceOver || normalizeVoiceOverLine(voiceLineText(item) ?? '') !== reference) return true;
-      const actual = item.voiceReference?.actualText || item.speechText || line;
-      return normalizeVoiceOverLine(actual) === reference;
-    });
-  });
-}
-
 /**
  * 按平台建名额池、扣掉旧稿占用，再按计划项顺序给每条脚本至多 1 个名额。
  *
@@ -790,7 +731,7 @@ function preallocatePlanVoiceOvers(plan: ViralWritePlanItem[], input: {
         douyin,
         focusPointId: item.focusPointId,
         matchedVoiceLines: point
-          ? relatedDouyinVoiceLines(slots.map(slot => slot.line), materials, point) : undefined,
+          ? relatedDouyinVoiceLines(slots.map(slot => slot.line), materials, point.relatedVoiceLines) : undefined,
       };
     });
     const assignments = assignVoiceSlots(remaining, candidates);

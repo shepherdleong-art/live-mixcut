@@ -17,7 +17,7 @@ import {
   type FormulaMaterialFolder,
 } from '../formula/material-folders.ts';
 import { hasFormulaPlacement } from '../formula/material-placement.ts';
-import { naturalCompare, voiceLineText } from './common.ts';
+import { naturalCompare, parseJson, voiceLineText } from './common.ts';
 import type { ViralMaterialItem } from './material-catalog.ts';
 import { isViralPlatformUsable, type ViralPlatform } from './platforms.ts';
 
@@ -146,6 +146,66 @@ export function deductVoiceSlots(
     if (index >= 0) remaining.splice(index, 1);
   }
   return remaining;
+}
+
+/** 识别旧稿占用时用到的一行脚本落库事实。 */
+export interface ViralVoiceLedgerRow {
+  notesJson: string;
+  linesJson: string;
+  bodyText: string;
+}
+
+/**
+ * 同平台未删除旧稿已经占用的口播名额。
+ *
+ * 优先认落库的 `notesJson.voiceOver.code/line`（写成功时记的实际占用）；
+ * 明确记为 null 的行是纯配音，不占名额。历史旧稿没有这条记录时，按正文和
+ * 逐行台词里逐字出现的那句口播台词归一化匹配（同一行可能含不止一句，逐句都是占用）。
+ */
+export function voiceOccupationsOf(rows: readonly ViralVoiceLedgerRow[],
+  slots: readonly ViralVoiceSlot[]): ViralVoiceOccupation[] {
+  const occupied: ViralVoiceOccupation[] = [];
+  for (const row of rows) {
+    const notes = parseJson<{ voiceOver?: unknown }>(row.notesJson, {});
+    if (Object.prototype.hasOwnProperty.call(notes, 'voiceOver')) {
+      const value = notes.voiceOver;
+      if (!value || typeof value !== 'object') continue;
+      const code = typeof (value as { code?: unknown }).code === 'string'
+        ? (value as { code: string }).code : null;
+      const line = typeof (value as { line?: unknown }).line === 'string'
+        ? (value as { line: string }).line : null;
+      if (code || line) occupied.push({ code, line });
+      continue;
+    }
+    const texts = [row.bodyText, ...parseJson<Array<{ text?: string }>>(row.linesJson, [])
+      .map(line => line.text ?? '')].map(normalizeVoiceOverLine).filter(Boolean);
+    for (const slot of slots) {
+      const target = normalizeVoiceOverLine(slot.line);
+      if (target && texts.some(text => text.includes(target))) occupied.push({ line: slot.line });
+    }
+  }
+  return occupied;
+}
+
+/**
+ * 卖点对照给出的、与本卖点匹配且实际原声与引用台词一致的口播台词。
+ *
+ * 只有 06 明确点名对上本条卖点、且素材实际原声与引用台词一致的那句才承认；
+ * 中段口播的预分配和单稿写文案的兼容分支共用这一套判断。
+ */
+export function relatedDouyinVoiceLines(lines: readonly string[], materials: readonly ViralMaterialItem[],
+  reviewedVoiceLines: readonly string[] | undefined): string[] {
+  const reviewed = new Set((reviewedVoiceLines ?? []).map(normalizeVoiceOverLine).filter(Boolean));
+  if (!reviewed.size) return [];
+  return lines.filter(line => {
+    const reference = normalizeVoiceOverLine(line);
+    if (!reference || !reviewed.has(reference)) return false;
+    return materials.every(item => {
+      if (!item.voiceOver || normalizeVoiceOverLine(voiceLineText(item) ?? '') !== reference) return true;
+      const actual = item.voiceReference?.actualText || item.speechText || line;
+      return normalizeVoiceOverLine(actual) === reference;
+    });
+  });
 }
 
 /** 一条待预分配的脚本。 */
