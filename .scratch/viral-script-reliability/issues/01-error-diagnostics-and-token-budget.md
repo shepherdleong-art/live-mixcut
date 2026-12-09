@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: open
+Execution: claimed
 Blocked by: 无（可立即开始）
 
 # 01 · 上游 400001 诊断标签与全链路输出上限 / 超时继承
