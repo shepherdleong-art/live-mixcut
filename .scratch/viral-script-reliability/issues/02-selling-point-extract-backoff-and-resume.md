@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: open
+Execution: claimed
 Blocked by: 01
 
 # 02 · 详情页提取自适应退避、批次断点续传与面板按钮
