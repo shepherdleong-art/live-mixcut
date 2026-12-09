@@ -19,6 +19,21 @@ import { readViralBody, viralProjectId } from '../http';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+async function resolveResumeModelIdentity(providerId: unknown): Promise<ViralSellingPointModelIdentity | null> {
+  if (typeof providerId !== 'string' || !providerId) return null;
+  try {
+    const model = await resolveSellingPointModel(providerId);
+    return {
+      id: model.id,
+      name: model.name,
+      model: model.model,
+      ...(model.executionScope ? { executionScope: model.executionScope } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function GET(request: NextRequest) {
   try {
     const projectId = viralProjectId(request);
@@ -31,14 +46,7 @@ export async function GET(request: NextRequest) {
     const libraryId = request.nextUrl.searchParams.get('libraryId') ?? undefined;
     const models = await listSellingPointModels().catch(() => []);
     const providerId = request.nextUrl.searchParams.get('providerId') ?? '';
-    let resumeModel: ViralSellingPointModelIdentity | null = null;
-    if (providerId) {
-      try {
-        const model = await resolveSellingPointModel(providerId);
-        resumeModel = { id: model.id, name: model.name, model: model.model,
-          ...(model.executionScope ? { executionScope: model.executionScope } : {}) };
-      } catch { resumeModel = null; }
-    }
+    const resumeModel = await resolveResumeModelIdentity(providerId);
     const view = readSellingPointsView(db, projectId, libraryId, resumeModel);
     return NextResponse.json({ ...view, models }, { headers: BATCH_NO_STORE_HEADERS });
   } catch (error) { return batchRouteErrorResponse(error, 'viral_selling_points_failed', '无法读取卖点库'); }
@@ -97,15 +105,21 @@ export async function PATCH(request: NextRequest) {
     const body = await readViralBody(request, 64 * 1024);
     if (!Number.isSafeInteger(body.expectedRevision)) throw new BatchDomainError('invalid_input', '缺少有效的卖点库版本');
     const db = getDb();
+    const modelIdentity = await resolveResumeModelIdentity(body.providerId);
     if (body.action === 'cancel') {
       if (typeof body.runId !== 'string') throw new BatchDomainError('invalid_input', '缺少提取运行');
       return NextResponse.json(cancelSellingPointExtraction(db, projectId,
-        { expectedRevision: Number(body.expectedRevision), runId: body.runId }), { headers: BATCH_NO_STORE_HEADERS });
+        {
+          expectedRevision: Number(body.expectedRevision),
+          runId: body.runId,
+          modelIdentity,
+        }), { headers: BATCH_NO_STORE_HEADERS });
     }
     if (body.action === 'checks') {
       if (typeof body.libraryId !== 'string' || !Array.isArray(body.checks)) throw new BatchDomainError('invalid_input', '缺少卖点库版本或勾选');
       return NextResponse.json(updateSellingPointChecks(db, projectId, {
         libraryId: body.libraryId, expectedRevision: Number(body.expectedRevision), checks: body.checks,
+        modelIdentity,
       }), { headers: BATCH_NO_STORE_HEADERS });
     }
     throw new BatchDomainError('invalid_input', '不支持的卖点操作');

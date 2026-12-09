@@ -12,9 +12,10 @@ import { readSseStream } from './sse.ts';
 import type { ApiStyle, ProviderConfig } from './types.ts';
 import {
   createProviderErrorFromBody,
+  createProviderEmptyOutputError,
   createProviderHttpError,
   createProviderOutputError,
-  type ProviderDiagnosticError,
+  isContentFilterFinishReason,
 } from './error-diagnostics.ts';
 
 const ANTHROPIC_VERSION = '2023-06-01';
@@ -118,22 +119,44 @@ export async function chatCompletion(
         requestId: response.headers.get('x-request-id') ?? streamed.responseId,
         finishReason: streamed.finishReason,
       });
-      if (!streamed.text.trim()) throw emptyOrReasoningError(config.name, streamed.reasoning);
+      if (!streamed.text.trim() || isContentFilterFinishReason(streamed.finishReason)) {
+        throw createProviderEmptyOutputError({
+          providerName: config.name,
+          finishReason: streamed.finishReason,
+          reasoning: streamed.reasoning,
+          maxTokens: options.maxTokens ?? runtime?.maxTokens ?? config.maxTokens,
+        });
+      }
       return streamed.text;
     }
 
-    const data = await response.json() as {
+    const rawResponse = await response.text();
+    let data: {
       id?: string;
       model?: string;
       content?: string | Array<{ type?: string; text?: string }>;
       stop_reason?: string | null;
     };
+    try {
+      const parsed: unknown = JSON.parse(rawResponse);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('response body is not an object');
+      }
+      data = parsed as typeof data;
+    } catch {
+      throw createProviderOutputError({
+        kind: 'invalid_json',
+        providerName: config.name,
+        invalidJsonContext: 'response',
+      });
+    }
+    const finishReason = data.stop_reason === 'max_tokens' ? 'length' : data.stop_reason ?? null;
     options.onResponseMetadata?.({
       requestedModel: model,
       responseModel: typeof data.model === 'string' ? data.model : null,
       httpStatus: response.status,
       requestId: response.headers.get('x-request-id') ?? data.id ?? null,
-      finishReason: data.stop_reason === 'max_tokens' ? 'length' : data.stop_reason ?? null,
+      finishReason,
     });
     const rawText = typeof data.content === 'string'
       ? data.content
@@ -142,7 +165,13 @@ export async function chatCompletion(
           .map((block) => block.text)
           .join('');
 
-    if (!rawText.trim()) throw emptyOrReasoningError(config.name, '');
+    if (!rawText.trim() || isContentFilterFinishReason(finishReason)) {
+      throw createProviderEmptyOutputError({
+        providerName: config.name,
+        finishReason,
+        maxTokens: options.maxTokens ?? runtime?.maxTokens ?? config.maxTokens,
+      });
+    }
     return rawText;
   } catch (error) {
     return requestControl.rethrow(error);
@@ -234,10 +263,4 @@ export async function completeAnthropicMessagesJson<T>(
     finishReason,
     maxTokens: options.maxTokens ?? runtime?.maxTokens ?? config.maxTokens,
   });
-}
-
-function emptyOrReasoningError(providerName: string, reasoning: string): ProviderDiagnosticError {
-  return reasoning.trim()
-    ? createProviderOutputError({ kind: 'reasoning_only', providerName, reasoningChars: reasoning.length })
-    : createProviderOutputError({ kind: 'empty_response', providerName });
 }

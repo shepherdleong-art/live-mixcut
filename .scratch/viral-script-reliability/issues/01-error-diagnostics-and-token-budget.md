@@ -35,3 +35,12 @@ Blocked by: 无（可立即开始）
   - `node scripts/live-mixcut-port/run-tests.mjs scripts/script-provider-json-repair.test.ts scripts/script-provider-sse.test.ts scripts/script-provider-deepseek-provider.test.ts scripts/video-analysis-frames.test.ts scripts/viral-selling-points.test.ts`：PASS，5/5。
   - `npm run typecheck`：PASS。
   - `npx eslint lib/live-mixcut/viral/extract-model.ts lib/media-core/adapters/text-json.ts lib/script-providers/anthropic-messages.ts lib/script-providers/error-diagnostics.ts lib/script-providers/gemini-native.ts lib/script-providers/gemini.ts lib/script-providers/index.ts lib/script-providers/openai-compatible.ts lib/script-providers/openai-responses.ts lib/script-providers/request-control.ts scripts/script-provider-stream-adapters.test.ts`：PASS，0 error。
+
+### 2026-12-09 双轴审查修复补验
+
+- **分类优先级**：移除 `invalid_request_error` 作为 `unsupported_parameter` 的唯一依据；明确 `param`/参数文本仍优先。真实 HTTP 401/403/404/402/429/408/504/5xx/451 优先于公司 `400001`，公司 `400001` 只在无更具体 code/message/param/status 原因时使用；external 同一文案不误判。
+- **输出类别**：新增共享 `createProviderEmptyOutputError`，统一 `content_filter → content_rejected`、`length/max_tokens → output_truncated`、仅推理 → `reasoning_only`、其余 → `empty_response`。OpenAI-compatible 流式/非流式 `content_filter` 均为终止类；OpenAI-compatible/Responses/Anthropic 不再各自维护空稿构造器。Anthropic 非流式坏响应体明确归 `invalid_json`；Gemini native 同类回归通过。
+- **红绿证据**：分类矩阵修复前公司 `400001 + invalid_request_error` 实际为 `unsupported_parameter`；输出回归先因缺少共享构造器失败；修复后对应测试通过。
+- **验证**：`node scripts/live-mixcut-port/run-tests.mjs scripts/script-provider-stream-adapters.test.ts scripts/viral-copy-single-pass.test.ts scripts/viral-copy-run.test.ts scripts/viral-copywriter.test.ts scripts/viral-selling-points.test.ts scripts/viral-comparisons.test.ts` → `6/6 通过`。
+- `npm run typecheck` → 通过。
+- `npm run lint` → 通过，**0 error / 26 warning（均为既有 warning，0 新增 error）**。

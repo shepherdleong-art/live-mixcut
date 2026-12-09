@@ -249,7 +249,7 @@ export default function SellingPointPanel({ projectId, batchId, materialRevision
     setStopping(true); setExtractionError('');
     try {
       const next = await read<View>(await fetch(url, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'cancel', runId: view.run.id, expectedRevision: view.revision }) }));
+        body: JSON.stringify({ action: 'cancel', runId: view.run.id, expectedRevision: view.revision, providerId: aiModelId }) }));
       setView(next);
       await load().catch(() => {});
     } catch (err) { setError(err instanceof Error ? err.message : '停止失败，请重试'); }
@@ -262,7 +262,7 @@ export default function SellingPointPanel({ projectId, batchId, materialRevision
     try {
       const next = await read<View>(await fetch(url, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'checks', libraryId: view.library.id, expectedRevision: view.revision,
-          checks: [{ pointId: point.id, checked: !point.checked }] }) }));
+          checks: [{ pointId: point.id, checked: !point.checked }], providerId: aiModelId }) }));
       setView(next);
     } catch (err) { setError(err instanceof Error ? err.message : '勾选保存失败'); }
     finally { setBusy(false); }
