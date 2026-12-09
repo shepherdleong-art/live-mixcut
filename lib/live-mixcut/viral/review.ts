@@ -10,7 +10,7 @@
  */
 import { createHash } from 'node:crypto';
 import type Database from 'better-sqlite3';
-import { readFormulaInputs } from '../formula/import-store.ts';
+import { readFormulaInputs, formulaScriptSessionDescendsFrom, formulaScriptSessionMatchesAny } from '../formula/import-store.ts';
 import type { FormulaScriptRow } from '../formula/workbook.ts';
 import { VIRAL_PLATFORMS, type ViralPlatform } from './platforms.ts';
 import { readUnusedViralTemplateEntries, supplementTemplateCategory } from './templates.ts';
@@ -95,6 +95,8 @@ export interface ViralReadyScriptRow {
   title: string;
   bodyText: string;
   lines: ViralCopyLine[];
+  /** 写稿结果里的黄灯/灰灯提示；审脚本表按这条脚本显示，带行号与原因。 */
+  warnings: Array<{ code: string; message: string; level?: 'yellow' | 'gray' }>;
   updatedAt: string;
   /** 这条文案改过，需要重新配镜。 */
   needsRerank: boolean;
@@ -122,6 +124,7 @@ interface ScriptRow {
   title: string;
   bodyText: string;
   linesJson: string;
+  notesJson: string;
   arrangementJson: string;
   needsRerank: number;
   updatedAt: string;
@@ -212,6 +215,15 @@ export interface ViralReviewConfirmationView {
   confirmedAt: string;
 }
 
+/** 写稿留下的黄/灰提示；带文案序号，审脚本表按原文案显示。 */
+export interface ViralReviewWarning {
+  copyIndex: number;
+  ordinal: number;
+  code: string;
+  message: string;
+  level: 'yellow' | 'gray';
+}
+
 export interface ViralReviewView {
   runId: string | null;
   /** empty=还没写好的脚本；needs_schedule=要配镜；scheduled=可审；stale=脚本变了要重配；confirmed=已确认。 */
@@ -226,6 +238,8 @@ export interface ViralReviewView {
   report: ViralPlannerReport | null;
   importedBaseline: ViralImportBaseline | null;
   confirmation: ViralReviewConfirmationView | null;
+  /** 写稿验稿留下的黄/灰提示（含「口播＋后文」断裂与撤口播说明）。 */
+  warnings: ViralReviewWarning[];
   canSchedule: boolean;
   canConfirm: boolean;
   /** 审表上的修改入口和能力；刚写好还没配镜时为 null。 */
@@ -286,7 +300,8 @@ export function readViralReadyScripts(db: Database.Database, projectId: string, 
   const run = latestRun(db, projectId, batchId);
   if (!run) return { runId: null, rows: [], anchor: null };
   const confirmed = Boolean(db.prepare('SELECT 1 FROM live_mixcut_viral_confirmations WHERE runId=?').get(run.id));
-  const rows = db.prepare(`SELECT id,platform,copyIndex,ordinal,templateSnapshotJson,title,bodyText,linesJson,arrangementJson,needsRerank,updatedAt
+  const rows = db.prepare(`SELECT id,platform,copyIndex,ordinal,templateSnapshotJson,title,bodyText,linesJson,
+    notesJson,arrangementJson,needsRerank,updatedAt
     FROM live_mixcut_viral_scripts
     WHERE runId=? AND projectId=? AND batchId=? AND status='ready' AND deleted=0
     ORDER BY copyIndex ASC, ordinal ASC, id ASC`).all(run.id, projectId, batchId) as ScriptRow[];
@@ -295,6 +310,14 @@ export function readViralReadyScripts(db: Database.Database, projectId: string, 
     const snapshot = parseJson<{ name?: string }>(row.templateSnapshotJson, {});
     const arrangement = parseArrangement(row.arrangementJson, confirmed);
     if (!anchor && arrangement?.batch) anchor = arrangement.batch;
+    const notes = parseJson<{ warnings?: unknown }>(row.notesJson, {});
+    const warnings = Array.isArray(notes.warnings)
+      ? notes.warnings.filter((item): item is { code: string; message: string; level?: 'yellow' | 'gray' } =>
+        Boolean(item) && typeof item === 'object'
+        && typeof (item as { code?: unknown }).code === 'string'
+        && typeof (item as { message?: unknown }).message === 'string')
+        .map(item => ({ code: item.code, message: item.message, level: item.level }))
+      : [];
     return {
       id: row.id,
       platform: row.platform,
@@ -304,6 +327,7 @@ export function readViralReadyScripts(db: Database.Database, projectId: string, 
       title: String(row.title ?? ''),
       bodyText: row.bodyText,
       lines: parseJson<ViralCopyLine[]>(row.linesJson, []),
+      warnings,
       updatedAt: row.updatedAt,
       needsRerank: Boolean(row.needsRerank),
       arrangement,
@@ -312,11 +336,39 @@ export function readViralReadyScripts(db: Database.Database, projectId: string, 
   return { runId: run.id, rows: prepared, anchor };
 }
 
+/** 下游现在确认的是哪份脚本；读取失败（还没导入过）时退 0 版。 */
+function downstreamScriptsOf(db: Database.Database, projectId: string, batchId: string): {
+  sessionId: string | null;
+  revision: number;
+} {
+  try {
+    const inputs = readFormulaInputs(db, projectId, batchId);
+    return { sessionId: inputs.scripts?.sessionId ?? null, revision: inputs.revision };
+  } catch {
+    return { sessionId: null, revision: 0 };
+  }
+}
+
+/**
+ * 当前确认记录。
+ *
+ * 确认 A 之后又开修订并确认 B 时，下游的 scriptsSessionId 已经指向 B，
+ * 但确认表那一行仍指向 A（旧确认记录不改写）。这时按修订链把显示和后续操作
+ * 指到 B，旧记录和 A 的成片保持原样；没有后代时仍返回原记录。
+ */
 function confirmationOf(db: Database.Database, projectId: string, batchId: string): ViralReviewConfirmationView | null {
   const row = db.prepare(`SELECT id,runId,scriptsSessionId,revision,confirmedAt FROM live_mixcut_viral_confirmations
     WHERE projectId=? AND batchId=? ORDER BY confirmedAt DESC, rowid DESC LIMIT 1`)
     .get(projectId, batchId) as ConfirmationRow | undefined;
   if (!row) return null;
+  const downstream = downstreamScriptsOf(db, projectId, batchId);
+  if (downstream.sessionId && downstream.sessionId !== row.scriptsSessionId
+    && formulaScriptSessionDescendsFrom(db, projectId, batchId, downstream.sessionId, row.scriptsSessionId)) {
+    return {
+      id: row.id, runId: row.runId, sessionId: downstream.sessionId,
+      revision: downstream.revision, confirmedAt: row.confirmedAt,
+    };
+  }
   return { id: row.id, runId: row.runId, sessionId: row.scriptsSessionId, revision: row.revision, confirmedAt: row.confirmedAt };
 }
 
@@ -471,7 +523,9 @@ export function readImportedBaseline(db: Database.Database, projectId: string, b
   if (!scripts) return null;
   const ownSessions = db.prepare(`SELECT scriptsSessionId FROM live_mixcut_viral_confirmations
     WHERE projectId=? AND batchId=?`).all(projectId, batchId) as Array<{ scriptsSessionId: string }>;
-  if (ownSessions.some(row => row.scriptsSessionId === scripts.sessionId)) return null;
+  // 确认 A 之后又开修订确认 B 时，B 也是 AI 脚本自己确认出来的，不算外部基线。
+  if (formulaScriptSessionMatchesAny(db, projectId, batchId, scripts.sessionId,
+    ownSessions.map(row => row.scriptsSessionId))) return null;
   const rows = scripts.rows.filter((row): row is FormulaScriptRow => 'scriptNumber' in row);
   if (!rows.length) return null;
   return summarizeFormulaScripts(rows, scripts.filename, scripts.sessionId);
@@ -553,6 +607,22 @@ export function readViralReviewView(db: Database.Database, projectId: string, ba
   const sellingPointTitles = runId ? sellingPointTitlesOf(db, runId) : new Map<string, string>();
   const films = rows.map(row => filmView(row, projectId, sellingPointTitles))
     .filter((film): film is ViralReviewFilmView => Boolean(film));
+  const warnings: ViralReviewWarning[] = [];
+  const seenWarnings = new Set<string>();
+  for (const row of rows) {
+    for (const warning of row.warnings) {
+      const key = `${row.copyIndex}#${warning.code}#${warning.message}`;
+      if (seenWarnings.has(key)) continue;
+      seenWarnings.add(key);
+      warnings.push({
+        copyIndex: row.copyIndex,
+        ordinal: row.ordinal,
+        code: warning.code,
+        message: warning.message,
+        level: warning.level ?? 'yellow',
+      });
+    }
+  }
   const needsRerank = rows.some(row => row.needsRerank);
   const baseMessage = state === 'empty'
     ? '还没有写好的脚本。先在「写脚本」里写一批，再回来配镜。'
@@ -577,6 +647,7 @@ export function readViralReviewView(db: Database.Database, projectId: string, ba
     report: anchor?.report ?? null,
     importedBaseline: anchor?.importedBaseline ?? null,
     confirmation: currentConfirmation,
+    warnings,
     canSchedule: rows.length > 0 && !currentConfirmation && (state === 'needs_schedule' || state === 'stale'),
     // 需要重新配镜只做提示（规格只要求标记），不阻止确认：确认后按当前镜头生成。
     canConfirm: state === 'scheduled' && films.some(film => film.status === 'planned'),

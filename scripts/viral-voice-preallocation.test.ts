@@ -62,6 +62,8 @@ interface ModelOptions {
   matchedVoiceLine?: string | null;
   /** 首稿返回空壳模拟这条失败；返回 true 时不写稿。 */
   failDraft?: (payload: Record<string, unknown>) => boolean;
+  /** 拿到这句候选原声时也判断接不上本稿，写纯配音并声明 skip（适配判断夹具）。 */
+  skipVoiceLine?: string | null;
 }
 
 /** 所有假模型共用同一套稿号，避免不同模型写出的标题撞上已有文案（夹具手段）。 */
@@ -79,12 +81,17 @@ function makeModel(options: ModelOptions = {}) {
   function draftOf(payload: Record<string, unknown>): Record<string, unknown> {
     const assignment = payload.voiceOverAssignment as { line?: string } | undefined;
     const voiceLines = (payload.voiceOverLines as Array<{ line?: string }> | undefined) ?? [];
+    const skipVoice = Boolean(assignment?.line && options.skipVoiceLine
+      && assignment.line === options.skipVoiceLine);
     const tag = nextTag();
     // 每条稿用一段独立的长标记，避免整批判重把不同脚本判成雷同（夹具手段，不是被测行为）。
     const token = createHash('sha256').update(`draft-${tag}`).digest('hex').slice(0, 40);
-    // 分到口播就逐字写那一句；兼容旧运行按第一句已知口播写；纯配音写成不含口播的句子。
+    // 分到口播就逐字写那一句；判断接不上时写纯配音并声明 skip；纯配音写成不含口播的句子。
     // 非口播句不写逗号、每句都带独立长标记，避免整批按句判重把不同脚本判成雷同（夹具手段）。
-    const hook = assignment?.line ?? voiceLines[0]?.line ?? `${token}客厅换沙发先看皮面再看坐感。`;
+    const hook = skipVoice
+      ? `${token}客厅换沙发先看皮面再看坐感。`
+      : assignment?.line ?? voiceLines[0]?.line ?? `${token}客厅换沙发先看皮面再看坐感。`;
+    const decision = assignment && !skipVoice ? { voiceOverDecision: 'adopt' } : skipVoice ? { voiceOverDecision: 'skip' } : {};
     const labels = (payload.template as { requiredSegmentLabels?: string[] } | undefined)?.requiredSegmentLabels;
     if (labels?.length) {
       const texts = [
@@ -96,6 +103,7 @@ function makeModel(options: ModelOptions = {}) {
         title: `口播脚本${tag}`,
         coverTitleParts: { primary: `封面${tag}`, secondary: '沙发怎么挑' },
         note: '',
+        ...decision,
         segments: labels.map((label, index) => ({ label, text: texts[index] ?? `${token}`, refs: index === 1 ? [1] : [] })),
       };
     }
@@ -103,6 +111,7 @@ function makeModel(options: ModelOptions = {}) {
       title: `口播脚本${tag}`,
       coverTitleParts: { primary: `封面${tag}`, secondary: '沙发怎么挑' },
       note: '',
+      ...decision,
       segments: [
         { label: '钩子', text: hook, refs: [] },
         { label: '痛点', text: `${token}怕猫抓也怕不好打理很多人卡在这一步。`, refs: [1] },
@@ -613,7 +622,37 @@ try {
     '旧运行按兼容路径调用，不传预分配字段');
   assert(compatDrafts.every(prompt => (prompt.voiceOverLines as unknown[]).length > 0),
     '回退沿用冻结的平台口播台词清单');
-  assert(compatDrafts.every(prompt => (prompt.hardRules as string[]).some(rule => rule.includes('逐字出现至少一句'))));
+  assert(compatDrafts.every(prompt => (prompt.hardRules as string[]).some(rule => rule.includes('候选原声'))),
+    '兼容模式把口播当候选原声，不再是必填台词');
+  assert(compatDrafts.every(prompt => !(prompt.hardRules as string[]).join('\n').includes('必填口播台词')),
+    '旧口径的「必填口播」硬要求已经撤掉');
+
+  // -------------------------------------------------------------------------
+  // I. 适配判断放弃名额：模型判断接不上就记 null，后续追加写稿还能再用这一段
+  // -------------------------------------------------------------------------
+  const batchI = createBatchProduction(db, 'p', '放弃名额后释放', undefined, { planningMode: 'formula' });
+  await seedBatch(batchI, { shots: ['g1', 'p1'], voices: ['open'] });
+  const skipModel = makeModel({ skipVoiceLine: L_OPEN });
+  const skipped = await startViralWriteRun(db, 'p', batchI,
+    { platformCounts: { 淘宝信息流: 2 }, copies: 1, providerId: 'fake-voice-model', mode: 'replace' },
+    skipModel.model);
+  assert.equal(skipped.run?.state, 'completed', JSON.stringify(skipped.run?.errors));
+  assert.deepEqual(skipped.run?.plan.map(item => item.voiceOver?.code ?? null), ['VO1', null]);
+  assert.equal(notesOf(batchI, 1).voiceOver, null, '判断接不上就记 null，不占这个名额');
+  assert(!skipped.scripts[0]!.bodyText.includes(L_OPEN), '放弃后写的是纯配音稿');
+  assert(skipped.scripts[0]!.warnings.some(warning => warning.code === 'vo_not_used'),
+    '写稿结果标黄说明没有采用这段原声');
+  const pendingView = readViralReviewView(db, 'p', batchI);
+  assert(pendingView.warnings.some(warning => warning.code === 'vo_not_used' && warning.copyIndex === 1),
+    '审脚本表能看到没采用原声的说明');
+  // 追加一轮：第一条的 null 不算占用，VO1 重新参与分配。
+  const reused = await startViralWriteRun(db, 'p', batchI,
+    { platformCounts: { 淘宝信息流: 1 }, copies: 1, providerId: 'fake-voice-model' }, makeModel().model);
+  assert.equal(reused.run?.state, 'completed', JSON.stringify(reused.run?.errors));
+  assert.equal(reused.run?.plan[0]?.voiceOver?.code, 'VO1', '放弃过的名额在后续脚本里还能再用');
+  const reusedScript = reused.scripts.find(script => script.copyIndex === 3)!;
+  assert(reusedScript.bodyText.includes(L_OPEN), '后续脚本重新采用这段原声');
+  assert.equal((notesOf(batchI, 3).voiceOver as { code: string }).code, 'VO1');
 
   // -------------------------------------------------------------------------
   // H. 审脚本表补写：扣减当前运行未删除脚本占用，用完转纯配音，删稿后释放

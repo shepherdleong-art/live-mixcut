@@ -3,7 +3,7 @@ import type Database from 'better-sqlite3';
 import { BatchDomainError } from '../errors.ts';
 import { listBatchBgmTracks, type BatchBgmTrackView } from '../bgm.ts';
 import { assertFormulaBatch, getFormulaCollection } from './collection-store.ts';
-import { readFormulaInputs } from './import-store.ts';
+import { readFormulaInputs, formulaScriptSessionMatchesAny } from './import-store.ts';
 import type { FormulaScriptRow } from './workbook.ts';
 import { parseFormulaSettings, type FormulaSettings } from './settings.ts';
 import { checkFormulaMusicSelection, selectFormulaMusicPool } from './settings-music.ts';
@@ -37,8 +37,11 @@ export interface FormulaSettingsView {
  */
 function isViralConfirmedScripts(db: Database.Database, projectId: string, batchId: string, scriptsSessionId: string | null): boolean {
   if (!scriptsSessionId) return false;
-  return Boolean(db.prepare('SELECT 1 FROM live_mixcut_viral_confirmations WHERE projectId=? AND batchId=? AND scriptsSessionId=?')
-    .get(projectId, batchId, scriptsSessionId));
+  const rows = db.prepare('SELECT scriptsSessionId FROM live_mixcut_viral_confirmations WHERE projectId=? AND batchId=?')
+    .all(projectId, batchId) as Array<{ scriptsSessionId: string }>;
+  // 确认 A 之后又开修订确认 B：B 是 A 的修订，也是 AI 脚本确认来的，每行同样固定 1 份。
+  return formulaScriptSessionMatchesAny(db, projectId, batchId, scriptsSessionId,
+    rows.map(row => row.scriptsSessionId));
 }
 
 export function readFormulaSettings(db: Database.Database, projectId: string, batchId: string): FormulaSettingsView {  const inputs = readFormulaInputs(db, projectId, batchId);

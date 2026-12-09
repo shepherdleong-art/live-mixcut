@@ -16,7 +16,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
 import { BatchDomainError } from '../errors.ts';
-import { readFormulaInputs, reviseFormulaScriptImport } from '../formula/import-store.ts';
+import { readFormulaInputs, reviseFormulaScriptImport, formulaScriptSessionDescendsFrom } from '../formula/import-store.ts';
 import { estimateSeconds, modelIdentityOf, naturalCompare, parseJson, platformVoiceLines, round1 } from './common.ts';
 import { readViralComparisonsView } from './comparisons.ts';
 import { assignViralCopyFocus, copyPointsForPlatform } from './copy-focus.ts';
@@ -637,9 +637,8 @@ export async function supplementViralCopies(db: Database.Database, projectId: st
       matchedVoiceLines: point
         ? relatedDouyinVoiceLines(voiceSlots.map(slot => slot.line), materials, point.relatedVoiceLines) : undefined,
     };
-    // 每条补写脚本最多领 1 个名额；用完就按纯配音写，不影响别的脚本。
+    // 每条补写脚本最多领 1 个候选名额；用不用由写稿按实际台词判断，不用就释放给后面的脚本。
     const voiceOver = assignVoiceSlots(remainingVoiceSlots, [candidate])[0] ?? null;
-    if (voiceOver) remainingVoiceSlots = remainingVoiceSlots.filter(slot => slot.code !== voiceOver.code);
     const result = await writeViralCopy({
       template,
       platform: input.platform,
@@ -658,6 +657,10 @@ export async function supplementViralCopies(db: Database.Database, projectId: st
       styleCache,
       maxCalls: COPY_MAX_CALLS,
     });
+    // 没采用这段原声就把名额放回剩余池，后面的补写脚本还能用。
+    if (voiceOver && result.voiceOverAdopted) {
+      remainingVoiceSlots = remainingVoiceSlots.filter(slot => slot.code !== voiceOver.code);
+    }
     // 整批判重：和已写好的文案太像就不收，不让这一批查重变差。
     if (batchTexts.some(existing => copiesTooSimilar(result.bodyText, existing, context.voLines))) {
       throw new ViralCopyError('duplicate_copy', '补写的文案和本批已有文案太像，请重试', result.callCount);
@@ -699,7 +702,8 @@ export async function supplementViralCopies(db: Database.Database, projectId: st
         note: item.result.note, warnings: item.result.warnings, noteMissing: item.result.noteMissing,
         style: item.result.style, charCount: item.result.charCount, targetChars: item.result.targetChars,
         focusPointId: item.focusPointId,
-        voiceOver: item.voiceOver,
+        // 只有真正采用才记占用；没采用写成 null，后面的脚本还能再用这一段原声。
+        voiceOver: item.result.voiceOverAdopted ? item.voiceOver : null,
       });
       for (let ordinal = 0; ordinal < copies; ordinal += 1) {
         db.prepare(`INSERT INTO live_mixcut_viral_scripts
@@ -734,7 +738,17 @@ export async function reviseConfirmedViralScripts(db: Database.Database, project
     throw new BatchDomainError('conflict', '这批脚本还没确认，不需要开新修订');
   }
   const inputs = readFormulaInputs(db, projectId, batchId);
-  const draft = await reviseFormulaScriptImport(db, projectId, batchId, view.confirmation.sessionId, {
+  // 确认 A 之后又开过修订并确认 B 时，下游已经指向 B：从当前已确认版本继续开修订，
+  // 不拿旧的 A 去比，否则第二次开修订会被「已保存脚本已变化」挡住。
+  const confirmedSessionId = view.confirmation.sessionId;
+  const downstreamSessionId = inputs.scripts?.sessionId ?? null;
+  const downstreamIsRevision = Boolean(downstreamSessionId && downstreamSessionId !== confirmedSessionId
+    && formulaScriptSessionDescendsFrom(db, projectId, batchId, downstreamSessionId, confirmedSessionId));
+  if (downstreamSessionId && downstreamSessionId !== confirmedSessionId && !downstreamIsRevision) {
+    throw new BatchDomainError('conflict', '已保存脚本已变化，请刷新后重试');
+  }
+  const sourceSessionId = downstreamIsRevision ? downstreamSessionId! : confirmedSessionId;
+  const draft = await reviseFormulaScriptImport(db, projectId, batchId, sourceSessionId, {
     expectedRevision: inputs.revision,
   });
   return {

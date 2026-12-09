@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
-  COPY_MAX_CALLS, COPY_CHARS_PER_SECOND, targetCharsForDuration, charBoundsForTarget, cnLength,
+  COPY_MAX_CALLS, COPY_REPAIR_ATTEMPTS, COPY_VOICE_WITHDRAW_ATTEMPTS, COPY_CHARS_PER_SECOND,
+  targetCharsForDuration, charBoundsForTarget, cnLength,
   splitCopiesIntoLines, findResidualRuns, copiesTooSimilar, endingMissing, ctaLineSatisfied, linesEndingMissing,
   writeViralCopy, ViralCopyError, mapParagraphLabel, VIRAL_COPY_PROMPT_VERSION,
   type ViralCopyInput, type ViralCopyDeps, type ViralCopySellingPoint, type ViralCopyTemplateInput,
@@ -370,14 +371,14 @@ assert.equal(endingMissing([{ label: '总结', text: '喜欢就点下方链接�
   assert.equal(noFootage.calls.length, 0);
 }
 
-// 9. 硬问题合并一次局部修补：漏口播和照抄一起修，未命中的段保持原句。
+// 9. 硬问题合并一次局部修补：后文断裂和照抄一起修，未命中的段保持原句。
 {
   const refEcho = '客厅里这张真皮沙发的打理问题其实一点都不复杂。';
   const template = { ...TEMPLATE, refText: `开头先说：${refEcho}\n结尾给理由：喜欢就早点下手。` };
   const initial = {
     ...GOOD_DRAFT,
     segments: [
-      { label: '钩子', text: '你家的沙发真的选对了吗？', refs: [] },
+      { label: '钩子', text: '同样的户型，为什么我们家更显大？', refs: [] },
       { label: '痛点', text: refEcho, refs: [1] },
       GOOD_DRAFT.segments[2],
       GOOD_DRAFT.segments[3],
@@ -397,13 +398,16 @@ assert.equal(endingMissing([{ label: '总结', text: '喜欢就点下方链接�
   assert.equal(calls.filter(call => call.kind === 'repair').length, 1);
   assert.deepEqual(calls.map(call => call.kind), ['point_filter', 'template_analysis', 'draft', 'repair']);
   const repairPrompt = JSON.parse(calls.find(call => call.kind === 'repair')!.userPrompt) as {
-    issues: Array<{ code: string }>
+    issues: Array<{ code: string; lineNumbers?: number[] }>
   };
-  assert.deepEqual(repairPrompt.issues.map(issue => issue.code).sort(), ['residual_reference', 'vo_missing']);
+  assert.deepEqual(repairPrompt.issues.map(issue => issue.code).sort(), ['copy_break', 'residual_reference']);
+  assert.deepEqual(repairPrompt.issues.find(issue => issue.code === 'copy_break')?.lineNumbers, [1, 2],
+    '断裂问题要带行号交给局部修补');
   assert.deepEqual(findResidualRuns(result.bodyText, template.refText), []);
   assert(result.bodyText.includes(VO_LINE_1));
   assert.equal(result.segments[2].text, GOOD_DRAFT.segments[2].text, '未命中的卖点段原样保留');
   assert.equal(result.segments[3].text, GOOD_DRAFT.segments[3].text, '未命中的行动段原样保留');
+  assert(result.warnings.some(item => item.code === 'copy_continuity_repaired'), '修补结果在写稿结果里标黄');
 }
 
 // 10. 修补一次仍照抄 → 只这一条失败，不继续全文重写。
@@ -593,7 +597,7 @@ assert.equal(endingMissing([{ label: '总结', text: '喜欢就点下方链接�
   assert(error.message.includes('口播'));
 }
 
-// 18. 未传预分配字段：保持按传入口播台词清单要求的兼容行为。
+// 18. 未传预分配字段的兼容调用：口播只是候选，写纯配音稿也正常通过。
 {
   const noVoiceDraft = {
     ...GOOD_DRAFT,
@@ -604,10 +608,216 @@ assert.equal(endingMissing([{ label: '总结', text: '喜欢就点下方链接�
       GOOD_DRAFT.segments[3],
     ],
   };
-  const { model, calls } = makeModel(happyHandlers({ draft: () => noVoiceDraft, repair: () => noVoiceDraft }));
-  await expectCopyError(writeViralCopy(baseInput(), makeDeps(model, { retryDelaysMs: [] })),
-    'vo_missing', '旧调用方式仍然要求逐字写进一句本平台口播台词');
-  assert.equal(calls.filter(call => call.kind === 'repair').length, 1);
+  const { model, calls } = makeModel(happyHandlers({ draft: () => noVoiceDraft }));
+  const result = await writeViralCopy(baseInput(), makeDeps(model, { retryDelaysMs: [] }));
+  assert.deepEqual(calls.map(call => call.kind), ['point_filter', 'template_analysis', 'draft'],
+    '兼容模式没写口播不再判红、不再修补');
+  assert.equal(result.voiceOverAdopted, false, '没引用任何原声就是纯配音稿');
+  assert(![VO_LINE_1, VO_LINE_2].some(line => result.bodyText.includes(line)));
+  const prompt = JSON.parse(calls.find(call => call.kind === 'draft')!.userPrompt) as { hardRules: string[] };
+  assert(!prompt.hardRules.join('\n').includes('必填'), '旧口径的必填口播要求已经撤掉');
+}
+
+// ---------------------------------------------------------------------------
+// M72 等价夹具：同一句原声配两条稿，一条接落地矮脚，一条在「显大→这是什么皮」
+// 处话题断裂。真实 PS838 的 M72 数据不在单测里，靠语义等价的台词验收：
+// 实际原声、计划台词、位置提示和主卖点与写稿链路一致，判断只看「原声＋后文」。
+// ---------------------------------------------------------------------------
+
+const M72_LINE = '同样的户型，为什么我们家更显大？';
+const M72_ACTUAL = '同样户型为什么我们家的更显大';
+
+function m72Material(): ViralMaterialItem {
+  return {
+    assetId: 'asset-m72', contentFingerprint: 'fp-m72', logicalCode: 'M72', category: 'VO', group: '口播-真人',
+    platforms: [], fileName: 'M72_口播_显大.mp4', description: '', sellingPoints: [], actions: [],
+    usableInUs: 0, usableOutUs: 4_000_000, voiceOver: true, voLine: M72_LINE, speechText: M72_ACTUAL,
+    voiceReference: {
+      id: 'ref-m72', revision: 1, source: 'planned_line', text: M72_LINE,
+      plannedLine: M72_LINE, actualText: M72_ACTUAL, inUs: 0, outUs: 4_000_000,
+    },
+    folders: ['speech_opening'], missing: [],
+  };
+}
+
+const M72_ASSIGNMENT = {
+  code: 'M72', line: M72_LINE, actualText: M72_ACTUAL,
+  placement: 'opening' as const, folders: ['speech_opening' as const],
+};
+
+function m72Input(overrides: Partial<ViralCopyInput> = {}): ViralCopyInput {
+  return baseInput({
+    materials: [MATERIALS[0], m72Material()],
+    voLines: [M72_LINE],
+    voiceOverAssignment: M72_ASSIGNMENT,
+    ...overrides,
+  });
+}
+
+// 19. 适配判断：实际原声接不上本稿主题时写纯配音，不判红、不修补。
+{
+  const PURE_DRAFT = {
+    ...GOOD_DRAFT,
+    voiceOverDecision: 'skip',
+    voiceOverReason: '这句问的是空间显大，本稿要讲皮料，接不上。',
+    segments: [
+      { label: '钩子', text: '客厅不大也想买真皮沙发，先看皮面。', refs: [] },
+      { label: '痛点', text: '这是什么皮？', refs: [] },
+      { label: '卖点', text: '这张沙发用的是半青皮，纹理看得清。', refs: [2] },
+      { label: '逼单', text: '点下方链接看看。', refs: [] },
+    ],
+  };
+  const { model, calls } = makeModel(happyHandlers({ draft: () => PURE_DRAFT }));
+  const result = await writeViralCopy(m72Input(), makeDeps(model, { retryDelaysMs: [] }));
+
+  assert.deepEqual(calls.map(call => call.kind), ['point_filter', 'template_analysis', 'draft'],
+    '模型判断接不上就写纯配音，不触发修补');
+  assert.equal(result.voiceOverAdopted, false, '没有采用这段原声');
+  assert(!result.bodyText.includes(M72_LINE), '正文不写这句原声');
+  assert(!result.lines.some(line => line.isVoiceOver), '没有口播行');
+  const warning = result.warnings.find(item => item.code === 'vo_not_used');
+  assert(warning && warning.level === 'yellow', '写稿结果标黄说明没采用');
+  assert.match(warning!.message, /接不上本稿主题|没有采用/, '写清放弃原因');
+
+  const prompt = JSON.parse(calls.find(call => call.kind === 'draft')!.userPrompt) as {
+    voiceOverAssignment?: { line: string; actualText: string; fitRule: string };
+    voiceOverLines: Array<{ logicalCode: string; line: string; actualText: string }>;
+    outputFormat: { voiceOverDecision?: string };
+    rules: string[];
+  };
+  assert.deepEqual(prompt.voiceOverLines.map(item => [item.logicalCode, item.line, item.actualText]),
+    [['M72', M72_LINE, M72_ACTUAL]], '原声清单同时带计划台词和演员实际说的话');
+  assert.equal(prompt.voiceOverAssignment?.actualText, M72_ACTUAL, '适配判断看实际台词');
+  assert.equal(prompt.voiceOverAssignment?.line, M72_LINE, '采用后逐字保留的仍是计划台词');
+  assert.match(prompt.voiceOverAssignment!.fitRule, /skip/, '提示词要求接不上就写 skip');
+  assert(prompt.outputFormat.voiceOverDecision, '首稿输出格式带采用/不采用的决定');
+  assert(prompt.rules.some(rule => rule.includes('候选')), '口播只是候选，不是硬性名额');
+}
+
+// 20. M72 配脚本 4：提问后接落地矮脚和空间感，判为连贯、直接采用。
+{
+  const ADOPT_DRAFT = {
+    ...GOOD_DRAFT,
+    voiceOverDecision: 'adopt',
+    segments: [
+      { label: '钩子', text: M72_LINE, refs: [] },
+      { label: '痛点', text: '落地矮脚把视线压低，空间一下就显大了。', refs: [] },
+      { label: '卖点', text: '这张沙发用的是半青皮，纹理看得清。', refs: [2] },
+      { label: '逼单', text: '点下方链接看看。', refs: [] },
+    ],
+  };
+  const { model, calls } = makeModel(happyHandlers({ draft: () => ADOPT_DRAFT }));
+  const result = await writeViralCopy(m72Input(), makeDeps(model, { retryDelaysMs: [] }));
+
+  assert.deepEqual(calls.map(call => call.kind), ['point_filter', 'template_analysis', 'draft'],
+    '能自然承接就不修补');
+  assert.equal(result.voiceOverAdopted, true);
+  assert(result.bodyText.includes(M72_LINE));
+  assert(!result.warnings.some(item => item.code === 'copy_continuity_repaired'));
+  assert.deepEqual(result.lines.filter(line => line.isVoiceOver).map(line => line.text), [M72_LINE]);
+}
+
+// 21. M72 配脚本 8：「显大→这是什么皮」被新验稿判断裂，带行号局部修补后接上。
+{
+  const BREAK_DRAFT = {
+    ...GOOD_DRAFT,
+    voiceOverDecision: 'adopt',
+    segments: [
+      { label: '钩子', text: M72_LINE, refs: [] },
+      { label: '痛点', text: '这是什么皮？', refs: [] },
+      { label: '卖点', text: '这张沙发用的是半青皮，纹理看得清。', refs: [2] },
+      { label: '逼单', text: '点下方链接看看。', refs: [] },
+    ],
+  };
+  const FIXED = {
+    ...GOOD_DRAFT,
+    voiceOverDecision: 'adopt',
+    segments: [
+      { label: '钩子', text: M72_LINE, refs: [] },
+      { label: '痛点', text: '落地矮脚让视线更低，空间一下就显大了。', refs: [] },
+      { label: '卖点', text: '皮面用的是半青皮，纹理看得清。', refs: [2] },
+      { label: '逼单', text: '点下方链接看看。', refs: [] },
+    ],
+  };
+  const { model, calls } = makeModel(happyHandlers({ draft: () => BREAK_DRAFT, repair: () => FIXED }));
+  const result = await writeViralCopy(m72Input(), makeDeps(model, { retryDelaysMs: [] }));
+
+  const repairCalls = calls.filter(call => call.kind === 'repair');
+  assert.equal(repairCalls.length, 1, '断裂走一次局部修补');
+  const issues = (repairCalls[0]!.payload as { issues: Array<{ code: string; lineNumbers?: number[] }> }).issues;
+  assert.equal(issues[0]!.code, 'copy_break');
+  assert.deepEqual(issues[0]!.lineNumbers, [1, 2], '修补提示词带行号');
+  assert(result.bodyText.includes(M72_LINE), '修补后仍逐字保留采用的这句原声');
+  assert(result.warnings.some(item => item.code === 'copy_continuity_repaired'), '修补结果在写稿结果标黄');
+  assert(!result.bodyText.includes('这是什么皮？'), '话题断裂被改写掉');
+}
+
+// 22. 修补一次仍不连贯：撤下这段口播改成连贯配音，名额释放；调用次数有上界。
+{
+  assert.equal(COPY_REPAIR_ATTEMPTS, 1);
+  assert.equal(COPY_VOICE_WITHDRAW_ATTEMPTS, 1);
+  const BREAK_DRAFT = {
+    ...GOOD_DRAFT,
+    voiceOverDecision: 'adopt',
+    segments: [
+      { label: '钩子', text: M72_LINE, refs: [] },
+      { label: '痛点', text: '这是什么皮？', refs: [] },
+      { label: '卖点', text: '这张沙发用的是半青皮，纹理看得清。', refs: [2] },
+      { label: '逼单', text: '点下方链接看看。', refs: [] },
+    ],
+  };
+  const PURE_FIXED = {
+    ...GOOD_DRAFT,
+    voiceOverDecision: 'skip',
+    segments: [
+      { label: '钩子', text: '同样的户型，落地矮脚让视线更低，空间更显大。', refs: [] },
+      { label: '痛点', text: '这是什么皮？', refs: [] },
+      { label: '卖点', text: '皮面用的是半青皮，纹理看得清。', refs: [2] },
+      { label: '逼单', text: '点下方链接看看。', refs: [] },
+    ],
+  };
+  let repairs = 0;
+  const { model, calls } = makeModel(happyHandlers({
+    draft: () => BREAK_DRAFT,
+    repair: (payload) => {
+      repairs += 1;
+      const withdraw = !Object.prototype.hasOwnProperty.call(payload, 'voiceOverAssignment')
+        || payload.voiceOverAssignment === null;
+      return withdraw ? PURE_FIXED : BREAK_DRAFT;
+    },
+  }));
+  const result = await writeViralCopy(m72Input(), makeDeps(model, { retryDelaysMs: [] }));
+
+  assert.equal(repairs, 2, '一次局部修补 + 一次撤口播，不再整篇重写');
+  assert.equal(result.callCount, 3, '首稿一次、修补两次，仍在调用上限内');
+  assert.equal(result.voiceOverAdopted, false, '撤下口播后按纯配音出稿');
+  assert(!result.bodyText.includes(M72_LINE), '正文不再保留接不上的原声');
+  assert(!result.lines.some(line => line.isVoiceOver));
+  const warning = result.warnings.find(item => item.code === 'vo_withdrawn');
+  assert(warning && warning.level === 'yellow', '撤口播在写稿结果标黄');
+  assert.match(warning!.message, /名额没有占用|接不上/, '说明名额已释放、原因可读');
+  const withdrawPrompt = JSON.parse(calls.find(call => call.kind === 'repair' && call.userPrompt.includes('withdrawVoiceOverReason'))!
+    .userPrompt) as { voiceOverAssignment: null; rules: string[] };
+  assert.equal(withdrawPrompt.voiceOverAssignment, null, '撤口播这次不再要求逐字保留');
+  assert(withdrawPrompt.rules.some(rule => rule.includes('撤下这段口播')));
+}
+
+// 23. 撤口播也修不好：判失败时修补次数仍是 2 次，不无限调用。
+{
+  const BREAK_DRAFT = {
+    ...GOOD_DRAFT,
+    voiceOverDecision: 'adopt',
+    segments: [
+      { label: '钩子', text: M72_LINE, refs: [] },
+      { label: '痛点', text: '这是什么皮？', refs: [] },
+      { label: '卖点', text: '这张沙发用的是半青皮，纹理看得清。', refs: [2] },
+      { label: '逼单', text: '点下方链接看看。', refs: [] },
+    ],
+  };
+  const { model, calls } = makeModel(happyHandlers({ draft: () => BREAK_DRAFT, repair: () => BREAK_DRAFT }));
+  await expectCopyError(writeViralCopy(m72Input(), makeDeps(model, { retryDelaysMs: [] })),
+    'vo_unauthorized', '撤口播后仍保留原台词判失败');
+  assert.equal(calls.filter(call => call.kind === 'repair').length, 2, '最多一次修补 + 一次撤口播');
 }
 
 // ---------------------------------------------------------------------------
