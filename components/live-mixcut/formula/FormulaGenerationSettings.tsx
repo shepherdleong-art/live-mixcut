@@ -226,7 +226,7 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
       await responseBody(await fetch(url.replace('/settings?', '/generation?'), { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ settingsId: saved.saved.id, expectedInputRevision: saved.inputRevision,
           requestKey: `generate:${saved.saved.id}:${saved.inputRevision}` }) }));
-      setView({ ...saved, editable: false }); setMessage('已开始制作，正在打开检查成片。');
+      setView({ ...saved, editable: false }); setMessage('已开始制作。这里和三个页签都留着，上方进度会按后台制作更新；做到可审的成片后，用进度里的「查看已就绪成片」进检查成片。');
       await onGenerated();
     } catch (err) { setError(err instanceof Error ? err.message : '制作未能开始，请重试。'); }
     finally { setBusy(false); submitting.current = false; }

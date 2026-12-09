@@ -4,9 +4,19 @@ import { getBatchPlanningMode } from '../planning-mode.ts';
 import { formulaExecutionAvailable } from './execution-gate.ts';
 import { readFormulaInputEditing } from './input-editing.ts';
 
+/**
+ * 制作中被问到的四类数量，口径与规格「正在后台制作」一行一致：
+ * 配镜=还在逐句找画面，制作=配镜已定正在排时间/配音/过检查，待补=缺口或需处理，
+ * 就绪=制作检查和封面都已成立、可以审片。四类之和恒等于总条数。
+ */
+export interface FormulaGenerationCounts {
+  matching: number; producing: number; needsReview: number; ready: number;
+}
 export interface FormulaGenerationProgress {
   requestId: string; batchVersionId: string; total: number; ready: number; needsAttention: number;
   pending: number; finished: boolean; inputRevisionOpen: boolean;
+  /** 四类数量的分组口径；ready/needsAttention/pending 继续保留，供旧调用方判断批次状态。 */
+  counts: FormulaGenerationCounts;
   items: Array<{ planId: string; scriptNumber: string; copyIndex: number; phase: string;
     status: 'pending' | 'running' | 'needs_attention' | 'ready'; detail: string; retryTaskId: string | null;
     /** 这句匹配没拿到结果：可按条重试逐句匹配，而不是整批重来。 */
@@ -18,6 +28,24 @@ const labels: Record<StageKind, string> = { select: '选片', source_speech: '�
   execution: '检查画面、声音与包装' };
 const order: StageKind[] = ['select', 'source_speech', 'judgment', 'voice', 'voice_narration',
   'audio_mapping', 'narration', 'timeline', 'schedule', 'execution'];
+
+/**
+ * 逐条状态归并成四类数量。判据只用阶段名和逐条状态：选片还没走完算「配镜」，
+ * 其余没失败的阶段算「制作」，有缺口或需处理算「待补」，已可审片算「就绪」。
+ * 界面只消费这四数，不自己再按文案猜分类。
+ */
+export function summarizeFormulaGeneration(
+  items: FormulaGenerationProgress['items'],
+): FormulaGenerationCounts {
+  const counts: FormulaGenerationCounts = { matching: 0, producing: 0, needsReview: 0, ready: 0 };
+  for (const item of items) {
+    if (item.status === 'ready') counts.ready += 1;
+    else if (item.status === 'needs_attention') counts.needsReview += 1;
+    else if (item.phase === labels.select) counts.matching += 1;
+    else counts.producing += 1;
+  }
+  return counts;
+}
 interface StageResult {
   status?: string; message?: string; issues?: Array<{ message?: string }>; conflicts?: Array<{ message?: string }>;
   narrations?: unknown[];
@@ -78,7 +106,9 @@ export function readFormulaGenerationProgress(db: Database.Database, projectId: 
   const items: FormulaGenerationProgress['items'] = outputs.map(output => {
     const card = cardMap.get(output.planId);
     const base = { ...output, retryTaskId: null };
-    if (card?.approvable) return { ...base, phase: '待审片', status: 'ready', detail: '制作检查和封面已完成，可预览并确认；正式视频在导出时渲染。' };
+    // 用「做到可审」而不是「可以批量确认」判断就绪：停止批次只让未完成的工作停手，
+    // 不会把已经做好的成片退回制作中，停止后仍要能从进度面板进去审这些成片。
+    if (card?.reviewReady) return { ...base, phase: '待审片', status: 'ready', detail: '制作检查和封面已完成，可预览并确认；正式视频在导出时渲染。' };
     const chain = (byPlan.get(output.planId) ?? []).filter(stage => stage.kind !== 'execution' || stage.taskId === card?.executionTask?.id)
       .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
     for (const stage of chain) {
@@ -104,9 +134,9 @@ export function readFormulaGenerationProgress(db: Database.Database, projectId: 
     return { ...base, phase: card?.productionReady ? '生成审片封面' : chain.length ? '等待下一阶段' : '选片',
       status: card?.coverTask?.status === 'running' ? 'running' : 'pending', detail: '尚未完成制作，请等待后台处理。' };
   });
-  const ready = items.filter(item => item.status === 'ready').length;
-  const needsAttention = items.filter(item => item.status === 'needs_attention').length;
-  return { requestId: request.id, batchVersionId: request.batchVersionId, total: items.length, ready, needsAttention,
-    pending: items.length - ready - needsAttention, finished: items.length > 0 && ready === items.length,
-    inputRevisionOpen: !!readFormulaInputEditing(db, projectId, batchId).revisionId, items };
+  const counts = summarizeFormulaGeneration(items);
+  return { requestId: request.id, batchVersionId: request.batchVersionId, total: items.length,
+    ready: counts.ready, needsAttention: counts.needsReview,
+    pending: items.length - counts.ready - counts.needsReview, finished: items.length > 0 && counts.ready === items.length,
+    inputRevisionOpen: !!readFormulaInputEditing(db, projectId, batchId).revisionId, counts, items };
 }
