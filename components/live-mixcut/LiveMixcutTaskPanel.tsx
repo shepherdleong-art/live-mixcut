@@ -900,8 +900,10 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
               onOpenMaterials={() => setActiveStep(0)}
               progress={formulaProgress} readOnly={frozen || !!formulaGeneration} onInputRevised={() => loadWorkspace(selectedBatchId)} onGenerated={async () => {
                 setBatchStatus('running');
+                // 生成只是开始制作，不替剪辑师决定去哪一步：刚点完时一条都还没就绪，
+                // 这时跳「检查成片」只会是空白审片页。留在生成设置看数量，等有就绪的
+                // 成片再由进度面板的「查看已就绪成片」进审片。
                 await Promise.all([loadBatchDetail(selectedBatchId), loadTasks(selectedBatchId), loadWorkspace(selectedBatchId)]);
-                setActiveStep(2);
               }} />
             )}
             {content}

@@ -83,6 +83,36 @@ try {
   await expect(page.getByTestId('settings-readiness')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('button', { name: '生成', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: '生成', exact: true }).click();
+  // 点一次生成后必须留在本批次的「生成设置」：此刻一条都还没就绪，跳到检查成片
+  // 只会是空白页。下面同时证明页签没被轮询切走、明细默认收起。
+  await expect(page.getByTestId('script-tab-settings')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('generation-progress')).toBeVisible();
+  await expect(page.getByTestId('generation-progress-counts')).toContainText('配镜');
+  await expect(page.getByTestId('generation-progress-counts')).toContainText('制作');
+  await expect(page.getByTestId('generation-progress-counts')).toContainText('待补');
+  await expect(page.getByTestId('generation-progress-details')).toHaveJSProperty('open', false);
+  await expect(page.getByRole('region', { name: '生成设置' })).toBeVisible();
+  await expect(page.getByTestId('batch-unified-review-screen')).toHaveCount(0);
+  // 明细展开 + 桌面窗口压到 620 高时，三个脚本页签和下方设置仍要到达：
+  // 页签逐个能点，设置区能滚到最后的主按钮上（不是被压成 0 高无处可滚）。
+  await page.setViewportSize({ width: 1280, height: 620 });
+  await page.getByTestId('generation-progress-details').locator('summary').click();
+  await expect(page.getByTestId('generation-progress-details')).toHaveJSProperty('open', true);
+  // 第二步自己必须是滚动容器：桌面宽度不能再用 overflow-hidden 把页签和设置裁掉。
+  const sectionOverflow = await page.getByRole('region', { name: '实拍公式混剪输入' })
+    .evaluate(el => getComputedStyle(el).overflowY);
+  assert.notEqual(sectionOverflow, 'hidden', `第二步要能整段滚动：${sectionOverflow}`);
+  for (const tab of ['settings', 'prepare', 'review', 'prepare', 'settings']) {
+    await page.getByTestId(`script-tab-${tab}`).click();
+    await expect(page.getByTestId(`script-tab-${tab}`)).toHaveAttribute('aria-pressed', 'true');
+  }
+  const saveSettings = page.getByRole('button', { name: '保存生成设置', exact: true });
+  await saveSettings.scrollIntoViewIfNeeded();
+  const saveSettingsBox = await saveSettings.boundingBox();
+  assert(saveSettingsBox && saveSettingsBox.y >= 0 && saveSettingsBox.y + saveSettingsBox.height <= 620,
+    `矮窗口下设置区必须能滚动到达：${JSON.stringify(saveSettingsBox)}`);
+  await page.setViewportSize({ width: 1600, height: 1100 });
+  report.checks.push('生成后留在生成设置，明细默认收起，矮窗口下三页签与设置区仍可到达');
   const completed = await poll(async () => { const v = await workspace(c);
     if (v.formulaGeneration?.needsAttention) throw Error(JSON.stringify(v.formulaGeneration));
     return v.formulaGeneration?.finished ? v : null;
@@ -93,6 +123,14 @@ try {
   assert.equal(report.list.batches.find(b => b.id === blank.id).status, 'draft', 'another batch remains untouched');
   await expect(item).toContainText('已完成', { timeout: 15_000 });
   await expect(item).toContainText('已生成');
+  // 就绪后也不用点步骤条：进度面板里「查看已就绪成片」直接进入有内容的预览。
+  await expect(page.getByTestId('generation-progress-counts')).toContainText('就绪 1');
+  await expect(page.getByTestId('review-ready-outputs')).toBeEnabled();
+  await page.getByTestId('review-ready-outputs').click();
+  await expect(page.getByTestId('batch-unified-review-screen')).toBeVisible();
+  await expect(page.getByLabel('成片实时预览')).toBeVisible();
+  await expect(page.getByText('成片尚未就绪，暂无可播放画面。')).toHaveCount(0);
+  report.checks.push('就绪后从进度面板进入审片，预览区是有画面的成片');
   await page.reload({ waitUntil: 'networkidle' });
   await expect(item).toContainText('已完成');
   await consistent(c, 'completed');
@@ -177,11 +215,35 @@ try {
     [2, '本地验收', 1, 3, 'G1', '收纳更方便。'],
   ] });
   const otherBlank = await copy(partial, '独立空白', false);
-  await generate(partial, 'partial-failure');
+  // 在真实界面上只点一次「生成」，从零条就绪推进到部分就绪：之后不再点任何控件，
+  // 数量靠后台任务与 3 秒轮询自己涨上来。
+  await page.goto(partial.taskUrl, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
+  await page.getByTestId('script-tab-settings').click();
+  await expect(page.getByTestId('settings-readiness')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('button', { name: '生成', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: '生成', exact: true }).click();
+  await expect(page.getByTestId('script-tab-settings')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('batch-unified-review-screen')).toHaveCount(0);
   const partialView = await poll(async () => { const v = await workspace(partial);
     return v.formulaGeneration?.ready === 1 && v.formulaGeneration.needsAttention === 1
       && v.formulaGeneration.pending === 0 ? v : null;
   }, 'one completed and one real narration failure', 90_000);
+  // 轮询把数量推上来后仍停在生成设置；一行数量如实分成四类，明细按需打开。
+  await expect(page.getByTestId('script-tab-settings')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('generation-progress-counts')).toContainText('就绪 1');
+  await expect(page.getByTestId('generation-progress-counts')).toContainText('待补 1');
+  await page.getByTestId('generation-progress-details').locator('summary').click();
+  // 待补镜那条仍能打开处理入口；同批已就绪的照常主动审片。
+  await page.getByTestId('generation-progress').getByRole('button', { name: '去处理' }).click();
+  await expect(page.getByRole('dialog', { name: '处理制作问题' })).toBeVisible();
+  await page.getByRole('button', { name: '关闭制作问题' }).click();
+  await page.getByTestId('review-ready-outputs').click();
+  await expect(page.getByTestId('batch-unified-review-screen')).toBeVisible();
+  await expect(page.getByText('成片尚未就绪，暂无可播放画面。')).toHaveCount(0);
+  // 预览默认跟着第一条成片，所以这里断言已就绪那条在审片工作台里确实可确认。
+  await expect(page.getByText('制作检查通过，可以预览并确认成片')).toBeVisible();
+  report.checks.push('界面点一次生成后从零条就绪推进到部分就绪：停留页签、四类数量、待补入口与主动审片都在');
   await consistent(partial, 'partially_completed');
   await page.goto(partial.taskUrl, { waitUntil: 'networkidle' });
   const partialItem = page.getByTestId(`live-mixcut-batch-${partial.project.batchId}`);
@@ -205,6 +267,33 @@ try {
   assert.equal(siblingStates.batches.find(b => b.id === otherBlank.batchId).status, 'draft');
   await consistent(c, 'completed');
   report.checks.push('partial and total failure agree across APIs; independent blank/completed siblings are unchanged');
+
+  // 停止批次只让没做完的工作停手：已经做好的成片仍算就绪，仍能从进度面板进去审。
+  fixture.controls.failTtsMatch = null;
+  const stoppedReady = await copy(failed, '停止后仍可审');
+  await generate(stoppedReady, 'stopped-still-reviewable');
+  await poll(async () => (await workspace(stoppedReady)).formulaGeneration?.finished, 'ready before stop', 90_000);
+  await fixture.request(`${stoppedReady.base}/control${stoppedReady.q}`, { action: 'stop' });
+  const stoppedReadyView = await workspace(stoppedReady);
+  assert.equal(stoppedReadyView.batch.controlState, 'stopped');
+  const stoppedTotal = stoppedReadyView.formulaGeneration.total;
+  assert(stoppedTotal > 0);
+  assert.equal(stoppedReadyView.formulaGeneration.ready, stoppedTotal, '停止不能把已经做好的成片退回制作中');
+  assert.equal(stoppedReadyView.formulaGeneration.counts.ready, stoppedTotal);
+  assert(stoppedReadyView.cards.every(card => !card.approvable), '停止后不再允许批量确认');
+  await page.goto(stoppedReady.taskUrl, { waitUntil: 'networkidle' });
+  // 准备素材会收起批次概览给图库腾宽度；先展开，再选中这条已停止的批次。
+  await page.getByRole('button', { name: '批次概览' }).click();
+  await page.getByTestId(`live-mixcut-batch-${stoppedReady.batchId}`).getByRole('button').first().click();
+  await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
+  await page.getByTestId('script-tab-settings').click();
+  await expect(page.getByTestId('generation-progress-counts')).toContainText(`就绪 ${stoppedTotal}`, { timeout: 30_000 });
+  await expect(page.getByTestId('review-ready-outputs')).toBeEnabled();
+  await page.getByTestId('review-ready-outputs').click();
+  await expect(page.getByTestId('batch-unified-review-screen')).toBeVisible();
+  await expect(page.getByLabel('成片实时预览')).toBeVisible();
+  report.checks.push('停止批次后已就绪成片仍算就绪，并能从进度面板进入有画面的审片');
+  await page.goto(partial.taskUrl, { waitUntil: 'networkidle' });
 
   fixture.controls.failTtsMatch = null; fixture.controls.holdJudgment = true;
   const held = await copy(failed, '控制态保持');
