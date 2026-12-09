@@ -14,7 +14,7 @@ import { previewSourceAudio } from './preview-source-audio.ts';
 import { projectAssetFileIdentity, projectAssetMimeType } from '../project-asset-media.ts';
 import { resolveSourceFilePath } from '../media-catalog.ts';
 import { arrangeFormulaTime, framesToMicroseconds, SCHEDULING_FPS, validateFormulaShortFilm, type NarrationTake, type TimelinePlan, type VoicePlan } from '../scheduling/index.ts';
-import type { SchedulingJudgment, SchedulingScript, SchedulingSlotMaterial } from '../scheduling/types.ts';
+import type { SchedulingJudgment, SchedulingLineGap, SchedulingLineTake, SchedulingScript, SchedulingSlotMaterial } from '../scheduling/types.ts';
 import type { FormulaGenerationOutput, FormulaGenerationRequest } from './generation.ts';
 import type { FormulaSelection } from './selection.ts';
 import { readFormulaVoiceStage, readFormulaVoiceNarrationResultOfStage, readFormulaVoiceResultOfStage,
@@ -41,6 +41,8 @@ export interface FormulaScheduleStageResult {
   narrationStageId: string | null;
   plan: VoicePlan;
   timeline: TimelinePlan;
+  /** 排时间阶段发现的句级缺口；有缺口时这一句保留声音、暂时没有画面，等补镜。 */
+  lineGaps?: SchedulingLineGap[];
   /** 每段人声实际取用区间的响度测量；旧结果没有时按未调平处理。 */
   audioLoudness?: FormulaScheduleAudioLoudness[];
   warnings: string[];
@@ -57,6 +59,33 @@ export interface FormulaScheduleStage {
  */
 export function withFormulaFrozenActions(materials: SchedulingSlotMaterial[],
   request: FormulaGenerationRequest): SchedulingSlotMaterial[] {
+  const actionByAsset = frozenActionsByAsset(request);
+  return materials.map(material => ({
+    ...material,
+    files: material.files.map(file => file.speech
+      ? file
+      : { ...file, action: actionByAsset.get(file.assetId) ?? null }),
+  }));
+}
+
+/**
+ * 逐句匹配带来的本句候选也按冻结资料重建动作打点：
+ * 定声音阶段封存的动作可能被截断，排时间必须用完整打点判断「动作做完」还在不在可取片段里。
+ */
+export function withFormulaFrozenTakeActions(lineTakes: readonly SchedulingLineTake[] | undefined,
+  request: FormulaGenerationRequest): SchedulingLineTake[] | undefined {
+  if (!lineTakes) return undefined;
+  const actionByAsset = frozenActionsByAsset(request);
+  return lineTakes.map(take => ({
+    ...take,
+    candidates: take.candidates.map(file => file.speech
+      ? file
+      : { ...file, action: actionByAsset.get(file.assetId) ?? null }),
+  }));
+}
+
+function frozenActionsByAsset(request: FormulaGenerationRequest):
+Map<string, { startUs: number; doneUs: number | null; endUs: number; seen: boolean } | null> {
   const actionByAsset = new Map<string, { startUs: number; doneUs: number | null; endUs: number; seen: boolean } | null>();
   const snapshot = formulaGenerationMaterialSnapshot(request);
   if (snapshot) {
@@ -78,12 +107,7 @@ export function withFormulaFrozenActions(materials: SchedulingSlotMaterial[],
       } : null);
     }
   }
-  return materials.map(material => ({
-    ...material,
-    files: material.files.map(file => file.speech
-      ? file
-      : { ...file, action: actionByAsset.get(file.assetId) ?? null }),
-  }));
+  return actionByAsset;
 }
 
 export function readFormulaScheduleStage(db: Database.Database, stageId: string): FormulaScheduleStage {
@@ -128,6 +152,8 @@ export interface FormulaSchedulePlanInput {
   materials: import('../scheduling/types.ts').SchedulingSlotMaterial[];
   judgment: SchedulingJudgment;
   narration: FormulaVoiceNarrationStageResult | null;
+  /** 逐句匹配的取段与合格候选；旧阶段结果没有时按旧规矩补镜。 */
+  lineTakes?: readonly SchedulingLineTake[];
 }
 
 /** 纯计算：排片计算 + 逐条检查。规矩 h 不通过时抛错，由调用方让这条成片带原因失败。 */
@@ -143,7 +169,8 @@ export function buildFormulaSchedulePlan(input: FormulaSchedulePlanInput): Timel
     return { lineIndex: line.index, text: line.text, durationUs: framesToMicroseconds(Math.max(1, end - start)), words: [] };
   }) : narrationTakes(input.narration);
   const timeline = arrangeFormulaTime({ plan: input.plan, materials: input.materials, narrations: narration,
-    judgment: input.judgment, scriptNumber: input.script.scriptNumber, copyIndex: input.script.copyIndex });
+    judgment: input.judgment, scriptNumber: input.script.scriptNumber, copyIndex: input.script.copyIndex,
+    ...(input.lineTakes?.length ? { lineTakes: input.lineTakes } : {}) });
   if (external) {
     timeline.sounds = [{ id: `narration:${external.lineIndex}`, kind: 'narration', slotIndex: null,
       lineIndexes: lines.map(line => line.index), logicalCode: null, assetId: null,

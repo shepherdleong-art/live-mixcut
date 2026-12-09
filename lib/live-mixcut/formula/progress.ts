@@ -91,6 +91,11 @@ export function readFormulaGenerationProgress(db: Database.Database, projectId: 
       }
       if (stage.status !== 'succeeded') return { ...base, phase: stageLabel(stage.kind),
         status: stage.status === 'running' ? 'running' : 'pending', detail: stage.status === 'cancelled' ? '任务已中止，请检查批次控制状态。' : '后台会继续处理，刷新或关闭页面不会重新选片。' };
+      // 排时间发现句子缺画面：任务本身做完了，这一条要等补镜，不能算失败也不能算就绪。
+      if (stage.kind === 'schedule' && (result?.lineGaps ?? []).length) {
+        return { ...base, phase: stageLabel(stage.kind), status: 'needs_attention',
+          detail: (result && lineGapMessage(result)) || '排时间发现这一条还有句子缺画面，待补镜后继续', retryTaskId: null, retryMatching: false };
+      }
       if (stage.kind === 'audio_mapping' && result?.status === 'mapped' && result.narrations?.length && !request.hasTtsService
         && !chain.some(item => item.kind === 'narration')) {
         return { ...base, phase: labels.narration, status: 'needs_attention',
