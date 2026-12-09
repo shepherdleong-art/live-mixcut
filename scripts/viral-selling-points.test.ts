@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { register } from 'node:module';
+import { setTimeout as delay } from 'node:timers/promises';
 import Database from 'better-sqlite3';
 import type {
   ViralSellingPointVisionModel, ViralRawPageExtraction, ViralOrganizedPoint, ViralPointFact,
@@ -653,6 +655,66 @@ try {
     assert(batched.points.every(point => point.limits.length === 1), '限定条件随每条事实保留');
   }
 
+  // 真实适配器遇到分组缺字段时带反馈；合组写库后每条事实与原文仍逐字完整。
+  {
+    register('./typescript-extension-loader.mjs', import.meta.url);
+    const { getDb, closeDb } = await import('../lib/db.ts');
+    const { resolveSellingPointModel } = await import('../lib/live-mixcut/viral/extract-model.ts');
+    const project = 'organized-evidence';
+    seedLiveMixcutProjects({ db }, [project]);
+    await importDetailPageImage(db, project, { sourceName: '依据.jpg', bytes: pageA });
+    const points = Array.from({ length: 5 }, (_, index) => ({
+      ...goodLowPoint, title: `部件${index}`, fact: `部件${index}：${'支撑'.repeat(220)}`,
+      evidenceQuote: `原文${index}：${'坐垫'.repeat(220)}`,
+    }));
+    let extractCalls = 0;
+    const feedback: Array<string | undefined> = [];
+    const originalFetch = globalThis.fetch;
+    try {
+      getDb().prepare(`INSERT INTO script_providers
+        (id,name,baseUrl,apiKey,model,supportsVision,isBuiltin) VALUES (?,?,?,?,?,1,0)`)
+        .run(project, '整理测试', 'https://fixture.invalid/v1', 'fixture', 'fixture');
+      globalThis.fetch = async (_url, init) => {
+        const content = JSON.parse(String(init?.body)).messages[1].content;
+        const prompt = JSON.parse(typeof content === 'string' ? content : content[0].text);
+        let reply: unknown;
+        if (prompt.task === 'extract_detail_page_selling_points') {
+          reply = ++extractCalls === 1 ? {} : { sellingPoints: points };
+        } else if (prompt.task === 'visual_evidence_closed_question') {
+          reply = { quote: prompt.claim };
+        } else {
+          assert.equal(prompt.task, 'organize_product_selling_points');
+          feedback.push(prompt.feedback);
+          const valid = { title: '坐垫结构', detail: '支撑坐垫', factIds: points.map((_, i) => `F${i + 1}`) };
+          const malformed = { title: '缺少事实引用', detail: '不应进入提示的模型原文' };
+          const responses = [[malformed], [valid, malformed], [valid]];
+          reply = { sellingPoints: responses[feedback.length - 1] };
+        }
+        return Response.json({ choices: [{ message: { content: JSON.stringify(reply) } }] });
+      };
+      const model = await resolveSellingPointModel(project);
+      const backoffs: number[] = [];
+      const view = await sp.organizeSellingPointExtraction(db, project, { expectedRevision: 0,
+        retry: { sleep: async ms => { backoffs.push(ms); } },
+      }, model);
+      assert.equal(view.run?.state, 'completed', view.run?.message ?? '');
+      assert.equal(extractCalls, 2);
+      assert.equal(backoffs.length, 1, '只有缺少卖点数组的提取响应触发退避');
+      assert.equal(feedback.length, 3);
+      assert.equal(feedback[0], undefined);
+      for (const message of feedback.slice(1)) {
+        assert.match(message!, /factIds/);
+        assert.doesNotMatch(message!, /不应进入提示的模型原文/);
+      }
+      assert.equal(view.points.length, 1);
+      assert.equal(view.points[0]!.factText, points.map(point => point.fact).join('\n'));
+      assert.equal(view.points[0]!.evidence, points.map(point => point.evidenceQuote).join('\n'));
+    } finally {
+      globalThis.fetch = originalFetch;
+      closeDb();
+    }
+  }
+
   // 11.2 整体整理只返回推理内容或被截断时，不再拿同一份事实原样重试，而是立即改成分批。
   {
     const { ProviderDiagnosticError } = await import('../lib/script-providers/error-diagnostics.ts');
@@ -929,6 +991,44 @@ try {
     assert.equal(resumed.revision, 1);
   }
 
+  // 无卖点的切片是有效断点；缺少数组的模型回答和历史断点都必须补读。
+  {
+    const project = 'malformed-checkpoint';
+    seedLiveMixcutProjects({ db }, [project]);
+    await importDetailPageImage(db, project, { sourceName: '两批.jpg', bytes: await imageBytes(1200, 7000, '#aae') });
+    const starts: number[] = [];
+    const model = makeModel({
+      extract: async ({ startIndex }) => {
+        starts.push(startIndex);
+        return (startIndex === 1 ? { sellingPoints: [] } : {}) as ViralRawPageExtraction;
+      },
+    });
+    const options = { expectedRevision: 0, concurrency: { initial: 1, max: 1 },
+      retry: { maxTransientRetries: 1, sleep: async () => {} } };
+    const failed = await sp.organizeSellingPointExtraction(db, project, options, model);
+    assert.equal(failed.run?.state, 'failed');
+    assert.match(failed.run!.message!, /无效 JSON/);
+    assert.deepEqual(starts, [1, 7, 7]);
+    const runId = failed.run!.id;
+    const row = db.prepare('SELECT progressJson FROM live_mixcut_viral_extract_runs WHERE id=?').get(runId) as { progressJson: string };
+    const progress = JSON.parse(row.progressJson);
+    assert.deepEqual(Object.keys(progress.batches), ['0:1']);
+    assert.deepEqual(progress.batches['0:1'].result.points, []);
+    assert.deepEqual(progress.pageResults, {});
+    progress.pageResults['0'] = {};
+    progress.batches['0:7'] = { pageIndex: 0, startIndex: 7, tileCount: progress.tiles.total - 6, result: {} };
+    db.prepare('UPDATE live_mixcut_viral_extract_runs SET progressJson=? WHERE id=?').run(JSON.stringify(progress), runId);
+    starts.length = 0;
+    const resumed = await sp.organizeSellingPointExtraction(db, project, {
+      ...options, intent: { mode: 'resume', runId },
+    }, makeModel({
+      extract: async ({ startIndex }) => { starts.push(startIndex); return manyPointExtraction(1); },
+      organize: facts => facts.map(fact => ({ title: fact.title, detail: fact.fact, factIds: [fact.id] })),
+    }));
+    assert.equal(resumed.run?.state, 'completed', resumed.run?.message ?? '');
+    assert.deepEqual(starts, [7]);
+  }
+
   // 12.1 显式 fresh 忽略兼容断点，仍从第一批重看全部切片。
   {
     const { ProviderDiagnosticError } = await import('../lib/script-providers/error-diagnostics.ts');
@@ -1015,6 +1115,19 @@ try {
     assert.equal(resumeMeta.runId, failed.run!.id);
     assert.equal(resumeMeta.sourceMatches, true);
     assert.equal(resumeMeta.modelMatches, true);
+
+    const checkpoint = db.prepare('SELECT settingsJson,progressJson FROM live_mixcut_viral_extract_runs WHERE id=?')
+      .get(failed.run!.id) as { settingsJson: string; progressJson: string };
+    const updateCheckpoint = db.prepare('UPDATE live_mixcut_viral_extract_runs SET settingsJson=?,progressJson=? WHERE id=?');
+    for (const [settingsVersion, progressVersion] of [[2, 2], [1, 2]]) {
+      updateCheckpoint.run(JSON.stringify({ ...JSON.parse(checkpoint.settingsJson), checkpointVersion: settingsVersion }),
+        JSON.stringify({ ...JSON.parse(checkpoint.progressJson), checkpointVersion: progressVersion }), failed.run!.id);
+      assert.equal(sp.readSellingPointsView(db, 'checkpoint-62', undefined, terminalModel).resume.available, false);
+      await assert.rejects(() => sp.organizeSellingPointExtraction(db, 'checkpoint-62', {
+        expectedRevision: 0, intent: { mode: 'resume', runId: failed.run!.id },
+      }, terminalModel), /断点版本不兼容/);
+    }
+    updateCheckpoint.run(checkpoint.settingsJson, checkpoint.progressJson, failed.run!.id);
 
     let wrongCalls = 0;
     const wrongModel = makeModel({
@@ -1231,6 +1344,53 @@ try {
     assert.equal(settled.run?.state, 'cancelled', '在飞结果不得把已停止运行改回完成');
     assert.equal(settled.revision, 0);
     assert.equal(settled.publishedLibraryId ?? null, null);
+  }
+
+  // 鉴权失败打断另一批的退避，已发出的第三批仍可成功落盘，第四批不派发。
+  {
+    const { ProviderDiagnosticError } = await import('../lib/script-providers/error-diagnostics.ts');
+    const project = 'terminal-during-backoff';
+    seedLiveMixcutProjects({ db }, [project]);
+    await importDetailPageImage(db, project, { sourceName: '四批.jpg', bytes: parallelBytes });
+    const sleeping = Promise.withResolvers<void>();
+    const releaseLateBatch = Promise.withResolvers<void>();
+    const starts: number[] = [];
+    let interrupted = false;
+    const model = makeModel({
+      extract: async ({ startIndex, signal }) => {
+        starts.push(startIndex);
+        if (startIndex === 1) throw new ProviderDiagnosticError('rate_limited', '上游限流');
+        if (startIndex === 7) {
+          await sleeping.promise;
+          throw new ProviderDiagnosticError('auth_failed', '上游鉴权失败');
+        }
+        await releaseLateBatch.promise;
+        signal.throwIfAborted();
+        return manyPointExtraction(1);
+      },
+    });
+    const failed = await sp.organizeSellingPointExtraction(db, project, {
+      expectedRevision: 0, concurrency: { initial: 3, max: 3 },
+      retry: { sleep: async (_ms, signal) => {
+        sleeping.resolve();
+        try { await delay(1_000, undefined, { signal }); }
+        finally { interrupted = signal.aborted; releaseLateBatch.resolve(); }
+      } },
+    }, model);
+    assert.equal(interrupted, true, '终止错误应立即中断退避');
+    assert.equal(failed.run?.state, 'failed');
+    assert.match(failed.run!.message!, /鉴权失败/);
+    assert.deepEqual(starts, [1, 7, 13]);
+    starts.length = 0;
+    const resumed = await sp.organizeSellingPointExtraction(db, project, {
+      expectedRevision: 0, intent: { mode: 'resume', runId: failed.run!.id }, concurrency: { initial: 1, max: 1 },
+    }, makeModel({
+      extract: async ({ startIndex }) => { starts.push(startIndex); return manyPointExtraction(0); },
+      organize: facts => facts.map(fact => ({ title: fact.title, detail: fact.fact, factIds: [fact.id] })),
+    }));
+    assert.equal(resumed.run?.state, 'completed', resumed.run?.message ?? '');
+    assert.deepEqual(starts, [1, 7, 19]);
+    assert.equal(resumed.points.length, 1, '终止后由在飞响应写入的卖点随续提发布');
   }
 
   // 16. 复看 quote=null 只排除单条；鉴权失败必须终止整轮并保留上一版。

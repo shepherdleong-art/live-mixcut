@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import Database from 'better-sqlite3';
 import ExcelJS from 'exceljs';
 import {
@@ -106,6 +107,7 @@ function draftVariant(index: number) {
     { title: '真皮沙发放心养猫', coverPrimary: '养猫也能买真皮', pain: '怕猫抓、又怕不好打理，很多人卡在这一步。', selling: '这张沙发用半青皮，猫爪划一下也不心疼。', cta: '点下方链接看看。' },
     { title: '养猫家庭选沙发', coverPrimary: '关键看皮面', pain: '担心猫抓，也担心难清理，这些顾虑我都懂。', selling: '半青皮这个材质，钥匙划一下也不留印子。', cta: '喜欢就点下方链接。' },
     { title: '客厅里养猫也能用', coverPrimary: '打理不麻烦', pain: '家里有猫，选沙发怕抓花，我也纠结很久。', selling: '这张沙发的皮面用的是半青皮，摸着扎实。', cta: '想看细节点下方链接。' },
+    { title: '先摸摸扶手再挑沙发', coverPrimary: '扶手摸起来怎样', pain: '我挑沙发总要坐一会儿，胳膊搭在扶手上才知道合不合适。', selling: '手掌从这块半青皮上慢慢滑过去，皮面的纹理能摸得到。', cta: '想看纹理可以打开详情页。' },
   ];
   const variant = variants[(index - 1) % variants.length];
   return {
@@ -448,6 +450,45 @@ try {
   assert.equal(gatewayRun.run?.stats.networkRetries, 1);
   assert.equal(gatewayRun.run?.stats.drafts, 1);
   assert.equal(currentViralWriteConcurrency(gatewayProviderId), 2, '400001 后并发立即减半');
+
+  // 四条首稿同时遇到 400001。让第一次重试保持在飞，覆盖其余三条的首次退避窗口。
+  const waveProviderId = 'fake-simultaneous-400001';
+  const waveBase = makeRunModel({});
+  const firstWave = Promise.withResolvers<void>();
+  const waveTimeout = AbortSignal.timeout(10_000);
+  waveTimeout.addEventListener('abort', () => firstWave.reject(waveTimeout.reason), { once: true });
+  let draftAttempts = 0;
+  let retryWindow: Promise<void> | undefined;
+  let retriesInFlight = 0;
+  let retryPeak = 0;
+  const waveRun = await startViralWriteRun(db, 'p', batch,
+    { platformCounts: { 淘宝信息流: 4 }, copies: 1, providerId: waveProviderId }, {
+      ...waveBase.model,
+      id: waveProviderId,
+      async complete(input) {
+        if (JSON.parse(input.userPrompt).kind !== 'viral_draft') return waveBase.model.complete(input);
+        draftAttempts += 1;
+        if (draftAttempts <= 4) {
+          if (draftAttempts === 4) firstWave.resolve();
+          await firstWave.promise;
+          throw new ProviderDiagnosticError('company_gateway_rejected', '公司网关拒绝请求（400001）', 400);
+        }
+        retriesInFlight += 1;
+        retryPeak = Math.max(retryPeak, retriesInFlight);
+        try {
+          retryWindow ??= delay(1_500, undefined, { signal: input.signal });
+          await retryWindow;
+          return await waveBase.model.complete(input);
+        } finally {
+          retriesInFlight -= 1;
+        }
+      },
+    }, waveTimeout);
+  assert.equal(retryPeak, 1, '四次同时降速后，退避结束的首稿最多一路实际请求');
+  assert.equal(waveRun.run?.counts.ready, 4);
+  assert.equal(waveRun.run.stats.drafts, 4);
+  assert.equal(waveRun.run.stats.networkRetries, 4);
+  assert.deepEqual(waveRun.scripts.map(script => script.callCount), [2, 2, 2, 2]);
 
   // 4.3 50 条全命中且一次合格：首稿恰 50 次，准备缓存只记命中、不增加实发。
   const fiftyModel = makeRunModel({

@@ -13,6 +13,7 @@ import { listSellingPointModels, resolveSellingPointModel } from '@/lib/live-mix
 import { compareAfterSellingPointExtraction } from '@/lib/live-mixcut/viral/comparisons';
 import { resolveTextJsonModel, type TextJsonModel } from '@/lib/media-core/adapters/text-json';
 import { BatchDomainError } from '@/lib/live-mixcut/errors';
+import { isProviderDiagnosticError } from '@/lib/script-providers/error-diagnostics';
 import { BATCH_NO_STORE_HEADERS, batchRouteErrorResponse } from '../../batches/response';
 import { readViralBody, viralProjectId } from '../http';
 
@@ -72,7 +73,13 @@ export async function POST(request: NextRequest) {
         throw new BatchDomainError('invalid_input', '继续提取缺少运行编号');
       }
     }
-    const model = await resolveSellingPointModel(body.providerId);
+    const model = await resolveSellingPointModel(body.providerId).catch(error => {
+      if (isProviderDiagnosticError(error) && error.category === 'model_not_found') {
+        if (intent?.mode === 'resume') throw new BatchDomainError('conflict', '提取模型已不可用，请刷新并重新选择模型提取');
+        throw new BatchDomainError('invalid_input', error.message);
+      }
+      throw error;
+    });
     const db = getDb();
     const view = await organizeSellingPointExtraction(db, projectId,
       { expectedRevision: Number(body.expectedRevision), signal: request.signal, ...(intent ? { intent } : {}) }, model);

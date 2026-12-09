@@ -31,6 +31,12 @@ try {
     AdaptiveAnalysisLimiter, analysisLimiterFor, currentAnalysisConcurrency, resetAnalysisConcurrencyForTest,
     isAnalysisThrottleError, isAnalysisTransientError, ANALYSIS_CONCURRENCY_DEFAULT_MAX,
   } = await import('../lib/live-mixcut/formula/analysis-concurrency.ts');
+  const { createProviderHttpError, normalizeProviderError } = await import('../lib/script-providers/error-diagnostics.ts');
+  const transportFailure = normalizeProviderError(new TypeError('fetch failed'));
+  assert.equal(isAnalysisTransientError(transportFailure), true);
+  assert.equal(isAnalysisThrottleError(transportFailure), false);
+  const exhaustedQuota = createProviderHttpError({ status: 429, body: '{"error":{"code":"insufficient_quota"}}' });
+  assert.equal(isAnalysisTransientError(exhaustedQuota), false);
   const { listFormulaMaterialAnalyses } = await import('../lib/live-mixcut/formula/material-analysis.ts');
   const { VIDEO_ACTION_ANALYSIS_METHOD: method } = await import('../lib/media-core/adapters/video-analysis.ts');
   const options = { db, ...schemaUpgradeRuntimePaths(root) };

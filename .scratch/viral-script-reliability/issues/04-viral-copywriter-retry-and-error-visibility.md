@@ -72,3 +72,7 @@ Blocked by: 01
 - **验证**：指定六套回归 → `6/6 通过`；`scripts/viral-copywriter.playwright.test.mjs` → 通过。
 - `npm run typecheck` → 通过。
 - `npm run lint` → 通过，**0 error / 26 warning（均为既有 warning，0 新增 error）**。
+
+### PR #13 合并前复验
+
+四条首稿同时收到公司网关 400001 时，回归测试测得退避后的请求并发峰值为 1。四条文案均完成，各用两次请求。另一个用例在重试排队期间停止，验证请求未发出，调用计数保持为 1。

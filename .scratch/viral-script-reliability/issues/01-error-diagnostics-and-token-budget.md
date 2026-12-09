@@ -44,3 +44,7 @@ Blocked by: 无（可立即开始）
 - **验证**：`node scripts/live-mixcut-port/run-tests.mjs scripts/script-provider-stream-adapters.test.ts scripts/viral-copy-single-pass.test.ts scripts/viral-copy-run.test.ts scripts/viral-copywriter.test.ts scripts/viral-selling-points.test.ts scripts/viral-comparisons.test.ts` → `6/6 通过`。
 - `npm run typecheck` → 通过。
 - `npm run lint` → 通过，**0 error / 26 warning（均为既有 warning，0 新增 error）**。
+
+### PR #13 合并前复验
+
+`script-provider-stream-adapters.test.ts` 已覆盖字符串 SSE 错误、限流码与消息冲突、请求编号恰为 400001，以及 Gemini、Anthropic 和 OpenAI 接口的输出拒绝。Gemini 单独覆盖了正文为空且达到上限、仅有推理、推理和正文分段返回。素材分析并发测试确认网络中断仍可补试，429 额度耗尽会停止。

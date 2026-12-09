@@ -134,7 +134,7 @@ export async function chatCompletion(
     let data: {
       id?: string;
       model?: string;
-      content?: string | Array<{ type?: string; text?: string }>;
+      content?: string | Array<{ type?: string; text?: string; thinking?: string }>;
       stop_reason?: string | null;
     };
     try {
@@ -169,6 +169,9 @@ export async function chatCompletion(
       throw createProviderEmptyOutputError({
         providerName: config.name,
         finishReason,
+        reasoning: Array.isArray(data.content)
+          ? data.content.filter(block => block.type === 'thinking').map(block => block.thinking).join('')
+          : undefined,
         maxTokens: options.maxTokens ?? runtime?.maxTokens ?? config.maxTokens,
       });
     }

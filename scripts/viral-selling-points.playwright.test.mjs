@@ -364,6 +364,13 @@ try {
     }),
   });
   assert.equal(staleResponse.status, 409);
+  const removedProvider = await fetch(`${origin}${pointsUrl}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ expectedRevision: (await points()).revision, providerId: 'removed-provider',
+      intent: { mode: 'resume', runId: interruptedRunId } }),
+  });
+  assert.equal(removedProvider.status, 409);
+  assert.match((await removedProvider.json()).message, /刷新/);
   assert.equal(calls.length, callsBeforeStaleResume, '过期续提在模型调用前拒绝');
   await modelSelect.selectOption(provider.id);
   await expect(continueButton).toBeVisible();
@@ -445,9 +452,20 @@ try {
   assert.equal(firstRevision.points[0].checked, false, '旧版本的勾选也保留');
   assert.equal(calls.length, callCount, '重开后读取不会调用模型');
 
+  // 上次 451 留下了第一页的断点。两个按钮同时可用时，重新提取仍须重看第一页。
+  await page.getByRole('radio', { name: 'AI 写脚本', exact: true }).check();
+  await expect(continueButton).toBeVisible();
+  await reextract.click();
+  await expect.poll(async () => (await points()).revision, { timeout: 40_000 }).toBe(5);
+  assert.deepEqual(calls.slice(callCount).filter(call => call.kind === 'extract')
+    .map(call => call.pageIndex), [0, 1], '有可用断点时重新提取仍重看全部页');
+  assert.equal(extractionPosts.at(-1)?.intent?.mode, 'fresh');
+  assert.deepEqual(pageErrors, []);
+  assert.deepEqual(fixtureErrors, []);
+  const finalView = await points();
   fs.writeFileSync(path.join(evidence, 'report.json'), JSON.stringify({
     projectId, batchId: project.batchId, secondBatchId: secondBatch.id,
-    revisions: reopened.revision, libraries: reopened.libraries.length,
+    revisions: finalView.revision, libraries: finalView.libraries.length,
     calls: calls.map(call => ({ kind: call.kind, pageIndex: call.pageIndex, images: call.images })),
     extractionIntents: extractionPosts.map(post => post.intent),
     pageErrors, fixtureErrors, restartReadback: true,

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { AnalysisPermitPool } from '../lib/live-mixcut/formula/analysis-concurrency.ts';
 import {
   writeViralCopy,
   ViralCopyError,
@@ -192,6 +193,39 @@ function deps(model: ViralCopyDeps['model'], overrides: Partial<ViralCopyDeps> =
   assert.deepEqual(requestKinds, ['draft', 'network_retry']);
   assert.deepEqual(signals, ['throttle', 'success']);
   assert.equal(result.callCount, 2);
+}
+
+// 重试排队时停止，即使名额刚刚交接，也不能多发请求或多记一次预算。
+{
+  const controller = new AbortController();
+  const permits = new AnalysisPermitPool(() => 1);
+  const retryQueued = Promise.withResolvers<void>();
+  const requestKinds: string[] = [];
+  const { model, calls } = modelWith({
+    draft: () => new ProviderDiagnosticError('rate_limited', '上游限流', 429),
+  });
+  const pending = writeViralCopy(input(), deps(model, {
+    signal: controller.signal,
+    retryDelaysMs: [0],
+    requestPermits: {
+      acquire(signal) {
+        const permit = permits.acquire(signal);
+        if (calls.length) retryQueued.resolve();
+        return permit;
+      },
+      release: () => permits.release(),
+    },
+    // 另一个请求在第一次失败时排队，退避期间占用唯一名额。
+    onConcurrencySignal: () => { void permits.acquire(controller.signal); },
+    onRequest: kind => requestKinds.push(kind),
+  }));
+  await retryQueued.promise;
+  permits.release();
+  controller.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
+  assert.deepEqual(requestKinds, ['draft']);
+  assert.equal(calls.length, 1);
+  assert.equal(permits.activeCount, 0);
 }
 
 // 仅推理、截断、额度不足都只发一次首稿并展示对应的本地原因。

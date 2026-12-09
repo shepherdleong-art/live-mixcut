@@ -3,11 +3,16 @@ import type { ChatImagePart, ChatResponseMetadata } from './openai-compatible.ts
 import { createScriptProviderRequestControl } from './request-control.ts';
 import type { ProviderConfig } from './types.ts';
 import {
+  createProviderEmptyOutputError,
   createProviderHttpError,
   createProviderOutputError,
 } from './error-diagnostics.ts';
 
 const DEFAULT_GEMINI_TIMEOUT_MS = 120_000;
+const BLOCKED_FINISH_REASONS = new Set([
+  'SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII',
+  'IMAGE_SAFETY', 'IMAGE_PROHIBITED_CONTENT', 'IMAGE_RECITATION',
+]);
 
 export interface GeminiNativeCallOptions {
   temperature?: number;
@@ -68,7 +73,8 @@ export async function geminiNativeCall(
     }
     const rawResponse = await res.text();
     let data: {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> }; finishReason?: string }>;
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> }; finishReason?: string }>;
+      promptFeedback?: { blockReason?: string };
       modelVersion?: string;
     };
     try {
@@ -80,7 +86,8 @@ export async function geminiNativeCall(
         invalidJsonContext: 'response',
       });
     }
-    const finishReason = data.candidates?.[0]?.finishReason;
+    const candidate = data.candidates?.[0];
+    const finishReason = candidate?.finishReason;
     options?.onResponseMetadata?.({
       requestedModel: model,
       responseModel: typeof data.modelVersion === 'string' ? data.modelVersion : null,
@@ -88,8 +95,19 @@ export async function geminiNativeCall(
       requestId: res.headers.get('x-request-id'),
       finishReason: finishReason === 'MAX_TOKENS' ? 'length' : finishReason ?? null,
     });
-    const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    if (!rawText.trim()) throw createProviderOutputError({ kind: 'empty_response', providerName: config.name });
+    const blockReason = data.promptFeedback?.blockReason;
+    if ((blockReason && blockReason !== 'BLOCK_REASON_UNSPECIFIED') || BLOCKED_FINISH_REASONS.has(finishReason ?? '')) {
+      throw createProviderEmptyOutputError({ providerName: config.name, finishReason: 'content_filter' });
+    }
+    const replyParts = candidate?.content?.parts ?? [];
+    const rawText = replyParts.filter(part => !part.thought).map(part => part.text).join('');
+    if (!rawText.trim()) {
+      throw createProviderEmptyOutputError({
+        providerName: config.name, finishReason,
+        reasoning: replyParts.filter(part => part.thought).map(part => part.text).join(''),
+        maxTokens: options?.maxTokens ?? runtime?.maxTokens ?? config.maxTokens,
+      });
+    }
     return rawText;
   } catch (error) {
     return requestControl.rethrow(error);

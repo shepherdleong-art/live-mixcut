@@ -57,7 +57,6 @@ export function isProviderDiagnosticError(value: unknown): value is ProviderDiag
 }
 
 interface ErrorSignals {
-  body: string;
   message: string;
   code: string;
   type: string;
@@ -74,7 +73,7 @@ function stringField(value: StringField): string {
 }
 
 function readErrorSignals(body: string): ErrorSignals {
-  const signals: ErrorSignals = { body, message: '', code: '', type: '', status: '', param: '' };
+  const signals: ErrorSignals = { message: '', code: '', type: '', status: '', param: '' };
   let parsed: unknown;
   try {
     parsed = JSON.parse(body);
@@ -82,12 +81,15 @@ function readErrorSignals(body: string): ErrorSignals {
     if (!/^\s*</.test(body)) signals.message = body;
     return signals;
   }
+  if (parsed === 400001 || parsed === '400001') signals.code = '400001';
+  if (typeof parsed === 'string') signals.message = parsed;
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return signals;
   const root = parsed as Record<string, unknown>;
   const nested = root.error && typeof root.error === 'object' && !Array.isArray(root.error)
     ? root.error as Record<string, unknown>
     : root;
-  signals.message = stringField(nested.message as StringField) || stringField(root.message as StringField);
+  signals.message = stringField(nested.message as StringField) || stringField(root.message as StringField)
+    || (typeof root.error === 'string' ? root.error : '');
   signals.code = stringField(nested.code as StringField) || stringField(root.code as StringField);
   signals.type = stringField(nested.type as StringField) || stringField(root.type as StringField);
   signals.status = stringField(nested.status as StringField) || stringField(root.status as StringField);
@@ -96,9 +98,7 @@ function readErrorSignals(body: string): ErrorSignals {
 }
 
 function hasCompanyGatewaySignal(signals: ErrorSignals): boolean {
-  const code = signals.code.toLowerCase();
-  const plainCode = /(?:^|[^\d])400001(?:[^\d]|$)/.test(signals.body);
-  return code === '400001' || plainCode || /request parameters are malformed/i.test(signals.message);
+  return signals.code === '400001' || /request parameters are malformed/i.test(signals.message);
 }
 
 function classifyErrorSignals(signals: ErrorSignals, status: number | null,
@@ -108,6 +108,10 @@ function classifyErrorSignals(signals: ErrorSignals, status: number | null,
   const type = signals.type.toLowerCase();
   const providerStatus = signals.status.toLowerCase();
 
+  if (['insufficient_quota', 'quota_exceeded', 'billing_hard_limit_reached'].includes(code)
+    || type === 'billing_error' || status === 402) return 'quota_exceeded';
+  if (['rate_limit_exceeded', 'rate_limit_error', 'too_many_requests'].includes(code)) return 'rate_limited';
+  if (status === 451) return 'content_rejected';
   if (code === 'context_length_exceeded' || code === 'model_context_window_exceeded'
     || /maximum context length|context[_ ](?:length|window).*(?:exceed|too long)|too many tokens|prompt is too long|input is too long/i.test(message)) {
     return 'context_length_exceeded';
@@ -117,13 +121,10 @@ function classifyErrorSignals(signals: ErrorSignals, status: number | null,
     || /(?:error|failed|unable|timeout|timed out).{0,80}(?:download|fetch|read|access).{0,40}image|(?:download|fetch).{0,40}image.{0,40}(?:failed|timeout|timed out)|invalid image(?: url)?|image.{0,30}(?:too large|unsupported format)/i.test(message)) {
     return 'image_input_failed';
   }
-  if (code === 'insufficient_quota' || code === 'quota_exceeded' || code === 'billing_hard_limit_reached'
-    || type === 'billing_error'
-    || /insufficient[_ ]quota|quota.{0,30}exceeded|insufficient balance|exceeded your current quota|billing.{0,30}(?:limit|quota)/i.test(message)) {
+  if (/insufficient[_ ]quota|quota.{0,30}exceeded|insufficient balance|exceeded your current quota|billing.{0,30}(?:limit|quota)/i.test(message)) {
     return 'quota_exceeded';
   }
-  if (['rate_limit_exceeded', 'rate_limit_error', 'too_many_requests'].includes(code)
-    || ['rate_limit_error', 'resource_exhausted'].includes(type)
+  if (['rate_limit_error', 'resource_exhausted'].includes(type)
     || /rate[_ ]limit|too many requests|concurrency.{0,30}(?:limit|exceed)|resource exhausted/i.test(message)) {
     return 'rate_limited';
   }
@@ -132,7 +133,6 @@ function classifyErrorSignals(signals: ErrorSignals, status: number | null,
     || /content[_ ]policy[_ ]violation|content.{0,30}(?:blocked|rejected).{0,30}(?:safety|policy)|safety system|flagged by safety/i.test(message)) {
     return 'content_rejected';
   }
-  if (status === 451) return 'content_rejected';
   if (['model_not_found', 'model_not_found_error'].includes(code)
     || type === 'not_found_error'
     || /model.{0,60}(?:does not exist|not found)|no available (?:channel|deployment)/i.test(message)) {
@@ -150,12 +150,13 @@ function classifyErrorSignals(signals: ErrorSignals, status: number | null,
     return 'auth_failed';
   }
   if (/timeout|timed out/i.test(message)) return 'timeout';
-  if (status === 402) return 'quota_exceeded';
   if (status === 429) return 'rate_limited';
   if (status === 401 || status === 403) return 'auth_failed';
   if (status === 404) return 'model_not_found';
   if (status === 408 || status === 504) return 'timeout';
   if (status !== null && status >= 500) return 'server_error';
+  if (['server_error', 'internal_server_error', 'overloaded_error', 'api_error'].includes(type)
+    || ['server_error', 'internal_server_error', 'service_unavailable'].includes(code)) return 'server_error';
   if (executionScope === 'company' && hasCompanyGatewaySignal(signals)) return 'company_gateway_rejected';
   if (status === 400 || status === 413 || status === 422) return 'unsupported_parameter';
   return 'unknown';
@@ -275,7 +276,8 @@ export interface ProviderEmptyOutputErrorInput {
 }
 
 export function isContentFilterFinishReason(finishReason: string | null | undefined): boolean {
-  return finishReason?.trim().toLowerCase() === 'content_filter';
+  const reason = finishReason?.trim().toLowerCase();
+  return reason === 'content_filter' || reason === 'refusal';
 }
 
 /**
@@ -285,7 +287,7 @@ export function isContentFilterFinishReason(finishReason: string | null | undefi
  */
 export function createProviderEmptyOutputError(input: ProviderEmptyOutputErrorInput): ProviderDiagnosticError {
   const finishReason = input.finishReason?.trim().toLowerCase() ?? '';
-  if (finishReason === 'content_filter') {
+  if (isContentFilterFinishReason(finishReason)) {
     return new ProviderDiagnosticError('content_rejected',
       `${messagePrefix(input.providerName)}上游内容审核拒绝`);
   }
@@ -316,7 +318,7 @@ export function normalizeProviderError(error: unknown,
   if (error instanceof Error && error.name === 'AbortError') {
     return new ProviderDiagnosticError('cancelled', '脚本生成已取消');
   }
-  if (error instanceof TypeError) {
+  if (error instanceof TypeError && /^(fetch failed|terminated|failed to fetch|network error)$/i.test(error.message)) {
     return new ProviderDiagnosticError('network_error', `${messagePrefix(input.providerName)}连接上游服务失败，请检查网络后重试`);
   }
   return new ProviderDiagnosticError('unknown', '上游未提供可安全识别的原因');

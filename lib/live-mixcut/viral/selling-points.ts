@@ -13,6 +13,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { processLifecycle } from '../../process-lifecycle.ts';
 import { BatchDomainError } from '../errors.ts';
+import { createProviderOutputError } from '../../script-providers/error-diagnostics.ts';
 import { parseJson } from './common.ts';
 import { detailPageSourceFingerprint, listDetailPageImages, resolveDetailPageFilePath, type ViralDetailImageView } from './detail-page.ts';
 import { VIRAL_EXTRACT_TILES_PER_CALL } from './extract-estimate.ts';
@@ -599,7 +600,12 @@ function inspectResume(db: Database.Database, projectId: string, images: readonl
 
   const tiling = settings.tiling && typeof settings.tiling === 'object' && !Array.isArray(settings.tiling)
     ? settings.tiling as Record<string, unknown> : null;
+  const progress = parseJson<Record<string, unknown>>(latest.progressJson, {});
   const versioned = checkpointVersion === VIRAL_EXTRACT_CHECKPOINT_VERSION;
+  const legacy = settings.checkpointVersion === undefined && progress.checkpointVersion === undefined;
+  if (!legacy && (!versioned || progress.checkpointVersion !== checkpointVersion)) {
+    return { resume: { ...resumeBase, reason: '断点版本不兼容，请重新提取卖点' }, checkpoint: null };
+  }
   const planMatches = planned.every((page, index) =>
     pageSettings[index]?.tilePlanFingerprint === page.tilePlanFingerprint
     && pageSettings[index]?.tileCount === page.tileCount);
@@ -607,7 +613,6 @@ function inspectResume(db: Database.Database, projectId: string, images: readonl
     return { resume: { ...resumeBase, reason: '切片计划或每批张数已变化，不能用旧断点继续' }, checkpoint: null };
   }
 
-  const progress = parseJson<Record<string, unknown>>(latest.progressJson, {});
   const pageResults = readPageCheckpoints(progress.pageResults, planned);
   const batches = versioned ? readBatchCheckpoints(progress.batches, planned) : new Map();
   if (!pageResults.size && !batches.size) {
@@ -625,7 +630,8 @@ export function normalizeRawPageExtraction(value: unknown, maxPoints = Number.MA
   const record = value as Record<string, unknown>;
   const points: ViralRawSellingPoint[] = [];
   const rawPoints = Array.isArray(record.points) ? record.points
-    : Array.isArray(record.sellingPoints) ? record.sellingPoints : [];
+    : Array.isArray(record.sellingPoints) ? record.sellingPoints : null;
+  if (!rawPoints) return null;
   const limit = Number.isSafeInteger(maxPoints) && maxPoints >= 0 ? maxPoints : rawPoints.length;
   for (const item of rawPoints.slice(0, limit)) {
     if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
@@ -642,6 +648,7 @@ export function normalizeRawPageExtraction(value: unknown, maxPoints = Number.MA
     const confidence = typeof point.confidence === 'string' ? point.confidence.trim().slice(0, 20) : '';
     points.push({ title, fact, evidenceQuote, tileRefs, limits, confidence });
   }
+  if (rawPoints.length && !points.length) return null;
   return {
     productName: typeof record.productName === 'string' ? record.productName.trim().slice(0, 120) : '',
     category: typeof record.category === 'string' ? record.category.trim().slice(0, 60) : '',
@@ -858,8 +865,8 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
               pageIndex, filename: info.filename, pageWidth: info.width, pageHeight: info.height,
               tileCount: tiles.length, startIndex: batch.startIndex, tiles: batch.tiles, signal,
             });
-            const normalized = normalizeRawPageExtraction(raw)
-              ?? { productName: '', category: '', brand: '', points: [] };
+            const normalized = normalizeRawPageExtraction(raw);
+            if (!normalized) throw createProviderOutputError({ kind: 'invalid_json', providerName: model.name });
             recordBatchSuccess(pageIndex, batch.startIndex, batch.tileCount, normalized);
             return normalized;
           } finally {
@@ -1093,15 +1100,19 @@ function summarizeExclusions(errors: string[], counts: ViralExtractCounts): stri
   return parts.join('，') + '。可以换更清晰的详情页图或换模型重试';
 }
 
+function hasOrganizedFields(group: ViralOrganizedPoint): boolean {
+  return Boolean(group && typeof group.title === 'string' && group.title.trim()
+    && typeof group.detail === 'string' && group.detail.trim()
+    && Array.isArray(group.factIds) && group.factIds.length);
+}
+
 /** 整理输出逐条核对：事实必须全部且只归属一次；详解里的数字和高风险说法必须能在事实原文里找到。 */
 function validateOrganized(organized: ViralOrganizedPoint[], facts: ViralPointFact[], productContext = ''): string | null {
-  if (!Array.isArray(organized) || !organized.length) return '卖点整理没有返回结果';
+  if (!Array.isArray(organized) || !organized.length) return '卖点整理缺少非空 sellingPoints 分组数组';
   const factIds = new Set(facts.map(fact => fact.id));
   const used = new Set<string>();
   for (const group of organized) {
-    if (!group || typeof group.title !== 'string' || !group.title.trim()
-      || typeof group.detail !== 'string' || !group.detail.trim()
-      || !Array.isArray(group.factIds) || !group.factIds.length) return '卖点整理缺少标题、详解或支撑事实';
+    if (!hasOrganizedFields(group)) return '卖点整理每组都需要标题 title、详解 detail 和非空支撑事实编号 factIds';
     const members = group.factIds.map(id => facts.find(fact => fact.id === id));
     if (members.some(member => !member)) return '卖点整理引用了未知事实';
     for (const id of group.factIds) {
@@ -1253,7 +1264,8 @@ async function organizeFactSet(model: ViralSellingPointVisionModel, facts: Viral
     }
   }
   // 三次都不合格时保留模型分组、把越界详解换回事实句：宁可详解朴素，也不让 30 次看图调用白跑。
-  const repaired = lastOrganized ? repairOrganized(lastOrganized, facts, productContext) : null;
+  const groups = Array.isArray(lastOrganized) ? lastOrganized.filter(hasOrganizedFields) : [];
+  const repaired = groups.length ? repairOrganized(groups, facts, productContext) : null;
   if (repaired) return repaired;
   throw new BatchDomainError('invalid_input', `卖点整理未通过检查：${lastError}`);
 }
@@ -1280,8 +1292,8 @@ function savePoints(db: Database.Database, projectId: string, libraryId: string,
       // 卖点原文是组内事实句并集：数字、部位、型号/颜色限定都保留，供文案检查对照。
       const factText = [...new Set(members.map(member => member.fact).filter(Boolean))].join('\n');
       const id = randomUUID();
-      insert.run(id, libraryId, ordinal, group.title.trim().slice(0, 200), factText.slice(0, 2000),
-        group.detail.trim().slice(0, 2000), evidence.slice(0, 2000), JSON.stringify(limits), createdAt);
+      insert.run(id, libraryId, ordinal, group.title.trim().slice(0, 200), factText,
+        group.detail.trim().slice(0, 2000), evidence, JSON.stringify(limits), createdAt);
       saved.push({ id });
       const pageIndexes = [...new Set(members.map(member => member.pageIndex))].sort((left, right) => left - right);
       if (pointMeta) {

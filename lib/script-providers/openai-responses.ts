@@ -61,6 +61,9 @@ function consumeResponsesEvent(
   }
 
   const type = String(event.type || '');
+  if (type === 'response.refusal.delta' || type === 'response.refusal.done') {
+    throw createProviderEmptyOutputError({ providerName: errorContext.providerName, finishReason: 'refusal' });
+  }
   if (event.response && typeof event.response === 'object') {
     const response = event.response as {
       id?: unknown;

@@ -278,7 +278,7 @@ export async function chatCompletion(
     const rawResponse = await res.text();
     let data: {
       choices?: Array<{
-        message?: { content?: string; reasoning_content?: string };
+        message?: { content?: string; reasoning_content?: string; refusal?: string };
         finish_reason?: string | null;
       }>;
       usage?: unknown;
@@ -306,7 +306,8 @@ export async function chatCompletion(
     // 正文优先取 message.content；reasoning_content 只用于诊断，绝不顶替正文解析。
     const rawText = typeof message?.content === 'string' ? message.content : '';
     const reasoningText = typeof message?.reasoning_content === 'string' ? message.reasoning_content : '';
-    const finishReason = typeof data.choices?.[0]?.finish_reason === 'string'
+    const finishReason = typeof message?.refusal === 'string' && message.refusal.trim() ? 'refusal'
+      : typeof data.choices?.[0]?.finish_reason === 'string'
       ? data.choices[0].finish_reason : null;
     finishLlmUsageCall(usageAttempt, {
       usage: data.usage,
@@ -389,10 +390,13 @@ async function readStreamingChatResponse(
         ? (choices[0] as { delta?: Record<string, unknown>; finish_reason?: unknown })
         : undefined;
       // 兼容网关通常在 delta 为空的最后一条事件里给 finish_reason，必须单独捕获。
-      if (typeof choice?.finish_reason === 'string') finishReason = choice.finish_reason;
+      if (typeof choice?.finish_reason === 'string' && finishReason !== 'refusal') finishReason = choice.finish_reason;
       const delta = choice?.delta;
       const content = typeof delta?.content === 'string' ? delta.content : '';
       const reasoningContent = typeof delta?.reasoning_content === 'string' ? delta.reasoning_content : '';
+      if (typeof delta?.refusal === 'string' && delta.refusal.trim()) {
+        finishReason = 'refusal';
+      }
       if (content) {
         text += content;
         callbacks.onTextDelta?.(text);

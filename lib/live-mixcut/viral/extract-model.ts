@@ -130,8 +130,11 @@ export async function resolveSellingPointModel(providerId: string): Promise<Vira
         images: input.tiles.map(tile => ({ mimeType: tile.mimeType, imageBase64: tile.imageBase64, label: `第${tile.index}张` })),
         signal: input.signal,
       });
-      const quote = raw && typeof raw.quote === 'string' ? raw.quote.trim() : '';
-      return { quote: quote || null };
+      if (raw?.quote === null) return { quote: null };
+      if (typeof raw?.quote !== 'string' || !raw.quote.trim()) {
+        throw createProviderOutputError({ kind: 'invalid_json', providerName: selected.name });
+      }
+      return { quote: raw.quote.trim() };
     },
     async organize(input) {
       await assertCurrent();
@@ -182,19 +185,15 @@ export async function resolveSellingPointModel(providerId: string): Promise<Vira
       };
       const organized: ViralOrganizedPoint[] = [];
       for (const item of groups) {
-        if (!item || typeof item !== 'object') continue;
-        const group = item as Record<string, unknown>;
+        const group = item && typeof item === 'object' ? item as Record<string, unknown> : {};
         const title = textOf(group, ['title', 'name', 'summary']);
         const detail = textOf(group, ['detail', 'description', 'text']);
         const rawIds = [group.factIds, group.facts, group.fact_ids]
           .find((value): value is unknown[] => Array.isArray(value)) ?? [];
         const factIds = [...new Set(rawIds.map(idOf).filter((id): id is string => id !== null))];
-        if (!title || !detail || !factIds.length) continue;
         organized.push({ title, detail, factIds });
       }
-      if (!organized.length) {
-        throw createProviderOutputError({ kind: 'invalid_json', providerName: selected.name });
-      }
+      // 已解析的分组交给本地校验；缺字段时下一次整理会带上修正反馈。
       return organized;
     },
   };

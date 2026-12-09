@@ -145,19 +145,16 @@ export async function runViralExtractRetry<T>(
   retryOptions: ViralExtractRetryOptions,
   signal: AbortSignal,
   work: () => Promise<T>,
-  stopped: () => Error | null = () => null,
+  stopDispatch?: (error: Error) => void,
 ): Promise<T> {
   const runtime = retryRuntime(retryOptions);
   let throttleRetries = 0;
   let transientRetries = 0;
   for (;;) {
     signal.throwIfAborted();
-    const alreadyStopped = stopped();
-    if (alreadyStopped) throw alreadyStopped;
     await limiter.acquire(signal);
+    let delay: number;
     try {
-      const stoppedAfterWait = stopped();
-      if (stoppedAfterWait) throw stoppedAfterWait;
       signal.throwIfAborted();
       const result = await work();
       signal.throwIfAborted();
@@ -167,22 +164,21 @@ export async function runViralExtractRetry<T>(
       if (signal.aborted) throw abortError(signal);
       const info = viralExtractErrorInfo(error);
       const disposition = retryDisposition(info.error, info.providerError);
-      if (disposition === 'abort' || disposition === 'terminal') throw info.error;
-      if (disposition === 'throttle') {
-        limiter.throttle();
-        if (throttleRetries >= runtime.maxThrottleRetries) throw info.error;
-        const delay = jitteredDelay(delayAt(runtime.throttleDelaysMs, throttleRetries), runtime.jitter);
+      if (disposition === 'throttle') limiter.throttle();
+      if (disposition === 'throttle' && throttleRetries < runtime.maxThrottleRetries) {
+        delay = jitteredDelay(delayAt(runtime.throttleDelaysMs, throttleRetries), runtime.jitter);
         throttleRetries += 1;
-        await runtime.sleep(delay, signal);
-      } else {
-        if (transientRetries >= runtime.maxTransientRetries) throw info.error;
-        const delay = jitteredDelay(delayAt(runtime.transientDelaysMs, transientRetries), runtime.jitter);
+      } else if (disposition === 'transient' && transientRetries < runtime.maxTransientRetries) {
+        delay = jitteredDelay(delayAt(runtime.transientDelaysMs, transientRetries), runtime.jitter);
         transientRetries += 1;
-        await runtime.sleep(delay, signal);
+      } else {
+        stopDispatch?.(info.error);
+        throw info.error;
       }
     } finally {
       limiter.release();
     }
+    await runtime.sleep(delay, signal);
   }
 }
 
@@ -199,26 +195,30 @@ export async function mapWithViralExtractRetry<T, R>(
   worker: (item: T, index: number) => Promise<R>,
 ): Promise<R[]> {
   const results = new Array<R>(items.length);
+  // This signal stops queued calls and retry timers. Workers already reading
+  // tiles keep the caller's signal so they can finish saving their checkpoints.
+  const dispatch = new AbortController();
+  const dispatchSignal = AbortSignal.any([signal, dispatch.signal]);
+  const stopDispatch = (error: Error) => dispatch.abort(error);
   let cursor = 0;
-  let fatal: Error | null = null;
   const runners = Array.from({ length: Math.max(1, limiter.max) }, async () => {
-    while (!fatal) {
+    while (!dispatchSignal.aborted) {
       const index = cursor++;
       if (index >= items.length) return;
       try {
         results[index] = await runViralExtractRetry(
           limiter,
           retryOptions,
-          signal,
+          dispatchSignal,
           () => worker(items[index]!, index),
-          () => fatal,
+          stopDispatch,
         );
       } catch (error) {
-        if (!fatal) fatal = viralExtractErrorInfo(error, signal).error;
+        stopDispatch(viralExtractErrorInfo(error, signal).error);
       }
     }
   });
   await Promise.all(runners);
-  if (fatal) throw fatal;
+  dispatchSignal.throwIfAborted();
   return results;
 }

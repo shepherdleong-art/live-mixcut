@@ -19,6 +19,7 @@
 import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
+import type { AnalysisPermitPool } from '../formula/analysis-concurrency.ts';
 import type { ViralCopyLine, ViralMaterialItem, ViralPlatform } from './planner-types.ts';
 import { platformVoiceLines, voiceLineText } from './common.ts';
 import { isDouyinTemplateCode, isViralPlatformUsable } from './platforms.ts';
@@ -224,6 +225,8 @@ export interface ViralCopyDeps {
   pointFilterCache?: ViralCopyFilterCache;
   /** 同批同键准备请求去重；copy-run 用进程内 single-flight，直接调用时默认按 deps 对象去重。 */
   singleFlight?: <T>(key: string, task: () => Promise<T>) => Promise<T>;
+  /** 同一供应商的每次实发（含重试）各领一次，退避期间释放。 */
+  requestPermits?: Pick<AnalysisPermitPool, 'acquire' | 'release'>;
   /** 每次真正发出模型请求时回调；重试会归到 network_retry。 */
   onRequest?: (kind: ViralCopyRequestKind) => void;
   /** 准备阶段命中缓存时回调，只用于展示，不计入实际请求总数。 */
@@ -1058,33 +1061,40 @@ class CopyRequestRunner {
     userPrompt: Record<string, unknown>,
     local = true,
   ): Promise<unknown> {
-    this.deps.signal.throwIfAborted();
+    const { signal, requestPermits } = this.deps;
     for (let attempt = 0; attempt <= this.retryDelays.length; attempt += 1) {
-      this.deps.signal.throwIfAborted();
+      signal.throwIfAborted();
       if (local && this.localCount >= this.maxLocal) {
         throw new ViralCopyError('budget_exhausted',
           `这条文案的模型调用超过 ${this.maxLocal} 次上限，已判失败，可重试`, this.localCount);
       }
-      if (local) this.localCount += 1;
-      this.deps.onRequest?.(attempt === 0 ? kind : 'network_retry');
+      if (requestPermits) await requestPermits.acquire(signal);
       try {
-        const value = await this.deps.model.complete({
-          systemPrompt,
-          userPrompt: JSON.stringify(userPrompt),
-          signal: this.deps.signal,
-        });
-        this.deps.onConcurrencySignal?.('success');
-        return value;
-      } catch (error) {
-        this.deps.signal.throwIfAborted();
-        const diagnostic = normalizeProviderError(error);
-        if (!isNetworkRetryableModelError(diagnostic)) throw diagnostic;
-        this.deps.onConcurrencySignal?.('throttle');
-        if (attempt >= this.retryDelays.length) throw diagnostic;
-        const base = Math.max(0, Math.floor(Number(this.retryDelays[attempt]) || 0));
-        const jitter = Math.max(0.1, Math.min(2, Number(this.deps.jitter?.() ?? (0.5 + Math.random())) || 1));
-        await delay(Math.round(base * jitter), undefined, { signal: this.deps.signal });
+        signal.throwIfAborted();
+        if (local) this.localCount += 1;
+        this.deps.onRequest?.(attempt === 0 ? kind : 'network_retry');
+        try {
+          const value = await this.deps.model.complete({
+            systemPrompt,
+            userPrompt: JSON.stringify(userPrompt),
+            signal,
+          });
+          signal.throwIfAborted();
+          this.deps.onConcurrencySignal?.('success');
+          return value;
+        } catch (error) {
+          signal.throwIfAborted();
+          const diagnostic = normalizeProviderError(error);
+          if (!isNetworkRetryableModelError(diagnostic)) throw diagnostic;
+          this.deps.onConcurrencySignal?.('throttle');
+          if (attempt >= this.retryDelays.length) throw diagnostic;
+        }
+      } finally {
+        requestPermits?.release();
       }
+      const base = Math.max(0, Math.floor(Number(this.retryDelays[attempt]) || 0));
+      const jitter = Math.max(0.1, Math.min(2, Number(this.deps.jitter?.() ?? (0.5 + Math.random())) || 1));
+      await delay(Math.round(base * jitter), undefined, { signal });
     }
     throw new Error('unreachable model retry state');
   }

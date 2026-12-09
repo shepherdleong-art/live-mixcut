@@ -13,6 +13,7 @@
  * （冷启动回到初始 4 路）。
  */
 import { positiveInt } from '../../positive-int.ts';
+import { isProviderDiagnosticError } from '../../script-providers/error-diagnostics.ts';
 
 export const ANALYSIS_CONCURRENCY_DEFAULT_INITIAL = 4;
 export const ANALYSIS_CONCURRENCY_DEFAULT_MAX = 12;
@@ -273,6 +274,7 @@ export function resetAnalysisConcurrencyForTest(): void {
  * （旧 `isRateLimitError` 只认 429/限流），规格要求它同样触发降速。
  */
 export function isAnalysisThrottleError(error: unknown): boolean {
+  if (isProviderDiagnosticError(error)) return error.category === 'rate_limited' || error.category === 'timeout';
   if (error instanceof Error && error.name === 'TimeoutError') return true;
   const message = error instanceof Error ? `${error.name}: ${error.message}` : typeof error === 'string' ? error : '';
   return /(^|\D)429(\D|$)|rate.?limit|too many requests|限流|服务繁忙|服务器繁忙|temporarily unavailable|overloaded|并发.{0,12}(?:上限|超限)|(?<!connection )timeout|timed out|超时/i
@@ -282,6 +284,7 @@ export function isAnalysisThrottleError(error: unknown): boolean {
 /** 瞬时错误：限流之外还包括 5xx 与网络中断；这类只重试一次，不降速。 */
 export function isAnalysisTransientError(error: unknown): boolean {
   if (isAnalysisThrottleError(error)) return true;
+  if (isProviderDiagnosticError(error)) return error.category === 'network_error' || error.category === 'server_error';
   const message = error instanceof Error ? `${error.name}: ${error.message}` : typeof error === 'string' ? error : '';
   return /\b5\d\d\b|ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket hang up|network error|fetch failed/i.test(message);
 }

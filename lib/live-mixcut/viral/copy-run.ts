@@ -4,7 +4,7 @@
  * 负责：
  * - 开始前检查：可用素材都有画面分析、口播都有原声识别、至少勾一条卖点、模板库有可用模板；
  * - 冻结：卖点勾选、模板计划、设置（平台/条数/时长/份数）、模型身份写进这次运行；
- * - 逐条调用 copywriter.ts 的改写链，并发 2；单条失败不影响其他条，失败原因可读、可重试；
+ * - 逐条调用 copywriter.ts 的改写链，按供应商响应调速；单条失败不影响其他条，失败原因可读、可重试；
  * - 停止/继续/单条重试；应用关闭或租约过期后，重开时按「已停止」处理，继续只补没写完的；
  * - 每条 AI 脚本落 templateSnapshotJson / title / coverTitleJson / bodyText / linesJson / notesJson / callCount。
  *
@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
 import { BatchDomainError } from '../errors.ts';
+import { AnalysisPermitPool } from '../formula/analysis-concurrency.ts';
 import { processLifecycle } from '../../process-lifecycle.ts';
 import {
   VIRAL_PLATFORMS, VIRAL_DEFAULT_DURATIONS, isDouyinTemplateCode, isViralPlatform, isViralPlatformUsable, type ViralPlatform,
@@ -796,7 +797,7 @@ function insertRun(db: Database.Database, projectId: string, batchId: string, in
   return runId;
 }
 
-/** 开始一次批次级运行：前置检查 → 冻结 → 建运行和排队行 → 开始写（并发 2，等全部结束再返回）。 */
+/** 开始一次批次级运行：前置检查 → 冻结 → 建运行和排队行 → 开始写，等全部结束再返回。 */
 export async function startViralWriteRun(db: Database.Database, projectId: string, batchId: string,
   input: ViralWriteSettingsInput, model: TextJsonModel, signal?: AbortSignal): Promise<ViralWriteOverview> {
   if (processLifecycle.shuttingDown) throw new BatchDomainError('conflict', '实拍服务正在退出，请重启后继续');
@@ -885,48 +886,15 @@ export async function retryViralCopy(db: Database.Database, projectId: string, b
 // 执行：按供应商自适应并发；单条失败不影响其他条；停止时把写到一半放回排队
 // ---------------------------------------------------------------------------
 
-interface LimiterWaiter {
-  resolve: () => void;
-  reject: (error: unknown) => void;
-  signal: AbortSignal;
-  onAbort: () => void;
-}
-
 class AdaptiveCopyLimiter {
   limit: number;
-  private active = 0;
   private successStreak = 0;
-  private readonly waiters: LimiterWaiter[] = [];
+  // 写一条文案会等待共享准备结果或退避。只有真正发出的请求占用请求名额。
+  readonly scripts = new AnalysisPermitPool(() => this.limit);
+  readonly requests = new AnalysisPermitPool(() => this.limit);
 
   constructor(initial = VIRAL_WRITE_DEFAULT_CONCURRENCY) {
     this.limit = Math.max(1, Math.min(VIRAL_WRITE_MAX_CONCURRENCY, initial));
-  }
-
-  async acquire(signal: AbortSignal): Promise<void> {
-    signal.throwIfAborted();
-    if (this.active < this.limit) {
-      this.active += 1;
-      return;
-    }
-    await new Promise<void>((resolve, reject) => {
-      const waiter: LimiterWaiter = {
-        resolve,
-        reject,
-        signal,
-        onAbort: () => {
-          const index = this.waiters.indexOf(waiter);
-          if (index >= 0) this.waiters.splice(index, 1);
-          reject(signal.reason ?? new Error('aborted'));
-        },
-      };
-      this.waiters.push(waiter);
-      signal.addEventListener('abort', waiter.onAbort, { once: true });
-    });
-  }
-
-  release(): void {
-    this.active = Math.max(0, this.active - 1);
-    this.pump();
   }
 
   success(): void {
@@ -934,22 +902,14 @@ class AdaptiveCopyLimiter {
     if (this.successStreak >= 4 && this.limit < VIRAL_WRITE_MAX_CONCURRENCY) {
       this.limit += 1;
       this.successStreak = 0;
-      this.pump();
+      this.requests.pump();
+      this.scripts.pump();
     }
   }
 
   throttle(): void {
     this.successStreak = 0;
     this.limit = Math.max(1, Math.floor(this.limit / 2));
-  }
-
-  private pump(): void {
-    while (this.active < this.limit && this.waiters.length) {
-      const waiter = this.waiters.shift()!;
-      waiter.signal.removeEventListener('abort', waiter.onAbort);
-      this.active += 1;
-      waiter.resolve();
-    }
   }
 }
 
@@ -970,16 +930,16 @@ export function currentViralWriteConcurrency(providerId: string): number {
 
 async function runAdaptivePool<T>(
   items: readonly T[],
-  limiter: AdaptiveCopyLimiter,
+  scriptPermits: AnalysisPermitPool,
   signal: AbortSignal,
   worker: (item: T) => Promise<void>,
 ): Promise<void> {
   let cursor = 0;
   const runners = Array.from({ length: Math.min(items.length, VIRAL_WRITE_MAX_CONCURRENCY) }, async () => {
     while (true) {
-      await limiter.acquire(signal);
+      await scriptPermits.acquire(signal);
       if (cursor >= items.length) {
-        limiter.release();
+        scriptPermits.release();
         return;
       }
       const item = items[cursor];
@@ -987,11 +947,14 @@ async function runAdaptivePool<T>(
       try {
         await worker(item);
       } finally {
-        limiter.release();
+        scriptPermits.release();
       }
     }
   });
-  await Promise.all(runners);
+  // 在飞请求也收尾后才能解除运行锁，避免取消后的旧回调改写续写状态。
+  const settled = await Promise.allSettled(runners);
+  const failure = settled.find(result => result.status === 'rejected');
+  if (failure?.status === 'rejected') throw failure.reason;
 }
 
 function isAbortError(error: unknown): boolean {
@@ -1106,7 +1069,7 @@ async function executeRun(db: Database.Database, projectId: string, batchId: str
       const batchTexts = readyRows.map(row => row.bodyText).filter(Boolean);
       const usedTitles = readyRows.map(row => row.title).filter(Boolean);
 
-      await runAdaptivePool(tasks, limiter, signal, async (task) => {
+      await runAdaptivePool(tasks, limiter.scripts, signal, async (task) => {
         if (signal.aborted) throw signal.reason ?? new Error('aborted');
         const { copyIndex, planItem, template } = task;
         const platform = planItem.platform;
@@ -1138,6 +1101,7 @@ async function executeRun(db: Database.Database, projectId: string, batchId: str
             styleCache,
             pointFilterCache,
             singleFlight,
+            requestPermits: limiter.requests,
             onRequest: kind => recordRequest(db, runId, kind),
             onPreparationCacheHit: kind => recordPreparationCacheHit(db, runId, kind),
             onConcurrencySignal: status => {

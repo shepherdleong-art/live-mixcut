@@ -8,6 +8,7 @@ import {
   ProviderDiagnosticError,
   createProviderEmptyOutputError,
   createProviderHttpError,
+  normalizeProviderError,
 } from '../lib/script-providers/error-diagnostics.ts';
 import { geminiNativeCall } from '../lib/script-providers/gemini-native.ts';
 import { completeOpenAiCompatibleJson } from '../lib/script-providers/openai-compatible.ts';
@@ -218,6 +219,12 @@ try {
     });
     assert.equal(rateLimit.category, 'rate_limited');
     assert.equal(rateLimit.message.includes(upstreamSecret), false);
+    assert.equal(createProviderHttpError({
+      status: 429, body: JSON.stringify({ error: { code: 'rate_limit_exceeded', message: 'Too many tokens per minute' } }),
+    }).category, 'rate_limited');
+    assert.equal(createProviderHttpError({
+      status: 400, executionScope: 'company', body: JSON.stringify({ request_id: '400001', error: { message: 'Bad input' } }),
+    }).category, 'unsupported_parameter');
 
     const specificParameter = createProviderHttpError({
       status: 400,
@@ -331,6 +338,10 @@ try {
     }, responsesRuntime));
     assert.equal(responsesStream.category, 'rate_limited');
     assert.equal(responsesStream.message.includes(secret), false);
+    globalThis.fetch = async () => streamResponse(['data: {"type":"error","error":"Too Many Requests"}\n\n']);
+    assert.equal((await caughtError(completeOpenAiResponsesJson(responsesConfig, {
+      systemPrompt: 'system', userPrompt: 'user', stream: true,
+    }, responsesRuntime))).category, 'rate_limited');
 
     globalThis.fetch = async () => new Response(JSON.stringify({
       type: 'error', error: { type: 'authentication_error', message: secret },
@@ -366,6 +377,7 @@ try {
     assert.equal(unknown.category, 'unknown');
     assert.equal(unknown.message, '上游未提供可安全识别的原因');
     assert.equal(unknown.message.includes('普通中文台词'), false);
+    assert.equal(normalizeProviderError(new TypeError('普通中文台词')).category, 'unknown');
   }
 
   // 输出侧失败也必须给 02/03/04 可复用的稳定类别，并保持 SSE 载荷不外泄。
@@ -398,6 +410,26 @@ try {
     assert.equal(compatibleContentFilter.category, 'content_rejected',
       '非流式 content_filter 必须终止为内容审核拒绝');
     assert.doesNotMatch(compatibleContentFilter.message, /无效 JSON/);
+
+    const refusal = '上游拒绝原文';
+    globalThis.fetch = async () => Response.json({ choices: [{ finish_reason: 'stop', message: { content: null, refusal } }] });
+    const refused = await caughtError(completeOpenAiCompatibleJson(config, {
+      systemPrompt: 'system', userPrompt: 'user',
+    }, outputRuntime));
+    assert.equal(refused.category, 'content_rejected');
+    assert.ok(!refused.message.includes(refusal));
+    globalThis.fetch = async () => streamResponse(['data: {"type":"response.refusal.delta","delta":"refused"}\n\n']);
+    assert.equal((await caughtError(completeOpenAiResponsesJson(responsesConfig, {
+      systemPrompt: 'system', userPrompt: 'user',
+    }, responsesRuntime))).category, 'content_rejected');
+    globalThis.fetch = async () => Response.json({ content: [{ type: 'text', text: '{"partial":true}' }], stop_reason: 'refusal' });
+    assert.equal((await caughtError(completeAnthropicMessagesJson(anthropicConfig, {
+      systemPrompt: 'system', userPrompt: 'user',
+    }, anthropicRuntime))).category, 'content_rejected');
+    globalThis.fetch = async () => Response.json({ content: [{ type: 'thinking', thinking: '原始推理' }], stop_reason: 'end_turn' });
+    assert.equal((await caughtError(completeAnthropicMessagesJson(anthropicConfig, {
+      systemPrompt: 'system', userPrompt: 'user',
+    }, anthropicRuntime))).category, 'reasoning_only');
 
     globalThis.fetch = async () => streamResponse([
       'data: {"choices":[{"delta":{"content":"{\\"half\\":"}}]}\n\n',
@@ -484,6 +516,23 @@ try {
     assert.equal((await caughtError(geminiCompleteJson({
       systemPrompt: 'system', userPrompt: 'user',
     }, { ...geminiRuntime, model: 'gemini-truncated' }))).category, 'output_truncated');
+
+    const geminiJson = () => geminiCompleteJson({ systemPrompt: 'system', userPrompt: 'user' }, geminiRuntime);
+    for (const [response, expected] of [
+      [{ candidates: [{ finishReason: 'MAX_TOKENS' }] }, 'output_truncated'],
+      [{ candidates: [{ finishReason: 'SAFETY', content: { parts: [{ text: '{"partial":true}' }] } }] }, 'content_rejected'],
+      [{ promptFeedback: { blockReason: 'BLOCKLIST' } }, 'content_rejected'],
+      [{ candidates: [{ content: { parts: [{ thought: true, text: '原始推理' }] } }] }, 'reasoning_only'],
+    ] as const) {
+      globalThis.fetch = async () => Response.json(response);
+      const failure = await caughtError(geminiJson());
+      assert.equal(failure.category, expected);
+      assert.doesNotMatch(failure.message, /原始推理/);
+    }
+    globalThis.fetch = async () => Response.json({
+      candidates: [{ content: { parts: [{ thought: true, text: '原始推理' }, { text: '{"ok":' }, { text: 'true}' }] } }],
+    });
+    assert.deepEqual(await geminiJson(), { ok: true });
 
     globalThis.fetch = async () => new Response(
       '{not-json prompt=原声台词 key=private-key url=https://signed.example/private',
@@ -630,6 +679,10 @@ try {
       });
       assert.deepEqual(sellingPointBudgets.slice(-3), [8000, 4096, 8000]);
       assert.deepEqual(sellingPointDelays.slice(-3), [240_000, 240_000, 240_000]);
+      globalThis.fetch = async () => Response.json({ choices: [{ message: { content: '{}' } }] });
+      assert.equal((await caughtError(sellingPointModel.recheck({ claim: '测试事实', tiles, signal }))).category, 'invalid_json');
+      globalThis.fetch = async () => Response.json({ choices: [{ message: { content: '{"quote":null}' } }] });
+      assert.deepEqual(await sellingPointModel.recheck({ claim: '测试事实', tiles, signal }), { quote: null });
     } finally {
       globalThis.setTimeout = originalSellingPointSetTimeout;
     }

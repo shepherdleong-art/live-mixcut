@@ -51,3 +51,7 @@ Blocked by: 02
 - `npm run typecheck` → 通过，无输出错误。
 - `npx eslint lib/live-mixcut/viral/selling-points.ts scripts/viral-selling-points.test.ts` → 通过，0 error、0 warning。
 - `git diff --check` → 通过，无空白错误。
+
+### PR #13 合并前复验
+
+回环模拟响应先返回缺少事实编号的分组，再返回完整分组。测试确认后续请求收到指明 `factIds` 的本地反馈，最终发布的一组卖点保留了全部五条事实与原文，即使拼接后超过 2,000 字。

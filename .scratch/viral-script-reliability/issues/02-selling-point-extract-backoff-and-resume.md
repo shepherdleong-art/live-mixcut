@@ -73,3 +73,7 @@ Blocked by: 01
 - 新增回归覆盖失败提取后勾选、手动停止后读取，`resume.available` 均按当前模型保持 `true`。Playwright 还断言 `checks/cancel` PATCH 请求带当前 `providerId`，且失败后勾选不会让「继续提取」消失。
 - `node scripts/viral-selling-points.playwright.test.mjs` → 通过（失败 451 注入在第二页，确保第一页已有可复用批次）。
 - `npm run typecheck`、`npm run lint` 与六套指定回归均通过；全量 lint 为 **0 error / 26 warning（0 新增 error）**。
+
+### PR #13 合并前复验
+
+卖点提取回归覆盖了缺少卖点数组的响应、显式空数组、未知或不一致的断点版本，以及鉴权失败打断另一个批次的退避。已经发出的成功批次仍能保存。复看缺少 `quote` 时按无效响应重试，显式 `quote: null` 则只排除该条。
