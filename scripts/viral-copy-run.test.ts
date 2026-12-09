@@ -45,6 +45,8 @@ function makeRunModel(handlers: {
   repair?: (payload: Record<string, unknown>, attempt: number) => unknown;
   delayMs?: number;
   onDraft?: (attempt: number) => void;
+  /** 按提示词里的口播预分配改写首稿（模拟模型照提示词写），默认关闭。 */
+  adaptVoice?: boolean;
 }) {
   const calls: string[] = [];
   const counters = { draft: 0, template_analysis: 0, point_filter: 0, repair: 0 };
@@ -74,8 +76,9 @@ function makeRunModel(handlers: {
         if (kind === 'draft') {
           counters.draft += 1;
           handlers.onDraft?.(counters.draft);
+          let reply: unknown;
           if ((payload.template as { requiredSegmentLabels?: string[] }).requiredSegmentLabels) {
-            return {
+            reply = {
               title: '沙发靠背从侧面看', coverTitleParts: { primary: '靠背有多高', secondary: '坐给你看' }, note: '保持由外形到实坐。',
               segments: [
                 { label: '侧面开场', text: '先绕到沙发侧边，这样一眼就能看清靠背的高度。', refs: [] },
@@ -83,8 +86,10 @@ function makeRunModel(handlers: {
                 { label: '结尾行动', text: '在详情里看看靠背尺寸。', refs: [] },
               ],
             };
+          } else {
+            reply = handlers.draft?.(counters.draft, counters.draft) ?? draftVariant(counters.draft);
           }
-          return handlers.draft?.(counters.draft, counters.draft) ?? draftVariant(counters.draft);
+          return handlers.adaptVoice ? withVoiceAssignment(reply, payload) : reply;
         }
         if (kind === 'repair') {
           counters.repair += 1;
@@ -99,6 +104,30 @@ function makeRunModel(handlers: {
     },
   };
   return { model, calls, counters, stats: () => ({ maxInFlight }) };
+}
+
+let pureHookSerial = 0;
+
+/**
+ * 按提示词里的口播分配改写首稿：分到哪句就逐字写哪句，纯配音就换成不含口播的句子。
+ * 口播预分配现在写进计划项，夹具也要跟着照做，否则会被漏口播/偷用口播门禁拦下。
+ */
+function withVoiceAssignment(value: unknown, payload: Record<string, unknown>): unknown {
+  if (!value || typeof value !== 'object') return value;
+  const draft = value as { segments?: unknown };
+  if (!Array.isArray(draft.segments) || !draft.segments.length) return value;
+  const assignment = payload.voiceOverAssignment as { line?: string } | undefined;
+  const hardRules = (payload.hardRules as string[] | undefined) ?? [];
+  const pure = !assignment && hardRules.some(rule => rule.includes('没有分到口播镜头'));
+  if (!assignment && !pure) return value;
+  pureHookSerial += 1;
+  // 纯配音的开头句也要每条不同，否则整批判重会把不同脚本判成同一句（夹具手段）。
+  const hook = assignment?.line ?? `先看这张沙发的皮面纹理第${pureHookSerial}号样品的细节很清楚。`;
+  return {
+    ...draft,
+    segments: draft.segments.map((segment, index) => index === 0 && segment && typeof segment === 'object'
+      ? { ...(segment as Record<string, unknown>), text: hook } : segment),
+  };
 }
 
 /** 每条文案一套写法：钩子逐字写口播台词，痛点/卖点/逼单都换，避免整批判重命中。 */
@@ -361,9 +390,16 @@ try {
   assert.deepEqual(firstRun.run?.frozen?.voLinesByPlatform?.['淘宝信息流'], [VO_LINE, '随便说一句']);
   assert.deepEqual(firstRun.run?.frozen?.voLinesByPlatform?.['小红书'],
     [VO_LINE, '预算想买真皮沙发的，机会来了。', '随便说一句']);
-  const voicePrompt = capturedDrafts[0] as { voiceOverLines?: Array<{ logicalCode: string; voLine: string }> };
+  const voicePrompt = capturedDrafts[0] as {
+    voiceOverLines?: Array<{ logicalCode: string; voLine: string }>;
+    voiceOverAssignment?: { logicalCode: string; line: string };
+  };
   assert.deepEqual(voicePrompt.voiceOverLines?.map(item => [item.logicalCode, item.voLine]),
-    [['VO1', VO_LINE], ['VO3', '随便说一句']], '淘宝的提示词不要求写只标了小红书的口播，旧 VO 走实际原声');
+    [['VO1', VO_LINE]], '名额预分配后，提示词只列这一条要逐字写的口播');
+  assert.deepEqual([voicePrompt.voiceOverAssignment?.logicalCode, voicePrompt.voiceOverAssignment?.line],
+    ['VO1', VO_LINE], '计划项的口播预分配随提示词传给模型');
+  assert.deepEqual(firstRun.run?.plan.map(item => item.voiceOver?.code ?? null), ['VO1'],
+    '写作计划持久化预分配结果');
   assert.equal(firstRun.run?.plan.length, 1);
   assert.equal(firstRun.run?.settings?.copies, 1);
   assert.equal(firstRun.scripts[0].template.name, '云朵真皮沙发');
@@ -376,7 +412,7 @@ try {
   assert.equal(firstRun.scripts[0].callCount, 1, '脚本自身调用数不含共享准备请求');
 
   // 4.0 默认追加模式 + 手动删除/清空：后续生成保留已有未删除脚本，只有手动删除才会移除。
-  const appendModel = makeRunModel({ delayMs: 5, draft: () => draftVariant(2) });
+  const appendModel = makeRunModel({ delayMs: 5, draft: () => draftVariant(2), adaptVoice: true });
   const appendedRun = await startViralWriteRun(db, 'p', batch,
     { platformCounts: { 淘宝信息流: 1 }, durations: { 淘宝信息流: 15 }, copies: 1, providerId: 'fake-run-text' },
     appendModel.model);
@@ -409,7 +445,7 @@ try {
   // 删除后再追加：已手动删除的第 1 条不会复活，只保留剩下的第 2 条并追加新条。
   const afterDeleteAppend = await startViralWriteRun(db, 'p', batch,
     { platformCounts: { 淘宝信息流: 1 }, copies: 1, providerId: 'fake-run-text' },
-    makeRunModel({ draft: () => draftVariant(3) }).model);
+    makeRunModel({ draft: () => draftVariant(3), adaptVoice: true }).model);
   assert.equal(afterDeleteAppend.scripts.length, 2);
   assert.equal(afterDeleteAppend.scripts[0].title, appendedRun.scripts[1].title, '未删除的旧脚本继续保留');
   assert.equal(afterDeleteAppend.scripts[1].title, draftVariant(3).title, '新追加的脚本排在后面');
@@ -420,7 +456,7 @@ try {
   assert.deepEqual(cleared.run?.counts, { total: 0, ready: 0, failed: 0, queued: 0, writing: 0 });
   assert.equal(readViralWriteOverview(db, 'p', batch).scripts.length, 0);
 
-  const secondModel = makeRunModel({ delayMs: 5 });
+  const secondModel = makeRunModel({ delayMs: 5, adaptVoice: true });
   const secondRun = await startViralWriteRun(db, 'p', batch,
     { platformCounts: { 淘宝信息流: 2 }, copies: 1, providerId: 'fake-run-text', mode: 'replace' }, secondModel.model);
   assert.equal(secondRun.run?.state, 'completed');
@@ -499,7 +535,7 @@ try {
 
   // 四条首稿同时遇到 400001。让第一次重试保持在飞，覆盖其余三条的首次退避窗口。
   const waveProviderId = 'fake-simultaneous-400001';
-  const waveBase = makeRunModel({});
+  const waveBase = makeRunModel({ adaptVoice: true });
   const firstWave = Promise.withResolvers<void>();
   const waveTimeout = AbortSignal.timeout(10_000);
   waveTimeout.addEventListener('abort', () => firstWave.reject(waveTimeout.reason), { once: true });
@@ -538,6 +574,7 @@ try {
 
   // 4.3 50 条全命中且一次合格：首稿恰 50 次，准备缓存只记命中、不增加实发。
   const fiftyModel = makeRunModel({
+    adaptVoice: true,
     draft: attempt => {
       const tag = createHash('sha256').update(`fifty-${attempt}`).digest('hex').slice(0, 20);
       const base = draftVariant(attempt);
@@ -577,7 +614,7 @@ try {
   assert.equal(copiesRun.run?.counts.total, 1);
 
   // 5. 停止和继续：慢模型运行中点停止；已存结果保留，继续只补没写完的。
-  const slow = makeRunModel({ delayMs: 300 });
+  const slow = makeRunModel({ delayMs: 300, adaptVoice: true });
   const startPromise = startViralWriteRun(db, 'p', batch,
     { platformCounts: { 小红书: 2 }, durations: { 小红书: 30 }, providerId: 'fake-run-text', mode: 'replace' }, slow.model);
   let running = null as null | ReturnType<typeof readViralWriteProgress>;
@@ -594,7 +631,7 @@ try {
   assert(stopped.run!.counts.queued + stopped.run!.counts.ready >= 1, '没写完的回到排队，已写好的保留');
   assert(stopped.run!.counts.writing === 0);
 
-  const resumed = await continueViralWriteRun(db, 'p', batch, { runId: stopped.run!.id }, makeRunModel({}).model);
+  const resumed = await continueViralWriteRun(db, 'p', batch, { runId: stopped.run!.id }, makeRunModel({ adaptVoice: true }).model);
   assert.equal(resumed.run?.state, 'completed');
   assert.equal(resumed.run?.counts.queued, 0);
   assert.equal(resumed.run?.counts.ready, 2, '继续只补没写完的');
@@ -610,7 +647,7 @@ try {
   assert.equal(failedRun.run?.errors[0].copyIndex, 1);
   assert(failedRun.scripts[0].callCount <= 6, '单条调用有上限');
   const retried = await retryViralCopy(db, 'p', batch,
-    { runId: failedRun.run!.id, copyIndex: 1 }, makeRunModel({}).model);
+    { runId: failedRun.run!.id, copyIndex: 1 }, makeRunModel({ adaptVoice: true }).model);
   assert.equal(retried.scripts[0].status, 'ready');
   assert.equal(retried.run?.state, 'completed');
 
@@ -688,7 +725,7 @@ try {
     '正文：先看沙发侧面，再坐下感受靠背。', '', '', 'xm1a-dj381']);
   await importViralTemplateLibrary(db, { bytes: Buffer.from(await book.xlsx.writeBuffer()), filename: '合并抖音模板.xlsx' });
   const mixedRun = await startViralWriteRun(db, 'p', batch,
-    { platformCounts: { 淘宝信息流: 1, 抖音: 2 }, providerId: 'fake-run-text', mode: 'replace' }, makeRunModel({}).model);
+    { platformCounts: { 淘宝信息流: 1, 抖音: 2 }, providerId: 'fake-run-text', mode: 'replace' }, makeRunModel({ adaptVoice: true }).model);
   assert.deepEqual(mixedRun.scripts.map(script => [script.platform, script.template.name]),
     [['淘宝信息流', '云朵真皮沙发'], ['抖音', '抖音沙发模板'], ['抖音', '云朵真皮沙发']],
     '同批抖音专用模板不足时用普通模板补位，即使淘宝已经使用过');

@@ -270,7 +270,8 @@ try {
               ],
             };
           }
-          const hook = platform === '小红书' ? VO2_PLANNED : M1_SPEECH;
+          const assignedLine = (payload.voiceOverAssignment as { line?: string } | undefined)?.line;
+          const hook = assignedLine ?? (platform === '小红书' ? VO2_PLANNED : M1_SPEECH);
           const body = platform === '小红书'
             ? [
               { label: '钩子', text: hook, refs: [] },
@@ -311,9 +312,10 @@ try {
   const xhsDraft = draftCalls.find(item => item.platform === '小红书')!;
   const voiceLines = (payload: Record<string, unknown>) =>
     payload.voiceOverLines as Array<{ logicalCode: string; lineSource: string; line: string; actualText: string }>;
+  // 口播名额预分配后，每条只拿自己分到的那一句（同一条全平台原声在两个平台各用 1 次）。
   assert.deepEqual(voiceLines(taobaoDraft).map(item => [item.logicalCode, item.lineSource, item.line]),
-    [['M1', 'source_speech', M1_SPEECH], ['VO2', 'planned_line', VO2_PLANNED]]);
-  assert.deepEqual(voiceLines(xhsDraft).map(item => item.logicalCode), ['M1', 'VO2']);
+    [['M1', 'source_speech', M1_SPEECH]]);
+  assert.deepEqual(voiceLines(xhsDraft).map(item => item.logicalCode), ['M1']);
   const draftMaterials = (payload: Record<string, unknown>) =>
     (payload.materialGroups as Array<{ items: Array<{ code: string }> }>).flatMap(group => group.items);
   assert.equal(draftMaterials(taobaoDraft).some(item => item.code === 'G2'), false,
@@ -404,8 +406,8 @@ try {
   const xhsFilm = scheduled.films.find(film => film.platform === '小红书' && film.status === 'planned')!;
   assert.equal(taobaoFilm.slots[0]?.code, 'M1', '实际原声路径输出 M 编号公式');
   assert.equal(taobaoFilm.formula.split(' ')[0], 'M1');
-  assert.equal(xhsFilm.slots[0]?.code, 'VO2', '计划台词路径输出旧 VO 编号');
-  assert.equal(xhsFilm.formula.split(' ')[0], 'VO2');
+  assert.equal(xhsFilm.slots[0]?.code, 'M1', '同一条全平台原声在小红书也按预分配使用 M 编号');
+  assert.equal(xhsFilm.formula.split(' ')[0], 'M1');
   assert.equal(new Set(taobaoFilm.slots.map(slot => slot.code)).size, taobaoFilm.slots.length,
     '多个别名/多用途不导致同素材重复进公式');
   assert.equal(taobaoFilm.slots[2]?.code, 'P3', '促销结尾用途的素材可以出现在中间镜头');
@@ -512,7 +514,7 @@ try {
   const visualDrafts = visualCalls.filter(call => call.kind === 'draft');
   assert.equal(visualDrafts.length, 1, '无口播不触发首稿重写');
   assert.deepEqual(visualDrafts[0]?.voiceOverLines, []);
-  assert.match(JSON.stringify(visualDrafts[0]?.rules), /整篇写成配音文案/);
+  assert.match(JSON.stringify(visualDrafts[0]?.rules), /整篇写成纯配音文案/);
   assert.equal(visualCalls.some(call => call.kind === 'vo'), false);
   assert.ok(visualWrite.scripts[0]!.lines.every(line => !line.isVoiceOver && line.voIndex === null));
   const visualReview = await scheduleViralReview(db, 'p', noVoiceBatch, { model: makeRankingModel() as never });
