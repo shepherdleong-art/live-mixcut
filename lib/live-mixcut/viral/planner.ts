@@ -19,9 +19,10 @@
  * - 首镜在够贴且满足硬条件的候选里优先开头用途，最后一行优先结尾用途；
  *   全景展示、全景体验仍是结尾适配事实，但不能越过结尾用途偏好；
  * - 用途只是软偏好，没有匹配时沿用原 chain、放宽和兜底；
- * - 勾选的脚本（priorityScriptIds）在每份次轮次里先处理，输出再按原文案序号
- *   与份次稳定排序，保证脚本表序号映射不受勾选顺序影响；
- * - 按份次轮转处理，排不满规矩的份少出并写明原因。
+ * - 勾选的脚本（priorityScriptIds）先处理完全部份次，再按份次轮转处理其余脚本，
+ *   未勾选旧稿绝不会抢走勾选脚本的口播名额；输出再按原文案序号与份次稳定排序，
+ *   保证脚本表序号映射不受勾选顺序影响；
+ * - 排不满规矩的份少出并写明原因。
  */
 import {
   estimateSeconds, naturalCompare, platformVoiceLines, round1, usableSecondsOf, voiceLineText,
@@ -326,11 +327,14 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
   const scriptCount = input.scripts.length;
   const maxCopies = Math.max(0, ...input.scripts.map(item => Math.max(0, Math.floor(item.copies))));
 
-  // 勾选的脚本排到前面：未勾选旧稿不会先抢走口播名额。每份次轮次内都按这个顺序处理。
+  // 勾选的脚本先处理完全部份次：未勾选旧稿绝不会先抢走勾选脚本的口播名额。
+  // 其余脚本再按份次轮转（每轮按原文案序号），让每一份先消费不同镜头。
   const indexById = new Map<string, number>();
   input.scripts.forEach((item, index) => {
     if (!indexById.has(item.id)) indexById.set(item.id, index);
   });
+  const copiesOf = (scriptIndex: number): number =>
+    Math.max(0, Math.floor(input.scripts[scriptIndex]!.copies));
   const queued = new Set<number>();
   const priorityIndexes: number[] = [];
   for (const id of input.priorityScriptIds ?? []) {
@@ -339,29 +343,32 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
     queued.add(index);
     priorityIndexes.push(index);
   }
-  const processOrder = [
-    ...priorityIndexes,
-    ...input.scripts.map((_, index) => index).filter(index => !queued.has(index)),
-  ];
-
+  const processOrder: Array<{ scriptIndex: number; copy: number }> = [];
+  for (const scriptIndex of priorityIndexes) {
+    for (let copy = 1; copy <= copiesOf(scriptIndex); copy += 1) processOrder.push({ scriptIndex, copy });
+  }
   for (let copy = 1; copy <= maxCopies; copy += 1) {
-    for (const scriptIndex of processOrder) {
-      const scriptItem = input.scripts[scriptIndex]!;
-      if (Math.max(0, Math.floor(scriptItem.copies)) < copy) continue;
-      const plannedFilm = planOneFilm(scriptItem, scriptIndex, copy);
-      if (plannedFilm && 'film' in plannedFilm) {
-        films.push(plannedFilm.film);
-        done.push({ scriptId: plannedFilm.film.scriptId, nonVo: plannedFilm.nonVo });
-        const opening = plannedFilm.film.slots[0]!;
-        for (const slot of plannedFilm.film.slots) {
-          markUsed(slot.code);
-          if (slot.kind === 'vo') markVoUsed(plannedFilm.film.platform, slot.code);
-        }
-        if (opening.kind === 'vo') voOpeningsOf(plannedFilm.film.platform).add(opening.code);
-        else openings.add(opening.code);
-      } else if (plannedFilm) {
-        skippedEntries.push({ scriptIndex, copy, skip: { scriptId: scriptItem.id, copy, ...plannedFilm } });
+    input.scripts.forEach((_, scriptIndex) => {
+      if (queued.has(scriptIndex) || copiesOf(scriptIndex) < copy) return;
+      processOrder.push({ scriptIndex, copy });
+    });
+  }
+
+  for (const { scriptIndex, copy } of processOrder) {
+    const scriptItem = input.scripts[scriptIndex]!;
+    const plannedFilm = planOneFilm(scriptItem, scriptIndex, copy);
+    if (plannedFilm && 'film' in plannedFilm) {
+      films.push(plannedFilm.film);
+      done.push({ scriptId: plannedFilm.film.scriptId, nonVo: plannedFilm.nonVo });
+      const opening = plannedFilm.film.slots[0]!;
+      for (const slot of plannedFilm.film.slots) {
+        markUsed(slot.code);
+        if (slot.kind === 'vo') markVoUsed(plannedFilm.film.platform, slot.code);
       }
+      if (opening.kind === 'vo') voOpeningsOf(plannedFilm.film.platform).add(opening.code);
+      else openings.add(opening.code);
+    } else if (plannedFilm) {
+      skippedEntries.push({ scriptIndex, copy, skip: { scriptId: scriptItem.id, copy, ...plannedFilm } });
     }
   }
 

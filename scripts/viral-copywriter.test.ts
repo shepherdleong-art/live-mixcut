@@ -761,4 +761,121 @@ function DJ_DRAFT_SEGMENTS(texts: readonly string[]) {
   assert(result.segments.at(-1)!.text.startsWith(DJ_ENDING_LINE));
 }
 
+// 25. 抖音兼容模式（没有显式预分配）：开头类口播放在第 2 段也合规。
+{
+  const openingAtMiddle = { ...GOOD_DRAFT, segments: DJ_DRAFT_SEGMENTS([
+    '把沙发翻过来，先看框架。',
+    `翻过来能看实木框架，${DJ_OPENING_LINE}`,
+    '对比框架，点下方看看。',
+  ]) };
+  const { model, calls } = makeModel(djHandlers(openingAtMiddle));
+  const result = await writeViralCopy(djInput({
+    sellingPoints: [djPoint(DJ_OPENING_LINE)],
+  }), makeDeps(model, { retryDelaysMs: [] }));
+  assert.equal(calls.filter(call => call.kind === 'draft').length, 1,
+    '兼容模式下开头类口播放在第 2 段不再判废');
+  assert(result.bodyText.includes(DJ_OPENING_LINE));
+}
+
+// 26. 抖音兼容模式：结尾类口播放在第 2 段也合规。
+{
+  const endingAtMiddle = { ...GOOD_DRAFT, segments: DJ_DRAFT_SEGMENTS([
+    '把沙发翻过来，先看框架。',
+    `翻过来能看实木框架，${DJ_ENDING_LINE}`,
+    '对比框架，点下方看看。',
+  ]) };
+  const { model, calls } = makeModel(djHandlers(endingAtMiddle));
+  const result = await writeViralCopy(djInput({
+    sellingPoints: [djPoint(DJ_ENDING_LINE)],
+  }), makeDeps(model, { retryDelaysMs: [] }));
+  assert.equal(calls.filter(call => call.kind === 'draft').length, 1,
+    '兼容模式下结尾类口播放在第 2 段不再判废');
+  assert(result.bodyText.includes(DJ_ENDING_LINE));
+}
+
+// 27. 抖音兼容模式：中段类口播仍不得放在第 1 段。
+{
+  const DJ_MIDDLE_LINE = '中段这句口播讲卖点的过程。';
+  const middleMaterials = [...DJ_MATERIALS, djVoiceMaterial('VOM', DJ_MIDDLE_LINE, ['selling_process'])];
+  const middleAtFirst = { ...GOOD_DRAFT, segments: DJ_DRAFT_SEGMENTS([
+    DJ_MIDDLE_LINE,
+    '翻过来能看实木框架，框架质保二十年。',
+    '对比框架，点下方看看。',
+  ]) };
+  const { model, calls } = makeModel(djHandlers(middleAtFirst));
+  await expectCopyError(writeViralCopy(djInput({
+    materials: middleMaterials,
+    voLines: [DJ_OPENING_LINE, DJ_ENDING_LINE, DJ_MIDDLE_LINE],
+    sellingPoints: [djPoint(DJ_MIDDLE_LINE)],
+  }), makeDeps(model, { retryDelaysMs: [] })), 'draft_invalid', '兼容模式下中段类口播放在第 1 段仍被拦下');
+  assert.equal(calls.filter(call => call.kind === 'draft').length, 2, '先给一次重取机会');
+}
+
+// ---------------------------------------------------------------------------
+// 28. 同批判重豁免：本平台全部已知口播台词都豁免，不只看对上主卖点的那句。
+// 跨平台合法复用同一条全平台口播的两条脚本不能因为这句口播被判雷同。
+// ---------------------------------------------------------------------------
+
+const XHS_SHARED_DRAFT = {
+  ...GOOD_DRAFT,
+  segments: [
+    { label: '钩子', text: `${DJ_OPENING_LINE}预算不高也想换沙发，先看这张。`, refs: [] },
+    { label: '卖点', text: '猫抓不心疼，日常打理也省事。', refs: [1] },
+    { label: '逼单', text: '喜欢就点下方链接看看。', refs: [] },
+  ],
+};
+
+{
+  // 小红书先写一条，正文逐字含同一句全平台口播。
+  const xhsModel = makeModel(happyHandlers({ draft: () => XHS_SHARED_DRAFT }));
+  const xhs = await writeViralCopy(baseInput({
+    platform: '小红书',
+    sellingPoints: [djPoint(DJ_OPENING_LINE)],
+    materials: DJ_MATERIALS,
+    voLines: [DJ_OPENING_LINE, DJ_ENDING_LINE],
+  }), makeDeps(xhsModel.model, { retryDelaysMs: [] }));
+  assert(xhs.bodyText.includes(DJ_OPENING_LINE), '小红书那条也逐字写着这句全平台口播');
+
+  // 抖音这条是预分配的开头类口播；主卖点并没有对上这句口播。
+  const sharedDraft = { ...GOOD_DRAFT, segments: DJ_DRAFT_SEGMENTS([
+    `${DJ_OPENING_LINE}今天把框架翻过来给你看。`,
+    '翻过来能看实木框架，框架质保二十年。',
+    '对比框架，点下方看看。',
+  ]) };
+  const { model, calls } = makeModel(djHandlers(sharedDraft));
+  const douyin = await writeViralCopy(djInput({
+    sellingPoints: [djPoint('框架质保二十年')],
+    voiceOverAssignment: {
+      code: 'VOA', line: DJ_OPENING_LINE, placement: 'opening', folders: ['speech_opening'],
+    },
+    batchTexts: [xhs.bodyText],
+  }), makeDeps(model, { retryDelaysMs: [] }));
+  assert.equal(calls.filter(call => call.kind === 'draft').length, 1,
+    '同一句全平台口播不按整句雷同判重');
+  assert.equal(calls.filter(call => call.kind === 'repair').length, 0, '不该触发判重局部修补');
+  assert(douyin.bodyText.includes(DJ_OPENING_LINE));
+}
+
+// 29. 真整句雷同（非口播句逐字相同）仍然判重，豁免只针对口播台词。
+{
+  const SHARED_NON_VO = '把沙发翻过来先看框架。';
+  const duplicateDraft = { ...GOOD_DRAFT, segments: DJ_DRAFT_SEGMENTS([
+    `${DJ_OPENING_LINE}${SHARED_NON_VO}`,
+    '翻过来能看实木框架，框架质保二十年。',
+    '对比框架，点下方看看。',
+  ]) };
+  const { model, calls } = makeModel({
+    ...djHandlers(duplicateDraft),
+    repair: () => duplicateDraft,
+  });
+  await expectCopyError(writeViralCopy(djInput({
+    sellingPoints: [djPoint('框架质保二十年')],
+    voiceOverAssignment: {
+      code: 'VOA', line: DJ_OPENING_LINE, placement: 'opening', folders: ['speech_opening'],
+    },
+    batchTexts: [`${DJ_OPENING_LINE}${SHARED_NON_VO}`],
+  }), makeDeps(model, { retryDelaysMs: [] })), 'duplicate_copy', '真整句雷同仍要判重');
+  assert.equal(calls.filter(call => call.kind === 'repair').length, 1, '命中判重仍走一次局部修补');
+}
+
 console.log('viral-copywriter: 单稿、局部修补、软提示、调用上限与缓存通过');
