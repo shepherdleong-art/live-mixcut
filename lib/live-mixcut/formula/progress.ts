@@ -141,7 +141,11 @@ export function readFormulaGenerationProgress(db: Database.Database, projectId: 
       // 排时间发现句子缺画面：任务本身做完了，这一条要等补镜，不能算失败也不能算就绪。
       if (stage.kind === 'schedule' && (result?.lineGaps ?? []).length) {
         return { ...base, phase: stageLabel(stage.kind), status: 'needs_attention',
-          detail: (result && lineGapMessage(result)) || '排时间发现这一条还有句子缺画面，待补镜后继续', retryTaskId: null, retryMatching: false };
+          detail: (result && lineGapMessage(result)) || '排时间发现这一条还有句子缺画面，待补镜后继续', retryTaskId: null,
+          retryMatching: Boolean(result?.lineGaps?.some(gap => gap.status === 'match_failed')),
+          ...(result?.lineGaps?.length ? { shotGaps: result.lineGaps.flatMap(gap => typeof gap.lineIndex === 'number'
+            ? [{ lineIndex: gap.lineIndex, gapId: `gap:${gap.lineIndex}`, text: gap.text ?? '',
+              status: gap.status ?? 'no_candidate' }] : []) } : {}) };
       }
       if (stage.kind === 'audio_mapping' && result?.status === 'mapped' && result.narrations?.length && !request.hasTtsService
         && !chain.some(item => item.kind === 'narration')) {

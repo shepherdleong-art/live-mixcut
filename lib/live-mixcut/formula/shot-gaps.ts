@@ -9,7 +9,7 @@ import type { FormulaSelection } from './selection.ts';
 
 export const FORMULA_SHOT_GAP_BLOCKER = 'formula_shot_gap_pending';
 
-export type FormulaShotGapStatus = 'no_candidate' | 'match_failed' | 'insufficient_shot';
+export type FormulaShotGapStatus = 'no_candidate' | 'match_failed' | 'short_take';
 
 /** 一句缺口在成片里的完整表达；写进 arrangement.shotGaps，界面和门禁都读它。 */
 export interface FormulaShotGap {
@@ -19,7 +19,7 @@ export interface FormulaShotGap {
   /** 这句要说的台词；声音没就绪时也保留。 */
   text: string;
   status: FormulaShotGapStatus;
-  /** 缺少的画面；`insufficient_shot` 时写不足的时段。 */
+  /** 缺少的画面；`short_take` 时写不足的时段。 */
   missing: string | null;
   reason: string;
   timelineStartUs: number;
@@ -38,6 +38,9 @@ export interface FormulaShotGapInput {
   status: FormulaShotGapStatus;
   missing: string | null;
   reason: string;
+  /** 排时间阶段（工单 06）已经算好的缺口区间；选片阶段的缺口没有这一段。 */
+  timelineStartUs?: number;
+  timelineEndUs?: number;
 }
 
 export interface FormulaShotGapSources {
@@ -47,7 +50,13 @@ export interface FormulaShotGapSources {
   schedule?: unknown;
 }
 
-const STATUSES: FormulaShotGapStatus[] = ['no_candidate', 'match_failed', 'insufficient_shot'];
+const STATUSES: FormulaShotGapStatus[] = ['no_candidate', 'match_failed', 'short_take'];
+
+/** 工单 06 之前写的 `insufficient_shot` 按同一类「画面不足」读，旧记录不丢。 */
+function normalizeStatus(value: unknown): FormulaShotGapStatus | null {
+  if (value === 'insufficient_shot') return 'short_take';
+  return isStatus(value) ? value : null;
+}
 
 function record(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -73,44 +82,71 @@ function gapInputsOf(value: unknown): FormulaShotGapInput[] {
     if (!item) return [];
     const lineIndex = item.lineIndex;
     if (!Number.isSafeInteger(lineIndex) || Number(lineIndex) < 0) return [];
-    const status: FormulaShotGapStatus = isStatus(item.status)
-      ? item.status
-      : item.status === 'match_failed' ? 'match_failed' : 'no_candidate';
+    const status: FormulaShotGapStatus = normalizeStatus(item.status)
+      ?? (item.status === 'match_failed' ? 'match_failed' : 'no_candidate');
+    const startUs = Number.isSafeInteger(item.timelineStartUs) && Number(item.timelineStartUs) >= 0
+      ? Number(item.timelineStartUs) : undefined;
+    const endUs = Number.isSafeInteger(item.timelineEndUs) && Number(item.timelineEndUs) > (startUs ?? 0)
+      ? Number(item.timelineEndUs) : undefined;
     return [{
       lineIndex: Number(lineIndex),
       text: textOf(item.text),
       status,
       missing: nullableText(item.missing),
-      reason: nullableText(item.reason) ?? (status === 'match_failed' ? '匹配未完成，可重试匹配' : '没有合格候选'),
+      reason: nullableText(item.reason) ?? (status === 'match_failed' ? '匹配未完成，可重试匹配'
+        : status === 'short_take' ? '画面不足，等待补镜' : '没有合格候选'),
+      ...(startUs !== undefined && endUs !== undefined ? { timelineStartUs: startUs, timelineEndUs: endUs } : {}),
     }];
   });
 }
 
 /**
+ * 同一句两处都有缺口时合成一条：
+ * 匹配未完成优先保留（重试匹配才是正确的处理），其余以排时间的结论为准（它更接近成片），
+ * 但台词、缺失画面和排时间算好的区间都要留下。
+ */
+function mergeGapInput(previous: FormulaShotGapInput, next: FormulaShotGapInput): FormulaShotGapInput {
+  if (previous.status === 'match_failed' || next.status === 'match_failed') {
+    const failed = previous.status === 'match_failed' ? previous : next;
+    return { ...failed, text: failed.text || previous.text || next.text,
+      missing: failed.missing ?? previous.missing ?? next.missing,
+      ...(next.timelineStartUs !== undefined && next.timelineEndUs !== undefined
+        ? { timelineStartUs: next.timelineStartUs, timelineEndUs: next.timelineEndUs } : {}) };
+  }
+  return { ...next, text: next.text || previous.text, missing: next.missing ?? previous.missing,
+    ...(next.timelineStartUs !== undefined && next.timelineEndUs !== undefined
+      ? { timelineStartUs: next.timelineStartUs, timelineEndUs: next.timelineEndUs } : {}) };
+}
+
+/**
  * 汇总「选片」和「排时间」两个阶段的句级缺口，同一句只留一条。
- * 排时间阶段更接近成片，同一句两边都有时以它为准。
+ * 排时间阶段更接近成片，同一句两边都有时以它为准（匹配未完成除外）。
  */
 export function collectFormulaShotGaps(sources: FormulaShotGapSources): FormulaShotGapInput[] {
   const byLine = new Map<number, FormulaShotGapInput>();
+  const add = (gap: FormulaShotGapInput) => {
+    const previous = byLine.get(gap.lineIndex);
+    byLine.set(gap.lineIndex, previous ? mergeGapInput(previous, gap) : gap);
+  };
   const selection = record(sources.selection);
   if (selection) {
-    for (const gap of gapInputsOf(selection.lineGaps)) if (!byLine.has(gap.lineIndex)) byLine.set(gap.lineIndex, gap);
+    for (const gap of gapInputsOf(selection.lineGaps)) add(gap);
     const slots = Array.isArray(selection.slots) ? selection.slots : [];
     for (const entry of slots) {
       const slot = record(entry);
       if (!slot) continue;
       const [gap] = gapInputsOf([slot.gap]);
-      if (gap && !byLine.has(gap.lineIndex)) byLine.set(gap.lineIndex, gap);
+      if (gap) add(gap);
     }
   }
   const schedule = record(sources.schedule);
   if (schedule) {
     const timeline = record(schedule.timeline);
     for (const list of [schedule.lineGaps, schedule.gaps]) {
-      for (const gap of gapInputsOf(list)) byLine.set(gap.lineIndex, gap);
+      for (const gap of gapInputsOf(list)) add(gap);
     }
     if (timeline) for (const list of [timeline.lineGaps, timeline.gaps]) {
-      for (const gap of gapInputsOf(list)) byLine.set(gap.lineIndex, gap);
+      for (const gap of gapInputsOf(list)) add(gap);
     }
   }
   return [...byLine.values()].sort((left, right) => left.lineIndex - right.lineIndex);
@@ -204,8 +240,11 @@ export function resolveFormulaShotGaps(gaps: readonly FormulaShotGapInput[],
   }).sort((left, right) => left.startUs - right.startUs);
   return gaps.map(input => {
     const placement = placeGap(input.lineIndex, timeline);
-    const previous = clips.filter(clip => clip.endUs <= placement.startUs).at(-1) ?? null;
-    const next = clips.find(clip => clip.startUs >= placement.endUs) ?? null;
+    // 排时间阶段（06）已经算好的缺口区间优先：那一段就是成片里有意留白的区间。
+    const startUs = input.timelineStartUs ?? placement.startUs;
+    const endUs = Math.max(input.timelineEndUs ?? placement.endUs, startUs + 40_000);
+    const previous = clips.filter(clip => clip.endUs <= startUs).at(-1) ?? null;
+    const next = clips.find(clip => clip.startUs >= endUs) ?? null;
     return {
       gapId: `gap:${input.lineIndex}`,
       lineIndex: input.lineIndex,
@@ -213,8 +252,8 @@ export function resolveFormulaShotGaps(gaps: readonly FormulaShotGapInput[],
       status: input.status,
       missing: input.missing,
       reason: input.reason,
-      timelineStartUs: placement.startUs,
-      timelineEndUs: Math.max(placement.endUs, placement.startUs + 40_000),
+      timelineStartUs: startUs,
+      timelineEndUs: endUs,
       prevClipId: previous?.clipId ?? null,
       nextClipId: next?.clipId ?? null,
       soundStatus: placement.soundStatus,
@@ -254,7 +293,7 @@ export function readFormulaShotGaps(value: unknown): FormulaShotGap[] {
       gapId: nullableText(item.gapId) ?? `gap:${Number(lineIndex)}`,
       lineIndex: Number(lineIndex),
       text: textOf(item.text),
-      status: isStatus(item.status) ? item.status : 'no_candidate',
+      status: normalizeStatus(item.status) ?? 'no_candidate',
       missing: nullableText(item.missing),
       reason: textOf(item.reason),
       timelineStartUs: startUs,

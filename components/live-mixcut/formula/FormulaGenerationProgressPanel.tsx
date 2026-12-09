@@ -39,7 +39,8 @@ export default function FormulaGenerationProgressPanel({ progress, controlState,
     <details data-testid="generation-progress-details">
       <summary className="cursor-pointer text-xs text-ink-secondary">逐条制作状态（按需展开）</summary>
       <div className="mt-2 max-h-72 overflow-auto">
-      {(showAll ? progress.items : progress.items.slice(0, 10)).map(item => <div key={item.planId} className="flex items-start justify-between gap-3 border-t border-hairline py-2 text-sm">
+      {(showAll ? progress.items : progress.items.slice(0, 10)).map(item => <div key={item.planId} className="flex items-start justify-between gap-3 border-t border-hairline py-2 text-sm"
+        data-testid={`progress-item-${item.planId}`} data-phase={item.phase} data-status={item.status}>
         <div><p className={item.status === 'needs_attention' ? 'text-fail' : 'text-ink'}>脚本 {item.scriptNumber} · 第 {item.copyIndex} 份 · {item.phase}{item.status === 'needs_attention' ? '（需处理）' : ''}</p>
           <p className="mt-1 text-xs text-ink-secondary">{item.detail}</p></div>
         {item.status === 'needs_attention' && <div className="flex shrink-0 flex-wrap justify-end gap-2">

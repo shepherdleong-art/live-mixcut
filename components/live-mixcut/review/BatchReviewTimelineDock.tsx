@@ -1809,7 +1809,7 @@ export default function BatchReviewTimelineDock({
                           <span className={styles.gapBlockText}>{gap.text || '这一句还没有可用画面'}</span>
                           <span className={styles.gapBlockMeta}>
                             {gap.soundStatus === 'narration' ? '配音在' : gap.soundStatus === 'source' ? '原声在' : '声音未就绪'}
-                            {gap.status === 'match_failed' ? ' · 匹配未完成' : gap.status === 'insufficient_shot' ? ' · 画面不足' : ''}
+                            {gap.status === 'match_failed' ? ' · 匹配未完成' : gap.status === 'short_take' ? ' · 画面不足' : ''}
                             {gap.prevClipId || gap.nextClipId ? '' : ' · 本条没有其他画面'}
                           </span>
                         </div>

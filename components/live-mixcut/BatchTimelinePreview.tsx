@@ -949,7 +949,7 @@ export default function BatchTimelinePreview({
   }, [playheadSec, totalSec, drivePlayhead]);
 
   const togglePlayback = () => {
-    if (!active || sortedClips.length === 0) return;
+    if (!active || (sortedClips.length === 0 && sortedGaps.length === 0)) return;
     if (playing) {
       stopPlayback();
       return;
@@ -1152,7 +1152,7 @@ export default function BatchTimelinePreview({
             >
               <p className="text-[11px] font-medium tracking-wide text-warn">
                 待补镜 · 第 {activeGap.lineIndex + 1} 句
-                {activeGap.status === 'match_failed' ? ' · 匹配未完成' : activeGap.status === 'insufficient_shot' ? ' · 画面不足' : ''}
+                {activeGap.status === 'match_failed' ? ' · 匹配未完成' : activeGap.status === 'short_take' || activeGap.status === 'insufficient_shot' ? ' · 画面不足' : ''}
               </p>
               <p className="max-w-[92%] text-sm leading-relaxed text-surface">{activeGap.text || '这一句还没有可用画面'}</p>
               <p className="max-w-[92%] text-[10px] leading-snug text-surface/65">

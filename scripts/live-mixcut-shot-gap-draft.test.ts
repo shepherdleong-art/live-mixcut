@@ -42,6 +42,7 @@ try {
   const { orchestrateBatchExport } = await import('../lib/live-mixcut/export-orchestrator.ts');
   const { retryFormulaLineMatching } = await import('../lib/live-mixcut/formula/line-matching-retry.ts');
   const { collectFormulaShotGaps } = await import('../lib/live-mixcut/formula/shot-gaps.ts');
+  const { readFormulaOutputVersions } = await import('../lib/live-mixcut/formula/output-versions.ts');
   const { readFormulaSelection } = await import('../lib/live-mixcut/formula/selection-store.ts');
   const { runFfmpeg } = await import('../lib/ffmpeg.ts');
 
@@ -168,6 +169,10 @@ try {
   assert.equal(gapArrangement.shotGaps.length, 1);
   assert.equal(gapArrangement.clips.some(clip => Math.abs(clip.timelineStartUs - gap.timelineStartUs) < 1), false,
     '缺口句不塞一条假画面，时间轴留出占位区间');
+  // 版本摘要直接写清「还有 N 处缺口」。
+  const versions = readFormulaOutputVersions(db, 'p', batch.batchId, gapPlan.planId);
+  assert.match(versions[0]!.message, /还有 1 处缺口/);
+  assert.equal(versions[0]!.shotGaps.length, 1);
   // 同批另一条没有缺口：照常排时间、通过检查和封面。
   const readyView = getBatchOutputArrangementView(db, 'p', batch.batchId, readyPlan.planId);
   assert.ok(readyView.outputVersionId, '缺口条不阻塞同批另一条');
@@ -277,15 +282,17 @@ try {
   const afterRetryView = getBatchOutputArrangementView(db, 'p', failedBatch.batchId, failedPlan.planId);
   assert.equal(afterRetryView.shotGaps.length, 0, '重试匹配补齐后缺口清零');
 
-  // 六、排时间阶段的缺口也走同一套模型（供工单 06/08 接入）。
+  // 六、排时间阶段的缺口也走同一套模型（工单 06 的 lineGaps 字段）。
   const merged = collectFormulaShotGaps({
     selection: { lineGaps: [{ lineIndex: 1, text: '坐得稳。', status: 'no_candidate', missing: '缺少能表达这一句的画面', reason: '没有合格候选' }] },
-    schedule: { status: 'planned', lineGaps: [{ lineIndex: 2, text: '很结实。', status: 'insufficient_shot',
-      missing: '可用画面不足', reason: '补镜后仍短 0.4 秒' }] },
+    schedule: { status: 'planned', lineGaps: [{ lineIndex: 2, text: '很结实。', status: 'short_take',
+      missing: '可用画面不足', reason: '补镜后仍短 0.4 秒', timelineStartUs: 1_000_000, timelineEndUs: 1_500_000 }] },
   });
   assert.deepEqual(merged.map(item => [item.lineIndex, item.status, item.text]),
-    [[1, 'no_candidate', '坐得稳。'], [2, 'insufficient_shot', '很结实。']],
-    '选片和排时间两个阶段的缺口汇总到同一条缺口链路');
+    [[1, 'no_candidate', '坐得稳。'], [2, 'short_take', '很结实。']],
+    '选片和排时间两个阶段的缺口汇总到同一条缺口链路，按句序去重');
+  assert.equal(merged[1]!.timelineStartUs, 1_000_000, '排时间已经算好的缺口区间原样带进草稿');
+  assert.equal(merged[1]!.timelineEndUs, 1_500_000);
 
   console.log('缺口草稿：可预览、不阻塞同批、排除确认导出、匹配未完成可重试 全部通过');
 } finally {
