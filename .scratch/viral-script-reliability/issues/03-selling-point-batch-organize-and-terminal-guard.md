@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: open
+Execution: claimed
 Blocked by: 02
 
 # 03 · 大批量卖点分批整理与整理阶段不可恢复终止
