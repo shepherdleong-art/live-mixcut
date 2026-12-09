@@ -25,6 +25,7 @@ import { INLINE_FORMAL_TAIL_METHOD } from '../lib/media-core/luna-boundary/forma
 import { MATERIAL_VISION_GRID_METHOD } from '../lib/media-core/adapters/material-vision-grid.ts';
 import { MATERIAL_STEADY_EDGE_METHOD } from '../lib/media-core/adapters/material-steady-edges.ts';
 import { FORMULA_MATERIAL_FOLDER_METHOD } from '../lib/live-mixcut/formula/material-folders.ts';
+import { analysisLimiterFor } from '../lib/live-mixcut/formula/analysis-concurrency.ts';
 import type {
   LunaBoundaryStages,
   LunaCoarseStageInput,
@@ -37,13 +38,14 @@ import {
 
 const US = 1_000_000;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'luna-material-orchestration-'));
-process.env.CREATIVE_STUDIO_DATA_ROOT = root;
+process.env.LIVE_MIXCUT_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
 delete process.env.CREATIVE_STUDIO_VOLC_ASR_API_KEY;
 delete process.env.FINAL_EDIT_ALIGNMENT_BASE_URL;
 delete process.env.FINAL_EDIT_ALIGNMENT_API_KEY;
 
 const db = new Database(path.join(root, 'workbench.db'));
+const { closeDb } = await import('../lib/db.ts');
 
 type StageCalls = {
   analyze: number;
@@ -493,7 +495,9 @@ try {
     const base = fakeStages(localCalls);
     let provideProof = true;
     const reviewIds: string[] = [];
+    const reviewPermits: number[] = [];
     const localStages: LunaBoundaryStages = { ...base, async reviewEndpoint(input) {
+      reviewPermits.push(analysisLimiterFor(base.provider.id).activeCount);
       if (input.edge === 'tail') assert.equal(input.candidateUs, 2_200_000, '运动起点仅用于选取出点取证窗口');
       if (input.edge === 'tail' && input.reviewRequestId) reviewIds.push(input.reviewRequestId);
       const fact = await base.reviewEndpoint(input);
@@ -524,11 +528,14 @@ try {
       expectedRevision: readFormulaMaterialNotes(db, 'p', batchId).revision, bindingIds: [first.items[0].bindingId],
       reviewBoundaryOnly: true, lunaBoundary: { stages: localStages },
     }, localModel);
+    reviewPermits.length = 0;
     const refreshed = await review();
     assert.equal(refreshed.items[0].analysis?.boundary?.automaticFacts?.finalRangeUs?.endUs, 3 * US);
     assert.equal(localCalls.analyze, 1);
     assert.equal(localCalls.head, 1);
     assert.equal(localCalls.tail, 2);
+    assert.equal(reviewPermits.length, 2);
+    assert(reviewPermits.every(count => count > 0), '仅复核已有画面时，首尾请求都要占用实际供应商的额度');
     provideProof = false;
     const failed = await review();
     assert.equal(failed.run?.state, 'failed');
@@ -1322,6 +1329,7 @@ try {
     'a boundary failure keeps the completed folder classification');
   console.log('luna material orchestration: explicit analysis, stages, range and cache reuse passed');
 } finally {
+  closeDb();
   db.close();
   assert.ok(path.resolve(root).startsWith(path.resolve(os.tmpdir()) + path.sep));
   fs.rmSync(root, { recursive: true, force: true });

@@ -3,12 +3,14 @@ import { assertTtsSpeed } from '../../media-core/tts-speed.ts';
 
 export interface FormulaProductionSettings {
   outputPreset: OutputPresetId;
+  lutId?: string | null;
   audio: { mode: 'mixed' | 'original' | 'narration'; tts: { providerId: string; voice: string; speed: number } | null };
   packaging: { mode: 'none' | 'uniform' | 'random'; templateIds: string[] };
   cover: { mode: 'default' | 'uniform' | 'random'; presetIds: string[] };
 }
 
 export interface FormulaProductionOptions {
+  luts: Array<{ id: string; displayName: string }>;
   voices: Array<{ id: string; name: string; configured: boolean; voices: Array<{ id: string; label: string }> }>;
   templates: Array<{ id: string; name: string }>;
   coverPresets: Array<{ id: string; name: string; available: boolean; reason?: string }>;
@@ -42,9 +44,11 @@ function selectionMode(mode: unknown, ids: string[], offMode: 'none' | 'default'
 }
 
 /** 严格验证用户设置；旧设置缺此字段时采用明确默认值，不在读取时随机分配。 */
-export function parseFormulaProductionSettings(value: unknown): FormulaProductionSettings {
+export function parseFormulaProductionSettings(value: unknown, previousLutId?: string | null): FormulaProductionSettings {
   if (value === undefined) return defaultFormulaProductionSettings();
-  const input = object(value, ['outputPreset', 'audio', 'packaging', 'cover'], '声音和包装设置');
+  const input = object(value, ['outputPreset', 'lutId', 'audio', 'packaging', 'cover'], '声音和包装设置');
+  const lutId = input.lutId === undefined ? previousLutId : input.lutId;
+  if (lutId != null && (typeof lutId !== 'string' || !lutId.trim())) throw new Error('请选择有效的调色 LUT');
   if (typeof input.outputPreset !== 'string' || !Object.hasOwn(OUTPUT_PRESETS, input.outputPreset)) throw new Error('请选择有效的输出画幅');
   const audio = object(input.audio, ['mode', 'tts'], '声音设置');
   if (audio.mode !== 'mixed' && audio.mode !== 'original' && audio.mode !== 'narration') throw new Error('声音方式无效');
@@ -66,13 +70,14 @@ export function parseFormulaProductionSettings(value: unknown): FormulaProductio
   const coverMode = selectionMode(cover.mode, presetIds, 'default', '封面预设');
   return { outputPreset: input.outputPreset as OutputPresetId, audio: { mode: audio.mode, tts },
     packaging: { mode: packagingMode as FormulaProductionSettings['packaging']['mode'], templateIds },
-    cover: { mode: coverMode as FormulaProductionSettings['cover']['mode'], presetIds } };
+    cover: { mode: coverMode as FormulaProductionSettings['cover']['mode'], presetIds }, ...(lutId ? { lutId } : {}) };
 }
 
 /** 页面用当前目录提示可修正的问题；提交时服务端仍重新读取真实资源。 */
 export function formulaProductionSettingsError(value: FormulaProductionSettings, options: FormulaProductionOptions): string {
   try { parseFormulaProductionSettings(value); }
   catch (error) { return error instanceof Error ? error.message : '声音和包装设置无效'; }
+  if (value.lutId && !options.luts?.some(item => item.id === value.lutId)) return '所选调色 LUT 已不可用，请重新选择。';
   if (value.packaging.templateIds.some(id => !options.templates.some(item => item.id === id))) return '所选包装模板已不可用，请重新选择。';
   if (value.cover.presetIds.some(id => !options.coverPresets.some(item => item.id === id && item.available))) return '所选封面预设已删除或不可用，请重新选择。';
   const tts = value.audio.tts;

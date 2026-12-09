@@ -9,6 +9,7 @@ import { MATERIAL_VISION_GRID_METHOD, materialActionWindow, materialGridCellSize
 import { readMaterialSteadyEdges } from '../lib/media-core/adapters/material-steady-edges.ts';
 import { resolveVisionImageCapacity } from '../lib/media-core/vision-image-capacity.ts';
 import { VIDEO_ACTION_MAX_FRAMES } from '../lib/media-core/adapters/video-analysis-prompt.ts';
+import { mediaWorkPools } from '../lib/media-core/media-work-pool.ts';
 
 type CompletionArgs = Parameters<typeof import('../lib/script-providers/index.ts').completeJson>[0];
 const plane = 64 ** 2;
@@ -55,6 +56,31 @@ try {
     filePath: video, videoJobId: 'action', providerId: 'fixture', cacheDir: dir,
     dynamicGrid: true, combinedBoundary: true,
   };
+  // 默认分图也必须在 analysis 车道内完成抽帧；等待供应商时应已交还车道。
+  const splitCache = path.join(dir, 'individual');
+  const decodePool = mediaWorkPools.analysis;
+  const originalRun = decodePool.run;
+  const runInPool = originalRun.bind(decodePool);
+  let holdingLane = false;
+  let framesPreparedInLane = false;
+  decodePool.run = <T>(task: () => Promise<T>, signal?: AbortSignal) => runInPool(async () => {
+    holdingLane = true;
+    try {
+      const result = await task();
+      framesPreparedInLane ||= fs.existsSync(path.join(splitCache, 'grid', 'f0001.jpg'));
+      return result;
+    } finally { holdingLane = false; }
+  }, signal);
+  try {
+    await analyzeVideoWithVision({ ...input, cacheDir: splitCache, dynamicGrid: false }, {
+      complete: async <T>(request: CompletionArgs) => {
+        assert(framesPreparedInLane);
+        assert.equal(holdingLane, false);
+        assert.ok(request.images && request.images.length > 2);
+        return { summary: '分图取证' } as T;
+      },
+    });
+  } finally { decodePool.run = originalRun; }
   // 调用点传入的模型容量必须真正生效：超过上限时拒绝，而不是回落到固定默认。
   await assert.rejects(
     () => analyzeVideoWithVision({ ...input, imageCapacity: { maxImages: 1 } }, {

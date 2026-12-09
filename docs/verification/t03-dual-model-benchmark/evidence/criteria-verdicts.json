@@ -1,6 +1,6 @@
 {
   "schema": "t03-criteria-verdicts/1",
-  "generatedAt": "2026-12-08T13:07:30.235Z",
+  "generatedAt": "2026-12-09T00:46:23.468Z",
   "criteria": [
     {
       "id": "usage_not_worse",
@@ -26,11 +26,11 @@
           "delta": {
             "usageHit": -3,
             "speechMatch": -3,
-            "sellingCorrect": -2,
-            "sellingWrong": 2,
+            "sellingCorrect": null,
+            "sellingWrong": null,
             "needsManual": 5,
-            "combinedMaeUs": 171880,
-            "batchWaitMs": null
+            "combinedMaeUs": 149804,
+            "batchWaitMs": 105262
           }
         },
         "deepseek-grid": {
@@ -44,9 +44,41 @@
             "sellingCorrect": 1,
             "sellingWrong": -1,
             "needsManual": 5,
-            "combinedMaeUs": 63577,
-            "batchWaitMs": null
-          }
+            "combinedMaeUs": 47894,
+            "batchWaitMs": 63254
+          },
+          "comparisons": [
+            {
+              "value": 20,
+              "threshold": 19,
+              "verdict": "met",
+              "reference": "deepseek-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 1,
+                "sellingWrong": -1,
+                "needsManual": 5,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 63254
+              }
+            },
+            {
+              "value": 20,
+              "threshold": 19,
+              "verdict": "met",
+              "reference": "luna-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 2,
+                "sellingWrong": -4,
+                "needsManual": 4,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 196958
+              }
+            }
+          ]
         }
       }
     },
@@ -74,11 +106,11 @@
           "delta": {
             "usageHit": -3,
             "speechMatch": -3,
-            "sellingCorrect": -2,
-            "sellingWrong": 2,
+            "sellingCorrect": null,
+            "sellingWrong": null,
             "needsManual": 5,
-            "combinedMaeUs": 171880,
-            "batchWaitMs": null
+            "combinedMaeUs": 149804,
+            "batchWaitMs": 105262
           }
         },
         "deepseek-grid": {
@@ -92,9 +124,41 @@
             "sellingCorrect": 1,
             "sellingWrong": -1,
             "needsManual": 5,
-            "combinedMaeUs": 63577,
-            "batchWaitMs": null
-          }
+            "combinedMaeUs": 47894,
+            "batchWaitMs": 63254
+          },
+          "comparisons": [
+            {
+              "value": 24,
+              "threshold": 24,
+              "verdict": "met",
+              "reference": "deepseek-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 1,
+                "sellingWrong": -1,
+                "needsManual": 5,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 63254
+              }
+            },
+            {
+              "value": 24,
+              "threshold": 24,
+              "verdict": "met",
+              "reference": "luna-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 2,
+                "sellingWrong": -4,
+                "needsManual": 4,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 196958
+              }
+            }
+          ]
         }
       }
     },
@@ -115,18 +179,18 @@
       "verdict": "pending",
       "evaluated": {
         "luna-grid": {
-          "value": 0,
+          "value": null,
           "threshold": 2,
-          "verdict": "not_met",
+          "verdict": "not_measurable",
           "reference": "luna-individual",
           "delta": {
             "usageHit": -3,
             "speechMatch": -3,
-            "sellingCorrect": -2,
-            "sellingWrong": 2,
+            "sellingCorrect": null,
+            "sellingWrong": null,
             "needsManual": 5,
-            "combinedMaeUs": 171880,
-            "batchWaitMs": null
+            "combinedMaeUs": 149804,
+            "batchWaitMs": 105262
           }
         },
         "deepseek-grid": {
@@ -140,9 +204,41 @@
             "sellingCorrect": 1,
             "sellingWrong": -1,
             "needsManual": 5,
-            "combinedMaeUs": 63577,
-            "batchWaitMs": null
-          }
+            "combinedMaeUs": 47894,
+            "batchWaitMs": 63254
+          },
+          "comparisons": [
+            {
+              "value": 4,
+              "threshold": 3,
+              "verdict": "met",
+              "reference": "deepseek-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 1,
+                "sellingWrong": -1,
+                "needsManual": 5,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 63254
+              }
+            },
+            {
+              "value": 4,
+              "threshold": 2,
+              "verdict": "met",
+              "reference": "luna-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 2,
+                "sellingWrong": -4,
+                "needsManual": 4,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 196958
+              }
+            }
+          ]
         }
       }
     },
@@ -163,18 +259,18 @@
       "verdict": "pending",
       "evaluated": {
         "luna-grid": {
-          "value": 10,
+          "value": null,
           "threshold": 8,
-          "verdict": "not_met",
+          "verdict": "not_measurable",
           "reference": "luna-individual",
           "delta": {
             "usageHit": -3,
             "speechMatch": -3,
-            "sellingCorrect": -2,
-            "sellingWrong": 2,
+            "sellingCorrect": null,
+            "sellingWrong": null,
             "needsManual": 5,
-            "combinedMaeUs": 171880,
-            "batchWaitMs": null
+            "combinedMaeUs": 149804,
+            "batchWaitMs": 105262
           }
         },
         "deepseek-grid": {
@@ -188,9 +284,41 @@
             "sellingCorrect": 1,
             "sellingWrong": -1,
             "needsManual": 5,
-            "combinedMaeUs": 63577,
-            "batchWaitMs": null
-          }
+            "combinedMaeUs": 47894,
+            "batchWaitMs": 63254
+          },
+          "comparisons": [
+            {
+              "value": 4,
+              "threshold": 5,
+              "verdict": "met",
+              "reference": "deepseek-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 1,
+                "sellingWrong": -1,
+                "needsManual": 5,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 63254
+              }
+            },
+            {
+              "value": 4,
+              "threshold": 8,
+              "verdict": "met",
+              "reference": "luna-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 2,
+                "sellingWrong": -4,
+                "needsManual": 4,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 196958
+              }
+            }
+          ]
         }
       }
     },
@@ -218,11 +346,11 @@
           "delta": {
             "usageHit": -3,
             "speechMatch": -3,
-            "sellingCorrect": -2,
-            "sellingWrong": 2,
+            "sellingCorrect": null,
+            "sellingWrong": null,
             "needsManual": 5,
-            "combinedMaeUs": 171880,
-            "batchWaitMs": null
+            "combinedMaeUs": 149804,
+            "batchWaitMs": 105262
           }
         },
         "deepseek-grid": {
@@ -236,9 +364,41 @@
             "sellingCorrect": 1,
             "sellingWrong": -1,
             "needsManual": 5,
-            "combinedMaeUs": 63577,
-            "batchWaitMs": null
-          }
+            "combinedMaeUs": 47894,
+            "batchWaitMs": 63254
+          },
+          "comparisons": [
+            {
+              "value": 5,
+              "threshold": 0,
+              "verdict": "not_met",
+              "reference": "deepseek-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 1,
+                "sellingWrong": -1,
+                "needsManual": 5,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 63254
+              }
+            },
+            {
+              "value": 5,
+              "threshold": 1,
+              "verdict": "not_met",
+              "reference": "luna-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 2,
+                "sellingWrong": -4,
+                "needsManual": 4,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 196958
+              }
+            }
+          ]
         }
       }
     },
@@ -260,22 +420,22 @@
       "evaluated": {
         "luna-grid": {
           "value": 729706,
-          "threshold": 557826,
+          "threshold": 579902,
           "verdict": "not_met",
           "reference": "luna-individual",
           "delta": {
             "usageHit": -3,
             "speechMatch": -3,
-            "sellingCorrect": -2,
-            "sellingWrong": 2,
+            "sellingCorrect": null,
+            "sellingWrong": null,
             "needsManual": 5,
-            "combinedMaeUs": 171880,
-            "batchWaitMs": null
+            "combinedMaeUs": 149804,
+            "batchWaitMs": 105262
           }
         },
         "deepseek-grid": {
           "value": 621403,
-          "threshold": 557826,
+          "threshold": 573509,
           "verdict": "not_met",
           "reference": "deepseek-individual",
           "delta": {
@@ -284,9 +444,41 @@
             "sellingCorrect": 1,
             "sellingWrong": -1,
             "needsManual": 5,
-            "combinedMaeUs": 63577,
-            "batchWaitMs": null
-          }
+            "combinedMaeUs": 47894,
+            "batchWaitMs": 63254
+          },
+          "comparisons": [
+            {
+              "value": 621403,
+              "threshold": 573509,
+              "verdict": "not_met",
+              "reference": "deepseek-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 1,
+                "sellingWrong": -1,
+                "needsManual": 5,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 63254
+              }
+            },
+            {
+              "value": 621403,
+              "threshold": 573509,
+              "verdict": "not_met",
+              "reference": "luna-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 2,
+                "sellingWrong": -4,
+                "needsManual": 4,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 196958
+              }
+            }
+          ]
         }
       }
     },
@@ -306,31 +498,15 @@
           "value": false,
           "threshold": true,
           "verdict": "not_met",
-          "reference": "luna-individual",
-          "delta": {
-            "usageHit": -3,
-            "speechMatch": -3,
-            "sellingCorrect": -2,
-            "sellingWrong": 2,
-            "needsManual": 5,
-            "combinedMaeUs": 171880,
-            "batchWaitMs": null
-          }
+          "reference": null,
+          "delta": null
         },
         "deepseek-grid": {
           "value": true,
           "threshold": true,
           "verdict": "met",
-          "reference": "deepseek-individual",
-          "delta": {
-            "usageHit": 1,
-            "speechMatch": 0,
-            "sellingCorrect": 1,
-            "sellingWrong": -1,
-            "needsManual": 5,
-            "combinedMaeUs": 63577,
-            "batchWaitMs": null
-          }
+          "reference": null,
+          "delta": null
         }
       }
     },
@@ -359,16 +535,8 @@
           "value": 4,
           "threshold": 0,
           "verdict": "not_met",
-          "reference": "luna-individual",
-          "delta": {
-            "usageHit": -3,
-            "speechMatch": -3,
-            "sellingCorrect": -2,
-            "sellingWrong": 2,
-            "needsManual": 5,
-            "combinedMaeUs": 171880,
-            "batchWaitMs": null
-          }
+          "reference": null,
+          "delta": null
         },
         "deepseek-individual": {
           "value": 0,
@@ -381,16 +549,8 @@
           "value": 0,
           "threshold": 0,
           "verdict": "met",
-          "reference": "deepseek-individual",
-          "delta": {
-            "usageHit": 1,
-            "speechMatch": 0,
-            "sellingCorrect": 1,
-            "sellingWrong": -1,
-            "needsManual": 5,
-            "combinedMaeUs": 63577,
-            "batchWaitMs": null
-          }
+          "reference": null,
+          "delta": null
         }
       }
     },
@@ -446,11 +606,11 @@
           "delta": {
             "usageHit": -3,
             "speechMatch": -3,
-            "sellingCorrect": -2,
-            "sellingWrong": 2,
+            "sellingCorrect": null,
+            "sellingWrong": null,
             "needsManual": 5,
-            "combinedMaeUs": 171880,
-            "batchWaitMs": null
+            "combinedMaeUs": 149804,
+            "batchWaitMs": 105262
           }
         },
         "deepseek-grid": {
@@ -464,8 +624,8 @@
             "sellingCorrect": 1,
             "sellingWrong": -1,
             "needsManual": 5,
-            "combinedMaeUs": 63577,
-            "batchWaitMs": null
+            "combinedMaeUs": 47894,
+            "batchWaitMs": 63254
           }
         }
       }

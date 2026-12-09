@@ -249,6 +249,8 @@ for (let version = 1; version <= LEGACY_SCHEMA_MAX_VERSION; version++) {
       if (!referenceObjects) referenceObjects = freshObjects;
       assert.deepEqual(freshObjects, referenceObjects, '所有版本的收敛结果必须与全新安装一致');
       assert.deepEqual(objectNames(db), freshObjects, `v${version} 收敛结果必须与全新安装一致`);
+      const viewSql = "SELECT name, sql FROM sqlite_master WHERE type='view' ORDER BY name";
+      assert.deepEqual(db.prepare(viewSql).all(), fresh.prepare(viewSql).all(), `v${version} 视图定义必须与新库一致`);
     } finally {
       fresh.close();
     }
@@ -414,7 +416,51 @@ assert.equal(checkedVersions, LEGACY_SCHEMA_MAX_VERSION);
   }
 }
 
-// ---------- 保留资产白名单与收敛表清单必须自洽 ----------
+// 新版库结构或版本记录不全，必须停止升级并保留当前任务。
+{
+  const root = makeRoot('t05-partial-lean-');
+  const db = new Database(path.join(root, 'data', 'workbench.db'));
+  const options = { db, backupRoot: schemaUpgradeRuntimePaths(root).backupRoot };
+  try {
+    assert.equal((await ensureBatchSchemaReady(options)).state, 'ready');
+    seedLegacy(db);
+    db.exec('DROP TABLE live_mixcut_lut_catalog');
+    for (const history of ['recorded', 'missing']) {
+      if (history === 'missing') db.exec('DELETE FROM live_mixcut_schema_migrations');
+      const result = await ensureBatchSchemaReady(options);
+      assert.equal(result.state, 'compatibility_only');
+      assert.equal(countRows(db, 'live_mixcut_projects'), 1, '不完整的新版库必须保留当前任务');
+    }
+  } finally { db.close(); }
+}
+
+{
+  const root = makeRoot('t05-concurrent-write-');
+  const file = path.join(root, 'data', 'workbench.db');
+  const db = new Database(file);
+  const writer = new Database(file);
+  const options = { db, backupRoot: schemaUpgradeRuntimePaths(root).backupRoot };
+  try {
+    buildLegacyLiveMixcutDatabase(db, 24);
+    seedLegacy(db);
+    // 模拟升级过程中另一个窗口保存配置，即使行数相同，也不能拿旧快照覆盖这次编辑。
+    let wrote = false;
+    const first = await ensureBatchSchemaReady({ ...options, diskSpaceProbe: async () => {
+      if (!wrote) {
+        writer.prepare("UPDATE live_mixcut_asr_providers SET name='更新的配置' WHERE id='asr-test-1'").run();
+        wrote = true;
+      }
+      return Number.MAX_SAFE_INTEGER;
+    } });
+    assert.equal(first.state, 'compatibility_only');
+    assert.equal(countRows(db, 'live_mixcut_projects'), 1);
+    db.prepare("DELETE FROM live_mixcut_asr_providers WHERE id='volc-flash-asr'").run();
+    assert.equal((await ensureBatchSchemaReady(options)).state, 'ready');
+    assert.deepEqual(db.prepare('SELECT name FROM live_mixcut_asr_providers').all(), [{ name: '更新的配置' }]);
+  } finally { writer.close(); db.close(); }
+}
+
+// 保留资产白名单与收敛表清单必须自洽。
 assert.deepEqual(
   PRESERVED_LIVE_MIXCUT_TABLES,
   ['live_mixcut_asr_providers', 'live_mixcut_viral_template_libraries', 'live_mixcut_viral_template_entries'],

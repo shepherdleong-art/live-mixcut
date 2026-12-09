@@ -132,7 +132,7 @@ export function resolveCoverContract(
       o.arrangementJson AS arrangementJson,
       p.batchVersionId AS batchVersionId,
       p.seq AS planSeq,
-      v.defaultsJson AS defaultsJson
+      json_extract(v.defaultsJson, '$.colorSnapshot') AS formulaColorJson
     FROM live_mixcut_output_versions o
     JOIN live_mixcut_output_plans p ON p.id = o.planId
     JOIN live_mixcut_production_versions v ON v.id = p.batchVersionId
@@ -143,7 +143,7 @@ export function resolveCoverContract(
     arrangementJson: string;
     batchVersionId: string;
     planSeq: number;
-    defaultsJson: string;
+    formulaColorJson: string | null;
   } | undefined;
   if (!row) throw new Error(`outputVersion ${outputVersionId} 不存在`);
 
@@ -186,9 +186,7 @@ export function resolveCoverContract(
 
   const poolItem = db.prepare(`SELECT colorJson FROM live_mixcut_asset_pool_items WHERE batchVersionId = ? AND assetId = ?`).get(row.batchVersionId, assetId) as { colorJson: string } | undefined;
   let colorJsonStr = poolItem?.colorJson;
-  // Formula sources need not be in the old pool. Match the renderer's frozen
-  // neutral fallback; analysis is neither a color snapshot nor a color table.
-  if (!colorJsonStr && arrangement.formula !== undefined) colorJsonStr = '{"lutId":null}';
+  if (!colorJsonStr && arrangement.formula !== undefined) colorJsonStr = row.formulaColorJson ?? '{"lutId":null}';
   if (!colorJsonStr) {
     const analysis = db.prepare(`SELECT colorJson FROM live_mixcut_asset_analysis WHERE assetId = ? ORDER BY createdAt DESC LIMIT 1`).get(assetId) as { colorJson: string } | undefined;
     colorJsonStr = analysis?.colorJson ?? '{"lutId":null}';
@@ -337,7 +335,7 @@ export function resolveFullRenderContract(
         const pool = db.prepare('SELECT colorJson FROM live_mixcut_asset_pool_items WHERE batchVersionId=? AND assetId=?')
           .get(row.batchVersionId, clip.assetId) as { colorJson: string } | undefined;
         return { clipId: clip.clipId, assetId: clip.assetId, assetFingerprint: asset.contentFingerprint,
-          colorSnapshot: upgradeColorSnapshot(JSON.parse(pool?.colorJson ?? '{"lutId":null}')) };
+          colorSnapshot: upgradeColorSnapshot(pool ? JSON.parse(pool.colorJson) : defaults.colorSnapshot) };
       }),
     };
   }

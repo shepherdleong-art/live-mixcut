@@ -17,6 +17,7 @@ delete process.env.FINAL_EDIT_ALIGNMENT_BASE_URL;
 delete process.env.FINAL_EDIT_ALIGNMENT_API_KEY;
 
 const db = new Database(path.join(root, 'workbench.db'));
+const { closeDb } = await import('../lib/db.ts');
 const { runFfmpeg } = await import('../lib/ffmpeg.ts');
 const { checkBatchProductionReadiness } = await import('../lib/live-mixcut/readiness.ts');
 const { schemaUpgradeRuntimePaths } = await import('../lib/schema-upgrade/runtime.ts');
@@ -759,6 +760,7 @@ try {
   await checkLateBoundaryAfterManualEdit(sameSource);
   console.log('素材分析就绪派发通过');
 } finally {
+  closeDb();
   db.close();
   assert(path.resolve(root).startsWith(path.resolve(os.tmpdir()) + path.sep));
   fs.rmSync(root, { recursive: true, force: true });

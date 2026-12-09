@@ -177,8 +177,8 @@ export function buildPackagingOverlayFilters(input: PackagingOverlayGraphInput):
         + `zoompan=z='${scale}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:`
         + `s=${canvasWidth}x${canvasHeight}:fps=${input.fps},`
         // zoompan 的输出 PTS = 第 k 帧/fps（从 0 起），geq 的 T 会因此丢掉时间轴偏移。
-        // 用整数帧号恢复绝对 PTS：第 startFrame 帧回到 startSec 所在的帧网格。
-        + `format=rgba,setpts=PTS+${startFrame}/${input.fps}/TB,`
+        // zoompan 的时基是 1/fps，直接加整数帧数，避免经秒换算后向下截断一帧。
+        + `format=rgba,setpts=PTS+${startFrame},`
         + `geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*${alpha}'[${cueLabel}]`,
       `[${last}][${cueLabel}]overlay=x='${f(centerX - canvasWidth / 2)}':y='${f(centerY - canvasHeight / 2)}':`
         + `enable='between(t,${f(cue.startSec)},${f(cue.fadeEndSec)})':eof_action=pass:repeatlast=0[${next}]`,

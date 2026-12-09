@@ -7,6 +7,7 @@
  * - `displayName` 原样保留（不再用「自定义 LUT」顶替空值）。
  */
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -80,7 +81,47 @@ try {
   );
   assert.equal(read('lut-bad-status'), undefined, '未知状态不得写入资产表');
 
-  console.log('lut migration: 磁盘大小、状态保留、空显示名与未知状态 fail closed 通过');
+  const cube = 'TITLE "shared"\nLUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n';
+  const contentFingerprint = `sha256:${createHash('sha256').update(cube).digest('hex')}`;
+  const missing = { ...active, id: 'shared-first', contentFingerprint, relativePath: 'storage/luts/first/missing.cube' };
+  const corrupt = { ...missing, projectId: 'second', id: 'shared-second', relativePath: 'storage/luts/second/bad.cube',
+    status: 'archived' };
+  const intact = { ...corrupt, projectId: 'third', id: 'shared-third', relativePath: 'storage/luts/third/good.cube',
+    verifiedAt: '2026-12-07T00:00:00.000Z' };
+  writeCube(corrupt.relativePath, cube.replace('shared', 'broken')); // 大小相同，内容不同。
+  const intactSize = writeCube(intact.relativePath, cube);
+
+  for (const order of [[missing, corrupt, intact], [intact, corrupt, missing], [corrupt, intact, missing]]) {
+    assert.deepEqual(importLegacyLuts(db, order), { imported: 1, reused: 2 });
+    const migrated = read(order[0].id)!;
+    assert.equal(migrated.status, 'active');
+    assert.equal(migrated.relativePath, intact.relativePath);
+    assert.equal(migrated.fileSizeBytes, intactSize);
+    assert.equal(migrated.verifiedAt, intact.verifiedAt);
+    assert.equal(db.prepare(`DELETE FROM ${LUT_CATALOG_TABLE} WHERE contentFingerprint=?`).run(contentFingerprint).changes, 1);
+  }
+
+  // 先迁入两份已归档的副本，再遇到同指纹的启用行，仍复用原身份与可用文件。
+  assert.deepEqual(importLegacyLuts(db, [corrupt, intact]), { imported: 1, reused: 1 });
+  assert.equal(read(corrupt.id)?.status, 'archived');
+  assert.deepEqual(importLegacyLuts(db, [missing]), { imported: 0, reused: 1 });
+  assert.equal(read(corrupt.id)?.status, 'active');
+  assert.equal(read(corrupt.id)?.relativePath, intact.relativePath);
+  assert.equal(read(missing.id), undefined);
+
+  // 已有可用副本也必须检查后续行；错误不能留下同次导入里其它指纹的半成品。
+  const another = { ...archived, id: 'another', contentFingerprint: 'sha256:another', relativePath: 'storage/luts/another.cube' };
+  for (const invalid of [
+    { ...missing, status: 'disabled' },
+    { ...missing, relativePath: '' },
+    { ...missing, relativePath: '../outside.cube' },
+  ]) {
+    assert.throws(() => importLegacyLuts(db, [another, intact, invalid]), /旧 LUT|不安全的 storage 路径/);
+    assert.equal(read(another.id), undefined);
+    assert.equal(read(corrupt.id)?.relativePath, intact.relativePath);
+  }
+
+  console.log('lut migration: 字段保留、重复指纹可用性、文件校验与错误回滚通过');
 } finally {
   db.close();
   assert.ok(path.resolve(root).startsWith(path.resolve(os.tmpdir()) + path.sep));

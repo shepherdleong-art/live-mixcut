@@ -24,13 +24,12 @@ if (!sourceArgument) {
 }
 const source = path.resolve(sourceArgument);
 const work = path.resolve(workArgument ?? fs.mkdtempSync(path.join(os.tmpdir(), 't05-drill-')));
-fs.mkdirSync(path.join(work, 'data'), { recursive: true });
+fs.mkdirSync(work, { recursive: true });
+// 独占新的 data 目录，防止调用方误把在用数据根或上一次演练目录传进来。
+fs.mkdirSync(path.join(work, 'data'));
 const target = path.join(work, 'data', 'workbench.db');
-fs.copyFileSync(source, target);
-for (const suffix of ['-wal', '-shm']) {
-  const sidecar = `${source}${suffix}`;
-  if (fs.existsSync(sidecar)) fs.copyFileSync(sidecar, `${target}${suffix}`);
-}
+const sourceDb = new Database(source, { readonly: true, fileMustExist: true });
+try { await sourceDb.backup(target); } finally { sourceDb.close(); }
 
 const report = { source, work, startedAt: new Date().toISOString() };
 const beforeDb = new Database(target, { readonly: true });
@@ -92,7 +91,7 @@ if (readiness?.state === 'ready' && readiness.fileBackupPath) {
   const restoreRoot = path.join(work, 'restore');
   fs.mkdirSync(path.join(restoreRoot, 'data'), { recursive: true });
   const restoredPath = path.join(restoreRoot, 'data', 'workbench.db');
-  fs.copyFileSync(readiness.fileBackupPath, restoredPath);
+  fs.copyFileSync(readiness.fileBackupPath, restoredPath, fs.constants.COPYFILE_EXCL);
   const restored = new Database(restoredPath, { readonly: true, fileMustExist: true });
   try {
     const sample = restored.prepare(`SELECT id, name, productName FROM live_mixcut_projects ORDER BY createdAt LIMIT 1`).get();
@@ -141,3 +140,6 @@ console.log(JSON.stringify({
   backup: report.restore?.backupFile, restoredTasks: report.restore?.tasks,
   restoredScripts: report.restore?.scripts,
 }, null, 1));
+if (!report.restore || report.restore.integrity[0]?.integrity_check !== 'ok' || report.restore.foreignKeyViolations) {
+  process.exitCode = 1;
+}

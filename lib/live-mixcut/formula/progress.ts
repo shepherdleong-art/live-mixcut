@@ -47,24 +47,13 @@ export function readFormulaGenerationProgress(db: Database.Database, projectId: 
     JOIN live_mixcut_output_plans p ON p.id=o.planId WHERE o.requestId=? ORDER BY p.seq`).all(request.id) as
     Array<{ planId: string; scriptNumber: string; copyIndex: number }>;
   const stages = db.prepare(`SELECT s.id,s.planId,s.kind,t.id AS taskId,t.status,a.errorMessage,
-      COALESCE(x.resultJson,v.resultJson,m.resultJson,n.resultJson,l.resultJson,e.resultJson,jr.resultJson,vr.resultJson,nr.resultJson,
-        sr.resultJson,se.resultJson) AS resultJson
+      r.resultJson
     FROM live_mixcut_formula_execution_stages s
     JOIN live_mixcut_formula_stages latest ON latest.id=s.selectionStageId
       AND latest.revision=(SELECT MAX(revision) FROM live_mixcut_formula_stages WHERE planId=s.planId AND kind='select')
     LEFT JOIN live_mixcut_tasks t ON t.id=(SELECT id FROM live_mixcut_tasks WHERE targetId=s.id AND workType='formula_stage' ORDER BY rowid DESC LIMIT 1)
     LEFT JOIN live_mixcut_task_attempts a ON a.taskId=t.id AND a.attemptNumber=t.attemptCount
-    LEFT JOIN live_mixcut_stage_results x ON x.stageId=s.id
-    LEFT JOIN live_mixcut_stage_results v ON v.stageId=s.id
-    LEFT JOIN live_mixcut_stage_results m ON m.stageId=s.id
-    LEFT JOIN live_mixcut_stage_results n ON n.stageId=s.id
-    LEFT JOIN live_mixcut_stage_results l ON l.stageId=s.id
-    LEFT JOIN live_mixcut_stage_results e ON e.stageId=s.id
-    LEFT JOIN live_mixcut_stage_results jr ON jr.stageId=s.id
-    LEFT JOIN live_mixcut_stage_results vr ON vr.stageId=s.id
-    LEFT JOIN live_mixcut_stage_results nr ON nr.stageId=s.id
-    LEFT JOIN live_mixcut_stage_results sr ON sr.stageId=s.id
-    LEFT JOIN live_mixcut_stage_results se ON se.stageId=s.id
+    LEFT JOIN live_mixcut_stage_results r ON r.stageId=s.id
     WHERE s.requestId=?`).all(request.id) as Array<{ id: string; planId: string; kind: StageKind; taskId: string | null;
       status: string | null; errorMessage: string | null; resultJson: string | null }>;
   const byPlan = new Map<string, typeof stages>();

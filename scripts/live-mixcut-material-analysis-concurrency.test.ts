@@ -8,10 +8,14 @@ import Database from 'better-sqlite3';
 // 使用与工作台相同的 SQLite 日志模式，视觉服务由本地夹具控制。
 // 恢复窗口压到 50ms：验收要的是"限流后恢复"的行为，不是硬等 60 秒。
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'formula-analysis-pool-'));
-process.env.CREATIVE_STUDIO_DATA_ROOT = root;
+process.env.LIVE_MIXCUT_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
+delete process.env.CREATIVE_STUDIO_VOLC_ASR_API_KEY;
+delete process.env.FINAL_EDIT_ALIGNMENT_BASE_URL;
+delete process.env.FINAL_EDIT_ALIGNMENT_API_KEY;
 process.env.CREATIVE_STUDIO_ANALYSIS_RECOVERY_MS = '50';
 const db = new Database(path.join(root, 'workbench.db'));
+const { closeDb } = await import('../lib/db.ts');
 try {
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys=ON');
@@ -78,6 +82,16 @@ try {
   dedupeClock.now += 5_001;
   deduped.throttle();
   assert.equal(deduped.limit, 1, '过了降速窗口才允许再减半');
+
+  const burst = new AdaptiveAnalysisLimiter({ initial: 4, max: 12, now: () => 0 });
+  for (let index = 0; index < 32; index++) burst.success();
+  burst.throttle();
+  assert.equal(burst.limit, 6);
+  await burst.acquire(signal);
+  burst.success();
+  burst.release();
+  burst.throttle();
+  assert.equal(burst.limit, 6, '高并发降速后夹着一次成功，同一波 429 仍只减半一次');
 
   // 持续 429：每次到达间隔都小于去重窗口，但总时长跨过窗口后仍必须再次减半。
   const slidingClock = { now: 10_000 };
@@ -441,6 +455,7 @@ try {
   assert(elapsed < 120_000, `300 条应在合理时间内跑完，实际 ${elapsed}ms`);
   console.log(`formula-analysis-pool: 自适应升降速、限流恢复、停止与 300 条通过（${elapsed}ms，峰值 ${manyActive.max} 路）`);
 } finally {
+  closeDb();
   db.close();
   fs.rmSync(root, { recursive: true, force: true });
 }

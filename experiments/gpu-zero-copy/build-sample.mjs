@@ -145,7 +145,7 @@ async function bakeCueSequences({ cues, coverSec }) {
     // 绝对时间轴。烘焙要的正是「从 t=0 跑完整条时间轴」，窗口由下面的 -t 与
     // firstIndex 自己处理，所以把这两段与窗口有关的片段去掉。
     const trimPrefix = /^trim=start_frame=\d+:end_frame=\d+,/;
-    const setptsShift = /,setpts=PTS\+\d+\/\d+\/TB,/;
+    const setptsShift = /,setpts=PTS\+\d+,/;
     if (!trimPrefix.test(unwrapped) || !setptsShift.test(unwrapped)) {
       throw new Error(`便签 ${cue.id} 的生产链结构与烘焙假设不一致：${unwrapped.slice(0, 160)}`);
     }

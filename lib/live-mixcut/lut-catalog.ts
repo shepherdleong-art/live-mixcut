@@ -143,13 +143,19 @@ export function listLutAssets(
   `).all() as BatchLutRow[];
 }
 
-/** LUT 是否仍被任何草稿或已冻结的批次版本引用(素材池色彩快照)。 */
+/** 素材池、公式批次的冻结快照或当前生成设置仍在引用时，保留受管文件。 */
 function isLutReferenced(db: Database.Database, lutId: string): boolean {
   const row = db.prepare(`
     SELECT 1 FROM live_mixcut_asset_pool_items
     WHERE json_extract(colorJson, '$.lutId') = ?
+    UNION ALL SELECT 1 FROM live_mixcut_production_versions
+    WHERE json_extract(defaultsJson, '$.colorSnapshot.lutId') = ?
+    UNION ALL SELECT 1 FROM live_mixcut_formula_settings s
+    WHERE json_extract(s.contentJson, '$.production.lutId') = ?
+      AND NOT EXISTS (SELECT 1 FROM live_mixcut_formula_settings newer
+                      WHERE newer.collectionId = s.collectionId AND newer.revision > s.revision)
     LIMIT 1
-  `).get(lutId);
+  `).get(lutId, lutId, lutId);
   return Boolean(row);
 }
 

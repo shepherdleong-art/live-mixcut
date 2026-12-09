@@ -117,3 +117,6 @@ Blocked by: 无（可立即开始）
 - **发现 B10（成立）**：`positiveInt` 重复实现。
   - **修复**：抽 `lib/positive-int.ts`，`analysis-concurrency.ts` 与 `hw-decode.ts` 共用同一份。
 
+### PR #12 复审
+
+识别请求按实际使用的视觉或原声识别供应商共享并发额度。逐图抽帧与宫格抽帧共用本机解码上限。

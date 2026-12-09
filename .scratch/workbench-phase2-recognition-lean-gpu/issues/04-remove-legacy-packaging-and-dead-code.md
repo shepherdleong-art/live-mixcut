@@ -129,4 +129,6 @@ Blocked by: 无（可立即开始）
   - **修复**：`scripts/setup-packaging-runtime.mjs` 在任何安装动作之前校验 `SUPPORTED_RUNTIME_SCHEMA_VERSION = 2`，旧契约直接抛出「schemaVersion=1 的旧安装使用 HyperFrames，请重新获取工作台代码后再执行」的可操作错误。
   - **测试**：`scripts/packaging-runtime-assets.test.ts` 用临时目录放一份 v1 契约，子进程运行 setup 脚本，断言非零退出且错误包含实际版本、支持版本与恢复动作。
 
+### PR #12 复审
 
+包装执行检查会核对模板引用的内置字体和贴图。25 fps 下从第 29 帧开始的便签现使用整数帧恢复时间戳，已与未裁剪时间轴逐帧对比。

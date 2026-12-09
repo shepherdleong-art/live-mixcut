@@ -4,6 +4,7 @@ import { getFinalEditTtsAdapter } from '../../media-core/adapters/tts-registry.t
 import { normalizeCoverPreset } from '../../media-core/cover-title-presets.ts';
 import type { CoverPresetV2 } from '../../media-core/cover-types.ts';
 import { BatchDomainError } from '../errors.ts';
+import { listLutAssets, resolveColorSnapshot } from '../lut-catalog.ts';
 import type { FormulaProductionOptions, FormulaProductionSettings } from './production-settings.ts';
 
 const templateNames: Record<string, string> = {
@@ -47,6 +48,7 @@ function coverOptions(db: Database.Database) {
 
 export function readFormulaProductionOptions(db: Database.Database): FormulaProductionOptions {
   return {
+    luts: listLutAssets(db).map(({ id, displayName }) => ({ id, displayName })),
     voices: voiceOptions(db).map(({ id, name, configured, voices }) => ({ id, name, configured, voices })),
     templates: PACKAGING_TEMPLATE_IDS.map(id => ({ id, name: templateNames[id] })),
     coverPresets: coverOptions(db).map(({ id, name, preset }) => ({ id, name, available: !!preset,
@@ -73,5 +75,5 @@ export function resolveFormulaProductionResources(db: Database.Database, setting
     if (!entry?.preset) throw new BatchDomainError('invalid_input', '所选封面预设已删除或样式不可用，请重新选择');
     return { id: entry.id, name: entry.name, preset: entry.preset };
   });
-  return { voice, covers };
+  return { voice, covers, ...(settings.lutId ? { colorSnapshot: resolveColorSnapshot(db, { lutId: settings.lutId }) } : {}) };
 }

@@ -27,6 +27,7 @@ export const DATA_ROOT = path.join(RUN_ROOT, 'root');
 
 /** 证据目录：大产物（抽帧、组内原始结果）留在仓库外，避免污染 worktree 工作区。 */
 export const OUTPUT_DIR = path.join(RUN_ROOT, 'artifacts');
+export const SCORES_DIR = process.env.T03_SCORES_DIR || OUTPUT_DIR;
 export const FROZEN_DIR = path.join(OUTPUT_DIR, 'frozen');
 export const RAW_DIR = path.join(OUTPUT_DIR, 'raw');
 
@@ -71,7 +72,7 @@ export function groupById(id) {
 }
 
 export function scoringPath(groupId) {
-  return path.join(OUTPUT_DIR, `scoring-${groupId}.json`);
+  return path.join(SCORES_DIR, `scoring-${groupId}.json`);
 }
 
 export function rawGroupPath(groupId) {

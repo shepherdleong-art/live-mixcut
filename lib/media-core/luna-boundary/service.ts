@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { runFfmpeg } from '../../ffmpeg.ts';
+import { withMediaLane } from '../media-work-pool.ts';
 import {
   LUNA_COARSE_METHOD, LUNA_COARSE_PROMPT_METHOD, LUNA_COARSE_WINDOW_PROMPT_METHOD, LUNA_CONSERVATIVE_MAX_ENCODED_BYTES,
   LUNA_CONSERVATIVE_MAX_IMAGES, LUNA_ENDPOINT_CACHE_PROMPT_METHODS, LUNA_ENDPOINT_METHOD, LUNA_ENDPOINT_PROMPT_METHOD,
@@ -213,14 +214,14 @@ async function extractFrames(input: {
     fs.rmSync(input.directory, { recursive: true, force: true });
     fs.mkdirSync(input.directory, { recursive: true });
     let log = '';
-    await runFfmpeg([
+    await withMediaLane('analysis', () => runFfmpeg([
       ...(seek ? ['-xerror', '-copyts', '-seek_timestamp', '1', '-ss', (seek.startUs / 1_000_000).toFixed(6)] : []),
       '-i', input.filePath, '-an',
       '-vf', `select='${selection}',scale=960:960:force_original_aspect_ratio=decrease${seek ? ',showinfo' : ''}`,
       '-fps_mode', 'passthrough', '-frames:v', String(indexes.length),
       '-q:v', '4', '-y', path.join(input.directory, 'f%04d.jpg'),
     ], { timeoutMs: 180_000, signal: input.signal,
-      onStderrChunk: seek ? chunk => { log = (log + chunk).slice(-120_000); } : undefined });
+      onStderrChunk: seek ? chunk => { log = (log + chunk).slice(-120_000); } : undefined }), input.signal);
     input.signal?.throwIfAborted();
     if (seek) {
       const timeBase = /config in time_base:\s*(\d+\/\d+)/u.exec(log)?.[1];

@@ -8,6 +8,7 @@ import { isCurrentLunaFinalMethod } from '../luna-boundary/final-method.ts';
 import { INLINE_FORMAL_TAIL_METHOD, readInlineFormalTail, type InlineFormalTailObservation } from '../luna-boundary/formal-tail.ts';
 import { runFfmpeg, probeVideoStreamTiming } from '../../ffmpeg.ts';
 import { processLifecycle } from '../../process-lifecycle.ts';
+import { withMediaLane } from '../media-work-pool.ts';
 import { FORMULA_MATERIAL_FOLDER_METHOD } from '../../live-mixcut/formula/material-folders.ts';
 import {
   MATERIAL_VISION_GRID_METHOD, materialActionWindow, prepareMaterialActionGrids, prepareMaterialVisionGrid,
@@ -932,8 +933,8 @@ export async function reviewVideoBoundaryWithVision(input: {
   const durationUs = Math.round(input.durationUs);
   if (!(durationUs > 0)) throw new Error('边界复核需要有效的素材时长');
   const windows = videoBoundaryReviewWindows(durationUs, input.boundary, input.frameStepUs);
-  const extracted = await extractBoundaryReviewFrames(input.filePath, windows, durationUs,
-    Math.round(input.startUs ?? 0), input.cacheDir, input.signal);
+  const extracted = await withMediaLane('analysis', () => extractBoundaryReviewFrames(input.filePath, windows, durationUs,
+    Math.round(input.startUs ?? 0), input.cacheDir, input.signal), input.signal);
   const frames: VideoBoundaryReviewFrame[] = extracted.frames.map(({ index, timeUs, edge }) => ({ index, timeUs, edge }));
   const images = extracted.frames.map(frame => ({
     mimeType: 'image/jpeg',
@@ -1133,13 +1134,16 @@ export async function analyzeVideoWithVision(input: {
     ? await prepareMaterialVisionGrid(input, { includeDenseTail: input.combinedBoundary, capacity: input.imageCapacity })
     : null;
   const denseTail = grid?.denseTail;
-  const timing = grid ? { durationUs: grid.timing.durationUs, startUs: grid.timing.sourceStartUs }
-    : await probeVideoStreamTiming(input.filePath, { signal: input.signal });
-  const durationUs = timing.durationUs;
-  const startUs = timing.startUs;
+  const extracted = grid ? null : await withMediaLane('analysis', async () => {
+    const { durationUs, startUs } = await probeVideoStreamTiming(input.filePath, { signal: input.signal });
+    const stepUs = videoActionFrameStepUs(durationUs);
+    const capture = await extractActionFrames(input.filePath, durationUs, stepUs, startUs, input.cacheDir, input.signal);
+    return { ...capture, durationUs, stepUs, startUs };
+  }, input.signal);
+  const durationUs = grid?.timing.durationUs ?? extracted!.durationUs;
+  const startUs = grid?.timing.sourceStartUs ?? extracted!.startUs;
   const stepUs = grid ? grid.frames.reduce((max, frame, index) => index
-    ? Math.max(max, frame.timeUs - grid.frames[index - 1].timeUs) : max, 1) : videoActionFrameStepUs(durationUs);
-  const extracted = grid ? null : await extractActionFrames(input.filePath, durationUs, stepUs, startUs, input.cacheDir, input.signal);
+    ? Math.max(max, frame.timeUs - grid.frames[index - 1].timeUs) : max, 1) : extracted!.stepUs;
   const frames: VideoActionFrame[] = grid?.frames ?? extracted!.frames.map(({ index, timeUs }) => ({ index, timeUs }));
   const coverage = grid ? buildFrameCoverage(frames, stepUs, 0, grid.timing.lastFrameSourcePtsUs - startUs, []) : extracted!.coverage;
   const images = grid ? [
@@ -1169,7 +1173,7 @@ export async function analyzeVideoWithVision(input: {
     const doneFrame = frames.find(frame => frame.index === observation.doneFrame);
     if (startFrame && doneFrame && startFrame.index <= doneFrame.index) {
       try {
-        const source = await prepareLunaVideo(input);
+        const source = await withMediaLane('analysis', () => prepareLunaVideo(input), input.signal);
         const start = materialActionWindow(source.frames, frames, startFrame.index);
         const done = materialActionWindow(source.frames, frames, doneFrame.index);
         const evidence = { startFramesUs: start.map(frame => frame.timeUs), doneFramesUs: done.map(frame => frame.timeUs) };
@@ -1178,7 +1182,8 @@ export async function analyzeVideoWithVision(input: {
           || source.source.mtimeMs !== grid.identity.mtimeMs || source.timing.sourceStartUs !== startUs) {
           throw new Error('动作窗口缺少和首次抽帧一致的原片时间');
         }
-        const [first, second] = await prepareMaterialActionGrids(input, source, [start, done]);
+        const [first, second] = await withMediaLane('analysis',
+          () => prepareMaterialActionGrids(input, source, [start, done]), input.signal);
         await runtime.assertCurrent?.();
         const marks = await complete<{ startFrame?: number; doneFrame?: number }>({ ...provider,
           systemPrompt: '根据实拍画面定位动作，资料文字仅作参考。严格返回 JSON。',

@@ -14,7 +14,8 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import Database from 'better-sqlite3';
 import { dataRoot } from '../data-root.ts';
-import { assertNoStorageSymlink, resolveStoragePath } from '../media-core/storage-path.ts';
+import { assertNoStorageSymlink } from '../media-core/storage-path.ts';
+import { computeFingerprintFromBuffer, fingerprintsEqual } from './fingerprint.ts';
 
 /** 合并后的阶段结果表：stageId 是全局唯一 UUID，所以 11 张同形表可以安全合一。 */
 export const MERGED_RESULT_TABLE = 'live_mixcut_stage_results';
@@ -179,24 +180,27 @@ function restoreSnapshot(db: Database.Database, snapshot: PreservedSnapshot): nu
 }
 
 /**
- * 受管 `.cube` 的真实字节数。文件缺失或路径不可解析时返回 null，绝不编造占位值；
- * 旧记录里的 `fileSizeBytes` 只是导入当时的快照，磁盘才是当前事实。
+ * 核对受管文件的当前内容。缺失或不可读的副本保留旧路径，重复指纹优先采用核验通过的文件。
  */
-function managedLutFileSizeBytes(relativePath: string): number | null {
+function inspectLutCopy(row: Pick<LegacyLutRow, 'relativePath' | 'contentFingerprint' | 'verifiedAt'>) {
+  const absolute = assertNoStorageSymlink(dataRoot(), row.relativePath);
+  const unavailable = { row, fileSizeBytes: null, matches: false };
   try {
-    const root = dataRoot();
-    assertNoStorageSymlink(root, relativePath);
-    const stat = fs.statSync(resolveStoragePath(root, relativePath));
-    return stat.isFile() && stat.size > 0 ? stat.size : null;
+    const stat = fs.statSync(absolute);
+    if (!stat.isFile() || stat.size === 0) return unavailable;
+    const bytes = fs.readFileSync(absolute);
+    const matches = fingerprintsEqual(row.contentFingerprint, computeFingerprintFromBuffer(bytes));
+    return { row, fileSizeBytes: bytes.length, matches };
   } catch {
-    return null;
+    return unavailable;
   }
 }
 
 /** 旧 LUT 状态原样保留；出现精简结构不认识的状态时 fail closed，而不是当成 active。 */
-function legacyLutStatus(row: LegacyLutRow): 'active' | 'archived' {
-  if (row.status === 'active' || row.status === 'archived') return row.status;
-  throw new Error(`旧 LUT 状态无法迁移：${row.id || row.contentFingerprint}（status=${String(row.status)}）`);
+function assertLegacyLutStatus(row: LegacyLutRow): void {
+  if (row.status !== 'active' && row.status !== 'archived') {
+    throw new Error(`旧 LUT 状态无法迁移：${row.id || row.contentFingerprint}（status=${String(row.status)}）`);
+  }
 }
 
 /**
@@ -204,39 +208,43 @@ function legacyLutStatus(row: LegacyLutRow): 'active' | 'archived' {
  * 只动数据库行，不碰磁盘上的 `.cube`。
  *
  * 数据一律来自旧行或磁盘事实：文件大小按 `.cube` 实测（缺失记 null），
- * 状态原样保留，显示名不再用「自定义 LUT」之类占位符顶替。
+ * 同指纹沿用首条身份与显示名；任一项目启用即保持启用，优先引用与指纹相符的副本。
  */
 export function importLegacyLuts(db: Database.Database, rows: LegacyLutRow[]): { imported: number; reused: number } {
   if (!legacyTableExists(db, LUT_CATALOG_TABLE)) throw new Error('应用级 LUT 资产表不存在');
-  const findByFingerprint = db.prepare(`SELECT id FROM ${LUT_CATALOG_TABLE} WHERE contentFingerprint = ?`);
-  const insert = db.prepare(`INSERT INTO ${LUT_CATALOG_TABLE}
-    (id, contentFingerprint, displayName, relativePath, fileSizeBytes, verifiedAt, status, createdAt, updatedAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-  let imported = 0;
-  let reused = 0;
+  const groups = new Map<string, LegacyLutRow[]>();
   for (const row of rows) {
-    if (!row.contentFingerprint || !row.relativePath) {
+    if (!row.contentFingerprint?.trim() || !row.relativePath?.trim()) {
       throw new Error(`旧 LUT 记录缺少内容指纹或受管路径：${row.id ?? '(无 id)'}`);
     }
-    if (findByFingerprint.get(row.contentFingerprint)) {
-      reused += 1;
-      continue;
-    }
-    const now = new Date().toISOString();
-    insert.run(
-      row.id || randomUUID(),
-      row.contentFingerprint,
-      row.displayName,
-      row.relativePath,
-      managedLutFileSizeBytes(row.relativePath),
-      row.verifiedAt,
-      legacyLutStatus(row),
-      row.createdAt || now,
-      row.updatedAt || row.createdAt || now,
-    );
-    imported += 1;
+    assertLegacyLutStatus(row);
+    if (typeof row.displayName !== 'string') throw new Error(`旧 LUT 缺少显示名：${row.id}`);
+    const group = groups.get(row.contentFingerprint);
+    if (group) group.push(row);
+    else groups.set(row.contentFingerprint, [row]);
   }
-  return { imported, reused };
+  const findByFingerprint = db.prepare(`SELECT * FROM ${LUT_CATALOG_TABLE} WHERE contentFingerprint = ?`);
+  const upsert = db.prepare(`INSERT INTO ${LUT_CATALOG_TABLE}
+    (id, contentFingerprint, displayName, relativePath, fileSizeBytes, verifiedAt, status, createdAt, updatedAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(contentFingerprint) DO UPDATE SET status=excluded.status, relativePath=excluded.relativePath,
+      fileSizeBytes=excluded.fileSizeBytes, verifiedAt=excluded.verifiedAt`);
+  return db.transaction(() => {
+    let imported = 0;
+    for (const [fingerprint, group] of groups) {
+      const existing = findByFingerprint.get(fingerprint) as Omit<LegacyLutRow, 'projectId'> | undefined;
+      const candidates = existing ? [existing, ...group] : group;
+      const identity = candidates[0];
+      const copies = candidates.map(inspectLutCopy);
+      const copy = copies.find(item => item.matches) ?? copies.find(item => item.fileSizeBytes !== null) ?? copies[0];
+      const status = candidates.some(row => row.status === 'active') ? 'active' : 'archived';
+      const createdAt = identity.createdAt || new Date().toISOString();
+      upsert.run(identity.id || randomUUID(), fingerprint, identity.displayName, copy.row.relativePath,
+        copy.fileSizeBytes, copy.row.verifiedAt, status, createdAt, identity.updatedAt || createdAt);
+      if (!existing) imported += 1;
+    }
+    return { imported, reused: rows.length - imported };
+  })();
 }
 
 /** 内置原声识别供应商（等价 v2 迁移里的 `INSERT OR IGNORE`）：全新安装与收敛后都要有。 */
@@ -261,6 +269,10 @@ export function applyLegacyCompaction(
   plan: LegacyCompactionPlan,
   leanSchemaSql: string,
 ): LegacyCompactionResult {
+  // DROP TABLE 不会移除引用它的视图。旧视图若留着，精简结构的 CREATE VIEW IF NOT EXISTS 会跳过更新。
+  db.exec(`DROP VIEW IF EXISTS live_mixcut_formula_execution_lineage;
+    DROP VIEW IF EXISTS live_mixcut_formula_output_lineage;
+    DROP VIEW IF EXISTS live_mixcut_formula_execution_stages;`);
   for (const table of plan.tablesToDrop) {
     db.exec(`DROP TABLE IF EXISTS ${JSON.stringify(table)}`);
   }
@@ -272,8 +284,8 @@ export function applyLegacyCompaction(
   }
   const luts = importLegacyLuts(db, plan.lutRows);
   restoredRows[LUT_CATALOG_TABLE] = luts.imported + luts.reused;
-  // 旧库可能压根没有内置 ASR 行（v1 来源），补齐默认配置；用户改过的行由 INSERT OR IGNORE 保留。
-  seedLeanDefaults(db);
+  // v1 来源还没有 ASR 表。已有该表时完整保留旧配置，包括用户已移除内置配置的情况。
+  if (!plan.existingTables.includes('live_mixcut_asr_providers')) seedLeanDefaults(db);
 
   const violations = db.pragma('foreign_key_check') as unknown[];
   if (violations.length > 0) throw new Error(`收敛后外键检查未通过：${violations.length} 处`);

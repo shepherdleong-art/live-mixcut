@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { parseJsonResponse } from '../lib/script-providers/openai-compatible.ts';
-import { safeRawExcerpt } from '../lib/script-providers/error-diagnostics.ts';
 
 // 模型偶尔把裸换行写进 JSON 字符串；解析器要能修复，而不是让整次调用失败。
 const raw = '```json\n{"quote": "豪横大 开张牛皮\n拒绝边角料拼接", "ok": true}\n```';
@@ -11,7 +10,7 @@ assert.equal(parsed.quote, '豪横大 开张牛皮\n拒绝边角料拼接');
 // 正常 JSON 不受影响。
 assert.deepEqual(parseJsonResponse('{"a":1}', '测试供应商'), { a: 1 });
 
-// 真正的坏 JSON 仍按原样报错，并带脱敏后的原始回复片段。
+// 持久化错误只包含本地诊断。
 const invalid = (() => {
   try {
     parseJsonResponse('{not json https://cos.example.com/a.jpg?q-signature=SECRET&x-cos-security-token=TOKEN '
@@ -23,22 +22,15 @@ const invalid = (() => {
 })();
 assert.ok(invalid instanceof Error, '坏 JSON 必须抛错');
 assert.match(invalid.message, /无效 JSON/);
-assert.match(invalid.message, /原始回复片段（已脱敏）/);
-assert.match(invalid.message, /\[已隐去链接\]/, 'URL 必须换成固定标签');
-assert.doesNotMatch(invalid.message, /cos\.example\.com|SECRET|TOKEN|QUJD|data:image/,
-  '持久化错误不得包含预签名 URL、凭证或内联图片正文');
-assert.doesNotMatch(invalid.message, /\n/, '片段必须折叠空白');
-assert.match(invalid.message, /说明 换行/, '非敏感文本仍保留可定位线索');
+assert.doesNotMatch(invalid.message, /cos\.example\.com|SECRET|TOKEN|QUJD|说明|换行/,
+  '持久化错误不得回显模型正文或凭证');
 
-// safeRawExcerpt：折叠空白、脱敏 URL/签名参数、按长度截断。
-assert.equal(safeRawExcerpt('第一行\n\n  第二行\t结束'), '第一行 第二行 结束');
-assert.equal(safeRawExcerpt('请看 https://cos.example.com/video.mp4?q-signature=abc 然后重试'), '请看 [已隐去链接] 然后重试');
-assert.equal(safeRawExcerpt('相对地址 /api/file?signature=abc&token=def 保留'), '相对地址 /api/file?signature=[已隐去]&token=[已隐去] 保留');
-assert.equal(safeRawExcerpt('普通参数 /api/file?design=abc 保留'), '普通参数 /api/file?design=abc 保留',
-  '只脱敏签名类参数，不能误伤普通参数');
-const capped = safeRawExcerpt('x'.repeat(500));
-assert.equal(capped.length, 200, '片段必须限制长度');
-assert.ok(capped.endsWith('…'), '截断要有可见标记');
+const markup = { summary: '原声中有 <think>mark</think> 和 ```text' };
+assert.deepEqual(parseJsonResponse('说明：' + JSON.stringify(markup), '测试供应商'), markup);
+const scalar = '[字幕] ' + markup.summary;
+assert.equal(parseJsonResponse('<think>推理</think>\n```json\n' + JSON.stringify(scalar) + '\n```', '测试供应商'), scalar);
+assert.throws(() => parseJsonResponse('{"folders":["hook"],"summary":"unfinished', '测试供应商',
+  { finishReason: 'length' }), /截断/);
 
 // ── 护栏 1：思考标签（大小写、thinking 变体、未闭合尾部）──
 assert.deepEqual(parseJsonResponse('<THINK>先想想</THINK>{"a":1}', '测试供应商'), { a: 1 });

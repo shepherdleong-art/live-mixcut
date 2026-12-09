@@ -10,11 +10,11 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { DOCS_DIR, FROZEN_DIR, GROUPS, OUTPUT_DIR } from './lib/paths.mjs';
+import { DOCS_DIR, FROZEN_DIR, GROUPS, SCORES_DIR } from './lib/paths.mjs';
 
 const read = file => JSON.parse(fs.readFileSync(file, 'utf8'));
-const summary = read(path.join(OUTPUT_DIR, 'scoring-all.json'));
-const criteria = read(path.join(OUTPUT_DIR, 'criteria-verdicts.json'));
+const summary = read(path.join(SCORES_DIR, 'scoring-all.json'));
+const criteria = read(path.join(SCORES_DIR, 'criteria-verdicts.json'));
 const preRegistration = read(path.join(FROZEN_DIR, 'pre-registration.json'));
 const freezeSummary = read(path.join(FROZEN_DIR, 'freeze-summary.json'));
 const human = read(path.join(FROZEN_DIR, 'human-annotations.json'));

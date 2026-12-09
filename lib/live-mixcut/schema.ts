@@ -20,6 +20,7 @@ import { LIVE_MIXCUT_SCHEMA_V1_SQL } from './schema-v1-sql.ts';
 import {
   applyLegacyCompaction,
   countTableRows,
+  LEGACY_LUT_TABLE,
   LUT_CATALOG_TABLE,
   MERGED_RESULT_TABLE,
   planLegacyCompaction,
@@ -118,18 +119,26 @@ function isContiguousFromOne(versions: number[]): boolean {
  * - `[]` → 全新安装；
  * - `[1]` 且精简结构锚点齐备 → current；
  * - 连续的 `1..N`（2 ≤ N ≤ 24）→ 旧库，走收敛；
- * - `[1]` 但锚点缺失 → 旧 v1 库，也走收敛（补齐结构 + 备份）；
+ * - 只有旧库专有的项目级 LUT 表能确认旧结构；新旧标记混合或缺失时停止升级；
  * - 出现 24 以上的版本 → schema_too_new；
  * - 其它 → schema_history_invalid。
  */
 export function classifyMigrationHistory(db: Database.Database): HistoryState {
   const applied = readLiveMixcutAppliedVersions(db);
-  if (applied.length === 0) return { kind: 'fresh' };
+  if (applied.length === 0) {
+    const existing = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name GLOB 'live_mixcut_*' AND name != ? LIMIT 1").get(MIGRATION_TABLE);
+    return existing ? { kind: 'invalid', code: 'schema_history_invalid' } : { kind: 'fresh' };
+  }
   if (applied.some(version => version > LEGACY_MIGRATION_MAX_VERSION)) return { kind: 'invalid', code: 'schema_too_new' };
   if (!isContiguousFromOne(applied)) return { kind: 'invalid', code: 'schema_history_invalid' };
-  const leanReady = CORE_TABLES.every(table => legacyTableExists(db, table));
-  if (applied.length === 1) return leanReady ? { kind: 'current' } : { kind: 'legacy', versions: applied };
-  return { kind: 'legacy', versions: applied };
+  const legacyLuts = legacyTableExists(db, LEGACY_LUT_TABLE);
+  if (!legacyLuts && applied.length === 1 && CORE_TABLES.every(table => legacyTableExists(db, table))) {
+    return { kind: 'current' };
+  }
+  if (legacyLuts && !legacyTableExists(db, LUT_CATALOG_TABLE) && !legacyTableExists(db, MERGED_RESULT_TABLE)) {
+    return { kind: 'legacy', versions: applied };
+  }
+  return { kind: 'invalid', code: 'schema_history_invalid' };
 }
 
 function scanUserTableCount(db: Database.Database): number {
@@ -167,6 +176,9 @@ async function compactLegacyDatabase(params: {
 > {
   const { db, backupRoot, legacyVersions, now, diskSpaceProbe } = params;
   const targetVersion = 1;
+  // 备份是异步的。SQLite data_version 捕获其它连接的提交，total_changes 捕获本连接的写入。
+  const revision = () => db.prepare('SELECT data_version, total_changes() AS changes FROM pragma_data_version').get() as { data_version: number; changes: number };
+  const beforeBackup = revision();
   const plan = planLegacyCompaction(db);
   const sourceTableCount = scanUserTableCount(db);
   const sourceTaskCount = countTableRows(db, 'live_mixcut_projects');
@@ -217,6 +229,10 @@ async function compactLegacyDatabase(params: {
       // 删除旧表 + 建精简 v1 + 倒回保留资产 + 版本重置：**同一个事务**。
       // 中途任何一步失败都整体回滚，旧库保持升级前的样子（`.bak` 仍然可恢复）。
       const run = db.transaction(() => {
+        const current = revision();
+        if (current.data_version !== beforeBackup.data_version || current.changes !== beforeBackup.changes) {
+          throw new Error('备份期间数据库已有写入，请重试升级以备份最新数据');
+        }
         ensureMigrationTable(db);
         const compaction = applyLegacyCompaction(db, plan, LIVE_MIXCUT_SCHEMA_V1_SQL);
         if (!CORE_TABLES.every(table => legacyTableExists(db, table))) {

@@ -12,9 +12,10 @@ import {
   type VideoContentAnalysis, type VideoContentModel, type VideoEffectiveBoundary,
 } from '../../media-core/adapters/video-analysis.ts';
 import { isMaterialVisionGridLayout } from '../../media-core/adapters/material-vision-grid.ts';
+import { mediaWorkPools } from '../../media-core/media-work-pool.ts';
 import {
   analysisLimiterFor, currentAnalysisConcurrency, isAnalysisThrottleError, isAnalysisTransientError,
-  type AnalysisConcurrencyConfig,
+  AnalysisPermitPool, speechAnalysisProviderKey, type AnalysisConcurrencyConfig,
 } from './analysis-concurrency.ts';
 import { factsUseFormalTailPolicy } from '../../media-core/luna-boundary/formal-tail.ts';
 import {
@@ -663,9 +664,12 @@ export function readFormulaMaterialProgress(db: Database.Database, projectId: st
   if (run.state === 'running' && Date.now() - Date.parse(row.updatedAt) > RUN_LEASE_MS) {
     run.state = 'failed'; run.message = '上次分析已超时或中断，可继续分析未完成项';
   }
+  const speechEndpoint = run.providers.speech?.identity?.endpointHash;
+  const providerKey = row.providerId || run.providers.boundary?.id
+    || (run.providers.speech?.configured && typeof speechEndpoint === 'string' ? speechAnalysisProviderKey(speechEndpoint) : '');
   return { revision: collection.revision, run: { id: run.id, state: run.state, total: run.total, succeeded: run.succeeded,
     skipped: run.skipped, progress: run.progress, errors: run.errors, message: run.message, updatedAt: row.updatedAt,
-    concurrency: currentAnalysisConcurrency(row.providerId ?? '') } };
+    concurrency: currentAnalysisConcurrency(providerKey) } };
 }
 
 interface CommitEntry {
@@ -1150,22 +1154,32 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
       ? { ...(input.analysisConcurrency ?? {}),
         ...(input.rateLimitDelaysMs ? { rateLimitDelaysMs: input.rateLimitDelaysMs } : {}) }
       : undefined;
-    const limiter = analysisLimiterFor(started.visionModel?.id ?? '', limiterOverrides);
+    const boundaryProviderId = input.lunaBoundary?.stages?.provider.id;
+    const speechProviderKey = speechAnalysisProviderKey(started.speechService.identity.endpointHash);
+    const providerKeys = new Set([started.visionModel?.id, boundaryProviderId,
+      started.pendingSpeech.length ? speechProviderKey : undefined].filter((key): key is string => Boolean(key)));
+    const runLimiters = Array.from(providerKeys, key => analysisLimiterFor(key, limiterOverrides));
+    const workLimit = () => runLimiters.length ? Math.max(...runLimiters.map(limiter => limiter.limit)) : mediaWorkPools.analysis.limit;
+    // 一个素材会同时派发多个端点或粗定位窗口。不同供应商各自限流，也要遵守批内在飞总数。
+    const runPermits = runLimiters.length > 1 ? new AnalysisPermitPool(workLimit) : null;
     const commitQueue: CommitEntry[] = [];
     const flushCommits = () => {
       if (!commitQueue.length) return;
       commit(commitQueue.splice(0));
     };
-    async function callWithRateLimit<T>(itemSignal: AbortSignal, operation: () => Promise<T>,
+    async function callWithRateLimit<T>(providerKey: string, itemSignal: AbortSignal, operation: () => Promise<T>,
       retryTransient: boolean, onTerminalFailure?: (error: unknown) => void): Promise<T> {
+      const limiter = analysisLimiterFor(providerKey);
       let rateLimitAttempt = 0;
       let transientRetried = false;
       for (;;) {
         itemSignal.throwIfAborted();
-        // 画面、补归类和边界复核的每次真实上游调用都过同一个按供应商共享的额度。
-        await limiter.acquire(itemSignal);
+        if (runPermits) await runPermits.acquire(itemSignal);
+        let providerAcquired = false;
         let delay: number | null = null;
         try {
+          await limiter.acquire(itemSignal);
+          providerAcquired = true;
           itemSignal.throwIfAborted();
           const value = await operation();
           limiter.success();
@@ -1191,7 +1205,8 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
             throw error;
           }
         } finally {
-          limiter.release();
+          if (providerAcquired) limiter.release();
+          runPermits?.release();
         }
         await sleepUnlessAborted(delay, itemSignal);
         itemSignal.throwIfAborted();
@@ -1246,7 +1261,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
           // 单条超时覆盖核验、排队和模型调用，不再有整轮 15 分钟总超时。
           // 文件名和素材表写着这段素材想拍什么；托管副本的路径看不出来。
           const filePath = resolveSourceFilePath(candidate.location);
-          const observed = await callWithRateLimit(itemSignal, () => visionModel.analyze({
+          const observed = await callWithRateLimit(visionModel.id, itemSignal, () => visionModel.analyze({
             filePath, assetId: item.source.assetId, cacheDir, signal: itemSignal,
             sourceName: item.source.filename, logicalCode: item.source.logicalCode, materialFields: item.source.table?.fields ?? {},
             combinedBoundary: Boolean(input.lunaBoundary),
@@ -1288,8 +1303,9 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
       try {
         if (!analysis) throw new BatchDomainError('conflict', '这段素材还没有可复用的画面观察，请重新分析');
         assertRunActive();
-        const classify = started.visionModel?.classify;
-        if (!classify) throw new BatchDomainError('invalid_input', '所选模型不支持按已有观察补归类');
+        const visionModel = started.visionModel;
+        const classify = visionModel?.classify;
+        if (!visionModel || !classify) throw new BatchDomainError('invalid_input', '所选模型不支持按已有观察补归类');
         // 同一轮口播任务可能先完成；补归类读当前缓存，不拿启动时的旧快照。
         const speechEntry = started.speechService.configured
           ? readFormulaSourceSpeechCache(db, projectId, item.source.contentFingerprint, started.speechIdentityJson)
@@ -1297,7 +1313,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
           : undefined;
         const speechRange = speechEntry?.status === 'transcribed'
           ? formulaSpeechCacheRange(speechEntry, item.plannedLine) : null;
-        const result = await callWithRateLimit(itemSignal, () => classify({
+        const result = await callWithRateLimit(visionModel.id, itemSignal, () => classify({
           signal: itemSignal,
           sourceName: item.source.filename,
           logicalCode: item.source.logicalCode,
@@ -1351,7 +1367,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
         const speechService = resolveFormulaSpeechService(started.speechService);
         const controlledSpeechService: SpeechTranscriptionAdapter = {
           ...speechService,
-          transcribe: transcribeInput => callWithRateLimit(itemSignal,
+          transcribe: transcribeInput => callWithRateLimit(speechProviderKey, itemSignal,
             () => speechService.transcribe({ ...transcribeInput, retryDelaysMs: [] }), false),
         };
         const result = await analyzeFormulaSourceSpeech(db, projectId, {
@@ -1532,10 +1548,12 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
             'luna', item.bindingId),
           signal,
           callStage: (operation, windowSignal, onTerminalFailure) => {
+            if (!boundaryProviderId) throw new BatchDomainError('invalid_input', '有效片段复核缺少画面供应商');
             const stageSignal = AbortSignal.any([windowSignal ?? signal, AbortSignal.timeout(
               input.boundaryTimeoutMs ?? VISION_TIMEOUT_MS)]);
-            return callWithRateLimit(stageSignal, () => operation(stageSignal), true, onTerminalFailure);
+            return callWithRateLimit(boundaryProviderId, stageSignal, () => operation(stageSignal), true, onTerminalFailure);
           },
+          prepareTimeoutMs: input.boundaryTimeoutMs ?? VISION_TIMEOUT_MS,
           assertActive: assertRunActive,
           assertCurrent: () => {
             if (!inputIsCurrent(item)) throw new BatchDomainError('conflict', '素材输入已变更，本次边界结果已丢弃');
@@ -1733,9 +1751,9 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
     const active = new Set<Promise<void>>();
     try {
       // 每项结束后重新取就绪任务，一份共享转写也可以同时唤起多个编号。
-      // 任务在飞数量跟当前自适应额度走：额度降到 2 就不再起新任务，升回 12 会继续铺开。
+      // 批内准备窗口跟随可用供应商，实际出网时分别领取对应供应商的共享额度。
       while (!signal.aborted) {
-        while (active.size < limiter.limit && (boundaryCursor < boundaryWork.length || cursor < work.length)) {
+        while (active.size < workLimit() && (boundaryCursor < boundaryWork.length || cursor < work.length)) {
           const next = boundaryCursor < boundaryWork.length ? boundaryWork[boundaryCursor++] : work[cursor++];
           const task = runWork(next).finally(() => active.delete(task));
           active.add(task);

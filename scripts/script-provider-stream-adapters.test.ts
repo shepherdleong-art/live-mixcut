@@ -338,6 +338,22 @@ try {
     );
   }
 
+  // 降级后收到空的 429 仍保留 HTTP 状态，下次请求重新尝试原有参数。
+  {
+    const guard = guardRuntime('guard-unsuccessful-fallback');
+    const options = { systemPrompt: 'system', userPrompt: 'user' };
+    const bodies: Array<Record<string, unknown>> = [];
+    globalThis.fetch = async (_url, init) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      if (bodies.length === 1) return new Response('unsupported response_format', { status: 400 });
+      if (bodies.length === 2) return new Response(null, { status: 429 });
+      return Response.json({ choices: [{ message: { content: '{}' } }] });
+    };
+    await assert.rejects(completeOpenAiCompatibleJson(config, options, guard), /HTTP 429/);
+    await completeOpenAiCompatibleJson(config, options, guard);
+    assert.deepEqual(bodies.map(body => 'response_format' in body), [true, false, true]);
+  }
+
   // 无关 400 不重试。
   {
     const guard = guardRuntime('guard-unrelated-400-model');

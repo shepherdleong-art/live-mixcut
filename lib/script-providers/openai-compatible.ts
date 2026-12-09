@@ -14,7 +14,7 @@ import {
   type LlmUsageContext,
 } from '../usage-llm.ts';
 import { readSseStream } from './sse.ts';
-import { safeProviderErrorHint, safeRawExcerpt } from './error-diagnostics.ts';
+import { safeProviderErrorHint } from './error-diagnostics.ts';
 
 const DEFAULT_CHAT_TIMEOUT_MS = 120_000;
 
@@ -211,11 +211,9 @@ export async function chatCompletion(
       if (!rejection) break;
       if (rejection === 'temperature') {
         temperatureRetried = true;
-        defaultTemperatureOnlyModels.add(modelKey);
         requestBody = { ...requestBody, temperature: 1 };
       } else {
         responseFormatRetried = true;
-        responseFormatRejectedModels.add(modelKey);
         requestBody = Object.fromEntries(
           Object.entries(requestBody).filter(([key]) => key !== 'response_format'),
         );
@@ -225,11 +223,12 @@ export async function chatCompletion(
     }
 
     if (!res.ok) {
-      if (!errText) errText = await res.text();
       // Only local diagnostic labels may enter persisted errors, never the
       // upstream body (which can echo prompts, credentials or signed URLs).
       throw new Error(`${config.name} (openai-compatible) 请求失败（HTTP ${res.status}）：${safeProviderErrorHint(errText)}`);
     }
+    if (temperatureRetried) defaultTemperatureOnlyModels.add(modelKey);
+    if (responseFormatRetried) responseFormatRejectedModels.add(modelKey);
 
     if (streaming) {
       if (!res.body) throw new Error(`${config.name} 返回了空响应流`);
@@ -344,7 +343,7 @@ async function readStreamingChatResponse(
       try {
         event = JSON.parse(payload) as Record<string, unknown>;
       } catch {
-        throw new Error(`OpenAI Compatible 返回了无效 SSE JSON: ${payload.slice(0, 300)}`);
+        throw new Error('OpenAI Compatible 返回了无效 SSE JSON');
       }
       const choices = Array.isArray(event.choices) ? event.choices : [];
       if (typeof event.model === 'string') responseModel = event.model;
@@ -431,22 +430,32 @@ function parsesAsJson(text: string): boolean {
   try { JSON.parse(repaired); return true; } catch { return false; }
 }
 
-/** 返回首个能解析成 JSON 的顶层对象/数组；都没有时返回 null。 */
-function findFirstJsonValue(text: string): string | null {
-  for (let start = 0; start < text.length; start += 1) {
-    const opener = text[start];
-    if (opener !== '{' && opener !== '[') continue;
-    const candidate = sliceBalancedValue(text, start);
-    if (candidate && parsesAsJson(candidate)) return candidate;
-  }
-  return null;
-}
-
+/** 跳过外围说明和推理，保留首个完整 JSON 值或待诊断的截断正文。 */
 export function extractJson(rawText: string): string {
-  // 顺序即优先级：思考块 → 代码围栏 → 首个顶层 JSON（容忍前后说明文字）。
-  const withoutThink = stripThinkBlocks(rawText);
-  const withoutFences = stripCodeFences(withoutThink);
-  return findFirstJsonValue(withoutFences) ?? withoutFences.trim();
+  const trimmed = rawText.trim();
+  // 单独返回的字符串也可能包含括号、围栏或思考标签。只拆掉外层包装再解析它。
+  const content = trimmed.replace(/^(?:<think(?:ing)?\b[^>]*>[\s\S]*?<\/think(?:ing)?\s*>\s*)+/i, '');
+  const unwrapped = content.startsWith('```')
+    ? content.replace(/^```[\w+-]*[ \t]*\r?\n/, '').replace(/\r?\n```$/, '').trim() : content;
+  if (unwrapped.startsWith('"') && parsesAsJson(unwrapped)) return unwrapped;
+  // 在候选 JSON 外跳过推理块；字符串中的标签、代码围栏和括号属于正文。
+  const token = /<think(?:ing)?\b[^>]*>|[\[{]/gi;
+  const closeThink = /<\/think(?:ing)?\s*>/gi;
+  for (let match = token.exec(rawText); match; match = token.exec(rawText)) {
+    if (match[0].startsWith('<')) {
+      closeThink.lastIndex = token.lastIndex;
+      if (!closeThink.exec(rawText)) break;
+      token.lastIndex = closeThink.lastIndex;
+      continue;
+    }
+    const candidate = sliceBalancedValue(rawText, match.index);
+    // 顶层值被截断时，禁止把内层已闭合的数组或对象当成结果。
+    if (candidate === null) return rawText.slice(match.index);
+    if (parsesAsJson(candidate)) return candidate;
+    token.lastIndex = match.index + candidate.length;
+  }
+  // 保留兼容接口原有的 JSON 标量支持。
+  return stripCodeFences(stripThinkBlocks(trimmed)).trim();
 }
 
 /** 把字符串内部的裸换行/制表符转成合法转义；模型偶尔会在 JSON 字符串里直接换行。 */
@@ -501,19 +510,15 @@ export function parseJsonResponse<T>(rawText: string, providerName: string, cont
     if (repaired !== jsonText) {
       try { return JSON.parse(repaired) as T; } catch { /* 继续走下面的错误 */ }
     }
-    // 原始输出可能复述提示词、预签名 URL 或凭证，进持久化错误前必须脱敏；
-    // 完整原文由用量账本保存，这里只留定位线索。
-    const excerpt = safeRawExcerpt(jsonText);
-    const excerptSuffix = excerpt ? ` 原始回复片段（已脱敏）: ${excerpt}` : '';
+    // 持久化错误只记录本地诊断，避免回显原声台词、提示词与签名链接。
     // 命中 max_tokens 截断时，含糊的「无效 JSON」会让现场无法定位；给出可操作诊断。
     // 解析成功的 length 不报错：有些模型给完完整 JSON 才置 length。
     if (typeof context?.finishReason === 'string' && context.finishReason.toLowerCase() === 'length') {
       const limit = typeof context.maxTokens === 'number' && Number.isFinite(context.maxTokens) && context.maxTokens > 0
         ? `（max_tokens=${context.maxTokens}）` : '';
-      throw new Error(`${providerName} 模型输出达到最大 Token 上限被截断${limit}，请提高最大输出 Token。${excerptSuffix}`);
+      throw new Error(`${providerName} 模型输出达到最大 Token 上限被截断${limit}，请提高最大输出 Token。`);
     }
-    // 带上脱敏后的原始回复片段，否则线上失败只剩一句「无效 JSON」无法定位。
-    throw new Error(`${providerName} 返回了无效 JSON，请让模型只输出一个完整 JSON 对象后重试。${excerptSuffix}`);
+    throw new Error(`${providerName} 返回了无效 JSON，请让模型只输出一个完整 JSON 对象后重试。`);
   }
 }
 

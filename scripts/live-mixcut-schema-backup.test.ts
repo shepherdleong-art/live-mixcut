@@ -227,6 +227,15 @@ const fixedNow = new Date('2026-12-08T19:20:30.123Z');
     '空间不足时不得留下新的单文件备份',
   );
 
+  // 同一卷只够一份备份时，第二次空间检查应阻止升级并清理临时文件。
+  await assert.rejects(createValidatedSchemaUpgradeBackup({
+    db, backupRoot: paths.backupRoot, scope: 'live-mixcut', sourceVersions: [1], targetVersion: 1, now: fixedNow,
+    fileBackup: { fileNamePrefix: 'workbench.db.pre-v2-lean' },
+    diskSpaceProbe: async directory => directory === paths.backupRoot
+      && fs.readdirSync(path.dirname(file)).some(name => name.endsWith('.bak.tmp')) ? 0 : Number.MAX_SAFE_INTEGER,
+  }), (error: unknown) => error instanceof SchemaUpgradeBackupError && error.code === 'insufficient_disk_space');
+  assert.equal(fs.readdirSync(path.dirname(file)).filter(name => name.endsWith('.bak.tmp')).length, 0);
+
   // ---------- 5. 空间探测本身失败 → backup_failed ----------
   await assert.rejects(
     () => createValidatedSchemaUpgradeBackup({

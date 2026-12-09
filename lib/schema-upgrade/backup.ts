@@ -253,41 +253,19 @@ export async function createValidatedSchemaUpgradeBackup(params: {
   const backupPath = path.join(stagingDirectory, 'workbench.db');
 
   await fsPromises.mkdir(backupRoot, { recursive: true });
-  try {
-    const availableBytes = await diskSpaceProbe(backupRoot);
-    if (availableBytes < requiredBackupBytes(db)) {
-      throw new SchemaUpgradeBackupError(
-        'insufficient_disk_space',
-        '项目盘空间不足，无法安全创建数据库升级备份',
-      );
-    }
-  } catch (error) {
-    if (error instanceof SchemaUpgradeBackupError) throw error;
-    throw new SchemaUpgradeBackupError('backup_failed', '无法检查数据库备份所需空间');
-  }
-
+  await fsPromises.mkdir(stagingDirectory, { recursive: false });
   let preparedFileBackup: { tempPath: string; fileBackup: SchemaUpgradeFileBackup } | null = null;
+  let publishedFileBackupPath: string | null = null;
   try {
     if (fileBackupOption) {
       preparedFileBackup = await prepareSingleFileBackup({
-        db,
-        sourcePath,
-        fileNamePrefix: fileBackupOption.fileNamePrefix,
-        now,
-        diskSpaceProbe,
+        db, sourcePath, fileNamePrefix: fileBackupOption.fileNamePrefix, now, diskSpaceProbe,
       });
     }
-  } catch (error) {
-    if (error instanceof SchemaUpgradeBackupError) throw error;
-    throw new SchemaUpgradeBackupError(
-      error instanceof BackupValidationError ? 'backup_validation_failed' : 'backup_failed',
-      error instanceof BackupValidationError ? '数据库单文件备份未通过完整性检查' : '无法生成数据库单文件备份',
-    );
-  }
-
-  await fsPromises.mkdir(stagingDirectory, { recursive: false });
-  let publishedFileBackupPath: string | null = null;
-  try {
+    // 单文件已占用实际空间；即使两份备份在同一卷，也要给目录备份再留足一份。
+    if (await diskSpaceProbe(backupRoot) < requiredBackupBytes(db)) {
+      throw new SchemaUpgradeBackupError('insufficient_disk_space', '项目盘空间不足，无法安全创建数据库升级备份');
+    }
     await db.backup(backupPath);
     validateBackupDatabase(backupPath);
     const stat = await fsPromises.stat(backupPath);

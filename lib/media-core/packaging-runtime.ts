@@ -84,13 +84,19 @@ function listFilesRecursively(directory: string): string[] {
  */
 export function packagingRenderAssetFiles(packagingDir: string, template?: string): string[] {
   const dir = resolvePackagingTemplateDir(packagingDir, template);
-  const files = [
-    path.join(dir, 'index.html'),
+  const page = path.join(dir, 'index.html');
+  const files = new Set([
+    page,
     path.join(dir, 'gsap.min.js'),
     ...(fs.existsSync(path.join(dir, 'palette.json')) ? [path.join(dir, 'palette.json')] : []),
     ...listFilesRecursively(path.join(dir, 'assets')),
     packagingBrowserExecutable(packagingDir),
-  ];
+  ]);
+  // 枚举磁盘只能看到仍存在的文件。模板里的静态引用也要入清单，才能发现缺失的贴图和字体。
+  const html = fs.readFileSync(page, 'utf8');
+  for (const match of html.matchAll(/["'](assets|fonts)\/([\w.-]+\.(?:png|otf|ttf))["']/gi)) {
+    files.add(path.join(match[1] === 'fonts' ? packagingDir : dir, match[1], match[2]));
+  }
   // 缺资源必须以可操作的原因暴露在「执行检查」，而不是滑到渲染期才 ENOENT。
   for (const file of files) {
     if (!fs.existsSync(file)) {
@@ -98,7 +104,7 @@ export function packagingRenderAssetFiles(packagingDir: string, template?: strin
         `包装运行资源缺失：${path.relative(packagingDir, file)}，请重新运行 npm run setup:packaging`, 409);
     }
   }
-  return files;
+  return [...files];
 }
 
 export function resolvePackagingTemplateDir(packagingDir: string, template?: string): string {

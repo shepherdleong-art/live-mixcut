@@ -76,7 +76,7 @@ assert.match(cueChain, /zoompan=z='if\(lt\(in_time,0\.400000\),0\.5,if\(lt\(in_t
   '入场 back.out(1.5) 缩放表达式必须原样保留');
 assert.match(cueChain, /1-0\.3\*\(2\.70158\*pow\(/,
   '出场 back.in(1.2) 缩放表达式必须原样保留');
-assert.match(cueChain, new RegExp(`format=rgba,setpts=PTS\\+${CUE_START_FRAME}/${FPS}/TB,geq=`),
+assert.match(cueChain, new RegExp(`format=rgba,setpts=PTS\\+${CUE_START_FRAME},geq=`),
   'zoompan 重编号过的 PTS 必须推回绝对时间轴，geq 的 T 才等于成片时间');
 assert.match(cueChain, /a='alpha\(X,Y\)\*clip\(if\(lt\(T,0\.400000\),0,if\(lt\(T,0\.700000\),\(1\+2\.70158\*pow\(/,
   '便签 alpha 表达式必须原样保留');
@@ -151,6 +151,24 @@ assert.equal(differingInside[0], CUE_START_FRAME + 1,
   `便签窗口首帧（p=0）应无可见像素，从第 ${CUE_START_FRAME + 1} 帧起必须真的改变画面`);
 assert.equal(differingInside.length, CUE_END_FRAME - CUE_START_FRAME - 1,
   '便签窗口内除入场首帧外每帧都必须真的改变画面');
+
+// 在 25 fps 下，29 / 25 / TB 会被截断到第 28 帧。用未裁剪的时间轴作参照，
+// 连同窗口内的透明度和缩放一起逐帧比对。
+const lateCue = { ...cue, startSec: 1.16, fadeStartSec: 1.52, fadeEndSec: 1.82 };
+const lateGraph = buildPackagingOverlayFilters({
+  baseLabel: '0:v', coverInput: 1, cueInputStart: 2, coverSec: COVER_SEC, fps: FPS, cues: [lateCue],
+});
+const lateInputs = ['-i', baseMp4,
+  '-loop', '1', '-framerate', String(FPS), '-t', String(COVER_SEC), '-i', coverPng,
+  '-loop', '1', '-framerate', String(FPS), '-t', String(lateCue.fadeEndSec), '-i', cuePng];
+const lateFilters = lateGraph.filters.join(';');
+const referenceFilters = lateFilters.replace(/trim=start_frame=\d+:end_frame=\d+,/, '').replace(/setpts=[^,]+,/, '');
+const renderLateCue = (name: string, filters: string) => renderFrames(name, [
+  ...lateInputs, '-filter_complex', filters, '-map', `[${lateGraph.lastLabel}]`,
+], WIDTH, HEIGHT);
+const late = await renderLateCue('cue-at-frame-29', lateFilters);
+const reference = await renderLateCue('cue-full-timeline', referenceFilters);
+assert.ok(late.bytes.equals(reference.bytes), '第 29 帧开始的便签应与完整时间轴逐帧一致');
 
 await fs.rm(root, { recursive: true, force: true });
 console.log('PASS packaging overlay per-pixel filters are windowed (cover + cue), expressions and timeline unchanged');

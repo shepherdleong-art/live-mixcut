@@ -131,6 +131,13 @@ export default function FormulaProductionSettingsPanel({ value, options, disable
     </fieldset>
     <fieldset disabled={disabled} className="space-y-3">
       <legend className="mb-2 text-sm font-medium text-ink">画幅与视频包装</legend>
+      <label className="block max-w-xs space-y-1 text-sm text-ink">整批调色 LUT
+        <select className="input-field" value={value.lutId ?? ''} onChange={event => onChange({ ...value, lutId: event.target.value || null })}>
+          <option value="">不使用 LUT</option>
+          {value.lutId && !options.luts?.some(item => item.id === value.lutId) && <option value={value.lutId} disabled>之前选择的 LUT 已不可用</option>}
+          {options.luts?.map(item => <option key={item.id} value={item.id}>{item.displayName || item.id}</option>)}
+        </select>
+      </label>
       <label className="block max-w-xs space-y-1 text-sm text-ink">输出画幅
         <select className="input-field" aria-label="输出画幅" value={value.outputPreset} onChange={event => onChange({ ...value, outputPreset: event.target.value as FormulaProductionSettings['outputPreset'] })}>
           <option value="9x16">9:16 竖屏 · 1080×1920</option><option value="3x4">3:4 竖屏 · 1080×1440</option><option value="16x9">16:9 横屏 · 1920×1080</option>

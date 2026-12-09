@@ -4,7 +4,7 @@
  * 移植第一阶段写脚本的调速机制（`lib/live-mixcut/viral/copy-run.ts` 的
  * `AdaptiveCopyLimiter` + `copywriter.ts` 的带抖动退避），按本单要求补三处差异：
  * 1. 遇限流/超时**减半**（旧实现直接压到 1）；
- * 2. 恢复不靠全局定时器，用 `throttledAt + recoveryMs` 惰性判断，避免长跑里
+ * 2. 恢复不靠全局定时器，按下次恢复时间惰性判断，避免长跑里
  *    一直挂着一个 setInterval，也避免没在跑的时候凭空涨并发；
  * 3. 成功/失败按**每次真实上游调用**计数，而不是每个素材任务（一条素材可能有
  *    1 次画面 + 2 次边界调用）。
@@ -71,6 +71,53 @@ function abortError(signal: AbortSignal): Error {
   return error;
 }
 
+/** 批次和供应商各持一份额度，等待者按入队顺序领取并可随时取消。 */
+export class AnalysisPermitPool {
+  private active = 0;
+  private readonly waiters: AnalysisWaiter[] = [];
+  private readonly limit: () => number;
+
+  constructor(limit: () => number) { this.limit = limit; }
+
+  get activeCount(): number { return this.active; }
+
+  async acquire(signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted();
+    if (this.active < this.limit() && !this.waiters.length) {
+      this.active += 1;
+      return;
+    }
+    await new Promise<void>((resolve, reject) => {
+      const waiter: AnalysisWaiter = {
+        resolve, reject, signal,
+        onAbort: () => {
+          const index = this.waiters.indexOf(waiter);
+          if (index >= 0) this.waiters.splice(index, 1);
+          reject(abortError(signal));
+        },
+      };
+      this.waiters.push(waiter);
+      signal.addEventListener('abort', waiter.onAbort, { once: true });
+      this.pump();
+    });
+  }
+
+  release(): void {
+    this.active = Math.max(0, this.active - 1);
+    this.pump();
+  }
+
+  pump(): void {
+    while (this.active < this.limit() && this.waiters.length) {
+      const waiter = this.waiters.shift()!;
+      waiter.signal.removeEventListener('abort', waiter.onAbort);
+      if (waiter.signal.aborted) { waiter.reject(abortError(waiter.signal)); continue; }
+      this.active += 1;
+      waiter.resolve();
+    }
+  }
+}
+
 export class AdaptiveAnalysisLimiter {
   initial: number;
   max: number;
@@ -81,10 +128,10 @@ export class AdaptiveAnalysisLimiter {
   private jitter: () => number;
   private now: () => number;
   private currentLimit: number;
-  private active = 0;
+  private readonly permits = new AnalysisPermitPool(() => this.currentLimit);
   private streak = 0;
-  private throttledAt = 0;
-  private readonly waiters: AnalysisWaiter[] = [];
+  private lastReductionAt: number | null = null;
+  private nextRecoveryAt: number | null = null;
 
   constructor(config: Partial<AnalysisConcurrencyConfig> = {}) {
     const initial = positiveInt(config.initial, ANALYSIS_CONCURRENCY_DEFAULT_INITIAL, 64);
@@ -102,7 +149,7 @@ export class AdaptiveAnalysisLimiter {
 
   get limit(): number { return this.currentLimit; }
 
-  get activeCount(): number { return this.active; }
+  get activeCount(): number { return this.permits.activeCount; }
 
   /**
    * 显式配置（测试或运营覆盖）：只改配置并重新从 initial 起步，**不换实例**。
@@ -128,8 +175,9 @@ export class AdaptiveAnalysisLimiter {
     if (overrides.now !== undefined) this.now = overrides.now;
     this.currentLimit = this.initial;
     this.streak = 0;
-    this.throttledAt = 0;
-    this.pump();
+    this.lastReductionAt = null;
+    this.nextRecoveryAt = null;
+    this.permits.pump();
   }
 
   /** 限流或超时：减半（下限 1），清零成功计数，等待恢复窗口。 */
@@ -137,10 +185,9 @@ export class AdaptiveAnalysisLimiter {
     this.streak = 0;
     const at = this.now();
     // 一波并发请求会同时收到 429：同一个降速窗口内只减半一次。
-    // 这里**不能**重写 throttledAt：否则持续 <1 秒一次的 429 会把窗口一直往后推，
-    // 永远等不到下一次减半。
-    if (this.throttledAt && at - this.throttledAt < this.throttleDedupeMs) return;
-    this.throttledAt = at;
+    if (this.lastReductionAt !== null && at - this.lastReductionAt < this.throttleDedupeMs) return;
+    this.lastReductionAt = at;
+    this.nextRecoveryAt = at + this.recoveryMs;
     this.currentLimit = Math.max(1, Math.floor(this.currentLimit / 2));
   }
 
@@ -151,7 +198,7 @@ export class AdaptiveAnalysisLimiter {
     if (this.streak >= this.successStreak && this.currentLimit < this.max) {
       this.currentLimit += 1;
       this.streak = 0;
-      this.pump();
+      this.permits.pump();
     }
   }
 
@@ -168,51 +215,31 @@ export class AdaptiveAnalysisLimiter {
   async acquire(signal: AbortSignal): Promise<void> {
     signal.throwIfAborted();
     this.recoverIfDue();
-    if (this.active < this.currentLimit) {
-      this.active += 1;
-      return;
-    }
-    await new Promise<void>((resolve, reject) => {
-      const waiter: AnalysisWaiter = {
-        resolve, reject, signal,
-        onAbort: () => {
-          const index = this.waiters.indexOf(waiter);
-          if (index >= 0) this.waiters.splice(index, 1);
-          reject(abortError(signal));
-        },
-      };
-      this.waiters.push(waiter);
-      signal.addEventListener('abort', waiter.onAbort, { once: true });
-    });
+    await this.permits.acquire(signal);
   }
 
   release(): void {
-    this.active = Math.max(0, this.active - 1);
-    this.pump();
+    this.permits.release();
   }
 
   /** 限流后的恢复：每个 recoveryMs 窗口恢复一档（翻倍，回到 initial 为止）。 */
   private recoverIfDue(): void {
-    if (!this.throttledAt) return;
-    if (this.currentLimit >= this.initial) { this.throttledAt = 0; return; }
-    if (this.now() - this.throttledAt < this.recoveryMs) return;
-    this.throttledAt = this.now();
+    if (this.nextRecoveryAt === null) return;
+    if (this.currentLimit >= this.initial) { this.nextRecoveryAt = null; return; }
+    const at = this.now();
+    if (at < this.nextRecoveryAt) return;
     this.currentLimit = Math.min(this.initial, this.currentLimit * 2);
-    this.pump();
-  }
-
-  private pump(): void {
-    while (this.active < this.currentLimit && this.waiters.length) {
-      const waiter = this.waiters.shift()!;
-      waiter.signal.removeEventListener('abort', waiter.onAbort);
-      if (waiter.signal.aborted) { waiter.reject(abortError(waiter.signal)); continue; }
-      this.active += 1;
-      waiter.resolve();
-    }
+    this.nextRecoveryAt = this.currentLimit < this.initial ? at + this.recoveryMs : null;
+    this.permits.pump();
   }
 }
 
 const providerLimiters = new Map<string, AdaptiveAnalysisLimiter>();
+
+/** 原声识别按冻结的端点共享额度，与画面供应商的配置行独立。 */
+export function speechAnalysisProviderKey(endpointHash: string): string {
+  return `asr:${endpointHash}`;
+}
 
 /**
  * 按供应商取共享 limiter。同一供应商永远是同一个实例，跨任务、跨批次共享额度；

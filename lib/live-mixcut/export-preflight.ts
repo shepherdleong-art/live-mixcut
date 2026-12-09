@@ -134,7 +134,7 @@ export async function checkFormalExportPreflight(
       if (!allPoolItems.some((item) => item.assetId === assetId)) {
         const extra = db.prepare(`
           SELECT assets.id AS assetId,
-                 '{"lutId":null}' AS colorJson,
+                 coalesce(json_extract(v.defaultsJson, '$.colorSnapshot'), '{"lutId":null}') AS colorJson,
                  assets.contentFingerprint
           FROM live_mixcut_assets assets
           JOIN live_mixcut_production_versions v ON v.id = ?

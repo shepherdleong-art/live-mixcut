@@ -70,6 +70,23 @@ for (const template of PACKAGING_TEMPLATE_IDS) {
     `${template}: 清单混入了其它模板的资源`);
 }
 
+// 磁盘上缺少被模板引用的贴图时，执行检查应指出具体文件。
+{
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'packaging-missing-asset-'));
+  const template = path.join(root, 'templates', 'overlay-journal');
+  try {
+    fs.mkdirSync(template, { recursive: true });
+    fs.writeFileSync(path.join(template, 'index.html'), '<img src="assets/cover-frame.png">');
+    fs.writeFileSync(path.join(template, 'gsap.min.js'), '');
+    const browser = packagingBrowserExecutable(root);
+    if (!process.env.HYPERFRAMES_BROWSER_PATH) {
+      fs.mkdirSync(path.dirname(browser), { recursive: true });
+      fs.writeFileSync(browser, '');
+    }
+    assert.throws(() => packagingRenderAssetFiles(root, 'overlay-journal'), /cover-frame\.png/);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+}
+
 // ── 4. 浏览器可执行文件路径策略 ──────────────────────────────────────────
 delete process.env.HYPERFRAMES_BROWSER_PATH;
 assert.equal(packagingBrowserExecutable(packagingDir),

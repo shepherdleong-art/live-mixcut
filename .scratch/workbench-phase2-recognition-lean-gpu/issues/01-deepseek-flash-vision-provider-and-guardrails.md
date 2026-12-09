@@ -75,3 +75,6 @@ Blocked by: 无（可立即开始）
 - **修复**：`lib/script-providers/error-diagnostics.ts` 新增 `safeRawExcerpt()`：整段 URL 与相对路径签名参数替换为「已隐去」，折叠空白，按 200 字截断；`openai-compatible.ts` 的截断与无效 JSON 错误改为「失败原因 + 可操作建议 + 已脱敏片段」，完整原文仍由用量账本保存。
 - **测试**：`scripts/script-provider-json-repair.test.ts` 扩展断言：URL / `q-signature` / token / data URL 正文不进入错误，空白折叠、长度上限与截断标记生效。
 
+### PR #12 复审
+
+无效 JSON 和 SSE 错误现在只记录本地诊断。回归覆盖了字符串里的思考标签、截断对象中的完整子数组，以及降级重试返回空 429 后的下一次请求。

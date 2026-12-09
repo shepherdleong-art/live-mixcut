@@ -1,6 +1,6 @@
 {
   "schema": "t03-dual-model-benchmark-summary/1",
-  "generatedAt": "2026-12-08T13:07:30.235Z",
+  "generatedAt": "2026-12-09T00:46:23.468Z",
   "frozen": {
     "preRegistration": "2026-12-08T12:30:00.000Z",
     "humanAnnotations": "9dd06224c72f58a55189393fabc65db93d1a002252af391bc98a68de1c8adf04",
@@ -860,310 +860,9 @@
           "perSampleTotal": 29
         },
         "sellingPoints": {
-          "available": true,
-          "cached": null,
-          "ms": 24,
-          "textModel": {
-            "id": "gpt",
-            "model": "GPT-5-6-Luna-Standard"
-          },
-          "libraryId": "7a261231-a426-4f00-9314-7faa19130aed",
-          "libraryRevision": 1,
-          "error": "BatchDomainError: 素材还没分析完：还有 3 段缺少画面分析或原声识别，请先「分析素材」再对照",
-          "counts": {
-            "correct": 0,
-            "partiallyCorrect": 0,
-            "mismatched": 0,
-            "missed": 10,
-            "falsePositive": 0,
-            "pointsWithFootage": 10,
-            "pointsWithoutFootage": 11
-          },
-          "falsePositiveReshootItems": [],
-          "rows": [
-            {
-              "ordinal": 0,
-              "title": "全实木框架与东北胡桃楸材质，呈现自然木质质感",
-              "acceptableSamples": [
-                "V01",
-                "V02",
-                "V03",
-                "P07",
-                "P08"
-              ],
-              "acceptableCodes": [
-                "M19",
-                "M20",
-                "M21",
-                "M17",
-                "M18"
-              ],
-              "returnedCodes": [],
-              "returnedSamples": [],
-              "reshootNeeded": false,
-              "verdict": "missed"
-            },
-            {
-              "ordinal": 1,
-              "title": "东北胡桃楸的温润色泽与天然纹理，保留实木自然特征",
-              "acceptableSamples": [
-                "P07",
-                "P08",
-                "V02",
-                "V03"
-              ],
-              "acceptableCodes": [
-                "M17",
-                "M18",
-                "M20",
-                "M21"
-              ],
-              "returnedCodes": [],
-              "returnedSamples": [],
-              "reshootNeeded": false,
-              "verdict": "missed"
-            },
-            {
-              "ordinal": 2,
-              "title": "双材质双风格设计，融合中古奶油风与复古波浪床头",
-              "acceptableSamples": [
-                "V06",
-                "P01",
-                "P05",
-                "P06"
-              ],
-              "acceptableCodes": [
-                "M24",
-                "M11",
-                "M15",
-                "M16"
-              ],
-              "returnedCodes": [],
-              "returnedSamples": [],
-              "reshootNeeded": false,
-              "verdict": "missed"
-            },
-            {
-              "ordinal": 3,
-              "title": "不同型号对应不同木材配置，XM1A-B采用北美FAS级黑胡桃木",
-              "acceptableSamples": [
-                "V02",
-                "V03"
-              ],
-              "acceptableCodes": [
-                "M20",
-                "M21"
-              ],
-              "returnedCodes": [],
-              "returnedSamples": [],
-              "reshootNeeded": false,
-              "verdict": "missed"
-            },
-            {
-              "ordinal": 4,
-              "title": "进口半青皮软包，兼顾亲肤触感、透气表现与检测信息",
-              "acceptableSamples": [
-                "P02",
-                "P03",
-                "P04",
-                "P05",
-                "V06"
-              ],
-              "acceptableCodes": [
-                "M12",
-                "M13",
-                "M14",
-                "M15",
-                "M24"
-              ],
-              "returnedCodes": [],
-              "returnedSamples": [],
-              "reshootNeeded": false,
-              "verdict": "missed"
-            },
-            {
-              "ordinal": 5,
-              "title": "A类婴幼儿级皮革，标注未检出甲醛与可萃取重金属",
-              "acceptableSamples": [],
-              "acceptableCodes": [],
-              "returnedCodes": [],
-              "returnedSamples": [],
-              "reshootNeeded": true,
-              "verdict": "no_footage_expects_none"
-            },
-            {
-              "ordinal": 6,
-              "title": "高纯度海绵填充，柔软中保有支撑并通过耐疲劳测试",
-              "acceptableSamples": [
-                "P03"
-              ],
-              "acceptableCodes": [
-                "M13"
-              ],
-              "returnedCodes": [],
-              "returnedSamples": [],
-              "reshootNeeded": false,
-              "verdict": "missed"
-            },
-            {
-              "ordinal": 7,
-              "title": "64.6cm加高床头，覆盖坐姿倚靠高度范围",
-              "acceptableSamples": [
-                "P05",
-                "P06"
-              ],
-              "acceptableCodes": [
-                "M15",
-                "M16"
-              ],
-              "returnedCodes": [],
-              "returnedSamples": [],
-              "reshootNeeded": true,
-              "verdict": "missed"
-            },
-            {
-              "ordinal": 8,
-              "title": "床头顶部加高并设置置物平台，床体两侧减少床垫漏缝",
-              "acceptableSamples": [],
-              "acceptableCodes": [],
-              "returnedCodes": [],
-              "returnedSamples": [],
-              "reshootNeeded": true,
-              "verdict": "no_footage_expects_none"
-            },
-            {
-              "ordinal": 9,
-              "title": "加宽加厚床帮与稳固连接结构，增强床身支撑表现",
-              "acceptableSamples": [
-                "P01"
-              ],
-              "acceptableCodes": [
-                "M11"
-              ],
-              "returnedCodes": [],
-              "returnedSamples": [],
-              "reshootNeeded": true,
-              "verdict": "missed"
-            },
-            {
-              "ordinal": 10,
-              "title": "扎实床身结构，适配蹦跳、翻腾等使用场景",
-              "acceptableSamples": [
-                "P01"
-              ],
-              "acceptableCodes": [
-                "M11"
-              ],
-              "returnedCodes": [],
-              "returnedSamples": [],
-              "reshootNeeded": false,
-              "verdict": "missed"
-            },
-            {
-              "ordinal": 11,
-              "title": "排骨架提供四款可选，全实木结构并采用多重支撑思路",
-              "acceptableSamples": [],
-              "acceptableCodes": [],
-              "returnedCodes": [],
-              "returnedSamples": [],
-              "reshootNeeded": true,
-              "verdict": "no_footage_expects_none"
-            },
-            {
-              "ordinal": 12,
-              "title": "豪华版采用加宽加厚无结松木排骨架，承重标注≥2200斤",
-              "acceptableSamples": [],
-              "acceptableCodes": [],
-              "returnedCodes": [],
-              "returnedSamples": [],
-              "reshootNeeded": true,
-              "verdict": "no_footage_expects_none"
-            },
-            {
-              "ordinal": 13,
-              "title": "榉木加密组框排骨架，缩小间隙并增加承托结构",
-              "acceptableSamples": [],
-              "acceptableCodes": [],
-              "returnedCodes": [],
-              "returnedSamples": [],
-              "reshootNeeded": true,
-              "verdict": "no_footage_expects_none"
-            },
-            {
-              "ordinal": 14,
-              "title": "无结松木排骨架采用组框密铺与榫卯连接，提供10年质保",
-              "acceptableSamples": [],
-              "acceptableCodes": [],
-              "returnedCodes": [],
-              "returnedSamples": [],
-              "reshootNeeded": true,
-              "verdict": "no_footage_expects_none"
-            },
-            {
-              "ordinal": 15,
-              "title": "榫卯组框与中间穿插榫结构，强化排骨架连接稳定性",
-              "acceptableSamples": [],
-              "acceptableCodes": [],
-              "returnedCodes": [],
-              "returnedSamples": [],
-              "reshootNeeded": true,
-              "verdict": "no_footage_expects_none"
-            },
-            {
-              "ordinal": 16,
-              "title": "13mm加密间隙与加宽木条设计，适配不同排骨架配置",
-              "acceptableSamples": [],
-              "acceptableCodes": [],
-              "returnedCodes": [],
-              "returnedSamples": [],
-              "reshootNeeded": true,
-              "verdict": "no_footage_expects_none"
-            },
-            {
-              "ordinal": 17,
-              "title": "网布包裹结构",
-              "acceptableSamples": [],
-              "acceptableCodes": [],
-              "returnedCodes": [],
-              "returnedSamples": [],
-              "reshootNeeded": true,
-              "verdict": "no_footage_expects_none"
-            },
-            {
-              "ordinal": 18,
-              "title": "纵向龙骨加固",
-              "acceptableSamples": [
-                "P01"
-              ],
-              "acceptableCodes": [
-                "M11"
-              ],
-              "returnedCodes": [],
-              "returnedSamples": [],
-              "reshootNeeded": true,
-              "verdict": "missed"
-            },
-            {
-              "ordinal": 19,
-              "title": "整床承重标注2000斤，并以1000kg载荷进行7天检测",
-              "acceptableSamples": [],
-              "acceptableCodes": [],
-              "returnedCodes": [],
-              "returnedSamples": [],
-              "reshootNeeded": true,
-              "verdict": "no_footage_expects_none"
-            },
-            {
-              "ordinal": 20,
-              "title": "10年质保",
-              "acceptableSamples": [],
-              "acceptableCodes": [],
-              "returnedCodes": [],
-              "returnedSamples": [],
-              "reshootNeeded": true,
-              "verdict": "no_footage_expects_none"
-            }
-          ]
+          "available": false,
+          "reason": "素材分析未完成，卖点对照缺测",
+          "error": "BatchDomainError: 素材还没分析完：还有 3 段缺少画面分析或原声识别，请先「分析素材」再对照"
         }
       },
       "samples": [
@@ -2936,11 +2635,11 @@
           "delta": {
             "usageHit": -3,
             "speechMatch": -3,
-            "sellingCorrect": -2,
-            "sellingWrong": 2,
+            "sellingCorrect": null,
+            "sellingWrong": null,
             "needsManual": 5,
-            "combinedMaeUs": 171880,
-            "batchWaitMs": null
+            "combinedMaeUs": 149804,
+            "batchWaitMs": 105262
           }
         },
         "deepseek-grid": {
@@ -2954,9 +2653,41 @@
             "sellingCorrect": 1,
             "sellingWrong": -1,
             "needsManual": 5,
-            "combinedMaeUs": 63577,
-            "batchWaitMs": null
-          }
+            "combinedMaeUs": 47894,
+            "batchWaitMs": 63254
+          },
+          "comparisons": [
+            {
+              "value": 20,
+              "threshold": 19,
+              "verdict": "met",
+              "reference": "deepseek-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 1,
+                "sellingWrong": -1,
+                "needsManual": 5,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 63254
+              }
+            },
+            {
+              "value": 20,
+              "threshold": 19,
+              "verdict": "met",
+              "reference": "luna-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 2,
+                "sellingWrong": -4,
+                "needsManual": 4,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 196958
+              }
+            }
+          ]
         }
       }
     },
@@ -2984,11 +2715,11 @@
           "delta": {
             "usageHit": -3,
             "speechMatch": -3,
-            "sellingCorrect": -2,
-            "sellingWrong": 2,
+            "sellingCorrect": null,
+            "sellingWrong": null,
             "needsManual": 5,
-            "combinedMaeUs": 171880,
-            "batchWaitMs": null
+            "combinedMaeUs": 149804,
+            "batchWaitMs": 105262
           }
         },
         "deepseek-grid": {
@@ -3002,9 +2733,41 @@
             "sellingCorrect": 1,
             "sellingWrong": -1,
             "needsManual": 5,
-            "combinedMaeUs": 63577,
-            "batchWaitMs": null
-          }
+            "combinedMaeUs": 47894,
+            "batchWaitMs": 63254
+          },
+          "comparisons": [
+            {
+              "value": 24,
+              "threshold": 24,
+              "verdict": "met",
+              "reference": "deepseek-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 1,
+                "sellingWrong": -1,
+                "needsManual": 5,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 63254
+              }
+            },
+            {
+              "value": 24,
+              "threshold": 24,
+              "verdict": "met",
+              "reference": "luna-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 2,
+                "sellingWrong": -4,
+                "needsManual": 4,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 196958
+              }
+            }
+          ]
         }
       }
     },
@@ -3025,18 +2788,18 @@
       "verdict": "pending",
       "evaluated": {
         "luna-grid": {
-          "value": 0,
+          "value": null,
           "threshold": 2,
-          "verdict": "not_met",
+          "verdict": "not_measurable",
           "reference": "luna-individual",
           "delta": {
             "usageHit": -3,
             "speechMatch": -3,
-            "sellingCorrect": -2,
-            "sellingWrong": 2,
+            "sellingCorrect": null,
+            "sellingWrong": null,
             "needsManual": 5,
-            "combinedMaeUs": 171880,
-            "batchWaitMs": null
+            "combinedMaeUs": 149804,
+            "batchWaitMs": 105262
           }
         },
         "deepseek-grid": {
@@ -3050,9 +2813,41 @@
             "sellingCorrect": 1,
             "sellingWrong": -1,
             "needsManual": 5,
-            "combinedMaeUs": 63577,
-            "batchWaitMs": null
-          }
+            "combinedMaeUs": 47894,
+            "batchWaitMs": 63254
+          },
+          "comparisons": [
+            {
+              "value": 4,
+              "threshold": 3,
+              "verdict": "met",
+              "reference": "deepseek-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 1,
+                "sellingWrong": -1,
+                "needsManual": 5,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 63254
+              }
+            },
+            {
+              "value": 4,
+              "threshold": 2,
+              "verdict": "met",
+              "reference": "luna-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 2,
+                "sellingWrong": -4,
+                "needsManual": 4,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 196958
+              }
+            }
+          ]
         }
       }
     },
@@ -3073,18 +2868,18 @@
       "verdict": "pending",
       "evaluated": {
         "luna-grid": {
-          "value": 10,
+          "value": null,
           "threshold": 8,
-          "verdict": "not_met",
+          "verdict": "not_measurable",
           "reference": "luna-individual",
           "delta": {
             "usageHit": -3,
             "speechMatch": -3,
-            "sellingCorrect": -2,
-            "sellingWrong": 2,
+            "sellingCorrect": null,
+            "sellingWrong": null,
             "needsManual": 5,
-            "combinedMaeUs": 171880,
-            "batchWaitMs": null
+            "combinedMaeUs": 149804,
+            "batchWaitMs": 105262
           }
         },
         "deepseek-grid": {
@@ -3098,9 +2893,41 @@
             "sellingCorrect": 1,
             "sellingWrong": -1,
             "needsManual": 5,
-            "combinedMaeUs": 63577,
-            "batchWaitMs": null
-          }
+            "combinedMaeUs": 47894,
+            "batchWaitMs": 63254
+          },
+          "comparisons": [
+            {
+              "value": 4,
+              "threshold": 5,
+              "verdict": "met",
+              "reference": "deepseek-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 1,
+                "sellingWrong": -1,
+                "needsManual": 5,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 63254
+              }
+            },
+            {
+              "value": 4,
+              "threshold": 8,
+              "verdict": "met",
+              "reference": "luna-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 2,
+                "sellingWrong": -4,
+                "needsManual": 4,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 196958
+              }
+            }
+          ]
         }
       }
     },
@@ -3128,11 +2955,11 @@
           "delta": {
             "usageHit": -3,
             "speechMatch": -3,
-            "sellingCorrect": -2,
-            "sellingWrong": 2,
+            "sellingCorrect": null,
+            "sellingWrong": null,
             "needsManual": 5,
-            "combinedMaeUs": 171880,
-            "batchWaitMs": null
+            "combinedMaeUs": 149804,
+            "batchWaitMs": 105262
           }
         },
         "deepseek-grid": {
@@ -3146,9 +2973,41 @@
             "sellingCorrect": 1,
             "sellingWrong": -1,
             "needsManual": 5,
-            "combinedMaeUs": 63577,
-            "batchWaitMs": null
-          }
+            "combinedMaeUs": 47894,
+            "batchWaitMs": 63254
+          },
+          "comparisons": [
+            {
+              "value": 5,
+              "threshold": 0,
+              "verdict": "not_met",
+              "reference": "deepseek-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 1,
+                "sellingWrong": -1,
+                "needsManual": 5,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 63254
+              }
+            },
+            {
+              "value": 5,
+              "threshold": 1,
+              "verdict": "not_met",
+              "reference": "luna-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 2,
+                "sellingWrong": -4,
+                "needsManual": 4,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 196958
+              }
+            }
+          ]
         }
       }
     },
@@ -3170,22 +3029,22 @@
       "evaluated": {
         "luna-grid": {
           "value": 729706,
-          "threshold": 557826,
+          "threshold": 579902,
           "verdict": "not_met",
           "reference": "luna-individual",
           "delta": {
             "usageHit": -3,
             "speechMatch": -3,
-            "sellingCorrect": -2,
-            "sellingWrong": 2,
+            "sellingCorrect": null,
+            "sellingWrong": null,
             "needsManual": 5,
-            "combinedMaeUs": 171880,
-            "batchWaitMs": null
+            "combinedMaeUs": 149804,
+            "batchWaitMs": 105262
           }
         },
         "deepseek-grid": {
           "value": 621403,
-          "threshold": 557826,
+          "threshold": 573509,
           "verdict": "not_met",
           "reference": "deepseek-individual",
           "delta": {
@@ -3194,9 +3053,41 @@
             "sellingCorrect": 1,
             "sellingWrong": -1,
             "needsManual": 5,
-            "combinedMaeUs": 63577,
-            "batchWaitMs": null
-          }
+            "combinedMaeUs": 47894,
+            "batchWaitMs": 63254
+          },
+          "comparisons": [
+            {
+              "value": 621403,
+              "threshold": 573509,
+              "verdict": "not_met",
+              "reference": "deepseek-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 1,
+                "sellingWrong": -1,
+                "needsManual": 5,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 63254
+              }
+            },
+            {
+              "value": 621403,
+              "threshold": 573509,
+              "verdict": "not_met",
+              "reference": "luna-individual",
+              "delta": {
+                "usageHit": 1,
+                "speechMatch": 0,
+                "sellingCorrect": 2,
+                "sellingWrong": -4,
+                "needsManual": 4,
+                "combinedMaeUs": 47894,
+                "batchWaitMs": 196958
+              }
+            }
+          ]
         }
       }
     },
@@ -3216,31 +3107,15 @@
           "value": false,
           "threshold": true,
           "verdict": "not_met",
-          "reference": "luna-individual",
-          "delta": {
-            "usageHit": -3,
-            "speechMatch": -3,
-            "sellingCorrect": -2,
-            "sellingWrong": 2,
-            "needsManual": 5,
-            "combinedMaeUs": 171880,
-            "batchWaitMs": null
-          }
+          "reference": null,
+          "delta": null
         },
         "deepseek-grid": {
           "value": true,
           "threshold": true,
           "verdict": "met",
-          "reference": "deepseek-individual",
-          "delta": {
-            "usageHit": 1,
-            "speechMatch": 0,
-            "sellingCorrect": 1,
-            "sellingWrong": -1,
-            "needsManual": 5,
-            "combinedMaeUs": 63577,
-            "batchWaitMs": null
-          }
+          "reference": null,
+          "delta": null
         }
       }
     },
@@ -3269,16 +3144,8 @@
           "value": 4,
           "threshold": 0,
           "verdict": "not_met",
-          "reference": "luna-individual",
-          "delta": {
-            "usageHit": -3,
-            "speechMatch": -3,
-            "sellingCorrect": -2,
-            "sellingWrong": 2,
-            "needsManual": 5,
-            "combinedMaeUs": 171880,
-            "batchWaitMs": null
-          }
+          "reference": null,
+          "delta": null
         },
         "deepseek-individual": {
           "value": 0,
@@ -3291,16 +3158,8 @@
           "value": 0,
           "threshold": 0,
           "verdict": "met",
-          "reference": "deepseek-individual",
-          "delta": {
-            "usageHit": 1,
-            "speechMatch": 0,
-            "sellingCorrect": 1,
-            "sellingWrong": -1,
-            "needsManual": 5,
-            "combinedMaeUs": 63577,
-            "batchWaitMs": null
-          }
+          "reference": null,
+          "delta": null
         }
       }
     },
@@ -3356,11 +3215,11 @@
           "delta": {
             "usageHit": -3,
             "speechMatch": -3,
-            "sellingCorrect": -2,
-            "sellingWrong": 2,
+            "sellingCorrect": null,
+            "sellingWrong": null,
             "needsManual": 5,
-            "combinedMaeUs": 171880,
-            "batchWaitMs": null
+            "combinedMaeUs": 149804,
+            "batchWaitMs": 105262
           }
         },
         "deepseek-grid": {
@@ -3374,8 +3233,8 @@
             "sellingCorrect": 1,
             "sellingWrong": -1,
             "needsManual": 5,
-            "combinedMaeUs": 63577,
-            "batchWaitMs": null
+            "combinedMaeUs": 47894,
+            "batchWaitMs": 63254
           }
         }
       }

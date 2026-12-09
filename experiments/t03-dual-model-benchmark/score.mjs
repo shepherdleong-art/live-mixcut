@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  FROZEN_DIR, GROUPS, OUTPUT_DIR, RAW_DIR, scoringPath,
+  FROZEN_DIR, GROUPS, SCORES_DIR, RAW_DIR, scoringPath,
 } from './lib/paths.mjs';
 
 const read = file => JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -163,6 +163,7 @@ function scoreSellingPoints(groupId, codeToSample) {
   const file = path.join(RAW_DIR, `comparison-${groupId}.json`);
   if (!fs.existsSync(file)) return { available: false, reason: '尚未运行卖点对照' };
   const comparison = read(file);
+  if (comparison.error) return { available: false, reason: '素材分析未完成，卖点对照缺测', error: comparison.error };
   const pointsById = new Map(comparison.points.map(point => [point.id, point]));
   const codeBySample = new Map([...codeToSample.entries()].map(([code, sampleId]) => [sampleId, code]));
   const sampleByCode = new Map([...codeToSample.entries()]);
@@ -296,19 +297,32 @@ for (const group of GROUPS) {
 }
 
 /** 判据判定：只读上一轮算出的聚合值。 */
+function pairedMae(candidate, reference) {
+  const byId = new Map(reference.samples.filter(sample => sample.range.countedInMae).map(sample => [sample.sampleId, sample.range]));
+  const shared = candidate.samples.filter(sample => sample.range.countedInMae && byId.has(sample.sampleId));
+  const error = range => (range.inAbsUs + range.outAbsUs) / 2;
+  return { value: mean(shared.map(sample => error(sample.range))),
+    threshold: mean(shared.map(sample => error(byId.get(sample.sampleId)))), sampleCount: shared.length };
+}
+
+function sellingWrong(selling) {
+  return selling?.available ? selling.counts.mismatched + selling.counts.missed : null;
+}
+
 function delta(candidate, reference) {
   const a = groupResults[candidate]?.aggregates;
   const b = groupResults[reference]?.aggregates;
   if (!a || !b) return null;
+  const mae = pairedMae(groupResults[candidate], groupResults[reference]);
   return {
     usageHit: a.usage.hit - b.usage.hit,
     speechMatch: a.speech.match - b.speech.match,
-    sellingCorrect: a.sellingPoints.counts?.correct - b.sellingPoints.counts?.correct,
-    sellingWrong: (a.sellingPoints.counts?.mismatched + a.sellingPoints.counts?.missed)
-      - (b.sellingPoints.counts?.mismatched + b.sellingPoints.counts?.missed),
+    sellingCorrect: a.sellingPoints.available && b.sellingPoints.available
+      ? a.sellingPoints.counts.correct - b.sellingPoints.counts.correct : null,
+    sellingWrong: a.sellingPoints.available && b.sellingPoints.available ? sellingWrong(a.sellingPoints) - sellingWrong(b.sellingPoints) : null,
     needsManual: a.needsManual.length - b.needsManual.length,
-    combinedMaeUs: a.combinedMaeUs !== null && b.combinedMaeUs !== null ? a.combinedMaeUs - b.combinedMaeUs : null,
-    batchWaitMs: a.batchWaitMs !== undefined ? null : null,
+    combinedMaeUs: mae.value !== null && mae.threshold !== null ? mae.value - mae.threshold : null,
+    batchWaitMs: groupResults[candidate].batchWaitMs - groupResults[reference].batchWaitMs,
   };
 }
 
@@ -318,40 +332,45 @@ const criteriaVerdicts = preRegistration.criteria.map(criterion => {
     const current = groupResults[groupId];
     if (!current?.available) { perCandidate[groupId] = { verdict: 'not_run' }; continue; }
     const aggregates = current.aggregates;
-    const referenceGroupId = groupId.startsWith('luna-grid') ? 'luna-individual'
-      : groupId.startsWith('deepseek-grid') ? 'deepseek-individual' : null;
-    const referenceAggregates = referenceGroupId ? groupResults[referenceGroupId]?.aggregates : null;
-    let value = null;
-    let threshold = null;
-    switch (criterion.id) {
-      case 'usage_not_worse': value = aggregates.usage.hit; threshold = referenceAggregates?.usage.hit ?? null; break;
-      case 'speech_not_worse': value = aggregates.speech.match; threshold = referenceAggregates?.speech.match ?? null; break;
-      case 'selling_correct_not_worse': value = aggregates.sellingPoints.counts?.correct ?? null; threshold = referenceAggregates?.sellingPoints.counts?.correct ?? null; break;
-      case 'selling_wrong_not_worse': value = (aggregates.sellingPoints.counts?.mismatched ?? 0) + (aggregates.sellingPoints.counts?.missed ?? 0); threshold = referenceAggregates ? (referenceAggregates.sellingPoints.counts?.mismatched ?? 0) + (referenceAggregates.sellingPoints.counts?.missed ?? 0) : null; break;
-      case 'needs_manual_not_worse': value = aggregates.needsManual.length; threshold = referenceAggregates?.needsManual.length ?? null; break;
-      case 'endpoint_mae_not_worse': value = aggregates.combinedMaeUs; threshold = referenceAggregates?.combinedMaeUs ?? null; break;
-      case 'g10_intercepted': value = aggregates.g10?.intercepted ?? null; threshold = true; break;
-      case 'no_unhandled_parse_failures': value = aggregates.failedSamples.length; threshold = 0; break;
-      case 'batch_wait_significant_drop': value = groupResults[groupId]?.batchWaitMs ?? null;
-        threshold = referenceGroupId && groupResults[referenceGroupId]?.batchWaitMs
-          ? Math.round(groupResults[referenceGroupId].batchWaitMs * 0.85) : null; break;
-      case 'call_count_drop': value = aggregates.callCount.total; threshold = referenceAggregates?.callCount.total ?? null; break;
-      default: break;
+    function compare(referenceGroupId) {
+      const referenceAggregates = referenceGroupId ? groupResults[referenceGroupId]?.aggregates : null;
+      let value = null;
+      let threshold = null;
+      switch (criterion.id) {
+        case 'usage_not_worse': value = aggregates.usage.hit; threshold = referenceAggregates?.usage.hit ?? null; break;
+        case 'speech_not_worse': value = aggregates.speech.match; threshold = referenceAggregates?.speech.match ?? null; break;
+        case 'selling_correct_not_worse': value = aggregates.sellingPoints.counts?.correct ?? null; threshold = referenceAggregates?.sellingPoints.counts?.correct ?? null; break;
+        case 'selling_wrong_not_worse': value = sellingWrong(aggregates.sellingPoints); threshold = sellingWrong(referenceAggregates?.sellingPoints); break;
+        case 'needs_manual_not_worse': value = aggregates.needsManual.length; threshold = referenceAggregates?.needsManual.length ?? null; break;
+        case 'endpoint_mae_not_worse':
+          if (referenceAggregates) ({ value, threshold } = pairedMae(current, groupResults[referenceGroupId]));
+          break;
+        case 'g10_intercepted': value = aggregates.g10?.intercepted ?? null; threshold = true; break;
+        case 'no_unhandled_parse_failures': value = aggregates.failedSamples.length; threshold = 0; break;
+        case 'batch_wait_significant_drop': value = groupResults[groupId]?.batchWaitMs ?? null;
+          threshold = referenceGroupId && groupResults[referenceGroupId]?.batchWaitMs
+            ? Math.round(groupResults[referenceGroupId].batchWaitMs * 0.85) : null; break;
+        case 'call_count_drop': value = aggregates.callCount.total; threshold = referenceAggregates?.callCount.total ?? null; break;
+        default: break;
+      }
+      let verdict = 'pending';
+      if (value === null || threshold === null) verdict = 'not_measurable';
+      else if (criterion.operator === '>=') verdict = value >= threshold ? 'met' : 'not_met';
+      else if (criterion.operator === '<=') verdict = value <= threshold ? 'met' : 'not_met';
+      else if (criterion.operator === '<') verdict = value < threshold ? 'met' : 'not_met';
+      else if (criterion.operator === '==') verdict = value === threshold ? 'met' : 'not_met';
+      if (criterion.id === 'batch_wait_significant_drop' && referenceGroupId && groupResults[referenceGroupId]?.batchWaitMs) {
+        const saved = groupResults[referenceGroupId].batchWaitMs - (groupResults[groupId]?.batchWaitMs ?? 0);
+        return { value, threshold, verdict: verdict === 'met' && saved < 20000 ? 'not_met' : verdict, savedMs: saved };
+      }
+      return { value, threshold, verdict,
+        reference: referenceGroupId, delta: referenceGroupId ? delta(groupId, referenceGroupId) : null };
     }
-    let verdict = 'pending';
-    if (value === null || threshold === null) verdict = 'not_measurable';
-    else if (criterion.operator === '>=') verdict = value >= threshold ? 'met' : 'not_met';
-    else if (criterion.operator === '<=') verdict = value <= threshold ? 'met' : 'not_met';
-    else if (criterion.operator === '<') verdict = value < threshold ? 'met' : 'not_met';
-    else if (criterion.operator === '==') verdict = value === threshold ? 'met' : 'not_met';
-    if (criterion.id === 'batch_wait_significant_drop' && referenceGroupId && groupResults[referenceGroupId]?.batchWaitMs) {
-      const saved = groupResults[referenceGroupId].batchWaitMs - (groupResults[groupId]?.batchWaitMs ?? 0);
-      verdict = saved >= 20000 ? 'met' : 'not_met';
-      perCandidate[groupId] = { value, threshold, verdict, savedMs: saved };
-      continue;
-    }
-    perCandidate[groupId] = { value, threshold, verdict,
-      reference: referenceGroupId, delta: referenceGroupId ? delta(groupId, referenceGroupId) : null };
+    const sameModel = groupId.replace(/-grid$/, '-individual');
+    const refs = [...new Set((criterion.references ?? []).map(ref => ref === 'currentDefault' ? 'luna-individual' : sameModel))];
+    const evaluated = (refs.length ? refs : [null]).map(compare);
+    const worst = evaluated.find(item => item.verdict === 'not_met') ?? evaluated.find(item => item.verdict === 'not_measurable') ?? evaluated[0];
+    perCandidate[groupId] = evaluated.length === 1 ? worst : { ...worst, comparisons: evaluated };
   }
   return { ...criterion, evaluated: perCandidate };
 });
@@ -379,8 +398,8 @@ const combined = {
   } : result])),
   criteria: criteriaVerdicts,
 };
-write(path.join(OUTPUT_DIR, 'scoring-all.json'), combined);
-write(path.join(OUTPUT_DIR, 'criteria-verdicts.json'), { schema: 't03-criteria-verdicts/1',
+write(path.join(SCORES_DIR, 'scoring-all.json'), combined);
+write(path.join(SCORES_DIR, 'criteria-verdicts.json'), { schema: 't03-criteria-verdicts/1',
   generatedAt: combined.generatedAt, criteria: criteriaVerdicts });
 
 console.log(JSON.stringify({
