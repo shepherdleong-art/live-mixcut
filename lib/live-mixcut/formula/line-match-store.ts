@@ -66,6 +66,15 @@ export function readFormulaLineMatchesForRequest(db: Database.Database, requestI
   return rows.map(toStored);
 }
 
+export function formulaLineMatchUsage(db: Database.Database, requestId: string, exceptPlanId: string): Map<string, number> {
+  ensureFormulaLineMatchTable(db);
+  const rows = db.prepare(`SELECT json_extract(line.value,'$.assetId') AS asset, count(*) AS uses
+    FROM live_mixcut_formula_line_matches m, json_each(m.matchesJson,'$.lines') line
+    WHERE m.requestId=? AND m.planId<>? AND json_extract(line.value,'$.assetId') IS NOT NULL
+    GROUP BY asset`).all(requestId, exceptPlanId) as Array<{ asset: string; uses: number }>;
+  return new Map(rows.map(row => [row.asset, row.uses]));
+}
+
 /** 可复用的判断：同任务、同输入指纹、且那次判断是完整跑完的（失败结果不能当依据）。 */
 export function findCachedFormulaLineMatch(db: Database.Database, projectId: string, inputFingerprint: string): FormulaStoredLineMatch | null {
   ensureFormulaLineMatchTable(db);
@@ -77,13 +86,13 @@ export function findCachedFormulaLineMatch(db: Database.Database, projectId: str
 
 export function insertFormulaLineMatch(db: Database.Database, input: {
   planId: string; projectId: string; batchId: string; requestId: string; scriptKey: string;
-  inputFingerprint: string; modelIdentityJson: string | null; document: FormulaLineMatchDocument;
+  inputFingerprint: string; modelIdentityJson: string | null; document: FormulaLineMatchDocument; retryKey?: string;
 }): void {
   ensureFormulaLineMatchTable(db);
   db.prepare(`INSERT INTO live_mixcut_formula_line_matches
     (planId,id,projectId,batchId,requestId,scriptKey,inputFingerprint,modelIdentityJson,revision,retryKey,createdAt,matchesJson)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(input.planId, randomUUID(), input.projectId, input.batchId, input.requestId,
-    input.scriptKey, input.inputFingerprint, input.modelIdentityJson, input.document.revision, null,
+    input.scriptKey, input.inputFingerprint, input.modelIdentityJson, input.document.revision, input.retryKey ?? null,
     input.document.createdAt, JSON.stringify(input.document));
 }
 
@@ -97,8 +106,8 @@ export function replaceFormulaLineMatch(db: Database.Database, input: {
 }): boolean {
   ensureFormulaLineMatchTable(db);
   const result = db.prepare(`UPDATE live_mixcut_formula_line_matches SET revision=?,matchesJson=?,modelIdentityJson=?,
-    retryKey=?,createdAt=? WHERE planId=? AND revision=?`).run(input.document.revision, JSON.stringify(input.document),
-    input.modelIdentityJson, input.retryKey, input.document.createdAt, input.planId, input.expectedRevision);
+    retryKey=?,createdAt=?,inputFingerprint=? WHERE planId=? AND revision=?`).run(input.document.revision, JSON.stringify(input.document),
+    input.modelIdentityJson, input.retryKey, input.document.createdAt, input.document.inputFingerprint, input.planId, input.expectedRevision);
   return result.changes > 0;
 }
 

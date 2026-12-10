@@ -9,6 +9,7 @@ import type Database from 'better-sqlite3';
 import { BatchDomainError } from '../errors.ts';
 import { readFormulaOutputBasis, readFormulaOutputAudioPlan } from './output-audio.ts';
 import { readFormulaShotGaps, type FormulaShotGap } from './shot-gaps.ts';
+import { readFormulaLineMatch } from './line-match-store.ts';
 
 export interface FormulaOutputVersionClip {
   clipId: string;
@@ -211,8 +212,11 @@ export function readFormulaGenerationHistory(db: Database.Database, projectId: s
   return rows.map(row => {
     const arrangement = record(parseJson(row.arrangementJson));
     // 还没渲染的版本按这次生成冻结的编号顺序读；已渲染的版本按实际编排读。
-    const frozenSlots = parseJson(row.slotsJson);
-    const clips = clipsOf(arrangement).length ? clipsOf(arrangement) : (Array.isArray(frozenSlots) ? frozenSlots : [])
+    const arrangedClips = clipsOf(arrangement);
+    const frozenSlots = arrangedClips.length ? [] : readFormulaLineMatch(db, row.planId)?.document.lines.map(line => ({
+      logicalCode: line.code, assetId: line.assetId,
+    })) ?? parseJson(row.slotsJson);
+    const clips = arrangedClips.length ? arrangedClips : (Array.isArray(frozenSlots) ? frozenSlots : [])
       .flatMap((entry, index) => {
         const slot = record(entry);
         const logicalCode = text(slot?.logicalCode);

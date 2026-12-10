@@ -110,7 +110,7 @@ function estimatedText(context: MediaAssetLabel): string {
 /** 画面取段越出视频流时返回可定位的中文提示；合法返回 null。 */
 export function pictureRangeViolation(bases: MediaDurationBases, context: MediaRangeContext): string | null {
   const { inUs, outUs } = context.range;
-  if (Number.isSafeInteger(inUs) && Number.isSafeInteger(outUs) && inUs >= 0 && outUs <= bases.pictureUs) return null;
+  if (Number.isSafeInteger(inUs) && Number.isSafeInteger(outUs) && inUs >= 0 && inUs < outUs && outUs <= bases.pictureUs) return null;
   return `素材 ${assetLabel(context)} 画面越界：所选 ${seconds(inUs)}–${seconds(outUs)} 秒，`
     + `画面只有 ${seconds(bases.pictureUs)} 秒（${lengthText(bases)}${estimatedText(context)}）；`
     + '请重试核验、换镜或恢复原声。';
@@ -124,7 +124,7 @@ export function sourceAudioRangeViolation(bases: MediaDurationBases, context: Me
       + `（画面 ${seconds(bases.pictureUs)} 秒${estimatedText(context)}）；`
       + '请重试核验、换镜或改用配音。';
   }
-  if (Number.isSafeInteger(inUs) && Number.isSafeInteger(outUs) && inUs >= 0 && outUs <= bases.audioUs) return null;
+  if (Number.isSafeInteger(inUs) && Number.isSafeInteger(outUs) && inUs >= 0 && inUs < outUs && outUs <= bases.audioUs) return null;
   return `素材 ${assetLabel(context)} 原声越界：所选 ${seconds(inUs)}–${seconds(outUs)} 秒，`
     + `音轨只有 ${seconds(bases.audioUs)} 秒（画面 ${seconds(bases.pictureUs)} 秒${estimatedText(context)}）；`
     + '请重试核验、换镜或恢复原声。';

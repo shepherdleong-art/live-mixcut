@@ -11,10 +11,10 @@ import { BatchApiUnavailableError, BatchDomainError } from '../errors.ts';
 import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
 import { createBatchTask } from '../tasks.ts';
 import { assertFormulaBatch } from './collection-store.ts';
-import { readFormulaGenerationRequest, type FormulaGenerationOutput } from './generation.ts';
+import { matchingScripts, readFormulaGenerationRequest, type FormulaGenerationOutput } from './generation.ts';
 import { formulaExecutionAvailable } from './execution-gate.ts';
 import { isFormulaRulesV2 } from './rules-version.ts';
-import { readFormulaLineMatch, readFormulaLineMatchesForRequest, replaceFormulaLineMatch } from './line-match-store.ts';
+import { insertFormulaLineMatch, readFormulaLineMatch, formulaLineMatchUsage, replaceFormulaLineMatch } from './line-match-store.ts';
 import { planFormulaGenerationLineMatching, resolveFormulaLineMatchingModel,
   type FormulaLineMatchDocument } from './line-matching.ts';
 import { formulaGenerationMaterialSnapshot } from './generation-materials.ts';
@@ -62,18 +62,6 @@ function readback(db: Database.Database, planId: string, queued: boolean): Formu
   };
 }
 
-/** 同一批其它条已经用掉的次数：重试时的同分次序要和整批生成一致。 */
-function usageFromOtherPlans(db: Database.Database, requestId: string, planId: string): Map<string, number> {
-  const usage = new Map<string, number>();
-  for (const other of readFormulaLineMatchesForRequest(db, requestId)) {
-    if (other.planId === planId) continue;
-    for (const line of other.document.lines) {
-      if (line.assetId) usage.set(line.assetId, (usage.get(line.assetId) ?? 0) + 1);
-    }
-  }
-  return usage;
-}
-
 export async function retryFormulaLineMatching(db: Database.Database, projectId: string, batchId: string,
   planId: string, input: FormulaLineMatchingRetryInput): Promise<FormulaLineMatchingRetryResult> {
   if (typeof input.requestKey !== 'string' || !input.requestKey.trim() || input.requestKey.length > 200
@@ -97,12 +85,12 @@ export async function retryFormulaLineMatching(db: Database.Database, projectId:
   const output = request.outputs.find(item => item.planId === planId);
   if (!output) throw new BatchDomainError('conflict', '这条成片的公式输出已变化，请刷新');
   const stored = readFormulaLineMatch(db, planId);
-  if (!stored) throw new BatchDomainError('conflict', '这条成片还没有逐句匹配记录，请重新发起生成');
-  if (stored.retryKey === input.requestKey) return readback(db, planId, false);
-  if (input.expectedRevision !== undefined && input.expectedRevision !== stored.revision) {
+  const baseRevision = stored?.revision ?? 0;
+  if (!stored && request.input.backgroundMatching) throw new BatchDomainError('conflict', '这条成片的首次配镜尚未完成');
+  if (stored?.retryKey === input.requestKey) return readback(db, planId, false);
+  if (input.expectedRevision !== undefined && input.expectedRevision !== baseRevision) {
     throw new BatchDomainError('conflict', '这次匹配已经有更新的结果，请刷新后再重试');
   }
-  const baseRevision = stored.revision;
   const snapshot = formulaGenerationMaterialSnapshot(request);
   if (!snapshot) throw new BatchDomainError('conflict', '这次生成缺少冻结的素材事实，不能重试匹配');
   const script = request.input.scripts.find(item => item.key === output.scriptKey);
@@ -112,10 +100,11 @@ export async function retryFormulaLineMatching(db: Database.Database, projectId:
       materialNotes: request.input.materialNotes, refId: request.id });
   input.signal?.throwIfAborted();
   const documents = await planFormulaGenerationLineMatching(db, projectId, {
-    scripts: [script], settings: request.input.settings, selectionRules: request.input.selectionRules,
+    scripts: matchingScripts(db, projectId, batchId, request.input, [script]),
+    settings: request.input.settings, selectionRules: request.input.selectionRules,
     materialSnapshot: snapshot,
   }, {
-    model, signal: input.signal, usage: usageFromOtherPlans(db, request.id, planId),
+    model, signal: input.signal, usage: formulaLineMatchUsage(db, request.id, planId),
     only: { scriptKey: output.scriptKey, copyIndexes: [output.copyIndex] },
   });
   const document = documents[0];
@@ -123,18 +112,24 @@ export async function retryFormulaLineMatching(db: Database.Database, projectId:
   input.signal?.throwIfAborted();
   const now = new Date().toISOString();
   const nextDocument: FormulaLineMatchDocument = { ...document, revision: baseRevision + 1, createdAt: now };
-  db.transaction(() => {
+  const queued = db.transaction(() => {
     const current = readFormulaLineMatch(db, planId);
     // 模型调用期间别处已经写入新结果：这次迟到的匹配不能覆盖它。
-    if (!current || current.revision !== baseRevision) {
+    if (current?.retryKey === input.requestKey) return false;
+    if ((current?.revision ?? 0) !== baseRevision) {
       throw new BatchDomainError('conflict', '这次匹配已经有更新的结果，请刷新后再重试');
     }
-    const written = replaceFormulaLineMatch(db, {
+    const match = {
       planId, expectedRevision: baseRevision, document: nextDocument,
       modelIdentityJson: nextDocument.modelIdentity ? JSON.stringify(nextDocument.modelIdentity) : null,
       retryKey: input.requestKey,
-    });
-    if (!written) throw new BatchDomainError('conflict', '这次匹配已经有更新的结果，请刷新后再重试');
+    };
+    if (!current) {
+      insertFormulaLineMatch(db, { ...match, projectId, batchId, requestId: request.id,
+        scriptKey: output.scriptKey, inputFingerprint: nextDocument.inputFingerprint });
+    } else if (!replaceFormulaLineMatch(db, match)) {
+      throw new BatchDomainError('conflict', '这次匹配已经有更新的结果，请刷新后再重试');
+    }
     const latest = db.prepare(`SELECT id,revision FROM live_mixcut_formula_stages
       WHERE planId=? AND kind='select' ORDER BY revision DESC LIMIT 1`).get(planId) as
       { id: string; revision: number } | undefined;
@@ -149,6 +144,7 @@ export async function retryFormulaLineMatching(db: Database.Database, projectId:
       .run(now, batchId, planId, stageId);
     createBatchTask(db, projectId, { batchId, workType: 'formula_stage', targetKind: 'formula_stage',
       targetId: stageId, requestKey: `formula:select:${stageId}` });
+    return true;
   }).immediate();
-  return readback(db, planId, true);
+  return readback(db, planId, queued);
 }

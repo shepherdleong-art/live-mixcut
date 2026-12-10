@@ -54,6 +54,9 @@ try {
   const voice = path.join(root, 'voice.wav');
   await runFfmpeg(['-f', 'lavfi', '-i', 'sine=frequency=440:duration=1', '-ar', '48000', '-ac', '1', '-c:a', 'pcm_s16le', '-y', voice]);
 
+  const shortVoice = path.join(root, 'short-voice.wav');
+  await runFfmpeg(['-i', voice, '-t', '0.32', '-y', shortVoice]);
+
   /** 造一条 4 秒的纯色原片并登记为项目素材；返回 assetId。 */
   const material = async (name: string, color: string) => {
     const file = path.join(root, `${name}.mp4`);
@@ -116,11 +119,11 @@ try {
     if (String(url).endsWith('/audio/speech')) {
       const body = JSON.parse(String(init!.body)) as { input: string };
       assert.ok(body.input.trim());
-      return Response.json({ output: { audio: { data: fs.readFileSync(voice).toString('base64') } } });
+      return Response.json({ output: { audio: { data: fs.readFileSync(body.input.includes('开场动作') ? shortVoice : voice).toString('base64') } } });
     }
     if (init?.body instanceof FormData && init.body.has('prompt')) {
       const text = String(init.body.get('prompt'));
-      return Response.json({ words: [{ word: text.replace(/[。！？，]/g, ''), start: 0.1, end: 0.9 }] });
+      return Response.json({ words: [{ word: text.replace(/[。！？，]/g, ''), start: 0.1, end: text.includes('开场动作') ? 0.28 : 0.9 }] });
     }
     return Response.json({ text: '', words: [] });
   };
@@ -152,7 +155,7 @@ try {
   assert.equal(initial.shotGaps.length, 2, '同一条成片留下两处句级缺口');
   const first = initial.shotGaps.find(gap => gap.lineIndex === 0)!;
   const second = initial.shotGaps.find(gap => gap.lineIndex === 2)!;
-  const middle = initial.clips.find(clip => clip.timelineStartUs === 1_000_000)!;
+  const middle = initial.clips.find(clip => clip.timelineStartUs === first.timelineEndUs)!;
   assert.ok(first && second && middle);
   assert.equal(checkRows(), 0, '缺口草稿不提前排执行检查');
   const versionsBefore = versionCount();
@@ -187,12 +190,12 @@ try {
 
   // 二、不合格的补镜整体拒绝，不写半成品：越界、短于缺口、原声半句。
   const fs0 = frameCount(first.timelineEndUs - first.timelineStartUs);
-  assert.ok(fs0 >= 13);
-  await assert.rejects(() => fill(first, assetIds[4]!, { inUs: 1_520_000, outUs: 2_520_000 }),
+  assert.equal(fs0, 8, '首句留下 8 帧缺口');
+  await assert.rejects(() => fill(second, assetIds[4]!, { inUs: 1_520_000, outUs: 2_520_000 }),
     /可用|有效片段|范围/, '入出点落在人工有效片段之外要拒绝');
   await assert.rejects(() => fill(first, assetIds[4]!, { inUs: 0, outUs: 9_000_000 }), /区间|时长/,
     '超出原片时长的区间要拒绝');
-  await assert.rejects(() => fill(first, unrecommended, { inUs: 0, outUs: 520_000 }), /还差|短/,
+  await assert.rejects(() => fill(first, unrecommended, { inUs: 0, outUs: 280_000 }), /还差|短/,
     '画面比缺口短时要说明还差多少秒，不能拉伸或静帧补足');
   await assert.rejects(() => fill(first, audibleId, { sound: 'source', inUs: 0, outUs: 1_000_000,
     segments: [{ text: '半句话。', startUs: 500_000, endUs: 1_400_000 }] }), /台词|完整|区间/,
@@ -201,9 +204,9 @@ try {
   assert.equal(view().shotGaps.length, 2, '被拒绝的补镜不留下半成品');
   assert.equal(view().clips.length, initial.clips.length);
 
-  // 三、补第一处：推荐之外的原片也能应用；所选区间长于缺口时按缺口时长裁到合法范围。
+  // 三、补第一处：推荐之外的原片也能应用；按 8 帧缺口的实际长度保存。
   const middleBefore = { ...middle };
-  const firstResult = await fill(first, unrecommended, { inUs: 0, outUs: 2_000_000 });
+  const firstResult = await fill(first, unrecommended, { inUs: 0, outUs: 320_000 });
   assert.equal(firstResult.changed, true);
   assert.equal(firstResult.gapCount, 1);
   assert.equal(firstResult.nextGapId, second.gapId, '保存后聚焦下一处缺口');
@@ -214,7 +217,7 @@ try {
   const filled = afterFirst.clips.find(clip => clip.timelineStartUs === first.timelineStartUs)!;
   assert.equal(filled.timelineEndUs, first.timelineEndUs, '等长放进缺口，不用静帧/重复帧补足');
   assert.deepEqual([filled.sourceStartUs, filled.sourceEndUs], [0, first.timelineEndUs - first.timelineStartUs],
-    '所选区间长于缺口时按缺口时长裁到合法范围，不越到下一句');
+    '8 帧人工取段按原长保存，不越到下一句');
   assert.equal(filled.assetId, unrecommended);
   assert.ok(filled.formulaSourceId, '人工补镜写成可追溯的核验记录');
   const middleAfter = afterFirst.clips.find(clip => clip.clipId === middleBefore.clipId)!;
@@ -244,7 +247,7 @@ try {
   const revisionBeforeSecond = view().editRevision;
   const versionBeforeSecond = view().outputVersionId!;
   const beforeSecondFill = view();
-  const secondRequest = { sound: 'source' as const, inUs: 0, outUs: 1_000_000,
+  const secondRequest = { sound: 'source' as const, inUs: 0, outUs: 2_000_000,
     segments: [{ text: '很稳当。', startUs: 100_000, endUs: 800_000 }],
     expectedEditRevision: revisionBeforeSecond, expectedOutputVersionId: versionBeforeSecond };
   const secondResult = await fill(second, audibleId, secondRequest);
@@ -422,7 +425,7 @@ try {
     const stagesBefore = selectStages();
     const versionsBeforeRetry = versionCount();
     // 重试这次给所有句子都返回了候选：自动结果本可以顶掉人工补镜，人工决定仍要优先。
-    const retryKeepsManualModel = { id: 'fixture-line-match', name: '重试配镜', model: 'fixture-line-match/1',
+    const retryKeepsManualModel = { id: 'fixture-line-match', name: '重试配镜', model: 'fixture-line-match/2',
       async complete(input: { userPrompt: string }) {
         const body = JSON.parse(input.userPrompt) as {
           script: { lines: Array<{ lineIndex: number; text: string }> };
@@ -439,6 +442,7 @@ try {
     };
     const retried = await retryFormulaLineMatching(db, 'p', batchId, plan.planId,
       { requestKey: 'retry-keeps-manual', model: retryKeepsManualModel as never });
+    assert.ok(retried.lines.every(line => line.status === 'matched'), '新版模型应实际为原缺口返回候选，以验证人工取段仍优先');
     assert.equal(retried.queued, true, '重试排了新的选片链');
     const replayed = await retryFormulaLineMatching(db, 'p', batchId, plan.planId,
       { requestKey: 'retry-keeps-manual', model: retryKeepsManualModel as never });

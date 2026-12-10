@@ -88,6 +88,24 @@ function check(plan: VoicePlan, timeline: ReturnType<typeof arrangeFormulaTime>,
   assert.deepEqual(problems, [], problems.join('；'));
 }
 
+// 下一句即使有足够长的原片，也不能提前占用本句最后一帧。
+{
+  const main = file('P1', { out: 1 });
+  const next = file('P2');
+  const materials = [material('P1', [main]), material('P2', [next])];
+  const plan = shotPlan('P1', main, 2);
+  plan.items.push({ kind: 'shot', slotIndex: 1, logicalCode: 'P2', file: next,
+    lineIndexes: [1], dropped: false, substitution: null });
+  const timeline = arrange(plan, materials, narrations([1.04, 2]), [
+    take(0, '第 1 句。', main, { takeIn: 0, takeOut: 1 }),
+    take(1, '第 2 句。', next, { takeIn: 0, takeOut: 8 }),
+  ]);
+  assert.deepEqual(timeline.lineGaps.map(gap => [gap.lineIndex, gap.timelineStartUs, gap.timelineEndUs]),
+    [[0, US, 1_040_000]]);
+  assert.equal(timeline.clips.find(clip => clip.assetId === 'P2')!.timelineStartUs, 1_040_000);
+  check(plan, timeline, materials);
+}
+
 // ① 匹配时段带进排时间：没有动作打点也能从匹配的那一段取，而不是有效片段开头。
 {
   const p1 = file('P1', { in: 0, out: 8 });

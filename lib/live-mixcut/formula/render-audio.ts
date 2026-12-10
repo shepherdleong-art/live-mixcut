@@ -26,6 +26,12 @@ interface RenderTarget {
 }
 function fail(message: string): never { throw new BatchDomainError('conflict', message); }
 
+export function recomputeFormulaAudioPlan(arrangement: Record<string, unknown>, basis: FormulaOutputBasis) {
+  const checked = structuredClone(arrangement);
+  reconcileFormulaOutputAudio(checked, checked.clips as Array<Record<string, unknown>>, undefined, undefined, basis);
+  return readFormulaOutputAudioPlan(checked.audioPlan);
+}
+
 /** Resolve each sound from its saved stage, never from a caller-provided path or a script-wide narration. */
 export async function resolveFormulaRenderAudio(target: RenderTarget, arrangementJson: string, signal: AbortSignal) {
   const { db, projectId, batchId, batchVersionId, planId, outputVersionId } = target;
@@ -66,9 +72,7 @@ export async function resolveFormulaRenderAudio(target: RenderTarget, arrangemen
   if (timeline.status !== 'planned' || selection.status !== 'selected') fail('公式画面与声音尚未排好');
   const videoClips = arrangement.clips as Array<Record<string, unknown>>;
   // Recompute linked sound and completeness, rather than trusting saved issues=[] or productionReady.
-  const checked = structuredClone(arrangement);
-  reconcileFormulaOutputAudio(checked, videoClips, undefined, undefined, basis);
-  const checkedPlan = readFormulaOutputAudioPlan(checked.audioPlan)!;
+  const checkedPlan = recomputeFormulaAudioPlan(arrangement, basis)!;
   if (checkedPlan.issues.length) fail(checkedPlan.issues.map(issue => issue.message).join('；'));
   if (JSON.stringify(checkedPlan.clips) !== JSON.stringify(plan.clips) || checkedPlan.bodyDurationUs !== plan.bodyDurationUs) {
     fail('原声与画面位置或成片长度不一致');
@@ -213,9 +217,7 @@ async function resolveScheduleRenderAudio(target: RenderTarget, arrangement: Rec
   if (saved.narrationStageId && !narration) fail('配音结果缺失');
   const videoClips = arrangement.clips as Array<Record<string, unknown>>;
   // Recompute linked sound and completeness, rather than trusting saved issues=[] or productionReady.
-  const checked = structuredClone(arrangement);
-  reconcileFormulaOutputAudio(checked, videoClips, undefined, undefined, basis);
-  const checkedPlan = readFormulaOutputAudioPlan(checked.audioPlan)!;
+  const checkedPlan = recomputeFormulaAudioPlan(arrangement, basis)!;
   if (checkedPlan.issues.length) fail(checkedPlan.issues.map(issue => issue.message).join('；'));
   if (JSON.stringify(checkedPlan.clips) !== JSON.stringify(plan.clips) || checkedPlan.bodyDurationUs !== plan.bodyDurationUs) {
     fail('原声与画面位置或成片长度不一致');

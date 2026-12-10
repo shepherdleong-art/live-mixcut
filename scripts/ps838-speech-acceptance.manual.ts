@@ -165,4 +165,3 @@ for (const item of spoken) {
 }
 log('evidence .cache/ps838-live-evidence/speech-acceptance.json');
 process.exit(0);
-

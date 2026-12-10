@@ -23,7 +23,7 @@ const { schemaUpgradeRuntimePaths } = await import('../lib/schema-upgrade/runtim
 const { createBatchProduction } = await import('../lib/live-mixcut/versions.ts');
 const { createFormulaImportSession, confirmFormulaImportSession } = await import('../lib/live-mixcut/formula/import-store.ts');
 const { saveFormulaSettings, readFormulaSettings } = await import('../lib/live-mixcut/formula/settings-store.ts');
-const { createFormulaGenerationRequest } = await import('../lib/live-mixcut/formula/generation.ts');
+const { createFormulaGenerationRequest, readFormulaGenerationRequest } = await import('../lib/live-mixcut/formula/generation.ts');
 const { getFormulaCollection } = await import('../lib/live-mixcut/formula/collection-store.ts');
 const { registerManagedCopy } = await import('../lib/live-mixcut/media-catalog.ts');
 const { registerFormulaAssetBinding, setFormulaMaterialDisabled } = await import('../lib/live-mixcut/formula/material-bindings.ts');
@@ -297,7 +297,7 @@ try {
 
   // 五、模型超时/无效返回：所有受影响句子标「匹配未完成」，可以按条重试，迟到的结果不能覆盖新结果。
   const failedBatch = await createBatch('匹配未完成可重试', [
-    { number: '26', platform: '抖音', formula: 'M24 M12', bodyText: '这个皮面纹理很细\n同样的户型更显大' },
+    { number: '26', platform: '抖音', formula: 'M12 M24', bodyText: '这个皮面纹理很细\n同样的户型更显大' },
   ], 1);
   const failedTexture = await addMaterial(failedBatch.batchId, { code: 'M24', file: 'M24_近景_材质-牛皮_抖快.mp4',
     summary: '皮面纹理近景', inUs: 0, outUs: 2_000_000 });
@@ -353,6 +353,17 @@ try {
   await assert.rejects(() => retryFormulaLineMatching(db, 'p', failedBatch.batchId, retried.planId, {
     requestKey: 'retry-late', expectedRevision: 1, model: healthyModel.model,
   }), /更新的结果/);
+
+  // 升级前创建的 V2 请求没有匹配行。首次重试应复用该成片和句位。
+  db.prepare('DELETE FROM live_mixcut_formula_line_matches WHERE planId=?').run(retried.planId);
+  const restored = await retryFormulaLineMatching(db, 'p', failedBatch.batchId, retried.planId, {
+    requestKey: 'retry-historical', expectedRevision: 0, model: healthyModel.model,
+  });
+  assert.equal(restored.revision, 1);
+  assert.deepEqual(restored.slots, retried.slots);
+  assert.equal((await retryFormulaLineMatching(db, 'p', failedBatch.batchId, retried.planId, {
+    requestKey: 'retry-historical', expectedRevision: 0, model: healthyModel.model,
+  })).queued, false);
 
   // 六、同稿、同素材依据、同模型的判断复用：换一个请求标识也不重复调模型。
   const basisBatch = await createBatch('可复用依据甲', [
@@ -425,8 +436,14 @@ try {
     speech: { status: 'pending', text: null, inUs: null, outUs: null } }, need, '抖音', plain).reason), /原声引用/);
   assert.match(String(evaluateFormulaLineCandidate({ ...voice,
     speech: { status: 'transcribed', text: '坐得稳', inUs: 2_200_000, outUs: 2_800_000 } }, need, '抖音', plain).reason), /受保护台词/);
-  assert.equal(evaluateFormulaLineCandidate({ ...voice,
-    speech: { status: 'transcribed', text: '坐得稳', inUs: 100_000, outUs: 1_200_000 } }, need, '抖音', plain).eligible, true);
+  const speech = { status: 'transcribed', text: '坐得稳', inUs: 100_000, outUs: 2_000_000 };
+  assert.deepEqual(evaluateFormulaLineCandidate({ ...voice, speech }, need, '抖音', plain),
+    { eligible: true, reason: null, takeInUs: speech.inUs, takeOutUs: speech.outUs });
+  const clippedVoice = { ...voice, speech: { ...speech, outUs: 2_000_001 } };
+  const truncated = evaluateFormulaLineCandidate(clippedVoice, need, '抖音', plain);
+  assert.equal(truncated.eligible, false);
+  assert.match(String(truncated.reason), /受保护台词/);
+  assert.equal(evaluateFormulaLineCandidate(clippedVoice, need, '抖音', { ...plain, voiceMode: 'narration' }).eligible, true);
 
   // 八、同分次序：本批已用次数少的先，其次优先与上一镜景别/用途不同；合格线不被越过。
   const evaluateCandidate = (code: string, score: number, shotScale: 'wide' | 'other' | null, folders: string[] = []) => ({
@@ -474,6 +491,32 @@ try {
   const lines = formulaScriptMatchLines('第一句\n\n第二句？\n点链接下单');
   assert.deepEqual(lines.map(line => [line.lineIndex, line.paragraph]),
     [[0, 'selling_point'], [1, 'hook'], [2, 'cta']]);
+
+  const backgroundBatch = await createBatch('后台逐稿配镜', [
+    { number: '51', platform: '抖音', formula: 'M24 M24', bodyText: '这块皮面纹理清楚\n这个角度也贴合' },
+  ], 2);
+  await addMaterial(backgroundBatch.batchId, { code: 'M24', file: 'M24_近景_皮面_抖快.mp4',
+    summary: '皮面纹理', inUs: 0, outUs: 2_000_000 });
+  const input = { requestKey: 'background', settingsId: backgroundBatch.settingsId,
+    expectedInputRevision: readFormulaSettings(db, 'p', backgroundBatch.batchId).inputRevision,
+    backgroundMatching: true, rulesVersion: 'formula-generation/2' as const };
+  const [pending, duplicate] = await Promise.all([1, 2].map(() =>
+    createFormulaGenerationRequest(db, 'p', backgroundBatch.batchId, input)));
+  assert.equal(duplicate.id, pending.id);
+  assert.equal(getBatchWorkspace(db, 'p', backgroundBatch.batchId).formulaGeneration?.counts.matching, 2);
+  assert.equal(readFormulaLineMatch(db, pending.outputs[0]!.planId), null);
+  const partial = createModel(body => candidatesFor(body, [
+    { match: '皮面纹理', candidates: [{ code: 'M24', score: 9 }] },
+  ]));
+  await runPendingOnce({ db, workerId: 'background-match', concurrency: 2,
+    executors: [createFormulaStageExecutor(async () => null, async () => partial.model)], log: () => {} });
+  assert.equal(partial.calls(), 2, '同一稿两份只做一次判断，漏答时再尝试一次');
+  const completed = readFormulaGenerationRequest(db, 'p', backgroundBatch.batchId, pending.id);
+  for (const output of completed.outputs) {
+    assert.deepEqual(output.slots.map(slot => slot.logicalCode), ['M24', '']);
+    const match = readFormulaLineMatch(db, output.planId)!;
+    assert.deepEqual(match.document.lines.map(line => line.status), ['matched', 'match_failed']);
+  }
 
   console.log('逐句配镜：先候选后公式、缺口、停用、人工失效、匹配未完成重试与复用通过');
 } finally {

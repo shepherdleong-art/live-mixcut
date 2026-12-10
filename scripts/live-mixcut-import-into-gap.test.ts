@@ -17,6 +17,9 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import ExcelJS from 'exceljs';
 
+const ps838Source = process.env.PS838_GAP_SOURCE;
+const targetLine = ps838Source ? '颈和腰都能靠住。' : '很稳当。';
+const sourceStartUs = ps838Source ? 3_760_000 : 0;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'formula-import-gap-'));
 process.env.LIVE_MIXCUT_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_DATA_ROOT = root;
@@ -30,7 +33,7 @@ try {
   const { schemaUpgradeRuntimePaths } = await import('../lib/schema-upgrade/runtime.ts');
   const { createBatchProduction } = await import('../lib/live-mixcut/versions.ts');
   const { registerManagedCopy, resolveSourceFilePath } = await import('../lib/live-mixcut/media-catalog.ts');
-  const { registerFormulaAssetBinding } = await import('../lib/live-mixcut/formula/material-bindings.ts');
+  const { registerFormulaAssetBinding, setFormulaMaterialDisabled } = await import('../lib/live-mixcut/formula/material-bindings.ts');
   const { createFormulaImportSession, confirmFormulaImportSession } = await import('../lib/live-mixcut/formula/import-store.ts');
   const { saveFormulaSettings } = await import('../lib/live-mixcut/formula/settings-store.ts');
   const { defaultFormulaProductionSettings } = await import('../lib/live-mixcut/formula/production-settings.ts');
@@ -69,12 +72,21 @@ try {
   };
   const assetIds: string[] = [];
   const colors = ['red', 'blue', 'green', 'yellow', 'white'] as const;
-  for (const [index, color] of colors.entries()) assetIds.push(await material(`G${index + 1}`, color));
+  for (const [index, color] of colors.entries()) {
+    if (ps838Source && index === 2) {
+      const file = path.join(root, 'G3_倚靠.mp4');
+      await runFfmpeg(['-ss', '3.76', '-i', ps838Source, '-t', '3.72', '-an', '-vf', 'scale=360:640',
+        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', file]);
+      assetIds.push(await registerManagedCopy(db, 'p', { sourcePath: file }));
+    } else {
+      assetIds.push(await material(`G${index + 1}`, color));
+    }
+  }
 
   const book = new ExcelJS.Workbook();
   book.addWorksheet('脚本').addRows([
     ['序号', '平台', '镜头数', '预估时长(s)', '画面分镜(逻辑镜号组合)', '脚本文案'],
-    [12, '抖音', 3, 6, 'G1 G2 G3', '这里有一个特别的开场动作\n坐得稳。\n很稳当。'],
+    [12, '抖音', 3, 6, 'G1 G2 G3', `这里有一个特别的开场动作\n坐得稳。\n${targetLine}`],
     [34, '抖音', 2, 6, 'G4 G5', '客厅更显大\n很结实。'],
   ]);
   const batchId = createBatchProduction(db, 'p', '从预览导入新原片', undefined, { planningMode: 'formula' });
@@ -83,14 +95,16 @@ try {
     registerFormulaAssetBinding(db, 'p', batchId, { assetId: assetIds[index]!, sourcePath });
   }
   await seedFormulaMaterialAnalysis({ db }, 'p', batchId);
+  if (ps838Source) setFormulaMaterialDisabled(db, 'p', batchId, assetIds[2]!, true);
+  const materialsRevision = ps838Source ? 6 : 5;
   const imported = await createFormulaImportSession(db, 'p', batchId, { kind: 'scripts', filename: 'AI脚本-验收.xlsx',
-    bytes: Buffer.from(await book.xlsx.writeBuffer()), expectedRevision: 5 });
-  confirmFormulaImportSession(db, 'p', batchId, imported.id, { expectedRevision: 5, excludedKeys: [] });
+    bytes: Buffer.from(await book.xlsx.writeBuffer()), expectedRevision: materialsRevision });
+  confirmFormulaImportSession(db, 'p', batchId, imported.id, { expectedRevision: materialsRevision, excludedKeys: [] });
   const production = defaultFormulaProductionSettings();
   production.audio = { mode: 'narration', tts: { providerId: 'vapi-qwen3-tts', voice: 'Cherry', speed: 1 } };
   production.packaging = { mode: 'none', templateIds: [] };
   const settings = await saveFormulaSettings(db, 'p', batchId, {
-    expectedInputRevision: 6, expectedSettingsRevision: 0, scriptsSessionId: imported.id,
+    expectedInputRevision: materialsRevision + 1, expectedSettingsRevision: 0, scriptsSessionId: imported.id,
     settings: { selections: [{ key: '1:2', copies: 1 }, { key: '1:3', copies: 1 }],
       bgm: { mode: 'none', trackIds: [] }, production },
   });
@@ -103,9 +117,11 @@ try {
         materials: Array<{ code: string }>;
       };
       const available = new Set(body.materials.map(item => item.code));
+      if (ps838Source) assert.ok(!available.has('G3'), '已排除的倚靠镜头不能参与配镜');
       const preferred = (text: string): string[] => {
         if (text.includes('开场动作')) return [];
         if (text.includes('坐得稳')) return ['G2'];
+        if (text.includes('颈和腰都能靠住')) return ['G3'];
         if (text.includes('很稳当')) return [];
         if (text.includes('显大')) return ['G4'];
         return ['G5'];
@@ -138,7 +154,7 @@ try {
     }
   };
   const request = await createFormulaGenerationRequest(db, 'p', batchId, {
-    requestKey: 'import-gap', settingsId: settings.saved!.id, expectedInputRevision: 6,
+    requestKey: 'import-gap', settingsId: settings.saved!.id, expectedInputRevision: materialsRevision + 1,
     rulesVersion: 'formula-generation/2', matchModel: gapMatchModel,
   });
   const plan = request.outputs.find(output => output.scriptNumber === '12')!;
@@ -204,9 +220,13 @@ try {
   // 二、坏媒体导入失败：草稿、缺口位置与此前的人工选择都不变，也不写半成品。
   const badMedia = path.join(root, '坏媒体.mp4');
   fs.writeFileSync(badMedia, 'this is not a video container');
-  await assert.rejects(() => importFormulaShotGapMedia(db, 'p', batchId, plan.planId,
-    { sourcePath: badMedia, kind: 'managed', displayName: '坏媒体.mp4' }), /无法读取|损坏|媒体|视频/,
-  '坏媒体要给出可照做的中文原因');
+  for (const kind of ['managed', 'linked'] as const) {
+    await assert.rejects(() => importFormulaShotGapMedia(db, 'p', batchId, plan.planId,
+      { sourcePath: badMedia, kind, displayName: '坏媒体.mp4' }), /无法读取|损坏|媒体|视频/,
+    '坏媒体要给出可照做的中文原因');
+    assert.deepEqual(view().poolAssets.map(asset => asset.assetId), beforeImport.poolAssets.map(asset => asset.assetId),
+      '导入失败不登记项目素材');
+  }
   assert.equal(arrangementJson(plan.planId), beforeArrangement, '导入失败不改当前草稿（arrangement 字节不变）');
   assert.equal(view().shotGaps.length, 1, '导入失败不改变缺口位置');
   assert.equal(view().clips.length, beforeImport.clips.length, '导入失败不写半成品画面');
@@ -217,11 +237,11 @@ try {
   // 批次把预览代理开关设为「跳过」，显式 assetId 仍必须排队（否则 4K/HEVC 预览 503）。
   // PS838 等价夹具：真实 mp4 用合成动态画面（testsrc2），导出后按帧核对画面确实在动。
   setBatchPreviewMode(db, 'p', batchId, 'skipped');
-  const importedFile = path.join(root, 'X9_导入_靠包.mp4');
-  await runFfmpeg(['-f', 'lavfi', '-i', 'testsrc2=s=64x64:r=25:d=4', '-c:v', 'libx264',
+  const importedFile = ps838Source ?? path.join(root, 'X9_导入_靠包.mp4');
+  if (!ps838Source) await runFfmpeg(['-f', 'lavfi', '-i', 'testsrc2=s=64x64:r=25:d=4', '-c:v', 'libx264',
     '-pix_fmt', 'yuv420p', '-y', importedFile]);
   const receipt = await importFormulaShotGapMedia(db, 'p', batchId, plan.planId,
-    { sourcePath: importedFile, kind: 'managed', displayName: 'X9_导入_靠包.mp4' });
+    { sourcePath: importedFile, kind: 'managed', displayName: path.basename(importedFile) });
   assert.equal(receipt.sourceKind, 'managed');
   assert.equal(receipt.previewProxy, 'queued', '新素材按显式 assetId 排预览代理');
   assert.ok(receipt.contentFingerprint);
@@ -255,7 +275,10 @@ try {
   // 五、真的应用到本句：只消费这一处缺口，冻结输入与其他成片保持原样。
   const versionsBefore = versionCount();
   const editRevisionBefore = view().editRevision;
-  const applyResult = await fill(second, receipt.assetId);
+  const sourceEndUs = sourceStartUs + gapLengthUs(second);
+  if (ps838Source) assert.ok(sourceEndUs <= 7_480_000, '所选区间须在 M39 已核对的有效片段内');
+  const selectedRange = { inUs: sourceStartUs, outUs: sourceEndUs };
+  const applyResult = await fill(second, receipt.assetId, selectedRange);
   assert.equal(applyResult.changed, true);
   assert.equal(applyResult.gapCount, 0);
   assert.equal(applyResult.nextGapId, null);
@@ -264,7 +287,7 @@ try {
   assert.equal(after.editRevision, editRevisionBefore + 1);
   const filler = after.clips.find(clip => clip.timelineStartUs === second.timelineStartUs)!;
   assert.equal(filler.assetId, receipt.assetId, '导入的原片放进这一句');
-  assert.deepEqual([filler.sourceStartUs, filler.sourceEndUs], [0, gapLengthUs(second)], '等长放进缺口');
+  assert.deepEqual([filler.sourceStartUs, filler.sourceEndUs], [sourceStartUs, sourceEndUs], '等长放进缺口');
   assert.ok(filler.formulaSourceId, '补镜写入可追溯的核验记录');
   const proofs = proofRow().map(row => JSON.parse(row.proofJson) as { id: string; imported?: { sourceKind: string } });
   assert.equal(proofs.length, 2);
@@ -278,7 +301,7 @@ try {
   assert.deepEqual(frozenBytes(), beforeBytes, '补齐后冻结输入与其他成片的版本仍保持原样');
   assert.equal(checkRows(), 1, '最后一处补齐只排一次执行检查');
   const replay = await fill(second, receipt.assetId,
-    { expectedEditRevision: editRevisionBefore, expectedOutputVersionId: after.outputVersionId! });
+    { ...selectedRange, expectedEditRevision: editRevisionBefore, expectedOutputVersionId: after.outputVersionId! });
   assert.equal(replay.replayed, true);
   assert.equal(checkRows(), 1, '重复请求不重复排执行检查');
   assert.equal(versionCount(), versionsBefore, '补镜不产生重复成片版本');
@@ -331,8 +354,25 @@ try {
   assert.equal(reloadedFiller.assetId, receipt.assetId, '刷新后读回导入的原片');
   assert.equal(reloadedFiller.formulaSourceId, filler.formulaSourceId, '刷新后读回同一条人工取段');
 
-  fs.mkdirSync(path.resolve('outputs/live-mixcut-import-into-gap'), { recursive: true });
-  fs.writeFileSync(path.resolve('outputs/live-mixcut-import-into-gap/summary.json'), JSON.stringify({
+  const evidenceDir = path.resolve('outputs', ps838Source ? 'ps838-import-gap' : 'live-mixcut-import-into-gap');
+  fs.mkdirSync(evidenceDir, { recursive: true });
+  const exportStartSec = introSec + second.timelineStartUs / 1e6;
+  const offsets = [0.08, 0.48, 0.88];
+  if (ps838Source) {
+    fs.copyFileSync(exported, path.join(evidenceDir, 'export.mp4'));
+    for (const offset of offsets) {
+      assert.ok(offset < gapLengthUs(second) / 1e6);
+      for (const [name, file, start] of [['source', importedFile, sourceStartUs / 1e6],
+        ['export', exported, exportStartSec]] as const) {
+        await runFfmpeg(['-ss', String(start + offset), '-i', file, '-frames:v', '1', '-vf', 'scale=-2:480',
+          '-y', path.join(evidenceDir, `${name}-${offset}.jpg`)]);
+      }
+    }
+  }
+  fs.writeFileSync(path.join(evidenceDir, 'summary.json'), JSON.stringify({
+    ...(ps838Source ? { source: path.basename(importedFile), contentFingerprint: receipt.contentFingerprint, targetLine,
+      sourceStartUs, sourceEndUs, exportStartSec, exportEndSec: exportStartSec + gapLengthUs(second) / 1e6,
+      offsets, proxyStatus: proxyRow.status, exportStatus: 'published' } : {}),
     status: 'passed', frozenBatchImport: true, badMediaKeepsDraft: true, offlineKeepsDraft: true,
     explicitProxyQueued: true, noBindingPollution: true, frozenInputUnchanged: true,
     otherOutputUnchanged: true, singleExecutionCheck: true, exportedFrameMoves: true, replayed: true,

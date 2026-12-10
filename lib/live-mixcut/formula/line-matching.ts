@@ -103,6 +103,8 @@ export interface FormulaLineMatchDocument {
   status: 'complete' | 'incomplete';
   /** 命中同输入指纹的旧判断时为 true。 */
   reused: boolean;
+  /** 缓存模型给出的编号和动作依据，复用时仍按当前冻结素材逐份核验。 */
+  judgment?: FormulaLineJudgmentLine[];
   lines: FormulaLineMatch[];
   createdAt: string;
   revision: number;
@@ -215,6 +217,7 @@ export function buildFormulaLineMatchMaterials(snapshot: FormulaGenerationMateri
   platform: ViralPlatform | null): FormulaLineMatchMaterial[] {
   const materials: FormulaLineMatchMaterial[] = [];
   const seen = new Set<string>();
+  const speechCaches = new Map(snapshot.sourceSpeech.map(cache => [cache.id, cache]));
   for (const item of snapshot.view.items) {
     for (const source of item.sources) {
       if (!source.logicalCode) continue;
@@ -230,6 +233,19 @@ export function buildFormulaLineMatchMaterials(snapshot: FormulaGenerationMateri
         : source.speech
           ? { status: source.speech.status, text: source.speech.text, inUs: source.speech.inUs, outUs: source.speech.outUs }
           : null;
+      // 自动原声引用含首尾余量，实际可剪区间向内对齐到整帧。只有精确边界完整
+      // 包含引用、且同份冻结识别的每个字都在整帧内时，才允许取整消耗余量。
+      const exact = boundary?.exactRangeUs;
+      const render = boundary?.renderRangeUs;
+      const cacheId = item.speechReference?.speechCacheId;
+      const cache = cacheId ? speechCaches.get(cacheId) : null;
+      if (speech && speech.inUs !== null && speech.outUs !== null && exact && render
+        && boundary?.route === 'speech_asr' && cache?.contentFingerprint === item.contentFingerprint
+        && cache.words.length && exact.startUs <= speech.inUs && exact.endUs >= speech.outUs
+        && cache.words.every(word => word.startUs >= render.startUs && word.endUs <= render.endUs)) {
+        speech.inUs = Math.max(speech.inUs, render.startUs);
+        speech.outUs = Math.min(speech.outUs, render.endUs);
+      }
       materials.push({
         code: source.logicalCode,
         assetId: item.assetId,
@@ -300,11 +316,11 @@ FormulaLineCandidateVerdict {
     const speech = material.speech;
     if (!speech || speech.status !== 'transcribed' || !speech.text?.trim()
       || speech.inUs === null || speech.outUs === null) return reject('这段口播没有可用的原声引用');
-    // 受保护台词的开头不能在可取片段之前（会漏掉半个词）；尾巴略长时按可取范围收住，
-    // 由后续的声音与时长核验再确认实际播放长度。
-    if (speech.inUs < usableIn || speech.inUs >= usableOut) return reject('受保护台词不在可取区间内');
     const takeIn = speech.inUs;
-    const takeOut = Math.min(usableOut, speech.outUs);
+    const takeOut = speech.outUs;
+    if (!(takeIn >= usableIn && takeOut <= usableOut && takeIn < takeOut)) {
+      return reject('受保护台词未完整落在可取区间内');
+    }
     if (takeOut - takeIn < FORMULA_LINE_ACTION_MIN_US) return reject('可取台词不足一秒');
     return { eligible: true, reason: null, takeInUs: takeIn, takeOutUs: takeOut };
   }
@@ -621,8 +637,9 @@ export function parseFormulaLineMatchingResponse(value: unknown, input: {
     if (!Number.isSafeInteger(item.lineIndex) || (item.lineIndex as number) < 0
       || (item.lineIndex as number) >= input.lines.length) continue;
     const lineIndex = item.lineIndex as number;
+    if (!Array.isArray(item.candidates)) continue;
     const existing = byIndex.get(lineIndex) ?? [];
-    for (const raw of Array.isArray(item.candidates) ? item.candidates.slice(0, MAX_CANDIDATES_PER_LINE) : []) {
+    for (const raw of item.candidates.slice(0, MAX_CANDIDATES_PER_LINE)) {
       const candidate = plainObject(raw);
       if (!candidate || Object.keys(candidate).some(key => !['code', 'score', 'subject', 'detail', 'action', 'moment'].includes(key))) continue;
       const code = typeof candidate.code === 'string' ? candidate.code.trim().toUpperCase() : '';
@@ -640,8 +657,8 @@ export function parseFormulaLineMatchingResponse(value: unknown, input: {
   }
   // 一行都没解析出来说明模型没按约定回答，按格式错误重试。
   if (!byIndex.size) return null;
-  return input.lines.map(line => {
-    const candidates = byIndex.get(line.lineIndex) ?? [];
+  return input.lines.filter(line => byIndex.has(line.lineIndex)).map(line => {
+    const candidates = byIndex.get(line.lineIndex)!;
     return {
       lineIndex: line.lineIndex, text: line.text, paragraph: line.paragraph,
       need: {
@@ -805,13 +822,9 @@ async function judgeScript(input: {
   const modelIdentity = { id: input.model.id, name: input.model.name, model: input.model.model };
   // 同稿、同素材依据、同模型的判断直接复用，重复点击不再调模型。
   const cached = findCachedFormulaLineMatch(input.database, input.projectId, fingerprint);
-  if (cached && cached.document.lines.length === input.lines.length) {
+  if (cached?.document.judgment && cached.document.judgment.length === input.lines.length) {
     return {
-      judgment: cached.document.lines.map(line => ({
-        lineIndex: line.lineIndex, text: line.text, paragraph: line.paragraph, need: line.need,
-        candidates: line.candidates.map(candidate => ({ code: candidate.code, score: candidate.score,
-          subject: line.need.subject, detail: line.need.detail, action: line.need.action, moment: null })),
-      })),
+      judgment: cached.document.judgment,
       fingerprint, modelIdentity, reused: true, failed: false, failureReason: null,
     };
   }
@@ -819,6 +832,7 @@ async function judgeScript(input: {
     platform: input.platform, voiceMode: input.voiceMode, lines: input.lines, materials: input.materials, fixedAssets });
   const codes = new Set(input.materials.map(material => material.code));
   let failureReason: string | null = null;
+  const answered = new Map<number, FormulaLineJudgmentLine>();
   for (let attempt = 1; attempt <= MAX_MATCH_ATTEMPTS; attempt += 1) {
     input.signal?.throwIfAborted();
     let response: unknown;
@@ -832,10 +846,13 @@ async function judgeScript(input: {
     }
     input.signal?.throwIfAborted();
     const judgment = parseFormulaLineMatchingResponse(response, { lines: input.lines, codes });
-    if (judgment) return { judgment, fingerprint, modelIdentity, reused: false, failed: false, failureReason: null };
-    failureReason = '匹配未完成：模型返回的结果格式不正确';
+    for (const line of judgment ?? []) answered.set(line.lineIndex, line);
+    if (answered.size === input.lines.length) return {
+      judgment: [...answered.values()], fingerprint, modelIdentity, reused: false, failed: false, failureReason: null,
+    };
+    failureReason = '匹配未完成：模型未返回这句的有效结果';
   }
-  return { judgment: [], fingerprint, modelIdentity, reused: false, failed: true, failureReason };
+  return { judgment: [...answered.values()], fingerprint, modelIdentity, reused: false, failed: true, failureReason };
 }
 
 /**
@@ -863,33 +880,23 @@ export async function planFormulaGenerationLineMatching(db: Database.Database, p
     const judged = await judgeScript({ database: db, projectId, script, lines, materials, manual,
       platform, voiceMode, model: options.model, signal: options.signal });
     const wantedCopies = copyIndexes ?? Array.from({ length: copies }, (_, index) => index + 1);
-    if (judged.failed) {
-      for (const copyIndex of wantedCopies) {
-        documents.push({
-          structureVersion: FORMULA_LINE_MATCHING_VERSION, promptVersion: FORMULA_LINE_MATCH_PROMPT_VERSION,
-          scriptKey: script.key, scriptNumber: script.scriptNumber, copyIndex,
-          inputFingerprint: judged.fingerprint, modelIdentity: judged.modelIdentity,
-          status: 'incomplete', reused: false, revision: 1, createdAt,
-          lines: lines.map(line => ({
-            lineIndex: line.lineIndex, text: line.text, paragraph: line.paragraph,
-            status: 'match_failed' as const, code: null, assetId: null, score: null, takeInUs: null, takeOutUs: null,
-            source: 'auto' as const, reason: judged.failureReason ?? '匹配未完成，可重试匹配', missing: null,
-            need: { subject: null, detail: null, action: null }, candidates: [],
-          })),
-        });
-      }
-      continue;
-    }
-    const evaluated = evaluateFormulaLines(lines, judged.judgment, materials, { platform, voiceMode,
+    const answered = new Set(judged.judgment.map(line => line.lineIndex));
+    const evaluated = evaluateFormulaLines(lines.filter(line => answered.has(line.lineIndex)), judged.judgment, materials, { platform, voiceMode,
       fixed: manual.fixed, lineCodes: manual.lineCodes });
     for (const copyIndex of wantedCopies) {
+      const matches = resolveFormulaLineMatches({ lines: evaluated, copyIndex, scriptNumber: script.scriptNumber,
+        platform, usage, manual });
+      const byLine = new Map(matches.map(match => [match.lineIndex, match]));
       documents.push({
         structureVersion: FORMULA_LINE_MATCHING_VERSION, promptVersion: FORMULA_LINE_MATCH_PROMPT_VERSION,
         scriptKey: script.key, scriptNumber: script.scriptNumber, copyIndex,
         inputFingerprint: judged.fingerprint, modelIdentity: judged.modelIdentity,
-        status: 'complete', reused: judged.reused, revision: 1, createdAt,
-        lines: resolveFormulaLineMatches({ lines: evaluated, copyIndex, scriptNumber: script.scriptNumber,
-          platform, usage, manual }),
+        status: judged.failed ? 'incomplete' : 'complete', reused: judged.reused, judgment: judged.judgment, revision: 1, createdAt,
+        lines: lines.map(line => byLine.get(line.lineIndex) ?? {
+          ...line, status: 'match_failed', code: null, assetId: null, score: null, takeInUs: null, takeOutUs: null,
+          source: 'auto', reason: judged.failureReason ?? '匹配未完成，可重试匹配', missing: null,
+          need: { subject: null, detail: null, action: null }, candidates: [],
+        }),
       });
     }
   }

@@ -7,7 +7,6 @@ import { formulaShotGapFillRequestKey } from '@/lib/live-mixcut/formula/shot-gap
 import { FINAL_EDIT_FPS } from '@/lib/media-core/render-contract';
 import { TrimEditor } from '@/components/mixcut/TrimEditor';
 import { LutVideoPlayer } from '../LutVideoPlayer';
-import type { ReviewPlayhead } from './review-playhead';
 import styles from './batch-unified-review.module.css';
 
 const FPS = FINAL_EDIT_FPS;
@@ -23,7 +22,7 @@ export interface BatchShotGapFillDockProps {
   batchId: string;
   view: BatchOutputClipEditView;
   gap: FormulaShotGap;
-  playhead: ReviewPlayhead;
+  onPlayFrom: (bodySec: number) => void;
   onApply: (planId: string, edit: Record<string, unknown>) => Promise<boolean>;
   /** 导入成功后刷新成片视图，让新原片出现在素材池；失败不会走到这里。 */
   onAssetImported: (assetIds: string[]) => Promise<void>;
@@ -37,7 +36,7 @@ export interface BatchShotGapFillDockProps {
  * 人声需要的画面长度，取窗等长放进缺口；声音沿用这一句已生成的配音（静音画面），
  * 保留原声的替换由服务端按完整台词核验。
  */
-export default function BatchShotGapFillDock({ projectId, batchId, view, gap, playhead, onApply, onAssetImported, onClose }: BatchShotGapFillDockProps) {
+export default function BatchShotGapFillDock({ projectId, batchId, view, gap, onPlayFrom, onApply, onAssetImported, onClose }: BatchShotGapFillDockProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const available = useMemo(() => view.poolAssets.filter(asset => !asset.excluded), [view.poolAssets]);
@@ -87,25 +86,36 @@ export default function BatchShotGapFillDock({ projectId, batchId, view, gap, pl
     return () => video?.removeEventListener('seeked', onSeeked);
   }, [assetId]);
 
-  /** 从上一镜连播：退到前一镜头起点前 0.5 秒起播，核对跨缺口的声音衔接。 */
+  /** 从前一镜起点连播；首句缺镜时从缺口自身起播。 */
   const playFromPreviousShot = () => {
     const previous = view.clips.filter(clip => clip.timelineEndUs <= gap.timelineStartUs)
       .sort((left, right) => left.timelineEndUs - right.timelineEndUs).at(-1);
-    playhead.seek(Math.max(0, (previous?.timelineStartUs ?? gap.timelineStartUs) / 1e6 - 0.5));
-    document.querySelector<HTMLButtonElement>('[data-toggle-play]')?.click();
+    onPlayFrom((previous?.timelineStartUs ?? gap.timelineStartUs) / 1e6);
   };
 
   /**
    * 导入新原片：走现有浏览器上传（落成项目托管副本）。失败只逐条提示可照做的原因，
    * 当前草稿、缺口位置、素材选择和取窗都不改；成功后刷新成片视图并选中新原片。
    */
-  const importAssets = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const files = event.target.files;
-    if (!files?.length || importing || saving) return;
+  const importAssets = async (files?: FileList | null) => {
+    if (importing || saving || (files && !files.length)) return;
+    const bridge = window.desktopBridge;
+    if (!files && !bridge) { fileInputRef.current?.click(); return; }
     setImporting(true);
     setImportError('');
     setImportNotice('');
     try {
+      if (!files && bridge) {
+        const result = await bridge.chooseMediaFiles({ batchId, planId: view.planId });
+        if (result.failed.length) setImportError(result.failed.map(item => `${item.name}：${item.message}`).join('；'));
+        if (result.assetIds?.length) {
+          await onAssetImported(result.assetIds);
+          setAssetId(result.assetIds[0]);
+          setImportNotice(`已登记 ${result.assetIds.length} 份原片，可预览并应用到本句。`);
+        }
+        return;
+      }
+      if (!files) return;
       const formData = new FormData();
       for (let index = 0; index < files.length; index += 1) formData.append('files', files[index]);
       const response = await fetch(
@@ -123,7 +133,7 @@ export default function BatchShotGapFillDock({ projectId, batchId, view, gap, pl
       if (importedIds.length) {
         await onAssetImported(importedIds);
         setAssetId(importedIds[0]);
-        setImportNotice(`已导入《${files[0].name}》，可直接预览并应用到本句。`);
+        setImportNotice(`已导入 ${importedIds.length} 份原片，可直接预览并应用到本句。`);
       }
     } catch (cause) {
       setImportError(cause instanceof Error ? cause.message : '原片导入失败，请确认文件可正常读取');
@@ -172,7 +182,7 @@ export default function BatchShotGapFillDock({ projectId, batchId, view, gap, pl
         </div>
         <div className="flex items-center gap-2">
           <button type="button" className="btn-secondary h-7 px-2.5 text-xs" data-testid="shot-gap-play-previous"
-            onClick={playFromPreviousShot} title="退到前一镜头起点前 0.5 秒起播，核对前后衔接">
+            onClick={playFromPreviousShot} title="从前一镜头起点播放，核对前后衔接">
             从上一镜连播
           </button>
           <button type="button" className="btn-secondary h-7 px-2.5 text-xs" onClick={onClose}>返回成片 ×</button>
@@ -202,11 +212,11 @@ export default function BatchShotGapFillDock({ projectId, batchId, view, gap, pl
         </label>
         <input ref={fileInputRef} type="file" accept=".mp4,.mov,.avi,.webm,video/*" multiple
           className="hidden" data-testid="shot-gap-import-input"
-          onChange={event => { void importAssets(event); }} />
+          onChange={event => { if (event.target.files?.length) void importAssets(event.target.files); }} />
         <button type="button" className="btn-secondary h-7 px-2.5 text-xs" data-testid="shot-gap-import"
           disabled={importing || saving || !view.editable}
           title="素材库缺所需画面时，导入新原片并立即用于这一句"
-          onClick={() => fileInputRef.current?.click()}>
+          onClick={() => { void importAssets(); }}>
           {importing ? '导入中…' : '导入素材'}
         </button>
         <span className="text-ink-tertiary">

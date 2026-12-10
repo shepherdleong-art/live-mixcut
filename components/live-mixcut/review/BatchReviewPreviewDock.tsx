@@ -17,6 +17,7 @@ import styles from './batch-unified-review.module.css';
 const INTRO_SEC = FINAL_EDIT_INTRO_FRAMES / FINAL_EDIT_FPS;
 
 export interface BatchReviewPreviewDockProps {
+  timelinePlaybackRef: React.RefObject<BatchTimelinePreviewHandle | null>;
   packagingEditable?: boolean;
   coverPreviewRequest?: number;
   sourceSession?: SourceMonitorSession | null;
@@ -36,6 +37,7 @@ export interface BatchReviewPreviewDockProps {
 }
 
 export default function BatchReviewPreviewDock({
+  timelinePlaybackRef,
   packagingEditable = false,
   coverPreviewRequest = 0,
   sourceSession,
@@ -56,7 +58,6 @@ export default function BatchReviewPreviewDock({
   const playheadSec = useSyncExternalStore(playhead.subscribe, playhead.read, playhead.read);
   const { proxyPlayback } = useProxyPlaybackPreference();
   const materialVideoRef = useRef<HTMLVideoElement | null>(null);
-  const timelinePlaybackRef = useRef<BatchTimelinePreviewHandle | null>(null);
   const awaitingProxyResumeRef = useRef(false);
   // 主时间轴使用正文秒，复用播放器使用含封面的成片秒；只在这个边界换算。
   // 封面播放期间正文播放头停在 0，负值只用来保存封面内的播放位置。
@@ -183,7 +184,7 @@ export default function BatchReviewPreviewDock({
     awaitingProxyResumeRef.current = false;
     const timer = window.setTimeout(() => timelinePlaybackRef.current?.togglePlayback(), 250);
     return () => window.clearTimeout(timer);
-  }, [activeProxy?.status]);
+  }, [activeProxy?.status, timelinePlaybackRef]);
 
   async function retryActiveProxy() {
     if (!activePreviewAssetId || !activeProxy || activeProxy.status !== 'failed') return;

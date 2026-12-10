@@ -88,7 +88,21 @@ try {
   const importedIndex = importedOptions.findIndex(text => text.includes('X9_导入_靠包'));
   assert.ok(importedIndex >= 0, `新原片要出现在素材库：${importedOptions.join(' | ')}`);
   assert.equal(importedOptions.length, options.length + 1, '只新增这一份导入的原片');
-  await page.getByTestId('shot-gap-asset').selectOption({ index: importedIndex });
+  const selectedAsset = page.getByTestId('shot-gap-asset');
+  const importedId = await selectedAsset.locator('option').nth(importedIndex).getAttribute('value');
+  await expect(selectedAsset).toHaveValue(importedId);
+  await selectedAsset.selectOption({ index: materialIndex });
+  await page.evaluate(assetId => {
+    window.desktopBridge = { chooseMediaFiles: async context => {
+      window.gapImportContext = context;
+      return { assetIds: [assetId], failed: [] };
+    } };
+  }, importedId);
+  await page.getByTestId('shot-gap-import').click();
+  await expect(page.getByTestId('shot-gap-import-notice')).toContainText('已登记');
+  assert.deepEqual(await page.evaluate(() => window.gapImportContext), { batchId: c.project.batchId, planId });
+  await expect(selectedAsset).toHaveValue(importedId);
+  await page.evaluate(() => { delete window.desktopBridge; });
   report.checks.push('缺口面板「导入素材」成功后新原片进入素材库可选');
 
   const trimSlider = page.getByRole('slider', { name: '移动截取选框' });
@@ -113,6 +127,15 @@ try {
     state.arrangement.shotGaps[0].timelineEndUs - state.arrangement.shotGaps[0].timelineStartUs, '等长放进缺口');
   await expect(page.getByTestId('shot-gap-fill-dock')).toContainText('第 2 句', { timeout: 30_000 });
   report.checks.push('导入原片调入出点后应用到本句；保存后自动聚焦下一处，取段等长入缺口');
+
+  // 前一镜已有人工取段。在补镜面板里起播，确认实际画面推进并跨回第二句占位。
+  const preview = page.getByRole('region', { name: '成片实时预览' });
+  await page.getByTestId('shot-gap-play-previous').click();
+  await expect(preview.locator('[data-toggle-play]')).toHaveText('Ⅱ');
+  await expect.poll(() => preview.locator('video').evaluateAll(videos =>
+    videos.some(video => !video.paused && video.currentTime > 0))).toBe(true);
+  await expect(preview.getByTestId('preview-shot-gap')).toHaveAttribute('data-gap-line-index', '1');
+  await expect(page.getByTestId('shot-gap-fill-dock')).toContainText('第 2 句');
 
   // 补第二处：最后一处清零后返回成片预览，不再有待补镜提示。
   const optionsNow = await page.getByTestId('shot-gap-asset').locator('option').allTextContents();

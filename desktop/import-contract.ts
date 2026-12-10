@@ -13,6 +13,7 @@ export type LinkedImportStatus = 'processing' | 'imported' | 'skipped' | 'failed
 export interface LinkedImportContext {
   /** 当前公式批次；只用于回环接口校验批次归属，不能带文件路径。 */
   batchId?: string;
+  planId?: string;
 }
 
 export interface LinkedImportRequestBody {
@@ -29,6 +30,7 @@ export interface LinkedImportFailure {
 }
 
 export interface LinkedImportResult {
+  assetIds?: string[];
   requestId: string;
   total: number;
   imported: number;
@@ -64,8 +66,13 @@ export function normalizeLinkedImportContext(value: unknown): LinkedImportContex
   if (typeof value !== 'object' || Array.isArray(value)) throw new Error('导入上下文格式不正确');
   const input = value as Record<string, unknown>;
   if ('filePath' in input) throw new Error('导入上下文不能接受 filePath，原片路径只能来自原生选择');
-  const unknownKeys = Object.keys(input).filter(key => key !== 'batchId');
-  if (unknownKeys.length > 0) throw new Error('导入上下文只接受 batchId');
+  const unknownKeys = Object.keys(input).filter(key => key !== 'batchId' && key !== 'planId');
+  if (unknownKeys.length > 0) throw new Error('导入上下文只接受 batchId 和 planId');
+  if (input.planId !== undefined) {
+    const validId = (id: unknown): id is string => typeof id === 'string' && /^[\w-]{1,200}$/.test(id);
+    if (!validId(input.planId) || !validId(input.batchId)) throw new Error('成片导入需要有效的 batchId 和 planId');
+    return { batchId: input.batchId, planId: input.planId };
+  }
   if (input.batchId === undefined) return {};
   if (typeof input.batchId !== 'string' || !input.batchId || input.batchId.length > 200
     || /[\u0000-\u001f\u007f]/.test(input.batchId)) {

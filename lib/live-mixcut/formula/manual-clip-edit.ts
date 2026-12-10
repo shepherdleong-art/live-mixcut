@@ -12,11 +12,11 @@ import { readFormulaMaterialView } from './material-view.ts';
 import { formulaAssetBoundInBatch } from './material-bindings.ts';
 import type { FormulaShotGap } from './shot-gaps.ts';
 import { FINAL_EDIT_FPS } from '../../media-core/render-contract.ts';
+import { mediaDurationBases, pictureRangeViolation, sourceAudioRangeViolation } from '../media-duration-basis.ts';
 import { resolveSourceFilePath } from '../media-catalog.ts';
 import { measureAudioLoudnessCached, type AudioLoudnessFact } from '../audio-loudness.ts';
 
 const FRAME_US = 1_000_000 / FINAL_EDIT_FPS;
-const MIN_GAP_FRAMES = Math.ceil(500_000 * FINAL_EDIT_FPS / 1_000_000);
 const frameToUs = (frame: number): number => Math.round((frame / FINAL_EDIT_FPS) * 1_000_000);
 const seconds = (us: number): string => (Math.max(0, us) / 1_000_000).toFixed(1);
 
@@ -106,7 +106,8 @@ export async function applyFormulaManualClipEdit(db: Database.Database, projectI
   const candidate = await verifyFormulaCandidate(db, projectId, input.assetId, input.media.contentFingerprint,
     listAssetSources(db, input.assetId).map(source => ({ id: source.id, location: source.locationJson })), signal);
   if (!candidate) throw new BatchDomainError('conflict', '新素材无法读取或内容已变化，请重新选择');
-  const [range] = parseFormulaAvailableRanges([{ inUs: input.media.inUs, outUs: input.media.outUs, protected: input.media.protected }], candidate.media.durationUs);
+  const [range] = parseFormulaAvailableRanges([{ inUs: input.media.inUs, outUs: input.media.outUs, protected: input.media.protected }], candidate.media.durationUs,
+    input.type === 'apply_shot_gap' ? 1 : undefined);
   if ([range.inUs, range.outUs].some(us => Math.round(Math.round(us * FINAL_EDIT_FPS / 1_000_000) * 1_000_000 / FINAL_EDIT_FPS) !== us)) {
     throw new BatchDomainError('invalid_input', `人工素材取用区间须落在 ${FINAL_EDIT_FPS}fps 的帧边界上`);
   }
@@ -120,8 +121,8 @@ export async function applyFormulaManualClipEdit(db: Database.Database, projectI
     const gapStartUs = Math.round(Math.round(gap.timelineStartUs * FINAL_EDIT_FPS / 1e6) * 1e6 / FINAL_EDIT_FPS);
     const gapEndUs = Math.round(Math.round(gap.timelineEndUs * FINAL_EDIT_FPS / 1e6) * 1e6 / FINAL_EDIT_FPS);
     const gapFrames = Math.round((gapEndUs - gapStartUs) / FRAME_US);
-    if (gapFrames < MIN_GAP_FRAMES || gapEndUs <= gapStartUs) {
-      throw new BatchDomainError('invalid_input', `这处缺口只有 ${Math.max(0, gapFrames)} 帧，短于补镜最短的 ${MIN_GAP_FRAMES} 帧（0.5 秒），不能放入画面`);
+    if (gapFrames < 1) {
+      throw new BatchDomainError('invalid_input', '这处缺口不足一个完整输出帧');
     }
     const gapLengthUs = frameToUs(gapFrames);
     const selectionLengthUs = outUs - range.inUs;
@@ -136,6 +137,11 @@ export async function applyFormulaManualClipEdit(db: Database.Database, projectI
       }
       outUs = range.inUs + gapLengthUs;
     }
+    const bases = mediaDurationBases(candidate.media);
+    const context = { assetId: input.assetId, range: { inUs: range.inUs, outUs } };
+    const violation = pictureRangeViolation(bases, context)
+      ?? (input.media.sound === 'source' ? sourceAudioRangeViolation(bases, context) : null);
+    if (violation) throw new BatchDomainError('invalid_input', violation);
     const usable = formulaUsableRange(db, projectId, batchId, input.assetId);
     if (usable && (range.inUs < usable.inUs || outUs > usable.outUs)) {
       throw new BatchDomainError('invalid_input', `所选区间 ${seconds(range.inUs)}–${seconds(outUs)} 秒超出这份原片的可用范围 `

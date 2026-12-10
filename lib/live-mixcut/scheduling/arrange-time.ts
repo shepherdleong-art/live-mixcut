@@ -678,7 +678,7 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
       const next = activeItems[index + 1];
       // 只有不足一秒的尾差才让下一镜提前；超过一秒必须插真实补镜，
       // 否则长配音的尾部会被下一镜偷走时长。
-      if (remaining > 0 && remaining < MIN_FILLER_FRAMES && next?.kind === 'shot') {
+      if (!strict && remaining > 0 && remaining < MIN_FILLER_FRAMES && next?.kind === 'shot') {
         const range = usableFrames(next.file);
         if (range.outFrame - range.inFrame >= remaining + lineDurationFrames(next.lineIndexes)) {
           pictureLead = remaining;
@@ -771,7 +771,8 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
   // 有句级缺口时不重整短镜头：缺口是有意留白（这句声音照常播、等人工补镜），
   // 重整会把后面的画面整体前移、把缺口悄悄填掉，检查随后会误报「声音超过最后一段画面」。
   // 缺口补齐由工作台人工决定，补齐后也不会重跑排时间。
-  if (!lineGaps.length) balanceShortShots(clips, clipSources);
+  // 逐句配镜的切点与台词对应，跨句借时长会让下一句的画面提前。
+  if (!usesLineTakes && !lineGaps.length) balanceShortShots(clips, clipSources);
   for (const clip of clips) {
     if (clip.kind === 'vo') continue;
     clip.lineIndexes = [...new Set(sounds.filter(sound => sound.kind === 'narration'

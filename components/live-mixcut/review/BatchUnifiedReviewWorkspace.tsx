@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BatchWorkspaceView } from '@/lib/live-mixcut/batch-workspace';
 import type { BatchReviewTarget } from '@/lib/live-mixcut/review-context';
-import { FINAL_EDIT_FPS } from '@/lib/media-core/render-contract';
+import type { BatchTimelinePreviewHandle } from '../BatchTimelinePreview';
+import { FINAL_EDIT_FPS, FINAL_EDIT_INTRO_FRAMES } from '@/lib/media-core/render-contract';
 import { reviewAudioClips } from './audio-tracks';
 import type { OutputPresetId } from '@/lib/media-core/cover-types';
 import type { BatchOutputClipEditView, BatchOutputPoolAssetView } from '@/lib/live-mixcut/output-arrangement';
@@ -138,6 +139,7 @@ export default function BatchUnifiedReviewWorkspace({
 
   // Playhead and playback
   const [playhead] = useState(createReviewPlayhead);
+  const timelinePlaybackRef = useRef<BatchTimelinePreviewHandle | null>(null);
 
   // Tools & modes
   const [tool, setTool] = useState<TimelineTool>('select');
@@ -440,9 +442,10 @@ export default function BatchUnifiedReviewWorkspace({
 
   // Preview film: the FIRST film in `films` where visible === true
   const previewFilm = useMemo(() => {
+    if (gapFill) return films.find(film => film.planId === gapFill.planId) ?? null;
     if (inspectorTab === 'packaging') return films.find(f => f.planId === selectedPlanId) ?? films.find(f => f.visible) ?? null;
     return films.find((f) => f.visible) ?? null;
-  }, [films, inspectorTab, selectedPlanId]);
+  }, [films, inspectorTab, selectedPlanId, gapFill]);
 
   // Selected film for inspector
   const activeFilm = useMemo(() => {
@@ -755,20 +758,6 @@ export default function BatchUnifiedReviewWorkspace({
       >
         {/* Zone 1: Material Pool Dock (Upper Left) */}
         <div style={{ gridColumn: 1, gridRow: 1 }} className="min-h-0 min-w-0">
-          <BatchReviewPoolDock
-            projectId={projectId}
-            batchId={batchId}
-            selectedPlanId={selectedPlanId}
-            poolAssets={poolAssets}
-            focusedAssetId={focusedAssetId}
-            onSelectFocusedAsset={setFocusedAssetId}
-            onPreviewAsset={previewPoolAsset}
-            onAssetImported={loadAllArrangements}
-          />
-        </div>
-
-        {/* Zone 2: Video Preview Dock (Upper Middle) */}
-        <div style={{ gridColumn: 2, gridRow: 1 }} className="min-h-0 min-w-0">
           {gapFillView && gapFillGap ? (
             <BatchShotGapFillDock
               key={`${gapFillView.outputVersionId}:${gapFillGap.gapId}`}
@@ -776,13 +765,29 @@ export default function BatchUnifiedReviewWorkspace({
               batchId={batchId}
               view={gapFillView}
               gap={gapFillGap}
-              playhead={playhead}
+              onPlayFrom={bodySec => timelinePlaybackRef.current?.playFrom(bodySec + FINAL_EDIT_INTRO_FRAMES / FPS)}
               onApply={handleMediaEdit}
               onAssetImported={async () => { await refreshFilmArrangement(gapFill!.planId); }}
               onClose={() => setGapFill(null)}
             />
           ) : (
+            <BatchReviewPoolDock
+              projectId={projectId}
+              batchId={batchId}
+              selectedPlanId={selectedPlanId}
+              poolAssets={poolAssets}
+              focusedAssetId={focusedAssetId}
+              onSelectFocusedAsset={setFocusedAssetId}
+              onPreviewAsset={previewPoolAsset}
+              onAssetImported={loadAllArrangements}
+            />
+          )}
+        </div>
+
+        {/* Zone 2: Video Preview Dock (Upper Middle) */}
+        <div style={{ gridColumn: 2, gridRow: 1 }} className="min-h-0 min-w-0">
           <BatchReviewPreviewDock
+            timelinePlaybackRef={timelinePlaybackRef}
             projectId={projectId}
             batchId={batchId}
             outputPreset={previewFilm?.arrangement?.outputPreset ?? outputPreset}
@@ -800,7 +805,6 @@ export default function BatchUnifiedReviewWorkspace({
             reviewError={reviewError}
             onRefreshPreview={async () => { if (previewFilm?.planId) await refreshFilmArrangement(previewFilm.planId); }}
           />
-          )}
         </div>
 
         {/* Zone 3: Inspector Dock (Right, spanning rows 1 & 2) */}

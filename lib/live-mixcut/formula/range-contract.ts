@@ -23,15 +23,15 @@ function bounds(input: Record<string, unknown>, durationUs: number): FormulaRang
   return { inUs, outUs };
 }
 
-export function parseFormulaAvailableRanges(value: unknown, durationUs: number): Omit<FormulaAvailableRange, 'id'>[] {
+export function parseFormulaAvailableRanges(value: unknown, durationUs: number,
+  minFrames = timeUsToFrameCeil(500_000, FINAL_EDIT_FPS)): Omit<FormulaAvailableRange, 'id'>[] {
   if (!Array.isArray(value) || value.length > 100) throw new BatchDomainError('invalid_input', '每份原片最多保存 100 个可用区间');
   return value.map((raw, index) => {
     const item = object(raw, ['label', 'inUs', 'outUs', 'protected']);
     const range = bounds(item, durationUs);
     const startFrame = Math.ceil(range.inUs * FINAL_EDIT_FPS / 1_000_000);
     const endFrame = Math.floor(range.outUs * FINAL_EDIT_FPS / 1_000_000);
-    const minFrames = timeUsToFrameCeil(500_000, FINAL_EDIT_FPS);
-    if (endFrame - startFrame < minFrames) throw new BatchDomainError('invalid_input', `可用区间至少需要容纳 ${minFrames} 个完整输出帧（0.5 秒）`);
+    if (endFrame - startFrame < minFrames) throw new BatchDomainError('invalid_input', `可用区间至少需要容纳 ${minFrames} 个完整输出帧`);
     const protectedRange = item.protected == null ? null : bounds(object(item.protected, ['inUs', 'outUs']), durationUs);
     if (protectedRange && (protectedRange.inUs < range.inUs || protectedRange.outUs > range.outUs
       || Math.floor(protectedRange.inUs * FINAL_EDIT_FPS / 1_000_000) < startFrame

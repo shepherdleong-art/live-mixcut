@@ -22,6 +22,7 @@ export type FormulaCandidateVerifier = (assetId: string, contentFingerprint: str
   sources: FormulaCandidateSource[], signal: AbortSignal) => Promise<FormulaVerifiedCandidate | null>;
 
 export interface FormulaSelectionV2Options {
+  document?: FormulaLineMatchDocument;
   verify: FormulaCandidateVerifier;
   onProgress?: (completed: number, total: number) => void;
 }
@@ -59,12 +60,11 @@ export async function selectFormulaOutputV2(db: Database.Database, projectId: st
   const script = request.input.scripts.find(item => item.key === output.scriptKey);
   if (!script) throw new BatchDomainError('conflict', '选片缺少这条脚本的冻结文案');
   ensureFormulaLineMatchTable(db);
-  const stored = readFormulaLineMatch(db, output.planId);
-  if (!stored) {
+  const document = options.document ?? readFormulaLineMatch(db, output.planId)?.document;
+  if (!document) {
     // 没有逐句依据就不能假装选好：整条标成匹配未完成，等按条重试匹配。
     return unmatchedSelection(request, output, '这次生成没有逐句匹配记录，请重试匹配');
   }
-  const document: FormulaLineMatchDocument = stored.document;
   const snapshot = formulaGenerationMaterialSnapshot(request);
   const sources = (assetId: string) => request.input.mediaSources.find(item => item.assetId === assetId)?.sources ?? [];
   const verified = new Map<string, FormulaVerifiedCandidate | null>();
@@ -81,21 +81,17 @@ export async function selectFormulaOutputV2(db: Database.Database, projectId: st
       rangeStatus: 'pending', reason: 'line_gap',
       lineMatch: { lineIndex: line.lineIndex, code: line.code, score: line.score,
         takeInUs: line.takeInUs, takeOutUs: line.takeOutUs, source: line.source } };
-    if (line.status === 'match_failed') {
-      slots.push({ ...slot, reason: 'match_failed',
-        gap: { lineIndex: line.lineIndex, status: 'match_failed', missing: null, reason: line.reason } });
-      gaps.push({ lineIndex: line.lineIndex, text: line.text, status: 'match_failed', missing: null, reason: line.reason });
+    const recordGap = (reason: string, slotReason: 'line_gap' | 'match_failed' | 'unusable') => {
+      const status = line.status === 'match_failed' ? 'match_failed' : 'no_candidate';
+      const gap = { lineIndex: line.lineIndex, status, missing: line.missing, reason } as const;
+      slots.push({ ...slot, reason: slotReason, gap });
+      gaps.push({ ...gap, text: line.text });
       addMissing(missingCodes, line.code ?? '');
-      completed += 1; options.onProgress?.(completed, document.lines.length);
-      continue;
-    }
+      completed += 1;
+      options.onProgress?.(completed, document.lines.length);
+    };
     if (line.status !== 'matched' || !line.assetId) {
-      const reason = line.reason || '没有合格候选';
-      slots.push({ ...slot, reason: 'line_gap',
-        gap: { lineIndex: line.lineIndex, status: 'no_candidate', missing: line.missing, reason } });
-      gaps.push({ lineIndex: line.lineIndex, text: line.text, status: 'no_candidate', missing: line.missing, reason });
-      addMissing(missingCodes, line.code ?? '');
-      completed += 1; options.onProgress?.(completed, document.lines.length);
+      recordGap(line.reason || '没有合格候选', line.status === 'match_failed' ? 'match_failed' : 'line_gap');
       continue;
     }
     const item = snapshot?.view.items.find(candidate => candidate.assetId === line.assetId);
@@ -103,11 +99,7 @@ export async function selectFormulaOutputV2(db: Database.Database, projectId: st
       ?? line.candidates.find(candidate => candidate.assetId === line.assetId)?.contentFingerprint;
     if (!item || !fingerprint) {
       const reason = '匹配选中的素材不在这份冻结资料里';
-      slots.push({ ...slot, reason: 'line_gap',
-        gap: { lineIndex: line.lineIndex, status: 'no_candidate', missing: line.missing, reason } });
-      gaps.push({ lineIndex: line.lineIndex, text: line.text, status: 'no_candidate', missing: line.missing, reason });
-      addMissing(missingCodes, line.code ?? '');
-      completed += 1; options.onProgress?.(completed, document.lines.length);
+      recordGap(reason, 'line_gap');
       continue;
     }
     if (!verified.has(line.assetId)) {
@@ -116,11 +108,7 @@ export async function selectFormulaOutputV2(db: Database.Database, projectId: st
     const candidate = verified.get(line.assetId) ?? null;
     if (!candidate) {
       const reason = `这句选中的原片现在不可用：${line.candidates.find(item => item.assetId === line.assetId)?.sourceName ?? line.assetId}`;
-      slots.push({ ...slot, reason: 'unusable',
-        gap: { lineIndex: line.lineIndex, status: 'no_candidate', missing: line.missing, reason } });
-      gaps.push({ lineIndex: line.lineIndex, text: line.text, status: 'no_candidate', missing: line.missing, reason });
-      addMissing(missingCodes, line.code ?? '');
-      completed += 1; options.onProgress?.(completed, document.lines.length);
+      recordGap(reason, 'unusable');
       continue;
     }
     slots.push({ ...slot, candidate, assetId: candidate.assetId, media: candidate.media,

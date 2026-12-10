@@ -77,6 +77,7 @@ export interface BatchTimelinePreviewClip {
 
 export interface BatchTimelinePreviewHandle {
   togglePlayback: () => void;
+  playFrom: (sec: number) => void;
 }
 
 /** 工作台草稿里的句级缺口：播放器跨过它继续播，画面上显示台词和待补状态。 */
@@ -948,12 +949,9 @@ export default function BatchTimelinePreview({
     if (playheadSec > totalSec) drivePlayhead(totalSec);
   }, [playheadSec, totalSec, drivePlayhead]);
 
-  const togglePlayback = () => {
+  const playFrom = (startAt: number) => {
     if (!active || (sortedClips.length === 0 && sortedGaps.length === 0)) return;
-    if (playing) {
-      stopPlayback();
-      return;
-    }
+    lastStartedClipRef.current = '';
     // 在本次播放意图发生时停止外部试听，不能等延迟的原生 play 事件再抢声音。
     document.querySelectorAll<HTMLMediaElement>('audio,video').forEach(media => {
       if (!playerRootRef.current?.contains(media)) media.pause();
@@ -1003,7 +1001,6 @@ export default function BatchTimelinePreview({
     // resume 与 play 都必须由这次点击同步触发;不要 await resume 后再起播,否则
     // 某些浏览器/Electron 会丢失用户手势授权。音频图会在恢复后继续输出。
     if (context?.state === 'suspended') void context.resume().catch(() => undefined);
-    const startAt = playheadSec >= totalSec ? 0 : playheadSec;
     clockOffsetRef.current = startAt;
     clockStartRef.current = performance.now();
     playingRef.current = true;
@@ -1020,7 +1017,11 @@ export default function BatchTimelinePreview({
     drivePlayhead(clamped);
   };
 
-  useImperativeHandle(playbackRef, () => ({ togglePlayback }));
+  const togglePlayback = () => {
+    if (playing) stopPlayback();
+    else playFrom(playheadSec >= totalSec ? 0 : playheadSec);
+  };
+  useImperativeHandle(playbackRef, () => ({ togglePlayback, playFrom }));
 
   useEffect(() => {
     const sync = () => setIsFullscreen(document.fullscreenElement === fullscreenRef.current);

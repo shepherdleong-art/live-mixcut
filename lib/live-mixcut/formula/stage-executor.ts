@@ -1,7 +1,9 @@
 import type { BatchTaskExecutor } from '../executors.ts';
 import { BatchDomainError } from '../errors.ts';
-import { readFormulaGenerationRequest, type FormulaGenerationRequest } from './generation.ts';
-import type { FormulaStage } from './selection-store.ts';
+import { matchingScripts, readFormulaGenerationRequest, type FormulaGenerationRequest } from './generation.ts';
+import { queueFormulaSelection, type FormulaStage } from './selection-store.ts';
+import { planFormulaGenerationLineMatching, resolveFormulaLineMatchingModel } from './line-matching.ts';
+import { formulaLineMatchUsage, insertFormulaLineMatch, readFormulaLineMatch } from './line-match-store.ts';
 import { recheckSelectionFiles, selectFormulaOutput } from './selection.ts';
 import { resolveFormulaJudgmentFallbackModel, resolveFormulaReplacementModel } from './replacements.ts';
 import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
@@ -53,7 +55,7 @@ import { readFrozenFormulaManualAudio } from './manual-audio-mapping.ts';
 /** 模型是外部服务边界；生产与隔离验收均使用同一个任务执行和提交流程。 */
 export function createFormulaStageExecutor(resolveModel: (request: FormulaGenerationRequest, projectId: string,
   purpose?: 'replacement' | 'audio_mapping' | 'judgment') => Promise<TextJsonModel | null>
-  = resolveFormulaReplacementModel): BatchTaskExecutor {
+  = resolveFormulaReplacementModel, resolveMatchingModel = resolveFormulaLineMatchingModel): BatchTaskExecutor {
   return {
     workTypes: ['formula_stage'],
     async execute({ db, claim, signal, reportProgress }) {
@@ -431,8 +433,23 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
         return { resultJson: result };
       } };
     if (isFormulaRulesV2(request.rulesVersion)) {
-      // 新规矩的选片：按轮换取文件、核验实际文件；缺号不停。
+      // 同稿第一份的持久任务负责配镜。其余份次等这一次判断提交后再排选片。
+      const batchId = claim.task.batchId;
+      const projectId = claim.task.projectId;
+      const shouldMatch = request.input.backgroundMatching && !readFormulaLineMatch(db, output.planId);
+      const matchScript = request.input.scripts.find(script => script.key === output.scriptKey);
+      const snapshot = formulaGenerationMaterialSnapshot(request);
+      if (shouldMatch && (!matchScript || !snapshot)) throw new BatchDomainError('conflict', '首次配镜缺少冻结的文案或素材依据');
+      if (shouldMatch) reportProgress({ phase: 'formula_line_matching', description: '正在逐句匹配画面', percent: null });
+      const documents = shouldMatch ? await planFormulaGenerationLineMatching(db, projectId, {
+        scripts: matchingScripts(db, projectId, batchId, request.input, [matchScript!]),
+        settings: request.input.settings, selectionRules: request.input.selectionRules, materialSnapshot: snapshot!,
+      }, {
+        model: await resolveMatchingModel({ sessions: request.input.sessions, materialNotes: request.input.materialNotes, refId: request.id }),
+        usage: formulaLineMatchUsage(db, request.id, output.planId), signal,
+      }) : [];
       const result = await selectFormulaOutputV2(db, claim.task.projectId, request, output, signal, {
+        document: documents.find(document => document.copyIndex === output.copyIndex),
         verify: (assetId, contentFingerprint, sources, verifySignal) =>
           verifyFormulaCandidateCached(db, claim.task.projectId, assetId, contentFingerprint, sources, verifySignal),
         onProgress: (completed, total) => reportProgress({ phase: 'formula_select', description: '按公式编号核验并选择素材',
@@ -440,6 +457,16 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
       });
       signal.throwIfAborted();
       return { commit() {
+        const siblings = new Set<string>();
+        for (const document of documents) {
+          const copy = request.outputs.find(item => item.scriptKey === output.scriptKey && item.copyIndex === document.copyIndex)!;
+          insertFormulaLineMatch(db, { planId: copy.planId, projectId, batchId, requestId: request.id,
+            scriptKey: output.scriptKey, inputFingerprint: document.inputFingerprint,
+            modelIdentityJson: document.modelIdentity ? JSON.stringify(document.modelIdentity) : null, document });
+          if (copy.planId !== output.planId) siblings.add(copy.planId);
+          copy.slots = copy.slots.map(slot => ({ ...slot, logicalCode: document.lines[slot.clipId]?.code ?? '' }));
+        }
+        if (siblings.size) queueFormulaSelection(db, projectId, batchId, request.id, siblings);
         for (const slot of result.slots) if (slot.candidate) recheckFormulaCandidateCached(db, claim.task.projectId, slot.candidate);
         db.prepare('INSERT INTO live_mixcut_stage_results (stageId,resultJson,createdAt) VALUES (?,?,?)')
           .run(stage.id, JSON.stringify(result), new Date().toISOString());

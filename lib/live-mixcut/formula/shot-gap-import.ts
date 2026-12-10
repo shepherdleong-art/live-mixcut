@@ -12,8 +12,7 @@
 import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { BatchDomainError } from '../errors.ts';
-import { probeVideoMedia } from '../../ffmpeg.ts';
-import { registerLinkedFile, registerManagedCopy, saveLinkedFileMedia } from '../media-catalog.ts';
+import { registerLinkedFile, registerManagedCopy } from '../media-catalog.ts';
 import { enqueueExplicitPreviewProxies } from '../preview-proxy/queue.ts';
 import { assertFormulaBatch } from './collection-store.ts';
 
@@ -118,14 +117,7 @@ export async function importFormulaShotGapMedia(
   try {
     if (input.kind === 'linked') {
       const absolutePath = path.resolve(input.sourcePath);
-      assetId = await registerLinkedFile(db, projectId, absolutePath, displayName);
-      // 原路径登记只保存文件身份；补一次媒体信息，素材池才能显示可用范围和时长。
-      const media = await probeVideoMedia(absolutePath, { signal });
-      signal.throwIfAborted();
-      if (media.errorMessage || !Number.isSafeInteger(media.durationUs) || media.durationUs <= 0) {
-        throw new Error('无法读取视频容器或媒体信息');
-      }
-      saveLinkedFileMedia(db, assetId, media);
+      assetId = await registerLinkedFile(db, projectId, absolutePath, displayName, { inspectMedia: true, signal });
     } else {
       assetId = await registerManagedCopy(db, projectId, {
         sourcePath: input.sourcePath,

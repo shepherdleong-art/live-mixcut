@@ -16,6 +16,8 @@ Execution: resolved
 
 ## Comments
 
+- PR #15 验收使用桌面工作台原 PS838 批次的 SQLite 在线备份、已生成配音及原配乐。在隔离副本对脚本 4 和 8 的原执行检查任务点击等价的重试入口，两条由「公式原片时长与排时间不一致」转为成功。脚本 6 的当前编辑版保留截断台词提示，同时定位到 IMG_1021.MP4 的画面越界（所选 1.000–4.120 秒，画面 4.080 秒，音轨 4.616 秒）。前后三次检查之外的所有阶段结果摘要一致。
+
 - 2026-12-10 计时基准：新增 `lib/live-mixcut/media-duration-basis.ts`，把口径拆成画面（视频流时长，按输出帧率向内对齐整帧）、音轨（第一条音轨时长）和容器时长；`VideoMediaProbe` 补 `videoDurationUs` / `audioDurationUs`（`lib/ffmpeg.ts` 的 ffprobe 读流时长，读不到或走 ffmpeg 回退时明确回退容器时长，不当成读到了视频流）。`durationUs` 保留为容器时长，旧调用方不受影响。
 - 2026-12-10 校验改用同一基准：`formula/render-audio.ts`、`formula/output-audio.ts`、`batch-renderer.ts`、`formula/schedule-output.ts` 的画面出点对视频流、原声出点对音轨；冻结时长比较改为跨口径匹配（`matchesFrozenDuration`），不再拿容器时长和冻结的视频流时长做相等比较而误报「原片时长与排时间不一致」。
 - 2026-12-10 提示可定位：画面越界与原声越界分别写素材编号或文件名、所选入出点、实际可用范围（画面长度/音轨长度分开）、脚本预估时长（仅说明，不参与判定）以及处理入口（重试核验 / 换镜 / 恢复原声）。脚本预估时长不参与任何原片长度判定。
