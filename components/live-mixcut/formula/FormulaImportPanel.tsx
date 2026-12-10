@@ -297,7 +297,7 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
   </>;
   return (
     <section hidden={step === 2} className={step === 2 ? 'hidden' : step === 0 ? 'flex min-h-0 flex-1 flex-col overflow-hidden'
-      : 'flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-4 md:overflow-hidden'} aria-label="实拍公式混剪输入">
+      : 'flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4'} aria-label="实拍公式混剪输入">
       {step === 1 && progress}
       {step === 1 && readOnly && <div className="card flex flex-wrap items-center justify-between gap-3 p-4">
         <p className="text-sm text-ink-secondary">这次制作的输入已锁定。点「修改输入」可调整素材、脚本、音色和包装；旧成片与导出包会保留。</p>
@@ -320,6 +320,7 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
         <FormulaVideoImportPanel stepActive={step === 0} projectId={projectId} batchId={batchId} inputRevision={inputs.revision} readOnly={readOnly} onChanged={load}
           onEnterScripts={onEnterScripts}
           aiModelId={aiModelId} onModelLock={setModelLock} notice={workspaceNotice}
+          inputEditing={inputs.editing} onReviseInput={beginInputRevision} revising={busy}
           openAssetRequest={pendingReturn ? { assetId: pendingReturn.assetId, nonce: 1 } : null}
           aiControls={<AiModelBar choice={aiModel} locked={aiLocked} />} />
         ) : <div className="m-4 text-sm text-ink-secondary">正在读取素材资料…</div>}
@@ -455,7 +456,9 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
           </button>
         </div>
       </div>}
-      <div hidden={step !== 1 || scriptTab !== 'settings'} className={step === 1 && scriptTab === 'settings' ? 'min-h-0 flex-1 space-y-4 overflow-y-auto pb-4' : 'hidden'}>
+      {/* 第二步是唯一滚动容器：进度卡片有高度上限，设置区按自然高度排。
+          之前 md 以上用 overflow-hidden，卡片一展开就把下面的页签和设置压成 0 高且无处可滚。 */}
+      <div hidden={step !== 1 || scriptTab !== 'settings'} className={step === 1 && scriptTab === 'settings' ? 'space-y-4 pb-4' : 'hidden'}>
       {settingsNonce > 0 && inputs && <FormulaGenerationSettings projectId={projectId} batchId={batchId} inputRevision={inputs.revision}
         selectionRevision={settingsNonce}
         viralDraft={scriptSource === 'viral' ? viralDraft : null}

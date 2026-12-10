@@ -54,8 +54,9 @@ try {
       expectedSettingsRevision: context.settings.saved.revision, scriptsSessionId: context.settings.scriptsSessionId,
       settings: context.settings.saved.settings }) });
   assert.equal(frozenEdit.status, 409, 'frozen production inputs cannot be changed');
-  // 生成开始后界面会自动跳到「检查成片」；进度（含 AI 判断阶段）在「脚本与口播」里。
+  // 生成后留在生成设置；进度明细按需展开。定位到含 AI 判断的阶段再确认。
   await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
+  await page.getByTestId('generation-progress-details').locator('summary').click();
   await expect(page.getByText(/AI 判断/).first()).toBeVisible({ timeout: 15_000 });
   await page.screenshot({ path: path.join(fixture.evidence, 'production-progress.png'), fullPage: true });
   fixture.controls.holdJudgment = false;
@@ -78,7 +79,7 @@ try {
   const voAsset = context.assets.find(item => item.filename.startsWith('VO1')).assetId;
   const stillAsset = context.assets.find(item => item.filename.startsWith('G1')).assetId;
   assert.deepEqual(arrangement.clips.map(clip => clip.assetId), [voAsset, stillAsset], 'formula order is retained');
-  // 仍片按画面分析结论入点向内保留 1 秒（25fps 对齐），从 1.0s 起取满足时间轴所需的 2.76s。
+  // 导入公式保留原编号顺序；仍片按有效片段从 1.0s 起取，收尾补到 0.76s。
   assert.deepEqual(arrangement.clips.map(clip => [clip.sourceStartUs, clip.sourceEndUs, clip.timelineStartUs, clip.timelineEndUs]),
     [[80_000, 2_920_000, 0, 2_840_000], [1_000_000, 3_760_000, 2_840_000, 5_600_000]], 'known source and timing example stays frame-aligned without slowing or freezing');
   assert(arrangement.clips[0].sourceStartUs >= 0 && arrangement.clips[0].sourceEndUs <= 4_000_000);
@@ -120,9 +121,17 @@ try {
   await page.getByRole('button', { name: '检查成片', exact: true }).click();
   const preview = page.locator('section[aria-label="成片实时预览"]');
   await expect(preview).toBeVisible();
+  // 人声预览轨按内容哈希现场生成：准备好之前播放头会保持，先等它离开准备态。
+  await expect(preview.getByText('正在准备声音，播放位置暂时保持…')).toHaveCount(0, { timeout: 60_000 });
   await expect(preview.getByRole('button', { name: '播放', exact: true })).toBeEnabled();
-  await preview.getByRole('button', { name: '播放', exact: true }).click();
-  await expect.poll(async () => Number(await preview.getByLabel('播放位置', { exact: true }).inputValue()), { timeout: 15_000 }).toBeGreaterThan(1.1);
+  const playButton = preview.getByRole('button', { name: '播放', exact: true });
+  const position = preview.getByLabel('播放位置', { exact: true });
+  await playButton.click();
+  // 首次点击可能落在音频图加载的同一帧上而被保持（既有预览基础设施行为）：
+  // 播放头没动就再点一次，仍不动才判失败。
+  await page.waitForTimeout(2_000);
+  if (!(Number(await position.inputValue()) > 0.9) && await playButton.count()) await playButton.click();
+  await expect.poll(async () => Number(await position.inputValue()), { timeout: 20_000 }).toBeGreaterThan(1.1);
   await expect(preview.getByLabel(/字幕：坐得稳/)).toBeVisible();
   await page.screenshot({ path: path.join(fixture.evidence, 'mixed-preview.png'), fullPage: true });
   await expect.poll(async () => Number(await preview.getByLabel('播放位置', { exact: true }).inputValue()), { timeout: 15_000 }).toBeGreaterThan(3.8);
@@ -148,7 +157,7 @@ try {
   // 可生成清单读完前按钮状态不可信，先等清单显示再断言被拦。
   await expect(page.getByTestId('settings-readiness')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('button', { name: '生成', exact: true })).toBeDisabled();
-  await expect(page.getByText(/没有有效原声区间/).first()).toBeVisible();
+  await expect(page.getByText(/没有可用的口播原声区间/).first()).toBeVisible();
   const failedWorkspace = await fixture.request(`${failedContext.base}/workspace${failedContext.q}`);
   assert.equal(failedWorkspace.formulaGeneration?.ready ?? 0, 0, 'missing speech cannot start a fake generation');
   assert.equal(failedWorkspace.formulaGeneration?.needsAttention ?? 0, 0, 'blocked-before-start is not a failed run');

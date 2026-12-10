@@ -161,6 +161,25 @@ try {
     },
   };
   const executor = createFormulaStageExecutor(async () => model);
+  // 新规矩：一次生成先逐句配镜。这里注入假模型，按句首选 M1/P1/P3（P2 没有素材），
+  // 首选编号在这个平台的素材里不可用时回落，模拟真实配镜的候选范围。
+  const lineMatchModel = {
+    id: 'fixture-line-match', name: '测试逐句配镜', model: 'fixture-line-match/1',
+    async complete(input: { userPrompt: string }) {
+      const body = JSON.parse(input.userPrompt) as {
+        script: { lines: Array<{ lineIndex: number }> };
+        materials: Array<{ code: string }>;
+      };
+      const available = new Set(body.materials.map(item => item.code));
+      const preferred = body.script.lines.length >= 3 ? ['M1', 'P1', 'P3'] : ['M1', 'P1'];
+      const fallback = [...available][0] ?? null;
+      return { lines: body.script.lines.map(line => {
+        const wanted = preferred[line.lineIndex];
+        const code = wanted && available.has(wanted) ? wanted : fallback;
+        return { lineIndex: line.lineIndex, candidates: code ? [{ code, score: 9 }] : [] };
+      }) };
+    },
+  };
 
   // ---- 原声＋配音：M1 明确类型、计划台词／实际原声、同号轮换、缺号替代和人工范围 ----
   const mixedBatch = createBatchProduction(db, 'p', '统一资料生成', undefined, { planningMode: 'formula' });
@@ -258,6 +277,7 @@ try {
   const request1 = await createFormulaGenerationRequest(db, 'p', mixedBatch, {
     requestKey: 'snapshot-old', settingsId: settings.saved!.id,
     expectedInputRevision: readFormulaMaterialView(db, 'p', mixedBatch).revision, rulesVersion: 'formula-generation/2',
+    matchModel: lineMatchModel,
   });
   const snapshot1 = formulaGenerationMaterialSnapshot(request1);
   assert(snapshot1);
@@ -311,14 +331,15 @@ try {
   const p1Candidates = [p1a, p1b].sort((left, right) => left.localeCompare(right));
   assert.equal(oldSelection.slots.find(slot => slot.logicalCode === 'P1')?.assetId, p1Candidates[0],
     '同号多个文件仍按旧公式轮换顺序选第一份');
-  assert.equal(oldSelection.slots.find(slot => slot.logicalCode === 'P2')?.candidate, null, '缺号明确保留');
+  assert.equal(oldSelection.slots.length, 3, '新规矩按句出槽位，不再沿用导入公式的四段');
+  assert.equal(oldSelection.slots.some(slot => slot.logicalCode === 'P2'), false, '模型不得编出没有素材的编号');
   const oldVoice = readFormulaVoiceResult(db, oldSelectStage)!;
   assert.equal(oldVoice.plan.lines[0].fate?.type, 'source');
   const sourceFate = oldVoice.plan.lines[0].fate;
   if (sourceFate?.type !== 'source') throw new Error('planned source line was not bound');
   assert.equal(sourceFate.basis, 'planned');
-  assert.equal(oldVoice.plan.items.some(item => item.kind === 'shot' && item.substitution?.replacedCode === 'P2'), true,
-    '缺号由同类的可用镜头替代');
+  assert.equal(oldVoice.plan.items.some(item => item.kind === 'shot' && item.substitution), false,
+    '每句都配到合格画面时不产生替代镜头');
   const oldJudgment = readFormulaJudgmentStage(db, (db.prepare(`SELECT id FROM live_mixcut_formula_judgment_stages
     WHERE selectionStageId=?`).get(oldSelectStage) as { id: string }).id);
   assert.equal(oldJudgment.input.judgment.materials.some(item => item.logicalCode === 'P4'), false,
@@ -333,7 +354,7 @@ try {
   assert.equal(p3Materials.length, 1);
   assert.deepEqual(p3Materials[0].platforms, ['抖音'], '定声音和排时间使用被选中来源的平台限制');
   assert.equal(p3Materials[0].files[0]?.fileName.includes('_抖音_'), true);
-  assert.deepEqual(oldVoiceStage.input.script.codes, ['M1', 'P2', 'P1', 'P3'], '外来脚本表的编号公式顺序不变');
+  assert.deepEqual(oldVoiceStage.input.script.codes, ['M1', 'P1', 'P3'], '定声音用逐句匹配后的编号公式');
   const frozenEndingMaterial = oldVoiceStage.input.materials.find(item => item.logicalCode === endingBinding.logicalCode);
   assert.deepEqual(frozenEndingMaterial?.folders, ['atmosphere_ending'], '排时间材料读取冻结快照里的用途');
   const oldSchedule = readFormulaScheduleResult(db, oldSelectStage)!;
@@ -348,7 +369,7 @@ try {
   assert.equal(oldSound.text, '坐得稳', '实际播放和字幕使用清洗后的实际原声');
   assert(oldSchedule.timeline.words.some(word => word.text === '坐得稳'));
   const oldEndingClips = oldSchedule.timeline.clips.filter(clip => clip.kind === 'filler' && clip.fillerCause === 'ending');
-  assert.ok(oldEndingClips.some(clip => clip.assetId === endingAsset), '旧请求按冻结时的结尾用途选结尾镜头');
+  assert.equal(oldEndingClips.length, 0, '逐句都配到画面时不再补公式外的结尾镜头');
   assert.equal(oldVoice.plan.lines[0].fate?.logicalCode, 'M1', '冻结前 M1 明确类型不被前缀误判');
   assert.equal(JSON.stringify(formulaGenerationMaterialSnapshot(readFormulaGenerationRequest(db, 'p', mixedBatch, request1.id))),
     frozenBeforeEdits, '旧请求快照不被冻结后的资料修改覆盖');
@@ -357,6 +378,7 @@ try {
   const request2 = await createFormulaGenerationRequest(db, 'p', mixedBatch, {
     requestKey: 'snapshot-new', settingsId: settings.saved!.id,
     expectedInputRevision: readFormulaMaterialView(db, 'p', mixedBatch).revision, rulesVersion: 'formula-generation/2',
+    matchModel: lineMatchModel,
   });
   const snapshot2 = formulaGenerationMaterialSnapshot(request2)!;
   const newM1 = snapshot2.view.items.find(item => item.assetId === m1Asset)!;
@@ -410,6 +432,7 @@ try {
   const narrationRequest = await createFormulaGenerationRequest(db, 'p', narrationBatch, {
     requestKey: 'narration-picture', settingsId: narrationSettings.saved!.id,
     expectedInputRevision: readFormulaMaterialView(db, 'p', narrationBatch).revision, rulesVersion: 'formula-generation/2',
+    matchModel: lineMatchModel,
   });
   const narrationSnapshot = formulaGenerationMaterialSnapshot(narrationRequest)!;
   assert.equal(narrationSnapshot.view.items.find(item => item.assetId === silentVoice)?.speechReference, null,

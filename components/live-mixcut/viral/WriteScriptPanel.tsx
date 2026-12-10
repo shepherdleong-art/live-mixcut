@@ -188,7 +188,7 @@ export default function WriteScriptPanel({ projectId, batchId, readOnly, materia
   async function disableMaterial(assetId: string, fileName: string) {
     setMessage('');
     if (await materialUsage.setDisabled(assetId, true)) {
-      setMessage(`已在本批次停用 ${fileName}。可在「准备素材」恢复使用。`);
+      setMessage(`已将 ${fileName} 标为废片，可在「准备素材」的废片清单恢复使用。`);
     }
   }
 
@@ -244,7 +244,7 @@ export default function WriteScriptPanel({ projectId, batchId, readOnly, materia
       {(overview.readiness.materialCount === 0 || overview.readiness.materialGaps.length > 0) &&
         <button type="button" className="btn-secondary mt-2" onClick={onOpenMaterials}>去准备素材</button>}
       {overview.readiness.materialGaps.length > 0 && <>
-        <p className="mt-1 text-ink-secondary">可回到「准备素材」补分析，或停用下列素材。本批次将使用其余素材，原片保留。</p>
+        <p className="mt-1 text-ink-secondary">可回到「准备素材」补分析，或把下列素材标为废片。本批次将使用其余素材，原片保留。</p>
         <ul className="mt-1 max-h-52 divide-y divide-hairline overflow-y-auto">
           {overview.readiness.materialGaps.map(item => <li key={item.assetId} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
             <div className="min-w-0 break-all">
@@ -253,10 +253,10 @@ export default function WriteScriptPanel({ projectId, batchId, readOnly, materia
               {materialUsage.error?.assetId === item.assetId && <p className="text-xs text-fail">{materialUsage.error.message}</p>}
             </div>
             <button type="button" className="btn-secondary text-xs"
-              title={`在本批次停用 ${item.fileName}`}
+              title={`本批次不再取用这段原片：${item.fileName}`}
               disabled={readOnly || busy || running || materialUsage.savingAssetId !== null}
               onClick={() => void disableMaterial(item.assetId, item.fileName)}>
-              {materialUsage.savingAssetId === item.assetId ? '保存中…' : '停用此素材'}
+              {materialUsage.savingAssetId === item.assetId ? '保存中…' : '标为废片'}
             </button>
           </li>)}
         </ul>

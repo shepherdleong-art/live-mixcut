@@ -19,6 +19,8 @@ export interface FormulaOutputAudioSource {
   mediaId: string; kind: 'source' | 'narration'; slotId?: string; assetId?: string;
   manualMediaId?: string;
   timingSource?: 'manual'; externalNarrationId?: string;
+  /** 素材编号与文件名；越界提示据此定位到具体素材。 */
+  logicalCode?: string | null; fileName?: string | null;
   requiredRanges?: Array<{ inUs: number; outUs: number }>;
   contentFingerprint: string; sourceDurationUs: number; verifiedInUs: number; verifiedOutUs: number;
   words: Array<{ id: string; text: string; sourceInUs: number; sourceOutUs: number }>;
@@ -27,8 +29,11 @@ export interface FormulaOutputAudioSource {
 }
 export interface FormulaOutputBasis {
   version: 1; selectionStageId: string; timelineStageId: string; audioSources: FormulaOutputAudioSource[];
-  videoSources?: Array<{ mediaId: string; assetId: string; contentFingerprint: string }>;
+  videoSources?: Array<{ mediaId: string; assetId: string; contentFingerprint: string;
+    logicalCode?: string | null; fileName?: string | null }>;
   replacedNarration?: Array<{ clipId: string; mediaId: string; inUs: number; outUs: number }>;
+  /** 脚本里写的预估时长：只在时长提示里说明，不参与原片越界判断。 */
+  estimatedDurationUs?: number;
 }
 
 function fail(message: string): never { throw new BatchDomainError('conflict', message); }
@@ -47,6 +52,16 @@ function text(value: unknown): string {
 function kind(value: unknown): 'source' | 'narration' {
   if (value !== 'source' && value !== 'narration') fail('不支持这类公式声音');
   return value;
+}
+
+const seconds = (us: number): string => (Math.max(0, us) / 1_000_000).toFixed(3);
+
+/** 素材编号优先，其次文件名；越界提示必须能定位到具体原片。 */
+function sourceLabel(logicalCode: unknown, fileName: unknown, mediaId: string): string {
+  const code = typeof logicalCode === 'string' && logicalCode.trim() ? logicalCode.trim() : '';
+  const name = typeof fileName === 'string' && fileName.trim() ? fileName.trim() : '';
+  if (code && name && code !== name) return `${code}（${name}）`;
+  return code || name || mediaId;
 }
 
 function loudnessFact(value: unknown): AudioLoudnessFact {
@@ -73,7 +88,11 @@ export function readFormulaOutputBasis(value: unknown): FormulaOutputBasis | und
     const type = kind(item.kind);
     const sourceDurationUs = integer(item.sourceDurationUs);
     const verifiedInUs = integer(item.verifiedInUs), verifiedOutUs = integer(item.verifiedOutUs);
-    if (verifiedInUs >= verifiedOutUs || verifiedOutUs > sourceDurationUs || !Array.isArray(item.words)) fail('公式声音核验区间无效');
+    if (verifiedInUs >= verifiedOutUs || verifiedOutUs > sourceDurationUs || !Array.isArray(item.words)) {
+      fail(`${type === 'source' ? '原声' : '配音'}区间与保存的来源不一致：素材 `
+        + `${sourceLabel(item.logicalCode, item.fileName, mediaId)} 所选 ${seconds(verifiedInUs)}–${seconds(verifiedOutUs)} 秒，`
+        + `可用 ${seconds(sourceDurationUs)} 秒；请重试核验、换镜或恢复原声。`);
+    }
     let previous = verifiedInUs;
     const words = item.words.map(entry => {
       const word = record(entry);
@@ -85,14 +104,21 @@ export function readFormulaOutputBasis(value: unknown): FormulaOutputBasis | und
     return { mediaId, kind: type, contentFingerprint: text(item.contentFingerprint), sourceDurationUs, verifiedInUs, verifiedOutUs, words,
       ...(item.loudness !== undefined ? { loudness: loudnessFact(item.loudness) } : {}),
       ...(type === 'source' ? { slotId: text(item.slotId), assetId: text(item.assetId) } : {}),
+      ...(typeof item.logicalCode === 'string' ? { logicalCode: item.logicalCode } : {}),
+      ...(typeof item.fileName === 'string' ? { fileName: item.fileName } : {}),
       ...(item.timingSource === 'manual' ? { timingSource: 'manual' as const } : {}),
       ...(item.externalNarrationId ? { externalNarrationId: text(item.externalNarrationId) } : {}) };
   });
   const videoSources = Array.isArray(basis.videoSources) ? basis.videoSources.map(entry => {
     const video = record(entry);
-    return { mediaId: text(video.mediaId), assetId: text(video.assetId), contentFingerprint: text(video.contentFingerprint) };
+    return { mediaId: text(video.mediaId), assetId: text(video.assetId), contentFingerprint: text(video.contentFingerprint),
+      ...(typeof video.logicalCode === 'string' ? { logicalCode: video.logicalCode } : {}),
+      ...(typeof video.fileName === 'string' ? { fileName: video.fileName } : {}) };
   }) : undefined;
-  return { version: 1, selectionStageId: text(basis.selectionStageId), timelineStageId: text(basis.timelineStageId), audioSources, videoSources };
+  const estimatedDurationUs = Number.isSafeInteger(basis.estimatedDurationUs) && Number(basis.estimatedDurationUs) > 0
+    ? Number(basis.estimatedDurationUs) : undefined;
+  return { version: 1, selectionStageId: text(basis.selectionStageId), timelineStageId: text(basis.timelineStageId),
+    audioSources, videoSources, ...(estimatedDurationUs ? { estimatedDurationUs } : {}) };
 }
 
 export function readFormulaOutputAudioPlan(value: unknown): FormulaOutputAudioPlan | undefined {
@@ -164,6 +190,14 @@ function remapManualCues(value: unknown, before: FormulaOutputAudioPlan, after: 
   }).sort((a, b) => Number(a.startUs) - Number(b.startUs));
 }
 
+/** 原声/配音取段越出冻结可用长度时的定位提示：素材、所选入出点和可用范围都要写清楚。 */
+function soundRangeMessage(source: FormulaOutputAudioSource, inUs: number, outUs: number): string {
+  return `素材 ${sourceLabel(source.logicalCode, source.fileName, source.mediaId)} 的`
+    + `${source.kind === 'source' ? '原声' : '配音'}区间与保存的来源不一致：`
+    + `所选 ${seconds(inUs)}–${seconds(outUs)} 秒，可用 ${seconds(source.sourceDurationUs)} 秒；`
+    + '请重试核验、换镜或恢复原声。';
+}
+
 /** 在原成片编辑事务内重建联动画面原声；配音保留独立位置。 */
 export function reconcileFormulaOutputAudio(arrangement: Record<string, unknown>, clips: Array<Record<string, unknown>>,
   restore?: { audioPlan: unknown }, before?: FormulaOutputAudioPlan, effectiveBasis?: FormulaOutputBasis): boolean {
@@ -176,7 +210,8 @@ export function reconcileFormulaOutputAudio(arrangement: Record<string, unknown>
   for (const sound of input.clips) {
     if (!restore && sound.kind === 'source') continue; // Rebuilt below from verified video sources.
     const source = basis.audioSources.find(source => source.mediaId === sound.mediaId);
-    if (!source || source.kind !== sound.kind || sound.sourceOutUs > source.sourceDurationUs) fail('声音片段与保存的来源不一致');
+    if (!source || source.kind !== sound.kind) fail('声音片段与保存的来源不一致');
+    if (sound.sourceOutUs > source.sourceDurationUs) fail(soundRangeMessage(source, sound.sourceInUs, sound.sourceOutUs));
     if (restore && sound.kind === 'source') {
       const video = clips.find(clip => clip.clipId === sound.linkedVideoClipId);
       if (!video || (source.manualMediaId ? video.formulaSourceId !== source.manualMediaId : video.segmentId !== source.slotId)
@@ -198,7 +233,11 @@ export function reconcileFormulaOutputAudio(arrangement: Record<string, unknown>
     if (!source) continue;
     if (clip.assetId !== source.assetId || clip.contentFingerprint !== source.contentFingerprint) fail('换片后必须重新核验原声，不能沿用原素材声音');
     if (clip.playbackRate !== undefined && clip.playbackRate !== 1) fail('保留原声的画面暂不支持变速');
-    if (Number(clip.sourceEndUs) > source.sourceDurationUs) fail('原声区间超出原片');
+    if (Number(clip.sourceEndUs) > source.sourceDurationUs) {
+      fail(`素材 ${sourceLabel(source.logicalCode, source.fileName, source.mediaId)} 画面越界：`
+        + `所选 ${seconds(Number(clip.sourceStartUs))}–${seconds(Number(clip.sourceEndUs))} 秒，`
+        + `可用 ${seconds(source.sourceDurationUs)} 秒；请重试核验、换镜或恢复原声。`);
+    }
     const previous = input.clips.find(sound => sound.linkedVideoClipId === clip.clipId);
     if (restore && !previous) fail('撤销快照缺少与画面关联的原声');
     const sameRange = previous?.sourceInUs === integer(clip.sourceStartUs) && previous?.sourceOutUs === integer(clip.sourceEndUs);
@@ -242,7 +281,8 @@ export function reconcileFormulaOutputAudio(arrangement: Record<string, unknown>
   })).sort((a, b) => a.startUs - b.startUs);
   for (const sound of next.clips) {
     const source = basis.audioSources.find(source => source.mediaId === sound.mediaId);
-    if (!source || source.kind !== sound.kind || sound.sourceOutUs > source.sourceDurationUs) fail('声音片段与保存的来源不一致');
+    if (!source || source.kind !== sound.kind) fail('声音片段与保存的来源不一致');
+    if (sound.sourceOutUs > source.sourceDurationUs) fail(soundRangeMessage(source, sound.sourceInUs, sound.sourceOutUs));
     if (sound.sourceInUs < source.verifiedInUs || sound.sourceOutUs > source.verifiedOutUs) addIssue('source_range_unverified', source, '扩展后的原声区间尚未核验');
   }
   next.issues = issues;

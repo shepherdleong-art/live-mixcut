@@ -15,6 +15,7 @@ import { repairFormulaExecutionChecks } from './execution-store.ts';
 import { repairFormulaScheduleExecutionChecks } from './schedule-output.ts';
 import { isFormulaRulesV2 } from './rules-version.ts';
 import { queueFormulaV2Plan } from './pipeline-v2.ts';
+import { readFormulaLineMatch } from './line-match-store.ts';
 
 export interface FormulaStage { id: string; requestId: string; planId: string; kind: 'select'; revision: number }
 const continuationFailures = new WeakMap<Database.Database, Set<string>>();
@@ -72,7 +73,8 @@ export function repairFormulaContinuations(db: Database.Database, onError: (proj
   }
 }
 
-export function queueFormulaSelection(db: Database.Database, projectId: string, batchId: string, requestId: string): string[] {
+export function queueFormulaSelection(db: Database.Database, projectId: string, batchId: string, requestId: string,
+  onlyPlans?: ReadonlySet<string>): string[] {
   if (!formulaExecutionAvailable(db)) throw new BatchApiUnavailableError('formula_unavailable', '公式制作尚未启用或任务结构未就绪');
   return db.transaction(() => {
     const request = readFormulaGenerationRequest(db, projectId, batchId, requestId);
@@ -83,7 +85,9 @@ export function queueFormulaSelection(db: Database.Database, projectId: string, 
       WHERE batchId=? AND workType='formula_stage' AND status IN ('queued','running','failed') AND targetId IN (
         SELECT s.id FROM live_mixcut_formula_execution_stages s JOIN live_mixcut_formula_generation_requests r ON r.id=s.requestId
         WHERE r.batchId=? AND r.batchVersionId<>?)`).run(new Date().toISOString(), batchId, batchId, request.batchVersionId);
-    return request.outputs.map(output => {
+    const outputs = request.outputs.filter(output => (!onlyPlans || onlyPlans.has(output.planId)) &&
+      (!request.input.backgroundMatching || output.copyIndex === 1 || readFormulaLineMatch(db, output.planId)));
+    return outputs.map(output => {
       let stage = db.prepare("SELECT * FROM live_mixcut_formula_stages WHERE planId=? AND kind='select' ORDER BY revision DESC LIMIT 1").get(output.planId) as FormulaStage | undefined;
       if (!stage) {
         stage = { id: randomUUID(), requestId, planId: output.planId, kind: 'select', revision: 1 };

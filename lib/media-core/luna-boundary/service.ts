@@ -31,6 +31,16 @@ import {
 
 const TEMPERATURE = 1;
 const MAX_TOKENS = 8192;
+/**
+ * 输出预算：推理型模型（公司 DeepSeek 一类）的思考过程也占输出 Token，
+ * 固定 8192 会在粗定位阶段就被截断，拿不到 JSON。供应商自己声明了更大的
+ * 输出上限时按它来，否则保持保守默认。
+ */
+function outputTokenBudget(provider: { maxTokens?: number | null }): number {
+  const declared = typeof provider.maxTokens === 'number' && Number.isFinite(provider.maxTokens)
+    ? Math.floor(provider.maxTokens) : 0;
+  return Math.max(MAX_TOKENS, declared);
+}
 const MOTION_MAX_GAP_US = 250_000;
 const TAIL_SEEK_MIN_START_US = 5_000_000;
 const TAIL_SEEK_PREROLL_US = 250_000;
@@ -45,6 +55,8 @@ export interface LunaBoundaryStageProviderInput {
   modelAliases?: string[];
   executionScope: string;
   supportsImageInput?: boolean;
+  /** Provider-declared output budget; reasoning models need headroom beyond the conservative default. */
+  maxTokens?: number | null;
   /** Provider-declared capacity only; absence must not be treated as unlimited. */
   imageLimit?: number | null;
   encodedByteLimit?: number | null;
@@ -175,6 +187,7 @@ function normalizedProvider(input: LunaBoundaryStageProviderInput, runtime: Luna
     modelAliases: [...new Set((input.modelAliases ?? []).map(alias => alias.trim()).filter(Boolean))],
     executionScope: input.executionScope,
     supportsImageInput: input.supportsImageInput !== false,
+    maxTokens: Number.isSafeInteger(input.maxTokens) && Number(input.maxTokens) > 0 ? Number(input.maxTokens) : null,
     capacity: {
       source: declaredImage !== null || declaredBytes !== null ? 'provider_declared' : 'conservative_application_limit',
       imageLimit: declaredImage ?? fallbackImages,
@@ -822,7 +835,7 @@ export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): Lun
                 systemPrompt: trace.request.systemPrompt,
                 userPrompt,
                 temperature: TEMPERATURE,
-                maxTokens: MAX_TOKENS,
+                maxTokens: outputTokenBudget(provider),
                 images: images.map((image, index) => ({
                   mimeType: 'image/jpeg' as const,
                   imageBase64: image.buffer.toString('base64'),
@@ -1011,7 +1024,7 @@ export function createLunaBoundaryStages(runtime: LunaBoundaryStageRuntime): Lun
           systemPrompt: request.systemPrompt,
           userPrompt: request.userPrompt,
           temperature: TEMPERATURE,
-          maxTokens: MAX_TOKENS,
+          maxTokens: outputTokenBudget(provider),
           images: (submittedImages ?? images).map((image, index) => ({
             mimeType: 'image/jpeg' as const,
             imageBase64: image.buffer.toString('base64'),
@@ -1095,6 +1108,7 @@ export async function resolveLunaBoundaryStages(providerId: string,
       model: selected.model,
       executionScope,
       supportsImageInput: true,
+      maxTokens: getProviderMeta(providerId)?.maxTokens ?? null,
       imageLimit: companyActionImageLimit,
     },
     maxImages: options.maxImages,

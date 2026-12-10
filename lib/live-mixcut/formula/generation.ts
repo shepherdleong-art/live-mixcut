@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { BatchDomainError } from '../errors.ts';
+import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
 import { createBatchProductionVersion, updateBatchProductionStatus } from '../versions.ts';
 import { createBatchExternalScript, snapshotScriptIntoBatch } from '../scripts.ts';
 import { createOutputPlan } from '../plans.ts';
@@ -29,6 +30,9 @@ import { readFormulaManualSpeech } from './manual-speech.ts';
 import { readFormulaReplacementHints } from './replacement-hints-store.ts';
 import { LEGACY_FORMULA_RULES_VERSION, FORMULA_RULES_VERSION, isFormulaRulesV2,
   type FormulaGenerationRulesVersion } from './rules-version.ts';
+import { formulaScriptMatchLines, planFormulaGenerationLineMatching, resolveFormulaLineMatchingModel,
+  type FormulaLineMatchDocument } from './line-matching.ts';
+import { ensureFormulaLineMatchTable, insertFormulaLineMatch } from './line-match-store.ts';
 
 export interface FormulaGenerationInput {
   requestKey: string;
@@ -36,6 +40,13 @@ export interface FormulaGenerationInput {
   settingsId: string;
   /** 不传时按旧规矩建立请求；工作台的生成入口显式传新规矩。 */
   rulesVersion?: FormulaGenerationRulesVersion;
+  /**
+   * 逐句配镜用的文本模型。生产不传时按这次冻结的脚本模型解析；
+   * 测试注入假模型，避免任何真实收费调用，也便于复现超时与无效返回。
+   */
+  matchModel?: TextJsonModel | null;
+  /** HTTP 入口把逐稿配镜交给持久选片任务。 */
+  backgroundMatching?: boolean;
   signal?: AbortSignal;
 }
 export interface FormulaGenerationOutput {
@@ -123,6 +134,7 @@ function captureInput(db: Database.Database, projectId: string, batchId: string,
   }
   return {
     formatVersion: 1 as const, algorithmVersion: 'formula-input/1' as const,
+    ...(input.backgroundMatching && isFormulaRulesV2(rulesVersion) ? { backgroundMatching: true } : {}),
     collectionId: collection.id, inputRevision: collection.revision, previousBatchVersionId: batch.currentVersionId,
     settings: view.saved, scripts: view.scripts.filter(script => selected.has(script.key)),
     sessions: sessions.map(row => ({ id: row.id, kind: row.kind, filename: row.filename, fingerprint: row.fingerprint,
@@ -169,14 +181,61 @@ export function readFormulaGenerationRequest(db: Database.Database, projectId: s
   const row = db.prepare('SELECT * FROM live_mixcut_formula_generation_requests WHERE id=? AND projectId=? AND batchId=?')
     .get(requestId, projectId, batchId) as RequestRow | undefined;
   if (!row) throw new BatchDomainError('not_found', '这次公式生成请求不存在');
+  const codesByPlan = new Map<string, (string | null)[]>();
+  if (isFormulaRulesV2(row.rulesVersion)) {
+    ensureFormulaLineMatchTable(db);
+    const matches = db.prepare(`SELECT planId, (SELECT json_group_array(json_extract(value,'$.code'))
+      FROM json_each(matchesJson,'$.lines')) AS codes FROM live_mixcut_formula_line_matches WHERE requestId=?`)
+      .all(requestId) as Array<{ planId: string; codes: string }>;
+    for (const match of matches) codesByPlan.set(match.planId, JSON.parse(match.codes));
+  }
   const outputs = db.prepare(`SELECT o.* FROM live_mixcut_formula_generation_outputs o
     JOIN live_mixcut_output_plans p ON p.id=o.planId WHERE o.requestId=? ORDER BY p.seq`).all(row.id) as Array<{
       planId: string; scriptKey: string; scriptNumber: string; copyIndex: number; slotsJson: string;
     }>;
   return { id: row.id, batchVersionId: row.batchVersionId, requestKey: row.requestKey, seed: row.seed, createdAt: row.createdAt,
     rulesVersion: row.rulesVersion as FormulaGenerationRulesVersion,
-    input: JSON.parse(row.inputJson), outputs: outputs.map(output => ({ planId: output.planId, scriptKey: output.scriptKey,
-      scriptNumber: output.scriptNumber, copyIndex: output.copyIndex, slots: JSON.parse(output.slotsJson) })) };
+    input: JSON.parse(row.inputJson), outputs: outputs.map(output => {
+      const slots = JSON.parse(output.slotsJson) as FormulaGenerationOutput['slots'];
+      const codes = codesByPlan.get(output.planId);
+      return { planId: output.planId, scriptKey: output.scriptKey, scriptNumber: output.scriptNumber, copyIndex: output.copyIndex,
+        slots: codes ? codes.map((code, clipId) => ({
+          slotId: slots[clipId]?.slotId ?? `line-${clipId + 1}`, clipId, logicalCode: code ?? '',
+        })) : slots };
+    }) };
+}
+
+/** 沿用这次冻结资料里已经用过的脚本模型；配置变化不在生成里悄悄换模型。 */
+async function captureLineMatchingModel(captured: ReturnType<typeof captureInput>, requestKey: string):
+Promise<TextJsonModel | null> {
+  return resolveFormulaLineMatchingModel({ sessions: captured.sessions, materialNotes: captured.materialNotes,
+    refId: requestKey });
+}
+
+export function matchingScripts(db: Database.Database, projectId: string, batchId: string,
+  captured: FormulaGenerationRequest['input'], scripts = captured.scripts) {
+  // 导入脚本表写明的逐句编号就是画面要跟的公式，配镜只在同编号的文件里选；
+  // AI 脚本的编号公式是写稿配镜的产物，交给这次生成重新逐句匹配，不能被旧编号锁死。
+  // AI 脚本的导入会话由审脚本表确认时生成，文件名固定以「AI脚本-」开头。
+  const scriptsSessionId = captured.settings.scriptsSessionId;
+  const scriptsSession = captured.sessions?.find(session => session.kind === 'scripts'
+    && session.id === scriptsSessionId);
+  const aiScripts = Boolean(scriptsSession && /^AI脚本-/.test(scriptsSession.filename))
+    || Boolean(scriptsSessionId && db.prepare(`SELECT 1 FROM live_mixcut_viral_confirmations
+      WHERE projectId=? AND batchId=? AND scriptsSessionId=? LIMIT 1`).get(projectId, batchId, scriptsSessionId));
+  return scripts.map(script => aiScripts ? { ...script, codes: undefined } : script);
+}
+
+async function runLineMatching(db: Database.Database, projectId: string, batchId: string,
+  captured: ReturnType<typeof captureInput>, input: FormulaGenerationInput): Promise<FormulaLineMatchDocument[]> {
+  return planFormulaGenerationLineMatching(db, projectId, {
+    scripts: matchingScripts(db, projectId, batchId, captured),
+    settings: captured.settings, selectionRules: captured.selectionRules,
+    materialSnapshot: captured.materialSnapshot,
+  }, {
+    model: input.matchModel !== undefined ? input.matchModel : await captureLineMatchingModel(captured, input.requestKey),
+    signal: input.signal,
+  });
 }
 
 /** 输入冻结，不生成假音频或可审成片；后续阶段必须核验快照中的实际文件、声音和区间。 */
@@ -210,6 +269,10 @@ export async function createFormulaGenerationRequest(db: Database.Database, proj
   const checkedMusic = await checkFormulaMusicSelection(db, captured.settings.settings.bgm, input.signal);
   const snapshot = { ...captured, musicPool: checkedMusic };
   input.signal?.throwIfAborted();
+  // 逐句配镜发生在写库之前：先有每句的画面依据，才谈得上编号公式和排时间。
+  const lineMatches = isFormulaRulesV2(rulesVersion) && !captured.backgroundMatching
+    ? await runLineMatching(db, projectId, batchId, captured, input) : [];
+  input.signal?.throwIfAborted();
   return db.transaction(() => {
     // 并发点击可能已在文件核验期间提交；先恢复它，再检查草稿是否可写。
     const completed = existing();
@@ -226,6 +289,7 @@ export async function createFormulaGenerationRequest(db: Database.Database, proj
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, projectId, batchId, snapshot.collectionId, batchVersionId, input.settingsId,
       snapshot.inputRevision, input.requestKey, randomBytes(32).toString('hex'), JSON.stringify(snapshot), now, rulesVersion);
     let seq = 0;
+    let documentCursor = 0;
     for (const script of snapshot.scripts) {
       const copies = snapshot.settings.settings.selections.find(item => item.key === script.key)!.copies;
       const scriptId = createBatchExternalScript(db, batchVersionId, { sourceId: `formula:${snapshot.settings.scriptsSessionId}:${script.key}`,
@@ -233,11 +297,20 @@ export async function createFormulaGenerationRequest(db: Database.Database, proj
         targetDurationSec: script.targetDurationSec });
       const scriptSnapshotId = snapshotScriptIntoBatch(db, batchVersionId, { scriptId, copyCount: copies });
       for (let copyIndex = 1; copyIndex <= copies; copyIndex++) {
-        const slots = script.codes.map((logicalCode, clipId) => ({ slotId: randomUUID(), clipId, logicalCode }));
+        // 新规矩的编号公式来自逐句匹配：有缺口的句子保留槽位，`logicalCode` 用空串表示未定，
+        // 绝不再按「本批用得最少 / 相邻编号 / 任意全景」补一个无关镜头。
+        const document = lineMatches[documentCursor++];
+        const codes = document?.lines.map(line => line.code ?? '') ??
+          (captured.backgroundMatching ? formulaScriptMatchLines(script.bodyText).map(() => '') : script.codes);
+        const slots = codes.map((logicalCode, clipId) => ({ slotId: randomUUID(), clipId, logicalCode }));
         const identity = { generationRequestId: id, scriptKey: script.key, scriptNumber: script.scriptNumber, copyIndex, slots };
         const planId = createOutputPlan(db, batchVersionId, { scriptSnapshotId, seq: ++seq, planJson: { planningMode: 'formula', ...identity } });
         db.prepare(`INSERT INTO live_mixcut_formula_generation_outputs (planId,requestId,scriptKey,scriptNumber,copyIndex,slotsJson)
           VALUES (?,?,?,?,?,?)`).run(planId, id, script.key, script.scriptNumber, copyIndex, JSON.stringify(slots));
+        if (document) insertFormulaLineMatch(db, { planId, projectId, batchId, requestId: id, scriptKey: script.key,
+          inputFingerprint: document.inputFingerprint,
+          modelIdentityJson: document.modelIdentity ? JSON.stringify(document.modelIdentity) : null,
+          document });
       }
     }
     db.prepare("UPDATE live_mixcut_production_versions SET inputState='frozen',frozenAt=? WHERE id=?").run(now, batchVersionId);

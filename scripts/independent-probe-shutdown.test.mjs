@@ -163,8 +163,10 @@ try {
   let filterChild;
   try {
     const pending = supportsFilter('scale');
+    // WMIC 可能用本地代码页输出目录名；随机临时目录名和文件名都是 ASCII。
+    const sourceSuffix = path.join(path.basename(directory), path.basename(source));
     filterChild = await poll(() => listProcessTree()
-      .find(entry => entry.ppid === process.pid && entry.command.includes('-re') && entry.command.includes(source)),
+      .find(entry => entry.ppid === process.pid && entry.command.includes('-re') && entry.command.includes(sourceSuffix)),
     'actual filter probe child');
     abortRunningFfmpegProcesses();
     await waitForFfmpegIdle(5000);

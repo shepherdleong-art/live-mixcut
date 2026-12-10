@@ -12,9 +12,9 @@ import { verifyFormulaCandidate, type FormulaCandidateSource } from './candidate
 import { readFrozenAssetPreviewProxy } from '../preview-proxy/store.ts';
 import { previewSourceAudio } from './preview-source-audio.ts';
 import { projectAssetFileIdentity, projectAssetMimeType } from '../project-asset-media.ts';
-import { resolveSourceFilePath } from '../media-catalog.ts';
+import { listAssetSources, resolveSourceFilePath } from '../media-catalog.ts';
 import { arrangeFormulaTime, framesToMicroseconds, SCHEDULING_FPS, validateFormulaShortFilm, type NarrationTake, type TimelinePlan, type VoicePlan } from '../scheduling/index.ts';
-import type { SchedulingJudgment, SchedulingScript, SchedulingSlotMaterial } from '../scheduling/types.ts';
+import type { SchedulingJudgment, SchedulingLineGap, SchedulingLineTake, SchedulingScript, SchedulingSlotMaterial } from '../scheduling/types.ts';
 import type { FormulaGenerationOutput, FormulaGenerationRequest } from './generation.ts';
 import type { FormulaSelection } from './selection.ts';
 import { readFormulaVoiceStage, readFormulaVoiceNarrationResultOfStage, readFormulaVoiceResultOfStage,
@@ -41,6 +41,8 @@ export interface FormulaScheduleStageResult {
   narrationStageId: string | null;
   plan: VoicePlan;
   timeline: TimelinePlan;
+  /** 排时间阶段发现的句级缺口；有缺口时这一句保留声音、暂时没有画面，等补镜。 */
+  lineGaps?: SchedulingLineGap[];
   /** 每段人声实际取用区间的响度测量；旧结果没有时按未调平处理。 */
   audioLoudness?: FormulaScheduleAudioLoudness[];
   warnings: string[];
@@ -57,6 +59,33 @@ export interface FormulaScheduleStage {
  */
 export function withFormulaFrozenActions(materials: SchedulingSlotMaterial[],
   request: FormulaGenerationRequest): SchedulingSlotMaterial[] {
+  const actionByAsset = frozenActionsByAsset(request);
+  return materials.map(material => ({
+    ...material,
+    files: material.files.map(file => file.speech
+      ? file
+      : { ...file, action: actionByAsset.get(file.assetId) ?? null }),
+  }));
+}
+
+/**
+ * 逐句匹配带来的本句候选也按冻结资料重建动作打点：
+ * 定声音阶段封存的动作可能被截断，排时间必须用完整打点判断「动作做完」还在不在可取片段里。
+ */
+export function withFormulaFrozenTakeActions(lineTakes: readonly SchedulingLineTake[] | undefined,
+  request: FormulaGenerationRequest): SchedulingLineTake[] | undefined {
+  if (!lineTakes) return undefined;
+  const actionByAsset = frozenActionsByAsset(request);
+  return lineTakes.map(take => ({
+    ...take,
+    candidates: take.candidates.map(file => file.speech
+      ? file
+      : { ...file, action: actionByAsset.get(file.assetId) ?? null }),
+  }));
+}
+
+function frozenActionsByAsset(request: FormulaGenerationRequest):
+Map<string, { startUs: number; doneUs: number | null; endUs: number; seen: boolean } | null> {
   const actionByAsset = new Map<string, { startUs: number; doneUs: number | null; endUs: number; seen: boolean } | null>();
   const snapshot = formulaGenerationMaterialSnapshot(request);
   if (snapshot) {
@@ -78,12 +107,7 @@ export function withFormulaFrozenActions(materials: SchedulingSlotMaterial[],
       } : null);
     }
   }
-  return materials.map(material => ({
-    ...material,
-    files: material.files.map(file => file.speech
-      ? file
-      : { ...file, action: actionByAsset.get(file.assetId) ?? null }),
-  }));
+  return actionByAsset;
 }
 
 export function readFormulaScheduleStage(db: Database.Database, stageId: string): FormulaScheduleStage {
@@ -128,6 +152,8 @@ export interface FormulaSchedulePlanInput {
   materials: import('../scheduling/types.ts').SchedulingSlotMaterial[];
   judgment: SchedulingJudgment;
   narration: FormulaVoiceNarrationStageResult | null;
+  /** 逐句匹配的取段与合格候选；旧阶段结果没有时按旧规矩补镜。 */
+  lineTakes?: readonly SchedulingLineTake[];
 }
 
 /** 纯计算：排片计算 + 逐条检查。规矩 h 不通过时抛错，由调用方让这条成片带原因失败。 */
@@ -143,7 +169,8 @@ export function buildFormulaSchedulePlan(input: FormulaSchedulePlanInput): Timel
     return { lineIndex: line.index, text: line.text, durationUs: framesToMicroseconds(Math.max(1, end - start)), words: [] };
   }) : narrationTakes(input.narration);
   const timeline = arrangeFormulaTime({ plan: input.plan, materials: input.materials, narrations: narration,
-    judgment: input.judgment, scriptNumber: input.script.scriptNumber, copyIndex: input.script.copyIndex });
+    judgment: input.judgment, scriptNumber: input.script.scriptNumber, copyIndex: input.script.copyIndex,
+    ...(input.lineTakes?.length ? { lineTakes: input.lineTakes } : {}) });
   if (external) {
     timeline.sounds = [{ id: `narration:${external.lineIndex}`, kind: 'narration', slotIndex: null,
       lineIndexes: lines.map(line => line.index), logicalCode: null, assetId: null,
@@ -194,7 +221,11 @@ export async function verifyFormulaScheduleFiles(db: Database.Database, projectI
   for (const clip of timeline.clips) files.set(clip.assetId, { contentFingerprint: clip.contentFingerprint, fileName: clip.fileName });
   const verified: FormulaVerifiedCandidate[] = [];
   for (const [assetId, file] of files) {
-    const sources = request.input.mediaSources.find(item => item.assetId === assetId)?.sources ?? [];
+    // 人工补镜可能用了冻结输入之外的素材（推荐之外的项目原片、预览里新导入的原片）：
+    // 这类素材没有冻结来源，按它当前登记的来源核验，不能因此让整条排时间失败。
+    const frozenSources = request.input.mediaSources.find(item => item.assetId === assetId)?.sources ?? [];
+    const sources = frozenSources.length ? frozenSources
+      : listAssetSources(db, assetId).map(source => ({ id: source.id, location: source.locationJson }));
     const candidate = await verifyFormulaCandidateCached(db, projectId, assetId, file.contentFingerprint, sources, signal);
     if (!candidate) throw new BatchDomainError('conflict', `排时间要用到的素材无法核验：${file.fileName}。请恢复原片后重试`);
     verified.push(candidate);
@@ -203,12 +234,15 @@ export async function verifyFormulaScheduleFiles(db: Database.Database, projectI
 }
 
 /** 生成时的脚本编号和份次，排时间只需要这两个数。 */
-export function scheduleScriptOf(request: FormulaGenerationRequest, output: FormulaGenerationOutput): SchedulingScript {
+export function scheduleScriptOf(request: FormulaGenerationRequest, output: FormulaGenerationOutput,
+  codes?: readonly string[]): SchedulingScript {
   const script = request.input.scripts.find(item => item.key === output.scriptKey);
   if (!script) throw new BatchDomainError('conflict', '这条成片缺少冻结的脚本');
   return { scriptNumber: output.scriptNumber, copyIndex: output.copyIndex,
     lines: script.bodyText.split(/\r?\n/).map(line => line.trim()).filter(Boolean),
-    codes: output.slots.map(slot => slot.logicalCode), estimatedDurationSec: script.targetDurationSec ?? null };
+    // 有定声音时用那一阶段的编号（来自逐句匹配）；没有时才退回归档的槽位编号。
+    codes: codes ? [...codes] : output.slots.map(slot => slot.logicalCode),
+    estimatedDurationSec: script.targetDurationSec ?? null };
 }
 
 export interface FormulaScheduleOutputOwner { planId: string; selectionStageId: string; requestId: string }

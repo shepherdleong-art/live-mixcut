@@ -14,7 +14,8 @@ export interface FormulaReviewMark {
 }
 
 const substitutionSource: Record<string, string> = {
-  'replacement-table': '替换表', 'same-kind': '同类素材', wide: '全景展示', 'wide-experience': '全景体验', other: '其他素材' };
+  'replacement-table': '替换表', 'same-kind': '同类素材', wide: '全景展示', 'wide-experience': '全景体验', other: '其他素材',
+  'line-candidate': '本句候选' };
 
 export interface FormulaSelectionSummary {
   stageId: string; revision: number; replacementCount: number;
@@ -68,14 +69,16 @@ export function formulaSelectionSummaries(db: Database.Database, batchVersionId:
       : row.status === 'failed' || row.status === 'cancelled' || row.status === 'running' ? row.status : 'queued';
     const message = status === 'unavailable' ? '实拍公式能力暂不可用，已有记录保留'
       : status === 'selected' ? timeline?.status === 'planned' ? '已排好画面与声音，可在预览区播放；包装和审片尚未完成'
-        : schedule ? '已排出画面、声音、字幕和审片标记；包装和审片尚未完成'
+        : schedule ? (schedule.lineGaps?.length
+          ? `已排出画面、声音与字幕；第 ${schedule.lineGaps.map(gap => gap.lineIndex + 1).join('、')} 句缺画面，等待补镜`
+          : '已排出画面、声音、字幕和审片标记；包装和审片尚未完成')
         : timeline?.status === 'needs_attention' ? '时长安排需要处理，请查看排片记录' : '已完成选片，等待核验声音和最终裁切'
       : status === 'needs_attention' ? '有缺失或不可用素材，请回到第二步修改输入后重新生成'
       : status === 'failed' ? row.errorMessage || '选片失败，可查看原因后重新选片'
       : status === 'cancelled' ? '这次选片已停止' : status === 'running' ? '正在按公式检查和选择素材' : '等待按公式选片';
     return [row.planId, { stageId: row.id, revision: row.revision, status, message, reviewMarks,
       ...(timeline?.status === 'planned' ? { previewReady: available, bodyDurationUs: timeline.duration.bodyDurationUs }
-        : schedule ? { previewReady: available, bodyDurationUs: schedule.timeline.totalDurationUs } : {}),
+        : schedule ? { previewReady: available && !schedule.lineGaps?.length, bodyDurationUs: schedule.timeline.totalDurationUs } : {}),
       replacementCount: selection?.slots.filter(slot => !!slot.replacement || (slot.sourceLogicalCode && slot.sourceLogicalCode !== slot.logicalCode)).length ?? 0 }];
   }));
 }

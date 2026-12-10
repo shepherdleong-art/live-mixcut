@@ -40,10 +40,12 @@ export interface UnifiedFilmState {
 
 export interface SelectionTarget {
   planId: string;
-  kind: 'clip' | 'subtitle' | 'audio' | 'cover';
+  kind: 'clip' | 'subtitle' | 'audio' | 'cover' | 'gap';
   clipId?: string;
   track?: 'narration' | 'bgm';
   cueId?: string;
+  /** 缺口句身份；点选时间轴缺口块时用于属性检查器定位。 */
+  gapId?: string;
 }
 
 export interface MaterialDragItem {

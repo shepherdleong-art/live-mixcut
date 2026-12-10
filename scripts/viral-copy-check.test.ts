@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { checkViralCopyLine } from '../lib/live-mixcut/viral/copy-check.ts';
-import type { ViralPlannerFlag, ViralSellingPoint } from '../lib/live-mixcut/viral/planner-types.ts';
+import { checkViralCopyContinuity } from '../lib/live-mixcut/viral/copy-continuity.ts';
+import type { ViralCopyLine, ViralPlannerFlag, ViralSellingPoint } from '../lib/live-mixcut/viral/planner-types.ts';
 
 // 文案检查是纯函数：编造卖点，不连数据库、不调模型。
 // 卖点原文 = 标题 + 详细说法；数字、说法都只认这里的原文。
@@ -151,4 +152,75 @@ const fallbackDetail = checkViralCopyLine({
 }).flags;
 assert.deepEqual(fallbackDetail, [], '没有 factText 时用 detail 当卖点原文');
 
-console.log('viral-copy-check: 数字范围、推算数字、说法依据、勾掉卖点、限定、要你定通过');
+// 18. 连贯验稿：提问后的后文要回答它，陈述后的后文要解释或演示。
+const copyLine = (index: number, text: string, paragraph = 'hook', isVoiceOver = false): ViralCopyLine => ({
+  index, text, paragraph, sellingPointIds: [], isVoiceOver, voIndex: isVoiceOver ? 0 : null,
+});
+const continuityOf = (...lines: ViralCopyLine[]) => checkViralCopyContinuity(lines);
+
+// 18.1 提问后给出同一话题的回答：通过。
+assert.deepEqual(continuityOf(
+  copyLine(1, '同样的户型，为什么我们家更显大？', 'hook', true),
+  copyLine(2, '落地矮脚把视线压低，空间一下就显大了。'),
+), [], '问答在同一话题上，判为连贯');
+
+// 18.2 提问后给出明确回答词（因为/所以）也算回答。
+assert.deepEqual(continuityOf(
+  copyLine(1, '同样的户型，为什么我们家更显大？', 'hook', true),
+  copyLine(2, '因为底座做矮了，坐下之后视线比常规款低。'),
+), [], '有明确回答词，判为连贯');
+
+// 18.3 M72 式话题断裂：提问后紧接着问另一个问题，判为断裂并带行号。
+const topicJump = continuityOf(
+  copyLine(1, '同样的户型，为什么我们家更显大？', 'hook', true),
+  copyLine(2, '这是什么皮？'),
+);
+assert.equal(topicJump.length, 1, '显大接皮料问题要判断裂');
+assert.equal(topicJump[0].kind, 'question_unanswered');
+assert.equal(topicJump[0].lineIndex, 1);
+assert.equal(topicJump[0].nextLineIndex, 2);
+assert.match(topicJump[0].message, /第 1 行/);
+assert.match(topicJump[0].message, /回答/, '原因里写明提问没有得到回答');
+
+// 18.4 口播陈述后没有解释或演示：判为断裂。
+const unexplained = continuityOf(
+  copyLine(1, '这张沙发用的是半青皮。', 'selling_point', true),
+  copyLine(2, '今天天气不错适合出门走走。'),
+);
+assert.equal(unexplained.length, 1, '陈述口播后换了不相干的话题要判断裂');
+assert.equal(unexplained[0].kind, 'statement_unexplained');
+assert.match(unexplained[0].message, /解释|演示/);
+
+// 18.5 陈述口播后有承接词或同一话题：通过。
+assert.deepEqual(continuityOf(
+  copyLine(1, '这张沙发用的是半青皮。', 'selling_point', true),
+  copyLine(2, '所以猫爪划一下也不心疼。'),
+), [], '有承接词判为连贯');
+assert.deepEqual(continuityOf(
+  copyLine(1, '这张沙发用的是半青皮。', 'selling_point', true),
+  copyLine(2, '半青皮的纹理细，凑近能看清毛孔。'),
+), [], '同一话题判为连贯');
+
+// 18.6 行动引导属于收尾，不按断裂算。
+assert.deepEqual(continuityOf(
+  copyLine(1, '这张沙发用的是半青皮。', 'selling_point', true),
+  copyLine(2, '喜欢就点下方链接。', 'cta'),
+), [], '口播后接行动引导不判断裂');
+
+// 18.7 不是口播的普通陈述不做陈述检查，提问仍然要有人回答。
+assert.deepEqual(continuityOf(
+  copyLine(1, '挑沙发先看皮面。', 'selling_point', false),
+  copyLine(2, '今天天气不错适合出门走走。', 'selling_point', false),
+), [], '普通陈述不套用口播的承接检查');
+const pureQuestion = continuityOf(
+  copyLine(1, '客厅到底怎么选？', 'hook', false),
+  copyLine(2, '这张沙发的皮面很细。', 'selling_point', false),
+);
+assert.equal(pureQuestion.length, 1, '提问必须有后文回答，不管这一行是不是口播');
+
+// 18.8 单行、空行不报；末句提问没有后文也不硬判。
+assert.deepEqual(continuityOf(copyLine(1, '只写一句真皮沙发。', 'hook', true)), [], '单行没有相邻句可查');
+assert.deepEqual(continuityOf(copyLine(1, '你还在等什么？', 'hook', true)), [], '末句反问没有后文，不判断裂');
+assert.deepEqual(continuityOf(copyLine(1, '  ', 'hook', true), copyLine(2, '真皮沙发。')), [], '空行跳过');
+
+console.log('viral-copy-check: 数字范围、推算数字、说法依据、勾掉卖点、限定、要你定、后文连贯通过');

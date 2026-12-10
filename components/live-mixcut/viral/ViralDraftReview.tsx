@@ -189,6 +189,12 @@ export default function ViralDraftReview({ projectId, batchId, aiModelId, readOn
               <button type="button" className="btn-secondary" disabled={saving} onClick={() => { setEditing(null); setError(''); }}>取消</button>
             </div>
           </form> : <p className="mt-4 whitespace-pre-wrap break-words text-base leading-8 text-ink" data-testid="draft-fulltext">{current.bodyText}</p>}
+          {!editor && current.warnings.length > 0 && <ul className="mt-3 space-y-0.5 text-xs" data-testid="draft-warnings">
+            {current.warnings.map((warning, index) => <li key={`${warning.code}-${index}`}
+              className={warning.level === 'gray' ? 'text-ink-tertiary' : 'text-warn'}>
+              {warning.message}
+            </li>)}
+          </ul>}
           {current.status === 'failed' && <p className="text-sm text-fail" data-testid="draft-error">{current.errorMessage}</p>}
           {!editor && <div className="mt-5 flex flex-wrap gap-2">
             {current.status === 'failed' && <button type="button" className="btn-secondary" disabled={running || !!action || readOnly || !aiModelId}

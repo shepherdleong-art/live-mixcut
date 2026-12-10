@@ -422,6 +422,8 @@ try {
   }), { projectId: 'p', filePaths: ['C:\\相机\\原片.mp4'] });
   assert.deepEqual(contract.normalizeLinkedImportContext(undefined), undefined);
   assert.deepEqual(contract.normalizeLinkedImportContext({ batchId: 'b' }), { batchId: 'b' });
+  assert.deepEqual(contract.normalizeLinkedImportContext({ batchId: 'b', planId: 'p' }), { batchId: 'b', planId: 'p' });
+  assert.throws(() => contract.normalizeLinkedImportContext({ planId: 'p' }), /batchId/);
   assert.throws(() => contract.normalizeLinkedImportContext({ batchId: 5 }), /batchId/);
   assert.throws(() => contract.normalizeLinkedImportContext({ filePath: 'C:\\秘密\\原片.mp4' }), /filePath/);
   assert.throws(() => contract.normalizeLinkedImportContext('batch'), /上下文/);

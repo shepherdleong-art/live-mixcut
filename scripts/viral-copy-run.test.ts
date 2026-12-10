@@ -11,6 +11,7 @@ import {
   createProviderOutputError,
   ProviderDiagnosticError,
 } from '../lib/script-providers/error-diagnostics.ts';
+import { VIRAL_COPY_PROMPT_VERSION } from '../lib/live-mixcut/viral/copywriter.ts';
 
 /**
  * 07 写脚本：运行控制（真 SQLite、假文本模型）。
@@ -384,7 +385,8 @@ try {
     [['半青皮', true], ['高靠背', false]], '06 有结果时，卖点带上有没有镜头');
   assert(draftPayload.rules?.some(rule => rule.includes('无镜头')), '提示词写进「没镜头的卖点最多带一句」');
   assert.equal(firstRun.run?.frozen?.pointCount, 2, '卖点勾选冻结进运行');
-  assert.equal(firstRun.run?.frozen?.promptVersion, 'viral-copy-v7');
+  assert.equal(firstRun.run?.frozen?.promptVersion, VIRAL_COPY_PROMPT_VERSION,
+    '写稿行为变了要升提示词版本，旧缓存随之失效');
   assert.equal(firstRun.scripts[0]!.template.name, '云朵真皮沙发', '同子类目优先：先挑真皮沙发模板');
   // P5：每个平台只拿它能用的口播台词（只认文件名 voLine）。
   assert.deepEqual(firstRun.run?.frozen?.voLinesByPlatform?.['淘宝信息流'], [VO_LINE, '随便说一句']);

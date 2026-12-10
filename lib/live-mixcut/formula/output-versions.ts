@@ -8,6 +8,8 @@
 import type Database from 'better-sqlite3';
 import { BatchDomainError } from '../errors.ts';
 import { readFormulaOutputBasis, readFormulaOutputAudioPlan } from './output-audio.ts';
+import { readFormulaShotGaps, type FormulaShotGap } from './shot-gaps.ts';
+import { readFormulaLineMatch } from './line-match-store.ts';
 
 export interface FormulaOutputVersionClip {
   clipId: string;
@@ -35,6 +37,8 @@ export interface FormulaOutputVersionSummary {
   basis: { selectionStageId: string; timelineStageId: string } | null;
   clips: FormulaOutputVersionClip[];
   subtitleCues: FormulaOutputVersionCue[];
+  /** 这一版还有几处待补镜；旧版本没有缺口字段时为空数组。 */
+  shotGaps: FormulaShotGap[];
   editRevision: number;
   message: string;
 }
@@ -88,10 +92,12 @@ function cuesOf(arrangement: Record<string, unknown> | null): FormulaOutputVersi
   });
 }
 
-function messageOf(arrangement: Record<string, unknown> | null, clips: FormulaOutputVersionClip[]): string {
+function messageOf(arrangement: Record<string, unknown> | null, clips: FormulaOutputVersionClip[],
+  shotGaps: FormulaShotGap[] = []): string {
   if (!arrangement) return '这一版没有可读的编排';
-  if (clips.length) return `这一版实际使用 ${clips.length} 段画面`;
-  return '这一版没有画面片段';
+  const gapNote = shotGaps.length ? `；还有 ${shotGaps.length} 处缺口（第 ${shotGaps.map(gap => gap.lineIndex + 1).join('、')} 句）` : '';
+  if (clips.length) return `这一版实际使用 ${clips.length} 段画面${gapNote}`;
+  return shotGaps.length ? `这一版没有画面片段${gapNote}` : '这一版没有画面片段';
 }
 
 /**
@@ -117,6 +123,7 @@ export function readFormulaOutputVersions(db: Database.Database, projectId: stri
   return rows.map(row => {
     const arrangement = record(parseJson(row.arrangementJson));
     const clips = clipsOf(arrangement);
+    const shotGaps = readFormulaShotGaps(arrangement?.shotGaps);
     const basis = arrangement?.formula ? readFormulaOutputBasis(arrangement.formula) : undefined;
     return {
       id: row.id,
@@ -126,8 +133,9 @@ export function readFormulaOutputVersions(db: Database.Database, projectId: stri
       basis: basis ? { selectionStageId: basis.selectionStageId, timelineStageId: basis.timelineStageId } : null,
       clips,
       subtitleCues: cuesOf(arrangement),
+      shotGaps,
       editRevision: integer(arrangement?.editRevision) ?? 0,
-      message: messageOf(arrangement, clips),
+      message: messageOf(arrangement, clips, shotGaps),
     };
   });
 }
@@ -160,6 +168,7 @@ export interface FormulaGenerationHistoryEntry {
   current: boolean;
   clips: FormulaOutputVersionClip[];
   subtitleCues: FormulaOutputVersionCue[];
+  shotGaps: FormulaShotGap[];
   basis: { selectionStageId: string; timelineStageId: string } | null;
   message: string;
 }
@@ -203,8 +212,11 @@ export function readFormulaGenerationHistory(db: Database.Database, projectId: s
   return rows.map(row => {
     const arrangement = record(parseJson(row.arrangementJson));
     // 还没渲染的版本按这次生成冻结的编号顺序读；已渲染的版本按实际编排读。
-    const frozenSlots = parseJson(row.slotsJson);
-    const clips = clipsOf(arrangement).length ? clipsOf(arrangement) : (Array.isArray(frozenSlots) ? frozenSlots : [])
+    const arrangedClips = clipsOf(arrangement);
+    const frozenSlots = arrangedClips.length ? [] : readFormulaLineMatch(db, row.planId)?.document.lines.map(line => ({
+      logicalCode: line.code, assetId: line.assetId,
+    })) ?? parseJson(row.slotsJson);
+    const clips = arrangedClips.length ? arrangedClips : (Array.isArray(frozenSlots) ? frozenSlots : [])
       .flatMap((entry, index) => {
         const slot = record(entry);
         const logicalCode = text(slot?.logicalCode);
@@ -215,6 +227,7 @@ export function readFormulaGenerationHistory(db: Database.Database, projectId: s
           sourceInUs: 0, sourceOutUs: 0, timelineStartUs: 0, timelineEndUs: 0 }];
       });
     const basis = arrangement?.formula ? readFormulaOutputBasis(arrangement.formula) : undefined;
+    const shotGaps = readFormulaShotGaps(arrangement?.shotGaps);
     return {
       batchVersionId: row.batchVersionId,
       batchVersionNumber: row.batchVersionNumber,
@@ -227,8 +240,9 @@ export function readFormulaGenerationHistory(db: Database.Database, projectId: s
       current: row.planId === planId,
       clips,
       subtitleCues: cuesOf(arrangement),
+      shotGaps,
       basis: basis ? { selectionStageId: basis.selectionStageId, timelineStageId: basis.timelineStageId } : null,
-      message: messageOf(arrangement, clips),
+      message: messageOf(arrangement, clips, shotGaps),
     };
   });
 }

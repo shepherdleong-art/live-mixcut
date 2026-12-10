@@ -4,10 +4,19 @@ import { canonicalJson, computeFullRenderContractHash, resolveFullRenderContract
 import { createBatchTask } from '../tasks.ts';
 import { buildCoverRenderTaskRequestKey } from '../render-task-key.ts';
 import { formulaExecutionAvailable } from './execution-gate.ts';
+import { MEDIA_DURATION_BASIS_VERSION } from '../media-duration-basis.ts';
 import type { BatchWorkspaceTaskView } from '../batch-workspace.ts';
 
+/**
+ * 成片执行检查的结果。
+ *
+ * `version` 和 `durationBasisVersion` 一起表示「这次检查用的时长核验口径」。
+ * 口径变化时旧结果作废，让成片按新口径重验一次，而不是被当成已经通过。
+ */
 export interface FormulaExecutionResult {
-  version: 1; status: 'ready'; executionReady: true;
+  version: 2; status: 'ready'; executionReady: true;
+  /** 本次检查采用的画面/音轨计时口径版本。 */
+  durationBasisVersion: typeof MEDIA_DURATION_BASIS_VERSION;
   outputVersionId: string; checkedEditRevision: number; contentContractHash: string;
   audioMode: 'source' | 'mixed' | 'narration'; contract: FullRenderContractInput; checkedAt: string;
 }
@@ -35,6 +44,16 @@ function executionResultTable(sourceKind: 'timeline' | 'schedule'): string {
 export interface FormulaExecutionProof { stageId: string; result: FormulaExecutionResult }
 
 /**
+ * 这条检查结果是否按当前核验口径得出。口径变化后旧结果作废，
+ * 让成片按新口径重验一次，而不是被当成已经通过。
+ */
+export function isCurrentFormulaExecutionResult(value: unknown): value is FormulaExecutionResult {
+  const result = value as Partial<FormulaExecutionResult> | null | undefined;
+  return result?.version === 2 && result.status === 'ready' && result.executionReady === true
+    && result.durationBasisVersion === MEDIA_DURATION_BASIS_VERSION;
+}
+
+/**
  * 这条成片真正通过的检查：结果必须是 ready，且内容指纹等于现在成片的内容。
  * 判定只认「检查结果 + 内容指纹」；成片上的标记只是指针，丢了不等于没通过。
  */
@@ -53,7 +72,7 @@ export function readFormulaExecutionProof(db: Database.Database, outputVersionId
         .get(row.stageId) as { resultJson: string } | undefined;
       if (!stored) continue;
       const result = JSON.parse(stored.resultJson) as FormulaExecutionResult;
-      if (result?.version !== 1 || result.status !== 'ready' || result.executionReady !== true) continue;
+      if (!isCurrentFormulaExecutionResult(result)) continue;
       if (result.outputVersionId !== outputVersionId || result.contentContractHash !== currentHash) continue;
       return { stageId: row.stageId, result };
     }
@@ -63,6 +82,8 @@ export function readFormulaExecutionProof(db: Database.Database, outputVersionId
 
 /** A browser-supplied ready flag cannot replace a persisted, verified execution result. */
 export function formulaOutputExecutionReady(db: Database.Database, outputVersionId: string, arrangement: Record<string, unknown>): boolean {
+  // 缺口草稿的占位区间不进正式渲染，检查不能算通过，也不能生成审片封面。
+  if (Array.isArray(arrangement.shotGaps) && arrangement.shotGaps.length) return false;
   if (arrangement.productionReady !== true || !arrangement.formula) return false;
   const proof = arrangement.formulaExecution as { stageId?: unknown; contentContractHash?: unknown } | undefined;
   if (typeof proof?.stageId !== 'string' || typeof proof.contentContractHash !== 'string') return false;

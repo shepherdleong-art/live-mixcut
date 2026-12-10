@@ -16,7 +16,7 @@ import type { FormulaSelection } from './selection.ts';
 import { isVoiceOver } from '../scheduling/text.ts';
 import { voiceUsableRange } from '../scheduling/arrange-time.ts';
 import { FINAL_EDIT_FPS } from '../../media-core/render-contract.ts';
-import type { SchedulingFile, SchedulingJudgment, SchedulingScript, SchedulingSlotMaterial,
+import type { SchedulingFile, SchedulingJudgment, SchedulingLineTake, SchedulingScript, SchedulingSlotMaterial,
   SchedulingSpeech, VoicePlan } from '../scheduling/types.ts';
 import { withCleanedSourceSpeech, type FormulaSourceSpeech } from './source-speech.ts';
 import type { FormulaJudgmentInput } from './judgment.ts';
@@ -24,6 +24,7 @@ import type { FormulaTtsService } from './narration.ts';
 import type { FormulaExternalNarration } from './external-narration.ts';
 import { formulaNarrationReuseKey } from './narration.ts';
 import { isFormulaRulesV2 } from './rules-version.ts';
+import { formulaLineMissingText, selectionHasOnlyShotGaps } from './shot-gaps.ts';
 import { queueFormulaSchedule } from './schedule-store.ts';
 import { speechContent } from '../../media-core/adapters/alignment.ts';
 import { verifyFormulaCandidateCached, recheckFormulaCandidateCached } from './candidate-cache.ts';
@@ -34,6 +35,8 @@ import { formulaGenerationMaterialSnapshot, formulaGenerationMaterialForAsset,
   formulaGenerationSourceForAsset,
   FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION } from './generation-materials.ts';
 import type { FormulaFrozenBoundary } from './generation-boundaries.ts';
+import type { FormulaMaterialViewItem, FormulaMaterialViewSource } from './material-view.ts';
+import { readFormulaLineMatch } from './line-match-store.ts';
 import { isViralPlatformUsable, normalizeViralPlatforms, type ViralPlatform } from '../viral/platforms.ts';
 
 export interface FormulaJudgmentStageInput { formatVersion: 1; judgment: FormulaJudgmentInput }
@@ -51,6 +54,11 @@ export interface FormulaVoiceStageInput {
   judgment: SchedulingJudgment;
   /** 审片时恢复的文案行：这些行按普通文案配音，不再由相近口播顶掉。 */
   restoredLines?: number[];
+  /**
+   * 逐句配镜的取段与合格候选（工单 06）：排时间按这里的时段取主镜头，
+   * 补镜也只从这里取。旧阶段结果没有这个字段，按旧规矩从素材池补镜。
+   */
+  lineTakes?: SchedulingLineTake[];
 }
 export interface FormulaVoiceStageResult {
   status: 'ready'; algorithmVersion: 'formula-voice/1'; executionReady: false;
@@ -191,22 +199,31 @@ function voiceMode(request: FormulaGenerationRequest): 'mixed' | 'narration' {
   throw new BatchDomainError('invalid_input', '新规矩不支持「只用原声」，请选择「原声＋配音」或「统一配音」');
 }
 
+/**
+ * 从一段素材的多份来源里挑一份真正还能用的来源。
+ *
+ * 以前平台为空时会回落到 `item.sources[0]`：脚本没写平台或写「全平台」时，
+ * 已经标成废片的来源又会被拿来当画面。这里统一按「可用、没被排除、有编号」挑，
+ * 挑不到就返回 null，由调用方按缺镜处理，绝不回退到被排除的来源。
+ */
+function usableMaterialSource(item: FormulaMaterialViewItem, platform: ViralPlatform | null): FormulaMaterialViewSource | null {
+  const candidates = item.sources.filter(source => source.available && !source.excluded && source.logicalCode);
+  if (!platform) return candidates[0] ?? null;
+  return candidates.find(source => isViralPlatformUsable(source.platforms, platform)) ?? null;
+}
+
 /** AI 判断的素材：全部可用、适合这条脚本平台的资料，描述来自冻结的统一资料。 */
 function judgmentMaterials(request: FormulaGenerationRequest,
   platform: ViralPlatform | null = null): FormulaJudgmentInput['materials'] {
   const snapshot = formulaGenerationMaterialSnapshot(request);
   if (snapshot) {
     return snapshot.view.items
-      .filter(item => item.available && !item.voiceOver)
+      .filter(item => item.available && !item.voiceOver && !item.disabled)
       .sort((left, right) => left.assetId.localeCompare(right.assetId))
       .flatMap(item => {
         // 同一素材的多份来源可能有不同平台限制；判断池必须按脚本平台选中
         // 一份真正可用的来源，不能用素材卡片的平台并集放宽限制。
-        const candidates = item.sources.filter(candidate => candidate.available && !candidate.excluded
-          && candidate.logicalCode);
-        const source = (platform
-          ? candidates.find(candidate => isViralPlatformUsable(candidate.platforms, platform))
-          : candidates[0]) ?? (platform ? undefined : item.sources[0]);
+        const source = usableMaterialSource(item, platform);
         if (!source?.logicalCode) return [];
         return [{ logicalCode: source.logicalCode, assetId: item.assetId, fileName: source.sourceName,
           description: item.analysis?.description ?? item.description ?? null }];
@@ -307,12 +324,11 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
       logicalCode: string) => {
       const matching = item.sources.filter(source => source.logicalCode === logicalCode);
       const available = matching.filter(source => source.available && !source.excluded);
-      if (platform) {
-        // 平台限制属于来源绑定：选了某份来源，就不能拿同素材另一份来源的
-        // 平台标注替它过关。
-        return available.find(source => isViralPlatformUsable(source.platforms, platform)) ?? null;
-      }
-      return available[0] ?? matching[0] ?? item.sources[0] ?? null;
+      // 平台限制属于来源绑定：选了某份来源，就不能拿同素材另一份来源的
+      // 平台标注替它过关。没有可用来源时留空，让这个编号走缺镜，
+      // 不能拿已标为废片的来源补上。
+      if (platform) return available.find(source => isViralPlatformUsable(source.platforms, platform)) ?? null;
+      return available[0] ?? null;
     };
     const frozenBoundaryOf = (_item: NonNullable<ReturnType<typeof formulaGenerationMaterialForAsset>>,
       bindingId: string | null | undefined): FormulaFrozenBoundary | null =>
@@ -397,13 +413,10 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
     }
 
     for (const item of [...snapshot.view.items].sort((left, right) => left.assetId.localeCompare(right.assetId))) {
-      if (!item.available || item.voiceOver) continue;
+      if (!item.available || item.voiceOver || item.disabled) continue;
       if (item.codes.some(code => formulaSet.has(code.logicalCode))) continue;
-      const candidates = item.sources.filter(candidate => candidate.available && !candidate.excluded
-        && candidate.logicalCode);
-      const source = (platform
-        ? candidates.find(candidate => isViralPlatformUsable(candidate.platforms, platform))
-        : candidates[0]) ?? (platform ? undefined : item.sources[0]);
+      // 补镜和替代都从这个池子里挑，同样不能取废片。
+      const source = usableMaterialSource(item, platform);
       if (!source?.logicalCode) continue;
       const durationUs = snapshot.structureVersion === FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION
         ? frozenBoundaryOf(item, source.bindingId)?.durationUs ?? 0
@@ -486,6 +499,97 @@ export function buildFormulaSchedulingMaterials(db: Database.Database, projectId
 }
 
 /**
+ * 这句缺少的画面（缺口说明用）：沿用逐句匹配的 missing；这一句配上了但排时间取不到时，
+ * 仍要能说清它需要看清什么。文案与选片、进度明细共用。
+ */
+function lineMissingText(need: { subject: string | null; detail: string | null; action: string | null },
+  missing: string | null): string | null {
+  return formulaLineMissingText(need, { missing });
+}
+
+/**
+ * 从冻结快照补一份候选文件：同一编号的其他文件没有进 `materials`（公式只带选中那份），
+ * 但它们仍是这一句的合格候选，补镜要用。取段按冻结的有效片段和动作打点重建。
+ */
+function frozenCandidateFile(request: FormulaGenerationRequest, assetId: string, code: string): SchedulingFile | null {
+  const snapshot = formulaGenerationMaterialSnapshot(request);
+  if (!snapshot) return null;
+  const item = snapshot.view.items.find(candidateItem => candidateItem.assetId === assetId);
+  if (!item) return null;
+  const source = item.sources.find(candidateSource => candidateSource.logicalCode === code
+    && candidateSource.available && !candidateSource.excluded)
+    ?? item.sources.find(candidateSource => candidateSource.logicalCode === code);
+  if (!source) return null;
+  const boundary = item.automaticBoundary ?? item.analysis?.boundary;
+  let durationUs = item.range?.mediaDurationUs ?? item.analysis?.durationUs ?? 0;
+  let usableInUs = item.usableInUs ?? item.analysis?.usableInUs ?? 0;
+  let usableOutUs = item.usableOutUs ?? item.analysis?.usableOutUs ?? durationUs;
+  let hardRange: { inUs: number; outUs: number } | null = null;
+  if (snapshot.structureVersion === FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION) {
+    const frozen = formulaGenerationBoundaryForBinding(request, source.bindingId);
+    if (!frozen || frozen.status !== 'complete' || !frozen.renderRangeUs || !(frozen.durationUs > 0)) return null;
+    durationUs = frozen.durationUs;
+    usableInUs = frozen.renderRangeUs.startUs;
+    usableOutUs = frozen.renderRangeUs.endUs;
+    hardRange = { inUs: usableInUs, outUs: usableOutUs };
+  } else if (boundary?.policy) {
+    usableInUs = boundary.startUs ?? 0;
+    usableOutUs = Math.min(boundary.endUs ?? durationUs, durationUs);
+  }
+  if (!(durationUs > 0) || usableOutUs <= usableInUs) return null;
+  return {
+    assetId, contentFingerprint: item.contentFingerprint, fileName: source.sourceName, logicalCode: code,
+    durationUs, usableInUs, usableOutUs, speech: null,
+    action: item.analysis?.action
+      ? { startUs: item.analysis.action.startUs, doneUs: item.analysis.action.doneUs,
+        endUs: item.analysis.action.endUs, seen: item.analysis.action.seen }
+      : null,
+    ...(hardRange ? { hardRange } : {}),
+  };
+}
+
+/**
+ * 把逐句匹配记录整理成排时间要用的「每句取段 + 本句合格候选」。
+ *
+ * 主镜头时段和候选时段都来自逐句匹配；只保留核验通过的候选，
+ * 核验未通过的候选不在这里复活（工单 05 的结论照用）。
+ */
+export function buildFormulaSchedulingLineTakes(db: Database.Database, request: FormulaGenerationRequest,
+  materials: readonly SchedulingSlotMaterial[], planId: string): SchedulingLineTake[] {
+  const stored = readFormulaLineMatch(db, planId);
+  if (!stored) return [];
+  const byAsset = new Map<string, SchedulingFile>();
+  for (const material of materials) {
+    for (const file of material.files) if (!byAsset.has(file.assetId)) byAsset.set(file.assetId, file);
+  }
+  return stored.document.lines.map(line => {
+    const candidates: SchedulingFile[] = [];
+    const added = new Set<string>();
+    for (const candidate of line.candidates) {
+      if (!candidate.eligible) continue;
+      if (added.has(candidate.assetId)) continue;
+      const base = byAsset.get(candidate.assetId) ?? frozenCandidateFile(request, candidate.assetId, candidate.code);
+      if (!base) continue;
+      added.add(candidate.assetId);
+      const hasTake = candidate.takeInUs !== null && candidate.takeOutUs !== null
+        && (candidate.takeOutUs as number) > (candidate.takeInUs as number);
+      candidates.push({
+        ...base,
+        matchRange: hasTake ? { inUs: candidate.takeInUs as number, outUs: candidate.takeOutUs as number } : null,
+      });
+    }
+    return {
+      lineIndex: line.lineIndex,
+      text: line.text,
+      takeInUs: line.takeInUs,
+      takeOutUs: line.takeOutUs,
+      missing: lineMissingText(line.need, line.missing),
+      candidates,
+    };
+  });
+}
+
+/**
  * 从当前已有的结果往下接一步：建语音识别、AI 判断、定声音或配音阶段并排任务。
  * 幂等：阶段和任务都在就返回；重试失败任务时也从这里接。
  */
@@ -493,7 +597,9 @@ export function queueFormulaV2Plan(db: Database.Database, projectId: string, bat
   selectStage: { id: string; planId: string }, request: FormulaGenerationRequest, output: FormulaGenerationOutput): void {
   if (!isFormulaRulesV2(request.rulesVersion)) return;
   const selection = selectionResult(db, selectStage.id);
-  if (!selection || selection.status !== 'selected') return;
+  // 有句级缺口也继续往下走：缺口句保留稳定句位和台词，其他句子照常定声音、配音、
+  // 排时间，最后落成可在工作台打开的缺口草稿，不阻塞同批其他成片。
+  if (!selection || !selectionHasOnlyShotGaps(selection)) return;
   const mode = voiceMode(request);
   const speech = readFormulaV2Speech(db, selectStage.id);
   if (mode === 'mixed') {
@@ -546,10 +652,19 @@ export function queueFormulaV2Plan(db: Database.Database, projectId: string, bat
   if (!judgment) return;
 
   if (!voiceStageId(db, selectStage.id)) {
+    // 编号公式来自选片结果（逐句匹配），不读冻结时写下的旧槽位编号，
+    // 否则按条重试匹配后这里仍会按旧的导入公式排画面。
     const scriptInput: SchedulingScript = { scriptNumber: output.scriptNumber, copyIndex: output.copyIndex, lines,
-      codes: output.slots.map(slot => slot.logicalCode), estimatedDurationSec: script.targetDurationSec ?? null };
+      codes: selection.slots.map(slot => slot.logicalCode), estimatedDurationSec: script.targetDurationSec ?? null };
+    const materials = buildFormulaSchedulingMaterials(db, projectId, request, selection, speech, platform);
+    // 整篇外部配音是一段连续录音，按行均分只是给画面一个时长预算，不是「这一句说了这么久」：
+    // 不能按逐句取段判缺口，仍按公式镜头 + 动态补镜铺满（既有行为）。
+    const wholeTakeAudio = Boolean(request.input.externalNarrations?.some(item =>
+      item.scriptKey === output.scriptKey && item.audio));
     const input: FormulaVoiceStageInput = { formatVersion: 1, script: scriptInput, voiceMode: mode,
-      materials: buildFormulaSchedulingMaterials(db, projectId, request, selection, speech, platform),
+      materials,
+      // 逐句匹配的取段和合格候选：定声音的缺号替代与排时间的取段/补镜共用这一份。
+      lineTakes: wholeTakeAudio ? [] : buildFormulaSchedulingLineTakes(db, request, materials, output.planId),
       judgment: judgment.judgment };
     const id = randomUUID();
     db.prepare(`INSERT INTO live_mixcut_formula_voice_stages

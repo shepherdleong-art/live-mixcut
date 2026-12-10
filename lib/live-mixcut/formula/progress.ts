@@ -4,11 +4,25 @@ import { getBatchPlanningMode } from '../planning-mode.ts';
 import { formulaExecutionAvailable } from './execution-gate.ts';
 import { readFormulaInputEditing } from './input-editing.ts';
 
+/**
+ * 制作中被问到的四类数量，口径与规格「正在后台制作」一行一致：
+ * 配镜=还在逐句找画面，制作=配镜已定正在排时间/配音/过检查，待补=缺口或需处理，
+ * 就绪=制作检查和封面都已成立、可以审片。四类之和恒等于总条数。
+ */
+export interface FormulaGenerationCounts {
+  matching: number; producing: number; needsReview: number; ready: number;
+}
 export interface FormulaGenerationProgress {
   requestId: string; batchVersionId: string; total: number; ready: number; needsAttention: number;
   pending: number; finished: boolean; inputRevisionOpen: boolean;
+  /** 四类数量的分组口径；ready/needsAttention/pending 继续保留，供旧调用方判断批次状态。 */
+  counts: FormulaGenerationCounts;
   items: Array<{ planId: string; scriptNumber: string; copyIndex: number; phase: string;
-    status: 'pending' | 'running' | 'needs_attention' | 'ready'; detail: string; retryTaskId: string | null }>;
+    status: 'pending' | 'running' | 'needs_attention' | 'ready'; detail: string; retryTaskId: string | null;
+    /** 这句匹配没拿到结果：可按条重试逐句匹配，而不是整批重来。 */
+    retryMatching?: boolean;
+    /** 句级缺口，「去补镜」据此定位到目标脚本和缺口句；没有成片版本的空档也能打开对应草稿。 */
+    shotGaps?: Array<{ lineIndex: number; gapId: string; text: string; status: string }> }>;
 }
 type StageKind = 'select' | 'source_speech' | 'judgment' | 'voice' | 'voice_narration' | 'audio_mapping' | 'narration' | 'timeline' | 'schedule' | 'execution';
 const labels: Record<StageKind, string> = { select: '选片', source_speech: '识别原声', judgment: 'AI 判断', voice: '定声音',
@@ -16,13 +30,56 @@ const labels: Record<StageKind, string> = { select: '选片', source_speech: '�
   execution: '检查画面、声音与包装' };
 const order: StageKind[] = ['select', 'source_speech', 'judgment', 'voice', 'voice_narration',
   'audio_mapping', 'narration', 'timeline', 'schedule', 'execution'];
+
+/**
+ * 逐条状态归并成四类数量。判据只用阶段名和逐条状态：选片还没走完算「配镜」，
+ * 其余没失败的阶段算「制作」，有缺口或需处理算「待补」，已可审片算「就绪」。
+ * 界面只消费这四数，不自己再按文案猜分类。
+ */
+export function summarizeFormulaGeneration(
+  items: FormulaGenerationProgress['items'],
+): FormulaGenerationCounts {
+  const counts: FormulaGenerationCounts = { matching: 0, producing: 0, needsReview: 0, ready: 0 };
+  for (const item of items) {
+    if (item.status === 'ready') counts.ready += 1;
+    else if (item.status === 'needs_attention') counts.needsReview += 1;
+    else if (item.phase === labels.select) counts.matching += 1;
+    else counts.producing += 1;
+  }
+  return counts;
+}
 interface StageResult {
   status?: string; message?: string; issues?: Array<{ message?: string }>; conflicts?: Array<{ message?: string }>;
   narrations?: unknown[];
   slots?: Array<{ logicalCode: string; candidate: unknown; reason: string; replacementCheck?: { message?: string } }>;
+  /** 新规矩：逐句配镜留下的缺口与匹配未完成。 */
+  lineGaps?: Array<{ lineIndex?: number; text?: string; status?: string; missing?: string | null; reason?: string }>;
+}
+/**
+ * 进度明细里的缺镜句：阶段结果里的 lineGaps 换成「去补镜」能用的定位项。
+ * 没有缺口时返回 null，调用方直接展开为空。
+ */
+function shotGapItemsOf(lineGaps: StageResult['lineGaps']): { shotGaps: NonNullable<FormulaGenerationProgress['items'][number]['shotGaps']> } | null {
+  const items = (lineGaps ?? []).flatMap(gap => typeof gap.lineIndex === 'number'
+    ? [{ lineIndex: gap.lineIndex, gapId: `gap:${gap.lineIndex}`, text: gap.text ?? '',
+      status: gap.status ?? 'no_candidate' }] : []);
+  return items.length ? { shotGaps: items } : null;
+}
+
+function lineGapMessage(result: StageResult): string {
+  const gaps = (result.lineGaps ?? []).filter(gap => typeof gap.lineIndex === 'number');
+  if (!gaps.length) return '';
+  const failed = gaps.filter(gap => gap.status === 'match_failed');
+  if (failed.length) {
+    return `匹配未完成（可重试）：第 ${failed.map(gap => (gap.lineIndex as number) + 1).join('、')} 句等 ${failed.length} 句还没有拿到结果`;
+  }
+  const details = gaps.slice(0, 3).map(gap => `第 ${(gap.lineIndex as number) + 1} 句${gap.missing ? `：${gap.missing}` : ''}`);
+  return `有 ${gaps.length} 句缺镜，${details.join('；')}${gaps.length > 3 ? ' 等' : ''}`;
 }
 function resultMessage(result: StageResult | null): string {
   if (!result) return '';
+  const gaps = lineGapMessage(result);
+  if (gaps) return gaps;
   if (result.message) return result.message;
   const issues = [...(result.issues ?? []), ...(result.conflicts ?? [])].map(issue => issue.message).filter(Boolean);
   if (issues.length) return issues.join('；');
@@ -62,7 +119,21 @@ export function readFormulaGenerationProgress(db: Database.Database, projectId: 
   const items: FormulaGenerationProgress['items'] = outputs.map(output => {
     const card = cardMap.get(output.planId);
     const base = { ...output, retryTaskId: null };
-    if (card?.approvable) return { ...base, phase: '待审片', status: 'ready', detail: '制作检查和封面已完成，可预览并确认；正式视频在导出时渲染。' };
+    // 用「做到可审」而不是「可以批量确认」判断就绪：停止批次只让未完成的工作停手，
+    // 不会把已经做好的成片退回制作中，停止后仍要能从进度面板进去审这些成片。
+    if (card?.reviewReady) return { ...base, phase: '待审片', status: 'ready', detail: '制作检查和封面已完成，可预览并确认；正式视频在导出时渲染。' };
+    // 句级缺口已经落成工作台草稿：能打开预览，但还不能审片；计入「待补」而不是「就绪」。
+    if (card?.shotGaps?.length) {
+      const gaps = card.shotGaps;
+      const failed = gaps.filter(gap => gap.status === 'match_failed');
+      const details = gaps.slice(0, 3).map(gap => `第 ${gap.lineIndex + 1} 句${gap.missing ? `：${gap.missing}` : ''}`);
+      return { ...base, phase: '待补镜', status: 'needs_attention',
+        detail: failed.length
+          ? `匹配未完成（可重试）：第 ${failed.map(gap => gap.lineIndex + 1).join('、')} 句等 ${failed.length} 句还没有拿到结果`
+          : `有 ${gaps.length} 句缺镜，${details.join('；')}${gaps.length > 3 ? ' 等' : ''}`,
+        retryTaskId: null, retryMatching: failed.length > 0,
+        shotGaps: gaps.map(gap => ({ lineIndex: gap.lineIndex, gapId: gap.gapId, text: gap.text, status: gap.status })) };
+    }
     const chain = (byPlan.get(output.planId) ?? []).filter(stage => stage.kind !== 'execution' || stage.taskId === card?.executionTask?.id)
       .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
     for (const stage of chain) {
@@ -70,10 +141,19 @@ export function readFormulaGenerationProgress(db: Database.Database, projectId: 
       if (stage.status === 'failed' || result?.status === 'needs_attention' || result?.status === 'blocked') {
         return { ...base, phase: stageLabel(stage.kind), status: 'needs_attention',
           detail: stage.errorMessage || resultMessage(result) || `${stageLabel(stage.kind)}需要处理，请查看这条成片的资料和提示。`,
-          retryTaskId: stage.status === 'failed' ? stage.taskId : null };
+          retryTaskId: stage.status === 'failed' ? stage.taskId : null,
+          retryMatching: Boolean(result?.lineGaps?.some(gap => gap.status === 'match_failed')),
+          ...(shotGapItemsOf(result?.lineGaps) ?? {}) };
       }
       if (stage.status !== 'succeeded') return { ...base, phase: stageLabel(stage.kind),
         status: stage.status === 'running' ? 'running' : 'pending', detail: stage.status === 'cancelled' ? '任务已中止，请检查批次控制状态。' : '后台会继续处理，刷新或关闭页面不会重新选片。' };
+      // 排时间发现句子缺画面：任务本身做完了，这一条要等补镜，不能算失败也不能算就绪。
+      if (stage.kind === 'schedule' && (result?.lineGaps ?? []).length) {
+        return { ...base, phase: stageLabel(stage.kind), status: 'needs_attention',
+          detail: (result && lineGapMessage(result)) || '排时间发现这一条还有句子缺画面，待补镜后继续', retryTaskId: null,
+          retryMatching: Boolean(result?.lineGaps?.some(gap => gap.status === 'match_failed')),
+          ...(shotGapItemsOf(result?.lineGaps) ?? {}) };
+      }
       if (stage.kind === 'audio_mapping' && result?.status === 'mapped' && result.narrations?.length && !request.hasTtsService
         && !chain.some(item => item.kind === 'narration')) {
         return { ...base, phase: labels.narration, status: 'needs_attention',
@@ -87,9 +167,9 @@ export function readFormulaGenerationProgress(db: Database.Database, projectId: 
     return { ...base, phase: card?.productionReady ? '生成审片封面' : chain.length ? '等待下一阶段' : '选片',
       status: card?.coverTask?.status === 'running' ? 'running' : 'pending', detail: '尚未完成制作，请等待后台处理。' };
   });
-  const ready = items.filter(item => item.status === 'ready').length;
-  const needsAttention = items.filter(item => item.status === 'needs_attention').length;
-  return { requestId: request.id, batchVersionId: request.batchVersionId, total: items.length, ready, needsAttention,
-    pending: items.length - ready - needsAttention, finished: items.length > 0 && ready === items.length,
-    inputRevisionOpen: !!readFormulaInputEditing(db, projectId, batchId).revisionId, items };
+  const counts = summarizeFormulaGeneration(items);
+  return { requestId: request.id, batchVersionId: request.batchVersionId, total: items.length,
+    ready: counts.ready, needsAttention: counts.needsReview,
+    pending: items.length - counts.ready - counts.needsReview, finished: items.length > 0 && counts.ready === items.length,
+    inputRevisionOpen: !!readFormulaInputEditing(db, projectId, batchId).revisionId, counts, items };
 }
