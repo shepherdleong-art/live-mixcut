@@ -38,7 +38,6 @@ const { getDb } = await import('../lib/db.ts');
 const db = getDb();
 const { resolveLunaBoundaryStages } = await import('../lib/media-core/luna-boundary/service.ts');
 const { loadFormulaLunaStageCache } = await import('../lib/live-mixcut/formula/material-luna-boundary-store.ts');
-const { parseLunaCoarseResponse } = await import('../lib/media-core/luna-boundary/parsing.ts');
 
 const stages = await resolveLunaBoundaryStages('deepseek', {
   loadStage: async identity => loadFormulaLunaStageCache(db, 'ps838-live', identity),

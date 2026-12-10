@@ -25,7 +25,6 @@ const argOf = (name: string): string | null => {
 
 const root = path.resolve(argOf('--root') ?? path.join('.cache', 'ps838-live'));
 const appDataRoot = path.join(process.env.APPDATA ?? path.join(os.homedir(), 'AppData', 'Roaming'), 'LiveMixcut');
-const gatewayPort = process.env.PS838_GATEWAY ?? '4001';
 
 fs.mkdirSync(path.join(root, 'data'), { recursive: true });
 process.env.LIVE_MIXCUT_DATA_ROOT = root;
