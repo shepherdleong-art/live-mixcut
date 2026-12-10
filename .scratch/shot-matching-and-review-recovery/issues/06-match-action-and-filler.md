@@ -22,4 +22,5 @@ Execution: resolved
 - 2026-12-10 混合模式缺口：有缺口时不再重整短镜头（否则会把缺口悄悄填掉并误报「声音超过最后一段画面」），统一配音与原声＋配音都能产出带缺口的草稿。
 - 证据：`scripts/live-mixcut-take-ranges.test.ts` 覆盖取段落在匹配时段内、动作做完那一下覆盖、有效片段只剩空镜时拒绝并记缺口、1.2 秒主镜头 + 4 秒人声用同句候选补齐、候选用尽准确报缺多少秒、缺号替代只用本句候选、不合格候选即使景别不同也不当选；`scripts/live-mixcut-scheduling.test.ts`、`scripts/live-mixcut-scheduling-hard-range.test.ts` 的硬边界与 0.5 秒借用上限继续通过。
 - 证据命令：`node scripts/live-mixcut-port/run-tests.mjs scripts/live-mixcut-take-ranges.test.ts scripts/live-mixcut-scheduling.test.ts scripts/live-mixcut-scheduling-hard-range.test.ts scripts/live-mixcut-voice-pipeline.test.ts scripts/live-mixcut-renderer.test.ts` 全部通过；`npx tsc --noEmit` 通过。
+- 2026-12-10 真片验收：「颈和腰都能靠住」这句在 PS838 真片上选到 `M39`（`IMG_1041.MP4`），取段 **3.76–5.00 秒**；这份原片的动作打点是 3.75 秒开始坐下、4.50 秒头肩靠到靠背、8.13 秒离场，所以取段完整覆盖「做完 + 0.5 秒」，而不是切到空沙发或提前收。同一批里「皮面纹理」句选到 `M24`（`IMG_1026.MP4`，1.00–3.28 秒），两个镜头的有效片段都不含 NG 重来段。详见 `docs/verification/ps838-live-acceptance.md`。
 - 未做：整篇外部配音是连续录音，按行均分不是「这一句说了这么久」，因此该场景不按逐句取段判缺口，仍按公式镜头 + 动态补镜铺满（既有行为）。
