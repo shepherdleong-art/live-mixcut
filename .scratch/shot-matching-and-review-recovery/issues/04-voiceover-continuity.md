@@ -22,5 +22,6 @@ Execution: resolved
 - 2026-12-10 版本隔离：确认 A → 开新修订确认 B → 生成快照读 B；A 的确认记录与旧预览不被改写，二次开修订从 B 继续（`viral-review-confirm.test.ts` 的 R2/C 段）。
 - 2026-12-10 文档：ADR-0001 / 0003 / 0011 追加 2026-12-10 修订段，`GLOSSARY.md` 的「口播台词」「审脚本表」同步写明「先判断适配、采用才逐字保留」与黄标显示。
 - 证据（M72 等价夹具）：`scripts/viral-copywriter.test.ts` 用同一段原声分别构造「显大 → 落地矮脚」（直接采用）与「显大 → 这是什么皮」（判断裂并修正），并覆盖修补无效时撤口播改纯配音且释放名额；夹具复用真实字段语义（实际台词 / 计划台词 / 位置 / 主卖点），未搬 PS838 真片。
+- 2026-12-10 真片核对：PS838 素材已到位，真实 ASR 确认 `M72 = IMG_1074.MP4`，实际台词是「同样的户型，为什么我们家的更显大？」；`M90 = IMG_1092.MP4` 里含「大高个老公靠到头和腰」与「重新来啊 / no no no」的 NG 重来段。这两条与规格引用的现象一致。**但用 M72 真实台词跑两条稿的连贯修正依赖写稿模型，本机 litellm 的 `GPT-5-6-Luna-Standard` 上游已下线（402），这一项真片验收未跑**，详见 `docs/verification/ps838-live-acceptance.md` 第二节。
 - 证据命令：`node scripts/live-mixcut-port/run-tests.mjs scripts/viral-copywriter.test.ts scripts/viral-copy-check.test.ts scripts/viral-copy-run.test.ts scripts/viral-review-edit.test.ts scripts/viral-copy-single-pass.test.ts scripts/viral-voice-preallocation.test.ts scripts/viral-review-confirm.test.ts` 全部通过；`npx tsc --noEmit` 通过。
 - 风险：连贯判断是词表启发式，真实素材仍需按整段人听复核；同批内放弃的名额不会即时回填，只在后续运行/补写时释放。
