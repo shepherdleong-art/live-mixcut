@@ -155,6 +155,29 @@ function allNonVoFiles(materials: SchedulingSlotMaterial[]): SchedulingFile[] {
   return materials.filter(material => !material.isVo).flatMap(material => material.files);
 }
 
+/**
+ * 这一句匹配记录里的合格候选（含主镜头），按匹配时的优先次序。
+ * 补镜和缺号替代只从这里取；没有匹配记录时返回 null，沿用旧素材池。
+ */
+function lineCandidateFiles(input: SchedulingInput, lineIndexes: readonly number[]): SchedulingFile[] | null {
+  if (!input.lineTakes?.length) return null;
+  const takes = new Map(input.lineTakes.map(take => [take.lineIndex, take]));
+  let seen = false;
+  const files: SchedulingFile[] = [];
+  const added = new Set<string>();
+  for (const lineIndex of lineIndexes) {
+    const take = takes.get(lineIndex);
+    if (!take) continue;
+    seen = true;
+    for (const file of take.candidates) {
+      if (added.has(file.assetId)) continue;
+      added.add(file.assetId);
+      files.push(file);
+    }
+  }
+  return seen ? files : null;
+}
+
 function pickRelatedFile(assetIds: readonly string[], pool: readonly SchedulingFile[], used: Set<string>): SchedulingFile | null {
   const byAsset = new Map(pool.map(file => [file.assetId, file]));
   for (const assetId of assetIds) {
@@ -186,6 +209,17 @@ function substituteMissingSlots(input: SchedulingInput, items: DraftItem[]): str
     if (item.kind !== 'shot' || item.dropped || item.file || item.substitution) continue;
     const lineIndexes = item.lines;
     const direct = input.materials.find(material => material.logicalCode === item.code);
+    // 有逐句匹配记录时，缺号替代只能用这一句的合格候选；候选用尽就是缺口，
+    // 不再从全景池、整片相关排序或任意非口播素材里凑一个。
+    const candidates = lineCandidateFiles(input, lineIndexes);
+    if (candidates) {
+      const file = candidates.find(candidate => !used.has(candidate.assetId)) ?? null;
+      if (file) {
+        item.substitution = { replacedCode: item.code, from: 'line-candidate', file };
+        used.add(file.assetId);
+      } else warnings.push(`${item.code} 缺素材，这一句也没有可用的合格候选`);
+      continue;
+    }
     // 缺的口播镜头当一个普通镜头位置：先从全景展示挑，再从全景体验挑。
     if (direct?.isVo ?? isVoiceOver(item.code)) {
       const file = pickFromPools(input.materials, used);

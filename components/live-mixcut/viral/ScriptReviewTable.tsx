@@ -38,6 +38,9 @@ interface BaselineView {
   closestPairs: PairView[];
 }
 interface ConfirmationView { id: string; sessionId: string; revision: number; confirmedAt: string }
+interface ReviewWarningView {
+  copyIndex: number; ordinal: number; code: string; message: string; level: 'yellow' | 'gray';
+}
 interface EditOptionsView {
   canEdit: boolean; canRevise: boolean; rerankCopyIndexes: number[]; platforms: string[];
   copies: number; unusedTemplatesByPlatform: Partial<Record<string, number>>;
@@ -49,6 +52,8 @@ interface ReviewView {
   model: { id: string; name: string; model: string } | null;
   films: FilmView[]; report: ReportView | null; importedBaseline: BaselineView | null;
   confirmation: ConfirmationView | null; canSchedule: boolean; canConfirm: boolean;
+  /** 写稿验稿留下的黄/灰提示：「口播＋后文」断裂、撤下口播等，带行号和原因。 */
+  warnings?: ReviewWarningView[];
   edit: EditOptionsView | null; message: string;
   calls?: number; cachedScripts?: number;
 }
@@ -408,6 +413,17 @@ export default function ScriptReviewTable({ projectId, batchId, readOnly, onInpu
 
     {!view && <p role="status" className="text-sm text-ink-secondary">正在读取审脚本表…</p>}
     {view && <p className="text-sm text-ink-secondary">{view.message}</p>}
+
+    {view && (view.warnings?.length ?? 0) > 0 && <div className="space-y-1 rounded-lg border border-hairline bg-surface-subtle p-3"
+      data-testid="review-copy-warnings">
+      <p className="text-sm text-ink">写稿验稿提示</p>
+      <ul className="space-y-0.5 text-xs">
+        {view.warnings!.map((warning, index) => <li key={`${warning.copyIndex}-${warning.code}-${index}`}
+          className={warning.level === 'gray' ? 'text-ink-tertiary' : 'text-warn'}>
+          第 {warning.copyIndex} 条{warning.ordinal > 0 ? `第 ${warning.ordinal + 1} 份` : ''}：{warning.message}
+        </li>)}
+      </ul>
+    </div>}
 
     {view && (view.state === 'needs_schedule' || view.state === 'stale') && <div className="space-y-2 rounded-lg border border-hairline bg-surface-subtle p-3">
       <p className="text-sm text-ink">

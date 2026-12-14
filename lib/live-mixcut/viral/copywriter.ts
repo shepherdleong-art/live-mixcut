@@ -35,6 +35,7 @@ import {
   type ViralVoiceSlot,
 } from './voice-quota.ts';
 import { splitBatchScriptSentences } from '../script-sentences.ts';
+import { checkViralCopyContinuity } from './copy-continuity.ts';
 import {
   normalizeProviderError,
   type ProviderErrorCategory,
@@ -44,19 +45,21 @@ import {
 // 常量与类型
 // ---------------------------------------------------------------------------
 
-export const VIRAL_COPY_PROMPT_VERSION = 'viral-copy-v7';
+export const VIRAL_COPY_PROMPT_VERSION = 'viral-copy-v8';
 /** 写作目标语速：每秒 4 个字（配音估算另按 4.1 字/秒，见 planner-types.ts）。 */
 export const COPY_CHARS_PER_SECOND = 4;
 export const COPY_MIN_CHARS = 20;
 export const COPY_CHAR_TOLERANCE = 0.15;
 /** 一行的目标字数：约 18 字，超过就在逗号处切开。 */
 export const COPY_LINE_TARGET_CHARS = 18;
-/** 每条文案的请求硬上限：首稿、空稿重取、一次修补和有限网络重试。 */
+/** 每条文案的请求硬上限：首稿、空稿重取、一次修补、一次撤口播和有限网络重试。 */
 export const COPY_MAX_CALLS = 6;
 /** 首稿最多两次：第一次空/坏结构时只重取一次。 */
 export const COPY_DRAFT_ATTEMPTS = 2;
 /** 有效稿命中硬门禁后最多一次局部修补。 */
 export const COPY_REPAIR_ATTEMPTS = 1;
+/** 修补后仍不连贯时，最多再撤一次口播（改写成连贯纯配音）。 */
+export const COPY_VOICE_WITHDRAW_ATTEMPTS = 1;
 /** 和参考文案连续 12 个中文字相同就算残留。 */
 export const RESIDUAL_RUN_CHARS = 12;
 /** 整批判重：前 14 字相同算重复。 */
@@ -109,10 +112,10 @@ export interface ViralCopyInput {
   /** 全部口播台词，按序号排列。 */
   voLines: readonly string[];
   /**
-   * 写脚本计划预分配到的口播镜头，三种语义不能混：
-   * - 有值：本条必填口播只有这一句，提示词带素材文件夹和位置提示；
+   * 写脚本计划给出的口播候选，三种语义不能混：
+   * - 有值：这一段原声是本条的候选，是否采用由模型按实际台词和本稿主题判断；
    * - null：本条没有分到名额，按纯配音写，不触发漏口播门禁；
-   * - 未传：旧调用方，继续按 voLines 处理。
+   * - 未传：旧调用方，按冻结的 voLines 当候选处理。
    */
   voiceOverAssignment?: ViralVoiceSlot | null;
   /** 同模板已写好的变体（标题 + 正文前 500 字），用来避开重复。 */
@@ -192,6 +195,11 @@ export interface ViralCopyResult {
   warnings: ViralCopyWarning[];
   /** 这条文案实际用掉的模型调用次数。 */
   callCount: number;
+  /**
+   * 这一条最后有没有采用预分配的原声（逐字保留）。
+   * false 表示这条写了纯配音、名额没有被占用，后续脚本还可以再用这一段。
+   */
+  voiceOverAdopted: boolean;
   targetChars: number;
   charCount: number;
   targetDurationSec: number;
@@ -215,7 +223,8 @@ export type ViralCopyErrorCode =
   | 'residual_reference'
   | 'duplicate_copy'
   | 'vo_missing'
-  | 'vo_unauthorized';
+  | 'vo_unauthorized'
+  | 'copy_break';
 
 /** 这条文案失败：调用方把 code 和 message 记进运行记录，其他条继续。 */
 export class ViralCopyError extends Error {
@@ -726,6 +735,10 @@ interface ParsedDraft {
   coverSecondary: string;
   note: string;
   segments: ParsedSegment[];
+  /** 有口播候选时模型的选择：true=采用这一句，false=改用连贯纯配音，null=没声明（按正文判断）。 */
+  voiceOverUsed: boolean | null;
+  /** 模型给出的采用/不采用理由；只用于审表提示，不写进正文。 */
+  voiceOverReason: string;
 }
 
 const META_SEGMENT = /修改说明|改写说明|字数统计|以上为|已修改|说明：/;
@@ -764,7 +777,11 @@ function parseDraft(value: unknown, whitelistLength: number): ParsedDraft | null
     segments.push({ label, text, refs });
   }
   if (!segments.length) return null;
-  return { title, coverPrimary, coverSecondary, note, segments };
+  const decision = cleanText(body.voiceOverDecision).toLowerCase();
+  const voiceOverUsed = ['skip', '不采用', '不用', '放弃'].includes(decision) ? false
+    : ['adopt', '采用', '用'].includes(decision) ? true : null;
+  return { title, coverPrimary, coverSecondary, note, segments, voiceOverUsed,
+    voiceOverReason: cleanText(body.voiceOverReason) };
 }
 
 function toSegments(parsed: ParsedSegment[], whitelistIds: readonly string[]): ViralCopySegment[] {
@@ -777,16 +794,6 @@ function toSegments(parsed: ParsedSegment[], whitelistIds: readonly string[]): V
 
 function bodyTextOf(segments: readonly ViralCopySegment[], lines: readonly ViralCopyLine[]): string {
   return lines.map(line => line.text).join('\n');
-}
-
-/** 有可用台词时才要求正文逐字引用。 */
-function meetsVoiceLineRequirement(segments: readonly ViralCopySegment[], voLines: readonly string[]): boolean {
-  if (voLines.length === 0) return true;
-  const body = normalizeCompare(segments.map(segment => segment.text).join('\n'));
-  return voLines.some(line => {
-    const vo = normalizeCompare(line);
-    return Boolean(vo) && body.includes(vo);
-  });
 }
 
 /**
@@ -1013,8 +1020,8 @@ interface MaterialRuleOptions {
 /** 抖音首段规则：按位置提示改写，删掉和开头口播冲突的「开头必须用配音写新钩子」。 */
 function douyinSegmentRule(assignment: ViralVoiceSlot | null): string {
   const first = assignment?.placement === 'opening'
-    ? '第一段直接以给定的口播台词起头，或把它自然融进开场；其余句子沿用参考开头的手法换成新的具体句子。'
-    : '第一段沿用参考开头的手法，换成新的具体句子；引用的口播台词适合开头时，第 1 段可以直接以它起头，不要另写配音钩子。';
+    ? '第一段直接以给定的口播台词起头，或把它自然融进开场；如果这句原声接不上本稿主题，就按纯配音写开场，不要硬塞。其余句子沿用参考开头的手法换成新的具体句子。'
+    : '第一段沿用参考开头的手法，换成新的具体句子；引用的口播台词适合开头时，第 1 段可以直接以它起头，不要另写配音钩子；接不上就不要引用。';
   const placement = assignment
     ? `本条那一句口播的位置提示是${voicePlacementLabel(assignment.placement)}：${voicePlacementGuideOf(assignment.placement)}`
     : '';
@@ -1028,19 +1035,21 @@ function materialRules(options: MaterialRuleOptions): string[] {
   if (mode === 'pure') {
     voiceRules.push('本条没有分到口播镜头：整篇写成纯配音文案，每句配本平台的实拍画面；不要写本平台任何一句已知口播台词，也不要编造演员原声。');
   } else if (assignment) {
-    voiceRules.push(`本条必填口播台词只有这一句：「${assignment.line}」（${voicePlacementLabel(assignment.placement)}）。${voicePlacementGuideOf(assignment.placement)}`);
-    voiceRules.push('全篇只逐字引用这句口播一次，可以自然融入段落，前后的配音照常写。本平台其他口播台词一句都不要写。');
+    voiceRules.push(`voiceOverAssignment 是一个候选，不是必须填满的名额：先读 actualText（演员实际说的话）和本条主卖点，判断这段原声能不能自然接上本稿主题和所在段落。`);
+    voiceRules.push(`能接上才采用：采用时全篇逐字引用 line 一次（「${assignment.line}」），位置提示是${voicePlacementLabel(assignment.placement)}：${voicePlacementGuideOf(assignment.placement)}接不上就整篇写成连贯配音，不要为了用口播硬塞另一个话题，并在 voiceOverDecision 写 skip。`);
+    voiceRules.push('位置提示只是采用后的安放偏好；写完读一遍「口播＋紧接的后文」：提问要有人回答，陈述要有解释或演示。');
+    voiceRules.push('本平台其他口播台词一句都不要写。');
   } else if (!hasVoiceLines) {
     voiceRules.push('整篇写成配音文案，每句配本平台的实拍画面，不要编造演员原声。');
   } else if (douyin) {
-    voiceRules.push('整篇配音也可以。引用 voiceOverLines 时全篇最多一句，只引用一次。开头类可用作开场，结尾类可用作收尾，这两类只需符合段落语义。中段类与未分类只引用和主卖点对上的原声，放在正文展开处，避开首段和最后一段的末句。');
+    voiceRules.push('整篇配音也可以。voiceOverLines 是候选原声：能自然接上本稿主卖点才引用，全篇最多一句、只引用一次。开头类可用作开场，结尾类可用作收尾，这两类只需符合段落语义。中段类与未分类只引用和主卖点对上的原声，放在正文展开处，避开首段和最后一段的末句。接不上就不要引用，写连贯纯配音。');
   } else {
-    voiceRules.push('每条文案至少逐字写进一句 voiceOverLines 里的引用，按它的 placement 提示放在模板里意思最合适的位置。');
+    voiceRules.push('voiceOverLines 是候选原声：先看它实际在说什么，能接上本稿主卖点才逐字引用其中最多一句；接不上就整篇写成连贯配音，不要为了凑口播硬塞另一个话题。');
   }
   if (usesVoiceLines) {
     voiceRules.push(
-      'voiceOverLines 是原片真实引用：逐字照抄，不要改字、不要加语气词、不要换标点。lineSource=planned_line 是计划台词，lineSource=source_speech 是没有预写台词时的实际原声；两种都不受「不念型号」约束。',
-      'voiceOverReference 把计划台词和实际原声分开列出，只用于核对来源、语气和节奏；不要另外编造台词，也不要拿实际原声覆盖计划台词。',
+      'voiceOverLines 是原片真实引用：决定引用后逐字照抄 line，不要改字、不要加语气词、不要换标点。lineSource=planned_line 是计划台词，lineSource=source_speech 是没有预写台词时的实际原声；两种都不受「不念型号」约束。',
+      'voiceOverReference 把计划台词和实际原声分开列出，用来核对来源、语气和节奏：actualText 是演员实际说的话，判断这段原声适不适合本稿看它；不要另外编造台词，也不要把实际原声改写成计划台词。',
     );
   }
   voiceRules.push('folders 与 placement 是素材文件夹给出的位置偏好：优先按它安排这句口播所在的段落；放在段内靠后、或与前后句自然衔接都可以，不因此判不合格。folders 不能证明产品效果、材质、价格或数字承诺，宣传依据仍只来自卖点和详情页原文。');
@@ -1065,11 +1074,15 @@ function charRequirement(targetChars: number): Record<string, unknown> {
   };
 }
 
-function draftOutputFormat(): Record<string, unknown> {
+function draftOutputFormat(voiceOverCandidate = false): Record<string, unknown> {
   return {
     title: '标题 4～16 字，写具体卖点或场景',
     coverTitleParts: { primary: '封面主标题 4～12 字', secondary: '封面副标题 4～10 字，只回答主标题提出的那个问题' },
     note: '修改说明 3～5 句：换了哪些卖点/参数、人群换成什么、痛点精简到几个、保留模板什么结构',
+    ...(voiceOverCandidate ? {
+      voiceOverDecision: 'adopt=采用这段原声，正文逐字引用一次；skip=不采用，整篇写成连贯纯配音',
+      voiceOverReason: '一句话说明为什么采用或不采用，不写进正文',
+    } : {}),
     segments: [{ label: '纯段名，不带【】', text: '这一段的文案正文', refs: ['用到的卖点编号，1-based，至少一段非空'] }],
   };
 }
@@ -1084,26 +1097,34 @@ function buildDraftPrompt(input: ViralCopyInput, styleGuide: string, points: rea
   // 纯配音不把本平台口播原声交给模型，免得它顺手写进正文；旧调用方保持原样。
   const platformVoiceMaterials = input.materials.filter(item =>
     item.voiceOver && isViralPlatformUsable(item.platforms, input.platform));
-  const listedVoiceMaterials = platformVoiceMaterials.filter(item =>
-    (!assignment || item.logicalCode === assignment.code) && input.voLines.includes(voiceLineText(item) ?? ''));
+  // 计划台词和实际原声都可能出现在候选清单里；按素材编号锁定本条候选，避免同一句原声重复列出。
+  const voiceItemMatches = (item: ViralMaterialItem, lines: readonly string[]): boolean =>
+    [voiceLineText(item), item.voiceReference?.plannedLine, item.voiceReference?.actualText]
+      .some(line => Boolean(line) && lines.includes(String(line)));
+  const listedVoiceMaterials = platformVoiceMaterials.filter(item => assignment
+    ? item.logicalCode === assignment.code
+      && (voiceItemMatches(item, input.voLines)
+        || (Boolean(assignment.actualText) && item.voiceReference?.actualText === assignment.actualText))
+    : voiceItemMatches(item, input.voLines));
   const referenceMaterials = mode === 'compat' && !douyin ? platformVoiceMaterials : listedVoiceMaterials;
   const hardRules = [
     `正文不能和参考文案连续 ${RESIDUAL_RUN_CHARS} 个中文字相同。`,
     '钩子、开头两句、主卖点展开和结尾不能和本批已有文案重复；整句也按口播豁免规则判重。',
     ...(assignment
-      ? [`本条必填口播台词必须逐字出现这一句：${assignment.line}`]
+      ? [`采用这段原声时，line 必须逐字出现且只出现一次：${assignment.line}；接不上本稿主题就写纯配音，在 voiceOverDecision 写 skip，不要硬塞。`]
       : !douyin && input.voLines.length
-        ? [`本平台必填口播台词必须逐字出现至少一句：${input.voLines.join(' / ')}`]
+        ? ['voiceOverLines 是候选原声：能接上本稿才逐字引用其中最多一句；接不上就写连贯纯配音，不要硬塞。']
         : []),
     ...(mode === 'pure'
       ? ['本条没有分到口播镜头：全篇写成配音文案，不要写本平台任何一句已知口播台词。'] : []),
+    '写完读一遍「口播＋紧接的后文」：提问后面要有人回答，陈述后面要有解释或演示，不要突然换话题。',
   ];
   return {
     kind: 'viral_draft',
     task: `把参考文案里讲别家产品的话，换成讲我家这款（${input.template.category || '家居产品'}${input.template.subCategory ? ` / ${input.template.subCategory}` : ''}）。`,
     platform: input.platform,
     targetDurationSec: input.durationSec,
-    outputFormat: draftOutputFormat(),
+    outputFormat: draftOutputFormat(Boolean(assignment)),
     charRequirement: charRequirement(targetChars),
     draftingRule: '一次写完整可交付的首稿，直接在 note 里写 3～5 句修改说明；不要等后续润色或补说明。',
     hardRules,
@@ -1128,10 +1149,12 @@ function buildDraftPrompt(input: ViralCopyInput, styleGuide: string, points: rea
       voiceOverAssignment: {
         logicalCode: assignment.code,
         line: assignment.line,
+        actualText: assignment.actualText || assignment.line,
         folders: [...assignment.folders],
         placement: assignment.placement,
         placementLabel: voicePlacementLabel(assignment.placement),
         guidance: voicePlacementGuideOf(assignment.placement),
+        fitRule: '先判断 actualText 和本条主卖点/整稿主题搭不搭：搭得上才逐字引用 line 一次；搭不上就写连贯纯配音并在 voiceOverDecision 写 skip，不要为了用原声换掉本稿话题。',
       },
     } : {}),
     rules: materialRules({ hasFootageInfo, hasVoiceLines: input.voLines.length > 0, mode, douyin, assignment }),
@@ -1331,12 +1354,16 @@ function filterKeyOf(
 }
 
 interface HardIssue {
-  code: 'residual_reference' | 'duplicate_copy' | 'vo_missing' | 'vo_unauthorized';
+  code: 'residual_reference' | 'duplicate_copy' | 'vo_missing' | 'vo_unauthorized' | 'copy_break';
   message: string;
   hits?: string[];
   batchText?: string;
   requiredLines?: string[];
   segmentIndexes?: number[];
+  /** 后文不连贯时指向的行号（从 1 数）；修补提示词和 warnings 都按它讲清楚位置。 */
+  lineNumbers?: number[];
+  /** 后文不连贯的具体原因；同一条文案可能有多处，逐条列给模型。 */
+  reasons?: string[];
 }
 
 /** 校验与最终切行共用同一段引用。引用内部可以含有另一句较短的已知台词。 */
@@ -1389,12 +1416,62 @@ function assignedVoiceIssues(segments: readonly ViralCopySegment[], assignment: 
   return issues;
 }
 
+/** 预分配的这一句是否真的逐字写进了正文。 */
+function containsVoiceLine(segments: readonly ViralCopySegment[], line: string): boolean {
+  const target = normalizeCompare(line);
+  if (!target) return false;
+  return segments.some(segment => normalizeCompare(segment.text).includes(target));
+}
+
+/**
+ * 这一条是否采用预分配的原声：写进正文就算采用；没写时看模型声明的 skip，
+ * 没声明时按旧稿的漏写处理，给一次修补机会。
+ */
+function resolveVoiceOverUse(segments: readonly ViralCopySegment[], input: ViralCopyInput,
+  mode: VoiceAssignmentMode, declared: boolean | null): boolean {
+  if (mode !== 'assigned' || !input.voiceOverAssignment) return false;
+  if (containsVoiceLine(segments, input.voiceOverAssignment.line)) return true;
+  return declared !== false;
+}
+
+/** 把出问题的行文本映射回它所在的段，修补只改这些段。 */
+function segmentIndexesOfTexts(segments: readonly ViralCopySegment[], texts: readonly string[]): number[] {
+  const targets = new Set<number>();
+  for (const text of texts) {
+    const target = normalizeCompare(text);
+    if (!target) continue;
+    for (const [index, segment] of segments.entries()) {
+      if (normalizeCompare(segment.text).includes(target)) {
+        targets.add(index);
+        break;
+      }
+    }
+  }
+  return [...targets].sort((left, right) => left - right);
+}
+
+/** 口播＋后文的连贯检查；行号沿用切行后的行号，供修补和审表黄标讲清楚位置。 */
+function continuityIssuesOf(segments: readonly ViralCopySegment[], input: ViralCopyInput,
+  mode: VoiceAssignmentMode, voiceOverUsed: boolean): HardIssue[] {
+  const splitAssignment = mode === 'assigned' ? (voiceOverUsed ? input.voiceOverAssignment ?? null : null)
+    : mode === 'pure' ? null : undefined;
+  const lines = splitCopiesIntoLines(segments, input.voLines, splitAssignment);
+  return checkViralCopyContinuity(lines).map(issue => ({
+    code: 'copy_break' as const,
+    message: issue.message,
+    lineNumbers: [issue.lineIndex, ...(issue.nextLineIndex === null ? [] : [issue.nextLineIndex])],
+    reasons: [issue.message],
+    segmentIndexes: segmentIndexesOfTexts(segments, [issue.text, issue.nextText]),
+  }));
+}
+
 function hardIssuesOf(
   segments: readonly ViralCopySegment[],
   input: ViralCopyInput,
   batchTexts: readonly string[],
-  requiredVoiceLines: readonly string[],
   knownVoiceLines: readonly string[],
+  mode: VoiceAssignmentMode,
+  voiceOverUsed: boolean,
 ): HardIssue[] {
   const issues: HardIssue[] = [];
   const bodyText = segments.map(segment => segment.text).join('\n');
@@ -1407,11 +1484,14 @@ function hardIssuesOf(
   if (duplicate) {
     issues.push({ code: 'duplicate_copy', message: '和本批已有文案太像（高度雷同）', batchText: duplicate });
   }
-  if (input.voiceOverAssignment !== undefined) {
-    issues.push(...assignedVoiceIssues(segments, input.voiceOverAssignment, knownVoiceLines));
-  } else if (!meetsVoiceLineRequirement(segments, requiredVoiceLines)) {
-    issues.push({ code: 'vo_missing', message: '漏写本平台必填口播台词', requiredLines: [...requiredVoiceLines] });
+  // 口播是候选：只有决定采用时才要求逐字出现；不采用就按纯配音查有没有偷用别的原声。
+  if (mode === 'assigned') {
+    issues.push(...assignedVoiceIssues(segments, voiceOverUsed ? input.voiceOverAssignment ?? null : null,
+      knownVoiceLines));
+  } else if (mode === 'pure') {
+    issues.push(...assignedVoiceIssues(segments, null, knownVoiceLines));
   }
+  issues.push(...continuityIssuesOf(segments, input, mode, voiceOverUsed));
   return issues;
 }
 
@@ -1421,8 +1501,10 @@ function buildCombinedRepairPrompt(
   input: ViralCopyInput,
   title: string,
   cover: { primary: string; secondary: string },
+  options: { withdrawReason?: string } = {},
 ): Record<string, unknown> {
   const voiceAssignmentGiven = input.voiceOverAssignment !== undefined;
+  const hasBreak = issues.some(issue => issue.code === 'copy_break');
   return {
     kind: 'viral_repair',
     task: '只修下面列出的硬问题，其他已经合格的段落保持原句，不重写全文。',
@@ -1433,7 +1515,10 @@ function buildCombinedRepairPrompt(
       ...(issue.batchText ? { similarCopy: issue.batchText.slice(0, 500) } : {}),
       ...(issue.requiredLines ? { requiredVoiceLines: issue.requiredLines } : {}),
       ...(issue.segmentIndexes ? { segmentNumbers: issue.segmentIndexes.map(index => index + 1) } : {}),
+      ...(issue.lineNumbers ? { lineNumbers: issue.lineNumbers } : {}),
+      ...(issue.reasons ? { reasons: issue.reasons } : {}),
     })),
+    ...(options.withdrawReason ? { withdrawVoiceOverReason: options.withdrawReason } : {}),
     currentDraft: {
       title,
       coverTitleParts: cover,
@@ -1443,6 +1528,7 @@ function buildCombinedRepairPrompt(
       voiceOverAssignment: {
         logicalCode: input.voiceOverAssignment.code,
         line: input.voiceOverAssignment.line,
+        actualText: input.voiceOverAssignment.actualText || input.voiceOverAssignment.line,
         placement: input.voiceOverAssignment.placement,
         placementLabel: voicePlacementLabel(input.voiceOverAssignment.placement),
       },
@@ -1451,14 +1537,19 @@ function buildCombinedRepairPrompt(
       '输出相同数量、相同 label、相同顺序的 segments。',
       '没有命中问题的段落逐字保留，不改写、不扩写、不删句。',
       '照抄问题只改连续相同的片段；雷同问题只换掉和已有文案重合的钩子/句子。',
-      ...(voiceAssignmentGiven
-        ? [input.voiceOverAssignment
-          ? '把分配的口播台词原样融入段落，只保留一次。删去重复引用，其他口播台词改为配音文案。'
-          : '把正文中的所有已知口播台词改为配音文案。']
-        : ['漏口播时把 requiredVoiceLines 中任意一句原样放进最合适的段落；逐字保留已经出现的口播台词。']),
+      ...(hasBreak
+        ? ['后文不连贯时，只改命中的那一句或紧接的后一句：提问要有人回答，陈述要有解释或演示；改完再读一遍，不要留下新的断裂。']
+        : []),
+      ...(options.withdrawReason
+        ? [`这次直接撤下这段口播（${options.withdrawReason}）：把命中的段落改成不引用任何已知口播台词的连贯配音，其他段逐字保留。`]
+        : voiceAssignmentGiven
+          ? [input.voiceOverAssignment
+            ? '采用的口播台词原样保留一次；如果它接不上本稿主题，可以撤下这段口播，把命中的段落改成连贯纯配音并在 voiceOverDecision 写 skip。删去重复引用，其他口播台词改为配音文案。'
+            : '把正文中的所有已知口播台词改为配音文案。']
+          : ['voiceOverLines 只是候选：逐字保留已经出现的口播台词，没写口播也不用硬塞。']),
       '保留原 refs；行动引导和卖点依据不能删。',
     ],
-    outputFormat: draftOutputFormat(),
+    outputFormat: draftOutputFormat(Boolean(input.voiceOverAssignment)),
     negativeRules: NEGATIVE_RULES,
     scanFacts: input.materials.length
       ? groupMaterials(input.materials).slice(0, 8) : [],
@@ -1503,6 +1594,9 @@ function mergeTargetedRepair(
       }
       if (!found) targets.add(0);
     } else if (issue.code === 'vo_unauthorized') {
+      for (const index of issue.segmentIndexes ?? []) targets.add(index);
+    } else if (issue.code === 'copy_break') {
+      // 后文不连贯只改命中的那一句或紧接的后一句，其余段保持原句。
       for (const index of issue.segmentIndexes ?? []) targets.add(index);
     }
   }
@@ -1558,7 +1652,6 @@ export async function writeViralCopy(source: ViralCopyInput, deps: ViralCopyDeps
     };
   }
   const input = { ...source, materials, voLines };
-  const requiredVoiceLines = douyin ? [] : voLines;
   // 整批判重豁免：本平台全部已知口播台词（素材清单 + 调用方冻结快照），
   // 不只豁免对上主卖点的那一句，跨平台合法复用同一条全平台口播不会被判雷同。
   const exemptVoiceLines = [...new Set([...availableLines, ...source.voLines].filter(Boolean))];
@@ -1707,7 +1800,11 @@ export async function writeViralCopy(source: ViralCopyInput, deps: ViralCopyDeps
   let title = draft.title;
   let cover = { primary: draft.coverPrimary, secondary: draft.coverSecondary };
   let note = draft.note;
-  let issues = hardIssuesOf(segments, input, input.batchTexts ?? [], requiredVoiceLines, exemptVoiceLines);
+  // 口播是候选：先按模型声明和正文判断这一条到底用不用这段原声。
+  let voiceOverUsed = resolveVoiceOverUse(segments, input, mode, draft.voiceOverUsed);
+  let withdrewVoiceOver = false;
+  let issues = hardIssuesOf(segments, input, input.batchTexts ?? [], exemptVoiceLines, mode, voiceOverUsed);
+  const breaksBeforeRepair = issues.filter(issue => issue.code === 'copy_break');
   if (issues.length) {
     let repaired: ViralCopySegment[] | null = null;
     let repairDraft: ParsedDraft | null = null;
@@ -1739,16 +1836,70 @@ export async function writeViralCopy(source: ViralCopyInput, deps: ViralCopyDeps
       cover = { primary: repairDraft.coverPrimary, secondary: repairDraft.coverSecondary || cover.secondary };
     }
     if (!note && repairDraft?.note) note = repairDraft.note;
-    issues = hardIssuesOf(segments, input, input.batchTexts ?? [], requiredVoiceLines, exemptVoiceLines);
+    voiceOverUsed = resolveVoiceOverUse(segments, input, mode, repairDraft?.voiceOverUsed ?? null);
+    issues = hardIssuesOf(segments, input, input.batchTexts ?? [], exemptVoiceLines, mode, voiceOverUsed);
+    if (issues.length && mode === 'assigned' && voiceOverUsed
+      && issues.some(issue => issue.code === 'copy_break')
+      && issues.every(issue => ['copy_break', 'vo_missing', 'vo_unauthorized'].includes(issue.code))) {
+      // 修补后仍不连贯：按规格撤下这段口播，改成连贯配音，只再修命中问题的一段。
+      const withdrawnInput = { ...input, voiceOverAssignment: null };
+      const reason = issues.map(issue => issue.message).join('；');
+      let withdrawnSegments: ViralCopySegment[] | null = null;
+      for (let attempt = 1; attempt <= COPY_VOICE_WITHDRAW_ATTEMPTS; attempt += 1) {
+        let withdrawDraft: ParsedDraft | null = null;
+        try {
+          const reply = await runner.request('repair', DRAFT_SYSTEM_PROMPT,
+            buildCombinedRepairPrompt(segments, issues, withdrawnInput, title, cover,
+              { withdrawReason: '这段原声接不上本稿主题，改用连贯配音' }));
+          withdrawDraft = parseDraft(reply, Math.max(1, whitelist.length));
+        } catch (error) {
+          if (error instanceof ViralCopyError) throw error;
+          deps.signal.throwIfAborted();
+          throw new ViralCopyError('model_failed',
+            describeViralModelFailure(deps.model, error), runner.localCount);
+        }
+        if (!withdrawDraft) continue;
+        const next = toSegments(withdrawDraft.segments, whitelist.map(point => point.id));
+        const merged = mergeTargetedRepair(segments, next, issues, withdrawnInput, exemptVoiceLines);
+        if (merged && keepsTemplate(merged)) {
+          withdrawnSegments = merged;
+          if (withdrawDraft.title && !usedTitles.has(normalizeCompare(withdrawDraft.title))) title = withdrawDraft.title;
+          if (withdrawDraft.coverPrimary) {
+            cover = { primary: withdrawDraft.coverPrimary, secondary: withdrawDraft.coverSecondary || cover.secondary };
+          }
+          break;
+        }
+      }
+      if (withdrawnSegments) {
+        segments = withdrawnSegments;
+        voiceOverUsed = false;
+        withdrewVoiceOver = true;
+        warnings.push({ code: 'vo_withdrawn', level: 'yellow',
+          message: `口播与后文接不上（${reason}），已撤下这段原声改成连贯配音；这个名额没有占用，后续脚本可以再用。` });
+        issues = hardIssuesOf(segments, withdrawnInput, input.batchTexts ?? [], exemptVoiceLines, 'pure', false);
+      }
+    }
     if (issues.length) {
       const first = issues[0];
       throw new ViralCopyError(first.code,
         `${first.message}，局部修补一次后仍未解决，已判失败，可单条重试`, runner.localCount);
     }
   }
+  if (breaksBeforeRepair.length && !withdrewVoiceOver) {
+    const lineNumbers = [...new Set(breaksBeforeRepair.flatMap(issue => issue.lineNumbers ?? []))];
+    warnings.push({ code: 'copy_continuity_repaired', level: 'yellow',
+      message: `第 ${lineNumbers.join('、')} 行「口播＋后文」原来接不上（${breaksBeforeRepair
+        .map(issue => issue.message).join('；')}），已局部改写后接上。` });
+  } else if (!breaksBeforeRepair.length && !withdrewVoiceOver && mode === 'assigned' && !voiceOverUsed) {
+    warnings.push({ code: 'vo_not_used', level: 'yellow',
+      message: `这段原声没有采用：${draft.voiceOverReason || '接不上本稿主题'}；本条写的是连贯配音，名额不作占用，后续脚本可以再用。` });
+  }
 
-  const lines = splitCopiesIntoLines(segments, source.voiceOverAssignment === undefined ? frozenLines : source.voLines,
-    source.voiceOverAssignment);
+  const voLinesForSplit = source.voiceOverAssignment === undefined ? frozenLines : source.voLines;
+  const splitAssignment: ViralVoiceSlot | null | undefined = mode === 'assigned'
+    ? (voiceOverUsed ? source.voiceOverAssignment ?? null : null)
+    : mode === 'pure' ? null : undefined;
+  const lines = splitCopiesIntoLines(segments, voLinesForSplit, splitAssignment);
   const bodyText = bodyTextOf(segments, lines);
   const charCount = segments.reduce((sum, segment) => sum + cnLength(segment.text), 0);
   if (charCount < bounds.min || charCount > bounds.max) {
@@ -1766,6 +1917,9 @@ export async function writeViralCopy(source: ViralCopyInput, deps: ViralCopyDeps
       message: '没有生成修改说明，不影响使用' });
   }
 
+  // 采用与否是写稿结果的一部分：copy-run 按它决定要不要记这个名额的占用。
+  const voiceOverAdopted = mode === 'assigned' ? voiceOverUsed
+    : mode === 'compat' ? voLines.some(line => containsVoiceLine(segments, line)) : false;
   return {
     title,
     coverTitleParts: cover,
@@ -1776,6 +1930,7 @@ export async function writeViralCopy(source: ViralCopyInput, deps: ViralCopyDeps
     noteMissing,
     warnings,
     callCount: runner.localCount,
+    voiceOverAdopted,
     targetChars,
     charCount,
     targetDurationSec: input.durationSec,

@@ -40,7 +40,7 @@ async function read<T>(response: Response): Promise<T> {
   return body;
 }
 
-export default function FormulaVideoImportPanel({ projectId, batchId, stepActive, inputRevision, readOnly, onChanged, onEnterScripts, aiModelId, onModelLock, aiControls, notice, openAssetRequest }: {
+export default function FormulaVideoImportPanel({ projectId, batchId, stepActive, inputRevision, readOnly, onChanged, onEnterScripts, aiModelId, onModelLock, aiControls, notice, openAssetRequest, inputEditing, onReviseInput, revising }: {
   projectId: string; batchId: string; stepActive: boolean; inputRevision: number; readOnly: boolean; onChanged: () => Promise<void>;
   onEnterScripts: () => void;
   /** 页面最上面选的「AI 模型」（工单 13），画面分析用它；空字符串表示还没选。 */
@@ -53,6 +53,10 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
   notice?: ReactNode;
   /** 从生成设置的缺口跳过来时要打开的素材；只负责选中并展开现有编辑器。 */
   openAssetRequest?: { assetId: string; nonce: number } | null;
+  /** 输入已锁定时，素材状态页直接提供「修改下一轮输入」。 */
+  inputEditing?: { editable: boolean; canRevise: boolean; revisionId: string | null };
+  onReviseInput?: () => Promise<void> | void;
+  revising?: boolean;
 }) {
   const [index, setIndex] = useState<FormulaMaterialIndex | null>(null);
   const [notes, setNotes] = useState<NotesView | null>(null);
@@ -439,10 +443,10 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
     if (!item || !item.sources.some(source => source.excludedReason !== 'preview')) return null;
     return <div className="space-y-1">
       <button type="button" className="btn-secondary text-xs"
-        title={item.disabled ? '让此素材重新参与本批次' : '从本批次的后续分析和生产中停用，保留原片'}
+        title={item.disabled ? '让这段原片重新参与本批次，原有的分析与人工片段都保留' : '本批次不再取用这段原片；原片、分析和人工片段都保留'}
         disabled={readOnly || !view?.editable || Boolean(modelLocked || importBusy || materialUsage.savingAssetId)}
         onClick={() => void materialUsage.setDisabled(assetId, !item.disabled)}>
-        {materialUsage.savingAssetId === assetId ? '保存中…' : item.disabled ? '恢复使用' : '停用此素材'}
+        {materialUsage.savingAssetId === assetId ? '保存中…' : item.disabled ? '恢复使用' : '标为废片'}
       </button>
       {materialUsage.error?.assetId === assetId && <p role="alert" className="text-xs text-fail">{materialUsage.error.message}</p>}
     </div>;
@@ -567,12 +571,12 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
           </p>
           {contentReviewRejected && <p className="text-xs text-warn">有素材被上游内容审核拒绝（HTTP 451）。</p>}
           {failedMaterials.size > 0 && <>
-            <p className="text-xs text-ink-secondary">可停用失败素材，用其余素材继续生产。停用只影响本批次，原片保留。</p>
+            <p className="text-xs text-ink-secondary">可把失败素材标为废片，用其余素材继续生产。只影响本批次，原片保留。</p>
             <ul className="max-h-44 space-y-1 overflow-y-auto text-xs">
               {[...failedMaterials].map(([assetId, { note, message }]) => <li key={assetId} className="flex flex-wrap items-center justify-between gap-1 border-t border-hairline pt-1">
                 <div className="min-w-0 break-all">
                   <p>{note.logicalCode && `${note.logicalCode} · `}{note.sourceName}
-                    {materialById.get(assetId)?.disabled && <span className="text-warn"> · 已停用</span>}
+                    {materialById.get(assetId)?.disabled && <span className="text-warn"> · 废片</span>}
                   </p>
                   <p className="text-ink-secondary">{message}</p>
                 </div>
@@ -613,8 +617,11 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
     <FormulaMaterialReadinessPanel key={batchId} projectId={projectId} batchId={batchId}
       revisionKey={`${view?.revision ?? 0}:${notes?.revision ?? 0}:${notes?.run?.state ?? ''}:${notes?.run?.succeeded ?? 0}:${errors.length}`}
       disabled={readOnly || !view?.editable}
-      onRangesUpdated={reloadDetails}
+      onMaterialsChanged={reloadDetails}
       onOpenPreviewProxies={() => setProxyDialog({ open: true, firstRun: false })}
+      inputEditing={inputEditing}
+      onReviseInput={onReviseInput}
+      revising={revising}
       analysis={{
         run: notes?.run ?? null,
         active: running || organizing || stopping,

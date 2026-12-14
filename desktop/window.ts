@@ -130,23 +130,28 @@ async function postLinkedFiles(
     throw new Error(`一次最多登记 ${MAX_LINKED_IMPORT_FILES} 个视频，请分批选择`);
   }
   const projectId = projectIdFromWorkbenchUrl(window.webContents.getURL());
+  const gapImport = context?.planId && context.batchId
+    ? `/api/live-mixcut/batches/${encodeURIComponent(context.batchId)}/outputs/${encodeURIComponent(context.planId)}/import-media?projectId=${encodeURIComponent(projectId)}`
+    : null;
+  const assetIds = new Set<string>();
   const requestId = randomUUID();
   const controller = new AbortController();
   activeLinkedImports.set(requestId, controller);
   try {
-    return await runLinkedImportBatch({
+    const result = await runLinkedImportBatch({
       requestId,
       filePaths,
       signal: controller.signal,
       onProgress: payload => sendLinkedImportProgress(window, payload),
       post: async (filePath, _index, signal) => {
-        const response = await fetch(`${currentService.origin}/api/desktop/import-linked`, {
+        const response = await fetch(currentService.origin + (gapImport ?? '/api/desktop/import-linked'), {
           method: 'POST',
           headers: {
             'content-type': 'application/json',
             'x-creative-studio-desktop-secret': desktopSecret,
           },
-          body: JSON.stringify(buildLinkedImportRequestBody({ projectId, batchId: context?.batchId, filePath })),
+          body: JSON.stringify(gapImport ? { sourcePath: filePath }
+            : buildLinkedImportRequestBody({ projectId, batchId: context?.batchId, filePath })),
           redirect: 'error',
           signal,
         });
@@ -154,9 +159,12 @@ async function postLinkedFiles(
           throw new Error(`原片登记失败（HTTP ${response.status}）`);
         }
         const payload: unknown = await response.json().catch(() => null);
-        return parseLinkedImportResponse(payload);
+        const receipt = parseLinkedImportResponse(payload);
+        if (gapImport) for (const assetId of receipt.assetIds) assetIds.add(assetId);
+        return receipt;
       },
     });
+    return gapImport ? { ...result, assetIds: [...assetIds] } : result;
   } finally {
     activeLinkedImports.delete(requestId);
   }

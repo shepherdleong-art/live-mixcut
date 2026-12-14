@@ -45,6 +45,8 @@ export interface FormulaMaterialReadinessBinding {
   sourceName: string;
   available: boolean;
   disabled: boolean;
+  /** 这份来源被排除的原因：预览代理不能被标成废片，废片可以恢复使用。 */
+  excludedReason: 'preview' | 'disabled' | null;
   kind: FormulaMaterialGapKind;
   label: string;
   reasons: string[];
@@ -60,6 +62,8 @@ export interface FormulaMaterialReadinessAsset {
   durationUs: number | null;
   /** 可用且时长满足最短成片帧数时，允许一键设为使用全片。 */
   canUseFullClip: boolean;
+  /** 至少有一份正式来源时才能标为废片或恢复使用；只有预览代理的素材不行。 */
+  canMarkDiscarded: boolean;
   /** 原片所在的直接目录名（如「AI」「实拍」），便于区分来源。 */
   sourceFolder: string | null;
   /** 已有的简短画面说明，便于在卡片上快速识别内容。 */
@@ -88,6 +92,8 @@ export interface FormulaMaterialReadinessLastRun {
 
 export interface FormulaMaterialReadinessView {
   revision: number;
+  /** 资料集合版本：批量标废片 / 恢复使用拿它做并发校验。 */
+  collectionRevision: number;
   counts: { total: number; ready: number; pending: number; disabled: number };
   lastRun: FormulaMaterialReadinessLastRun | null;
   assets: FormulaMaterialReadinessAsset[];
@@ -95,7 +101,7 @@ export interface FormulaMaterialReadinessView {
 
 const LABELS: Record<FormulaMaterialGapKind, string> = {
   ready: '片段就绪',
-  disabled: '本批已停用',
+  disabled: '废片',
   unavailable: '原片找不到或已变动',
   no_analysis: '还没分析画面',
   coarse_pending: '画面扫描未完成',
@@ -161,7 +167,7 @@ function speechReady(note: FormulaMaterialNoteItem, state: FormulaFrozenBoundary
  */
 function classify(note: FormulaMaterialNoteItem, state: FormulaFrozenBoundary | null,
   caches: FormulaSourceSpeechCache[]): { kind: FormulaMaterialGapKind; reasons: string[] } {
-  if (note.excluded) return { kind: 'disabled', reasons: ['本批次已停用，原片仍保留'] };
+  if (note.excluded) return { kind: 'disabled', reasons: ['已标为废片，本批次不再取用；原片保留，可随时恢复使用'] };
   if (!note.available) return { kind: 'unavailable', reasons: ['原片找不到或文件已改动，请重新定位或重新导入'] };
   if (!state) return { kind: 'no_analysis', reasons: ['还没有分析画面，请先点「补分析待处理」或直接使用全片'] };
   const facts = note.analysis?.boundary?.automaticFacts ?? note.automaticBoundary?.automaticFacts ?? null;
@@ -270,6 +276,7 @@ export function readFormulaMaterialReadiness(db: Database.Database, projectId: s
         sourceName: source.sourceName,
         available: source.available && !source.excluded,
         disabled: source.excluded,
+        excludedReason: source.excludedReason,
         kind,
         label: LABELS[kind],
         reasons,
@@ -294,6 +301,7 @@ export function readFormulaMaterialReadiness(db: Database.Database, projectId: s
       available,
       durationUs,
       canUseFullClip,
+      canMarkDiscarded: bindings.some(binding => binding.excludedReason !== 'preview'),
       sourceFolder,
       description: item.description?.trim() ?? '',
       kind: ready ? 'ready' : chosen.kind,
@@ -328,7 +336,7 @@ export function readFormulaMaterialReadiness(db: Database.Database, projectId: s
     codes: runCodes(notesView.items, run.bindingIds),
     scopeLabel: run.total ? `本次范围 ${run.total} 段` : '本次没有选中素材',
   } : null;
-  return { revision: notesView.revision, counts, lastRun, assets: all };
+  return { revision: notesView.revision, collectionRevision: view.revision, counts, lastRun, assets: all };
 }
 
 /** 编号索引里的引用只用于展示；就绪判断仍按绑定。 */

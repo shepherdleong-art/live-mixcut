@@ -196,6 +196,34 @@ assert.equal(coarseInvalid.status, 'failed');
 assert.equal(coarseInvalid.evidence, null, 'an out-of-stream coarse range must not become a default range');
 assert.equal(coarseInvalid.failure?.code, 'invalid_time');
 
+// 公司 DeepSeek 把证据帧写成序号数字（`[0, 78]`）而不是完整帧号（`F000078`）。
+// 同一个帧只是写法不同，不能判成「引用了没有提供的帧」而整段作废。
+const coarseNumericFrames = parseLunaCoarseResponse({
+  summary: '开场已就位，尾部收机',
+  cameraSegments: [
+    { startSec: 0, endSec: 7.8, state: 'formal', motion: '平稳横移', evidenceFrames: [0, 78] },
+    { startSec: 7.8, endSec: 9, state: 'release', motion: '反向收机', evidenceFrames: [78, 89] },
+  ],
+  range: { inSec: 0, outSec: 7.8, status: 'confident', confidence: 0.82 },
+  inBoundary: { uncertaintySec: [0, 0.1], reason: '首帧构图成立', evidenceFrames: [0, 1] },
+  outBoundary: { uncertaintySec: [7.7, 7.9], reason: '7.8 后反向收机', evidenceFrames: [77, 78, 79] },
+  limitations: [],
+}, { durationUs: 9 * US, frames });
+assert.equal(coarseNumericFrames.status, 'complete', '序号写法的证据帧必须能定位到对应帧');
+assert.deepEqual(coarseNumericFrames.evidence?.rangeUs, { startUs: 0, endUs: 7_800_000 });
+
+// 序号对不上任何已提供帧时仍然是未知引用，不能拿一张猜的帧当证据。
+const coarseUnknownNumericFrame = parseLunaCoarseResponse({
+  summary: '开场已就位',
+  cameraSegments: [{ startSec: 0, endSec: 7.8, state: 'formal', motion: '平稳横移', evidenceFrames: [0, 9999] }],
+  range: { inSec: 0, outSec: 7.8, status: 'confident', confidence: 0.82 },
+  inBoundary: { uncertaintySec: [0, 0.1], reason: '首帧构图成立', evidenceFrames: [0] },
+  outBoundary: { uncertaintySec: [7.7, 7.9], reason: '7.8 后反向收机', evidenceFrames: [78] },
+  limitations: [],
+}, { durationUs: 9 * US, frames });
+assert.equal(coarseUnknownNumericFrame.status, 'failed', '定位不到的序号必须整段作废');
+assert.equal(coarseUnknownNumericFrame.failure?.code, 'invalid_response');
+
 const tailMismatch = parseLunaEndpointResponse({
   summary: '8.8 秒后退正式状态',
   observations: [{

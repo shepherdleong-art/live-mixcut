@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import type Database from 'better-sqlite3';
 import { BatchApiUnavailableError, BatchDomainError } from '../errors.ts';
 import { getBatchPlanningMode } from '../planning-mode.ts';
-import { resolveSourceFilePath } from '../media-catalog.ts';
+import { listAssetSources, resolveSourceFilePath } from '../media-catalog.ts';
 import { assertProjectAssetFileIdentity, projectAssetFileIdentity } from '../project-asset-media.ts';
 import { formulaExecutionAvailable } from './execution-gate.ts';
 import { verifyFormulaCandidate, recheckFormulaCandidate, type FormulaVerifiedCandidate } from './candidate-media.ts';
@@ -25,6 +25,12 @@ interface RenderTarget {
   db: Database.Database; projectId: string; batchId: string; batchVersionId: string; planId: string; outputVersionId: string;
 }
 function fail(message: string): never { throw new BatchDomainError('conflict', message); }
+
+export function recomputeFormulaAudioPlan(arrangement: Record<string, unknown>, basis: FormulaOutputBasis) {
+  const checked = structuredClone(arrangement);
+  reconcileFormulaOutputAudio(checked, checked.clips as Array<Record<string, unknown>>, undefined, undefined, basis);
+  return readFormulaOutputAudioPlan(checked.audioPlan);
+}
 
 /** Resolve each sound from its saved stage, never from a caller-provided path or a script-wide narration. */
 export async function resolveFormulaRenderAudio(target: RenderTarget, arrangementJson: string, signal: AbortSignal) {
@@ -66,9 +72,7 @@ export async function resolveFormulaRenderAudio(target: RenderTarget, arrangemen
   if (timeline.status !== 'planned' || selection.status !== 'selected') fail('公式画面与声音尚未排好');
   const videoClips = arrangement.clips as Array<Record<string, unknown>>;
   // Recompute linked sound and completeness, rather than trusting saved issues=[] or productionReady.
-  const checked = structuredClone(arrangement);
-  reconcileFormulaOutputAudio(checked, videoClips, undefined, undefined, basis);
-  const checkedPlan = readFormulaOutputAudioPlan(checked.audioPlan)!;
+  const checkedPlan = recomputeFormulaAudioPlan(arrangement, basis)!;
   if (checkedPlan.issues.length) fail(checkedPlan.issues.map(issue => issue.message).join('；'));
   if (JSON.stringify(checkedPlan.clips) !== JSON.stringify(plan.clips) || checkedPlan.bodyDurationUs !== plan.bodyDurationUs) {
     fail('原声与画面位置或成片长度不一致');
@@ -98,6 +102,7 @@ export async function resolveFormulaRenderAudio(target: RenderTarget, arrangemen
       candidates.set(candidate.sourceId, verified);
       const manualBases = mediaDurationBases(verified.media);
       const manualViolation = pictureRangeViolation(manualBases, { assetId: String(clip.assetId),
+        estimatedDurationUs: basis.estimatedDurationUs,
         range: { inUs: Number(clip.sourceStartUs), outUs: Number(clip.sourceEndUs) } });
       if (manualViolation) fail(manualViolation);
       videoPaths.set(String(clip.clipId), resolveSourceFilePath(verified.location));
@@ -108,6 +113,7 @@ export async function resolveFormulaRenderAudio(target: RenderTarget, arrangemen
     const verified = await candidateFor(original.slotId);
     const bases = mediaDurationBases(verified.media);
     const violation = pictureRangeViolation(bases, { assetId: String(clip.assetId), logicalCode: original.logicalCode,
+      estimatedDurationUs: basis.estimatedDurationUs,
       range: { inUs: Number(clip.sourceStartUs), outUs: Number(clip.sourceEndUs) } });
     if (violation) fail(violation);
     videoPaths.set(String(clip.clipId), resolveSourceFilePath(verified.location));
@@ -122,6 +128,7 @@ export async function resolveFormulaRenderAudio(target: RenderTarget, arrangemen
       const verified = candidates.get(manual.candidate.sourceId);
       if (sound.kind !== 'source' || !verified?.media.hasAudio) fail('人工原声缺少已核验的关联画面或音轨');
       const manualAudio = sourceAudioRangeViolation(mediaDurationBases(verified.media), { assetId: String(manual.candidate.assetId),
+        estimatedDurationUs: basis.estimatedDurationUs,
         range: { inUs: sound.sourceInUs, outUs: sound.sourceOutUs } });
       if (manualAudio) fail(manualAudio);
       audioFiles.set(sound.mediaId, resolveSourceFilePath(verified.location));
@@ -138,11 +145,13 @@ export async function resolveFormulaRenderAudio(target: RenderTarget, arrangemen
       if (!verified.media.hasAudio || verified.contentFingerprint !== source.contentFingerprint) fail('原片音轨或时长与保存的声音不一致');
       const bases = mediaDurationBases(verified.media);
       if (!matchesFrozenDuration(bases, source.sourceDurationUs)) {
-        fail(frozenDurationMismatch({ assetId: String(source.assetId), logicalCode: source.logicalCode, fileName: source.fileName },
+        fail(frozenDurationMismatch({ assetId: String(source.assetId), logicalCode: source.logicalCode,
+          fileName: source.fileName, estimatedDurationUs: basis.estimatedDurationUs },
           bases, source.sourceDurationUs));
       }
       const audioViolation = sourceAudioRangeViolation(bases, { assetId: String(source.assetId),
         logicalCode: source.logicalCode, fileName: source.fileName,
+        estimatedDurationUs: basis.estimatedDurationUs,
         range: { inUs: sound.sourceInUs, outUs: sound.sourceOutUs } });
       if (audioViolation) fail(audioViolation);
       audioFiles.set(sound.mediaId, resolveSourceFilePath(verified.location));
@@ -208,9 +217,7 @@ async function resolveScheduleRenderAudio(target: RenderTarget, arrangement: Rec
   if (saved.narrationStageId && !narration) fail('配音结果缺失');
   const videoClips = arrangement.clips as Array<Record<string, unknown>>;
   // Recompute linked sound and completeness, rather than trusting saved issues=[] or productionReady.
-  const checked = structuredClone(arrangement);
-  reconcileFormulaOutputAudio(checked, videoClips, undefined, undefined, basis);
-  const checkedPlan = readFormulaOutputAudioPlan(checked.audioPlan)!;
+  const checkedPlan = recomputeFormulaAudioPlan(arrangement, basis)!;
   if (checkedPlan.issues.length) fail(checkedPlan.issues.map(issue => issue.message).join('；'));
   if (JSON.stringify(checkedPlan.clips) !== JSON.stringify(plan.clips) || checkedPlan.bodyDurationUs !== plan.bodyDurationUs) {
     fail('原声与画面位置或成片长度不一致');
@@ -220,7 +227,10 @@ async function resolveScheduleRenderAudio(target: RenderTarget, arrangement: Rec
   async function candidateFor(assetId: string, contentFingerprint: string, durationUs?: number) {
     let verified = candidates.get(assetId);
     if (!verified) {
-      const sources = request.input.mediaSources.find(item => item.assetId === assetId)?.sources ?? [];
+      // 人工补镜可以选推荐之外、甚至生成之后才导入的原片：冻结的生成请求里没有它，
+      // 就以人工核验时同样读到的当前来源登记（受管副本/原路径）为准，仍然整文件核验。
+      const sources = request.input.mediaSources.find(item => item.assetId === assetId)?.sources
+        ?? listAssetSources(db, assetId).map(source => ({ id: source.id, location: source.locationJson }));
       const found = await verifyFormulaCandidate(db, projectId, assetId, contentFingerprint, sources, signal);
       if (!found) fail('公式原片已变化或无法读取，请重新核验');
       verified = found;
@@ -269,6 +279,7 @@ async function resolveScheduleRenderAudio(target: RenderTarget, arrangement: Rec
       const verified = candidates.get(manual.candidate.assetId);
       if (sound.kind !== 'source' || !verified?.media.hasAudio) fail('人工原声缺少已核验的关联画面或音轨');
       const manualAudio = sourceAudioRangeViolation(mediaDurationBases(verified.media), { assetId: String(manual.candidate.assetId),
+        estimatedDurationUs: basis.estimatedDurationUs,
         range: { inUs: sound.sourceInUs, outUs: sound.sourceOutUs } });
       if (manualAudio) fail(manualAudio);
       audioFiles.set(sound.mediaId, resolveSourceFilePath(verified.location));
@@ -283,11 +294,13 @@ async function resolveScheduleRenderAudio(target: RenderTarget, arrangement: Rec
       if (!verified.media.hasAudio) fail('原片音轨或时长与保存的声音不一致');
       const bases = mediaDurationBases(verified.media);
       if (!matchesFrozenDuration(bases, source.sourceDurationUs)) {
-        fail(frozenDurationMismatch({ assetId: String(source.assetId), logicalCode: source.logicalCode, fileName: source.fileName },
+        fail(frozenDurationMismatch({ assetId: String(source.assetId), logicalCode: source.logicalCode,
+          fileName: source.fileName, estimatedDurationUs: basis.estimatedDurationUs },
           bases, source.sourceDurationUs));
       }
       const audioViolation = sourceAudioRangeViolation(bases, { assetId: String(source.assetId),
         logicalCode: source.logicalCode, fileName: source.fileName,
+        estimatedDurationUs: basis.estimatedDurationUs,
         range: { inUs: sound.sourceInUs, outUs: sound.sourceOutUs } });
       if (audioViolation) fail(audioViolation);
       audioFiles.set(sound.mediaId, resolveSourceFilePath(verified.location));

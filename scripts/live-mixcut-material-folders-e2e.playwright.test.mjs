@@ -315,6 +315,17 @@ const fixture = https.createServer({ cert: fs.readFileSync(cert), key: fs.readFi
         };
       } else if (kind === 'compare_selling_points_with_materials') {
         answer = { matches: [{ pointId: prompt.points?.[0]?.pointId ?? 'handoff-sp1', materialCodes: prompt.materials?.map(item => item.code).slice(0, 2) ?? [] }] };
+      } else if (kind === 'formula_line_matching') {
+        // 生成时先逐句配镜：这条验收只关心最终成片能跑通，给每句排上本平台全部可用素材。
+        calls.push({ kind: 'line_matching', prompt });
+        const materials = prompt.materials ?? [];
+        answer = {
+          lines: prompt.script.lines.map(line => ({
+            lineIndex: line.lineIndex,
+            candidates: materials.map(item => ({ code: item.code, score: 8, subject: null, detail: null,
+              action: null, moment: null })),
+          })),
+        };
       } else if (kind === 'formula_judgment') {
         const similar = [];
         for (const [lineIndex, line] of prompt.script.lines.entries()) {
@@ -968,8 +979,13 @@ try {
   assert.equal(draftMaterials.find(item => item.code === unclassifiedCode)?.folders.length, 0);
   assert.deepEqual(draftMaterials.find(item => item.code === oldCode)?.folders, ['hook_opening']);
   const voiceLines = draftCall.prompt.voiceOverLines;
+  // 预分配名额只把这一条命中的原声交给模型（同一句原声不重复列出），
+  // 实际原声和计划台词都保留在候选条目里，供模型判断能不能接上本稿主题。
   assert(voiceLines.some(item => item.logicalCode === speechCode && item.lineSource === 'source_speech' && item.line === SPEECH_TEXT));
-  assert(voiceLines.some(item => item.logicalCode === plannedCode && item.lineSource === 'planned_line' && item.line === PLANNED_LINE));
+  assert.equal(draftCall.prompt.voiceOverAssignment.logicalCode, speechCode, '名额分给实际原声能接上主卖点的那条');
+  assert.equal(draftCall.prompt.voiceOverAssignment.actualText, SPEECH_TEXT, '适配判断看实际原声，不是计划台词');
+  const plannedSlot = draftCall.prompt.voiceOverReference.find(item => item.logicalCode === plannedCode);
+  assert.equal(plannedSlot, undefined, '没占到名额的口播不塞进这份候选清单，避免为了用原声换掉本稿话题');
   await page.getByRole('combobox', { name: 'AI 模型', exact: true }).selectOption(provider.id);
   await page.getByRole('button', { name: '去生成设置', exact: true }).click();
   await expect(page.getByTestId('script-tab-settings')).toHaveAttribute('aria-pressed', 'true', { timeout: 60_000 });
@@ -991,7 +1007,9 @@ try {
   ]);
   assert(generatedResponse.ok(), await generatedResponse.text());
   const generation = await generatedResponse.json();
-  await expect(page.getByRole('button', { name: '检查成片', exact: true })).toHaveAttribute('aria-current', 'step');
+  // 点一次生成后留在生成设置；成片就绪后再从进度面板进检查成片。
+  await expect(page.getByTestId('script-tab-settings')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('generation-progress')).toBeVisible({ timeout: 20_000 });
   assert.equal(generation.outputCount, 1);
   const review = await api(reviewUrl);
   assert.equal(review.state, 'confirmed');

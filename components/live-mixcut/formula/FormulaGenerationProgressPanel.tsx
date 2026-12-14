@@ -3,21 +3,23 @@
 import { useState } from 'react';
 import type { FormulaGenerationProgress } from '@/lib/live-mixcut/formula/progress';
 
-export default function FormulaGenerationProgressPanel({ progress, controlState, busy, onControl, onRetry, onReview, onHandleItem, onManualSpeech }: {
+export default function FormulaGenerationProgressPanel({ progress, controlState, busy, onControl, onRetry, onReview, onHandleItem, onManualSpeech, onRetryMatching }: {
   progress: FormulaGenerationProgress; controlState: 'running' | 'paused' | 'stopped'; busy: boolean;
   onControl: (action: 'pause' | 'resume' | 'stop') => void; onRetry: (taskId: string) => void; onReview: () => void;
   /** 标红项没有可重试任务时，跳转到该成片的处理入口；阶段用于决定落到第几步。 */
   onHandleItem?: (planId: string, phase: string) => void;
   /** 原声核对失败时，打开人工填写台词与时间的入口。 */
   onManualSpeech?: (planId: string) => void;
+  /** 匹配未完成：只重跑这一条的逐句配镜，保留句位和其他条。 */
+  onRetryMatching?: (planId: string) => void;
 }) {
   const [showAll, setShowAll] = useState(false);
-  return <section className="card shrink-0 overflow-hidden px-4 py-2.5"
+  return <section className="card shrink-0 max-h-[min(24rem,55vh)] overflow-y-auto px-4 py-2.5"
     aria-label="实拍制作进度" data-testid="generation-progress">
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
       <h2 className="font-semibold text-ink">{controlState === 'stopped' ? '制作已停止' : controlState === 'paused' ? '制作已暂停' : progress.finished ? '制作完成，可以审片' : '实拍制作进度'}</h2>
       <p className="text-xs tabular-nums text-ink-secondary" aria-live="polite" data-testid="generation-progress-counts">
-        共 {progress.total} 条 · 配镜 {progress.counts.matching} · 制作 {progress.counts.producing} · <span className={progress.counts.needsReview ? 'text-warn' : ''}>待补 {progress.counts.needsReview}</span> · 就绪 {progress.counts.ready}
+        共 {progress.total} 条 · 配镜 {progress.counts.matching} 条 · 制作 {progress.counts.producing} 条 · <span className={progress.counts.needsReview ? 'text-warn' : ''}>待补 {progress.counts.needsReview} 条</span> · 就绪 {progress.counts.ready} 条
       </p>
       <div className="ml-auto flex flex-wrap gap-2">
         {!progress.finished && controlState !== 'stopped' && <>
@@ -37,14 +39,19 @@ export default function FormulaGenerationProgressPanel({ progress, controlState,
       </summary>
       <p className="mt-2 text-xs text-ink-secondary">可以先审已就绪的成片。关闭页面后后台继续处理，重启应用会恢复未完成任务。正式 MP4 在导出时生成。</p>
       <div className="mt-2 max-h-[min(16rem,30vh)] overflow-auto">
-      {(showAll ? progress.items : progress.items.slice(0, 10)).map(item => <div key={item.planId} className="flex items-start justify-between gap-3 border-t border-hairline py-2 text-sm">
+      {(showAll ? progress.items : progress.items.slice(0, 10)).map(item => <div key={item.planId} className="flex items-start justify-between gap-3 border-t border-hairline py-2 text-sm"
+        data-testid={`progress-item-${item.planId}`} data-phase={item.phase} data-status={item.status}>
         <div><p className={item.status === 'needs_attention' ? 'text-fail' : 'text-ink'}>脚本 {item.scriptNumber} · 第 {item.copyIndex} 份 · {item.phase}{item.status === 'needs_attention' ? '（需处理）' : ''}</p>
           <p className="mt-1 text-xs text-ink-secondary">{item.detail}</p></div>
         {item.status === 'needs_attention' && <div className="flex shrink-0 flex-wrap justify-end gap-2">
           {item.retryTaskId && <button type="button" className="btn-secondary text-xs" disabled={busy || controlState !== 'running'} onClick={() => onRetry(item.retryTaskId!)}>{item.phase === '排时间' ? '重新排时间' : '重试此步骤'}</button>}
+          {item.retryMatching && onRetryMatching && <button type="button" className="btn-secondary text-xs"
+            disabled={busy || controlState !== 'running'} data-testid={`retry-matching-${item.planId}`}
+            onClick={() => onRetryMatching(item.planId)}>重试匹配</button>}
           {item.phase === '核对原声' && onManualSpeech
             ? <button type="button" className="btn-secondary text-xs" onClick={() => onManualSpeech(item.planId)}>人工核对原声</button>
-            : onHandleItem && <button type="button" className="btn-secondary text-xs" onClick={() => onHandleItem(item.planId, item.phase)}>去处理</button>}
+            : onHandleItem && <button type="button" className="btn-secondary text-xs" data-testid={`handle-item-${item.planId}`}
+              onClick={() => onHandleItem(item.planId, item.phase)}>{item.shotGaps?.length ? '去补镜' : '去处理'}</button>}
         </div>}
       </div>)}
       </div>

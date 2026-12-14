@@ -167,6 +167,7 @@ try {
   assert(trimResponse.ok(), await trimResponse.text());
   await poll(async () => (await fixture.request(arrangementUrl)).clips[1]?.sourceStartUs === 1_960_000, 'equal-length source trim saved');
   const trimmedView = await fixture.request(arrangementUrl);
+  // 导入公式保留原编号顺序；仍片仍按有效片段取 2.76 秒，等长移动后出点 = 1.96s + 2.76s。
   assert.equal(trimmedView.clips[1].sourceEndUs, 4_720_000);
   const trimmed = await render('after-trim');
   await sampleFrame(trimmed, 'after-trim-frame');
@@ -231,8 +232,10 @@ try {
     'subtitleStyle', 'audioPlan', 'narration', 'music', 'coverAssetId', 'coverTimeUs', 'packaging'].map(key => [key, view[key]]));
   assert.deepEqual(outputState(await fixture.request(`${context.base}/outputs/${second.planId}/arrangement${context.q}`)),
     outputState(untouched), 'the other output keeps its own clips, sounds, subtitles and saved presentation');
+  const editedClip = edited.clips[1];
+  const editedLengthUs = editedClip.sourceEndUs - editedClip.sourceStartUs;
   const unverifiedRange = await fetch(`${fixture.origin}${clipsUrl}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ type: 'trim', clipId: edited.clips[1].clipId, sourceStartUs: 1_000_000, sourceEndUs: 3_750_000,
+    body: JSON.stringify({ type: 'trim', clipId: editedClip.clipId, sourceStartUs: 1_000_000, sourceEndUs: 1_000_000 + editedLengthUs,
       expectedEditRevision: edited.editRevision, expectedOutputVersionId: edited.outputVersionId }) });
   assert.equal(unverifiedRange.status, 409, 'manual replacement cannot escape its explicitly verified source window');
   assert.deepEqual(outputState(await fixture.request(arrangementUrl)), outputState(edited), 'rejected source-window edits leave the saved output intact');

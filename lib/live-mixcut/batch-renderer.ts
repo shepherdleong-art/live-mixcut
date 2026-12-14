@@ -39,7 +39,8 @@ import { parsePackagingConfig } from '../media-core/packaging-vars.ts';
 import { composePackagingCoverFromLayer, renderStaticCoverPackaging } from '../media-core/packaging-render.ts';
 import { materializePackagingStaticAssets } from '../media-core/packaging-static-render.ts';
 import { buildPackagingOverlayFilters } from '../media-core/packaging-overlay-filter.ts';
-import { resolveFormulaRenderAudio } from './formula/render-audio.ts';
+import { effectiveFormulaOutputBasis } from './formula/manual-audio-basis.ts';
+import { recomputeFormulaAudioPlan, resolveFormulaRenderAudio } from './formula/render-audio.ts';
 import { combinedSpeechGainDb } from './audio-loudness.ts';
 import { readFormulaMusicSource } from './formula/output-music.ts';
 import { createMusicDuckingEnvelope, musicDuckingExpression, readMusicDucking } from '../media-core/music-ducking.ts';
@@ -611,11 +612,15 @@ async function loadSnapshot(input: BatchRenderInput): Promise<Snapshot> {
     const pictureDurationUs = resolved.pictureDurationUs ?? resolved.sourceDurationUs;
     if (clip.sourceEndUs > pictureDurationUs) {
       // 画面越界只对着视频流时长判；提示里同时写出音轨长度，方便区分「画面没有了」和「音轨还在」。
-      throw error(pictureRangeViolation({ containerUs: resolved.sourceDurationUs,
+      const violation = pictureRangeViolation({ containerUs: resolved.sourceDurationUs,
         pictureUs: pictureDurationUs, audioUs: resolved.audioDurationUs ?? 0,
         pictureFromStream: true, audioFromStream: resolved.audioDurationUs !== undefined },
       { assetId: clip.assetId, fileName: path.basename(resolved.sourcePath ?? ''),
-        range: { inUs: clip.sourceStartUs, outUs: clip.sourceEndUs } }) ?? '画面取段超出原片');
+        range: { inUs: clip.sourceStartUs, outUs: clip.sourceEndUs } }) ?? '画面取段超出原片';
+      const arrangement = JSON.parse(row.arrangementJson) as Record<string, unknown>;
+      const basis = formulaRenderContract && effectiveFormulaOutputBasis(input.db, input.projectId, input.outputVersionId, arrangement);
+      const audioIssues = basis ? recomputeFormulaAudioPlan(arrangement, basis)?.issues ?? [] : [];
+      throw error([violation, ...new Set(audioIssues.map(issue => issue.message))].join(' '));
     }
   }
   const resolvedClips = normalized.clips.map((clip) => ({ ...byAsset.get(clip.assetId)!, ...clip }));

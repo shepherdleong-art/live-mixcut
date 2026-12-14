@@ -281,7 +281,7 @@ try {
 
   const failedResult = overall.getByRole('listitem').filter({ hasText: failedName });
   await expect(failedResult).toContainText('HTTP 451');
-  await failedResult.getByRole('button', { name: '停用此素材', exact: true }).click();
+  await failedResult.getByRole('button', { name: '标为废片', exact: true }).click();
   await expect(failedStatus).toHaveText('本批次已停用');
   const disabledNotes = await notes();
   assert(!disabledNotes.defaultSelection.includes(failedBinding.bindingId));
@@ -307,7 +307,7 @@ try {
   await expect(comparisonGap).toBeVisible();
   await writeBlocked.screenshot({ path: path.join(evidence, 'write-gap-identified.png') });
   await expect(writeButton).toBeDisabled();
-  await writeBlocked.getByRole('button', { name: '停用此素材', exact: true }).click();
+  await writeBlocked.getByRole('button', { name: '标为废片', exact: true }).click();
   await expect(writeButton).toBeEnabled();
   await expect(writeBlocked).toHaveCount(0);
   await expect(comparisonGap).toHaveCount(0);

@@ -17,6 +17,8 @@ const { listScriptSnapshots } = await import('../lib/live-mixcut/scripts.ts');
 const { createFormulaImportSession, confirmFormulaImportSession, editFormulaScriptRow } = await import('../lib/live-mixcut/formula/import-store.ts');
 const { saveFormulaSettings } = await import('../lib/live-mixcut/formula/settings-store.ts');
 const { createFormulaGenerationRequest, readFormulaGenerationRequest } = await import('../lib/live-mixcut/formula/generation.ts');
+const { readFormulaSettings } = await import('../lib/live-mixcut/formula/settings-store.ts');
+const { readFormulaLineMatch } = await import('../lib/live-mixcut/formula/line-match-store.ts');
 
 const db = new Database(path.join(root, 'workbench.db'));
 try {
@@ -166,6 +168,56 @@ try {
     content: { ...content, description: '新草稿说明' } });
   assert.deepEqual(await createFormulaGenerationRequest(db, 'p', material.batchId, material), frozen,
     '旧请求不依赖仍在目录里的预设和当前说明；后续执行另外核验实际文件与供应商能力');
+
+  // 新规矩：编号公式来自逐句配镜。模型给的候选决定 code；没有合格候选的句子留缺口，
+  // 不再按导入的公式或相邻编号补一个无关镜头。
+  async function prepareMatchedBatch(name: string, code: string) {
+    const prepared = await prepare(name);
+    const source = path.join(root, `matched-${code}.mp4`);
+    await runFfmpeg(['-f', 'lavfi', '-i', 'color=yellow:s=64x64:r=25:d=4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', source]);
+    const assetId = await registerManagedCopy(db, 'p', { sourcePath: source });
+    registerFormulaAssetBinding(db, 'p', prepared.batchId, { assetId, sourcePath: `实拍/${code}_近景_材质.mp4` });
+    await seedFormulaMaterialAnalysis({ db }, 'p', prepared.batchId);
+    return { ...prepared, assetId, expectedInputRevision: readFormulaSettings(db, 'p', prepared.batchId).inputRevision };
+  }
+  const lineMatchingModel = (code: string, lineIndex: number) => ({
+    id: 'fixture', name: '测试文本模型', model: 'fixture-line-match',
+    async complete(input: { userPrompt: string }) {
+      const body = JSON.parse(input.userPrompt) as { script: { lines: Array<{ lineIndex: number }> } };
+      return { lines: body.script.lines.map(line => ({ lineIndex: line.lineIndex,
+        candidates: line.lineIndex === lineIndex ? [{ code, score: 9 }] : [] })) };
+    },
+  });
+  const matchedBatch = await prepareMatchedBatch('先配镜再定公式', 'M77');
+  const matchedRequest = await createFormulaGenerationRequest(db, 'p', matchedBatch.batchId, {
+    requestKey: 'line-match-first', settingsId: matchedBatch.settingsId, expectedInputRevision: matchedBatch.expectedInputRevision,
+    rulesVersion: 'formula-generation/2', matchModel: lineMatchingModel('M77', 0) });
+  assert.deepEqual(matchedRequest.outputs.map(output => output.slots.map(slot => slot.logicalCode)),
+    [['M77'], ['M77'], ['M77']], '编号公式来自逐句匹配的候选，不沿用导入公式里的 G1 VO1 G1 / S76 P100');
+  assert.equal(matchedRequest.outputs[0]!.slots[0]!.clipId, 0, '槽位仍是句序号');
+  const matchedRecord = readFormulaLineMatch(db, matchedRequest.outputs[0]!.planId);
+  assert(matchedRecord, '匹配结果必须落库供后续共用');
+  assert.equal(matchedRecord.document.lines[0]!.code, 'M77');
+  assert.equal(matchedRecord.document.lines[0]!.assetId, matchedBatch.assetId, '匹配结果记下实际素材身份');
+
+  const noCandidateBatch = await prepareMatchedBatch('模型候选为空', 'M78');
+  const emptyModel = {
+    id: 'fixture', name: '测试文本模型', model: 'fixture-line-match',
+    async complete(input: { userPrompt: string }) {
+      const body = JSON.parse(input.userPrompt) as { script: { lines: Array<{ lineIndex: number }> } };
+      return { lines: body.script.lines.map(line => ({ lineIndex: line.lineIndex, candidates: [] })) };
+    },
+  };
+  const emptyRequest = await createFormulaGenerationRequest(db, 'p', noCandidateBatch.batchId, {
+    requestKey: 'line-match-empty', settingsId: noCandidateBatch.settingsId,
+    expectedInputRevision: noCandidateBatch.expectedInputRevision, rulesVersion: 'formula-generation/2', matchModel: emptyModel });
+  assert.deepEqual(emptyRequest.outputs[0]!.slots.map(slot => slot.logicalCode), [''],
+    '没有合格候选时保留空槽位，不填无关镜头');
+  const emptyRecord = readFormulaLineMatch(db, emptyRequest.outputs[0]!.planId)!;
+  assert.equal(emptyRecord.document.lines[0]!.status, 'no_candidate');
+  assert.equal(emptyRecord.document.lines[0]!.assetId, null);
+  assert.match(String(emptyRecord.document.lines[0]!.missing), /缺少能表达这一句的画面/);
+
   console.log('公式请求：脚本份数、重复槽位、共享计划、输入冻结与幂等回读通过');
 } finally {
   db.close();

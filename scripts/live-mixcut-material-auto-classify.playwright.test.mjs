@@ -200,8 +200,9 @@ try {
   const importTools = page.locator('details').filter({
     has: page.locator('summary', { hasText: '导入与分析 ·' }),
   }).first();
-  const openImportTools = async () => {
-    if (await importTools.getAttribute('open') === null) {
+  const setImportToolsOpen = async open => {
+    const isOpen = await importTools.evaluate(details => details.open);
+    if (isOpen !== open) {
       await importTools.locator('summary').first().click();
     }
   };
@@ -213,7 +214,7 @@ try {
   await expect.poll(async () => (await view()).items.length, { timeout: 20_000 }).toBe(4);
   await page.waitForTimeout(1_800);
   assert.equal(calls.length, 0, '导入和首次刷新不得调用模型');
-  await openImportTools();
+  await setImportToolsOpen(true);
   const aiModel = page.getByRole('combobox', { name: 'AI 模型', exact: true });
   await expect(aiModel).toBeVisible();
   await aiModel.selectOption(provider.id);
@@ -235,6 +236,7 @@ try {
   assert.equal(saved.items.find(item => item.sourceName === 'IMG_停止慢.mp4').analysis, null, '迟到响应不能落库');
   await expect(page.getByTestId('material-folder-all')).toContainText('4');
   await expect(page.getByTestId('material-folder-hook_opening')).toContainText('1');
+  await setImportToolsOpen(false);
   await page.getByRole('button', { name: '查看素材 IMG_自动_格式错.mp4', exact: true }).click();
   await expect(page.getByText('自动归类失败，可重试', { exact: true })).toBeVisible();
   await page.getByTestId('material-details-open').click();
@@ -245,7 +247,7 @@ try {
 
   // 重试：已有观察走文字补归类，停止项重新看画面；完成后失败标记消失。
   const beforeRetry = calls.length;
-  await openImportTools();
+  await setImportToolsOpen(true);
   await page.getByRole('button', { name: '分析素材', exact: true }).click();
   await expect.poll(async () => (await notes()).run.state, { timeout: 25_000 }).toBe('completed');
   assert(calls.slice(beforeRetry).some(call => call.kind === 'classify' && call.sourceName === 'IMG_自动_格式错.mp4'));
@@ -258,6 +260,7 @@ try {
 
   // 人工纠正：取消自动钩子，改到痛点开头；保存后计数立即变化。
   const callsBeforeManual = calls.length;
+  await setImportToolsOpen(false);
   await page.getByRole('button', { name: '查看素材 IMG_自动_钩子.mp4', exact: true }).click();
   await page.getByRole('checkbox', { name: '钩子开头', exact: true }).uncheck();
   await expect(page.getByTestId('material-folder-save-status')).toHaveText('已保存');
@@ -283,9 +286,10 @@ try {
   const callsBeforeLate = calls.length;
   await page.waitForTimeout(1_500);
   assert.equal(calls.length, callsBeforeLate, '导入新素材仍不调用模型');
-  await openImportTools();
+  await setImportToolsOpen(true);
   await page.getByRole('button', { name: '分析素材', exact: true }).click();
   await lateHold.entered;
+  await setImportToolsOpen(false);
   await page.getByRole('button', { name: `查看素材 ${lateName}`, exact: true }).click();
   await page.getByRole('checkbox', { name: '氛围结尾', exact: true }).check();
   await expect(page.getByTestId('material-folder-save-status')).toHaveText('已保存');

@@ -1369,9 +1369,10 @@ async function executeRun(db: Database.Database, projectId: string, batchId: str
             charCount: result.charCount,
             targetChars: result.targetChars,
             focusPointId: planItem.focusPointId,
-            // 记下这条实际占用的口播编号，后续追加和补写据此精确扣减；纯配音记 null。
+            // 记下这条实际占用的口播编号，后续追加和补写据此精确扣减；没有采用就记 null（名额释放）。
             // 旧运行没有预分配字段，保持不写，让后面的占用按正文逐字匹配。
-            ...(planItem.voiceOver === undefined ? {} : { voiceOver: planItem.voiceOver }),
+            ...(planItem.voiceOver === undefined ? {}
+              : { voiceOver: result.voiceOverAdopted ? planItem.voiceOver : null }),
           });
           db.prepare(`UPDATE live_mixcut_viral_scripts SET status='ready',title=?,coverTitleJson=?,bodyText=?,
             linesJson=?,notesJson=?,callCount=?,errorMessage=NULL,updatedAt=?

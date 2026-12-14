@@ -155,7 +155,60 @@ try {
   assert.equal(lunaReviewStageFact(head).endpointUs, 0);
   assert.equal(lunaReviewStageFact(tail).endpointUs, 1_100_000);
   assert.equal(head.request?.budget.imageCount, head.request?.images.length);
-  assert(head.request?.budget.source === 'conservative_application_limit');
+  assert.equal(head.request?.budget.source === 'conservative_application_limit', true);
+  // 供应商没有声明输出上限时保持保守默认，不能凭空放大。
+  assert.equal(calls[0].maxTokens, 8192, 'undeclared output budget must stay at the conservative default');
+  assert.equal(stages.provider.maxTokens, null, 'undeclared output budget must not be invented on the snapshot');
+
+  // 推理型模型（公司 DeepSeek 一类）的思考过程也占输出 Token：供应商声明了更大的
+  // 输出上限时按它来，否则粗定位会在 8192 就被截断，连 JSON 都拿不到。
+  const declaredBudgetCalls: LunaStageCompletionRequest[] = [];
+  const declaredBudgetStages = createLunaBoundaryStages({
+    provider: { ...provider, maxTokens: 16_384 },
+    complete: async request => {
+      declaredBudgetCalls.push(request);
+      return {
+        raw: request.stage === 'coarse'
+          ? {
+              summary: '全片展示',
+              cameraSegments: [{ startSec: 0, endSec: 1.1, state: 'formal', motion: '平稳', evidenceFrames: [0, 11] }],
+              range: { inSec: 0, outSec: 1.1, status: 'confident', confidence: 0.9 },
+              inBoundary: { uncertaintySec: [0, 0.1], reason: '首帧构图成立', evidenceFrames: [0] },
+              outBoundary: { uncertaintySec: [1, 1.1], reason: '末帧仍有正式画面', evidenceFrames: [11] },
+              limitations: [],
+            }
+          : {
+              summary: '入点从首帧开始',
+              observations: [{ startSec: 0, endSec: 1.1, state: 'formal', motion: '平稳展示', evidenceFrames: [0, 11] }],
+              boundary: {
+                timeSec: 0, uncertaintySec: [0, 0.1], decision: 'keep_edge', reason: '首帧已是正式画面',
+                beforeEvidence: '没有更早画面', afterEvidence: '后续构图连续', evidenceFrames: [0, 1],
+                riskOfDiscardingFormal: '截掉可能丢失起幅',
+              },
+              limitations: [],
+            },
+        metadata: {
+          requestedModel: provider.model,
+          responseModel: provider.model,
+          httpStatus: 200,
+          requestId: `request-${request.stage}`,
+        },
+      };
+    },
+    assertProvider: async () => {},
+  });
+  assert.equal(declaredBudgetStages.provider.maxTokens, 16_384,
+    'provider-declared output budget must reach the stage snapshot');
+  const declaredCoarse = await declaredBudgetStages.locateCoarse({
+    prepared,
+    cacheDir: path.join(root, 'cache-declared-budget'),
+    projectTaskScope: 'task:fixture',
+    contentFingerprint: 'content-fixture',
+    speechReference: speech,
+  });
+  assert.equal(declaredCoarse.status, 'complete', declaredCoarse.failure?.message);
+  assert.equal(declaredBudgetCalls[0].maxTokens, 16_384,
+    'the coarse request must use the declared budget instead of truncating at the conservative default');
 
   let previousPromptProviderCalls = 0;
   const previousPrompt = 'luna-edge-prompt/4';

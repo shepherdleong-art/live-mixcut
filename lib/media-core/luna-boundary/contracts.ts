@@ -42,6 +42,8 @@ export interface LunaProviderSnapshot {
   modelAliases?: string[];
   executionScope: string;
   supportsImageInput: boolean;
+  /** 供应商声明的输出上限；推理型模型靠它留出思考 Token 的余量。未声明时不参与估算。 */
+  maxTokens?: number | null;
   capacity: {
     source: 'provider_declared' | 'conservative_application_limit';
     imageLimit: number;

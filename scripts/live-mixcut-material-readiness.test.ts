@@ -29,7 +29,7 @@ try {
   const { createBatchProduction } = await import('../lib/live-mixcut/versions.ts');
   const { runFfmpeg } = await import('../lib/ffmpeg.ts');
   const { registerManagedCopy } = await import('../lib/live-mixcut/media-catalog.ts');
-  const { registerFormulaAssetBinding, getFormulaMaterialIndex, setFormulaMaterialDisabled } =
+  const { registerFormulaAssetBinding, getFormulaMaterialIndex, setFormulaMaterialDisabled, setFormulaMaterialDisabledBatch } =
     await import('../lib/live-mixcut/formula/material-bindings.ts');
   const { getFormulaCollection } = await import('../lib/live-mixcut/formula/collection-store.ts');
   const { saveFormulaMaterialAnalysis } = await import('../lib/live-mixcut/formula/material-analysis.ts');
@@ -265,7 +265,94 @@ try {
   assert.equal(afterFullClip.assets.find(asset => asset.assetId === startAsset)?.ready, true);
   assert.equal(afterFullClip.assets.find(asset => asset.assetId === coarseAsset)?.ready, true);
   assert.equal(afterFullClip.counts.pending, view.counts.pending - 2);
+
+  // ── 工单 01：批量标为废片与恢复 ─────────────────────────────────────────
+  // 批量要能一次处理「暂时无法分析」（M2 只有说明）和「无法整段使用」（M3/M4 未定片段）
+  // 这类素材；同一条已经标为废片的素材算跳过，不重复写、不多推版本。
+  const revisionBeforeBatch = getFormulaCollection(db, 'p', batch)!.revision;
+  const markBatch = setFormulaMaterialDisabledBatch(db, 'p', batch, {
+    assetIds: [bareAsset, manualAsset, disabledAsset, startAsset],
+    disabled: true,
+    expectedRevision: revisionBeforeBatch,
+  });
+  assert.deepEqual(markBatch.changedAssetIds.sort(), [bareAsset, manualAsset, startAsset].sort(),
+    JSON.stringify(markBatch));
+  assert.deepEqual(markBatch.unchangedAssetIds, [disabledAsset], '已经标为废片的素材按跳过回报，不重复写入');
+  assert.equal(markBatch.changed.length, 4, '逐项回报 changed，界面才能说明成功范围');
+  assert.equal(markBatch.changed.filter(item => item.changed).length, 3);
+  assert.equal(getFormulaCollection(db, 'p', batch)!.revision, revisionBeforeBatch + 1, '一次批量只推进一次版本');
+  const afterMark = readFormulaMaterialReadiness(db, 'p', batch);
+  assert.equal(afterMark.counts.disabled, 4);
+  assert.equal(afterMark.assets.find(asset => asset.assetId === bareAsset)?.disabled, true,
+    '没有分析结论的素材同样可以标为废片');
+  assert.equal(afterMark.assets.find(asset => asset.assetId === bareAsset)?.canMarkDiscarded, true);
+
+  // 重复提交同一批不改数据。
+  const revisionAfterMark = getFormulaCollection(db, 'p', batch)!.revision;
+  const repeatBatch = setFormulaMaterialDisabledBatch(db, 'p', batch, {
+    assetIds: [bareAsset, manualAsset], disabled: true, expectedRevision: revisionAfterMark });
+  assert.deepEqual(repeatBatch.changedAssetIds, []);
+  assert.equal(repeatBatch.unchangedAssetIds.length, 2);
+  assert.equal(getFormulaCollection(db, 'p', batch)!.revision, revisionAfterMark, '没有变化就不改版本');
+
+  // 版本过期时整批拒绝，一条也不写。
+  assert.throws(() => setFormulaMaterialDisabledBatch(db, 'p', batch, {
+    assetIds: [coarseAsset], disabled: true, expectedRevision: revisionBeforeBatch }),
+  /刷新后重试/);
+  assert.equal(readFormulaMaterialReadiness(db, 'p', batch).assets.find(asset => asset.assetId === coarseAsset)?.disabled, false);
+
+  // 恢复：分析结论与人工有效片段都在，不用重做整理。
+  const restoreBatch = setFormulaMaterialDisabledBatch(db, 'p', batch, {
+    assetIds: [bareAsset, manualAsset, disabledAsset, startAsset], disabled: false,
+    expectedRevision: getFormulaCollection(db, 'p', batch)!.revision });
+  assert.deepEqual(restoreBatch.changedAssetIds.sort(), [bareAsset, manualAsset, disabledAsset, startAsset].sort());
+  const restored = readFormulaMaterialReadiness(db, 'p', batch);
+  assert.equal(restored.counts.disabled, 0);
+  assert.equal(restored.assets.find(asset => asset.assetId === manualAsset)?.ready, true, '恢复后人工片段仍然就绪');
+  assert.equal(restored.assets.find(asset => asset.assetId === bareAsset)?.available, true);
+  const restoredBareNote = readFormulaMaterialNotes(db, 'p', batch).items.find(item => item.bindingId === bare.id)!;
+  assert.equal(restoredBareNote.analysis?.description, '产品展示', '恢复后画面分析结论还在');
+  assert.equal(restoredBareNote.excluded, false);
+  const restoredRange = readFormulaAssetRanges(db, 'p', batch).items.find(item => item.assetId === manualAsset);
+  assert.deepEqual([restoredRange?.saved?.ranges[0]?.inUs, restoredRange?.saved?.ranges[0]?.outUs], [400_000, 2_800_000],
+    '恢复使用保留人工有效片段');
+
+  // 生成不使用废片：主镜头即使被人工指定到该原片也不取，补镜与替代池同样跳过。
+  setFormulaMaterialDisabledBatch(db, 'p', batch, {
+    assetIds: [bareAsset, startAsset], disabled: true,
+    expectedRevision: getFormulaCollection(db, 'p', batch)!.revision });
+  const { captureFormulaGenerationMaterialSnapshot } = await import('../lib/live-mixcut/formula/generation-materials.ts');
+  const { buildFormulaSchedulingMaterials } = await import('../lib/live-mixcut/formula/pipeline-v2.ts');
+  const { captureFormulaSpeechService } = await import('../lib/live-mixcut/formula/speech-provider.ts');
+  const frozen = captureFormulaGenerationMaterialSnapshot(db, 'p', batch, captureFormulaSpeechService(), new Date().toISOString());
+  const generationRequest = ({ input: { materialSnapshot: frozen } }) as unknown as
+    import('../lib/live-mixcut/formula/generation.ts').FormulaGenerationRequest;
+  const generationSelection = ({ slots: [
+    { slotId: 'm1', logicalCode: 'M1', assetId: readyAsset },
+    // 人工指定到已标为废片的原片：编号仍在公式里，但不能拿废片填画面。
+    { slotId: 'm2', logicalCode: 'M2', assetId: bareAsset },
+  ] }) as unknown as import('../lib/live-mixcut/formula/selection.ts').FormulaSelection;
+  const scheduled = buildFormulaSchedulingMaterials(db, 'p', generationRequest, generationSelection, new Map());
+  assert.deepEqual(scheduled.find(material => material.logicalCode === 'M2')?.files, [], '废片不能当主镜头');
+  const scheduledAssetIds = new Set(scheduled.flatMap(material => material.files.map(file => file.assetId)));
+  assert.equal(scheduledAssetIds.has(bareAsset), false, '废片不进候选');
+  assert.equal(scheduledAssetIds.has(startAsset), false, '补镜和替代从全量素材挑，也不能取废片');
+  assert.equal(scheduledAssetIds.has(coarseAsset), true, '其余可用素材照常进入补镜与替代池');
+
+  // 输入已锁定时，批量标记明确拒绝，不改任何数据。
+  db.prepare(`INSERT INTO live_mixcut_production_versions
+    (id,batchId,versionNumber,copyCount,defaultsJson,createdAt,inputState,frozenAt,planningMode)
+    VALUES ('pv-lock',?,1,1,'{}',?,'frozen',?,'formula')`).run(batch, now, now);
+  db.prepare('UPDATE live_mixcut_productions SET currentVersionId=? WHERE id=?').run('pv-lock', batch);
+  const revisionWhileLocked = getFormulaCollection(db, 'p', batch)!.revision;
+  assert.throws(() => setFormulaMaterialDisabledBatch(db, 'p', batch, {
+    assetIds: [coarseAsset], disabled: true, expectedRevision: revisionWhileLocked }),
+  /冻结/);
+  assert.equal(getFormulaCollection(db, 'p', batch)!.revision, revisionWhileLocked, '锁定拒绝时不改版本');
+  assert.equal(readFormulaMaterialReadiness(db, 'p', batch).assets.find(asset => asset.assetId === coarseAsset)?.disabled, false);
+  db.prepare('UPDATE live_mixcut_productions SET currentVersionId=NULL WHERE id=?').run(batch);
   console.log('material readiness: batch counts, per-binding classification, scope, plain labels and full-clip passed');
+  console.log('material readiness: batch discard/restore keeps analysis and manual ranges, and generation never uses discarded footage');
 } finally {
   db.close();
   fs.rmSync(root, { recursive: true, force: true });

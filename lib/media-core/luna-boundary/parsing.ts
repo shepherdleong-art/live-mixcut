@@ -22,8 +22,12 @@ function text(value: unknown, max = 800): string {
 }
 
 function list(value: unknown): string[] {
+  // 证据帧可能被写成序号数字（`[0, 30]`）而不是完整帧号（`F000030`）；
+  // 数字和字符串都按同一套规则归一，避免把「写法不同」误判成「引用了没有的帧」。
   return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === 'string').map(item => item.trim()).filter(Boolean)
+    ? value
+      .map(item => (typeof item === 'number' && Number.isSafeInteger(item) ? String(item) : item))
+      .filter((item): item is string => typeof item === 'string').map(item => item.trim()).filter(Boolean)
     : [];
 }
 
@@ -69,13 +73,30 @@ interface EvidenceResolution {
   unknown: string[];
 }
 
+/**
+ * 证据帧引用归一：模型可能写完整帧号（`F000030`）、只写序号（`30`），
+ * 或带前后缀。只要序号能唯一定位到一张已提供的帧就认；定位不到或
+ * 对上多张（有歧义）都算未知引用，不能拿一张猜的帧当证据。
+ */
+function matchEvidenceFrames(ref: string,
+  frames: ReadonlyArray<LunaPreparedFrame & { contextOnly: boolean }>): typeof frames {
+  const normalized = ref.trim().toUpperCase();
+  const exact = frames.filter(frame => frame.frameId.toUpperCase() === normalized);
+  if (exact.length) return exact;
+  const digits = /\d+/.exec(normalized);
+  if (!digits) return [];
+  const index = Number(digits[0]);
+  if (!Number.isSafeInteger(index)) return [];
+  return frames.filter(frame => Number(frame.frameId.slice(1)) === index);
+}
+
 function resolveEvidence(value: unknown, frames: ReadonlyArray<LunaPreparedFrame & { contextOnly: boolean }>): EvidenceResolution {
   const refs = list(value);
   const resolved: Array<LunaPreparedFrame & { contextOnly: boolean }> = [];
   const unknown: string[] = [];
   for (const ref of refs) {
-    const matches = frames.filter(frame => ref.includes(frame.frameId));
-    if (!matches.length) unknown.push(ref);
+    const matches = matchEvidenceFrames(ref, frames);
+    if (matches.length !== 1) unknown.push(ref);
     else if (!resolved.some(frame => frame.frameId === matches[0].frameId)) resolved.push(matches[0]);
   }
   return { refs, frames: resolved, unknown };

@@ -89,6 +89,43 @@ export function readFormulaInputs(db: Database.Database, projectId: string, batc
   return { editing, revision: current.revision, videoSourceCount, materials: read(current.materialsSessionId), scripts: read(current.scriptsSessionId), drafts: drafts.map(sessionView) };
 }
 
+/**
+ * 已确认脚本的修订链：currentSessionId 是不是从 ancestorSessionId 开出来的修订。
+ *
+ * 「开新修订」会把来源会话记在预览的 revisionOf 上，确认后这个值保留在会话里。
+ * 同一批次确认 A、再开修订确认 B 之后，下游的 scriptsSessionId 是 B，
+ * 但 AI 确认记录仍指向 A；靠这条链判断 B 是 A 的后代，让审表知道当前下游用哪一版。
+ */
+export function formulaScriptSessionDescendsFrom(db: Database.Database, projectId: string, batchId: string,
+  currentSessionId: string | null, ancestorSessionId: string | null): boolean {
+  if (!currentSessionId || !ancestorSessionId) return false;
+  const current = collection(db, projectId, batchId);
+  if (!current) return false;
+  let sessionId: string | null = currentSessionId;
+  for (let depth = 0; depth < 20 && sessionId; depth += 1) {
+    if (sessionId === ancestorSessionId) return true;
+    const row = db.prepare('SELECT previewJson FROM live_mixcut_formula_import_sessions WHERE id=? AND collectionId=?')
+      .get(sessionId, current.id) as { previewJson: string } | undefined;
+    if (!row) return false;
+    let preview: { revisionOf?: unknown };
+    try {
+      preview = JSON.parse(row.previewJson) as { revisionOf?: unknown };
+    } catch {
+      return false;
+    }
+    sessionId = typeof preview.revisionOf === 'string' && preview.revisionOf ? preview.revisionOf : null;
+  }
+  return false;
+}
+
+/** 当前已确认脚本是否是那几份里的任意一份，或由它开出的修订。 */
+export function formulaScriptSessionMatchesAny(db: Database.Database, projectId: string, batchId: string,
+  sessionId: string | null, ancestors: readonly string[]): boolean {
+  if (!sessionId) return false;
+  return ancestors.some(ancestor => ancestor === sessionId
+    || formulaScriptSessionDescendsFrom(db, projectId, batchId, sessionId, ancestor));
+}
+
 export async function createFormulaImportSession(db: Database.Database, projectId: string, batchId: string, input: {
   kind: FormulaWorkbookKind; filename: string; bytes: Buffer; expectedRevision: number;
 }): Promise<FormulaImportSessionView> {

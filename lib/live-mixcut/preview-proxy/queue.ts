@@ -258,6 +258,41 @@ export function enqueueImportedPreviewProxies(
 }
 
 /**
+ * 成片级导入的素材：只凭显式 assetId 排队，不看批次代理开关，也不要求在
+ * 冻结池里有编号绑定（导入补镜不新建批次绑定）。不这样排，4K/HEVC 新素材在
+ * 预览路由只能 503，剪辑师会以为导入失败。
+ * 已就绪、免转码、生成中和明确失败的条目复用现状，失败项等单条重试。
+ */
+export function enqueueExplicitPreviewProxies(
+  db: Database.Database, projectId: string, batchId: string, assetIds: readonly string[],
+): number {
+  const ids = [...new Set(assetIds.filter(assetId => typeof assetId === 'string' && assetId.trim()))];
+  if (!ids.length) return 0;
+  const placeholders = ids.map(() => '?').join(',');
+  const rows = db.prepare(`SELECT id AS assetId, contentFingerprint FROM live_mixcut_assets
+    WHERE projectId = ? AND id IN (${placeholders})`).all(projectId, ...ids) as Array<{ assetId: string; contentFingerprint: string }>;
+  let added = 0;
+  for (const asset of rows) {
+    const row = getPreviewProxyRow(db, projectId, asset.assetId);
+    if (isPreviewProxyGenerating(db, projectId, asset.assetId)) continue;
+    if (row && (row.status === 'failed' || isProxyReadable(row) || row.status === 'not_needed')) continue;
+    const source = choosePreviewSource(listAssetSources(db, asset.assetId));
+    if (!source) continue;
+    upsertPreviewProxyRow(db, {
+      projectId,
+      assetId: asset.assetId,
+      contentFingerprint: asset.contentFingerprint,
+      source,
+      fingerprint: assetFingerprintDigest(asset.contentFingerprint),
+    });
+    enqueuePreviewProxy(db, projectId, asset.assetId, { batchId });
+    added += 1;
+  }
+  if (added > 0) kickPreviewProxyQueue(db);
+  return added;
+}
+
+/**
  * 按批次开关把已有和后来追加的素材补进队列。
  * 已就绪、可直接播放、已有失败记录的条目不重复排队；失败项等用户单条重试。
  */

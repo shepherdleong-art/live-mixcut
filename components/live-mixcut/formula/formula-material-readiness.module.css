@@ -621,6 +621,53 @@
   line-height: 1.45;
 }
 
+/* 输入已锁定时在素材状态页顶部直接说清「从哪改」，不用展开导入区才找到入口。 */
+.locked {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--color-warn) 30%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--color-warn) 8%, var(--color-surface));
+  color: var(--color-warn);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.locked p {
+  flex: 1 1 260px;
+}
+
+.discardBtn {
+  display: inline-flex;
+  min-height: 30px;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 10px;
+  border: 1px solid var(--color-hairline);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: var(--color-ink-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.discardBtn:hover:not(:disabled) {
+  background: var(--color-surface-subtle);
+  color: var(--color-ink);
+}
+
+.discardBtn:disabled {
+  cursor: not-allowed;
+  opacity: .45;
+}
+
 .noticeOk {
   border: 1px solid color-mix(in srgb, var(--color-ok) 30%, transparent);
   background: color-mix(in srgb, var(--color-ok) 8%, var(--color-surface));

@@ -8,6 +8,7 @@ import type { FormulaTimelineResult } from './formula/timeline.ts';
 import { describeFormulaDeviations, describeScheduleFormulaDeviations } from './formula/deviations.ts';
 import { manualMediaForClip } from './formula/manual-media.ts';
 import { readFormulaScheduleStageResult } from './formula/schedule.ts';
+import { FORMULA_SHOT_GAP_BLOCKER, arrangementShotGaps, selectionHasOnlyShotGaps } from './formula/shot-gaps.ts';
 import {
   checkOutputSelfCheck, describeOutputSelfCheckLocation, type OutputSelfCheckLocation, type OutputSelfCheckTone,
 } from './output-self-check.ts';
@@ -43,6 +44,7 @@ export function batchOutputReviewContext(db: Database.Database, outputVersionId:
   options?: { selfCheckFacts?: OutputSelfCheckFactsCache }): BatchReviewContext {
   const arrangement = record(value);
   const issues: BatchReviewIssue[] = [];
+  const shotGapCount = arrangementShotGaps(arrangement).length;
   // The workspace also displays diagnostics from the active allocation report.
   const allocation = db.prepare(`SELECT p.id AS planId,r.resultJson FROM live_mixcut_output_versions o
     JOIN live_mixcut_output_plans p ON p.id=o.planId JOIN live_mixcut_production_versions v ON v.id=p.batchVersionId
@@ -55,7 +57,10 @@ export function batchOutputReviewContext(db: Database.Database, outputVersionId:
       for (const item of Array.isArray(diagnostics[field]) ? diagnostics[field] : []) {
         const message = typeof item === 'string' ? item : record(item).message ?? record(item).code;
         if (typeof message === 'string' && message.trim()) issues.push({ kind, message: message === 'formula_execution_pending'
-          ? '公式制作与正式发布检查尚未完成' : message, evidenceHash: hash(item) });
+          ? '公式制作与正式发布检查尚未完成'
+          : message === FORMULA_SHOT_GAP_BLOCKER
+            ? `还有 ${shotGapCount} 处待补镜，补齐后才能确认和导出`
+            : message, evidenceHash: hash(item) });
       }
     }
   }
@@ -88,7 +93,14 @@ export function batchOutputReviewContext(db: Database.Database, outputVersionId:
             { resultJson: string; projectId: string; inputJson: string | null; timelineJson: string | null } | undefined)
       : undefined;
     const selection: FormulaSelection | null = row ? JSON.parse(row.resultJson) : null;
-    if (!selection || selection.status !== 'selected') issues.push({ kind: 'blocker', message: '选片结果缺失或尚未完成，请重新核对' });
+    // 人工补镜补齐最后一处缺口后，选片结果仍可能带着当时的缺口记录（status=needs_attention）。
+    // 这些缺口已经在成片里逐处解决，不能再拦住确认和导出；只有缺口之外的问题才保持拦截。
+    const selectionRecovered = shotGapCount === 0 && selectionHasOnlyShotGaps(selection);
+    if (!selection || (selection.status !== 'selected' && !selectionRecovered)) {
+      issues.push({ kind: 'blocker', message: shotGapCount
+        ? `这条成片有 ${shotGapCount} 处待补镜，可在时间轴查看缺口句；补齐后才能确认和导出`
+        : '选片结果缺失或尚未完成，请重新核对' });
+    }
     if (selection?.status === 'selected') {
       const input: FormulaGenerationRequest['input'] | null = row?.inputJson ? JSON.parse(row.inputJson) : null;
       const activeAudio = record(arrangement.audioPlan).clips;
@@ -146,8 +158,13 @@ export function batchOutputReviewContext(db: Database.Database, outputVersionId:
       try {
         const proof = manualMediaForClip(db, row?.projectId ?? '', outputVersionId, clip)!;
         const seconds = (us: number) => (us / 1e6).toFixed(3);
+        // 从预览导入的补镜不在冻结输入里，审片要能看出这是「导入补镜」及来源。
+        const importedLabel = proof.imported
+          ? `；导入补镜（${proof.imported.sourceKind === 'linked' ? '原路径登记'
+            : proof.imported.sourceKind === 'managed' ? '浏览器上传' : '项目素材'}）`
+          : '';
         issues.push({ kind: 'range', message: `人工选定区间：${seconds(Number(clip.sourceStartUs))}–${seconds(Number(clip.sourceEndUs))} 秒；${proof.sound === 'source'
-          ? '保留人工核对原声，请检查实际台词与字幕' : '新素材原声静音，请检查画面内容'}`,
+          ? '保留人工核对原声，请检查实际台词与字幕' : '新素材原声静音，请检查画面内容'}${importedLabel}`,
           details: [
             ...(proof.protected ? [`保护动作：${seconds(proof.protected.inUs)}–${seconds(proof.protected.outUs)} 秒`] : []),
             ...(proof.sound === 'source' ? [...(proof.previousText ? [`替换前台词：${proof.previousText}`] : []),

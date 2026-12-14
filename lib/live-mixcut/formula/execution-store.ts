@@ -7,6 +7,12 @@ import { formulaExecutionAvailable } from './execution-gate.ts';
 import { MEDIA_DURATION_BASIS_VERSION } from '../media-duration-basis.ts';
 import type { BatchWorkspaceTaskView } from '../batch-workspace.ts';
 
+/**
+ * 成片执行检查的结果。
+ *
+ * `version` 和 `durationBasisVersion` 一起表示「这次检查用的时长核验口径」。
+ * 旧版成功记录只用于核对未改动的历史成片，不冒充新口径的检查结果。
+ */
 export interface FormulaExecutionResult {
   version: 2; status: 'ready'; executionReady: true;
   /** 本次检查采用的画面/音轨计时口径版本。 */
@@ -77,6 +83,8 @@ export function readFormulaExecutionProof(db: Database.Database, outputVersionId
 
 /** A browser-supplied ready flag cannot replace a persisted, verified execution result. */
 export function formulaOutputExecutionReady(db: Database.Database, outputVersionId: string, arrangement: Record<string, unknown>): boolean {
+  // 缺口草稿的占位区间不进正式渲染，检查不能算通过，也不能生成审片封面。
+  if (Array.isArray(arrangement.shotGaps) && arrangement.shotGaps.length) return false;
   if (arrangement.productionReady !== true || !arrangement.formula) return false;
   const proof = arrangement.formulaExecution as { stageId?: unknown; contentContractHash?: unknown } | undefined;
   if (typeof proof?.stageId !== 'string' || typeof proof.contentContractHash !== 'string') return false;

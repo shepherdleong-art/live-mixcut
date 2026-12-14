@@ -77,12 +77,27 @@ export interface BatchTimelinePreviewClip {
 
 export interface BatchTimelinePreviewHandle {
   togglePlayback: () => void;
+  playFrom: (sec: number) => void;
+}
+
+/** 工作台草稿里的句级缺口：播放器跨过它继续播，画面上显示台词和待补状态。 */
+export interface BatchTimelinePreviewGap {
+  gapId: string;
+  lineIndex: number;
+  text: string;
+  status: string;
+  missing: string | null;
+  timelineStartUs: number;
+  timelineEndUs: number;
+  soundStatus: 'source' | 'narration' | 'none';
 }
 
 export interface BatchTimelinePreviewProps {
   overlay?: ReactNode;
   playbackRef?: Ref<BatchTimelinePreviewHandle>;
   clips: BatchTimelinePreviewClip[];
+  /** 句级缺口区间；有缺口时播放头越过空白继续走，声音和字幕照常。 */
+  gapCues?: BatchTimelinePreviewGap[];
   narrationDurationUs?: number | null;
   /** 多源声音使用自己的正文长度与源时间映射，不再把单条配音长度当成正文。 */
   audioTimeline?: PreviewAudioTimeline | null;
@@ -153,6 +168,7 @@ function seekMedia(element: HTMLMediaElement | null, timeSec: number): void {
 export default function BatchTimelinePreview({
   playbackRef, overlay,
   clips,
+  gapCues,
   narrationDurationUs, audioTimeline, preserveGaps, audio,
   assetsById,
   coverUrl,
@@ -170,7 +186,11 @@ export default function BatchTimelinePreview({
   compact = false,
 }: BatchTimelinePreviewProps) {
   const sortedClips = useMemo(() => [...clips].sort((a, b) => a.timelineStartUs - b.timelineStartUs), [clips]);
-  const bodyDurationSec = (audioTimeline?.bodyDurationUs ?? narrationDurationUs ?? sortedClips.at(-1)?.timelineEndUs ?? 0) / 1_000_000;
+  const sortedGaps = useMemo(() => [...(gapCues ?? [])].sort((a, b) => a.timelineStartUs - b.timelineStartUs), [gapCues]);
+  const bodyDurationSec = Math.max(
+    (audioTimeline?.bodyDurationUs ?? narrationDurationUs ?? sortedClips.at(-1)?.timelineEndUs ?? 0),
+    sortedGaps.at(-1)?.timelineEndUs ?? 0,
+  ) / 1_000_000;
   const narrationUrl = audioTimeline ? null : legacyNarrationUrl;
   const playbackAudioTimeline = useMemo(() => continuousPreviewAudioTimeline(audioTimeline), [audioTimeline]);
   const audioTimelineJson = useMemo(() => JSON.stringify(playbackAudioTimeline ?? null), [playbackAudioTimeline]);
@@ -265,6 +285,9 @@ export default function BatchTimelinePreview({
   const hasLutClips = slotClips.some((clip) => clip ? Boolean(assetsById[clip.assetId]?.lutId) : false);
   const slotLutState = (slot: 0 | 1): SlotLutState => slotLuts[slot];
   const bodyTimeUs = Math.max(0, (playheadSec - INTRO_SEC) * 1_000_000);
+  const activeGap = playheadSec >= INTRO_SEC
+    ? sortedGaps.find(gap => bodyTimeUs >= gap.timelineStartUs && bodyTimeUs < gap.timelineEndUs) ?? null
+    : null;
   const activeCue = playheadSec >= INTRO_SEC
     ? subtitleCues.find((cue) => bodyTimeUs >= cue.startUs && bodyTimeUs < cue.endUs) ?? null
     : null;
@@ -926,12 +949,9 @@ export default function BatchTimelinePreview({
     if (playheadSec > totalSec) drivePlayhead(totalSec);
   }, [playheadSec, totalSec, drivePlayhead]);
 
-  const togglePlayback = () => {
-    if (!active || sortedClips.length === 0) return;
-    if (playing) {
-      stopPlayback();
-      return;
-    }
+  const playFrom = (startAt: number) => {
+    if (!active || (sortedClips.length === 0 && sortedGaps.length === 0)) return;
+    lastStartedClipRef.current = '';
     // 在本次播放意图发生时停止外部试听，不能等延迟的原生 play 事件再抢声音。
     document.querySelectorAll<HTMLMediaElement>('audio,video').forEach(media => {
       if (!playerRootRef.current?.contains(media)) media.pause();
@@ -981,7 +1001,6 @@ export default function BatchTimelinePreview({
     // resume 与 play 都必须由这次点击同步触发;不要 await resume 后再起播,否则
     // 某些浏览器/Electron 会丢失用户手势授权。音频图会在恢复后继续输出。
     if (context?.state === 'suspended') void context.resume().catch(() => undefined);
-    const startAt = playheadSec >= totalSec ? 0 : playheadSec;
     clockOffsetRef.current = startAt;
     clockStartRef.current = performance.now();
     playingRef.current = true;
@@ -998,7 +1017,11 @@ export default function BatchTimelinePreview({
     drivePlayhead(clamped);
   };
 
-  useImperativeHandle(playbackRef, () => ({ togglePlayback }));
+  const togglePlayback = () => {
+    if (playing) stopPlayback();
+    else playFrom(playheadSec >= totalSec ? 0 : playheadSec);
+  };
+  useImperativeHandle(playbackRef, () => ({ togglePlayback, playFrom }));
 
   useEffect(() => {
     const sync = () => setIsFullscreen(document.fullscreenElement === fullscreenRef.current);
@@ -1030,7 +1053,7 @@ export default function BatchTimelinePreview({
         aria-keyshortcuts="Space"
         title="播放/暂停（空格）"
         data-toggle-play
-        disabled={!active || sortedClips.length === 0}
+        disabled={!active || (sortedClips.length === 0 && sortedGaps.length === 0)}
         onClick={togglePlayback}
       >{playing ? 'Ⅱ' : '▶'}</button>
       <span className="shrink-0 text-xs tabular-nums text-ink-secondary">{formatTime(playheadSec)} / {formatTime(totalSec)}</span>
@@ -1119,8 +1142,32 @@ export default function BatchTimelinePreview({
             dangerouslySetInnerHTML={{ __html: subtitleSvg }}
           />
           {overlay}
+          {!showCover && activeGap && (
+            // 缺口占位：显示台词、句序和待补原因，不在缺口区间塞首镜缩略图或纯黑场。
+            <div
+              data-testid="preview-shot-gap"
+              data-gap-line-index={activeGap.lineIndex}
+              className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-[#15191f] px-6 text-center"
+              role="status"
+              aria-label={`待补镜：第 ${activeGap.lineIndex + 1} 句，${activeGap.text}`}
+            >
+              <p className="text-[11px] font-medium tracking-wide text-warn">
+                待补镜 · 第 {activeGap.lineIndex + 1} 句
+                {activeGap.status === 'match_failed' ? ' · 匹配未完成' : activeGap.status === 'short_take' || activeGap.status === 'insufficient_shot' ? ' · 画面不足' : ''}
+              </p>
+              <p className="max-w-[92%] text-sm leading-relaxed text-surface">{activeGap.text || '这一句还没有可用画面'}</p>
+              <p className="max-w-[92%] text-[10px] leading-snug text-surface/65">
+                {activeGap.missing || (activeGap.status === 'match_failed' ? '匹配未完成，可回到进度里重试这一条' : '还没有合格画面')}
+              </p>
+              <p className="text-[10px] text-surface/45">
+                {activeGap.soundStatus === 'narration' ? '已有配音，声音会跨过缺口继续播放'
+                  : activeGap.soundStatus === 'source' ? '已有原声，声音会跨过缺口继续播放'
+                    : '声音尚未就绪，先显示台词和状态'}
+              </p>
+            </div>
+          )}
           {showSafeArea && <div className="pointer-events-none absolute inset-[4%] rounded-md border border-dashed border-surface/55" aria-label="4% 预览安全区" />}
-          {sortedClips.length === 0 && (
+          {sortedClips.length === 0 && sortedGaps.length === 0 && (
             <div className="absolute inset-0 flex items-center justify-center text-xs text-surface/70">没有可预览的片段</div>
           )}
         </div>

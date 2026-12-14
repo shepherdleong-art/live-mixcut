@@ -123,6 +123,8 @@ function pickCoverAsset(request: FormulaGenerationRequest, planId: string, timel
     return value;
   };
   const clip = [...timeline.duration.clips].sort((left, right) => score(left) - score(right))[0] ?? timeline.duration.clips[0];
+  // 整条都是缺口的工作台草稿没有画面，封面留空；导出已被缺口拦截，不会用到空封面。
+  if (!clip) return null;
   return { assetId: clip.assetId, timeUs: Math.round(clip.sourceInUs + (clip.sourceOutUs - clip.sourceInUs) * 0.4) };
 }
 
@@ -234,14 +236,14 @@ export function initialFormulaPresentation(request: FormulaGenerationRequest, pl
     endSec: (cue.endUs + FINAL_EDIT_INTRO_DURATION_US) / 1e6,
   }));
   const cover = pickCoverAsset(request, planId, timeline);
-  if (!cover) throw new BatchDomainError('conflict', '没有可用于封面的已排片画面');
+  if (!cover && timeline.duration.clips.length > 0) throw new BatchDomainError('conflict', '没有可用于封面的已排片画面');
   return {
     presentationLocks: { packaging: false, cover: false },
     formulaPresentation: { version: 1, packagingMode: production.packaging.mode, templateId,
       coverMode: production.cover.mode, presetId, presetName: preset?.name ?? null },
-    cover: { assetId: cover.assetId, timeUs: cover.timeUs,
+    ...(cover ? { cover: { assetId: cover.assetId, timeUs: cover.timeUs,
       ...(style ? { framing: structuredClone(style.framing), title: { primary: vars.title, secondary: vars.subtitle,
-        styles: { primary: structuredClone(style.primary), secondary: structuredClone(style.secondary) } } } : {}) },
+        styles: { primary: structuredClone(style.primary), secondary: structuredClone(style.secondary) } } } : {}) } } : {}),
     packaging: parsePackagingConfig({ enabled: templateId !== null, template: templateId ?? undefined,
       varsOverrides: vars, pointCuesMode: explicitCues.length ? 'timed' : cues.mode, pointCuesEdited: false,
       pointCues: explicitCues.length ? explicitCues : cues.pointCues.map((cue, index) => ({ ...cue,

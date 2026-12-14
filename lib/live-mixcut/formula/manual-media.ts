@@ -9,6 +9,11 @@ interface FormulaManualMediaBase {
   id: string; candidate: FormulaVerifiedCandidate;
   inUs: number; outUs: number; protected: FormulaRangeBounds | null;
   origin: 'manual';
+  /**
+   * 从预览导入补镜：这份原片不在冻结输入（批次素材池/生成请求）里，
+   * 是成片级新导入的素材。审片和导出据此标出「导入补镜」及来源。
+   */
+  imported?: { sourceKind: 'managed' | 'linked' | 'unknown' };
   loudness?: AudioLoudnessFact;
 }
 export interface FormulaReplacedSpeechRange {

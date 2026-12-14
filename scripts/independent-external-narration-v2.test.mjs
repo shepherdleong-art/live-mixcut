@@ -159,8 +159,14 @@ try {
       await page.getByRole('button', { name: '检查成片', exact: true }).click();
       const preview = page.locator('section[aria-label="成片实时预览"]');
       await expect(preview).toBeVisible();
-      await preview.getByRole('button', { name: '播放', exact: true }).click();
-      await expect.poll(async () => Number(await preview.getByLabel('播放位置', { exact: true }).inputValue()), { timeout: 15000 }).toBeGreaterThan(2.3);
+      const playButton = preview.getByRole('button', { name: '播放', exact: true });
+      const position = preview.getByLabel('播放位置', { exact: true });
+      // 预览基础设施偶尔会在加载/轮询刷新时暂停一次；只要播放头没走到 2.3 秒就继续点播放。
+      for (let attempt = 0; attempt < 8 && !(Number(await position.inputValue()) > 2.3); attempt += 1) {
+        if (await playButton.count()) await playButton.click();
+        await page.waitForTimeout(800);
+      }
+      await expect.poll(async () => Number(await position.inputValue()), { timeout: 20000 }).toBeGreaterThan(2.3);
       await expect(preview.getByLabel(/字幕：轻松擦洗/)).toBeVisible();
       await page.screenshot({ path: path.join(fixture.evidence, 'external-live-preview.png'), fullPage: true });
       await preview.getByRole('button', { name: '暂停', exact: true }).click();

@@ -200,9 +200,9 @@ function readVideoFileStat(filePath: string): Stats {
   return stat;
 }
 
-async function inspectVideoFileWithIdentity(filePath: string): Promise<{ media: VideoMediaProbe; stat: Stats }> {
+async function inspectVideoFileWithIdentity(filePath: string, signal?: AbortSignal): Promise<{ media: VideoMediaProbe; stat: Stats }> {
   const stat = readVideoFileStat(filePath);
-  const media = await probeVideoMedia(filePath);
+  const media = await probeVideoMedia(filePath, { signal });
   if (media.errorMessage || media.durationUs <= 0 || media.width <= 0 || media.height <= 0) {
     throw new Error('无法读取视频容器或媒体信息');
   }
@@ -610,9 +610,11 @@ export async function registerLinkedFile(
   projectId: string,
   filePath: string,
   displayName: string,
+  options?: { inspectMedia: true; signal: AbortSignal },
 ): Promise<string> {
   const absolutePath = path.resolve(filePath);
-  const stat = readVideoFileStat(absolutePath);
+  const inspection = options?.inspectMedia ? await inspectVideoFileWithIdentity(absolutePath, options.signal) : null;
+  const stat = inspection?.stat ?? readVideoFileStat(absolutePath);
   const location: LinkedSourceLocation = { kind: 'linked', absolutePath };
   const locationJson = JSON.stringify(location);
   const identityJson = statIdentityJson(stat, true);
@@ -632,6 +634,10 @@ export async function registerLinkedFile(
   const duplicate = unchanged(sameLocation()) ? null : await linkedFileDuplicateAssetId(db, projectId, absolutePath, stat);
 
   return db.transaction(() => {
+    if (inspection) {
+      options?.signal.throwIfAborted();
+      if (!statMatchesIdentityJson(readVideoFileStat(absolutePath), identityJson)) throw new Error('文件在导入过程中发生变化');
+    }
     const previous = sameLocation();
     const existing = unchanged(previous);
     const assetId = existing?.assetId ?? duplicate ?? createAsset(db, {
@@ -654,6 +660,7 @@ export async function registerLinkedFile(
       db.prepare("UPDATE live_mixcut_asset_sources SET health = 'changed' WHERE id = ?").run(source.id);
       syncAssetStatusFromSources(db, source.assetId);
     }
+    if (inspection) saveLinkedFileMedia(db, assetId, inspection.media);
     return assetId;
   }).immediate();
 }

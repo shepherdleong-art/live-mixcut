@@ -128,7 +128,7 @@ try {
   await expect(page.getByTestId('review-ready-outputs')).toBeEnabled();
   await page.getByTestId('review-ready-outputs').click();
   await expect(page.getByTestId('batch-unified-review-screen')).toBeVisible();
-  await expect(page.getByRole('region', { name: '成片实时预览' })).toBeVisible();
+  await expect(page.locator('section[aria-label="成片实时预览"]')).toBeVisible();
   for (const height of [900, 620]) {
     await page.setViewportSize({ width: 1417, height });
     await page.mouse.move(600, 400);
@@ -304,7 +304,7 @@ try {
   await expect(page.getByTestId('review-ready-outputs')).toBeEnabled();
   await page.getByTestId('review-ready-outputs').click();
   await expect(page.getByTestId('batch-unified-review-screen')).toBeVisible();
-  await expect(page.getByLabel('成片实时预览')).toBeVisible();
+  await expect(page.locator('section[aria-label="成片实时预览"]')).toBeVisible();
   report.checks.push('停止批次后已就绪成片仍算就绪，并能从进度面板进入有画面的审片');
   await page.goto(partial.taskUrl, { waitUntil: 'networkidle' });
 

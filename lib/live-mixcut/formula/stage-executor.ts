@@ -1,7 +1,9 @@
 import type { BatchTaskExecutor } from '../executors.ts';
 import { BatchDomainError } from '../errors.ts';
-import { readFormulaGenerationRequest, type FormulaGenerationRequest } from './generation.ts';
-import type { FormulaStage } from './selection-store.ts';
+import { matchingScripts, readFormulaGenerationRequest, type FormulaGenerationRequest } from './generation.ts';
+import { queueFormulaSelection, type FormulaStage } from './selection-store.ts';
+import { planFormulaGenerationLineMatching, resolveFormulaLineMatchingModel } from './line-matching.ts';
+import { formulaLineMatchUsage, insertFormulaLineMatch, readFormulaLineMatch } from './line-match-store.ts';
 import { recheckSelectionFiles, selectFormulaOutput } from './selection.ts';
 import { resolveFormulaJudgmentFallbackModel, resolveFormulaReplacementModel } from './replacements.ts';
 import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
@@ -25,8 +27,10 @@ import {
   formulaGenerationBoundaryForBinding, FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION,
 } from './generation-materials.ts';
 import { buildFormulaSchedulePlan, formulaBatchShotUsage, readFormulaScheduleInput, readFormulaScheduleStage, readFormulaScheduleStageResult,
-  scheduleScriptOf, verifyFormulaScheduleFiles, withFormulaFrozenActions, type FormulaScheduleStageResult } from './schedule.ts';
+  scheduleScriptOf, verifyFormulaScheduleFiles, withFormulaFrozenActions, withFormulaFrozenTakeActions,
+  type FormulaScheduleStageResult } from './schedule.ts';
 import { measureFormulaScheduleAudioLoudness } from './schedule-audio-loudness.ts';
+import { readPriorFormulaManualGapFills, withFormulaManualGapFillDecisions } from './manual-gap-line-takes.ts';
 import { judgeFormulaFilm } from './judgment.ts';
 import { assignFormulaVoice } from '../scheduling/voice.ts';
 import { linesToNarrate } from '../scheduling/voice.ts';
@@ -51,7 +55,7 @@ import { readFrozenFormulaManualAudio } from './manual-audio-mapping.ts';
 /** 模型是外部服务边界；生产与隔离验收均使用同一个任务执行和提交流程。 */
 export function createFormulaStageExecutor(resolveModel: (request: FormulaGenerationRequest, projectId: string,
   purpose?: 'replacement' | 'audio_mapping' | 'judgment') => Promise<TextJsonModel | null>
-  = resolveFormulaReplacementModel): BatchTaskExecutor {
+  = resolveFormulaReplacementModel, resolveMatchingModel = resolveFormulaLineMatchingModel): BatchTaskExecutor {
   return {
     workTypes: ['formula_stage'],
     async execute({ db, claim, signal, reportProgress }) {
@@ -200,9 +204,19 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
           await ensureBgmTrackLoudness(db, path.join(dataRoot(), 'storage'), track.trackId, signal);
         }
         signal.throwIfAborted();
-        const timeline = buildFormulaSchedulePlan({ script: scheduleScriptOf(request, output), plan: input.plan.plan,
-          batchUsage: formulaBatchShotUsage(request, output),
+        // 人工补镜优先：这条成片此前人工补好的句子，重试重排后仍用人工取段，
+        // 自动结果即使这次找到了候选也不能顶掉人工决定（ADR-0007）。
+        const manualFills = readPriorFormulaManualGapFills(db, claim.task.projectId, output.planId);
+        const scheduleInput = withFormulaManualGapFillDecisions({
+          plan: input.plan.plan,
           materials: withFormulaFrozenActions(input.voiceStage.input.materials, request),
+          lineTakes: withFormulaFrozenTakeActions(input.voiceStage.input.lineTakes, request) ?? [],
+        }, manualFills);
+        const timeline = buildFormulaSchedulePlan({ script: scheduleScriptOf(request, output, input.voiceStage.input.script.codes),
+          batchUsage: formulaBatchShotUsage(request, output),
+          plan: scheduleInput.plan,
+          materials: scheduleInput.materials,
+          lineTakes: scheduleInput.lineTakes,
           judgment: input.voiceStage.input.judgment, narration: input.narration });
         signal.throwIfAborted();
         const files = await verifyFormulaScheduleFiles(db, claim.task.projectId, request, timeline, signal);
@@ -212,7 +226,8 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
         signal.throwIfAborted();
         const result: FormulaScheduleStageResult = { status: 'planned', algorithmVersion: 'formula-schedule/1',
           executionReady: false, reviewStatus: 'pending', voiceStageId: schedule.voiceStageId,
-          narrationStageId: schedule.narrationStageId, plan: input.plan.plan, timeline, audioLoudness, warnings: timeline.warnings };
+          narrationStageId: schedule.narrationStageId, plan: scheduleInput.plan, timeline,
+          lineGaps: timeline.lineGaps, audioLoudness, warnings: timeline.warnings };
         return { commit() {
           files.recheck();
           db.prepare('INSERT INTO live_mixcut_stage_results (stageId,resultJson,createdAt) VALUES (?,?,?)')
@@ -332,7 +347,8 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
         const row = db.prepare('SELECT resultJson FROM live_mixcut_stage_results WHERE stageId=?').get(source.selectionStageId) as { resultJson: string } | undefined;
         const selection: FormulaSelection | null = row ? JSON.parse(row.resultJson) : null;
         const candidate = selection?.slots.find(slot => slot.assetId === source.assetId)?.candidate;
-        if (selection?.status !== 'selected' || !candidate || candidate.contentFingerprint !== source.contentFingerprint) {
+        // 别处有缺口不影响这条口播：只校验这一段原声与已保存的选片一致。
+        if (!candidate || candidate.contentFingerprint !== source.contentFingerprint) {
           throw new BatchDomainError('conflict', '原声任务与已保存的选片不一致');
         }
         reportProgress({ phase: 'formula_source_speech', description: '核验原片并识别实际台词', percent: null });
@@ -418,8 +434,23 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
         return { resultJson: result };
       } };
     if (isFormulaRulesV2(request.rulesVersion)) {
-      // 新规矩的选片：按轮换取文件、核验实际文件；缺号不停。
+      // 同稿第一份的持久任务负责配镜。其余份次等这一次判断提交后再排选片。
+      const batchId = claim.task.batchId;
+      const projectId = claim.task.projectId;
+      const shouldMatch = request.input.backgroundMatching && !readFormulaLineMatch(db, output.planId);
+      const matchScript = request.input.scripts.find(script => script.key === output.scriptKey);
+      const snapshot = formulaGenerationMaterialSnapshot(request);
+      if (shouldMatch && (!matchScript || !snapshot)) throw new BatchDomainError('conflict', '首次配镜缺少冻结的文案或素材依据');
+      if (shouldMatch) reportProgress({ phase: 'formula_line_matching', description: '正在逐句匹配画面', percent: null });
+      const documents = shouldMatch ? await planFormulaGenerationLineMatching(db, projectId, {
+        scripts: matchingScripts(db, projectId, batchId, request.input, [matchScript!]),
+        settings: request.input.settings, selectionRules: request.input.selectionRules, materialSnapshot: snapshot!,
+      }, {
+        model: await resolveMatchingModel({ sessions: request.input.sessions, materialNotes: request.input.materialNotes, refId: request.id }),
+        usage: formulaLineMatchUsage(db, request.id, output.planId), signal,
+      }) : [];
       const result = await selectFormulaOutputV2(db, claim.task.projectId, request, output, signal, {
+        document: documents.find(document => document.copyIndex === output.copyIndex),
         verify: (assetId, contentFingerprint, sources, verifySignal) =>
           verifyFormulaCandidateCached(db, claim.task.projectId, assetId, contentFingerprint, sources, verifySignal),
         onProgress: (completed, total) => reportProgress({ phase: 'formula_select', description: '按公式编号核验并选择素材',
@@ -427,6 +458,16 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
       });
       signal.throwIfAborted();
       return { commit() {
+        const siblings = new Set<string>();
+        for (const document of documents) {
+          const copy = request.outputs.find(item => item.scriptKey === output.scriptKey && item.copyIndex === document.copyIndex)!;
+          insertFormulaLineMatch(db, { planId: copy.planId, projectId, batchId, requestId: request.id,
+            scriptKey: output.scriptKey, inputFingerprint: document.inputFingerprint,
+            modelIdentityJson: document.modelIdentity ? JSON.stringify(document.modelIdentity) : null, document });
+          if (copy.planId !== output.planId) siblings.add(copy.planId);
+          copy.slots = copy.slots.map(slot => ({ ...slot, logicalCode: document.lines[slot.clipId]?.code ?? '' }));
+        }
+        if (siblings.size) queueFormulaSelection(db, projectId, batchId, request.id, siblings);
         for (const slot of result.slots) if (slot.candidate) recheckFormulaCandidateCached(db, claim.task.projectId, slot.candidate);
         db.prepare('INSERT INTO live_mixcut_stage_results (stageId,resultJson,createdAt) VALUES (?,?,?)')
           .run(stage.id, JSON.stringify(result), new Date().toISOString());

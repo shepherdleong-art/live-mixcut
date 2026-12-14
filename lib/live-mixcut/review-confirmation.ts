@@ -4,6 +4,7 @@ import { batchOutputReviewContext, type BatchReviewTarget } from './review-conte
 import { formulaExecutionAvailable } from './formula/execution-gate.ts';
 import { formulaOutputExecutionReady, formulaOutputCoverReady } from './formula/execution-store.ts';
 import { readFormulaOutputAudioPlan } from './formula/output-audio.ts';
+import { arrangementShotGaps } from './formula/shot-gaps.ts';
 import { getBatchPlanningMode } from './planning-mode.ts';
 import type { BatchReviewDecision, BatchReviewWriteResult } from './review.ts';
 import { outputFrameRateReadOnlyReason } from './output-frame-rate.ts';
@@ -49,6 +50,13 @@ export function confirmBatchReviews(db: Database.Database, projectId: string, ba
       const readOnlyReason = outputFrameRateReadOnlyReason(arrangement);
       if (input.decision === 'approved' && readOnlyReason) {
         conflict(readOnlyReason, 'not_ready');
+        continue;
+      }
+      // 工作台草稿可以预览编辑，但含缺口时不能确认，也不能参加批量通过。
+      const shotGaps = arrangementShotGaps(arrangement);
+      if (input.decision === 'approved' && shotGaps.length) {
+        conflict(`这条成片还有 ${shotGaps.length} 处待补镜（第 ${shotGaps.map(gap => gap.lineIndex + 1).join('、')} 句），`
+          + '补齐并重新检查后才能确认', 'not_ready');
         continue;
       }
       const context = batchOutputReviewContext(db, item.outputVersionId, arrangement, { selfCheckFacts });

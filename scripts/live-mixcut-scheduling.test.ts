@@ -177,6 +177,21 @@ for (const action of [undefined, { start: 2, done: 4, end: 5 }]) {
   assert.ok(b.sourceOutUs <= 7 * US);
 }
 
+// 同一批的第二条也要遵守逐句匹配的取段，不能为了错开画面把它移到有效片段末尾。
+{
+  const source = file('S1', { in: 1, out: 7, duration: 8 });
+  const materials = [material('S1', [source])];
+  const input = baseInput({ script: { scriptNumber: '1', copyIndex: 2, lines: ['展示'], codes: ['S1'] }, materials });
+  const plan = assignFormulaVoice(input);
+  const timeline = arrangeFormulaTime({ plan, materials, narrations: takes(plan, 2),
+    judgment: null, scriptNumber: '1', copyIndex: 2,
+    lineTakes: [{ lineIndex: 0, text: '展示', takeInUs: 2 * US, takeOutUs: 4 * US, missing: null, candidates: [source] }],
+    batchUsage: { ordinal: 1, byCode: new Map([['S1', { count: 2, before: 1 }]]) } });
+  assert.equal(timeline.clips[0].sourceInUs, 2 * US);
+  assert.equal(timeline.clips[0].sourceOutUs, 4 * US);
+  assert.deepEqual(timeline.clips[0].lineIndexes, [0]);
+}
+
 // 前一句缺不到一秒的画面，后一个公式镜头可以提前进入；配音仍在原句读完后交接。
 {
   const materials = [material('S1', [file('S1', { in: 1, out: 4.92 })]),
