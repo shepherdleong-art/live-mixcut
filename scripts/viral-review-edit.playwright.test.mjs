@@ -184,7 +184,7 @@ async function seed(projectId, batchId) {
     const notes = readFormulaMaterialNotes(db, projectId, batchId);
     const vision = { id: 'fake-vision', name: '假画面', model: 'fake/1',
       analyze: async ({ sourceName }) => ({
-        method, durationUs: 6_000_000, summary: '画面内容', sellingPoints: [], semanticTags: [],
+        method, durationUs: 6_000_000, summary: /G1_|P3_/.test(sourceName ?? '') ? '手指抚摸沙发皮面，皮面纹理特写' : '沙发客厅全景', sellingPoints: [], semanticTags: [],
         qualityIssues: [], coverFrameTimesUs: [],
         usableRanges: [{ startUs: 0, endUs: 6_000_000, qualityScore: 0.9 }],
         scenes: [{ startUs: 0, endUs: 6_000_000, description: '画面内容', labels: [], qualityScore: 0.9 }],

@@ -4,10 +4,13 @@ import { canonicalJson, computeFullRenderContractHash, resolveFullRenderContract
 import { createBatchTask } from '../tasks.ts';
 import { buildCoverRenderTaskRequestKey } from '../render-task-key.ts';
 import { formulaExecutionAvailable } from './execution-gate.ts';
+import { MEDIA_DURATION_BASIS_VERSION } from '../media-duration-basis.ts';
 import type { BatchWorkspaceTaskView } from '../batch-workspace.ts';
 
 export interface FormulaExecutionResult {
-  version: 1; status: 'ready'; executionReady: true;
+  version: 2; status: 'ready'; executionReady: true;
+  /** 本次检查采用的画面/音轨计时口径版本。 */
+  durationBasisVersion: typeof MEDIA_DURATION_BASIS_VERSION;
   outputVersionId: string; checkedEditRevision: number; contentContractHash: string;
   audioMode: 'source' | 'mixed' | 'narration'; contract: FullRenderContractInput; checkedAt: string;
 }
@@ -32,7 +35,17 @@ function executionResultTable(sourceKind: 'timeline' | 'schedule'): string {
     ? 'live_mixcut_stage_results' : 'live_mixcut_stage_results';
 }
 
-export interface FormulaExecutionProof { stageId: string; result: FormulaExecutionResult }
+// 成功的旧任务沿用原检查凭据，避免其幂等任务已完成、无法再次入队时丢失就绪状态。
+// 新检查与正式渲染始终重新核对实际视频流和音轨。
+type StoredExecutionResult = FormulaExecutionResult
+  | (Omit<FormulaExecutionResult, 'version' | 'durationBasisVersion'> & { version: 1 });
+export function isCurrentFormulaExecutionResult(value: unknown): value is FormulaExecutionResult {
+  const result = value as Partial<FormulaExecutionResult> | null | undefined;
+  return result?.version === 2 && result.status === 'ready' && result.executionReady === true
+    && result.durationBasisVersion === MEDIA_DURATION_BASIS_VERSION;
+}
+
+export interface FormulaExecutionProof { stageId: string; result: StoredExecutionResult }
 
 /**
  * 这条成片真正通过的检查：结果必须是 ready，且内容指纹等于现在成片的内容。
@@ -52,8 +65,9 @@ export function readFormulaExecutionProof(db: Database.Database, outputVersionId
       const stored = db.prepare(`SELECT resultJson FROM ${executionResultTable(row.sourceKind)} WHERE stageId=?`)
         .get(row.stageId) as { resultJson: string } | undefined;
       if (!stored) continue;
-      const result = JSON.parse(stored.resultJson) as FormulaExecutionResult;
-      if (result?.version !== 1 || result.status !== 'ready' || result.executionReady !== true) continue;
+      const result = JSON.parse(stored.resultJson) as StoredExecutionResult;
+      if (!result || result.status !== 'ready' || result.executionReady !== true) continue;
+      if (result.version !== 1 && !isCurrentFormulaExecutionResult(result)) continue;
       if (result.outputVersionId !== outputVersionId || result.contentContractHash !== currentHash) continue;
       return { stageId: row.stageId, result };
     }

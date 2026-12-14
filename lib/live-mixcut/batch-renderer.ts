@@ -12,6 +12,7 @@ import type Database from 'better-sqlite3';
 import sharp from 'sharp';
 import { dataRoot } from '../data-root.ts';
 import { probeDurationSec, probeVideoMedia, runFfmpeg } from '../ffmpeg.ts';
+import { mediaDurationBases, pictureRangeViolation } from './media-duration-basis.ts';
 import { writeLog } from '../logger.ts';
 import { assertNoStorageSymlink, resolveStoragePath, toStorageRelativePath } from '../media-core/storage-path.ts';
 import { FINAL_EDIT_FPS, FINAL_EDIT_INTRO_DURATION_US } from '../media-core/render-contract.ts';
@@ -355,7 +356,12 @@ interface NormalizedClip {
 interface ResolvedClip extends NormalizedClip {
   sourcePath: string;
   assetFingerprint: string;
+  /** 容器时长（文件总长）；只用于显示和兼容旧记录。 */
   sourceDurationUs: number;
+  /** 画面可用长度：视频流时长按 25fps 向内对齐；取段越界只按它判。 */
+  pictureDurationUs?: number;
+  /** 原声可用长度：第一条音轨时长；没有音轨时为空。 */
+  audioDurationUs?: number;
   colorSnapshot: ColorSnapshotV1;
   lutPath: string | null;
 }
@@ -365,7 +371,7 @@ function asFullSourceCoverClip(clip: ResolvedClip): ResolvedClip {
   return {
     ...clip,
     sourceStartUs: 0,
-    sourceEndUs: clip.sourceDurationUs,
+    sourceEndUs: clip.pictureDurationUs ?? clip.sourceDurationUs,
     timelineStartUs: 0,
     timelineEndUs: clip.sourceDurationUs,
   };
@@ -596,10 +602,21 @@ async function loadSnapshot(input: BatchRenderInput): Promise<Snapshot> {
       const source = await resolveOriginalSource(input.db, input.projectId, clip.assetId, asset.contentFingerprint);
       const colorSnapshot = frozenSource?.colorSnapshot ?? upgradeColorSnapshot(parseJson(poolColorJson, 'colorJson'));
       const lutPath = await resolveFrozenLut(input.db, input.projectId, colorSnapshot, dataRootPath);
-      resolved = { ...clip, sourcePath: source.sourcePath, assetFingerprint: asset.contentFingerprint, sourceDurationUs: source.probe.durationUs, colorSnapshot, lutPath };
+      const durationBases = mediaDurationBases(source.probe);
+      resolved = { ...clip, sourcePath: source.sourcePath, assetFingerprint: asset.contentFingerprint,
+        sourceDurationUs: source.probe.durationUs, pictureDurationUs: durationBases.pictureUs,
+        audioDurationUs: durationBases.audioUs > 0 ? durationBases.audioUs : undefined, colorSnapshot, lutPath };
       byAsset.set(clip.assetId, resolved);
     }
-    if (clip.sourceEndUs > resolved.sourceDurationUs) throw error(`素材 ${clip.assetId} 的 source 区间超出原片时长`);
+    const pictureDurationUs = resolved.pictureDurationUs ?? resolved.sourceDurationUs;
+    if (clip.sourceEndUs > pictureDurationUs) {
+      // 画面越界只对着视频流时长判；提示里同时写出音轨长度，方便区分「画面没有了」和「音轨还在」。
+      throw error(pictureRangeViolation({ containerUs: resolved.sourceDurationUs,
+        pictureUs: pictureDurationUs, audioUs: resolved.audioDurationUs ?? 0,
+        pictureFromStream: true, audioFromStream: resolved.audioDurationUs !== undefined },
+      { assetId: clip.assetId, fileName: path.basename(resolved.sourcePath ?? ''),
+        range: { inUs: clip.sourceStartUs, outUs: clip.sourceEndUs } }) ?? '画面取段超出原片');
+    }
   }
   const resolvedClips = normalized.clips.map((clip) => ({ ...byAsset.get(clip.assetId)!, ...clip }));
   const firstClip = resolvedClips[0]!;

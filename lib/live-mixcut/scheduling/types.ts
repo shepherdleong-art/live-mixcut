@@ -45,10 +45,18 @@ export interface SchedulingSpeech {
   tailCutStartUs?: number | null;
 }
 
+/** 按冻结的成片顺序统计主镜头，不受后台任务并发、重试顺序影响。 */
+export interface BatchShotUsage {
+  ordinal: number;
+  byCode: ReadonlyMap<string, { count: number; before: number }>;
+}
+
 export interface SchedulingFile {
   assetId: string;
   contentFingerprint: string;
   fileName: string;
+  /** 生成时冻结的画面说明和动作，用于核对补镜及相邻镜头是否适合本句。 */
+  visualEvidence?: string;
   /** 素材编号；补镜和替代镜头用它做标记。 */
   logicalCode?: string | null;
   durationUs: number;

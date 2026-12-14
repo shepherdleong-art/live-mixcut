@@ -5,7 +5,7 @@
  * 规矩 g 在这里；规矩 h 的检查见 validate.ts。
  */
 import {
-  type NarrationTake, type SchedulingFile, type SchedulingJudgment, type SchedulingMark, type SchedulingSlotMaterial,
+  type BatchShotUsage, type NarrationTake, type SchedulingFile, type SchedulingJudgment, type SchedulingMark, type SchedulingSlotMaterial,
   type SchedulingSpeech, type TimelineClip, type TimelinePlan, type TimelineSound, type TimelineWord, type VoicePlan,
   BORROW_MAX_US, MIN_FILLER_US, PREFERRED_MIN_SHOT_US, SCHEDULING_FPS, SCHEDULING_VERSION, SPEECH_MARGIN_US, TAIL_US,
 } from './types.ts';
@@ -13,6 +13,7 @@ import { timeUsToFrameCeil, timeUsToFrameFloor, timeUsToFrameNearest } from '../
 import { hasFormulaPlacement } from '../formula/material-placement.ts';
 import { filenameShotScale, isWideMaterial } from '../formula/parse.ts';
 import { isVoiceOver, stripEmoji } from './text.ts';
+import { visualDetailOf, showsSurfaceContact, showsVisualDetail } from '../visual-detail.ts';
 import { relatedAssetIds } from './voice.ts';
 
 const FRAME_US = 1_000_000 / SCHEDULING_FPS;
@@ -58,6 +59,7 @@ function effectiveBounds(file: SchedulingFile): { inUs: number; outUs: number } 
 }
 
 export interface SchedulingArrangeInput {
+  batchUsage?: BatchShotUsage;
   plan: VoicePlan;
   materials: SchedulingSlotMaterial[];
   narrations: readonly NarrationTake[];
@@ -115,11 +117,22 @@ export function voiceFrames(file: SchedulingFile): PictureRange {
   const headLimit = Math.max(speech?.headCutEndUs ?? 0, bounds.inUs);
   const tailLimit = Math.min(bounds.outUs, speech?.tailCutStartUs ?? file.durationUs);
   const inFrame = frameWithin(Math.max(bounds.inUs, range.inUs), headLimit, Number.POSITIVE_INFINITY);
-  return { inFrame, outFrame: Math.max(inFrame + 1, frameWithin(Math.min(tailLimit, range.outUs), 0, tailLimit)) };
+  let outFrame = Math.max(inFrame + 1, frameWithin(Math.min(tailLimit, range.outUs), 0, tailLimit));
+  // 有效片段在停顿后只留下下一句话的半个字。把音画一起收回到上句的正常尾部余量。
+  const endUs = framesToMicroseconds(outFrame);
+  const words = speech?.words ?? [];
+  const clippedIndex = words.findIndex(word => word.startUs < endUs && word.endUs > endUs);
+  const previous = words[clippedIndex - 1];
+  if (previous && previous.endUs > framesToMicroseconds(inFrame)
+    && previous.endUs + SPEECH_MARGIN_US <= words[clippedIndex].startUs) {
+    outFrame = frameWithin(previous.endUs + SPEECH_MARGIN_US, previous.endUs, words[clippedIndex].startUs);
+  }
+  return { inFrame, outFrame };
 }
 
 /** 在相邻切点之间调配时长。口播隔开两组画面，配音和字幕始终按原时刻播放。 */
-function balanceShortShots(clips: TimelineClip[], files: readonly SchedulingFile[]): void {
+function balanceShortShots(clips: TimelineClip[], files: readonly SchedulingFile[], protectedLines: ReadonlySet<number>): void {
+  const locked = (clip: TimelineClip) => clip.kind === 'vo' || clip.lineIndexes.some(line => protectedLines.has(line));
   const lengths = clips.map(clip => clip.timelineEndFrame - clip.timelineStartFrame);
   const protectedMinimum = clips.map((clip, index) => {
     const file = files[index];
@@ -129,7 +142,7 @@ function balanceShortShots(clips: TimelineClip[], files: readonly SchedulingFile
   });
   for (const [index, clip] of clips.entries()) {
     const file = files[index];
-    if (lengths[index] >= SHORT_SHOT_FRAMES || clip.kind === 'vo') continue;
+    if (lengths[index] >= SHORT_SHOT_FRAMES || locked(clip)) continue;
     const range = usableFrames(file);
     const target = Math.min(COMFORTABLE_SHOT_FRAMES, range.outFrame - range.inFrame);
     if (target < SHORT_SHOT_FRAMES) continue;
@@ -140,7 +153,7 @@ function balanceShortShots(clips: TimelineClip[], files: readonly SchedulingFile
     for (const step of [-1, 1]) {
       let between = 0;
       for (let i = index + step; clips[i] && between <= 2 * COMFORTABLE_SHOT_FRAMES; i += step) {
-        if (clips[i].kind === 'vo') break;
+        if (locked(clips[i])) break;
         // 冻结/手动区间是硬上限，不是可供借时长的池子：绝不能把镜头
         // 缩短到用户明确确认的区间以下。
         if (files[i].hardRange) {
@@ -190,14 +203,14 @@ function rotate<T>(items: readonly T[], seed: number): T[] {
   return [...items.slice(offset), ...items.slice(0, offset)];
 }
 
-function soundWords(sound: TimelineSound, speech: SchedulingSpeech, sourceUs: number, startUs: number): TimelineWord[] {
+function soundWords(sound: TimelineSound, speech: SchedulingSpeech): TimelineWord[] {
   return speech.words
-    .filter(word => word.endUs > sourceUs && word.startUs < sourceUs + (sound.sourceOutUs - sound.sourceInUs))
+    .filter(word => word.endUs > sound.sourceInUs && word.startUs < sound.sourceOutUs)
     .map(word => ({
       soundId: sound.id,
       text: word.text,
-      startUs: startUs + Math.max(0, word.startUs - sourceUs),
-      endUs: startUs + Math.max(0, word.endUs - sourceUs),
+      startUs: sound.timelineStartUs + Math.max(0, word.startUs - sound.sourceInUs),
+      endUs: sound.timelineStartUs + Math.min(sound.sourceOutUs, word.endUs) - sound.sourceInUs,
     }));
 }
 
@@ -318,25 +331,77 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
       timelineStartUs: framesToMicroseconds(start), timelineEndUs: framesToMicroseconds(start + length),
       sourceInUs: framesToMicroseconds(range.inFrame), sourceOutUs: framesToMicroseconds(range.outFrame),
     };
+    const audible = soundWords(sound, speech);
+    if (audible.length !== speech.words.length) sound.text = stripEmoji(audible.map(word => word.text).join(''));
+    if (speech.words.some(word => word.startUs < sound.sourceInUs || word.endUs > sound.sourceOutUs)) {
+      warnings.push(`${item.logicalCode}（${file.fileName}）的原声识别结果超出有效片段，已按实际取段排字幕，请试听首尾。`);
+    }
     sounds.push(sound);
-    words.push(...soundWords(sound, speech, sound.sourceInUs, sound.timelineStartUs));
+    words.push(...audible);
   }
 
-  function chooserFor(lineIndexes: readonly number[]): (excluded: ReadonlySet<string>) => SchedulingFile | null {
-    const ranking = relatedAssetIds(judgment, lineIndexes);
-    const byAsset = new Map(nonVoPool.map(file => [file.assetId, file]));
-    return (excluded) => {
-      for (const assetId of ranking) {
-        const file = byAsset.get(assetId);
-        if (file && !used.has(file.assetId) && !excluded.has(file.assetId)) return file;
-      }
-      for (const assetId of ranking) {
-        const file = byAsset.get(assetId);
-        if (file && !excluded.has(file.assetId)) return file;
-      }
-      return nonVoPool.find(file => !used.has(file.assetId) && !excluded.has(file.assetId))
-        ?? nonVoPool.find(file => !excluded.has(file.assetId)) ?? null;
+  // 只在有冻结画面说明的时间线上按细节约束补镜，旧的无分析输入保持原取法。
+  const details = new Map<number, NonNullable<ReturnType<typeof visualDetailOf>>>();
+  if (nonVoPool.some(file => file.visualEvidence)) {
+    for (const line of plan.lines) {
+      const detail = visualDetailOf(line.text);
+      if (detail) details.set(line.index, detail);
+    }
+  }
+  const detailOf = (indexes: readonly number[]) => details.get(indexes.find(i => details.has(i)) ?? -1);
+  // 定声音时保存的主镜头没有排时间时补入的画面说明。按原片身份取回，才能判断下一镜能否提前接入。
+  const evidence = new Map(nonVoPool.map(file => [file.assetId, [file.visualEvidence, file.fileName].join(' ')]));
+  const fitsLine = (file: SchedulingFile, indexes: readonly number[]) => {
+    const detail = detailOf(indexes);
+    return !detail || showsVisualDetail(detail, evidence.get(file.assetId) ?? file.fileName);
+  };
+  const batchCount = (file: SchedulingFile) => input.batchUsage?.byCode.get(file.logicalCode ?? '')?.count ?? 0;
+  const ordinal = input.batchUsage?.ordinal ?? 0;
+
+  // 已有明确动作落点时保留取法。普通展示共用原片时，在有效范围内均匀铺开取段。
+  function spreadTake(file: SchedulingFile, range: PictureRange, filler = false): PictureRange {
+    const action = file.action;
+    if (action?.seen && action.doneUs !== null && action.doneUs > action.startUs) return range;
+    const usage = input.batchUsage?.byCode.get(file.logicalCode ?? '');
+    const count = (usage?.count ?? 0) + Number(filler);
+    const position = filler ? count - 1 : usage?.before ?? 0;
+    if (count < 2 || position === 0) return range;
+    const slack = usableFrames(file).outFrame - range.outFrame;
+    const offset = Math.floor(slack * position / (count - 1));
+    return { inFrame: range.inFrame + offset, outFrame: range.outFrame + offset };
+  }
+
+  function chooserFor(lineIndexes: readonly number[], overflow = false): (excluded: ReadonlySet<string>) => SchedulingFile | null {
+    const ranking = new Map(relatedAssetIds(judgment, lineIndexes).map((assetId, index) => [assetId, index]));
+    const detail = detailOf(lineIndexes);
+    // 已经看到皮面后，可接手部接触皮革的补镜。明确讲纹理时仍只用能看清纹理的镜头。
+    const pool = nonVoPool.filter(file => fitsLine(file, lineIndexes)
+      || (overflow && detail?.label === '皮面' && showsSurfaceContact(evidence.get(file.assetId) ?? '')));
+    // 普通文案保留模型相关排序；细节句的候选已经逐份核验画面，可以先比较是否用过。
+    const ranked = pool.filter(file => {
+      const range = usableFrames(file);
+      return range.outFrame - range.inFrame >= MIN_FILLER_FRAMES;
+    }).sort((a, b) => (ranking.get(a.assetId) ?? ranking.size) - (ranking.get(b.assetId) ?? ranking.size));
+    return excluded => {
+      const available = ranked.filter(file => !excluded.has(file.assetId));
+      if (!available.length) return null;
+      const last = clips.at(-1)?.assetId;
+      const alternatives = available.filter(file => file.assetId !== last);
+      const choices = (alternatives.length ? alternatives : available).sort((a, b) =>
+        (!detail ? Number(ranking.has(b.assetId)) - Number(ranking.has(a.assetId)) : 0)
+        || Number(used.has(a.assetId)) - Number(used.has(b.assetId))
+        || batchCount(a) - batchCount(b)
+        || Number(ranking.has(b.assetId)) - Number(ranking.has(a.assetId)));
+      const first = choices[0];
+      // 同一批多条稿的候选列表可能完全相同。在同档候选间按冻结成片次序轮换。
+      const peers = choices.filter(file => used.has(file.assetId) === used.has(first.assetId)
+        && batchCount(file) === batchCount(first) && ranking.has(file.assetId) === ranking.has(first.assetId));
+      return peers[ordinal % peers.length];
     };
+  }
+
+  function byBatchUsage(files: SchedulingFile[]): SchedulingFile[] {
+    return input.batchUsage ? [...files].sort((a, b) => batchCount(a) - batchCount(b)) : files;
   }
 
   function endingChooser(): (excluded: ReadonlySet<string>) => SchedulingFile | null {
@@ -351,9 +416,10 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
       .filter(endingEligible)
       .map(file => [file.assetId, file] as const)).values()];
     const fallback = nonVoPool.filter(file => !openingOnlyIds.has(file.assetId) && endingEligible(file));
+    const pools = [byBatchUsage(preferred), byBatchUsage(rotate(fallback, ordinal))];
     let index = 0;
     return (excluded) => {
-      for (const pool of [preferred, fallback]) {
+      for (const pool of pools) {
         if (!pool.length) continue;
         for (let step = 0; step < pool.length; step += 1) {
           const file = pool[(index + step) % pool.length];
@@ -376,8 +442,8 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
     const preferred = [...endingPool, ...spare, ...widePool, ...wideExperiencePool]
       .filter(file => !used.has(file.assetId) && !openingOnlyIds.has(file.assetId));
     const fallback = nonVoPool.filter(file => !used.has(file.assetId) && !openingOnlyIds.has(file.assetId));
-    return excluded => preferred.find(file => !excluded.has(file.assetId))
-      ?? fallback.find(file => !excluded.has(file.assetId)) ?? null;
+    const ordered = byBatchUsage([...new Set([...preferred, ...rotate(fallback, ordinal)])]);
+    return excluded => ordered.find(file => !excluded.has(file.assetId)) ?? null;
   }
 
   /** 补画面：只补「声音比画面长的这一段」，不重复算整句；每段补镜至少 1 秒。 */
@@ -403,6 +469,8 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
       remain -= length;
     }
     if (remain > 0) {
+      const detail = detailOf(lineIndexes);
+      if (detail) throw new Error(`「${lineIndexes.map(i => plan.lines[i].text).join('')}」缺少足够长的${detail.label}近景，请补充素材或调整文案`);
       throw new Error('可用画面不足，无法在不出现静帧的情况下读完这句声音');
     }
   }
@@ -428,7 +496,7 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
       const next = activeItems[index + 1];
       // 只有不足一秒的尾差才让下一镜提前；超过一秒必须插真实补镜，
       // 否则长配音的尾部会被下一镜偷走时长。
-      if (remaining > 0 && remaining < MIN_FILLER_FRAMES && next?.kind === 'shot') {
+      if (remaining > 0 && remaining < MIN_FILLER_FRAMES && next?.kind === 'shot' && fitsLine(next.file, item.lineIndexes)) {
         const range = usableFrames(next.file);
         if (range.outFrame - range.inFrame >= remaining + lineDurationFrames(next.lineIndexes)) {
           pictureLead = remaining;
@@ -444,7 +512,7 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
       }
       speakLines(item.lineIndexes, narrationStart);
       if (remaining > 0 && !pictureLead) {
-        fill(remaining, item.lineIndexes, 'overflow', !next && labelled ? endingChooser() : chooserFor(item.lineIndexes));
+        fill(remaining, item.lineIndexes, 'overflow', !next && labelled && !detailOf(item.lineIndexes) ? endingChooser() : chooserFor(item.lineIndexes, true));
       }
     } else if (item.kind === 'vo') {
       pushSourceItem(item);
@@ -454,7 +522,7 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
       cursor = Math.max(cursor, soundEnd);
     } else {
       const soundEnd = speakLines(item.lineIndexes, cursor);
-      fill(lineDurationFrames(item.lineIndexes), item.lineIndexes, 'ending', endingChooser());
+      fill(lineDurationFrames(item.lineIndexes), item.lineIndexes, 'ending', detailOf(item.lineIndexes) ? chooserFor(item.lineIndexes) : endingChooser());
       cursor = Math.max(cursor, soundEnd);
     }
   }
@@ -470,7 +538,9 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
       // 口播镜头最多放到被剪掉的倒数和口令之前；其余素材只认有效片段结尾。
       const limitUs = last.kind === 'vo'
         ? Math.min(effectiveBounds(lastFile).outUs,
-          lastFile.speech?.tailCutStartUs ?? lastFile.durationUs)
+          lastFile.speech?.tailCutStartUs ?? lastFile.durationUs,
+          // 原声随画面联动。避开下一句话后，不能再为收尾把它接回来。
+          lastFile.speech?.words.some(word => word.startUs >= last.sourceOutUs) ? last.sourceOutUs : lastFile.durationUs)
         : effectiveBounds(lastFile).outUs;
       const available = timeUsToFrameFloor(limitUs, SCHEDULING_FPS) - microsecondsToFrames(last.sourceOutUs);
       const take = Math.max(0, Math.min(tailNeeded, available));
@@ -488,7 +558,8 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
       && lastScheduled?.fillerCause === 'ending';
     // 有明确边界的镜头本身就是完整的最后一幅画面；还需要收尾时，
     // 优先用没用过的结尾镜头，绝不重复这一镜。
-    if (remain > 0 && lastFile && !lastIsExtraEnding && activeItems.length > 0 && lastScheduled?.lineIndexes.length) {
+    // 末镜已覆盖人声且收尾只差一帧时，避免再硬切一整秒。
+    if (remain > 1 && lastFile && !lastIsExtraEnding && activeItems.length > 0 && lastScheduled?.lineIndexes.length) {
       try {
         fill(remain, [], 'ending', tailChooser());
       } catch (error) {
@@ -499,9 +570,31 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
     }
   }
 
-  balanceShortShots(clips, filesByClip);
-  for (const clip of clips) {
+  balanceShortShots(clips, filesByClip, new Set(details.keys()));
+  for (const [index, clip] of clips.entries()) {
     if (clip.kind === 'vo') continue;
+    // 相邻切点和片尾时长确定后，只平移源区间，保持画面时长、声音和字幕时刻不变。
+    const file = filesByClip[index];
+    const action = file.action;
+    const detail = detailOf(clip.lineIndexes);
+    const take = spreadTake(file, {
+      inFrame: microsecondsToFrames(clip.sourceInUs), outFrame: microsecondsToFrames(clip.sourceOutUs),
+    }, clip.kind === 'filler');
+    // 连续触摸没有做完时刻。尽量让手在这句开始时就入画，不能因错开取段移出动作范围。
+    if (action?.seen && action.doneUs === null && action.endUs > action.startUs
+      && (detail?.label === '手触皮面' || detail?.label === '按压皮面')
+      && fitsLine(file, clip.lineIndexes)) {
+      const bounds = usableFrames(file);
+      const length = take.outFrame - take.inFrame;
+      const start = timeUsToFrameCeil(action.startUs, SCHEDULING_FPS);
+      const end = timeUsToFrameFloor(action.endUs, SCHEDULING_FPS);
+      if (start < bounds.outFrame && end > bounds.inFrame) {
+        take.inFrame = Math.max(bounds.inFrame, Math.min(start, bounds.outFrame - length));
+        take.outFrame = take.inFrame + length;
+      }
+    }
+    clip.sourceInUs = framesToMicroseconds(take.inFrame);
+    clip.sourceOutUs = framesToMicroseconds(take.outFrame);
     clip.lineIndexes = [...new Set(sounds.filter(sound => sound.kind === 'narration'
       && sound.timelineStartUs < clip.timelineEndUs && sound.timelineEndUs > clip.timelineStartUs)
       .flatMap(sound => sound.lineIndexes))];

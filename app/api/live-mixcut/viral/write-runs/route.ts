@@ -15,6 +15,8 @@ import {
   currentViralWriteConcurrency,
 } from '@/lib/live-mixcut/viral/copy-run';
 import { listTextJsonModels, resolveTextJsonModel } from '@/lib/media-core/adapters/text-json';
+import { assertStoredScriptProviderExecutionAvailable } from '@/lib/script-providers/index';
+import { ProviderExecutionGateError } from '@/lib/provider-execution-gate';
 import { BatchDomainError } from '@/lib/live-mixcut/errors';
 import { BATCH_NO_STORE_HEADERS, batchRouteErrorResponse } from '../../batches/response';
 import { isViralPlatform, type ViralPlatform } from '@/lib/live-mixcut/viral/platforms';
@@ -68,8 +70,11 @@ async function resolveModel(providerId: unknown, projectId: string, batchId: str
     throw new BatchDomainError('invalid_input', '请先选「AI 模型」');
   }
   try {
+    // 开始、继续、单条重试都先检查代理。不可用时保留原稿和请求计数。
+    await assertStoredScriptProviderExecutionAvailable(providerId, { capability: 'model' });
     return await resolveTextJsonModel(providerId, { projectId, refType: 'viral_write', refId: batchId });
-  } catch {
+  } catch (error) {
+    if (error instanceof ProviderExecutionGateError) throw error;
     throw new BatchDomainError('invalid_input', '所选文本模型未配置或不可用，请到设置里检查');
   }
 }

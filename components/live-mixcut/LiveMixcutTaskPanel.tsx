@@ -328,7 +328,11 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
     && workspace.batch.controlState === 'running'
     && workspace.cards.some(({ fullRenderTask }) => fullRenderTask?.expectedState === 'running'
       && (fullRenderTask.status === 'queued' || fullRenderTask.status === 'running'));
-  const shouldPollBatch = hasActiveBatchTask || hasActiveFormalRender || batchStatus === 'running';
+  // 一条成片修改后，其他成片仍可审，批次会是 partially_completed。
+  // 旧任务列表里还没有这次复检，按当前工作区的待处理条数继续刷新，直到成功或失败。
+  const hasPendingProduction = workspace?.batch.id === selectedBatchId
+    && workspace.batch.controlState === 'running' && (workspace.formulaGeneration?.pending ?? 0) > 0;
+  const shouldPollBatch = hasActiveBatchTask || hasActiveFormalRender || hasPendingProduction || batchStatus === 'running';
 
   // 任务轮询:进入批次时拉一次(与周期轮询彻底分开)。
   useEffect(() => {
@@ -454,7 +458,7 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
     }
   }
 
-  async function retryRenderTask(taskId: string): Promise<void> {
+  async function retryRenderTask(taskId: string): Promise<string | null> {
     setPhaseEBusy(taskId);
     setFeedback(null);
     try {
@@ -463,8 +467,11 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
         { method: 'POST' },
       ));
       if (selectedBatchId) await loadWorkspace(selectedBatchId);
+      return null;
     } catch (retryError) {
-      setFeedback({ kind: 'error', message: retryError instanceof Error ? retryError.message : '重试失败' });
+      const message = retryError instanceof Error ? retryError.message : '重试失败';
+      setFeedback({ kind: 'error', message });
+      return message;
     } finally {
       setPhaseEBusy(null);
     }
@@ -764,7 +771,6 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
       )}
       stepsAriaLabel="实拍混剪步骤"
       collapseSidebarOnStep={2}
-      pageScrollOnStep={2}
       stepsInTopbar
       dataAttributes={{ 'data-batch': '1', 'data-material-workspace': activeStep === 0 ? '1' : '0' }}
       topbarLeft={(
@@ -900,8 +906,10 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
               onOpenMaterials={() => setActiveStep(0)}
               progress={formulaProgress} readOnly={frozen || !!formulaGeneration} onInputRevised={() => loadWorkspace(selectedBatchId)} onGenerated={async () => {
                 setBatchStatus('running');
+                // 生成只是开始制作，不替剪辑师决定去哪一步：刚点完时一条都还没就绪，
+                // 这时跳「检查成片」只会是空白审片页。留在生成设置看数量，等有就绪的
+                // 成片再由进度面板的「查看已就绪成片」进审片。
                 await Promise.all([loadBatchDetail(selectedBatchId), loadTasks(selectedBatchId), loadWorkspace(selectedBatchId)]);
-                setActiveStep(2);
               }} />
             )}
             {content}
@@ -1017,6 +1025,12 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
         <div className="flex items-center justify-between"><h3 className="font-semibold text-ink">处理制作问题</h3>
           <button type="button" className="btn-secondary" aria-label="关闭制作问题" onClick={() => setIssuePlanId(null)}>×</button></div>
         <FormulaIssuePanel key={issuePlanId} projectId={projectId} batchId={selectedBatchId} item={formulaGeneration.items.find(item => item.planId === issuePlanId)!}
+          retryDisabled={phaseEBusy !== null || workspace?.batch.controlState !== 'running'}
+          onRetry={async taskId => {
+            const error = await retryRenderTask(taskId);
+            if (!error) setIssuePlanId(current => current === issuePlanId ? null : current);
+            return error;
+          }}
           onChanged={() => loadWorkspace(selectedBatchId)} onNavigate={step => { setIssuePlanId(null); setActiveStep(step); }} />
       </div>
     </div>}

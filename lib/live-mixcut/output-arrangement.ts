@@ -32,6 +32,8 @@ import { readFormulaPresentationLocks, reassignFormulaPresentation, type Formula
 import { batchOutputReviewContext, type BatchReviewContext } from './review-context.ts';
 import { manualMediaForClip, readFormulaManualMedia } from './formula/manual-media.ts';
 import { FINAL_EDIT_FPS } from '../media-core/render-contract.ts';
+import { alignPictureDurationUs } from './media-duration-basis.ts';
+import { FORMULA_GENERATION_BOUNDARY_FREEZE_VERSION } from './formula/generation-boundaries.ts';
 import { getFormulaCollection } from './formula/collection-store.ts';
 import { readFormulaMaterialFolderAssignments } from './formula/material-folder-store.ts';
 import type { FormulaMaterialFolder } from './formula/material-folders.ts';
@@ -359,7 +361,9 @@ function readAvailableEditingAsset(
 }
 
 /** 素材时长来源与分配器一致：冻结池锁定分析版的 durationUs，回落素材媒体信息。 */
-function poolAssetDurationUs(row: FrozenPoolAssetRow): number | null {
+function poolAssetDurationUs(row: FrozenPoolAssetRow, pictureLengths?: Map<string, number>): number | null {
+  const pictureUs = pictureLengths?.get(row.contentFingerprint);
+  if (pictureUs !== undefined) return pictureUs;
   const analysis = asRecord(parseJson(row.analysisJson));
   const media = asRecord(parseJson(row.mediaJson));
   for (const candidate of [analysis?.durationUs, media?.durationUs]) {
@@ -369,6 +373,22 @@ function poolAssetDurationUs(row: FrozenPoolAssetRow): number | null {
   const fromMediaSec = finiteNumber(media?.durationSec);
   if (fromMediaSec !== null && fromMediaSec > 0) return Math.round(fromMediaSec * 1_000_000);
   return null;
+}
+
+/** 审片可在整段原片内平移镜头。与排时间共用冻结的画面时长，不能把音轨尾巴当画面。 */
+function frozenPictureLengths(db: Database.Database, batchVersionId: string): Map<string, number> {
+  const rows = db.prepare(`SELECT json_extract(b.value,'$.contentFingerprint') AS fingerprint,
+      json_extract(b.value,'$.durationUs') AS durationUs
+    FROM live_mixcut_formula_generation_requests r, json_each(r.inputJson, '$.materialSnapshot.boundaries.byAsset') b
+    WHERE r.batchVersionId=? AND json_extract(r.inputJson,'$.materialSnapshot.boundaries.structureVersion')=?`)
+    .all(batchVersionId, FORMULA_GENERATION_BOUNDARY_FREEZE_VERSION) as Array<{ fingerprint: string; durationUs: number }>;
+  const lengths = new Map<string, number>();
+  for (const { fingerprint, durationUs } of rows) {
+    if (fingerprint && Number.isSafeInteger(durationUs) && durationUs > 0) {
+      lengths.set(fingerprint, alignPictureDurationUs(durationUs));
+    }
+  }
+  return lengths;
 }
 
 function fingerprintVersion(fingerprint: string): string {
@@ -719,9 +739,10 @@ export function getBatchOutputArrangementView(
   const module4DisplayNames = resolveModule4AssetDisplayNames(db, poolRows.map((row) => row.assetId));
   const collection = getFormulaCollection(db, projectId, batchId);
   const folderAssignments = collection && readFormulaMaterialFolderAssignments(db, collection.id, poolRows.map(row => row.assetId));
+  const pictureLengths = arrangement?.formula ? frozenPictureLengths(db, lineage.batchVersionId) : undefined;
   const poolAssets = poolRows.map((row): BatchOutputPoolAssetView => {
     const media = asRecord(parseJson(row.mediaJson));
-    const durationUs = poolAssetDurationUs(row);
+    const durationUs = poolAssetDurationUs(row, pictureLengths);
     const mediaDurationSec = finiteNumber(media?.durationSec);
     const encodedAssetId = encodeURIComponent(row.assetId);
     const usageCounts = usageByAsset.get(row.assetId);
@@ -1092,6 +1113,8 @@ export function applyBatchOutputClipEdit(
     };
 
     const clipIndex = (id: string): number => clips.findIndex((record) => nonEmptyString(record.clipId) === id);
+    const trimDuration = (asset: FrozenPoolAssetRow) => poolAssetDurationUs(asset,
+      arrangement.formula ? frozenPictureLengths(db, lineage.batchVersionId) : undefined);
     let visualChanged = false;
     let splitChanged = false;
     let deleted = false;
@@ -1120,7 +1143,7 @@ export function applyBatchOutputClipEdit(
       if (index < 0) throw new BatchDomainError('not_found', '片段不存在');
       const clip = clips[index];
       const asset = readAvailableEditingAsset(db, projectId, lineage.batchVersionId, String(clip.assetId));
-      const durationUs = asset ? poolAssetDurationUs(asset) : null;
+      const durationUs = asset ? trimDuration(asset) : null;
       if (durationUs === null) throw new BatchDomainError('invalid_input', '素材缺少有效时长');
       try {
         const range = sourceClipRange({ ...edit, sourceDurationUs: durationUs,
@@ -1152,6 +1175,14 @@ export function applyBatchOutputClipEdit(
       const current = clipRangeOf(clip);
       if (!current) throw new BatchDomainError('conflict', '片段区间数据损坏,不能编辑');
       const sourceLengthUs = current.endUs - current.startUs;
+      const poolRow = readAvailableEditingAsset(db, projectId, lineage.batchVersionId, String(clip.assetId));
+      if (!poolRow) throw new BatchDomainError('conflict', '片段素材不在本批次冻结素材池或项目可用素材中,无法校验截取区间');
+      const durationUs = trimDuration(poolRow);
+      if (durationUs === null) throw new BatchDomainError('invalid_input', '素材缺少时长信息,无法校验截取区间');
+      const checkOutPoint = (endUs: number) => {
+        if (endUs > durationUs) throw new BatchDomainError('invalid_input',
+          `画面只到 ${(durationUs / 1e6).toFixed(3)} 秒，请将出点向前移或更换镜头。`);
+      };
 
       if (edit.type === 'trim') {
         if ((edit.expectedEditRevision !== undefined && edit.expectedEditRevision !== editRevision)
@@ -1164,11 +1195,7 @@ export function applyBatchOutputClipEdit(
         }
         const normalizedStartUs = frameAlignUs(edit.sourceStartUs);
         const normalizedEndUs = normalizedStartUs + sourceLengthUs;
-        const poolRow = readAvailableEditingAsset(db, projectId, lineage.batchVersionId, String(clip.assetId));
-        if (!poolRow) throw new BatchDomainError('conflict', '片段素材不在本批次冻结素材池或项目可用素材中,无法校验截取区间');
-        const durationUs = poolAssetDurationUs(poolRow);
-        if (durationUs === null) throw new BatchDomainError('invalid_input', '素材缺少时长信息,无法校验截取区间');
-        if (normalizedEndUs > durationUs) throw new BatchDomainError('invalid_input', '截取区间超出素材时长');
+        checkOutPoint(normalizedEndUs);
         if (sameClipRange(clip, normalizedStartUs, normalizedEndUs)) return unchanged;
         clip.sourceStartUs = normalizedStartUs;
         clip.sourceEndUs = normalizedEndUs;
@@ -1182,11 +1209,7 @@ export function applyBatchOutputClipEdit(
         const { sourceStartUs: normalizedStartUs, sourceEndUs: normalizedEndUs,
           timelineStartUs: nextStart, timelineEndUs: nextEnd } = range;
         if (normalizedEndUs <= normalizedStartUs) throw new BatchDomainError('invalid_input', '截取区间无效');
-        const poolRow = readAvailableEditingAsset(db, projectId, lineage.batchVersionId, String(clip.assetId));
-        if (!poolRow) throw new BatchDomainError('conflict', '片段素材不在本批次冻结素材池或项目可用素材中,无法校验截取区间');
-        const durationUs = poolAssetDurationUs(poolRow);
-        if (durationUs === null) throw new BatchDomainError('invalid_input', '素材缺少时长信息,无法校验截取区间');
-        if (normalizedEndUs > durationUs) throw new BatchDomainError('invalid_input', '截取区间超出素材时长');
+        checkOutPoint(normalizedEndUs);
         if ((normalizedEndUs - normalizedStartUs) / rate < MIN_CLIP_DURATION_US || nextEnd - nextStart < MIN_CLIP_DURATION_US) {
           throw new BatchDomainError('invalid_input', '修剪后片段长度不能短于 0.5 秒');
         }

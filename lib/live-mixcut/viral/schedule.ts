@@ -48,7 +48,7 @@ import {
 import { readSellingPointsView } from './selling-points.ts';
 
 /** 排序提示词或结果结构变了就换版本号，旧缓存自然失效。 */
-export const VIRAL_RANKING_PROMPT_VERSION = 'viral-ranking/2';
+export const VIRAL_RANKING_PROMPT_VERSION = 'viral-ranking/3';
 /** 每行最多保留多少个候选；和规格一致。 */
 export const VIRAL_RANKING_LIMIT = 20;
 /** 一条文案的排序格式不对最多试几次（照 formula/judgment.ts 的做法）。 */
@@ -156,6 +156,8 @@ const RANKING_SYSTEM_PROMPT = [
   '输出格式：{"lines":[{"lineIndex":1,"candidates":[{"code":"G1","score":8}],"voiceOverIndex":null}]}',
   `要求：candidates 按分数从高到低，每行最多 ${VIRAL_RANKING_LIMIT} 个；score 是 0～10 的数，越高越贴；只能用输入 materials 里的 code，不要编造。`,
   'voiceOverIndex：如果这一行逐字写着 voiceLines 里的某一句（忽略标点和空格后完全一致），返回这句的序号（从 0 数）；否则返回 null。',
+  '结合上下文逐句判断需要看到的主体、局部或动作。材质和纹理要能看清表面，展示皮面或头层牛皮应选皮面近景，不能用只看得见沙发整体的客厅全景。空间、配色搭配可以用全景。讲坐下、倚靠或按压时应看到对应动作。',
+  '以画面说明和动作记录为准。直接展示给 9～10，能支持本句给 6～8，仅同款产品或相同场景不给分。每行都须返回，无匹配就返回空候选数组。',
   '不要返回没有列出的字段。',
 ].join('\n');
 
@@ -224,11 +226,11 @@ function parseRanking(value: unknown, draft: ViralScriptDraft,
       const line = lineByIndex.get(lineIndex as number)!;
       if (normalizeText(line.text) === normalizeText(voLines[rawVoice as number]!)) voiceOverIndex = rawVoice as number;
     }
-    if (!candidates.length && voiceOverIndex === null) continue;
+    if (item.candidates.length && !candidates.length && voiceOverIndex === null) continue;
     seenLines.add(lineIndex as number);
     result.push({ lineIndex: lineIndex as number, candidates, voiceOverIndex });
   }
-  return { lines: result };
+  return result.length === lineByIndex.size ? { lines: result } : null;
 }
 
 function readCachedRanking(db: Database.Database, projectId: string, fingerprint: string,
@@ -365,8 +367,9 @@ function blockedCodesByPoint(db: Database.Database, projectId: string, batchId: 
 function mergeBlockedRankings(rankings: ViralScriptRanking[], drafts: DraftGroup[],
   blockedByPoint: Map<string, string[]>, materials: readonly ViralMaterialItem[]): ViralScriptRanking[] {
   const materialByCode = new Map(materials.filter(item => !item.voiceOver).map(item => [item.logicalCode, item]));
-  return rankings.map((ranking, index) => {
-    const group = drafts[index]!;
+  const groups = new Map(drafts.map(group => [group.draft.id, group]));
+  return rankings.map(ranking => {
+    const group = groups.get(ranking.scriptId)!;
     const lines = ranking.lines.map(line => {
       const sourceLine = group.draft.lines.find(item => item.index === line.lineIndex);
       if (!sourceLine?.sellingPointIds.length) return line;
@@ -406,7 +409,7 @@ function mergeBlockedRankings(rankings: ViralScriptRanking[], drafts: DraftGroup
  * 最后把每行结果和整批报告写回数据库。返回审脚本表视图。
  */
 export async function scheduleViralReview(db: Database.Database, projectId: string, batchId: string, input: {
-  /** 直接生成成片时用既有本机取镜规则，旧配镜 API 仍可传模型排序。 */
+  /** 生成与审稿配镜共用排序模型。历史预排可以只按已有候选重排。 */
   model?: TextJsonModel;
   expectedRunId?: string;
   /** 审脚本表里勾选的具体份次，按勾选顺序。 */
@@ -467,12 +470,15 @@ export async function scheduleViralReview(db: Database.Database, projectId: stri
   }
   const drafts = buildDraftGroups(rows);
   const fingerprint = viralScriptFingerprint(rows);
-  const reuseArrangement = !input.model && !!input.priorityRowIds && anchor?.scriptFingerprint === fingerprint;
+  const selected = input.priorityRowIds && new Set(input.priorityRowIds);
+  const sameDraft = anchor?.scriptFingerprint === fingerprint;
+  const reuseArrangement = !input.model && !!selected && sameDraft;
   const rankings = reuseArrangement ? rankingsFromArrangements(rows) : [];
   let calls = 0;
   let cachedScripts = 0;
   for (const group of drafts) {
     if (!input.model) break;
+    if (selected && !group.rows.some(row => selected.has(row.id))) continue;
     const rankable = rankableMaterials(materials, group.draft.platform);
     const platformLines = platformVoiceLines(materials, group.draft.platform);
     const ranked = await rankViralScript(db, projectId, {
@@ -522,7 +528,7 @@ export async function scheduleViralReview(db: Database.Database, projectId: stri
     copies.forEach(row => {
       const copy = row.ordinal + 1;
       filmIdByRow.set(row.id, `${draft.id}-${copy}`);
-      if (!reuseArrangement) return;
+      if (!sameDraft) return;
       row.arrangement?.film?.slots.forEach((slot, position) => {
         if (slot.pick === 'manual') overrides.push({
           scriptId: draft.id, copy, lineIndex: row.lines[position]?.index ?? position, code: slot.code,
@@ -539,7 +545,7 @@ export async function scheduleViralReview(db: Database.Database, projectId: stri
     voNotes,
     priorityFilmIds: input.priorityRowIds?.map(id => filmIdByRow.get(id)!),
     overrides,
-    options: reuseArrangement ? anchor?.options : undefined,
+    options: sameDraft ? anchor?.options : undefined,
   };
   const result = planViralBatch(plannerInput);
   const importedBaseline = readImportedBaseline(db, projectId, batchId);

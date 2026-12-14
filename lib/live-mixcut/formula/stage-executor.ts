@@ -24,7 +24,7 @@ import {
   plannedLineForGeneration, speechCacheForGeneration, formulaGenerationMaterialSnapshot,
   formulaGenerationBoundaryForBinding, FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION,
 } from './generation-materials.ts';
-import { buildFormulaSchedulePlan, readFormulaScheduleInput, readFormulaScheduleStage, readFormulaScheduleStageResult,
+import { buildFormulaSchedulePlan, formulaBatchShotUsage, readFormulaScheduleInput, readFormulaScheduleStage, readFormulaScheduleStageResult,
   scheduleScriptOf, verifyFormulaScheduleFiles, withFormulaFrozenActions, type FormulaScheduleStageResult } from './schedule.ts';
 import { measureFormulaScheduleAudioLoudness } from './schedule-audio-loudness.ts';
 import { judgeFormulaFilm } from './judgment.ts';
@@ -39,6 +39,7 @@ import { buildFormulaTimeline } from './timeline.ts';
 import { materializeFormulaOutput } from './output-store.ts';
 import { checkBatchFormulaExecution } from '../batch-renderer.ts';
 import { formulaExecutionContentHash, formulaExecutionInputKey, type FormulaExecutionResult } from './execution-store.ts';
+import { MEDIA_DURATION_BASIS_VERSION } from '../media-duration-basis.ts';
 import { resolveFullRenderContract } from '../cover-contract.ts';
 import { createBatchTask } from '../tasks.ts';
 import path from 'node:path';
@@ -87,7 +88,8 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
           if (contentContractHash !== formulaExecutionContentHash(resolveFullRenderContract(db, check.outputVersionId))) {
             throw new BatchDomainError('conflict', '检查期间制作输入已改变');
           }
-          const result: FormulaExecutionResult = { version: 1, status: 'ready', executionReady: true,
+          const result: FormulaExecutionResult = { version: 2, status: 'ready', executionReady: true,
+            durationBasisVersion: MEDIA_DURATION_BASIS_VERSION,
             outputVersionId: check.outputVersionId, checkedEditRevision: verified.contract.editRevision, contentContractHash,
             audioMode: verified.audioMode, contract: verified.contract, checkedAt: new Date().toISOString() };
           db.prepare(`INSERT INTO ${resultTable} (stageId,resultJson,createdAt) VALUES (?,?,?)`)
@@ -199,6 +201,7 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
         }
         signal.throwIfAborted();
         const timeline = buildFormulaSchedulePlan({ script: scheduleScriptOf(request, output), plan: input.plan.plan,
+          batchUsage: formulaBatchShotUsage(request, output),
           materials: withFormulaFrozenActions(input.voiceStage.input.materials, request),
           judgment: input.voiceStage.input.judgment, narration: input.narration });
         signal.throwIfAborted();

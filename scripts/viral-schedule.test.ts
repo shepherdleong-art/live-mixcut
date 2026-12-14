@@ -130,8 +130,8 @@ try {
 
   // 画面分析（不调模型）和口播原声缓存。
   const notes = readFormulaMaterialNotes(db, 'p', batch);
-  const vision = { id: 'fake-vision', name: '假画面', model: 'fake/1', analyze: async () => ({
-    method, durationUs: 6_000_000, summary: '画面内容', sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrameTimesUs: [],
+  const vision = { id: 'fake-vision', name: '假画面', model: 'fake/1', analyze: async ({ sourceName }: { sourceName?: string | null }) => ({
+    method, durationUs: 6_000_000, summary: /G1_|P[345]_/.test(sourceName ?? '') ? '沙发皮面纹理特写' : '沙发客厅全景', sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrameTimesUs: [],
     usableRanges: [{ startUs: 0, endUs: 6_000_000, qualityScore: 0.9 }],
     scenes: [{ startUs: 0, endUs: 6_000_000, description: '画面内容', labels: [], qualityScore: 0.9 }],
     folders: [],

@@ -7,6 +7,7 @@ import { createOutputPlan } from '../plans.ts';
 import { listAssetSources, isFormalSourceKind } from '../media-catalog.ts';
 import { assertFormulaBatch, getFormulaCollection } from './collection-store.ts';
 import { readFormulaInputs, type FormulaImportedRow } from './import-store.ts';
+import { recoverAutomaticDetails } from './automatic-detail-shots.ts';
 import { readFormulaSettings } from './settings-store.ts';
 import { getFormulaMaterialIndex } from './material-bindings.ts';
 import { readFormulaMaterialNotes } from './material-notes.ts';
@@ -111,9 +112,15 @@ function captureInput(db: Database.Database, projectId: string, batchId: string,
     }>;
   const batch = db.prepare('SELECT currentVersionId FROM live_mixcut_productions WHERE id=?').get(batchId) as { currentVersionId: string | null };
   const speechService = captureFormulaSpeechService();
+  let scripts = view.scripts.filter(script => selected.has(script.key));
   const materialSnapshot = captureFormulaGenerationMaterialSnapshot(db, projectId, batchId, speechService, frozenAt);
   if (isFormulaRulesV2(rulesVersion)) {
-    const boundaryGap = formulaGenerationBoundaryGapFor(materialSnapshot, scope.codes ?? undefined);
+    if (view.viralConfirmed) {
+      scripts = recoverAutomaticDetails(db, projectId, batchId, view.saved.scriptsSessionId,
+        scripts, materialSnapshot, choices.saved?.rules);
+    }
+    const boundaryGap = formulaGenerationBoundaryGapFor(materialSnapshot,
+      view.viralConfirmed ? scripts.flatMap(script => script.codes) : scope.codes ?? undefined);
     if (boundaryGap.missingSources) {
       const codes = boundaryGap.missingCodes.slice(0, 6).join('、')
         + (boundaryGap.missingCodes.length > 6 ? ' 等' : '');
@@ -124,7 +131,7 @@ function captureInput(db: Database.Database, projectId: string, batchId: string,
   return {
     formatVersion: 1 as const, algorithmVersion: 'formula-input/1' as const,
     collectionId: collection.id, inputRevision: collection.revision, previousBatchVersionId: batch.currentVersionId,
-    settings: view.saved, scripts: view.scripts.filter(script => selected.has(script.key)),
+    settings: view.saved, scripts,
     sessions: sessions.map(row => ({ id: row.id, kind: row.kind, filename: row.filename, fingerprint: row.fingerprint,
       confirmedRevision: row.confirmedRevision, preview: JSON.parse(row.previewJson) as FormulaWorkbookPreview<FormulaImportedRow>,
       excludedKeys: JSON.parse(row.excludedKeysJson) as string[], extraction: row.extractionJson ? JSON.parse(row.extractionJson) as unknown : null })),

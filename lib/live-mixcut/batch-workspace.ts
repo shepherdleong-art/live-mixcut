@@ -102,6 +102,11 @@ export interface BatchOutputCardView {
   readOnlyReason: string | null;
   /** 口播和封面都已就绪 → 允许标记「通过」。 */
   approvable: boolean;
+  /**
+   * 制作检查、封面和画面帧率都已成立，这条成片已经做到可审片（与批次控制态无关）。
+   * 停止批次只会让没做完的工作停手，不会把已做好的成片退回制作中。
+   */
+  reviewReady: boolean;
   /** 用户审核状态:当前成片版本 arrangement 的 review.decision === 'approved' */
   approved: boolean;
   /** 审核已通过、口播就绪、配音未失败、有当前版本 → 允许发起正式导出。 */
@@ -724,12 +729,15 @@ export function getBatchWorkspace(
       plan.currentVersionId
       && batch.controlState !== 'stopped',
     );
-    const approvable = Boolean(
+    const reviewReady = Boolean(
       plan.currentVersionId
       && productionReady
       && coverStatus === 'succeeded'
       && readOnlyReason === null
-      && (!formulaArrangement?.formula || (formulaExecutionAvailable(db) && formulaOutputCoverReady(db, plan.currentVersionId!)))
+      && (!formulaArrangement?.formula || (formulaExecutionAvailable(db) && formulaOutputCoverReady(db, plan.currentVersionId!))),
+    );
+    const approvable = Boolean(
+      reviewReady
       && batch.controlState !== 'stopped',
     );
     const exportEligible = Boolean(
@@ -803,6 +811,7 @@ export function getBatchWorkspace(
       reviewable,
       readOnlyReason,
       approvable,
+      reviewReady,
       approved,
       exportEligible,
       formalOutdated,

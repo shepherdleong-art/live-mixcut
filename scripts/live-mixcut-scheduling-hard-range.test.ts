@@ -169,6 +169,35 @@ function assertWithin(timeline: ReturnType<typeof arrangeFormulaTime>, hard: Map
   const timeline = render(scriptPlan, materials, []);
   assertWithin(timeline, new Map([['VO2', { inUs: 1_500_000, outUs: 4_500_000 }]]));
   assert.equal(timeline.sounds.find(sound => sound.kind === 'source')!.sourceOutUs, 4_480_000);
+  assert.equal(timeline.words[0].endUs, timeline.sounds[0].timelineEndUs, '连续台词的字幕不能比实际声音更长');
+}
+
+// 手动出点落在停顿后下一句话的头一个字里。不能留下半个字，也不能把字幕伸进配音。
+{
+  const original = speech('真皮沙发下一句', 1.24, 4.92);
+  original.words = [
+    { text: '真皮沙发', startUs: 1_240_000, endUs: 3_800_000 },
+    { text: '下', startUs: 4_440_000, endUs: 4_720_000 },
+    { text: '一句', startUs: 4_720_000, endUs: 4_920_000 },
+  ];
+  const vo = file('M73', { hardIn: 1.04, hardOut: 4.6, speech: original });
+  const next = file('M27', { hardOut: 5 });
+  const scriptPlan = plan([
+    { kind: 'vo', slotIndex: 0, logicalCode: 'M73', file: vo, role: 'anchor' },
+    { kind: 'shot', slotIndex: 1, logicalCode: 'M27', file: next, lineIndexes: [1], dropped: false, substitution: null },
+  ], [original.text, '配音'], 'mixed', [{ lineIndex: 0, logicalCode: 'M73' }]);
+  const timeline = render(scriptPlan, [material('M73', [vo], { vo: true }), material('M27', [next])],
+    [{ lineIndex: 1, text: '配音', durationUs: 2 * US, words: [] }]);
+  assert.equal(timeline.sounds[0].sourceOutUs, 4_000_000, '完整台词后留 0.2 秒');
+  assert.equal(timeline.clips[0].sourceOutUs, timeline.sounds[0].sourceOutUs);
+  assert.equal(timeline.sounds[1].timelineStartUs, timeline.sounds[0].timelineEndUs);
+  assert.equal(timeline.sounds[0].text, '真皮沙发');
+  assert.deepEqual(timeline.words.map(w => w.text), ['真皮沙发']);
+  assert.equal(original.words.length, 3, '保留冻结的原声识别结果');
+  assert.match(timeline.warnings.join(' '), /M73.*原声/);
+  const onlyVoice = render(plan([scriptPlan.items[0]], [original.text], 'mixed', [{ lineIndex: 0, logicalCode: 'M73' }]),
+    [material('M73', [vo], { vo: true })], []);
+  assert.equal(onlyVoice.clips[0].sourceOutUs, onlyVoice.sounds[0].sourceOutUs, '片尾不能重新扩展已避开的原声区间');
 }
 
 // Unified narration uses the same frozen picture boundary; it adds no second trim.

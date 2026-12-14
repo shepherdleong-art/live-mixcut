@@ -136,7 +136,8 @@ export default function MixcutShell({
       if (!el) return;
       const top = Math.max(0, el.getBoundingClientRect().top);
       const breathingRoom = fillMaterialWorkspace ? 0 : 12;
-      setViewportFitH(Math.max(fillMaterialWorkspace ? 0 : 860,
+      // 设置与审片在各自面板滚动，不能用固定最小页高把导航卷进全局顶栏。
+      setViewportFitH(Math.max(fillMaterialWorkspace || stepsInTopbar ? 0 : 860,
         Math.round(window.innerHeight - top - breathingRoom)));
     };
     const raf = window.requestAnimationFrame(() => {
@@ -148,7 +149,7 @@ export default function MixcutShell({
       window.cancelAnimationFrame(raf);
       window.removeEventListener('resize', measure);
     };
-  }, [activeStep, fillMaterialWorkspace, fitViewport]);
+  }, [activeStep, fillMaterialWorkspace, fitViewport, stepsInTopbar]);
   useEffect(() => {
     if (fitViewport) return;
     // 离开同屏步骤后恢复 CSS 高度;渲染期置空会触发级联渲染告警,故放在独立 effect。

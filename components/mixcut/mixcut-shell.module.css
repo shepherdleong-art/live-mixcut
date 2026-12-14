@@ -287,6 +287,13 @@
 .topStepsShell .body.colOffA { grid-template-columns: minmax(0, 1fr); }
 .topStepsShell .colOffA .sideCol { display: none; }
 .topStepsShell .mainCol { padding-left: 12px; }
+/* 批量工作区的滚动留在内容区，顶栏和步骤条保持在视口里。 */
+:global(body > main):has(.topStepsShell[data-batch='1']) {
+  padding-block: 12px;
+}
+.shell.topStepsShell[data-batch='1'][data-active-step] {
+  min-height: 0;
+}
 /* 准备素材保留整屏图库，批次概览在图库上方展开。 */
 .shell[data-material-workspace='1'] {
   position: fixed;

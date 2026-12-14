@@ -51,10 +51,8 @@
 .reviewWorkbench {
   position: relative;
   display: grid;
-  flex: none;
-  height: calc(100dvh - 52px);
+  flex: 1 0 560px;
   min-height: 560px;
-  scroll-margin-top: 48px;
   min-width: 880px;
   width: 100%;
   overflow: hidden;

@@ -14,7 +14,7 @@ import { previewSourceAudio } from './preview-source-audio.ts';
 import { projectAssetFileIdentity, projectAssetMimeType } from '../project-asset-media.ts';
 import { resolveSourceFilePath } from '../media-catalog.ts';
 import { arrangeFormulaTime, framesToMicroseconds, SCHEDULING_FPS, validateFormulaShortFilm, type NarrationTake, type TimelinePlan, type VoicePlan } from '../scheduling/index.ts';
-import type { SchedulingJudgment, SchedulingScript, SchedulingSlotMaterial } from '../scheduling/types.ts';
+import type { BatchShotUsage, SchedulingJudgment, SchedulingScript, SchedulingSlotMaterial } from '../scheduling/types.ts';
 import type { FormulaGenerationOutput, FormulaGenerationRequest } from './generation.ts';
 import type { FormulaSelection } from './selection.ts';
 import { readFormulaVoiceStage, readFormulaVoiceNarrationResultOfStage, readFormulaVoiceResultOfStage,
@@ -57,11 +57,13 @@ export interface FormulaScheduleStage {
  */
 export function withFormulaFrozenActions(materials: SchedulingSlotMaterial[],
   request: FormulaGenerationRequest): SchedulingSlotMaterial[] {
+  const evidenceByAsset = new Map<string, string>();
   const actionByAsset = new Map<string, { startUs: number; doneUs: number | null; endUs: number; seen: boolean } | null>();
   const snapshot = formulaGenerationMaterialSnapshot(request);
   if (snapshot) {
     for (const item of snapshot.view.items) {
       const action = item.analysis?.action;
+      evidenceByAsset.set(item.assetId, [item.analysis?.description ?? item.description, ...(item.actions ?? [])].join(' ').trim());
       actionByAsset.set(item.assetId, action ? {
         startUs: action.startUs, doneUs: action.doneUs, endUs: action.endUs, seen: action.seen,
       } : null);
@@ -73,6 +75,7 @@ export function withFormulaFrozenActions(materials: SchedulingSlotMaterial[],
       const assetId = assetByBinding.get(bindingId);
       if (!assetId) continue;
       const action = note.analysis?.action;
+      if (note.analysis?.description) evidenceByAsset.set(assetId, note.analysis.description);
       actionByAsset.set(assetId, action ? {
         startUs: action.startUs, doneUs: action.doneUs, endUs: action.endUs, seen: action.seen,
       } : null);
@@ -82,7 +85,7 @@ export function withFormulaFrozenActions(materials: SchedulingSlotMaterial[],
     ...material,
     files: material.files.map(file => file.speech
       ? file
-      : { ...file, action: actionByAsset.get(file.assetId) ?? null }),
+      : { ...file, visualEvidence: evidenceByAsset.get(file.assetId), action: actionByAsset.get(file.assetId) ?? null }),
   }));
 }
 
@@ -122,7 +125,24 @@ export function narrationTakes(result: FormulaVoiceNarrationStageResult | null):
     contentFingerprint: item.audio.fingerprint, relativePath: item.audio.relativePath }));
 }
 
+export function formulaBatchShotUsage(request: FormulaGenerationRequest, output: FormulaGenerationOutput): BatchShotUsage | undefined {
+  if (request.outputs.length < 2) return undefined;
+  const ordinal = request.outputs.findIndex(item => item.planId === output.planId);
+  if (ordinal < 0) return undefined;
+  const byCode = new Map<string, { count: number; before: number }>();
+  request.outputs.forEach((film, index) => {
+    for (const { logicalCode } of film.slots) {
+      const usage = byCode.get(logicalCode) ?? { count: 0, before: 0 };
+      usage.count++;
+      if (index < ordinal) usage.before++;
+      byCode.set(logicalCode, usage);
+    }
+  });
+  return { ordinal, byCode };
+}
+
 export interface FormulaSchedulePlanInput {
+  batchUsage?: BatchShotUsage;
   script: SchedulingScript;
   plan: VoicePlan;
   materials: import('../scheduling/types.ts').SchedulingSlotMaterial[];
@@ -142,7 +162,7 @@ export function buildFormulaSchedulePlan(input: FormulaSchedulePlanInput): Timel
     const end = Math.floor((index + 1) * totalFrames / lines.length);
     return { lineIndex: line.index, text: line.text, durationUs: framesToMicroseconds(Math.max(1, end - start)), words: [] };
   }) : narrationTakes(input.narration);
-  const timeline = arrangeFormulaTime({ plan: input.plan, materials: input.materials, narrations: narration,
+  const timeline = arrangeFormulaTime({ batchUsage: input.batchUsage, plan: input.plan, materials: input.materials, narrations: narration,
     judgment: input.judgment, scriptNumber: input.script.scriptNumber, copyIndex: input.script.copyIndex });
   if (external) {
     timeline.sounds = [{ id: `narration:${external.lineIndex}`, kind: 'narration', slotIndex: null,

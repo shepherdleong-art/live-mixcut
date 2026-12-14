@@ -105,6 +105,62 @@ const filmOf = (films: readonly ViralPlannedFilm[], id: string): ViralPlannedFil
 const codes = (film: ViralPlannedFilm) => film.slots.map(slot => slot.code);
 const flags = (film: ViralPlannedFilm): ViralPlannerFlag[] => film.slots.flatMap(slot => slot.flags);
 
+// PS838 的原始文件名没有景别字段，不能靠编号或“真皮沙发”几个字猜画面。
+{
+  const wide = material('M1', { fileName: 'IMG_1003.MP4',
+    description: '米色三人皮沙发与茶几、地毯、挂画组成家居场景，镜头缓慢推近展示整体外观。' });
+  const texture = material('M24', { fileName: 'IMG_1026.MP4',
+    description: '奶油色皮质靠垫特写，镜头缓慢移动展示皮面纹理与圆润边缘。' });
+  const armrest = material('M10', { fileName: 'IMG_1012.MP4',
+    description: '展示米色皮质三人沙发，可见分格靠背、坐垫与扶手细节。' });
+  const seam = material('M15', { fileName: 'IMG_1017.MP4',
+    description: '真皮沙发扶手与坐垫转角的近景，镜头平移展示皮革纹理与走线，配黑色边几和地毯。' });
+  const view = material('M9', { fileName: 'IMG_1011.MP4',
+    description: '固定机位拍摄米白色皮质多人位沙发，地毯旁有黑色边几与暖光灯。' });
+  for (const text of ['这皮面谁懂啊', '面料用头层牛皮，页面称婴幼级，', '皮纹近看清晰。']) {
+    const scripts = [script('A', '淘宝信息流', [line(1, text)])];
+    const rankings = [ranking('A', [[1, [['M1', 10], ['M9', 9], ['M24', 8]]]])];
+    assert.deepEqual(codes(planned({ materials: [wide, view, texture], scripts, rankings }).films[0]), ['M24'], text);
+    assert.deepEqual(codes(planned({ materials: [wide, texture], scripts, rankings: [] }).films[0]), ['M24']);
+    const missing = planned({ materials: [wide, view, armrest, seam], scripts, rankings });
+    assert.equal(missing.films.length, 0);
+    assert.ok(missing.skipped[0].reason.includes(text));
+    const manual = planned({ materials: [wide, texture], scripts, rankings,
+      overrides: [{ scriptId: 'A', copy: 1, lineIndex: 1, code: 'M1' }] });
+    assert.deepEqual(codes(manual.films[0]), ['M1']);
+  }
+  const touch = material('M61', { description: '米色皮质沙发坐垫特写，一只手按压、抚摸坐垫，展示皮面柔软与回弹质感。' });
+  const tactile = planned({ materials: [wide, texture, touch],
+    scripts: [script('C', '淘宝信息流', [line(1, '这张先摸皮面。')])],
+    rankings: [ranking('C', [[1, [['M24', 10], ['M61', 8]]]])] });
+  assert.deepEqual(codes(tactile.films[0]), ['M61']);
+  const action = material('M39', { description: '模特坐下后仰，头和肩膀靠上靠包' });
+  const selected = planned({ materials: [wide, action], priorityFilmIds: ['D-1'],
+    scripts: [script('D', '淘宝信息流', [line(1, '颈和腰都能靠住')])],
+    rankings: [ranking('D', [[1, [['M39', 10], ['M1', 6]]]])] });
+  assert.deepEqual(codes(selected.films[0]), ['M39']);
+  assert.deepEqual(selected.films[0].slots[0].candidates.map(item => item.code), ['M39']);
+  const scene = planned({ materials: [wide, texture],
+    scripts: [script('B', '淘宝信息流', [line(1, '同样的户型为什么更显大')])],
+    rankings: [ranking('B', [[1, [['M1', 10]]]])] });
+  assert.deepEqual(codes(scene.films[0]), ['M1']);
+}
+
+// 勾选生成时，不同稿的相同卖点允许在同样贴切的候选里用到较短的近景。
+{
+  const materials = [
+    material('M1'), material('M2'),
+    material('M24', { description: '靠垫皮面纹理特写' }),
+    material('M25', { description: '坐垫皮面颗粒纹理特写', usableOutUs: 1_280_000 }),
+    material('M58', { description: '镜头贴近皮沙发靠包，双手反复按压揉捏' }),
+  ];
+  const scripts = ['A', 'B'].map(id => script(id, '淘宝信息流', [line(1, '客厅'), line(2, '皮纹近看清晰')]));
+  const result = planned({ scripts, materials, priorityFilmIds: ['A-1', 'B-1'],
+    rankings: scripts.map((s, i) => ranking(s.id, [[1, [['M' + (i+1), 9]]],
+      [2, [['M58', 10], ['M24', 9], ['M25', 9]]]])) });
+  assert.deepEqual(result.films.map(f => f.slots[1].code), ['M24','M25']);
+}
+
 // XM1A 的特写也能被分进氛围开头。景别字段独立于用途，用老快照重新配镜也能识别。
 {
   const close = material('M35', { fileName: '116_产品展示_特写_床头木纹.MP4',

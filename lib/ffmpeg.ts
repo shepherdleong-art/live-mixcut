@@ -349,7 +349,25 @@ export async function probeVideoStreamDurationSec(filePath: string, options: { s
 }
 
 export interface VideoMediaProbe {
+  /** 容器时长（文件总长）；兼容旧字段，不能当画面长度用。 */
   durationUs: number;
+  /**
+   * 视频流自身的时长；画面取段、排时间和成片越界都按它判。
+   * ffprobe 读不到（部分容器不写流时长）时回退容器时长，并用
+   * `videoDurationSource = 'container'` 标记来源。
+   */
+  videoDurationUs?: number;
+  /** 视频流起点（容器时间基）；0 表示从容器零点开始。 */
+  videoStartUs?: number;
+  /** 视频流时长的来源：`stream` 为 ffprobe 流时长，`container` 为回退值。 */
+  videoDurationSource?: 'stream' | 'container';
+  /**
+   * 第一条音轨的时长；原声区间按它判越界。相机原片的音轨常比画面长，
+   * 所以它和 `videoDurationUs` 必须分开核验。没有音轨时缺失。
+   */
+  audioDurationUs?: number;
+  /** 音轨时长的来源：`stream` 为 ffprobe 流时长，`container` 为回退值。 */
+  audioDurationSource?: 'stream' | 'container';
   /** 显示宽（已按旋转元数据归一：±90/270° 时与 height 交换） */
   width: number;
   /** 显示高（同上） */
@@ -394,7 +412,7 @@ export function probeVideoMedia(filePath: string, options: { signal?: AbortSigna
   return new Promise((resolve) => {
     try {
       const owned = spawnMediaProcess(resolveFfprobeCandidatePath(),
-        ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,pix_fmt,sample_rate,channels,width,height,r_frame_rate:stream_tags=rotate:stream_side_data=side_data_type,rotation,displaymatrix:format=duration,format_name', '-of', 'json', filePath], signal);
+        ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,pix_fmt,sample_rate,channels,width,height,r_frame_rate,duration,start_time:stream_tags=rotate:stream_side_data=side_data_type,rotation,displaymatrix:format=duration,format_name', '-of', 'json', filePath], signal);
       const child = owned.child;
       signal = owned.signal;
       let out = '';
@@ -438,7 +456,7 @@ export function probeVideoMedia(filePath: string, options: { signal?: AbortSigna
         if (signal?.aborted) { finish(aborted()); return; }
         if (code !== 0) { fallbackToFfmpeg(); return; }
         try {
-          const parsed = JSON.parse(out) as { streams?: Array<{ codec_type?: string; codec_name?: string; pix_fmt?: string; sample_rate?: string; channels?: number; width?: number; height?: number; r_frame_rate?: string; tags?: { rotate?: string }; side_data_list?: Array<{ side_data_type?: string; rotation?: number | string; displaymatrix?: string }> }>; format?: { duration?: string; format_name?: string } };
+          const parsed = JSON.parse(out) as { streams?: Array<{ codec_type?: string; codec_name?: string; pix_fmt?: string; sample_rate?: string; channels?: number; width?: number; height?: number; r_frame_rate?: string; duration?: string; start_time?: string; tags?: { rotate?: string }; side_data_list?: Array<{ side_data_type?: string; rotation?: number | string; displaymatrix?: string }> }>; format?: { duration?: string; format_name?: string } };
           const stream = parsed.streams?.find(({ codec_type }) => codec_type === 'video')
             ?? parsed.streams?.find(({ width, height }) => Number(width) > 0 && Number(height) > 0);
           const audioStream = parsed.streams?.find(({ codec_type }) => codec_type === 'audio');
@@ -448,8 +466,22 @@ export function probeVideoMedia(filePath: string, options: { signal?: AbortSigna
           // 下游（分析/预览/缩略图）统一消费显示尺寸，±90/270° 时交换宽高。
           const matrix = stream.side_data_list?.find(item => item.side_data_type === 'Display Matrix' || item.rotation !== undefined);
           const rotation = matrix?.rotation ?? stream.tags?.rotate ?? (matrix ? null : 0);
+          // 流时长可能缺失（部分 MPEG-TS）；缺失时回退容器时长并标记来源，下游据此知道
+          // 画面长度只是保守值，不能假装已经读到视频流。
+          const videoDurationSec = parseFloat(stream.duration ?? '');
+          const videoStartSec = parseFloat(stream.start_time ?? '');
+          const audioDurationSec = parseFloat(audioStream?.duration ?? '');
           finish({
             durationUs: Math.round(durationSec * 1_000_000),
+            videoDurationUs: Number.isFinite(videoDurationSec) && videoDurationSec > 0
+              ? Math.round(videoDurationSec * 1_000_000) : Math.round(durationSec * 1_000_000),
+            videoStartUs: Number.isFinite(videoStartSec) ? Math.round(videoStartSec * 1_000_000) : 0,
+            videoDurationSource: Number.isFinite(videoDurationSec) && videoDurationSec > 0 ? 'stream' : 'container',
+            ...(audioStream ? {
+              audioDurationUs: Number.isFinite(audioDurationSec) && audioDurationSec > 0
+                ? Math.round(audioDurationSec * 1_000_000) : Math.round(durationSec * 1_000_000),
+              audioDurationSource: Number.isFinite(audioDurationSec) && audioDurationSec > 0 ? 'stream' as const : 'container' as const,
+            } : {}),
             ...videoDimensions(Number(stream.width), Number(stream.height), rotation, !matrix || isQuarterTurnDisplayMatrix(matrix.displaymatrix)),
             fps: parseFrameRateFraction(stream.r_frame_rate),
             hasAudio: Boolean(audioStream),
@@ -525,8 +557,15 @@ function probeVideoMediaWithFfmpeg(filePath: string, ffprobeError: string, signa
       const rotation = videoDetails.match(/rotation of\s+(-?[\d.]+)\s+degrees/)?.[1]
         ?? videoDetails.match(/rotate\s*:\s*(-?[\d.]+)/)?.[1]
         ?? (/displaymatrix|\brotate\s*:/i.test(videoDetails) ? null : 0);
+      const durationUs = Math.round(durationSec * 1_000_000);
       finish({
-        durationUs: Math.round(durationSec * 1_000_000),
+        durationUs,
+        // `ffmpeg -i` 的元数据只给容器时长；这里明确标记回退来源，
+        // 不把文件总长当成画面长度。
+        videoDurationUs: durationUs,
+        videoStartUs: 0,
+        videoDurationSource: 'container',
+        ...(audioLine ? { audioDurationUs: durationUs, audioDurationSource: 'container' as const } : {}),
         // 此路径只看得到矩阵的角度，保留显示尺寸，让 FFmpeg 自行处理可能的镜像。
         ...videoDimensions(Number(dimensionsMatch[1]), Number(dimensionsMatch[2]), rotation, !/displaymatrix|rotation of/i.test(videoDetails)),
         fps: fpsMatch ? Number(fpsMatch[1]) || 0 : 0,

@@ -156,7 +156,7 @@ export async function inspectCompanyProviderRuntime({
   }
 
   if (!fs.existsSync(stackFile)) {
-    return result('stopped', '公司供应商已配置但当前未启动');
+    return result('stopped', '本机 LiteLLM 代理未启动，请启动代理后重试');
   }
 
   const stack = readStackState(stackFile);
@@ -173,7 +173,7 @@ export async function inspectCompanyProviderRuntime({
     : false;
 
   if (!proxyAvailable) {
-    return result('unavailable', 'LiteLLM 本机健康检查失败', { proxyAvailable: false, startedAt });
+    return result('unavailable', '本机 LiteLLM 代理健康检查失败，请检查代理端口并重启代理', { proxyAvailable: false, startedAt });
   }
 
   return result('ready', 'LiteLLM 已就绪', { proxyAvailable: true, startedAt });

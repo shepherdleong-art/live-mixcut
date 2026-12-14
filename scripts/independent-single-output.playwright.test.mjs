@@ -54,8 +54,10 @@ try {
       expectedSettingsRevision: context.settings.saved.revision, scriptsSessionId: context.settings.scriptsSessionId,
       settings: context.settings.saved.settings }) });
   assert.equal(frozenEdit.status, 409, 'frozen production inputs cannot be changed');
-  // 生成开始后界面会自动跳到「检查成片」；进度（含 AI 判断阶段）在「脚本与口播」里。
-  await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
+  await expect(page.getByTestId('script-tab-settings')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('generation-progress-details')).toHaveJSProperty('open', false);
+  await page.screenshot({ path: path.join(fixture.evidence, 'production-compact.png') });
+  await page.getByTestId('generation-progress-details').locator('summary').click();
   await expect(page.getByText(/AI 判断/).first()).toBeVisible({ timeout: 15_000 });
   await page.screenshot({ path: path.join(fixture.evidence, 'production-progress.png'), fullPage: true });
   fixture.controls.holdJudgment = false;
@@ -148,7 +150,7 @@ try {
   // 可生成清单读完前按钮状态不可信，先等清单显示再断言被拦。
   await expect(page.getByTestId('settings-readiness')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('button', { name: '生成', exact: true })).toBeDisabled();
-  await expect(page.getByText(/没有有效原声区间/).first()).toBeVisible();
+  await expect(page.getByTestId('settings-readiness')).toContainText('没有可用的口播原声区间');
   const failedWorkspace = await fixture.request(`${failedContext.base}/workspace${failedContext.q}`);
   assert.equal(failedWorkspace.formulaGeneration?.ready ?? 0, 0, 'missing speech cannot start a fake generation');
   assert.equal(failedWorkspace.formulaGeneration?.needsAttention ?? 0, 0, 'blocked-before-start is not a failed run');

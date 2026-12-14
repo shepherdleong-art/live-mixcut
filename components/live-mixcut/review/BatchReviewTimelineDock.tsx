@@ -224,6 +224,7 @@ export default function BatchReviewTimelineDock({
   const pendingCount = useMemo(() => films.filter((f) => !f.approved).length, [films]);
   const approvedCount = useMemo(() => films.filter((f) => f.approved).length, [films]);
   const approvableCount = useMemo(() => films.filter((f) => f.approvable).length, [films]);
+  const selectionBlocked = films.some(film => !film.approvable && selectedPlanIds.includes(film.planId));
   const selfCheckFilmCounts = useMemo(() => ({
     red: films.filter(film => (film.arrangement?.reviewContext?.issues ?? [])
       .some(issue => issue.kind === 'self_check' && issue.tone === 'red')).length,
@@ -1233,7 +1234,8 @@ export default function BatchReviewTimelineDock({
           <button
             type="button"
             className="btn-primary h-7 px-2.5 text-xs"
-            disabled={selectedPlanIds.length === 0 || phaseEBusy !== null}
+            disabled={selectedPlanIds.length === 0 || phaseEBusy !== null || selectionBlocked}
+            title={selectionBlocked ? '所选成片中有未通过制作检查的条目，请等待检查完成或取消勾选。' : undefined}
             onClick={() => onReview('approved')}
           >
             通过已选 ({selectedPlanIds.length})
@@ -1383,7 +1385,7 @@ export default function BatchReviewTimelineDock({
                         type="checkbox"
                         aria-label={`选择成片 ${film.seq}`}
                         checked={selectedPlanIds.includes(film.planId)}
-                        disabled={!film.approvable}
+                        disabled={!film.approvable && !selectedPlanIds.includes(film.planId)}
                         onChange={(e) => {
                           e.stopPropagation();
                           onTogglePlanSelect(film.planId, e.target.checked);
@@ -1530,7 +1532,7 @@ export default function BatchReviewTimelineDock({
                           渲染任务失败：{film.fullRenderTask.errorMessage}
                         </li>
                       )}
-                      {film.blockers.map((message) => (
+                      {film.blockers.filter(message => message !== '正在检查实际画面、声音、字幕和包装').map((message) => (
                         <li key={`b-${message}`} className="truncate" title={`无法继续：${message}`}>
                           无法继续：{message}
                         </li>
