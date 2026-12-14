@@ -294,6 +294,35 @@
 .shell.topStepsShell[data-batch='1'][data-active-step] {
   min-height: 0;
 }
+/* 审片和素材库一样占满视口，不再叠全局工具栏。保留步骤、批次控制和返回入口。 */
+:global(body > header):has(+ main .shell[data-batch='1'][data-active-step='2']) {
+  display: none;
+}
+:global(body > main):has(.shell[data-batch='1'][data-active-step='2']) {
+  padding: 0;
+  max-width: none;
+}
+.shell.topStepsShell[data-batch='1'][data-active-step='2'] {
+  width: 100%;
+  height: 100dvh;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.shell[data-batch='1'][data-active-step='2'] .topbar {
+  min-height: 42px;
+  height: auto;
+  padding: 3px 12px;
+}
+.shell[data-batch='1'][data-active-step='2'] .mainCol { padding: 0; }
+.shell.topStepsShell[data-batch='1']:not([data-material-workspace='1']) .topbar > div:first-child {
+  flex: 0 1 clamp(290px, 38vw, 620px);
+  min-width: min(280px, 100%);
+}
+.shell.topStepsShell[data-batch='1'][data-active-step='2'] .topbar > div:first-child {
+  gap: 6px;
+}
 /* 准备素材保留整屏图库，批次概览在图库上方展开。 */
 .shell[data-material-workspace='1'] {
   position: fixed;

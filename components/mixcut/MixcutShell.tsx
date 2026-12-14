@@ -135,7 +135,7 @@ export default function MixcutShell({
       const el = shellRef.current;
       if (!el) return;
       const top = Math.max(0, el.getBoundingClientRect().top);
-      const breathingRoom = fillMaterialWorkspace ? 0 : 12;
+      const breathingRoom = fillMaterialWorkspace || (stepsInTopbar && activeStep === 2) ? 0 : 12;
       // 设置与审片在各自面板滚动，不能用固定最小页高把导航卷进全局顶栏。
       setViewportFitH(Math.max(fillMaterialWorkspace || stepsInTopbar ? 0 : 860,
         Math.round(window.innerHeight - top - breathingRoom)));

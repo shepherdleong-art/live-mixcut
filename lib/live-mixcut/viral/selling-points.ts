@@ -19,8 +19,8 @@ import { detailPageSourceFingerprint, listDetailPageImages, resolveDetailPageFil
 import { VIRAL_EXTRACT_TILES_PER_CALL } from './extract-estimate.ts';
 import {
   createViralExtractLimiter,
+  mapViralExtractJobs,
   mapWithViralExtractRetry,
-  runViralExtractRetry,
   viralExtractErrorInfo,
   type ViralExtractConcurrencyOptions,
   type ViralExtractRetryOptions,
@@ -115,10 +115,19 @@ export interface ViralSellingPointVisionModel {
 export type ViralExtractRunState = 'running' | 'completed' | 'failed' | 'cancelled';
 export type ViralExtractPhase = 'tiling' | 'extract' | 'dedupe' | 'verify' | 'organize' | 'save' | 'done';
 
+interface OrganizationProgress {
+  completed: number;
+  total: number;
+  retries: number;
+}
+
 export interface ViralExtractProgress {
   phase: ViralExtractPhase;
   pages: { completed: number; total: number };
   tiles: { completed: number; total: number };
+  /** 只计已有结论的证据和已通过校验的组。旧记录和未开始的阶段没有相应字段。 */
+  verification?: { completed: number; total: number };
+  organization?: OrganizationProgress;
   reusedPages: number;
   checkpointVersion?: number;
   pageResults?: Record<string, ViralRawPageExtraction>;
@@ -234,7 +243,7 @@ interface PointRow {
   limitsJson: string; checked: number; createdAt: string;
 }
 interface RunRow {
-  id: string; projectId: string; libraryId: string | null; state: ViralExtractRunState; phase: string;
+  id: string; projectId: string; libraryId: string | null; state: ViralExtractRunState; phase: ViralExtractPhase | '';
   settingsJson: string; progressJson: string; countsJson: string; errorsJson: string;
   callCount: number; message: string | null; startedAt: string; updatedAt: string;
 }
@@ -367,14 +376,16 @@ function runFromRow(row: RunRow): ViralExtractRunView {
     id: row.id,
     libraryId: row.libraryId,
     state: row.state,
-    phase: (row.phase || '') as ViralExtractPhase | '',
+    phase: row.phase || '',
     message: row.message,
     startedAt: row.startedAt,
     updatedAt: row.updatedAt,
     callCount: row.callCount,
     model: parseIdentity(settings.model),
-    progress: { phase: progress.phase ?? 'tiling', pages: { completed: 0, total: 0, ...(progress.pages ?? {}) },
+    progress: { phase: row.phase || progress.phase || 'tiling', pages: { completed: 0, total: 0, ...(progress.pages ?? {}) },
       tiles: { completed: 0, total: 0, ...(progress.tiles ?? {}) }, reusedPages: progress.reusedPages ?? 0,
+      verification: progress.verification,
+      organization: progress.organization,
       reusedBatches: progress.reusedBatches ?? 0,
       ...(typeof progress.checkpointVersion === 'number' ? { checkpointVersion: progress.checkpointVersion } : {}) },
     counts: { ...emptyCounts(), ...counts },
@@ -764,6 +775,7 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
   let phase: ViralExtractPhase = 'tiling';
 
   const updateRun = () => {
+    progress.phase = phase;
     const result = db.prepare(`UPDATE live_mixcut_viral_extract_runs SET phase=?,progressJson=?,countsJson=?,errorsJson=?,
       callCount=?,message=NULL,updatedAt=? WHERE id=? AND state='running'`).run(
       phase, JSON.stringify(progress), JSON.stringify(counts), JSON.stringify(errors),
@@ -842,6 +854,7 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
 
     // 第二步：按图片顺序看图提取。已有的页面直接复用，不重复调模型。
     phase = 'extract';
+    updateRun();
     for (let pageIndex = 0; pageIndex < started.images.length; pageIndex += 1) {
       signal.throwIfAborted();
       assertRunActive();
@@ -935,6 +948,9 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
     const suspiciousIndexes = deduped.points
       .map((point, index) => point.riskLevel === 'high' && !verificationResults[index]!.error ? index : -1)
       .filter(index => index >= 0);
+    const verification = { completed: 0, total: suspiciousIndexes.length };
+    progress.verification = verification;
+    updateRun();
     await mapWithViralExtractRetry(suspiciousIndexes, limiter, retryOptions, signal, async index => {
       signal.throwIfAborted();
       assertRunActive();
@@ -951,6 +967,7 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
           verificationResults[index] = { point: null,
             error: `「${point.title}」复看后没有在详情页找到原文依据，已排除` };
         }
+        verification.completed += 1;
       } finally {
         counts.modelCalls += 1;
         updateRun();
@@ -979,10 +996,12 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
       evidenceQuote: point.evidenceQuote, limits: point.limits,
     }));
     const productContext = [...new Set(pageIdentities.map(item => [item.productName, item.category, item.brand].filter(Boolean).join(' ')).filter(Boolean))].join('\n');
-    const organized = await organizeFacts(model, facts, signal, (call: number) => {
-      counts.modelCalls += call;
+    const organized = await organizeFacts(model, facts, signal, productContext, limiter, retryOptions, (status, calls) => {
+      progress.organization = status;
+      counts.modelCalls += calls;
       updateRun();
-    }, productContext, limiter, retryOptions);
+    });
+    signal.throwIfAborted();
     for (const [index, point] of eligible.entries()) {
       const factId = facts[index]!.id;
       const groupIndex = organized.findIndex(group => group.factIds.includes(factId));
@@ -1000,6 +1019,7 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
 
     // 第七步：存成新版本。旧版本保留，已写好的脚本可以追溯当时用的卖点。
     phase = 'save';
+    updateRun();
     const libraryId = started.libraryId;
     const savedPoints = savePoints(db, projectId, libraryId, organized, eligible, pageIdentities, pageTiles, pageInfo,
       started.sourceFingerprint, sellingPointModelIdentityOf(model), counts, pointMeta);
@@ -1192,76 +1212,72 @@ function organizeOutputLimitedFailure(error: unknown): BatchDomainError {
     `卖点整理分批后仍输出受限：${info.message}。已停止整理，未发布卖点库`);
 }
 
-async function organizeFactsInBatches(model: ViralSellingPointVisionModel, facts: ViralPointFact[],
-  signal: AbortSignal, onCall: (delta: number) => void, productContext: string,
-  limiter: ReturnType<typeof createViralExtractLimiter>, retryOptions: ViralExtractRetryOptions,
-  batchCount = Math.ceil(facts.length / ORGANIZE_BATCH_SIZE)): Promise<ViralOrganizedPoint[]> {
-  const batches = splitFactsIntoBatches(facts, batchCount);
-  const merged: ViralOrganizedPoint[] = [];
-  for (const batch of batches) {
-    signal.throwIfAborted();
-    let organized: ViralOrganizedPoint[];
-    try {
-      organized = await organizeFactSet(model, batch, signal, onCall, productContext, limiter, retryOptions);
-    } catch (error) {
-      if (isOrganizeOutputLimited(error)) {
-        throw organizeOutputLimitedFailure(error);
-      }
-      throw error;
-    }
-    merged.push(...organized);
-  }
-  const problem = validateOrganized(merged, facts, productContext);
-  if (!problem) return merged;
-  const repaired = repairOrganized(merged, facts, productContext);
-  if (repaired) return repaired;
-  throw new BatchDomainError('invalid_input', `分批卖点整理未通过检查：${problem}`);
-}
-
 async function organizeFacts(model: ViralSellingPointVisionModel, facts: ViralPointFact[],
-  signal: AbortSignal, onCall: (delta: number) => void, productContext: string,
-  limiter: ReturnType<typeof createViralExtractLimiter>, retryOptions: ViralExtractRetryOptions):
-  Promise<ViralOrganizedPoint[]> {
-  if (facts.length > ORGANIZE_BATCH_THRESHOLD) {
-    return organizeFactsInBatches(model, facts, signal, onCall, productContext, limiter, retryOptions);
+  signal: AbortSignal, productContext: string, limiter: ReturnType<typeof createViralExtractLimiter>,
+  retryOptions: ViralExtractRetryOptions, report: (status: OrganizationProgress, calls: number) => void,
+): Promise<ViralOrganizedPoint[]> {
+  const organize = async (batchCount: number) => {
+    const batches = splitFactsIntoBatches(facts, batchCount);
+    const status = { completed: 0, total: batches.length, retries: 0 };
+    report(status, 0);
+    const groups = await mapViralExtractJobs(batches, limiter, retryOptions, signal, async (batch, request) => {
+      let attempts = 0;
+      const result = await organizeFactSet(batch, productContext, feedback => request(async dispatchSignal => {
+        if (attempts++ > 0) {
+          status.retries += 1;
+          report(status, 0);
+        }
+        try {
+          return await model.organize({ facts: batch, signal: dispatchSignal, ...(feedback ? { feedback } : {}) });
+        } finally {
+          report(status, 1);
+        }
+      }));
+      status.completed += 1;
+      report(status, 0);
+      return result;
+    });
+    // 各组独立校验。按原始分组顺序合并后再检查全部事实恰好归属一次。
+    if (groups.length === 1) return groups[0]!;
+    const merged = groups.flat();
+    const problem = validateOrganized(merged, facts, productContext);
+    if (!problem) return merged;
+    const repaired = repairOrganized(merged, facts, productContext);
+    if (repaired) return repaired;
+    throw new BatchDomainError('invalid_input', `分批卖点整理未通过检查：${problem}`);
+  };
+
+  let batchCount = Math.ceil(facts.length / ORGANIZE_BATCH_SIZE);
+  if (facts.length <= ORGANIZE_BATCH_THRESHOLD) {
+    try {
+      return await organize(1);
+    } catch (error) {
+      if (signal.aborted || !isOrganizeOutputLimited(error)) throw error;
+      if (facts.length <= 1) throw organizeOutputLimitedFailure(error);
+      batchCount = 2;
+    }
   }
   try {
-    return await organizeFactSet(model, facts, signal, onCall, productContext, limiter, retryOptions);
+    return await organize(batchCount);
   } catch (error) {
-    if (!isOrganizeOutputLimited(error)) throw error;
-    if (facts.length <= 1) throw organizeOutputLimitedFailure(error);
-    return organizeFactsInBatches(model, facts, signal, onCall, productContext, limiter, retryOptions, 2);
+    if (!signal.aborted && isOrganizeOutputLimited(error)) throw organizeOutputLimitedFailure(error);
+    throw error;
   }
 }
 
-async function organizeFactSet(model: ViralSellingPointVisionModel, facts: ViralPointFact[],
-  signal: AbortSignal, onCall: (delta: number) => void, productContext: string,
-  limiter: ReturnType<typeof createViralExtractLimiter>, retryOptions: ViralExtractRetryOptions):
-  Promise<ViralOrganizedPoint[]> {
+async function organizeFactSet(facts: ViralPointFact[], productContext: string,
+  generate: (feedback?: string) => Promise<ViralOrganizedPoint[]>): Promise<ViralOrganizedPoint[]> {
   let feedback: string | undefined;
   let lastError = '卖点整理没有通过检查';
   let lastOrganized: ViralOrganizedPoint[] | null = null;
   for (let attempt = 1; attempt <= ORGANIZE_MAX_ATTEMPTS; attempt += 1) {
-    signal.throwIfAborted();
-    try {
-      const organized = await runViralExtractRetry(limiter, retryOptions, signal, async () => {
-        try {
-          return await model.organize({ facts, signal, ...(feedback ? { feedback } : {}) });
-        } finally {
-          onCall(1);
-        }
-      });
-      lastOrganized = organized;
-      const problem = validateOrganized(organized, facts, productContext);
-      if (!problem) return organized;
-      lastError = problem;
-      feedback = `上次输出未通过检查：${problem}。详解只能复述 factText/evidenceQuote 里已有的数字和说法，`
-        + '不要写图片里看到但事实里没有的参数；请保留已正确归属的事实，只修复问题；返回完整结果，所有事实编号恰好出现一次。';
-    } catch (error) {
-      if (signal.aborted) throw error;
-      const info = viralExtractErrorInfo(error, signal);
-      throw info.error;
-    }
+    const organized = await generate(feedback);
+    lastOrganized = organized;
+    const problem = validateOrganized(organized, facts, productContext);
+    if (!problem) return organized;
+    lastError = problem;
+    feedback = `上次输出未通过检查：${problem}。详解只能复述 factText/evidenceQuote 里已有的数字和说法，`
+      + '不要写图片里看到但事实里没有的参数；请保留已正确归属的事实，只修复问题；返回完整结果，所有事实编号恰好出现一次。';
   }
   // 三次都不合格时保留模型分组、把越界详解换回事实句：宁可详解朴素，也不让 30 次看图调用白跑。
   const groups = Array.isArray(lastOrganized) ? lastOrganized.filter(hasOrganizedFields) : [];

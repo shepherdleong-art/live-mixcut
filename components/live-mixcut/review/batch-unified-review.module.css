@@ -41,7 +41,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 16px;
+  padding: 1px 12px;
   border-bottom: 1px solid var(--color-hairline);
   background: var(--color-surface);
   gap: 12px;
@@ -51,8 +51,8 @@
 .reviewWorkbench {
   position: relative;
   display: grid;
-  flex: 1 0 560px;
-  min-height: 560px;
+  flex: 1 0 464px;
+  min-height: 464px;
   min-width: 880px;
   width: 100%;
   overflow: hidden;
@@ -751,6 +751,7 @@
 /* 工作台草稿的句级缺口：只占位和点选，不是真实片段，不能拖动或修剪。 */
 .gapBlock {
   position: absolute;
+  box-sizing: border-box;
   top: 0;
   height: 52px;
   border-radius: 5px;
@@ -759,7 +760,7 @@
   flex-direction: column;
   justify-content: center;
   gap: 1px;
-  padding: 2px 6px;
+  padding: 2px 0;
   border: 1px dashed var(--color-warn);
   background: repeating-linear-gradient(135deg, var(--color-warn-tint), var(--color-warn-tint) 6px,
     transparent 6px, transparent 12px);

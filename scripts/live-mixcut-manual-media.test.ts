@@ -8,6 +8,7 @@ import ExcelJS from 'exceljs';
 
 // Public seam: import/generate → real workers/review/publish → formal download paths.
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'formula-manual-media-'));
+process.env.LIVE_MIXCUT_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
 process.env.FINAL_EDIT_ALIGNMENT_BASE_URL = 'https://alignment.example';
@@ -86,7 +87,7 @@ try {
   const renderer = createBatchRenderExecutor();
   const work = () => runPendingOnce({ db, workerId: 'package', executors: [createFormulaStageExecutor(), renderer] });
   await work();
-  const { applyFormulaManualClipEdit } = await import('../lib/live-mixcut/formula/manual-clip-edit.ts');
+  const { applyFormulaManualClipEdit, applyFormulaManualTrim } = await import('../lib/live-mixcut/formula/manual-clip-edit.ts');
   const planId = request.outputs[0].planId;
   const view = () => getBatchOutputArrangementView(db, 'p', batchId, planId);
   if (manualSpeechMedia) {
@@ -129,6 +130,11 @@ try {
     assert(replaced.reviewContext!.issues.some(issue => issue.message.includes('人工核对原声') && issue.details?.some(detail => detail.includes('好擦洗'))));
     assert.equal(replaced.clips[0].assetId, voiceAsset.assetId);
     assert.equal(replaced.audioPlan!.clips[0].sourceInUs, 240_000);
+    await assert.rejects(() => applyFormulaManualTrim(db, 'p', batchId, planId, {
+      type: 'trim', clipId: replaced.clips[0].clipId, sourceStartUs: 0, sourceEndUs: 1_040_000,
+      expectedOutputVersionId: replaced.outputVersionId!, expectedEditRevision: replaced.editRevision,
+    }), /原声.*台词/);
+    assert.deepEqual(view().audioPlan, replaced.audioPlan);
     assert.notEqual(replaced.audioPlan!.clips[0].mediaId, initial.audioPlan!.clips[0].mediaId);
     assert.deepEqual(replaced.subtitleCues.map(cue => [cue.text, cue.startUs, cue.endUs]).slice(0, 1), [['好擦洗。', 125_000, 875_000]]);
     const { applyBatchOutputClipEdit } = await import('../lib/live-mixcut/output-arrangement.ts');
@@ -255,6 +261,20 @@ try {
   assert.throws(() => applyBatchOutputClipEdit(db, 'p', batchId, planId, { type: 'trim', clipId: target.clipId, sourceStartUs: 0,
     sourceEndUs: target.sourceEndUs - target.sourceStartUs, expectedEditRevision: view().editRevision, expectedOutputVersionId: view().outputVersionId! }), /核验/);
   assert.equal(view().editRevision, afterDenied.editRevision, '非法取用区间不能部分保存');
+  const shift = (sourceStartUs: number) => applyFormulaManualTrim(db, 'p', batchId, planId, {
+    type: 'trim', clipId: target.clipId, sourceStartUs, sourceEndUs: sourceStartUs + targetDurationUs,
+    expectedEditRevision: view().editRevision, expectedOutputVersionId: view().outputVersionId!,
+  });
+  await assert.rejects(() => shift(800_000), /保护动作/);
+  assert.equal(view().editRevision, afterDenied.editRevision);
+  await shift(240_000);
+  const shifted = view().clips.find(clip => clip.clipId === target.clipId)!;
+  assert.equal(shifted.sourceStartUs, 240_000);
+  assert.notEqual(shifted.formulaSourceId, after.clips.find(clip => clip.clipId === target.clipId)!.formulaSourceId);
+  const { readFormulaManualMedia } = await import('../lib/live-mixcut/formula/manual-media.ts');
+  assert.deepEqual(readFormulaManualMedia(db, 'p', after.outputVersionId!, shifted.formulaSourceId!).protected,
+    replacement.media.protected, '移动选框后保留已确认的保护动作');
+  restore(afterDenied);
   await assert.rejects(() => applyFormulaManualClipEdit(db, 'p', batchId, planId, { ...replacement, requestKey: 'not-on-frame',
     expectedEditRevision: view().editRevision, media: { ...replacement.media, inUs: replacement.media.inUs + 1, outUs: replacement.media.outUs + 1 } }), /帧边界/);
   const protectedSnapshot = view();
@@ -325,6 +345,7 @@ try {
     fs.writeFileSync(file, 'broken');
     await assert.rejects(preview, /变化|核验/);
     const revisionBefore = view().editRevision;
+    await assert.rejects(() => shift(240_000), /变化|读取/);
     await assert.rejects(() => applyFormulaManualClipEdit(db, 'p', batchId, planId, { ...replacement,
       requestKey: 'changed-file', expectedEditRevision: revisionBefore }), /变化|读取/);
     assert.equal(view().editRevision, revisionBefore);

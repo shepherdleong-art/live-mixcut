@@ -244,7 +244,7 @@ export default function WriteScriptPanel({ projectId, batchId, readOnly, materia
       {(overview.readiness.materialCount === 0 || overview.readiness.materialGaps.length > 0) &&
         <button type="button" className="btn-secondary mt-2" onClick={onOpenMaterials}>去准备素材</button>}
       {overview.readiness.materialGaps.length > 0 && <>
-        <p className="mt-1 text-ink-secondary">可回到「准备素材」补分析，或把下列素材标为废片。本批次将使用其余素材，原片保留。</p>
+        <p className="mt-1 text-ink-secondary">画面分析失败的素材可在「准备素材 → 素材状态 → 待处理」点「重新分析」，会保留人工片段和分类。标为废片后本批次将使用其余素材，原片保留。</p>
         <ul className="mt-1 max-h-52 divide-y divide-hairline overflow-y-auto">
           {overview.readiness.materialGaps.map(item => <li key={item.assetId} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
             <div className="min-w-0 break-all">

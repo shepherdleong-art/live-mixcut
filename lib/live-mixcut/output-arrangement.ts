@@ -25,14 +25,15 @@ import { batchSourceReview, batchSourceWarnings, type BatchSourceConflictGroup }
 import { editFormulaOutputNarration, readFormulaOutputAudioPlan, readFormulaOutputBasis, reconcileFormulaOutputAudio, type FormulaOutputAudioPlan } from './formula/output-audio.ts';
 import { formulaOutputPreviewMedia, type FormulaOutputPreviewMedia } from './formula/output-preview.ts';
 import { effectiveFormulaOutputBasis } from './formula/manual-audio-basis.ts';
-import { arrangementShotGaps, FORMULA_SHOT_GAP_BLOCKER, readFormulaShotGaps, type FormulaShotGap } from './formula/shot-gaps.ts';
+import { arrangementShotGaps, FORMULA_SHOT_GAP_BLOCKER, readFormulaShotGaps, uncoveredShotGaps, type FormulaShotGap } from './formula/shot-gaps.ts';
 import { formulaExecutionAvailable } from './formula/execution-gate.ts';
 import { freezeFormulaMusicEdit, readFormulaMusicSource } from './formula/output-music.ts';
 import { DEFAULT_MUSIC_DUCKING, readMusicDucking, type MusicDuckingConfig } from '../media-core/music-ducking.ts';
-import { readFormulaPresentationLocks, reassignFormulaPresentation, type FormulaPresentationLocks } from './formula/output-presentation.ts';
+import { readFormulaPresentationLocks, readScriptCoverTitle, reassignFormulaPresentation, type FormulaPresentationLocks } from './formula/output-presentation.ts';
 import { batchOutputReviewContext, type BatchReviewContext } from './review-context.ts';
 import { manualMediaForClip, readFormulaManualMedia } from './formula/manual-media.ts';
 import { FINAL_EDIT_FPS } from '../media-core/render-contract.ts';
+import { suggestShotGapFills, type ShotGapSuggestion } from './formula/shot-gap-suggestions.ts';
 import { alignPictureDurationUs } from './media-duration-basis.ts';
 import { FORMULA_GENERATION_BOUNDARY_FREEZE_VERSION } from './formula/generation-boundaries.ts';
 import { getFormulaCollection } from './formula/collection-store.ts';
@@ -104,6 +105,8 @@ export interface BatchOutputPoolAssetView {
   usableInUs: number | null;
   usableOutUs: number | null;
   usableRangeOrigin: 'manual' | 'automatic' | 'speech' | 'legacy_analysis' | null;
+  /** 已分析但尚无可信边界，不能从原片零点自动取段。 */
+  needsManualRange?: boolean;
 }
 
 export interface BatchOutputSubtitleCueView {
@@ -141,6 +144,9 @@ export interface BatchOutputClipEditView {
   preserveGaps?: boolean;
   /** 工作台草稿里的句级缺口；有缺口仍可预览编辑，但不计入可审片、不能确认或导出。 */
   shotGaps: FormulaShotGap[];
+  /** 手工调整后的已有镜头与旧占位重叠，供确认当前画面和撤销使用。 */
+  originalShotGaps?: FormulaShotGap[];
+  gapSuggestions?: Record<string, ShotGapSuggestion>;
   shotGapCount: number;
   audio?: AudioEdits;
   audioPlan?: FormulaOutputAudioPlan;
@@ -158,6 +164,7 @@ export interface BatchOutputClipEditView {
   subtitleStyleDefault: TextStyle;
   subtitleStyleOverride: boolean;
   coverTitle: FrozenBatchCoverTitleConfig | null;
+  scriptCoverTitle?: { primary: string; secondary: string };
   coverFraming: CoverFraming;
   coverTitleOverride: boolean;
   coverAssetId: string | null;
@@ -179,7 +186,7 @@ export type BatchOutputClipEdit = (
   | { type: 'set_source_range'; clipId: string; sourceStartUs: number; sourceEndUs: number; expectedEditRevision: number; expectedOutputVersionId: string }
   | { type: 'set_packaging'; config: FinalEditPackagingConfig; expectedEditRevision: number; expectedOutputVersionId: string }
   | { type: 'move_clip'; clipId: string; startUs: number }
-  | { type: 'trim'; clipId: string; sourceStartUs: number; sourceEndUs: number; expectedEditRevision?: number; expectedOutputVersionId?: string }
+  | { type: 'trim'; clipId: string; sourceStartUs: number; sourceEndUs: number; formulaSourceId?: string; expectedEditRevision?: number; expectedOutputVersionId?: string }
   | { type: 'replace'; clipId: string; assetId: string; formulaSourceId?: string }
   | { type: 'trim_variable'; clipId: string; sourceStartUs: number; sourceEndUs: number }
   | { type: 'delete'; clipId: string }
@@ -192,6 +199,7 @@ export type BatchOutputClipEdit = (
   | { type: 'insert'; afterClipId: string | null; assetId: string; durationUs?: number; timelineStartUs?: number; formulaSourceId?: string }
   /** 句级缺口补镜：把人工核验过的片段等长放进缺口，并在同一事务里消费这处缺口。 */
   | { type: 'apply_shot_gap'; gapId: string; assetId: string; sourceStartUs?: number; sourceEndUs?: number; formulaSourceId?: string }
+  | { type: 'accept_shot_coverage' }
   | { type: 'split'; clipId: string; offsetUs: number }
   | { type: 'set_cover'; assetId: string; timeUs: number; framing?: CoverFraming | null; title?: unknown; packaging?: FinalEditPackagingConfig; expectedEditRevision?: number; expectedOutputVersionId?: string }
   | { type: 'set_music_track'; trackId: string | null }
@@ -389,19 +397,26 @@ function poolAssetDurationUs(row: FrozenPoolAssetRow, pictureLengths?: Map<strin
 }
 
 /** 审片可在整段原片内平移镜头。与排时间共用冻结的画面时长，不能把音轨尾巴当画面。 */
-function frozenPictureLengths(db: Database.Database, batchVersionId: string): Map<string, number> {
+function frozenPictures(db: Database.Database, batchVersionId: string) {
   const rows = db.prepare(`SELECT json_extract(b.value,'$.contentFingerprint') AS fingerprint,
-      json_extract(b.value,'$.durationUs') AS durationUs
+      json_extract(b.value,'$.durationUs') AS durationUs, b.key AS assetId,
+      json_extract(b.value,'$.version') AS version, json_extract(b.value,'$.status') AS status,
+      json_extract(b.value,'$.stale') AS stale,
+      json_extract(b.value,'$.renderRangeUs.startUs') AS startUs,
+      json_extract(b.value,'$.renderRangeUs.endUs') AS endUs
     FROM live_mixcut_formula_generation_requests r, json_each(r.inputJson, '$.materialSnapshot.boundaries.byAsset') b
     WHERE r.batchVersionId=? AND json_extract(r.inputJson,'$.materialSnapshot.boundaries.structureVersion')=?`)
-    .all(batchVersionId, FORMULA_GENERATION_BOUNDARY_FREEZE_VERSION) as Array<{ fingerprint: string; durationUs: number }>;
+    .all(batchVersionId, FORMULA_GENERATION_BOUNDARY_FREEZE_VERSION) as Array<{
+      assetId: string; fingerprint: string; durationUs: number; version: string; status: string;
+      stale: number; startUs: number | null; endUs: number | null;
+    }>;
   const lengths = new Map<string, number>();
   for (const { fingerprint, durationUs } of rows) {
     if (fingerprint && Number.isSafeInteger(durationUs) && durationUs > 0) {
       lengths.set(fingerprint, alignPictureDurationUs(durationUs));
     }
   }
-  return lengths;
+  return { lengths, byAsset: new Map(rows.map(row => [row.assetId, row])) };
 }
 
 function fingerprintVersion(fingerprint: string): string {
@@ -752,10 +767,11 @@ export function getBatchOutputArrangementView(
   const module4DisplayNames = resolveModule4AssetDisplayNames(db, poolRows.map((row) => row.assetId));
   const collection = getFormulaCollection(db, projectId, batchId);
   const folderAssignments = collection && readFormulaMaterialFolderAssignments(db, collection.id, poolRows.map(row => row.assetId));
-  const pictureLengths = arrangement?.formula ? frozenPictureLengths(db, lineage.batchVersionId) : undefined;
-  // 只有缺口草稿需要补镜：这时才读人工有效片段/自动边界，普通审片页不为此多读素材资料。
-  const shotGaps = arrangementShotGaps(arrangement);
-  const materialUsableRanges = shotGaps.length ? (() => {
+  const pictures = arrangement?.formula ? frozenPictures(db, lineage.batchVersionId) : undefined;
+  // 拖入普通成片直接用本批次冻结的完整帧区间，不随每条成片重复读取整批素材资料。
+  const originalShotGaps = arrangementShotGaps(arrangement);
+  const shotGaps = uncoveredShotGaps(originalShotGaps, clips);
+  const materialUsableRanges = shotGaps.length || (pictures && !pictures.byAsset.size) ? (() => {
     try {
       const view = readFormulaMaterialView(db, projectId, batchId);
       return new Map(view.items.map(item => [item.assetId, item] as const));
@@ -765,11 +781,17 @@ export function getBatchOutputArrangementView(
   })() : new Map();
   const poolAssets = poolRows.map((row): BatchOutputPoolAssetView => {
     const media = asRecord(parseJson(row.mediaJson));
-    const durationUs = poolAssetDurationUs(row, pictureLengths);
+    const durationUs = poolAssetDurationUs(row, pictures?.lengths);
     const mediaDurationSec = finiteNumber(media?.durationSec);
     const encodedAssetId = encodeURIComponent(row.assetId);
     const usageCounts = usageByAsset.get(row.assetId);
-    const usable = materialUsableRanges.get(row.assetId);
+    const frozen = pictures?.byAsset.get(row.assetId);
+    const usable = frozen
+      ? frozen.fingerprint === row.contentFingerprint && frozen.status === 'complete' && !frozen.stale
+        && frozen.startUs !== null && frozen.endUs !== null && frozen.startUs >= 0 && frozen.endUs > frozen.startUs
+        ? { usableInUs: frozen.startUs, usableOutUs: frozen.endUs, usableRangeOrigin: frozen.version === 'manual' ? 'manual' : 'automatic' }
+        : null
+      : materialUsableRanges.get(row.assetId);
     return {
       assetId: row.assetId,
       displayName: nonEmptyString(media?.displayName) ?? module4DisplayNames.get(row.assetId) ?? nonEmptyString(media?.filename) ?? `素材 ${row.assetId.slice(0, 8)}`,
@@ -790,10 +812,17 @@ export function getBatchOutputArrangementView(
       usableInUs: usable?.usableInUs ?? null,
       usableOutUs: usable?.usableOutUs ?? null,
       usableRangeOrigin: usable?.usableRangeOrigin ?? null,
+      ...(frozen && !usable ? { needsManualRange: true } : {}),
     };
   });
 
   const defaultsJson = parseJson(lineage.defaultsJson);
+  // 推荐资料缺失时，保留原本的手动选片和导入入口。
+  let gapSuggestions: Record<string, ShotGapSuggestion> | undefined;
+  if (shotGaps.length && arrangement?.formula) {
+    try { gapSuggestions = suggestShotGapFills(db, projectId, batchId, planId, shotGaps, poolAssets, clips); }
+    catch { gapSuggestions = undefined; }
+  }
   const bgmParams = resolveBatchBgmParamsForArrangement(defaultsJson, asRecord(arrangement?.music) as { trackId?: unknown; gainDb?: unknown; fadeInSec?: unknown; fadeOutSec?: unknown } | undefined);
   const batchMusicDefaults = resolveBatchBgmParams(defaultsJson);
   const currentTrackId = nonEmptyString(asRecord(arrangement?.music)?.trackId);
@@ -855,8 +884,10 @@ export function getBatchOutputArrangementView(
       ...arrangementShotGaps(arrangement).map(gap => gap.timelineEndUs)),
     clips,
     preserveGaps: arrangement?.preserveGaps === true,
-    shotGaps: arrangementShotGaps(arrangement),
-    shotGapCount: arrangementShotGaps(arrangement).length,
+    shotGaps,
+    shotGapCount: shotGaps.length,
+    ...(shotGaps !== originalShotGaps ? { originalShotGaps } : {}),
+    ...(gapSuggestions ? { gapSuggestions } : {}),
     audio: parseAudioEdits(arrangement?.audio),
     audioPlan,
     ...(formulaBasis ? { sourceSpeechByClipId: Object.fromEntries((audioPlan?.clips ?? []).filter(sound => sound.kind === 'source').map(sound => {
@@ -873,6 +904,7 @@ export function getBatchOutputArrangementView(
     narration,
     subtitleCues,
     packaging: parsePackagingConfig(arrangement?.packaging),
+    ...(arrangement?.formula ? { scriptCoverTitle: readScriptCoverTitle(db, planId) } : {}),
     ...(lineage.currentVersionId ? { reviewContext: batchOutputReviewContext(db, lineage.currentVersionId, arrangement) } : {}),
     ...(arrangement?.formula ? { presentationLocks: readFormulaPresentationLocks(arrangement.presentationLocks, readEditRevision(arrangement)) } : {}),
     ...(formulaPreset ? { outputPreset: formulaPreset } : {}),
@@ -1088,6 +1120,7 @@ export function applyBatchOutputClipEdit(
       }
       break;
     case 'restore_automatic_subtitles':
+    case 'accept_shot_coverage':
     case 'reassign_presentation':
       break;
     case 'restore_arrangement':
@@ -1155,13 +1188,28 @@ export function applyBatchOutputClipEdit(
 
     const clipIndex = (id: string): number => clips.findIndex((record) => nonEmptyString(record.clipId) === id);
     const trimDuration = (asset: FrozenPoolAssetRow) => poolAssetDurationUs(asset,
-      arrangement.formula ? frozenPictureLengths(db, lineage.batchVersionId) : undefined);
+      arrangement.formula ? frozenPictures(db, lineage.batchVersionId).lengths : undefined);
     let visualChanged = false;
     let splitChanged = false;
     let deleted = false;
     let metadataChanged = false;
 
-    if (edit.type === 'set_presentation_lock') {
+    const saveRemainingGaps = (remaining: FormulaShotGap[]) => {
+      if (remaining.length) arrangement.shotGaps = remaining;
+      else {
+        delete arrangement.shotGaps;
+        arrangement.blockers = (Array.isArray(arrangement.blockers) ? arrangement.blockers : [])
+          .filter(value => value !== FORMULA_SHOT_GAP_BLOCKER);
+      }
+    };
+    if (edit.type === 'accept_shot_coverage') {
+      if (!arrangement.formula) throw new BatchDomainError('invalid_input', '仅实拍公式成片支持句级补镜');
+      const original = arrangementShotGaps(arrangement);
+      const remaining = uncoveredShotGaps(original, clips.flatMap(clip => clipViewFromRecord(clip) ?? []));
+      if (remaining === original) return unchanged;
+      saveRemainingGaps(remaining);
+      visualChanged = true;
+    } else if (edit.type === 'set_presentation_lock') {
       if (!arrangement.formula) throw new BatchDomainError('invalid_input', '仅实拍公式成片支持分配锁定');
       const locks = readFormulaPresentationLocks(arrangement.presentationLocks, editRevision);
       if (locks[edit.target] === edit.locked) return unchanged;
@@ -1238,6 +1286,7 @@ export function applyBatchOutputClipEdit(
         const normalizedEndUs = normalizedStartUs + sourceLengthUs;
         checkOutPoint(normalizedEndUs);
         if (sameClipRange(clip, normalizedStartUs, normalizedEndUs)) return unchanged;
+        if (edit.formulaSourceId) clip.formulaSourceId = edit.formulaSourceId;
         clip.sourceStartUs = normalizedStartUs;
         clip.sourceEndUs = normalizedEndUs;
         visualChanged = true;
@@ -1400,7 +1449,12 @@ export function applyBatchOutputClipEdit(
       visualChanged = true;
     } else if (edit.type === 'apply_shot_gap') {
       if (!arrangement.formula) throw new BatchDomainError('invalid_input', '仅实拍公式成片支持句级补镜');
-      const gaps = arrangementShotGaps(arrangement);
+      // 只更新这次补镜所属的原缺口，不替剪辑师确认其他句因移动而重叠的画面。
+      const visibleClips = clips.flatMap(clip => clipViewFromRecord(clip) ?? []);
+      const gaps = arrangementShotGaps(arrangement).flatMap(original => {
+        const pieces = uncoveredShotGaps([original], visibleClips);
+        return pieces.some(piece => piece.gapId === edit.gapId) ? pieces : [original];
+      });
       const gap = gaps.find(item => item.gapId === edit.gapId);
       if (!gap) throw new BatchDomainError('conflict', '这处缺口已补齐或成片已变化，请刷新后重试');
       const gapStartUs = frameAlignUs(gap.timelineStartUs);
@@ -1431,12 +1485,7 @@ export function applyBatchOutputClipEdit(
         prevClipId: nonEmptyString(clips.filter(clip => Number(clip.timelineEndUs) <= item.timelineStartUs).at(-1)?.clipId),
         nextClipId: nonEmptyString(clips.find(clip => Number(clip.timelineStartUs) >= item.timelineEndUs)?.clipId),
       }));
-      if (remaining.length) arrangement.shotGaps = remaining;
-      else {
-        delete arrangement.shotGaps;
-        arrangement.blockers = (Array.isArray(arrangement.blockers) ? arrangement.blockers as unknown[] : [])
-          .filter(value => value !== FORMULA_SHOT_GAP_BLOCKER);
-      }
+      saveRemainingGaps(remaining);
       visualChanged = true;
     } else if (edit.type === 'split') {
       const index = clipIndex(edit.clipId);
@@ -1730,7 +1779,10 @@ export function applyBatchOutputClipEdit(
       }
 
       // -- 片段列表:逐条按冻结池/项目素材校验,时间轴必须有序且不重叠 --
-      if (!Array.isArray(snapshot.clips) || snapshot.clips.length === 0) {
+      // 全部句子都缺画面的草稿允许撤销第一段，恢复后仍由缺口阻止确认和导出。
+      const nextShotGaps = snapshot.shotGaps === undefined ? null : readFormulaShotGaps(snapshot.shotGaps);
+      const gapOnlyDraft = arrangement.formula && nextShotGaps?.some(gap => gap.timelineEndUs > gap.timelineStartUs);
+      if (!Array.isArray(snapshot.clips) || (!snapshot.clips.length && !gapOnlyDraft)) {
         throw new BatchDomainError('invalid_input', '恢复快照缺少有效片段列表');
       }
       const restoredClips: Array<Record<string, unknown>> = [];
@@ -1887,7 +1939,6 @@ export function applyBatchOutputClipEdit(
       else nextNarration.gainDb = nextNarrationGainDb;
       const nextPreserveGaps = snapshot.preserveGaps === true;
       // 撤销一次补镜：把快照里的缺口快照一起恢复；旧客户端没带这个字段时保持现状。
-      const nextShotGaps = snapshot.shotGaps === undefined ? null : readFormulaShotGaps(snapshot.shotGaps);
       const shotGapsKey = (gaps: FormulaShotGap[] | null) => JSON.stringify((gaps ?? []).map(gap =>
         [gap.gapId, gap.lineIndex, gap.timelineStartUs, gap.timelineEndUs]));
 

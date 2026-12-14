@@ -257,7 +257,10 @@ function BatchReviewPoolDock({
                   )}
 
                   <span className="absolute top-1.5 left-1.5 rounded bg-black/60 px-1.5 py-0.5 text-[9px] font-medium text-white">
-                    {asset.durationSec != null ? `${asset.durationSec.toFixed(1)}s` : '未知'}
+                    {asset.needsManualRange ? '待设有效片段'
+                      : asset.usableInUs != null && asset.usableOutUs != null
+                        ? `有效 ${((asset.usableOutUs - asset.usableInUs) / 1e6).toFixed(1)}s`
+                        : asset.durationSec != null ? `${asset.durationSec.toFixed(1)}s` : '未知'}
                   </span>
                 </div>
 

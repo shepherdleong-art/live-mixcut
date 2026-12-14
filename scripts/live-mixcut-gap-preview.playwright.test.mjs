@@ -1,4 +1,4 @@
-// 工单 07 页面验收：真实生产构建里造一条缺口草稿，从进度「去补镜」进检查成片，
+// 工单 07 页面验收：真实生产构建里造一条缺口草稿，从制作进度直接进入检查成片，
 // 跨过占位继续播放、看到台词，批量确认只包含同批就绪的那一条。
 // 只替换上游模型服务；SQLite、调度、媒体和前端都是真实产物。
 import assert from 'node:assert/strict';
@@ -17,8 +17,8 @@ try {
   // 夹具只让含这串字的句子拿不到候选；默认关闭，不影响其他用例。
   fixture.controls.gapLineMatch = '缺口演示';
   const c = await fixture.prepareMixed({ productCode: 'GAP07', audioMode: 'narration', aiScripts: true, scriptRows: [
-    [71, '本地验收', 1, 4, 'G1', '缺口演示这句话没有画面'],
     [72, '本地验收', 2, 6, 'VO1 G1', '坐得稳。\n轻松擦洗。'],
+    [73, '本地验收', 2, 6, 'VO1 G1', '开场展示。\n缺口演示这句话没有画面'],
   ], copyCounts: [1, 1] });
   const workspace = () => fixture.request(`${c.base}/workspace${c.q}`);
   browser = await chromium.launch({ headless: true, executablePath: packagedChromium,
@@ -71,25 +71,29 @@ try {
   assert.equal(gap.text, '缺口演示这句话没有画面');
   report.checks.push('进度把缺口条计入待补、就绪 1 条，草稿带 shotGaps');
 
-  // 从进度明细点「去补镜」，直达检查成片的目标脚本和缺口句。
+  // 从进度明细直达第二条成片的第二句。
   const details = page.getByTestId('generation-progress-details');
   await details.locator('summary').click();
   await expect(page.getByTestId('generation-progress-counts')).toContainText('待补 1 条');
   // 等页面自己的 workspace 也读到草稿版本（此时该行从「选片」变成「待补镜」），再点入口。
   await expect(page.getByTestId(`progress-item-${gapPlanId}`)).toHaveAttribute('data-phase', '待补镜', { timeout: 60_000 });
   const handle = page.getByTestId(`handle-item-${gapPlanId}`);
-  await expect(handle).toContainText('去补镜');
+  await expect(handle).toContainText('在检查成片中修改');
   await handle.click();
   await expect(page.getByTestId('batch-unified-review-screen')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('shot-gap-summary')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('shot-gap-summary')).toContainText('待补镜');
-  await expect(page.getByTestId('shot-gap-summary')).toContainText('第 1 句');
+  await expect(page.getByTestId('shot-gap-summary')).toContainText('第 2 句');
+  assert.equal(state.view.cards.find(card => card.planId === gapPlanId).seq, 2);
+  assert.ok(gap.timelineStartUs > 0);
+  await expect(page.getByRole('dialog', { name: '处理制作问题' })).toHaveCount(0);
+  await expect(page.getByTestId(`shot-gap-${gapPlanId}`)).toHaveAttribute('data-selected-gap', 'true');
   // 缺口区间显示台词和占位状态，不是首镜缩略图或纯黑场。
   await expect(page.getByTestId('preview-shot-gap')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('preview-shot-gap')).toContainText('缺口演示这句话没有画面');
   await expect(page.getByTestId('preview-shot-gap')).toContainText('待补镜');
   await expect(page.getByTestId('preview-shot-gap')).toContainText('配音');
-  report.checks.push('去补镜直达缺口句，预览显示台词/句序/声音状态');
+  report.checks.push('检查成片直达第二条的第二句，预览显示台词/句序/声音状态');
 
   // 播放头在缺口区间里继续走：声音照常，画面停在占位卡；走到缺口终点后占位退出。
   const playButton = page.getByRole('button', { name: '播放', exact: true });
@@ -101,7 +105,7 @@ try {
     try {
       await poll(async () => {
         const value = Number(await position.inputValue());
-        return value > 1.4 && value < gapEndSec + 0.79 ? value : null;
+        return value > gap.timelineStartUs / 1e6 + 1.4 && value < gapEndSec + 0.79 ? value : null;
       }, '播放头在缺口区间内继续前进', 12_000);
       advanced = true;
     } catch {
@@ -133,7 +137,7 @@ try {
   await page.getByTestId('script-tab-settings').click();
   await expect(page.getByTestId('generation-progress')).toBeVisible({ timeout: 30_000 });
   await page.getByTestId('generation-progress-details').locator('summary').click();
-  await expect(page.getByTestId(`handle-item-${gapPlanId}`)).toContainText('去补镜');
+  await expect(page.getByTestId(`handle-item-${gapPlanId}`)).toContainText('在检查成片中修改');
   report.checks.push('刷新后重新读回同一份缺口草稿与入口');
 
   assert.deepEqual(errors, [], `页面不能有未捕获错误：${errors.join(' / ')}`);

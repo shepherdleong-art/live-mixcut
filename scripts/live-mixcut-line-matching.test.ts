@@ -15,6 +15,7 @@ import Database from 'better-sqlite3';
 import ExcelJS from 'exceljs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'formula-line-matching-'));
+process.env.LIVE_MIXCUT_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
 
@@ -31,7 +32,7 @@ const { saveFormulaMaterialAnalysis } = await import('../lib/live-mixcut/formula
 const { VIDEO_BOUNDARY_ANALYSIS_METHOD } = await import('../lib/media-core/adapters/video-analysis.ts');
 const { runFfmpeg } = await import('../lib/ffmpeg.ts');
 const { readFormulaLineMatch } = await import('../lib/live-mixcut/formula/line-match-store.ts');
-const { evaluateFormulaLineCandidate, resolveFormulaLineMatches,
+const { evaluateFormulaLineCandidate, evaluateFormulaLines, resolveFormulaLineMatches,
   formulaScriptMatchLines } = await import('../lib/live-mixcut/formula/line-matching.ts');
 const { selectFormulaOutputV2 } = await import('../lib/live-mixcut/formula/selection-v2.ts');
 const { verifyFormulaCandidate } = await import('../lib/live-mixcut/formula/candidate-media.ts');
@@ -412,6 +413,20 @@ try {
   };
   const need = { subject: null, detail: '皮面纹理', action: null };
   const plain = { voiceMode: 'mixed' as const, needsAction: false, actionClaim: false };
+  const continuous = { ...baseMaterial, actionKind: 'continuous' as const,
+    action: { seen: true, startUs: 300_000, endUs: 3_000_000, doneUs: null } };
+  const line = { lineIndex: 0, text: '床头的木纹很清楚', paragraph: 'selling_point' };
+  const evaluated = evaluateFormulaLines([line], [{ ...line, need,
+    candidates: [{ ...need, code: 'M24', score: 9, moment: '镜头横移展示木纹' }] }],
+    [continuous], { platform: '抖音', voiceMode: 'mixed', fixed: new Map() })[0]!;
+  assert.equal(evaluated.needsAction, false, '持续运镜的画面描述不是文案要求的动作');
+  assert.equal(evaluated.candidates[0]?.eligible, true);
+  const required = { ...plain, needsAction: true, actionClaim: true };
+  const posture = { ...need, action: '斜靠床头看杂志' };
+  const observed = evaluateFormulaLineCandidate(continuous, posture, '抖音', required);
+  assert.deepEqual([observed.takeInUs, observed.takeOutUs], [300_000, 2_000_000]);
+  assert.equal(evaluateFormulaLineCandidate({ ...continuous, usableInUs: 1_600_000 }, posture, '抖音', required).eligible, false);
+  assert.equal(evaluateFormulaLineCandidate(continuous, { ...need, action: '翻过床架背面看' }, '抖音', required).eligible, false);
   assert.deepEqual(evaluateFormulaLineCandidate(baseMaterial, need, '抖音', plain).eligible, true);
   assert.match(String(evaluateFormulaLineCandidate({ ...baseMaterial, platforms: ['小红书'] }, need, '抖音', plain).reason), /平台/);
   assert.match(String(evaluateFormulaLineCandidate({ ...baseMaterial, disabled: true }, need, '抖音', plain).reason), /废片/);
@@ -473,6 +488,19 @@ try {
   assert.equal(ordered[2]!.code, 'A3');
   // 第四句只有 2 分的候选：低于合格线，留缺口。
   assert.equal(ordered[3]!.status, 'no_candidate');
+  const varied = resolveFormulaLineMatches({
+    lines: [
+      pureLine(0, '展示板材', [evaluateCandidate('C1', 10, 'other'), evaluateCandidate('C2', 9, 'other')]),
+      pureLine(1, '展示材质', [evaluateCandidate('C1', 10, 'other'), evaluateCandidate('C3', 9, 'other')]),
+      pureLine(2, '展示床面', [evaluateCandidate('C4', 9, 'wide'), evaluateCandidate('C5', 8, 'wide')]),
+      pureLine(3, '看清木纹', [evaluateCandidate('C4', 10, 'other'), evaluateCandidate('C5', 8, 'other')]),
+      pureLine(4, '继续展示', [evaluateCandidate('C4', 10, 'other'), evaluateCandidate('C6', 2, 'wide')]),
+    ],
+    copyIndex: 1, scriptNumber: '3', platform: null, usage: new Map(),
+    manual: { fixed: new Map(), primary: new Map() },
+  });
+  assert.deepEqual(varied.map(item => item.code), ['C1', 'C3', 'C5', 'C4', 'C4'],
+    '本片选不同的合格镜头，把更匹配的镜头留给后句，不为避重选不合格候选');
 
   // 九、解析：不得编造编号；结构错误按重试处理。
   const strayCode = createModel(body => candidatesFor(body, [
@@ -521,5 +549,6 @@ try {
   console.log('逐句配镜：先候选后公式、缺口、停用、人工失效、匹配未完成重试与复用通过');
 } finally {
   db.close();
+  (await import('../lib/db.ts')).closeDb();
   fs.rmSync(root, { recursive: true, force: true });
 }

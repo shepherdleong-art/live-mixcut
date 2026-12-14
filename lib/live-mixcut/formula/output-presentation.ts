@@ -48,7 +48,7 @@ function shortenCoverPrimary(text: string): string {
 }
 
 /** 实拍混剪不关联项目：包装标题用任务里填的产品名；AI 脚本批次额外读卖点库与脚本标题。 */
-export function captureFormulaPresentationProject(db: Database.Database, projectId: string, batchId?: string): {
+export function captureFormulaPresentationProject(db: Database.Database, projectId: string, batchId?: string, scriptsSessionId?: string): {
   productName?: string; sellingPoints?: string[]; packagingTitle?: string; packagingSubtitle?: string;
   scriptTitles?: Record<string, string>; coverTitles?: Record<string, { primary: string; secondary: string }>;
 } {
@@ -57,27 +57,29 @@ export function captureFormulaPresentationProject(db: Database.Database, project
   try {
     const library = db.prepare(`SELECT id FROM live_mixcut_viral_selling_point_libraries
       WHERE projectId=? AND status='ready' ORDER BY revision DESC LIMIT 1`).get(projectId) as { id: string } | undefined;
-    if (!library) return base;
-    const points = db.prepare(`SELECT title FROM live_mixcut_viral_selling_points
-      WHERE libraryId=? AND checked=1 ORDER BY ordinal`).all(library.id) as Array<{ title: string }>;
+    const points = library ? db.prepare(`SELECT title FROM live_mixcut_viral_selling_points
+      WHERE libraryId=? AND checked=1 ORDER BY ordinal`).all(library.id) as Array<{ title: string }> : [];
     const sellingPoints = points.map(point => shortPoint(point.title)).filter(Boolean);
-    if (!sellingPoints.length) return base;
     const leather = points.map(point => point.title).find(title => title.includes('牛皮'));
     const packagingTitle = leather ? shortPoint(leather) : sellingPoints[0];
-    const packagingSubtitle = leather ? shortPoint(leather) : sellingPoints[0];
-    const scripts = batchId
-      ? db.prepare(`SELECT copyIndex,title,coverTitleJson FROM live_mixcut_viral_scripts
-          WHERE batchId=? AND status='ready' AND deleted=0`).all(batchId) as Array<{ copyIndex: number; title: string; coverTitleJson: string | null }>
+    const packagingSubtitle = sellingPoints.find(point => point !== packagingTitle);
+    // 沿用 confirmViralScripts 的成片顺序。只读取本次确认的脚本，不混入历史写作批次。
+    const scripts = batchId && scriptsSessionId
+      ? db.prepare(`SELECT s.title,s.coverTitleJson FROM live_mixcut_viral_scripts s
+          JOIN live_mixcut_viral_confirmations c ON c.runId=s.runId AND c.batchId=s.batchId
+          WHERE s.batchId=? AND s.projectId=? AND c.scriptsSessionId=? AND s.status='ready' AND s.deleted=0
+          AND json_type(s.arrangementJson,'$.film')='object' ORDER BY s.copyIndex,s.ordinal`)
+        .all(batchId, projectId, scriptsSessionId) as Array<{ title: string; coverTitleJson: string | null }>
       : [];
-    const scriptTitles = Object.fromEntries(scripts.filter(script => script.title?.trim()).map(script => [String(script.copyIndex), script.title.trim()]));
-    const coverTitles = Object.fromEntries(scripts.map(script => {
+    const scriptTitles = Object.fromEntries(scripts.map((script, index) => [String(index + 1), script.title?.trim() || '']));
+    const coverTitles = Object.fromEntries(scripts.map((script, index) => {
       let parsed: { primary?: unknown; secondary?: unknown } | null = null;
       try { parsed = script.coverTitleJson ? JSON.parse(script.coverTitleJson) as { primary?: unknown; secondary?: unknown } : null; } catch { parsed = null; }
       const primary = typeof parsed?.primary === 'string' && parsed.primary.trim()
         ? [...parsed.primary.trim()].slice(0, 20).join('') : shortenCoverPrimary(script.title?.trim() || '');
       const secondary = typeof parsed?.secondary === 'string' && parsed.secondary.trim()
         ? [...parsed.secondary.trim()].slice(0, 16).join('') : '';
-      return [String(script.copyIndex), { primary, secondary }];
+      return [String(index + 1), { primary, secondary }];
     }));
     return { ...base, sellingPoints, packagingTitle, packagingSubtitle, scriptTitles, coverTitles };
   } catch {
@@ -193,11 +195,23 @@ export function reassignFormulaPresentation(db: Database.Database, projectId: st
   return true;
 }
 
+/** 旧成片也能在精调封面时取回本条脚本的标题。只读冻结记录，不改已保存的包装。 */
+export function readScriptCoverTitle(db: Database.Database, planId: string) {
+  const row = db.prepare(`SELECT json_extract(r.inputJson, '$.presentationProject.coverTitles') AS titles, o.scriptNumber
+    FROM live_mixcut_formula_generation_outputs o JOIN live_mixcut_formula_generation_requests r ON r.id=o.requestId
+    WHERE o.planId=?`).get(planId) as { titles: string | null; scriptNumber: string } | undefined;
+  if (!row?.titles) return undefined;
+  const title = JSON.parse(row.titles)?.[row.scriptNumber];
+  if (typeof title?.primary !== 'string' || !title.primary.trim() || typeof title.secondary !== 'string') return undefined;
+  return { primary: title.primary.trim(), secondary: title.secondary.trim() === title.primary.trim() ? '' : title.secondary.trim() };
+}
+
 /** Materialize once, after real audio placement. Reads only the frozen request and this output's timeline. */
 export function initialFormulaPresentation(request: FormulaGenerationRequest, planId: string, timelineStageId: string,
   timeline: Extract<FormulaTimelineResult, { status: 'planned' }>) {
   const production = parseFormulaProductionSettings(request.input.settings.settings.production);
-  if (!request.outputs.some(output => output.planId === planId)) throw new BatchDomainError('conflict', '包装成片不属于这次制作请求');
+  const output = request.outputs.find(output => output.planId === planId);
+  if (!output) throw new BatchDomainError('conflict', '包装成片不属于这次制作请求');
   const templateId = production.packaging.mode === 'none' ? null : choose(request, planId, 'packaging', production.packaging.templateIds);
   const presetId = production.cover.mode === 'default' ? null : choose(request, planId, 'cover', production.cover.presetIds);
   const preset = presetId ? request.input.productionResources.covers.find(item => item.id === presetId) : null;
@@ -206,11 +220,10 @@ export function initialFormulaPresentation(request: FormulaGenerationRequest, pl
   if (preset && !style) throw new BatchDomainError('conflict', '已冻结的封面预设不支持当前画幅');
   const words = timeline.words.map(({ text, startUs, endUs }) => ({ text, startUs, endUs }));
   const project = request.input.presentationProject ?? {};
-  const output = request.outputs.find(output => output.planId === planId);
-  // scriptKey 形如「1:7」，后半段才是 AI 脚本的份次；output.copyIndex 是公式份次，不能拿来对标题。
-  const viralCopyIndex = output?.scriptKey.includes(':') ? Number(output.scriptKey.split(':').at(-1)) : output?.copyIndex;
-  const scriptTitle = viralCopyIndex ? project.scriptTitles?.[String(viralCopyIndex)] : undefined;
-  const templateCover = viralCopyIndex ? project.coverTitles?.[String(viralCopyIndex)] : undefined;
+  // scriptKey 是工作表和行号（包含表头）；脚本序号才与确认时冻结的文案对应。
+  const scriptNumber = output.scriptNumber;
+  const scriptTitle = project.scriptTitles?.[scriptNumber];
+  const templateCover = project.coverTitles?.[scriptNumber];
   const points = project.sellingPoints ?? [];
   const benefits = points.filter(point => !/标准|起草|国标|认可|质检|认证/u.test(point));
   const pickPoint = (pattern: RegExp) => benefits.find(point => pattern.test(point));
@@ -220,13 +233,17 @@ export function initialFormulaPresentation(request: FormulaGenerationRequest, pl
   const secondaryCandidate = templateCover?.secondary && !/标准|起草|国标|认可|质检|认证/u.test(templateCover.secondary)
     ? templateCover.secondary : benefitSubtitle ?? project.packagingSubtitle;
   const coverPrimary = templateCover?.primary || scriptTitle || project.packagingTitle;
-  const coverTitle = coverPrimary && secondaryCandidate
-    ? { primary: coverPrimary, secondary: secondaryCandidate }
-    : undefined;
+  const normalized = (value?: string) => value?.normalize('NFKC').replace(/[\p{P}\s]/gu, '').toLowerCase();
+  const secondary = [secondaryCandidate, ...benefits].find(value => value && normalized(value) !== normalized(coverPrimary));
+  const coverTitle = coverPrimary ? { primary: coverPrimary, secondary: secondary ?? '' } : undefined;
   // 封面上不放资质/标准类卖点；用户要的是产品利益点，不是「行业标准起草单位」。
   const coverPoints = benefits.length >= 3 ? benefits : points;
-  const packagingProject = { ...project, sellingPoints: coverPoints };
+  const headings = new Set([normalized(coverTitle?.primary), normalized(coverTitle?.secondary)]);
+  const packagingProject = { ...project, sellingPoints: coverPoints.filter(point => !headings.has(normalized(point))) };
   const vars = buildPackagingVars({ project: packagingProject, coverTitle, subtitleCues: words.map(word => ({ ...word, textSource: 'script' })) });
+  for (const key of ['point1', 'point2', 'point3'] as const) {
+    if (headings.has(normalized(vars[key]))) vars[key] = '';
+  }
   const cues = buildLocalPointCues({ narrationText: words.map(word => word.text).join('，'), words, subtitleCues: words,
     sellingPoints: coverPoints, totalSec: (timeline.duration.bodyDurationUs + FINAL_EDIT_INTRO_DURATION_US) / 1e6,
     coverSec: FINAL_EDIT_INTRO_DURATION_US / 1e6, narrationPlaybackRate: 1 });

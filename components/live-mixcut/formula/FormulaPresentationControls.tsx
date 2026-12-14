@@ -36,10 +36,10 @@ export function FormulaPresentationBatchAction({ views, loading, onEdit }: { vie
   const [message, setMessage] = useState('');
   const eligible = views.filter(view => view.editable && view.outputVersionId && view.presentationLocks
     && (!view.presentationLocks.packaging || !view.presentationLocks.cover));
-  return <div className="text-xs text-ink-secondary">
+  return <div className="flex items-center gap-2 text-xs text-ink-secondary">
     <button type="button" disabled={loading || saving || !eligible.length}
       className="rounded-lg border border-hairline bg-surface px-3 py-1.5 text-ink disabled:opacity-50"
-      title="处理本批已生成成片，按本次制作保存的候选重新分配。锁定部分跳过，效果改变后需重新确认。"
+      title="仅重新分配未锁定的包装和封面，文字、封面帧与花字时间保留。效果改变后需重新确认。"
       onClick={async () => {
         if (pending.current || loading) return;
         pending.current = true; setSaving(true); setMessage('');
@@ -53,7 +53,6 @@ export function FormulaPresentationBatchAction({ views, loading, onEdit }: { vie
           setMessage(`已处理 ${succeeded} 条，锁定部分已跳过。${failed ? `${failed} 条未完成，请重新读取后重试。` : '效果有变化的成片需重新确认。'}`);
         } finally { pending.current = false; setSaving(false); }
       }}>{loading ? '正在读取本批成片…' : saving ? '重新分配中…' : `本批重新分配未锁定项（${eligible.length} 条）`}</button>
-    <p className="mt-1">只分配包装和封面；文字、封面帧与花字时间保留。</p>
     {message && <p role="status" className="mt-1 max-w-sm">{message}</p>}
   </div>;
 }

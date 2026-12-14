@@ -87,6 +87,9 @@ try {
   // 只会是空白页。下面同时证明页签没被轮询切走、明细默认收起。
   await expect(page.getByTestId('script-tab-settings')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('generation-progress')).toBeVisible();
+  await expect(page.getByTestId('generation-progress')).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('button', { name: '生成', exact: true })).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: path.join(fixture.evidence, 'progress-bottom.png') });
   await expect(page.getByTestId('generation-progress-counts')).toContainText('配镜');
   await expect(page.getByTestId('generation-progress-counts')).toContainText('制作');
   await expect(page.getByTestId('generation-progress-counts')).toContainText('待补');
@@ -137,7 +140,7 @@ try {
       const toolbar = document.querySelector('body > header').getBoundingClientRect();
       const nav = document.querySelector('nav[aria-label="实拍混剪步骤"]').getBoundingClientRect();
       const review = document.querySelector('[data-testid="batch-unified-review-screen"]').getBoundingClientRect();
-      return { overlap: toolbar.bottom > nav.top || nav.bottom > review.top,
+      return { overlap: toolbar.bottom > nav.top || nav.bottom > review.top || review.top > 65,
         overflow: review.bottom > innerHeight + 1 || scrollY > 1 };
     })).toEqual({ overlap: false, overflow: false });
   }

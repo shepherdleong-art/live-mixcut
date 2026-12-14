@@ -13,7 +13,7 @@ import type { CoverFraming, TextStyle } from '@/lib/media-core/cover-types';
 import { scheduleRenderAfterCoverChange } from '@/lib/live-mixcut/phase-e';
 import { resolveCoverContractHash } from '@/lib/live-mixcut/cover-contract';
 import { ensureBatchSchedulerStarted } from '@/lib/live-mixcut/bootstrap';
-import { applyFormulaManualClipEdit, type FormulaManualClipEdit } from '@/lib/live-mixcut/formula/manual-clip-edit';
+import { applyFormulaManualClipEdit, applyFormulaManualTrim, type FormulaManualClipEdit } from '@/lib/live-mixcut/formula/manual-clip-edit';
 import { BatchDomainError } from '@/lib/live-mixcut/errors';
 import { ensureBgmTrackLoudness } from '@/lib/media-core/bgm-loudness';
 import {
@@ -56,6 +56,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       expectedOutputVersionId?: unknown;
       requestKey?: unknown;
       formulaMedia?: unknown;
+      reverifyManualRange?: unknown;
       clipId?: unknown;
       gapId?: unknown;
       sourceStartUs?: unknown;
@@ -378,6 +379,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
         return NextResponse.json({ error: 'invalid_clip_edit', message: '字幕删除需要 cueId' }, { status: 400, headers: BATCH_NO_STORE_HEADERS });
       }
       edit = { type: 'delete_subtitle_cue', cueId };
+    } else if (body.type === 'accept_shot_coverage') {
+      edit = { type: 'accept_shot_coverage' };
     } else if (body.type === 'restore_automatic_subtitles') {
       edit = { type: 'restore_automatic_subtitles' };
     } else if (body.type === 'restore_arrangement') {
@@ -431,7 +434,9 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     const result = body.formulaMedia !== undefined
       ? await applyFormulaManualClipEdit(db, projectId, id, planId, { ...edit, requestKey: body.requestKey,
         media: body.formulaMedia } as FormulaManualClipEdit, request.signal)
-      : applyBatchOutputClipEdit(db, projectId, id, planId, edit);
+      : edit.type === 'trim' && body.reverifyManualRange === true
+        ? await applyFormulaManualTrim(db, projectId, id, planId, edit, request.signal)
+        : applyBatchOutputClipEdit(db, projectId, id, planId, edit);
     let coverContractAfter: string | null = null;
     if (outputVersionId && result.visualChanged) {
       try {

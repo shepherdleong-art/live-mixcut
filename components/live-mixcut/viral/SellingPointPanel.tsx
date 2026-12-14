@@ -18,9 +18,58 @@ type ComparisonView = ViralComparisonsView & { state?: string };
 const LIMIT_LABELS: Record<string, string> = {
   footnote: '脚注', model: '适用款式', spec: '适用规格', source: '数据来源', other: '其他',
 };
-const PHASE_LABELS: Record<string, string> = {
-  tiling: '切片', extract: '读取详情页', dedupe: '去重', verify: '证据核验', organize: '整理卖点', save: '保存版本', done: '完成',
+const PHASE_LABELS: Record<ViralExtractRunView['phase'], string> = {
+  '': '正在准备提取', tiling: '正在切分详情页', extract: '正在读取详情页', dedupe: '正在合并重复卖点',
+  verify: '正在核验证据', organize: '正在整理卖点', save: '正在保存卖点库', done: '卖点已保存',
 };
+
+function ExtractionProgress({ run }: { run: ViralExtractRunView }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const seconds = Math.max(0, Math.floor((now - Date.parse(run.startedAt)) / 1000));
+  const { pages, tiles, verification, organization, reusedPages, reusedBatches } = run.progress;
+  const stages = [
+    { name: '读取详情页', count: tiles, unit: '片', active: ['tiling', 'extract', 'dedupe'].includes(run.phase) },
+    { name: '证据核验', count: verification, unit: '条', active: run.phase === 'verify' },
+    { name: '整理卖点', count: organization, unit: '组', active: run.phase === 'organize' },
+  ];
+  return <div role="group" aria-label="卖点提取进度" className="space-y-3">
+    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-ink-secondary tabular-nums">
+      <span className="text-sm font-medium text-ink">{PHASE_LABELS[run.phase]}</span>
+      <span>已用 {Math.floor(seconds / 60)} 分 {seconds % 60} 秒</span>
+      <span>模型调用 {run.callCount} 次</span>
+      {Boolean(organization?.retries) && <span>整理重试 {organization?.retries} 次</span>}
+    </div>
+    <div className="grid grid-cols-3 gap-3">
+      {stages.map(({ name, count, unit, active }) => {
+        const label = count?.total ? `${count.completed}/${count.total} ${unit}`
+          : count && unit === '条' ? '无需核验' : active ? '处理中' : '待处理';
+        const fraction = count?.total ? Math.min(1, count.completed / count.total) : count ? 1 : 0;
+        return <div key={name} className="min-w-0">
+          <div className="mb-1.5 flex flex-wrap justify-between gap-x-1 text-xs tabular-nums">
+            <span className={active ? 'font-medium text-accent' : 'text-ink-secondary'}>{name}</span>
+            <span className="text-ink-secondary">{label}</span>
+          </div>
+          <div role="progressbar" aria-label={name} aria-valuetext={label} aria-valuemin={0}
+            aria-valuemax={count?.total || 1} aria-valuenow={count?.total ? count.completed : fraction}
+            className="h-1.5 overflow-hidden rounded bg-surface-subtle">
+            <span className="block h-full rounded bg-accent transition-[width]" style={{ width: `${fraction * 100}%` }} />
+          </div>
+        </div>;
+      })}
+    </div>
+    <p className="text-xs text-ink-secondary">
+      已读取 {pages.completed}/{pages.total} 页
+      {reusedPages ? ` · 复用已完成的 ${reusedPages} 页` : ''}
+      {reusedBatches ? ` · 复用已完成 ${reusedBatches} 个切片批次` : ''}
+      {run.counts.usablePoints ? ` · 共 ${run.counts.usablePoints} 条候选事实` : ''}
+      {run.phase === 'organize' && ' · 全部组通过校验后保存卖点'}
+    </p>
+  </div>;
+}
 
 async function read<T>(response: Response): Promise<T> {
   const body = await response.json();
@@ -196,6 +245,9 @@ export default function SellingPointPanel({ projectId, batchId, materialRevision
         if (controller.signal.aborted) return;
         if (progress.run?.state === 'running') {
           setView(current => current ? { ...current, run: progress.run } : current);
+        } else if (extracting && progress.run?.state === 'completed') {
+          // 卖点已发布时 POST 可能还在等自动对照。忽略点击后首次轮询读到的旧版本。
+          setView(current => current && progress.revision > current.revision ? { ...current, run: progress.run } : current);
         } else if (running && !extracting && progress.run) {
           await load(undefined, controller.signal);
           return;
@@ -282,7 +334,9 @@ export default function SellingPointPanel({ projectId, batchId, materialRevision
   const viewingLatest = !view?.library || view.library.revision === latestRevision;
   const points = view?.points ?? [];
   const notes = view?.run?.errors ?? [];
-  const progress = view?.run?.progress;
+  const comparingAfterExtraction = extracting && view?.run?.state === 'completed' && view.run.libraryId !== view.library?.id;
+  const extractionStatus = comparingAfterExtraction ? '卖点已保存，正在对照素材和口播…'
+    : running && view?.run ? PHASE_LABELS[view.run.phase] : '正在准备提取…';
   const currentLibrary = view?.library ?? null;
   const extractedSource = currentLibrary?.report?.sourceFingerprint;
   const pagesChanged = Boolean(sourceFingerprint && extractedSource && extractedSource !== sourceFingerprint);
@@ -336,18 +390,13 @@ export default function SellingPointPanel({ projectId, batchId, materialRevision
       </label> : null}
     </div>
     {error && <p role="alert" className="text-sm text-fail">{error}</p>}
-    {view?.run && running && <div className="space-y-2">
-      <p className="text-sm text-ink-secondary">
-        正在提取{view.run.phase && view.run.phase !== 'done' ? ` · ${PHASE_LABELS[view.run.phase] ?? view.run.phase}` : ''}
-        {progress ? ` · 页 ${progress.pages.completed}/${progress.pages.total} · 切片 ${progress.tiles.completed}/${progress.tiles.total}` : ''}
-        {view.run.callCount ? ` · 模型调用 ${view.run.callCount} 次` : ''}
-        {progress?.reusedPages ? ` · 复用已完成的 ${progress.reusedPages} 页` : ''}
-        {progress?.reusedBatches ? ` · 复用已完成 ${progress.reusedBatches} 个切片批次` : ''}
-      </p>
-      {progress && progress.pages.total > 0 && <div className="h-1.5 overflow-hidden rounded bg-surface-subtle">
-        <span className="block h-full bg-accent" style={{ width: `${Math.min(100, Math.round(progress.pages.completed / progress.pages.total * 100))}%` }} />
-      </div>}
+    {failure && !extracting && !running && <div role="alert" className="rounded-lg border border-warn/40 bg-warn/5 p-3 text-sm text-ink">
+      <p className="font-semibold">卖点提取未完成{currentLibrary && viewingLatest ? `，仍可使用第 ${currentLibrary.revision} 版的 ${points.length} 条卖点` : ''}</p>
+      <p className="mt-1 break-words">{failure}</p>
     </div>}
+    {view?.run?.state === 'cancelled' && !extracting && <p role="status" className="text-sm text-warn">已停止提取，已完成的切片批次保留。</p>}
+    {view?.run && running && <ExtractionProgress key={view.run.id} run={view.run} />}
+    {extracting && !running && <p className="text-sm text-ink-secondary">{extractionStatus}</p>}
     {view?.library && !viewingLatest && <p className="text-xs text-warn">正在查看第 {view.library.revision} 版（历史版本）。勾选只改这一版；写脚本用最新版。</p>}
     {points.length > 0 && <div className="flex flex-wrap gap-x-4 gap-y-1 rounded-lg bg-surface-subtle px-3 py-2 text-xs text-ink-secondary" aria-label="卖点汇总">
       <span><b className="font-semibold text-ink">{points.length}</b> 条卖点</span>
@@ -435,7 +484,7 @@ export default function SellingPointPanel({ projectId, batchId, materialRevision
       })}
     </ul> : view?.library
       ? <p className="text-sm text-ink-secondary">这个版本没有可显示的卖点。</p>
-      : <p className="text-sm text-ink-secondary">{running || extracting ? '正在读取详情页，提取完成后会自动显示卖点。' : '导入详情页并提取后，卖点会显示在这里。'}</p>}
+      : !running && !extracting && <p className="text-sm text-ink-secondary">导入详情页并提取后，卖点会显示在这里。</p>}
     {(currentLibrary || notes.length > 0) && <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-secondary">
       {currentLibrary && <span>第 {currentLibrary.revision} 版{currentLibrary.model ? `用 ${currentLibrary.model.name} 提取` : ''}</span>}
       {/* 外层壳会把按钮文字颜色重置成 inherit，颜色放在里面的文字上。 */}
@@ -479,7 +528,7 @@ export default function SellingPointPanel({ projectId, batchId, materialRevision
       {view?.images.length ? <div className="flex flex-wrap items-center gap-2 text-xs text-ink-secondary">
         <span>{view.images.length} 张详情页</span>
         {running || extracting
-          ? <span role="status">正在提取卖点{progress ? ` · 页 ${progress.pages.completed}/${progress.pages.total}` : '…'}</span>
+          ? <span role="status">{extractionStatus}</span>
           : <span data-testid="viral-extract-estimate">{estimateViralSellingPointExtraction(view.images).text}</span>}
         {!aiModelId && <span className="text-warn">先在页面最上面选「AI 模型」。</span>}
         {!viewingLatest && <span>请先在卖点清单切回当前版本，再重新提取。</span>}
@@ -489,11 +538,6 @@ export default function SellingPointPanel({ projectId, batchId, materialRevision
       </div> : null}
     </DetailPageSection>
     <div ref={resultSection} tabIndex={-1} role="region" aria-label="卖点与脚本" className="scroll-mt-3 space-y-2 focus:outline-none">
-      {failure && !extracting && !running && <div role="alert" className="rounded-lg border border-warn/40 bg-warn/5 p-3 text-sm text-ink">
-        <p className="font-semibold">卖点提取未完成{currentLibrary && viewingLatest ? `，仍可使用第 ${currentLibrary.revision} 版的 ${points.length} 条卖点` : ''}</p>
-        <p className="mt-1 break-words">{failure}</p>
-      </div>}
-      {view?.run?.state === 'cancelled' && !extracting && <p role="status" className="text-sm text-warn">已停止提取，已完成的切片批次保留。</p>}
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(20rem,1fr)]">
         {sellingPointList}
         <WriteScriptPanel {...navigation} projectId={projectId} batchId={batchId} readOnly={readOnly} sellingPointSelection={writeSelection}

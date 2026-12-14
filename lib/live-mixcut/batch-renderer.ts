@@ -1010,12 +1010,23 @@ async function generateCoverFrameAndTitle(params: {
     colorSnapshot: coverClip.colorSnapshot,
     lutPath: coverClip.lutPath,
   });
-  await runFfmpeg([
-    '-ss', (coverTimeUs / 1_000_000).toFixed(6), '-i', coverClip.sourcePath,
-    '-frames:v', '1', '-vf', [
-      `fps=${FINAL_EDIT_FPS}`, 'setsar=1', ...coverColorFragments, 'format=yuv420p',
-    ].join(','), '-q:v', '2', '-f', 'image2', '-y', outputPath,
-  ], { signal });
+  // 旧封面可能选在最后一帧之后（例如片尾前 1 微秒）。FFmpeg 此时可成功退出却不写图。
+  // 只在没有产物时回退，兼容低帧率原片，不掩盖原片离线、解码或写入错误。
+  const frameUs = Math.round(1_000_000 / FINAL_EDIT_FPS);
+  const positions = new Set([0, frameUs, 2 * frameUs, 250_000, 1_000_000]
+    .map(offset => Math.max(coverClip.sourceStartUs, coverTimeUs - offset)));
+  let extracted = false;
+  for (const position of positions) {
+    await runFfmpeg([
+      '-ss', (position / 1_000_000).toFixed(6), '-i', coverClip.sourcePath,
+      '-frames:v', '1', '-vf', [
+        'setsar=1', ...coverColorFragments, 'format=yuv420p',
+      ].join(','), '-q:v', '2', '-f', 'image2', '-y', outputPath,
+    ], { signal });
+    const frame = fs.lstatSync(outputPath, { throwIfNoEntry: false });
+    if (frame?.isFile() && frame.size > 0) { extracted = true; break; }
+  }
+  if (!extracted) throw error('封面截帧位置没有可读取的画面，请在「精调封面」中将截帧时间向前移动再应用。');
   await applyFrozenCoverTitleToFile(db, planId, outputPath, outputSize, params.suppressTitle
     ? { ...arrangementCover, title: { primary: '', secondary: '' } }
     : arrangementCover, params.frozenCoverConfig);

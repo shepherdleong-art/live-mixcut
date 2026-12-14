@@ -50,6 +50,7 @@ interface LiveMixcutProject {
   name: string;
   productName: string;
   createdAt: string;
+  coverUrl?: string | null;
 }
 
 type ProjectResponse = { project?: LiveMixcutProject; projects?: LiveMixcutProject[]; message?: string };
@@ -359,10 +360,16 @@ export default function LiveMixcutListPage() {
               <article key={project.id} className="group relative" data-testid={`live-mixcut-item-${project.id}`}>
                 <Link href={`/live-mixcut/${project.id}`} className="block">
                   <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-surface-subtle ring-1 ring-hairline transition-shadow group-hover:shadow-[0_10px_30px_rgba(0,0,0,.14)]">
-                    <span className="absolute left-2 top-2 rounded-full bg-surface/90 px-2 py-0.5 text-[11px] text-ink-secondary">实拍混剪</span>
                     <div className="grid h-full w-full place-items-center text-ink-tertiary">
                       <Icon name="image" size={28} />
                     </div>
+                    {project.coverUrl && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img key={project.coverUrl} src={project.coverUrl} alt="" width={480} height={360}
+                        loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover"
+                        onError={event => { event.currentTarget.hidden = true; }} />
+                    )}
+                    <span className="absolute left-2 top-2 rounded-full bg-surface/90 px-2 py-0.5 text-[11px] text-ink-secondary">实拍混剪</span>
                   </div>
                   <div className="mt-2 truncate text-[0.9rem] font-medium text-ink" title={project.name}>{project.name}</div>
                   <div className="mt-0.5 flex items-baseline justify-between gap-2 text-xs text-ink-tertiary">

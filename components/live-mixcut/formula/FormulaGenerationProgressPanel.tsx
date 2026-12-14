@@ -14,7 +14,9 @@ export default function FormulaGenerationProgressPanel({ progress, controlState,
   onRetryMatching?: (planId: string) => void;
 }) {
   const [showAll, setShowAll] = useState(false);
-  return <section className="card shrink-0 max-h-[min(24rem,55vh)] overflow-y-auto px-4 py-2.5"
+  const drafts = progress.items.filter(item => item.phase === '待补镜' && item.shotGaps?.length);
+  const canReview = progress.ready > 0 || drafts.length > 0;
+  return <section className="card sticky bottom-0 z-10 shrink-0 max-h-[min(21rem,38vh)] overflow-y-auto bg-surface px-4 py-2.5"
     aria-label="实拍制作进度" data-testid="generation-progress">
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
       <h2 className="font-semibold text-ink">{controlState === 'stopped' ? '制作已停止' : controlState === 'paused' ? '制作已暂停' : progress.finished ? '制作完成，可以审片' : '实拍制作进度'}</h2>
@@ -27,9 +29,12 @@ export default function FormulaGenerationProgressPanel({ progress, controlState,
           <button type="button" className="btn-secondary text-xs" disabled={busy} onClick={() => onControl('stop')}>停止批次</button>
         </>}
         {/* 停止批次只让没做完的活停手；已经做好的成片仍要能进去审，所以这里只看数量。 */}
-        <button type="button" className="btn-primary text-xs" disabled={!progress.ready} title={progress.ready
-          ? '进入检查成片，审已经做好的成片' : '成片就绪后即可审片'}
-          data-testid="review-ready-outputs" onClick={onReview}>查看已就绪成片{progress.ready ? `（${progress.ready}）` : ''}</button>
+        <button type="button" className="btn-primary text-xs" disabled={!canReview}
+          title={canReview ? '打开时间轴，预览和修改画面' : '时间轴生成后即可检查成片'}
+          data-testid="review-ready-outputs" onClick={() => {
+            if (!progress.ready && drafts.length && onHandleItem) onHandleItem(drafts[0].planId, drafts[0].phase);
+            else onReview();
+          }}>{drafts.length ? '进入检查成片' : `查看已就绪成片${progress.ready ? `（${progress.ready}）` : ''}`}</button>
       </div>
     </div>
     <details className="mt-1.5" data-testid="generation-progress-details">
@@ -37,7 +42,9 @@ export default function FormulaGenerationProgressPanel({ progress, controlState,
         逐条制作状态{progress.needsAttention > 0 && <span className="ml-2 text-warn">{progress.needsAttention} 条需处理</span>}
         {progress.total > 0 && <progress className="ml-3 h-1.5 w-32 align-middle accent-accent" aria-label="可审片数量" value={progress.ready} max={progress.total} />}
       </summary>
-      <p className="mt-2 text-xs text-ink-secondary">可以先审已就绪的成片。关闭页面后后台继续处理，重启应用会恢复未完成任务。正式 MP4 在导出时生成。</p>
+      <p className="mt-2 text-xs text-ink-secondary">{progress.items.some(item => item.shotGaps?.length)
+        ? '缺画面的位置已在时间轴标出。进入「检查成片」，从素材池拖入画面即可。'
+        : '可以先审已就绪的成片。关闭页面后后台继续处理，重启应用会恢复未完成任务。正式 MP4 在导出时生成。'}</p>
       <div className="mt-2 max-h-[min(16rem,30vh)] overflow-auto">
       {(showAll ? progress.items : progress.items.slice(0, 10)).map(item => <div key={item.planId} className="flex items-start justify-between gap-3 border-t border-hairline py-2 text-sm"
         data-testid={`progress-item-${item.planId}`} data-phase={item.phase} data-status={item.status}>
@@ -51,7 +58,7 @@ export default function FormulaGenerationProgressPanel({ progress, controlState,
           {item.phase === '核对原声' && onManualSpeech
             ? <button type="button" className="btn-secondary text-xs" onClick={() => onManualSpeech(item.planId)}>人工核对原声</button>
             : onHandleItem && <button type="button" className="btn-secondary text-xs" data-testid={`handle-item-${item.planId}`}
-              onClick={() => onHandleItem(item.planId, item.phase)}>{item.shotGaps?.length ? '去补镜' : '去处理'}</button>}
+              onClick={() => onHandleItem(item.planId, item.phase)}>{item.shotGaps?.length ? '在检查成片中修改' : '去处理'}</button>}
         </div>}
       </div>)}
       </div>

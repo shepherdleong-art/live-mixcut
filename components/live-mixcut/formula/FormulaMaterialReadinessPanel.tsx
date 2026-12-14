@@ -42,6 +42,12 @@ function assetThumbnailUrl(projectId: string, assetId: string): string {
   return `/api/live-mixcut/assets/${encodeURIComponent(assetId)}/thumbnail?projectId=${encodeURIComponent(projectId)}&fit=source`;
 }
 
+function retryBindings(asset: FormulaMaterialReadinessAsset) {
+  return asset.bindings.filter(binding => binding.available && !binding.disabled
+    && (asset.kind === 'analysis_failed' ? binding.kind === 'analysis_failed' : binding.kind !== 'needs_manual'))
+    .map(binding => binding.bindingId);
+}
+
 export default function FormulaMaterialReadinessPanel({
   projectId,
   batchId,
@@ -228,9 +234,7 @@ export default function FormulaMaterialReadinessPanel({
     }
   }, [disabled, materialUsage, view]);
 
-  const retryGroups = pendingAssets.map(asset => asset.bindings
-    .filter(binding => binding.available && !binding.disabled && binding.kind !== 'needs_manual')
-    .map(binding => binding.bindingId)).filter(group => group.length > 0);
+  const retryGroups = pendingAssets.map(retryBindings).filter(group => group.length > 0);
   const retryBindingIds = retryGroups.flat();
   const manualCount = pendingAssets.length - retryGroups.length;
   const blockedReason = analysis.blockedReason || (error ? '素材状态读取失败'
@@ -411,6 +415,9 @@ export default function FormulaMaterialReadinessPanel({
                   const codeLabel = asset.codes.join('、') || '无编号';
                   const fileLabel = asset.sourceNames.join('、');
                   const tone = asset.disabled ? 'disabled' : asset.ready ? 'ready' : 'pending';
+                  const failedIds = asset.kind === 'analysis_failed' ? retryBindings(asset) : [];
+                  const retryBlocked = analysis.blockedReason || error || (failedIds.length && analysis.needsModelSelection(failedIds)
+                    ? '请先选择 AI 模型' : '');
                   return <li key={asset.assetId} className={styles.card}
                     data-testid="material-readiness-item"
                     data-kind={asset.kind}
@@ -464,6 +471,14 @@ export default function FormulaMaterialReadinessPanel({
                       )}
                     </div>
                     <div className={styles.cardFooter}>
+                      {failedIds.length > 0 && (
+                        <button type="button" className="btn-primary text-xs"
+                          title={retryBlocked || '只重新分析这段素材，保留人工片段和分类'}
+                          disabled={disabled || Boolean(retryBlocked) || analysis.active || materialUsage.batchSaving || fullClipBusy}
+                          onClick={() => analysis.onStart(failedIds)}>
+                          重新分析
+                        </button>
+                      )}
                       {!asset.ready && asset.canUseFullClip && (
                         <button type="button" className={styles.fullClipBtn}
                           data-testid="material-readiness-use-full-clip"
@@ -492,7 +507,7 @@ export default function FormulaMaterialReadinessPanel({
                       )}
                       <button type="button" className={styles.openAsset} disabled={disabled}
                         onClick={() => onOpenAsset(asset.assetId)}>
-                        打开素材处理 <Icon name="chevron-right" size={14} />
+                        {failedIds.length ? '调整片段' : '打开素材处理'} <Icon name="chevron-right" size={14} />
                       </button>
                     </div>
                   </li>;

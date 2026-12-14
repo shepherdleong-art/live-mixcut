@@ -22,7 +22,7 @@ export interface FormulaManualGapFillDecision {
 function lineIndexOfGapFill(inputJson: string): number | null {
   try {
     const record = JSON.parse(inputJson) as { type?: unknown; gapId?: unknown };
-    if (record.type !== 'apply_shot_gap' || typeof record.gapId !== 'string') return null;
+    if ((record.type !== 'apply_shot_gap' && record.type !== 'trim') || typeof record.gapId !== 'string') return null;
     const matched = /^gap:(\d+)$/.exec(record.gapId);
     return matched ? Number(matched[1]) : null;
   } catch {
@@ -42,7 +42,10 @@ export function readPriorFormulaManualGapFills(db: Database.Database, projectId:
     if (!tableExists(db, table)) continue;
     rows.push(...db.prepare(`SELECT m.inputJson AS inputJson,m.proofJson AS proofJson
       FROM ${table} m JOIN live_mixcut_output_versions o ON o.id=m.outputVersionId
-      WHERE o.planId=? AND m.projectId=? ORDER BY m.createdAt DESC, m.rowid DESC`).all(planId, projectId) as
+      WHERE o.planId=? AND m.projectId=?
+        AND EXISTS (SELECT 1 FROM json_each(o.arrangementJson, '$.clips') AS c
+          WHERE json_extract(c.value, '$.formulaSourceId')=m.id)
+      ORDER BY m.createdAt DESC, m.rowid DESC`).all(planId, projectId) as
       Array<{ inputJson: string; proofJson: string }>);
   }
   const byLine = new Map<number, FormulaManualGapFillDecision>();
@@ -103,6 +106,7 @@ export function withFormulaManualGapFillDecisions(input: FormulaManualGapFillSch
     const takeIndex = lineTakes.findIndex(take => take.lineIndex === decision.lineIndex);
     const take: SchedulingLineTake = {
       lineIndex: decision.lineIndex,
+      manual: true,
       text: takeIndex >= 0 ? lineTakes[takeIndex].text : '',
       takeInUs: proof.inUs,
       takeOutUs: proof.outUs,

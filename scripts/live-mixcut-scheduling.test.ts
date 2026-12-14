@@ -825,6 +825,46 @@ for (const action of [undefined, { start: 2, done: 4, end: 5 }]) {
     '声音不超过最后一幅画面，避免黑场');
 }
 
+// 末句没有候选时，上一镜即使还有余量，也不能伸进空位或截断末句配音。
+{
+  const shot = file('G1');
+  const materials = [material('G1', [shot])];
+  const lines = ['展示。', '缺画面。'];
+  const plan = assignFormulaVoice(baseInput({ voiceMode: 'narration', materials,
+    script: { scriptNumber: '27', copyIndex: 1, lines, codes: ['G1'] } }));
+  plan.items = [
+    { kind: 'shot', slotIndex: 0, logicalCode: 'G1', file: shot, lineIndexes: [0], dropped: false, substitution: null },
+    { kind: 'insert', lineIndexes: [1] },
+  ];
+  const timeline = arrangeFormulaTime({ plan, materials, narrations: takes(plan, 2),
+    judgment: null, scriptNumber: '27', copyIndex: 1, lineTakes: [
+      { lineIndex: 0, text: lines[0], takeInUs: US, takeOutUs: 5 * US, missing: null, candidates: [shot] },
+      { lineIndex: 1, text: lines[1], takeInUs: null, takeOutUs: null, missing: '缺画面', candidates: [] },
+    ] });
+  assert.equal(timeline.totalDurationUs, 4 * US);
+  assert.equal(timeline.clips.at(-1)?.timelineEndUs, 2 * US);
+  assert.deepEqual(timeline.lineGaps.map(gap => [gap.timelineStartUs, gap.timelineEndUs]), [[2 * US, 4 * US]]);
+  assert.deepEqual(validateFormulaShortFilm({ plan, timeline, materials }), []);
+}
+
+// 只有一份合格素材时，同片第二次使用优先另取有效区间，不移动人工指定。
+{
+  const shot = file('G1');
+  const materials = [material('G1', [shot])];
+  const lines = ['展示正面。', '再看细节。'];
+  const plan = assignFormulaVoice(baseInput({ voiceMode: 'narration', materials,
+    script: { scriptNumber: '28', copyIndex: 1, lines, codes: ['G1', 'G1'] } }));
+  plan.items = lines.map((_, i) => ({ kind: 'shot' as const, slotIndex: i, logicalCode: 'G1',
+    file: shot, lineIndexes: [i], dropped: false, substitution: null }));
+  for (const manual of [false, true]) {
+    const timeline = arrangeFormulaTime({ plan, materials, narrations: takes(plan, 2), scriptNumber: '28', copyIndex: 1,
+      judgment: null, lineTakes: lines.map((text, lineIndex) => ({ lineIndex, text, manual,
+        takeInUs: US, takeOutUs: 5 * US, missing: null, candidates: [shot] })) });
+    assert.equal(timeline.clips[1].sourceInUs, manual ? US : 3 * US);
+    assert.equal(timeline.lineGaps.length, 0);
+  }
+}
+
 // 估算时长只作参考：字数为 0 时也给一个最短时长。
 assert.ok(estimatedSpeechUs('') >= 600_000);
 

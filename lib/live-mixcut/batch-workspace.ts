@@ -679,6 +679,9 @@ export function getBatchWorkspace(
       }
     }
     const coverFacts = readCoverTaskFacts(db, projectId, batchId, plan.currentVersionId, coverContractHash);
+    if (coverFacts.task?.errorMessage && /ENOENT.*\.cover-[^\\/]+\.jpg\.tmp/i.test(coverFacts.task.errorMessage)) {
+      coverFacts.task.errorMessage = '封面没有截到画面，请点击「重试封面」。仍失败时可在「精调封面」中将截帧时间前移。';
+    }
     // 老批次没有独立封面任务:最近一次成功完整渲染的封面继续可检查、可预览。
     let coverStatus: BatchCoverTaskStatus;
     let coverAttemptId: string | null;
@@ -781,7 +784,7 @@ export function getBatchWorkspace(
     const formula = formulaSummaries.get(plan.id);
     if (formula && formula.status !== 'unavailable' && plan.currentVersionId && executionTask) {
       formula.message = productionReady
-        ? approvable ? '制作检查通过，可以预览并确认成片' : '制作检查通过，正在准备审片封面'
+        ? approvable ? '制作检查通过，可以预览并确认成片' : coverStatus === 'failed' ? '制作检查通过，封面生成失败' : '制作检查通过，正在准备审片封面'
         : executionTask.status === 'failed' ? '制作检查未通过，处理下方原因后重试检查'
           : '正在检查画面、声音、字幕和包装';
     }

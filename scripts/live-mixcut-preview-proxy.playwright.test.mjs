@@ -13,10 +13,11 @@ import ffmpeg from 'ffmpeg-static';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'live-mixcut-preview-proxy-ui-'));
 const mediaRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'live-mixcut-preview-proxy-media-'));
-const evidence = path.resolve('outputs/verification/preview-proxies');
+const buildRoot = path.resolve(process.env.CREATIVE_STUDIO_TEST_BUILD_ROOT || '.');
+const evidence = path.resolve(process.env.LIVE_MIXCUT_PREVIEW_EVIDENCE || 'outputs/verification/preview-proxies');
 fs.mkdirSync(evidence, { recursive: true });
 for (const name of ['failure.txt', 'failure.png']) fs.rmSync(path.join(evidence, name), { force: true });
-assert.ok(fs.existsSync(path.resolve('.next/standalone/server.js')), '请先完成 npm run build');
+assert.ok(fs.existsSync(path.join(buildRoot, '.next/standalone/server.js')), '请先完成 npm run build');
 
 const socket = net.createServer();
 await new Promise(resolve => socket.listen(0, '127.0.0.1', resolve));
@@ -37,9 +38,9 @@ async function api(url, body, method = 'POST') {
   return value;
 }
 
-function makeVideo(filePath, { size, seconds, codec = ['-c:v', 'libx264'] }) {
+function makeVideo(filePath, { size, seconds, pixelFormat = 'yuv420p' }) {
   const made = spawnSync(ffmpeg, ['-y', '-f', 'lavfi', '-i', `testsrc2=size=${size}:rate=25`,
-    '-t', String(seconds), ...codec, '-pix_fmt', 'yuv420p', filePath], { encoding: 'utf8', timeout: 120_000 });
+    '-t', String(seconds), '-c:v', 'libx264', '-pix_fmt', pixelFormat, filePath], { encoding: 'utf8', timeout: 120_000 });
   assert.equal(made.status, 0, made.stderr);
 }
 
@@ -70,7 +71,7 @@ async function expectMarkedFrame(video, seconds, sourceFrame) {
 
 try {
   server = spawn(process.execPath, ['server.js'], {
-    cwd: path.resolve('.next/standalone'),
+    cwd: path.join(buildRoot, '.next/standalone'),
     env: { ...process.env, LIVE_MIXCUT_DATA_ROOT: root, CREATIVE_STUDIO_DATA_ROOT: root,
       CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE: '1', HOSTNAME: '127.0.0.1', PORT: String(port),
       NEXT_TELEMETRY_DISABLED: '1' },
@@ -91,7 +92,8 @@ try {
   const portraitPath = path.join(mediaRoot, 'M73_展示_整体外观_抖音_无人出镜.mp4');
   makeMarkedVfr(largePath);
   makeVideo(smallPath, { size: '1280x720', seconds: 1.2 });
-  makeVideo(portraitPath, { size: '720x1280', seconds: 1.2 });
+  // 10 位 4:2:2 相机片在不支持硬解时会走生产构建内的 CPU 缩放表达式。
+  makeVideo(portraitPath, { size: '1080x1920', seconds: 1.2, pixelFormat: 'yuv422p10le' });
 
   browser = await chromium.launch({ headless: true });
   page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
@@ -186,16 +188,20 @@ try {
   // 逐条状态到达：需要代理的变可用，720p 直接使用原片。
   await expect.poll(async () => {
     const state = await api(`${base}/preview-proxies?${q}`, undefined, 'GET');
-    return state.items.every(item => item.status === 'ready' || item.status === 'not_needed');
+    return state.counts.pending + state.counts.generating === 0;
   }, { timeout: 180_000 }).toBe(true);
   const state = await api(`${base}/preview-proxies?${q}`, undefined, 'GET');
+  const portrait = state.items.find(item => item.assetName === path.basename(portraitPath));
+  assert.equal(portrait?.status, 'ready', portrait?.failureReason ?? '竖屏 4:2:2 素材应生成代理');
+  assert.deepEqual([portrait.width, portrait.height, portrait.proxyReadable], [720, 1280, true]);
   const batchProgress = proxyDialog.getByRole('progressbar', { name: '批次预览代理进度' });
   await expect(batchProgress).toHaveAttribute('max', '3');
   await expect(batchProgress).toHaveAttribute('value', '3');
   const directItems = state.items.filter(item => item.status === 'not_needed');
   assert(directItems.length >= 1, `720p H.264 应显示可直接使用原片：${JSON.stringify(state.items)}`);
   const readyItems = state.items.filter(item => item.status === 'ready');
-  assert(readyItems.length >= 1, `HEVC 素材应生成代理：${JSON.stringify(state.items)}`);
+  const largeAsset = readyItems.find(item => item.assetName === path.basename(largePath));
+  assert(largeAsset, 'HEVC 素材应生成代理');
   // 浏览器上传的素材托管在 dataRoot 下，代理必须写在该托管副本旁的 proxy 子目录。
   for (const item of readyItems) {
     const proxies = [];
@@ -255,7 +261,6 @@ try {
   assert.deepEqual(frameRequests, [], '拖动期间不能再发起逐点取帧');
 
   // 原片离线但代理仍可读：仍能播放、定点和保存。
-  const largeAsset = state.items.find(item => item.status === 'ready');
   // 先关闭编辑器，只移走这条素材的托管副本（模拟原片离线），再从素材浏览器重新进入。
   await details.getByRole('button', { name: '关闭片段说明', exact: true }).click();
   const managedPath = path.join(root, 'storage', 'live-mixcut', 'media', projectId);

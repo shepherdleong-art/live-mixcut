@@ -46,6 +46,7 @@ const FAULTS = [
   ['nvenc-device', /openencodesession(?:ex)? failed|nv_enc_err_(?:no_encode_device|unsupported_device|invalid_device|device_not_exist|out_of_memory|encoder_busy)|no (?:nvenc )?capable devices found|too many (?:concurrent )?(?:encoding |nvenc )?sessions|driver does not support the required nvenc api version|minimum required nvidia driver|cannot load (?:libcuda|nvcuda|libnvidia-encode|nvencodeapi)|cuda_error_(?:no_device|device_unavailable|device_lost)|(?:nvenc|initializeencoder).*(?:session (?:limit|exhausted)|device (?:lost|unavailable)|driver mismatch|out of memory)/i],
   ['nvenc-input', /nv_enc_err_(?:invalid_param|unsupported_param)|initializeencoder failed:\s*(?:invalid param|unsupported param)|nvenc.*(?:invalid (?:param|width|height|dimensions)|unsupported (?:param|size|resolution|pixel format|pix_fmt)|(?:width|height|dimensions).*(?:not supported|out of range|exceed|minimum|maximum)|10 bit encode not supported)/i],
   ['cuda-input', /failed setup for format cuda|could not find matching device for native hwaccel|(?:hardware|hwaccel|nvdec|cuvid).*(?:not support|unsupported|lacking|required capabilities|initiali[sz].*failed)|cuda_error_(?:not_supported|invalid_value|out_of_memory)|(?:scale_cuda|hwdownload).*(?:failed|unsupported|not supported|invalid|error)|impossible to convert between the formats supported by the filter/i],
+  ['filter', /no such filter:|error initializing (?:a )?(?:simple |complex )?filtergraph|filter not found/i],
 ] as const;
 
 type Fault = (typeof FAULTS)[number][0] | 'unknown';
@@ -107,6 +108,7 @@ function encodingFailure(kind: Fault, detail: string, cause: unknown): Error {
     case 'source': return new Error('原片不可读或已离线，无法生成预览代理', { cause });
     case 'permissions': return new Error('目标目录只读或没有写入权限，预览代理未生成；恢复权限后可单条重试', { cause });
     case 'output': return new Error('代理 MP4 写入或收尾失败', { cause });
+    case 'filter': return new Error(`视频滤镜初始化失败（${detail}）`, { cause });
     default: return new Error(detail || '预览代理转码失败', { cause });
   }
 }

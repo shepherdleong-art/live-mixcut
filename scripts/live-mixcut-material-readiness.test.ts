@@ -15,6 +15,7 @@ import { CURRENT_LUNA_FINAL_METHOD } from '../lib/media-core/luna-boundary/final
  * 真实临时 SQLite 与真实 ffmpeg；不调用任何模型。
  */
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'formula-material-readiness-'));
+process.env.LIVE_MIXCUT_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
 delete process.env.CREATIVE_STUDIO_VOLC_ASR_API_KEY;
@@ -351,9 +352,38 @@ try {
   assert.equal(getFormulaCollection(db, 'p', batch)!.revision, revisionWhileLocked, '锁定拒绝时不改版本');
   assert.equal(readFormulaMaterialReadiness(db, 'p', batch).assets.find(asset => asset.assetId === coarseAsset)?.disabled, false);
   db.prepare('UPDATE live_mixcut_productions SET currentVersionId=NULL WHERE id=?').run(batch);
+  // 失败后手动设了片段，随后单独分析别的原片。仍须能在待处理中找到并重试失败项。
+  {
+    const assetId = await video();
+    const failed = registerFormulaAssetBinding(db, 'p', batch, { assetId, sourcePath: 'C0970.MP4' });
+    await markNonVoice(assetId);
+    const collection = getFormulaCollection(db, 'p', batch)!;
+    const insert = db.prepare(`INSERT INTO live_mixcut_formula_material_organize_runs
+      (id,collectionId,providerId,providerName,model,promptVersion,inputJson,state,total,succeeded,skipped,errorsJson,message,startedAt,updatedAt)
+      VALUES (?,?,'fixture','可控画面','fixture/1','prompt/1',?,?,1,?,0,?,NULL,?,?)`);
+    insert.run('failed-video', collection.id, JSON.stringify({ bindingIds: [failed.id] }), 'failed', 0,
+      JSON.stringify([{ bindingId: failed.id, stage: 'video', message: '模型正文为空' }]), now, now);
+    await saveFormulaAssetRanges(db, 'p', batch, {
+      assetId, contentFingerprint: failed.contentFingerprint,
+      expectedInputRevision: readFormulaAssetRanges(db, 'p', batch).inputRevision,
+      expectedRangeRevision: 0, confirmed: true, ranges: [{ inUs: 400_000, outUs: 2_800_000 }],
+    });
+    insert.run('other-video', collection.id, JSON.stringify({ bindingIds: [ready.id] }), 'completed', 1, '[]', now, now);
+    const pending = () => readFormulaMaterialReadiness(db, 'p', batch).assets.find(item => item.assetId === assetId)!;
+    assert.equal(pending().ready, false, '已保存人工片段不能隐藏画面分析失败');
+    assert.equal(pending().label, '画面分析失败');
+    assert.match(pending().reasons.join(' '), /模型正文为空/);
+    assert.equal(pending().canUseFullClip, false, '补分析不能引导覆盖已有人工片段');
+    assert.equal(readFormulaMaterialReadiness(db, 'p', batch, [failed.logicalCode!])
+      .assets.find(item => item.assetId === assetId)?.ready, true, '按编号取段仍尊重已有人工片段');
+    saveAnalysis(failed.contentFingerprint, 6 * US);
+    assert.equal(pending().ready, true, '补齐分析后自动移出待处理');
+    assert.equal(readFormulaAssetRanges(db, 'p', batch).items.find(item => item.assetId === assetId)?.saved?.ranges[0]?.inUs, 400_000);
+  }
   console.log('material readiness: batch counts, per-binding classification, scope, plain labels and full-clip passed');
   console.log('material readiness: batch discard/restore keeps analysis and manual ranges, and generation never uses discarded footage');
 } finally {
   db.close();
+  (await import('../lib/db.ts')).closeDb();
   fs.rmSync(root, { recursive: true, force: true });
 }

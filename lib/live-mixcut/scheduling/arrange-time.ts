@@ -731,7 +731,16 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
         cursor = Math.max(cursor, soundEnd);
         continue;
       }
-      const selected = selection.range;
+      let selected = selection.range;
+      // 只有同一份素材可用时，优先从本句合格区间内另取完整的一段。
+      // 保留人工指定、动作完成点和原声，不为避重制造新的缺口。
+      const occupied = usedRanges.get(file.assetId);
+      if (strict && occupied?.some(range => range.inFrame < selected.outFrame && range.outFrame > selected.inFrame)
+        && !item.lineIndexes.some(i => lineTakes.get(i)?.manual)
+        && !(file.action?.seen && file.action.doneUs != null) && !file.speech) {
+        const free = freeTakeFrames(take ? { ...file, matchRange: take } : file, need, occupied);
+        if (free && free.outFrame - free.inFrame === need) selected = free;
+      }
       let length = selected.outFrame - selected.inFrame;
       const short = need - length;
       // 多用原片也只能在有效片段以内，不能为了补半秒伸进正片结束后的口令、松懈或撤镜。
@@ -788,7 +797,9 @@ export function arrangeFormulaTime(input: SchedulingArrangeInput): TimelinePlan 
     }
   }
 
-  if (clips.length) {
+  // 末句留空时，最后一段画面停在缺口之前。不能延长它来做收尾，
+  // 否则会侵占缺口并把 cursor 回退到配音结束之前。
+  if (clips.at(-1)?.timelineEndFrame === cursor) {
     // 收尾：最后一句声音之后画面总共留约 0.75 秒。末镜放不下这部分时，
     // 先用真实结尾镜头补足，绝不为凑收尾把画面停在末帧。
     const lastSpeechEndFrame = sounds.reduce((max, sound) => Math.max(max, sound.timelineEndFrame), 0);

@@ -38,7 +38,7 @@ function buildRestoreSnapshot(view: BatchOutputClipEditView): Record<string, unk
     ...(view.audio !== undefined ? { audio: view.audio } : {}),
     ...(view.audioPlan !== undefined ? { audioPlan: view.audioPlan, outputVersionId: view.outputVersionId } : {}),
     preserveGaps: view.preserveGaps === true,
-    shotGaps: view.shotGaps,
+    shotGaps: view.originalShotGaps ?? view.shotGaps,
     subtitleOverride: view.subtitleOverride,
     subtitleCues: view.subtitleCues,
     subtitleStyle: view.subtitleStyle,
@@ -153,14 +153,11 @@ export default function BatchUnifiedReviewWorkspace({
   ));
   // 渲染期同步外部聚焦请求，避免在 effect 里级联 setState。
   const [prevFocusNonce, setPrevFocusNonce] = useState(focusNonce);
-  const [focusedGap, setFocusedGap] = useState<{ planId: string; lineIndex: number; gapId: string | null; nonce: number } | null>(null);
   if (focusNonce !== prevFocusNonce) {
     setPrevFocusNonce(focusNonce);
     if (focusPlanId) {
       setSelectedPlanId(focusPlanId);
       if (focusInspectorTab) setInspectorTab(focusInspectorTab);
-      setFocusedGap(focusGapLineIndex === null || focusGapLineIndex === undefined ? null
-        : { planId: focusPlanId, lineIndex: focusGapLineIndex, gapId: focusGapId ?? null, nonce: focusNonce ?? 0 });
     }
   }
   const [selection, setSelection] = useState<SelectionTarget | null>(null);
@@ -175,6 +172,21 @@ export default function BatchUnifiedReviewWorkspace({
   const [arrangements, setArrangements] = useState<Record<string, BatchOutputClipEditView>>({});
   // Eye visibility map: planId -> boolean (default true)
   const [eyeMap, setEyeMap] = useState<Record<string, boolean>>({});
+  // 统一预览只播放最上面的可见轨。定位后面的缺口时，让对应成片成为最上层。
+  const selectGap = useCallback((planId: string, gapId: string) => {
+    setSelectedPlanId(planId);
+    setSelection({ planId, kind: 'gap', gapId });
+    setPreviewAsset(null);
+    setSourceSession(null);
+    setEyeMap(current => {
+      const next = { ...current };
+      for (const card of workspace.cards) {
+        next[card.planId] = card.planId === planId;
+        if (card.planId === planId) break;
+      }
+      return next;
+    });
+  }, [workspace.cards]);
   const reviewPendingRef = useRef(false);
   const [reviewPending, setReviewPending] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
@@ -293,16 +305,22 @@ export default function BatchUnifiedReviewWorkspace({
           ]);
           setRedoStack([]);
         }
-        // 补镜保存后立即把界面推进到下一处缺口（最后一处补齐时回到成片预览）。
-        if (edit.type === 'apply_shot_gap' && afterView) advanceAfterGapFill(planId, afterView);
+        // 拖放后留在刚放入的画面，只有主动打开精调面板时才连续切到下一句。
+        if (edit.type === 'apply_shot_gap' && afterView) {
+          if (gapFill) advanceAfterGapFill(planId, afterView);
+          else {
+            const added = afterView.clips.find(clip => !beforeView?.clips.some(old => old.clipId === clip.clipId));
+            if (added) setSelection({ planId, kind: 'clip', clipId: added.clipId });
+          }
+        }
         return true;
       } catch (err) {
-        if (edit.formulaMedia) throw err;
+        if (edit.formulaMedia || edit.reverifyManualRange) throw err;
         alert(err instanceof Error ? err.message : '操作失败');
         return false;
       }
     },
-    [arrangements, batchId, projectId, refreshFilmArrangement, advanceAfterGapFill]
+    [arrangements, batchId, projectId, refreshFilmArrangement, advanceAfterGapFill, gapFill]
   );
 
   // Replay a restore snapshot to the backend (undo/redo shared path)
@@ -414,31 +432,28 @@ export default function BatchUnifiedReviewWorkspace({
   // 「去补镜」聚焦：等这条草稿的编辑视图读回来，再定位缺口块并跳到缺口起点。
   const appliedGapRef = useRef('');
   useEffect(() => {
-    if (!focusedGap) return;
-    const view = arrangements[focusedGap.planId];
+    if (!focusPlanId || focusGapLineIndex == null) return;
+    const view = arrangements[focusPlanId];
     if (!view) return;
-    const gap = view.shotGaps.find(item => (focusedGap.gapId && item.gapId === focusedGap.gapId)
-      || item.lineIndex === focusedGap.lineIndex);
+    const gap = view.shotGaps.find(item => item.gapId === focusGapId)
+      ?? view.shotGaps.find(item => item.lineIndex === focusGapLineIndex);
     if (!gap) return;
-    const key = `${focusedGap.planId}:${gap.gapId}:${focusedGap.nonce}`;
+    const key = `${focusPlanId}:${gap.gapId}:${focusNonce}`;
     if (appliedGapRef.current === key) return;
     appliedGapRef.current = key;
-    setSelection({ planId: focusedGap.planId, kind: 'gap', gapId: gap.gapId });
+    selectGap(focusPlanId, gap.gapId);
     playhead.seek(gap.timelineStartUs / 1e6);
-  }, [arrangements, focusedGap, playhead]);
+  }, [arrangements, focusPlanId, focusGapId, focusGapLineIndex, focusNonce, playhead, selectGap]);
 
   const [coverPreviewRequest, setCoverPreviewRequest] = useState(0);
 
   /** 打开某处缺口的补镜面板：选中缺口块并把播放头放到缺口起点。 */
-  const openGapFill = useCallback((planId: string, gapId: string) => {
+  const openGapFill = useCallback((planId: string, gapId: string, assetId?: string) => {
     const gap = arrangements[planId]?.shotGaps.find(item => item.gapId === gapId);
-    setSelectedPlanId(planId);
-    setSelection({ planId, kind: 'gap', gapId });
-    setPreviewAsset(null);
-    setSourceSession(null);
-    setGapFill({ planId, gapId });
+    selectGap(planId, gapId);
+    setGapFill({ planId, gapId, assetId });
     if (gap) playhead.seek(gap.timelineStartUs / 1e6);
-  }, [arrangements, playhead]);
+  }, [arrangements, playhead, selectGap]);
 
   // Preview film: the FIRST film in `films` where visible === true
   const previewFilm = useMemo(() => {
@@ -727,7 +742,7 @@ export default function BatchUnifiedReviewWorkspace({
       {/* 导出统一在第 4 步进行；检查页只保留审核数量。 */}
       <header className={styles.reviewHeader}>
         <div className="flex min-w-0 items-baseline gap-3">
-          <h2 className="shrink-0 text-base font-semibold text-ink">批量剪辑 · 统一审片</h2>
+          <h2 className="sr-only">批量剪辑 · 统一审片</h2>
           <p className="truncate text-xs text-ink-secondary hidden lg:inline">
             拖动分隔线调整各区大小，双击恢复默认。共用播放头，只播放最上层可见成片。
           </p>
@@ -760,7 +775,8 @@ export default function BatchUnifiedReviewWorkspace({
         <div style={{ gridColumn: 1, gridRow: 1 }} className="min-h-0 min-w-0">
           {gapFillView && gapFillGap ? (
             <BatchShotGapFillDock
-              key={`${gapFillView.outputVersionId}:${gapFillGap.gapId}`}
+              key={`${gapFillView.outputVersionId}:${gapFillGap.gapId}:${gapFill?.assetId ?? ''}`}
+              initialAssetId={gapFill?.assetId}
               projectId={projectId}
               batchId={batchId}
               view={gapFillView}
@@ -844,7 +860,8 @@ export default function BatchUnifiedReviewWorkspace({
             selectedPlanId={selectedPlanId}
             onSelectFilm={(id) => setSelectedPlanId(id)}
             selection={selection}
-            onSelectTarget={setSelection}
+            onSelectTarget={target => target?.kind === 'gap' && target.gapId
+              ? selectGap(target.planId, target.gapId) : setSelection(target)}
             focusedAssetId={focusedAssetId}
             onSelectFocusedAsset={setFocusedAssetId}
             playhead={playhead}

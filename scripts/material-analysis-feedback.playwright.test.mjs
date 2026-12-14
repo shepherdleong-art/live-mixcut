@@ -23,6 +23,7 @@ let releaseFailure;
 const failureGate = new Promise(resolve => { releaseFailure = resolve; });
 let failureRequestCount = 0;
 let failureStarted = false;
+let allowRecovery = false;
 const calls = [];
 const fixtureErrors = [];
 const fixture = http.createServer(async (request, response) => {
@@ -37,7 +38,7 @@ const fixture = http.createServer(async (request, response) => {
     const total = Number(text.match(/给出 (\d+) 张图/)?.[1]);
     assert(total > 0);
     calls.push({ sourceName });
-    if (sourceName === failedName) {
+    if (sourceName === failedName && !allowRecovery) {
       failureStarted = true;
       failureRequestCount += 1;
       if (failureRequestCount === 1) await failureGate;
@@ -316,6 +317,52 @@ try {
   assert.equal(writer.readiness.ok, true);
   assert.equal(calls.length, requestsBeforeDisable, '停用和恢复不调用模型');
   assert(fs.existsSync(videos[1]), '停用后保留原片');
+
+  // 恢复后人工选段、分类并刷新，画面分析失败不能从待处理消失。
+  await page.getByRole('button', { name: '准备素材', exact: true }).click();
+  await libraryMenu.click();
+  await failedCard.click();
+  const preview = page.getByTestId('material-preview-panel');
+  await preview.getByRole('button', { name: '恢复使用', exact: true }).click();
+  await expect(preview.getByRole('button', { name: '重新分析', exact: true })).toBeEnabled();
+  await preview.getByRole('checkbox', { name: '氛围结尾', exact: true }).check();
+  const failedNote = async () => (await notes()).items.find(item => item.bindingId === failedBinding.bindingId);
+  await expect.poll(async () => (await failedNote()).folders).toContain('atmosphere_ending');
+  const before = await json(rangesUrl, undefined, 'GET');
+  const asset = before.items.find(item => item.names.includes(failedName));
+  await json(rangesUrl, { assetId: asset.assetId, contentFingerprint: asset.contentFingerprint,
+    expectedInputRevision: before.inputRevision, expectedRangeRevision: 0, confirmed: true,
+    ranges: [{ inUs: 0, outUs: 560_000 }] }, 'PUT');
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: '准备素材', exact: true }).click();
+  await statusMenu.click();
+  await statusPage.getByTestId('material-readiness-count-pending').click();
+  const pendingCard = statusPage.getByTestId('material-readiness-item').filter({ hasText: failedName });
+  await expect(pendingCard).toContainText('画面分析失败');
+  await expect(pendingCard).toContainText('人工片段已保存');
+  await expect(pendingCard).toContainText('HTTP 451');
+  await expect(pendingCard.getByRole('button', { name: '使用全片' })).toHaveCount(0);
+  await pendingCard.screenshot({ path: path.join(evidence, 'failed-manual-range.png') });
+  await pendingCard.getByRole('button', { name: '调整片段', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '片段／说明与资料修正' })).toBeVisible();
+  await page.getByRole('button', { name: '关闭片段说明', exact: true }).click();
+
+  allowRecovery = true;
+  const singleRetry = page.waitForRequest(request =>
+    request.method() === 'POST' && request.url().endsWith(`/formula/material-notes?projectId=${project.id}`));
+  await pendingCard.getByRole('button', { name: '重新分析', exact: true }).click();
+  assert.deepEqual((await singleRetry).postDataJSON().bindingIds, [failedBinding.bindingId]);
+  await expect.poll(async () => (await failedNote()).analysis?.id, { timeout: 30_000 }).toBeTruthy();
+  await expect(statusPage.getByTestId('material-readiness-count-pending')).toHaveText('待处理 0');
+  await expect(pendingCard).toHaveCount(0);
+  assert.equal(calls.length, requestsBeforeDisable + 1);
+  assert.equal(calls.at(-1).sourceName, failedName);
+  assert.deepEqual((await failedNote()).folders, ['atmosphere_ending']);
+  const after = await json(rangesUrl, undefined, 'GET');
+  assert.equal(after.items.find(item => item.assetId === asset.assetId).saved.ranges[0].outUs, 560_000);
+  await openWrite();
+  await expect(writeButton).toBeEnabled();
+  assert.equal((await json(writeUrl, undefined, 'GET')).readiness.materialCount, 2);
   assert.deepEqual(pageErrors, []);
   assert.deepEqual(fixtureErrors, []);
   const finalNotes = await notes();

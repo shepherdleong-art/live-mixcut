@@ -182,7 +182,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
     const related = item.sources.map(source => noteByBinding.get(source.bindingId))
       .filter((note): note is FormulaMaterialNoteItem => Boolean(note));
     const status = item.analysis ? 'completed' as const
-      : related.some(note => failedAnalysisBindingIds.has(note.bindingId)) ? 'failed' as const : 'pending' as const;
+      : related.some(note => note.videoAnalysisError || failedAnalysisBindingIds.has(note.bindingId)) ? 'failed' as const : 'pending' as const;
     return [item.assetId, status];
   }));
   const contentReviewRejected = errors.some(error => isContentReviewRejection(error.message));
@@ -465,7 +465,13 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
     && !detailViewItem?.voiceOver && detailViewItem?.rangeStatus !== 'current' && !detailViewItem?.manualRangeIssue;
   const reviewFailure = detail && (reviewError?.bindingId === detail.bindingId ? reviewError.message
     : errors.find(item => item.bindingId === detail.bindingId && item.stage === 'review')?.message);
-  const boundaryReviewControl = reviewEligible && <>
+  const boundaryReviewControl = detail?.videoAnalysisError && detail.available && !detail.excluded ? <>
+    <button type="button" className="btn-secondary text-xs"
+      disabled={Boolean(analysisBlockedReason) || modelLocked || stopping || !selectedModelId}
+      title={analysisBlockedReason || (!selectedModelId ? '请先选择 AI 模型' : '仅重新分析当前素材，保留人工片段和分类')}
+      onClick={() => void organize(selectedModelId, [detail.bindingId])}>重新分析</button>
+    <p className="basis-full break-words text-xs text-fail">{detail.videoAnalysisError}</p>
+  </> : reviewEligible && <>
     <button type="button" className="btn-secondary text-xs" disabled={readOnly || modelLocked || stopping || !selectedModelId}
       title={selectedModelId ? undefined : '请在「导入与分析」选择 AI 模型'}
       onClick={() => void organize(selectedModelId, [detail.bindingId], true)}>复核此素材有效片段</button>
@@ -615,7 +621,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
     {stepActive && proxyDialog.open && <PreviewProxyDialog projectId={projectId} batchId={batchId} firstRun={proxyDialog.firstRun} readOnly={readOnly}
       onClose={() => setProxyDialog({ open: false, firstRun: false })} />}
     <FormulaMaterialReadinessPanel key={batchId} projectId={projectId} batchId={batchId}
-      revisionKey={`${view?.revision ?? 0}:${notes?.revision ?? 0}:${notes?.run?.state ?? ''}:${notes?.run?.succeeded ?? 0}:${errors.length}`}
+      revisionKey={`${view?.revision ?? 0}:${notes?.revision ?? 0}:${notes?.run?.id ?? ''}:${notes?.run?.state ?? ''}:${notes?.run?.succeeded ?? 0}:${errors.length}`}
       disabled={readOnly || !view?.editable}
       onMaterialsChanged={reloadDetails}
       onOpenPreviewProxies={() => setProxyDialog({ open: true, firstRun: false })}

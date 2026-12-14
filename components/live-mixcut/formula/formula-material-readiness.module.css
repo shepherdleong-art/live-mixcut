@@ -568,6 +568,7 @@
 }
 
 .cardReason {
+  overflow-wrap: anywhere;
   margin-block-start: auto;
   padding: 6px 8px;
   border-radius: 6px;
@@ -579,6 +580,7 @@
 
 .cardFooter {
   display: flex;
+  flex-wrap: wrap;
   flex: 0 0 auto;
   align-items: center;
   justify-content: flex-end;

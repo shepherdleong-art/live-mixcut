@@ -1,4 +1,5 @@
 import { FINAL_EDIT_FPS } from '../../../lib/media-core/render-contract.ts';
+import type { BatchOutputPoolAssetView } from '../../../lib/live-mixcut/output-arrangement.ts';
 
 type ClipPosition = { clipId: string; timelineStartUs: number; timelineEndUs: number };
 
@@ -64,4 +65,44 @@ export function materialInsertDurationUs(durationSec: number | null): number {
     ? Math.floor(durationSec * 1_000_000) : MATERIAL_DROP_MAX_US;
   const frames = Math.floor(Math.min(MATERIAL_DROP_MAX_US, assetUs) * FINAL_EDIT_FPS / 1_000_000);
   return Math.round(frames * 1_000_000 / FINAL_EDIT_FPS);
+}
+
+/** 换片保留原镜头取用时长，插入最多三秒。新导入且未分析的素材仍可从原片开头取。 */
+type DropAsset = Pick<BatchOutputPoolAssetView,
+  'displayName' | 'durationSec' | 'usableInUs' | 'usableOutUs' | 'needsManualRange'>;
+
+function dropBounds(asset: DropAsset) {
+  const name = `「${asset.displayName}」`;
+  if (asset.needsManualRange || (asset.usableInUs == null) !== (asset.usableOutUs == null)) {
+    throw new Error(`${name}还没有确定有效片段，请先手动设置或更换素材。`);
+  }
+  const frameUs = 1_000_000 / FINAL_EDIT_FPS;
+  const inUs = Math.ceil((asset.usableInUs ?? 0) / frameUs) * frameUs;
+  const durationUs = asset.durationSec == null ? Infinity : Math.round(asset.durationSec * 1_000_000);
+  const limit = Math.floor(Math.min(asset.usableOutUs ?? Infinity, durationUs) / frameUs) * frameUs;
+  const available = Math.max(0, limit - inUs);
+  return { name, inUs, available };
+}
+
+/** 句子缺口按两端各自对齐的帧数填入，短于普通片段的尾差也能精确补齐。 */
+export function materialGapRange(asset: DropAsset, gap: { timelineStartUs: number; timelineEndUs: number }) {
+  const { name, inUs, available } = dropBounds(asset);
+  const frameUs = 1_000_000 / FINAL_EDIT_FPS;
+  const frames = Math.round(gap.timelineEndUs / frameUs) - Math.round(gap.timelineStartUs / frameUs);
+  if (frames < 1) throw new Error('这个空位不足一帧，请调整相邻画面。');
+  const length = frames * frameUs;
+  if (length > available) {
+    throw new Error(`${name}有效片段还差 ${((length - available) / 1e6).toFixed(2)} 秒，请换更长的素材。`);
+  }
+  return { inUs, outUs: inUs + length };
+}
+
+export function materialDropRange(asset: DropAsset, replaceLengthUs?: number) {
+  const { name, inUs, available } = dropBounds(asset);
+  if (replaceLengthUs !== undefined && replaceLengthUs > available) {
+    throw new Error(`${name}有效片段只有 ${(available / 1e6).toFixed(2)} 秒，换片需要 ${(replaceLengthUs / 1e6).toFixed(2)} 秒，请换更长的素材。`);
+  }
+  const length = replaceLengthUs ?? Math.min(available, materialInsertDurationUs(asset.durationSec));
+  if (length < MATERIAL_DROP_MIN_US) throw new Error(`${name}有效片段不足 0.5 秒，无法放入时间轴。`);
+  return { inUs, outUs: inUs + length };
 }
