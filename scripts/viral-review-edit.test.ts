@@ -64,6 +64,9 @@ function makeRankingModel() {
         lines: payload.lines.map(item => {
           if (item.text === VO_LINE) return { lineIndex: item.lineIndex, candidates: [], voiceOverIndex: 0 };
           if (item.text === VO2_LINE) return { lineIndex: item.lineIndex, candidates: [], voiceOverIndex: 1 };
+          if (item.text.includes('先看皮面')) {
+            return { lineIndex: item.lineIndex, candidates: [{ code: 'P3', score: 9 }, { code: 'G1', score: 8 }], voiceOverIndex: null };
+          }
           if (item.text.includes('框架')) {
             return { lineIndex: item.lineIndex, candidates: [{ code: 'P3', score: 9 }, { code: 'P2', score: 5 }], voiceOverIndex: null };
           }
@@ -206,8 +209,8 @@ try {
     const vo1 = await bind(`素材/VO1_通用口播话术_口播-真人_全平台_单人出镜_“${VO_LINE}”.mp4`);
     const vo2 = await bind(`素材/VO2_通用口播话术_口播-真人_全平台_单人出镜_“${VO2_LINE}”.mp4`);
     const notes = readFormulaMaterialNotes(db, 'p', batchId);
-    const vision = { id: 'fake-vision', name: '假画面', model: 'fake/1', analyze: async () => ({
-      method, durationUs: 6_000_000, summary: '画面内容', sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrameTimesUs: [],
+    const vision = { id: 'fake-vision', name: '假画面', model: 'fake/1', analyze: async ({ sourceName }: { sourceName?: string | null }) => ({
+      method, durationUs: 6_000_000, summary: /G1_|P[345]_/.test(sourceName ?? '') ? '手指抚摸沙发皮面，皮面纹理特写' : '沙发客厅全景', sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrameTimesUs: [],
       usableRanges: [{ startUs: 0, endUs: 6_000_000, qualityScore: 0.9 }],
       scenes: [{ startUs: 0, endUs: 6_000_000, description: '画面内容', labels: [], qualityScore: 0.9 }], folders: [],
     }) };
@@ -383,7 +386,7 @@ try {
   assert.deepEqual(rerankedVo.view.edit?.rerankCopyIndexes, [], '重配后不再需要重配');
   const rerankedVoSlot = rerankedVo.view.films.find(film => film.copyIndex === 1)!.slots[0]!;
   assert.equal(rerankedVoSlot.kind, 'shot', '口播行改文案后重配成普通镜头行');
-  assert(['P1', 'P2'].includes(rerankedVoSlot.code), '按普通行的候选配镜');
+  assert(['P3', 'G1'].includes(rerankedVoSlot.code), '改为皮面句后按普通行的皮面候选配镜');
   assert.equal(rerankedVo.view.canConfirm, true);
 
   // ---------- D3. 有行需要重新配镜也允许确认，按当前镜头生成（P7a） ----------

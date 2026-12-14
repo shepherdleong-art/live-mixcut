@@ -5,8 +5,9 @@ import type { FormulaGenerationProgress } from '@/lib/live-mixcut/formula/progre
 import type { FormulaSelectionHistory } from '@/lib/live-mixcut/formula/reselection';
 import FormulaAudioRecoveryPanel from './FormulaAudioRecoveryPanel';
 
-export default function FormulaIssuePanel({ projectId, batchId, item, onChanged, onNavigate }: {
+export default function FormulaIssuePanel({ projectId, batchId, item, onChanged, onNavigate, onRetry, retryDisabled }: {
   projectId: string; batchId: string; item: FormulaGenerationProgress['items'][number];
+  onRetry: (taskId: string) => Promise<string | null>; retryDisabled: boolean;
   onChanged: () => Promise<void>; onNavigate: (step: 0 | 1) => void;
 }) {
   const [view, setView] = useState<FormulaSelectionHistory | null>(null);
@@ -14,15 +15,17 @@ export default function FormulaIssuePanel({ projectId, batchId, item, onChanged,
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const scheduling = item.phase === '排时间';
   const url = `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/outputs/${encodeURIComponent(item.planId)}/selection?projectId=${encodeURIComponent(projectId)}`;
   useEffect(() => {
+    if (scheduling) return;
     const controller = new AbortController();
     void fetch(url, { cache: 'no-store', signal: controller.signal }).then(async response => {
       const body = await response.json(); if (!response.ok) throw new Error(body.message || '读取失败');
       if (!controller.signal.aborted) setView(body);
     }).catch(error => { if (!controller.signal.aborted) setError(error instanceof Error ? error.message : '读取失败'); });
     return () => controller.abort();
-  }, [url]);
+  }, [url, scheduling]);
   const candidates = view?.candidates.filter((candidate, index, all) => all.findIndex(other => other.assetId === candidate.assetId && other.logicalCode === candidate.logicalCode) === index) ?? [];
   const missing = view?.current.result?.slots.filter(slot => !slot.candidate) ?? [];
   async function replace() {
@@ -70,10 +73,12 @@ export default function FormulaIssuePanel({ projectId, batchId, item, onChanged,
     {!!missing.length && item.phase === '选片' && <button type="button" className="btn-primary" disabled={busy || !view?.editable || !Object.values(choices).some(Boolean)}
       onClick={() => void replace()}>{busy ? '正在保存…' : '使用所选素材继续这条'}</button>}
     <div className="flex flex-wrap gap-2">
+      {item.retryTaskId && <button type="button" className="btn-primary" disabled={busy || retryDisabled}
+        onClick={async () => setError(await onRetry(item.retryTaskId!) ?? '')}>{scheduling ? '重新排时间' : '重试此步骤'}</button>}
       {item.phase === '选片' && <button type="button" className="btn-secondary" onClick={() => onNavigate(0)}>前往补传原片</button>}
-      <button type="button" className="btn-secondary" onClick={() => onNavigate(1)}>{item.phase === '选片' ? '前往修正脚本公式' : '打开声音、时长与生成设置'}</button>
+      {!scheduling && <button type="button" className="btn-secondary" onClick={() => onNavigate(1)}>{item.phase === '选片' ? '前往修正脚本公式' : '打开声音、时长与生成设置'}</button>}
     </div>
-    {!view && !error && <p role="status" className="text-sm text-ink-secondary">正在读取这条成片的记录…</p>}
+    {!scheduling && !view && !error && <p role="status" className="text-sm text-ink-secondary">正在读取这条成片的记录…</p>}
     {view && !view.editable && <p className="text-sm text-ink-secondary">这份制作输入已过期或批次已停止，请从当前制作进度重新进入。</p>}
     {error && <p role="alert" className="text-sm text-fail">{error}</p>}
     {message && <p role="status" className="text-sm text-ok">{message}</p>}

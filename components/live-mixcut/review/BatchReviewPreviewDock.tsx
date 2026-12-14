@@ -15,6 +15,22 @@ import type { UnifiedFilmState } from './types';
 import styles from './batch-unified-review.module.css';
 
 const INTRO_SEC = FINAL_EDIT_INTRO_FRAMES / FINAL_EDIT_FPS;
+const FRAME_US = 1e6 / FINAL_EDIT_FPS;
+
+// 旧编辑可能取到了只有音轨的片尾。只建议平移没有关联原声的镜头，保留长度和时间轴位置。
+function pictureCorrections(view: BatchOutputClipEditView) {
+  const assets = new Map(view.poolAssets.map(asset => [asset.assetId, asset]));
+  return view.clips.flatMap((clip, index) => {
+    const asset = assets.get(clip.assetId);
+    if (!asset?.durationSec || asset.contentFingerprint !== clip.contentFingerprint || clip.locked || clip.formulaSourceId
+      || view.audioPlan?.clips.some(sound => sound.linkedVideoClipId === clip.clipId)) return [];
+    const end = Math.floor(Math.round(asset.durationSec * 1e6) / FRAME_US) * FRAME_US;
+    const shift = clip.sourceEndUs - end;
+    if (shift <= 0 || shift > clip.sourceStartUs || (clip.sourceStartUs - shift) % FRAME_US !== 0) return [];
+    return [{ name: asset.displayName, number: index + 1, shift,
+      edit: { type: 'trim', clipId: clip.clipId, sourceStartUs: clip.sourceStartUs - shift, sourceEndUs: end } }];
+  });
+}
 
 export interface BatchReviewPreviewDockProps {
   timelinePlaybackRef: React.RefObject<BatchTimelinePreviewHandle | null>;
@@ -93,6 +109,13 @@ export default function BatchReviewPreviewDock({
   }, [poolAssets, previewProxies, projectId]);
 
   const arrangement = previewFilm?.arrangement;
+  const checking = !previewFilm?.approvable && previewFilm?.status === 'processing'
+    && (previewFilm.executionTask?.status === 'queued' || previewFilm.executionTask?.status === 'running');
+  const failure = !previewFilm?.approvable && previewFilm?.status === 'retryable_failed'
+    ? previewFilm.executionTask?.errorMessage || previewFilm.coverTask?.errorMessage : null;
+  const [movingClip, setMovingClip] = useState(false);
+  const corrections = useMemo(() => failure && arrangement?.editable && previewFilm?.executionTask?.status === 'failed'
+    ? pictureCorrections(arrangement) : [], [arrangement, failure, previewFilm?.executionTask?.status]);
   const clips = useMemo<BatchTimelinePreviewClip[]>(() => (arrangement?.clips ?? []).map(clip => ({
     ...clip, playbackRate: clip.playbackRate ?? 1,
   })), [arrangement?.clips]);
@@ -223,7 +246,7 @@ export default function BatchReviewPreviewDock({
                   : 'bg-warn/20 text-warn'
               }`}
             >
-              {previewFilm.approved ? '已确认' : shotGaps.length ? `待补镜 ${shotGaps.length} 处` : previewFilm.approvable ? '待检查' : previewFilm.status === 'paused' ? '已暂停' : previewFilm.status === 'stopped' ? '已停止' : previewFilm.status === 'retryable_failed' || previewFilm.status === 'needs_attention' ? '需处理' : '处理中'}
+              {previewFilm.approved ? '已确认' : shotGaps.length ? `待补镜 ${shotGaps.length} 处` : previewFilm.approvable ? '待检查' : checking ? '检查中' : previewFilm.status === 'paused' ? '已暂停' : previewFilm.status === 'stopped' ? '已停止' : previewFilm.status === 'retryable_failed' || previewFilm.status === 'needs_attention' ? '需处理' : '处理中'}
             </span>
           )}
         </div>
@@ -240,7 +263,7 @@ export default function BatchReviewPreviewDock({
           ) : (
             <span className="sr-only">共用播放头 · 播放最上层可见成片（空格键播放/暂停）</span>
           )}
-        {previewFilm && !previewAsset && previewFilm.approvable && onToggleReview && (
+        {previewFilm && !previewAsset && (previewFilm.approvable || previewFilm.reviewable) && onToggleReview && (
           <button
             type="button"
             className={`h-7 shrink-0 rounded-lg px-3 text-xs font-medium transition ${
@@ -249,7 +272,8 @@ export default function BatchReviewPreviewDock({
                 : 'btn-primary'
             }`}
             onClick={() => onToggleReview(previewFilm.planId, previewFilm.approved)}
-            disabled={reviewBusy}
+            disabled={reviewBusy || !previewFilm.approvable || !arrangement?.reviewContext}
+            title={!previewFilm.approvable ? (failure || previewFilm.formula?.message) : undefined}
             aria-busy={reviewBusy}
           >
             {reviewBusy ? '正在保存…' : previewFilm.approved ? '✓ 已确认 · 点击撤销' : '确认这条'}
@@ -276,6 +300,18 @@ export default function BatchReviewPreviewDock({
           ))}
         </div>
       )}
+      {!previewAsset && failure && <div role="alert" className="flex shrink-0 flex-wrap items-center gap-2 bg-fail/10 px-3 py-2 text-xs text-fail">
+        {corrections.length > 0 && arrangement && onSourceApply ? <>
+          <span>有 {corrections.length} 个镜头超出原片画面。前移取段可保持时长不变。</span>
+          {corrections.map(({ name, number, shift, edit }) => <button key={edit.clipId} type="button"
+            className="btn-secondary h-6 px-2 text-xs" disabled={movingClip || reviewBusy}
+            onClick={async () => {
+              setMovingClip(true);
+              try { await onSourceApply(arrangement.planId, edit, arrangement); }
+              finally { setMovingClip(false); }
+            }}>第 {number} 镜 {name} 前移 {(shift / 1e6).toFixed(2)} 秒</button>)}
+        </> : <>暂时无法确认。{failure.replace(/^batch-render:\s*/, '')}</>}
+      </div>}
       {!previewAsset && !!previewFilm?.sourceWarnings?.length && (
         <p role="status" className="shrink-0 bg-warn/10 px-3 py-2 text-xs text-warn">{previewFilm.sourceWarnings.join('；')}</p>
       )}
@@ -364,7 +400,8 @@ export default function BatchReviewPreviewDock({
         ) : arrangement ? (
           <div className={styles.previewScreen}>
             {arrangement.formulaPreview && <div className="absolute left-2 top-2 z-20 rounded bg-surface px-2 py-1 text-[11px] text-ink-secondary" role="status">
-              {arrangement.formulaPreview.message}
+              {checking ? '正在检查本次修改，通过后即可点击「确认这条」。'
+                : failure ? '修改后会自动重新检查。' : arrangement.formulaPreview.message}
               {arrangement.formulaPreview.musicError && <p role="alert" className="text-fail">{arrangement.formulaPreview.musicError}</p>}
             </div>}
             <BatchTimelinePreview

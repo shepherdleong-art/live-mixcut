@@ -33,7 +33,7 @@ function summarizeMissingByCode(
   return { sources: codes.reduce((count, code) => count + missingByCode[code], 0), summary: messages.join('；') };
 }
 
-export default function FormulaGenerationSettings({ projectId, batchId, inputRevision, pendingImport, disabled, onEdit, onGenerated, onInputChanged, onAdjustSelection, onOpenMaterial, selectionRevision = 0, viralDraft, onViralDraftSaved }: {
+export default function FormulaGenerationSettings({ aiModelId, projectId, batchId, inputRevision, pendingImport, disabled, onEdit, onGenerated, onInputChanged, onAdjustSelection, onOpenMaterial, selectionRevision = 0, viralDraft, onViralDraftSaved }: {
   projectId: string; batchId: string; inputRevision: number; pendingImport: boolean; disabled: boolean; onEdit: (key: string) => void;
   onGenerated: () => Promise<void>; onInputChanged: () => Promise<void>;
   /** 回审脚本表调整勾选；文案只在审稿处完整编辑。 */
@@ -42,6 +42,7 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
   onOpenMaterial?: (assetId: string, code: string) => void;
   /** 共享勾选在其他页签被改过；只刷新勾选与份数，保留未保存的声音、包装和时长。 */
   selectionRevision?: number;
+  aiModelId: string;
   viralDraft: ViralDraftSelection | null;
   onViralDraftSaved: () => void;
 }) {
@@ -198,7 +199,7 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
     const result = await responseBody<{ confirmation: { sessionId: string }; scriptNumbers: string[] }>(await fetch(
       `/api/live-mixcut/viral/review/confirm?${query}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ runId: draft.runId, scriptIds: draft.scriptIds }),
+        body: JSON.stringify({ runId: draft.runId, scriptIds: draft.scriptIds, providerId: aiModelId }),
       }));
     const current = await responseBody<FormulaSettingsView>(await fetch(url, { cache: 'no-store' }));
     const numbers = new Set(result.scriptNumbers);
@@ -220,15 +221,16 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
       const coverFollowsPackaging = view.saved?.settings.production.cover.mode === 'default';
       const productionNeedsSave = useExternalNarration && view.saved?.settings.production.audio.mode !== 'narration';
       const needsSave = dirty || !view.saved || !coverFollowsPackaging || productionNeedsSave;
+      if (viralDraft) setMessage('正在按勾选的脚本逐句配镜…');
       const saved = viralDraft ? await prepareDraftSettings(viralDraft) : needsSave ? await persistSettings(view) : view;
       apply(saved);
       if (!saved.saved) throw new Error('生成设置尚未保存，请重试。');
       await responseBody(await fetch(url.replace('/settings?', '/generation?'), { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ settingsId: saved.saved.id, expectedInputRevision: saved.inputRevision,
           requestKey: `generate:${saved.saved.id}:${saved.inputRevision}` }) }));
-      setView({ ...saved, editable: false }); setMessage('已开始制作。这里和三个页签都留着，上方进度会按后台制作更新；做到可审的成片后，用进度里的「查看已就绪成片」进检查成片。');
+      setView({ ...saved, editable: false }); setMessage('已开始制作。可在进度中查看明细，成片就绪后可进入审片。');
       await onGenerated();
-    } catch (err) { setError(err instanceof Error ? err.message : '制作未能开始，请重试。'); }
+    } catch (err) { setMessage(''); setError(err instanceof Error ? err.message : '制作未能开始，请重试。'); }
     finally { setBusy(false); submitting.current = false; }
   }
   async function scanMusic() {
@@ -319,7 +321,7 @@ export default function FormulaGenerationSettings({ projectId, batchId, inputRev
       {!viralDraft && view.stale && <p role="status" className="text-sm text-warn">脚本已更新，请按当前脚本重新选择并保存设置。</p>}
       {pendingScripts && <p className="text-sm text-ink-secondary">请先确认上方的脚本预览，再设置份数和音乐；此前已保存的设置仍保留。</p>}
       {!viralDraft && !view.scripts.length && <p className="text-sm text-ink-secondary">确认脚本表后，即可选择脚本和份数。</p>}
-      {!viralDraft && view.viralConfirmed && <p className="text-sm text-ink-secondary">AI 脚本每行固定 1 份：多出的份数已经是独立的脚本行，不会再按同号轮换。</p>}
+      {!viralDraft && view.viralConfirmed && <p className="text-sm text-ink-secondary">AI 脚本每行生成 1 份。旧稿没有匹配结果的细节句会从已分析素材中重新选镜，保留手动指定。</p>}
       {!pendingScripts && (viralDraft || hasScripts) && <>
         <div className="flex flex-wrap items-center gap-2">
           <p className="text-sm font-medium text-ink" data-testid="settings-selection-summary">已选 {selectedCount} 条脚本，共 {total} 份</p>

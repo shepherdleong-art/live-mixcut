@@ -104,6 +104,94 @@ function baseInput(overrides: Partial<SchedulingInput> & Pick<SchedulingInput, '
   assert.equal(timeline.totalDurationUs, 169 * 40_000, '成片时长以读完为准，最后多放 0.76 秒收尾');
 }
 
+// 细节句配音比主镜头长，既不能提前切到全景，也不能用全景补镜。
+for (const seconds of [2.6, 3.4]) {
+  const materials = [
+    material('S1', [{ ...file('S1', { in: 0, out: 2 }), visualEvidence: '皮面特写' }]),
+    material('S2', [{ ...file('S2'), visualEvidence: '客厅整体外观' }], { wide: true }),
+    material('S3', [{ ...file('S3'), visualEvidence: '皮质靠包局部，展示表面纹理' }]),
+  ];
+  const input = baseInput({ script: { scriptNumber: '1', copyIndex: 1,
+    lines: ['这皮面谁懂啊', '客厅看起来更大了'], codes: ['S1', 'S2'] }, materials });
+  const { timeline } = build(input, i => i === 0 ? seconds : 2);
+  assert.deepEqual(timeline.clips.slice(0, 3).map(clip => clip.assetId), ['S1', 'S3', 'S2']);
+  assert.ok(timeline.clips[2].timelineStartUs >= seconds * US);
+}
+
+// 本句 2 秒主镜头接 1 秒补镜，排序第一是刚播放过的主镜头，另一位候选不在前排。
+{
+  const materials = ['S1','S2','S3'].map(code => material(code, [{ ...file(code, { in: 0, out: 2 }),
+    visualEvidence: '皮面颗粒纹理特写' }]));
+  const input = baseInput({ script: { scriptNumber: '2', copyIndex: 1, lines: ['面料用头层牛皮', '皮纹近看清晰'],
+    codes: ['S1','S2'] }, materials,
+    judgment: { similar: [], bestVo: null, related: [{ lineIndex: 0, assetIds: ['S1','S2'] }] } });
+  const { timeline } = build(input, i => i === 0 ? 3 : 1);
+  assert.deepEqual(timeline.clips.slice(0, 3).map(c=>c.assetId), ['S1','S3','S2'], '不得回放刚结束的原片或抢占下一镜');
+}
+
+// 触摸没有明确的做完时刻时，不能把动作开始前的空坐垫当作触摸画面。
+{
+  const materials = [material('M61', [{ ...file('M61', { in: 0.28, out: 4.12,
+    action: { start: 1.75, done: null, end: 5.5 } }), visualEvidence: '手掌抚摸皮面特写' }])];
+  const input = baseInput({ script: { scriptNumber: '1', copyIndex: 1, lines: ['摸着细腻亲肤'], codes: ['M61'] }, materials });
+  const { timeline } = build(input, 1.64);
+  // 1.64 秒配音加 0.76 秒收尾，出点最多 4.12 秒，最迟只能从 1.72 秒开始。
+  assert.equal(timeline.clips[0].sourceInUs, 1_720_000);
+  assert.ok(timeline.clips[0].sourceOutUs <= 4_120_000);
+}
+
+// 同批次另一条已经用了首选补镜时，取同样能看到皮面的另一份原片。
+{
+  const materials = ['S1','S2','S3'].map(code => material(code, [{ ...file(code, { in: 0, out: code === 'S1' ? 2 : 5 }),
+    visualEvidence: '皮面颗粒纹理特写' }]));
+  const input = baseInput({ script: { scriptNumber: '2', copyIndex: 1, lines: ['皮面纹理'], codes: ['S1'] }, materials,
+    judgment: { similar: [], bestVo: null, related: [{ lineIndex: 0, assetIds: ['S2','S3'] }] } });
+  const plan = assignFormulaVoice(input);
+  const timeline = arrangeFormulaTime({ plan, materials, narrations: takes(plan, 3), judgment: input.judgment,
+    scriptNumber: '2', copyIndex: 1, batchUsage: { ordinal: 1, byCode: new Map([['S2',{ count: 1, before: 1 }]]) } });
+  assert.equal(timeline.clips[1].assetId, 'S3');
+}
+
+// 不同成片补尾时，不能一律退回素材池第一份。
+{
+  const materials = [material('S1', [file('S1', { in: 0, out: 2 })]),
+    material('S2', [file('S2')]), material('S3', [file('S3')])];
+  const input = baseInput({ script: { scriptNumber: '1', copyIndex: 1, lines: ['客厅搭配'], codes: ['S1'] }, materials });
+  const plan = assignFormulaVoice(input);
+  const tail = (ordinal: number) => arrangeFormulaTime({ plan, materials, narrations: takes(plan, 2),
+    judgment: null, scriptNumber: '1', copyIndex: ordinal + 1, batchUsage: { ordinal, byCode: new Map() } }).clips.at(-1)!;
+  assert.notEqual(tail(0).assetId, tail(1).assetId);
+}
+
+// 必须共用一条静态展示时，在边界内错开源区间。完成动作的镜头仍保留动作落点。
+for (const action of [undefined, { start: 2, done: 4, end: 5 }]) {
+  const materials = [material('S1', [file('S1', { in: 1, out: 7, duration: 8, action })])];
+  const input = baseInput({ script: { scriptNumber: '1', copyIndex: 1, lines: ['展示'], codes: ['S1'] }, materials });
+  const plan = assignFormulaVoice(input);
+  const take = (ordinal: number) => arrangeFormulaTime({ plan, materials, narrations: takes(plan, 2),
+    judgment: null, scriptNumber: '1', copyIndex: ordinal + 1,
+    batchUsage: { ordinal, byCode: new Map([['S1', { count: 2, before: ordinal }]]) } }).clips[0];
+  const a = take(0), b = take(1);
+  if (action) assert.equal(b.sourceInUs, a.sourceInUs);
+  else assert.ok(b.sourceInUs >= a.sourceOutUs, '相同素材足够长时不重叠');
+  assert.ok(b.sourceOutUs <= 7 * US);
+}
+
+// 同一批的第二条也要遵守逐句匹配的取段，不能为了错开画面把它移到有效片段末尾。
+{
+  const source = file('S1', { in: 1, out: 7, duration: 8 });
+  const materials = [material('S1', [source])];
+  const input = baseInput({ script: { scriptNumber: '1', copyIndex: 2, lines: ['展示'], codes: ['S1'] }, materials });
+  const plan = assignFormulaVoice(input);
+  const timeline = arrangeFormulaTime({ plan, materials, narrations: takes(plan, 2),
+    judgment: null, scriptNumber: '1', copyIndex: 2,
+    lineTakes: [{ lineIndex: 0, text: '展示', takeInUs: 2 * US, takeOutUs: 4 * US, missing: null, candidates: [source] }],
+    batchUsage: { ordinal: 1, byCode: new Map([['S1', { count: 2, before: 1 }]]) } });
+  assert.equal(timeline.clips[0].sourceInUs, 2 * US);
+  assert.equal(timeline.clips[0].sourceOutUs, 4 * US);
+  assert.deepEqual(timeline.clips[0].lineIndexes, [0]);
+}
+
 // 前一句缺不到一秒的画面，后一个公式镜头可以提前进入；配音仍在原句读完后交接。
 {
   const materials = [material('S1', [file('S1', { in: 1, out: 4.92 })]),

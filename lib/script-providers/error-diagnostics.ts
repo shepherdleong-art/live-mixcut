@@ -1,6 +1,7 @@
 import type { ProviderExecutionScope } from './types.ts';
 
 export const providerErrorCategories = [
+  'provider_unavailable',
   'company_gateway_rejected',
   'rate_limited',
   'quota_exceeded',

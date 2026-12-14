@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseEnv } from 'node:util';
 import { clearStackState, readStackState, writeStackState } from '../runtime/stack-state.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -23,7 +24,17 @@ const dataRoot = path.resolve(
   || process.env.CREATIVE_STUDIO_DATA_ROOT
   || path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'LiveMixcut'),
 );
-const requestedPort = Number(process.env.CREATIVE_STUDIO_LITELLM_PORT || 4001);
+// start-desktop.cmd 在桌面服务加载数据目录的 .env.local 前启动代理。
+// 只取端口，避免把文件里的其他服务凭证传给代理进程。
+function configuredPort() {
+  const explicit = process.env.CREATIVE_STUDIO_LITELLM_PORT?.trim();
+  if (explicit) return explicit;
+  const envFile = path.join(dataRoot, '.env.local');
+  if (!fs.existsSync(envFile)) return undefined;
+  return parseEnv(fs.readFileSync(envFile, 'utf8')).CREATIVE_STUDIO_LITELLM_PORT;
+}
+
+const requestedPort = Number(configuredPort() || 4001);
 const port = Number.isInteger(requestedPort) && requestedPort >= 1 && requestedPort <= 65535 ? requestedPort : 4001;
 
 const litellmExe = path.join(root, '.venv-litellm', 'Scripts', 'litellm.exe');

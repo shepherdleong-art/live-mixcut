@@ -299,11 +299,23 @@ try {
   for (const [stageId, resultJson] of stagesBeforeRetry) {
     assert.equal(stagesAfterRetry.get(stageId), resultJson, `重试核验不能改动已有阶段结果：${stageId}`);
   }
-  // 检查结果记录本次采用的计时口径；旧的容器口径结果作废，按新口径重验一次。
-  const rejectedExecutionResult = JSON.parse(stagesAfterRetry.get(executionStageId)!) as
+  // 新检查记录计时口径。旧检查仍需匹配成片和内容指纹。
+  const retriedExecutionResult = JSON.parse(stagesAfterRetry.get(executionStageId)!) as
     { version: number; durationBasisVersion?: string };
-  assert.equal(rejectedExecutionResult.version, 2, '执行检查结果版本随核验口径升级');
-  assert.equal(rejectedExecutionResult.durationBasisVersion, MEDIA_DURATION_BASIS_VERSION, '执行检查记录本次计时口径');
+  assert.equal(retriedExecutionResult.version, 2, '执行检查结果版本随核验口径升级');
+  assert.equal(retriedExecutionResult.durationBasisVersion, MEDIA_DURATION_BASIS_VERSION, '执行检查记录本次计时口径');
+
+  // 临时视图模拟历史读取，正式阶段结果保持不可变。
+  db.exec(`CREATE TEMP VIEW live_mixcut_stage_results AS
+    SELECT stageId, json_remove(json_set(resultJson, '$.version', 1), '$.durationBasisVersion') AS resultJson,
+      createdAt FROM main.live_mixcut_stage_results`);
+  assert.equal(currentCard().approvable, true, '旧版已通过且内容未变的任务仍可审片');
+  db.exec('DROP VIEW temp.live_mixcut_stage_results');
+  db.exec(`CREATE TEMP VIEW live_mixcut_stage_results AS
+    SELECT stageId, json_set(resultJson, '$.version', 1, '$.contentContractHash', 'different') AS resultJson,
+      createdAt FROM main.live_mixcut_stage_results`);
+  assert.equal(currentCard().approvable, false, '旧版检查不能放行改过的成片');
+  db.exec('DROP VIEW temp.live_mixcut_stage_results');
 
   edit({ type: 'set_narration_gain', gainDb: -3 });
   const interruptedTask = currentCard().executionTask!.id;

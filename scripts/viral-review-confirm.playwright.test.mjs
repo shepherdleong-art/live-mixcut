@@ -44,7 +44,7 @@ const fixture = http.createServer(async (request, response) => {
           if (line.text === VO_LINE) return { lineIndex: line.lineIndex, candidates: [], voiceOverIndex: 0 };
           return {
             lineIndex: line.lineIndex,
-            candidates: [{ code: 'G1', score: 8 }, { code: 'P1', score: 7 }, { code: 'P2', score: 6 }],
+            candidates: line.text.includes('先看皮面') ? [{ code: 'P3', score: 9 }] : [{ code: 'G1', score: 8 }, { code: 'P1', score: 7 }, { code: 'P2', score: 6 }],
             voiceOverIndex: null,
           };
         }),
@@ -150,7 +150,7 @@ async function seed(projectId, batchId) {
     const notes = readFormulaMaterialNotes(db, projectId, batchId);
     const vision = { id: 'fake-vision', name: '假画面', model: 'fake/1',
       analyze: async ({ sourceName }) => ({
-        method, durationUs: 6_000_000, summary: '画面内容', sellingPoints: [], semanticTags: [],
+        method, durationUs: 6_000_000, summary: sourceName?.includes('P3') ? '沙发扶手皮面纹理特写' : '画面内容', sellingPoints: [], semanticTags: [],
         qualityIssues: [], coverFrameTimesUs: [],
         usableRanges: [{ startUs: 0, endUs: 6_000_000, qualityScore: 0.9 }],
         scenes: [{ startUs: 0, endUs: 6_000_000, description: '画面内容', labels: [], qualityScore: 0.9 }],
@@ -253,8 +253,8 @@ try {
   review = await json(reviewUrl, undefined, 'GET');
   assert.equal(review.state, 'confirmed');
   assert.equal(review.films.filter(film => film.status === 'planned').length, 2);
-  assert.equal(review.model, null);
-  assert(!calls.some(call => call.kind === 'viral_ranking'));
+  assert.equal(review.model?.model, 'fixture-rank');
+  assert.equal(calls.filter(call => call.kind === 'viral_ranking').length, 1, '只为勾选的稿件配镜');
   await page.getByTestId('script-tab-review').click();
   await expect(page.getByRole('checkbox', { name: '选择脚本 1', exact: true })).not.toBeChecked();
   await expect(page.getByRole('checkbox', { name: '选择脚本 2', exact: true })).toBeChecked();

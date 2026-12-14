@@ -33,8 +33,13 @@ try {
   assert(near(cameraBases.containerUs, 6.044 * US), `容器时长 ${cameraBases.containerUs}`);
   assert(cameraBases.pictureUs < cameraBases.audioUs, '画面必须比音轨短：IMG_1074 的真实形态');
   assert.equal(cameraBases.pictureFromStream, true);
+  const fallback = mediaDurationBases({ ...cameraProbe, videoDurationSource: 'container', audioDurationSource: 'container' });
+  assert.equal(fallback.pictureFromStream, false);
+  assert.equal(fallback.audioFromStream, false);
   assert.equal(cameraBases.audioFromStream, true);
+  assert(cameraProbe.videoDurationSource, '画面时长必须标记来源');
   assert(near(cameraProbe.videoDurationUs!, cameraBases.pictureUs, 1), 'VideoMediaProbe 直接给出画面流时长');
+  assert.equal(cameraProbe.videoStartUs, 0);
 
   // 合法取段：出点落在画面最后一帧上。
   const pictureOk = pictureRangeViolation(cameraBases, { assetId: 'asset-1074', logicalCode: 'M39',
@@ -155,7 +160,7 @@ try {
   assert.throws(() => readFormulaOutputBasis({ version: 1, selectionStageId: 'sel', timelineStageId: 'sch',
     audioSources: [source({ verifiedOutUs: 6 * US })], videoSources: [] }), /原声区间与保存的来源不一致/);
 
-  // 口径版本是旧结果作废的依据，不能悄悄退回旧值。
+  // 历史结果与新核验的版本必须能区分。
   assert.equal(MEDIA_DURATION_BASIS_VERSION, 'formula-media-duration-basis/1');
   const { isCurrentFormulaExecutionResult } = await import('../lib/live-mixcut/formula/execution-store.ts');
   const executionResult = { version: 2, status: 'ready', executionReady: true,
@@ -163,7 +168,7 @@ try {
     contentContractHash: fingerprint, audioMode: 'source', contract: {}, checkedAt: '2026-12-10T00:00:00.000Z' };
   assert.equal(isCurrentFormulaExecutionResult(executionResult), true, '当前口径的结果才有效');
   assert.equal(isCurrentFormulaExecutionResult({ ...executionResult, version: 1, durationBasisVersion: undefined }), false,
-    '旧口径的结果必须按新口径重验一次');
+    '旧结果不能冒充按新口径做过的检查');
   assert.equal(isCurrentFormulaExecutionResult({ ...executionResult, durationBasisVersion: 'formula-media-duration-basis/0' }), false,
     '口径版本不同不能当成已通过');
 

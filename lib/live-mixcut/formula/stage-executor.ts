@@ -26,7 +26,7 @@ import {
   plannedLineForGeneration, speechCacheForGeneration, formulaGenerationMaterialSnapshot,
   formulaGenerationBoundaryForBinding, FORMULA_GENERATION_MATERIAL_SNAPSHOT_VERSION,
 } from './generation-materials.ts';
-import { buildFormulaSchedulePlan, readFormulaScheduleInput, readFormulaScheduleStage, readFormulaScheduleStageResult,
+import { buildFormulaSchedulePlan, formulaBatchShotUsage, readFormulaScheduleInput, readFormulaScheduleStage, readFormulaScheduleStageResult,
   scheduleScriptOf, verifyFormulaScheduleFiles, withFormulaFrozenActions, withFormulaFrozenTakeActions,
   type FormulaScheduleStageResult } from './schedule.ts';
 import { measureFormulaScheduleAudioLoudness } from './schedule-audio-loudness.ts';
@@ -213,6 +213,7 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
           lineTakes: withFormulaFrozenTakeActions(input.voiceStage.input.lineTakes, request) ?? [],
         }, manualFills);
         const timeline = buildFormulaSchedulePlan({ script: scheduleScriptOf(request, output, input.voiceStage.input.script.codes),
+          batchUsage: formulaBatchShotUsage(request, output),
           plan: scheduleInput.plan,
           materials: scheduleInput.materials,
           lineTakes: scheduleInput.lineTakes,

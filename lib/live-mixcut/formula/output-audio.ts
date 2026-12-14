@@ -94,10 +94,18 @@ export function readFormulaOutputBasis(value: unknown): FormulaOutputBasis | und
         + `可用 ${seconds(sourceDurationUs)} 秒；请重试核验、换镜或恢复原声。`);
     }
     let previous = verifiedInUs;
-    const words = item.words.map(entry => {
+    const words = item.words.map((entry, index) => {
       const word = record(entry);
       const sourceInUs = integer(word.sourceInUs), sourceOutUs = integer(word.sourceOutUs);
-      if (sourceInUs < previous || sourceOutUs <= sourceInUs || sourceOutUs > verifiedOutUs) fail('公式声音字幕区间无效');
+      if (sourceInUs < previous || sourceOutUs <= sourceInUs || sourceOutUs > verifiedOutUs) {
+        const source = type === 'source' ? `原声 ${sourceLabel(item.logicalCode, item.fileName, mediaId)}` : '配音';
+        const reason = sourceOutUs <= sourceInUs ? '结束时间必须晚于开始时间'
+          : sourceInUs < verifiedInUs || sourceOutUs > verifiedOutUs
+            ? `超出了声音范围（${seconds(verifiedInUs)}–${seconds(verifiedOutUs)} 秒）`
+            : `与上一段字幕重叠，上一段到 ${seconds(previous)} 秒结束`;
+        fail(`${source}的第 ${index + 1} 段字幕“${text(word.text).slice(0, 30)}”`
+          + `（${seconds(sourceInUs)}–${seconds(sourceOutUs)} 秒）${reason}。请核对${type === 'source' ? '这段原声的有效片段' : '配音和字幕时间'}。`);
+      }
       previous = sourceOutUs;
       return { id: text(word.id), text: text(word.text), sourceInUs, sourceOutUs };
     });

@@ -41,7 +41,7 @@ export function alignPictureDurationUs(durationUs: number, fps: number = FINAL_E
 }
 
 export function mediaDurationBases(
-  media: Pick<VideoMediaProbe, 'durationUs' | 'videoDurationUs' | 'audioDurationUs' | 'hasAudio'>,
+  media: Pick<VideoMediaProbe, 'durationUs' | 'videoDurationUs' | 'audioDurationUs' | 'hasAudio' | 'videoDurationSource' | 'audioDurationSource'>,
 ): MediaDurationBases {
   const containerUs = positiveDuration(media.durationUs) ?? 0;
   const streamVideoUs = positiveDuration(media.videoDurationUs);
@@ -51,8 +51,8 @@ export function mediaDurationBases(
     pictureUs: alignPictureDurationUs(streamVideoUs ?? containerUs),
     // 明确没有音轨时是 0；只有旧记录缺 hasAudio 才回退容器时长。
     audioUs: media.hasAudio === false ? 0 : streamAudioUs ?? containerUs,
-    pictureFromStream: streamVideoUs !== undefined,
-    audioFromStream: streamAudioUs !== undefined,
+    pictureFromStream: streamVideoUs !== undefined && media.videoDurationSource !== 'container',
+    audioFromStream: streamAudioUs !== undefined && media.audioDurationSource !== 'container',
   };
 }
 

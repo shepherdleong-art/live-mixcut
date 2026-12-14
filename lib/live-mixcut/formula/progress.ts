@@ -139,8 +139,11 @@ export function readFormulaGenerationProgress(db: Database.Database, projectId: 
     for (const stage of chain) {
       const result = stage.resultJson ? JSON.parse(stage.resultJson) as StageResult : null;
       if (stage.status === 'failed' || result?.status === 'needs_attention' || result?.status === 'blocked') {
+        // 旧版排时间失败时只保存了笼统报错。重试会重新读取已选镜头与配音，不用修改制作输入。
+        const legacySubtitleError = stage.kind === 'schedule' && stage.errorMessage === '公式声音字幕区间无效';
         return { ...base, phase: stageLabel(stage.kind), status: 'needs_attention',
-          detail: stage.errorMessage || resultMessage(result) || `${stageLabel(stage.kind)}需要处理，请查看这条成片的资料和提示。`,
+          detail: legacySubtitleError ? '字幕时间与实际取用的声音不一致。点击「重新排时间」只处理这一条，保留已选镜头和配音。'
+            : stage.errorMessage || resultMessage(result) || `${stageLabel(stage.kind)}需要处理，请查看这条成片的资料和提示。`,
           retryTaskId: stage.status === 'failed' ? stage.taskId : null,
           retryMatching: Boolean(result?.lineGaps?.some(gap => gap.status === 'match_failed')),
           ...(shotGapItemsOf(result?.lineGaps) ?? {}) };

@@ -238,6 +238,29 @@ try {
   const groupedCues = view().subtitleCues;
   edit({ type: 'split', clipId: 'slot-a', offsetUs: 1_000_000 });
   assert.deepEqual(view().subtitleCues, groupedCues, '连续分割不把短句变回逐字字幕');
+  // 已手动剪去孤立的试音字，后面完整重说。手动剪掉正式首字、不同字或连续叠词仍拦截。
+  for (const [first, firstEnd, cut, allowed] of [
+    ['四', 1_200_000, 4_000_000, true],
+    ['四', 1_200_000, 4_040_000, false],
+    ['三', 1_200_000, 4_000_000, false],
+    ['四', 3_950_000, 4_000_000, false],
+  ] as const) {
+    const take = structuredClone(arrangement);
+    const source = take.formula.audioSources[0];
+    source.verifiedInUs = 800_000;
+    source.words = [
+      { id: 'a', text: first, sourceInUs: firstEnd - 200_000, sourceOutUs: firstEnd },
+      { id: 'b', text: '四', sourceInUs: 4_010_000, sourceOutUs: 4_240_000 },
+      { id: 'c', text: '千', sourceInUs: 4_240_000, sourceOutUs: 4_520_000 },
+      { id: 'd', text: '多', sourceInUs: 4_520_000, sourceOutUs: 4_800_000 },
+    ];
+    Object.assign(take.clips[0], { sourceStartUs: cut, timelineEndUs: 7_000_000 - cut });
+    Object.assign(take.audioPlan.clips[0], { sourceInUs: cut, timelineEndUs: 7_000_000 - cut });
+    createOutputVersion(db, planId, { arrangementJson: take });
+    edit({ type: 'trim', clipId: 'slot-b', sourceStartUs: 500_000, sourceEndUs: 2_500_000 });
+    assert.equal(view().audioPlan!.issues.some(issue => issue.code === 'speech_incomplete'), !allowed);
+    if (allowed) assert.equal(view().subtitleCues[0].text, '四千多');
+  }
   console.log('formula-output-edit: linked edits, readable aligned captions, music ducking validation and legacy settings passed');
 } finally {
   db.close();

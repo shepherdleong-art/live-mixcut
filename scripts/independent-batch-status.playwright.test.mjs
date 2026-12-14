@@ -129,6 +129,19 @@ try {
   await page.getByTestId('review-ready-outputs').click();
   await expect(page.getByTestId('batch-unified-review-screen')).toBeVisible();
   await expect(page.locator('section[aria-label="成片实时预览"]')).toBeVisible();
+  for (const height of [900, 620]) {
+    await page.setViewportSize({ width: 1417, height });
+    await page.mouse.move(600, 400);
+    await page.mouse.wheel(0, 1000);
+    await expect.poll(() => page.evaluate(() => {
+      const toolbar = document.querySelector('body > header').getBoundingClientRect();
+      const nav = document.querySelector('nav[aria-label="实拍混剪步骤"]').getBoundingClientRect();
+      const review = document.querySelector('[data-testid="batch-unified-review-screen"]').getBoundingClientRect();
+      return { overlap: toolbar.bottom > nav.top || nav.bottom > review.top,
+        overflow: review.bottom > innerHeight + 1 || scrollY > 1 };
+    })).toEqual({ overlap: false, overflow: false });
+  }
+  await page.setViewportSize({ width: 1600, height: 1100 });
   await expect(page.getByText('成片尚未就绪，暂无可播放画面。')).toHaveCount(0);
   report.checks.push('就绪后从进度面板进入审片，预览区是有画面的成片');
   await page.reload({ waitUntil: 'networkidle' });

@@ -1,4 +1,5 @@
 import { dataRoot } from './data-root.ts';
+import { ProviderDiagnosticError } from './script-providers/error-diagnostics.ts';
 import {
   inspectCompanyProviderRuntime,
   type CompanyProviderRuntimeStatus,
@@ -111,7 +112,8 @@ export function evaluateProviderExecutionGate(
   return { allowed: true, code: 'ready', executionScope: 'company', message: '公司供应商运行环境可用' };
 }
 
-export class ProviderExecutionGateError extends Error {
+// 本机检查只产生本地文案。代理在写稿中途退出时也保留原因，不按上游网络异常重试。
+export class ProviderExecutionGateError extends ProviderDiagnosticError {
   readonly code: Exclude<ProviderExecutionGateCode, 'ready'>;
   readonly executionScope: ProviderExecutionScope;
 
@@ -120,7 +122,7 @@ export class ProviderExecutionGateError extends Error {
     message: string,
     executionScope: ProviderExecutionScope,
   ) {
-    super(message);
+    super('provider_unavailable', message);
     this.name = 'ProviderExecutionGateError';
     this.code = code;
     this.executionScope = executionScope;

@@ -54,6 +54,9 @@ try {
       expectedSettingsRevision: context.settings.saved.revision, scriptsSessionId: context.settings.scriptsSessionId,
       settings: context.settings.saved.settings }) });
   assert.equal(frozenEdit.status, 409, 'frozen production inputs cannot be changed');
+  await expect(page.getByTestId('script-tab-settings')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('generation-progress-details')).toHaveJSProperty('open', false);
+  await page.screenshot({ path: path.join(fixture.evidence, 'production-compact.png') });
   // 生成后留在生成设置；进度明细按需展开。定位到含 AI 判断的阶段再确认。
   await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
   await page.getByTestId('generation-progress-details').locator('summary').click();
@@ -157,7 +160,7 @@ try {
   // 可生成清单读完前按钮状态不可信，先等清单显示再断言被拦。
   await expect(page.getByTestId('settings-readiness')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('button', { name: '生成', exact: true })).toBeDisabled();
-  await expect(page.getByText(/没有可用的口播原声区间/).first()).toBeVisible();
+  await expect(page.getByTestId('settings-readiness')).toContainText('没有可用的口播原声区间');
   const failedWorkspace = await fixture.request(`${failedContext.base}/workspace${failedContext.q}`);
   assert.equal(failedWorkspace.formulaGeneration?.ready ?? 0, 0, 'missing speech cannot start a fake generation');
   assert.equal(failedWorkspace.formulaGeneration?.needsAttention ?? 0, 0, 'blocked-before-start is not a failed run');

@@ -29,6 +29,7 @@ import {
 } from './common.ts';
 import { pairOverlap, VIRAL_OVERLAP_WARN_PCT } from './overlap.ts';
 import { type FormulaMaterialFolder } from '../formula/material-folders.ts';
+import { showsVisualDetail, visualDetailOf } from '../visual-detail.ts';
 import { filenameShotScale, isWideMaterial } from '../formula/parse.ts';
 import { PREFERRED_MIN_SHOT_US } from '../scheduling/types.ts';
 import {
@@ -592,9 +593,20 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
 
       // 非口播行：先看 AI 排序里平台能用的候选。
       const ranked = rankedByLine.get(`${scriptItem.id}#${line.index}`) ?? [];
-      const wideRequired = hasShotScale && (isFirstLine || isLastLine);
-      const eligibleRanked = ranked.filter(item => groupPlatformOk(item.group, scriptItem.platform)
-        && (!wideRequired || wideCodes.has(item.group.code)));
+      const detail = visualDetailOf(line.text);
+      // 旧审稿快照可能没有时间字段，是否缺分析以素材清单为准，生成前再核验整帧边界。
+      // 同编号可能轮换到多份文件，必须逐份有画面依据。用户明确指定的镜头仍按原选择。
+      const matchesDetail = (group: ShotGroup) => !detail || group.items
+        .filter(item => itemPlatformOk(item, scriptItem.platform))
+        .every(item => !item.missing.length && showsVisualDetail(detail,
+          [item.description, ...item.actions, item.fileName].join(' ')));
+      const wideRequired = !detail && hasShotScale && (isFirstLine || isLastLine);
+      const relevant = ranked.filter(item => groupPlatformOk(item.group, scriptItem.platform)
+        && (!wideRequired || wideCodes.has(item.group.code)) && matchesDetail(item.group));
+      // 勾选后生成时，使用次数和位置只能在与最佳匹配接近的镜头之间取舍。
+      const eligibleRanked = priority.has(`${scriptItem.id}-${copy}`) && relevant.length
+        ? relevant.filter(item => item.score >= Math.max(6, relevant[0].score - 1))
+        : relevant;
       const blockedRanked = ranked.filter(item => !groupPlatformOk(item.group, scriptItem.platform));
 
       // 这一行讲的题材拍了、但都只标了别的平台：标黄写明。
@@ -673,10 +685,17 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
 
       if (!chosen) {
         if (eligibleRanked.length) {
-          const floor = eligibleRanked[0].score * options.minFitPct / 100;
-          const sustained = eligibleRanked.filter(item => !shortCodes.has(item.group.code));
+          // 勾选稿已经过贴合分门槛。在可用且未超出重合上限的候选中，先换原片，再比时长。
+          const fresh = priority.has(`${scriptItem.id}-${copy}`)
+            ? eligibleRanked.filter(({ group }) => !usageOf(group.code)
+              && hardOk(group.code, isFirstLine) && overlapOk(group.code)) : [];
+          const choices = fresh.length ? fresh : eligibleRanked;
+          const floor = choices[0].score * options.minFitPct / 100;
+          const sustained = choices.filter(item => !shortCodes.has(item.group.code));
           const canUseLonger = sustained.some(item => item.score >= floor && hardOk(item.group.code, isFirstLine));
-          const picked = selectShot(canUseLonger ? sustained : eligibleRanked, isFirstLine, isLastLine);
+          const pool = canUseLonger ? sustained : choices;
+          const picked = detail ? runChain(pool, code => hardOk(code, isFirstLine))
+            : selectShot(pool, isFirstLine, isLastLine);
           if (picked) {
             chosen = picked.shot;
             pickReason = picked.how;
@@ -698,6 +717,22 @@ export function planViralBatch(input: ViralPlannerInput): ViralPlannerResult {
               placementFlags.push({ level: 'red', kind: 'dup', text: '找不到不违反查重的贴合镜头，放宽查重' });
             }
           }
+        }
+        if (!chosen && detail) {
+          // 模型漏排时只从看得清该细节的文件补选，不退回同产品的普通展示。
+          const pool = groupList.filter(group => !group.isVo && groupPlatformOk(group, scriptItem.platform)
+            && hardOk(group.code, isFirstLine) && matchesDetail(group));
+          const fallback = pool.sort((a, b) => Number(overlapOk(b.code)) - Number(overlapOk(a.code))
+            || usageOf(a.code) - usageOf(b.code)
+            || Number(shortCodes.has(a.code)) - Number(shortCodes.has(b.code)) || naturalCompare(a.code, b.code))[0];
+          if (!fallback) {
+            skip = { lineIndex: index, reason: `第${index + 1}行「${line.text}」缺少可用的${detail.label}近景，请补充素材或调整该句` };
+            break;
+          }
+          chosen = { group: fallback, score: 0, rank: 0 };
+          pickReason = 'fallback';
+          placementFlags.push({ level: 'yellow', kind: 'fit', text: `按画面分析补选${detail.label}近景，请核对` });
+          if (!overlapOk(fallback.code)) placementFlags.push({ level: 'red', kind: 'dup', text: '细节镜头已超过共用上限' });
         }
         if (!chosen) {
           // 候选都排不进，或者 AI 根本没排出这个平台能用的镜头：用别的镜头顶上并标黄。

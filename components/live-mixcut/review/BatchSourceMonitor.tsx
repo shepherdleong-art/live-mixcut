@@ -53,7 +53,12 @@ export default function BatchSourceMonitor({ session, projectId, onApply, onClos
       <LutVideoPlayer src={`/api/live-mixcut/assets/${encodeURIComponent(asset.assetId)}/preview?projectId=${encodeURIComponent(projectId)}`}
         videoRef={videoRef} ariaLabel={`完整素材：${asset.displayName}`} className="h-full w-full" poster={asset.thumbnailUrl}
         lut={asset.lutId ? { lutId: asset.lutId, url: `/api/live-mixcut/luts/${encodeURIComponent(asset.lutId)}/file` } : null}
-        onLoadedMetadata={event => { setDuration(event.currentTarget.duration); flushSeek(); }}
+        onLoadedMetadata={event => {
+          // 代理或原片的容器可能比画面长，不能把选框上限放宽到音轨末尾。
+          const seconds = event.currentTarget.duration;
+          if (Number.isFinite(seconds) && seconds > 0) setDuration(current => current > 0 ? Math.min(current, seconds) : seconds);
+          flushSeek();
+        }}
         onError={() => setError('源视频加载失败，请检查素材是否可用')} />
     </div>
     <TrimEditor compact clip={{ sourceInFrame: clip.sourceStartUs * FPS / 1e6, sourceOutFrame: clip.sourceEndUs * FPS / 1e6 }}

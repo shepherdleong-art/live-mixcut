@@ -13,6 +13,25 @@ function merge(ranges: Range[]): Range[] {
   return result;
 }
 
+/** 只在剪辑师已把入点移到两次起音之间时，按重说的整句检查。不主动剪片，不改冻结记录。 */
+function editedSpeechStart(source: FormulaOutputAudioSource, clips: readonly Record<string, unknown>[]): FormulaOutputAudioSource {
+  if (source.kind !== 'source' || source.manualMediaId || source.timingSource === 'manual'
+    || source.requiredRanges || source.words.length < 3) return source;
+  const [first, restart, following] = source.words;
+  // 短促的单字、至少一秒停顿、同字重新起句，且第二次起音后紧接下文。
+  if (!/^\p{Script=Han}$/u.test(first.text) || first.text !== restart.text
+    || first.sourceOutUs - first.sourceInUs > 400_000 || restart.sourceInUs - first.sourceOutUs < 1_000_000
+    || following.sourceInUs - restart.sourceOutUs > 350_000) return source;
+  const linked = clips.filter(clip => clip.segmentId === source.slotId);
+  if (linked.length !== 1) return source;
+  const [clip] = linked;
+  const start = clip.sourceStartUs;
+  if (clip.formulaSourceId || clip.assetId !== source.assetId || clip.contentFingerprint !== source.contentFingerprint
+    || clip.sourceEndUs !== source.verifiedOutUs || typeof start !== 'number' || !Number.isSafeInteger(start)
+    || start < first.sourceOutUs || start > restart.sourceInUs) return source;
+  return { ...source, verifiedInUs: start, words: source.words.slice(1) };
+}
+
 /** Derive active sound from immutable manual proofs; never rewrite the generation basis. */
 export function effectiveFormulaOutputBasis(db: Database.Database, projectId: string, outputVersionId: string,
   arrangement: Record<string, unknown>, clips = arrangement.clips as Array<Record<string, unknown>>) {
@@ -61,7 +80,8 @@ export function effectiveFormulaOutputBasis(db: Database.Database, projectId: st
   return { ...basis, replacedNarration, audioSources: sources.map(source => {
     const ranges = merge(replaced.get(source.mediaId) ?? []);
     const first = source.words[0], last = source.words.at(-1);
-    if (!ranges.length || !first || !last) return source;
+    if (!ranges.length) return editedSpeechStart(source, clips ?? []);
+    if (!first || !last) return source;
     const requiredRanges: Range[] = [];
     let start = first.sourceInUs;
     for (const range of ranges) {

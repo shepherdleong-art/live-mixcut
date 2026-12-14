@@ -123,8 +123,8 @@ try {
     const p3 = await bind('素材/P3_产品卖点展示_细节-扶手_全平台_无人出镜_扶手特写.mp4');
     const vo1 = await bind(`素材/VO1_通用口播话术_口播-真人_全平台_单人出镜_“${VO_LINE}”.mp4`);
     const notes = readFormulaMaterialNotes(db, 'p', batchId);
-    const vision = { id: 'fake-vision', name: '假画面', model: 'fake/1', analyze: async () => ({
-      method, durationUs: 6_000_000, summary: '画面内容', sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrameTimesUs: [],
+    const vision = { id: 'fake-vision', name: '假画面', model: 'fake/1', analyze: async ({ sourceName }: { sourceName?: string | null }) => ({
+      method, durationUs: 6_000_000, summary: /G1_|P[345]_/.test(sourceName ?? '') ? '沙发皮面纹理特写' : '沙发客厅全景', sellingPoints: [], semanticTags: [], qualityIssues: [], coverFrameTimesUs: [],
       usableRanges: [{ startUs: 0, endUs: 6_000_000, qualityScore: 0.9 }],
       scenes: [{ startUs: 0, endUs: 6_000_000, description: '画面内容', labels: [], qualityScore: 0.9 }], folders: [],
     }) };
@@ -222,14 +222,23 @@ try {
   // 上一次配镜把 VO1 给了第一条。这次只勾第 2 条的最后一份，中间一份已删除。
   const previous = await scheduleViralReview(db, 'p', batchD, { expectedRunId: priorityRunId });
   assert.equal(previous.films[0]!.slots[0]!.code, 'VO1');
+  let rankedDrafts = 0;
+  const generationModel = makeRankingModel();
   const prepared = await prepareViralDraftGeneration(db, 'p', batchD, {
+    model: { ...generationModel, id: 'selected-model', async complete(input: { userPrompt: string }) {
+      rankedDrafts++;
+      return generationModel.complete(input);
+    } },
     runId: priorityRunId, scriptIds: [`${priorityRunId}-s3`],
   });
+  assert.equal(rankedDrafts, 1, '点击生成应对勾选的稿件做逐句配镜');
   assert.deepEqual(prepared.scriptNumbers, ['3'], '脚本表序号仍按原文案序号与份次稳定映射');
   const priorityView = readViralReviewView(db, 'p', batchD);
   const selectedFilm = priorityView.films.find(film => film.copyIndex === 2 && film.ordinal === 2)!;
   const unselectedFilm = priorityView.films.find(film => film.copyIndex === 1)!;
   assert.equal(selectedFilm.status, 'planned');
+  assert.equal(selectedFilm.slots[1]!.code, 'G1', '皮面抗划句使用模型选出的演示镜头');
+  assert.ok(selectedFilm.slots[1]!.candidates.length, '不能把空候选的备用编号当作配镜结果');
   assert.equal(selectedFilm.copy, 3, '中间份次被删除后，审脚本表仍显示原始份次');
   assert.equal(selectedFilm.slots[0]!.kind, 'vo', '勾选的脚本优先拿到口播镜头');
   assert.equal(selectedFilm.slots[0]!.code, 'VO1');

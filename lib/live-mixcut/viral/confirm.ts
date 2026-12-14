@@ -11,6 +11,7 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type Database from 'better-sqlite3';
+import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
 import ExcelJS from 'exceljs';
 import { BatchDomainError } from '../errors.ts';
 import { confirmFormulaImportSession, createFormulaImportSession, readFormulaInputs } from '../formula/import-store.ts';
@@ -163,19 +164,19 @@ export async function confirmViralScripts(db: Database.Database, projectId: stri
 
 /** 生成开始时，将审稿勾选映射为下游已经使用的编号公式和脚本序号。 */
 export async function prepareViralDraftGeneration(db: Database.Database, projectId: string, batchId: string, input: {
-  runId: string; scriptIds: string[]; signal?: AbortSignal;
+  runId: string; scriptIds: string[]; model: TextJsonModel; signal?: AbortSignal;
 }): Promise<{ confirmation: ViralConfirmationView; scriptNumbers: string[] }> {
-  const { runId, rows, anchor } = readViralReadyScripts(db, projectId, batchId);
+  const { runId, rows } = readViralReadyScripts(db, projectId, batchId);
   if (!runId || runId !== input.runId) throw new BatchDomainError('conflict', '写作批次已更新，请重新核对脚本');
   const ids = new Set(input.scriptIds);
   const selected = rows.filter(row => ids.has(row.id));
   if (!ids.size || selected.length !== ids.size) throw new BatchDomainError('conflict', '所选脚本已变化，请返回审脚本表重新勾选');
   let review = readViralReviewView(db, projectId, batchId);
   const priorityRowIds = [...ids];
-  if (review.canSchedule || (review.state === 'scheduled'
-    && !isDeepStrictEqual(anchor?.priorityRowIds, priorityRowIds))) {
+  // 旧的预排可能只有备用编号。完整匹配可按稿件、素材与模型命中缓存。
+  if (review.canSchedule || review.state === 'scheduled') {
     review = await scheduleViralReview(db, projectId, batchId, {
-      expectedRunId: runId, priorityRowIds, signal: input.signal,
+      expectedRunId: runId, priorityRowIds, model: input.model, signal: input.signal,
     });
   }
   const key = (row: { copyIndex: number; ordinal: number }) => `${row.copyIndex}/${row.ordinal}`;

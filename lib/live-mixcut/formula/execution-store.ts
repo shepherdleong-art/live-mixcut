@@ -11,7 +11,7 @@ import type { BatchWorkspaceTaskView } from '../batch-workspace.ts';
  * 成片执行检查的结果。
  *
  * `version` 和 `durationBasisVersion` 一起表示「这次检查用的时长核验口径」。
- * 口径变化时旧结果作废，让成片按新口径重验一次，而不是被当成已经通过。
+ * 旧版成功记录只用于核对未改动的历史成片，不冒充新口径的检查结果。
  */
 export interface FormulaExecutionResult {
   version: 2; status: 'ready'; executionReady: true;
@@ -41,17 +41,17 @@ function executionResultTable(sourceKind: 'timeline' | 'schedule'): string {
     ? 'live_mixcut_stage_results' : 'live_mixcut_stage_results';
 }
 
-export interface FormulaExecutionProof { stageId: string; result: FormulaExecutionResult }
-
-/**
- * 这条检查结果是否按当前核验口径得出。口径变化后旧结果作废，
- * 让成片按新口径重验一次，而不是被当成已经通过。
- */
+// 成功的旧任务沿用原检查凭据，避免其幂等任务已完成、无法再次入队时丢失就绪状态。
+// 新检查与正式渲染始终重新核对实际视频流和音轨。
+type StoredExecutionResult = FormulaExecutionResult
+  | (Omit<FormulaExecutionResult, 'version' | 'durationBasisVersion'> & { version: 1 });
 export function isCurrentFormulaExecutionResult(value: unknown): value is FormulaExecutionResult {
   const result = value as Partial<FormulaExecutionResult> | null | undefined;
   return result?.version === 2 && result.status === 'ready' && result.executionReady === true
     && result.durationBasisVersion === MEDIA_DURATION_BASIS_VERSION;
 }
+
+export interface FormulaExecutionProof { stageId: string; result: StoredExecutionResult }
 
 /**
  * 这条成片真正通过的检查：结果必须是 ready，且内容指纹等于现在成片的内容。
@@ -71,8 +71,9 @@ export function readFormulaExecutionProof(db: Database.Database, outputVersionId
       const stored = db.prepare(`SELECT resultJson FROM ${executionResultTable(row.sourceKind)} WHERE stageId=?`)
         .get(row.stageId) as { resultJson: string } | undefined;
       if (!stored) continue;
-      const result = JSON.parse(stored.resultJson) as FormulaExecutionResult;
-      if (!isCurrentFormulaExecutionResult(result)) continue;
+      const result = JSON.parse(stored.resultJson) as StoredExecutionResult;
+      if (!result || result.status !== 'ready' || result.executionReady !== true) continue;
+      if (result.version !== 1 && !isCurrentFormulaExecutionResult(result)) continue;
       if (result.outputVersionId !== outputVersionId || result.contentContractHash !== currentHash) continue;
       return { stageId: row.stageId, result };
     }
