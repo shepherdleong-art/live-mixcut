@@ -507,6 +507,76 @@ try {
   assert.deepEqual(parallelFacts, parallelTitles, '并发完成顺序不能改变卖点事实顺序');
   assert.equal(parallelView.run?.counts.rawPoints, 8);
 
+  // 复现两页读完后仍有 84 条事实待整理。首组压到最后返回，第二组需要带反馈重写。
+  {
+    const project = 'parallel-organize-84';
+    seedLiveMixcutProjects({ db }, [project]);
+    await importDetailPageImage(db, project, { sourceName: '详情一.jpg', bytes: pageA });
+    await importDetailPageImage(db, project, { sourceName: '详情二.jpg', bytes: pageB });
+    const source = manyPointExtraction(84);
+    const current = () => sp.readSellingPointProgress(db, project).run!;
+    const starts: string[] = [];
+    let releaseFirst!: () => void;
+    const firstGroup = new Promise<void>(resolve => { releaseFirst = resolve; });
+    let active = 0;
+    let peak = 0;
+    const model: ViralSellingPointVisionModel = {
+      ...makeModel({
+        extract: async ({ pageIndex }) => ({ ...source, points: source.points.slice(pageIndex * 42, pageIndex * 42 + 42) }),
+        recheckQuote: claim => claim,
+      }),
+      async organize({ facts, feedback }) {
+        const first = facts[0]!.id;
+        starts.push(first);
+        peak = Math.max(peak, ++active);
+        try {
+          if (first === 'F1') await firstGroup;
+          else await Promise.resolve();
+          if (first === 'F18' && !feedback) return [];
+          return facts.map(fact => ({ title: fact.title, detail: fact.fact, factIds: [fact.id] }));
+        } finally { active -= 1; }
+      },
+    };
+    const pending = sp.organizeSellingPointExtraction(db, project, { expectedRevision: 0 }, model);
+    await waitFor(() => starts.length > 0, '进入整理');
+    const snapshot = current();
+    releaseFirst();
+    const result = await pending;
+    assert.equal(peak, 4, '整理应复用四路并发上限，不能逐组串行或一次发出全部请求');
+    assert.equal(snapshot.phase, 'organize');
+    assert.equal(snapshot.progress.phase, 'organize');
+    assert.equal(snapshot.progress.pages.completed, 2);
+    assert.deepEqual(snapshot.progress.verification, { completed: 1, total: 1 });
+    assert.deepEqual(snapshot.progress.organization, { completed: 4, total: 5, retries: 1 });
+    assert.equal(snapshot.progress.batches, undefined, '进度接口不返回切片原文');
+    assert.equal(result.run?.state, 'completed');
+    assert.deepEqual(result.run.progress.organization, { completed: 5, total: 5, retries: 1 });
+    assert.equal(result.run.callCount, 9, '两次读图、一次复核、五组整理和一次重写');
+    assert.deepEqual(result.points.map(point => point.factText), source.points.map(point => point.fact));
+
+    // 第二版整理途中停止。已发布的旧版不变，四个在飞请求收到停止信号，第五组不再派发。
+    const signals: AbortSignal[] = [];
+    const cancelling = sp.organizeSellingPointExtraction(db, project,
+      { expectedRevision: result.revision, intent: { mode: 'fresh' } }, {
+        ...model,
+        async organize({ signal }) {
+          signals.push(signal);
+          await delay(5000, undefined, { signal });
+          return [];
+        },
+      });
+    await waitFor(() => signals.length === 4, '四组同时整理');
+    const pendingRun = current();
+    const cancelled = sp.cancelSellingPointExtraction(db, project, {
+      runId: pendingRun.id, expectedRevision: result.revision, modelIdentity: pendingRun.model,
+    });
+    assert.equal((await cancelling).run?.state, 'cancelled');
+    assert.equal(signals.length, 4);
+    assert(signals.every(signal => signal.aborted));
+    assert.equal(cancelled.library?.id, result.library?.id);
+    assert.equal(cancelled.resume.available, true);
+  }
+
   // 8. 关闭应用/进程被强杀后：运行标为已停止，重开后由用户决定是否继续。
   const { processLifecycle } = await import('../lib/process-lifecycle.ts');
   const staleAt = new Date(Date.now() - 10 * 60_000).toISOString();
@@ -591,6 +661,7 @@ try {
     }, recheckModel);
     assert.equal(recheckView.run?.state, 'completed', recheckView.run?.message ?? '复看瞬时拒绝应重试成功');
     assert.equal(recheckAttempts, 2, '复看只重试一次');
+    assert.deepEqual(recheckView.run.progress.verification, { completed: 1, total: 1 });
     assert.deepEqual(delays, [41], '复看重试前按同一退避阶梯等待');
     assert.equal(recheckView.run?.counts.modelCalls, 4, '提取 1 + 复看 2 + 整理 1');
   }
@@ -744,6 +815,7 @@ try {
       assert.equal(batchSizes.slice(1).reduce((sum, size) => sum + size, 0), 24,
         '降级后的批次覆盖全部事实');
       assert.equal(view.points.length, 24);
+      assert.deepEqual(view.run.progress.organization, { completed: 2, total: 2, retries: 0 });
     }
   }
 
@@ -776,7 +848,7 @@ try {
       },
     });
     const failed = await sp.organizeSellingPointExtraction(db, 'organize-batch-limited',
-      { expectedRevision: initial.revision }, limitedModel);
+      { expectedRevision: initial.revision, concurrency: { initial: 2, max: 2 } }, limitedModel);
     assert.equal(failed.run?.state, 'failed');
     assert.deepEqual(batchSizes.slice(0, 2), [19, 19], '第二批复用受限后立即停止，不再发第三批');
     assert.equal(batchSizes.length, 2);
@@ -855,7 +927,7 @@ try {
         },
       });
       const failed = await sp.organizeSellingPointExtraction(db, project,
-        { expectedRevision: initial.revision, retry: { sleep: async () => {} } }, terminalModel);
+        { expectedRevision: initial.revision, concurrency: { initial: 2, max: 2 }, retry: { sleep: async () => {} } }, terminalModel);
       assert.equal(failed.run?.state, 'failed', `${terminalCase.name} 应失败收尾`);
       assert.match(failed.run?.message ?? '', terminalCase.expected);
       assert.deepEqual(batchSizes, [19, 19], `${terminalCase.name} 在第二批判定终止后不再发第三批`);
@@ -909,7 +981,8 @@ try {
     }, retryModel);
     assert.equal(retried.run?.state, 'completed', retried.run?.message ?? '分批瞬时错误应退避重试');
     assert.deepEqual(delays, [29], '按 02 的瞬时错误阶梯带抖动等待');
-    assert.equal(organizeCalls, 4, '第二批失败一次后重试，再处理第三批');
+    assert.equal(organizeCalls, 4, '第二批失败一次后重试，其他两批只处理一次');
+    assert.deepEqual(retried.run.progress.organization, { completed: 3, total: 3, retries: 1 });
     assert.equal(retried.run?.counts.modelCalls, extractCalls + recheckCalls + organizeCalls,
       '每次真实模型调用（含失败请求）都准确计入运行调用数');
     assert.equal(retried.points.length, 56);
@@ -1431,6 +1504,7 @@ try {
       { expectedRevision: initial.revision }, quoteNullView);
     assert.equal(quoted.run?.state, 'completed', quoted.run?.message ?? '单条无原文只排除该条');
     assert.equal(quoted.points.length, 1);
+    assert.deepEqual(quoted.run.progress.verification, { completed: 1, total: 1 }, '排除无原文的一条也算核验完毕');
     assert.equal(quoted.points[0]!.title, '坐垫舒适');
     assert.equal(recheckCalls, 1);
     assert.equal(organizeCalls, 1);

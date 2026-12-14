@@ -72,6 +72,7 @@ export default function BatchSourceMonitor({ session, projectId, onApply, onClos
         try {
           const saved = await onApply(view.planId, { type: 'trim', clipId, sourceStartUs,
             sourceEndUs: sourceStartUs + clip.sourceEndUs - clip.sourceStartUs,
+            ...(clip.formulaSourceId ? { reverifyManualRange: true } : {}),
             expectedEditRevision: view.editRevision, expectedOutputVersionId: view.outputVersionId });
           if (!saved) setError('截取未保存，请重试；若成片已更新，请返回后重新打开素材。');
           return saved;

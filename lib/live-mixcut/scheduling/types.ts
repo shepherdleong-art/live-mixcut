@@ -90,6 +90,8 @@ export interface SchedulingFile {
  */
 export interface SchedulingLineTake {
   lineIndex: number;
+  /** 已由人工指定，排时间时不能自行平移取段。 */
+  manual?: boolean;
   /** 这一句的台词，缺口说明要说清是哪句。 */
   text: string;
   /** 主镜头建议的原片时段；没有时按有效片段取（旧行为）。 */

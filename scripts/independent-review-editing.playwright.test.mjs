@@ -69,6 +69,12 @@ try {
     assetId: replacementAssetId, folders: ['hook_opening', 'experience_process'],
     expectedRevision: materialView.items.find(item => item.assetId === replacementAssetId).foldersRevision,
   }, 'PATCH');
+  const rangesUrl = `${context.base}/formula/ranges${context.q}`;
+  const ranges = await fixture.request(rangesUrl);
+  const replacementRange = ranges.items.find(item => item.assetId === replacementAssetId);
+  await fixture.request(rangesUrl, { assetId: replacementAssetId, contentFingerprint: replacementRange.contentFingerprint,
+    expectedInputRevision: ranges.inputRevision, expectedRangeRevision: 0, confirmed: true,
+    ranges: [{ inUs: 640_000, outUs: 4_000_000 }] }, 'PUT');
   let settings = await fixture.request(`${context.base}/formula/settings${context.q}`);
   await fixture.request(`${context.base}/formula/settings${context.q}`, { expectedInputRevision: settings.inputRevision,
     expectedSettingsRevision: settings.saved.revision, scriptsSessionId: settings.scriptsSessionId,
@@ -152,6 +158,37 @@ try {
   }
   await expect(pool.locator('video')).toHaveCount(0);
   const originalBlock = timeline.locator('div[class*="clipBlock"]').filter({ hasText: 'G1_展示.mp4' }).first();
+  const player = preview.locator('[data-batch-timeline-player]');
+  const cut = intro + before.clips[1].timelineStartUs / 1e6;
+  const seekPreview = async seconds => player.getByRole('slider', { name: '播放位置' }).evaluate((slider, value) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(slider, String(value));
+    slider.dispatchEvent(new Event('input', { bubbles: true }));
+  }, seconds);
+  await seekPreview(cut + 0.4);
+  await expect.poll(() => player.locator('canvas').first().evaluate(canvas =>
+    canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.some((b, i) => i % 4 !== 3 && b > 60))).toBe(true);
+  await page.evaluate(() => {
+    const probe = document.createElement('canvas');
+    probe.width = probe.height = 6;
+    const context = probe.getContext('2d', { willReadFrequently: true });
+    const trace = window.previewTrace = { running: true, blanks: [], frames: 0, colors: [] };
+    const sample = () => {
+      if (!trace.running) return;
+      const canvas = document.querySelector('[data-batch-timeline-player] canvas');
+      if (canvas && canvas.clientWidth && !document.querySelector('[data-source-monitor]')) {
+        context.clearRect(0, 0, 6, 6);
+        context.drawImage(canvas, 0, 0, 6, 6);
+        const pixels = context.getImageData(0, 0, 6, 6).data;
+        const peak = Math.max(...pixels.filter((_, i) => i % 4 !== 3));
+        if (peak < 30) trace.blanks.push([trace.frames, canvas.width, canvas.height]);
+        const color = pixels[0] > 195 && pixels[1] < 40 ? 'red' : pixels[1] > 85 && pixels[0] < 40 ? 'green' : 'other';
+        if (trace.colors.at(-1) !== color) trace.colors.push(color);
+        trace.frames++;
+      }
+      requestAnimationFrame(sample);
+    };
+    sample();
+  });
   await originalBlock.dblclick();
   const sourceMonitor = page.locator('[data-source-monitor]');
   await expect(sourceMonitor).toBeVisible();
@@ -178,6 +215,24 @@ try {
   await replacementCard.dragTo(originalBlock, { targetPosition: { x: 70, y: 20 } });
   await poll(async () => (await fixture.request(arrangementUrl)).clips[1]?.assetId === replacementAssetId, 'drag replacement persisted');
   await expect(page.getByText(/已替换为「G2_替换画面.mp4」/)).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.previewTrace.colors.at(-1))).toBe('red');
+  // 暂停拖动播放头反复越过相邻切点，第一镜纯绿、第二镜纯红。
+  const color = () => page.evaluate(() => window.previewTrace.colors.at(-1));
+  for (let i = 0; i < 3; i++) {
+    await seekPreview(cut - 0.08);
+    await expect.poll(color).toBe('green');
+    await seekPreview(cut);
+    await expect.poll(color).toBe('red');
+  }
+  const afterReplace = await page.evaluate(() => {
+    const trace = window.previewTrace;
+    window.previewTrace = null;
+    trace.running = false;
+    return trace;
+  });
+  assert.deepEqual(afterReplace.blanks, [], '换片、返回成片、跨切点来回拖动期间不能出现空帧');
+  assert.deepEqual(afterReplace.colors.slice(-7), ['red', 'green', 'red', 'green', 'red', 'green', 'red']);
+  console.log('换片与反复拖动预览采样', afterReplace.frames, '帧，空帧', afterReplace.blanks.length);
   const replacementBlock = timeline.locator('div[class*="clipBlock"]').filter({ hasText: 'G2_替换画面.mp4' }).first();
   await replacementBlock.click();
   await inspector.getByRole('button', { name: '画面', exact: true }).click();
@@ -216,9 +271,8 @@ try {
   await inspector.getByRole('button', { name: '应用 BGM 更改', exact: true }).click();
   await poll(async () => (await fixture.request(arrangementUrl)).music.trackId === trackId, 'music edit saved');
   const edited = await fixture.request(arrangementUrl);
-  assert.equal(edited.clips[1].sourceStartUs, 0);
-  // 替换画面从新素材开头取，保留原片段时长；ADR-0009 的一秒内缩让「原出点」不再是绝对终点。
-  assert.equal(edited.clips[1].sourceEndUs, before.clips[1].sourceEndUs - before.clips[1].sourceStartUs);
+  assert.equal(edited.clips[1].sourceStartUs, 640_000, '拖入换片从人工有效片段入点取用');
+  assert.equal(edited.clips[1].sourceEndUs, 640_000 + before.clips[1].sourceEndUs - before.clips[1].sourceStartUs);
   assert.equal(edited.clips[1].timelineStartUs, before.clips[1].timelineStartUs);
   assert.equal(edited.clips[1].timelineEndUs, before.clips[1].timelineEndUs);
   assert(edited.audioPlan.clips.filter(clip => clip.kind === 'source').every(clip => clip.gainDb === -12),

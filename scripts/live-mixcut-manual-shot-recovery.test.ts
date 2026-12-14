@@ -113,8 +113,14 @@ try {
       }) };
     },
   };
+  const judgingStates: string[] = [];
   const judgmentModel = { id: 'fixture', name: '测试判断', model: 'fixture-judgment',
-    async complete() { return { similar: [], bestVo: null, related: [] }; } };
+    async complete() {
+      const progress = getBatchWorkspace(db, 'p', batchId).formulaGeneration;
+      const item = progress?.items.find(item => item.scriptNumber === '12');
+      if (item) judgingStates.push(item.phase + '/' + item.status);
+      return { similar: [], bestVo: null, related: [] };
+    } };
   globalThis.fetch = async (url, init) => {
     if (String(url).endsWith('/audio/speech')) {
       const body = JSON.parse(String(init!.body)) as { input: string };
@@ -141,6 +147,7 @@ try {
   const plan = request.outputs.find(output => output.scriptNumber === '12')!;
   const readyPlan = request.outputs.find(output => output.scriptNumber === '34')!;
   await drain('shot-recovery');
+  assert.ok(judgingStates.includes('AI 判断/running'), `选片缺画面仍继续制作，不应要求指定替代原片：${judgingStates}`);
 
   const view = () => getBatchOutputArrangementView(db, 'p', batchId, plan.planId);
   const versionCount = () => (db.prepare('SELECT COUNT(*) AS n FROM live_mixcut_output_versions WHERE planId=?')
@@ -159,6 +166,19 @@ try {
   assert.ok(first && second && middle);
   assert.equal(checkRows(), 0, '缺口草稿不提前排执行检查');
   const versionsBefore = versionCount();
+  // 旧判断把候选的运镜描述填入 moment，已冻结的缺口草稿也能只读重新核验并推荐。
+  db.exec('SAVEPOINT prior_judgment');
+  try {
+    const oldCandidates = ['G2', 'G1'].map(code =>
+      ({ code, score: 9, subject: '产品', detail: null, action: null, moment: '镜头平移' }));
+    db.prepare(`UPDATE live_mixcut_formula_line_matches SET matchesJson =
+      json_set(matchesJson, '$.judgment[0].candidates', json(?)) WHERE planId=?`)
+      .run(JSON.stringify(oldCandidates), plan.planId);
+    const suggested = view();
+    assert.equal(suggested.gapSuggestions?.[first.gapId]?.assetId, assetIds[0], '推荐未用过的本句候选');
+    assert.equal(suggested.gapSuggestions?.[second.gapId], undefined, '不借其他句的候选填空');
+    assert.deepEqual(suggested.clips, initial.clips, '读取推荐不修改时间轴');
+  } finally { db.exec('ROLLBACK TO prior_judgment; RELEASE prior_judgment'); }
 
   /** 项目素材库里的原片：补镜允许推荐之外的原片。 */
   const unrecommended = await material('X7_自选', 'cyan');
@@ -247,6 +267,37 @@ try {
   const revisionBeforeSecond = view().editRevision;
   const versionBeforeSecond = view().outputVersionId!;
   const beforeSecondFill = view();
+  // 旧草稿中，时间轴上的手动操作已铺满第一句，但旧占位还在。回读保护画面，确认只清已覆盖部分。
+  {
+    const { uncoveredShotGaps } = await import('../lib/live-mixcut/formula/shot-gaps.ts');
+    const { applyBatchOutputClipEdit } = await import('../lib/live-mixcut/output-arrangement.ts');
+    const sample = { ...first, timelineStartUs: 6_080_000, timelineEndUs: 9_320_000 };
+    const spans = [
+      { clipId: 'c1', timelineStartUs: 5_440_000, timelineEndUs: 9_285_000 },
+      { clipId: 'c2', timelineStartUs: 9_285_000, timelineEndUs: 11_840_000 },
+    ];
+    assert.deepEqual(uncoveredShotGaps([sample], spans), [], '两个相接的镜头覆盖原占位');
+    const parts = uncoveredShotGaps([sample], [{ clipId: 'insert', timelineStartUs: 7_000_000, timelineEndUs: 8_000_000 }]);
+    assert.deepEqual(parts.map(g => [g.timelineStartUs, g.timelineEndUs]),
+      [[6_080_000, 7_000_000], [8_000_000, 9_320_000]]);
+    assert.notEqual(parts[0]!.gapId, parts[1]!.gapId);
+    db.exec('SAVEPOINT stale_gap');
+    try {
+      db.prepare("UPDATE live_mixcut_output_versions SET arrangementJson=json_set(arrangementJson,'$.shotGaps',json(?)) WHERE id=?")
+        .run(JSON.stringify([first, second]), versionBeforeSecond);
+      assert.deepEqual(view().shotGaps.map(g => g.gapId), [second.gapId]);
+      assert.equal(view().originalShotGaps?.length, 2, '预览不直接修改已保存缺口');
+      const accept = () => applyBatchOutputClipEdit(db, 'p', batchId, plan.planId, {
+        type: 'accept_shot_coverage', expectedOutputVersionId: versionBeforeSecond, expectedEditRevision: revisionBeforeSecond,
+      });
+      assert.equal(accept().changed, true);
+      assert.throws(accept, /成片已被修改/);
+      assert.equal(view().originalShotGaps, undefined);
+      assert.deepEqual(view().shotGaps.map(g => g.gapId), [second.gapId]);
+      assert.deepEqual(view().clips, beforeSecondFill.clips);
+      assert.equal(checkRows(), 0, '另一句仍有缺口时不启动执行检查');
+    } finally { db.exec('ROLLBACK TO stale_gap; RELEASE stale_gap'); }
+  }
   const secondRequest = { sound: 'source' as const, inUs: 0, outUs: 2_000_000,
     segments: [{ text: '很稳当。', startUs: 100_000, endUs: 800_000 }],
     expectedEditRevision: revisionBeforeSecond, expectedOutputVersionId: versionBeforeSecond };
@@ -258,9 +309,23 @@ try {
   const arrangementBlockers = () => (JSON.parse((db.prepare('SELECT arrangementJson FROM live_mixcut_output_versions WHERE id=?')
     .get(view().outputVersionId) as { arrangementJson: string }).arrangementJson) as { blockers: string[] }).blockers;
   assert.equal(afterSecond.shotGaps.length, 0, '最后缺口清零后移除 shotGaps');
+  const frozenManual = afterSecond.poolAssets.find(item => item.assetId === assetIds[4])!;
+  assert.deepEqual([frozenManual.usableRangeOrigin, frozenManual.usableInUs, frozenManual.usableOutUs],
+    ['manual', 0, 1_000_000], '已无缺口的成片仍向素材池提供人工有效片段');
+  const { applyFormulaManualClipEdit } = await import('../lib/live-mixcut/formula/manual-clip-edit.ts');
+  await assert.rejects(() => applyFormulaManualClipEdit(db, 'p', batchId, plan.planId, {
+    type: 'insert', afterClipId: afterSecond.clips.at(-1)!.clipId, requestKey: 'outside-effective',
+    assetId: frozenManual.assetId, expectedEditRevision: afterSecond.editRevision,
+    expectedOutputVersionId: afterSecond.outputVersionId!,
+    media: { fromPool: true, contentFingerprint: frozenManual.contentFingerprint, inUs: 0, outUs: 2_000_000,
+      protected: null, sound: 'mute', segments: [], confirmed: true },
+  }), /超出有效片段/);
   assert.equal(arrangementBlockers().includes('formula_shot_gap_pending'), false, '补齐后移除 formula_shot_gap_pending');
   assert.equal(arrangementBlockers().includes('formula_execution_pending'), true, '执行检查仍待做');
   assert.equal(checkRows(), 1, '最后一处补齐只排一次执行检查');
+  const checking = getBatchWorkspace(db, 'p', batchId);
+  assert.equal(checking.formulaGeneration?.pending, 1, '补齐后未完成的制作检查必须继续刷新');
+  assert.equal(checking.formulaGeneration?.items.find(item => item.planId === plan.planId)?.shotGaps, undefined);
   const outputVersionId = afterSecond.outputVersionId!;
   const secondClip = afterSecond.clips.find(clip => clip.timelineStartUs === second.timelineStartUs)!;
   assert.equal(secondClip.timelineEndUs, second.timelineEndUs);
@@ -369,6 +434,32 @@ try {
     const replayClip = view().clips.find(clip => clip.assetId === audibleId
       && clip.timelineStartUs === second.timelineStartUs)!;
     assert.deepEqual([replayClip.sourceStartUs, replayClip.sourceEndUs], [520_000, 1_520_000]);
+
+    // 双击已补镜的画面，在素材预览中等长移动取段后应用。
+    const { applyFormulaManualTrim } = await import('../lib/live-mixcut/formula/manual-clip-edit.ts');
+    const trim = {
+      type: 'trim' as const, clipId: replayClip.clipId, sourceStartUs: 1_200_000, sourceEndUs: 2_200_000,
+      expectedOutputVersionId: afterB.outputVersionId!, expectedEditRevision: afterB.editRevision,
+    };
+    assert.throws(() => applyBatchOutputClipEdit(db, 'p', batchId, plan.planId, trim), /核验记录/);
+    await assert.rejects(() => applyFormulaManualTrim(db, 'p', batchId, plan.planId,
+      { ...trim, sourceStartUs: 3_200_000, sourceEndUs: 4_200_000 }), /越界/);
+    assert.equal(proofCount(), proofCountAfterB);
+    await applyFormulaManualTrim(db, 'p', batchId, plan.planId, trim);
+    const saved = view();
+    const trimmed = saved.clips.find(clip => clip.clipId === replayClip.clipId)!;
+    assert.deepEqual([trimmed.sourceStartUs, trimmed.sourceEndUs], [1_200_000, 2_200_000]);
+    assert.notEqual(trimmed.formulaSourceId, replayClip.formulaSourceId);
+    assert.deepEqual(trimmed, { ...replayClip, sourceStartUs: trim.sourceStartUs,
+      sourceEndUs: trim.sourceEndUs, formulaSourceId: trimmed.formulaSourceId });
+    assert.deepEqual(saved.audioPlan, afterB.audioPlan);
+    assert.equal(saved.editRevision, afterB.editRevision + 1);
+    await assert.rejects(() => applyFormulaManualTrim(db, 'p', batchId, plan.planId, trim), /已被修改/);
+    restore(afterB);
+    assert.deepEqual(view().clips, afterB.clips);
+    restore(saved);
+    assert.deepEqual(view().clips, saved.clips);
+    assert.equal(proofCount(), proofCountAfterB + 1);
   }
 
   // 七、混合模式回归：缺口句与其他句合到同一镜头项时，两种声音方式都能产出缺口草稿。

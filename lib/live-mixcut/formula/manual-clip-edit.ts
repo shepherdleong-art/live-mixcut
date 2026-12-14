@@ -2,10 +2,10 @@ import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { BatchDomainError } from '../errors.ts';
 import { listAssetSources } from '../media-catalog.ts';
-import { applyBatchOutputClipEdit, getBatchOutputArrangementView } from '../output-arrangement.ts';
+import { applyBatchOutputClipEdit, getBatchOutputArrangementView, type BatchOutputClipEdit } from '../output-arrangement.ts';
 import { verifyFormulaCandidate, recheckFormulaCandidate } from './candidate-media.ts';
 import { parseFormulaAvailableRanges, type FormulaRangeBounds } from './range-contract.ts';
-import { formulaManualMediaTable, readFormulaManualMedia, type FormulaManualMediaProof, type FormulaReplacedSpeechRange } from './manual-media.ts';
+import { formulaManualMediaTable, manualMediaForClip, readFormulaManualMedia, type FormulaManualMediaProof, type FormulaReplacedSpeechRange } from './manual-media.ts';
 import { parseFormulaManualSpeech } from './manual-speech.ts';
 import { effectiveFormulaOutputBasis } from './manual-audio-basis.ts';
 import { readFormulaMaterialView } from './material-view.ts';
@@ -36,10 +36,68 @@ function formulaUsableRange(db: Database.Database, projectId: string, batchId: s
   }
 }
 
+function insertManualProof(db: Database.Database, projectId: string, outputVersionId: string,
+  requestKey: string, inputJson: string, proof: FormulaManualMediaProof) {
+  const table = formulaManualMediaTable(db, outputVersionId);
+  db.prepare(`INSERT INTO ${table} (id,projectId,outputVersionId,assetId,requestKey,inputJson,proofJson,createdAt)
+    VALUES (?,?,?,?,?,?,?,?)`).run(proof.id, projectId, outputVersionId, proof.candidate.assetId,
+    requestKey, inputJson, JSON.stringify(proof), new Date().toISOString());
+}
+
+/** 双击人工画面等长移动选框。只从当前片段取得身份与保护条件，旧记录留给撤销和分割出的其他片段。 */
+export async function applyFormulaManualTrim(db: Database.Database, projectId: string, batchId: string, planId: string,
+  edit: Extract<BatchOutputClipEdit, { type: 'trim' }>, signal = new AbortController().signal) {
+  const view = getBatchOutputArrangementView(db, projectId, batchId, planId);
+  const { outputVersionId } = view;
+  if (!view.editable || !view.formulaPreview || !outputVersionId || outputVersionId !== edit.expectedOutputVersionId
+    || view.editRevision !== edit.expectedEditRevision) {
+    throw new BatchDomainError('conflict', '成片已被修改，请重新打开素材后截取');
+  }
+  const clip = view.clips.find(item => item.clipId === edit.clipId);
+  const prior = clip && manualMediaForClip(db, projectId, outputVersionId, { ...clip });
+  if (!clip || !prior) throw new BatchDomainError('conflict', '人工片段已变化，请重新打开素材后截取');
+  const { sourceStartUs: inUs, sourceEndUs: outUs } = edit;
+  if (!Number.isSafeInteger(inUs) || !Number.isSafeInteger(outUs) || inUs < 0 || inUs % FRAME_US !== 0
+    || outUs - inUs !== clip.sourceEndUs - clip.sourceStartUs) {
+    throw new BatchDomainError('invalid_input', '请按帧移动选框并保持原片段时长');
+  }
+  if (inUs >= prior.inUs && outUs <= prior.outUs) return applyBatchOutputClipEdit(db, projectId, batchId, planId, edit);
+  if (prior.sound === 'source') {
+    throw new BatchDomainError('conflict', '这段画面保留了原声，超出已核对的区间时请重新换片并核对台词');
+  }
+  if (prior.protected && (inUs > prior.protected.inUs || outUs < prior.protected.outUs)) {
+    throw new BatchDomainError('invalid_input', '所选区间会截断已确认的保护动作，请调整入出点');
+  }
+  const { assetId, contentFingerprint } = clip;
+  const candidate = await verifyFormulaCandidate(db, projectId, assetId, contentFingerprint,
+    listAssetSources(db, assetId).map(source => ({ id: source.id, location: source.locationJson })), signal);
+  if (!candidate) throw new BatchDomainError('conflict', '原片无法读取或内容已变化，请重新选择素材');
+  const violation = pictureRangeViolation(mediaDurationBases(candidate.media), { assetId, range: { inUs, outUs } });
+  if (violation) throw new BatchDomainError('invalid_input', violation);
+  return db.transaction(() => {
+    signal.throwIfAborted();
+    recheckFormulaCandidate(db, projectId, candidate);
+    const usable = formulaUsableRange(db, projectId, batchId, assetId);
+    if (usable && (inUs < usable.inUs || outUs > usable.outUs)) {
+      throw new BatchDomainError('invalid_input', `请将截取区间移到有效片段 ${seconds(usable.inUs)}–${seconds(usable.outUs)} 秒内`);
+    }
+    const table = formulaManualMediaTable(db, outputVersionId);
+    const source = db.prepare(`SELECT json_extract(inputJson, '$.gapId') AS gapId FROM ${table}
+      WHERE id=? AND projectId=? AND outputVersionId=?`).get(prior.id, projectId, outputVersionId) as { gapId: string | null } | undefined;
+    // 只有整段移动才能代表原句，分割后的一小段不能在重试配镜时替换整句。
+    const gapId = clip.sourceStartUs === prior.inUs && clip.sourceEndUs === prior.outUs ? source?.gapId : undefined;
+    const proof = { ...prior, id: `manual-media:${randomUUID()}`, candidate, inUs, outUs };
+    insertManualProof(db, projectId, outputVersionId, proof.id,
+      JSON.stringify({ ...edit, previousProofId: prior.id, gapId }), proof);
+    // trim 在同一个事务内复查版本、时长和新核验记录，失败时一起回滚。
+    return applyBatchOutputClipEdit(db, projectId, batchId, planId, { ...edit, formulaSourceId: proof.id });
+  })();
+}
+
 export type FormulaManualClipEdit = ({ type: 'replace'; clipId: string } | { type: 'insert'; afterClipId: string | null; timelineStartUs?: number }
   | { type: 'apply_shot_gap'; gapId: string }) & {
   assetId: string; expectedOutputVersionId: string; expectedEditRevision: number; requestKey: string;
-  media: { contentFingerprint: string; inUs: number; outUs: number; protected: FormulaRangeBounds | null;
+  media: { contentFingerprint: string; inUs: number; outUs: number; protected: FormulaRangeBounds | null; fromPool?: boolean;
     sound: 'mute' | 'source'; segments: unknown[]; confirmed: boolean; speechConfirmed?: boolean; replaceNarrationClipIds?: string[] };
 };
 
@@ -66,6 +124,7 @@ export async function applyFormulaManualClipEdit(db: Database.Database, projectI
         : { gapId: input.gapId }),
     expectedOutputVersionId: input.expectedOutputVersionId, expectedEditRevision: input.expectedEditRevision,
     media: { contentFingerprint: input.media.contentFingerprint, inUs: input.media.inUs, outUs: input.media.outUs,
+      ...(input.media.fromPool === true ? { fromPool: true } : {}),
       protected: input.media.protected ? { inUs: input.media.protected.inUs, outUs: input.media.protected.outUs } : null, sound: input.media.sound,
       ...(input.media.sound === 'source' ? { segments: input.media.segments, speechConfirmed: true,
         ...(narrationIds.length ? { replaceNarrationClipIds: [...narrationIds].sort() } : {}) } : {}) } });
@@ -82,6 +141,16 @@ export async function applyFormulaManualClipEdit(db: Database.Database, projectI
       return { view, replay: true, gap: undefined as FormulaShotGap | undefined };
     }
     if (view.editRevision !== input.expectedEditRevision) throw new BatchDomainError('conflict', '成片已被修改，请刷新后重试');
+    if (input.media.fromPool === true) {
+      const asset = view.poolAssets.find(item => item.assetId === input.assetId);
+      if (!asset || asset.contentFingerprint !== input.media.contentFingerprint || asset.excluded) {
+        throw new BatchDomainError('conflict', '素材池已变化，请刷新后重新拖入');
+      }
+      if (asset.needsManualRange || (asset.usableInUs != null && input.media.inUs < asset.usableInUs)
+        || (asset.usableOutUs != null && input.media.outUs > asset.usableOutUs)) {
+        throw new BatchDomainError('invalid_input', '拖入的画面超出有效片段，请核对素材范围后重试');
+      }
+    }
     if (input.type === 'replace') {
       const target = view.clips.find(clip => clip.clipId === input.clipId);
       if (!target) throw new BatchDomainError('not_found', '待替换片段不存在');
@@ -258,10 +327,7 @@ export async function applyFormulaManualClipEdit(db: Database.Database, projectI
     const current = check();
     if (current.replay) return unchanged(current.view);
     recheckFormulaCandidate(db, projectId, candidate);
-    const manualMediaTable = formulaManualMediaTable(db, input.expectedOutputVersionId);
-    db.prepare(`INSERT INTO ${manualMediaTable} (id,projectId,outputVersionId,assetId,requestKey,inputJson,proofJson,createdAt)
-      VALUES (?,?,?,?,?,?,?,?)`).run(proof.id, projectId, input.expectedOutputVersionId, input.assetId,
-      input.requestKey, inputJson, JSON.stringify(proof), new Date().toISOString());
+    insertManualProof(db, projectId, input.expectedOutputVersionId, input.requestKey, inputJson, proof);
     if (input.type === 'apply_shot_gap') {
       return applyBatchOutputClipEdit(db, projectId, batchId, planId, {
         type: 'apply_shot_gap', gapId: input.gapId, assetId: input.assetId,

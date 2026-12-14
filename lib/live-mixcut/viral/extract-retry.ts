@@ -6,6 +6,7 @@ import {
   type ProviderErrorCategory,
 } from '../../script-providers/error-diagnostics.ts';
 import { AdaptiveAnalysisLimiter } from '../formula/analysis-concurrency.ts';
+import { VIRAL_EXTRACT_CONCURRENCY } from './extract-estimate.ts';
 
 export interface ViralExtractConcurrencyOptions {
   initial?: number;
@@ -106,8 +107,9 @@ function retryDisposition(error: Error, providerError: ProviderDiagnosticError |
 }
 
 export function createViralExtractLimiter(options: ViralExtractConcurrencyOptions = {}): AdaptiveAnalysisLimiter {
-  const initial = Math.max(1, Math.min(4, Math.floor(options.initial ?? 4)));
-  const max = Math.max(initial, Math.min(4, Math.floor(options.max ?? 4)));
+  const cap = VIRAL_EXTRACT_CONCURRENCY;
+  const initial = Math.max(1, Math.min(cap, Math.floor(options.initial ?? cap)));
+  const max = Math.max(initial, Math.min(cap, Math.floor(options.max ?? cap)));
   return new AdaptiveAnalysisLimiter({
     initial,
     max,
@@ -182,37 +184,31 @@ export async function runViralExtractRetry<T>(
   }
 }
 
-/**
- * Preserve input order while a shared limiter controls actual in-flight calls.
- * After the first terminal error no new work is dispatched; already-running
- * requests are allowed to settle before the error is rethrown.
- */
-export async function mapWithViralExtractRetry<T, R>(
+/** 每次实际请求单独领取额度，组内校验重写不占用第二层额度。 */
+export type ViralExtractRequest = <R>(work: (signal: AbortSignal) => Promise<R>) => Promise<R>;
+
+/** 保持输入顺序。终止错误先停止派发和退避，再等在飞工作收尾。 */
+export async function mapViralExtractJobs<T, R>(
   items: readonly T[],
   limiter: AdaptiveAnalysisLimiter,
   retryOptions: ViralExtractRetryOptions,
   signal: AbortSignal,
-  worker: (item: T, index: number) => Promise<R>,
+  worker: (item: T, request: ViralExtractRequest, index: number) => Promise<R>,
 ): Promise<R[]> {
   const results = new Array<R>(items.length);
-  // This signal stops queued calls and retry timers. Workers already reading
-  // tiles keep the caller's signal so they can finish saving their checkpoints.
   const dispatch = new AbortController();
   const dispatchSignal = AbortSignal.any([signal, dispatch.signal]);
   const stopDispatch = (error: Error) => dispatch.abort(error);
+  const request: ViralExtractRequest = work => runViralExtractRetry(
+    limiter, retryOptions, dispatchSignal, () => work(dispatchSignal), stopDispatch,
+  );
   let cursor = 0;
   const runners = Array.from({ length: Math.max(1, limiter.max) }, async () => {
     while (!dispatchSignal.aborted) {
       const index = cursor++;
       if (index >= items.length) return;
       try {
-        results[index] = await runViralExtractRetry(
-          limiter,
-          retryOptions,
-          dispatchSignal,
-          () => worker(items[index]!, index),
-          stopDispatch,
-        );
+        results[index] = await worker(items[index]!, request, index);
       } catch (error) {
         stopDispatch(viralExtractErrorInfo(error, signal).error);
       }
@@ -221,4 +217,16 @@ export async function mapWithViralExtractRetry<T, R>(
   await Promise.all(runners);
   dispatchSignal.throwIfAborted();
   return results;
+}
+
+/** 看图请求沿用外部信号，其他批失败后已在飞的切片仍能保存断点。 */
+export function mapWithViralExtractRetry<T, R>(
+  items: readonly T[],
+  limiter: AdaptiveAnalysisLimiter,
+  retryOptions: ViralExtractRetryOptions,
+  signal: AbortSignal,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  return mapViralExtractJobs(items, limiter, retryOptions, signal,
+    (item, request, index) => request(() => worker(item, index)));
 }

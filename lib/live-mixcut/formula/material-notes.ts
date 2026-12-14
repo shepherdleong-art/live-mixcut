@@ -128,6 +128,8 @@ export interface FormulaMaterialNoteItem {
   inputFingerprint: string; source: FormulaMaterialSource; profile: FormulaMaterialProfile | null; stale: boolean;
   /** 这段素材的画面分析（按内容指纹存在项目下，换批次也认得）；界面只需要有效片段和描述。 */
   analysis: FormulaMaterialAnalysisView | null;
+  /** 该绑定仍缺画面分析时保留最近一次失败原因，其他素材的分析不清除此项。 */
+  videoAnalysisError?: string;
   /** 当前用途；人工用途（包括明确清空）优先于 AI。 */
   folders: FormulaMaterialFolder[];
   foldersRevision: number;
@@ -442,7 +444,7 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
   const voiceObservations = collection
     ? readFormulaMaterialVoiceObservations(db, collection.id, assetIds)
     : new Map<string, FormulaMaterialVoiceObservation>();
-  const items = index.bindings.map(binding => {
+  const items: FormulaMaterialNoteItem[] = index.bindings.map(binding => {
     const definition = binding.logicalCode ? definitions.get(binding.logicalCode) : undefined;
     // 只提供内容判断需要的字段；原表中的盘符路径、下载链接等不发给模型。
     const fields = definition ? Object.fromEntries(Object.entries(definition.fields).filter(([key]) =>
@@ -582,6 +584,25 @@ export function readFormulaMaterialNotes(db: Database.Database, projectId: strin
         }),
     };
   });
+  // 单条补分析后最近一次运行只覆盖该条。按本批次绑定回读失败记录，已有画面结果的直接跳过。
+  if (collection && run) {
+    const missing = new Map(items.filter(item => !item.analysis && !item.excluded && item.available)
+      .map(item => [item.bindingId, item]));
+    if (missing.size) {
+      const failures = db.prepare(`SELECT errorsJson FROM live_mixcut_formula_material_organize_runs
+        WHERE collectionId=? AND errorsJson <> '[]' ORDER BY startedAt DESC, rowid DESC`);
+      for (const row of failures.iterate(collection.id) as Iterable<{ errorsJson: string }>) {
+        for (const error of parseRunErrors(row.errorsJson)) {
+          if (error.stage !== 'video') continue;
+          const item = missing.get(error.bindingId);
+          if (!item) continue;
+          item.videoAnalysisError = error.message || '画面分析未完成，请重新分析';
+          missing.delete(error.bindingId);
+        }
+        if (!missing.size) break;
+      }
+    }
+  }
   return { revision: index.revision, run, analysisScope: scope, items,
     defaultSelection: items.filter(item => item.inScope && item.available && !item.excluded).map(item => item.bindingId),
     speechService: { configured: speechService.configured, name: formulaSpeechServiceLabel(speechService) } };
@@ -615,18 +636,22 @@ function materialSpeechView(bindingId: string, plannedLine: string | null, servi
   return { ...base, status: error ? 'failed' : 'pending', message: error?.message ?? null };
 }
 
-function runFromRow(row: RunRow): FormulaMaterialOrganizeRun {
-  let errors: FormulaMaterialOrganizeRun['errors'] = [];
-  let bindingIds: string[] = [];
-  let providers: FormulaMaterialOrganizeRun['providers'] = { vision: null, boundary: null, speech: null };
+function parseRunErrors(errorsJson: string): FormulaMaterialOrganizeRun['errors'] {
   try {
-    const parsed = JSON.parse(row.errorsJson);
-    if (Array.isArray(parsed)) errors = parsed.map(item => ({ bindingId: String(item?.bindingId ?? ''),
+    const parsed = JSON.parse(errorsJson);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map(item => ({ bindingId: String(item?.bindingId ?? ''),
       stage: ['organize', 'video', 'review', 'speech', 'classify'].includes(item?.stage) ? item.stage : 'video',
       ...(typeof item?.phase === 'string'
         && ['coarse', 'start_review', 'end_review', 'finalize'].includes(item.phase) ? { phase: item.phase } : {}),
       message: String(item?.message ?? '') }));
-  } catch { errors = []; }
+  } catch { return []; }
+}
+
+function runFromRow(row: RunRow): FormulaMaterialOrganizeRun {
+  const errors = parseRunErrors(row.errorsJson);
+  let bindingIds: string[] = [];
+  let providers: FormulaMaterialOrganizeRun['providers'] = { vision: null, boundary: null, speech: null };
   try {
     const input = JSON.parse(row.inputJson);
     if (Array.isArray(input)) bindingIds = input.flatMap(item => typeof item?.bindingId === 'string' ? [item.bindingId] : []);

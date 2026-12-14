@@ -4,6 +4,8 @@ import {
   MATERIAL_DROP_MIN_US,
   materialDragCount,
   materialDropInGap,
+  materialDropRange,
+  materialGapRange,
   materialInsertAnchor,
   materialInsertDurationUs,
 } from '../components/live-mixcut/review/material-drop.ts';
@@ -46,5 +48,18 @@ assert.equal(Math.round(Math.round(onePointTwo * FINAL_EDIT_FPS / 1_000_000) * 1
 assert.ok(onePointTwo <= 1_200_000 && onePointTwo > 1_100_000);
 assert.ok(materialInsertDurationUs(0.6) >= MATERIAL_DROP_MIN_US);
 assert.ok(materialInsertDurationUs(0.3) < MATERIAL_DROP_MIN_US, '不足 0.5 秒由调用方拒绝');
+
+const analyzed = { displayName: '展示.mp4', durationSec: 11, usableInUs: 1_010_000, usableOutUs: 4_550_000 };
+assert.deepEqual(materialDropRange(analyzed, 2_600_000), { inUs: 1_040_000, outUs: 3_640_000 });
+assert.deepEqual(materialDropRange(analyzed), { inUs: 1_040_000, outUs: 4_040_000 });
+assert.deepEqual(materialDropRange({ ...analyzed, usableOutUs: 2_570_000 }), { inUs: 1_040_000, outUs: 2_560_000 });
+assert.throws(() => materialDropRange(analyzed, 3_520_000), /有效片段.*换片需要/);
+assert.throws(() => materialDropRange({ ...analyzed, usableOutUs: 1_550_000 }), /不足/);
+const fresh = { ...analyzed, usableInUs: null, usableOutUs: null };
+assert.throws(() => materialDropRange({ ...fresh, needsManualRange: true }), /手动设置/);
+assert.deepEqual(materialDropRange(fresh), { inUs: 0, outUs: 3_000_000 });
+assert.deepEqual(materialGapRange(analyzed, { timelineStartUs: 1_015_000, timelineEndUs: 1_285_000 }),
+  { inUs: 1_040_000, outUs: 1_320_000 }, '不到半秒的缺口按实际两端对齐');
+assert.throws(() => materialGapRange(analyzed, { timelineStartUs: 0, timelineEndUs: 4_000_000 }), /还差/);
 
 console.log('live-mixcut material drop: gap anchor, multi-drag count, duration alignment passed');

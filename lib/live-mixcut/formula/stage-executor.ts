@@ -447,7 +447,7 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
         settings: request.input.settings, selectionRules: request.input.selectionRules, materialSnapshot: snapshot!,
       }, {
         model: await resolveMatchingModel({ sessions: request.input.sessions, materialNotes: request.input.materialNotes, refId: request.id }),
-        usage: formulaLineMatchUsage(db, request.id, output.planId), signal,
+        usage: () => formulaLineMatchUsage(db, request.id, output.planId), signal,
       }) : [];
       const result = await selectFormulaOutputV2(db, claim.task.projectId, request, output, signal, {
         document: documents.find(document => document.copyIndex === output.copyIndex),

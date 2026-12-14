@@ -140,9 +140,12 @@ export function isDirectlyPlayable(media: VideoMediaProbe, filePath: string): bo
  * 用 ffmpeg 表达式实现，force_divisible_by=2 保证 yuv420p 合法。
  */
 export function previewProxyScaleFilter(): string {
-  return `scale=w='if(gt(iw,ih),min(iw,${BATCH_PROXY_LONG_EDGE}),min(iw,${BATCH_PROXY_SHORT_EDGE}))'`
-    + `:h='if(gt(iw,ih),min(ih,${BATCH_PROXY_SHORT_EDGE}),min(ih,${BATCH_PROXY_LONG_EDGE}))'`
-    + ':force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p';
+  // 分项拼接。生产构建合并相邻模板字符串时曾丢失宽度表达式末尾的 ))'。
+  return [
+    `scale=w='if(gt(iw,ih),min(iw,${BATCH_PROXY_LONG_EDGE}),min(iw,${BATCH_PROXY_SHORT_EDGE}))'`,
+    `h='if(gt(iw,ih),min(ih,${BATCH_PROXY_SHORT_EDGE}),min(ih,${BATCH_PROXY_LONG_EDGE}))'`,
+    'force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p',
+  ].join(':');
 }
 
 /** 代理文件名：`<原片基名>_proxy.mp4`，同目录重名时追加指纹短码。 */

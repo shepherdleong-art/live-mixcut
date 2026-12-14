@@ -15,6 +15,7 @@ const FRAME_US = 1_000_000 / FPS;
 export interface ShotGapFillSession {
   planId: string;
   gapId: string;
+  assetId?: string;
 }
 
 export interface BatchShotGapFillDockProps {
@@ -22,6 +23,7 @@ export interface BatchShotGapFillDockProps {
   batchId: string;
   view: BatchOutputClipEditView;
   gap: FormulaShotGap;
+  initialAssetId?: string;
   onPlayFrom: (bodySec: number) => void;
   onApply: (planId: string, edit: Record<string, unknown>) => Promise<boolean>;
   /** 导入成功后刷新成片视图，让新原片出现在素材池；失败不会走到这里。 */
@@ -36,11 +38,12 @@ export interface BatchShotGapFillDockProps {
  * 人声需要的画面长度，取窗等长放进缺口；声音沿用这一句已生成的配音（静音画面），
  * 保留原声的替换由服务端按完整台词核验。
  */
-export default function BatchShotGapFillDock({ projectId, batchId, view, gap, onPlayFrom, onApply, onAssetImported, onClose }: BatchShotGapFillDockProps) {
+export default function BatchShotGapFillDock({ projectId, batchId, view, gap, initialAssetId, onPlayFrom, onApply, onAssetImported, onClose }: BatchShotGapFillDockProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const available = useMemo(() => view.poolAssets.filter(asset => !asset.excluded), [view.poolAssets]);
-  const [assetId, setAssetId] = useState<string>(available[0]?.assetId ?? '');
+  const suggested = view.gapSuggestions?.[gap.gapId];
+  const [assetId, setAssetId] = useState<string>(initialAssetId ?? suggested?.assetId ?? available[0]?.assetId ?? '');
   const asset = available.find(item => item.assetId === assetId) ?? null;
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -68,10 +71,13 @@ export default function BatchShotGapFillDock({ projectId, batchId, view, gap, on
     : (durationSec > 0 ? Math.floor(durationSec * FPS) : asset?.durationSec ? Math.floor(asset.durationSec * FPS) : 0);
   const sourceFrames = Math.max(1, usableOutFrames);
   const tooShort = sourceFrames - usableInFrames < gapFrames;
+  const firstFrame = suggested?.assetId === assetId
+    ? Math.max(usableInFrames, Math.min(sourceFrames - gapFrames, Math.round(suggested.inUs / FRAME_US)))
+    : usableInFrames;
   const editable = view.editable && Boolean(asset) && !tooShort && !saving && !importing;
   const usableOutUs = asset?.usableOutUs ?? (durationSec > 0 ? Math.round(durationSec * 1e6) : null);
 
-  const pendingSeekRef = useRef<number | null>(0);
+  const pendingSeekRef = useRef<number | null>(firstFrame / FPS);
   const flushSeek = () => {
     const video = videoRef.current;
     const target = pendingSeekRef.current;
@@ -192,7 +198,7 @@ export default function BatchShotGapFillDock({ projectId, batchId, view, gap, on
       <div className="shrink-0 px-3 pb-1 text-xs text-ink-secondary" role="status">
         <p className="truncate" title={gap.text}>台词：{gap.text || '这一句还没有可用画面'}</p>
         <p className="mt-0.5 text-ink-tertiary">
-          缺口需要 {(gapLengthUs / 1e6).toFixed(2)} 秒画面；{gap.missing ? `缺少${gap.missing}。` : ''}
+          缺口需要 {(gapLengthUs / 1e6).toFixed(2)} 秒画面。{suggested ? '已找到本句可用的候选，请先预览。' : gap.missing ? `${gap.missing}。` : ''}
           声音沿用这一句已生成的配音，补镜画面不重排其他已确认镜头。
         </p>
       </div>
@@ -205,7 +211,7 @@ export default function BatchShotGapFillDock({ projectId, batchId, view, gap, on
             {available.length === 0 && <option value="">本项目没有可用原片</option>}
             {available.map(item => (
               <option key={item.assetId} value={item.assetId}>
-                {item.displayName}{item.durationSec ? ` · ${item.durationSec.toFixed(1)}s` : ''}
+                {suggested?.assetId === item.assetId ? '本句推荐 · ' : ''}{item.displayName}{item.durationSec ? ` · ${item.durationSec.toFixed(1)}s` : ''}
               </option>
             ))}
           </select>
@@ -251,7 +257,7 @@ export default function BatchShotGapFillDock({ projectId, batchId, view, gap, on
               </p>
             ) : (
               <TrimEditor key={`trim-${asset.assetId}`} compact
-                clip={{ sourceInFrame: usableInFrames, sourceOutFrame: usableInFrames + gapFrames }} clipIndex={gap.lineIndex}
+                clip={{ sourceInFrame: firstFrame, sourceOutFrame: firstFrame + gapFrames }} clipIndex={gap.lineIndex}
                 asset={{ durationUs: usableOutUs ?? Math.round(Math.max(durationSec, 0) * 1e6), thumbnailUrl: asset.thumbnailUrl }}
                 disabled={!editable} commitLabel="应用到本句" commitDisabled={!editable}
                 onPreview={sec => { pendingSeekRef.current = sec; videoRef.current?.pause(); flushSeek(); }}

@@ -10,6 +10,7 @@ import sharp from 'sharp';
 import { spawnSync } from 'node:child_process';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'formula-output-packaging-'));
+process.env.LIVE_MIXCUT_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
 process.env.FINAL_EDIT_ALIGNMENT_BASE_URL = 'https://alignment.example';
@@ -107,6 +108,27 @@ try {
   // A23's allocation seam uses fixed identities/seed, independent of UUIDs, worker order and database storage.
   assert(timeline.result?.status === 'planned');
   const plannedTimeline = timeline.result;
+  const withTitles = structuredClone(request);
+  const third = withTitles.outputs[0];
+  third.scriptKey = '1:4';
+  third.scriptNumber = '3';
+  withTitles.input.presentationProject = {
+    packagingTitle: '全实木床', packagingSubtitle: '全实木床',
+    sellingPoints: ['全实木床', '加高床头', '齐边设计', '大板直拼'],
+    coverTitles: { '3': { primary: '全实木床', secondary: '靠着看书更舒服' } },
+  };
+  const text = initialFormulaPresentation(withTitles, third.planId, 'timeline-fixture', plannedTimeline).packaging.varsOverrides;
+  assert.equal(text?.subtitle, '靠着看书更舒服', '第三条脚本使用第三条文案，不能把表头算进脚本序号');
+  assert.deepEqual([text?.point1, text?.point2, text?.point3], ['加高床头', '齐边设计', '大板直拼']);
+  const { renderBatchOutputCover } = await import('../lib/live-mixcut/batch-renderer.ts');
+  const edge = views[1];
+  db.exec('SAVEPOINT cover_edge');
+  applyBatchOutputClipEdit(db, 'p', batchId, edge.planId, { type: 'set_cover', assetId, timeUs: 1_999_999,
+    expectedEditRevision: edge.editRevision, expectedOutputVersionId: edge.outputVersionId! });
+  const edgeCover = await renderBatchOutputCover({ db, projectId: 'p', batchId, planId: edge.planId,
+    batchVersionId: request.batchVersionId, outputVersionId: edge.outputVersionId! });
+  assert.equal((await sharp(edgeCover.coverAbsolutePath).metadata()).format, 'jpeg', '旧版片尾前一微秒仍能生成封面');
+  db.exec('ROLLBACK TO cover_edge; RELEASE cover_edge');
   const randomRequest = structuredClone(request);
   randomRequest.seed = 'fixed-presentation-acceptance';
   randomRequest.outputs = Array.from({ length: 16 }, (_, index) => ({ ...request.outputs[0], planId: `output-${index}`, copyIndex: index + 1 }));

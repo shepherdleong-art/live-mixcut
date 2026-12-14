@@ -13,14 +13,14 @@ import type { BatchReviewIssue } from '@/lib/live-mixcut/review-context';
 import { audioClips } from '@/lib/media-core/audio-edit';
 import { reviewAudioClips } from './audio-tracks';
 import { FINAL_EDIT_FPS } from '@/lib/media-core/render-contract';
-import type { MaterialDragItem, SelectionTarget, TimelineTool, UnifiedFilmState } from './types';
+import type { SelectionTarget, TimelineTool, UnifiedFilmState } from './types';
 import styles from './batch-unified-review.module.css';
 import BatchReviewSubtitleChip from './BatchReviewSubtitleChip';
 import AudioWaveform from '@/components/audio/AudioWaveform';
 import { subtitleSplitEdit } from './subtitle-edit';
 import { videoTrimRange, type VideoTrimRange } from './video-trim';
 import { snapMovingClip } from '@/lib/media-core/timeline-snap';
-import { materialDragCount, MATERIAL_DROP_MIN_US, materialDropInGap, materialInsertAnchor, materialInsertDurationUs } from './material-drop';
+import { materialDragCount, materialDropInGap, materialInsertAnchor, materialDropRange, materialGapRange } from './material-drop';
 import { buildVideoUsage, type ReviewUsageGroup } from './video-usage';
 
 function groupStyle(group?: ReviewUsageGroup): CSSProperties {
@@ -80,7 +80,7 @@ export interface BatchReviewTimelineDockProps {
   onOpenCoverEditor: (planId: string) => void;
   onOpenSource?: (planId: string, clipId: string) => void;
   /** 从缺口块直接打开素材库补镜；保存后由工作台聚焦下一处。 */
-  onFillGap?: (planId: string, gapId: string) => void;
+  onFillGap?: (planId: string, gapId: string, assetId?: string) => void;
 }
 
 /** 取某成片指定音轨的片段列表与源音频总时长。 */
@@ -139,6 +139,11 @@ export default function BatchReviewTimelineDock({
 }: BatchReviewTimelineDockProps) {
   const onSeek = playhead.seek;
   const scrollRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (selection?.kind === 'gap') {
+      scrollRef.current?.querySelector('[data-selected-gap]')?.scrollIntoView({ block: 'center', inline: 'center' });
+    }
+  }, [selection]);
   const [snapLinePx, setSnapLinePx] = useState<number | null>(null);
   const [snapLineLabel, setSnapLineLabel] = useState<string>('');
 
@@ -839,13 +844,14 @@ export default function BatchReviewTimelineDock({
   };
 
   // Drag and Drop Material Handling：拖入即保存，不再经过确认弹层。
-  const dragItems = (e: React.DragEvent): MaterialDragItem[] => {
+  const dragItems = (e: React.DragEvent): BatchOutputPoolAssetView[] => {
     try {
       const parsed: unknown = JSON.parse(e.dataTransfer.getData('application/json'));
       const list = Array.isArray(parsed) ? parsed : [parsed];
-      return list.filter((item): item is MaterialDragItem => !!item && typeof item === 'object'
-        && typeof (item as MaterialDragItem).assetId === 'string' && poolAssetsById.has((item as MaterialDragItem).assetId))
-        .slice(0, 50);
+      return list.slice(0, 50).flatMap(item => {
+        const asset = typeof item?.assetId === 'string' ? poolAssetsById.get(item.assetId) : undefined;
+        return asset ? [asset] : [];
+      });
     } catch { return []; }
   };
 
@@ -903,9 +909,7 @@ export default function BatchReviewTimelineDock({
           throw new Error('这段画面含必须保留的原声，已阻止静音换片。请拖到空隙插入，或先处理这段原声。');
         }
         const lengthUs = replaceClip.sourceEndUs - replaceClip.sourceStartUs;
-        if (item.durationSec != null && item.durationSec * 1e6 < lengthUs) {
-          throw new Error(`「${item.displayName}」只有 ${item.durationSec.toFixed(1)} 秒，覆盖不了这段 ${(lengthUs / 1e6).toFixed(1)} 秒的镜头。`);
-        }
+        const range = materialDropRange(item, lengthUs);
         const edit: Record<string, unknown> = { type: 'replace', clipId: replaceClip.clipId, assetId: item.assetId };
         if (film.formula) {
           if (!arrangement.outputVersionId) throw new Error('这条成片还没有可编辑版本，请刷新后重试。');
@@ -913,7 +917,7 @@ export default function BatchReviewTimelineDock({
             requestKey: `material-drop:${crypto.randomUUID()}`,
             expectedEditRevision: arrangement.editRevision,
             expectedOutputVersionId: arrangement.outputVersionId,
-            formulaMedia: { contentFingerprint: item.contentFingerprint, inUs: 0, outUs: lengthUs, protected: null,
+            formulaMedia: { contentFingerprint: item.contentFingerprint, ...range, fromPool: true, protected: null,
               sound: 'mute', segments: [], confirmed: true },
           });
         }
@@ -929,10 +933,10 @@ export default function BatchReviewTimelineDock({
       const anchor = materialInsertAnchor(clips, target);
       if (!anchor) throw new Error('没有找到插入位置，请刷新时间轴后重试。');
       let view: Arrangement = arrangement;
+      const ranges = items.map(item => materialDropRange(item));
       for (let index = items.length - 1; index >= 0; index--) {
         const item = items[index];
-        const durationUs = materialInsertDurationUs(item.durationSec);
-        if (durationUs < MATERIAL_DROP_MIN_US) throw new Error(`「${item.displayName}」短于 0.5 秒，无法插入时间轴。`);
+        const range = ranges[index];
         const edit: Record<string, unknown> = {
           type: 'insert', assetId: item.assetId, afterClipId: anchor.afterClipId,
           ...(anchor.timelineStartUs !== undefined ? { timelineStartUs: anchor.timelineStartUs } : {}),
@@ -943,10 +947,10 @@ export default function BatchReviewTimelineDock({
             requestKey: `material-drop:${crypto.randomUUID()}`,
             expectedEditRevision: view.editRevision,
             expectedOutputVersionId: view.outputVersionId,
-            formulaMedia: { contentFingerprint: item.contentFingerprint, inUs: 0, outUs: durationUs, protected: null,
+            formulaMedia: { contentFingerprint: item.contentFingerprint, ...range, fromPool: true, protected: null,
               sound: 'mute', segments: [], confirmed: true },
           });
-        } else edit.durationUs = durationUs;
+        } else edit.durationUs = range.outUs - range.inUs;
         const saved = await onMediaEdit(target.planId, edit, view);
         if (!saved) throw new Error('插入没有保存成功，请重试。');
         inserted++;
@@ -1425,7 +1429,9 @@ export default function BatchReviewTimelineDock({
                           : 'bg-warn/20 text-warn'
                       }`}
                     >
-                      {film.approved ? '已通过' : film.approvable ? '待审核' : film.status === 'paused' ? '已暂停' : film.status === 'stopped' ? '已停止' : film.status === 'retryable_failed' || film.status === 'needs_attention' ? '需处理' : '处理中'}
+                      {film.approved ? '已通过' : film.approvable ? '待审核' : film.status === 'paused' ? '已暂停' : film.status === 'stopped' ? '已停止' : film.status === 'retryable_failed' || film.status === 'needs_attention' ? '需处理'
+                        : film.executionTask?.status === 'queued' || film.executionTask?.status === 'running' ? '检查中'
+                        : film.coverStatus === 'queued' || film.coverStatus === 'running' ? '生成封面中' : '处理中'}
                     </span>
                     {!!film.arrangement?.shotGaps?.length && (
                       <span data-testid={`shot-gap-badge-${film.planId}`}
@@ -1439,7 +1445,9 @@ export default function BatchReviewTimelineDock({
                   {film.formula && <p className="mt-1 text-[10px] text-warn" role="status">
                     {film.arrangement?.reviewContext?.issues.some(issue => issue.kind === 'deviation') ? `人工改编 · ${film.approved ? '已确认' : '待审'}。` : ''}
                     {film.formula.replacementCount > 0 ? `替换 ${film.formula.replacementCount} 处 · ${film.approved ? '已确认' : '待审'}。` : ''}
-                    {(film.formula.reviewMarks?.length ?? 0) > 0 ? `AI 改过 ${film.formula.reviewMarks.length} 处 · ${film.approved ? '已确认' : '待审'}。` : ''}{film.formula.message}
+                    {(film.formula.reviewMarks?.length ?? 0) > 0 ? `AI 改过 ${film.formula.reviewMarks.length} 处 · ${film.approved ? '已确认' : '待审'}。` : ''}
+                    {film.arrangement?.originalShotGaps ? '请在预览区核对已覆盖的画面。'
+                      : film.arrangement?.shotGaps.length ? '点缺口补镜，或从素材池拖入镜头。' : film.formula.message}
                   </p>}
                   <div className="flex items-center justify-between text-[10px] text-ink-tertiary pt-2 border-t border-hairline/60">
                     <span>{film.formula && !film.arrangement && !film.formula.bodyDurationUs ? '时长待确定' : `时长 ${film.durationSec.toFixed(1)}s`}</span>
@@ -1545,7 +1553,8 @@ export default function BatchReviewTimelineDock({
                           渲染任务失败：{film.fullRenderTask.errorMessage}
                         </li>
                       )}
-                      {film.blockers.filter(message => message !== '正在检查实际画面、声音、字幕和包装').map((message) => (
+                      {film.blockers.filter(message => message !== '正在检查实际画面、声音、字幕和包装'
+                        && message !== 'formula_shot_gap_pending').map((message) => (
                         <li key={`b-${message}`} className="truncate" title={`无法继续：${message}`}>
                           无法继续：{message}
                         </li>
@@ -1799,13 +1808,53 @@ export default function BatchReviewTimelineDock({
                           key={`shot-gap:${film.planId}:${gap.gapId}`}
                           data-testid={`shot-gap-${film.planId}`}
                           data-gap-line-index={gap.lineIndex}
+                          data-selected-gap={isSelected || undefined}
                           className={`${styles.gapBlock} ${isSelected ? styles.gapBlockSelected : ''}`}
                           style={{ left: (gap.timelineStartUs / 1e6) * zoom,
-                            width: Math.max(36, ((gap.timelineEndUs - gap.timelineStartUs) / 1e6) * zoom) }}
+                            width: ((gap.timelineEndUs - gap.timelineStartUs) / 1e6) * zoom }}
                           role="button"
                           tabIndex={0}
                           title={`第 ${gap.lineIndex + 1} 句待补镜：${gap.text}${gap.missing ? `；${gap.missing}` : ''}`}
                           onClick={(event) => { event.stopPropagation(); selectGap(); }}
+                          onDragOver={event => {
+                            event.stopPropagation();
+                            if (!dropBusy && arrangement?.editable && event.dataTransfer.types.includes('application/json')) {
+                              event.preventDefault();
+                              event.dataTransfer.dropEffect = 'copy';
+                              setDropTarget(null);
+                            }
+                          }}
+                          onDrop={async event => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            setDropTarget(null);
+                            if (dropBusy || !arrangement?.editable || !arrangement.outputVersionId) return;
+                            const items = dragItems(event);
+                            const asset = arrangement.poolAssets.find(item => item.assetId === items[0]?.assetId && !item.excluded);
+                            if (items.length !== 1 || !asset) {
+                              setDropNotice({ kind: 'error', message: '请从素材池拖入一段可用素材补镜。' });
+                              return;
+                            }
+                            setDropBusy(true);
+                            try {
+                              const range = materialGapRange(asset, gap);
+                              selectGap();
+                              setDropNotice({ kind: 'busy', message: '正在保存画面…' });
+                              const saved = await onMediaEdit(film.planId, {
+                                type: 'apply_shot_gap', gapId: gap.gapId, assetId: asset.assetId,
+                                requestKey: `material-drop:${crypto.randomUUID()}`,
+                                expectedEditRevision: arrangement.editRevision, expectedOutputVersionId: arrangement.outputVersionId,
+                                formulaMedia: { contentFingerprint: asset.contentFingerprint, ...range, fromPool: true,
+                                  protected: null, sound: 'mute', segments: [], confirmed: true },
+                              }, arrangement);
+                              if (!saved) throw new Error('画面没有保存成功，请重试。');
+                              setDropNotice({ kind: 'ok', message: `第 ${gap.lineIndex + 1} 句已使用「${asset.displayName}」，可双击调整取段。` });
+                            } catch (error) {
+                              setDropNotice({ kind: 'error', message: error instanceof Error ? error.message : '画面未保存，请重试。' });
+                            } finally {
+                              setDropBusy(false);
+                            }
+                          }}
                           onKeyDown={(event) => {
                             if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectGap(); }
                           }}
@@ -1822,7 +1871,7 @@ export default function BatchReviewTimelineDock({
                               onClick={event => { event.stopPropagation(); onFillGap(film.planId, gap.gapId); }}
                               onPointerDown={event => event.stopPropagation()}
                               onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation(); }}>
-                              补镜
+                              精调
                             </button>
                           )}
                         </div>

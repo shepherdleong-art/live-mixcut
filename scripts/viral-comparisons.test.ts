@@ -523,5 +523,8 @@ try {
   console.log('viral-comparisons: 对照结果、编号过滤、缓存、换模型不算过期、重新对照、跳过与自动对照、口播台词合并通过');
 } finally {
   db.close();
+  // 素材分析还会打开临时数据根下的应用库，Windows 删除目录前需释放该连接。
+  const { closeDb } = await import('../lib/db.ts');
+  closeDb();
   fs.rmSync(root, { recursive: true, force: true });
 }

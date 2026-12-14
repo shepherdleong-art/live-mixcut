@@ -40,6 +40,7 @@ interface BatchCoverEditorDrawerProps {
   initialAssetId: string | null;
   initialTimeUs: number;
   title: FrozenBatchCoverTitleConfig | null;
+  scriptCoverTitle?: { primary: string; secondary: string };
   framing?: CoverFraming | null;
   outputPreset: OutputPresetId;
   packaging?: FinalEditPackagingConfig;
@@ -58,7 +59,7 @@ function durationUsOf(asset: BatchOutputPoolAssetView | null): number | null {
 
 function clampTimeUs(timeUs: number, asset: BatchOutputPoolAssetView | null): number {
   const durationUs = durationUsOf(asset);
-  return durationUs == null ? 0 : Math.max(0, Math.min(timeUs, durationUs - 1));
+  return durationUs == null ? 0 : Math.max(0, Math.min(timeUs, durationUs - Math.round(1_000_000 / FINAL_EDIT_FPS)));
 }
 
 function cloneTitle(title: FrozenBatchCoverTitleConfig | null, outputWidth: number): BatchCoverEditorTitleDraft {
@@ -103,6 +104,7 @@ export default function BatchCoverEditorDrawer({
   initialAssetId,
   initialTimeUs,
   title,
+  scriptCoverTitle,
   framing,
   outputPreset,
   packaging,
@@ -274,7 +276,7 @@ export default function BatchCoverEditorDrawer({
                 aria-label="封面截帧时间"
                 type="range"
                 min={0}
-                max={selectedDurationUs == null ? 0 : selectedDurationUs / 1_000_000}
+                max={clampTimeUs(selectedDurationUs ?? 0, selectedAsset) / 1_000_000}
                 step={1 / FINAL_EDIT_FPS}
                 value={selectedTimeUs / 1_000_000}
                 disabled={!selectedAsset || selectedDurationUs == null}
@@ -305,6 +307,23 @@ export default function BatchCoverEditorDrawer({
           </main>
 
           <aside className={styles.coverControlsPanel}>
+            {scriptCoverTitle && <section>
+              <h3>本条脚本的封面文案</h3>
+              <p className="text-xs text-ink-secondary">{scriptCoverTitle.primary}<br />{scriptCoverTitle.secondary}</p>
+              <button type="button" className="btn-secondary text-xs" disabled={busy} onClick={() => {
+                setDraft(current => {
+                  const next = { ...current, titleEdited: true, title: { ...current.title, ...scriptCoverTitle } };
+                  if (current.packaging?.enabled) {
+                    const vars = { ...current.packaging.varsOverrides, title: scriptCoverTitle.primary, subtitle: scriptCoverTitle.secondary };
+                    for (const key of ['point1', 'point2', 'point3'] as const) {
+                      if (vars[key] === vars.title || vars[key] === vars.subtitle) vars[key] = '';
+                    }
+                    next.packaging = { ...current.packaging, varsOverrides: vars };
+                  }
+                  return next;
+                });
+              }}>使用本条脚本文案</button>
+            </section>}
             <section>
               <h3>画面构图</h3>
               <div className="space-y-3">

@@ -23,6 +23,7 @@ const calls = [];
 const fixtureErrors = [];
 let holdPage = null;
 let held = null;
+let holdStage = null;
 let differentProduct = false;
 let terminalExtractPage = null;
 const fixture = http.createServer(async (request, response) => {
@@ -75,6 +76,7 @@ const fixture = http.createServer(async (request, response) => {
     } else {
       throw new Error(`未知任务：${prompt.task}`);
     }
+    if (holdStage === prompt.task) await new Promise(resolve => { held = resolve; });
     response.writeHead(200, { 'Content-Type': 'application/json' })
       .end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(answer) } }] }));
   } catch (error) {
@@ -224,8 +226,29 @@ try {
   // 第一版只用第一张图，稍后复现已有卖点时追加第二张的场景。
   await detailSection.getByRole('listitem').filter({ hasText: filenames[1] }).getByRole('button', { name: '删除' }).click();
   await expect(page.getByText(filenames[1], { exact: true })).toHaveCount(0);
+  holdStage = 'visual_evidence_closed_question';
   await extract.click();
+  const progress = page.getByRole('group', { name: '卖点提取进度' });
+  const progressBar = name => progress.getByRole('progressbar', { name, exact: true });
+  await expect(progress).toContainText('正在核验证据', { timeout: 20_000 });
+  await expect(progressBar('读取详情页')).toHaveAttribute('aria-valuetext', '3/3 片');
+  await expect(progressBar('证据核验')).toHaveAttribute('aria-valuenow', '0');
+  await expect(progressBar('证据核验')).toHaveAttribute('aria-valuemax', '1');
+  await expect(progress).toContainText('已用');
+  holdStage = 'organize_product_selling_points';
+  held();
+  held = null;
+  await expect(progress).toContainText('正在整理卖点', { timeout: 20_000 });
+  await expect(progressBar('证据核验')).toHaveAttribute('aria-valuetext', '1/1 条');
+  await expect(progressBar('整理卖点')).toHaveAttribute('aria-valuetext', '0/1 组');
+  await expect(progressBar('整理卖点')).toHaveAttribute('aria-valuenow', '0');
+  await expect(page.getByText(/正在读取详情页，提取完成后/)).toHaveCount(0);
+  await progress.screenshot({ path: path.join(evidence, '00-progress.png') });
+  holdStage = null;
+  held();
+  held = null;
   await expect.poll(async () => (await points()).run?.state, { timeout: 40_000 }).toBe('completed');
+  await expect(progress).toHaveCount(0);
   let view = await points();
   assert.equal(view.revision, 1);
   assert.equal(view.points.length, 1);

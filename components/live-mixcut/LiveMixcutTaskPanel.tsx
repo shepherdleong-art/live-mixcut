@@ -332,7 +332,10 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
   // 一条成片修改后，其他成片仍可审，批次会是 partially_completed。
   // 旧任务列表里还没有这次复检，按当前工作区的待处理条数继续刷新，直到成功或失败。
   const hasPendingProduction = workspace?.batch.id === selectedBatchId
-    && workspace.batch.controlState === 'running' && (workspace.formulaGeneration?.pending ?? 0) > 0;
+    && workspace.batch.controlState === 'running'
+    && ((workspace.formulaGeneration?.pending ?? 0) > 0 || workspace.cards.some(card =>
+      card.executionTask?.status === 'queued' || card.executionTask?.status === 'running'
+      || card.coverStatus === 'queued' || card.coverStatus === 'running'));
   const shouldPollBatch = hasActiveBatchTask || hasActiveFormalRender || hasPendingProduction || batchStatus === 'running';
 
   // 任务轮询:进入批次时拉一次(与周期轮询彻底分开)。
@@ -736,8 +739,9 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
   function handleProgressItem(planId: string) {
     const card = workspace?.cards.find(item => item.planId === planId);
     const progressItem = formulaGeneration?.items.find(item => item.planId === planId);
-    if (card?.reviewable) {
-      const gap = progressItem?.shotGaps?.[0];
+    const gap = progressItem?.shotGaps?.[0];
+    if (card?.reviewable || gap) {
+      setIssuePlanId(null);
       setReviewFocus(current => ({ planId, tab: 'subtitle',
         ...(gap ? { gapLineIndex: gap.lineIndex, gapId: gap.gapId } : {}), nonce: (current?.nonce ?? 0) + 1 }));
       setActiveStep(2);
@@ -766,7 +770,8 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
   }
   const formulaProgress = workspace && formulaGeneration
     ? <FormulaGenerationProgressPanel progress={formulaGeneration} controlState={workspace.batch.controlState}
-      busy={phaseEBusy !== null} onControl={action => void controlBatch(action)} onRetry={taskId => void retryRenderTask(taskId)} onReview={() => setActiveStep(2)}
+      busy={phaseEBusy !== null} onControl={action => void controlBatch(action)} onRetry={taskId => void retryRenderTask(taskId)}
+      onReview={() => { setReviewFocus(null); setActiveStep(2); }}
       onHandleItem={handleProgressItem} onManualSpeech={planId => setManualSpeechPlanId(planId)}
       onRetryMatching={planId => void retryFormulaMatching(planId)} /> : null;
   // 第三步不再用进度条重复时间轴的状态，但暂停/停止批次仍要在顶栏可用。

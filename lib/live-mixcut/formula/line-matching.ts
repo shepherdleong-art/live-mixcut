@@ -327,6 +327,14 @@ FormulaLineCandidateVerdict {
   if (options.needsAction) {
     // 有动作打点的素材，动作必须落在当前有效片段里；整片描述里的动作不算数。
     const action = material.action;
+    // 倚靠、阅读、运镜等持续状态只有观察区间。必须看见转换完成的动作仍须有完成打点。
+    if (action?.seen && material.actionKind === 'continuous' && action.doneUs === null
+      && !/坐下|躺下|躺倒|起身|站起|拿起|放下|折叠|推开|拉开|打开|关上|翻过|翻转|翻面|安装|拆开|扣上|撕下|回弹/.test(need.action ?? '')) {
+      const takeIn = Math.max(usableIn, action.startUs);
+      const takeOut = Math.min(usableOut, action.endUs);
+      if (takeOut - takeIn < FORMULA_LINE_ACTION_MIN_US) return reject('持续动作在当前有效片段内不足一秒');
+      return { eligible: true, reason: null, takeInUs: takeIn, takeOutUs: takeOut };
+    }
     if (action && action.seen && action.doneUs !== null && action.doneUs > action.startUs) {
       const takeOut = Math.min(usableOut, action.doneUs + ACTION_DONE_MARGIN_US);
       const takeIn = Math.max(usableIn, action.doneUs - FORMULA_LINE_ACTION_MIN_US);
@@ -344,11 +352,6 @@ FormulaLineCandidateVerdict {
     return { eligible: true, reason: null, takeInUs: usableIn, takeOutUs: usableOut };
   }
   return { eligible: true, reason: null, takeInUs: usableIn, takeOutUs: usableOut };
-}
-
-function needsActionOf(line: FormulaLineSourceLine, candidates: readonly FormulaLineJudgmentCandidate[]): boolean {
-  return formulaLineNeedsAction(line.text, candidates.find(candidate => candidate.action)?.action ?? null)
-    || candidates.some(candidate => Boolean(candidate.moment && candidate.moment.trim()));
 }
 
 function missingTextOf(need: FormulaLineMatchNeed, platform: ViralPlatform | null): string {
@@ -385,15 +388,15 @@ export function evaluateFormulaLines(lines: readonly FormulaLineSourceLine[], ju
   return lines.map(line => {
     const judged = judgment.find(item => item.lineIndex === line.lineIndex);
     const wanted = judged?.candidates ?? [];
-    const need: FormulaLineMatchNeed = {
-      subject: wanted[0]?.subject ?? null, detail: wanted[0]?.detail ?? null, action: wanted[0]?.action ?? null,
-    };
-    const needsAction = needsActionOf(line, wanted);
-    const actionClaim = wanted.some(candidate => Boolean(candidate.action?.trim() || candidate.moment?.trim()));
+    // moment 记录候选镜头正在展示什么，不能用它倒推整句必须出现一个动作。
+    const need = judged?.need ?? { subject: null, detail: null, action: null };
+    const needsAction = formulaLineNeedsAction(line.text, need.action);
+    const actionClaim = Boolean(need.action?.trim());
     const entries: FormulaLineMatchCandidate[] = [];
     const push = (material: FormulaLineMatchMaterial, score: number) => {
-      const verdict = evaluateFormulaLineCandidate(material, need, input.platform, {
-        voiceMode: input.voiceMode, needsAction, actionClaim,
+      const candidateAction = wanted.find(candidate => candidate.code === material.code)?.action?.trim();
+      const verdict = evaluateFormulaLineCandidate(material, need.action || !candidateAction ? need : { ...need, action: candidateAction }, input.platform, {
+        voiceMode: input.voiceMode, needsAction: needsAction || Boolean(candidateAction), actionClaim: actionClaim || Boolean(candidateAction),
       });
       entries.push({
         code: material.code, assetId: material.assetId, contentFingerprint: material.contentFingerprint,
@@ -436,7 +439,7 @@ function natural(left: string, right: string): number {
 /**
  * 在合格候选里选一个，并登记这次使用。
  *
- * 次序：分数高者优先；同分时本批用得少的靠前；再同分时优先与上一镜景别或用途不同的；
+ * 在贴合度接近的候选里先避免本片复用，再考虑批次使用次数与相邻镜头差异。
  * 最后按编号和轮换次序定下来。次序只在合格候选内生效，绝不越过合格线。
  * 人工指定优先：按句指定或按编号固定主片时，只在那一份里选；它不合格就是缺口。
  */
@@ -449,6 +452,8 @@ export function resolveFormulaLineMatches(input: {
   manual: FormulaLineManualChoices;
 }): FormulaLineMatch[] {
   const resolved: FormulaLineMatch[] = [];
+  const usedHere = new Set<string>();
+  let previous: FormulaLineMatchCandidate | null = null;
   const rotationCache = new Map<string, string[]>();
   for (const line of input.lines) {
     const eligible = line.candidates.filter(candidate => candidate.eligible && candidate.score >= FORMULA_LINE_MIN_SCORE);
@@ -459,8 +464,7 @@ export function resolveFormulaLineMatches(input: {
       }
       return rotationCache.get(code)!;
     };
-    const previous = resolved.at(-1)?.assetId
-      ? line.candidates.find(candidate => candidate.assetId === resolved.at(-1)!.assetId) ?? null : null;
+    // 先按原排序确定人工主片，不能为了避重绕过人工绑定。
     const ordered = [...eligible].sort((left, right) =>
       right.score - left.score
       || (input.usage.get(left.assetId) ?? 0) - (input.usage.get(right.assetId) ?? 0)
@@ -482,10 +486,30 @@ export function resolveFormulaLineMatches(input: {
       if (!chosen) manualFailure = '人工固定的主片不能承担这一句：'
         + (line.candidates.find(candidate => candidate.assetId === primaryAsset)?.rejectedReason ?? '没有可用片段');
     } else {
-      chosen = ordered[0] ?? null;
+      const top = ordered[0];
+      // 不拿明显不贴合的镜头凑数。批次之间优先错开同分素材，
+      // 本片已用过时才允许为了换画面让出最多两分。
+      const fresh = ordered.filter(candidate => !usedHere.has(candidate.assetId)
+        && candidate.score >= top.score - 2 && !input.manual.primary.has(candidate.code));
+      chosen = fresh[0] ?? top ?? null;
+      if (chosen && fresh.length > 1) {
+        // 给后面更依赖这个镜头的句子留出选择。例如两句都能用同一组素材，
+        // 第二句必须看清木纹，第一句就可以用另一条同样合格的画面。
+        const best = chosen;
+        const reserve = input.lines.slice(resolved.length + 1).some(next => {
+          const fixedNext = input.manual.fixed.get(next.line.lineIndex);
+          if (fixedNext) return fixedNext.assetId === best.assetId;
+          const same = next.candidates.find(c => c.eligible && c.assetId === best.assetId);
+          return same && same.score >= best.score && !next.candidates.some(c => c.eligible && c.assetId !== best.assetId
+            && !usedHere.has(c.assetId) && c.score >= Math.max(FORMULA_LINE_MIN_SCORE, same.score - 1));
+        });
+        if (reserve && fresh[1].score >= best.score - 1) chosen = fresh[1];
+      }
     }
     // 按编号固定主片时，没有其它候选可越线：选不到就留缺口。
     if (chosen) input.usage.set(chosen.assetId, (input.usage.get(chosen.assetId) ?? 0) + 1);
+    if (chosen) usedHere.add(chosen.assetId);
+    previous = chosen;
     resolved.push(buildLineMatch(line, chosen, {
       manual: Boolean(fixed) || Boolean(primaryAsset), manualFailure, platform: input.platform,
     }));
@@ -554,7 +578,7 @@ const SYSTEM_PROMPT = [
   '{"lines":[{"lineIndex":行号,"candidates":[{"code":"素材编号","score":0-10,"subject":"这句要看清的主体","detail":"这句要看清的细节，没有就 null","action":"这句要求的动作，没有就 null","moment":"候选素材动作名 actions[] 的原样文字，没有就 null"}]}]}',
   '规则：',
   '1. 只能用输入里出现过的素材编号，不得编造编号。',
-  '2. 动作句（坐下、靠上去、打开、拿起等）要选画面确实看到这个动作的素材。整片说明里写着动作，不代表当前有效区间里也有这个动作；只有动作打点落在有效区间内才算。',
+  '2. action 仅描述文案必须呈现的动作，同一句各候选保持一致。展示材质、外观、结构时填 null。moment 仅引用素材的动作描述。坐下、打开、拿起等须看到动作发生和完成，持续倚靠、阅读等须在有效片段内看到该状态。',
   '3. 口播句：只有原声确实说到这句、并且受保护台词完整落在有效区间内才选口播素材；不确定就不选。',
   '4. 讲材质、细节的句子，要选画面能看到这个细节的素材；普通全景不能只因为编号不同就顶上。',
   '5. 每行最多 8 个候选，按分数从高到低；完全没有能表达这句的素材时返回空候选数组。',
@@ -586,7 +610,7 @@ export function formulaLineMatchingPrompt(input: FormulaLineMatchPromptInput): {
       description: anchor.description.slice(0, 220),
       sellingPoints: anchor.sellingPoints.slice(0, 6),
       actions: anchor.actionLabels.slice(0, 6),
-      action: anchor.action ? { seen: anchor.action.seen, startUs: anchor.action.startUs,
+      action: anchor.action ? { kind: anchor.actionKind, seen: anchor.action.seen, startUs: anchor.action.startUs,
         doneUs: anchor.action.doneUs, endUs: anchor.action.endUs } : null,
       usableInUs: anchor.usableInUs,
       usableOutUs: anchor.usableOutUs,
@@ -683,6 +707,7 @@ export function formulaLineMatchingFingerprint(input: {
 }): string {
   return createHash('sha256').update(JSON.stringify({
     version: FORMULA_LINE_MATCH_PROMPT_VERSION,
+    actionRules: 'continuous-window/1',
     providerId: input.model?.id ?? null,
     model: input.model?.model ?? null,
     platform: input.script.platform,
@@ -722,7 +747,7 @@ export interface FormulaLineMatchingOptions {
   model: TextJsonModel | null;
   signal?: AbortSignal;
   /** 按条重试时沿用同批已定句位的使用次数，次序才能和整批生成一致。 */
-  usage?: Map<string, number>;
+  usage?: Map<string, number> | (() => Map<string, number>);
   /** 只重做这一条的这一份；不传时按脚本顺序 × 全部分次生成。 */
   only?: { scriptKey: string; copyIndexes: readonly number[] };
 }
@@ -862,7 +887,7 @@ async function judgeScript(input: {
 export async function planFormulaGenerationLineMatching(db: Database.Database, projectId: string,
   source: FormulaLineMatchingSource, options: FormulaLineMatchingOptions): Promise<FormulaLineMatchDocument[]> {
   const voiceMode = voiceModeOf(source.settings.settings.production.audio.mode);
-  const usage = options.usage ?? new Map<string, number>();
+  const sharedUsage = options.usage ?? new Map<string, number>();
   const documents: FormulaLineMatchDocument[] = [];
   const createdAt = new Date().toISOString();
   for (const script of source.scripts) {
@@ -883,6 +908,8 @@ export async function planFormulaGenerationLineMatching(db: Database.Database, p
     const answered = new Set(judged.judgment.map(line => line.lineIndex));
     const evaluated = evaluateFormulaLines(lines.filter(line => answered.has(line.lineIndex)), judged.judgment, materials, { platform, voiceMode,
       fixed: manual.fixed, lineCodes: manual.lineCodes });
+    // 模型调用可能持续数十秒，返回后再读取并行脚本刚确定的镜头。
+    const usage = typeof sharedUsage === 'function' ? sharedUsage() : sharedUsage;
     for (const copyIndex of wantedCopies) {
       const matches = resolveFormulaLineMatches({ lines: evaluated, copyIndex, scriptNumber: script.scriptNumber,
         platform, usage, manual });

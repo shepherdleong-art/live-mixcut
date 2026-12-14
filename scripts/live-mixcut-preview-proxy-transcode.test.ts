@@ -369,6 +369,8 @@ test('I/O faults and unknown encoder failures leave no part and preserve the exi
     ['Error opening output file: Permission denied', /目标目录只读或没有写入权限/],
     ['Error during demuxing: Input/output error', /原片不可读或已离线/],
     ['[mp4 @ 000] Error writing trailer: Broken pipe', /MP4 写入或收尾失败/],
+    ["[mov,mp4 @ 001] st: 0 edit list: 1 Missing key frame while searching for timestamp: 1000\n"
+      + "[AVFilterGraph @ 002] No such filter: 'ih)'\nError initializing a simple filtergraph", /视频滤镜.*No such filter/],
     ['[hevc @ 000] Unexpected invalid slice', /Unexpected invalid slice/],
   ] as const;
   let message = '';
@@ -383,7 +385,7 @@ test('I/O faults and unknown encoder failures leave no part and preserve the exi
         await fs.writeFile(request.temporaryPath, 'incomplete');
         options?.onStderrChunk?.(`${message}\n${'verbose output\n'.repeat(600)}`);
         if (!recoverable) {
-          const summary = message.includes('Unexpected') ? 'Conversion failed!' : 'OpenEncodeSessionEx failed: out of memory (10)';
+          const summary = /Unexpected|No such filter/.test(message) ? 'Conversion failed!' : 'OpenEncodeSessionEx failed: out of memory (10)';
           throw new Error(summary);
         }
       }

@@ -47,7 +47,7 @@ export interface MaterializedAssetThumbnail {
   fingerprint: string;
 }
 
-export type ProjectAssetThumbnailFit = 'cover' | 'source';
+export type ProjectAssetThumbnailFit = 'cover' | 'source' | 'task';
 
 /**
  * 时间轴逐帧取样用的帧图规格。
@@ -100,8 +100,8 @@ function thumbnailRelativePath(
 ): string {
   const safeProject = createHash('sha256').update(projectId).digest('hex').slice(0, 12);
   const safeAsset = createHash('sha256').update(assetId).digest('hex').slice(0, 12);
-  const variant = fit === 'source' ? '-source' : '';
-  return path.join('live-mixcut/media', 'thumbnails', safeProject, safeAsset, `${fingerprint.slice(0, 24)}${variant}.jpg`);
+  const variant = fit === 'task' ? '-task-480.webp' : fit === 'source' ? '-source.jpg' : '.jpg';
+  return path.join('live-mixcut/media', 'thumbnails', safeProject, safeAsset, `${fingerprint.slice(0, 24)}${variant}`);
 }
 
 function assertRegularFile(filePath: string): fs.Stats {
@@ -379,7 +379,7 @@ async function materializeThumbnail(
     return { absolutePath, relativePath, fingerprint: source.fingerprint };
   }
   await mkdir(path.dirname(absolutePath), { recursive: true });
-  const temporaryPath = `${absolutePath}.${randomUUID()}.tmp.jpg`;
+  const temporaryPath = `${absolutePath}.${randomUUID()}.tmp${path.extname(absolutePath)}`;
   try {
     assertProjectAssetFileIdentity(source.filePath, source.fileIdentity);
     const { readFrozenAssetPreviewProxy } = await import('./preview-proxy/store.ts');
@@ -391,10 +391,12 @@ async function materializeThumbnail(
       '-ss', (frameUs / 1_000_000).toFixed(6),
       '-i', inputPath,
       '-frames:v', '1',
-      '-vf', fit === 'source'
+      '-vf', fit === 'task'
+        ? 'scale=480:360:force_original_aspect_ratio=increase,crop=480:360,setsar=1'
+        : fit === 'source'
         ? 'scale=960:960:force_original_aspect_ratio=decrease'
         : 'scale=960:540:force_original_aspect_ratio=increase,crop=960:540',
-      '-q:v', '3',
+      ...(fit === 'task' ? ['-c:v', 'libwebp', '-quality', '82'] : ['-q:v', '3']),
       '-y', temporaryPath,
     ], { timeoutMs: 60_000 });
 

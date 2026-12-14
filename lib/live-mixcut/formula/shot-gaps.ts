@@ -6,6 +6,7 @@
  * `collectFormulaShotGaps` 汇总到同一份模型，后续 06/08 只接这一个入口。
  */
 import type { FormulaSelection } from './selection.ts';
+import { FINAL_EDIT_FPS } from '../../media-core/render-contract.ts';
 
 export const FORMULA_SHOT_GAP_BLOCKER = 'formula_shot_gap_pending';
 
@@ -341,6 +342,44 @@ export function readFormulaShotGaps(value: unknown): FormulaShotGap[] {
 
 export function arrangementShotGaps(value: Record<string, unknown> | null | undefined): FormulaShotGap[] {
   return readFormulaShotGaps(value?.shotGaps);
+}
+
+/** 编辑可能移动了旧占位相邻的镜头。按输出帧扣除已有画面，只在真正空白的位置画占位。
+ * 没有变化时返回原数组。读取本身不解除确认和导出限制。 */
+export function uncoveredShotGaps(gaps: FormulaShotGap[], clips: readonly {
+  clipId: string; timelineStartUs: number; timelineEndUs: number;
+}[]): FormulaShotGap[] {
+  if (!gaps.length || !clips.length) return gaps;
+  const align = (us: number) => Math.round(Math.round(us * FINAL_EDIT_FPS / 1e6) * 1e6 / FINAL_EDIT_FPS);
+  const spans = clips.map(clip => ({
+    id: clip.clipId, start: align(clip.timelineStartUs), end: align(clip.timelineEndUs),
+  })).filter(span => span.end > span.start).sort((a, b) => a.start - b.start);
+  const result: FormulaShotGap[] = [];
+  let changed = false;
+  for (const gap of gaps) {
+    let cursor = align(gap.timelineStartUs);
+    const end = align(gap.timelineEndUs);
+    const covered = spans.filter(span => span.start < end && span.end > cursor);
+    if (!covered.length || cursor >= end) { result.push(gap); continue; }
+    changed = true;
+    let first = true;
+    const append = (stop: number) => {
+      if (stop <= cursor) return;
+      result.push({
+        ...gap, gapId: first ? gap.gapId : `${gap.gapId}:at:${cursor}`,
+        timelineStartUs: cursor, timelineEndUs: stop,
+        prevClipId: spans.findLast(span => span.end <= cursor)?.id ?? null,
+        nextClipId: spans.find(span => span.start >= stop)?.id ?? null,
+      });
+      first = false;
+    };
+    for (const span of covered) {
+      append(span.start);
+      cursor = Math.max(cursor, span.end);
+    }
+    append(end);
+  }
+  return changed ? result : gaps;
 }
 
 /** 只有「缺口句」而没有别的待处理问题时，选片链可以继续往下走。 */

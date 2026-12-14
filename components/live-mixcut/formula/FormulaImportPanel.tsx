@@ -62,7 +62,7 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
   const [scriptsVisited, setScriptsVisited] = useState(false);
   if (step === 1 && !scriptsVisited) setScriptsVisited(true);
   const [settingsNonce, setSettingsNonce] = useState(0);
-  const scriptsPane = useRef<HTMLElement>(null);
+  const settingsPane = useRef<HTMLDivElement>(null);
   // 审稿页保持挂载；切回来时重新读取，另一页签刚保存的勾选和修订版本要接上。
   const [reviewNonce, setReviewNonce] = useState(0);
   const [prepareNonce, setPrepareNonce] = useState(0);
@@ -297,9 +297,8 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
     {message && <p role="status" className="mb-2 text-xs text-ok">{message}</p>}
   </>;
   return (
-    <section ref={scriptsPane} hidden={step === 2} className={step === 2 ? 'hidden' : step === 0 ? 'flex min-h-0 flex-1 flex-col overflow-hidden'
+    <section hidden={step === 2} className={step === 2 ? 'hidden' : step === 0 ? 'flex min-h-0 flex-1 flex-col overflow-hidden'
       : 'flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4'} aria-label="实拍公式混剪输入">
-      {step === 1 && progress}
       {step === 1 && readOnly && <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-1">
         <p className="text-xs text-ink-secondary">本轮输入已锁定。修改输入会保留已有成片和导出包。</p>
         {inputs?.editing.canRevise && <button type="button" className="btn-secondary" disabled={busy} onClick={() => void beginInputRevision()}>
@@ -457,9 +456,8 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
           </button>
         </div>
       </div>}
-      {/* 第二步是唯一滚动容器：进度卡片有高度上限，设置区按自然高度排。
-          之前 md 以上用 overflow-hidden，卡片一展开就把下面的页签和设置压成 0 高且无处可滚。 */}
-      <div hidden={step !== 1 || scriptTab !== 'settings'} className={step === 1 && scriptTab === 'settings' ? 'space-y-4 pb-4' : 'hidden'}>
+      {/* 设置独立滚动，制作进度留在下方，轮询不改变用户的阅读位置。 */}
+      <div ref={settingsPane} hidden={step !== 1 || scriptTab !== 'settings'} className={step === 1 && scriptTab === 'settings' ? 'min-h-32 flex-1 space-y-4 overflow-y-auto pb-2' : 'hidden'}>
       {settingsNonce > 0 && inputs && <FormulaGenerationSettings aiModelId={aiModelId} projectId={projectId} batchId={batchId} inputRevision={inputs.revision}
         selectionRevision={settingsNonce}
         viralDraft={scriptSource === 'viral' ? viralDraft : null}
@@ -472,9 +470,14 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
         }}
         pendingImport={scriptSource === 'import' && !!session} disabled={controlsBusy} onEdit={key => { setScriptSource('import'); setScriptTab('prepare'); void openScript(key); }} onInputChanged={load} onGenerated={async () => {
           await onGenerated();
-          scriptsPane.current?.scrollTo({ top: 0 });
+          // 进度出现后设置区变矮，只在首次提交时把底部按钮留在进度上方。
+          requestAnimationFrame(() => {
+            const pane = settingsPane.current;
+            if (pane && !pane.hidden) pane.scrollTop = pane.scrollHeight;
+          });
         }} />}
       </div>
+      {step === 1 && progress}
     </section>
   );
 }

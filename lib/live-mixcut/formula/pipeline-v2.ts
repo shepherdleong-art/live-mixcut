@@ -580,6 +580,7 @@ export function buildFormulaSchedulingLineTakes(db: Database.Database, request: 
     }
     return {
       lineIndex: line.lineIndex,
+      manual: line.source === 'manual',
       text: line.text,
       takeInUs: line.takeInUs,
       takeOutUs: line.takeOutUs,

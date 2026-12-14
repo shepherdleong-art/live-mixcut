@@ -238,7 +238,9 @@ export default function BatchTimelinePreview({
   }, [onSeek]);
 
   const bodyFrames = Math.max(0, usToFrame(sortedClips.at(-1)?.timelineEndUs ?? 0));
-  const rawBodyFrame = Math.max(0, Math.floor((playheadSec - INTRO_SEC) * FPS));
+  // 封面偏移加减后可能差一个浮点尾数，统一用微秒判断切点、占位和字幕。
+  const bodyTimeUs = Math.max(0, Math.round((playheadSec - INTRO_SEC) * 1_000_000));
+  const rawBodyFrame = Math.floor(bodyTimeUs * FPS / 1_000_000);
   const frozenVideoTail = !preserveGaps && rawBodyFrame >= bodyFrames && sortedClips.length > 0;
   const bodyFrame = frozenVideoTail ? Math.max(0, bodyFrames - 1) : rawBodyFrame;
   const activeClipIndex = playheadSec >= INTRO_SEC
@@ -248,8 +250,14 @@ export default function BatchTimelinePreview({
     : -1;
   const activeClip = activeClipIndex >= 0 ? sortedClips[activeClipIndex] : null;
   const slotPlan = getVideoSlotPlan(activeClipIndex, sortedClips.length);
-  const slotIndexA = slotPlan.clipIndexes[0];
-  const slotIndexB = slotPlan.clipIndexes[1];
+  // 暂停拖动时让备用解码器保留刚离开的相邻镜头，跨切点来回拖不用反复换源。
+  // 开播后沿用预加载下一镜的顺序。
+  const [scrub, setScrub] = useState({ current: activeClipIndex, previous: -1 });
+  if (scrub.current !== activeClipIndex) setScrub({ current: activeClipIndex, previous: scrub.current });
+  const keepPrevious = !playing && activeClipIndex > 0 && scrub.previous === activeClipIndex - 1;
+  const previousIndex = activeClipIndex > 0 ? activeClipIndex - 1 : null;
+  const slotIndexA = keepPrevious && slotPlan.activeSlot === 1 ? previousIndex : slotPlan.clipIndexes[0] ?? previousIndex;
+  const slotIndexB = keepPrevious && slotPlan.activeSlot === 0 ? previousIndex : slotPlan.clipIndexes[1] ?? previousIndex;
   const slotClips = useMemo(
     () => [
       slotIndexA == null ? null : sortedClips[slotIndexA],
@@ -284,7 +292,6 @@ export default function BatchTimelinePreview({
   const webgl2Available = typeof WebGL2RenderingContext !== 'undefined';
   const hasLutClips = slotClips.some((clip) => clip ? Boolean(assetsById[clip.assetId]?.lutId) : false);
   const slotLutState = (slot: 0 | 1): SlotLutState => slotLuts[slot];
-  const bodyTimeUs = Math.max(0, (playheadSec - INTRO_SEC) * 1_000_000);
   const activeGap = playheadSec >= INTRO_SEC
     ? sortedGaps.find(gap => bodyTimeUs >= gap.timelineStartUs && bodyTimeUs < gap.timelineEndUs) ?? null
     : null;
@@ -377,7 +384,7 @@ export default function BatchTimelinePreview({
       const onSeeked = () => {
         const target = seekTargetRef.current[slot];
         if (target == null || !video) return;
-        if (shouldIssueSeek(video, target, 1 / FPS)) {
+        if (shouldIssueSeek(video, target, 0.5 / FPS)) {
           try {
             video.currentTime = target;
           } catch {
@@ -408,6 +415,11 @@ export default function BatchTimelinePreview({
     videos.forEach((video, slot) => {
       const clip = slotClips[slot];
       if (!video || !clip) return;
+      if (keepPrevious && slot !== activeSlot) {
+        video.pause();
+        seekTargetRef.current[slot] = null;
+        return;
+      }
       const sourceInFrame = usToFrame(clip.sourceStartUs);
       const expected = slot === activeSlot
         ? Math.min((clip.sourceEndUs / 1e6) - 1 / FPS, expectedVideoTimeSec(sourceInFrame, usToFrame(clip.timelineStartUs), bodyFrame, FPS, clip.playbackRate ?? (clip.sourceEndUs - clip.sourceStartUs) / (clip.timelineEndUs - clip.timelineStartUs)))
@@ -417,7 +429,7 @@ export default function BatchTimelinePreview({
         if (slot !== activeSlot || frozenVideoTail || !playingRef.current || multiAudioBufferingRef.current) {
           seekTargetRef.current[slot] = expected;
           video.pause();
-          if (shouldIssueSeek(video, expected, 1 / FPS)) video.currentTime = expected;
+          if (shouldIssueSeek(video, expected, 0.5 / FPS)) video.currentTime = expected;
           if (!playingRef.current || multiAudioBufferingRef.current) lastStartedClipRef.current = '';
           return;
         }
@@ -442,7 +454,7 @@ export default function BatchTimelinePreview({
       videoBRef.current?.pause();
     }
     return () => cleanups.forEach((cleanup) => cleanup());
-  }, [activeClip, activeSlot, bodyFrame, frozenVideoTail, playheadSec, playing, slotClips, videoASrc, videoBSrc]);
+  }, [activeClip, activeSlot, bodyFrame, frozenVideoTail, keepPrevious, playheadSec, playing, slotClips, videoASrc, videoBSrc]);
 
   // C3:按 slot 当前 clip 的素材 LUT 加载/换纹理;无 LUT 的 slot 保持直通(不建 GL)。
   useEffect(() => {
@@ -534,6 +546,8 @@ export default function BatchTimelinePreview({
     let videoFrameActive = false;
     let slowFrames = 0;
     let lastPaintAt = 0;
+    let targetWidth = canvas.width;
+    let targetHeight = canvas.height;
     const paint = () => {
       // 掉帧度量:持续 >48ms/帧 达 30 帧时提示一次(检测做简单的,不调参与自适应)
       const now = performance.now();
@@ -546,6 +560,10 @@ export default function BatchTimelinePreview({
       const slotVideo = activeSlot === 0 ? videoARef.current : activeSlot === 1 ? videoBRef.current : null;
       const slotRenderer = activeSlot === 0 ? slotRendererARef.current : activeSlot === 1 ? slotRendererBRef.current : null;
       const slotGlCanvas = activeSlot === 0 ? slotGlCanvasARef.current : activeSlot === 1 ? slotGlCanvasBRef.current : null;
+      // 换源或跨镜头拖动时不清空上一张解码帧。特别是 LUT 画布在视频未就绪时
+      // 也有宽高，不能据此判定已经取得了新画面。
+      if (activeClip && (!slotVideo || slotVideo.readyState < 2 || slotVideo.seeking
+        || !slotVideo.videoWidth || !slotVideo.videoHeight || slotVideo.currentSrc !== slotVideo.src)) return;
       let source = slotVideo;
       const activeSlotHasLut = activeSlot !== null && Boolean(slotLuts[activeSlot]?.parsed
         && slotLuts[activeSlot].lutId);
@@ -554,6 +572,9 @@ export default function BatchTimelinePreview({
         slotRenderer.drawFrame(slotVideo);
         source = toPaintableSource(slotGlCanvas);
       }
+      // 改 canvas 尺寸会立刻丢失像素，只在同一帧能完成重绘时调整。
+      if (canvas.width !== targetWidth) canvas.width = targetWidth;
+      if (canvas.height !== targetHeight) canvas.height = targetHeight;
       if (activeClip && source) {
         paintDecodedVideoFrame(context, canvas, source, outputPreset, activeClip.framing ?? { scale: 1, offsetX: 0, offsetY: 0 }, 'cover');
       } else {
@@ -562,18 +583,13 @@ export default function BatchTimelinePreview({
       }
     };
     const loop = () => { paint(); frame = requestAnimationFrame(loop); };
-    const resize = () => {
+    const observer = new ResizeObserver(() => {
       if (!canvas.clientWidth) return;
       const ratio = proxyPlayback ? Math.min(1, canvas.clientWidth * window.devicePixelRatio / size.width) : 1;
-      const width = Math.max(1, Math.round(size.width * ratio));
-      const height = Math.max(1, Math.round(size.height * ratio));
-      if (canvas.width === width && canvas.height === height) return;
-      canvas.width = width;
-      canvas.height = height;
-      paint();
-    };
-    resize();
-    const observer = new ResizeObserver(resize);
+      targetWidth = Math.max(1, Math.round(size.width * ratio));
+      targetHeight = Math.max(1, Math.round(size.height * ratio));
+      if (canvas.width !== targetWidth || canvas.height !== targetHeight) paint();
+    });
     observer.observe(canvas);
     const video = activeSlot === 0 ? videoARef.current : activeSlot === 1 ? videoBRef.current : null;
     if (video && typeof video.requestVideoFrameCallback === 'function') {

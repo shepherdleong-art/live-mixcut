@@ -4,7 +4,7 @@
  * 只读、纯计算：画面分析、人工片段、版本化自动边界和原声引用都由各自现有模块读取，
  * 这里不调用模型、不写库。准备素材看整批；生成设置与提交按当前勾选脚本再收窄。
  *
- * 「最近一次分析」回答这次跑完了没有；「整批待处理」回答现在能不能拿去成片。
+ * 「整批待处理」还包含未补齐的画面分析失败。按编号检查成片时仍只判断取段和原声。
  * 两者分开计数，不能把一次运行的成功数当成整批可用数。
  */
 import type Database from 'better-sqlite3';
@@ -29,6 +29,7 @@ export type FormulaMaterialGapKind =
   | 'disabled'
   | 'unavailable'
   | 'no_analysis'
+  | 'analysis_failed'
   | 'coarse_pending'
   | 'start_pending'
   | 'end_pending'
@@ -104,6 +105,7 @@ const LABELS: Record<FormulaMaterialGapKind, string> = {
   disabled: '废片',
   unavailable: '原片找不到或已变动',
   no_analysis: '还没分析画面',
+  analysis_failed: '画面分析失败',
   coarse_pending: '画面扫描未完成',
   start_pending: '开头看不准',
   end_pending: '结尾看不准',
@@ -269,7 +271,14 @@ export function readFormulaMaterialReadiness(db: Database.Database, projectId: s
       if (!note) continue;
       if (wanted && !(source.logicalCode && wanted.has(source.logicalCode))) continue;
       const state = boundaries?.byBinding[source.bindingId] ?? null;
-      const { kind, reasons } = classify(note, state, sourceSpeech);
+      // 人工片段解决取段问题，不能清除尚未得到画面说明的失败。按编号检查生成时仍沿用原取段规则。
+      const failed = !wanted && !source.excluded && source.available && note.videoAnalysisError;
+      const { kind, reasons } = failed
+        ? { kind: 'analysis_failed' as const, reasons: [
+          ...(state?.version === 'manual' && state.status === 'complete' ? ['人工片段已保存，仍需补画面分析'] : []),
+          failed,
+        ] }
+        : classify(note, state, sourceSpeech);
       bindings.push({
         bindingId: source.bindingId,
         logicalCode: source.logicalCode,
@@ -285,12 +294,14 @@ export function readFormulaMaterialReadiness(db: Database.Database, projectId: s
     }
     if (!bindings.length) continue;
     const disabled = bindings.every(binding => binding.disabled);
+    const failed = bindings.find(binding => binding.kind === 'analysis_failed');
     const readyBinding = bindings.find(binding => !binding.disabled && binding.kind === 'ready');
-    const chosen = readyBinding ?? bindings.find(binding => !binding.disabled) ?? bindings[0]!;
-    const ready = Boolean(readyBinding);
+    const chosen = failed ?? readyBinding ?? bindings.find(binding => !binding.disabled) ?? bindings[0]!;
+    const ready = chosen.kind === 'ready';
     const available = bindings.some(binding => binding.available);
     const durationUs = item.mediaDurationUs ?? item.analysis?.durationUs ?? null;
-    const canUseFullClip = !disabled && available && durationUs !== null && durationUs > 0
+    const canUseFullClip = !disabled && !(failed && item.rangeStatus === 'current')
+      && available && durationUs !== null && durationUs > 0
       && Boolean(alignRangeInwardToFrames({ startUs: 0, endUs: durationUs }, durationUs));
     const sourceFolder = parentFolderName(item.sources.map(source => source.sourcePath))
       ?? linkedFolders.get(item.assetId) ?? null;

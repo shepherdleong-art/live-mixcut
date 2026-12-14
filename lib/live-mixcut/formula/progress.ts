@@ -3,6 +3,7 @@ import type { BatchOutputCardView } from '../batch-workspace.ts';
 import { getBatchPlanningMode } from '../planning-mode.ts';
 import { formulaExecutionAvailable } from './execution-gate.ts';
 import { readFormulaInputEditing } from './input-editing.ts';
+import { isFormulaRulesV2 } from './rules-version.ts';
 
 /**
  * 制作中被问到的四类数量，口径与规格「正在后台制作」一行一致：
@@ -138,6 +139,14 @@ export function readFormulaGenerationProgress(db: Database.Database, projectId: 
       .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
     for (const stage of chain) {
       const result = stage.resultJson ? JSON.parse(stage.resultJson) as StageResult : null;
+      // V2 缺画面仍会继续配音、排时间。只在时间轴落地后用上面的 card.shotGaps
+      // 提示剪辑师，不能让选片的历史缺口盖过下游进度、真实失败或补齐后的复检。
+      if (stage.status === 'succeeded' && result?.lineGaps?.length) {
+        if (stage.kind === 'select' && isFormulaRulesV2(request.rulesVersion) && result.status === 'needs_attention'
+          && !result.lineGaps.some(gap => gap.status === 'match_failed')) continue;
+        if ((stage.kind === 'select' || stage.kind === 'schedule') && card?.versionId
+          && (card.executionTask || card.productionReady)) continue;
+      }
       if (stage.status === 'failed' || result?.status === 'needs_attention' || result?.status === 'blocked') {
         // 旧版排时间失败时只保存了笼统报错。重试会重新读取已选镜头与配音，不用修改制作输入。
         const legacySubtitleError = stage.kind === 'schedule' && stage.errorMessage === '公式声音字幕区间无效';
@@ -162,6 +171,10 @@ export function readFormulaGenerationProgress(db: Database.Database, projectId: 
         return { ...base, phase: labels.narration, status: 'needs_attention',
           detail: '这条文案需要配音，但本次制作未设置配音音色。请回到第二步点「修改输入」，选择音色后重新生成。' };
       }
+    }
+    if (card?.executionTask?.status === 'queued' || card?.executionTask?.status === 'running') {
+      return { ...base, phase: labels.execution, status: card.executionTask.status === 'queued' ? 'pending' : 'running',
+        detail: '修改已保存，正在检查画面、声音、字幕和包装。' };
     }
     if (card?.executionTask?.status === 'failed') return { ...base, phase: labels.execution, status: 'needs_attention',
       detail: card.executionTask.errorMessage || '制作检查失败，请重试。', retryTaskId: card.executionTask.id };

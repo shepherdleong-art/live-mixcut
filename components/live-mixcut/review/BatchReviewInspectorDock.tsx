@@ -658,6 +658,7 @@ export default function BatchReviewInspectorDock({
               initialAssetId={arrangement.coverAssetId}
               initialTimeUs={arrangement.coverTimeUs}
               title={arrangement.coverTitle}
+              scriptCoverTitle={arrangement.scriptCoverTitle}
               framing={arrangement.coverFraming}
               outputPreset={outputPreset}
               packaging={arrangement.packaging}

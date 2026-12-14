@@ -3,6 +3,7 @@ import type Database from 'better-sqlite3';
 import { sanitizeExportFilenamePart } from '../media-core/export-identity.ts';
 import { formatShanghaiIdentityDate } from '../project-production-identity.ts';
 import { BatchDomainError } from './errors.ts';
+import { assetFingerprintDigest } from './fingerprint-format.ts';
 import {
   buildLiveMixcutTaskName,
   parseLiveMixcutNamingInput,
@@ -35,9 +36,24 @@ function cleanName(value: unknown, label: string): string {
   return text;
 }
 
-export function listLiveMixcutProjects(db: Database.Database): LiveMixcutProject[] {
-  return db.prepare(`SELECT ${COLUMNS} FROM live_mixcut_projects WHERE deletedAt IS NULL ORDER BY createdAt DESC, rowid DESC`)
-    .all() as LiveMixcutProject[];
+export function listLiveMixcutProjects(db: Database.Database): Array<LiveMixcutProject & { coverUrl: string | null }> {
+  // 任务跨批次共用素材。相同导入时间按入库顺序选择，读列表不打开视频。
+  const rows = db.prepare(`SELECT p.id, p.name, p.productName, p.exportDirName, p.batchId, p.createdAt, p.updatedAt,
+      a.id AS assetId, a.contentFingerprint AS fingerprint
+    FROM live_mixcut_projects p
+    LEFT JOIN live_mixcut_assets a ON a.id = (
+      SELECT video.id FROM live_mixcut_assets video
+      WHERE video.projectId=p.id AND video.mediaKind='video' AND video.status='online'
+      ORDER BY video.createdAt, video.rowid LIMIT 1
+    )
+    WHERE p.deletedAt IS NULL ORDER BY p.createdAt DESC, p.rowid DESC`).all() as
+    Array<LiveMixcutProject & { assetId: string | null; fingerprint: string | null }>;
+  return rows.map(({ assetId, fingerprint, ...project }) => ({
+    ...project,
+    coverUrl: assetId && fingerprint
+      ? `/api/live-mixcut/assets/${encodeURIComponent(assetId)}/thumbnail?projectId=${encodeURIComponent(project.id)}&fit=task&v=${assetFingerprintDigest(fingerprint).slice(0, 24)}`
+      : null,
+  }));
 }
 
 export function readLiveMixcutProject(db: Database.Database, projectId: string): LiveMixcutProject {

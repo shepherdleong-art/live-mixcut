@@ -8,7 +8,7 @@ import { planDetailPageTiles } from './tile-plan.ts';
 
 /** 和 selling-points.ts 的 TILE_BATCH_SIZE 一致：每次看图调用最多带 6 张切片。 */
 export const VIRAL_EXTRACT_TILES_PER_CALL = 6;
-/** 看图提取与证据复看的共享并发上限；沿用 creative studio 的 4 路做法。 */
+/** 看图、核验和分组整理共用的并发上限。 */
 export const VIRAL_EXTRACT_CONCURRENCY = 4;
 /** 每次看图调用按 20 秒估（含排队）。 */
 export const VIRAL_EXTRACT_SECONDS_PER_CALL = 20;
@@ -59,7 +59,7 @@ export function estimateViralSellingPointExtraction(
   // 提取之外还有：可疑卖点的证据复看（每页 0～2 次）和最后的整理（1～2 次）。
   const callsMin = extractCalls + Math.max(1, Math.ceil(extractCalls * 0.3));
   const callsMax = extractCalls + Math.max(2, Math.ceil(extractCalls * 1.2));
-  // 独立看图/复看最多 4 路并发；整理与跨页阶段仍串行，因此这里只作粗略区间。
+  // 各阶段依次进行，读图前还不知道核验条数和整理组数，只给粗略区间。
   const secondsMin = Math.ceil(callsMin / VIRAL_EXTRACT_CONCURRENCY) * VIRAL_EXTRACT_SECONDS_PER_CALL;
   const secondsMax = Math.ceil(callsMax / VIRAL_EXTRACT_CONCURRENCY) * VIRAL_EXTRACT_SECONDS_PER_CALL;
   const minutesMin = Math.max(1, Math.round(secondsMin / 60));
@@ -71,6 +71,6 @@ export function estimateViralSellingPointExtraction(
     callsMax,
     secondsMin,
     secondsMax,
-    text: `预计看图调用 ${callsMin}～${callsMax} 次，大约 ${minutesMin}～${minutesMax} 分钟。`,
+    text: `预计看图调用 ${callsMin}～${callsMax} 次，大约 ${minutesMin}～${minutesMax} 分钟。需核验的卖点多或整理重试时会更久。`,
   };
 }

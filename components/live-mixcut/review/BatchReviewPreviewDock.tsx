@@ -111,6 +111,8 @@ export default function BatchReviewPreviewDock({
   const arrangement = previewFilm?.arrangement;
   const checking = !previewFilm?.approvable && previewFilm?.status === 'processing'
     && (previewFilm.executionTask?.status === 'queued' || previewFilm.executionTask?.status === 'running');
+  const preparingCover = !checking && previewFilm?.status === 'processing'
+    && (previewFilm.coverStatus === 'queued' || previewFilm.coverStatus === 'running');
   const failure = !previewFilm?.approvable && previewFilm?.status === 'retryable_failed'
     ? previewFilm.executionTask?.errorMessage || previewFilm.coverTask?.errorMessage : null;
   const [movingClip, setMovingClip] = useState(false);
@@ -246,7 +248,7 @@ export default function BatchReviewPreviewDock({
                   : 'bg-warn/20 text-warn'
               }`}
             >
-              {previewFilm.approved ? '已确认' : shotGaps.length ? `待补镜 ${shotGaps.length} 处` : previewFilm.approvable ? '待检查' : checking ? '检查中' : previewFilm.status === 'paused' ? '已暂停' : previewFilm.status === 'stopped' ? '已停止' : previewFilm.status === 'retryable_failed' || previewFilm.status === 'needs_attention' ? '需处理' : '处理中'}
+              {previewFilm.approved ? '已确认' : shotGaps.length ? `待补镜 ${shotGaps.length} 处` : previewFilm.approvable ? '待检查' : checking ? '检查中' : preparingCover ? '生成封面中' : previewFilm.status === 'paused' ? '已暂停' : previewFilm.status === 'stopped' ? '已停止' : previewFilm.status === 'retryable_failed' || previewFilm.status === 'needs_attention' ? '需处理' : '处理中'}
             </span>
           )}
         </div>
@@ -283,13 +285,23 @@ export default function BatchReviewPreviewDock({
       </div>
 
       {reviewError && <p role="alert" className="shrink-0 bg-fail/10 px-3 py-2 text-xs text-fail">{reviewError}</p>}
+      {!previewAsset && arrangement?.originalShotGaps && (
+        <div role="status" className="flex shrink-0 items-center justify-between gap-2 bg-accent/5 px-3 py-1 text-xs">
+          <span>已有镜头覆盖了待补镜区间。请核对画面，确认后仅保留空白部分。</span>
+          <button type="button" className="btn-secondary shrink-0 text-xs" data-testid="accept-shot-coverage"
+            disabled={!arrangement.editable || !onSourceApply || movingClip || reviewBusy}
+            onClick={async () => {
+              setMovingClip(true);
+              try { await onSourceApply?.(arrangement.planId, { type: 'accept_shot_coverage' }, arrangement); }
+              finally { setMovingClip(false); }
+            }}>采用当前画面</button>
+        </div>
+      )}
       {!previewAsset && shotGaps.length > 0 && (
         <div role="status" data-testid="shot-gap-summary"
-          className="flex shrink-0 flex-wrap items-center gap-2 bg-warn/10 px-3 py-2 text-xs text-warn">
-          <span>
-            这条是待补镜草稿：还有 {shotGaps.length} 处缺镜句（
-            {shotGaps.map(gap => `第 ${gap.lineIndex + 1} 句`).join('、')}）。
-            可以跨过占位继续播放，补齐后才能确认和导出。
+          className="flex shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap bg-warn/10 px-3 py-1 text-xs text-warn">
+          <span title="可以跨过缺口播放，补齐后才能确认和导出。">
+            待补镜 {shotGaps.length} 处 · 可从素材池拖到缺口
           </span>
           {shotGaps.map(gap => (
             <button key={gap.gapId} type="button" className="btn-secondary h-6 shrink-0 px-2 text-[11px]"
@@ -377,7 +389,8 @@ export default function BatchReviewPreviewDock({
               <p className="text-xs text-ink-tertiary">素材无媒体预览</p>
             )}
           </div>
-        ) : !previewFilm ? (
+        ) : null}
+        {!previewFilm ? !previewAsset && (
           <div className="flex flex-col items-center justify-center gap-2 p-6 text-center text-ink-tertiary">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="opacity-40">
               <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
@@ -398,9 +411,10 @@ export default function BatchReviewPreviewDock({
             </p>
           </div>
         ) : arrangement ? (
-          <div className={styles.previewScreen}>
+          <div className={styles.previewScreen} style={previewAsset ? { display: 'none' } : undefined}>
             {arrangement.formulaPreview && <div className="absolute left-2 top-2 z-20 rounded bg-surface px-2 py-1 text-[11px] text-ink-secondary" role="status">
-              {checking ? '正在检查本次修改，通过后即可点击「确认这条」。'
+              {checking ? '修改已保存，正在检查本次修改。'
+                : preparingCover ? '正在生成封面，完成后即可确认这条成片。'
                 : failure ? '修改后会自动重新检查。' : arrangement.formulaPreview.message}
               {arrangement.formulaPreview.musicError && <p role="alert" className="text-fail">{arrangement.formulaPreview.musicError}</p>}
             </div>}
@@ -433,7 +447,7 @@ export default function BatchReviewPreviewDock({
               playheadSec={playheadSec + INTRO_SEC}
               onSeek={handlePreviewSeek}
               onPlaybackBlocked={notePlaybackBlocked}
-              active={true}
+              active={!previewAsset}
               compact={true}
             />
           </div>
