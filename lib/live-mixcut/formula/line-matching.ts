@@ -478,8 +478,7 @@ export function resolveFormulaLineMatches(input: {
     const fixed = input.manual.fixed.get(line.line.lineIndex) ?? null;
     const topCode = ordered[0]?.code ?? null;
     const primaryCode = topCode ?? input.manual.lineCodes?.get(line.line.lineIndex) ?? null;
-    const primaryAsset = (primaryCode ? input.manual.primary.get(primaryCode) : null)
-      ?? line.candidates.map(candidate => input.manual.primary.get(candidate.code)).find(Boolean) ?? null;
+    const primaryAsset = primaryCode ? input.manual.primary.get(primaryCode) ?? null : null;
     let chosen: FormulaLineMatchCandidate | null = null;
     let manualFailure: string | null = null;
     if (fixed) {

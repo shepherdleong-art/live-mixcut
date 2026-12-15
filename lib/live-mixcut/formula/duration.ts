@@ -23,6 +23,7 @@ export type FormulaDurationAudio = { status: 'pending'; pendingIds: string[] } |
   status: 'ready'; revisionId: string; sources: FormulaSourceSpeech[]; narrations: FormulaNarrationWindow[];
 };
 export interface FormulaDurationInput { slots: FormulaDurationSlot[]; target: FormulaDurationTarget; audio: FormulaDurationAudio }
+export interface FormulaDurationPlanInput extends Omit<FormulaDurationInput, 'target'> { target: FormulaDurationTarget | null }
 export interface FormulaDurationConflict {
   code: string; slotIds: string[]; message: string; missingFrames?: number; requiredFrames?: number; availableFrames?: number;
   constraints?: Array<{ slotIds: string[]; minimumFrames: number; maximumFrames: number; reason: string; windowId?: string }>;
@@ -46,7 +47,7 @@ export type FormulaDurationResult = {
   fps: typeof FINAL_EDIT_FPS; introFrames: typeof FINAL_EDIT_INTRO_FRAMES;
   bodyFrames: number; totalFrames: number; bodyDurationUs: number; totalDurationUs: number;
   audioRevisionId: string;
-  target: FormulaDurationTarget & { quantizedFrames: number; bodyFrames: number; totalFrames: number; quantizedDurationUs: number };
+  target: (FormulaDurationTarget & { quantizedFrames: number; bodyFrames: number; totalFrames: number; quantizedDurationUs: number }) | null;
   issues: Array<{ code: 'target_quantized' | 'target_deviation' | 'range_unconfirmed'; slotIds: string[]; message: string; differenceFrames?: number }>;
   clips: FormulaDurationClip[]; narrations: FormulaTimedNarration[];
 };
@@ -104,11 +105,13 @@ function allocate(total: number, limits: Limit[]): number[] {
 }
 
 /** 纯计算：不估算声音、不选其他原片、不写库；正式执行还需来源/声音/审核核验。 */
-export function planFormulaDuration(input: FormulaDurationInput): FormulaDurationResult {
+export function planFormulaDuration(input: FormulaDurationPlanInput): FormulaDurationResult {
   const { slots, target, audio } = input;
   if (!slots.length || slots.length > 1_000 || new Set(slots.map(slot => slot.slotId)).size !== slots.length) invalid('公式槽位为空、重复或超过上限');
-  integer(target.durationUs, '目标时长', 1);
-  if (!['reference', 'strict_max', 'fixed'].includes(target.mode) || !['body', 'total'].includes(target.scope)) invalid('目标时长方式无效');
+  if (target) {
+    integer(target.durationUs, '目标时长', 1);
+    if (!['reference', 'strict_max', 'fixed'].includes(target.mode) || !['body', 'total'].includes(target.scope)) invalid('目标时长方式无效');
+  }
   if (audio.status === 'pending') return { status: 'waiting_audio', executionReady: false, pendingIds: [...audio.pendingIds] };
   if (audio.status !== 'ready' || !audio.revisionId || !Array.isArray(audio.sources) || !Array.isArray(audio.narrations)
     || audio.sources.length > 1_000 || audio.narrations.length > 1_000) invalid('缺少有效的声音修订或声音数量超限');
@@ -185,20 +188,27 @@ export function planFormulaDuration(input: FormulaDurationInput): FormulaDuratio
   }
   const groups: Group[] = prepared.flatMap((item, index) => windows.has(index) ? [windows.get(index)!]
     : occupied.has(index) ? [] : [{ min: item.min, max: item.max, weight: item.weight, indices: [index] }]);
-  const quantizedFrames = frame(target.durationUs, target.mode === 'strict_max' ? 'floor' : 'nearest');
-  const targetBody = target.scope === 'total' ? quantizedFrames - FINAL_EDIT_INTRO_FRAMES : quantizedFrames;
   const minimum = sum(groups.map(item => item.min)), maximum = sum(groups.map(item => item.max));
   const constraints: NonNullable<FormulaDurationConflict['constraints']> = prepared.map(item => ({ slotIds: [item.slot.slotId], minimumFrames: item.min, maximumFrames: item.max,
     reason: item.slot.locked ? '已锁定区间' : item.source ? '完整原声' : item.protectedStart !== undefined ? '保护动作' : '镜头最短时长' }));
   for (const group of groups) if (group.narration) constraints.push({ slotIds: group.narration.slotIds, windowId: group.narration.id,
     minimumFrames: group.min, maximumFrames: group.max, reason: '完整配音窗口' });
-  if (target.mode !== 'reference' && targetBody < minimum) return blocked({ code: 'target_too_short',
-    slotIds: slots.map(slot => slot.slotId), requiredFrames: minimum, availableFrames: Math.max(0, targetBody),
-    missingFrames: minimum - targetBody, constraints, message: `正文至少需要 ${minimum} 帧，目标扣除封面后不足，不能裁断完整内容` });
-  if (target.mode === 'fixed' && targetBody > maximum) return blocked({ code: 'insufficient_picture',
-    slotIds: slots.map(slot => slot.slotId), requiredFrames: targetBody, availableFrames: maximum,
-    missingFrames: targetBody - maximum, constraints, message: `画面最多可用 ${maximum} 帧，无法凑足固定片长` });
-  const bodyFrames = Math.min(maximum, Math.max(minimum, targetBody));
+  let quantizedFrames: number | null = null;
+  let targetBody: number | null = null;
+  let bodyFrames: number;
+  if (target) {
+    quantizedFrames = frame(target.durationUs, target.mode === 'strict_max' ? 'floor' : 'nearest');
+    targetBody = target.scope === 'total' ? quantizedFrames - FINAL_EDIT_INTRO_FRAMES : quantizedFrames;
+    if (target.mode !== 'reference' && targetBody < minimum) return blocked({ code: 'target_too_short',
+      slotIds: slots.map(slot => slot.slotId), requiredFrames: minimum, availableFrames: Math.max(0, targetBody),
+      missingFrames: minimum - targetBody, constraints, message: `正文至少需要 ${minimum} 帧，目标扣除封面后不足，不能裁断完整内容` });
+    if (target.mode === 'fixed' && targetBody > maximum) return blocked({ code: 'insufficient_picture',
+      slotIds: slots.map(slot => slot.slotId), requiredFrames: targetBody, availableFrames: maximum,
+      missingFrames: targetBody - maximum, constraints, message: `画面最多可用 ${maximum} 帧，无法凑足固定片长` });
+    bodyFrames = Math.min(maximum, Math.max(minimum, targetBody));
+  } else {
+    bodyFrames = minimum;
+  }
   const groupDurations = allocate(bodyFrames, groups);
   const durations = prepared.map(() => 0);
   groups.forEach((group, i) => {
@@ -225,14 +235,15 @@ export function planFormulaDuration(input: FormulaDurationInput): FormulaDuratio
     windowEndFrame: clips[group.indices.at(-1)!].timelineEndFrame, timelineStartUs: clips[group.indices[0]].timelineStartUs,
     timelineEndUs: clips[group.indices[0]].timelineStartUs + group.narration.sourceOutUs - group.narration.sourceInUs }] : []);
   const issues: Extract<FormulaDurationResult, { status: 'planned' }>['issues'] = [];
-  if (time(quantizedFrames) !== target.durationUs) issues.push({ code: 'target_quantized', slotIds: [], message: `目标时长已换算为 ${FINAL_EDIT_FPS}fps 整帧` });
-  if (target.mode === 'reference' && bodyFrames !== targetBody) issues.push({ code: 'target_deviation', slotIds: slots.map(slot => slot.slotId), differenceFrames: bodyFrames - targetBody, message: '按完整内容生成的片长与参考目标不同，请审片核对' });
+  if (target && time(quantizedFrames!) !== target.durationUs) issues.push({ code: 'target_quantized', slotIds: [], message: `目标时长已换算为 ${FINAL_EDIT_FPS}fps 整帧` });
+  if (target?.mode === 'reference' && bodyFrames !== targetBody) issues.push({ code: 'target_deviation', slotIds: slots.map(slot => slot.slotId), differenceFrames: bodyFrames - targetBody!, message: '按完整内容生成的片长与参考目标不同，请审片核对' });
   const unconfirmed = slots.filter(slot => !slot.range.confirmed).map(slot => slot.slotId);
   if (unconfirmed.length) issues.push({ code: 'range_unconfirmed', slotIds: unconfirmed, message: '这些裁切区间仍需审片确认' });
   const reduced = slots.filter(slot => slot.range.id.startsWith('suggested-reduced:')).map(slot => slot.slotId);
   if (reduced.length) issues.push({ code: 'range_unconfirmed', slotIds: reduced, message: '这些镜头的素材较短，开头结尾少去了一些，请审片确认' });
   return { status: 'planned', algorithmVersion: 'formula-duration/1', executionReady: false, fps: FINAL_EDIT_FPS,
     introFrames: FINAL_EDIT_INTRO_FRAMES, bodyFrames, totalFrames, bodyDurationUs: time(bodyFrames), totalDurationUs: time(totalFrames),
-    audioRevisionId: audio.revisionId, target: { ...target, quantizedFrames, bodyFrames: Math.max(0, targetBody),
-      totalFrames: targetBody + FINAL_EDIT_INTRO_FRAMES, quantizedDurationUs: time(quantizedFrames) }, issues, clips, narrations };
+    audioRevisionId: audio.revisionId, target: target ? { ...target, quantizedFrames: quantizedFrames!,
+      bodyFrames: Math.max(0, targetBody!), totalFrames: targetBody! + FINAL_EDIT_INTRO_FRAMES,
+      quantizedDurationUs: time(quantizedFrames!) } : null, issues, clips, narrations };
 }

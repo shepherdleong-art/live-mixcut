@@ -211,6 +211,7 @@ export default function ManualScriptDialog({
   batchId,
   expectedRevision,
   readOnly,
+  onRefreshRevision,
   onCancel,
   onAppended,
 }: {
@@ -218,6 +219,7 @@ export default function ManualScriptDialog({
   batchId: string;
   expectedRevision: number;
   readOnly: boolean;
+  onRefreshRevision: () => Promise<number>;
   onCancel: () => void;
   onAppended: (receipt: FormulaScriptAppendReceipt) => void | Promise<void>;
 }) {
@@ -229,6 +231,7 @@ export default function ManualScriptDialog({
   const mountedRef = useRef(true);
   const submittingRef = useRef(false);
   const attemptRef = useRef<{ payloadKey: string; requestId: string } | null>(null);
+  const revisionRef = useRef(expectedRevision);
   const createBlank = useCallback((): ManualScriptDraftRow => ({
     key: `manual-${++nextKeyRef.current}`,
     title: '',
@@ -244,10 +247,15 @@ export default function ManualScriptDialog({
   const [submitError, setSubmitError] = useState('');
   const [info, setInfo] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [conflict, setConflict] = useState(false);
 
   useEffect(() => {
     rowsRef.current = rows;
   }, [rows]);
+
+  useEffect(() => {
+    revisionRef.current = expectedRevision;
+  }, [expectedRevision]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -444,37 +452,77 @@ export default function ManualScriptDialog({
     }, 0);
   }
 
-  async function submit() {
-    if (submittingRef.current || readOnly) return;
+  function completeScripts() {
     const current = rowsRef.current;
     const currentStatuses = current.map(manualScriptStatus);
     const complete = current.filter((_, index) => currentStatuses[index] === 'complete');
     const incomplete = currentStatuses.filter(status => status === 'missing_title' || status === 'missing_body').length;
-    if (!complete.length || incomplete > 0) return;
-    const scripts = complete.map(row => ({ title: row.title, bodyText: row.bodyText }));
-    const payloadKey = JSON.stringify({ expectedRevision, scripts });
+    if (!complete.length || incomplete > 0) return null;
+    return complete.map(row => ({ title: row.title, bodyText: row.bodyText }));
+  }
+
+  async function appendWithRevision(targetRevision: number, scripts: Array<{ title: string; bodyText: string }>) {
+    const payloadKey = JSON.stringify({ expectedRevision: targetRevision, scripts });
     if (!attemptRef.current || attemptRef.current.payloadKey !== payloadKey) {
       attemptRef.current = { payloadKey, requestId: createRequestId() };
     }
     const requestId = attemptRef.current.requestId;
+    const response = await fetch(
+      `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/script-append?projectId=${encodeURIComponent(projectId)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestId, expectedRevision: targetRevision, scripts }),
+      },
+    );
+    const body = await response.json().catch(() => ({})) as FormulaScriptAppendReceipt & { message?: string };
+    if (response.status === 409) {
+      if (mountedRef.current) {
+        setConflict(true);
+        setSubmitError(`${body.message || '批次资料已更新，请刷新后重试'} 当前输入已保留；可点“刷新版本并重试”继续。`);
+      }
+      return;
+    }
+    if (!response.ok) throw new Error(body.message || '添加失败，请保留输入后重试');
+    if (mountedRef.current) setConflict(false);
+    await onAppended(body);
+  }
+
+  async function submit() {
+    if (submittingRef.current || readOnly) return;
+    const scripts = completeScripts();
+    if (!scripts) return;
+    submittingRef.current = true;
+    setSubmitting(true);
+    setSubmitError('');
+    setFormError('');
+    setConflict(false);
+    try {
+      await appendWithRevision(revisionRef.current, scripts);
+    } catch (error) {
+      if (mountedRef.current) setSubmitError(error instanceof Error ? error.message : '添加失败，请保留输入后重试');
+    } finally {
+      submittingRef.current = false;
+      if (mountedRef.current) setSubmitting(false);
+    }
+  }
+
+  async function refreshAndRetry() {
+    if (submittingRef.current || readOnly) return;
+    const scripts = completeScripts();
+    if (!scripts) return;
     submittingRef.current = true;
     setSubmitting(true);
     setSubmitError('');
     setFormError('');
     try {
-      const response = await fetch(
-        `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/script-append?projectId=${encodeURIComponent(projectId)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ requestId, expectedRevision, scripts }),
-        },
-      );
-      const body = await response.json().catch(() => ({})) as FormulaScriptAppendReceipt & { message?: string };
-      if (!response.ok) throw new Error(body.message || '添加失败，请保留输入后重试');
-      await onAppended(body);
+      const latestRevision = await onRefreshRevision();
+      revisionRef.current = latestRevision;
+      await appendWithRevision(latestRevision, scripts);
     } catch (error) {
-      if (mountedRef.current) setSubmitError(error instanceof Error ? error.message : '添加失败，请保留输入后重试');
+      if (mountedRef.current) {
+        setSubmitError(error instanceof Error ? error.message : '刷新批次版本失败，请保留输入后重试');
+      }
     } finally {
       submittingRef.current = false;
       if (mountedRef.current) setSubmitting(false);
@@ -570,6 +618,12 @@ export default function ManualScriptDialog({
           <div className="min-w-0 flex-1 basis-56 space-y-1">
             {formError && <p role="alert" className="text-xs text-fail">{formError}</p>}
             {submitError && <p role="alert" data-testid="manual-submit-error" className="text-xs text-fail">{submitError}</p>}
+            {conflict && <div className="flex flex-wrap items-center gap-2" data-testid="manual-conflict-recovery">
+              <button type="button" className="btn-secondary btn-sm" data-testid="manual-refresh-retry"
+                disabled={submitting || readOnly} onClick={() => void refreshAndRetry()}>
+                {submitting ? '正在刷新并重试…' : '刷新版本并重试'}
+              </button>
+            </div>}
             {info && <p role="status" className="text-xs text-ink-secondary">{info}</p>}
             <p role="status" aria-live="polite" data-testid="manual-script-summary"
               className={`text-xs ${incompleteCount ? 'text-warn' : 'text-ink-secondary'}`}>{summary}</p>

@@ -100,6 +100,13 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
     setSession(value.drafts.find(item => item.kind === kind && item.baseRevision === value.revision) ?? null);
     onSummary({ batchId, videoSources: value.videoSourceCount, scripts: value.scripts?.rows.length ?? 0 });
   }, [url, kind, batchId, onSummary]);
+  const refreshRevision = useCallback(async () => {
+    const value = await read<FormulaInputsView>(await fetch(url, { cache: 'no-store' }));
+    setInputs(value);
+    setSession(value.drafts.find(item => item.kind === kind && item.baseRevision === value.revision) ?? null);
+    onSummary({ batchId, videoSources: value.videoSourceCount, scripts: value.scripts?.rows.length ?? 0 });
+    return value.revision;
+  }, [url, kind, batchId, onSummary]);
   const handleAppendSuccess = useCallback(async (receipt: FormulaScriptAppendReceipt) => {
     setManualOpen(false);
     setScriptSource('import');
@@ -418,7 +425,7 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
         }}
         importView={<>
         <FormulaScriptIntakePanel projectId={projectId} batchId={batchId} expectedRevision={inputs?.revision ?? 0}
-          readOnly={readOnly} disabled={!inputs || busy} onAppended={handleAppendSuccess} />
+          readOnly={readOnly} disabled={!inputs || busy} onRefreshRevision={refreshRevision} onAppended={handleAppendSuccess} />
         <div className="card space-y-3 p-4">
         <h2 className="text-base font-semibold text-ink">按原编号公式导入（旧六列表）</h2>
         <p className="text-sm text-ink-secondary">保留原表序号、平台、镜头数、预估时长和编号公式。此入口与上方两列追加分开；确认旧表后会替换当前批次已有脚本表及已保存的勾选和份数。</p>
@@ -551,7 +558,7 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
       </div>
       {manualOpen && inputs && !readOnly && <ManualScriptDialog projectId={projectId} batchId={batchId}
         expectedRevision={inputs.revision} readOnly={readOnly}
-        onCancel={() => setManualOpen(false)} onAppended={handleAppendSuccess} />}
+        onRefreshRevision={refreshRevision} onCancel={() => setManualOpen(false)} onAppended={handleAppendSuccess} />}
       {step === 1 && progress}
     </section>
   );

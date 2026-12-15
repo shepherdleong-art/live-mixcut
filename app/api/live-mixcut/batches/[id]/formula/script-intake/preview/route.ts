@@ -8,36 +8,12 @@ import {
   type FormulaScriptPreviewSelectionInput,
 } from '@/lib/live-mixcut/formula/script-intake-preview';
 import { FORMULA_WORKBOOK_LIMITS } from '@/lib/live-mixcut/formula/workbook-budget';
+import { readBoundedFormulaBody } from '@/lib/live-mixcut/formula/request-body';
 import { BatchDomainError } from '@/lib/live-mixcut/errors';
 import { BATCH_NO_STORE_HEADERS, batchRouteErrorResponse } from '../../../../response';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-
-async function readBoundedBody(request: NextRequest, limit: number): Promise<Buffer> {
-  if (Number(request.headers.get('content-length')) > limit) {
-    throw new BatchDomainError('invalid_input', '上传内容超过大小限制');
-  }
-  const reader = request.body?.getReader();
-  if (!reader) throw new BatchDomainError('invalid_input', '上传内容为空');
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    while (true) {
-      const result = await reader.read();
-      if (result.done) break;
-      size += result.value.byteLength;
-      if (size > limit) {
-        await reader.cancel();
-        throw new BatchDomainError('invalid_input', '上传内容超过大小限制');
-      }
-      chunks.push(result.value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  return Buffer.concat(chunks, size);
-}
 
 async function context(request: NextRequest, params: Promise<{ id: string }>): Promise<void> {
   const { id } = await params;
@@ -78,7 +54,11 @@ export async function POST(request: NextRequest, route: { params: Promise<{ id: 
   try {
     await context(request, route.params);
     const selection = readSelection(request.nextUrl.searchParams);
-    const bytes = await readBoundedBody(request, FORMULA_WORKBOOK_LIMITS.bytes);
+    const bytes = await readBoundedFormulaBody(request, {
+      limit: FORMULA_WORKBOOK_LIMITS.bytes,
+      tooLargeMessage: '上传内容超过大小限制',
+      emptyMessage: '上传内容为空',
+    });
     let preview: FormulaScriptIntakePreview;
     try {
       preview = await previewFormulaScriptIntake(bytes, selection);

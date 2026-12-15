@@ -654,6 +654,138 @@ try {
   assert(afterLegacyReplace.scripts.rows.every(row => row.bodyText.includes('旧表第3批')));
   checks.push('旧六列表独立入口可用，替换已有脚本前明确提示并需勾选确认');
 
+  // 12. 外部变更导致 409：保留输入/预览，刷新批次版本后携同一批内容重试，不重复写入。
+  const conflict = await openNewProject('CONFLICT04', '版本冲突恢复');
+  await page.getByRole('radio', { name: '导入脚本表', exact: true }).check();
+  const conflictUrls = formulaUrls(conflict.batchId, conflict.projectId);
+  const conflictRequests = [];
+  const onConflictRequest = request => {
+    if (request.method() === 'POST' && /\/formula\/script-append\?/.test(request.url())) {
+      conflictRequests.push(request.postDataJSON());
+    }
+  };
+  page.on('request', onConflictRequest);
+  const conflictManualOpen = page.getByRole('button', { name: '＋ 手动添加脚本', exact: true });
+  const conflictDialog = page.getByRole('dialog', { name: '手动添加脚本', exact: true });
+  await conflictManualOpen.click();
+  await expect(conflictDialog).toBeVisible();
+  await conflictDialog.getByTestId('manual-title').fill('冲突手稿标题');
+  await conflictDialog.getByTestId('manual-body').fill('冲突手稿正文\n第二段');
+  await json(`${conflictUrls.base}/script-append${conflictUrls.query}`, {
+    requestId: 'external-before-manual-conflict', expectedRevision: 0,
+    scripts: [{ title: '外部先写入稿', bodyText: '外部先写入正文' }],
+  });
+  const manualConflictStart = conflictRequests.length;
+  const manualConflictResponse = page.waitForResponse(response =>
+    /\/formula\/script-append\?/.test(response.url()) && response.request().method() === 'POST' && response.status() === 409);
+  await conflictDialog.getByTestId('manual-script-submit').click();
+  await manualConflictResponse;
+  await expect(conflictDialog).toBeVisible();
+  await expect(conflictDialog.getByTestId('manual-title')).toHaveValue('冲突手稿标题');
+  await expect(conflictDialog.getByTestId('manual-body')).toHaveValue('冲突手稿正文\n第二段');
+  await expect(conflictDialog.getByTestId('manual-submit-error')).toContainText(/其他页面更新|刷新/);
+  const manualRefresh = conflictDialog.getByTestId('manual-refresh-retry');
+  await expect(manualRefresh).toHaveText(/刷新版本并重试/);
+  await manualRefresh.click();
+  await expect(conflictDialog).toHaveCount(0, { timeout: 20_000 });
+  await expect(page.getByTestId('script-review-panel')).toBeVisible({ timeout: 20_000 });
+  const afterManualConflict = await readInputs(conflict);
+  assert.equal(afterManualConflict.revision, 2);
+  assert.deepEqual(afterManualConflict.scripts.rows.map(row => row.title), ['外部先写入稿', '冲突手稿标题']);
+  assert.equal(afterManualConflict.scripts.rows[1].bodyText, '冲突手稿正文\n第二段');
+  const manualRetryBodies = conflictRequests.slice(manualConflictStart);
+  assert.equal(manualRetryBodies.length, 2);
+  assert.deepEqual(manualRetryBodies.map(body => body.expectedRevision), [0, 1]);
+  assert.deepEqual(manualRetryBodies[0].scripts, manualRetryBodies[1].scripts,
+    '刷新版本重试必须携带同一批手动稿内容');
+  checks.push('手动稿 409 后保留输入，刷新版本并携同一批内容重试成功且不重复');
+
+  await page.getByTestId('script-tab-prepare').click();
+  const conflictWorkbook = await workbookBuffer(workbook => {
+    const sheet = workbook.addWorksheet('冲突表');
+    sheet.addRows([
+      ['标题', '文案'],
+      ['冲突表格标题', '冲突表格正文\n第二段'],
+      ['冲突补齐标题', ''],
+    ]);
+  });
+  await uploadExcel(conflictWorkbook, '冲突表.xlsx');
+  await expect(page.getByTestId('script-intake-mapping-summary')).toContainText('工作表：冲突表', { timeout: 15_000 });
+  await page.getByLabel('第 3 行文案', { exact: true }).fill('冲突表补齐正文');
+  await json(`${conflictUrls.base}/script-append${conflictUrls.query}`, {
+    requestId: 'external-before-excel-conflict', expectedRevision: 2,
+    scripts: [{ title: '外部Excel冲突稿', bodyText: '外部Excel冲突正文' }],
+  });
+  const excelConflictStart = conflictRequests.length;
+  const excelConflictResponse = page.waitForResponse(response =>
+    /\/formula\/script-append\?/.test(response.url()) && response.request().method() === 'POST' && response.status() === 409);
+  await page.getByTestId('script-intake-confirm').click();
+  await excelConflictResponse;
+  await expect(page.getByTestId('script-intake-confirm-summary')).toContainText('将添加 2 条');
+  await expect(page.getByLabel('第 3 行文案', { exact: true })).toHaveValue('冲突表补齐正文');
+  const excelRefresh = page.getByTestId('script-intake-refresh-retry');
+  await expect(excelRefresh).toHaveText(/刷新版本并重试/);
+  await excelRefresh.click();
+  await expect(page.getByTestId('script-review-panel')).toBeVisible({ timeout: 20_000 });
+  const afterExcelConflict = await readInputs(conflict);
+  assert.equal(afterExcelConflict.revision, 4);
+  assert.deepEqual(afterExcelConflict.scripts.rows.map(row => row.title),
+    ['外部先写入稿', '冲突手稿标题', '外部Excel冲突稿', '冲突表格标题', '冲突补齐标题']);
+  const excelRetryBodies = conflictRequests.slice(excelConflictStart);
+  assert.equal(excelRetryBodies.length, 2);
+  assert.deepEqual(excelRetryBodies.map(body => body.expectedRevision), [2, 3]);
+  assert.deepEqual(excelRetryBodies[0].scripts, excelRetryBodies[1].scripts,
+    '刷新版本重试必须携带同一批 Excel 预览及补齐内容');
+  checks.push('Excel 预览 409 后保留预览和补齐输入，刷新版本并携同一批内容重试成功且不重复');
+
+  // 13. 刷新后仍有待确认草稿：保留输入并给出可恢复提示，随后仍可再次操作。
+  await page.getByTestId('script-tab-prepare').click();
+  await conflictManualOpen.click();
+  await expect(conflictDialog).toBeVisible();
+  await conflictDialog.getByTestId('manual-title').fill('仍冲突手稿');
+  await conflictDialog.getByTestId('manual-body').fill('仍冲突手稿正文');
+  await json(`${conflictUrls.base}/script-append${conflictUrls.query}`, {
+    requestId: 'external-before-pending-conflict', expectedRevision: 4,
+    scripts: [{ title: '外部修订稿', bodyText: '外部修订正文' }],
+  });
+  const pendingDraftBook = await workbookBuffer(workbook => {
+    const sheet = workbook.addWorksheet('脚本');
+    sheet.addRow(['序号', '平台', '镜头数', '预估时长(s)', '画面分镜(逻辑镜号组合)', '脚本文案']);
+    sheet.addRow([1, '抖音', 1, 5, '【M1】', '另行待确认的草稿正文']);
+  });
+  const pendingDraftResponse = await fetch(
+    `${origin}${conflictUrls.base}/imports${conflictUrls.query}&kind=scripts&revision=5&filename=${encodeURIComponent('外部待确认.xlsx')}`,
+    { method: 'POST', headers: { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
+      body: pendingDraftBook },
+  );
+  assert.equal(pendingDraftResponse.status, 201, await pendingDraftResponse.text());
+  const pendingConflictStart = conflictRequests.length;
+  const pendingFirstConflict = page.waitForResponse(response =>
+    /\/formula\/script-append\?/.test(response.url()) && response.request().method() === 'POST' && response.status() === 409);
+  await conflictDialog.getByTestId('manual-script-submit').click();
+  await pendingFirstConflict;
+  const pendingRefresh = conflictDialog.getByTestId('manual-refresh-retry');
+  await expect(pendingRefresh).toBeVisible();
+  const pendingRetryResponse = page.waitForResponse(response =>
+    /\/formula\/script-append\?/.test(response.url()) && response.request().method() === 'POST' && response.status() === 409);
+  await pendingRefresh.click();
+  await pendingRetryResponse;
+  await expect(conflictDialog).toBeVisible();
+  await expect(conflictDialog.getByTestId('manual-title')).toHaveValue('仍冲突手稿');
+  await expect(conflictDialog.getByTestId('manual-body')).toHaveValue('仍冲突手稿正文');
+  await expect(conflictDialog.getByTestId('manual-submit-error')).toContainText(/待确认|预览/);
+  await expect(conflictDialog.getByTestId('manual-refresh-retry')).toBeVisible();
+  const pendingRetryBodies = conflictRequests.slice(pendingConflictStart);
+  assert.equal(pendingRetryBodies.length, 2);
+  assert.deepEqual(pendingRetryBodies[0].scripts, pendingRetryBodies[1].scripts);
+  assert.deepEqual(pendingRetryBodies.map(body => body.expectedRevision), [4, 5]);
+  await conflictDialog.getByTestId('manual-script-close').click();
+  await page.getByRole('alertdialog', { name: '放弃本次尚未添加的稿件？', exact: true })
+    .getByRole('button', { name: '放弃并关闭', exact: true }).click();
+  await expect(conflictDialog).toHaveCount(0);
+  page.off('request', onConflictRequest);
+  checks.push('刷新后仍遇待确认草稿时保留手动稿输入并提示可恢复冲突');
+
   assert.deepEqual(pageErrors, []);
   fs.writeFileSync(path.join(evidence, 'report.json'), JSON.stringify({
     main,

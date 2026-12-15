@@ -79,13 +79,14 @@ export function readFormulaScriptScope(db: Database.Database, projectId: string,
   const autoRows = selectedRows.filter(row => formulaScriptRequiresLineMatching(row));
   const codes = new Set(selectedRows.filter(row => !formulaScriptRequiresLineMatching(row)).flatMap(row => row.codes));
   if (autoRows.length) {
-    const platforms = [...new Set(autoRows.flatMap(row => {
+    const platforms = new Set<ViralPlatform>();
+    for (const row of autoRows) {
       const platform = effectiveFormulaPlatform(row, selectedSettings?.platform ?? null);
-      return platform ? [platform] : [];
-    }))];
-    // 自动配镜只看这个平台真正可用的候选池；缺平台时不猜，保持整批范围等界面选择。
-    if (platforms.length !== autoRows.length) return { codes: null, basis: 'all-materials' };
-    for (const code of platformCandidateCodes(db, projectId, batchId, platforms)) codes.add(code);
+      // 自动配镜只看每篇所选稿真正可用的平台候选池；任意一篇缺平台时不猜，保持整批范围等界面选择。
+      if (!platform) return { codes: null, basis: 'all-materials' };
+      platforms.add(platform);
+    }
+    for (const code of platformCandidateCodes(db, projectId, batchId, [...platforms])) codes.add(code);
   }
   if (codes.size || autoRows.length) return { codes: [...codes], basis: selected.size ? 'selected-scripts' : 'all-scripts' };
   return { codes: null, basis: 'all-materials' };
