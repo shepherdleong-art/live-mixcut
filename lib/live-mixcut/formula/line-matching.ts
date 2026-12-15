@@ -26,7 +26,7 @@ import type { FormulaGenerationMaterialSnapshot } from './generation-materials.t
 import type { FormulaSavedSelectionRules } from './selection-rules.ts';
 import { findCachedFormulaLineMatch } from './line-match-store.ts';
 import { formulaLineMissingText } from './shot-gaps.ts';
-import { effectiveFormulaPlatform } from './settings.ts';
+import { effectiveFormulaPlatform, formulaScriptPlatformReady } from './settings.ts';
 
 export const FORMULA_LINE_MATCHING_VERSION = 'formula-line-matching/1' as const;
 export const FORMULA_LINE_MATCH_PROMPT_VERSION = 'formula-line-matching/1' as const;
@@ -965,7 +965,7 @@ export function planFormulaFixedLineMatching(source: FormulaLineMatchingSource,
     const copies = source.settings.settings.selections.find(item => item.key === script.key)?.copies ?? 0;
     if (copies < 1) continue;
     const platform = effectiveFormulaPlatform(script, source.settings.settings.platform);
-    if (!platform) {
+    if (!formulaScriptPlatformReady(script, source.settings.settings.platform)) {
       throw new BatchDomainError('invalid_input', `脚本 ${script.scriptNumber} 缺少平台，请在生成设置中统一选择平台后再生成`);
     }
     const bodyLines = formulaScriptMatchLines(script.bodyText);
@@ -987,7 +987,7 @@ export function planFormulaFixedLineMatching(source: FormulaLineMatchingSource,
     });
     const judgment: FormulaLineJudgmentLine[] = lines.map(line => ({
       lineIndex: line.lineIndex, text: line.text, paragraph: line.paragraph,
-      need: { subject: null, detail: null, action: null },
+      need: { subject: null, detail: null, action: ACTION_LINE.exec(line.text)?.[0] ?? null },
       candidates: [{ code: codes[line.lineIndex]!, score: 8, subject: null, detail: null, action: null, moment: null }],
     }));
     const evaluated = evaluateFormulaLines(lines, judgment, materials, {

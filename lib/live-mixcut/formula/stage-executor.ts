@@ -1,8 +1,8 @@
 import type { BatchTaskExecutor } from '../executors.ts';
 import { BatchDomainError } from '../errors.ts';
-import { formulaFrozenScriptRequiresLineMatching, matchingScripts, readFormulaGenerationRequest, type FormulaGenerationRequest } from './generation.ts';
+import { matchingScripts, readFormulaGenerationRequest, type FormulaGenerationRequest } from './generation.ts';
 import { queueFormulaSelection, type FormulaStage } from './selection-store.ts';
-import { planFormulaGenerationLineMatching, resolveFormulaLineMatchingModel } from './line-matching.ts';
+import { planFormulaFixedLineMatching, planFormulaGenerationLineMatching, resolveFormulaLineMatchingModel } from './line-matching.ts';
 import { formulaLineMatchUsage, insertFormulaLineMatch, readFormulaLineMatch } from './line-match-store.ts';
 import { recheckSelectionFiles, selectFormulaOutput } from './selection.ts';
 import { resolveFormulaJudgmentFallbackModel, resolveFormulaReplacementModel } from './replacements.ts';
@@ -438,19 +438,21 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
       const batchId = claim.task.batchId;
       const projectId = claim.task.projectId;
       const matchScript = request.input.scripts.find(script => script.key === output.scriptKey);
-      const shouldMatch = request.input.backgroundMatching
-        && Boolean(matchScript && formulaFrozenScriptRequiresLineMatching(db, projectId, batchId, request.input, matchScript))
-        && !readFormulaLineMatch(db, output.planId);
+      const shouldMatch = request.input.backgroundMatching && !readFormulaLineMatch(db, output.planId);
       const snapshot = formulaGenerationMaterialSnapshot(request);
       if (shouldMatch && (!matchScript || !snapshot)) throw new BatchDomainError('conflict', '首次配镜缺少冻结的文案或素材依据');
       if (shouldMatch) reportProgress({ phase: 'formula_line_matching', description: '正在逐句匹配画面', percent: null });
-      const documents = shouldMatch ? await planFormulaGenerationLineMatching(db, projectId, {
+      // 升级前创建的后台请求连固定稿也只有空槽，须按冻结公式补回逐句依据。
+      const source = shouldMatch ? {
         scripts: matchingScripts(db, projectId, batchId, request.input, [matchScript!]),
         settings: request.input.settings, selectionRules: request.input.selectionRules, materialSnapshot: snapshot!,
-      }, {
-        model: await resolveMatchingModel({ sessions: request.input.sessions, materialNotes: request.input.materialNotes, refId: request.id }),
-        usage: () => formulaLineMatchUsage(db, request.id, output.planId), signal,
-      }) : [];
+      } : null;
+      const documents = !source ? [] : source.scripts[0]!.codes !== undefined
+        ? planFormulaFixedLineMatching(source, { usage: formulaLineMatchUsage(db, request.id, output.planId) })
+        : await planFormulaGenerationLineMatching(db, projectId, source, {
+          model: await resolveMatchingModel({ sessions: request.input.sessions, materialNotes: request.input.materialNotes, refId: request.id }),
+          usage: () => formulaLineMatchUsage(db, request.id, output.planId), signal,
+        });
       const result = await selectFormulaOutputV2(db, claim.task.projectId, request, output, signal, {
         document: documents.find(document => document.copyIndex === output.copyIndex),
         verify: (assetId, contentFingerprint, sources, verifySignal) =>

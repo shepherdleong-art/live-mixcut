@@ -109,6 +109,8 @@ export function allocateFormulaScriptNumbers(usedNumbers: Iterable<string>, coun
     if (Number.isSafeInteger(number) && number >= next) next = number + 1;
   }
   const allocated: string[] = [];
+  // 旧六列表允许最大安全整数。越过上限后从最小空号继续，避免浮点加一停滞。
+  if (next > Number.MAX_SAFE_INTEGER - count + 1) next = 1;
   while (allocated.length < count) {
     if (!used.has(String(next))) {
       allocated.push(String(next));

@@ -433,7 +433,7 @@ export default function FormulaScriptReviewPanel({
                 <p className="mt-0.5 text-xs text-ink-tertiary">第 {current.scriptNumber} 条 · {current.platform ?? '未设平台'}</p>
               </div>
               <p className="text-xs text-ink-tertiary">
-                {current.targetDurationSec != null ? `目标 ${current.targetDurationSec} 秒` : '预估时长未设'}
+                {current.targetDurationSec != null ? `预估时长 ${current.targetDurationSec} 秒` : '预估时长未设'}
               </p>
             </div>
             {!locked && (!editing || editing.key !== current.key) && <div

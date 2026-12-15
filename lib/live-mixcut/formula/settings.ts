@@ -22,12 +22,20 @@ export function formulaScriptOwnPlatform(platform: string | null | undefined): V
   return normalizeViralPlatforms(platform)[0] ?? null;
 }
 
-/** 有效平台：优先沿用脚本自己的平台，其次才用生成设置里统一选择的平台。 */
+type ScriptPlatform = { platform?: string | null; requiresLineMatching?: boolean; origin?: FormulaScriptOrigin };
+
+/** 旧公式表的非空历史值表示不限平台，不跟随同批新稿的统一选择。 */
+function hasLegacyPlatform(script: ScriptPlatform): boolean {
+  return !formulaScriptRequiresLineMatching(script) && Boolean(script.platform?.trim());
+}
+
 export function effectiveFormulaPlatform(
-  script: { platform?: string | null },
+  script: ScriptPlatform,
   selected?: string | null,
 ): ViralPlatform | null {
-  return formulaScriptOwnPlatform(script.platform) ?? (isViralPlatform(selected) ? selected : null);
+  const own = formulaScriptOwnPlatform(script.platform);
+  if (own || hasLegacyPlatform(script)) return own;
+  return isViralPlatform(selected) ? selected : null;
 }
 
 /**
@@ -35,12 +43,10 @@ export function effectiveFormulaPlatform(
  * 它们不进入自动配镜，继续按旧读法当作不限平台，不能被新稿必填平台检查误拦。
  */
 export function formulaScriptPlatformReady(
-  script: { platform?: string | null; requiresLineMatching?: boolean; origin?: FormulaScriptOrigin },
+  script: ScriptPlatform,
   selected?: string | null,
 ): boolean {
-  if (effectiveFormulaPlatform(script, selected)) return true;
-  return !formulaScriptRequiresLineMatching(script)
-    && typeof script.platform === 'string' && script.platform.trim().length > 0;
+  return hasLegacyPlatform(script) || Boolean(effectiveFormulaPlatform(script, selected));
 }
 
 export function parseFormulaSettings(value: unknown, scriptKeys: readonly string[], previousLutId?: string | null): FormulaSettings {

@@ -31,7 +31,7 @@ async function main() {
   const swapped = variant.addWorksheet('移动表头并交换列');
   swapped.addRow(['本页是脚本说明，不是表头']);
   swapped.addRow([]);
-  swapped.addRow(['序号', '生成口令', '口播文案\r\n', '　发布标题　', '文案反馈', '备注']);
+  swapped.addRow(['序号', '生成口令', '口播\r\n文案\r\n', '　发布\n标题　', '文案反馈', '备注']);
   swapped.addRow([1, '明显比标题和正文都长的生成口令干扰列', '第一段\r\n第二段\r', '已交换位置的标题一', '无关反馈', '备注一']);
   swapped.addRow([2, '另一条明显更长的生成口令干扰列', '第三段\r\n第四段', '已交换位置的标题二', '无关反馈', '备注二']);
   const late = variant.addWorksheet('表头在第二十一行');

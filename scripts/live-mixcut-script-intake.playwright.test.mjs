@@ -696,6 +696,7 @@ try {
   const manualRetryBodies = conflictRequests.slice(manualConflictStart);
   assert.equal(manualRetryBodies.length, 2);
   assert.deepEqual(manualRetryBodies.map(body => body.expectedRevision), [0, 1]);
+  assert.equal(manualRetryBodies[0].requestId, manualRetryBodies[1].requestId);
   assert.deepEqual(manualRetryBodies[0].scripts, manualRetryBodies[1].scripts,
     '刷新版本重试必须携带同一批手动稿内容');
   checks.push('手动稿 409 后保留输入，刷新版本并携同一批内容重试成功且不重复');
@@ -734,6 +735,7 @@ try {
   const excelRetryBodies = conflictRequests.slice(excelConflictStart);
   assert.equal(excelRetryBodies.length, 2);
   assert.deepEqual(excelRetryBodies.map(body => body.expectedRevision), [2, 3]);
+  assert.equal(excelRetryBodies[0].requestId, excelRetryBodies[1].requestId);
   assert.deepEqual(excelRetryBodies[0].scripts, excelRetryBodies[1].scripts,
     '刷新版本重试必须携带同一批 Excel 预览及补齐内容');
   checks.push('Excel 预览 409 后保留预览和补齐输入，刷新版本并携同一批内容重试成功且不重复');

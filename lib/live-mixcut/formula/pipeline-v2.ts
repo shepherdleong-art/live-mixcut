@@ -39,7 +39,6 @@ import type { FormulaMaterialViewItem, FormulaMaterialViewSource } from './mater
 import { readFormulaLineMatch } from './line-match-store.ts';
 import { isViralPlatformUsable, type ViralPlatform } from '../viral/platforms.ts';
 import { effectiveFormulaPlatform } from './settings.ts';
-import { formulaScriptRequiresLineMatching } from './script-contract.ts';
 
 export interface FormulaJudgmentStageInput { formatVersion: 1; judgment: FormulaJudgmentInput }
 export interface FormulaJudgmentStageResult {
@@ -563,8 +562,6 @@ export function buildFormulaSchedulingLineTakes(db: Database.Database, request: 
   if (!stored) return [];
   const output = request.outputs.find(item => item.planId === planId);
   const script = output ? request.input.scripts.find(item => item.key === output.scriptKey) : null;
-  if (script && !formulaScriptRequiresLineMatching(script)
-    && stored.document.lines.length !== formulaScriptLines(script.bodyText).length) return [];
   const platform = script ? effectiveFormulaPlatform(script, request.input.settings.settings.platform) : null;
   const byAsset = new Map<string, SchedulingFile>();
   for (const material of materials) {
@@ -574,6 +571,7 @@ export function buildFormulaSchedulingLineTakes(db: Database.Database, request: 
     const candidates: SchedulingFile[] = [];
     const added = new Set<string>();
     for (const candidate of line.candidates) {
+      if (line.source === 'manual' && line.assetId !== candidate.assetId) continue;
       if (!candidate.eligible) continue;
       if (added.has(candidate.assetId)) continue;
       const base = byAsset.get(candidate.assetId) ?? frozenCandidateFile(request, candidate.assetId, candidate.code, platform);

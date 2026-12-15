@@ -3,7 +3,7 @@ import type Database from 'better-sqlite3';
 import { BatchApiUnavailableError, BatchDomainError } from '../errors.ts';
 import { createBatchTask } from '../tasks.ts';
 import { assertFormulaBatch } from './collection-store.ts';
-import { formulaFrozenScriptRequiresLineMatching, readFormulaGenerationRequest } from './generation.ts';
+import { readFormulaGenerationRequest } from './generation.ts';
 import { formulaExecutionAvailable } from './execution-gate.ts';
 import type { FormulaSelection } from './selection.ts';
 import { queueFormulaSpeech } from './speech-store.ts';
@@ -88,9 +88,7 @@ export function queueFormulaSelection(db: Database.Database, projectId: string, 
     const outputs = request.outputs.filter(output => {
       if (onlyPlans && !onlyPlans.has(output.planId)) return false;
       if (!request.input.backgroundMatching) return true;
-      const script = request.input.scripts.find(item => item.key === output.scriptKey);
-      const needsMatching = !script || formulaFrozenScriptRequiresLineMatching(db, projectId, batchId, request.input, script);
-      return !needsMatching || output.copyIndex === 1 || Boolean(readFormulaLineMatch(db, output.planId));
+      return output.copyIndex === 1 || Boolean(readFormulaLineMatch(db, output.planId));
     });
     return outputs.map(output => {
       let stage = db.prepare("SELECT * FROM live_mixcut_formula_stages WHERE planId=? AND kind='select' ORDER BY revision DESC LIMIT 1").get(output.planId) as FormulaStage | undefined;

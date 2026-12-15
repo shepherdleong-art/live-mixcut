@@ -20,6 +20,8 @@ import {
 import { readFormulaInputEditing, type FormulaInputEditing } from './input-editing.ts';
 import {
   collectFormulaUsedScriptNumbers,
+  copyCurrentSettings,
+  copyCurrentSelectionRules,
   copyFormulaExternalNarrations,
   copyFormulaScriptLineMaps,
 } from './script-session-copy.ts';
@@ -412,6 +414,14 @@ export function editFormulaManuscriptRow(db: Database.Database, projectId: strin
   }).immediate();
 }
 
+/** 正文、顺序、镜头或排除行有变化仍须重新核对份数与人工指定。 */
+function onlyTitlesChanged(before: FormulaScriptRow[], after: FormulaScriptRow[]): boolean {
+  const inputs = (row: FormulaScriptRow) => [row.key, row.scriptId, row.scriptNumber, row.origin,
+    row.requiresLineMatching, row.bodyText, row.platform, row.targetDurationSec, row.shotCount, row.codes, row.formula];
+  return before.length === after.length && before.some((row, i) => row.title !== after[i]!.title)
+    && before.every((row, i) => JSON.stringify(inputs(row)) === JSON.stringify(inputs(after[i]!)));
+}
+
 export function confirmFormulaImportSession(db: Database.Database, projectId: string, batchId: string, sessionId: string, input: {
   expectedRevision: number; expectedDraftRevision?: number; excludedKeys: string[];
 }): { sessionId: string; revision: number; importedRows: number; excludedKeys: string[] } {
@@ -445,6 +455,19 @@ export function confirmFormulaImportSession(db: Database.Database, projectId: st
       .run(JSON.stringify(excludedKeys), revision, sessionId);
     if (typeof preview.revisionOf === 'string' && preview.revisionOf) {
       copyFormulaExternalNarrations(db, current.id, preview.revisionOf, sessionId);
+      if (row.kind === 'scripts' && preview.revisionOf === current.scriptsSessionId) {
+        const previous = db.prepare(`SELECT previewJson,excludedKeysJson FROM live_mixcut_formula_import_sessions
+          WHERE id=? AND collectionId=?`).get(preview.revisionOf, current.id) as Pick<Session, 'previewJson' | 'excludedKeysJson'>;
+        if (previous.excludedKeysJson === JSON.stringify(excludedKeys)) {
+          const before = normalizeStoredFormulaPreview(db, projectId, batchId, preview.revisionOf,
+            JSON.parse(previous.previewJson)).rows as FormulaScriptRow[];
+          if (onlyTitlesChanged(before, preview.rows as FormulaScriptRow[])) {
+            const now = new Date().toISOString();
+            copyCurrentSettings(db, current.id, preview.revisionOf, sessionId, before, previous.excludedKeysJson, now);
+            copyCurrentSelectionRules(db, current.id, preview.revisionOf, sessionId, now);
+          }
+        }
+      }
     }
     const column = row.kind === 'materials' ? 'materialsSessionId' : 'scriptsSessionId';
     db.prepare(`UPDATE live_mixcut_formula_collections SET ${column}=?, revision=?, updatedAt=? WHERE id=?`)
@@ -532,7 +555,9 @@ export async function editFormulaScriptRow(db: Database.Database, projectId: str
     }
     if (Object.keys(changes).length) target.edits.push({ at: new Date().toISOString(), draftRevision: latest.draftRevision + 1, changes });
     const validated = validateScriptInputs(preview.scriptInputs!);
-    preview.rows = validated.rows;
+    // 六列校验只重建表格稿，后续追加的成稿没有六列输入。
+    const appended = new Set(preview.manuscripts?.map(item => item.key));
+    preview.rows = [...validated.rows, ...preview.rows.filter(item => appended.has(item.key))];
     preview.issues = [...preview.issues.filter(issue => issue.key.startsWith('sheet:')), ...validated.issues];
     const previous = sessionView(latest).extraction;
     const extraction = previous?.state === 'running' ? { ...previous, state: 'failed' as const, manualOverride: true,

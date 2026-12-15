@@ -91,6 +91,10 @@ try {
     matchModel,
   });
   assert.equal(request.input.scripts[0]!.targetDurationSec, undefined);
+  assert.deepEqual(db.prepare(`SELECT s.targetDurationSec AS script, snap.targetDurationSec AS snapshot
+    FROM live_mixcut_script_snapshots snap JOIN live_mixcut_scripts s ON s.id=snap.sourceScriptId
+    WHERE snap.batchVersionId=?`).get(request.batchVersionId), { script: 0, snapshot: 0 },
+  '无预估时长的成稿及快照不套用旧默认 15 秒');
   assert.deepEqual(request.outputs[0]!.slots.map(slot => slot.logicalCode), ['M1', 'M2']);
   const frozenRequest = readFormulaGenerationRequest(db, 'p', batchId, request.id);
   const planId = frozenRequest.outputs[0]!.planId;

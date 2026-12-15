@@ -70,7 +70,7 @@ function globalIssues(db: Database.Database, projectId: string, batchId: string,
   if (!view.scriptsSessionId) issues.push('还没有确认的脚本表');
   if (view.hasPendingScripts) issues.push('还有待确认的脚本预览，请先确认整表');
   if (view.stale) issues.push('脚本修订已变化，请重新核对选择');
-  if (selectedScripts.length && selectedScripts.some(script => !effectiveFormulaPlatform(script, chosenPlatform))) {
+  if (selectedScripts.some(script => !formulaScriptPlatformReady(script, chosenPlatform))) {
     issues.push('所选脚本缺少平台，请在生成设置中统一选择平台后再生成');
   }
   // 配音设置缺失属于全局问题，单独提示；供应商临时失效由提交时的正式校验再拦。

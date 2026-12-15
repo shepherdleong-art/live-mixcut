@@ -8,6 +8,7 @@ import { seedLiveMixcutProjects } from './live-mixcut-test-helpers.ts';
 
 async function main() {
   const contract = await import('../lib/live-mixcut/formula/script-contract.ts');
+  assert.deepEqual(contract.allocateFormulaScriptNumbers(['1', String(Number.MAX_SAFE_INTEGER)], 2), ['2', '3']);
   const normalized = contract.normalizeFormulaManuscriptInput({
     title: ' \t同名标题 A  ',
     bodyText: '\r\n  第一段首行  \r\n\r\n第二段\t结尾\r',

@@ -447,6 +447,19 @@ try {
   const invalidMatch = readFormulaLineMatch(db, invalidOutput.planId)!;
   assert.equal(invalidMatch.document.modelIdentity, null, '旧公式稿不调用配镜模型');
   assert.equal(invalidMatch.document.lines[1]!.status, 'no_candidate');
+  const { planFormulaFixedLineMatching } = await import('../lib/live-mixcut/formula/line-matching.ts');
+  const actionCheck = planFormulaFixedLineMatching({
+    ...invalidRequest.input,
+    materialSnapshot: invalidRequest.input.materialSnapshot!,
+    scripts: [{ ...invalidRow, bodyText: '坐下试试。', codes: ['M1'] }],
+  });
+  assert.equal(actionCheck[0]!.lines[0]!.status, 'no_candidate', '固定编号也必须有明确动作打点');
+  const { buildFormulaSchedulingLineTakes } = await import('../lib/live-mixcut/formula/pipeline-v2.ts');
+  const unevenRequest = { ...invalidRequest, input: { ...invalidRequest.input,
+    scripts: [{ ...invalidRequest.input.scripts[0]!, bodyText: '只有一句' }] } };
+  const takes = buildFormulaSchedulingLineTakes(db, unevenRequest, [], invalidOutput.planId);
+  assert.equal(takes.length, 2, '文案行数和编号数不同仍保留逐镜核验结果');
+  assert.deepEqual(takes[1]!.candidates, [], '指定主片失效时不能由其他镜头替代');
   assert.match(String(invalidMatch.document.lines[1]!.reason), /平台|人工固定/);
   const invalidExecutor = createFormulaStageExecutor(async () => bgJudgmentModel, async () => {
     forbiddenModelCalls += 1;
@@ -503,6 +516,47 @@ try {
   assert.deepEqual(emptySelection.slots.map(slot => slot.logicalCode), ['']);
   assert.deepEqual(emptySelection.lineGaps?.map(gap => [gap.lineIndex, gap.status]), [[0, 'no_candidate']],
     '无可用素材是普通缺口，保留后续补镜语义');
+  // 旧六列表的全平台稿无需另选平台。模拟升级前已入队、尚未执行首次配镜的请求。
+  const fixedBatch = createBatchProduction(db, 'p', '跨版本固定稿', undefined, { planningMode: 'formula' });
+  const fixedAsset = await addMaterial(fixedBatch, { code: 'F1', group: '展示', platform: '抖音', description: '展示外观' });
+  const fixedBook = new ExcelJS.Workbook();
+  fixedBook.addWorksheet('旧稿').addRows([
+    ['序号', '平台', '镜头数', '预估时长(s)', '画面分镜(逻辑镜号组合)', '脚本文案'],
+    [1, '全平台', 1, 4, '【F1】', '旧稿正文'],
+  ]);
+  const fixedDraft = await createFormulaImportSession(db, 'p', fixedBatch, {
+    kind: 'scripts', filename: '旧公式.xlsx', bytes: Buffer.from(await fixedBook.xlsx.writeBuffer()),
+    expectedRevision: getFormulaCollection(db, 'p', fixedBatch)!.revision,
+  });
+  confirmFormulaImportSession(db, 'p', fixedBatch, fixedDraft.id, {
+    expectedRevision: fixedDraft.baseRevision, excludedKeys: [],
+  });
+  const fixedView = readFormulaSettings(db, 'p', fixedBatch);
+  const fixedSettings = await saveFormulaSettings(db, 'p', fixedBatch, {
+    expectedInputRevision: fixedView.inputRevision, expectedSettingsRevision: 0, scriptsSessionId: fixedDraft.id,
+    settings: { selections: [{ key: fixedView.scripts[0]!.key, copies: 1 }], bgm: { mode: 'none', trackIds: [] } },
+  });
+  const fixedRequest = await createFormulaGenerationRequest(db, 'p', fixedBatch, {
+    requestKey: 'legacy-fixed', settingsId: fixedSettings.saved!.id, expectedInputRevision: fixedSettings.inputRevision,
+    rulesVersion: 'formula-generation/2', backgroundMatching: true,
+  });
+  const fixedOutput = fixedRequest.outputs[0]!;
+  assert.equal(readFormulaLineMatch(db, fixedOutput.planId)?.document.lines[0]?.code, 'F1');
+  db.prepare('DELETE FROM live_mixcut_formula_line_matches WHERE planId=?').run(fixedOutput.planId);
+  db.exec('DROP TRIGGER IF EXISTS live_mixcut_formula_generation_output_immutable');
+  db.prepare('UPDATE live_mixcut_formula_generation_outputs SET slotsJson=? WHERE planId=?')
+    .run(JSON.stringify(fixedOutput.slots.map(slot => ({ ...slot, logicalCode: '' }))), fixedOutput.planId);
+  db.prepare(`UPDATE live_mixcut_formula_generation_requests SET inputJson=json_remove(inputJson,
+    '$.scripts[0].requiresLineMatching', '$.scripts[0].origin', '$.scripts[0].scriptId', '$.scripts[0].displayTitle')
+    WHERE id=?`).run(fixedRequest.id);
+  const fixedExecutor = createFormulaStageExecutor(async () => bgJudgmentModel, async () => {
+    throw new Error('续跑旧公式稿不能调用配镜模型');
+  });
+  for (let round = 0; round < 12 && !readFormulaSelection(db, 'p', fixedBatch, fixedOutput.planId); round++) {
+    await runPendingOnce({ db, workerId: 'legacy-fixed', concurrency: 1, executors: [fixedExecutor], log: () => {} });
+  }
+  assert.equal(readFormulaSelection(db, 'p', fixedBatch, fixedOutput.planId)?.slots[0]?.assetId, fixedAsset.assetId);
+  assert.equal(readFormulaLineMatch(db, fixedOutput.planId)?.document.lines[0]?.code, 'F1');
   console.log('script generation: mixed routing, unified platform, frozen request and body-only text passed');
 } finally {
   db.close();

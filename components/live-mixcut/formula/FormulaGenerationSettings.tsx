@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormulaSettingsView } from '@/lib/live-mixcut/formula/settings-store';
 import type { FormulaScriptReadinessView } from '@/lib/live-mixcut/formula/script-readiness';
 import type { ViralDraftSelection } from '../viral/ViralDraftReview';
-import { FORMULA_DEFAULT_BGM, FORMULA_MAX_OUTPUTS, formulaScriptOwnPlatform,
+import { FORMULA_DEFAULT_BGM, FORMULA_MAX_OUTPUTS, formulaScriptOwnPlatform, formulaScriptPlatformReady,
   type FormulaBgmMode, type FormulaSettings } from '@/lib/live-mixcut/formula/settings';
 import { VIRAL_PLATFORMS, type ViralPlatform } from '@/lib/live-mixcut/viral/platforms';
 import { defaultFormulaProductionSettings, formulaProductionSettingsError } from '@/lib/live-mixcut/formula/production-settings';
@@ -311,7 +311,7 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
     : music.mode === 'manual' && !music.trackIds.length ? '请至少选择一首音乐，或改为不加音乐。'
       : music.mode === 'manual' && missingTracks ? '有已选音乐不在当前曲库，请重新选择或改为不加音乐。' : '';
   const selectedScripts = viralDraft ? [] : (view?.scripts ?? []).filter(row => selected.has(row.key));
-  const missingPlatform = !viralDraft && selectedScripts.some(row => !formulaScriptOwnPlatform(row.platform));
+  const missingPlatform = selectedScripts.some(row => !formulaScriptPlatformReady(row));
   const platformError = missingPlatform && !platform
     ? '所选脚本缺少平台，请在生成设置中统一选择平台后再生成。' : '';
   const invalidSettings = (!viralDraft && !view?.scriptsSessionId) || !selectedCount || invalidCopies || total > FORMULA_MAX_OUTPUTS
@@ -359,7 +359,9 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
             <thead><tr className="border-b border-hairline text-ink-secondary"><th className="p-2">序号</th><th className="p-2">平台</th><th className="p-2">份数</th><th className="p-2">操作</th></tr></thead>
             <tbody>{view.scripts.filter(row => selected.has(row.key)).map(row => <tr key={row.key} className="border-b border-hairline align-top text-ink">
               <td className="p-2">{row.scriptNumber}</td>
-              <td className="p-2">{formulaScriptOwnPlatform(row.platform) ?? (platform ? `${platform}（统一）` : '待选择')}</td>
+              <td className="p-2">{formulaScriptPlatformReady(row)
+                ? formulaScriptOwnPlatform(row.platform) ?? `${row.platform}（不限）`
+                : platform ? `${platform}（统一）` : '待选择'}</td>
               <td className="p-2"><input type="number" min={1} max={FORMULA_MAX_OUTPUTS} step={1} aria-label={`脚本 ${row.scriptNumber} 份数`} value={fixedCopiesOne.has(row.key) ? '1' : copies[row.key] ?? '1'} disabled={locked || fixedCopiesOne.has(row.key)}
                 onChange={event => { setCopies(previous => ({ ...previous, [row.key]: event.target.value })); setDirty(true); setMessage(''); }} className="w-20 rounded-lg border border-hairline bg-surface p-2 text-ink disabled:opacity-40" /></td>
               <td className="p-2"><button type="button" className="btn-secondary whitespace-nowrap" disabled={locked} onClick={() => onEdit(row.key)}>修改脚本 {row.scriptNumber}</button></td>

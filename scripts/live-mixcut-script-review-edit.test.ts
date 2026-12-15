@@ -207,6 +207,14 @@ try {
   });
   assert.deepEqual(legacySession.preview.issues, []);
   confirmFormulaImportSession(db, 'p', legacyBatch, legacySession.id, { expectedRevision: 0, expectedDraftRevision: 0, excludedKeys: [] });
+  const { saveFormulaSettings } = await import('../lib/live-mixcut/formula/settings-store.ts');
+  await saveFormulaSettings(db, 'p', legacyBatch, {
+    expectedInputRevision: 1, expectedSettingsRevision: 0, scriptsSessionId: legacySession.id,
+    settings: { selections: [{ key: legacySession.preview.rows[0]!.key, copies: 3 }], bgm: { mode: 'none', trackIds: [] } },
+  });
+  appendFormulaScripts(db, 'p', legacyBatch, {
+    expectedRevision: 1, requestId: 'mixed-revision', scripts: [{ title: '追加标题', bodyText: '追加正文' }],
+  });
   const legacyBefore = readFormulaScriptReview(db, 'p', legacyBatch);
   const legacyKey = legacyBefore.scripts[0]!.key;
   assert.equal(legacyBefore.scripts[0]!.title, null);
@@ -228,6 +236,9 @@ try {
     expectedRevision: legacyDraft.baseRevision, expectedDraftRevision: legacyDraft.draftRevision,
   });
   const legacyAfterTitle = readFormulaScriptReview(db, 'p', legacyBatch);
+  assert.deepEqual(legacyAfterTitle.scripts[1], legacyBefore.scripts[1], '改旧稿标题保留追加稿');
+  assert.deepEqual(legacyAfterTitle.selection.items, [{ key: legacyKey, copies: 3 }]);
+  assert.equal(legacyAfterTitle.stale, false);
   assert.equal(legacyAfterTitle.scripts[0]!.title, '旧稿独立标题');
   assert.deepEqual(legacyAfterTitle.scripts[0]!.codes, ['M11', 'M12'], '只改标题不改已有镜头/编号');
   const legacyRewrite = await rewriteFormulaScriptFullText(db, 'p', legacyBatch, {
@@ -248,6 +259,7 @@ try {
   db = new Database(dbPath);
   db.pragma('foreign_keys=ON');
   const legacyReopened = readFormulaScriptReview(db, 'p', legacyBatch).scripts[0]!;
+  assert.deepEqual(readFormulaScriptReview(db, 'p', legacyBatch).scripts[1], legacyBefore.scripts[1], '改旧稿正文保留追加稿');
   assert.equal(legacyReopened.title, '旧稿独立标题');
   assert.equal(legacyReopened.bodyText, '旧稿第二句。\n旧稿第一句。\n新加一句。');
   assert.deepEqual(legacyReopened.codes, ['M12', 'M11']);

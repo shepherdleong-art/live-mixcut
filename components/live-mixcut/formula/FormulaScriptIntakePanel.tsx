@@ -309,7 +309,7 @@ export default function FormulaScriptIntakePanel({
   }
 
   async function appendWithRevision(targetRevision: number, scripts: Array<{ title: string; bodyText: string }>) {
-    const payloadKey = JSON.stringify({ expectedRevision: targetRevision, scripts });
+    const payloadKey = JSON.stringify(scripts);
     if (!attemptRef.current || attemptRef.current.payloadKey !== payloadKey) {
       attemptRef.current = { payloadKey, requestId: createRequestId() };
     }

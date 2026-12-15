@@ -6,6 +6,8 @@ import { normalizeStoredFormulaPreview, type FormulaImportedRow } from './import
 import {
   collectFormulaUsedScriptNumbers,
   copyFormulaExternalNarrations,
+  copyCurrentSettings,
+  copyCurrentSelectionRules,
   copyFormulaScriptLineMaps,
 } from './script-session-copy.ts';
 import {
@@ -15,7 +17,6 @@ import {
   type FormulaManuscriptFields,
 } from './script-contract.ts';
 import type { FormulaManuscriptInput } from './script-rows.ts';
-import { FORMULA_MAX_OUTPUTS } from './settings.ts';
 import { FORMULA_WORKBOOK_LIMITS } from './workbook-budget.ts';
 import type { FormulaScriptRow, FormulaWorkbookPreview } from './workbook.ts';
 
@@ -143,52 +144,6 @@ function loadCurrentScriptSession(db: Database.Database, collectionId: string, s
     WHERE id=? AND collectionId=? AND kind='scripts' AND state='confirmed'`).get(sessionId, collectionId) as SessionRow | undefined;
   if (!row) throw new BatchDomainError('conflict', '当前脚本表引用不完整，请刷新后重试');
   return row;
-}
-
-function validSavedSelections(contentJson: string, oldRows: readonly FormulaScriptRow[], excludedKeysJson: string): boolean {
-  try {
-    const excluded = new Set(JSON.parse(excludedKeysJson) as string[]);
-    const keys = new Set(oldRows.filter(row => !excluded.has(row.key)).map(row => row.key));
-    const content = JSON.parse(contentJson) as { selections?: unknown };
-    if (!Array.isArray(content.selections) || !content.selections.length || content.selections.length > FORMULA_MAX_OUTPUTS) return false;
-    const seen = new Set<string>();
-    let total = 0;
-    for (const value of content.selections) {
-      const item = value as { key?: unknown; copies?: unknown } | null;
-      if (!item || typeof item.key !== 'string' || !keys.has(item.key) || seen.has(item.key)
-        || !Number.isSafeInteger(item.copies) || (item.copies as number) < 1) return false;
-      seen.add(item.key);
-      total += item.copies as number;
-      if (total > FORMULA_MAX_OUTPUTS) return false;
-    }
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function copyCurrentSettings(db: Database.Database, collectionId: string, oldSessionId: string, newSessionId: string,
-  oldRows: readonly FormulaScriptRow[], excludedKeysJson: string, now: string): void {
-  const row = db.prepare(`SELECT id,revision,scriptsSessionId,contentJson
-    FROM live_mixcut_formula_settings WHERE collectionId=? ORDER BY revision DESC LIMIT 1`)
-    .get(collectionId) as { id: string; revision: number; scriptsSessionId: string; contentJson: string } | undefined;
-  if (!row || row.scriptsSessionId !== oldSessionId) return;
-  if (!validSavedSelections(row.contentJson, oldRows, excludedKeysJson)) return;
-  db.prepare(`INSERT INTO live_mixcut_formula_settings
-    (id,collectionId,revision,scriptsSessionId,contentJson,createdAt) VALUES (?,?,?,?,?,?)`)
-    .run(randomUUID(), collectionId, row.revision + 1, newSessionId, row.contentJson, now);
-}
-
-function copyCurrentSelectionRules(db: Database.Database, collectionId: string, oldSessionId: string, newSessionId: string,
-  now: string): void {
-  const row = db.prepare(`SELECT id,revision,scriptsSessionId,contentJson,formatVersion
-    FROM live_mixcut_formula_selection_rules WHERE collectionId=? ORDER BY revision DESC LIMIT 1`)
-    .get(collectionId) as { id: string; revision: number; scriptsSessionId: string | null; contentJson: string; formatVersion: 1 | 2 } | undefined;
-  if (!row || row.scriptsSessionId !== oldSessionId) return;
-  try { JSON.parse(row.contentJson); } catch { return; }
-  db.prepare(`INSERT INTO live_mixcut_formula_selection_rules
-    (id,collectionId,revision,scriptsSessionId,contentJson,createdAt,formatVersion) VALUES (?,?,?,?,?,?,?)`)
-    .run(randomUUID(), collectionId, row.revision + 1, newSessionId, row.contentJson, now, row.formatVersion === 2 ? 2 : 1);
 }
 
 /**

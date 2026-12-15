@@ -299,6 +299,11 @@ try {
   const legacyUnknownOnly = readFormulaScriptReadiness(db, 'p', readinessBatch, [oldUnknownPlatform.key]);
   assert.equal(legacyUnknownOnly.scripts[0]!.state, 'ready', '旧六列表的非空历史平台名仍按旧的不限平台规则放行');
   assert.equal(legacyUnknownOnly.scripts[0]!.scriptReasons.some(reason => reason.includes('平台')), false);
+  assert.equal(legacyUnknownOnly.globalIssues.some(reason => reason.includes('平台')), false);
+  const legacyMixed = readFormulaScriptReadiness(db, 'p', readinessBatch, [oldUnknownPlatform.key, autoScript.key],
+    { platformSelected: '小红书' });
+  assert.equal(legacyMixed.scripts.find(row => row.key === oldUnknownPlatform.key)!.platform, '',
+    '统一平台只补缺项，保留旧公式稿的不限平台语义');
   const missingFixed = withoutPlatform.scripts.find(script => script.key === oldMissingCodes.key)!;
   assert.equal(missingFixed.state, 'blocked');
   assert(missingFixed.scriptReasons.some(reason => /缺少固定编号/.test(reason)), JSON.stringify(missingFixed.scriptReasons));

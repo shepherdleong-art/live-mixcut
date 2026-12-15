@@ -1,7 +1,7 @@
 'use client';
 
 import { createPortal } from 'react-dom';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { FormulaScriptAppendReceipt } from '@/lib/live-mixcut/formula/script-append';
 import {
@@ -73,9 +73,9 @@ function ConfirmDialog({
     cancelRefCallback.current = onCancel;
   }, [onCancel]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const previousFocus = document.activeElement as HTMLElement | null;
-    const timer = window.setTimeout(() => cancelRef.current?.focus(), 0);
+    cancelRef.current?.focus();
     const keydown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -86,7 +86,6 @@ function ConfirmDialog({
     };
     window.addEventListener('keydown', keydown);
     return () => {
-      window.clearTimeout(timer);
       window.removeEventListener('keydown', keydown);
       previousFocus?.focus();
     };
@@ -128,9 +127,9 @@ function PasteDialog({
     closeRef.current = onClose;
   }, [onClose]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const previousFocus = document.activeElement as HTMLElement | null;
-    const timer = window.setTimeout(() => textareaRef.current?.focus(), 0);
+    textareaRef.current?.focus();
     const keydown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -141,7 +140,6 @@ function PasteDialog({
     };
     window.addEventListener('keydown', keydown);
     return () => {
-      window.clearTimeout(timer);
       window.removeEventListener('keydown', keydown);
       previousFocus?.focus();
     };
@@ -257,15 +255,15 @@ export default function ManualScriptDialog({
     revisionRef.current = expectedRevision;
   }, [expectedRevision]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     mountedRef.current = true;
     const previousFocus = document.activeElement as HTMLElement | null;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    const timer = window.setTimeout(() => titleRef.current?.focus(), 0);
+    // 在首次绘制前完成聚焦，避免用户已选中条数框后焦点又被标题抢走。
+    titleRef.current?.focus();
     return () => {
       mountedRef.current = false;
-      window.clearTimeout(timer);
       document.body.style.overflow = previousOverflow;
       previousFocus?.focus();
     };
@@ -462,7 +460,7 @@ export default function ManualScriptDialog({
   }
 
   async function appendWithRevision(targetRevision: number, scripts: Array<{ title: string; bodyText: string }>) {
-    const payloadKey = JSON.stringify({ expectedRevision: targetRevision, scripts });
+    const payloadKey = JSON.stringify(scripts);
     if (!attemptRef.current || attemptRef.current.payloadKey !== payloadKey) {
       attemptRef.current = { payloadKey, requestId: createRequestId() };
     }

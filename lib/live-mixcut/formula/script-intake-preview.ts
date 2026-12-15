@@ -95,7 +95,7 @@ const TITLE_HEADERS = new Set(['标题', '视频标题', '发布标题']);
 const BODY_HEADERS = new Set(['文案', '脚本文案', '口播文案', '正文']);
 
 export function normalizeFormulaScriptHeader(value: string): string {
-  return value.normalize('NFKC').trim();
+  return value.normalize('NFKC').replace(/[\r\n]/g, '').trim();
 }
 
 type WorkbookCellRead =

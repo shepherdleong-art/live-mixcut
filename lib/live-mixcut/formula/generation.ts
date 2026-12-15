@@ -353,7 +353,7 @@ export async function createFormulaGenerationRequest(db: Database.Database, proj
         title: script.title ?? (script.origin === 'ai_script' || script.origin === 'manuscript'
           ? script.displayTitle ?? `脚本 ${script.scriptNumber}` : `脚本 ${script.scriptNumber}`),
         bodyText: script.bodyText, sourceVersion: snapshot.settings.scriptsSessionId,
-        targetDurationSec: script.targetDurationSec });
+        targetDurationSec: script.targetDurationSec ?? null });
       const scriptSnapshotId = snapshotScriptIntoBatch(db, batchVersionId, { scriptId, copyCount: copies });
       for (let copyIndex = 1; copyIndex <= copies; copyIndex++) {
         // 新规矩的编号公式来自逐句匹配：有缺口的句子保留槽位，`logicalCode` 用空串表示未定，
