@@ -22,7 +22,7 @@ export function visualDetailOf(text: string) {
 /** 手直接接触皮面，排除借道具演示回弹、拆靠包等无关动作。 */
 export function showsSurfaceContact(evidence: string): boolean {
   return /皮面|皮质|皮革|真皮|牛皮|皮沙发/.test(evidence)
-    && /手|指/.test(evidence) && /抚摸|抚过|按压|揉捏|轻抚/.test(evidence)
+    && /手|指/.test(evidence) && /抚摸|抚过|划过|按压|揉捏|轻抚/.test(evidence)
     && !/玻璃球|水晶球|掀起|拆卸|搬运|全景|远景|站在.{0,8}沙发|未见|没有按压/.test(evidence);
 }
 

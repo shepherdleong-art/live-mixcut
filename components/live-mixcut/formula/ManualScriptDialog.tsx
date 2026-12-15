@@ -376,7 +376,8 @@ export default function ManualScriptDialog({
     clearNotices();
     window.requestAnimationFrame(() => {
       listRef.current?.querySelector<HTMLElement>(`[data-draft-index="${next.length - 1}"]`)?.scrollIntoView({ block: 'nearest' });
-      titleRef.current?.focus();
+      const focused = document.activeElement;
+      if (focused !== titleRef.current && focused !== bodyRef.current) titleRef.current?.focus();
     });
   }
 
