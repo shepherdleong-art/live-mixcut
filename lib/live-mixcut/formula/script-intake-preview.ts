@@ -23,6 +23,16 @@ export interface FormulaScriptPreviewSample {
   bodyText: string;
 }
 
+export interface FormulaScriptPreviewIncompleteRow {
+  sheetId: number;
+  sheet: string;
+  row: number;
+  title: string;
+  bodyText: string;
+  /** 只含普通空单元格时可补齐；公式或错误值所在行只能明确跳过。 */
+  fixable: boolean;
+}
+
 export interface FormulaScriptPreviewSheet {
   id: number;
   name: string;
@@ -60,6 +70,10 @@ export interface FormulaScriptIntakePreview {
   candidates: FormulaScriptPreviewSelection[];
   sheets: FormulaScriptPreviewSheet[];
   samples: FormulaScriptPreviewSample[];
+  /** 全部可导入行，供确认追加；界面只展示 samples 的前三条。 */
+  importableRows: FormulaScriptPreviewSample[];
+  /** 非空但不完整的原行，供界面按原行号补齐或跳过。 */
+  incompleteRows: FormulaScriptPreviewIncompleteRow[];
   issues: FormulaScriptPreviewIssue[];
   matchCounts: {
     exact: number;
@@ -210,6 +224,8 @@ export async function previewFormulaScriptIntake(
     : candidates.length === 1 ? candidates[0]! : null;
 
   const samples: FormulaScriptPreviewSample[] = [];
+  const importableRows: FormulaScriptPreviewSample[] = [];
+  const incompleteRows: FormulaScriptPreviewIncompleteRow[] = [];
   const issues: FormulaScriptPreviewIssue[] = [];
   const counts: FormulaScriptIntakePreview['counts'] = {
     importableRows: 0,
@@ -280,10 +296,21 @@ export async function previewFormulaScriptIntake(
       }
       if (titleStatus !== 'present' || bodyStatus !== 'present') {
         counts.incompleteRows += 1;
+        incompleteRows.push({
+          sheetId: sheet.id,
+          sheet: sheet.name,
+          row: rowNumber,
+          title: titleRead.kind === 'value' ? title : '',
+          bodyText: bodyRead.kind === 'value' ? bodyText : '',
+          fixable: (titleStatus === 'present' || titleStatus === 'missing')
+            && (bodyStatus === 'present' || bodyStatus === 'missing'),
+        });
         continue;
       }
       counts.importableRows += 1;
-      if (samples.length < 3) samples.push({ row: rowNumber, title, bodyText });
+      const sample = { row: rowNumber, title, bodyText };
+      importableRows.push(sample);
+      if (samples.length < 3) samples.push(sample);
     }
   }
 
@@ -295,6 +322,8 @@ export async function previewFormulaScriptIntake(
     candidates,
     sheets,
     samples,
+    importableRows,
+    incompleteRows,
     issues,
     matchCounts: selection ? {
       exact: Number(selection.titleMatch === 'exact') + Number(selection.bodyMatch === 'exact'),

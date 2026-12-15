@@ -160,6 +160,16 @@ async function main() {
     { row: 7, title: '空行后的标题', bodyText: '空行后的正文\n第二行' },
     { row: 9, title: '第三条完整', bodyText: '第三条正文' },
   ]);
+  assert.deepEqual(gapPreview.importableRows, [
+    { row: 3, title: '  第一行标题  ', bodyText: '\n第一段  \n\n第二段\t尾\n' },
+    { row: 7, title: '空行后的标题', bodyText: '空行后的正文\n第二行' },
+    { row: 9, title: '第三条完整', bodyText: '第三条正文' },
+    { row: 10, title: '第四条完整', bodyText: '第四条正文' },
+  ], '预览除前三条外还返回完整可导入列表供确认追加，避免漏掉第 4 条之后');
+  assert.deepEqual(gapPreview.incompleteRows, [
+    { sheetId: gapSheet.id, sheet: '缺项与空行', row: 5, title: '只有标题', bodyText: '', fixable: true },
+    { sheetId: gapSheet.id, sheet: '缺项与空行', row: 6, title: '', bodyText: '只有正文\n第二行', fixable: true },
+  ], '不完整行保留已填另一半和原行号，供界面补齐或缺项定位');
   console.log('script-intake-preview: 空行跳过、缺项定位原行、原文本与 LF 多行保留通过');
 
   const guarded = new ExcelJS.Workbook();
@@ -211,6 +221,13 @@ async function main() {
     { row: 5, title: '正常标题二', bodyText: '正常正文二' },
     { row: 7, title: '正常标题三', bodyText: '正常正文三' },
   ]);
+  assert.deepEqual(guardedPreview.incompleteRows.map(row => [
+    row.row, row.title, row.bodyText, row.fixable,
+  ]), [
+    [3, '', '正文不能取错位', false],
+    [4, '错误标题', '', false],
+    [6, '', '', false],
+  ], '公式或错误值所在行只允许明确跳过，且不回传公式缓存值');
   const serializedGuarded = JSON.stringify(guardedPreview);
   for (const cached of ['公式标题缓存', '缓存标题', '缓存正文', '反馈缓存', '无关列缓存', '无关页公式']) {
     assert.equal(serializedGuarded.includes(cached), false, `预览不得暴露缓存值 ${cached}`);
