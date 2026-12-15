@@ -72,6 +72,7 @@ Blocked by: 04, 05, 06
 - 最终完整 Node 套件命令：`npm test`（隔离集成工作树，Windows 10.0.19045、Node v22.22.3）。首次运行 179/185：4 项失败仅因新工作树未带忽略目录 `packaging/node_modules` 与 `packaging/runtime`；补齐到主工作区既有资源后，这 4 项（`live-mixcut-narration-stage`、`live-mixcut-output-packaging`、`packaging-render`、`packaging-runtime-assets`）复跑全部通过。
 - 完整套件暴露本功能一处旧平台兼容回归：`live-mixcut-video-formats` 使用旧六列平台名“本地验收”，新稿平台必填校验误拦。已用最小修复保持旧六列表“非空但不在四平台内的历史平台名”按旧的不限平台规则放行，同时新自动稿缺平台仍须统一选择；补入 `live-mixcut-script-readiness.test.ts` 回归后，`live-mixcut-video-formats` 与相关就绪/生成测试 `7/7` 复跑通过。
 - 第 185 项 `live-mixcut-take-ranges.test.ts` 在隔离基线工作树 `3c405c2` 同样于第 300 行 `'B1' !== 'B2'` 失败，确认是既有基线问题，与本次改动无关；未在本单修改该无关模块。
+- 最终生产构建与浏览器回归：`node scripts/build-production.mjs` 退出码 0（仅既有 2 条 Turbopack NFT 追踪警告）；`live-mixcut-script-intake.playwright.test.mjs`（18 组）、`live-mixcut-script-intake-acceptance.playwright.test.mjs`（`sample.mode=real`，3 组全链路）、`live-mixcut-script-review.playwright.test.mjs`、`live-mixcut-script-review-edit.playwright.test.mjs`、`live-mixcut-import.playwright.test.mjs` 全部通过；`live-mixcut-script-handoff.playwright.test.mjs` 复验仍到达既有基线断言第 472 行“生成开始前不请求排序模型”（同一调用链与测试未由 01～06 改动）；`node ../../node_modules/typescript/bin/tsc --noEmit` 与最终改动 ESLint 退出码 0。
 
 ### 2026-12-15 代码评审修复（工单 01–07 联合回归）
 
