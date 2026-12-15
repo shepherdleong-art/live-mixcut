@@ -13,7 +13,8 @@ db.exec(`
 `);
 const lines = ['为什么更显大', '这皮面谁懂啊', '面料用头层牛皮', '这张先摸皮面'];
 const codes = ['M72', 'M1', 'M9', 'M6'];
-const script: FormulaScriptRow = { key: '1:2', scriptNumber: '1', bodyText: lines.join('\n'), codes,
+const script: FormulaScriptRow = { key: '1:2', scriptId: '1:2', origin: 'formula_table', requiresLineMatching: false,
+  displayTitle: lines[0]!, scriptNumber: '1', bodyText: lines.join('\n'), codes,
   source: { sheet: 'AI 脚本', row: 2, cells: {} }, originalFormula: codes.join(' '), platform: '淘宝信息流', targetDurationSec: 12 };
 const slots = lines.map((text, i) => ({ text, code: codes[i], pick: i === 0 ? 'vo' : 'fallback', candidates: [] }));
 db.prepare("INSERT INTO live_mixcut_viral_scripts VALUES ('r',1,0,?,?)")

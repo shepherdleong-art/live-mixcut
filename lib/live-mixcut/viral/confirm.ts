@@ -124,6 +124,11 @@ export async function confirmViralScripts(db: Database.Database, projectId: stri
     filename: `AI脚本-${runId.slice(0, 8)}.xlsx`,
     bytes,
     expectedRevision: inputs.revision,
+    scriptMetadata: {
+      origin: 'ai_script',
+      requiresLineMatching: true,
+      titles: Object.fromEntries(planned.map((item, index) => [String(index + 1), item.row.title])),
+    },
   });
   if (session.preview.issues.length) {
     const first = session.preview.issues[0]!;

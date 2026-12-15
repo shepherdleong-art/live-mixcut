@@ -1,7 +1,10 @@
 import { createHash } from 'node:crypto';
 import ExcelJS from 'exceljs';
 import { normalizeLogicalCode } from './parse.ts';
-import { validateScriptInputs, type FormulaScriptInput, type FormulaScriptFields } from './script-rows.ts';
+import {
+  validateScriptInputs, type FormulaManuscriptInput, type FormulaScriptInput, type FormulaScriptFields,
+} from './script-rows.ts';
+import type { FormulaScriptOrigin } from './script-contract.ts';
 import { FORMULA_WORKBOOK_LIMITS, validateFormulaWorkbookBudget } from './workbook-budget.ts';
 import { FORMULA_WORKBOOK_FIELDS } from './workbook-fields.ts';
 
@@ -15,12 +18,18 @@ export interface FormulaWorkbookOptions { mapping?: FormulaSheetMapping[]; allow
 export interface FormulaRowSource { sheet: string; row: number; cells: Record<string, string> }
 export interface FormulaScriptRow {
   key: string;
+  scriptId: string;
   source: FormulaRowSource;
   scriptNumber: string;
-  platform: string;
-  targetDurationSec: number;
+  origin: FormulaScriptOrigin;
+  requiresLineMatching: boolean;
+  title?: string;
+  displayTitle: string;
+  platform?: string;
+  shotCount?: number;
+  targetDurationSec?: number;
   bodyText: string;
-  originalFormula: string;
+  originalFormula?: string;
   original?: FormulaScriptFields;
   formula?: string;
   codes: string[];
@@ -34,13 +43,14 @@ export interface FormulaMaterialRow {
 export interface FormulaWorkbookPreview<T> {
   kind: FormulaWorkbookKind;
   fingerprint: string;
-  extraction: 'local_headers' | 'mapped_columns';
+  extraction: 'local_headers' | 'mapped_columns' | 'manuscript';
   mapping: FormulaSheetMapping[];
   sheets: FormulaWorkbookSheet[];
   rowCount: number;
   rows: T[];
   issues: Array<{ key: string; sheet: string; row: number; message: string }>;
   scriptInputs?: FormulaScriptInput[];
+  manuscripts?: FormulaManuscriptInput[];
   revisionOf?: string;
 }
 
@@ -140,7 +150,8 @@ export async function readFormulaWorkbook(bytes: Buffer, kind: FormulaWorkbookKi
             original[field] = `[${message}]`;
           }
         }
-        preview.scriptInputs!.push({ key, source, original, values: { ...original }, blocked, edits: [] });
+        preview.scriptInputs!.push({ key, scriptId: key, source, original, values: { ...original }, blocked, edits: [],
+          origin: 'formula_table', requiresLineMatching: false });
         return;
       }
       const get = (header: string) => {

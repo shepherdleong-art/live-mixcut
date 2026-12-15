@@ -1,13 +1,21 @@
 import { processLifecycle } from '../../process-lifecycle.ts';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { BatchDomainError } from '../errors.ts';
 import { assertFormulaBatch as assertFormula, getFormulaCollection as collection, ensureFormulaCollection } from './collection-store.ts';
 import { readFormulaWorkbook, type FormulaWorkbookKind, type FormulaWorkbookPreview, type FormulaScriptRow, type FormulaMaterialRow, type FormulaSheetMapping } from './workbook.ts';
 import type { FormulaScriptLine } from './script-line-align.ts';
 import { FORMULA_WORKBOOK_FIELDS } from './workbook-fields.ts';
+import { FORMULA_WORKBOOK_LIMITS } from './workbook-budget.ts';
 import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
-import { readScriptEditValues, validateScriptInputs, type FormulaScriptInput } from './script-rows.ts';
+import {
+  readScriptEditValues, validateScriptInputs, type FormulaManuscriptInput, type FormulaScriptInput,
+} from './script-rows.ts';
+import {
+  allocateFormulaScriptNumbers, formulaScriptDefaultRequiresLineMatching, formulaScriptDisplayTitle,
+  normalizeFormulaManuscriptInput, normalizeFormulaManuscriptText, normalizeFormulaScriptRow,
+  type FormulaManuscriptFields, type FormulaScriptOrigin,
+} from './script-contract.ts';
 import { readFormulaInputEditing, type FormulaInputEditing } from './input-editing.ts';
 
 export type FormulaImportedRow = FormulaScriptRow | FormulaMaterialRow;
@@ -25,6 +33,111 @@ export interface FormulaExtractionStatus {
 }
 const AI_TIMEOUT_MS = 120_000;
 const activeAnalyses = new WeakMap<Database.Database, Map<string, AbortController>>();
+
+function formulaSessionFilename(value: string | undefined, fallback: string): string {
+  const raw = typeof value === 'string' && value.trim() ? value : fallback;
+  return raw.replaceAll('\\', '/').split('/').at(-1)?.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 240) || fallback;
+}
+
+function legacyAiScriptSession(db: Database.Database, projectId: string, batchId: string, sessionId: string): boolean {
+  const hasTable = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='live_mixcut_viral_confirmations'").get();
+  if (!hasTable) return false;
+  const confirmed = (db.prepare(`SELECT scriptsSessionId FROM live_mixcut_viral_confirmations
+    WHERE projectId=? AND batchId=?`).all(projectId, batchId) as Array<{ scriptsSessionId: string }>)
+    .map(row => row.scriptsSessionId);
+  return formulaScriptSessionMatchesAny(db, projectId, batchId, sessionId, confirmed);
+}
+
+function normalizeStoredFormulaPreview(
+  db: Database.Database,
+  projectId: string,
+  batchId: string,
+  sessionId: string,
+  preview: FormulaWorkbookPreview<FormulaImportedRow>,
+): FormulaWorkbookPreview<FormulaImportedRow> {
+  if (preview.kind !== 'scripts') return preview;
+  const legacyAi = legacyAiScriptSession(db, projectId, batchId, sessionId);
+  const manuscriptByKey = new Map((preview.manuscripts ?? []).map(item => [item.key, item]));
+  const rows = preview.rows.map(row => {
+    if ('logicalCode' in row) return row;
+    const manuscript = manuscriptByKey.get(row.key);
+    if (manuscript) {
+      return {
+        ...normalizeFormulaScriptRow(row, { origin: 'manuscript', requiresLineMatching: true }),
+        scriptId: manuscript.scriptId,
+        scriptNumber: manuscript.scriptNumber,
+        origin: 'manuscript' as const,
+        requiresLineMatching: true,
+        title: manuscript.values.title,
+        displayTitle: formulaScriptDisplayTitle(manuscript.values),
+        bodyText: manuscript.values.bodyText,
+        platform: undefined,
+        shotCount: undefined,
+        targetDurationSec: undefined,
+        formula: undefined,
+        codes: [],
+      } as FormulaScriptRow;
+    }
+    return normalizeFormulaScriptRow(row, {
+      origin: legacyAi ? 'ai_script' : 'formula_table',
+      requiresLineMatching: legacyAi,
+    });
+  });
+  const scriptInputs = preview.scriptInputs?.map(input => {
+    const origin = input.origin ?? (legacyAi ? 'ai_script' : 'formula_table');
+    return {
+      ...input,
+      scriptId: input.scriptId ?? input.key,
+      origin,
+      requiresLineMatching: input.requiresLineMatching ?? formulaScriptDefaultRequiresLineMatching(origin),
+    };
+  });
+  return {
+    ...preview,
+    rows,
+    ...(scriptInputs ? { scriptInputs } : {}),
+  };
+}
+
+export interface FormulaScriptImportMetadata {
+  origin?: FormulaScriptOrigin;
+  requiresLineMatching?: boolean;
+  titles?: Record<string, string>;
+}
+
+function applyFormulaScriptMetadata(
+  preview: FormulaWorkbookPreview<FormulaImportedRow>,
+  metadata: FormulaScriptImportMetadata | undefined,
+  bytes: Buffer,
+): FormulaWorkbookPreview<FormulaImportedRow> {
+  if (!metadata || preview.kind !== 'scripts') return preview;
+  const origin = metadata.origin ?? 'formula_table';
+  const requiresLineMatching = metadata.requiresLineMatching ?? formulaScriptDefaultRequiresLineMatching(origin);
+  const titles = Object.fromEntries(Object.entries(metadata.titles ?? {}).filter(([, title]) => typeof title === 'string' && title.trim()));
+  if (preview.scriptInputs) {
+    preview.scriptInputs = preview.scriptInputs.map(input => {
+      const scriptNumber = input.values['序号'].trim().normalize('NFKC');
+      const title = titles[scriptNumber];
+      const next = {
+        ...input,
+        scriptId: input.scriptId ?? input.key,
+        origin,
+        requiresLineMatching,
+        ...(title !== undefined ? { title } : {}),
+      };
+      if (title === undefined) delete next.title;
+      return next;
+    });
+    const sheetIssues = preview.issues.filter(issue => issue.key.startsWith('sheet:'));
+    const validated = validateScriptInputs(preview.scriptInputs);
+    preview.rows = validated.rows;
+    preview.issues = [...sheetIssues, ...validated.issues];
+  }
+  const canonicalTitles = Object.fromEntries(Object.entries(titles).sort(([left], [right]) => left.localeCompare(right)));
+  preview.fingerprint = createHash('sha256').update(bytes)
+    .update(JSON.stringify({ origin, requiresLineMatching, titles: canonicalTitles })).digest('hex');
+  return preview;
+}
 
 /** 先使旧修订失效，再中止本进程请求；其他进程的迟到结果也无法落库。 */
 export function cancelFormulaImportAnalysis(db: Database.Database, projectId: string, batchId: string, sessionId: string,
@@ -80,13 +193,19 @@ export function readFormulaInputs(db: Database.Database, projectId: string, batc
       .get(sessionId, current.id) as Session | undefined;
     if (!row) throw new BatchDomainError('conflict', '导入资料引用不完整，请检查批次数据');
     const excludedKeys: string[] = JSON.parse(row.excludedKeysJson);
+    const preview = normalizeStoredFormulaPreview(db, projectId, batchId, sessionId,
+      JSON.parse(row.previewJson) as FormulaWorkbookPreview<FormulaImportedRow>);
     return { sessionId, filename: row.filename, excludedKeys,
-      rows: (JSON.parse(row.previewJson) as FormulaWorkbookPreview<FormulaImportedRow>).rows.filter(item => !excludedKeys.includes(item.key)) };
+      rows: preview.rows.filter(item => !excludedKeys.includes(item.key)) };
   };
   const drafts = db.prepare(`SELECT ${SESSION_COLUMNS} FROM live_mixcut_formula_import_sessions WHERE collectionId=? AND state='draft' ORDER BY createdAt DESC, id DESC`)
     .all(current.id) as Session[];
   const videoSourceCount = (db.prepare('SELECT count(*) AS count FROM live_mixcut_formula_asset_bindings WHERE collectionId=?').get(current.id) as { count: number }).count;
-  return { editing, revision: current.revision, videoSourceCount, materials: read(current.materialsSessionId), scripts: read(current.scriptsSessionId), drafts: drafts.map(sessionView) };
+  return { editing, revision: current.revision, videoSourceCount, materials: read(current.materialsSessionId), scripts: read(current.scriptsSessionId),
+    drafts: drafts.map(row => {
+      const view = sessionView(row);
+      return { ...view, preview: normalizeStoredFormulaPreview(db, projectId, batchId, row.id, view.preview) };
+    }) };
 }
 
 /**
@@ -128,6 +247,7 @@ export function formulaScriptSessionMatchesAny(db: Database.Database, projectId:
 
 export async function createFormulaImportSession(db: Database.Database, projectId: string, batchId: string, input: {
   kind: FormulaWorkbookKind; filename: string; bytes: Buffer; expectedRevision: number;
+  scriptMetadata?: FormulaScriptImportMetadata;
 }): Promise<FormulaImportSessionView> {
   assertFormula(db, projectId, batchId, true);
   if (input.kind !== 'materials' && input.kind !== 'scripts') throw new BatchDomainError('invalid_input', '请选择素材表或脚本表');
@@ -135,6 +255,7 @@ export async function createFormulaImportSession(db: Database.Database, projectI
   let preview: FormulaWorkbookPreview<FormulaImportedRow>;
   try { preview = await readFormulaWorkbook(input.bytes, input.kind, { allowUnmapped: true }); }
   catch (error) { throw new BatchDomainError('invalid_input', error instanceof Error ? error.message : '无法读取工作簿'); }
+  preview = applyFormulaScriptMetadata(preview, input.scriptMetadata, input.bytes);
   return db.transaction(() => {
     assertFormula(db, projectId, batchId, true);
     let current = collection(db, projectId, batchId);
@@ -151,6 +272,147 @@ export async function createFormulaImportSession(db: Database.Database, projectI
     db.prepare(`INSERT INTO live_mixcut_formula_import_sessions (id,collectionId,kind,fingerprint,filename,baseRevision,previewJson,createdAt,workbookBytes)
       VALUES (?,?,?,?,?,?,?,?,?)`).run(id, current.id, input.kind, preview.fingerprint, filename, current.revision, JSON.stringify(preview), now, input.bytes);
     return { id, kind: input.kind, filename, baseRevision: current.revision, state: 'draft' as const, draftRevision: 0, excludedKeys: [], preview };
+  }).immediate();
+}
+
+export function createFormulaManuscriptSession(db: Database.Database, projectId: string, batchId: string, input: {
+  filename?: string; scripts: unknown[]; expectedRevision: number;
+}): FormulaImportSessionView {
+  assertFormula(db, projectId, batchId, true);
+  if (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 0) {
+    throw new BatchDomainError('invalid_input', '缺少有效的资料版本');
+  }
+  if (!Array.isArray(input.scripts) || !input.scripts.length || input.scripts.length > FORMULA_WORKBOOK_LIMITS.rows) {
+    throw new BatchDomainError('invalid_input', `请提供 1–${FORMULA_WORKBOOK_LIMITS.rows.toLocaleString('en-US')} 条脚本成稿`);
+  }
+  let normalized: FormulaManuscriptFields[];
+  try {
+    normalized = input.scripts.map(item => normalizeFormulaManuscriptInput(item));
+  } catch (error) {
+    throw new BatchDomainError('invalid_input', error instanceof Error ? error.message : '脚本成稿格式不正确');
+  }
+  return db.transaction(() => {
+    assertFormula(db, projectId, batchId, true);
+    let current = collection(db, projectId, batchId);
+    if ((current?.revision ?? 0) !== input.expectedRevision) {
+      throw new BatchDomainError('conflict', '资料已在其他页面更新，请刷新后重试');
+    }
+    if (!current) current = ensureFormulaCollection(db, projectId, batchId);
+    const usedNumbers: string[] = [];
+    const sessions = db.prepare(`SELECT previewJson FROM live_mixcut_formula_import_sessions
+      WHERE collectionId=? AND kind='scripts'`).all(current.id) as Array<{ previewJson: string }>;
+    for (const session of sessions) {
+      try {
+        const preview = JSON.parse(session.previewJson) as { rows?: unknown };
+        for (const row of Array.isArray(preview.rows) ? preview.rows : []) {
+          const number = (row as { scriptNumber?: unknown } | null)?.scriptNumber;
+          if (typeof number === 'string' && number) usedNumbers.push(number);
+        }
+      } catch { continue; }
+    }
+    const scriptNumbers = allocateFormulaScriptNumbers(usedNumbers, normalized.length);
+    const manuscripts: FormulaManuscriptInput[] = normalized.map((fields, index) => {
+      const scriptId = `manuscript:${randomUUID()}`;
+      return {
+        key: scriptId,
+        scriptId,
+        scriptNumber: scriptNumbers[index]!,
+        origin: 'manuscript',
+        requiresLineMatching: true,
+        original: { ...fields },
+        values: { ...fields },
+        edits: [],
+      };
+    });
+    const id = randomUUID();
+    const filename = formulaSessionFilename(input.filename, '脚本成稿');
+    const rows: FormulaScriptRow[] = manuscripts.map((item, index) => ({
+      key: item.key,
+      scriptId: item.scriptId,
+      source: { sheet: filename, row: index + 1, cells: {} },
+      scriptNumber: item.scriptNumber,
+      origin: 'manuscript',
+      requiresLineMatching: true,
+      title: item.values.title,
+      displayTitle: formulaScriptDisplayTitle(item.values),
+      bodyText: item.values.bodyText,
+      codes: [],
+    }));
+    const fingerprint = createHash('sha256').update(JSON.stringify({ id, scripts: normalized })).digest('hex');
+    const preview: FormulaWorkbookPreview<FormulaImportedRow> = {
+      kind: 'scripts', fingerprint, extraction: 'manuscript', mapping: [], sheets: [],
+      rowCount: rows.length, rows, issues: [], scriptInputs: [], manuscripts,
+    };
+    const now = new Date().toISOString();
+    db.prepare(`INSERT INTO live_mixcut_formula_import_sessions
+      (id,collectionId,kind,fingerprint,filename,baseRevision,previewJson,createdAt,workbookBytes)
+      VALUES (?,?,?,?,?,?,?,?,?)`).run(id, current.id, 'scripts', fingerprint, filename, current.revision,
+      JSON.stringify(preview), now, null);
+    return { id, kind: 'scripts' as const, filename, baseRevision: current.revision, state: 'draft' as const,
+      draftRevision: 0, excludedKeys: [], preview };
+  }).immediate();
+}
+
+export function editFormulaManuscriptRow(db: Database.Database, projectId: string, batchId: string, sessionId: string, input: {
+  expectedRevision: number;
+  expectedDraftRevision: number;
+  key: string;
+  title?: unknown;
+  bodyText?: unknown;
+}): FormulaImportSessionView {
+  const hasTitle = Object.hasOwn(input, 'title');
+  const hasBodyText = Object.hasOwn(input, 'bodyText');
+  if (!hasTitle && !hasBodyText) throw new BatchDomainError('invalid_input', '请填写要修改的标题或正文');
+  let nextTitle: string | undefined;
+  let nextBodyText: string | undefined;
+  try {
+    if (hasTitle) nextTitle = normalizeFormulaManuscriptText(input.title, '标题');
+    if (hasBodyText) nextBodyText = normalizeFormulaManuscriptText(input.bodyText, '正文');
+  } catch (error) {
+    throw new BatchDomainError('invalid_input', error instanceof Error ? error.message : '脚本字段无效');
+  }
+  return db.transaction(() => {
+    const latest = editableSession(db, projectId, batchId, sessionId, input);
+    if (latest.kind !== 'scripts') throw new BatchDomainError('invalid_input', '此操作仅用于脚本成稿');
+    const preview = normalizeStoredFormulaPreview(db, projectId, batchId, sessionId, sessionView(latest).preview);
+    const manuscripts = preview.manuscripts ?? [];
+    const target = manuscripts.find(item => item.key === input.key || item.scriptId === input.key);
+    if (!target) throw new BatchDomainError('not_found', '脚本成稿不存在，请刷新后重试');
+    const values: FormulaManuscriptFields = {
+      title: nextTitle ?? target.values.title,
+      bodyText: nextBodyText ?? target.values.bodyText,
+    };
+    const changes: FormulaManuscriptInput['edits'][number]['changes'] = {};
+    if (values.title !== target.values.title) {
+      changes.title = { before: target.values.title, after: values.title };
+    }
+    if (values.bodyText !== target.values.bodyText) {
+      changes.bodyText = { before: target.values.bodyText, after: values.bodyText };
+    }
+    if (!Object.keys(changes).length) return { ...sessionView(latest), preview };
+    const draftRevision = latest.draftRevision + 1;
+    const updatedManuscripts = manuscripts.map(item => item.key === target.key ? {
+      ...item,
+      values,
+      edits: [...item.edits, { at: new Date().toISOString(), draftRevision, changes }],
+    } : item);
+    const updatedPreview: FormulaWorkbookPreview<FormulaImportedRow> = {
+      ...preview,
+      manuscripts: updatedManuscripts,
+      rows: preview.rows.map(row => row.key === target.key && !('logicalCode' in row) ? {
+        ...row,
+        scriptId: target.scriptId,
+        origin: 'manuscript' as const,
+        requiresLineMatching: true,
+        title: values.title,
+        displayTitle: formulaScriptDisplayTitle(values),
+        bodyText: values.bodyText,
+      } : row),
+    };
+    const updated = { ...latest, previewJson: JSON.stringify(updatedPreview), draftRevision };
+    db.prepare('UPDATE live_mixcut_formula_import_sessions SET previewJson=?,draftRevision=? WHERE id=?')
+      .run(updated.previewJson, updated.draftRevision, sessionId);
+    return { ...sessionView(updated), preview: updatedPreview };
   }).immediate();
 }
 
@@ -216,11 +478,12 @@ export async function editFormulaScriptRow(db: Database.Database, projectId: str
 }, lineMap?: { lines: FormulaScriptLine[]; updatedAt: string }): Promise<FormulaImportSessionView> {
   const row = editableSession(db, projectId, batchId, sessionId, input);
   if (row.kind !== 'scripts') throw new BatchDomainError('invalid_input', '此操作仅用于脚本表');
-  let preview = sessionView(row).preview;
+  let preview = normalizeStoredFormulaPreview(db, projectId, batchId, sessionId, sessionView(row).preview);
   if (!preview.scriptInputs) {
     const source = db.prepare('SELECT workbookBytes FROM live_mixcut_formula_import_sessions WHERE id=?').get(sessionId) as { workbookBytes: Buffer | null };
     if (!source.workbookBytes) throw new BatchDomainError('invalid_input', '此旧预览未保存原表，请重新选择工作簿');
     preview = await readFormulaWorkbook(source.workbookBytes, 'scripts', { mapping: preview.mapping, allowUnmapped: true });
+    preview = normalizeStoredFormulaPreview(db, projectId, batchId, sessionId, preview);
   }
   const target = preview.scriptInputs!.find(item => item.key === input.key);
   if (!target) throw new BatchDomainError('not_found', '脚本行不存在，请先完成列对应');
@@ -242,7 +505,9 @@ export async function editFormulaScriptRow(db: Database.Database, projectId: str
         .run(input.key, JSON.stringify(lineMap.lines), lineMap.updatedAt, sessionId);
     }
     const excludedKeys = (JSON.parse(latest.excludedKeysJson) as string[]).filter(key => key !== input.key);
-    if (!Object.keys(changes).length && excludedKeys.length === JSON.parse(latest.excludedKeysJson).length) return sessionView(latest);
+    if (!Object.keys(changes).length && excludedKeys.length === JSON.parse(latest.excludedKeysJson).length) {
+      return { ...sessionView(latest), preview };
+    }
     target.values = values;
     if (Object.keys(changes).length) target.edits.push({ at: new Date().toISOString(), draftRevision: latest.draftRevision + 1, changes });
     const validated = validateScriptInputs(preview.scriptInputs!);
@@ -274,10 +539,11 @@ export async function reviseFormulaScriptImport(db: Database.Database, projectId
     return { row, current };
   };
   const { row } = source();
-  let preview = sessionView(row).preview;
+  let preview = normalizeStoredFormulaPreview(db, projectId, batchId, sessionId, sessionView(row).preview);
   if (!preview.scriptInputs) {
     if (!row.workbookBytes) throw new BatchDomainError('invalid_input', '此旧资料未保存原表，请重新选择工作簿');
     preview = await readFormulaWorkbook(row.workbookBytes, 'scripts', { mapping: preview.mapping, allowUnmapped: true });
+    preview = normalizeStoredFormulaPreview(db, projectId, batchId, sessionId, preview);
   }
   preview.revisionOf = sessionId;
   return db.transaction(() => {
@@ -310,7 +576,7 @@ async function applyMapping(db: Database.Database, projectId: string, batchId: s
   let preview: FormulaWorkbookPreview<FormulaImportedRow>;
   try { preview = await readFormulaWorkbook(source.workbookBytes, row.kind, { mapping: input.mapping }); }
   catch (error) { throw new BatchDomainError('invalid_input', error instanceof Error ? error.message : '列对应无效'); }
-  const previousPreview = sessionView(row).preview;
+  const previousPreview = normalizeStoredFormulaPreview(db, projectId, batchId, sessionId, sessionView(row).preview);
   preview.revisionOf = previousPreview.revisionOf;
   if (preview.scriptInputs && previousPreview.scriptInputs) {
     const currentInputs = new Map(preview.scriptInputs.map(item => [item.key, item]));
@@ -321,6 +587,10 @@ async function applyMapping(db: Database.Database, projectId: string, batchId: s
         throw new BatchDomainError('invalid_input', `${previous.source.sheet} 第 ${previous.source.row} 行已有手工修改，与新的列对应冲突；请先恢复该字段的原表内容再改列`);
       }
       if (!target) continue;
+      target.scriptId = previous.scriptId ?? target.scriptId;
+      target.origin = previous.origin ?? target.origin;
+      target.requiresLineMatching = previous.requiresLineMatching ?? target.requiresLineMatching;
+      if (previous.title !== undefined) target.title = previous.title;
       target.edits = previous.edits;
       for (const field of fields) target.values[field] = previous.values[field];
     }

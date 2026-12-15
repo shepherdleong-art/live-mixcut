@@ -16,12 +16,18 @@ import { readFormulaInputEditing } from './input-editing.ts';
 import type { FormulaScriptRow } from './workbook.ts';
 import { defaultFormulaProductionSettings } from './production-settings.ts';
 import { readFormulaProductionOptions } from './production-options.ts';
+import { formulaScriptDefaultRequiresLineMatching, formulaScriptDisplayTitle, type FormulaScriptOrigin } from './script-contract.ts';
 
 export interface FormulaScriptReviewScript {
   key: string;
+  scriptId: string;
   scriptNumber: string;
-  platform: string;
-  targetDurationSec: number;
+  title: string | null;
+  displayTitle: string;
+  origin: FormulaScriptOrigin;
+  requiresLineMatching: boolean;
+  platform: string | null;
+  targetDurationSec: number | null;
   /** 连续全文：同一句被两个镜头拆开时也连起来读，保留用户保存的换行。 */
   bodyText: string;
   codes: string[];
@@ -52,11 +58,17 @@ function firstConfiguredVoice(db: Database.Database) {
 }
 
 function scriptView(row: FormulaScriptRow): FormulaScriptReviewScript {
+  const title = typeof row.title === 'string' && row.title.trim() ? row.title : null;
   return {
     key: row.key,
+    scriptId: row.scriptId ?? row.key,
     scriptNumber: row.scriptNumber,
-    platform: row.platform,
-    targetDurationSec: row.targetDurationSec,
+    title,
+    displayTitle: row.displayTitle || formulaScriptDisplayTitle({ title, bodyText: row.bodyText }),
+    origin: row.origin ?? 'formula_table',
+    requiresLineMatching: row.requiresLineMatching ?? formulaScriptDefaultRequiresLineMatching(row.origin ?? 'formula_table'),
+    platform: row.platform ?? null,
+    targetDurationSec: row.targetDurationSec ?? null,
     bodyText: row.bodyText,
     codes: row.codes,
     source: { sheet: row.source.sheet, row: row.source.row },
