@@ -48,7 +48,7 @@ function legacyAiScriptSession(db: Database.Database, projectId: string, batchId
   return formulaScriptSessionMatchesAny(db, projectId, batchId, sessionId, confirmed);
 }
 
-function normalizeStoredFormulaPreview(
+export function normalizeStoredFormulaPreview(
   db: Database.Database,
   projectId: string,
   batchId: string,
@@ -220,9 +220,11 @@ export function formulaScriptSessionDescendsFrom(db: Database.Database, projectI
   if (!currentSessionId || !ancestorSessionId) return false;
   const current = collection(db, projectId, batchId);
   if (!current) return false;
+  const visited = new Set<string>();
   let sessionId: string | null = currentSessionId;
-  for (let depth = 0; depth < 20 && sessionId; depth += 1) {
+  while (sessionId && !visited.has(sessionId)) {
     if (sessionId === ancestorSessionId) return true;
+    visited.add(sessionId);
     const row = db.prepare('SELECT previewJson FROM live_mixcut_formula_import_sessions WHERE id=? AND collectionId=?')
       .get(sessionId, current.id) as { previewJson: string } | undefined;
     if (!row) return false;
