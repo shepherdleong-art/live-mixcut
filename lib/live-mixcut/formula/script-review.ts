@@ -16,7 +16,10 @@ import { readFormulaInputEditing } from './input-editing.ts';
 import type { FormulaScriptRow } from './workbook.ts';
 import { defaultFormulaProductionSettings } from './production-settings.ts';
 import { readFormulaProductionOptions } from './production-options.ts';
-import { formulaScriptDefaultRequiresLineMatching, formulaScriptDisplayTitle, type FormulaScriptOrigin } from './script-contract.ts';
+import {
+  formulaScriptDefaultRequiresLineMatching, formulaScriptDisplayTitle, formulaScriptFixedCopiesOne,
+  type FormulaScriptOrigin,
+} from './script-contract.ts';
 
 export interface FormulaScriptReviewScript {
   key: string;
@@ -26,6 +29,7 @@ export interface FormulaScriptReviewScript {
   displayTitle: string;
   origin: FormulaScriptOrigin;
   requiresLineMatching: boolean;
+  fixedCopiesOne: boolean;
   platform: string | null;
   targetDurationSec: number | null;
   /** 连续全文：同一句被两个镜头拆开时也连起来读，保留用户保存的换行。 */
@@ -67,6 +71,7 @@ function scriptView(row: FormulaScriptRow): FormulaScriptReviewScript {
     displayTitle: row.displayTitle || formulaScriptDisplayTitle({ title, bodyText: row.bodyText }),
     origin: row.origin ?? 'formula_table',
     requiresLineMatching: row.requiresLineMatching ?? formulaScriptDefaultRequiresLineMatching(row.origin ?? 'formula_table'),
+    fixedCopiesOne: formulaScriptFixedCopiesOne(row),
     platform: row.platform ?? null,
     targetDurationSec: row.targetDurationSec ?? null,
     bodyText: row.bodyText,
@@ -83,8 +88,16 @@ export function readFormulaScriptReview(db: Database.Database, projectId: string
   batchId: string): FormulaScriptReviewView {
   const inputs = readFormulaInputs(db, projectId, batchId);
   const settings = readFormulaSettings(db, projectId, batchId);
-  const scripts = settings.scripts.map(scriptView);
-  const draft = inputs.drafts.find(item => item.kind === 'scripts' && item.baseRevision === inputs.revision);
+  const confirmedSessionId = inputs.scripts?.sessionId ?? null;
+  const draft = confirmedSessionId
+    ? inputs.drafts.find(item => item.kind === 'scripts' && item.baseRevision === inputs.revision
+      && item.preview.revisionOf === confirmedSessionId)
+    : undefined;
+  const scriptRows = draft
+    ? draft.preview.rows.filter((row): row is FormulaScriptRow =>
+      'scriptNumber' in row && !draft.excludedKeys.includes(row.key))
+    : settings.scripts;
+  const scripts = scriptRows.map(scriptView);
   const saved = settings.saved;
   const stale = Boolean(saved && saved.scriptsSessionId !== inputs.scripts?.sessionId);
   const items = saved && !stale

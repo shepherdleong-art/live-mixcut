@@ -5,6 +5,7 @@ import {
   confirmFormulaDraftSession,
   readFormulaScriptLineMap,
   rewriteFormulaScriptFullText,
+  saveFormulaScriptTitle,
 } from '@/lib/live-mixcut/formula/script-rewrite';
 import { readFormulaInputs } from '@/lib/live-mixcut/formula/import-store';
 import { BatchDomainError } from '@/lib/live-mixcut/errors';
@@ -28,7 +29,11 @@ export async function GET(request: NextRequest, route: { params: Promise<{ id: s
     if (!projectId || !scriptKey) throw new BatchDomainError('invalid_input', '缺少项目或脚本');
     await assertFormulaApiReady();
     const inputs = readFormulaInputs(getDb(), projectId, id);
-    const sessionId = inputs.scripts?.sessionId;
+    const draft = inputs.scripts
+      ? inputs.drafts.find(item => item.kind === 'scripts' && item.baseRevision === inputs.revision
+        && item.preview.revisionOf === inputs.scripts!.sessionId)
+      : undefined;
+    const sessionId = draft?.id ?? inputs.scripts?.sessionId;
     if (!sessionId) throw new BatchDomainError('not_found', '还没有确认的脚本表');
     return NextResponse.json(readFormulaScriptLineMap(getDb(), projectId, id, sessionId, scriptKey),
       { headers: BATCH_NO_STORE_HEADERS });
@@ -55,6 +60,20 @@ export async function POST(request: NextRequest, route: { params: Promise<{ id: 
         excludedKeys: Array.isArray(input.excludedKeys) ? input.excludedKeys as string[] : [],
       });
       return NextResponse.json(receipt, { headers: BATCH_NO_STORE_HEADERS });
+    }
+    if (input.action === 'title') {
+      if (typeof input.scriptsSessionId !== 'string' || typeof input.scriptKey !== 'string'
+        || !Object.hasOwn(input, 'title')) {
+        throw new BatchDomainError('invalid_input', '缺少脚本修订、脚本或标题');
+      }
+      const result = await saveFormulaScriptTitle(getDb(), projectId, id, {
+        scriptsSessionId: input.scriptsSessionId,
+        scriptKey: input.scriptKey,
+        title: input.title,
+        expectedRevision: Number(input.expectedRevision),
+        expectedDraftRevision: Number(input.expectedDraftRevision),
+      });
+      return NextResponse.json(result, { headers: BATCH_NO_STORE_HEADERS });
     }
     if (typeof input.scriptsSessionId !== 'string' || typeof input.scriptKey !== 'string' || typeof input.text !== 'string') {
       throw new BatchDomainError('invalid_input', '缺少脚本修订、脚本或全文');

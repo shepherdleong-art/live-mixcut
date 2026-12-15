@@ -1,5 +1,5 @@
 /**
- * 全文改稿（工单 07）：把 A 版审稿里改好的整篇文案写回当前脚本修订。
+ * 全文改稿与独立标题保存（工单 05/07）：把审稿里改好的整篇文案写回当前脚本修订。
  *
  * 流程沿用现有脚本修订：已确认脚本先开草稿修订，改完仍要整表确认；
  * 保存不启动制作。镜头按 `script-line-align` 对齐：改错字沿用、删句移镜、
@@ -13,6 +13,7 @@ import type Database from 'better-sqlite3';
 import { BatchDomainError } from '../errors.ts';
 import {
   confirmFormulaImportSession,
+  editFormulaManuscriptRow,
   editFormulaScriptRow,
   readFormulaInputs,
   reviseFormulaScriptImport,
@@ -25,7 +26,11 @@ import {
   formulaFromLines,
   type FormulaScriptLine,
 } from './script-line-align.ts';
+import {
+  formulaScriptDisplayTitle, normalizeFormulaManuscriptText, normalizeFormulaScriptTitle,
+} from './script-contract.ts';
 import type { FormulaScriptInput } from './script-rows.ts';
+import type { FormulaScriptRow } from './workbook.ts';
 
 export interface FormulaScriptLineMap {
   scriptKey: string;
@@ -44,6 +49,12 @@ export interface FormulaRewriteResult {
   changed: boolean;
 }
 
+export interface FormulaScriptTitleResult {
+  changed: boolean;
+  title: string | null;
+  displayTitle: string;
+}
+
 function hasTable(db: Database.Database, name: string): boolean {
   return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name));
 }
@@ -57,7 +68,9 @@ export function readFormulaScriptLineMap(db: Database.Database, projectId: strin
   const saved = readSavedFormulaScriptLineMap(db, scriptsSessionId, scriptKey);
   if (saved) return saved;
   const inputs = readFormulaInputs(db, projectId, batchId);
-  const row = (inputs.scripts?.rows ?? []).find(item => 'scriptNumber' in item && item.key === scriptKey);
+  const draft = inputs.drafts.find(item => item.id === scriptsSessionId && item.kind === 'scripts');
+  const rows = draft?.preview.rows ?? inputs.scripts?.rows ?? [];
+  const row = rows.find(item => 'scriptNumber' in item && (item.key === scriptKey || item.scriptId === scriptKey));
   if (!row || !('codes' in row)) return null;
   return {
     scriptKey,
@@ -110,10 +123,108 @@ export function deriveLinesFromScript(bodyText: string, codes: readonly string[]
 }
 
 function scriptRowOf(session: FormulaImportSessionView, scriptKey: string): FormulaScriptInput {
-  const input = session.preview.scriptInputs?.find(item => item.key === scriptKey);
+  const input = session.preview.scriptInputs?.find(item => item.key === scriptKey || item.scriptId === scriptKey);
   if (!input) throw new BatchDomainError('not_found', '这条脚本不在当前修订里，请刷新后重试');
   if (input.blocked.length) throw new BatchDomainError('invalid_input', '这一行含计算或错误单元格，请先在 Excel 转为值后重新导入');
   return input;
+}
+
+function manuscriptOf(session: FormulaImportSessionView, scriptKey: string) {
+  return session.preview.manuscripts?.find(item => item.key === scriptKey || item.scriptId === scriptKey);
+}
+
+async function resolveEditableScriptSession(db: Database.Database, projectId: string, batchId: string, input: {
+  scriptsSessionId: string;
+  expectedRevision: number;
+  expectedDraftRevision: number;
+}): Promise<FormulaImportSessionView> {
+  const collection = getFormulaCollection(db, projectId, batchId);
+  if (!collection) throw new BatchDomainError('not_found', '当前批次还没有脚本资料');
+  const inputs = readFormulaInputs(db, projectId, batchId);
+  if (inputs.revision !== input.expectedRevision) {
+    throw new BatchDomainError('conflict', '资料已在其他页面更新，请刷新后重试');
+  }
+  let session: FormulaImportSessionView;
+  if (inputs.scripts?.sessionId === input.scriptsSessionId) {
+    session = await reviseFormulaScriptImport(db, projectId, batchId, input.scriptsSessionId,
+      { expectedRevision: input.expectedRevision });
+  } else {
+    const draft = inputs.drafts.find(item => item.id === input.scriptsSessionId && item.kind === 'scripts');
+    if (!draft || draft.baseRevision !== inputs.revision) {
+      throw new BatchDomainError('conflict', '脚本修订已变化，请刷新后重新打开这条稿');
+    }
+    session = draft;
+  }
+  if (session.draftRevision !== input.expectedDraftRevision) {
+    throw new BatchDomainError('conflict', '这条稿已在其他窗口更新，请重新读取后再保存');
+  }
+  return session;
+}
+
+/** 独立保存标题；正文、已有镜头与编号公式、配音依据保持不变。 */
+export async function saveFormulaScriptTitle(db: Database.Database, projectId: string, batchId: string, input: {
+  scriptsSessionId: string;
+  scriptKey: string;
+  title: unknown;
+  expectedRevision: number;
+  expectedDraftRevision: number;
+}): Promise<FormulaScriptTitleResult> {
+  const collection = getFormulaCollection(db, projectId, batchId);
+  if (!collection) throw new BatchDomainError('not_found', '当前批次还没有脚本资料');
+  const inputs = readFormulaInputs(db, projectId, batchId);
+  if (inputs.revision !== input.expectedRevision) {
+    throw new BatchDomainError('conflict', '资料已在其他页面更新，请刷新后重试');
+  }
+  const confirmed = inputs.scripts?.sessionId === input.scriptsSessionId;
+  const draft = confirmed ? undefined
+    : inputs.drafts.find(item => item.id === input.scriptsSessionId && item.kind === 'scripts');
+  if (!confirmed && (!draft || draft.baseRevision !== inputs.revision)) {
+    throw new BatchDomainError('conflict', '脚本修订已变化，请刷新后重新打开这条稿');
+  }
+  if (draft && draft.draftRevision !== input.expectedDraftRevision) {
+    throw new BatchDomainError('conflict', '这条稿已在其他窗口更新，请重新读取后再保存');
+  }
+  const rows = confirmed ? inputs.scripts!.rows : draft!.preview.rows;
+  const currentRow = rows.find((item): item is FormulaScriptRow => 'scriptNumber' in item
+    && (item.key === input.scriptKey || item.scriptId === input.scriptKey));
+  if (!currentRow) throw new BatchDomainError('not_found', '这条脚本不在当前修订里，请刷新后重试');
+  let title: string | undefined;
+  try {
+    title = currentRow.origin === 'manuscript'
+      ? normalizeFormulaManuscriptText(input.title, '标题')
+      : normalizeFormulaScriptTitle(input.title);
+  } catch (error) {
+    throw new BatchDomainError('invalid_input', error instanceof Error ? error.message : '标题无效');
+  }
+  const currentTitle = typeof currentRow.title === 'string' && currentRow.title.trim() ? currentRow.title : undefined;
+  if (title === currentTitle) {
+    return { changed: false, title: title ?? null, displayTitle: currentRow.displayTitle };
+  }
+  const session = draft ?? await resolveEditableScriptSession(db, projectId, batchId, {
+    scriptsSessionId: input.scriptsSessionId,
+    expectedRevision: input.expectedRevision,
+    expectedDraftRevision: input.expectedDraftRevision,
+  });
+  if (session.draftRevision !== input.expectedDraftRevision) {
+    throw new BatchDomainError('conflict', '这条稿已在其他窗口更新，请重新读取后再保存');
+  }
+  if (manuscriptOf(session, input.scriptKey)) {
+    editFormulaManuscriptRow(db, projectId, batchId, session.id, {
+      expectedRevision: input.expectedRevision,
+      expectedDraftRevision: session.draftRevision,
+      key: input.scriptKey,
+      title: title!,
+    });
+  } else {
+    await editFormulaScriptRow(db, projectId, batchId, session.id, {
+      expectedRevision: input.expectedRevision,
+      expectedDraftRevision: session.draftRevision,
+      key: input.scriptKey,
+      title: title ?? '',
+    });
+  }
+  return { changed: true, title: title ?? null,
+    displayTitle: formulaScriptDisplayTitle({ title, bodyText: currentRow.bodyText }) };
 }
 
 function normalizeCodes(text: string): string[] {
@@ -138,26 +249,32 @@ export async function rewriteFormulaScriptFullText(db: Database.Database, projec
   if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(input.text)) {
     throw new BatchDomainError('invalid_input', '文案里有不能保存的控制字符');
   }
-  const collection = getFormulaCollection(db, projectId, batchId);
-  if (!collection) throw new BatchDomainError('not_found', '当前批次还没有脚本资料');
-
   // 已确认脚本先开草稿修订；已经是草稿时直接用当前预览。
-  const inputs = readFormulaInputs(db, projectId, batchId);
-  let session: FormulaImportSessionView;
-  if (inputs.scripts?.sessionId === input.scriptsSessionId) {
-    session = await reviseFormulaScriptImport(db, projectId, batchId, input.scriptsSessionId,
-      { expectedRevision: input.expectedRevision });
-  } else {
-    const draft = inputs.drafts.find(item => item.id === input.scriptsSessionId && item.kind === 'scripts');
-    if (!draft) throw new BatchDomainError('conflict', '脚本修订已变化，请刷新后重新打开这条稿');
-    session = draft;
-  }
-  if (session.draftRevision !== input.expectedDraftRevision) {
-    throw new BatchDomainError('conflict', '这条稿已在其他窗口更新，请重新读取后再保存');
-  }
+  const session = await resolveEditableScriptSession(db, projectId, batchId, input);
 
   const previousMap = readFormulaScriptLineMap(db, projectId, batchId, session.id, input.scriptKey)
     ?? readFormulaScriptLineMap(db, projectId, batchId, input.scriptsSessionId, input.scriptKey);
+  const manuscript = manuscriptOf(session, input.scriptKey);
+  if (manuscript) {
+    const text = normalizeFormulaManuscriptText(input.text, '正文');
+    const previous = previousMap?.lines ?? deriveLinesFromScript(manuscript.values.bodyText, []);
+    const aligned = alignFormulaScriptLines({ previous, nextText: text, idPrefix: manuscript.key });
+    const lines = aligned.lines.map(line => ({ ...line, codes: [], pendingShot: false }));
+    const nextSession = editFormulaManuscriptRow(db, projectId, batchId, session.id, {
+      expectedRevision: session.baseRevision,
+      expectedDraftRevision: session.draftRevision,
+      key: manuscript.key,
+      bodyText: text,
+    });
+    return {
+      session: nextSession,
+      map: { scriptKey: manuscript.key, scriptsSessionId: session.id, lines,
+        updatedAt: new Date().toISOString() },
+      pendingLines: [],
+      deletedLines: aligned.deleted,
+      changed: aligned.changes.some(change => change.kind !== 'kept'),
+    };
+  }
   const row = scriptRowOf(session, input.scriptKey);
   const previous = previousMap?.lines ?? deriveLinesFromScript(row.values['脚本文案'], normalizeCodes(row.values['画面分镜(逻辑镜号组合)']));
   const aligned = alignFormulaScriptLines({ previous, nextText: input.text, idPrefix: input.scriptKey });
