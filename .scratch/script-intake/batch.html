@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>手动添加脚本 · 实拍混剪交互原型</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#132541;--sub:#627189;--line:#dde3ed;--blue:#0968dc;--pale:#edf5ff;--ok:#008260;--warn:#a25700}
+body{margin:0;background:#f5f6f9;color:var(--ink);font:14px/1.6 "Microsoft YaHei UI","PingFang SC",sans-serif}
+nav,header,footer,.bar,.row{display:flex;align-items:center;gap:10px}
+nav{height:60px;border-bottom:1px solid var(--line);background:white;padding:0 4%;gap:24px}
+nav b{letter-spacing:2px}nav span:last-child{margin-left:auto}
+main{max-width:1060px;margin:44px auto;padding:0 20px}
+h1,h2,p{margin:0}h1{font-size:21px}h2{font-size:18px}
+small,.muted,nav span{font-size:13px;color:var(--sub)}
+button,input,textarea{font:inherit;color:inherit;border:1px solid #ccd6e4;background:white;border-radius:8px;padding:8px 14px}
+button{cursor:pointer;white-space:nowrap;font-weight:500}
+button:hover{color:var(--blue);border-color:var(--blue)}
+button:disabled{opacity:.48;cursor:default}
+button.primary{background:var(--blue);border-color:var(--blue);color:white;padding-inline:22px}
+button.primary:enabled:hover{background:#005ac4}
+.flat{border-color:transparent;color:var(--sub);background:transparent}
+:focus-visible{outline:3px solid #a5cdff;outline-offset:1px}
+dialog{border:1px solid var(--line);padding:0;width:min(1000px,95vw);border-radius:17px;color:inherit;box-shadow:0 20px 85px #0c203131;max-height:96dvh}
+dialog::backdrop{background:#152b4740}
+header,footer,.bar{padding:17px 24px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.bar{padding-block:12px}
+#quantity{width:84px;padding:6px 8px;text-align:center;font-variant-numeric:tabular-nums}
+.push{margin-left:auto}#pasteBtn{color:var(--blue);background:var(--pale);border-color:#cadeff;font-weight:600}
+footer{border-top:1px solid var(--line);border-bottom:0}
+.space{display:grid;grid-template-columns:28% 1fr;height:clamp(345px,53vh,560px)}
+aside{background:#f7f9fc;border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+#list{overflow:auto;padding:10px;flex:1}
+.item{width:100%;display:flex;align-items:center;gap:10px;text-align:left;border-color:transparent;background:none;padding:13px 10px;margin-bottom:3px}
+.item[aria-current=true]{border-color:#abcdfb;color:#065fc6;background:#e6f1ff}
+.item span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.item i{font:13px Consolas,monospace;color:var(--sub)}
+.item small{margin-left:auto;font-size:12px}
+.ok{color:var(--ok)}.warn{color:var(--warn)}
+aside>button{margin:10px;color:var(--blue)}
+section{padding:18px 24px;display:flex;flex-direction:column;gap:10px;min-width:0}
+section label{font-weight:bold}
+textarea{resize:none;width:100%;flex:1;line-height:1.85;min-height:90px}
+input::placeholder,textarea::placeholder{color:#8794a6}
+#pasteDialog{width:min(680px,94vw)}
+#raw{flex:none;height:30vh;white-space:pre}
+#review article{background:white;border:1px solid var(--line);border-radius:10px;margin:14px 0;padding:15px 22px;overflow-wrap:anywhere}
+#review p{white-space:pre-wrap;margin-top:8px}
+@media(max-width:700px){header,footer,section,.bar{padding:12px}.space{grid-template-columns:1fr;grid-template-rows:100px 380px;height:auto}aside{flex-direction:row}aside>button{align-self:center}nav span:first-of-type{display:none}.item{padding:5px}#hint{width:100%}#list{padding:4px}button{padding:7px 9px}}
+</style>
+<nav><b>实拍混剪</b><span>脚本与口播　 /　 准备脚本</span><span>本地交互原型 · 仅本页有效</span></nav>
+<main><div class="row"><h1>审脚本表</h1><span id="total">0 条</span><button class="primary push" id="open">＋ 手动添加脚本</button></div>
+<p class="muted">用于试填与核对，刷新后清空，不写入真实批次。</p><div id="review"></div></main>
+<dialog id="edit" aria-labelledby="heading">
+<header><h2 id="heading">手动添加脚本</h2><span class="muted">本地试填 · 不写入真实批次</span><button id="close" aria-label="关闭" class="push flat">✕</button></header>
+<div class="bar"><label for="quantity">本次条数</label><input type="number" id="quantity" min="1" max="10000" value="1"><button id="apply">设置</button><button class="push" id="pasteBtn">批量粘贴两列</button></div>
+<div class="space">
+<aside><div id="list" aria-label="本次稿件"></div><button id="more">＋ 再加一条</button></aside>
+<section>
+<div class="row"><label for="title">标题</label><small id="pos"></small><button class="flat push" id="remove">移除此条</button></div>
+<input id="title" placeholder="输入或粘贴标题" autocomplete="off">
+<div class="row"><label for="body">脚本文案</label><small id="len" class="push"></small></div>
+<textarea id="body" placeholder="粘贴整篇文案，保留段落和换行"></textarea>
+<div class="row"><button id="prev">上一条</button><button id="next">下一条</button><button id="missing" class="push flat">找待补稿件</button></div>
+</section></div>
+<footer><span id="hint" aria-live="polite"></span><button class="push" id="cancel">取消</button><button class="primary" id="submit"></button></footer>
+</dialog>
+<dialog id="pasteDialog" aria-labelledby="pasteHeading">
+<header><h2 id="pasteHeading">批量粘贴两列</h2></header>
+<section>
+<p>在 Excel 里选中相邻的「标题」「文案」两列，复制后粘贴到下方。</p>
+<textarea id="raw" aria-label="两列内容" placeholder="每行一篇，标题在左，文案在右。"></textarea>
+<label><input type="checkbox" id="skip"> 第一行是表头，跳过这一行</label>
+<p class="muted">先填入空白稿位，不够时自动增加。已填写的稿件会保留。</p>
+<p id="result" aria-live="polite"></p>
+</section>
+<footer><button class="push" id="back">返回</button><button class="primary" id="fill">填入草稿</button></footer>
+</dialog>
+<script>
+const $=id=>document.getElementById(id),blank=()=>({title:'',body:''});
+const empty=r=>!r.title&&!r.body,complete=r=>Boolean(r.title.trim()&&r.body.trim());
+let rows=[],active=0,imported=[],saved=0;
+function status(i){
+ const r=rows[i],el=$('list').children[i],tag=el.lastElementChild;
+ el.children[1].textContent=r.title.trim()||'未填标题';
+ tag.textContent=complete(r)?'已填':empty(r)?'空白':r.title.trim()?'缺文案':'缺标题';
+ tag.className=complete(r)?'ok':empty(r)?'':'warn';
+}
+function summary(){
+ const count=rows.filter(complete).length,bad=rows.filter(r=>!empty(r)&&!complete(r)).length;
+ $('hint').textContent='已填 '+count+' / '+rows.length+' 条'+(bad?'　待补 '+bad+' 条':'')+(rows.length-count-bad?'　空白稿忽略':'');
+ $('hint').className=bad?'warn':'muted';
+ $('submit').textContent='添加 '+count+' 条到审脚本表';
+ $('submit').disabled=!count||bad>0;
+ $('missing').disabled=count===rows.length;
+ $('len').textContent=[...rows[active].body].length+' 字符';
+}
+function select(i,focus=true){
+ $('list').children[active]?.removeAttribute('aria-current');
+ active=i;
+ const el=$('list').children[i];el.setAttribute('aria-current','true');
+ el.scrollIntoView({block:'nearest'});
+ $('title').value=rows[i].title;$('body').value=rows[i].body;
+ $('pos').textContent='第 '+(i+1)+' / '+rows.length+' 条';
+ $('prev').disabled=i===0;$('next').disabled=i===rows.length-1;
+ summary();if(focus)$(rows[i].title.trim()?'body':'title').focus();
+}
+function render(i){
+ $('quantity').value=rows.length;$('list').replaceChildren();
+ rows.forEach((r,n)=>{
+  const b=document.createElement('button');b.className='item';
+  b.innerHTML='<i></i><span></span><small></small>';
+  b.firstChild.textContent=String(n+1).padStart(2,'0');
+  b.onclick=()=>select(n);$('list').append(b);status(n);
+ });select(i);
+}
+function start(){rows=[blank()];$('edit').showModal();render(0)}
+$('open').onclick=start;
+for(const field of ['title','body'])$(field).oninput=()=>{rows[active][field]=$(field).value;status(active);summary()};
+$('prev').onclick=()=>select(active-1);$('next').onclick=()=>select(active+1);
+$('missing').onclick=()=>{const i=rows.findIndex(r=>!empty(r)&&!complete(r));select(i<0?rows.findIndex(empty):i)};
+$('apply').onclick=()=>{
+ const n=$('quantity').valueAsNumber;
+ if(!Number.isInteger(n)||n<1||n>10000){alert('请输入 1 至 10000 的整数');return}
+ if(n<rows.filter(r=>!empty(r)).length){alert('已有稿件超过目标条数，请先移除不需要的稿件。');$('quantity').value=rows.length;return}
+ const current=rows[active];
+ if(n<rows.length){let cut=rows.length-n;rows=rows.reverse().filter(r=>{if(cut&&empty(r)){cut--;return false}return true}).reverse()}
+ while(rows.length<n)rows.push(blank());render(Math.max(0,rows.indexOf(current)));
+};
+$('quantity').onkeydown=e=>{if(e.key==='Enter')$('apply').click()};
+$('more').onclick=()=>{if(rows.length>=10000)return alert('已达到原型条数上限');rows.push(blank());render(rows.length-1)};
+$('remove').onclick=()=>{if(!empty(rows[active])&&!confirm('移除当前稿件？'))return;rows.splice(active,1);if(!rows.length)rows.push(blank());render(Math.min(active,rows.length-1))};
+function cancel(){if(rows.every(empty)||confirm('放弃本次尚未添加的稿件？'))$('edit').close()}
+$('cancel').onclick=$('close').onclick=cancel;$('edit').oncancel=e=>{e.preventDefault();cancel()};
+$('submit').onclick=()=>{
+ if(!$('edit').open||$('submit').disabled)return;
+ const items=rows.filter(complete);$('submit').disabled=true;
+ for(const r of items){
+  const article=document.createElement('article'),title=document.createElement('b'),p=document.createElement('p');
+  title.textContent=(++saved)+'　'+r.title;p.textContent=r.body;article.append(title,p);$('review').append(article)
+ }
+ $('total').textContent=saved+' 条';$('edit').close();
+};
+// Excel 剪贴板中的跨行单元格以双引号包围，单元格内双引号成对出现。
+function parseTSV(s){
+ const out=[];let field='',line=[],quoted=false,closed=false;
+ for(let i=0;i<=s.length;i++){
+  const c=s[i];
+  if(quoted){
+   if(c===undefined)throw Error('有未闭合的引号，请重新复制两列。');
+   if(c==='"'){if(s[i+1]==='"'){field+='"';i++}else{quoted=false;closed=true}}
+   else field+=c;
+  }else if(c==='\t'||c==='\n'||c===undefined){
+   line.push(field);field='';closed=false;
+   if(c==='\t')continue;
+   if(line.some(Boolean)){
+    if(line.length!==2||line[0].includes('\n'))throw Error('第 '+(out.length+1)+' 条格式有误，请复制两列，标题保持单行。');
+    out.push({title:line[0],body:line[1]});
+   }
+   line=[];
+  }else if(closed)throw Error('引号后有多余内容，请核对两列格式。');
+  else if(c==='"'&&!field)quoted=true;
+  else field+=c;
+ }
+ return out;
+}
+function checkPaste(){
+ imported=[];$('result').className='muted';
+ try{
+  const parsed=parseTSV($('raw').value);
+  if($('skip').checked)parsed.shift();
+  if(parsed.length+rows.filter(r=>!empty(r)).length>10000)throw Error('合计超过原型条数上限。');
+  imported=parsed;
+  $('result').textContent=parsed.length?'识别到 '+parsed.length+' 条，首条为「'+(parsed[0].title.slice(0,35)||'缺标题')+'」':'等待粘贴';
+ }catch(err){$('result').textContent=err.message;$('result').className='warn'}
+ $('fill').disabled=!imported.length;
+}
+$('pasteBtn').onclick=()=>{$('raw').value='';$('skip').checked=false;checkPaste();$('pasteDialog').showModal();$('raw').focus()};
+$('back').onclick=()=>$('pasteDialog').close();
+$('raw').oninput=$('skip').onchange=checkPaste;
+$('fill').onclick=()=>{
+ let i=0,first=-1;
+ for(const row of imported){while(i<rows.length&&!empty(rows[i]))i++;if(first<0)first=i;rows[i++]=row}
+ $('pasteDialog').close();render(first);
+};
+start();
+</script>
+</html>
