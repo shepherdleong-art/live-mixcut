@@ -10,7 +10,7 @@ import { assertFormulaBatch, getFormulaCollection } from './collection-store.ts'
 import { formulaScriptSessionMatchesAny, readFormulaInputs, type FormulaImportedRow } from './import-store.ts';
 import { recoverAutomaticDetails } from './automatic-detail-shots.ts';
 import { readFormulaSettings } from './settings-store.ts';
-import { effectiveFormulaPlatform } from './settings.ts';
+import { effectiveFormulaPlatform, formulaScriptPlatformReady } from './settings.ts';
 import { getFormulaMaterialIndex } from './material-bindings.ts';
 import { readFormulaMaterialNotes } from './material-notes.ts';
 import { formulaMaterialAnalysisGap } from './material-analysis.ts';
@@ -72,7 +72,7 @@ function captureInput(db: Database.Database, projectId: string, batchId: string,
   const selectedPlatform = view.saved.settings.platform ?? null;
   const selectedScripts = view.scripts.filter(script => selected.has(script.key));
   for (const script of selectedScripts) {
-    if (!effectiveFormulaPlatform(script, selectedPlatform)) {
+    if (!formulaScriptPlatformReady(script, selectedPlatform)) {
       throw new BatchDomainError('invalid_input',
         `脚本 ${script.scriptNumber} 缺少平台，请在生成设置中统一选择平台后再生成`);
     }
@@ -81,9 +81,9 @@ function captureInput(db: Database.Database, projectId: string, batchId: string,
     if (!formulaScriptRequiresLineMatching(script) && !script.codes.length) {
       throw new BatchDomainError('invalid_input', `脚本 ${script.scriptNumber} 缺少固定编号公式，不能生成`);
     }
-    const effective = effectiveFormulaPlatform(script, selectedPlatform)!;
+    const effective = effectiveFormulaPlatform(script, selectedPlatform);
     const own = effectiveFormulaPlatform(script, null);
-    return own ? script : { ...script, platform: effective };
+    return !effective || own ? script : { ...script, platform: effective };
   });
   // 新规矩没有「只用原声」：声音只认原声＋配音、统一配音两种（任务 14 去掉旧入口）。
   if (isFormulaRulesV2(rulesVersion) && view.saved.settings.production.audio.mode === 'original') {

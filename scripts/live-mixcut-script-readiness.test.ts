@@ -247,6 +247,7 @@ try {
     ['1', '抖音', 1, 5, '【M1】', '旧抖音稿'],
     ['2', '抖音', 1, 5, '【X1】', '旧稿只指向小红书素材'],
     ['3', '抖音', 1, 5, '【M1】', '旧稿缺固定编号'],
+    ['4', '本地验收', 1, 5, '【M1】', '旧稿未识别平台'],
   ]);
   const mixedDraft = await createFormulaImportSession(db, 'p', readinessBatch, {
     kind: 'scripts', filename: '旧六列.xlsx',
@@ -274,6 +275,7 @@ try {
   const oldReady = mixedRows.find(script => script.scriptNumber === '1')!;
   const oldWrongPlatform = mixedRows.find(script => script.scriptNumber === '2')!;
   const oldMissingCodes = mixedRows.find(script => script.scriptNumber === '3')!;
+  const oldUnknownPlatform = mixedRows.find(script => script.scriptNumber === '4')!;
   const autoScript = mixedRows.find(script => script.title === '自动配镜新稿')!;
   const unselectedAuto = mixedRows.find(script => script.title === '未勾选新稿')!;
   assert(autoScript.requiresLineMatching && unselectedAuto.requiresLineMatching);
@@ -294,6 +296,9 @@ try {
   assert.equal(autoWithoutPlatform.scriptReasons.some(reason => reason.includes('还没有配镜')), false,
     '生成时自动配镜不等同于缺固定编号或未配镜');
   assert(withoutPlatform.globalIssues.some(issue => issue.includes('平台')), JSON.stringify(withoutPlatform.globalIssues));
+  const legacyUnknownOnly = readFormulaScriptReadiness(db, 'p', readinessBatch, [oldUnknownPlatform.key]);
+  assert.equal(legacyUnknownOnly.scripts[0]!.state, 'ready', '旧六列表的非空历史平台名仍按旧的不限平台规则放行');
+  assert.equal(legacyUnknownOnly.scripts[0]!.scriptReasons.some(reason => reason.includes('平台')), false);
   const missingFixed = withoutPlatform.scripts.find(script => script.key === oldMissingCodes.key)!;
   assert.equal(missingFixed.state, 'blocked');
   assert(missingFixed.scriptReasons.some(reason => /缺少固定编号/.test(reason)), JSON.stringify(missingFixed.scriptReasons));

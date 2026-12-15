@@ -13,7 +13,7 @@ import { formulaExternalNarrationCoverage, readFormulaExternalNarrations } from 
 import { formulaMaterialGapLabel, readFormulaMaterialReadiness, type FormulaMaterialReadinessBinding, type FormulaMaterialGapKind } from './material-readiness.ts';
 import { readFormulaScriptReview, saveFormulaScriptSelection, type FormulaScriptReviewView } from './script-review.ts';
 import { readSavedFormulaScriptLineMap } from './script-rewrite.ts';
-import { FORMULA_MAX_OUTPUTS, effectiveFormulaPlatform } from './settings.ts';
+import { FORMULA_MAX_OUTPUTS, effectiveFormulaPlatform, formulaScriptPlatformReady } from './settings.ts';
 import { formulaScriptRequiresLineMatching } from './script-contract.ts';
 import { isViralPlatformUsable } from '../viral/platforms.ts';
 
@@ -126,7 +126,7 @@ export function readFormulaScriptReadiness(db: Database.Database, projectId: str
     const scriptReasons: string[] = [];
     const requiresLineMatching = formulaScriptRequiresLineMatching(script);
     const platform = effectiveFormulaPlatform(script, chosenPlatform);
-    if (!platform) scriptReasons.push('缺少平台，请在生成设置中统一选择平台');
+    if (!formulaScriptPlatformReady(script, chosenPlatform)) scriptReasons.push('缺少平台，请在生成设置中统一选择平台');
     if (!requiresLineMatching && !script.codes.length) scriptReasons.push('缺少固定编号公式，不能自动配镜');
     // 改稿后还有待配镜的句子：这条稿在配好前不能开工，其他已就绪稿不受影响。
     const lineMap = review.scriptsSessionId

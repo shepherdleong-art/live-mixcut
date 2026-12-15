@@ -66,6 +66,13 @@ Blocked by: 04, 05, 06
 - 本功能无未决失败项；真实样表在主工作树可只读访问并已完成 40/40 真实验收，若后续在无 P 盘环境复跑，同一脚本会自动改用同结构合成表并记录 `sample.mode=synthetic`，不会伪报真实样表已验。
 - 既有 `scripts/live-mixcut-script-handoff.playwright.test.mjs` 在点击「生成」后于第 472 行断言“生成开始前不请求排序模型”失败，日志显示 `ranking` 被 `prepareViralDraftGeneration` 调用。核对 `git diff c061a99..HEAD`：该调用链、确认路由和此测试文件均未被 01～06 改动，`prepareViralDraftGeneration` 现行实现会在确认前调用 `scheduleViralReview` 准备公式；这是基线旧断言与现行生成确认链路的既有不一致，不是本功能回归，也不是 AI 写稿链路不可用（Node `live-mixcut-script-handoff`、viral-review-confirm/edit、viral-copywriter 与混合批次页面均通过）。建议另行处理该既有 Playwright 旧断言，未在本单掩盖或改写它。
 
+### 2026-12-15 代码评审修复与最终完整回归
+
+- 代码评审后已完成并合入 `t08/review-fixes`：无预估时长按实际声音排时间（不再被排时间阻断）；多篇同平台新稿逐稿校验平台；主片规则不再扫描低分候选越权；旧冻结 AI 请求缺单稿字段时保留历史回退；手动与 Excel 两个入口的 409 冲突支持保留输入后“刷新版本并重试”；抽取共享请求限长与脚本会话复制助手。
+- 最终完整 Node 套件命令：`npm test`（隔离集成工作树，Windows 10.0.19045、Node v22.22.3）。首次运行 179/185：4 项失败仅因新工作树未带忽略目录 `packaging/node_modules` 与 `packaging/runtime`；补齐到主工作区既有资源后，这 4 项（`live-mixcut-narration-stage`、`live-mixcut-output-packaging`、`packaging-render`、`packaging-runtime-assets`）复跑全部通过。
+- 完整套件暴露本功能一处旧平台兼容回归：`live-mixcut-video-formats` 使用旧六列平台名“本地验收”，新稿平台必填校验误拦。已用最小修复保持旧六列表“非空但不在四平台内的历史平台名”按旧的不限平台规则放行，同时新自动稿缺平台仍须统一选择；补入 `live-mixcut-script-readiness.test.ts` 回归后，`live-mixcut-video-formats` 与相关就绪/生成测试 `7/7` 复跑通过。
+- 第 185 项 `live-mixcut-take-ranges.test.ts` 在隔离基线工作树 `3c405c2` 同样于第 300 行 `'B1' !== 'B2'` 失败，确认是既有基线问题，与本次改动无关；未在本单修改该无关模块。
+
 ### 2026-12-15 代码评审修复（工单 01–07 联合回归）
 
 - 范围与基线：在隔离工作树 `I:\实拍混剪工作台-PUIKIN\.worktrees\t08-review-fixes`（分支 `t08/review-fixes`，基线 `887e4e6`）按评审确认项修复；未改动任何已有验收勾选项，也未扩大 `lib/live-mixcut/visual-detail.ts` 的改动。

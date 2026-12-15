@@ -1,6 +1,7 @@
 /** 浏览器与服务端共用的生成设置；保存设置不会启动制作。 */
 import { parseFormulaProductionSettings, type FormulaProductionSettings } from './production-settings.ts';
 import { parseFormulaTimingSettings, type FormulaTimingSettings } from './timing-settings.ts';
+import { formulaScriptRequiresLineMatching, type FormulaScriptOrigin } from './script-contract.ts';
 import {
   isViralPlatform, normalizeViralPlatforms, type ViralPlatform,
 } from '../viral/platforms.ts';
@@ -27,6 +28,19 @@ export function effectiveFormulaPlatform(
   selected?: string | null,
 ): ViralPlatform | null {
   return formulaScriptOwnPlatform(script.platform) ?? (isViralPlatform(selected) ? selected : null);
+}
+
+/**
+ * 旧六列表允许非空但未列入四个平台的历史值（例如格式验收的“本地验收”）。
+ * 它们不进入自动配镜，继续按旧读法当作不限平台，不能被新稿必填平台检查误拦。
+ */
+export function formulaScriptPlatformReady(
+  script: { platform?: string | null; requiresLineMatching?: boolean; origin?: FormulaScriptOrigin },
+  selected?: string | null,
+): boolean {
+  if (effectiveFormulaPlatform(script, selected)) return true;
+  return !formulaScriptRequiresLineMatching(script)
+    && typeof script.platform === 'string' && script.platform.trim().length > 0;
 }
 
 export function parseFormulaSettings(value: unknown, scriptKeys: readonly string[], previousLutId?: string | null): FormulaSettings {
