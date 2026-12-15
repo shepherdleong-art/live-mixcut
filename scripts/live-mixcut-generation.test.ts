@@ -173,7 +173,7 @@ try {
   // 新规矩：编号公式来自逐句配镜。模型给的候选决定 code；没有合格候选的句子留缺口，
   // 不再按导入的公式或相邻编号补一个无关镜头。
   async function prepareMatchedBatch(name: string, code: string) {
-    const prepared = await prepare(name, { origin: 'ai_script', requiresLineMatching: true });
+    const prepared = await prepare(name, { origin: 'manuscript', requiresLineMatching: true });
     const source = path.join(root, `matched-${code}.mp4`);
     await runFfmpeg(['-f', 'lavfi', '-i', 'color=yellow:s=64x64:r=25:d=4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', source]);
     const assetId = await registerManagedCopy(db, 'p', { sourcePath: source });

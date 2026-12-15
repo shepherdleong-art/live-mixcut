@@ -31,6 +31,11 @@ export function formulaScriptRequiresLineMatching(
   return formulaScriptDefaultRequiresLineMatching(value.origin ?? 'formula_table');
 }
 
+/** AI 确认稿每行固定 1 份；手写稿和旧公式稿不受此限制。 */
+export function formulaScriptFixedCopiesOne(script: { origin?: FormulaScriptOrigin | null }): boolean {
+  return script.origin === 'ai_script';
+}
+
 export function normalizeFormulaManuscriptText(value: unknown, field: '标题' | '正文'): string {
   if (typeof value !== 'string') throw new Error(`${field}格式不正确`);
   const normalized = value.replace(/\r\n?/g, '\n');
@@ -42,6 +47,19 @@ export function normalizeFormulaManuscriptText(value: unknown, field: '标题' |
     throw new Error(`${field}里有不能保存的控制字符`);
   }
   return normalized;
+}
+
+/** 旧公式稿和 AI 稿的独立标题可留空；留空时显示回退正文首句。 */
+export function normalizeFormulaScriptTitle(value: unknown): string | undefined {
+  if (typeof value !== 'string') throw new Error('标题格式不正确');
+  const normalized = value.replace(/\r\n?/g, '\n');
+  if (normalized.length > FORMULA_SCRIPT_TEXT_MAX) {
+    throw new Error(`标题超过 ${FORMULA_SCRIPT_TEXT_MAX.toLocaleString('en-US')} 字，请缩短后保存`);
+  }
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(normalized)) {
+    throw new Error('标题里有不能保存的控制字符');
+  }
+  return normalized.trim() ? normalized : undefined;
 }
 
 export function normalizeFormulaManuscriptInput(value: unknown): FormulaManuscriptFields {

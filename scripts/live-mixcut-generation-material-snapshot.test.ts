@@ -115,7 +115,7 @@ try {
     const imported = await createFormulaImportSession(db, 'p', batchId, {
       kind: 'scripts', filename: '脚本.xlsx', bytes: Buffer.from(await workbook.xlsx.writeBuffer()),
       expectedRevision: notes.revision,
-      scriptMetadata: { origin: 'ai_script', requiresLineMatching: true },
+      scriptMetadata: { origin: 'manuscript', requiresLineMatching: true },
     });
     confirmFormulaImportSession(db, 'p', batchId, imported.id, { expectedRevision: notes.revision, excludedKeys: [] });
     return imported;

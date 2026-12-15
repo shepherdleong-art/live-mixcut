@@ -39,6 +39,11 @@ Blocked by: 03
   结果：`1/1 通过`。
 - `npm run typecheck`
   结果：退出码 0，`tsc --noEmit` 无错误。
+- 合并 `spec/script-intake`（含工单 05，`61bf3be`）解决 `FormulaGenerationSettings.tsx` 与 `script-contract.ts` 冲突后复跑：
+  - `live-mixcut-generation.test.ts live-mixcut-line-matching.test.ts live-mixcut-script-generation.test.ts live-mixcut-script-readiness.test.ts live-mixcut-settings.test.ts`：`5/5 通过`。
+  - `live-mixcut-generation-material-snapshot.test.ts live-mixcut-voice-pipeline.test.ts live-mixcut-shot-gap-draft.test.ts live-mixcut-import-into-gap.test.ts live-mixcut-manual-shot-recovery.test.ts`：`5/5 通过`。
+  - `live-mixcut-script-contract.test.ts live-mixcut-script-append.test.ts live-mixcut-script-review.test.ts live-mixcut-input-revision.test.ts live-mixcut-script-ai-mixed-copies.test.ts live-mixcut-script-review-edit.test.ts live-mixcut-script-review-edit-api.test.ts live-mixcut-script-line-shots.test.ts live-mixcut-generation-boundary-snapshot-v2.test.ts`：`9/9 通过`。
+  - `npm run typecheck`：退出码 0。
 
 关键证据（临时隔离 SQLite、真实 ffmpeg 短视频和人工有效片段；模型均为可复现测试替身）：
 

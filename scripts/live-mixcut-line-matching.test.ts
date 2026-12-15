@@ -106,7 +106,7 @@ async function createBatch(name: string, scripts: Array<{ number: string; platfo
     bytes: Buffer.from(await book.xlsx.writeBuffer()), expectedRevision: 0,
     scriptMetadata: options.source === 'imported'
       ? { origin: 'formula_table', requiresLineMatching: false }
-      : { origin: 'ai_script', requiresLineMatching: true } });
+      : { origin: 'manuscript', requiresLineMatching: true } });
   confirmFormulaImportSession(db, 'p', batchId, imported.id, { expectedRevision: 0, excludedKeys: [] });
   const saved = await saveFormulaSettings(db, 'p', batchId, {
     expectedInputRevision: 1, expectedSettingsRevision: 0, scriptsSessionId: imported.id,

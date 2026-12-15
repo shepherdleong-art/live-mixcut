@@ -99,7 +99,7 @@ try {
   const materialsRevision = ps838Source ? 6 : 5;
   const imported = await createFormulaImportSession(db, 'p', batchId, { kind: 'scripts', filename: 'AI脚本-验收.xlsx',
     bytes: Buffer.from(await book.xlsx.writeBuffer()), expectedRevision: materialsRevision,
-    scriptMetadata: { origin: 'ai_script', requiresLineMatching: true } });
+    scriptMetadata: { origin: 'manuscript', requiresLineMatching: true } });
   confirmFormulaImportSession(db, 'p', batchId, imported.id, { expectedRevision: materialsRevision, excludedKeys: [] });
   const production = defaultFormulaProductionSettings();
   production.audio = { mode: 'narration', tts: { providerId: 'vapi-qwen3-tts', voice: 'Cherry', speed: 1 } };

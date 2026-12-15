@@ -85,8 +85,9 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
     const previous = next.saved && !next.stale ? next.saved.settings.selections : next.scripts.map(row => ({ key: row.key, copies: 1 }));
     setSelected(new Set(previous.map(item => item.key)));
     const counts = new Map(previous.map(item => [item.key, item.copies]));
-    // 已确认的 AI 脚本每行固定 1 份；多出的份数在确认前已经是独立脚本行。
-    setCopies(Object.fromEntries(next.scripts.map(row => [row.key, next.viralConfirmed ? '1' : String(counts.get(row.key) ?? 1)])));
+    // 只有 AI 确认稿每行固定 1 份；追加到同一批次的手写稿保留自己的份数。
+    const fixed = new Set(next.fixedCopiesOneKeys);
+    setCopies(Object.fromEntries(next.scripts.map(row => [row.key, fixed.has(row.key) ? '1' : String(counts.get(row.key) ?? 1)])));
     setPlatform(next.saved && !next.stale ? next.saved.settings.platform ?? '' : '');
     setMusic(next.saved?.settings.bgm ?? { ...FORMULA_DEFAULT_BGM });
     // 包装与封面是一体的：封面跟随包装模板，不再单独保存封面预设。
@@ -123,7 +124,8 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
           ? next.saved.settings.selections : next.scripts.map(row => ({ key: row.key, copies: 1 }));
         setSelected(new Set(previous.map(item => item.key)));
         const counts = new Map(previous.map(item => [item.key, item.copies]));
-        setCopies(Object.fromEntries(next.scripts.map(row => [row.key, next.viralConfirmed ? '1'
+        const fixed = new Set(next.fixedCopiesOneKeys);
+        setCopies(Object.fromEntries(next.scripts.map(row => [row.key, fixed.has(row.key) ? '1'
           : String(counts.get(row.key) ?? 1)])));
         setDirty(true);
       }).catch(err => { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '读取失败'); });
@@ -182,12 +184,15 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
     catch (err) { setError(err instanceof Error ? err.message : '读取失败'); }
     finally { setBusy(false); }
   }
-  async function persistSettings(base: FormulaSettingsView, selections = base.scripts.filter(row => selected.has(row.key))
-    .map(row => ({ key: row.key, copies: Number(copies[row.key]) }))): Promise<FormulaSettingsView> {
+  async function persistSettings(base: FormulaSettingsView, selections?: Array<{ key: string; copies: number }>): Promise<FormulaSettingsView> {
     if (!base.scriptsSessionId) throw new Error('请先确认脚本和生成设置。');
+    const fixed = new Set(base.fixedCopiesOneKeys);
+    const chosen = selections ?? base.scripts.filter(row => selected.has(row.key)).map(row => ({
+      key: row.key, copies: fixed.has(row.key) ? 1 : Number(copies[row.key]),
+    }));
     return responseBody<FormulaSettingsView>(await fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ expectedInputRevision: base.inputRevision, expectedSettingsRevision: base.saved?.revision ?? 0,
-        scriptsSessionId: base.scriptsSessionId, settings: { selections, platform: platform || null,
+        scriptsSessionId: base.scriptsSessionId, settings: { selections: chosen, platform: platform || null,
           bgm: music, production: effectiveProduction, timing: defaultFormulaTimingSettings() } }) }));
   }
   async function save() {
@@ -267,9 +272,12 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
 
   const pendingScripts = !viralDraft && (pendingImport || view?.hasPendingScripts);
   const locked = disabled || busy || !view || !view.editable || view.inputRevision !== inputRevision || pendingScripts;
-  const invalidCopies = !viralDraft && [...selected].some(key => !Number.isSafeInteger(Number(copies[key])) || Number(copies[key]) < 1);
+  const fixedCopiesOne = new Set(view?.fixedCopiesOneKeys ?? []);
+  const invalidCopies = !viralDraft && [...selected].some(key => !fixedCopiesOne.has(key)
+    && (!Number.isSafeInteger(Number(copies[key])) || Number(copies[key]) < 1));
   const selectedCount = viralDraft?.scriptIds.length ?? selected.size;
-  const total = viralDraft?.scriptIds.length ?? [...selected].reduce((sum, key) => sum + (Number(copies[key]) || 0), 0);
+  const total = viralDraft?.scriptIds.length ?? [...selected].reduce((sum, key) =>
+    sum + (fixedCopiesOne.has(key) ? 1 : Number(copies[key]) || 0), 0);
   const hasScripts = viralDraft ? selectedCount > 0 : !!view?.scripts.length;
   const tracks = view?.tracks ?? [];
   const musicCategories = (() => {
@@ -334,7 +342,7 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
       {!viralDraft && view.stale && <p role="status" className="text-sm text-warn">脚本已更新，请按当前脚本重新选择并保存设置。</p>}
       {pendingScripts && <p className="text-sm text-ink-secondary">请先确认上方的脚本预览，再设置份数和音乐；此前已保存的设置仍保留。</p>}
       {!viralDraft && !view.scripts.length && <p className="text-sm text-ink-secondary">确认脚本表后，即可选择脚本和份数。</p>}
-      {!viralDraft && view.viralConfirmed && <p className="text-sm text-ink-secondary">AI 脚本每行生成 1 份。旧稿没有匹配结果的细节句会从已分析素材中重新选镜，保留手动指定。</p>}
+      {!viralDraft && view.viralConfirmed && <p className="text-sm text-ink-secondary">AI 稿每行固定 1 份；追加的手写成稿仍可单独设置份数。旧稿没有匹配结果的细节句会从已分析素材中重新选镜，保留手动指定。</p>}
       {!pendingScripts && (viralDraft || hasScripts) && <>
         <div className="flex flex-wrap items-center gap-2">
           <p className="text-sm font-medium text-ink" data-testid="settings-selection-summary">已选 {selectedCount} 条脚本，共 {total} 份</p>
@@ -352,7 +360,7 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
             <tbody>{view.scripts.filter(row => selected.has(row.key)).map(row => <tr key={row.key} className="border-b border-hairline align-top text-ink">
               <td className="p-2">{row.scriptNumber}</td>
               <td className="p-2">{formulaScriptOwnPlatform(row.platform) ?? (platform ? `${platform}（统一）` : '待选择')}</td>
-              <td className="p-2"><input type="number" min={1} max={FORMULA_MAX_OUTPUTS} step={1} aria-label={`脚本 ${row.scriptNumber} 份数`} value={view.viralConfirmed ? '1' : copies[row.key] ?? '1'} disabled={locked || view.viralConfirmed}
+              <td className="p-2"><input type="number" min={1} max={FORMULA_MAX_OUTPUTS} step={1} aria-label={`脚本 ${row.scriptNumber} 份数`} value={fixedCopiesOne.has(row.key) ? '1' : copies[row.key] ?? '1'} disabled={locked || fixedCopiesOne.has(row.key)}
                 onChange={event => { setCopies(previous => ({ ...previous, [row.key]: event.target.value })); setDirty(true); setMessage(''); }} className="w-20 rounded-lg border border-hairline bg-surface p-2 text-ink disabled:opacity-40" /></td>
               <td className="p-2"><button type="button" className="btn-secondary whitespace-nowrap" disabled={locked} onClick={() => onEdit(row.key)}>修改脚本 {row.scriptNumber}</button></td>
             </tr>)}

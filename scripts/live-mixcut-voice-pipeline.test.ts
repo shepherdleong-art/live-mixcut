@@ -126,7 +126,7 @@ try {
   ]);
   const imported = await createFormulaImportSession(db, 'p', batchId, { kind: 'scripts', filename: '脚本.xlsx',
     bytes: Buffer.from(await book.xlsx.writeBuffer()), expectedRevision: 3,
-    scriptMetadata: { origin: 'ai_script', requiresLineMatching: true } });
+    scriptMetadata: { origin: 'manuscript', requiresLineMatching: true } });
   confirmFormulaImportSession(db, 'p', batchId, imported.id, { expectedRevision: 3, excludedKeys: [] });
   const production = defaultFormulaProductionSettings();
   production.audio = { mode: 'mixed', tts: { providerId: 'vapi-qwen3-tts', voice: 'Cherry', speed: 1 } };
@@ -382,7 +382,7 @@ try {
   await seedFormulaMaterialAnalysis({ db }, 'p', narrationBatch, { fullRanges: true });
   const narrationImported = await createFormulaImportSession(db, 'p', narrationBatch, { kind: 'scripts', filename: '脚本.xlsx',
     bytes: Buffer.from(await book.xlsx.writeBuffer()), expectedRevision: 3,
-    scriptMetadata: { origin: 'ai_script', requiresLineMatching: true } });
+    scriptMetadata: { origin: 'manuscript', requiresLineMatching: true } });
   confirmFormulaImportSession(db, 'p', narrationBatch, narrationImported.id, { expectedRevision: 3, excludedKeys: [] });
   const narrationProduction = defaultFormulaProductionSettings();
   narrationProduction.audio = { mode: 'narration', tts: { providerId: 'vapi-qwen3-tts', voice: 'Cherry', speed: 1 } };
@@ -428,7 +428,7 @@ try {
   await seedFormulaMaterialAnalysis({ db }, 'p', restoreBatch, { fullRanges: true });
   const restoreImported = await createFormulaImportSession(db, 'p', restoreBatch, { kind: 'scripts', filename: '脚本.xlsx',
     bytes: Buffer.from(await book55.xlsx.writeBuffer()), expectedRevision: 3,
-    scriptMetadata: { origin: 'ai_script', requiresLineMatching: true } });
+    scriptMetadata: { origin: 'manuscript', requiresLineMatching: true } });
   confirmFormulaImportSession(db, 'p', restoreBatch, restoreImported.id, { expectedRevision: 3, excludedKeys: [] });
   const restoreProduction = defaultFormulaProductionSettings();
   restoreProduction.audio = { mode: 'mixed', tts: { providerId: 'vapi-qwen3-tts', voice: 'Cherry', speed: 1 } };
