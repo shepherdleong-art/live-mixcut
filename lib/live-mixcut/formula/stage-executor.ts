@@ -1,7 +1,6 @@
 import type { BatchTaskExecutor } from '../executors.ts';
 import { BatchDomainError } from '../errors.ts';
-import { matchingScripts, readFormulaGenerationRequest, type FormulaGenerationRequest } from './generation.ts';
-import { formulaScriptRequiresLineMatching } from './script-contract.ts';
+import { formulaFrozenScriptRequiresLineMatching, matchingScripts, readFormulaGenerationRequest, type FormulaGenerationRequest } from './generation.ts';
 import { queueFormulaSelection, type FormulaStage } from './selection-store.ts';
 import { planFormulaGenerationLineMatching, resolveFormulaLineMatchingModel } from './line-matching.ts';
 import { formulaLineMatchUsage, insertFormulaLineMatch, readFormulaLineMatch } from './line-match-store.ts';
@@ -440,7 +439,7 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
       const projectId = claim.task.projectId;
       const matchScript = request.input.scripts.find(script => script.key === output.scriptKey);
       const shouldMatch = request.input.backgroundMatching
-        && Boolean(matchScript && formulaScriptRequiresLineMatching(matchScript))
+        && Boolean(matchScript && formulaFrozenScriptRequiresLineMatching(db, projectId, batchId, request.input, matchScript))
         && !readFormulaLineMatch(db, output.planId);
       const snapshot = formulaGenerationMaterialSnapshot(request);
       if (shouldMatch && (!matchScript || !snapshot)) throw new BatchDomainError('conflict', '首次配镜缺少冻结的文案或素材依据');

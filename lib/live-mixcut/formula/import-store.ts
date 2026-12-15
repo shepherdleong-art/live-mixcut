@@ -18,6 +18,11 @@ import {
   type FormulaManuscriptFields, type FormulaScriptOrigin,
 } from './script-contract.ts';
 import { readFormulaInputEditing, type FormulaInputEditing } from './input-editing.ts';
+import {
+  collectFormulaUsedScriptNumbers,
+  copyFormulaExternalNarrations,
+  copyFormulaScriptLineMaps,
+} from './script-session-copy.ts';
 
 export type FormulaImportedRow = FormulaScriptRow | FormulaMaterialRow;
 interface Session {
@@ -301,19 +306,7 @@ export function createFormulaManuscriptSession(db: Database.Database, projectId:
       throw new BatchDomainError('conflict', '资料已在其他页面更新，请刷新后重试');
     }
     if (!current) current = ensureFormulaCollection(db, projectId, batchId);
-    const usedNumbers: string[] = [];
-    const sessions = db.prepare(`SELECT previewJson FROM live_mixcut_formula_import_sessions
-      WHERE collectionId=? AND kind='scripts'`).all(current.id) as Array<{ previewJson: string }>;
-    for (const session of sessions) {
-      try {
-        const preview = JSON.parse(session.previewJson) as { rows?: unknown };
-        for (const row of Array.isArray(preview.rows) ? preview.rows : []) {
-          const number = (row as { scriptNumber?: unknown } | null)?.scriptNumber;
-          if (typeof number === 'string' && number) usedNumbers.push(number);
-        }
-      } catch { continue; }
-    }
-    const scriptNumbers = allocateFormulaScriptNumbers(usedNumbers, normalized.length);
+    const scriptNumbers = allocateFormulaScriptNumbers(collectFormulaUsedScriptNumbers(db, current.id), normalized.length);
     const manuscripts: FormulaManuscriptInput[] = normalized.map((fields, index) => {
       const scriptId = `manuscript:${randomUUID()}`;
       return {
@@ -552,23 +545,6 @@ export async function editFormulaScriptRow(db: Database.Database, projectId: str
   }).immediate();
 }
 
-function copyFormulaExternalNarrations(db: Database.Database, collectionId: string,
-  oldSessionId: string, newSessionId: string): void {
-  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='live_mixcut_formula_external_narrations'").get()) return;
-  const rows = db.prepare(`SELECT scriptKey,revision,baseInputRevision,inputHash,contentJson,createdAt
-    FROM live_mixcut_formula_external_narrations WHERE collectionId=? AND scriptsSessionId=?`)
-    .all(collectionId, oldSessionId) as Array<{
-      scriptKey: string; revision: number; baseInputRevision: number; inputHash: string; contentJson: string; createdAt: string;
-    }>;
-  const insert = db.prepare(`INSERT INTO live_mixcut_formula_external_narrations
-    (id,collectionId,scriptsSessionId,scriptKey,revision,baseInputRevision,inputHash,contentJson,createdAt)
-    VALUES (?,?,?,?,?,?,?,?,?)`);
-  for (const row of rows) {
-    insert.run(randomUUID(), collectionId, newSessionId, row.scriptKey, row.revision,
-      row.baseInputRevision, row.inputHash, row.contentJson, row.createdAt);
-  }
-}
-
 /** 已确认导入永不改写。修订先成为独立预览，整批确认后才替换当前输入。 */
 export async function reviseFormulaScriptImport(db: Database.Database, projectId: string, batchId: string, sessionId: string, input: {
   expectedRevision: number;
@@ -608,9 +584,7 @@ export async function reviseFormulaScriptImport(db: Database.Database, projectId
     db.prepare(`INSERT INTO live_mixcut_formula_import_sessions (id,collectionId,kind,fingerprint,filename,baseRevision,previewJson,createdAt,workbookBytes,extractionJson,excludedKeysJson)
       VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(id, current.id, 'scripts', preview.fingerprint, row.filename, current.revision, next.previewJson,
       new Date().toISOString(), row.workbookBytes, row.extractionJson, row.excludedKeysJson);
-    db.prepare(`INSERT INTO live_mixcut_formula_script_line_maps (collectionId,scriptsSessionId,scriptKey,linesJson,updatedAt)
-      SELECT collectionId,?,scriptKey,linesJson,updatedAt FROM live_mixcut_formula_script_line_maps
-      WHERE collectionId=? AND scriptsSessionId=?`).run(id, current.id, sessionId);
+    copyFormulaScriptLineMaps(db, current.id, sessionId, id);
     return sessionView(next);
   }).immediate();
 }

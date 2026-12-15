@@ -64,6 +64,7 @@ export default function FormulaScriptIntakePanel({
   expectedRevision,
   readOnly,
   disabled = false,
+  onRefreshRevision,
   onAppended,
 }: {
   projectId: string;
@@ -71,6 +72,7 @@ export default function FormulaScriptIntakePanel({
   expectedRevision: number;
   readOnly: boolean;
   disabled?: boolean;
+  onRefreshRevision: () => Promise<number>;
   onAppended: (receipt: FormulaScriptAppendReceipt) => void | Promise<void>;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
@@ -78,12 +80,14 @@ export default function FormulaScriptIntakePanel({
   const requestSeq = useRef(0);
   const submittingRef = useRef(false);
   const attemptRef = useRef<{ payloadKey: string; requestId: string } | null>(null);
+  const revisionRef = useRef(expectedRevision);
   const mountedRef = useRef(true);
   const [state, setState] = useState<IntakePreviewState | null>(null);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [mappingError, setMappingError] = useState('');
+  const [conflict, setConflict] = useState(false);
   const [fillValues, setFillValues] = useState<Record<number, { title: string; bodyText: string }>>({});
   const [skippedRows, setSkippedRows] = useState<Set<number>>(() => new Set());
 
@@ -100,6 +104,10 @@ export default function FormulaScriptIntakePanel({
     };
   }, []);
 
+  useEffect(() => {
+    revisionRef.current = expectedRevision;
+  }, [expectedRevision]);
+
   async function loadPreview(file: File, selection?: SelectionFields) {
     const seq = ++requestSeq.current;
     uploadControllerRef.current?.abort();
@@ -112,6 +120,7 @@ export default function FormulaScriptIntakePanel({
       setFillValues({});
       setSkippedRows(new Set());
       setError('');
+      setConflict(false);
     }
     try {
       const query = selection
@@ -178,6 +187,7 @@ export default function FormulaScriptIntakePanel({
     setSkippedRows(new Set());
     setError('');
     setMappingError('');
+    setConflict(false);
     attemptRef.current = null;
     if (fileRef.current) fileRef.current.value = '';
   }
@@ -272,8 +282,8 @@ export default function FormulaScriptIntakePanel({
     setError('');
   }
 
-  async function confirmAppend() {
-    if (submittingRef.current || controlsDisabled || !state) return;
+  function appendableScripts() {
+    if (!state) return null;
     const preview = state.preview;
     const incomplete = preview.incompleteRows ?? [];
     const filled = incomplete.filter(row => {
@@ -287,7 +297,7 @@ export default function FormulaScriptIntakePanel({
       const values = valuesFor(row);
       return !(values.title.trim() && values.bodyText.trim());
     });
-    if (unresolved.length) return;
+    if (unresolved.length) return null;
     const scripts = [
       ...preview.importableRows.map(row => ({ row: row.row, title: row.title, bodyText: row.bodyText })),
       ...filled.map(row => {
@@ -295,35 +305,75 @@ export default function FormulaScriptIntakePanel({
         return { row: row.row, title: values.title, bodyText: values.bodyText };
       }),
     ].sort((left, right) => left.row - right.row).map(item => ({ title: item.title, bodyText: item.bodyText }));
-    if (!scripts.length) return;
-    const payloadKey = JSON.stringify({ expectedRevision, scripts });
+    return scripts.length ? scripts : null;
+  }
+
+  async function appendWithRevision(targetRevision: number, scripts: Array<{ title: string; bodyText: string }>) {
+    const payloadKey = JSON.stringify({ expectedRevision: targetRevision, scripts });
     if (!attemptRef.current || attemptRef.current.payloadKey !== payloadKey) {
       attemptRef.current = { payloadKey, requestId: createRequestId() };
     }
     const requestId = attemptRef.current.requestId;
+    const response = await fetch(appendUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ requestId, expectedRevision: targetRevision, scripts }),
+    });
+    const body = await response.json().catch(() => ({})) as FormulaScriptAppendReceipt & { message?: string };
+    if (response.status === 409) {
+      if (mountedRef.current) {
+        setConflict(true);
+        setError(`${body.message || '脚本追加未保存，请保留预览后重试'} 当前预览已保留；可点“刷新版本并重试”继续。`);
+      }
+      return;
+    }
+    if (!response.ok) throw new Error(body.message || '脚本追加未保存，请保留预览后重试');
+    requestSeq.current += 1;
+    uploadControllerRef.current?.abort();
+    uploadControllerRef.current = null;
+    setConflict(false);
+    setState(null);
+    setFillValues({});
+    setSkippedRows(new Set());
+    setMappingError('');
+    setLoading(false);
+    await onAppended(body);
+  }
+
+  async function confirmAppend() {
+    if (submittingRef.current || controlsDisabled || !state) return;
+    const scripts = appendableScripts();
+    if (!scripts) return;
+    submittingRef.current = true;
+    setSubmitting(true);
+    setError('');
+    setConflict(false);
+    try {
+      await appendWithRevision(revisionRef.current, scripts);
+    } catch (cause) {
+      if (mountedRef.current) {
+        setError(cause instanceof Error ? cause.message : '脚本追加未保存，请保留预览后重试');
+      }
+    } finally {
+      submittingRef.current = false;
+      if (mountedRef.current) setSubmitting(false);
+    }
+  }
+
+  async function refreshAndRetry() {
+    if (submittingRef.current || readOnly || disabled || loading) return;
+    const scripts = appendableScripts();
+    if (!scripts) return;
     submittingRef.current = true;
     setSubmitting(true);
     setError('');
     try {
-      const response = await fetch(appendUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ requestId, expectedRevision, scripts }),
-      });
-      const body = await response.json().catch(() => ({})) as FormulaScriptAppendReceipt & { message?: string };
-      if (!response.ok) throw new Error(body.message || '脚本追加未保存，请保留预览后重试');
-      requestSeq.current += 1;
-      uploadControllerRef.current?.abort();
-      uploadControllerRef.current = null;
-      setState(null);
-      setFillValues({});
-      setSkippedRows(new Set());
-      setMappingError('');
-      setLoading(false);
-      await onAppended(body);
+      const latestRevision = await onRefreshRevision();
+      revisionRef.current = latestRevision;
+      await appendWithRevision(latestRevision, scripts);
     } catch (cause) {
       if (mountedRef.current) {
-        setError(cause instanceof Error ? cause.message : '脚本追加未保存，请保留预览后重试');
+        setError(cause instanceof Error ? cause.message : '刷新批次版本失败，请保留预览后重试');
       }
     } finally {
       submittingRef.current = false;
@@ -385,6 +435,12 @@ export default function FormulaScriptIntakePanel({
     </div>
     <p className="text-xs text-ink-tertiary">支持 XLSX，一行一稿，单元格内可多段。每个工作簿不超过 10 MiB、10,000 行、50 列。只读取预览；确认前不会修改当前批次。</p>
     {error && <p role="alert" data-testid="script-intake-error" className="rounded-lg border border-fail/30 bg-fail/5 p-2 text-sm text-fail">{error}</p>}
+    {conflict && <div data-testid="script-intake-conflict-recovery">
+      <button type="button" className="btn-secondary btn-sm" data-testid="script-intake-refresh-retry"
+        disabled={submitting || readOnly || disabled || loading} onClick={() => void refreshAndRetry()}>
+        {submitting ? '正在刷新并重试…' : '刷新版本并重试'}
+      </button>
+    </div>}
     {loading && <p role="status" className="text-sm text-ink-secondary">正在读取工作簿预览…</p>}
 
     {state && preview && <div className="space-y-3 border-t border-hairline pt-3">

@@ -65,3 +65,28 @@ Blocked by: 04, 05, 06
 
 - 本功能无未决失败项；真实样表在主工作树可只读访问并已完成 40/40 真实验收，若后续在无 P 盘环境复跑，同一脚本会自动改用同结构合成表并记录 `sample.mode=synthetic`，不会伪报真实样表已验。
 - 既有 `scripts/live-mixcut-script-handoff.playwright.test.mjs` 在点击「生成」后于第 472 行断言“生成开始前不请求排序模型”失败，日志显示 `ranking` 被 `prepareViralDraftGeneration` 调用。核对 `git diff c061a99..HEAD`：该调用链、确认路由和此测试文件均未被 01～06 改动，`prepareViralDraftGeneration` 现行实现会在确认前调用 `scheduleViralReview` 准备公式；这是基线旧断言与现行生成确认链路的既有不一致，不是本功能回归，也不是 AI 写稿链路不可用（Node `live-mixcut-script-handoff`、viral-review-confirm/edit、viral-copywriter 与混合批次页面均通过）。建议另行处理该既有 Playwright 旧断言，未在本单掩盖或改写它。
+
+### 2026-12-15 代码评审修复（工单 01–07 联合回归）
+
+- 范围与基线：在隔离工作树 `I:\实拍混剪工作台-PUIKIN\.worktrees\t08-review-fixes`（分支 `t08/review-fixes`，基线 `887e4e6`）按评审确认项修复；未改动任何已有验收勾选项，也未扩大 `lib/live-mixcut/visual-detail.ts` 的改动。
+
+#### 逐项处理
+
+1. **无预估时长排时间**：`timeline-store.ts` 不再对缺 `targetDurationSec` 且有默认空覆盖的新稿抛错，冻结目标写为 `null`；`duration.ts` / `timeline.ts` / `timeline-ranges.ts` 在无目标时按实际原声/配音读完决定正文长度，静音槽位保留既有 13 帧最短规则，不按 15 秒等任意值补长，结果 `duration.target=null` 且不产生虚构目标偏差。新增 `live-mixcut-manuscript-timeline.test.ts` 用真实手写成稿链、真实素材与 6.4 秒 WAV 走 `queueFormulaTimeline` → timeline 阶段：正文 160 帧、总长 180 帧（7.2 秒）、目标为 `null`、完整配音 6.4 秒和两条字幕均在；`live-mixcut-timeline.test.ts` 另验无目标静音槽位为 13 帧、1 秒配音结果恰为 25 帧。
+2. **多篇同平台自动稿范围**：`analysis-scope.ts` 改为逐稿校验有效平台，再对去重后的有效平台集合收集可用候选编号；两篇同为小红书时不再因平台数小于稿数退回整批素材。新增 `live-mixcut-analysis-scope.test.ts`：2 篇小红书自动稿 + 1 个抖音可用素材 + 1 个抖音废片，范围只返回 `['X1']`。
+3. **主片规则不越权**：`line-matching.ts` 删除“扫描全部候选找主片”的回退，主片只对排序首名编号或固定 `lineCode` 生效。`live-mixcut-line-matching.test.ts` 回归验证低分编号主片不能抢走首名 `A1`，而首名 `B1` 命中主片时仍锁定指定文件。
+4. **旧冻结 AI 请求兼容**：`generation.ts` 新增共享判定：缺少 `requiresLineMatching` 布尔字段的旧请求回退到 `captured.sessions` 的 `AI脚本-` 文件名或 `live_mixcut_viral_confirmations` 修订链；显式布尔字段严格按单稿优先。`matchingScripts`、`stage-executor.ts`、按条重试和续跑筛选均使用同一判定。新增 `live-mixcut-frozen-request-compat.test.ts` 覆盖文件名、确认修订链和单稿严格 true/false；`live-mixcut-script-generation.test.ts` 用缺失新契约字段的旧空槽 AI 冻结请求，验证仍能后台逐句配镜、选片为 `X1/X1` 并按条重试到 revision 2。
+5. **409 版本冲突可恢复**：`FormulaImportPanel.tsx` 提供只读 `onRefreshRevision`（GET 重新读取 inputs、刷新统计并返回最新 revision）；`ManualScriptDialog.tsx` 与 `FormulaScriptIntakePanel.tsx` 收到 409 后保留全部输入/预览/补齐/跳过状态，显示“刷新版本并重试”，同步互斥防重复提交，刷新后携同一批内容重试；刷新后若仍有待确认草稿或其他冲突，保留内容并显示可恢复错误。`live-mixcut-script-intake.playwright.test.mjs` 新增 3 组：手动稿外部变更→409→刷新重试、Excel 外部变更→409→刷新重试、刷新后仍遇待确认草稿保留输入与提示；确认最终条数无重复且两次请求携带相同 scripts。
+6. **重复实现收敛**：新增 `lib/live-mixcut/formula/request-body.ts`，preview/append 两个路由复用同一流式限长读取（不依赖 content-length 单独判断，保留原错误文案）；新增 `lib/live-mixcut/formula/script-session-copy.ts`，`script-append.ts` 与 `import-store.ts` 共用序号收集、逐句映射复制和外部配音复制，模块不反向导入二者，无循环依赖，复制仍在调用方既有事务内执行。
+7. **visual-detail 范围**：保留基线已有的“手指划过皮面”最小修复（`showsSurfaceContact` 仅将“划过”纳入接触动词），不再扩展。`live-mixcut-visual-detail.test.ts` 与既有 `live-mixcut-script-handoff.test.ts` 均通过。
+
+#### 复验命令与结果
+
+- 主 Node 回归：`node scripts/live-mixcut-port/run-tests.mjs scripts/live-mixcut-analysis-scope.test.ts scripts/live-mixcut-duration.test.ts scripts/live-mixcut-timeline.test.ts scripts/live-mixcut-manuscript-timeline.test.ts scripts/live-mixcut-generation.test.ts scripts/live-mixcut-script-generation.test.ts scripts/live-mixcut-script-append.test.ts scripts/live-mixcut-script-append-api.test.ts scripts/live-mixcut-script-ai-mixed-copies.test.ts scripts/live-mixcut-frozen-request-compat.test.ts scripts/live-mixcut-script-intake-preview.test.ts scripts/live-mixcut-script-intake-preview-api.test.ts scripts/live-mixcut-script-intake-acceptance.test.ts scripts/live-mixcut-script-handoff.test.ts scripts/live-mixcut-visual-detail.test.ts scripts/live-mixcut-settings.test.ts scripts/live-mixcut-line-matching.test.ts scripts/live-mixcut-script-readiness.test.ts scripts/live-mixcut-script-contract.test.ts scripts/live-mixcut-script-review.test.ts scripts/live-mixcut-import-session.test.ts scripts/live-mixcut-external-narration.test.ts` → `22/22 通过`。
+- 补充改稿/修订回归：`node scripts/live-mixcut-port/run-tests.mjs scripts/live-mixcut-script-review-edit.test.ts scripts/live-mixcut-script-review-edit-api.test.ts scripts/live-mixcut-input-revision.test.ts scripts/live-mixcut-script-editing.test.ts scripts/live-mixcut-script-rewrite.test.ts scripts/live-mixcut-timing.test.ts` → `6/6 通过`。
+- 静态检查：`npm.cmd run typecheck` 退出码 0；改动/新增 TS/TSX/MJS 文件 ESLint 退出码 0；`git diff --check` 无问题。
+- 生产构建与页面回归：`node scripts/build-production.mjs` 退出码 0（仅既有 Turbopack NFT 追踪警告）；`node scripts/live-mixcut-script-intake.playwright.test.mjs` → PASS，18 组（含 409 刷新重试和待确认草稿恢复提示）；`node scripts/live-mixcut-script-review.playwright.test.mjs` → PASS；`node scripts/live-mixcut-script-intake-acceptance.playwright.test.mjs` → PASS，真实样表 3 组全链路。
+
+#### 残留风险
+
+- 本次评审项无未决失败；生产构建仍只有既有 Turbopack NFT 追踪警告。`live-mixcut-script-handoff.playwright.test.mjs` 的既有旧断言不一致仍按上节保留说明，未在本单改写。

@@ -13,7 +13,7 @@ export interface FormulaTimelineSlot {
 export interface FormulaTimelineInput {
   slots: FormulaTimelineSlot[]; mapping: { stageId: string; result: FormulaAudioMapping };
   narration: { stageId: string; result: FormulaNarrationStageResult } | null;
-  target: FormulaDurationTarget; speechMarginUs: number;
+  target: FormulaDurationTarget | null; speechMarginUs: number;
 }
 export interface FormulaTimelineAudio {
   id: string; kind: 'source' | 'narration'; slotIds: string[]; contentFingerprint: string;
@@ -58,8 +58,8 @@ export function buildFormulaTimeline(input: FormulaTimelineInput): FormulaTimeli
   if (mapping.status === 'waiting_speech') return { status: 'waiting_audio', executionReady: false, pendingIds: mapping.slotIds };
   if (mapping.status === 'needs_attention') return { status: 'needs_attention', executionReady: false, conflicts: mapping.issues };
   if (!input.mapping.stageId || !Number.isSafeInteger(input.speechMarginUs) || input.speechMarginUs < 0) invalid('声音修订或原声边距无效');
-  if (!Number.isSafeInteger(input.target.durationUs) || input.target.durationUs <= 0
-    || !['reference', 'strict_max', 'fixed'].includes(input.target.mode) || !['body', 'total'].includes(input.target.scope)) invalid('目标时长或计时方式无效');
+  if (input.target && (!Number.isSafeInteger(input.target.durationUs) || input.target.durationUs <= 0
+    || !['reference', 'strict_max', 'fixed'].includes(input.target.mode) || !['body', 'total'].includes(input.target.scope))) invalid('目标时长或计时方式无效');
   if (mapping.narrations.length && !input.narration) return { status: 'waiting_audio', executionReady: false, pendingIds: mapping.narrations.map(item => item.id) };
   const voices = input.narration?.result.items ?? [];
   if (voices.length !== mapping.narrations.length || mapping.narrations.some(item => !voices.some(voice => voice.id === item.id
@@ -67,8 +67,21 @@ export function buildFormulaTimeline(input: FormulaTimelineInput): FormulaTimeli
     invalid('实际配音与这份成片的文案映射不一致');
   }
   const speechSlotIds = new Set(mapping.sources.map(source => source.slotId));
+  const preferredBySlot = new Map<string, number>();
+  if (input.target) {
+    const each = Math.max(1, Math.round(input.target.durationUs / Math.max(1, input.slots.length)));
+    for (const slot of input.slots) preferredBySlot.set(slot.slotId, each);
+  } else {
+    const voiceById = new Map(voices.map(voice => [voice.id, voice]));
+    for (const slot of input.slots) preferredBySlot.set(slot.slotId, 600_000);
+    for (const narration of mapping.narrations) {
+      const durationUs = voiceById.get(narration.id)?.audio.durationUs ?? 0;
+      const each = Math.max(600_000, Math.ceil((durationUs + 100_000) / Math.max(1, narration.slotIds.length)));
+      for (const slotId of narration.slotIds) preferredBySlot.set(slotId, Math.max(preferredBySlot.get(slotId) ?? 0, each));
+    }
+  }
   const candidates: FormulaDurationSlot[][] = input.slots.map(slot => {
-    const preferredDurationUs = Math.max(1, Math.round(input.target.durationUs / Math.max(1, input.slots.length)));
+    const preferredDurationUs = preferredBySlot.get(slot.slotId) ?? 600_000;
     const ranges = slot.ranges.length ? slot.ranges.map(range => ({ ...range, confirmed: true }))
       : [suggestedRange(slot, preferredDurationUs, speechSlotIds.has(slot.slotId))];
     return ranges.map(range => ({ ...slot, preferredDurationUs, range }));

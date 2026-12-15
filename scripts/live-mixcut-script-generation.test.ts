@@ -320,6 +320,91 @@ try {
   assert.deepEqual(autoVoicePlan.lines.map(line => line.text), ['后台正文第一句', '后台正文第二句']);
   assert.equal(JSON.stringify(autoVoicePlan).includes('后台标题T06'), false);
 
+  // 旧冻结空槽 AI 请求：用升级前的请求结构（缺少 requiresLineMatching/新契约字段）验证仍能后台配镜和按条重试。
+  const legacyAiBatchId = createBatchProduction(db, 'p', '旧冻结空槽 AI 后台', undefined, { planningMode: 'formula' });
+  const legacyX1 = await addMaterial(legacyAiBatchId, { code: 'X1', group: '材质-牛皮', platform: '小红书',
+    description: '旧冻结请求的小红书皮面细节' });
+  const legacyAiBook = new ExcelJS.Workbook();
+  legacyAiBook.addWorksheet('AI 脚本').addRows([
+    ['序号', '平台', '镜头数', '预估时长(s)', '画面分镜(逻辑镜号组合)', '脚本文案'],
+    [1, '小红书', 2, 8, '【X1】【X1】', '旧后台第一句\n旧后台第二句'],
+  ]);
+  const legacyAiDraft = await createFormulaImportSession(db, 'p', legacyAiBatchId, {
+    kind: 'scripts', filename: 'AI脚本-旧冻结.xlsx',
+    bytes: Buffer.from(await legacyAiBook.xlsx.writeBuffer()),
+    expectedRevision: getFormulaCollection(db, 'p', legacyAiBatchId)?.revision ?? 0,
+    scriptMetadata: { origin: 'ai_script', requiresLineMatching: true, titles: { '1': '旧后台标题' } },
+  });
+  confirmFormulaImportSession(db, 'p', legacyAiBatchId, legacyAiDraft.id, {
+    expectedRevision: legacyAiDraft.baseRevision, excludedKeys: [],
+  });
+  const legacyAiRow = readFormulaSettings(db, 'p', legacyAiBatchId).scripts[0]!;
+  const legacyAiSettings = await saveFormulaSettings(db, 'p', legacyAiBatchId, {
+    expectedInputRevision: readFormulaSettings(db, 'p', legacyAiBatchId).inputRevision,
+    expectedSettingsRevision: 0, scriptsSessionId: legacyAiDraft.id,
+    settings: { selections: [{ key: legacyAiRow.key, copies: 1 }], platform: '小红书',
+      bgm: { mode: 'none', trackIds: [] } },
+  });
+  const legacyAiRequest = await createFormulaGenerationRequest(db, 'p', legacyAiBatchId, {
+    requestKey: 'legacy-frozen-ai-background', settingsId: legacyAiSettings.saved!.id,
+    expectedInputRevision: legacyAiSettings.inputRevision, rulesVersion: 'formula-generation/2',
+    backgroundMatching: true,
+  });
+  assert.deepEqual(legacyAiRequest.outputs[0]!.slots.map(slot => slot.logicalCode), ['', ''],
+    '旧冻结空槽 AI 请求等待后台配镜');
+  db.exec('DROP TRIGGER IF EXISTS live_mixcut_formula_generation_immutable');
+  const legacyStored = db.prepare('SELECT inputJson FROM live_mixcut_formula_generation_requests WHERE id=?')
+    .get(legacyAiRequest.id) as { inputJson: string };
+  const legacyInput = JSON.parse(legacyStored.inputJson) as { scripts: Array<Record<string, unknown>> };
+  for (const script of legacyInput.scripts) {
+    delete script.requiresLineMatching;
+    delete script.origin;
+    delete script.scriptId;
+    delete script.displayTitle;
+    delete script.title;
+  }
+  db.prepare('UPDATE live_mixcut_formula_generation_requests SET inputJson=? WHERE id=?')
+    .run(JSON.stringify(legacyInput), legacyAiRequest.id);
+  const legacyFrozen = readFormulaGenerationRequest(db, 'p', legacyAiBatchId, legacyAiRequest.id);
+  assert.equal('requiresLineMatching' in legacyFrozen.input.scripts[0]!, false);
+  let legacyMatchCalls = 0;
+  const legacyMatchModel = {
+    id: 'fixture-legacy-ai', name: '旧冻结后台配镜', model: 'fixture-legacy-ai/1',
+    async complete(input: { userPrompt: string }) {
+      legacyMatchCalls += 1;
+      const body = JSON.parse(input.userPrompt) as {
+        script: { lines: Array<{ lineIndex: number }> };
+        materials: Array<{ code: string }>;
+      };
+      assert.deepEqual(body.materials.map(material => material.code), ['X1']);
+      return { lines: body.script.lines.map(line => ({
+        lineIndex: line.lineIndex, candidates: [{ code: 'X1', score: 9 }],
+      })) };
+    },
+  };
+  const legacyExecutor = createFormulaStageExecutor(async () => bgJudgmentModel, async () => legacyMatchModel);
+  for (let round = 0; round < 12; round += 1) {
+    if (readFormulaSelection(db, 'p', legacyAiBatchId, legacyAiRequest.outputs[0]!.planId)) break;
+    const pending = db.prepare("SELECT 1 FROM live_mixcut_tasks WHERE batchId=? AND status='queued' LIMIT 1")
+      .get(legacyAiBatchId);
+    if (!pending) break;
+    await runPendingOnce({ db, workerId: `legacy-ai-bg-${round}`, concurrency: 1, executors: [legacyExecutor], log: () => {} });
+  }
+  const legacyAiSelection = readFormulaSelection(db, 'p', legacyAiBatchId, legacyAiRequest.outputs[0]!.planId);
+  assert(legacyAiSelection, '旧冻结空槽 AI 请求必须仍能后台逐句配镜并完成选片');
+  assert.equal(legacyMatchCalls, 1);
+  assert.deepEqual(legacyAiSelection.slots.map(slot => [slot.logicalCode, slot.assetId]),
+    [['X1', legacyX1.assetId], ['X1', legacyX1.assetId]]);
+  assert.equal(readFormulaLineMatch(db, legacyAiRequest.outputs[0]!.planId)?.document.status, 'complete');
+  const { retryFormulaLineMatching } = await import('../lib/live-mixcut/formula/line-matching-retry.ts');
+  const legacyRetried = await retryFormulaLineMatching(db, 'p', legacyAiBatchId, legacyAiRequest.outputs[0]!.planId, {
+    requestKey: 'legacy-ai-retry-1', expectedRevision: 1, model: legacyMatchModel,
+  });
+  assert.equal(legacyRetried.revision, 2);
+  assert.equal(legacyRetried.status, 'complete');
+  assert.equal(legacyRetried.queued, true);
+  assert.deepEqual(legacyRetried.slots.map(slot => slot.logicalCode), ['X1', 'X1']);
+
   // 旧公式稿的人工指定素材后来失效（这里错平台）：仍锁定原编号与原素材检查，不换号、不调模型。
   const invalidBatchId = createBatchProduction(db, 'p', '旧稿指定素材失效', undefined, { planningMode: 'formula' });
   const invalidM1 = await addMaterial(invalidBatchId, { code: 'M1', group: '材质', platform: '抖音', description: '有效抖音素材' });

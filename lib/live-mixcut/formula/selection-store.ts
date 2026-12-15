@@ -3,7 +3,7 @@ import type Database from 'better-sqlite3';
 import { BatchApiUnavailableError, BatchDomainError } from '../errors.ts';
 import { createBatchTask } from '../tasks.ts';
 import { assertFormulaBatch } from './collection-store.ts';
-import { readFormulaGenerationRequest } from './generation.ts';
+import { formulaFrozenScriptRequiresLineMatching, readFormulaGenerationRequest } from './generation.ts';
 import { formulaExecutionAvailable } from './execution-gate.ts';
 import type { FormulaSelection } from './selection.ts';
 import { queueFormulaSpeech } from './speech-store.ts';
@@ -16,7 +16,6 @@ import { repairFormulaScheduleExecutionChecks } from './schedule-output.ts';
 import { isFormulaRulesV2 } from './rules-version.ts';
 import { queueFormulaV2Plan } from './pipeline-v2.ts';
 import { readFormulaLineMatch } from './line-match-store.ts';
-import { formulaScriptRequiresLineMatching } from './script-contract.ts';
 
 export interface FormulaStage { id: string; requestId: string; planId: string; kind: 'select'; revision: number }
 const continuationFailures = new WeakMap<Database.Database, Set<string>>();
@@ -90,7 +89,7 @@ export function queueFormulaSelection(db: Database.Database, projectId: string, 
       if (onlyPlans && !onlyPlans.has(output.planId)) return false;
       if (!request.input.backgroundMatching) return true;
       const script = request.input.scripts.find(item => item.key === output.scriptKey);
-      const needsMatching = !script || formulaScriptRequiresLineMatching(script);
+      const needsMatching = !script || formulaFrozenScriptRequiresLineMatching(db, projectId, batchId, request.input, script);
       return !needsMatching || output.copyIndex === 1 || Boolean(readFormulaLineMatch(db, output.planId));
     });
     return outputs.map(output => {

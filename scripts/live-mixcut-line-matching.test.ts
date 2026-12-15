@@ -504,6 +504,27 @@ try {
   });
   assert.deepEqual(varied.map(item => item.code), ['C1', 'C3', 'C5', 'C4', 'C4'],
     '本片选不同的合格镜头，把更匹配的镜头留给后句，不为避重选不合格候选');
+  const lowPrimaryOverride = resolveFormulaLineMatches({
+    lines: [pureLine(0, '顶部没有主片', [
+      { ...evaluateCandidate('A1', 9, 'other'), assetId: 'asset-a1-top' },
+      { ...evaluateCandidate('A2', 5, 'wide'), assetId: 'asset-a2-low' },
+    ])],
+    copyIndex: 1, scriptNumber: '1', platform: null, usage: new Map(),
+    manual: { fixed: new Map(), primary: new Map([['A2', 'asset-a2-low']]) },
+  });
+  assert.deepEqual([lowPrimaryOverride[0]!.code, lowPrimaryOverride[0]!.assetId, lowPrimaryOverride[0]!.source],
+    ['A1', 'asset-a1-top', 'auto'], '顶部编号没有主片时，低分候选的主片不能抢走首名排序结果');
+  const topPrimaryApplied = resolveFormulaLineMatches({
+    lines: [pureLine(0, '首名有主片', [
+      { ...evaluateCandidate('B1', 9, 'other'), assetId: 'asset-b1-fixed' },
+      { ...evaluateCandidate('B1', 9, 'other'), assetId: 'asset-b1-other' },
+      evaluateCandidate('B2', 8, 'wide'),
+    ])],
+    copyIndex: 1, scriptNumber: '2', platform: null, usage: new Map(),
+    manual: { fixed: new Map(), primary: new Map([['B1', 'asset-b1-fixed']]) },
+  });
+  assert.deepEqual([topPrimaryApplied[0]!.code, topPrimaryApplied[0]!.assetId, topPrimaryApplied[0]!.source],
+    ['B1', 'asset-b1-fixed', 'manual'], '排序首名编号命中主片时仍在该编号内锁定主片');
 
   // 九、解析：不得编造编号；结构错误按重试处理。
   const strayCode = createModel(body => candidatesFor(body, [

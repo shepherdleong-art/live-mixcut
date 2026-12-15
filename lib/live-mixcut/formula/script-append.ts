@@ -4,6 +4,11 @@ import { BatchDomainError } from '../errors.ts';
 import { assertFormulaBatch, ensureFormulaCollection, getFormulaCollection } from './collection-store.ts';
 import { normalizeStoredFormulaPreview, type FormulaImportedRow } from './import-store.ts';
 import {
+  collectFormulaUsedScriptNumbers,
+  copyFormulaExternalNarrations,
+  copyFormulaScriptLineMaps,
+} from './script-session-copy.ts';
+import {
   allocateFormulaScriptNumbers,
   formulaScriptDisplayTitle,
   normalizeFormulaManuscriptInput,
@@ -132,64 +137,12 @@ function findAppendRequest(db: Database.Database, collectionId: string, fingerpr
   return { row, meta };
 }
 
-function collectUsedScriptNumbers(db: Database.Database, collectionId: string): string[] {
-  const sessions = db.prepare(`SELECT previewJson FROM live_mixcut_formula_import_sessions
-    WHERE collectionId=? AND kind='scripts'`).all(collectionId) as Array<{ previewJson: string }>;
-  const used: string[] = [];
-  for (const session of sessions) {
-    try {
-      const preview = JSON.parse(session.previewJson) as {
-        rows?: unknown;
-        manuscripts?: unknown;
-      };
-      const add = (value: unknown) => {
-        const number = (value as { scriptNumber?: unknown } | null)?.scriptNumber;
-        if (typeof number === 'string' && number) used.push(number);
-      };
-      if (Array.isArray(preview.rows)) preview.rows.forEach(add);
-      if (Array.isArray(preview.manuscripts)) preview.manuscripts.forEach(add);
-    } catch {
-      continue;
-    }
-  }
-  return used;
-}
-
 function loadCurrentScriptSession(db: Database.Database, collectionId: string, sessionId: string): SessionRow {
   const row = db.prepare(`SELECT id,previewJson,fingerprint,excludedKeysJson,confirmedRevision,state
     FROM live_mixcut_formula_import_sessions
     WHERE id=? AND collectionId=? AND kind='scripts' AND state='confirmed'`).get(sessionId, collectionId) as SessionRow | undefined;
   if (!row) throw new BatchDomainError('conflict', '当前脚本表引用不完整，请刷新后重试');
   return row;
-}
-
-function hasTable(db: Database.Database, name: string): boolean {
-  return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name));
-}
-
-function copyScriptLineMaps(db: Database.Database, collectionId: string, oldSessionId: string, newSessionId: string): void {
-  if (!hasTable(db, 'live_mixcut_formula_script_line_maps')) return;
-  db.prepare(`INSERT INTO live_mixcut_formula_script_line_maps
-    (collectionId,scriptsSessionId,scriptKey,linesJson,updatedAt)
-    SELECT collectionId,?,scriptKey,linesJson,updatedAt FROM live_mixcut_formula_script_line_maps
-    WHERE collectionId=? AND scriptsSessionId=?`)
-    .run(newSessionId, collectionId, oldSessionId);
-}
-
-function copyExternalNarrations(db: Database.Database, collectionId: string, oldSessionId: string, newSessionId: string): void {
-  if (!hasTable(db, 'live_mixcut_formula_external_narrations')) return;
-  const rows = db.prepare(`SELECT scriptKey,revision,baseInputRevision,inputHash,contentJson,createdAt
-    FROM live_mixcut_formula_external_narrations WHERE collectionId=? AND scriptsSessionId=?`)
-    .all(collectionId, oldSessionId) as Array<{
-      scriptKey: string; revision: number; baseInputRevision: number; inputHash: string; contentJson: string; createdAt: string;
-    }>;
-  const insert = db.prepare(`INSERT INTO live_mixcut_formula_external_narrations
-    (id,collectionId,scriptsSessionId,scriptKey,revision,baseInputRevision,inputHash,contentJson,createdAt)
-    VALUES (?,?,?,?,?,?,?,?,?)`);
-  for (const row of rows) {
-    insert.run(randomUUID(), collectionId, newSessionId, row.scriptKey, row.revision,
-      row.baseInputRevision, row.inputHash, row.contentJson, row.createdAt);
-  }
 }
 
 function validSavedSelections(contentJson: string, oldRows: readonly FormulaScriptRow[], excludedKeysJson: string): boolean {
@@ -298,7 +251,7 @@ export function appendFormulaScripts(db: Database.Database, projectId: string, b
       throw new BatchDomainError('conflict', '当前脚本表包含无法识别的行，请刷新后重试');
     }
 
-    const scriptNumbers = allocateFormulaScriptNumbers(collectUsedScriptNumbers(db, collection.id), request.normalized.length);
+    const scriptNumbers = allocateFormulaScriptNumbers(collectFormulaUsedScriptNumbers(db, collection.id), request.normalized.length);
     const appendedManuscripts: FormulaManuscriptInput[] = request.normalized.map((fields, index) => {
       const scriptId = `manuscript:${randomUUID()}`;
       return {
@@ -362,8 +315,8 @@ export function appendFormulaScripts(db: Database.Database, projectId: string, b
       .run(nextSessionId, nextRevision, now, collection.id);
     if (oldSession) {
       const excludedKeysJson = oldSession.excludedKeysJson;
-      copyScriptLineMaps(db, collection.id, oldSession.id, nextSessionId);
-      copyExternalNarrations(db, collection.id, oldSession.id, nextSessionId);
+      copyFormulaScriptLineMaps(db, collection.id, oldSession.id, nextSessionId);
+      copyFormulaExternalNarrations(db, collection.id, oldSession.id, nextSessionId);
       copyCurrentSettings(db, collection.id, oldSession.id, nextSessionId, oldRows, excludedKeysJson, now);
       copyCurrentSelectionRules(db, collection.id, oldSession.id, nextSessionId, now);
     }

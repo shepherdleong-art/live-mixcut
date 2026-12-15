@@ -7,7 +7,7 @@ import { createBatchExternalScript, snapshotScriptIntoBatch } from '../scripts.t
 import { createOutputPlan } from '../plans.ts';
 import { listAssetSources, isFormalSourceKind } from '../media-catalog.ts';
 import { assertFormulaBatch, getFormulaCollection } from './collection-store.ts';
-import { readFormulaInputs, type FormulaImportedRow } from './import-store.ts';
+import { formulaScriptSessionMatchesAny, readFormulaInputs, type FormulaImportedRow } from './import-store.ts';
 import { recoverAutomaticDetails } from './automatic-detail-shots.ts';
 import { readFormulaSettings } from './settings-store.ts';
 import { effectiveFormulaPlatform } from './settings.ts';
@@ -235,13 +235,40 @@ Promise<TextJsonModel | null> {
     refId: requestKey });
 }
 
-export function matchingScripts(_db: Database.Database, _projectId: string, _batchId: string,
+function legacyFrozenAiScripts(db: Database.Database, projectId: string, batchId: string,
+  captured: Pick<FormulaGenerationRequest['input'], 'settings' | 'sessions'>): boolean {
+  const scriptsSessionId = captured.settings.scriptsSessionId;
+  const scriptsSession = (captured.sessions ?? []).find(session =>
+    session.kind === 'scripts' && session.id === scriptsSessionId);
+  if (scriptsSession && /^AI脚本-/.test(scriptsSession.filename)) return true;
+  if (!scriptsSessionId) return false;
+  const hasTable = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='live_mixcut_viral_confirmations'").get();
+  if (!hasTable) return false;
+  const confirmed = db.prepare(`SELECT scriptsSessionId FROM live_mixcut_viral_confirmations
+    WHERE projectId=? AND batchId=?`).all(projectId, batchId) as Array<{ scriptsSessionId: string }>;
+  return formulaScriptSessionMatchesAny(db, projectId, batchId, scriptsSessionId,
+    confirmed.map(row => row.scriptsSessionId));
+}
+
+/** 新字段严格按单稿；只有旧冻结请求缺少布尔字段时才回退到旧 AI 会话识别。 */
+export function formulaFrozenScriptRequiresLineMatching(db: Database.Database, projectId: string, batchId: string,
+  captured: Pick<FormulaGenerationRequest['input'], 'settings' | 'sessions'>,
+  script: { requiresLineMatching?: boolean }): boolean {
+  if (typeof script.requiresLineMatching === 'boolean') return script.requiresLineMatching;
+  return legacyFrozenAiScripts(db, projectId, batchId, captured);
+}
+
+export function matchingScripts(db: Database.Database, projectId: string, batchId: string,
   captured: FormulaGenerationRequest['input'], scripts = captured.scripts) {
   // 按单稿契约分流：只有需要自动配镜的稿子才移除旧编号；旧公式稿原样保留人工顺序。
-  // 不读取整批文件名或批次级标志，混合批次不会把旧稿一起改道。
+  // 新请求不读取整批文件名或批次级标志；旧冻结请求缺字段时才回退旧 AI 会话与确认修订链。
+  let legacyAiScripts: boolean | null = null;
   return scripts.map(rawScript => {
     const script = rawScript as typeof rawScript & { requiresLineMatching?: boolean };
-    return formulaScriptRequiresLineMatching(script) ? { ...script, codes: undefined } : script;
+    const requiresLineMatching = typeof script.requiresLineMatching === 'boolean'
+      ? script.requiresLineMatching
+      : legacyAiScripts ??= legacyFrozenAiScripts(db, projectId, batchId, captured);
+    return requiresLineMatching ? { ...script, codes: undefined } : script;
   });
 }
 
