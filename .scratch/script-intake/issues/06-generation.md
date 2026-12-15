@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: open
+Execution: claimed
 Blocked by: 03
 
 # 06 无编号成稿进入逐句配镜，保留旧稿指定镜头

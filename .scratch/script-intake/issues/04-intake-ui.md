@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: open
+Execution: claimed
 Blocked by: 02, 03
 
 # 04 接入导入预览与手动批量弹窗

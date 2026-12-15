@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: open
+Execution: claimed
 Blocked by: 03
 
 # 05 贯通标题搜索、改稿和重新打开
