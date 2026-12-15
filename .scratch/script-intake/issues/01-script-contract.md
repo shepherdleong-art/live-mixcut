@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: open
+Execution: claimed
 Blocked by: none
 
 # 01 区分成稿与已有编号公式的脚本
