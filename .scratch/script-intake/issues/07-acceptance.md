@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: open
+Execution: claimed
 Blocked by: 04, 05, 06
 
 # 07 验证两条录入路径与旧流程回归
