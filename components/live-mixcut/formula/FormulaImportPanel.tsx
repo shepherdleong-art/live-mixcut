@@ -71,13 +71,11 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
   // 审稿页保持挂载；切回来时重新读取，另一页签刚保存的勾选和修订版本要接上。
   const [reviewNonce, setReviewNonce] = useState(0);
   const [prepareNonce, setPrepareNonce] = useState(0);
+  const [reviewSelectionDirty, setReviewSelectionDirty] = useState(false);
+  const [reviewFocus, setReviewFocus] = useState<{ key: string; nonce: number } | null>(null);
   const openReview = useCallback(() => {
     setReviewNonce(value => value + 1);
     setScriptTab('review');
-  }, []);
-  const openPrepare = useCallback(() => {
-    setPrepareNonce(value => value + 1);
-    setScriptTab('prepare');
   }, []);
   /**
    * 从生成设置跳去处理素材时记住回来要读哪条稿。
@@ -115,6 +113,12 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
     }
     openReview();
   }, [load, openReview]);
+  const openPrepare = useCallback(() => {
+    setPrepareNonce(value => value + 1);
+    setScriptTab('prepare');
+    // 审稿页保存的是服务端草稿修订；切到准备脚本时刷新，才能看到待确认整表。
+    void load().catch(err => setError(err instanceof Error ? err.message : '读取资料失败'));
+  }, [load]);
   const openSettings = useCallback(() => {
     setSettingsNonce(value => value + 1);
     setScriptTab('settings');
@@ -259,6 +263,17 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
     setBusy(true); setError(''); setMessage('');
     try {
       let current = session;
+      if (key && !current) {
+        const manuscript = inputs.scripts?.rows.find(row => 'scriptNumber' in row
+          && (row.key === key || row.scriptId === key) && row.origin === 'manuscript');
+        if (manuscript) {
+          setReviewFocus({ key: manuscript.key, nonce: Date.now() });
+          setScriptSource('import');
+          openReview();
+          setMessage('手写成稿请在「审脚本表」中直接修改独立标题和完整正文。');
+          return;
+        }
+      }
       if (!current) {
         current = await read<FormulaImportSessionView>(await fetch(url, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'revise_scripts', sessionId: inputs.scripts?.sessionId, expectedRevision: inputs.revision }) }));
@@ -266,7 +281,17 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
       }
       if (key) {
         const row = current.preview.scriptInputs?.find(item => item.key === key);
-        if (!row) throw new Error('此旧预览缺少可编辑的原表字段，请重新选择工作簿。');
+        if (!row) {
+          const manuscript = current.preview.manuscripts?.find(item => item.key === key || item.scriptId === key);
+          if (manuscript) {
+            setReviewFocus({ key: manuscript.key, nonce: Date.now() });
+            setScriptSource('import');
+            openReview();
+            setMessage('手写成稿请在「审脚本表」中直接修改独立标题和完整正文。');
+            return;
+          }
+          throw new Error('此旧预览缺少可编辑的原表字段，请重新选择工作簿。');
+        }
         setEditing({ session: current, row });
       } else setMessage('已打开脚本修订，原来确认的资料会保留到此次整表确认。');
     } catch (err) { setError(err instanceof Error ? err.message : '无法打开脚本修改'); }
@@ -298,6 +323,7 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
   const confirmedReview = <FormulaScriptReviewPanel settingsFormId={draftFormId} projectId={projectId} batchId={batchId}
         revisionKey={`${inputs?.revision ?? 0}:${inputs?.scripts?.sessionId ?? ''}:${reviewNonce}`} readOnly={readOnly}
         aiModelId={aiModelId}
+        onSelectionDirtyChange={setReviewSelectionDirty} focusScriptKey={reviewFocus}
         onOpenSettings={openSettings} onPrepareScripts={() => setScriptTab('prepare')}
         onEditFullText={script => {
           const key = inputs?.scripts?.rows.find(row => 'scriptNumber' in row && row.scriptNumber === script.scriptNumber)?.key;
@@ -370,6 +396,11 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
           <span className="hidden text-xs text-ink-secondary sm:block">{hint}</span>
         </button>)}
       </nav>
+      {step === 1 && scriptTab !== 'review' && reviewSelectionDirty && <p role="status"
+        data-testid="review-unsaved-selection-hint"
+        className="rounded-lg border border-warn/30 bg-warn/5 px-3 py-2 text-xs text-warn">
+        审脚本表还有尚未保存的勾选或份数；切换页签不会清空它们，返回「审脚本表」后可继续保存。
+      </p>}
       <div hidden={step !== 1 || scriptTab !== 'prepare'} className={step === 1 && scriptTab === 'prepare' ? 'min-h-0 flex-1 overflow-y-auto px-1 pb-4' : 'hidden'}>
       <div className="mx-auto w-full max-w-[90rem]">
       {scriptsVisited && <ViralScriptPanel navigation={{
