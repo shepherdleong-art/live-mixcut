@@ -222,15 +222,23 @@ Promise<TextJsonModel | null> {
 export function matchingScripts(db: Database.Database, projectId: string, batchId: string,
   captured: FormulaGenerationRequest['input'], scripts = captured.scripts) {
   // 导入脚本表写明的逐句编号就是画面要跟的公式，配镜只在同编号的文件里选；
-  // AI 脚本的编号公式是写稿配镜的产物，交给这次生成重新逐句匹配，不能被旧编号锁死。
-  // AI 脚本的导入会话由审脚本表确认时生成，文件名固定以「AI脚本-」开头。
   const scriptsSessionId = captured.settings.scriptsSessionId;
-  const scriptsSession = captured.sessions?.find(session => session.kind === 'scripts'
-    && session.id === scriptsSessionId);
-  const aiScripts = Boolean(scriptsSession && /^AI脚本-/.test(scriptsSession.filename))
-    || Boolean(scriptsSessionId && db.prepare(`SELECT 1 FROM live_mixcut_viral_confirmations
-      WHERE projectId=? AND batchId=? AND scriptsSessionId=? LIMIT 1`).get(projectId, batchId, scriptsSessionId));
-  return scripts.map(script => aiScripts ? { ...script, codes: undefined } : script);
+  let legacyAiScripts: boolean | null = null;
+  return scripts.map(rawScript => {
+    const script = rawScript as typeof rawScript & { requiresLineMatching?: boolean };
+    let requiresLineMatching = script.requiresLineMatching;
+    if (typeof requiresLineMatching !== 'boolean') {
+      if (legacyAiScripts === null) {
+        const scriptsSession = captured.sessions?.find(session => session.kind === 'scripts'
+          && session.id === scriptsSessionId);
+        legacyAiScripts = Boolean(scriptsSession && /^AI脚本-/.test(scriptsSession.filename))
+          || Boolean(scriptsSessionId && db.prepare(`SELECT 1 FROM live_mixcut_viral_confirmations
+            WHERE projectId=? AND batchId=? AND scriptsSessionId=? LIMIT 1`).get(projectId, batchId, scriptsSessionId));
+      }
+      requiresLineMatching = legacyAiScripts;
+    }
+    return requiresLineMatching ? { ...script, codes: undefined } : script;
+  });
 }
 
 async function runLineMatching(db: Database.Database, projectId: string, batchId: string,
@@ -300,7 +308,9 @@ export async function createFormulaGenerationRequest(db: Database.Database, proj
     for (const script of snapshot.scripts) {
       const copies = snapshot.settings.settings.selections.find(item => item.key === script.key)!.copies;
       const scriptId = createBatchExternalScript(db, batchVersionId, { sourceId: `formula:${snapshot.settings.scriptsSessionId}:${script.key}`,
-        title: `脚本 ${script.scriptNumber}`, bodyText: script.bodyText, sourceVersion: snapshot.settings.scriptsSessionId,
+        title: script.title ?? (script.origin === 'ai_script' || script.origin === 'manuscript'
+          ? script.displayTitle ?? `脚本 ${script.scriptNumber}` : `脚本 ${script.scriptNumber}`),
+        bodyText: script.bodyText, sourceVersion: snapshot.settings.scriptsSessionId,
         targetDurationSec: script.targetDurationSec });
       const scriptSnapshotId = snapshotScriptIntoBatch(db, batchVersionId, { scriptId, copyCount: copies });
       for (let copyIndex = 1; copyIndex <= copies; copyIndex++) {

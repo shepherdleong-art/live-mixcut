@@ -1,0 +1,94 @@
+export type FormulaScriptOrigin = 'formula_table' | 'ai_script' | 'manuscript';
+
+export const FORMULA_SCRIPT_TEXT_MAX = 65_536;
+
+export interface FormulaScriptContractFields {
+  scriptId: string;
+  origin: FormulaScriptOrigin;
+  requiresLineMatching: boolean;
+  title?: string;
+  displayTitle: string;
+}
+
+export interface FormulaManuscriptFields {
+  title: string;
+  bodyText: string;
+}
+
+export function isFormulaScriptOrigin(value: unknown): value is FormulaScriptOrigin {
+  return value === 'formula_table' || value === 'ai_script' || value === 'manuscript';
+}
+
+export function formulaScriptDefaultRequiresLineMatching(origin: FormulaScriptOrigin): boolean {
+  return origin === 'ai_script' || origin === 'manuscript';
+}
+
+export function normalizeFormulaManuscriptText(value: unknown, field: '标题' | '正文'): string {
+  if (typeof value !== 'string') throw new Error(`${field}格式不正确`);
+  const normalized = value.replace(/\r\n?/g, '\n');
+  if (!normalized.trim()) throw new Error(`${field}不能为空`);
+  if (normalized.length > FORMULA_SCRIPT_TEXT_MAX) {
+    throw new Error(`${field}超过 ${FORMULA_SCRIPT_TEXT_MAX.toLocaleString('en-US')} 字，请缩短后保存`);
+  }
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(normalized)) {
+    throw new Error(`${field}里有不能保存的控制字符`);
+  }
+  return normalized;
+}
+
+export function normalizeFormulaManuscriptInput(value: unknown): FormulaManuscriptFields {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('脚本成稿格式不正确');
+  const input = value as Record<string, unknown>;
+  return {
+    title: normalizeFormulaManuscriptText(input.title, '标题'),
+    bodyText: normalizeFormulaManuscriptText(input.bodyText, '正文'),
+  };
+}
+
+export function formulaScriptDisplayTitle(value: { title?: string | null; bodyText: string }): string {
+  if (typeof value.title === 'string' && value.title.trim()) return value.title;
+  const firstLine = value.bodyText.split(/\r\n?|\n/).map(line => line.trim()).find(Boolean);
+  return firstLine ?? '（空文案）';
+}
+
+export function normalizeFormulaScriptRow<T extends { key: string; bodyText: string }>(
+  row: T & Partial<FormulaScriptContractFields>,
+  fallback: { origin?: FormulaScriptOrigin; requiresLineMatching?: boolean } = {},
+): T & FormulaScriptContractFields {
+  const origin = isFormulaScriptOrigin(row.origin) ? row.origin : fallback.origin ?? 'formula_table';
+  const requiresLineMatching = typeof row.requiresLineMatching === 'boolean'
+    ? row.requiresLineMatching
+    : fallback.requiresLineMatching ?? formulaScriptDefaultRequiresLineMatching(origin);
+  const scriptId = typeof row.scriptId === 'string' && row.scriptId ? row.scriptId : row.key;
+  const title = typeof row.title === 'string' && row.title.trim() ? row.title : undefined;
+  const normalized = {
+    ...row,
+    scriptId,
+    origin,
+    requiresLineMatching,
+    displayTitle: formulaScriptDisplayTitle({ title, bodyText: row.bodyText }),
+  } as T & FormulaScriptContractFields;
+  if (title === undefined) delete normalized.title;
+  else normalized.title = title;
+  return normalized;
+}
+
+export function allocateFormulaScriptNumbers(usedNumbers: Iterable<string>, count: number): string[] {
+  if (!Number.isSafeInteger(count) || count < 0) throw new Error('脚本条数须为非负整数');
+  const used = new Set([...usedNumbers].map(value => value.trim()));
+  let next = 1;
+  for (const value of used) {
+    if (!/^[1-9][0-9]*$/.test(value)) continue;
+    const number = Number(value);
+    if (Number.isSafeInteger(number) && number >= next) next = number + 1;
+  }
+  const allocated: string[] = [];
+  while (allocated.length < count) {
+    if (!used.has(String(next))) {
+      allocated.push(String(next));
+      used.add(String(next));
+    }
+    next += 1;
+  }
+  return allocated;
+}

@@ -149,7 +149,7 @@ export function readFormulaScriptReadiness(db: Database.Database, projectId: str
     return {
       key: script.key,
       scriptNumber: script.scriptNumber,
-      platform: script.platform,
+      platform: script.platform ?? '',
       state: gaps.length || scriptReasons.length ? 'blocked' : 'ready',
       gaps,
       scriptReasons,

@@ -733,7 +733,7 @@ export function formulaLineMatchingFingerprint(input: {
 }
 
 export interface FormulaLineMatchingSource {
-  scripts: ReadonlyArray<{ key: string; scriptNumber: string; platform: string; bodyText: string;
+  scripts: ReadonlyArray<{ key: string; scriptNumber: string; platform?: string | null; bodyText: string;
     /** 导入脚本表已写明的逐句编号；AI 脚本不传，由这次生成重新配镜。 */
     codes?: readonly string[] }>;
   settings: { settings: { selections: ReadonlyArray<{ key: string; copies: number }>;

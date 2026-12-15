@@ -1,16 +1,41 @@
 import { FORMULA_WORKBOOK_FIELDS } from './workbook-fields.ts';
 import { parseFormula } from './parse.ts';
+import {
+  formulaScriptDefaultRequiresLineMatching,
+  formulaScriptDisplayTitle,
+  type FormulaManuscriptFields,
+  type FormulaScriptOrigin,
+} from './script-contract.ts';
 import type { FormulaRowSource, FormulaScriptRow } from './workbook.ts';
 
 export type FormulaScriptField = typeof FORMULA_WORKBOOK_FIELDS.scripts[number];
 export type FormulaScriptFields = Record<FormulaScriptField, string>;
 export interface FormulaScriptInput {
   key: string;
+  scriptId?: string;
   source: FormulaRowSource;
   original: FormulaScriptFields;
   values: FormulaScriptFields;
   blocked: string[];
+  origin?: FormulaScriptOrigin;
+  requiresLineMatching?: boolean;
+  title?: string;
   edits: Array<{ at: string; draftRevision: number; changes: Partial<Record<FormulaScriptField, { before: string; after: string; cell: string }>> }>;
+}
+
+export interface FormulaManuscriptInput {
+  key: string;
+  scriptId: string;
+  scriptNumber: string;
+  origin: 'manuscript';
+  requiresLineMatching: true;
+  original: FormulaManuscriptFields;
+  values: FormulaManuscriptFields;
+  edits: Array<{
+    at: string;
+    draftRevision: number;
+    changes: Partial<Record<'title' | 'bodyText', { before: string; after: string }>>;
+  }>;
 }
 
 /** 手工输入只改变有效值；原表值、计算单元格阻断及来源不能由请求覆盖。 */
@@ -47,9 +72,16 @@ export function validateScriptInputs(inputs: FormulaScriptInput[]): {
       const platform = get('平台');
       if (!bodyText || !platform) throw new Error('平台和脚本文案不能为空');
       const formula = get('画面分镜(逻辑镜号组合)');
-      rows.push({ key: input.key, source: input.source, scriptNumber, platform, targetDurationSec, bodyText,
+      const shotCount = Number(get('镜头数'));
+      const origin = input.origin ?? 'formula_table';
+      const requiresLineMatching = input.requiresLineMatching ?? formulaScriptDefaultRequiresLineMatching(origin);
+      const title = typeof input.title === 'string' && input.title.trim() ? input.title : undefined;
+      rows.push({ key: input.key, scriptId: input.scriptId ?? input.key, origin, requiresLineMatching,
+        ...(title !== undefined ? { title } : {}),
+        displayTitle: formulaScriptDisplayTitle({ title, bodyText }),
+        source: input.source, scriptNumber, platform, shotCount, targetDurationSec, bodyText,
         originalFormula: input.original['画面分镜(逻辑镜号组合)'], original: input.original, formula,
-        codes: parseFormula(formula, Number(get('镜头数'))) });
+        codes: parseFormula(formula, shotCount) });
     } catch (error) { issue(input, error instanceof Error ? error.message : '行内容无效'); }
   }
   return { rows: rows.filter(row => {
