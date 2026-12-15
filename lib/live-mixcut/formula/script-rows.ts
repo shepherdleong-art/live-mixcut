@@ -10,6 +10,7 @@ import type { FormulaRowSource, FormulaScriptRow } from './workbook.ts';
 
 export type FormulaScriptField = typeof FORMULA_WORKBOOK_FIELDS.scripts[number];
 export type FormulaScriptFields = Record<FormulaScriptField, string>;
+export type FormulaScriptEditField = FormulaScriptField | 'title';
 export interface FormulaScriptInput {
   key: string;
   scriptId?: string;
@@ -20,7 +21,8 @@ export interface FormulaScriptInput {
   origin?: FormulaScriptOrigin;
   requiresLineMatching?: boolean;
   title?: string;
-  edits: Array<{ at: string; draftRevision: number; changes: Partial<Record<FormulaScriptField, { before: string; after: string; cell: string }>> }>;
+  edits: Array<{ at: string; draftRevision: number;
+    changes: Partial<Record<FormulaScriptEditField, { before: string; after: string; cell: string }>> }>;
 }
 
 export interface FormulaManuscriptInput {

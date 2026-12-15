@@ -14,6 +14,7 @@ import { readFormulaInputEditing } from './input-editing.ts';
 import { formulaMaterialAnalysisGap, type FormulaMaterialAnalysisGap } from './material-analysis.ts';
 import { formulaVoiceoverSpeechGap, type FormulaVoiceSpeechGap } from './speech-cache.ts';
 import { readFormulaScriptScope } from './analysis-scope.ts';
+import { formulaScriptFixedCopiesOne } from './script-contract.ts';
 
 export interface FormulaSavedSettings {
   id: string; revision: number; scriptsSessionId: string; settings: FormulaSettings; totalCopies: number; createdAt: string;
@@ -23,6 +24,8 @@ export interface FormulaSettingsView {
   hasPendingScripts: boolean; editable: boolean; stale: boolean;
   /** 已确认的 AI 脚本：每行固定 1 份，多出的份数已经是独立的脚本行。 */
   viralConfirmed: boolean;
+  /** 只有这些稿固定 1 份；追加到 AI 批次的手写稿不在此列。 */
+  fixedCopiesOneKeys: string[];
   saved: FormulaSavedSettings | null; tracks: BatchBgmTrackView[];
   productionOptions: FormulaProductionOptions;
   /** 缺画面分析或有效片段的素材（按编号）。 */
@@ -56,10 +59,12 @@ export function readFormulaSettings(db: Database.Database, projectId: string, ba
     settings, totalCopies: settings.selections.reduce((total, item) => total + item.copies, 0), createdAt: record.createdAt } : null;
   const editable = readFormulaInputEditing(db, projectId, batchId).editable;
   const scripts = (inputs.scripts?.rows ?? []).filter((row): row is FormulaScriptRow => 'scriptNumber' in row);
+  const fixedCopiesOneKeys = scripts.filter(formulaScriptFixedCopiesOne).map(script => script.key);
   // 待分析数按这次选中的脚本算，和生成前检查一致；还没选脚本时退回全部脚本。
   const scope = readFormulaScriptScope(db, projectId, batchId, scripts);
   return { inputRevision: inputs.revision, scriptsSessionId: inputs.scripts?.sessionId ?? null,
     scripts, editable, viralConfirmed: isViralConfirmedScripts(db, projectId, batchId, inputs.scripts?.sessionId ?? null),
+    fixedCopiesOneKeys,
     hasPendingScripts: inputs.drafts.some(draft => draft.kind === 'scripts' && draft.baseRevision === inputs.revision),
     stale: !!saved && saved.scriptsSessionId !== inputs.scripts?.sessionId,
     saved, tracks: listBatchBgmTracks(db), productionOptions: readFormulaProductionOptions(db),
@@ -92,7 +97,8 @@ export async function saveFormulaSettings(db: Database.Database, projectId: stri
     settings = parseFormulaSettings(incoming, before.scripts.map(script => script.key), before.saved?.settings.production.lutId);
   }
   catch (error) { throw new BatchDomainError('invalid_input', error instanceof Error ? error.message : '生成设置无效'); }
-  if (before.viralConfirmed && settings.selections.some(item => item.copies !== 1)) {
+  const fixedCopiesOne = new Set(before.fixedCopiesOneKeys);
+  if (settings.selections.some(item => fixedCopiesOne.has(item.key) && item.copies !== 1)) {
     throw new BatchDomainError('invalid_input', 'AI 脚本每行固定 1 份：多出的份数已经是独立脚本行，不能再按同号轮换');
   }
   const contentJson = JSON.stringify(settings);

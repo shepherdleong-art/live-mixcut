@@ -46,7 +46,8 @@ export default function FormulaScriptRowEditor({ input, busy, onSave, onClose }:
         {input.edits.map((edit, index) => <div key={`${edit.at}:${index}`} className="border-t border-hairline pt-2">
           <p className="text-xs text-ink-tertiary">第 {index + 1} 次 · {new Date(edit.at).toLocaleString('zh-CN')}</p>
           {Object.entries(edit.changes).map(([field, change]) => <div key={field} className="mt-1 whitespace-pre-wrap break-words">
-            <p className="font-medium text-ink">{labels[field as FormulaScriptField]} · {change.cell}</p>
+            <p className="font-medium text-ink">{field === 'title' ? '独立标题' : labels[field as FormulaScriptField]}
+              {change.cell ? ` · ${change.cell}` : ''}</p>
             <p>修改前：{change.before || '（空）'}</p><p>修改后：{change.after || '（空）'}</p>
           </div>)}
         </div>)}
