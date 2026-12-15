@@ -10,11 +10,13 @@ import { assertFormulaBatch, getFormulaCollection } from './collection-store.ts'
 import { readFormulaInputs, type FormulaImportedRow } from './import-store.ts';
 import { recoverAutomaticDetails } from './automatic-detail-shots.ts';
 import { readFormulaSettings } from './settings-store.ts';
+import { effectiveFormulaPlatform } from './settings.ts';
 import { getFormulaMaterialIndex } from './material-bindings.ts';
 import { readFormulaMaterialNotes } from './material-notes.ts';
 import { formulaMaterialAnalysisGap } from './material-analysis.ts';
 import { formulaVoiceoverSpeechGap } from './speech-cache.ts';
 import { readSavedFormulaScriptLineMap } from './script-rewrite.ts';
+import { formulaScriptRequiresLineMatching } from './script-contract.ts';
 import { readFormulaScriptScope } from './analysis-scope.ts';
 import { resolveFormulaProductionResources } from './production-options.ts';
 import { checkFormulaMusicSelection, selectFormulaMusicPool } from './settings-music.ts';
@@ -31,8 +33,8 @@ import { readFormulaManualSpeech } from './manual-speech.ts';
 import { readFormulaReplacementHints } from './replacement-hints-store.ts';
 import { LEGACY_FORMULA_RULES_VERSION, FORMULA_RULES_VERSION, isFormulaRulesV2,
   type FormulaGenerationRulesVersion } from './rules-version.ts';
-import { formulaScriptMatchLines, planFormulaGenerationLineMatching, resolveFormulaLineMatchingModel,
-  type FormulaLineMatchDocument } from './line-matching.ts';
+import { formulaScriptMatchLines, planFormulaFixedLineMatching, planFormulaGenerationLineMatching,
+  resolveFormulaLineMatchingModel, type FormulaLineMatchDocument } from './line-matching.ts';
 import { ensureFormulaLineMatchTable, insertFormulaLineMatch } from './line-match-store.ts';
 
 export interface FormulaGenerationInput {
@@ -66,6 +68,23 @@ function captureInput(db: Database.Database, projectId: string, batchId: string,
   const view = readFormulaSettings(db, projectId, batchId);
   if (!collection || !view.saved || view.saved.id !== input.settingsId || view.inputRevision !== input.expectedInputRevision
     || view.stale) throw new BatchDomainError('conflict', '脚本、素材或设置已变化，请刷新核对后再生成');
+  const selected = new Set(view.saved.settings.selections.map(item => item.key));
+  const selectedPlatform = view.saved.settings.platform ?? null;
+  const selectedScripts = view.scripts.filter(script => selected.has(script.key));
+  for (const script of selectedScripts) {
+    if (!effectiveFormulaPlatform(script, selectedPlatform)) {
+      throw new BatchDomainError('invalid_input',
+        `脚本 ${script.scriptNumber} 缺少平台，请在生成设置中统一选择平台后再生成`);
+    }
+  }
+  let scripts = selectedScripts.map(script => {
+    if (!formulaScriptRequiresLineMatching(script) && !script.codes.length) {
+      throw new BatchDomainError('invalid_input', `脚本 ${script.scriptNumber} 缺少固定编号公式，不能生成`);
+    }
+    const effective = effectiveFormulaPlatform(script, selectedPlatform)!;
+    const own = effectiveFormulaPlatform(script, null);
+    return own ? script : { ...script, platform: effective };
+  });
   // 新规矩没有「只用原声」：声音只认原声＋配音、统一配音两种（任务 14 去掉旧入口）。
   if (isFormulaRulesV2(rulesVersion) && view.saved.settings.production.audio.mode === 'original') {
     throw new BatchDomainError('invalid_input', '新规矩不再支持「只用原声」，请把声音方式改成「原声＋配音」或「统一配音」后重新生成');
@@ -102,8 +121,7 @@ function captureInput(db: Database.Database, projectId: string, batchId: string,
   const choices = readFormulaSelectionRules(db, projectId, batchId);
   if (choices.stale) throw new BatchDomainError('conflict', '脚本已修订，请重新核对单镜头指定或清除旧指定后再生成');
   if (choices.rotationStale) throw new BatchDomainError('conflict', '候选可用区间已修改，请重新批准轮换候选后再生成');
-  const selected = new Set(view.saved.settings.selections.map(item => item.key));
-  for (const script of view.scripts.filter(row => selected.has(row.key))) {
+  for (const script of scripts) {
     const map = readSavedFormulaScriptLineMap(db, view.saved.scriptsSessionId, script.key);
     if (map?.lines.some(line => line.pendingShot)) {
       throw new BatchDomainError('conflict', `脚本 ${script.scriptNumber} 还有待配镜的句子，请先配镜或调整选择`);
@@ -123,15 +141,13 @@ function captureInput(db: Database.Database, projectId: string, batchId: string,
     }>;
   const batch = db.prepare('SELECT currentVersionId FROM live_mixcut_productions WHERE id=?').get(batchId) as { currentVersionId: string | null };
   const speechService = captureFormulaSpeechService();
-  let scripts = view.scripts.filter(script => selected.has(script.key));
   const materialSnapshot = captureFormulaGenerationMaterialSnapshot(db, projectId, batchId, speechService, frozenAt);
   if (isFormulaRulesV2(rulesVersion)) {
     if (view.viralConfirmed) {
       scripts = recoverAutomaticDetails(db, projectId, batchId, view.saved.scriptsSessionId,
         scripts, materialSnapshot, choices.saved?.rules);
     }
-    const boundaryGap = formulaGenerationBoundaryGapFor(materialSnapshot,
-      view.viralConfirmed ? scripts.flatMap(script => script.codes) : scope.codes ?? undefined);
+    const boundaryGap = formulaGenerationBoundaryGapFor(materialSnapshot, scope.codes ?? undefined);
     if (boundaryGap.missingSources) {
       const codes = boundaryGap.missingCodes.slice(0, 6).join('、')
         + (boundaryGap.missingCodes.length > 6 ? ' 等' : '');
@@ -219,32 +235,22 @@ Promise<TextJsonModel | null> {
     refId: requestKey });
 }
 
-export function matchingScripts(db: Database.Database, projectId: string, batchId: string,
+export function matchingScripts(_db: Database.Database, _projectId: string, _batchId: string,
   captured: FormulaGenerationRequest['input'], scripts = captured.scripts) {
-  // 导入脚本表写明的逐句编号就是画面要跟的公式，配镜只在同编号的文件里选；
-  const scriptsSessionId = captured.settings.scriptsSessionId;
-  let legacyAiScripts: boolean | null = null;
+  // 按单稿契约分流：只有需要自动配镜的稿子才移除旧编号；旧公式稿原样保留人工顺序。
+  // 不读取整批文件名或批次级标志，混合批次不会把旧稿一起改道。
   return scripts.map(rawScript => {
     const script = rawScript as typeof rawScript & { requiresLineMatching?: boolean };
-    let requiresLineMatching = script.requiresLineMatching;
-    if (typeof requiresLineMatching !== 'boolean') {
-      if (legacyAiScripts === null) {
-        const scriptsSession = captured.sessions?.find(session => session.kind === 'scripts'
-          && session.id === scriptsSessionId);
-        legacyAiScripts = Boolean(scriptsSession && /^AI脚本-/.test(scriptsSession.filename))
-          || Boolean(scriptsSessionId && db.prepare(`SELECT 1 FROM live_mixcut_viral_confirmations
-            WHERE projectId=? AND batchId=? AND scriptsSessionId=? LIMIT 1`).get(projectId, batchId, scriptsSessionId));
-      }
-      requiresLineMatching = legacyAiScripts;
-    }
-    return requiresLineMatching ? { ...script, codes: undefined } : script;
+    return formulaScriptRequiresLineMatching(script) ? { ...script, codes: undefined } : script;
   });
 }
 
 async function runLineMatching(db: Database.Database, projectId: string, batchId: string,
-  captured: ReturnType<typeof captureInput>, input: FormulaGenerationInput): Promise<FormulaLineMatchDocument[]> {
+  captured: ReturnType<typeof captureInput>, input: FormulaGenerationInput,
+  scripts = matchingScripts(db, projectId, batchId, captured).filter(script => script.codes === undefined)):
+  Promise<FormulaLineMatchDocument[]> {
   return planFormulaGenerationLineMatching(db, projectId, {
-    scripts: matchingScripts(db, projectId, batchId, captured),
+    scripts,
     settings: captured.settings, selectionRules: captured.selectionRules,
     materialSnapshot: captured.materialSnapshot,
   }, {
@@ -284,9 +290,19 @@ export async function createFormulaGenerationRequest(db: Database.Database, proj
   const checkedMusic = await checkFormulaMusicSelection(db, captured.settings.settings.bgm, input.signal);
   const snapshot = { ...captured, musicPool: checkedMusic };
   input.signal?.throwIfAborted();
+  const preparedScripts = isFormulaRulesV2(rulesVersion)
+    ? matchingScripts(db, projectId, batchId, captured) : [];
+  const autoScriptKeys = new Set(preparedScripts.filter(script => script.codes === undefined).map(script => script.key));
   // 逐句配镜发生在写库之前：先有每句的画面依据，才谈得上编号公式和排时间。
   const lineMatches = isFormulaRulesV2(rulesVersion) && !captured.backgroundMatching
-    ? await runLineMatching(db, projectId, batchId, captured, input) : [];
+    ? await runLineMatching(db, projectId, batchId, captured, input,
+      preparedScripts.filter(script => script.codes === undefined)) : [];
+  // 旧编号公式稿不重新配镜；按冻结事实确定性地核验固定顺序，模拟失败不影响它们。
+  const fixedMatches = isFormulaRulesV2(rulesVersion)
+    ? planFormulaFixedLineMatching({ ...captured,
+      scripts: preparedScripts.filter(script => script.codes !== undefined) }) : [];
+  const matchesByOutput = new Map([...fixedMatches, ...lineMatches]
+    .map(document => [`${document.scriptKey}\0${document.copyIndex}`, document] as const));
   input.signal?.throwIfAborted();
   return db.transaction(() => {
     // 并发点击可能已在文件核验期间提交；先恢复它，再检查草稿是否可写。
@@ -304,7 +320,6 @@ export async function createFormulaGenerationRequest(db: Database.Database, proj
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, projectId, batchId, snapshot.collectionId, batchVersionId, input.settingsId,
       snapshot.inputRevision, input.requestKey, randomBytes(32).toString('hex'), JSON.stringify(snapshot), now, rulesVersion);
     let seq = 0;
-    let documentCursor = 0;
     for (const script of snapshot.scripts) {
       const copies = snapshot.settings.settings.selections.find(item => item.key === script.key)!.copies;
       const scriptId = createBatchExternalScript(db, batchVersionId, { sourceId: `formula:${snapshot.settings.scriptsSessionId}:${script.key}`,
@@ -315,10 +330,13 @@ export async function createFormulaGenerationRequest(db: Database.Database, proj
       const scriptSnapshotId = snapshotScriptIntoBatch(db, batchVersionId, { scriptId, copyCount: copies });
       for (let copyIndex = 1; copyIndex <= copies; copyIndex++) {
         // 新规矩的编号公式来自逐句匹配：有缺口的句子保留槽位，`logicalCode` 用空串表示未定，
-        // 绝不再按「本批用得最少 / 相邻编号 / 任意全景」补一个无关镜头。
-        const document = lineMatches[documentCursor++];
-        const codes = document?.lines.map(line => line.code ?? '') ??
-          (captured.backgroundMatching ? formulaScriptMatchLines(script.bodyText).map(() => '') : script.codes);
+        // 绝不再按「本批用得最少 / 相邻编号 / 任意全景」补一个无关镜头；旧稿始终用原编号顺序。
+        const document = matchesByOutput.get(`${script.key}\0${copyIndex}`);
+        const requiresLineMatching = autoScriptKeys.has(script.key);
+        const codes = document?.lines.map(line => line.code ?? '')
+          ?? (requiresLineMatching
+            ? (captured.backgroundMatching ? formulaScriptMatchLines(script.bodyText).map(() => '') : [])
+            : script.codes);
         const slots = codes.map((logicalCode, clipId) => ({ slotId: randomUUID(), clipId, logicalCode }));
         const identity = { generationRequestId: id, scriptKey: script.key, scriptNumber: script.scriptNumber, copyIndex, slots };
         const planId = createOutputPlan(db, batchVersionId, { scriptSnapshotId, seq: ++seq, planJson: { planningMode: 'formula', ...identity } });

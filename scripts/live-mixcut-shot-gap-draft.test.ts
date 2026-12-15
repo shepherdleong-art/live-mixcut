@@ -80,7 +80,8 @@ try {
     }
     await seedFormulaMaterialAnalysis({ db }, 'p', batchId);
     const imported = await createFormulaImportSession(db, 'p', batchId, { kind: 'scripts', filename: 'AI脚本-验收.xlsx',
-      bytes: Buffer.from(await book.xlsx.writeBuffer()), expectedRevision: 4 });
+      bytes: Buffer.from(await book.xlsx.writeBuffer()), expectedRevision: 4,
+      scriptMetadata: { origin: 'ai_script', requiresLineMatching: true } });
     confirmFormulaImportSession(db, 'p', batchId, imported.id, { expectedRevision: 4, excludedKeys: [] });
     const production = defaultFormulaProductionSettings();
     production.audio = { mode: 'narration', tts: { providerId: 'vapi-qwen3-tts', voice: 'Cherry', speed: 1 } };

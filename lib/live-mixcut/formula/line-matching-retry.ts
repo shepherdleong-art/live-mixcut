@@ -18,6 +18,7 @@ import { insertFormulaLineMatch, readFormulaLineMatch, formulaLineMatchUsage, re
 import { planFormulaGenerationLineMatching, resolveFormulaLineMatchingModel,
   type FormulaLineMatchDocument } from './line-matching.ts';
 import { formulaGenerationMaterialSnapshot } from './generation-materials.ts';
+import { formulaScriptRequiresLineMatching } from './script-contract.ts';
 
 export interface FormulaLineMatchingRetryInput {
   requestKey: string;
@@ -95,6 +96,9 @@ export async function retryFormulaLineMatching(db: Database.Database, projectId:
   if (!snapshot) throw new BatchDomainError('conflict', '这次生成缺少冻结的素材事实，不能重试匹配');
   const script = request.input.scripts.find(item => item.key === output.scriptKey);
   if (!script) throw new BatchDomainError('conflict', '这条成片缺少冻结的脚本');
+  if (!formulaScriptRequiresLineMatching(script)) {
+    throw new BatchDomainError('invalid_input', '这条旧公式稿保留指定编号顺序，不支持按句重试配镜');
+  }
   const model = input.model !== undefined ? input.model
     : await resolveFormulaLineMatchingModel({ sessions: request.input.sessions ?? [],
       materialNotes: request.input.materialNotes, refId: request.id });

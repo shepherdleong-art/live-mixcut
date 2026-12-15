@@ -13,7 +13,9 @@ import { formulaExternalNarrationCoverage, readFormulaExternalNarrations } from 
 import { formulaMaterialGapLabel, readFormulaMaterialReadiness, type FormulaMaterialReadinessBinding, type FormulaMaterialGapKind } from './material-readiness.ts';
 import { readFormulaScriptReview, saveFormulaScriptSelection, type FormulaScriptReviewView } from './script-review.ts';
 import { readSavedFormulaScriptLineMap } from './script-rewrite.ts';
-import { FORMULA_MAX_OUTPUTS } from './settings.ts';
+import { FORMULA_MAX_OUTPUTS, effectiveFormulaPlatform } from './settings.ts';
+import { formulaScriptRequiresLineMatching } from './script-contract.ts';
+import { isViralPlatformUsable } from '../viral/platforms.ts';
 
 export type FormulaScriptReadinessState = 'ready' | 'blocked';
 
@@ -60,12 +62,17 @@ export interface FormulaScriptReadinessView {
 }
 
 function globalIssues(db: Database.Database, projectId: string, batchId: string,
-  view: FormulaScriptReviewView, selectedKeys: readonly string[], voiceSelected?: boolean): string[] {
+  view: FormulaScriptReviewView, selectedKeys: readonly string[],
+  selectedScripts: readonly FormulaScriptReviewView['scripts'][number][], chosenPlatform: string | null,
+  voiceSelected?: boolean): string[] {
   const issues: string[] = [];
   if (!view.editable) issues.push('当前批次已锁定；要调整输入请走「修改输入」');
   if (!view.scriptsSessionId) issues.push('还没有确认的脚本表');
   if (view.hasPendingScripts) issues.push('还有待确认的脚本预览，请先确认整表');
   if (view.stale) issues.push('脚本修订已变化，请重新核对选择');
+  if (selectedScripts.length && selectedScripts.some(script => !effectiveFormulaPlatform(script, chosenPlatform))) {
+    issues.push('所选脚本缺少平台，请在生成设置中统一选择平台后再生成');
+  }
   // 配音设置缺失属于全局问题，单独提示；供应商临时失效由提交时的正式校验再拦。
   // 界面已经选了音色但还没保存时，按界面上的当前选择判断，不能因为「已存设置」里
   // 还没有音色就把「生成」挡住（生成会先保存本次输入再制作）。
@@ -89,14 +96,17 @@ function globalIssues(db: Database.Database, projectId: string, batchId: string,
  * 不能只看上一次保存的结果。
  */
 export function readFormulaScriptReadiness(db: Database.Database, projectId: string, batchId: string,
-  selection?: readonly string[], options: { voiceSelected?: boolean } = {}): FormulaScriptReadinessView {
+  selection?: readonly string[], options: { voiceSelected?: boolean; platformSelected?: string | null } = {}): FormulaScriptReadinessView {
   const review = readFormulaScriptReview(db, projectId, batchId);
   const settings = readFormulaSettings(db, projectId, batchId);
   const chosen = new Set(selection ?? review.selection.items.map(item => item.key));
   const copiesByKey = new Map(review.selection.items.map(item => [item.key, item.copies]));
   const mode = settings.saved?.settings.production.audio.mode ?? 'mixed';
   const selectedScripts = review.scripts.filter(script => chosen.has(script.key));
-  const codes = [...new Set(selectedScripts.flatMap(script => script.codes))];
+  const chosenPlatform = options.platformSelected !== undefined
+    ? options.platformSelected : settings.saved?.settings.platform ?? null;
+  const fixedScripts = selectedScripts.filter(script => !formulaScriptRequiresLineMatching(script));
+  const codes = [...new Set(fixedScripts.flatMap(script => script.codes))];
   const readiness = readFormulaMaterialReadiness(db, projectId, batchId, codes);
   const missingSpeech = new Map(Object.entries(mode === 'mixed'
     ? formulaVoiceoverSpeechGap(db, projectId, batchId, codes).reasonsByBindingId : {}));
@@ -114,18 +124,33 @@ export function readFormulaScriptReadiness(db: Database.Database, projectId: str
   const scripts: FormulaScriptReadiness[] = selectedScripts.map(script => {
     const gaps: FormulaScriptGap[] = [];
     const scriptReasons: string[] = [];
-    if (!script.codes.length) scriptReasons.push('这条脚本还没有配镜');
+    const requiresLineMatching = formulaScriptRequiresLineMatching(script);
+    const platform = effectiveFormulaPlatform(script, chosenPlatform);
+    if (!platform) scriptReasons.push('缺少平台，请在生成设置中统一选择平台');
+    if (!requiresLineMatching && !script.codes.length) scriptReasons.push('缺少固定编号公式，不能自动配镜');
     // 改稿后还有待配镜的句子：这条稿在配好前不能开工，其他已就绪稿不受影响。
     const lineMap = review.scriptsSessionId
       ? readSavedFormulaScriptLineMap(db,
         review.draft?.sessionId ?? review.scriptsSessionId, script.key) : null;
     const pending = lineMap?.lines.filter(line => line.pendingShot) ?? [];
     if (pending.length) {
-      scriptReasons.push(`${pending.length} 句还没有配镜：${pending.map(line => line.text).join('；')}`);
+      scriptReasons.push(`${pending.length} 句待配镜：${pending.map(line => line.text).join('；')}`);
     }
-    for (const code of [...new Set(script.codes)]) {
+    for (const code of requiresLineMatching ? [] : [...new Set(script.codes)]) {
       const candidates = byCode.get(code) ?? [];
-      const available = candidates.filter(binding => binding.available && !binding.disabled);
+      let available = candidates.filter(binding => binding.available && !binding.disabled);
+      if (available.length && platform) {
+        const onPlatform = available.filter(binding => isViralPlatformUsable(binding.platforms, platform));
+        if (!onPlatform.length) {
+          for (const binding of available) missingBindings.add(binding.bindingId);
+          gaps.push({ code, kind: 'unavailable', label: '平台不符',
+            reasons: [`这个编号的素材平台标注不允许用在这个平台（${platform}）`],
+            assetIds: [...new Set(available.map(binding => binding.assetId))],
+            sourceNames: [...new Set(available.map(binding => binding.sourceName))] });
+          continue;
+        }
+        available = onPlatform;
+      }
       const reported = available.length
         ? available.filter(binding => binding.kind !== 'ready' || missingSpeech.has(binding.bindingId))
         : candidates;
@@ -149,7 +174,7 @@ export function readFormulaScriptReadiness(db: Database.Database, projectId: str
     return {
       key: script.key,
       scriptNumber: script.scriptNumber,
-      platform: script.platform ?? '',
+      platform: platform ?? '',
       state: gaps.length || scriptReasons.length ? 'blocked' : 'ready',
       gaps,
       scriptReasons,
@@ -175,7 +200,7 @@ export function readFormulaScriptReadiness(db: Database.Database, projectId: str
     missingSources,
     affectedScripts,
     globalIssues: globalIssues(db, projectId, batchId, review,
-      selectedScripts.map(script => script.key), options.voiceSelected),
+      selectedScripts.map(script => script.key), selectedScripts, chosenPlatform, options.voiceSelected),
   };
 }
 

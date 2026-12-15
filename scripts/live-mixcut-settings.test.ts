@@ -129,6 +129,27 @@ try {
   const legacy = await saveFormulaSettings(db, 'p', batch, { expectedInputRevision: 2, expectedSettingsRevision: timed.saved!.revision,
     scriptsSessionId: revised.id, settings: legacySettings });
   assert.deepEqual(legacy.saved!.settings.timing, timing, '旧客户端不传时长字段时保留已保存选择');
+  const platformSaved = await saveFormulaSettings(db, 'p', batch, {
+    expectedInputRevision: 2, expectedSettingsRevision: legacy.saved!.revision, scriptsSessionId: revised.id,
+    settings: { ...legacy.saved!.settings, platform: '小红书' },
+  });
+  assert.equal(platformSaved.saved!.settings.platform, '小红书', '统一平台随生成设置持久化');
+  await assert.rejects(() => saveFormulaSettings(db, 'p', batch, {
+    expectedInputRevision: 2, expectedSettingsRevision: platformSaved.saved!.revision, scriptsSessionId: revised.id,
+    settings: { ...platformSaved.saved!.settings, platform: '未知平台' },
+  }), /有效的平台/);
+  const withoutPlatformField = { ...platformSaved.saved!.settings };
+  delete withoutPlatformField.platform;
+  const platformPreserved = await saveFormulaSettings(db, 'p', batch, {
+    expectedInputRevision: 2, expectedSettingsRevision: platformSaved.saved!.revision,
+    scriptsSessionId: revised.id, settings: withoutPlatformField,
+  });
+  assert.equal(platformPreserved.saved!.settings.platform, '小红书', '旧客户端不传平台字段时保留已保存选择');
+  const platformCleared = await saveFormulaSettings(db, 'p', batch, {
+    expectedInputRevision: 2, expectedSettingsRevision: platformPreserved.saved!.revision,
+    scriptsSessionId: revised.id, settings: { ...withoutPlatformField, platform: null },
+  });
+  assert.equal(platformCleared.saved!.settings.platform, undefined, '明确清空平台选择后不保留旧值');
   createBatchProductionVersion(db, batch, { copyCount: 3 });
   updateBatchProductionStatus(db, 'p', batch, 'running');
   assert.equal(readFormulaSettings(db, 'p', batch).editable, false);
