@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: open
+Execution: claimed
 Blocked by: 01
 
 # 03 实现整批追加、重试与旧稿状态保留

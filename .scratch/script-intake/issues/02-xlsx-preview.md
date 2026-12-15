@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: open
+Execution: claimed
 Blocked by: 01
 
 # 02 识别两列并提供无副作用的 XLSX 预览
