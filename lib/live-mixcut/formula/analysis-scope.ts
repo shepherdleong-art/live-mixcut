@@ -8,7 +8,11 @@
 import type Database from 'better-sqlite3';
 import { getFormulaCollection } from './collection-store.ts';
 import { readFormulaInputs } from './import-store.ts';
+import { readFormulaMaterialView } from './material-view.ts';
 import type { FormulaScriptRow } from './workbook.ts';
+import { formulaScriptRequiresLineMatching } from './script-contract.ts';
+import { effectiveFormulaPlatform } from './settings.ts';
+import { isViralPlatformUsable, type ViralPlatform } from '../viral/platforms.ts';
 
 export interface FormulaAnalysisScope {
   /** null 表示不按编号收窄；分析入口固定为整批可用素材。 */
@@ -17,19 +21,34 @@ export interface FormulaAnalysisScope {
   basis: 'selected-scripts' | 'all-scripts' | 'all-materials';
 }
 
-/** 已保存的生成设置里选中的脚本键；还没保存过设置时为 null（界面上还没选脚本）。 */
-function selectedScriptKeys(db: Database.Database, collectionId: string): string[] | null {
+/** 已保存的生成设置里选中的脚本键与统一平台；还没保存过设置时为 null（界面上还没选脚本）。 */
+function selectedScriptSettings(db: Database.Database, collectionId: string): { keys: string[]; platform: string | null } | null {
   const row = db.prepare('SELECT contentJson FROM live_mixcut_formula_settings WHERE collectionId=? ORDER BY revision DESC LIMIT 1')
     .get(collectionId) as { contentJson: string } | undefined;
   if (!row) return null;
   try {
-    const content = JSON.parse(row.contentJson) as { selections?: unknown };
+    const content = JSON.parse(row.contentJson) as { selections?: unknown; platform?: unknown };
     if (!Array.isArray(content.selections)) return null;
-    return content.selections.flatMap(item => {
+    const keys = content.selections.flatMap(item => {
       const key = (item as { key?: unknown } | null)?.key;
       return typeof key === 'string' ? [key] : [];
     });
+    return { keys, platform: typeof content.platform === 'string' ? content.platform : null };
   } catch { return null; }
+}
+
+function platformCandidateCodes(db: Database.Database, projectId: string, batchId: string,
+  platforms: readonly ViralPlatform[]): string[] {
+  if (!platforms.length) return [];
+  const codes = new Set<string>();
+  for (const item of readFormulaMaterialView(db, projectId, batchId).items) {
+    if (!item.available || item.disabled) continue;
+    for (const source of item.sources) {
+      if (!source.logicalCode || !source.available || source.excluded) continue;
+      if (platforms.some(platform => isViralPlatformUsable(source.platforms, platform))) codes.add(source.logicalCode);
+    }
+  }
+  return [...codes];
 }
 
 /**
@@ -54,9 +73,20 @@ export function readFormulaScriptScope(db: Database.Database, projectId: string,
   const collection = getFormulaCollection(db, projectId, batchId);
   const rows = scripts ?? (readFormulaInputs(db, projectId, batchId).scripts?.rows ?? [])
     .filter((row): row is FormulaScriptRow => 'scriptNumber' in row);
-  const selected = new Set(collection ? selectedScriptKeys(db, collection.id) ?? [] : []);
-  const codes = new Set(rows.filter(row => selected.has(row.key)).flatMap(row => row.codes));
-  if (codes.size) return { codes: [...codes], basis: 'selected-scripts' };
-  const all = new Set(rows.flatMap(row => row.codes));
-  return all.size ? { codes: [...all], basis: 'all-scripts' } : { codes: null, basis: 'all-materials' };
+  const selectedSettings = collection ? selectedScriptSettings(db, collection.id) : null;
+  const selected = new Set(selectedSettings?.keys ?? []);
+  const selectedRows = selected.size ? rows.filter(row => selected.has(row.key)) : rows;
+  const autoRows = selectedRows.filter(row => formulaScriptRequiresLineMatching(row));
+  const codes = new Set(selectedRows.filter(row => !formulaScriptRequiresLineMatching(row)).flatMap(row => row.codes));
+  if (autoRows.length) {
+    const platforms = [...new Set(autoRows.flatMap(row => {
+      const platform = effectiveFormulaPlatform(row, selectedSettings?.platform ?? null);
+      return platform ? [platform] : [];
+    }))];
+    // 自动配镜只看这个平台真正可用的候选池；缺平台时不猜，保持整批范围等界面选择。
+    if (platforms.length !== autoRows.length) return { codes: null, basis: 'all-materials' };
+    for (const code of platformCandidateCodes(db, projectId, batchId, platforms)) codes.add(code);
+  }
+  if (codes.size || autoRows.length) return { codes: [...codes], basis: selected.size ? 'selected-scripts' : 'all-scripts' };
+  return { codes: null, basis: 'all-materials' };
 }

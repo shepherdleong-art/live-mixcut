@@ -16,6 +16,7 @@ import { repairFormulaScheduleExecutionChecks } from './schedule-output.ts';
 import { isFormulaRulesV2 } from './rules-version.ts';
 import { queueFormulaV2Plan } from './pipeline-v2.ts';
 import { readFormulaLineMatch } from './line-match-store.ts';
+import { formulaScriptRequiresLineMatching } from './script-contract.ts';
 
 export interface FormulaStage { id: string; requestId: string; planId: string; kind: 'select'; revision: number }
 const continuationFailures = new WeakMap<Database.Database, Set<string>>();
@@ -85,8 +86,13 @@ export function queueFormulaSelection(db: Database.Database, projectId: string, 
       WHERE batchId=? AND workType='formula_stage' AND status IN ('queued','running','failed') AND targetId IN (
         SELECT s.id FROM live_mixcut_formula_execution_stages s JOIN live_mixcut_formula_generation_requests r ON r.id=s.requestId
         WHERE r.batchId=? AND r.batchVersionId<>?)`).run(new Date().toISOString(), batchId, batchId, request.batchVersionId);
-    const outputs = request.outputs.filter(output => (!onlyPlans || onlyPlans.has(output.planId)) &&
-      (!request.input.backgroundMatching || output.copyIndex === 1 || readFormulaLineMatch(db, output.planId)));
+    const outputs = request.outputs.filter(output => {
+      if (onlyPlans && !onlyPlans.has(output.planId)) return false;
+      if (!request.input.backgroundMatching) return true;
+      const script = request.input.scripts.find(item => item.key === output.scriptKey);
+      const needsMatching = !script || formulaScriptRequiresLineMatching(script);
+      return !needsMatching || output.copyIndex === 1 || Boolean(readFormulaLineMatch(db, output.planId));
+    });
     return outputs.map(output => {
       let stage = db.prepare("SELECT * FROM live_mixcut_formula_stages WHERE planId=? AND kind='select' ORDER BY revision DESC LIMIT 1").get(output.planId) as FormulaStage | undefined;
       if (!stage) {

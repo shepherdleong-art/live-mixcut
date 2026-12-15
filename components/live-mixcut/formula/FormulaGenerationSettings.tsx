@@ -4,7 +4,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormulaSettingsView } from '@/lib/live-mixcut/formula/settings-store';
 import type { FormulaScriptReadinessView } from '@/lib/live-mixcut/formula/script-readiness';
 import type { ViralDraftSelection } from '../viral/ViralDraftReview';
-import { FORMULA_DEFAULT_BGM, FORMULA_MAX_OUTPUTS, type FormulaBgmMode, type FormulaSettings } from '@/lib/live-mixcut/formula/settings';
+import { FORMULA_DEFAULT_BGM, FORMULA_MAX_OUTPUTS, formulaScriptOwnPlatform,
+  type FormulaBgmMode, type FormulaSettings } from '@/lib/live-mixcut/formula/settings';
+import { VIRAL_PLATFORMS, type ViralPlatform } from '@/lib/live-mixcut/viral/platforms';
 import { defaultFormulaProductionSettings, formulaProductionSettingsError } from '@/lib/live-mixcut/formula/production-settings';
 import FormulaProductionSettingsPanel from './FormulaProductionSettingsPanel';
 import FormulaExternalNarrationPanel from './FormulaExternalNarrationPanel';
@@ -49,6 +51,7 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
   const [view, setView] = useState<FormulaSettingsView | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [copies, setCopies] = useState<Record<string, string>>({});
+  const [platform, setPlatform] = useState<ViralPlatform | ''>('');
   const [music, setMusic] = useState<FormulaSettings['bgm']>({ ...FORMULA_DEFAULT_BGM });
   const [musicCategory, setMusicCategory] = useState('__all__');
   const [musicQuery, setMusicQuery] = useState('');
@@ -85,6 +88,7 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
     // 只有 AI 确认稿每行固定 1 份；追加到同一批次的手写稿保留自己的份数。
     const fixed = new Set(next.fixedCopiesOneKeys);
     setCopies(Object.fromEntries(next.scripts.map(row => [row.key, fixed.has(row.key) ? '1' : String(counts.get(row.key) ?? 1)])));
+    setPlatform(next.saved && !next.stale ? next.saved.settings.platform ?? '' : '');
     setMusic(next.saved?.settings.bgm ?? { ...FORMULA_DEFAULT_BGM });
     // 包装与封面是一体的：封面跟随包装模板，不再单独保存封面预设。
     const savedProduction = next.saved?.settings.production;
@@ -140,14 +144,15 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
     const timer = window.setTimeout(() => {
       const query = [...selected].map(key => `key=${encodeURIComponent(key)}`).join('&');
       const voiceQuery = voiceChosen ? '&voice=1' : '';
-      void fetch(`${readinessUrl}${query ? `&${query}` : ''}${voiceQuery}`, { cache: 'no-store', signal: controller.signal })
+      const platformQuery = `&platform=${encodeURIComponent(platform)}`;
+      void fetch(`${readinessUrl}${query ? `&${query}` : ''}${voiceQuery}${platformQuery}`, { cache: 'no-store', signal: controller.signal })
         .then(responseBody<FormulaScriptReadinessView>)
         .then(next => { if (!controller.signal.aborted) { setReadiness(next); setReadinessError(''); } })
         .catch(err => { if (!controller.signal.aborted) setReadinessError(err instanceof Error ? err.message : '读取脚本可生成状态失败'); });
     }, 120);
     return () => { window.clearTimeout(timer); controller.abort(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 勾选内容由 selectedKeyList 代表，避免每次渲染重取
-  }, [readinessUrl, selectedKeyList, inputRevision, voiceChosen, hasViralDraft]);
+  }, [readinessUrl, selectedKeyList, inputRevision, voiceChosen, hasViralDraft, platform]);
 
   async function onlyReady() {
     if (!view || !view.scriptsSessionId || busy) return;
@@ -167,7 +172,8 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
       setMessage(result.message);
       const query = result.kept.map(key => `key=${encodeURIComponent(key)}`).join('&');
       setReadiness(await responseBody<FormulaScriptReadinessView>(await fetch(
-        `${readinessUrl}${query ? `&${query}` : ''}${voiceChosen ? '&voice=1' : ''}`, { cache: 'no-store' })));
+        `${readinessUrl}${query ? `&${query}` : ''}${voiceChosen ? '&voice=1' : ''}&platform=${encodeURIComponent(platform)}`,
+        { cache: 'no-store' })));
     } catch (err) { setError(err instanceof Error ? err.message : '没有可一键保留的脚本'); }
     finally { setBusy(false); }
   }
@@ -186,7 +192,8 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
     }));
     return responseBody<FormulaSettingsView>(await fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ expectedInputRevision: base.inputRevision, expectedSettingsRevision: base.saved?.revision ?? 0,
-        scriptsSessionId: base.scriptsSessionId, settings: { selections: chosen, bgm: music, production: effectiveProduction, timing: defaultFormulaTimingSettings() } }) }));
+        scriptsSessionId: base.scriptsSessionId, settings: { selections: chosen, platform: platform || null,
+          bgm: music, production: effectiveProduction, timing: defaultFormulaTimingSettings() } }) }));
   }
   async function save() {
     if (!view || !view.scriptsSessionId || busy || submitting.current) return;
@@ -303,8 +310,13 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
   const musicError = music.mode === 'auto' && !tracks.length ? '曲库为空，请先导入音乐或改为不加音乐。'
     : music.mode === 'manual' && !music.trackIds.length ? '请至少选择一首音乐，或改为不加音乐。'
       : music.mode === 'manual' && missingTracks ? '有已选音乐不在当前曲库，请重新选择或改为不加音乐。' : '';
-  const invalidSettings = (!viralDraft && !view?.scriptsSessionId) || !selectedCount || invalidCopies || total > FORMULA_MAX_OUTPUTS || !!musicError || !!productionError || !!externalNarrationError;
-  const selectedCodes = new Set(viralDraft ? [] : (view?.scripts ?? []).filter(row => selected.has(row.key)).flatMap(row => row.codes));
+  const selectedScripts = viralDraft ? [] : (view?.scripts ?? []).filter(row => selected.has(row.key));
+  const missingPlatform = !viralDraft && selectedScripts.some(row => !formulaScriptOwnPlatform(row.platform));
+  const platformError = missingPlatform && !platform
+    ? '所选脚本缺少平台，请在生成设置中统一选择平台后再生成。' : '';
+  const invalidSettings = (!viralDraft && !view?.scriptsSessionId) || !selectedCount || invalidCopies || total > FORMULA_MAX_OUTPUTS
+    || !!musicError || !!productionError || !!externalNarrationError || !!platformError;
+  const selectedCodes = new Set(selectedScripts.flatMap(row => row.codes));
   const analysisMissing = summarizeMissingByCode(view?.materialAnalysis, selectedCodes, '缺少画面分析或有效片段');
   const analysisBlocked = analysisMissing.sources > 0;
   // 口播区间：声音方式为「原声＋配音」时缺了就拦；统一配音只把口播当画面用，不拦。
@@ -317,7 +329,8 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
   const globalBlocked = Boolean(readiness?.globalIssues.length);
   const canOnlyReady = Boolean(readiness) && readyCount > 0 && blockedCount > 0 && !globalBlocked;
   // 就绪结果还没回来时不能放行「生成」：generate() 会静默返回，点了像没反应。
-  const generateBlocked = viralDraft ? !viralDraft.ready : !readiness || analysisBlocked || speechBlocked || globalBlocked || !allSelectedReady;
+  const generateBlocked = viralDraft ? !viralDraft.ready
+    : !readiness || analysisBlocked || speechBlocked || globalBlocked || !allSelectedReady || !!platformError;
 
   return <section className="card space-y-4 p-4" aria-label="生成设置">
     <div><h2 className="text-base font-semibold text-ink">选择脚本与生成设置</h2>
@@ -346,7 +359,7 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
             <thead><tr className="border-b border-hairline text-ink-secondary"><th className="p-2">序号</th><th className="p-2">平台</th><th className="p-2">份数</th><th className="p-2">操作</th></tr></thead>
             <tbody>{view.scripts.filter(row => selected.has(row.key)).map(row => <tr key={row.key} className="border-b border-hairline align-top text-ink">
               <td className="p-2">{row.scriptNumber}</td>
-              <td className="p-2">{row.platform}</td>
+              <td className="p-2">{formulaScriptOwnPlatform(row.platform) ?? (platform ? `${platform}（统一）` : '待选择')}</td>
               <td className="p-2"><input type="number" min={1} max={FORMULA_MAX_OUTPUTS} step={1} aria-label={`脚本 ${row.scriptNumber} 份数`} value={fixedCopiesOne.has(row.key) ? '1' : copies[row.key] ?? '1'} disabled={locked || fixedCopiesOne.has(row.key)}
                 onChange={event => { setCopies(previous => ({ ...previous, [row.key]: event.target.value })); setDirty(true); setMessage(''); }} className="w-20 rounded-lg border border-hairline bg-surface p-2 text-ink disabled:opacity-40" /></td>
               <td className="p-2"><button type="button" className="btn-secondary whitespace-nowrap" disabled={locked} onClick={() => onEdit(row.key)}>修改脚本 {row.scriptNumber}</button></td>
@@ -357,6 +370,20 @@ export default function FormulaGenerationSettings({ aiModelId, projectId, batchI
           </div>
         </details>}
       </>}
+      {!viralDraft && !pendingScripts && hasScripts && (missingPlatform || platform) && <section aria-label="统一平台设置"
+        className="space-y-2 rounded-lg border border-hairline p-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <label htmlFor={`formula-platform-${batchId}`} className="text-sm font-medium text-ink">统一平台</label>
+          <select id={`formula-platform-${batchId}`} data-testid="settings-platform-select" aria-label="统一平台"
+            className="input-field max-w-56" value={platform} disabled={locked}
+            onChange={event => { setPlatform(event.target.value as ViralPlatform | ''); setDirty(true); setMessage(''); }}>
+            <option value="">请选择平台</option>
+            {VIRAL_PLATFORMS.map(item => <option key={item} value={item}>{item}</option>)}
+          </select>
+        </div>
+        <p className="text-xs text-ink-secondary">缺少平台的新稿统一使用这个平台；已有有效平台的旧稿保持原平台，不会被覆盖。</p>
+        {platformError && <p role="alert" className="text-sm text-fail">{platformError}</p>}
+      </section>}
       <FormulaProductionSettingsPanel value={effectiveProduction} options={view.productionOptions} disabled={locked || !hasScripts} groupId={batchId}
         forceNarration={useExternalNarration}
         onChange={next => { setProduction(next); setDirty(true); setMessage(''); }} />

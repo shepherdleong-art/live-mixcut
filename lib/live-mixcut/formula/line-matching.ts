@@ -19,13 +19,14 @@ import { createHash } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { BatchDomainError } from '../errors.ts';
 import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
-import { isViralPlatformUsable, normalizeViralPlatforms, type ViralPlatform } from '../viral/platforms.ts';
+import { isViralPlatformUsable, type ViralPlatform } from '../viral/platforms.ts';
 import { filenameShotScale, parseMaterialFilename } from './parse.ts';
 import { frozenBoundaryIsGenerationReady } from './generation-boundaries.ts';
 import type { FormulaGenerationMaterialSnapshot } from './generation-materials.ts';
 import type { FormulaSavedSelectionRules } from './selection-rules.ts';
 import { findCachedFormulaLineMatch } from './line-match-store.ts';
 import { formulaLineMissingText } from './shot-gaps.ts';
+import { effectiveFormulaPlatform } from './settings.ts';
 
 export const FORMULA_LINE_MATCHING_VERSION = 'formula-line-matching/1' as const;
 export const FORMULA_LINE_MATCH_PROMPT_VERSION = 'formula-line-matching/1' as const;
@@ -214,14 +215,14 @@ export function formulaLineNeedsAction(text: string, hint?: string | null): bool
  * 核验时仍逐份文件进行，避免拿同素材另一份来源的有效区间替它过关。
  */
 export function buildFormulaLineMatchMaterials(snapshot: FormulaGenerationMaterialSnapshot,
-  platform: ViralPlatform | null): FormulaLineMatchMaterial[] {
+  platform: ViralPlatform | null, options: { includePlatformMismatch?: boolean } = {}): FormulaLineMatchMaterial[] {
   const materials: FormulaLineMatchMaterial[] = [];
   const seen = new Set<string>();
   const speechCaches = new Map(snapshot.sourceSpeech.map(cache => [cache.id, cache]));
   for (const item of snapshot.view.items) {
     for (const source of item.sources) {
       if (!source.logicalCode) continue;
-      if (platform && !isViralPlatformUsable(source.platforms, platform)) continue;
+      if (platform && !options.includePlatformMismatch && !isViralPlatformUsable(source.platforms, platform)) continue;
       const key = `${source.bindingId}:${source.logicalCode}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -423,9 +424,11 @@ export function evaluateFormulaLines(lines: readonly FormulaLineSourceLine[], ju
       const score = wanted.find(candidate => candidate.code === lineCode)?.score ?? 8;
       for (const material of byCode.get(lineCode) ?? []) push(material, score);
     }
-    const filtered = input.lineCodes?.has(line.lineIndex)
-      ? entries.filter(entry => entry.code === input.lineCodes!.get(line.lineIndex))
-      : entries;
+    const filtered = fixed
+      ? entries
+      : input.lineCodes?.has(line.lineIndex)
+        ? entries.filter(entry => entry.code === input.lineCodes!.get(line.lineIndex))
+        : entries;
     const deduped = [...new Map(filtered.map(entry => [entry.assetId, entry] as const)).values()]
       .sort((left, right) => right.score - left.score || left.assetId.localeCompare(right.assetId));
     return { line, need, needsAction, candidates: deduped };
@@ -474,7 +477,9 @@ export function resolveFormulaLineMatches(input: {
       || left.assetId.localeCompare(right.assetId));
     const fixed = input.manual.fixed.get(line.line.lineIndex) ?? null;
     const topCode = ordered[0]?.code ?? null;
-    const primaryAsset = topCode ? input.manual.primary.get(topCode) ?? null : null;
+    const primaryCode = topCode ?? input.manual.lineCodes?.get(line.line.lineIndex) ?? null;
+    const primaryAsset = (primaryCode ? input.manual.primary.get(primaryCode) : null)
+      ?? line.candidates.map(candidate => input.manual.primary.get(candidate.code)).find(Boolean) ?? null;
     let chosen: FormulaLineMatchCandidate | null = null;
     let manualFailure: string | null = null;
     if (fixed) {
@@ -600,6 +605,7 @@ export function formulaLineMatchingPrompt(input: FormulaLineMatchPromptInput): {
   // 停用处和预览副本不给模型看；它们只留在核验结果里说明为什么被拦下。
   for (const material of input.materials) {
     if (material.disabled || material.excluded || !material.available) continue;
+    if (input.platform && !isViralPlatformUsable(material.platforms, input.platform)) continue;
     perCode.set(material.code, [...(perCode.get(material.code) ?? []), material]);
   }
   const materials = [...perCode.entries()].sort(([left], [right]) => natural(left, right)).map(([code, list]) => {
@@ -734,9 +740,10 @@ export function formulaLineMatchingFingerprint(input: {
 
 export interface FormulaLineMatchingSource {
   scripts: ReadonlyArray<{ key: string; scriptNumber: string; platform?: string | null; bodyText: string;
+    requiresLineMatching?: boolean;
     /** 导入脚本表已写明的逐句编号；AI 脚本不传，由这次生成重新配镜。 */
     codes?: readonly string[] }>;
-  settings: { settings: { selections: ReadonlyArray<{ key: string; copies: number }>;
+  settings: { settings: { selections: ReadonlyArray<{ key: string; copies: number }>; platform?: string | null;
     production: { audio: { mode: string } } } };
   selectionRules?: FormulaSavedSelectionRules | null;
   materialSnapshot: FormulaGenerationMaterialSnapshot;
@@ -802,10 +809,15 @@ export function formulaLineManualChoices(scriptKey: string, lineCount: number,
   for (const choice of rules.rules.overrides ?? []) {
     if (choice.scriptKey !== scriptKey || choice.slotIndex >= lineCount) continue;
     const material = byAsset.get(choice.assetId);
-    if (material) fixed.set(choice.slotIndex, { assetId: material.assetId, code: material.code });
+    // 指定原片后来被标废片、换平台或移出本批时，仍然锁在这份原片上并呈现缺口，
+    // 不能因为资料里找不到它就悄悄改用同号或别的候选。
+    fixed.set(choice.slotIndex, {
+      assetId: choice.assetId,
+      code: material?.code ?? choice.sourceLogicalCode ?? choice.logicalCode,
+    });
   }
   for (const choice of rules.rules.primary ?? []) {
-    if (byAsset.has(choice.assetId)) primary.set(choice.logicalCode, choice.assetId);
+    primary.set(choice.logicalCode, choice.assetId);
   }
   return { fixed, primary, lineCodes };
 }
@@ -892,6 +904,7 @@ export async function planFormulaGenerationLineMatching(db: Database.Database, p
   const createdAt = new Date().toISOString();
   for (const script of source.scripts) {
     options.signal?.throwIfAborted();
+    if (script.requiresLineMatching === false) continue;
     if (options.only && options.only.scriptKey !== script.key) continue;
     const copies = source.settings.settings.selections.find(item => item.key === script.key)?.copies ?? 0;
     if (copies < 1) continue;
@@ -899,8 +912,11 @@ export async function planFormulaGenerationLineMatching(db: Database.Database, p
     if (copyIndexes && !copyIndexes.length) continue;
     const lines = formulaScriptMatchLines(script.bodyText);
     if (!lines.length) throw new BatchDomainError('invalid_input', `脚本 ${script.scriptNumber} 没有文案，无法逐句配镜`);
-    const platform = normalizeViralPlatforms(script.platform)[0] ?? null;
-    const materials = buildFormulaLineMatchMaterials(source.materialSnapshot, platform);
+    const platform = effectiveFormulaPlatform(script, source.settings.settings.platform);
+    if (!platform) {
+      throw new BatchDomainError('invalid_input', `脚本 ${script.scriptNumber} 缺少平台，请在生成设置中统一选择平台后再配镜`);
+    }
+    const materials = buildFormulaLineMatchMaterials(source.materialSnapshot, platform, { includePlatformMismatch: true });
     const manual = formulaLineManualChoices(script.key, lines.length, source.selectionRules, materials, script.codes);
     const judged = await judgeScript({ database: db, projectId, script, lines, materials, manual,
       platform, voiceMode, model: options.model, signal: options.signal });
@@ -924,6 +940,72 @@ export async function planFormulaGenerationLineMatching(db: Database.Database, p
           source: 'auto', reason: judged.failureReason ?? '匹配未完成，可重试匹配', missing: null,
           need: { subject: null, detail: null, action: null }, candidates: [],
         }),
+      });
+    }
+  }
+  return documents;
+}
+
+/**
+ * 旧编号公式稿的确定性配镜：不调模型，不改编号，不重排人工公式。
+ *
+ * 每个固定编号占一个槽位；逐份在冻结素材事实里核验平台、废片、有效片段、
+ * 口播原声保护和动作时段。人工指定的原片始终锁住，失效就留下缺口。
+ */
+export function planFormulaFixedLineMatching(source: FormulaLineMatchingSource,
+  options: { usage?: Map<string, number> } = {}): FormulaLineMatchDocument[] {
+  const voiceMode = voiceModeOf(source.settings.settings.production.audio.mode);
+  const sharedUsage = options.usage ?? new Map<string, number>();
+  const documents: FormulaLineMatchDocument[] = [];
+  const createdAt = new Date().toISOString();
+  for (const script of source.scripts) {
+    const codes = script.codes ? [...script.codes] : [];
+    if (!codes.length) {
+      throw new BatchDomainError('invalid_input', `脚本 ${script.scriptNumber} 缺少固定编号公式，不能生成`);
+    }
+    const copies = source.settings.settings.selections.find(item => item.key === script.key)?.copies ?? 0;
+    if (copies < 1) continue;
+    const platform = effectiveFormulaPlatform(script, source.settings.settings.platform);
+    if (!platform) {
+      throw new BatchDomainError('invalid_input', `脚本 ${script.scriptNumber} 缺少平台，请在生成设置中统一选择平台后再生成`);
+    }
+    const bodyLines = formulaScriptMatchLines(script.bodyText);
+    const lines: FormulaLineSourceLine[] = codes.map((_code, index) => ({
+      lineIndex: index,
+      text: bodyLines[index]?.text ?? '',
+      paragraph: bodyLines[index]?.paragraph ?? 'selling_point',
+    }));
+    const materials = buildFormulaLineMatchMaterials(source.materialSnapshot, platform, { includePlatformMismatch: true });
+    const manual = formulaLineManualChoices(script.key, lines.length, source.selectionRules, materials, codes);
+    const fixedAssets = [...manual.fixed.entries()].map(([lineIndex, choice]) => ({ lineIndex, code: choice.code }));
+    const primaryAssets = [...manual.primary.entries()].map(([code, assetId]) => ({ code, assetId }));
+    const lineCodes = [...(manual.lineCodes ?? new Map<number, string>()).entries()]
+      .map(([lineIndex, code]) => ({ lineIndex, code }))
+      .sort((left, right) => left.lineIndex - right.lineIndex);
+    const fingerprint = formulaLineMatchingFingerprint({
+      script: { scriptNumber: script.scriptNumber, platform, voiceMode, lines },
+      materials, fixedAssets, primaryAssets, lineCodes, model: null,
+    });
+    const judgment: FormulaLineJudgmentLine[] = lines.map(line => ({
+      lineIndex: line.lineIndex, text: line.text, paragraph: line.paragraph,
+      need: { subject: null, detail: null, action: null },
+      candidates: [{ code: codes[line.lineIndex]!, score: 8, subject: null, detail: null, action: null, moment: null }],
+    }));
+    const evaluated = evaluateFormulaLines(lines, judgment, materials, {
+      platform, voiceMode, fixed: manual.fixed, lineCodes: manual.lineCodes,
+    });
+    for (let copyIndex = 1; copyIndex <= copies; copyIndex += 1) {
+      const matches = resolveFormulaLineMatches({
+        lines: evaluated, copyIndex, scriptNumber: script.scriptNumber,
+        platform, usage: sharedUsage, manual,
+      }).map((match, index) => match.status === 'no_candidate' && match.source === 'auto' && !match.candidates.length
+        ? { ...match, reason: `指定编号 ${codes[index]} 没有可用的合格素材` }
+        : match);
+      documents.push({
+        structureVersion: FORMULA_LINE_MATCHING_VERSION, promptVersion: FORMULA_LINE_MATCH_PROMPT_VERSION,
+        scriptKey: script.key, scriptNumber: script.scriptNumber, copyIndex,
+        inputFingerprint: fingerprint, modelIdentity: null, status: 'complete', reused: false,
+        lines: matches, revision: 1, createdAt,
       });
     }
   }

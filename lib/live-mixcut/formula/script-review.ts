@@ -165,6 +165,7 @@ export async function saveFormulaScriptSelection(db: Database.Database, projectI
     scriptsSessionId: input.scriptsSessionId,
     settings: {
       selections,
+      ...(settings?.platform ? { platform: settings.platform } : {}),
       bgm,
       production: { ...(settings?.production ?? defaultFormulaProductionSettings()), audio: { ...audio, tts } },
       timing: settings?.timing,

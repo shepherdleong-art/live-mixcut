@@ -16,6 +16,8 @@ import type { FormulaSelection, FormulaSelectionLineGap, FormulaSelectionSlot } 
 import { formulaGenerationMaterialSnapshot } from './generation-materials.ts';
 import { readFormulaLineMatch, ensureFormulaLineMatchTable } from './line-match-store.ts';
 import { formulaScriptMatchLines, type FormulaLineMatchDocument } from './line-matching.ts';
+import { effectiveFormulaPlatform } from './settings.ts';
+import { isViralPlatformUsable } from '../viral/platforms.ts';
 
 /** 已核验文件的查询入口；批量里每条成片共用同一个缓存，同一文件只核验一次。 */
 export type FormulaCandidateVerifier = (assetId: string, contentFingerprint: string,
@@ -59,6 +61,7 @@ export async function selectFormulaOutputV2(db: Database.Database, projectId: st
   signal.throwIfAborted();
   const script = request.input.scripts.find(item => item.key === output.scriptKey);
   if (!script) throw new BatchDomainError('conflict', '选片缺少这条脚本的冻结文案');
+  const platform = effectiveFormulaPlatform(script, request.input.settings.settings.platform);
   ensureFormulaLineMatchTable(db);
   const document = options.document ?? readFormulaLineMatch(db, output.planId)?.document;
   if (!document) {
@@ -100,6 +103,11 @@ export async function selectFormulaOutputV2(db: Database.Database, projectId: st
     if (!item || !fingerprint) {
       const reason = '匹配选中的素材不在这份冻结资料里';
       recordGap(reason, 'line_gap');
+      continue;
+    }
+    if (platform && !item.sources.some(source => source.logicalCode === line.code
+      && isViralPlatformUsable(source.platforms, platform))) {
+      recordGap(`这句选中的素材平台标注不允许用在这个平台（${platform}）`, 'unusable');
       continue;
     }
     if (!verified.has(line.assetId)) {

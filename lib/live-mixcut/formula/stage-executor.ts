@@ -1,6 +1,7 @@
 import type { BatchTaskExecutor } from '../executors.ts';
 import { BatchDomainError } from '../errors.ts';
 import { matchingScripts, readFormulaGenerationRequest, type FormulaGenerationRequest } from './generation.ts';
+import { formulaScriptRequiresLineMatching } from './script-contract.ts';
 import { queueFormulaSelection, type FormulaStage } from './selection-store.ts';
 import { planFormulaGenerationLineMatching, resolveFormulaLineMatchingModel } from './line-matching.ts';
 import { formulaLineMatchUsage, insertFormulaLineMatch, readFormulaLineMatch } from './line-match-store.ts';
@@ -437,8 +438,10 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
       // 同稿第一份的持久任务负责配镜。其余份次等这一次判断提交后再排选片。
       const batchId = claim.task.batchId;
       const projectId = claim.task.projectId;
-      const shouldMatch = request.input.backgroundMatching && !readFormulaLineMatch(db, output.planId);
       const matchScript = request.input.scripts.find(script => script.key === output.scriptKey);
+      const shouldMatch = request.input.backgroundMatching
+        && Boolean(matchScript && formulaScriptRequiresLineMatching(matchScript))
+        && !readFormulaLineMatch(db, output.planId);
       const snapshot = formulaGenerationMaterialSnapshot(request);
       if (shouldMatch && (!matchScript || !snapshot)) throw new BatchDomainError('conflict', '首次配镜缺少冻结的文案或素材依据');
       if (shouldMatch) reportProgress({ phase: 'formula_line_matching', description: '正在逐句匹配画面', percent: null });

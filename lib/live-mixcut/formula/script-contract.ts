@@ -23,6 +23,14 @@ export function formulaScriptDefaultRequiresLineMatching(origin: FormulaScriptOr
   return origin === 'ai_script' || origin === 'manuscript';
 }
 
+/** 新稿与 AI 稿逐句配镜；旧编号公式稿保留人工顺序。缺字段的历史稿按来源默认值读取。 */
+export function formulaScriptRequiresLineMatching(
+  value: { requiresLineMatching?: boolean; origin?: FormulaScriptOrigin },
+): boolean {
+  if (typeof value.requiresLineMatching === 'boolean') return value.requiresLineMatching;
+  return formulaScriptDefaultRequiresLineMatching(value.origin ?? 'formula_table');
+}
+
 /** AI 确认稿每行固定 1 份；手写稿和旧公式稿不受此限制。 */
 export function formulaScriptFixedCopiesOne(script: { origin?: FormulaScriptOrigin | null }): boolean {
   return script.origin === 'ai_script';

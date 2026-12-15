@@ -100,10 +100,13 @@ async function createBatch(name: string, scripts: Array<{ number: string; platfo
   copies: number, options: { source?: 'viral' | 'imported' } = {}) {
   const batchId = createBatchProduction(db, 'p', name, undefined, { planningMode: 'formula' });
   const book = workbookOf(scripts);
-  // AI 脚本的确认会话以「AI脚本-」开头：这次生成要重新逐句配镜，不被写稿时的旧编号锁死。
+  // 逐稿契约显式区分：自动配镜稿重新逐句配镜；导入公式稿保留原有编号顺序。
   const filename = options.source === 'imported' ? '脚本.xlsx' : 'AI脚本-test.xlsx';
   const imported = await createFormulaImportSession(db, 'p', batchId, { kind: 'scripts', filename,
-    bytes: Buffer.from(await book.xlsx.writeBuffer()), expectedRevision: 0 });
+    bytes: Buffer.from(await book.xlsx.writeBuffer()), expectedRevision: 0,
+    scriptMetadata: options.source === 'imported'
+      ? { origin: 'formula_table', requiresLineMatching: false }
+      : { origin: 'manuscript', requiresLineMatching: true } });
   confirmFormulaImportSession(db, 'p', batchId, imported.id, { expectedRevision: 0, excludedKeys: [] });
   const saved = await saveFormulaSettings(db, 'p', batchId, {
     expectedInputRevision: 1, expectedSettingsRevision: 0, scriptsSessionId: imported.id,

@@ -5,6 +5,7 @@ import { listBatchBgmTracks, type BatchBgmTrackView } from '../bgm.ts';
 import { assertFormulaBatch, getFormulaCollection } from './collection-store.ts';
 import { readFormulaInputs, formulaScriptSessionMatchesAny } from './import-store.ts';
 import type { FormulaScriptRow } from './workbook.ts';
+import { isViralPlatform } from '../viral/platforms.ts';
 import { parseFormulaSettings, type FormulaSettings } from './settings.ts';
 import { checkFormulaMusicSelection, selectFormulaMusicPool } from './settings-music.ts';
 import { parseFormulaProductionSettings, type FormulaProductionOptions } from './production-settings.ts';
@@ -54,7 +55,11 @@ export function readFormulaSettings(db: Database.Database, projectId: string, ba
       id: string; revision: number; scriptsSessionId: string; contentJson: string; createdAt: string;
     } | undefined;
   const stored = record ? JSON.parse(record.contentJson) as FormulaSettings : null;
-  const settings = stored ? { ...stored, production: parseFormulaProductionSettings(stored.production), timing: parseFormulaTimingSettings(stored.timing) } : null;
+  const settings = stored ? {
+    ...stored,
+    production: parseFormulaProductionSettings(stored.production), timing: parseFormulaTimingSettings(stored.timing),
+  } : null;
+  if (settings && !isViralPlatform(settings.platform)) delete settings.platform;
   const saved = record && settings ? { id: record.id, revision: record.revision, scriptsSessionId: record.scriptsSessionId,
     settings, totalCopies: settings.selections.reduce((total, item) => total + item.copies, 0), createdAt: record.createdAt } : null;
   const editable = readFormulaInputEditing(db, projectId, batchId).editable;
@@ -92,7 +97,8 @@ export async function saveFormulaSettings(db: Database.Database, projectId: stri
   try {
     // 旧客户端只修改脚本/音乐时，保留已经保存的声音、包装与时长设置。
     const incoming = input.settings && typeof input.settings === 'object' && !Array.isArray(input.settings)
-      ? { ...input.settings, production: 'production' in input.settings ? input.settings.production : before.saved?.settings.production,
+      ? { ...input.settings, platform: 'platform' in input.settings ? input.settings.platform : before.saved?.settings.platform,
+        production: 'production' in input.settings ? input.settings.production : before.saved?.settings.production,
         timing: 'timing' in input.settings ? input.settings.timing : before.saved?.settings.timing } : input.settings;
     settings = parseFormulaSettings(incoming, before.scripts.map(script => script.key), before.saved?.settings.production.lutId);
   }

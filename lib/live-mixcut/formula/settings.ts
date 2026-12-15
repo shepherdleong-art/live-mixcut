@@ -1,20 +1,38 @@
 /** 浏览器与服务端共用的生成设置；保存设置不会启动制作。 */
 import { parseFormulaProductionSettings, type FormulaProductionSettings } from './production-settings.ts';
 import { parseFormulaTimingSettings, type FormulaTimingSettings } from './timing-settings.ts';
+import {
+  isViralPlatform, normalizeViralPlatforms, type ViralPlatform,
+} from '../viral/platforms.ts';
 export const FORMULA_MAX_OUTPUTS = 1_000;
 export type FormulaBgmMode = 'none' | 'auto' | 'manual';
 export interface FormulaSettings {
   selections: Array<{ key: string; copies: number }>;
+  /** 缺少平台的新稿统一使用的平台；已有有效平台的旧稿保持自己的平台。 */
+  platform?: ViralPlatform;
   bgm: { mode: FormulaBgmMode; trackIds: string[] };
   production: FormulaProductionSettings;
   timing?: FormulaTimingSettings;
 }
 export const FORMULA_DEFAULT_BGM: FormulaSettings['bgm'] = { mode: 'none', trackIds: [] };
 
+/** 一条脚本在导入资料里写明的有效平台；缺失或不可识别时返回 null，绝不猜平台。 */
+export function formulaScriptOwnPlatform(platform: string | null | undefined): ViralPlatform | null {
+  return normalizeViralPlatforms(platform)[0] ?? null;
+}
+
+/** 有效平台：优先沿用脚本自己的平台，其次才用生成设置里统一选择的平台。 */
+export function effectiveFormulaPlatform(
+  script: { platform?: string | null },
+  selected?: string | null,
+): ViralPlatform | null {
+  return formulaScriptOwnPlatform(script.platform) ?? (isViralPlatform(selected) ? selected : null);
+}
+
 export function parseFormulaSettings(value: unknown, scriptKeys: readonly string[], previousLutId?: string | null): FormulaSettings {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('生成设置格式不正确');
   const settings = value as Record<string, unknown>;
-  if (Object.keys(settings).some(key => !['selections', 'bgm', 'production', 'timing'].includes(key))) throw new Error('包含不支持的生成设置');
+  if (Object.keys(settings).some(key => !['selections', 'platform', 'bgm', 'production', 'timing'].includes(key))) throw new Error('包含不支持的生成设置');
   if (!Array.isArray(settings.selections) || !settings.selections.length) throw new Error('请至少选择一条脚本');
   if (settings.selections.length > FORMULA_MAX_OUTPUTS) throw new Error('每批最多制作 1,000 条成片，请拆批');
   const keys = new Set(scriptKeys);
@@ -36,7 +54,13 @@ export function parseFormulaSettings(value: unknown, scriptKeys: readonly string
   const trackIds = [...new Set(music.trackIds as string[])].sort();
   if (music.mode !== 'manual' && trackIds.length) throw new Error('仅手动选音乐时可以指定曲目');
   if (music.mode === 'manual' && !trackIds.length) throw new Error('请至少选择一首音乐，或改为不加音乐');
+  const rawPlatform = settings.platform;
+  if (rawPlatform !== undefined && rawPlatform !== null && rawPlatform !== '' && !isViralPlatform(rawPlatform)) {
+    throw new Error('请选择有效的平台');
+  }
+  const platform = rawPlatform === undefined || rawPlatform === null || rawPlatform === '' ? undefined : rawPlatform;
   return { selections: scriptKeys.filter(key => counts.has(key)).map(key => ({ key, copies: counts.get(key)! })),
+    ...(platform ? { platform } : {}),
     bgm: { mode: music.mode as FormulaBgmMode, trackIds }, production: parseFormulaProductionSettings(settings.production, previousLutId),
     timing: parseFormulaTimingSettings(settings.timing) };
 }

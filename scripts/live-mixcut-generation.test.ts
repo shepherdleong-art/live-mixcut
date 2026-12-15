@@ -65,10 +65,11 @@ try {
   try { assert.deepEqual(readFormulaGenerationRequest(reopened, 'p', batch, first.id), first, '新数据库连接可恢复完整请求'); }
   finally { reopened.close(); }
 
-  async function prepare(name: string) {
+  async function prepare(name: string, scriptMetadata?: { origin: 'formula_table' | 'ai_script' | 'manuscript'; requiresLineMatching: boolean }) {
     const batchId = createBatchProduction(db, 'p', name, undefined, { planningMode: 'formula' });
     const draft = await createFormulaImportSession(db, 'p', batchId, { kind: 'scripts', filename: '两条.xlsx',
-      bytes: Buffer.from(await workbook.xlsx.writeBuffer()), expectedRevision: 0 });
+      bytes: Buffer.from(await workbook.xlsx.writeBuffer()), expectedRevision: 0,
+      ...(scriptMetadata ? { scriptMetadata } : {}) });
     confirmFormulaImportSession(db, 'p', batchId, draft.id, { expectedRevision: 0, excludedKeys: [] });
     const configured = await saveFormulaSettings(db, 'p', batchId, { ...settingsInput, scriptsSessionId: draft.id });
     return { batchId, settingsId: configured.saved!.id, scriptsSessionId: draft.id, expectedInputRevision: 1, requestKey: 'generate' };
@@ -172,7 +173,7 @@ try {
   // 新规矩：编号公式来自逐句配镜。模型给的候选决定 code；没有合格候选的句子留缺口，
   // 不再按导入的公式或相邻编号补一个无关镜头。
   async function prepareMatchedBatch(name: string, code: string) {
-    const prepared = await prepare(name);
+    const prepared = await prepare(name, { origin: 'manuscript', requiresLineMatching: true });
     const source = path.join(root, `matched-${code}.mp4`);
     await runFfmpeg(['-f', 'lavfi', '-i', 'color=yellow:s=64x64:r=25:d=4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', source]);
     const assetId = await registerManagedCopy(db, 'p', { sourcePath: source });
