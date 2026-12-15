@@ -182,6 +182,10 @@ try {
     await page.unroute(settingsUrl, delayProxyRead);
   }
   await expect(proxyDialog).toContainText('本批次已跳过批量代理');
+  // 默认选中的 HEVC 在代理生成前已经预加载失败。保留同一条选中素材直到生成完成。
+  const inline = page.getByTestId('material-preview');
+  await expect(inline).toHaveAttribute('aria-label', /^播放素材 M71_/);
+  await expect.poll(() => inline.evaluate(video => Boolean(video.error))).toBe(true);
   await proxyDialog.getByTestId('preview-proxy-enable').click();
   await expect.poll(async () => (await api(`${base}/preview-proxies?${q}`, undefined, 'GET')).mode)
     .toBe('enabled');
@@ -220,12 +224,34 @@ try {
   await page.screenshot({ path: path.join(evidence, '02-proxies-ready.png'), fullPage: true });
   await proxyDialog.getByRole('button', { name: '关闭预览代理窗口' }).click();
 
+  // 不切换素材就能恢复首帧，且不会自行播放。点一次卡片后播放时间应推进。
+  await expect.poll(() => inline.evaluate(video =>
+    !video.error && video.readyState >= 1 && video.paused)).toBe(true);
+  const firstCard = page.getByRole('button', { name: /^查看素材 M71_/ });
+  const priorityResponse = page.waitForResponse(response =>
+    response.url() === settingsUrl && response.request().method() === 'PATCH');
+  await firstCard.click();
+  await expect.poll(() => inline.evaluate(video => video.currentTime)).toBeGreaterThan(0);
+  assert.equal((await priorityResponse).status(), 204, '点选无需返回整批代理状态');
+
+  // 视频和单条状态查询同时失败时，再点同一条必须能直接重试。
+  const portraitCard = page.getByRole('button', { name: /^查看素材 M73_/ });
+  const portraitUrl = origin + '/api/live-mixcut/assets/' + portrait.assetId + '/preview?' + q;
+  const portraitState = settingsUrl + '&assetId=' + portrait.assetId;
+  await page.route(portraitUrl, route => route.fulfill({ status: 503 }), { times: 1 });
+  await page.route(portraitState, route => route.fulfill({ status: 503 }), { times: 1 });
+  const [check] = await Promise.all([page.waitForResponse(portraitState), portraitCard.click()]);
+  assert.equal(check.status(), 503);
+  await expect.poll(() => inline.evaluate(video => Boolean(video.error))).toBe(true);
+  await portraitCard.click();
+  await expect.poll(() => inline.evaluate(video => video.currentTime)).toBeGreaterThan(0);
+
   // 关闭窗口后，从素材库打开素材：时间轴缩略图来自预生成缓存，拖动不新增取帧。
   const frameRequests = [];
   page.on('request', request => {
     if (request.url().includes('/frame?')) frameRequests.push(request.url());
   });
-  await page.getByRole('button', { name: /^查看素材 M71_/ }).click();
+  await firstCard.click();
   await page.getByTestId('material-details-open').click();
   const details = page.getByRole('dialog', { name: '片段／说明与资料修正' });
   await expect(details).toBeVisible({ timeout: 20_000 });

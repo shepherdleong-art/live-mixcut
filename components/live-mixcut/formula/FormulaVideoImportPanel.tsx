@@ -645,6 +645,7 @@ export default function FormulaVideoImportPanel({ projectId, batchId, stepActive
       }}>
       {statusPanel => view ? <FormulaMaterialBrowser
         projectId={projectId} batchId={batchId} view={view} readOnly={readOnly} stepActive={stepActive}
+        proxyDialogOpen={proxyDialog.open}
         onEnterScripts={onEnterScripts} analysisStatusByAsset={analysisStatusByAsset}
         selectedAssetId={detailAssetId} onSelectAsset={setDetailAssetId}
         sidebarFooter={toolsPanel} statusPanel={statusPanel}

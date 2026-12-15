@@ -61,7 +61,9 @@ export async function GET(request: NextRequest, route: { params: Promise<{ id: s
     const assetId = request.nextUrl.searchParams.get('assetId');
     if (assetId) {
       const state = readBatchAssetPreviewState(db, projectId, id, assetId);
-      const queued = pendingPreviewProxyItems(db).some(item => item.projectId === projectId && item.assetId === assetId);
+      // 已从队列取出、正在等转码资源的任务，落库状态可能仍为 pending。
+      const queued = isPreviewProxyGenerating(db, projectId, assetId)
+        || pendingPreviewProxyItems(db).some(item => item.projectId === projectId && item.assetId === assetId);
       return NextResponse.json({ ...state, queued }, { headers: BATCH_NO_STORE_HEADERS });
     }
     return NextResponse.json(batchView(db, projectId, id), { headers: BATCH_NO_STORE_HEADERS });
@@ -141,6 +143,10 @@ export async function PATCH(request: NextRequest, route: { params: Promise<{ id:
         && prioritizePreviewProxy(db, projectId, body.assetId)) {
         updatePreviewProxyRow(db, row.id, { priorityAt: new Date().toISOString() });
         kickPreviewProxyQueue(db);
+      }
+      // 素材卡片只需调整队列顺序，代理管理窗口仍需要整批状态。
+      if (request.headers.get('Prefer') === 'return=minimal') {
+        return new NextResponse(null, { status: 204, headers: BATCH_NO_STORE_HEADERS });
       }
       return NextResponse.json(batchView(db, projectId, id), { headers: BATCH_NO_STORE_HEADERS });
     }

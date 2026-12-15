@@ -138,6 +138,8 @@ function materialThumbnailUrl(projectId: string, assetId: string): string {
 interface MaterialVideoProps {
   assetId: string;
   projectId: string;
+  batchId: string;
+  proxyDialogOpen: boolean;
   sourceName: string;
   initialTime: number;
   shouldPlay: boolean;
@@ -155,10 +157,11 @@ interface MaterialVideoProps {
  * 旧节点先卸载，新节点从统一时间与播放状态恢复，不会出现双重声音。
  */
 function MaterialVideo({
-  assetId, projectId, sourceName, initialTime, shouldPlay, rangeEndUs, videoRef,
+  assetId, projectId, batchId, proxyDialogOpen, sourceName, initialTime, shouldPlay, rangeEndUs, videoRef,
   testId, className, onTime, onDuration, onPlayingChange,
 }: MaterialVideoProps) {
   const activeRef = useRef(true);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
     const mountedVideo = videoRef.current;
@@ -172,10 +175,37 @@ function MaterialVideo({
     };
   }, [videoRef]);
 
+  // 首条素材可能在开启代理前就预加载失败。关闭窗口后只查当前素材，
+  // 若提前关闭则跟到队列结束。一次失败只自动重载一次，避免坏文件循环请求。
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !loadFailed || proxyDialogOpen) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timer: number | undefined;
+    const params = new URLSearchParams({ projectId, assetId });
+    const check = async () => {
+      const response = await fetch(`/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/preview-proxies?${params}`,
+        { cache: 'no-store', signal });
+      if (!response.ok) return;
+      const state = await response.json() as { proxyReadable: boolean; queued: boolean; status: string };
+      if (signal.aborted || videoRef.current !== video) return;
+      if (state.proxyReadable) {
+        if (video.error) video.load();
+      } else if (state.queued || state.status === 'generating') {
+        timer = window.setTimeout(() => { void check().catch(() => undefined); }, 1500);
+      }
+    };
+    void check().catch(() => undefined);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [assetId, batchId, loadFailed, projectId, proxyDialogOpen, videoRef]);
+
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
     if (shouldPlay && video.paused) {
+      // 同一素材的地址不会随代理生成改变，play() 本身不会重试已失败的加载。
+      if (video.error) video.load();
       void video.play().catch(() => {
         if (activeRef.current) onPlayingChange(false);
       });
@@ -196,6 +226,7 @@ function MaterialVideo({
     poster={thumbnailUrl}
     src={sourceUrl}
     className={className}
+    onLoadedData={() => setLoadFailed(false)}
     onLoadedMetadata={event => {
       const video = event.currentTarget;
       onDuration(video.duration);
@@ -225,7 +256,11 @@ function MaterialVideo({
     onPlay={() => { if (activeRef.current) onPlayingChange(true); }}
     onPause={() => { if (activeRef.current) onPlayingChange(false); }}
     onEnded={() => { if (activeRef.current) onPlayingChange(false); }}
-    onError={() => { if (activeRef.current) onPlayingChange(false); }}
+    onError={() => {
+      if (!activeRef.current) return;
+      setLoadFailed(true);
+      onPlayingChange(false);
+    }}
   />;
 }
 
@@ -367,6 +402,7 @@ function BatchFolderDialog({
 export default function FormulaMaterialBrowser({
   projectId,
   batchId,
+  proxyDialogOpen,
   view,
   selectedAssetId,
   onSelectAsset,
@@ -384,6 +420,7 @@ export default function FormulaMaterialBrowser({
 }: {
   projectId: string;
   batchId: string;
+  proxyDialogOpen: boolean;
   view: FormulaMaterialView;
   selectedAssetId: string | null;
   onSelectAsset: (assetId: string) => void;
@@ -895,7 +932,7 @@ export default function FormulaMaterialBrowser({
     // 点开尚在排队的素材时，把它的预览代理提到待处理队列首位。
     void fetch(`/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/preview-proxies?projectId=${encodeURIComponent(projectId)}`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
       body: JSON.stringify({ action: 'prioritize', assetId }),
     }).catch(() => undefined);
     const visibleIndex = visibleItems.findIndex(item => item.assetId === assetId);
@@ -1101,6 +1138,8 @@ export default function FormulaMaterialBrowser({
       key={selected.assetId}
       assetId={selected.assetId}
       projectId={projectId}
+      batchId={batchId}
+      proxyDialogOpen={proxyDialogOpen}
       sourceName={sourceName}
       initialTime={currentTime}
       shouldPlay={playing}
