@@ -37,7 +37,8 @@ import { formulaGenerationMaterialSnapshot, formulaGenerationMaterialForAsset,
 import type { FormulaFrozenBoundary } from './generation-boundaries.ts';
 import type { FormulaMaterialViewItem, FormulaMaterialViewSource } from './material-view.ts';
 import { readFormulaLineMatch } from './line-match-store.ts';
-import { isViralPlatformUsable, normalizeViralPlatforms, type ViralPlatform } from '../viral/platforms.ts';
+import { isViralPlatformUsable, type ViralPlatform } from '../viral/platforms.ts';
+import { effectiveFormulaPlatform } from './settings.ts';
 
 export interface FormulaJudgmentStageInput { formatVersion: 1; judgment: FormulaJudgmentInput }
 export interface FormulaJudgmentStageResult {
@@ -511,14 +512,15 @@ function lineMissingText(need: { subject: string | null; detail: string | null; 
  * 从冻结快照补一份候选文件：同一编号的其他文件没有进 `materials`（公式只带选中那份），
  * 但它们仍是这一句的合格候选，补镜要用。取段按冻结的有效片段和动作打点重建。
  */
-function frozenCandidateFile(request: FormulaGenerationRequest, assetId: string, code: string): SchedulingFile | null {
+function frozenCandidateFile(request: FormulaGenerationRequest, assetId: string, code: string,
+  platform: ViralPlatform | null): SchedulingFile | null {
   const snapshot = formulaGenerationMaterialSnapshot(request);
   if (!snapshot) return null;
   const item = snapshot.view.items.find(candidateItem => candidateItem.assetId === assetId);
   if (!item) return null;
   const source = item.sources.find(candidateSource => candidateSource.logicalCode === code
-    && candidateSource.available && !candidateSource.excluded)
-    ?? item.sources.find(candidateSource => candidateSource.logicalCode === code);
+    && candidateSource.available && !candidateSource.excluded
+    && (!platform || isViralPlatformUsable(candidateSource.platforms, platform)));
   if (!source) return null;
   const boundary = item.automaticBoundary ?? item.analysis?.boundary;
   let durationUs = item.range?.mediaDurationUs ?? item.analysis?.durationUs ?? 0;
@@ -558,6 +560,9 @@ export function buildFormulaSchedulingLineTakes(db: Database.Database, request: 
   materials: readonly SchedulingSlotMaterial[], planId: string): SchedulingLineTake[] {
   const stored = readFormulaLineMatch(db, planId);
   if (!stored) return [];
+  const output = request.outputs.find(item => item.planId === planId);
+  const script = output ? request.input.scripts.find(item => item.key === output.scriptKey) : null;
+  const platform = script ? effectiveFormulaPlatform(script, request.input.settings.settings.platform) : null;
   const byAsset = new Map<string, SchedulingFile>();
   for (const material of materials) {
     for (const file of material.files) if (!byAsset.has(file.assetId)) byAsset.set(file.assetId, file);
@@ -566,9 +571,10 @@ export function buildFormulaSchedulingLineTakes(db: Database.Database, request: 
     const candidates: SchedulingFile[] = [];
     const added = new Set<string>();
     for (const candidate of line.candidates) {
+      if (line.source === 'manual' && line.assetId !== candidate.assetId) continue;
       if (!candidate.eligible) continue;
       if (added.has(candidate.assetId)) continue;
-      const base = byAsset.get(candidate.assetId) ?? frozenCandidateFile(request, candidate.assetId, candidate.code);
+      const base = byAsset.get(candidate.assetId) ?? frozenCandidateFile(request, candidate.assetId, candidate.code, platform);
       if (!base) continue;
       added.add(candidate.assetId);
       const hasTake = candidate.takeInUs !== null && candidate.takeOutUs !== null
@@ -634,7 +640,7 @@ export function queueFormulaV2Plan(db: Database.Database, projectId: string, bat
 
   const script = request.input.scripts.find(item => item.key === output.scriptKey);
   if (!script) throw new BatchDomainError('conflict', '这条成片缺少冻结的脚本');
-  const platform = normalizeViralPlatforms(script.platform)[0] ?? null;
+  const platform = effectiveFormulaPlatform(script, request.input.settings.settings.platform);
   const lines = formulaScriptLines(script.bodyText);
   if (!lines.length) throw new BatchDomainError('invalid_input', '这条脚本没有文案，无法定声音');
 

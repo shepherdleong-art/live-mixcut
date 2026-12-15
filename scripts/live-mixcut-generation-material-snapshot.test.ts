@@ -115,6 +115,7 @@ try {
     const imported = await createFormulaImportSession(db, 'p', batchId, {
       kind: 'scripts', filename: '脚本.xlsx', bytes: Buffer.from(await workbook.xlsx.writeBuffer()),
       expectedRevision: notes.revision,
+      scriptMetadata: { origin: 'manuscript', requiresLineMatching: true },
     });
     confirmFormulaImportSession(db, 'p', batchId, imported.id, { expectedRevision: notes.revision, excludedKeys: [] });
     return imported;
@@ -262,7 +263,7 @@ try {
       hasAudio: true, analysisId: m1Note.analysis?.id ?? null },
     reference: {
       source: 'planned_line', text: '坐得稳。', plannedLine: '坐得稳。', actualText: '坐得稳',
-      inUs: 200_000, outUs: 1_700_000, mediaDurationUs: 2_000_000, voiceStatus: 'yes',
+      inUs: 200_000, outUs: 1_680_000, mediaDurationUs: 2_000_000, voiceStatus: 'yes',
       speechCacheId: null, serviceIdentityJson: JSON.stringify(speechService.identity),
     },
   });

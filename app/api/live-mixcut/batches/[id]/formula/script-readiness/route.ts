@@ -23,8 +23,11 @@ export async function GET(request: NextRequest, route: { params: Promise<{ id: s
     const keys = request.nextUrl.searchParams.getAll('key').filter(Boolean);
     // `voice=1` 表示界面已经选了配音音色（可能还没保存），就绪判断按界面当前选择算。
     const voiceSelected = request.nextUrl.searchParams.get('voice') === '1';
+    // `platform` 表示界面当前统一平台（可能还没保存），空值明确表示尚未选择。
+    const platformSelected = request.nextUrl.searchParams.has('platform')
+      ? request.nextUrl.searchParams.get('platform') : undefined;
     return NextResponse.json(readFormulaScriptReadiness(getDb(), projectId, id,
-      keys.length ? keys : undefined, { voiceSelected }),
+      keys.length ? keys : undefined, { voiceSelected, platformSelected }),
       { headers: BATCH_NO_STORE_HEADERS });
   } catch (error) {
     return batchRouteErrorResponse(error, 'formula_script_readiness_failed', '无法读取脚本可生成状态');

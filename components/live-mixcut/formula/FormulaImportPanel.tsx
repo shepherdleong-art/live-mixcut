@@ -10,6 +10,9 @@ import type { FormulaScriptInput, FormulaScriptFields } from '@/lib/live-mixcut/
 import FormulaScriptRowEditor from './FormulaScriptRowEditor';
 import FormulaGenerationSettings from './FormulaGenerationSettings';
 import FormulaScriptReviewPanel from './FormulaScriptReviewPanel';
+import FormulaScriptIntakePanel from './FormulaScriptIntakePanel';
+import ManualScriptDialog from './ManualScriptDialog';
+import type { FormulaScriptAppendReceipt } from '@/lib/live-mixcut/formula/script-append';
 import ViralDraftReview, { type ViralDraftSelection, type WritingRequest } from '../viral/ViralDraftReview';
 import ViralScriptPanel, { type ViralScriptSource } from '@/components/live-mixcut/viral/ViralScriptPanel';
 import AiModelBar, { useAiModelChoice } from '@/components/live-mixcut/AiModelBar';
@@ -38,6 +41,8 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
   const [error, setError] = useState('');
   const [excludeErrors, setExcludeErrors] = useState(false);
   const [showAll, setShowAll] = useState(false);
+  const [manualOpen, setManualOpen] = useState(false);
+  const [replaceAcknowledged, setReplaceAcknowledged] = useState(false);
   // 实拍混剪共用的一个「AI 模型」（工单 13）：分析素材、识别表头、提卖点、对照、写文案、配镜、改文案都用它。
   const aiModel = useAiModelChoice();
   const aiModelId = aiModel.modelId;
@@ -66,13 +71,11 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
   // 审稿页保持挂载；切回来时重新读取，另一页签刚保存的勾选和修订版本要接上。
   const [reviewNonce, setReviewNonce] = useState(0);
   const [prepareNonce, setPrepareNonce] = useState(0);
+  const [reviewSelectionDirty, setReviewSelectionDirty] = useState(false);
+  const [reviewFocus, setReviewFocus] = useState<{ key: string; nonce: number } | null>(null);
   const openReview = useCallback(() => {
     setReviewNonce(value => value + 1);
     setScriptTab('review');
-  }, []);
-  const openPrepare = useCallback(() => {
-    setPrepareNonce(value => value + 1);
-    setScriptTab('prepare');
   }, []);
   /**
    * 从生成设置跳去处理素材时记住回来要读哪条稿。
@@ -97,6 +100,32 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
     setSession(value.drafts.find(item => item.kind === kind && item.baseRevision === value.revision) ?? null);
     onSummary({ batchId, videoSources: value.videoSourceCount, scripts: value.scripts?.rows.length ?? 0 });
   }, [url, kind, batchId, onSummary]);
+  const refreshRevision = useCallback(async () => {
+    const value = await read<FormulaInputsView>(await fetch(url, { cache: 'no-store' }));
+    setInputs(value);
+    setSession(value.drafts.find(item => item.kind === kind && item.baseRevision === value.revision) ?? null);
+    onSummary({ batchId, videoSources: value.videoSourceCount, scripts: value.scripts?.rows.length ?? 0 });
+    return value.revision;
+  }, [url, kind, batchId, onSummary]);
+  const handleAppendSuccess = useCallback(async (receipt: FormulaScriptAppendReceipt) => {
+    setManualOpen(false);
+    setScriptSource('import');
+    setReplaceAcknowledged(false);
+    setError('');
+    setMessage(`已添加 ${receipt.appendedCount} 条到审脚本表，当前共 ${receipt.totalCount} 条。`);
+    try {
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '批次统计刷新失败，请重新打开批次查看。');
+    }
+    openReview();
+  }, [load, openReview]);
+  const openPrepare = useCallback(() => {
+    setPrepareNonce(value => value + 1);
+    setScriptTab('prepare');
+    // 审稿页保存的是服务端草稿修订；切到准备脚本时刷新，才能看到待确认整表。
+    void load().catch(err => setError(err instanceof Error ? err.message : '读取资料失败'));
+  }, [load]);
   const openSettings = useCallback(() => {
     setSettingsNonce(value => value + 1);
     setScriptTab('settings');
@@ -152,7 +181,7 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
 
   async function preview(file: File) {
     if (busy || !inputs) return;
-    setBusy(true); setError(''); setMessage(''); setExcludeErrors(false); setShowAll(false);
+    setBusy(true); setError(''); setMessage(''); setExcludeErrors(false); setShowAll(false); setReplaceAcknowledged(false);
     try {
       const next = await read<FormulaImportSessionView>(await fetch(`${url}&kind=${kind}&revision=${inputs.revision}&filename=${encodeURIComponent(file.name)}`, {
         method: 'POST', headers: { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }, body: file,
@@ -167,6 +196,7 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
 
   async function confirm() {
     if (!session || busy) return;
+    if ((inputs?.scripts?.rows.length ?? 0) > 0 && !replaceAcknowledged) return;
     setBusy(true); setError('');
     try {
       const receipt = await read<{ importedRows: number }>(await fetch(url, {
@@ -176,6 +206,7 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
           excludedKeys: [...new Set([...(session.excludedKeys ?? []), ...(excludeErrors ? session.preview.issues.map(issue => issue.key) : [])])] }),
       }));
       await load();
+      setReplaceAcknowledged(false);
       setMessage(`已保存 ${receipt.importedRows} 条${label}资料，刷新或重新打开批次后仍可查看。`);
     } catch (err) { setError(err instanceof Error ? err.message : '确认失败'); }
     finally { setBusy(false); }
@@ -239,6 +270,17 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
     setBusy(true); setError(''); setMessage('');
     try {
       let current = session;
+      if (key && !current) {
+        const manuscript = inputs.scripts?.rows.find(row => 'scriptNumber' in row
+          && (row.key === key || row.scriptId === key) && row.origin === 'manuscript');
+        if (manuscript) {
+          setReviewFocus({ key: manuscript.key, nonce: Date.now() });
+          setScriptSource('import');
+          openReview();
+          setMessage('手写成稿请在「审脚本表」中直接修改独立标题和完整正文。');
+          return;
+        }
+      }
       if (!current) {
         current = await read<FormulaImportSessionView>(await fetch(url, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'revise_scripts', sessionId: inputs.scripts?.sessionId, expectedRevision: inputs.revision }) }));
@@ -246,7 +288,17 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
       }
       if (key) {
         const row = current.preview.scriptInputs?.find(item => item.key === key);
-        if (!row) throw new Error('此旧预览缺少可编辑的原表字段，请重新选择工作簿。');
+        if (!row) {
+          const manuscript = current.preview.manuscripts?.find(item => item.key === key || item.scriptId === key);
+          if (manuscript) {
+            setReviewFocus({ key: manuscript.key, nonce: Date.now() });
+            setScriptSource('import');
+            openReview();
+            setMessage('手写成稿请在「审脚本表」中直接修改独立标题和完整正文。');
+            return;
+          }
+          throw new Error('此旧预览缺少可编辑的原表字段，请重新选择工作簿。');
+        }
         setEditing({ session: current, row });
       } else setMessage('已打开脚本修订，原来确认的资料会保留到此次整表确认。');
     } catch (err) { setError(err instanceof Error ? err.message : '无法打开脚本修改'); }
@@ -278,6 +330,7 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
   const confirmedReview = <FormulaScriptReviewPanel settingsFormId={draftFormId} projectId={projectId} batchId={batchId}
         revisionKey={`${inputs?.revision ?? 0}:${inputs?.scripts?.sessionId ?? ''}:${reviewNonce}`} readOnly={readOnly}
         aiModelId={aiModelId}
+        onSelectionDirtyChange={setReviewSelectionDirty} focusScriptKey={reviewFocus}
         onOpenSettings={openSettings} onPrepareScripts={() => setScriptTab('prepare')}
         onEditFullText={script => {
           const key = inputs?.scripts?.rows.find(row => 'scriptNumber' in row && row.scriptNumber === script.scriptNumber)?.key;
@@ -350,6 +403,11 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
           <span className="hidden text-xs text-ink-secondary sm:block">{hint}</span>
         </button>)}
       </nav>
+      {step === 1 && scriptTab !== 'review' && reviewSelectionDirty && <p role="status"
+        data-testid="review-unsaved-selection-hint"
+        className="rounded-lg border border-warn/30 bg-warn/5 px-3 py-2 text-xs text-warn">
+        审脚本表还有尚未保存的勾选或份数；切换页签不会清空它们，返回「审脚本表」后可继续保存。
+      </p>}
       <div hidden={step !== 1 || scriptTab !== 'prepare'} className={step === 1 && scriptTab === 'prepare' ? 'min-h-0 flex-1 overflow-y-auto px-1 pb-4' : 'hidden'}>
       <div className="mx-auto w-full max-w-[90rem]">
       {scriptsVisited && <ViralScriptPanel navigation={{
@@ -358,10 +416,23 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
         onWriteEnd: error => setWriting(current => current && { ...current, pending: false, error }),
       }} projectId={projectId} batchId={batchId} source={scriptSource} onSourceChange={setScriptSource} readOnly={readOnly}
         materialRevision={inputs?.revision ?? 0} onInputChanged={load} aiModelId={aiModelId} onModelLock={setModelLock} onOpenMaterials={onOpenMaterials}
+        manualAddBusy={!inputs || busy}
+        onManualAdd={() => {
+          if (readOnly || !inputs || busy) return;
+          setError('');
+          setMessage('');
+          setManualOpen(true);
+        }}
         importView={<>
+        <FormulaScriptIntakePanel projectId={projectId} batchId={batchId} expectedRevision={inputs?.revision ?? 0}
+          readOnly={readOnly} disabled={!inputs || busy} onRefreshRevision={refreshRevision} onAppended={handleAppendSuccess} />
         <div className="card space-y-3 p-4">
-        <h2 className="text-base font-semibold text-ink">导入脚本与公式</h2>
-        <p className="text-sm text-ink-secondary">导入脚本表，保留原脚本序号、镜头顺序、目标时长和文案。</p>
+        <h2 className="text-base font-semibold text-ink">按原编号公式导入（旧六列表）</h2>
+        <p className="text-sm text-ink-secondary">保留原表序号、平台、镜头数、预估时长和编号公式。此入口与上方两列追加分开；确认旧表后会替换当前批次已有脚本表及已保存的勾选和份数。</p>
+        <div className="rounded-lg border border-warn/30 bg-warn/5 p-3 text-xs leading-5 text-warn">
+          <p className="font-medium">旧六列表用于保留原编号公式；确认后会替换当前批次已有脚本表、勾选和份数，不会与旧稿合并。</p>
+          <p className="mt-1">只追加标题和文案两列成稿时，请使用上方「导入脚本表」或「＋ 手动添加脚本」。</p>
+        </div>
         {needsMapping && <div className="flex flex-wrap items-center gap-2">
           <button type="button" className="btn-secondary" disabled={controlsBusy || aiRunning || aiRequested || !aiModelId} onClick={() => void modify('ai')}>
             {aiRunning || aiRequested ? 'AI 正在识别…' : session?.extraction ? '重新用 AI 识别' : '用 AI 识别表头'}
@@ -408,7 +479,15 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
             明确排除以上错误行，只导入其余资料
           </label>
         </>}
-        <button type="button" className="btn-primary" disabled={controlsBusy || aiRunning || !rows.length || (unresolvedIssues.length > 0 && !excludeErrors)} onClick={() => void confirm()}>
+        {saved && saved.rows.length > 0 && <div className="space-y-2 rounded-lg border border-warn/30 bg-warn/5 p-3 text-sm text-warn">
+          <p>确认后将替换当前批次已有 {saved.rows.length} 条脚本，并重置已保存的勾选和份数；旧稿不会合并保留。</p>
+          <label className="flex items-start gap-2 text-ink">
+            <input type="checkbox" className="mt-1" checked={replaceAcknowledged} disabled={controlsBusy}
+              onChange={event => setReplaceAcknowledged(event.target.checked)} />
+            <span>我已知晓：确认后替换当前批次已有脚本、勾选和份数</span>
+          </label>
+        </div>}
+        <button type="button" className="btn-primary" disabled={controlsBusy || aiRunning || !rows.length || (unresolvedIssues.length > 0 && !excludeErrors) || (Boolean(saved?.rows.length) && !replaceAcknowledged)} onClick={() => void confirm()}>
           确认导入 {rows.length} 条
         </button>
       </div>}
@@ -477,6 +556,9 @@ export default function FormulaImportPanel({ projectId, batchId, step, onSummary
           });
         }} />}
       </div>
+      {manualOpen && inputs && !readOnly && <ManualScriptDialog projectId={projectId} batchId={batchId}
+        expectedRevision={inputs.revision} readOnly={readOnly}
+        onRefreshRevision={refreshRevision} onCancel={() => setManualOpen(false)} onAppended={handleAppendSuccess} />}
       {step === 1 && progress}
     </section>
   );

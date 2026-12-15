@@ -8,7 +8,7 @@ import type { ScriptWriteNavigation } from './WriteScriptPanel';
 export type ViralScriptSource = 'import' | 'viral';
 
 export default function ViralScriptPanel({ projectId, batchId, source, onSourceChange, readOnly, importView, navigation, onInputChanged,
-  materialRevision, aiModelId, onModelLock, onOpenMaterials }: {
+  materialRevision, aiModelId, onModelLock, onOpenMaterials, onManualAdd, manualAddBusy }: {
   projectId: string;
   batchId: string;
   source: ViralScriptSource;
@@ -24,6 +24,9 @@ export default function ViralScriptPanel({ projectId, batchId, source, onSourceC
   aiModelId: string;
   /** 某一步开始或停止运行时通知外层，运行中不能换模型。 */
   onModelLock?: (source: string, locked: boolean) => void;
+  /** 打开「手动添加脚本」窗口；空批次和已有脚本批次共用。 */
+  onManualAdd: () => void;
+  manualAddBusy?: boolean;
 }) {
   const choice = (value: ViralScriptSource, title: string) => {
     const selected = source === value;
@@ -38,6 +41,10 @@ export default function ViralScriptPanel({ projectId, batchId, source, onSourceC
       <span className="mr-1 text-sm text-ink-secondary">脚本来源</span>
       {choice('viral', 'AI 写脚本')}
       {choice('import', '导入脚本表')}
+      <button type="button" className="btn-secondary" disabled={readOnly || manualAddBusy}
+        data-testid="manual-script-open" onClick={onManualAdd}>
+        ＋ 手动添加脚本
+      </button>
     </div>
     {source === 'import' ? importView : <>
       <SellingPointPanel navigation={navigation} projectId={projectId} batchId={batchId} readOnly={readOnly}

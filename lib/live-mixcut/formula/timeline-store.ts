@@ -20,8 +20,10 @@ function settings(request: FormulaGenerationRequest, planId: string) {
   const script = request.input.scripts.find(script => script.key === output?.scriptKey);
   if (!script) throw new BatchDomainError('conflict', '时长安排缺少当前输出的脚本');
   const timing = parseFormulaTimingSettings(request.input.settings.settings.timing);
-  return { formatVersion: 1, target: { mode: timing.mode, scope: timing.scope,
-    durationUs: Math.round((timing.overrideDurationSec ?? script.targetDurationSec) * 1_000_000) }, speechMarginUs: timing.speechMarginMs * 1_000 };
+  const targetDurationSec = timing.overrideDurationSec ?? script.targetDurationSec;
+  return { formatVersion: 1, target: typeof targetDurationSec === 'number'
+    ? { mode: timing.mode, scope: timing.scope, durationUs: Math.round(targetDurationSec * 1_000_000) } : null,
+  speechMarginUs: timing.speechMarginMs * 1_000 };
 }
 
 /** 只有该份全部必需声音已保存才排片，其他输出无需等待。 */

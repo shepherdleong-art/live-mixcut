@@ -11,7 +11,7 @@ import { BatchApiUnavailableError, BatchDomainError } from '../errors.ts';
 import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
 import { createBatchTask } from '../tasks.ts';
 import { assertFormulaBatch } from './collection-store.ts';
-import { matchingScripts, readFormulaGenerationRequest, type FormulaGenerationOutput } from './generation.ts';
+import { formulaFrozenScriptRequiresLineMatching, matchingScripts, readFormulaGenerationRequest, type FormulaGenerationOutput } from './generation.ts';
 import { formulaExecutionAvailable } from './execution-gate.ts';
 import { isFormulaRulesV2 } from './rules-version.ts';
 import { insertFormulaLineMatch, readFormulaLineMatch, formulaLineMatchUsage, replaceFormulaLineMatch } from './line-match-store.ts';
@@ -95,6 +95,9 @@ export async function retryFormulaLineMatching(db: Database.Database, projectId:
   if (!snapshot) throw new BatchDomainError('conflict', '这次生成缺少冻结的素材事实，不能重试匹配');
   const script = request.input.scripts.find(item => item.key === output.scriptKey);
   if (!script) throw new BatchDomainError('conflict', '这条成片缺少冻结的脚本');
+  if (!formulaFrozenScriptRequiresLineMatching(db, projectId, batchId, request.input, script)) {
+    throw new BatchDomainError('invalid_input', '这条旧公式稿保留指定编号顺序，不支持按句重试配镜');
+  }
   const model = input.model !== undefined ? input.model
     : await resolveFormulaLineMatchingModel({ sessions: request.input.sessions ?? [],
       materialNotes: request.input.materialNotes, refId: request.id });

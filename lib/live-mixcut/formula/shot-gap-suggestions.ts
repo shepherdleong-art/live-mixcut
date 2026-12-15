@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3';
 import { FINAL_EDIT_FPS } from '../../media-core/render-contract.ts';
 import type { BatchOutputClipView, BatchOutputPoolAssetView } from '../output-arrangement.ts';
-import { normalizeViralPlatforms } from '../viral/platforms.ts';
+import { effectiveFormulaPlatform } from './settings.ts';
 import { matchingScripts, readFormulaGenerationRequest } from './generation.ts';
 import { formulaGenerationMaterialSnapshot } from './generation-materials.ts';
 import { readFormulaLineMatch } from './line-match-store.ts';
@@ -22,8 +22,8 @@ export function suggestShotGapFills(db: Database.Database, projectId: string, ba
   const snapshot = formulaGenerationMaterialSnapshot(request);
   const script = matchingScripts(db, projectId, batchId, request.input).find(s => s.key === match.scriptKey);
   if (!snapshot || !script) return suggestions;
-  const platform = normalizeViralPlatforms(script.platform)[0] ?? null;
-  const materials = buildFormulaLineMatchMaterials(snapshot, platform);
+  const platform = effectiveFormulaPlatform(script, request.input.settings.settings.platform);
+  const materials = buildFormulaLineMatchMaterials(snapshot, platform, { includePlatformMismatch: true });
   const { judgment, lines, copyIndex, scriptNumber } = match.document;
   const manual = formulaLineManualChoices(script.key, lines.length, request.input.selectionRules, materials, script.codes);
   const evaluated = evaluateFormulaLines(judgment, judgment, materials, {

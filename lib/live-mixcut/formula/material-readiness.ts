@@ -23,6 +23,7 @@ import {
   summarizeIncompleteBoundaryFacts,
 } from './material-boundary-presentation.ts';
 import { alignRangeInwardToFrames } from '../../media-core/render-contract.ts';
+import type { ViralPlatform } from '../viral/platforms.ts';
 
 export type FormulaMaterialGapKind =
   | 'ready'
@@ -51,6 +52,7 @@ export interface FormulaMaterialReadinessBinding {
   kind: FormulaMaterialGapKind;
   label: string;
   reasons: string[];
+  platforms: ViralPlatform[];
   referencedScripts: string[];
 }
 
@@ -289,6 +291,7 @@ export function readFormulaMaterialReadiness(db: Database.Database, projectId: s
         kind,
         label: LABELS[kind],
         reasons,
+        platforms: [...source.platforms],
         referencedScripts: source.logicalCode ? unique(scriptsByCode.get(source.logicalCode) ?? []) : [],
       });
     }

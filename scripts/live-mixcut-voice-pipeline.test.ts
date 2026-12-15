@@ -125,7 +125,8 @@ try {
     [34, '抖音', 2, 10, 'VO1 G1', '第一句话。\n第二句话。'],
   ]);
   const imported = await createFormulaImportSession(db, 'p', batchId, { kind: 'scripts', filename: '脚本.xlsx',
-    bytes: Buffer.from(await book.xlsx.writeBuffer()), expectedRevision: 3 });
+    bytes: Buffer.from(await book.xlsx.writeBuffer()), expectedRevision: 3,
+    scriptMetadata: { origin: 'manuscript', requiresLineMatching: true } });
   confirmFormulaImportSession(db, 'p', batchId, imported.id, { expectedRevision: 3, excludedKeys: [] });
   const production = defaultFormulaProductionSettings();
   production.audio = { mode: 'mixed', tts: { providerId: 'vapi-qwen3-tts', voice: 'Cherry', speed: 1 } };
@@ -380,7 +381,8 @@ try {
   // 每句配音都要有足够长的可取画面：这里用整段有效片段，不让夹具的 1 秒测试区间制造缺口。
   await seedFormulaMaterialAnalysis({ db }, 'p', narrationBatch, { fullRanges: true });
   const narrationImported = await createFormulaImportSession(db, 'p', narrationBatch, { kind: 'scripts', filename: '脚本.xlsx',
-    bytes: Buffer.from(await book.xlsx.writeBuffer()), expectedRevision: 3 });
+    bytes: Buffer.from(await book.xlsx.writeBuffer()), expectedRevision: 3,
+    scriptMetadata: { origin: 'manuscript', requiresLineMatching: true } });
   confirmFormulaImportSession(db, 'p', narrationBatch, narrationImported.id, { expectedRevision: 3, excludedKeys: [] });
   const narrationProduction = defaultFormulaProductionSettings();
   narrationProduction.audio = { mode: 'narration', tts: { providerId: 'vapi-qwen3-tts', voice: 'Cherry', speed: 1 } };
@@ -425,7 +427,8 @@ try {
   registerFormulaAssetBinding(db, 'p', restoreBatch, { assetId: stillId, sourcePath: 'G1_静物_正面.mp4' });
   await seedFormulaMaterialAnalysis({ db }, 'p', restoreBatch, { fullRanges: true });
   const restoreImported = await createFormulaImportSession(db, 'p', restoreBatch, { kind: 'scripts', filename: '脚本.xlsx',
-    bytes: Buffer.from(await book55.xlsx.writeBuffer()), expectedRevision: 3 });
+    bytes: Buffer.from(await book55.xlsx.writeBuffer()), expectedRevision: 3,
+    scriptMetadata: { origin: 'manuscript', requiresLineMatching: true } });
   confirmFormulaImportSession(db, 'p', restoreBatch, restoreImported.id, { expectedRevision: 3, excludedKeys: [] });
   const restoreProduction = defaultFormulaProductionSettings();
   restoreProduction.audio = { mode: 'mixed', tts: { providerId: 'vapi-qwen3-tts', voice: 'Cherry', speed: 1 } };

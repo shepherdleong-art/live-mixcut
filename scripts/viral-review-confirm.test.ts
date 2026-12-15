@@ -299,6 +299,9 @@ try {
   // 每行都是六列、平台/时长/公式/文案来自审表。
   const firstRow = importedB.rows[0]!;
   assert('scriptNumber' in firstRow);
+  assert.equal(firstRow.origin, 'ai_script', 'AI 写稿按单行标记来源');
+  assert.equal(firstRow.requiresLineMatching, true, 'AI 稿进入生成时仍逐句配镜');
+  assert.equal(firstRow.title, '标题', 'AI 稿独立标题随确认保留');
   assert.equal(firstRow.platform, viewB.films.find(item => item.status === 'planned')!.platform);
   assert(firstRow.codes.length === viewB.films.find(item => item.status === 'planned')!.codes.length);
   assert.equal(firstRow.bodyText, viewB.films.find(item => item.status === 'planned')!.slots.map(slot => slot.text).join('\n'));
@@ -420,6 +423,10 @@ try {
   assert.equal(previewOf(sessionA).previewJson, aPreviewBefore.previewJson, 'A 的确认稿不被回写');
   assert.equal(previewOf(sessionA).state, 'confirmed', 'A 仍是已确认版本，可继续查看');
   assert.equal(readFormulaSettings(db, 'p', batchR).viralConfirmed, true, 'B 仍被认作 AI 脚本确认来的');
+  const bRows = readFormulaInputs(db, 'p', batchR).scripts!.rows;
+  assert(bRows.every(row => 'origin' in row && row.origin === 'ai_script'), '修订编辑后仍逐行保留 AI 来源');
+  assert(bRows.every(row => 'requiresLineMatching' in row && row.requiresLineMatching === true));
+  assert(bRows.every(row => 'title' in row && row.title === '标题'), '修订编辑后仍保留独立标题');
   assert.equal(viewR.importedBaseline, null, 'B 是 A 的修订，不当外部基线');
   assert.equal(viewR.warnings.length, 0);
 

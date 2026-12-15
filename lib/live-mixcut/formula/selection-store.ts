@@ -85,8 +85,11 @@ export function queueFormulaSelection(db: Database.Database, projectId: string, 
       WHERE batchId=? AND workType='formula_stage' AND status IN ('queued','running','failed') AND targetId IN (
         SELECT s.id FROM live_mixcut_formula_execution_stages s JOIN live_mixcut_formula_generation_requests r ON r.id=s.requestId
         WHERE r.batchId=? AND r.batchVersionId<>?)`).run(new Date().toISOString(), batchId, batchId, request.batchVersionId);
-    const outputs = request.outputs.filter(output => (!onlyPlans || onlyPlans.has(output.planId)) &&
-      (!request.input.backgroundMatching || output.copyIndex === 1 || readFormulaLineMatch(db, output.planId)));
+    const outputs = request.outputs.filter(output => {
+      if (onlyPlans && !onlyPlans.has(output.planId)) return false;
+      if (!request.input.backgroundMatching) return true;
+      return output.copyIndex === 1 || Boolean(readFormulaLineMatch(db, output.planId));
+    });
     return outputs.map(output => {
       let stage = db.prepare("SELECT * FROM live_mixcut_formula_stages WHERE planId=? AND kind='select' ORDER BY revision DESC LIMIT 1").get(output.planId) as FormulaStage | undefined;
       if (!stage) {

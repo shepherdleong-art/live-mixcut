@@ -28,6 +28,15 @@ assert.equal(result.audio[0].timelineStartUs, 0);
 assert.equal(result.audio[0].timelineEndUs, 1_000_000);
 assert.deepEqual(result.words.map(({ text, startUs, endUs }) => ({ text, startUs, endUs })), [{ text: '坐得稳', startUs: 100_000, endUs: 900_000 }]);
 assert.equal(result.executionReady, false);
+const noTarget = buildFormulaTimeline({ ...input, target: null });
+assert.equal(noTarget.status, 'planned', '没有预估时长和覆盖设置时仍按实际声音排时间');
+if (noTarget.status !== 'planned') throw new Error('无预估时长不应阻断排时间');
+assert.equal(noTarget.duration.bodyFrames, 25, '只有一句 1 秒配音时正文应恰好读完，不凑 15 秒');
+assert.equal(noTarget.duration.totalFrames, 45, '无目标时长只加一次既有封面帧');
+assert.equal(noTarget.duration.target, null, '没有预估时长时目标字段不能编造数值');
+assert.equal(noTarget.duration.issues.some(issue => issue.code === 'target_deviation' || issue.code === 'target_quantized'), false,
+  '无目标时长不产生与虚构目标的偏差');
+assert.equal(noTarget.audio[0].sourceOutUs, 1_000_000, '完整配音长度必须保留');
 const ranges = [
   { id: 'short', label: '短动作', inUs: 0, outUs: 700_000, protected: null },
   { id: 'long', label: '完整动作', inUs: 1_000_000, outUs: 3_000_000, protected: { inUs: 1_300_000, outUs: 1_700_000 } },
@@ -87,6 +96,15 @@ assert.equal(mixedTimeline.audio[1].timelineStartUs, 2_240_000);
 assert.deepEqual(mixedTimeline.words.map(word => [word.text, word.startUs, word.endUs]), [
   ['好擦洗', 120_000, 2_120_000], ['坐得稳', 2_340_000, 3_140_000],
 ]);
+const silentMapping = { ...mixed, narrations: [], blocks: mixed.blocks.filter(block => block.kind === 'source'),
+  silentSlotIds: ['voice-slot'] };
+const silentNoTarget = buildFormulaTimeline({ ...mixedInput, target: null, narration: null,
+  mapping: { ...mixedInput.mapping, result: silentMapping } });
+assert.equal(silentNoTarget.status, 'planned', '无目标时完整原声与静音槽位仍能排出');
+if (silentNoTarget.status !== 'planned') throw new Error('静音槽位不应阻断无目标排时间');
+assert.deepEqual(silentNoTarget.duration.clips.map(clip => clip.timelineEndFrame - clip.timelineStartFrame), [56, 13],
+  '完整原声 2.24 秒原样保留，静音槽位只取既有最短 13 帧');
+assert.equal(silentNoTarget.duration.target, null);
 const tooShort = buildFormulaTimeline({ ...mixedInput, target: { mode: 'strict_max', scope: 'total', durationUs: 3_000_000 } });
 assert.equal(tooShort.status, 'needs_attention');
 if (tooShort.status === 'needs_attention') assert.equal(tooShort.conflicts[0].code, 'target_too_short');

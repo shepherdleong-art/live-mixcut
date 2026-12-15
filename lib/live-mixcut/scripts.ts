@@ -139,15 +139,17 @@ export function createBatchExternalScript(
     title: string;
     bodyText: string;
     sourceVersion: string;
-    /** 省略时保留既有外部文案的默认值；公式导入传入表格目标，不做秒数取整。 */
-    targetDurationSec?: number;
+    /** 省略沿用旧默认值；显式 null 表示成稿没有预估时长。 */
+    targetDurationSec?: number | null;
     now?: () => Date;
   },
 ): string {
   const updatedAt = nowIso(input.now);
-  if (input.targetDurationSec !== undefined && (!Number.isFinite(input.targetDurationSec) || input.targetDurationSec <= 0)) {
+  if (input.targetDurationSec != null && (!Number.isFinite(input.targetDurationSec) || input.targetDurationSec <= 0)) {
     throw new Error('目标时长必须是有效的正数');
   }
+  // 旧表及快照均为 NOT NULL。实际时长只允许正数，0 专用于标记未提供预估时长。
+  const storedDuration = input.targetDurationSec === null ? 0 : input.targetDurationSec;
   return db.transaction(() => {
     const owner = assertBatchVersionEditable(db, batchVersionId);
     const existing = db.prepare(`
@@ -159,7 +161,7 @@ export function createBatchExternalScript(
         UPDATE live_mixcut_scripts
         SET title = ?, bodyText = ?, sourceVersion = ?, updatedAt = ?, targetDurationSec = COALESCE(?, targetDurationSec)
         WHERE id = ?
-      `).run(input.title, input.bodyText, input.sourceVersion, updatedAt, input.targetDurationSec ?? null, existing.id);
+      `).run(input.title, input.bodyText, input.sourceVersion, updatedAt, storedDuration ?? null, existing.id);
       return existing.id;
     }
     const id = randomUUID();
@@ -179,7 +181,7 @@ export function createBatchExternalScript(
       input.sourceId,
       updatedAt,
       updatedAt,
-      input.targetDurationSec ?? 15,
+      storedDuration ?? 15,
     );
     return id;
   })();

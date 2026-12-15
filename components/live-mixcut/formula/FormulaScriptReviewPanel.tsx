@@ -11,10 +11,6 @@ async function readJson<T>(response: Response): Promise<T> {
   return body as T;
 }
 
-function firstLine(text: string): string {
-  return text.split(/\r?\n/).map(line => line.trim()).find(Boolean) ?? '（空文案）';
-}
-
 /**
  * A 版审脚本表（工单 05）。
  *
@@ -32,6 +28,8 @@ export default function FormulaScriptReviewPanel({
   settingsFormId,
   onSelectionSaved,
   onEditFullText,
+  onSelectionDirtyChange,
+  focusScriptKey,
 }: {
   projectId: string;
   batchId: string;
@@ -46,6 +44,10 @@ export default function FormulaScriptReviewPanel({
   onSelectionSaved?: () => void;
   /** 打开整表修订编辑器；没有可编辑原表时返回 null。 */
   onEditFullText?: (script: FormulaScriptReviewScript) => void;
+  /** 临时勾选/份数变化，父组件用于在切换页签时提示仍未保存。 */
+  onSelectionDirtyChange?: (dirty: boolean) => void;
+  /** 从准备脚本定位到某条已追加手写稿。 */
+  focusScriptKey?: { key: string; nonce: number } | null;
 }) {
   const [view, setView] = useState<FormulaScriptReviewView | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -53,15 +55,19 @@ export default function FormulaScriptReviewPanel({
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [currentKey, setCurrentKey] = useState<string | null>(null);
+  const [consumedFocusNonce, setConsumedFocusNonce] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<{ key: string; text: string } | null>(null);
   const [savingText, setSavingText] = useState(false);
+  const [titleDrafts, setTitleDrafts] = useState<Record<string, string>>({});
+  const [savingTitle, setSavingTitle] = useState(false);
   const [pendingNotice, setPendingNotice] = useState('');
   const [pendingByScript, setPendingByScript] = useState<Record<string, string[]>>({});
   const [assigning, setAssigning] = useState(false);
   const [assignNote, setAssignNote] = useState('');
+  const [selectionNotice, setSelectionNotice] = useState('');
   const listRef = useRef<HTMLOListElement>(null);
   const readingRef = useRef<HTMLDivElement>(null);
   const url = `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/script-review?projectId=${encodeURIComponent(projectId)}`;
@@ -85,6 +91,9 @@ export default function FormulaScriptReviewPanel({
       setCopies(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => keys.has(key))));
       setCurrentKey(current => current && keys.has(current) ? current : next.scripts[0]?.key ?? null);
       return;
+    }
+    if (keepLocalEdits && !sameScripts && unsavedEditsRef.current) {
+      setSelectionNotice('脚本列表已更新，未保存的临时选择已按当前脚本表刷新；请核对后重新保存。');
     }
     unsavedEditsRef.current = false;
     setSelected(new Set(next.selection.items.map(item => item.key)));
@@ -126,17 +135,37 @@ export default function FormulaScriptReviewPanel({
     return scripts.filter(script => {
       if (filter === 'selected' && !selected.has(script.key)) return false;
       if (!text) return true;
-      return `${script.scriptNumber} ${script.bodyText}`.toLocaleLowerCase().includes(text);
+      return `${script.scriptNumber} ${script.title ?? ''} ${script.displayTitle} ${script.bodyText}`
+        .toLocaleLowerCase().includes(text);
     });
   }, [scripts, query, filter, selected]);
-  const currentIndex = matching.findIndex(script => script.key === currentKey);
+  const focusKey = focusScriptKey && focusScriptKey.nonce !== consumedFocusNonce ? focusScriptKey.key : null;
+  const activeKey = focusKey ?? currentKey;
+  const currentIndex = matching.findIndex(script => script.key === activeKey);
   const current = matching[currentIndex] ?? matching[0] ?? null;
   const nextScript = currentIndex >= 0 ? matching[currentIndex + 1] ?? null : matching[0] ?? null;
   const locked = readOnly || !view?.editable;
-  const selectedCopies = [...selected].reduce((sum, key) => sum + (copies[key] ?? 1), 0);
+  const selectedCopies = scripts.filter(script => selected.has(script.key))
+    .reduce((sum, script) => sum + (script.fixedCopiesOne ? 1 : copies[script.key] ?? 1), 0);
+  const selectionDirty = useMemo(() => {
+    if (!view) return false;
+    if (selected.size !== view.selection.items.length) return true;
+    return view.selection.items.some(item => !selected.has(item.key)
+      || (copies[item.key] ?? 1) !== item.copies);
+  }, [view, selected, copies]);
+  const titleValue = current
+    ? (Object.hasOwn(titleDrafts, current.key) ? titleDrafts[current.key]! : current.title ?? '')
+    : '';
+  const titleChanged = Boolean(current && titleValue !== (current.title ?? ''));
+
+  useEffect(() => {
+    unsavedEditsRef.current = selectionDirty;
+    onSelectionDirtyChange?.(selectionDirty);
+  }, [selectionDirty, onSelectionDirtyChange]);
 
   function toggle(key: string, checked: boolean) {
     unsavedEditsRef.current = true;
+    setSelectionNotice('');
     setSelected(previous => {
       const next = new Set(previous);
       if (checked) next.add(key); else next.delete(key);
@@ -156,7 +185,9 @@ export default function FormulaScriptReviewPanel({
           expectedInputRevision: view.inputRevision,
           expectedSettingsRevision: view.settingsRevision,
           scriptsSessionId: view.scriptsSessionId,
-          items: scripts.filter(script => selected.has(script.key)).map(script => ({ key: script.key, copies: copies[script.key] ?? 1 })),
+          items: scripts.filter(script => selected.has(script.key)).map(script => ({
+            key: script.key, copies: script.fixedCopiesOne ? 1 : copies[script.key] ?? 1,
+          })),
         }),
       }));
       unsavedEditsRef.current = false;
@@ -179,11 +210,46 @@ export default function FormulaScriptReviewPanel({
   function goNext() {
     if (!nextScript) return;
     setCurrentKey(nextScript.key);
+    if (focusScriptKey) setConsumedFocusNonce(focusScriptKey.nonce);
     window.requestAnimationFrame(() => {
       readingRef.current?.scrollTo({ top: 0 });
       listRef.current?.querySelector<HTMLElement>(`[data-script-key="${CSS.escape(nextScript.key)}"]`)
         ?.scrollIntoView({ block: 'nearest' });
     });
+  }
+
+  async function saveTitle() {
+    if (!view || !current || !titleChanged || savingTitle || locked) return;
+    const key = current.key;
+    const scriptsSessionId = view.draft?.sessionId ?? view.scriptsSessionId;
+    if (!scriptsSessionId) { setError('还没有确认的脚本表，不能保存标题。'); return; }
+    setSavingTitle(true); setError(''); setMessage('');
+    try {
+      const result = await readJson<{ changed: boolean; title: string | null; displayTitle: string }>(
+        await fetch(rewriteUrl, {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            action: 'title',
+            scriptsSessionId,
+            scriptKey: key,
+            title: titleValue,
+            expectedRevision: view.inputRevision,
+            expectedDraftRevision: view.draft?.draftRevision ?? 0,
+          }),
+        }),
+      );
+      setTitleDrafts(previous => {
+        const next = { ...previous };
+        delete next[key];
+        return next;
+      });
+      setMessage(result.changed ? '标题已单独保存；正文、已有镜头、编号和配音依据未改动。' : '标题没有变化。');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '标题未保存');
+    } finally {
+      setSavingTitle(false);
+    }
   }
 
   /**
@@ -192,8 +258,9 @@ export default function FormulaScriptReviewPanel({
    */
   async function saveFullText() {
     if (!view || !editing || savingText || !view.scriptsSessionId) return;
-    const session = view.draft ?? { sessionId: view.scriptsSessionId, draftRevision: 0 };
-    const isDraft = Boolean(view.draft);
+    const scriptsSessionId = view.draft?.sessionId ?? view.scriptsSessionId;
+    const expectedDraftRevision = view.draft?.draftRevision ?? 0;
+    const target = scripts.find(script => script.key === editing.key);
     setSavingText(true); setError(''); setMessage(''); setPendingNotice('');
     try {
       const result = await readJson<{
@@ -202,15 +269,17 @@ export default function FormulaScriptReviewPanel({
         pendingLines: Array<{ text: string }>;
       }>(await fetch(rewriteUrl, {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ scriptsSessionId: isDraft ? session.sessionId : view.scriptsSessionId,
+        body: JSON.stringify({ scriptsSessionId,
           scriptKey: editing.key, text: editing.text,
-          expectedRevision: view.inputRevision, expectedDraftRevision: isDraft ? session.draftRevision : 0 }),
+          expectedRevision: view.inputRevision, expectedDraftRevision }),
       }));
       const pending = result.pendingLines.length;
       setEditing(null);
       setMessage(pending
         ? `已保存到脚本修订；有 ${pending} 句还需要配镜，配好前这条稿不能开工。`
-        : '已保存到脚本修订；原有镜头已按改稿顺序保留。确认整表后才会使用新稿。');
+        : target?.origin === 'manuscript'
+          ? '已保存到脚本修订；标题保持独立，正文会在生成时按自动逐句配镜处理。确认整表后才会使用新稿。'
+          : '已保存到脚本修订；原有镜头已按改稿顺序保留。确认整表后才会使用新稿。');
       if (pending) setPendingNotice(result.pendingLines.map(line => line.text).join('\n'));
       await load();
     } catch (err) {
@@ -272,6 +341,13 @@ export default function FormulaScriptReviewPanel({
     </header>
     {error && <p role="alert" className="mx-3 mt-2 text-sm text-fail">{error}</p>}
     {message && <p role="status" className="mx-3 mt-2 text-xs text-ok">{message}</p>}
+    {selectionNotice && <p role="status" className="mx-3 mt-2 text-xs text-warn">{selectionNotice}</p>}
+    {view.hasPendingScripts && view.draft && <div role="status"
+      data-testid="script-review-pending-revision"
+      className="mx-3 mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warn/30 bg-warn/5 p-2 text-xs text-warn">
+      <span>修改已保存在待确认修订；到「准备脚本」确认整表后才会用于生成。</span>
+      <button type="button" className="btn-secondary text-xs" onClick={onPrepareScripts}>去确认修订</button>
+    </div>}
     {view.stale && <p className="mx-3 mt-2 rounded-lg border border-warn/30 bg-warn/5 p-2 text-xs text-warn">
       脚本修订已变化，当前选择是临时全选；核对后点「保存选择」。
     </p>}
@@ -285,12 +361,22 @@ export default function FormulaScriptReviewPanel({
         <div className="flex items-center gap-2 border-b border-hairline p-2">
           <button type="button" className="btn-secondary text-xs" disabled={locked}
             data-testid="script-review-select-all"
-            onClick={() => { setSelected(new Set(scripts.map(script => script.key))); setMessage('选择已修改，点「保存选择」后才用于生成。'); }}>
+            onClick={() => {
+              unsavedEditsRef.current = true;
+              setSelectionNotice('');
+              setSelected(new Set(scripts.map(script => script.key)));
+              setMessage('选择已修改，点「保存选择」后才用于生成。');
+            }}>
             全选
           </button>
           <button type="button" className="btn-secondary text-xs" disabled={locked}
             data-testid="script-review-clear-all"
-            onClick={() => { setSelected(new Set()); setMessage('选择已修改，点「保存选择」后才用于生成。'); }}>
+            onClick={() => {
+              unsavedEditsRef.current = true;
+              setSelectionNotice('');
+              setSelected(new Set());
+              setMessage('选择已修改，点「保存选择」后才用于生成。');
+            }}>
             取消全选
           </button>
           <span className="ml-auto text-xs text-ink-secondary" data-testid="script-review-list-count">
@@ -307,13 +393,17 @@ export default function FormulaScriptReviewPanel({
                 onChange={event => toggle(script.key, event.target.checked)} />
               <button type="button" className="min-w-0 flex-1 text-left"
                 aria-current={current?.key === script.key ? 'true' : undefined}
-                onClick={() => setCurrentKey(script.key)}>
-                <span className="text-xs text-ink-tertiary">{script.scriptNumber} · {script.platform}</span>
-                <span className="mt-0.5 block truncate text-sm text-ink" title={firstLine(script.bodyText)}>
-                  {firstLine(script.bodyText)}
+                onClick={() => {
+                  setCurrentKey(script.key);
+                  if (focusScriptKey) setConsumedFocusNonce(focusScriptKey.nonce);
+                }}>
+                <span className="text-xs text-ink-tertiary">{script.scriptNumber} · {script.platform ?? '未设平台'}</span>
+                <span className="mt-0.5 block truncate text-sm text-ink" title={script.displayTitle}
+                  data-testid={`script-review-list-title-${script.scriptNumber}`}>
+                  {script.displayTitle}
                 </span>
               </button>
-              {!view.viralConfirmed && <label className="ml-auto shrink-0 text-xs text-ink-secondary">份数
+              {!script.fixedCopiesOne && <label className="ml-auto shrink-0 text-xs text-ink-secondary">份数
                 <input aria-label={`脚本 ${script.scriptNumber} 份数`} type="number" min={1} max={1000}
                   className="ml-1 w-14 rounded border border-hairline px-1" disabled={locked || !selected.has(script.key)}
                   value={copies[script.key] ?? 1}
@@ -321,6 +411,7 @@ export default function FormulaScriptReviewPanel({
                     const count = event.target.valueAsNumber;
                     if (Number.isSafeInteger(count) && count > 0) {
                       unsavedEditsRef.current = true;
+                      setSelectionNotice('');
                       setCopies(previous => ({ ...previous, [script.key]: count }));
                     }
                   }} />
@@ -337,9 +428,42 @@ export default function FormulaScriptReviewPanel({
           data-testid="script-review-reading">
           {current ? <>
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h3 className="text-sm font-medium text-ink">第 {current.scriptNumber} 条 · {current.platform}</h3>
-              <p className="text-xs text-ink-tertiary">目标 {current.targetDurationSec} 秒</p>
+              <div>
+                <h3 className="text-base font-semibold text-ink" data-testid="script-review-title">{current.displayTitle}</h3>
+                <p className="mt-0.5 text-xs text-ink-tertiary">第 {current.scriptNumber} 条 · {current.platform ?? '未设平台'}</p>
+              </div>
+              <p className="text-xs text-ink-tertiary">
+                {current.targetDurationSec != null ? `预估时长 ${current.targetDurationSec} 秒` : '预估时长未设'}
+              </p>
             </div>
+            {!locked && (!editing || editing.key !== current.key) && <div
+              className="mt-3 rounded-lg border border-hairline bg-surface-subtle p-3"
+              data-testid="script-review-title-editor">
+              <label className="block text-xs text-ink-secondary">独立标题
+                <div className="mt-1 flex flex-wrap items-center gap-2">
+                  <input aria-label={`修改脚本 ${current.scriptNumber} 独立标题`} value={titleValue}
+                    placeholder={current.displayTitle} disabled={savingTitle || savingText}
+                    onChange={event => {
+                      setTitleDrafts(previous => ({ ...previous, [current.key]: event.target.value }));
+                      setError('');
+                    }}
+                    className="min-w-52 flex-1 rounded-lg border border-hairline bg-surface px-3 py-1.5 text-sm text-ink" />
+                  <button type="button" className="btn-primary text-xs"
+                    disabled={savingTitle || savingText || !titleChanged}
+                    onClick={() => void saveTitle()}>{savingTitle ? '保存中…' : '保存标题'}</button>
+                  {titleChanged && <button type="button" className="btn-secondary text-xs" disabled={savingTitle}
+                    onClick={() => setTitleDrafts(previous => {
+                      const next = { ...previous };
+                      delete next[current.key];
+                      return next;
+                    })}>取消</button>}
+                </div>
+              </label>
+              <p className="mt-1 text-xs text-ink-tertiary">
+                {current.title ? '标题单独保存；不会拼到正文，也不会改变已有镜头、编号和配音依据。'
+                  : '旧稿未单独填写标题，当前显示正文首句；保存后可单独修改。'}
+              </p>
+            </div>}
             {editing?.key === current.key ? <div className="mt-3 space-y-2">
               <label className="block text-xs text-ink-secondary">整篇文案（换行按输入保留）
                 <textarea aria-label={`修改脚本 ${current.scriptNumber} 全文`} value={editing.text}
@@ -352,7 +476,11 @@ export default function FormulaScriptReviewPanel({
                   onClick={() => void saveFullText()}>{savingText ? '保存中…' : '保存全文'}</button>
                 <button type="button" className="btn-secondary" disabled={savingText}
                   onClick={() => setEditing(null)}>取消</button>
-                <span className="text-xs text-ink-tertiary">改错字沿用镜头；删句移去对应镜头；新句会标成待配镜。</span>
+                <span className="text-xs text-ink-tertiary">
+                  {current.origin === 'manuscript'
+                    ? '正文单独保存，不会把标题拼入正文；生成时按自动逐句配镜处理。'
+                    : '改错字沿用镜头；删句移去对应镜头；新句会标成待配镜。'}
+                </span>
               </div>
             </div> : <>
               <p className="mt-3 whitespace-pre-wrap break-words text-[15px] leading-8 text-ink"
@@ -371,7 +499,7 @@ export default function FormulaScriptReviewPanel({
               <div className="mt-4 flex flex-wrap gap-2">
                 <button type="button" className="btn-secondary" disabled={locked}
                   onClick={() => setEditing({ key: current.key, text: current.bodyText })}>修改这条全文</button>
-                {onEditFullText && <button type="button" className="btn-secondary" disabled={locked}
+                {onEditFullText && current.origin !== 'manuscript' && <button type="button" className="btn-secondary" disabled={locked}
                   onClick={() => onEditFullText(current)}>按行修改</button>}
               </div>
             </>}

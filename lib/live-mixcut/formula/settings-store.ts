@@ -5,6 +5,7 @@ import { listBatchBgmTracks, type BatchBgmTrackView } from '../bgm.ts';
 import { assertFormulaBatch, getFormulaCollection } from './collection-store.ts';
 import { readFormulaInputs, formulaScriptSessionMatchesAny } from './import-store.ts';
 import type { FormulaScriptRow } from './workbook.ts';
+import { isViralPlatform } from '../viral/platforms.ts';
 import { parseFormulaSettings, type FormulaSettings } from './settings.ts';
 import { checkFormulaMusicSelection, selectFormulaMusicPool } from './settings-music.ts';
 import { parseFormulaProductionSettings, type FormulaProductionOptions } from './production-settings.ts';
@@ -14,6 +15,7 @@ import { readFormulaInputEditing } from './input-editing.ts';
 import { formulaMaterialAnalysisGap, type FormulaMaterialAnalysisGap } from './material-analysis.ts';
 import { formulaVoiceoverSpeechGap, type FormulaVoiceSpeechGap } from './speech-cache.ts';
 import { readFormulaScriptScope } from './analysis-scope.ts';
+import { formulaScriptFixedCopiesOne } from './script-contract.ts';
 
 export interface FormulaSavedSettings {
   id: string; revision: number; scriptsSessionId: string; settings: FormulaSettings; totalCopies: number; createdAt: string;
@@ -23,6 +25,8 @@ export interface FormulaSettingsView {
   hasPendingScripts: boolean; editable: boolean; stale: boolean;
   /** 已确认的 AI 脚本：每行固定 1 份，多出的份数已经是独立的脚本行。 */
   viralConfirmed: boolean;
+  /** 只有这些稿固定 1 份；追加到 AI 批次的手写稿不在此列。 */
+  fixedCopiesOneKeys: string[];
   saved: FormulaSavedSettings | null; tracks: BatchBgmTrackView[];
   productionOptions: FormulaProductionOptions;
   /** 缺画面分析或有效片段的素材（按编号）。 */
@@ -51,15 +55,21 @@ export function readFormulaSettings(db: Database.Database, projectId: string, ba
       id: string; revision: number; scriptsSessionId: string; contentJson: string; createdAt: string;
     } | undefined;
   const stored = record ? JSON.parse(record.contentJson) as FormulaSettings : null;
-  const settings = stored ? { ...stored, production: parseFormulaProductionSettings(stored.production), timing: parseFormulaTimingSettings(stored.timing) } : null;
+  const settings = stored ? {
+    ...stored,
+    production: parseFormulaProductionSettings(stored.production), timing: parseFormulaTimingSettings(stored.timing),
+  } : null;
+  if (settings && !isViralPlatform(settings.platform)) delete settings.platform;
   const saved = record && settings ? { id: record.id, revision: record.revision, scriptsSessionId: record.scriptsSessionId,
     settings, totalCopies: settings.selections.reduce((total, item) => total + item.copies, 0), createdAt: record.createdAt } : null;
   const editable = readFormulaInputEditing(db, projectId, batchId).editable;
   const scripts = (inputs.scripts?.rows ?? []).filter((row): row is FormulaScriptRow => 'scriptNumber' in row);
+  const fixedCopiesOneKeys = scripts.filter(formulaScriptFixedCopiesOne).map(script => script.key);
   // 待分析数按这次选中的脚本算，和生成前检查一致；还没选脚本时退回全部脚本。
   const scope = readFormulaScriptScope(db, projectId, batchId, scripts);
   return { inputRevision: inputs.revision, scriptsSessionId: inputs.scripts?.sessionId ?? null,
     scripts, editable, viralConfirmed: isViralConfirmedScripts(db, projectId, batchId, inputs.scripts?.sessionId ?? null),
+    fixedCopiesOneKeys,
     hasPendingScripts: inputs.drafts.some(draft => draft.kind === 'scripts' && draft.baseRevision === inputs.revision),
     stale: !!saved && saved.scriptsSessionId !== inputs.scripts?.sessionId,
     saved, tracks: listBatchBgmTracks(db), productionOptions: readFormulaProductionOptions(db),
@@ -87,12 +97,14 @@ export async function saveFormulaSettings(db: Database.Database, projectId: stri
   try {
     // 旧客户端只修改脚本/音乐时，保留已经保存的声音、包装与时长设置。
     const incoming = input.settings && typeof input.settings === 'object' && !Array.isArray(input.settings)
-      ? { ...input.settings, production: 'production' in input.settings ? input.settings.production : before.saved?.settings.production,
+      ? { ...input.settings, platform: 'platform' in input.settings ? input.settings.platform : before.saved?.settings.platform,
+        production: 'production' in input.settings ? input.settings.production : before.saved?.settings.production,
         timing: 'timing' in input.settings ? input.settings.timing : before.saved?.settings.timing } : input.settings;
     settings = parseFormulaSettings(incoming, before.scripts.map(script => script.key), before.saved?.settings.production.lutId);
   }
   catch (error) { throw new BatchDomainError('invalid_input', error instanceof Error ? error.message : '生成设置无效'); }
-  if (before.viralConfirmed && settings.selections.some(item => item.copies !== 1)) {
+  const fixedCopiesOne = new Set(before.fixedCopiesOneKeys);
+  if (settings.selections.some(item => fixedCopiesOne.has(item.key) && item.copies !== 1)) {
     throw new BatchDomainError('invalid_input', 'AI 脚本每行固定 1 份：多出的份数已经是独立脚本行，不能再按同号轮换');
   }
   const contentJson = JSON.stringify(settings);

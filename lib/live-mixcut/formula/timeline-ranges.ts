@@ -36,7 +36,7 @@ function unwind<T>(span: Span<T>, total: number): Array<{ value: T; frames: numb
 }
 
 /** 先找能保全原声/动作/配音的区间组合，再交给帧级计划器分配实际镜头长度。 */
-export function selectFormulaTimelineRanges(candidates: FormulaDurationSlot[][], target: FormulaDurationTarget,
+export function selectFormulaTimelineRanges(candidates: FormulaDurationSlot[][], target: FormulaDurationTarget | null,
   audio: Extract<FormulaDurationAudio, { status: 'ready' }>): { slots: FormulaDurationSlot[] } | { conflict: RangeConflict } {
   const options: Array<Option<FormulaDurationSlot>[]> = [];
   for (const choices of candidates) {
@@ -70,17 +70,19 @@ export function selectFormulaTimelineRanges(candidates: FormulaDurationSlot[][],
     }
     let totals: Span<Span<FormulaDurationSlot>>[] = [{ min: 0, max: 0 }];
     for (const group of grouped) totals = extend(totals, group);
-    const numerator = BigInt(target.durationUs) * BigInt(FINAL_EDIT_FPS);
-    const targetFrames = Number((numerator + BigInt(target.mode === 'strict_max' ? 0 : 500_000)) / BigInt(1_000_000))
-      - (target.scope === 'total' ? FINAL_EDIT_INTRO_FRAMES : 0);
+    const targetFrames = target
+      ? Number((BigInt(target.durationUs) * BigInt(FINAL_EDIT_FPS) + BigInt(target.mode === 'strict_max' ? 0 : 500_000)) / BigInt(1_000_000))
+        - (target.scope === 'total' ? FINAL_EDIT_INTRO_FRAMES : 0)
+      : null;
     const best = totals.reduce((best, span) => {
+      if (targetFrames === null || !target) return span.min < best.min ? span : best;
       const at = Math.min(span.max, Math.max(span.min, targetFrames));
       const bestAt = Math.min(best.max, Math.max(best.min, targetFrames));
       const score = target.mode === 'strict_max' && at > targetFrames ? Number.POSITIVE_INFINITY : Math.abs(at - targetFrames);
       const bestScore = target.mode === 'strict_max' && bestAt > targetFrames ? Number.POSITIVE_INFINITY : Math.abs(bestAt - targetFrames);
       return score < bestScore ? span : best;
     });
-    const frames = Math.min(best.max, Math.max(best.min, targetFrames));
+    const frames = targetFrames === null ? best.min : Math.min(best.max, Math.max(best.min, targetFrames));
     return { slots: unwind(best, frames).flatMap(group => unwind(group.value, group.frames).map(item => item.value)) };
   } catch (error) {
     if (!(error instanceof RangeSearchLimit)) throw error;
