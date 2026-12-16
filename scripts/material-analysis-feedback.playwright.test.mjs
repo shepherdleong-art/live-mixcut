@@ -171,6 +171,11 @@ try {
   const ranges = await json(rangesUrl, undefined, 'GET');
   const successAsset = ranges.items.find(item => item.names.includes(successName));
   assert(successAsset);
+  // 原路径登记延迟探测媒体。先在线打开原片，取得保存片段需要的可信时长。
+  const media = await fetch(`${origin}/api/live-mixcut/assets/${successAsset.assetId}/preview?projectId=${project.id}&original=1`);
+  assert.equal(media.status, 200);
+  assert.equal(media.headers.get('x-preview-source'), 'original');
+  await media.arrayBuffer();
   await json(rangesUrl, { assetId: successAsset.assetId, contentFingerprint: successAsset.contentFingerprint,
     expectedInputRevision: ranges.inputRevision, expectedRangeRevision: 0, confirmed: true,
     ranges: [{ inUs: 0, outUs: 560_000 }] }, 'PUT');

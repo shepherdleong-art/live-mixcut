@@ -994,7 +994,10 @@ try {
   await page.getByRole('button', { name: '去生成设置', exact: true }).click();
   await expect(page.getByTestId('script-tab-settings')).toHaveAttribute('aria-pressed', 'true', { timeout: 60_000 });
   const reviewUrl = `/api/live-mixcut/viral/review${q}&batchId=${batchId}`;
-  assert.equal((await api(reviewUrl)).state, 'needs_schedule');
+  const pendingReview = await api(reviewUrl);
+  assert.equal(pendingReview.state, 'needs_schedule');
+  assert.equal(pendingReview.model, null);
+  assert(!calls.some(call => call.kind === 'ranking'), '点击生成前不提前配镜');
   await expect(page.getByRole('heading', { name: '选择脚本与生成设置', exact: true })).toBeVisible({ timeout: 20_000 });
 
   // 在生成设置配置声音和包装，点击生成时才准备编号公式。
@@ -1017,8 +1020,8 @@ try {
   assert.equal(generation.outputCount, 1);
   const review = await api(reviewUrl);
   assert.equal(review.state, 'confirmed');
-  assert.equal(review.model, null);
-  assert(!calls.some(call => call.kind === 'ranking'));
+  assert.equal(review.model?.id, provider.id);
+  assert.equal(calls.filter(call => call.kind === 'ranking').length, 1, '点击生成后按所选模型配镜一次');
   const film = review.films.find(item => item.status === 'planned');
   assert(film, '生成请求已保存初始镜头');
   assert.equal(film.formula.split(' ')[0], speechCode, '编号公式从真实原声口播开始');

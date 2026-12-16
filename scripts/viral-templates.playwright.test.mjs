@@ -44,7 +44,7 @@ try {
     cwd: path.resolve('.next/standalone'),
     env: {
       ...process.env,
-      CREATIVE_STUDIO_DATA_ROOT: root,
+      LIVE_MIXCUT_DATA_ROOT: root, CREATIVE_STUDIO_DATA_ROOT: root,
       CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE: '1',
       NEXT_TELEMETRY_DISABLED: '1',
       HOSTNAME: '127.0.0.1',

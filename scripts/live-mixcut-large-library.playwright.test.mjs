@@ -259,10 +259,11 @@ try {
   const folderResult = (folder = 'all', query = '') =>
     api(`${base}/material-folders?${q}&folder=${folder}${query ? `&q=${encodeURIComponent(query)}` : ''}`, undefined, 'GET');
 
-  await expect(page.getByRole('button', { name: '选择视频', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: '选择视频', exact: true })).toHaveCount(0);
   bridge = await installDesktopImportBridge(page, origin);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await bridge.expectNativePicker();
+  await expect(page.getByRole('button', { name: '选择视频', exact: true })).toBeEnabled();
   const importStarted = Date.now();
   await bridge.chooseFiles(files);
   // 首次代理选择出现在全部上传和资料刷新结束后；此时才读取这一批的 300 个内容指纹。

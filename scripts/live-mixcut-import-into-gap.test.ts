@@ -33,7 +33,7 @@ try {
   const { checkBatchProductionReadiness } = await import('../lib/live-mixcut/readiness.ts');
   const { schemaUpgradeRuntimePaths } = await import('../lib/schema-upgrade/runtime.ts');
   const { createBatchProduction } = await import('../lib/live-mixcut/versions.ts');
-  const { registerManagedCopy, resolveSourceFilePath } = await import('../lib/live-mixcut/media-catalog.ts');
+  const { registerManagedCopy, listAssetSources, verifyAssetSources, resolveSourceFilePath } = await import('../lib/live-mixcut/media-catalog.ts');
   const { registerFormulaAssetBinding, setFormulaMaterialDisabled } = await import('../lib/live-mixcut/formula/material-bindings.ts');
   const { createFormulaImportSession, confirmFormulaImportSession } = await import('../lib/live-mixcut/formula/import-store.ts');
   const { saveFormulaSettings } = await import('../lib/live-mixcut/formula/settings-store.ts');
@@ -254,7 +254,7 @@ try {
   // PS838 等价夹具：真实 mp4 用合成动态画面（testsrc2），导出后按帧核对画面确实在动。
   setBatchPreviewMode(db, 'p', batchId, 'skipped');
   const importedFile = ps838Source ?? path.join(root, 'X9_导入_靠包.mp4');
-  if (!ps838Source) await runFfmpeg(['-f', 'lavfi', '-i', 'testsrc2=s=64x64:r=25:d=4', '-c:v', 'libx264',
+  if (!ps838Source) await runFfmpeg(['-f', 'lavfi', '-i', 'testsrc2=s=1280x736:r=25:d=4', '-c:v', 'libx264',
     '-pix_fmt', 'yuv420p', '-y', importedFile]);
   const receipt = await importFormulaShotGapMedia(db, 'p', batchId, plan.planId,
     { sourcePath: importedFile, kind: 'managed', displayName: path.basename(importedFile) });
@@ -270,6 +270,18 @@ try {
   assert.ok(['ready', 'not_needed'].includes(proxyRow.status), `代理应可播或免转码：${proxyRow.status} ${proxyRow.failureReason ?? ''}`);
 
   // 四、离线失败：导入后原片不可读时，应用到本句整体拒绝，草稿保持。
+  if (!ps838Source) {
+    assert.equal(proxyRow.status, 'ready');
+    const managedPath = resolveSourceFilePath(listAssetSources(db, receipt.assetId)[0]!.locationJson);
+    const proxyTime = fs.statSync(proxyRow.proxyPath).mtimeMs;
+    fs.renameSync(managedPath, managedPath + '.offline');
+    await assert.rejects(fill(second, receipt.assetId), /恢复工作台数据|从备份恢复原文件/);
+    assert.equal(view().shotGaps.length, 1);
+    fs.renameSync(managedPath + '.offline', managedPath);
+    await verifyAssetSources(db, receipt.assetId);
+    assert.equal(listAssetSources(db, receipt.assetId)[0]!.health, 'healthy');
+    assert.equal(fs.statSync(proxyRow.proxyPath).mtimeMs, proxyTime);
+  }
   const offlineFile = path.join(root, 'X10_离线.mp4');
   fs.copyFileSync(importedFile, offlineFile);
   const offline = await importFormulaShotGapMedia(db, 'p', batchId, plan.planId,

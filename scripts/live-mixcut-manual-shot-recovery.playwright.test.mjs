@@ -355,6 +355,22 @@ try {
     assert.ok(response.ok(), await response.text());
     return fixture.request(`${c.base}/outputs/${planId}/arrangement${c.q}`);
   };
+  await expect(add).toHaveCount(0);
+  const webReplacement = await dropG1(page.locator('div[class*="clipBlock"]').filter({ hasText: importedAsset.displayName }).first());
+  const webClip = webReplacement.clips.find(clip => clip.clipId === firstManual.clipId);
+  assert.equal(webClip.assetId, g1.assetId);
+  assert.equal(webClip.sourceStartUs, g1.usableInUs);
+  assert.equal(webClip.timelineEndUs, moved.timelineEndUs);
+  const [undoSwap] = await Promise.all([
+    page.waitForResponse(response => response.url().includes(`/outputs/${planId}/clips?`) && response.request().method() === 'POST'),
+    page.getByTitle('撤销 (⌘Z)', { exact: true }).click(),
+  ]);
+  assert.ok(undoSwap.ok(), await undoSwap.text());
+  assert.deepEqual((await getView()).clips, accepted.clips);
+  await page.getByRole('button', { name: '准备素材', exact: true }).click();
+  await page.evaluate(() => { window.desktopBridge = { chooseMediaFiles: window.chooseTestFiles }; });
+  await page.getByRole('button', { name: '检查成片', exact: true }).click();
+  await expect(add).toBeEnabled();
   const replaced = await dropG1(page.locator('div[class*="clipBlock"]').filter({ hasText: importedAsset.displayName }).first());
   const changedClip = replaced.clips.find(clip => clip.clipId === firstManual.clipId);
   assert.equal(changedClip.assetId, g1.assetId);
@@ -369,6 +385,8 @@ try {
   assert.equal(last.sourceEndUs, Math.min(g1.usableOutUs, g1.usableInUs + 3_000_000));
   report.checks.push('无缺口成片拖入已分析素材，等长换片与追加从有效入点开始，出点不超过有效范围');
 
+  assert.deepEqual(originals(), before);
+  assert.deepEqual(snapshot(), frozen);
   assert.deepEqual(uploads, []);
   report.checks.push('网页与桌面审片均无上传请求，原片字节和修改时间不变，未新增托管文件');
   assert.deepEqual(errors, [], `页面不能有未捕获错误：${errors.join(' / ')}`);
