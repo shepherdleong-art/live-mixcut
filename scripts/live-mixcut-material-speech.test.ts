@@ -15,9 +15,10 @@ delete process.env.FINAL_EDIT_ALIGNMENT_API_KEY;
 delete process.env.FINAL_EDIT_ALIGNMENT_MODEL;
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'formula-material-speech-'));
-process.env.LIVE_MIXCUT_DATA_ROOT = root;
+process.env.CREATIVE_STUDIO_DATA_ROOT = process.env.LIVE_MIXCUT_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
 const db = new Database(path.join(root, 'live-mixcut.db'));
+assert.equal(path.resolve(db.name), path.join(root, 'live-mixcut.db'));
 const { closeDb } = await import('../lib/db.ts');
 const originalFetch = globalThis.fetch;
 try {

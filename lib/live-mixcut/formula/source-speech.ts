@@ -47,6 +47,7 @@ export async function analyzeFormulaSourceSpeech(db: Database.Database, projectI
   /** 口播台词（素材文件名里 “ ” 中间的字），清洗时用来避免误剪台词本身。 */
   plannedLine?: string | null;
   /** 调用方已经核验过的原片；分析运行里同一段素材只核验一次。 */
+  analysisPath?: string;
   candidate?: FormulaVerifiedCandidate | null;
 }, service: SpeechTranscriptionAdapter | (() => SpeechTranscriptionAdapter), signal: AbortSignal): Promise<FormulaSourceSpeech> {
   signal.throwIfAborted();
@@ -85,7 +86,7 @@ export async function analyzeFormulaSourceSpeech(db: Database.Database, projectI
   const audioPath = assertNoStorageSymlink(storageRoot, relative);
   try {
     // 保留音轨相对视频起点的延迟。补齐仅用于识别坐标，不是成片的静音占位素材。
-    await withMediaLane('analysis', () => runFfmpeg(['-i', resolveSourceFilePath(candidate.location), '-map', '0:a:0', '-vn',
+    await withMediaLane('analysis', () => runFfmpeg(['-i', input.analysisPath ?? resolveSourceFilePath(candidate.location), '-map', '0:a:0', '-vn',
       '-af', 'aresample=16000:async=1:first_pts=0,apad', '-t', String(mediaDurationUs / 1_000_000),
       '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '-y', audioPath], { timeoutMs: 90_000, signal }), signal);
     signal.throwIfAborted();

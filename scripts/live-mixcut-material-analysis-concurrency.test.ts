@@ -8,13 +8,14 @@ import Database from 'better-sqlite3';
 // 使用与工作台相同的 SQLite 日志模式，视觉服务由本地夹具控制。
 // 恢复窗口压到 50ms：验收要的是"限流后恢复"的行为，不是硬等 60 秒。
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'formula-analysis-pool-'));
-process.env.LIVE_MIXCUT_DATA_ROOT = root;
+process.env.CREATIVE_STUDIO_DATA_ROOT = process.env.LIVE_MIXCUT_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
 delete process.env.CREATIVE_STUDIO_VOLC_ASR_API_KEY;
 delete process.env.FINAL_EDIT_ALIGNMENT_BASE_URL;
 delete process.env.FINAL_EDIT_ALIGNMENT_API_KEY;
 process.env.CREATIVE_STUDIO_ANALYSIS_RECOVERY_MS = '50';
 const db = new Database(path.join(root, 'workbench.db'));
+assert.equal(path.resolve(db.name), path.join(root, 'workbench.db'));
 const { closeDb } = await import('../lib/db.ts');
 try {
   db.pragma('journal_mode = WAL');

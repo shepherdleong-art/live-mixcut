@@ -8,10 +8,11 @@ import ExcelJS from 'exceljs';
 
 // 内存里的数据库 + 假的视觉服务：不调用任何真实模型。
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'formula-analysis-'));
-process.env.LIVE_MIXCUT_DATA_ROOT = root;
+process.env.CREATIVE_STUDIO_DATA_ROOT = process.env.LIVE_MIXCUT_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
 const db = new Database(path.join(root, 'workbench.db'));
 try {
+  assert.equal(path.resolve(db.name), path.join(root, 'workbench.db'));
   db.pragma('foreign_keys=ON');
   db.exec("CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL); INSERT INTO projects VALUES ('p','画面分析');");
   const { runFfmpeg } = await import('../lib/ffmpeg.ts');
@@ -430,6 +431,46 @@ try {
   assert.deepEqual(afterPatch.profile?.manualFields, ['description']);
   assert.notEqual(afterPatch.profile?.id, patched.id, '补齐生成新的 AI 版本并保留人工来源');
 
+  // 工单 07：以真实批次的整理入口和可控视觉服务验证读取路径与等待策略。
+  const proxyBatch = createBatchProduction(db, 'p', '代理分析', undefined, { planningMode: 'formula' });
+  const mov = await video('large.mov', 'blue');
+  registerFormulaAssetBinding(db, 'p', proxyBatch, { assetId: mov, sourcePath: 'G8_蓝.mov' });
+  const paths: string[] = [];
+  const analyzeProxy = () => organizeFormulaMaterialNotes(db, 'p', proxyBatch,
+    { expectedRevision: readFormulaMaterialNotes(db, 'p', proxyBatch).revision },
+    { ...vision, analyze: async input => { paths.push(input.filePath); return vision.analyze(input); } });
+  const disabled = await analyzeProxy();
+  assert.deepEqual(paths, []);
+  assert.match(disabled.run!.errors[0].message, /开启.*代理/);
+  const { setBatchPreviewMode, getPreviewProxyRow } = await import('../lib/live-mixcut/preview-proxy/store.ts');
+  setBatchPreviewMode(db, 'p', proxyBatch, 'enabled');
+  const queue = await import('../lib/live-mixcut/preview-proxy/queue.ts');
+  const { cancelFormulaMaterialAnalysis } = await import('../lib/live-mixcut/formula/material-notes.ts');
+  const release = queue.holdPreviewProxyQueueForTests(db);
+  const light = await video('direct.mp4', 'chartreuse');
+  registerFormulaAssetBinding(db, 'p', proxyBatch, { assetId: light, sourcePath: 'G9_绿.mp4' });
+  const running = analyzeProxy();
+  try {
+    for (let i = 0; i < 200; i++) {
+      const view = readFormulaMaterialNotes(db, 'p', proxyBatch);
+      if (view.items.some(item => item.source.assetId === light && item.analysis)
+        && view.run?.progress.analysisInputs?.[mov] === 'preparing') break;
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    const current = readFormulaMaterialNotes(db, 'p', proxyBatch);
+    assert.equal(current.run?.progress.analysisInputs?.[mov], 'preparing');
+    assert.equal(paths.length, 1);
+    assert.equal(queue.pendingPreviewProxyItems(db).length, 1);
+    cancelFormulaMaterialAnalysis(db, 'p', proxyBatch, { expectedRevision: current.revision, runId: current.run!.id });
+    assert.equal((await running).run?.state, 'cancelled');
+  } finally { release(); }
+  await queue.waitForPreviewProxyQueue(db);
+  assert.equal(paths.length, 1);
+  paths.length = 0;
+  const prepared = await analyzeProxy();
+  assert.equal(queue.previewProxyStartedOrder(db).filter(id => id === mov).length, 1);
+  assert.deepEqual(paths, [getPreviewProxyRow(db, 'p', mov)?.proxyPath], JSON.stringify(prepared.run?.errors));
+  calls.length = 0;
   console.log('formula-material-analysis: 每段只分析一次、换批次复用、口播补视觉、整池范围、生成前检查、失败重试、旧方法重做与底稿合并通过');
 } finally {
   const { processLifecycle } = await import('../lib/process-lifecycle.ts');
