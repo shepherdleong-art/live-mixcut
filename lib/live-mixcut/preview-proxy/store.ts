@@ -725,8 +725,11 @@ export async function validateAnalysisProxy(row: PreviewProxyRow, source: BatchA
   const registered = JSON.parse(row.mediaJson);
   const media = await probeVideoMedia(row.proxyPath, { signal }).catch(() => null);
   signal.throwIfAborted();
+  if (original.hasAudio && media && !media.hasAudio) {
+    throw new BatchDomainError('invalid_input', '原片有声音，但代理缺少音轨，请重新准备该条代理');
+  }
   if (!media || media.errorMessage || !isDirectlyPlayable(media, row.proxyPath)
     || media.width !== registered.width || media.height !== registered.height
     || media.durationUs !== registered.durationUs || registered.sourceDurationUs !== original.durationUs
-    || (original.hasAudio && !media.hasAudio) || !isProxyReadable(row)) throw invalid();
+    || Math.abs(media.width * original.height / original.width - media.height) > 3 || !isProxyReadable(row)) throw invalid();
 }

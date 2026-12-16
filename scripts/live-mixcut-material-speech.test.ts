@@ -92,6 +92,66 @@ try {
         scenes: [{ startUs: 0, endUs: 3_000_000, description: '画面', labels: [], qualityScore: 1 }], folders: [] };
     } });
 
+  // 真实登记一对不同标记的原片与代理。识别请求中的 WAV 可直接测频。
+  const pair = createBatchProduction(db, 'p', '配对取证', undefined, { planningMode: 'formula' });
+  const camera = path.join(root, 'camera.mov');
+  async function marker(file: string, color: string, hz: number) {
+    await runFfmpeg(['-f','lavfi','-i', `color=${color}:s=96x64:r=25:d=3`, '-f','lavfi','-i',
+      `sine=frequency=${hz}:duration=3`, '-c:a','aac','-c:v','libx264','-y',file]);
+  }
+  await marker(camera, 'red', 440);
+  const asset = await registerManagedCopy(db, 'p', { sourcePath: camera });
+  registerFormulaAssetBinding(db, 'p', pair, { assetId: asset, sourcePath: 'G8_取证.mov' });
+  const store = await import('../lib/live-mixcut/preview-proxy/store.ts');
+  const queue = await import('../lib/live-mixcut/preview-proxy/queue.ts');
+  const { statIdentityJson } = await import('../lib/live-mixcut/media-catalog.ts');
+  store.setBatchPreviewMode(db, 'p', pair, 'enabled');
+  queue.enqueueBatchPreviewProxies(db, 'p', pair);
+  queue.kickPreviewProxyQueue(db);
+  await queue.waitForPreviewProxyQueue(db);
+  const row = store.getPreviewProxyRow(db, 'p', asset)!;
+  assert.equal(row.status, 'ready', row.failureReason ?? '');
+  await marker(row.proxyPath, 'blue', 880);
+  store.updatePreviewProxyRow(db, row.id, { status: 'ready', mediaJson: JSON.stringify({
+    ...JSON.parse(row.mediaJson), ...await (await import('../lib/ffmpeg.ts')).probeVideoMedia(row.proxyPath), proxyIdentity: statIdentityJson(fs.statSync(row.proxyPath)),
+  }) });
+  store.setBatchPreviewMode(db, 'p', pair, 'skipped');
+  let crossings = 0;
+  const previous = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const wav = Buffer.from(JSON.parse(String(init?.body)).audio.data, 'base64');
+    for (let i = 16000; i < 48000; i += 2) {
+      if (wav.readInt16LE(i) <= 0 && wav.readInt16LE(i+2) > 0) crossings++;
+    }
+    return previous(url, init);
+  };
+  const model = vision({ current: 0, max: 0 });
+  const pixel = path.join(root, 'pixel.rgb');
+  const paired = await organizeFormulaMaterialNotes(db, 'p', pair,
+    { expectedRevision: readFormulaMaterialNotes(db, 'p', pair).revision }, { ...model,
+      analyze: async ({ filePath }) => {
+        await runFfmpeg(['-i',filePath,'-frames:v','1','-pix_fmt','rgb24','-f','rawvideo','-y',pixel]);
+        return model.analyze();
+      } });
+  assert.deepEqual(paired.run?.errors, []);
+  assert.ok(fs.readFileSync(pixel)[2] > 240);
+  assert.ok(Math.abs(crossings - 880) < 5, String(crossings));
+  const { listFormulaMaterialAnalyses } = await import('../lib/live-mixcut/formula/material-analysis.ts');
+  assert.equal([...listFormulaMaterialAnalyses(db, 'p').values()][0].analysis.analysisEvidence?.method, 'packet-pts/1');
+  globalThis.fetch = previous;
+  // 原片有声但代理漏音轨，不能把它缓存成无声或无人声。
+  const silent = path.join(root, 'silent.mp4');
+  await runFfmpeg(['-i',row.proxyPath,'-an','-c:v','copy','-y',silent]);
+  fs.copyFileSync(silent, row.proxyPath);
+  const { listAssetSources } = await import('../lib/live-mixcut/media-catalog.ts');
+  const { probeVideoMedia } = await import('../lib/ffmpeg.ts');
+  const changed = { ...row, mediaJson: JSON.stringify({ ...JSON.parse(row.mediaJson),
+    proxyIdentity: statIdentityJson(fs.statSync(row.proxyPath)) }) };
+  await assert.rejects(store.validateAnalysisProxy(changed, listAssetSources(db, asset)[0],
+    row.contentFingerprint, await probeVideoMedia(camera), new AbortController().signal), /缺少音轨/);
+  asrCalls = 0;
+  asrAttempts.clear();
+
   // 等首轮四路同时到达，避免用固定 HTTP 延迟跟本机音轨解码速度赛跑。
   const batchA = createBatchProduction(db, 'p', '混合并发', undefined, { planningMode: 'formula' });
   const combo = { current: 0, max: 0 };

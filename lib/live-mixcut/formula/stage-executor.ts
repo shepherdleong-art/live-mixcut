@@ -355,6 +355,7 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
         // 清洗要用冻结的计划台词判断「这句本来就以口令开头/结尾」；
         // 它只用于清洗，实际字幕仍来自识别出的演员原声。
         const plannedLine = plannedLineForGeneration(request, source.assetId);
+        let checkAnalysisInput: (() => void) | undefined;
         let result = (() => {
           // 新快照已经冻结识别原文和逐字时间；执行只认快照，不读今天的缓存表。
           const snapshot = formulaGenerationMaterialSnapshot(request);
@@ -382,7 +383,8 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
           const cached = identity ? readFormulaSourceSpeechCache(db, claim.task.projectId, source.contentFingerprint, identity) : null;
           return cached ? formulaSourceSpeechFromCache(cached, source.assetId, candidate.sourceId, plannedLine) : null;
         })() ?? findReusableFormulaSpeech(db, claim.task.projectId, source) ?? await analyzeFormulaSourceSpeech(db, claim.task.projectId, { assetId: source.assetId,
-          contentFingerprint: source.contentFingerprint, sources: [{ id: candidate.sourceId, location: candidate.location }], manualSpeech: source.manualSpeech, plannedLine },
+          contentFingerprint: source.contentFingerprint, sources: [{ id: candidate.sourceId, location: candidate.location }], manualSpeech: source.manualSpeech,
+          plannedLine, batchId: claim.task.batchId, onPrepared(media) { checkAnalysisInput = media.check; } },
         () => resolveFormulaSpeechService(source.service), signal);
         // 旧批次的识别结果在这里按同一份计划台词补做清洗，不再调用识别服务。
         result = withCleanedSourceSpeech(result, plannedLine);
@@ -409,6 +411,7 @@ export function createFormulaStageExecutor(resolveModel: (request: FormulaGenera
         if (result.status !== 'needs_attention') result = { ...result, sourceId: verified.sourceId };
         signal.throwIfAborted();
         return { commit() {
+          checkAnalysisInput?.();
           if (isFormulaRulesV2(request.rulesVersion)) recheckFormulaCandidateCached(db, claim.task.projectId, verified);
           else recheckFormulaCandidate(db, claim.task.projectId, verified);
           db.prepare('INSERT INTO live_mixcut_stage_results (stageId,resultJson,createdAt) VALUES (?,?,?)')

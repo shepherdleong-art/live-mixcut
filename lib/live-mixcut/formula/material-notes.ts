@@ -3,7 +3,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type Database from 'better-sqlite3';
-import { BatchDomainError } from '../errors.ts';
+import { prepareAnalysisInput, waitWithSignal, type AnalysisInput } from './analysis-input.ts';
+import { originalObservation } from './analysis-clock.ts';
 import { assertFormulaBatch, bumpFormulaCollectionRevision, getFormulaCollection } from './collection-store.ts';
 import { getFormulaMaterialIndex } from './material-bindings.ts';
 import { readFormulaInputs } from './import-store.ts';
@@ -23,8 +24,7 @@ import {
 } from '../../media-core/effective-boundary-policy.ts';
 import { dataRoot } from '../../data-root.ts';
 import { sanitizeMessage } from '../../log-sanitize.ts';
-import { ensurePreviewProxyForAnalysis, waitForAnalysisProxy } from '../preview-proxy/queue.ts';
-import { getPreviewProxyRow, isDirectlyPlayable, isProxyReadable, updatePreviewProxyRow, validateAnalysisProxy } from '../preview-proxy/store.ts';
+import { BatchDomainError } from '../errors.ts';
 import { listAssetSources, resolveSourceFilePath } from '../media-catalog.ts';
 import { verifyFormulaCandidateCached, recheckFormulaCandidateCached } from './candidate-cache.ts';
 import type { FormulaVerifiedCandidate } from './candidate-media.ts';
@@ -238,16 +238,7 @@ function sleepUnlessAborted(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 /** 共享工作仍用整轮信号；单条超时只取消当前等待者，不连带取消其他素材。 */
-function waitWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) return Promise.reject(signal.reason ?? new Error('aborted'));
-  return new Promise<T>((resolve, reject) => {
-    const cleanup = () => signal.removeEventListener('abort', onAbort);
-    const onAbort = () => { cleanup(); reject(signal.reason ?? new Error('aborted')); };
-    signal.addEventListener('abort', onAbort, { once: true });
-    promise.then(value => { cleanup(); resolve(value); }, error => { cleanup(); reject(error); });
-    if (signal.aborted) onAbort();
-  });
-}
+
 
 function emptyProgress(): FormulaMaterialRunProgress {
   const boundaryCounter = (): FormulaMaterialProgressCounter => ({ total: 0, done: 0, failed: 0, reused: 0 });
@@ -1268,7 +1259,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
       started.progress.video.done += 1;
     };
     // 按素材共享验证和等待。只有已经进入转码队列的等待者让出本批工作窗口。
-    const inputs = new Map<string, Promise<{ filePath: string; check: () => void }>>();
+    const inputs = new Map<string, Promise<AnalysisInput>>();
     const states: NonNullable<FormulaMaterialRunProgress['analysisInputs']> = {};
     started.progress.analysisInputs = states;
     const calls = new Map<string, number>();
@@ -1287,53 +1278,6 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
     }
     let waiting = 0;
     let wake: (() => void) | undefined;
-    async function prepareInput(candidate: FormulaVerifiedCandidate) {
-      const { assetId, contentFingerprint } = candidate;
-      const check = () => recheckFormulaCandidateCached(db, projectId, candidate);
-      check();
-      const source = listAssetSources(db, assetId).find(row => row.id === candidate.sourceId);
-      if (!source) throw new BatchDomainError('invalid_input', '原片来源已变更，请重新链接后重试');
-      const filePath = resolveSourceFilePath(candidate.location);
-      if (isDirectlyPlayable(candidate.media, filePath)) return { filePath, check };
-      let row = getPreviewProxyRow(db, projectId, assetId);
-      if (!row || row.status === 'pending' || row.status === 'generating') {
-        if (!ensurePreviewProxyForAnalysis(db, projectId, batchId, assetId, source, contentFingerprint)) {
-          states[assetId] = 'disabled';
-          throw new BatchDomainError('invalid_input', '缺少分析代理，请开启批次预览代理后重试');
-        }
-        waiting++;
-        wake?.();
-        try {
-          await waitWithSignal(waitForAnalysisProxy(db, assetId), signal);
-          assertRunActive();
-        } finally { waiting--; }
-        row = getPreviewProxyRow(db, projectId, assetId);
-      }
-      if (!row || row.status !== 'ready') {
-        throw new BatchDomainError('invalid_input', '代理准备失败，请单条重试。' + (row?.failureReason ?? ''));
-      }
-      const proxy = row;
-      try {
-        await validateAnalysisProxy(proxy, source, contentFingerprint, candidate.media, signal);
-      } catch (error) {
-        signal.throwIfAborted();
-        const current = getPreviewProxyRow(db, projectId, assetId);
-        if (current?.status === 'ready' && current.id === proxy.id && current.updatedAt === proxy.updatedAt
-          && current.mediaJson === proxy.mediaJson && current.proxyPath === proxy.proxyPath) {
-          updatePreviewProxyRow(db, proxy.id, { status: 'failed', failureReason: '代理已失效，请重新准备该条代理' });
-        }
-        throw error;
-      }
-      return { filePath: proxy.proxyPath, check: () => {
-        check();
-        const current = getPreviewProxyRow(db, projectId, assetId);
-        if (!current || current.id !== proxy.id || current.sourceId !== candidate.sourceId
-          || current.contentFingerprint !== contentFingerprint || current.proxyPath !== proxy.proxyPath
-          || current.mediaJson !== proxy.mediaJson || !isProxyReadable(current)) {
-          throw new BatchDomainError('invalid_input', '分析代理已变化，请重新准备该条后重试');
-        }
-      } };
-    }
     async function analysisInput(candidate: FormulaVerifiedCandidate) {
       const id = candidate.assetId;
       try {
@@ -1341,7 +1285,10 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
         if (!pending) {
           states[id] = 'preparing';
           writeProgress();
-          pending = prepareInput(candidate);
+          pending = prepareAnalysisInput(db, projectId, batchId, candidate, signal, {
+            disabled() { states[id] = 'disabled'; },
+            waiting(delta) { waiting += delta; if (delta > 0) wake?.(); },
+          });
           inputs.set(id, pending);
         }
         const result = await pending;
@@ -1395,7 +1342,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
           const boundary = resolveAutomaticVideoBoundary({ durationUs: candidate.media.durationUs,
             speech: boundarySpeechCaches.get(fingerprint), plannedLine: item.plannedLine,
             audioStatus: started.speechService.configured ? 'pending' : 'unconfigured' });
-          const analysis = { ...observed, durationUs: candidate.media.durationUs, boundary,
+          const analysis = { ...originalObservation(observed, media.clock), analysisEvidence: media.evidence, durationUs: candidate.media.durationUs, boundary,
             usableRanges: boundary.startUs !== null && boundary.endUs !== null
               ? [{ startUs: boundary.startUs, endUs: boundary.endUs, qualityScore: 1 }] : [] };
           itemSignal.throwIfAborted();
@@ -1503,7 +1450,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
           assetId: item.source.assetId, contentFingerprint: item.source.contentFingerprint,
           sources: [{ id: candidate.sourceId, location: candidate.location }],
           // 这里只取得同内容共用的原始转写，绑定的计划台词在读取转写时分别清洗。
-          candidate, analysisPath: media?.filePath,
+          candidate, media, batchId,
         }, controlledSpeechService, speechSignal);
         media?.check();
         signal.throwIfAborted();
@@ -1646,6 +1593,7 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
           || factsUseFormalTailPolicy(decisionStart?.facts));
         let reviewMedia: Awaited<ReturnType<typeof analysisInput>> | undefined;
         const result = await runFormulaLunaBoundary({
+          reviewInput: () => reviewMedia,
           resolveReviewPath: async () => {
             reviewMedia = await analysisInput(candidate);
             return reviewMedia.filePath;
