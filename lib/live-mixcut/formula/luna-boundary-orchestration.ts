@@ -634,14 +634,17 @@ export async function runFormulaLunaBoundary(input: FormulaLunaBoundaryInput): P
       reviewPath = await input.resolveReviewPath?.() ?? input.filePath;
       try {
         prepared = await prepareLocally(signal => stages.prepareVideo({ filePath: reviewPath, signal }));
-        const clock = input.reviewInput?.()?.clock;
+        const review = input.reviewInput?.();
+        const clock = review?.clock;
         if (clock) {
           // Keep proxy packet PTS and time base for seeking, label model frames on the original timeline.
           if (prepared.frames.length !== clock.evidence.frames) throw new Error('复核帧时间映射不完整，请重新准备代理');
-          prepared = { ...prepared, timing: { ...prepared.timing, durationUs: clock.timing.durationUs },
+          prepared = { ...prepared, analysisProfile: review.evidence.profile,
+            timing: { ...prepared.timing, durationUs: clock.timing.durationUs },
             frames: prepared.frames.map(frame => ({ ...frame, timeUs: clock.toOriginal(frame.timeUs) })) };
         }
       } catch (error) {
+        prepared = null;
         input.signal.throwIfAborted();
         const message = error instanceof Error ? error.message : String(error);
         preparationIssue = `Luna 原片时间核验失败：${message}`;

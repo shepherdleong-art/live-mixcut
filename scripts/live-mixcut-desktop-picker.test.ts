@@ -55,7 +55,7 @@ const ipcMain = {
   },
   removeHandler: (channel: string) => { registered.delete(channel); },
 };
-let nextDialogSelection: { canceled: boolean; filePaths: string[] } = { canceled: true, filePaths: [] };
+const nextDialogSelection: { canceled: boolean; filePaths: string[] } = { canceled: true, filePaths: [] };
 const dialogCalls: Array<{ title?: string; properties?: string[] }> = [];
 let currentOrigin = '';
 const stubWebContents: Record<string, unknown> = {
@@ -68,17 +68,17 @@ stubWebContents.mainFrame = {
   get url() { return `${currentOrigin}/live-mixcut/${projectIdForWorkbench || 'project-1'}`; },
   get webContents() { return stubWebContents; },
 };
-const electronStubPath = path.join(root, 'electron-stub.cjs');
+const electronStubPath = path.join(root, 'electron-stub.mjs');
 fs.writeFileSync(electronStubPath, `
-module.exports = {
-  ipcMain: globalThis.__desktopPickerIpcMain,
-  app: { getVersion: () => 'test' },
-  dialog: { showOpenDialog: async (_window, options) => {
+  export const ipcMain = globalThis.__desktopPickerIpcMain;
+  export const app = { getVersion: () => 'test' };
+  export const nativeTheme = {};
+  export const dialog = { showOpenDialog: async (_window, options) => {
     globalThis.__desktopPickerDialogs.push(options);
     return globalThis.__desktopPickerSelection;
-  } },
-  shell: { openPath: async () => '', showItemInFolder: () => {} },
-  BrowserWindow: class {
+  } };
+  export const shell = { openPath: async () => '', showItemInFolder: () => {} };
+  export class BrowserWindow {
     constructor() {}
     on() {}
     once() {}
@@ -86,8 +86,7 @@ module.exports = {
     isDestroyed() { return false; }
     show() {}
     webContents = globalThis.__desktopPickerWebContents;
-  },
-};
+  }
 `);
 const hook = registerHooks({
   resolve(specifier, context, next) {
@@ -107,7 +106,9 @@ Object.assign(globalThis, {
   __desktopPickerWebContents: stubWebContents,
 });
 
-const { createWindow } = await import('../dist-desktop/window.js');
+// Exercise the checked-out IPC handlers even on a clean checkout or after a branch switch.
+const { createWindow } = await import('../desktop/window.ts');
+hook.deregister();
 
 interface PickerResult {
   requestId: string;

@@ -86,6 +86,23 @@ test('cancellation and shutdown drain a stalled version check before returning',
   assert.equal(await waitForFfmpegIdle(0), 0);
 });
 
+test('CPU batch proxies preserve variable frame timing for analysis', async t => {
+  withCpuOverride(t, 'cpu');
+  const request = await batchRequest(t);
+  request.sourcePath = path.join(path.dirname(request.temporaryPath), 'camera.mov');
+  request.profile.cpuFilter = previewProxyScaleFilter();
+  await runFfmpeg(['-f', 'lavfi', '-i', 'testsrc2=s=160x90:r=25:d=4',
+    '-vf', "select='lt(n,20)+not(mod(n,4))+gte(n,80)'", '-fps_mode', 'vfr',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', request.sourcePath]);
+  const run = createPreviewProxyTranscodeRunner({ log() {} });
+  const result = await run(request, { timeoutMs: 30_000 });
+  assert.equal(result.encoder, 'libx264');
+  const { analysisClock } = await import('../lib/live-mixcut/formula/analysis-clock.ts');
+  const clock = await analysisClock(request.sourcePath, request.temporaryPath);
+  assert.equal(clock.evidence.frames, 55);
+  assert.equal(clock.evidence.maxDeltaUs, 0);
+});
+
 test('the controlled cache profile encodes the first video and all optional audio on CPU', async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'preview-proxy-transcode-'));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));

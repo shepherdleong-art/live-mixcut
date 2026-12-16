@@ -112,6 +112,8 @@ try {
   await play();
   assert.equal(await formal(), null);
   const [offline] = items(old);
+  assert.equal(offline!.available, false);
+  assert.equal(offline!.offlineProxyAvailable, true);
   assert.deepEqual(offline!.codes.map(code => code.logicalCode), ['M7']);
   assert.deepEqual(offline!.codes[0]!.candidateAssetIds, []);
   assert.deepEqual(offline!.range, original.range);

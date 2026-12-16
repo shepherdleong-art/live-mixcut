@@ -1098,6 +1098,9 @@ try {
   // 只有播放头进入这一句的正片区间时，预览才应该显示同一条字幕。
   const introSec = FINAL_EDIT_INTRO_DURATION_US / 1_000_000;
   await expect.poll(async () => {
+    const audioErrors = await preview.locator('audio').evaluateAll(tracks =>
+      tracks.filter(track => track.error).map(track => track.error.message));
+    assert.deepEqual(audioErrors, [], '播放首句时预览人声轨应能正常解码');
     const playheadSec = Number(await preview.getByLabel('播放位置', { exact: true }).inputValue());
     const label = await preview.locator('svg[role="img"]').getAttribute('aria-label');
     const bodyUs = Math.round((playheadSec - introSec) * 1_000_000);

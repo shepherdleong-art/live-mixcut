@@ -18,7 +18,8 @@ try {
   }
   await make(original, true);
   await make(proxy, false);
-  const { analysisClock } = await import('../lib/live-mixcut/formula/analysis-clock.ts');
+  const { analysisClock, OriginalTimingError } = await import('../lib/live-mixcut/formula/analysis-clock.ts');
+  await assert.rejects(analysisClock(path.join(root, 'missing.mov'), proxy), OriginalTimingError);
   const clock = await analysisClock(original, proxy);
   assert.equal(clock.evidence.frames, 600);
   assert.equal(clock.evidence.maxDeltaUs, 19_960);

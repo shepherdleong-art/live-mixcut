@@ -461,6 +461,25 @@ try {
     assert.equal(current.run?.progress.analysisInputs?.[mov], 'preparing');
     assert.equal(paths.length, 1);
     assert.equal(queue.pendingPreviewProxyItems(db).length, 1);
+    // Two batches waiting on a shared transcode must not block another batch with ready media.
+    const second = createBatchProduction(db, 'p', '共用等待', undefined, { planningMode: 'formula' });
+    registerFormulaAssetBinding(db, 'p', second, { assetId: mov, sourcePath: 'G8_蓝.mov' });
+    setBatchPreviewMode(db, 'p', second, 'enabled');
+    const secondRun = organizeFormulaMaterialNotes(db, 'p', second,
+      { expectedRevision: readFormulaMaterialNotes(db, 'p', second).revision }, vision);
+    try {
+      const ready = createBatchProduction(db, 'p', '可立即分析', undefined, { planningMode: 'formula' });
+      const readyAsset = await video('another.mp4', 'salmon');
+      registerFormulaAssetBinding(db, 'p', ready, { assetId: readyAsset, sourcePath: 'G13_就绪.mp4' });
+      const result = await organizeFormulaMaterialNotes(db, 'p', ready,
+        { expectedRevision: readFormulaMaterialNotes(db, 'p', ready).revision }, vision);
+      assert.equal(result.run?.state, 'completed');
+      assert.ok(result.items[0].analysis);
+    } finally {
+      const waiting = readFormulaMaterialNotes(db, 'p', second);
+      cancelFormulaMaterialAnalysis(db, 'p', second, { expectedRevision: waiting.revision, runId: waiting.run!.id });
+      await secondRun;
+    }
     cancelFormulaMaterialAnalysis(db, 'p', proxyBatch, { expectedRevision: current.revision, runId: current.run!.id });
     assert.equal((await running).run?.state, 'cancelled');
   } finally { release(); }

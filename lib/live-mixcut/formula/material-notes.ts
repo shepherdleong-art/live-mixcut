@@ -3,7 +3,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type Database from 'better-sqlite3';
-import { prepareAnalysisInput, waitWithSignal, type AnalysisInput } from './analysis-input.ts';
+import { prepareAnalysisInput, type AnalysisInput } from './analysis-input.ts';
+import { waitWithSignal } from '../../wait-with-signal.ts';
 import { originalObservation } from './analysis-clock.ts';
 import { assertFormulaBatch, bumpFormulaCollectionRevision, getFormulaCollection } from './collection-store.ts';
 import { getFormulaMaterialIndex } from './material-bindings.ts';
@@ -184,6 +185,7 @@ export interface FormulaMaterialProgressCounter {
   reused?: number;
 }
 export interface FormulaMaterialRunProgress {
+  waitingOnlyForProxy?: boolean;
   analysisInputs?: Record<string, 'preparing' | 'disabled' | 'failed' | 'ready' | 'calling'>;
   organize: { total: number; done: number; failed: number };
   video: { total: number; done: number; failed: number };
@@ -236,9 +238,6 @@ function sleepUnlessAborted(ms: number, signal: AbortSignal): Promise<void> {
     signal.addEventListener('abort', onAbort, { once: true });
   });
 }
-
-/** 共享工作仍用整轮信号；单条超时只取消当前等待者，不连带取消其他素材。 */
-
 
 function emptyProgress(): FormulaMaterialRunProgress {
   const boundaryCounter = (): FormulaMaterialProgressCounter => ({ total: 0, done: 0, failed: 0, reused: 0 });
@@ -780,7 +779,9 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
     }
     const visionModel = (pendingVideo.length || needsClassifier) ? model : null;
     if (visionModel) {
-      const active = db.prepare("SELECT count(*) AS count FROM live_mixcut_formula_material_organize_runs WHERE state='running' AND providerId=? AND updatedAt>?")
+      const active = db.prepare(`SELECT count(*) AS count FROM live_mixcut_formula_material_organize_runs
+        WHERE state='running' AND providerId=? AND updatedAt>?
+          AND json_extract(progressJson, '$.waitingOnlyForProxy') IS NOT 1`)
         .get(visionModel.id, new Date(Date.now() - RUN_LEASE_MS).toISOString()) as { count: number };
       if (active.count >= 2) throw new BatchDomainError('conflict', '此模型已有两批素材在分析，请稍后重试');
     }
@@ -1297,6 +1298,10 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
               } else {
                 waiting -= proxyWaiters.get(id) ?? 0;
                 proxyWaiters.delete(id);
+                if (started.progress.waitingOnlyForProxy) {
+                  delete started.progress.waitingOnlyForProxy;
+                  writeProgress();
+                }
               }
             },
           });
@@ -1354,10 +1359,11 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
           }, true);
           media.check();
           assertVideoContentAnalysis(observed);
-          const boundary = resolveAutomaticVideoBoundary({ durationUs: candidate.media.durationUs,
+          const durationUs = media.clock?.timing.durationUs ?? candidate.media.videoDurationUs ?? candidate.media.durationUs;
+          const boundary = resolveAutomaticVideoBoundary({ durationUs,
             speech: boundarySpeechCaches.get(fingerprint), plannedLine: item.plannedLine,
             audioStatus: started.speechService.configured ? 'pending' : 'unconfigured' });
-          const analysis = { ...originalObservation(observed, media.clock), analysisEvidence: media.evidence, durationUs: candidate.media.durationUs, boundary,
+          const analysis = { ...originalObservation(observed, media.clock), analysisEvidence: media.evidence, durationUs, boundary,
             usableRanges: boundary.startUs !== null && boundary.endUs !== null
               ? [{ startUs: boundary.startUs, endUs: boundary.endUs, qualityScore: 1 }] : [] };
           itemSignal.throwIfAborted();
@@ -1861,6 +1867,11 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
           active.add(task);
         }
         if (!active.size) break;
+        // Keep the run lease, but release its admission slot while every worker awaits the proxy queue.
+        if (waiting === active.size && !started.progress.waitingOnlyForProxy) {
+          started.progress.waitingOnlyForProxy = true;
+          writeProgress();
+        }
         const queued = new Promise<void>(resolve => { wake = resolve; });
         await Promise.race([...active, queued]);
         wake = undefined;

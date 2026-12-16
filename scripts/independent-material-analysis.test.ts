@@ -130,6 +130,7 @@ try {
   assert.equal(notes.items[0].profile.id, manualId, 'visual range metadata preserves the authoritative manual profile');
   assert.equal(notes.items[0].profile.content.description, '人工说明先保存');
   assert.deepEqual(notes.run.progress, {
+    analysisInputs: { [item.source.assetId]: 'ready' },
     organize: { total: 1, done: 1, failed: 0 }, video: { total: 1, done: 1, failed: 0 },
     review: { total: 1, done: 1, failed: 0 },
     boundary: {

@@ -37,6 +37,7 @@ export interface LunaSourceIdentity {
 }
 
 export interface LunaPreparedVideo {
+  analysisProfile?: string;
   timing: LunaVideoTiming;
   frames: LunaPreparedFrame[];
   source: LunaSourceIdentity;

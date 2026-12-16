@@ -79,7 +79,7 @@ const {
   readVideoEffectiveBoundary, videoEffectiveUsableRanges,
   VIDEO_BOUNDARY_ANALYSIS_METHOD, VIDEO_BOUNDARY_REVIEW_METHOD,
 } = await import('../lib/media-core/adapters/video-analysis.ts');
-const { upsertPreviewProxyRow } = await import('../lib/live-mixcut/preview-proxy/store.ts');
+const { getPreviewProxyRow, setBatchPreviewMode } = await import('../lib/live-mixcut/preview-proxy/store.ts');
 const { prepareAssetPreviewProxy } = await import('../lib/live-mixcut/preview-proxy/generate.ts');
 
 type Json = Record<string, unknown>;
@@ -440,12 +440,20 @@ try {
     raw: { kind: 'partial', startFrame: 5, endFrame: 13, startEvidence: ['产品就位'], endEvidence: ['运镜结束'], reason: '' },
   });
 
+  const voiceHashBefore = await computeFileSha256(voicePath);
+  const beforeAnalysis = snapshotDirectory(mediaRoot);
+  setBatchPreviewMode(getDb(), project.id, project.batchId, 'enabled');
   resetCounters();
   const notes = await explicitAnalyze([
     largeAsset.bindingId, openingAsset.bindingId, manualAsset.bindingId, fillerAsset.bindingId,
     relocateAsset.bindingId, proxyAsset.bindingId, voiceAsset.bindingId,
   ]);
-  assert.equal(notes.run?.state, 'completed', `显式分析失败：${notes.run?.message ?? ''}`);
+  assert.equal(notes.run?.state, 'completed', `显式分析失败：${JSON.stringify(notes.run?.errors)}`);
+  const sidecar = getPreviewProxyRow(getDb(), project.id, voiceAsset.assetId);
+  const otherProxy = getPreviewProxyRow(getDb(), project.id, proxyAsset.assetId);
+  assert.ok(sidecar?.status === 'ready' && otherProxy?.status === 'ready');
+  const generated = new Set([sidecar, otherProxy].map(row => path.relative(mediaRoot, row.proxyPath)));
+  assert.deepEqual(snapshotDirectory(mediaRoot).filter(row => !generated.has(row.relative)), beforeAnalysis);
   assert.equal(counters.analyze, 7, '显式分析只对七条素材各调用一次画面模型');
   assert.equal(counters.review, 0,
     'the retired reviewBoundary adapter is not called by the explicit analysis run');
@@ -638,16 +646,12 @@ try {
   // ---------------------------------------------------------------------------
   // 6. 预览代理在原片旁准备、Range 播放；正式来源仍是原片。
   // ---------------------------------------------------------------------------
-  const voiceHashBefore = await computeFileSha256(voicePath);
   const proxyRootBefore = snapshotDirectory(mediaRoot);
   const proxyResponseOriginal = await previewResponse(openingAsset.assetId, 'bytes=0-99');
   assert.equal(proxyResponseOriginal.status, 206);
   assert.equal(proxyResponseOriginal.headers.get('x-preview-source'), 'original');
   assert.equal((await proxyResponseOriginal.arrayBuffer()).byteLength, 100);
 
-  const source = listAssetSources(getDb(), voiceAsset.assetId).find(item => item.sourceKind === 'linked')!;
-  const sidecar = upsertPreviewProxyRow(getDb(), { projectId: project.id, assetId: voiceAsset.assetId,
-    source, contentFingerprint: `sha256:${voiceHashBefore}`, fingerprint: voiceHashBefore });
   assert.equal((await prepareAssetPreviewProxy(getDb(), project.id, voiceAsset.assetId)).ok, true);
   const proxyPreview = await previewResponse(voiceAsset.assetId);
   assert.equal(proxyPreview.status, 200, `代理预览失败：${proxyPreview.status}`);
@@ -658,7 +662,7 @@ try {
   const controlledProxy = sidecar.proxyPath;
   assert.equal(path.dirname(controlledProxy), path.join(path.dirname(voicePath), 'proxy'));
   assert.equal(await computeFileSha256(voicePath), voiceHashBefore);
-  assert.deepEqual(snapshotDirectory(mediaRoot).filter(row => row.relative !== path.relative(mediaRoot, controlledProxy)), proxyRootBefore);
+  assert.deepEqual(snapshotDirectory(mediaRoot), proxyRootBefore, '播放复用分析时已准备的代理');
   const proxyRange = await previewResponse(voiceAsset.assetId, 'bytes=0-99');
   assert.equal(proxyRange.status, 206, '代理也必须支持 Range');
   assert.equal(proxyRange.headers.get('x-preview-source'), 'proxy');

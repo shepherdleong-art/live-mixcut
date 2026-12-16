@@ -162,6 +162,21 @@ try {
     [[5_000_000, 7_000_000, 0, 2_000_000], [0, 1_000_000, 2_000_000, 3_000_000]]);
   const renderInput = { db, projectId: 'p', batchId, batchVersionId: request.batchVersionId, planId, outputVersionId: view.outputVersionId!,
     outputSize: { width: 64, height: 64 } };
+  // Chromium may abandon a preload as playback opens a second range on the same voice track.
+  const { resolveFormulaPreviewVoiceTrack } = await import('../lib/live-mixcut/formula/preview-voice-track.ts');
+  const preload = new AbortController();
+  const track = (signal: AbortSignal) => resolveFormulaPreviewVoiceTrack({
+    ...renderInput, signal, expectedHash: view.formulaPreview!.audioTimeline.voiceTrack!.contentHash,
+  });
+  const preloading = track(preload.signal);
+  const playback = track(new AbortController().signal);
+  preload.abort();
+  const [cancelled, playing] = await Promise.allSettled([preloading, playback]);
+  assert.equal(cancelled.status, 'rejected');
+  if (playing.status === 'rejected') throw playing.reason;
+  assert.equal(playing.value.mimeType, 'audio/flac');
+  assert.ok(fs.statSync(playing.value.absolutePath).size > 0);
+  assert.equal((await track(new AbortController().signal)).cacheHit, true);
   const expectedRenderHash = computeFullRenderContractHash({ ...resolveFullRenderContract(db, view.outputVersionId!),
     outputWidth: 64, outputHeight: 64 });
   const beforeRender = (db.prepare('SELECT arrangementJson FROM live_mixcut_output_versions WHERE id=?')

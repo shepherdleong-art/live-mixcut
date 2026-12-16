@@ -728,6 +728,11 @@ export async function validateAnalysisProxy(row: PreviewProxyRow, source: BatchA
   if (original.hasAudio && media && !media.hasAudio) {
     throw new BatchDomainError('invalid_input', '原片有声音，但代理缺少音轨，请重新准备该条代理');
   }
+  // Compare measured streams only. Allow two AAC frames of encoder padding/rounding at 44.1/48 kHz.
+  if (original.audioDurationSource === 'stream' && media?.audioDurationSource === 'stream'
+    && original.audioDurationUs && media.audioDurationUs && media.audioDurationUs + 50_000 < original.audioDurationUs) {
+    throw new BatchDomainError('invalid_input', '代理音轨不完整，请重新准备该条代理');
+  }
   if (!media || media.errorMessage || !isDirectlyPlayable(media, row.proxyPath)
     || media.width !== registered.width || media.height !== registered.height
     || media.durationUs !== registered.durationUs || registered.sourceDurationUs !== original.durationUs

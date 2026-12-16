@@ -25,7 +25,8 @@ type Decode = 'CUDA' | 'CPU';
 type Mode = 'cuda' | 'upload' | 'nvenc' | 'cpu';
 
 const NVENC_ARGS = ['-c:v', 'h264_nvenc', '-preset', 'p4', '-profile:v', 'high', '-rc', 'vbr', '-cq', '36', '-b:v', '0', '-forced-idr', '1'];
-const NVENC_TIMING_ARGS = ['-enc_time_base:v', 'demux', '-fps_mode', 'passthrough'];
+// Batch analysis pairs frames by PTS. Keep VFR gaps even after a fallback to libx264.
+const BATCH_TIMING_ARGS = ['-enc_time_base:v', 'demux', '-fps_mode', 'passthrough'];
 export const PREVIEW_PROXY_KEYFRAME_INTERVAL_SEC = 0.5;
 const PREVIEW_PROXY_KEYFRAME_ARGS = ['-force_key_frames', `expr:gte(t,n_forced*${PREVIEW_PROXY_KEYFRAME_INTERVAL_SEC})`];
 const PROBE_LIMIT_MS = 10_000;
@@ -237,7 +238,7 @@ export function createPreviewProxyTranscodeRunner(deps: {
               '-init_hw_device', 'cuda=probe', '-filter_hw_device', 'probe',
               '-f', 'lavfi', '-display_rotation', '0', '-i', 'color=size=320x240:rate=1',
               '-vf', 'format=nv12,hwupload,scale_cuda=256:256:format=nv12', '-frames:v', '1', '-an',
-              ...NVENC_ARGS, ...NVENC_TIMING_ARGS, '-f', 'null', '-',
+              ...NVENC_ARGS, ...BATCH_TIMING_ARGS, '-f', 'null', '-',
             ], { binaryPath, timeoutMs, signal: options.signal });
             remaining();
             pendingCapability = capabilityResult(true);
@@ -292,7 +293,7 @@ export function createPreviewProxyTranscodeRunner(deps: {
           '-vf', gpuFilter ? gpuFilter.filter : profile.cpuFilter,
           ...(encoder === 'libx264' ? ['-c:v', encoder, '-preset', 'veryfast', '-crf', String(profile.cpuCrf)] : NVENC_ARGS),
           ...PREVIEW_PROXY_KEYFRAME_ARGS,
-          ...(encoder === 'h264_nvenc' ? NVENC_TIMING_ARGS : []),
+          ...(profile.hardware === 'cuda' ? BATCH_TIMING_ARGS : []),
           ...(!gpuFilter || gpuFilter.rotate ? ['-pix_fmt', 'yuv420p'] : []),
           '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', '-f', 'mp4', request.temporaryPath,
         ];

@@ -200,6 +200,12 @@ try {
     proxyIdentity: statIdentityJson(fs.statSync(row.proxyPath)) }) };
   await assert.rejects(store.validateAnalysisProxy(changed, listAssetSources(db, asset)[0],
     row.contentFingerprint, await probeVideoMedia(camera), new AbortController().signal), /缺少音轨/);
+  await runFfmpeg(['-i', silent, '-f', 'lavfi', '-i', 'sine=frequency=880:duration=1',
+    '-c:v', 'copy', '-c:a', 'aac', '-y', row.proxyPath]);
+  const truncated = { ...row, mediaJson: JSON.stringify({ ...JSON.parse(row.mediaJson),
+    proxyIdentity: statIdentityJson(fs.statSync(row.proxyPath)) }) };
+  await assert.rejects(store.validateAnalysisProxy(truncated, listAssetSources(db, asset)[0],
+    row.contentFingerprint, await probeVideoMedia(camera), new AbortController().signal), /音轨不完整/);
   asrCalls = 0;
   asrAttempts.clear();
 

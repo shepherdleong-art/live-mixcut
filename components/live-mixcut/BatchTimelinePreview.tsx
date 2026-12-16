@@ -994,7 +994,7 @@ export default function BatchTimelinePreview({
   }, [active, activeClip, activeMedia?.proxyReady, playheadSec, proxyPlayback, proxyWait, stopPlayback]);
 
   const playFrom = (startAt: number) => {
-    if (proxyWait && activeClip) {
+    if (proxyWait && activeClip && startAt === playheadSec) {
       resumeProxy.current = { clipId: activeClip.clipId, sec: startAt };
       return;
     }

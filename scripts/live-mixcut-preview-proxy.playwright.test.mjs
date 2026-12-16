@@ -305,6 +305,9 @@ try {
   // 刷新页面（模拟重新打开工作台），确认原片离线时代理仍能播放和保存。
   await page.reload({ waitUntil: 'networkidle' });
   await page.getByRole('button', { name: /^查看素材 M71_/ }).click();
+  const offlinePlayer = page.getByTestId('material-preview');
+  await expect(offlinePlayer).toBeVisible();
+  await expect.poll(() => offlinePlayer.evaluate(video => video.readyState)).toBeGreaterThan(0);
   await page.getByTestId('material-details-open').click();
   await expect(details).toBeVisible();
   await expect(details.getByTestId('material-proxy-offline-original')).toContainText('正在使用代理 · 原片离线',

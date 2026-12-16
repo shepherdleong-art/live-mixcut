@@ -353,6 +353,17 @@ try {
     'the same content and timing keep the same stage key across source paths');
   assert.equal(replacementProviderCalls, 0);
 
+  const proxyCoarse = await stages.locateCoarse({
+    prepared: { ...prepared, analysisProfile: 'preview-720p-test' },
+    cacheDir: path.join(root, 'cache-proxy-profile'),
+    projectTaskScope: 'task:fixture',
+    contentFingerprint: 'content-fixture',
+    speechReference: speech,
+  });
+  assert.equal(proxyCoarse.cacheIdentity?.inputs.analysisProfile, 'preview-720p-test');
+  assert.notEqual(proxyCoarse.cacheIdentity?.key, coarse.cacheIdentity?.key,
+    'a proxy profile change must not be reported as evidence from the previous input');
+
   const markerFile = path.join(root, 'last-marker.mp4');
   await runFfmpeg([
     '-f', 'lavfi', '-i', 'color=blue:s=96x96:r=25:d=4',

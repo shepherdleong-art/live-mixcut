@@ -785,7 +785,7 @@ export default function FormulaMaterialBrowser({
     : movedOut && visibleItems.length
       ? `已移出 · ${visibleItems.length}`
       : `${visibleItems.length} 条`;
-  const available = Boolean(selected?.available && selected.status !== 'archived');
+  const available = Boolean((selected?.available || selected?.offlineProxyAvailable) && selected.status !== 'archived');
   const inlinePlayerVisible = stepActive && !detailsOpen && (expanded ? false : compact ? mobilePreviewOpen : true);
   const sourceName = selected?.sources[0]?.sourceName ?? '';
   const sourceIssues = selected?.sources.filter(source => source.health !== 'healthy') ?? [];
@@ -987,7 +987,7 @@ export default function FormulaMaterialBrowser({
   }
 
   function openLargeFor(item: FormulaMaterialViewItem): void {
-    if (!item.available || item.status === 'archived') return;
+    if ((!item.available && !item.offlineProxyAvailable) || item.status === 'archived') return;
     if (item.assetId !== selectedAssetId) {
       lastSelectedRef.current = item.assetId;
       setCurrentTime(0);
@@ -1167,6 +1167,8 @@ export default function FormulaMaterialBrowser({
     <p>
       {selected?.available
         ? '这条来源当前不可用，但同一素材仍有其他健康来源可继续使用。'
+        : selected?.offlineProxyAvailable
+          ? '仍可使用已登记的预览代理。正式生成前请恢复原片。'
         : changedSource
           ? '原片内容与登记身份不一致，不能继续预览或用于正式生成。'
           : '原片暂不可读，预览和正式生成暂不可用；素材资料与绑定仍保留。'}
@@ -1484,7 +1486,7 @@ export default function FormulaMaterialBrowser({
             {inlinePlayerVisible ? renderVideo('material-preview', styles.video)
               : <div className={styles.unavailable}>{selected.status === 'archived' ? '素材已归档，不能播放'
                 : selected.sources.some(source => source.excludedReason === 'preview') ? '预览代理文件已排除，原片不可用'
-                  : selected.available ? '打开预览后播放' : '素材文件不可用'}</div>}
+                  : available ? '打开预览后播放' : '素材文件不可用'}</div>}
             {movedOut && <p className={styles.movedHint} role="status" data-testid="material-moved-out">
               已移出「{folderLabel(folder)}」，预览和播放位置保留
             </p>}
