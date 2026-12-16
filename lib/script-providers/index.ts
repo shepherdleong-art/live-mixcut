@@ -30,7 +30,7 @@ import {
   usesAnthropicMessages,
 } from './anthropic-messages.ts';
 import { geminiAnalyzeSellingPoints, geminiCompleteJson } from './gemini.ts';
-import { toScriptProviderMeta } from './config.ts';
+import { toScriptProviderMeta, usesGatewayOutputLimit } from './config.ts';
 import { isCosMediaConfigured, tryUploadBufferToCosAndSign } from '../cos-media.ts';
 import type { LlmUsageContext, LlmUsageContextInput } from '../usage-llm.ts';
 import {
@@ -251,6 +251,6 @@ export async function analyzeSellingPoints(
 
   return parseJsonResponse<AnalysisResult>(rawText, config.name, {
     finishReason: lastFinishReason,
-    maxTokens: runtime.maxTokens,
+    maxTokens: usesGatewayOutputLimit(runtime) ? null : runtime.maxTokens,
   });
 }

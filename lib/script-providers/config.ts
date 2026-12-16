@@ -55,6 +55,13 @@ export function scriptProviderProtocolFields(apiStyle: ApiStyle): {
 /** 公司网关内置视觉模型的规范模型名；LiteLLM 的 `model_name` 必须与之完全一致。 */
 export const COMPANY_LUNA_MODEL = 'GPT-5-6-Luna-Standard';
 export const COMPANY_DEEPSEEK_FLASH_MODEL = 'DeepSeek-V4-1-Flash-OpenAi';
+
+/** 公司 DeepSeek 的推理和正文共用输出额度，交给网关决定。旧库的数值保留给其他连接方式。 */
+export function usesGatewayOutputLimit(provider: Pick<ScriptProviderRuntimeConfig, 'apiStyle' | 'executionScope' | 'model'>): boolean {
+  return provider.apiStyle === 'openai-compatible' && provider.executionScope === 'company'
+    && /^deepseek(?:-|$)/i.test(provider.model.trim());
+}
+
 /**
  * 公司网关默认本机代理地址。
  *
@@ -229,7 +236,7 @@ export function toScriptProviderMeta(runtime: ScriptProviderRuntimeConfig): Prov
     enabled: runtime.enabled ? 1 : 0,
     hasApiKey: runtime.hasApiKey,
     missing: runtime.missing,
-    maxTokens: runtime.maxTokens,
+    maxTokens: usesGatewayOutputLimit(runtime) ? undefined : runtime.maxTokens,
     visionCostPerRequest: runtime.visionCostPerRequest,
     executionScope: runtime.executionScope,
   };

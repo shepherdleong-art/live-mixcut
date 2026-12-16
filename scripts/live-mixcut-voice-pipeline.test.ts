@@ -766,6 +766,34 @@ try {
     planId: legacyPlanId, status: 'skipped', reason: '这条成片是按旧帧率排的，重新排片后才能继续',
   });
 
+  // 同一条脚本既有已选口播，又有缺镜句，原声和配音仍要落成待补镜草稿。
+  const gapBatch = createBatchProduction(db, 'p', '原声与缺镜句', undefined, { planningMode: 'formula' });
+  registerFormulaAssetBinding(db, 'p', gapBatch, { assetId: voId, sourcePath: 'VO1_口播_真人_“好擦洗。”.mp4' });
+  registerFormulaAssetBinding(db, 'p', gapBatch, { assetId: stillId, sourcePath: 'G1_静物_正面.mp4' });
+  registerFormulaAssetBinding(db, 'p', gapBatch, { assetId: spareId, sourcePath: 'G2_静物_侧面.mp4' });
+  await seedFormulaMaterialAnalysis({ db }, 'p', gapBatch, { fullRanges: true });
+  const gapImport = await createFormulaImportSession(db, 'p', gapBatch, { kind: 'scripts', filename: 'AI脚本-缺镜.xlsx',
+    scriptMetadata: { origin: 'ai_script', requiresLineMatching: true },
+    bytes: Buffer.from(await book.xlsx.writeBuffer()), expectedRevision: 3 });
+  confirmFormulaImportSession(db, 'p', gapBatch, gapImport.id, { expectedRevision: 3, excludedKeys: [] });
+  const gapSettings = await saveFormulaSettings(db, 'p', gapBatch, { ...saveInput, scriptsSessionId: gapImport.id,
+    settings: { ...saveInput.settings, selections: [{ key: '1:2', copies: 1 }] } });
+  const gapRequest = await createFormulaGenerationRequest(db, 'p', gapBatch, { requestKey: 'mixed-gap',
+    settingsId: gapSettings.saved!.id, expectedInputRevision: 4, rulesVersion: 'formula-generation/2',
+    matchModel: { ...lineMatchModel({ 3: ['VO1', 'G1', ''] }), id: 'gap-match' } });
+  await runPendingOnce({ db, workerId: 'mixed-gap', concurrency: 1, executors: [executor, renderExecutor], log: () => {} });
+  const gapPlan = gapRequest.outputs[0].planId;
+  const gapItem = getBatchWorkspace(db, 'p', gapBatch).formulaGeneration!.items[0];
+  assert.equal(gapItem.phase, '待补镜', gapItem.detail);
+  assert.equal(readFormulaSelection(db, 'p', gapBatch, gapPlan)?.lineGaps?.length, 1);
+  const gapStage = (db.prepare("SELECT id FROM live_mixcut_formula_stages WHERE planId=? AND kind='select'")
+    .get(gapPlan) as { id: string }).id;
+  assert.equal(readFormulaVoiceResult(db, gapStage)?.plan.lines[0].fate?.type, 'source');
+  assert.throws(() => db.prepare(`INSERT INTO live_mixcut_formula_speech_stages
+    (id,selectionStageId,assetId,contentFingerprint,revision,inputJson,createdAt)
+    VALUES ('wrong-source',?,?,?,2,'{}',?)`).run(gapStage, voId, 'wrong', new Date().toISOString()),
+  /formula speech source owner mismatch/);
+
   console.log('formula voice pipeline tests passed (fake ASR/AI/TTS, real files)');
 } finally {
   globalThis.fetch = originalFetch;

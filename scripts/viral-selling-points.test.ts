@@ -666,6 +666,37 @@ try {
     assert.equal(recheckView.run?.counts.modelCalls, 4, '提取 1 + 复看 2 + 整理 1');
   }
 
+  // 公司接口没有指出具体原因的 400 只重试当前核验一次，明确参数错误仍立即停止。
+  {
+    const { createProviderHttpError } = await import('../lib/script-providers/error-diagnostics.ts');
+    for (const scenario of ['once', 'persistent', 'parameter'] as const) {
+      const project = 'verify-400-' + scenario;
+      seedLiveMixcutProjects({ db }, [project]);
+      await importDetailPageImage(db, project, { sourceName: 'verify.jpg', bytes: pageA });
+      let attempts = 0;
+      const delays: number[] = [];
+      const view = await sp.organizeSellingPointExtraction(db, project, {
+        expectedRevision: 0, retry: { throttleDelaysMs: [17], jitter: () => 1, sleep: async ms => { delays.push(ms); } },
+      }, {
+        ...makeModel({
+          extract: async () => ({ productName: '云朵沙发 A100', category: '沙发', brand: '云朵家居', points: [goodLowPoint] }),
+          organize: facts => [{ title: '坐垫舒适', detail: '坐垫舒适。', factIds: facts.map(fact => fact.id) }],
+        }),
+        async recheck({ claim }) {
+          if (++attempts === 1 || scenario !== 'once') throw createProviderHttpError({
+            status: 400, executionScope: 'company', providerName: '公司 DeepSeek',
+            body: scenario === 'parameter' ? '{"error":{"param":"temperature"}}' : '{}',
+          });
+          return { quote: claim };
+        },
+      });
+      assert.equal(view.run?.state, scenario === 'once' ? 'completed' : 'failed', view.run?.message ?? scenario);
+      assert.equal(attempts, scenario === 'parameter' ? 1 : 2);
+      assert.deepEqual(delays, scenario === 'parameter' ? [] : [17]);
+      if (scenario === 'once') assert.equal(view.run.counts.modelCalls, 4);
+    }
+  }
+
   // 11. 整理阶段遇到鉴权失败：已有一版可修补分组也必须停，不能拿旧分组修补发布。
   {
     const { ProviderDiagnosticError } = await import('../lib/script-providers/error-diagnostics.ts');

@@ -165,14 +165,25 @@ function buildLeanSchema(): string {
     const indexes: string[] = [];
     const views: string[] = [];
     const triggers: string[] = [];
+    let speechOwner = '';
     for (const object of kept) {
       const sql = ensureIfNotExists(rewrite(object.sql.trim().replace(/;+$/, '')));
       // 合并后原结果表 DDL 不再出现，由 mergedResultDdl() 统一给出。
       if (object.type === 'table') tables.push(sql);
       else if (object.type === 'index') indexes.push(sql);
       else if (object.type === 'view') views.push(sql);
-      else triggers.push(sql);
+      else if (object.name === 'live_mixcut_formula_speech_owner') {
+        // 与 selectionHasOnlyShotGaps 对齐，其他句缺镜时仍逐条核验已选原声的来源。
+        const selected = "json_extract(x.resultJson,'$.status')='selected'";
+        if (!sql.includes(selected)) throw new Error('缺少原声选片状态校验');
+        speechOwner = sql.replace(selected, `(
+              ${selected}
+              OR (r.rulesVersion='formula-generation/2' AND json_extract(x.resultJson,'$.status')='needs_attention'
+                  AND json_array_length(x.resultJson,'$.lineGaps')>0))`);
+        triggers.push('${FORMULA_SPEECH_OWNER_SQL}');
+      } else triggers.push(sql);
     }
+    if (!speechOwner) throw new Error('缺少原声归属触发器');
 
     const resultTableIndex = tables.findIndex((sql) => /^CREATE TABLE IF NOT EXISTS live_mixcut_formula_stages\b/.test(sql));
     if (resultTableIndex < 0) throw new Error('找不到 live_mixcut_formula_stages，无法定位合并位置');
@@ -184,7 +195,8 @@ function buildLeanSchema(): string {
 
     // 32 位源码里最长的是触发器体；按 SQLite 默认上限没有风险，但空行必须收敛成单行分隔。
     const body = [
-      ...tables.map((sql) => `${sql};\n`),
+      ...tables.map((sql) => sql.startsWith('CREATE TABLE IF NOT EXISTS live_mixcut_formula_generation_outputs (')
+        ? `${sql};\n\n\${LIVE_MIXCUT_FORMULA_LINE_MATCHES_TABLE_SQL}\n` : `${sql};\n`),
       ...indexes.map((sql) => `${sql};\n`),
       ...views.map((sql) => `${sql};\n`),
       ...triggers.map((sql) => `${sql};\n`),
@@ -200,6 +212,39 @@ function buildLeanSchema(): string {
  * - 删除零引用死表 ${DROPPED_TABLES.join('、')}；
  * - 项目级 ${LUTS_TABLE} 改为应用级 ${LUT_CATALOG_TABLE}（自定义 LUT 不再从属于任务）。
  */
+
+/**
+ * 逐句配镜结果的表结构。
+ *
+ * 一次生成在写库之前先按稿逐句找画面，结果按「请求 + 成片」存一份 JSON：
+ * 每句的候选、核验结论、选中的素材与原片时段都留在这里，选片、进度、预览和
+ * 人工补镜共用同一份真相。新装库由 v1 建表；已有库用同一份 DDL 非破坏性补建。
+ */
+export const LIVE_MIXCUT_FORMULA_LINE_MATCHES_TABLE_SQL = \`
+CREATE TABLE IF NOT EXISTS live_mixcut_formula_line_matches (
+  planId TEXT PRIMARY KEY REFERENCES live_mixcut_formula_generation_outputs(planId) ON DELETE RESTRICT,
+  id TEXT NOT NULL UNIQUE,
+  projectId TEXT NOT NULL REFERENCES live_mixcut_projects(id) ON DELETE RESTRICT,
+  batchId TEXT NOT NULL REFERENCES live_mixcut_productions(id) ON DELETE RESTRICT,
+  requestId TEXT NOT NULL REFERENCES live_mixcut_formula_generation_requests(id) ON DELETE RESTRICT,
+  scriptKey TEXT NOT NULL,
+  inputFingerprint TEXT NOT NULL,
+  modelIdentityJson TEXT,
+  revision INTEGER NOT NULL CHECK(revision > 0),
+  retryKey TEXT,
+  createdAt TEXT NOT NULL,
+  matchesJson TEXT NOT NULL CHECK(json_valid(matchesJson))
+);
+
+CREATE INDEX IF NOT EXISTS live_mixcut_formula_line_matches_fingerprint
+  ON live_mixcut_formula_line_matches(projectId, inputFingerprint);
+
+CREATE INDEX IF NOT EXISTS live_mixcut_formula_line_matches_request
+  ON live_mixcut_formula_line_matches(requestId);
+\`;
+
+export const FORMULA_SPEECH_OWNER_SQL = \`${speechOwner}\`;
+
 export const LIVE_MIXCUT_SCHEMA_V1_SQL = \``;
     return `${header}\n${body}\`;\n`;
   } finally {

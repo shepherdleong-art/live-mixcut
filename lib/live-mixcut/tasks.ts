@@ -394,6 +394,7 @@ export function getBatchTasksView(
   db: Database.Database,
   projectId: string,
   batchId: string,
+  scope: 'all' | 'export' = 'all',
 ): BatchTasksView {
   const batch = db.prepare(`
     SELECT id, name, status, controlState, progressJson FROM live_mixcut_productions
@@ -410,7 +411,9 @@ export function getBatchTasksView(
   }
   const taskRows = db.prepare(`
     SELECT id, workType, targetKind, targetId, status, expectedState, attemptCount, progressJson, createdAt
-    FROM live_mixcut_tasks WHERE batchId = ? ORDER BY createdAt, id
+    FROM live_mixcut_tasks WHERE batchId = ?
+      ${scope === 'export' ? "AND workType = 'render' AND targetKind = 'output_version'" : ''}
+    ORDER BY createdAt, id
   `).all(batchId) as Array<{
     id: string;
     workType: BatchTaskWorkType;
@@ -423,7 +426,8 @@ export function getBatchTasksView(
     createdAt: string;
   }>;
   const attemptRows = db.prepare(`
-    SELECT id, taskId, attemptNumber, status, progressJson, resultJson, errorCode, errorMessage, startedAt, finishedAt
+    SELECT id, taskId, attemptNumber, status, progressJson,
+           ${scope === 'export' ? 'NULL' : 'resultJson'} AS resultJson, errorCode, errorMessage, startedAt, finishedAt
     FROM live_mixcut_task_attempts WHERE taskId IN (${taskRows.map(() => '?').join(',') || "''"})
     ORDER BY attemptNumber
   `).all(...taskRows.map(({ id }) => id)) as Array<{

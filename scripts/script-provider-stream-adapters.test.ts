@@ -747,6 +747,33 @@ try {
   assert.equal(textDeltas[textDeltas.length - 1], '{"ok":true}');
   assert.equal(reasoningDeltas[reasoningDeltas.length - 1], 'think');
 
+  // 旧库的 16384、调用方传入的上限都不能覆盖公司 DeepSeek 的网关默认值。
+  {
+    const deepseek = { ...runtime, id: 'deepseek', model: 'DeepSeek-V4-1-Flash-OpenAi',
+      maxTokens: 16384, executionScope: 'company' as const };
+    const sent: Record<string, unknown>[] = [];
+    globalThis.fetch = async (_input, init) => {
+      const body = JSON.parse(String(init?.body));
+      sent.push(body);
+      if (sent.length === 1) return new Response('unsupported parameter response_format', { status: 400 });
+      return body.stream ? streamResponse(textChunks)
+        : Response.json({ choices: [{ message: { content: '{"ok":true}' } }] });
+    };
+    const prompts = { systemPrompt: 'system', userPrompt: 'user' };
+    await completeOpenAiCompatibleJson(config, prompts, deepseek);
+    await completeOpenAiCompatibleJson(config, { ...prompts, maxTokens: 4096, stream: true,
+      images: [{ mimeType: 'image/jpeg', imageUrl: 'https://example.test/image.jpg' }] }, deepseek);
+    assert.equal(sent.length, 3);
+    for (const body of sent) {
+      assert.ok(!('max_tokens' in body) && !('max_completion_tokens' in body), '公司 DeepSeek 不发送输出上限');
+    }
+    const { toScriptProviderMeta } = await import('../lib/script-providers/config.ts');
+    assert.equal(toScriptProviderMeta(deepseek).maxTokens, undefined);
+    globalThis.fetch = async () => Response.json({ choices: [{ message: { content: '' }, finish_reason: 'length' }] });
+    await assert.rejects(completeOpenAiCompatibleJson(config, prompts, deepseek),
+      (error: ProviderDiagnosticError) => error.category === 'output_truncated' && !/16384|请提高最大输出/.test(error.message));
+  }
+
   // 公司 Luna 命中的模型在首请求即带 temperature=1，不产生 400 往返。
   requests = 0;
   bodies.length = 0;

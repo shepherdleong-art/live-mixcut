@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { register } from 'node:module';
+import { register, syncBuiltinESMExports } from 'node:module';
+import { mock } from 'node:test';
 
 register('./typescript-extension-loader.mjs', import.meta.url);
 
@@ -19,12 +20,15 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-linked-import-'));
 const mediaRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-linked-media-'));
 const secret = 'test-desktop-secret-4f2c';
 const previousRoot = process.env.CREATIVE_STUDIO_DATA_ROOT;
+const previousLiveRoot = process.env.LIVE_MIXCUT_DATA_ROOT;
 const previousDesktop = process.env.CREATIVE_STUDIO_DESKTOP;
 const previousSecret = process.env.CREATIVE_STUDIO_DESKTOP_SECRET;
+process.env.LIVE_MIXCUT_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_DESKTOP = '1';
 process.env.CREATIVE_STUDIO_DESKTOP_SECRET = secret;
 
+assert.equal((await import('../lib/data-root.ts')).dataRoot(), path.resolve(root));
 const { NextRequest } = await import('next/server.js');
 const projectRoutes = await import('../app/api/live-mixcut/projects/route.ts');
 const linkedRoutes = await import('../app/api/desktop/import-linked/route.ts');
@@ -269,6 +273,40 @@ try {
   const codes = new Set(index.bindings.filter(item => [sameNameAssetA, sameNameAssetB].includes(item.assetId))
     .map(item => item.logicalCode));
   assert.equal(codes.size, 2, '两份同名异内容素材各自取得编号');
+
+  // 相机常把不同镜头写成相同大小。用同一段视频加等长填充，分别改变中部和末尾。
+  {
+    const base = Buffer.concat([fs.readFileSync(smallA), Buffer.alloc(512 * 1024)]);
+    const save = (name: string, offset?: number) => {
+      const file = path.join(mediaRoot, name);
+      const bytes = Buffer.from(base);
+      if (offset !== undefined) bytes[offset] ^= 1;
+      fs.writeFileSync(file, bytes);
+      return file;
+    };
+    const original = save('camera-a.mp4');
+    const different = save('camera-b.mp4', Math.floor(base.length / 2));
+    const collision = save('camera-c.mp4', base.length - 1);
+    const copy = save('camera-copy.mp4');
+    const registerFile = async (file: string) => {
+      const receipt = await readJson(await importLinked(file));
+      assert.deepEqual(receipt.errors, []);
+      return (receipt.assetIds as string[])[0];
+    };
+    const first = await registerFile(original);
+    const streams = mock.method(fs, 'createReadStream');
+    syncBuiltinESMExports();
+    try {
+      assert.notEqual(await registerFile(different), first);
+      assert.equal(streams.mock.callCount(), 0, '同大小但中部不同的原片不应启动整文件哈希');
+      assert.notEqual(await registerFile(collision), first, '抽样相同也要核验其余内容');
+      assert.equal(await registerFile(copy), first, '真正的副本仍复用素材身份');
+      assert.ok(streams.mock.callCount() >= 2, '相同抽样必须经过完整内容核验');
+    } finally {
+      streams.mock.restore();
+      syncBuiltinESMExports();
+    }
+  }
 
   // 健康 linked 来源可以进入正式资料视图（而不是只有托管副本）。
   const { readFormulaMaterialView } = await import('../lib/live-mixcut/formula/material-view.ts');
@@ -536,6 +574,8 @@ try {
 } finally {
   globalThis.fetch = originalFetch;
   closeDb();
+  if (previousLiveRoot === undefined) delete process.env.LIVE_MIXCUT_DATA_ROOT;
+  else process.env.LIVE_MIXCUT_DATA_ROOT = previousLiveRoot;
   if (previousRoot === undefined) delete process.env.CREATIVE_STUDIO_DATA_ROOT;
   else process.env.CREATIVE_STUDIO_DATA_ROOT = previousRoot;
   if (previousDesktop === undefined) delete process.env.CREATIVE_STUDIO_DESKTOP;

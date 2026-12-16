@@ -951,7 +951,8 @@ async function runExtraction(db: Database.Database, projectId: string, started: 
     const verification = { completed: 0, total: suspiciousIndexes.length };
     progress.verification = verification;
     updateRun();
-    await mapWithViralExtractRetry(suspiciousIndexes, limiter, retryOptions, signal, async index => {
+    const verificationRetry = { ...retryOptions, retryAmbiguousCompany400: true };
+    await mapWithViralExtractRetry(suspiciousIndexes, limiter, verificationRetry, signal, async index => {
       signal.throwIfAborted();
       assertRunActive();
       const point = deduped.points[index]!;

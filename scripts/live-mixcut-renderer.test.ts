@@ -10,6 +10,7 @@ import ExcelJS from 'exceljs';
 // Public seam: generation → saved output → renderer → decoded MP4 samples.
 // External speech services alone are fixtures; media, storage, edits and renderer are real.
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'formula-renderer-'));
+process.env.LIVE_MIXCUT_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
 process.env.FINAL_EDIT_ALIGNMENT_BASE_URL = 'https://alignment.example';
@@ -29,12 +30,13 @@ try {
   const { defaultFormulaProductionSettings } = await import('../lib/live-mixcut/formula/production-settings.ts');
   const { createFormulaGenerationRequest } = await import('../lib/live-mixcut/formula/generation.ts');
   const { createFormulaStageExecutor } = await import('../lib/live-mixcut/formula/stage-executor.ts');
+  const { getBatchWorkspace } = await import('../lib/live-mixcut/batch-workspace.ts');
   const { runPendingOnce } = await import('../lib/live-mixcut/runner.ts');
   const { readFormulaNarration, resolveFormulaNarrationMedia } = await import('../lib/live-mixcut/formula/narration-store.ts');
   const { getBatchOutputArrangementView, applyBatchOutputClipEdit } = await import('../lib/live-mixcut/output-arrangement.ts');
   const { renderBatchOutputVersion } = await import('../lib/live-mixcut/batch-renderer.ts');
   const { resolveFullRenderContract, computeFullRenderContractHash } = await import('../lib/live-mixcut/cover-contract.ts');
-  const { createBatchTask, getBatchTask, listTaskAttempts } = await import('../lib/live-mixcut/tasks.ts');
+  const { createBatchTask, getBatchTask, listTaskAttempts, getBatchTasksView } = await import('../lib/live-mixcut/tasks.ts');
   const { buildFullRenderTaskRequestKey } = await import('../lib/live-mixcut/render-task-key.ts');
   const { resolveFormulaPreviewMedia } = await import('../lib/live-mixcut/formula/preview.ts');
   const { runFfmpeg, resolveFfmpegPath } = await import('../lib/ffmpeg.ts');
@@ -140,6 +142,7 @@ try {
   const savedArrangement = (db.prepare('SELECT arrangementJson FROM live_mixcut_output_versions WHERE id=?')
     .get(view.outputVersionId) as { arrangementJson: string }).arrangementJson;
   try {
+    const seenProgress: unknown[] = [];
     for (const [index, scenario] of ['different', 'missing', 'legacy', 'matching'].entries()) {
       const frozen = { ...JSON.parse(savedArrangement), editRevision: index + 100 };
       db.prepare('UPDATE live_mixcut_output_versions SET arrangementJson=? WHERE id=?').run(JSON.stringify(frozen), view.outputVersionId);
@@ -147,7 +150,16 @@ try {
       const taskId = createBatchTask(db, 'p', { batchId, workType: 'render', targetKind: 'output_version', targetId: view.outputVersionId!,
         requestKey: scenario === 'legacy' ? `legacy-${index}` : buildFullRenderTaskRequestKey(view.outputVersionId!, taskHash) });
       let discarded = 0;
-      await runPendingOnce({ db, workerId: `identity-${scenario}`, log: () => {}, executors: [{ workTypes: ['render'], async execute() {
+      await runPendingOnce({ db, workerId: `identity-${scenario}`, log: () => {}, executors: [{ workTypes: ['render'], async execute({ reportProgress }) {
+        if (scenario === 'matching') {
+          const progress = { phase: 'rendering', description: '正在编码', percent: 0.42 };
+          reportProgress(progress);
+          const tasks = getBatchTasksView(db, 'p', batchId, 'export').tasks;
+          assert.ok(tasks.every(task => task.workType === 'render' && task.targetKind === 'output_version'
+            && task.attempts.every(attempt => attempt.resultJson === null)));
+          seenProgress.push(tasks.find(task => task.id === taskId)?.attempts.at(-1)?.progressJson);
+          seenProgress.push(getBatchWorkspace(db, 'p', batchId).cards.find(card => card.planId === planId)?.fullRenderTask?.progress);
+        }
         let returnedHash: string | undefined = taskHash;
         if (scenario === 'different') {
           const changed = structuredClone(frozen);
@@ -163,6 +175,7 @@ try {
       assert.equal(listTaskAttempts(db, taskId)[0]?.status, accepted ? 'succeeded' : 'interrupted');
       assert.equal(discarded, accepted ? 0 : 1, '不能提交的候选必须清理');
     }
+    assert.deepEqual(seenProgress, Array(2).fill({ phase: 'rendering', description: '正在编码', percent: 0.42 }));
   } finally {
     db.prepare('UPDATE live_mixcut_output_versions SET arrangementJson=? WHERE id=?').run(savedArrangement, view.outputVersionId);
   }
@@ -541,6 +554,9 @@ try {
   console.log('formula-renderer: source intervals, speech edits, music trim/move/split/loop/delete, ducking, file changes, intro, cancellation and gates passed');
 } finally {
   globalThis.fetch = originalFetch;
+  // 渲染日志会另开临时数据根的工作台库，Windows 清理前必须先关闭它。
+  const { closeDb } = await import('../lib/db.ts');
+  closeDb();
   db.close();
   fs.rmSync(root, { recursive: true, force: true });
 }

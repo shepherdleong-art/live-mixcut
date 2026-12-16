@@ -16,6 +16,7 @@ export interface ViralExtractConcurrencyOptions {
 }
 
 export interface ViralExtractRetryOptions {
+  retryAmbiguousCompany400?: boolean;
   throttleDelaysMs?: readonly number[];
   transientDelaysMs?: readonly number[];
   maxThrottleRetries?: number;
@@ -165,9 +166,11 @@ export async function runViralExtractRetry<T>(
     } catch (error) {
       if (signal.aborted) throw abortError(signal);
       const info = viralExtractErrorInfo(error);
-      const disposition = retryDisposition(info.error, info.providerError);
+      const ambiguous = retryOptions.retryAmbiguousCompany400 && info.providerError?.ambiguousCompany400;
+      const disposition = ambiguous ? 'throttle' : retryDisposition(info.error, info.providerError);
       if (disposition === 'throttle') limiter.throttle();
-      if (disposition === 'throttle' && throttleRetries < runtime.maxThrottleRetries) {
+      const throttleLimit = ambiguous ? Math.min(1, runtime.maxThrottleRetries) : runtime.maxThrottleRetries;
+      if (disposition === 'throttle' && throttleRetries < throttleLimit) {
         delay = jitteredDelay(delayAt(runtime.throttleDelaysMs, throttleRetries), runtime.jitter);
         throttleRetries += 1;
       } else if (disposition === 'transient' && transientRetries < runtime.maxTransientRetries) {

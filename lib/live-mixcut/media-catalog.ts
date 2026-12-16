@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, existsSync, lstatSync, type Stats } from 'node:fs';
+import { open } from 'node:fs/promises';
 import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { dataRoot } from '../data-root.ts';
@@ -542,7 +543,7 @@ interface LinkedSourceCandidate {
 
 type LinkedSourceRow = Pick<BatchAssetSourceRow, 'id' | 'assetId' | 'health' | 'lastVerifiedIdentityJson'>;
 
-/** 同内容核验的候选：只有大小一致的原片才值得完整读取比对。 */
+/** 同内容核验的候选：先按已登记的大小筛选，不访问素材盘。 */
 function linkedFileSizeCandidates(
   db: Database.Database,
   projectId: string,
@@ -563,8 +564,39 @@ function linkedSourceAbsolutePath(locationJson: string): string {
   return location.kind === 'linked' ? location.absolutePath : '';
 }
 
+// 相机常把不同镜头填充到相同大小。取中间一段避开相同的容器头和尾部填充。
+// 缓存仅用于排除明显不同的候选，绝不能作为合并素材的依据。
+const SAMPLE_BYTES = 64 * 1024;
+const MAX_LINKED_SAMPLES = 2048;
+const linkedSamples = new Map<string, { identity: string; digest: string }>();
+
+async function linkedFileSample(filePath: string, stat: Stats): Promise<string> {
+  const identity = statIdentityJson(stat, true);
+  const cached = linkedSamples.get(filePath);
+  if (cached?.identity === identity) return cached.digest;
+
+  const file = await open(filePath, 'r');
+  try {
+    const buffer = Buffer.allocUnsafe(Math.min(SAMPLE_BYTES, stat.size));
+    const start = Math.floor((stat.size - buffer.length) / 2);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const { bytesRead } = await file.read(buffer, offset, buffer.length - offset, start + offset);
+      if (!bytesRead) throw new Error('文件在登记过程中发生变化');
+      offset += bytesRead;
+    }
+    if (!sameFileIdentity(stat, await file.stat())) throw new Error('文件在登记过程中发生变化');
+    const digest = createHash('sha256').update(buffer).digest('hex');
+    if (linkedSamples.size >= MAX_LINKED_SAMPLES) linkedSamples.delete(linkedSamples.keys().next().value!);
+    linkedSamples.set(filePath, { identity, digest });
+    return digest;
+  } finally {
+    await file.close();
+  }
+}
+
 /**
- * 同内容不同路径：只对大小一致、扩展名相同的候选原片做完整内容核验。
+ * 同内容不同路径：只对大小、扩展名和抽样一致的候选原片做完整内容核验。
  *
  * 返回已有素材身份；大小一致但内容不同的原片仍各自保留身份。
  * 扩展名不同说明至少有一份标错了容器，不能合并成同一素材。
@@ -585,12 +617,26 @@ async function linkedFileDuplicateAssetId(
         && path.extname(candidatePath).toLowerCase() === extension;
     });
   if (!candidates.length) return null;
-  const digest = await computeFileSha256(absolutePath);
+  const sample = await linkedFileSample(absolutePath, stat);
+  let digest: string | undefined;
   for (const candidate of candidates) {
     const candidatePath = linkedSourceAbsolutePath(candidate.locationJson);
-    if (!candidatePath || !existsSync(candidatePath)) continue;
+    // 已知该版原片与新文件不同，无需为每一对同大小文件再访问一次素材盘。
+    const cached = linkedSamples.get(candidatePath);
+    if (cached?.identity === candidate.lastVerifiedIdentityJson && cached.digest !== sample) continue;
+    let before: Stats;
     try {
-      if (await computeFileSha256(candidatePath) === digest) return candidate.assetId;
+      before = readVideoFileStat(candidatePath);
+      if (!statMatchesIdentityJson(before, candidate.lastVerifiedIdentityJson)) continue;
+      if (await linkedFileSample(candidatePath, before) !== sample) continue;
+    } catch {
+      continue;
+    }
+    // 新原片读失败必须让本条登记失败，不能当作旧候选不可用而跳过去。
+    digest ??= await computeFileSha256(absolutePath);
+    try {
+      if (await computeFileSha256(candidatePath) === digest
+        && sameFileIdentity(before, readVideoFileStat(candidatePath))) return candidate.assetId;
     } catch {
       // 候选原片此刻不可读，不能据此判定同内容。
     }
@@ -602,7 +648,7 @@ async function linkedFileDuplicateAssetId(
  * 登记桌面原路径原片。
  *
  * 同路径重复登记只比较文件身份，不重读原片；同内容不同路径时，只对
- * 大小一致的候选做完整内容核验，命中后复用素材身份并把新路径登记为
+ * 大小和抽样都一致的候选做完整内容核验，命中后复用素材身份并把新路径登记为
  * 可追溯来源，素材数仍为一。
  */
 export async function registerLinkedFile(
@@ -634,10 +680,8 @@ export async function registerLinkedFile(
   const duplicate = unchanged(sameLocation()) ? null : await linkedFileDuplicateAssetId(db, projectId, absolutePath, stat);
 
   return db.transaction(() => {
-    if (inspection) {
-      options?.signal.throwIfAborted();
-      if (!statMatchesIdentityJson(readVideoFileStat(absolutePath), identityJson)) throw new Error('文件在导入过程中发生变化');
-    }
+    options?.signal.throwIfAborted();
+    if (!sameFileIdentity(stat, readVideoFileStat(absolutePath))) throw new Error('文件在导入过程中发生变化');
     const previous = sameLocation();
     const existing = unchanged(previous);
     const assetId = existing?.assetId ?? duplicate ?? createAsset(db, {

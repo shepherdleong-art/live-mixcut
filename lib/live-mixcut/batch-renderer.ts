@@ -201,7 +201,7 @@ export function resolveBatchArrangementNarration(value: unknown): BatchRenderNar
 }
 
 export interface BatchRenderProgress {
-  phase: 'preflight' | 'rendering' | 'cover' | 'verifying' | 'ready';
+  phase: 'preflight' | 'clips' | 'rendering' | 'cover' | 'packaging' | 'verifying' | 'checksum' | 'loudness' | 'sources' | 'ready';
   completed: number | null;
   total: number | null;
   percent: number | null;
@@ -1173,6 +1173,8 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
       for (const clip of snapshot.clips) {
         assertSignal(signal);
         try {
+          report({ phase: 'clips', completed: visualSources.length, total: snapshot.clips.length,
+            percent: visualSources.length / snapshot.clips.length, description: '准备镜头' });
           const cached = await materializeCachedClip({
             clip,
             width: outputSize.width,
@@ -1470,12 +1472,13 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
       signal,
       onProgressSec: (seconds) => {
         const completed = Math.max(0, Math.min(totalDurationSec, seconds));
-        report({ phase: 'rendering', completed, total: totalDurationSec, percent: totalDurationSec > 0 ? completed / totalDurationSec : null, description: 'FFmpeg 实际媒体时间' });
+        report({ phase: 'rendering', completed, total: totalDurationSec, percent: totalDurationSec > 0 ? completed / totalDurationSec : null, description: '编码视频' });
       },
     });
     if (formulaFilterPath) await fsp.rm(formulaFilterPath);
     await fsp.rm(subtitleDir, { recursive: true, force: true });
     if (packagingAssets) {
+      report({ phase: 'packaging', completed: null, total: null, percent: null, description: '合成封面' });
       await fsp.copyFile(coverTemp, coverPackagedTemp);
       await composePackagingCoverFromLayer({
         coverPath: coverPackagedTemp,
@@ -1502,7 +1505,9 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
       || probe.audioSampleRate !== 48_000
       || !/(?:^|,)mp4(?:,|$)/u.test(probe.format ?? '')
     ) throw error('视频产物容器、音轨、尺寸、帧率或时长校验失败');
+    report({ phase: 'checksum', completed: null, total: null, percent: null, description: '校验视频文件' });
     const videoChecksum = await computeFingerprintFromFile(videoTemp);
+    report({ phase: 'loudness', completed: null, total: null, percent: null, description: '测量成片响度' });
     let renderedLoudness: RenderedLoudnessFact;
     try {
       const integratedLufs = await measureIntegratedLoudness({
@@ -1520,6 +1525,7 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
       if (signal.aborted || (caught instanceof Error && caught.name === 'AbortError')) throw caught;
       renderedLoudness = { integratedLufs: null, status: 'unmeasured', targetLufs: AUDIO_TARGET_LUFS, measuredAt: new Date().toISOString() };
     }
+    report({ phase: 'sources', completed: 0, total: snapshot.clips.length, percent: 0, description: '复核封面、配乐与原片' });
     const finalCoverTemp = packagingAssets ? coverPackagedTemp : coverTemp;
     const coverStat = fs.lstatSync(finalCoverTemp);
     if (coverStat.isSymbolicLink() || !coverStat.isFile() || coverStat.size <= 0) throw error('封面产物为空');
@@ -1533,9 +1539,11 @@ export async function renderBatchOutputVersion(first: BatchRenderInput | Databas
     // A cache hit must never hide a source replaced during a long export.
     // Re-resolve every frozen clip against its content identity immediately
     // before publishing the formal candidate.
-    for (const clip of snapshot.clips) {
+    for (const [index, clip] of snapshot.clips.entries()) {
       assertSignal(signal);
       await resolveOriginalSource(input.db, input.projectId, clip.assetId, clip.assetFingerprint);
+      report({ phase: 'sources', completed: index + 1, total: snapshot.clips.length,
+        percent: (index + 1) / snapshot.clips.length, description: '复核原片' });
     }
     await atomicRenameNoReplace(videoTemp, videoFinal);
     await atomicRenameNoReplace(packagingAssets ? coverPackagedTemp : coverTemp, coverFinal);

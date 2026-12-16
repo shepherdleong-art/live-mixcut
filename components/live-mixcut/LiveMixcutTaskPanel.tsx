@@ -120,7 +120,10 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
   const selectedPlanIdsRef = useRef<string[]>([]);
   useEffect(() => { selectedPlanIdsRef.current = selectedPlanIds; }, [selectedPlanIds]);
   // 导出流程滞留同页的渲染条目:轮询到全部成功后自动再调一次导出接口完成发布。
-  const pendingAutoExportRef = useRef<string[]>([]);
+  const [pendingPlanIds, setPendingPlanIds] = useState<string[]>([]);
+  const [progressError, setProgressError] = useState(false);
+  const workspaceRequest = useRef(0);
+  const exportSubmitting = useRef(false);
   const publishPlansRef = useRef<(planIds: string[]) => Promise<void>>(async () => undefined);
   const [phaseEBusy, setPhaseEBusy] = useState<'export' | 'control' | string | null>(null);
   const [activeStep, setActiveStep] = useState<0 | 1 | 2 | 3>(0);
@@ -158,7 +161,8 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
     setFolderRelativePath(null);
     setRevealFeedback(null);
     setFeedback(null);
-    pendingAutoExportRef.current = [];
+    setPendingPlanIds([]);
+    setProgressError(false);
     setActiveStep(0);
   }
 
@@ -232,12 +236,14 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
       setWorkspace(null);
       return;
     }
+    const request = ++workspaceRequest.current;
     try {
       const view = await readJson<BatchWorkspaceView>(await fetch(
         `/api/live-mixcut/batches/${encodeURIComponent(batchId)}/workspace?projectId=${encodeURIComponent(projectId)}`,
         { cache: 'no-store' },
       ));
-      if (batchId !== selectedBatchIdRef.current) return;
+      if (batchId !== selectedBatchIdRef.current || request !== workspaceRequest.current) return;
+      setProgressError(false);
       setWorkspace(view);
       setBatches(current => current.map(batch => batch.id === view.batch.id ? { ...batch, ...view.batch } : batch));
       setBatchStatus(view.batch.status);
@@ -270,30 +276,33 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
         });
       }
     } catch {
-      if (batchId === selectedBatchIdRef.current) setWorkspace(null);
+      if (batchId === selectedBatchIdRef.current && request === workspaceRequest.current) setProgressError(true);
     }
   }, [projectId]);
 
   // 同页会话内:渲染中的导出条目全部成功后自动再调一次导出接口完成发布。
   // 关闭/刷新页面后服务端任务继续,但需要用户回到导出页再点一次「导出」。
   useEffect(() => {
-    const pending = pendingAutoExportRef.current;
-    if (pending.length === 0 || phaseEBusy !== null || !workspace) return;
+    const pending = pendingPlanIds;
+    if (!pending.length || phaseEBusy !== null || !workspace || progressError || workspace.batch.id !== selectedBatchId) return;
     const cards = workspace.cards.filter((card) => pending.includes(card.planId));
-    if (cards.length === 0) {
-      pendingAutoExportRef.current = [];
-      return;
-    }
-    if (cards.some((card) => card.fullRenderTask?.status === 'failed')) {
-      pendingAutoExportRef.current = [];
-      setFeedback({ kind: 'error', message: '渲染失败，已停止自动导出；请点「重试导出」或回检查成片修改。' });
-      return;
-    }
-    if (cards.every((card) => card.fullRenderTask?.status === 'succeeded')) {
-      pendingAutoExportRef.current = [];
-      void publishPlansRef.current(pending);
-    }
-  }, [workspace, phaseEBusy]);
+    const changed = cards.length !== pending.length
+      || cards.some(card => !card.fullRenderTask || card.fullRenderTask.status === 'cancelled');
+    const failed = cards.some(card => card.fullRenderTask?.status === 'failed');
+    if (!changed && !failed && !cards.every(card => card.fullRenderTask?.status === 'succeeded')) return;
+    const timer = window.setTimeout(() => {
+      if (selectedBatchIdRef.current !== selectedBatchId) return;
+      setPendingPlanIds([]);
+      if (changed || failed) {
+        setFeedback({ kind: 'error', message: changed
+          ? '成片已变更或渲染已取消，请核对后重新导出。'
+          : '渲染失败，已停止自动导出；请点「重试导出」或回检查成片修改。' });
+      } else {
+        void publishPlansRef.current(pending);
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [workspace, phaseEBusy, pendingPlanIds, selectedBatchId, progressError]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => { void load(); }, 0);
@@ -325,10 +334,11 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
   // 闸门会因为看着一份空列表而永远不挂载。batchStatus 是字符串,进依赖安全。
   // 制作已完成后仍可新建正式渲染。不能用制作状态替代导出工作的存活信号，
   // 否则页面拿不到渲染完成/失败事实，同页自动发布也不会继续。
-  const hasActiveFormalRender = workspace?.batch.id === selectedBatchId
-    && workspace.batch.controlState === 'running'
-    && workspace.cards.some(({ fullRenderTask }) => fullRenderTask?.expectedState === 'running'
-      && (fullRenderTask.status === 'queued' || fullRenderTask.status === 'running'));
+  const activeRenderIds = workspace?.batch.id === selectedBatchId && workspace.batch.controlState === 'running'
+    ? workspace.cards.flatMap(({ fullRenderTask: task }) => task?.expectedState === 'running'
+      && (task.status === 'queued' || task.status === 'running') ? [task.id] : []).join(',')
+    : '';
+  const hasActiveFormalRender = activeRenderIds.length > 0;
   // 一条成片修改后，其他成片仍可审，批次会是 partially_completed。
   // 旧任务列表里还没有这次复检，按当前工作区的待处理条数继续刷新，直到成功或失败。
   const hasPendingProduction = workspace?.batch.id === selectedBatchId
@@ -336,7 +346,56 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
     && ((workspace.formulaGeneration?.pending ?? 0) > 0 || workspace.cards.some(card =>
       card.executionTask?.status === 'queued' || card.executionTask?.status === 'running'
       || card.coverStatus === 'queued' || card.coverStatus === 'running'));
-  const shouldPollBatch = hasActiveBatchTask || hasActiveFormalRender || hasPendingProduction || batchStatus === 'running';
+  const shouldPollBatch = !hasActiveFormalRender && (hasActiveBatchTask || hasPendingProduction
+    || batchStatus === 'running' || (progressError && pendingPlanIds.length > 0));
+
+  // 三个常规接口都会重新计算整批制作检查。正式导出时只刷新当前渲染任务，
+  // 等任务结束再取完整工作区，仍由服务端判断导出状态与当前版本。
+  useEffect(() => {
+    if (!activeRenderIds || !selectedBatchId) return;
+    const ids = activeRenderIds.split(',');
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timer: number;
+    const poll = async () => {
+      try {
+        const view = await readJson<BatchTasksView>(await fetch(
+          `/api/live-mixcut/batches/${encodeURIComponent(selectedBatchId)}/tasks?projectId=${encodeURIComponent(projectId)}&scope=export`,
+          { cache: 'no-store', signal },
+        ));
+        if (signal.aborted || selectedBatchIdRef.current !== selectedBatchId) return;
+        const tasks = new Map(view.tasks.map(task => [task.id, task]));
+        setBatchTasks(current => [...current.filter(task => task.workType !== 'render' || task.targetKind !== 'output_version'), ...view.tasks]);
+        if (view.batch.controlState !== 'running' || ids.some(id => {
+          const task = tasks.get(id);
+          return !task || task.expectedState !== 'running' || (task.status !== 'queued' && task.status !== 'running');
+        })) {
+          await loadWorkspace(selectedBatchId);
+          return;
+        }
+        setProgressError(false);
+        setWorkspace(current => {
+          if (!current || current.batch.id !== selectedBatchId) return current;
+          const cards = current.cards.map(card => {
+            const previous = card.fullRenderTask;
+            if (!previous || card.exportStatus !== 'rendering') return card;
+            const task = tasks.get(previous.id);
+            if (!task || !ids.includes(task.id)) return card;
+            const attempt = task.attempts.at(-1);
+            return { ...card, fullRenderTask: { ...previous, status: task.status, attemptCount: task.attemptCount,
+              progress: task.status === 'running' && attempt?.attemptNumber === task.attemptCount ? attempt.progressJson : null } };
+          });
+          return { ...current, cards };
+        });
+      } catch {
+        if (!signal.aborted) setProgressError(true);
+      } finally {
+        if (!signal.aborted) timer = window.setTimeout(poll, 1_000);
+      }
+    };
+    void poll();
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [activeRenderIds, selectedBatchId, projectId, loadWorkspace]);
 
   // 任务轮询:进入批次时拉一次(与周期轮询彻底分开)。
   useEffect(() => {
@@ -361,13 +420,19 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
 
   useEffect(() => {
     if (!selectedBatchId || !shouldPollBatch) return;
-    const interval = window.setInterval(() => void loadWorkspace(selectedBatchId), 3_000);
-    return () => window.clearInterval(interval);
+    let stopped = false;
+    const refresh = async () => {
+      await loadWorkspace(selectedBatchId);
+      if (!stopped) timer = window.setTimeout(refresh, 3_000);
+    };
+    let timer = window.setTimeout(refresh, 3_000);
+    return () => { stopped = true; window.clearTimeout(timer); };
   }, [selectedBatchId, loadWorkspace, shouldPollBatch]);
 
   // Other batches can finish while a blank/paused batch is selected. Poll the
   // public list independently of the selected batch's worker polling gate.
   useEffect(() => {
+    if (hasActiveFormalRender || phaseEBusy === 'export') return;
     const controller = new AbortController();
     const refresh = async () => {
       try {
@@ -380,7 +445,7 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
     };
     const timer = window.setInterval(() => void refresh(), 3_000);
     return () => { controller.abort(); window.clearInterval(timer); };
-  }, [projectId]);
+  }, [projectId, hasActiveFormalRender, phaseEBusy]);
 
   const currentVersionId = workspace?.batch.currentVersionId ?? null;
   const workspaceBatchId = workspace?.batch.id ?? null;
@@ -531,6 +596,8 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
       setFeedback({ kind: 'error', message: '请先勾选要正式导出的成片。' });
       return;
     }
+    if (exportSubmitting.current) return;
+    exportSubmitting.current = true;
     setPhaseEBusy('export');
     setFeedback(null);
     setExportResult(null);
@@ -539,7 +606,7 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
         `/api/live-mixcut/batches/${encodeURIComponent(selectedBatchId)}/exports?projectId=${encodeURIComponent(projectId)}`,
         { planIds: uniquePlanIds },
       );
-      if (!response) { pendingAutoExportRef.current = []; return; }
+      if (!response || selectedBatchId !== selectedBatchIdRef.current) return;
       const result = await readJson<{
         published: number;
         alreadyPublished?: number;
@@ -556,6 +623,7 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
           videoRelativePath?: string;
         }>;
       }>(response);
+      if (selectedBatchId !== selectedBatchIdRef.current) return;
       const cardsById = new Map((workspace?.cards ?? []).map((card) => [card.planId, card]));
       const describe = (planId: string): { seq: number | null; title: string } => {
         const card = cardsById.get(planId);
@@ -569,24 +637,23 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
           reason: humanizeSkipReason(reason),
         }));
       const removed = selectionDropped;
-      setExportResult({ published: result.published, skipped, removed });
       // 幂等命中也是「已导出」:重复点导出与首次成功同反馈,而不是「已导出 0 条」。
       const exportedTotal = result.published + (result.alreadyPublished ?? 0);
       if (result.pending > 0) {
         // 渲染中的条目滞留同一页面:轮询到全部成功后自动再调一次导出完成发布。
-        pendingAutoExportRef.current = [...new Set([
-          ...pendingAutoExportRef.current,
-          ...result.items
-            .filter(({ status }) => status === 'render_queued' || status === 'rendering')
-            .map(({ planId }) => planId),
-        ])];
+        setPendingPlanIds(result.items
+          .filter(({ status }) => status === 'render_queued' || status === 'rendering')
+          .map(({ planId }) => planId));
       } else {
-        pendingAutoExportRef.current = [];
+        setPendingPlanIds([]);
+      }
+      if (!result.pending || skipped.length || removed.length || exportedTotal) {
+        setExportResult({ published: exportedTotal, skipped, removed });
       }
       setFeedback({
         kind: exportedTotal > 0 ? 'success' : result.failed > 0 ? 'error' : result.pending > 0 ? 'success' : 'error',
         message: result.pending > 0
-          ? `已开始渲染 ${result.pending} 条成片并跳过 ${result.skipped} 条，渲染完成后自动导出（关闭或刷新页面后需再点一次导出）。`
+          ? `已提交 ${result.pending} 条成片，渲染完成后自动导出。${result.skipped ? `已跳过 ${result.skipped} 条。` : ''}`
           : `已导出 ${exportedTotal} 条${result.failed > 0 ? ` · 渲染失败 ${result.failed} 条` : ''}${result.skipped > 0 ? ` · 跳过 ${result.skipped} 条` : ''}${removed.length > 0 ? ` · 取消选择 ${removed.length} 条` : ''}`,
       });
       if (result.manifestError) {
@@ -605,14 +672,17 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
       }
       await loadWorkspace(selectedBatchId);
     } catch (publishError) {
-      pendingAutoExportRef.current = [];
+      if (selectedBatchId !== selectedBatchIdRef.current) return;
+      setPendingPlanIds([]);
       setFeedback({ kind: 'error', message: publishError instanceof Error ? publishError.message : '正式导出失败' });
     } finally {
+      exportSubmitting.current = false;
       setPhaseEBusy(null);
     }
   }
 
   async function publishSelected(): Promise<void> {
+    if (phaseEBusy || pendingPlanIds.length || hasActiveFormalRender) return;
     await publishPlans(selectedPlanIds);
   }
 
@@ -621,6 +691,7 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
   });
 
   async function retryExportRender(planId: string, taskId: string): Promise<void> {
+    if (phaseEBusy || pendingPlanIds.length || hasActiveFormalRender) return;
     setPhaseEBusy(`export:${taskId}`);
     setFeedback(null);
     try {
@@ -631,7 +702,7 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
       await loadWorkspace(selectedBatchId);
       // 重新排队后直接为该计划再发起一次导出编排,让流程继续。
       // 不用 selectedPlanIds:刷新页面后选择集为空,重试必须仍能完成发布。
-      await publishPlans([planId]);
+      if (selectedBatchIdRef.current === selectedBatchId) await publishPlans([planId]);
     } catch (retryError) {
       setFeedback({ kind: 'error', message: retryError instanceof Error ? retryError.message : '重试导出失败' });
     } finally {
@@ -889,6 +960,9 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
               </div>
             )}
             {/* B4：正式导出结构化结果——成功数、服务端跳过项、前端取消项分栏展示。 */}
+            {progressError && (hasActiveFormalRender || pendingPlanIds.length > 0) && (
+              <p role="status" className="text-sm text-warn">暂时无法刷新导出进度，正在重试，请勿重复提交。</p>
+            )}
             {exportResult && (
               <div className="mb-2 rounded-xl border border-hairline bg-surface p-4 text-sm" role="status">
                 <p className="font-medium text-ink">导出结果：成功 {exportResult.published} 条{exportResult.skipped.length > 0 ? ` · 跳过 ${exportResult.skipped.length} 条` : ''}{exportResult.removed.length > 0 ? ` · 已取消 ${exportResult.removed.length} 条` : ''}</p>
@@ -918,7 +992,7 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
               const rendering = cards.some(card => card.exportStatus === 'rendering');
               const failed = cards.some(card => card.exportStatus === 'failed');
               const exported = cards.some(card => card.exportStatus === 'exported');
-              const status = rendering ? '导出中' : failed ? '导出失败' : exported ? '已完成' : '尚未导出';
+              const status = rendering || phaseEBusy === 'export' || pendingPlanIds.length ? '导出中' : failed ? '导出失败' : exported ? '已完成' : '尚未导出';
               return (
                 <section className="card mb-2 shrink-0 p-4" aria-label="导出用时">
                   <h3 className="text-sm font-semibold text-ink">导出用时</h3>
@@ -1019,6 +1093,7 @@ export default function LiveMixcutTaskPanel({ projectId }: LiveMixcutTaskPanelPr
         }
         return commonMain(
           <BatchStepExport
+            pendingPlanIds={pendingPlanIds}
             formulaMode
             workspace={workspace ?? { batch: { id: selectedBatchId, name: '', status: 'draft', controlState: 'stopped', currentVersionId: null }, phase: 'prepare_materials', exportDirName: '', counts: { total: 0, reviewable: 0, approvable: 0, approved: 0, processing: 0, needsAttention: 0, failed: 0 }, cards: [], exclusions: [], allocationReport: null }}
             selectedPlanIds={selectedPlanIds}

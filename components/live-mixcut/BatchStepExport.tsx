@@ -25,6 +25,7 @@ export interface BatchStepExportProps {
   /** 项目产品名:参与正式导出的文件名,为空时服务端会拒绝导出 */
   productCode: string;
   formulaMode?: boolean;
+  pendingPlanIds?: string[];
 }
 
 /**
@@ -51,6 +52,7 @@ export default function BatchStepExport(props: BatchStepExportProps) {
     projectId,
     selectedBatchId,
     productCode,
+    pendingPlanIds = [],
   } = props;
   const { counts } = workspace;
   // 服务端硬门禁:productCode 参与导出文件名,为空则整批导出被拒。
@@ -58,7 +60,7 @@ export default function BatchStepExport(props: BatchStepExportProps) {
   const hasPublished = workspace.cards.some(({ currentFormalArtifact }) => Boolean(currentFormalArtifact));
   const exportFolder = folderRelativePath
     ?? (hasPublished && workspace.exportDirName ? `storage/${liveMixcutExportRelativeDir(workspace.exportDirName)}` : null);
-  const selectable = workspace.cards.filter(({ exportEligible }) => exportEligible);
+  const selectable = workspace.cards.filter(card => card.exportEligible && card.exportStatus !== 'rendering' && !pendingPlanIds.includes(card.planId));
   const allSelected = selectable.length > 0 && selectable.every(({ planId }) => selectedPlanIds.includes(planId));
   const selectedExportCount = selectable.filter(({ planId }) => selectedPlanIds.includes(planId)).length;
 
@@ -66,6 +68,9 @@ export default function BatchStepExport(props: BatchStepExportProps) {
   // 渲染/失败/已导出全部消费服务端 exportStatus,不再从前端自拼任务状态。
   const renderFailedCount = workspace.cards.filter(({ exportStatus }) => exportStatus === 'failed').length;
   const renderingCount = workspace.cards.filter(({ exportStatus }) => exportStatus === 'rendering').length;
+  const queuedCount = workspace.cards.filter(card => card.exportStatus === 'rendering' && card.fullRenderTask?.status === 'queued').length;
+  const waitingForPublish = workspace.cards.filter(card => pendingPlanIds.includes(card.planId) && card.fullRenderTask?.status === 'succeeded').length;
+  const exportBusy = renderingCount > 0 || pendingPlanIds.length > 0 || phaseEBusy !== null;
   const outdatedCount = workspace.cards.filter(({ formalOutdated }) => formalOutdated).length;
 
   const mediaUrl = (
@@ -90,16 +95,16 @@ export default function BatchStepExport(props: BatchStepExportProps) {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="btn-secondary text-xs" disabled={selectable.length === 0} onClick={onSelectAll}>
+            <button type="button" className="btn-secondary text-xs" disabled={exportBusy || selectable.length === 0} onClick={onSelectAll}>
               {allSelected ? '取消全选' : `全选可导出（${selectable.length}）`}
             </button>
             <button
               type="button"
               className="btn-primary text-xs"
-              disabled={phaseEBusy !== null || selectedExportCount === 0 || productCodeMissing}
+              disabled={exportBusy || selectedExportCount === 0 || productCodeMissing}
               title={productCodeMissing ? '请先在项目信息中填写产品名' : undefined}
               onClick={onPublish}
-            >{phaseEBusy === 'export' ? '导出中…' : productCodeMissing ? '请先填写产品名' : `正式导出选中项（${selectedExportCount}）`}</button>
+            >{renderingCount > 0 || pendingPlanIds.length > 0 || phaseEBusy?.startsWith('export') ? '导出中…' : productCodeMissing ? '请先填写产品名' : `正式导出选中项（${selectedExportCount}）`}</button>
           </div>
         </div>
         {productCodeMissing && (
@@ -115,7 +120,10 @@ export default function BatchStepExport(props: BatchStepExportProps) {
         )}
         {renderingCount > 0 && (
           <p className="w-full text-xs text-accent" role="status">
-            {renderingCount} 条成片正在渲染完整视频，渲染完成后会自动继续发布；如果期间关闭或刷新了页面，重新进入后需要再点一次「导出」完成发布。
+            正在处理 {renderingCount - queuedCount} 条 · 排队 {queuedCount} 条
+            {pendingPlanIds.length > 0
+              ? ` · 已渲染 ${waitingForPublish}/${pendingPlanIds.length} 条。请保留此页面，渲染完成后将自动导出。`
+              : '。渲染完成后，请重新勾选并导出。'}
           </p>
         )}
         {renderFailedCount > 0 && (
@@ -169,7 +177,13 @@ export default function BatchStepExport(props: BatchStepExportProps) {
           // 服务端统一判断的导出状态:frontend 不自行从任务表拼状态。
           const exporting = card.exportStatus === 'rendering';
           const exportFailed = card.exportStatus === 'failed';
-          const progress = card.fullRenderTask?.progress as { phase?: string; percent?: number | null; description?: string } | null;
+          const queued = exporting && card.fullRenderTask?.status === 'queued';
+          const awaitingPublish = pendingPlanIds.includes(card.planId) && card.fullRenderTask?.status === 'succeeded';
+          const progress = card.fullRenderTask?.progress as { phase?: string; percent?: number | null; description?: string; completed?: number; total?: number } | null;
+          const percent = typeof progress?.percent === 'number' ? Math.min(1, Math.max(0, progress.percent)) : undefined;
+          const detail = progress?.phase === 'rendering' && typeof progress.completed === 'number' && typeof progress.total === 'number'
+            ? ` · ${progress.completed.toFixed(1)} / ${progress.total.toFixed(1)} 秒`
+            : (progress?.phase === 'clips' || progress?.phase === 'sources') ? ` · ${progress.completed} / ${progress.total} 个镜头` : '';
           return (
             <article key={card.planId} data-testid="batch-export-card" className="tile space-y-3 p-4">
               <div className="flex items-start justify-between gap-3">
@@ -178,7 +192,7 @@ export default function BatchStepExport(props: BatchStepExportProps) {
                     type="checkbox"
                     aria-label={`选择成片 ${card.seq}`}
                     checked={selectedPlanIds.includes(card.planId)}
-                    disabled={!card.exportEligible}
+                    disabled={exportBusy || !card.exportEligible}
                     title={card.exportEligible ? undefined : card.approved ? '这条成片口播或封面尚未就绪，暂时无法导出' : '这条成片尚未审核通过，请先到检查页点「通过」'}
                     onChange={(event) => onTogglePlan(card.planId, event.target.checked)}
                     className="mt-1 disabled:opacity-40"
@@ -189,7 +203,7 @@ export default function BatchStepExport(props: BatchStepExportProps) {
                   </span>
                 </label>
                 <span className={`rounded-full px-2 py-1 text-[11px] ${exportFailed ? 'bg-fail/10 text-fail' : formal && card.exportStatus !== 'exported' && card.formalOutdated ? 'bg-warn/20 text-warn' : exporting ? 'bg-accent/10 text-accent' : card.exportStatus === 'exported' || formal ? 'bg-ok/10 text-ok' : card.status === 'needs_attention' ? 'bg-warn/20 text-warn' : 'bg-surface-subtle text-ink-tertiary'}`}>
-                  {exportFailed ? '渲染失败' : formal && card.exportStatus !== 'exported' && card.formalOutdated ? '修改未导出' : exporting ? '正在渲染成片' : card.exportStatus === 'exported' || formal ? '已导出' : card.approved ? '可导出' : '待审核'}
+                  {exportFailed ? '渲染失败' : queued ? '排队中' : exporting ? '正在渲染成片' : awaitingPublish ? '等待发布' : formal && card.exportStatus !== 'exported' && card.formalOutdated ? '修改未导出' : card.exportStatus === 'exported' || formal ? '已导出' : card.approved ? '可导出' : '待审核'}
                 </span>
               </div>
               {formal && (
@@ -223,10 +237,11 @@ export default function BatchStepExport(props: BatchStepExportProps) {
               {formal && card.renderedLoudness?.status === 'unmeasured' && (
                 <p className="text-xs text-ink-tertiary" role="status">渲染后未能测量整体响度。</p>
               )}
-              {exporting && progress && (
+              {queued && <p className="text-xs text-ink-secondary">等待渲染，开始后将显示进度。</p>}
+              {exporting && !queued && (
                 <div className="text-xs text-ink-secondary">
-                  <p>{progress.description || '正在渲染完整成片'}{typeof progress.percent === 'number' ? ` · ${Math.round(progress.percent * 100)}%` : ''}</p>
-                  {typeof progress.percent === 'number' && <progress className="mt-1 w-full" max={1} value={progress.percent} />}
+                  <p>{progress?.description || '正在准备渲染'}{detail}{percent !== undefined ? ` · ${Math.round(percent * 100)}%` : ''}</p>
+                  <progress aria-label={`成片 ${card.seq} 渲染进度`} className="mt-1 w-full accent-accent" max={1} value={percent} />
                 </div>
               )}
               {exportFailed && (
@@ -251,7 +266,7 @@ export default function BatchStepExport(props: BatchStepExportProps) {
                   <button
                     type="button"
                     className="btn-secondary h-8 px-3 text-xs"
-                    disabled={phaseEBusy !== null || !card.fullRenderTask}
+                    disabled={exportBusy || !card.fullRenderTask}
                     onClick={() => card.fullRenderTask && onRetryExport(card.planId, card.fullRenderTask.id)}
                   >重试导出</button>
                   <button type="button" className="btn-secondary h-8 px-3 text-xs" onClick={onGoReview}>回检查成片修改</button>

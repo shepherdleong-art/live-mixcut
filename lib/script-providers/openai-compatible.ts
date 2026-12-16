@@ -6,7 +6,7 @@
  */
 
 import type { ProviderConfig, AnalysisInput } from './types';
-import type { ScriptProviderRuntimeConfig } from './config';
+import { usesGatewayOutputLimit, type ScriptProviderRuntimeConfig } from './config.ts';
 import { createScriptProviderRequestControl } from './request-control.ts';
 import {
   beginLlmUsageCall,
@@ -120,6 +120,12 @@ function buildChatCompletionsUrl(baseUrl: string): string {
       : `${baseUrl}/v1/chat/completions`;
 }
 
+/** null 表示请求中省略该参数，截断诊断也不能显示旧配置或业务层的默认值。 */
+function requestMaxTokens(config: ProviderConfig, options: ChatOptions, runtime?: ScriptProviderRuntimeConfig): number | null {
+  if (runtime && usesGatewayOutputLimit(runtime)) return null;
+  return options.maxTokens ?? runtime?.maxTokens ?? config.maxTokens;
+}
+
 export async function chatCompletion(
   config: ProviderConfig,
   options: ChatOptions,
@@ -146,13 +152,14 @@ export async function chatCompletion(
     : options.userPrompt;
 
   const modelKey = `${baseUrl}|${model}`;
+  const maxTokens = requestMaxTokens(config, options, runtime);
   const body: Record<string, unknown> = {
     model,
     messages: [
       { role: 'system', content: options.systemPrompt },
       { role: 'user', content: userContent },
     ],
-    max_tokens: options.maxTokens ?? runtime?.maxTokens ?? config.maxTokens,
+    ...(maxTokens === null ? {} : { max_tokens: maxTokens }),
   };
   if (isDefaultTemperatureOnlyModel(model) || defaultTemperatureOnlyModels.has(modelKey)) {
     body.temperature = 1;
@@ -269,7 +276,7 @@ export async function chatCompletion(
           providerName: config.name,
           finishReason: streamed.finishReason,
           reasoning: streamed.reasoning,
-          maxTokens: options.maxTokens ?? runtime?.maxTokens ?? config.maxTokens,
+          maxTokens,
         });
       }
       return streamed.text;
@@ -328,7 +335,7 @@ export async function chatCompletion(
         providerName: config.name,
         finishReason,
         reasoning: reasoningText,
-        maxTokens: options.maxTokens ?? runtime?.maxTokens ?? config.maxTokens,
+        maxTokens,
       });
     }
     return rawText;
@@ -588,7 +595,7 @@ export async function completeOpenAiCompatibleJson<T>(
   );
   return parseJsonResponse<T>(rawText, config.name, {
     finishReason,
-    maxTokens: options.maxTokens ?? runtime?.maxTokens ?? config.maxTokens,
+    maxTokens: requestMaxTokens(config, options, runtime),
   });
 }
 

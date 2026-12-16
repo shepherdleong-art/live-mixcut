@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import CompanyProviderRuntimeStatus from '@/components/company-provider/CompanyProviderRuntimeStatus';
-import { scriptProviderApiStyleOptions, scriptProviderProtocolFields } from '@/lib/script-providers/config';
+import { scriptProviderApiStyleOptions, scriptProviderProtocolFields, usesGatewayOutputLimit } from '@/lib/script-providers/config';
 import type { ApiStyle, ProviderExecutionScope, ProviderMeta } from '@/lib/script-providers/types';
 
 type Form = {
@@ -23,6 +23,7 @@ export default function ScriptProviderSettings() {
   const [editing, setEditing] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState<Form>(emptyForm);
+  const gatewayOutput = usesGatewayOutputLimit(form);
   const [saving, setSaving] = useState(false);
   const load = useCallback(async () => {
     try {
@@ -44,10 +45,11 @@ export default function ScriptProviderSettings() {
   const save = async (clear = false) => {
     setSaving(true); setError('');
     try {
-      const { apiKey, ...fields } = form;
+      const { apiKey, maxTokens, ...fields } = form;
       const response = await fetch(`/api/providers/script${editing ? `/${editing}` : ''}`, {
         method: editing ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...fields, ...(clear || apiKey.trim() ? { apiKey: clear ? '' : apiKey.trim() } : {}) }),
+        body: JSON.stringify({ ...fields, ...(gatewayOutput ? {} : { maxTokens }),
+          ...(clear || apiKey.trim() ? { apiKey: clear ? '' : apiKey.trim() } : {}) }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || data.error || '保存失败');
@@ -82,7 +84,9 @@ export default function ScriptProviderSettings() {
         <Field label="连接方式"><select className="input-field" value={form.executionScope} onChange={event => setForm({ ...form, executionScope: event.target.value as ProviderExecutionScope })}>
           <option value="external">外部直连</option><option value="company">公司 LiteLLM（本机回环）</option>
         </select></Field>
-        <Field label="最大输出 Token"><input className="input-field" type="number" min="1" value={form.maxTokens} onChange={event => setForm({ ...form, maxTokens: Math.max(1, Number(event.target.value) || 8192) })} /></Field>
+        {gatewayOutput
+          ? <div><span className="label">最大输出 Token</span><p className="text-sm text-ink-secondary">由公司网关决定，工作台不设上限</p></div>
+          : <Field label="最大输出 Token"><input className="input-field" type="number" min="1" value={form.maxTokens} onChange={event => setForm({ ...form, maxTokens: Math.max(1, Number(event.target.value) || 8192) })} /></Field>}
         <Field label="视觉分析成本（元 / 次）"><input className="input-field" type="number" min="0" step="0.0001" value={form.visionCostPerRequest} onChange={event => setForm({ ...form, visionCostPerRequest: Math.max(0, Number(event.target.value) || 0) })} /></Field>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.supportsVision} onChange={event => setForm({ ...form, supportsVision: event.target.checked })} />支持视觉理解</label>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.enabled} onChange={event => setForm({ ...form, enabled: event.target.checked })} />启用理解模型</label>

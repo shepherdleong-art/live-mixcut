@@ -43,13 +43,15 @@ export class ProviderDiagnosticError extends Error {
   readonly category: ProviderErrorCategory;
   readonly retryable: boolean;
   readonly httpStatus: number | null;
+  readonly ambiguousCompany400: boolean;
 
-  constructor(category: ProviderErrorCategory, message: string, httpStatus: number | null = null) {
+  constructor(category: ProviderErrorCategory, message: string, httpStatus: number | null = null, ambiguousCompany400 = false) {
     super(message);
     this.name = 'ProviderDiagnosticError';
     this.category = category;
     this.retryable = isRetryableProviderErrorCategory(category);
     this.httpStatus = httpStatus;
+    this.ambiguousCompany400 = ambiguousCompany400;
   }
 }
 
@@ -102,6 +104,12 @@ function hasCompanyGatewaySignal(signals: ErrorSignals): boolean {
   return signals.code === '400001' || /request parameters are malformed/i.test(signals.message);
 }
 
+function hasParameterSignal(signals: ErrorSignals): boolean {
+  return ['unsupported_parameter', 'unsupported_value', 'invalid_parameter', 'invalid_value'].includes(signals.code.toLowerCase())
+    || Boolean(signals.param)
+    || /unsupported (?:parameter|value)|does not support|not supported|invalid (?:parameter|value)|unknown (?:parameter|field)|unrecognized (?:parameter|field)/i.test(signals.message);
+}
+
 function classifyErrorSignals(signals: ErrorSignals, status: number | null,
   executionScope?: ProviderExecutionScope): ProviderErrorCategory {
   const message = signals.message;
@@ -139,11 +147,7 @@ function classifyErrorSignals(signals: ErrorSignals, status: number | null,
     || /model.{0,60}(?:does not exist|not found)|no available (?:channel|deployment)/i.test(message)) {
     return 'model_not_found';
   }
-  if (['unsupported_parameter', 'unsupported_value', 'invalid_parameter', 'invalid_value'].includes(code)
-    || Boolean(signals.param)
-    || /unsupported (?:parameter|value)|does not support|not supported|invalid (?:parameter|value)|unknown (?:parameter|field)|unrecognized (?:parameter|field)/i.test(message)) {
-    return 'unsupported_parameter';
-  }
+  if (hasParameterSignal(signals)) return 'unsupported_parameter';
   if (['invalid_api_key', 'authentication_error', 'permission_error', 'unauthenticated', 'permission_denied'].includes(code)
     || ['authentication_error', 'permission_error'].includes(type)
     || providerStatus === 'unauthenticated' || providerStatus === 'permission_denied'
@@ -161,6 +165,12 @@ function classifyErrorSignals(signals: ErrorSignals, status: number | null,
   if (executionScope === 'company' && hasCompanyGatewaySignal(signals)) return 'company_gateway_rejected';
   if (status === 400 || status === 413 || status === 422) return 'unsupported_parameter';
   return 'unknown';
+}
+
+function knownParameter(signals: ErrorSignals): string | undefined {
+  const known = ['temperature', 'max_tokens', 'max_completion_tokens', 'response_format', 'stream_options', 'stream', 'top_p'];
+  return known.find(name => signals.param === name)
+    ?? known.find(name => new RegExp(`\\b${name}\\b`, 'i').test(signals.message));
 }
 
 function hintForCategory(category: ProviderErrorCategory, signals: ErrorSignals): string {
@@ -184,9 +194,7 @@ function hintForCategory(category: ProviderErrorCategory, signals: ErrorSignals)
     case 'model_not_found':
       return '模型不存在或上游没有可用通道';
     case 'unsupported_parameter': {
-      const known = ['temperature', 'max_tokens', 'max_completion_tokens', 'response_format', 'stream_options', 'stream', 'top_p'];
-      const field = known.find((name) => signals.param === name)
-        ?? known.find((name) => new RegExp(`\\b${name}\\b`, 'i').test(signals.message));
+      const field = knownParameter(signals);
       return field ? `不支持的参数：${field}，或该参数的值无效` : '请求参数或参数值不受支持';
     }
     case 'auth_failed':
@@ -219,9 +227,12 @@ export function createProviderErrorFromBody(input: ProviderErrorBodyInput): Prov
     ? input.status : null;
   const signals = readErrorSignals(input.body);
   const category = classifyErrorSignals(signals, status, input.executionScope);
-  const hint = hintForCategory(category, signals);
+  // 兼容旧分类，单独标出仅由 400 状态码推断的参数错误，供证据核验有限重试。
+  const ambiguousCompany400 = status === 400 && input.executionScope === 'company'
+    && category === 'unsupported_parameter' && !hasParameterSignal(signals) && !knownParameter(signals);
+  const hint = ambiguousCompany400 ? '上游拒绝请求，未说明具体原因' : hintForCategory(category, signals);
   const statusText = status === null ? '' : `请求失败（HTTP ${status}）：`;
-  return new ProviderDiagnosticError(category, `${messagePrefix(input.providerName)}${statusText}${hint}`, status);
+  return new ProviderDiagnosticError(category, `${messagePrefix(input.providerName)}${statusText}${hint}`, status, ambiguousCompany400);
 }
 
 export function createProviderHttpError(input: ProviderErrorBodyInput & { status: number }): ProviderDiagnosticError {
@@ -248,11 +259,18 @@ export function createProviderOutputError(input: ProviderOutputErrorInput): Prov
     case 'reasoning_only': {
       const count = typeof input.reasoningChars === 'number' && Number.isFinite(input.reasoningChars)
         ? Math.max(0, Math.floor(input.reasoningChars)) : 0;
+      if (input.maxTokens === null) {
+        return new ProviderDiagnosticError('reasoning_only',
+          `${prefix}只返回了推理内容（reasoning_content，${count} 字），正文为空。请尝试分批处理。`);
+      }
       return new ProviderDiagnosticError('reasoning_only',
         `${prefix}只返回了推理内容（reasoning_content，${count} 字），正文为空。`
         + '该模型可能无法完成当前请求或需要提高最大输出 Token；请不要把它当空包盲目重试。');
     }
     case 'output_truncated': {
+      if (input.maxTokens === null) {
+        return new ProviderDiagnosticError('output_truncated', `${prefix}上游截断了模型输出，请尝试分批处理。`);
+      }
       const limit = typeof input.maxTokens === 'number' && Number.isFinite(input.maxTokens) && input.maxTokens > 0
         ? `（max_tokens=${Math.floor(input.maxTokens)}）` : '';
       return new ProviderDiagnosticError('output_truncated',
@@ -304,6 +322,7 @@ export function createProviderEmptyOutputError(input: ProviderEmptyOutputErrorIn
       kind: 'reasoning_only',
       providerName: input.providerName,
       reasoningChars: input.reasoning.length,
+      maxTokens: input.maxTokens,
     });
   }
   return createProviderOutputError({ kind: 'empty_response', providerName: input.providerName });

@@ -39,6 +39,20 @@ CREATE INDEX IF NOT EXISTS live_mixcut_formula_line_matches_request
   ON live_mixcut_formula_line_matches(requestId);
 `;
 
+export const FORMULA_SPEECH_OWNER_SQL = `CREATE TRIGGER IF NOT EXISTS live_mixcut_formula_speech_owner BEFORE INSERT ON live_mixcut_formula_speech_stages
+        WHEN EXISTS (SELECT 1 FROM live_mixcut_formula_stages WHERE id=NEW.id) OR NOT EXISTS (
+          SELECT 1 FROM live_mixcut_formula_stages s JOIN live_mixcut_stage_results x ON x.stageId=s.id
+          JOIN live_mixcut_formula_generation_requests r ON r.id=s.requestId JOIN live_mixcut_assets a ON a.projectId=r.projectId
+          JOIN json_each(x.resultJson,'$.slots') slot
+          WHERE s.id=NEW.selectionStageId AND s.kind='select' AND (
+              json_extract(x.resultJson,'$.status')='selected'
+              OR (r.rulesVersion='formula-generation/2' AND json_extract(x.resultJson,'$.status')='needs_attention'
+                  AND json_array_length(x.resultJson,'$.lineGaps')>0))
+            AND a.id=NEW.assetId AND a.contentFingerprint=NEW.contentFingerprint
+            AND json_extract(slot.value,'$.assetId')=NEW.assetId
+            AND json_extract(slot.value,'$.candidate.contentFingerprint')=NEW.contentFingerprint)
+        BEGIN SELECT RAISE(ABORT, 'formula speech source owner mismatch'); END`;
+
 export const LIVE_MIXCUT_SCHEMA_V1_SQL = `
 CREATE TABLE IF NOT EXISTS live_mixcut_projects (
   id TEXT PRIMARY KEY,
@@ -1336,16 +1350,7 @@ CREATE TRIGGER IF NOT EXISTS live_mixcut_formula_reselection_owner BEFORE INSERT
 CREATE TRIGGER IF NOT EXISTS live_mixcut_formula_reselection_immutable BEFORE UPDATE ON live_mixcut_formula_reselections
         BEGIN SELECT RAISE(ABORT, 'formula reselection input immutable'); END;
 
-CREATE TRIGGER IF NOT EXISTS live_mixcut_formula_speech_owner BEFORE INSERT ON live_mixcut_formula_speech_stages
-        WHEN EXISTS (SELECT 1 FROM live_mixcut_formula_stages WHERE id=NEW.id) OR NOT EXISTS (
-          SELECT 1 FROM live_mixcut_formula_stages s JOIN live_mixcut_stage_results x ON x.stageId=s.id
-          JOIN live_mixcut_formula_generation_requests r ON r.id=s.requestId JOIN live_mixcut_assets a ON a.projectId=r.projectId
-          JOIN json_each(x.resultJson,'$.slots') slot
-          WHERE s.id=NEW.selectionStageId AND s.kind='select' AND json_extract(x.resultJson,'$.status')='selected'
-            AND a.id=NEW.assetId AND a.contentFingerprint=NEW.contentFingerprint
-            AND json_extract(slot.value,'$.assetId')=NEW.assetId
-            AND json_extract(slot.value,'$.candidate.contentFingerprint')=NEW.contentFingerprint)
-        BEGIN SELECT RAISE(ABORT, 'formula speech source owner mismatch'); END;
+${FORMULA_SPEECH_OWNER_SQL};
 
 CREATE TRIGGER IF NOT EXISTS live_mixcut_formula_select_id_unique BEFORE INSERT ON live_mixcut_formula_stages
         WHEN EXISTS (SELECT 1 FROM live_mixcut_formula_speech_stages WHERE id=NEW.id)

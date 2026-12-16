@@ -1,0 +1,624 @@
+1797214514	1bfdf331cc4f44aa4937ea91cd126264f0b1fec5	fix(workbench): 优化分镜与视频预览，补齐豆包试听并修复混剪分析和下载
+1797175252	b075c8a938402d56743476aee66145a75d94f118	docs(ops): 记录正式服每天凌晨一点的增量备份计划
+1797174110	29c6438a7e53fc91c9d53a2b70f017f1540062e4	docs(ops): 记录团队正式服夜间发版时段
+1797157924	77001238138e79bee32400c72eb10ffe7af3cfb6	perf(team): 由服务所有者在隔离线程提前执行被动 WAL 写回
+1797156424	e5c02cf73c3fc1f388478d4f4ab1aefc25976b4f	perf(media): 异步清理视频缩略图和划屏预览的临时文件
+1797154324	2815261fc0fdf88fac96e83a68c47519a14334bc	perf(team): 快速读取共享本轮空闲时间，保留同步重活让步
+1797151767	eaccafa2ed98f341582754dc29601ae3d812c3d4	fix(batch): 避免暂停换源后永久保留未解码的黑帧
+1797151750	61e4da38c80969ecb663a56dccf33fe3738e6964	perf(team): 后台用量与高频任务查询改用受限只读线程
+1797148356	ae9c07437dfececdd7003831db1e2924fba69b65	fix(media): 预览取消后停止向已关闭的响应写入预读块
+1797147590	41a6970354b63538f0ff01c806de20f9458f3b5b	fix(team): 后台脚本与画布轮询遇到维护写锁时留待下一轮领取
+1797143490	61dbb87106fdc8512a92e39caddaa08e2c5ef886	fix(team): 启动核对无价格终态回执时保留执行时间
+1797126379	0c0c246b7e4b4b4e332574c7a45d7a7607baa098	perf(team): 分离媒体启动开销，轮转多人分析并缩短审片首帧等待
+1797126367	e600f8661843a62e77db5872d934d906530b0450	fix(team): 取消发布整库复制并支持以校验基准恢复的增量备份
+1797053927	e2377e5420e430ddcc2219a99af37aee0bcc9065	fix(packaging): 缺少浏览器或 Hyperframes 时在替换负载前报错
+1797053392	1eb905e36036f581aa648dc1a0d0fc76d1c357b1	test(team): 核实暂停时刻仍在目标字幕内，避免慢机越过出点
+1797052936	b9e6b95509d9c846560cfe47eb4284d013d1ec55	fix(team): 保护审片修订和升级备份，恢复分片上传与补抓重试
+1797010888	5b5339037fef1aa256e145eac769942d42e74846	fix(team-server): type caddy sync test seams
+1797010409	6c5dda7f3c6ba467003183740797639a920814bb	fix: address production five review findings
+1797005402	92e6d8868c21fd1739e3ddbbc875fa877311d365	fix(one-click-film): 播放态保留草稿字幕并标明导出规则
+1797004634	f266c24159efa81f5878533caa32f2be5d10d82a	perf(team): clear residual admin sync stalls
+1797002860	b4d09c39459041665c6b397df1249bd73efaf13e	feat(team-server): add target job log pruning tool
+1797002582	ba95bc7c031b5feddb30b02751da521e79c6df1a	fix(media): version 480 preview thumbnails
+1797002487	4da5c55193620ad743c8d609e7211d2031f80185	feat(team-upload): support large video imports across batch and mixcut
+1797002428	e38430083ff41cf6bee22bdd6e5cc77dbb27b856	fix(team-maintenance): govern backup pin lifecycle
+1797001523	6597d9dacd03d166c24c4d1a458e52f328f2a15a	fix(team): invalidate read caches by business domain
+1797001263	e3f78297692b0558b6495c27d9a652952cd88b06	perf(team): make admin view switches immediate
+1797001018	fe4a86b81a83f1ad4dcc349e1115a6148d0f84e0	fix(canvas): harden save retries and generation submission
+1797000757	64ea454987e3955ef9869303c83076ea6724b1d7	fix(execution): offload inline media payloads from operation snapshots
+1797000234	0d5bc391eff1a1d5d665aa16c722c07dd666933d	fix(image-queue): bound stalled download recovery
+1797000158	f9d69abb38fdc2d1ddf9d47c378cf829508b7e73	fix(team-server): align reverse proxy and Node keepalive timeouts
+1796999886	717ca051bf94277aa383ce2109c0cea2c7406cf6	perf(team-read): prioritize light reads and cap thumbnail generation
+1796999678	ace07cb0e0ff8e6e309f81cc4b48789f94425027	fix(team-client): publish cross-volume downloads asynchronously
+1796997741	4e3d03c2e1b9bc13bb1e2d59a02b1fb054f02772	docs(plan): 记录生产服务器五项问题修复方案与任务拆解
+1796973849	ffac8c96de55b60260867cc32aa3e441ed6ce00b	test(team): expect revalidated video ranges in the read-path probe
+1796973847	250c025254431001af4ad1a1b5d6d2604674728b	fix(one-click-film): move card cover thumbnails to their own revalidated route
+1796973798	9ecec138234f7e4233780ad3bf34e061b9dba207	fix(workbench): handle preview retries, image delivery and authorized ZIP history
+1796971189	b10fbc1eb016eae80b4115b479103ef18f2f3a0b	fix(team-auth): 登录状态与一次性密码不再按时间过期
+1796967871	0d7b1b0013d60c2ebc216b3856dd3f1f36a1ffa3	docs(workbench): record lightweight preview completion
+1796967640	c297f33c538f68d17037cfeaabe0ecdafa6554b5	fix: close scene shot delivery edge cases
+1796963761	228af7d6d122a5ba07f40c244c3b1b1dc81312d1	fix(media): close scene-shot preview review gaps
+1796958213	6ef2adfa7fd886e457b7505150581e9be39dcd72	feat(workbench): keep team scene previews at 480px
+1796956819	0c50fc98b16e2bd9f5f3968cb5c7ee4b67ad9e9b	feat(media): deliver team scene and shot results as JPG
+1796955357	c8aa6575fea75a02faa0063f32b676971af2cc55	docs(workbench): add lightweight scene and shot preview spec
+1796919661	fd79edf95758c970c593bc937b98a78e1b999aaa	fix(workbench): restore responsive layout and warm shot originals
+1796918008	d33f884225b56db3393316ff5fa89155f32e390b	docs: 记录八项修复实施与集成验证证据
+1796917328	cfdb4af576b0d545915f90690364316e670b5c8f	fix: 处理八项修复代码评审发现
+1796914640	62d19489298d1909d156fa4bb802f0c0897d49b8	fix(one-click-film): 将包装草稿合并拆为客户端安全模块
+1796914092	1ec01aac6e810e923ed81e776e64306588ea7450	perf(script-studio): 记录首份脚本持久化时刻
+1796914076	65148f29af90821c6e0ffc5374a3e3e776e641c4	fix(team-auth): 批量封面预览放行内置贴纸字段
+1796914036	111f613c35f5bc3ee62cc0629a24a38d254ab804	fix(media-preview): 分镜放大先显示已有预览
+1796913082	876c53f1f478362963490d0a4582c600ca4e20ee	perf(batch-production): 审片按条刷新与首屏分步就绪
+1796913033	1a092fb95177f3d95dac8ea5943351a5b717c05f	fix(mixcut): 单条剪辑改字切模板即时预览
+1796911898	c12699e6062fb7d8580f86e0425c09363738eedb	fix(media-core): 口播识别容错、历史失败重试与执行记录前缀缓存
+1796911874	6478c29f8d737f4b7e381473c7f46e2ff0459690	perf(team-client): 空闲交付退避并限频设备心跳
+1796911849	688ae1e5a0fb083689965464c869243ec6792e7f	fix(one-click-film): 高清失败可执行原因、字幕对时与删包装稳定
+1796909231	6ca3cf8159cfef2eff4a71c9616f7a5f8a2ba3f2	fix(script-studio): preserve frozen requests and correct extraction feedback
+1796908516	850720a1a66b64a4b001bebd80324df7ae4f7e6f	fix(team-admin): 修正管理页权限、账期聚合与并发刷新并复验
+1796906322	d255770af3114418c7c2e58e189fe35f8e571367	perf(team-admin): 完善管理员控制台读路径并收口验收
+1796896428	d576ac98e3fde197b4cc84d78a025f3829e655d9	V 试点按自然使用自动采集与只读核验
+1796895553	bb095e3e7a7efb2b7886ac657d27fbed2cff57b4	docs: 将团队工作台八项修复拆为可独立验收的工单
+1796894867	b02ec2354468c2135c6b34de2c2e5270900a637a	交付 V 单机性能诊断客户端与团队工作台八项修复规格
+1796893281	161cffcbdc89ae51542e207c7aef528455b07112	补查工作台全天卡顿、包装切换与脚本生成耗时
+1796892259	3fb6f053d9a27192db756cac7fbae64dc8938432	docs: 记录单条封面改字与团队工作台卡顿实测
+1796890662	95628853bc86b991576d544118a42034e73e313c	docs: 记录团队客户端六项问题的现场核查与复现
+1796884827	712fa1904c730f02db2fa78a14d232045d1584d1	fix(script-studio): 默认使用 DeepSeek 并为推理保留输出额度
+1796883121	3992dfa1ed431c11d51d7a837623075df895d115	perf(team-admin): 成员费用聚合单遍扫描、名额占用从活跃侧驱动、新增成本覆盖索引
+1796878592	9f10529cbc5a967e3121e72dd2da0888e4d099b6	feat(team-admin): 五板块首屏直出与窗口暖切缓存接入
+1796877321	d9efa2f8f13bc838089caa6f1df4ac1aa203e70a	perf(team-admin): 执行域 v14 索引、会话去重、角标轻量化与读侧聚合重构
+1796872994	aa0858aae37c74c7b4c3e33ef69f577da74ae71f	docs: 补管理员控制台资源与团队板块提速方案与执行计划
+1796872993	e9432c4ca5b34e92d515f26c7ccd5f800bcdc4d4	fix(team-auth): 脚本保存按字段路径定位爆文模板版本授权
+1796872986	75d4c498627ad7904f6481826393ea2700a8e7ee	fix(script-studio): 公司 DeepSeek 爆文模板首稿关闭推理
+1796869925	cdda6f0dbdafdf30f661838ad1c7a93750c8bc2a	feat(team-server): 新增团队服务器升级前备份轮换工具
+1796869910	d572aee762b04eff15a80745ed8990af4943bd34	fix(team-client): 串行化远程轮询并给会话与交付请求加超时上限
+1796802130	d3f7dffaab0b6664ce1d25c3a042a06b7b182454	fix(mixcut): 修复团队版外部素材首次导入失败与拖入时间轴鉴权拦截
+1796800052	796fce65d6df13f36d9a49d086fdc08eb3a8a3ff	fix(canvas): 修复规格弹层滚动并支持调整提示词节点尺寸
+1796725127	d774161cb91efbef4d9ba10414d2703d1dc56b04	fix: 完善一键成片审片返工与混剪包装预览
+1796717373	85962dd1bb5a754c1e0fcd0353ef3afcb2d0202c	fix(one-click-film): 解绑贴纸与卖点、补齐高清进度并优化导出与参考图筛选
+1796714760	7297ea969f0cbdd83c830a7fb334c093ae2cacc7	feat(one-click-film): 导出文件名按常规项目规则拼接包装编号并兼容历史下载
+1796703436	ab462d3a66e64a1060d0139b83e2dd446d8a4af5	feat(usage): 按音频时长计量豆包语音识别费用并关联模型权限
+1796702577	f93c6834d43482f3fd5c19e84352f7f516210025	fix(one-click-film): 整条重抽采用后自动重新识别口播字幕
+1796700528	3b41db76d090c6c13f7c09d4e7b78270e7a4c7d6	feat(one-click-film): 完善返工参考预览压缩、项目名导出及脚本通道配置
+1796694909	e89c43e02ca5375da7716ca8d761de0584216dda	fix(team-auth): 允许重建已软删除工号并恢复原账号
+1796650642	0dac4446af75ab2a93402662bb289c3474b3f231	fix(client): reuse verified updates and withdraw stale downloads
+1796650642	26ce4b2e80429209ec90c5f4914ff221c7e5ab63	fix(team): reconcile film costs across projects, members and legacy ledgers
+1796647551	b73fdc8da44c0c74643ee543ad8fd0d17d7cb43c	docs: 关闭团队成本看板成片条数与单条成本四张工单
+1796647551	67759baaa3cc9a04de07977c56442208626ae364	fix(团队用量): 修正成片成本归集与去重口径并收敛重复实现
+1796647551	e17d408786b4e082bdd372c5e7277be256e4ec32	feat(团队用量): 支持项目与成员成片成本 CSV 导出
+1796647551	415b80187f38c4354c254b55aee27b9cd27bee80	feat(团队用量): 新增成片成本汇总与项目成本表
+1796647551	0a3d3d3dd8e9dfc3c29f4865f53804f360f4177b	fix(团队用量): 打断 usage.ts 与 film-cost.ts 的 ESM 循环依赖
+1796647551	ba6c8e326ce2d2e812da8ebd4e89f8c08ea43752	feat(团队用量): 新增成片条数与单条成本聚合
+1796647550	8c47dbf59d88b84c0da0f79e2068576d5596d4ae	feat(生产身份): 新增「AI主图」生产类型
+1796647550	bee253e56894b113f9c3d275249eef61d3d7e47d	docs: 团队成本看板成片条数与单条成本功能方案与工单
+1796551107	0bd31dfb6b14f0b81def818033010e5a248fa7b3	feat: 团队客户端后台下载更新并提示安装
+1796550335	d1b46d7b8200ef9e1a4239fab819959250459b22	fix: 让已安装的 Windows 团队客户端能直接升级
+1796475992	13ddb12fb74ec5456819b2405e8c11af520d8469	feat: 完善一键成片、画布生成与团队用量
+1796447978	24708b10d1a3cc46cb6114fd66bb6cdc9e9a41eb	fix(canvas): 修正拖线命中、规格面板快捷键和时长校验
+1796445784	5c01f0073d830613d20ca5258d2e3e642233e7a6	test(canvas): stabilize full acceptance run
+1796439374	9c9d21235be2d685902f302c9c4b2b23d3a02112	fix(canvas): address UI redesign review findings
+1796435683	e72023d3f8672725b4f26208f1ab25a126b7b2ea	feat(canvas): remove manual node resizing and lighten material nodes
+1796411316	dfd5eb65d2cda9c301dc44621aa1a8f7aff2f822	feat(canvas): add compact generation spec footer and popover
+1796405694	6af5566fb1a471d85c45b645fcdc958c71abef4b	feat(canvas): add numbered media reference strip
+1796405132	7f56bc1bd65f634d6c7bd9c9ec3262352cf33cc2	feat(canvas): add whole-card connection drop and quick create
+1796404857	3d1d149dcccc6dff3667374e6458960f2b8ddd72	feat(canvas): add direct edge cutting interactions
+1796399924	b152d0665efe4a916ce64c732b814a583aee03cf	docs(canvas): 明确画布连线与节点重设计方案及验收计划
+1796392106	eaa2b82641802c2b3e3e3bbf4d80d6a004950d54	Verify concurrent reference selection and reject empty image identities
+1796392004	9e3111767e3eb8a1761d7e128d2dd000baae94b6	Reconcile paid video receipts and recheck references before retrying
+1796390036	a328e0d733ee506cf5897c168bbde5dbbfcb3669	Check the delivery card MP4 attachment in the employee workflow
+1796390034	0dd2fae640ecf53f429b1ed41561fff7fb83ebe4	Unify draft retry identity across entry points and retain manual punctuation in acceptance
+1796389655	fa599af35b6effad5679ef75f3ba4c043d857f6b	Use zero-byte access markers and count older markers in the cache budget
+1796389654	8909e6c7ee2511d5253b84cee8987a74c152cf6f	Finish team retry, legacy resource list and subtitle edit paths
+1796389243	bd4bb986906f04cbb712d63b3c7b395067b3c029	Run the guarded final-edit upgrade in the team API fixture
+1796388994	04a8f5e83336b04b6e7c84fcdb652960855dbc96	Preserve shared preview validators and request MP4 attachments
+1796388993	3a3939c1f731a34ac7ebb4217a9bb6fa9b22e108	Fix one-click film retries, guarded BGM migration and delivery history
+1796381343	9ec97b56a3d268d1074f6521d99135d097d15ec8	docs: close phase3 verification review and worktree cleanup
+1796380671	d6db11c6c007fff87057d478904c88d98ddb7bf4	docs: record ticket07 final integration
+1796380332	9ed63da084f0da1af844b1bf6b47ec6fea66531f	docs: complete phase3 ticket07 v6 production acceptance
+1796375643	efdbd39f4f037ae4bd1a6e064dff40a6b336394f	docs: record LUT retained-frame integration
+1796375038	200eef593d34e11abe8c45e691a2e1049f047dee	docs(batch): record canonical v4 measurements and pending LUT closure
+1796374923	7033c8e0264a2f35c7867e01b18626c45a6996df	fix: restore retained LUT frame before unready preview return
+1796373378	15d0a57f84fa2dee163a6fa1fe174fede028a8f5	docs: record Return fix integration and pending production gate
+1796372604	0d2dcdcaeb0add2dab22c5843e2a9b6c62275255	fix(one-click-film): 保留人工字幕、恢复旧分析并终止被拒视频请求
+1796371589	718a5407030d1ba60e6ef346567f0d69d534bde0	perf: reduce batch review return rendering work
+1796371574	743ebac573beae68c0731de976819487365cbe98	docs: record P2 review fixes integration
+1796370662	e5c2578fcacac1f1a6e7d40062c47323fc9a990f	test: type the external preview probe process stub explicitly
+1796369946	d067ea5bb4ae2bba43ff536b6e6930d85d84f6ff	fix: invalidate active review projection on revision mismatch
+1796369729	5bf4eb279161e320cfc6bf65a730fd1201b7d893	fix: drain complete batch preview source operations on shutdown
+1796368745	a980cd603a5156c7fdc5340e07127a1e96b15432	docs(plan): record review-fix merge and verification
+1796368703	2806bea114f823d7635abdd7766b8006ef978592	docs: record thumbnail consumer fix integration
+1796368572	8bb4ab6dc7615af378f91a1d9a95839e73aa6a8a	fix: address one-click film UX review findings
+1796367947	a5094bdf11f592d08bfe3f07e5773f542af0e31e	fix: isolate shared preview cancellation and drain real jobs
+1796367087	631508b50d479496be85739123aafe154aedd28e	fix(team): classify team user deletion
+1796366659	b0a08b6b90970429b8de04ff3254b23c2c0849b0	docs(batch): record v3 public preflight and return phase regression
+1796365851	6b63c6e2710900f6782d676a3d27b12c2a83ea12	docs(plan): record ticket 08 merge verification
+1796365652	c3be0d0b818c443add682101d424f12017a3d8b6	feat(one-click-film): add timeline editing tools and shortcuts
+1796365496	aa0d1d870912a26b466d387af5b531858e26d93d	docs: record scrub lifecycle and hotpath integration
+1796365192	afaa9c457c9d42328161307eec173aff8cc7ec6f	docs(batch): record visible frame fix integration
+1796364750	cf0ddb1b3245e272c6b99e14a08b2df228ccaae9	docs: record history preview warmup integration
+1796364677	34201d98784c060b52f686caf9e3532820cbb7e7	fix(batch): commit scrub CSS position in the pointer event
+1796364248	b6eb8d330e5e97642d92ce69e8cdd9aca5d91f70	docs(plan): record ticket 07 merge verification
+1796364012	42c7773703020e52a711c54f226c206af144e69c	test(batch): measure authenticated paused cover images across UI engines
+1796363929	e149a63dbd853da25640aa91ac1f24f591fe1fde	docs(ticket-07): record final integration verification
+1796363839	eb1d46bc64220154614e6063c1baebbd11a3f692	fix(batch): paint visible video frames and restore last-good snapshots
+1796363685	785c5c1179ca9df537cfb6dc81884e6c378c511e	fix(batch): preserve preview witness on late reader cancellation
+1796363589	d92bfb2feeb74e4973ea5c996ce2f4871a0db7e4	fix(batch): catch up historical pool previews on workspace open
+1796363391	6e4e8a2f3574dc5d4cb12a2ac56fa40336b073ae	docs(batch): record perf v2 acceptance and warm ownership evidence
+1796363355	5813b02983d3886d33fa53a2410a3f07946d328b	docs(plan): record ticket 06 merge verification
+1796363282	19cda477ad7a401f6b600d69f5b4b7bce092bced	fix(batch): retain scrub fetch across hover and revalidate each entry
+1796362798	d169dad33ebc0425aadccee34677dd51a94f49a9	docs(plan): record ticket 04 merge verification
+1796362778	8e978da4bf2fd2dc28323c8cd0473a10c5553290	feat(bgm): add library categories and smart film matching
+1796361896	b6c07e885de9fe9d34cb889389dff28b7e582242	feat(one-click-film): pair cover images with exports
+1796361830	92ac28f93720d9d9d3820094ed4676ce2d10236c	docs(plan): record ticket 01 merge verification
+1796361819	c6d9fe7dda60b8262fb336076ad8aee9427b72df	test(team): stabilize error resolution acceptance
+1796361358	f8970ee0c153d716b7e3232bb1de0d198198699f	docs(batch): record performance fix integration evidence
+1796361179	e0769adb40c19d1137a715b84c6f6826e638152c	test(batch): require decoded media before review UI measurement
+1796360899	f5678acb3657c1573cfb0967c7685fbff8de017a	docs(media): document scrub strip cancellation ownership and shutdown drain
+1796360897	38642b7f81a58a6b154707ddc40c1126286c0ab4	fix(media): isolate scrub strip consumer cancellation and drain shared jobs
+1796360887	e4977ebd0ffe03ff032d74bcada16ad2ee273613	fix(one-click-film): 修复审片导航并移除冗余包装设置
+1796360813	716f2e54131371efba9dc3a3535941369c786652	test(batch): align prepare acceptance owner and record production blockers
+1796360159	08f3d4ca278f0087512dfe59106ba55306c73dae	feat(team): suppress restart diagnostics and simplify home errors
+1796360111	8a48f49860fc0d38b4068ff1c1205237870a95a2	fix(batch): preserve loaded state when reselecting current batch
+1796358316	b638fade6fa9b50c5d097c5bd4b3752ccf9dc284	docs(plan): record ticket 03 merge verification
+1796358036	3280ff3e0bc13221a4213e96ac0c28b6c9d1a875	feat(one-click-film): recover generation after reference deletion
+1796357648	d238b999b09bbd1668f3591fa5c1fc91529b3ff3	docs(batch): record ticket 06 integration verification
+1796357629	619f4364851807217e35c3627771c2bca2130c5c	docs(plan): mark ticket 05 ready for human
+1796357411	6f2f2ce0a21259ff1f15fc6e46a2179182ca9619	feat(one-click-film): split cover title and subtitle
+1796357291	622075da6096d8a7470ac998682b3fab6525a858	docs(batch): record ticket 06 verification and handoff
+1796356994	304fbb9f1fa5a7588cc700a8c8119840b08f4585	fix(batch): align preview buffering and retain scoped review state
+1796356936	3d7a6cb56e439ff6d3071763864af9bf9830ce25	docs(plan): mark ticket 02 ready for human
+1796356739	43ad2476e26387f014bf3bee0db633cc9812fba8	feat(projects): show one-click film thumbnails
+1796356286	26066fff08571f150576d886d3bde2c81c0f373a	test(team): require real managed media in phase3 UI acceptance
+1796355511	4c55c5401c5a881dc3d7dc113d8508ec1652c7ce	test(team): add phase3 real-browser media security matrix
+1796354806	63b32d6fbcec4e17a2e1d04db12cce5e6278b803	docs(batch): record ticket 04 integration verification
+1796354340	e19b650aba18a51b6a7e08f43979838c8429cc60	docs(batch): record ticket 04 acceptance and UI reproduction
+1796354318	5b20479f044b4bec0f99750e5b75390364a5a69a	docs: 添加一键成片与工作台体验优化功能方案与任务单
+1796354189	f0bcd5bef89a15190dd8dbccff0dd6498390f850	feat(batch): replace pool hover videos with static scrub strips
+1796352460	fddce4709de63806a327e7d5719618e47e499871	docs(batch): record phase3 ticket 03 integration
+1796352091	08dd01aa8dd57ac65d3cff223bf3a66c145e7c38	docs(batch): record ticket 03 acceptance and review evidence
+1796351951	2d33ec1bc65ebe5952909cd5e0d0ea3dc77198da	feat(batch): share verified WebP preview cache and bounded warmups
+1796349905	b8c757f5c2753806baad9607e45c26d35228c692	docs(batch-preview): record ticket 05 integration and combined checks
+1796349802	ced33c1a5feec700878e73f5b8b9e41400f2a74e	docs(batch-preview): record ticket 02 integration
+1796349542	a7482daf790c7b1b4e6dcf011b790d7fc9db1563	docs(batch): record ticket 05 verification and handoff
+1796349488	0555c2618318e3f1aa7bf235b7d95245bb10bebc	docs(batch-preview): record ticket 02 acceptance and cache boundaries
+1796349378	496db32a5254b54c27999d96d69d83b6db63aa2e	fix(media): revalidate authorized preview streams with scoped ETags
+1796349121	a08a8c45ea242acdbe32a5824619efe4bb328227	feat(batch): add low-priority team auto proxies and lease-safe LRU
+1796347995	d7d7adb7a58cb95169d02d6920db32eafe0c1d86	docs(batch-preview): record ticket 01 integration
+1796347814	95ac8da4eae23281f962573a1d01671e45261c37	docs(batch-preview): record frozen ticket 01 baseline acceptance
+1796347738	7ce273be36773e8e8543e2666c3066f2cdae585f	test(batch-preview): freeze phase three production benchmark
+1796343354	44dbd82212ff6fd66a6fd41609d870240f4c76c4	docs: freeze phase three batch preview acceleration specification
+1796310784	11ecd290a7d74e988abf91f777d31cfcb4c62531	fix(company-provider): cache ready LiteLLM health checks and retry transient timeouts
+1796306363	194909f1324ec4410af2cce4fb750ec65380e089	fix(mixcut): load cover previews from long Windows paths
+1796290961	c51df41afd6c5aada3283a8a04bc1979c1eba673	fix(mixcut): allow unanalyzed materials in preview with drag-to-timeline
+1796289161	5689892fe6f9af782786a6a542aec3fe28221f87	perf(mixcut): prepare session history when the sidebar renders
+1796287767	7d2c24f0fc69ceb343597ed19305f9bc1790c740	perf(workbench): prepare authorized narration during idle time
+1796286076	6e12cd9159cd52ec334f2725235b3eec373092d8	test(script-studio): verify the current workbench and model entry points
+1796285266	88dcf1f0187e7f3dc1c91b5eb95ec2b59fcbfe52	perf(script-studio): make saved scripts editable on the first paint
+1796283236	4dd5313c3d3b6edf3940f7b7ef1454cb97844cd6	fix(workbench): retain user choices when cached steps refresh
+1796283091	58708cd30c3c58d9ca3ecbdef6f851138226860f	fix(media): authorize source reads and purge derived video previews
+1796282773	5170d788530c0e390264ced51d9ca3064ce04071	fix(export): preserve download files and publish the selected render attempt
+1796282671	4430732452af864d5a58b945e4b07a46902494a2	fix(canvas): deliver reachable Seedance reference images and frames
+1796282269	d0d7595a750871e7f09c72825e2067393d08138a	fix(packaging): keep historical sticker previews tied to their frozen source
+1796279607	515495ccc61f38d87dd8cc8f681d190a9dfebcde	fix(team): 完成第二期提速复测与混剪切回零请求
+1796271667	80c46ac833d2172c199f1077298aad639f30dfd9	fix(canvas): 按 Seedance 2.5 像素限制处理参考图
+1796268979	4737369c58d1d19bdb94782b49cad4640bf54861	feat(desktop): let one-click batch download save directly into a chosen folder
+1796268502	d32f0fa876863a6cee5522dac0d06a9e3cb7aa07	feat(batch): raise default media concurrency to 2 and auto-publish finished renders
+1796268215	ab2fe04431d07e039da9522b597f73d49f10b6e7	fix(mixcut): pack published packaged video in group ZIP and prevent error navigation
+1796249578	60cd00f47513c91fd76c8b18148ef146951d9bf5	docs: record final build checkpoint evidence
+1796246972	0495de574d8ed053b6d20c404335c9ebc06e352e	fix: constrain group summaries to previewable states
+1796246819	9d744fbc67afa10aac15bfdcc1499c095de865d3	docs: record changed-file lint result
+1796246739	2e635de1b204cca3182678ca9ce8ff9317beb0c3	docs: record final review checkpoint evidence
+1796246682	7a88392cc2424dbab4bdb8dab3584729c1693ae4	fix: refresh mixcut session configuration caches
+1796246557	d3a65b2108f434943c2ab0a7bb970c80d63c5cbe	fix: scope step prefetch to target shot set
+1796246480	3790172d054af7e0c1ad67037921032f34e37ddf	fix: reject unsafe final-edit preview sources
+1796246431	79076f5665446b6e63fc6e202cab58ced0d3b8de	fix: finish final-edit prewarm before success
+1796243854	6385b1c82e708a21daac0e4674d41ca4e4b78aac	docs: correct final phase-two evidence consistency
+1796242822	b8324f0d73a54863c0a32946bcf574caf95c6af9	docs: record final phase-two acceptance evidence
+1796237310	d431aa44e9873d7594bf31b2df39bf7d031eb727	fix: preserve explicit mixcut lookup and unique storyboard markers
+1796233443	06134744a914433f87ca268890cf865acf971f64	perf: reveal cached storyboard shell before heavy step mount
+1796227351	61e6d0c11b346424643464c5f1efd3e732476344	perf: paint cached final-edit shell and thumbnail stickers
+1796224227	e17962f02ae9a47bcc8d21130ffaaeda050fa0a0	perf: keep cached mixcut context interactive
+1796220309	28402176788efcbd1a52760f0554126492ed711c	perf: reduce phase-two project step and media latency
+1796210930	5efaf1a41bb44c9a6cf2dde3c70ab874cb7945a5	docs: record final phase-two verification
+1796209495	1654baf057dc0312b4bce6d66a08a4a4ab335b39	fix: close phase-two verification regressions
+1796192446	f96e36d8ebfe9388f3f092b64483d77761eee404	docs: record ticket 06 fix verification
+1796192427	5ccf725e168d3c3f484597f0ebe747525484be28	fix: preserve mixcut preview grid and read-only prefetch
+1796187681	1c201a72c3c1c55bc7d14f1ceb44aaf0a4e1da7d	docs: record ticket 06 verification
+1796187581	89c443402d3b039e8b42c0549196a2b354e87e5c	feat: keep mixcut preview warm and prefetch project steps
+1796183201	d645a456a2795eda12bf61e5e92a83368c42e73e	docs: record ticket 05 verification
+1796183175	087d20391f3d77ea4828e2619000acdb237fe7f6	feat: merge project step bootstrap reads
+1796179860	1cc01840df11100ec6d372fee33b54f24ef9a89f	docs(ticket-04): record tail preview review fix
+1796179818	fe1e1b08148eaa6cabc8e7e3df00952e270df3e8	fix(video): use thumbnails for tail-frame previews
+1796153293	bbeb5d2077dccaaaaa304d8e0acbeae2b6807dfa	docs(ticket-04): record media speed verification
+1796153263	df09452e11c0d71ef06bc5f6e7bf5d6ec883a5f3	feat(media): unify mixcut preview caching and prewarm
+1796149278	45a7685abd2e3316a22c2ed77605f9fad081eb47	docs: record ticket 03 template-switch guard
+1796149254	59b6a3786b7825a2bcb3de80adc589542c330b42	fix(packaging): guard template switches before frozen previews
+1796148252	9d89bfca576409fe0018f0aee2ff89c5c599218f	docs: record ticket 03 hash-only revalidation
+1796148193	29686fd4f1d99cb48779ed3127e936daf6b50213	fix(packaging): revalidate only changed layout inputs
+1796146754	42c39a25b99eed7b3c305456a9feb3df84fa410b	docs: record ticket 03 blocker fixes
+1796146717	960a5d0f8f72675df24465f6be66f8645cf11464	fix(packaging): validate layout input hashes
+1796144820	48cc7327f8e7840ecb8aedc2178b3ec0b136873c	docs: record ticket 03 verification
+1796144731	741756ce3ef9e8323e10ca65de7ae8da156a4050	feat(packaging): share built-in preview assets
+1796141857	702ccc5f6541575bb5e71baf2c2b57739b41537e	docs: record ticket 02 follow-up hardening
+1796141843	8e3cd705bc330c3a8e1b27447742feef13fd4ef2	fix(team): fail closed for unscoped managed etags
+1796141776	762110c6dcafe384817c7aa7f53f7ee6a40a0c94	docs: sync ticket 02 index status
+1796141727	d1cb64a3356b0360a08358b15956e3eac3c9f4a2	docs: mark ticket 02 ready for review
+1796141693	797c0ba5b97d887f0f9c1fc5dc06c2a87a9c2ad2	feat(team): add scoped media revalidation caching
+1796140048	42fe7c96512c47a59e9112afd9316d24daf6fa68	docs(team): record phase two speed baseline
+1796138774	9ac264f3dad41e9704eb3ee75b2f16101cd42f3d	test(team): aggregate multi-step benchmark totals
+1796137557	f358e28a158342ad56bf3de8afcc61af37412ce3	test(team): ignore canceled benchmark range requests
+1796136183	9c4b27e9c1af866bdc746ef7f1044e5d616a52b6	test(team): add project workflow speed benchmark
+1796131744	7335ab1dc3a3aeb51cd6fa2e1bc77803c4ee2706	docs(team): add phase two speed plan and cache ADR
+1796124306	14b1505f692ea982841d96e987767b3ece0ce3ff	切组失败后可直接返回原混剪草稿
+1796124075	e771602d3cae4ea2ba62db40bb57c012bd56c204	保留失败的切组目标并隔离各素材的代理轮询
+1796123499	b635ced756e030f503eca97899dd6ecf973a6b34	修复团队工作台切页、用量补录和缩略图缓存回归
+1796121329	99b79a24f06277be95c607ff99f66a3a5d46c789	docs(team): 记录一期最终验收及审查回归
+1796120310	96b0c9065403ebfca12a60e0f25419115eb9eac1	test(team): 核对撤权请求戳和重新鉴权的文档
+1796120253	6281633d6145b0f91f6442b3b6ed358e44332d8a	fix(team): 用工作台请求戳传递项目拒绝结果
+1796120136	c30d5d0e6416a77234636a78be4cc3b521809ec5	fix(team): 保留热切换期间迟到的路由权限结论
+1796119646	bee4d0607fd904cdd8e3c67453cb7d48d1d6dd7b	fix(team): 从新文档退出已撤权项目
+1796118822	433bc7f69f40d6419ad49a5c0a9a333c980994ce	test(team): 通过真实首屏响应验证删除与撤权竞态
+1796118338	11ee2f63f49e9c542fbe1f00db1cc26c4e06b09a	fix(team): 校验旧路由守卫与重试回源边界
+1796117866	1bb2d766eed40d190e3eed6b0566323f44bcd8ee	fix(team): 修复页面提速评审中的权限、缓存与用量回归
+1796117641	b978baf64f0db379d89138bb28b0977f75fd2be4	test(team): 核验项目缓存淘汰和独立音色暂停
+1796117036	67fc91a3e1dd8205cea5d7d2a4777418fce93645	test(team): 浏览器验证项目缓存淘汰与媒体释放
+1796116846	c5ea830ef5083534674028415437bf6dc85c4cd1	test(team): 完成页面提速复测与发布回归
+1796114638	c66f17c3c795e3da026bff115a9f64d5d62d85a5	fix(team): 直接呈现团队首页服务端首屏
+1796113871	b69babae4f1acef42a595413ce439955a188cce6	docs(team): 记录窗口缓存和步骤保活验证
+1796113518	10fd4fa288a5017a3c0a37d0e41348220402e836	test(ui): 校准尺寸验收清单自检
+1796113350	e53a128ee2c9680b46ae47a37e698a6013fc6b2a	fix(team): 等项目权限退出提交后再切换路由
+1796113063	e5984203b50dcd4a9677c6953b038517b3ed33b8	test(team): 按可访问名称触发总览刷新
+1796112953	32aba564626467927f8cfe362ef903cbbdcd1573	feat(team): 缩短暖回访并保留工作台步骤状态
+1796112139	5b33ea434038df6aa2ac4b7dc5e19e82755ef22f	test(team): 核验首屏直出、媒体请求与运行总览
+1796111383	a243ce9ee93cd4aa1af0954f0eef60030df12671	test(team): 记录首屏读取准入和聚合回退
+1796111158	949374e438193eadd001342486391ec84657b0fc	fix(team): 水合副作用重放复用初次项目读取
+1796111061	61b5f50bca4d46f0bf0a306615bf485462ac21d1	feat(team): 直出工作台首屏并合并项目详情读取
+1796110942	cd0a1aa5edd83eb1c70435a2ae06c3867a36d786	test(team): 验证费用账本重启与总览刷新
+1796110261	d20cf7a29cf4f73f1dce3f75c4f8f6ac914197aa	docs(team): 记录缩略图与服务端读取验收
+1796110101	26474de10380e4e469af630b78e3f04f6ebc6bb6	perf(team): 缓存高频卡片的预览缩略图
+1796109951	458ec8d5b25c132300ad1a330819d572a2300ed6	perf(team): 将费用补录和健康探测移出高频读取
+1796109444	dd93edba0b56b5e9c226499953980b53141646bb	docs(team): 记录页面提速规格和改前基线
+1796108749	313993cce00c5631b106a53637e1bde18a90c19e	test(team): 修正连续刷新的计时与路由延迟证据
+1796108203	496d1650e976327fc2591be4c1cf0cb168d559ed	test(team): 建立团队版切页性能基准
+1796051464	b2419bf931d88db4fbc23a7e8f0d902ea1659001	fix(mixcut): 为导出成片写入完整片头静音并对齐配音字幕
+1796049487	c9015bf5d84125e09a6beab15e990e490b2115c9	feat(workbench): 优化常规项目流程与媒体预览交付
+1795775565	5d57d15d489bce37149c8a2ce35da56320f88b27	feat(tts): 为单条混剪和批量生产新增四款豆包音色与本地试听
+1795759755	105cc4440e982b4cca244bf9ef17f9add3006808	fix(one-click-film): 恢复迟到的封面回执并重试同步出图下载
+1795751159	2a245cd4c7108c027dc1f7baa6ed8e9a0ffc3ab3	fix(one-click-film): 完善封面选帧、任务核对与包装导出
+1795751094	ad610e637f7336e58fd90957814f5c47633a1ff1	fix(execution): 按共享资源池协调跨模块排队
+1795751019	8ea384bf499e5312bf27440bf473c0daed13a9b8	fix(script-providers): 支持脚本请求纠正端点后手动重试
+1795750913	f3713e8856906c897f734d128edc37b133e3553d	perf(creative-canvas): 缓存素材缩略图并精简运行状态轮询
+1795695677	ac510eb3ccced5ad781170d2db0be50908455c46	docs(one-click-film): 归档封面功能验收
+1795695018	69053d7246b025274f907209b2871a56e8201f16	fix(one-click-film): 修复封面生成和预览的边界问题
+1795693366	50337d09933aab62c5c831c5783ade85c44bc6aa	test(one-click-film): 验证员工端封面交付并修正候选图恢复
+1795691804	f63e5e4eca08b067bed1ec12824e507fc8c0c23b	feat(one-click-film): 支持 AI 生成封面候选图
+1795690755	7e1f4d816d9635028886579d15f44983cc57b8a7	feat(one-click-film): 支持自动生成封面
+1795690626	f5c6d899adb5a3e9211200846e4d208a1966097d	feat(one-click-film): 支持上传封面与调整取景
+1795689602	9f6ee1f0156d5fee976a108b5780e72f9186c86b	feat(one-click-film): 支持从视频帧制作封面并加入成片
+1795687851	6d1b49c956522403daa278e7af6f954a2fc542be	feat(one-click-film): 优化素材分析交互、审核拒绝提示与封面换图方案
+1795687831	d282a6f10faabce901313079d9c94389d6937adc	feat(creative-canvas): 适配七牛可灵 4.0 3:4 比例参考交付与产出规整
+1795601879	a353c3d4cffa57a096633d571b1ef491b897faf8	feat(team): 为一键成片入口添加 Beta 标记
+1795601879	fddff362a30b21684a799902f62589263a68bb31	fix(providers): 提炼上游下载参考素材超时提示
+1795601595	5d249ffea51bfab35a9b8c5d881d8688ac0f5841	feat(studio): 完善视频参考交付与创作画布交互
+1795572069	1e2508bb003b914b29acdba39858705d8fe97aa3	feat(one-click-film): 完善脚本、审片与包装导出
+1795421084	a3f0bb0e684f88fdcc988bf0d2bb6d3d3735051e	fix(mixcut): avoid layout recalculation on unchanged text
+1795420909	77fc6745e80952fbb6a66a873f9e4a5a163fcb70	fix(mixcut): keep early preview edits and frozen layouts consistent
+1795420456	cb8de027cce31406268727034f8edcf6c2af7688	fix(mixcut): load packaging preview independently
+1795416559	9f44e4010dc31b1ab05cac49a5a8d9a94207a920	docs(video): 记录七牛可灵 4.0 的 1080p 实测
+1795416559	de33b51b26ae886a548977c3fdc827a6d9e05384	fix(team): 恢复中断备份拥有的媒体 pin 与发布状态
+1795416558	faea928603b5f661f9ff96a23ab49abccf3af192	fix(packaging): 验证首次自动贴纸布局后再保存
+1795416557	3e73ac8f34820521f1f8ef82eb35183cd2536eec	fix(workbench): 按分镜组缓存详情并合并重复读取
+1795414465	f9762ca614c6dae5144b92c97cbf6715c134aaa0	fix(studio): 收紧尾帧交付、卖点清空和备份发布边界
+1795413798	9b72504664e286bb9c577a1987a7edae3efed850	feat(studio): 汇总供应商、混剪和团队维护更新
+1795179336	43e87ddaf0856d11510bd92b9f92aa80c04ca6b4	fix(packaging): retry local rendering when Chrome rejects the assigned port
+1795178764	31334b4df26bab5a46b0e83ecab268711c3cf630	fix(one-click-film): preserve generation identity, edit history and verified exports
+1795169014	0045829bc6275d25fa199f086619f1b3158463ef	feat(one-click-film): 完善本机验收、时间轴返工与包装导出
+1795140875	4287652a1bdd12bbf4449255e1cb89ba476a4622	fix(packaging): 装配时解引用工作区链接
+1795139045	e685e89c52b84180d9f484dc12a2266e4f3468b3	feat(one-click-film): 一键成片首版五步流水线
+1794994925	845ac43b2f286798dfc3973a2ee47faf2c4a8000	fix(packaging): exclude Chromium runtime logs from layout snapshots
+1794931814	2db8769c721c97b694833c34210e6c702455f370	fix(preview): 补齐本地预览接口路由自愈与混剪上下文失败接管
+1794930062	61d6a73a914a7864ba9b69f6b3294c75df4ec5ac	docs: record PR 16 repair validation
+1794929498	77bf645546dc07c420732aa5de2fcf50f806dd51	fix(packaging): resolve batch export layouts and clean stopped workers
+1794927372	d37155e29607afb7137f1038f64c2ad59bd9845c	fix(packaging): preserve layout layers and defer cover registration
+1794924391	5fdc83fa9d8c91a1084ef6131acba3f6460db353	fix(packaging): stabilize frozen previews and layout editing
+1794919821	d775862f098bd8b524530abbd21ed3c40b98b59f	fix(packaging): preserve trusted resolutions across revalidation
+1794919560	86416b4da630b4f3f24758b0fc85bb027f7cecca	fix(packaging): invalidate stale layouts and gate frozen renders
+1794918636	3ec51a256874ed2873733f1e6a7cd3dd347b6e54	feat(packaging): migrate automatic layout v2 onto current main
+1794912804	af8b2478f8c2900cefb721ea773f732a3b23f04e	docs: record four PR reviews, fixes and production validation
+1794912649	4d382db85d37c0e520da165c6b8073bb635ac8a6	fix(stickers): serialize history updates through persisted refresh
+1794911313	420cdf29c8e06c1e877d72a0bfc689ec9fea671d	fix(stickers): validate restores and preserve editor history and preview state
+1794907635	592f0b5c6a4e6afbc9aa3cada3b1390c4a804f82	fix(stickers): close acceptance gaps and verify standalone workflows
+1794904868	a403d69f886ae979b80797998fd6ab1822026e7e	fix(batch): 修复卖点包装调整位置后闪屏
+1794900472	1a248c4aec2dd4a505e6602e579b427bdd4e2c0e	fix(canvas): respect Seedream synchronous generation deadline
+1794899970	6a98dbe2b3f450593af13c682c347098cba3ec52	fix(canvas): 修复提示词引用和参考编号重置
+1794890721	0c5c121a8c52f9a5f0cc42710e4641007fb60c6c	test(stickers): re-record single and batch editor Playwright suites; clear selection on film switch
+1794890331	c9f3e95db2c0742cdaf06572dc837af4333bdc32	docs(stickers): record implementation status and evidence index
+1794890269	d0d97aa36b3d2f867d9ab0a0cb2bab9cb32b13e2	test(stickers): include sticker assets in standalone boundary fixture
+1794890206	6c6383c61b4eb710c5bb7da736a2aa31d9db9716	fix(stickers): freeze stickers into standalone packaging snapshots
+1794890110	2118222aa1e1e390c5de1c01fd3ec890978cf3c3	fix(stickers): keep focused-clip row height additive for new sticker tracks
+1794889916	6efca5d5b8ce9bbee75937a9db61cbe42b5f940c	test(stickers): real render coverage, template sticker asset fallback and boundary tests
+1794889054	fda0a0b14d98acf2e32bf8303c1efea2d42cfd3d	feat(stickers): batch per-clip editing, cross-clip copy transaction and team auth
+1794888635	a3840edc873e390033d083cc064d5e9211a3da31	feat(stickers): import sticker assets, domain modules and shared preview/render wiring
+1794882943	4fc4d994f692edd4eb237cc87080e12ea3dee5d1	docs: record mixcut deployment and sticker implementation plan
+1794882926	7e5f19692df9dbea9276ec46e25bb9efc1f0119c	fix: harden canvas media delivery and usage settlement
+1794848048	5e8757cf7a073894fbddbbe8478ed19f2be08569	fix: unwrap LiteLLM draft IDs only when promoting company videos
+1794846435	faaa3379a15d99f35c507f21af0fab54e48df496	fix: make canvas draft promotion one click and recover unseen results
+1794756248	518f9218cd09f26add589066ea380bc48424b1af	docs: record PR 10 verification and production deployment
+1794754435	61c73feb4342fc5c60a093198b39930e0ecfc556	fix: invalidate review details when visible music changes
+1794739373	5a588b35e4e8a387a1fb03ef6a45c0b1cb39fa84	fix: keep cold previews responsive under concurrent reads
+1794732565	253d995ac6b9634cbefc2b9c24e01f7ac18a30e9	fix: reuse persisted batch intents during legacy upgrades
+1794727370	544c2512a0f9702ee93d1b8c7912e9a2354ce3d5	fix: preserve batch execution intent and bound cold-load media work
+1794682337	3613df9a7104a490ee2e6c65e16a376b591eae08	test: add isolated server load acceptance and findings
+1794677033	dabaa9b68457d9f80f9b859aab5b4e27c3084921	docs: record verified server performance deployment
+1794674206	24fb488d662ac501ac913096a4bff3d338caca3d	test: verify batch previews and task lists during production
+1794671638	ba01bba1d300eb2d06836e1800e1b8c67967bb53	fix: close review probe gaps in deferral and refresh epochs
+1794654635	4418451220a86c2b3c00983732d7d35cf5f00a2a	fix: harden batch scheduling and workspace preloads
+1794652383	eec7cda1ad7f6b77aa965df43f7794a4fe2cee0b	fix: release HEAD media leases and harden file identity reuse
+1794648847	76283633bd647d51a58294ac92b5c53078c11e97	docs: align batch workspace evidence with final commit
+1794648812	990777282dcee1cf5865eb6159334cf15863c314	fix: preserve legacy render fallback and batch analysis colors
+1794648226	b2503e7c07f458935e06152eb31dde68f5228865	docs: record batch workspace performance evidence
+1794648151	873f6502a6e6b9a9ac24c82a1d17ed0c77fd64f3	perf: batch-scope workspace aggregation and single-flight refresh
+1794645655	d6e4b456b74b002db6c21573a0652527e930e5ec	perf: reduce admission history snapshot reads
+1794644968	fef34099afc9cea98bf31d41ceae2e3eb8951c02	perf(team-files): reuse verified derivative file fingerprint
+1794644716	669b8e1342b73239631d0a226dd06eb929eadfc7	perf(team): optimize task list and overview queries
+1794644387	40295121356b1ed6a98262eb4784514c2a7f2a94	perf(batch): keep execution slots refilling during long tasks
+1794644014	2344c9b42f7b89b3dd3c47b605594163fc7ad58c	perf(media): restore backpressure for proxied media streams
+1794642716	6dbce29e763aaebccd2dd257c7f1ac47097788d0	chore: checkpoint existing workspace fixes before performance work
+1794567553	8e397a8ae7eeb66b30428feaf188fce820efd20f	docs: extend one-click film handoff with review
+1794560836	f617da7c9c660a30e15350d3a385d0e95c1057ae	docs: record one-click video workflow handoff
+1794554618	2a89aa5e802d5302686e060dcea5a7494b1156d3	fix: refine review, client updates and scene prompts
+1794495871	077d81fa8ef502cd6ecb26081096f8a959bd0d62	docs: record verified team server deployment
+1794494770	7310c889c9fe570f1fc889eeafbafd6761a410dc	fix(team): keep usage pagination below the detail list
+1794494298	637dc2752ecade6549451667c8219cc3e4dd4c21	fix(canvas): show draft bindings and reject invalid promotion options
+1794491987	16f2fc2492aea7ff9d38501a3c2526c19df2b2fd	fix: align image sizes, video billing and canvas recovery
+1794449729	fdd2662a6ab872773bdd04d2bccb80f8123d51d9	fix: restore batch previews and simplify task pagination
+1794412352	9da52ba0c52697d4a3163c974de1816757e36582	fix: preserve immutable packaged cover versions
+1794410087	f1df337a078c9ddbbeddd6688ab794f179338f6c	fix: settle canceled video jobs and align task filters
+1794397249	01319af788af654ae948b879a076682610c77dbe	feat: improve team pagination and media workflows
+1794362799	669c2cae3088999f97a08ed5c0805299078e58d1	fix(team): exclude unified routing entries from credential pool checks
+1794343960	9bc88817d9709e006dfa1c8af56b660618c5e70c	docs(unified-media): record final review closure and validation
+1794342508	3c54208d3f122e30743ed2a91f152014db5b7eb4	test(usage): cover no-attempt unified task totals
+1794342400	2a03a0b4a6b7eed8b45539f53eff2f873fe9b259	fix(media): close final review security and settlement gaps
+1794341526	2f49e83399c72e4d3b270aa0d6f6d0e367766515	docs(unified-media): complete full acceptance and handoff
+1794340831	21c8122be28be3014ab1198dea25a127bf8d98d7	test(team): make congestion threshold browser run idempotent
+1794337551	cc6f250cf28b27a7ff948c8ed185cc9b8a98138c	fix(team): 收口统一模型调度审计问题
+1794335431	469535715cc428868c8e8eb28c60471adffcfd3e	feat(media): retain late results after cancellation
+1794333662	68d2f0cc08520028feb3b310a0699d77ad9560ed	fix(admission): tolerate provider tables absent from isolated execution schemas
+1794333517	fcdea8e49957100aea8d2c7f51c57757b8244022	fix(canvas): expose unified Kling task totals
+1794333423	9927ce4e4af9e09dd6e495977e1158df2573b54d	docs(ticket-09): record team rework verification
+1794333269	04e67a6512a6632096c72e7f17568bc27a666e06	feat(canvas): add unified Kling 3.0 routing
+1794333201	20a82daa00c4f50b733e86faed86975f23abf590	feat(team-rework): route team film rework through unified models
+1794333021	36b6500e21011578d80b22aeed6d39983956563b	fix(kling3): harden merged unified video boundaries
+1794332059	a1ce6d27fb3de695035d3d431ab0ae102b06e05f	fix(canvas): keep unified image key browser-safe
+1794331702	9d61de1f4ffce64ca4cb7ec70d3e2aa673eeb476	fix(admission): keep missing priority trace nullable
+1794331601	a086e1e31a266da4b4523b3eff4ff774de8682d4	feat(kling3): 接入团队统一可灵视频生成
+1794331571	179343744d0aa79e5c9c2ada166fce5f6f7e36e6	feat(admission): prioritize Tencent single-channel work
+1794331355	0a3615e753839887acfa42e2c0040ed73da4f654	fix(canvas): constrain unified Image 2 parameter combinations
+1794331234	0ae85055b7141ea5cf17cb1f5871a911b93056b8	fix(canvas): fail closed when unified resume identity is missing
+1794331107	e93739cb2029df10809bc4a1cfe816dc79fec508	feat(canvas): add unified Image 2 routing
+1794330953	9e45c5d9e3276022c4309f577e0e932bb6933b3b	test(workbench): align checking status copy
+1794330152	a9a0515ef4821741c96e012bb969e1adc86eaa33	feat(image2): unify project image entrypoints
+1794329417	f9ce3ec156b2c2ea334e35400788e56619cc7085	feat(usage): add unified task cost reports
+1794328615	04d3d3ccb975a3b6cfb0bc2987e4786b71371f3e	feat(team-media): add admin reconciliation workflow
+1794328433	e84698d4c7cfa547986392c9d2a5d0ad3c4b37e9	feat(image2): add configurable congestion spillover
+1794328212	2961bb7c486cbe96c602949866a5db6765ba5b68	fix(image2): release unused health recovery probes
+1794328111	0d0e5e0ab5851708db085a759ec9dfcbf7672265	feat(image2): add channel health avoidance and recovery
+1794325985	d1cea42cedd0e7e137ac389d99553247ee84ef30	fix(image2): recover persisted fallback after restart
+1794325108	a600b681a734cf9fb50857b8fea0892897939aa0	feat(image2): add bounded channel fallback
+1794322269	dcbdd6fe108464a4769594a1915fd397a8e6eaba	fix(image2): align unified execution revision on recovery
+1794321513	8e5e0e997c3688bfa05f9cf8979af35cb28733fc	feat(image2): 接入团队单条统一模型调度
+1794318891	4ed232ef4869e4a20b988f850ec10496b28c2336	feat(team-media): unify submission evidence handling
+1794316443	ea1bdd6aac9de4661fe5128f1bd66568f424c052	docs(team-media): add unified model scheduling spec and tickets
+1794305751	00d868bc35186b848b00997d0ef1fb898c7190cf	docs(deploy): record Nov 10 rollout and shared font migration
+1794304109	2bdf942c7b5e4219b6c15b217460d83527402916	fix(studio): integrate Nov 10 production and workbench fixes
+1794219838	95bda41ef37e39e201c48051ed6fb494ef63b588	fix(studio): integrate Nov 9 workbench and team client fixes
+1794124760	759b162fe26b7bd67816077c9bd635db9cd86807	test(ui-04): make the acceptance login wait work on a cold dev server
+1794117640	c67d4be9b6b58883441d7ce3f0fb8f8e2cc16b3d	test(ui-15): replace the three narrow-window screens with the chosen one
+1794114184	cef6462b8f780c03d2b41a8f7bda356d91d05ca7	docs(ui-15): close out with the chosen narrow-window layout
+1794114144	cebbbda627bb2fa73cbf98d1508a704b15172be7	feat(ui-15): keep the chosen narrow-window layout and drop the two trial variants
+1794112934	6c09409ce96ad72fa69bbc5de42b9f2800a39ea8	docs(ui-15): 结项：任务单状态收口、外观规范常驻参考、验收证据与既有失败实测
+1794103756	dc662d4affea0365850d7ae18c8dfdd324ff2b68	feat(ui-15): 窄窗口三种收法原型 + 素材调整窄窗默认收起
+1794103193	b669a6ec76692f89305072effa1b45da4d78eb3f	docs(ui-04): record that ui-09's fix landed and the gap tier
+1794101403	30807ddb7f58402682c356285bf2d39390aa65bd	docs(ui-11): 给 15 号票的交付接口说明
+1794100396	175c87bcb7bab5462d7e74e0bd28bf1d97809645	feat(ui-11): 验收夹具补四状态批次与导出页两屏
+1794099979	cd0e11b036682355848dbe1160c196d48235ac97	chore(ui-04): drop local debug helper
+1794099975	b386bc59436413d36b874f582d4de19babfa093c	fix(ui-04): report unmeasurable popups as gaps instead of voiding the run
+1794098922	871f89b1ddb9e9da407e49880478d44462804e84	feat(ui-11): 导出页改成封面卡 + 大预览 + 一键下载全部
+1794098532	8f7093e01333978d6abd711504216106111c1cf7	feat(ui-11): 轻客户端一键下载全部沿用现有交付下载
+1794098320	9bdb9e0448cfef2f821e0df87ee9c84281d4d5b1	fix(ui-09): give the mixcut select a valid arrow icon declaration
+1794098129	a7f08200a9d9b2155e64b9e7306f7758760018be	feat(ui-11): 批量导出可下载文件清单与 ZIP 接口
+1794097865	aa3add54f56a6efacb61cb020269fcc915a2b470	docs(ui-10): 给 11 号票的导出页交付接口说明
+1794097834	5d6a81d3ab403f4b11606658ba200e342781dffa	test(ui-10): 审片交互回归补上 BGM「应用 BGM 更改」
+1794097485	bb2835eee5ed7c90a0d719b05f384ba198f351c5	chore(ui-04): drop local debug helper
+1794097480	1d2fb9c16eace78fec7bd0be0ec6258326255aff	fix(ui-04): attribute page errors to their screen and fold known-failure 404s
+1794097220	99c08618362fcbd73dcd60caa2069bea5eb86c7d	fix(ui-10): 素材区工具行独立成行，批量 select 箭头深浅都对
+1794095739	9644c975e12910ca6bc668677a83038d2fa07feb	fix(ui-10): 审片预览标出画幅，交互回归补上两内核三窗口浅深矩阵
+1794095307	7e1ce97262aa4f2b49ad22861fd613288245d31f	feat(ui-10): 批量前三步与统一审片换成令牌外观（只换外观）
+1794093901	13f1c7f2df02ed7d3225cd3216ed477c5b1803e5	fix(ui-04): attribute the empty final-edit screen to ui-09 and report unmet popup preconditions as blocked
+1794093030	6e57597c5d55eb13f5d3835e619b0e5b1bbb1487	test(mixcut): mock the TTS/vision endpoints the panel actually calls
+1794092924	6c1190fea8e457987e135f5903afe25c30c59749	docs(ui-08): tick the acceptance checklist
+1794092909	c8960404c3cb1a95b18351388a87501738939098	docs(ui-08): handoff notes for 09/10 and implementation record
+1794092734	9785685885e4f5a3cf3e1b5cfe6034a300afa523	fix(ui-14): keep the create-canvas test id on the new pill button
+1794092133	79e0a363371957778510852efec2b0647dc62adc	fix(ui-14): keep original heading semantics so existing page anchors still resolve
+1794091988	4233a5f0e2185f6cdc76af0f9ced8813c8799e3e	test(ui-04): flip the mixcut exemption assertion into a "must stay fixed" guard
+1794091766	f305329743eaafc3ec873aab6c6021d61385a26a	test(ui-08): screen落点 for script/video, fixture routes and browser acceptance
+1794091098	8660f13f520eef14673a4a9f55c066aaaf91dce5	fix(ui-09): 深色下混剪预览舞台与时间轴不再留白底
+1794091095	119c6a9884f97bceb985e4600c01701ed79c5a14	feat(ui-08): video step follows the selected clip, intersection durations, no concurrency control
+1794090999	4e6b9376553202c0e8f5be01e4be6ca05374c810	feat(ui-08): script page live metrics, default-collapsed selling points, inline template content
+1794090992	2720784246c262fae1691b55eb58226b11da7c79	feat(ui-08): pure rules for duration intersection, script budget and saved video settings
+1794090931	17948cae7edddda64522f23f789e73bd3f48c847	test(ui-09): 删掉两个 ui-09 knownFailure 标记，混剪屏改为硬验收
+1794090925	aab2d53a4e56f68f90f677488590b0e217f1785c	feat(ui-09): 新建成片预览对话框共用件，导出成功后点成片打开大预览
+1794090919	eb3c171322925009771f61223fd25d36e749ad65	feat(ui-09): 第 5 步模式切换改用共用件 Segmented
+1794090911	d408884a4e7a6ca15202469f1d5e256826d70962	fix(ui-09): 混剪内容样式去掉写死浅色值，深色覆盖改引用令牌
+1794090902	273d7fb709881204d9b69f66211722c3c71564d8	fix(ui-09): 混剪外壳宽度按部署模式分两套（团队版占满内容区，本地版保留破格）
+1794090788	b7064c84953a421764f7047dabed6085658c6dcf	docs(ui-04): record the two ui-05 defects this tool caught and the scope rule
+1794089841	7aaa39a021b2c61bb890633e542d1c051b748f70	test(team): follow the intentional resource/task UI changes in the browser acceptance
+1794089710	5d1decfa2d4790d8cb696e396c97c7335965890b	fix(ui-05): un-hash the video section scope and stop the avatar menu overflow
+1794088838	28cce559c5e8fe2ff0190aff0fe8e1d2b913560c	fix(ui-04): flush results after every screen so a hard kill still leaves evidence
+1794088753	a8c56975ffb7f2e337f8e7ee50bd3e26cd116e15	docs(ui-07): hand off the workbench frame and step containers to 08/09
+1794088367	097e9399c492b3c13ada62f119ab99ed492c6836	fix(ui-13): keep pool keys out of merge notices
+1794087840	bb7ef73b2922146b266da7d4344fbd4112da24ba	fix(ui-13): move the row switch and focus ring onto existing tokens
+1794087765	411e26834cd0adfc8e66351eec21363bbcf2317c	fix(ui-04): scope each screen to its own region and measure the shell separately
+1794087216	97730d4d06effb2f98e1ccbf6bf730394cf1d559	fix(ui-07): drop the shell known-failure exemption now that ui-05 fixed the sidebar
+1794086696	7fce4d85b7e9b1dd87c9e4a04077f51d99af6882	fix(ui-13): show all four occupancy counts on every row
+1794086631	5a43f6813e7bee7187337b32c935a76167e8aed3	test(ui-12): capture the overview only after the counts arrive
+1794086269	fb5939baa9a9daf2104b2cf9a70ea9146cf0dbe5	feat(ui-07): add page-level browser acceptance for scene and storyboard steps
+1794085722	79a78b926ba9f0c5a94c0bcf275f38578d618810	feat(ui-07): add empty-state acceptance screens and shell known-failure scoping
+1794085565	0c4b2e4b6bf4d6d473ace1bb09bd3153c7c264d1	docs(ui-06): handoff notes for tickets 07/08 and the console tickets
+1794085555	77fcc0539bb9b4c889d6d3db12c468fd3b8f4d74	test(ui-14): point page-title anchors at the per-page toolbar and add ui-14 screens
+1794085532	62e2371d15f59ed0913e7ae0440384ea8be37333	fix(ui-13): keep internal pool keys out of names and blocker text
+1794085495	a2f6537e6f006536552a43a23fb4e6d94519ec7b	fix(ui-04): use first() for page-toolbar duplicate headings, add sidebar screen
+1794085302	2301e33f9be3c3b5015000c84c334c6984497643	fix(ui-06): keep the home aggregate scoped to the signed-in member
+1794085137	62484f85e697ff9b4461fc86593a9404e4cd5aff	test(ui-12): cover the two console screens in the acceptance tool
+1794085131	3cfe28e678f2085e35fb4432240ab33b876e4791	feat(ui-12): rebuild the admin overview and all-hands tasks screens
+1794085124	630bebbb5cff5e4d7965b610cbc0b3ab2b08c0d2	feat(ui-12): console overview and task detail service layer
+1794085050	387293f34e7a8bd603834ec42ff88a6fbedb80f9	feat(ui-13): one row per upstream account on the models and quota page
+1794084986	6795bde86af3080ccd7a37b75ee8ecff5e6ad0ee	test(ui-06): drop the ui-05 sidebar known-failure after the shell fix
+1794084556	064213d84d6825c406e89d47f3c54b49d9c13e7e	test(ui-06): screen checks and page-level acceptance for home and new project
+1794083943	06c14d149bb6a9a56e9f1e1a0a486a529563cd3b	fix(ui-05): stop sidebar footer overflow and drop the duplicate sr-only back link
+1794083509	9b15260238872be836f074cb2cf82c5316a8fffb	feat(ui-07): wire scene and storyboard steps into the workbench, add ui-07 acceptance screens
+1794082668	5bbfe89ef7d1ddd878d1cbd053ca1a5f1ffa634f	feat(ui-14): restyle remaining team pages with the 02 appearance primitives
+1794082626	8a226386bc4e0b4174a6036e4e91b93bb7195a74	feat(ui-06): employee home and new-project page
+1794081906	1373941700ed07ef2b72611fc414aa55c8f68750	feat(ui-07): rebuild workbench frame, scene step and storyboard step
+1794081879	9b36b6c620850ae06bd2502398fec1db60355ab0	feat(ui-06): centralize server-managed production params
+1794080677	9372383b74d7007ccfa3f4e108af1eb63e70a89e	fix(ui-04): separate infrastructure failures from UI failures in the runner
+1794080175	f29a858935567fa64256160d7f66059b34add6d3	test(ui-03): 旧名扫描收紧到全仓，并钉住两个端名来源不漂移
+1794080091	6e9b2b99adf4cf150d61355c9e29308bd4ed8032	test(ui-03): 启动画面守护窗口图标与系统标题栏
+1794079724	83b7574da8f2f07ed2dda7fa86e7e01ad6eea02b	test(ui-05): cover local mode top bar, new product name and stop entry
+1794079543	a332bc51f88b67ea40dbd027c8bd6360fe9c79b0	feat(ui-05): adopt 02 appearance tokens and shared primitives in the shell
+1794079060	22bdb8e1621051aa268d259e813e1c0454a82c89	chore(ui-04): drop local debug helper
+1794079055	98e87a54af8c38f7550188e99561503499218ae2	fix(ui-04): correct the hidden-content rule and narrow the ui-09 known failure
+1794078734	c9287008d3178c5422ecec7fb7d0723cd78c19a7	feat(ui-05): verify team shell in Chromium and WebKit
+1794077528	8e640e7d28c56173718bc6708d7956be556d8df3	fix(ui-03): 去掉升级守护测试里的未用变量
+1794077370	4f2595861bf9c7a67225c013d58ba9a5b271be61	test(ui-03): 钉住三端页面标题，含员工端真实登录后读 document.title
+1794076999	71ac7470b4fb1e7c2a903d0ad1e2055549f47ffc	test(ui-03): 登录页浏览器验收跑通 Chromium 与 WebKit 浅深两态
+1794076623	0e5f388efba81f22b8c2a2f72d0ac9d4aaf6fa01	fix(ui-02): align dark accent hover with the design token table
+1794076563	f05f8b5f89f4686192b1ebd6591d88eebacbd3fa	test(ui-02): cover dialog, saved theme preference and packaging payload for bundled fonts
+1794076033	6172c795f2889c3c6cb1bfbe47287b76625ba697	test(ui-03): 守护升级后登录/下载目录/数据仍在，补登录页浏览器验收
+1794075911	55424b659e1d7c598f1ac985c04a8d5418aa21ef	feat(ui-03): 启停提示、试听文案与说明改新名字，停止脚本认新旧两个应用
+1794075906	b8bb680ea37caf06590c721c7fc99db04587a425	feat(ui-03): 登录页新品牌外观，校验提示贴字段
+1794075901	05cdd827eb235c4e184d113539a6ff043b3865aa	feat(ui-03): 桌面壳加本地启动画面（标志+端名+连接状态+重试）
+1794075897	4eee0d1b938e6c73e615315b1cc7d6e3e716f0b1	feat(ui-03): 换成林视品牌名与叶子标志，标题按端生成
+1794075882	5c2a974d75c234b2f7af5b54170b4a018225ac6d	feat(ui-05): replace team top bar with grouped sidebar and avatar menu
+1794075332	c0f6beeb512edbf8c214b79e45ebdfdeb6e49435	feat(ui-02): add appearance tokens, bundled font slices and shared UI primitives
+1794074808	ee9c5c5dfd76032f8dae875f00f2b2a5201d4738	feat(ui-05): add workspace navigation data and badge count contract
+1794074295	d0a036c4bed55608f1f73c57117f3ceea64f022f	feat(ui-04): add per-screen UI acceptance tool with the three size checks
+1794068895	5f5526cf23fec9863de6f664a5a5123209970f43	docs(ui): add Lin's Vision prototype referenced by the redesign spec
+1794068105	ee8e149a7f8353c1dedf57769c71c4d17b4c1289	docs(ui): add Linshi interface redesign spec and implementation plan
+1794068102	0e3c0e041ae8364ba5cfe8c540432ecf3c41e12a	feat(team): add local team desktop launcher with loopback auth mode
+1793983932	65e75bc06c9f7e9c4d4808806fdb1efaab163d8b	fix(team): improve public resources and repair member workflows
+1793979396	b8078dce9169fab5c6e399ea23b1c929094ea117	fix(deploy): repair PowerShell bootstrap and record team ops rollout
+1793976341	390622de3b400f98d863da30d28233766dd051ce	fix(packaging): resolve server verifier inside standalone release
+1793971768	210f3ad2b33d27c926dfc9e0ac0d075fac862aa3	test(team): record maintenance browser authentication evidence
+1793970644	e07bb225552ce80f21dfb31f7a8870033931c5a3	test(team): deduplicate restore browser preparation
+1793969216	6362f696f3976c66783e14c42f14428d15eeb138	chore(team): exclude editor temporary file
+1793969193	6b63720117d9d298e82e12eb56d221a58cb8bf4c	fix(team): preserve maintenance recovery evidence
+1793966963	b6c2b3a7fe80b8f000c49fb8241cde9e47585b57	fix(team): close review gaps in operations and diagnostics
+1793963053	ab9b4e3f2ed0ea0b4524477b3bc2c5cdae95266a	fix(team): use Chinese backup type labels in restore panel
+1793962975	beafd0485e549c0c6b0f2b4e01530cf484ea3f5e	fix(team): require explicit publication for initial versioned resources
+1793962792	b825c037c6097fb70fce27ac3cbb797b265456dd	test(team): await member filter response in browser acceptance
+1793962304	78d108f9601d28bdc4537796519fd6154e364bbe	test(team): verify integrated operations delivery
+1793955956	4a7c97b858467545d5265ad1f176d112c242ed51	fix(team): align maintenance panel job types for cleanup
+1793955036	09766f6382ccb2f18500ae2c1163a9bd601d92d2	feat(team): execute confirmed releases with durable recovery
+1793954970	d425568354ef7e78d9fda7b93e28970c6caecb9b	test(team): retry temporary directory cleanup on Windows
+1793954880	dab5f3724c658746c2dfdd5c5d7abad6ceef37d9	test(team): use distinct store names in maintenance routes
+1793954813	4bd5e0a4878c53983d9676ffc3bd448cae1eb28f	test(team): recreate maintenance store after close in routes test
+1793954743	c663cdefb17c4068a53d0cb56b655a532869d132	test(team): rename duplicate confirmed variable in maintenance routes
+1793954565	23fe5fa6970bd2514e04eaa7a370bd85a5bc3d28	test(team): fix duplicate import and restore flow fixture compatibility
+1793953954	2a5f9790ac5ee83977d88f0109b2cc29ae29ee4e	test(team): align restore fixtures with concurrency migration
+1793953910	d927f60944fe162910c227c4f550a79f600cd479	feat(team): preview and execute protected file cleanup
+1793953281	04e223274663aca0593372f7eefe63368d300aeb	feat(team): add controlled full business restore
+1793952542	494e53b004ca8cfe9b6ef9069d533ac991c292d9	feat(team): prepare validated server release candidates
+1793951931	1000a4ae18c2f7ca60344045a01d6b788d460f3e	feat(team): capture server failures in error center
+1793951655	cc36d217764dcad3364ddb1bce46e8a33ed04b1d	test(team): await member filter results
+1793951257	b568318d1a123c387792cef6a8ffa4d26d7a00c8	test(team): stabilize task acceptance filters
+1793950940	18e8482e2e9c8282ce2bd8f317e6e0f2fe300259	test(team): record client diagnostic acceptance boundaries
+1793950371	c369be55510e3491b6efff45795801f1eb410643	test(team): align restore fixture with execution migration
+1793949778	1e5d9ad6a3b71c07abefa30971891ec3d5f72e56	test(team): re-authenticate after password change in resource tests
+1793949686	90546656456435dd807f24e7dbf376c8a385db8f	feat(team): connect renderer and updater diagnostics
+1793949221	a0fad2a969a461f2ebe854c4942ab04e5ab106a9	fix(team): defer login preference hydration
+1793949188	c18c38fec8efd52eb93ea3a2dd09484b6c808ac9	feat(team): publish complete versioned script resources
+1793948923	5170b00f035cf274bdef792a88abfafe90e8fae3	fix(team): reauthenticate maintenance flows after integration
+1793948785	1e5d9610876e0896b9d7e14cfd364b89965e0f65	test(team): align schema readiness after integration merge
+1793948672	f39d789c5d84623a869af342fb12d3862f6c1c3b	fix(team): guard login form SSR and re-authenticate maintenance tests
+1793948584	4eb15516e5f8c71dd862cc6e054cbac2e7e624c0	feat(team): show Chinese task names and frozen models
+1793948527	c75bfc5c723dbda3e51916b4265c34db4eecd56f	feat(team): add fair automatic concurrency and legacy migration
+1793948398	9397a1e304c7e612141c4ddc09fed1af465ae337	docs(team): record ticket 09 client verification limits
+1793948292	6c01961e94ab37ef8b415d2d7f046d3eb27a72f9	feat(team): add controlled administrator backups
+1793948061	6e84dfc9549e6aa021615c641fdaade31fe7d6f4	test(team): mock new diagnostic modules in remote host test
+1793947662	1c256c4ca0afc00b0daaaaab90fe2589816eabf2	fix(team): add remembered sessions and stable client storage
+1793945579	16fd20c7ecf60fe54f4e72915806305dcfa911ba	fix(team): add attemptId to ExecutionAssociation type
+1793945316	1dd2da06181b5db57eb370c7f9529654400fd593	feat(team): publish existing managed resources
+1793945023	5b96a394d4d20258e55080c88e894f6710722ac4	feat(team): capture and retry safe client diagnostics
+1793944746	835c08332843420bdedc2bc932846e2556744d98	feat(team): add manual concurrency inheritance
+1793939932	6d8d4236146ff8b3495781c0f8280d17b9a49366	docs: add team operations improvement spec
+1793932025	a7aa3feb4695ce55c56844815f0230339e45cb5f	chore(team): checkpoint team server and usage prototype work
+1793839072	ce4a62efadf3fd3e0f944f0f8201e2de14dfa4ec	fix: preserve whitelist order during client packaging
+1793838851	d7d77ea062a67c3591705d4b5dd88d30039af7c4	feat(team): add usage analytics and member drilldown
+1793800557	c8c95bdba4674b42904757143e9ae9ea99f7f606	docs: record team controls server deployment
+1793798486	8f8f6e244d22b2d9108f733caf06c522c4f15419	feat(team): complete workspace controls and client launch fixes
+1793769301	f5818fa0d21ef4fa46853e0613a80436f6ea6d12	docs: record deployed server access and verified onsite boundaries
+1793768977	5f5b120d06877e8a136c8e66944bd3023c8f88a3	fix: compare normalized firewall networks during reinstall
+1793768594	e06b6ebb32f507c670921a65ecbea13c2141503c	fix: enforce allowed networks at the HTTPS ingress
+1793768025	c7f04a2363a05d26556adce25e528382a27c696d	feat: allow explicitly direct intranet client connections
+1793767816	4e80674016b3af9a6f43bb234d2b858f7257f5e5	fix: register native Windows backup tasks for restricted service accounts
+1793767167	ac48ae99d938934cbbb7e2b2aac7ee7f11b25a02	fix: preserve inherited administration and service execution rights
+1793766911	046a957d692ad1d6ccb8c7e42cf7012c1587e293	fix: resolve client update directory before server installation
+1793765008	0a04aa7341eb48aa86a8462ca2fc43381f2b3853	docs: record packaged server validation and remaining delivery gates
+1793764374	dc8bf2a6ccd5a5c5ed965a8718e86816823f404b	build: sync controlled assets into independent server output
+1793764174	c3a14906b19193ea2988d68aa29c4008e8cddd0d	build: support independent standalone output without replacing workspace
+1793763898	285849fdd13063537eac1b90eaa42109b44ac0b8	fix: complete server delivery controls and verify first-run recovery
+1793699395	3b84378210dc56e7b269f73be786b1cd7bab8ccd	fix(team): detect complete private key payloads
+1793698412	a251bd289c82cb8facb083175471968da96446f0	fix(team): replace traced lib in server release
+1793695404	3882af89a78592e6d04b8128f2ecdb6a0126d6dc	docs(team): clean final review formatting
+1793694717	0e18461bdab545fa4cd8eac1e796e383a012fb8d	docs(team): record final integration acceptance
+1793693573	1771c771cd3ccfe8a05fb723768ed52ddaac35b1	test(team): prewarm login page after acceptance restart
+1793689630	94dca0685ee06a2a365c8701678bfab80eecfca6	fix(team): rotate deferred media and package updater dependency
+1793688423	bbca8cc17f51720996d3f3b33f817569d7e5d581	fix(team): close integration review recovery gaps
+1793682136	4b2442532daffb9a8629f051436fba1969bb7f31	fix(team): finalize acceptance smoke cleanup
+1793681150	6972a2e5647ea2eaba8b09f4754c7bc3e80a05dd	test(team): add layered server acceptance harness
+1793674908	4b5a120aba5855badf4e7c3c9d3c945c0b56f719	fix(team): harden backup and release recovery
+1793672501	cd36eed51501e207c61fbf45c53c419d51fe3951	feat(team): add consistent backup and recovery
+1793666665	fa2d52e755fb2c8263586aa19df8166013db9fa8	docs(team): record merged server release evidence
+1793666468	ee2d3e3e7477d918c6878afa5146e50d5583f6fd	docs(team): sync ticket 02 status in plan index
+1793665987	2168c4597f6c3b7a5889d727b8c03ca89779c9b4	feat(team): package controlled Windows server services
+1793664208	2cca53aa48d451c0b4709b25b74ddff7ead448c3	fix(team): correct usage costs and sanitize diagnostics
+1793661654	7e8b42b23992f1163c9a19f3f688f8d3040cdf05	feat(team): add usage diagnostics and member admin
+1793657336	b190ebaad54dd7d4128ecc88532c52406196440a	fix(team): close remote client recovery gaps
+1793655995	91e2f5e53d2b17afe3fb88b6a98ae8fead431a81	feat(team): add trusted remote client updates
+1793654611	18c3d2b4408a17ae685028582f6e27c3a64d247d	fix(team): close execution recovery review gaps
+1793651865	f4320ac2eb5a1d7730cf0edd454ce4435728d964	feat(team): unify batch script and media execution
+1793650237	30e5cd6efa77b27b2a6cf508ec2c8c7754858869	fix(team): prevent concurrent transfer space overcommit
+1793649643	f4d0f5208988065d969e4087948c5f69879408fc	fix(team): publish controlled uploads and real deliveries
+1793649100	53cccebccafae499a92b03a18d6d2c4c7d7590c5	@' fix(team): preserve legacy retry and terminal admission '@
+1793648378	8a739caef74b241c95f9b3710c793095afd7b877	fix(team): close legacy media execution review gaps
+1793646125	7176c2b4e10736ce6bfff5c43b3b41088acbdda7	feat(team): add resumable transfers and device delivery
+1793644718	75d1d594a82f0685178cd0bd6ed7e80ddf6e3069	feat(team): unify legacy media execution
+1793643678	4c54db6bc96fdb489e9c0e3bff10007e3d2e95c4	fix(canvas): recover confirmed not-created attempts
+1793643427	dcb0d7d347629f2ca27de7e59c24e58b31662299	docs(team): record ticket08 merged verification
+1793643297	b191fc8aa49494ce957558416aab2d7166f28c64	feat(team): persist scripts and unify LLM execution
+1793642625	485ceb64cb233258630d266d4ca5e11179fd39e3	fix(team): guard restored resources from permanent cleanup
+1793642080	101b3de6722453598c4b3fdc34dc0e0c34cf5b40	feat(canvas): unify server execution admission
+1793641790	77443356b43057519b1f7ec79d3073990eed6222	feat(team): protect recycled resources and file references
+1793638217	f4919181af94f041c5379598cb14906a184866f4	fix(team): isolate public history and BGM reimports
+1793636785	af029b60c53c08e1115fcdc69ebc269ae3cde641	feat(team): isolate files and public resource versions
+1793636555	b264eb5ba87079266548fb3fcc51cace1079f872	fix(team): preserve execution evidence and cost occupancy
+1793635114	a26b6f01a598d5ee40187c5e90780ed1924cd8f0	feat(team): add unified execution admission and ledger
+1793631395	5c525ab259eff3406a0c20bb96bd0b78aa899c55	fix(team): close authorization reference gaps
+1793629628	00347640e27b97e37ab3b35c2ba8e807456c1803	feat(team): enforce resource ownership across all APIs
+1793619148	98001fb41f24fc8f60116558bdc88d9b4a233967	feat(team): add account and session management
+1793616756	84c35204c486d0e25a4c34f851e42699379de553	feat(team-server): 添加只读主机与额度核验工具
+1793615711	2af0ca70d92e1a656cfca11c724c5b654f6c5af5	feat(team): establish isolated server runtime foundation
+1793609212	1d2c0a505be99348e44b96f3d1731506c581b9de	docs: 定下轻客户端与服务器统一生产的边界，补齐实施计划与术语
+1793608720	bf4403afdb5e2c18d46f6bd8ce25c285e7b1134a	prototype: add member usage and allowance controls
+1793601947	15d793c74cd80a9ad2c0749c7891793881130c71	prototype: explore employee and server consoles in three layouts
+1793583519	cf6ce75a5dc84f73d14f9501edb630791e7c5215	docs: 记下场景脚本与画布体验修复，补一篇双视角评审
+1793583511	4a245fa2923de4eee9af9921f99e21c780769307	fix(canvas): 画布供应商按设置页实况注册，修好样片、尾帧与脚本重试
+1793371498	6ed6e271547a0465dd47b86eaf59181133225623	docs: 记下清本机旧数据的执行结果，8 张任务单全部完成（实拍混剪迁出 08）
+1793370962	f085c7f281216c5293305870bdd566be70a2e7e5	docs: 更新实拍混剪迁出任务索引状态（03–07 完成，08 待用户关程序）
+1793370925	897f7d0cbc06119844c1912a14c1b077793e6f2f	docs: 记下实拍混剪迁出的整体复验与推送结果（实拍混剪迁出 07）
+1793370763	ba40e935f646f9d97afffbed9abe969c7520d2ff	test: 版本号断言跟上远端 0.7.1 发布（实拍混剪迁出 07 复验）
+1793369221	31def56a8c952351ba69b464d8492296a561a3bc	refactor: 删掉媒体公共层里只给实拍混剪用的文件（实拍混剪迁出 05）
+1793368808	98ec46ebe78020eba40584219df8ece651c25e71	refactor: 实拍混剪迁出工作台，删除模块、入口与挂钩（实拍混剪迁出 04）
+1793368305	e125c98747ab98543c846a812d0489567950e18d	docs: 实拍混剪迁出工作台，文档与任务单标为已迁出（实拍混剪迁出 06）
+1793368269	74d0dc08778ba06f7214c558eb8b1f48d9006736	refactor: 设置页去掉实拍混剪的语音识别，备份测试改用画布（实拍混剪迁出 03）
+1793358099	7998cfb80add02f928c4093cc11e83bcd0cde22a	feat(video): 全能参考与 0.7.1 免安装交付

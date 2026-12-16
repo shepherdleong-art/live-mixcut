@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
+import { seedLiveMixcutProjects } from './live-mixcut-test-helpers.ts';
 import {
   buildLegacyLiveMixcutDatabase,
   LEGACY_SCHEMA_MAX_VERSION,
@@ -281,6 +282,22 @@ assert.equal(checkedVersions, LEGACY_SCHEMA_MAX_VERSION);
     assert.equal(readiness.state, 'ready');
     assert.deepEqual(readiness.appliedVersions, [1]);
     assert.equal(readiness.fileBackupPath, undefined, '全新安装没有旧库可备份');
+    const readOwner = () => (db.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='live_mixcut_formula_speech_owner'")
+      .get() as { sql: string }).sql;
+    const currentOwner = readOwner();
+    assert.match(currentOwner, /lineGaps/);
+    const previousOwner = currentOwner.replace(/AND \(\s*json_extract\(x\.resultJson,'\$\.status'\)='selected'[\s\S]*?\n +AND a\.id=/,
+      "AND json_extract(x.resultJson,'$.status')='selected'\n            AND a.id=");
+    assert.doesNotMatch(previousOwner, /lineGaps/);
+    db.exec('DROP TRIGGER live_mixcut_formula_speech_owner');
+    db.exec(previousOwner);
+    seedLiveMixcutProjects({ db }, ['keep-on-reopen']);
+    assert.equal((await ensureBatchSchemaReady({ db, backupRoot: paths.backupRoot })).state, 'current');
+    assert.equal(readOwner(), currentOwner, '重开精简库时只修复旧原声归属条件');
+    assert.ok(db.prepare("SELECT 1 FROM live_mixcut_projects WHERE id='keep-on-reopen'").get());
+    const version = db.pragma('schema_version', { simple: true });
+    await ensureBatchSchemaReady({ db, backupRoot: paths.backupRoot });
+    assert.equal(db.pragma('schema_version', { simple: true }), version, '重复启动不再重建触发器');
     assert.deepEqual(readLiveMixcutAppliedVersions(db), [1]);
     assertCompactStructure(db);
     assert.equal(fs.readdirSync(path.join(root, 'data')).filter((name) => name.endsWith('.bak')).length, 0);

@@ -346,6 +346,12 @@ try {
 
   // 11. 模型失败不缓存：写明原因、可重试；重试成功后才存结果。
   const flakyIdentity = { id: 'fake-text-flaky', name: '假文本（会失败）', model: 'fake-text/2' };
+  const { createProviderHttpError } = await import('../lib/script-providers/error-diagnostics.ts');
+  await assert.rejects(() => comparisons.compareSellingPointsWithMaterials(db, 'p', batch, {
+    libraryId: library1.id, model: { ...flakyIdentity, async complete() {
+      throw createProviderHttpError({ status: 400, body: '{"error":{"param":"temperature","message":"private"}}' });
+    } },
+  }), (error: Error) => /HTTP 400.*temperature/.test(error.message) && !error.message.includes('private'));
   const flakyCalls: number[] = [];
   let flakyFailures = 1;
   const flakyModel = {
@@ -519,6 +525,33 @@ try {
   assert.deepEqual(corrected.voiceLineGroups.find(group => group.line === '买皮沙发踩过坑的，先别划走。')
     ?.takes.map(item => item.assetId), [teal], '同一句台词的另一条原片还可独立核对');
   assert(catalogModule.readViralMaterialCatalog(db, 'p', batch).items.some(item => item.assetId === brown && !item.voiceOver));
+
+  // 整版对照耗尽推理额度，拆分后每组编号重新从 SP1 开始，全部成功才写缓存。
+  const { createProviderOutputError } = await import('../lib/script-providers/error-diagnostics.ts');
+  const sizes: number[] = [];
+  const splitModel: TextJsonModel = {
+    id: 'split', name: '分组测试', model: 'split/1',
+    async complete({ userPrompt }) {
+      const { sellingPoints } = JSON.parse(userPrompt) as { sellingPoints: { pointId: string }[] };
+      sizes.push(sellingPoints.length);
+      if (sellingPoints.length === 3) throw createProviderOutputError({ kind: 'output_truncated', maxTokens: 16384 });
+      return { matches: sellingPoints.map(({ pointId }) => ({ pointId, materialCodes: ['G1', '不存在'] })) };
+    },
+  };
+  const splitInput = { libraryId: library1.id, model: splitModel };
+  const split = await comparisons.compareSellingPointsWithMaterials(db, 'p', batch, splitInput);
+  assert.deepEqual(split.result.matches, pointIds1.map(pointId => ({ pointId, materialCodes: ['G1'] })));
+  assert.equal((await comparisons.compareSellingPointsWithMaterials(db, 'p', batch, splitInput)).cached, true);
+  assert.deepEqual(sizes, [3, 2, 1]);
+  let exhaustedCalls = 0;
+  const exhausted = { ...splitModel, id: 'exhausted', model: 'exhausted/1', async complete() {
+    if (++exhaustedCalls === 2) return { matches: [] };
+    throw createProviderOutputError({ kind: 'reasoning_only', reasoningChars: 12000 });
+  } };
+  await assert.rejects(comparisons.compareSellingPointsWithMaterials(db, 'p', batch,
+    { libraryId: library1.id, model: exhausted }), /推理内容/);
+  assert.equal(exhaustedCalls, 3);
+  assert.equal(db.prepare("SELECT 1 FROM live_mixcut_viral_comparisons WHERE modelIdentityJson LIKE '%exhausted%'").get(), undefined);
 
   console.log('viral-comparisons: 对照结果、编号过滤、缓存、换模型不算过期、重新对照、跳过与自动对照、口播台词合并通过');
 } finally {

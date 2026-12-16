@@ -15,6 +15,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { BatchDomainError } from '../errors.ts';
+import { normalizeProviderError } from '../../script-providers/error-diagnostics.ts';
 import { modelIdentityOf } from './common.ts';
 import type { TextJsonModel } from '../../media-core/adapters/text-json.ts';
 import { readFormulaMaterialView } from '../formula/material-view.ts';
@@ -423,7 +424,8 @@ function isFormatError(error: unknown): boolean {
 }
 
 async function callComparisonModel<T>(model: TextJsonModel, prompt: { systemPrompt: string; userPrompt: string },
-  parse: (value: unknown) => T | null, signal: AbortSignal | undefined, label: string): Promise<T> {
+  parse: (value: unknown) => T | null, signal: AbortSignal | undefined, label: string,
+  onOutputLimit?: () => Promise<T>): Promise<T> {
   let lastError = '';
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
     signal?.throwIfAborted();
@@ -433,14 +435,17 @@ async function callComparisonModel<T>(model: TextJsonModel, prompt: { systemProm
         signal: signal ?? new AbortController().signal });
     } catch (error) {
       signal?.throwIfAborted();
-      // 模型回了无效 JSON 算「格式不对」，重试一次；网络或接口报错直接失败、可重试。
-      if (isFormatError(error)) {
+      const diagnostic = normalizeProviderError(error);
+      if (onOutputLimit && (diagnostic.category === 'output_truncated' || diagnostic.category === 'reasoning_only')) {
+        return onOutputLimit();
+      }
+      if (isFormatError(error) || diagnostic.category === 'invalid_json') {
         lastError = '模型返回的不是有效 JSON';
         if (attempt < MAX_ATTEMPTS) continue;
         break;
       }
       throw new BatchDomainError('invalid_input',
-        `${label}调用失败（${model.name} · ${model.model}），请检查模型配置后重试`);
+        `${label}调用失败（${model.name} · ${model.model}）：${diagnostic.message.replace(/。$/, '')}。可点「重新对照」重试`);
     }
     signal?.throwIfAborted();
     const parsed = parse(response);
@@ -482,9 +487,17 @@ export async function compareSellingPointsWithMaterials(db: Database.Database, p
     // 一段画面镜头都没有（只有口播）：不用调模型，直接给出空结果。
     result = { matches: [] };
   } else {
-    const prompt = sellingPointMaterialPrompt(context.points, context.catalog.items);
-    result = await callComparisonModel(input.model, prompt,
-      value => parseMaterialOutput(value, context.points, allowedCodes), input.signal, '卖点对照素材');
+    const compare = (points: ViralSellingPointView[], onOutputLimit?: () => Promise<ViralSellingPointMaterialResult>) =>
+      callComparisonModel(input.model, sellingPointMaterialPrompt(points, context.catalog.items),
+        value => parseMaterialOutput(value, points, allowedCodes), input.signal, '卖点对照素材', onOutputLimit);
+    // 整版对照耗尽输出额度时仅拆一次。每组看全部素材，组内 SP 编号先还原为卖点 id，整版成功才缓存。
+    const { points } = context;
+    result = await compare(points, points.length < 2 ? undefined : async () => {
+      const middle = Math.ceil(points.length / 2);
+      const left = await compare(points.slice(0, middle));
+      const right = await compare(points.slice(middle));
+      return { matches: [...left.matches, ...right.matches] };
+    });
   }
   const saved = saveComparison(db, projectId, 'selling_point_materials', context.library.id, fingerprint, model, result);
   return { result, cached: false, generatedAt: saved.createdAt };

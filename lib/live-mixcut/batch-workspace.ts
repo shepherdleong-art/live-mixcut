@@ -346,7 +346,8 @@ function readFullRenderTaskView(
 ): BatchWorkspaceTaskView | null {
   if (!requestKey) return null;
   const row = db.prepare(`
-    SELECT t.id, t.status, t.expectedState, t.attemptCount, t.progressJson,
+    SELECT t.id, t.status, t.expectedState, t.attemptCount,
+           CASE WHEN t.status = 'queued' THEN NULL ELSE COALESCE(a.progressJson, t.progressJson) END AS progressJson,
            a.errorCode, a.errorMessage
     FROM live_mixcut_tasks t
     LEFT JOIN live_mixcut_task_attempts a ON a.taskId = t.id

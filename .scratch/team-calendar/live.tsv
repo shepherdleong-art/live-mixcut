@@ -1,0 +1,361 @@
+1797214884	feat(live-mixcut): 优化批量镜头匹配、生成进度与审片补镜，修复脚本服务启动问题
+1796876812	修复逐句配镜重试、原声保护和审片补镜流程
+1796872059	chore(ps838): 清掉验收入手脚本里的未使用变量
+1796870892	test(ps838): 真片跑通时长口径、原声识别、画面分析与逐句配镜
+1796863018	docs(shot-matching): 工单 03/04 补记 PS838 真片核对结果
+1796863010	test(ps838): 用真片验原片时长口径与原声识别，并记录模型网关阻塞
+1796851573	docs(shot-matching): 9 张工单勾选验收并记为 resolved
+1796849612	chore(review): 术语改用废片/缺镜句/待补镜草稿，统一 ADR 小节格式与预览 aria-label，收敛重复实现
+1796849529	test(e2e): 按逐句配镜、黄标提示与停留设置页更新既有页面断言
+1796849195	fix(review): 缺口空位、补镜重来、重试保留人工决定与脚本预估时长
+1796846413	fix(matching): 导入公式保留逐句编号，整篇外部配音不按句判缺口
+1796843622	test(e2e): 按逐句取段与预览就绪更新既有页面断言
+1796843490	feat(t09): 从缺口导入新原片并补当前句
+1796842400	fix(e2e): 播放器与预览面板使用不同 aria-label，修正补镜夹具镜头数
+1796841677	feat(t08): 从素材库补镜并自动续做
+1796840153	feat(t07): 缺口草稿可预览且不阻塞同批成片
+1796837139	docs(adr): 记录逐句配镜、取段缺口、时长核验与口播适配修订
+1796837092	feat(t07): 缺口草稿可预览且不阻塞同批成片
+1796836872	feat(t06): 排时间沿用逐句取段并从本句候选补镜
+1796835249	feat(t02): 生成后留在设置页并按需展开进度
+1796834990	test(fixture): 生产夹具回答逐句配镜请求
+1796834717	test(t05): 逐句配镜补进度「匹配未完成（可重试）」断言
+1796834692	feat(t04): 口播按实际台词适配并修连贯性
+1796834510	feat(t05): 生成时先逐句配镜再定编号公式
+1796834029	fix(t03): 原片时长按画面流与音轨分别核验
+1796833471	feat(t01): 素材状态支持废片批量标记与恢复
+1796831521	fix(formula): 生成前缺口提示补充具体原因
+1796821833	fix(viral): 按勾选份次配镜并修复口播名额占用与旧批次兼容
+1796813852	docs(viral): 记录评审后修订（勾选全部份次优先、判重豁免口径、抖音兼容位置）
+1796813620	refactor(viral): 口播归一化、名额键与位置优先级收归口播名额模块
+1796813539	fix(viral): 修正口播豁免口径、勾选全部份次优先与抖音兼容位置判定
+1796813085	docs(viral): 工单 03 勾选验收并记为 resolved
+1796812539	refactor(viral): 口播占用识别与卖点匹配收归口播名额模块
+1796812042	feat(viral): 批量写脚本与补写按平台预分配口播名额
+1796810655	docs(viral): 工单 01、02 勾选验收并记为 resolved
+1796810515	fix(viral): 抖音结尾类口播放在末段非末句不再判废
+1796810065	docs(viral): 更正 hardOk 的注释，说明开场去重已按口播/非口播分治
+1796809818	feat(viral): 新增口播名额与位置纯计算模块，单稿写文案按素材文件夹定位口播并放开抖音首尾
+1796809626	feat(viral): 配镜口播名额按平台计数，超额降级并支持勾选优先
+1796808422	feat(viral): 审稿勾选直达生成，配乐曲库支持源目录同步
+1796796905	fix(viral): 修复提取断点、证据保存与模型重试边界
+1796794897	fix: close viral reliability review findings
+1796792690	feat(viral-script): batch selling point organize
+1796792132	claim viral selling point organize task
+1796791380	feat(viral-script): add adaptive extraction resume
+1796789914	fix(viral-script): surface copywriter retry diagnostics
+1796788953	chore(viral-script): claim issue 04
+1796788948	chore(viral-script): claim issue 02
+1796788390	feat(viral-script): add safe provider diagnostics and budget inheritance
+1796787501	chore(viral-script): claim issue 01
+1796787087	docs(viral): 新增脚本可靠性规格与任务拆单
+1796778356	隔离直接运行素材分析测试时的受管媒体目录
+1796778145	修复识别限流、旧库迁移、LUT 导出与包装帧对齐
+1796745089	perf(packaging): 包装逐像素滤镜按时间窗生效，30s 成片 90.2s→32.5s
+1796744089	docs(06): 记录用户拍板不接 GPU 与 0.8 秒音画缺陷的核实与修复
+1796744041	fix(audio): 非公式路径丢失 0.8 秒片头静音导致音画不同步
+1796742827	fix(01): 公司网关默认端口按平台取启动器实际值
+1796741049	docs(phase2): 汇总六单执行状态与最终集成验证结果
+1796739000	docs(review): 补记 04/05 净删除口径与评审修复说明
+1796738994	fix(review): 修复第二阶段识别与瘦身分支的评审问题
+1796736921	docs(03): 记录四组双模型对照实测报告与不转正结论
+1796736868	docs(05): 记录全量测试 155/155 与最终合并 integration 后的复跑
+1796735931	docs(05): 补充合并 integration 后的复跑与构建结果
+1796735355	docs(03): 报告区分「缺测」与「首轮失败需重试」，避免把重试后成功的组看成零失败
+1796735266	test(03): 清理实验台未使用导入，评分与报告可复跑无告警
+1796734991	docs(03): 四组实测评分表、判据逐条结论与中文验收报告
+1796734457	docs(05): 记录收敛清单、ADR-0012 与工单结论
+1796734401	docs(06): 报告与工单 Comments 标注 04 基准已随 integration 落地，补包装依赖冒烟脚本
+1796734237	feat(06): GPU 零拷贝 PoC 实测收口：三档计时、帧驻留取证、逐帧质量对照与暂缓接入结论
+1796733014	refactor(05): 库结构收敛为唯一精简 v1 并移除 v2–v24 追加迁移
+1796732988	feat(05): 升级前生成单文件 .bak 并独立校验
+1796732901	test(03): 冻结 24 条双模型对照样本与预登记判据，附可复跑的实测 harness
+1796730943	feat(06): 新增 GPU 零拷贝合成器 PoC 实验台与 30 秒真实样本构建器
+1796730591	docs(02): 工单 02 写入实测结论、模拟用例与剩余风险
+1796730505	test(02): 固定口播限流用例的成功计数，避免升速窗口影响减半断言
+1796730190	test(02): 口播 429 用例改按减半后的额度断言，记录减半后实际额度
+1796729827	feat(02): 宫格硬解抽帧、自适应在线并发与按格数清晰度
+1796728483	docs(04): 工单 04 记录基准位置、删除清单、依赖变化与剩余风险
+1796728273	refactor(04): 删除废弃包装脚本、overlay-basic 模板与 HyperFrames 依赖
+1796728265	refactor(04): 冻结导出基准并把 puppeteer-core 提为包装直接依赖
+1796727032	docs(01): 记录四道护栏、双模型供应商与真实网关验证结果
+1796726924	feat(01): 接入 DeepSeek-V4-1-Flash-OpenAi 与 OpenAI 兼容四道护栏
+1796724197	docs(spec): 第二阶段识别升级、架构瘦身与 GPU 零拷贝合成规格与 01-07 工单
+1796718832	feat(07): 重基到最新主线并修复宫格分析试用与非口播有效片段复核缺陷
+1796716599	fix(06): 修复调度唤醒、批次复制有效片段与大图抢焦点，全量 test:built 47/47 通过
+1796651896	docs(issue): 06 最终全量复跑现场——test:built 5 条失败，Execution 回退 claimed
+1796648596	test(验收): 对比页用例复用打包浏览器路径，去掉未用导入
+1796648304	test(验收): 媒体与探测停机验收在 Windows 真跑，侧边车跳过改为诚实缺口
+1796647616	docs(planning): 工单 06 标记 resolved
+1796647537	test(06): 补升级前批次浏览器级点播与拖动验收
+1796647329	test(验收): 恢复转码超时断言并收紧错误与收尾降级覆盖
+1796646536	fix(benchmark): 修复隔离数据根泄漏与记录不实
+1796646309	refactor(live-mixcut): 删除旧语义批次的创建/启动写入口
+1796645547	feat(benchmark): 离线引擎接入报告，三方案对照与幻觉/口令明细
+1796645044	test(验收): 包装渲染子进程主动释放常驻浏览器并按编排时长推导帧数
+1796644631	feat(exp): 离线ASR双引擎24条实测脚本与结果口径
+1796644485	test(验收): 公司侧边车用例按平台跳过并修复导出用例浏览器路径
+1796644439	docs(issue): 06 收尾记录——两条真实失败根因、最终验证数字与净删除统计
+1796643266	test(preview): 过期租约夹具显式回拨 mtime，去掉亚毫秒时序 flake
+1796641881	docs(planning): 同步工单进度表
+1796641866	fix(render): 便签输入位哨兵与包装封面临时文件名（Windows 长路径）
+1796641762	fix(formula): 整篇外部配音覆盖时不强制要求 TTS 音色
+1796641270	test: 预览人声轨哈希一致性回归 + Windows 平台跳过 POSIX 用例
+1796641245	refactor(legacy): 移除旧语义混剪轨道与前两代旧预览代理
+1796640903	fix(验收): 修复生产构建验收的浏览器运行时与素材边界/时间轴断言
+1796640290	fix(built): 修复生产构建验收的过期断言与三处真实缺陷
+1796639714	test: 修正生产验收共用夹具的新边界契约
+1796637629	docs(issue): 工单 01 实施记录（2026-12-07）与 claimed 状态
+1796637594	feat(benchmark): 真实素材离线语音识别与本机有效片段对照实验台
+1796608328	perf(export): 硬件多路编码、镜头缓存与分泳道调度
+1796586647	perf(packaging): 单遍包装直出与静态封面
+1796579557	feat(review): 双轨人声预览与代理插队
+1796576112	feat(scripts): 精简写稿为单稿加局部修补
+1796572254	docs(planning): 记录架构收敛与全链路提速方案
+1796052156	feat(review): 按用途浏览审片素材并同步预览播放头
+1796052142	feat(scripts): 从详情页多图导入衔接写稿、审稿和生成
+1796052130	feat(scheduling): 按景别选首尾镜头并减少碎切
+1796052117	feat(materials): 在首轮画面分析中判定有效片段
+1796052103	perf(media): 加快原路径登记并优化预览代理读取
+1796052089	feat(desktop): 新增 Windows 网页预览启动入口
+1795599640	fix(preview): 保留镜像素材方向并识别负数滤镜图编号
+1795598152	Fix preview proxy cancellation and publication checks
+1795597389	Sample rotation marker at full decoded resolution
+1795597266	Verify batch preview rotation, I/O isolation and shutdown
+1795597144	Share preview proxy runner with controlled browser cache
+1795597110	Check marked VFR frame alignment in the range editor
+1795596944	Integrate CUDA runner into batch preview proxies
+1795596580	Implement CUDA preview proxy transcode runner
+1795516960	fix: 隔离素材编号的画面回答并修复并发复核与重试
+1795508502	docs: close material analysis speedup spec
+1795508151	Fix material analysis review findings
+1795506814	Record Phase 2 Luna comparison and close ticket 05
+1795506269	Overlap Luna coarse windows within the run limit
+1795505190	docs: compare real analysis runs and select coarse windows
+1795504323	docs: claim material analysis comparison
+1795504018	test: verify and close ready material dispatch
+1795503831	perf: dispatch material boundaries as bindings become ready
+1795503728	perf: review both Luna material endpoints concurrently
+1795502882	docs: record real material analysis baseline
+1795501841	docs: add material analysis speedup spec and tickets
+1795426597	test(viral): 在 Windows 运行补写界面回归
+1795425921	fix(viral): 按平台补足爆文模板并校验 DJ 改写
+1795422550	feat(viral): 支持抖音专用爆文模板和主卖点分配
+1795186976	test(e2e): 验证 Luna 分段、300 条图库及从素材到成片的完整流程
+1795186751	fix(preview): 逐次刷新代理状态并按批次显示失败原因
+1795185888	test(ui): 复核导入、脚本审稿、原声和预览的跨平台操作
+1795185636	fix(material): 重试分析前读取最新资料，切换步骤时释放预览播放器
+1795185506	test(material): 在真实媒体进程和工作台数据库模式下验证并发与取消
+1795184694	fix(material): 未填写画面说明时显示原文件名并恢复首屏间距
+1795183112	fix(preview): 防止覆盖原有文件，核验原片身份并修复跨批次队列
+1795182358	test(luna): 分别核验旧方法回读与新版边界并稳定并发夹具
+1795182131	fix(material): 恢复侧栏帧覆盖证据并对齐 Luna 边界术语
+1795182047	fix(build): 打包本地 API 同源校验并在 Windows 验证数据根链接
+1795181899	fix(script): 保存逐句配镜和份数并在正式生成前逐素材核验
+1795181858	chore(test): 将真实批次验收改为手动运行并移除本机缓存
+1795179871	test(preview): 预览代理与人工片段保存的验收
+1795179870	feat(shell): 批次概览、停止确认与返回任务列表
+1795179869	feat(range): 人工有效片段保存不再读取原片
+1795179781	feat(preview): 批次预览代理写入原片旁的 proxy 目录
+1795179781	feat(viral): 爆文配镜、卖点与口播原声预览
+1795179780	feat(script): A 版审稿与逐句看画面分栏
+1795179780	feat(material): 整批素材状态、失败素材停用与逐行镜头映射
+1795179779	feat(material): 素材资料共享字段、schema v22 与逐帧取样
+1795179779	feat(luna): 有效片段按人工、口播、口令与 Luna 复核事实
+1794927307	docs(luna): correct out-point analysis and record inset decision
+1794926847	docs(luna): correct N03 human out point and explain inset offset
+1794926104	docs(luna): record verifiable human clips and acceptance evidence
+1794925402	test(luna): allow headroom for timeout abort assertion
+1794922393	fix(luna): support repeated start commands and Cantonese variant
+1794921916	fix(luna): take last start command before stop for retakes
+1794921586	test(luna): verify N05-N07 command branches with relaxed rules
+1794921286	fix(luna): accept real filming commands and raise coarse image budget
+1794920513	test(luna): run targeted N04-N08 real validation
+1794919785	docs(luna): correct N07 speech flag and N05 start command
+1794919618	docs(luna): freeze human labels and record real-model comparison
+1794901186	docs(luna): record final formal-edge run 11 interpretation
+1794900441	fix(luna): derive uncertain endpoints from observed formal edges
+1794899403	docs(luna): note run 11 commit and integration check
+1794899361	test(luna): record final /5 run 11 live acceptance
+1794897101	fix(luna): reconcile quantized observed uncertainty
+1794895891	test(luna): record final run 10 live acceptance
+1794893990	fix(luna): enforce final boundary correctness
+1794890689	test(luna): recover S04 in run 09 child retry
+1794889133	test(luna): record bounded-uncertainty run 09
+1794887530	fix(luna): resolve bounded endpoint uncertainty conservatively
+1794883047	docs(luna): record rerun merge verification
+1794882942	test(luna): record authorized S02/S03 rerun evidence
+1794880685	docs(luna): record post-merge quality-fix verification
+1794880509	fix(luna): handle provisional ranges and redundant head trims
+1794877549	docs(luna): record post-merge real-run verification
+1794877233	test(luna): run authorized real material acceptance
+1794863696	docs(luna): keep overall spec claimed while evidence gaps remain
+1794861812	docs(luna): record final review-fix verification
+1794860373	fix(luna): harden boundary evidence and generation identity
+1794855355	docs(luna): state ticket 08 observation limits
+1794855216	test(luna): add ticket 08 replay and evidence
+1794853068	docs: resolve Luna workflow regression ticket
+1794851664	test: verify Luna material workflow end to end
+1794839327	docs: resolve Luna material readback ticket
+1794839279	fix: route v2 generation through boundary preflight
+1794838701	feat: unify Luna material boundary readback
+1794837745	docs: resolve Luna generation boundary ticket
+1794837536	feat: freeze effective material boundaries for generation
+1794834628	docs: clarify Luna boundary version scope
+1794834581	docs: resolve Luna analysis orchestration ticket
+1794834042	feat: orchestrate Luna boundary stages in material analysis
+1794828442	docs: record final Luna 02 merge verification
+1794828317	docs: resolve Luna two-stage review ticket
+1794828219	docs: record final luna-03 verification
+1794828159	feat: add Luna two-stage boundary service
+1794828086	fix: keep pending boundary facts contract-valid
+1794827954	docs: resolve Luna routing and range ticket
+1794827758	feat: add deterministic Luna boundary decision
+1794827228	t09: 记录合并后复验
+1794827110	t09: 记录提交哈希
+1794827090	t09: 补验钩子痛点促销的声音证据
+1794826345	docs: resolve luna boundary contract ticket
+1794826167	feat: add versioned Luna boundary facts contract
+1794825042	docs: checkpoint luna material boundaries spec
+1794824597	chore: checkpoint current workstation before luna boundary spec
+1794734988	windows: 补齐桌面启停入口
+1794734661	test: 采用 M16 人工 1.0–6.0s 组合验收区间
+1794733463	test: 组合验收用途位置偏好与运动边界
+1794731600	docs: 记录用户接受 M12 已知限制并关闭票 03；票 04 开始
+1794730759	docs: 记录用途位置偏好与运动边界验收（M12 未通过；真实抽帧仅本机）
+1794730756	fix: 代码审查修正（时间基准、复核终点、低帧率末帧与失败重试）
+1794727509	fix: 按视频流时长探测末帧并加密短视频首尾复核证据
+1794724667	03: 有效片段按运动边界判断稳定与正式退出
+1794723022	02: 正片边界补齐真实首尾抽帧证据
+1794722141	01: 用途偏好贯通首镜、最后一行与结尾镜头
+1794673632	t06: 记录 121 条补跑结果与重点抽查项
+1794672279	docs: 记录 TDY236 正片边界补跑批次
+1794672153	docs: 记录现场拍摄约定与真实样本确认结果
+1794669751	t06: 记录真实模型六样本评估、抽查帧与结果 JSON
+1794655080	test: 再放宽并发时序窗口，稳定 Windows 慢机回归
+1794653916	review-fixes: 收紧扣口令复核触发并补齐导入停止与分析核验快速路径
+1794648901	t06: 同步原始口播测试到 v18 迁移版本
+1794648602	t06: 完整流程、升级兼容与实拍验收交接
+1794646082	t03: 首尾局部复核与现场口令证据
+1794644528	t05: 预览代理文件租约与受控缓存清理
+1794643785	t05: 代理失败与临时文件清理不覆盖已确定状态
+1794643482	t05: 核验缓存、受控预览代理与原片重新定位
+1794643234	test: 放宽并发时序窗口，避免 Windows 慢机误报
+1794642187	t02: 素材详情展示正片边界依据并预留复核状态
+1794641495	t02: 有效片段按正片边界识别并与动作打点分离
+1794640943	04: 实现桌面大文件原路径登记
+1794640662	t01: 修正迁移测试的类型断言
+1794640594	t01: 迁移测试先造 v17 数据再升级，验证旧用途与绑定保留
+1794640397	test-harness: Windows 收尾 EBUSY 前关闭测试用 SQLite 连接
+1794640247	t06: 同步八类用途、正片边界、原路径登记与预览代理术语和 ADR
+1794640039	t01: 新增氛围开头并让旧归类按新词表补判
+1794584666	docs: 记录素材文件夹审查修复结果
+1794584277	review-fixes: 素材身份保护、资料版本与来源平台收敛
+1794582050	14: 完成完整流程与实拍验收交接
+1794579384	14: 领取完整流程验收任务
+1794579336	13: 新旧批次升级与兼容收口
+1794575651	13: 领取升级兼容收口任务
+1794575628	11: 统一资料贯通选片、声音、字幕与生成快照
+1794566206	11: 领取选片与成片贯通任务
+1794566166	10: 接通默认素材池到脚本与配镜
+1794563188	05: 迁移整池素材分析浏览器验收
+1794562335	10: 领取脚本与配镜接通任务
+1794562270	06: 支持原始口播识别与原声引用
+1794560232	06: 领取原始口播识别任务
+1794560187	05: 支持整池素材分析与自动归类
+1794559043	09: 支持片段说明与资料修正
+1794558848	12: 支持 300 条素材分页浏览与窗口适配
+1794557642	12: 领取大素材库与窗口适配任务
+1794557566	07: 实现大预览与连续浏览
+1794555627	09: 领取素材详情编辑任务
+1794555581	08: 支持批量分类与最近一次撤销
+1794554603	08: 领取批量分类与撤销任务
+1794554602	07: 领取大预览与连续浏览任务
+1794554600	05: 领取分析自动归类任务
+1794554549	04: 接通素材文件夹浏览与自动保存
+1794553873	03: 支持原始文件名导入并自动分配稳定编号
+1794553036	04: 领取文件夹浏览与分类保存任务
+1794553034	03: 领取原始文件名导入任务
+1794553002	02: 统一素材资料视图并接通素材详情兼容读取
+1794549336	02: 领取统一素材资料任务
+1794548932	docs: 记录素材文件夹规格、任务图与 v2 原型
+1794474081	docs: 记录真实批次重排汇总
+1794473287	fix: 修正收尾重复追加与配乐自检误报
+1794471310	docs: 记录真实验收重启前重排范围
+1794471276	test: 收口25帧与响度接线回归
+1794469724	fix: 收口成片质量整改代码审查发现
+1794468082	feat: 提高导出画质并记录渲染后响度
+1794466528	docs: 领取导出画质与渲染响度工单
+1794466444	feat: 配乐按实测响度调平
+1794465307	feat: 补齐成片黄色自检与审片筛选跳转
+1794463508	docs: 领取配乐与黄色自检工单
+1794463381	docs: 记录 09 成片自检验收结果
+1794463027	feat: 人声按实际取用区间调平并缓存响度
+1794462866	feat: 增加成片红色自检与批量审核保护
+1794462143	fix: 镜头取段落在动作做完
+1794460938	docs: 领取镜头、响度与自检工单
+1794460885	feat: 成片统一改为 25 帧并锁定旧帧率版本
+1794458516	fix: 补齐原声开头结尾口令清洗
+1794457544	docs: 记录成片质量整改决定与术语
+1794457465	docs: 确认成片质量样片定稿值
+1794457268	test: 恢复全量测试基线
+1794456865	docs: 产出成片质量对比样片
+1794456441	docs: 收录成片质量整改规格与工单
+1794384961	docs: 记录工单 13 一个 AI 模型和卖点清单排版
+1794384952	feat: 实拍混剪只用一个 AI 模型，卖点清单折叠、口播台词单独一块（工单 13）
+1794282356	docs: 收录素材分析审查问题修复计划
+1794279175	fix: 启动入口说清数据目录不可用，不再静默失败
+1794279159	fix: 单次抽帧最多 50 张，长素材加大间隔
+1794238183	fix: 封面短标题用文案自带 title，字幕按分句断行
+1794235763	docs: 记录素材存储迁移到移动硬盘
+1794234000	docs: 记录看片反馈整改结果与 v2 成片复核材料
+1794233847	fix: 排片动作保护与 AI 判断 Gemini 备用
+1794219495	fix: 看片反馈的镜头动作、字幕标点、封面标题与包装卖点
+1794216773	docs: 补充成片清单哈希校验一致
+1794216736	docs: 记录用户对工单 10 默认值的初步反馈
+1794216281	docs: 补充工单 10 成片技术质检结果
+1794215905	fix: 卖点整理宽容字段名与事实编号写法
+1794215832	docs: 记录工单 10 真实素材验收结果与待确认项
+1794212720	fix: 切行后保留末段逼单标签，修正结尾误判
+1794211057	fix: 卖点整理不合格时保留分组、换回事实句兜底
+1794209692	fix: 容忍模型 JSON 字符串里的裸换行，复看失败只跳过该条
+1794208995	fix: 证据复看重试与整理校验允许商品身份
+1794206558	fix: 长图提取给足输出上限并重试一次；确认没人声的口播不再挡住写文案
+1794199956	docs: 记录代码审查整改与复验结果
+1794199891	test: 删除未使用变量
+1794199823	fix: 代码审查整改（Standards + Spec）
+1794197379	test: 覆盖确认后第二步真正发起生成
+1794197325	docs: 记录 01～09 已合入集成分支
+1794197321	docs: 补充 AI 写脚本入口、模板库导入与 01～09 技术验收记录
+1794197182	feat: 审脚本表里修改文案、换镜头、删除和补写
+1794196550	fix: AI 脚本确认后每行固定 1 份
+1794195265	feat: 配镜、审脚本表和确认进入第二步（工单 08）
+1794193444	docs: 收录 creative studio 参考笔记并记录实施进度
+1794193300	docs: 完成工单 07 验收与证据
+1794193293	feat: 写文案接上 06 的卖点镜头对照（工单 07）
+1794193141	feat: 写文案：按爆文模板改写（工单 07）
+1794192696	docs: 完成工单 06 验收与证据
+1794192683	feat: 卖点对照素材和口播台词对照（工单 06）
+1794191305	docs: 完成工单 05 验收与证据
+1794191208	test: 模板库迁移门禁不再写死尾部版本号
+1794191137	feat: 详情页导入、卖点提取与卖点库
+1794190904	feat: 爆文模板库导入、版本、停用与按品类挑模板
+1794190760	feat: 配镜计算模块：选镜头、查重与文案检查
+1794190377	feat: 素材清单读出平台标注和素材分组
+1794189893	docs: 补充文本模型、缓存键与假模型测试范式
+1794189785	docs: 新增 ADR-0003 并补充 AI 写脚本相关术语
+1794189588	docs: 补充 AI 脚本确认与下游生成的事实约定
+1794189342	docs: 建立 AI 写脚本规格、实施约定与共享数据模型
+1793607454	fix: 分离原声音量并补齐包装封面
+1793576144	docs: 记录审查整改的复验证据与工单状态
+1793576139	test: 修正素材分析合入后过时的两处验收口
+1793550961	fix: 音频通道和场景探测走统一媒体进程登记
+1793550955	fix: 浏览器修改类 API 必须是同源请求
+1793550952	fix: 删除任务要停机，归档最后批次后仍能新建
+1793550946	fix: 原声不能倒序，补镜不足不再定格最后一帧
+1793550939	fix: 生产设置里补齐外部配音界面
+1793548746	feat: unify material analysis with bounded concurrency
+1793438264	docs: 记录任务 08 已合入集成分支
+1793438091	docs: 记录任务 06 的回答，新增任务 08（镜头从动作开始取）
+1793438071	feat: start usable ranges where the key action begins
+1793419076	docs: 补全本地任务系统的关闭规则与 Wayfinding 章节

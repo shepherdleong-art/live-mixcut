@@ -27,8 +27,10 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
     await assertBatchApiReady();
     ensureBatchSchedulerStarted();
     const db = getDb();
-    refreshFormulaBatchStatus(db, projectId, id);
-    const view = getBatchTasksView(db, projectId, id);
+    // 正式渲染不改变制作状态。轮询只读任务进度，避免反复读取整批冻结素材。
+    const scope = request.nextUrl.searchParams.get('scope') === 'export' ? 'export' : 'all';
+    if (scope === 'all') refreshFormulaBatchStatus(db, projectId, id);
+    const view = getBatchTasksView(db, projectId, id, scope);
     return NextResponse.json(view, { headers: BATCH_NO_STORE_HEADERS });
   } catch (error) {
     return batchRouteErrorResponse(error, 'live_mixcut_tasks_failed', '任务列表读取失败');

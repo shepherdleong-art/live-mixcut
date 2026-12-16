@@ -208,6 +208,7 @@ async function executeOne(
     return false;
   };
   const reportProgress = (progress: BatchTaskProgress): void => {
+    const renderPhaseChanged = claim.task.workType === 'render' && progress.phase !== lastProgress.phase;
     Object.assign(lastProgress, progress);
     // 只记录分析阶段切换，不把百分比更新/心跳刷进项目日志。
     if (analysisLabel && progress.phase !== lastLoggedPhase) {
@@ -217,7 +218,7 @@ async function executeOne(
         message: `[批量生产] ${analysisLabel}：${progress.description || '开始处理'}` });
     }
     const nowMs = Date.now();
-    if (nowMs - lastProgressWrite < progressThrottleMs) {
+    if (!renderPhaseChanged && nowMs - lastProgressWrite < progressThrottleMs) {
       return;
     }
     lastProgressWrite = nowMs;

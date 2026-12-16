@@ -16,7 +16,7 @@ import {
   type SchemaUpgradeBackupManifest,
   type SchemaUpgradeDiskSpaceProbe,
 } from '../schema-upgrade/backup.ts';
-import { LIVE_MIXCUT_SCHEMA_V1_SQL } from './schema-v1-sql.ts';
+import { FORMULA_SPEECH_OWNER_SQL, LIVE_MIXCUT_SCHEMA_V1_SQL } from './schema-v1-sql.ts';
 import {
   applyLegacyCompaction,
   countTableRows,
@@ -296,7 +296,23 @@ export async function ensureBatchSchemaReady(options: EnsureLiveMixcutSchemaOpti
     return unavailable(history.code, history.code === 'schema_too_new'
       ? '当前数据库来自更新版本，实拍混剪暂不可用。' : '实拍混剪的升级记录不完整，其他功能不受影响。', targetVersion);
   }
-  if (history.kind === 'current') return { state: 'current', appliedVersions: applied, targetVersion };
+  if (history.kind === 'current') {
+    try {
+      // 已有精简库不会重放建表 SQL。仅替换旧的「整条选片完成」限制，保留所有阶段和任务。
+      const owner = db.prepare(`SELECT sql FROM sqlite_master WHERE type='trigger'
+        AND name='live_mixcut_formula_speech_owner'`).get() as { sql: string } | undefined;
+      if (!owner || (!owner.sql.includes('$.lineGaps') && owner.sql.includes("json_extract(x.resultJson,'$.status')='selected'"))) {
+        db.transaction(() => {
+          db.exec('DROP TRIGGER IF EXISTS live_mixcut_formula_speech_owner');
+          db.exec(FORMULA_SPEECH_OWNER_SQL);
+        }).immediate();
+      }
+    } catch {
+      return unavailable('migration_failed', '实拍混剪原声归属校验更新失败，请重新启动工作台。', targetVersion,
+        { appliedVersions: applied });
+    }
+    return { state: 'current', appliedVersions: applied, targetVersion };
+  }
 
   if (history.kind === 'fresh') {
     try {
