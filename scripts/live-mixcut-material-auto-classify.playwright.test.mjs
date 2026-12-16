@@ -285,6 +285,7 @@ try {
   await expect(page.getByTestId('material-folder-pain_opening')).toContainText('1');
 
   // 一轮启动后再导入一条：本轮不暗中加入；占住响应时人工勾选，迟到 AI 不能覆盖。
+  await setImportToolsOpen(true);
   await bridge.chooseFiles([lateFile]);
   await expect.poll(async () => (await view()).items.length, { timeout: 20_000 }).toBe(5);
   const callsBeforeLate = calls.length;

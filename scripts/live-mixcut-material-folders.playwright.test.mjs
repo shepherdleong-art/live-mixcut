@@ -348,7 +348,9 @@ try {
   await expect(page.getByRole('button', { name: '开启多选' })).toBeDisabled();
   await expect(page.getByRole('button', { name: '标为废片' })).toBeDisabled();
   await expect(page.getByTestId('material-details-open')).toBeDisabled();
+  await page.locator('details:not([open]) > summary').filter({ hasText: '导入与分析 ·' }).click();
   await expect(page.getByRole('button', { name: '选择视频', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: '选择文件夹', exact: true })).toBeDisabled();
   assert.deepEqual(pageErrors, []);
   fs.writeFileSync(path.join(evidence, 'result.json'), JSON.stringify({
     passedAt: new Date().toISOString(),

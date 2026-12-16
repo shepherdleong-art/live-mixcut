@@ -172,9 +172,14 @@ export async function applyFormulaManualClipEdit(db: Database.Database, projectI
   const unchanged = (view: typeof previous.view) => ({ outputVersionId: view.outputVersionId!, editRevision: view.editRevision,
     changed: false, replayed: true, visualChanged: false, reviewCleared: false, warnings: [] as string[] });
   if (previous.replay) return unchanged(previous.view);
+  const sources = listAssetSources(db, input.assetId);
   const candidate = await verifyFormulaCandidate(db, projectId, input.assetId, input.media.contentFingerprint,
-    listAssetSources(db, input.assetId).map(source => ({ id: source.id, location: source.locationJson })), signal);
-  if (!candidate) throw new BatchDomainError('conflict', '新素材无法读取或内容已变化，请重新选择');
+    sources.map(source => ({ id: source.id, location: source.locationJson })), signal);
+  if (!candidate) {
+    throw new BatchDomainError('conflict', sources.some(source => source.sourceKind === 'managed')
+      ? '历史托管副本无法读取或内容已变化，请恢复工作台数据或从备份恢复原文件后重试'
+      : '新素材无法读取或内容已变化，请重新选择');
+  }
   const [range] = parseFormulaAvailableRanges([{ inUs: input.media.inUs, outUs: input.media.outUs, protected: input.media.protected }], candidate.media.durationUs,
     input.type === 'apply_shot_gap' ? 1 : undefined);
   if ([range.inUs, range.outUs].some(us => Math.round(Math.round(us * FINAL_EDIT_FPS / 1_000_000) * 1_000_000 / FINAL_EDIT_FPS) !== us)) {

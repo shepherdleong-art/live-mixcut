@@ -154,7 +154,10 @@ try {
   await expect(proxyDialog).toHaveCount(0);
 
   // 追加导入不重复弹窗，且按本批次「跳过」处理。
+  const tools = page.locator('details').filter({ has: page.locator('summary', { hasText: '导入与分析 ·' }) }).first();
+  if (!await tools.evaluate(element => element.open)) await tools.locator('summary').first().click();
   await bridge.chooseFiles([largePath]);
+  await expect(page.getByText('本次登记 0 个原片，已存在 1 个，失败 0 个。', { exact: true })).toBeVisible();
   await expect(proxyDialog).toHaveCount(0);
 
   // 从素材页重新打开代理窗口，开启批量准备。

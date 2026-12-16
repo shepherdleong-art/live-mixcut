@@ -133,7 +133,7 @@ try {
   await expect(page.getByTestId('material-preview-panel').getByText('人工确认的测试展示画面。', { exact: true })).toBeVisible({ timeout: 30_000 });
   await page.screenshot({ path: path.join(evidence, 'material-preview.png'), fullPage: true });
   await openTools();
-  await bridge.chooseFiles([{ name: 'G2_损坏.mp4', buffer: Buffer.from('invalid media') }]);
+  await bridge.chooseFiles([{ name: 'G2_损坏.mp4', buffer: Buffer.alloc(0) }]);
   await expect(page.getByText('本次登记 0 个原片，已存在 0 个，失败 1 个。', { exact: true })).toBeVisible();
   assert.equal((await json(`${base}/formula/materials${q}`)).bindings.length, 1, '坏媒体不能生成成功绑定');
   checks.push('人工素材说明保存；坏媒体错误可见且无成功记录');
