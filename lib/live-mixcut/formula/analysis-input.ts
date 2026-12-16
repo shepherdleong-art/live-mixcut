@@ -49,8 +49,13 @@ export async function prepareAnalysisInput(db: Database.Database, projectId: str
     throw new BatchDomainError('invalid_input', '代理准备失败，请单条重试。' + (row?.failureReason ?? ''));
   }
   const proxy = row;
+  let clock;
   try {
     await validateAnalysisProxy(proxy, source, contentFingerprint, candidate.media, signal);
+    clock = await analysisClock(filePath, proxy.proxyPath, signal).catch(() => {
+      signal.throwIfAborted();
+      throw new BatchDomainError('invalid_input', '代理时间映射缺少可靠证据，请重新准备该条代理后重试');
+    });
   } catch (error) {
     signal.throwIfAborted();
     const current = getPreviewProxyRow(db, projectId, assetId);
@@ -60,10 +65,6 @@ export async function prepareAnalysisInput(db: Database.Database, projectId: str
     }
     throw error;
   }
-  const clock = await analysisClock(filePath, proxy.proxyPath, signal).catch(() => {
-    signal.throwIfAborted();
-    throw new BatchDomainError('invalid_input', '代理时间映射缺少可靠证据，请重新准备该条代理后重试');
-  });
   const evidence = { ...clock.evidence, sourceId: candidate.sourceId, proxyId: proxy.id,
     profile: proxy.profileVersion, identity: JSON.parse(proxy.mediaJson).proxyIdentity };
   return { filePath: proxy.proxyPath, clock, evidence, check: () => {

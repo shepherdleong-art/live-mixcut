@@ -92,6 +92,38 @@ try {
         scenes: [{ startUs: 0, endUs: 3_000_000, description: '画面', labels: [], qualityScore: 1 }], folders: [] };
     } });
 
+  // 独立的识别端点，避免并发 1 的限额影响后面的四路测试。
+  const originalEndpoint = process.env.CREATIVE_STUDIO_VOLC_ASR_URL;
+  process.env.CREATIVE_STUDIO_VOLC_ASR_URL = 'https://asr-fixture.invalid/held';
+  const heldBatch = createBatchProduction(db, 'p', '共享等待', undefined, { planningMode: 'formula' });
+  const heldFile = path.join(root, 'held.mov');
+  await marker(heldFile, 'yellow', 661);
+  const held = await registerManagedCopy(db, 'p', { sourcePath: heldFile });
+  const light = await video('ready', false);
+  registerFormulaAssetBinding(db, 'p', heldBatch, { assetId: held, sourcePath: 'G1_等待.mov' });
+  registerFormulaAssetBinding(db, 'p', heldBatch, { assetId: light, sourcePath: 'G2_就绪.mp4' });
+  const proxyQueue = await import('../lib/live-mixcut/preview-proxy/queue.ts');
+  (await import('../lib/live-mixcut/preview-proxy/store.ts')).setBatchPreviewMode(db, 'p', heldBatch, 'enabled');
+  const release = proxyQueue.holdPreviewProxyQueueForTests(db);
+  const observed: string[] = [];
+  const readyVision = vision({ current: 0, max: 0 }, async () => {});
+  const running = organizeFormulaMaterialNotes(db, 'p', heldBatch,
+    { expectedRevision: readFormulaMaterialNotes(db, 'p', heldBatch).revision, analysisConcurrency: { initial: 1, max: 1 } },
+    { ...readyVision, id: 'held-vision', analyze: async input => { observed.push(input.assetId); return readyVision.analyze(); } });
+  try {
+    for (let i = 0; i < 200 && !observed.length; i++) await new Promise(resolve => setTimeout(resolve, 25));
+    assert.deepEqual(observed, [light]);
+    assert.equal(proxyQueue.pendingPreviewProxyItems(db).length, 1);
+  } finally {
+    const current = readFormulaMaterialNotes(db, 'p', heldBatch);
+    (await import('../lib/live-mixcut/formula/material-notes.ts')).cancelFormulaMaterialAnalysis(db, 'p', heldBatch,
+      { expectedRevision: current.revision, runId: current.run!.id });
+    process.env.CREATIVE_STUDIO_VOLC_ASR_URL = originalEndpoint;
+    release();
+    await running;
+    await proxyQueue.waitForPreviewProxyQueue(db);
+  }
+
   // 真实登记一对不同标记的原片与代理。识别请求中的 WAV 可直接测频。
   const pair = createBatchProduction(db, 'p', '配对取证', undefined, { planningMode: 'formula' });
   const camera = path.join(root, 'camera.mov');
@@ -109,7 +141,26 @@ try {
   queue.enqueueBatchPreviewProxies(db, 'p', pair);
   queue.kickPreviewProxyQueue(db);
   await queue.waitForPreviewProxyQueue(db);
+  const bad = store.getPreviewProxyRow(db, 'p', asset)!;
+  await runFfmpeg(['-i', camera, '-r', '20', '-c:v', 'libx264', '-c:a', 'aac', '-y', bad.proxyPath]);
+  store.updatePreviewProxyRow(db, bad.id, { status: 'ready', mediaJson: JSON.stringify({
+    ...JSON.parse(bad.mediaJson), ...await (await import('../lib/ffmpeg.ts')).probeVideoMedia(bad.proxyPath),
+    proxyIdentity: statIdentityJson(fs.statSync(bad.proxyPath)),
+  }) });
+  const originalBytes = fs.readFileSync(bad.proxyPath);
+  const rejected = await organizeFormulaMaterialNotes(db, 'p', pair,
+    { expectedRevision: readFormulaMaterialNotes(db, 'p', pair).revision }, vision({ current: 0, max: 0 }));
+  assert.match(JSON.stringify(rejected.run?.errors), /时间映射/);
+  assert.equal(store.getPreviewProxyRow(db, 'p', asset)?.status, 'failed');
+  store.upsertPreviewProxyRow(db, { projectId: 'p', assetId: asset, contentFingerprint: bad.contentFingerprint,
+    fingerprint: bad.contentFingerprint.replace(/^sha256:/, ''),
+    source: (await import('../lib/live-mixcut/media-catalog.ts')).listAssetSources(db, asset)[0], retry: true });
+  queue.enqueuePreviewProxy(db, 'p', asset, { front: true });
+  queue.kickPreviewProxyQueue(db);
+  await queue.waitForPreviewProxyQueue(db);
   const row = store.getPreviewProxyRow(db, 'p', asset)!;
+  assert.notEqual(row.proxyPath, bad.proxyPath);
+  assert.deepEqual(fs.readFileSync(bad.proxyPath), originalBytes);
   assert.equal(row.status, 'ready', row.failureReason ?? '');
   await marker(row.proxyPath, 'blue', 880);
   store.updatePreviewProxyRow(db, row.id, { status: 'ready', mediaJson: JSON.stringify({
@@ -137,7 +188,7 @@ try {
   assert.ok(fs.readFileSync(pixel)[2] > 240);
   assert.ok(Math.abs(crossings - 880) < 5, String(crossings));
   const { listFormulaMaterialAnalyses } = await import('../lib/live-mixcut/formula/material-analysis.ts');
-  assert.equal([...listFormulaMaterialAnalyses(db, 'p').values()][0].analysis.analysisEvidence?.method, 'packet-pts/1');
+  assert.equal(listFormulaMaterialAnalyses(db, 'p').get(row.contentFingerprint)?.analysis.analysisEvidence?.method, 'packet-pts/1');
   globalThis.fetch = previous;
   // 原片有声但代理漏音轨，不能把它缓存成无声或无人声。
   const silent = path.join(root, 'silent.mp4');

@@ -294,12 +294,13 @@ test('an unavailable NVIDIA path cools for one minute and force-CPU ignores cach
   ]);
 });
 
-test('input-specific NVENC rejection retries CPU without cooling the hardware path', async (t) => {
+test('NVENC rejection cools only matching inputs until expiry', async (t) => {
   withCpuOverride(t);
   const request = await batchRequest(t);
   let fail = true;
+  let time = 0;
   const launched: string[] = [];
-  const run = createPreviewProxyTranscodeRunner({
+  const run = createPreviewProxyTranscodeRunner({ now: () => time,
     resolvePath: () => 'test-ffmpeg',
     async run(args) {
       if (args.includes('lavfi')) { launched.push('probe'); return; }
@@ -318,8 +319,11 @@ test('input-specific NVENC rejection retries CPU without cooling the hardware pa
   assert.equal(result.attempts, 2);
   assert.equal(result.encoder, 'libx264');
   assert.match(result.fallbackReasons[0], /Invalid input width/);
+  await run({ ...request, sourcePath: 'same-format.mov' }, { timeoutMs: 20_000 });
+  await run({ ...request, media: { ...request.media!, rotation: 180 } }, { timeoutMs: 20_000 });
+  time += 61_000;
   await run(request, { timeoutMs: 20_000 });
-  assert.deepEqual(launched, ['probe', 'h264_nvenc', 'libx264', 'h264_nvenc']);
+  assert.deepEqual(launched, ['probe', 'h264_nvenc', 'libx264', 'libx264', 'h264_nvenc', 'h264_nvenc']);
 });
 
 test('an NVENC session failure skips all other NVENC attempts and cools only the current binary', async (t) => {
