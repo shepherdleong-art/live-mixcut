@@ -9,7 +9,8 @@ export interface PreviewProxyTranscodeRequest {
   /** The caller owns this temporary path and publishes a successful result. */
   temporaryPath: string;
   profile: { cpuFilter: string; cpuCrf: number; hardware?: 'cuda' };
-  media?: { width: number; height: number; codedWidth?: number; codedHeight?: number; rotation?: number };
+  media?: { width: number; height: number; codedWidth?: number; codedHeight?: number; rotation?: number;
+    videoCodec?: string; pixelFormat?: string; colorSpace?: string; fps?: number; averageFps?: number };
   validateSource?: () => void | Promise<void>;
 }
 
@@ -21,7 +22,7 @@ interface PreviewProxyTranscodeOptions {
 
 type Encoder = 'h264_nvenc' | 'libx264';
 type Decode = 'CUDA' | 'CPU';
-type Mode = 'cuda' | 'nvenc' | 'cpu';
+type Mode = 'cuda' | 'upload' | 'nvenc' | 'cpu';
 
 const NVENC_ARGS = ['-c:v', 'h264_nvenc', '-preset', 'p4', '-profile:v', 'high', '-rc', 'vbr', '-cq', '36', '-b:v', '0', '-forced-idr', '1'];
 const NVENC_TIMING_ARGS = ['-enc_time_base:v', 'demux', '-fps_mode', 'passthrough'];
@@ -33,6 +34,7 @@ const PROBE_FAILURE_MS = 60_000;
 
 interface Capability {
   available: boolean;
+  softwareScaleOnly?: boolean;
   observation: number;
   expiresAt: number;
   reason?: string;
@@ -45,7 +47,7 @@ const FAULTS = [
   ['output', /error (?:writing (?:trailer|header|packet|output)|muxing a packet|submitting a packet to the muxer|closing (?:the )?file)|av_interleaved_write_frame|unable to re-open.+output file/i],
   ['nvenc-device', /openencodesession(?:ex)? failed|nv_enc_err_(?:no_encode_device|unsupported_device|invalid_device|device_not_exist|out_of_memory|encoder_busy)|no (?:nvenc )?capable devices found|too many (?:concurrent )?(?:encoding |nvenc )?sessions|driver does not support the required nvenc api version|minimum required nvidia driver|cannot load (?:libcuda|nvcuda|libnvidia-encode|nvencodeapi)|cuda_error_(?:no_device|device_unavailable|device_lost)|(?:nvenc|initializeencoder).*(?:session (?:limit|exhausted)|device (?:lost|unavailable)|driver mismatch|out of memory)/i],
   ['nvenc-input', /nv_enc_err_(?:invalid_param|unsupported_param)|initializeencoder failed:\s*(?:invalid param|unsupported param)|nvenc.*(?:invalid (?:param|width|height|dimensions)|unsupported (?:param|size|resolution|pixel format|pix_fmt)|(?:width|height|dimensions).*(?:not supported|out of range|exceed|minimum|maximum)|10 bit encode not supported)/i],
-  ['cuda-input', /failed setup for format cuda|could not find matching device for native hwaccel|(?:hardware|hwaccel|nvdec|cuvid).*(?:not support|unsupported|lacking|required capabilities|initiali[sz].*failed)|cuda_error_(?:not_supported|invalid_value|out_of_memory)|(?:scale_cuda|hwdownload).*(?:failed|unsupported|not supported|invalid|error)|impossible to convert between the formats supported by the filter/i],
+  ['cuda-input', /failed setup for format cuda|could not find matching device for native hwaccel|(?:hardware|hwaccel|nvdec|cuvid).*(?:not support|unsupported|lacking|required capabilities|initiali[sz].*failed)|cuda_error_(?:not_supported|invalid_value|out_of_memory)|(?:scale_cuda|hwdownload|hwupload_cuda).*(?:failed|unsupported|not supported|invalid|error)|impossible to convert between the formats supported by the filter/i],
   ['filter', /no such filter:|error initializing (?:a )?(?:simple |complex )?filtergraph|filter not found/i],
 ] as const;
 
@@ -54,6 +56,7 @@ type Fault = (typeof FAULTS)[number][0] | 'unknown';
 function observeAttempt(mode: Mode, request: PreviewProxyTranscodeRequest) {
   let trailing = '';
   let actualDecode: PreviewProxyTranscodeDiagnostic['actualDecode'] = '未确认';
+  let actualScale: PreviewProxyTranscodeDiagnostic['actualScale'] = '未确认';
   let graphFormatSeen = false;
   let firstDiagnostic: string | undefined;
   let fault: { kind: Fault; detail: string; priority: number } | undefined;
@@ -71,10 +74,12 @@ function observeAttempt(mode: Mode, request: PreviewProxyTranscodeRequest) {
     } else if (!graphFormatSeen && /^\[[\w-]+ @ (?:0x)?[\da-f]+\]\s+(?:format cuda chosen by get_format\b|using hardware decoding \(cuda\))/i.test(line)) {
       actualDecode = 'CUDA';
     }
+    const scale = /^\[Parsed_(scale_cuda|scale)_\d+ @ [\da-fx]+\].* -> w:\d+ h:\d+/i.exec(line);
+    if (scale) actualScale = scale[1] === 'scale_cuda' ? 'CUDA' : 'CPU';
     const detail = raw.trim().slice(0, 360);
     if (!firstDiagnostic && /error|failed|could not|invalid|missing|not found|refused|unsupported/i.test(line)) firstDiagnostic = detail;
     for (const [priority, [kind, pattern]] of FAULTS.entries()) {
-      if ((kind === 'cuda-input' && mode !== 'cuda') || (kind.startsWith('nvenc-') && mode === 'cpu')) continue;
+      if ((kind === 'cuda-input' && mode !== 'cuda' && mode !== 'upload') || (kind.startsWith('nvenc-') && mode === 'cpu')) continue;
       if ((fault === undefined || priority < fault.priority) && pattern.test(line)) fault = { kind, detail, priority };
     }
   };
@@ -93,7 +98,7 @@ function observeAttempt(mode: Mode, request: PreviewProxyTranscodeRequest) {
       }
       const detail = fault?.detail ?? firstDiagnostic ?? (error === undefined ? '' : errorText(error).slice(0, 360));
       return {
-        actualDecode,
+        actualDecode, actualScale,
         kind: fault?.kind ?? ('unknown' as const),
         detail,
         publicDetail: withoutPaths(detail),
@@ -156,6 +161,7 @@ export interface PreviewProxyTranscodeDiagnostic {
   assetId: string;
   requestedDecode: Decode;
   actualDecode: Decode | '未确认';
+  actualScale: Decode | '未确认';
   encoder: Encoder | null;
   attempts: number;
   fallbackReasons: string[];
@@ -175,6 +181,8 @@ export function createPreviewProxyTranscodeRunner(deps: {
   const isShuttingDown = deps.isShuttingDown ?? (() => processLifecycle.shuttingDown);
   const log = deps.log ?? ((diagnostic) => console.info('[preview-proxy]', diagnostic));
   const capabilityByPath = new Map<string, Capability>();
+  // Per binary, for the single measured camera class only.
+  const cameraFallback = new Map<string, { mode: 'upload' | 'nvenc'; reason: string; expiresAt: number }>();
   let observation = 0;
 
   const capabilityResult = (available: boolean, reason?: string): Capability => ({
@@ -194,7 +202,7 @@ export function createPreviewProxyTranscodeRunner(deps: {
     };
     const diagnostic: PreviewProxyTranscodeDiagnostic = {
       assetId: request.assetId, requestedDecode: 'CPU', actualDecode: '未确认',
-      encoder: null, attempts: 0, fallbackReasons: [],
+      actualScale: '未确认', encoder: null, attempts: 0, fallbackReasons: [],
     };
     let binaryPath: string | undefined;
     let pendingCapability: Capability | undefined;
@@ -210,7 +218,12 @@ export function createPreviewProxyTranscodeRunner(deps: {
       remaining();
       const { profile } = request;
       let mode: Mode = 'cpu';
-      const cuda = cudaFilter(request.media);
+      const { media } = request;
+      const cuda = cudaFilter(media);
+      // 04 measured only this quarter-turn camera format. Always allow native decoding first.
+      const candidate = cuda && media?.codedWidth === 3840 && media.codedHeight === 2160
+        && media.rotation === 90 && media.videoCodec === 'h264' && media.pixelFormat === 'yuv422p10le'
+        && media.colorSpace === 'bt709' && media.fps === 50 && media.averageFps === 50;
       if (profile.hardware === 'cuda' && process.env.CREATIVE_STUDIO_PREVIEW_PROXY_ENCODER !== 'cpu') {
         let capability = capabilityByPath.get(binaryPath);
         if (!capability || capability.expiresAt <= now()) {
@@ -228,12 +241,26 @@ export function createPreviewProxyTranscodeRunner(deps: {
           } catch (error) {
             if (error instanceof Error && error.name === 'AbortError') throw error;
             remaining();
-            pendingCapability = capabilityResult(false, `NVENC / scale_cuda 探测失败：${errorText(error)}`);
+            const detail = errorText(error);
+            // Failure of the combined probe need not mean the encoder is missing.
+            const filterOnly = /no such filter|filter not found|impossible to convert|(?:scale_cuda|hwupload).*?(?:fail|unsupported|invalid)/i.test(detail);
+            pendingCapability = {
+              ...capabilityResult(filterOnly, `NVENC / scale_cuda 探测失败：${detail}`),
+              softwareScaleOnly: filterOnly,
+            };
           }
           capability = pendingCapability;
         }
-        if (capability.available) {
+        if (capability.softwareScaleOnly) {
+          mode = 'nvenc';
+          diagnostic.fallbackReasons.push(capability.reason!);
+        } else if (capability.available) {
           mode = cuda ? 'cuda' : 'nvenc';
+          const cached = candidate && cameraFallback.get(binaryPath);
+          if (cached && cached.expiresAt > now()) {
+            mode = cached.mode;
+            diagnostic.fallbackReasons.push(cached.reason);
+          }
           if (!cuda) diagnostic.fallbackReasons.push('原片尺寸或显示方向需要 FFmpeg 自动处理，使用 CPU 解码');
         } else if (capability.reason) diagnostic.fallbackReasons.push(capability.reason);
       }
@@ -242,18 +269,20 @@ export function createPreviewProxyTranscodeRunner(deps: {
         remaining();
         await request.validateSource?.();
         const useCuda = mode === 'cuda' && cuda;
+        const gpuFilter = mode === 'upload' && cuda
+          ? { ...cuda, filter: 'format=nv12,hwupload_cuda,' + cuda.filter } : useCuda;
         const encoder = mode === 'cpu' ? 'libx264' : 'h264_nvenc';
         const args = [
           '-hide_banner', '-nostdin', '-loglevel', 'verbose', '-y',
           ...(options.onProgressSec ? ['-progress', 'pipe:1', '-nostats'] : []),
           ...(useCuda ? ['-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda'] : []),
-          ...(useCuda && useCuda.rotate ? ['-display_rotation', '0'] : []),
+          ...(gpuFilter && gpuFilter.rotate ? ['-display_rotation', '0'] : []),
           '-i', request.sourcePath, '-map', '0:v:0', '-map', '0:a?',
-          '-vf', useCuda ? useCuda.filter : profile.cpuFilter,
+          '-vf', gpuFilter ? gpuFilter.filter : profile.cpuFilter,
           ...(encoder === 'libx264' ? ['-c:v', encoder, '-preset', 'veryfast', '-crf', String(profile.cpuCrf)] : NVENC_ARGS),
           ...PREVIEW_PROXY_KEYFRAME_ARGS,
           ...(encoder === 'h264_nvenc' ? NVENC_TIMING_ARGS : []),
-          ...(!useCuda || useCuda.rotate ? ['-pix_fmt', 'yuv420p'] : []),
+          ...(!gpuFilter || gpuFilter.rotate ? ['-pix_fmt', 'yuv420p'] : []),
           '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', '-f', 'mp4', request.temporaryPath,
         ];
         const timeoutMs = remaining();
@@ -267,6 +296,7 @@ export function createPreviewProxyTranscodeRunner(deps: {
         } catch (error) {
           const result = feedback.finish(error);
           diagnostic.actualDecode = result.actualDecode;
+          diagnostic.actualScale = result.actualScale;
           attemptDetail = result.detail;
           if (error instanceof Error && error.name === 'AbortError') throw error;
           if (error instanceof Error && error.name === 'TimeoutError') throw timedOut(options.timeoutMs, error);
@@ -274,8 +304,13 @@ export function createPreviewProxyTranscodeRunner(deps: {
           // A changed source takes precedence over an encoder error and must never be retried.
           await request.validateSource?.();
           remaining();
-          if (result.kind === 'cuda-input') {
-            mode = 'nvenc';
+          const gpuFilterFailure = result.kind === 'filter'
+            && (mode === 'upload' || (mode === 'cuda' && /scale_cuda|hwdownload/i.test(result.detail)));
+          if (result.kind === 'cuda-input' || gpuFilterFailure) {
+            mode = candidate && mode === 'cuda' && !gpuFilterFailure ? 'upload' : 'nvenc';
+            if (candidate) {
+              cameraFallback.set(binaryPath, { mode, reason: result.publicDetail, expiresAt: now() + PROBE_FAILURE_MS });
+            }
           } else if (result.kind === 'nvenc-input' || result.kind === 'nvenc-device') {
             mode = 'cpu';
             if (result.kind === 'nvenc-device') {
@@ -291,6 +326,7 @@ export function createPreviewProxyTranscodeRunner(deps: {
         }
         const result = feedback.finish();
         diagnostic.actualDecode = result.actualDecode;
+        diagnostic.actualScale = result.actualScale;
         remaining();
         await request.validateSource?.();
         remaining();
