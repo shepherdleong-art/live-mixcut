@@ -4,6 +4,7 @@ import ReviewThumbnail from './ReviewThumbnail';
 
 import { memo, useMemo, useRef, useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
+import { useReviewImport } from './useReviewImport';
 import type { BatchOutputPoolAssetView } from '@/lib/live-mixcut/output-arrangement';
 import {
   FORMULA_MATERIAL_FOLDERS, formulaMaterialFolderLabel, type FormulaMaterialFolderQuery,
@@ -24,7 +25,7 @@ export interface BatchReviewPoolDockProps {
 }
 
 function BatchReviewPoolDock({
-  projectId,
+  batchId,
   selectedPlanId,
   poolAssets,
   focusedAssetId,
@@ -32,12 +33,10 @@ function BatchReviewPoolDock({
   onPreviewAsset,
   onAssetImported,
 }: BatchReviewPoolDockProps) {
+  const { desktop, importing, importError, setImportError, importNotice, setImportNotice, choose } =
+    useReviewImport(batchId, selectedPlanId);
   const [folder, setFolder] = useState<FormulaMaterialFolderQuery>('all');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [uploading, setUploading] = useState(false);
-  const [uploadError, setUploadError] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
   // Hover scrub state per card
   const [scrubbingAssetId, setScrubbingAssetId] = useState<string | null>(null);
   const [scrubRatio, setScrubRatio] = useState<number>(0);
@@ -69,37 +68,11 @@ function BatchReviewPoolDock({
     previewUrl: asset.previewUrl,
   });
 
-  const handleUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const files = event.target.files;
-    if (!files || files.length === 0) return;
-    setUploading(true);
-    setUploadError(null);
-    try {
-      const formData = new FormData();
-      for (let i = 0; i < files.length; i++) {
-        formData.append('files', files[i]);
-      }
-      const response = await fetch(`/api/live-mixcut/assets/import?projectId=${encodeURIComponent(projectId)}`, {
-        method: 'POST',
-        body: formData,
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(data.message || `上传失败 (${response.status})`);
-      }
-      if (data.assetIds?.length) {
-        await onAssetImported?.();
-        setFolder('all');
-        setSelectedIds([]);
-      }
-      if (data.errors?.length) setUploadError(data.errors.map((item: { filename: string; message: string }) => `${item.filename}：${item.message}`).join('；'));
-    } catch (err) {
-      setUploadError(err instanceof Error ? err.message : '上传失败');
-    } finally {
-      setUploading(false);
-      if (fileInputRef.current) fileInputRef.current.value = '';
-    }
-  };
+  const addMaterial = () => choose(async () => {
+    await onAssetImported?.();
+    setFolder('all');
+    setImportNotice('素材池已刷新。');
+  });
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>, asset: BatchOutputPoolAssetView) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -125,25 +98,18 @@ function BatchReviewPoolDock({
       {/* v14:素材池标题 + 添加素材 */}
       <div className={styles.dockHead}>
         <h3 className="text-xs font-semibold text-ink">素材池 · 本项目</h3>
-        <div className="flex items-center gap-2">
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".mp4,.mov,.avi,.webm,video/*"
-            multiple
-            className="hidden"
-            onChange={handleUpload}
-          />
+        {desktop && <div className="flex items-center gap-2">
           <button
             type="button"
             className="btn-primary flex h-7 items-center gap-1 px-2.5 text-[11px]"
-            disabled={uploading}
-            onClick={() => fileInputRef.current?.click()}
+            disabled={importing || !batchId?.trim() || !selectedPlanId?.trim()}
+            aria-label="添加素材"
+            onClick={() => { void addMaterial(); }}
           >
             <Icon name="plus" size={12} />
-            <span>{uploading ? '导入中…' : '添加素材'}</span>
+            <span>{importing ? '选择中…' : '添加素材'}</span>
           </button>
-        </div>
+        </div>}
       </div>
 
       {selectedAssets.length > 0 && (
@@ -153,10 +119,15 @@ function BatchReviewPoolDock({
         </div>
       )}
 
-      {uploadError && (
-        <div className="bg-fail/10 px-3 py-1.5 text-xs text-fail flex items-center justify-between">
-          <span>{uploadError}</span>
-          <button type="button" onClick={() => setUploadError(null)}>×</button>
+      {importNotice && (
+        <p role="status" data-testid="review-pool-import-notice"
+          className="bg-ok/10 px-3 py-1.5 text-xs text-ok">{importNotice}</p>
+      )}
+      {importError && (
+        <div role="alert" data-testid="review-pool-import-error"
+          className="bg-fail/10 px-3 py-1.5 text-xs text-fail flex items-center justify-between">
+          <span>{importError}</span>
+          <button type="button" aria-label="关闭添加素材错误" onClick={() => setImportError('')}>×</button>
         </div>
       )}
 
@@ -304,8 +275,12 @@ function BatchReviewPoolDock({
           })}
 
           {filteredAssets.length === 0 && (
-            <div className="col-span-full py-12 text-center text-xs text-ink-tertiary">
-              {poolAssets.length ? '这个文件夹还没有素材' : '暂无素材，可点击「添加素材」导入视频'}
+            <div className="col-span-full py-12 text-center text-xs text-ink-tertiary" data-testid="review-pool-empty">
+              {poolAssets.length
+                ? '这个文件夹还没有素材'
+                : desktop
+                  ? '暂无素材，可点击「添加素材」从本机选择原片（不复制原片）'
+                  : '暂无素材，请在桌面端添加实拍视频。'}
             </div>
           )}
         </div>

@@ -27,6 +27,7 @@ process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
 process.env.FINAL_EDIT_ALIGNMENT_BASE_URL = 'https://alignment.example';
 process.env.FINAL_EDIT_ALIGNMENT_API_KEY = 'fixture';
 let db = new Database(path.join(root, 'test.db'));
+assert.equal(fs.realpathSync((db.pragma('database_list') as { file: string }[])[0].file), fs.realpathSync(path.join(root, 'test.db')));
 const originalFetch = globalThis.fetch;
 try {
   const { checkBatchProductionReadiness } = await import('../lib/live-mixcut/readiness.ts');
@@ -160,7 +161,21 @@ try {
   });
   const plan = request.outputs.find(output => output.scriptNumber === '12')!;
   const readyPlan = request.outputs.find(output => output.scriptNumber === '34')!;
+  const linked = { kind: 'linked' as const, sourcePath: path.join(root, 'missing.mp4') };
+  await assert.rejects(importFormulaShotGapMedia(db, 'p', batchId, plan.planId, linked), /候选版本/);
   await drain('import-gap');
+  for (const [task, batch, output] of [
+    ['other', batchId, plan.planId], ['p', 'other', plan.planId], ['p', batchId, 'other'],
+  ]) {
+    await assert.rejects(importFormulaShotGapMedia(db, task, batch, output, linked), /不存在|不属于/);
+  }
+  db.exec('SAVEPOINT stopped');
+  try {
+    db.prepare("UPDATE live_mixcut_productions SET controlState='stopped' WHERE id=?").run(batchId);
+    await assert.rejects(importFormulaShotGapMedia(db, 'p', batchId, plan.planId, linked), /已停止/);
+  } finally {
+    db.exec('ROLLBACK TO stopped; RELEASE stopped');
+  }
 
   const view = () => getBatchOutputArrangementView(db, 'p', batchId, plan.planId);
   const versionCount = () => (db.prepare('SELECT COUNT(*) AS n FROM live_mixcut_output_versions WHERE planId=?')
