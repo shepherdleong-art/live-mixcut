@@ -7,9 +7,10 @@ import Database from 'better-sqlite3';
 import ExcelJS from 'exceljs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'formula-speech-stage-'));
-process.env.CREATIVE_STUDIO_DATA_ROOT = root;
+process.env.CREATIVE_STUDIO_DATA_ROOT = process.env.LIVE_MIXCUT_DATA_ROOT = root;
 process.env.CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE = '1';
 const db = new Database(path.join(root, 'test.db'));
+assert.equal(path.resolve(db.name), path.join(root, 'test.db'));
 const originalFetch = globalThis.fetch;
 try {
   const { checkBatchProductionReadiness } = await import('../lib/live-mixcut/readiness.ts');
@@ -211,6 +212,7 @@ try {
   console.log('formula speech stage tests passed');
 } finally {
   globalThis.fetch = originalFetch;
+  (await import('../lib/db.ts')).closeDb();
   db.close();
   const resolved = fs.realpathSync(root);
   assert(resolved.startsWith(fs.realpathSync(os.tmpdir()) + path.sep) && path.basename(resolved).startsWith('formula-speech-stage-'));

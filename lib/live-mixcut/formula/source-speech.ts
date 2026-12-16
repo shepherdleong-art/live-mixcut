@@ -7,7 +7,7 @@ import { withMediaLane } from '../../media-core/media-work-pool.ts';
 import { assertNoStorageSymlink } from '../../media-core/storage-path.ts';
 import { SpeechTranscriptionError } from '../../media-core/adapters/speech-errors.ts';
 import type { SpeechTranscription, SpeechTranscriptionAdapter } from '../../media-core/adapters/alignment.ts';
-import { resolveSourceFilePath } from '../media-catalog.ts';
+import { prepareAnalysisInput, type AnalysisInput } from './analysis-input.ts';
 import { verifyFormulaCandidate, type FormulaCandidateSource, type FormulaVerifiedCandidate } from './candidate-media.ts';
 import { recheckFormulaCandidateCached } from './candidate-cache.ts';
 import { parseFormulaManualSpeech, type FormulaSavedManualSpeech } from './manual-speech.ts';
@@ -16,6 +16,7 @@ import { cleanSourceSpeech, type CleanedSourceSpeech } from '../source-speech-cl
 type SourceIdentity = {
   algorithmVersion: 'formula-source-speech/1'; executionReady: false;
   assetId: string; contentFingerprint: string;
+  analysisEvidence?: AnalysisInput['evidence'];
   reusedFromStageId?: string;
   manualVerification?: { revisionId: string; verifiedAt: string; timing: 'manual_segments' };
 };
@@ -47,7 +48,9 @@ export async function analyzeFormulaSourceSpeech(db: Database.Database, projectI
   /** 口播台词（素材文件名里 “ ” 中间的字），清洗时用来避免误剪台词本身。 */
   plannedLine?: string | null;
   /** 调用方已经核验过的原片；分析运行里同一段素材只核验一次。 */
-  analysisPath?: string;
+  media?: AnalysisInput | null;
+  batchId?: string;
+  onPrepared?: (media: AnalysisInput) => void;
   candidate?: FormulaVerifiedCandidate | null;
 }, service: SpeechTranscriptionAdapter | (() => SpeechTranscriptionAdapter), signal: AbortSignal): Promise<FormulaSourceSpeech> {
   signal.throwIfAborted();
@@ -78,6 +81,14 @@ export async function analyzeFormulaSourceSpeech(db: Database.Database, projectI
   if (!adapter.configured) return { ...identity, status: 'needs_attention', reason: 'service_unavailable', message: '本次制作未配置原声转写服务，原片台词无法自动核对；请在检查成片时人工核对，或配置识别服务后重新生成。' };
   // 16kHz 单声道 PCM 十分钟约 19.2MB，避免把整段超长视频无界载入转写服务。
   if (mediaDurationUs > 600_000_000) return { ...identity, status: 'needs_attention', reason: 'source_too_long', message: '原片超过十分钟，请拆分素材或人工核对台词和区间。' };
+  const media = input.media ?? await prepareAnalysisInput(db, projectId, input.batchId ?? '', candidate, signal);
+  media.check();
+  input.onPrepared?.(media);
+  identity.analysisEvidence = media.evidence;
+  // FFmpeg applies AAC skip_samples before filtering. Anchor decoded PCM at original A/V offset
+  // so ASR words and commands are already on the original video clock.
+  const offsetUs = (candidate.media.audioStartUs ?? 0)
+    - (media.clock?.timing.sourceStartUs ?? candidate.media.videoStartUs ?? 0);
   const storageRoot = path.join(dataRoot(), 'storage');
   const parent = assertNoStorageSymlink(storageRoot, 'live-mixcut/speech-temp');
   fs.mkdirSync(parent, { recursive: true });
@@ -86,11 +97,12 @@ export async function analyzeFormulaSourceSpeech(db: Database.Database, projectI
   const audioPath = assertNoStorageSymlink(storageRoot, relative);
   try {
     // 保留音轨相对视频起点的延迟。补齐仅用于识别坐标，不是成片的静音占位素材。
-    await withMediaLane('analysis', () => runFfmpeg(['-i', input.analysisPath ?? resolveSourceFilePath(candidate.location), '-map', '0:a:0', '-vn',
-      '-af', 'aresample=16000:async=1:first_pts=0,apad', '-t', String(mediaDurationUs / 1_000_000),
+    await withMediaLane('analysis', () => runFfmpeg(['-i', media.filePath, '-map', '0:a:0', '-vn',
+      '-af', `asetpts=PTS-STARTPTS+(${offsetUs}/1000000)/TB,aresample=16000:async=1:first_pts=0,apad`, '-t', String(mediaDurationUs / 1_000_000),
       '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '-y', audioPath], { timeoutMs: 90_000, signal }), signal);
     signal.throwIfAborted();
     recheckFormulaCandidateCached(db, projectId, candidate);
+    media.check();
     let transcript: SpeechTranscription;
     try { transcript = await adapter.transcribe({ audioPath, durationUs: mediaDurationUs, signal }); }
     catch (error) {
@@ -102,6 +114,7 @@ export async function analyzeFormulaSourceSpeech(db: Database.Database, projectI
     }
     signal.throwIfAborted();
     recheckFormulaCandidateCached(db, projectId, candidate);
+    media.check();
     if (transcript.noSpeech?.provider === 'volc' && transcript.noSpeech.statusCode === '20000003'
       && !transcript.text && !transcript.words.length) {
       return { ...identity, status: 'no_speech', sourceId: candidate.sourceId, mediaDurationUs,

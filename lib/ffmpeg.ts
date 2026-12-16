@@ -366,6 +366,7 @@ export interface VideoMediaProbe {
    * 所以它和 `videoDurationUs` 必须分开核验。没有音轨时缺失。
    */
   audioDurationUs?: number;
+  audioStartUs?: number;
   /** 音轨时长的来源：`stream` 为 ffprobe 流时长，`container` 为回退值。 */
   audioDurationSource?: 'stream' | 'container';
   /** 显示宽（已按旋转元数据归一：±90/270° 时与 height 交换） */
@@ -480,6 +481,7 @@ export function probeVideoMedia(filePath: string, options: { signal?: AbortSigna
             videoStartUs: Number.isFinite(videoStartSec) ? Math.round(videoStartSec * 1_000_000) : 0,
             videoDurationSource: Number.isFinite(videoDurationSec) && videoDurationSec > 0 ? 'stream' : 'container',
             ...(audioStream ? {
+              audioStartUs: Math.round(parseFloat(audioStream.start_time ?? '0') * 1_000_000) || 0,
               audioDurationUs: Number.isFinite(audioDurationSec) && audioDurationSec > 0
                 ? Math.round(audioDurationSec * 1_000_000) : Math.round(durationSec * 1_000_000),
               audioDurationSource: Number.isFinite(audioDurationSec) && audioDurationSec > 0 ? 'stream' as const : 'container' as const,

@@ -251,6 +251,7 @@ export interface VideoCombinedBoundaryObservation {
 }
 
 export interface VideoContentAnalysis {
+  analysisEvidence?: { method: string; sourceId: string };
   /** 旧分析没有这些项：method、durationUs、frameStepUs、action、speechObservation、boundary。 */
   method?: string;
   imageLayout?: typeof MATERIAL_VISION_GRID_METHOD;

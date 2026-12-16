@@ -161,6 +161,7 @@ export interface VideoAutomaticBoundaryFailure {
  * 模型、方法版本和视频流时间，不能只看内容指纹。
  */
 export interface VideoAutomaticBoundaryCacheIdentity {
+  reviewEvidence?: { method: string; sourceId: string };
   method: string;
   projectTaskScope: string;
   contentFingerprint: string;

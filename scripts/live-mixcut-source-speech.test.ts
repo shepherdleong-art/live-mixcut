@@ -6,9 +6,10 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'formula-source-speech-'));
-process.env.CREATIVE_STUDIO_DATA_ROOT = root;
+process.env.CREATIVE_STUDIO_DATA_ROOT = process.env.LIVE_MIXCUT_DATA_ROOT = root;
 const originalFetch = globalThis.fetch;
 const db = new Database(path.join(root, 'test.db'));
+assert.equal(path.resolve(db.name), path.join(root, 'test.db'));
 try {
   const { checkBatchProductionReadiness } = await import('../lib/live-mixcut/readiness.ts');
   const { schemaUpgradeRuntimePaths } = await import('../lib/schema-upgrade/runtime.ts');
