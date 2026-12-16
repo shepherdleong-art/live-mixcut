@@ -1,0 +1,14 @@
+{
+  "projectId": "47a397d4-b4f1-456b-ba93-66099b454a7b",
+  "batchId": "5eefdc77-1600-4c04-89fd-67859b860071",
+  "clipsImported": 7,
+  "originalFilesUnchanged": true,
+  "managedCopyCreated": false,
+  "browserUploadRequests": 0,
+  "screenshots": [
+    "desktop-empty.png",
+    "desktop-folder-first-run.png",
+    "web-empty-no-upload.png",
+    "web-existing-material.png"
+  ]
+}

@@ -1,7 +1,6 @@
 // Run: npm run build && node scripts/live-mixcut-material-model.playwright.test.mjs
 // 可用 CREATIVE_STUDIO_TEST_BUILD_ROOT 指向隔离构建，避免替换运行中的桌面产物。
 // Creates an isolated production server + data root. No existing database or media is touched.
-import { skipFirstPreviewProxyPrompt } from './live-mixcut-material-dialogs.playwright.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -26,7 +25,7 @@ try {
   const deadline = Date.now() + 60_000;
   server = spawn(process.execPath, ['server.js'], {
     cwd: path.resolve(buildRoot, '.next/standalone'),
-    env: { ...process.env, CREATIVE_STUDIO_DATA_ROOT: root, CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE: '1', NEXT_TELEMETRY_DISABLED: '1', HOSTNAME: '127.0.0.1', PORT: String(port) },
+    env: { ...process.env, LIVE_MIXCUT_DATA_ROOT: root, CREATIVE_STUDIO_DATA_ROOT: root, CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE: '1', NEXT_TELEMETRY_DISABLED: '1', HOSTNAME: '127.0.0.1', PORT: String(port) },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   server.stdout.on('data', () => {});
@@ -79,10 +78,6 @@ try {
     await route.fulfill({ json: aiModelView() });
   });
   await page.route('**/formula/materials?*', route => route.fulfill({ json: { revision: 1, bindings: imported ? [binding] : [], codes: [] } }));
-  await page.route('**/assets/import?*', route => {
-    imported = true;
-    return route.fulfill({ json: { receipts: [{ index: 0, bindingId: binding.id }], errors: [] } });
-  });
   await page.route('**/formula/material-view?*', route => route.fulfill({ json: { revision: 1, collectionId: 'collection', editable: true, items: [], codes: [] } }));
   await page.route('**/formula/material-notes?*', async route => {
     if (route.request().method() === 'POST') {
@@ -101,16 +96,17 @@ try {
     if (!await tools.evaluate(element => element.open)) await tools.locator('summary').first().click();
   };
   await openTools();
-  await skipFirstPreviewProxyPrompt(page);
   const model = page.getByRole('combobox', { name: 'AI 模型', exact: true });
   const visibleBeforeImport = await model.isVisible();
   if (visibleBeforeImport) {
     await expect(model).toHaveValue('');
     await model.selectOption('chosen-model');
   }
-  await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles({ name: binding.sourceName, mimeType: 'video/mp4', buffer: Buffer.from('mock upload; no real video or provider') });
+  // 模拟桌面登记完成后，网页版重新打开这个批次。
+  imported = true;
+  await page.reload({ waitUntil: 'networkidle' });
   await openTools();
-  await expect(page.getByText('本次导入 1 个，已存在 0 个，未完成 0 个。', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '选择视频', exact: true })).toHaveCount(0);
   // 等待一次 effect/poll 周期，记录没有点击开始时的实际 POST 数量。
   await page.waitForTimeout(2200);
   console.log(JSON.stringify({ visibleBeforeImport, callsAfterImport: calls }));

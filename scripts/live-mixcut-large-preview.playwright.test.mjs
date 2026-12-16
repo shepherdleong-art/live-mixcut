@@ -1,5 +1,6 @@
 // 票 07：生产构建 + 临时数据根 + 真实视频，验证大预览、连续浏览和响应式布局。
 import { skipFirstPreviewProxyPrompt } from './live-mixcut-material-dialogs.playwright.mjs';
+import { desktopImportEnv, installDesktopImportBridge } from './live-mixcut-desktop-bridge.playwright.mjs';
 import assert from 'node:assert/strict';
 import { packagedChromium, stopTestServer } from './live-mixcut-playwright-runtime.mjs';
 import fs from 'node:fs';
@@ -32,7 +33,7 @@ async function start() {
     cwd: path.join(buildRoot, '.next/standalone'),
     env: {
       ...process.env,
-      LIVE_MIXCUT_DATA_ROOT: root,
+      ...desktopImportEnv(), LIVE_MIXCUT_DATA_ROOT: root,
       CREATIVE_STUDIO_DATA_ROOT: root,
       HOSTNAME: '127.0.0.1',
       PORT: String(port),
@@ -106,6 +107,7 @@ for (const [index, filename] of filenames.entries()) {
 }
 
 const mediaResponses = [];
+let bridge;
 try {
   await start();
   browser = await chromium.launch({
@@ -126,6 +128,8 @@ try {
   });
 
   await page.goto(origin, { waitUntil: 'networkidle' });
+  bridge = await installDesktopImportBridge(page, origin);
+  await page.reload({ waitUntil: 'networkidle' });
   await page.getByTestId('new-live-mixcut-store').selectOption('K店');
   await page.getByTestId('new-live-mixcut-product-code').fill('PREVIEW07');
   await page.getByTestId('new-live-mixcut-editor').fill('大预览验收');
@@ -140,9 +144,9 @@ try {
   const itemNamed = async part => (await view()).items.find(item =>
     item.sources.some(source => source.sourceName.includes(part)));
 
-  await expect(page.getByLabel('选择实拍视频', { exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: '选择视频', exact: true })).toBeEnabled();
   await skipFirstPreviewProxyPrompt(page);
-  await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(files);
+  await bridge.chooseFiles(files);
   await expect.poll(async () => (await view()).items.length, { timeout: 30_000 }).toBe(4);
 
   const currentNotes = await notes();
@@ -546,6 +550,7 @@ try {
   throw error;
 } finally {
   if (browser) await browser.close().catch(() => {});
+  bridge?.cleanup();
   await stop().catch(() => {});
   fs.rmSync(root, { recursive: true, force: true });
 }

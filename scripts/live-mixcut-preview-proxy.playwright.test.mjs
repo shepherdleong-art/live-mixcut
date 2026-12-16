@@ -10,6 +10,7 @@ import net from 'node:net';
 import { spawn, spawnSync } from 'node:child_process';
 import { chromium, expect } from '@playwright/test';
 import ffmpeg from 'ffmpeg-static';
+import { desktopImportEnv, installDesktopImportBridge } from './live-mixcut-desktop-bridge.playwright.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'live-mixcut-preview-proxy-ui-'));
 const mediaRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'live-mixcut-preview-proxy-media-'));
@@ -72,7 +73,7 @@ async function expectMarkedFrame(video, seconds, sourceFrame) {
 try {
   server = spawn(process.execPath, ['server.js'], {
     cwd: path.join(buildRoot, '.next/standalone'),
-    env: { ...process.env, LIVE_MIXCUT_DATA_ROOT: root, CREATIVE_STUDIO_DATA_ROOT: root,
+    env: { ...process.env, ...desktopImportEnv(), LIVE_MIXCUT_DATA_ROOT: root, CREATIVE_STUDIO_DATA_ROOT: root,
       CREATIVE_STUDIO_LIVE_MIXCUT_ENABLE: '1', HOSTNAME: '127.0.0.1', PORT: String(port),
       NEXT_TELEMETRY_DISABLED: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -128,7 +129,9 @@ try {
   };
   await page.route(settingsUrl, holdFirstDialogRead);
   await page.goto(taskUrl, { waitUntil: 'networkidle' });
-  await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles([largePath, smallPath, portraitPath]);
+  const bridge = await installDesktopImportBridge(page, origin);
+  await page.reload({ waitUntil: 'networkidle' });
+  await bridge.chooseFiles([largePath, smallPath, portraitPath]);
   await expect.poll(async () => (await api(`${base}/material-view?${q}`, undefined, 'GET')).items.length,
     { timeout: 40_000 }).toBe(3);
 
@@ -151,7 +154,7 @@ try {
   await expect(proxyDialog).toHaveCount(0);
 
   // 追加导入不重复弹窗，且按本批次「跳过」处理。
-  await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(largePath);
+  await bridge.chooseFiles([largePath]);
   await expect(proxyDialog).toHaveCount(0);
 
   // 从素材页重新打开代理窗口，开启批量准备。
@@ -206,7 +209,7 @@ try {
   const readyItems = state.items.filter(item => item.status === 'ready');
   const largeAsset = readyItems.find(item => item.assetName === path.basename(largePath));
   assert(largeAsset, 'HEVC 素材应生成代理');
-  // 浏览器上传的素材托管在 dataRoot 下，代理必须写在该托管副本旁的 proxy 子目录。
+  // 桌面原路径登记的代理必须写在原片旁的 proxy 子目录，且只保留一份。
   for (const item of readyItems) {
     const proxies = [];
     const walk = directory => {
@@ -216,10 +219,10 @@ try {
         else if (entry.name === item.proxyFileName) proxies.push(absolute);
       }
     };
-    walk(root);
+    walk(mediaRoot);
     assert.equal(proxies.length, 1, `每条原片只保留一份代理：${item.proxyFileName}`);
     assert.equal(path.basename(path.dirname(proxies[0])), 'proxy', '代理必须写在 proxy 子目录');
-    assert.ok(proxies[0].startsWith(path.join(root, 'storage')), '浏览器上传的代理必须放在托管副本旁');
+    assert.equal(fs.existsSync(path.join(root, 'storage', 'live-mixcut', 'media', projectId)), false, '原路径登记不复制托管副本');
   }
   await page.screenshot({ path: path.join(evidence, '02-proxies-ready.png'), fullPage: true });
   await proxyDialog.getByRole('button', { name: '关闭预览代理窗口' }).click();
@@ -287,24 +290,15 @@ try {
   assert.deepEqual(frameRequests, [], '拖动期间不能再发起逐点取帧');
 
   // 原片离线但代理仍可读：仍能播放、定点和保存。
-  // 先关闭编辑器，只移走这条素材的托管副本（模拟原片离线），再从素材浏览器重新进入。
+  // 先关闭编辑器，只移走这条原片（模拟原片离线），再从素材浏览器重新进入。
   await details.getByRole('button', { name: '关闭片段说明', exact: true }).click();
-  const managedPath = path.join(root, 'storage', 'live-mixcut', 'media', projectId);
-  const managedFiles = fs.readdirSync(managedPath).filter(name => name.endsWith('.mp4'));
-  assert(managedFiles.length >= 1, '托管副本必须存在');
-  // 托管副本按内容指纹命名；逐条试到对应的原片变离线为止。
-  let managedAbsolute = '';
-  for (const name of managedFiles) {
-    const candidate = path.join(managedPath, name);
-    fs.renameSync(candidate, `${candidate}.moved`);
+  const originalAbsolute = path.join(mediaRoot, largeAsset.assetName);
+  assert.equal(fs.existsSync(originalAbsolute), true, '原片必须位于原路径');
+  fs.renameSync(originalAbsolute, `${originalAbsolute}.moved`);
+  await expect.poll(async () => {
     const probe = await api(`${base}/preview-proxies?${q}`, undefined, 'GET');
-    if (probe.items.find(item => item.assetId === largeAsset.assetId)?.originalOnline === false) {
-      managedAbsolute = candidate;
-      break;
-    }
-    fs.renameSync(`${candidate}.moved`, candidate);
-  }
-  assert(managedAbsolute, '必须找到这条素材的托管副本');
+    return probe.items.find(item => item.assetId === largeAsset.assetId)?.originalOnline;
+  }, { timeout: 20_000 }).toBe(false);
   // 刷新页面（模拟重新打开工作台），确认原片离线时代理仍能播放和保存。
   await page.reload({ waitUntil: 'networkidle' });
   await page.getByRole('button', { name: /^查看素材 M71_/ }).click();
@@ -328,7 +322,7 @@ try {
   const savedRange = await api(`${base}/ranges?${q}`, undefined, 'GET');
   const saved = savedRange.items.find(item => item.assetId === largeAsset.assetId)?.saved;
   assert(saved && saved.ranges[0].outUs > saved.ranges[0].inUs, '原片离线时保存的范围必须落库');
-  fs.renameSync(`${managedAbsolute}.moved`, managedAbsolute);
+  fs.renameSync(`${originalAbsolute}.moved`, originalAbsolute);
 
   assert.deepEqual(pageErrors, []);
   fs.writeFileSync(path.join(evidence, 'result.json'), JSON.stringify({
@@ -338,6 +332,7 @@ try {
     screenshots: fs.readdirSync(evidence).filter(name => name.endsWith('.png')).sort(),
   }, null, 2));
   console.log('preview proxy browser: first-run prompt, skip/enable, per-item status, VFR frame alignment, filmstrip reuse, offline proxy save passed');
+  bridge.cleanup();
 } catch (error) {
   if (page) {
     fs.writeFileSync(path.join(evidence, 'failure.txt'), `${error?.stack ?? error}\n\n--- server ---\n${logs}`);

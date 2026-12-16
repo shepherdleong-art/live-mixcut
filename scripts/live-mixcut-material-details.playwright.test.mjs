@@ -1,6 +1,7 @@
 // 生产构建 + 临时数据根 + 真实 SQLite/媒体；交互只走公开页面和 API。
 // 版本化边界事实只写入隔离库作为持久化回读夹具；失败和跨窗口竞争仍在公开 PATCH 边界注入。
 import { skipFirstPreviewProxyPrompt, closeSavedMaterialDetails } from './live-mixcut-material-dialogs.playwright.mjs';
+import { desktopImportEnv, installDesktopImportBridge } from './live-mixcut-desktop-bridge.playwright.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -30,6 +31,7 @@ let browser;
 let page;
 let logs = '';
 let materialNotesPosts = 0;
+let bridge;
 const fixtureModel = http.createServer(async (request, response) => {
   try {
     const chunks = [];
@@ -51,8 +53,7 @@ async function start() {
   server = spawn(process.execPath, ['server.js'], {
     cwd: path.join(buildRoot, '.next/standalone'),
     env: {
-      ...process.env,
-      LIVE_MIXCUT_DATA_ROOT: root,
+      ...process.env, ...desktopImportEnv(), LIVE_MIXCUT_DATA_ROOT: root,
       CREATIVE_STUDIO_DATA_ROOT: root,
       HOSTNAME: '127.0.0.1',
       PORT: String(port),
@@ -216,6 +217,8 @@ try {
     }
   });
   await page.goto(origin, { waitUntil: 'networkidle' });
+  bridge = await installDesktopImportBridge(page, origin);
+  await page.reload({ waitUntil: 'networkidle' });
   await page.getByTestId('new-live-mixcut-store').selectOption('K店');
   await page.getByTestId('new-live-mixcut-product-code').fill('DETAILS09');
   await page.getByTestId('new-live-mixcut-editor').fill('片段说明验收');
@@ -230,9 +233,9 @@ try {
   const item = async () => (await view()).items.find(candidate =>
     candidate.sources.some(source => source.sourceName === filename));
 
-  await expect(page.getByLabel('选择实拍视频', { exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: '选择视频', exact: true })).toBeEnabled();
   await skipFirstPreviewProxyPrompt(page);
-  await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(videoPath);
+  await bridge.chooseFiles([videoPath]);
   await expect.poll(async () => (await view()).items.length, { timeout: 20_000 }).toBe(1);
   const current = await item();
   assert(current);
@@ -543,6 +546,7 @@ try {
   throw error;
 } finally {
   if (browser) await browser.close().catch(() => {});
+  bridge?.cleanup();
   await stop().catch(() => {});
   if (fixtureModel.listening) await new Promise(resolve => fixtureModel.close(resolve));
   fs.rmSync(root, { recursive: true, force: true });

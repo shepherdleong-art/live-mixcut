@@ -157,7 +157,7 @@ export default function PreviewProxyDialog({
           <h2 id="preview-proxy-title" className="text-base font-semibold text-ink">预览代理</h2>
           <p className="mt-1 text-xs leading-5 text-ink-secondary">
             开启后，工作台在后台为需要的素材准备 720p H.264 预览代理。
-            原路径登记的素材，代理保存在原片文件夹的 <code>proxy</code> 子目录。网页上传或托管复制的素材，代理保存在工作台数据目录中托管副本旁的 <code>proxy</code> 子目录。
+            原路径登记的素材，代理保存在原片文件夹的 <code>proxy</code> 子目录；历史托管副本的代理保存在工作台数据目录中该副本旁的 <code>proxy</code> 子目录。
             关闭窗口后队列继续运行，正式生成仍读取原片。
           </p>
         </div>
