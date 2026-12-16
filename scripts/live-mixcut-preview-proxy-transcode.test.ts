@@ -611,6 +611,7 @@ test('04 camera tries hardware decode first then uploads CPU frames and scales b
   const request = { ...await batchRequest(t), media: camera };
   const routes: string[] = [];
   const run = createPreviewProxyTranscodeRunner({
+    enableCameraUpload: true,
     resolvePath: () => 'ffmpeg',
     async run(args, options) {
       if (args.includes('lavfi')) return;
@@ -635,6 +636,7 @@ test('incompatible upload cools only the measured format and preserves hardware 
   let control = false;
   let clock = 0;
   const run = createPreviewProxyTranscodeRunner({
+    enableCameraUpload: true,
     resolvePath: () => 'ffmpeg', now: () => clock, log() {},
     async run(args, options) {
       if (args.includes('lavfi')) return;
@@ -674,4 +676,24 @@ test('probe filter failure keeps software scaling with NVENC available', async t
   assert.equal(result.encoder, 'h264_nvenc');
   assert.equal(result.actualScale, 'CPU');
   assert.match(result.fallbackReasons.join(' '), /scale_cuda/);
+});
+test('06 camera defaults to B after hardware decode fails and reuses that decision', async t => {
+  withCpuOverride(t);
+  const request = { ...await batchRequest(t), media: camera };
+  const routes: string[] = [];
+  const run = createPreviewProxyTranscodeRunner({
+    resolvePath: () => 'ffmpeg', log() {},
+    async run(args) {
+      if (args.includes('lavfi')) return;
+      if (args.includes('-hwaccel')) {
+        routes.push('decode');
+        throw new Error('Hardware does not support this format');
+      }
+      assert.ok(args.includes('h264_nvenc'));
+      routes.push(args.some(value => value.includes('hwupload_cuda')) ? 'C' : 'B');
+    },
+  });
+  await run(request, { timeoutMs: 20000 });
+  await run(request, { timeoutMs: 20000 });
+  assert.deepEqual(routes, ['decode', 'B', 'B']);
 });

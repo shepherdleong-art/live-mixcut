@@ -74,7 +74,6 @@ export default function BatchReviewPreviewDock({
   const playheadSec = useSyncExternalStore(playhead.subscribe, playhead.read, playhead.read);
   const { proxyPlayback } = useProxyPlaybackPreference();
   const materialVideoRef = useRef<HTMLVideoElement | null>(null);
-  const awaitingProxyResumeRef = useRef(false);
   // 主时间轴使用正文秒，复用播放器使用含封面的成片秒；只在这个边界换算。
   // 封面播放期间正文播放头停在 0，负值只用来保存封面内的播放位置。
   const handlePreviewSeek = useCallback((sec: number) => playhead.seek(sec - INTRO_SEC), [playhead]);
@@ -86,19 +85,22 @@ export default function BatchReviewPreviewDock({
   const [previewProxies, setPreviewProxies] = useState<
     NonNullable<NonNullable<UnifiedFilmState['arrangement']>['previewProxies']> | null
   >(null);
-  const notePlaybackBlocked = useCallback(() => { awaitingProxyResumeRef.current = true; }, []);
 
-  // Build assetsById map for BatchTimelinePreview
+  // Formula URLs identify edited media. Keep the frozen LUT and refresh the URL when the proxy becomes ready.
+  const formulaAssets = previewFilm?.arrangement?.formulaPreview?.assetsById;
   const previewAssetsMap = useMemo(() => {
-    const map: Record<string, { previewUrl: string; originalUrl?: string; lutId?: string | null; lutUrl?: string }> = {};
+    const map: Record<string, { previewUrl: string; originalUrl?: string; waitingForProxy?: boolean; proxyReady?: boolean; lutId?: string | null; lutUrl?: string }> = { ...formulaAssets };
     for (const asset of poolAssets) {
       const proxyStatus = previewProxies?.items.find(item => item.assetId === asset.assetId)?.status;
+      const formula = formulaAssets?.[asset.assetId];
       map[asset.assetId] = {
-        previewUrl: `${asset.previewUrl
+        previewUrl: `${formula?.previewUrl ?? (asset.previewUrl
           ? asset.previewUrl
-          : `/api/live-mixcut/assets/${encodeURIComponent(asset.assetId)}/preview?projectId=${encodeURIComponent(projectId)}`}${
+          : `/api/live-mixcut/assets/${encodeURIComponent(asset.assetId)}/preview?projectId=${encodeURIComponent(projectId)}`)}${
           proxyStatus === 'ready' ? '&proxyReady=1' : ''}`,
-        originalUrl: `/api/live-mixcut/assets/${encodeURIComponent(asset.assetId)}/preview?projectId=${encodeURIComponent(projectId)}&original=1`,
+        originalUrl: formula?.originalUrl ?? `/api/live-mixcut/assets/${encodeURIComponent(asset.assetId)}/preview?projectId=${encodeURIComponent(projectId)}&original=1`,
+        proxyReady: proxyStatus === 'ready' || proxyStatus === 'direct',
+        waitingForProxy: proxyStatus === 'pending' || proxyStatus === 'generating',
         lutId: asset.lutId ?? null,
         lutUrl: asset.lutId
           ? `/api/live-mixcut/luts/${encodeURIComponent(asset.lutId)}/file`
@@ -106,7 +108,7 @@ export default function BatchReviewPreviewDock({
       };
     }
     return map;
-  }, [poolAssets, previewProxies, projectId]);
+  }, [poolAssets, previewProxies, projectId, formulaAssets]);
 
   const arrangement = previewFilm?.arrangement;
   const checking = !previewFilm?.approvable && previewFilm?.status === 'processing'
@@ -121,10 +123,6 @@ export default function BatchReviewPreviewDock({
   const clips = useMemo<BatchTimelinePreviewClip[]>(() => (arrangement?.clips ?? []).map(clip => ({
     ...clip, playbackRate: clip.playbackRate ?? 1,
   })), [arrangement?.clips]);
-  const formulaAssets = arrangement?.formulaPreview?.assetsById;
-  const playbackAssets = useMemo(() => formulaAssets
-    ? { ...previewAssetsMap, ...formulaAssets } : previewAssetsMap, [previewAssetsMap, formulaAssets]);
-
   const coverUrl = (() => {
     if (!previewFilm?.coverAttemptId) return null;
     const params = new URLSearchParams({
@@ -204,13 +202,6 @@ export default function BatchReviewPreviewDock({
     }, 1_000);
     return () => window.clearInterval(timer);
   }, [onRefreshPreview, previewFilm?.planId, prioritizeUrl, proxyWaiting]);
-  useEffect(() => {
-    if (!awaitingProxyResumeRef.current || (activeProxy?.status !== 'ready' && activeProxy?.status !== 'direct')) return;
-    awaitingProxyResumeRef.current = false;
-    const timer = window.setTimeout(() => timelinePlaybackRef.current?.togglePlayback(), 250);
-    return () => window.clearTimeout(timer);
-  }, [activeProxy?.status, timelinePlaybackRef]);
-
   async function retryActiveProxy() {
     if (!activePreviewAssetId || !activeProxy || activeProxy.status !== 'failed') return;
     await fetch(`/api/live-mixcut/batches/${encodeURIComponent(batchId)}/formula/preview-proxies?projectId=${encodeURIComponent(projectId)}`, {
@@ -430,7 +421,7 @@ export default function BatchReviewPreviewDock({
               preserveGaps={arrangement.preserveGaps}
               audio={arrangement.audio}
               audioTimeline={arrangement.formulaPreview?.audioTimeline}
-              assetsById={playbackAssets}
+              assetsById={previewAssetsMap}
               coverUrl={coverUrl}
               coverDraft={{
                 asset: coverAsset,
@@ -446,7 +437,6 @@ export default function BatchReviewPreviewDock({
               outputPreset={outputPreset}
               playheadSec={playheadSec + INTRO_SEC}
               onSeek={handlePreviewSeek}
-              onPlaybackBlocked={notePlaybackBlocked}
               active={!previewAsset}
               compact={true}
             />
