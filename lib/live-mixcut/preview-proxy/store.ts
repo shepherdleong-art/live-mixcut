@@ -709,3 +709,23 @@ export function assertPreviewProxyBatchEditable(
     throw new BatchDomainError('not_found', '批次不存在');
   }
 }
+
+/** 只接受与核验来源、当前规格、登记文件身份一致的成品。 */
+export async function validateAnalysisProxy(row: PreviewProxyRow, source: BatchAssetSourceView,
+  fingerprint: string, original: VideoMediaProbe, signal: AbortSignal): Promise<void> {
+  const invalid = () => new BatchDomainError('invalid_input', '代理已失效或与原片不匹配，请重新准备该条代理后重试');
+  if (row.contentFingerprint !== fingerprint || row.profileVersion !== PREVIEW_PROXY_PROFILE
+    || row.sourceId !== source.id || row.sourceKind !== source.sourceKind
+    || row.sourceDirectory !== sourceDirectoryOf(source)
+    || path.basename(row.proxyPath) !== row.proxyFileName
+    || path.dirname(row.proxyPath) !== proxyDirectoryFor(row.sourceDirectory)
+    || !isPreviewProxyArtifact(row.proxyFileName) || row.proxyFileName.toLowerCase().endsWith('.part.mp4')
+    || !isProxyReadable(row)) throw invalid();
+  const registered = JSON.parse(row.mediaJson);
+  const media = await probeVideoMedia(row.proxyPath, { signal }).catch(() => null);
+  signal.throwIfAborted();
+  if (!media || media.errorMessage || !isDirectlyPlayable(media, row.proxyPath)
+    || media.width !== registered.width || media.height !== registered.height
+    || media.durationUs !== registered.durationUs || registered.sourceDurationUs !== original.durationUs
+    || (original.hasAudio && !media.hasAudio) || !isProxyReadable(row)) throw invalid();
+}

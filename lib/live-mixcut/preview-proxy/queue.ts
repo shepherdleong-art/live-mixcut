@@ -113,6 +113,21 @@ export function enqueuePreviewProxy(
   else state.pending.push(queued);
 }
 
+// 分析只加入现有队列，不改批次开关，也不自动重试失败项。
+export function ensurePreviewProxyForAnalysis(
+  db: Database.Database, projectId: string, batchId: string, assetId: string,
+  source: ReturnType<typeof listAssetSources>[number], contentFingerprint: string,
+): boolean {
+  if (getBatchPreviewMode(db, projectId, batchId)?.mode !== 'enabled') return false;
+  if (isPreviewProxyGenerating(db, projectId, assetId)
+    || stateFor(db).pending.some(item => sameItem(item, { projectId, assetId }))) return true;
+  upsertPreviewProxyRow(db, { projectId, assetId, contentFingerprint, source,
+    fingerprint: assetFingerprintDigest(contentFingerprint) });
+  enqueuePreviewProxy(db, projectId, assetId, { batchId });
+  kickPreviewProxyQueue(db);
+  return true;
+}
+
 /** 调整已排队的条目，不改变哪一批请求了它。 */
 export function prioritizePreviewProxy(db: Database.Database, projectId: string, assetId: string): boolean {
   const pending = stateFor(db).pending;
