@@ -2,7 +2,7 @@
 // 调入出点、「应用到本句」，保存后自动聚焦下一处；补齐最后一处后自动续做一次，
 // 刷新后从数据库读回两段人工取段。第一处缺口先用「导入素材」：坏媒体失败保留草稿，
 // 成功导入的新原片只加入本句，不新建批次绑定、不改冻结输入。
-// 只替换上游模型服务，SQLite、调度、媒体和前端都是真实产物。
+// 替换上游模型服务和 Electron 选择器，SQLite、调度、媒体和前端都是真实产物。
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,8 +10,29 @@ import { chromium, expect } from '@playwright/test';
 import Database from 'better-sqlite3';
 import { createProductionFixture, mediaCommand, poll } from './live-mixcut-production-fixture.mjs';
 import { packagedChromium } from './live-mixcut-playwright-runtime.mjs';
+import { normalizeLinkedImportContext, parseLinkedImportResponse, runLinkedImportBatch } from '../desktop/import-contract.ts';
 
+const secret = crypto.randomUUID();
+fs.mkdirSync('.cache', { recursive: true });
 const fixture = await createProductionFixture({ launcher: 'runtime-entry',
+  root: fs.mkdtempSync(path.resolve('.cache', 'review-')),
+  beforeConfirmScripts({ project, draft }) {
+    const dbPath = path.join(fixture.root, 'data', 'workbench.db');
+    const check = new Database(dbPath, { fileMustExist: true });
+    try {
+      assert.equal(fs.realpathSync(check.pragma('database_list')[0].file), fs.realpathSync(dbPath));
+      assert.ok(check.prepare('SELECT 1 FROM live_mixcut_productions WHERE id=?').get(project.batchId));
+      // 文件名不再决定是否逐句配镜。只给隔离夹具的脚本补上配镜标记。
+      const session = check.prepare("SELECT id, previewJson FROM live_mixcut_formula_import_sessions WHERE id=? AND state='draft'").get(draft.id);
+      const previewData = JSON.parse(session.previewJson);
+      for (const row of [...previewData.rows, ...(previewData.scriptInputs ?? [])]) {
+        row.origin = 'manuscript';
+        row.requiresLineMatching = true;
+      }
+      check.prepare('UPDATE live_mixcut_formula_import_sessions SET previewJson=? WHERE id=?').run(JSON.stringify(previewData), session.id);
+    } finally { check.close(); }
+  },
+  env: { CREATIVE_STUDIO_DESKTOP: '1', CREATIVE_STUDIO_DESKTOP_SECRET: secret },
   evidence: process.env.LIVE_MIXCUT_RECOVERY_EVIDENCE || 'outputs/verification/08-manual-shot-recovery' });
 let browser, page;
 const report = { checks: [], root: fixture.root };
@@ -28,11 +49,16 @@ try {
     args: ['--autoplay-policy=no-user-gesture-required'] });
   page = await browser.newPage({ viewport: { width: 1600, height: 1100 } });
   const errors = [];
+  const uploads = [];
+  page.on('request', req => {
+    if (req.method() === 'POST' && /\/(assets\/import|import-media|desktop\/import-linked)\b/.test(req.url())) uploads.push(req.url());
+  });
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(c.taskUrl, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: '脚本与口播', exact: true }).click();
   await page.getByTestId('script-tab-settings').click();
   await expect(page.getByTestId('settings-readiness')).toBeVisible({ timeout: 30_000 });
+  await page.locator('select').filter({ hasText: '请选择平台' }).selectOption({ label: '抖音' });
   await page.getByRole('button', { name: '生成', exact: true }).click();
   await expect(page.getByTestId('generation-progress')).toBeVisible({ timeout: 30_000 });
 
@@ -56,6 +82,11 @@ try {
   await page.getByTestId(`handle-item-${planId}`).click();
   await expect(page.getByTestId('batch-unified-review-screen')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('shot-gap-summary')).toBeVisible({ timeout: 30_000 });
+  const pool = page.getByRole('region', { name: '素材池' });
+  await expect(pool).toBeVisible();
+  const add = pool.getByRole('button', { name: '添加素材', exact: true });
+  await expect(add).toHaveCount(0);
+  await expect(pool.locator('input[type=file]')).toHaveCount(0);
   const dragged = page.locator('article[draggable="true"]').filter({ hasText: 'G1' }).first();
   await expect(page.getByRole('dialog', { name: '处理制作问题' })).toHaveCount(0);
   const getView = () => fixture.request(`${c.base}/outputs/${planId}/arrangement${c.q}`);
@@ -93,47 +124,102 @@ try {
   const materialIndex = options.findIndex(text => text.includes('G1'));
   assert.ok(materialIndex >= 0, `素材库要列出可用原片：${options.join(' | ')}`);
 
-  // 导入素材（工单 09）：坏媒体只提示可照做的原因，草稿、缺口位置和素材选择都不变。
-  const badMedia = path.join(fixture.root, '坏媒体.mp4');
-  fs.writeFileSync(badMedia, 'this is not a video container');
-  await page.getByTestId('shot-gap-import-input').setInputFiles(badMedia);
-  await expect(page.getByTestId('shot-gap-import-error')).toContainText('无法读取', { timeout: 60_000 });
-  await expect(page.getByTestId('shot-gap-fill-dock')).toContainText('第 1 句');
-  assert.deepEqual(await page.getByTestId('shot-gap-asset').locator('option').allTextContents(), options,
-    '导入失败不改变素材库选项');
-  const stillTwoGaps = await fixture.request(`${c.base}/outputs/${planId}/arrangement${c.q}`);
-  assert.equal(stillTwoGaps.shotGapCount, 2, '导入失败不改变缺口位置');
-  report.checks.push('导入坏媒体失败只提示原因，草稿、缺口与素材选择保持原样');
-
-  // 成功导入一份新原片：进入项目素材池，可预览、可调入出点。
-  const importedFile = path.join(fixture.root, 'X9_导入_靠包.mp4');
-  await mediaCommand(['-f', 'lavfi', '-i', 'testsrc2=s=360x480:r=25:d=4', '-c:v', 'libx264',
-    '-pix_fmt', 'yuv420p', importedFile]);
-  await page.getByTestId('shot-gap-import-input').setInputFiles(importedFile);
-  await expect(page.getByTestId('shot-gap-import-notice')).toContainText('已导入', { timeout: 120_000 });
-  const importedOptions = await page.getByTestId('shot-gap-asset').locator('option').allTextContents();
-  const importedIndex = importedOptions.findIndex(text => text.includes('X9_导入_靠包'));
-  assert.ok(importedIndex >= 0, `新原片要出现在素材库：${importedOptions.join(' | ')}`);
-  assert.equal(importedOptions.length, options.length + 1, '只新增这一份导入的原片');
+  // 网页版不渲染本机上传控件；桥接不可用时也不出现导入按钮。
+  await expect(page.getByTestId('shot-gap-fill-dock').locator('input[type=file]')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '导入素材', exact: true })).toHaveCount(0);
   const selectedAsset = page.getByTestId('shot-gap-asset');
-  const importedId = await selectedAsset.locator('option').nth(importedIndex).getAttribute('value');
-  await expect(selectedAsset).toHaveValue(importedId);
-  await selectedAsset.selectOption({ index: materialIndex });
-  await page.evaluate(assetId => {
-    window.desktopBridge = { chooseMediaFiles: async context => {
-      window.gapImportContext = context;
-      return { assetIds: [assetId], failed: [] };
-    } };
-  }, importedId);
-  await page.getByTestId('shot-gap-import').click();
-  await expect(page.getByTestId('shot-gap-import-notice')).toContainText('已登记');
-  assert.deepEqual(await page.evaluate(() => window.gapImportContext), { batchId: c.project.batchId, planId });
-  await expect(selectedAsset).toHaveValue(importedId);
-  await page.evaluate(() => { delete window.desktopBridge; });
-  report.checks.push('缺口面板「导入素材」成功后新原片进入素材库可选');
+  const contexts = [];
+  let files = [];
+  await page.exposeFunction('chooseTestFiles', async context => {
+    contexts.push(context);
+    const ids = new Set();
+    const result = await runLinkedImportBatch({
+      requestId: crypto.randomUUID(), filePaths: files,
+      post: async (sourcePath, _, signal) => {
+        const { batchId, planId } = normalizeLinkedImportContext(context);
+        const response = await fetch(fixture.origin + '/api/live-mixcut/batches/' + batchId + '/outputs/' + planId + '/import-media' + c.q, {
+          method: 'POST', signal, body: JSON.stringify({ sourcePath }),
+          headers: { 'content-type': 'application/json', 'x-creative-studio-desktop-secret': secret },
+        });
+        const receipt = parseLinkedImportResponse(await response.json());
+        receipt.assetIds.forEach(id => ids.add(id));
+        return receipt;
+      },
+    });
+    return { ...result, assetIds: [...ids] };
+  });
+  await page.evaluate(() => { window.desktopBridge = { chooseMediaFiles: window.chooseTestFiles }; });
+  await page.getByRole('button', { name: /返回成片/ }).click();
+  await add.click();
+  await expect(add).toBeEnabled();
+  assert.deepEqual(contexts, [{ batchId: c.project.batchId, planId }]);
+  assert.deepEqual((await getView()).clips, undone.clips);
 
+  const snapshot = () => {
+    const db = new Database(path.join(fixture.root, 'data', 'workbench.db'), { readonly: true, fileMustExist: true });
+    try {
+      return [
+        db.prepare('SELECT inputJson FROM live_mixcut_formula_generation_requests ORDER BY id').all(),
+        db.prepare('SELECT * FROM live_mixcut_formula_asset_bindings ORDER BY id').all(),
+        db.prepare('SELECT id,revision FROM live_mixcut_formula_collections ORDER BY id').all(),
+        db.prepare("SELECT id FROM live_mixcut_asset_sources WHERE sourceKind='managed' ORDER BY id").all(),
+        fs.readdirSync(path.join(fixture.root, 'storage/live-mixcut/media'), { recursive: true })
+          .filter(name => name.split(path.sep)[0] !== 'thumbnails').sort(),
+      ];
+    } finally { db.close(); }
+  };
+  const frozen = snapshot();
+  assert.ok(frozen[0].length && frozen[1].length && frozen[2].length);
+  const bad = path.join(fixture.root, '坏媒体.mp4');
+  const video = path.join(fixture.root, 'X9_导入_靠包.mp4');
+  const extra = path.join(fixture.root, 'R9_素材池.mp4');
+  fs.writeFileSync(bad, 'invalid container');
+  for (const [file, seconds] of [[extra, 5], [video, 4]]) {
+    mediaCommand(['-f', 'lavfi', '-i', 'testsrc2=s=360x480:r=25:d=' + seconds, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', file]);
+  }
+  const originals = () => [extra, video, bad].map(file => [fs.statSync(file).mtimeMs, fs.readFileSync(file)]);
+  const before = originals();
+  files = [extra, bad];
+  await add.click();
+  await expect(page.getByTestId('review-pool-import-error')).toContainText('坏媒体.mp4');
+  await expect(pool.getByLabel('选择素材 R9_素材池.mp4')).toHaveCount(1);
+  assert.equal((await getView()).editRevision, undone.editRevision);
+  await page.getByTestId(`shot-gap-fill-${planId}`).first().click();
+  await selectedAsset.selectOption(original.assetId);
   const trimSlider = page.getByRole('slider', { name: '移动截取选框' });
   await expect(trimSlider).toBeVisible({ timeout: 10_000 });
+  await trimSlider.press('ArrowRight');
+  const cut = await trimSlider.getAttribute('aria-valuenow');
+  const choose = page.getByTestId('shot-gap-import');
+  for (files of [[], [bad]]) {
+    await choose.click();
+    await expect(choose).toBeEnabled();
+    await expect(selectedAsset).toHaveValue(original.assetId);
+    await expect(trimSlider).toHaveAttribute('aria-valuenow', cut);
+    await expect(page.getByTestId('shot-gap-fill-dock')).toContainText('第 1 句');
+    assert.deepEqual((await getView()).shotGaps, undone.shotGaps);
+  }
+  await expect(page.getByTestId('shot-gap-import-error')).toContainText('无法读取');
+  files = [bad, video];
+  await choose.click();
+  await expect(page.getByTestId('shot-gap-import-notice')).toContainText('已登记');
+  await expect(page.getByTestId('shot-gap-import-error')).toContainText('坏媒体.mp4');
+  await expect(page.getByTestId('shot-gap-import-error')).not.toContainText(fixture.root);
+  const materialValue = await selectedAsset.inputValue();
+  assert.equal((await getView()).poolAssets.find(item => item.assetId === materialValue)?.displayName, path.basename(video));
+  files = [video];
+  await choose.click();
+  await expect(choose).toBeEnabled();
+  await expect(selectedAsset).toHaveValue(materialValue);
+  await expect(selectedAsset.locator('option')).toHaveCount(options.length + 2);
+  assert.deepEqual(contexts, Array(6).fill({ batchId: c.project.batchId, planId }));
+  const registered = await getView();
+  assert.deepEqual(registered.clips, undone.clips);
+  assert.deepEqual(registered.shotGaps, undone.shotGaps);
+  assert.equal(registered.editRevision, undone.editRevision);
+  snapshot().forEach((value, i) => assert.deepEqual(value, frozen[i]));
+  assert.deepEqual(originals(), before);
+  report.checks.push('两处同一成片登记，取消和坏片保留取段，部分成功、重复选择不改冻结输入与编排');
   await trimSlider.focus();
   for (let step = 0; step < 5; step += 1) await trimSlider.press('ArrowRight');
   await page.getByRole('button', { name: '应用到本句', exact: true }).click();
@@ -146,10 +232,10 @@ try {
   assert.equal(afterFirst.shotGaps[0].lineIndex, 1, '保存后剩下一处缺口（第 2 句）');
   const firstManual = afterFirst.clips.find(clip => clip.formulaSourceId && clip.timelineStartUs === state.arrangement.shotGaps[0].timelineStartUs);
   assert.ok(firstManual, '第一处补镜写入成片片段');
-  const importedAsset = afterFirst.poolAssets.find(asset => asset.displayName.includes('X9_导入_靠包'));
-  assert.ok(importedAsset, '导入的原片留在素材池里');
-  assert.equal(firstManual.assetId, importedAsset.assetId, '只有显式选中的导入原片加入本句');
-  assert.ok(firstManual.sourceStartUs > 0, `调入出点后不能从原片开头取用：${firstManual.sourceStartUs}`);
+  const importedAsset = afterFirst.poolAssets.find(asset => asset.assetId === firstManual.assetId);
+  assert.ok(importedAsset, '补入的原片留在素材池里');
+  assert.equal(firstManual.assetId, materialValue, '只有显式选中的导入原片加入本句');
+  assert.ok(firstManual.sourceStartUs > 0);
   assert.equal(firstManual.timelineEndUs - firstManual.timelineStartUs,
     state.arrangement.shotGaps[0].timelineEndUs - state.arrangement.shotGaps[0].timelineStartUs, '等长放进缺口');
   await expect(page.getByTestId('shot-gap-fill-dock')).toContainText('第 2 句', { timeout: 30_000 });
@@ -157,10 +243,19 @@ try {
 
   // 前一镜已有人工取段。在补镜面板里起播，确认实际画面推进并跨回第二句占位。
   const preview = page.getByRole('region', { name: '成片实时预览' });
+  // 在播放前监听解码帧，避免跨入下一句后才轮询到已暂停的视频。
+  await preview.locator('video').evaluateAll(videos => {
+    for (const video of videos) {
+      const record = (_, frame) => {
+        if (!video.paused && frame.mediaTime > 0) video.dataset.playedFrame = String(frame.mediaTime);
+        else video.requestVideoFrameCallback(record);
+      };
+      video.requestVideoFrameCallback(record);
+    }
+  });
   await page.getByTestId('shot-gap-play-previous').click();
   await expect(preview.locator('[data-toggle-play]')).toHaveText('Ⅱ');
-  await expect.poll(() => preview.locator('video').evaluateAll(videos =>
-    videos.some(video => !video.paused && video.currentTime > 0))).toBe(true);
+  await expect(preview.locator('video[data-played-frame]').first()).toBeAttached({ timeout: 15_000 });
   await expect(preview.getByTestId('preview-shot-gap')).toHaveAttribute('data-gap-line-index', '1');
   await expect(page.getByTestId('shot-gap-fill-dock')).toContainText('第 2 句');
 
@@ -195,7 +290,15 @@ try {
   // 双击已保存的人工补镜，向前平移一帧，使入点越过旧核验区间。
   await page.locator('div[class*="clipBlock"]').filter({ hasText: importedAsset.displayName }).first().dblclick();
   const monitor = page.locator('[data-source-monitor]');
-  await monitor.getByRole('slider', { name: '移动截取选框' }).press('ArrowLeft');
+  const monitorTrim = monitor.getByRole('slider', { name: '移动截取选框' });
+  await monitorTrim.press('ArrowLeft');
+  const pendingCut = await monitorTrim.getAttribute('aria-valuenow');
+  files = [extra];
+  await add.click();
+  await expect(page.getByTestId('review-pool-import-notice')).toContainText('素材池已刷新');
+  await expect(monitorTrim).toHaveAttribute('aria-valuenow', pendingCut);
+  assert.equal((await getView()).editRevision, afterSecond.editRevision);
+  report.checks.push('素材池登记后未保存的取段和当前成片保持不变');
   const [trimResponse] = await Promise.all([
     page.waitForResponse(response => response.url().includes(`/outputs/${planId}/clips?`) && response.request().method() === 'POST'),
     monitor.getByRole('button', { name: '完成', exact: true }).click(),
@@ -266,6 +369,8 @@ try {
   assert.equal(last.sourceEndUs, Math.min(g1.usableOutUs, g1.usableInUs + 3_000_000));
   report.checks.push('无缺口成片拖入已分析素材，等长换片与追加从有效入点开始，出点不超过有效范围');
 
+  assert.deepEqual(uploads, []);
+  report.checks.push('网页与桌面审片均无上传请求，原片字节和修改时间不变，未新增托管文件');
   assert.deepEqual(errors, [], `页面不能有未捕获错误：${errors.join(' / ')}`);
   report.planId = planId;
   report.gapLineIndexes = gapLineIndexes;
