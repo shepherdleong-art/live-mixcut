@@ -1,6 +1,7 @@
 // 生产构建 + 临时数据根 + 真实 SQLite/媒体 + 可控画面/原声 HTTP 替身。
 // 票 06：无 VO 原文件名经一轮分析形成统一原声引用；改用途不改口播事实；重启后可回读。
 import { skipFirstPreviewProxyPrompt } from './live-mixcut-material-dialogs.playwright.mjs';
+import { desktopImportEnv, installDesktopImportBridge } from './live-mixcut-desktop-bridge.playwright.mjs';
 import assert from 'node:assert/strict';
 import { packagedChromium, stopTestServer } from './live-mixcut-playwright-runtime.mjs';
 import fs from 'node:fs';
@@ -83,13 +84,13 @@ let server;
 let browser;
 let page;
 let logs = '';
+let bridge;
 
 async function start() {
   server = spawn(process.execPath, ['server.js'], {
     cwd: path.join(buildRoot, '.next/standalone'),
     env: {
-      ...process.env,
-      LIVE_MIXCUT_DATA_ROOT: root,
+      ...process.env, ...desktopImportEnv(), LIVE_MIXCUT_DATA_ROOT: root,
       CREATIVE_STUDIO_DATA_ROOT: root,
       HOSTNAME: '127.0.0.1',
       PORT: String(port),
@@ -156,6 +157,8 @@ try {
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.goto(origin, { waitUntil: 'networkidle' });
+  bridge = await installDesktopImportBridge(page, origin);
+  await page.reload({ waitUntil: 'networkidle' });
   await page.getByTestId('new-live-mixcut-store').selectOption('K店');
   await page.getByTestId('new-live-mixcut-product-code').fill('SPEECH06');
   await page.getByTestId('new-live-mixcut-editor').fill('原始口播验收');
@@ -169,9 +172,9 @@ try {
   const view = () => api(`${base}/material-view?${q}`, undefined, 'GET');
   const notes = () => api(`${base}/material-notes?${q}`, undefined, 'GET');
 
-  await expect(page.getByLabel('选择实拍视频', { exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: '选择视频', exact: true })).toBeEnabled();
   await skipFirstPreviewProxyPrompt(page);
-  await page.getByLabel('选择实拍视频', { exact: true }).setInputFiles(videoPath);
+  await bridge.chooseFiles([videoPath]);
   await expect.poll(async () => (await view()).items.length, { timeout: 20_000 }).toBe(1);
   const initialNote = (await notes()).items[0];
   assert.equal(initialNote.logicalCode, 'M1');
@@ -276,6 +279,7 @@ try {
   throw error;
 } finally {
   if (browser) await browser.close().catch(() => {});
+  bridge?.cleanup();
   await stop().catch(() => {});
   await new Promise(resolve => fixture.close(resolve));
   fs.writeFileSync(path.join(evidence, 'server.log'), logs);

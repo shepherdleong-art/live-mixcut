@@ -1181,9 +1181,9 @@ export default function FormulaMaterialBrowser({
             : `重新定位原片${relocatableIssues.length > 1 ? `（${source.sourceName}）` : ''}`}
         </button>)}
       </div>
-      : <p className={styles.sourceHealthHint}>重新定位原片仅桌面版可用；浏览器端请重新选择原片导入。</p>)}
+      : <p className={styles.sourceHealthHint}>重新定位原片仅桌面版可用；请在桌面端打开工作台定位原片，或恢复素材盘后重新检查。</p>)}
     {relocatableIssues.length === 0 && <p className={styles.sourceHealthHint}>
-      托管副本不可用，请重新导入同一内容；不会把低清预览代理当作正式素材。
+      工作台数据中的历史托管副本不可用；请恢复工作台数据或从备份恢复原文件。不会把低清预览代理当作正式素材。
     </p>}
     {relocateError && <p role="alert" className={styles.sourceHealthError}>{relocateError}</p>}
   </div> : null;
@@ -1395,8 +1395,14 @@ export default function FormulaMaterialBrowser({
             </div>
             : <div className={styles.empty} data-testid="material-empty">
               <Icon name="image" size={32} />
-              <strong>{query ? '当前文件夹没有匹配素材' : '这个文件夹还没有素材'}</strong>
-              <p>可以换个关键词，或到「全部素材」继续查看；未分类不会删除素材。</p>
+              <strong>{query ? '当前文件夹没有匹配素材'
+                : view.items.length === 0 ? '还没有实拍素材' : '这个文件夹还没有素材'}</strong>
+              <p>{query ? '可以换个关键词，或到「全部素材」继续查看；未分类不会删除素材。'
+                : view.items.length === 0
+                  ? desktopBridgeAvailable
+                    ? '在左侧「导入与分析」用「选择视频」或「选择文件夹」登记本机原片，不复制、不改写原片。'
+                    : '网页版不提供上传。需要新增实拍视频时，请在桌面端打开工作台登记原片。'
+                  : '到「全部素材」继续查看，或在右侧为这段素材勾选用途；未分类不会删除素材。'}</p>
               {query && <button type="button" className={styles.emptyButton} onClick={() => setSearch('')}>清除搜索</button>}
             </div>}
         </div>

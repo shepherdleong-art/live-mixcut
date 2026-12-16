@@ -11,7 +11,7 @@ import styles from './formula-material-readiness.module.css';
 const FILTERS = [
   { key: 'pending', count: 'pending', label: '待处理', heading: '待处理素材', empty: '没有待处理素材。', selectAll: '全选待处理' },
   { key: 'ready', count: 'ready', label: '片段就绪', heading: '片段就绪', empty: '暂无就绪素材。', selectAll: '全选就绪' },
-  { key: 'all', count: 'total', label: '全部', heading: '全部素材', empty: '尚未导入素材。', selectAll: '全选全部' },
+  { key: 'all', count: 'total', label: '全部', heading: '全部素材', empty: '还没有实拍素材。', selectAll: '全选全部' },
   { key: 'disabled', count: 'disabled', label: '废片', heading: '废片清单', empty: '还没有标为废片的素材。', selectAll: '全选废片' },
 ] as const;
 
