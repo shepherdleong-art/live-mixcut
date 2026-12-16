@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: open
+Execution: claimed
 Blocked by: 无
 
 # 04 · 验证 10 位 4:2:2 原片的 GPU 处理可行性并对比三组耗时

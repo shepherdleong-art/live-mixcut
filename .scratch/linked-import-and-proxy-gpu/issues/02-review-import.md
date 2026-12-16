@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: open
+Execution: claimed
 Blocked by: 无
 
 # 02 · 素材池与缺镜补镜统一使用已有素材或桌面原路径登记

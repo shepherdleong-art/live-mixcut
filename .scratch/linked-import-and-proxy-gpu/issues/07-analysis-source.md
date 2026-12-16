@@ -1,5 +1,5 @@
 Status: ready-for-agent
-Execution: open
+Execution: claimed
 Blocked by: 无
 
 # 07 · 素材分析按条取得可用代理
