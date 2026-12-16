@@ -26,6 +26,7 @@ const proxyRoutes = await import('../app/api/live-mixcut/batches/[id]/formula/pr
 const detailsRoute = await import('../app/api/live-mixcut/batches/[id]/formula/material-details/route.ts');
 const { runFfmpeg } = await import('../lib/ffmpeg.ts');
 const { closeDb, getDb } = await import('../lib/db.ts');
+assert.equal(getDb().name, path.join(root, 'data', 'workbench.db'));
 const { createBatchProduction } = await import('../lib/live-mixcut/versions.ts');
 const { registerLinkedSource } = await import('../lib/live-mixcut/media-catalog.ts');
 const { registerFormulaAssetBinding } = await import('../lib/live-mixcut/formula/material-bindings.ts');

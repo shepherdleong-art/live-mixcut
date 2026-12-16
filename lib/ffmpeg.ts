@@ -383,6 +383,8 @@ export interface VideoMediaProbe {
   hasAudio?: boolean;
   videoCodec?: string;
   pixelFormat?: string;
+  colorSpace?: string;
+  averageFps?: number;
   audioCodec?: string;
   audioSampleRate?: number;
   /** 第一条音轨的声道数；源文件无音轨时为空。 */
@@ -413,7 +415,7 @@ export function probeVideoMedia(filePath: string, options: { signal?: AbortSigna
   return new Promise((resolve) => {
     try {
       const owned = spawnMediaProcess(resolveFfprobeCandidatePath(),
-        ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,pix_fmt,sample_rate,channels,width,height,r_frame_rate,duration,start_time:stream_tags=rotate:stream_side_data=side_data_type,rotation,displaymatrix:format=duration,format_name', '-of', 'json', filePath], signal);
+        ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,pix_fmt,color_space,avg_frame_rate,sample_rate,channels,width,height,r_frame_rate,duration,start_time:stream_tags=rotate:stream_side_data=side_data_type,rotation,displaymatrix:format=duration,format_name', '-of', 'json', filePath], signal);
       const child = owned.child;
       signal = owned.signal;
       let out = '';
@@ -457,7 +459,7 @@ export function probeVideoMedia(filePath: string, options: { signal?: AbortSigna
         if (signal?.aborted) { finish(aborted()); return; }
         if (code !== 0) { fallbackToFfmpeg(); return; }
         try {
-          const parsed = JSON.parse(out) as { streams?: Array<{ codec_type?: string; codec_name?: string; pix_fmt?: string; sample_rate?: string; channels?: number; width?: number; height?: number; r_frame_rate?: string; duration?: string; start_time?: string; tags?: { rotate?: string }; side_data_list?: Array<{ side_data_type?: string; rotation?: number | string; displaymatrix?: string }> }>; format?: { duration?: string; format_name?: string } };
+          const parsed = JSON.parse(out) as { streams?: Array<{ codec_type?: string; codec_name?: string; pix_fmt?: string; color_space?: string; avg_frame_rate?: string; sample_rate?: string; channels?: number; width?: number; height?: number; r_frame_rate?: string; duration?: string; start_time?: string; tags?: { rotate?: string }; side_data_list?: Array<{ side_data_type?: string; rotation?: number | string; displaymatrix?: string }> }>; format?: { duration?: string; format_name?: string } };
           const stream = parsed.streams?.find(({ codec_type }) => codec_type === 'video')
             ?? parsed.streams?.find(({ width, height }) => Number(width) > 0 && Number(height) > 0);
           const audioStream = parsed.streams?.find(({ codec_type }) => codec_type === 'audio');
@@ -489,6 +491,8 @@ export function probeVideoMedia(filePath: string, options: { signal?: AbortSigna
             hasAudio: Boolean(audioStream),
             audioChannels: audioStream && Number.isSafeInteger(audioStream.channels) ? Number(audioStream.channels) : undefined,
             videoCodec: stream.codec_name || '',
+            colorSpace: stream.color_space,
+            averageFps: parseFrameRateFraction(stream.avg_frame_rate),
             pixelFormat: stream.pix_fmt || '',
             audioCodec: audioStream?.codec_name || '',
             audioSampleRate: Number(audioStream?.sample_rate) || 0,
