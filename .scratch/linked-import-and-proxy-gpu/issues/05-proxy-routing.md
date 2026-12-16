@@ -27,3 +27,11 @@ Blocked by: 04
 - TDD 复现直落 B、上传滤镜缺失中断和组合探测缺滤镜直落 A 后逐项修复。node scripts/live-mixcut-preview-proxy-transcode.test.ts 20/20，覆盖混合、强制 CPU、无设备、会话、超时、取消、共享预算、来源变化、I/O 及清理。
 - 两个 DATA_ROOT 在加载前均指向工作树内临时目录，队列和性能测试核对 getDb().name 为临时 data/workbench.db。node scripts/live-mixcut-preview-proxy.test.ts 通过，含目录、开关、直放、跨批次复用、优先、方向、离线、重试、磁盘/权限故障隔离和停止。硬解对照实测 CUDA 解码及缩放。node scripts/live-mixcut-preview-proxy-performance.test.ts 通过，空闲保存/首帧 42/7 ms，繁忙 40/4 ms。构建 desktop 后 tsc --noEmit --incremental false 通过。
 - 内置 FFmpeg 只读 XC2A/B0133.MP4，生产执行器第一次硬解链路格式衔接失败后 C 成功，去声重封装输入命中缓存一次成功。两条均记录 CPU 解码、CUDA 缩放、NVENC，720×1280 H.264 yuv420p，关键帧 0/0.5/1/1.5 秒。原片 96→96 帧、AAC，延续 04 的平均 50.52 fps 告警，逐帧最大差 19.96 ms。无声版最初按 96 帧断言失败，复查重封装输入本身为 94 帧、起点 40 ms，输出 94 帧、起点 0，无音轨。分析需按原片起点映射。完整成片繁忙审片留给 06。
+
+### 2026-12-16 · codex/linkedreview 评审修复
+
+转码执行器先复现同规格换文件仍重复尝试 NVENC。按 FFmpeg 路径、处理方式、输出滤镜与质量、显示和编码尺寸、旋转、编解码格式、色彩、帧率缓存 nvenc-input 失败 60 秒。相同规格直接走 CPU，其他旋转角度仍走 NVENC，过期后重新尝试。live-mixcut-preview-proxy-transcode 20/20 通过，错误由可控执行器注入，未重新测量显卡性能。
+
+基于集成 2e5306f。加载应用前将 LIVE_MIXCUT_DATA_ROOT 和 CREATIVE_STUDIO_DATA_ROOT 指向工作树内临时目录，数据库用例核对临时库路径。桌面构建及全量 TypeScript 检查通过。
+
+live-mixcut-preview-proxy 在强制 CPU 下通过，覆盖复用、方向、重试、队列、I/O 隔离与停止。

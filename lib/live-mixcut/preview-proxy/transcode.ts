@@ -182,6 +182,7 @@ export function createPreviewProxyTranscodeRunner(deps: {
   const log = deps.log ?? ((diagnostic) => console.info('[preview-proxy]', diagnostic));
   const capabilityByPath = new Map<string, Capability>();
   // Per binary, for the single measured camera class only.
+  const encoderFailures = new Map<string, { reason: string; expiresAt: number }>();
   const cameraFallback = new Map<string, { mode: 'upload' | 'nvenc'; reason: string; expiresAt: number }>();
   let observation = 0;
 
@@ -268,6 +269,14 @@ export function createPreviewProxyTranscodeRunner(deps: {
       for (;;) {
         remaining();
         await request.validateSource?.();
+        const inputKey = media && JSON.stringify([binaryPath, mode, profile.cpuFilter, profile.cpuCrf,
+          media.width, media.height, media.codedWidth, media.codedHeight, media.rotation,
+          media.videoCodec, media.pixelFormat, media.colorSpace, media.fps, media.averageFps]);
+        const failed = inputKey && encoderFailures.get(inputKey);
+        if (failed && failed.expiresAt > now()) {
+          diagnostic.fallbackReasons.push(failed.reason);
+          mode = 'cpu';
+        }
         const useCuda = mode === 'cuda' && cuda;
         const gpuFilter = mode === 'upload' && cuda
           ? { ...cuda, filter: 'format=nv12,hwupload_cuda,' + cuda.filter } : useCuda;
@@ -313,6 +322,13 @@ export function createPreviewProxyTranscodeRunner(deps: {
             }
           } else if (result.kind === 'nvenc-input' || result.kind === 'nvenc-device') {
             mode = 'cpu';
+            if (result.kind === 'nvenc-input' && inputKey) {
+              const time = now();
+              for (const [key, entry] of encoderFailures) {
+                if (entry.expiresAt <= time) encoderFailures.delete(key);
+              }
+              encoderFailures.set(inputKey, { reason: result.publicDetail, expiresAt: time + PROBE_FAILURE_MS });
+            }
             if (result.kind === 'nvenc-device') {
               pendingCapability = capabilityResult(false, `NVENC 设备或会话不可用：${result.detail}`);
             }

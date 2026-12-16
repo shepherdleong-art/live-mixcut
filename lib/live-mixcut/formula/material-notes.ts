@@ -1276,6 +1276,8 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
         writeProgress();
       }
     }
+    // One proxy preparation can suspend several independent work items.
+    const proxyWaiters = new Map<string, number>();
     let waiting = 0;
     let wake: (() => void) | undefined;
     async function analysisInput(candidate: FormulaVerifiedCandidate) {
@@ -1287,9 +1289,22 @@ export async function organizeFormulaMaterialNotes(db: Database.Database, projec
           writeProgress();
           pending = prepareAnalysisInput(db, projectId, batchId, candidate, signal, {
             disabled() { states[id] = 'disabled'; },
-            waiting(delta) { waiting += delta; if (delta > 0) wake?.(); },
+            waiting(delta) {
+              if (delta > 0) {
+                proxyWaiters.set(id, 1);
+                waiting++;
+                wake?.();
+              } else {
+                waiting -= proxyWaiters.get(id) ?? 0;
+                proxyWaiters.delete(id);
+              }
+            },
           });
           inputs.set(id, pending);
+        } else if (proxyWaiters.has(id)) {
+          proxyWaiters.set(id, proxyWaiters.get(id)! + 1);
+          waiting++;
+          wake?.();
         }
         const result = await pending;
         assertRunActive();

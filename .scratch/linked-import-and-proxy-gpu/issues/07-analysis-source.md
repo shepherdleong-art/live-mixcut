@@ -25,3 +25,11 @@ Blocked by: 无
 - 覆盖托管来源、原路径来源、代理损坏和模型调用中换原片或换代理。拒绝迟到结果，同批成功项保留。真实重命名、重新链接及单条重试后读取按新文件名登记的成品。准备、等待开启、失败和模型调用状态见进度与分析面板。
 - 双根 LIVE_MIXCUT_DATA_ROOT、CREATIVE_STUDIO_DATA_ROOT 指向临时目录并核验数据库位置。通过 scripts 目录下五组 live-mixcut- 测试：material-analysis、material-analysis-concurrency（300 条 79.2 秒，峰值 7 路）、material-speech、luna-material-orchestration、preview-proxy。桌面构建后全量 tsc --noEmit 与 git diff --check 通过。
 - 更新 GLOSSARY 和 ADR-0006。正式选片、渲染、导出与保留原声继续读取原片。跨时间轴映射、完整证据及成片精度验收留给 08、09。
+
+### 2026-12-16 · codex/linkedreview 评审修复
+
+在真实 SQLite 批次暂停代理队列，限制并发为 1，有声 MOV 的画面和语音共用代理。修复前后续直放素材没有进入模型。现在每个等待任务都让出调度名额，代理仍只入队一次。live-mixcut-material-speech 使用独立模拟识别端点，新用例及原四路并发、429 降速通过。live-mixcut-material-analysis 停止、继续及换源回归通过。
+
+基于集成 2e5306f。加载应用前将 LIVE_MIXCUT_DATA_ROOT 和 CREATIVE_STUDIO_DATA_ROOT 指向工作树内临时目录，数据库用例核对临时库路径。桌面构建及全量 TypeScript 检查通过。
+
+live-mixcut-material-analysis-concurrency 首轮 429 重试峰值实测 1，断言要求 2。未改测试或代码，独立复跑通过，300 条耗时 58.613 秒，峰值 6 路。

@@ -25,3 +25,9 @@ Blocked by: 07
 - 原片红色 440 Hz，登记代理蓝色 880 Hz。关闭播放偏好后由分析服务实际抽像素，转写 HTTP 读取 WAV 过零计数，确认均为代理标记。代理漏音轨明确报错。延迟音轨、无人声、无音轨、服务不可用及口令清洗通过。生成前补识别共用代理选择并在提交时复验。
 - 批量、单条、续跑与仅复核共用按条输入。分图、宫格、动作局部、稳态和密集复核使用代理画面，保留原片时间、人工优先、历史结果与冻结快照。换源和换代理时拒绝迟到写入。ADR-0009 已补记。核对 render-audio.ts 正式画面与原声仍解析 verified.location，未改交付链路。真实口播精度和正式成片实测属于 09。
 - 工作树内临时目录覆盖 LIVE_MIXCUT_DATA_ROOT 与 CREATIVE_STUDIO_DATA_ROOT，数据库测试核对临时路径。scripts/live-mixcut- 下 analysis-evidence、material-analysis、material-speech、luna-material-orchestration、preview-proxy、source-speech、speech-stage 七组通过。修正缺少错误类型导入及 Windows 临时库关闭后重跑通过。桌面 tsc、全量 tsc --noEmit 和 git diff --check 通过。模型使用可控响应。
+
+### 2026-12-16 · codex/linkedreview 评审修复
+
+使用真实 FFmpeg 生成 25 fps 原片与不同帧数的 20 fps 代理。修复前时间映射报错后登记仍为 ready。现在经取消与登记版本检查后标记该条失败，按单条重试重新排队，验证新路径就绪、旧文件逐字节不变。live-mixcut-material-speech 的画面与音轨标记、漏音轨及 live-mixcut-analysis-evidence 的映射回归通过。
+
+基于集成 2e5306f。加载应用前将 LIVE_MIXCUT_DATA_ROOT 和 CREATIVE_STUDIO_DATA_ROOT 指向工作树内临时目录，数据库用例核对临时库路径。桌面构建及全量 TypeScript 检查通过。
