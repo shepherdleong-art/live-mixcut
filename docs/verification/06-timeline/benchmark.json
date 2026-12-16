@@ -1,0 +1,272 @@
+[
+  {
+    "mode": "B",
+    "round": 0,
+    "wallMs": 32740,
+    "cpuSeconds": 307.88,
+    "ready": 3,
+    "strictPass": 2,
+    "validationWarnings": 1,
+    "additionalAttempts": 0,
+    "cacheMs": 20,
+    "cacheEncodes": 0,
+    "bytes": 2606035,
+    "gpu": {
+      "samples": 3,
+      "gpuAvg": 12,
+      "gpuMax": 20,
+      "memAvg": 4.333333333333333,
+      "decoderAvg": 0,
+      "encoderAvg": 1.6666666666666667,
+      "usedMemoryAvgMiB": 1687.6666666666667,
+      "usedMemoryMaxMiB": 1843
+    },
+    "engines": {
+      "3d": {
+        "avg": 3.3333333333333335,
+        "max": 9,
+        "samples": 12
+      },
+      "copy": {
+        "avg": 1,
+        "max": 1,
+        "samples": 3
+      },
+      "videoencode": {
+        "avg": 2.25,
+        "max": 4,
+        "samples": 4
+      },
+      "cuda": {
+        "avg": 1,
+        "max": 1,
+        "samples": 1
+      }
+    }
+  },
+  {
+    "mode": "C",
+    "round": 0,
+    "wallMs": 30702,
+    "cpuSeconds": 165.16,
+    "ready": 3,
+    "strictPass": 2,
+    "validationWarnings": 1,
+    "additionalAttempts": 3,
+    "cacheMs": 19,
+    "cacheEncodes": 0,
+    "bytes": 3308447,
+    "gpu": {
+      "samples": 4,
+      "gpuAvg": 15.75,
+      "gpuMax": 30,
+      "memAvg": 1,
+      "decoderAvg": 0,
+      "encoderAvg": 4.5,
+      "usedMemoryAvgMiB": 1891.75,
+      "usedMemoryMaxMiB": 2101
+    },
+    "engines": {
+      "3d": {
+        "avg": 1.6,
+        "max": 3,
+        "samples": 10
+      },
+      "copy": {
+        "avg": 5.142857142857143,
+        "max": 8,
+        "samples": 7
+      },
+      "cuda": {
+        "avg": 1.25,
+        "max": 2,
+        "samples": 4
+      },
+      "videoencode": {
+        "avg": 2.75,
+        "max": 4,
+        "samples": 4
+      }
+    }
+  },
+  {
+    "mode": "B",
+    "round": 1,
+    "wallMs": 28867,
+    "cpuSeconds": 318.51,
+    "ready": 3,
+    "strictPass": 2,
+    "validationWarnings": 1,
+    "additionalAttempts": 0,
+    "cacheMs": 28,
+    "cacheEncodes": 0,
+    "bytes": 2606035,
+    "gpu": {
+      "samples": 5,
+      "gpuAvg": 13.2,
+      "gpuMax": 30,
+      "memAvg": 6,
+      "decoderAvg": 0,
+      "encoderAvg": 10,
+      "usedMemoryAvgMiB": 1687.6,
+      "usedMemoryMaxMiB": 1858
+    },
+    "engines": {
+      "3d": {
+        "avg": 3.05,
+        "max": 6,
+        "samples": 20
+      },
+      "videoencode": {
+        "avg": 4.375,
+        "max": 9,
+        "samples": 8
+      },
+      "cuda": {
+        "avg": 2,
+        "max": 4,
+        "samples": 4
+      },
+      "copy": {
+        "avg": 1.125,
+        "max": 2,
+        "samples": 8
+      }
+    }
+  },
+  {
+    "mode": "C",
+    "round": 1,
+    "wallMs": 30391,
+    "cpuSeconds": 173.55,
+    "ready": 3,
+    "strictPass": 2,
+    "validationWarnings": 1,
+    "additionalAttempts": 3,
+    "cacheMs": 24,
+    "cacheEncodes": 0,
+    "bytes": 3308447,
+    "gpu": {
+      "samples": 8,
+      "gpuAvg": 27.875,
+      "gpuMax": 39,
+      "memAvg": 2.75,
+      "decoderAvg": 0,
+      "encoderAvg": 16.375,
+      "usedMemoryAvgMiB": 2085.5,
+      "usedMemoryMaxMiB": 2304
+    },
+    "engines": {
+      "cuda": {
+        "avg": 1.9333333333333333,
+        "max": 4,
+        "samples": 15
+      },
+      "3d": {
+        "avg": 2.787878787878788,
+        "max": 5,
+        "samples": 33
+      },
+      "copy": {
+        "avg": 5.391304347826087,
+        "max": 12,
+        "samples": 23
+      },
+      "videoencode": {
+        "avg": 4.538461538461538,
+        "max": 7,
+        "samples": 13
+      }
+    }
+  },
+  {
+    "mode": "C",
+    "round": 2,
+    "wallMs": 32319,
+    "cpuSeconds": 181.23,
+    "ready": 3,
+    "strictPass": 2,
+    "validationWarnings": 1,
+    "additionalAttempts": 3,
+    "cacheMs": 15,
+    "cacheEncodes": 0,
+    "bytes": 3308447,
+    "gpu": {
+      "samples": 12,
+      "gpuAvg": 27.583333333333332,
+      "gpuMax": 38,
+      "memAvg": 2.5833333333333335,
+      "decoderAvg": 0,
+      "encoderAvg": 10.5,
+      "usedMemoryAvgMiB": 1963,
+      "usedMemoryMaxMiB": 2444
+    },
+    "engines": {
+      "3d": {
+        "avg": 4.183673469387755,
+        "max": 26,
+        "samples": 49
+      },
+      "cuda": {
+        "avg": 5.409090909090909,
+        "max": 47,
+        "samples": 22
+      },
+      "copy": {
+        "avg": 5.105263157894737,
+        "max": 13,
+        "samples": 38
+      },
+      "videoencode": {
+        "avg": 4.5,
+        "max": 11,
+        "samples": 22
+      }
+    }
+  },
+  {
+    "mode": "B",
+    "round": 2,
+    "wallMs": 26597,
+    "cpuSeconds": 325.78,
+    "ready": 3,
+    "strictPass": 2,
+    "validationWarnings": 1,
+    "additionalAttempts": 0,
+    "cacheMs": 12,
+    "cacheEncodes": 0,
+    "bytes": 2606035,
+    "gpu": {
+      "samples": 5,
+      "gpuAvg": 13.8,
+      "gpuMax": 22,
+      "memAvg": 5,
+      "decoderAvg": 0,
+      "encoderAvg": 7,
+      "usedMemoryAvgMiB": 1790.2,
+      "usedMemoryMaxMiB": 1880
+    },
+    "engines": {
+      "3d": {
+        "avg": 3.9,
+        "max": 10,
+        "samples": 20
+      },
+      "cuda": {
+        "avg": 2.875,
+        "max": 9,
+        "samples": 8
+      },
+      "videoencode": {
+        "avg": 5.545454545454546,
+        "max": 15,
+        "samples": 11
+      },
+      "copy": {
+        "avg": 1.3636363636363635,
+        "max": 3,
+        "samples": 11
+      }
+    }
+  }
+]

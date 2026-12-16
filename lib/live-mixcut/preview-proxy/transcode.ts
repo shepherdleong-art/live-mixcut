@@ -169,6 +169,8 @@ export interface PreviewProxyTranscodeDiagnostic {
 }
 
 export function createPreviewProxyTranscodeRunner(deps: {
+  // Opt in only for comparison runs. Issue 06 found no repeatable batch speedup.
+  enableCameraUpload?: boolean;
   run?: typeof runFfmpeg;
   resolvePath?: (options: Parameters<typeof resolveFfmpegPathAsync>[0]) => string | Promise<string>;
   now?: () => number;
@@ -316,7 +318,7 @@ export function createPreviewProxyTranscodeRunner(deps: {
           const gpuFilterFailure = result.kind === 'filter'
             && (mode === 'upload' || (mode === 'cuda' && /scale_cuda|hwdownload/i.test(result.detail)));
           if (result.kind === 'cuda-input' || gpuFilterFailure) {
-            mode = candidate && mode === 'cuda' && !gpuFilterFailure ? 'upload' : 'nvenc';
+            mode = deps.enableCameraUpload && candidate && mode === 'cuda' && !gpuFilterFailure ? 'upload' : 'nvenc';
             if (candidate) {
               cameraFallback.set(binaryPath, { mode, reason: result.publicDetail, expiresAt: now() + PROBE_FAILURE_MS });
             }

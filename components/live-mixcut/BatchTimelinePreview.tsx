@@ -1,7 +1,7 @@
 'use client';
 
 import { audioAudibleAt, type AudioEdits } from '@/lib/media-core/audio-edit';
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type CSSProperties, type Ref, type ReactNode } from 'react';
+import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useMemo, useRef, useState, type CSSProperties, type Ref, type ReactNode } from 'react';
 import { createMusicDuckingEnvelope, musicDuckingGainAtTime, type MusicDuckingConfig } from '@/lib/media-core/music-ducking';
 import { buildMusicTimeline, musicPositionAtTime } from '@/lib/media-core/music-timeline';
 import {
@@ -107,7 +107,7 @@ export interface BatchTimelinePreviewProps {
    * assetId → 预览地址(代理解析路由,代理开关打开时使用);originalUrl 为原片直连(开关关闭时使用);
    * lutId 为该素材冻结快照中的 LUT 选择(无则 null),lutUrl 为 .cube 只读端点(由调用方携带 projectId 构造)。
    */
-  assetsById: Record<string, { previewUrl: string; originalUrl?: string; lutId?: string | null; lutUrl?: string }>;
+  assetsById: Record<string, { previewUrl: string; originalUrl?: string; waitingForProxy?: boolean; proxyReady?: boolean; lutId?: string | null; lutUrl?: string }>;
   coverUrl: string | null;
   /** 提供时片头用客户端实时合成的封面草稿，不再等渲染产物（封面精调即改即看）。 */
   coverDraft?: {
@@ -274,6 +274,7 @@ export default function BatchTimelinePreview({
     if (!clip) return undefined;
     const media = assetsById[clip.assetId];
     if (!media) return undefined;
+    if (proxyPlayback && media.waitingForProxy) return undefined;
     return proxyPlayback ? media.previewUrl : media.originalUrl;
   };
   const videoASrc = clipSource(slotClips[0]);
@@ -965,7 +966,38 @@ export default function BatchTimelinePreview({
     if (playheadSec > totalSec) drivePlayhead(totalSec);
   }, [playheadSec, totalSec, drivePlayhead]);
 
+  // Keep a play request only for the same pending clip and playhead position.
+  const activeMedia = activeClip && assetsById[activeClip.assetId];
+  const proxyWait = proxyPlayback && activeMedia?.waitingForProxy;
+  const resumeProxy = useRef<{ clipId: string; sec: number } | null>(null);
+  useEffect(() => {
+    if (proxyWait && playingRef.current && activeClip) {
+      resumeProxy.current = { clipId: activeClip.clipId, sec: playheadSec };
+      stopPlayback();
+    }
+    const pending = resumeProxy.current;
+    if (!pending) return;
+    if (!active || pending.clipId !== activeClip?.clipId || pending.sec !== playheadSec) {
+      resumeProxy.current = null;
+      return;
+    }
+    if (proxyWait) return;
+    if (proxyPlayback && !activeMedia?.proxyReady) {
+      resumeProxy.current = null;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      resumeProxy.current = null;
+      if (!playingRef.current) resumeAt(pending.sec);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [active, activeClip, activeMedia?.proxyReady, playheadSec, proxyPlayback, proxyWait, stopPlayback]);
+
   const playFrom = (startAt: number) => {
+    if (proxyWait && activeClip) {
+      resumeProxy.current = { clipId: activeClip.clipId, sec: startAt };
+      return;
+    }
     if (!active || (sortedClips.length === 0 && sortedGaps.length === 0)) return;
     lastStartedClipRef.current = '';
     // 在本次播放意图发生时停止外部试听，不能等延迟的原生 play 事件再抢声音。
@@ -1033,6 +1065,7 @@ export default function BatchTimelinePreview({
     drivePlayhead(clamped);
   };
 
+  const resumeAt = useEffectEvent(playFrom);
   const togglePlayback = () => {
     if (playing) stopPlayback();
     else playFrom(playheadSec >= totalSec ? 0 : playheadSec);
@@ -1191,6 +1224,7 @@ export default function BatchTimelinePreview({
       </div>
       {!isFullscreen && renderControls(false)}
       <div ref={multiAudioContainerRef} className="hidden" />
+      {proxyWait && <div role="status" className="absolute left-2 top-12 z-20 rounded bg-surface p-2 text-xs">正在准备预览代理…</div>}
       {formulaVideoError && <p role="alert" className="text-xs text-fail">{formulaVideoError}</p>}
       {audioTimeline && bgm?.fileUrl && formulaMusicErrorUrl === bgm.fileUrl && <p role="alert" className="text-xs text-fail">
         背景音乐加载失败，请检查音乐后点击播放重试。
